@@ -72,8 +72,11 @@ fn extended_probe_asks_once_and_fences_the_batch_with_da1() {
 rt::testing::check(|| {
 let mut out: Bytes = Bytes::with_capacity(128);
 write_caps_probe(&mut out);
-assert!(tit_is(&out, "\u{1b}P+q524742\u{1b}\\\u{1b}[>q\u{1b}]11;?\u{1b}\\\u{1b}[?2031$p\u{1b}[?2027$p\u{1b}[?1016$p\u{1b}[?2026$p\u{1b}[?u\u{1b}[c"));
+let dcs = "\u{1b}P+q524742\u{1b}\\\u{1b}P+q5463\u{1b}\\";
+let tail = "\u{1b}[>q\u{1b}]11;?\u{1b}\\\u{1b}[?2031$p\u{1b}[?2027$p";
+assert!(tit_is(&out, &rt::text(&[&dcs, &tail, &"\u{1b}[?1016$p\u{1b}[?2026$p\u{1b}[?u\u{1b}[c"])));
 assert!(tit_one("\u{1b}P1+r524742=38\u{1b}\\", Event::Truecolor));
+assert!(tit_one("\u{1b}P1+r5463\u{1b}\\", Event::Truecolor));
 assert!(tit_one("\u{1b}P>|kitty(0.35)\u{1b}\\", Event::TermVersion { kind: Kind::Kitty, major: 0, minor: 35, patch: 0 }));
 assert!(tit_one("\u{1b}P>|Windows Terminal 1.22.0\u{1b}\\", Event::TermVersion { kind: Kind::WindowsTerminal, major: 1, minor: 22, patch: 0 }));
 assert!(tit_one("\u{1b}P>|Windows Terminal (1.22.0)\u{1b}\\", Event::TermVersion { kind: Kind::WindowsTerminal, major: 1, minor: 22, patch: 0 }));
@@ -479,6 +482,31 @@ Ok(())
 }
 
 #[test]
+fn legacy_lf_decodes_as_ctrl_j_distinct_from_enter() {
+rt::testing::check(|| {
+let enter = ti_key(KEY_ENTER, 0);
+let ctrl_j = ti_key(b'j' as u32, MOD_CTRL);
+assert!(enter != ctrl_j);
+assert!(tit_one("\r", enter));
+assert!(tit_one("\u{1b}[13u", enter));
+assert!(tit_one("\u{1b}OM", enter));
+assert!(tit_one("\n", ctrl_j));
+assert!(tit_one("\u{1b}[106;5u", ctrl_j));
+assert!(tit_one("\u{1b}\r", ti_key(KEY_ENTER, MOD_ALT)));
+assert!(tit_one("\u{1b}\n", ti_key(b'j' as u32, MOD_CTRL | MOD_ALT)));
+let mut dm = Decoder::with_options(Options { eight_bit_meta: true, esc_timeout_ns: ESC_TIMEOUT_NS, max_string_bytes: 128, streaming_paste: false, preserve_kitty_code: false, keep_lock_mods: false, menu_on_29: false });
+assert!(next_event(b"\x8d\x8a", &mut dm, true) == ti_key(KEY_ENTER, MOD_ALT));
+assert!(next_event(b"\x8d\x8a", &mut dm, true) == ti_key(b'j' as u32, MOD_CTRL | MOD_ALT));
+let raw: &[u8] = b"\x1b[200~a\nb\x1b[201~";
+let mut dp = decoder();
+assert!(next_event(raw, &mut dp, true) == Event::Paste(tit_span(6, 3)));
+assert!(&raw[6..9] == b"a\nb");
+assert!(matches!(next_event(raw, &mut dp, true), Event::None));
+Ok(())
+});
+}
+
+#[test]
 fn legacy_csi_and_ss3_keys_with_modifiers() {
 rt::testing::check(|| {
 let arrows: bool = tit_one("\u{1b}[A", tit_k(KEY_UP, 0)) && tit_one("\u{1b}[B", tit_k(KEY_DOWN, 0)) && tit_one("\u{1b}[1;5C", tit_k(KEY_RIGHT, MOD_CTRL)) && tit_one("\u{1b}[1;2D", tit_k(KEY_LEFT, MOD_SHIFT)) && tit_one("\u{1b}OA", tit_k(KEY_UP, 0)) && tit_one("\u{1b}[H", tit_k(KEY_HOME, 0)) && tit_one("\u{1b}OF", tit_k(KEY_END, 0));
@@ -704,7 +732,10 @@ Ok(())
 /// bytes sequences are made of, so the decoder's branches get hit.
 #[test]
 fn random_bytes_always_make_progress() {
-fn run(_seed: u64, raw: [u8; 32], cut: u8) -> TestResult {
+rt::testing::prop("terminal.random bytes always make progress", Some(0), 8, || {
+let cut: u8 = rt::testing::Gen::argument("arg0");
+let raw: [u8; 32] = rt::testing::Gen::any::<[u8; 32]>();
+{
 let n: u64 = 1 + cut as u64 % 32;
 let input = &mut rt::filled::<u8>(0, n)[..];
 for i in 0..n {
@@ -740,11 +771,6 @@ continue;
 });
 Ok(())
 }
-rt::testing::check(|| {
-(0..8).try_for_each(|seed| {
-let (w, _) = rt::testing::case_words(seed, &[u64::MAX, u64::MAX, u64::MAX, u64::MAX, 256]);
-run(seed, rt::testing::case_bytes(&w[0..]), w[4] as u8)
-})
 });
 }
 
@@ -1139,10 +1165,9 @@ assert!(tit_at(&mut pd, &prx, false, 100 + PASTE_TIMEOUT_NS) == tit_k(b'q' as u3
 let mut big = Bytes::with_capacity(65536 + 16);
 let mut bd = decoder();
 rt::push_bytes(&mut big, "\u{1b}[200~".as_bytes());
-for _chunk in 0u64..17 {
-for _i in 0u64..65536 {
-rt::push_byte(&mut big, b'a');
-}
+let over_chunks = PASTE_MAX_BYTES / 65536 + 1;
+for _chunk in 0..over_chunks {
+big.resize(big.len() + 65536, b'a');
 assert!(tit_at(&mut bd, &big, false, 200) == Event::None);
 decoder_compact(&mut bd, &mut big);
 }
@@ -1154,6 +1179,20 @@ assert_eq!(big.len() as u64, 5);
 rt::push_bytes(&mut big, "~k".as_bytes());
 assert!(matches!(tit_at(&mut bd, &big, false, 202), Event::Unknown(_)));
 assert!(tit_at(&mut bd, &big, false, 202) == tit_k(b'k' as u32, 0));
+// A 2 MiB bracketed paste (above the old 1 MiB cap, within 4 MiB) is accepted intact.
+let two_mib: u64 = 2 * 1_048_576;
+let mut mid = Bytes::with_capacity((two_mib + 16) as usize);
+rt::push_bytes(&mut mid, "\u{1b}[200~".as_bytes());
+mid.resize((6 + two_mib) as usize, b'b');
+rt::push_bytes(&mut mid, "\u{1b}[201~".as_bytes());
+let mut md = decoder();
+let mev = tit_at(&mut md, &mid, false, 300);
+let Event::Paste(span) = mev else {
+assert!(false);
+return Ok(());
+};
+assert_eq!(span.len as u64, two_mib);
+assert_eq!(PASTE_MAX_BYTES, 4_194_304);
 Ok(())
 });
 }
@@ -1302,7 +1341,7 @@ assert!(dt2.text_i == TI_TEXT_MAX && dt2.text_n == TI_TEXT_MAX);
 let mut dp: Decoder = decoder();
 dp.saved[0] = 27;
 dp.saved_len = 300;
-let _ = ti_has_promotable_str(dp, b"x");
+let _ = ti_has_promotable_str(dp, b"x", 0);
 let mut dm: Decoder = decoder();
 dm.saved[(TI_SAVED_CAP - 1) as usize] = b'6';
 ti_queue_kitty_text(b"5", &mut dm, 0, TI_SAVED_MAX, TI_SAVED_CAP - 1, TI_SAVED_MAX + 2, 0, KEY_PRESS, TiTextQueue::All);
@@ -1463,7 +1502,7 @@ d.saved[2] = b'M';
 d.saved_len = 3;
 d.deferred_etx = true;
 let raw = *b"\x03\x1b]1";
-assert!(!ti_has_promotable_str(d, &raw));
+assert!(!ti_has_promotable_str(d, &raw, 10));
 ti_commit_queued_string(b"\x03\x1b]0;hi", &mut d, 5);
 assert!(matches!(d.mode, InputMode::Key));
 let mut observed: u64 = raw.len() as u64;
@@ -1472,6 +1511,158 @@ let ev = ti_decode_step(&raw, &mut d, &mut observed, &mut deadline, 20, false);
 assert!(ev == ti_control(3));
 assert!(!d.deferred_etx);
 assert_eq!(d.at, 1);
+Ok(())
+});
+}
+
+#[test]
+fn bare_escape_before_a_csi_or_ss3_sequence_emits_escape_without_leaking_the_sequence() {
+rt::testing::check(|| {
+let esc = tit_k(KEY_ESCAPE, 0);
+let cases: [(Str, Event, RawProtocol); 10] = [(Str::lit("\u{1b}\u{1b}[<35;10;5M"), Event::Mouse { kind: MOUSE_MOVE, button: 3, col: 9, row: 4, mods: 0, sub_x: 128, sub_y: 128 }, RawProtocol::Csi), (Str::lit("\u{1b}\u{1b}[M <2"), Event::Mouse { kind: MOUSE_PRESS, button: 0, col: 27, row: 17, mods: 0, sub_x: 128, sub_y: 128 }, RawProtocol::Csi), (Str::lit("\u{1b}\u{1b}[A"), tit_k(KEY_UP, 0), RawProtocol::Csi), (Str::lit("\u{1b}\u{1b}[1;5C"), tit_k(KEY_RIGHT, MOD_CTRL), RawProtocol::Csi), (Str::lit("\u{1b}\u{1b}OP"), tit_k(KEY_F1, 0), RawProtocol::Ss3), (Str::lit("\u{1b}\u{1b}O1;2A"), tit_k(KEY_UP, MOD_SHIFT), RawProtocol::Ss3), (Str::lit("\u{1b}\u{1b}[200~hi\u{1b}[201~"), Event::Paste(tit_span(7, 2)), RawProtocol::Csi), (Str::lit("\u{1b}\u{1b}[I"), Event::Focus(true), RawProtocol::Csi), (Str::lit("\u{1b}\u{1b}[O"), Event::Focus(false), RawProtocol::Csi), (Str::lit("\u{1b}\u{1b}[12;1R"), Event::Unknown(tit_span(1, 7)), RawProtocol::Csi)];
+for (raw, want, proto) in cases.iter() {
+let bytes = raw.as_bytes();
+let mut dw = decoder();
+assert!(next_event_at(bytes, &mut dw, false, 1) == esc);
+assert!(dw.last_span == tit_span(0, 1) && matches!(dw.last_raw_protocol, None));
+assert!(next_event_at(bytes, &mut dw, false, 1) == *want);
+assert!(dw.last_span == tit_span(1, bytes.len() as u64 - 1) && dw.last_raw_protocol == Some(*proto));
+assert!(dw.at == bytes.len() as u64 && next_event_at(bytes, &mut dw, true, 1) == Event::None);
+let mut ds = decoder();
+let mut got: Vec<Event> = Vec::new();
+for n in 1..=bytes.len() as u64 {
+loop {
+let ev = next_event_at(&bytes[..n as usize], &mut ds, false, 1);
+if matches!(ev, Event::None) {
+break;
+}
+got.push(ev);
+}
+}
+assert!(got.len() == 2 && got[0] == esc && got[1] == *want);
+assert!(ds.last_span == tit_span(1, bytes.len() as u64 - 1) && ds.last_raw_protocol == Some(*proto));
+assert_eq!(ds.at, bytes.len() as u64);
+}
+// Lone ESC ESC and bare 3-byte introducers wait until final/timeout; non-sequence tails stay Alt+Escape.
+let alt_esc = tit_k(KEY_ESCAPE, MOD_ALT);
+assert!(tit_one("\u{1b}\u{1b}", alt_esc));
+assert!(tit_prefixes_wait("\u{1b}\u{1b}[A") && tit_prefixes_wait("\u{1b}\u{1b}OP"));
+assert!(tit_two("\u{1b}\u{1b}[", alt_esc, tit_k(b'[' as u32, 0)));
+assert!(tit_two("\u{1b}\u{1b}O", alt_esc, ti_typed(b'O' as u32, 0)));
+assert!(tit_two("\u{1b}\u{1b}a", alt_esc, tit_k(b'a' as u32, 0)));
+let mut s = input_stream();
+assert!(decode(&mut s, b"\x1b", 100) == Event::None);
+assert!(decode(&mut s, b"\x1b\x1b", 200) == Event::None);
+assert!(decode(&mut s, b"\x1b\x1b", 200 + ESC_TIMEOUT_NS) == alt_esc);
+// Saved ESC prefixes across an interrupting reply still split before a following CSI/SS3 key.
+let bg: Event = Event::Background { light: true, rgb: Some(0xffffff) };
+let mut d1 = decoder();
+let r1: &[u8] = b"\x1b\x1b]11;rgb:f/f/f\x07\x1b[A";
+assert!(next_event_at(r1, &mut d1, false, 1) == bg);
+assert!(next_event_at(r1, &mut d1, false, 1) == esc);
+assert!(next_event_at(r1, &mut d1, false, 1) == tit_k(KEY_UP, 0));
+let mut d2 = decoder();
+let r2: &[u8] = b"\x1b\x1bO\x1b]11;rgb:f/f/f\x07P";
+assert!(next_event_at(r2, &mut d2, false, 1) == bg);
+assert!(next_event_at(r2, &mut d2, false, 1) == esc);
+assert!(next_event_at(r2, &mut d2, false, 1) == tit_k(KEY_F1, 0));
+let mut d3 = decoder();
+assert!(next_event_at(b"\x1b\x1b[\x1b[A", &mut d3, false, 1) == alt_esc);
+assert!(next_event_at(b"\x1b\x1b[\x1b[A", &mut d3, false, 1) == tit_k(b'[' as u32, 0));
+assert!(next_event_at(b"\x1b\x1b[\x1b[A", &mut d3, false, 1) == tit_k(KEY_UP, 0));
+let kp = tit_key_piece_no_alloc(decoder(), b"\x1b\x1b[A", false, false);
+assert!(kp.ev == esc && kp.n == 1);
+Ok(())
+});
+}
+
+#[test]
+fn x10_mouse_framing_button_bits_cell_coords_and_unpaired_release() {
+rt::testing::check(|| {
+// C0 bytes abort at pos 0 (0x00..=0x1f) and pos 1..2 (0x01..=0x1f; 0x1b after reply-first check).
+for pos in 0u64..3 {
+let lo: u64 = if pos == 0 {
+0
+} else {
+1
+};
+for c in lo..=0x1f {
+let ctrl: u8 = c as u8;
+let mut buf: [u8; 8] = [0x1b, b'[', b'M', b' ', b'!', b'!', 0, 0];
+buf[(3 + pos) as usize] = ctrl;
+buf[(4 + pos) as usize] = b'[';
+buf[(5 + pos) as usize] = b'A';
+let end: u64 = if ctrl == 0x1b {
+6 + pos
+} else {
+4 + pos
+};
+let want = if ctrl == 0 {
+tit_k(b' ' as u32, MOD_CTRL)
+} else if ctrl == 0x1b {
+tit_k(KEY_UP, 0)
+} else if ctrl == 0x03 {
+tit_k(b'c' as u32, MOD_CTRL)
+} else if ctrl == 0x0d {
+tit_k(KEY_ENTER, 0)
+} else {
+ti_control(ctrl)
+};
+let unk: Event = Event::Unknown(tit_span(0, 3 + pos));
+let mut dw = decoder();
+assert!(next_event_at(&buf[..end as usize], &mut dw, false, 1) == unk && dw.last_raw_protocol == Some(RawProtocol::Csi));
+assert!(next_event_at(&buf[..end as usize], &mut dw, false, 1) == want && dw.at == end);
+if ctrl == 0 || ctrl == 0x1b || ctrl == 0x03 || ctrl == 0x0d {
+let mut ds = decoder();
+let mut got: Vec<Event> = Vec::new();
+for n in 1..=end {
+loop {
+let ev = next_event_at(&buf[..n as usize], &mut ds, false, 1);
+if matches!(ev, Event::None) {
+break;
+}
+got.push(ev);
+}
+}
+assert!(got.len() == 2 && got[0] == unk && got[1] == want);
+}
+}
+}
+let mut de = decoder();
+assert!(matches!(next_event_at(b"\x1b[M \x1b", &mut de, false, 1), Event::None));
+assert!(next_event_at(b"\x1b[M \x1b", &mut de, true, 1) == Event::Unknown(tit_span(0, 4)));
+assert!(next_event_at(b"\x1b[M \x1b", &mut de, true, 1) == tit_k(KEY_ESCAPE, 0));
+let mut dr = decoder();
+assert!(next_event_at(b"\x1b[M \x1b[?1u!!", &mut dr, false, 1) == Event::KittyFlags(1));
+assert!(next_event_at(b"\x1b[M \x1b[?1u!!", &mut dr, false, 1) == (Event::Mouse { kind: MOUSE_PRESS, button: 0, col: 0, row: 0, mods: 0, sub_x: 128, sub_y: 128 }));
+// Boundary coords, extra/motion/wheel button bits, cell-only coords, and release resolution.
+let cases: [([u8; 3], u8, u8, u8, u32, u32, u8); 13] = [([0x20, 0x00, 0x00], 0, MOUSE_PRESS, 0, 223, 223, 0), ([0x20, 0x20, 0x21], 0, MOUSE_PRESS, 0, 255, 0, 0), ([0x20, 0x7f, 0x7f], 0, MOUSE_PRESS, 0, 94, 94, 0), ([0x20, 0x80, 0xff], 0, MOUSE_PRESS, 0, 95, 222, 0), ([0x20, b'+', b'5'], 0, MOUSE_PRESS, 0, 10, 20, 0), ([0xa3, b'!', b'!'], 0, MOUSE_PRESS, 7, 0, 0, 0), ([0xa7, b'!', b'!'], 0, MOUSE_PRESS, 7, 0, 0, MOD_SHIFT), ([0x43, b'!', b'!'], 0, MOUSE_MOVE, 3, 0, 0, 0), ([0x63, b'!', b'!'], 0, MOUSE_SCROLL_RIGHT, 3, 0, 0, 0), ([0x23, b'!', b'!'], 0, MOUSE_RELEASE, 0, 0, 0, 0), ([0x27, b'!', b'!'], 8, MOUSE_RELEASE, 0, 0, 0, MOD_SHIFT), ([0x23, b'!', b'!'], 6, MOUSE_RELEASE, 1, 0, 0, 0), ([0x23, b'!', b'!'], 16, MOUSE_RELEASE, 4, 0, 0, 0)];
+for &(p, held, kind, button, col, row, mods) in cases.iter() {
+let raw: [u8; 6] = [0x1b, b'[', b'M', p[0], p[1], p[2]];
+let want: Event = Event::Mouse { kind, button, col, row, mods, sub_x: 128, sub_y: 128 };
+for &form in [InputForm { held_buttons: held, pixels: false, w: 0, h: 0, us_keys: false, kitty_active: false, expect_cpr: false }, InputForm { pixels: true, w: 10, h: 20, held_buttons: held, us_keys: false, kitty_active: false, expect_cpr: false }, InputForm { pixels: true, held_buttons: held, w: 0, h: 0, us_keys: false, kitty_active: false, expect_cpr: false }].iter() {
+let mut d = decoder();
+d.form = form;
+assert!(next_event_at(&raw, &mut d, false, 1) == want && d.at == 6 && d.form.pixels == form.pixels && (kind != MOUSE_RELEASE || d.form.held_buttons == (held & (255 ^ (1u8 << button)))));
+}
+}
+// Paired extra-button X10 press+release tracks bits 4..7 instead of emitting a button-0 release.
+let extra_pairs: [(u8, u8, u8); 4] = [(0xa0, 4, 16), (0xa1, 5, 32), (0xa2, 6, 64), (0xa3, 7, 128)];
+for &(cb, button, bit) in extra_pairs.iter() {
+let seq: [u8; 12] = [0x1b, b'[', b'M', cb, b'!', b'!', 0x1b, b'[', b'M', b'#', b'!', b'!'];
+let mut dp = decoder();
+assert!(next_event_at(&seq, &mut dp, false, 1) == (Event::Mouse { kind: MOUSE_PRESS, button, col: 0, row: 0, mods: 0, sub_x: 128, sub_y: 128 }) && dp.form.held_buttons == bit);
+assert!(next_event_at(&seq, &mut dp, false, 1) == (Event::Mouse { kind: MOUSE_RELEASE, button, col: 0, row: 0, mods: 0, sub_x: 128, sub_y: 128 }) && dp.form.held_buttons == 0);
+}
+let mut sgr = decoder();
+assert!(next_event_at(b"\x1b[<3;5;5m", &mut sgr, false, 1) == Event::Unknown(tit_span(0, 9)));
+let mut sgr_ext = decoder();
+let ext_seq: &[u8] = b"\x1b[<128;4;4M\x1b[<96;4;4M\x1b[<3;5;5m\x1b[<3;5;5m";
+assert!(next_event_at(ext_seq, &mut sgr_ext, false, 1) == (Event::Mouse { kind: MOUSE_PRESS, button: 4, col: 3, row: 3, mods: 0, sub_x: 128, sub_y: 128 }) && sgr_ext.form.held_buttons == 16);
+assert!(next_event_at(ext_seq, &mut sgr_ext, false, 1) == (Event::Mouse { kind: MOUSE_MOVE, button: 3, col: 3, row: 3, mods: 0, sub_x: 128, sub_y: 128 }));
+assert!(next_event_at(ext_seq, &mut sgr_ext, false, 1) == (Event::Mouse { kind: MOUSE_RELEASE, button: 4, col: 4, row: 4, mods: 0, sub_x: 128, sub_y: 128 }) && sgr_ext.form.held_buttons == 0);
+assert!(matches!(next_event_at(ext_seq, &mut sgr_ext, false, 1), Event::Unknown(_)));
+assert!(tit_key_piece_no_alloc(decoder(), b"\x1b[M \x03", false, false).n == 4 && tit_key_piece_no_alloc(decoder(), b"\x1b[M\xa3!!", false, false).n == 6);
 Ok(())
 });
 }

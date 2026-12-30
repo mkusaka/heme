@@ -685,44 +685,6 @@ return Ok(next_tool(s, out, budget).map_err(rt::OneOf2::A)?);
 Ok(next_plain(s, out, budget).map_err(rt::OneOf2::B)?)
 }
 
-/// Decodes the whole stream into `out`, honoring the lifetime cap the stream was opened with.
-pub(crate) fn stream_read_all(s: &mut DecompressStream, out: &mut Vec<u8>) -> Result<u64, rt::OneOf2<DecompressError, Errno>> {
-let mut total: u64 = 0;
-loop {
-match stream_next(s, out, STREAM_CHUNK)? {
-Some(n) => {
-total += n;
-},
-None => break,
-}
-}
-Ok(total)
-}
-
-/// Decodes an in-memory gzip or zstd buffer (magic detection decides), for callers that already
-/// hold the bytes. Tool-only formats refuse with `ToolRequired`: their tool reads a path.
-pub(crate) fn decompress_bytes(bytes: Vec<u8>, head: &[u8], path: &str, max_out: u64) -> Result<Vec<u8>, DecompressError> {
-let path_bytes: Vec<u8> = path.as_bytes().to_vec();
-let kind: Compression = detect_compression(head, &path_bytes);
-if matches!(kind, Compression::Gzip) {
-return Ok(match heme_compress::gzip::decompress(&bytes, stream_cap(max_out)) { Ok(v) => v, Err(heme_compress::gzip::Error::BadMagic) => return Err(DecompressError::BadMagic), Err(heme_compress::gzip::Error::Corrupt) => return Err(DecompressError::Corrupt), Err(heme_compress::gzip::Error::Truncated) => return Err(DecompressError::Truncated), Err(heme_compress::gzip::Error::ChecksumMismatch) => return Err(DecompressError::ChecksumMismatch), Err(heme_compress::gzip::Error::OutputTooLarge) => return Err(DecompressError::OutputTooLarge), });
-}
-if matches!(kind, Compression::Zstd) {
-// The one-shot path stays bounded: bgrep's `0` (no caller cap) resolves to the default
-// 64 MiB budget here instead of becoming zstd's zero-byte cap.
-let limit: u64 = if max_out == 0 {
-heme_compress::zstd::DEFAULT_MAX_OUT
-} else {
-max_out
-};
-return Ok(heme_compress::zstd::decompress(&bytes, limit).map_err(|e| zstd_to_decompress_err(e))?);
-}
-if matches!(kind, Compression::None) {
-return Ok(bytes);
-}
-Err(DecompressError::ToolRequired)
-}
-
 /// Synthetic internal error codes for a `-z` refusal. Every explicit root, sequential walk and
 /// parallel walk already carries an `errno` code to one formatter and one `had_error`, so a decode
 /// failure travels that same path and reports (exit 2) identically everywhere.
@@ -792,17 +754,17 @@ let opened: Option<Fd> = open_bytes(path, rt::os::O_RDONLY | rt::os::O_NONBLOCK)
 match opened {
 None => false,
 Some(fd) => {
-let end_19__ = 'defer_19: {
-let st: CStat = match fd.fstat() { Ok(v) => v, Err(Errno { .. }) => break 'defer_19 true, };
+let end_18__ = 'defer_18: {
+let st: CStat = match fd.fstat() { Ok(v) => v, Err(Errno { .. }) => break 'defer_18 true, };
 if (rt::sys::stat_mode(st) & 0xF000) != 0x8000 {
-break 'defer_19 true;
+break 'defer_18 true;
 }
 let mut head: Bytes = Bytes::with_capacity(8);
-let got: u64 = match read_append(fd, &mut head, 8, 8) { Ok(v) => v, Err(Errno { .. }) => break 'defer_19 true, };
+let got: u64 = match read_append(fd, &mut head, 8, 8) { Ok(v) => v, Err(Errno { .. }) => break 'defer_18 true, };
 !matches!(detect_compression(&(&head)[..got as usize], path), Compression::None)
 };
 rt::os::close_quiet(fd);
-end_19__
+end_18__
 },
 }
 }
@@ -865,18 +827,18 @@ Ok(moved)
 pub(crate) fn spawn_tool(kind: Compression, raw: i32) -> Result<ToolChild, DecompressError> {
 {
 let input: i32 = match dup_above_stdio(raw) { Ok(v) => v, Err(Errno { .. }) => return Err(DecompressError::ToolFailed), };
-let end_20__ = 'defer_20: {
+let end_19__ = 'defer_19: {
 let mut pair: PipePair = PipePair { read: -1, write: -1 };
-let piped: bool = match 'try_21: {
+let piped: bool = match 'try_20: {
 if cfg!(target_os = "linux") {
-let _rc: i32 = match rt::host::sys::proc_sys::pipe2(&mut pair, rt::os::O_CLOEXEC) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
+let _rc: i32 = match rt::host::sys::proc_sys::pipe2(&mut pair, rt::os::O_CLOEXEC) { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
 } else {
-let _rc: i32 = match rt::host::sys::proc_sys::pipe(&mut pair) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
-match rt::sys::close_on_exec(pair.read) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
-match rt::sys::close_on_exec(pair.write) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
+let _rc: i32 = match rt::host::sys::proc_sys::pipe(&mut pair) { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
+match rt::sys::close_on_exec(pair.read) { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
+match rt::sys::close_on_exec(pair.write) { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
 }
-pair.read = match lift_above_stdio(pair.read) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
-pair.write = match lift_above_stdio(pair.write) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
+pair.read = match lift_above_stdio(pair.read) { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
+pair.write = match lift_above_stdio(pair.write) { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 if !piped {
@@ -886,14 +848,14 @@ rt::sys::close_raw(pair.read);
 if pair.write >= 0 {
 rt::sys::close_raw(pair.write);
 }
-break 'defer_20 Err(DecompressError::ToolFailed);
+break 'defer_19 Err(DecompressError::ToolFailed);
 }
 let mut actions: SpawnActions = SpawnActions { words: [0u64; 12] };
 let init: i32 = rt::host::sys::proc_sys::actions_init(&mut actions);
 if init != 0 {
 rt::sys::close_raw(pair.read);
 rt::sys::close_raw(pair.write);
-break 'defer_20 Err(DecompressError::ToolFailed);
+break 'defer_19 Err(DecompressError::ToolFailed);
 }
 // Every source is `>= 3` and distinct from its target, so each dup clears close-on-exec and
 // the stderr open cannot overwrite a descriptor a later action still reads.
@@ -915,7 +877,7 @@ if actions_rc != 0 {
 let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut actions) };
 rt::sys::close_raw(pair.read);
 rt::sys::close_raw(pair.write);
-break 'defer_20 Err(DecompressError::ToolFailed);
+break 'defer_19 Err(DecompressError::ToolFailed);
 }
 let mut argv: Vec<Str> = Vec::with_capacity(2);
 argv.push(tool_name(kind).clone());
@@ -932,7 +894,7 @@ if rt::host::sys::proc_sys::attrs_init(&mut darwin_attrs) != 0 {
 let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut actions) };
 rt::sys::close_raw(pair.read);
 rt::sys::close_raw(pair.write);
-break 'defer_20 Err(DecompressError::ToolFailed);
+break 'defer_19 Err(DecompressError::ToolFailed);
 }
 // SAFETY: `darwin_attrs` was filled by `attrs_init` above and is not destroyed yet.
 if unsafe { rt::host::sys::proc_sys::attrs_flags(&mut darwin_attrs, 0x4000) } != 0 {
@@ -942,7 +904,7 @@ let _ = unsafe { rt::host::sys::proc_sys::attrs_destroy(&mut darwin_attrs) };
 let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut actions) };
 rt::sys::close_raw(pair.read);
 rt::sys::close_raw(pair.write);
-break 'defer_20 Err(DecompressError::ToolFailed);
+break 'defer_19 Err(DecompressError::ToolFailed);
 }
 has_attrs = true;
 }
@@ -965,14 +927,14 @@ rt::sys::close_raw(pair.write);
 if spawned != 0 {
 rt::sys::close_raw(pair.read);
 if spawned == libc::ENOENT {
-break 'defer_20 Err(DecompressError::ToolMissing);
+break 'defer_19 Err(DecompressError::ToolMissing);
 }
-break 'defer_20 Err(DecompressError::ToolFailed);
+break 'defer_19 Err(DecompressError::ToolFailed);
 }
 Ok(ToolChild { pipe: pair.read, pid: pid.value })
 };
 rt::sys::close_raw(input);
-end_20__
+end_19__
 }
 }
 

@@ -5,6 +5,34 @@ pub(crate) const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TimeLayout {
+    Ctime,
+    Iso,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Quote {
+    Single,
+    Double,
+}
+
+/// Matches GNU diff's `LC_TIME` selection for context headers, env-only (no
+/// `setlocale`): `C`, `POSIX`, and unset/empty values keep ctime; any other
+/// locale uses full ISO.
+pub(crate) fn context_time_layout() -> TimeLayout {
+    for &key in ["LC_ALL", "LC_TIME", "LANG"].iter() {
+        if let Some(v) = rt::sys::env::var_non_empty(key) {
+            return if v == "C" || v == "POSIX" {
+                TimeLayout::Ctime
+            } else {
+                TimeLayout::Iso
+            };
+        }
+    }
+    TimeLayout::Ctime
+}
+
 pub(crate) fn timestamp(t: Timestamp, context: bool) -> Result<Str, IoError> {
     let offset = rt::sys::clock::zone_offset(t)?;
     let dt = rt::time::at_offset(t, offset);
@@ -51,17 +79,55 @@ pub(crate) fn timestamp(t: Timestamp, context: bool) -> Result<Str, IoError> {
     Ok(s)
 }
 
+/// Appends `raw` wrapped in `quote` using GNU's C-locale escapes (strictly
+/// printable ASCII). Under `PathFlavor.Windows`, native `'\\'` emits as `'/'`.
+pub(crate) fn push_c_quoted(out: &mut Str, raw: &[u8], quote: Quote, flavor: PathFlavor) {
+    let win = matches!(flavor, PathFlavor::Windows);
+    let delim: u8 = match quote {
+        Quote::Single => b'\'',
+        Quote::Double => b'"',
+    };
+    rt::text::push_byte(out, delim);
+    for &b in raw.iter() {
+        let c = if win && b == b'\\' { b'/' } else { b };
+        match c {
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            7 => out.push_str("\\a"),
+            8 => out.push_str("\\b"),
+            11 => out.push_str("\\v"),
+            12 => out.push_str("\\f"),
+            b'\\' => out.push_str("\\\\"),
+            _ => {
+                if c == delim {
+                    rt::text::push_byte(out, b'\\');
+                    rt::text::push_byte(out, delim);
+                } else if c >= b' ' && c < 127 {
+                    rt::text::push_byte(out, c);
+                } else {
+                    rt::text::push_byte(out, b'\\');
+                    rt::text::push_byte(out, b'0' + (c >> 6));
+                    rt::text::push_byte(out, b'0' + ((c >> 3) & 7));
+                    rt::text::push_byte(out, b'0' + (c & 7));
+                }
+            }
+        }
+    }
+    rt::text::push_byte(out, delim);
+}
+
 /// GNU's C-locale pathname quoting. Under `PathFlavor.Windows`, native `'\\'`
 /// directory separators emit as `'/'` in diff and patch headers so `git apply`
 /// and GNU patch accept them while C-quoting and octal escapes stay identical.
 /// Under `PathFlavor.Posix`, literal `'\\'` bytes in filenames stay intact.
 pub(crate) fn push_name_in(out: &mut Bytes, path: &[u8], flavor: PathFlavor) {
     let win = matches!(flavor, PathFlavor::Windows);
-    let quoted = 'find_1: {
+    let quoted = 'find_3: {
         for &raw in path.iter() {
             let c = if win && raw == b'\\' { b'/' } else { raw };
             if c <= b' ' || c >= 127 || c == b'"' || c == b'\\' {
-                break 'find_1 true;
+                break 'find_3 true;
             }
         }
         false
@@ -76,34 +142,9 @@ pub(crate) fn push_name_in(out: &mut Bytes, path: &[u8], flavor: PathFlavor) {
         }
         return;
     }
-    rt::push_byte(out, b'"');
-    for &raw in path.iter() {
-        let c = if win && raw == b'\\' { b'/' } else { raw };
-        match c {
-            b'\n' => rt::push_bytes(out, "\\n".as_bytes()),
-            b'\r' => rt::push_bytes(out, "\\r".as_bytes()),
-            b'\t' => rt::push_bytes(out, "\\t".as_bytes()),
-            7 => rt::push_bytes(out, "\\a".as_bytes()),
-            8 => rt::push_bytes(out, "\\b".as_bytes()),
-            11 => rt::push_bytes(out, "\\v".as_bytes()),
-            12 => rt::push_bytes(out, "\\f".as_bytes()),
-            b'"' | b'\\' => {
-                rt::push_byte(out, b'\\');
-                rt::push_byte(out, c);
-            }
-            _ => {
-                if c < b' ' || c >= 127 {
-                    rt::push_byte(out, b'\\');
-                    rt::push_byte(out, b'0' + (c >> 6));
-                    rt::push_byte(out, b'0' + ((c >> 3) & 7));
-                    rt::push_byte(out, b'0' + (c & 7));
-                } else {
-                    rt::push_byte(out, c);
-                }
-            }
-        }
-    }
-    rt::push_byte(out, b'"');
+    let mut escaped = Str::new();
+    push_c_quoted(&mut escaped, path, Quote::Double, flavor);
+    rt::push_bytes(out, escaped.as_bytes());
 }
 
 pub(crate) fn title_in(
@@ -123,7 +164,7 @@ pub(crate) fn title_in(
     Ok(out)
 }
 
-pub(crate) fn push_preamble_in(
+pub(crate) fn push_preamble(
     out: &mut Bytes,
     o: &Options,
     pair: &Pair,
@@ -133,15 +174,16 @@ pub(crate) fn push_preamble_in(
         rt::push_bytes(out, "diff".as_bytes());
         rt::push_bytes(out, &o.switches);
         rt::push_byte(out, b' ');
-        push_file_in(out, &pair.a, &o.label_a, true, flavor);
+        push_file(out, &pair.a, &o.label_a, NameStyle::Command, flavor);
         rt::push_byte(out, b' ');
-        push_file_in(out, &pair.b, &o.label_b, true, flavor);
+        push_file(out, &pair.b, &o.label_b, NameStyle::Command, flavor);
         rt::push_byte(out, b'\n');
     }
     if matches!(o.style, Style::Unified | Style::Context) {
         let context = matches!(o.style, Style::Context);
-        let a = title_in(&pair.a, &o.label_a, context, flavor)?;
-        let b = title_in(&pair.b, &o.label_b, context, flavor)?;
+        let ctime = context && matches!(o.time_layout, TimeLayout::Ctime);
+        let a = title_in(&pair.a, &o.label_a, ctime, flavor)?;
+        let b = title_in(&pair.b, &o.label_b, ctime, flavor)?;
         heme_diff_lib::push_title(
             out,
             if context { "*** " } else { "--- " },
@@ -156,8 +198,4 @@ pub(crate) fn push_preamble_in(
         );
     };
     Ok(())
-}
-
-pub(crate) fn push_preamble(out: &mut Bytes, o: &Options, pair: &Pair) -> Result<(), IoError> {
-    push_preamble_in(out, o, pair, rt::path::host_flavor())
 }

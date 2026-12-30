@@ -2767,22 +2767,22 @@ end_222__
 }
 
 #[test]
-fn p1_7_walk_rawwalk_yields_an_explicit_dev_null_operand_instead_of_skipping_it() {
+fn p1_7_walk_walk_next_raw_yields_an_explicit_dev_null_operand_instead_of_skipping_it() {
 rt::testing::check(|| {
 {
 let _layer_229 = rt::sys::SystemFs::provide();
 
 let present: bool = rt::sys::fs::exists("/dev/null")?;
 assert!(present);
-let mut w: heme_walk::RawWalk = heme_walk::RawWalk::new(&heme_walk::RawOptions::from_strs(&vec![Str::lit("/dev/null")]));
-match w.next() {
+let mut w: heme_walk::Walk = heme_walk::Walk::new(heme_walk::Options::from_strs(&[Str::lit("/dev/null")]));
+match w.next_raw() {
 Some(e) => {
-assert!(e.rel.is_empty() && &e.name == b"null");
+assert!(e.rel.len() == 0 && e.name.view_of() == b"null");
 assert!(!matches!(e.kind, FileKind::Dir));
 },
 None => { assert!(false); },
 }
-assert!(matches!(w.next(), None));
+assert!(matches!(w.next_raw(), None));
 Ok(())
 }
 });
@@ -4276,13 +4276,16 @@ end_337__
 });
 }
 
-pub(crate) fn write_wave_nul_fixture(path: &str, prefix_hits: bool, hit_at: u64, cross_line: bool, nul_at: u64) -> Result<(), IoError> {
+pub(crate) fn write_wave_nul_fixture(path: &str, prefix_hits: bool, hit_at: u64, cross_line: bool, nul_at: u64, split_at: Option<u64>) -> Result<(), IoError> {
 let total: u64 = PAR_HUGE_MIN + 4096;
 let mut v: Vec<u8> = vec![b'y'; total as usize];
 let mut i: u64 = 63;
 while i < total {
 v[i as usize] = b'\n';
 i += 64;
+}
+if let Some(at) = split_at {
+v[at as usize] = b'y';
 }
 if prefix_hits {
 v[0] = b'H';
@@ -4317,13 +4320,13 @@ let end_342__ = 'defer_342: {
 // -j4 -n -o uses 4 x 64 KiB = 262_144 B waves. A short line crossing 262_144 ends at 262_148,
 // a NUL at 262_200 shares [262_144, 327_680), so only the two earlier hits may be emitted.
 let p_cross: Str = rt::path::join(&root, "cross.bin");
-match write_wave_nul_fixture(&p_cross, true, 262_144, true, 262_200) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
+match write_wave_nul_fixture(&p_cross, true, 262_144, true, 262_200, None) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
 let (a1, ao1) = match t_search(&p_cross, &[Str::lit("-j1"), Str::lit("--no-mmap"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
 let (a4, ao4) = match t_search(&p_cross, &[Str::lit("-j4"), Str::lit("--no-mmap"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
 assert!(a1.matched && a4.matched && a1.matched_lines == 2 && a4.matched_lines == 2 && ao1 == ao4);
 // A line starting right at 262_144 is also pulled into the first wave; NUL is the block's last byte.
 let p_last: Str = rt::path::join(&root, "last.bin");
-match write_wave_nul_fixture(&p_last, false, 262_144, false, 327_679) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
+match write_wave_nul_fixture(&p_last, false, 262_144, false, 327_679, None) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
 let (b1, bo1) = match t_search(&p_last, &[Str::lit("-j1"), Str::lit("--no-mmap"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
 let (b4, bo4) = match t_search(&p_last, &[Str::lit("-j4"), Str::lit("--no-mmap"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
 assert!(!b1.matched && !b4.matched && b1.matched_lines == 0 && b4.matched_lines == 0 && bo1.is_empty() && bo4.is_empty());
@@ -4332,13 +4335,13 @@ let (bt4, bto4) = match t_search(&p_last, &[Str::lit("-j4"), Str::lit("--no-mmap
 assert!(bt1.matched && bt4.matched && bt1.matched_lines == 1 && bt4.matched_lines == 1 && bto1 == bto4);
 // Positive control: NUL at the first byte of the next 64 KiB block (327_680) keeps the crossing hit.
 let p_next: Str = rt::path::join(&root, "next.bin");
-match write_wave_nul_fixture(&p_next, true, 262_144, true, 327_680) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
+match write_wave_nul_fixture(&p_next, true, 262_144, true, 327_680, None) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
 let (c1, co1) = match t_search(&p_next, &[Str::lit("-j1"), Str::lit("--no-mmap"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
 let (c4, co4) = match t_search(&p_next, &[Str::lit("-j4"), Str::lit("--no-mmap"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
 assert!(c1.matched && c4.matched && c1.matched_lines == 3 && c4.matched_lines == 3 && co1 == co4);
 // -j3 --json uses 3 x 32 KiB = 98_304 B waves (mid-block); a NUL at 100_000 suppresses a hit at 70_016.
 let p_json: Str = rt::path::join(&root, "json.bin");
-match write_wave_nul_fixture(&p_json, false, 70_016, false, 100_000) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
+match write_wave_nul_fixture(&p_json, false, 70_016, false, 100_000, None) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
 let (d1, do1) = match t_search(&p_json, &[Str::lit("-j1"), Str::lit("--no-mmap"), Str::lit("--json"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
 let (d3, do3) = match t_search(&p_json, &[Str::lit("-j3"), Str::lit("--no-mmap"), Str::lit("--json"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_342 Err(e.into()) };
 assert!(!d1.matched && !d3.matched && d1.matched_lines == 0 && d3.matched_lines == 0 && do1.is_empty() && do3.is_empty());
@@ -4346,6 +4349,230 @@ Ok(())
 };
 t_cleanup(&root);
 end_342__
+}
+});
+}
+
+#[test]
+fn serial_and_sorted_walk_chunk_reads_stay_read_block_aligned_after_a_partial_line() {
+rt::testing::check(|| {
+{
+let _layer_349 = rt::sys::SystemFs::provide();
+let _layer_350 = rt::sys::SystemProcess::provide();
+let _layer_351 = rt::sys::SystemStdio::provide();
+
+let root: Str = rt::os::temp_dir("/tmp", "bgrep_chunk_align_nul")?;
+let end_346__ = 'defer_346: {
+let total: u64 = PAR_HUGE_MIN + 4096;
+// v[65_535] = 'y' leaves a 64-byte partial line after the first 64 KiB read; without alignment,
+// the next CHUNK read stops at 327_616 and emits HIT at 262_144 before seeing NUL at 327_679.
+let p_drift: Str = rt::path::join(&root, "drift.bin");
+match write_wave_nul_fixture(&p_drift, false, 262_144, false, 327_679, Some(65_535)) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+let (s1, so1) = match t_search(&p_drift, &[Str::lit("-j1"), Str::lit("--no-mmap"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+let (s4, so4) = match t_search(&p_drift, &[Str::lit("-j4"), Str::lit("--no-mmap"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+assert!(!s1.matched && !s4.matched && s1.matched_lines == 0 && so1.is_empty() && so4.is_empty());
+let (sa, _) = match t_search(&p_drift, &[Str::lit("-j1"), Str::lit("--no-mmap"), Str::lit("-a"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+assert!(sa.matched && sa.matched_lines == 1);
+// Positive control: NUL at 327_680 (next 64 KiB block) keeps the hit at 262_144.
+let p_next: Str = rt::path::join(&root, "next.bin");
+match write_wave_nul_fixture(&p_next, false, 262_144, false, 327_680, Some(65_535)) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+let (n1, no1) = match t_search(&p_next, &[Str::lit("-j1"), Str::lit("--no-mmap"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+let (n4, no4) = match t_search(&p_next, &[Str::lit("-j4"), Str::lit("--no-mmap"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")], PathOrigin::Walked) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+assert!(n1.matched && n4.matched && n1.matched_lines == 1 && no1 == no4);
+// Unaligned pre-filled carry (simulating a short read ending at 327_616) holds back [262_144, 327_616).
+let o_ser: Options = match argv_opts(&[Str::lit("-j1"), Str::lit("--no-mmap"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")]) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+let sh_ser: Shape = file_shape(&o_ser);
+for (fp, want) in [(p_drift, 0u64), (p_next, 1u64)].iter() {
+let fd: Fd = match open_read_bytes(fp.as_bytes()) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
+let mut carry: Bytes = Bytes::with_capacity(327_616);
+while carry.len() < 327_616 {
+let g: u64 = match { let max_bytes = 327_616 - carry.len() as u64; rt::bytes::bytes_::read_from_fd_upto(&mut carry, fd, max_bytes) } { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+assert!(g > 0);
+}
+let init_st: StreamState = StreamState { base: 0, line_no: 1, remaining: file_limit(&o_ser), matched_lines: 0, matches: 0, started: false, stopped: None, stop_line: 0, done: false, binary_offset: None, bytes_printed: 0, start_ns: 0, last_match_end: 0, keep_summary_after: false };
+let mut sink: Bytes = Bytes::new();
+let mut ctx: Ctx = Ctx::new(0, 0);
+let h: FileHit = match huge_search_serial_from(fp.as_bytes(), &o_ser, &(match Engine::new(&o_ser) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) }), init_st, &mut carry, &mut sink, &mut ctx, &make_paint(fp.as_bytes(), &o_ser, false, sh_ser), sh_ser, fd, total, PathOrigin::Walked, CHUNK, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+assert!(h.matched_lines == *want && h.matched == (*want > 0));
+}
+// Sorted parallel walk (`stream_walked_huge_sorted`) doubles 256 KiB -> 512 KiB on the 64-byte
+// carry, so without alignment its second read stops at 589_760 before NUL at 589_823.
+let wdir: Str = rt::path::join(&root, "w");
+match rt::sys::fs::make_dir_all(&wdir) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+match write_wave_nul_fixture(&rt::path::join(&wdir, "a_drop.bin"), false, 524_288, false, 589_823, Some(65_535)) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+match write_wave_nul_fixture(&rt::path::join(&wdir, "b_keep.bin"), false, 524_288, false, 589_824, Some(65_535)) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+let wo: Options = match argv_opts(&[Str::lit("--sort"), Str::lit("path"), Str::lit("--no-mmap"), Str::lit("-n"), Str::lit("-o"), Str::lit("HIT")]) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+let (wm, _, _, wout) = match run_par_dir(&wdir, &wo, false, 2) { Ok(v) => v, Err(e) => break 'defer_346 Err(e.into()) };
+assert!(wm && !wout.contains("a_drop.bin") && wout.contains("b_keep.bin"));
+Ok(())
+};
+t_cleanup(&root);
+end_346__
+}
+});
+}
+
+pub(crate) fn t_search_fifo(root: &str, name: &str, src_name: &str, args: &[Str]) -> Result<(FileHit, Str), rt::OneOf5<Errno, Fault, IoError, NotFound, heme_regex::Refused>> {
+par_spawn_fifo_writer(root, name, src_name).map_err(rt::OneOf5::C)?;
+Ok(t_search(&rt::path::join(root, name), args, PathOrigin::Explicit).map_err(|e| match e { rt::OneOf4::A(e) => rt::OneOf5::A(e), rt::OneOf4::B(e) => rt::OneOf5::B(e), rt::OneOf4::C(e) => rt::OneOf5::D(e), rt::OneOf4::D(e) => rt::OneOf5::E(e) })?)
+}
+
+#[test]
+fn buffered_explicit_streams_drain_complete_lines_inside_the_3_byte_bom_peek_before_nul() {
+rt::testing::check(|| {
+{
+let _layer_353 = rt::tasks::deterministic();
+let _layer_354 = rt::sys::SystemFs::provide();
+let _layer_355 = rt::sys::SystemProcess::provide();
+let _layer_356 = rt::sys::SystemStdio::provide();
+
+let root: Str = rt::os::temp_dir("/tmp", "bgrep_explicit_bom_peek")?;
+let end_352__ = 'defer_352: {
+let p_ar: Str = match t_binary(&root, "ar.bin", "ar\nb\n", 1, "") { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+let p_arr: Str = match t_binary(&root, "arr.bin", "arr\nb\n", 1, "") { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+let p_ab: Str = match t_binary(&root, "ab.bin", "a\nb\n", 1, "") { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+let p_n2: Str = match t_binary(&root, "n2.bin", "a\n", 1, "") { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+let p_n3: Str = match t_binary(&root, "n3.bin", "ar\n", 1, "") { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+let p_bom: Str = rt::path::join(&root, "bom.bin");
+match rt::sys::fs::write(&p_bom, &b"\xEF\xBB\xBFar\nb\n\x00".to_vec()) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+let n5: Str = Str::lit("binary file matches (found \"\\0\" byte around offset 5)\n");
+// Buffered regular file (`--no-mmap`) drains a 3-byte `ar\n` line; mapped (`--mmap`) does not.
+let (h_nm, o_nm) = match t_search(&p_ar, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_nm.matched && o_nm == rt::text(&[&"ar\n", &n5]));
+let (h_mm, o_mm) = match t_search(&p_ar, &[Str::lit("--mmap"), Str::lit("-I"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_mm.matched && o_mm == n5);
+let (h_mm1, o_mm1) = match t_search(&p_ar, &[Str::lit("--mmap"), Str::lit("-I"), Str::lit("-m1"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_mm1.matched && o_mm1 == n5);
+// Boundary, `-m1`, context, `--binary`, `-a`, and stripped UTF-8 BOM under `--no-mmap`.
+let (h_arr, o_arr) = match t_search(&p_arr, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_arr.matched && o_arr == "binary file matches (found \"\\0\" byte around offset 6)\n");
+let (h_ab, o_ab) = match t_search(&p_ab, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("b")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_ab.matched && o_ab == "binary file matches (found \"\\0\" byte around offset 4)\n");
+let (h_n2, o_n2) = match t_search(&p_n2, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_n2.matched && o_n2 == "binary file matches (found \"\\0\" byte around offset 2)\n");
+let (h_n3, o_n3) = match t_search(&p_n3, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_n3.matched && o_n3 == "ar\nbinary file matches (found \"\\0\" byte around offset 3)\n");
+let (h_m1, o_m1) = match t_search(&p_ar, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("-m1"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_m1.matched && o_m1 == "ar\n");
+let (h_b1, o_b1) = match t_search(&p_ar, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("-B1"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_b1.matched && o_b1 == rt::text(&[&"ar\n", &n5]));
+let (h_a1, o_a1) = match t_search(&p_ar, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("-A1"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_a1.matched && o_a1 == rt::text(&[&"ar\n", &n5]));
+let (h_c1, o_c1) = match t_search(&p_ar, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("-C1"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_c1.matched && o_c1 == rt::text(&[&"ar\n", &n5]));
+let (h_b1m, o_b1m) = match t_search(&p_ab, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("-B1"), Str::lit("b")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(!h_b1m.matched && o_b1m.is_empty());
+let (h_bin, o_bin) = match t_search(&p_ar, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("--binary"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_bin.matched && o_bin == rt::text(&[&"ar\n", &n5]));
+let (h_txt, o_txt) = match t_search(&p_ar, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("-a"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_txt.matched && o_txt == "ar\n");
+let (h_bom, o_bom) = match t_search(&p_bom, &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(h_bom.matched && o_bom == n5);
+// Non-regular streams (FIFOs) cannot be mapped, so even `--mmap` drains the peek, while
+// a stripped UTF-8 BOM on a FIFO keeps `peek_len == 0` and prints only the notice.
+{
+let (hf, of) = match t_search_fifo(&root, "ar.fifo", "ar.bin", &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("a")]) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(hf.matched && of == rt::text(&[&"ar\n", &n5]));
+let (hfm, ofm) = match t_search_fifo(&root, "ar_mm.fifo", "ar.bin", &[Str::lit("--mmap"), Str::lit("-I"), Str::lit("a")]) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(hfm.matched && ofm == rt::text(&[&"ar\n", &n5]));
+let (hf1, of1) = match t_search_fifo(&root, "ar_m1.fifo", "ar.bin", &[Str::lit("-I"), Str::lit("-m1"), Str::lit("a")]) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(hf1.matched && of1 == "ar\n");
+let (hfb, ofb) = match t_search_fifo(&root, "bom.fifo", "bom.bin", &[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("a")]) { Ok(v) => v, Err(e) => break 'defer_352 Err(e.into()) };
+assert!(hfb.matched && ofb == n5);
+Ok(())
+}
+};
+t_cleanup(&root);
+end_352__
+}
+});
+}
+
+#[test]
+fn walked_binary_searches_stdin_mmap_and_chunk_utf_8_bom_peek_boundaries() {
+rt::testing::check(|| {
+{
+let _layer_363 = rt::sys::SystemFs::provide();
+let _layer_364 = rt::sys::SystemProcess::provide();
+let _layer_365 = rt::sys::SystemStdio::provide();
+let _layer_366 = EmptyEnv::provide();
+
+let root: Str = rt::os::temp_dir("/tmp", "bgrep_walk_bom_peek")?;
+let end_357__ = 'defer_357: {
+let wdir: Str = rt::path::join(&root, "w");
+let sub: Str = rt::path::join(&wdir, "sub");
+match rt::sys::fs::make_dir_all(&sub) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+let p_ar: Str = match t_binary(&sub, "ar.bin", "ar\nb\n", 1, "") { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+let p_arr: Str = match t_binary(&sub, "arr.bin", "arr\nb\n", 1, "") { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+let n5: Str = Str::lit("binary file matches (found \"\\0\" byte around offset 5)\n");
+let n6: Str = Str::lit("binary file matches (found \"\\0\" byte around offset 6)\n");
+let want_ar: Str = rt::text(&[&p_ar, &":ar\n", &p_ar, &": ", &n5]);
+let want_arr: Str = rt::text(&[&p_arr, &": ", &n6]);
+// Sequential (-j1), parallel (-j2), path-sorted, and modified-sorted --no-mmap --binary
+// walks all drain a 3-byte line inside BOM_PEEK and keep a 4-byte line notice-only.
+let walk_cases: Vec<(Vec<Str>, u64)> = vec![(vec![Str::lit("--no-mmap"), Str::lit("--binary"), Str::lit("-H"), Str::lit("-N"), Str::lit("a")], 1), (vec![Str::lit("--no-mmap"), Str::lit("--binary"), Str::lit("-H"), Str::lit("-N"), Str::lit("a")], 2), (vec![Str::lit("--no-mmap"), Str::lit("--binary"), Str::lit("-H"), Str::lit("-N"), Str::lit("--sort"), Str::lit("path"), Str::lit("a")], 2)];
+for (args, threads) in walk_cases.iter() {
+let wo: Options = match argv_opts(args) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+let (wm, _, _, wout) = match run_par_dir(&wdir, &wo, false, *threads) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+assert!(wm && wout.contains(&*want_ar) && wout.contains(&*want_arr));
+assert_eq!(wout.len() as u64, want_ar.len() as u64 + want_arr.len() as u64);
+}
+// Time-sorted searches dispatch through `search_time_sorted`, not `par_search_dir`.
+let (sm, sout) = match flags_sorted(&vec![Str::lit("--no-mmap"), Str::lit("--binary"), Str::lit("-H"), Str::lit("-N"), Str::lit("--sort"), Str::lit("modified"), Str::lit("a"), wdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+assert!(sm && sout.contains(&*want_ar) && sout.contains(&*want_arr));
+assert_eq!(sout.len() as u64, want_ar.len() as u64 + want_arr.len() as u64);
+// `-m1` stops after the 3-byte match without emitting the binary notice for ar.bin.
+let want_ar_m1: Str = rt::text(&[&p_ar, &":ar\n"]);
+for &threads in [1u64, 2u64].iter() {
+let wo: Options = match argv_opts(&[Str::lit("--no-mmap"), Str::lit("--binary"), Str::lit("-H"), Str::lit("-N"), Str::lit("-m1"), Str::lit("a")]) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+let (wm, _, _, wout) = match run_par_dir(&wdir, &wo, false, threads) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+assert!(wm && wout.contains(&*want_ar_m1) && !wout.contains(&*rt::text(&[&p_ar, &": ", &n5])) && wout.contains(&*want_arr));
+}
+// `--mmap --binary` skips the BOM_PEEK read and emits only the notice.
+for &threads in [1u64, 2u64].iter() {
+let wo: Options = match argv_opts(&[Str::lit("--mmap"), Str::lit("--binary"), Str::lit("-H"), Str::lit("-N"), Str::lit("a")]) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+let (wm, _, _, wout) = match run_par_dir(&wdir, &wo, false, threads) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+assert!(wm && !wout.contains(&*rt::text(&[&p_ar, &":ar\n"])) && wout.contains(&*rt::text(&[&p_ar, &": ", &n5])) && wout.contains(&*want_arr));
+}
+// `search_stdin` ignores `--mmap` even when backed by a regular file.
+let stdin_cases: Vec<(Vec<Str>, Str)> = vec![(vec![Str::lit("--mmap"), Str::lit("-I"), Str::lit("-N"), Str::lit("a")], rt::text(&[&"ar\n", &n5])), (vec![Str::lit("--mmap"), Str::lit("-I"), Str::lit("-N"), Str::lit("-m1"), Str::lit("a")], Str::lit("ar\n"))];
+for (args, want) in stdin_cases.iter() {
+let so: Options = match argv_opts(args) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+let fd: Fd = match open_read_bytes(p_ar.as_bytes()) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
+let mut scratch: Bytes = Bytes::new();
+let mut sink: Bytes = Bytes::new();
+let mut ctx: Ctx = Ctx::new(0, 0);
+let h: FileHit = match search_stdin_fd(fd, &so, &(match Engine::new(&so) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) }), false, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+assert!(h.matched && rt::text::from_utf8_lossy(&sink) == *want);
+}
+// `search_huge_bom` with a stripped UTF-8 BOM and `size > 0` (`step == CHUNK > READ_BLOCK`)
+// keeps `peek_len == 0` on an early NUL (`< READ_BLOCK`) in both initial carry and loop read.
+let p_empty: Str = rt::path::join(&root, "empty.bin");
+match rt::sys::fs::write(&p_empty, &Vec::new()) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+let bo: Options = match argv_opts(&[Str::lit("--no-mmap"), Str::lit("-I"), Str::lit("-N"), Str::lit("a")]) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+let bsh: Shape = file_shape(&bo);
+for &prefill in [true, false].iter() {
+let fd: Fd = match open_read_bytes((if prefill {
+&p_empty
+} else {
+&p_ar
+}).as_bytes()) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
+let mut carry: Bytes = Bytes::new();
+if prefill {
+rt::push_bytes(&mut carry, b"ar\nb\n\x00");
+}
+let mut sink: Bytes = Bytes::new();
+let mut ctx: Ctx = Ctx::new(0, 0);
+let h: FileHit = match search_huge_bom(p_ar.as_bytes(), &bo, &(match Engine::new(&bo) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) }), Transcoder::from_bom(BomKind::Utf8), fd, 6, PathOrigin::Explicit, &mut carry, &mut sink, &mut ctx, &make_paint(p_ar.as_bytes(), &bo, false, bsh), bsh, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+assert!(h.matched && rt::text::from_utf8_lossy(&sink) == n5);
+}
+Ok(())
+};
+t_cleanup(&root);
+end_357__
 }
 });
 }

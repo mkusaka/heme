@@ -5,13 +5,21 @@ use crate::tests_array::*;
 #[allow(unused_imports)]
 use crate::tests_compound_assign::*;
 #[allow(unused_imports)]
+use crate::tests_eval_parity::*;
+#[allow(unused_imports)]
 use crate::tests_fmt::*;
+#[allow(unused_imports)]
+use crate::tests_inline_budget::*;
 #[allow(unused_imports)]
 use crate::tests_num::*;
 #[allow(unused_imports)]
 use crate::tests_opt::*;
 #[allow(unused_imports)]
 use crate::tests_parser::*;
+#[allow(unused_imports)]
+use crate::tests_pinv::*;
+#[allow(unused_imports)]
+use crate::tests_prefilter_arr_len::*;
 #[allow(unused_imports)]
 use crate::tests_record::*;
 #[allow(unused_imports)]
@@ -71,6 +79,21 @@ vp_storage_check("__S__ = \"65\"; printf \"[%c]\\n\", __S__", "x\n", "[6]\n");
 vp_storage_check("y = \"ab\" \"cd\"; __S__ = 9; ++__S__; y = __S__; print (__S__ > 9), (y > 9), (__S__ == y)", "x\n", "1 1 1\n");
 // Non-matching sub preserves numeric provenance; matching sub converts to plain string.
 vp_storage_check("__S__ = 10; sub(/9/, \"X\", __S__); b1 = (__S__ > 9); sub(/0/, \"0\", __S__); b2 = (__S__ > 9); print b1, b2", "x\n", "1 0\n");
+Ok(())
+});
+}
+
+#[test]
+fn vm_changing_convfmt_leaves_pending_0_rebuild_lazy_while_ofs_stays_eager() {
+rt::testing::check(|| {
+for (prog, want) in [(Str::lit("{ $2 = 1/3; CONVFMT = \"%.3f\"; print $0, $2 \"\", $2 }"), Str::lit("a 0.333 0.333 0.333333\n")), (Str::lit("{ $2 = 1/3; print $0; CONVFMT = \"%.3f\"; print $0, $2 \"\", $2 }"), Str::lit("a 0.333333\na 0.333333 0.333 0.333333\n")), (Str::lit("{ $2 = 1/3; OFS = \":\"; print $0 }"), Str::lit("a 0.333333\n")), (Str::lit("{ $2 = 1/3; CONVFMT = \"%.2f\"; OFS = \":\"; print $0 }"), Str::lit("a 0.33\n")), (Str::lit("{ $2 = 1/3; OFS = \":\"; CONVFMT = \"%.2f\"; print $0 }"), Str::lit("a 0.333333\n")), (Str::lit("{ $2 = 1/3; CONVFMT = \"%.2f\"; CONVFMT = \"%.4f\"; print $0 }"), Str::lit("a 0.3333\n")), (Str::lit("{ $2 = 1/3; sub(/6g/, \"3f\", CONVFMT); print $0 }"), Str::lit("a 0.333\n")), (Str::lit("{ $2 = 1/3; print $0, (CONVFMT = \"%.3f\"), $0 }"), Str::lit("a 0.333333 %.3f a 0.333333\n")), (Str::lit("{ $2 = 1/3; x = $0; CONVFMT = \"%.2f\"; print $0 }"), Str::lit("a 0.333333\n")), (Str::lit("function f(  x) { x = $0 } { $2 = 1/3; f(); CONVFMT = \"%.2f\"; print $0 }"), Str::lit("a 0.333333\n")), (Str::lit("{ $2 = 1/3; $0; CONVFMT = \"%.2f\"; print $0 }"), Str::lit("a 0.333333\n")), (Str::lit("{ $2 = 1/3; length(); CONVFMT = \"%.2f\"; print $0 }"), Str::lit("a 0.333333\n")), (Str::lit("{ $2 = 1/3; length($0); CONVFMT = \"%.2f\"; print $0 }"), Str::lit("a 0.333333\n")), (Str::lit("{ $2 = 1/3; $0 == \"x\"; CONVFMT = \"%.2f\"; print $0 }"), Str::lit("a 0.333333\n")), (Str::lit("{ $2 = 1/3; $0 + 0; CONVFMT = \"%.2f\"; print $0 }"), Str::lit("a 0.333333\n")), (Str::lit("{ $2 = 1/3; x = ($0 == 0); CONVFMT = \"%.2f\"; print $0 }"), Str::lit("a 0.333333\n")), (Str::lit("{ $2 = 1/3; x = ($0 + 0); CONVFMT = \"%.2f\"; print $0 }"), Str::lit("a 0.333333\n")), (Str::lit("{ $2 = 1/3; /a/; CONVFMT = \"%.2f\"; print $0 }"), Str::lit("a 0.333333\n"))].iter() {
+for &posix in [false, true].iter() {
+let (rc, out, err) = vt_run_balanced(prog, "a b\n", posix, false);
+assert_eq!(rc, 0);
+assert_eq!(&*out, AsRef::<str>::as_ref(&want));
+assert!(matches!(err, None));
+}
+}
 Ok(())
 });
 }

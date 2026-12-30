@@ -72,7 +72,7 @@ pub(crate) min_len: u64,
 pub(crate) blob: Vec<u8>,
 pub(crate) off: Vec<u32>,
 pub(crate) len: Vec<u32>,
-pub(crate) first_off: [u32; 257],
+pub(crate) first_off: [u8; 257],
 pub(crate) first_idx: Vec<u32>,
 pub(crate) first_mask: [u8; 256],
 }
@@ -104,11 +104,7 @@ s[k as usize]
 true
 }
 
-impl Teddy {
-/// Build a `Teddy` multi-literal matcher from `2..=64` non-empty UTF-8 strings.
-/// Returns `None` if `needles.len` is outside `2..=64`, any needle is empty, or total bytes exceed `u32.MAX`.
-pub fn from_strs(needles: &[Str], ascii_case_insensitive: bool) -> Option<Teddy> {
-let n: u64 = needles.len() as u64;
+pub(crate) fn teddy_from_indexed<'a>(n: u64, ascii_case_insensitive: bool, mut needle_at: impl FnMut(u64) -> &'a [u8]) -> Option<Teddy> {
 if n < TEDDY_MIN_LITERALS || n > TEDDY_MAX_LITERALS {
 return None;
 }
@@ -117,51 +113,32 @@ let mut off: Vec<u32> = Vec::new();
 let mut len: Vec<u32> = Vec::new();
 let mut min_len: u64 = u64::MAX;
 for i in 0..n {
-if !teddy_push_needle(needles[i as usize].as_bytes(), ascii_case_insensitive, &mut blob, &mut off, &mut len, &mut min_len) {
+if !teddy_push_needle(needle_at(i), ascii_case_insensitive, &mut blob, &mut off, &mut len, &mut min_len) {
 return None;
 }
 }
 teddy_build_flat(n, min_len, ascii_case_insensitive, blob, off, len)
+}
+
+impl Teddy {
+/// Build a `Teddy` multi-literal matcher from `2..=64` non-empty UTF-8 strings.
+/// Returns `None` if `needles.len` is outside `2..=64`, any needle is empty, or total bytes exceed `u32.MAX`.
+pub fn from_strs(needles: &[Str], ascii_case_insensitive: bool) -> Option<Teddy> {
+teddy_from_indexed(needles.len() as u64, ascii_case_insensitive, |i| needles[i as usize].as_bytes())
 }
 }
 
 impl Teddy {
 /// Build a `Teddy` multi-literal matcher from `2..=64` non-empty raw byte buffers (`0x00..0xFF`).
 pub fn from_bytes(needles: &[Bytes], ascii_case_insensitive: bool) -> Option<Teddy> {
-let n: u64 = needles.len() as u64;
-if n < TEDDY_MIN_LITERALS || n > TEDDY_MAX_LITERALS {
-return None;
-}
-let mut blob: Vec<u8> = Vec::new();
-let mut off: Vec<u32> = Vec::new();
-let mut len: Vec<u32> = Vec::new();
-let mut min_len: u64 = u64::MAX;
-for i in 0..n {
-if !teddy_push_needle(&needles[i as usize], ascii_case_insensitive, &mut blob, &mut off, &mut len, &mut min_len) {
-return None;
-}
-}
-teddy_build_flat(n, min_len, ascii_case_insensitive, blob, off, len)
+teddy_from_indexed(needles.len() as u64, ascii_case_insensitive, |i| &needles[i as usize])
 }
 }
 
 impl Teddy {
 /// Build a `Teddy` multi-literal matcher from `2..=64` non-empty byte vectors (matches `bgrep`).
 pub fn from_vecs(needles: &Vec<Vec<u8>>, ascii_case_insensitive: bool) -> Option<Teddy> {
-let n: u64 = needles.len() as u64;
-if n < TEDDY_MIN_LITERALS || n > TEDDY_MAX_LITERALS {
-return None;
-}
-let mut blob: Vec<u8> = Vec::new();
-let mut off: Vec<u32> = Vec::new();
-let mut len: Vec<u32> = Vec::new();
-let mut min_len: u64 = u64::MAX;
-for i in 0..n {
-if !teddy_push_needle(&needles[i as usize], ascii_case_insensitive, &mut blob, &mut off, &mut len, &mut min_len) {
-return None;
-}
-}
-teddy_build_flat(n, min_len, ascii_case_insensitive, blob, off, len)
+teddy_from_indexed(needles.len() as u64, ascii_case_insensitive, |i| &needles[i as usize])
 }
 }
 
@@ -268,13 +245,12 @@ None => haystack.len() as u64,
 }
 }
 
-impl Teddy {
-/// Every non-overlapping leftmost-first match of `t` in `haystack`, in order.
-pub fn find_all(&self, haystack: &[u8]) -> Vec<MultiMatch> {
+#[inline(always)]
+pub(crate) fn teddy_find_all(t: &Teddy, haystack: &[u8], kind: MatchKind) -> Vec<MultiMatch> {
 let mut out: Vec<MultiMatch> = Vec::new();
 let mut at: u64 = 0;
 while at < haystack.len() as u64 {
-match teddy_scan(self, haystack, at, false) {
+match t.find_with_kind(haystack, at, kind) {
 Some(mm) => {
 out.push(mm);
 at = mm.hi;
@@ -283,23 +259,18 @@ None => break,
 }
 }
 out
+}
+
+impl Teddy {
+/// Every non-overlapping leftmost-first match of `t` in `haystack`, in order.
+pub fn find_all(&self, haystack: &[u8]) -> Vec<MultiMatch> {
+teddy_find_all(self, haystack, MatchKind::LeftmostFirst)
 }
 }
 
 impl Teddy {
 /// Every non-overlapping leftmost-longest match of `t` in `haystack`, in order.
 pub fn find_all_longest(&self, haystack: &[u8]) -> Vec<MultiMatch> {
-let mut out: Vec<MultiMatch> = Vec::new();
-let mut at: u64 = 0;
-while at < haystack.len() as u64 {
-match teddy_scan(self, haystack, at, true) {
-Some(mm) => {
-out.push(mm);
-at = mm.hi;
-},
-None => break,
-}
-}
-out
+teddy_find_all(self, haystack, MatchKind::LeftmostLongest)
 }
 }

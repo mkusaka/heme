@@ -1,7 +1,7 @@
 //! `apps/bdiff/expanded/options.blood`.
 use crate::*;
 
-// Defined in apps/bdiff/options.blood:48 as
+// Defined in apps/bdiff/options.blood:49 as
 //     @derive(cli.Command)
 //     priv struct Cli {
 //         @cli.Command(help: "Normal output (default).") priv normal: bool

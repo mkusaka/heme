@@ -9,7 +9,30 @@ pub(crate) const EXT_WINDOW_MERGE: u64 = 262_144;
 
 pub(crate) const EXT_DEAD: u64 = u64::MAX;
 
-pub(crate) const EXT_MAX_CHUNK: u64 = 536_870_912;
+/// Default single-run budget ceiling (512 MiB), also used before probing and when RAM is unknown.
+pub(crate) const EXT_BASE_CHUNK: u64 = 536_870_912;
+
+/// Hard ceiling on a single mapped indexed run (4 GiB - 64 KiB): 64 KiB-aligned and strictly below
+/// `std.u32.MAX` so `LineRec.off` and `LineRec.len` never overflow `u32`.
+pub(crate) const EXT_MAX_CHUNK: u64 = 0xFFFF_0000;
+
+/// Hard ceiling on a buffered streaming run (2 GiB): keeps `RunWindow.buf`'s 2x growth from
+/// `EXT_WINDOW` (64 KiB) strictly below `std/rt/buf`'s 4 GiB `realloc` cutoff.
+pub(crate) const EXT_MAX_BUF_CHUNK: u64 = 0x8000_0000;
+
+/// Largest power of two `<= min(cap, EXT_MAX_BUF_CHUNK)` (or `cap` when `<= EXT_WINDOW`) so
+/// `RunWindow.buf` doubling never overshoots the probed RAM cap or triggers a 4 GiB copy-alloc.
+pub(crate) fn ext_buf_chunk_cap(cap: u64) -> u64 {
+let lim = rdx_min(cap, EXT_MAX_BUF_CHUNK);
+if lim <= EXT_WINDOW {
+return lim;
+}
+let mut p: u64 = EXT_WINDOW;
+while p <= lim / 2 {
+p *= 2;
+}
+p
+}
 
 /// One merge input. Standard input is the process's own descriptor; a file this run
 /// opened is a linear `Fd` that exactly one path spends, so no `-1` stands in for stdin
@@ -549,11 +572,11 @@ pub(crate) fn ext_read_window(opts: &Options, k: u64) -> u64 {
 if opts.buffer_size == 0 {
 return EXT_WINDOW_MERGE;
 }
-let size = opts.buffer_size / (k * 2);
+let size = opts.buffer_size / k / 2;
 if size < rt::sys::READ_SPARE {
 rt::sys::READ_SPARE
 } else {
-rdx_min(size, EXT_WINDOW)
+rdx_min(size, EXT_WINDOW_MERGE)
 }
 }
 
@@ -673,8 +696,8 @@ TempSet { fallback, pid, nonce, names: Vec::new(), levels: Vec::new(), next_dir:
 
 pub(crate) fn ext_remove_files(temps: &TempSet) {
 for name in temps.names.iter() {
-let _ = match 'try_16: {
-match rt::sys::fs::remove_os(name) { Ok(v) => v, Err(e) => break 'try_16 Err(e) };
+let _ = match 'try_17: {
+match rt::sys::fs::remove_os(name) { Ok(v) => v, Err(e) => break 'try_17 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
 }
@@ -698,25 +721,37 @@ temps.names.push(name.clone());
 Ok((name, out))
 }
 
-pub(crate) fn ext_emit_chunk(data: &[u8], opts: &Options, workers: u64, sink: &mut OutSink) -> Result<(), SortFault> {
+/// Active `work_cap` passed to `rdx_sort` for skip-count gating. Before host memory has been
+/// probed, cap at `EXT_PAR_SPILL_MIN` so unprobed inputs above `EXT_PAR_SPILL_MIN / 33` use exact
+/// pre-counting instead of assuming the 512 MiB default ceiling.
+#[inline]
+pub(crate) fn ext_sort_work_cap(limits: RunLimits, probed: bool) -> u64 {
+if probed {
+limits.work
+} else {
+rdx_min(limits.work, EXT_PAR_SPILL_MIN)
+}
+}
+
+pub(crate) fn ext_emit_chunk(data: &[u8], opts: &Options, workers: u64, work_cap: u64, sink: &mut OutSink) -> Result<(), SortFault> {
 if data.len() as u64 > EXT_MAX_CHUNK {
 // Only a single giant record may exceed the byte window. It is
 // already terminated and sorted. Never narrow its length to u32.
 io_sink_write(sink, data)?;
 return Ok(());
 }
-let run = rdx_sort(data, opts, workers);
+let run = rdx_sort(data, opts, workers, work_cap);
 eng_emit_sorted(data, &run, opts, sink)
 }
 
-pub(crate) fn ext_write_run(data: &[u8], opts: &Options, workers: u64, temps: &mut TempSet, watch: &Option<SignalWatcher>) -> Result<(), SortFault> {
+pub(crate) fn ext_write_run(data: &[u8], opts: &Options, workers: u64, work_cap: u64, temps: &mut TempSet, watch: &Option<SignalWatcher>) -> Result<(), SortFault> {
 sig_check(watch)?;
 let (_, mut out) = ext_temp(opts, temps)?;
 {
 let mut out_scope__ = Scoped::new(out, io_sink_close_quiet);
 {
 let out = &mut *out_scope__;
-ext_emit_chunk(data, opts, workers, out)?;
+ext_emit_chunk(data, opts, workers, work_cap, out)?;
 }
 out = out_scope__.release();
 }
@@ -805,8 +840,8 @@ next.push(path);
 owned += 1;
 for i in at..at + take {
 if i < prev_owned {
-let _ = match 'try_23: {
-match rt::sys::fs::remove_os(&paths[i as usize]) { Ok(v) => v, Err(e) => break 'try_23 Err(e) };
+let _ = match 'try_24: {
+match rt::sys::fs::remove_os(&paths[i as usize]) { Ok(v) => v, Err(e) => break 'try_24 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
 }
@@ -829,7 +864,7 @@ ext_merge_paths(&list, opts, sink, watch)
 
 pub(crate) fn ext_merge_files(opts: &Options, sink: &mut OutSink, watch: &Option<SignalWatcher>) -> Result<(), SortFault> {
 let mut temps = ext_temp_set(opts);
-let end_25__ = {
+let end_26__ = {
 let queue: Vec<OsPath> = if opts.files.is_empty() {
 vec![rt::OsPath::from_str("-")]
 } else {
@@ -838,17 +873,16 @@ rt::clone_vec(&opts.files)
 ext_merge_queue(queue, opts, &mut temps, sink, watch)
 };
 ext_remove_files(&temps);
-end_25__
+end_26__
 }
 
 /// Small spills below 8 MiB do not amortize pool dispatch or worker-local caches.
 pub(crate) const EXT_PAR_SPILL_MIN: u64 = 8_388_608;
 
-/// `work` accounts for both source bytes and the line index. By default
-/// charge the two compact planes. For an explicit -S use GNU's larger
-/// LP64 charge (one and a half line descriptors for one worker, one per
-/// merge level otherwise). This also determines *when* -T is needed.
-/// `ext_limits` always maintains `work >= per_line + 1` so at least one record fits.
+/// `work` accounts for both source bytes and the two compact `LineRec` planes (32 B/line;
+/// `rdx_transpose_balance` drops the source stripe before re-transposing so peak index storage
+/// stays within two planes at every worker count). This also determines when `-T` is needed.
+/// `ext_limits` always maintains `per_line + 1 <= work <= EXT_MAX_CHUNK < std.u32.MAX`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RunLimits {
 pub(crate) work: u64,
@@ -856,28 +890,17 @@ pub(crate) per_line: u64,
 pub(crate) delim: u8,
 }
 
-/// Computes the run byte budget and per-line charge, querying the task pool
-/// width only when an explicit `-S` buffer size needs it for `per_line`.
-pub(crate) fn ext_limits(opts: &Options) -> RunLimits {
-let mut work = EXT_MAX_CHUNK;
-let mut per_line = 2 * std::mem::size_of::<LineRec>() as u64;
+/// Computes the run byte budget and per-line charge capped by `min(max_chunk, EXT_MAX_CHUNK)`.
+/// Independent of worker count, so small inputs with explicit `-S` also defer `Tasks.width()`.
+pub(crate) fn ext_limits(opts: &Options, max_chunk: u64) -> RunLimits {
+let per_line = 2 * std::mem::size_of::<LineRec>() as u64;
+let cap = (per_line + 1).max(rdx_min(max_chunk, EXT_MAX_CHUNK));
+let mut work = cap;
 if opts.buffer_size != 0 {
-let workers = eng_effective_workers(opts);
-let mut levels: u64 = 1;
-let mut width: u64 = 1;
-while width < workers {
-levels += 1;
-width *= 2;
-}
-per_line = if workers <= 1 {
-48
-} else {
-32 * levels
-};
-// GNU rounds to the next line boundary and reserves room to
-// discover EOF. A too-small buffer must still hold one record.
-let request = rdx_min(opts.buffer_size, EXT_MAX_CHUNK);
-let floor_cap = EXT_MAX_CHUNK + per_line + 2;
+// Round to the next 32-byte boundary and reserve room to discover EOF.
+// A too-small buffer must still hold at least one record.
+let request = rdx_min(opts.buffer_size, cap);
+let floor_cap = cap + per_line + 2;
 let floor = if opts.batch_size > floor_cap / 34 {
 floor_cap
 } else {
@@ -892,7 +915,7 @@ let aligned = bytes + 32 - bytes % 32;
 if aligned <= 2 * per_line + 2 {
 work = per_line + 1;
 } else {
-work = rdx_min(aligned - per_line - 2, EXT_MAX_CHUNK);
+work = rdx_min(aligned - per_line - 2, cap);
 }
 }
 RunLimits { work, per_line, delim: types_delim(opts) }
@@ -963,7 +986,7 @@ while chunk.buf[(cut - 1) as usize] != limits.delim {
 cut -= 1;
 }
 let workers = ext_run_workers(opts, limits, cut);
-ext_write_run(&chunk.buf[..cut as usize], opts, workers, temps, watch)?;
+ext_write_run(&chunk.buf[..cut as usize], opts, workers, limits.work, temps, watch)?;
 chunk.buf.drain(..cut as usize);
 if chunk.buf.is_empty() && chunk.buf.capacity() as u64 > limits.work * 2 {
 chunk.buf = Bytes::with_capacity(rdx_min(limits.work, EXT_WINDOW) as usize);
@@ -988,7 +1011,7 @@ Ok(())
 /// input. Read into a separate fixed-size buffer: `Fs.read_some` can fill
 /// *all* spare capacity, even in a buffer grown for a previous long line.
 /// The buffer is owned by the caller so every input file reuses one allocation.
-pub(crate) fn ext_stream_file(src: ExtIn, opts: &Options, limits: RunLimits, chunk: &mut RunWindow, temps: &mut TempSet, watch: &Option<SignalWatcher>, read_buf: &mut Bytes) -> Result<(), SortFault> {
+pub(crate) fn ext_stream_file(src: ExtIn, opts: &Options, limits: &mut RunLimits, probed: &mut bool, chunk: &mut RunWindow, temps: &mut TempSet, watch: &Option<SignalWatcher>, read_buf: &mut Bytes) -> Result<(), SortFault> {
 let mut src_scope = Scoped::new(src, ext_close_input);
 let src = &mut *src_scope;
 let mut terminated = true;
@@ -1000,20 +1023,28 @@ if got == 0 {
 break;
 }
 terminated = read_buf[(got - 1) as usize] == limits.delim;
-ext_feed(read_buf, opts, limits, chunk, temps, watch)?;
+let worst_add = got.saturating_add(1).saturating_mul(limits.per_line + 1);
+if !*probed && chunk.used.saturating_add(worst_add) > EXT_PAR_SPILL_MIN {
+*limits = ext_limits(opts, ext_buf_chunk_cap(main_probe_chunk_cap(opts)));
+*probed = true;
+}
+ext_feed(read_buf, opts, *limits, chunk, temps, watch)?;
 }
 if !terminated {
 let tail: [u8; 1] = [limits.delim];
-ext_feed(&tail, opts, limits, chunk, temps, watch)?;
+ext_feed(&tail, opts, *limits, chunk, temps, watch)?;
 };
 Ok(())
 }
 
 /// Finish a single run directly. Otherwise release the byte window before
-/// opening the tournament's input readers.
-pub(crate) fn ext_sort_external(opts: &Options, sink: &mut OutSink, watch: &Option<SignalWatcher>) -> Result<(), SortFault> {
+/// opening the tournament's input readers. When `cap_hint` is `.None`, host
+/// memory is probed lazily before a run's worst-case charged work exceeds
+/// `EXT_PAR_SPILL_MIN` so short streams skip `/proc/meminfo` and `sysctl`.
+pub(crate) fn ext_sort_external(opts: &Options, cap_hint: Option<u64>, sink: &mut OutSink, watch: &Option<SignalWatcher>) -> Result<(), SortFault> {
 sig_check(watch)?;
-let limits = ext_limits(opts);
+let mut limits = ext_limits(opts, ext_buf_chunk_cap(cap_hint.unwrap_or(EXT_BASE_CHUNK)));
+let mut probed = matches!(cap_hint, Some(_)) || limits.work <= EXT_PAR_SPILL_MIN;
 let mut temps = ext_temp_set(opts);
 let end_32__ = 'defer_32: {
 {
@@ -1035,17 +1066,18 @@ match ext_open_input(&rt::OsPath::from_str("-")) { Ok(v) => v, Err(e) => break '
 } else {
 match ext_open_input(&opts.files[i as usize]) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) }
 };
-match ext_stream_file(src, opts, limits, &mut chunk, &mut temps, watch, &mut read_buf) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) };
+match ext_stream_file(src, opts, &mut limits, &mut probed, &mut chunk, &mut temps, watch, &mut read_buf) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) };
 }
 match sig_check(watch) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) };
 if !chunk.buf.is_empty() {
 let data = &chunk.buf[..];
 let workers = ext_run_workers(opts, limits, data.len() as u64);
+let work_cap = ext_sort_work_cap(limits, probed);
 if temps.names.is_empty() {
-match ext_emit_chunk(data, opts, workers, sink) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) };
+match ext_emit_chunk(data, opts, workers, work_cap, sink) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) };
 break 'defer_32 Ok(());
 }
-match ext_write_run(data, opts, workers, &mut temps, watch) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) };
+match ext_write_run(data, opts, workers, work_cap, &mut temps, watch) { Ok(v) => v, Err(e) => break 'defer_32 Err(e) };
 }
 }
 let queue = rt::clone_vec(&temps.names);

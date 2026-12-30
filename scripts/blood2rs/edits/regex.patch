@@ -1,27 +1,257 @@
 --- a/pcre/parse.rs
 +++ b/pcre/parse.rs
-@@ -347,5 +347,5 @@
+@@ -365,5 +365,5 @@
  }
  if nb == b'0' {
 -// `\0`, `\0d`, `\0dd`: a NUL followed by at most two octal digits (`\x00123` is `\x0012` + `3`).
 +// `\0`, `\0d`, `\0dd`: a NUL followed by at most two octal digits (`\0123` is `\012` + `3`).
  let (next, v) = pcre_octal(&p.text, p.at + 1);
  p.at = next;
+--- a/teddy.rs
++++ b/teddy.rs
+@@ -105,5 +105,5 @@
+ }
+ 
+-pub(crate) fn teddy_from_indexed(n: u64, ascii_case_insensitive: bool, mut needle_at: impl FnMut(u64) -> &[u8]) -> Option<Teddy> {
++pub(crate) fn teddy_from_indexed<'a>(n: u64, ascii_case_insensitive: bool, mut needle_at: impl FnMut(u64) -> &'a [u8]) -> Option<Teddy> {
+ if n < TEDDY_MIN_LITERALS || n > TEDDY_MAX_LITERALS {
+ return None;
+--- a/tests/packed.rs
++++ b/tests/packed.rs
+@@ -7,8 +7,8 @@
+ for i in 0u64..UCD_SCRIPTS.len() as u64 {
+ let row = &UCD_SCRIPTS[i as usize];
+-let sc: PackedSpan = SCRIPT_TABLES[i as usize];
+-let scx: PackedSpan = SCRIPT_EXT_TABLES[i as usize];
+-assert!(row.table.len() as u64 == sc.len as u64 && rt::text::matches_at(PROP_TABLES, sc.off as u64, row.table));
+-assert!(row.scx.len() as u64 == scx.len as u64 && rt::text::matches_at(PROP_TABLES, scx.off as u64, row.scx));
++let sc: PackedSpan = PACKED_PROPS.script_tables[i as usize];
++let scx: PackedSpan = PACKED_PROPS.script_ext_tables[i as usize];
++assert!(row.table.len() as u64 == sc.len as u64 && rt::text::matches_at(&PACKED_PROPS.tables, sc.off as u64, row.table));
++assert!(row.scx.len() as u64 == scx.len as u64 && rt::text::matches_at(&PACKED_PROPS.tables, scx.off as u64, row.scx));
+ assert!(matches!(ucd_sc_find_script(row.long, 0, row.long.len() as u64), Some(g1) if g1.off == sc.off && g1.len == sc.len));
+ assert!(matches!(ucd_sc_find_script(row.code, 0, row.code.len() as u64), Some(g2) if g2.off == sc.off && g2.len == sc.len));
+@@ -19,6 +19,6 @@
+ for i in 0u64..UCD_BINARY_ALIASES.len() as u64 {
+ let entry = &UCD_BINARY_ALIASES[i as usize];
+-let sp: PackedSpan = BINARY_TABLES[i as usize];
+-assert!(entry.table.len() as u64 == sp.len as u64 && rt::text::matches_at(PROP_TABLES, sp.off as u64, entry.table));
++let sp: PackedSpan = PACKED_PROPS.binary_tables[i as usize];
++assert!(entry.table.len() as u64 == sp.len as u64 && rt::text::matches_at(&PACKED_PROPS.tables, sp.off as u64, entry.table));
+ assert!(matches!(ucd_sc_find_binary(entry.alias, 0, entry.alias.len() as u64), Some(got) if got.off == sp.off && got.len == sp.len));
+ assert!(script_table(entry.alias) == Some(Str::from(&*entry.table)));
+@@ -29,7 +29,7 @@
+ }
+ for i in 0u64..UCD_AGE_ALIASES.len() as u64 {
+-let lo: u64 = AGE_ALIAS_OFFSETS[i as usize] as u64;
+-let hi: u64 = AGE_ALIAS_OFFSETS[(i + 1) as usize] as u64;
+-assert!(UCD_AGE_ALIASES[i as usize].len() as u64 == hi - lo && rt::text::matches_at(AGE_ALIAS_DATA, lo, UCD_AGE_ALIASES[i as usize]));
++let lo: u64 = PACKED_AGE_ALIASES.offsets[i as usize] as u64;
++let hi: u64 = PACKED_AGE_ALIASES.offsets[(i + 1) as usize] as u64;
++assert!(UCD_AGE_ALIASES[i as usize].len() as u64 == hi - lo && rt::text::matches_at(&PACKED_AGE_ALIASES.data, lo, UCD_AGE_ALIASES[i as usize]));
+ let mut q: Str = Str::lit("age=");
+ q.push_str(UCD_AGE_ALIASES[i as usize]);
 --- a/tests/regex_pcre.rs
 +++ b/tests/regex_pcre.rs
-@@ -1831,5 +1831,5 @@
+@@ -1910,5 +1910,5 @@
  // Without `(?-u)` the same escape still names U+0100.
  assert!(pcre_span_eq(compile_pcre("\\400")?.find("\u{0100}".as_bytes()), 0, 2));
 -// `\0` keeps PCRE2's two-digit tail, so `\x00777` is `?` then `7`.
 +// `\0` keeps PCRE2's two-digit tail, so `\0777` is `?` then `7`.
  assert!(pcre_span_eq(compile_pcre("(?-u)\\0777")?.find(b"?7"), 0, 2));
  Ok(())
+--- a/tests/ucd_scripts.rs
++++ b/tests/ucd_scripts.rs
+@@ -547,4 +547,8 @@
+ fn packed_ucd_lookups_stay_zero_alloc_and_preserve_age_and_deferred_has_upper_literal() {
+ rt::testing::check(|| {
++// Blood packs these at compile time. Measure only the lookups, not Rust's one-time packing.
++std::sync::LazyLock::force(&PACKED_PROPS);
++std::sync::LazyLock::force(&PACKED_GC_LONG_ALIASES);
++std::sync::LazyLock::force(&PACKED_AGE_ALIASES);
+ assert!(packed_ucd_lookups_zero_alloc());
+ assert!(matches!(lookup_age_chars("age=1.1"), Some(_)));
 --- a/tests/v016_pcre_regex.rs
 +++ b/tests/v016_pcre_regex.rs
-@@ -231,5 +231,5 @@
+@@ -235,5 +235,5 @@
  assert!(pcre_span_eq(m_oct10.find(&h_oct), 0, 10));
  assert!(!m_oct10.is_match(b"abcdefghia0"));
 -// Octal \101 == 'A', \123456789 == "S456789", \x0010 == 0x08.
 +// Octal \101 == 'A', \123456789 == "S456789", \010 == 0x08.
  let m_octA: PcreMatcher = compile_pcre("\\101")?;
  assert!(pcre_span_eq(m_octA.find(b"xAy"), 1, 2));
+--- a/ucd/scripts.rs
++++ b/ucd/scripts.rs
+@@ -1090,28 +1090,10 @@
+ pub(crate) static PACKED_PROPS: std::sync::LazyLock<PackedPropIndex> = std::sync::LazyLock::new(|| pack_prop_index());
+ 
+-pub(crate) const SCRIPT_LONGS: &str = (*PACKED_PROPS).script_longs;
+-
+-pub(crate) const SCRIPT_LONG_OFFSETS: [u16; 173] = (*PACKED_PROPS).script_long_offsets;
+-
+-pub(crate) const SCRIPT_CODES: &str = (*PACKED_PROPS).script_codes;
+-
+-pub(crate) const SCRIPT_TABLES: [PackedSpan; 172] = (*PACKED_PROPS).script_tables;
+-
+-pub(crate) const SCRIPT_EXT_TABLES: [PackedSpan; 172] = (*PACKED_PROPS).script_ext_tables;
+-
+-pub(crate) const BINARY_ALIASES: &str = (*PACKED_PROPS).binary_aliases;
+-
+-pub(crate) const BINARY_ALIAS_OFFSETS: [u16; 125] = (*PACKED_PROPS).binary_alias_offsets;
+-
+-pub(crate) const BINARY_TABLES: [PackedSpan; 124] = (*PACKED_PROPS).binary_tables;
+-
+-pub(crate) const PROP_TABLES: &str = (*PACKED_PROPS).tables;
+-
+ pub(crate) fn find_script_index(raw: &str, start: u64, end: u64) -> Option<u64> {
+ for i in 0u64..SCRIPT_ROW_COUNT {
+-let llo: u64 = SCRIPT_LONG_OFFSETS[i as usize] as u64;
+-let lhi: u64 = SCRIPT_LONG_OFFSETS[(i + 1) as usize] as u64;
++let llo: u64 = PACKED_PROPS.script_long_offsets[i as usize] as u64;
++let lhi: u64 = PACKED_PROPS.script_long_offsets[(i + 1) as usize] as u64;
+ let clo: u64 = i * 4;
+-if eq_norm_span(raw, start, end, SCRIPT_LONGS, llo, lhi) || eq_norm_span(raw, start, end, SCRIPT_CODES, clo, clo + 4) {
++if eq_norm_span(raw, start, end, &PACKED_PROPS.script_longs, llo, lhi) || eq_norm_span(raw, start, end, &PACKED_PROPS.script_codes, clo, clo + 4) {
+ return Some(i);
+ }
+@@ -1122,8 +1104,8 @@
+ pub(crate) fn find_norm_script_index(norm_name: &str) -> Option<u64> {
+ for i in 0u64..SCRIPT_ROW_COUNT {
+-let llo: u64 = SCRIPT_LONG_OFFSETS[i as usize] as u64;
+-let lhi: u64 = SCRIPT_LONG_OFFSETS[(i + 1) as usize] as u64;
++let llo: u64 = PACKED_PROPS.script_long_offsets[i as usize] as u64;
++let lhi: u64 = PACKED_PROPS.script_long_offsets[(i + 1) as usize] as u64;
+ let clo: u64 = i * 4;
+-if eq_canon_span(norm_name, SCRIPT_LONGS, llo, lhi) || eq_canon_span(norm_name, SCRIPT_CODES, clo, clo + 4) {
++if eq_canon_span(norm_name, &PACKED_PROPS.script_longs, llo, lhi) || eq_canon_span(norm_name, &PACKED_PROPS.script_codes, clo, clo + 4) {
+ return Some(i);
+ }
+@@ -1134,7 +1116,7 @@
+ pub(crate) fn find_norm_binary_index(norm_name: &str) -> Option<u64> {
+ for i in 0u64..BINARY_ALIAS_COUNT {
+-let lo: u64 = BINARY_ALIAS_OFFSETS[i as usize] as u64;
+-let hi: u64 = BINARY_ALIAS_OFFSETS[(i + 1) as usize] as u64;
+-if norm_name.len() as u64 == hi - lo && rt::text::matches_at(BINARY_ALIASES, lo, norm_name) {
++let lo: u64 = PACKED_PROPS.binary_alias_offsets[i as usize] as u64;
++let hi: u64 = PACKED_PROPS.binary_alias_offsets[(i + 1) as usize] as u64;
++if norm_name.len() as u64 == hi - lo && rt::text::matches_at(&PACKED_PROPS.binary_aliases, lo, norm_name) {
+ return Some(i);
+ }
+@@ -1145,8 +1127,8 @@
+ pub(crate) fn find_norm_prop_span(norm_name: &str) -> Option<PackedSpan> {
+ if let Some(i) = find_norm_script_index(norm_name) {
+-return Some(SCRIPT_TABLES[i as usize]);
++return Some(PACKED_PROPS.script_tables[i as usize]);
+ }
+ if let Some(i) = find_norm_binary_index(norm_name) {
+-return Some(BINARY_TABLES[i as usize]);
++return Some(PACKED_PROPS.binary_tables[i as usize]);
+ }
+ None
+@@ -1156,5 +1138,5 @@
+ pub(crate) fn ucd_sc_find_script(raw: &str, start: u64, end: u64) -> Option<PackedSpan> {
+ match find_script_index(raw, start, end) {
+-Some(i) => Some(SCRIPT_TABLES[i as usize]),
++Some(i) => Some(PACKED_PROPS.script_tables[i as usize]),
+ None => None,
+ }
+@@ -1163,8 +1145,8 @@
+ pub(crate) fn ucd_sc_find_binary(raw: &str, start: u64, end: u64) -> Option<PackedSpan> {
+ for i in 0u64..BINARY_ALIAS_COUNT {
+-let lo: u64 = BINARY_ALIAS_OFFSETS[i as usize] as u64;
+-let hi: u64 = BINARY_ALIAS_OFFSETS[(i + 1) as usize] as u64;
+-if eq_norm_span(raw, start, end, BINARY_ALIASES, lo, hi) {
+-return Some(BINARY_TABLES[i as usize]);
++let lo: u64 = PACKED_PROPS.binary_alias_offsets[i as usize] as u64;
++let hi: u64 = PACKED_PROPS.binary_alias_offsets[(i + 1) as usize] as u64;
++if eq_norm_span(raw, start, end, &PACKED_PROPS.binary_aliases, lo, hi) {
++return Some(PACKED_PROPS.binary_tables[i as usize]);
+ }
+ }
+@@ -1190,5 +1172,5 @@
+ pub(crate) fn decode_prop_chars(sp: PackedSpan) -> Vec<Chars> {
+ let lo: u64 = sp.off as u64;
+-decode_ranges_span(PROP_TABLES, lo, lo + sp.len as u64)
++decode_ranges_span(&PACKED_PROPS.tables, lo, lo + sp.len as u64)
+ }
+ 
+@@ -1200,6 +1182,6 @@
+ let mut prev: u64 = 0;
+ while at < end {
+-let gap: u64 = ucd_var_u(PROP_TABLES, &mut at);
+-let span: u64 = ucd_var_u(PROP_TABLES, &mut at);
++let gap: u64 = ucd_var_u(&PACKED_PROPS.tables, &mut at);
++let span: u64 = ucd_var_u(&PACKED_PROPS.tables, &mut at);
+ let lo: u64 = prev.wrapping_add(gap);
+ let hi: u64 = lo.wrapping_add(span);
+@@ -1236,8 +1218,8 @@
+ // `regex.ucd` entry point (and `Matcher.compile`) reads `PackedSpan` and drops both arrays.
+ if let Some(i) = find_norm_script_index(norm_name) {
+-return Some(Str::from(&*UCD_SCRIPTS[i as usize].table));
++return Some(Str::lit(UCD_SCRIPTS[i as usize].table));
+ }
+ if let Some(i) = find_norm_binary_index(norm_name) {
+-return Some(Str::from(&*UCD_BINARY_ALIASES[i as usize].table));
++return Some(Str::lit(UCD_BINARY_ALIASES[i as usize].table));
+ }
+ None
+@@ -1293,5 +1275,5 @@
+ pub(crate) fn ucd_sc_find_scx(raw: &str, start: u64, end: u64) -> Option<PackedSpan> {
+ match find_script_index(raw, start, end) {
+-Some(i) => Some(SCRIPT_EXT_TABLES[i as usize]),
++Some(i) => Some(PACKED_PROPS.script_ext_tables[i as usize]),
+ None => None,
+ }
+@@ -1380,8 +1362,4 @@
+ pub(crate) static PACKED_AGE_ALIASES: std::sync::LazyLock<PackedAgeAliases> = std::sync::LazyLock::new(|| pack_age_aliases());
+ 
+-pub(crate) const AGE_ALIAS_DATA: &str = (*PACKED_AGE_ALIASES).data;
+-
+-pub(crate) const AGE_ALIAS_OFFSETS: [u16; 55] = (*PACKED_AGE_ALIASES).offsets;
+-
+ /// Half-open `[lo, hi)` ranges of every scalar assigned in `\p{Age=raw_name}`'s version or an
+ /// earlier one, or `None` when `raw_name` is not an `age=` query naming a pinned version.
+@@ -1396,7 +1374,7 @@
+ let mut want: u64 = 0;
+ for i in 0u64..AGE_ALIAS_COUNT {
+-let lo: u64 = AGE_ALIAS_OFFSETS[i as usize] as u64;
+-let hi: u64 = AGE_ALIAS_OFFSETS[(i + 1) as usize] as u64;
+-if eq_norm_span(raw_name, sep + 1, raw_name.len() as u64, AGE_ALIAS_DATA, lo, hi) {
++let lo: u64 = PACKED_AGE_ALIASES.offsets[i as usize] as u64;
++let hi: u64 = PACKED_AGE_ALIASES.offsets[(i + 1) as usize] as u64;
++if eq_norm_span(raw_name, sep + 1, raw_name.len() as u64, &PACKED_AGE_ALIASES.data, lo, hi) {
+ want = (i / 2) + 1;
+ break;
+@@ -1437,5 +1415,5 @@
+ Some(sp) => {
+ let lo: u64 = sp.off as u64;
+-contains_span(PROP_TABLES, c, lo, lo + sp.len as u64, 0)
++contains_span(&PACKED_PROPS.tables, c, lo, lo + sp.len as u64, 0)
+ },
+ None => false,
+--- a/ucd/ucd.rs
++++ b/ucd/ucd.rs
+@@ -598,10 +598,4 @@
+ pub(crate) static PACKED_GC_LONG_ALIASES: std::sync::LazyLock<PackedGcLongAliases> = std::sync::LazyLock::new(|| pack_gc_long_aliases());
+ 
+-pub(crate) const GC_LONG_ALIAS_DATA: &str = (*PACKED_GC_LONG_ALIASES).data;
+-
+-pub(crate) const GC_LONG_ALIAS_OFFSETS: [u16; 75] = (*PACKED_GC_LONG_ALIASES).offsets;
+-
+-pub(crate) const GC_LONG_ALIAS_MASKS: [u32; 74] = (*PACKED_GC_LONG_ALIASES).masks;
+-
+ /// Resolve UAX #44 long or `gc=`/`General_Category=` General_Category names (used by default engine).
+ pub fn gc_mask_long(raw: &str) -> u64 {
+@@ -615,8 +609,8 @@
+ }
+ for i in 0u64..GC_LONG_ALIAS_COUNT {
+-let lo: u64 = GC_LONG_ALIAS_OFFSETS[i as usize] as u64;
+-let hi: u64 = GC_LONG_ALIAS_OFFSETS[(i + 1) as usize] as u64;
+-if eq_norm_span(raw, start, raw.len() as u64, GC_LONG_ALIAS_DATA, lo, hi) {
+-return GC_LONG_ALIAS_MASKS[i as usize] as u64;
++let lo: u64 = PACKED_GC_LONG_ALIASES.offsets[i as usize] as u64;
++let hi: u64 = PACKED_GC_LONG_ALIASES.offsets[(i + 1) as usize] as u64;
++if eq_norm_span(raw, start, raw.len() as u64, &PACKED_GC_LONG_ALIASES.data, lo, hi) {
++return PACKED_GC_LONG_ALIASES.masks[i as usize] as u64;
+ }
+ }

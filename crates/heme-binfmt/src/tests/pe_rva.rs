@@ -119,8 +119,8 @@ return false;
 true
 }
 
-pub(crate) fn pe_rva_random_trial(t: &mut Tape) -> bool {
-let n: u64 = t.uint_span(10, 24);
+pub(crate) fn pe_rva_random_trial() -> bool {
+let n: u64 = rt::testing::Gen::range(10, 24);
 let file_len: u64 = 0x2_0000;
 let mut secs: Vec<PeSection> = Vec::with_capacity(n as usize);
 let mut probes: Vec<u32> = Vec::new();
@@ -128,26 +128,26 @@ pe_rva_push_probe(&mut probes, 0);
 pe_rva_push_probe(&mut probes, 0xFF);
 pe_rva_push_probe(&mut probes, 0x100);
 for _ in 0u64..n {
-let va: u64 = 0x1000 + t.pick(64) * 0x100;
-let vsz_kind: u64 = t.pick(6);
+let va: u64 = 0x1000 + rt::testing::Gen::below(64) * 0x100;
+let vsz_kind: u64 = rt::testing::Gen::below(6);
 let vsz: u64 = if vsz_kind == 0 {
 0
 } else {
-(1 + t.pick(16)) * 0x100
+(1 + rt::testing::Gen::below(16)) * 0x100
 };
-let rsz_kind: u64 = t.pick(5);
+let rsz_kind: u64 = rt::testing::Gen::below(5);
 let rsz: u64 = if rsz_kind == 0 {
 0
 } else {
-(1 + t.pick(16)) * 0x100
+(1 + rt::testing::Gen::below(16)) * 0x100
 };
-let raw_kind: u64 = t.pick(8);
+let raw_kind: u64 = rt::testing::Gen::below(8);
 let raw: u64 = if raw_kind == 0 {
 file_len + 0x200
 } else if raw_kind == 1 {
 file_len - 0x180
 } else {
-0x200 + t.pick(256) * 0x100
+0x200 + rt::testing::Gen::below(256) * 0x100
 };
 secs.push(pe_rva_test_sec(va as u32, vsz as u32, raw as u32, rsz as u32));
 let vlen: u64 = if vsz != 0 {
@@ -409,8 +409,8 @@ Ok(())
 /// Deterministic pseudo-random differential checks against brute-force `section_for_rva`.
 #[test]
 fn pe_rva_sweep_matches_brute_force_across_deterministic_layouts() {
-rt::testing::check(|| {
-rt::testing::property("pe_rva_random_layouts_match_brute_force", 0x9E37_79B9_7F4A_7C15, 16, |t: &mut Tape| pe_rva_random_trial(t));
+rt::testing::prop("binfmt.pe rva sweep matches brute force across deterministic layouts", Some(11400714819323198485), 16, || {
+assert!(pe_rva_random_trial());
 Ok(())
 });
 }
@@ -419,22 +419,22 @@ Ok(())
 #[test]
 fn pe_parse_imports_resolves_overlapping_sections_with_first_match_order() {
 rt::testing::check(|| {
-let mut s: ByteSink = ByteSink::with_capacity(0x500);
-s.zeros(0x500);
+let mut s: Vec<u8> = Vec::with_capacity(0x500);
+push_zeros(&mut s, 0x500);
 // Descriptor 0 at raw 0x200: ILT 0x2000, DLL name 0x3020, IAT 0x2000.
-let _ = s.patch_u32_le(0x200, 0x2000);
-let _ = s.patch_u32_le(0x20C, 0x3020);
-let _ = s.patch_u32_le(0x210, 0x2000);
+let _ = patch_u32_le(&mut s, 0x200, 0x2000);
+let _ = patch_u32_le(&mut s, 0x20C, 0x3020);
+let _ = patch_u32_le(&mut s, 0x210, 0x2000);
 // Descriptor 1 at raw 0x214: no thunks, DLL name 0x3040 (resumed tail of section 4).
-let _ = s.patch_u32_le(0x220, 0x3040);
+let _ = patch_u32_le(&mut s, 0x220, 0x3040);
 // Good payloads at raw 0x300..0x360.
-let _ = s.patch_u64_le(0x300, 0x4010);
-let _ = s.patch_bytes(0x320, b"KERNEL32.dll");
-let _ = s.patch_bytes(0x342, b"CreateFileW");
+let _ = patch_u64_le(&mut s, 0x300, 0x4010);
+let _ = patch_bytes(&mut s, 0x320, b"KERNEL32.dll");
+let _ = patch_bytes(&mut s, 0x342, b"CreateFileW");
 // Decoy at 0x420 (shadowed by section 2) and valid resumed tail at 0x440 (section 4).
-let _ = s.patch_bytes(0x420, b"libgcc_s.dll");
-let _ = s.patch_bytes(0x440, b"ntdll.dll");
-let bytes: Vec<u8> = s.into_vec();
+let _ = patch_bytes(&mut s, 0x420, b"libgcc_s.dll");
+let _ = patch_bytes(&mut s, 0x440, b"ntdll.dll");
+let bytes: Vec<u8> = s;
 let secs: Vec<PeSection> = vec![pe_rva_test_sec(0x1000, 0x100, 0x200, 0x100), pe_rva_test_sec(0x2000, 0x20, 0x300, 0x20), pe_rva_test_sec(0x3020, 0x20, 0x320, 0x20), pe_rva_test_sec(0x4010, 0x20, 0x340, 0x20), pe_rva_test_sec(0x3000, 0x100, 0x400, 0x100), pe_rva_test_sec(0x2000, 0x100, 0x400, 0x100), pe_rva_test_sec(0x4000, 0x100, 0x400, 0x100), pe_rva_test_sec(0x5000, 0x100, 0x400, 0x100), pe_rva_test_sec(0x5080, 0x100, 0x400, 0x100), pe_rva_test_sec(0x6000, 0x100, 0x400, 0x100)];
 let file: PeFile = pe_rva_test_file(secs, 0x500, 0x100, 0x1000, 60);
 let imports: Vec<PeImport> = parse_imports(&bytes, &file);

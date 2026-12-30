@@ -172,20 +172,12 @@ frames.push(frame);
 Ok(())
 }
 
-pub(crate) fn pop_pratt(frames: &mut Vec<PrattFrame>) -> Option<PrattFrame> {
-frames.pop().ok_or(NotFound {}).ok()
-}
-
 pub(crate) fn push_stmt_frame(frames: &mut Vec<StmtFrame>, frame: StmtFrame, line: u32) -> Result<(), ParseError> {
 if frames.len() as u64 >= MAX_PARSE_DEPTH {
 return Err(ParseError { line, msg: Str::lit("statement nesting exceeds limit"), safe: false });
 }
 frames.push(frame);
 Ok(())
-}
-
-pub(crate) fn pop_stmt_frame(frames: &mut Vec<StmtFrame>) -> Option<StmtFrame> {
-frames.pop().ok_or(NotFound {}).ok()
 }
 
 #[inline]
@@ -260,20 +252,18 @@ _ => None,
 }
 
 #[inline]
-pub(crate) fn mul_op_of(k: TokKind) -> Option<BinOp> {
+pub(crate) fn infix_bin_of(k: TokKind) -> Option<(BinOp, u8, u8, u8)> {
 match k {
-TokKind::Star => Some(BinOp::Mul),
-TokKind::Slash => Some(BinOp::Div),
-TokKind::Percent => Some(BinOp::Mod),
-_ => None,
-}
-}
-
-#[inline]
-pub(crate) fn add_op_of(k: TokKind) -> Option<BinOp> {
-match k {
-TokKind::Plus => Some(BinOp::Add),
-TokKind::Minus => Some(BinOp::Sub),
+TokKind::Caret => Some((BinOp::Pow, PREC_POW, BP_POW_L, BP_POW_R)),
+TokKind::Star => Some((BinOp::Mul, PREC_MUL, BP_MUL_L, BP_MUL_R)),
+TokKind::Slash => Some((BinOp::Div, PREC_MUL, BP_MUL_L, BP_MUL_R)),
+TokKind::Percent => Some((BinOp::Mod, PREC_MUL, BP_MUL_L, BP_MUL_R)),
+TokKind::Plus => Some((BinOp::Add, PREC_ADD, BP_ADD_L, BP_ADD_R)),
+TokKind::Minus => Some((BinOp::Sub, PREC_ADD, BP_ADD_L, BP_ADD_R)),
+TokKind::Tilde => Some((BinOp::Match, PREC_MATCH, BP_MATCH_L, BP_MATCH_R)),
+TokKind::NotTilde => Some((BinOp::NotMatch, PREC_MATCH, BP_MATCH_L, BP_MATCH_R)),
+TokKind::AndAnd => Some((BinOp::And, PREC_AND, BP_AND_L, BP_AND_R)),
+TokKind::OrOr => Some((BinOp::Or, PREC_OR, BP_OR_L, BP_OR_R)),
 _ => None,
 }
 }
@@ -776,7 +766,7 @@ want_stmt = false;
 }
 continue;
 }
-let Some(frame) = pop_stmt_frame(&mut frames) else {
+let Ok(frame) = frames.pop().ok_or(NotFound {}) else {
 return Ok(cur_stmt);
 };
 match frame {
@@ -1215,33 +1205,27 @@ push_pratt(&mut frames, PrattFrame::Field { line, outer_bp: min_bp, outer_ctx: c
 min_bp = BP_FIELD_R;
 want_prefix = true;
 },
-TokKind::Bang => {
+TokKind::Bang | TokKind::Plus | TokKind::Minus => {
+let op: UnOp = match self.cur.kind {
+TokKind::Bang => UnOp::Not,
+TokKind::Plus => UnOp::Plus,
+_ => UnOp::Neg,
+};
 let _ = self.advance()?;
-push_pratt(&mut frames, PrattFrame::Unary { op: UnOp::Not, line, outer_bp: min_bp, outer_ctx: ctx }, line)?;
+let fr = PrattFrame::Unary { op, line, outer_bp: min_bp, outer_ctx: ctx };
+push_pratt(&mut frames, fr, line)?;
 min_bp = BP_UNARY_R;
 want_prefix = true;
 },
-TokKind::Plus => {
+TokKind::PlusPlus | TokKind::MinusMinus => {
+let kind: IncrKind = if matches!(self.cur.kind, TokKind::PlusPlus) {
+IncrKind::PreInc
+} else {
+IncrKind::PreDec
+};
 let _ = self.advance()?;
-push_pratt(&mut frames, PrattFrame::Unary { op: UnOp::Plus, line, outer_bp: min_bp, outer_ctx: ctx }, line)?;
-min_bp = BP_UNARY_R;
-want_prefix = true;
-},
-TokKind::Minus => {
-let _ = self.advance()?;
-push_pratt(&mut frames, PrattFrame::Unary { op: UnOp::Neg, line, outer_bp: min_bp, outer_ctx: ctx }, line)?;
-min_bp = BP_UNARY_R;
-want_prefix = true;
-},
-TokKind::PlusPlus => {
-let _ = self.advance()?;
-push_pratt(&mut frames, PrattFrame::PreIncr { kind: IncrKind::PreInc, line, outer_bp: min_bp, outer_ctx: ctx }, line)?;
-min_bp = BP_PRE_INC_R;
-want_prefix = true;
-},
-TokKind::MinusMinus => {
-let _ = self.advance()?;
-push_pratt(&mut frames, PrattFrame::PreIncr { kind: IncrKind::PreDec, line, outer_bp: min_bp, outer_ctx: ctx }, line)?;
+let fr = PrattFrame::PreIncr { kind, line, outer_bp: min_bp, outer_ctx: ctx };
+push_pratt(&mut frames, fr, line)?;
 min_bp = BP_PRE_INC_R;
 want_prefix = true;
 },
@@ -1279,30 +1263,16 @@ let _ = self.advance()?;
 cur_expr = self.ast.push_expr(ExprNode::Incr { kind: ik, target: cur_expr }, tl, PREC_INCR);
 continue;
 }
-if matches!(tk, TokKind::Caret) && BP_POW_L >= min_bp {
+if let Some((op, prec, lbp, rbp)) = infix_bin_of(tk) && lbp >= min_bp {
 let _ = self.advance()?;
-self.push_bin(&mut frames, BinOp::Pow, PREC_POW, cur_expr, tl, false, min_bp, ctx)?;
-min_bp = BP_POW_R;
+if matches!(op, BinOp::And) || matches!(op, BinOp::Or) {
+self.skip_newlines()?;
+}
+// Only ~, !~, &&, and || in infix_bin_of have lbp <= BP_MATCH_L (rhs_assign).
+self.push_bin(&mut frames, op, prec, cur_expr, tl, lbp <= BP_MATCH_L, min_bp, ctx)?;
+min_bp = rbp;
 want_prefix = true;
 continue;
-}
-if BP_MUL_L >= min_bp {
-if let Some(op) = mul_op_of(tk) {
-let _ = self.advance()?;
-self.push_bin(&mut frames, op, PREC_MUL, cur_expr, tl, false, min_bp, ctx)?;
-min_bp = BP_MUL_R;
-want_prefix = true;
-continue;
-}
-}
-if BP_ADD_L >= min_bp {
-if let Some(op) = add_op_of(tk) {
-let _ = self.advance()?;
-self.push_bin(&mut frames, op, PREC_ADD, cur_expr, tl, false, min_bp, ctx)?;
-min_bp = BP_ADD_R;
-want_prefix = true;
-continue;
-}
 }
 if BP_CAT_L >= min_bp && can_start_concat(tk) {
 self.push_bin(&mut frames, BinOp::Concat, PREC_CAT, cur_expr, tl, false, min_bp, ctx)?;
@@ -1339,39 +1309,11 @@ want_prefix = true;
 continue;
 }
 }
-if (matches!(tk, TokKind::Tilde) || matches!(tk, TokKind::NotTilde)) && BP_MATCH_L >= min_bp {
-let op: BinOp = if matches!(tk, TokKind::Tilde) {
-BinOp::Match
-} else {
-BinOp::NotMatch
-};
-let _ = self.advance()?;
-self.push_bin(&mut frames, op, PREC_MATCH, cur_expr, tl, true, min_bp, ctx)?;
-min_bp = BP_MATCH_R;
-want_prefix = true;
-continue;
-}
 if matches!(tk, TokKind::KwIn) && BP_IN_L >= min_bp {
 let _ = self.advance()?;
 let arr_name: Str = self.expect_array_ident("syntax error: expected array name after 'in'")?;
 let lhs: ExprId = self.promote_regex(cur_expr);
 cur_expr = self.ast.push_expr(ExprNode::InArray { keys: vec![lhs], arr_name }, tl, PREC_IN);
-continue;
-}
-if matches!(tk, TokKind::AndAnd) && BP_AND_L >= min_bp {
-let _ = self.advance()?;
-self.skip_newlines()?;
-self.push_bin(&mut frames, BinOp::And, PREC_AND, cur_expr, tl, true, min_bp, ctx)?;
-min_bp = BP_AND_R;
-want_prefix = true;
-continue;
-}
-if matches!(tk, TokKind::OrOr) && BP_OR_L >= min_bp {
-let _ = self.advance()?;
-self.skip_newlines()?;
-self.push_bin(&mut frames, BinOp::Or, PREC_OR, cur_expr, tl, true, min_bp, ctx)?;
-min_bp = BP_OR_R;
-want_prefix = true;
 continue;
 }
 if matches!(tk, TokKind::Quest) && BP_TERN_L >= min_bp {
@@ -1385,32 +1327,24 @@ min_bp = 0;
 want_prefix = true;
 continue;
 }
-if BP_ASSIGN_L >= min_bp {
 if let Some(aop) = assign_op_of(tk) {
-if !is_lvalue_expr(&self.ast, cur_expr) {
+let is_lv = is_lvalue_expr(&self.ast, cur_expr);
+if BP_ASSIGN_L >= min_bp && !is_lv {
 return Err(ParseError { line: tl, msg: Str::lit("syntax error: invalid assignment target"), safe: false });
 }
+// Locked rule 3: RHS assignment (`a == b = 1`, `a ~ b = 1`, `a || b = 1`,
+// `a && b = 1`, `a ? b : c = 2`).
+if is_lv && (BP_ASSIGN_L >= min_bp || frame_allows_rhs_assign(&frames)) {
 let _ = self.advance()?;
-push_pratt(&mut frames, PrattFrame::Assign { op: aop, target: cur_expr, line: tl, outer_bp: min_bp, outer_ctx: ctx }, tl)?;
+let fr = PrattFrame::Assign { op: aop, target: cur_expr, line: tl, outer_bp: min_bp, outer_ctx: ctx };
+push_pratt(&mut frames, fr, tl)?;
 min_bp = BP_ASSIGN_R;
 want_prefix = true;
 continue;
-}
-}
-// Locked rule 3: RHS assignment (`a == b = 1`, `a ~ b = 1`, `a || b = 1`, `a && b = 1`, `a ? b : c = 2`).
-if frame_allows_rhs_assign(&frames) {
-if let Some(aop) = assign_op_of(tk) {
-if is_lvalue_expr(&self.ast, cur_expr) {
-let _ = self.advance()?;
-push_pratt(&mut frames, PrattFrame::Assign { op: aop, target: cur_expr, line: tl, outer_bp: min_bp, outer_ctx: ctx }, tl)?;
-min_bp = BP_ASSIGN_R;
-want_prefix = true;
-continue;
-}
 }
 }
 // Reduce completed sub-expression into the enclosing Pratt frame.
-let Some(frame) = pop_pratt(&mut frames) else {
+let Ok(frame) = frames.pop().ok_or(NotFound {}) else {
 return Ok(self.promote_regex(cur_expr));
 };
 match frame {

@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -196,12 +200,12 @@ let latin1: Matcher = Matcher::compile(&pattern, CompileOptions { unicode: false
 let valid: Str = Str::lit("key=val;tag=é");
 assert!(matches_bytes(&strict, valid.as_bytes()));
 assert!(matches_bytes(&latin1, valid.as_bytes()));
-let mut bad: Bytes = Bytes::new();
+let mut bad: Vec<u8> = Vec::new();
 rt::push_bytes(&mut bad, "key=val;tag=".as_bytes());
 rt::push_byte(&mut bad, 0xff);
 assert!(!matches_bytes(&strict, &bad));
 assert!(matches_bytes(&latin1, &bad));
-let mut miss: Bytes = Bytes::new();
+let mut miss: Vec<u8> = Vec::new();
 rt::push_bytes(&mut miss, "other=val;tag=".as_bytes());
 rt::push_byte(&mut miss, 0xff);
 assert!(!matches_bytes(&strict, &miss));
@@ -233,7 +237,7 @@ let mut coverage: u64 = 0;
 let mut dns_hits: u64 = 0;
 let mut dns_max_len: u64 = 0;
 for case_idx in 0u64..640 {
-let mut b: Bytes = Bytes::with_capacity(96);
+let mut b: Vec<u8> = Vec::with_capacity(96);
 if case_idx % 2 == 0 {
 // Label-focused lane covering the full 0..=66 length range and single-byte faults.
 let target: u64 = rng.below(67);

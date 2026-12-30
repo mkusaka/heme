@@ -1,6 +1,7 @@
 std.Set.contains_str
 std.Set.insert
 std.Set.new
+std.Vec.sort_by
 std.bytes.Bytes.push_scalar
 std.bytes.Bytes.push_u64
 std.bytes.SpareWriter.push_bytes
@@ -22,12 +23,15 @@ std.rand.Rng.next
 std.rand.seeded
 std.rand.splitmix_word
 std.text.cmp
+std.text.from_utf8_lossy
+std.text.replace
 std.u16.isqrt
 std.u32.isqrt
 std.u64.isqrt
 std.u8.isqrt
 type Decoded
 type Option
+type Ordering
 type Rng
 type Set
 type SpareWriter

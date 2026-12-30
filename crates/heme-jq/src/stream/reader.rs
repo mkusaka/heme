@@ -54,6 +54,7 @@ pub(crate) struct JsonReader {
     pub(crate) cap: u64,
     pub(crate) line: u64,
     pub(crate) col: u64,
+    pub(crate) skipped_lines: u64,
     pub(crate) state: LexState,
     pub(crate) token: Bytes,
     pub(crate) levels: Vec<JsonLevel>,
@@ -79,6 +80,7 @@ pub(crate) fn json_reader(mode: JsonMode, seq: bool, cap: u64) -> JsonReader {
         ready: Vec::new(),
         line: 1,
         col: 0,
+        skipped_lines: 0,
         pending: None,
         last_ws: false,
         ended: false,
@@ -487,9 +489,11 @@ pub(crate) fn finish_atom(r: &mut JsonReader, eof: bool) -> Result<(), Fault> {
 
 pub(crate) fn reader_byte(r: &mut JsonReader, c: u8) -> Result<(), Fault> {
     // jq discards the rest of a rejected physical line without feeding
-    // it back to the JSON parser or advancing that parser's coordinates.
+    // it back to the JSON parser or advancing that parser's coordinates;
+    // count its newline separately so input_line_number stays physical.
     if matches!(r.state, LexState::SkipLine) {
         if c == b'\n' {
+            r.skipped_lines += 1;
             r.state = LexState::Normal;
         }
         return Ok(());

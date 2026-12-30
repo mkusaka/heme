@@ -65,9 +65,8 @@ OutSink { target: OutTarget::Probe, pager: None, sigint: None, probe: Some(Bytes
 /// called on another sink kind).
 pub(crate) fn sink_into_probe(sink: OutSink) -> Bytes {
 let OutSink { target: _, pager, sigint, probe, needs_abort: _ } = sink;
-match pager {
-Some(c) => c.abort(),
-None => {},
+if let Some(c) = pager {
+c.abort();
 }
 sink_close_sigint(sigint);
 match probe {
@@ -80,9 +79,8 @@ None => Bytes::new(),
 /// signal on the `1 -> 0` unblock (`linux_unblock_quiet` / `darwin_release_locked`), so closing
 /// directly avoids consuming a pending `SIGINT` belonging to an overlapping watcher or caller.
 pub(crate) fn sink_close_sigint(held: Option<SignalWatcher>) {
-match held {
-Some(w) => rt::sys::signals::close(w).unwrap_or_else(|_| ()),
-None => {},
+if let Some(w) = held {
+rt::sys::signals::close(w).unwrap_or_else(|_| ());
 }
 }
 
@@ -122,31 +120,33 @@ return;
 let _ = rt::host::sys::sleep_sys::usleep(ms * 1000);
 }
 
+/// Retries `op` while it fails with `EINTR`; never wrap calls unsafe to repeat (such as `close`).
+pub(crate) fn retry_eintr<T>(mut op: impl FnMut() -> Result<T, Errno>) -> Result<T, Errno> {
+loop {
+match op() {
+Err(Errno { code }) if code == libc::EINTR => {},
+res => return res,
+}
+}
+}
+
 /// Non-blocking write of one failure marker byte into the watcher's error pipe (`err_wr`).
 pub(crate) fn watch_signal_failed(err_wr: i32) {
 if err_wr < 0 {
 return;
 }
 let b: [u8; 1] = [1];
-loop {
-match rt::host::os::libc::write(err_wr, &b[..1]) {
-Err(Errno { code }) if code == libc::EINTR => {},
-_ => return,
-}
-}
+let _ = retry_eintr::<i64>(|| rt::host::os::libc::write(err_wr, &b[..1]));
 }
 
 /// Non-blocking probe of `wake_rd`: `1` if the caller wrote the stop byte or closed `wake_wr`,
 /// `0` if still idle (`EAGAIN`), or `-1` on a fatal descriptor error.
 pub(crate) fn wake_pipe_stopped(wake_rd: i32) -> i32 {
 let mut b: [u8; 1] = [0u8; 1];
-loop {
-match rt::host::os::libc::read(wake_rd, &mut b[..1]) {
-Ok(_) => return 1,
-Err(Errno { code }) if code == libc::EINTR => {},
-Err(Errno { code }) if code == libc::EAGAIN => return 0,
-Err(_) => return -1,
-}
+match retry_eintr::<i64>(|| rt::host::os::libc::read(wake_rd, &mut b[..1])) {
+Ok(_) => 1,
+Err(Errno { code }) if code == libc::EAGAIN => 0,
+Err(_) => -1,
 }
 }
 
@@ -257,28 +257,16 @@ pub(crate) fn darwin_sigaction_retry(sig: i32, act: Option<DarwinSigaction>, old
 if !cfg!(target_os = "macos") {
 return false;
 }
-loop {
-// SAFETY: `act` is what `sigchld_install` made with the handler of raw.rs, or what an earlier call answered.
-match unsafe { rt::host::sys::proc_sys::darwin_sigaction(sig, act, old) } {
-Ok(_) => return true,
-Err(Errno { code }) if code == libc::EINTR => {},
-Err(_) => return false,
-}
-}
+// SAFETY: `act` holds the handler from raw.rs or the action returned by an earlier call.
+retry_eintr::<i32>(|| unsafe { rt::host::sys::proc_sys::darwin_sigaction(sig, act, old) }).is_ok()
 }
 
 pub(crate) fn linux_sigaction_retry(sig: i32, act: Option<LinuxSigaction>, old: &mut LinuxSigaction) -> bool {
 if !cfg!(target_os = "linux") {
 return false;
 }
-loop {
-// SAFETY: `act` is what `sigchld_install` made with the handler of raw.rs, or what an earlier call answered.
-match unsafe { rt::host::sys::proc_sys::linux_sigaction(sig, act, old) } {
-Ok(_) => return true,
-Err(Errno { code }) if code == libc::EINTR => {},
-Err(_) => return false,
-}
-}
+// SAFETY: `act` holds the handler from raw.rs or the action returned by an earlier call.
+retry_eintr::<i32>(|| unsafe { rt::host::sys::proc_sys::linux_sigaction(sig, act, old) }).is_ok()
 }
 
 pub(crate) fn sigchld_unblock() -> Option<bool> {
@@ -410,13 +398,7 @@ if raw < 0 {
 return None;
 }
 let cmd: i32 = posix_f_dupfd_cloexec();
-let lifted: Option<i32> = loop {
-match rt::host::os::libc::fcntl(raw, cmd, 3) {
-Ok(nfd) => break Some(nfd),
-Err(Errno { code }) if code == libc::EINTR => {},
-Err(_) => break None,
-}
-};
+let lifted = retry_eintr::<i32>(|| rt::host::os::libc::fcntl(raw, cmd, 3)).ok();
 close_raw_fd(raw);
 lifted
 }
@@ -451,11 +433,11 @@ Some(PipePair { read: rd, write: wr })
 pub(crate) fn write_all_pipe(fd: i32, data: &[u8]) -> bool {
 let mut off: u64 = 0;
 while off < data.len() as u64 {
-match rt::host::os::libc::write(fd, &data[off as usize..data.len()]) {
-Ok(n) if n > 0 => { off += n as u64; },
-Err(Errno { code }) if code == libc::EINTR => {},
-_ => return false,
+let n = retry_eintr::<i64>(|| rt::host::os::libc::write(fd, &data[off as usize..])).ok().unwrap_or(0);
+if n <= 0 {
+return false;
 }
+off += n as u64;
 }
 true
 }
@@ -466,15 +448,7 @@ pub(crate) fn watch_err_signaled(err_rd: i32) -> bool {
 if err_rd < 0 {
 return false;
 }
-let mut b: [u8; 1] = [0u8; 1];
-loop {
-match rt::host::os::libc::read(err_rd, &mut b[..1]) {
-Ok(_) => return true,
-Err(Errno { code }) if code == libc::EINTR => {},
-Err(Errno { code }) if code == libc::EAGAIN => return false,
-Err(_) => return true,
-}
-}
+wake_pipe_stopped(err_rd) != 0
 }
 
 pub(crate) fn fd_same_inode(a: i32, b: i32) -> bool {
@@ -503,10 +477,10 @@ matches!(stb.file_id(), Some(id_b) if id_a == id_b)
 }
 
 pub(crate) fn fd_matches_watch_pipes(raw_fd: i32, watch: &Option<PagerWatchGuard>) -> bool {
-match watch {
-Some(w) => fd_same_inode(raw_fd, w.wake_rd) || fd_same_inode(raw_fd, w.wake_wr) || fd_same_inode(raw_fd, w.err_rd) || fd_same_inode(raw_fd, w.err_wr),
-None => false,
-}
+let Some(w) = watch else {
+return false;
+};
+fd_same_inode(raw_fd, w.wake_rd) || fd_same_inode(raw_fd, w.wake_wr) || fd_same_inode(raw_fd, w.err_rd) || fd_same_inode(raw_fd, w.err_wr)
 }
 
 /// Installs the non-`SA_RESTART` `SIGCHLD` handler, unblocks `SIGCHLD`, and spawns
@@ -582,9 +556,8 @@ sigchld_restore(sigchld);
 }
 
 pub(crate) fn pager_watch_stop_opt(opt: Option<PagerWatchGuard>) {
-match opt {
-Some(g) => pager_watch_stop(g),
-None => {},
+if let Some(g) = opt {
+pager_watch_stop(g);
 }
 }
 
@@ -592,19 +565,19 @@ pub(crate) fn sink_pager_pid(sink: &OutSink) -> Option<i32> {
 if !matches!(sink.target, OutTarget::Pager) {
 return None;
 }
-match &sink.pager {
-Some(c) => Some(c.pid() as i32),
-None => None,
+if let Some(c) = &sink.pager {
+Some(c.pid() as i32)
+} else {
+None
 }
 }
 
 pub(crate) fn sink_pid_status(pid: i32) -> WatchCheck {
-let peeked: Result<Option<Exit>, IoError> = rt::sys::peek_child_exit(pid);
-match &peeked {
+match rt::sys::peek_child_exit(pid) {
 Ok(Some(_)) => WatchCheck::PagerExited,
 Ok(None) => WatchCheck::Alive,
 // POSIX auto-reaps children when SIGCHLD is SIG_IGN/SA_NOCLDWAIT, leaving waitid with ECHILD.
-Err(IoError { kind: IoKind::Other(code), .. }) if *code == libc::ECHILD => WatchCheck::PagerExited,
+Err(IoError { kind: IoKind::Other(code), .. }) if code == libc::ECHILD => WatchCheck::PagerExited,
 Err(_) => WatchCheck::WatcherFailed,
 }
 }
@@ -618,10 +591,10 @@ pub(crate) fn sink_pager_exited(sink: &OutSink) -> bool {
 if !matches!(sink.target, OutTarget::Pager) {
 return false;
 }
-match sink_pager_pid(sink) {
-Some(pid) => pid > 0 && sink_pid_exited(pid),
-None => true,
-}
+let Some(pid) = sink_pager_pid(sink) else {
+return true;
+};
+pid > 0 && sink_pid_exited(pid)
 }
 
 /// `held`, moved: a take out of a place its caller then refills, concrete so the answer comes
@@ -640,28 +613,24 @@ out
 /// Replaces `held` with `Some(child)`, consuming any previous linear value first.
 pub(crate) fn sink_put_pager(held: &mut Option<PipeChild>, child: PipeChild) {
 let old: Option<PipeChild> = sink_moved_pager(held.take());
-match old {
-Some(c) => c.abort(),
-None => {},
+if let Some(c) = old {
+c.abort();
 }
 *held = Some(child);
 }
 
 /// `SinkErr` for a failed write: a gone reader is `BrokenPipe`, everything else is `Io`.
 pub(crate) fn sink_err(kind: IoKind) -> SinkErr {
-match kind {
-IoKind::BrokenPipe => SinkErr::BrokenPipe,
-_ => SinkErr::Io,
+if matches!(kind, IoKind::BrokenPipe) {
+SinkErr::BrokenPipe
+} else {
+SinkErr::Io
 }
 }
 
 /// Writes `bytes` to standard output, mapping a failed write to `SinkErr`.
 pub(crate) fn sink_write_stdout(bytes: &[u8]) -> Result<(), SinkErr> {
-let failed: Option<IoError> = match 'try_11: {
-match rt::sys::stdio::write_out(bytes) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
-Ok(None)
-} { Ok(v) => v, Err(e) => Some(e.clone()), };
-if let Some(e) = &failed {
+if let Some(e) = rt::sys::stdio::write_out(bytes).err() {
 return Err(sink_err(e.kind));
 };
 Ok(())
@@ -675,28 +644,18 @@ pub(crate) fn sink_write_pager(sink: &mut OutSink, bytes: &[u8]) -> Result<(), S
 if sink.needs_abort {
 return Err(SinkErr::Io);
 }
-let held: Option<PipeChild> = sink_take_pager(&mut sink.pager);
-let mut child: PipeChild = match held {
-Some(c) => c,
-None => return Err(SinkErr::Io),
+let Some(mut child) = sink_take_pager(&mut sink.pager) else {
+return Err(SinkErr::Io);
 };
-let failed: Option<IoError> = match 'try_12: {
-match child.write_all(bytes) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
-Ok(None)
-} { Ok(v) => v, Err(e) => Some(e.clone()), };
-match &failed {
-Some(e) => {
+let failed = child.write_all(bytes).err();
+sink_put_pager(&mut sink.pager, child);
+if let Some(e) = &failed {
 if !matches!(e.kind, IoKind::BrokenPipe) {
 sink.needs_abort = true;
 }
-sink_put_pager(&mut sink.pager, child);
-Err(sink_err(e.kind))
-},
-None => {
-sink_put_pager(&mut sink.pager, child);
+return Err(sink_err(e.kind));
+};
 Ok(())
-},
-}
 }
 
 /// Appends `bytes` into a probe sink's bounded buffer, failing `ProbeOverflow` past `IO_BUF_CAP`.
@@ -748,13 +707,11 @@ Some(child) => if needs_abort {
 child.abort();
 false
 } else {
-match 'try_13: {
-Ok(match match child.close_exit() { Ok(v) => v, Err(e) => break 'try_13 Err(e) } {
-Exit::Code(0) => true,
-Exit::Signal(number) => number as i32 == rt::sys::SIGPIPE,
+match child.close_exit() {
+Ok(Exit::Code(0)) => true,
+Ok(Exit::Signal(number)) => number as i32 == rt::sys::SIGPIPE,
 _ => false,
-})
-} { Ok(v) => v, Err(IoError { .. }) => false, }
+}
 },
 None => !needs_abort,
 };
@@ -765,10 +722,7 @@ ok
 /// `true` when the pager setting is present but blank: `--pager ""` or `BAT_PAGER=""`. That is
 /// `bat`'s way of saying "page with nothing", so the run neither pages nor starts a process.
 pub fn pager_is_blank(spec: &Option<Str>) -> bool {
-match spec {
-Some(s) => s.trim_ascii().is_empty(),
-None => false,
-}
+matches!(spec, Some(s) if s.trim_ascii().is_empty())
 }
 
 /// The pager `--pager` asks for, resolved on `PATH` (so a missing pager is a clean `None`, not a
@@ -778,16 +732,11 @@ pub(crate) fn pager_command(spec: &Option<Str>) -> Option<Command> {
 if pager_is_blank(spec) {
 return None;
 }
-let raw: &str = match spec {
-Some(s) => s,
-None => DEFAULT_PAGER,
-};
+let raw = spec.as_deref().unwrap_or(DEFAULT_PAGER);
 let words: Vec<Str> = rt::text::split_whitespace(raw);
 let head = &words[0];
-let found: Option<Str> = rt::sys::which(head, WhichMode::BinaryOnly);
-let program: Str = match found {
-Some(p) => p,
-None => return None,
+let Some(program) = rt::sys::which(head, WhichMode::BinaryOnly) else {
+return None;
 };
 let mut cmd: Command = rt::sys::command(&program);
 for k in 1..words.len() as u64 {
@@ -827,30 +776,22 @@ SpawnOptions { stdin: StdinMode::Pipe, stdout: cmd.stdout.clone(), stderr: cmd.s
 /// pager that cannot be found, or whose spawn fails, falls back to plain standard output, so
 /// `bbat` still prints everything it was asked to.
 pub fn sink_open_pager(pager_cmd: &Option<Str>) -> OutSink {
-let built: Option<Command> = pager_command(pager_cmd);
-let cmd: Command = match built {
-Some(c) => c,
-None => return sink_stdout(),
+let Some(cmd) = pager_command(pager_cmd) else {
+return sink_stdout();
 };
 let sigint: Option<SignalWatcher> = {
-match rt::sys::signals::open(&vec![Signal::Int]) {
-Ok(w) => Some(w),
-Err(_) => return sink_stdout(),
-}
+let Ok(w) = rt::sys::signals::open(&vec![Signal::Int]) else {
+return sink_stdout();
 };
-let started: Option<PipeChild> = match 'try_16: {
-let raw: RawCommand = pager_raw_command(&cmd);
-let opts: SpawnOptions = pager_spawn_options(&cmd);
-let child: PipeChild = match rt::sys::spawn_stdin_raw(&raw, &opts) { Ok(v) => v, Err(e) => break 'try_16 Err(e) };
-Ok(Some(child))
-} { Ok(v) => v, Err(IoError { .. }) => None, };
-match started {
-Some(child) => OutSink { target: OutTarget::Pager, pager: Some(child), sigint, probe: None, needs_abort: false },
-None => {
+Some(w)
+};
+let raw = pager_raw_command(&cmd);
+let opts = pager_spawn_options(&cmd);
+let Ok(child) = rt::sys::spawn_stdin_raw(&raw, &opts) else {
 sink_close_sigint(sigint);
-sink_stdout()
-},
-}
+return sink_stdout();
+};
+OutSink { target: OutTarget::Pager, pager: Some(child), sigint, probe: None, needs_abort: false }
 }
 
 /// The terminal width descriptor `raw` reports (`TIOCGWINSZ`), or `0` when it is no terminal.
@@ -860,13 +801,10 @@ pub(crate) fn fd_width(raw: i32) -> u64 {
 let fd: Fd = rt::os::from_raw(raw);
 let size: Option<Winsize> = rt::sys::tty::winsize(fd).ok();
 let _ = rt::os::into_raw(fd);
-match size {
-Some(ws) => if ws.cols > 0 {
+if let Some(ws) = size && ws.cols > 0 {
 ws.cols as u64
 } else {
 0
-},
-None => 0,
 }
 }
 
@@ -887,14 +825,11 @@ fd_width(0)
 /// `COLUMNS` as a width, or the fallback when it is unset, not a number, or zero.
 pub(crate) fn env_width() -> u64 {
 let raw: Str = rt::sys::env::var("COLUMNS").unwrap_or_default();
-let parsed: Option<u64> = rt::text::parse_u64(&raw).ok();
-match parsed {
-Some(w) => if w > 0 {
+let w = rt::text::parse_u64(&raw).unwrap_or(0);
+if w > 0 {
 w
 } else {
 FALLBACK_TERM_WIDTH
-},
-None => FALLBACK_TERM_WIDTH,
 }
 }
 
@@ -902,22 +837,22 @@ None => FALLBACK_TERM_WIDTH,
 pub fn detect_color_depth(stdout_tty: bool) -> ColorDepth {
 let colorterm = rt::sys::env::var("COLORTERM").unwrap_or_default();
 if colorterm.contains("truecolor") || colorterm.contains("24bit") {
-return ColorDepth::TrueColor;
+return ColorDepth::Truecolor;
 }
 let term = rt::sys::env::var("TERM").unwrap_or_default();
 if term == "dumb" {
-return ColorDepth::Ansi16;
+return ColorDepth::C16;
 }
 if term.contains("truecolor") || term.contains("24bit") {
-return ColorDepth::TrueColor;
+return ColorDepth::Truecolor;
 }
 if term.contains("256color") {
-return ColorDepth::Ansi256;
+return ColorDepth::C256;
 }
 if term.is_empty() && !stdout_tty {
-return ColorDepth::Ansi256;
+return ColorDepth::C256;
 }
-ColorDepth::TrueColor
+ColorDepth::Truecolor
 }
 
 /// The terminals and color depth `bbat` started with, resolved once at startup.
@@ -971,10 +906,7 @@ base
 /// The render width `cfg` asks for: an explicit `--terminal-width`, the width of the terminal
 /// shifted by a `+N`/`-N` delta, or the terminal's own width.
 pub fn resolve_width(env: TermEnv, cfg: &Config) -> u64 {
-match cfg.terminal_width {
-Some(w) => clamp_width(w),
-None => clamp_width(adjust_width(env.width, cfg.terminal_width_delta)),
-}
+clamp_width(cfg.terminal_width.unwrap_or_else(|| adjust_width(env.width, cfg.terminal_width_delta)))
 }
 
 /// Whether this run pages: always, never, or (on `auto`) only when standard output is a terminal

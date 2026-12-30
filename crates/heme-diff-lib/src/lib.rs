@@ -120,6 +120,10 @@ mod render;
 #[allow(non_snake_case)]
 #[path = "tests/patch.rs"]
 mod tests_patch;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/patch_crlf.rs"]
+mod tests_patch_crlf;
 #[allow(unused_imports)]
 pub use render::*;
 #[path = "sparse.rs"]

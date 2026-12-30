@@ -3,6 +3,8 @@
 use super::tests_zstd::*;
 #[allow(unused_imports)]
 use super::tests_zstd_dict::*;
+#[allow(unused_imports)]
+use super::tests_zstd_options::*;
 use super::*;
 
 #[test]

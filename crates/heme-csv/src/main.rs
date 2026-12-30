@@ -1101,7 +1101,16 @@ i += 1;
 out.push_byte(10);
 }
 
-pub(crate) fn write_selected(out: &mut Out, data: &[u8], spans: &Vec<heme_csv_lib::FieldSpan>, cols: &Vec<u64>, opts: heme_csv_lib::Options) -> Result<(), IoError> {
+/// Whether `write_selected` keeps an original unquoted byte-0 UTF-8 BOM raw (for `--keep-bom`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum LeadingBom {
+Quote,
+KeepRaw,
+}
+
+/// Emit the first selected row, quoting output column 0 when it starts with a UTF-8 BOM unless
+/// `bom` is `.KeepRaw` and the field is the original unquoted byte-0 column 0.
+pub(crate) fn write_selected(out: &mut Out, data: &[u8], spans: &Vec<heme_csv_lib::FieldSpan>, cols: &Vec<u64>, opts: heme_csv_lib::Options, bom: LeadingBom) -> Result<(), IoError> {
 let n: u64 = cols.len() as u64;
 let sn: u64 = spans.len() as u64;
 if n == 1 {
@@ -1127,7 +1136,18 @@ out.push_byte(opts.delimiter);
 }
 let c: u64 = cols[i as usize];
 if c < sn {
-write_span_for(out, i, data, spans[c as usize], opts, opts);
+let sp = spans[c as usize];
+let field = &data[sp.start as usize..sp.end as usize];
+let raw_bom = matches!(bom, LeadingBom::KeepRaw) && c == 0 && sp.start == 0 && matches!(sp.quoting, heme_csv_lib::Quoting::Plain);
+if i == 0 && !raw_bom && heme_csv_lib::bom_len(field) > 0 {
+if matches!(sp.quoting, heme_csv_lib::Quoting::Plain) {
+write_quoted(out, field, opts.quote);
+} else {
+wrap_quoted_raw(out, data, sp.start, sp.end, opts.quote);
+}
+} else {
+write_span_for(out, i, data, sp, opts, opts);
+}
 }
 i += 1;
 }

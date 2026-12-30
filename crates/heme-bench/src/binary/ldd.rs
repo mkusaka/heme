@@ -173,17 +173,6 @@ push_unique_str(&mut res.unresolved, nm);
 }
 }
 
-/// Parses `ldd` stdout without filesystem access; relative paths are recorded as unresolved so
-/// strict callers fail closed unless resolved via [[resolve_ldd_output]].
-pub(crate) fn parse_ldd_output(text: &str) -> LddResult {
-let parsed: ParsedLdd = parse_ldd_lines(text);
-let mut unresolved: Vec<Str> = parsed.unresolved;
-for r in parsed.relative.iter() {
-push_unique_str(&mut unresolved, &r.label);
-}
-LddResult { paths: parsed.paths, unresolved, truncated: false }
-}
-
 /// Parses `ldd` stdout, resolves relative dependency paths against `cwd` when present and regular,
 /// and reconciles the result against `expected_libs` (`DT_NEEDED` and `LD_PRELOAD` entries).
 pub fn resolve_ldd_output(text: &str, cwd: &Option<Str>, expected_libs: &[Str]) -> LddResult {
@@ -271,10 +260,10 @@ None => inherited,
 let library_path: Str = env_value_of(eff, "LD_LIBRARY_PATH").unwrap_or_default();
 let preload: Str = env_value_of(eff, "LD_PRELOAD").unwrap_or_default();
 let audit: Str = env_value_of(eff, "LD_AUDIT").unwrap_or_default();
-let has_loader_env: bool = 'find_14: { for entry in eff.iter() {
+let has_loader_env: bool = 'find_13: { for entry in eff.iter() {
 let key: Str = env_entry_key(entry);
 if is_ld_loader_key(&key) && !env_value_of(eff, &key).unwrap_or_default().is_empty() {
-break 'find_14 true;
+break 'find_13 true;
 }
 }
 false
@@ -294,10 +283,10 @@ if !is_ld_loader_key(&key) || key == "LD_AUDIT" {
 continue;
 }
 let prefix: Str = rt::text(&[&key, &"="]);
-let replaced: bool = 'find_18: { for item in out.iter_mut() {
+let replaced: bool = 'find_17: { for item in out.iter_mut() {
 if item.starts_with(&*prefix) {
 *item = rt::owned(&entry);
-break 'find_18 true;
+break 'find_17 true;
 }
 }
 false
@@ -335,9 +324,9 @@ let mut uniq: Vec<Str> = Vec::new();
 let mut truncated: bool = false;
 for p in raw.iter() {
 let canon: Str = canonicalize_existing_path(p);
-let seen: bool = 'find_22: { for u in uniq.iter() {
+let seen: bool = 'find_21: { for u in uniq.iter() {
 if *u == canon {
-break 'find_22 true;
+break 'find_21 true;
 }
 }
 false

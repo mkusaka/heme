@@ -682,7 +682,7 @@ let mut out = Bytes::with_capacity(total_len as usize);
 // Header [0..88]
 rt::push_bytes(&mut out, &MAGIC_V2.to_le_bytes());
 rt::push_bytes(&mut out, &c.root.dev.to_le_bytes());
-rt::push_bytes(&mut out, &c.root.ino.to_le_bytes());
+rt::push_bytes(&mut out, &c.root.low.to_le_bytes());
 rt::push_bytes(&mut out, &c.before.to_le_bytes());
 rt::push_bytes(&mut out, &(row_count as u32).to_le_bytes());
 rt::push_bytes(&mut out, &(table_len as u32).to_le_bytes());

@@ -141,9 +141,9 @@ Direct(u64),
 Candidate(heme_regex::Span),
 }
 
-/// Advances a flat-DFA-prefiltered scan cursor across `spans[0..sn]`. When `resync` is active,
-/// `span_local` patterns re-query `matcher.find_bytes_at` and rejoin `spans` once aligned;
-/// non-`span_local` patterns return `Direct` so the caller scans with Pike directly from `at`.
+/// Advances a DFA-prefiltered scan cursor across `spans[0..sn]`. When `resync` is active,
+/// `span_local` flat-DFA matchers re-query `matcher.find_bytes_at` and rejoin `spans` once aligned;
+/// non-`span_local` or non-flat-DFA matchers return `Direct` so the caller scans with Pike from `at`.
 #[inline]
 pub(crate) fn dfa_resync_next(st: &mut DfaResync, matcher: &heme_regex::Matcher, spans: &Vec<heme_regex::Span>, sn: u64, span_local: bool, input: &[u8]) -> DfaStep {
 if st.at > input.len() as u64 {
@@ -153,7 +153,7 @@ while st.idx < sn && spans[st.idx as usize].lo < st.at {
 st.idx = st.idx + 1;
 }
 if st.resync {
-if !span_local {
+if !span_local || !matcher.has_flat_dfa() {
 return DfaStep::Direct(st.at);
 }
 match matcher.find_bytes_at(input, st.at) {
@@ -222,18 +222,25 @@ matcher.find_all_bytes_into_scratch(input, re_sc, out);
 }
 }
 
-/// Resolves leftmost-first non-overlapping spans for `has_choice` regexes while keeping flat-DFA
-/// SIMD prefiltering; when a shorter alternative wins (`sp.hi < dfa_sp.hi`), resyncs via the DFA
-/// (`span_local`) or Pike so trailing empty matches (e.g. `(|a)`) and cross-span matches are never lost.
+/// Resolves leftmost-first non-overlapping spans for `has_choice` regexes. Flat-DFA matchers keep
+/// SIMD prefiltering and resync via the DFA (`span_local`) or Pike when a shorter alternative wins
+/// (`sp.hi < dfa_sp.hi`); non-flat matchers scan directly with Pike (matching `collect_captures_fast`)
+/// to avoid a redundant leftmost-longest pass and per-resync slow-DFA scans or allocations.
 pub(crate) fn collect_choice_spans_into(matcher: &heme_regex::Matcher, pike: &heme_regex::Pike, span_local: bool, input: &[u8], max_repl: u64, spans: &mut Vec<heme_regex::Span>, re_sc: &mut heme_regex::Scratch, out: &mut Vec<heme_regex::Span>) {
 out.clear();
+let flat: bool = matcher.has_flat_dfa();
+let sn: u64 = if flat {
 find_dfa_spans_into(matcher, input, max_repl, re_sc, spans);
-let sn: u64 = spans.len() as u64;
-if sn == 0 {
+let n: u64 = spans.len() as u64;
+if n == 0 {
 return;
 }
+n
+} else {
+0
+};
 let mut w: heme_regex::PikeWork = pike.work();
-let mut st: DfaResync = DfaResync { idx: 0, at: 0, last_end: NO_END, resync: false };
+let mut st: DfaResync = DfaResync { resync: !flat, idx: 0, at: 0, last_end: NO_END };
 while max_repl == 0 || (out.len() as u64) < max_repl {
 let (sp_opt, cand_hi) = match dfa_resync_next(&mut st, matcher, spans, sn, span_local, input) {
 DfaStep::Done => break,

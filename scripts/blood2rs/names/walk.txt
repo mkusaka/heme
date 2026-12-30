@@ -22,10 +22,11 @@ std.SlotMap.new
 std.SlotMap.remove
 std.SlotMap.values_mut
 std.SlotMap.values_view
-std.bytes.Bytes.into_str_lossy
+std.Vec.sort_by
 std.bytes.Bytes.read_from_fd
 std.bytes.cmp
 std.bytes.eq
+std.bytes.eq_ignore_ascii_case
 std.bytes.find_byte
 std.bytes.find_byte2
 std.bytes.find_stop_nibble
@@ -64,6 +65,16 @@ std.os.cpu_count
 std.os.into_raw
 std.os.nofile_soft_limit
 std.path.OsPath.display_safe
+std.path.OsPath.eq_bytes
+std.path.OsPath.from_bytes
+std.path.OsPath.from_owned_bytes
+std.path.OsPath.from_str
+std.path.OsPath.into_bytes
+std.path.OsPath.len
+std.path.OsPath.new
+std.path.OsPath.to_str
+std.path.OsPath.to_str_lossy
+std.path.OsPath.view_of
 std.path.host_flavor
 std.path.is_sep_in
 std.path.join
@@ -85,6 +96,7 @@ std.sync.Channel.unbounded
 std.sync.Mutex.into_inner
 std.sync.Mutex.new
 std.sync.Mutex.with
+std.sync.Shared.release_mutex
 std.sync.WaitFlag.close
 std.sync.WaitFlag.new
 std.sync.WaitFlag.notify_all
@@ -121,6 +133,7 @@ std.sys.Fs.read_at
 std.sys.Fs.read_into
 std.sys.Fs.read_into_os
 std.sys.Fs.read_link
+std.sys.Fs.read_prealloc_fd
 std.sys.Fs.read_some
 std.sys.Fs.read_some_max
 std.sys.Fs.read_text
@@ -178,7 +191,6 @@ std.test.TempDir.with_prefix
 std.text.ascii_lower_str
 std.text.from_utf8_lossy
 std.text.push_byte
-std.text.split
 type Atomic
 type CStat
 type Channel
@@ -194,11 +206,13 @@ type EnvEntryBytes
 type EnvMap
 type Errno
 type Fd
+type FileId
 type FileKind
 type FileTime
 type FlockMode
 type IoError
 type IoKind
+type Key
 type Malformed
 type Map
 type MemFs

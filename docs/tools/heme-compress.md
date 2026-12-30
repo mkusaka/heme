@@ -3,6 +3,10 @@
 Blood's `std.compress`: DEFLATE, gzip, and Zstandard, translated by `blood2rs` with the tests. `hgrep -z` uses the
 decoders. The encoders are there for the tests, which build their inputs with them.
 
+In Blood v0.0.28, gzip shares `deflate::Bits` with DEFLATE. Its fast loop carries the next Huffman root lookup across
+refills and sees only the current member's history. Zstandard's `compress_options_with_scratch_into` takes per-frame
+checksum, content size and window settings. The window limits both block size and match distance.
+
 ## Hand edits
 
 | Function | Why |
@@ -47,15 +51,23 @@ The names in Blood are those of `std/compress`.
 | Upstream | Rust | Tests |
 | --- | --- | --- |
 | `deflate_tests.blood` | `src/deflate/tests/deflate.rs` | 29 |
-| `gzip_tests.blood` | `src/gzip/tests/gzip.rs` | 43 |
+| `gzip_tests.blood` | `src/gzip/tests/gzip.rs` | 44 |
 | `zstd_tests.blood` | `src/zstd/tests/zstd.rs` | 33 |
+| `zstd_options_tests.blood` | `src/zstd/tests/zstd_options.rs` | 3 |
 | `zstd_dict_tests.blood` | `src/zstd/tests/zstd_dict.rs` | 45 |
 | `zstd_decode_audit_tests.blood` | `src/zstd/tests/zstd_decode_audit.rs` | 6 |
 
 ## Checks
 
-- Upstream tests: 154 of 154 on macOS ARM64, Linux ARM64 and Linux x86-64. Tests with a seed run with the eight seeds that Blood uses, and
-  the 21 limits on allocations are checked.
+Blood v0.0.28: `gen.py` reported zero messages for all three codecs. `edits.py check deflate gzip zstd` found no differences
+across 36 generated files. On macOS ARM64, `cargo test -p heme-compress --lib` passed all 160 upstream tests, including
+the new gzip member-history test and three Zstandard options tests. `cargo fmt -p heme-compress --check` and
+`cargo clippy -p heme-compress --all-targets --no-deps -- -D warnings` passed.
+
+Earlier checks (before the v0.0.28 update):
+
+- Upstream tests: 154 of 154 on macOS ARM64, Linux ARM64 and Linux x86-64. Tests with a seed ran with the eight seeds that Blood uses, and
+  the 21 limits on allocations were checked.
 - `hgrep -z` with these decoders against `bgrep -z`: 2,000 random gzip and Zstandard files on each of the three, most of them damaged or
   cut, without a difference in the output, the messages, or the exit code.
 - Every vector operation that the codecs use gave the same results as Blood on macOS ARM64.
@@ -63,7 +75,7 @@ The names in Blood are those of `std/compress`.
 
 ## Performance
 
-`hgrep -z` against `bgrep -z` on macOS ARM64, median of five runs:
+Before the v0.0.28 update, `hgrep -z` against `bgrep -z` on macOS ARM64, median of five runs:
 
 | Input | Instructions | Peak memory |
 | --- | --- | --- |

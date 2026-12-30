@@ -286,6 +286,7 @@ pub(crate) nf_ov: Option<Val>,
 pub(crate) rstart_ov: Option<Val>,
 pub(crate) rlength_ov: Option<Val>,
 pub(crate) argc_ov: Option<Val>,
+pub(crate) str_spec_ov: [Option<Val>; 7],
 pub(crate) ov_mask: u8,
 pub(crate) rec_span_mask: u64,
 pub(crate) sip_tag: u64,
@@ -306,8 +307,35 @@ pub(crate) scratch_d: Bytes,
 pub(crate) fmt_args: Vec<FmtArg>,
 pub(crate) split_rec: RecordState,
 pub(crate) tmp_rec: RecordState,
+pub(crate) rec0_clen_gen: Option<u64>,
+pub(crate) rec0_clen: u64,
 pub(crate) preseeded_reader: bool,
 pub(crate) pending_err: Option<RuntimeError>,
+}
+
+/// Returns the character length of ready `$0`, caching unmodified borrowed UTF-8 records by
+/// `rec.gen`.
+/// Callers must handle `rec.rec0_val is .Some(_)` and run `vm_ensure_rec0_ready` first.
+#[inline]
+pub(crate) fn vm_rec0_char_len(vm: &mut Vm) -> u64 {
+if matches!(vm.enc, Encoding::Single) {
+return if vm.rec.is_owned {
+vm.rec.owned_rec.len() as u64
+} else {
+vm.rec.borrow_hi - vm.rec.borrow_lo
+};
+}
+if !vm.rec.is_owned && !vm.rec.rec0_dirty && matches!(vm.rec.rec0_val, None) {
+let g: u64 = vm.rec.gen_;
+if let Some(cg) = vm.rec0_clen_gen && cg == g {
+return vm.rec0_clen;
+}
+let n: u64 = utf_char_len(&vm.reader.buf[vm.rec.borrow_lo as usize..vm.rec.borrow_hi as usize], vm.enc);
+vm.rec0_clen_gen = Some(g);
+vm.rec0_clen = n;
+return n;
+}
+utf_char_len(vm_rec0_slice(&vm.rec, &*vm.reader.buf), vm.enc)
 }
 
 pub(crate) fn vm_bytes_from_str(s: &str) -> Bytes {
@@ -349,7 +377,17 @@ let g_v: Vec<Val> = vec![Val::uninit(); ng_v as usize];
 let sip_tag: u64 = awk_hash_key(b"bawk2-sip", sip_key);
 let mut str_pool: StrPool = StrPool::new();
 str_pool.sip_tag = sip_tag;
-Vm { prog, re_cache, fmt_cache: FmtCache::new(), str_pool, array_pool: ArrayPool::new(), globals_arr, argv_arr: AwkArray::new(), environ_arr: AwkArray::new(), i_regs, f_regs, v_regs, g_i, g_f, g_f_init, g_v, frames: Vec::new(), local_slots: Vec::new(), iters: Vec::new(), live_rec_spans: 0, rec: RecordState::new(), reader: InputReader::closed(0), streams: StreamTable::new(safe_mode, posix_mode), rng: RandState::new(), sip_key, sip_tag, enc, posix_mode, safe_mode, phase: ExecPhase::Begin, exit_code: 0, exit_requested: false, fs: vm_bytes_from_str(" "), rs: vm_bytes_from_str("\n"), ofs: vm_bytes_from_str(" "), ors: vm_bytes_from_str("\n"), ofmt: vm_bytes_from_str("%.6g"), convfmt: vm_bytes_from_str("%.6g"), subsep: vm_bytes_from_str("\x1c"), local_vals: Vec::new(), nr: 0, fnr: 0, rstart: 0.0, rlength: 0.0, argc: 0.0, nr_ov: None, fnr_ov: None, nf_ov: None, rstart_ov: None, rlength_ov: None, argc_ov: None, ov_mask: 0, rec_span_mask: 0, filename: Val::str_val(STR_EMPTY), argv_cursor: 1, any_file_opened: false, stdin_fallback_done: false, cli_initialized: false, environ_loaded: false, environ_deleted: AwkArray::new(), safe_inputs: Vec::new(), fs_snap: FsSnap::DefaultSpace, fs_dirty: true, scratch_a: Bytes::new(), scratch_b: Bytes::new(), scratch_c: Bytes::new(), scratch_d: Bytes::new(), fmt_args: Vec::new(), split_rec: RecordState::new(), tmp_rec: RecordState::new(), preseeded_reader: false, pending_err: None }
+Vm { prog, re_cache, fmt_cache: FmtCache::new(), str_pool, array_pool: ArrayPool::new(), globals_arr, argv_arr: AwkArray::new(), environ_arr: AwkArray::new(), i_regs, f_regs, v_regs, g_i, g_f, g_f_init, g_v, frames: Vec::new(), local_slots: Vec::new(), iters: Vec::new(), live_rec_spans: 0, rec: RecordState::new(), reader: InputReader::closed(0), streams: StreamTable::new(safe_mode, posix_mode), rng: RandState::new(), sip_key, sip_tag, enc, posix_mode, safe_mode, phase: ExecPhase::Begin, exit_code: 0, exit_requested: false, fs: vm_bytes_from_str(" "), rs: vm_bytes_from_str("\n"), ofs: vm_bytes_from_str(" "), ors: vm_bytes_from_str("\n"), ofmt: vm_bytes_from_str("%.6g"), convfmt: vm_bytes_from_str("%.6g"), subsep: vm_bytes_from_str("\x1c"), local_vals: Vec::new(), nr: 0, fnr: 0, rstart: 0.0, rlength: 0.0, argc: 0.0, nr_ov: None, fnr_ov: None, nf_ov: None, rstart_ov: None, rlength_ov: None, argc_ov: None, str_spec_ov: [None, None, None, None, None, None, None], ov_mask: 0, rec_span_mask: 0, filename: Val::str_val(STR_EMPTY), argv_cursor: 1, any_file_opened: false, stdin_fallback_done: false, cli_initialized: false, environ_loaded: false, environ_deleted: AwkArray::new(), safe_inputs: Vec::new(), fs_snap: FsSnap::DefaultSpace, fs_dirty: true, scratch_a: Bytes::new(), scratch_b: Bytes::new(), scratch_c: Bytes::new(), scratch_d: Bytes::new(), fmt_args: Vec::new(), split_rec: RecordState::new(), tmp_rec: RecordState::new(), rec0_clen_gen: None, rec0_clen: 0, preseeded_reader: false, pending_err: None }
+}
+}
+
+#[inline]
+pub(crate) fn release_reader_borrow(vm: &mut Vm) {
+vm.streams.stdout.flush_pending_borrow(&*vm.reader.buf);
+if vm.prog.end_reads_rec {
+vm.rec.detach_rec0(&*vm.reader.buf);
+} else if !vm.rec.is_owned {
+vm.rec.reset(&mut vm.str_pool);
 }
 }
 
@@ -417,6 +455,7 @@ vm.rs.len() as u64
 } else {
 0
 };
+let mut cm_batch_fallback: bool = false;
 if cm_rsl == 2 && cm_mode == 8 && !vm.fs_dirty && (vm.ov_mask & 7) == 0 && !matches!(vm.reader.src, ReaderSource::Closed) {
 let r0: u8 = (&vm.rs)[0];
 let r1: u8 = (&vm.rs)[1];
@@ -458,14 +497,15 @@ continue;
 }
 } else if cm_rsl == 1 && !vm.fs_dirty && (vm.ov_mask & 7) == 0 && !vm.streams.stdout.epipe_hit && !matches!(vm.reader.src, ReaderSource::Closed) {
 let rs_c: u8 = (&vm.rs)[0];
+let is_single: bool = matches!(vm.enc, Encoding::Single);
 let ok_c: bool = if cm_mode <= 3 {
 rs_c == b'\n' && vm.ors.len() == 1 && (&vm.ors)[0] == b'\n'
 } else if cm_mode == 4 {
 vm.ors.len() == 1 && (&vm.ors)[0] == rs_c
 } else if cm_mode <= 6 {
-matches!(vm.enc, Encoding::Single) && vm.ors.len() == 1 && (&vm.ors)[0] == rs_c && !((rs_c >= b'A' && rs_c <= b'Z') || (rs_c >= b'a' && rs_c <= b'z'))
+(is_single || rs_c < 0x80) && vm.ors.len() == 1 && (&vm.ors)[0] == rs_c && !((rs_c >= b'A' && rs_c <= b'Z') || (rs_c >= b'a' && rs_c <= b'z'))
 } else if cm_mode == 7 {
-matches!(vm.enc, Encoding::Single)
+is_single || rs_c < 0x80
 } else if cm_mode == 8 {
 true
 } else {
@@ -480,7 +520,10 @@ let chunk_end: u64 = last_rs + 1;
 let clen: u64 = chunk_end - pos;
 let held_2 = std::rc::Rc::clone(&vm.reader.buf);
 let rbuf = &held_2[..];
-if cm_mode >= 7 {
+// ASCII rs_c keeps split multi-byte UTF-8 after chunk_end; drain non-ASCII chunks in one batch.
+if !is_single && cm_mode >= 5 && cm_mode <= 7 && !rt::bytes::is_ascii(&rbuf[pos as usize..chunk_end as usize]) {
+cm_batch_fallback = true;
+} else if cm_mode >= 7 {
 let lines: u64 = if cm_mode != 9 || needs_nr {
 vm_count_byte_in(rbuf, pos, chunk_end, rs_c)
 } else {
@@ -508,6 +551,7 @@ vm.reader.pos = chunk_end;
 vm.reader.at_stream_start = false;
 continue;
 }
+cm_batch_fallback = true;
 } else {
 vm_discard_dead_rec_spans(vm);
 if needs_nr {
@@ -631,19 +675,13 @@ vm_add_skipped_nr(vm, skipped + 1);
 }
 vm.reader.pos = nl_pos + 1;
 vm.reader.at_stream_start = false;
-let rlen: u64 = (nl_pos - rec_start) + 1;
-let plen: u64 = vm.streams.stdout.pending_len;
-if plen > 0 && vm.streams.stdout.pending_reader_id == vm.reader.id && vm.streams.stdout.pending_buf_gen == vm.reader.buf_gen && vm.streams.stdout.pending_lo + plen == rec_start && vm.streams.stdout.buf.len() as u64 + plen + rlen < OUT_BUF_CAP {
-vm.streams.stdout.pending_len = plen + rlen;
-} else {
-let st: u8 = vm_op_print_rec_queue(vm, rec_start, rlen);
+let st: u8 = queue_borrowed_rec(vm, rec_start, (nl_pos - rec_start) + 1);
 if st == 1 {
 epipe = true;
 break;
 }
 if st == 2 {
 return Err(vm_take_pending_err(vm));
-}
 }
 },
 None => {
@@ -694,12 +732,7 @@ got_fast = true;
 let pf_bypass: bool = pf_active && pf_streak >= 32 && got_fast;
 if !got_fast {
 pf_streak = 0;
-vm.streams.stdout.flush_pending_borrow(&*vm.reader.buf);
-if end_reads_rec {
-vm.rec.detach_rec0(&*vm.reader.buf);
-} else if !vm.rec.is_owned {
-vm.rec.reset(&mut vm.str_pool);
-}
+release_reader_borrow(vm);
 if !vm_read_main_record(vm, false)? {
 break;
 }
@@ -709,6 +742,7 @@ vm.fnr = vm_wrap_add(vm.fnr, 1);
 if (vm.ov_mask & 7) != 0 {
 vm_clear_rec_ovs(vm);
 }
+let mut exact_rule: Option<RuleEntry> = None;
 if pf_active && !pf_bypass {
 if hit_status != 2 {
 let r0 = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
@@ -728,65 +762,39 @@ let hi: u64 = vm.rec.borrow_hi;
 let ors_v = &vm.ors[..];
 if ors_v.len() == 1 && hi < rbuf.len() as u64 && rbuf[hi as usize] == ors_v[0] {
 let lo: u64 = vm.rec.borrow_lo;
-let rlen: u64 = (hi - lo) + 1;
-let plen: u64 = vm.streams.stdout.pending_len;
-if plen > 0 && vm.streams.stdout.pending_reader_id == vm.reader.id && vm.streams.stdout.pending_buf_gen == vm.reader.buf_gen && vm.streams.stdout.pending_lo + plen == lo && vm.streams.stdout.buf.len() as u64 + plen + rlen < OUT_BUF_CAP {
-vm.streams.stdout.pending_len = plen + rlen;
-} else {
-let st: u8 = vm_op_print_rec_queue(vm, lo, rlen);
+let st: u8 = queue_borrowed_rec(vm, lo, (hi - lo) + 1);
 if st == 1 {
 break;
 }
 if st == 2 {
 return Err(vm_take_pending_err(vm));
 }
-}
 continue;
 }
 }
-if let Some(erule) = vm.prog.main_exact_rule {
-let step: VmStep = vm_exec_rule(vm, code, erule.entry_pc, erule.end_pc)?;
-if matches!(step, VmStep::Exit) || vm.streams.stdout.epipe_hit {
-break;
-}
-if matches!(step, VmStep::NextFile) {
-vm_discard_dead_rec_spans(vm);
-vm.streams.stdout.flush_pending_borrow(&*vm.reader.buf);
-if end_reads_rec {
-vm.rec.detach_rec0(&*vm.reader.buf);
-} else if !vm.rec.is_owned {
-vm.rec.reset(&mut vm.str_pool);
-}
-vm.reader.reset_source(ReaderSource::Closed);
-if vm.preseeded_reader && !vm.cli_initialized {
-break;
+exact_rule = vm.prog.main_exact_rule;
 }
 }
-continue;
-}
-}
-}
+let step: VmStep = if let Some(erule) = exact_rule {
+vm_exec_rule(vm, code, erule.entry_pc, erule.end_pc)?
+} else {
 let fs_oversized: bool = vm.reader.pos < vm.reader.buf.len() as u64 && vm.reader.buf.len() as u64 - vm.reader.pos > 1_048_576;
-let can_batch: bool = (!pf_eligible || pf_bypass) && cm_mode == 0 && (!vm_fs_applies(vm, fs_plan) || fs_oversized) && !vm.fs_dirty && vm.rs.len() == 1 && !matches!(vm.reader.src, ReaderSource::Closed) && vm_fs_snap_eq(vm.rec.saved_fs, vm.fs_snap);
-let step: VmStep = if can_batch {
+let can_batch: bool = (!pf_eligible || pf_bypass) && (cm_mode == 0 || cm_batch_fallback) && (!vm_fs_applies(vm, fs_plan) || fs_oversized) && !vm.fs_dirty && vm.rs.len() == 1 && !matches!(vm.reader.src, ReaderSource::Closed) && vm_fs_snap_eq(vm.rec.saved_fs, vm.fs_snap);
+if can_batch {
 if pf_bypass {
 pf_streak = 0;
 }
 { let rs_byte = (&vm.rs)[0]; vm_exec_rule_batch(vm, code, mrule.entry_pc, mrule.end_pc, true, rs_byte) }?
 } else {
 vm_exec_rule(vm, code, mrule.entry_pc, mrule.end_pc)?
+}
 };
 if matches!(step, VmStep::Exit) || vm.streams.stdout.epipe_hit {
 break;
 }
 if matches!(step, VmStep::NextFile) {
 vm_discard_dead_rec_spans(vm);
-vm.streams.stdout.flush_pending_borrow(&*vm.reader.buf);
-if end_reads_rec {
-vm.rec.detach_rec0(&*vm.reader.buf);
-} else if !vm.rec.is_owned {
-vm.rec.reset(&mut vm.str_pool);
-}
+release_reader_borrow(vm);
 vm.reader.reset_source(ReaderSource::Closed);
 if vm.preseeded_reader && !vm.cli_initialized {
 break;
@@ -815,12 +823,7 @@ None => false,
 false
 };
 if !got_fast {
-vm.streams.stdout.flush_pending_borrow(&*vm.reader.buf);
-if end_reads_rec {
-vm.rec.detach_rec0(&*vm.reader.buf);
-} else if !vm.rec.is_owned {
-vm.rec.reset(&mut vm.str_pool);
-}
+release_reader_borrow(vm);
 if !vm_read_main_record(vm, false)? {
 break;
 }

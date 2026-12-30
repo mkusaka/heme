@@ -173,52 +173,35 @@ _ => false,
 }
 }
 
-/// Whether every alternative of `node_id` unconditionally begins with `\G` (`StartSearch`).
-pub(crate) fn pcre_is_anchored_search(ast: &PcreAst, node_id: u64, depth: u64) -> bool {
-if depth >= PCRE_MAX_AST_DEPTH {
-return false;
-}
-match &ast.nodes[node_id as usize] {
-Part::StartSearch => true,
-Part::Capture { body, .. } | Part::Atomic(body) => pcre_is_anchored_search(ast, *body, depth + 1),
-Part::Series(kids) => !kids.is_empty() && pcre_is_anchored_search(ast, kids[0], depth + 1),
-Part::Choice(kids) => {
-if kids.is_empty() {
-return false;
-}
-for i in 0..kids.len() as u64 {
-if !pcre_is_anchored_search(ast, kids[i as usize], depth + 1) {
-return false;
-}
-}
-true
-},
-Part::Repeat { body, min, .. } => *min >= 1 && pcre_is_anchored_search(ast, *body, depth + 1),
-_ => false,
-}
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PcreStartAnchor {
+Text,
+Search,
 }
 
-/// Whether every alternative of `node_id` unconditionally begins with `\A` / non-multiline `^`.
-pub(crate) fn pcre_is_anchored(ast: &PcreAst, node_id: u64, depth: u64) -> bool {
+/// Whether every alternative of `node_id` unconditionally begins with `anchor`
+/// (`\A` / non-multiline `^` for `.Text`, `\G` for `.Search`).
+pub(crate) fn pcre_is_anchored(ast: &PcreAst, node_id: u64, anchor: PcreStartAnchor, depth: u64) -> bool {
 if depth >= PCRE_MAX_AST_DEPTH {
 return false;
 }
 match &ast.nodes[node_id as usize] {
-Part::AtStart => true,
-Part::Capture { body, .. } | Part::Atomic(body) => pcre_is_anchored(ast, *body, depth + 1),
-Part::Series(kids) => !kids.is_empty() && pcre_is_anchored(ast, kids[0], depth + 1),
+Part::AtStart => matches!(anchor, PcreStartAnchor::Text),
+Part::StartSearch => matches!(anchor, PcreStartAnchor::Search),
+Part::Capture { body, .. } | Part::Atomic(body) => pcre_is_anchored(ast, *body, anchor, depth + 1),
+Part::Series(kids) => !kids.is_empty() && pcre_is_anchored(ast, kids[0], anchor, depth + 1),
 Part::Choice(kids) => {
 if kids.is_empty() {
 return false;
 }
 for i in 0..kids.len() as u64 {
-if !pcre_is_anchored(ast, kids[i as usize], depth + 1) {
+if !pcre_is_anchored(ast, kids[i as usize], anchor, depth + 1) {
 return false;
 }
 }
 true
 },
-Part::Repeat { body, min, .. } => *min >= 1 && pcre_is_anchored(ast, *body, depth + 1),
+Part::Repeat { body, min, .. } => *min >= 1 && pcre_is_anchored(ast, *body, anchor, depth + 1),
 _ => false,
 }
 }
@@ -474,24 +457,6 @@ return false;
 true
 }
 
-/// Whether `s` holds scalar `c` (binary search over sorted disjoint `Set.ranges`).
-pub(crate) fn pcre_raw_set_holds(s: &Set, c: u64) -> bool {
-let mut lo: u64 = 0;
-let mut hi: u64 = s.ranges.len() as u64;
-while lo < hi {
-let mid: u64 = (lo + hi) >> 1;
-let r: Chars = s.ranges[mid as usize];
-if c < r.lo {
-hi = mid;
-} else if c >= r.hi {
-lo = mid + 1;
-} else {
-return true;
-}
-}
-false
-}
-
 /// Whether `node_id` is guaranteed to consume zero bytes and can be skipped when computing `FollowInfo`.
 pub(crate) fn pcre_is_follow_transparent(ast: &PcreAst, node_id: u64) -> bool {
 match &ast.nodes[node_id as usize] {
@@ -579,7 +544,7 @@ match follow {
 FollowInfo::Any => Ok(false),
 FollowInfo::EndText => Ok(true),
 FollowInfo::EndLine(crlf) => {
-Ok(!pcre_raw_set_holds(&a, 10) && (!crlf || !pcre_raw_set_holds(&a, 13)))
+Ok(!pat_holds(&a, 10) && (!crlf || !pat_holds(&a, 13)))
 },
 FollowInfo::MustSet { set_id: b_id, icase, unicode } => {
 let b: Set = p.sets[b_id as u64 as usize].clone();
@@ -608,11 +573,11 @@ if (c0 >= PAT_RAW_BASE && pcre_set_has_wide_scalars(&b)) || (c0 >= 128 && c0 < P
 return Ok(false);
 }
 if !icase {
-Ok(!pcre_raw_set_holds(&b, c0))
+Ok(!pat_holds(&b, c0))
 } else if !unicode {
-Ok(!pcre_raw_set_holds(&pat_fold_ascii(&b), c0))
+Ok(!pat_holds(&pat_fold_ascii(&b), c0))
 } else {
-Ok(!pcre_raw_set_holds(&pat_fold_close(p, &b, u)?, c0))
+Ok(!pat_holds(&pat_fold_close(p, &b, u)?, c0))
 }
 },
 }

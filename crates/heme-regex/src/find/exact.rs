@@ -1122,6 +1122,7 @@ at = nxt;
 /// Hoists both direct transition tables and accept masks once across `d` (plain, `SkipKind.Range`, or
 /// `InnerSkip`), avoiding per-match dispatch through `search_fast_cached` / `str_fwd_longest_cached`.
 /// Returns `d.len + 1` on completion, or a resume offset on speculative dead tail >= `DEAD_CK_TRIGGER`.
+/// Callers skip this when `m.eof_anchor` is not `.Absent` (EOF-only `un.direct` omits `0x8000`; at most one match).
 pub(crate) fn find_all_direct_into(m: &Matcher, d: &[u8], start_at: u64, out: &mut Vec<Span>) -> u64 {
 let use_inner: bool = !matches!(m.inner, InnerSkip::None) && inner_ready(m.inner, d, start_at);
 let mut r_lo: u8 = 0;
@@ -1211,21 +1212,17 @@ let hit: u64 = un_range_hit(d, i, r_lo, r_span);
 if hit >= d.len() as u64 {
 return (d.len() as u64).wrapping_add(1);
 }
-un_jump_direct(m, d, hit, two_starts, &mut s, &mut i, &mut win_lo);
+if un_jump_direct(m, d, hit, two_starts, &mut s, &mut i, &mut win_lo) {
+return hit;
+}
 } else if mode == 2 && i >= scan_lim {
-let (floor, hit) = inner_next_window(m.inner, &m.prog, &m.alphabet, d, i);
+let (floor, hit) = inner_next_window(&m.prog, &m.alphabet, d, i);
 if hit >= d.len() as u64 {
 return (d.len() as u64).wrapping_add(1);
 }
-scan_lim = if hit < min_b {
-0
-} else if hit.wrapping_sub(min_b) < d.len() as u64 {
-hit.wrapping_sub(min_b).wrapping_add(1)
-} else {
-d.len() as u64
-};
-if floor > i {
-un_jump_direct(m, d, floor, two_starts, &mut s, &mut i, &mut win_lo);
+scan_lim = inner_scan_lim(hit, min_b, d.len() as u64);
+if floor > i && un_jump_direct(m, d, floor, two_starts, &mut s, &mut i, &mut win_lo) {
+return floor;
 }
 } else if mode == 3 && d[i as usize] < 128 && !ascii_nib_hit(idle_lo, d[i as usize]) {
 let p: u64 = skip_idle_nib_wide(d, i.wrapping_add(1), idle_lo);
@@ -1255,6 +1252,7 @@ found_win = pos;
 break;
 },
 UnWideStep::Dead => return (d.len() as u64).wrapping_add(1),
+UnWideStep::Bail => return i.wrapping_add(1),
 UnWideStep::Cont { s: ns, i: ni, win_lo: nw } => {
 s = ns;
 i = ni;
@@ -1331,9 +1329,10 @@ at = best;
 (d.len() as u64).wrapping_add(1)
 }
 
-pub(crate) fn find_all_dfa_into(m: &Matcher, d: &[u8], byte_step: bool, out: &mut Vec<Span>) {
+pub(crate) fn find_all_dfa_fast_into(m: &Matcher, d: &[u8], byte_step: bool, out: &mut Vec<Span>) -> u64 {
+let done: u64 = d.len() as u64 + 1;
 if (d.len() as u64) < m.prog.min_bytes {
-return;
+return done;
 }
 if !m.anchored && !m.use_pike && d.len() >= 32 {
 if let Some(CountedRun { atom, min, max, lazy: false, .. }) = &m.prog.run && *min >= 1 && *max == u64::MAX {
@@ -1370,27 +1369,27 @@ _ => {},
 }
 if ok_run {
 let _ = run_ascii_simd_into(m, d, lo_a, lo_a, true, *min, u64::MAX, hi_bail, false, byte_step, out);
-return;
+return done;
 }
 }
 }
-if m.teddy_full {
-if let Some(td) = &m.teddy {
+if m.prog.teddy_full {
+if let Some(td) = &m.prog.teddy {
 teddy_find_all_spans_into(td, d, true, out);
-return;
+return done;
 }
 }
 let mut resume_at: u64 = 0;
-if !m.anchored && !m.teddy_full && !m.has_uni_nwb && matches!(m.prog.run, None) && !m.fwd.trans.is_empty() && m.fwd.accepts.len() >= 2 {
-if let Some(td) = &m.teddy {
+if !m.anchored && !m.prog.teddy_full && !m.has_uni_nwb && matches!(m.prog.run, None) && !m.fwd.trans.is_empty() && m.fwd.accepts.len() >= 2 {
+if let Some(td) = &m.prog.teddy {
 resume_at = teddy_find_all_pf_into(m, td, d, out);
 if resume_at > d.len() as u64 {
-return;
+return resume_at;
 }
 }
 }
 // A forward DFA can outlive its unanchored table (matching `search_forward_only` and
-// `bytes_search_fwd64`); reuse `m.prog.lead` when `un` overflowed and start states do not accept.
+// `bytes_search_fwd64_bail`); reuse `m.prog.lead` when `un` overflowed and start states do not accept.
 let eff_lead: LeadSkip = if !matches!(m.lead, LeadSkip::None) {
 m.lead
 } else if !m.anchored && !m.use_pike && m.un.trans.is_empty() && !m.fwd.trans.is_empty() && m.fwd.accepts.len() > 1 && m.fwd.accepts[1] == 0 && (m.word_start != 2 || (m.fwd.accepts.len() > 2 && m.fwd.accepts[2] == 0)) && (matches!(m.prog.lead, LeadSkip::Exact { full: false, .. }) || matches!(m.prog.lead, LeadSkip::Fold { full: false, .. })) {
@@ -1403,7 +1402,7 @@ LeadSkip::Exact { full: true, o1, c1, o2, c2 } => {
 let lit = m.prog.lead_lit.as_bytes();
 let n: u64 = lit.len() as u64;
 if n == 0 || n > d.len() as u64 {
-return;
+return done;
 }
 let mut at: u64 = 0;
 let stop: u64 = d.len() as u64 - n;
@@ -1441,21 +1440,21 @@ out.push(Span { lo: hit, hi: hit + n });
 at = hit + n;
 }
 }
-return;
+return done;
 },
 LeadSkip::Exact { full: false, o1, c1, o2, c2 } => {
-if resume_at == 0 && !m.anchored && !m.has_uni_nwb && (m.word_start == 1 || (m.word_start == 2 && m.fwd.accepts.len() >= 3)) && matches!(m.prog.run, None) && matches!(m.teddy, None) && !m.fwd.trans.is_empty() && m.fwd.accepts.len() >= 2 && m.prog.lead_lit.len() >= 2 && d.len() >= m.prog.lead_lit.len() {
+if resume_at == 0 && !m.anchored && !m.has_uni_nwb && (m.word_start == 1 || (m.word_start == 2 && m.fwd.accepts.len() >= 3)) && matches!(m.prog.run, None) && matches!(m.prog.teddy, None) && !m.fwd.trans.is_empty() && m.fwd.accepts.len() >= 2 && m.prog.lead_lit.len() >= 2 && d.len() >= m.prog.lead_lit.len() {
 resume_at = find_all_lead_exact_into(m, d, o1, c1, o2, c2, out);
 if resume_at > d.len() as u64 {
-return;
+return resume_at;
 }
 }
 },
 LeadSkip::Fold { full: false, o1, c1, m1, o2, c2, m2, fmask } => {
-if resume_at == 0 && !m.anchored && !m.use_pike && !m.has_uni_nwb && (m.word_start == 1 || (m.word_start == 2 && m.fwd.accepts.len() >= 3)) && matches!(m.prog.run, None) && matches!(m.teddy, None) && matches!(m.wide, None) && m.prog.min_bytes >= 1 && m.fwd.direct.len() >= 512 {
+if resume_at == 0 && !m.anchored && !m.use_pike && !m.has_uni_nwb && !(lead_allows_inner(eff_lead) && !matches!(m.prog.inner, InnerSkip::Byte { max_before: 0, .. }) && inner_ready(m.prog.inner, d, 0)) && (m.word_start == 1 || (m.word_start == 2 && m.fwd.accepts.len() >= 3)) && matches!(m.prog.run, None) && matches!(m.prog.teddy, None) && matches!(m.wide, None) && m.prog.min_bytes >= 1 && m.fwd.direct.len() >= 512 {
 resume_at = find_all_lead_fold_into(m, d, o1, c1, m1, o2, c2, m2, fmask, out);
 if resume_at > d.len() as u64 {
-return;
+return resume_at;
 }
 }
 },
@@ -1471,11 +1470,11 @@ break;
 out.push(Span { lo: hit, hi: hit + n });
 at = hit + n;
 }
-return;
+return done;
 },
 _ => {},
 }
-if resume_at == 0 && !m.anchored && !m.use_pike && !m.teddy_full && matches!(m.teddy, None) && matches!(m.prog.run, None) && matches!(m.wide, None) && m.prog.min_bytes >= 1 && m.fwd.direct.len() >= 512 {
+if resume_at == 0 && !m.anchored && !m.use_pike && !m.prog.teddy_full && matches!(m.prog.teddy, None) && matches!(m.prog.run, None) && matches!(m.wide, None) && m.prog.min_bytes >= 1 && m.fwd.direct.len() >= 512 {
 let has_un: bool = m.un.direct.len() >= 512;
 let mut lead_bailed: bool = false;
 if matches!(eff_lead, LeadSkip::None) {
@@ -1483,36 +1482,41 @@ let can_dir: bool = has_un && (matches!(m.skip, SkipKind::None) || matches!(m.sk
 if matches!(m.inner, InnerSkip::None) && d.len() >= 32 {
 resume_at = try_find_all_ascii_run_into(m, d, &m.fwd.direct[..m.fwd.direct.len()], can_dir, byte_step, out);
 if resume_at > d.len() as u64 {
-return;
+return resume_at;
 }
 }
 if resume_at == 0 && !matches!(m.single_lead, SingleLead::None) {
 // Bailing at cand == 0 returns 0: safe (nothing emitted before 0), at most one redundant 512 B check in find_all_direct_into.
 resume_at = find_all_lead_byte_into(m, d, out);
 if resume_at > d.len() as u64 {
-return;
+return resume_at;
 }
 lead_bailed = resume_at > 0;
 }
 }
-if has_un && !lead_bailed {
+if has_un && !lead_bailed && matches!(m.eof_anchor, EofAnchor::Absent) {
 resume_at = find_all_direct_into(m, d, resume_at, out);
 if resume_at > d.len() as u64 {
-return;
+return resume_at;
 }
 }
 }
-if resume_at == 0 && !m.anchored && !m.use_pike && !m.teddy_full && matches!(m.teddy, None) && matches!(m.prog.run, None) && matches!(m.wide, None) && matches!(m.lead, LeadSkip::None) && matches!(m.inner, InnerSkip::None) && m.un.trans.is_empty() && m.accepts.len() > 64 {
+if resume_at == 0 && !m.anchored && !m.use_pike && !m.prog.teddy_full && !m.has_uni_nwb && matches!(m.prog.teddy, None) && matches!(m.prog.run, None) && matches!(m.wide, None) && matches!(m.lead, LeadSkip::None) && matches!(m.inner, InnerSkip::None) && m.un.trans.is_empty() && m.accepts.len() > 64 {
 find_all_slow_into(m, d, byte_step, out);
-return;
+return done;
 }
-let can_cache_dead: bool = !m.anchored && !m.use_pike && !m.teddy_full && matches!(m.prog.run, None) && matches!(m.wide, None) && !m.fwd.trans.is_empty() && !m.un.trans.is_empty() && d.len() as u64 >= DEAD_CK_TRIGGER;
+resume_at
+}
+
+pub(crate) fn find_all_dfa_tail_into(m: &Matcher, d: &[u8], byte_step: bool, resume_at: u64, w: &mut PikeWork, out: &mut Vec<Span>) {
+let use_uni_nwb: bool = m.has_uni_nwb && !m.anchored && !m.prog.teddy_full;
+let can_cache_dead: bool = !m.anchored && !m.use_pike && !m.prog.teddy_full && matches!(m.prog.run, None) && matches!(m.wide, None) && !m.fwd.trans.is_empty() && !m.un.trans.is_empty() && d.len() as u64 >= DEAD_CK_TRIGGER;
 let empty_ck: &[u64] = &[];
 let mut at: u64 = resume_at;
 let mut last_end: Option<u64> = None;
 while at <= d.len() as u64 {
 let mut saw_dead: bool = false;
-let found: Option<Span> = if can_cache_dead {
+let found: Option<Span> = if use_uni_nwb || can_cache_dead {
 let start: u64 = if (byte_step && !m.alphabet.raw_ill) || m.prog.byte_mode {
 at
 } else {
@@ -1520,6 +1524,8 @@ align_utf8_ceil(d, at)
 };
 if d.len() as u64 - start < m.prog.min_bytes {
 None
+} else if use_uni_nwb {
+search_uni_nwb_with(m, d, start, empty_ck, DEAD_CK_MIN_SHIFT, &mut saw_dead, w)
 } else {
 search_fast_cached(m, d, start, empty_ck, DEAD_CK_MIN_SHIFT, &mut saw_dead)
 }
@@ -1536,7 +1542,7 @@ last_end = Some(sp.hi);
 at = pike_advance_mode(d, sp, byte_step || m.prog.byte_mode);
 }
 if saw_dead && at <= d.len() as u64 && d.len() as u64 - at >= m.prog.min_bytes {
-find_all_dfa_cached_tail(m, d, byte_step, at, last_end, sp.lo, sp.hi, out);
+find_all_dfa_cached_tail(m, d, byte_step, at, last_end, sp.lo, sp.hi, w, out);
 return;
 }
 },
@@ -1545,11 +1551,11 @@ None => break,
 }
 }
 
-/// Cold continuation of `find_all_dfa_into` entered only after a speculative dead tail reaches
+/// Cold continuation of `find_all_dfa_tail_into` entered only after a speculative dead tail reaches
 /// `DEAD_CK_TRIGGER` bytes. Holds the 8 KiB packed checkpoint table strictly on this cold frame
 /// so normal callers keep small frames and `find_all_bytes_into` performs zero heap allocations.
 #[cold]
-pub(crate) fn find_all_dfa_cached_tail(m: &Matcher, d: &[u8], byte_step: bool, start_at: u64, start_last_end: Option<u64>, first_lo: u64, first_best: u64, out: &mut Vec<Span>) {
+pub(crate) fn find_all_dfa_cached_tail(m: &Matcher, d: &[u8], byte_step: bool, start_at: u64, start_last_end: Option<u64>, first_lo: u64, first_best: u64, w: &mut PikeWork, out: &mut Vec<Span>) {
 let mut ck_shift: u32 = DEAD_CK_MIN_SHIFT;
 while !d.is_empty() && ((d.len() as u64 - 1) >> ck_shift as u64) >= DEAD_CK_SLOTS && ck_shift < DEAD_CK_MAX_SHIFT {
 ck_shift = ck_shift + 1;
@@ -1568,7 +1574,12 @@ if d.len() as u64 - start < m.prog.min_bytes {
 break;
 }
 let mut saw_dead: bool = false;
-match search_fast_cached(m, d, start, &dead_ck, ck_shift, &mut saw_dead) {
+let found: Option<Span> = if m.has_uni_nwb {
+search_uni_nwb_with(m, d, start, &dead_ck, ck_shift, &mut saw_dead, w)
+} else {
+search_fast_cached(m, d, start, &dead_ck, ck_shift, &mut saw_dead)
+};
+match found {
 Some(sp) => {
 if sp.lo == sp.hi && last_end == Some(sp.hi) {
 at = pike_step_empty_mode(d, sp.lo, byte_step || m.prog.byte_mode);

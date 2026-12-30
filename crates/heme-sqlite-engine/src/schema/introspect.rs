@@ -156,7 +156,7 @@ pub fn view_type_overrides(cat: &Catalog, view: &CommonTable, count: u64) -> Vec
         Err(Error::Busy) => return Vec::new(),
         Err(Error::Constraint) => return Vec::new(),
         Err(Error::Mismatch) => return Vec::new(),
-        Err(Error::Transaction) => return Vec::new(),
+        Err(Error::Transaction | Error::UnseededRandom) => return Vec::new(),
     };
     if !q.arms.is_empty() || q.sources.len() != 1 {
         return Vec::new();

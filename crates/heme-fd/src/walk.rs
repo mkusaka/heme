@@ -57,7 +57,7 @@ b
 /// `--base-directory` prints every record relative to the base it searched from, while `-a` keeps
 /// the absolute path it built (the roots are already absolute, so nothing needs stripping there).
 pub fn shown_prefix_for(opts: &Options, raw_root: &[u8], print_cwd: &str, keep_cwd_pfx: bool) -> (Bytes, Bytes) {
-let (base_sep, shown): (Bytes, Bytes) = compute_shown_prefix(raw_root, print_cwd, keep_cwd_pfx);
+let (base_sep, shown): (Bytes, Bytes) = compute_shown_prefix(raw_root, print_cwd, keep_cwd_pfx, rt::path::host_flavor());
 if !print_cwd.is_empty() {
 return (base_sep, shown);
 }
@@ -185,11 +185,7 @@ continue;
 }
 // A missing name is the normal answer; any other errno (a permission a root cannot read
 // through) answers the same way, so the flag never turns a probe into a search failure.
-let found: bool = match 'try_7: {
-let _ = match dir.fstatat_bytes(name, rt::os::AT_SYMLINK_NOFOLLOW) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
-Ok(true)
-} { Ok(v) => v, Err(Errno { .. }) => false, };
-if found {
+if matches!(dir.fstatat_bytes(name, rt::os::AT_SYMLINK_NOFOLLOW), Ok(_)) {
 return true;
 }
 }
@@ -209,11 +205,7 @@ let mut b: Bytes = Bytes::with_capacity(leaf.len() + name.len() + 1);
 rt::push_bytes(&mut b, leaf);
 rt::push_byte(&mut b, sep_byte_in(flavor));
 rt::push_bytes(&mut b, name);
-let found: bool = match 'try_9: {
-let _ = match dir.fstatat_bytes(&b, rt::os::AT_SYMLINK_NOFOLLOW) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
-Ok(true)
-} { Ok(v) => v, Err(Errno { .. }) => false, };
-if found {
+if matches!(dir.fstatat_bytes(&b, rt::os::AT_SYMLINK_NOFOLLOW), Ok(_)) {
 return true;
 }
 }
@@ -257,13 +249,8 @@ matches!(flavor, PathFlavor::Windows) && p.len() == 2 && p[0].is_ascii_alphabeti
 }
 
 #[inline]
-pub(crate) fn has_dotslash_in(flavor: PathFlavor, b: &[u8]) -> bool {
+pub(crate) fn has_dotslash(b: &[u8], flavor: PathFlavor) -> bool {
 b.len() >= 2 && b[0] == b'.' && rt::path::is_sep_in(flavor, b[1])
-}
-
-#[inline]
-pub(crate) fn has_dotslash(b: &[u8]) -> bool {
-has_dotslash_in(rt::path::host_flavor(), b)
 }
 
 /// The path `fd` prints once it strips a leading `./`: the stripped path, except when that would
@@ -322,7 +309,7 @@ rt::push_bytes(out, path);
 return;
 }
 }
-let mut tail = if has_dotslash_in(flavor, path) {
+let mut tail = if has_dotslash(path, flavor) {
 &path[2..path.len()]
 } else {
 path
@@ -488,11 +475,11 @@ let flags: i32 = if follow {
 rt::os::AT_SYMLINK_NOFOLLOW
 };
 let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-let end_15__ = 'defer_15: {
-Ok(rt::sys::stat_meta(match cwd.fstatat_bytes(path, flags) { Ok(v) => v, Err(e) => break 'defer_15 Err(e) }).len == 0)
+let end_13__ = 'defer_13: {
+Ok(rt::sys::stat_meta(match cwd.fstatat_bytes(path, flags) { Ok(v) => v, Err(e) => break 'defer_13 Err(e) }).len == 0)
 };
 let _ = rt::DirFd::into_raw(cwd);
-end_15__
+end_13__
 } else {
 Ok(false)
 }
@@ -595,8 +582,9 @@ ReadErr,
 
 /// Evaluates `needs` on `target` (either a leaf inside `dir` when `by_path` is false, or a raw
 /// path when `by_path` is true, reusing `meta` whenever Darwin's bulk record already holds the
-/// requested fields). Inlined so callers constant-fold `by_path` and `follow` with zero extra
-/// allocation on the walk hot paths.
+/// requested fields). When `by_path` is `true`, `dir` must be `std.os.AT_FDCWD`, because the
+/// exec and stat probes go through `dir`. Inlined so callers constant-fold `by_path` and
+/// `follow` with zero extra allocation on the walk hot paths.
 #[inline]
 pub(crate) fn probe_entry(dir: &DirFd, target: &[u8], by_path: bool, needs: EntryProbe, kind: FileKind, follow: bool, meta: heme_walk::BulkMeta, opts: &Options, empty_buf: &mut Bytes) -> ProbeOutcome {
 let mut empty_ok: bool = true;
@@ -607,11 +595,11 @@ if needs.empty {
 if meta.present && matches!(kind, FileKind::File) {
 empty_ok = meta.size == 0;
 } else {
-empty_ok = match 'try_16: {
+empty_ok = match 'try_14: {
 Ok(if by_path {
-match empty_entry_raw(target, kind, follow) { Ok(v) => v, Err(e) => break 'try_16 Err(e) }
+match empty_entry_raw(target, kind, follow) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }
 } else {
-match empty_entry_in_dir(dir, target, kind, follow, empty_buf) { Ok(v) => v, Err(e) => break 'try_16 Err(e) }
+match empty_entry_in_dir(dir, target, kind, follow, empty_buf) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }
 })
 } { Ok(v) => v, Err(Errno { .. }) => return ProbeOutcome::ReadErr, };
 }
@@ -619,11 +607,10 @@ match empty_entry_in_dir(dir, target, kind, follow, empty_buf) { Ok(v) => v, Err
 // `fd` asks `path.executable()`: the OS's effective-access probe, which follows a link and
 // answers whether this user may run the target (a broken link never is).
 if needs.exec {
-exec_ok = if by_path {
-entry_exec_raw(target, &opts.pathext)
-} else {
-entry_exec_in_dir(dir, target, &opts.pathext)
+let name = {
+target
 };
+exec_ok = entry_exec_in_dir(dir, name, &opts.pathext);
 }
 let mut size_ok_v: bool = true;
 let mut time_ok_v: bool = true;
@@ -645,22 +632,12 @@ if needs.special != 0 {
 mode = meta.mode;
 }
 } else {
-let st_opt: Option<CStat> = if by_path {
-stat_path_raw(target, follow)
-} else {
-stat_leaf_in_dir(dir, target, follow)
-};
-match st_opt {
+match stat_leaf_in_dir(dir, target, follow) {
 Some(st) => {
 if needs.size {
 size_ok_v = size_ok(&opts.sizes, stat_len(st));
 if size_ok_v && check_link_target {
-let tgt: Option<CStat> = if by_path {
-stat_path_raw(target, true)
-} else {
-stat_leaf_in_dir(dir, target, true)
-};
-size_ok_v = match tgt {
+size_ok_v = match stat_leaf_in_dir(dir, target, true) {
 Some(t) => stat_is_file(t),
 None => false,
 };
@@ -682,7 +659,8 @@ None => return ProbeOutcome::Reject,
 }
 }
 }
-if entry_accepted(empty_ok, exec_ok, size_ok_v, time_ok_v, owner_ok_v, needs.special, mode) {
+let special_ok: bool = needs.special == 0 || (needs.special & special_bit(mode)) != 0;
+if empty_ok && exec_ok && size_ok_v && time_ok_v && owner_ok_v && special_ok {
 ProbeOutcome::Pass
 } else {
 ProbeOutcome::Reject
@@ -699,20 +677,12 @@ probe_entry(dir, leaf, false, needs, kind, follow, meta, opts, empty_buf)
 #[inline]
 pub(crate) fn probe_entry_path(path: &[u8], needs: EntryProbe, kind: FileKind, follow: bool, opts: &Options) -> ProbeOutcome {
 let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-let end_17__ = {
+let end_15__ = {
 let mut empty_buf: Bytes = Bytes::new();
 probe_entry(&cwd, path, true, needs, kind, follow, heme_walk::BulkMeta::none(), opts, &mut empty_buf)
 };
 let _ = rt::DirFd::into_raw(cwd);
-end_17__
-}
-
-/// Whether the probes [[EntryProbe]] asked for accepted the entry: each `*_ok` is true when that
-/// probe was not asked for, and `st_mode` must name the `special` bit when one was (an entry whose
-/// dirent kind already decided passes `0`).
-#[inline]
-pub(crate) fn entry_accepted(empty_ok: bool, exec_ok: bool, size_ok: bool, time_ok: bool, owner_ok: bool, special: u16, mode: u16) -> bool {
-empty_ok && exec_ok && size_ok && time_ok && owner_ok && (special == 0 || (special & special_bit(mode)) != 0)
+end_15__
 }
 
 /// The `-t s`/`-t p`/`-t b`/`-t c` bit one `st_mode` names: `S_IFSOCK`, `S_IFIFO`, `S_IFBLK`,
@@ -734,16 +704,7 @@ WANT_CHAR
 
 #[inline]
 pub(crate) fn ends_with_ignore_ascii_case(leaf: &[u8], suffix: &[u8]) -> bool {
-if suffix.is_empty() || leaf.len() < suffix.len() {
-return false;
-}
-let off: u64 = leaf.len() as u64 - suffix.len() as u64;
-for i in 0..suffix.len() as u64 {
-if leaf[(off + i) as usize].to_ascii_lowercase() != suffix[i as usize].to_ascii_lowercase() {
-return false;
-}
-}
-true
+!suffix.is_empty() && leaf.len() >= suffix.len() && eq_ignore_ascii_case_bytes(&leaf[leaf.len() - suffix.len()..leaf.len()], suffix)
 }
 
 /// Whether `leaf` names an executable under Windows `PATHEXT` (`;`-separated, matched
@@ -778,16 +739,6 @@ pub(crate) fn entry_exec_in_dir(dir: &DirFd, leaf: &[u8], pathext: &str) -> bool
 dir.access_bytes(leaf, rt::os::X_OK)
 }
 
-/// `-t x` for one entry reached by path (a root file, `--tracked`, or the serial walker's entry).
-pub(crate) fn entry_exec_raw(path: &[u8], pathext: &str) -> bool {
-let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-let end_20__ = {
-cwd.access_bytes(path, rt::os::X_OK)
-};
-let _ = rt::DirFd::into_raw(cwd);
-end_20__
-}
-
 /// `st`'s size as `fd` reads it: a negative `st_size` (a pseudo-file) counts as zero.
 pub(crate) fn stat_len(st: CStat) -> u64 {
 let n: i64 = rt::sys::stat_size(st);
@@ -802,16 +753,14 @@ n as u64
 /// `std.sys.stat_meta` clamps it.
 pub(crate) fn stat_mtime_ns(st: CStat) -> i64 {
 let ts: Timespec = rt::sys::stat_mtime(st);
-let base: i64 = match ts.sec.checked_mul(1_000_000_000).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return if ts.sec > 0 {
+let Ok(base) = ts.sec.checked_mul(1_000_000_000).ok_or(Overflow {}) else {
+return if ts.sec > 0 {
 i64::MAX
 } else {
 i64::MIN
-}, };
-match base.checked_add(ts.nsec).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => if ts.nsec > 0 {
-i64::MAX
-} else {
-i64::MIN
-}, }
+};
+};
+base.saturating_add(ts.nsec)
 }
 
 /// Whether a stat names a regular file (what `fd`'s size filter asks `path.is_file()`).
@@ -828,21 +777,6 @@ let flags: i32 = if follow {
 rt::os::AT_SYMLINK_NOFOLLOW
 };
 dir.fstatat_bytes(leaf, flags).ok()
-}
-
-/// Stats one entry by path (a root file, or the serial walker's entry).
-pub(crate) fn stat_path_raw(path: &[u8], follow: bool) -> Option<CStat> {
-let flags: i32 = if follow {
-0
-} else {
-rt::os::AT_SYMLINK_NOFOLLOW
-};
-let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-let end_21__ = {
-cwd.fstatat_bytes(path, flags).ok()
-};
-let _ = rt::DirFd::into_raw(cwd);
-end_21__
 }
 
 #[inline]

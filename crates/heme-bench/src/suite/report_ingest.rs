@@ -164,9 +164,14 @@ None
 };
 let mut results: Vec<CommandReport> = Vec::with_capacity(num_cmds as usize);
 let mut cmp_rows: Vec<ComparisonRow> = Vec::with_capacity(num_cmds as usize);
+let base_matches: Vec<Option<u64>> = if meta.baseline_path.is_some() {
+match_baseline_rows(&meta.arms, &meta.baseline_rows)
+} else {
+Vec::new()
+};
 for i in 0..num_cmds {
 let arm = &meta.arms[i as usize];
-let (tstats, rstats, mut warnings) = summarize_samples(&arm.samples, meta.warmup);
+let (tstats, rstats, mut warnings) = summarize_samples(&arm.samples, meta.warmup, meta.origin);
 if arm.disqualified {
 warnings.push(rt::text(&[&"DISQUALIFIED from speedup ratios: ", &arm.parity.reason]));
 }
@@ -202,7 +207,7 @@ let rc: Option<u64> = arm.coded_bytes;
 let (mib_s, mb_s) = compute_throughput(rb, tstats.median_s);
 let (size_ratio, size_delta) = compute_coded_metrics(rb, rc, base_coded, i);
 if meta.baseline_path.is_some() {
-let cmp: ComparisonRow = compare_row(i, &arm.name, arm.disqualified, tstats.median_s, &samples_s, &meta.baseline_rows);
+let cmp = compare_row(i, &arm.name, arm.disqualified, tstats.median_s, &samples_s, &meta.baseline_rows, base_matches[i as usize]);
 cmp_rows.push(cmp);
 }
 results.push(CommandReport { index: i, name: arm.name.clone(), command: arm.raw_cmd.clone(), is_baseline: i == 0, disqualified: arm.disqualified, parity: arm.parity.clone(), binary: arm.binary.clone(), stats: tstats, resources: ResourceStats { peak_rss_floor_bytes: if rstats.peak_rss_median_bytes == 0 && arm.rss_floor.is_some() {

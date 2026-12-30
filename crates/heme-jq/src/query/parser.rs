@@ -35,6 +35,8 @@ pub struct Parser {
     pub at: u64,
     pub last: Option<u64>,
     pub depth: u64,
+    /// Deepest nesting reached inside the current subtree, including postfix `?` wrappers.
+    pub(crate) peak_depth: u64,
     pub wraps: u64,
     pub nodes: Vec<Node>,
     pub vars: Vec<Var>,
@@ -238,7 +240,8 @@ impl Parser {
 
 impl Parser {
     /// Wraps `inner` in an error-suppressing `Node.Try`, deduplicating idempotent consecutive `?`s
-    /// so `(1/0)????...` stays O(1) AST size and O(1) eval stack.
+    /// so `(1/0)????...` stays O(1) AST size and O(1) eval stack. Callers chaining steps after `?`
+    /// charge [[MAX_QUERY_DEPTH]] when a new `Node.Try` is added.
     pub fn wrap_try(&mut self, inner: NodeId) -> NodeId {
         if matches!(
             self.nodes[inner.raw as usize],
@@ -261,6 +264,9 @@ impl Parser {
             return Err(compile("query nests more than 64 levels deep"));
         }
         self.depth = self.depth + 1;
+        if self.depth > self.peak_depth {
+            self.peak_depth = self.depth;
+        };
         Ok(())
     }
 }
@@ -277,24 +283,35 @@ pub(crate) enum ParsedStr {
     Interp(NodeId),
 }
 
-/// End of a contiguous jq lexer escape run `(\\(u[^"\\]{0,4}|[^(u]))+` starting at `from`.
+/// End of a contiguous jq lexer escape run starting at `from`.
+/// Requires `src` to be valid UTF-8 and `from` to lie on a UTF-8 boundary (or `src.len()`).
 /// jq wraps each contiguous escape run in quotes and hands it to `jv_parse`, so plain text,
-/// `\(` interpolations, and the closing `"` terminate the run.
+/// `\(` interpolations, and the closing `"` terminate the run. For `\u`, stop before any
+/// non-ASCII byte (matching jq 1.8.2); for a non-ASCII byte after `\`, advance past its
+/// continuation bytes to the next `std.text.is_char_boundary` offset and end the run.
 pub(crate) fn escape_run_end(src: &str, from: u64) -> u64 {
     let mut i = from;
-    while i + 1 < src.len() as u64 && src.as_bytes()[i as usize] == b'\\' {
+    let n = src.len() as u64;
+    while i + 1 < n && src.as_bytes()[i as usize] == b'\\' {
         let e = src.as_bytes()[(i + 1) as usize];
         if e == b'(' {
+            break;
+        }
+        if e >= 128 {
+            i += 2;
+            while i < n && !rt::text::is_char_boundary(src, i) {
+                i += 1;
+            }
             break;
         }
         i += 2;
         if e == b'u' {
             let mut k = 0u64;
-            while k < 4
-                && i < src.len() as u64
-                && src.as_bytes()[i as usize] != b'"'
-                && src.as_bytes()[i as usize] != b'\\'
-            {
+            while k < 4 && i < n {
+                let b = src.as_bytes()[i as usize];
+                if b == b'"' || b == b'\\' || b >= 128 {
+                    break;
+                }
                 i += 1;
                 k += 1;
             }
@@ -608,8 +625,8 @@ pub(crate) fn static_num_text(nodes: &Vec<Node>, id: NodeId) -> Option<Str> {
         Node::Literal(Value::Number(n)) => Some(n.text.clone()),
         Node::Negate(operand) => match &nodes[operand.raw as usize] {
             Node::Literal(Value::Number(n)) => {
-                let mut whole_17__ = negated_number(&n.text);
-                let Value::Number(neg) = &mut whole_17__ else {
+                let mut whole_18__ = negated_number(&n.text);
+                let Value::Number(neg) = &mut whole_18__ else {
                     return None;
                 };
                 let neg = rt::deep::take(neg);
@@ -715,6 +732,7 @@ pub(crate) fn parser(text: Str, vars: Vec<Var>) -> Parser {
         sources: Vec::new(),
         first_scope: 0,
         last: None,
+        peak_depth: 0,
     }
 }
 
@@ -1251,10 +1269,10 @@ pub(crate) fn parse_term(p: &mut Parser) -> Result<NodeId, Fault> {
         let saved: u64 = p.at;
         p.skip();
         let handler: Option<NodeId> = if p.eat_word("catch") {
-            'try_33: {
+            'try_34: {
                 Ok(Some(match parse_try_operand(p) {
                     Ok(v) => v,
-                    Err(e) => break 'try_33 Err(e),
+                    Err(e) => break 'try_34 Err(e),
                 }))
             }
             .map_err(|err| with_note(p, err, start, "Possibly unterminated 'try' statement"))?
@@ -1291,6 +1309,8 @@ pub(crate) fn parse_mul(p: &mut Parser) -> Result<NodeId, Fault> {
 }
 
 pub(crate) fn parse_postfix(p: &mut Parser) -> Result<NodeId, Fault> {
+    let saved_peak = p.peak_depth;
+    p.peak_depth = p.depth;
     let mut base: NodeId = parse_primary(p)?;
     loop {
         let saved: u64 = p.at;
@@ -1306,23 +1326,25 @@ pub(crate) fn parse_postfix(p: &mut Parser) -> Result<NodeId, Fault> {
             base = parse_field_on(p, base)?;
         } else if c == b'[' {
             base = parse_brackets(p, base)?;
-        } else if c == 63 && !p.at_qalt() {
-            // Postfix `?` applies to any term and is idempotent; jq 1.7 rejects `.b` after it.
-            p.at = p.at + 1;
-            base = p.wrap_try(base);
-            loop {
-                let s2: u64 = p.at;
-                p.skip();
-                if !p.eat_opt_q() {
-                    p.at = s2;
-                    break;
+        } else if p.eat_opt_q() {
+            // In jq 1.8, `Term '?'` is a `Term`, so field and bracket steps may follow it.
+            // Each new `Node.Try` adds a recursive eval frame, so charge subtree nesting depth
+            // (including any `Try`s already wrapped inside a parenthesized `base`).
+            let wrapped = p.wrap_try(base);
+            if wrapped.raw != base.raw {
+                if p.peak_depth >= MAX_QUERY_DEPTH {
+                    return Err(compile("query nests more than 64 levels deep"));
                 }
+                p.peak_depth += 1;
             }
-            break;
+            base = wrapped;
         } else {
             p.at = saved;
             break;
         }
+    }
+    if saved_peak > p.peak_depth {
+        p.peak_depth = saved_peak;
     }
     Ok(base)
 }

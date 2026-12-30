@@ -16,26 +16,32 @@
  }
 --- a/gzip/stream.rs
 +++ b/gzip/stream.rs
-@@ -95,30 +95,38 @@
+@@ -95,41 +95,48 @@
          return 0;
      }
+-    let mut next_e = lit_table[(buf & lit_mask) as usize] as u64;
 +    let lit_main = &lit_table[..=lit_mask as usize];
 +    let dist_main = &dist_table[..=dist_mask as usize];
 +    let lit_at = |buf: u64| lit_main[buf as usize & (lit_main.len() - 1)] as u64;
-     let mut status: u8 = 0;
--    while p <= dst_safe && at <= in_safe && p >= hist_slack {
--        buf |= load_u64_le(input, at) << (cnt & 63);
-+    while p >= hist_slack
-+        && let Some(out) = dst
-+            .get_mut(p as usize..)
-+            .and_then(|d| d.first_chunk_mut::<640>())
++    let mut next_e = lit_at(buf);
+     let mut status = 0u8;
+-    while p <= dst_safe && at <= in_safe {
++    while let Some(out) = dst
++        .get_mut(p as usize..)
++        .and_then(|d| d.first_chunk_mut::<640>())
 +        && let Some(word) = input.get(at as usize..).and_then(|b| b.first_chunk::<8>())
 +    {
+         let prev_cnt = cnt;
+-        buf |= load_u64_le(input, at) << (cnt & 63);
 +        buf |= u64::from_le_bytes(*word) << (cnt & 63);
          at = at.wrapping_add((63 ^ (cnt & 63)) >> 3u64);
          cnt |= 56;
--        let mut e = lit_table[(buf & lit_mask) as usize] as u64;
-+        let mut e = lit_at(buf);
+         let mut e = if prev_cnt < lit_root {
+-            lit_table[(buf & lit_mask) as usize] as u64
++            lit_at(buf)
+         } else {
+             next_e
+         };
          if e >= 0x8000_0000 {
 -            dst[p as usize] = (e >> 16u64) as u8;
 +            out[0] = (e >> 16u64) as u8;
@@ -65,21 +71,37 @@
 +                        out[3] = (e4 >> 16u64) as u8;
                          let n4 = e4 & 15;
                          buf = buf.wrapping_shr(n4 as u32);
-@@ -149,5 +157,5 @@
+                         cnt = cnt.wrapping_sub(n4);
+                         p = p.wrapping_add(4);
+-                        next_e = lit_table[(buf & lit_mask) as usize] as u64;
++                        next_e = lit_at(buf);
+                     } else {
+                         p = p.wrapping_add(3);
+@@ -159,10 +166,10 @@
                  e = lit_table[sub_idx as usize] as u64;
                  if e >= 0x8000_0000 {
 -                    dst[p as usize] = (e >> 16u64) as u8;
 +                    out[0] = (e >> 16u64) as u8;
                      p = p.wrapping_add(1);
                      let n = e & 15;
-@@ -174,5 +182,5 @@
+                     buf = buf.wrapping_shr(n as u32);
+                     cnt = cnt.wrapping_sub(n);
+-                    next_e = lit_table[(buf & lit_mask) as usize] as u64;
++                    next_e = lit_at(buf);
+                     continue;
+                 }
+@@ -185,5 +192,5 @@
              & 511;
          buf = buf.wrapping_shr(ltot as u32);
 -        let mut de = dist_table[(buf & dist_mask) as usize] as u64;
 +        let mut de = dist_main[buf as usize & (dist_main.len() - 1)] as u64;
          if de >= 0x8000_0000 {
              let sub_ex = de & 15;
-@@ -206,5 +214,6 @@
+@@ -215,8 +222,9 @@
+             break;
+         }
+-        next_e = lit_table[(buf & lit_mask) as usize] as u64;
++        next_e = lit_at(buf);
          if dist >= 32 {
              let src_at = p.wrapping_sub(dist);
 -            U8x32::load(dst, src_at as usize).store(dst, p as usize);
@@ -87,7 +109,7 @@
 +            U8x32::load(&done[done.len() - dist as usize..], 0).store(next, 0);
              if length > 32 {
                  let mut dst_at = p.wrapping_add(32);
-@@ -245,4 +254,21 @@
+@@ -257,4 +265,21 @@
      fixed: bool,
  ) -> Result<Step, Error> {
 +    let feed = std::mem::take(&mut d.feed);
@@ -109,14 +131,14 @@
 +) -> Result<Step, Error> {
      if d.win_ring {
          linearize_win(d);
-@@ -251,5 +277,5 @@
+@@ -263,5 +288,5 @@
          compact_keep(d);
      }
 -    let input = if use_ext { ext } else { &d.feed[..] };
 +
      let in_len: u64 = input.len() as u64;
-     let mut bits: Bits = d.bits;
-@@ -257,13 +283,13 @@
+     let mut bits: crate::deflate::Bits = d.bits;
+@@ -269,13 +294,13 @@
          &FIXED_LIT_TABLE[..]
      } else {
 -        &d.lit.table[..d.lit.table.len()]
@@ -134,14 +156,14 @@
 +    let dist_root: u64 = if fixed { 5 } else { dist.root_bits };
      while in_len >= 8 && bits.at <= in_len - 8 {
          let pos0: u64 = d.win.len() as u64;
-@@ -335,5 +361,5 @@
+@@ -355,5 +380,5 @@
              fixed_lit_slow(input, &mut bits)
          } else {
 -            hdecode_slow(input, &mut bits, &d.lit)?
 +            hdecode_slow(input, &mut bits, &lit)?
          };
          let Some(s) = tail_sym else {
-@@ -374,5 +400,5 @@
+@@ -394,5 +419,5 @@
              fixed_dist_slow(input, &mut bits)
          } else {
 -            hdecode_slow(input, &mut bits, &d.dist)?

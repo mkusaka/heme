@@ -5,11 +5,19 @@ use crate::tests_array::*;
 #[allow(unused_imports)]
 use crate::tests_compound_assign::*;
 #[allow(unused_imports)]
+use crate::tests_eval_parity::*;
+#[allow(unused_imports)]
 use crate::tests_fmt::*;
+#[allow(unused_imports)]
+use crate::tests_inline_budget::*;
 #[allow(unused_imports)]
 use crate::tests_num::*;
 #[allow(unused_imports)]
 use crate::tests_parser::*;
+#[allow(unused_imports)]
+use crate::tests_pinv::*;
+#[allow(unused_imports)]
+use crate::tests_prefilter_arr_len::*;
 #[allow(unused_imports)]
 use crate::tests_record::*;
 #[allow(unused_imports)]
@@ -459,6 +467,15 @@ let r_b: ExprId = t_re(&mut a4, "BBB");
 a4.rules.push(RuleAst { pat: RulePattern::Single(r_b), action: None, line: 2 });
 let p4: CompiledProg = t_compile(a4, &t_opts())?;
 assert!(matches!(p4.may_skip, Prefilter::Any));
+// Nested subexpressions, record-clobbering special writes, for-in targets, and impure `if`
+// guards in an earlier rule also disable multi-rule prefiltering.
+let mut_cases: [Str; 9] = [Str::lit("/AAA/ { x = $($0 = \"BBB\") } /BBB/"), Str::lit("/AAA/ { a[$0 = \"BBB\"] = 1 } /BBB/"), Str::lit("/AAA/ { a[$0 = \"BBB\"]++ } /BBB/"), Str::lit("/AAA/ { NF++ } /BBB/"), Str::lit("/AAA/ { sub(/a/, \"b\", FS) } /BBB/"), Str::lit("/AAA/ { gsub(/a/, \"b\", RS) } /BBB/"), Str::lit("/AAA/ { CONVFMT = \"%.2f\" } /BBB/"), Str::lit("/AAA/ { for (OFS in a) {} } /BBB/"), Str::lit("{ if (/AAA/ && ($0 = \"BBB\")) print } /BBB/")];
+for src in mut_cases.iter() {
+let pm = t_parse_compile(src, &t_opts())?;
+assert!(matches!(pm.may_skip, Prefilter::Any));
+}
+let p_clean = t_parse_compile("/AAA/ { x = $(1); a[x] = 1; a[x]++; x++; sub(/a/, \"b\", x); ORS = \"x\"; for (k in a) {} } /BBB/", &t_opts())?;
+assert!(matches!(p_clean.may_skip, Prefilter::AnyOf { .. }));
 // A || B -> AnyOf, and >16 ORs collapse to Any
 let mut a5: ProgramAst = ProgramAst::new(false, Encoding::Utf8);
 let mut acc: ExprId = t_re(&mut a5, "K0");
@@ -565,8 +582,8 @@ let bad_call: ExprId = a3.push_expr(ExprNode::Call { name: Str::lit("takes_arr")
 let bs: StmtId = a3.push_stmt(StmtNode::Expr(bad_call), 2);
 a3.begins.push(bs);
 let mut rc3: RegexCache = RegexCache::new();
-let failed: bool = match 'try_11: {
-let _ = match compile_and_optimize(a3, &mut rc3, &t_opts()) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
+let failed: bool = match 'try_12: {
+let _ = match compile_and_optimize(a3, &mut rc3, &t_opts()) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(CompileError { .. }) => true, };
 assert!(failed);
@@ -635,8 +652,8 @@ t_compile(ast, opts)
 }
 
 pub(crate) fn t_parse_compile_fails(src: &str) -> bool {
-match 'try_13: {
-let _ = match t_parse_compile(src, &t_opts()) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
+match 'try_14: {
+let _ = match t_parse_compile(src, &t_opts()) { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(CompileError { .. }) => true, }
 }
@@ -946,6 +963,53 @@ let p_dyn_cmp: CompiledProg = t_parse_compile("{ y = 1; k = -1; x = (y == $k) }"
 assert!(t_has_dyn_field_cmp(&p_dyn_cmp));
 let p_cst_cmp: CompiledProg = t_parse_compile("{ y = 1; x = (y == $1) }", &t_opts())?;
 assert_eq!(t_count_op(&p_cst_cmp, Op::CmpFieldNum), 0);
+Ok(())
+});
+}
+
+#[test]
+fn opt_fused_rec0_loads_drop_redundant_ldfldv_and_inst_is_dce_safe_guards_rec0() {
+rt::testing::check(|| {
+// (1) Fused $0 + 0, $0 == 0, and $0 * $0 drop the redundant LdFldV while keeping the fused op.
+let p_add: CompiledProg = t_parse_compile("{ x = $0 + 0 }", &t_opts())?;
+assert!(t_count_op(&p_add, Op::LdFldV) == 0 && t_count_op(&p_add, Op::LdFldNum) == 1);
+let p_add1: CompiledProg = t_parse_compile("{ x = $1 + 0 }", &t_opts())?;
+assert!(t_count_op(&p_add1, Op::LdFldV) == 0 && t_count_op(&p_add1, Op::LdFldNum) == 0);
+let p_cmp: CompiledProg = t_parse_compile("{ x = ($0 == 0) }", &t_opts())?;
+assert!(t_count_op(&p_cmp, Op::LdFldV) == 0 && t_count_op(&p_cmp, Op::CmpFieldNum) == 1);
+let p_mul: CompiledProg = t_parse_compile("{ print $0 * $0 }", &t_opts())?;
+assert!(t_count_op(&p_mul, Op::LdFldV) == 0 && t_count_op(&p_mul, Op::LdFldNum) >= 1);
+let (cm, om, em) = vt_run_balanced("{ print $0 * $0 }", "6\n", false, false);
+assert!(cm == 0 && om == "36\n" && matches!(em, None));
+// (2) nop_fused_rec0_load removes a straight-line LdFldV, but stops at conditional branches.
+let mut out_ok: Vec<IrInst> = vec![mk_ir(IrKind::LdFldV, 1, 0, 0, 0, 1), mk_ir(IrKind::ConstI, 0, 0, 0, 0, 1)];
+let mut cse_ok: Vec<CseEntry> = vec![CseEntry { kind: IrKind::LdFldV, flags: 1, a: 0, b: 0, dst: 0, is_fld: true }];
+let mut kv_ok: Vec<bool> = vec![true];
+nop_fused_rec0_load(&mut out_ok, &mut cse_ok, &mut kv_ok, 0, 0, 1, 0);
+assert!(matches!(out_ok[0].kind, IrKind::Nop) && !kv_ok[0] && cse_ok.is_empty());
+for &br in [IrKind::JmpTrue, IrKind::JmpFalse].iter() {
+let mut out_br: Vec<IrInst> = vec![mk_ir(IrKind::LdFldV, 1, 0, 0, 0, 1), mk_ir(br, 0, 0, 0, 0, 1)];
+let mut cse_br: Vec<CseEntry> = vec![CseEntry { kind: IrKind::LdFldV, flags: 1, a: 0, b: 0, dst: 0, is_fld: true }];
+let mut kv_br: Vec<bool> = vec![true];
+nop_fused_rec0_load(&mut out_br, &mut cse_br, &mut kv_br, 0, 0, 1, 0);
+assert!(matches!(out_br[0].kind, IrKind::LdFldV) && kv_br[0] && cse_br.len() == 1);
+}
+// (3) inst_is_dce_safe preserves 0-arg length() and constant $0 reads, drops 1-arg length(x) and $1.
+let mut ctx = t_new_opt_ctx();
+ctx.arg_lists.push(IrArgList { regs: Vec::new() });
+ctx.arg_lists.push(IrArgList { regs: vec![0] });
+let len_tag = BuiltinFn::Length.bytecode_tag();
+assert!(!inst_is_dce_safe(&ctx, mk_ir(IrKind::CallBuiltin, len_tag, 0, 0, 0, 1)));
+assert!(inst_is_dce_safe(&ctx, mk_ir(IrKind::CallBuiltin, len_tag, 0, 1, 0, 1)));
+let eq_cst = RelOp::Eq.bytecode_tag() | 0x10;
+for &(kind, flags) in [(IrKind::LdFldV, 1u8), (IrKind::LdFldNum, 1), (IrKind::CmpFieldNum, eq_cst)].iter() {
+assert!(!inst_is_dce_safe(&ctx, mk_ir(kind, flags, 0, 0, 0, 1)));
+assert!(inst_is_dce_safe(&ctx, mk_ir(kind, flags, 0, 1, 0, 1)));
+}
+let p_len0: CompiledProg = t_parse_compile("{ x = length() }", &t_opts())?;
+assert_eq!(t_count_op(&p_len0, Op::CallBuiltin), 1);
+let p_len1: CompiledProg = t_parse_compile("{ s = \"abc\"; x = length(s) }", &t_opts())?;
+assert_eq!(t_count_op(&p_len1, Op::CallBuiltin), 0);
 Ok(())
 });
 }

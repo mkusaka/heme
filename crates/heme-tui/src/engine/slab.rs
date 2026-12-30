@@ -86,6 +86,22 @@ write!(f, "RichSpan {{ off: {}, len: {}, fg: {}, bg: {} }}", self.off, self.len,
 }
 }
 
+/// Sparse OSC 8 hyperlink URL range in `Decl.link_text` attached to `Decl.spans[span]`.
+/// Kept outside `RichSpan` and `Decl.text` so `RichSpan` stays 16 B, rich span text stays
+/// contiguous, and unlinked frames allocate nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpanLink {
+pub span: u32,
+pub off: u32,
+pub len: u32,
+}
+rt::shown_piece!(SpanLink);
+impl std::fmt::Display for SpanLink {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+write!(f, "SpanLink {{ span: {}, off: {}, len: {} }}", self.span, self.off, self.len)
+}
+}
+
 /// Recorded `Canvas` box for direct `terminal.Grid` painting after layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CanvasSlot {
@@ -186,6 +202,9 @@ pub focus_flags: Vec<u8>,
 pub text: Str,
 pub spans: Vec<RichSpan>,
 pub span_attr: Vec<u16>,
+pub link_text: Str,
+/// Entries are ascending by `span` with UTF-8-aligned `off..off+len` into `link_text`.
+pub span_links: Vec<SpanLink>,
 pub canvases: Vec<CanvasSlot>,
 pub active_canvas_slot: u32,
 pub inputs: Vec<InputSlot>,
@@ -211,7 +230,7 @@ let sub = if cap < 16 {
 } else {
 cap / 4
 };
-Decl { id: Vec::with_capacity(cap as usize), kind: Vec::with_capacity(cap as usize), parent: Vec::with_capacity(cap as usize), first_child: Vec::with_capacity(cap as usize), last_child: Vec::with_capacity(cap as usize), next_sibling: Vec::with_capacity(cap as usize), style: Vec::with_capacity(cap as usize), w: Vec::with_capacity(cap as usize), h: Vec::with_capacity(cap as usize), min_w: Vec::with_capacity(cap as usize), max_w: Vec::with_capacity(cap as usize), min_h: Vec::with_capacity(cap as usize), max_h: Vec::with_capacity(cap as usize), text_off: Vec::with_capacity(cap as usize), text_len: Vec::with_capacity(cap as usize), span_off: Vec::with_capacity(cap as usize), span_len: Vec::with_capacity(cap as usize), aux_color: Vec::with_capacity(cap as usize), slot: Vec::with_capacity(cap as usize), msg_idx: Vec::with_capacity(cap as usize), hover_msg_idx: Vec::with_capacity(cap as usize), pad_sides: Vec::with_capacity(cap as usize), focus_flags: Vec::with_capacity(cap as usize), text: Str::with_capacity(text_cap as usize), spans: Vec::with_capacity(sub as usize), span_attr: Vec::with_capacity(sub as usize), canvases: Vec::with_capacity(8), active_canvas_slot: NO_NODE, inputs: Vec::with_capacity(8), scrolls: Vec::with_capacity(8), overlays: Vec::with_capacity(8) }
+Decl { id: Vec::with_capacity(cap as usize), kind: Vec::with_capacity(cap as usize), parent: Vec::with_capacity(cap as usize), first_child: Vec::with_capacity(cap as usize), last_child: Vec::with_capacity(cap as usize), next_sibling: Vec::with_capacity(cap as usize), style: Vec::with_capacity(cap as usize), w: Vec::with_capacity(cap as usize), h: Vec::with_capacity(cap as usize), min_w: Vec::with_capacity(cap as usize), max_w: Vec::with_capacity(cap as usize), min_h: Vec::with_capacity(cap as usize), max_h: Vec::with_capacity(cap as usize), text_off: Vec::with_capacity(cap as usize), text_len: Vec::with_capacity(cap as usize), span_off: Vec::with_capacity(cap as usize), span_len: Vec::with_capacity(cap as usize), aux_color: Vec::with_capacity(cap as usize), slot: Vec::with_capacity(cap as usize), msg_idx: Vec::with_capacity(cap as usize), hover_msg_idx: Vec::with_capacity(cap as usize), pad_sides: Vec::with_capacity(cap as usize), focus_flags: Vec::with_capacity(cap as usize), text: Str::with_capacity(text_cap as usize), spans: Vec::with_capacity(sub as usize), span_attr: Vec::with_capacity(sub as usize), link_text: Str::new(), span_links: Vec::with_capacity(0), canvases: Vec::with_capacity(8), active_canvas_slot: NO_NODE, inputs: Vec::with_capacity(8), scrolls: Vec::with_capacity(8), overlays: Vec::with_capacity(8) }
 }
 }
 
@@ -252,6 +271,8 @@ self.focus_flags.clear();
 self.text.clear();
 self.spans.clear();
 self.span_attr.clear();
+self.link_text.clear();
+self.span_links.clear();
 self.canvases.clear();
 self.active_canvas_slot = NO_NODE;
 self.inputs.clear();

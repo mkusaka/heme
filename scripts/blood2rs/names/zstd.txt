@@ -10,6 +10,7 @@ std.hash.Xxh64.new
 std.hash.Xxh64.update
 std.hash.xxh64
 std.perf.heap_bytes
+std.rand.stream_bytes
 std.sys.Env.arg
 std.sys.Fs.read
 std.sys.Fs.write

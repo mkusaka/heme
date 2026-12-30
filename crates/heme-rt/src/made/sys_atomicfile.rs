@@ -233,7 +233,6 @@ impl AtomicFile {
 }
 
 // std/sys/fs.blood
-#[cfg(test)]
 impl AtomicFile {
     /// Borrows the staging descriptor without consuming `f` (e.g. for `std.os.fchmod`).
     pub fn borrow_fd(&self) -> BorrowedFd {
@@ -242,7 +241,6 @@ impl AtomicFile {
 }
 
 // std/sys/fs.blood
-#[cfg(test)]
 impl AtomicFile {
     /// Closes and atomically renames `f` over its target without calling `fsync`.
     pub fn commit(self) -> Result<(), IoError> {

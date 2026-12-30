@@ -63,6 +63,8 @@ pub(crate) progress_set: bool,
 pub(crate) inline_rows: u16,
 pub(crate) entered: bool,
 pub(crate) owns_cleanup: bool,
+pub(crate) last_size: Winsize,
+pub(crate) size_probed: bool,
 pub(crate) win: WinConsoleState,
 }
 
@@ -241,7 +243,7 @@ h.frame_stream.deadline
 /// `decoder_expire` and `ti_has_promotable_str` in `input/stream.blood`).
 pub(crate) fn host_has_committed_frame(h: &Host) -> bool {
 let obs: u64 = h.frame_stream.observed.min(h.frame_buf.len() as u64);
-!matches!(h.frame_stream.cursor.mode, InputMode::Key) || (obs > 0 && ti_has_promotable_str(h.frame_stream.cursor, &(&h.frame_buf)[..obs as usize]))
+!matches!(h.frame_stream.cursor.mode, InputMode::Key) || (obs > 0 && ti_has_promotable_str(h.frame_stream.cursor, &(&h.frame_buf)[..obs as usize], h.frame_stream.deadline))
 }
 
 /// Drains all ready events (including queued Kitty associated text) from `h.frame_stream` at
@@ -305,8 +307,9 @@ _ => 0,
 
 /// Returns the saturating wait cap for a deferred resize or resume across paste and non-paste
 /// framing states (`0` = none). Non-paste frames return `host_frame_deadline(h)` directly with no
-/// extra slack so incomplete key/UTF-8 prefixes resolve at `ESC_TIMEOUT_NS` (25 ms) and pending or
-/// open strings/drains match the decoder's deadline.
+/// extra slack so short incomplete escape prefixes resolve at `ESC_TIMEOUT_NS` (25 ms), incomplete
+/// valid UTF-8, 3+ byte parameterized CSI, and recovered `[<` prefixes resolve by
+/// `REPLY_TIMEOUT_NS` (250 ms), and pending or open strings/drains match the decoder's deadline.
 pub(crate) fn host_defer_cap_ns(h: &Host) -> u64 {
 if host_in_paste(h) {
 host_paste_cap_ns(h)
@@ -340,7 +343,7 @@ host_drain_frame(h, t);
 }
 return;
 }
-if h.frame_buf.is_empty() && h.frame_stream.cursor.saved_len == 0 && h.frame_stream.cursor.text_i >= h.frame_stream.cursor.text_n && matches!(h.frame_stream.cursor.mode, InputMode::Key) && h.frame_stream.deadline == 0 && rt::bytes::find_byte(bytes, 0, bytes.len() as u64, 27) == bytes.len() as u64 && bytes[bytes.len() - 1] < 0x80 {
+if h.frame_buf.is_empty() && h.frame_stream.cursor.saved_len == 0 && h.frame_stream.cursor.text_i >= h.frame_stream.cursor.text_n && matches!(h.frame_stream.cursor.mode, InputMode::Key) && h.frame_stream.deadline == 0 && h.frame_stream.cursor.esc_recover_until == 0 && rt::bytes::find_byte(bytes, 0, bytes.len() as u64, 27) == bytes.len() as u64 && bytes[bytes.len() - 1] < 0x80 {
 return;
 }
 let t: u64 = if use_clock {
@@ -387,10 +390,13 @@ host_note_input_bytes_at(h, bytes, 0, true);
 }
 
 /// Scans `bytes` for input framing only when they came from terminal input, never from a
-/// host-synthesized resize or resume report.
+/// host-synthesized resize or resume report. A synthetic report clears any armed post-timeout
+/// `ESC` recovery window to stay in sync with [[decode_host_report]].
 pub(crate) fn host_note_read_bytes(h: &mut Host, bytes: &[u8], is_report: bool) {
 if !is_report {
 host_note_input_bytes(h, bytes);
+} else {
+clear_escape_recovery(&mut h.frame_stream.cursor);
 }
 }
 
@@ -435,6 +441,9 @@ if self.frame_stream.deadline != 0 {
 self.frame_stream.deadline = self.frame_stream.deadline.max(due);
 }
 let mut d: Decoder = self.frame_stream.cursor;
+if matches!(d.mode, InputMode::Key) && d.key_deferred && d.key_hold_due != 0 {
+d.key_hold_due = d.key_hold_due.max(due);
+}
 d.mode = match d.mode {
 InputMode::Key => InputMode::Key,
 InputMode::Paste { body, deadline, seen } => InputMode::Paste { body, deadline: if deadline == 0 {
@@ -466,7 +475,7 @@ impl Host {
 /// `SIGWINCH` watcher.
 pub fn from_fds(in_fd: i32, out_fd: i32) -> Host {
 {
-Host { guard: HostGuard::open(), in_fd, out_fd, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, win: win_console_empty() }
+Host { guard: HostGuard::open(), in_fd, out_fd, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() }
 }
 }
 }
@@ -499,7 +508,7 @@ let _layer_3 = TermExitBridgeLive::provide();
 rt::os::term_enter(input, output)
 }
 };
-let mut h = Host { guard: HostGuard::open(), in_fd: input, out_fd: output, active: status == 0, status: host_norm_errno(status), opts, entered: status == 0, owns_cleanup: status == 0, win: st, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0 };
+let mut h = Host { guard: HostGuard::open(), in_fd: input, out_fd: output, active: status == 0, status: host_norm_errno(status), opts, entered: status == 0, owns_cleanup: status == 0, win: st, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false };
 if h.active {
 let err: i32 = match 'try_4: {
 match host_enter_modes(&mut h) { Ok(v) => v, Err(e) => break 'try_4 Err(e) };
@@ -509,8 +518,11 @@ if err != 0 {
 host_abort(&mut h, err);
 } else {
 host_ask(&mut h);
-if h.active && opts.inline > 0 {
+if h.active {
+refresh_posix_size(&mut h);
+if opts.inline > 0 {
 { let ws_row = h.size().ws_row; host_inline_reserve(&mut h, ws_row) };
+}
 }
 }
 }
@@ -598,12 +610,19 @@ return libc::EBADF;
 rt::os::term_exit_write_bounded(fd, frame, budget_ms)
 }
 
-/// Asks an entered terminal what it can do (`write_caps_probe`, DA1 last); the replies arrive as
-/// input. Uses a bounded entry write and aborts entry on failure so a blocked output cannot hang.
+/// Asks an entered terminal what it can do (`write_caps_probe`, DA1 last), omitting the raw DCS
+/// `XTGETTCAP RGB` and `Tc` queries when `caps_from_env().in_screen` is true; the replies arrive
+/// as input. Uses a bounded entry write and aborts entry on failure so a blocked output cannot
+/// hang.
 pub(crate) fn host_ask(h: &mut Host) {
 if h.active && (h.opts.kitty || h.opts.probes) {
 let mut probe = Bytes::with_capacity(128);
-write_caps_probe_options(&mut probe, h.opts);
+let xtgettcap: XtgettcapProbe = if h.opts.probes && caps_from_env().in_screen {
+XtgettcapProbe::Skip
+} else {
+XtgettcapProbe::Emit
+};
+write_caps_probe_for(&mut probe, h.opts, xtgettcap);
 let err: i32 = {
 let budget_ms: u64 = if probe.len() > 256 {
 HOST_ENTRY_WRITE_LONG_MS
@@ -803,15 +822,90 @@ rows
 })
 }
 
+pub(crate) fn query_winsize(fd: i32) -> Option<rt::sys::Winsize> {
+if fd < 0 {
+return None;
+}
+rt::os::term_winsize(fd).ok()
+}
+
+/// Resolves a live size from `out_ws` then `in_ws`, filling any zero cell axis from `in_ws` and
+/// then `cached` (whose axes are always non-zero) while keeping the winning descriptor's pixels.
+/// Returns `.None` when neither descriptor reports a non-zero cell axis.
+pub(crate) fn resolve_winsize(out_ws: Option<rt::sys::Winsize>, in_ws: Option<rt::sys::Winsize>, cached: Winsize) -> Option<Winsize> {
+let in_col: u16 = if let Some(r) = in_ws {
+r.cols
+} else {
+0
+};
+let in_row: u16 = if let Some(r) = in_ws {
+r.rows
+} else {
+0
+};
+if let Some(raw) = out_ws && (raw.cols > 0 || raw.rows > 0) {
+let ws_col: u16 = if raw.cols > 0 {
+raw.cols
+} else if in_col > 0 {
+in_col
+} else {
+cached.ws_col
+};
+let ws_row: u16 = if raw.rows > 0 {
+raw.rows
+} else if in_row > 0 {
+in_row
+} else {
+cached.ws_row
+};
+return Some(Winsize { ws_row, ws_col, ws_xpixel: raw.x_pixels, ws_ypixel: raw.y_pixels });
+}
+if let Some(raw) = in_ws && (raw.cols > 0 || raw.rows > 0) {
+return Some(Winsize { ws_row: if raw.rows > 0 {
+raw.rows
+} else {
+cached.ws_row
+}, ws_col: if raw.cols > 0 {
+raw.cols
+} else {
+cached.ws_col
+}, ws_xpixel: raw.x_pixels, ws_ypixel: raw.y_pixels });
+}
+None
+}
+
+pub(crate) fn query_posix_size(h: &Host) -> Option<Winsize> {
+let out_ws: Option<rt::sys::Winsize> = query_winsize(h.out_fd);
+let complete: bool = matches!(out_ws, Some(r) if r.cols > 0 && r.rows > 0);
+let in_ws: Option<rt::sys::Winsize> = if !complete && h.in_fd != h.out_fd {
+query_winsize(h.in_fd)
+} else {
+None
+};
+resolve_winsize(out_ws, in_ws, h.last_size)
+}
+
+/// Refreshes `h.last_size` on an active POSIX host when either `out_fd` or `in_fd` reports a
+/// non-zero cell axis. Marks `h.size_probed` even on failure so pipe-backed hosts do not repeat
+/// failing ioctls on every `read_from` or `wait_host`; otherwise `h.last_size` is preserved.
+pub(crate) fn refresh_posix_size(h: &mut Host) {
+if !h.active {
+return;
+}
+h.size_probed = true;
+if let Some(ws) = query_posix_size(h) {
+h.last_size = ws;
+}
+}
+
 impl Host {
-/// Current terminal size in cells (defaulting zero axes to 80x24) and pixels (zero where unknown).
+/// Current terminal size in cells (defaulting zero axes to the cached size, initially 80x24) and
+/// pixels (zero where unknown). On POSIX, queries `out_fd`, falls back to `in_fd` when `out_fd`
+/// fails or has a zero axis, and falls back to the last cached size (refreshed at entry, on resize
+/// or resume delivery, and on the first `read_from` or `WakeChannel.wait_host` for borrowed hosts).
 pub fn size(&self) -> Winsize {
 {
-match 'try_7: {
-let raw: rt::sys::Winsize = match rt::os::term_winsize(self.out_fd) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
-let ws: Winsize = host_normalize_cells(raw.cols, raw.rows);
-Ok(Winsize { ws_row: ws.ws_row, ws_col: ws.ws_col, ws_xpixel: raw.x_pixels, ws_ypixel: raw.y_pixels })
-} { Ok(v) => v, Err(Errno { .. }) => winsize_cells(80, 24), }
+query_posix_size(self).unwrap_or(self.last_size)
 }
 }
 }
@@ -913,7 +1007,7 @@ h.out_fd
 -1
 };
 let ready = {
-let _layer_9 = TermExitBridgeLive::provide();
+let _layer_8 = TermExitBridgeLive::provide();
 
 rt::os::term_wait_for(fd, owner_in, owner_out, left)
 };
@@ -980,15 +1074,21 @@ dest[end as usize] = 116;
 (end + 1) as i64
 }
 
-/// The size the terminal has now, as `CSI = 48 ; rows ; cols ; height ; width t` (`code = '8'`)
-/// or the resume-forcing variant `CSI = 49 ; ... t` (`code = '9'`).
+/// Formats the terminal size as `CSI = 48 ; rows ; cols ; height ; width t` (`code = '8'`) or the
+/// resume-forcing variant `CSI = 49 ; ... t` (`code = '9'`). On POSIX, reuses `h.last_size` once
+/// probed so `host_emit_pending_resize` (which refreshes first) matches the cached size.
 pub(crate) fn host_size_report_code(h: &Host, code: u8, dest: &mut [u8]) -> i64 {
-let ws: Winsize = h.size();
+let ws: Winsize = if h.size_probed {
+h.last_size
+} else {
+h.size()
+};
 let pixels: u32 = ((ws.ws_xpixel as u32) << 16) | ws.ws_ypixel as u32;
 host_format_size_report(code, ws, pixels, dest)
 }
 
 pub(crate) fn host_emit_pending_resize(h: &mut Host, dest: &mut [u8]) -> i64 {
+refresh_posix_size(h);
 let code: u8 = if h.pending_resume {
 57
 } else {
@@ -999,6 +1099,7 @@ h.pending_resume = false;
 let n: i64 = host_size_report_code(h, code, dest);
 if n > 0 {
 h.last_read_synthetic = true;
+clear_escape_recovery(&mut h.frame_stream.cursor);
 }
 n
 }
@@ -1173,6 +1274,9 @@ if !self.active {
 host_stop(self, libc::EINVAL);
 -1
 } else {
+if !self.size_probed {
+refresh_posix_size(self);
+}
 loop {
 if self.entered || self.owns_cleanup {
 let rerr: i32 = rt::os::term_exit_resume_err_for(self.out_fd);
@@ -1256,7 +1360,7 @@ self.pending_resize = true;
 }
 if (ready & 1) != 0 {
 let raw_rc: i64 = {
-let _layer_14 = TermExitBridgeLive::provide();
+let _layer_13 = TermExitBridgeLive::provide();
 
 rt::os::term_read_once(fd, dest)
 };
@@ -1326,7 +1430,7 @@ return false;
 }
 }
 let err: i32 = host_write_loop(frame, |chunk| {
-let _layer_15 = TermExitBridgeLive::provide();
+let _layer_14 = TermExitBridgeLive::provide();
 
 rt::os::term_write_once(out_fd, chunk)
 }, || {
@@ -1540,8 +1644,8 @@ k | p | r
 }
 
 pub(crate) fn host_apply_step(h: &mut Host, m: &mut Modes, bit: u8, on: &[u8], off: &[u8]) -> bool {
-let res: Result<bool, i32> = match 'try_19: {
-match host_step(h, on, off) { Ok(v) => v, Err(e) => break 'try_19 Err(e) };
+let res: Result<bool, i32> = match 'try_18: {
+match host_step(h, on, off) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
 Ok(Ok(true))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 match res {

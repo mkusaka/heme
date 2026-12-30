@@ -11,6 +11,8 @@ use crate::tests_merge3::*;
 use crate::tests_merge3_slide::*;
 #[allow(unused_imports)]
 use crate::tests_patch::*;
+#[allow(unused_imports)]
+use crate::tests_patch_crlf::*;
 use crate::*;
 
 pub fn ffi_text_is(b: &Bytes, want: &str) -> bool {

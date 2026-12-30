@@ -138,7 +138,31 @@ vm.ov_mask = vm.ov_mask & 0xfb;
 Ok(())
 }
 
+pub(crate) const STR_SPEC_FS: u64 = 0;
+
+pub(crate) const STR_SPEC_SUBSEP: u64 = 6;
+
+/// Maps the 7 byte-backed string special variables to their `Vm.str_spec_ov` slot.
+#[inline]
+pub(crate) fn str_spec_ov_slot(sv: SpecialVar) -> Option<u64> {
+match sv {
+SpecialVar::Fs => Some(STR_SPEC_FS),
+SpecialVar::Rs => Some(1),
+SpecialVar::Ofs => Some(2),
+SpecialVar::Ors => Some(3),
+SpecialVar::Ofmt => Some(4),
+SpecialVar::Convfmt => Some(5),
+SpecialVar::Subsep => Some(STR_SPEC_SUBSEP),
+SpecialVar::Nf | SpecialVar::Nr | SpecialVar::Fnr | SpecialVar::Rstart | SpecialVar::Rlength | SpecialVar::Filename | SpecialVar::Argc => None,
+}
+}
+
 pub(crate) fn vm_get_special_val(vm: &mut Vm, sv: SpecialVar) -> Result<Val, RuntimeError> {
+if let Some(slot) = str_spec_ov_slot(sv) {
+if let Some(ov) = vm.str_spec_ov[slot as usize] {
+return Ok(copy_slot(&mut vm.str_pool, ov));
+}
+}
 match sv {
 SpecialVar::Nf => match vm.nf_ov {
 Some(ov) => Ok(copy_slot(&mut vm.str_pool, ov)),
@@ -206,30 +230,90 @@ Ok(vm_f64_to_i64(n))
 }
 }
 
+#[inline]
+pub(crate) fn require_special_var(tag: u32) -> Result<SpecialVar, RuntimeError> {
+match SpecialVar::from_u8_tag(tag as u8) {
+Some(sv) => Ok(sv),
+None => Err(RuntimeError { msg: Str::lit("invalid special variable tag"), safe: false }),
+}
+}
+
+/// Stores `owned` into special variable `sv` and always releases the caller's ownership of `owned`.
+pub(crate) fn commit_special_owned(vm: &mut Vm, sv: SpecialVar, owned: Val) -> Result<(), RuntimeError> {
+let res: Result<(), RuntimeError> = vm_set_special_val(vm, sv, owned);
+vm_clear_val_slot(&mut vm.str_pool, owned);
+if let Err(e) = &res {
+return Err(e.clone());
+};
+Ok(())
+}
+
+#[inline]
+pub(crate) fn replace_bytes_from(dst: &mut Bytes, src: &[u8]) {
+dst.clear();
+if !src.is_empty() {
+rt::push_bytes(dst, src);
+}
+}
+
 /// Assigns a special variable from a materialized (non-`RecSpan`) `Val` (borrows `val`).
 pub(crate) fn vm_set_special_val(vm: &mut Vm, sv: SpecialVar, val: Val) -> Result<(), RuntimeError> {
-let is_num_only: bool = val.is_numeric_only();
-let mut ov_new: Option<Val> = if is_num_only {
+if matches!(sv, SpecialVar::Filename) {
+let copied: Val = copy_slot(&mut vm.str_pool, val);
+replace_slot(&mut vm.str_pool, &mut vm.filename, copied);
+return Ok(());
+}
+if let Some(slot) = str_spec_ov_slot(sv) {
+if matches!(sv, SpecialVar::Ofs) && vm.rec.rec0_dirty {
+vm_ensure_rec0_ready(vm);
+}
+let mut tmp: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
+vm_val_to_bytes_into(vm, val, &mut tmp);
+let ov_new: Option<Val> = if val.is_str() {
+None
+} else {
+Some(copy_slot(&mut vm.str_pool, val))
+};
+let src = &tmp[..];
+match sv {
+SpecialVar::Fs => vm.set_fs(src),
+SpecialVar::Rs => {
+let was_empty: bool = vm.rs.is_empty();
+replace_bytes_from(&mut vm.rs, src);
+if was_empty != vm.rs.is_empty() {
+vm.fs_dirty = true;
+}
+},
+SpecialVar::Ofs => replace_bytes_from(&mut vm.ofs, src),
+SpecialVar::Ors => replace_bytes_from(&mut vm.ors, src),
+SpecialVar::Ofmt => replace_bytes_from(&mut vm.ofmt, src),
+SpecialVar::Convfmt => replace_bytes_from(&mut vm.convfmt, src),
+SpecialVar::Subsep => replace_bytes_from(&mut vm.subsep, src),
+SpecialVar::Filename | SpecialVar::Nf | SpecialVar::Nr | SpecialVar::Fnr | SpecialVar::Rstart | SpecialVar::Rlength | SpecialVar::Argc => {},
+}
+vm_set_opt_val(&mut vm.str_pool, &mut vm.str_spec_ov[slot as usize], ov_new);
+let _ = std::mem::replace(&mut vm.scratch_a, tmp);
+return Ok(());
+}
+let num: f64 = val_to_num(val, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
+let fnf: f64 = if matches!(sv, SpecialVar::Nf) {
+let t: f64 = num.trunc();
+if num.is_nan() || !num.is_finite() || t < 0.0 || t > MAX_FIELD_INDEX as f64 {
+return Err(RuntimeError { msg: Str::lit("NF set to negative or out of range value"), safe: false });
+}
+vm.before_record_clobber(false)?;
+t
+} else {
+0.0
+};
+let keep_nf_float: bool = matches!(sv, SpecialVar::Nf) && (num != fnf || num.to_bits() == (1u64 << 63));
+let ov_new: Option<Val> = if val.is_numeric_only() && !keep_nf_float {
 None
 } else {
 Some(copy_slot(&mut vm.str_pool, val))
 };
 match sv {
 SpecialVar::Nf => {
-let raw_n: f64 = val_to_num(val, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
-let fnf: f64 = raw_n.trunc();
-if raw_n.is_nan() || !raw_n.is_finite() || fnf < 0.0 || fnf > MAX_FIELD_INDEX as f64 {
-vm_drop_opt_val(&mut vm.str_pool, &mut ov_new);
-return Err(RuntimeError { msg: Str::lit("NF set to negative or out of range value"), safe: false });
-}
-let brc_res: Result<(), RuntimeError> = match 'try_4: {
-match vm.before_record_clobber(false) { Ok(v) => v, Err(e) => break 'try_4 Err(e) };
-Ok(Ok(()))
-} { Ok(v) => v, Err(e) => Err(e.clone()), };
-if let Err(e) = &brc_res {
-vm_drop_opt_val(&mut vm.str_pool, &mut ov_new);
-return Err(e.clone());
-}
 { let enc = vm.enc; vm.rec.ensure_field(u32::MAX, &*vm.reader.buf, &mut vm.re_cache, enc) };
 let target: u64 = fnf as u64;
 let cur: u64 = vm.rec.fields.len() as u64;
@@ -261,7 +345,7 @@ Ok(())
 }
 },
 SpecialVar::Nr => {
-vm.nr = vm_f64_to_i64(val_to_num(val, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans));
+vm.nr = vm_f64_to_i64(num);
 vm_set_opt_val(&mut vm.str_pool, &mut vm.nr_ov, ov_new);
 if matches!(vm.nr_ov, Some(_)) {
 vm.ov_mask = vm.ov_mask | 1;
@@ -272,7 +356,7 @@ Ok(())
 }
 },
 SpecialVar::Fnr => {
-vm.fnr = vm_f64_to_i64(val_to_num(val, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans));
+vm.fnr = vm_f64_to_i64(num);
 vm_set_opt_val(&mut vm.str_pool, &mut vm.fnr_ov, ov_new);
 if matches!(vm.fnr_ov, Some(_)) {
 vm.ov_mask = vm.ov_mask | 2;
@@ -283,121 +367,21 @@ Ok(())
 }
 },
 SpecialVar::Rstart => {
-vm.rstart = val_to_num(val, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
+vm.rstart = num;
 vm_set_opt_val(&mut vm.str_pool, &mut vm.rstart_ov, ov_new);
 Ok(())
 },
 SpecialVar::Rlength => {
-vm.rlength = val_to_num(val, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
+vm.rlength = num;
 vm_set_opt_val(&mut vm.str_pool, &mut vm.rlength_ov, ov_new);
 Ok(())
 },
 SpecialVar::Argc => {
-vm.argc = val_to_num(val, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
+vm.argc = num;
 vm_set_opt_val(&mut vm.str_pool, &mut vm.argc_ov, ov_new);
 Ok(())
 },
-SpecialVar::Filename => {
-vm_drop_opt_val(&mut vm.str_pool, &mut ov_new);
-let mut tmp: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
-vm_val_to_bytes_into(vm, val, &mut tmp);
-let id_res: Result<StrId, RuntimeError> = match 'try_7: {
-Ok(Ok(match vm.str_pool.alloc_bytes(&tmp) { Ok(v) => v, Err(e) => break 'try_7 Err(e) }))
-} { Ok(v) => v, Err(e) => Err(e.clone()), };
-let _ = std::mem::replace(&mut vm.scratch_a, tmp);
-match &id_res {
-Ok(id) => { replace_slot(&mut vm.str_pool, &mut vm.filename, Val::str_val(*id)); Ok(()) },
-Err(e) => Err(e.clone()),
-}
-},
-SpecialVar::Fs => {
-vm_drop_opt_val(&mut vm.str_pool, &mut ov_new);
-let mut tmp: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
-vm_val_to_bytes_into(vm, val, &mut tmp);
-vm.fs.clear();
-if !tmp.is_empty() {
-rt::push_bytes(&mut vm.fs, &tmp);
-}
-vm.fs_dirty = true;
-let _ = std::mem::replace(&mut vm.scratch_a, tmp);
-Ok(())
-},
-SpecialVar::Rs => {
-vm_drop_opt_val(&mut vm.str_pool, &mut ov_new);
-let mut tmp: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
-vm_val_to_bytes_into(vm, val, &mut tmp);
-let was_empty: bool = vm.rs.is_empty();
-vm.rs.clear();
-if !tmp.is_empty() {
-rt::push_bytes(&mut vm.rs, &tmp);
-}
-if was_empty != vm.rs.is_empty() {
-vm.fs_dirty = true;
-}
-let _ = std::mem::replace(&mut vm.scratch_a, tmp);
-Ok(())
-},
-SpecialVar::Ofs => {
-vm_drop_opt_val(&mut vm.str_pool, &mut ov_new);
-if vm.rec.rec0_dirty {
-vm_ensure_rec0_ready(vm);
-}
-let mut tmp: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
-vm_val_to_bytes_into(vm, val, &mut tmp);
-vm.ofs.clear();
-if !tmp.is_empty() {
-rt::push_bytes(&mut vm.ofs, &tmp);
-}
-let _ = std::mem::replace(&mut vm.scratch_a, tmp);
-Ok(())
-},
-SpecialVar::Ors => {
-vm_drop_opt_val(&mut vm.str_pool, &mut ov_new);
-let mut tmp: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
-vm_val_to_bytes_into(vm, val, &mut tmp);
-vm.ors.clear();
-if !tmp.is_empty() {
-rt::push_bytes(&mut vm.ors, &tmp);
-}
-let _ = std::mem::replace(&mut vm.scratch_a, tmp);
-Ok(())
-},
-SpecialVar::Ofmt => {
-vm_drop_opt_val(&mut vm.str_pool, &mut ov_new);
-let mut tmp: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
-vm_val_to_bytes_into(vm, val, &mut tmp);
-vm.ofmt.clear();
-if !tmp.is_empty() {
-rt::push_bytes(&mut vm.ofmt, &tmp);
-}
-let _ = std::mem::replace(&mut vm.scratch_a, tmp);
-Ok(())
-},
-SpecialVar::Convfmt => {
-vm_drop_opt_val(&mut vm.str_pool, &mut ov_new);
-if vm.rec.rec0_dirty {
-vm_ensure_rec0_ready(vm);
-}
-let mut tmp: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
-vm_val_to_bytes_into(vm, val, &mut tmp);
-vm.convfmt.clear();
-if !tmp.is_empty() {
-rt::push_bytes(&mut vm.convfmt, &tmp);
-}
-let _ = std::mem::replace(&mut vm.scratch_a, tmp);
-Ok(())
-},
-SpecialVar::Subsep => {
-vm_drop_opt_val(&mut vm.str_pool, &mut ov_new);
-let mut tmp: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
-vm_val_to_bytes_into(vm, val, &mut tmp);
-vm.subsep.clear();
-if !tmp.is_empty() {
-rt::push_bytes(&mut vm.subsep, &tmp);
-}
-let _ = std::mem::replace(&mut vm.scratch_a, tmp);
-Ok(())
-},
+SpecialVar::Filename | SpecialVar::Fs | SpecialVar::Rs | SpecialVar::Ofs | SpecialVar::Ors | SpecialVar::Ofmt | SpecialVar::Convfmt | SpecialVar::Subsep => Ok(()),
 }
 }
 
@@ -435,12 +419,12 @@ Ok(())
 }
 
 impl Vm {
-/// Sets `FS` directly (used by CLI `-F` before `-v` and `BEGIN`).
+/// Replaces `FS` with raw bytes, drops any stored non-string `FS` tag override, and marks
+/// `fs_dirty` (called for CLI `-F` in option order with `-v` before `BEGIN`, and by
+/// `vm_set_special_val`).
 pub fn set_fs(&mut self, fs_bytes: &[u8]) {
-self.fs.clear();
-if !fs_bytes.is_empty() {
-rt::push_bytes(&mut self.fs, fs_bytes);
-}
+replace_bytes_from(&mut self.fs, fs_bytes);
+vm_drop_opt_val(&mut self.str_pool, &mut self.str_spec_ov[STR_SPEC_FS as usize]);
 self.fs_dirty = true;
 }
 }
@@ -463,15 +447,8 @@ return Err(RuntimeError { msg: rt::text(&[&"can't assign to ", &name, &"; it's a
 let unesc: Bytes = unescape_awk_bytes(raw_val, true);
 let val: Val = materialize_bytes(&mut self.str_pool, &unesc, true)?;
 if let Some(sv) = classify_special_var(&name) {
-let res: Result<(), RuntimeError> = match 'try_10: {
-match vm_set_special_val(self, sv, val) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
-Ok(Ok(()))
-} { Ok(v) => v, Err(e) => Err(e.clone()), };
-vm_clear_val_slot(&mut self.str_pool, val);
-match &res {
-Ok(_) => return Ok(()),
-Err(e) => return Err(e.clone()),
-}
+commit_special_owned(self, sv, val)?;
+return Ok(());
 }
 for gi in 0..self.prog.global_names.len() as u64 {
 if self.prog.global_names[gi as usize] == name {
@@ -559,7 +536,7 @@ return Err(RuntimeError { msg: rt::text(&[&"opening ", &shown, &" is disabled in
 vm.any_file_opened = true;
 vm.fnr = 0;
 vm_drop_opt_val(&mut vm.str_pool, &mut vm.fnr_ov);
-let fn_val: Val = Val::str_val(vm.str_pool.alloc_bytes(aslice)?);
+let fn_val: Val = copy_slot(&mut vm.str_pool, av);
 replace_slot(&mut vm.str_pool, &mut vm.filename, fn_val);
 if is_stdin_p {
 vm.reader.reset_source(ReaderSource::Stdin);
@@ -582,7 +559,8 @@ vm.stdin_fallback_done = true;
 vm.any_file_opened = true;
 vm.fnr = 0;
 vm_drop_opt_val(&mut vm.str_pool, &mut vm.fnr_ov);
-replace_slot(&mut vm.str_pool, &mut vm.filename, Val::str_val(STR_EMPTY));
+let fn_val: Val = Val::str_val(vm.str_pool.alloc_bytes(b"-")?);
+replace_slot(&mut vm.str_pool, &mut vm.filename, fn_val);
 vm.reader.reset_source(ReaderSource::Stdin);
 return Ok(true);
 }
@@ -598,8 +576,9 @@ if !vm_open_next_input_file(vm)? {
 return Ok(false);
 }
 }
+let rs_mode = rs_regex_mode(vm.posix_mode);
 if into_tmp {
-let got: bool = { let enc = vm.enc; vm.reader.next_record(&mut vm.tmp_rec, &mut vm.str_pool, &vm.rs, FsSnap::DefaultSpace, &mut vm.re_cache, enc) }?;
+let got = { let enc = vm.enc; next_record_in_mode(&mut vm.reader, &mut vm.tmp_rec, &mut vm.str_pool, &vm.rs, FsSnap::DefaultSpace, &mut vm.re_cache, enc, rs_mode) }?;
 if got {
 vm.tmp_rec.detach_rec0(&*vm.reader.buf);
 return Ok(true);
@@ -607,7 +586,7 @@ return Ok(true);
 } else {
 vm_sync_fs_snap(vm)?;
 let old_fs: FsSnap = vm.rec.saved_fs;
-let got: bool = { let fs_snap = vm.fs_snap; let enc = vm.enc; vm.reader.next_record(&mut vm.rec, &mut vm.str_pool, &vm.rs, fs_snap, &mut vm.re_cache, enc) }?;
+let got = { let fs_snap = vm.fs_snap; let enc = vm.enc; next_record_in_mode(&mut vm.reader, &mut vm.rec, &mut vm.str_pool, &vm.rs, fs_snap, &mut vm.re_cache, enc, rs_mode) }?;
 if got {
 vm_finish_rec_replace(vm, old_fs);
 return Ok(true);

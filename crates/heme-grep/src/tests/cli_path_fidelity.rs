@@ -590,6 +590,80 @@ Ok(())
 }
 
 #[test]
+fn bgrep_walkers_and_explicit_file_errors_escape_non_utf_8_paths_without_u_fffd() {
+rt::testing::check(|| {
+if !cfg!(target_os = "linux") {
+return Ok(());
+}
+{
+let _layer_36 = rt::sys::SystemProcess::provide();
+let _layer_37 = rt::sys::SystemFs::provide();
+let _layer_38 = rt::sys::SystemEnv::provide();
+let _layer_39 = rt::sys::stdio::Capture::provide();
+let _layer_40 = rt::sys::clock::Live::provide();
+
+let td = rt::TempDir::with_prefix("bgrep-raw-diag")?;
+let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+let td = &mut *td_scope;
+let dir: Str = rt::TempDir::path(td);
+let walk_dir: Str = rt::text(&[&dir, &"/walk"]);
+rt::sys::fs::make_dir_all(&walk_dir)?;
+let sub_leaf: &[u8] = b"sub-\xff";
+let wfd: DirFd = rt::DirFd::open_dir(&walk_dir)?;
+let end_33__ = 'defer_33: {
+match wfd.mkdir_at_bytes(sub_leaf, 0) { Ok(v) => v, Err(e) => break 'defer_33 Err(e.into()) };
+let file_leaf: &[u8] = b"file-\xff";
+let file_raw: Bytes = heme_cli::raw_arg(&rt::text(&[&dir, &"/file-"]), &[0xff]);
+let dfd: DirFd = match rt::DirFd::open_dir(&dir) { Ok(v) => v, Err(e) => break 'defer_33 Err(e.into()) };
+let end_34__ = 'defer_34: {
+let ffd: Fd = match dfd.open_at_bytes(file_leaf, rt::os::O_WRONLY | rt::os::O_CREAT | rt::os::O_TRUNC, 0) { Ok(v) => v, Err(e) => break 'defer_34 Err(e.into()) };
+rt::os::close_quiet(ffd);
+let can_bypass: bool = match wfd.open_at_bytes(sub_leaf, rt::os::O_RDONLY, 0) {
+Ok(fd) => {
+rt::os::close_quiet(fd);
+true
+},
+Err(_) => false,
+};
+if can_bypass {
+break 'defer_34 Ok(());
+}
+// Sequential (-j 1), sorted-parallel (--sort path), lean (-j 2 --no-ignore),
+// and unsorted (-j 2 --no-ignore --max-depth 2) walkers.
+let cases: Vec<Vec<Str>> = vec![vec![Str::lit("--no-config"), Str::lit("-j"), Str::lit("1"), Str::lit("NEEDLE"), walk_dir.clone()], vec![Str::lit("--no-config"), Str::lit("-j"), Str::lit("2"), Str::lit("--sort"), Str::lit("path"), Str::lit("NEEDLE"), walk_dir.clone()], vec![Str::lit("--no-config"), Str::lit("-j"), Str::lit("2"), Str::lit("--no-ignore"), Str::lit("NEEDLE"), walk_dir.clone()], vec![Str::lit("--no-config"), Str::lit("-j"), Str::lit("2"), Str::lit("--no-ignore"), Str::lit("--max-depth"), Str::lit("2"), Str::lit("NEEDLE"), walk_dir.clone()]];
+for argv in cases.iter() {
+rt::sys::stdio::Capture::clear_stderr();
+let res: RunResult = match run_with_args(argv, &Vec::new()) { Ok(v) => v, Err(e) => break 'defer_34 Err(e.into()) };
+assert!(res.had_error);
+let err: Str = match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_34 Err(e.into()) };
+assert!(err.contains("sub-\\xff:"));
+assert!(!err.contains("sub-\u{fffd}"));
+}
+// Explicit unreadable file path via search_one_seq -> note_unit_errno.
+rt::sys::stdio::Capture::clear_stderr();
+let fres: RunResult = match run_with_raw_args(&vec![heme_cli::raw_arg("--no-config", &[]), heme_cli::raw_arg("-j", &[]), heme_cli::raw_arg("1", &[]), heme_cli::raw_arg("NEEDLE", &[]), file_raw]) { Ok(v) => v, Err(e) => break 'defer_34 Err(e.into()) };
+assert!(fres.had_error);
+let ferr: Str = match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_34 Err(e.into()) };
+assert!(ferr.contains("file-\\xff:"));
+assert!(!ferr.contains("file-\u{fffd}"));
+Ok(())
+};
+{
+let _ = dfd.unlink_at_bytes(file_leaf, 0);
+rt::DirFd::close_quiet(dfd);
+}
+end_34__
+};
+{
+let _ = wfd.unlink_at_bytes(sub_leaf, rt::os::AT_REMOVEDIR);
+rt::DirFd::close_quiet(wfd);
+}
+end_33__
+}
+});
+}
+
+#[test]
 fn option_row_extraction_is_section_aware_preserves_aliases_and_fails_closed() {
 rt::testing::check(|| {
 let spec: heme_cli::Spec = cli_spec();
@@ -644,8 +718,8 @@ cli_parse_flag(&spec, short)?;
 }
 }
 for &flag in ["--help", "--version", "-h", "-V"].iter() {
-let accepted: bool = match 'try_37: {
-let _ = match parse_argv(&[rt::owned(&flag)]) { Ok(v) => v, Err(e) => break 'try_37 Err(e) };
+let accepted: bool = match 'try_45: {
+let _ = match parse_argv(&[rt::owned(&flag)]) { Ok(v) => v, Err(e) => break 'try_45 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Fault::Help) => flag == "--help" || flag == "-h", Err(Fault::Version) => flag == "--version" || flag == "-V", Err(Fault::Usage(..) | Fault::TypeList) => false, };
 assert!(accepted);

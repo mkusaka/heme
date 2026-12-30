@@ -1,7 +1,7 @@
 # hsort
 
 Port of `bsort` 0.1.1 (`apps/bsort`) at the pinned commit, translated by `blood2rs`: GNU-style `sort` with `LC_ALL=C` semantics.
-The reference is Blood v0.0.25. Only `Cargo.toml`, the head of `src/root.rs`, `src/bin.rs`, and the places in `scripts/blood2rs/edits/hsort.patch` are written by hand. Each file of
+The reference is Blood v0.0.28. The hand-written parts are `Cargo.toml`, the head of `src/root.rs`, `src/bin.rs`, `tests/cli.rs` and the places in `scripts/blood2rs/edits/hsort.patch`. Each file of
 Blood is the Rust file of the same name.
 
 ## Blood's design
@@ -13,10 +13,17 @@ Blood is the Rust file of the same name.
 - `radix/check.blood`: input in plain byte order, or exactly backwards, is detected before anything is indexed.
 - `radix/msd.blood`: stripes exchange buckets, and each bucket is finished by an MSD radix sort with sorting networks at the end.
 - `radix/{refine,ties,repack}.blood`: ties load the next word, the next key, or the whole record.
-- A single file of 1 MiB or more is mapped. Other input is read into a window of at most 512 MiB, bytes and
-  index together. What does not fit is spilled as sorted runs to `-T` and merged by a tournament.
-- `-S` charges GNU's larger per-line allowance, which decides when a sort starts to spill.
-- At most 8 threads by default, at most 32 with `--parallel`.
+- A single named file of at least 1 MiB can be mapped if it does not overlap the output. Standard input stays buffered
+  even for regular files. A failed stdin stat does not rule out an alias with a regular output file.
+- Both default and `-S` budgets charge two 16-byte index entries per line. Heavy stripes release their original rows
+  before transposing the parts. Runs that do not fit spill to `-T` and merge by a tournament.
+- The default window is capped at 512 MiB and shrinks to half of available RAM or a quarter of total RAM on small
+  hosts. `-S` can use up to three quarters of reported RAM, at most 4 GiB minus 64 KiB. The RAM cap has an 8 MiB
+  floor; buffered runs round it down to a power of two, at most 2 GiB. Linux cgroup limits are not probed.
+- The pool width limits automatic and explicit `--parallel` requests to at most 64 lanes. Sorting also needs
+  128 KiB per lane.
+- `-V` compares version stems before full names, ranks `~` before the end of a run, and compares arbitrarily
+  long digit runs without a leading-zero tie-break. The comparator works directly on bytes, including NUL.
 - `-g` rounds like an x87 `long double`, because it targets GNU sort on x86-64 Linux.
 
 ## Behaviour kept from Blood
@@ -32,22 +39,39 @@ Blood is the Rust file of the same name.
 ## Differences
 
 - The program calls itself `hsort`, and `--version` prints the version of the package. The pinned bsort says `bsort 0.1.1`.
-- `std.slice.sort_unstable_by` of Blood is `sort_unstable_by` of Rust (5 calls: 4 in `radix/refine.rs`, 1 in `radix/ties.rs`). The order of
-  equal items may differ and cannot be seen. One call compares the offset of the line last, so no two items are equal. The others
-  compare the offset last with `-s` or `-u`, and otherwise the bytes of the whole line, so only identical lines are equal.
-  What it costs is under Performance.
 - Closed standard streams: see "Closed standard streams" in `heme-rt.md`.
 
 ## Test map
 
 | Upstream | Rust | Tests |
 | --- | --- | --- |
-| `bsort_tests.blood` | `src/tests/bsort.rs` | 44 |
+| `bsort_tests.blood` | `src/tests/bsort.rs` and `tests/cli.rs` | 45 |
 | `cli_path_fidelity_tests.blood` | `src/tests/cli_path_fidelity.rs` | 2 |
+| `version_sort_tests.blood` | `src/tests/version_sort.rs` | 7 |
 
-46 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test.
+All 54 upstream tests are represented. The regular-file stdin part of the worker and RAM test runs separately
+as `regular_stdin_stays_buffered` in `tests/cli.rs`, alongside the 13 earlier integration tests.
 
-## Checks
+## Hand edits
+
+- `main.rs` calls macOS `sysctl` for physical memory. `radix/keys.rs` uses `rdx_signed` as described below.
+- `tests/bsort.rs` adapts the counting and fixed-width layers to the smaller Rust `Tasks` trait, passes owned
+  paths to the filesystem layers and omits forwarding the private `Fs.read_prealloc_fd` hint.
+- `tests/cli.rs` starts `hsort` with `Command` rather than running Rust sorting code after `fork` in a
+  multithreaded test harness. It checks independent descriptors for the same file and truncation after the first
+  pipe read, with the same inputs, timeout and output assertions.
+
+## Checks (Blood v0.0.28)
+
+On macOS ARM64, `cargo nextest run -p heme-sort` passed all 68 tests. Package formatting and Clippy checks passed.
+`gen.py` reported no translation messages and `edits.py check hsort` found no differences in 22 files.
+
+Help (after renaming the program) and ten version-sort invocations matched `bsort` on exit status, stdout and
+stderr. The inputs included raw bytes, long digit runs and suffixes, with stable, unique, reverse, NUL-delimited,
+keyed and spilling sorts. Six combinations of `--parallel`, `-S` and ordering options also matched on 65,000
+shared-prefix records read both from stdin and from a named file (12 comparisons).
+
+## Earlier checks (Blood v0.0.25)
 
 | Check | Where | Result |
 | --- | --- | --- |
@@ -62,7 +86,7 @@ Blood is the Rust file of the same name.
 Not done: the comparison of the intermediate code of both compilers, which `hsed` has. The parallel parts run on the
 hand-written runtime of `heme-rt`, not on a translation of Blood's.
 
-## Performance
+## Earlier performance measurements (Blood v0.0.25)
 
 449 combinations of options and inputs against `bsort` on a loaded Apple M-series Mac, with the
 release profile of this repository. Every output was the same. Times are left out, because the load changes them.

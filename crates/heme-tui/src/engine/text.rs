@@ -125,7 +125,7 @@ let _ = put_range(g, tail_x, ry, avail, s, tr.tail, to, ts);
 }
 
 pub(crate) fn text_low_sel_attr(theme: &Theme, selected: bool) -> u16 {
-if selected && theme.selected.is_default() && (theme.depth == heme_terminal::ColorDepth::Mono || theme.depth == heme_terminal::ColorDepth::C16) {
+if selected && theme.selected.is_default() && (theme.depth == ColorDepth::Mono || theme.depth == ColorDepth::C16) {
 heme_ui_tokens::ATTR_BOLD | heme_ui_tokens::ATTR_REVERSE
 } else {
 0
@@ -259,6 +259,79 @@ last_k = k;
 (rich_span_style(d, last_k, base_fg, eff_bg, base_attr), last_k)
 }
 
+pub(crate) fn rich_span_link_range(d: &Decl, k: u64) -> (u64, u64) {
+let mut lo = 0u64;
+let mut hi = d.span_links.len() as u64;
+while lo < hi {
+let mid = lo + (hi - lo) / 2;
+let entry = d.span_links[mid as usize];
+let es = entry.span as u64;
+if es < k {
+lo = mid + 1;
+} else if es > k {
+hi = mid;
+} else {
+let total = d.link_text.len() as u64;
+let off = entry.off as u64;
+let off_cl = if off > total {
+total
+} else {
+off
+};
+let len = entry.len as u64;
+let end_cl = if len > total - off_cl {
+total
+} else {
+off_cl + len
+};
+return (off_cl, end_cl);
+}
+}
+(0, 0)
+}
+
+/// Single-entry cache of the resolved OSC 8 slot for the current span within one `paint_rich`
+/// call (`span == std.u64.MAX` when empty). Tracks `link_gen` so a `Grid.links` rollover
+/// invalidates the cached slot; `slot == 0` also caches unlinked or sanitized-empty spans.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RichLinkCache {
+pub(crate) span: u64,
+pub(crate) slot: u64,
+pub(crate) link_gen: u64,
+}
+
+pub(crate) fn stamp_rich_link(d: &Decl, g: &mut heme_terminal::Grid, cache: &mut RichLinkCache, k: u64, x0: i64, x1: i64, ry: i64) {
+if d.span_links.is_empty() || x1 <= x0 || x1 <= 0 {
+return;
+}
+let w = (x1 - x0) as u64;
+let clip = heme_terminal::clip_rect(g);
+if !has_visible_area(x0, ry, w, 1, clip, g.cols, g.rows) {
+return;
+}
+let vis = shifted_clip(x0, ry, w, 1, clip);
+if vis.is_empty() {
+return;
+}
+let slot = if cache.span == k && cache.link_gen == heme_terminal::link_generation(g) {
+cache.slot
+} else {
+let (lo, hi) = rich_span_link_range(d, k);
+let resolved = if lo < hi {
+heme_terminal::link_slot(g, &d.link_text[lo as usize..hi as usize])
+} else {
+0
+};
+cache.span = k;
+cache.slot = resolved;
+cache.link_gen = heme_terminal::link_generation(g);
+resolved
+};
+if slot != 0 {
+heme_terminal::set_link(g, vis.x as u64, vis.y as u64, vis.w as u64, slot);
+}
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RichSpanRun {
 pub(crate) sk0: u64,
@@ -277,7 +350,7 @@ pub(crate) lo: u64,
 pub(crate) hi: u64,
 }
 
-pub(crate) fn put_rich_range(d: &Decl, g: &mut heme_terminal::Grid, run: RichSpanRun, rect: RichLineRect) -> (i64, u64) {
+pub(crate) fn put_rich_range(d: &Decl, g: &mut heme_terminal::Grid, cache: &mut RichLinkCache, run: RichSpanRun, rect: RichLineRect) -> (i64, u64) {
 if rect.lo >= rect.hi || rect.w == 0 {
 return (rect.x, run.sk0);
 }
@@ -367,6 +440,9 @@ pos + avail
 run_end
 };
 let nx = put_range(g, x, rect.ry, avail, &d.text, pos, draw_end, sts);
+if nx > x {
+stamp_rich_link(d, g, cache, sk, x, nx, rect.ry);
+}
 let want_w = if ascii_run {
 run_end - pos
 } else {
@@ -388,7 +464,7 @@ break;
 (x, sk)
 }
 
-pub(crate) fn paint_rich_line(d: &Decl, g: &mut heme_terminal::Grid, run: RichSpanRun, st: TuiStyle, rect: RichLineRect, do_trim: bool) -> u64 {
+pub(crate) fn paint_rich_line(d: &Decl, g: &mut heme_terminal::Grid, cache: &mut RichLinkCache, run: RichSpanRun, st: TuiStyle, rect: RichLineRect, do_trim: bool) -> u64 {
 if rect.ry < 0 || rect.w == 0 || rect.lo >= rect.hi {
 return run.sk0;
 }
@@ -428,7 +504,7 @@ align_offset(st, rect.w, head_w + dots_w + tail_w)
 let x0 = rect.x + off_x as i64;
 let rem = rect.w.saturating_sub(off_x);
 let right_edge = x0 + rem as i64;
-let (x1, sk1) = put_rich_range(d, g, run, RichLineRect { x: x0, ry: rect.ry, w: rem, lo: from, hi: tr.head });
+let (x1, sk1) = put_rich_range(d, g, cache, run, RichLineRect { x: x0, ry: rect.ry, w: rem, lo: from, hi: tr.head });
 let mut sk = sk1;
 if tr.dots {
 if x1 >= 0 && x1 < right_edge {
@@ -446,11 +522,12 @@ from
 let (dts, sk_dot) = rich_style_at(d, sk, run.span_end, run.base_fg, run.eff_bg, run.base_attr, dot_pos);
 sk = sk_dot;
 heme_terminal::put_char(g, x1 as u64, rect.ry as u64, rt::text::Char(0x2026), dts);
+stamp_rich_link(d, g, cache, sk_dot, x1, x1 + 1, rect.ry);
 }
 let tail_x = x1 + 1;
 if tr.tail < to_c && tail_x < right_edge {
 let avail = (right_edge - tail_x) as u64;
-let (_x2, sk2) = put_rich_range(d, g, RichSpanRun { sk0: sk, span_end: run.span_end, base_fg: run.base_fg, eff_bg: run.eff_bg, base_attr: run.base_attr }, RichLineRect { x: tail_x, ry: rect.ry, w: avail, lo: tr.tail, hi: to_c });
+let (_x2, sk2) = put_rich_range(d, g, cache, RichSpanRun { sk0: sk, span_end: run.span_end, base_fg: run.base_fg, eff_bg: run.eff_bg, base_attr: run.base_attr }, RichLineRect { x: tail_x, ry: rect.ry, w: avail, lo: tr.tail, hi: to_c });
 sk = sk2;
 }
 }
@@ -458,16 +535,7 @@ sk
 }
 
 pub(crate) fn paint_rich(d: &Decl, theme: &Theme, g: &mut heme_terminal::Grid, idx: u64, st: TuiStyle, eff_bg: u32, ix: i64, iy: i64, inner_w: u64, inner_h: u64) {
-let span_start = d.span_off[idx as usize] as u64;
-let span_len = d.span_len[idx as usize] as u64;
-let total_sp = d.spans.len() as u64;
-let span_end = if span_start > total_sp {
-total_sp
-} else if span_len > total_sp - span_start {
-total_sp
-} else {
-span_start + span_len
-};
+let (span_start, span_end) = span_range(d, idx);
 if span_start >= span_end || inner_w == 0 || inner_h == 0 {
 return;
 }
@@ -483,6 +551,7 @@ st.fg
 } else {
 theme.text.foreground.raw()
 };
+let mut link_cache = RichLinkCache { span: u64::MAX, slot: 0, link_gen: 0 };
 let (contig, off, end) = tui_rich_text_span(d, idx);
 if contig {
 if off >= end {
@@ -504,7 +573,7 @@ more = false;
 } else {
 let lb = heme_ui_tokens::wrap_break_with(&d.text, cursor, content_end, inner_w, g.width_method);
 if ry >= clip_top {
-sk = paint_rich_line(d, g, RichSpanRun { sk0: sk, span_end, base_fg, eff_bg, base_attr: st.attr }, st, RichLineRect { x: ix, ry, w: inner_w, lo: cursor, hi: lb.end }, false);
+sk = paint_rich_line(d, g, &mut link_cache, RichSpanRun { sk0: sk, span_end, base_fg, eff_bg, base_attr: st.attr }, st, RichLineRect { x: ix, ry, w: inner_w, lo: cursor, hi: lb.end }, false);
 }
 row_i += 1;
 if lb.next >= content_end || lb.next <= cursor {
@@ -528,7 +597,7 @@ while cur <= end && row_i < inner_h && (iy + row_i as i64) < clip_bot {
 let (le, nl) = line_bounds(&d.text, cur, end);
 let ry = iy + row_i as i64;
 if ry >= clip_top {
-sk = paint_rich_line(d, g, RichSpanRun { sk0: sk, span_end, base_fg, eff_bg, base_attr: st.attr }, st, RichLineRect { x: ix, ry, w: inner_w, lo: cur, hi: le }, true);
+sk = paint_rich_line(d, g, &mut link_cache, RichSpanRun { sk0: sk, span_end, base_fg, eff_bg, base_attr: st.attr }, st, RichLineRect { x: ix, ry, w: inner_w, lo: cur, hi: le }, true);
 }
 row_i += 1;
 cur = if nl < end {
@@ -600,6 +669,9 @@ so_cl + avail
 se_cl
 };
 let nx = put_range(g, x, iy, avail, &d.text, so_cl, draw_end, sts);
+if nx > x {
+stamp_rich_link(d, g, &mut link_cache, k, x, nx, iy);
+}
 let want_w = if ascii_sp {
 se_cl - so_cl
 } else if so_cl < se_cl {

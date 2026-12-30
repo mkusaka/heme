@@ -305,18 +305,18 @@ inline_special_at_cur(bs, from, to, &mut mb, &mut mm)
 }
 
 #[cold]
-pub(crate) fn stage_flush_put(o: &mut Out, buf: &[u8], pos: u64, src: &[u8]) -> u64 {
+pub(crate) fn stage_flush_put(o: &mut Vec<u8>, buf: &[u8], pos: u64, src: &[u8]) -> u64 {
 if pos > 0 {
-out_bytes(o, &buf[..pos as usize]);
+o.extend_from_slice(&buf[..pos as usize]);
 }
 if !src.is_empty() {
-out_bytes(o, src);
+o.extend_from_slice(src);
 }
 0
 }
 
 #[inline(always)]
-pub(crate) fn stage_flush(o: &mut Out, buf: &[u8], pos: &mut u64) {
+pub(crate) fn stage_flush(o: &mut Vec<u8>, buf: &[u8], pos: &mut u64) {
 if *pos > 0 {
 *pos = stage_flush_put(o, buf, *pos, &buf[..0]);
 }
@@ -366,7 +366,7 @@ U8x32::load(src, n.wrapping_sub(32) as usize).store(buf, pos.wrapping_add(n).wra
 /// Appends `src` to stack buffer `buf[pos..]` when `<= 128` bytes fit,
 /// flushing to `o` only on overflow or long slices.
 #[inline(always)]
-pub(crate) fn stage_put(o: &mut Out, buf: &mut [u8], pos: &mut u64, src: &[u8]) {
+pub(crate) fn stage_put(o: &mut Vec<u8>, buf: &mut [u8], pos: &mut u64, src: &[u8]) {
 let n: u64 = src.len() as u64;
 if n <= 128 && (*pos).wrapping_add(n) <= buf.len() as u64 {
 stage_copy(buf, *pos, src);
@@ -500,106 +500,43 @@ Options { flavor: Flavor::Gfm, heading_ids: false, unsafe_html: false }
 }
 }
 
-/// Reuse growable storage across output batches without zero-filling spare
-/// capacity. Backed by `std.bytes.Bytes` so allocation leaves untouched tail
-/// pages unfaulted, growth can `realloc` in place instead of copying into a
-/// fresh zeroed block, and `Out.finish` transfers valid UTF-8 into a `str`
-/// without copying.
-#[derive(Clone, Debug)]
-pub struct Out {
-pub(crate) data: Bytes,
-}
-
-impl Out {
-pub fn new(cap: u64) -> Out {
-Out { data: Bytes::with_capacity(cap as usize) }
-}
-}
-
 #[inline(always)]
-pub(crate) fn out_len(o: &Out) -> u64 {
-o.data.len() as u64
-}
-
-#[inline(always)]
-pub(crate) fn out_truncate(o: &mut Out, n: u64) {
-o.data.truncate(n as usize);
-}
-
-#[inline(always)]
-pub(crate) fn out_reserve(o: &mut Out, extra: u64) {
-bytes_reserve(&mut o.data, extra);
-}
-
-impl Out {
-#[inline(always)]
-pub fn raw(&mut self, s: &str) {
-rt::push_bytes(&mut self.data, s.as_bytes());
-}
-}
-
-#[inline(always)]
-pub(crate) fn out_bytes(o: &mut Out, bs: &[u8]) {
-rt::push_bytes(&mut o.data, bs);
-}
-
-#[inline(always)]
-pub(crate) fn out_byte(o: &mut Out, b: u8) {
-rt::push_byte(&mut o.data, b);
-}
-
-#[inline(always)]
-pub(crate) fn out_line(o: &mut Out, bs: &[u8]) {
+pub(crate) fn out_line(o: &mut Vec<u8>, bs: &[u8]) {
 if !bs.is_empty() {
-bytes_reserve(&mut o.data, bs.len() as u64 + 1);
-rt::push_bytes(&mut o.data, bs);
+buf_reserve(o, bs.len() as u64 + 1);
+o.extend_from_slice(bs);
 }
-rt::push_byte(&mut o.data, b'\n');
+o.push(b'\n');
 }
 
 #[inline(always)]
-pub(crate) fn out_wrap_para(o: &mut Out, bs: &[u8]) {
-bytes_reserve(&mut o.data, bs.len() as u64 + 8);
-rt::push_bytes(&mut o.data, b"<p>");
+pub(crate) fn out_wrap_para(o: &mut Vec<u8>, bs: &[u8]) {
+buf_reserve(o, bs.len() as u64 + 8);
+o.extend_from_slice(b"<p>");
 if !bs.is_empty() {
-rt::push_bytes(&mut o.data, bs);
+o.extend_from_slice(bs);
 }
-rt::push_bytes(&mut o.data, b"</p>\n");
-}
-
-#[inline(always)]
-pub(crate) fn out_view_range(o: &Out, from: u64, to: u64) -> &[u8] {
-&o.data[from as usize..to as usize]
+o.extend_from_slice(b"</p>\n");
 }
 
-#[inline(always)]
-pub(crate) fn out_byte_at(o: &Out, i: u64) -> u8 {
-o.data[i as usize]
-}
-
-#[inline(always)]
-pub(crate) fn out_set_byte(o: &mut Out, i: u64, v: u8) {
-o.data[i as usize] = v;
-}
-
-pub(crate) fn out_repeat(o: &mut Out, b: u8, count: u64) {
+pub(crate) fn out_repeat(o: &mut Vec<u8>, b: u8, count: u64) {
 if count == 0 {
 return;
 }
-o.data.resize((o.data.len() as u64 + count) as usize, b);
+{ let new_len = o.len() as u64 + count; rt::vec_::resize_u8(o, new_len, b) }
 }
 
 /// Repeat a non-empty slice `count` times via doubling copies inside one reservation.
-pub(crate) fn out_repeat_bytes(o: &mut Out, tag: &[u8], count: u64) {
+pub(crate) fn out_repeat_bytes(o: &mut Vec<u8>, tag: &[u8], count: u64) {
 if count == 0 || tag.is_empty() {
 return;
 }
 if count == 1 {
-rt::push_bytes(&mut o.data, tag);
+o.extend_from_slice(tag);
 return;
 }
 let total = tag.len() as u64 * count;
-let _ = write_spare(&mut o.data, total, |w| {
+let _ = write_spare(o, total, |w| {
 w.push_bytes(tag);
 let mut written = tag.len() as u64;
 while written < total {
@@ -610,37 +547,9 @@ written += take;
 });
 }
 
-impl Out {
-pub fn num(&mut self, n: u64) {
-rt::bytes::bytes_::push_u64(&mut self.data, n);
-}
-}
-
-impl Out {
-pub fn finish(self) -> Str {
-let Out { data } = self;
-rt::bytes::bytes_::into_str_lossy(data)
-}
-}
-
 #[inline(always)]
 pub(crate) fn md_is_ascii_space(b: u8) -> bool {
 b == 32 || b == 9 || b == 10 || b == 12 || b == 13
-}
-
-impl Out {
-/// Borrow a batch directly for a byte sink, then reuse its storage.
-#[inline(always)]
-pub fn view_of(&self) -> &[u8] {
-&self.data
-}
-}
-
-impl Out {
-#[inline(always)]
-pub fn clear(&mut self) {
-self.data.clear();
-}
 }
 
 /// Whether `u` may be written as a link or image target: a relative path, a fragment, or an
@@ -710,7 +619,7 @@ true
 
 /// Writes ` id="<slug>"` directly into `o` when `s` yields a non-empty slug, staging short
 /// headings on the stack so no per-byte push call runs.
-pub(crate) fn write_slug_attr(o: &mut Out, s: &[u8]) {
+pub(crate) fn write_slug_attr(o: &mut Vec<u8>, s: &[u8]) {
 let n: u64 = s.len() as u64;
 if n <= 122 {
 let mut buf: [u8; 128] = [0u8; 128];
@@ -747,46 +656,32 @@ pos = pos.wrapping_sub(1);
 }
 if pos > 5 {
 buf[pos as usize] = b'"';
-out_bytes(o, &buf[..pos.wrapping_add(1) as usize]);
+o.extend_from_slice(&buf[..pos.wrapping_add(1) as usize]);
 }
 return;
 }
-let mark: u64 = out_len(o);
-out_bytes(o, b" id=\"");
-let start: u64 = out_len(o);
+let mark: u64 = o.len() as u64;
+o.extend_from_slice(b" id=\"");
+let start: u64 = o.len() as u64;
 let mut dash: bool = false;
 for &b in s.iter() {
 if rt::text::is_ascii_alnum(b) {
-out_byte(o, b.to_ascii_lowercase());
+o.push(b.to_ascii_lowercase());
 dash = false;
 } else if b == b'_' {
-out_byte(o, 95);
+o.push(95);
 dash = false;
-} else if (b == b' ' || b == b'-' || b == b'\t' || b == b'\n') && out_len(o) > start && !dash {
-out_byte(o, 45);
+} else if (b == b' ' || b == b'-' || b == b'\t' || b == b'\n') && o.len() as u64 > start && !dash {
+o.push(45);
 dash = true;
 }
 }
-if out_len(o) > start && { let i = out_len(o).wrapping_sub(1); out_byte_at(o, i) } == b'-' {
-{ let item_19__ = out_len(o).wrapping_sub(1); out_truncate(o, item_19__) };
+if o.len() as u64 > start && o[(o.len() as u64).wrapping_sub(1) as usize] == b'-' {
+o.truncate((o.len() as u64).wrapping_sub(1) as usize);
 }
-if out_len(o) == start {
-out_truncate(o, mark);
+if o.len() as u64 == start {
+o.truncate(mark as usize);
 } else {
-out_byte(o, 34);
-}
-}
-
-pub(crate) fn safe_url(u: &str) -> bool {
-safe_url_bytes(u.as_bytes())
-}
-
-pub(crate) fn slug(s: &str) -> Str {
-let mut o: Out = Out::new(s.len() as u64 + 6);
-write_slug_attr(&mut o, s.as_bytes());
-if out_len(&o) > 6 {
-rt::text::from_utf8_lossy(out_view_range(&o, 5, out_len(&o) - 1))
-} else {
-Str::new()
+o.push(34);
 }
 }

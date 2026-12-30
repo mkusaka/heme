@@ -1198,6 +1198,7 @@ fn matches_readers_preserve_reset_env_empty_env_and_default_precedence() {
             ],
         )?;
         assert!(texts(&m_reset_def, ROOT_CMD, "opt") == vec![Str::lit("def")]);
+        assert!(hit_arg_nos(&m_reset_def, ROOT_CMD, "opt").is_empty());
         assert!(texts(&m_reset_def, ROOT_CMD, "plain").is_empty());
         // Explicit flag (including empty string) and post-reset hits override env and default.
         let m_flag = inject_env(
@@ -5325,7 +5326,7 @@ fn complete_words_offers_flags_long_aliases_exact_aliases_children_and_the_versi
 }
 
 #[test]
-fn complete_words_omits_inherited_help_spellings_and_isolates_siblings() {
+fn complete_words_inherits_ancestor_help_spellings_once_and_isolates_siblings() {
     rt::testing::check(|| {
         // Inherited short -h suppresses the short help half and leaves --help.
         let mut s: Spec = root(Str::lit("app"), Str::lit("Serves."));
@@ -5378,16 +5379,17 @@ fn complete_words_omits_inherited_help_spellings_and_isolates_siblings() {
         );
         let run_words: Vec<Str> = complete_words(&s, run);
         assert!(
-            !run_words.iter().any(|item__| item__ == "-h")
-                && run_words.iter().any(|item__| item__ == "--help")
-                && run_words.iter().any(|item__| item__ == "deep")
+            run_words
+                == vec![
+                    Str::lit("-h"),
+                    Str::lit("--host"),
+                    Str::lit("deep"),
+                    Str::lit("--help")
+                ]
         );
         let deep_words: Vec<Str> = complete_words(&s, deep);
-        assert!(
-            !deep_words.iter().any(|item__| item__ == "-h")
-                && deep_words.iter().any(|item__| item__ == "--help")
-        );
-        // Inherited primary --help suppresses --help on subcommands, leaving only -h.
+        assert!(deep_words == vec![Str::lit("-h"), Str::lit("--host"), Str::lit("--help")]);
+        // Inherited primary --help replaces built-in --help once, leaving built-in -h.
         let mut s1: Spec = root(Str::lit("app"), Str::lit("Tool."));
         let _ = arg(
             &mut s1,
@@ -5427,11 +5429,8 @@ fn complete_words_omits_inherited_help_spellings_and_isolates_siblings() {
             },
         );
         let run1: CmdId = sub(&mut s1, ROOT_CMD, Str::lit("run"), Str::lit("Run."));
-        let w1: Vec<Str> = complete_words(&s1, run1);
-        assert!(
-            w1.iter().any(|item__| item__ == "-h") && !w1.iter().any(|item__| item__ == "--help")
-        );
-        // Inherited bare alias help suppresses --help, leaving only -h.
+        assert!(complete_words(&s1, run1) == vec![Str::lit("--help"), Str::lit("-h")]);
+        // Inherited bare alias help replaces built-in --help once, leaving built-in -h.
         let mut s2: Spec = root(Str::lit("app"), Str::lit("Tool."));
         let _ = arg(
             &mut s2,
@@ -5471,11 +5470,11 @@ fn complete_words_omits_inherited_help_spellings_and_isolates_siblings() {
             },
         );
         let run2: CmdId = sub(&mut s2, ROOT_CMD, Str::lit("run"), Str::lit("Run."));
-        let w2: Vec<Str> = complete_words(&s2, run2);
         assert!(
-            w2.iter().any(|item__| item__ == "-h") && !w2.iter().any(|item__| item__ == "--help")
+            complete_words(&s2, run2)
+                == vec![Str::lit("--guide"), Str::lit("--help"), Str::lit("-h")]
         );
-        // Exact aliases -h on root and --help on parent omit built-in help completely on leaf.
+        // Exact aliases -h on root and --help on parent inherit without duplicating built-in help.
         let mut s3: Spec = root(Str::lit("app"), Str::lit("Tool."));
         let _ = arg(
             &mut s3,
@@ -5553,15 +5552,24 @@ fn complete_words_omits_inherited_help_spellings_and_isolates_siblings() {
             },
         );
         let leaf: CmdId = sub(&mut s3, grp, Str::lit("leaf"), Str::lit("Leaf."));
-        let wg: Vec<Str> = complete_words(&s3, grp);
         assert!(
-            wg.iter().any(|item__| item__ == "--manual")
-                && wg.iter().any(|item__| item__ == "--help")
-                && !wg.iter().any(|item__| item__ == "-h")
+            complete_words(&s3, grp)
+                == vec![
+                    Str::lit("--manual"),
+                    Str::lit("--help"),
+                    Str::lit("--guide"),
+                    Str::lit("-h"),
+                    Str::lit("leaf")
+                ]
         );
-        let wl: Vec<Str> = complete_words(&s3, leaf);
         assert!(
-            !wl.iter().any(|item__| item__ == "-h") && !wl.iter().any(|item__| item__ == "--help")
+            complete_words(&s3, leaf)
+                == vec![
+                    Str::lit("--manual"),
+                    Str::lit("--help"),
+                    Str::lit("--guide"),
+                    Str::lit("-h")
+                ]
         );
         // Inherited bare alias h spells --h, not -h, so both -h and --help remain.
         let mut s4: Spec = root(Str::lit("app"), Str::lit("Tool."));
@@ -5902,6 +5910,279 @@ fn count_hits_clears_negated_count_flags_without_allocating_on_indexed_and_unind
         let a2 = heap_allocs() - b2;
         assert_eq!(c2, 1);
         assert_eq!(a2, 0);
+        Ok(())
+    });
+}
+
+#[test]
+fn prescan_preserves_1_based_argv_positions_matching_the_full_matcher() {
+    rt::testing::check(|| {
+        let mut s = root(Str::lit("ps"), Str::new());
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("cfg"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("C"),
+                    long: Str::lit("cfg"),
+                    negatable: true,
+                    aliases: vec![Str::lit("+c")],
+                    default: None,
+                },
+                opts: ArgOptions {
+                    prescan: true,
+                    negate: vec![Str::lit("-N")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("file"),
+            Kind::Many,
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::lit("f"),
+                    long: Str::lit("file"),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                opts: ArgOptions {
+                    prescan: true,
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("pair"),
+            Kind::Many,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("pair"),
+                    arity: 2,
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                opts: ArgOptions {
+                    prescan: true,
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("verify"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("verify"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                opts: ArgOptions {
+                    prescan: true,
+                    default_missing: Str::lit("auto"),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("macro"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("m"),
+                    long: Str::lit("macro"),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                opts: ArgOptions {
+                    expand: vec![Str::lit("--no-cfg")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("quiet"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("q"),
+                    long: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let args: Vec<Str> = vec![
+            Str::lit("-q"),
+            Str::lit("+c"),
+            Str::lit("-Cf"),
+            Str::lit("a"),
+            Str::lit("--file=b"),
+            Str::lit("--verify"),
+            Str::lit("--pair"),
+            Str::lit("k"),
+            Str::lit("v"),
+            Str::lit("-N"),
+            Str::lit("--no-cfg"),
+            Str::lit("-mf"),
+            Str::lit("c"),
+            Str::lit("-C"),
+        ];
+        let got = prescan(&s, &args);
+        let full = matches_ref(s.clone(), &args)?;
+        let mut want: Vec<u64> = Vec::new();
+        for h in full.hits.iter() {
+            if s.args[h.arg.id as u64 as usize].opts.prescan {
+                want.push(h.arg_no);
+            }
+        }
+        let mut got_nos: Vec<u64> = Vec::new();
+        for h in got.iter() {
+            got_nos.push(h.arg_no);
+        }
+        assert!(want == vec![2, 3, 4, 5, 6, 9, 10, 11, 13, 0, 14]);
+        assert!(got_nos == want);
+        // Truncated trailing options keep the last consumed token's position.
+        let trunc_one = prescan(&s, &[Str::lit("-q"), Str::lit("--file")]);
+        assert_eq!(trunc_one.len() as u64, 1);
+        assert_eq!(trunc_one[0].arg_no, 2);
+        let trunc_pair = prescan(&s, &[Str::lit("--pair"), Str::lit("k")]);
+        assert_eq!(trunc_pair.len() as u64, 1);
+        assert_eq!(trunc_pair[0].arg_no, 2);
         Ok(())
     });
 }

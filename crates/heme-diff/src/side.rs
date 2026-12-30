@@ -47,13 +47,36 @@ pub(crate) fn pad(out: &mut Bytes, from: u64, to: u64, tabs: bool) {
     }
 }
 
+/// Terminal cell width of one grapheme cluster slice; malformed UTF-8 bytes take one cell.
+pub(crate) fn cluster_width(cluster: &[u8]) -> u64 {
+    if cluster.len() == 1 && cluster[0] >= 128 {
+        return 1;
+    }
+    match 'try_3: {
+        Ok(rt::text::grapheme_width(
+            &(match bytes_to_str(cluster) {
+                Ok(v) => v,
+                Err(e) => break 'try_3 Err(e),
+            }),
+        ))
+    } {
+        Ok(v) => v,
+        Err(Malformed { .. }) => 1,
+    }
+}
+
 /// Track both the logical column and the column actually written. A tab
 /// can jump past the clip boundary, then a CR or backspace can bring the
-/// line back into view. Only printable ASCII occupies cells in the C locale.
+/// line back into view. Printable ASCII takes one cell; non-ASCII clusters
+/// use `std.text.grapheme_width`, counting each malformed UTF-8 byte as
+/// one cell while preserving its raw byte.
 pub(crate) fn column(out: &mut Bytes, line: &[u8], origin: u64, layout: Columns) -> u64 {
     let mut x: u64 = 0;
     let mut drawn: u64 = 0;
-    for &ch in line.iter() {
+    let mut i: u64 = 0;
+    let n = line.len() as u64;
+    while i < n {
+        let ch = line[i as usize];
         match ch {
             b'\n' => break,
             b'\r' => {
@@ -88,12 +111,26 @@ pub(crate) fn column(out: &mut Bytes, line: &[u8], origin: u64, layout: Columns)
                 }
                 x = next;
             }
-            _ if ch >= b' ' && ch <= b'~' => {
+            _ if ch >= b' ' && ch <= b'~' && (i + 1 >= n || line[(i + 1) as usize] < 128) => {
                 if x < layout.width {
                     rt::push_byte(out, ch);
                     drawn = x + 1;
                 }
                 x += 1;
+            }
+            _ if ch >= b' ' && ch != 127 => {
+                let end = rt::text::next_grapheme_bytes(line, i);
+                let cluster = &line[i as usize..end as usize];
+                let w = cluster_width(cluster);
+                if x < layout.width && w <= layout.width - x {
+                    rt::push_bytes(out, cluster);
+                    if w > 0 {
+                        drawn = x + w;
+                    }
+                }
+                x += w;
+                i = end;
+                continue;
             }
             0 | 11 | 12 => {
                 if x < layout.width {
@@ -101,12 +138,12 @@ pub(crate) fn column(out: &mut Bytes, line: &[u8], origin: u64, layout: Columns)
                 }
             }
             _ => {
-                if x <= layout.width {
+                if x < layout.width || (x == layout.width && drawn == x) {
                     rt::push_byte(out, ch);
-                    drawn = x;
                 }
             }
         }
+        i += 1;
     }
     drawn
 }

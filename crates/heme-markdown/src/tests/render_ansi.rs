@@ -32,6 +32,28 @@ i = i + 1;
 false
 }
 
+pub(crate) fn ans_fit(s: &str, width: u64) -> Str {
+if ans_width(s) <= width {
+return rt::owned(&s);
+}
+let (i, _) = ans_fit_prefix(s, width);
+let mut out: Vec<u8> = Vec::with_capacity((i + 4) as usize);
+rt::push_bytes(&mut out, (&s[..i as usize]).as_bytes());
+rt::push_bytes(&mut out, "\x1b[0m".as_bytes());
+rt::vec_::into_str_lossy(out)
+}
+
+pub(crate) fn ans_wrap(s: &str, width: u64) -> Str {
+if width == 0 {
+return rt::owned(&s);
+}
+let mut out: Vec<u8> = Vec::with_capacity(s.len());
+if !ans_wrap_ascii_into(&mut out, s.as_bytes(), width) {
+ans_wrap_bytes_into(&mut out, s.as_bytes(), width);
+}
+rt::vec_::into_str_lossy(out)
+}
+
 #[test]
 fn ansi_default_width_headings_nested_emphasis_links_and_images() {
 rt::testing::check(|| {
@@ -153,7 +175,8 @@ assert_eq!(&*ans_fit("日本語", 5), "日本\x1b[0m");
 assert_eq!(&*ans_fit("日本語", 1), "\x1b[0m");
 assert_eq!(&*ans_fit("e\u{0301}x", 1), "e\u{0301}\x1b[0m");
 // ans_wrap breaks before a wide CJK char that would overflow the line width.
-assert_eq!(&*ans_wrap("a 日本語 b", 5), "a\n日本語\nb");
+assert_eq!(&*ans_wrap("a \u{65e5}\u{672c}\u{8a9e} b", 5), "a\n\u{65e5}\u{672c}\n\u{8a9e} b");
+assert_eq!(&*ans_wrap("a \u{65e5}\u{672c} b", 5), "a\n\u{65e5}\u{672c}\nb");
 // Preserves ANSI escapes across line breaks.
 let styled: Str = Str::lit("\x1b[1mhello world again\x1b[22m");
 let wrapped: Str = ans_wrap(&styled, 11);
@@ -306,15 +329,15 @@ assert_eq!(&*ans_clean_str("a\u{202a}b\u{202e}c".as_bytes()), "abc");
 // Truncated 0xE2 sequences at end of slice respect i + 2 < n and become U+FFFD.
 let mut trunc1: Bytes = Bytes::with_capacity(1);
 rt::push_byte(&mut trunc1, 0xE2);
-let mut o1: Out = Out::new(1);
+let mut o1: Vec<u8> = Vec::with_capacity(1);
 ans_push_clean(&mut o1, &trunc1);
-assert!(o1.view_of() == b"\xef\xbf\xbd");
+assert!(&o1 == b"\xef\xbf\xbd");
 let mut trunc2: Bytes = Bytes::with_capacity(2);
 rt::push_byte(&mut trunc2, 0xE2);
 rt::push_byte(&mut trunc2, 0x80);
-let mut o2: Out = Out::new(2);
+let mut o2: Vec<u8> = Vec::with_capacity(2);
 ans_push_clean(&mut o2, &trunc2);
-assert!(o2.view_of() == b"\xef\xbf\xbd");
+assert!(&o2 == b"\xef\xbf\xbd");
 Ok(())
 });
 }
@@ -322,7 +345,7 @@ Ok(())
 #[test]
 fn ans_push_clean_replaces_a_dangling_utf_8_lead_prefix_before_a_control_or_slice_end() {
 rt::testing::check(|| {
-let mut o: Out = Out::new(32);
+let mut o: Vec<u8> = Vec::with_capacity(32);
 let a: &[u8] = &[0xC2, 0x00, 0x9D];
 let b: &[u8] = &[0xD8, 0x00, 0x9C];
 let c: &[u8] = &[0xE2, 0x80, 0x00, 0xA8];
@@ -334,11 +357,11 @@ ans_push_clean(&mut o, c);
 ans_push_clean(&mut o, d);
 ans_push_clean(&mut o, e);
 let want: &[u8] = b"\xef\xbf\xbd\x9d\xef\xbf\xbd\x9c\xef\xbf\xbd\xa8\xef\xbf\xbd\x9b\xc2\xa0x";
-assert!(o.view_of() == want);
-let mut oc: Out = Out::new(16);
+assert!(&o == want);
+let mut oc: Vec<u8> = Vec::with_capacity(16);
 ans_push_clean(&mut oc, b"\xc2");
 ans_push_clean(&mut oc, b"\x00\x9d");
-assert!(oc.view_of() == b"\xef\xbf\xbd\x9d");
+assert!(&oc == b"\xef\xbf\xbd\x9d");
 let s1: &[u8] = b"\xc2[\x00](x:1)\x9b31m";
 assert_eq!(&*feed_ansi_bytes(s1, 80, s1.len() as u64), "\u{fffd}\u{fffd}31m\n");
 let s2: &[u8] = b"\xe2[\x80\x00\xa8](x:1)";
@@ -563,7 +586,7 @@ assert!(has(&whole, &rt::text(&[&"\x1b[2m  short\n  ", &s31, &"\n  ", &s32, &"\n
 let bs = doc.as_bytes();
 for &step in [1u64, 3u64, 7u64, 16u64, 31u64, 32u64, 33u64, 64u64].iter() {
 let mut r = Renderer::ansi(40, Flavor::Document);
-let mut o = Out::new(0);
+let mut o: Vec<u8> = Vec::with_capacity(0);
 let mut i: u64 = 0;
 while i < bs.len() as u64 {
 let e: u64 = if i + step < bs.len() as u64 {
@@ -575,7 +598,7 @@ r.feed(&bs[i as usize..e as usize], &mut o);
 i = e;
 }
 r.finish_into(&mut o);
-assert_eq!(&*o.finish(), &*whole);
+assert_eq!(&*rt::vec_::into_str_lossy(o), &*whole);
 }
 // Embedded CSI, C1 (0xC2 0x9B), bidi controls (U+061C, U+202E), U+2028, and fenced code escapes
 // are stripped consistently even when split across chunks.
@@ -584,20 +607,21 @@ let dw = to_ansi(dirty, 80);
 assert!(!has(&dw, "\x1b[31m") && !has(&dw, "2J") && !has(&dw, "\u{061c}") && !has(&dw, "\u{202e}") && !has(&dw, "\u{2028}"));
 let dbs = dirty.as_bytes();
 let mut dr = Renderer::ansi(80, Flavor::Document);
-let mut do_ = Out::new(0);
+let mut do_: Vec<u8> = Vec::with_capacity(0);
 for k in 0u64..dbs.len() as u64 {
 dr.feed(&dbs[k as usize..(k + 1) as usize], &mut do_);
 }
 dr.finish_into(&mut do_);
-assert_eq!(&*do_.finish(), &*dw);
+assert_eq!(&*rt::vec_::into_str_lossy(do_), &*dw);
 // Malformed UTF-8 bytes passed to Renderer.feed (lone continuation, overlong 2/3-byte, surrogate,
 // 0xFF, truncated 3-byte) are handled without misdecoding or trapping and emit valid U+FFFD.
 let bad: [u8; 18] = [0x61, 0x20, 0x80, 0x20, 0xc0, 0xaf, 0x20, 0xe0, 0x82, 0xaf, 0x20, 0xed, 0xa0, 0x80, 0x20, 0xff, 0xe2, 0x80];
 let mut br = Renderer::ansi(10, Flavor::Document);
-let mut bo = Out::new(0);
+let mut bo: Vec<u8> = Vec::with_capacity(0);
 br.feed(&bad, &mut bo);
 br.finish_into(&mut bo);
-assert!(has(&bo.finish(), "\u{fffd}"));
+assert!(rt::bytes::is_valid_utf8(&bo));
+assert!(has(&rt::vec_::into_str_lossy(bo), "\u{fffd}"));
 // ANSI table truncation hits ans_fit_bytes for styled ASCII, CJK width-2, combining marks, and ESC.
 let at = "| col1 | col2 |\n|---|---|\n| **abcdefghij** | 日本語テストé\u{0301} |\n";
 let ao = to_ansi(at, 20);
@@ -608,7 +632,7 @@ Ok(())
 
 pub(crate) fn feed_ansi_bytes(bs: &[u8], width: u64, step: u64) -> Str {
 let mut r = Renderer::ansi(width, Flavor::Document);
-let mut o = Out::new(bs.len() as u64 + 16);
+let mut o: Vec<u8> = Vec::with_capacity(bs.len() + 16);
 let mut i: u64 = 0;
 while i < bs.len() as u64 {
 let e: u64 = if i + step < bs.len() as u64 {
@@ -620,7 +644,7 @@ r.feed(&bs[i as usize..e as usize], &mut o);
 i = e;
 }
 r.finish_into(&mut o);
-o.finish()
+rt::vec_::into_str_lossy(o)
 }
 
 #[test]
@@ -657,7 +681,7 @@ assert_eq!(&*to_ansi(&fcsi, 80), &*fcsi_exp);
 assert_eq!(&*feed_ansi_bytes(fcsi_bs, 80, fcsi_bs.len() as u64), &*fcsi_exp);
 assert_eq!(&*feed_ansi_bytes(fcsi_bs, 80, 7), &*fcsi_exp);
 let mut rr = Renderer::ansi(80, Flavor::Document);
-let mut ro = Out::new(0);
+let mut ro: Vec<u8> = Vec::with_capacity(0);
 rr.feed(&fcsi_bs[..4], &mut ro);
 let mut lb: u64 = 0;
 let mut lm: u64 = 0;
@@ -767,10 +791,10 @@ pub(crate) const LIST_MARKER_CASES: [ListMarkerCase; 9] = [ListMarkerCase { labe
 
 pub(crate) fn render_ansi_flavor(src: &str, width: u64, flavor: Flavor) -> Str {
 let mut r = Renderer::ansi(width, flavor);
-let mut o = Out::new(src.len() as u64 + 16);
+let mut o: Vec<u8> = Vec::with_capacity(src.len() + 16);
 r.feed(src.as_bytes(), &mut o);
 r.finish_into(&mut o);
-o.finish()
+rt::vec_::into_str_lossy(o)
 }
 
 pub(crate) fn strip_ansi_text(s: &str) -> Str {
@@ -981,6 +1005,60 @@ bytes_reserve(&mut max_item.lead, 64);
 bytes_reserve(&mut max_item.cont, 64);
 assert_eq!(ans_item_no_alloc(&mut max_item, Some(u64::MAX), TaskState::Checked), 26);
 assert_eq!(max_item.cont.len() as u64, 26);
+Ok(())
+});
+}
+
+#[test]
+fn ansi_wraps_unspaced_cjk_and_wide_graphemes_without_splitting_escapes_or_clusters() {
+rt::testing::check(|| {
+let jp = "\u{65e5}\u{672c}\u{8a9e}";
+let six = "\u{65e5}\u{672c}\u{8a9e}\u{30c6}\u{30b9}\u{30c8}";
+assert_eq!(&*to_ansi(six, 6), "\u{65e5}\u{672c}\u{8a9e}\n\u{30c6}\u{30b9}\u{30c8}\n");
+assert_eq!(&*to_ansi(six, 12), &*rt::text(&[&six, &"\n"]));
+assert_eq!(&*to_ansi(jp, 5), "\u{65e5}\u{672c}\n\u{8a9e}\n");
+assert_eq!(&*to_ansi(jp, 2), "\u{65e5}\n\u{672c}\n\u{8a9e}\n");
+assert_eq!(&*to_ansi(jp, 1), "\u{65e5}\n\u{672c}\n\u{8a9e}\n");
+// Slow-tail scripts: Hangul, CJK Ext B, combining dakuten, VS16, and ZWJ emoji.
+assert_eq!(&*to_ansi("\u{d55c}\u{ae00}\u{d14c}", 4), "\u{d55c}\u{ae00}\n\u{d14c}\n");
+assert_eq!(&*to_ansi("\u{20000}\u{20000}\u{20000}", 4), "\u{20000}\u{20000}\n\u{20000}\n");
+let ga = "\u{304b}\u{3099}";
+assert_eq!(&*ans_wrap(&rt::text(&[&ga, &ga, &ga]), 4), &*rt::text(&[&ga, &ga, &"\n", &ga]));
+assert_eq!(&*ans_wrap(&rt::text(&[&ga, &ga]), 1), &*rt::text(&[&ga, &"\n", &ga]));
+let fam = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+assert_eq!(&*ans_wrap(&rt::text(&[&fam, &fam]), 2), &*rt::text(&[&fam, &"\n", &fam]));
+assert_eq!(&*ans_wrap("#\u{fe0f}#\u{fe0f}", 2), "#\u{fe0f}\n#\u{fe0f}");
+// Fast-to-slow handoff and mixed ASCII + CJK boundaries; narrow words stay intact.
+assert_eq!(&*ans_wrap("\u{65e5}\u{672c}\u{d55c}", 4), "\u{65e5}\u{672c}\n\u{d55c}");
+assert_eq!(&*ans_wrap("\u{65e5}\u{672c}e\u{0301}", 4), "\u{65e5}\u{672c}\ne\u{0301}");
+assert_eq!(&*ans_wrap(&rt::text(&[&"abcd", &jp]), 5), "abcd\n\u{65e5}\u{672c}\n\u{8a9e}");
+assert_eq!(&*ans_wrap(&rt::text(&[&jp, &"abc"]), 6), &*rt::text(&[&jp, &"\nabc"]));
+assert_eq!(&*ans_wrap("a \u{65e5}bcdef", 4), "a\n\u{65e5}\nbcdef");
+assert_eq!(&*ans_wrap("\u{65e5}ab\u{d55c}", 3), "\u{65e5}\nab\n\u{d55c}");
+assert_eq!(&*ans_wrap("\u{65e5}caf\u{00e9}", 5), "\u{65e5}\ncaf\u{00e9}");
+assert_eq!(&*ans_wrap("\u{65e5}a\x1b[1mb\x1b[22m", 3), "\u{65e5}\na\x1b[1mb\x1b[22m");
+assert_eq!(&*ans_wrap("\x1b[1m\u{65e5}\x1b[22mab", 3), "\x1b[1m\u{65e5}\x1b[22m\nab");
+assert_eq!(&*ans_wrap("\u{65e5}a\u{672c}", 3), "\u{65e5}a\n\u{672c}");
+assert_eq!(&*ans_wrap("caf\u{00e9}ab", 4), "caf\u{00e9}ab");
+assert_eq!(&*to_ansi("abcdefghij", 4), "abcdefghij\n");
+// Inline styles, code spans, blockquotes, and OSC 8 hyperlinks stay intact.
+assert_eq!(&*to_ansi(&rt::text(&[&"**", &jp, &"**"]), 4), "\x1b[1m\u{65e5}\u{672c}\n\u{8a9e}\x1b[22m\n");
+assert_eq!(&*to_ansi(&rt::text(&[&"`", &jp, &"`"]), 4), "\x1b[36m\u{65e5}\u{672c}\n\u{8a9e}\x1b[39m\n");
+let quoted = to_ansi(&rt::text(&[&"> **", &jp, &"**"]), 4);
+assert_sgr_clean_and_balanced("quote-cjk", &quoted);
+assert_eq!(count(&quoted, "\n"), 2);
+let osc_open = "\x1b]8;;https://example.test/\u{65e5}\x1b\\";
+let osc_close = "\x1b]8;;\x1b\\";
+assert_eq!(&*ans_wrap(&rt::text(&[&osc_open, &jp, &osc_close]), 4), &*rt::text(&[&osc_open, &"\u{65e5}\u{672c}\n\u{8a9e}", &osc_close]));
+// Streaming Renderer.ansi matches to_ansi across 1-byte chunks.
+let mut r = Renderer::ansi(6, Flavor::Document);
+let mut out: Vec<u8> = Vec::with_capacity(0);
+let raw = six.as_bytes();
+for idx in 0..raw.len() as u64 {
+r.feed(&raw[idx as usize..(idx + 1) as usize], &mut out);
+}
+r.finish_into(&mut out);
+assert_eq!(&*rt::vec_::into_str_lossy(out), &*to_ansi(six, 6));
 Ok(())
 });
 }

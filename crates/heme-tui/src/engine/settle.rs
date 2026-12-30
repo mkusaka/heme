@@ -8,10 +8,12 @@ pub(crate) order: Vec<u64>,
 pub(crate) offsets: Vec<u64>,
 pub(crate) ov_layer: Vec<u64>,
 pub(crate) slot_layer: Vec<u64>,
+/// True when the immediately preceding canvas frame requested a one-shot OSC 8 rollover retry.
+pub(crate) link_retry: bool,
 }
 
 pub(crate) fn canvas_scratch_new() -> CanvasScratch {
-CanvasScratch { order: Vec::with_capacity(0), offsets: Vec::with_capacity(0), ov_layer: Vec::with_capacity(0), slot_layer: Vec::with_capacity(0) }
+CanvasScratch { order: Vec::with_capacity(0), offsets: Vec::with_capacity(0), ov_layer: Vec::with_capacity(0), slot_layer: Vec::with_capacity(0), link_retry: false }
 }
 
 pub(crate) fn patch_focus_flags(d: &mut Decl, old_id: Id, new_id: Id) {
@@ -196,10 +198,7 @@ Id::none()
 let changed = !chains_equal(&rt.hover_chain, &rt.prev_hover_chain);
 if changed {
 rt.prev_hover_chain.clear();
-let cn = rt.hover_chain.len() as u64;
-for k in 0..cn {
-rt.prev_hover_chain.push(rt.hover_chain[k as usize]);
-}
+rt.prev_hover_chain.extend_from_slice(&rt.hover_chain);
 rt.dirty = true;
 rt.layout_dirty = true;
 }
@@ -239,14 +238,6 @@ false
 focus_changed || hover_changed
 }
 
-pub(crate) fn single_canvas_clip(d: &Decl, l: &Laid) -> Option<heme_ui_tokens::Area> {
-if d.canvases.len() != 1 {
-return None;
-}
-let slot = d.canvases[0];
-Some(node_visible_inner_rect(d, l, slot.node as u64))
-}
-
 /// Bounded settling pass cap for chained focus/hover layout updates (e.g. focus moves a widget
 /// under a stationary pointer, requiring a third pass to rebuild its hovered label and messages).
 pub const RENDER_PASSES: u8 = 4;
@@ -258,21 +249,28 @@ pub(crate) const SETTLE_RETRY_MS: u64 = 16;
 /// Maximum queued incoming messages drained per loop iteration before rendering and polling.
 pub(crate) const MAX_RX_BATCH: u64 = 256;
 
-pub(crate) fn finish_render_overlays<Msg>(rt: &mut Runtime<Msg>) {
-paint_overlays(&rt.view.decl, &rt.laid, &rt.theme, &mut rt.grid);
-}
-
 pub(crate) fn end_pass_needs_redraw<Msg>(rt: &mut Runtime<Msg>) -> bool {
 rt.view.finish_build();
 sync_layout_focus(rt)
 }
 
 pub(crate) fn paint_and_encode<Msg>(rt: &mut Runtime<Msg>, settled: bool) -> u64 {
-paint_base(&rt.view.decl, &rt.laid, &rt.theme, &mut rt.grid);
-finish_render_overlays(rt);
+paint(&rt.view.decl, &rt.laid, &rt.theme, &mut rt.grid);
+rt.canvas.link_retry = false;
 rt.dirty = !settled;
 rt.layout_dirty = !settled;
 encode_frame(rt)
+}
+
+/// Updates dirty flags after a canvas paint pass. `paint_base` already retried a base-only
+/// rollover; if a canvas or overlay rolled over `rt.grid.links`, schedule at most one follow-up
+/// frame (instead of invoking `after_paint` twice) so an over-capacity static frame still settles.
+pub(crate) fn finish_canvas_dirty<Msg>(rt: &mut Runtime<Msg>, settled: bool, link_gen: u64) {
+let rolled = heme_terminal::link_generation(&rt.grid) != link_gen;
+let retry_links = rolled && (rt.layout_dirty || !rt.canvas.link_retry);
+rt.canvas.link_retry = retry_links;
+rt.dirty = !settled || retry_links;
+rt.layout_dirty = !settled;
 }
 
 impl<Msg> Runtime<Msg> {
@@ -281,11 +279,11 @@ impl<Msg> Runtime<Msg> {
 /// `flush` when driving a live host; use `paint_with_canvas` + `commit` to skip intermediate encodes.
 #[inline]
 pub fn render(&mut self, now_ns: u64, mut draw: impl FnMut(&mut View<Msg>)) -> u64 {
-let settled = 'find_7: { for _pass in 0u8..RENDER_PASSES {
+let settled = 'find_6: { for _pass in 0u8..RENDER_PASSES {
 begin_render(self, now_ns);
 draw(&mut self.view);
 if !end_pass_needs_redraw(self) {
-break 'find_7 true;
+break 'find_6 true;
 }
 }
 false
@@ -396,13 +394,13 @@ scratch.offsets[li as usize] = p + 1;
 /// `(should_invoke, pushed_clip)`.
 pub(crate) fn enter_canvas_step<Msg>(rt: &mut Runtime<Msg>, ci: u64, layered: bool) -> (bool, bool) {
 if !layered {
-return match single_canvas_clip(&rt.view.decl, &rt.laid) {
-Some(ca) => {
+if rt.view.decl.canvases.len() != 1 {
+return (true, false);
+}
+let slot = rt.view.decl.canvases[0];
+let ca = node_visible_inner_rect(&rt.view.decl, &rt.laid, slot.node as u64);
 heme_terminal::push_clip(&mut rt.grid, ca);
-(true, true)
-},
-None => (true, false),
-};
+return (true, true);
 }
 let slot = rt.view.decl.canvases[ci as usize];
 let vis = node_visible_inner_rect(&rt.view.decl, &rt.laid, slot.node as u64);
@@ -482,7 +480,7 @@ it.li = it.li + 1;
 it.layer_entered = false;
 }
 if !it.layered {
-finish_render_overlays(rt);
+paint_overlays(&rt.view.decl, &rt.laid, &rt.theme, &mut rt.grid);
 }
 None
 }
@@ -498,37 +496,34 @@ impl<Msg> Runtime<Msg> {
 /// Builds, lays out, and paints one frame (including canvases in their owning layer and overlays)
 /// without encoding or advancing the terminal diff encoder (re-checking focus and stationary-mouse
 /// hover up to `RENDER_PASSES`). Pair with `commit` before `flush` to emit the encoded delta.
+/// If a canvas or overlay rolls over `Grid.links`, `is_dirty()` stays `true` for at most one
+/// retry frame (re-armed on the next `layout_dirty` redraw) instead of calling `after_paint` twice.
 #[inline]
 pub fn paint_with_canvas<E9>(&mut self, now_ns: u64, mut draw: impl FnMut(&mut View<Msg>), mut after_paint: impl FnMut(&Decl, &Laid, &mut heme_terminal::Grid) -> Result<(), E9>) -> Result<(), E9> {
-let settled = 'find_17: { for _pass in 0u8..RENDER_PASSES {
+let settled = 'find_16: { for _pass in 0u8..RENDER_PASSES {
 begin_render(self, now_ns);
 draw(&mut self.view);
 if !end_pass_needs_redraw(self) {
-break 'find_17 true;
+break 'find_16 true;
 }
 }
 false
  };
 let mut it = canvas_iter_begin(self);
-loop {
-match canvas_iter_next(self, &mut it) {
-None => break,
-Some(clipped) => {
-let end_20__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_20: {
+let link_gen = heme_terminal::link_generation(&self.grid);
+while let Some(clipped) = canvas_iter_next(self, &mut it) {
+let end_19__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_19: {
 rt::Flow::Value({
-match after_paint(&self.view.decl, &self.laid, &mut self.grid) { Ok(v) => v, Err(e) => break 'defer_20 rt::Flow::Return(Err(e)) };
+match after_paint(&self.view.decl, &self.laid, &mut self.grid) { Ok(v) => v, Err(e) => break 'defer_19 rt::Flow::Return(Err(e)) };
 })
 };
 canvas_iter_leave(self, clipped);
-match end_20__ {
+match end_19__ {
 rt::Flow::Value(()) => {},
 rt::Flow::Return(v) => return v,
 }
-},
 }
-}
-self.dirty = !settled;
-self.layout_dirty = !settled;
+finish_canvas_dirty(self, settled, link_gen);
 Ok(())
 }
 }
@@ -544,37 +539,34 @@ encode_frame(self)
 impl<Msg> Runtime<Msg> {
 /// Like `render`, then invokes `after_paint` for each canvas's owning layer (after that layer's
 /// background and before higher overlays) so direct canvas painting lands before encoding.
+/// If a canvas or overlay rolls over `Grid.links`, the current frame is still encoded (with
+/// earlier links cleared) and `is_dirty()` stays `true` for at most one retry frame.
 #[inline]
 pub fn render_with_canvas<E9>(&mut self, now_ns: u64, mut draw: impl FnMut(&mut View<Msg>), mut after_paint: impl FnMut(&Decl, &Laid, &mut heme_terminal::Grid) -> Result<(), E9>) -> Result<u64, E9> {
-let settled = 'find_21: { for _pass in 0u8..RENDER_PASSES {
+let settled = 'find_20: { for _pass in 0u8..RENDER_PASSES {
 begin_render(self, now_ns);
 draw(&mut self.view);
 if !end_pass_needs_redraw(self) {
-break 'find_21 true;
+break 'find_20 true;
 }
 }
 false
  };
 let mut it = canvas_iter_begin(self);
-loop {
-match canvas_iter_next(self, &mut it) {
-None => break,
-Some(clipped) => {
-let end_24__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_24: {
+let link_gen = heme_terminal::link_generation(&self.grid);
+while let Some(clipped) = canvas_iter_next(self, &mut it) {
+let end_23__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_23: {
 rt::Flow::Value({
-match after_paint(&self.view.decl, &self.laid, &mut self.grid) { Ok(v) => v, Err(e) => break 'defer_24 rt::Flow::Return(Err(e)) };
+match after_paint(&self.view.decl, &self.laid, &mut self.grid) { Ok(v) => v, Err(e) => break 'defer_23 rt::Flow::Return(Err(e)) };
 })
 };
 canvas_iter_leave(self, clipped);
-match end_24__ {
+match end_23__ {
 rt::Flow::Value(()) => {},
 rt::Flow::Return(v) => return v,
 }
-},
 }
-}
-self.dirty = !settled;
-self.layout_dirty = !settled;
+finish_canvas_dirty(self, settled, link_gen);
 Ok(encode_frame(self))
 }
 }
@@ -742,15 +734,10 @@ rt.dirty = true;
 rt.layout_dirty = true;
 None
 },
-heme_terminal::Event::Mode { mode, value } => {
+heme_terminal::Event::Mode { .. } | heme_terminal::Event::Truecolor | heme_terminal::Event::KittyFlags(_) | heme_terminal::Event::DeviceAttrs => {
+if let heme_terminal::Event::Mode { mode, value } = ev {
 heme_terminal::encoder_on_mode(&mut rt.enc, mode as u64, value as u64);
-let old_color = rt.caps.color;
-if rt.caps.apply_event(ev) {
-apply_caps(rt, old_color, true);
 }
-None
-},
-heme_terminal::Event::Truecolor => {
 let old_color = rt.caps.color;
 if rt.caps.apply_event(ev) {
 apply_caps(rt, old_color, true);
@@ -761,13 +748,6 @@ heme_terminal::Event::TermVersion { kind: _, major: _, minor: _, patch: _ } => {
 let old_color = rt.caps.color;
 let changed = rt.caps.apply_event(ev);
 apply_caps(rt, old_color, changed);
-None
-},
-heme_terminal::Event::KittyFlags(_) | heme_terminal::Event::DeviceAttrs => {
-let old_color = rt.caps.color;
-if rt.caps.apply_event(ev) {
-apply_caps(rt, old_color, true);
-}
 None
 },
 heme_terminal::Event::Background { light, rgb } => {
@@ -803,11 +783,7 @@ if key != 0 && (key == 99 || key == 67) {
 return true;
 }
 let non_ascii = key > 127 || (key == 0 && code > 127);
-let us_is_c = match us_key {
-Some(u) => u == 99 || u == 67,
-None => false,
-};
-if non_ascii && us_is_c {
+if non_ascii && let Some(u) = us_key && (u == 99 || u == 67) {
 return true;
 }
 }

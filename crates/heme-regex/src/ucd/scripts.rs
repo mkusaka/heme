@@ -909,21 +909,21 @@ at = end;
 out
 }
 
-/// Zero-allocation comparison of `raw[start..end]` (under LM3 normalization) against a canonical
-/// (mixed-case) script name or ISO 15924 code, folding both sides.
-pub(crate) fn ucd_sc_eq_norm(raw: &str, start: u64, end: u64, norm: &str) -> bool {
+/// Zero-allocation LM3 comparison of `raw[start..end]` against `norm[nstart..nend]`, folding
+/// ASCII case and skipping separators on both sides without slicing.
+pub(crate) fn eq_norm_span(raw: &str, start: u64, end: u64, norm: &str, nstart: u64, nend: u64) -> bool {
 let mut i: u64 = start;
-let mut j: u64 = 0;
-while i < end || j < norm.len() as u64 {
+let mut j: u64 = nstart;
+while i < end || j < nend {
 if i < end && ucd_sc_skip(raw.as_bytes()[i as usize]) {
 i = i + 1;
 continue;
 }
-if j < norm.len() as u64 && ucd_sc_skip(norm.as_bytes()[j as usize]) {
+if j < nend && ucd_sc_skip(norm.as_bytes()[j as usize]) {
 j = j + 1;
 continue;
 }
-if i >= end || j >= norm.len() as u64 {
+if i >= end || j >= nend {
 return false;
 }
 if ucd_sc_lower(raw.as_bytes()[i as usize]) != ucd_sc_lower(norm.as_bytes()[j as usize]) {
@@ -935,15 +935,21 @@ j = j + 1;
 true
 }
 
-/// Zero-allocation comparison of an already-normalized (lowercase, separator-free) `norm` against a
-/// canonical script name or ISO 15924 code.
-pub(crate) fn ucd_sc_eq_canon(norm: &str, canon: &str) -> bool {
-let mut j: u64 = 0;
+/// Zero-allocation comparison of `raw[start..end]` (under LM3 normalization) against a canonical
+/// (mixed-case) script name or ISO 15924 code, folding both sides.
+pub(crate) fn ucd_sc_eq_norm(raw: &str, start: u64, end: u64, norm: &str) -> bool {
+eq_norm_span(raw, start, end, norm, 0, norm.len() as u64)
+}
+
+/// Zero-allocation comparison of an already-normalized (lowercase, separator-free) `norm` against
+/// `canon[cstart..cend]`.
+pub(crate) fn eq_canon_span(norm: &str, canon: &str, cstart: u64, cend: u64) -> bool {
+let mut j: u64 = cstart;
 for i in 0..norm.len() as u64 {
-while j < canon.len() as u64 && ucd_sc_skip(canon.as_bytes()[j as usize]) {
+while j < cend && ucd_sc_skip(canon.as_bytes()[j as usize]) {
 j = j + 1;
 }
-if j >= canon.len() as u64 {
+if j >= cend {
 return false;
 }
 if norm.as_bytes()[i as usize] != ucd_sc_lower(canon.as_bytes()[j as usize]) {
@@ -951,10 +957,10 @@ return false;
 }
 j = j + 1;
 }
-while j < canon.len() as u64 && ucd_sc_skip(canon.as_bytes()[j as usize]) {
+while j < cend && ucd_sc_skip(canon.as_bytes()[j as usize]) {
 j = j + 1;
 }
-j == canon.len() as u64
+j == cend
 }
 
 /// Raw byte offset just past a loose UAX #44 `Is` property-name prefix (`\p{IsGreek}`,
@@ -1005,29 +1011,151 @@ return i;
 raw.len() as u64
 }
 
-/// `Script` table named by `raw[start..end]` (long name or ISO 15924 code, any case or spacing).
-pub(crate) fn ucd_sc_find_script(raw: &str, start: u64, end: u64) -> Option<Str> {
-for i in 0..UCD_SCRIPTS.len() as u64 {
+pub(crate) const SCRIPT_ROW_COUNT: u64 = 172;
+
+pub(crate) const BINARY_ALIAS_COUNT: u64 = 124;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PackedSpan {
+pub(crate) off: u16,
+pub(crate) len: u16,
+}
+
+/// Compile-time-packed view of [[UCD_SCRIPTS]] and [[UCD_BINARY_ALIASES]] replacing per-row
+/// 24-byte `str` headers with flat strings, `u16` offsets, and deduplicated `(off, len)` spans
+/// into one shared varint-table string (`<= 65,535` bytes).
+#[derive(Clone, Debug)]
+pub(crate) struct PackedPropIndex {
+pub(crate) script_longs: Str,
+pub(crate) script_long_offsets: [u16; 173],
+pub(crate) script_codes: Str,
+pub(crate) script_tables: [PackedSpan; 172],
+pub(crate) script_ext_tables: [PackedSpan; 172],
+pub(crate) binary_aliases: Str,
+pub(crate) binary_alias_offsets: [u16; 125],
+pub(crate) binary_tables: [PackedSpan; 124],
+pub(crate) tables: Str,
+}
+
+pub(crate) fn intern_prop_table(tables: &mut Str, seen: &mut Vec<PackedSpan>, value: &str) -> PackedSpan {
+let vlen: u64 = value.len() as u64;
+for i in 0u64..seen.len() as u64 {
+let sp: PackedSpan = seen[i as usize];
+if sp.len as u64 == vlen && rt::text::matches_at(tables, sp.off as u64, value) {
+return sp;
+}
+}
+let off: u64 = tables.len() as u64;
+tables.push_str(value);
+assert!(tables.len() <= 65_535);
+let sp = PackedSpan { off: off as u16, len: vlen as u16 };
+seen.push(sp);
+sp
+}
+
+pub(crate) fn pack_prop_index() -> PackedPropIndex {
+assert_eq!(UCD_SCRIPTS.len() as u64, SCRIPT_ROW_COUNT);
+assert_eq!(UCD_BINARY_ALIASES.len() as u64, BINARY_ALIAS_COUNT);
+let zero = PackedSpan { off: 0, len: 0 };
+let mut script_longs: Str = Str::new();
+let mut script_long_offsets: [u16; 173] = [0u16; 173];
+let mut script_codes: Str = Str::new();
+let mut script_tables: [PackedSpan; 172] = [zero; 172];
+let mut script_ext_tables: [PackedSpan; 172] = [zero; 172];
+let mut binary_aliases: Str = Str::new();
+let mut binary_alias_offsets: [u16; 125] = [0u16; 125];
+let mut binary_tables: [PackedSpan; 124] = [zero; 124];
+let mut tables: Str = Str::new();
+let mut seen: Vec<PackedSpan> = Vec::new();
+for i in 0u64..SCRIPT_ROW_COUNT {
 let row = &UCD_SCRIPTS[i as usize];
-if ucd_sc_eq_norm(raw, start, end, row.long) || ucd_sc_eq_norm(raw, start, end, row.code) {
-return Some(Str::from(&*row.table));
+script_longs.push_str(row.long);
+assert!(script_longs.len() <= 65_535);
+script_long_offsets[(i + 1) as usize] = script_longs.len() as u64 as u16;
+assert_eq!(row.code.len() as u64, 4);
+script_codes.push_str(row.code);
+script_tables[i as usize] = intern_prop_table(&mut tables, &mut seen, row.table);
+script_ext_tables[i as usize] = intern_prop_table(&mut tables, &mut seen, row.scx);
+}
+for i in 0u64..BINARY_ALIAS_COUNT {
+let entry = &UCD_BINARY_ALIASES[i as usize];
+binary_aliases.push_str(entry.alias);
+assert!(binary_aliases.len() <= 65_535);
+binary_alias_offsets[(i + 1) as usize] = binary_aliases.len() as u64 as u16;
+binary_tables[i as usize] = intern_prop_table(&mut tables, &mut seen, entry.table);
+}
+PackedPropIndex { script_longs, script_long_offsets, script_codes, script_tables, script_ext_tables, binary_aliases, binary_alias_offsets, binary_tables, tables }
+}
+
+pub(crate) static PACKED_PROPS: std::sync::LazyLock<PackedPropIndex> = std::sync::LazyLock::new(|| pack_prop_index());
+
+pub(crate) fn find_script_index(raw: &str, start: u64, end: u64) -> Option<u64> {
+for i in 0u64..SCRIPT_ROW_COUNT {
+let llo: u64 = PACKED_PROPS.script_long_offsets[i as usize] as u64;
+let lhi: u64 = PACKED_PROPS.script_long_offsets[(i + 1) as usize] as u64;
+let clo: u64 = i * 4;
+if eq_norm_span(raw, start, end, &PACKED_PROPS.script_longs, llo, lhi) || eq_norm_span(raw, start, end, &PACKED_PROPS.script_codes, clo, clo + 4) {
+return Some(i);
 }
 }
 None
 }
 
-pub(crate) fn ucd_sc_find_binary(raw: &str, start: u64, end: u64) -> Option<Str> {
-for i in 0..UCD_BINARY_ALIASES.len() as u64 {
-if ucd_sc_eq_norm(raw, start, end, UCD_BINARY_ALIASES[i as usize].alias) {
-return Some(Str::from(&*UCD_BINARY_ALIASES[i as usize].table));
+pub(crate) fn find_norm_script_index(norm_name: &str) -> Option<u64> {
+for i in 0u64..SCRIPT_ROW_COUNT {
+let llo: u64 = PACKED_PROPS.script_long_offsets[i as usize] as u64;
+let lhi: u64 = PACKED_PROPS.script_long_offsets[(i + 1) as usize] as u64;
+let clo: u64 = i * 4;
+if eq_canon_span(norm_name, &PACKED_PROPS.script_longs, llo, lhi) || eq_canon_span(norm_name, &PACKED_PROPS.script_codes, clo, clo + 4) {
+return Some(i);
+}
+}
+None
+}
+
+pub(crate) fn find_norm_binary_index(norm_name: &str) -> Option<u64> {
+for i in 0u64..BINARY_ALIAS_COUNT {
+let lo: u64 = PACKED_PROPS.binary_alias_offsets[i as usize] as u64;
+let hi: u64 = PACKED_PROPS.binary_alias_offsets[(i + 1) as usize] as u64;
+if norm_name.len() as u64 == hi - lo && rt::text::matches_at(&PACKED_PROPS.binary_aliases, lo, norm_name) {
+return Some(i);
+}
+}
+None
+}
+
+pub(crate) fn find_norm_prop_span(norm_name: &str) -> Option<PackedSpan> {
+if let Some(i) = find_norm_script_index(norm_name) {
+return Some(PACKED_PROPS.script_tables[i as usize]);
+}
+if let Some(i) = find_norm_binary_index(norm_name) {
+return Some(PACKED_PROPS.binary_tables[i as usize]);
+}
+None
+}
+
+/// `Script` table span named by `raw[start..end]` (long name or ISO 15924 code).
+pub(crate) fn ucd_sc_find_script(raw: &str, start: u64, end: u64) -> Option<PackedSpan> {
+match find_script_index(raw, start, end) {
+Some(i) => Some(PACKED_PROPS.script_tables[i as usize]),
+None => None,
+}
+}
+
+pub(crate) fn ucd_sc_find_binary(raw: &str, start: u64, end: u64) -> Option<PackedSpan> {
+for i in 0u64..BINARY_ALIAS_COUNT {
+let lo: u64 = PACKED_PROPS.binary_alias_offsets[i as usize] as u64;
+let hi: u64 = PACKED_PROPS.binary_alias_offsets[(i + 1) as usize] as u64;
+if eq_norm_span(raw, start, end, &PACKED_PROPS.binary_aliases, lo, hi) {
+return Some(PACKED_PROPS.binary_tables[i as usize]);
 }
 }
 None
 }
 
 /// Resolve a raw property name (with optional `sc=` / `Script=` or `sc:` / `Script:` prefix) to
-/// its encoded `const str` table without allocating. Prefixed queries match only `Script` values.
-pub(crate) fn ucd_sc_resolve(raw: &str) -> Option<Str> {
+/// its span in [[PROP_TABLES]] without allocating. Prefixed queries match only `Script` values.
+pub(crate) fn ucd_sc_resolve(raw: &str) -> Option<PackedSpan> {
 let sep: u64 = ucd_sc_sep(raw);
 if sep < raw.len() as u64 {
 if !ucd_sc_eq_norm(raw, 0, sep, "sc") && !ucd_sc_eq_norm(raw, 0, sep, "script") {
@@ -1036,19 +1164,25 @@ return None;
 return ucd_sc_find_script(raw, sep + 1, raw.len() as u64);
 }
 match ucd_sc_find_script(raw, 0, raw.len() as u64) {
-Some(value) => Some(value),
+Some(sp) => Some(sp),
 None => ucd_sc_find_binary(raw, 0, raw.len() as u64),
 }
 }
 
-/// Decode a delta-varint table into flat packed inclusive `[lo0, hi0, lo1, hi1, ...]` `u32` ranges.
-pub(crate) fn ucd_sc_decode_u32(s: &str) -> Vec<u32> {
+pub(crate) fn decode_prop_chars(sp: PackedSpan) -> Vec<Chars> {
+let lo: u64 = sp.off as u64;
+decode_ranges_span(&PACKED_PROPS.tables, lo, lo + sp.len as u64)
+}
+
+/// Decode a [[PROP_TABLES]] span into flat packed inclusive `[lo0, hi0, ...]` `u32` ranges.
+pub(crate) fn decode_prop_u32(sp: PackedSpan) -> Vec<u32> {
 let mut out: Vec<u32> = Vec::new();
-let mut at: u64 = 0;
+let mut at: u64 = sp.off as u64;
+let end: u64 = at.wrapping_add(sp.len as u64);
 let mut prev: u64 = 0;
-while at < s.len() as u64 {
-let gap: u64 = ucd_var_u(s, &mut at);
-let span: u64 = ucd_var_u(s, &mut at);
+while at < end {
+let gap: u64 = ucd_var_u(&PACKED_PROPS.tables, &mut at);
+let span: u64 = ucd_var_u(&PACKED_PROPS.tables, &mut at);
 let lo: u64 = prev.wrapping_add(gap);
 let hi: u64 = lo.wrapping_add(span);
 out.push(lo as u32);
@@ -1056,36 +1190,6 @@ out.push(hi as u32);
 prev = hi.wrapping_add(1);
 }
 out
-}
-
-/// 16-way checkpointed scalar membership check against an encoded delta-varint table `s`
-/// (same convention as `regex.ucd.is_word`). Zero-allocation and BIR-VM compatible.
-pub(crate) fn ucd_sc_contains_chk(s: &str, c: u32, chk_cp: [u32; 16], chk_off: [u16; 16]) -> bool {
-let mut k: u64 = 0;
-for j in 1u64..16 {
-if chk_cp[j as usize] <= c {
-k = j;
-} else {
-break;
-}
-}
-let target: u64 = c as u64;
-let mut prev: u64 = chk_cp[k as usize] as u64;
-let mut at: u64 = chk_off[k as usize] as u64;
-while at < s.len() as u64 {
-let gap: u64 = ucd_var_u(s, &mut at);
-let span: u64 = ucd_var_u(s, &mut at);
-let lo: u64 = prev.wrapping_add(gap);
-if target < lo {
-return false;
-}
-let hi: u64 = lo.wrapping_add(span);
-if target <= hi {
-return true;
-}
-prev = hi.wrapping_add(1);
-}
-false
 }
 
 /// 16-way checkpoint tables (pre-range `prev` codepoint and byte offset) for large GCB/InCB tables,
@@ -1106,40 +1210,17 @@ pub(crate) const UCD_INCB_EXTEND_CHK_CP: [u32; 16] = [0, 2094, 2674, 3145, 3552,
 
 pub(crate) const UCD_INCB_EXTEND_CHK_OFF: [u16; 16] = [0, 57, 109, 160, 209, 261, 317, 372, 435, 489, 554, 612, 661, 714, 767, 832];
 
-/// Zero-allocation scalar membership check against an encoded delta-varint table `s`.
-pub(crate) fn ucd_sc_contains(s: &str, c: u32) -> bool {
-let target: u64 = c as u64;
-let mut at: u64 = 0;
-let mut prev: u64 = 0;
-while at < s.len() as u64 {
-let gap: u64 = ucd_var_u(s, &mut at);
-let span: u64 = ucd_var_u(s, &mut at);
-let lo: u64 = prev.wrapping_add(gap);
-if target < lo {
-return false;
-}
-let hi: u64 = lo.wrapping_add(span);
-if target <= hi {
-return true;
-}
-prev = hi.wrapping_add(1);
-}
-false
-}
-
 /// Zero-allocation lookup of the 5-bit varint `const str` table for an already-normalized script
 /// or binary property name/alias (see `normalize_prop_name`). `const`/BIR-VM compatible.
 pub fn script_table(norm_name: &str) -> Option<Str> {
-for i in 0..UCD_SCRIPTS.len() as u64 {
-let row = &UCD_SCRIPTS[i as usize];
-if ucd_sc_eq_canon(norm_name, row.long) || ucd_sc_eq_canon(norm_name, row.code) {
-return Some(Str::from(&*row.table));
+// Return the static `cap == 0` handle directly so tables > 23 bytes stay zero-allocation;
+// slicing `PROP_TABLES` as an owned `str` copies in `std.rt.str_slice_v2`. Every other
+// `regex.ucd` entry point (and `Matcher.compile`) reads `PackedSpan` and drops both arrays.
+if let Some(i) = find_norm_script_index(norm_name) {
+return Some(Str::lit(UCD_SCRIPTS[i as usize].table));
 }
-}
-for i in 0..UCD_BINARY_ALIASES.len() as u64 {
-if norm_name == UCD_BINARY_ALIASES[i as usize].alias {
-return Some(Str::from(&*UCD_BINARY_ALIASES[i as usize].table));
-}
+if let Some(i) = find_norm_binary_index(norm_name) {
+return Some(Str::lit(UCD_BINARY_ALIASES[i as usize].table));
 }
 None
 }
@@ -1150,8 +1231,8 @@ None
 /// Returns owned `buf<u32>` because the ranges are decoded at runtime into a fresh buffer;
 /// call `script_table` or `in_script` for zero-allocation lookup.
 pub fn script_ranges(norm_name: &str) -> Option<Vec<u32>> {
-match script_table(norm_name) {
-Some(value) => Some(ucd_sc_decode_u32(&value)),
+match find_norm_prop_span(norm_name) {
+Some(sp) => Some(decode_prop_u32(sp)),
 None => None,
 }
 }
@@ -1159,8 +1240,8 @@ None => None,
 /// Half-open `[lo, hi)` `regex.Chars` ranges for an already-normalized script or binary property
 /// name/alias, matching `general_ranges`/`word_ranges`/`digit_ranges`/`space_ranges`.
 pub fn script_chars(norm_name: &str) -> Option<Vec<Chars>> {
-match script_table(norm_name) {
-Some(value) => Some(ucd_decode_ranges(&value)),
+match find_norm_prop_span(norm_name) {
+Some(sp) => Some(decode_prop_chars(sp)),
 None => None,
 }
 }
@@ -1170,7 +1251,7 @@ None => None,
 /// Prefixed queries resolve only `Script` values (e.g. `sc=ASCII` returns `None`).
 pub fn lookup_script(raw_name: &str) -> Option<Vec<u32>> {
 match ucd_sc_resolve(raw_name) {
-Some(value) => Some(ucd_sc_decode_u32(&value)),
+Some(sp) => Some(decode_prop_u32(sp)),
 None => None,
 }
 }
@@ -1179,7 +1260,7 @@ None => None,
 /// `Script=` prefix), ready for `regex_parse` character-set wiring.
 pub fn lookup_script_chars(raw_name: &str) -> Option<Vec<Chars>> {
 match ucd_sc_resolve(raw_name) {
-Some(value) => Some(ucd_decode_ranges(&value)),
+Some(sp) => Some(decode_prop_chars(sp)),
 None => None,
 }
 }
@@ -1190,21 +1271,18 @@ pub fn has_script(raw_name: &str) -> bool {
 matches!(ucd_sc_resolve(raw_name), Some(_))
 }
 
-/// `Script_Extensions` table named by `raw[start..end]` (long name or ISO 15924 code).
-pub(crate) fn ucd_sc_find_scx(raw: &str, start: u64, end: u64) -> Option<Str> {
-for i in 0..UCD_SCRIPTS.len() as u64 {
-let row = &UCD_SCRIPTS[i as usize];
-if ucd_sc_eq_norm(raw, start, end, row.long) || ucd_sc_eq_norm(raw, start, end, row.code) {
-return Some(Str::from(&*row.scx));
+/// `Script_Extensions` table span named by `raw[start..end]` (long name or ISO 15924 code).
+pub(crate) fn ucd_sc_find_scx(raw: &str, start: u64, end: u64) -> Option<PackedSpan> {
+match find_script_index(raw, start, end) {
+Some(i) => Some(PACKED_PROPS.script_ext_tables[i as usize]),
+None => None,
 }
-}
-None
 }
 
-/// Resolve a raw property name to its `Script_Extensions` table: a bare script name or an
+/// Resolve a raw property name to its `Script_Extensions` span: a bare script name or an
 /// explicit `scx=` / `Script_Extensions=` prefix. `sc=` / `Script=` and binary properties
 /// deliberately return `None` so the caller keeps the plain `Script` set.
-pub(crate) fn ucd_scx_resolve(raw: &str) -> Option<Str> {
+pub(crate) fn ucd_scx_resolve(raw: &str) -> Option<PackedSpan> {
 let sep: u64 = ucd_sc_sep(raw);
 if sep < raw.len() as u64 {
 if !ucd_sc_eq_norm(raw, 0, sep, "scx") && !ucd_sc_eq_norm(raw, 0, sep, "scriptextensions") {
@@ -1219,7 +1297,7 @@ ucd_sc_find_scx(raw, 0, raw.len() as u64)
 /// `scx=` / `Script_Extensions=`), ready for `regex_parse`'s PCRE2 script handling.
 pub fn lookup_script_ext_chars(raw_name: &str) -> Option<Vec<Chars>> {
 match ucd_scx_resolve(raw_name) {
-Some(value) => Some(ucd_decode_ranges(&value)),
+Some(sp) => Some(decode_prop_chars(sp)),
 None => None,
 }
 }
@@ -1242,7 +1320,7 @@ if !ucd_sc_eq_norm(raw_name, 0, sep, "scx") && !ucd_sc_eq_norm(raw_name, 0, sep,
 return None;
 }
 match ucd_sc_find_scx(raw_name, sep + 1, raw_name.len() as u64) {
-Some(value) => Some(ucd_decode_ranges(&value)),
+Some(sp) => Some(decode_prop_chars(sp)),
 None => None,
 }
 }
@@ -1257,28 +1335,31 @@ pub(crate) const UCD_AGE: &str = "0vF00330Z000730050060H30260A70D80y200430160o10
 
 /// The pinned versions in `UCD_AGE` id order, as both spellings `regex-syntax` accepts: the UCD
 /// long value (`"3.0"`) and its short alias (`"V3_0"`, which LM3 folding turns into `"v30"`).
+/// Under LM3 (`eq_norm_span`), `.` and a leading `v` stay significant, so `3.0`, `V3_0` and `v30`
+/// name 3.0 while `30`, `11`, `v3.0`, `3v0` and `1.2.0` name nothing.
 pub(crate) const UCD_AGE_ALIASES: [&str; 54] = ["1.1", "v11", "2.0", "v20", "2.1", "v21", "3.0", "v30", "3.1", "v31", "3.2", "v32", "4.0", "v40", "4.1", "v41", "5.0", "v50", "5.1", "v51", "5.2", "v52", "6.0", "v60", "6.1", "v61", "6.2", "v62", "6.3", "v63", "7.0", "v70", "8.0", "v80", "9.0", "v90", "10.0", "v100", "11.0", "v110", "12.0", "v120", "12.1", "v121", "13.0", "v130", "14.0", "v140", "15.0", "v150", "15.1", "v151", "16.0", "v160"];
 
-/// Whether `raw[start..end]` spells `alias` under UAX #44 LM3 loose matching: ASCII case folds,
-/// and `_`, `-` and space drop, while `.` and a leading `v` stay significant. So `3.0`, `V3_0`
-/// and `v30` name 3.0, while `30`, `11`, `v3.0`, `3v0` and `1.2.0` name nothing (`rg` rejects
-/// those too).
-pub(crate) fn ucd_age_eq(raw: &str, start: u64, end: u64, alias: &str) -> bool {
-let mut i: u64 = start;
-let mut j: u64 = 0;
-while i < end {
-let b: u8 = raw.as_bytes()[i as usize];
-i = i + 1;
-if ucd_sc_skip(b) {
-continue;
+pub(crate) const AGE_ALIAS_COUNT: u64 = 54;
+
+#[derive(Clone, Debug)]
+pub(crate) struct PackedAgeAliases {
+pub(crate) data: Str,
+pub(crate) offsets: [u16; 55],
 }
-if j >= alias.len() as u64 || ucd_sc_lower(b) != alias.as_bytes()[j as usize] {
-return false;
+
+pub(crate) fn pack_age_aliases() -> PackedAgeAliases {
+assert_eq!(UCD_AGE_ALIASES.len() as u64, AGE_ALIAS_COUNT);
+let mut data: Str = Str::new();
+let mut offsets: [u16; 55] = [0u16; 55];
+for i in 0u64..AGE_ALIAS_COUNT {
+data.push_str(UCD_AGE_ALIASES[i as usize]);
+assert!(data.len() <= 65_535);
+offsets[(i + 1) as usize] = data.len() as u64 as u16;
 }
-j = j + 1;
+PackedAgeAliases { data, offsets }
 }
-j == alias.len() as u64
-}
+
+pub(crate) static PACKED_AGE_ALIASES: std::sync::LazyLock<PackedAgeAliases> = std::sync::LazyLock::new(|| pack_age_aliases());
 
 /// Half-open `[lo, hi)` ranges of every scalar assigned in `\p{Age=raw_name}`'s version or an
 /// earlier one, or `None` when `raw_name` is not an `age=` query naming a pinned version.
@@ -1291,8 +1372,10 @@ if !ucd_sc_eq_norm(raw_name, 0, sep, "age") {
 return None;
 }
 let mut want: u64 = 0;
-for i in 0..UCD_AGE_ALIASES.len() as u64 {
-if ucd_age_eq(raw_name, sep + 1, raw_name.len() as u64, UCD_AGE_ALIASES[i as usize]) {
+for i in 0u64..AGE_ALIAS_COUNT {
+let lo: u64 = PACKED_AGE_ALIASES.offsets[i as usize] as u64;
+let hi: u64 = PACKED_AGE_ALIASES.offsets[(i + 1) as usize] as u64;
+if eq_norm_span(raw_name, sep + 1, raw_name.len() as u64, &PACKED_AGE_ALIASES.data, lo, hi) {
 want = (i / 2) + 1;
 break;
 }
@@ -1329,7 +1412,10 @@ Some(out)
 /// `raw_name` is unknown or `c` is a surrogate / past `0x10FFFF`). Pure and zero-allocation.
 pub fn in_script(raw_name: &str, c: u32) -> bool {
 match ucd_sc_resolve(raw_name) {
-Some(value) => ucd_sc_contains(&value, c),
+Some(sp) => {
+let lo: u64 = sp.off as u64;
+contains_span(&PACKED_PROPS.tables, c, lo, lo + sp.len as u64, 0)
+},
 None => false,
 }
 }
@@ -1387,19 +1473,19 @@ return if ((c - 0xAC00) % 28) == 0 {
 13
 };
 }
-if ucd_sc_contains_chk(UCD_GCB_EXTEND, c, UCD_GCB_EXTEND_CHK_CP, UCD_GCB_EXTEND_CHK_OFF) {
+if contains_checkpointed(UCD_GCB_EXTEND, c, UCD_GCB_EXTEND_CHK_CP, UCD_GCB_EXTEND_CHK_OFF) {
 return 6;
 }
-if ucd_sc_contains_chk(UCD_GCB_SPACINGMARK, c, UCD_GCB_SPACINGMARK_CHK_CP, UCD_GCB_SPACINGMARK_CHK_OFF) {
+if contains_checkpointed(UCD_GCB_SPACINGMARK, c, UCD_GCB_SPACINGMARK_CHK_CP, UCD_GCB_SPACINGMARK_CHK_OFF) {
 return 7;
 }
-if ucd_sc_contains(UCD_GCB_CONTROL, c) {
+if contains_from(UCD_GCB_CONTROL, c, 0, 0) {
 return 3;
 }
-if ucd_sc_contains(UCD_GCB_PREPEND, c) {
+if contains_from(UCD_GCB_PREPEND, c, 0, 0) {
 return 8;
 }
-if ucd_sc_contains_chk(UCD_BP_EXTENDED_PICTOGRAPHIC, c, UCD_BP_EXTENDED_PICTOGRAPHIC_CHK_CP, UCD_BP_EXTENDED_PICTOGRAPHIC_CHK_OFF) {
+if contains_checkpointed(UCD_BP_EXTENDED_PICTOGRAPHIC, c, UCD_BP_EXTENDED_PICTOGRAPHIC_CHK_CP, UCD_BP_EXTENDED_PICTOGRAPHIC_CHK_OFF) {
 return 14;
 }
 0
@@ -1430,13 +1516,13 @@ pub fn incb_kind(c: u32) -> u8 {
 if c < 0x300 {
 return 0;
 }
-if ucd_sc_contains(UCD_INCB_CONSONANT, c) {
+if contains_from(UCD_INCB_CONSONANT, c, 0, 0) {
 return 1;
 }
-if ucd_sc_contains(UCD_INCB_LINKER, c) {
+if contains_from(UCD_INCB_LINKER, c, 0, 0) {
 return 2;
 }
-if ucd_sc_contains_chk(UCD_INCB_EXTEND, c, UCD_INCB_EXTEND_CHK_CP, UCD_INCB_EXTEND_CHK_OFF) {
+if contains_checkpointed(UCD_INCB_EXTEND, c, UCD_INCB_EXTEND_CHK_CP, UCD_INCB_EXTEND_CHK_OFF) {
 return 3;
 }
 0

@@ -903,7 +903,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "a 3.14159 c\na 3.14 c\n"
+      "text": "a 3.14 c\na 3.14 c\n"
     },
     "stderr": {
       "text": ""
@@ -1891,7 +1891,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "2\na b\n"
+      "text": "2.9\na b\n"
     },
     "stderr": {
       "text": ""

@@ -186,7 +186,7 @@ pub(crate) line: u64,
 /// A pass starts at a byte and line in this buffer. Only stepped scans use the
 /// cached block; stream errors are relative to the absolute base offset. Eager scans
 /// advance `start_line`; lazy errors translate their relative lines from `origin`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct ScanPlan {
 pub(crate) start_at: u64,
 pub(crate) start_line: u64,
@@ -305,7 +305,7 @@ at
 }
 
 #[inline]
-pub(crate) fn flush_buf<P: Pending, S: FieldSink>(p: &mut P, sink: &mut S, data: &[u8], o: Options, unesc: Unescape, scratch: &mut [u8], overflow: &mut Bytes) {
+pub(crate) fn flush_buf<P: Pending, S: FieldSink>(p: &mut P, sink: &mut S, data: &[u8], o: Options, unesc: Unescape, scratch: &mut [u8], overflow: &mut Vec<u8>) {
 let n = Pending::len(p);
 if n == 0 {
 return;

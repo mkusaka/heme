@@ -410,8 +410,8 @@ pub(crate) fn js_bounded_runs(d: &mut Differ, saved: &mut Vec<JsFallback>, revis
                 },
                 dict: Dictionary {
                     slots: Vec::new(),
-                    items: Vec::new(),
                     small: Vec::new(),
+                    items: Vec::new(),
                     active_cap: 0,
                 },
                 classes: ClassScratch {

@@ -8,8 +8,7 @@ use crate::*;
 /// - `NoZwj`: grapheme-cluster width without collapsing across ZWJ (U+200D).
 /// - `UnicodeWide`: widens a multi-scalar cluster carrying a nonzero-width follower to at least 2
 ///   cells (Ghostty >= 1.3, libghostty), except Fitzpatrick skin-tone modifiers (`U+1F3FB..=U+1F3FF`)
-///   and Devanagari RA (`U+0930`) after a virama/linker (which leave a width-1 base at 1), plus
-///   Hangul jungseong filler (`U+1160`) after a leading jamo.
+///   and Devanagari RA (`U+0930`) after a virama/linker (which leave a width-1 base at 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WidthMethod {
 Wcwidth,
@@ -51,6 +50,13 @@ pub(crate) fn is_fitzpatrick(c: u32) -> bool {
 c >= 0x1F3FB && c <= 0x1F3FF
 }
 
+/// Thai SARA AM (U+0E33) and Lao VOWEL SIGN AM (U+0EB3): the two gc=Lo scalars with
+/// Grapheme_Cluster_Break=SpacingMark. Both decompose (NFKD) to a combining mark plus a
+/// spacing vowel, so terminals advance a joined width-1 cluster to 2 cells.
+pub(crate) fn is_spacing_vowel_am(c: u32) -> bool {
+c == 0x0E33 || c == 0x0EB3
+}
+
 /// Whether `codepoint` is a control, line/paragraph separator, bidirectional formatter, or
 /// invisible format scalar that should be filtered from untrusted single-line labels and URL
 /// previews.
@@ -64,21 +70,28 @@ pub fn is_hidden_or_control(codepoint: u32) -> bool {
 codepoint <= 0x1F || codepoint == 0x7F || (codepoint >= 0x80 && codepoint <= 0x9F) || codepoint == 0x00AD || codepoint == 0x061C || codepoint == 0x180E || (codepoint >= 0x200B && codepoint <= 0x200F) || codepoint == 0x2028 || codepoint == 0x2029 || (codepoint >= 0x202A && codepoint <= 0x202E) || (codepoint >= 0x2060 && codepoint <= 0x2064) || bidi_is_isolate_formatter(codepoint) || (codepoint >= 0x206A && codepoint <= 0x206F) || codepoint == 0xFEFF || (codepoint >= 0xFFF9 && codepoint <= 0xFFFB) || (codepoint >= 0xE0000 && codepoint <= 0xE007F)
 }
 
-/// Standalone code-point width for terminal layout, preserving Hangul conjoining jamo fillers
-/// (`U+115F` and `U+1160`) as width 2/1 and lone regional indicators (`U+1F1E6..=U+1F1FF`)
-/// as width 1 per OpenTUI's width map.
+/// Non-conjoining Hangul fillers (`U+3164` and `U+FFA0`, `Default_Ignorable_Code_Point`), which
+/// `std.text.char_width` scores as 2 and 1. Conjoining jamo fillers delegate to
+/// `std.text.char_width` (`U+115F` is 2, medial `U+1160` is 0).
+pub(crate) fn is_hangul_filler(c: u32) -> bool {
+c == 0x3164 || c == 0xFFA0
+}
+
+/// Standalone code-point width for terminal layout, treating non-conjoining Hangul fillers
+/// (`U+3164` and `U+FFA0`) as width 0 and lone regional indicators (`U+1F1E6..=U+1F1FF`)
+/// as width 1. All other non-ASCII scalars delegate to `std.text.char_width`, including
+/// `U+115F` (width 2) and medial/trailing Hangul jamo `U+1160..=U+11FF` (width 0).
 pub fn scalar_width(c: u32) -> u64 {
 if c >= 32 && c < 127 {
 return 1;
 }
-if c == 0x1160 || (c >= 0x1F1E6 && c <= 0x1F1FF) {
+if is_hangul_filler(c) {
+return 0;
+}
+if c >= 0x1F1E6 && c <= 0x1F1FF {
 return 1;
 }
 rt::text::char_width(rt::text::Char(c))
-}
-
-pub(crate) fn is_hangul_lead(c: u32) -> bool {
-(c >= 0x1100 && c <= 0x115F) || (c >= 0xA960 && c <= 0xA97C)
 }
 
 pub(crate) fn cluster_width_joined(s: &str, at: u64, end_raw: u64, is_wide_mode: bool) -> u64 {
@@ -99,18 +112,20 @@ return w0;
 let mut w: u64 = w0;
 let mut has_w: bool = w0 > 0;
 let mut is_ri0: bool = c0 >= 0x1F1E6 && c0 <= 0x1F1FF;
-let is_hangul_l: bool = is_hangul_lead(c0);
 let mut has_linker: bool = is_conjunct_linker(c0);
 let mut has_dev_linker: bool = is_devanagari_virama(c0);
 let mut should_widen: bool = false;
 // Stop strictly at `end` (zero-alloc) so excluded trailing bytes never leak into `base_w`.
-// Skip `base_w` when starting on a regional indicator: stdlib scores a lone RI as 2, whereas
-// `scalar_width` scores it as 1; flag pairs and VS16 widen directly in the loop below.
-let base_w: u64 = if is_wide_mode || is_ri0 {
-0
-} else {
-rt::text::cluster_bounded(s, at, end).width
-};
+// Skip `base_w` when starting on a regional indicator or a non-conjoining Hangul filler:
+// stdlib scores a lone RI as 2 and U+3164/U+FFA0 as 2/1, whereas `scalar_width` scores them
+// as 1 and 0; flag pairs and VS16 widen directly in the loop below.
+let mut base_end: u64 = at;
+let mut base_w: u64 = 0;
+if !is_wide_mode && !is_ri0 && !is_hangul_filler(c0) {
+let base = rt::text::cluster_bounded(s, at, end);
+base_end = base.end;
+base_w = base.width;
+}
 let mut i: u64 = at + d0.len;
 while i < end {
 let d: Decoded = rt::text::decode_char_bounded(s, i, end);
@@ -118,8 +133,13 @@ if d.len == 0 {
 break;
 }
 let c: u32 = d.c;
+// `std.text.cluster_bounded` widens `Prepend` + `U+3164` to 2; drop `base_w` only when
+// the filler sits inside that first cluster so a trailing filler after a ZWJ emoji keeps 2.
+if i < base_end && is_hangul_filler(c) {
+base_w = 0;
+}
 let cw: u64 = scalar_width(c);
-if is_wide_mode && cw > 0 && !is_fitzpatrick(c) && !(has_linker && c == 0x0930) && !(is_hangul_l && c == 0x1160) {
+if is_wide_mode && cw > 0 && !is_fitzpatrick(c) && !(has_linker && c == 0x0930) {
 should_widen = true;
 }
 if c == 0x200D {} else if c == 0xFE0F {
@@ -142,6 +162,19 @@ w = 2;
 }
 has_w = true;
 is_ri0 = false;
+} else if is_spacing_vowel_am(c) {
+w = if has_w {
+if w < 2 {
+2
+} else {
+w
+}
+} else {
+cw
+};
+has_w = true;
+has_linker = false;
+has_dev_linker = false;
 } else if !has_w && cw > 0 {
 w = cw;
 has_w = true;
@@ -536,6 +569,15 @@ write!(f, "LineBreak {{ end: {}, next: {}, cols: {} }}", self.end, self.next, se
 /// - Spaces that end the text stay on its last line when they fit and are dropped when not.
 ///   Spaces that start a line are kept, as many as fit; if the immediately following word alone
 ///   fits within `max_cols`, it starts on the next line instead of being split mid-word.
+/// - A zero-width space (`U+200B`) after visible content provides a break opportunity and is
+///   omitted at the break (kept when the line fits), including trailing `U+200B` and standalone
+///   space runs after an overflowing space run or an oversized cluster at column 0. Adjacent CJK
+///   ideographs (including Extension J) and kana may break between clusters (and at CJK/non-CJK
+///   boundaries, or after `U+3000` kept on the ending line), honoring Unicode 18.0.0 UAX #14
+///   non-break pairs around CJK (closing/nonstarter/infix/hyphen/break-after/inseparable/postfix,
+///   opening/break-before/prefix, glue/word-joiner/ZWJ, LB19/LB19a quotes, and LB9/LB10
+///   transparent combining/format scalars) when an earlier break exists. Lines without CJK or
+///   `U+200B` keep their space-only break positions.
 /// - A word wider than the line breaks after its last grapheme cluster that fits (UAX #29), and
 ///   a cluster wider than the line takes a line to itself (dropping any immediately following run
 ///   of standalone spaces so no spurious blank/space line is emitted).
@@ -557,40 +599,405 @@ b == b'\n' || (b == b'\r' && i + 1 < limit && s.as_bytes()[(i + 1) as usize] == 
 }
 }
 
+/// Advances past alternating standalone ASCII spaces and standalone `U+200B` (ZWSP) clusters.
+/// `U+200B` has UAX #29 class `Control`, so it never joins a following scalar.
+pub(crate) fn break_delims_end(s: &str, from: u64, limit: u64) -> u64 {
+let mut i = spaces_end(s, from, limit);
+while limit - i >= 3 && s.as_bytes()[i as usize] == 0xE2 && s.as_bytes()[(i + 1) as usize] == 0x80 && s.as_bytes()[(i + 2) as usize] == 0x8B {
+i = spaces_end(s, i + 3, limit);
+}
+i
+}
+
+/// Coarse Unicode 18.0.0 UAX #14 class for `wrap_break_inner` and `word_fits_alone`.
+/// `Lazy` defers classifying non-CJK, non-ZWSP clusters ending at the cursor until a later
+/// `Cjk`, `CjkOpen`, or `Transparent` cluster inspects them via `resolve_prev`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WrapClass {
+Other,
+NoBreakBefore,
+NoBreakAfter,
+Glue,
+Transparent,
+Space,
+Zwsp,
+Lazy,
+CjkOpen,
+Cjk,
+CjkClose,
+}
+
+/// ASCII UAX #14 tags (0=Other, 1=NoBreakBefore, 2=NoBreakAfter, 3=Glue, 4=Transparent).
+/// Entry `0x20` is `1` (LB7) and is only reached for non-standalone space plus extender clusters.
+pub(crate) const LINE_BREAK_ASCII: [u8; 128] = [4, 4, 4, 4, 4, 4, 4, 4, 4, 1, 1, 1, 1, 1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 1, 1, 3, 0, 2, 1, 0, 3, 2, 1, 0, 2, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 0, 4];
+
+/// `U+3000..=U+303F` `OP` bitmask and `U+3000..=U+30FF` `U+3000`/`CL`/`NS`/`CJ` bitmasks.
+pub(crate) const CJK_BLOCK_OPEN: u64 = 0x0000_0000_2551_5500;
+
+pub(crate) const CJK_BLOCK_CLOSE: [u64; 4] = [0x1800_0000_DAA2_AA27, 0x0000_0008_0000_02AA, 0x0000_02AB_7860_40A8, 0x7860_40A8_0000_0008];
+
+/// Sorted Unicode 18.0.0 `LineBreak.txt` ranges for `U+0080..=U+10FFFF` outside `U+3000..=U+30FF`,
+/// `U+31F0..=U+31FF`, and `U+FF00..=U+FFEF`, packed as `(lo << 11) | ((hi - lo) << 3) | tag`.
+/// Tags `1..=4` match `LINE_BREAK_ASCII` (`4` holds only standalone `CM` and `SA` `Mn`/`Mc` outside
+/// UAX #29 `Extend`/`SpacingMark`; extenders are handled by `is_cm_extender`); `5` and `6`
+/// alternate `NoBreakAfter`/`NoBreakBefore` on even or odd code points respectively.
+pub(crate) const LINE_BREAK_RANGES: [u32; 295] = [0x00040024, 0x00042801, 0x000430CC, 0x00050003, 0x0005080E, 0x00051812, 0x00055803, 0x00056801, 0x0005800E, 0x0005A002, 0x0005B801, 0x0005D803, 0x0005F802, 0x00164002, 0x00166002, 0x0016F802, 0x001AE033, 0x001BF001, 0x001C3801, 0x002C4809, 0x002C7802, 0x002DF001, 0x002E3001, 0x00304821, 0x0030D801, 0x0030E004, 0x0030E811, 0x00335001, 0x0036A001, 0x003FC009, 0x003FF00A, 0x004B2009, 0x004F9009, 0x004FC801, 0x004FD802, 0x00578802, 0x005FC802, 0x0063B802, 0x00642002, 0x006BC801, 0x0071F802, 0x0072D009, 0x0078081A, 0x0078300A, 0x00784003, 0x0078480A, 0x00785801, 0x00786003, 0x00786821, 0x00789003, 0x0078A001, 0x0079A001, 0x0079D01D, 0x007BF801, 0x007C2801, 0x007DF009, 0x007E800A, 0x007E900E, 0x007EC80B, 0x0081580C, 0x0081C004, 0x00825009, 0x00831014, 0x00833834, 0x00841804, 0x0084382C, 0x00847804, 0x0084D014, 0x009B0801, 0x00A00001, 0x00B40001, 0x00B4D80E, 0x00B75811, 0x00B9A809, 0x00BEA011, 0x00BEC001, 0x00BED00E, 0x00C01019, 0x00C03002, 0x00C04009, 0x00C07003, 0x00CA2009, 0x00D30804, 0x00D3180C, 0x00D75803, 0x00DA7009, 0x00DAD009, 0x00DAE819, 0x00DBE811, 0x00E1D821, 0x00E3F009, 0x00EE6803, 0x00EFE003, 0x00FFE802, 0x01000031, 0x01003803, 0x01004011, 0x01006803, 0x0100700C, 0x01008001, 0x01008803, 0x01009009, 0x0100C00B, 0x0100D002, 0x0100D813, 0x0100F002, 0x0100F803, 0x01012029, 0x01015024, 0x01017803, 0x01018039, 0x0101C80B, 0x0101E009, 0x0102200E, 0x01023019, 0x0102B029, 0x0102E811, 0x01030003, 0x0103304C, 0x0103E80E, 0x01046816, 0x01050032, 0x01053801, 0x0105406A, 0x0105B001, 0x0105B81A, 0x0105D801, 0x0105E00A, 0x0105F016, 0x01060872, 0x01081801, 0x01084801, 0x0108B002, 0x0110900A, 0x01177801, 0x0118401D, 0x0119480E, 0x013AD82B, 0x013B1009, 0x013B406D, 0x013E280E, 0x013F304D, 0x01400001, 0x014C18AE, 0x014EC01D, 0x014FE00D, 0x0167C819, 0x0167F009, 0x016B8001, 0x0170006B, 0x01707039, 0x0170B815, 0x0170E00B, 0x0171000B, 0x01711035, 0x01714829, 0x01718009, 0x01719809, 0x0171E011, 0x01720009, 0x01721002, 0x01721839, 0x01726001, 0x01727009, 0x01729809, 0x0172A836, 0x0172E009, 0x01730009, 0x0173100D, 0x0500A801, 0x0527F009, 0x05306811, 0x05379821, 0x0541C001, 0x0543A00A, 0x0543B009, 0x05467009, 0x0547E002, 0x05497009, 0x054E3811, 0x054E7801, 0x05520011, 0x05522039, 0x0552E811, 0x0553D804, 0x0553E804, 0x05578009, 0x055F5801, 0x07E9F00E, 0x07EFE001, 0x07F08031, 0x07F0B802, 0x07F0C009, 0x07F10003, 0x07F11003, 0x07F12003, 0x07F1300B, 0x07F14803, 0x07F15803, 0x07F1680B, 0x07F1A87E, 0x07F2380E, 0x07F28011, 0x07F2A019, 0x07F2C82E, 0x07F3480E, 0x07F7F803, 0x07FFC814, 0x08080011, 0x081CF801, 0x081E8001, 0x0842B801, 0x0848F801, 0x08528039, 0x08578031, 0x0859C831, 0x086B7001, 0x08756801, 0x08768001, 0x08823809, 0x0883F803, 0x0885F019, 0x088A0019, 0x088BA802, 0x088E2809, 0x088E4001, 0x088ED802, 0x088EE811, 0x0891C009, 0x0891D809, 0x08954801, 0x0899E801, 0x089AE801, 0x08A25819, 0x08A2D009, 0x08AE0802, 0x08AE1019, 0x08AE4871, 0x08B20809, 0x08B30062, 0x08B9000C, 0x08B9E011, 0x08CA2011, 0x08CF1002, 0x08D1F802, 0x08D20819, 0x08D22802, 0x08D4D011, 0x08D4F012, 0x08D50809, 0x08D8004A, 0x08E20821, 0x08E3800D, 0x08F79001, 0x08F7B809, 0x08FA1809, 0x08FEE819, 0x08FFF801, 0x09238021, 0x0992C012, 0x0992D811, 0x09941001, 0x0994301D, 0x099BC802, 0x099BD009, 0x09A17802, 0x09A18033, 0x09A1B80E, 0x09A1C813, 0x09A1E01D, 0x0A2E700D, 0x0B537009, 0x0B57A801, 0x0B59B811, 0x0B5A2001, 0x0B6B7009, 0x0B74B809, 0x0B7F0019, 0x0B7F2003, 0x0B7F9009, 0x0D899001, 0x0D8A8011, 0x0D8AA801, 0x0D8B2021, 0x0DE4F801, 0x0DE5001C, 0x0E8B983C, 0x0ED43819, 0x0F17F802, 0x0F4AF00A, 0x0F656001, 0x0F658001, 0x0FB3B013, 0x0FB3C811, 0x70000804];
+
+#[inline]
+pub(crate) fn wrap_tag_class(tag: u32) -> WrapClass {
+if tag == 1 {
+WrapClass::NoBreakBefore
+} else if tag == 2 {
+WrapClass::NoBreakAfter
+} else if tag == 3 {
+WrapClass::Glue
+} else if tag == 4 {
+WrapClass::Transparent
+} else {
+WrapClass::Other
+}
+}
+
+#[inline]
+pub(crate) fn classify_cjk_block(c: u32) -> WrapClass {
+let off = (c - 0x3000) as u64;
+if ((CJK_BLOCK_CLOSE[(off >> 6) as usize] >> (off & 63)) & 1) != 0 {
+return WrapClass::CjkClose;
+}
+if (c >= 0x3041 && c <= 0x3096) || (c >= 0x30A1 && c <= 0x30FA) || c == 0x3007 || c == 0x309F || c == 0x30FF {
+return WrapClass::Cjk;
+}
+if off < 64 && ((CJK_BLOCK_OPEN >> off) & 1) != 0 {
+return WrapClass::CjkOpen;
+}
+if c == 0x3035 {
+WrapClass::Transparent
+} else {
+WrapClass::Other
+}
+}
+
+pub(crate) fn classify_fullwidth(c: u32) -> WrapClass {
+if c == 0xFF08 || c == 0xFF3B || c == 0xFF5B || c == 0xFF5F || c == 0xFF62 {
+return WrapClass::CjkOpen;
+}
+if c == 0xFF01 || c == 0xFF09 || c == 0xFF0C || c == 0xFF0E || c == 0xFF1A || c == 0xFF1B || c == 0xFF1F || c == 0xFF3D || c == 0xFF5D || c == 0xFF60 || c == 0xFF61 || (c >= 0xFF63 && c <= 0xFF65) {
+return WrapClass::CjkClose;
+}
+if c == 0xFF05 || c == 0xFFE0 || (c >= 0xFF67 && c <= 0xFF70) || c == 0xFF9E || c == 0xFF9F {
+return WrapClass::NoBreakBefore;
+}
+if c == 0xFF04 || c == 0xFFE1 || c == 0xFFE5 || c == 0xFFE6 {
+return WrapClass::NoBreakAfter;
+}
+if c == 0xFF02 || c == 0xFF07 {
+WrapClass::Glue
+} else {
+WrapClass::Other
+}
+}
+
+pub(crate) fn lookup_line_break_range(c: u32) -> WrapClass {
+let mut lo: u64 = 0;
+let mut hi: u64 = LINE_BREAK_RANGES.len() as u64;
+while lo < hi {
+let mid = lo + ((hi - lo) >> 1);
+let entry = LINE_BREAK_RANGES[mid as usize];
+let start = entry >> 11;
+if c < start {
+hi = mid;
+} else if c > start + ((entry >> 3) & 0xFF) {
+lo = mid + 1;
+} else {
+let tag = entry & 7;
+if tag == 5 {
+return if (c & 1) == 0 {
+WrapClass::NoBreakAfter
+} else {
+WrapClass::NoBreakBefore
+};
+}
+if tag == 6 {
+return if (c & 1) == 1 {
+WrapClass::NoBreakAfter
+} else {
+WrapClass::NoBreakBefore
+};
+}
+return wrap_tag_class(tag);
+}
+}
+WrapClass::Other
+}
+
+/// Returns `Transparent` only for standalone `CM` (never UAX #29 `Extend`/`SpacingMark`).
+#[inline]
+pub(crate) fn classify_wrap_scalar(c: u32) -> WrapClass {
+if c >= 0x4E00 && c <= 0x9FFF {
+return WrapClass::Cjk;
+}
+if c < 0x80 {
+return wrap_tag_class(LINE_BREAK_ASCII[c as u64 as usize] as u32);
+}
+if c >= 0x3000 && c <= 0x30FF {
+return classify_cjk_block(c);
+}
+if c == 0x200B {
+return WrapClass::Zwsp;
+}
+if c >= 0xFF00 && c <= 0xFFEF {
+return classify_fullwidth(c);
+}
+if (c >= 0x3400 && c <= 0x4DBF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0x20000 && c <= 0x2FA1F) || (c >= 0x30000 && c <= 0x3347F) {
+return WrapClass::Cjk;
+}
+if c >= 0x31F0 && c <= 0x31FF {
+return WrapClass::CjkClose;
+}
+lookup_line_break_range(c)
+}
+
+/// Whether `s[at..at+len]` (scalar `c >= 0x80`, absent from `LINE_BREAK_RANGES`) is a UAX #29
+/// `Extend`/`SpacingMark` resolving to UAX #14 `CM` (excluding `SA` `Lo`, `VI`, `VF`, `EM`).
+pub(crate) fn is_cm_extender(s: &str, at: u64, len: u64, c: u32) -> bool {
+if len == 0 || len > 4 || is_fitzpatrick(c) || c == 0x0E33 || c == 0x0EB3 || c == 0x1B44 || c == 0x1BF2 || c == 0x1BF3 || c == 0xA9C0 || c == 0x11046 || c == 0x1134D || c == 0x113D0 || c == 0x1193E || c == 0x11F42 {
+return false;
+}
+let mut probe: [u8; 5] = [b'a', 0, 0, 0, 0];
+for k in 0..len {
+probe[(k + 1) as usize] = s.as_bytes()[(at + k) as usize];
+}
+rt::text::next_grapheme_bytes(&probe[..(len + 1) as usize], 0) > 1
+}
+
+/// Unicode 18.0.0 `lb=QU` with `gc=Pi` (initial) or `gc=Pf` (final), for LB19/LB19a around CJK.
+pub(crate) fn is_quote_pi(c: u32) -> bool {
+c == 0x00AB || c == 0x2018 || c == 0x201B || c == 0x201C || c == 0x201F || c == 0x2039 || c == 0x2E02 || c == 0x2E04 || c == 0x2E09 || c == 0x2E0C || c == 0x2E1C || c == 0x2E20
+}
+
+pub(crate) fn is_quote_pf(c: u32) -> bool {
+c == 0x00BB || c == 0x2019 || c == 0x201D || c == 0x203A || c == 0x2E03 || c == 0x2E05 || c == 0x2E0A || c == 0x2E0D || c == 0x2E1D || c == 0x2E21
+}
+
+/// Conservative lead-byte check for a `U+0000..=U+1FFF` `Prepend` cluster holding a 3-byte CJK
+/// scalar (`U+0600..=U+0605`, `U+06DD`, `U+070F`, `U+0890..=U+0891`, `U+08E2`, `U+0D4E`).
+#[inline]
+pub(crate) fn may_start_bmp_prepend(s: &str, at: u64, cl_end: u64, b: u8) -> bool {
+cl_end - at >= 5 && (b == 0xD8 || b == 0xDB || b == 0xDC || (b == 0xE0 && (s.as_bytes()[(at + 1) as usize] == 0xA2 || s.as_bytes()[(at + 1) as usize] == 0xA3 || s.as_bytes()[(at + 1) as usize] == 0xB5)))
+}
+
+#[inline]
+pub(crate) fn decode_first_scalar(s: &str, at: u64, cl_end: u64, b: u8) -> (u32, u64) {
+if b < 0x80 {
+return (b as u32, 1);
+}
+if cl_end - at >= 3 && b >= 0xE1 && b <= 0xEF && b != 0xED {
+let b1 = s.as_bytes()[(at + 1) as usize];
+let b2 = s.as_bytes()[(at + 2) as usize];
+if ui_is_utf8_cont(b1) && ui_is_utf8_cont(b2) {
+let c = (((b & 0x0F) as u32) << 12) | (((b1 & 0x3F) as u32) << 6) | (b2 & 0x3F) as u32;
+return (c, 3);
+}
+}
+let d = rt::text::decode_char_bounded(s, at, cl_end);
+let c: u32 = d.c;
+(c, d.len)
+}
+
+#[inline]
+pub(crate) fn triggers_after(c: WrapClass) -> bool {
+matches!(c, WrapClass::Cjk | WrapClass::CjkClose)
+}
+
+#[inline]
+pub(crate) fn keeps_transparent(c: WrapClass) -> bool {
+matches!(c, WrapClass::Cjk | WrapClass::CjkClose | WrapClass::CjkOpen | WrapClass::NoBreakAfter | WrapClass::NoBreakBefore | WrapClass::Glue)
+}
+
+/// Resolves a deferred `WrapClass.Lazy` run ending at `at` within `s[floor..at]`. Stops on any
+/// eagerly processed standalone `CM` (`c < 0x1000`, `c >= 0x2000`, or width 0), which can only be
+/// reached when its resolved state was `Other`, keeping the backward walk strictly linear.
+pub(crate) fn resolve_prev(s: &str, floor: u64, at: u64) -> WrapClass {
+let mut q = at;
+while q > floor {
+let last = s.as_bytes()[(q - 1) as usize];
+if last < 0x80 {
+if last == b' ' {
+return WrapClass::Other;
+}
+let k = wrap_tag_class(LINE_BREAK_ASCII[last as u64 as usize] as u32);
+return if matches!(k, WrapClass::Transparent) {
+WrapClass::Other
+} else {
+k
+};
+}
+let mut p = q - 1;
+while p > floor && q - p < 4 && ui_is_utf8_cont(s.as_bytes()[p as usize]) {
+p -= 1;
+}
+let d = rt::text::decode_char_bounded(s, p, q);
+if p + d.len < q || d.c == 0x200B {
+return WrapClass::Other;
+}
+let c: u32 = d.c;
+let k = classify_wrap_scalar(c);
+if matches!(k, WrapClass::Transparent) {
+if c < 0x1000 || c >= 0x2000 || scalar_width(c) == 0 {
+return WrapClass::Other;
+}
+} else if !(matches!(k, WrapClass::Other) && is_cm_extender(s, p, q - p, c)) {
+return k;
+}
+q = p;
+}
+WrapClass::Other
+}
+
+#[inline]
+pub(crate) fn can_break_cjk(prev: WrapClass, curr: WrapClass) -> bool {
+(triggers_after(prev) && matches!(curr, WrapClass::Cjk | WrapClass::CjkOpen | WrapClass::Other | WrapClass::NoBreakAfter)) || (matches!(prev, WrapClass::Other | WrapClass::NoBreakBefore) && matches!(curr, WrapClass::Cjk | WrapClass::CjkOpen))
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WrapStep {
+pub(crate) head: WrapClass,
+pub(crate) next: WrapClass,
+pub(crate) break_here: bool,
+}
+
+pub(crate) fn step_wrap_cluster_slow(s: &str, floor: u64, at: u64, cl_end: u64, limit: u64, stop_at_nl: bool, c0: u32, len0: u64, prev: WrapClass) -> WrapStep {
+let mut head = classify_wrap_scalar(c0);
+if matches!(head, WrapClass::Zwsp) && cl_end - at != 3 {
+head = WrapClass::Other;
+}
+let single = len0 == 0 || at + len0 >= cl_end;
+if matches!(head, WrapClass::Other) && c0 >= 0x80 && keeps_transparent(prev) && is_cm_extender(s, at, len0, c0) {
+head = WrapClass::Transparent;
+} else if matches!(head, WrapClass::Glue) && single && triggers_after(prev) {
+// LB19/LB19a: every Cjk/CjkOpen/CjkClose scalar has East_Asian_Width in {F, W, H}.
+if is_quote_pf(c0) {
+head = WrapClass::NoBreakBefore;
+} else if is_quote_pi(c0) && !at_wrap_end(s, cl_end, limit, stop_at_nl) {
+let nc = rt::text::decode_char_bounded(s, cl_end, limit).c;
+if matches!(classify_wrap_scalar(nc), WrapClass::Cjk | WrapClass::CjkOpen | WrapClass::CjkClose) {
+head = WrapClass::NoBreakAfter;
+}
+}
+}
+let eff_prev = if matches!(prev, WrapClass::Lazy) && matches!(head, WrapClass::Cjk | WrapClass::CjkOpen | WrapClass::Transparent) {
+resolve_prev(s, floor, at)
+} else {
+prev
+};
+let break_here = !matches!(head, WrapClass::Zwsp) && can_break_cjk(eff_prev, head);
+let mut next: WrapClass = if matches!(head, WrapClass::Transparent) {
+if matches!(eff_prev, WrapClass::Space | WrapClass::Zwsp) {
+WrapClass::Other
+} else {
+eff_prev
+}
+} else {
+head
+};
+if !single {
+let mut q = at + len0;
+while q < cl_end {
+let d = rt::text::decode_char_bounded(s, q, cl_end);
+if d.len == 0 {
+break;
+}
+let k = classify_wrap_scalar(d.c);
+let is_ext = matches!(k, WrapClass::Other) && d.c >= 0x80 && keeps_transparent(next) && is_cm_extender(s, q, d.len, d.c);
+if !is_ext && !matches!(k, WrapClass::Transparent) {
+next = k;
+}
+q += d.len;
+}
+}
+WrapStep { head, next, break_here }
+}
+
+/// Classifies `s[at..cl_end]` (first scalar `c0` of `len0` bytes) after `prev`, returning its
+/// leading class, the LB9/LB10-adjusted class to carry forward, and whether a CJK break opens at
+/// `at`. Fast-paths single-scalar Han and `U+3000..=U+30FF` clusters inline.
+#[inline]
+pub(crate) fn step_wrap_cluster(s: &str, floor: u64, at: u64, cl_end: u64, limit: u64, stop_at_nl: bool, c0: u32, len0: u64, prev: WrapClass) -> WrapStep {
+if at + len0 >= cl_end && ((c0 >= 0x4E00 && c0 <= 0x9FFF) || (c0 >= 0x3000 && c0 <= 0x30FF)) {
+let head = if c0 >= 0x4E00 {
+WrapClass::Cjk
+} else {
+classify_cjk_block(c0)
+};
+if matches!(head, WrapClass::Cjk | WrapClass::CjkClose | WrapClass::CjkOpen) {
+let ep = if matches!(prev, WrapClass::Lazy) && !matches!(head, WrapClass::CjkClose) {
+resolve_prev(s, floor, at)
+} else {
+prev
+};
+return WrapStep { head, next: head, break_here: can_break_cjk(ep, head) };
+}
+}
+step_wrap_cluster_slow(s, floor, at, cl_end, limit, stop_at_nl, c0, len0, prev)
+}
+
+#[inline]
+pub(crate) fn wrap_cluster_width(s: &str, at: u64, cl_end: u64, cl_w: u64, fast: u64, b: u8, c0: u32, len0: u64, method: WidthMethod) -> u64 {
+if fast != 0 || (cl_end - at == 1 && b >= b' ' && b < 127) {
+return 1;
+}
+if len0 == 0 || at + len0 >= cl_end {
+return if c0 >= 0x2000 && c0 <= 0xFFEF && !is_hangul_filler(c0) {
+cl_w
+} else {
+scalar_width(c0)
+};
+}
+cluster_width_with(s, at, cl_end, method)
+}
+
 /// Whether the remainder of the non-space word at `from` (with `start_w <= max_cols` cells already
-/// counted) fits within `max_cols` cells, stopping at the first standalone ASCII space, wrap end,
-/// or width overflow.
-pub(crate) fn word_fits_alone(s: &str, from: u64, limit: u64, start_w: u64, max_cols: u64, method: WidthMethod, stop_at_nl: bool) -> bool {
+/// counted, ending on non-`Lazy` `start_cls`) fits within `max_cols` cells, stopping at the first
+/// standalone ASCII space, `U+200B`, CJK break boundary, wrap end, or width overflow.
+pub(crate) fn word_fits_alone(s: &str, from: u64, limit: u64, start_w: u64, start_cls: WrapClass, max_cols: u64, method: WidthMethod, stop_at_nl: bool) -> bool {
 let mut p: u64 = from;
 let mut w: u64 = start_w;
+let mut prev_cls = start_cls;
 while !at_wrap_end(s, p, limit, stop_at_nl) {
 let b: u8 = s.as_bytes()[p as usize];
 if b == b' ' && is_standalone_space(s, p, limit) {
 return true;
 }
 let fast: u64 = ui_plain_nonspace_len(s, p, limit, b);
-if fast != 0 {
+if fast != 0 && !triggers_after(prev_cls) {
 if 1 > max_cols - w {
 return false;
 }
 w += 1;
 p += fast;
+prev_cls = WrapClass::Lazy;
 continue;
 }
-let cl_end: u64 = rt::text::cluster_bounded(s, p, limit).end;
-if cl_end <= p {
+let cl = if fast != 0 {
+Cluster { end: p + fast, width: 1 }
+} else {
+rt::text::cluster_bounded(s, p, limit)
+};
+if cl.end <= p {
 return true;
 }
-let cw: u64 = if cl_end - p == 1 && b >= b' ' && b < 127 {
-1
-} else {
-cluster_width_with(s, p, cl_end, method)
-};
+let (c0, len0) = decode_first_scalar(s, p, cl.end, b);
+let step = step_wrap_cluster(s, from, p, cl.end, limit, stop_at_nl, c0, len0, prev_cls);
+if matches!(step.head, WrapClass::Zwsp) || step.break_here {
+return true;
+}
+let cw = wrap_cluster_width(s, p, cl.end, cl.width, fast, b, c0, len0, method);
 if cw > max_cols - w {
 return false;
 }
 w += cw;
-p = cl_end;
+p = cl.end;
+prev_cls = step.next;
 }
 true
 }
@@ -609,7 +1016,7 @@ let next: u64 = rt::text::cluster_bounded(s, start, limit).end;
 return LineBreak { end: start, next, cols: 0 };
 }
 {
-let (mut i, mut col, mut has_break, mut break_end, mut break_next, mut break_col, mut indent_break): (u64, u64, bool, u64, u64, u64, bool) = (start, 0, false, start, start, 0, false);
+let (mut i, mut col, mut has_break, mut break_end, mut break_next, mut break_col, mut indent_break, mut prev_cls): (u64, u64, bool, u64, u64, u64, bool, WrapClass) = (start, 0, false, start, start, 0, false, WrapClass::Space);
 loop {
 if at_wrap_end(s, i, limit, stop_at_nl) {
 break LineBreak { end: i, next: i, cols: col };
@@ -620,52 +1027,108 @@ spaces_end_capped(s, i, limit, max_cols)
 spaces_end(s, i, limit)
 };
 let fits: bool = (sp_end - i) <= max_cols - col;
+let end_before = if matches!(prev_cls, WrapClass::Zwsp) && has_break {
+break_end
+} else {
+i
+};
+let col_before = if matches!(prev_cls, WrapClass::Zwsp) && has_break {
+break_col
+} else {
+col
+};
 if fits && at_wrap_end(s, sp_end, limit, stop_at_nl) {
+let next_col = col + (sp_end - i);
 {
-(i, col) = (sp_end, col + (sp_end - i));
+(i, col, prev_cls) = (sp_end, next_col, WrapClass::Space);
 continue;
 };
 } else if fits && col == 0 {
 let sp_w: u64 = sp_end - i;
 {
-(i, col, has_break, break_end, break_next, break_col, indent_break) = (sp_end, sp_w, true, sp_end, sp_end, sp_w, true);
+(i, col, has_break, break_end, break_next, break_col, indent_break, prev_cls) = (sp_end, sp_w, true, sp_end, sp_end, sp_w, true, WrapClass::Space);
 continue;
 };
 } else if fits {
+let next_col = col + (sp_end - i);
 {
-(i, col, has_break, break_end, break_next, break_col, indent_break) = (sp_end, col + (sp_end - i), true, i, sp_end, col, false);
+(i, col, has_break, break_end, break_next, break_col, indent_break, prev_cls) = (sp_end, next_col, true, end_before, sp_end, col_before, false, WrapClass::Space);
 continue;
 };
 } else if col > 0 {
-break LineBreak { end: i, next: sp_end, cols: col };
+let next = break_delims_end(s, sp_end, limit);
+break LineBreak { end: end_before, next, cols: col_before };
 } else {
 break LineBreak { end: i + max_cols, next: i + max_cols, cols: max_cols };
 }
 } else {
 let b: u8 = s.as_bytes()[i as usize];
 let fast: u64 = ui_plain_nonspace_len(s, i, limit, b);
-let cl_end: u64 = if fast != 0 {
-i + fast
-} else {
-rt::text::cluster_bounded(s, i, limit).end
-};
-let cw: u64 = if fast != 0 || (cl_end - i == 1 && b >= b' ' && b < 127) {
-1
-} else {
-cluster_width_with(s, i, cl_end, method)
-};
-if cw <= max_cols - col {
+if fast != 0 && !triggers_after(prev_cls) && col < max_cols {
 {
-(i, col) = (cl_end, col + cw);
+(i, col, prev_cls) = (i + fast, col + 1, WrapClass::Lazy);
 continue;
 };
-} else if has_break && !indent_break {
-break LineBreak { end: break_end, next: break_next, cols: break_col };
-} else if has_break && cw <= max_cols - (col - break_col) && word_fits_alone(s, cl_end, limit, (col - break_col) + cw, max_cols, method, stop_at_nl) {
-break LineBreak { end: break_end, next: break_next, cols: break_col };
+}
+let cl = if fast != 0 {
+Cluster { end: i + fast, width: 1 }
+} else {
+rt::text::cluster_bounded(s, i, limit)
+};
+// Skip classification for width > 0 clusters below U+2000 (the only width-1 Control
+// below U+2000 is U+00AD, class NoBreakBefore, which matches Other as prev_cls).
+if fast == 0 && b < 0xE2 && matches!(prev_cls, WrapClass::Other | WrapClass::Space | WrapClass::Zwsp | WrapClass::Lazy) && !may_start_bmp_prepend(s, i, cl.end, b) {
+let lcw = if cl.end - i == 1 && b >= b' ' && b < 127 {
+1
+} else {
+cluster_width_with(s, i, cl.end, method)
+};
+if lcw > 0 && lcw <= max_cols - col {
+{
+(i, col, prev_cls) = (cl.end, col + lcw, WrapClass::Lazy);
+continue;
+};
+}
+}
+let (c0, len0) = decode_first_scalar(s, i, cl.end, b);
+let cw = wrap_cluster_width(s, i, cl.end, cl.width, fast, b, c0, len0, method);
+let step = step_wrap_cluster(s, start, i, cl.end, limit, stop_at_nl, c0, len0, prev_cls);
+let mut hb = has_break;
+let mut be = break_end;
+let mut bn = break_next;
+let mut bc = break_col;
+let mut ib = indent_break;
+if matches!(step.head, WrapClass::Zwsp) {
+if col > 0 {
+if !matches!(prev_cls, WrapClass::Zwsp | WrapClass::Space) || !hb {
+be = i;
+bc = col;
+ib = false;
+}
+bn = cl.end;
+hb = true;
+}
+} else if col > 0 && step.break_here {
+hb = true;
+be = i;
+bn = i;
+bc = col;
+ib = false;
+}
+if cw <= max_cols - col {
+{
+(i, col, has_break, break_end, break_next, break_col, indent_break, prev_cls) = (cl.end, col + cw, hb, be, bn, bc, ib, step.next);
+continue;
+};
+} else if hb && !ib {
+break LineBreak { end: be, next: bn, cols: bc };
+} else if hb && cw <= max_cols - (col - bc) && word_fits_alone(s, cl.end, limit, (col - bc) + cw, step.next, max_cols, method, stop_at_nl) {
+break LineBreak { end: be, next: bn, cols: bc };
 } else if col == 0 {
-let next: u64 = spaces_end(s, cl_end, limit);
-break LineBreak { end: cl_end, next, cols: cw };
+let next: u64 = break_delims_end(s, cl.end, limit);
+break LineBreak { end: cl.end, next, cols: cw };
+} else if hb && i == bn {
+break LineBreak { end: be, next: bn, cols: bc };
 } else {
 break LineBreak { end: i, next: i, cols: col };
 }

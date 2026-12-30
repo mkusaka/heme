@@ -1,4 +1,4 @@
-//! `pkg/deflate/deflate.blood`.
+//! `pkg/deflate/deflate/lib.blood`.
 use super::*;
 
 pub const DEFAULT_MAX_OUT: u64 = 67_108_864;
@@ -75,11 +75,35 @@ pub struct Inflated {
     pub consumed: u64,
 }
 
-#[derive(Clone, Copy, Debug)]
+/// LSB-first bit reader state shared by `deflate` and `gzip`.
+/// `at` is the byte cursor in the current input slice; `buffer` holds `count` prefetched bits
+/// so streaming callers can resume across chunk boundaries or save and restore `Bits`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bits {
     pub at: u64,
     pub buffer: u64,
     pub count: u64,
+}
+rt::shown_piece!(Bits);
+impl std::fmt::Display for Bits {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Bits {{ at: {}, buffer: {}, count: {} }}",
+            self.at, self.buffer, self.count
+        )
+    }
+}
+
+impl Bits {
+    /// Returns a zeroed bit reader at byte offset 0 with no prefetched bits.
+    pub fn empty() -> Bits {
+        Bits {
+            at: 0,
+            buffer: 0,
+            count: 0,
+        }
+    }
 }
 
 /// Decode at most `options.max_out` bytes of a raw RFC 1951 stream onto the end of `out`, reusing

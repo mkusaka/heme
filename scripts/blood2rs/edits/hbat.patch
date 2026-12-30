@@ -1,3 +1,100 @@
+--- a/detect.rs
++++ b/detect.rs
+@@ -327,10 +327,10 @@
+ return Vec::new();
+ }
+-let bd: BlobDiff = git.diff.diff_blobs(old_bytes, work_bytes, 0u64);
+-if bd.is_binary {
++if heme_diff_lib::is_binary(old_bytes) || heme_diff_lib::is_binary(work_bytes) {
+ return Vec::new();
+ }
+ let mut changes: Vec<ChangeKind> = Vec::new();
+-for h in bd.hunks.iter() {
++let edits = heme_diff_lib::diff_lines(old_bytes, work_bytes);
++for h in heme_diff_lib::group_hunks(&edits, 0) {
+ let span: HunkSpan = HunkSpan { old_count: h.a_count, new_start: h.b_start, new_count: h.b_count };
+ if !apply_hunk_span(span, &mut changes) {
+@@ -341,5 +341,5 @@
+ }
+ 
+-pub(crate) fn compute_git_changes_inner(path: &str) -> Result<Vec<ChangeKind>, rt::OneOf2<Error, IoError>> {
++pub(crate) fn compute_git_changes_inner(path: &str) -> Result<Vec<ChangeKind>, rt::OneOf2<GitReadError, IoError>> {
+ let flavor: PathFlavor = rt::path::host_flavor();
+ if path.is_empty() || rt::path::is_sep_in(flavor, path.as_bytes()[path.len() - 1]) {
+@@ -357,5 +357,9 @@
+ "."
+ };
+-let (repo, ix) = git.index.open_with(check_dir, git.index.Options.with_oids())?;
++let (repo, ix) = heme_git::gitindex::open_with(check_dir, heme_git::gitindex::Options::with_oids())
++.map_err(|e| match e {
++rt::OneOf2::A(_) => rt::OneOf2::A(GitReadError::Index),
++rt::OneOf2::B(io) => rt::OneOf2::B(io),
++})?;
+ if repo.bare {
+ return Ok(Vec::new());
+@@ -366,5 +370,5 @@
+ rt::text(&[&repo.prefix, &name])
+ };
+-let Some(pos) = ix.find(rel) else {
++let Some(pos) = ix.find(rel.as_bytes()) else {
+ return Ok(Vec::new());
+ };
+@@ -378,19 +382,10 @@
+ return Ok(Vec::new());
+ }
+-let index_mtime_s: i64 = match 'try_13: {
+-Ok((match rt::sys::fs::stat(repo.index_path()) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }).modified.ns / 1_000_000_000)
+-} { Ok(v) => v, Err(IoError { .. }) => 0, };
+-let Some(fd) = git.diff.check_worktree_entry(repo, ix, pos, index_mtime_s)? else {
+-return Ok(Vec::new());
+-};
+-if matches!(fd.kind, Deleted | TypeChanged) {
+-return Ok(Vec::new());
+-}
+-// Modified Git LFS entries report `new_oid: .None`; skip diffing raw content against a pointer.
+-let Some(new_oid) = &fd.new_oid else {
+-return Ok(Vec::new());
+-};
+-// Mode-only changes (including clean LFS entries) have no line-level diff.
+-if let Some(old_oid) = &fd.old_oid && old_oid == new_oid {
++let index_mtime_s = rt::sys::fs::stat(&repo.index_path()).map_or(0, |s| s.modified.ns / 1_000_000_000);
++let st_s = st.modified.ns / 1_000_000_000;
++if !entry.intent_to_add() && st.modified.ns >= 0 && st.len == entry.size as u64
++    && (st.mode as u32 & 0o100) == (entry.mode & 0o100)
++    && st_s == entry.mtime_s as i64 && st_s < index_mtime_s
++    && heme_git::gitindex::index_stat_matches(&ix, pos, st) {
+ return Ok(Vec::new());
+ }
+@@ -402,8 +397,6 @@
+ return Ok(Vec::new());
+ };
+-let mut store: Store = git.object.Store.open(repo)?;
+-store.max_object_bytes = GIT_DIFF_LIMIT;
+-let data: Vec<u8> = store.read_blob(oid)?;
+-if data.len() as u64 > GIT_DIFF_LIMIT {
++let data = git_blob::read(&repo, oid).map_err(rt::OneOf2::A)?;
++if git_blob::is_lfs(&repo, &rel, &data) {
+ return Ok(Vec::new());
+ }
+@@ -412,8 +405,8 @@
+ let old_bytes = &old[..];
+ let work_raw = &work[..];
+-let use_norm: bool = !entry.intent_to_add() && !is_binary_chunk(old_bytes) && !is_binary_chunk(work_raw) && rt::bytes::find_byte(old_bytes, 0, old_bytes.len() as u64, b'\r') == old_bytes.len() as u64 && diff.contains_crlf(work_raw) && !has_bare_cr(work_raw);
++let use_norm: bool = !entry.intent_to_add() && !is_binary_chunk(old_bytes) && !is_binary_chunk(work_raw) && rt::bytes::find_byte(old_bytes, 0, old_bytes.len() as u64, b'\r') == old_bytes.len() as u64 && heme_diff_lib::contains_crlf(work_raw) && !has_bare_cr(work_raw);
+ if use_norm {
+-let norm = diff.lf_view(work_raw);
+-return Ok(diff_gutter(old_bytes, norm.view_of(), false));
++let norm = heme_diff_lib::lf_view(work_raw);
++return Ok(diff_gutter(old_bytes, &norm, false));
+ }
+ Ok(diff_gutter(old_bytes, work_raw, entry.intent_to_add()))
+@@ -432,5 +425,5 @@
+ /// `GIT_DIFF_LIMIT` yields an empty list.
+ pub fn compute_git_changes(path: &str) -> Vec<ChangeKind> {
+-match compute_git_changes_inner(path) { Ok(v) => v, Err(rt::OneOf2::B(IoError { .. })) => Vec::new(), Err(_ | _ | _ | rt::OneOf2::A(Error::Truncated) | _ | _ | _ | _ | _ | _ | _) => Vec::new(), Err(_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | rt::OneOf2::A(Error::ChecksumMismatch) | _ | _ | _ | _ | _ | _ | _ | _) => Vec::new(), }
++compute_git_changes_inner(path).unwrap_or_default()
+ }
+ 
 --- a/io_pager.rs
 +++ b/io_pager.rs
 @@ -246,4 +246,5 @@
@@ -6,65 +103,65 @@
 +
  #[derive(Clone, Copy, Debug)]
  pub(crate) enum SigchldGuard {
-@@ -258,5 +259,6 @@
+@@ -257,5 +258,6 @@
+ return false;
  }
- loop {
--match rt::host::sys::proc_sys::darwin_sigaction(sig, act, old) {
-+// SAFETY: `act` is what `sigchld_install` made with the handler of raw.rs, or what an earlier call answered.
-+match unsafe { rt::host::sys::proc_sys::darwin_sigaction(sig, act, old) } {
- Ok(_) => return true,
- Err(Errno { code }) if code == libc::EINTR => {},
-@@ -271,5 +273,6 @@
+-retry_eintr::<i32>(|| rt::host::sys::proc_sys::darwin_sigaction(sig, act, old)).is_ok()
++// SAFETY: `act` holds the handler from raw.rs or the action returned by an earlier call.
++retry_eintr::<i32>(|| unsafe { rt::host::sys::proc_sys::darwin_sigaction(sig, act, old) }).is_ok()
  }
- loop {
--match rt::host::sys::proc_sys::linux_sigaction(sig, act, old) {
-+// SAFETY: `act` is what `sigchld_install` made with the handler of raw.rs, or what an earlier call answered.
-+match unsafe { rt::host::sys::proc_sys::linux_sigaction(sig, act, old) } {
- Ok(_) => return true,
- Err(Errno { code }) if code == libc::EINTR => {},
-@@ -284,5 +287,5 @@
+ 
+@@ -264,5 +266,6 @@
+ return false;
+ }
+-retry_eintr::<i32>(|| rt::host::sys::proc_sys::linux_sigaction(sig, act, old)).is_ok()
++// SAFETY: `act` holds the handler from raw.rs or the action returned by an earlier call.
++retry_eintr::<i32>(|| unsafe { rt::host::sys::proc_sys::linux_sigaction(sig, act, old) }).is_ok()
+ }
+ 
+@@ -272,5 +275,5 @@
  set.words[0] = bit;
  let mut old: SigSet = SigSet { words: [0u64; 16] };
 -if crate::raw::pager_sig_sym::sigmask(rt::os::SIG_UNBLOCK, set, &mut old) != 0 {
 +if crate::raw::pager_sig_sym::sigmask(rt::os::SIG_UNBLOCK, &set, &mut old) != 0 {
  return None;
  }
-@@ -297,5 +300,5 @@
+@@ -285,5 +288,5 @@
  set.words[0] = 1u64 << (rt::os::SIGCHLD - 1) as u64;
  let mut ignored: SigSet = SigSet { words: [0u64; 16] };
 -let _ = crate::raw::pager_sig_sym::sigmask(rt::sys::SIG_BLOCK, set, &mut ignored);
 +let _ = crate::raw::pager_sig_sym::sigmask(rt::sys::SIG_BLOCK, &set, &mut ignored);
  }
  
-@@ -339,5 +342,5 @@
+@@ -327,5 +330,5 @@
  pub(crate) fn sigchld_install() -> SigchldGuard {
  if cfg!(target_os = "macos") {
 -let addr: u64 = rt::CFn::raw(crate::raw::pager_sig_sym::on_sigchld());
 +let addr: u64 = crate::raw::pager_sig_sym::on_sigchld();
  let act: DarwinSigaction = DarwinSigaction { handler: addr, mask: 0, flags: 0 };
  let mut saved: DarwinSigaction = DarwinSigaction { handler: 0, mask: 0, flags: 0 };
-@@ -352,5 +355,5 @@
+@@ -340,5 +343,5 @@
  return SigchldGuard::Darwin { saved, was_blocked };
  } else if cfg!(target_os = "linux") {
 -let addr: u64 = rt::CFn::raw(crate::raw::pager_sig_sym::on_sigchld());
 +let addr: u64 = crate::raw::pager_sig_sym::on_sigchld();
  let act: LinuxSigaction = LinuxSigaction { handler: addr, mask: [0u64; 16], flags: 0, pad: 0, restorer: 0 };
  let mut saved: LinuxSigaction = LinuxSigaction { handler: 0, mask: [0u64; 16], flags: 0, pad: 0, restorer: 0 };
-@@ -553,5 +556,5 @@
+@@ -527,5 +530,5 @@
  let packed: u64 = ((wake.read as u64) << 32u64) | pid as u64;
  let mut tid: u64 = 0;
 -if crate::raw::pager_sig_sym::create(&mut tid, None, crate::raw::pager_sig_sym::pager_watch(), packed) != 0 {
 +if crate::raw::pager_sig_sym::create(&mut tid, packed) != 0 {
  close_raw_fd(errp.write);
  close_raw_fd(errp.read);
-@@ -571,5 +574,5 @@
+@@ -545,5 +548,5 @@
  let _ = write_all_pipe(wake_wr, &stop_byte);
  close_raw_fd(wake_wr);
 -let _ = crate::raw::pager_sig_sym::join(tid, None);
 +let _ = crate::raw::pager_sig_sym::join(tid);
  close_raw_fd(wake_rd);
  close_raw_fd(err_wr);
-@@ -631,6 +634,5 @@
+@@ -604,6 +607,5 @@
  /// while it writes and can put it back afterwards.
  pub(crate) fn sink_take_pager(held: &mut Option<PipeChild>) -> Option<PipeChild> {
 -let out: Option<PipeChild> = sink_moved_pager(held.clone());
@@ -72,13 +169,13 @@
 +let out: Option<PipeChild> = sink_moved_pager(held.take());
  out
  }
-@@ -638,5 +640,5 @@
+@@ -611,5 +613,5 @@
  /// Replaces `held` with `Some(child)`, consuming any previous linear value first.
  pub(crate) fn sink_put_pager(held: &mut Option<PipeChild>, child: PipeChild) {
 -let old: Option<PipeChild> = sink_moved_pager(held.clone());
 +let old: Option<PipeChild> = sink_moved_pager(held.take());
- match old {
- Some(c) => c.abort(),
+ if let Some(c) = old {
+ c.abort();
 --- a/tests/detect_git.rs
 +++ b/tests/detect_git.rs
 @@ -9,4 +9,5 @@
@@ -87,7 +184,7 @@
 +
  
  pub fn test_setenv(name: &str, value: &str) -> bool {
-@@ -283,5 +284,6 @@
+@@ -165,5 +166,6 @@
  let root: Str = rt::TempDir::path(td);
  let (star, sibling) = setup_staged_fixture(&root, &host_path)?;
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -95,17 +192,70 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(15);
-@@ -318,5 +320,6 @@
+@@ -323,5 +325,5 @@
+ }
+ Ok(0)
+-} { Ok(v) => v, Err(rt::OneOf3::B(IoError { .. })) => 4, Err(rt::OneOf3::C(Nonzero { .. })) => 5, Err(_ | _ | _ | rt::OneOf3::A(Error::Truncated) | _ | _ | _ | _ | _ | _ | _) => 7, Err(_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | rt::OneOf3::A(Error::ChecksumMismatch) | _ | _ | _ | _ | _ | _ | _ | _) => 8, }
++} { Ok(v) => v, Err(rt::OneOf3::B(IoError { .. })) => 4, Err(rt::OneOf3::C(Nonzero { .. })) => 5, Err(rt::OneOf3::A(GitReadError::Index)) => 7, Err(rt::OneOf3::A(_)) => 8, }
+ }
+ 
+@@ -343,5 +345,6 @@
+ let td = &mut *td_scope;
  let root: Str = rt::TempDir::path(td);
- let (star, sibling) = setup_staged_fixture(&root, &host_path)?;
 -let pid: i32 = rt::host::test::trap_child::fork()?;
-+// SAFETY: the other thread of this process, that of the harness, only waits, so it holds no lock the child needs.
++// SAFETY: the harness thread only waits and holds no lock needed by the child.
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(15);
+@@ -374,5 +377,6 @@
+ let root: Str = rt::TempDir::path(td);
+ let (_star, sibling) = setup_staged_fixture(&root, &host_path)?;
+-let pid: i32 = rt::host::test::trap_child::fork()?;
++// SAFETY: the harness thread only waits and holds no lock needed by the child.
++let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
+ if pid == 0 {
+ let _ = rt::host::test::trap_child::alarm(15);
+@@ -405,5 +409,6 @@
+ let td = &mut *td_scope;
+ let root: Str = rt::TempDir::path(td);
+-let pid: i32 = rt::host::test::trap_child::fork()?;
++// SAFETY: the harness thread only waits and holds no lock needed by the child.
++let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
+ if pid == 0 {
+ let _ = rt::host::test::trap_child::alarm(15);
+@@ -436,5 +441,6 @@
+ let td = &mut *td_scope;
+ let root: Str = rt::TempDir::path(td);
+-let pid: i32 = rt::host::test::trap_child::fork()?;
++// SAFETY: the harness thread only waits and holds no lock needed by the child.
++let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
+ if pid == 0 {
+ let _ = rt::host::test::trap_child::alarm(15);
+@@ -554,5 +560,5 @@
+ let _ = match compute_git_changes_inner(&big) { Ok(v) => v, Err(e) => break 'try_37 Err(e) };
+ Ok(false)
+-} { Ok(v) => v, Err(_) => true, Err(e) => break 'try_36 Err(match e { rt::OneOf2::A(e) => rt::OneOf3::A(e), rt::OneOf2::B(e) => rt::OneOf3::B(e) }), };
++} { Ok(v) => v, Err(rt::OneOf2::A(GitReadError::ObjectTooLarge)) => true, Err(e) => break 'try_36 Err(match e { rt::OneOf2::A(e) => rt::OneOf3::A(e), rt::OneOf2::B(e) => rt::OneOf3::B(e) }), };
+ if !staged_too_large {
+ return 14;
+@@ -562,5 +568,5 @@
+ }
+ Ok(0)
+-} { Ok(v) => v, Err(rt::OneOf3::B(IoError { .. })) => 20, Err(rt::OneOf3::C(Nonzero { .. })) => 21, Err(_ | _ | _ | rt::OneOf3::A(Error::Truncated) | _ | _ | _ | _ | _ | _ | _) => 22, Err(_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | rt::OneOf3::A(Error::ChecksumMismatch) | _ | _ | _ | _ | _ | _ | _ | _) => 23, }
++} { Ok(v) => v, Err(rt::OneOf3::B(IoError { .. })) => 20, Err(rt::OneOf3::C(Nonzero { .. })) => 21, Err(rt::OneOf3::A(GitReadError::Index)) => 22, Err(rt::OneOf3::A(_)) => 23, }
+ }
+ 
+@@ -582,5 +588,6 @@
+ let td = &mut *td_scope;
+ let root: Str = rt::TempDir::path(td);
+-let pid: i32 = rt::host::test::trap_child::fork()?;
++// SAFETY: the harness thread only waits and holds no lock needed by the child.
++let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
+ if pid == 0 {
+ let _ = rt::host::test::trap_child::alarm(30);
 --- a/tests/io_pager.rs
 +++ b/tests/io_pager.rs
-@@ -183,5 +183,6 @@
+@@ -178,5 +178,6 @@
  return Ok(());
  }
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -113,7 +263,7 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(10);
-@@ -221,5 +222,6 @@
+@@ -216,5 +217,6 @@
  return Ok(());
  }
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -121,7 +271,7 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(10);
-@@ -249,9 +251,11 @@
+@@ -244,9 +246,11 @@
  if cfg!(target_os = "macos") {
  let mut cur: DarwinSigaction = DarwinSigaction { handler: 99, mask: 0, flags: 0 };
 -let _ = rt::host::sys::proc_sys::darwin_sigaction(sig, None, &mut cur).unwrap_or_else(|_| -1);
@@ -135,7 +285,7 @@
 +let _ = unsafe { rt::host::sys::proc_sys::linux_sigaction(sig, None, &mut cur) }.unwrap_or_else(|_| -1);
  return cur.handler;
  }
-@@ -369,5 +373,6 @@
+@@ -364,5 +368,6 @@
  return Ok(());
  }
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -143,7 +293,7 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(10);
-@@ -421,5 +426,6 @@
+@@ -416,5 +421,6 @@
  let quit_pager: Str = rt::text(&[&root, &"/quit.sh"]);
  rt::sys::write_text(&quit_pager, "exit 0\n")?;
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -151,7 +301,7 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(10);
-@@ -594,5 +600,6 @@
+@@ -589,5 +595,6 @@
  return Ok(());
  }
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -159,7 +309,7 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(5);
-@@ -824,5 +831,6 @@
+@@ -819,5 +826,6 @@
  rt::sys::write_text(&fail_early, "exit 7\n")?;
  let err_out: Str = rt::text(&[&root, &"/stderr.txt"]);
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -167,7 +317,7 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(10);
-@@ -868,5 +876,6 @@
+@@ -863,5 +871,6 @@
  let kill_pipe: Str = rt::text(&[&root, &"/sigpipe.sh"]);
  rt::sys::write_text(&kill_pipe, r"kill -PIPE $$; exit 7")?;
 -let sp_pid: i32 = rt::host::test::trap_child::fork()?;
@@ -175,7 +325,7 @@
 +let sp_pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if sp_pid == 0 {
  let _ = rt::host::test::trap_child::alarm(5);
-@@ -899,5 +908,6 @@
+@@ -894,5 +903,6 @@
  // 1. Writerless FIFO with SIGCHLD initially blocked: wakes on pager exit and restores both
  // SIGCHLD mask and SIG_DFL handler (plus SIGINT unblocked).
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -183,7 +333,7 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(5);
-@@ -938,5 +948,6 @@
+@@ -933,5 +943,6 @@
  // 2. Inherited SIGCHLD = SIG_IGN on both Linux and macOS: pager exit 0 must not auto-reap
  // into ECHILD / exit 1, and SIG_IGN must be restored on exit.
 -let ign_pid: i32 = rt::host::test::trap_child::fork()?;
@@ -191,7 +341,7 @@
 +let ign_pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if ign_pid == 0 {
  let _ = rt::host::test::trap_child::alarm(5);
-@@ -1003,5 +1014,6 @@
+@@ -998,5 +1009,6 @@
  let wchild: PipeChild = rt::sys::spawn_stdin(&wcmd)?;
  let status: i32 = match 'try_78: {
 -let pid: i32 = match rt::host::test::trap_child::fork() { Ok(v) => v, Err(e) => break 'try_78 Err(e) };
@@ -199,14 +349,14 @@
 +let pid: i32 = match unsafe { rt::host::test::trap_child::fork() } { Ok(v) => v, Err(e) => break 'try_78 Err(e) };
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(10);
-@@ -1016,5 +1028,5 @@
+@@ -1011,5 +1023,5 @@
  if (status & 127) != 0 || ((status >> 8) & 255) != 0 {
  wchild.abort();
 -assert!(false);
 +panic!("the reader failed");
  }
  let _ = wchild.close_exit().unwrap_or(Exit::Unknown);
-@@ -1048,5 +1060,6 @@
+@@ -1043,5 +1055,6 @@
  let _ = rt::host::test::trap_child::pipe(&mut pair)?;
  rt::os::fcntl_nonblocking(pair.read, true)?;
 -let wpid: i32 = rt::host::test::trap_child::fork()?;
@@ -214,7 +364,7 @@
 +let wpid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if wpid == 0 {
  close_raw_fd(pair.read);
-@@ -1058,5 +1071,6 @@
+@@ -1053,5 +1066,6 @@
  }
  close_raw_fd(pair.write);
 -let rpid: i32 = rt::host::test::trap_child::fork()?;
@@ -222,7 +372,7 @@
 +let rpid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if rpid == 0 {
  let _ = rt::host::test::trap_child::alarm(5);
-@@ -1125,5 +1139,6 @@
+@@ -1120,5 +1134,6 @@
  let _ = rt::host::test::trap_child::pipe(&mut bpair)?;
  rt::os::fcntl_nonblocking(bpair.read, true)?;
 -let wpid: i32 = rt::host::test::trap_child::fork()?;
@@ -230,13 +380,13 @@
 +let wpid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if wpid == 0 {
  close_raw_fd(bpair.read);
-@@ -1197,4 +1212,5 @@
+@@ -1192,4 +1207,5 @@
  fn open_cloexec_pipe_lifts_descriptors_above_stdio_and_watch_err_signaled_observes_failure_marker() {
  rt::testing::check(|| {
 +{
  let Some(p) = open_cloexec_pipe() else {
  assert!(false);
-@@ -1212,4 +1228,5 @@
+@@ -1207,4 +1223,5 @@
  close_raw_fd(p.write);
  Ok(())
 +}

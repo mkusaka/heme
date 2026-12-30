@@ -372,6 +372,7 @@ fn b7_budget_sparse_join_and_duplicate_in_keys_fall_back_to_generic_lookups() ->
     // One non-NULL key among many NULLs: the flat table's per-row arrays exceed
     // the remaining budget while the generic lookup still fits.
     let mut rel = Relation {
+        rowids_presence: RowidsPresence::Required,
         cols: Vec::new(),
         set_coll: Vec::new(),
         in_coll: Vec::new(),
@@ -3361,6 +3362,7 @@ fn intlookup_intset_and_scope_plumb_and_hash_with_distinct_sipkeys() -> TestResu
         cand += 1;
     }
     let mut rel = Relation {
+        rowids_presence: RowidsPresence::Required,
         cols: Vec::new(),
         set_coll: Vec::new(),
         in_coll: Vec::new(),
@@ -3457,6 +3459,7 @@ fn intlookup_intset_and_scope_plumb_and_hash_with_distinct_sipkeys() -> TestResu
     assert!(!int_lookup_contains(&la, 0) && !int_lookup_contains(&la, -1));
     // Empty IntLookup preserves hash_key.
     let empty_rel = Relation {
+        rowids_presence: RowidsPresence::Required,
         cols: Vec::new(),
         set_coll: Vec::new(),
         in_coll: Vec::new(),
@@ -3665,6 +3668,7 @@ fn lookup_positions_keys_text_and_blob_rows_identically_across_distinct_sipkeys(
     ]);
     // Seven distinct non-NULL keys (> SecureMap small mode 4) so both maps hash-index via SipKey.
     let mut rel = Relation {
+        rowids_presence: RowidsPresence::Required,
         cols: Vec::new(),
         set_coll: Vec::new(),
         in_coll: Vec::new(),

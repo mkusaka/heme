@@ -28,6 +28,8 @@ use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
 #[allow(unused_imports)]
+use crate::tests_strptime::*;
+#[allow(unused_imports)]
 use crate::tests_test_support::*;
 use crate::*;
 
@@ -1944,5 +1946,213 @@ fn modulemeta_tracks_depth_upper_bound_before_owned_setpath() {
         };
         assert_eq!(&*bad_msg, "Path too deep");
         Ok(())
+    });
+}
+
+#[test]
+fn path_safety_overlapping_inverted_and_mixed_slice_deletions_stay_exact() {
+    rt::testing::check(|| {
+        assert_eq!(
+            &*run_filter(
+                "del(.[1:4], .[2:6], .[5:3], .[-2:], .[0])",
+                "[0,1,2,3,4,5,6,7,8,9]",
+                true
+            )?,
+            "[6,7]"
+        );
+        assert_eq!(
+            &*run_filter("del(.[0:0], .[3:1], .[9:20])", "[10,20,30]", true)?,
+            "[10,20,30]"
+        );
+        assert_eq!(&*run_filter("del(.[0:5], .[1:3])", "[]", true)?, "[]");
+        // Distinct overlapping slices cover [1, 4000), leaving only element 0.
+        let q = "[range(4000)] | delpaths([range(1; 2001) | [{start: ., end: 4000}]])";
+        assert_eq!(&*run_filter(q, "null", true)?, "[0]");
+        Ok(())
+    });
+}
+
+#[test]
+fn walk_checks_max_tree_depth_on_retained_pre_fault_root_outputs_without_leaking_error_payload() {
+    rt::testing::check(|| {
+        // In-bounds pre-fault root output and structured error(v) payload are both preserved.
+        assert_eq!(
+            &*run_filter("[try walk((., error({\"k\":1}))) catch .]", "5", true)?,
+            "[5,{\"k\":1}]"
+        );
+        // Inject an oversized pre-fault root output directly (bypassing parse-time depth guards) to
+        // verify both `walk_into` and `walk_owned_into` enforce `MAX_TREE_DEPTH` before re-raising.
+        for &owned in [false, true].iter() {
+            let mut ast = parse_query(
+                Str::lit("\u{24}big, error({\"k\":1})"),
+                vec![Var {
+                    name: Str::lit("big"),
+                    value: Value::Null,
+                }],
+            )?;
+            let mut big: Value = Value::Null;
+            for _ in 0..(MAX_TREE_DEPTH + 1) {
+                big = list_of(vec![big]);
+            }
+            ast.vars[0].value = big;
+            ast.max_depth_ub = MAX_TREE_DEPTH;
+            let f = ast.root;
+            let mut out = Vec::new();
+            let msg: Str = {
+                let _layer_20 = TestHost::provide();
+
+                match 'try_19: {
+                    if owned {
+                        match walk_owned_into(&mut ast, f, Value::Null, &mut out) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_19 Err(e),
+                        };
+                    } else {
+                        match walk_into(&mut ast, f, &Value::Null, &mut out) {
+                            Ok(v) => v,
+                            Err(e) => break 'try_19 Err(e),
+                        };
+                    }
+                    Ok(Str::new())
+                } {
+                    Ok(v) => v,
+                    Err(Fault { msg, .. }) => msg,
+                }
+            };
+            assert_eq!(&*msg, "Path too deep");
+            assert_eq!(out.len() as u64, 0);
+            assert_eq!(ast.error_values.len() as u64, 0);
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn paths_f_drains_f_on_the_root_document_without_emitting_the_empty_path() {
+    rt::testing::check(|| {
+        assert_eq!(
+            &*r2_msg("paths(test(\"a\"))", "[\"aB\"]"),
+            "array ([\"aB\"]) cannot be matched, as it is not a string"
+        );
+        assert_eq!(
+            &*r2_msg("first(paths(true, error(\"boom\")))", "{\"a\":1}"),
+            "boom"
+        );
+        assert_eq!(
+            &*r2_msg("isempty(paths(true, error(\"boom\")))", "{\"a\":1}"),
+            "boom"
+        );
+        assert_eq!(&*r2_msg("paths(error(\"boom\"))", "1"), "boom");
+        assert_eq!(&*r2_msg("paths(error(\"boom\"))", "[]"), "boom");
+        assert_eq!(&*r2_msg("paths(error(\"boom\"))", "{}"), "boom");
+        assert_eq!(
+            &*r2_msg(
+                "first(paths(if type == \"object\" then true else error(\"child\") end))",
+                "{\"a\":1}"
+            ),
+            "child"
+        );
+        // Draining more than u64::MAX root outputs must not overflow or fail as an array length.
+        // A deep value produced by f on the root is dropped iteratively without overflowing.
+        check_eval(&[
+            (
+                Str::lit("[paths(true)]"),
+                Str::lit("[\"aB\"]"),
+                Str::lit("[[0]]"),
+            ),
+            (Str::lit("[paths(true)]"), Str::lit("1"), Str::lit("[]")),
+            (
+                Str::lit("[paths(empty)]"),
+                Str::lit("{\"a\":1}"),
+                Str::lit("[]"),
+            ),
+            (
+                Str::lit("[paths(true, true)]"),
+                Str::lit("{\"a\":1}"),
+                Str::lit("[[\"a\"],[\"a\"]]"),
+            ),
+            (
+                Str::lit("[paths(false, true)]"),
+                Str::lit("{\"a\":1}"),
+                Str::lit("[[\"a\"]]"),
+            ),
+            (
+                Str::lit("[limit(0; paths(error(\"boom\")))]"),
+                Str::lit("{\"a\":1}"),
+                Str::lit("[]"),
+            ),
+            (
+                Str::lit("[paths(limit(1; true, error(\"boom\")))]"),
+                Str::lit("[\"aB\"]"),
+                Str::lit("[[0]]"),
+            ),
+            (
+                Str::lit("[try paths(error(\"boom\")) catch .]"),
+                Str::lit("{\"a\":1}"),
+                Str::lit("[\"boom\"]"),
+            ),
+            (
+                Str::lit("[try paths(error({\"k\":1})) catch .]"),
+                Str::lit("{\"a\":1}"),
+                Str::lit("[{\"k\":1}]"),
+            ),
+            (
+                Str::lit("[label $x | paths(break $x)]"),
+                Str::lit("{\"a\":1}"),
+                Str::lit("[]"),
+            ),
+            (
+                Str::lit("[paths(strings)]"),
+                Str::lit("[\"aB\"]"),
+                Str::lit("[[0]]"),
+            ),
+            (
+                Str::lit("[paths(arrays)]"),
+                Str::lit("[\"aB\"]"),
+                Str::lit("[]"),
+            ),
+            (
+                Str::lit("[paths]"),
+                Str::lit("{\"a\":1,\"b\":[2]}"),
+                Str::lit("[[\"a\"],[\"b\"],[\"b\",0]]"),
+            ),
+            (
+                Str::lit("[leaf_paths]"),
+                Str::lit("{\"a\":1,\"b\":[2]}"),
+                Str::lit("[[\"a\"],[\"b\",0]]"),
+            ),
+            (
+                Str::lit("[paths(range(20000) | range(999999999999999))]"),
+                Str::lit("1"),
+                Str::lit("[]"),
+            ),
+            (
+                Str::lit("[paths(range(3000) | limit(9000000000000000; repeat(true)))]"),
+                Str::lit("1"),
+                Str::lit("[]"),
+            ),
+            (
+                Str::lit("[paths(null | setpath([range(65536)|0]; 1))]"),
+                Str::lit("1"),
+                Str::lit("[]"),
+            ),
+        ])?;
+        assert_eq!(
+            &*r2_diag("[paths(debug | true)]", "{\"a\":1}")?,
+            "[\"DEBUG:\",{\"a\":1}]\n[\"DEBUG:\",1]\n"
+        );
+        {
+            let _layer_21 = rt::sys::MemFs::provide();
+            let _layer_22 = TestHost::provide();
+
+            let (rc, rout, rerr) = cli_text(
+                "[\"aB\"]\n",
+                &[Str::lit("-c"), Str::lit("paths(test(\"a\"))")],
+            )?;
+            assert_eq!(rc, 5);
+            assert_eq!(&*rout, "");
+            assert!(rerr.contains("array ([\"aB\"]) cannot be matched, as it is not a string"));
+            Ok(())
+        }
     });
 }

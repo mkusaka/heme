@@ -91,14 +91,17 @@ assert!(!term_explicit_width_supported("xterm", "1.21.0"));
 assert!(term_scaled_text_supported("kitty", "0.40.0"));
 assert!(!term_scaled_text_supported("kitty-wrapper", "0.40.0"));
 assert!(!term_scaled_text_supported("foot", "1.21.0"));
-let kc = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("kitty")), program_version: Some(Str::lit("0.40.1")), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
-assert!(kc.explicit_width && kc.scaled_text);
-let kold = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("kitty")), program_version: Some(Str::lit("0.39.1")), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
-assert!(!kold.explicit_width && !kold.scaled_text);
-// force_explicit_width: .Some(true) on Kitty >= 0.40.0 still sets scaled_text consistently.
-let kforced_kitty = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("kitty")), program_version: Some(Str::lit("0.40.1")), force_explicit_width: Some(true), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
-assert!(kforced_kitty.explicit_width && kforced_kitty.scaled_text);
-// Multiplexer presence gates automatic explicit_width inference in env and public width methods.
+// TERM_PROGRAM never infers OSC 66 support; only force_explicit_width: .Some(true) sets explicit_width.
+let env_cases: [(Str, Str, Str); 9] = [(Str::lit("xterm-256color"), Str::lit("kitty"), Str::lit("0.40.1")), (Str::lit("xterm-kitty"), Str::lit("kitty"), Str::lit("0.40.1")), (Str::lit("xterm-256color"), Str::lit("xterm-kitty"), Str::lit("0.40.1")), (Str::lit("xterm-256color"), Str::lit("kitty"), Str::lit("0.39.1")), (Str::lit("xterm-256color"), Str::lit("foot"), Str::lit("1.21.0")), (Str::lit("foot"), Str::lit("foot"), Str::lit("1.21.0")), (Str::lit("xterm-256color"), Str::lit("foot-direct"), Str::lit("1.21.0")), (Str::lit("xterm-256color"), Str::lit("ghostty"), Str::lit("1.3.1")), (Str::lit("xterm-ghostty"), Str::lit("ghostty"), Str::lit("1.4.0"))];
+let force_cases: [Option<bool>; 3] = [None, Some(false), Some(true)];
+for row in env_cases.iter() {
+let (term, prog, ver) = row;
+for &force in force_cases.iter() {
+let c = caps_from_term_env(&Env { term_name: rt::owned(&term), program: Some(rt::owned(&prog)), program_version: Some(rt::owned(&ver)), force_explicit_width: force, colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+assert!(c.explicit_width == matches!(force, Some(true)) && !c.scaled_text);
+}
+}
+// Multiplexer presence gates explicit_width inference in public width methods.
 let mut k_tmux = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), has_tmux: true, program: Some(Str::lit("kitty")), program_version: Some(Str::lit("0.40.1")), colorterm: Str::new(), glyph: None, no_color: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
 assert!(matches!(k_tmux.mux, Mux::Tmux) && !k_tmux.explicit_width && !k_tmux.scaled_text);
 assert!(!k_tmux.infer_explicit_width() && !k_tmux.explicit_width && !k_tmux.scaled_text);
@@ -168,17 +171,24 @@ infer.term_version = Str::lit("1.21.0");
 assert!(infer.infer_explicit_width() && infer.explicit_width && !infer.scaled_text);
 // Measured CPR result takes precedence over subsequent public infer_explicit_width() and XTVERSION.
 let mut probed_w = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("kitty")), program_version: Some(Str::lit("0.40.1")), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
-assert!(probed_w.explicit_width && probed_w.scaled_text);
+assert!(probed_w.infer_explicit_width() && probed_w.explicit_width && probed_w.scaled_text);
 assert!(probed_w.apply_explicit_width_cpr(2, 2) && probed_w.explicit_width && !probed_w.scaled_text);
 assert!(!probed_w.infer_explicit_width() && probed_w.explicit_width && !probed_w.scaled_text);
 let mut neg_cpr = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("kitty")), program_version: Some(Str::lit("0.40.1")), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
-assert!(neg_cpr.explicit_width && neg_cpr.scaled_text);
+assert!(neg_cpr.infer_explicit_width() && neg_cpr.explicit_width && neg_cpr.scaled_text);
 assert!(neg_cpr.apply_reply_raw(b"\x1b[7;11R"));
 assert!(neg_cpr.apply_reply_raw(b"\x1b[2;1R"));
 assert!(neg_cpr.apply_reply_raw(b"\x1b[2;1R"));
 assert!(!neg_cpr.explicit_width && !neg_cpr.scaled_text);
 let _ = neg_cpr.apply_reply_raw(b"\x1bP>|kitty(0.40.1)\x1b\\");
 assert!(!neg_cpr.explicit_width && !neg_cpr.scaled_text);
+// Pre-setting explicit_width_probed suppresses XTVERSION inference until the CPR pair arrives.
+let mut pending_cpr = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+pending_cpr.explicit_width_probed = true;
+assert!(pending_cpr.apply_reply_raw(b"\x1b[7;11R"));
+assert!(pending_cpr.apply_reply_raw(b"\x1bP>|kitty(0.40.1)\x1b\\") && !pending_cpr.explicit_width && !pending_cpr.scaled_text);
+assert!(pending_cpr.apply_reply_raw(b"\x1b[2;2R"));
+assert!(pending_cpr.apply_reply_raw(b"\x1b[2;3R") && pending_cpr.explicit_width && pending_cpr.scaled_text);
 infer.force_width = Some(heme_ui_tokens::WidthMethod::Wcwidth);
 assert!(infer.select_width_method() == heme_ui_tokens::WidthMethod::Wcwidth);
 Ok(())
@@ -251,7 +261,7 @@ let rem_pure_ov = caps_from_remote_env_snapshot(&Env { term_name: Str::lit("xter
 assert!(rem_pure_ov.remote && rem_pure_ov.graphics_disabled && matches!(rem_pure_ov.image_protocol, ImageProtocol::Kitty));
 assert!(matches!(rem_pure_ov.notify, NotifyProto::Osc9) && rem_pure_ov.has_notifications());
 {
-let _layer_1 = rt::sys::env::Test::provide();
+let _layer_3 = rt::sys::env::Test::provide();
 
 rt::sys::env::Test::set("TERM", "xterm-256color");
 rt::sys::env::Test::set("OPENTUI_FORCE_TRUECOLOR", "1");
@@ -493,7 +503,8 @@ let mut ew_ov = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"),
 assert!(ew_ov.apply_reply_raw(b"\x1bP>|kitty(0.40.1)\x1b\\") && ew_ov.explicit_width && ew_ov.scaled_text);
 ew_ov.force_explicit_width = Some(false);
 assert!(ew_ov.apply_reply_raw(b"\x1bP>|foot(1.21.0)\x1b\\") && !ew_ov.explicit_width && !ew_ov.scaled_text);
-let mut cpr_ov = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("kitty")), program_version: Some(Str::lit("0.40.1")), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+let mut cpr_ov = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+assert!(cpr_ov.apply_reply_raw(b"\x1bP>|kitty(0.40.1)\x1b\\") && cpr_ov.explicit_width && cpr_ov.scaled_text);
 assert!(cpr_ov.apply_explicit_width_cpr(1, 1) && cpr_ov.explicit_width_probed && !cpr_ov.explicit_width);
 cpr_ov.force_explicit_width = Some(true);
 assert!(cpr_ov.apply_reply_raw(b"\x1bP>|XTerm(390)\x1b\\") && cpr_ov.explicit_width);
@@ -1070,8 +1081,19 @@ rt::testing::check(|| {
 let mut out = Bytes::with_capacity(1024);
 write_caps_probe_extended(&mut out, ExtendedProbeOptions { probes: true, osc10: true, osc11: true, cursor_position: true, decrqm: true, mouse: true, xtgettcap: true, truecolor: true, xtversion: true, graphics: true, sixel: true, explicit_width: true, notifications: true, program_status: true, kitty: true, da1: true });
 let got = cap_test_text(&out);
-let want = "\u{1b}]10;?\u{1b}\\\u{1b}]11;?\u{1b}\\\u{1b}[6n\u{1b}[?1004$p\u{1b}[?1016$p\u{1b}[?2004$p\u{1b}[?2026$p\u{1b}[?2027$p\u{1b}[?2031$p\u{1b}P+q524742\u{1b}\\\u{1b}P+q5463\u{1b}\\\u{1b}P+q4d73\u{1b}\\\u{1b}[>q\u{1b}_Gi=31337,s=1,v=1,a=q,t=d,f=24;AAAA\u{1b}\\\u{1b}[?2;1;0S\u{1b}[s\u{1b}[2H\u{1b}]66;w=1; \u{1b}\\\u{1b}[6n\u{1b}[2H\u{1b}]66;s=2; \u{1b}\\\u{1b}[6n\u{1b}[u\u{1b}]99;i=opentui-notifications:p=?;\u{1b}\\\u{1b}]1337;Capabilities\u{1b}\\\u{1b}]7501;?\u{1b}\\\u{1b}[?u\u{1b}[c";
-assert_eq!(&*got, AsRef::<str>::as_ref(&want));
+let mut want = Bytes::with_capacity(512);
+rt::push_bytes(&mut want, "\u{1b}]10;?\u{1b}\\\u{1b}]11;?\u{1b}\\\u{1b}[6n".as_bytes());
+rt::push_bytes(&mut want, "\u{1b}[?1004$p\u{1b}[?1016$p\u{1b}[?2004$p".as_bytes());
+rt::push_bytes(&mut want, "\u{1b}[?2026$p\u{1b}[?2027$p\u{1b}[?2031$p".as_bytes());
+rt::push_bytes(&mut want, "\u{1b}P+q524742\u{1b}\\\u{1b}P+q5463\u{1b}\\\u{1b}P+q4d73\u{1b}\\\u{1b}[>q".as_bytes());
+rt::push_bytes(&mut want, "\u{1b}_Gi=31337,s=1,v=1,a=q,t=d,f=24;AAAA\u{1b}\\\u{1b}[?2;1;0S".as_bytes());
+rt::push_bytes(&mut want, "\u{1b}7\u{1b}[2H\u{1b}]66;w=1; \u{1b}\\\u{1b}[6n".as_bytes());
+rt::push_bytes(&mut want, "\u{1b}[2H\u{1b}]66;s=2; \u{1b}\\\u{1b}[6n\u{1b}8".as_bytes());
+rt::push_bytes(&mut want, "\u{1b}]99;i=".as_bytes());
+rt::push_bytes(&mut want, CAP_NOTIFY_QUERY_ID.as_bytes());
+rt::push_bytes(&mut want, ":p=?;\u{1b}\\".as_bytes());
+rt::push_bytes(&mut want, "\u{1b}]1337;Capabilities\u{1b}\\\u{1b}]7501;?\u{1b}\\\u{1b}[?u\u{1b}[c".as_bytes());
+assert_eq!(&*got, &*cap_test_text(&want));
 let mut empty = Bytes::with_capacity(32);
 write_caps_probe_extended(&mut empty, ExtendedProbeOptions { mouse: false, graphics: false, sixel: false, explicit_width: false, notifications: false, program_status: false, osc10: false, osc11: false, decrqm: false, xtgettcap: false, xtversion: false, cursor_position: false, kitty: false, da1: false, probes: true, truecolor: true });
 assert_eq!(empty.len() as u64, 0);
@@ -1087,6 +1109,15 @@ let p = cap_test_text(&partial);
 assert!(!p.contains("\u{1b}]10;?") && p.contains("\u{1b}]11;?"));
 assert!(!p.contains("1016$p") && p.contains("1004$p"));
 assert!(!p.contains("\u{1b}[?u") && !p.contains("\u{1b}[c"));
+let mut width_only = Bytes::with_capacity(64);
+write_caps_probe_extended(&mut width_only, ExtendedProbeOptions { mouse: false, graphics: false, sixel: false, explicit_width: true, notifications: false, program_status: false, osc10: false, osc11: false, decrqm: false, xtgettcap: false, xtversion: false, cursor_position: false, kitty: false, da1: false, probes: true, truecolor: true });
+let mut want_width = Bytes::with_capacity(64);
+rt::push_bytes(&mut want_width, "\u{1b}7\u{1b}[2H\u{1b}]66;w=1; \u{1b}\\\u{1b}[6n".as_bytes());
+rt::push_bytes(&mut want_width, "\u{1b}[2H\u{1b}]66;s=2; \u{1b}\\\u{1b}[6n\u{1b}8".as_bytes());
+let wt = cap_test_text(&width_only);
+assert_eq!(&*wt, &*cap_test_text(&want_width));
+assert!(!wt.contains("\u{1b}[s"));
+assert!(!wt.contains("\u{1b}[u"));
 Ok(())
 });
 }
@@ -1103,7 +1134,8 @@ let mut raw_caps = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color
 assert!(!raw_caps.apply_reply_raw(&bad_utf8));
 assert!(!raw_caps.apply_reply_raw(&bad_bidi));
 // Post-construction force_explicit_width toggles apply on CPR and non-XTVERSION raw replies.
-let mut cpr = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("kitty")), program_version: Some(Str::lit("0.40.1")), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+let mut cpr = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+assert!(cpr.apply_reply_raw(b"\x1bP>|kitty(0.40.1)\x1b\\"));
 assert!(cpr.explicit_width);
 assert!(cpr.scaled_text);
 cpr.force_explicit_width = Some(false);
@@ -1115,7 +1147,8 @@ cpr.force_explicit_width = Some(true);
 assert!(cpr.apply_explicit_width_cpr(1, 1));
 assert!(cpr.explicit_width);
 assert!(!cpr.scaled_text);
-let mut raw_ew = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("kitty")), program_version: Some(Str::lit("0.40.1")), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+let mut raw_ew = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+assert!(raw_ew.apply_reply_raw(b"\x1bP>|kitty(0.40.1)\x1b\\") && raw_ew.explicit_width && raw_ew.scaled_text);
 raw_ew.force_explicit_width = Some(false);
 assert!(raw_ew.apply_reply_raw(b"\x1b[?1004;1$y"));
 assert!(!raw_ew.explicit_width);
@@ -1279,6 +1312,53 @@ assert!(!c_gate.apply_decoded(d_cpr, ev_cpr, b"\x1b[1;2R"));
 d_cpr.last_is_cpr = true;
 assert!(c_gate.apply_decoded(d_cpr, ev_cpr, b"\x1b[1;2R"));
 assert!(c_gate.cpr_startup_seen);
+Ok(())
+});
+}
+
+#[test]
+fn caps_from_term_env_clears_inherited_term_program_on_specific_term_mismatch() {
+rt::testing::check(|| {
+// (term, program, version, kind, mux, width, width_2027_off, notify, kitty_kbd, osc8)
+let cases: [(Str, Str, Str, Kind, Mux, heme_ui_tokens::WidthMethod, heme_ui_tokens::WidthMethod, NotifyProto, bool, bool); 26] = [(Str::lit("xterm-kitty"), Str::lit("ghostty"), Str::lit("1.3.1"), Kind::Unknown, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Unicode, NotifyProto::Osc99, true, true), (Str::lit("xterm-kitty"), Str::lit("vscode"), Str::lit("1.99.0"), Kind::Unknown, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Unicode, NotifyProto::Osc99, true, true), (Str::lit("xterm-kitty"), Str::lit("konsole"), Str::lit("25.04.0"), Kind::Unknown, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Unicode, NotifyProto::Osc99, true, true), (Str::lit("xterm-kitty"), Str::lit("Windows Terminal"), Str::lit("1.22.0"), Kind::Unknown, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Unicode, NotifyProto::Osc99, true, true), (Str::lit("xterm-kitty"), Str::lit("alacritty"), Str::lit("0.15.0"), Kind::Unknown, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Unicode, NotifyProto::Osc99, true, true), (Str::lit("xterm-ghostty"), Str::lit("kitty"), Str::lit("0.49.0"), Kind::Unknown, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::Osc777, true, true), (Str::lit("xterm-ghostty"), Str::lit("vscode"), Str::lit("1.99.0"), Kind::Unknown, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::Osc777, true, true), (Str::lit("alacritty"), Str::lit("ghostty"), Str::lit("1.3.1"), Kind::Unknown, Mux::None, heme_ui_tokens::WidthMethod::Wcwidth, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::None, true, true), (Str::lit("alacritty"), Str::lit("konsole"), Str::lit("25.04.0"), Kind::Unknown, Mux::None, heme_ui_tokens::WidthMethod::Wcwidth, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::None, true, true), (Str::lit("rxvt-unicode-256color"), Str::lit("ghostty"), Str::lit("1.3.1"), Kind::Unknown, Mux::None, heme_ui_tokens::WidthMethod::Wcwidth, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::Osc777, true, false), (Str::lit("rxvt-unicode-256color"), Str::lit("Windows Terminal"), Str::lit("1.22.0"), Kind::Unknown, Mux::None, heme_ui_tokens::WidthMethod::Wcwidth, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::Osc777, true, false), (Str::lit("xterm-ghostty"), Str::lit("ghostty"), Str::lit("1.3.1"), Kind::Ghostty, Mux::None, heme_ui_tokens::WidthMethod::UnicodeWide, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::Osc777, true, true), (Str::lit("xterm-ghostty"), Str::lit("libghostty"), Str::lit("1.3.1"), Kind::Libghostty, Mux::None, heme_ui_tokens::WidthMethod::UnicodeWide, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::Osc777, true, true), (Str::lit("xterm-kitty"), Str::lit("kitty"), Str::lit("0.49.0"), Kind::Kitty, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Unicode, NotifyProto::Osc99, true, true), (Str::lit("alacritty"), Str::lit("alacritty"), Str::lit("0.15.0"), Kind::Alacritty, Mux::None, heme_ui_tokens::WidthMethod::Wcwidth, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::None, true, true), (Str::lit("rxvt-unicode-256color"), Str::lit("rxvt"), Str::lit("9.31.0"), Kind::Rxvt, Mux::None, heme_ui_tokens::WidthMethod::Wcwidth, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::Osc777, true, false), (Str::lit("urxvt-256color"), Str::lit("urxvt"), Str::lit("9.31.0"), Kind::Rxvt, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::Osc777, true, false), (Str::lit("vte-256color"), Str::lit("vte"), Str::lit("0.76.0"), Kind::Vte, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::Osc777, true, false), (Str::lit("gnome-256color"), Str::lit("vte"), Str::lit("0.76.0"), Kind::Vte, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::Osc777, true, false), (Str::lit("konsole-256color"), Str::lit("konsole"), Str::lit("25.04.0"), Kind::Konsole, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::None, true, false), (Str::lit("xterm-256color"), Str::lit("ghostty"), Str::lit("1.3.1"), Kind::Ghostty, Mux::None, heme_ui_tokens::WidthMethod::UnicodeWide, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::Osc777, true, true), (Str::lit("xterm-256color"), Str::lit("vscode"), Str::lit("1.99.0"), Kind::VSCode, Mux::None, heme_ui_tokens::WidthMethod::Wcwidth, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::None, false, true), (Str::lit("xterm-256color"), Str::lit("alacritty"), Str::lit("0.15.0"), Kind::Alacritty, Mux::None, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::None, true, true), (Str::lit("tmux-256color"), Str::lit("ghostty"), Str::lit("1.3.1"), Kind::Unknown, Mux::Tmux, heme_ui_tokens::WidthMethod::Wcwidth, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::None, true, false), (Str::lit("tmux-256color"), Str::lit("tmux"), Str::lit("3.6.0"), Kind::Tmux, Mux::Tmux, heme_ui_tokens::WidthMethod::Unicode, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::None, true, false), (Str::lit("screen-256color"), Str::lit("kitty"), Str::lit("0.49.0"), Kind::Unknown, Mux::Screen, heme_ui_tokens::WidthMethod::Wcwidth, heme_ui_tokens::WidthMethod::Wcwidth, NotifyProto::None, true, false)];
+for row in cases.iter() {
+let (term, prog, ver, want_kind, want_mux, want_w, want_w0, want_notify, want_kk, want_osc8) = row;
+let mut c = caps_from_term_env(&Env { term_name: rt::owned(&term), program: Some(rt::owned(&prog)), program_version: Some(rt::owned(&ver)), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+assert!(c.kind == *want_kind);
+assert!(c.mux == *want_mux);
+assert!(c.width_method == *want_w);
+assert!(c.notify == *want_notify);
+assert!(c.kitty_keyboard == *want_kk);
+assert!(c.osc8 == *want_osc8);
+assert!(c.explicit_cursor_pos == (matches!(*want_mux, Mux::Tmux | Mux::Screen) || term.starts_with("alacritty") || matches!(*want_kind, Kind::Alacritty)));
+if matches!(*want_kind, Kind::Unknown) {
+assert!(c.term_name == "" && c.term_version == "");
+assert!(c.ver_major == 0 && c.ver_minor == 0 && c.ver_patch == 0);
+assert!(!c.explicit_width);
+} else {
+assert!(c.term_name == *prog && c.term_version == *ver);
+}
+assert!(c.apply_reply_raw(b"\x1b[?2027;0$y"));
+assert!(c.width_method == *want_w0);
+}
+let kitty_wt = caps_from_term_env(&Env { term_name: Str::lit("xterm-kitty"), has_wt_session: true, colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+assert!(matches!(kitty_wt.kind, Kind::Unknown) && kitty_wt.osc8 && kitty_wt.osc52 && matches!(kitty_wt.notify, NotifyProto::Osc99));
+let ghostty_vte = caps_from_term_env(&Env { term_name: Str::lit("xterm-ghostty"), has_vte: true, colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+assert!(ghostty_vte.width_method == heme_ui_tokens::WidthMethod::Unicode);
+let vte_osc8 = caps_from_term_env(&Env { term_name: Str::lit("vte-256color"), program: Some(Str::lit("vte")), program_version: Some(Str::lit("0.76.0")), vte_version: Some(Str::lit("7600")), colorterm: Str::new(), glyph: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None });
+assert!(matches!(vte_osc8.kind, Kind::Vte) && vte_osc8.osc8 && vte_osc8.term_name == "vte");
+for &term in ["xterm-kitty", "xterm-ghostty", "foot"].iter() {
+let c = caps_from_term_env(&Env { term_name: rt::owned(&term), has_alacritty: true, colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+assert!(!c.explicit_cursor_pos);
+}
+for &prog in ["ghostty", "zed"].iter() {
+let c = caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(rt::owned(&prog)), has_alacritty: true, colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None });
+assert!(!c.explicit_cursor_pos);
+}
+assert!(!caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), has_konsole: true, has_alacritty: true, colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_termux: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None }).explicit_cursor_pos);
+assert!(caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), program: Some(Str::lit("alacritty")), has_alacritty: true, colorterm: Str::new(), glyph: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None }).explicit_cursor_pos);
+assert!(caps_from_term_env(&Env { term_name: Str::lit("xterm-256color"), has_alacritty: true, colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None }).explicit_cursor_pos);
+assert!(caps_from_term_env(&Env { term_name: Str::lit("alacritty"), has_alacritty: true, colorterm: Str::new(), glyph: None, program: None, program_version: None, no_color: false, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None }).explicit_cursor_pos);
 Ok(())
 });
 }

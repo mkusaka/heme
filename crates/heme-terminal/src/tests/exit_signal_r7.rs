@@ -548,7 +548,11 @@ let _ = rt::host::sys::proc_sys::signal(rt::os::SIGCONT, rt::os::SIG_DFL);
 let mut empty_mask = SigSet { words: [0u64; 16] };
 let mut prev_mask = SigSet { words: [0u64; 16] };
 let _ = rt::host::sys::proc_sys::sigmask(rt::sys::SIG_SETMASK, &mut empty_mask, &mut prev_mask);
-let mut h = host_open_fds(slave, slave, HostOptions { kitty: false, probes: false, mouse: true, inline: 0 });
+let mut h = {
+let _layer_24 = rt::sys::env::Empty::provide();
+
+host_open_fds(slave, slave, HostOptions { kitty: false, probes: false, mouse: true, inline: 0 })
+};
 let ready_to_close: bool = h.is_tty() && h.set_cursor_shape(CursorShape::Bar) && r7_write_byte(ready_w, 69) && r7_read_byte_blocking(go_r, 71) && r7_fill_pty(slave) && r7_write_byte(ready_w, 67);
 tty_test_close(go_r);
 tty_test_close(ready_w);
@@ -758,27 +762,27 @@ return 26;
 
 pub(crate) fn r7_pty_signal_during_blocked_close(sig: i32, drain_before_cont: bool) -> Result<i32, Errno> {
 let (master, peer) = tty_open_pty_master_and_path()?;
-let end_27__ = 'defer_27: {
-let slave: i32 = match rt::host::os::libc::open(&peer, rt::os::O_RDWR | tty_o_noctty(), 0) { Ok(v) => v, Err(e) => break 'defer_27 Err(e) };
 let end_28__ = 'defer_28: {
-let before = match tty_attrs(slave) { Ok(v) => v, Err(e) => break 'defer_28 Err(e) };
+let slave: i32 = match rt::host::os::libc::open(&peer, rt::os::O_RDWR | tty_o_noctty(), 0) { Ok(v) => v, Err(e) => break 'defer_28 Err(e) };
+let end_29__ = 'defer_29: {
+let before = match tty_attrs(slave) { Ok(v) => v, Err(e) => break 'defer_29 Err(e) };
 if tty_lflag_is_raw(before) {
-break 'defer_28 Ok(-2);
+break 'defer_29 Ok(-2);
 }
-let before_flags: i32 = match rt::host::os::libc::fcntl(slave, rt::os::F_GETFL, 0) { Ok(v) => v, Err(e) => break 'defer_28 Err(e) };
+let before_flags: i32 = match rt::host::os::libc::fcntl(slave, rt::os::F_GETFL, 0) { Ok(v) => v, Err(e) => break 'defer_29 Err(e) };
 let mut ready = PipePair { read: -1, write: -1 };
-let _ = match rt::host::sys::proc_sys::pipe(&mut ready) { Ok(v) => v, Err(e) => break 'defer_28 Err(e) };
+let _ = match rt::host::sys::proc_sys::pipe(&mut ready) { Ok(v) => v, Err(e) => break 'defer_29 Err(e) };
 let ready_r: i32 = ready.read;
 let ready_w: i32 = ready.write;
-let end_29__ = 'defer_29: {
+let end_30__ = 'defer_30: {
 let mut go = PipePair { read: -1, write: -1 };
-let _ = match rt::host::sys::proc_sys::pipe(&mut go) { Ok(v) => v, Err(e) => break 'defer_29 Err(e) };
+let _ = match rt::host::sys::proc_sys::pipe(&mut go) { Ok(v) => v, Err(e) => break 'defer_30 Err(e) };
 let go_r: i32 = go.read;
 let go_w: i32 = go.write;
-let end_30__ = 'defer_30: {
+let end_31__ = 'defer_31: {
 // SAFETY: a child of Blood's test, which does more than a handler may. nextest runs each test in a process of its own, whose only other
 // thread waits for this one and holds no lock that the child could need.
-let pid: i32 = match unsafe { rt::host::test::trap_child::fork() } { Ok(v) => v, Err(e) => break 'defer_30 Err(e) };
+let pid: i32 = match unsafe { rt::host::test::trap_child::fork() } { Ok(v) => v, Err(e) => break 'defer_31 Err(e) };
 if pid == 0 {
 r7_pty_child(master, slave, ready_r, ready_w, go_r, go_w);
 Ok(-3)
@@ -795,19 +799,19 @@ Ok(rc)
 tty_test_close(go_r);
 tty_test_close(go_w);
 }
-end_30__
+end_31__
 };
 {
 tty_test_close(ready_r);
 tty_test_close(ready_w);
 }
-end_29__
+end_30__
 };
 tty_test_close(slave);
-end_28__
+end_29__
 };
 tty_test_close(master);
-end_27__
+end_28__
 }
 
 #[test]
@@ -842,8 +846,8 @@ let _ = rt::host::test::trap_child::alarm(5);
 let _ = rt::os::exit_cleanup::clear();
 let base = &mut rt::filled::<u8>(65, 9000)[..];
 let extra = &mut rt::filled::<u8>(66, 3000)[..];
-let reg_ok: bool = match 'try_31: {
-let _ = match rt::os::exit_cleanup::register(raw_fd, base, -1, 0) { Ok(v) => v, Err(e) => break 'try_31 Err(e) };
+let reg_ok: bool = match 'try_32: {
+let _ = match rt::os::exit_cleanup::register(raw_fd, base, -1, 0) { Ok(v) => v, Err(e) => break 'try_32 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 if !reg_ok || rt::os::exit_cleanup::step(b"ON", extra) != 0 {
@@ -857,8 +861,8 @@ Ok(-3)
 } else {
 let mut st: SpawnStatus = SpawnStatus { value: 0 };
 let mut reaped: bool = false;
-let wp: i32 = match 'try_32: {
-let r: i32 = match rt::host::sys::proc_sys::wait(pid, &mut st, 0) { Ok(v) => v, Err(e) => break 'try_32 Err(e) };
+let wp: i32 = match 'try_33: {
+let r: i32 = match rt::host::sys::proc_sys::wait(pid, &mut st, 0) { Ok(v) => v, Err(e) => break 'try_33 Err(e) };
 if r == pid {
 reaped = true;
 }
@@ -893,8 +897,8 @@ Ok(0)
 fn r9_exitcleanup_delivers_8192_byte_crash_snaps_on_sigsegv_via_blood_restore_abnormal_exit_async() {
 rt::testing::check(|| {
 {
-let _layer_33 = rt::sys::SystemEnv::provide();
-let _layer_34 = rt::sys::SystemFs::provide();
+let _layer_34 = rt::sys::SystemEnv::provide();
+let _layer_35 = rt::sys::SystemFs::provide();
 
 let rc: i32 = match r9_exit_crash_snap_sigsegv() { Ok(v) => v, Err(Errno { code }) => -100 - code, };
 assert_eq!(rc, 0);
@@ -914,7 +918,11 @@ let _ = rt::host::sys::proc_sys::signal(rt::os::SIGCONT, rt::os::SIG_DFL);
 let mut empty_mask = SigSet { words: [0u64; 16] };
 let mut prev_mask = SigSet { words: [0u64; 16] };
 let _ = rt::host::sys::proc_sys::sigmask(rt::sys::SIG_SETMASK, &mut empty_mask, &mut prev_mask);
-let mut h = host_open_fds(slave, slave, HostOptions { kitty: false, probes: false, mouse: true, inline: 0 });
+let mut h = {
+let _layer_36 = rt::sys::env::Empty::provide();
+
+host_open_fds(slave, slave, HostOptions { kitty: false, probes: false, mouse: true, inline: 0 })
+};
 let wch = WakeChannel::open();
 let code: i32 = if !h.is_tty() || !wch.is_open() {
 1
@@ -940,7 +948,7 @@ let rerr: i32 = rt::os::term_exit_resume_err();
 let step_rc: i32 = rt::os::term_exit_step_for(slave, 1, b"x", b"y");
 let wb_rc: i32 = rt::os::term_exit_write_bounded(slave, b"x", 25);
 let wo_rc: i64 = {
-let _layer_36 = TermExitBridgeLive::provide();
+let _layer_38 = TermExitBridgeLive::provide();
 
 rt::os::term_write_once(slave, b"x")
 };
@@ -1114,22 +1122,22 @@ return 35;
 
 pub(crate) fn r11_pty_resume_backpressure() -> Result<i32, Errno> {
 let (master, peer) = tty_open_pty_master_and_path()?;
-let end_38__ = 'defer_38: {
-let slave: i32 = match rt::host::os::libc::open(&peer, rt::os::O_RDWR | tty_o_noctty(), 0) { Ok(v) => v, Err(e) => break 'defer_38 Err(e) };
-let end_39__ = 'defer_39: {
-let before = match tty_attrs(slave) { Ok(v) => v, Err(e) => break 'defer_39 Err(e) };
+let end_40__ = 'defer_40: {
+let slave: i32 = match rt::host::os::libc::open(&peer, rt::os::O_RDWR | tty_o_noctty(), 0) { Ok(v) => v, Err(e) => break 'defer_40 Err(e) };
+let end_41__ = 'defer_41: {
+let before = match tty_attrs(slave) { Ok(v) => v, Err(e) => break 'defer_41 Err(e) };
 if tty_lflag_is_raw(before) {
-break 'defer_39 Ok(-2);
+break 'defer_41 Ok(-2);
 }
-let before_flags: i32 = match rt::host::os::libc::fcntl(slave, rt::os::F_GETFL, 0) { Ok(v) => v, Err(e) => break 'defer_39 Err(e) };
+let before_flags: i32 = match rt::host::os::libc::fcntl(slave, rt::os::F_GETFL, 0) { Ok(v) => v, Err(e) => break 'defer_41 Err(e) };
 let mut ready = PipePair { read: -1, write: -1 };
-let _ = match rt::host::sys::proc_sys::pipe(&mut ready) { Ok(v) => v, Err(e) => break 'defer_39 Err(e) };
+let _ = match rt::host::sys::proc_sys::pipe(&mut ready) { Ok(v) => v, Err(e) => break 'defer_41 Err(e) };
 let ready_r: i32 = ready.read;
 let ready_w: i32 = ready.write;
-let end_40__ = 'defer_40: {
+let end_42__ = 'defer_42: {
 // SAFETY: a child of Blood's test, which does more than a handler may. nextest runs each test in a process of its own, whose only other
 // thread waits for this one and holds no lock that the child could need.
-let pid: i32 = match unsafe { rt::host::test::trap_child::fork() } { Ok(v) => v, Err(e) => break 'defer_40 Err(e) };
+let pid: i32 = match unsafe { rt::host::test::trap_child::fork() } { Ok(v) => v, Err(e) => break 'defer_42 Err(e) };
 if pid == 0 {
 r11_pty_resume_child(master, slave, ready_r, ready_w);
 Ok(-3)
@@ -1146,13 +1154,13 @@ Ok(rc)
 tty_test_close(ready_r);
 tty_test_close(ready_w);
 }
-end_40__
+end_42__
 };
 tty_test_close(slave);
-end_39__
+end_41__
 };
 tty_test_close(master);
-end_38__
+end_40__
 }
 
 #[test]

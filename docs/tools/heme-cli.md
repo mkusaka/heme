@@ -35,22 +35,26 @@ They are applied after the translation, and the step stops if one does not fit.
 |---|---|---|
 | `interface.rs`: `impl Value for Bytes` | The impl is on a new type, `BytesValue(pub Bytes)` | `Bytes` and `Vec<u8>` are one type in Rust. Blood has `Value` for both: `Bytes` is the text of the last argument, and `Vec<u8>` a list of numbers. No tool uses `Bytes` as an option |
 
+| `tests/fish.rs` | Refer to `ROOT_CMD` in this crate | The runtime does not own the CLI command tree |
+
 ## Test map
 
-Blood has 386 tests here. The translator writes all that do not depend on the derivers themselves.
+Blood v0.0.28 has 425 tests here. The translator writes 367 of them.
 
 | Blood test file | Tests | Translated | Left out |
 |---|---|---|---|
-| `cli_tests.blood` | 145 | 137 | 8 |
+| `cli_tests.blood` | 147 | 139 | 8 |
 | `cli_f32_tests.blood` | 2 | 2 | |
 | `spec_tests.blood` | 57 | 57 | |
-| `parse_tests.blood` | 29 | 29 |  |
-| `help_tests.blood` | 23 | 23 | |
-| `error_tests.blood` | 20 | 20 | |
-| `complete_tests.blood` | 51 | 51 |  |
-| `complete/bash_tests.blood` | 4 | 4 | |
+| `parse_tests.blood` | 30 | 30 | |
+| `help_tests.blood` | 24 | 24 | |
+| `hits_tests.blood` | 3 | 3 | |
+| `error_tests.blood` | 22 | 22 | |
+| `complete_tests.blood` | 58 | 58 | |
+| `complete/bash_tests.blood` | 3 | 3 | |
+| `complete/fish_tests.blood` | 1 | 1 | |
 | `derive_tests.blood` | 74 | 28 | 46 |
-| `internal/internal_tests.blood` | 2 | 0 | 2 |
+| `internal/internal_tests.blood` | 4 | 0 | 4 |
 
 The tests left out build a `std.meta.Schema` by hand and pass it to `derive_command` or `derive_value`, and ask what the deriver refuses. The derivers are not in this crate. The names are under [Tests left out](#tests-left-out).
 
@@ -64,7 +68,7 @@ Three tests are translated in part, without the statements that do the same:
 
 ### Tests left out
 
-53 tests. They call the derivers, or helpers of the derivers, that run while Blood compiles.
+58 tests. They call the derivers, or helpers of the derivers, that run while Blood compiles.
 What a deriver writes for a type is checked by the other tests, on the code that Blood printed for that type.
 
 `cli_tests.blood`:
@@ -131,7 +135,9 @@ What a deriver writes for a type is checked by the other tests, on the code that
 
 - group_choices and choice_value refuse empty or non-enum option groups cleanly
 - plan_field refuses env on multi-arity options
+- typed pair options infer arity 2 and decode without explicit arity
+- plan_field rejects unreadable defaults for built-in value types
 
-## Verification
+## Earlier verification (Blood v0.0.25)
 
 All 351 translated tests pass on Linux x86-64, Linux ARM64 and macOS ARM64.

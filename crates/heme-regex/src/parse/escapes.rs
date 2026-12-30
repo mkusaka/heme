@@ -116,7 +116,7 @@ let mut s: Set = pat_general(p, if pcre_cased {
 let mut from_script: bool = false;
 if s.ranges.is_empty() {
 if p.builtin {
-let (found, scripted) = pat_builtin_prop(&prop, p.pcre_mode);
+let (found, scripted) = pat_builtin_prop(&prop, p.pcre_mode, p.script_extensions);
 s = found;
 from_script = scripted;
 } else {
@@ -126,7 +126,7 @@ s = pat_property(p, &prop, u)?;
 // builtin UCD 16.0.0 tables: `\p{Greek}` works under `ascii()` too instead of
 // reading as an unknown property.
 if s.ranges.is_empty() {
-let (found, scripted) = pat_builtin_prop(&prop, p.pcre_mode);
+let (found, scripted) = pat_builtin_prop(&prop, p.pcre_mode, p.script_extensions);
 s = found;
 from_script = scripted;
 }

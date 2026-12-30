@@ -265,10 +265,10 @@ pub(crate) fn bsearch(input: &Value, target: &Value) -> Result<Value, Fault> {
             };
             Ok(num_value(at))
         }
-        other => {
-            empty_indexable(other)?;
-            Ok(num_value(-1))
-        }
+        other => Err(runtime(&rt::text(&[
+            &describe(other),
+            &" cannot be searched from",
+        ]))),
     }
 }
 
@@ -544,69 +544,10 @@ pub(crate) fn push_pad4(b: &mut Bytes, v: i64) {
     rt::bytes::bytes_::push_i64(b, v);
 }
 
-/// `"2023-01-02T03:04:05Z"` -> seconds since the Unix epoch. The shape is strict, as jq's
-/// `strptime("%Y-%m-%dT%H:%M:%SZ")` is.
-pub(crate) fn parse_dateiso(s: &str) -> Option<i64> {
-    if s.len() != 20 {
-        return None;
-    }
-    if s.as_bytes()[4] != b'-' || s.as_bytes()[7] != b'-' || s.as_bytes()[10] != 84 {
-        return None;
-    }
-    if s.as_bytes()[13] != b':' || s.as_bytes()[16] != b':' || s.as_bytes()[19] != b'Z' {
-        return None;
-    }
-    let mut parts: [i64; 6] = [0i64; 6];
-    let mut at: u64 = 0;
-    for field in 0..6u64 {
-        let width: u64 = if field == 0 { 4 } else { 2 };
-        let mut v: i64 = 0;
-        for k in 0..width {
-            let c: u8 = s.as_bytes()[(at + k) as usize];
-            if c < b'0' || c > b'9' {
-                return None;
-            }
-            v = v * 10 + (c - 48) as i64;
-        }
-        parts[field as usize] = v;
-        at = at + width;
-        if field < 5 {
-            at = at + 1;
-        }
-    }
-    if parts[1] < 1 || parts[1] > 12 {
-        return None;
-    }
-    if parts[2] < 1 || parts[2] > 31 {
-        return None;
-    }
-    if parts[3] > 23 || parts[4] > 59 || parts[5] > 60 {
-        return None;
-    }
-    let days: i64 = days_from_civil(parts[0], parts[1], parts[2]);
-    Some(days * 86400 + parts[3] * 3600 + parts[4] * 60 + parts[5])
-}
-
+/// Matches jq's `strptime("%Y-%m-%dT%H:%M:%SZ") | mktime` for `fromdate` and `fromdateiso8601`.
 pub(crate) fn fromdate_into(input: &Value, out: &mut Vec<Value>) -> Result<(), Fault> {
-    match input {
-        Value::Str(value) => match parse_dateiso(value) {
-            Some(secs) => {
-                out.push_grown(Value::Number(Number {
-                    text: i64_text(secs),
-                }));
-                Ok(())
-            }
-            None => Err(runtime(&rt::text(&[
-                &"date \"",
-                &value,
-                &"\" does not match \"%Y-%m-%dT%H:%M:%SZ\"",
-            ]))),
-        },
-        other => Err(runtime(&rt::text(&[
-            &value_noun(other),
-            &" is not a date string",
-        ]))),
-    }
+    let parsed = parse_time(input, &Value::Str(Str::lit("%Y-%m-%dT%H:%M:%SZ")))?;
+    mktime_into(&parsed, out)
 }
 
 pub(crate) fn todate_into(input: &Value, out: &mut Vec<Value>) -> Result<(), Fault> {

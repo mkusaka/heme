@@ -2,10 +2,12 @@ bigint_tests.blood
 cli/cli_f32_tests.blood
 cli/cli_tests.blood
 cli/complete/bash_tests.blood
+cli/complete/fish_tests.blood
 cli/complete_tests.blood
 cli/derive_tests.blood
 cli/error_tests.blood
 cli/help_tests.blood
+cli/hits_tests.blood
 cli/internal/internal_tests.blood
 cli/parse_tests.blood
 cli/spec_tests.blood

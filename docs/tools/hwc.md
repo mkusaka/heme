@@ -1,6 +1,6 @@
 # hwc
 
-Port of Blood `bwc` 0.1.0 (`apps/bwc`): newline, word, character, byte and display-width counts.
+Port of `bwc` 0.1.0 from Blood v0.0.28 (`apps/bwc`): newline, word, character, byte and display-width counts.
 
 The code is translated file by file with `blood2rs`: every function, type and constant has the name it has in Blood, in the case that Rust uses, and the comments come from Blood.
 
@@ -9,7 +9,14 @@ The code is translated file by file with `blood2rs`: every function, type and co
 - One pass over 256 KiB reads with 64-byte vector blocks; invalid UTF-8 falls back to a scalar walker.
 - `-c` on a regular file, and `-m` in the single-byte locale, answer from `fstat`. A seekable stdin is
   moved to its end.
-- Regular files of 8 MiB or more are split into up to four stripes read with `pread`, not `mmap`.
+- Regular files and seekable native stdin with at least 8 MiB remaining use up to eight workers.
+  They claim 4 MiB tiles dynamically (2 MiB floor, 4096 tiles at most) and reuse 512 KiB `pread`
+  buffers. Additive counts reduce directly; words and display widths merge UTF-8-aligned segments
+  in order, including tab stops across tiles. A short read, error or size mismatch falls back to
+  streaming. Native stdin advances to EOF on success; injected stdin stays on the service path.
+- Linux batches consecutive small regular files (up to 256 files or 32 MiB), pinning each with
+  `O_PATH` before reopening it through `/proc/self/fd`. Results are emitted in order, with serial
+  retries for deferred files. Other systems process operands sequentially.
 - `LC_ALL`, `LC_CTYPE`, `LANG` in that order decide the encoding. Only an explicit UTF-8 codeset means
   UTF-8.
 - The column width is fixed from the input sizes before reading, as in GNU `wc`.
@@ -37,7 +44,9 @@ width, `--files0-from`, `--total` and `--debug` are rejected, and `POSIXLY_CORRE
 
 ## Hand edits
 
-None.
+Only `tests/parallel.rs`: use the runtime's filesystem truncate and clock sleep services directly,
+report the upstream high-descriptor-limit skip and return, and isolate the unsafe `fork` call for
+child tests. Run these tests with nextest, which gives each test its own process.
 
 ## Test map
 
@@ -45,15 +54,26 @@ None.
 |---|---|---|---|
 | `apps/bwc/bwc_tests.blood` | 92 | `tests/bwc.rs` | 92 |
 | `apps/bwc/fixtures/mmap_table_user_tests.blood` | 1 | `tests/mmap_table_user.rs` | 1 |
-| Total | 93 | | 93 |
+| `apps/bwc/parallel_tests.blood` | 12 | `tests/parallel.rs` | 12 |
+| Total | 105 | | 105 |
 
 `tests/process.rs` starts the program itself and is not from Blood.
 
 ## Verification
 
+For v0.0.28 on macOS ARM64, `cargo nextest run -p heme-wc` passed 113 tests (105 translated
+and 8 process tests). Linux-only branches were not exercised. `edits.py check hwc` found no
+differences after applying the test patch.
+
+24 comparisons with `bwc` matched stdout, stderr, status and final
+input offset for a 9 MiB mixed UTF-8/invalid input, as a file and as seekable stdin starting at byte
+11, under `C` and `C.UTF-8` with six flag sets.
+
+### Earlier baseline (v0.0.25)
+
 Checked on Linux x86-64, Linux ARM64 and macOS ARM64:
 
-- Upstream tests: all of the test map pass.
+- Upstream tests: all 93 passed.
 - Conformance: `heme-conformance --live hwc`, 104 cases, compared with the Blood binary that runs beside it. No difference.
 - 24,000 random runs (arguments, locale and content) gave the same output as Blood.
 

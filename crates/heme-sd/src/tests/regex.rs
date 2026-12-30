@@ -15,6 +15,11 @@ use crate::tests_sd::*;
 #[allow(unused_imports)]
 use crate::tests_stream::*;
 
+pub(crate) fn replace_bytes(engine: &Engine, input: &[u8], max_repl: u64, mode: WorkMode) -> ReplaceOut {
+let mut sc: ReplaceScratch = ReplaceScratch::for_engine(engine);
+replace_bytes_scratch(engine, input, max_repl, mode, &mut sc)
+}
+
 #[test]
 fn regex_replace_with_word_boundaries_b_and_b() {
 rt::testing::check(|| {
@@ -496,20 +501,20 @@ assert!(matches!(parse_simple_template("${"), None));
 assert!(matches!(parse_simple_template("${0"), None));
 assert!(matches!(parse_simple_template("${}"), None));
 assert!(matches!(parse_simple_template("$01"), None));
-// parse_pivot_template disallows bare/trailing dollar (falling back to RegexCap in compile_engine).
-let Some(empty_pivot) = parse_pivot_template("") else {
+// parse_pivot_template_named disallows bare/trailing dollar (compile_engine uses RegexCap).
+let Some(empty_pivot) = parse_pivot_template_named("", "", "") else {
 assert!(false);
 return Ok(());
 };
 assert_eq!(empty_pivot.len() as u64, 0);
-assert!(matches!(parse_pivot_template("$0:$1:${2}:$$"), Some(_)));
-assert!(matches!(parse_pivot_template("$1$"), None));
-assert!(matches!(parse_pivot_template("$1$!"), None));
-assert!(matches!(parse_pivot_template("$1$ "), None));
-assert!(matches!(parse_pivot_template("$x"), None));
-assert!(matches!(parse_pivot_template("${1"), None));
-assert!(matches!(parse_pivot_template("${}"), None));
-assert!(matches!(parse_pivot_template("$3"), None));
+assert!(matches!(parse_pivot_template_named("$0:$1:${2}:$$", "", ""), Some(_)));
+assert!(matches!(parse_pivot_template_named("$1$", "", ""), None));
+assert!(matches!(parse_pivot_template_named("$1$!", "", ""), None));
+assert!(matches!(parse_pivot_template_named("$1$ ", "", ""), None));
+assert!(matches!(parse_pivot_template_named("$x", "", ""), None));
+assert!(matches!(parse_pivot_template_named("${1", "", ""), None));
+assert!(matches!(parse_pivot_template_named("${}", "", ""), None));
+assert!(matches!(parse_pivot_template_named("$3", "", ""), None));
 assert!(matches!(compile_engine("([a-z]+)=([0-9]+)", "$1$", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false })?, Engine::RegexCap { .. }));
 let (ps1, pc1) = run_str("([a-z]+)=([0-9]+)", "$1$", "k=9", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false }, 0)?;
 assert!(pc1 == 1 && ps1 == "k$");
@@ -874,6 +879,52 @@ let efw: Engine = compile_engine("foo", "BAR", true, fiw)?;
 let mut fw_in: Bytes = make_bytes("foox FOO foo");
 let fw_r: StreamRes = step_stream_chunk(&efw, &mut fw_in, true, 0, 1, &mut st_prev, &mut st_hits, &mut no_pk, &mut sw_sc, &mut st_out);
 assert!(fw_r.count == 1 && !fw_r.used_out && fw_r.consumed == 12 && &(&fw_in)[..12] == b"foox BAR foo");
+Ok(())
+});
+}
+
+#[test]
+fn choice_pike_preserves_leftmost_first_spans_for_forward_only_non_flat_dfa_matchers() {
+rt::testing::check(|| {
+// Unanchored flat DFA overflows while forward DFA stays active (!has_flat_dfa && !uses_pike).
+let pat: Str = Str::lit("Sherlock|Sherlock.{0,20}Holmes");
+let eng: Engine = compile_engine(&pat, "X", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false })?;
+if let Engine::Regex { matcher, choice_pike, meta, .. } = &eng {
+assert!(!matcher.has_flat_dfa() && !matcher.uses_pike());
+assert!(matches!(choice_pike, Some(_)) && meta.span_local);
+// Non-flat span_local matchers must resync directly via Pike, not matcher.find_bytes_at.
+let mut rst: DfaResync = DfaResync { resync: true, idx: 0, at: 0, last_end: NO_END };
+let empty_spans: Vec<heme_regex::Span> = Vec::new();
+assert!(matches!(dfa_resync_next(&mut rst, matcher, &empty_spans, 0, true, b"Sherlock"), DfaStep::Direct(0)));
+} else {
+assert!(false);
+return Ok(());
+}
+let (out1, c1) = run_str(&pat, "X", "Sherlock x Holmes", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false }, 0)?;
+assert!(c1 == 1 && out1 == "X x Holmes");
+// Shorter first alternative forces resync inside the DFA's leftmost-longest candidate span.
+let (out2, c2) = run_str(&pat, "X", "Sherlock Sherlock Holmes", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false }, 0)?;
+assert!(c2 == 2 && out2 == "X X Holmes");
+// Non-span-local (word boundary) forward-only choice also stays leftmost-first.
+let wb_pat: Str = Str::lit("\\b(?:Sherlock|Sherlock.{0,20}Holmes)\\b");
+let wb_eng: Engine = compile_engine(&wb_pat, "X", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false })?;
+if let Engine::Regex { matcher, choice_pike, meta, .. } = &wb_eng {
+assert!(!matcher.has_flat_dfa() && !matcher.uses_pike());
+assert!(matches!(choice_pike, Some(_)) && !meta.span_local);
+} else {
+assert!(false);
+return Ok(());
+}
+let (out3, c3) = run_str(&wb_pat, "X", "Sherlock Sherlock Holmes", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false }, 0)?;
+assert!(c3 == 2 && out3 == "X X Holmes");
+// Direct Pike scan handles repeated short wins and nullable forward-only choices without slow-DFA resync.
+let many_a: Str = rt::text::repeat("a", 2000);
+let (out4, c4) = run_str("a|a.{20}a.*", "X", &many_a, false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false }, 0)?;
+assert!(c4 == 2000 && out4 == rt::text::repeat("X", 2000));
+let (out5, c5) = run_str("(?:|a.{20}b)", "X", "", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false }, 0)?;
+assert!(c5 == 1 && out5 == "X");
+let (out6, c6) = run_str("(?:|a.{20}b)", "X", "a01234567890123456789b", false, Flags { ignore_case: false, whole_word: false, multiline: true, dot_all: false }, 0)?;
+assert!(c6 == 23 && out6.len() == 45);
 Ok(())
 });
 }

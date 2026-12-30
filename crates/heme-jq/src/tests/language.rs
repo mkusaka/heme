@@ -28,6 +28,8 @@ use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
 #[allow(unused_imports)]
+use crate::tests_strptime::*;
+#[allow(unused_imports)]
 use crate::tests_test_support::*;
 use crate::*;
 
@@ -1446,7 +1448,8 @@ fn query_string_surrogates_and_escape_offsets_match_jq() {
         check_null(&QSTR_SURR.map(|(x0, x1)| (Str::from(x0), Str::from(x1))))?;
         let s_bad = "\"\\uD800\\u123é\"";
         let end_bad = escape_run_end(s_bad, 1);
-        assert_eq!(end_bad, 13);
+        assert_eq!(end_bad, 12);
+        assert!(rt::text::is_char_boundary(s_bad, end_bad));
         let mut p_bad = parser(rt::owned(&s_bad), Vec::new());
         p_bad.at = 3;
         let mut out_bad = Str::new();
@@ -1463,7 +1466,8 @@ fn query_string_surrogates_and_escape_offsets_match_jq() {
         assert!(rejected_bad);
         let s_ok = "\"\\uD800\\uDC00\\u123é\"";
         let end_ok = escape_run_end(s_ok, 1);
-        assert_eq!(end_ok, 19);
+        assert_eq!(end_ok, 18);
+        assert!(rt::text::is_char_boundary(s_ok, end_ok));
         let mut p_ok = parser(rt::owned(&s_ok), Vec::new());
         p_ok.at = 3;
         let mut out_ok = Str::new();
@@ -1500,6 +1504,137 @@ fn query_string_surrogates_and_escape_offsets_match_jq() {
                         "Invalid \\uXXXX escape at line 1, column 6 (while parsing '\"\\u12\"')"
                     )
             );
+            Ok(())
+        }
+    });
+}
+
+#[test]
+fn bad_escapes_with_non_ascii_characters_report_compile_errors_without_trapping() {
+    rt::testing::check(|| {
+        let pair_msg = rt::str_concat(
+            "Invalid \\uXXXX\\uXXXX surrogate pair escape at line 1, column 13 ",
+            "(while parsing '\"\\uD800\\u123\"')",
+        );
+        let quad_msg = rt::str_concat(
+            "Invalid \\uXXXX escape at line 1, column 19 ",
+            "(while parsing '\"\\uD800\\uDC00\\u123\"')",
+        );
+        let pair_esc = rt::str_concat(
+            "Invalid \\uXXXX\\uXXXX surrogate pair escape at line 1, column 11 ",
+            "(while parsing '\"\\uD800\\\u{00E9}\"')",
+        );
+        let pair_raw = rt::str_concat(
+            "Invalid \\uXXXX\\uXXXX surrogate pair escape at line 1, column 8 ",
+            "(while parsing '\"\\uD800\"')",
+        );
+        let cases: [(Str, Str); 20] = [
+            (
+                Str::lit("\"\\\u{00E9}\""),
+                Str::lit("Invalid escape at line 1, column 5 (while parsing '\"\\\u{00E9}\"')"),
+            ),
+            (
+                Str::lit("\"\\\u{20AC}\""),
+                Str::lit("Invalid escape at line 1, column 6 (while parsing '\"\\\u{20AC}\"')"),
+            ),
+            (
+                Str::lit("\"\\\u{1F600}\""),
+                Str::lit("Invalid escape at line 1, column 7 (while parsing '\"\\\u{1F600}\"')"),
+            ),
+            (
+                Str::lit("\"\\\u{00E9}\\n\""),
+                Str::lit("Invalid escape at line 1, column 5 (while parsing '\"\\\u{00E9}\"')"),
+            ),
+            (
+                Str::lit("\"\\n\\\u{00E9}\""),
+                Str::lit("Invalid escape at line 1, column 7 (while parsing '\"\\n\\\u{00E9}\"')"),
+            ),
+            (
+                Str::lit("\"\\u123\u{00E9}\""),
+                Str::lit("Invalid \\uXXXX escape at line 1, column 7 (while parsing '\"\\u123\"')"),
+            ),
+            (
+                Str::lit("\"\\u12\u{00E9}3\""),
+                Str::lit("Invalid \\uXXXX escape at line 1, column 6 (while parsing '\"\\u12\"')"),
+            ),
+            (
+                Str::lit("\"\\u\u{00E9}123\""),
+                Str::lit("Invalid \\uXXXX escape at line 1, column 4 (while parsing '\"\\u\"')"),
+            ),
+            (
+                Str::lit("\"\\u123\u{20AC}\""),
+                Str::lit("Invalid \\uXXXX escape at line 1, column 7 (while parsing '\"\\u123\"')"),
+            ),
+            (
+                Str::lit("\"\\u1\u{1F600}\""),
+                Str::lit("Invalid \\uXXXX escape at line 1, column 5 (while parsing '\"\\u1\"')"),
+            ),
+            (Str::lit("\"\\uD800\\u123\u{00E9}\""), pair_msg),
+            (Str::lit("\"\\uD800\\uDC00\\u123\u{00E9}\""), quad_msg),
+            (
+                Str::lit("\"\\u12\\\u{00E9}\""),
+                rt::str_concat(
+                    "Invalid characters in \\uXXXX escape at line 1, column 9 ",
+                    "(while parsing '\"\\u12\\\u{00E9}\"')",
+                ),
+            ),
+            (
+                Str::lit("\"\\u\\\u{1F600}\""),
+                rt::str_concat(
+                    "Invalid characters in \\uXXXX escape at line 1, column 9 ",
+                    "(while parsing '\"\\u\\\u{1F600}\"')",
+                ),
+            ),
+            (
+                Str::lit("\"\\u1\\\u{20AC}\""),
+                rt::str_concat(
+                    "Invalid characters in \\uXXXX escape at line 1, column 9 ",
+                    "(while parsing '\"\\u1\\\u{20AC}\"')",
+                ),
+            ),
+            (Str::lit("\"\\uD800\\\u{00E9}\""), pair_esc),
+            (Str::lit("\"\\uD800\u{00E9}\""), pair_raw),
+            (
+                Str::lit("\"\\\u{00E9}"),
+                Str::lit("Invalid escape at line 1, column 5 (while parsing '\"\\\u{00E9}\"')"),
+            ),
+            (
+                Str::lit("\"\\u12\u{00E9}"),
+                Str::lit("Invalid \\uXXXX escape at line 1, column 6 (while parsing '\"\\u12\"')"),
+            ),
+            (
+                Str::lit("\"\\\\\\\u{00E9}\""),
+                Str::lit("Invalid escape at line 1, column 7 (while parsing '\"\\\\\\\u{00E9}\"')"),
+            ),
+        ];
+        {
+            let _layer_18 = rt::sys::MemFs::provide();
+
+            for (query, expected) in cases.iter() {
+                let (rc, out, err) = cli_text("", &[Str::lit("-cn"), rt::owned(&query)])?;
+                assert_eq!(rc, 3);
+                assert_eq!(&*out, "");
+                assert!(err.contains(&**expected));
+            }
+            let (rc_pref, out_pref, err_pref) = cli_text(
+                "",
+                &[Str::lit("-cn"), Str::lit("\"\u{00E9}\\u123\u{00E9}\"")],
+            )?;
+            assert_eq!(rc_pref, 3);
+            assert_eq!(&*out_pref, "");
+            let pref_want =
+                "Invalid \\uXXXX escape at line 1, column 7 (while parsing '\"\\u123\"')";
+            assert!(err_pref.contains(pref_want));
+            let (rc_ok, out_ok, err_ok) =
+                cli_text("", &[Str::lit("-cn"), Str::lit("\"\\u0041\u{00E9}\"")])?;
+            assert_eq!(rc_ok, 0);
+            assert_eq!(&*out_ok, "\"A\u{00E9}\"\n");
+            assert_eq!(&*err_ok, "");
+            let (rc_bs, out_bs, err_bs) =
+                cli_text("", &[Str::lit("-cn"), Str::lit("\"\\\\\u{00E9}\"")])?;
+            assert_eq!(rc_bs, 0);
+            assert_eq!(&*out_bs, "\"\\\\\u{00E9}\"\n");
+            assert_eq!(&*err_bs, "");
             Ok(())
         }
     });
@@ -2612,6 +2747,214 @@ fn range_transpose_combinations_and_bsearch_match_jq() {
     });
 }
 
+pub(crate) const BSEARCH_NON_ARRAY: [(&str, &str); 18] = [
+    (
+        "try (null | bsearch(1)) catch .",
+        r#""null (null) cannot be searched from""#,
+    ),
+    (
+        "try (true | bsearch(1)) catch .",
+        r#""boolean (true) cannot be searched from""#,
+    ),
+    (
+        "try (false | bsearch(1)) catch .",
+        r#""boolean (false) cannot be searched from""#,
+    ),
+    (
+        "try (0 | bsearch(1)) catch .",
+        r#""number (0) cannot be searched from""#,
+    ),
+    (
+        "try (1.5 | bsearch(1)) catch .",
+        r#""number (1.5) cannot be searched from""#,
+    ),
+    (
+        "try (1.50 | bsearch(1)) catch .",
+        r#""number (1.50) cannot be searched from""#,
+    ),
+    (
+        "try (nan | bsearch(1)) catch .",
+        r#""number (null) cannot be searched from""#,
+    ),
+    (
+        r#"try ("" | bsearch(1)) catch ."#,
+        r#""string (\"\") cannot be searched from""#,
+    ),
+    (
+        r#"try ("abc" | bsearch(1)) catch ."#,
+        r#""string (\"abc\") cannot be searched from""#,
+    ),
+    (
+        "try ({} | bsearch(1)) catch .",
+        r#""object ({}) cannot be searched from""#,
+    ),
+    (
+        "try ({a:1} | bsearch(1)) catch .",
+        r#""object ({\"a\":1}) cannot be searched from""#,
+    ),
+    ("[] | bsearch(1)", "-1"),
+    ("null | bsearch(empty)", ""),
+    (r#"try ({} | bsearch(error("boom"))) catch ."#, r#""boom""#),
+    (
+        "try (null | bsearch(1, 2)) catch .",
+        r#""null (null) cannot be searched from""#,
+    ),
+    ("null | [bsearch(1, 2)?]", "[]"),
+    (
+        r#"try (null | bsearch(1, error("boom"))) catch ."#,
+        r#""null (null) cannot be searched from""#,
+    ),
+    (
+        r#"try first(null | bsearch(1, error("boom"))) catch ."#,
+        r#""null (null) cannot be searched from""#,
+    ),
+];
+
+#[test]
+fn bsearch_rejects_non_array_inputs_matching_jq_1_8() {
+    rt::testing::check(|| {
+        check_null(&BSEARCH_NON_ARRAY.map(|(x0, x1)| (Str::from(x0), Str::from(x1))))?;
+        check_faults(
+            &[
+                (Str::lit("bsearch(1)"), Str::lit("null")),
+                (Str::lit("bsearch(1)"), Str::lit("{}")),
+            ],
+            |k| matches!(k, FaultKind::Runtime),
+        );
+        Ok(())
+    });
+}
+
+#[test]
+fn error_previews_truncate_at_29_bytes_matching_jq_1_8_2() {
+    rt::testing::check(|| {
+        let cases = [
+            (
+                Str::from(r#""123456789012345" | keys"#),
+                Str::from(r#"string ("123456789012345") has no keys"#),
+            ),
+            (
+                Str::from(r#""123456789012345678901234567" | keys"#),
+                Str::from(r#"string ("123456789012345678901234567") has no keys"#),
+            ),
+            (
+                Str::from(r#""1234567890123456789012345678" | keys"#),
+                Str::from(r#"string ("123456789012345678901234...") has no keys"#),
+            ),
+            (
+                Str::from(r#""aaaaaaaaaaaaaaaaaaaaaaaéééé" | keys"#),
+                Str::from(r#"string ("aaaaaaaaaaaaaaaaaaaaaaa...") has no keys"#),
+            ),
+            (
+                Str::from(r#""aaaaaaaaaaaaaaaaaaaaaaaaéééé" | keys"#),
+                Str::from(r#"string ("aaaaaaaaaaaaaaaaaaaaaaaa...") has no keys"#),
+            ),
+            (
+                Str::lit("infinite | bsearch(1)"),
+                Str::lit("number (1.7976931348623157e+308) cannot be searched from"),
+            ),
+            (
+                Str::lit("(-infinite) | bsearch(1)"),
+                Str::lit("number (-1.7976931348623157e+308) cannot be searched from"),
+            ),
+            (
+                Str::from(r#""123456789012345678901234567890" | bsearch(1)"#),
+                Str::from(r#"string ("123456789012345678901234...") cannot be searched from"#),
+            ),
+            (
+                Str::lit("{alpha:1,beta:2,gamma:3,delta:4} | bsearch(1)"),
+                Str::from(r#"object ({"alpha":1,"beta":2,"gamm...}) cannot be searched from"#),
+            ),
+            (
+                Str::lit("12345678901234567890123456789 | keys"),
+                Str::lit("number (12345678901234567890123456789) has no keys"),
+            ),
+            (
+                Str::lit("123456789012345678901234567890 | keys"),
+                Str::lit("number (12345678901234567890123456...) has no keys"),
+            ),
+            (
+                Str::lit("{alpha:1,beta:2,gamma:3,delta:4} | tonumber"),
+                Str::from(r#"object ({"alpha":1,"beta":2,"gamm...}) cannot be parsed as a number"#),
+            ),
+            (
+                Str::lit("[1,2,3,4,5,6,7,8,9,10,11,12,13,14] | tonumber"),
+                Str::lit("array ([1,2,3,4,5,6,7,8,9,10,11,...]) cannot be parsed as a number"),
+            ),
+            (
+                Str::from(r#""123456789012345678901234567890" + 1"#),
+                Str::from(
+                    r#"string ("123456789012345678901234...") and number (1) cannot be added"#,
+                ),
+            ),
+            (
+                Str::from(r#""123456789012345678901234567890" | .[]"#),
+                Str::from(r#"Cannot iterate over string ("123456789012345678901234...")"#),
+            ),
+            (
+                Str::lit("{}[{alpha:1,beta:2,gamma:3,delta:4}]"),
+                Str::from(r#"Cannot index object with object ({"alpha":1,"beta":2,"gamm...})"#),
+            ),
+            (
+                Str::from(r#"[1]["123456789012345678901234567890"]"#),
+                Str::from(r#"Cannot index array with string ("123456789012345678901234...")"#),
+            ),
+            (
+                Str::lit("{}[infinite]"),
+                Str::lit("Cannot index object with number (1.7976931348623157e+308)"),
+            ),
+            (
+                Str::from(r#"pow("abcdefghijklmnopqrstuvwxyz0123456789"; 2)"#),
+                Str::from(r#"string ("abcdefghijklmnopqrstuvwx...") number required"#),
+            ),
+            (
+                Str::lit("fmod(1; [1,2,3,4,5,6,7,8,9,10,11,12,13,14])"),
+                Str::lit("array ([1,2,3,4,5,6,7,8,9,10,11,...]) number required"),
+            ),
+            (
+                Str::from(r#"fma(1; 2; {"alpha":"abcdefghijklmnopqrstuvwxyz"})"#),
+                Str::from(r#"object ({"alpha":"abcdefghijklmno...}) number required"#),
+            ),
+            (
+                Str::from(r#""abcdefghijklmnopqrstuvwxyz0123456789" | cosh"#),
+                Str::from(r#"string ("abcdefghijklmnopqrstuvwx...") number required"#),
+            ),
+            (
+                Str::from(r#""abcdefghijklmnopqrstuvwxyz0123456789" | lgamma"#),
+                Str::from(r#"string ("abcdefghijklmnopqrstuvwx...") number required"#),
+            ),
+            (
+                Str::from(r#""abcdefghijklmnopqrstuvwxyz0123456789!" | @base64d"#),
+                Str::from(r#"string ("abcdefghijklmnopqrstuvwx...") is not valid base64 data"#),
+            ),
+            (
+                Str::from(r#""abcdefghijklmnopqrstuvwxyz0123456789a" | @base64d"#),
+                Str::from(r#"string ("abcdefghijklmnopqrstuvwx...") trailing base64 byte found"#),
+            ),
+        ];
+        for (filter, want) in cases.iter() {
+            rt::assert_text(&filter, &r2_msg(filter, "null"), &want);
+        }
+        let div_lhs = "number (12345678901234567890123456...) and number (0)";
+        let div_filter = "123456789012345678901234567890 / 0";
+        let div_want = rt::text(&[&div_lhs, &" cannot be divided because the divisor is zero"]);
+        rt::assert_text(&div_filter, &r2_msg(div_filter, "null"), &div_want);
+        expect_eval(
+            "try (infinite | bsearch(1)) catch .",
+            "null",
+            r#""number (1.7976931348623157e+308) cannot be searched from""#,
+        )?;
+        let bad_key = "{(123456789012345678901234567890): 1}";
+        assert!(matches!(fault_kind(bad_key, "null"), FaultKind::Compile(_)));
+        rt::assert_text(
+            &bad_key,
+            &r2_msg(bad_key, "null"),
+            &"Cannot use number (12345678901234567890123456...) as object key",
+        );
+        Ok(())
+    });
+}
+
 pub(crate) const GEN: [(&str, &str, &str); 39] = [
     (
         "{\"a\":[1,{\"b\":2}]} | walk(if type == \"number\" then .+1 else . end)",
@@ -2986,7 +3329,7 @@ fn error_payload_try_catch_and_optional_operator_match_jq() {
     });
 }
 
-pub(crate) const FAULT_COMPILE: [(&str, &str); 39] = [
+pub(crate) const FAULT_COMPILE: [(&str, &str); 36] = [
     ("{a: 1, 2}", "null"),
     (r"{a: . as $x | $x}", "null"),
     ("{a: def f: 1; f}", "null"),
@@ -3008,7 +3351,6 @@ pub(crate) const FAULT_COMPILE: [(&str, &str); 39] = [
     (".[foo]", "[10,20,30]"),
     ("{123:1}", "[10,20,30]"),
     ("{0:1}", "[10,20,30]"),
-    ("(.a)?.b", "{\"a\":{\"b\":1}}"),
     (".[:]", "[1,2]"),
     (".[:]?", "[1,2]"),
     ("{,}", "null"),
@@ -3022,8 +3364,6 @@ pub(crate) const FAULT_COMPILE: [(&str, &str); 39] = [
     ("reduce .[] as $x (0; .+$x", "null"),
     ("foreach .[] as (0; .)", "null"),
     ("try 1/0 catch .", "null"),
-    (".a??.b", "1"),
-    (".?.a", "1"),
     ("nosuch", "1"),
     (". ,", "1"),
 ];
@@ -3470,9 +3810,9 @@ pub(crate) const CLI_ALT: [CliCase; 21] = [
         stdin: "",
         flags: Flags::SplitNc,
         filter: "({b:1})?.b",
-        rc: 3,
-        out: "",
-        err: Stderr::NonEmpty,
+        rc: 0,
+        out: "1\n",
+        err: Stderr::Any,
     },
     CliCase {
         stdin: "",
@@ -3488,6 +3828,200 @@ pub(crate) const CLI_ALT: [CliCase; 21] = [
 fn cli_atomic_lexing_and_parenthesized_postfix_match_jq() {
     rt::testing::check(|| {
         check_cli(&CLI_ALT)?;
+        Ok(())
+    });
+}
+
+#[test]
+fn postfix_steps_follow_optional_per_jq_1_8() {
+    rt::testing::check(|| {
+        check_eval(&[
+            (
+                Str::lit("capture(\"(?<y>[0-9]+)-\")?.y"),
+                Str::lit("\"2024-05\""),
+                Str::lit("\"2024\""),
+            ),
+            (
+                Str::lit("fromjson?.a"),
+                Str::lit("\"{\\\"a\\\":1}\""),
+                Str::lit("1"),
+            ),
+            (
+                Str::lit("[fromjson?.a]"),
+                Str::lit("\"notjson\""),
+                Str::lit("[]"),
+            ),
+            (
+                Str::lit("(.a)?.b"),
+                Str::lit("{\"a\":{\"b\":1}}"),
+                Str::lit("1"),
+            ),
+            (Str::lit("({b:1})?.b"), Str::lit("null"), Str::lit("1")),
+            (
+                Str::lit(". as $x | $x?.a"),
+                Str::lit("{\"a\":1}"),
+                Str::lit("1"),
+            ),
+            (Str::lit("first?[0]"), Str::lit("[[10,20]]"), Str::lit("10")),
+            (
+                Str::lit("map(.+1)?[1:]"),
+                Str::lit("[1,2,3]"),
+                Str::lit("[3,4]"),
+            ),
+            (
+                Str::lit(".a??.b"),
+                Str::lit("{\"a\":{\"b\":2}}"),
+                Str::lit("2"),
+            ),
+            (Str::lit("[.a??.b]"), Str::lit("1"), Str::lit("[]")),
+            (Str::lit(".?.a"), Str::lit("{\"a\":1}"), Str::lit("1")),
+            (
+                Str::lit("[(.[], error(\"x\"))?.a]"),
+                Str::lit("[{\"a\":1},{\"a\":2}]"),
+                Str::lit("[1,2]"),
+            ),
+            (
+                Str::lit("\"a\" as $k | [({\"a\":1}, {\"a\":2}, error(\"x\"))?.\"\\($k)\"]"),
+                Str::lit("null"),
+                Str::lit("[1,2]"),
+            ),
+            (
+                Str::lit("0 as $i | [([10], [20], error(\"x\"))?[$i]]"),
+                Str::lit("null"),
+                Str::lit("[10,20]"),
+            ),
+            (Str::lit("1?.a? // 9"), Str::lit("null"), Str::lit("9")),
+            (
+                Str::lit("fromjson?.a // 9"),
+                Str::lit("\"notjson\""),
+                Str::lit("9"),
+            ),
+            (
+                Str::lit("path((.a)?.b)"),
+                Str::lit("{\"a\":{}}"),
+                Str::lit("[\"a\",\"b\"]"),
+            ),
+            (
+                Str::lit("path(.?.a)"),
+                Str::lit("{\"a\":{}}"),
+                Str::lit("[\"a\"]"),
+            ),
+            (
+                Str::lit("path(.a??.b)"),
+                Str::lit("{\"a\":{\"b\":1}}"),
+                Str::lit("[\"a\",\"b\"]"),
+            ),
+            (
+                Str::lit("(.a)?.b |= . + 1"),
+                Str::lit("{\"a\":{\"b\":1}}"),
+                Str::lit("{\"a\":{\"b\":2}}"),
+            ),
+            (Str::lit("(.a)?.b = 2"), Str::lit("1"), Str::lit("1")),
+            (
+                Str::lit("del((.a)?.b)"),
+                Str::lit("{\"a\":{\"b\":1}}"),
+                Str::lit("{\"a\":{}}"),
+            ),
+            (
+                Str::lit("[({a:{b:1}}, 2, {a:{b:3}})?.a ?.b]"),
+                Str::lit("null"),
+                Str::lit("[1,3]"),
+            ),
+            (
+                Str::lit(".a ? # c\n.b"),
+                Str::lit("{\"a\":{\"b\":7}}"),
+                Str::lit("7"),
+            ),
+            (Str::lit("[.a ? ?]"), Str::lit("1"), Str::lit("[]")),
+        ])?;
+        // Errors raised by the suffix after `?` are not caught by the earlier `?`, and whitespace or
+        // comments before `?` still bind `?` to the single selector step rather than wrapping `base`.
+        check_faults(
+            &[
+                (Str::lit("1?.a"), Str::lit("null")),
+                (Str::lit("(.a)?.b"), Str::lit("{\"a\":1}")),
+                (Str::lit(".a??.b"), Str::lit("{\"a\":1}")),
+                (Str::lit(".?.a"), Str::lit("1")),
+                (Str::lit("1?[0]"), Str::lit("null")),
+                (Str::lit("1?[]"), Str::lit("null")),
+                (Str::lit("(.a)?.b = 2"), Str::lit("{\"a\":1}")),
+                (Str::lit(".a.b ?.c"), Str::lit("1")),
+                (Str::lit(".a.b # c\n?.c"), Str::lit("1")),
+                (Str::lit(".a[0] ?.c"), Str::lit("1")),
+                (Str::lit(".a[] ?.c"), Str::lit("1")),
+                (Str::lit(".a.\"b\" ?.c"), Str::lit("1")),
+            ],
+            |k| matches!(k, FaultKind::Runtime),
+        );
+        check_faults(
+            &[
+                (Str::lit("1?.2"), Str::lit("null")),
+                (Str::lit("1?..a"), Str::lit("null")),
+            ],
+            |k| matches!(k, FaultKind::Compile(_)),
+        );
+        check_cli(&[
+            CliCase {
+                stdin: "1\n",
+                flags: Flags::Compact,
+                filter: ".a.b ?.c",
+                rc: 5,
+                out: "",
+                err: Stderr::NonEmpty,
+            },
+            CliCase {
+                stdin: "1\n",
+                flags: Flags::Compact,
+                filter: ".a ?// 1",
+                rc: 3,
+                out: "",
+                err: Stderr::Contains("syntax error, unexpected ?//"),
+            },
+            CliCase {
+                stdin: "1\n",
+                flags: Flags::Compact,
+                filter: ".a # c\n?// 1",
+                rc: 3,
+                out: "",
+                err: Stderr::Contains("syntax error, unexpected ?//"),
+            },
+        ])?;
+        let mut p_eof = parser(Str::lit(".a   "), Vec::new());
+        p_eof.at = 2;
+        assert!(!p_eof.eat_opt_q());
+        assert_eq!(p_eof.at, 2);
+        assert!(matches!(p_eof.last, None));
+        // Interleaved postfix `?` chains add a recursive `Node.Try` per step and share the 64-level
+        // nesting cap (including across parens), while flat `.a?` steps and siblings stay uncharged.
+        assert_eq!(
+            &*run_filter(&wrap_query(".a??", "", "", 32), "null", true)?,
+            "null"
+        );
+        assert_eq!(
+            &*run_filter(&wrap_query(".a?", "", "", 80), "null", true)?,
+            "null"
+        );
+        assert_eq!(
+            &*run_filter(&wrap_query(".a ?", "", "", 65), "null", true)?,
+            "null"
+        );
+        let sib = wrap_query(".a??", "", "", 40);
+        assert_eq!(
+            &*run_filter(&rt::text(&[&"[", &sib, &", ", &sib, &"]"]), "null", true)?,
+            "[null,null]"
+        );
+        assert!(matches!(
+            fault_kind(&wrap_query(".a??", "", "", 65), "null"),
+            FaultKind::Compile(_)
+        ));
+        assert!(matches!(
+            fault_kind(&wrap_query(".a??", "", "", 5000), "null"),
+            FaultKind::Compile(_)
+        ));
+        assert!(matches!(
+            fault_kind(&rt::text(&[&"(", &sib, &")", &sib]), "null"),
+            FaultKind::Compile(_)
+        ));
         Ok(())
     });
 }
@@ -3543,7 +4077,7 @@ fn input_surrogate_escapes_helpers_and_stream_seq_cli_modes_match_jq() {
         assert!(matches!(decode_surrogate_pair(0xd800, b"\\u0041", 0), None));
         assert!(matches!(decode_surrogate_pair(0xd800, b"\\udc0", 0), None));
         {
-            let _layer_23 = rt::sys::MemFs::provide();
+            let _layer_26 = rt::sys::MemFs::provide();
 
             let (c1, _, e1) = cli_text("\"\\ud800\\udc0Z\"\n", &[Str::lit("-c"), Str::lit(".")])?;
             assert!(
@@ -3564,8 +4098,8 @@ fn input_surrogate_escapes_helpers_and_stream_seq_cli_modes_match_jq() {
             )?;
             assert!(c4 == 5 && e4.contains("Invalid literal at line 1, column 10"));
             {
-                let _layer_21 = rt::sys::stdio::Capture::provide();
-                let _layer_22 = StdioTestHost::provide();
+                let _layer_24 = rt::sys::stdio::Capture::provide();
+                let _layer_25 = StdioTestHost::provide();
 
                 let (c5, o5, e5) = cli_stdio_text(
                     "{\"a\":\"\\ud800\"}\n",

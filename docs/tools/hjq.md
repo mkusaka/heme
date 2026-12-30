@@ -1,7 +1,7 @@
 # hjq
 
 Port of `bjq` (`apps/bjq`, which uses `pkg/regex` and `std/cli`) at the pinned commit, translated by `blood2rs`. The reference is
-Blood v0.0.25, which itself targets jq 1.8. Only `Cargo.toml`, the head of `src/root.rs`, and `src/bin.rs` are written by hand,
+Blood v0.0.28, which itself targets jq 1.8. Only `Cargo.toml`, the head of `src/root.rs`, and `src/bin.rs` are written by hand,
 and the places under "Hand edits". Each file of Blood is the Rust file of the same name: `eval/owned.blood` is `src/eval/owned.rs`, and `cli_tests.blood`
 is `src/tests/cli.rs`. `src/expanded` holds what Blood's `@cli.Command` and `@Name` write.
 
@@ -13,11 +13,14 @@ is `src/tests/cli.rs`. `src/expanded` holds what Blood's `@cli.Command` and `@Na
 - The evaluator has several forms: one that counts results, one that writes into a list, one that takes its input over (`owned`), and one that stops after a number of results.
 - A value is a `null`, a boolean, a number with its text, a string, a list, or an object with separate lists of keys and values. Numbers keep the text they were written with.
 - Input is read in blocks and cut into documents by a scanner that remembers its state, so a document can be cut anywhere.
-- Single threaded, except for very deep values, which are freed without recursion.
+- Single threaded. Iterative clone and drop for nested `Value` buffers now come from compiler glue in Blood and the generated `heme_rt::deep` implementations in Rust.
+- `strptime` uses Blood's portable C-locale parser, including UTC epoch seconds, week and day-of-year calculations, and embedded NUL handling.
 
 ## Behaviour kept from Blood
 
 - How deep functions may call each other depends on the stack: see "Depth of calls".
+- `@csv` and `@html` escape embedded NUL as `\0`, including under `--raw-output0`.
+- Bare Unicode script properties match the script itself, not its extensions. `cbrt` uses Blood's standard math function rather than the former jq-specific approximation.
 - The display of a syntax error cuts the filter at a fixed number of bytes. Where that is inside a character, both programs stop with status 101. The text of the stop differs.
 - The line number in an error (`at <stdin>:1`) depends on how much of a pipe arrived at once.
 - `-R`, `--stream`, and filters that ask for `input_line_number` write their results only when the input ends or the output buffer is full. Other filters write after each document.
@@ -51,7 +54,7 @@ The first port by hand allowed 4,096 calls on every system. This one follows Blo
 
 ## Hand edits
 
-`hjqfix.py` makes them after each translation and fails if a place is not found as often as expected.
+`scripts/blood2rs/edits.py apply hjq` applies `edits/hjq.patch` after translation.
 
 | File | Places | Why |
 | --- | --- | --- |
@@ -72,26 +75,32 @@ instructions of `bjq`, with it 23 did, before the changes to the translator.
 
 | Upstream | Rust (`src/tests`) | Tests |
 | --- | --- | --- |
-| `builtins_tests.blood` | `builtins.rs` | 27 |
+| `builtins_tests.blood` | `builtins.rs` | 30 |
 | `cli_path_fidelity_tests.blood` | `cli_path_fidelity.rs` | 1 |
-| `cli_tests.blood` | `cli.rs` | 30 |
+| `cli_tests.blood` | `cli.rs` | 31 |
 | `engine_tests.blood` | `engine.rs` | 48 |
-| `execution_tests.blood` | `execution.rs` | 24 |
-| `fast_array_whole_tests.blood` | `fast_array_whole.rs` | 6 |
-| `language_tests.blood` | `language.rs` | 46 |
+| `execution_tests.blood` | `execution.rs` | 27 |
+| `fast_array_whole_tests.blood` | `fast_array_whole.rs` | 7 |
+| `language_tests.blood` | `language.rs` | 50 |
 | `path_generator_tests.blood` | `path_generator.rs` | 8 |
-| `path_tests.blood` | `path.rs` | 17 |
+| `path_tests.blood` | `path.rs` | 20 |
 | `perf_mode_b_tests.blood` | `perf_mode_b.rs` | 11 |
 | `read_origin_tests.blood` | `read_origin.rs` | 12 |
-| `stdlib_tests.blood` | `stdlib.rs` | 24 |
+| `stdlib_tests.blood` | `stdlib.rs` | 27 |
+| `strptime_tests.blood` | `strptime.rs` | 13 |
 | `test_support_tests.blood` | `test_support.rs` | helpers |
 | `scalar_eval_tests.blood` | `scalar_eval.rs` | 1 |
-| `projection_owned_modules_tests.blood` | `projection_owned_modules.rs` | 8 |
-| `add_fold_tests.blood` | `add_fold.rs` | 3 |
+| `projection_owned_modules_tests.blood` | `projection_owned_modules.rs` | 11 |
+| `add_fold_tests.blood` | `add_fold.rs` | 9 |
 
-266 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test. Both limits of `@budget` (allocations and steps) are checked. No test has a seed.
+306 upstream tests map to 306 Rust tests. Both limits of `@budget` (allocations and steps) are checked. No test has a seed.
 
-## Checks
+## v0.0.28 verification
+
+`gen.py hjq` reported zero messages. `edits.py check hjq` compared 79 files with no differing lines. `cargo fmt -p heme-jq --check` passed.
+`cargo check -p heme-jq --all-targets` and `cargo nextest run -p heme-jq` were blocked during the shared `heme-regex` update by errors in `teddy.rs` and `ucd/scripts.rs`. The v0.0.28 tests have not yet run.
+
+## Earlier checks (before v0.0.28)
 
 The same on Linux x86-64, Linux ARM64, and macOS ARM64 unless a line says otherwise.
 
@@ -111,7 +120,7 @@ The same on Linux x86-64, Linux ARM64, and macOS ARM64 unless a line says otherw
 The filters of the random comparisons are drawn until the time is up, so the systems differ in their number. One kind of comparison did not find a real mistake: until the
 one for mathematical functions was added, `log10` and others with another last digit went unnoticed on macOS.
 
-## Performance
+## Earlier performance (before v0.0.28)
 
 1,019 combinations of options, filters and inputs against `bjq`, three runs each on a loaded Apple M-series Mac (load about 318), with the release profile of this
 repository. Every output was the same. Instructions do not depend on the load as much as time does; the times are not publishable.

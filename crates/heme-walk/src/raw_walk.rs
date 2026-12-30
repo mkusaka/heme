@@ -6,85 +6,19 @@ pub(crate) const RAW_DIRENT_CHUNK: u64 = 131_072;
 /// The buffer one Darwin `getattrlistbulk` read fills: whole records, as many as the kernel fits.
 pub(crate) const RAW_BULK_CHUNK: u64 = 32_768;
 
-/// Settings for `RawWalk`.
-#[derive(Clone, Debug)]
-pub struct RawOptions {
-pub roots: Vec<Bytes>,
-pub hidden: bool,
-pub no_ignore: bool,
-pub gitignore: GitIgnorePolicy,
-pub max_depth: Option<u64>,
-pub excludes: Vec<Glob>,
-pub enter_git: bool,
-pub sorted: bool,
-pub global_ignore: Option<Str>,
-/// Which tool's private ignore file this walk reads: `.rgignore` for `bgrep`, `.fdignore`
-/// for `bfd`. Neither tool reads the other's file, matching `ripgrep` and `fd 10.5.2`.
-pub tool: ToolIgnore,
-/// Which ignore sources this walk reads (`--no-ignore-dot`, `--no-ignore-global`, ...).
-pub ignore: IgnoreOptions,
-/// `rg --one-file-system`: do not descend into a directory whose `st_dev` differs from the
-/// walk root's. The raw backend reads `st_dev` from the opened descriptor, so every root is
-/// checked on its own exactly as `rg` documents.
-pub one_file_system: bool,
-}
-
-impl RawOptions {
-pub fn new(roots: &Vec<Bytes>) -> RawOptions {
-RawOptions { roots: rt::clone_vec(roots), hidden: false, no_ignore: false, gitignore: GitIgnorePolicy::RepoOnly, max_depth: None, excludes: Vec::new(), enter_git: false, sorted: true, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false }
-}
-}
-
-impl RawOptions {
-pub fn from_strs(roots: &Vec<Str>) -> RawOptions {
-let mut raw: Vec<Bytes> = Vec::with_capacity(roots.len());
-for i in 0..roots.len() as u64 {
-raw.push(raw_bytes_from_str(&roots[i as usize]));
-}
-RawOptions { roots: raw, hidden: false, no_ignore: false, gitignore: GitIgnorePolicy::RepoOnly, max_depth: None, excludes: Vec::new(), enter_git: false, sorted: true, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false }
-}
-}
-
-/// One entry yielded by `RawWalk`, preserving raw OS path bytes without lossy UTF-8 conversion.
-#[derive(Clone, Debug)]
-pub struct RawEntry {
-pub path: Bytes,
-pub rel: Bytes,
-pub name: Bytes,
-pub kind: FileKind,
-pub depth: u64,
-}
-
-#[derive(Clone, Debug)]
-pub struct RawWalk {
-pub opts: RawOptions,
-pub ig: Ignore,
-pub(crate) core: WalkCore,
-pub root_at: u64,
-pub bad: Option<Str>,
-pub errors: Vec<Str>,
-pub repo: bool,
-}
-
-impl RawWalk {
-pub fn new(opts: &RawOptions) -> RawWalk {
-RawWalk { opts: opts.clone(), ig: Ignore::empty(), core: new_walk_core(), root_at: 0, bad: None, errors: Vec::new(), repo: false }
-}
-}
-
-impl RawWalk {
-/// Every path the raw walk could not read (or truncated at `MAX_DEPTH`), in encounter order.
-pub fn all_errors(&self) -> &[Str] {
-&self.errors
-}
-}
-
 /// The `st_dev` of the directory open as `fd`, or `None` when `fstat` fails.
 pub fn dir_dev(fd: &DirFd) -> Option<u64> {
-match 'try_2: {
-let st: CStat = match fd.borrow().fstat() { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
+match 'try_1: {
+let st: CStat = match fd.borrow().fstat() { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
 Ok(Some(rt::sys::stat_dev(st)))
 } { Ok(v) => v, Err(Errno { .. }) => None, }
+}
+
+/// File identity of the directory open as `fd` (including the Windows 128-bit high word), or
+/// `None` when the file number is unavailable (all-zero). Fails with `std.os.Errno` when `fstat`
+/// fails.
+pub fn dir_file_id(fd: &DirFd) -> Result<Option<FileId>, Errno> {
+Ok(rt::sys::stat_meta(fd.borrow().fstat()?).file_id())
 }
 
 /// The `st_dev` of the entry at `path` (`0` when it cannot be read), the boundary
@@ -94,8 +28,8 @@ if path.is_empty() {
 return 0;
 }
 let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-let res: Result<CStat, i32> = match 'try_3: {
-Ok(Ok(match cwd.fstatat_bytes(path, 0) { Ok(v) => v, Err(e) => break 'try_3 Err(e) }))
+let res: Result<CStat, i32> = match 'try_2: {
+Ok(Ok(match cwd.fstatat_bytes(path, 0) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 let _ = rt::DirFd::into_raw(cwd);
 match res {
@@ -194,8 +128,8 @@ let flags: i32 = if follow {
 rt::os::AT_SYMLINK_NOFOLLOW
 };
 let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-let res: Result<CStat, i32> = match 'try_4: {
-Ok(Ok(match cwd.fstatat_bytes(path, flags) { Ok(v) => v, Err(e) => break 'try_4 Err(e) }))
+let res: Result<CStat, i32> = match 'try_3: {
+Ok(Ok(match cwd.fstatat_bytes(path, flags) { Ok(v) => v, Err(e) => break 'try_3 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 let _ = rt::DirFd::into_raw(cwd);
 match res {
@@ -225,8 +159,8 @@ return FileKind::Symlink;
 if ent.dtype != 0 {
 return FileKind::Other;
 }
-let ok: bool = match 'try_5: {
-match dir.fstatat_in(dent_buf, ent.name_off, ent.name_len, st, rt::os::AT_SYMLINK_NOFOLLOW) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
+let ok: bool = match 'try_4: {
+match dir.fstatat_in(dent_buf, ent.name_off, ent.name_len, st, rt::os::AT_SYMLINK_NOFOLLOW) { Ok(v) => v, Err(e) => break 'try_4 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 if ok {
@@ -397,8 +331,8 @@ if !kind_known {
 kind = resolve_dirent_kind(dir, dent_buf, ent, &mut st);
 }
 if cfg.follow && matches!(kind, FileKind::Symlink) {
-let ok_f: bool = match 'try_9: {
-match dir.fstatat_in(dent_buf, ent.name_off, ent.name_len, &mut st, 0) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
+let ok_f: bool = match 'try_8: {
+match dir.fstatat_in(dent_buf, ent.name_off, ent.name_len, &mut st, 0) { Ok(v) => v, Err(e) => break 'try_8 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 if ok_f {
@@ -464,8 +398,8 @@ darwin_mode_with_ifmt(mode, objtype)
 0
 } };
 if !complete {
-let stat_ok: bool = match 'try_12: {
-match dir.fstatat_in(dent_buf, noff, raw_len, &mut st, rt::os::AT_SYMLINK_NOFOLLOW) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+let stat_ok: bool = match 'try_11: {
+match dir.fstatat_in(dent_buf, noff, raw_len, &mut st, rt::os::AT_SYMLINK_NOFOLLOW) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 if stat_ok {
@@ -596,11 +530,11 @@ ReadFileRes::Err
 }
 
 pub(crate) fn read_at_res(dir: &DirFd, name: &[u8], optional: bool, quiet_dir: bool) -> ReadFileRes {
-match 'try_14: {
+match 'try_13: {
 // O_NONBLOCK is a no-op on regular files and prevents a FIFO named .gitignore from blocking openat.
-let fd: Fd = match dir.open_at_bytes(name, rt::os::O_RDONLY | rt::os::O_NONBLOCK, 0) { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
+let fd: Fd = match dir.open_at_bytes(name, rt::os::O_RDONLY | rt::os::O_NONBLOCK, 0) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
 let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
-Ok(match match read_fd_bounded_ignore(fd) { Ok(v) => v, Err(e) => break 'try_14 Err(e) } {
+Ok(match match read_fd_bounded_ignore(fd) { Ok(v) => v, Err(e) => break 'try_13 Err(e) } {
 Some(data) => ReadFileRes::Ok(data),
 None => ReadFileRes::Skip,
 })
@@ -618,8 +552,8 @@ if rt::bytes::find_byte(path, 0, path.len() as u64, 0) < path.len() as u64 {
 return Err(Errno { code: libc::EINVAL });
 }
 let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-let opened: Result<Fd, i32> = match 'try_15: {
-Ok(Ok(match cwd.open_at_bytes(path, rt::os::O_RDONLY | rt::os::O_NONBLOCK, 0) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }))
+let opened: Result<Fd, i32> = match 'try_14: {
+Ok(Ok(match cwd.open_at_bytes(path, rt::os::O_RDONLY | rt::os::O_NONBLOCK, 0) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 let _ = rt::DirFd::into_raw(cwd);
 match opened {
@@ -632,8 +566,8 @@ Err(code) => Err(Errno { code }),
 }
 
 pub(crate) fn raw_read_file_res(path: &[u8], optional: bool, quiet_dir: bool) -> ReadFileRes {
-match 'try_16: {
-Ok(match match read_ignore_path_bytes(path) { Ok(v) => v, Err(e) => break 'try_16 Err(e) } {
+match 'try_15: {
+Ok(match match read_ignore_path_bytes(path) { Ok(v) => v, Err(e) => break 'try_15 Err(e) } {
 Some(data) => ReadFileRes::Ok(data),
 None => ReadFileRes::Skip,
 })
@@ -642,37 +576,51 @@ None => ReadFileRes::Skip,
 
 pub(crate) fn raw_read_text_quiet(path: &[u8]) -> Option<Str> {
 match raw_read_file_res(path, true, true) {
-ReadFileRes::Ok(data) => match 'try_17: {
-Ok(Some(match bytes_to_str(&data) { Ok(v) => v, Err(e) => break 'try_17 Err(e) }))
+ReadFileRes::Ok(data) => match 'try_16: {
+Ok(Some(match bytes_to_str(&data) { Ok(v) => v, Err(e) => break 'try_16 Err(e) }))
 } { Ok(v) => v, Err(Malformed { .. }) => None, },
 _ => None,
 }
 }
 
-pub(crate) fn raw_load_gitdir_text_exclude(ig: &mut Ignore, repo_dir: &[u8], ptr_text: &str, base: &[u8], bkind: BaseKind, report_non_utf8: bool, quiet_dir: bool, bad: &mut Option<Str>, errors: &mut Vec<Str>) {
-let (gitdir, common_path) = match gitfile_paths(repo_dir, ptr_text) {
-Some(value) => value,
-None => return,
+pub(crate) fn raw_gitfile_exclude_path(repo_dir: &[u8], ptr_text: &str) -> Option<OsPath> {
+let Some((gitdir, common_path)) = gitfile_paths(repo_dir, ptr_text) else {
+return None;
 };
-let excl: Bytes = gitfile_exclude_path(&gitdir, &raw_read_text_quiet(&common_path));
-apply_read_res_opt(ig, base, bkind, &raw_read_file_res(&excl, true, quiet_dir), Tier::Exclude, &excl, report_non_utf8, bad, errors);
+let excl = gitfile_exclude_path(&gitdir, &raw_read_text_quiet(&common_path));
+Some(rt::OsPath::from_owned_bytes(excl))
+}
+
+pub(crate) fn raw_load_gitdir_text_exclude(ig: &mut Ignore, repo_dir: &[u8], ptr_text: &str, base: &[u8], bkind: BaseKind, report_non_utf8: bool, quiet_dir: bool, bad: &mut Option<Str>, errors: &mut Vec<Str>) {
+let Some(excl) = raw_gitfile_exclude_path(repo_dir, ptr_text) else {
+return;
+};
+let res = raw_read_file_res(excl.view_of(), true, quiet_dir);
+apply_read_res_opt(ig, base, bkind, &res, Tier::Exclude, excl.view_of(), report_non_utf8, bad, errors);
+}
+
+pub(crate) fn raw_git_exclude_path(dir: &[u8], git_kind: FileKind) -> Option<OsPath> {
+let git_path = join_path_bytes(dir, b".git");
+let eff = match git_kind {
+FileKind::Symlink => match 'try_17: {
+Ok((match raw_stat_at(&git_path, true) { Ok(v) => v, Err(e) => break 'try_17 Err(e) }).kind)
+} { Ok(v) => v, Err(IoError { .. }) => FileKind::Other, },
+FileKind::Dir | FileKind::File | FileKind::Other => git_kind,
+};
+if matches!(eff, FileKind::Dir) {
+let excl = join_path_bytes(&git_path, b"info/exclude");
+return Some(rt::OsPath::from_owned_bytes(excl));
+}
+if matches!(eff, FileKind::File) && let Some(ptr) = raw_read_text_quiet(&git_path) {
+return raw_gitfile_exclude_path(dir, &ptr);
+}
+None
 }
 
 pub(crate) fn raw_load_git_exclude(ig: &mut Ignore, dir: &[u8], base: &[u8], bkind: BaseKind, git_kind: FileKind, report_non_utf8: bool, quiet_dir: bool, bad: &mut Option<Str>, errors: &mut Vec<Str>) {
-let git_path: Bytes = join_path_bytes(dir, b".git");
-let eff: FileKind = match git_kind {
-FileKind::Symlink => match 'try_18: {
-Ok((match raw_stat_at(&git_path, true) { Ok(v) => v, Err(e) => break 'try_18 Err(e) }).kind)
-} { Ok(v) => v, Err(IoError { .. }) => FileKind::Other, },
-_ => git_kind,
-};
-if matches!(eff, FileKind::Dir) {
-let excl: Bytes = join_path_bytes(&git_path, b"info/exclude");
-apply_read_res_opt(ig, base, bkind, &raw_read_file_res(&excl, true, quiet_dir), Tier::Exclude, &excl, report_non_utf8, bad, errors);
-} else if matches!(eff, FileKind::File) {
-if let Some(ptr) = raw_read_text_quiet(&git_path) {
-raw_load_gitdir_text_exclude(ig, dir, &ptr, base, bkind, report_non_utf8, quiet_dir, bad, errors);
-}
+if let Some(excl) = raw_git_exclude_path(dir, git_kind) {
+let res = raw_read_file_res(excl.view_of(), true, quiet_dir);
+apply_read_res_opt(ig, base, bkind, &res, Tier::Exclude, excl.view_of(), report_non_utf8, bad, errors);
 }
 }
 
@@ -684,8 +632,8 @@ let mut j: u64 = i;
 while j < dir.len() as u64 && dir[j as usize] != 47 {
 j = j + 1;
 }
-let ok: bool = match 'try_21: {
-match rt::bytes::validate_utf8(&dir[i as usize..j as usize]) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
+let ok: bool = match 'try_20: {
+match rt::bytes::validate_utf8(&dir[i as usize..j as usize]) { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Malformed { .. }) => false, };
 if !ok {
@@ -698,8 +646,8 @@ j = j + 1;
 i = j;
 }
 if utf8_end > 0 && let Some(pfx) = decode_utf8_line(&dir[..utf8_end as usize]) {
-let resolved: Option<Str> = match 'try_23: {
-Ok(Some(match rt::sys::fs::resolve(&pfx) { Ok(v) => v, Err(e) => break 'try_23 Err(e) }))
+let resolved: Option<Str> = match 'try_22: {
+Ok(Some(match rt::sys::fs::resolve(&pfx) { Ok(v) => v, Err(e) => break 'try_22 Err(e) }))
 } { Ok(v) => v, Err(IoError { .. }) => None, };
 if let Some(r) = &resolved {
 if utf8_end == dir.len() as u64 {
@@ -711,20 +659,20 @@ if dir[utf8_end as usize] != 47 && (r.is_empty() || r.as_bytes()[r.len() - 1] !=
 rt::push_byte(&mut joined, 47);
 }
 rt::push_bytes(&mut joined, &dir[utf8_end as usize..dir.len()]);
-return normalize_raw_path(&joined);
+return normalize_raw_path(&joined, rt::path::host_flavor());
 }
 }
 if !dir.is_empty() && dir[0] == 47 {
-return normalize_raw_path(dir);
+return normalize_raw_path(dir, rt::path::host_flavor());
 }
-let cwd_opt: Option<Str> = match 'try_24: {
-Ok(Some(match rt::sys::fs::resolve(".") { Ok(v) => v, Err(e) => break 'try_24 Err(e) }))
+let cwd_opt: Option<Str> = match 'try_23: {
+Ok(Some(match rt::sys::fs::resolve(".") { Ok(v) => v, Err(e) => break 'try_23 Err(e) }))
 } { Ok(v) => v, Err(IoError { .. }) => None, };
 if let Some(cwd) = &cwd_opt && !cwd.is_empty() {
 let joined: Bytes = join_path_bytes(cwd.as_bytes(), dir);
-return normalize_raw_path(&joined);
+return normalize_raw_path(&joined, rt::path::host_flavor());
 }
-normalize_raw_path(dir)
+normalize_raw_path(dir, rt::path::host_flavor())
 }
 
 pub(crate) fn raw_ensure_global_ignore(global_ig: &mut Ignore, global_loaded: &mut bool, global_ignore: &Option<Str>) {
@@ -740,8 +688,9 @@ global_ig.add_bytes_tiered_raw(b"", BaseKind::UnderRoot, raw, Tier::Global);
 }
 }
 
-/// Shared root-ignore loader for both `RawWalk` and `build_root_ignore_options` (`bgrep`).
-pub(crate) fn raw_load_root_ignores_into(ig: &mut Ignore, global_ig: &mut Ignore, global_loaded: &mut bool, repo: &mut bool, dir: &[u8], local_git: Option<FileKind>, policy: GitIgnorePolicy, global_ignore: &Option<Str>, eager_global: bool, report_non_utf8: bool, tool: ToolIgnore, iopts: IgnoreOptions, bad: &mut Option<Str>, errors: &mut Vec<Str>) {
+/// Shared root-ignore loader for both `Walk.next_raw` and `build_root_ignore_options` (`bgrep`).
+pub(crate) fn raw_load_root_ignores_into(ig: &mut Ignore, global_ig: &mut Ignore, global_loaded: &mut bool, repo: &mut bool, cache: &mut AncestorCache, mode: CacheMode, dir: &[u8], local_git: Option<FileKind>, policy: GitIgnorePolicy, global_ignore: &Option<Str>, eager_global: bool, tool: ToolIgnore, iopts: IgnoreOptions, bad: &mut Option<Str>, errors: &mut Vec<Str>) {
+prepare_ancestor_cache(cache, mode, tool);
 let case_mode: CaseMode = if iopts.ignore_file_case_insensitive {
 CaseMode::Insensitive
 } else {
@@ -750,32 +699,20 @@ CaseMode::Sensitive
 ig.set_fold(case_mode);
 global_ig.set_fold(case_mode);
 let canon: Bytes = resolve_raw_dir(dir);
-let ancestors: Vec<RawAncestor> = collect_ancestors_bytes(&canon);
-let mut anc_git: Option<(u64, FileKind)> = None;
-if matches!(local_git, None) && !matches!(policy, GitIgnorePolicy::Never) {
-for i in 0..ancestors.len() as u64 {
-let probe: Bytes = join_path_bytes(&ancestors[i as usize].dir, b".git");
-let res: Option<FileKind> = match 'try_26: {
-Ok(Some((match raw_stat_at(&probe, false) { Ok(v) => v, Err(e) => break 'try_26 Err(e) }).kind))
-} { Ok(v) => v, Err(IoError { .. }) => None, };
-if let Some(kind) = res {
-anc_git = Some((i, kind));
-break;
-}
-}
-}
-let (is_repo, jobs) = plan_root_ignores(dir, &ancestors, local_git, anc_git, policy, tool, iopts);
-let quiet_dir: bool = matches!(tool, ToolIgnore::Rgignore);
+let ancestors: Vec<RawAncestor> = collect_ancestors_bytes(&canon, rt::path::host_flavor());
+let anc_gits: Vec<(u64, FileKind)> = find_ancestor_git(cache, mode, &ancestors, local_git, policy, iopts, |ad| {
+let probe = join_path_bytes(ad, b".git");
+match 'try_24: {
+Ok(Some((match raw_stat_at(&probe, false) { Ok(v) => v, Err(e) => break 'try_24 Err(e) }).kind))
+} { Ok(v) => v, Err(IoError { .. }) => None, }
+});
+let (is_repo, jobs) = plan_root_ignores(dir, &ancestors, local_git, &anc_gits, policy, tool, iopts);
+let quiet_dir: bool = tool_quiet_dir(tool);
 *repo = is_repo;
 if (*repo || (eager_global && !matches!(policy, GitIgnorePolicy::Never))) && !iopts.no_ignore_global {
 raw_ensure_global_ignore(global_ig, global_loaded, global_ignore);
 }
-for job in jobs.iter() {
-match job {
-RootIgnoreJob::GitExclude { dir: gd, base, bkind, kind } => raw_load_git_exclude(ig, gd, base, *bkind, *kind, report_non_utf8, quiet_dir, bad, errors),
-RootIgnoreJob::File { path, base, bkind, tier } => apply_read_res_opt(ig, base, *bkind, &raw_read_file_res(path, true, quiet_dir), *tier, path, report_non_utf8, bad, errors),
-}
-}
+apply_root_ignore_jobs(cache, mode, ig, jobs, tool, iopts, bad, errors, |gd, kind| raw_git_exclude_path(gd, kind), |path| raw_read_file_res(path, true, quiet_dir));
 }
 
 pub(crate) fn load_at_tier(ig: &mut Ignore, dir: &DirFd, display_dir: &[u8], dir_rel: &[u8], leaf: &[u8], tier: Tier, optional: bool, report_non_utf8: bool, quiet_dir: bool, bad: &mut Option<Str>, errors: &mut Vec<Str>) {
@@ -798,7 +735,7 @@ CaseMode::Insensitive
 } else {
 CaseMode::Sensitive
 });
-let quiet_dir: bool = matches!(tool, ToolIgnore::Rgignore);
+let quiet_dir: bool = tool_quiet_dir(tool);
 if load_git_excl && !iopts.no_ignore_exclude && let Some(gk) = dots.local_git && !matches!(policy, GitIgnorePolicy::Never) {
 match gk {
 FileKind::Dir => load_at_tier(ig, dir, display_dir, dir_rel, b".git/info/exclude", Tier::Exclude, true, report_non_utf8, quiet_dir, bad, errors),
@@ -820,16 +757,13 @@ if !iopts.no_ignore_dot {
 if dots.has_ignore {
 load_at_tier(ig, dir, display_dir, dir_rel, b".ignore", Tier::Ignore, true, report_non_utf8, quiet_dir, bad, errors);
 }
-if matches!(tool, ToolIgnore::Rgignore) && dots.has_rgignore {
-load_at_tier(ig, dir, display_dir, dir_rel, b".rgignore", Tier::Rgignore, true, report_non_utf8, quiet_dir, bad, errors);
-}
-if matches!(tool, ToolIgnore::FdIgnore) && dots.has_fdignore {
-load_at_tier(ig, dir, display_dir, dir_rel, b".fdignore", Tier::FdIgnore, true, report_non_utf8, quiet_dir, bad, errors);
+if let Some((tname, ttier)) = tool_present_in(tool, dots) {
+load_at_tier(ig, dir, display_dir, dir_rel, tname, ttier, true, report_non_utf8, quiet_dir, bad, errors);
 }
 }
 }
 
-pub(crate) fn raw_walk_push(w: &mut RawWalk, dir: Bytes, rel: Bytes, depth: u64) {
+pub(crate) fn raw_walk_push(w: &mut Walk, dir: Bytes, rel: Bytes, depth: u64) {
 let fd: DirFd = match rt::DirFd::open_path_bytes(&dir, depth == 0) { Ok(v) => v, Err(Errno { .. }) => {
 note_walk_err(&mut w.bad, &mut w.errors, lossy_path_bytes(&dir));
 return;
@@ -855,13 +789,20 @@ let mut prev_git_floor: u64 = w.ig.peek_repo();
 if scan_ig {
 let dv = &dir[..];
 let rv = &rel[..];
-let report_non_utf8: bool = w.opts.ignore.report_non_utf8 || matches!(w.opts.tool, ToolIgnore::FdIgnore);
+let report_non_utf8: bool = tool_reports_non_utf8(w.opts.tool, w.opts.ignore);
 let mut load_nested_git: bool = false;
 if rv.is_empty() {
-{ let policy = w.opts.gitignore; let tool = w.opts.tool; let iopts = w.opts.ignore; raw_load_root_ignores_into(&mut w.ig, &mut w.core.global_ig, &mut w.core.global_loaded, &mut w.repo, dv, dm.local_git, policy, &w.opts.global_ignore, false, report_non_utf8, tool, iopts, &mut w.bad, &mut w.errors) };
+let mode: CacheMode = if w.opts.roots.len() > 1 {
+CacheMode::Reuse
+} else {
+CacheMode::Bypass
+};
+{ let policy = w.opts.gitignore; let tool = w.opts.tool; let iopts = w.opts.ignore; raw_load_root_ignores_into(&mut w.ig, &mut w.core.global_ig, &mut w.core.global_loaded, &mut w.repo, &mut w.core.anc, mode, dv, dm.local_git, policy, &w.opts.global_ignore, false, tool, iopts, &mut w.bad, &mut w.errors) };
 } else if matches!(dm.local_git, Some(_)) && !matches!(w.opts.gitignore, GitIgnorePolicy::Never) {
 w.repo = true;
+if isolates_nested_git(w.opts.gitignore) {
 prev_git_floor = w.ig.enter_repo();
+}
 if !w.opts.ignore.no_ignore_global {
 raw_ensure_global_ignore(&mut w.core.global_ig, &mut w.core.global_loaded, &w.opts.global_ignore);
 }
@@ -874,10 +815,11 @@ if rv.is_empty() || !matches!(dm.local_git, None) || dm.has_gitignore || dm.has_
 push_walk_frame(&mut w.core, dir, rel, slab, entries, mark, depth, prev_repo, prev_git_floor);
 }
 
-impl RawWalk {
-/// The next entry in depth-first order with lossless raw OS path bytes, or `None` when done.
-pub fn next(&mut self) -> Option<RawEntry> {
-let cfg: WalkCfg = WalkCfg { hidden: self.opts.hidden, no_ignore: self.opts.no_ignore, max_depth: self.opts.max_depth, enter_git: self.opts.enter_git, tool: self.opts.tool };
+impl Walk {
+/// The next entry in depth-first order over raw `DirFd`/`DirCursor` (with lossless non-UTF-8 OS
+/// path bytes), or `None` when done. Do not interleave `next` and `next_raw` on the same `Walk`.
+pub fn next_raw(&mut self) -> Option<Entry> {
+let cfg: WalkCfg = walk_cfg(&self.opts);
 if !self.core.pending.is_empty() {
 let p: PendingRawDir = self.core.pending.pop().expect("pop of an empty buffer");
 raw_walk_push(self, p.dir, p.rel, p.depth);
@@ -889,7 +831,7 @@ NextStep::NeedRoot => {
 if self.root_at >= self.opts.roots.len() as u64 {
 return None;
 }
-let root: Bytes = rt::clone_vec(&self.opts.roots[self.root_at as usize]);
+let root: Bytes = raw_bytes_from_slice(self.opts.roots[self.root_at as usize].view_of());
 self.root_at = self.root_at.wrapping_add(1);
 let st: Stat = match raw_root_stat(&root) { Ok(v) => v, Err(IoError { .. }) => {
 note_walk_err(&mut self.bad, &mut self.errors, lossy_path_bytes(&root));
@@ -1078,7 +1020,7 @@ if !self.root.has_any_rules() && !has_sub && !has_custom && (!dig.in_repo || !se
 return None;
 }
 let d_ver: Option<(u8, bool)> = if has_sub {
-ignore_verdict_ranked_entry(&dig.ig_slot[0], parent_rel, name, kind, false, scratch)
+ignore_verdict_ranked_entry(&dig.ig_slot[0], parent_rel, name, kind, false, scratch, rt::path::host_flavor())
 } else {
 None
 };
@@ -1086,7 +1028,7 @@ if let Some(dv) = d_ver && dv.0 >= self.root.max_tier {
 return Some(dv.1);
 }
 let r_ver: Option<(u8, bool)> = if self.root.has_any_rules() {
-ignore_verdict_ranked_entry(&self.root, parent_rel, name, kind, dig.hide_root_git || !dig.in_repo, scratch)
+ignore_verdict_ranked_entry(&self.root, parent_rel, name, kind, dig.hide_root_git || !dig.in_repo, scratch, rt::path::host_flavor())
 } else {
 None
 };
@@ -1104,13 +1046,13 @@ return Some(rv.1);
 },
 }
 if has_custom {
-if let Some(value) = ignore_verdict_entry(&self.custom, parent_rel, name, kind, scratch) {
+if let Some(value) = ignore_verdict_entry(&self.custom, parent_rel, name, kind, scratch, rt::path::host_flavor()) {
 return Some(value);
 }
 }
 if !dig.in_repo || !self.global.has_any_rules() {
 return None;
 }
-ignore_verdict_entry(&self.global, parent_rel, name, kind, scratch)
+ignore_verdict_entry(&self.global, parent_rel, name, kind, scratch, rt::path::host_flavor())
 }
 }

@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -100,15 +104,15 @@ None => 0,
 }
 
 /// The bytes of `s`, held so a `[u8]` view of them stays valid.
-pub fn bytes_of(s: &str) -> Bytes {
-let mut b: Bytes = Bytes::with_capacity(s.len() + 1);
+pub fn bytes_of(s: &str) -> Vec<u8> {
+let mut b: Vec<u8> = Vec::with_capacity(s.len() + 1);
 rt::push_bytes(&mut b, s.as_bytes());
 b
 }
 
 /// The raw bytes `xs`, held so a `[u8]` view of them stays valid.
-pub fn raw_bytes(xs: &Vec<u8>) -> Bytes {
-let mut b: Bytes = Bytes::with_capacity(xs.len() + 1);
+pub fn raw_bytes(xs: &Vec<u8>) -> Vec<u8> {
+let mut b: Vec<u8> = Vec::with_capacity(xs.len() + 1);
 for i in 0..xs.len() as u64 {
 rt::push_byte(&mut b, xs[i as usize]);
 }
@@ -129,10 +133,7 @@ Unicode { general: text_buf("0041..005A ; Lu\n0061..007A ; Ll\n00E9 ; Ll\n0030..
 
 /// Whether `p` matches all of `s` against the wide rows.
 pub fn whole_wide(p: &str, s: &str) -> bool {
-let got: Option<Matcher> = match 'try_4: {
-Ok(Some(match Matcher::compile_with_unicode(p, &wide(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_4 Err(e) }))
-} { Ok(v) => v, Err(Refused { from: _, to: _, why: _ }) => None, };
-match got {
+match mat_wide(p) {
 Some(m) => m.matches(s),
 None => false,
 }
@@ -140,7 +141,7 @@ None => false,
 
 /// The pieces `c` splits `s` into, joined by `|`.
 pub fn pieces(c: &Compiled, s: &str) -> Str {
-let data: Bytes = bytes_of(s);
+let data: Vec<u8> = bytes_of(s);
 let b = &data[..];
 let sc: Scanner = scanner(c);
 let mut out: Str = Str::new();
@@ -210,7 +211,7 @@ None => Str::lit("REFUSED"),
 pub fn open_prefix(p: &str, s: &str, n: u64) -> Str {
 match pat(p) {
 Some(c) => {
-let data: Bytes = bytes_of(s);
+let data: Vec<u8> = bytes_of(s);
 let all = &data[..];
 let b = &all[..n as usize];
 match end_open(&scanner(&c), b, 0) {
@@ -228,7 +229,7 @@ None => Str::lit("REFUSED"),
 pub fn open_bytes(p: &str, xs: &Vec<u8>) -> Str {
 match pat(p) {
 Some(c) => {
-let data: Bytes = raw_bytes(xs);
+let data: Vec<u8> = raw_bytes(xs);
 match end_open(&scanner(&c), &data, 0) {
 Cut::At(hi) => rt::text(&[&"at:", &hi]),
 Cut::Pending => Str::lit("pending"),
@@ -434,16 +435,12 @@ let mut many: Str = Str::new();
 for _i in 0u64..50000 {
 many.push_str("a");
 }
-match mat("a") {
-Some(m) => {
+let Some(m) = mat("a") else { panic!("pattern assertion failed") };
 let spans: Vec<Span> = find_all(&m, &many);
 assert_eq!(spans.len() as u64, 50000);
 let last: Span = spans[spans.len() - 1];
 assert!(last.lo == 49999 && last.hi == 50000);
 Ok(())
-},
-None => { { assert!(false); }; Ok(()) },
-}
 });
 }
 
@@ -525,57 +522,40 @@ Ok(())
 #[test]
 fn is_match_bytes_scans_raw_lines_like_find_scans_a_str() {
 rt::testing::check(|| {
-match mat("fn [a-z_]+\\(|[0-9]{4,}") {
-Some(m) => {
+let Some(m) = mat("fn [a-z_]+\\(|[0-9]{4,}") else { panic!("pattern assertion failed") };
 assert!(m.fast);
-let hit: Bytes = bytes_of("  fn main(x) {");
+let hit: Vec<u8> = bytes_of("  fn main(x) {");
 assert!(is_match_bytes(&m, &hit));
-let miss: Bytes = bytes_of("fn main");
+let miss: Vec<u8> = bytes_of("fn main");
 assert!(!is_match_bytes(&m, &miss));
-let date: Bytes = bytes_of("in 1984 ok");
+let date: Vec<u8> = bytes_of("in 1984 ok");
 assert!(is_match_bytes(&m, &date));
-let empty: Bytes = bytes_of("");
+let empty: Vec<u8> = bytes_of("");
 assert!(!is_match_bytes(&m, &empty));
 Ok(())
-},
-None => { { assert!(false); }; Ok(()) },
-}
 });
 }
 
 #[test]
 fn is_match_bytes_anchors_to_the_bytes_it_is_given_and_refuses_broken_utf_8() {
 rt::testing::check(|| {
-match mat("^[a-z_]+:") {
-Some(m) => {
-let start: Bytes = bytes_of("hello:");
-assert!(is_match_bytes(&m, &start));
-let late: Bytes = bytes_of(" hello:");
-assert!(!is_match_bytes(&m, &late));
-},
-None => { assert!(false); },
-}
-match mat(".") {
-Some(m) => {
-let wide: Bytes = bytes_of("é");
-assert!(is_match_bytes(&m, &wide));
-let broken: Bytes = raw_bytes(&vec![240]);
-assert!(!is_match_bytes(&m, &broken));
-let empty: Bytes = bytes_of("");
-assert!(!is_match_bytes(&m, &empty));
-},
-None => { assert!(false); },
-}
-match mat("$") {
-Some(m) => {
-let empty: Bytes = bytes_of("");
-assert!(is_match_bytes(&m, &empty));
-let text: Bytes = bytes_of("abc");
-assert!(is_match_bytes(&m, &text));
+let Some(m_start) = mat("^[a-z_]+:") else { panic!("pattern assertion failed") };
+let start: Vec<u8> = bytes_of("hello:");
+assert!(is_match_bytes(&m_start, &start));
+let late: Vec<u8> = bytes_of(" hello:");
+assert!(!is_match_bytes(&m_start, &late));
+let Some(m_dot) = mat(".") else { panic!("pattern assertion failed") };
+let wide: Vec<u8> = bytes_of("é");
+assert!(is_match_bytes(&m_dot, &wide));
+let broken: Vec<u8> = raw_bytes(&vec![240]);
+assert!(!is_match_bytes(&m_dot, &broken));
+let empty: Vec<u8> = bytes_of("");
+assert!(!is_match_bytes(&m_dot, &empty));
+let Some(m_end) = mat("$") else { panic!("pattern assertion failed") };
+assert!(is_match_bytes(&m_end, &empty));
+let text: Vec<u8> = bytes_of("abc");
+assert!(is_match_bytes(&m_end, &text));
 Ok(())
-},
-None => { { assert!(false); }; Ok(()) },
-}
 });
 }
 
@@ -599,7 +579,7 @@ None => Str::lit("REFUSED"),
 pub fn hits_bytes(p: &str, xs: &Vec<u8>) -> bool {
 match mat(p) {
 Some(m) => {
-let data: Bytes = raw_bytes(xs);
+let data: Vec<u8> = raw_bytes(xs);
 is_match_bytes(&m, &data)
 },
 None => false,
@@ -649,14 +629,10 @@ lines.push(Str::lit("ééé 12"));
 lines.push(Str::lit("_x9"));
 lines.push(Str::lit("emum strum AbCD 198"));
 for i in 0..pats.len() as u64 {
-match mat(&pats[i as usize]) {
-Some(m) => {
+let Some(m) = mat(&pats[i as usize]) else { panic!("pattern assertion failed") };
 for j in 0..lines.len() as u64 {
-let data: Bytes = bytes_of(&lines[j as usize]);
+let data: Vec<u8> = bytes_of(&lines[j as usize]);
 assert!(is_match_bytes(&m, &data) == is_match(&m, &lines[j as usize]));
-}
-},
-None => { assert!(false); },
 }
 }
 let mut short: Vec<u8> = vec![48; 3];
@@ -707,10 +683,10 @@ let mut overlong: Vec<u8> = Vec::new();
 overlong.push(97);
 overlong.push(192);
 overlong.push(175);
-let lead_b: Bytes = raw_bytes(&lead);
-let half_b: Bytes = raw_bytes(&half);
-let stray_b: Bytes = raw_bytes(&stray);
-let overlong_b: Bytes = raw_bytes(&overlong);
+let lead_b: Vec<u8> = raw_bytes(&lead);
+let half_b: Vec<u8> = raw_bytes(&half);
+let stray_b: Vec<u8> = raw_bytes(&stray);
+let overlong_b: Vec<u8> = raw_bytes(&overlong);
 assert_eq!(end(&sc, &lead_b, 0), 1);
 assert_eq!(end(&sc, &half_b, 0), 2);
 assert_eq!(end(&sc, &stray_b, 0), 1);
@@ -819,26 +795,18 @@ assert!(false);
 return Ok(());
 };
 for sample in [bytes_of("aa"), bytes_of("a")].iter() {
-match end_open(&sc, sample, 0) {
-Cut::At(hi) => { assert_eq!(hi, 0); },
-Cut::Pending => { assert!(false); },
-}
+assert!(matches!(end_open(&sc, sample, 0), Cut::At(0)));
 }
 let mut tail_partial: Vec<u8> = Vec::new();
 tail_partial.push(97);
 tail_partial.push(195);
-match end_open(&sc, &tail_partial[..2], 0) {
-Cut::At(hi) => { assert_eq!(hi, 0); },
-Cut::Pending => { assert!(false); },
-}
+assert!(matches!(end_open(&sc, &tail_partial[..2], 0), Cut::At(0)));
 let mut tail_bad: Vec<u8> = Vec::new();
 tail_bad.push(97);
 tail_bad.push(128);
 assert_eq!(end(&sc, &tail_bad[..2], 0), 0);
-match end_open(&sc, &tail_bad[..2], 0) {
-Cut::At(hi) => { { assert_eq!(hi, 0); }; Ok(()) },
-Cut::Pending => { { assert!(false); }; Ok(()) },
-}
+assert!(matches!(end_open(&sc, &tail_bad[..2], 0), Cut::At(0)));
+Ok(())
 });
 }
 
@@ -847,21 +815,15 @@ Cut::Pending => { { assert!(false); }; Ok(()) },
 #[test]
 fn end_and_end_open_stop_at_the_buffer_for_a_start_past_it() {
 rt::testing::check(|| {
-match pat("\\s+|[\\s\\S]") {
-Some(c) => {
+let Some(c) = pat("\\s+|[\\s\\S]") else { panic!("pattern assertion failed") };
 let sc: Scanner = scanner(&c);
-let data: Bytes = bytes_of("abc");
+let data: Vec<u8> = bytes_of("abc");
 let b = &data[..];
 assert_eq!(end(&sc, b, 3), 3);
 assert_eq!(end(&sc, b, 4), 3);
 assert_eq!(end(&sc, b, 100), 3);
-match end_open(&sc, b, 7) {
-Cut::At(hi) => { { assert_eq!(hi, 3); }; Ok(()) },
-Cut::Pending => { { assert!(false); }; Ok(()) },
-}
-},
-None => { { assert!(false); }; Ok(()) },
-}
+assert!(matches!(end_open(&sc, b, 7), Cut::At(3)));
+Ok(())
 });
 }
 
@@ -877,28 +839,34 @@ let edges: Vec<u16> = vec![0; 4];
 let t = Table { states: 2, stride: 2, columns: rt::clone_vec(&cols), edges: rt::clone_vec(&edges) };
 let alphabet = Alphabet { ascii: [0u8; 128], pages: Vec::new(), cells: vec![1], raw_ill: false };
 assert!(reader_tables_valid(&t, &alphabet));
+assert!(matches!(reader(&t, &alphabet), Some(_)));
 // Minimizing can merge every class into one column, so a one-column table is still a table.
 let one_col: Vec<u8> = vec![0];
 let one_table = Table { states: 2, stride: 1, columns: one_col, edges: vec![1; 2] };
 let one_alphabet = Alphabet { ascii: [0u8; 128], pages: Vec::new(), cells: vec![0], raw_ill: false };
 assert!(reader_tables_valid(&one_table, &one_alphabet));
+assert!(matches!(reader(&one_table, &one_alphabet), Some(_)));
 // A class map that names a column the table does not have.
 let wide_cell = Alphabet { ascii: [0u8; 128], pages: Vec::new(), cells: vec![2], raw_ill: false };
 assert!(!reader_tables_valid(&t, &wide_cell));
+assert!(matches!(reader(&t, &wide_cell), None));
 // An ASCII class out of range.
 let mut bad_ascii = Alphabet { ascii: [0u8; 128], pages: Vec::new(), cells: vec![0], raw_ill: false };
 bad_ascii.ascii[65] = 7;
 assert!(!reader_tables_valid(&t, &bad_ascii));
+assert!(matches!(reader(&t, &bad_ascii), None));
 // The EOF column has to fit inside one 256-entry edge row.
 let mut bad_cols: Vec<u8> = Vec::new();
 bad_cols.push(0);
 bad_cols.push(130);
 let t_eof = Table { states: 2, stride: 2, columns: bad_cols, edges: rt::clone_vec(&edges) };
 assert!(!reader_tables_valid(&t_eof, &alphabet));
+assert!(matches!(reader(&t_eof, &alphabet), None));
 // One short edge row.
 let short: Vec<u16> = vec![0; 3];
 let t_short = Table { states: 2, stride: 2, columns: cols, edges: short };
 assert!(!reader_tables_valid(&t_short, &alphabet));
+assert!(matches!(reader(&t_short, &alphabet), None));
 // Minimizing may leave more column names than one edge row is wide: three names, one column.
 let mut merged_cols: Vec<u8> = Vec::new();
 merged_cols.push(0);
@@ -907,9 +875,57 @@ merged_cols.push(0);
 let merged = Table { states: 2, stride: 1, columns: merged_cols, edges: vec![1; 2] };
 let merged_alphabet = Alphabet { ascii: [0u8; 128], pages: Vec::new(), cells: vec![0], raw_ill: false };
 assert!(reader_tables_valid(&merged, &merged_alphabet));
+assert!(matches!(reader(&merged, &merged_alphabet), Some(_)));
 // `states * stride` overflows `u64` for a hostile stride: refuse it without trapping.
 let huge = Table { states: 2, stride: u64::MAX, columns: vec![0], edges: vec![1; 2] };
 assert!(!reader_tables_valid(&huge, &merged_alphabet));
+assert!(matches!(reader(&huge, &merged_alphabet), None));
+// Remaining state, stride, column, edge-target, and page-map bounds return `.None`.
+let zero_states = Table { states: 0, stride: 1, columns: vec![0], edges: Vec::new() };
+assert!(!reader_tables_valid(&zero_states, &one_alphabet));
+assert!(matches!(reader(&zero_states, &one_alphabet), None));
+let one_state = Table { states: 1, stride: 1, columns: vec![0], edges: vec![0] };
+assert!(!reader_tables_valid(&one_state, &one_alphabet));
+assert!(matches!(reader(&one_state, &one_alphabet), None));
+let too_many_states = Table { states: 257, stride: 1, columns: vec![0], edges: vec![0; 257] };
+assert!(!reader_tables_valid(&too_many_states, &one_alphabet));
+assert!(matches!(reader(&too_many_states, &one_alphabet), None));
+let zero_stride = Table { states: 2, stride: 0, columns: vec![0], edges: Vec::new() };
+assert!(!reader_tables_valid(&zero_stride, &one_alphabet));
+assert!(matches!(reader(&zero_stride, &one_alphabet), None));
+let empty_cols = Table { states: 2, stride: 1, columns: Vec::new(), edges: vec![0; 2] };
+assert!(!reader_tables_valid(&empty_cols, &one_alphabet));
+assert!(matches!(reader(&empty_cols, &one_alphabet), None));
+let extra_edge = Table { states: 2, stride: 2, columns: vec![0; 2], edges: vec![0; 5] };
+assert!(!reader_tables_valid(&extra_edge, &alphabet));
+assert!(matches!(reader(&extra_edge, &alphabet), None));
+let bad_target = Table { states: 2, stride: 1, columns: vec![0], edges: vec![4; 2] };
+assert!(!reader_tables_valid(&bad_target, &one_alphabet));
+assert!(matches!(reader(&bad_target, &one_alphabet), None));
+// Column 128 fits stride 129, so only ASCII may fold it; EOF and wide cells stay < 128.
+let mut eof_128_cols: Vec<u8> = Vec::new();
+eof_128_cols.push(0);
+eof_128_cols.push(128);
+let eof_128 = Table { states: 2, stride: 129, columns: eof_128_cols, edges: vec![0; 258] };
+assert!(!reader_tables_valid(&eof_128, &one_alphabet));
+assert!(matches!(reader(&eof_128, &one_alphabet), None));
+let mut ascii_128_cols: Vec<u8> = Vec::new();
+ascii_128_cols.push(128);
+ascii_128_cols.push(0);
+let ascii_128 = Table { states: 2, stride: 129, columns: ascii_128_cols, edges: vec![0; 258] };
+assert!(!reader_tables_valid(&ascii_128, &one_alphabet));
+assert!(matches!(reader(&ascii_128, &one_alphabet), None));
+assert!(reader_tables_valid(&ascii_128, &alphabet));
+assert!(matches!(reader(&ascii_128, &alphabet), Some(_)));
+let empty_cells = Alphabet { ascii: [0u8; 128], pages: Vec::new(), cells: Vec::new(), raw_ill: false };
+assert!(!reader_tables_valid(&t, &empty_cells));
+assert!(matches!(reader(&t, &empty_cells), None));
+let one_page = Alphabet { ascii: [0u8; 128], pages: vec![0], cells: vec![0; 256], raw_ill: false };
+assert!(!reader_tables_valid(&t, &one_page));
+assert!(matches!(reader(&t, &one_page), None));
+let short_page_cells = Alphabet { ascii: [0u8; 128], pages: vec![0; 4352], cells: vec![0; 255], raw_ill: false };
+assert!(!reader_tables_valid(&t, &short_page_cells));
+assert!(matches!(reader(&t, &short_page_cells), None));
 Ok(())
 });
 }
@@ -974,8 +990,8 @@ Ok(())
 /// A splitter for `text` over `u`, using the compact ASCII class map (`fast`) or the full
 /// two-stage page map. Only a test needs both spellings of one pattern at once.
 pub fn alpha_scanner(text: &str, u: &Unicode, fast: bool) -> Option<Scanner> {
-let got: Option<Parsed> = match 'try_14: {
-Ok(Some(match parse(text, u) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }))
+let got: Option<Parsed> = match 'try_13: {
+Ok(Some(match parse(text, u) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }))
 } { Ok(v) => v, Err(Refused { from: _, to: _, why: _ }) => None, };
 let parsed: Parsed = match got {
 Some(x) => x,
@@ -1003,7 +1019,7 @@ pat_alphabet_pages(&pieces, compact.ascii)
 };
 let reps: Str = pat_representatives(&pieces, count);
 match compile(&n, start, &reps) {
-Build::Ready(table) => Some(reader(&table, &alphabet)),
+Build::Ready(table) => reader(&table, &alphabet),
 Build::Refused(_) => None,
 }
 }
@@ -1046,17 +1062,17 @@ texts.push(Str::lit("1984-12-06"));
 texts.push(Str::lit("hello:"));
 texts.push(Str::lit("aAab"));
 for j in 0..texts.len() as u64 {
-let data: Bytes = bytes_of(&texts[j as usize]);
+let data: Vec<u8> = bytes_of(&texts[j as usize]);
 if alpha_splits(&fs, &data) != alpha_splits(&gs, &data) {
 return false;
 }
 }
-let lead: Bytes = raw_bytes(&vec![240]);
-let stray: Bytes = raw_bytes(&vec![128]);
-let mut overlong: Bytes = Bytes::with_capacity(4);
+let lead: Vec<u8> = raw_bytes(&vec![240]);
+let stray: Vec<u8> = raw_bytes(&vec![128]);
+let mut overlong: Vec<u8> = Vec::with_capacity(4);
 rt::push_byte(&mut overlong, 192);
 rt::push_byte(&mut overlong, 175);
-let mut truncated: Bytes = Bytes::with_capacity(4);
+let mut truncated: Vec<u8> = Vec::with_capacity(4);
 rt::push_byte(&mut truncated, 233);
 rt::push_byte(&mut truncated, 97);
 if alpha_splits(&fs, &lead) != alpha_splits(&gs, &lead) {
@@ -1115,23 +1131,19 @@ Ok(())
 #[test]
 fn a_broken_lead_byte_is_never_decoded_as_a_wide_scalar() {
 rt::testing::check(|| {
-let got: Option<Compiled> = match 'try_18: {
-Ok(Some(match pattern("é+|[\\s\\S]", &wide()) { Ok(v) => v, Err(e) => break 'try_18 Err(e) }))
-} { Ok(v) => v, Err(Refused { from: _, to: _, why: _ }) => None, };
-match got {
-Some(comp) => {
+let comp: Compiled = pattern("é+|[\\s\\S]", &wide())?;
 let sc: Scanner = scanner(&comp);
-let mut stray: Bytes = Bytes::with_capacity(4);
+let mut stray: Vec<u8> = Vec::with_capacity(4);
 rt::push_byte(&mut stray, 163);
 rt::push_byte(&mut stray, 169);
 rt::push_byte(&mut stray, 98);
-let mut spur: Bytes = Bytes::with_capacity(6);
+let mut spur: Vec<u8> = Vec::with_capacity(6);
 rt::push_byte(&mut spur, 248);
 rt::push_byte(&mut spur, 144);
 rt::push_byte(&mut spur, 128);
 rt::push_byte(&mut spur, 128);
 rt::push_byte(&mut spur, 98);
-let mut good: Bytes = Bytes::with_capacity(3);
+let mut good: Vec<u8> = Vec::with_capacity(3);
 rt::push_byte(&mut good, 195);
 rt::push_byte(&mut good, 169);
 assert_eq!(wide_class(&sc, &stray, 0, 2), WIDE_NONE);
@@ -1139,9 +1151,6 @@ assert_eq!(wide_class(&sc, &spur, 0, 4), WIDE_NONE);
 assert!(wide_class(&sc, &good, 0, 2) != WIDE_NONE);
 assert_eq!(end(&sc, &stray, 0), 3);
 Ok(())
-},
-None => { { assert!(false); }; Ok(()) },
-}
 });
 }
 
@@ -1173,8 +1182,8 @@ Ok(())
 
 /// `p`'s matcher over the wide rows, or `None` when it is refused.
 pub fn mat_wide(p: &str) -> Option<Matcher> {
-match 'try_19: {
-Ok(Some(match Matcher::compile_with_unicode(p, &wide(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_19 Err(e) }))
+match 'try_17: {
+Ok(Some(match Matcher::compile_with_unicode(p, &wide(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_17 Err(e) }))
 } { Ok(v) => v, Err(Refused { from: _, to: _, why: _ }) => None, }
 }
 
@@ -1182,7 +1191,7 @@ Ok(Some(match Matcher::compile_with_unicode(p, &wide(), CompileOptions { unicode
 pub fn hits_wide(p: &str, s: &str) -> bool {
 match mat_wide(p) {
 Some(m) => {
-let data: Bytes = bytes_of(s);
+let data: Vec<u8> = bytes_of(s);
 is_match_bytes(&m, &data)
 },
 None => false,
@@ -1203,7 +1212,7 @@ pub fn byte_parity(p: &str, lines: &Vec<Str>) -> bool {
 match mat(p) {
 Some(m) => {
 for i in 0..lines.len() as u64 {
-let data: Bytes = bytes_of(&lines[i as usize]);
+let data: Vec<u8> = bytes_of(&lines[i as usize]);
 if is_match_bytes(&m, &data) != is_match(&m, &lines[i as usize]) {
 return false;
 }
@@ -1231,10 +1240,8 @@ lines.push(Str::lit("東京"));
 lines.push(Str::lit("東 and é"));
 lines.push(Str::new());
 for i in 0..pats.len() as u64 {
-match mat(&pats[i as usize]) {
-Some(m) => { assert!(!m.fast); },
-None => { assert!(false); },
-}
+let Some(m) = mat(&pats[i as usize]) else { panic!("pattern assertion failed") };
+assert!(!m.fast);
 assert!(byte_parity(&pats[i as usize], &lines));
 }
 assert!(hits_bytes("é", &text_buf("xéy")));
@@ -1260,15 +1267,11 @@ lines.push(Str::lit("h3llo"));
 lines.push(Str::lit("東京"));
 lines.push(Str::lit("東1"));
 for i in 0..pats.len() as u64 {
-match mat_wide(&pats[i as usize]) {
-Some(m) => {
+let Some(m) = mat_wide(&pats[i as usize]) else { panic!("pattern assertion failed") };
 assert!(!m.fast);
 for j in 0..lines.len() as u64 {
-let data: Bytes = bytes_of(&lines[j as usize]);
+let data: Vec<u8> = bytes_of(&lines[j as usize]);
 assert!(is_match_bytes(&m, &data) == is_match(&m, &lines[j as usize]));
-}
-},
-None => { assert!(false); },
 }
 }
 assert!(hits_wide("\\p{L}+", "héllo"));
@@ -1294,8 +1297,8 @@ Ok(())
 
 /// `p` split over `s` against the wide rows, joined by `|`.
 pub fn split_wide(p: &str, s: &str) -> Str {
-let got: Option<Compiled> = match 'try_24: {
-Ok(Some(match pattern(p, &wide()) { Ok(v) => v, Err(e) => break 'try_24 Err(e) }))
+let got: Option<Compiled> = match 'try_22: {
+Ok(Some(match pattern(p, &wide()) { Ok(v) => v, Err(e) => break 'try_22 Err(e) }))
 } { Ok(v) => v, Err(Refused { from: _, to: _, why: _ }) => None, };
 match got {
 Some(c) => pieces(&c, s),
@@ -1344,63 +1347,39 @@ fn prefilter_extracts_fixed_gap_pairs_rare_single_bytes_with_masks_and_stays_non
 rt::testing::check(|| {
 // ISO date -> fixed-gap pair `('-', '-', gap = 3)` with digit adjacent masks.
 let dm: Matcher = Matcher::compile_with_unicode("[0-9]{4}-[0-9]{2}-[0-9]{2}", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-match dm.prefilter {
-Prefilter::Pair { first, b2, fold2, gap, min_after2, prev2, next2 } => {
+let Prefilter::Pair { first, b2, fold2, gap, min_after2, prev2, next2 } = dm.prefilter else { panic!("pattern assertion failed") };
 assert!(first.b == b'-' && !first.fold && b2 == 45 && !fold2);
 assert!(gap == 3 && first.min_before == 4 && min_after2 == 2);
 assert!(first.prev.allows(48) && first.prev.allows(57) && !first.prev.allows(45));
 assert!(prev2.allows(53) && next2.allows(49) && !next2.allows(97));
-},
-_ => { assert!(false); },
-}
 // Repeated fixed-width group `([0-9]{2}-){2}` -> fixed-gap pair `('-', '-', gap = 3)`.
 let rm: Matcher = Matcher::compile_with_unicode("([0-9]{2}-){2}", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(matches!(rm.prefilter, Prefilter::Pair { .. }));
 // Variable prefix before fixed-gap pair still keeps relative fixed gap.
 let vm: Matcher = Matcher::compile_with_unicode(".*[0-9]{4}-[0-9]{2}-[0-9]{2}", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-match vm.prefilter {
-Prefilter::Pair { first, b2, fold2: _, gap, min_after2: _, prev2: _, next2: _ } => {
-assert!(first.b == b'-' && b2 == 45 && gap == 3);
-},
-_ => { assert!(false); },
-}
+let Prefilter::Pair { first: v_first, b2: v_b2, gap: v_gap, .. } = vm.prefilter else { panic!("pattern assertion failed") };
+assert!(v_first.b == b'-' && v_b2 == 45 && v_gap == 3);
 // Email pattern -> rarest byte `'@'` with trailing `'.'` at gap >= 2 and `\w` guards.
 let em: Matcher = Matcher::compile_with_unicode("\\w+@\\w+\\.\\w+", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-match em.prefilter {
-Prefilter::Byte { anchor, has_after, after_b, after_fold, after_gap } => {
+let Prefilter::Byte { anchor, has_after, after_b, after_fold, after_gap } = em.prefilter else { panic!("pattern assertion failed") };
 assert!(anchor.b == b'@' && !anchor.fold && anchor.min_before == 1 && anchor.min_after == 3);
 assert!(anchor.prev.allows(97) && !anchor.prev.allows(32));
 assert!(has_after && after_b == 46 && !after_fold && after_gap == 2);
-},
-_ => { assert!(false); },
-}
 // Hex UUID prefix -> single byte `'-'` guarded by `[a-f0-9]` on both sides.
 let um: Matcher = Matcher::compile_with_unicode("[a-f0-9]{8}-[a-f0-9]{4}", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-match um.prefilter {
-Prefilter::Byte { anchor, has_after, after_b: _, after_fold: _, after_gap: _ } => {
-assert!(anchor.b == b'-' && !has_after && anchor.min_before == 8 && anchor.min_after == 4);
-assert!(anchor.prev.allows(102) && !anchor.prev.allows(62));
-assert!(anchor.next.allows(48) && !anchor.next.allows(62));
-},
-_ => { assert!(false); },
-}
+let Prefilter::Byte { anchor: u_anchor, has_after: u_after, .. } = um.prefilter else { panic!("pattern assertion failed") };
+assert!(u_anchor.b == b'-' && !u_after && u_anchor.min_before == 8 && u_anchor.min_after == 4);
+assert!(u_anchor.prev.allows(102) && !u_anchor.prev.allows(62));
+assert!(u_anchor.next.allows(48) && !u_anchor.next.allows(62));
 // Inline `(?i)` marks folded letters cleanly and leaves punctuation unfolded.
 let fm: Matcher = Matcher::compile_with_unicode("(?i)[0-9]+foo[0-9]+", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-match fm.prefilter {
-Prefilter::Pair { first, b2, fold2, gap: _, min_after2: _, prev2: _, next2: _ } => {
-assert!(first.fold && fold2 && (first.b == b'f' || b2 == 102));
-},
-_ => { assert!(false); },
-}
+let Prefilter::Pair { first: f_first, b2: f_b2, fold2: f_fold2, .. } = fm.prefilter else { panic!("pattern assertion failed") };
+assert!(f_first.fold && f_fold2 && (f_first.b == b'f' || f_b2 == 102));
 // Optional byte before anchor widens `prev` mask to include both possibilities.
 let om: Matcher = Matcher::compile_with_unicode("[0-9]{4}x?-[0-9]{2}", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-match om.prefilter {
-Prefilter::Byte { anchor, has_after: _, after_b: _, after_fold: _, after_gap: _ } => {
-assert_eq!(anchor.b, b'-');
-assert!(anchor.prev.allows(57) && anchor.prev.allows(120) && !anchor.prev.allows(121));
-},
-_ => { assert!(false); },
-}
+let Prefilter::Byte { anchor: o_anchor, .. } = om.prefilter else { panic!("pattern assertion failed") };
+assert_eq!(o_anchor.b, b'-');
+assert!(o_anchor.prev.allows(57) && o_anchor.prev.allows(120) && !o_anchor.prev.allows(121));
 // Pure class, nullable, and top-level alternations stay `Prefilter.None`.
 assert!(matches!(Matcher::compile_with_unicode("[0-9]{4,}", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?.prefilter, Prefilter::None));
 assert!(matches!(Matcher::compile_with_unicode("a*", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?.prefilter, Prefilter::None));
@@ -1452,11 +1431,8 @@ rt::testing::check(|| {
 let cases: [Str; 9] = [Str::lit("(?<"), Str::lit("(?P"), Str::lit("\\x"), Str::lit("\\x1"), Str::lit("\\x{"), Str::lit("\\x{110000"), Str::lit("\\"), Str::lit("a{"), Str::lit("a{1,")];
 for i in 0u64..9 {
 let pat = &cases[i as usize];
-let ok: bool = match 'try_26: {
-let _ = match parse(pat, &ascii()) { Ok(v) => v, Err(e) => break 'try_26 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { from, to, why: _ }) => from <= to && to <= pat.len() as u64, };
-assert!(ok);
+let Err(Refused { from, to, .. }) = parse(pat, &ascii()) else { panic!("pattern assertion failed") };
+assert!(from <= to && to <= pat.len() as u64);
 }
 Ok(())
 });
@@ -1464,8 +1440,8 @@ Ok(())
 
 /// `text` compiled against builtin UCD 16.0.0, or `None` when refused.
 pub fn mat_uni(text: &str) -> Option<Matcher> {
-match 'try_27: {
-Ok(Some(match Matcher::compile(text, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_27 Err(e) }))
+match 'try_24: {
+Ok(Some(match Matcher::compile(text, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_24 Err(e) }))
 } { Ok(v) => v, Err(Refused { from: _, to: _, why: _ }) => None, }
 }
 
@@ -1499,8 +1475,8 @@ assert!(!Matcher::compile("^[[:ascii:]]$", CompileOptions { ucp: true, unicode: 
 let search: Matcher = Matcher::compile("[[:alpha:]]", CompileOptions { ucp: true, unicode: true, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(is_match(&search, "1é"));
 // An escaped POSIX name still refuses, so a typo fails the same way in both readings.
-let bad: bool = match 'try_28: {
-let _ = match Matcher::compile("[[:nope:]]", CompileOptions { ucp: true, unicode: true, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_28 Err(e) };
+let bad: bool = match 'try_25: {
+let _ = match Matcher::compile("[[:nope:]]", CompileOptions { ucp: true, unicode: true, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_25 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Refused { .. }) => true, };
 assert!(bad);
@@ -1610,12 +1586,12 @@ let cs: Scanner = scanner(&cc);
 assert!(os.runs.len() == 20 && os.edges.len() as u64 == 20 * 256 && os.eof == 128 + 19);
 assert!(cs.runs.len() == 17 && cs.edges.len() as u64 == 17 * 256 && cs.eof == 128 + 11);
 // Refuses `^` and empty-matching patterns identically to `pattern`.
-let bad_anchor: bool = match 'try_29: {
-let _ = match pattern_unicode("^a|.") { Ok(v) => v, Err(e) => break 'try_29 Err(e) };
+let bad_anchor: bool = match 'try_26: {
+let _ = match pattern_unicode("^a|.") { Ok(v) => v, Err(e) => break 'try_26 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Refused { from: _, to: _, why: _ }) => true, };
-let bad_empty: bool = match 'try_30: {
-let _ = match pattern_unicode("a*") { Ok(v) => v, Err(e) => break 'try_30 Err(e) };
+let bad_empty: bool = match 'try_27: {
+let _ = match pattern_unicode("a*") { Ok(v) => v, Err(e) => break 'try_27 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Refused { from: _, to: _, why: _ }) => true, };
 assert!(bad_anchor && bad_empty);
@@ -1927,8 +1903,8 @@ let mut too_many: Str = Str::new();
 for c in 192u64..270 {
 too_many.push_str(&rt::text::from_scalar(c as u32));
 }
-let refused_many: bool = match 'try_49: {
-let _ = match Matcher::compile(&too_many, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_49 Err(e) };
+let refused_many: bool = match 'try_46: {
+let _ = match Matcher::compile(&too_many, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_46 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Refused { .. }) => true, };
 assert!(refused_many);
@@ -1965,8 +1941,8 @@ assert!(B_spans.len() == 2 && B_spans[0].lo == 1 && B_spans[1].lo == 2);
 // Contradiction \b\B never matches; mixed Unicode + ASCII \b refuses.
 let mbad: Matcher = Matcher::compile("\\b\\B", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(matches!(find(&mbad, "foo bar"), None) && matches!(find(&mbad, ""), None));
-let mix_ref: bool = match 'try_50: {
-let _ = match Matcher::compile("\\b(?-u:\\b)", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_50 Err(e) };
+let mix_ref: bool = match 'try_47: {
+let _ = match Matcher::compile("\\b(?-u:\\b)", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_47 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Refused { .. }) => true, };
 assert!(mix_ref);
@@ -2684,8 +2660,8 @@ assert!(matches!(find(&mcaf_a, "café"), Some(Span { lo: 0, hi: 3 })));
 // Inner \b compatibility and mixed Unicode/ASCII refusal.
 assert!(matches!(find(&Matcher::compile("\\bfoo\\b", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?, "foo!"), Some(Span { lo: 0, hi: 3 })));
 assert!(matches!(find(&Matcher::compile("(?-u)\\bcaf\\b", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?, "café"), Some(Span { lo: 0, hi: 3 })));
-assert!((match 'try_69: {
-let _ = match Matcher::compile("(?-u:\\bcaf\\b)", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_69 Err(e) };
+assert!((match 'try_66: {
+let _ = match Matcher::compile("(?-u:\\bcaf\\b)", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_66 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Refused { .. }) => true, }));
 // Differential parity against ref_word_spans (bgrep's regex_longest_word_end algorithm).
@@ -2741,8 +2717,8 @@ Ok(())
 }
 
 pub(crate) fn parse_fails(text: &str) -> bool {
-match 'try_72: {
-let _ = match parse_unicode(text) { Ok(v) => v, Err(e) => break 'try_72 Err(e) };
+match 'try_69: {
+let _ = match parse_unicode(text) { Ok(v) => v, Err(e) => break 'try_69 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Refused { .. }) => true, }
 }
@@ -2834,14 +2810,10 @@ assert!(!pu_pos.has_lazy && matches!(pu_pos.parts[pu_pos.root as usize], Part::R
 assert!(whole_uni("(?U)(?-U)a+", "aaa"));
 let pu_scope: Parsed = parse_unicode("(?U:a*)b*")?;
 assert!(pu_scope.has_lazy);
-match &pu_scope.parts[pu_scope.root as usize] {
-Part::Series(kids) => {
+let Part::Series(kids) = &pu_scope.parts[pu_scope.root as usize] else { panic!("pattern assertion failed") };
 assert_eq!(kids.len() as u64, 2);
 assert!(matches!(pu_scope.parts[kids[0] as usize], Part::Repeat { lazy: true, .. }));
 assert!(matches!(pu_scope.parts[kids[1] as usize], Part::Repeat { lazy: false, .. }));
-},
-_ => { assert!(false); },
-}
 assert!(!parse_unicode("(?U)abc")?.has_lazy);
 assert!(parse_fails("a*??") && parse_fails("a*+?") && parse_fails("a*?+"));
 // Ordered Mealy splitter honors lazy fork priority on total patterns.
@@ -2860,14 +2832,10 @@ fn lane1_inline_m_x_free_spacing_combined_flags_and_comments() {
 rt::testing::check(|| {
 let pm: Parsed = parse_unicode("(?m)^foo$")?;
 assert!(pm.has_multiline && !pm.anchored && !pm.mixed_anchor);
-match &pm.parts[pm.root as usize] {
-Part::Series(kids) => {
+let Part::Series(kids) = &pm.parts[pm.root as usize] else { panic!("pattern assertion failed") };
 assert_eq!(kids.len() as u64, 5);
 assert!(matches!(pm.parts[kids[0] as usize], Part::LineStart(_)));
 assert!(matches!(pm.parts[kids[4] as usize], Part::LineEnd(_)));
-},
-_ => { assert!(false); },
-}
 let mm: Matcher = Matcher::compile("(?m)^foo$", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(!mm.has_flat_dfa());
 assert!(matches!(find(&mm, "bar\nfoo\nbaz"), Some(Span { lo: 4, hi: 7 })));
@@ -3109,8 +3077,8 @@ assert!(analyze_options("(?-i:A)b", true)?.has_upper_literal);
 assert!(analyze_options("(?-i)A", true)?.has_upper_literal);
 assert!(!analyze_options("(?-i:a)B", true)?.has_upper_literal);
 let bracket: Str = Str::lit("[");
-let bad: Refused = match 'try_79: {
-let _ = match analyze_options(&bracket, true) { Ok(v) => v, Err(e) => break 'try_79 Err(e) };
+let bad: Refused = match 'try_76: {
+let _ = match analyze_options(&bracket, true) { Ok(v) => v, Err(e) => break 'try_76 Err(e) };
 Ok(Refused { from: 9, to: 9, why: Str::new() })
 } { Ok(v) => v, Err(e) => e, };
 assert!(bad.from == 0 && bad.to == 1);
@@ -3259,7 +3227,7 @@ None => false,
 }
 }
 // Verify invalid UTF-8 around inner/skip/fwd64 boundaries matches bytes_search_slow.
-let mut raw: Bytes = Bytes::new();
+let mut raw: Vec<u8> = Vec::new();
 for _i in 0u64..80 {
 rt::push_byte(&mut raw, 120);
 }
@@ -3327,34 +3295,20 @@ assert!(matches!(bytes_search_slow(&m_over_wb, b"abc", 10), None));
 let bad_pats: [Str; 4] = [Str::lit("(?-ſ"), Str::lit("\\x{É"), Str::lit("\\é"), Str::lit("\\xaK")];
 for i in 0u64..4 {
 let p = &bad_pats[i as usize];
-let mut got_ref: bool = false;
-match 'try_87: {
-let _ = match parse_unicode(p) { Ok(v) => v, Err(e) => break 'try_87 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(Refused { from, to, why: _ }) => {
-got_ref = true;
+let Err(Refused { from, to, .. }) = parse_unicode(p) else { panic!("pattern assertion failed") };
 assert!(from <= to && to <= p.len() as u64);
 assert!((from == p.len() as u64 || (p.as_bytes()[from as usize] & 192) != 128));
 assert!((to == p.len() as u64 || (p.as_bytes()[to as usize] & 192) != 128));
 let _slice = &p[from as usize..to as usize];
-}, };
-assert!(got_ref);
 }
 let mut big: Str = Str::new();
 for _i in 0u64..4095 {
 big.push_str("a");
 }
 big.push_str("é");
-let mut got_4k: bool = false;
-match 'try_89: {
-let _ = match parse_unicode(&big) { Ok(v) => v, Err(e) => break 'try_89 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(Refused { from, to, why: _ }) => {
-got_4k = true;
+let Err(Refused { from, to, .. }) = parse_unicode(&big) else { panic!("pattern assertion failed") };
 assert!(from == 4095 && to == 4097);
 assert!(&big[from as usize..to as usize] == "é");
-}, };
-assert!(got_4k);
 Ok(())
 });
 }
@@ -3363,16 +3317,10 @@ Ok(())
 fn pattern_length_refusals_name_the_active_byte_limit() {
 rt::testing::check(|| {
 let text = rt::text::repeat("a", 1_048_577);
-let bounded = match 'try_90: {
-let _ = match parse_unicode(&text) { Ok(v) => v, Err(e) => break 'try_90 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { from, to, why }) => from == 4096 && to == text.len() as u64 && why == "a pattern may be at most 4096 bytes", };
-assert!(bounded);
-let runtime = match 'try_91: {
-let _ = match parse_runtime(&text) { Ok(v) => v, Err(e) => break 'try_91 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { from, to, why }) => from == 1_048_576 && to == text.len() as u64 && why == "a pattern may be at most 1048576 bytes", };
-assert!(runtime);
+let Err(Refused { from, to, why }) = parse_unicode(&text) else { panic!("pattern assertion failed") };
+assert!(from == 4096 && to == text.len() as u64 && why == "a pattern may be at most 4096 bytes");
+let Err(Refused { from: rt_from, to: rt_to, why: rt_why }) = parse_runtime(&text) else { panic!("pattern assertion failed") };
+assert!(rt_from == 1_048_576 && rt_to == text.len() as u64 && rt_why == "a pattern may be at most 1048576 bytes");
 Ok(())
 });
 }
@@ -3428,7 +3376,7 @@ assert!(spans_ab[0].lo == 0 && spans_ab[0].hi == 1 && spans_ab[1].lo == 2 && spa
 assert!(matches!(caps_ab[0].get(1), Some(Span { lo: 0, hi: 1 })));
 assert!(matches!(caps_ab[1].get(1), Some(Span { lo: 2, hi: 3 })));
 // 2. Non-UTF-8 raw byte lines preserve numbered and named capture groups.
-let mut bad: Bytes = Bytes::new();
+let mut bad: Vec<u8> = Vec::new();
 rt::push_byte(&mut bad, b'a');
 rt::push_byte(&mut bad, 0xff);
 rt::push_byte(&mut bad, b'b');
@@ -3459,18 +3407,9 @@ assert!(template_needs_captures("${name}"));
 // 5. \A and \z compile; \Z, \y, and \Y are refused.
 let m_az: Matcher = Matcher::compile("\\Afoo\\z", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(m_az.matches("foo") && !is_match(&m_az, "foo\nbar"));
-assert!((match 'try_92: {
-let _ = match parse_unicode("foo\\Z") { Ok(v) => v, Err(e) => break 'try_92 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
-assert!((match 'try_93: {
-let _ = match parse_unicode("\\yfoo") { Ok(v) => v, Err(e) => break 'try_93 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
-assert!((match 'try_94: {
-let _ = match parse_unicode("\\Yfoo") { Ok(v) => v, Err(e) => break 'try_94 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
+assert!(parse_fails("foo\\Z"));
+assert!(parse_fails("\\yfoo"));
+assert!(parse_fails("\\Yfoo"));
 Ok(())
 });
 }
@@ -3524,22 +3463,10 @@ assert!(m_neg.matches("a") && !m_neg.matches("b"));
 let m_alt: Matcher = Matcher::compile("[^\\s\\S]|foo", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(m_alt.matches("foo") && !m_alt.matches("bar"));
 // Unclosed [] / [^] and inverted ranges remain refused.
-assert!((match 'try_96: {
-let _ = match parse_unicode("[]") { Ok(v) => v, Err(e) => break 'try_96 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
-assert!((match 'try_97: {
-let _ = match parse_unicode("[^]") { Ok(v) => v, Err(e) => break 'try_97 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
-assert!((match 'try_98: {
-let _ = match parse_unicode("[z-a]") { Ok(v) => v, Err(e) => break 'try_98 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
-assert!((match 'try_99: {
-let _ = match parse_unicode("[a-\\d]") { Ok(v) => v, Err(e) => break 'try_99 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
+assert!(parse_fails("[]"));
+assert!(parse_fails("[^]"));
+assert!(parse_fails("[z-a]"));
+assert!(parse_fails("[a-\\d]"));
 Ok(())
 });
 }
@@ -3558,20 +3485,14 @@ let ok31: Str = rt::text(&[&open31, &"a", &close31]);
 let bad32: Str = rt::text(&[&"(?:", &ok31, &")"]);
 let m31: Matcher = Matcher::compile(&ok31, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(m31.matches("a") && !m31.matches("b"));
-let ref32: bool = match 'try_101: {
-let _ = match parse_unicode(&bad32) { Ok(v) => v, Err(e) => break 'try_101 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { from, to, .. }) => from <= to && to <= bad32.len() as u64, };
-assert!(ref32);
+let Err(Refused { from, to, .. }) = parse_unicode(&bad32) else { panic!("pattern assertion failed") };
+assert!(from <= to && to <= bad32.len() as u64);
 // Exponentially nested repeats refused by pat_node_cost before NFA lowering.
 let mut nested_rep: Str = Str::lit("a");
 for _i in 0u64..16 {
 nested_rep = rt::text(&[&"(?:", &nested_rep, &"){2}"]);
 }
-assert!((match 'try_103: {
-let _ = match parse_unicode(&nested_rep) { Ok(v) => v, Err(e) => break 'try_103 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
+assert!(parse_fails(&nested_rep));
 // 4096B pattern limit: 4096 accepted, 4097 refused with clamped UTF-8 boundary.
 let mut p4096: Str = Str::with_capacity(4096);
 for _i in 0u64..4096 {
@@ -3579,11 +3500,8 @@ p4096.push_str("a");
 }
 let _ = parse_unicode(&p4096)?;
 let p4097: Str = rt::text(&[&p4096, &"é"]);
-let ref_len: bool = match 'try_105: {
-let _ = match parse_unicode(&p4097) { Ok(v) => v, Err(e) => break 'try_105 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { from, to, .. }) => from == 4096 && to == p4097.len() as u64, };
-assert!(ref_len);
+let Err(Refused { from: len_from, to: len_to, .. }) = parse_unicode(&p4097) else { panic!("pattern assertion failed") };
+assert!(len_from == 4096 && len_to == p4097.len() as u64);
 // Epsilon loops terminate linearly in both DFA and PikeVM.
 for &ep in ["()*", "((?:)*)*", "(?m)(^|$)*", "a{0,0}"].iter() {
 let m: Matcher = Matcher::compile(ep, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
@@ -3624,7 +3542,7 @@ ps.push(pike_unicode(&pats[pi as usize])?);
 let mut rng: Rng = rt::rand::seeded(0x9e37_79b9_7f4a_7c15);
 for _case in 0u64..40 {
 let target: u64 = rng.below(64) + 1;
-let mut b: Bytes = Bytes::with_capacity((target + 8) as usize);
+let mut b: Vec<u8> = Vec::with_capacity((target + 8) as usize);
 while (b.len() as u64) < target {
 let r: u64 = rng.below(16);
 // overlong
@@ -3705,11 +3623,8 @@ fn p1_7_n_quantifier_with_empty_lower_bound_is_refused_like_rust_regex() {
 rt::testing::check(|| {
 for &bad in ["a{,2}", "a{,0}", "a{,3}", "a{,}", "a{}", "(?x)a{ , 2 }", "a{,2", "a{,", "a{2,1}"].iter() {
 assert!(parse_fails(bad));
-let ok: bool = match 'try_115: {
-let _ = match parse_unicode(bad) { Ok(v) => v, Err(e) => break 'try_115 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { from, to, why: _ }) => from <= to && to <= bad.len() as u64, };
-assert!(ok);
+let Err(Refused { from, to, .. }) = parse_unicode(bad) else { panic!("pattern assertion failed") };
+assert!(from <= to && to <= bad.len() as u64);
 }
 assert!(whole_uni("a{0,2}", "") && whole_uni("a{0,2}", "aa") && !whole_uni("a{0,2}", "aaa"));
 assert!(whole_uni("a{2,}", "aa") && whole_uni("a{2,}", "aaaa") && !whole_uni("a{2,}", "a"));
@@ -3940,10 +3855,7 @@ Ok(())
 #[test]
 fn regex_refused_derives_std_eq_and_std_show_for_interpolation_and_std_text_show() {
 rt::testing::check(|| {
-let err: Refused = match 'try_122: {
-let _ = match parse_unicode("[z-a]") { Ok(v) => v, Err(e) => break 'try_122 Err(e) };
-Ok(Refused { from: 0, to: 0, why: Str::new() })
-} { Ok(v) => v, Err(e) => e, };
+let Err(err) = parse_unicode("[z-a]") else { panic!("pattern assertion failed") };
 let shown: Str = rt::shown_text(&err);
 let interp: Str = rt::text(&[&err]);
 assert_eq!(&*shown, &*interp);
@@ -3976,20 +3888,20 @@ fn malformed_pinned_unicode_rows_refuse_compilation_instead_of_changing_the_patt
 rt::testing::check(|| {
 let mut bad = wide();
 bad.general = text_buf("oops");
-assert!((match 'try_123: {
-let _ = match Matcher::compile_with_unicode("\\p{Greek}", &bad, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_123 Err(e) };
+assert!((match 'try_104: {
+let _ = match Matcher::compile_with_unicode("\\p{Greek}", &bad, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_104 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Refused { .. }) => true, }));
 let mut props = wide();
 props.properties = text_buf("0020 ? White_Space");
-assert!((match 'try_124: {
-let _ = match Matcher::compile_with_unicode("\\p{Greek}", &props, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_124 Err(e) };
+assert!((match 'try_105: {
+let _ = match Matcher::compile_with_unicode("\\p{Greek}", &props, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_105 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Refused { .. }) => true, }));
 let mut folds = wide();
 folds.folding = text_buf("0041 ? C; 0061;");
-assert!((match 'try_125: {
-let _ = match Matcher::compile_with_unicode("(?i)a", &folds, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_125 Err(e) };
+assert!((match 'try_106: {
+let _ = match Matcher::compile_with_unicode("(?i)a", &folds, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_106 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Refused { .. }) => true, }));
 Ok(())
@@ -4140,16 +4052,16 @@ Ok(())
 
 pub(crate) fn folds_malformed(raw: &str) -> bool {
 let data = raw.as_bytes();
-match 'try_132: {
-let _ = match folds(data) { Ok(v) => v, Err(e) => break 'try_132 Err(e) };
+match 'try_113: {
+let _ = match folds(data) { Ok(v) => v, Err(e) => break 'try_113 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Malformed { .. }) => true, }
 }
 
 pub(crate) fn folds_malformed_at(raw: &str) -> Option<u64> {
 let data = raw.as_bytes();
-match 'try_133: {
-let _ = match folds(data) { Ok(v) => v, Err(e) => break 'try_133 Err(e) };
+match 'try_114: {
+let _ = match folds(data) { Ok(v) => v, Err(e) => break 'try_114 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(Malformed { at }) => Some(at), }
 }

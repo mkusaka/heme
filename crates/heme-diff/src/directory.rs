@@ -73,7 +73,7 @@ pub(crate) fn input_error(f: &File) -> u8 {
 
 /// Preserve the supplied directory for "Only in", but use exactly one
 /// separator before an entry in a file header.
-pub(crate) fn entry_in(dir_path: &OsPath, leaf: &[u8], flavor: PathFlavor) -> OsPath {
+pub(crate) fn entry(dir_path: &OsPath, leaf: &[u8], flavor: PathFlavor) -> OsPath {
     let bytes = dir_path.view_of();
     let mut n = bytes.len() as u64;
     while n >= 2
@@ -86,10 +86,6 @@ pub(crate) fn entry_in(dir_path: &OsPath, leaf: &[u8], flavor: PathFlavor) -> Os
         return dir_path.join_in(flavor, leaf);
     }
     rt::OsPath::from_bytes(&bytes[..n as usize]).join_in(flavor, leaf)
-}
-
-pub(crate) fn entry(dir: &File, leaf: &[u8]) -> OsPath {
-    entry_in(&dir.path, leaf, rt::path::host_flavor())
 }
 
 pub(crate) fn kind_name(f: &File) -> Str {
@@ -163,20 +159,33 @@ pub(crate) fn links(o: &Options, pair: &Pair) -> Result<u8, IoError> {
     if rt::bytes::eq(&left, &right) {
         return identical(o, pair);
     }
-    emit_pair_line(
-        "Symbolic links ",
+    let mut out = Str::lit("Symbolic links ");
+    push_c_quoted(
+        &mut out,
         pair.a.path.view_of(),
-        " and ",
+        Quote::Single,
+        PathFlavor::Posix,
+    );
+    out.push_str(" -> ");
+    push_c_quoted(&mut out, &left, Quote::Single, PathFlavor::Posix);
+    out.push_str(" and ");
+    push_c_quoted(
+        &mut out,
         pair.b.path.view_of(),
-        " differ\n",
-    )?;
+        Quote::Single,
+        PathFlavor::Posix,
+    );
+    out.push_str(" -> ");
+    push_c_quoted(&mut out, &right, Quote::Single, PathFlavor::Posix);
+    out.push_str(" differ\n");
+    emit(&out)?;
     Ok(1)
 }
 
 /// A name returned by the directory iterator exists. If following that
 /// entry fails (e.g. a dangling symlink), -N must not invent an empty file.
 pub(crate) fn lookup(dir: &File, name: &OsPath, absent: bool, o: &Options) -> File {
-    let path = entry(dir, name.view_of());
+    let path = entry(&dir.path, name.view_of(), rt::path::host_flavor());
     if absent {
         return File {
             path,
@@ -372,6 +381,7 @@ pub(crate) fn dispatch(
             "File ",
             &rt::text(&[&" is a ", &kind_name(&pair.a), &" while file "]),
             &rt::text(&[&" is a ", &kind_name(&pair.b), &"\n"]),
+            NameStyle::Raw,
         )?;
         return Ok(1);
     }
@@ -382,7 +392,10 @@ pub(crate) fn under(dir: &File, file: &File, no_dereference: bool) -> Result<Fil
     let Some(name) = file.path.file_name() else {
         return Err(rt::sys::io(IoKind::NotFound, &file.path.to_str_lossy()));
     };
-    Ok(inspect(entry(dir, name), no_dereference))
+    Ok(inspect(
+        entry(&dir.path, name, rt::path::host_flavor()),
+        no_dereference,
+    ))
 }
 
 pub fn diff_run(o: &Options) -> Result<u8, IoError> {
@@ -398,14 +411,8 @@ pub fn diff_run(o: &Options) -> Result<u8, IoError> {
         }
         if a.kind == FileKind::Dir {
             a = under(&a, &b, o.no_dereference)?;
-            if a.source == Source::Missing {
-                return Ok(input_error(&a));
-            }
         } else {
             b = under(&b, &a, o.no_dereference)?;
-            if b.source == Source::Missing {
-                return Ok(input_error(&b));
-            }
         }
     }
     let mut ancestors: Vec<Parents> = Vec::new();

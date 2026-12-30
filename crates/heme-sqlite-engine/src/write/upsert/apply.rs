@@ -177,6 +177,7 @@ pub fn apply_upsert_into(
         key_peak: 0,
         steps: 0,
         sql: SqlState {
+            rng: 0,
             changes: 0,
             total_changes: 0,
             last_insert_rowid: 0,
@@ -347,6 +348,7 @@ pub fn decode_upsert_bytes(
             &mut row,
             &mut gtmp,
             SqlState {
+                rng: 0,
                 changes: 0,
                 total_changes: 0,
                 last_insert_rowid: 0,

@@ -1,7 +1,7 @@
 //! `apps/bsqlite/expanded/main.blood`.
 use crate::*;
 
-// Defined in apps/bsqlite/main.blood:7 as
+// Defined in apps/bsqlite/main.blood:8 as
 //     @derive(cli.Command)
 //     priv struct Cli {
 //         // The two switches are counts, not bools: a count keeps the parser total, so a second

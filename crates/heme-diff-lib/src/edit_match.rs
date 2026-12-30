@@ -353,6 +353,79 @@ pub(crate) fn line_text_end(view: &[u8], next: u64) -> u64 {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TrailingNl {
+    Required,
+    Optional,
+}
+
+/// Builds the KMP longest-proper-prefix-suffix table for `pat`.
+#[inline(always)]
+pub(crate) fn build_lps<T: Copy + PartialEq>(pat: &[T]) -> Vec<u64> {
+    let n = pat.len() as u64;
+    let mut lps: Vec<u64> = vec![0; n as usize];
+    let mut len: u64 = 0;
+    let mut p: u64 = 1;
+    while p < n {
+        if pat[p as usize] == pat[len as usize] {
+            len += 1;
+            lps[p as usize] = len;
+            p += 1;
+        } else if len > 0 {
+            len = lps[(len - 1) as usize];
+        } else {
+            p += 1;
+        }
+    }
+    lps
+}
+
+/// Confirms a hash-matched line block at `i` and appends its span when disjoint from prior hits.
+/// Candidates ascend and kept spans are disjoint, so only the last span can overlap.
+#[inline(always)]
+pub(crate) fn push_line_match(
+    view: &[u8],
+    search: &[u8],
+    starts: &[u64],
+    exp_starts: &[u64],
+    exp_ends: &[u64],
+    i: u64,
+    want: u64,
+    trailing: TrailingNl,
+    out: &mut Vec<MatchSpan>,
+) -> bool {
+    let start = starts[i as usize];
+    if !out.is_empty() && out[out.len() - 1].end > start {
+        return false;
+    }
+    let last_start = starts[(i + want - 1) as usize];
+    let last_end = starts[(i + want) as usize];
+    let need_nl = matches!(trailing, TrailingNl::Required);
+    if need_nl && !(last_end > last_start && view[(last_end - 1) as usize] == b'\n') {
+        return false;
+    }
+    for c in 0..want {
+        let le = line_text_end(view, starts[(i + c + 1) as usize]);
+        if !key_same(
+            view,
+            starts[(i + c) as usize],
+            le,
+            search,
+            exp_starts[c as usize],
+            exp_ends[c as usize],
+        ) {
+            return false;
+        }
+    }
+    let end = if need_nl {
+        last_end
+    } else {
+        line_text_end(view, last_end)
+    };
+    out.push(MatchSpan { start, end });
+    true
+}
+
 pub(crate) fn find_line_occurrences_kmp(
     view: &[u8],
     search: &[u8],
@@ -363,23 +436,10 @@ pub(crate) fn find_line_occurrences_kmp(
     exp_keys: &[u64],
     lines: u64,
     want: u64,
-    trailing: bool,
+    trailing: TrailingNl,
     out: &mut Vec<MatchSpan>,
 ) {
-    let mut lps: Vec<u64> = vec![0; want as usize];
-    let mut len: u64 = 0;
-    let mut p: u64 = 1;
-    while p < want {
-        if exp_keys[p as usize] == exp_keys[len as usize] {
-            len += 1;
-            lps[p as usize] = len;
-            p += 1;
-        } else if len > 0 {
-            len = lps[(len - 1) as usize];
-        } else {
-            p += 1;
-        }
-    }
+    let lps = build_lps(&exp_keys[..want as usize]);
     let mut ti: u64 = 0;
     let mut pj: u64 = 0;
     while ti < lines {
@@ -387,43 +447,20 @@ pub(crate) fn find_line_occurrences_kmp(
             ti += 1;
             pj += 1;
             if pj == want {
-                let i: u64 = ti - want;
-                let start = starts[i as usize];
-                let last_start = starts[(i + want - 1) as usize];
-                let last_end = starts[(i + want) as usize];
-                let last_newline = last_end > last_start && view[(last_end - 1) as usize] == 0x0a;
-                let overlaps = !out.is_empty() && out[out.len() - 1].end > start;
-                if !overlaps && (!trailing || last_newline) {
-                    let mut ok = true;
-                    let mut c: u64 = 0;
-                    while c < want {
-                        let ls = starts[(i + c) as usize];
-                        let le = line_text_end(view, starts[(i + c + 1) as usize]);
-                        if !key_same(
-                            view,
-                            ls,
-                            le,
-                            search,
-                            exp_starts[c as usize],
-                            exp_ends[c as usize],
-                        ) {
-                            ok = false;
-                            break;
-                        }
-                        c += 1;
-                    }
-                    if ok {
-                        let end = if trailing {
-                            last_end
-                        } else {
-                            line_text_end(view, last_end)
-                        };
-                        out.push(MatchSpan { start, end });
-                        if trailing {
-                            pj = 0;
-                            continue;
-                        }
-                    }
+                if push_line_match(
+                    view,
+                    search,
+                    starts,
+                    exp_starts,
+                    exp_ends,
+                    ti - want,
+                    want,
+                    trailing,
+                    out,
+                ) && matches!(trailing, TrailingNl::Required)
+                {
+                    pj = 0;
+                    continue;
                 }
                 pj = lps[(want - 1) as usize];
             }
@@ -443,24 +480,26 @@ pub fn find_line_occurrences(view: &[u8], search: &[u8]) -> Vec<MatchSpan> {
     if search.is_empty() {
         return out;
     }
-    let trailing = search[search.len() - 1] == 0x0a;
+    let trailing = if search[search.len() - 1] == b'\n' {
+        TrailingNl::Required
+    } else {
+        TrailingNl::Optional
+    };
     let mut exp_starts: Vec<u64> = Vec::new();
     let mut exp_ends: Vec<u64> = Vec::new();
     let mut at: u64 = 0;
     while at <= search.len() as u64 {
         let nl = rt::bytes::find_byte(search, at, search.len() as u64, b'\n');
+        exp_starts.push(at);
         if nl >= search.len() as u64 {
-            exp_starts.push(at);
             exp_ends.push(search.len() as u64);
-            at = search.len() as u64 + 1;
-        } else {
-            exp_starts.push(at);
-            exp_ends.push(nl);
-            at = nl + 1;
+            break;
         }
+        exp_ends.push(nl);
+        at = nl + 1;
     }
     let mut want = exp_starts.len() as u64;
-    if trailing && want > 0 {
+    if matches!(trailing, TrailingNl::Required) && want > 0 {
         want -= 1;
     }
     if want == 0 {
@@ -516,55 +555,25 @@ pub fn find_line_occurrences(view: &[u8], search: &[u8]) -> Vec<MatchSpan> {
         );
         return out;
     }
-    let mut i: u64 = 0;
-    while i + want <= lines {
-        let mut ok = true;
-        let mut j: u64 = 0;
-        while j < want {
-            if keys[(i + j) as usize] != exp_keys[j as usize] {
-                ok = false;
-                j = want;
-            } else {
-                let ls = starts[(i + j) as usize];
-                let le = line_text_end(view, starts[(i + j + 1) as usize]);
-                if !key_same(
-                    view,
-                    ls,
-                    le,
-                    search,
-                    exp_starts[j as usize],
-                    exp_ends[j as usize],
-                ) {
-                    ok = false;
-                    j = want;
-                } else {
-                    j += 1;
+    for i in 0..lines - want + 1 {
+        'find_21: {
+            for j in 0..want {
+                if keys[(i + j) as usize] != exp_keys[j as usize] {
+                    break 'find_21;
                 }
             }
+            let _ = push_line_match(
+                view,
+                search,
+                &starts,
+                &exp_starts,
+                &exp_ends,
+                i,
+                want,
+                trailing,
+                &mut out,
+            );
         }
-        if ok {
-            let last_start = starts[(i + want - 1) as usize];
-            let last_end = starts[(i + want) as usize];
-            let last_newline = last_end > last_start && view[(last_end - 1) as usize] == 0x0a;
-            let last_content = line_text_end(view, last_end);
-            if !trailing || last_newline {
-                let start = starts[i as usize];
-                let end = if trailing { last_end } else { last_content };
-                // Candidates ascend and every span kept so far is disjoint, so the last one is
-                // the only span that can overlap this candidate.
-                let mut overlaps = false;
-                if !out.is_empty() {
-                    let last = out[out.len() - 1];
-                    if last.end > start {
-                        overlaps = true;
-                    }
-                }
-                if !overlaps {
-                    out.push(MatchSpan { start, end });
-                }
-            }
-        }
-        i += 1;
     }
     out
 }
@@ -660,20 +669,7 @@ pub(crate) fn find_normalized_kmp(view: &[u8], from: u64, needle: &[u8], out: &m
     if m == 0 || from >= view.len() as u64 || view.len() as u64 - from < m {
         return;
     }
-    let mut lps: Vec<u64> = vec![0; m as usize];
-    let mut plen: u64 = 0;
-    let mut p: u64 = 1;
-    while p < m {
-        if needle[p as usize] == needle[plen as usize] {
-            plen += 1;
-            lps[p as usize] = plen;
-            p += 1;
-        } else if plen > 0 {
-            plen = lps[(plen - 1) as usize];
-        } else {
-            p += 1;
-        }
-    }
+    let lps = build_lps(needle);
     let mut starts: Vec<u64> = vec![0; m as usize];
     let mut head: u64 = 0;
     let mut matched: u64 = 0;
@@ -861,48 +857,29 @@ pub fn norm_match_end(view: &[u8], at: u64, needle: &[u8]) -> Option<u64> {
 /// with no mappable codepoint skips the middle pass entirely, which is the common case for code
 /// and the difference between four regex passes per line and one hash pass over the file.
 pub fn cascade(source: &[u8], view: &[u8], needle: &[u8], has_cr: bool) -> MatchSet {
-    let empty: Vec<MatchSpan> = Vec::new();
     let mut found = find_all(view, needle);
-    let mut tier = MatchTier::None;
-    if !found.is_empty() {
-        tier = MatchTier::Exact;
-    } else {
-        if has_mappable(view) || has_mappable(needle) {
-            let ns_b = normalize_copy(needle);
-            let ns = &ns_b[..];
-            let norm_hits = find_normalized(view, ns);
-            if !norm_hits.is_empty() {
-                tier = MatchTier::Unicode;
-                for k in 0..norm_hits.len() as u64 {
-                    found.push(norm_hits[k as usize]);
-                }
-            }
-        }
-        if found.is_empty() {
-            let line_hits = find_line_occurrences(view, needle);
-            if !line_hits.is_empty() {
-                tier = MatchTier::Trailing;
-                for k in 0..line_hits.len() as u64 {
-                    found.push(line_hits[k as usize]);
-                }
-            }
-        }
+    let mut tier = MatchTier::Exact;
+    if found.is_empty() && (has_mappable(view) || has_mappable(needle)) {
+        let ns_b = normalize_copy(needle);
+        found = find_normalized(view, &ns_b);
+        tier = MatchTier::Unicode;
+    }
+    if found.is_empty() {
+        found = find_line_occurrences(view, needle);
+        tier = MatchTier::Trailing;
     }
     if found.is_empty() {
         return MatchSet {
-            spans: empty,
+            spans: found,
             tier: MatchTier::None,
         };
     }
-    let mapped = if has_cr {
+    let spans = if has_cr {
         remap_crlf(source, &found)
     } else {
         found
     };
-    MatchSet {
-        spans: mapped,
-        tier,
-    }
+    MatchSet { spans, tier }
 }
 
 /// Whether any byte could open a codepoint the typographic map rewrites: U+00A0 opens with C2 and
@@ -1122,31 +1099,23 @@ pub fn edit_apply(source: &[u8], search: &[u8], replacement: &[u8], all: bool) -
     if search.is_empty() {
         return copy_bytes(source);
     }
-    if same_without_cr(search, replacement) {
-        let hits = find_all(source, search);
-        if hits.is_empty() {
-            return copy_bytes(source);
-        }
-        let mut endings_out = Bytes::with_capacity(source.len() + replacement.len() + 64);
-        let take: u64 = if all { hits.len() as u64 } else { 1 };
-        let mut from: u64 = 0;
-        for k in 0..take {
-            let m = hits[k as usize];
-            rt::push_bytes(&mut endings_out, &source[from as usize..m.start as usize]);
-            rt::push_bytes(&mut endings_out, replacement);
-            from = m.end;
-        }
-        rt::push_bytes(&mut endings_out, &source[from as usize..source.len()]);
-        return endings_out;
-    }
-    let has_cr = rt::bytes::find_byte(source, 0, source.len() as u64, 0x0d) < source.len() as u64;
-    let found = edit_matches_cr(source, search, has_cr);
-    if found.spans.is_empty() {
+    let verbatim = same_without_cr(search, replacement);
+    let has_cr = !verbatim
+        && rt::bytes::find_byte(source, 0, source.len() as u64, 0x0d) < source.len() as u64;
+    let spans_own__;
+    let spans: &Vec<MatchSpan> = if verbatim {
+        spans_own__ = find_all(source, search);
+        &spans_own__
+    } else {
+        &edit_matches_cr(source, search, has_cr).spans
+    };
+    if spans.is_empty() {
         return copy_bytes(source);
     }
     let mut out = Bytes::with_capacity(source.len() + replacement.len() + 64);
-    let r_has_cr = rt::bytes::find_byte(replacement, 0, replacement.len() as u64, 0x0d)
-        < replacement.len() as u64;
+    let r_has_cr = !verbatim
+        && rt::bytes::find_byte(replacement, 0, replacement.len() as u64, 0x0d)
+            < replacement.len() as u64;
     let repl_lf = if r_has_cr {
         lf_view(replacement)
     } else {
@@ -1158,10 +1127,10 @@ pub fn edit_apply(source: &[u8], search: &[u8], replacement: &[u8], all: bool) -
     } else {
         Ending::Lf
     };
-    let take: u64 = if all { found.spans.len() as u64 } else { 1 };
+    let take: u64 = if all { spans.len() as u64 } else { 1 };
     let mut prev: u64 = 0;
     for k in 0..take {
-        let m = found.spans[k as usize];
+        let m = spans[k as usize];
         rt::push_bytes(&mut out, &source[prev as usize..m.start as usize]);
         if !has_cr {
             rt::push_bytes(&mut out, repl);

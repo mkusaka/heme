@@ -39,6 +39,11 @@ pub asize: u64,
 /// an unset value from a real charge at the root.
 pub charged_dir: NodeId,
 pub charged: bool,
+/// Recorded modification time (seconds since epoch) from the scan or ncdu import. `has_mtime`
+/// stays separate from `mtime` so absent timestamps (e.g. ncdu without `-e`) differ from 0
+/// while keeping `HardlinkRec` within 64 bytes (unlike `Option<i64>`).
+pub has_mtime: bool,
+pub mtime: i64,
 }
 
 #[derive(Debug)]
@@ -62,10 +67,7 @@ pub(crate) fn should_dedupe_hardlink(count_links: bool, deref: bool, nlink: u32,
 }
 
 pub fn mix_dev_ino(dev: u64, ino: u64) -> u64 {
-let mut x: u64 = ino ^ dev.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-x = (x ^ (x >> 30u64)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-x = (x ^ (x >> 27u64)).wrapping_mul(0x94D0_49BB_1331_11EB);
-x ^ (x >> 31u64)
+rt::rand::splitmix_mix(ino ^ dev.wrapping_mul(rt::rand::SPLITMIX_GAMMA))
 }
 
 impl HardlinkTable {
@@ -104,7 +106,7 @@ loop {
 let b: HlBucket = self.buckets[slot as usize];
 if !b.used {
 let id: u32 = self.recs.len() as u64 as u32;
-self.recs.push(HardlinkRec { ino, dev_idx, nlink, seen: 0, first_node: ROOT_ID, extra_head: LINK_END, dsize, asize, charged_dir: ROOT_ID, charged: false });
+self.recs.push(HardlinkRec { ino, dev_idx, nlink, seen: 0, first_node: ROOT_ID, extra_head: LINK_END, dsize, asize, charged_dir: ROOT_ID, charged: false, has_mtime: false, mtime: 0 });
 self.buckets[slot as usize] = HlBucket { ino, dev_idx, used: true, rec: id };
 return HardlinkId { raw: id };
 }
@@ -211,20 +213,10 @@ pub(crate) fn lca_dir(&self, a: NodeId, b: NodeId) -> NodeId {
 if a == b {
 return a;
 }
-let mut da: u64 = 0;
+let mut da: u64 = depth_of(self, a);
+let mut db: u64 = depth_of(self, b);
 let mut ca: NodeId = a;
-while ca != ROOT_ID {
-ca = self.nodes[ca.raw as u64 as usize].parent;
-da += 1;
-}
-let mut db: u64 = 0;
 let mut cb: NodeId = b;
-while cb != ROOT_ID {
-cb = self.nodes[cb.raw as u64 as usize].parent;
-db += 1;
-}
-ca = a;
-cb = b;
 while da > db {
 ca = self.nodes[ca.raw as u64 as usize].parent;
 da -= 1;
@@ -286,11 +278,8 @@ return;
 let ranks: Vec<u64> = self.traversal_ranks();
 for r in 0..self.hl.recs.len() as u64 {
 let rec: HardlinkRec = self.hl.recs[r as usize];
-if rec.seen == 0 {
-continue;
-}
-// One occurrence already owns its bytes: only competing links need a tie-break.
-if rec.seen == 1 {
+// Zero or one occurrence needs no tie-break; only competing links move.
+if rec.seen <= 1 {
 continue;
 }
 let owner: NodeId = rec.first_node;
@@ -340,11 +329,6 @@ self.hl.recs[r as usize].first_node = best;
 }
 self.nodes[best.raw as u64 as usize].dsize = rec.dsize;
 self.nodes[best.raw as u64 as usize].asize = rec.asize;
-let first_idx: u64 = rec.first_node.raw as u64;
-if first_idx != best.raw as u64 {
-self.nodes[first_idx as usize].dsize = 0;
-self.nodes[first_idx as usize].asize = 0;
-}
 let mut cl2: u32 = self.hl.recs[r as usize].extra_head;
 while cl2 != LINK_END {
 let l: HlLink = self.hl.links[(cl2 - 1) as u64 as usize];
@@ -415,7 +399,6 @@ t.nodes[rec.first_node.raw as u64 as usize].parent
 sub_ancestor_items(t, n.parent, 1);
 t.nodes[li as usize].dsize = 0;
 t.nodes[li as usize].asize = 0;
-t.nodes[li as usize].flags = n.flags.with(FLAG_DELETED);
 // The inode still lives through its other names: its bytes move to the LCA of those that
 // remain, never to a sibling of the deleted name. With no name left the charge is gone.
 match t.hardlink_name_lca(ri) {
@@ -617,6 +600,8 @@ if track_hl {
 let rec_id: HardlinkId = { let dev_idx = t.intern_dev(x.dev); t.hl.get_or_insert(dev_idx, x.ino, x.nlink, od, oa) };
 t.nodes[id.raw as u64 as usize].aux = rec_id.raw;
 if credit_hardlink_batched(t, rec_id, id, parent_node) {
+t.hl.recs[rec_id.raw as u64 as usize].has_mtime = true;
+t.hl.recs[rec_id.raw as u64 as usize].mtime = x.mtime;
 batch_d = add_sat(batch_d, od);
 batch_a = add_sat(batch_a, oa);
 }
@@ -698,18 +683,6 @@ accum[p_dir as usize].items = add_sat(accum[p_dir as usize].items, acc.items);
 }
 }
 
-/// One credited inode across several scanned roots, ordered by (dev, ino).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct HlKey {
-pub dev: u64,
-pub ino: u64,
-}
-impl rt::Hash for HlKey {
-fn hash(&self) -> u64 {
-((0xcbf2_9ce4_8422_2325u64 ^ rt::Hash::hash(&self.dev)).wrapping_mul(0x0000_0100_0000_01b3) ^ rt::Hash::hash(&self.ino)).wrapping_mul(0x0000_0100_0000_01b3)
-}
-}
-
 /// One non-directory entry's identity in scan order, recorded only for a multi-operand scan so a
 /// later operand can be deduplicated against every inode an earlier one already counted.
 #[derive(Clone, Copy, Debug)]
@@ -719,17 +692,13 @@ pub ino: u64,
 pub node: NodeId,
 }
 
-pub(crate) fn cmp_hl_key(a: HlKey, b: HlKey) -> Ordering {
-a.dev.cmp(&b.dev).then(a.ino.cmp(&b.ino))
-}
-
 /// True when `key` is already in the sorted `seen` list, without inserting it.
-pub fn seen_hl_has(seen: &[HlKey], key: HlKey) -> bool {
+pub fn seen_hl_has(seen: &[FileId], key: FileId) -> bool {
 let mut lo: u64 = 0;
 let mut hi: u64 = seen.len() as u64;
 while lo < hi {
 let mid: u64 = lo + (hi - lo) / 2;
-let c: Ordering = cmp_hl_key(seen[mid as usize], key);
+let c: Ordering = seen[mid as usize].cmp(&key);
 if matches!(c, Ordering::Less) {
 lo = mid + 1;
 } else if matches!(c, Ordering::Greater) {
@@ -741,9 +710,9 @@ return true;
 false
 }
 
-pub(crate) fn seen_hl_is_sorted(seen: &[HlKey]) -> bool {
+pub(crate) fn seen_hl_is_sorted(seen: &[FileId]) -> bool {
 for i in 1..seen.len() as u64 {
-if matches!(cmp_hl_key(seen[(i - 1) as usize], seen[i as usize]), Ordering::Greater) {
+if matches!(seen[(i - 1) as usize].cmp(&seen[i as usize]), Ordering::Greater) {
 return false;
 }
 }
@@ -752,39 +721,39 @@ true
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PendingHl {
-pub(crate) key: HlKey,
+pub(crate) key: FileId,
 pub(crate) rec_idx: u64,
 }
 
 pub(crate) fn cmp_pending_hl(a: PendingHl, b: PendingHl) -> Ordering {
-cmp_hl_key(a.key, b.key).then(a.rec_idx.cmp(&b.rec_idx))
+a.key.cmp(&b.key).then(a.rec_idx.cmp(&b.rec_idx))
 }
 
 /// Appends `key` to the sorted `out` list unless it matches the last entry.
-pub(crate) fn push_unique_hl(out: &mut Vec<HlKey>, key: HlKey) {
+pub(crate) fn push_unique_hl(out: &mut Vec<FileId>, key: FileId) {
 let n: u64 = out.len() as u64;
-if n == 0 || !matches!(cmp_hl_key(out[(n - 1) as usize], key), Ordering::Equal) {
+if n == 0 || !matches!(out[(n - 1) as usize].cmp(&key), Ordering::Equal) {
 out.push(key);
 }
 }
 
 /// Merges the sorted `keys` into the sorted `seen` set, dropping duplicates of either side.
-pub(crate) fn seen_inodes_merge(seen: &mut Vec<HlKey>, keys: &[HlKey]) {
+pub(crate) fn seen_inodes_merge(seen: &mut Vec<FileId>, keys: &[FileId]) {
 if keys.is_empty() {
 return;
 }
 let sn: u64 = seen.len() as u64;
-if sn == 0 || matches!(cmp_hl_key(seen[(sn - 1) as usize], keys[0]), Ordering::Less) {
+if sn == 0 || matches!(seen[(sn - 1) as usize].cmp(&keys[0]), Ordering::Less) {
 for j in 0..keys.len() as u64 {
 push_unique_hl(seen, keys[j as usize]);
 }
 return;
 }
-let mut out: Vec<HlKey> = Vec::with_capacity((sn + keys.len() as u64) as usize);
+let mut out: Vec<FileId> = Vec::with_capacity((sn + keys.len() as u64) as usize);
 let mut i: u64 = 0;
 let mut j: u64 = 0;
 while i < seen.len() as u64 && j < keys.len() as u64 {
-let c: Ordering = cmp_hl_key(seen[i as usize], keys[j as usize]);
+let c: Ordering = seen[i as usize].cmp(&keys[j as usize]);
 if matches!(c, Ordering::Less) {
 push_unique_hl(&mut out, seen[i as usize]);
 i += 1;
@@ -809,12 +778,12 @@ j += 1;
 }
 
 /// True when `key` is already in the sorted `seen` list (and inserts it when it is not).
-pub fn seen_hl_take(seen: &mut Vec<HlKey>, key: HlKey) -> bool {
+pub fn seen_hl_take(seen: &mut Vec<FileId>, key: FileId) -> bool {
 let mut lo: u64 = 0;
 let mut hi: u64 = seen.len() as u64;
 while lo < hi {
 let mid: u64 = lo + (hi - lo) / 2;
-let c: Ordering = cmp_hl_key(seen[mid as usize], key);
+let c: Ordering = seen[mid as usize].cmp(&key);
 if matches!(c, Ordering::Less) {
 lo = mid + 1;
 } else if matches!(c, Ordering::Greater) {
@@ -897,7 +866,7 @@ hide_duplicate_leaf(self, l.node);
 impl Tree {
 /// Deduplicates hardlinks ACROSS roots in operand order: an inode counted by an earlier root
 /// contributes nothing here. Call after `finalize_hardlinks` for every newly scanned tree.
-pub fn dedupe_against_roots(&mut self, seen: &mut Vec<HlKey>) {
+pub fn dedupe_against_roots(&mut self, seen: &mut Vec<FileId>) {
 let n: u64 = self.hl.recs.len() as u64;
 if n == 0 {
 return;
@@ -908,7 +877,7 @@ let rec: HardlinkRec = self.hl.recs[r as usize];
 if rec.seen == 0 {
 continue;
 }
-let key: HlKey = HlKey { dev: self.devs[rec.dev_idx as u64 as usize], ino: rec.ino };
+let key: FileId = FileId { dev: self.devs[rec.dev_idx as u64 as usize], low: rec.ino, high: 0 };
 if seen_hl_has(seen, key) {
 self.revoke_external_duplicate(r);
 } else {
@@ -924,12 +893,12 @@ let _ = seen_hl_take(seen, pending[0].key);
 return;
 }
 rt::sure(rt::vec_::sort_by(&mut pending, |&a, &b| -> Result<_, std::convert::Infallible> { Ok(cmp_pending_hl(a, b)) }));
-let mut keys: Vec<HlKey> = Vec::with_capacity(pn as usize);
-let mut prev: HlKey = pending[0].key;
+let mut keys: Vec<FileId> = Vec::with_capacity(pn as usize);
+let mut prev: FileId = pending[0].key;
 keys.push(prev);
 for i in 1..pn {
 let cur: PendingHl = pending[i as usize];
-if matches!(cmp_hl_key(prev, cur.key), Ordering::Equal) {
+if matches!(prev.cmp(&cur.key), Ordering::Equal) {
 self.revoke_external_duplicate(cur.rec_idx);
 } else {
 prev = cur.key;
@@ -976,7 +945,7 @@ impl Tree {
 /// hardlinks: `bdu -sc d d/f` counts `d/f` once because the file operand's inode was already
 /// credited inside `d`. Call after [[Tree.dedupe_against_roots]]; both sets are distinct, so a
 /// tree's own hardlink records are not mistaken for duplicates of themselves.
-pub fn dedupe_tracked_inodes(&mut self, seen: &mut Vec<HlKey>) {
+pub fn dedupe_tracked_inodes(&mut self, seen: &mut Vec<FileId>) {
 if self.inodes.is_empty() {
 return;
 }
@@ -993,48 +962,26 @@ if rec.first_node != e.node {
 continue;
 }
 }
-if seen_hl_has(seen, HlKey { dev: e.dev, ino: e.ino }) {
+if seen_hl_has(seen, FileId { dev: e.dev, low: e.ino, high: 0 }) {
 self.revoke_tracked_inode(e.node);
 }
 }
-let mut keys: Vec<HlKey> = Vec::with_capacity(self.inodes.len());
+let mut keys: Vec<FileId> = Vec::with_capacity(self.inodes.len());
 for i in 0..self.inodes.len() as u64 {
-keys.push(HlKey { dev: self.inodes[i as usize].dev, ino: self.inodes[i as usize].ino });
+keys.push(FileId { dev: self.inodes[i as usize].dev, low: self.inodes[i as usize].ino, high: 0 });
 }
-rt::sure(rt::vec_::sort_by(&mut keys, |&a, &b| -> Result<_, std::convert::Infallible> { Ok(cmp_hl_key(a, b)) }));
+rt::vec_::sort(&mut keys);
 seen_inodes_merge(seen, &keys);
 }
 }
 
-pub(crate) fn seen_dirs_has(seen: &[HlKey], key: HlKey) -> bool {
+pub(crate) fn seen_dirs_has(seen: &[FileId], key: FileId) -> bool {
 for i in 0..seen.len() as u64 {
-if seen[i as usize].dev == key.dev && seen[i as usize].ino == key.ino {
+if seen[i as usize] == key {
 return true;
 }
 }
 false
-}
-
-pub(crate) fn live_subtree_nodes(t: &Tree, top: NodeId) -> u64 {
-let mut total: u64 = 0;
-let mut stack: Vec<NodeId> = vec![top];
-while !stack.is_empty() {
-let cur: NodeId = match stack.pop().ok_or(NotFound {}) { Ok(v) => v, Err(NotFound {  }) => break, };
-if t.is_deleted(cur) {
-continue;
-}
-if matches!(t.nodes[cur.raw as u64 as usize].flags.exclude(), ExcludeKind::None) {
-total += 1;
-}
-if t.is_dir(cur) {
-let dm: DirMeta = t.dirs[t.nodes[cur.raw as u64 as usize].aux as u64 as usize];
-let cs: u64 = dm.child_start as u64;
-for i in cs..(cs + dm.child_len as u64) {
-stack.push(t.children[i as usize]);
-}
-}
-}
-total
 }
 
 pub(crate) fn sub_ancestor_items(t: &mut Tree, start_dir: NodeId, count: u64) {
@@ -1050,9 +997,10 @@ cur = t.nodes[ci as usize].parent;
 }
 }
 
-/// Hides a whole subtree (flags only) and takes its names out of the file/dir totals, so a flat
-/// listing cannot re-emit files already paid for by an earlier operand.
-pub(crate) fn tombstone_subtree(t: &mut Tree, top: NodeId) {
+/// Hides a whole subtree (flags only), takes its names out of the file/dir totals, and returns
+/// the number of non-excluded live nodes hidden.
+pub(crate) fn tombstone_subtree(t: &mut Tree, top: NodeId) -> u64 {
+let mut live: u64 = 0;
 let mut stack: Vec<NodeId> = vec![top];
 while !stack.is_empty() {
 let cur: NodeId = match stack.pop().ok_or(NotFound {}) { Ok(v) => v, Err(NotFound {  }) => break, };
@@ -1062,6 +1010,7 @@ continue;
 let n: Node = t.nodes[cur.raw as u64 as usize];
 t.nodes[cur.raw as u64 as usize].flags = n.flags.with(FLAG_DELETED);
 if matches!(n.flags.exclude(), ExcludeKind::None) {
+live += 1;
 match n.flags.kind() {
 EntryKind::File => {
 t.file_count = sub_sat(t.file_count, 1);
@@ -1085,12 +1034,13 @@ stack.push(t.children[i as usize]);
 }
 }
 }
+live
 }
 
 impl Tree {
 /// Shared implementation for [[Tree.revoke_seen_dirs]] when `seen` is already sorted by `(dev, ino)`
 /// (or scanned linearly when `sorted` is false for tiny unsorted caller slices).
-pub(crate) fn revoke_seen_dirs_in(&mut self, seen: &[HlKey], sorted: bool) {
+pub(crate) fn revoke_seen_dirs_in(&mut self, seen: &[FileId], sorted: bool) {
 for i in 1..self.dirs.len() as u64 {
 let dm: DirMeta = self.dirs[i as usize];
 if dm.ino == 0 {
@@ -1100,7 +1050,7 @@ let ni: u64 = dm.node.raw as u64;
 if self.is_deleted(dm.node) {
 continue;
 }
-let key: HlKey = HlKey { dev: self.devs[dm.dev_idx as u64 as usize], ino: dm.ino };
+let key: FileId = FileId { dev: self.devs[dm.dev_idx as u64 as usize], low: dm.ino, high: 0 };
 let hit: bool = if sorted {
 seen_hl_has(seen, key)
 } else {
@@ -1115,7 +1065,7 @@ let parent: NodeId = self.nodes[ni as usize].parent;
 let parent_seen: bool = parent != ROOT_ID && {
 let pd: DirMeta = self.dirs[self.nodes[parent.raw as u64 as usize].aux as u64 as usize];
 pd.ino != 0 && {
-let pkey: HlKey = HlKey { dev: self.devs[pd.dev_idx as u64 as usize], ino: pd.ino };
+let pkey: FileId = FileId { dev: self.devs[pd.dev_idx as u64 as usize], low: pd.ino, high: 0 };
 if sorted {
 seen_hl_has(seen, pkey)
 } else {
@@ -1124,12 +1074,13 @@ seen_dirs_has(seen, pkey)
 }
 };
 if !parent_seen {
-let live: u64 = live_subtree_nodes(self, dm.node);
-{ let dsize = self.nodes[ni as usize].dsize; let asize = self.nodes[ni as usize].asize; sub_ancestor_sizes(self, parent, dsize, asize) };
-sub_ancestor_items(self, parent, live);
+let dsize: u64 = self.nodes[ni as usize].dsize;
+let asize: u64 = self.nodes[ni as usize].asize;
 // Hide every name inside the already-paid subtree, not just the directory node, so
 // flat / --paths-only walks of the wider operand do not emit those files again.
-tombstone_subtree(self, dm.node);
+let live: u64 = tombstone_subtree(self, dm.node);
+sub_ancestor_sizes(self, parent, dsize, asize);
+sub_ancestor_items(self, parent, live);
 } else {
 self.nodes[ni as usize].dsize = 0;
 self.nodes[ni as usize].asize = 0;
@@ -1143,7 +1094,7 @@ impl Tree {
 /// Undoes the duplicate directory inodes of a subtree an earlier operand already walked: with
 /// files deduplicated by inode, only the per-directory blocks remain, and each is subtracted from
 /// exactly its own ancestor chain. `-l` intentionally skips this (it counts every name again).
-pub fn revoke_seen_dirs(&mut self, seen: &Vec<HlKey>) {
+pub fn revoke_seen_dirs(&mut self, seen: &Vec<FileId>) {
 if self.count_links || seen.is_empty() || self.dirs.len() <= 1 {
 return;
 }
@@ -1153,11 +1104,11 @@ self.revoke_seen_dirs_in(sv, false);
 } else if seen_hl_is_sorted(sv) {
 self.revoke_seen_dirs_in(sv, true);
 } else {
-let mut sorted: Vec<HlKey> = Vec::with_capacity(sv.len());
+let mut sorted: Vec<FileId> = Vec::with_capacity(sv.len());
 for i in 0..sv.len() as u64 {
 sorted.push(sv[i as usize]);
 }
-rt::sure(rt::vec_::sort_by(&mut sorted, |&a, &b| -> Result<_, std::convert::Infallible> { Ok(cmp_hl_key(a, b)) }));
+rt::vec_::sort(&mut sorted);
 self.revoke_seen_dirs_in(&sorted, true);
 }
 }
@@ -1165,21 +1116,21 @@ self.revoke_seen_dirs_in(&sorted, true);
 
 impl Tree {
 /// Every directory identity this tree walked, for skipping an operand already inside an earlier one.
-pub fn append_dir_identities(&self, out: &mut Vec<HlKey>) {
+pub fn append_dir_identities(&self, out: &mut Vec<FileId>) {
 for i in 0..self.dirs.len() as u64 {
 let dm: DirMeta = self.dirs[i as usize];
 if dm.ino == 0 {
 continue;
 }
-out.push(HlKey { dev: self.devs[dm.dev_idx as u64 as usize], ino: dm.ino });
+out.push(FileId { dev: self.devs[dm.dev_idx as u64 as usize], low: dm.ino, high: 0 });
 }
 }
 }
 
 impl Tree {
 /// Merges every directory identity this tree walked into the sorted `seen` set.
-pub fn merge_dir_identities(&self, seen: &mut Vec<HlKey>) {
-let mut keys: Vec<HlKey> = Vec::with_capacity(self.dirs.len());
+pub fn merge_dir_identities(&self, seen: &mut Vec<FileId>) {
+let mut keys: Vec<FileId> = Vec::with_capacity(self.dirs.len());
 self.append_dir_identities(&mut keys);
 if keys.is_empty() {
 return;
@@ -1188,7 +1139,7 @@ if keys.len() == 1 {
 let _ = seen_hl_take(seen, keys[0]);
 return;
 }
-rt::sure(rt::vec_::sort_by(&mut keys, |&a, &b| -> Result<_, std::convert::Infallible> { Ok(cmp_hl_key(a, b)) }));
+rt::vec_::sort(&mut keys);
 seen_inodes_merge(seen, &keys);
 }
 }

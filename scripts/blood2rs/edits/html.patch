@@ -1,0 +1,69 @@
+--- a/entity/syntax.rs
++++ b/entity/syntax.rs
+@@ -21,15 +21,23 @@
+ 
+ pub(crate) const fn has_syntax_scalar(value: &str) -> bool {
+-let len = value.len() as u64;
+-let mut at: u64 = 0;
+-while at < len {
+-let decoded = rt::text::decode_char(value, at);
+-let c = decoded.c;
+-if c < 0x80 || rt::text::is_whitespace(c) || c == 0xFEFF {
+-return true;
+-}
+-at += decoded.len;
+-}
+-false
++    // Const equivalent of decode_char and is_whitespace for valid entity strings.
++    let bytes = value.as_bytes();
++    let mut at = 0;
++    while at < bytes.len() {
++        let first = bytes[at];
++        if first < 128 { return true; }
++        let width = if first < 224 { 2 } else if first < 240 { 3 } else { 4 };
++        let mut c = (first & (0x7f >> width)) as u32;
++        let end = at + width;
++        at += 1;
++        while at < end {
++            c = (c << 6) | (bytes[at] & 63) as u32;
++            at += 1;
++        }
++        if matches!(c, 133 | 160 | 5760 | 8192..=8202 | 8232 | 8233 | 8239 | 8287 | 12288 | 0xFEFF) {
++            return true;
++        }
++    }
++    false
+ }
+ 
+--- a/entity/table.rs
++++ b/entity/table.rs
+@@ -3,4 +3,15 @@
+ 
+ pub(crate) const ENTITY_COUNT: u64 = 2125;
++
++// str::starts_with is not const.
++const fn name_starts_with(name: &str, prefix: &str) -> bool {
++    if prefix.len() > name.len() { return false; }
++    let mut i = 0;
++    while i < prefix.len() {
++        if name.as_bytes()[i] != prefix.as_bytes()[i] { return false; }
++        i += 1;
++    }
++    true
++}
+ 
+ pub(crate) const NO_SEMI_COUNT: u64 = 106;
+@@ -67,5 +78,5 @@
+ // `ENT_NAMES` and `NO_SEMI_NAMES` are sorted; checking only the immediately preceding
+ // semicolon-less name for shadowing requires that no two `NO_SEMI_NAMES` nest.
+-assert!(!(no_semi_at > 0 && name.starts_with(NO_SEMI_NAMES[no_semi_at.wrapping_sub(1) as usize])));
++assert!(!(no_semi_at > 0 && name_starts_with(name, NO_SEMI_NAMES[no_semi_at.wrapping_sub(1) as usize])));
+ no_semi_at = no_semi_at.wrapping_add(1);
+ }
+@@ -73,5 +84,5 @@
+ if matches!(subset, EntitySubset::Syntax) {
+ assert!(name.as_bytes()[0].is_ascii_alphabetic());
+-let shadows_no_semi = !is_no_semi && no_semi_at > 0 && name.starts_with(NO_SEMI_NAMES[no_semi_at.wrapping_sub(1) as usize]);
++let shadows_no_semi = !is_no_semi && no_semi_at > 0 && name_starts_with(name, NO_SEMI_NAMES[no_semi_at.wrapping_sub(1) as usize]);
+ if !is_no_semi && !shadows_no_semi && !has_syntax_scalar(value) {
+ continue;

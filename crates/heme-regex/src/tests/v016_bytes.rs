@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -54,8 +58,8 @@ use crate::tests_v018_regex_fix::*;
 use crate::tests_word_boundary::*;
 
 /// `xs` as bytes that stay valid while a `[u8]` view of them is used.
-pub fn v016_raw(xs: &[u8]) -> Bytes {
-let mut b: Bytes = Bytes::with_capacity(xs.len() + 1);
+pub fn v016_raw(xs: &[u8]) -> Vec<u8> {
+let mut b: Vec<u8> = Vec::with_capacity(xs.len() + 1);
 for i in 0..xs.len() as u64 {
 rt::push_byte(&mut b, xs[i as usize]);
 }
@@ -93,7 +97,7 @@ out
 pub fn v016_byte_spans(text: &str, xs: &[u8]) -> Str {
 match v016_bytes_matcher(text) {
 Some(m) => {
-let d: Bytes = v016_raw(xs);
+let d: Vec<u8> = v016_raw(xs);
 v016_spans(&find_all_bytes(&m, &d))
 },
 None => Str::lit("REFUSED"),
@@ -104,7 +108,7 @@ None => Str::lit("REFUSED"),
 pub fn v016_uni_spans(text: &str, xs: &[u8]) -> Str {
 match v016_uni_matcher(text) {
 Some(m) => {
-let d: Bytes = v016_raw(xs);
+let d: Vec<u8> = v016_raw(xs);
 v016_spans(&find_all_bytes(&m, &d))
 },
 None => Str::lit("REFUSED"),
@@ -157,7 +161,7 @@ assert_eq!(newline.next_candidate(b"a\nb", 0, 1), 0);
 let date: Matcher = Matcher::compile("[0-9]{4}-[0-9]{2}-[0-9]{2}", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert_eq!(date.next_candidate(b"xx2024-05-03", 0, 8), 6);
 // Leading date + 70 trailing bytes lands the hit inside the 64-byte Pair SIMD block (at = 4).
-let mut simd_date: Bytes = Bytes::new();
+let mut simd_date: Vec<u8> = Vec::new();
 rt::push_bytes(&mut simd_date, "2024-05-03".as_bytes());
 for _i in 0u64..70 {
 rt::push_byte(&mut simd_date, b'x');
@@ -165,7 +169,7 @@ rt::push_byte(&mut simd_date, b'x');
 assert_eq!(date.next_candidate(&simd_date, 0, 8), 4);
 assert_eq!(date.next_candidate(&simd_date, 0, 3), 2);
 // Trailing date after 70 bytes reaches the Pair scalar tail past the 64-byte block.
-let mut tail_date: Bytes = Bytes::new();
+let mut tail_date: Vec<u8> = Vec::new();
 for _i in 0u64..70 {
 rt::push_byte(&mut tail_date, b'x');
 }
@@ -199,7 +203,7 @@ assert_eq!(&*v016_byte_spans("[^a]", e_acute), "0-1,1-2");
 let raw_ff: &[u8] = b"\xff";
 let mb: Matcher = Matcher::compile(".", CompileOptions { unicode: false, budget: BudgetMode::Runtime, ucp: false, word: false, longest: false, dialect: Dialect::Default })?;
 let mu: Matcher = Matcher::from_parsed(&parse_runtime(".")?, CompileOptions { budget: BudgetMode::Runtime, unicode: true, ucp: false, word: false, longest: false, dialect: Dialect::Default })?;
-let ff_bytes: Bytes = v016_raw(raw_ff);
+let ff_bytes: Vec<u8> = v016_raw(raw_ff);
 assert!(is_match_bytes(&mb, &ff_bytes));
 assert!(!is_match_bytes(&mu, &ff_bytes));
 // A whole-string dot consumes one byte, so `é` needs two of them in byte mode.

@@ -1351,9 +1351,20 @@ pub(crate) fn advance_word(
     }
 }
 
+/// Whether a directly matched long flag triggers `opts.expand`: bare flags always expand, while an
+/// inline `=value` expands only for [[cli.Kind.Toggle]] with exact `true`.
+pub(crate) fn long_flag_expands(a: &Arg, tok: &[u8], parts: LongParts) -> bool {
+    if !parts.has_inline {
+        return true;
+    }
+    matches!(a.kind, Kind::Toggle)
+        && rt::bytes::eq(&tok[parts.inline_at as usize..tok.len()], b"true")
+}
+
 pub(crate) fn resolve_long(
     s: &Spec,
     st: &mut StepState,
+    tok: &[u8],
     parts: LongParts,
     name: &str,
 ) -> StepEvent {
@@ -1361,7 +1372,11 @@ pub(crate) fn resolve_long(
         LongMatch::Direct(arg) => {
             let take: OptTake = take_of(&s.args[arg as usize], parts.has_inline);
             if matches!(take, OptTake::Flag) {
-                let budget_ok: bool = feed_inject(&mut st.feed, &s.args[arg as usize].opts.expand);
+                let budget_ok = if long_flag_expands(&s.args[arg as usize], tok, parts) {
+                    feed_inject(&mut st.feed, &s.args[arg as usize].opts.expand)
+                } else {
+                    true
+                };
                 StepEvent::LongFlag {
                     arg,
                     parts,
@@ -1392,12 +1407,13 @@ pub(crate) fn step_long(
         return resolve_long(
             s,
             st,
+            tok,
             parts,
             &tok_str[parts.name_at as usize..parts.name_end as usize],
         );
     }
     match try_utf8_opt(&tok[parts.name_at as usize..parts.name_end as usize]) {
-        Some(name) => resolve_long(s, st, parts, &name),
+        Some(name) => resolve_long(s, st, tok, parts, &name),
         None => StepEvent::LongBadUtf8(parts),
     }
 }

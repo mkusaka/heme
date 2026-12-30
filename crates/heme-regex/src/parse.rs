@@ -29,6 +29,7 @@ pub(crate) text_len: u64,
 pub(crate) has_upper: bool,
 pub(crate) ascii_fast: bool,
 pub(crate) word_unicode: bool,
+pub(crate) upper_candidates: Vec<u32>,
 /// The raw-byte fallback can reconstruct built-in Unicode boundaries, not a custom word set.
 pub(crate) builtin: bool,
 pub(crate) raw_bytes: bool,
@@ -161,6 +162,45 @@ return Err(pat_clamp_refused(text, max_bytes, text.len() as u64, rt::text(&[&"a 
 Ok(())
 }
 
+/// Re-scan the leading prefix of an already-parsed pattern from `init` to determine the
+/// whole-pattern Unicode flag, ignoring non-leading switches and scoped `(?flags:...)` groups.
+/// Resets `p.at` and `p.flags` without altering parsed sets, parts, or metadata.
+pub(crate) fn pat_leading_unicode(p: &mut Parser, init: Flags) -> bool {
+p.at = 0;
+p.flags = init;
+loop {
+if p.pcre_mode {
+pcre_skip_ws_and_empty_quotes(p);
+} else {
+pat_skip_ws(p);
+}
+if pat_peek(p) != b'(' {
+break;
+}
+p.at += 1;
+if pat_peek(p) != b'?' {
+break;
+}
+p.at += 1;
+let kind: u8 = pat_peek(p);
+if p.pcre_mode && kind == b'#' {
+p.at = skip_inline_comment(&p.text, p.at + 1);
+continue;
+}
+if !(pat_is_flag(kind) || (!p.pcre_mode && kind == b'R')) {
+break;
+}
+// `pat_tree` already accepted every leading flag group, so this scan stays infallible.
+let next: Flags = match { let cur = p.flags; pat_flags(p, cur) } { Ok(v) => v, Err(Refused { .. }) => break, };
+if pat_peek(p) != b')' {
+break;
+}
+p.at += 1;
+p.flags = next;
+}
+p.flags.unicode
+}
+
 pub(crate) fn parse_with_dialect(text: &str, u: &Unicode, builtin: bool, budget: BudgetMode, flags: Flags, posix_ucp: bool, raw_ill: bool, dialect: Dialect) -> Result<Parsed, Refused> {
 pat_check_bytes(text, budget)?;
 let mut p: Parser = pat_parser(text, builtin);
@@ -168,14 +208,14 @@ p.budget = budget;
 p.flags = flags;
 p.posix_ucp = posix_ucp;
 p.raw_ill = raw_ill;
-let root: u64 = match 'try_3: {
+let root: u64 = match 'try_4: {
 Ok(match dialect {
 Dialect::Default => {
 let mut ast = pcre_ast_new();
-match pat_tree(&mut p, u, &mut ast) { Ok(v) => v, Err(e) => break 'try_3 Err(e) }
+match pat_tree(&mut p, u, &mut ast) { Ok(v) => v, Err(e) => break 'try_4 Err(e) }
 },
-Dialect::PosixBre => match pat_posix_tree(&mut p, u, true) { Ok(v) => v, Err(e) => break 'try_3 Err(e) },
-Dialect::PosixEre => match pat_posix_tree(&mut p, u, false) { Ok(v) => v, Err(e) => break 'try_3 Err(e) },
+Dialect::PosixBre => match pat_posix_tree(&mut p, u, true) { Ok(v) => v, Err(e) => break 'try_4 Err(e) },
+Dialect::PosixEre => match pat_posix_tree(&mut p, u, false) { Ok(v) => v, Err(e) => break 'try_4 Err(e) },
 })
 } { Ok(v) => v, Err(Refused { from, to, why }) => return Err(pat_clamp_refused(text, from, to, why)), };
 let max_nodes: u64 = if matches!(budget, BudgetMode::Runtime) {
@@ -186,23 +226,28 @@ MAX_NODES
 if pat_node_cost(&p.parts, root) > max_nodes {
 return Err(Refused { from: 0, to: text.len() as u64, why: rt::text(&[&"the pattern exceeds the ", &max_nodes, &" node budget"]) });
 }
-let raw_bytes: bool = 'find_4: { for i in 0..p.sets.len() as u64 {
+let raw_bytes: bool = 'find_5: { for i in 0..p.sets.len() as u64 {
 let rs = &p.sets[i as usize].ranges;
 if !rs.is_empty() && rs[rs.len() - 1].hi > PAT_SCALARS {
-break 'find_4 true;
+break 'find_5 true;
 }
 }
 false
  };
-// Unicode mode is a top-level flag: `--no-unicode` starts outside it (and `(?u)` returns),
-// so the final flag answers whether an empty match may step a whole scalar.
-let byte_mode: bool = !p.flags.unicode;
+// Whole-pattern byte stepping and `word: true` boundaries follow the leading top-level flag
+// (starting from `flags`), so non-leading toggles and scoped `(?flags:...)` stay local.
+let lead_unicode: bool = if matches!(dialect, Dialect::Default) {
+pat_leading_unicode(&mut p, flags)
+} else {
+flags.unicode
+};
+let byte_mode: bool = !lead_unicode;
 let all_front: bool = pat_front(&p.parts, root, true);
 let start: Front = pat_starting(&p.parts, root);
 let anchored: bool = matches!(start, Front::All) && all_front;
 let mixed_anchor: bool = matches!(start, Front::Some) || !all_front;
 let has_lookaround: bool = pat_has_lookaround(&p.parts);
-Ok(Parsed { root, parts: p.parts, sets: p.sets, anchored, mixed_anchor, has_lookaround, has_lazy: p.has_lazy, has_choice: p.has_choice, has_multiline: p.has_multiline, captures: p.captures, capture_names: p.capture_names, text_len: text.len() as u64, has_upper: p.has_upper, ascii_fast: p.ascii_fast, word_unicode: p.flags.unicode, builtin, raw_bytes, byte_mode, raw_ill, literal_newline_at: p.literal_newline_at, literal_cr_at: p.literal_cr_at, literal_nul_at: p.literal_nul_at })
+Ok(Parsed { root, parts: p.parts, sets: p.sets, anchored, mixed_anchor, has_lookaround, has_lazy: p.has_lazy, has_choice: p.has_choice, has_multiline: p.has_multiline, captures: p.captures, capture_names: p.capture_names, text_len: text.len() as u64, has_upper: p.has_upper, ascii_fast: p.ascii_fast, upper_candidates: p.upper_candidates, word_unicode: lead_unicode, builtin, raw_bytes, byte_mode, raw_ill, literal_newline_at: p.literal_newline_at, literal_cr_at: p.literal_cr_at, literal_nul_at: p.literal_nul_at })
 }
 
 /// Parse `text` with runtime search budgets (no 4096-byte / 512-atom / 64-capture ceiling),
@@ -261,10 +306,23 @@ return analyze_runtime(pattern);
 Ok(Parsed::info(&parse_with_mode(pattern, &empty_unicode(), true, BudgetMode::Runtime, Flags { icase: true, unicode: true, dotall: false, multiline: false, crlf: false, extended: false, swap_greed: false }, false, false)?))
 }
 
+pub(crate) fn parsed_has_upper(parsed: &Parsed) -> bool {
+if parsed.has_upper {
+return true;
+}
+for i in 0..parsed.upper_candidates.len() as u64 {
+let ch = rt::text::Char(parsed.upper_candidates[i as usize]);
+if rt::text::lower_char(ch) != ch {
+return true;
+}
+}
+false
+}
+
 impl Parsed {
 /// Structural properties derived directly from an already-parsed `Parsed` tree.
 pub fn info(&self) -> PatternInfo {
-PatternInfo { has_upper_literal: self.has_upper, allows_ascii_fast: self.ascii_fast, can_match_newline: part_can_match_nl(&self.parts, &self.sets, self.root), lead_literals: extract_lead_literals(self), required_literals: extract_required_literals(self), anchored_start: self.anchored, literal_newline_at: self.literal_newline_at, literal_cr_at: self.literal_cr_at, literal_nul_at: self.literal_nul_at, literal_alts: pat_literal_alts(self), required_non_ascii_atom: pat_required_non_ascii_atom(self), has_lookaround: self.has_lookaround, mixed_anchor: self.mixed_anchor, has_lazy: self.has_lazy, has_choice: self.has_choice, has_multiline: self.has_multiline, captures: self.captures }
+PatternInfo { has_upper_literal: parsed_has_upper(self), allows_ascii_fast: self.ascii_fast, can_match_newline: part_can_match_nl(&self.parts, &self.sets, self.root), lead_literals: extract_lead_literals(self), required_literals: extract_required_literals(self), anchored_start: self.anchored, literal_newline_at: self.literal_newline_at, literal_cr_at: self.literal_cr_at, literal_nul_at: self.literal_nul_at, literal_alts: pat_literal_alts(self), required_non_ascii_atom: pat_required_non_ascii_atom(self), has_lookaround: self.has_lookaround, mixed_anchor: self.mixed_anchor, has_lazy: self.has_lazy, has_choice: self.has_choice, has_multiline: self.has_multiline, captures: self.captures }
 }
 }
 
@@ -324,10 +382,14 @@ pub(crate) fn pat_note_scalar(p: &mut Parser, c: u64) {
 if c >= 128 {
 p.ascii_fast = false;
 }
-if p.flags.icase || c >= PAT_SCALARS || (c >= 55296 && c <= 57343) {
+if p.has_upper || p.flags.icase || c >= PAT_SCALARS || (c >= 55296 && c <= 57343) {
 return;
 }
-if (c >= 65 && c <= 90) || (c >= 128 && rt::text::lower_char(rt::text::Char(c as u32)) != rt::text::Char(c as u32)) {
+if c >= 65 && c <= 90 {
 p.has_upper = true;
+} else if c >= 128 {
+// Defer `std.text.lower_char` to `Parsed.info` so callers of `Matcher.compile` and
+// `parse_*` that never inspect `PatternInfo` do not link `std`'s Unicode case tables.
+p.upper_candidates.push(c as u32);
 }
 }

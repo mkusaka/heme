@@ -8,6 +8,7 @@ layer std.sys.SystemStdio
 std.Set.insert
 std.Set.new
 std.Vec.reserve_u8
+std.Vec.sort_by
 std.bytes.cmp
 std.bytes.count_byte
 std.bytes.eq

@@ -248,6 +248,8 @@ pub fn bind_row_set(
             TestKind::RowSubBetween(sub.row_swapped)
         } else if sub.row_op == ROW_OP_CASE {
             TestKind::RowSubCase(sub.row_arms)
+        } else if sub.row_op == ROW_OP_ASSIGN {
+            return Err(Error::Corrupt);
         } else {
             TestKind::RowSubCmp(sub.row_op, sub.row_swapped)
         }

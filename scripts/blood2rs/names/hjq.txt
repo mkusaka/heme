@@ -26,7 +26,9 @@ std.Set.insert
 std.Set.new
 std.Set.with_capacity
 std.Vec.dedup_by
+std.Vec.sort_by
 std.Vec.sort_by_key
+std.Vec.sort_u64
 std.bytes.Bytes.push_i64
 std.bytes.Bytes.push_scalar
 std.bytes.Bytes.push_u64
@@ -35,11 +37,14 @@ std.bytes.SpareWriter.remaining
 std.bytes.count_byte
 std.bytes.encode_utf8_at
 std.bytes.eq
+std.bytes.eq_ignore_ascii_case
 std.bytes.find_byte
 std.bytes.find_byte2
 std.bytes.is_ascii
+std.bytes.is_space
 std.bytes.is_valid_utf8
 std.enc.base64_decode_with
+std.enc.push_base64
 std.enc.push_percent
 std.f64.round_ties_even
 std.i64.div_floor
@@ -81,7 +86,6 @@ std.os.argv0_bytes
 std.os.from_raw
 std.os.into_raw
 std.os.raise_stack_limit
-std.os.write_raw_all
 std.path.OsPath.display_safe
 std.path.OsPath.eq_bytes
 std.path.OsPath.from_bytes

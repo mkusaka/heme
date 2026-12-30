@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -132,52 +136,70 @@ return false;
 true
 }
 
-pub(crate) fn td_fuzz_check(ms: &[Matcher], pats_len: u64, dv: &[u8], mid: u64, t: &mut Tape) -> bool {
+/// Clone `m.prog` with Teddy stripped so PikeVM oracle checks never compare Teddy against itself.
+pub(crate) fn td_plain_prog(m: &Matcher) -> PikeProg {
+let mut prog: PikeProg = m.prog.clone();
+prog.teddy = None;
+prog.teddy_full = false;
+prog
+}
+
+pub(crate) fn td_pike_find_all(m: &Matcher, d: &[u8]) -> Vec<Span> {
+if (d.len() as u64) < m.prog.min_bytes {
+return Vec::new();
+}
+let prog: PikeProg = td_plain_prog(m);
+let mut w: PikeWork = pike_work_empty();
+pike_find_all_first(&prog, &m.alphabet, &mut w, d, false)
+}
+
+pub(crate) fn td_fuzz_check(ms: &[Matcher], pats_len: u64, dv: &[u8], mid: u64) -> bool {
 let mut ok: bool = true;
 for pi in 0..pats_len {
 let ma: Vec<Span> = find_all_bytes(&ms[pi as usize], dv);
-let pa: Vec<Span> = pike_find_all_bytes(&ms[pi as usize], dv);
+let pa: Vec<Span> = td_pike_find_all(&ms[pi as usize], dv);
 let matched: bool = is_match_bytes(&ms[pi as usize], dv);
 if matched != (!ma.is_empty()) || matched != (!pa.is_empty()) {
-t.show("pi", pi);
+rt::testing::Gen::show("pi", &pi);
 ok = false;
 }
 if !ma.is_empty() && !pa.is_empty() && ma[0].lo != pa[0].lo {
-t.show("pi", pi);
-t.show("ma_lo", ma[0].lo);
-t.show("pa_lo", pa[0].lo);
+rt::testing::Gen::show("pi", &pi);
+rt::testing::Gen::show("ma_lo", &ma[0].lo);
+rt::testing::Gen::show("pa_lo", &pa[0].lo);
 ok = false;
 }
 if pi != 2 && !same_spans(&ma, &pa) {
-t.show("pi", pi);
-t.show("ma_len", ma.len() as u64);
-t.show("pa_len", pa.len() as u64);
+rt::testing::Gen::show("pi", &pi);
+rt::testing::Gen::show("ma_len", &(ma.len() as u64));
+rt::testing::Gen::show("pa_len", &(pa.len() as u64));
 ok = false;
 }
 let f_at: Option<Span> = search(&ms[pi as usize], dv, mid);
 let p_at: Option<Span> = {
-let mut w: PikeWork = pike_work_for(&ms[pi as usize].prog);
-pike_find_first_bytes(&ms[pi as usize].prog, &ms[pi as usize].alphabet, &mut w, dv, mid)
+let plain: PikeProg = td_plain_prog(&ms[pi as usize]);
+let mut w: PikeWork = pike_work_for(&plain);
+pike_find_first_bytes(&plain, &ms[pi as usize].alphabet, &mut w, dv, mid)
 };
 match f_at {
 None => {
 if let Some(sp) = p_at {
-t.show("pi", pi);
-t.show("p_at_lo", sp.lo);
+rt::testing::Gen::show("pi", &pi);
+rt::testing::Gen::show("p_at_lo", &sp.lo);
 ok = false;
 }
 },
 Some(sf) => match p_at {
 None => {
-t.show("pi", pi);
-t.show("f_at_lo", sf.lo);
+rt::testing::Gen::show("pi", &pi);
+rt::testing::Gen::show("f_at_lo", &sf.lo);
 ok = false;
 },
 Some(sp) => {
 if sf.lo != sp.lo || (pi != 2 && sf.hi != sp.hi) {
-t.show("pi", pi);
-t.show("f_at_lo", sf.lo);
-t.show("p_at_lo", sp.lo);
+rt::testing::Gen::show("pi", &pi);
+rt::testing::Gen::show("f_at_lo", &sf.lo);
+rt::testing::Gen::show("p_at_lo", &sp.lo);
 ok = false;
 }
 },
@@ -192,7 +214,7 @@ match o {
 Some(t) => t,
 None => {
 assert!(false);
-Teddy { tbl: TeddyTables { c0: 0, c1: 0, c2: 0, c3: 0, two_byte: false, has_c2: false, inline_c2: false, has_c3: false, lo0a: [0u8; 32], hi0a: [0u8; 32], lo1a: [0u8; 32], hi1a: [0u8; 32], lo2a: [0u8; 32], hi2a: [0u8; 32], lo0b: [0u8; 32], hi0b: [0u8; 32], lo1b: [0u8; 32], hi1b: [0u8; 32], lo2b: [0u8; 32], hi2b: [0u8; 32], lo3a: [0u8; 32], hi3a: [0u8; 32], lo3b: [0u8; 32], hi3b: [0u8; 32] }, fat: false, fold: false, count: 0, min_len: 1, blob: Vec::new(), off: Vec::new(), len: Vec::new(), first_off: [0u32; 257], first_idx: Vec::new(), first_mask: [0u8; 256] }
+Teddy { tbl: TeddyTables { c0: 0, c1: 0, c2: 0, c3: 0, two_byte: false, has_c2: false, inline_c2: false, has_c3: false, lo0a: [0u8; 32], hi0a: [0u8; 32], lo1a: [0u8; 32], hi1a: [0u8; 32], lo2a: [0u8; 32], hi2a: [0u8; 32], lo0b: [0u8; 32], hi0b: [0u8; 32], lo1b: [0u8; 32], hi1b: [0u8; 32], lo2b: [0u8; 32], hi2b: [0u8; 32], lo3a: [0u8; 32], hi3a: [0u8; 32], lo3b: [0u8; 32], hi3b: [0u8; 32] }, fat: false, fold: false, count: 0, min_len: 1, blob: Vec::new(), off: Vec::new(), len: Vec::new(), first_off: [0u8; 257], first_idx: Vec::new(), first_mask: [0u8; 256] }
 },
 }
 }
@@ -275,6 +297,8 @@ assert!(td9.len() == 9 && td9.is_fat());
 let n64: Vec<Str> = make_n_needles(64, "tok_", "_end");
 let td64: Teddy = must_teddy(Teddy::from_strs(&n64, false));
 assert!(td64.len() == 64 && td64.is_fat() && td64.min_len() == 10);
+let td64_fold: Teddy = must_teddy(Teddy::from_strs(&n64, true));
+assert!(td64_fold.first_off[256] == 128 && td64_fold.is_match(&"TOK_3F_END".as_bytes().to_vec()));
 let n65: Vec<Str> = make_n_needles(65, "tok_", "_end");
 assert!(matches!(Teddy::from_strs(&n65, false), None));
 // Regex fallback for 65 literals (still compiles/matches via DFA/slow path, just without Teddy).
@@ -326,7 +350,7 @@ assert!(!t_slim_long.is_match(empty) && matches!(t_fat1.find(empty), None));
 assert!(!t_fat2.is_match(empty) && matches!(t_fat32.find(empty), None) && matches!(t_fat64.find(empty), None));
 // Sweep every haystack length 1..=135 with match placed at start, middle, and exact end-of-buffer.
 for hlen in 1u64..136 {
-let mut base: Bytes = Bytes::with_capacity(hlen as usize);
+let mut base: Vec<u8> = Vec::with_capacity(hlen as usize);
 for _i in 0..hlen {
 rt::push_byte(&mut base, b'.');
 }
@@ -346,7 +370,7 @@ if needle.len() as u64 > hlen {
 continue;
 }
 let pos: u64 = hlen - needle.len() as u64;
-let mut buf_b: Bytes = Bytes::with_capacity(hlen as usize);
+let mut buf_b: Vec<u8> = Vec::with_capacity(hlen as usize);
 for _j in 0..pos {
 rt::push_byte(&mut buf_b, b'_');
 }
@@ -446,7 +470,7 @@ hay_u.push_str("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz");
 let p_math: u64 = hay_u.len() as u64;
 hay_u.push_str("∑∏∫");
 let spans_m: Vec<Span> = find_all(&m_u, &hay_u);
-let spans_p: Vec<Span> = pike_find_all_bytes(&m_u, hay_u.as_bytes());
+let spans_p: Vec<Span> = td_pike_find_all(&m_u, hay_u.as_bytes());
 assert!(same_spans(&spans_m, &spans_p));
 assert_eq!(spans_m.len() as u64, 4);
 assert!(spans_m[0].lo == p_cafe && spans_m[1].lo == p_jp);
@@ -471,7 +495,7 @@ rt::push_byte(&mut b3, 0xf0);
 rt::push_byte(&mut b3, 0x00);
 rt::push_byte(&mut b3, 0x0f);
 let tb: Teddy = must_teddy(Teddy::from_bytes(&[b0, b1, b2, b3], false));
-let mut bin: Bytes = Bytes::with_capacity(200);
+let mut bin: Vec<u8> = Vec::with_capacity(200);
 for i in 0u64..100 {
 rt::push_byte(&mut bin, ((i * 7 + 1) & 127) as u8);
 }
@@ -502,7 +526,7 @@ vecs.push(v);
 }
 let tv: Teddy = must_teddy(Teddy::from_vecs(&vecs, false));
 assert!(tv.is_fat() && tv.len() == 12 && tv.min_len() == 3);
-let mut hbin: Bytes = Bytes::new();
+let mut hbin: Vec<u8> = Vec::new();
 for _i in 0u64..70 {
 rt::push_byte(&mut hbin, 0x41);
 }
@@ -530,7 +554,7 @@ assert!(m2.pattern == 8 && m2.lo == 82 && m2.hi == 90);
 // 2. Regex (?i) without s/k -> full folded Teddy
 let m_ic: Matcher = Matcher::compile("(?i)error|warning|fatal|panic|timeout", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(m_ic.has_teddy() && m_ic.teddy_is_full());
-assert!(same_spans(&find_all(&m_ic, "ok ERROR warn WARNING FaTaL"), &pike_find_all_bytes(&m_ic, b"ok ERROR warn WARNING FaTaL")));
+assert!(same_spans(&find_all(&m_ic, "ok ERROR warn WARNING FaTaL"), &td_pike_find_all(&m_ic, b"ok ERROR warn WARNING FaTaL")));
 assert!(m_ic.matches("TiMeOuT") && !m_ic.matches("timeout!"));
 // 3. Unicode (?i) containing `s` (`ſ` U+017F) or `k` (`K` U+212A) expands its 3-way fold orbits cleanly into Teddy!
 let m_sk: Matcher = Matcher::compile("(?i)error|missing|kernel", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
@@ -541,7 +565,7 @@ assert!(is_match(&m_sk, "xx mi\u{017f}\u{017f}ing yy"));
 let m_ms: Matcher = Matcher::compile("(?i)error|missing", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(m_ms.has_teddy() && m_ms.teddy_is_full());
 assert!(is_match(&m_ms, "..................................................................mi\u{017f}sing"));
-assert!(same_spans(&find_all(&m_ms, "aa ERROR bb mi\u{017f}sing cc MISSING dd"), &pike_find_all_bytes(&m_ms, "aa ERROR bb mi\u{017f}sing cc MISSING dd".as_bytes())));
+assert!(same_spans(&find_all(&m_ms, "aa ERROR bb mi\u{017f}sing cc MISSING dd"), &td_pike_find_all(&m_ms, "aa ERROR bb mi\u{017f}sing cc MISSING dd".as_bytes())));
 // 4. ASCII mode (?i-u) allows full Teddy even with `s` and `k`!
 let m_au: Matcher = Matcher::compile("(?i-u)error|missing|kernel|socket", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(m_au.has_teddy() && m_au.teddy_is_full());
@@ -553,7 +577,7 @@ assert!(m_mix.has_teddy() && !m_mix.teddy_is_full());
 assert!(is_match(&m_mix, "........................................................ErRoR"));
 assert!(is_match(&m_mix, "........................................................WARNING"));
 assert!(!is_match(&m_mix, "........................................................warning"));
-assert!(same_spans(&find_all(&m_mix, "warning ErRoR WARNING error"), &pike_find_all_bytes(&m_mix, b"warning ErRoR WARNING error")));
+assert!(same_spans(&find_all(&m_mix, "warning ErRoR WARNING error"), &td_pike_find_all(&m_mix, b"warning ErRoR WARNING error")));
 Ok(())
 });
 }
@@ -567,14 +591,14 @@ let m12: Matcher = Matcher::compile(&p12_re, CompileOptions { unicode: true, ucp
 assert!(m12.has_teddy() && !m12.teddy_is_full());
 let hay12: Str = Str::lit("..................................................................error: abc warning: 42 missing: 999");
 let s12_m: Vec<Span> = find_all(&m12, &hay12);
-let s12_p: Vec<Span> = pike_find_all_bytes(&m12, hay12.as_bytes());
+let s12_p: Vec<Span> = td_pike_find_all(&m12, hay12.as_bytes());
 assert!(same_spans(&s12_m, &s12_p));
 assert_eq!(s12_m.len() as u64, 2);
 // 2. Whole-word boundaries via Matcher.compile(..., word: true) and explicit \b
 let mw: Matcher = Matcher::compile("error|warning|fatal|panic", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(mw.has_teddy() && !mw.teddy_is_full());
 let hw: Str = Str::lit("..................................................................errors error_1 error fatal! panicking panic");
-assert!(same_spans(&find_all(&mw, &hw), &pike_find_all_bytes(&mw, hw.as_bytes())));
+assert!(same_spans(&find_all(&mw, &hw), &td_pike_find_all(&mw, hw.as_bytes())));
 assert_eq!(find_all(&mw, &hw).len() as u64, 3);
 // 3. Multiline (?m)^ and mixed anchors ^foo|bar routed via Pike with Teddy prefilter
 let mm: Matcher = Matcher::compile("(?m)^(?:error|warning|fatal|panic)", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
@@ -619,7 +643,7 @@ for _i in 0u64..200 {
 h_fp.push_str("aa ");
 }
 h_fp.push_str("jj42X");
-assert!(same_spans(&find_all(&m_fp, &h_fp), &pike_find_all_bytes(&m_fp, h_fp.as_bytes())));
+assert!(same_spans(&find_all(&m_fp, &h_fp), &td_pike_find_all(&m_fp, h_fp.as_bytes())));
 assert_eq!(find_all(&m_fp, &h_fp).len() as u64, 1);
 let m_redos: Matcher = Matcher::compile("(?:aa|bb|cc|dd|ee|ff|gg|hh|ii|jj).*Z", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(m_redos.has_teddy() && !m_redos.teddy_is_full());
@@ -629,7 +653,7 @@ h_re.push_str("aa");
 }
 assert!(!is_match(&m_redos, &h_re));
 h_re.push_str("Z");
-assert!(same_spans(&find_all(&m_redos, &h_re), &pike_find_all_bytes(&m_redos, h_re.as_bytes())));
+assert!(same_spans(&find_all(&m_redos, &h_re), &td_pike_find_all(&m_redos, h_re.as_bytes())));
 assert_eq!(find_all(&m_redos, &h_re).len() as u64, 1);
 Ok(())
 });
@@ -637,7 +661,7 @@ Ok(())
 
 #[test]
 fn teddy_differential_fuzz_parity_against_non_teddy_pikevm_across_ascii_utf_8_and_invalid_utf_8() {
-rt::testing::check(|| {
+rt::testing::prop("regex.teddy: differential fuzz parity against non-Teddy PikeVM across ASCII, UTF-8, and invalid UTF-8", Some(1311768467463790321), 50, || {
 let pats: &[Str] = &[Str::lit("error|warning|fatal|panic"), Str::lit("error|warning|fatal|panic|timeout|refused|corrupt|overflow|deadlock|aborted|invalid|missing"), Str::lit("a|ab|abc|bc|cd|de|ef|fg|gh|hi"), Str::lit("(?:http|https)://(?:api|www|cdn)"), Str::lit("(?i)error|warning|fatal|panic|timeout"), Str::lit("(?:foo|bar|baz|qux)[0-9]+"), Str::lit("\\b(?:cat|dog|fox|owl|bee|ant|elk|yak|emu|cod)\\b"), Str::lit("café|naïve|über|日本語")];
 let mut ms: Vec<Matcher> = Vec::new();
 for i in 0..pats.len() as u64 {
@@ -647,11 +671,10 @@ ms.push(m);
 }
 let tokens: &[Str] = &[Str::lit("error"), Str::lit("WARNING"), Str::lit("fatal"), Str::lit("panic"), Str::lit("timeout"), Str::lit("missing"), Str::lit("abc"), Str::lit("ab"), Str::lit("a"), Str::lit("gh"), Str::lit("hi"), Str::lit("https://api"), Str::lit("http://cdn"), Str::lit("foo42"), Str::lit("bar"), Str::lit("qux9"), Str::lit("cat"), Str::lit("cats"), Str::lit("dog"), Str::lit("yak"), Str::lit("café"), Str::lit("naïve"), Str::lit("über"), Str::lit("日本語"), Str::lit(" "), Str::lit("\n"), Str::lit("."), Str::lit("x"), Str::lit("0"), Str::lit("z")];
 let pats_len: u64 = pats.len() as u64;
-rt::testing::property("teddy_differential_fuzz_pikevm", 0x1234_5678_9abc_def1, 50, |t: &mut Tape| {
-let target: u64 = t.uint_span(1, 180);
-let mut hb: Bytes = Bytes::with_capacity((target + 32) as usize);
+let target: u64 = rt::testing::Gen::range(1, 180);
+let mut hb: Vec<u8> = Vec::with_capacity((target + 32) as usize);
 while (hb.len() as u64) < target {
-let r: u64 = t.pick(36);
+let r: u64 = rt::testing::Gen::below(36);
 if r < tokens.len() as u64 {
 rt::push_bytes(&mut hb, tokens[r as usize].as_bytes());
 } else if r == 30 {
@@ -671,13 +694,12 @@ rt::push_bytes(&mut hb, "..........".as_bytes());
 }
 let dv = &hb[..];
 // Check find_at at a mid-buffer offset too (including potential mid-UTF-8 byte).
-let mid: u64 = t.uint_span(0, dv.len() as u64);
-t.show("hay_len", dv.len() as u64);
-t.show("mid", mid);
+let mid: u64 = rt::testing::Gen::range(0, dv.len() as u64);
+rt::testing::Gen::show("hay_len", &(dv.len() as u64));
+rt::testing::Gen::show("mid", &mid);
 // Skip pat index 2 ("a|ab|abc|...") for find_all length parity because Matcher is
 // leftmost-longest while Pike is leftmost-first; verify start offset + is_match parity.
-td_fuzz_check(&ms, pats_len, dv, mid, t)
-});
+assert!(td_fuzz_check(&ms, pats_len, dv, mid));
 Ok(())
 });
 }
@@ -707,7 +729,7 @@ let exact_teddy: Matcher = Matcher::compile("error|warning", CompileOptions { un
 assert_eq!(exact_teddy.next_candidate(b"xxerror", 0, 7), 2);
 let exact_pair: Matcher = Matcher::compile("[0-9]{4}-[0-9]{2}-[0-9]{2}", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert_eq!(exact_pair.next_candidate(b"xx2024-05-03", 0, 12), 6);
-let mut long_data: Bytes = Bytes::new();
+let mut long_data: Vec<u8> = Vec::new();
 for _i in 0u64..70 {
 rt::push_byte(&mut long_data, b'x');
 }
@@ -716,7 +738,7 @@ assert_eq!(exact_pair.next_candidate(&long_data, 0, long_data.len() as u64), 74)
 let exact_byte: Matcher = Matcher::compile("\\w+@\\w+\\.\\w+", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert_eq!(exact_byte.next_candidate(b"a@b.co", 0, 6), 1);
 let m: Matcher = Matcher::compile("error|warning", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let mut raw: Bytes = Bytes::new();
+let mut raw: Vec<u8> = Vec::new();
 rt::push_bytes(&mut raw, "xx".as_bytes());
 rt::push_byte(&mut raw, 0xff);
 rt::push_bytes(&mut raw, "error".as_bytes());
@@ -763,7 +785,7 @@ assert!(!t6.is_fat() && t10.is_fat() && t12.is_fat() && t13.is_fat() && t10f.is_
 let mut got: Vec<Span> = Vec::new();
 // Sweep haystack lengths 0..270 with chunk-straddling hits at 32/64 and raw high-bit padding.
 for len in 0u64..=270 {
-let mut b: Bytes = Bytes::with_capacity(len as usize);
+let mut b: Vec<u8> = Vec::with_capacity(len as usize);
 for i in 0u64..len {
 let v: u8 = if (i % 17) == 0 {
 0xff
@@ -829,7 +851,7 @@ assert!(td_matches_eq(&got, &w13));
 }
 }
 // Overlapping prefix needles (longest vs first) + 40-byte literal forcing min_start skip past chunk boundary.
-let mut ov: Bytes = Bytes::new();
+let mut ov: Vec<u8> = Vec::new();
 for _i in 0u64..28 {
 rt::push_byte(&mut ov, b'.');
 }
@@ -860,7 +882,7 @@ assert!(matches!(scan_fat2_u32(&BatchColdSink { kind: MatchKind::LeftmostFirst }
 assert!(td_matches_eq(&got, &wf));
 }
 // Folded case-insensitive matching across chunk boundaries.
-let mut fd: Bytes = Bytes::new();
+let mut fd: Vec<u8> = Vec::new();
 for _i in 0u64..30 {
 rt::push_byte(&mut fd, b'_');
 }
@@ -884,7 +906,7 @@ let mut got: Vec<Span> = Vec::new();
 // 1. Small strictly-ASCII class expansion -> full Teddy on regex-redux DNA pattern.
 let m_dna: Matcher = Matcher::compile_with_unicode("[cgt]gggtaaa|tttaccc[acg]", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(m_dna.has_teddy() && m_dna.teddy_is_full());
-let mut dna: Bytes = Bytes::with_capacity(4200);
+let mut dna: Vec<u8> = Vec::with_capacity(4200);
 let mut x: u64 = 12345;
 for i in 0u64..4000 {
 x = (x * 1103515245 + 12345) & 0x7fffffff;
@@ -914,7 +936,7 @@ rt::push_bytes(&mut dna, "tttacccg".as_bytes());
 let dd = &dna[..];
 got.clear();
 m_dna.find_all_bytes_into(dd, &mut got);
-let pw: Vec<Span> = pike_find_all_bytes(&m_dna, dd);
+let pw: Vec<Span> = td_pike_find_all(&m_dna, dd);
 assert_eq!(got.len() as u64, pw.len() as u64);
 for i in 0..got.len() as u64 {
 assert!(got[i as usize].lo == pw[i as usize].lo && got[i as usize].hi == pw[i as usize].hi);
@@ -926,7 +948,7 @@ assert!(is_match(&m_mix_cls, "FOOa") && !is_match(&m_mix_cls, "FOOA") && is_matc
 // 2. Adaptive 3-col (min_len == 3, folded) and 4-col (min_len >= 4) Slim escalation.
 let lits_f3: Vec<Str> = vec![Str::lit("Twain"), Str::lit("Sherlock"), Str::lit("Huck"), Str::lit("Tom")];
 let tf3: Teddy = must_teddy(Teddy::from_strs(&lits_f3, true));
-let mut fhay: Bytes = Bytes::with_capacity(6000);
+let mut fhay: Vec<u8> = Vec::with_capacity(6000);
 for _i in 0u64..250 {
 rt::push_bytes(&mut fhay, "to stone into auto total ".as_bytes());
 }
@@ -947,7 +969,7 @@ assert!(td_matches_eq(&got, &t4.find_all_longest(dd)));
 let lits24: Vec<Str> = vec![Str::lit("alpha"), Str::lit("beta"), Str::lit("gamma"), Str::lit("delta"), Str::lit("epsilon"), Str::lit("zeta"), Str::lit("etaa"), Str::lit("theta"), Str::lit("iota"), Str::lit("kappa"), Str::lit("lambda"), Str::lit("muuu"), Str::lit("nuuu"), Str::lit("xiii"), Str::lit("omicron"), Str::lit("piii"), Str::lit("rhoo"), Str::lit("sigma"), Str::lit("tauu"), Str::lit("upsilon"), Str::lit("phii"), Str::lit("chii"), Str::lit("psii"), Str::lit("omega")];
 let t24: Teddy = must_teddy(Teddy::from_strs(&lits24, false));
 assert!(t24.is_fat());
-let mut h24: Bytes = Bytes::with_capacity(1024);
+let mut h24: Vec<u8> = Vec::with_capacity(1024);
 for _i in 0u64..10 {
 rt::push_bytes(&mut h24, "xx alpha yy omega zz lambda ww theta ".as_bytes());
 }
@@ -980,10 +1002,10 @@ assert!(is_match(&m_cap64, "xx s\u{017f}S\u{017f}s yy"));
 // 2. InnerSkip.Pair AVX2 + before_mask with non-ASCII and dead short prefix
 let m_em: Matcher = Matcher::compile("[\\w.+-]+@[\\w-]+\\.[\\w.-]+", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let h_em: Str = Str::lit("caf\u{00e9}.u@ex.io xxxxxxxxxx a@b.c");
-assert!(same_spans(&find_all(&m_em, &h_em), &pike_find_all_bytes(&m_em, h_em.as_bytes())));
+assert!(same_spans(&find_all(&m_em, &h_em), &td_pike_find_all(&m_em, h_em.as_bytes())));
 let m_ing: Matcher = Matcher::compile("[a-zA-Z]+ing\\b", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let h_ing: Str = Str::lit("caf\u{00e9}ing walking ing running");
-assert!(same_spans(&find_all(&m_ing, &h_ing), &pike_find_all_bytes(&m_ing, h_ing.as_bytes())));
+assert!(same_spans(&find_all(&m_ing, &h_ing), &td_pike_find_all(&m_ing, h_ing.as_bytes())));
 // 3. One-pass anchored captures (present/absent optional, ambiguous fallback, non-ASCII)
 let m_iso: Matcher = Matcher::compile("(\\d{4})-(\\d{2})(?:\\.(\\d+))?(Z|[+-]\\d{2})", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let cs: Vec<Captures> = m_iso.captures_all("2026-12Z 2026-01.99+02");
@@ -1116,7 +1138,7 @@ at += 1;
 continue;
 }
 match teddy_pf_verify_fwd(matcher, data, at) {
-FwdStep::Overflow => return Some(at),
+FwdStep::Overflow | FwdStep::Bail(_) => return Some(at),
 FwdStep::Match(hi) => {
 out.push(Span { lo: at, hi });
 at = hi;
@@ -1134,15 +1156,15 @@ width
 None
 }
 
-pub(crate) fn filled_bytes(len: u64, fill: u8) -> Bytes {
-let mut out = Bytes::with_capacity(len as usize);
+pub(crate) fn filled_bytes(len: u64, fill: u8) -> Vec<u8> {
+let mut out: Vec<u8> = Vec::with_capacity(len as usize);
 for _ in 0..len {
 rt::push_byte(&mut out, fill);
 }
 out
 }
 
-pub(crate) fn stamp_at(target: &mut Bytes, at: u64, bytes: &[u8]) {
+pub(crate) fn stamp_at(target: &mut Vec<u8>, at: u64, bytes: &[u8]) {
 if at <= target.len() as u64 && (bytes.len() as u64) <= target.len() as u64 - at {
 for k in 0..bytes.len() as u64 {
 target[(at + k) as usize] = bytes[k as usize];
@@ -1195,9 +1217,9 @@ assert!(same_spans(&got, &want));
 }
 }
 
-pub(crate) fn make_dna_haystack(len: u64, needle: &[u8]) -> Bytes {
+pub(crate) fn make_dna_haystack(len: u64, needle: &[u8]) -> Vec<u8> {
 let alphabet: &[u8] = b"ACGT";
-let mut out = Bytes::with_capacity(len as usize);
+let mut out: Vec<u8> = Vec::with_capacity(len as usize);
 let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
 for _ in 0..len {
 state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
@@ -1214,7 +1236,7 @@ stamp_at(&mut out, len.wrapping_sub(needle.len() as u64).wrapping_sub(3), needle
 out
 }
 
-pub(crate) fn make_overflow_haystack(len: u64, prior_at: Option<u64>, prior: &[u8], spill_at: u64, lead: &[u8]) -> Bytes {
+pub(crate) fn make_overflow_haystack(len: u64, prior_at: Option<u64>, prior: &[u8], spill_at: u64, lead: &[u8]) -> Vec<u8> {
 let mut out = filled_bytes(len, b'.');
 if let Some(at) = prior_at {
 stamp_at(&mut out, at, prior);
@@ -1423,9 +1445,9 @@ let m24 = Matcher::compile_with_unicode(&p24, &u, CompileOptions { unicode: true
 assert!(m10.has_teddy() && !m10.teddy_is_full());
 assert!(m13.has_teddy() && !m13.teddy_is_full());
 assert!(m24.has_teddy() && !m24.teddy_is_full());
-let t10 = must_teddy(m10.teddy.clone());
-let t13 = must_teddy(m13.teddy.clone());
-let t24 = must_teddy(m24.teddy.clone());
+let t10 = must_teddy(m10.prog.teddy.clone());
+let t13 = must_teddy(m13.prog.teddy.clone());
+let t24 = must_teddy(m24.prog.teddy.clone());
 assert!(t10.fat && !t10.tbl.inline_c2 && t10.tbl.has_c2 && t10.count == 10 && !t10.fold);
 assert!(t13.fat && !t13.tbl.inline_c2 && t13.tbl.has_c2 && t13.count == 13 && !t13.fold);
 assert!(t24.fat && t24.tbl.inline_c2 && t24.tbl.has_c2 && t24.tbl.has_c3 && t24.count == 24);
@@ -1504,7 +1526,7 @@ assert!(same_spans(&got, &want));
 // Match starting in 0..64 and ending past 128, covering an inner candidate in 64..128.
 let p_span = rt::text(&[&"(", &join_alt(&TEDDY_WORDS_10.map(Str::from)), &")[a-z]+!"]);
 let m_span = Matcher::compile_with_unicode(&p_span, &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let t_span = must_teddy(m_span.teddy.clone());
+let t_span = must_teddy(m_span.prog.teddy.clone());
 let mut span_hay = filled_bytes(220, b'.');
 stamp_at(&mut span_hay, 10, b"alpha");
 for k in 15u64..150 {
@@ -1524,7 +1546,7 @@ assert!(same_spans(&got, &want));
 // Folded (case-insensitive) prefilter literals.
 let p_fold = rt::text(&[&"(?i)(", &join_alt(&TEDDY_WORDS_10.map(Str::from)), &")[0-9]"]);
 let m_fold = Matcher::compile_with_unicode(&p_fold, &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let t_fold = must_teddy(m_fold.teddy.clone());
+let t_fold = must_teddy(m_fold.prog.teddy.clone());
 assert!(t_fold.fold && t_fold.fat);
 let mut fold_hay = filled_bytes(160, b'.');
 stamp_at(&mut fold_hay, 15, b"AlPhA1");
@@ -1533,7 +1555,7 @@ stamp_at(&mut fold_hay, 126, b"QuArK9");
 assert_pf_plans_match(&m_fold, &t_fold, &fold_hay);
 // Slim2 prefilter with 3-col and 4-col adaptive escalation on high-FP DNA-like input.
 let m_slim3 = Matcher::compile_with_unicode("(ACG|ACT|AGT|CGT)[0-9]", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let t_slim3 = must_teddy(m_slim3.teddy.clone());
+let t_slim3 = must_teddy(m_slim3.prog.teddy.clone());
 assert!(!t_slim3.fat && t_slim3.min_len == 3);
 let dna3 = make_dna_haystack(1_024, b"ACG7");
 want.clear();
@@ -1546,7 +1568,7 @@ assert!(matches!(scan_slim_wide(&m_slim3, &t_slim3, &dna3, 0, 0, &mut got), None
 assert!(same_spans(&got, &want));
 assert_pf_plans_match(&m_slim3, &t_slim3, &dna3);
 let m_slim4 = Matcher::compile_with_unicode("(ACGTA|ACGTC|ACGTG|ACGTT)[0-9]", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let t_slim4 = must_teddy(m_slim4.teddy.clone());
+let t_slim4 = must_teddy(m_slim4.prog.teddy.clone());
 assert!(!t_slim4.fat && t_slim4.min_len >= 4);
 let dna4 = make_dna_haystack(1_024, b"ACGTA5");
 want.clear();
@@ -1575,7 +1597,7 @@ let mut want = Vec::new();
 // Dead word-start rejection: offset 0, ASCII word/non-word prefix, and non-ASCII UTF-8 prefix.
 let m_word = Matcher::compile_with_unicode(r"\b(alpha|bravo|delta|gamma)\b", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(m_word.word_start == 2 && m_word.has_teddy() && !m_word.teddy_is_full());
-let t_word = must_teddy(m_word.teddy.clone());
+let t_word = must_teddy(m_word.prog.teddy.clone());
 let mut wh = filled_bytes(160, b' ');
 stamp_at(&mut wh, 0, b"alpha");
 stamp_at(&mut wh, 10, b"xbravo");
@@ -1588,9 +1610,9 @@ stamp_at(&mut wh, 90, b" gamma ");
 assert_pf_plans_match(&m_word, &t_word, &wh);
 // Lazy c2 (fat2_u32) and c3 (fat3_inline_u32) refinement with decoys matching earlier columns.
 let m13 = Matcher::compile_with_unicode(&rt::text(&[&"(", &join_alt(&TEDDY_WORDS_13.map(Str::from)), &")[0-9]"]), &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let t13 = must_teddy(m13.teddy.clone());
+let t13 = must_teddy(m13.prog.teddy.clone());
 assert!(t13.fat && !t13.tbl.inline_c2 && t13.tbl.has_c2);
-let mut decoy13 = Bytes::new();
+let mut decoy13: Vec<u8> = Vec::new();
 rt::push_bytes(&mut decoy13, "alpha".as_bytes());
 decoy13[t13.tbl.c2 as usize] = b'Z';
 let mut h13 = filled_bytes(128, b'.');
@@ -1605,9 +1627,9 @@ got.clear();
 assert!(matches!(scan_fat2_u32(&m13, &t13, &h13, &mut got), None));
 assert!(same_spans(&got, &want));
 let m24 = Matcher::compile_with_unicode(&rt::text(&[&"(", &join_alt(&TEDDY_WORDS_24.map(Str::from)), &")[0-9]"]), &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let t24 = must_teddy(m24.teddy.clone());
+let t24 = must_teddy(m24.prog.teddy.clone());
 assert!(t24.fat && t24.tbl.inline_c2 && t24.tbl.has_c3);
-let mut decoy24 = Bytes::new();
+let mut decoy24: Vec<u8> = Vec::new();
 rt::push_bytes(&mut decoy24, "alpha".as_bytes());
 decoy24[t24.tbl.c3 as usize] = b'Z';
 let mut h24 = filled_bytes(128, b'.');
@@ -1624,7 +1646,7 @@ assert!(same_spans(&got, &want));
 // Multi-byte UTF-8 advance on .NoMatch in scan_prefilter_tail.
 let m_utf8 = Matcher::compile("(élan|über|naïf)[0-9]", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(m_utf8.has_teddy() && !m_utf8.teddy_is_full());
-let t_utf8 = must_teddy(m_utf8.teddy.clone());
+let t_utf8 = must_teddy(m_utf8.prog.teddy.clone());
 let utf8_tail: &[u8] = b"\xc3\xa9lan! \xc3\xbcber7 \xe2\x82\xac \xc3\xa9lan9";
 want.clear();
 assert!(matches!(ref_teddy_prefilter_find_all(&m_utf8, &t_utf8, utf8_tail, &mut want), None));
@@ -1644,13 +1666,13 @@ let u = ascii();
 let m10 = Matcher::compile_with_unicode(&rt::text(&[&"(", &join_alt(&TEDDY_WORDS_10.map(Str::from)), &")x+y"]), &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let m13 = Matcher::compile_with_unicode(&rt::text(&[&"(", &join_alt(&TEDDY_WORDS_13.map(Str::from)), &")x+y"]), &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let m24 = Matcher::compile_with_unicode(&rt::text(&[&"(", &join_alt(&TEDDY_WORDS_24.map(Str::from)), &")x+y"]), &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let t10 = must_teddy(m10.teddy.clone());
-let t13 = must_teddy(m13.teddy.clone());
-let t24 = must_teddy(m24.teddy.clone());
+let t10 = must_teddy(m10.prog.teddy.clone());
+let t13 = must_teddy(m13.prog.teddy.clone());
+let t24 = must_teddy(m24.prog.teddy.clone());
 let mut got = Vec::new();
 let mut want = Vec::new();
 // First-half overflow (offset 10) with prior match at offset 0.
-let h_first = make_overflow_haystack(320, Some(0), b"alphaxy", 10, b"bravo");
+let h_first: Vec<u8> = make_overflow_haystack(320, Some(0), b"alphaxy", 10, b"bravo");
 let d_first = &h_first[..];
 assert!(ref_teddy_prefilter_find_all(&m10, &t10, d_first, &mut want) == Some(10));
 assert!(want.len() == 1 && want[0].lo == 0 && want[0].hi == 7);
@@ -1663,7 +1685,7 @@ got.clear();
 assert_eq!(teddy_find_all_pf_into(&m10, &t10, d_first, &mut got), 10);
 assert!(same_spans(&got, &want));
 // Second-half overflow in 64..128 of scan_fat3_merged_u16 (offset 80), prior match at 4.
-let h_second = make_overflow_haystack(380, Some(4), b"alphaxy", 80, b"delta");
+let h_second: Vec<u8> = make_overflow_haystack(380, Some(4), b"alphaxy", 80, b"delta");
 let d_second = &h_second[..];
 want.clear();
 assert!(ref_teddy_prefilter_find_all(&m10, &t10, d_second, &mut want) == Some(80));
@@ -1675,7 +1697,7 @@ got.clear();
 assert_eq!(teddy_find_all_pf_into(&m10, &t10, d_second, &mut got), 80);
 assert!(same_spans(&got, &want));
 // Overflow in 16..32 (offset 20) for scan_fat2 and scan_fat3_inline (u16 and u32).
-let h_hi16 = make_overflow_haystack(320, Some(2), b"alphaxy", 20, b"gamma");
+let h_hi16: Vec<u8> = make_overflow_haystack(320, Some(2), b"alphaxy", 20, b"gamma");
 let d_hi16 = &h_hi16[..];
 want.clear();
 assert!(ref_teddy_prefilter_find_all(&m13, &t13, d_hi16, &mut want) == Some(20));
@@ -1697,9 +1719,9 @@ assert!(scan_fat3_inline_u32(&m24, &t24, d_hi16, &mut got) == Some(20));
 assert!(same_spans(&got, &want));
 // Slim2 (64 B SIMD chunk) and 3-column / 4-column scan_slim_wide overflow after prior match.
 let m_slim3 = Matcher::compile_with_unicode("(ACG|ACT|AGT|CGT)[a-z]+y", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let t_slim3 = must_teddy(m_slim3.teddy.clone());
+let t_slim3 = must_teddy(m_slim3.prog.teddy.clone());
 assert!(!t_slim3.fat && !t_slim3.tbl.inline_c2 && t_slim3.tbl.two_byte && t_slim3.min_len == 3);
-let h_slim3 = make_overflow_haystack(320, Some(2), b"ACGxy", 20, b"ACT");
+let h_slim3: Vec<u8> = make_overflow_haystack(320, Some(2), b"ACGxy", 20, b"ACT");
 let d_slim3 = &h_slim3[..];
 assert!(d_slim3.len() as u64 - t_slim3.min_len + 1 >= 64);
 want.clear();
@@ -1712,9 +1734,9 @@ got.clear();
 assert!(scan_slim_wide(&m_slim3, &t_slim3, d_slim3, 0, 0, &mut got) == Some(20));
 assert!(same_spans(&got, &want));
 let m_slim4 = Matcher::compile_with_unicode("(ACGTA|ACGTC|ACGTG|ACGTT)x+y", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let t_slim4 = must_teddy(m_slim4.teddy.clone());
+let t_slim4 = must_teddy(m_slim4.prog.teddy.clone());
 assert!(!t_slim4.fat && !t_slim4.tbl.inline_c2 && t_slim4.tbl.two_byte && t_slim4.min_len >= 4);
-let h_slim4 = make_overflow_haystack(320, Some(2), b"ACGTAxy", 20, b"ACGTC");
+let h_slim4: Vec<u8> = make_overflow_haystack(320, Some(2), b"ACGTAxy", 20, b"ACGTC");
 let d_slim4 = &h_slim4[..];
 assert!(d_slim4.len() as u64 - t_slim4.min_len + 1 >= 64);
 want.clear();
@@ -1741,24 +1763,24 @@ long_needles.push(item);
 let t_long = must_teddy(Teddy::from_bytes(&long_needles, false));
 assert!(t_long.fat && !t_long.tbl.inline_c2 && t_long.tbl.has_c2 && t_long.min_len == 260);
 // 64 B remainder of scan_fat3_merged_u16: starts = 200 (128 + 64 + 8), hit at 140.
-let h_rem64 = make_overflow_haystack(200 + 259, None, b"", 140, b"alpha");
+let h_rem64: Vec<u8> = make_overflow_haystack(200 + 259, None, b"", 140, b"alpha");
 got.clear();
 got.push(Span { lo: 0, hi: 3 });
 assert!(scan_fat3_merged_u16(&m10, &t_long, &h_rem64, &mut got) == Some(140));
 assert!(got.len() == 1 && got[0].lo == 0 && got[0].hi == 3);
 // 32 B remainder of scan_fat3_merged_u16 (starts = 232, hit at 200) and u32 (starts = 100, 70).
-let h_rem32_16 = make_overflow_haystack(232 + 259, None, b"", 200, b"bravo");
+let h_rem32_16: Vec<u8> = make_overflow_haystack(232 + 259, None, b"", 200, b"bravo");
 got.clear();
 got.push(Span { lo: 1, hi: 4 });
 assert!(scan_fat3_merged_u16(&m10, &t_long, &h_rem32_16, &mut got) == Some(200));
 assert!(got.len() == 1 && got[0].lo == 1 && got[0].hi == 4);
-let h_rem32_32 = make_overflow_haystack(100 + 259, None, b"", 70, b"delta");
+let h_rem32_32: Vec<u8> = make_overflow_haystack(100 + 259, None, b"", 70, b"delta");
 got.clear();
 got.push(Span { lo: 2, hi: 5 });
 assert!(scan_fat3_merged_u32(&m10, &t_long, &h_rem32_32, &mut got) == Some(70));
 assert!(got.len() == 1 && got[0].lo == 2 && got[0].hi == 5);
 // Tail after 32 B remainder: starts = 40, hit at 35 (35 + 260 = 295 <= 299).
-let h_tail = make_overflow_haystack(40 + 259, None, b"", 35, b"omega");
+let h_tail: Vec<u8> = make_overflow_haystack(40 + 259, None, b"", 35, b"omega");
 got.clear();
 got.push(Span { lo: 3, hi: 6 });
 assert!(scan_fat3_merged_u32(&m10, &t_long, &h_tail, &mut got) == Some(35));

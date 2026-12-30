@@ -433,12 +433,8 @@ pub fn parse_primary(p: &mut Parser<'_>, q: &mut Query) -> Result<ExprId, Error>
                 Some(NegLit::PosZero) => return Ok(push_node(q, ExprKind::Lit(Val::Real(-0.0)))),
                 None => {}
             }
-            if q.exprs[inner.raw as usize].collate.is_none()
-                && let ExprKind::Lit(v) = q.exprs[inner.raw as usize].kind
-                && let Val::Int(i) = v
-                && i != i64::MIN
-            {
-                return Ok(push_node(q, ExprKind::Lit(Val::Int(0 - i))));
+            if let Some(neg) = fold_neg_int(&q.exprs[inner.raw as usize]) {
+                return Ok(push_node(q, ExprKind::Lit(Val::Int(neg))));
             }
             return Ok(push_node(q, ExprKind::Neg(inner)));
         }

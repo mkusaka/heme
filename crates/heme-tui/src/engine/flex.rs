@@ -384,22 +384,17 @@ maxv0
 let share_num = snap_rem * weight;
 let min_num = minv * snap_w;
 let max_num = maxv * snap_w;
-if pos_viol >= neg_viol && share_num < min_num {
-let take = if minv > rem_left {
-rem_left
-} else {
+let freeze_min = pos_viol >= neg_viol && share_num < min_num;
+if freeze_min || (neg_viol >= pos_viol && share_num > max_num) {
+let bound = if freeze_min {
 minv
-};
-l.main_sz[cu as usize] = take;
-l.main_frozen[cu as usize] = 1;
-rem_left -= take;
-w_left -= weight;
-froze = true;
-} else if neg_viol >= pos_viol && share_num > max_num {
-let take = if maxv > rem_left {
-rem_left
 } else {
 maxv
+};
+let take = if bound > rem_left {
+rem_left
+} else {
+bound
 };
 l.main_sz[cu as usize] = take;
 l.main_frozen[cu as usize] = 1;
@@ -548,9 +543,7 @@ fill_min
 } else {
 maxv0
 };
-let ms = if rem < fill_min {
-rem
-} else if rem > maxv {
+let ms = if rem > maxv {
 maxv
 } else {
 rem

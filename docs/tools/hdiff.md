@@ -65,21 +65,23 @@ Two tests of `pkg/diff` have `@budget(max_buffer_copies = ..)`. Blood counts the
 
 ## Hand edits
 
-None.
+`edits/hdiff.patch` converts an `Errno` into the test's error type and gives the redirected filesystem an owned path.
 
 ## Test map
 
 | Blood test file | Tests | Rust | Translated |
 |---|---|---|---|
-| `apps/bdiff/bdiff_tests.blood` | 28 | `tests/bdiff.rs` | 28 |
+| `apps/bdiff/bdiff_tests.blood` | 34 | `tests/bdiff.rs` | 34 |
+| `apps/bdiff/side_tests.blood` | 2 | `tests/side.rs` | 2 |
 | `pkg/diff/compare_tests.blood` | 14 | `tests/compare.rs` | 14 |
 | `pkg/diff/diff_tests.blood` | 25 | `tests/diff.rs` | 25 |
 | `pkg/diff/differ_tests.blood` | 5 | `tests/differ.rs` | 5 |
 | `pkg/diff/ffi_tests.blood` | 48 | `tests/ffi.rs` | 43 |
-| `pkg/diff/merge3_tests.blood` | 32 | `tests/merge3.rs` | 32 |
-| `pkg/diff/patch_tests.blood` | 11 | `tests/patch.rs` | 11 |
 | `pkg/diff/merge3_slide_tests.blood` | 9 | `tests/merge3_slide.rs` | 9 |
-| Total | 172 | | 167 |
+| `pkg/diff/merge3_tests.blood` | 33 | `tests/merge3.rs` | 33 |
+| `pkg/diff/patch_crlf_tests.blood` | 2 | `tests/patch_crlf.rs` | 2 |
+| `pkg/diff/patch_tests.blood` | 12 | `tests/patch.rs` | 12 |
+| Total | 184 | | 179 |
 
 Left out, because they call the functions for C:
 
@@ -91,7 +93,7 @@ Left out, because they call the functions for C:
 
 `tests/process.rs` starts the program itself and is not from Blood.
 
-## Verification
+## Earlier verification (Blood v0.0.25)
 
 Checked on Linux x86-64, Linux ARM64 and macOS ARM64:
 

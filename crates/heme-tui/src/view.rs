@@ -224,7 +224,7 @@ self.theme.clone()
 impl<Msg> View<Msg> {
 /// Resolved terminal color depth of the active theme.
 #[inline]
-pub fn color_depth(&self) -> heme_terminal::ColorDepth {
+pub fn color_depth(&self) -> ColorDepth {
 self.theme.depth
 }
 }
@@ -478,9 +478,9 @@ heme_ui_tokens::Cut::Left => SFLAG_CUT_LEFT,
 heme_ui_tokens::Cut::Middle => SFLAG_CUT_MIDDLE,
 };
 let f_align = match o.align {
-TextAlign::Start => 0,
-TextAlign::Center => SFLAG_TEXT_CENTER,
-TextAlign::End => SFLAG_TEXT_RIGHT,
+heme_ui_tokens::TextAlign::Start => 0,
+heme_ui_tokens::TextAlign::Center => SFLAG_TEXT_CENTER,
+heme_ui_tokens::TextAlign::End => SFLAG_TEXT_RIGHT,
 };
 f_wrap | f_cut | f_align
 }

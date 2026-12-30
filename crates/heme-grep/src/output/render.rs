@@ -600,7 +600,7 @@ json_line_record(out, path, show_line, first_line - 1 + lm.number, base + lm.sta
 /// Single shared render dispatch for JSON, `-o`, `--vimgrep`, and human lines across whole-file,
 /// streaming, and parallel workers.
 pub fn render_scan_block(out: &mut Bytes, path: &[u8], data: &[u8], scan: &Scan, first_line: u64, base: u64, opts: &Options, e: &Engine, color: bool) {
-let shown: Bytes = shown_path_bytes(path, opts.path_separator);
+let shown: Bytes = shown_path_bytes(path, opts.path_separator, rt::path::host_flavor());
 if opts.json {
 // `--json` names the real path; `--path-separator` rewrites displayed paths only.
 render_json_matches(out, path, opts.line_number, data, scan, first_line, base, &opts.replace, e);
@@ -640,7 +640,7 @@ flush(sink)?;
 return Ok(emitted);
 }
 if !opts.only_matching && opts.vimgrep {
-let shown: Bytes = shown_path_bytes(path, opts.path_separator);
+let shown: Bytes = shown_path_bytes(path, opts.path_separator, rt::path::host_flavor());
 let fmt: Format = fmt_for(opts, color);
 let mut emitted: u64 = 0;
 for i in 0..scan.lines.len() as u64 {
@@ -696,7 +696,7 @@ LineKind::Match
 /// `pst.remaining`, counting into `pst.matched_lines` as `LineKind.Match` until spent and
 /// rendering as `LineKind.Context` thereafter.
 pub fn render_passthru_block(out: &mut Bytes, path: &[u8], data: &[u8], scan: &Scan, first_line: u64, base: u64, opts: &Options, e: &Engine, fmt: Format, stop_at: u64, pst: &mut PassthruState) {
-let shown: Bytes = shown_path_bytes(path, opts.path_separator);
+let shown: Bytes = shown_path_bytes(path, opts.path_separator, rt::path::host_flavor());
 let lim: u64 = if stop_at < data.len() as u64 {
 stop_at
 } else {

@@ -137,40 +137,40 @@ address == 0 || address == 0xFFFF_FFFF || address == 0xFFFF_FFFF_FFFF_FFFF
 /// Decodes one program. `unit` is the unit past its `unit_length`: the version, the header and
 /// the opcodes that run the state machine from its initial registers to the last sequence's end.
 pub fn parse_line_program(unit: &[u8]) -> Option<LineProgram> {
-let mut c = SpanCursor::new(unit);
-let version: u16 = c.read_u16_le()?;
+let mut c = rt::Reader::new(unit);
+let version: u16 = c.u16_le()?;
 if version < 2 || version > 4 {
 return None;
 }
-let header_len: u64 = c.read_u32_le()? as u64;
-let program_at: u64 = checked_add(c.offset(), header_len)?;
+let header_len: u64 = c.u32_le()? as u64;
+let program_at: u64 = checked_add(c.pos(), header_len)?;
 if program_at > unit.len() as u64 {
 return None;
 }
-let min_inst: u64 = c.read_u8()? as u64;
+let min_inst: u64 = c.u8()? as u64;
 // Version 4 added `maximum_operations_per_instruction`; only scalar targets (1) are supported.
 if version >= 4 {
-let max_ops: u8 = c.read_u8()?;
+let max_ops: u8 = c.u8()?;
 if max_ops != 1 {
 return None;
 }
 }
-let default_is_stmt: bool = c.read_u8()? != 0;
-let line_base: i64 = line_signed_byte(c.read_u8()?);
-let line_range: u64 = c.read_u8()? as u64;
-let opcode_base: u8 = c.read_u8()?;
+let default_is_stmt: bool = c.u8()? != 0;
+let line_base: i64 = line_signed_byte(c.u8()?);
+let line_range: u64 = c.u8()? as u64;
+let opcode_base: u8 = c.u8()?;
 if line_range == 0 || opcode_base == 0 {
 return None;
 }
 let mut lengths: Vec<u8> = Vec::with_capacity((opcode_base - 1) as u64 as usize);
 let mut op_i: u8 = 1;
 while op_i < opcode_base {
-lengths.push(c.read_u8()?);
+lengths.push(c.u8()?);
 op_i += 1;
 }
 let mut include_dirs: Vec<Str> = Vec::new();
 loop {
-let dir: Str = c.read_cstr(LINE_NAME_MAX + 1)?;
+let dir: Str = read_cstr(&mut c, LINE_NAME_MAX + 1)?;
 if dir.is_empty() {
 break;
 }
@@ -178,7 +178,7 @@ include_dirs.push(dir);
 }
 let mut files: Vec<LineFile> = Vec::new();
 loop {
-let name: Str = c.read_cstr(LINE_NAME_MAX + 1)?;
+let name: Str = read_cstr(&mut c, LINE_NAME_MAX + 1)?;
 if name.is_empty() {
 break;
 }
@@ -187,11 +187,11 @@ let _ = read_uleb128(&mut c)?;
 let _ = read_uleb128(&mut c)?;
 files.push(LineFile { name, dir });
 }
-if c.offset() > program_at {
+if c.pos() > program_at {
 return None;
 }
-let mut p = SpanCursor::new(unit);
-if !p.seek(program_at) {
+let mut p = rt::Reader::new(unit);
+if matches!(p.seek(program_at), None) {
 return None;
 }
 let rem_prog: u64 = p.remaining();
@@ -211,8 +211,8 @@ let mut mono: bool = true;
 let mut prev_addr: u64 = 0;
 let lr_recip: u64 = (65536 + line_range - 1) / line_range;
 let const_addr_adv: u64 = ((255 - opcode_base) as u64 / line_range).wrapping_mul(min_inst);
-while !p.at_end() {
-let op: u8 = p.read_u8()?;
+while !p.is_empty() {
+let op: u8 = p.u8()?;
 if op >= opcode_base {
 // A special opcode advances the address and the line together, then appends a row.
 let adjusted: u64 = (op - opcode_base) as u64;
@@ -232,8 +232,8 @@ let len: u64 = read_uleb128(&mut p)?;
 if len == 0 || len > p.remaining() {
 return None;
 }
-let next: u64 = p.offset() + len;
-let sub: u8 = p.read_u8()?;
+let next: u64 = p.pos() + len;
+let sub: u8 = p.u8()?;
 if sub == DW_LNE_END_SEQUENCE {
 if !dead {
 if address < prev_addr {
@@ -254,26 +254,26 @@ if !dead && !rows.is_empty() && !rows[rows.len() - 1].end_sequence && (breaks.is
 breaks.push(rows.len() as u64 - 1);
 }
 if len == 9 {
-address = p.read_u64_le()?;
+address = p.u64_le()?;
 } else if len == 5 {
-address = p.read_u32_le()? as u64;
+address = p.u32_le()? as u64;
 } else {
 return None;
 }
 dead = line_tombstone(address);
 } else if sub == DW_LNE_DEFINE_FILE {
-let name: Str = p.read_cstr(LINE_NAME_MAX + 1)?;
+let name: Str = read_cstr(&mut p, LINE_NAME_MAX + 1)?;
 let dir: u64 = read_uleb128(&mut p)?;
 let _ = read_uleb128(&mut p)?;
 let _ = read_uleb128(&mut p)?;
-if p.offset() > next {
+if p.pos() > next {
 return None;
 }
 files.push(LineFile { name, dir });
 }
 // `DW_LNE_set_discriminator` and vendor opcodes move no
 // register a row carries: their length says where the next opcode starts.
-if !p.seek(next) {
+if matches!(p.seek(next), None) {
 return None;
 }
 } else if op == DW_LNS_COPY {
@@ -297,7 +297,7 @@ is_stmt = !is_stmt;
 } else if op == DW_LNS_CONST_ADD_PC {
 address = address.wrapping_add(const_addr_adv);
 } else if op == DW_LNS_FIXED_ADVANCE_PC {
-address = address.wrapping_add(p.read_u16_le()? as u64);
+address = address.wrapping_add(p.u16_le()? as u64);
 } else {
 // `set_basic_block`, `set_prologue_end`, `set_epilogue_begin`, `set_isa` and any
 // opcode a later producer adds: skip the ULEB128 operands the header declares.

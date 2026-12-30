@@ -251,7 +251,7 @@ Kind::User
 raw_usec
 } else {
 0
-}, name: rt::text::from_utf8_lossy(&rec[KI_COMM as usize..comm_end as usize]), args: Vec::new() })
+}, name: rt::text::from_utf8_lossy(&rec[KI_COMM as usize..comm_end as usize]), args: Vec::new(), user: None })
 }
 
 /// Lays a `proc_taskinfo` onto `p`: resident bytes, thread count and CPU time, whose units are

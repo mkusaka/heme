@@ -58,7 +58,7 @@ pub fn search(args: &mut Vec<Str>, pattern: &str, root: &str) -> Result<Vec<Str>
 args.push(rt::owned(&pattern));
 args.push(rt::owned(&root));
 let opts: Options = parse(args).map_err(rt::OneOf4::A)?;
-let pat: Pattern = Pattern::compile(&opts.pattern, opts.kind, opts.case, opts.reach).map_err(rt::OneOf4::D)?;
+let pat: Pattern = Pattern::compile(&opts.pattern, opts.kind, opts.case, opts.reach, rt::path::host_flavor()).map_err(rt::OneOf4::D)?;
 let res: ParRunOutcome = serial_search_capture(&opts, &pat).map_err(rt::OneOf4::B)?;
 let text: Str = bytes_to_str(&res.captured).map_err(rt::OneOf4::C)?;
 let all: Vec<Str> = rt::text::split(&text, "\n");
@@ -234,8 +234,7 @@ out
 
 /// One `bfd` run with the tape cleared: its exit code, stdout and stderr.
 pub fn probe_run(args: &Vec<Str>) -> Result<(u8, Str, Str), Malformed> {
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+cli_test_clear();
 let rc: u8 = exec_words(args);
 let out: Str = rt::sys::stdio::Capture::stdout_text()?;
 let err: Str = rt::sys::stdio::Capture::stderr_text()?;
@@ -356,7 +355,7 @@ fixture(&root)?;
 // The root's ignore files reach the shared raw walk's rule stack, which is what every
 // engine below (serial and parallel) reads its verdicts from.
 let opts: Options = parse(&vec![Str::lit("-t"), Str::lit("f"), Str::new(), root.clone()])?;
-let mut wo: heme_walk::RawOptions = heme_walk::RawOptions::from_strs(&rt::clone_vec(&opts.roots));
+let mut wo: heme_walk::Options = heme_walk::Options::from_strs(&opts.roots);
 wo.hidden = opts.hidden;
 wo.no_ignore = opts.no_ignore;
 wo.gitignore = heme_walk::GitIgnorePolicy::RepoOnly;
@@ -367,8 +366,8 @@ wo.enter_git = true;
 if !opts.no_ignore {
 wo.global_ignore = heme_walk::resolve_global_ignore_env();
 }
-let mut rw: heme_walk::RawWalk = heme_walk::RawWalk::new(&wo);
-assert!(matches!(rw.next(), Some(heme_walk::RawEntry { .. })));
+let mut rw: heme_walk::Walk = heme_walk::Walk::new(wo);
+assert!(matches!(rw.next_raw(), Some(heme_walk::Entry { .. })));
 assert_eq!(rw.ig.mark().1, 5);
 assert!(rw.ig.ignored("a.log", heme_walk::EntryKind::File));
 assert!(rw.ig.ignored("scratch.txt", heme_walk::EntryKind::File));
@@ -459,7 +458,7 @@ rt::sys::fs::create_dir(&dir)?;
 rt::sys::fs::write(&rt::path::join(&dir, &rt::text(&[&"f", &i, &".txt"])), &bytes("x"))?;
 }
 let opts: Options = parse(&vec![Str::lit("-t"), Str::lit("f"), Str::new(), root.clone()])?;
-let pat: Pattern = Pattern::compile(&opts.pattern, opts.kind, opts.case, opts.reach)?;
+let pat: Pattern = Pattern::compile(&opts.pattern, opts.kind, opts.case, opts.reach, rt::path::host_flavor())?;
 let res: ParRunOutcome = serial_search_capture(&opts, &pat)?;
 assert_eq!(res.count, 300);
 assert_eq!(res.diags.len() as u64, 0);
@@ -490,13 +489,13 @@ rt::sys::fs::make_dir_all(&rt::path::join(&root, "zzz/.gitignore"))?;
 rt::sys::fs::write(&rt::path::join(&root, "zzz/d.txt"), &bytes("x"))?;
 // -q stops on the first matching entry and never enters zzz/ (whose dir .gitignore sets bad).
 let qo: Options = parse(&vec![Str::lit("-q"), Str::lit("-t"), Str::lit("f"), Str::new(), root.clone()])?;
-let qp: Pattern = Pattern::compile(&qo.pattern, qo.kind, qo.case, qo.reach)?;
+let qp: Pattern = Pattern::compile(&qo.pattern, qo.kind, qo.case, qo.reach, rt::path::host_flavor())?;
 let qres: ParRunOutcome = serial_search_capture(&qo, &qp)?;
 assert!(qres.found && qres.count == 1 && qres.captured.is_empty());
 assert_eq!(qres.diags.len() as u64, 0);
 // --max-results 2 stops on the 2nd match without touching c.txt or zzz/.
 let mo: Options = parse(&vec![Str::lit("--max-results"), Str::lit("2"), Str::lit("-t"), Str::lit("f"), Str::new(), root.clone()])?;
-let mp: Pattern = Pattern::compile(&mo.pattern, mo.kind, mo.case, mo.reach)?;
+let mp: Pattern = Pattern::compile(&mo.pattern, mo.kind, mo.case, mo.reach, rt::path::host_flavor())?;
 let mres: ParRunOutcome = serial_search_capture(&mo, &mp)?;
 assert!(mres.found && mres.count == 2);
 assert_eq!(mres.diags.len() as u64, 0);
@@ -532,13 +531,13 @@ rt::sys::fs::create_dir(&dir)?;
 rt::sys::fs::write(&rt::path::join(&dir, "leaf.txt"), &bytes("x"))?;
 let before: u64 = rt::sys::fs::list("/proc/self/fd")?.len() as u64;
 let one: Options = parse(&vec![Str::lit("-1"), Str::lit("leaf"), root.clone()])?;
-let op: Pattern = Pattern::compile(&one.pattern, one.kind, one.case, one.reach)?;
+let op: Pattern = Pattern::compile(&one.pattern, one.kind, one.case, one.reach, rt::path::host_flavor())?;
 let one_res: ParRunOutcome = serial_search_capture(&one, &op)?;
 assert!(one_res.found && one_res.count == 1);
 assert_eq!(one_res.diags.len() as u64, 0);
 assert_eq!(rt::sys::fs::list("/proc/self/fd")?.len() as u64, before);
 let capped: Options = parse(&vec![Str::lit("--max-results"), Str::lit("1"), Str::new(), root.clone()])?;
-let cp: Pattern = Pattern::compile(&capped.pattern, capped.kind, capped.case, capped.reach)?;
+let cp: Pattern = Pattern::compile(&capped.pattern, capped.kind, capped.case, capped.reach, rt::path::host_flavor())?;
 let cap_res: ParRunOutcome = serial_search_capture(&capped, &cp)?;
 assert!(cap_res.found && cap_res.count == 1);
 assert_eq!(cap_res.diags.len() as u64, 0);
@@ -567,7 +566,7 @@ fresh("b2_bfd_evict")?
 };
 rt::sys::fs::make_dir_all(&rt::path::join(&root, "a/b"))?;
 let opts: Options = parse(&vec![Str::lit("-t"), Str::lit("d"), Str::new(), root.clone()])?;
-let pat: Pattern = Pattern::compile(&opts.pattern, opts.kind, opts.case, opts.reach)?;
+let pat: Pattern = Pattern::compile(&opts.pattern, opts.kind, opts.case, opts.reach, rt::path::host_flavor())?;
 let mut w: SerialWalk = SerialWalk::new(&opts, &pat, OutMode::Capture, "");
 let mut rb: Bytes = Bytes::with_capacity(root.len());
 rt::push_bytes(&mut rb, root.as_bytes());
@@ -707,7 +706,7 @@ assert!(same(&search(&mut vec![Str::lit("-u"), Str::lit("-t"), Str::lit("f"), St
 // Single-file root works on the fast no-ignore path too.
 let one: Str = rt::path::join(&root, "SubDir/beta.rs");
 let o: Options = parse(&vec![Str::lit("-u"), Str::lit("-t"), Str::lit("f"), Str::lit("beta"), one.clone()])?;
-let pat: Pattern = Pattern::compile(&o.pattern, o.kind, o.case, o.reach)?;
+let pat: Pattern = Pattern::compile(&o.pattern, o.kind, o.case, o.reach, rt::path::host_flavor())?;
 let res: ParRunOutcome = serial_search_capture(&o, &pat)?;
 assert!(res.found && res.count == 1);
 assert_eq!(&*bytes_to_str(&res.captured)?, &*rt::text(&[&one, &"\n"]));
@@ -964,7 +963,7 @@ match rt::sys::fs::write(&rt::path::join(&root, "node_modules/pkg/index.js"), &b
 match rt::sys::fs::write(&rt::path::join(&root, "node_modules/pkg/.gitignore/nope"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_107 Err(e.into()) };
 assert!(same(&(match search(&mut vec![Str::lit("-t"), Str::lit("f")], "", &root.clone()) { Ok(v) => v, Err(e) => break 'defer_107 Err(e.into()) }), &vec![Str::lit("top.txt")]));
 let opts: Options = match parse(&vec![Str::lit("-t"), Str::lit("f"), Str::new(), root.clone()]) { Ok(v) => v, Err(e) => break 'defer_107 Err(e.into()) };
-let pat: Pattern = match Pattern::compile(&opts.pattern, opts.kind, opts.case, opts.reach) { Ok(v) => v, Err(e) => break 'defer_107 Err(e.into()) };
+let pat: Pattern = match Pattern::compile(&opts.pattern, opts.kind, opts.case, opts.reach, rt::path::host_flavor()) { Ok(v) => v, Err(e) => break 'defer_107 Err(e.into()) };
 let res: ParRunOutcome = match serial_search_capture(&opts, &pat) { Ok(v) => v, Err(e) => break 'defer_107 Err(e.into()) };
 assert_eq!(res.diags.len() as u64, 0);
 // A directory in place of .fdignore must be reported on stderr (while exiting 0 like fd).
@@ -1189,9 +1188,7 @@ let _ = match rt::sys::fs::read(&rt::path::join(&sub_no, "hidden_inside.txt")) {
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
 if !can_bypass {
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--show-errors"), Str::lit("-t"), Str::lit("f"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("--show-errors"), Str::lit("-t"), Str::lit("f"), Str::new(), root.clone()]), 0);
 assert!((match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_140 Err(e.into()) }).contains("ok.txt"));
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_140 Err(e.into()) }).contains("could not be read"));
 rt::sys::stdio::Capture::clear_stderr();
@@ -1390,8 +1387,7 @@ let _ = match rt::sys::fs::read(&rt::path::join(&locked, "sec.blood")) { Ok(v) =
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, });
 if !bypass {
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+cli_test_clear();
 assert_eq!(exec_words(&vec![Str::lit("--show-errors"), Str::lit("-j"), Str::lit("8"), Str::lit("-t"), Str::lit("f"), Str::new(), root.clone()]), 0);
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_169 rt::Flow::Return(Err(e.into())) }).contains("could not be read"));
 }
@@ -1461,14 +1457,45 @@ end_177__
 #[test]
 fn the_opened_dir_cycle_check_fails_closed_and_refuses_every_strict_ancestor() {
 rt::testing::check(|| {
-let root_id: DevIno = DevIno { dev: 7, ino: 11 };
-let sub_id: DevIno = DevIno { dev: 7, ino: 12 };
+let root_id: FileId = FileId { dev: 7, low: 11, high: 0 };
+let sub_id: FileId = FileId { dev: 7, low: 12, high: 0 };
 // A directory whose own stat failed may not descend (fail closed, never open).
 assert!(!anc_may_descend(false, root_id, &[]));
 // A directory that is one of its own strict ancestors is a cycle.
 assert!(!anc_may_descend(true, root_id, &[root_id, sub_id]));
 // A fresh directory under those ancestors is not.
 assert!(anc_may_descend(true, sub_id, &[root_id]));
+// Production CStat conversion treats an all-zero file number as unavailable (not (dev, 0)).
+assert!(matches!(rt::sys::stat_meta(rt::sys::zero_stat()).file_id(), None));
+// 128-bit IDs differing only in the high word (e.g. ReFS with low == 0) stay distinct.
+let hi_a: FileId = FileId { dev: 7, low: 0, high: 1 };
+let hi_b: FileId = FileId { dev: 7, low: 0, high: 2 };
+let hi_c: FileId = FileId { dev: 7, low: 0, high: 3 };
+assert!(anc_may_descend(true, hi_b, &[hi_a]));
+assert!(!anc_may_descend(true, hi_a, &[hi_a]));
+let mx: Mutex<Vec<Vec<FileId>>> = rt::Mutex::new(Vec::new());
+assert!(matches!(opened_stat_ancestor(&mx, &[hi_a], 0, 0, None), OpenedAnc::NoFileId));
+assert!(matches!(opened_stat_ancestor(&mx, &[hi_a], 0, 0, Some(hi_a)), OpenedAnc::Loop));
+let id_b: u32 = match opened_stat_ancestor(&mx, &[hi_a], 0, 0, Some(hi_b)) {
+OpenedAnc::Enter(id) => id,
+_ => 0,
+};
+assert!(id_b != 0);
+// Reuse cur_anc_id when its chain ends in the same 128-bit id; allocate a new one otherwise.
+assert!((match opened_stat_ancestor(&mx, &[hi_a], id_b, 0, Some(hi_b)) {
+OpenedAnc::Enter(id) => id == id_b,
+_ => false,
+}));
+let id_c: u32 = match opened_stat_ancestor(&mx, &[hi_a], id_b, 0, Some(hi_c)) {
+OpenedAnc::Enter(id) => id,
+_ => 0,
+};
+assert!(id_c != 0 && id_c != id_b);
+// Non-zero parent_anc_id checks the stored ancestor chain [hi_a, hi_b].
+assert!(matches!(opened_stat_ancestor(&mx, &[hi_a], 0, id_b, Some(hi_a)), OpenedAnc::Loop));
+assert!(matches!(opened_stat_ancestor(&mx, &[hi_a], 0, id_b, Some(hi_b)), OpenedAnc::Loop));
+assert!(matches!(opened_stat_ancestor(&mx, &[hi_a], 0, id_b, Some(hi_c)), OpenedAnc::Enter(_)));
+let _ = rt::Mutex::into_inner(mx);
 Ok(())
 });
 }
@@ -1492,29 +1519,24 @@ let root_dir = &mut *root_dir_scope;
 let sub_dir: DirFd = match rt::DirFd::open_dir(&rt::path::join(&root, "sub")) { Ok(v) => v, Err(e) => break 'defer_184 Err(e.into()) };
 let mut sub_dir_scope = Scoped::new(sub_dir, rt::DirFd::close_quiet);
 let sub_dir = &mut *sub_dir_scope;
-let root_id: DevIno = match dir_self_dev_ino(root_dir) {
-Some(id) => id,
-None => DevIno { dev: 0, ino: 0 },
+let Some(root_id) = (match heme_walk::dir_file_id(root_dir) { Ok(v) => v, Err(e) => break 'defer_184 Err(e.into()) }) else {
+assert!(false);
+break 'defer_184 Ok(());
 };
-assert!(root_id.ino != 0);
-let anc_mx: Mutex<Vec<Vec<DevIno>>> = rt::Mutex::new(Vec::new());
-let first: Option<u32> = opened_dir_ancestor(&anc_mx, &[root_id], 0, 0, sub_dir);
-let level: u32 = match first {
-Some(id) => id,
-None => 0,
+let anc_mx: Mutex<Vec<Vec<FileId>>> = rt::Mutex::new(Vec::new());
+let level: u32 = match opened_dir_ancestor(&anc_mx, &[root_id], 0, 0, sub_dir) {
+OpenedAnc::Enter(id) => id,
+_ => 0,
 };
 assert!(level != 0);
 let reused: bool = match opened_dir_ancestor(&anc_mx, &[root_id], level, 0, sub_dir) {
-Some(id) => id == level,
-None => false,
+OpenedAnc::Enter(id) => id == level,
+_ => false,
 };
 assert!(reused);
-let refused: bool = match opened_dir_ancestor(&anc_mx, &[root_id], 0, level, sub_dir) {
-Some(_) => false,
-None => true,
-};
-assert!(refused);
-let _tbl: Vec<Vec<DevIno>> = rt::Mutex::into_inner(anc_mx);
+assert!(matches!(opened_dir_ancestor(&anc_mx, &[root_id], 0, level, sub_dir), OpenedAnc::Loop));
+assert!(matches!(opened_stat_ancestor(&anc_mx, &[root_id], 0, 0, None), OpenedAnc::NoFileId));
+let _tbl: Vec<Vec<FileId>> = rt::Mutex::into_inner(anc_mx);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
@@ -1567,7 +1589,7 @@ for d in res.diags.iter() {
 match d {
 ParDiag::ReadErr(_) => { read_errs += 1; },
 ParDiag::DepthCap(_) => {},
-ParDiag::Loop(_) => {},
+ParDiag::Loop(_) | ParDiag::NoFileId(_) => {},
 }
 }
 assert_eq!(read_errs, 1);
@@ -1625,10 +1647,10 @@ rt::testing::check(|| {
 let posix: PathFlavor = PathFlavor::Posix;
 let win: PathFlavor = PathFlavor::Windows;
 // Dot-slash stripping: ./ everywhere, .\ only on Windows.
-assert!(has_dotslash_in(posix, b"./a.txt"));
-assert!(!has_dotslash_in(posix, b".\\a.txt"));
-assert!(has_dotslash_in(win, b".\\a.txt"));
-assert!(has_dotslash_in(win, b"./a.txt"));
+assert!(has_dotslash(b"./a.txt", posix));
+assert!(!has_dotslash(b".\\a.txt", posix));
+assert!(has_dotslash(b".\\a.txt", win));
+assert!(has_dotslash(b"./a.txt", win));
 // Root/absolute detection: POSIX only /, Windows handles drive-abs, UNC, verbatim, rooted;
 // drive-relative C: and C:foo are NOT absolute/rooted!
 assert!(is_abs_or_rooted_in(posix, b"/tmp/a"));
@@ -1660,24 +1682,24 @@ assert!(&e6 == b"C:\\dir/");
 assert!(&e7 == b"C:");
 assert!(&e8 == b"C:foo\\");
 assert!(&e9 == b"C:\\proj\\");
-// compute_shown_prefix_in on Windows: consistent '\' separators, bare C: & C:foo drive-relative handling.
-let (_b1, s1) = compute_shown_prefix_in(win, b"C:\\proj", "D:\\cwd", false);
+// compute_shown_prefix on Windows: consistent '\' separators, bare C: & C:foo drive-relative handling.
+let (_b1, s1) = compute_shown_prefix(b"C:\\proj", "D:\\cwd", false, win);
 assert!(&s1 == b"C:\\proj\\");
-let (_b2, s2) = compute_shown_prefix_in(win, b"C:\\", "D:\\cwd", false);
+let (_b2, s2) = compute_shown_prefix(b"C:\\", "D:\\cwd", false, win);
 assert!(&s2 == b"C:\\");
-let (_b3, s3) = compute_shown_prefix_in(win, b".\\", "", false);
+let (_b3, s3) = compute_shown_prefix(b".\\", "", false, win);
 assert_eq!(s3.len() as u64, 0);
-let (_b4, s4) = compute_shown_prefix_in(win, b".\\", "C:\\work", false);
+let (_b4, s4) = compute_shown_prefix(b".\\", "C:\\work", false, win);
 assert!(&s4 == b"C:\\work\\");
-let (_b5, s5) = compute_shown_prefix_in(win, b"\\\\?\\C:\\proj", "D:\\cwd", false);
+let (_b5, s5) = compute_shown_prefix(b"\\\\?\\C:\\proj", "D:\\cwd", false, win);
 assert!(&s5 == b"\\\\?\\C:\\proj\\");
-let (b6, s6) = compute_shown_prefix_in(win, b"C:", "", false);
+let (b6, s6) = compute_shown_prefix(b"C:", "", false, win);
 assert!(&b6 == b"C:" && &s6 == b"C:");
-let (_b7, s7) = compute_shown_prefix_in(win, b"C:", "C:\\work", false);
+let (_b7, s7) = compute_shown_prefix(b"C:", "C:\\work", false, win);
 assert!(&s7 == b"C:\\work\\");
-let (_b8, s8) = compute_shown_prefix_in(win, b"C:foo", "C:\\work", false);
+let (_b8, s8) = compute_shown_prefix(b"C:foo", "C:\\work", false, win);
 assert!(&s8 == b"C:\\work\\foo\\");
-let (_b9, s9) = compute_shown_prefix_in(win, b"D:foo", "C:\\work", false);
+let (_b9, s9) = compute_shown_prefix(b"D:foo", "C:\\work", false, win);
 assert!(&s9 == b"D:foo\\");
 // resolve_abs_bytes_in for bare C:, same-drive C:foo, foreign-drive D:foo, and relative sub\a.txt.
 let a1: Bytes = resolve_abs_bytes_in(win, "C:\\work", b"C:sub\\a.txt");
@@ -1966,7 +1988,7 @@ end_219__
 }
 
 #[test]
-fn windows_bfd_and_rawwalk_hide_file_attribute_hidden_files_and_dirs_by_default_show_with_h_while_honoring_gitignore_and_ke() {
+fn windows_bfd_and_walk_next_raw_hide_file_attribute_hidden_files_and_dirs_by_default_show_with_h_while_honoring_gitignore() {
 rt::testing::check(|| {
 {
 let _layer_224 = rt::sys::SystemFs::provide();
@@ -1978,7 +2000,7 @@ let _layer_226 = rt::sys::stdio::Capture::provide();
 // -H alone: shows secret.txt, hdir/inside.txt, .gitignore, STILL honors .gitignore (*.log)!
 // -H -I: shows everything including ignored hidden file.
 // Explicit hidden root (depth == 0): still walks its non-hidden children!
-// RawWalk directly against live FILE_ATTRIBUTE_HIDDEN entries too.
+// Walk.next_raw directly against live FILE_ATTRIBUTE_HIDDEN entries too.
 let win_ok: bool = {
 true
 };
@@ -2629,15 +2651,11 @@ match rt::sys::fs::write(&rt::path::join(&root.clone(), "secret.txt"), &bytes(""
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "fd_secret.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_299 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root.clone(), ".hidden.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_299 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "keep.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_299 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-t"), Str::lit("f"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-t"), Str::lit("f"), Str::new(), root.clone()]), 0);
 let ignored: Bytes = tape_out();
 assert_eq!(line_count_in(&ignored), 1);
 assert!(holds_bytes(&ignored, b"keep.txt"));
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-t"), Str::lit("f"), Str::lit("--no-ignore-vcs"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-t"), Str::lit("f"), Str::lit("--no-ignore-vcs"), Str::new(), root.clone()]), 0);
 let vcs: Bytes = tape_out();
 // The git ignore is gone, so a.log is a result; .ignore, .fdignore, and hidden rules stay active.
 assert_eq!(line_count_in(&vcs), 2);
@@ -2679,14 +2697,10 @@ let _ = match rt::sys::fs::read(&rt::path::join(&no, "inside.txt")) { Ok(v) => v
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
 if !can_bypass {
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::new(), root.clone()]), 0);
 let quiet: Bytes = tape_err();
 assert_eq!((&quiet).len() as u64, 0);
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--show-errors"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("--show-errors"), Str::new(), root.clone()]), 0);
 let err: Bytes = tape_err();
 assert!(holds_bytes(&err, b"could not be read"));
 };
@@ -2724,17 +2738,13 @@ match rt::sys::fs::write(&keep_path, &bytes("")) { Ok(v) => v, Err(e) => break '
 if !mk_symlink_bfd("..", &up_path) {
 break 'defer_314 Ok(());
 }
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-L"), Str::lit("-j"), Str::lit("1"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-L"), Str::lit("-j"), Str::lit("1"), Str::new(), root.clone()]), 0);
 let quiet: Bytes = tape_out();
 assert!(!holds_bytes(&quiet, &up_path.as_bytes().to_vec()));
 assert!(holds_bytes(&quiet, &keep_path.as_bytes().to_vec()));
 let quiet_err: Bytes = tape_err();
 assert_eq!((&quiet_err).len() as u64, 0);
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-L"), Str::lit("-j"), Str::lit("1"), Str::lit("--show-errors"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-L"), Str::lit("-j"), Str::lit("1"), Str::lit("--show-errors"), Str::new(), root.clone()]), 0);
 let note: Bytes = tape_err();
 assert!(holds_bytes(&note, b"File system loop found"));
 Ok(())
@@ -2948,11 +2958,16 @@ let end_357__ = 'defer_357: {
 match rt::sys::fs::write(&rt::path::join(&root.clone(), ".gitignore"), &bytes("skip.txt\n")) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "skip.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "keep.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, "sub/.git")) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "sub/skip.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "sub/inner.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_357 Err(e.into()) };
 let (_rc, loose, _e): (u8, Bytes, Bytes) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::new()]);
 assert!(holds_bytes(&loose, b"skip.txt"));
 let (_rc2, strict, _e2): (u8, Bytes, Bytes) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("--no-require-git"), Str::new()]);
 assert!(!holds_bytes(&strict, b"skip.txt"));
-assert!(holds_bytes(&strict, b"keep.txt"));
+assert!(holds_bytes(&strict, b"keep.txt") && holds_bytes(&strict, b"inner.txt"));
+let (_rc3, s1, _e3) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("-j1"), Str::lit("--no-require-git"), Str::new()]);
+assert!(!holds_bytes(&s1, b"skip.txt") && holds_bytes(&s1, b"inner.txt"));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
@@ -3051,9 +3066,9 @@ fresh("b2_bfd_p14_owner")?
 let end_378__ = 'defer_378: {
 let mine_path: Str = rt::path::join(&root.clone(), "mine.txt");
 match rt::sys::fs::write(&mine_path.clone(), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_378 Err(e.into()) };
-let (euid, egid): (u32, u32) = match stat_path_raw(&bytes_from_slice(mine_path.clone().as_bytes()), false) {
-Some(st) => (rt::sys::stat_uid(st), rt::sys::stat_gid(st)),
-None => (0, 0),
+let (euid, egid): (u32, u32) = match rt::os::lstat(&mine_path) {
+Ok(st) => (rt::sys::stat_uid(st), rt::sys::stat_gid(st)),
+Err(_) => (0, 0),
 };
 let (rc, mine, _err): (u8, Bytes, Bytes) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("-o"), rt::text(&[&euid]), Str::new()]);
 assert!(rc == 0 && holds_bytes(&mine, b"mine.txt"));
@@ -3248,9 +3263,9 @@ assert!(trk_run_proc(&vec![Str::lit("ln"), Str::lit("-s"), Str::lit("nonempty.tx
 assert!(trk_run_proc(&vec![Str::lit("ln"), Str::lit("-s"), Str::lit("empty_dir"), rt::path::join(&root.clone(), "link_dir")]));
 assert!(trk_run_proc(&vec![Str::lit("ln"), Str::lit("-s"), Str::lit("missing"), rt::path::join(&root.clone(), "broken_link")]));
 let _ = match trk_ok(&root.clone(), &vec![Str::lit("add"), Str::lit("-A")]) { Ok(v) => v, Err(e) => break 'defer_407 Err(e.into()) };
-let euid: u32 = match stat_path_raw(&bytes_from_slice(rt::path::join(&root.clone(), "empty.txt").as_bytes()), false) {
-Some(st) => rt::sys::stat_uid(st),
-None => 0,
+let euid: u32 = match rt::os::lstat(&rt::path::join(&root, "empty.txt")) {
+Ok(st) => rt::sys::stat_uid(st),
+Err(_) => 0,
 };
 let cases: Vec<Vec<Str>> = vec![vec![Str::lit("-t"), Str::lit("f"), Str::lit("-t"), Str::lit("e")], vec![Str::lit("-t"), Str::lit("x")], vec![Str::lit("-S"), Str::lit("+4b"), Str::lit("-S"), Str::lit("-10b")], vec![Str::lit("-S"), Str::lit("+0b")], vec![Str::lit("--changed-within"), Str::lit("1h")], vec![Str::lit("--changed-before"), Str::lit("1h")], vec![Str::lit("-o"), rt::text(&[&euid])]];
 for ci in 0..cases.len() as u64 {
@@ -3289,7 +3304,7 @@ end_407__
 fn fast_path_filters_path_hoisting_regex_prefilter_and_multi_chunk_linux_dirent_parity() {
 rt::testing::check(|| {
 // 1. PathDirMode hoisting on POSIX.
-let pe: Pattern = Pattern::compile_in(PathFlavor::Posix, "mod_05/sub", Kind::Literal, Case::Exact, Reach::Path)?;
+let pe: Pattern = Pattern::compile("mod_05/sub", Kind::Literal, Case::Exact, Reach::Path, PathFlavor::Posix)?;
 assert!(matches!(pattern_path_dir_mode(&pe, b"/a/mod_05/sub_02/"), PathDirMode::All));
 assert!(matches!(pattern_path_dir_mode(&pe, b"/a/mod_06/"), PathDirMode::None));
 assert!((match pattern_path_dir_mode(&pe, b"/a/mod_05/") {
@@ -3298,16 +3313,16 @@ _ => false,
 }));
 assert!(matches_path_leaf_prefix(&pe, b"sub_02", 7, false));
 assert!(!matches_path_leaf_prefix(&pe, b"Sub_02", 7, false));
-let pf: Pattern = Pattern::compile_in(PathFlavor::Posix, "mod_05/sub", Kind::Literal, Case::Folded, Reach::Path)?;
+let pf: Pattern = Pattern::compile("mod_05/sub", Kind::Literal, Case::Folded, Reach::Path, PathFlavor::Posix)?;
 assert!(matches!(pattern_path_dir_mode(&pf, b"/A/MOD_05/SUB/"), PathDirMode::All));
 assert!(matches!(pattern_path_dir_mode(&pf, b"/A/MOD_05/"), PathDirMode::LeafPrefix { tail_off: 7, folded: true }));
 assert!(matches_path_leaf_prefix(&pf, b"SUB_02", 7, true));
-let p_trail: Pattern = Pattern::compile_in(PathFlavor::Posix, "mod_05/", Kind::Literal, Case::Exact, Reach::Path)?;
+let p_trail: Pattern = Pattern::compile("mod_05/", Kind::Literal, Case::Exact, Reach::Path, PathFlavor::Posix)?;
 assert!(matches!(pattern_path_dir_mode(&p_trail, b"/a/mod_05/"), PathDirMode::All));
 assert!(matches!(pattern_path_dir_mode(&p_trail, b"/a/"), PathDirMode::None));
-let p_noslash: Pattern = Pattern::compile_in(PathFlavor::Posix, "needle", Kind::Literal, Case::Exact, Reach::Path)?;
+let p_noslash: Pattern = Pattern::compile("needle", Kind::Literal, Case::Exact, Reach::Path, PathFlavor::Posix)?;
 assert!(matches!(pattern_path_dir_mode(&p_noslash, b"/a/b/"), PathDirMode::Leaf));
-let p_rx: Pattern = Pattern::compile_in(PathFlavor::Posix, "a.*b", Kind::Regex, Case::Exact, Reach::Path)?;
+let p_rx: Pattern = Pattern::compile("a.*b", Kind::Regex, Case::Exact, Reach::Path, PathFlavor::Posix)?;
 assert!(matches!(pattern_path_dir_mode(&p_rx, b"/a/b/"), PathDirMode::Fallback));
 // 2. ExcludeFilter classification and matching.
 let e_suf: ExcludeFilter = excl_filter_new(&vec![heme_walk::Glob::parse("*.log")]);
@@ -3323,10 +3338,10 @@ let ef: ExtFilter = ExtFilter::new(&vec![Str::lit("rs"), Str::lit("h1"), Str::ne
 assert!(ExtFilter::matches(&ef, b"a.RS") && ExtFilter::matches(&ef, b"b.H1") && ExtFilter::matches(&ef, b"c."));
 assert!(!ExtFilter::matches(&ef, b"..") && !ExtFilter::matches(&ef, b"d.txt") && !ExtFilter::matches(&ef, b"rs"));
 // 4. Regex prefilter preserves Unicode simple folding for s (U+017F) and k (U+212A).
-let prx: Pattern = Pattern::compile_in(PathFlavor::Posix, "^[a-z]+_test\\.(rs|blood)$", Kind::Regex, Case::Folded, Reach::Leaf)?;
+let prx: Pattern = Pattern::compile("^[a-z]+_test\\.(rs|blood)$", Kind::Regex, Case::Folded, Reach::Leaf, PathFlavor::Posix)?;
 assert!(prx.matches_leaf(b"foo_TEST.RS") && !prx.matches_leaf(b"foo_bar.rs"));
 assert!(prx.matches_leaf("foo_te\u{017F}t.rs".as_bytes()));
-let prk: Pattern = Pattern::compile_in(PathFlavor::Posix, "^pkg_key[0-9]+$", Kind::Regex, Case::Folded, Reach::Leaf)?;
+let prk: Pattern = Pattern::compile("^pkg_key[0-9]+$", Kind::Regex, Case::Folded, Reach::Leaf, PathFlavor::Posix)?;
 assert!(prk.matches_leaf("pkg_\u{212A}ey1".as_bytes()) && !prk.matches_leaf(b"other_key1"));
 // 5. Multi-chunk (>32 KiB) subdir overflow parity across serial and parallel with ignore & flags.
 {
@@ -3389,22 +3404,22 @@ assert_eq!(trk_lines(&rt::text::from_utf8_lossy(&od1)).len() as u64, 1);
 // 7. Staged Linux batch matches capped fallback & -j4 across -S (with symlinks + lstat -o),
 //    -t f -t e, --color, -E glob, -p glob/regex (folded uppercase suffix), and --path-separator.
 {
-let rx: Pattern = match Pattern::compile_in(PathFlavor::Posix, "parse[0-9]+", Kind::Regex, Case::Folded, Reach::Path) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
+let rx: Pattern = match Pattern::compile("parse[0-9]+", Kind::Regex, Case::Folded, Reach::Path, PathFlavor::Posix) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
 assert!(pattern_path_fallback_hint(&rx, b"/x/pkg_01/") == (4, true, 0));
 assert_eq!(pattern_path_fallback_hint(&rx, b"/x/parse/").0, 3);
-let rx_sl: Pattern = match Pattern::compile_in(PathFlavor::Posix, "dir_a/sub_[0-9]", Kind::Regex, Case::Exact, Reach::Path) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
+let rx_sl: Pattern = match Pattern::compile("dir_a/sub_[0-9]", Kind::Regex, Case::Exact, Reach::Path, PathFlavor::Posix) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
 assert_eq!(pattern_path_fallback_hint(&rx_sl, b"/x/dir_b/").0, 7);
 assert!(pattern_path_fallback_hint(&rx_sl, b"/x/dir_a/") == (8, false, 6));
-let gl: Pattern = match Pattern::compile_in(PathFlavor::Posix, "**/sub_1*/*.blood", Kind::Glob, Case::Folded, Reach::Path) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
+let gl: Pattern = match Pattern::compile("**/sub_1*/*.blood", Kind::Glob, Case::Folded, Reach::Path, PathFlavor::Posix) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
 assert!(pattern_path_fallback_hint(&gl, b"/x/sub_10/") == (9, true, 11));
 assert_eq!(pattern_path_fallback_hint(&gl, b"/x/sub_20/").0, 7);
-let gl_up: Pattern = match Pattern::compile_in(PathFlavor::Posix, "**/*.BLOOD", Kind::Glob, Case::Folded, Reach::Path) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
+let gl_up: Pattern = match Pattern::compile("**/*.BLOOD", Kind::Glob, Case::Folded, Reach::Path, PathFlavor::Posix) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
 assert!(pattern_path_fallback_hint(&gl_up, b"/x/") == (6, true, 4));
-let gl_m5: Pattern = match Pattern::compile_in(PathFlavor::Posix, "**/sub_1*/parse_?.blood", Kind::Glob, Case::Exact, Reach::Path) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
+let gl_m5: Pattern = match Pattern::compile("**/sub_1*/parse_?.blood", Kind::Glob, Case::Exact, Reach::Path, PathFlavor::Posix) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
 assert!(pattern_path_fallback_hint(&gl_m5, b"/x/sub_10/") == (5, false, 10));
 assert_eq!(pattern_path_fallback_hint(&gl_m5, b"/x/sub_20/").0, 7);
 for &raw in ["**/a/{b/c,d}", "**/a/{**,x}/*.rs", "**/a/b\\/c", "**/a/[]/b]", "**/a/[!]/b]", "**/a/[^]/b]", "**/a/[[:alpha:]/b]", "**/a/[0-[:alpha:]/b]", "**/a/[0-[::]/b]", "**/a/[[:x]{a,b}:]]/c", "**/a/[[:{a,b}:]"].iter() {
-let gp: Pattern = match Pattern::compile_in(PathFlavor::Posix, raw, Kind::Glob, Case::Exact, Reach::Path) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
+let gp: Pattern = match Pattern::compile(raw, Kind::Glob, Case::Exact, Reach::Path, PathFlavor::Posix) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
 assert!(pattern_path_fallback_hint(&gp, b"/x/a/") == (3, false, 0));
 assert!(pattern_path_fallback_hint(&gp, b"/x/a/b/") == (3, false, 0));
 assert!(pattern_path_fallback_hint(&gp, b"/x/a/0/") == (3, false, 0));
@@ -3419,7 +3434,7 @@ let mut sk: Sink = Sink::new(&so);
 sk.record_plain(b"a/", b"0", false);
 let sit: Vec<heme_walk::RawDirItem> = vec![heme_walk::RawDirItem { off: 0, len: 1, kind: FileKind::File, hidden: false, ino: 0, meta: heme_walk::BulkMeta { present: false, size: 0, disk: 0, mtime_ns: 0, mode: 0 } }];
 let sf: SlabBatchFlags = SlabBatchFlags { drop_hidden: false, descend_ok: false, files_pre_filtered: false };
-let _ = write_slab_batch(&sit, b"1", 0, b"a/", sf, 0, &ExtFilter::new(&Vec::new(), &Vec::new()), &(match Pattern::compile_in(PathFlavor::Posix, "", Kind::Literal, Case::Exact, Reach::Leaf) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) }), &mut sk, 0);
+let _ = write_slab_batch(&sit, b"1", 0, b"a/", sf, 0, &ExtFilter::new(&Vec::new(), &Vec::new()), &(match Pattern::compile("", Kind::Literal, Case::Exact, Reach::Leaf, PathFlavor::Posix) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) }), &mut sk, 0);
 sk.record_plain(b"a/", b"2", false);
 assert!((match bytes_to_str(&sk.buf) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) }) == "a/0\na/1\na/2\n" && sk.total == 3);
 // Dash-guard stays `./` on Windows (`host_sep = '\\'`), and follows `--path-separator` when mapped.
@@ -3458,9 +3473,9 @@ match trk_write(&sr, "k/x", "") { Ok(v) => v, Err(e) => break 'defer_415 Err(e.i
 assert!(trk_run_proc(&vec![Str::lit("ln"), Str::lit("-s"), Str::lit("parse_b.BLOOD"), rt::path::join(&sr, "sub_10/link_file")]));
 assert!(trk_run_proc(&vec![Str::lit("ln"), Str::lit("-s"), Str::lit("sub_20"), rt::path::join(&sr, "link_dir")]));
 assert!(trk_run_proc(&vec![Str::lit("ln"), Str::lit("-s"), Str::lit("missing"), rt::path::join(&sr, "broken_link")]));
-let euid: u32 = match stat_path_raw(&bytes_from_slice(rt::path::join(&sr, "sub_10/parse_a.blood").as_bytes()), false) {
-Some(st) => rt::sys::stat_uid(st),
-None => 0,
+let euid: u32 = match rt::os::lstat(&rt::path::join(&sr, "sub_10/parse_a.blood")) {
+Ok(st) => rt::sys::stat_uid(st),
+Err(_) => 0,
 };
 let scs: Vec<Vec<Str>> = vec![vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-S"), Str::lit("+0b")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-S"), Str::lit("+2b"), Str::lit("-S"), Str::lit("-10b")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-S"), Str::lit("+10b"), Str::lit("-S"), Str::lit("-2b")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-S"), Str::lit("+0b"), Str::lit("-o"), rt::text(&[&euid]), Str::lit("--changed-within"), Str::lit("1h")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-t"), Str::lit("f"), Str::lit("-t"), Str::lit("e")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-o"), rt::text(&[&euid])], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("always"), Str::lit("parse")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-E"), Str::lit("sub_2[01]")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("-g"), Str::lit("**/sub_1*/*.blood")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("-i"), Str::lit("-g"), Str::lit("**/sub_1*/*.BLOOD")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("-g"), Str::lit("**/sub_1*/parse_?.blood")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("-g"), Str::lit("**/a/{b/c,d}")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("-g"), Str::lit("**/a/{**,x}/*.rs")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("-g"), Str::lit("**/a/b\\/c")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("-g"), Str::lit("**/a/[]/b]")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("-g"), Str::lit("**/k/[]/b]")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("-g"), Str::lit("**/k/[!]/b]")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("-g"), Str::lit("**/k/[[:alpha:]/b]")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("sub_1[01]/.*parse")], vec![Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("--path-separator"), Str::lit("|")]];
 for si in 0u64..scs.len() as u64 {
@@ -3501,7 +3516,7 @@ match trk_write(&nx, "f.txt", "") { Ok(v) => v, Err(e) => break 'defer_415 Err(e
 match rt::sys::fs::make_dir_all(&rt::path::join(&emp_par, ".gitignore")) { Ok(v) => v, Err(e) => break 'defer_415 Err(e.into()) };
 let end_421__ = {
 assert!(run_chmod_bfd("444", &nx));
-let bypass_nx: bool = matches!(stat_path_raw(&bytes_from_slice(rt::path::join(&nx, "f.txt").as_bytes()), false), Some(_));
+let bypass_nx: bool = matches!(rt::os::lstat(&rt::path::join(&nx, "f.txt")), Ok(_));
 if !bypass_nx {
 let (re1, oe1, ee1) = cli_test_capture(&vec![Str::lit("-C"), er.clone(), Str::lit("-I"), Str::lit("-j"), Str::lit("1"), Str::lit("-c"), Str::lit("never"), Str::lit("--show-errors"), Str::lit("-t"), Str::lit("f"), Str::lit("-t"), Str::lit("e")]);
 let (re4, oe4, ee4) = cli_test_capture(&vec![Str::lit("-C"), er.clone(), Str::lit("-I"), Str::lit("-j"), Str::lit("4"), Str::lit("-c"), Str::lit("never"), Str::lit("--show-errors"), Str::lit("-t"), Str::lit("f"), Str::lit("-t"), Str::lit("e")]);
@@ -3536,5 +3551,22 @@ end_421__
 let _ = rt::sys::fs::remove_tree(&root);
 end_415__
 }
+});
+}
+
+#[test]
+fn fmt_par_diag_escapes_control_separator_bidi_and_ill_formed_utf_8_path_bytes() {
+rt::testing::check(|| {
+let raw = format_raw_child_path(b"dir/", b"", b"\x1b[31m\n\x7f\xc2\x9b\xe2\x80\xa8\xe2\x80\xae\xff");
+let want = "dir/\\x1b[31m\\n\\x7f\\u{009b}\\u{2028}\\u{202e}\\xff";
+assert_eq!(&*fmt_par_diag(&ParDiag::NoFileId(raw.clone())), &*rt::text(&[&"hfd: ", &want, &": skipping directory under -L because its file identity is unavailable"]));
+assert_eq!(&*fmt_par_diag(&ParDiag::Loop(raw.clone())), &*rt::text(&[&"hfd: File system loop found: ", &want, &" points to an ancestor"]));
+assert_eq!(&*fmt_par_diag(&ParDiag::ReadErr(raw.clone())), &*rt::text(&[&"hfd: ", &want, &" could not be read"]));
+assert_eq!(&*fmt_par_diag(&ParDiag::DepthCap(raw)), &*rt::text(&[&"hfd: ", &want, &": maximum search depth (", &heme_walk::MAX_DEPTH, &") exceeded"]));
+let bad_ff = format_raw_child_path(b"dir/", b"", b"up\xff");
+let lit_fffd = format_raw_child_path(b"dir/", b"", "up\u{fffd}".as_bytes());
+assert!(bad_ff == "dir/up\\xff" && lit_fffd == "dir/up\u{fffd}" && bad_ff != lit_fffd);
+assert_eq!(&*fmt_par_diag(&ParDiag::NoFileId(Str::lit("caf\u{e9}/ok"))), "hfd: caf\u{e9}/ok: skipping directory under -L because its file identity is unavailable");
+Ok(())
 });
 }

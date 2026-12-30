@@ -249,7 +249,11 @@ let end_4__ = 'defer_4: {
 let before = match tty_attrs(fd) { Ok(v) => v, Err(e) => break 'defer_4 Err(e) };
 let flags = match rt::host::os::libc::fcntl(fd, rt::os::F_GETFL, 0) { Ok(v) => v, Err(e) => break 'defer_4 Err(e) };
 let opts = HostOptions { kitty: false, probes: false, mouse: true, inline: 0 };
-let mut h = host_open_fds(fd, fd, opts);
+let mut h = {
+let _layer_5 = rt::sys::env::Empty::provide();
+
+host_open_fds(fd, fd, opts)
+};
 let live = h.is_tty() && (match tty_live(&mut h, master) { Ok(v) => v, Err(Errno { .. }) => false, });
 let rc = Host::close(h);
 assert!(live && rc == 0);
@@ -260,26 +264,38 @@ assert!(tty_flags_eq(match rt::host::os::libc::fcntl(fd, rt::os::F_GETFL, 0) { O
 // A read-only tty passes isatty but rejects the first mode. Roll back raw mode,
 // release the exclusive slot and remove the watch before another open.
 let ro = match rt::host::os::libc::open(&peer, rt::os::O_RDONLY | no_ctty, 0) { Ok(v) => v, Err(e) => break 'defer_4 Err(e) };
-let end_5__ = 'defer_5: {
-let broken = host_open_fds(fd, ro, opts);
+let end_6__ = 'defer_6: {
+let broken = {
+let _layer_7 = rt::sys::env::Empty::provide();
+
+host_open_fds(fd, ro, opts)
+};
 let failed = !broken.is_tty();
 let status = Host::close(broken);
 assert!(failed && status == libc::EBADF);
-let rolled_back = match tty_attrs(fd) { Ok(v) => v, Err(e) => break 'defer_5 Err(e) };
+let rolled_back = match tty_attrs(fd) { Ok(v) => v, Err(e) => break 'defer_6 Err(e) };
 assert!(tty_attrs_eq(before, rolled_back));
-assert!(tty_flags_eq(match rt::host::os::libc::fcntl(fd, rt::os::F_GETFL, 0) { Ok(v) => v, Err(e) => break 'defer_5 Err(e) }, flags));
-let plain = host_open_fds(fd, fd, HostOptions { mouse: false, kitty: false, probes: false, inline: 0 });
+assert!(tty_flags_eq(match rt::host::os::libc::fcntl(fd, rt::os::F_GETFL, 0) { Ok(v) => v, Err(e) => break 'defer_6 Err(e) }, flags));
+let plain = {
+let _layer_8 = rt::sys::env::Empty::provide();
+
+host_open_fds(fd, fd, HostOptions { mouse: false, kitty: false, probes: false, inline: 0 })
+};
 let plain_status = Host::close(plain);
 assert_eq!(plain_status, 0);
-assert!((match tty_expect(master, b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2004h\x1b[?2048h\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?2026l\x1b]8;;\x1b\\\x1b[0m\x1b[?25h\x1b[r\x1b[?1049l") { Ok(v) => v, Err(e) => break 'defer_5 Err(e) }));
-let inline_host = host_open_fds(fd, fd, HostOptions { inline: 1, kitty: false, probes: false, mouse: true });
+assert!((match tty_expect(master, b"\x1b[?1049h\x1b[?25l\x1b[?1004h\x1b[?2004h\x1b[?2048h\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?2026l\x1b]8;;\x1b\\\x1b[0m\x1b[?25h\x1b[r\x1b[?1049l") { Ok(v) => v, Err(e) => break 'defer_6 Err(e) }));
+let inline_host = {
+let _layer_9 = rt::sys::env::Empty::provide();
+
+host_open_fds(fd, fd, HostOptions { inline: 1, kitty: false, probes: false, mouse: true })
+};
 let inline_status = Host::close(inline_host);
 assert_eq!(inline_status, 0);
-assert!((match tty_expect(master, b"\x1b[?25l\x1b[?1004h\x1b[?2004h\x1b[?2048h\r\x1b[J\x1b7\x1b8\x1b[0m\r\n\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?2026l\x1b]8;;\x1b\\\x1b[0m\x1b[?25h") { Ok(v) => v, Err(e) => break 'defer_5 Err(e) }));
+assert!((match tty_expect(master, b"\x1b[?25l\x1b[?1004h\x1b[?2004h\x1b[?2048h\r\x1b[J\x1b7\x1b8\x1b[0m\r\n\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?2026l\x1b]8;;\x1b\\\x1b[0m\x1b[?25h") { Ok(v) => v, Err(e) => break 'defer_6 Err(e) }));
 Ok(())
 };
 tty_test_close(ro);
-end_5__
+end_6__
 };
 tty_test_close(fd);
 end_4__
@@ -300,10 +316,14 @@ Ok(())
 
 pub(crate) fn tty_r4_sigwinch_wait_ex() -> Result<bool, Errno> {
 let (master, peer) = tty_open_pty_master_and_path()?;
-let end_6__ = 'defer_6: {
-let fd = match rt::host::os::libc::open(&peer, rt::os::O_RDWR | tty_o_noctty(), 0) { Ok(v) => v, Err(e) => break 'defer_6 Err(e) };
-let end_7__ = {
-let h = host_open_fds(fd, fd, HostOptions { kitty: false, probes: false, mouse: true, inline: 0 });
+let end_10__ = 'defer_10: {
+let fd = match rt::host::os::libc::open(&peer, rt::os::O_RDWR | tty_o_noctty(), 0) { Ok(v) => v, Err(e) => break 'defer_10 Err(e) };
+let end_11__ = {
+let h = {
+let _layer_12 = rt::sys::env::Empty::provide();
+
+host_open_fds(fd, fd, HostOptions { kitty: false, probes: false, mouse: true, inline: 0 })
+};
 let entered: bool = h.is_tty();
 // Without a user WakeChannel open, SIGWINCH-only wait_ex(-1, -1, 0) must return 0 (not -EBADF).
 let idle0: i32 = rt::os::term_wait_ex(-1, -1, 0);
@@ -320,10 +340,10 @@ let after_close: i32 = rt::os::term_wait_ex(-1, -1, 0);
 Ok(entered && idle0 == 0 && killed && (got_winch & WAIT_RESIZE) != 0 && idle1 == 0 && borrowed_refused && hb_rc == 0 && still_alive == 0 && rc == 0 && after_close == -libc::EBADF)
 };
 tty_test_close(fd);
-end_7__
+end_11__
 };
 tty_test_close(master);
-end_6__
+end_10__
 }
 
 #[test]
@@ -331,7 +351,7 @@ fn r4_blood_term_wait_ex_supports_sigwinch_only_wait_and_borrowed_host_keeps_wat
 rt::testing::check(|| {
 {
 let ok: bool = {
-let _layer_8 = TermExitBridgeLive::provide();
+let _layer_13 = TermExitBridgeLive::provide();
 
 match tty_r4_sigwinch_wait_ex() { Ok(v) => v, Err(Errno { .. }) => false, }
 };
@@ -410,7 +430,7 @@ diff(&mut g, &mut enc, &mut tx);
 tx.clear();
 let mut fds = PipePair { read: -1, write: -1 };
 assert!(matches!(rt::host::sys::proc_sys::pipe(&mut fds), Ok(..)));
-let end_10__ = {
+let end_15__ = {
 assert!(rt::host::os::libc::write(fds.write, b"abc\x1b[<0;12;5M").unwrap_or(0) > 0);
 // Loop one frame through a real pipe. No raw-mode registration belongs to this host.
 let mut h = host_from_fds(fds.read, fds.write);
@@ -430,7 +450,7 @@ Ok(())
 tty_test_close(fds.read);
 tty_test_close(fds.write);
 }
-end_10__
+end_15__
 }
 });
 }
@@ -474,21 +494,21 @@ return Ok(());
 let mut fds = PipePair { read: -1, write: -1 };
 let _ = rt::host::sys::proc_sys::pipe(&mut fds)?;
 let reader = fds.read;
-let end_13__ = 'defer_13: {
+let end_18__ = 'defer_18: {
 // Linux F_SETPIPE_SZ rounds up to a page; on macOS exceed the 64 KiB pipe buffer.
 let total: u64 = if cfg!(target_os = "linux") {
-let cap = match rt::host::os::libc::fcntl(fds.write, 1031, 4096) { Ok(v) => v, Err(e) => break 'defer_13 Err(e.into()) };
+let cap = match rt::host::os::libc::fcntl(fds.write, 1031, 4096) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
 3 * cap as u64 + 1
 } else {
 4 * 65536 + 1
 };
-let _ = match rt::host::os::libc::fcntl(fds.write, rt::os::F_SETFL, rt::os::O_NONBLOCK) { Ok(v) => v, Err(e) => break 'defer_13 Err(e.into()) };
+let _ = match rt::host::os::libc::fcntl(fds.write, rt::os::F_SETFL, rt::os::O_NONBLOCK) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
 let mut bytes = Bytes::with_capacity(total as usize);
 for i in 0..total {
 rt::push_byte(&mut bytes, (i % 251) as u8);
 }
-let ok: bool = rt::tasks::scope(|scope_15__| {
-let drain: rt::tasks::Task<'_, Result<bool, Errno>> = scope_15__.fork(move || -> Result<_, Errno> { tty_check_frames(reader, total) });
+let ok: bool = rt::tasks::scope(|scope_20__| {
+let drain: rt::tasks::Task<'_, Result<bool, Errno>> = scope_20__.fork(move || -> Result<_, Errno> { tty_check_frames(reader, total) });
 let mut h = host_from_fds(-1, fds.write);
 let sent = h.write(&bytes);
 host_disarm(&mut h);
@@ -501,21 +521,21 @@ assert!(ok);
 Ok(())
 };
 tty_test_close(reader);
-end_13__
+end_18__
 }
 });
 }
 
 pub(crate) fn tty_r8_inline_resize_teardown() -> Result<bool, Errno> {
 let (master, peer) = tty_open_pty_master_and_path()?;
-let end_16__ = 'defer_16: {
-let fd = match rt::host::os::libc::open(&peer, rt::os::O_RDWR | tty_o_noctty(), 0) { Ok(v) => v, Err(e) => break 'defer_16 Err(e) };
-let end_17__ = 'defer_17: {
+let end_21__ = 'defer_21: {
+let fd = match rt::host::os::libc::open(&peer, rt::os::O_RDWR | tty_o_noctty(), 0) { Ok(v) => v, Err(e) => break 'defer_21 Err(e) };
+let end_22__ = 'defer_22: {
 // Start at 4 rows with requested inline height 8 -> initial reservation clamps to 4 (CSI 3 B).
 let mut ws = SockValue { bytes: [0u8; 128] };
 ws.bytes[0] = 4;
 ws.bytes[2] = 80; // struct winsize { u16 ws_row=4, ws_col=80, ... } little-endian
-let _ = match rt::host::os::libc::ioctl(fd, tty_tiocswinsz(), &mut ws) { Ok(v) => v, Err(e) => break 'defer_17 Err(e) };
+let _ = match rt::host::os::libc::ioctl(fd, tty_tiocswinsz(), &mut ws) { Ok(v) => v, Err(e) => break 'defer_22 Err(e) };
 // Prepare the resized 8-row inline Screen before opening linear `h` (no fallible calls while `h` is live).
 let look: Look = Look { theme: heme_ui_tokens::Theme::Dark, depth: ColorDepth::Truecolor, undercurl: false, links: false, bce: true, glyphs: Glyphs::Octant, glyph_override: false, explicit_cursor_pos: false, width_method: heme_ui_tokens::WidthMethod::Unicode, block_truecolor: false, force_truecolor: false, force_hyperlink: None, hover: None, ground: Ground { follow: false, rgb: None, tones: [0u32; 5], c256: [0u8; 5] } };
 let mut u = Screen::new(look, 80, 4);
@@ -531,7 +551,11 @@ put_char(&mut u.grid, 0, 0, ch_a, st_0);
 let n_bytes: u64 = u.present(1);
 // A second resize after present() must not prevent show() from raising teardown to the encoded 8 rows.
 let _ = sc_apply_term_size(&mut u, 80, 6);
-let mut h = host_open_fds(fd, fd, HostOptions { inline: 8, kitty: false, probes: false, mouse: true });
+let mut h = {
+let _layer_23 = rt::sys::env::Empty::provide();
+
+host_open_fds(fd, fd, HostOptions { inline: 8, kitty: false, probes: false, mouse: true })
+};
 let init_ok: bool = h.is_tty() && h.inline_rows() == 4;
 let e_init: bool = match tty_expect(master, b"\x1b[?25l\x1b[?1004h\x1b[?2004h\x1b[?2048h\r\x1b[J\n\n\n\x1b[3A\x1b7") {
 Ok(v) => v,
@@ -592,14 +616,14 @@ let clamp_ok: bool = h.set_inline_rows(99) && h.inline_rows() == 8;
 let final_set: bool = h.set_inline_rows(6) && h.inline_rows() == 6;
 let rc: i32 = Host::close(h);
 // Exact LIFO order: cursor shape reset, updated inline off (CSI 5 B), then enter inverses.
-let e_close: bool = match tty_expect(master, b"\x1b[0 q\x1b8\x1b[0m\r\x1b[5B\n\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?2026l\x1b]8;;\x1b\\\x1b[0m\x1b[?25h") { Ok(v) => v, Err(e) => break 'defer_17 Err(e) };
+let e_close: bool = match tty_expect(master, b"\x1b[0 q\x1b8\x1b[0m\r\x1b[5B\n\x1b[?2048l\x1b[?2004l\x1b[?1004l\x1b[?2026l\x1b]8;;\x1b\\\x1b[0m\x1b[?25h") { Ok(v) => v, Err(e) => break 'defer_22 Err(e) };
 Ok(init_ok && e_init && shape_ok && e_shape && io_ok && show_ok && e_frame && grew_ok && shrink_ok && clamp_ok && final_set && rc == 0 && e_close)
 };
 tty_test_close(fd);
-end_17__
+end_22__
 };
 tty_test_close(master);
-end_16__
+end_21__
 }
 
 #[test]

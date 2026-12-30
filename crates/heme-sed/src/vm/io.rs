@@ -83,7 +83,8 @@ st.reader.next_line(&mut st.scratch)
 
 /// Reports whether the current record is the last line of the stream (or of the current file under
 /// `-s`), probing the reader only when the answer is not already known without I/O. Flushes due
-/// output before any read or file open; callers must check `st.broken_pipe` before continuing.
+/// output before any read or file open, and refreshes `st.cur_name` for `F` when probing advances
+/// to a later file (matching GNU sed 4.9); callers must check `st.broken_pipe` before continuing.
 pub(crate) fn vm_is_last_line(st: &mut VmState, out: &mut OutWriter) -> Result<bool, SedError> {
 if let Some(at_end) = line_reader_known_end(&st.reader) {
 return Ok(at_end);
@@ -91,7 +92,20 @@ return Ok(at_end);
 if !vm_flush_if_due(st, out)? {
 return Ok(false);
 }
-line_reader_at_end(&mut st.reader)
+let prev_file: u64 = st.reader.cur_file;
+let at_end: bool = line_reader_at_end(&mut st.reader)?;
+let next_file: u64 = st.reader.cur_file;
+let nfiles: u64 = st.reader.files.len() as u64;
+if next_file != prev_file && nfiles > 0 {
+// Skipping an unreadable trailing file leaves `cur_file == nfiles`; keep that last name.
+let name_idx: u64 = if next_file < nfiles {
+next_file
+} else {
+nfiles - 1
+};
+vm_set_cur_name(st, name_idx);
+}
+Ok(at_end)
 }
 
 pub(crate) fn vm_apply_read_meta(st: &mut VmState, res: LineReadResult) {
@@ -156,8 +170,7 @@ if i >= st.rloaded.len() as u64 || st.rloaded[i as usize] {
 return;
 }
 st.rloaded[i as usize] = true;
-let path = &prog.read_line_files[i as usize];
-let _ok: bool = read_file_bytes(path, &mut st.rbufs[i as usize]);
+let _ok = read_file_bytes(&prog.read_line_files[i as usize], &mut st.rbufs[i as usize]);
 }
 
 /// Writes the next line of an `R` file, verbatim: its separator only when the file had one there.
@@ -194,6 +207,9 @@ let n: u64 = st.append_queue.len() as u64;
 for i in 0..n {
 let item: AppendItem = st.append_queue[i as usize];
 match item {
+AppendItem::Empty => {
+{ let sep = st.sep; vm_emit_sep_if_pending(&mut st.out, sep, &mut st.pending_sep) };
+},
 AppendItem::Text(text_id) => {
 { let sep = st.sep; vm_emit_sep_if_pending(&mut st.out, sep, &mut st.pending_sep) };
 rt::push_bytes(&mut st.out, &prog.texts[text_id.raw as u64 as usize]);
@@ -202,9 +218,8 @@ rt::push_byte(&mut st.out, b'\n');
 },
 AppendItem::ReadFile(path_id) => {
 { let sep = st.sep; vm_emit_sep_if_pending(&mut st.out, sep, &mut st.pending_sep) };
-let path = &prog.read_files[path_id.raw as u64 as usize];
-let mut rbuf: Bytes = Bytes::new();
-let _ok: bool = read_file_bytes(path, &mut rbuf);
+let mut rbuf = Bytes::new();
+let _ok = read_file_bytes(&prog.read_files[path_id.raw as u64 as usize], &mut rbuf);
 rt::push_bytes(&mut st.out, &rbuf);
 },
 AppendItem::ReadLine(rfile_id) => {

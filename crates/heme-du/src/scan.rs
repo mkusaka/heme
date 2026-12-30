@@ -227,7 +227,7 @@ let mut out: Bytes = Bytes::with_capacity((plen + raw_leaf.len() as u64 + 1) as 
 if plen > 0 {
 rt::push_bytes(&mut out, &job.path_cstr[..plen as usize]);
 }
-push_path_sep_if_needed(&mut out);
+push_path_sep_if_needed(&mut out, rt::path::host_flavor());
 rt::push_bytes(&mut out, raw_leaf);
 bytes_to_str_lossy(&out, 0, out.len() as u64)
 }
@@ -240,7 +240,7 @@ b == b'/' || b == b'\\'
 }
 }
 
-pub fn has_trailing_sep_bytes_in(flavor: PathFlavor, raw: &[u8]) -> bool {
+pub fn has_trailing_sep_bytes(raw: &[u8], flavor: PathFlavor) -> bool {
 match flavor {
 PathFlavor::Posix => raw.len() > 1 && raw[raw.len() - 1] == b'/',
 PathFlavor::Windows => {
@@ -261,11 +261,7 @@ raw.len() as u64 > min_end && is_win_sep_mode(verb, raw[raw.len() - 1])
 }
 }
 
-pub fn has_trailing_slash_bytes(raw: &[u8]) -> bool {
-has_trailing_sep_bytes_in(rt::path::host_flavor(), raw)
-}
-
-pub fn clean_root_bytes_in(flavor: PathFlavor, raw: &[u8]) -> Bytes {
+pub fn clean_root_bytes(raw: &[u8], flavor: PathFlavor) -> Bytes {
 let mut end: u64 = raw.len() as u64;
 match flavor {
 PathFlavor::Posix => {
@@ -293,10 +289,6 @@ if end > 0 {
 rt::push_bytes(&mut out, &raw[..end as usize]);
 }
 out
-}
-
-pub fn clean_root_bytes(raw: &[u8]) -> Bytes {
-clean_root_bytes_in(rt::path::host_flavor(), raw)
 }
 
 pub fn is_exact_dev_bytes(raw: &[u8]) -> bool {
@@ -444,7 +436,7 @@ lstat_via_parent_bytes_follow(raw_path, false)
 /// earlier operand without opening or scanning it twice. With `-L` or `-H` the stat follows a
 /// symlink operand, so `bdu -H link real` sees the shared target directory inode.
 pub fn probe_root_ident(raw: &[u8], follow: bool) -> (u64, u64, EntryKind) {
-let clean: Bytes = clean_root_bytes(raw);
+let clean: Bytes = clean_root_bytes(raw, rt::path::host_flavor());
 match lstat_via_parent_bytes_follow(&clean, follow) {
 Ok(st) => (rt::sys::stat_dev(st), rt::sys::stat_ino(st), mode_to_kind(rt::sys::stat_mode(st))),
 Err(_) => (0, 0, EntryKind::Other),
@@ -640,9 +632,9 @@ sink.emit_line(msg, fired_ns);
 }
 
 pub fn probe_root_bytes_with_hook<H: OpenHook>(raw_root: &[u8], opts: &ScanOpts, want_mtime: bool, hook: &H) -> RootProbe {
-let has_trail: bool = has_trailing_slash_bytes(raw_root);
+let has_trail: bool = has_trailing_sep_bytes(raw_root, rt::path::host_flavor());
 let follow_root: bool = has_trail || opts.deref || opts.deref_args;
-let clean_raw: Bytes = clean_root_bytes(raw_root);
+let clean_raw: Bytes = clean_root_bytes(raw_root, rt::path::host_flavor());
 let clean: Str = bytes_to_str_lossy(&clean_raw, 0, clean_raw.len() as u64);
 let kern_dev: Option<u64> = if opts.exclude_kernfs {
 probe_dev_fs_dev()

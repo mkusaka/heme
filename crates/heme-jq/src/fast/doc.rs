@@ -1191,18 +1191,12 @@ pub(crate) fn fast_recurse_kind_at(
     let mut hi: u64 = 0;
     let mut depth: u64 = 0;
     let mut i: u64 = at;
-    let mut visited: u64 = 0;
     let mut mode: IdMode = IdMode::Value;
     let mut emitted: bool = false;
     let mut last_truthy: bool = true;
     loop {
         match mode {
             IdMode::Value => {
-                if visited >= MAX_LOOP_STEPS {
-                    out.truncate(saved as usize);
-                    return StepOutcome::Fallback;
-                }
-                visited = visited.wrapping_add(1);
                 i = skip_ws_fast(data, i);
                 if i >= n {
                     out.truncate(saved as usize);

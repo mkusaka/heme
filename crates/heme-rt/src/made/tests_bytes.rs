@@ -3039,6 +3039,24 @@ fn bytes_and_vec_u8_support_utf_8_views_into_str_transfers_and_into_str_lossy() 
             &*rt::bytes::bytes_::into_str_lossy(l3),
             "a\u{fffd}\u{fffd}b\u{fffd}"
         );
+        use rt::vec_::into_str_lossy;
+        assert_eq!(into_str_lossy(Vec::new()), "");
+        assert_eq!(into_str_lossy(Vec::with_capacity(64)), "");
+        assert_eq!(into_str_lossy(b"hello".to_vec()), "hello");
+        let vl2 = "caf\u{e9} \u{1f33f}";
+        assert_eq!(into_str_lossy(vl2.as_bytes().to_vec()), vl2);
+        let mut vl_heap = Vec::with_capacity(64);
+        let want_heap = "01234567890123456789caf\u{e9} \u{1f33f}!";
+        vl_heap.extend_from_slice(want_heap.as_bytes());
+        assert_eq!(into_str_lossy(vl_heap), want_heap);
+        assert_eq!(
+            into_str_lossy(b"a\xff\xc3b\xe2\x82".to_vec()),
+            "a\u{fffd}\u{fffd}b\u{fffd}"
+        );
+        assert_eq!(
+            into_str_lossy(b"\x80ok\xf0\x9f\x98".to_vec()),
+            "\u{fffd}ok\u{fffd}"
+        );
         Ok(())
     });
 }

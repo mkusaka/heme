@@ -691,10 +691,10 @@ continue;
 }
 let clobbers: bool = match ins.kind {
 IrKind::StFld | IrKind::IncFld | IrKind::Getline => true,
-IrKind::StSpec => matches!(SpecialVar::from_u8_tag(ins.dst as u8), Some(SpecialVar::Nf) | Some(SpecialVar::Fs) | Some(SpecialVar::Rs) | Some(SpecialVar::Ofs) | Some(SpecialVar::Convfmt)),
+IrKind::StSpec => spec_write_clobbers_rec(ins.dst),
 IrKind::SubOp => {
 let sm: IrSubMeta = ctx.sub_metas[ins.a as u64 as usize];
-sm.tgt_kind == TGT_FLD_CONST || sm.tgt_kind == TGT_FLD_IREG
+sm.tgt_kind == TGT_FLD_CONST || sm.tgt_kind == TGT_FLD_IREG || (sm.tgt_kind == TGT_SPECIAL && spec_write_clobbers_rec(sm.tgt_slot))
 },
 IrKind::CallFn => {
 let cfi: u64 = FN_USER_BASE as u64 + ins.a as u64;

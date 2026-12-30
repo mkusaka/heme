@@ -29,7 +29,7 @@ j + 3
 } else {
 return None;
 };
-if k >= s.len() as u64 || !(is_ascii_alpha(s.as_bytes()[k as usize]) || s.as_bytes()[k as usize] == b'_') {
+if k >= s.len() as u64 || !(s.as_bytes()[k as usize].is_ascii_alphabetic() || s.as_bytes()[k as usize] == b'_') {
 return None;
 }
 let mut end: u64 = k + 1;
@@ -40,11 +40,6 @@ if end >= s.len() as u64 || s.as_bytes()[end as usize] != b'>' {
 return None;
 }
 Some((end + 1, k, end))
-}
-
-pub(crate) fn parse_ascii_class(s: &str, from: u64) -> Option<(u64, u64, u64)> {
-let (e, lo, hi, _) = parse_ascii_class_ex(s, from, false)?;
-Some((e, lo, hi))
 }
 
 pub(crate) fn parse_ascii_class_ex(s: &str, from: u64, allow_short: bool) -> Option<(u64, u64, u64, bool)> {
@@ -161,10 +156,6 @@ if e2 + 1 != find.len() as u64 || find.as_bytes()[e2 as usize] != 41 || ascii_bi
 return None;
 }
 Some(PivotSpec { l_lo, l_hi, pivot, r_lo, r_hi, n1_lo, n1_hi, n2_lo, n2_hi, needs_ascii: u1 || u2 })
-}
-
-pub(crate) fn parse_pivot_template(raw: &str) -> Option<Vec<CapPart>> {
-parse_pivot_template_named(raw, "", "")
 }
 
 pub(crate) fn parse_pivot_template_named(raw: &str, n1: &str, n2: &str) -> Option<Vec<CapPart>> {
@@ -538,22 +529,13 @@ Some(parts)
 }
 
 pub(crate) fn parse_decimal_key(s: &str) -> Option<u64> {
-if s.is_empty() {
-return None;
-}
-let mut v: u64 = 0;
-for i in 0..s.len() as u64 {
-let b: u8 = s.as_bytes()[i as usize];
-if !is_digit(b) {
-return None;
-}
-let d: u64 = (b - 48) as u64;
-if v > (u64::MAX - d) / 10 {
-return None;
-}
-v = v * 10 + d;
-}
+let mut at: u64 = 0;
+let v = match rt::bytes::parse_u64(s.as_bytes(), 10, &mut at) { Ok(v) => v, Err(_) => return None };
+if at == s.len() as u64 {
 Some(v)
+} else {
+None
+}
 }
 
 /// Validates and compiles a replacement capture template once against `matcher`'s capture groups,
@@ -640,18 +622,6 @@ return Some(rt::owned(&text));
 None
 }
 
-pub(crate) fn ascii_lower_byte(b: u8) -> u8 {
-if b >= b'A' && b <= b'Z' {
-b + 32
-} else {
-b
-}
-}
-
-pub(crate) fn is_ascii_alpha(b: u8) -> bool {
-(b >= b'a' && b <= b'z') || (b >= b'A' && b <= b'Z')
-}
-
 pub(crate) fn is_prefix_free_lit_alt(find: &str, ignore_case: bool) -> bool {
 let mut starts: Vec<u64> = Vec::new();
 let mut ends: Vec<u64> = Vec::new();
@@ -671,7 +641,7 @@ if is_meta(b) {
 return false;
 }
 if ignore_case {
-let lb: u8 = ascii_lower_byte(b);
+let lb: u8 = b.to_ascii_lowercase();
 if b >= 128 || lb == b'k' || lb == b's' {
 return false;
 }
@@ -694,15 +664,12 @@ let mut same: bool = true;
 for k in 0..a_len {
 let ca: u8 = find.as_bytes()[(a_lo + k) as usize];
 let cb: u8 = find.as_bytes()[(b_lo + k) as usize];
-if (if ignore_case {
-ascii_lower_byte(ca)
+let diff = if ignore_case {
+ca.to_ascii_lowercase() != cb.to_ascii_lowercase()
 } else {
-ca
-}) != (if ignore_case {
-ascii_lower_byte(cb)
-} else {
-cb
-}) {
+ca != cb
+};
+if diff {
 same = false;
 break;
 }
@@ -825,7 +792,7 @@ let mut needle_lo: Str = Str::with_capacity(find.len());
 let mut has_ks: bool = false;
 let mut has_nl: bool = false;
 for i in 0..find.len() as u64 {
-let lb: u8 = ascii_lower_byte(find.as_bytes()[i as usize]);
+let lb: u8 = find.as_bytes()[i as usize].to_ascii_lowercase();
 if lb == b'k' || lb == b's' {
 has_ks = true;
 }
@@ -853,11 +820,11 @@ Some(mf)
 } else {
 None
 };
-Ok(Some(Engine::FixedCi { needle_lo, repl: rt::owned(&repl), whole_word: flags.whole_word, has_ks, k1, k2, c1, m1: if is_ascii_alpha(c1) {
+Ok(Some(Engine::FixedCi { needle_lo, repl: rt::owned(&repl), whole_word: flags.whole_word, has_ks, k1, k2, c1, m1: if c1.is_ascii_alphabetic() {
 32
 } else {
 0
-}, c2, m2: if is_ascii_alpha(c2) {
+}, c2, m2: if c2.is_ascii_alphabetic() {
 32
 } else {
 0
@@ -1049,7 +1016,7 @@ let span_local: bool = !has_start_anchor && !has_end_anchor && !info.has_multili
 let meta = StreamMeta { line_safe, strip_nl, can_match_empty, span_local };
 match &simple {
 Some(template) => {
-let choice_pike: Option<heme_regex::Pike> = if info.has_choice && matcher.has_flat_dfa() && !is_prefix_free_lit_alt(find, flags.ignore_case) {
+let choice_pike: Option<heme_regex::Pike> = if info.has_choice && !matcher.uses_pike() && !is_prefix_free_lit_alt(find, flags.ignore_case) {
 let p: heme_regex::Pike = match heme_regex::pike_from_parsed(&parsed) { Ok(v) => v, Err(heme_regex::Refused { from, to, why }) => return Err(SdError::BadRegex { from, to, why }), };
 Some(p)
 } else {

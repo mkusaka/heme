@@ -26,21 +26,18 @@ pub(crate) fn validate_count_utf8_span(d: &[u8], at: u64, step: u64) -> u64 {
             && at <= d.len() as u64
             && step <= (d.len() as u64).wrapping_sub(at)
     );
-    let t_b1h: U8x32 = U8x32::from_array([
+    let t_b1h: U8x32 = U8x32::from_array(rt::bytes::repeat_lut16_to_32([
         0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x80, 0x80, 0x80, 0x80, 0x21, 0x01, 0x15,
-        0x49, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x80, 0x80, 0x80, 0x80, 0x21, 0x01,
-        0x15, 0x49,
-    ]);
-    let t_b1l: U8x32 = U8x32::from_array([
+        0x49,
+    ]));
+    let t_b1l: U8x32 = U8x32::from_array(rt::bytes::repeat_lut16_to_32([
         0xe7, 0xa3, 0x83, 0x83, 0x8b, 0xcb, 0xcb, 0xcb, 0xcb, 0xcb, 0xcb, 0xcb, 0xcb, 0xdb, 0xcb,
-        0xcb, 0xe7, 0xa3, 0x83, 0x83, 0x8b, 0xcb, 0xcb, 0xcb, 0xcb, 0xcb, 0xcb, 0xcb, 0xcb, 0xdb,
-        0xcb, 0xcb,
-    ]);
-    let t_b2h: U8x32 = U8x32::from_array([
+        0xcb,
+    ]));
+    let t_b2h: U8x32 = U8x32::from_array(rt::bytes::repeat_lut16_to_32([
         0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0xe6, 0xae, 0xba, 0xba, 0x01, 0x01, 0x01,
-        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0xe6, 0xae, 0xba, 0xba, 0x01, 0x01,
-        0x01, 0x01,
-    ]);
+        0x01,
+    ]));
     let v_0f: U8x32 = U8x32::splat(0x0f);
     let v_df: U8x32 = U8x32::splat(0xdf);
     let v_ef: U8x32 = U8x32::splat(0xef);
@@ -134,6 +131,21 @@ pub(crate) const UTF8_START_H1: [u8; 32] = rt::bytes::repeat_lut16_to_32([
     0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0xf5, 0xed, 0xeb, 0xeb, 0x01, 0x01, 0x01, 0x01,
 ]);
 
+/// Classifies 32 4-byte windows `(b0, b1, b2, b3)` into the `UTF8_START_*` class bits using `t_l0`.
+#[inline(always)]
+pub(crate) fn utf8_start_class32(t_l0: U8x32, b0: U8x32, b1: U8x32, b2: U8x32, b3: U8x32) -> U8x32 {
+    let t_h0: U8x32 = U8x32::from_array(UTF8_START_H0);
+    let t_h1: U8x32 = U8x32::from_array(UTF8_START_H1);
+    let v_80: U8x32 = U8x32::splat(0x80);
+    let v_40: U8x32 = U8x32::splat(0x40);
+    let v_ff: U8x32 = U8x32::splat(0xff);
+    t_h0.swizzle(b0.shr::<4>())
+        & t_l0.swizzle(b0 & U8x32::splat(0x0f))
+        & t_h1.swizzle(b1.shr::<4>())
+        & (b2 - v_80).lt(v_40).select(v_ff, U8x32::splat(0x61))
+        & (b3 - v_80).lt(v_40).select(v_ff, U8x32::splat(0x67))
+}
+
 /// Branchless paired-`u8x32` character counter for arbitrary valid or invalid/binary UTF-8 spans
 /// (including Linux glibc 5/6-byte minimally encoded sequences). Requires `c.need == 0` on entry;
 /// counts exact complete valid starts directly in byte-lane accumulators without `vpmovmskb`
@@ -154,19 +166,12 @@ pub(crate) fn count_utf8_chars_simd(d: &[u8], start: u64, stop: u64) -> (u64, u6
     }
     let total_span: u64 = req_end.wrapping_sub(start) & !63;
     let is_linux: bool = cfg!(target_os = "linux");
-    let t_h0: U8x32 = U8x32::from_array(UTF8_START_H0);
     let t_l0: U8x32 = U8x32::from_array(if is_linux {
         UTF8_START_L0_LINUX
     } else {
         UTF8_START_L0_RFC
     });
-    let t_h1: U8x32 = U8x32::from_array(UTF8_START_H1);
-    let v_0f: U8x32 = U8x32::splat(0x0f);
     let v_80: U8x32 = U8x32::splat(0x80);
-    let v_40: U8x32 = U8x32::splat(0x40);
-    let v_ff: U8x32 = U8x32::splat(0xff);
-    let v_61: U8x32 = U8x32::splat(0x61);
-    let v_67: U8x32 = U8x32::splat(0x67);
     let v_zero: U8x32 = U8x32::splat(0);
     let v_one: U8x32 = U8x32::splat(1);
     let mut chars: u64 = 0;
@@ -206,17 +211,9 @@ pub(crate) fn count_utf8_chars_simd(d: &[u8], start: u64, stop: u64) -> (u64, u6
                 let b1: U8x32 = U8x32::load(s1, off1 as usize);
                 let b2: U8x32 = U8x32::load(s2, off1 as usize);
                 let b3: U8x32 = U8x32::load(s3, off1 as usize);
-                let ok0: U8x32 = t_h0.swizzle(a0.shr::<4>())
-                    & t_l0.swizzle(a0 & v_0f)
-                    & t_h1.swizzle(a1.shr::<4>())
-                    & (a2 - v_80).lt(v_40).select(v_ff, v_61)
-                    & (a3 - v_80).lt(v_40).select(v_ff, v_67);
+                let ok0: U8x32 = utf8_start_class32(t_l0, a0, a1, a2, a3);
                 inv0 = inv0 + ok0.eq(v_zero).select(v_one, v_zero);
-                let ok1: U8x32 = t_h0.swizzle(b0.shr::<4>())
-                    & t_l0.swizzle(b0 & v_0f)
-                    & t_h1.swizzle(b1.shr::<4>())
-                    & (b2 - v_80).lt(v_40).select(v_ff, v_61)
-                    & (b3 - v_80).lt(v_40).select(v_ff, v_67);
+                let ok1: U8x32 = utf8_start_class32(t_l0, b0, b1, b2, b3);
                 inv1 = inv1 + ok1.eq(v_zero).select(v_one, v_zero);
                 if is_linux && (ok0 | ok1).ge(v_80).any() {
                     let mut rest: u64 = mask64_of(ok0.ge(v_80), ok1.ge(v_80));
@@ -251,16 +248,10 @@ pub(crate) fn count_utf8_chars_simd(d: &[u8], start: u64, stop: u64) -> (u64, u6
         );
         cur = cur.wrapping_add(chunk);
     }
-    let mut out_at: u64 = cur;
-    let skip_lim: u64 = if n.wrapping_sub(out_at) > 5 {
-        out_at.wrapping_add(5)
-    } else {
-        n
-    };
-    while out_at < skip_lim && (d[out_at as usize] & 192) == 128 {
-        out_at = out_at.wrapping_add(1);
-    }
-    (out_at, chars)
+    (
+        cur.wrapping_add(leading_utf8_cont(&d[cur as usize..n as usize])),
+        chars,
+    )
 }
 
 /// Fast path for `-m` (and `-lm`/`-cm`/`-lcm`): pure-ASCII chunks and spans skip ahead with
@@ -284,6 +275,13 @@ pub(crate) fn scan_chars_only(c: &mut Counts, d: &[u8], w: Wants) {
         at = first;
         chars = first;
     }
+    let nw: Wants = Wants {
+        lines: false,
+        words: false,
+        bytes: false,
+        chars: true,
+        max_line: false,
+    };
     while at < n && c.need > 0 {
         let b: u8 = d[at as usize];
         if (b & 192) == 128 && b >= c.lo && b <= c.hi {
@@ -296,10 +294,7 @@ pub(crate) fn scan_chars_only(c: &mut Counts, d: &[u8], w: Wants) {
             }
             at = at.wrapping_add(1);
         } else {
-            c.need = 0;
-            c.cp = 0;
-            c.lo = 128;
-            c.hi = 191;
+            end_pending(c, nw);
             break;
         }
     }
@@ -330,13 +325,6 @@ pub(crate) fn scan_chars_only(c: &mut Counts, d: &[u8], w: Wants) {
         }
     }
     c.chars = sat_add(c.chars, chars);
-    let nw: Wants = Wants {
-        lines: false,
-        words: false,
-        bytes: false,
-        chars: true,
-        max_line: false,
-    };
     while at < n {
         step(c, d[at as usize], nw);
         at = at.wrapping_add(1);
@@ -355,11 +343,10 @@ pub(crate) fn sum_u8x32_lanes(v: U8x32) -> u64 {
 /// ASCII white-space low-nibble lookup (`swizzle(lut, v & 0x0F) == v` iff `v in {9..=13, 32}`).
 #[inline(always)]
 pub(crate) fn ascii_ws_lut() -> U8x32 {
-    U8x32::from_array([
+    U8x32::from_array(rt::bytes::repeat_lut16_to_32([
         0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x00,
-        0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x0a, 0x0b, 0x0c, 0x0d,
-        0x00, 0x00,
-    ])
+        0x00,
+    ]))
 }
 
 /// Counts word starts (0-to-1 transitions) across the low `len` bits of word-byte mask `wm`
@@ -648,6 +635,93 @@ pub(crate) fn pack_wide_space_64(nb0: u32, t0: u32, nb1: u32, t1: u32) -> (u64, 
     (wide, next_carry)
 }
 
+#[inline(always)]
+pub(crate) fn scan_words_utf8_wide_core(
+    d: &[u8],
+    start: u64,
+    limit: u64,
+    prev_word: u64,
+    want_lines: bool,
+) -> (u64, u64, u64, u64) {
+    let n: u64 = d.len() as u64;
+    let end: u64 = if limit > n { n } else { limit };
+    if n < 2 || end > n.wrapping_sub(2) || start >= end || end.wrapping_sub(start) < 64 {
+        return (start, 0, 0, prev_word);
+    }
+    let span: u64 = end.wrapping_sub(start) & !63;
+    let s0 = &d[start as usize..start.wrapping_add(span) as usize];
+    let s1 = &d[start.wrapping_add(1) as usize..start.wrapping_add(span).wrapping_add(1) as usize];
+    let s2 = &d[start.wrapping_add(2) as usize..start.wrapping_add(span).wrapping_add(2) as usize];
+    let ws_lut: U8x32 = ascii_ws_lut();
+    let v_0f: U8x32 = U8x32::splat(0x0f);
+    let v_80: U8x32 = U8x32::splat(0x80);
+    let mut dw: u64 = 0;
+    let mut dl: u64 = 0;
+    let mut lp: u64 = prev_word & 1;
+    let mut carry_ws: u64 = 0;
+    let mut off: u64 = 0;
+    if s0.len() as u64 == span && s1.len() as u64 == span && s2.len() as u64 == span && span >= 64 {
+        let lim: u64 = span.wrapping_sub(64);
+        let v_nl: U8x32 = U8x32::splat(10);
+        let v_zero: U8x32 = U8x32::splat(0);
+        let mut nl_acc: U8x32 = v_zero;
+        let mut nl_iters: u64 = 0;
+        while off <= lim {
+            let w5_: &[_; 64] = rt::window(s0, off);
+            let v0: U8x32 = U8x32::load(w5_, 0);
+            let v1: U8x32 = U8x32::load(w5_, 32);
+            let has_hi: u32 = (v0 | v1).ge(v_80).bitmask();
+            if has_hi == 0 && carry_ws == 0 {
+                break;
+            }
+            if want_lines {
+                nl_acc = nl_acc + v0.eq(v_nl).select_u8(1, 0) + v1.eq(v_nl).select_u8(1, 0);
+            }
+            let v0_lo: U8x32 = v0 & v_0f;
+            let v1_lo: U8x32 = v1 & v_0f;
+            let white: u64 =
+                mask64_of(ws_lut.swizzle(v0_lo).eq(v0), ws_lut.swizzle(v1_lo).eq(v1)) | carry_ws;
+            let (nb0, t0): (u32, u32) = wide_space_nibble32(
+                v0,
+                v0_lo,
+                U8x32::load(s1, off as usize),
+                U8x32::load(s2, off as usize),
+            );
+            let (nb1, t1): (u32, u32) = wide_space_nibble32(
+                v1,
+                v1_lo,
+                U8x32::load(s1, off.wrapping_add(32) as usize),
+                U8x32::load(s2, off.wrapping_add(32) as usize),
+            );
+            let (wide, nc): (u64, u64) = pack_wide_space_64(nb0, t0, nb1, t1);
+            carry_ws = nc;
+            let (step_w, next_word): (u64, u64) = count_word_starts(!(white | wide), 64, lp);
+            dw = dw.wrapping_add(step_w);
+            lp = next_word;
+            off = off.wrapping_add(64);
+            if want_lines {
+                nl_iters = nl_iters.wrapping_add(1);
+                if nl_iters == 127 {
+                    dl = dl.wrapping_add(sum_u8x32_lanes(nl_acc));
+                    nl_acc = v_zero;
+                    nl_iters = 0;
+                }
+            }
+        }
+        if want_lines && nl_iters != 0 {
+            dl = dl.wrapping_add(sum_u8x32_lanes(nl_acc));
+        }
+    }
+    let mut out_at: u64 = start.wrapping_add(off);
+    if carry_ws != 0 {
+        let skip: u64 = if carry_ws == 3 { 2 } else { 1 };
+        if n.wrapping_sub(out_at) >= skip {
+            out_at = out_at.wrapping_add(skip);
+        }
+    }
+    (out_at, dw, dl, lp)
+}
+
 /// Non-ASCII 64-byte span loop for `scan_words_utf8`. Processes `d[start..limit]` (requiring
 /// `limit + 2 <= d.len()` for 2-byte lookahead) until an all-ASCII 64-byte block with no carried
 /// whitespace or the end of `limit`. Accumulates deltas from zero and adds them into `words` (and
@@ -662,119 +736,16 @@ pub(crate) fn scan_words_utf8_wide(
     lines: &mut u64,
     prev_word: &mut u64,
 ) -> u64 {
-    let n: u64 = d.len() as u64;
-    let end: u64 = if limit > n { n } else { limit };
-    if n < 2 || end > n.wrapping_sub(2) || start >= end || end.wrapping_sub(start) < 64 {
-        return start;
-    }
-    let span: u64 = end.wrapping_sub(start) & !63;
-    let s0 = &d[start as usize..start.wrapping_add(span) as usize];
-    let s1 = &d[start.wrapping_add(1) as usize..start.wrapping_add(span).wrapping_add(1) as usize];
-    let s2 = &d[start.wrapping_add(2) as usize..start.wrapping_add(span).wrapping_add(2) as usize];
-    let ws_lut: U8x32 = ascii_ws_lut();
-    let v_0f: U8x32 = U8x32::splat(0x0f);
-    let v_80: U8x32 = U8x32::splat(0x80);
-    let mut dw: u64 = 0;
-    let mut dl: u64 = 0;
-    let mut lp: u64 = *prev_word & 1;
-    let mut carry_ws: u64 = 0;
-    let mut off: u64 = 0;
-    if s0.len() as u64 == span && s1.len() as u64 == span && s2.len() as u64 == span && span >= 64 {
-        let lim: u64 = span.wrapping_sub(64);
-        if want_lines {
-            let v_nl: U8x32 = U8x32::splat(10);
-            let v_zero: U8x32 = U8x32::splat(0);
-            let mut nl_acc: U8x32 = v_zero;
-            let mut nl_iters: u64 = 0;
-            while off <= lim {
-                let w5_: &[_; 64] = rt::window(s0, off);
-                let v0: U8x32 = U8x32::load(w5_, 0);
-                let v1: U8x32 = U8x32::load(w5_, 32);
-                let has_hi: u32 = (v0 | v1).ge(v_80).bitmask();
-                if has_hi == 0 && carry_ws == 0 {
-                    break;
-                }
-                nl_acc = nl_acc + v0.eq(v_nl).select_u8(1, 0) + v1.eq(v_nl).select_u8(1, 0);
-                let v0_lo: U8x32 = v0 & v_0f;
-                let v1_lo: U8x32 = v1 & v_0f;
-                let white: u64 =
-                    mask64_of(ws_lut.swizzle(v0_lo).eq(v0), ws_lut.swizzle(v1_lo).eq(v1))
-                        | carry_ws;
-                let (nb0, t0): (u32, u32) = wide_space_nibble32(
-                    v0,
-                    v0_lo,
-                    U8x32::load(s1, off as usize),
-                    U8x32::load(s2, off as usize),
-                );
-                let (nb1, t1): (u32, u32) = wide_space_nibble32(
-                    v1,
-                    v1_lo,
-                    U8x32::load(s1, off.wrapping_add(32) as usize),
-                    U8x32::load(s2, off.wrapping_add(32) as usize),
-                );
-                let (wide, nc): (u64, u64) = pack_wide_space_64(nb0, t0, nb1, t1);
-                carry_ws = nc;
-                let (step_w, next_word): (u64, u64) = count_word_starts(!(white | wide), 64, lp);
-                dw = dw.wrapping_add(step_w);
-                lp = next_word;
-                off = off.wrapping_add(64);
-                nl_iters = nl_iters.wrapping_add(1);
-                if nl_iters == 127 {
-                    dl = dl.wrapping_add(sum_u8x32_lanes(nl_acc));
-                    nl_acc = v_zero;
-                    nl_iters = 0;
-                }
-            }
-            if nl_iters != 0 {
-                dl = dl.wrapping_add(sum_u8x32_lanes(nl_acc));
-            }
-        } else {
-            while off <= lim {
-                let w6_: &[_; 64] = rt::window(s0, off);
-                let v0: U8x32 = U8x32::load(w6_, 0);
-                let v1: U8x32 = U8x32::load(w6_, 32);
-                let has_hi: u32 = (v0 | v1).ge(v_80).bitmask();
-                if has_hi == 0 && carry_ws == 0 {
-                    break;
-                }
-                let v0_lo: U8x32 = v0 & v_0f;
-                let v1_lo: U8x32 = v1 & v_0f;
-                let white: u64 =
-                    mask64_of(ws_lut.swizzle(v0_lo).eq(v0), ws_lut.swizzle(v1_lo).eq(v1))
-                        | carry_ws;
-                let (nb0, t0): (u32, u32) = wide_space_nibble32(
-                    v0,
-                    v0_lo,
-                    U8x32::load(s1, off as usize),
-                    U8x32::load(s2, off as usize),
-                );
-                let (nb1, t1): (u32, u32) = wide_space_nibble32(
-                    v1,
-                    v1_lo,
-                    U8x32::load(s1, off.wrapping_add(32) as usize),
-                    U8x32::load(s2, off.wrapping_add(32) as usize),
-                );
-                let (wide, nc): (u64, u64) = pack_wide_space_64(nb0, t0, nb1, t1);
-                carry_ws = nc;
-                let (step_w, next_word): (u64, u64) = count_word_starts(!(white | wide), 64, lp);
-                dw = dw.wrapping_add(step_w);
-                lp = next_word;
-                off = off.wrapping_add(64);
-            }
-        }
-    }
+    let (out_at, dw, dl, lp): (u64, u64, u64, u64) = if want_lines {
+        scan_words_utf8_wide_core(d, start, limit, *prev_word, true)
+    } else {
+        scan_words_utf8_wide_core(d, start, limit, *prev_word, false)
+    };
     *words = sat_add(*words, dw);
     if want_lines {
         *lines = sat_add(*lines, dl);
     }
     *prev_word = lp;
-    let mut out_at: u64 = start.wrapping_add(off);
-    if carry_ws != 0 {
-        let skip: u64 = if carry_ws == 3 { 2 } else { 1 };
-        if n.wrapping_sub(out_at) >= skip {
-            out_at = out_at.wrapping_add(skip);
-        }
-    }
     out_at
 }
 

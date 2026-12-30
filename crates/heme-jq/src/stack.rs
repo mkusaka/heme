@@ -29,9 +29,9 @@ pub(crate) const STACK_RESERVE_BYTES: u64 = 1_048_576;
 /// parameter's body — so this is also ~2048 calls of `def f(n)` or 4096 of `def f($n)`.
 pub(crate) const MAX_CALL_DEPTH: u64 = 4096;
 
-/// Maximum nesting depth of an in-memory JSON value or stream event path. Stays well below the
-/// ~240,000 frames where generated `Value` clone/drop glue would exhaust an 8 MiB stack,
-/// while supporting deep programmatic documents (12,000..65,536 levels) iteratively.
+/// Maximum nesting depth of an in-memory JSON value or stream event path, supporting deep
+/// programmatic documents (12,000..65,536 levels) iteratively. Generated drop glue for cyclic
+/// `buf<Value>` already drains iteratively in O(1) native stack via `@__blood_schedule_drop`.
 pub(crate) const MAX_TREE_DEPTH: u64 = 65_536;
 
 /// Recursion threshold where value walkers switch from zero-allocation stack recursion to an

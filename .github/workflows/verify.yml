@@ -63,7 +63,9 @@ jobs:
       - if: matrix.blood
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .blood/bin
+          path: |
+            .blood/bin
+            .blood/.heme-pin
           key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('conformance/upstream.toml', 'scripts/build-blood.sh') }}-
       - if: matrix.blood
         run: scripts/build-blood.sh .blood

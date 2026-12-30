@@ -600,28 +600,14 @@ pub(crate) fn mark_changes_anchored(
         a1 = a1.wrapping_sub(1);
         b1 = b1.wrapping_sub(1);
     }
-    if a0 == a1 {
-        for j in b0..b1 {
-            b[j as usize] = 0;
-        }
-        return;
-    }
-    if b0 == b1 {
-        for i in a0..a1 {
-            a[i as usize] = 0;
-        }
+    if a0 == a1 || b0 == b1 {
+        push_or_zero_gap(a, b, a0, a1, b0, b1, mode, &mut search.todo);
         return;
     }
     let n_classes = classes.len() as u64;
+    let mut anchored = false;
     if a1.wrapping_sub(a0).wrapping_add(b1.wrapping_sub(b0)) >= PATIENCE_MIN_SUM && n_classes > 0 {
-        if (search.pos_a.len() as u64) <= n_classes {
-            search.pos_a = vec![0; n_classes.wrapping_add(1) as usize];
-        } else {
-            let clr = &mut search.pos_a[..n_classes.wrapping_add(1) as usize];
-            for item in clr.iter_mut() {
-                *item = 0;
-            }
-        }
+        reset_zero(&mut search.pos_a, n_classes.wrapping_add(1), 0);
         for i in a0..a1 {
             let id = a[i as usize] as u64;
             let c = classes[id.wrapping_sub(1) as usize];
@@ -702,16 +688,10 @@ pub(crate) fn mark_changes_anchored(
             if pa < a1 || pb < b1 {
                 push_or_zero_gap(a, b, pa, a1, pb, b1, mode, &mut search.todo);
             }
-        } else {
-            search.todo.push(BoxRange {
-                a0,
-                a1,
-                b0,
-                b1,
-                mode,
-            });
+            anchored = true;
         }
-    } else {
+    }
+    if !anchored {
         search.todo.push(BoxRange {
             a0,
             a1,

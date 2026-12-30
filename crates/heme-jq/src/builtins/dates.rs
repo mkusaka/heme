@@ -1,490 +1,6 @@
 //! `apps/bjq/builtins/dates.blood`.
 use crate::*;
 
-/// One parse in flight: C `struct tm` plus glibc's `__strptime_state` bits. `wday`/`yday`
-/// start at 8/367, the sentinels jq sets before calling `strptime`; every field is plain data.
-#[derive(Debug)]
-pub(crate) struct StrtimeState {
-    pub(crate) year: i64,
-    pub(crate) mon: i64,
-    pub(crate) mday: i64,
-    pub(crate) hour: i64,
-    pub(crate) minute: i64,
-    pub(crate) sec: i64,
-    pub(crate) wday: i64,
-    pub(crate) yday: i64,
-    pub(crate) have_i: bool,
-    pub(crate) have_wday: bool,
-    pub(crate) have_yday: bool,
-    pub(crate) have_mon: bool,
-    pub(crate) have_mday: bool,
-    pub(crate) have_uweek: bool,
-    pub(crate) have_wweek: bool,
-    pub(crate) is_pm: bool,
-    pub(crate) want_century: bool,
-    pub(crate) want_xday: bool,
-    pub(crate) decided_raw: bool,
-    pub(crate) century: i64,
-    pub(crate) week_no: i64,
-}
-
-pub(crate) fn strptime_new() -> StrtimeState {
-    StrtimeState {
-        year: 0,
-        mon: 0,
-        mday: 0,
-        hour: 0,
-        minute: 0,
-        sec: 0,
-        wday: 8,
-        yday: 367,
-        have_i: false,
-        have_wday: false,
-        have_yday: false,
-        have_mon: false,
-        have_mday: false,
-        have_uweek: false,
-        have_wweek: false,
-        is_pm: false,
-        want_century: false,
-        want_xday: false,
-        decided_raw: false,
-        century: -1,
-        week_no: 0,
-    }
-}
-
-/// C's `isspace` in the C locale: space, tab, newline, vertical tab, form feed, carriage return.
-pub(crate) fn strptime_space(c: u8) -> bool {
-    c == b' ' || (c >= b'\t' && c <= b'\r')
-}
-
-pub(crate) fn strptime_digit(c: u8) -> bool {
-    c >= b'0' && c <= b'9'
-}
-
-pub(crate) fn strptime_lower(c: u8) -> u8 {
-    if c >= b'A' && c <= b'Z' { c + 32 } else { c }
-}
-
-/// `match_string` from glibc's strptime: a case-insensitive prefix match that consumes the
-/// needle, returning the position just past it.
-pub(crate) fn strptime_match_ci(s: &str, at: u64, needle: &str) -> Option<u64> {
-    if at + needle.len() as u64 > s.len() as u64 {
-        return None;
-    }
-    let mut k: u64 = 0;
-    while k < needle.len() as u64 {
-        if strptime_lower(s.as_bytes()[(at + k) as usize])
-            != strptime_lower(needle.as_bytes()[k as usize])
-        {
-            return None;
-        }
-        k = k + 1;
-    }
-    Some(at + needle.len() as u64)
-}
-
-pub(crate) fn strptime_name(
-    s: &str,
-    rp: &mut u64,
-    long_names: &[Str],
-    short_names: &[Str],
-) -> Option<u64> {
-    let mut best_end: u64 = 0;
-    let mut best_idx: u64 = 0;
-    let mut found: bool = false;
-    for i in 0..long_names.len() as u64 {
-        if let Some(e) = strptime_match_ci(s, *rp, &long_names[i as usize])
-            && e > best_end
-        {
-            best_end = e;
-            best_idx = i;
-            found = true;
-        }
-        if let Some(e) = strptime_match_ci(s, *rp, &short_names[i as usize])
-            && e > best_end
-        {
-            best_end = e;
-            best_idx = i;
-            found = true;
-        }
-    }
-    if !found {
-        return None;
-    }
-    *rp = best_end;
-    Some(best_idx)
-}
-
-/// glibc's `get_number`: skip whitespace, require a digit, then read at most `width` digits,
-/// stopping before a digit would push the value past `to`; reject values outside `from..to`.
-/// Advances `rp` only on success.
-pub(crate) fn strptime_number(
-    s: &str,
-    rp: &mut u64,
-    from: i64,
-    to: i64,
-    width: u64,
-) -> Option<i64> {
-    let mut cur: u64 = *rp;
-    while cur < s.len() as u64 && strptime_space(s.as_bytes()[cur as usize]) {
-        cur += 1;
-    }
-    if cur >= s.len() as u64 || !strptime_digit(s.as_bytes()[cur as usize]) {
-        return None;
-    }
-    let mut val: i64 = 0;
-    let mut left: u64 = width;
-    while true {
-        val = val * 10 + (s.as_bytes()[cur as usize] - 48) as i64;
-        cur += 1;
-        left -= 1;
-        if left == 0
-            || val * 10 > to
-            || cur >= s.len() as u64
-            || !strptime_digit(s.as_bytes()[cur as usize])
-        {
-            break;
-        }
-    }
-    if val < from || val > to {
-        return None;
-    }
-    *rp = cur;
-    Some(val)
-}
-
-pub(crate) const STRPTIME_MON_YDAY: [i64; 13] =
-    [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365];
-
-pub(crate) const STRPTIME_MON_YDAY_LEAP: [i64; 13] =
-    [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366];
-
-pub(crate) fn strptime_leap(y: i64) -> bool {
-    y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
-}
-
-/// `__mon_yday[leap][mon]`. Month 12 is the whole-year total; index -1 (a negative day of year
-/// from a week number) is 0, the value glibc's patched loop reads there.
-pub(crate) fn strptime_mon_yday(leap: bool, mon: i64) -> i64 {
-    if mon < 0 {
-        return 0;
-    }
-    if mon > 12 {
-        return 0;
-    }
-    if leap {
-        STRPTIME_MON_YDAY_LEAP[mon as u64 as usize]
-    } else {
-        STRPTIME_MON_YDAY[mon as u64 as usize]
-    }
-}
-
-/// glibc's `day_of_the_week`, including its truncating divisions and its treatment of January
-/// and February as months 13 and 14 of the previous year.
-pub(crate) fn strptime_day_of_week(year: i64, mon: i64, mday: i64) -> i64 {
-    let corr_year: i64 = 1900 + year - (if mon < 2 { 1 } else { 0 });
-    let q4: i64 = corr_year / 4;
-    let q25: i64 = q4 / 25;
-    let r25: i64 = q4 % 25;
-    let neg25: i64 = if r25 < 0 { 1 } else { 0 };
-    let raw: i64 = -473 + 365 * (year - 70) + q4 - q25
-        + neg25
-        + q25 / 4
-        + strptime_mon_yday(false, mon)
-        + mday
-        - 1;
-    let r: i64 = raw % 7;
-    if r < 0 { r + 7 } else { r }
-}
-
-/// One recursive format (`%F`, `%c`, ...): parse `fmt` at `rp` into `st`, advancing `rp` on
-/// success. Recursion shares the state exactly as glibc's `recursive` macro does; only the
-/// outermost call finalizes.
-pub(crate) fn strptime_recursive(s: &str, rp: &mut u64, fmt: &str, st: &mut StrtimeState) -> bool {
-    match strptime_parse(s, *rp, fmt, st) {
-        Some(next) => {
-            *rp = next;
-            true
-        }
-        None => false,
-    }
-}
-
-pub(crate) fn strptime_skip_ws(s: &str, rp: &mut u64) {
-    while *rp < s.len() as u64 && strptime_space(s.as_bytes()[*rp as usize]) {
-        *rp += 1;
-    }
-}
-
-pub(crate) fn strptime_parse_tz(s: &str, rp: &mut u64) -> bool {
-    let mut zrp: u64 = *rp;
-    strptime_skip_ws(s, &mut zrp);
-    if zrp < s.len() as u64 && s.as_bytes()[zrp as usize] == b'Z' {
-        *rp = zrp + 1;
-        return true;
-    }
-    if zrp >= s.len() as u64 {
-        return false;
-    }
-    let sign: u8 = s.as_bytes()[zrp as usize];
-    if sign != b'+' && sign != b'-' {
-        return false;
-    }
-    zrp += 1;
-    let mut val: i64 = 0;
-    let mut n: u64 = 0;
-    while n < 4 && zrp < s.len() as u64 && strptime_digit(s.as_bytes()[zrp as usize]) {
-        val = val * 10 + (s.as_bytes()[zrp as usize] - 48) as i64;
-        zrp += 1;
-        n += 1;
-        if zrp < s.len() as u64
-            && s.as_bytes()[zrp as usize] == b':'
-            && n == 2
-            && zrp + 1 < s.len() as u64
-            && strptime_digit(s.as_bytes()[(zrp + 1) as usize])
-        {
-            zrp += 1;
-        }
-    }
-    if n != 2 && (n != 4 || val % 100 >= 60) {
-        return false;
-    }
-    *rp = zrp;
-    true
-}
-
-pub(crate) fn strptime_parse_epoch(s: &str, rp: &mut u64, st: &mut StrtimeState) -> bool {
-    if *rp >= s.len() as u64 || !strptime_digit(s.as_bytes()[*rp as usize]) {
-        return false;
-    }
-    let mut secs: i64 = 0;
-    let mut over: bool = false;
-    while *rp < s.len() as u64 && strptime_digit(s.as_bytes()[*rp as usize]) {
-        let d: i64 = (s.as_bytes()[*rp as usize] - 48) as i64;
-        if secs > (9223372036854775807 - d) / 10 {
-            over = true;
-        } else {
-            secs = secs * 10 + d;
-        }
-        *rp += 1;
-    }
-    if over {
-        return false;
-    }
-    let Some(c) = checked_civil(secs) else {
-        return false;
-    };
-    st.year = c.y - 1900;
-    st.mon = c.mo;
-    st.mday = c.d;
-    st.hour = c.hh;
-    st.minute = c.mm;
-    st.sec = c.ss;
-    st.wday = c.wday;
-    st.yday = c.yday;
-    true
-}
-
-/// Apply one plain `strptime` conversion specifier (also shared by `%E`/`%O` modifiers).
-pub(crate) fn strptime_spec(s: &str, rp: &mut u64, st: &mut StrtimeState, code: u8) -> bool {
-    match code {
-        b'%' => {
-            if *rp >= s.len() as u64 || s.as_bytes()[*rp as usize] != b'%' {
-                return false;
-            }
-            *rp += 1;
-        }
-        b'a' | b'A' => {
-            let Some(idx) = strptime_name(
-                s,
-                rp,
-                &WEEKDAYS_LONG.map(Str::from),
-                &WEEKDAYS_SHORT.map(Str::from),
-            ) else {
-                return false;
-            };
-            st.wday = idx as i64;
-            st.have_wday = true;
-        }
-        b'b' | b'B' | b'h' => {
-            let Some(idx) = strptime_name(
-                s,
-                rp,
-                &MONTHS_LONG.map(Str::from),
-                &MONTHS_SHORT.map(Str::from),
-            ) else {
-                return false;
-            };
-            st.mon = idx as i64;
-            st.have_mon = true;
-            st.want_xday = true;
-        }
-        b'c' => {
-            if !strptime_recursive(s, rp, "%a %b %e %H:%M:%S %Y", st) {
-                return false;
-            }
-            st.want_xday = true;
-        }
-        b'C' => {
-            let Some(v) = strptime_number(s, rp, 0, 99, 2) else {
-                return false;
-            };
-            st.century = v;
-            st.want_xday = true;
-        }
-        b'd' | b'e' => {
-            let Some(v) = strptime_number(s, rp, 1, 31, 2) else {
-                return false;
-            };
-            st.mday = v;
-            st.have_mday = true;
-            st.want_xday = true;
-        }
-        b'F' => {
-            if !strptime_recursive(s, rp, "%Y-%m-%d", st) {
-                return false;
-            }
-            st.want_xday = true;
-        }
-        b'x' | b'D' => {
-            if !strptime_recursive(s, rp, "%m/%d/%y", st) {
-                return false;
-            }
-            st.want_xday = true;
-        }
-        b'k' | b'H' => {
-            let Some(v) = strptime_number(s, rp, 0, 23, 2) else {
-                return false;
-            };
-            st.hour = v;
-            st.have_i = false;
-        }
-        b'l' | b'I' => {
-            let Some(v) = strptime_number(s, rp, 1, 12, 2) else {
-                return false;
-            };
-            st.hour = v % 12;
-            st.have_i = true;
-        }
-        b'j' => {
-            let Some(v) = strptime_number(s, rp, 1, 366, 3) else {
-                return false;
-            };
-            st.yday = v - 1;
-            st.have_yday = true;
-        }
-        b'm' => {
-            let Some(v) = strptime_number(s, rp, 1, 12, 2) else {
-                return false;
-            };
-            st.mon = v - 1;
-            st.have_mon = true;
-            st.want_xday = true;
-        }
-        b'M' => {
-            let Some(v) = strptime_number(s, rp, 0, 59, 2) else {
-                return false;
-            };
-            st.minute = v;
-        }
-        b'n' | b't' => strptime_skip_ws(s, rp),
-        b'p' => {
-            if let Some(next) = strptime_match_ci(s, *rp, "AM") {
-                st.is_pm = false;
-                *rp = next;
-            } else if let Some(next) = strptime_match_ci(s, *rp, "PM") {
-                st.is_pm = true;
-                *rp = next;
-            } else {
-                return false;
-            }
-        }
-        b'r' => return strptime_recursive(s, rp, "%I:%M:%S %p", st),
-        b'R' => return strptime_recursive(s, rp, "%H:%M", st),
-        b's' => return strptime_parse_epoch(s, rp, st),
-        b'S' => {
-            let Some(v) = strptime_number(s, rp, 0, 61, 2) else {
-                return false;
-            };
-            st.sec = v;
-        }
-        b'T' | b'X' => return strptime_recursive(s, rp, "%H:%M:%S", st),
-        b'u' => {
-            let Some(v) = strptime_number(s, rp, 1, 7, 1) else {
-                return false;
-            };
-            st.wday = v % 7;
-            st.have_wday = true;
-        }
-        b'g' => {
-            let Some(_) = strptime_number(s, rp, 0, 99, 2) else {
-                return false;
-            };
-        }
-        b'G' => {
-            if *rp >= s.len() as u64 || !strptime_digit(s.as_bytes()[*rp as usize]) {
-                return false;
-            }
-            while *rp < s.len() as u64 && strptime_digit(s.as_bytes()[*rp as usize]) {
-                *rp += 1;
-            }
-        }
-        b'U' => {
-            let Some(v) = strptime_number(s, rp, 0, 53, 2) else {
-                return false;
-            };
-            st.week_no = v;
-            st.have_uweek = true;
-        }
-        b'W' => {
-            let Some(v) = strptime_number(s, rp, 0, 53, 2) else {
-                return false;
-            };
-            st.week_no = v;
-            st.have_wweek = true;
-        }
-        b'V' => {
-            let Some(_) = strptime_number(s, rp, 0, 53, 2) else {
-                return false;
-            };
-        }
-        b'w' => {
-            let Some(v) = strptime_number(s, rp, 0, 6, 1) else {
-                return false;
-            };
-            st.wday = v;
-            st.have_wday = true;
-        }
-        b'y' => {
-            let Some(v) = strptime_number(s, rp, 0, 99, 2) else {
-                return false;
-            };
-            st.year = if v >= 69 { v } else { v + 100 };
-            st.want_century = true;
-            st.want_xday = true;
-        }
-        b'Y' => {
-            let Some(v) = strptime_number(s, rp, 0, 9999, 4) else {
-                return false;
-            };
-            st.year = v - 1900;
-            st.want_century = false;
-            st.want_xday = true;
-        }
-        b'Z' => {
-            strptime_skip_ws(s, rp);
-            while *rp < s.len() as u64 && !strptime_space(s.as_bytes()[*rp as usize]) {
-                *rp += 1;
-            }
-        }
-        b'z' => return strptime_parse_tz(s, rp),
-        _ => return false,
-    }
-    true
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum TimePad {
     Default,
@@ -531,7 +47,7 @@ pub(crate) fn time_flags(fmt: &str, at: &mut u64) -> TimeFlags {
         *at += 1;
     }
     let start = *at;
-    while *at < fmt.len() as u64 && strptime_digit(fmt.as_bytes()[*at as usize]) {
+    while *at < fmt.len() as u64 && fmt.as_bytes()[*at as usize].is_ascii_digit() {
         *at += 1;
     }
     if *at > start {
@@ -540,172 +56,580 @@ pub(crate) fn time_flags(fmt: &str, at: &mut u64) -> TimeFlags {
     flags
 }
 
-/// Walk `fmt` against `s` starting at `rp`, returning the position parsing stopped at or `None`
-/// on the first mismatch. No finalization happens here.
-pub(crate) fn strptime_parse(s: &str, start: u64, fmt: &str, st: &mut StrtimeState) -> Option<u64> {
-    let mut rp: u64 = start;
-    let mut at: u64 = 0;
-    while at < fmt.len() as u64 {
-        let f: u8 = fmt.as_bytes()[at as usize];
-        if strptime_space(f) {
-            strptime_skip_ws(s, &mut rp);
-            at += 1;
-            continue;
-        }
-        if f != b'%' {
-            if rp >= s.len() as u64 || s.as_bytes()[rp as usize] != f {
-                return None;
-            }
-            rp += 1;
-            at += 1;
-            continue;
-        }
-        at += 1;
-        let _ = time_flags(fmt, &mut at);
-        if at >= fmt.len() as u64 {
-            return None;
-        }
-        let code: u8 = fmt.as_bytes()[at as usize];
-        at += 1;
-        if code == b'E' {
-            if at >= fmt.len() as u64 {
-                return None;
-            }
-            let sub: u8 = fmt.as_bytes()[at as usize];
-            at += 1;
-            match sub {
-                b'c' => {
-                    if !strptime_spec(s, &mut rp, st, b'c') {
-                        return None;
-                    }
-                }
-                b'C' | b'Y' => {
-                    st.decided_raw = true;
-                    if !strptime_spec(s, &mut rp, st, sub) {
-                        return None;
-                    }
-                }
-                b'y' => {
-                    if !st.decided_raw {
-                        let Some(_) = strptime_number(s, &mut rp, 0, 9999, 4) else {
-                            return None;
-                        };
-                        st.decided_raw = true;
-                    }
-                    if !strptime_spec(s, &mut rp, st, b'y') {
-                        return None;
-                    }
-                }
-                b'x' => {
-                    if !strptime_recursive(s, &mut rp, "%m/%d/%y", st) {
-                        return None;
-                    }
-                }
-                b'X' => {
-                    if !strptime_recursive(s, &mut rp, "%H:%M:%S", st) {
-                        return None;
-                    }
-                }
-                _ => return None,
-            }
-        } else if code == b'O' {
-            if at >= fmt.len() as u64 {
-                return None;
-            }
-            let sub: u8 = fmt.as_bytes()[at as usize];
-            at += 1;
-            match sub {
-                b'b' | b'B' | b'h' | b'd' | b'e' | b'H' | b'I' | b'm' | b'M' | b'S' | b'U'
-                | b'W' | b'V' | b'w' => {
-                    if !strptime_spec(s, &mut rp, st, sub) {
-                        return None;
-                    }
-                }
-                b'y' => {
-                    let Some(v) = strptime_number(s, &mut rp, 0, 99, 2) else {
-                        return None;
-                    };
-                    st.year = if v >= 69 { v } else { v + 100 };
-                    st.want_xday = true;
-                }
-                _ => return None,
-            }
-        } else if !strptime_spec(s, &mut rp, st, code) {
-            return None;
-        }
-    }
-    Some(rp)
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum WeekKind {
+    Sunday,
+    Monday,
 }
 
-/// The finalization pass glibc runs once, after recursion unwinds: the 12-hour adjustment, the
-/// century pair, the `%j`/week derivation of month and day, and the recomputed weekday/year day.
-pub(crate) fn strptime_finalize(st: &mut StrtimeState) {
-    if st.have_i && st.is_pm {
-        st.hour = st.hour + 12;
+/// Accumulated broken-down fields and presence bits for one `strptime` call.
+#[derive(Debug)]
+pub(crate) struct ParsedTime {
+    pub(crate) year: i64,
+    pub(crate) mon: i64,
+    pub(crate) mday: i64,
+    pub(crate) hour: i64,
+    pub(crate) min: i64,
+    pub(crate) sec: i64,
+    pub(crate) wday: i64,
+    pub(crate) yday: i64,
+    pub(crate) century: i64,
+    pub(crate) short_year: i64,
+    pub(crate) week: i64,
+    pub(crate) week_kind: Option<WeekKind>,
+    pub(crate) has_date: bool,
+    pub(crate) has_century: bool,
+    pub(crate) has_short_year: bool,
+    pub(crate) has_mon: bool,
+    pub(crate) has_mday: bool,
+    pub(crate) has_wday: bool,
+    pub(crate) has_yday: bool,
+    pub(crate) hour_12: bool,
+    pub(crate) is_pm: bool,
+}
+
+pub(crate) fn skip_c_space(text: &str, pos: &mut u64) {
+    while *pos < text.len() as u64 && rt::bytes::is_space(text.as_bytes()[*pos as usize]) {
+        *pos += 1;
     }
-    if st.century != -1 {
-        if st.want_century {
-            st.year = st.year % 100 + (st.century - 19) * 100;
+}
+
+pub(crate) fn match_ascii_ci(text: &str, pos: u64, lit: &str) -> bool {
+    (lit.len() as u64) <= text.len() as u64 - pos
+        && rt::bytes::eq_ignore_ascii_case(text.as_bytes(), pos, pos + lit.len() as u64, lit)
+}
+
+/// Scans an unsigned decimal integer in `min..=max` of 1..=`max_digits` ASCII digits
+/// after optional leading C-locale whitespace. Stops early before another digit when
+/// multiplying the current value by 10 would already exceed `max`.
+pub(crate) fn scan_uint(
+    text: &str,
+    pos: &mut u64,
+    min: i64,
+    max: i64,
+    max_digits: u64,
+) -> Option<i64> {
+    skip_c_space(text, pos);
+    let mut val: i64 = 0;
+    let mut count: u64 = 0;
+    let step_limit: i64 = max / 10;
+    while count < max_digits && *pos < text.len() as u64 {
+        if count > 0 && val > step_limit {
+            break;
+        }
+        let b = text.as_bytes()[*pos as usize];
+        if !b.is_ascii_digit() {
+            break;
+        }
+        val = val * 10 + (b - b'0') as i64;
+        *pos += 1;
+        count += 1;
+    }
+    if count == 0 || val < min || val > max {
+        return None;
+    }
+    Some(val)
+}
+
+/// Matches the longest ASCII case-insensitive prefix across `long_names` and `short_names`.
+pub(crate) fn scan_name(
+    text: &str,
+    pos: &mut u64,
+    long_names: &[Str],
+    short_names: &[Str],
+) -> Option<i64> {
+    let mut best_idx: i64 = -1;
+    let mut best_len: u64 = 0;
+    for i in 0..long_names.len() as u64 {
+        let full = &long_names[i as usize];
+        if full.len() as u64 > best_len && match_ascii_ci(text, *pos, full) {
+            best_idx = i as i64;
+            best_len = full.len() as u64;
+        }
+        let abbr = &short_names[i as usize];
+        if abbr.len() as u64 > best_len && match_ascii_ci(text, *pos, abbr) {
+            best_idx = i as i64;
+            best_len = abbr.len() as u64;
+        }
+    }
+    if best_idx < 0 {
+        return None;
+    }
+    *pos += best_len;
+    Some(best_idx)
+}
+
+/// Scans one or more unsigned ASCII digits (no leading whitespace or sign) as UTC
+/// seconds since 1970-01-01 and converts via `checked_civil`.
+pub(crate) fn scan_epoch(text: &str, pos: &mut u64) -> Option<CivilTime> {
+    let start = *pos;
+    let mut secs: i64 = 0;
+    while *pos < text.len() as u64 {
+        let b = text.as_bytes()[*pos as usize];
+        if !b.is_ascii_digit() {
+            break;
+        }
+        let d = (b - b'0') as i64;
+        if secs > (CIVIL_SECS_LIMIT - d) / 10 {
+            return None;
+        }
+        secs = secs * 10 + d;
+        *pos += 1;
+    }
+    if *pos == start {
+        return None;
+    }
+    checked_civil(secs)
+}
+
+/// Consumes a UTC offset: optional leading C-locale whitespace, then `Z`, or `+`/`-`
+/// followed by `HH`, `HHMM`, or `HH:MM` with `MM < 60`. A colon after `HH` is
+/// consumed only when followed by an ASCII digit.
+pub(crate) fn scan_tz_offset(text: &str, pos: &mut u64) -> bool {
+    skip_c_space(text, pos);
+    if *pos >= text.len() as u64 {
+        return false;
+    }
+    let first = text.as_bytes()[*pos as usize];
+    if first == b'Z' {
+        *pos += 1;
+        return true;
+    }
+    if first != b'+' && first != b'-' {
+        return false;
+    }
+    *pos += 1;
+    if text.len() as u64 - *pos < 2 {
+        return false;
+    }
+    if !text.as_bytes()[*pos as usize].is_ascii_digit()
+        || !text.as_bytes()[(*pos + 1) as usize].is_ascii_digit()
+    {
+        return false;
+    }
+    *pos += 2;
+    if *pos >= text.len() as u64 {
+        return true;
+    }
+    let next = text.as_bytes()[*pos as usize];
+    if next == b':' {
+        if *pos + 1 >= text.len() as u64 || !text.as_bytes()[(*pos + 1) as usize].is_ascii_digit() {
+            return true;
+        }
+        *pos += 1;
+    } else if !next.is_ascii_digit() {
+        return true;
+    }
+    if text.len() as u64 - *pos < 2 {
+        return false;
+    }
+    let m0 = text.as_bytes()[*pos as usize];
+    let m1 = text.as_bytes()[(*pos + 1) as usize];
+    if !m0.is_ascii_digit() || !m1.is_ascii_digit() {
+        return false;
+    }
+    let mm = (m0 - b'0') * 10 + (m1 - b'0');
+    if mm >= 60 {
+        return false;
+    }
+    *pos += 2;
+    true
+}
+
+/// POSIX C-locale `E` and `O` modifier acceptance for `strptime`.
+pub(crate) fn strptime_modifier_ok(modifier: u8, code: u8) -> bool {
+    if modifier == b'E' {
+        matches!(code, b'c' | b'C' | b'x' | b'X' | b'y' | b'Y')
+    } else {
+        matches!(
+            code,
+            b'b' | b'B'
+                | b'd'
+                | b'e'
+                | b'h'
+                | b'H'
+                | b'I'
+                | b'm'
+                | b'M'
+                | b'S'
+                | b'U'
+                | b'V'
+                | b'w'
+                | b'W'
+                | b'y'
+        )
+    }
+}
+
+/// Applies one leaf (non-composite) conversion specifier at `pos`.
+pub(crate) fn scan_leaf_directive(
+    text: &str,
+    pos: &mut u64,
+    code: u8,
+    st: &mut ParsedTime,
+) -> bool {
+    match code {
+        b'%' => {
+            if *pos >= text.len() as u64 || text.as_bytes()[*pos as usize] != b'%' {
+                return false;
+            }
+            *pos += 1;
+            true
+        }
+        b'a' | b'A' => {
+            let Some(v) = scan_name(
+                text,
+                pos,
+                &WEEKDAYS_LONG.map(Str::from),
+                &WEEKDAYS_SHORT.map(Str::from),
+            ) else {
+                return false;
+            };
+            st.wday = v;
+            st.has_wday = true;
+            true
+        }
+        b'b' | b'B' | b'h' => {
+            let Some(v) = scan_name(
+                text,
+                pos,
+                &MONTHS_LONG.map(Str::from),
+                &MONTHS_SHORT.map(Str::from),
+            ) else {
+                return false;
+            };
+            st.mon = v;
+            st.has_mon = true;
+            st.has_date = true;
+            true
+        }
+        b'C' => {
+            let Some(v) = scan_uint(text, pos, 0, 99, 2) else {
+                return false;
+            };
+            st.century = v;
+            st.has_century = true;
+            st.has_date = true;
+            true
+        }
+        b'd' | b'e' => {
+            let Some(v) = scan_uint(text, pos, 1, 31, 2) else {
+                return false;
+            };
+            st.mday = v;
+            st.has_mday = true;
+            st.has_date = true;
+            true
+        }
+        b'g' => matches!(scan_uint(text, pos, 0, 99, 2), Some(_)),
+        b'G' => {
+            let start = *pos;
+            while *pos < text.len() as u64 && text.as_bytes()[*pos as usize].is_ascii_digit() {
+                *pos += 1;
+            }
+            *pos > start
+        }
+        b'H' | b'k' => {
+            let Some(v) = scan_uint(text, pos, 0, 23, 2) else {
+                return false;
+            };
+            st.hour = v;
+            st.hour_12 = false;
+            true
+        }
+        b'I' | b'l' => {
+            let Some(v) = scan_uint(text, pos, 1, 12, 2) else {
+                return false;
+            };
+            st.hour = if v == 12 { 0 } else { v };
+            st.hour_12 = true;
+            true
+        }
+        b'j' => {
+            let Some(v) = scan_uint(text, pos, 1, 366, 3) else {
+                return false;
+            };
+            st.yday = v - 1;
+            st.has_yday = true;
+            true
+        }
+        b'm' => {
+            let Some(v) = scan_uint(text, pos, 1, 12, 2) else {
+                return false;
+            };
+            st.mon = v - 1;
+            st.has_mon = true;
+            st.has_date = true;
+            true
+        }
+        b'M' => {
+            let Some(v) = scan_uint(text, pos, 0, 59, 2) else {
+                return false;
+            };
+            st.min = v;
+            true
+        }
+        b'n' | b't' => {
+            skip_c_space(text, pos);
+            true
+        }
+        b'p' => {
+            if match_ascii_ci(text, *pos, "AM") {
+                st.is_pm = false;
+                *pos += 2;
+                true
+            } else if match_ascii_ci(text, *pos, "PM") {
+                st.is_pm = true;
+                *pos += 2;
+                true
+            } else {
+                false
+            }
+        }
+        b's' => {
+            let Some(c) = scan_epoch(text, pos) else {
+                return false;
+            };
+            st.year = c.y;
+            st.mon = c.mo;
+            st.mday = c.d;
+            st.hour = c.hh;
+            st.min = c.mm;
+            st.sec = c.ss;
+            st.wday = c.wday;
+            st.yday = c.yday;
+            st.week_kind = None;
+            st.hour_12 = false;
+            st.has_century = false;
+            st.has_short_year = false;
+            // Leave explicit-field bits clear so later %j, %U, or %W can still derive
+            // month and day, and later %Y/%m/%d recomputes weekday and day-of-year.
+            st.has_mon = false;
+            st.has_mday = false;
+            st.has_wday = false;
+            st.has_yday = false;
+            st.has_date = true;
+            true
+        }
+        b'S' => {
+            let Some(v) = scan_uint(text, pos, 0, 61, 2) else {
+                return false;
+            };
+            st.sec = v;
+            true
+        }
+        b'u' => {
+            let Some(v) = scan_uint(text, pos, 1, 7, 1) else {
+                return false;
+            };
+            st.wday = v % 7;
+            st.has_wday = true;
+            true
+        }
+        b'U' => {
+            let Some(v) = scan_uint(text, pos, 0, 53, 2) else {
+                return false;
+            };
+            st.week = v;
+            st.week_kind = Some(WeekKind::Sunday);
+            true
+        }
+        b'V' => matches!(scan_uint(text, pos, 1, 53, 2), Some(_)),
+        b'w' => {
+            let Some(v) = scan_uint(text, pos, 0, 6, 1) else {
+                return false;
+            };
+            st.wday = v;
+            st.has_wday = true;
+            true
+        }
+        b'W' => {
+            let Some(v) = scan_uint(text, pos, 0, 53, 2) else {
+                return false;
+            };
+            st.week = v;
+            st.week_kind = Some(WeekKind::Monday);
+            true
+        }
+        b'y' => {
+            let Some(v) = scan_uint(text, pos, 0, 99, 2) else {
+                return false;
+            };
+            st.short_year = v;
+            st.year = if v >= 69 { 1900 + v } else { 2000 + v };
+            st.has_short_year = true;
+            st.has_date = true;
+            true
+        }
+        b'Y' => {
+            let Some(v) = scan_uint(text, pos, 0, 9999, 4) else {
+                return false;
+            };
+            st.year = v;
+            st.has_short_year = false;
+            st.has_century = false;
+            st.has_date = true;
+            true
+        }
+        b'z' => scan_tz_offset(text, pos),
+        b'Z' => {
+            skip_c_space(text, pos);
+            while *pos < text.len() as u64 && !rt::bytes::is_space(text.as_bytes()[*pos as usize]) {
+                *pos += 1;
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Returns the flat C-locale template for a composite conversion specifier.
+pub(crate) fn composite_template(code: u8) -> Option<Str> {
+    match code {
+        b'c' => Some(Str::lit("%a %b %e %H:%M:%S %Y")),
+        b'D' | b'x' => Some(Str::lit("%m/%d/%y")),
+        b'F' => Some(Str::lit("%Y-%m-%d")),
+        b'r' => Some(Str::lit("%I:%M:%S %p")),
+        b'R' => Some(Str::lit("%H:%M")),
+        b'T' | b'X' => Some(Str::lit("%H:%M:%S")),
+        _ => None,
+    }
+}
+
+/// Scans `text` starting at `pos` against `fmt` across full byte lengths.
+/// Composite directives expand at most once (bounded depth 1) when
+/// `allow_composite` is true, sharing `st` with no heap allocation.
+pub(crate) fn scan_time_format(
+    text: &str,
+    pos: &mut u64,
+    fmt: &str,
+    st: &mut ParsedTime,
+    allow_composite: bool,
+) -> bool {
+    let mut fi: u64 = 0;
+    while fi < fmt.len() as u64 {
+        let b = fmt.as_bytes()[fi as usize];
+        fi += 1;
+        if rt::bytes::is_space(b) {
+            skip_c_space(text, pos);
+            continue;
+        }
+        if b != b'%' {
+            if *pos >= text.len() as u64 || text.as_bytes()[*pos as usize] != b {
+                return false;
+            }
+            *pos += 1;
+            continue;
+        }
+        let _ = time_flags(fmt, &mut fi);
+        if fi >= fmt.len() as u64 {
+            return false;
+        }
+        let mut code = fmt.as_bytes()[fi as usize];
+        fi += 1;
+        if matches!(code, b'E' | b'O') {
+            if fi >= fmt.len() as u64 {
+                return false;
+            }
+            let sub = fmt.as_bytes()[fi as usize];
+            fi += 1;
+            if !strptime_modifier_ok(code, sub) {
+                return false;
+            }
+            code = sub;
+        }
+        let ok = match composite_template(code) {
+            Some(sub_fmt) => allow_composite && scan_time_format(text, pos, &sub_fmt, st, false),
+            None => scan_leaf_directive(text, pos, code, st),
+        };
+        if !ok {
+            return false;
+        }
+    }
+    true
+}
+
+/// Fills missing month and day from `target` (days since 1970-01-01). When
+/// neither month nor day was explicitly parsed and `target` crosses a year
+/// boundary, updates `year` and `yday` together so the date stays consistent.
+pub(crate) fn fill_from_day(st: &mut ParsedTime, target: i64, jan1: i64, set_yday: bool) {
+    let mut dy: i64 = 0;
+    let mut dm: i64 = 0;
+    let mut dd: i64 = 0;
+    civil_from_days(target, &mut dy, &mut dm, &mut dd);
+    if dy != st.year && !st.has_mon && !st.has_mday {
+        st.year = dy;
+        st.yday = target - days_from_civil(dy, 1, 1);
+        st.has_yday = true;
+    } else if set_yday {
+        st.yday = target - jan1;
+        st.has_yday = true;
+    }
+    if !st.has_mon {
+        st.mon = dm - 1;
+        st.has_mon = true;
+    }
+    if !st.has_mday {
+        st.mday = dd;
+        st.has_mday = true;
+    }
+}
+
+/// Resolves 12-hour PM, century/year, day-of-year, week-number, and weekday once
+/// after the full format has been scanned.
+pub(crate) fn resolve_time(st: &mut ParsedTime) {
+    if st.hour_12 && st.is_pm {
+        st.hour += 12;
+    }
+    if st.has_century {
+        let low = if st.has_short_year {
+            st.short_year % 100
         } else {
-            st.year = (st.century - 19) * 100;
+            0
+        };
+        st.year = st.century * 100 + low;
+    }
+    if st.has_date && st.has_yday && (!st.has_mon || !st.has_mday) {
+        let jan1 = days_from_civil(st.year, 1, 1);
+        {
+            let target = jan1 + st.yday;
+            fill_from_day(st, target, jan1, false)
+        };
+    }
+    if let Some(kind) = st.week_kind
+        && st.has_wday
+    {
+        let jan1 = days_from_civil(st.year, 1, 1);
+        let target = if st.has_yday {
+            jan1 + st.yday
+        } else {
+            let jan1_wday = rt::i64_::rem_floor((jan1 + 4), 7);
+            let (jan1_off, day_off) = match kind {
+                WeekKind::Sunday => (jan1_wday, st.wday),
+                WeekKind::Monday => ((jan1_wday + 6) % 7, (st.wday + 6) % 7),
+            };
+            let first_start = (7 - jan1_off) % 7;
+            let yday = first_start + (st.week - 1) * 7 + day_off;
+            jan1 + yday
+        };
+        if !st.has_mon || !st.has_mday {
+            {
+                let set_yday = !st.has_yday;
+                fill_from_day(st, target, jan1, set_yday)
+            };
+        } else if !st.has_yday {
+            st.yday = target - jan1;
+            st.has_yday = true;
         }
     }
-    if st.want_xday && !st.have_wday {
-        if !(st.have_mon && st.have_mday) && st.have_yday {
-            let leap: bool = strptime_leap(1900 + st.year);
-            let mut t_mon: i64 = 0;
-            while t_mon < 12 && strptime_mon_yday(leap, t_mon) <= st.yday {
-                t_mon = t_mon + 1;
-            }
-            if !st.have_mon {
-                st.mon = t_mon - 1;
-            }
-            if !st.have_mday {
-                st.mday = st.yday - strptime_mon_yday(leap, t_mon - 1) + 1;
-            }
-            st.have_mon = true;
-            st.have_mday = true;
+    if st.has_date && st.mon >= 0 && st.mon <= 11 {
+        let days = days_from_civil(st.year, st.mon + 1, st.mday);
+        if !st.has_wday {
+            st.wday = rt::i64_::rem_floor((days + 4), 7);
         }
-        if st.have_mon || (st.mon >= 0 && st.mon <= 11) {
-            st.wday = strptime_day_of_week(st.year, st.mon, st.mday);
+        if !st.has_yday {
+            st.yday = days - days_from_civil(st.year, 1, 1);
         }
-    }
-    if st.want_xday && !st.have_yday && (st.have_mon || (st.mon >= 0 && st.mon <= 11)) {
-        st.yday = strptime_mon_yday(strptime_leap(1900 + st.year), st.mon) + st.mday - 1;
-    }
-    if (st.have_uweek || st.have_wweek) && st.have_wday {
-        let save_wday: i64 = st.wday;
-        let save_mday: i64 = st.mday;
-        let save_mon: i64 = st.mon;
-        let w_offset: i64 = if st.have_uweek { 0 } else { 1 };
-        st.mday = 1;
-        st.mon = 0;
-        st.wday = strptime_day_of_week(st.year, st.mon, st.mday);
-        if st.have_mday {
-            st.mday = save_mday;
-        }
-        if st.have_mon {
-            st.mon = save_mon;
-        }
-        if !st.have_yday {
-            st.yday = (7 - (st.wday - w_offset)) % 7
-                + (st.week_no - 1) * 7
-                + (save_wday - w_offset + 7) % 7;
-        }
-        if !st.have_mday || !st.have_mon {
-            let leap: bool = strptime_leap(1900 + st.year);
-            let mut t_mon: i64 = 0;
-            while t_mon < 12 && strptime_mon_yday(leap, t_mon) <= st.yday {
-                t_mon = t_mon + 1;
-            }
-            if !st.have_mon {
-                st.mon = t_mon - 1;
-            }
-            if !st.have_mday {
-                st.mday = st.yday - strptime_mon_yday(leap, t_mon - 1) + 1;
-            }
-        }
-        st.wday = save_wday;
     }
 }
 
@@ -718,17 +642,31 @@ pub(crate) fn parse_time(input: &Value, format: &Value) -> Result<Value, Fault> 
     let Value::Str(fmt) = format else {
         return Err(runtime("strptime/1 requires string inputs and arguments"));
     };
-    let mut st = strptime_new();
-    let Some(end) = strptime_parse(text, 0, fmt, &mut st) else {
-        return Err(runtime(&rt::text(&[
-            &"date \"",
-            &text,
-            &"\" does not match format \"",
-            &fmt,
-            &"\"",
-        ])));
+    let mut st = ParsedTime {
+        year: 1900,
+        mon: 0,
+        mday: 0,
+        hour: 0,
+        min: 0,
+        sec: 0,
+        wday: 8,
+        yday: 367,
+        century: 0,
+        short_year: 0,
+        week: 0,
+        week_kind: None,
+        has_date: false,
+        has_century: false,
+        has_short_year: false,
+        has_mon: false,
+        has_mday: false,
+        has_wday: false,
+        has_yday: false,
+        hour_12: false,
+        is_pm: false,
     };
-    if end < text.len() as u64 && !strptime_space(text.as_bytes()[end as usize]) {
+    let mut end: u64 = 0;
+    if !scan_time_format(text, &mut end, fmt, &mut st, true) {
         return Err(runtime(&rt::text(&[
             &"date \"",
             &text,
@@ -737,20 +675,21 @@ pub(crate) fn parse_time(input: &Value, format: &Value) -> Result<Value, Fault> 
             &"\"",
         ])));
     }
-    strptime_finalize(&mut st);
+    if end < text.len() as u64 && !rt::bytes::is_space(text.as_bytes()[end as usize]) {
+        return Err(runtime(&rt::text(&[
+            &"date \"",
+            &text,
+            &"\" does not match format \"",
+            &fmt,
+            &"\"",
+        ])));
+    }
+    resolve_time(&mut st);
     let mut items = Vec::new();
-    for &n in [
-        st.year + 1900,
-        st.mon,
-        st.mday,
-        st.hour,
-        st.minute,
-        st.sec,
-        st.wday,
-        st.yday,
-    ]
-    .iter()
-    {
+    let fields: [i64; 8] = [
+        st.year, st.mon, st.mday, st.hour, st.min, st.sec, st.wday, st.yday,
+    ];
+    for &n in fields.iter() {
         items.push_grown(number_of(n as f64));
     }
     if end < text.len() as u64 {

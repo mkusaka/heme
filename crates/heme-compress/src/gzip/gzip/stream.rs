@@ -53,20 +53,20 @@ pub(crate) fn copy_repeat_wild(dst: &mut [u8], pos: u64, dist: u64, length: u64)
     }
 }
 
-/// Steady-state slack-guarded inflate loop operating on `dst` sliced to `out_safe + FAST_SLACK`
-/// and packed `u32` Huffman tables (10-bit root). Uses `.len()` and inline `640u64` so
-/// `dst_safe = dlen - 640u64` so `prove` discharges every hot load/store bounds check.
-/// Unrolls up to 4 root literals or `lit -> root match` per refill. Returns `0` at `in_safe`/
-/// `dst_safe`, `1` on EOB, or `2` on corrupt input.
+/// Steady-state slack-guarded inflate loop operating on `dst` sliced from the current member's
+/// history start through `out_safe + FAST_SLACK` and packed `u32` Huffman tables (10-bit root).
+/// Uses `.len()` and inline `640u64` so `dst_safe = dlen - 640u64` lets `prove` discharge every hot
+/// load/store bounds check. Carries the next root lookup across the refill (reloading only when
+/// fewer than `lit_root` bits remained) and unrolls up to 4 root literals or `lit -> root match`
+/// per refill. Returns `0` at `in_safe`/`dst_safe`, `1` on EOB, or `2` on corrupt input.
 #[inline(never)]
 pub(crate) fn step_compressed_fast(
     input: &[u8],
-    bits: &mut Bits,
+    bits: &mut crate::deflate::Bits,
     lit_table: &[u32],
     lit_root: u64,
     dist_table: &[u32],
     dist_root: u64,
-    hist_slack: u64,
     pos: &mut u64,
     dst: &mut [u8],
 ) -> u8 {
@@ -91,23 +91,28 @@ pub(crate) fn step_compressed_fast(
     let mut buf = bits.buffer;
     let mut cnt = bits.count & 63;
     let mut p = *pos;
-    if p > dst_safe || at > in_safe || p < hist_slack {
+    if p > dst_safe || at > in_safe {
         return 0;
     }
     let lit_main = &lit_table[..=lit_mask as usize];
     let dist_main = &dist_table[..=dist_mask as usize];
     let lit_at = |buf: u64| lit_main[buf as usize & (lit_main.len() - 1)] as u64;
-    let mut status: u8 = 0;
-    while p >= hist_slack
-        && let Some(out) = dst
-            .get_mut(p as usize..)
-            .and_then(|d| d.first_chunk_mut::<640>())
+    let mut next_e = lit_at(buf);
+    let mut status = 0u8;
+    while let Some(out) = dst
+        .get_mut(p as usize..)
+        .and_then(|d| d.first_chunk_mut::<640>())
         && let Some(word) = input.get(at as usize..).and_then(|b| b.first_chunk::<8>())
     {
+        let prev_cnt = cnt;
         buf |= u64::from_le_bytes(*word) << (cnt & 63);
         at = at.wrapping_add((63 ^ (cnt & 63)) >> 3u64);
         cnt |= 56;
-        let mut e = lit_at(buf);
+        let mut e = if prev_cnt < lit_root {
+            lit_at(buf)
+        } else {
+            next_e
+        };
         if e >= 0x8000_0000 {
             out[0] = (e >> 16u64) as u8;
             let n1 = e & 15;
@@ -132,16 +137,20 @@ pub(crate) fn step_compressed_fast(
                         buf = buf.wrapping_shr(n4 as u32);
                         cnt = cnt.wrapping_sub(n4);
                         p = p.wrapping_add(4);
+                        next_e = lit_at(buf);
                     } else {
                         p = p.wrapping_add(3);
+                        next_e = e4;
                     }
                 } else {
                     p = p.wrapping_add(2);
+                    next_e = e3;
                 }
                 continue;
             }
             p = p.wrapping_add(1);
             if e2 >= 0x4000_0000 {
+                next_e = e2;
                 continue;
             }
             e = e2; // cnt >= 56 - 10 = 46 >= 10 + 5 + 15 + 13 = 43
@@ -161,6 +170,7 @@ pub(crate) fn step_compressed_fast(
                     let n = e & 15;
                     buf = buf.wrapping_shr(n as u32);
                     cnt = cnt.wrapping_sub(n);
+                    next_e = lit_at(buf);
                     continue;
                 }
             }
@@ -207,10 +217,11 @@ pub(crate) fn step_compressed_fast(
             .wrapping_add(((buf >> (de & 15)) & (1u64 << ((de >> 4u64) & 15)).wrapping_sub(1)));
         buf = buf.wrapping_shr(dtot as u32);
         cnt = cnt.wrapping_sub(ltot.wrapping_add(dtot));
-        if dist == 0 || dist > p || dist > p.wrapping_sub(hist_slack) {
+        if dist == 0 || dist > p {
             status = 2;
             break;
         }
+        next_e = lit_at(buf);
         if dist >= 32 {
             let src_at = p.wrapping_sub(dist);
             let (done, next) = dst.split_at_mut(p as usize);
@@ -235,7 +246,7 @@ pub(crate) fn step_compressed_fast(
     if cnt < 64 {
         buf &= 1u64.wrapping_shl(cnt as u32).wrapping_sub(1);
     }
-    *bits = Bits {
+    *bits = crate::deflate::Bits {
         at,
         buffer: buf,
         count: cnt,
@@ -278,7 +289,7 @@ fn step_compressed_with(
     }
 
     let in_len: u64 = input.len() as u64;
-    let mut bits: Bits = d.bits;
+    let mut bits: crate::deflate::Bits = d.bits;
     let lit_table: &[u32] = if fixed {
         &FIXED_LIT_TABLE[..]
     } else {
@@ -323,16 +334,24 @@ fn step_compressed_with(
         };
         let cur_cap: u64 = d.win.len() as u64;
         let out_safe: u64 = (pos0 + avail_out).min(cur_cap - FAST_SLACK);
-        let hist_slack: u64 = if pos0 > d.member_out {
+        let hist_slack = if pos0 > d.member_out {
             pos0 - d.member_out
         } else {
             0
         };
-        let mut pos: u64 = pos0;
-        let dst = &mut d.win[..(out_safe + FAST_SLACK) as usize];
-        let st: u8 = step_compressed_fast(
-            input, &mut bits, lit_table, lit_root, dist_table, dist_root, hist_slack, &mut pos, dst,
+        let mut rel_pos = pos0 - hist_slack;
+        let dst = &mut d.win[hist_slack as usize..(out_safe + FAST_SLACK) as usize];
+        let st = step_compressed_fast(
+            input,
+            &mut bits,
+            lit_table,
+            lit_root,
+            dist_table,
+            dist_root,
+            &mut rel_pos,
+            dst,
         );
+        let pos = hist_slack + rel_pos;
         d.win.truncate(pos as usize);
         let wrote: u64 = pos - pos0;
         d.total += wrote;
@@ -356,7 +375,7 @@ fn step_compressed_with(
             d.bits = bits;
             return Ok(Step::WindowFull);
         }
-        let saved: Bits = bits;
+        let saved: crate::deflate::Bits = bits;
         let tail_sym: Option<u16> = if fixed {
             fixed_lit_slow(input, &mut bits)
         } else {
@@ -704,7 +723,7 @@ pub(crate) fn run_src(
             begin_member(d);
         } else if matches!(d.phase, Phase::BlockHeader) {
             let input = if use_ext { ext } else { &d.feed[..] };
-            let mut bits: Bits = d.bits;
+            let mut bits: crate::deflate::Bits = d.bits;
             let Some(hdr) = take_bits(input, &mut bits, 3) else {
                 return Ok(true);
             };

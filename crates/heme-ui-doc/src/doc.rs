@@ -1,14 +1,16 @@
 //! `pkg/ui_doc/doc.blood`.
 use crate::*;
 
-/// One committed splice, kept for undo and redo: the forward delta plus the exact bytes it
-/// replaced and inserted. Replay uses those bytes, so a splice that fused clusters still
-/// restores the original seam.
+/// One committed splice, kept for undo and redo: the forward delta, the cluster-snapped pre-edit
+/// and post-edit carets, and the exact bytes it replaced and inserted. Replay uses those bytes,
+/// so a splice that fused clusters still restores the original seam.
 #[derive(Clone, Debug)]
-pub struct Change {
-pub delta: EditDelta,
-pub removed: Str,
-pub inserted: Str,
+pub(crate) struct Change {
+pub(crate) delta: EditDelta,
+pub(crate) before_caret: u64,
+pub(crate) after_caret: u64,
+pub(crate) removed: Str,
+pub(crate) inserted: Str,
 }
 
 /// At most this many history slots are reserved at construction, whatever the limit asks for.
@@ -19,7 +21,7 @@ pub const HISTORY_SLOTS: u64 = 64;
 /// Invariant: `undo_bytes` and `redo_bytes` equal the exact sums of `deleted_len + inserted_len`
 /// across `undo` and `redo`, with `undo_bytes + redo_bytes <= limit.bytes <= std.u64.MAX` and
 /// `undo.len() + redo.len() <= limit.edits`. Maintained by `remember`, `shift_bytes` (paired with
-/// `undo_step`/`redo_step`'s stack transfer and `trim_evict` fallback when it returns `false`),
+/// `history_step`'s stack transfer and `trim_evict` fallback when it returns `false`),
 /// and `trim_evict` (which recomputes counters newest-to-oldest and drops any overflowing or
 /// over-limit suffix, clearing `undo` whenever any `redo` entry is dropped). Same-namespace callers
 /// that mutate `undo`, `redo`, `undo_bytes`, `redo_bytes`, or `limit` directly must re-establish
@@ -69,8 +71,8 @@ return None;
 }
 match edit {
 Edit::Replace { selection, text } => replace(doc, *selection, text),
-Edit::Undo => undo_step(doc),
-Edit::Redo => redo_step(doc),
+Edit::Undo => history_step(doc, HistoryDir::Undo),
+Edit::Redo => history_step(doc, HistoryDir::Redo),
 }
 }
 
@@ -84,6 +86,27 @@ doc.newlines = rt::bytes::count_byte(doc.text.as_bytes(), 10);
 }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum HistoryDir {
+Undo,
+Redo,
+}
+
+/// Splices `text` over `doc.text[at..at + del_len]`, updates `newlines`, and records a fresh
+/// revision and `last_delta`. `ins_len` is passed explicitly so replayed records preserve their
+/// stored `EditDelta` length.
+pub(crate) fn commit_splice(doc: &mut Document, at: u64, del_len: u64, ins_len: u64, text: &str) -> EditDelta {
+let rem_nl: u64 = rt::bytes::count_byte((&doc.text[at as usize..(at + del_len) as usize]).as_bytes(), 10);
+let ins_nl: u64 = rt::bytes::count_byte(text.as_bytes(), 10);
+let rev: u64 = doc.rev + 1;
+let delta: EditDelta = EditDelta { at, deleted_len: del_len, inserted_len: ins_len, rev };
+splice_in_place(&mut doc.text, at, at + del_len, text);
+shift_newlines(doc, rem_nl, ins_nl);
+doc.rev = rev;
+doc.last_delta = Some(delta);
+delta
+}
+
 /// Commit `text` over the cluster-expanded span of `sel`, or refuse a stale, out-of-bounds
 /// or byte-identical edit without a write.
 pub(crate) fn replace(doc: &mut Document, sel: Selection, text: &str) -> Option<EditDelta> {
@@ -91,16 +114,8 @@ let n: u64 = doc.text.len() as u64;
 if sel.anchor > n || sel.caret > n {
 return None;
 }
-let lo0: u64 = if sel.anchor < sel.caret {
-sel.anchor
-} else {
-sel.caret
-};
-let hi0: u64 = if sel.anchor < sel.caret {
-sel.caret
-} else {
-sel.anchor
-};
+let lo0: u64 = sel.start();
+let hi0: u64 = sel.end();
 let lo: u64 = snap(&doc.text, lo0, Edge::Before);
 let hi: u64 = if hi0 == lo0 {
 lo
@@ -110,74 +125,70 @@ snap(&doc.text, hi0, Edge::After)
 if &doc.text[lo as usize..hi as usize] == text {
 return None;
 }
-let deleted: u64 = hi - lo;
-let inserted: u64 = text.len() as u64;
 let removed: Str = Str::from(&doc.text[lo as usize..hi as usize]);
 let kept: Str = rt::owned(&text);
-let rev: u64 = doc.rev + 1;
-let delta: EditDelta = EditDelta { at: lo, deleted_len: deleted, inserted_len: inserted, rev };
-let rem_nl: u64 = rt::bytes::count_byte(removed.as_bytes(), 10);
-let ins_nl: u64 = rt::bytes::count_byte(kept.as_bytes(), 10);
-splice_in_place(&mut doc.text, lo, hi, text);
-shift_newlines(doc, rem_nl, ins_nl);
-doc.rev = rev;
-doc.last_delta = Some(delta);
-remember(&mut doc.history, Change { delta, removed, inserted: kept });
-Some(delta)
-}
-
-/// Replay the newest commit exactly: take back its inserted bytes and put its removed bytes
-/// back, then hand the same record to redo under a fresh revision.
-pub(crate) fn undo_step(doc: &mut Document) -> Option<EditDelta> {
-let counted: u64 = doc.history.undo.len() as u64;
-if counted == 0 {
-return None;
-}
-let d: EditDelta = doc.history.undo[(counted - 1) as usize].delta;
-let n: u64 = doc.text.len() as u64;
-if d.at > n || d.inserted_len > n - d.at {
-return None;
-}
-let change: Change = match doc.history.undo.pop().ok_or(NotFound {}) { Ok(v) => v, Err(NotFound {  }) => return None, };
-let rem_nl: u64 = rt::bytes::count_byte((&doc.text[d.at as usize..(d.at + d.inserted_len) as usize]).as_bytes(), 10);
-let ins_nl: u64 = rt::bytes::count_byte(change.removed.as_bytes(), 10);
-let rev: u64 = doc.rev + 1;
-let delta: EditDelta = EditDelta { at: d.at, deleted_len: d.inserted_len, inserted_len: d.deleted_len, rev };
-splice_in_place(&mut doc.text, d.at, d.at + d.inserted_len, &change.removed);
-shift_newlines(doc, rem_nl, ins_nl);
-doc.rev = rev;
-doc.last_delta = Some(delta);
-doc.history.redo.push(change);
-if shift_bytes(&mut doc.history, d, true) {
-trim(&mut doc.history);
+let before_caret = if sel.anchor <= sel.caret {
+hi
 } else {
-trim_evict(&mut doc.history);
-}
+lo
+};
+let delta: EditDelta = commit_splice(doc, lo, hi - lo, text.len() as u64, text);
+let after_caret = snap(&doc.text, lo + delta.inserted_len, Edge::After);
+doc.last_caret = Some(after_caret);
+let change = Change { delta, before_caret, after_caret, removed, inserted: kept };
+remember(&mut doc.history, change);
 Some(delta)
 }
 
-/// Reapply the newest undone record: its deleted bytes go and its inserted bytes return.
-pub(crate) fn redo_step(doc: &mut Document) -> Option<EditDelta> {
-let counted: u64 = doc.history.redo.len() as u64;
+/// Replays the newest `undo` record (or reapplies the newest `redo` record) under a fresh
+/// revision, moving the same record to the opposite stack and updating retained byte counters.
+pub(crate) fn history_step(doc: &mut Document, dir: HistoryDir) -> Option<EditDelta> {
+let to_redo = matches!(dir, HistoryDir::Undo);
+let counted: u64 = if to_redo {
+doc.history.undo.len() as u64
+} else {
+doc.history.redo.len() as u64
+};
 if counted == 0 {
 return None;
 }
-let d: EditDelta = doc.history.redo[(counted - 1) as usize].delta;
+let d: EditDelta = if to_redo {
+doc.history.undo[(counted - 1) as usize].delta
+} else {
+doc.history.redo[(counted - 1) as usize].delta
+};
+let (del_len, ins_len) = if to_redo {
+(d.inserted_len, d.deleted_len)
+} else {
+(d.deleted_len, d.inserted_len)
+};
 let n: u64 = doc.text.len() as u64;
-if d.at > n || d.deleted_len > n - d.at {
+if d.at > n || del_len > n - d.at {
 return None;
 }
-let change: Change = match doc.history.redo.pop().ok_or(NotFound {}) { Ok(v) => v, Err(NotFound {  }) => return None, };
-let rem_nl: u64 = rt::bytes::count_byte((&doc.text[d.at as usize..(d.at + d.deleted_len) as usize]).as_bytes(), 10);
-let ins_nl: u64 = rt::bytes::count_byte(change.inserted.as_bytes(), 10);
-let rev: u64 = doc.rev + 1;
-let delta: EditDelta = EditDelta { at: d.at, deleted_len: d.deleted_len, inserted_len: d.inserted_len, rev };
-splice_in_place(&mut doc.text, d.at, d.at + d.deleted_len, &change.inserted);
-shift_newlines(doc, rem_nl, ins_nl);
-doc.rev = rev;
-doc.last_delta = Some(delta);
+let change: Change = match 'try_1: {
+Ok(if to_redo {
+match doc.history.undo.pop().ok_or(NotFound {}) { Ok(v) => v, Err(e) => break 'try_1 Err(e) }
+} else {
+match doc.history.redo.pop().ok_or(NotFound {}) { Ok(v) => v, Err(e) => break 'try_1 Err(e) }
+})
+} { Ok(v) => v, Err(NotFound {  }) => return None, };
+let delta: EditDelta = if to_redo {
+commit_splice(doc, d.at, del_len, ins_len, &change.removed)
+} else {
+commit_splice(doc, d.at, del_len, ins_len, &change.inserted)
+};
+doc.last_caret = Some(if to_redo {
+change.before_caret
+} else {
+change.after_caret
+});
+if to_redo {
+doc.history.redo.push(change);
+} else {
 doc.history.undo.push(change);
-if shift_bytes(&mut doc.history, d, false) {
+}
+if shift_bytes(&mut doc.history, d, to_redo) {
 trim(&mut doc.history);
 } else {
 trim_evict(&mut doc.history);

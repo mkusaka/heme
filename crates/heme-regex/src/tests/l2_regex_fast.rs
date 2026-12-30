@@ -5,11 +5,15 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -126,7 +130,7 @@ Ok(())
 #[test]
 fn l2_rfind_nl_after_simd_matches_scalar_on_every_floor_and_hit() {
 rt::testing::check(|| {
-let mut data: Bytes = Bytes::new();
+let mut data: Vec<u8> = Vec::new();
 for i in 0u64..140 {
 if i == 0 || i == 31 || i == 32 || i == 33 || i == 63 || i == 64 || i == 95 || i == 127 {
 rt::push_byte(&mut data, 10);
@@ -143,7 +147,7 @@ assert_eq!(got, want);
 }
 }
 // Newline-free buffer longer than a 32-byte block, with unaligned floor/hit.
-let mut flat: Bytes = Bytes::new();
+let mut flat: Vec<u8> = Vec::new();
 for i in 0u64..1031 {
 rt::push_byte(&mut flat, (97 + (i % 26) as u8));
 }
@@ -156,10 +160,7 @@ assert_eq!(rfind_nl_after(fd, floor, hit), floor);
 }
 }
 // A newline deep in a long line must be found at exactly the last newline + 1.
-let mut one: Bytes = Bytes::new();
-for _i in 0u64..600 {
-rt::push_byte(&mut one, b'x');
-}
+let mut one: Vec<u8> = vec![b'x'; 600];
 rt::push_byte(&mut one, 10);
 for _i in 0u64..600 {
 rt::push_byte(&mut one, b'y');
@@ -206,27 +207,14 @@ assert!(matches!(rb.group(0), Some((0, 2))));
 assert!(matches!(rb.group(1), Some((0, 1))));
 assert!(matches!(rb.group(2), Some((1, 2))));
 // The same captures through the Unicode PikeVM path and with many repeated positions.
-let mut big: Str = Str::new();
-for _i in 0u64..200 {
-big.push_str("ab");
-}
+let big: Str = rt::text::repeat("ab", 200);
 let rep: Matcher = Matcher::compile("(?:ab|a)(b+?)d?", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let always = rt::text(&[&big, &"c"]);
 let cr = rep.captures_all(&always);
 assert_eq!(cr.len() as u64, 200);
 for i in 0..cr.len() as u64 {
-let g0 = cr[i as usize].get(0);
-if let Some(s0) = g0 {
-assert!(s0.lo == i * 2 && s0.hi == i * 2 + 2);
-} else {
-assert!(false);
-}
-let g1 = cr[i as usize].get(1);
-if let Some(s1) = g1 {
-assert!(s1.lo == i * 2 + 1 && s1.hi == i * 2 + 2);
-} else {
-assert!(false);
-}
+assert!(l2_span_eq(cr[i as usize].get(0), Some(Span { lo: i * 2, hi: i * 2 + 2 })));
+assert!(l2_span_eq(cr[i as usize].get(1), Some(Span { lo: i * 2 + 1, hi: i * 2 + 2 })));
 }
 Ok(())
 });
@@ -237,24 +225,13 @@ fn l2_fwd64_inner_anchor_watermark_stays_linear_on_a_long_idle_line() {
 rt::testing::check(|| {
 let m: Matcher = Matcher::compile("[a-z_][a-z0-9_]{12,}foo", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(!m.fwd.trans.is_empty() && m.un.trans.is_empty() && m.accepts.len() <= 64);
-let mut no: Bytes = Bytes::new();
-for _i in 0u64..262_144 {
-rt::push_byte(&mut no, b' ');
-}
-rt::push_bytes(&mut no, "foo".as_bytes());
-let no_bytes = &no[..];
-let no_text: Str = rt::text::from_utf8_lossy(no_bytes);
-let mut yes: Bytes = Bytes::new();
-for _i in 0u64..262_144 {
-rt::push_byte(&mut yes, b' ');
-}
-rt::push_bytes(&mut yes, "abcdefghijklmfoo".as_bytes());
-let yes_bytes = &yes[..];
-let yes_text: Str = rt::text::from_utf8_lossy(yes_bytes);
+let pad: Str = rt::text::repeat(" ", 262_144);
+let no_text: Str = rt::text(&[&pad, &"foo"]);
+let yes_text: Str = rt::text(&[&pad, &"abcdefghijklmfoo"]);
 let t0: u64 = now_ns();
-assert!(matches!(bytes_search_fwd64(&m, no_bytes, 0), None));
+assert!(matches!(bytes_search_fwd64(&m, no_text.as_bytes(), 0), None));
 assert!(matches!(find(&m, &no_text), None));
-assert!(matches!(bytes_search_fwd64(&m, yes_bytes, 0), Some(Span { lo: 262_144, hi: 262_160 })));
+assert!(matches!(bytes_search_fwd64(&m, yes_text.as_bytes(), 0), Some(Span { lo: 262_144, hi: 262_160 })));
 assert!(matches!(find(&m, &yes_text), Some(Span { lo: 262_144, hi: 262_160 })));
 let dt: u64 = now_ns() - t0;
 assert!(dt < 2_000_000_000);
@@ -296,6 +273,52 @@ None => break,
 }
 }
 
+pub(crate) fn assert_span_list(got: &Vec<Span>, expected: &[(u64, u64)]) {
+assert_eq!(got.len() as u64, expected.len() as u64);
+for i in 0..expected.len() as u64 {
+let (lo, hi) = expected[i as usize];
+let span: Span = got[i as usize];
+assert_eq!(span.lo, lo);
+assert_eq!(span.hi, hi);
+}
+}
+
+pub(crate) fn assert_find_all_spans(matcher: &Matcher, data: &[u8], expected: &[(u64, u64)], out: &mut Vec<Span>) {
+out.clear();
+matcher.find_all_bytes_into(data, out);
+assert_span_list(out, expected);
+}
+
+pub(crate) fn assert_matches_oracle(matcher: &Matcher, data: &[u8], got: &mut Vec<Span>, want: &mut Vec<Span>) {
+got.clear();
+matcher.find_all_bytes_into(data, got);
+l2_oracle_find_all(matcher, data, want);
+assert!(l2_spans_eq(got, want));
+}
+
+pub(crate) fn assert_matches_oracle_count(matcher: &Matcher, data: &[u8], expected: u64, got: &mut Vec<Span>, want: &mut Vec<Span>) {
+assert_matches_oracle(matcher, data, got, want);
+assert_eq!(got.len() as u64, expected);
+}
+
+pub(crate) fn assert_matches_slow(matcher: &Matcher, data: &[u8], out_fast: &mut Vec<Span>, out_slow: &mut Vec<Span>) {
+out_fast.clear();
+out_slow.clear();
+matcher.find_all_bytes_into(data, out_fast);
+find_all_slow_into(matcher, data, false, out_slow);
+assert!(l2_spans_eq(out_fast, out_slow));
+}
+
+pub(crate) fn exact_lead_fields(lead: LeadSkip) -> (u64, u8, u64, u8) {
+match lead {
+LeadSkip::Exact { o1, c1, o2, c2, .. } => (o1, c1, o2, c2),
+_ => {
+assert!(false);
+(0, 0, 0, 0)
+},
+}
+}
+
 #[test]
 fn l2_find_all_lead_exact_into_and_rarest_byte_exact_literal_match_search_at_across_boundaries_anchors_utf_8_and_fallbacks() {
 rt::testing::check(|| {
@@ -303,108 +326,53 @@ let mut got: Vec<Span> = Vec::new();
 let mut want: Vec<Span> = Vec::new();
 // Exact literal prefix lengths across byte/u32/u64/std.bytes.eq cutoffs (2,3,4,7,8,11,16,17,24).
 let pats: Vec<Str> = vec![Str::lit("ab"), Str::lit("abc"), Str::lit("abcd"), Str::lit("abcdefg"), Str::lit("abcdefgh"), Str::lit("2026-12-10T"), Str::lit("0123456789abcdef"), Str::lit("0123456789abcdefG"), Str::lit("0123456789abcdef01234567"), Str::lit("ab[0-9]+"), Str::lit("abcd[0-9]"), Str::lit("abcdefgh[a-z]+"), Str::lit("2026-12-10T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"), Str::lit("0123456789abcdef[0-9]"), Str::lit("0123456789abcdefG[0-9]"), Str::lit("0123456789abcdef01234567[0-9]"), Str::lit("foo$"), Str::lit("foo(bar)?"), Str::lit("aaab"), Str::lit("aba"), Str::lit("foo\\b")];
-let mut hay: Bytes = Bytes::new();
+let mut hay: Vec<u8> = Vec::new();
 rt::push_bytes(&mut hay, "xxab12 xxabc xxabcd9 xxabcdefg xxabcdefghzz 2026-12-10T00:59:59Z ".as_bytes());
 rt::push_bytes(&mut hay, "0123456789abcdef3 0123456789abcdefG7 0123456789abcdef012345679 ".as_bytes());
 rt::push_bytes(&mut hay, "aaaab ababa foo foobar foo".as_bytes());
 let hd = &hay[..];
 for p in pats.iter() {
 let m: Matcher = Matcher::compile_with_unicode(p, &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-got.clear();
-m.find_all_bytes_into(hd, &mut got);
-l2_oracle_find_all(&m, hd, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(&m, hd, &mut got, &mut want);
 }
 // 1-byte mismatch at every offset of an 11-byte literal (never false-positive).
 let m11: Matcher = Matcher::compile_with_unicode("2026-12-10T[0-9]", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let base11: &[u8] = b"2026-12-10T5";
 for k in 0u64..11 {
-let mut buf11: Bytes = Bytes::new();
-rt::push_bytes(&mut buf11, base11);
+let mut buf11: Vec<u8> = Vec::new();
+buf11.extend_from_slice(base11);
 buf11[k as usize] = base11[k as usize] ^ 1;
-got.clear();
-m11.find_all_bytes_into(&buf11, &mut got);
-assert_eq!(got.len() as u64, 0);
+assert_find_all_spans(&m11, &buf11, &[], &mut got);
 }
 // Boundary sweep across lengths 0..270 with match ending at the final legal byte.
 let m_ts: Matcher = Matcher::compile_with_unicode("2026-12-10T[0-9]{2}", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let lit13: &[u8] = b"2026-12-10T42";
 for len in 0u64..=270 {
-let mut b: Bytes = Bytes::with_capacity(len as usize);
-for _i in 0..len {
-rt::push_byte(&mut b, b'.');
-}
+let mut b: Vec<u8> = vec![b'.'; len as usize];
 if len >= 13 {
-let p0: u64 = len - 13;
-for j in 0u64..13 {
-b[(p0 + j) as usize] = lit13[j as usize];
+l2_write_bytes(&mut b, len - 13, b"2026-12-10T42");
 }
-}
-got.clear();
-m_ts.find_all_bytes_into(&b, &mut got);
-l2_oracle_find_all(&m_ts, &b, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(&m_ts, &b, &mut got, &mut want);
 }
 // Adaptive false_hits >= 32 fallback + decay across dense rarest-byte 'T' runs.
-let mut adv_t: Bytes = Bytes::new();
-for _i in 0u64..120 {
-rt::push_byte(&mut adv_t, b'T');
-}
-rt::push_bytes(&mut adv_t, "2026-12-10T11".as_bytes());
-for _i in 0u64..120 {
-rt::push_byte(&mut adv_t, b'T');
-}
-rt::push_bytes(&mut adv_t, "2026-12-10T22".as_bytes());
-got.clear();
-m_ts.find_all_bytes_into(&adv_t, &mut got);
-l2_oracle_find_all(&m_ts, &adv_t, &mut want);
-assert!(l2_spans_eq(&got, &want) && got.len() == 2);
+let mut adv_t: Vec<u8> = word_bound_repeat(b"", b"T", 120, b"2026-12-10T11");
+adv_t.extend_from_slice(&word_bound_repeat(b"", b"T", 120, b"2026-12-10T22"));
+assert_matches_oracle_count(&m_ts, &adv_t, 2, &mut got, &mut want);
 // Speculative budget resume: prior match not duplicated; long match after 300-byte run found.
 let m_long: Matcher = Matcher::compile_with_unicode("foo[a-z]*bar", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let mut lb: Bytes = Bytes::new();
-rt::push_bytes(&mut lb, "fooxbar foo".as_bytes());
-for _i in 0u64..300 {
-rt::push_byte(&mut lb, b'z');
-}
-rt::push_bytes(&mut lb, " fooybar foo".as_bytes());
-for _i in 0u64..300 {
-rt::push_byte(&mut lb, b'q');
-}
-rt::push_bytes(&mut lb, "bar".as_bytes());
-got.clear();
-m_long.find_all_bytes_into(&lb, &mut got);
-l2_oracle_find_all(&m_long, &lb, &mut want);
-assert!(l2_spans_eq(&got, &want) && got.len() == 3);
+let mut lb: Vec<u8> = word_bound_repeat(b"fooxbar foo", b"z", 300, b" fooybar foo");
+lb.extend_from_slice(&word_bound_repeat(b"", b"q", 300, b"bar"));
+assert_matches_oracle_count(&m_long, &lb, 3, &mut got, &mut want);
 // Post-accept speculative tail (`ab([ab]*Z)?`) and failed conditional accept (`ab[a-z]*$`).
 let m_f1a: Matcher = Matcher::compile_with_unicode("ab([ab]*Z)?", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let m_f1b: Matcher = Matcher::compile_with_unicode("ab[a-z]*$", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let mut rep_ab: Bytes = Bytes::with_capacity(4000);
-for _i in 0u64..1000 {
-rt::push_bytes(&mut rep_ab, "ab".as_bytes());
-}
-rt::push_byte(&mut rep_ab, b'!');
-let rd = &rep_ab[..];
-got.clear();
-m_f1a.find_all_bytes_into(rd, &mut got);
-l2_oracle_find_all(&m_f1a, rd, &mut want);
-assert!(l2_spans_eq(&got, &want) && got.len() == 1000);
-got.clear();
-m_f1b.find_all_bytes_into(rd, &mut got);
-l2_oracle_find_all(&m_f1b, rd, &mut want);
-assert!(l2_spans_eq(&got, &want) && got.is_empty());
+let rep_ab: Vec<u8> = word_bound_repeat(b"", b"ab", 1000, b"!");
+assert_matches_oracle_count(&m_f1a, &rep_ab, 1000, &mut got, &mut want);
+assert_matches_oracle_count(&m_f1b, &rep_ab, 0, &mut got, &mut want);
 // Haystack length >= lit_len (11) but < min_bytes (13).
-got.clear();
-m_ts.find_all_bytes_into(b"2026-12-10T1", &mut got);
-assert_eq!(got.len() as u64, 0);
+assert_find_all_spans(&m_ts, b"2026-12-10T1", &[], &mut got);
 // Ill-formed UTF-8 (0xff) before prefix and valid multi-byte UTF-8 after prefix.
 let m_uni: Matcher = Matcher::compile("foo.", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let mut ub: Bytes = Bytes::new();
-rt::push_byte(&mut ub, 0xff);
-rt::push_bytes(&mut ub, "fooé".as_bytes());
-got.clear();
-m_uni.find_all_bytes_into(&ub, &mut got);
-l2_oracle_find_all(&m_uni, &ub, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(&m_uni, b"\xfffoo\xc3\xa9", &mut got, &mut want);
 Ok(())
 });
 }
@@ -417,46 +385,24 @@ let mut want: Vec<Span> = Vec::new();
 // Dead-tail checkpointing: no Z, Z at end, Z in middle, and EOF anchor.
 let m_ab: Matcher = Matcher::compile_with_unicode("ab([ab]*Z)?", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let m_eof: Matcher = Matcher::compile_with_unicode("ab([ab]*$)?", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let mut buf_no: Bytes = Bytes::with_capacity(4096);
-for _i in 0u64..1600 {
-rt::push_bytes(&mut buf_no, "ab".as_bytes());
-}
-rt::push_byte(&mut buf_no, b'!');
-let dn = &buf_no[..];
-got.clear();
-m_ab.find_all_bytes_into(dn, &mut got);
-l2_oracle_find_all(&m_ab, dn, &mut want);
-assert!(l2_spans_eq(&got, &want) && got.len() == 1600);
-got.clear();
-m_eof.find_all_bytes_into(dn, &mut got);
-l2_oracle_find_all(&m_eof, dn, &mut want);
-assert!(l2_spans_eq(&got, &want) && got.len() == 1600);
-let mut buf_mid: Bytes = Bytes::with_capacity(4096);
-for _i in 0u64..800 {
-rt::push_bytes(&mut buf_mid, "ab".as_bytes());
-}
-rt::push_byte(&mut buf_mid, b'Z');
-for _i in 0u64..800 {
-rt::push_bytes(&mut buf_mid, "ab".as_bytes());
-}
-rt::push_byte(&mut buf_mid, b'!');
-let dm = &buf_mid[..];
-got.clear();
-m_ab.find_all_bytes_into(dm, &mut got);
-l2_oracle_find_all(&m_ab, dm, &mut want);
-assert!(l2_spans_eq(&got, &want) && got.len() == 801);
+let buf_no: Vec<u8> = word_bound_repeat(b"", b"ab", 1600, b"!");
+assert_matches_oracle_count(&m_ab, &buf_no, 1600, &mut got, &mut want);
+assert_matches_oracle_count(&m_eof, &buf_no, 1600, &mut got, &mut want);
+let mut buf_mid: Vec<u8> = word_bound_repeat(b"", b"ab", 800, b"Z");
+buf_mid.extend_from_slice(&word_bound_repeat(b"", b"ab", 800, b"!"));
+assert_matches_oracle_count(&m_ab, &buf_mid, 801, &mut got, &mut want);
 // Exact 128B SIMD scanner: overlapping hits, 64/128 boundaries, long (>128B) literal, and dense rare byte.
 let m_aa: Matcher = Matcher::compile_with_unicode("aa", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let m_aba: Matcher = Matcher::compile_with_unicode("aba", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let m_the: Matcher = Matcher::compile_with_unicode("the", &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let mut long_s: Bytes = Bytes::with_capacity(140);
+let mut long_s: Vec<u8> = Vec::with_capacity(140);
 for i in 0u64..135 {
 rt::push_byte(&mut long_s, (97 + (i % 23)) as u8);
 }
 let long_lit: Str = bytes_to_str(&long_s)?;
 let m_long_lit: Matcher = Matcher::compile_with_unicode(&long_lit, &ascii(), CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 for len in 60u64..=270 {
-let mut b: Bytes = Bytes::with_capacity(len as usize);
+let mut b: Vec<u8> = Vec::with_capacity(len as usize);
 for i in 0u64..len {
 rt::push_byte(&mut b, if (i % 5) == 0 {
 b'a'
@@ -467,47 +413,20 @@ b'x'
 });
 }
 if len >= 132 {
-b[126] = b't';
-b[127] = b'h';
-b[128] = b'e';
-b[62] = b'a';
-b[63] = b'b';
-b[64] = b'a';
-b[65] = b'b';
-b[66] = b'a';
-b[60] = b'a';
-b[61] = b'a';
+l2_write_bytes(&mut b, 126, b"the");
+l2_write_bytes(&mut b, 60, b"aaababa");
 }
 let d = &b[..];
-got.clear();
-m_aa.find_all_bytes_into(d, &mut got);
-l2_oracle_find_all(&m_aa, d, &mut want);
-assert!(l2_spans_eq(&got, &want));
-got.clear();
-m_aba.find_all_bytes_into(d, &mut got);
-l2_oracle_find_all(&m_aba, d, &mut want);
-assert!(l2_spans_eq(&got, &want));
-got.clear();
-m_the.find_all_bytes_into(d, &mut got);
-l2_oracle_find_all(&m_the, d, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(&m_aa, d, &mut got, &mut want);
+assert_matches_oracle(&m_aba, d, &mut got, &mut want);
+assert_matches_oracle(&m_the, d, &mut got, &mut want);
 assert!(m_the.is_match_bytes_at(d, 0) == (!want.is_empty()));
 assert!(m_the.is_match_bytes_at(d, 10) == matches!(search_at(&m_the, d, 10, false), Some(_)));
 }
-let mut ll_hay: Bytes = Bytes::with_capacity(600);
-for _i in 0u64..40 {
-rt::push_byte(&mut ll_hay, b'.');
-}
-rt::push_bytes(&mut ll_hay, &long_s);
-for _i in 0u64..150 {
-rt::push_byte(&mut ll_hay, b'.');
-}
-rt::push_bytes(&mut ll_hay, &long_s);
+let mut ll_hay: Vec<u8> = word_bound_repeat(b"", b".", 40, &long_s);
+ll_hay.extend_from_slice(&word_bound_repeat(b"", b".", 150, &long_s));
 let lld = &ll_hay[..];
-got.clear();
-m_long_lit.find_all_bytes_into(lld, &mut got);
-l2_oracle_find_all(&m_long_lit, lld, &mut want);
-assert!(l2_spans_eq(&got, &want) && got.len() == 2);
+assert_matches_oracle_count(&m_long_lit, lld, 2, &mut got, &mut want);
 assert!(m_long_lit.is_match_bytes_at(lld, 0) && m_long_lit.is_match_bytes_at(lld, 41));
 assert!(!m_long_lit.is_match_bytes_at(lld, 326));
 // Flat dense Aho-Corasick (plain, folded, <=3-first-byte skip, and word-wrapped).
@@ -516,12 +435,12 @@ let mut skip_needles: Vec<Str> = Vec::with_capacity(70);
 for i in 0u64..70 {
 let p0: u8 = (97 + (i % 10)) as u8;
 let p1: u8 = (97 + ((i / 10) % 10)) as u8;
-let mut sb: Bytes = Bytes::new();
+let mut sb: Vec<u8> = Vec::new();
 rt::push_byte(&mut sb, p0);
 rt::push_byte(&mut sb, p1);
 rt::push_bytes(&mut sb, "tok".as_bytes());
 needles.push(bytes_to_str(&sb)?);
-let mut kb: Bytes = Bytes::new();
+let mut kb: Vec<u8> = Vec::new();
 rt::push_byte(&mut kb, if (i % 2) == 0 {
 b'q'
 } else {
@@ -608,14 +527,8 @@ assert!(l2_spans_eq(&got, &want));
 }
 }
 // Verify `b63` direct-cap boundary matches 62-byte run and rejects 61-byte run.
-let mut s61: Bytes = Bytes::with_capacity(61);
-let mut s62: Bytes = Bytes::with_capacity(62);
-for _ in 0u64..61 {
-rt::push_byte(&mut s61, b'a');
-}
-for _ in 0u64..62 {
-rt::push_byte(&mut s62, b'a');
-}
+let s61: Vec<u8> = vec![b'a'; 61];
+let s62: Vec<u8> = vec![b'a'; 62];
 assert!(!matches_bytes(&m_b63, &s61) && matches_bytes(&m_b63, &s62));
 Ok(())
 });
@@ -639,53 +552,27 @@ assert!(matches!(m_nwb.lead, LeadSkip::Exact { full: false, .. }));
 let hays: &[&[u8]] = &[&b"Sherlock"[..], &b"Sherlock Sherlock!"[..], &b"xSherlock Sherlockx _Sherlock Sherlock_ Sherlock"[..], &b"xfooxfoox foo foox xfoo xfooy"[..], &b"ab abab xab abx"[..], &b"\xc3\xa9Sherlock Sherlock\xc3\xa9 \xe2\x80\x94Sherlock\xe2\x80\x94 \xffSherlock abc\x80Sherlock Sherlock\x80"[..]];
 for m in [m_wb.clone(), m_wbu, m_cw, m_nwb, m_end, m_tail.clone()].iter() {
 for &d in hays.iter() {
-got.clear();
-m.find_all_bytes_into(d, &mut got);
-l2_oracle_find_all(m, d, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(m, d, &mut got, &mut want);
 assert!(m.is_match_bytes_at(d, 0) == (!want.is_empty()));
 }
 }
 // 64/128 B SIMD boundary sweep + speculative >256 B bailout.
 for len in 60u64..=270 {
-let mut b: Bytes = Bytes::with_capacity(len as usize);
-for _ in 0..len {
-rt::push_byte(&mut b, b'.');
-}
+let mut b: Vec<u8> = vec![b'.'; len as usize];
 if len >= 16 {
-let p0: &[u8] = b"Sherlock";
-for k in 0u64..8 {
-b[k as usize] = p0[k as usize];
-b[(len - 8 + k) as usize] = p0[k as usize];
-}
+l2_write_bytes(&mut b, 0, b"Sherlock");
+l2_write_bytes(&mut b, len - 8, b"Sherlock");
 }
 if len >= 140 {
-let p0: &[u8] = b"Sherlock";
-for k in 0u64..8 {
-b[(60 + k) as usize] = p0[k as usize];
-b[(125 + k) as usize] = p0[k as usize];
-}
-b[59] = b'a';
-b[133] = b'b';
+l2_write_bytes(&mut b, 59, b"aSherlock");
+l2_write_bytes(&mut b, 125, b"Sherlockb");
 }
 let d = &b[..];
-got.clear();
-m_wb.find_all_bytes_into(d, &mut got);
-l2_oracle_find_all(&m_wb, d, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(&m_wb, d, &mut got, &mut want);
 assert!(m_wb.is_match_bytes_at(d, 10) == matches!(search_at(&m_wb, d, 10, false), Some(_)));
 }
-let mut tb: Bytes = Bytes::with_capacity(700);
-rt::push_bytes(&mut tb, "...foo".as_bytes());
-for _ in 0u64..200 {
-rt::push_bytes(&mut tb, "ab".as_bytes());
-}
-rt::push_bytes(&mut tb, " fooZ end".as_bytes());
-let td = &tb[..];
-got.clear();
-m_tail.find_all_bytes_into(td, &mut got);
-l2_oracle_find_all(&m_tail, td, &mut want);
-assert!(l2_spans_eq(&got, &want) && got.len() == 2);
+let tb: Vec<u8> = word_bound_repeat(b"...foo", b"ab", 200, b" fooZ end");
+assert_matches_oracle_count(&m_tail, &tb, 2, &mut got, &mut want);
 Ok(())
 });
 }
@@ -709,14 +596,14 @@ let m_cw: Matcher = Matcher::compile("Sherlock|Watson", CompileOptions { word: t
 assert!(m_slim.has_teddy() && !m_slim.teddy_is_full());
 assert!(m_fat10.has_teddy() && !m_fat10.teddy_is_full());
 assert!(m_fat16.has_teddy() && !m_fat16.teddy_is_full());
-let mut b: Bytes = Bytes::with_capacity(2048);
+let mut b: Vec<u8> = Vec::with_capacity(2048);
 rt::push_bytes(&mut b, "Sherlock Holmes! xWatson Mycroft123 ".as_bytes());
 for _ in 0u64..80 {
 rt::push_bytes(&mut b, "... ".as_bytes());
 }
 rt::push_bytes(&mut b, "Adler Moriarty Lestrade Twain Hudson Mycroft Gregson Baskerville Hopkins ".as_bytes());
 rt::push_bytes(&mut b, "SHERLOCK holmes WaTsOn foobar7 foo foo3 foobar ".as_bytes());
-rt::push_bytes(&mut b, b"\xc3\xa9Sherlock Watson\xc3\xa9 \xffWatson \xe2\x80\x94Holmes\xe2\x80\x94 ");
+b.extend_from_slice(b"\xc3\xa9Sherlock Watson\xc3\xa9 \xffWatson \xe2\x80\x94Holmes\xe2\x80\x94 ");
 rt::push_bytes(&mut b, "foo".as_bytes());
 for _ in 0u64..180 {
 rt::push_bytes(&mut b, "ab".as_bytes());
@@ -724,41 +611,20 @@ rt::push_bytes(&mut b, "ab".as_bytes());
 rt::push_bytes(&mut b, " barabZ! Sherlock".as_bytes());
 let d = &b[..];
 for m in [m_slim, m_slim_u, m_fat10.clone(), m_fat10_full.clone(), m_fat16, m_fold_pf, m_ov, m_bail, m_lit_fold.clone(), m_cw].iter() {
-got.clear();
-m.find_all_bytes_into(d, &mut got);
-l2_oracle_find_all(m, d, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(m, d, &mut got, &mut want);
 }
 // Sweep 64/128 B boundaries for 128B lead_fold_next and 64B scan_fat3_merged_u32.
 for len in 60u64..=270 {
-let mut s: Bytes = Bytes::with_capacity(len as usize);
-for _ in 0..len {
-rt::push_byte(&mut s, b'.');
-}
+let mut s: Vec<u8> = vec![b'.'; len as usize];
 if len >= 200 {
-let p1: &[u8] = b"ShErLoCk";
-let p2: &[u8] = b"Gregson";
-for k in 0u64..8 {
-s[(62 + k) as usize] = p1[k as usize];
-s[(126 + k) as usize] = p1[k as usize];
-}
-for k in 0u64..7 {
-s[(len - 7 + k) as usize] = p2[k as usize];
-}
+l2_write_bytes(&mut s, 62, b"ShErLoCk");
+l2_write_bytes(&mut s, 126, b"ShErLoCk");
+l2_write_bytes(&mut s, len - 7, b"Gregson");
 }
 let sd = &s[..];
-got.clear();
-m_lit_fold.find_all_bytes_into(sd, &mut got);
-l2_oracle_find_all(&m_lit_fold, sd, &mut want);
-assert!(l2_spans_eq(&got, &want));
-got.clear();
-m_fat10_full.find_all_bytes_into(sd, &mut got);
-l2_oracle_find_all(&m_fat10_full, sd, &mut want);
-assert!(l2_spans_eq(&got, &want));
-got.clear();
-m_fat10.find_all_bytes_into(sd, &mut got);
-l2_oracle_find_all(&m_fat10, sd, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(&m_lit_fold, sd, &mut got, &mut want);
+assert_matches_oracle(&m_fat10_full, sd, &mut got, &mut want);
+assert_matches_oracle(&m_fat10, sd, &mut got, &mut want);
 }
 // match_dfa lazy-gate / take_n==0 / take_n==1 / lookahead + EOF assertions.
 let m_la: Matcher = Matcher::compile_with_unicode(r"foo(?!b)[a-z]*$", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
@@ -767,8 +633,8 @@ let m_nil: Matcher = Matcher::compile_with_unicode(r"^$", &u, CompileOptions { u
 assert!(matches_bytes(&m_nil, b"") && !matches_bytes(&m_nil, b"a"));
 let m_one: Matcher = Matcher::compile_with_unicode(r"abcd", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(matches_bytes(&m_one, b"abcd") && !matches_bytes(&m_one, b"abce"));
-let m_blow_ok: bool = match 'try_57: {
-let _ = match Matcher::compile_with_unicode(r"(a|b)*a(a|b){20}", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_57 Err(e) };
+let m_blow_ok: bool = match 'try_33: {
+let _ = match Matcher::compile_with_unicode(r"(a|b)*a(a|b){20}", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_33 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Refused { .. }) => true, };
 assert!(m_blow_ok);
@@ -790,174 +656,89 @@ assert!(matches!(m_ab1.lead, LeadSkip::Exact { full: false, .. }));
 assert!(matches!(m_ab2.lead, LeadSkip::Exact { full: false, .. }));
 assert!(!m_ab1.uses_pike() && !m_ab1.has_teddy());
 assert!(!m_ab2.uses_pike() && !m_ab2.has_teddy());
-let mut base: Bytes = Bytes::with_capacity(69);
-for _ in 0u64..63 {
-rt::push_byte(&mut base, b'.');
-}
-rt::push_bytes(&mut base, "ab1ab2".as_bytes());
+let base: Vec<u8> = word_bound_repeat(b"", b".", 63, b"ab1ab2");
 let dbase = &base[..];
-got.clear();
-m_ab1.find_all_bytes_into(dbase, &mut got);
-l2_oracle_find_all(&m_ab1, dbase, &mut want);
-assert!(l2_spans_eq(&got, &want));
-assert!(got.len() == 1 && got[0].lo == 63 && got[0].hi == 67);
+assert_matches_oracle(&m_ab1, dbase, &mut got, &mut want);
+assert_span_list(&got, &[(63, 67)]);
 assert!(m_ab1.is_match_bytes_at(dbase, 63));
 assert!(!m_ab1.is_match_bytes_at(dbase, 67));
-got.clear();
-m_ab2.find_all_bytes_into(dbase, &mut got);
-l2_oracle_find_all(&m_ab2, dbase, &mut want);
-assert!(l2_spans_eq(&got, &want));
-assert!(got.len() == 1 && got[0].lo == 63 && got[0].hi == 67);
-let pspans1: Vec<Span> = pike_find_all_bytes(&m_ab1, dbase);
-assert_eq!(pspans1.len() as u64, 2);
-assert!(pspans1[0].lo == 63 && pspans1[0].hi == 66);
-assert!(pspans1[1].lo == 66 && pspans1[1].hi == 69);
-let pspans2: Vec<Span> = pike_find_all_bytes(&m_ab2, dbase);
-assert!(pspans2.len() == 1 && pspans2[0].lo == 63 && pspans2[0].hi == 67);
+assert_matches_oracle(&m_ab2, dbase, &mut got, &mut want);
+assert_span_list(&got, &[(63, 67)]);
+assert_span_list(&pike_find_all_bytes(&m_ab1, dbase), &[(63, 66), (66, 69)]);
+assert_span_list(&pike_find_all_bytes(&m_ab2, dbase), &[(63, 67)]);
 // 2. `starts` = 63/64/65 boundary sweep for the 64-byte SIMD gate (`need = max(min_bytes, lit_len)`).
-let ab1: &[u8] = b"ab1";
 for starts in 63u64..=65 {
 let hlen: u64 = starts + 2;
-let mut b: Bytes = Bytes::with_capacity(hlen as usize);
-for _ in 0..hlen {
-rt::push_byte(&mut b, b'.');
-}
+let mut b: Vec<u8> = vec![b'.'; hlen as usize];
 let d_abs = &b[..];
-got.clear();
-m_ab1.find_all_bytes_into(d_abs, &mut got);
-l2_oracle_find_all(&m_ab1, d_abs, &mut want);
-assert!(l2_spans_eq(&got, &want) && got.is_empty());
+assert_matches_oracle_count(&m_ab1, d_abs, 0, &mut got, &mut want);
 assert!(!m_ab1.is_match_bytes_at(d_abs, 0));
-l2_write_bytes(&mut b, hlen - 3, ab1);
+l2_write_bytes(&mut b, hlen - 3, b"ab1");
 let d_hit = &b[..];
-got.clear();
-m_ab1.find_all_bytes_into(d_hit, &mut got);
-l2_oracle_find_all(&m_ab1, d_hit, &mut want);
-assert!(l2_spans_eq(&got, &want));
-assert!(got.len() == 1 && got[0].lo == hlen - 3 && got[0].hi == hlen);
+assert_matches_oracle(&m_ab1, d_hit, &mut got, &mut want);
+assert_span_list(&got, &[(hlen - 3, hlen)]);
 assert!(m_ab1.is_match_bytes_at(d_hit, 0));
 assert!(m_ab1.is_match_bytes_at(d_hit, hlen - 3));
 }
 // 3. Match straddling byte 64 in the SIMD slice.
 let m_cross: Matcher = Matcher::compile_with_unicode("0123456789abcdef[0-9]", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(matches!(m_cross.lead, LeadSkip::Exact { full: false, .. }));
-let cross_lit: &[u8] = b"0123456789abcdef7";
-let mut cb: Bytes = Bytes::with_capacity(128);
-for _ in 0u64..128 {
-rt::push_byte(&mut cb, b'.');
-}
-l2_write_bytes(&mut cb, 60, cross_lit);
-let dc = &cb[..];
-got.clear();
-m_cross.find_all_bytes_into(dc, &mut got);
-l2_oracle_find_all(&m_cross, dc, &mut want);
-assert!(l2_spans_eq(&got, &want) && got.len() == 1);
-assert!(got[0].lo == 60 && got[0].hi == 77);
+let mut cb: Vec<u8> = vec![b'.'; 128];
+l2_write_bytes(&mut cb, 60, b"0123456789abcdef7");
+assert_matches_oracle(&m_cross, &cb, &mut got, &mut want);
+assert_span_list(&got, &[(60, 77)]);
 // 4. Word-boundary exact-lead (`has_w` word/non-word pre-stepped lanes), including a word
 // predecessor byte that must reject the start.
 let wb1: Matcher = Matcher::compile_with_unicode(r"\bab(.|.a)\b", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let wb2: Matcher = Matcher::compile_with_unicode(r"\bab(.a|.)\b", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(matches!(wb1.lead, LeadSkip::Exact { full: false, .. }));
 assert!(matches!(wb2.lead, LeadSkip::Exact { full: false, .. }));
-let mut wbb: Bytes = Bytes::with_capacity(70);
-for _ in 0u64..63 {
-rt::push_byte(&mut wbb, b'.');
-}
-rt::push_bytes(&mut wbb, "ab1 ab2".as_bytes());
+let mut wbb: Vec<u8> = word_bound_repeat(b"", b".", 63, b"ab1 ab2");
 let dwb = &wbb[..];
 for mm in [wb1.clone(), wb2.clone()].iter() {
-got.clear();
-mm.find_all_bytes_into(dwb, &mut got);
-l2_oracle_find_all(mm, dwb, &mut want);
-assert!(l2_spans_eq(&got, &want));
-assert_eq!(got.len() as u64, 2);
-assert!(got[0].lo == 63 && got[0].hi == 66);
-assert!(got[1].lo == 67 && got[1].hi == 70);
+assert_matches_oracle(mm, dwb, &mut got, &mut want);
+assert_span_list(&got, &[(63, 66), (67, 70)]);
 assert!(mm.is_match_bytes_at(dwb, 0));
 }
 wbb[62] = b'x';
 let dwb2 = &wbb[..];
 for mm in [wb1.clone(), wb2].iter() {
-got.clear();
-mm.find_all_bytes_into(dwb2, &mut got);
-l2_oracle_find_all(mm, dwb2, &mut want);
-assert!(l2_spans_eq(&got, &want));
-assert!(got.len() == 1 && got[0].lo == 67 && got[0].hi == 70);
+assert_matches_oracle(mm, dwb2, &mut got, &mut want);
+assert_span_list(&got, &[(67, 70)]);
 }
 // 5. Speculative 256-byte bail from `lead_exact_step` resumes at the candidate without
 // losing or duplicating matches (both no-accept and post-accept tails).
 let m_bail: Matcher = Matcher::compile_with_unicode("ab[a-z]*bar", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(matches!(m_bail.lead, LeadSkip::Exact { full: false, .. }));
-let mut bb: Bytes = Bytes::with_capacity(368);
-for _ in 0u64..63 {
-rt::push_byte(&mut bb, b'.');
-}
-rt::push_bytes(&mut bb, "ab".as_bytes());
-for _ in 0u64..300 {
-rt::push_byte(&mut bb, b'a');
-}
-rt::push_bytes(&mut bb, "bar".as_bytes());
-let db = &bb[..];
-got.clear();
-m_bail.find_all_bytes_into(db, &mut got);
-l2_oracle_find_all(&m_bail, db, &mut want);
-assert!(l2_spans_eq(&got, &want));
-assert!(got.len() == 1 && got[0].lo == 63 && got[0].hi == 368);
-let fields: (u64, u8, u64, u8) = match m_bail.lead {
-LeadSkip::Exact { o1, c1, o2, c2, .. } => (o1, c1, o2, c2),
-_ => {
-assert!(false);
-(0, 0, 0, 0)
-},
-};
-let (o1, c1, o2, c2) = fields;
-let mut nb: Bytes = Bytes::with_capacity(366);
-for _ in 0u64..63 {
-rt::push_byte(&mut nb, b'.');
-}
-rt::push_bytes(&mut nb, "ab".as_bytes());
-for _ in 0u64..300 {
-rt::push_byte(&mut nb, b'a');
-}
-rt::push_byte(&mut nb, b'!');
+let mut bb: Vec<u8> = vec![b'.'; 63];
+bb.extend_from_slice(&word_bound_repeat(b"ab", b"a", 300, b"bar"));
+assert_matches_oracle(&m_bail, &bb, &mut got, &mut want);
+assert_span_list(&got, &[(63, 368)]);
+let (o1, c1, o2, c2) = exact_lead_fields(m_bail.lead);
+let mut nb: Vec<u8> = vec![b'.'; 63];
+nb.extend_from_slice(&word_bound_repeat(b"ab", b"a", 300, b"!"));
 let dnb = &nb[..];
 let mut direct: Vec<Span> = Vec::new();
 let resume: u64 = find_all_lead_exact_into(&m_bail, dnb, o1, c1, o2, c2, &mut direct);
 assert!(resume == 63 && direct.is_empty());
-got.clear();
-m_bail.find_all_bytes_into(dnb, &mut got);
-l2_oracle_find_all(&m_bail, dnb, &mut want);
-assert!(l2_spans_eq(&got, &want) && got.is_empty());
+assert_matches_oracle_count(&m_bail, dnb, 0, &mut got, &mut want);
 let m_bail2: Matcher = Matcher::compile_with_unicode("ab([a-z]*Z)?", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(matches!(m_bail2.lead, LeadSkip::Exact { full: false, .. }));
-let mut bb2: Bytes = Bytes::with_capacity(366);
-for _ in 0u64..63 {
-rt::push_byte(&mut bb2, b'.');
-}
-rt::push_bytes(&mut bb2, "ab".as_bytes());
-for _ in 0u64..300 {
-rt::push_byte(&mut bb2, b'a');
-}
-rt::push_byte(&mut bb2, b'!');
-let db2 = &bb2[..];
-got.clear();
-m_bail2.find_all_bytes_into(db2, &mut got);
-l2_oracle_find_all(&m_bail2, db2, &mut want);
-assert!(l2_spans_eq(&got, &want));
-assert!(got.len() == 1 && got[0].lo == 63 && got[0].hi == 65);
+assert_matches_oracle(&m_bail2, dnb, &mut got, &mut want);
+assert_span_list(&got, &[(63, 65)]);
 Ok(())
 });
 }
 
 pub(crate) fn l2_teddy_shape(m: &Matcher) -> (bool, bool, u64, bool) {
-match &m.teddy {
+match &m.prog.teddy {
 Some(td) => (td.fat, td.tbl.has_c2, td.count, td.fold),
 None => (false, false, 0, false),
 }
 }
 
 pub(crate) fn l2_teddy_inline_c2(m: &Matcher) -> bool {
-match &m.teddy {
+match &m.prog.teddy {
 Some(td) => td.tbl.inline_c2,
 None => false,
 }
@@ -978,7 +759,7 @@ let (fat10, c2_10, n10, fold10) = l2_teddy_shape(&m);
 assert!(fat10 && c2_10 && !fold10 && n10 == 10);
 let (fat10w, c2_10w, n10w, fold10w) = l2_teddy_shape(&m_wb);
 assert!(fat10w && c2_10w && !fold10w && n10w == 10);
-let mut b: Bytes = Bytes::with_capacity(1500);
+let mut b: Vec<u8> = Vec::with_capacity(1500);
 rt::push_bytes(&mut b, "xERROR WARNx NEEDLE_A svc-07 svc-19 alpha omega theta lambda delta ".as_bytes());
 for _ in 0u64..30 {
 rt::push_bytes(&mut b, "....".as_bytes());
@@ -987,14 +768,11 @@ rt::push_bytes(&mut b, "ERRORWARN NEEDLE_A! svc-19 alpha-beta omega_theta lambda
 for _ in 0u64..20 {
 rt::push_bytes(&mut b, "z".as_bytes());
 }
-rt::push_bytes(&mut b, b"\xc3\xa9alpha\xc3\xa9 \xffomega \xe2\x80\x94theta\xe2\x80\x94 ");
+b.extend_from_slice(b"\xc3\xa9alpha\xc3\xa9 \xffomega \xe2\x80\x94theta\xe2\x80\x94 ");
 rt::push_bytes(&mut b, "deltaWARN".as_bytes());
 let d = &b[..];
 for mm in [m.clone(), m_wb.clone()].iter() {
-got.clear();
-mm.find_all_bytes_into(d, &mut got);
-l2_oracle_find_all(mm, d, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(mm, d, &mut got, &mut want);
 }
 let p24: Str = Str::lit("aa0|aa1|aa2|aa3|ab0|ab1|ab2|ab3|ac0|ac1|ac2|ac3|ad0|ad1|ad2|ad3|ae0|ae1|ae2|ae3|af0|af1|ag0|ag1");
 let m24: Matcher = Matcher::compile_with_unicode(&p24, &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
@@ -1005,23 +783,13 @@ let (fat24, c2_24, n24, fold24) = l2_teddy_shape(&m24);
 assert!(fat24 && c2_24 && !fold24 && n24 == 24 && l2_teddy_inline_c2(&m24));
 let (fat24w, c2_24w, n24w, fold24w) = l2_teddy_shape(&m24_wb);
 assert!(fat24w && c2_24w && !fold24w && n24w == 24 && l2_teddy_inline_c2(&m24_wb));
-let mut b24: Bytes = Bytes::with_capacity(400);
-rt::push_bytes(&mut b24, "xx aa0 aa1 ab2 ac3 ad0 ae1 af1 ag1 aa9 xaa0 ab3 ac9 ".as_bytes());
-for _ in 0u64..50 {
-rt::push_bytes(&mut b24, "....".as_bytes());
-}
-rt::push_bytes(&mut b24, "ae3 af0 ag0 aa0".as_bytes());
-let d24 = &b24[..];
+let b24: Vec<u8> = word_bound_repeat(b"xx aa0 aa1 ab2 ac3 ad0 ae1 af1 ag1 aa9 xaa0 ab3 ac9 ", b"....", 50, b"ae3 af0 ag0 aa0");
 for mm in [m24.clone(), m24_wb.clone()].iter() {
-got.clear();
-mm.find_all_bytes_into(d24, &mut got);
-l2_oracle_find_all(mm, d24, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(mm, &b24, &mut got, &mut want);
 }
-let err: &[u8] = b"ERROR";
 for mm in [m.clone(), m_wb.clone()].iter() {
 for len in 0u64..=260 {
-let mut s: Bytes = Bytes::with_capacity(len as usize);
+let mut s: Vec<u8> = Vec::with_capacity(len as usize);
 for i in 0u64..len {
 let ch: u8 = if (i % 11) == 0 {
 b'E'
@@ -1033,22 +801,15 @@ b'.'
 rt::push_byte(&mut s, ch);
 }
 if len >= 5 {
-for k in 0u64..5 {
-s[(len - 5 + k) as usize] = err[k as usize];
+l2_write_bytes(&mut s, len - 5, b"ERROR");
 }
-}
-let sd = &s[..];
-got.clear();
-mm.find_all_bytes_into(sd, &mut got);
-l2_oracle_find_all(mm, sd, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(mm, &s, &mut got, &mut want);
 }
 }
 // Repeat the boundary sweep with the confirmed inline_c2 24-literal set and an in-set suffix.
-let suf: &[u8] = b"ag1";
 for mm in [m24.clone(), m24_wb.clone()].iter() {
 for len in 0u64..=260 {
-let mut s: Bytes = Bytes::with_capacity(len as usize);
+let mut s: Vec<u8> = Vec::with_capacity(len as usize);
 for i in 0u64..len {
 let ch: u8 = if (i % 13) == 0 {
 b'a'
@@ -1060,15 +821,9 @@ b'.'
 rt::push_byte(&mut s, ch);
 }
 if len >= 3 {
-for k in 0u64..3 {
-s[(len - 3 + k) as usize] = suf[k as usize];
+l2_write_bytes(&mut s, len - 3, b"ag1");
 }
-}
-let sd = &s[..];
-got.clear();
-mm.find_all_bytes_into(sd, &mut got);
-l2_oracle_find_all(mm, sd, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(mm, &s, &mut got, &mut want);
 }
 }
 Ok(())
@@ -1087,25 +842,14 @@ assert!(m.has_teddy() && !m.teddy_is_full());
 let (fat, c2, n, fold) = l2_teddy_shape(&m);
 assert!(fat && !c2 && !fold && n == 16 && !l2_teddy_inline_c2(&m));
 for len in 0u64..=160 {
-let mut s: Bytes = Bytes::with_capacity(len as usize);
-for _ in 0..len {
-rt::push_byte(&mut s, b'.');
-}
+let mut s: Vec<u8> = vec![b'.'; len as usize];
 if len >= 2 {
-s[(len - 2) as usize] = b'a';
-s[(len - 1) as usize] = b'k';
+l2_write_bytes(&mut s, len - 2, b"ak");
 }
-let sd = &s[..];
-got.clear();
-m.find_all_bytes_into(sd, &mut got);
-l2_oracle_find_all(&m, sd, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(&m, &s, &mut got, &mut want);
 }
 let units: &[Str] = &[Str::lit("ak"), Str::lit("ap"), Str::lit("xak"), Str::lit("akx"), Str::lit("akak"), Str::lit("aa"), Str::lit("ac")];
-let mut b: Bytes = Bytes::with_capacity(360);
-for _ in 0u64..120 {
-rt::push_byte(&mut b, b'.');
-}
+let mut b: Vec<u8> = vec![b'.'; 120];
 for ui in 0..units.len() as u64 {
 rt::push_bytes(&mut b, units[ui as usize].as_bytes());
 rt::push_byte(&mut b, b'.');
@@ -1116,11 +860,7 @@ rt::push_byte(&mut b, b'.');
 for _ in 0u64..30 {
 rt::push_bytes(&mut b, "ab.".as_bytes());
 }
-let d = &b[..];
-got.clear();
-m.find_all_bytes_into(d, &mut got);
-l2_oracle_find_all(&m, d, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(&m, &b, &mut got, &mut want);
 Ok(())
 });
 }
@@ -1132,7 +872,7 @@ m.find_all_bytes_into(hay, out);
 out.len() as u64
 }
 
-pub(crate) fn l2_write_bytes(dst: &mut Bytes, off: u64, src: &[u8]) {
+pub(crate) fn l2_write_bytes(dst: &mut Vec<u8>, off: u64, src: &[u8]) {
 if off + src.len() as u64 > dst.len() as u64 {
 return;
 }
@@ -1155,24 +895,16 @@ let m20: Matcher = Matcher::compile_with_unicode(&lit20, &u, CompileOptions { un
 let m20_fold: Matcher = Matcher::compile_with_unicode("(?i)abcdefghijklmnopqrst", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let m20_lead: Matcher = Matcher::compile_with_unicode("abcdefghijklmnopqrst[a-z]*", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 for &pos in [108u64, 110u64, 120u64, 125u64, 127u64, 128u64, 129u64].iter() {
-let mut b: Bytes = Bytes::with_capacity(149);
-for _ in 0u64..149 {
-rt::push_byte(&mut b, b'.');
-}
+let mut b: Vec<u8> = vec![b'.'; 149];
 l2_write_bytes(&mut b, pos, lit20_b);
 let d = &b[..];
-got.clear();
-m20.find_all_bytes_into(d, &mut got);
-assert!(got.len() == 1 && got[0].lo == pos && got[0].hi == pos + 20);
+assert_find_all_spans(&m20, d, &[(pos, pos + 20)], &mut got);
 assert!(m20.is_match_bytes_at(d, 0));
 assert!(m20.is_match_bytes_at(d, pos));
 assert!(!m20.is_match_bytes_at(d, pos + 1));
 assert!(m20_fold.is_match_bytes_at(d, 0));
 assert!(!m20_fold.is_match_bytes_at(d, pos + 1));
-got.clear();
-m20_lead.find_all_bytes_into(d, &mut got);
-l2_oracle_find_all(&m20_lead, d, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(&m20_lead, d, &mut got, &mut want);
 }
 // Sweep literal lengths (including overlapping and long literals) across exact boundary `starts`.
 let lits: [Str; 7] = [Str::lit("aa"), Str::lit("aba"), Str::lit("xyz1234"), Str::lit("0123456789abcdef"), Str::lit("abcdefghijklmnopqrst"), Str::lit("0123456789abcdefghijklmnopqrstuv"), Str::lit("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKL")];
@@ -1182,32 +914,21 @@ let lit = &lits[li as usize];
 let lb = lit.as_bytes();
 let n: u64 = lb.len() as u64;
 let m: Matcher = Matcher::compile_with_unicode(lit, &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let mut mut_fold_b: Bytes = Bytes::with_capacity((n + 4) as usize);
-rt::push_bytes(&mut mut_fold_b, "(?i)".as_bytes());
-rt::push_bytes(&mut mut_fold_b, lit.as_bytes());
-let mf: Matcher = Matcher::compile_with_unicode(&bytes_to_str(&mut_fold_b)?, &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let mf: Matcher = Matcher::compile_with_unicode(&rt::text(&[&"(?i)", &lit]), &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 for si in 0u64..16 {
 let starts: u64 = start_grid[si as usize];
 let hlen: u64 = starts + n - 1;
-let mut b: Bytes = Bytes::with_capacity(hlen as usize);
-for _ in 0..hlen {
-rt::push_byte(&mut b, b'_');
-}
+let mut b: Vec<u8> = vec![b'_'; hlen as usize];
 // Absent hit: exercises exact `at == starts` exit without scalar tail.
 let d0 = &b[..];
-got.clear();
-m.find_all_bytes_into(d0, &mut got);
-assert_eq!(got.len() as u64, 0);
+assert_find_all_spans(&m, d0, &[], &mut got);
 assert!(!m.is_match_bytes_at(d0, 0));
 assert!(!mf.is_match_bytes_at(d0, 0));
 // Place a hit at the very last valid start (`starts - 1`) and straddling the 128 B boundary.
 if starts > 128 {
 l2_write_bytes(&mut b, 127, lb);
 let ds = &b[..];
-got.clear();
-m.find_all_bytes_into(ds, &mut got);
-l2_oracle_find_all(&m, ds, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(&m, ds, &mut got, &mut want);
 assert!(m.is_match_bytes_at(ds, 0));
 }
 l2_write_bytes(&mut b, starts - 1, lb);
@@ -1215,10 +936,7 @@ if starts >= 64 {
 l2_write_bytes(&mut b, 63, lb);
 }
 let d1 = &b[..];
-got.clear();
-m.find_all_bytes_into(d1, &mut got);
-l2_oracle_find_all(&m, d1, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(&m, d1, &mut got, &mut want);
 assert!(m.is_match_bytes_at(d1, 0));
 assert!(mf.is_match_bytes_at(d1, 0));
 }
@@ -1227,25 +945,19 @@ assert!(mf.is_match_bytes_at(d1, 0));
 let m_aa: Matcher = Matcher::compile_with_unicode("aa", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let m_aba: Matcher = Matcher::compile_with_unicode("aba", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 for hlen in 128u64..=136 {
-let mut ba: Bytes = Bytes::with_capacity(hlen as usize);
-let mut bb: Bytes = Bytes::with_capacity(hlen as usize);
+let ba: Vec<u8> = vec![b'a'; hlen as usize];
+let mut bb: Vec<u8> = Vec::with_capacity(hlen as usize);
 for i in 0u64..hlen {
-rt::push_byte(&mut ba, b'a');
 rt::push_byte(&mut bb, if (i & 1) == 0 {
 b'a'
 } else {
 b'b'
 });
 }
-let da = &ba[..];
 got.clear();
-m_aa.find_all_bytes_into(da, &mut got);
+m_aa.find_all_bytes_into(&ba, &mut got);
 assert_eq!(got.len() as u64, hlen / 2);
-let db = &bb[..];
-got.clear();
-m_aba.find_all_bytes_into(db, &mut got);
-l2_oracle_find_all(&m_aba, db, &mut want);
-assert!(l2_spans_eq(&got, &want));
+assert_matches_oracle(&m_aba, &bb, &mut got, &mut want);
 }
 Ok(())
 });
@@ -1259,34 +971,12 @@ let arms: Str = Str::lit("a9|b9|c9|d9|e9|f9|g9|h9|i9|j9|k9|l9|m9|n9|o9|p9|q9|r9|
 // Prefix lengths 25..=35 hit `states.len() == 32` (`32 * 2 == 64`, still in the initial
 // 64-slot index) immediately before inserting 50 distinct successor states in one row.
 for pref in 25u64..=35 {
-let mut pb: Bytes = Bytes::with_capacity(200);
-for _ in 0..pref {
-rt::push_byte(&mut pb, b'0');
-}
-rt::push_byte(&mut pb, b'(');
-rt::push_bytes(&mut pb, arms.as_bytes());
-rt::push_byte(&mut pb, b')');
-let pat: Str = bytes_to_str(&pb)?;
-let m: Matcher = Matcher::compile_with_unicode(&pat, &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let zeros: Str = rt::text::repeat("0", pref);
+let m: Matcher = Matcher::compile_with_unicode(&rt::text(&[&zeros, &"(", &arms, &")"]), &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(m.accepts.len() > 64);
-let mut ok1: Bytes = Bytes::with_capacity((pref + 2) as usize);
-for _ in 0..pref {
-rt::push_byte(&mut ok1, b'0');
-}
-rt::push_bytes(&mut ok1, "a9".as_bytes());
-let mut ok2: Bytes = Bytes::with_capacity((pref + 2) as usize);
-for _ in 0..pref {
-rt::push_byte(&mut ok2, b'0');
-}
-rt::push_bytes(&mut ok2, "X9".as_bytes());
-let mut bad: Bytes = Bytes::with_capacity((pref + 2) as usize);
-for _ in 0..pref {
-rt::push_byte(&mut bad, b'0');
-}
-rt::push_bytes(&mut bad, "Y9".as_bytes());
-assert!(matches_bytes(&m, &ok1));
-assert!(matches_bytes(&m, &ok2));
-assert!(!matches_bytes(&m, &bad));
+assert!(matches_bytes(&m, rt::text(&[&zeros, &"a9"]).as_bytes()));
+assert!(matches_bytes(&m, rt::text(&[&zeros, &"X9"]).as_bytes()));
+assert!(!matches_bytes(&m, rt::text(&[&zeros, &"Y9"]).as_bytes()));
 }
 // Direct `intern_cloned` / `intern` growth from a 64-slot table across 120 distinct states,
 // plus empty and saturated tables verifying bounded probing never spins.
@@ -1326,11 +1016,7 @@ let mut out: Vec<Span> = Vec::new();
 buf_reserve(&mut out, 20000);
 let mut want: Vec<Span> = Vec::new();
 // Exact trigger boundary: `a` + 512 `b`s (and with trailing `Z`, plus 2048 `b`s).
-let mut ab512: Bytes = Bytes::with_capacity(513);
-rt::push_byte(&mut ab512, b'a');
-for _ in 0u64..512 {
-rt::push_byte(&mut ab512, b'b');
-}
+let ab512: Vec<u8> = word_bound_repeat(b"a", b"b", 512, b"");
 let d512 = &ab512[..];
 let a0: u64 = heap_allocs();
 assert_eq!(l2_zero_alloc_find_all(&m_a, d512, &mut out), 1);
@@ -1341,17 +1027,11 @@ let a1: u64 = heap_allocs();
 out.clear();
 m_a.find_all_bytes_into_scratch(d512, &mut sc, &mut out);
 assert!(heap_allocs() == a1 && out.len() == 1);
-let mut ab512z: Bytes = Bytes::with_capacity(514);
-rt::push_bytes(&mut ab512z, d512);
-rt::push_byte(&mut ab512z, b'Z');
-let d512z = &ab512z[..];
-assert_eq!(l2_zero_alloc_find_all(&m_a, d512z, &mut out), 1);
+let ab512z: Vec<u8> = word_bound_repeat(b"a", b"b", 512, b"Z");
+assert_eq!(l2_zero_alloc_find_all(&m_a, &ab512z, &mut out), 1);
 assert!(out[0].lo == 0 && out[0].hi == 514);
 // `ab([ab]*Z)?` vs 8 KiB (`ab` x 4096) and 32 KiB (`ab` x 16384, adaptive stride > 16).
-let mut h8k: Bytes = Bytes::with_capacity(8192);
-for _ in 0u64..4096 {
-rt::push_bytes(&mut h8k, "ab".as_bytes());
-}
+let h8k: Vec<u8> = word_bound_repeat(b"", b"ab", 4096, b"");
 let d8k = &h8k[..];
 let a2: u64 = heap_allocs();
 assert_eq!(l2_zero_alloc_find_all(&m_ab, d8k, &mut out), 4096);
@@ -1360,13 +1040,9 @@ assert!(out[0].lo == 0 && out[0].hi == 2);
 assert!(out[4095].lo == 8190 && out[4095].hi == 8192);
 l2_oracle_find_all(&m_ab, d8k, &mut want);
 assert!(l2_spans_eq(&out, &want));
-let mut h32k: Bytes = Bytes::with_capacity(32768);
-for _ in 0u64..16384 {
-rt::push_bytes(&mut h32k, "ab".as_bytes());
-}
-let d32k = &h32k[..];
+let h32k: Vec<u8> = word_bound_repeat(b"", b"ab", 16384, b"");
 let a3: u64 = heap_allocs();
-assert_eq!(l2_zero_alloc_find_all(&m_ab, d32k, &mut out), 16384);
+assert_eq!(l2_zero_alloc_find_all(&m_ab, &h32k, &mut out), 16384);
 assert_eq!(heap_allocs(), a3);
 assert!(out[0].lo == 0 && out[0].hi == 2);
 assert!(out[16383].lo == 32766 && out[16383].hi == 32768);
@@ -1456,7 +1132,7 @@ assert!(match_un_inner_seeded(&m_bad_compact, b"a@b.co", 0, 1, false) == FwdStep
 assert!(match_un_inner_seeded(&m_bad_compact, b"a@b.co", 0, 1, true) == FwdStep::NoMatch);
 assert!(match_un_inner_seeded(&m_bad_direct, b"a@b.co", 0, 1, false) == FwdStep::Overflow);
 assert!(match_un_inner_seeded(&m_bad_direct, b"a@b.co", 0, 1, true) == FwdStep::NoMatch);
-if let Some(td) = &m_teddy.teddy {
+if let Some(td) = &m_teddy.prog.teddy {
 assert!(match_un_teddy(&m_bad_compact, td, b"alpha1", 0, false) == FwdStep::Overflow);
 assert!(match_un_teddy(&m_bad_compact, td, b"alpha1", 0, true) == FwdStep::NoMatch);
 } else {
@@ -1476,17 +1152,14 @@ m_bad_win2.un.accepts = vec![0; 2];
 assert!(match_un_plain_direct_win2(&m_bad_win2, b"cat", 0) == FwdStep::Overflow);
 // 3. Forward step-budget and Teddy 256-byte speculative-budget Overflow vs NoMatch vs Match.
 let m_long: Matcher = Matcher::compile_with_unicode("a+Z", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let mut as80: Bytes = Bytes::with_capacity(81);
-for _ in 0u64..80 {
-rt::push_byte(&mut as80, b'a');
-}
+let mut as80: Vec<u8> = vec![b'a'; 80];
 let d80 = &as80[..];
 assert!(str_fwd_longest(&m_long, d80, 0, 16) == FwdStep::Overflow);
 assert!(str_fwd_longest(&m_long, d80, 0, u64::MAX) == FwdStep::NoMatch);
 rt::push_byte(&mut as80, b'Z');
 assert!(str_fwd_longest(&m_long, &as80, 0, u64::MAX) == FwdStep::Match(81));
 let m_tlong: Matcher = Matcher::compile_with_unicode("(alpha|beta)[a-z]+Z", &u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
-let mut t_buf: Bytes = Bytes::with_capacity(270);
+let mut t_buf: Vec<u8> = Vec::with_capacity(270);
 rt::push_bytes(&mut t_buf, "alpha".as_bytes());
 for _ in 0u64..10 {
 rt::push_byte(&mut t_buf, b'a');
@@ -1501,9 +1174,10 @@ let empty_ck: &[u64] = &[];
 let mut saw_dead: bool = false;
 let mut m_bad_fwd: Matcher = m_long.clone();
 m_bad_fwd.fwd.trans = Vec::new();
-assert!(str_fwd_longest_cached(&m_bad_fwd, b"aZ", 0, empty_ck, DEAD_CK_MIN_SHIFT, &mut saw_dead) == FwdStep::Overflow);
-assert!(str_fwd_longest_cached(&m_long, b"aaa", 0, empty_ck, DEAD_CK_MIN_SHIFT, &mut saw_dead) == FwdStep::NoMatch);
-assert!(str_fwd_longest_cached(&m_long, b"aaaZ", 0, empty_ck, DEAD_CK_MIN_SHIFT, &mut saw_dead) == FwdStep::Match(4));
+let mb: u64 = u64::MAX;
+assert!(str_fwd_longest_cached(&m_bad_fwd, b"aZ", 0, mb, empty_ck, DEAD_CK_MIN_SHIFT, &mut saw_dead) == FwdStep::Overflow);
+assert!(str_fwd_longest_cached(&m_long, b"aaa", 0, mb, empty_ck, DEAD_CK_MIN_SHIFT, &mut saw_dead) == FwdStep::NoMatch);
+assert!(str_fwd_longest_cached(&m_long, b"aaaZ", 0, mb, empty_ck, DEAD_CK_MIN_SHIFT, &mut saw_dead) == FwdStep::Match(4));
 // 4. Zero heap allocations across str_un_window returning FwdStep.
 let a0: u64 = heap_allocs();
 assert!(l2_zero_alloc_un_window(&m_range, b"11111abc12", 0) == FwdStep::Match(5));
@@ -1562,7 +1236,7 @@ for b in 97u64..123 {
 ascii_nib_add(&mut lo_l, b as u8);
 }
 let mut got: Vec<Span> = Vec::new();
-let mut b: Bytes = Bytes::with_capacity(140);
+let mut b: Vec<u8> = Vec::with_capacity(140);
 for n in 32u64..=128 {
 b.clear();
 for i in 0u64..n {
@@ -1617,7 +1291,7 @@ let s1: Str = Str::lit("xx a 1234567890123456789012345678901234567890\nbc9 a bc7
 assert!(matches!(find_first_bytes(&p_lazy, &mut wl, s1.as_bytes(), 0), Some(Span { lo: 50, hi: 55 })));
 assert!(matches!(find_first_bytes(&p_alt, &mut wa, s1.as_bytes(), 0), Some(Span { lo: 3, hi: 4 })));
 assert!(matches!(find_first_bytes(&p_dotall, &mut wd, s1.as_bytes(), 0), Some(Span { lo: 3, hi: 49 })));
-let mut bad: Bytes = Bytes::new();
+let mut bad: Vec<u8> = Vec::new();
 rt::push_bytes(&mut bad, "a".as_bytes());
 rt::push_byte(&mut bad, 0xff);
 rt::push_bytes(&mut bad, "bc1 abc2".as_bytes());
@@ -1663,7 +1337,7 @@ assert!(matches!(ac_u.find_bytes_at(rt::text(&[&pad, &"é1"]).as_bytes(), 0), So
 // 4. Scanner walk ASCII fast path vs UTF-8, truncated open piece, and ill-formed byte.
 let sc: Compiled = pattern_unicode("\\p{L}+|[\\s\\S]")?;
 assert_eq!(&*pieces(&sc, "abc_é東😀!"), "abc|_|é東|😀|!");
-let mut tr: Bytes = Bytes::new();
+let mut tr: Vec<u8> = Vec::new();
 rt::push_bytes(&mut tr, "hi".as_bytes());
 rt::push_byte(&mut tr, 0xc3);
 assert_eq!(end(&scanner(&sc), &tr, 0), 2);
@@ -1699,13 +1373,8 @@ assert!(!ac_p.first_nib_ok && !ac_f.first_nib_ok);
 // Match at every offset 0..=11 (all mod-4 phases) plus lengths 0..=2.
 assert!(matches!(ac_f.find_bytes_at(b"", 0), None));
 assert!(matches!(ac_f.find_bytes_at(b"A_", 0), None));
-let mut b: Bytes = Bytes::new();
 for off in 0u64..12 {
-b.clear();
-for _k in 0..off {
-rt::push_byte(&mut b, 46);
-}
-rt::push_bytes(&mut b, "M_2..".as_bytes());
+let b: Vec<u8> = word_bound_repeat(b"", b".", off, b"M_2..");
 assert!(matches!(ac_p.find_bytes_at(&b, 0), None));
 match ac_f.find_bytes_at(&b, 0) {
 Some(sp) => { assert!(sp.lo == off && sp.hi == off + 3); },
@@ -1744,13 +1413,7 @@ for c in 97u64..123 {
 ascii_nib_add(&mut lo_w, c as u8);
 }
 let mut out: Vec<Span> = Vec::new();
-let mut rb: Bytes = Bytes::new();
-for _i in 0u64..27 {
-rt::push_byte(&mut rb, 32);
-}
-rt::push_bytes(&mut rb, "abcde".as_bytes());
-rt::push_byte(&mut rb, 0xc3);
-rt::push_byte(&mut rb, 0xa9);
+let rb: Vec<u8> = word_bound_repeat(b"", b" ", 27, b"abcde\xc3\xa9");
 assert!(find_all_ascii_run_range_into(&rb, 0, lo_w, lo_w, true, 5, 5, true, &mut out) == 27 && out.is_empty());
 let r2: Str = Str::lit("................................ ab abcd abcdef");
 out.clear();
@@ -1782,42 +1445,16 @@ let m_eol = Matcher::compile("(?m)[a-z]{5,}$", opts_u)?;
 let m_sub = Matcher::compile("\\b[a-z]{5}\\b", opts_a)?;
 let mut out: Vec<Span> = Vec::new();
 // 1. \b\w{5}\b: exact 5 at byte 27..32 immediately followed by multi-byte UTF-8 word char (6 chars -> miss).
-let mut b: Bytes = Bytes::new();
-for _i in 0u64..27 {
-rt::push_byte(&mut b, 32);
-}
-rt::push_bytes(&mut b, "abcde".as_bytes());
-rt::push_byte(&mut b, 0xc3);
-rt::push_byte(&mut b, 0xa9); // "abcdeé"
-rt::push_bytes(&mut b, " 12345 héllo 123456 xy".as_bytes());
-let d1 = &b[..];
-out.clear();
-m_w5.find_all_bytes_into(d1, &mut out);
+let b: Vec<u8> = word_bound_repeat(b"", b" ", 27, b"abcde\xc3\xa9 12345 h\xc3\xa9llo 123456 xy");
 // Expect "12345" (35..40) and "héllo" (41..47); NOT "abcde", NOT "123456".
-assert!(out.len() == 2 && (out[0].lo == 35 && out[0].hi == 40) && (out[1].lo == 41 && out[1].hi == 47));
+assert_find_all_spans(&m_w5, &b, &[(35, 40), (41, 47)], &mut out);
 // 2. \d+ across 32-byte boundary with ill-formed byte and Arabic-Indic digit (U+0661 = D9 A1).
-let mut b2: Bytes = Bytes::new();
-for _i in 0u64..30 {
-rt::push_byte(&mut b2, 46);
-}
-rt::push_bytes(&mut b2, "12".as_bytes());
-rt::push_byte(&mut b2, 0xff);
-rt::push_bytes(&mut b2, "34 ".as_bytes());
-rt::push_byte(&mut b2, 0xd9);
-rt::push_byte(&mut b2, 0xa1);
-for _i in 0u64..160 {
-rt::push_byte(&mut b2, 46);
-}
-rt::push_bytes(&mut b2, "99".as_bytes());
-out.clear();
-m_d.find_all_bytes_into(&b2, &mut out);
-assert!(out.len() == 4 && (out[0].lo == 30 && out[0].hi == 32) && (out[1].lo == 33 && out[1].hi == 35));
-assert!((out[2].lo == 36 && out[2].hi == 38) && (out[3].lo == 198 && out[3].hi == 200));
+let mut b2: Vec<u8> = word_bound_repeat(b"", b".", 30, b"12\xff34 \xd9\xa1");
+b2.extend_from_slice(&word_bound_repeat(b"", b".", 160, b"99"));
+assert_find_all_spans(&m_d, &b2, &[(30, 32), (33, 35), (36, 38), (198, 200)], &mut out);
 // 3. \p{L}{5,} vs [a-z]{5,}: "abcdé" matches \p{L}{5,} (6 bytes) and not [a-z]{5,}.
 let s3: Str = Str::lit("................................ abcd abcdé abcde abcdef");
-out.clear();
-m_a5.find_all_bytes_into(s3.as_bytes(), &mut out);
-assert!(out.len() == 2 && (out[0].lo == 45 && out[0].hi == 50) && (out[1].lo == 51 && out[1].hi == 57));
+assert_find_all_spans(&m_a5, s3.as_bytes(), &[(45, 50), (51, 57)], &mut out);
 out.clear();
 m_l5.find_all_bytes_into(s3.as_bytes(), &mut out);
 assert!(out.len() == 3 && (out[0].lo == 38 && out[0].hi == 44));
@@ -1833,14 +1470,12 @@ m_w24.find_all_bytes_into(s5.as_bytes(), &mut out);
 assert!(out.len() == 4 && (out[0].lo == 35 && out[0].hi == 37) && (out[3].lo == 53 && out[3].hi == 55));
 // 6. Negative guards: (?m)[a-z]{5,}$ must not match mid-line; \b[a-z]{5}\b must not match 1abcde.
 let s6: Str = Str::lit("................................ hello world\n1abcde abcde");
-out.clear();
-m_eol.find_all_bytes_into(s6.as_bytes(), &mut out);
-assert!(out.len() == 2 && (out[0].lo == 39 && out[0].hi == 44) && (out[1].lo == 52 && out[1].hi == 57));
+assert_find_all_spans(&m_eol, s6.as_bytes(), &[(39, 44), (52, 57)], &mut out);
 out.clear();
 m_sub.find_all_bytes_into(s6.as_bytes(), &mut out);
 assert!(out.len() == 3 && (out[2].lo == 52 && out[2].hi == 57));
 // 7. 128 B backoff re-entry + 2-bail handoff (start_at > 0) + left-adjacent "éabcde" for \b\w{5}\b and \p{Lu}\p{Ll}+.
-let mut bw: Bytes = Bytes::new();
+let mut bw: Vec<u8> = Vec::new();
 for _i in 0u64..10 {
 rt::push_byte(&mut bw, 32);
 }
@@ -1864,12 +1499,8 @@ for _i in 0u64..200 {
 rt::push_byte(&mut bw, 32);
 }
 rt::push_bytes(&mut bw, "zebra".as_bytes());
-out.clear();
-m_w5.find_all_bytes_into(&bw, &mut out);
-assert!(out.len() == 6 && out[0].lo == 13 && out[0].hi == 18 && out[1].lo == 139 && out[1].hi == 144);
-assert!(out[2].lo == 146 && out[2].hi == 151 && out[3].lo == 185 && out[3].hi == 191);
-assert!(out[4].lo == 192 && out[4].hi == 197 && out[5].lo == 398 && out[5].hi == 403);
-let mut bt: Bytes = Bytes::new();
+assert_find_all_spans(&m_w5, &bw, &[(13, 18), (139, 144), (146, 151), (185, 191), (192, 197), (398, 403)], &mut out);
+let mut bt: Vec<u8> = Vec::new();
 for _i in 0u64..10 {
 rt::push_byte(&mut bt, 32);
 }
@@ -1897,25 +1528,11 @@ rt::push_byte(&mut bt, 32);
 }
 rt::push_bytes(&mut bt, "World".as_bytes());
 assert!(m_w5.un.direct.len() >= 512 && m_ti.un.direct.len() >= 512);
-out.clear();
-m_ti.find_all_bytes_into(&bt, &mut out);
-assert!(out.len() == 6 && out[0].lo == 13 && out[0].hi == 18 && out[1].lo == 139 && out[1].hi == 145);
-assert!(out[2].lo == 147 && out[2].hi == 152 && out[3].lo == 180 && out[3].hi == 185);
-assert!(out[4].lo == 186 && out[4].hi == 193 && out[5].lo == 402 && out[5].hi == 407);
+assert_find_all_spans(&m_ti, &bt, &[(13, 18), (139, 145), (147, 152), (180, 185), (186, 193), (402, 407)], &mut out);
 // 8. Left-adjacent "éabcde" directly at a 32-byte block boundary.
-let mut bl: Bytes = Bytes::new();
-for _i in 0u64..32 {
-rt::push_byte(&mut bl, 32);
-}
-rt::push_byte(&mut bl, 0xc3);
-rt::push_byte(&mut bl, 0xa9);
-rt::push_bytes(&mut bl, "abcde abcde".as_bytes());
-out.clear();
-m_w5.find_all_bytes_into(&bl, &mut out);
-assert!(out.len() == 1 && out[0].lo == 40 && out[0].hi == 45);
-out.clear();
-m_l5.find_all_bytes_into(&bl, &mut out);
-assert!(out.len() == 2 && out[0].lo == 32 && out[0].hi == 39 && out[1].lo == 40 && out[1].hi == 45);
+let bl: Vec<u8> = word_bound_repeat(b"", b" ", 32, b"\xc3\xa9abcde abcde");
+assert_find_all_spans(&m_w5, &bl, &[(40, 45)], &mut out);
+assert_find_all_spans(&m_l5, &bl, &[(32, 39), (40, 45)], &mut out);
 Ok(())
 });
 }
@@ -1930,10 +1547,7 @@ let mut out: Vec<Span> = Vec::new();
 let m_tag = Matcher::compile("<[^>]{1,20}>", opts_u)?;
 assert!(!m_tag.has_flat_dfa() && m_tag.fwd.direct.len() >= 512);
 let st: Str = Str::lit("x <> <a1> <café> <<ok> <12345678901234567890> <123456789012345678901> <unclosed");
-out.clear();
-m_tag.find_all_bytes_into(st.as_bytes(), &mut out);
-assert!(out.len() == 4 && (out[0].lo == 5 && out[0].hi == 9) && (out[1].lo == 10 && out[1].hi == 17));
-assert!((out[2].lo == 18 && out[2].hi == 23) && (out[3].lo == 24 && out[3].hi == 46));
+assert_find_all_spans(&m_tag, st.as_bytes(), &[(5, 9), (10, 17), (18, 23), (24, 46)], &mut out);
 // 2. Single-letter folded lead vs non-folded 2-byte lead and #hex with inner prefilter.
 let m_f1 = Matcher::compile("[aA][0-9]+", opts_a)?;
 let m_2b = Matcher::compile("[ab][0-9]+", opts_a)?;
@@ -1944,62 +1558,28 @@ assert_eq!(out.len() as u64, 2);
 out.clear();
 m_2b.find_all_bytes_into(b"x a1 A2 b3 B4", &mut out);
 assert!(out.len() == 2 && (out[1].lo == 8 && out[1].hi == 10));
-out.clear();
-m_hex.find_all_bytes_into(b"no #12345 #1a2B3c #g00000", &mut out);
-assert!(out.len() == 1 && (out[0].lo == 10 && out[0].hi == 17));
+assert_find_all_spans(&m_hex, b"no #12345 #1a2B3c #g00000", &[(10, 17)], &mut out);
 // 3. DEAD_CK_TRIGGER bailout after an earlier match, at cand == 0, and with un-emitted pending best.
 let m_bail = Matcher::compile("a(?:x|y)*c", opts_a)?;
 assert!(matches!(m_bail.lead, LeadSkip::None) && m_bail.fwd.direct.len() >= 512 && m_bail.un.direct.len() >= 512);
-let mut bb: Bytes = Bytes::new();
-rt::push_bytes(&mut bb, "ac a".as_bytes());
-for _j in 0u64..600 {
-rt::push_byte(&mut bb, 120);
-}
-rt::push_bytes(&mut bb, "b axc".as_bytes());
-out.clear();
-m_bail.find_all_bytes_into(&bb, &mut out);
-assert!(out.len() == 2 && (out[0].lo == 0 && out[0].hi == 2) && (out[1].lo == 606 && out[1].hi == 609));
-let mut bb0: Bytes = Bytes::new();
-rt::push_bytes(&mut bb0, "a".as_bytes());
-for _j in 0u64..600 {
-rt::push_byte(&mut bb0, 120);
-}
-rt::push_bytes(&mut bb0, "b axc".as_bytes());
-out.clear();
-m_bail.find_all_bytes_into(&bb0, &mut out);
-assert!(out.len() == 1 && out[0].lo == 603 && out[0].hi == 606);
+let bb: Vec<u8> = word_bound_repeat(b"ac a", b"x", 600, b"b axc");
+assert_find_all_spans(&m_bail, &bb, &[(0, 2), (606, 609)], &mut out);
+let bb0: Vec<u8> = word_bound_repeat(b"a", b"x", 600, b"b axc");
+assert_find_all_spans(&m_bail, &bb0, &[(603, 606)], &mut out);
 let m_best = Matcher::compile("a(?:x+c)?", opts_a)?;
 assert!(matches!(m_best.lead, LeadSkip::None) && m_best.fwd.direct.len() >= 512);
-let mut bp: Bytes = Bytes::new();
-rt::push_bytes(&mut bp, "z a".as_bytes());
-for _j in 0u64..600 {
-rt::push_byte(&mut bp, 120);
-}
-rt::push_bytes(&mut bp, "b axc".as_bytes());
-out.clear();
-m_best.find_all_bytes_into(&bp, &mut out);
-assert!(out.len() == 2 && out[0].lo == 2 && out[0].hi == 3 && out[1].lo == 605 && out[1].hi == 608);
+let bp: Vec<u8> = word_bound_repeat(b"z a", b"x", 600, b"b axc");
+assert_find_all_spans(&m_best, &bp, &[(2, 3), (605, 608)], &mut out);
 // 4. LeadSkip.Fold { full: false }: [Tt]he\b, (?-u)(?i)foo[0-9]+, and folded DEAD_CK_TRIGGER bailout.
 let m_the = Matcher::compile("[Tt]he\\b", opts_u)?;
-out.clear();
-m_the.find_all_bytes_into("The the THE them theé the".as_bytes(), &mut out);
-assert!(out.len() == 3 && (out[0].lo == 0 && out[0].hi == 3) && (out[1].lo == 4 && out[1].hi == 7) && (out[2].lo == 23 && out[2].hi == 26));
+assert_find_all_spans(&m_the, "The the THE them theé the".as_bytes(), &[(0, 3), (4, 7), (23, 26)], &mut out);
 let m_foo = Matcher::compile("(?-u)(?i)foo[0-9]+", opts_u)?;
 assert!(matches!(m_foo.lead, LeadSkip::Fold { full: false, .. }) && m_foo.fwd.direct.len() >= 512);
-out.clear();
-m_foo.find_all_bytes_into(b".. foo1 FOO23 fOo bar Foo9", &mut out);
-assert!(out.len() == 3 && out[0].lo == 3 && out[0].hi == 7 && out[1].lo == 8 && out[1].hi == 13 && out[2].lo == 22 && out[2].hi == 26);
+assert_find_all_spans(&m_foo, b".. foo1 FOO23 fOo bar Foo9", &[(3, 7), (8, 13), (22, 26)], &mut out);
 let m_fb = Matcher::compile("(?-u)(?i)foo(?:x|y)*c", opts_u)?;
 assert!(matches!(m_fb.lead, LeadSkip::Fold { full: false, .. }) && m_fb.fwd.direct.len() >= 512);
-let mut bf: Bytes = Bytes::new();
-rt::push_bytes(&mut bf, "fooc Foo".as_bytes());
-for _j in 0u64..600 {
-rt::push_byte(&mut bf, 120);
-}
-rt::push_bytes(&mut bf, "b fOoxc".as_bytes());
-out.clear();
-m_fb.find_all_bytes_into(&bf, &mut out);
-assert!(out.len() == 2 && out[0].lo == 0 && out[0].hi == 4 && out[1].lo == 610 && out[1].hi == 615);
+let bf: Vec<u8> = word_bound_repeat(b"fooc Foo", b"x", 600, b"b fOoxc");
+assert_find_all_spans(&m_fb, &bf, &[(0, 4), (610, 615)], &mut out);
 // 5. Slow 2-thread shifted ftrans path: 72-arm (?i) alternation with one class arm so it
 // stays off the wide Aho-Corasick path (younger-only accept, 3-thread break, !use_ft).
 let mut pat = Str::lit("(?i)abcd|bcd|cd|ab|zz[0-9]q");
@@ -2009,10 +1589,7 @@ pat.push_str(&rt::text(&[&"|zz", &k, &"q"]));
 let m_slow = Matcher::compile(&pat, opts_a)?;
 assert!(matches!(m_slow.wide, None));
 let ss: Str = Str::lit("................................................................ xx AB abcd BCD cD xx");
-out.clear();
-m_slow.find_all_bytes_into(ss.as_bytes(), &mut out);
-assert!(out.len() == 4 && (out[0].lo == 68 && out[0].hi == 70) && (out[1].lo == 71 && out[1].hi == 75));
-assert!((out[2].lo == 76 && out[2].hi == 79) && (out[3].lo == 80 && out[3].hi == 82));
+assert_find_all_spans(&m_slow, ss.as_bytes(), &[(68, 70), (71, 75), (76, 79), (80, 82)], &mut out);
 // Younger-only match (pqrx|qr on PQRz vs PQRX) and 3-thread break (abcdz|bcdy|cd on ABCD/ABCDZ/ABCDY).
 let mut pat2 = Str::lit("(?i)pqrx|qr|abcdz|bcdy|cd|zz[0-9]q");
 for k in 0u64..67 {
@@ -2020,22 +1597,16 @@ pat2.push_str(&rt::text(&[&"|zz", &k, &"q"]));
 }
 let m_ov = Matcher::compile(&pat2, opts_a)?;
 assert!(matches!(m_ov.wide, None));
-assert!(m_ov.accepts.len() > 64 && m_ov.un.trans.is_empty() && !m_ov.fwd.trans.is_empty() && matches!(m_ov.lead, LeadSkip::None) && matches!(m_ov.inner, InnerSkip::None) && matches!(m_ov.teddy, None));
+assert!(m_ov.accepts.len() > 64 && m_ov.un.trans.is_empty() && !m_ov.fwd.trans.is_empty() && matches!(m_ov.lead, LeadSkip::None) && matches!(m_ov.inner, InnerSkip::None) && matches!(m_ov.prog.teddy, None));
 let s_ov: Str = Str::lit("................................................................ PQRz PQRX ABCD ABCDZ ABCDY xxxx");
-out.clear();
-m_ov.find_all_bytes_into(s_ov.as_bytes(), &mut out);
-assert!(out.len() == 5 && out[0].lo == 66 && out[0].hi == 68 && out[1].lo == 70 && out[1].hi == 74);
-assert!(out[2].lo == 77 && out[2].hi == 79 && out[3].lo == 80 && out[3].hi == 85 && out[4].lo == 87 && out[4].hi == 91);
+assert_find_all_spans(&m_ov, s_ov.as_bytes(), &[(66, 68), (70, 74), (77, 79), (80, 85), (87, 91)], &mut out);
 // Single-shot find / find_at and d.len() < 64 exercise the restored !use_ft 1-thread next_sl path.
 assert!(l2_span_eq(find(&m_ov, &s_ov), Some(Span { lo: 66, hi: 68 })));
 assert!(l2_span_eq(find_at(&m_ov, &s_ov, 68), Some(Span { lo: 70, hi: 74 })));
 assert!(l2_span_eq(find_at(&m_ov, &s_ov, 74), Some(Span { lo: 77, hi: 79 })));
 assert!(l2_span_eq(find_at(&m_ov, &s_ov, 92), None));
 assert!(l2_span_eq(find(&m_ov, "....PQRz.."), Some(Span { lo: 5, hi: 7 })));
-out.clear();
-m_ov.find_all_bytes_into(b".. PQRz PQRX ABCD ABCDY ..", &mut out);
-assert!(out.len() == 4 && out[0].lo == 4 && out[0].hi == 6 && out[1].lo == 8 && out[1].hi == 12);
-assert!(out[2].lo == 15 && out[2].hi == 17 && out[3].lo == 19 && out[3].hi == 23);
+assert_find_all_spans(&m_ov, b".. PQRz PQRX ABCD ABCDY ..", &[(4, 6), (8, 12), (15, 17), (19, 23)], &mut out);
 Ok(())
 });
 }
@@ -2050,10 +1621,7 @@ let mut out_slow: Vec<Span> = Vec::new();
 let m_bd: Matcher = Matcher::compile("Sherlock.{0,20}Holmes", opts_rt)?;
 assert!(!m_bd.has_flat_dfa() && m_bd.un.trans.is_empty() && !m_bd.fwd.trans.is_empty());
 assert!(matches!(m_bd.lead, LeadSkip::None) && matches!(m_bd.prog.lead, LeadSkip::Exact { full: false, .. }));
-let mut hb: Bytes = Bytes::with_capacity(400);
-for _ in 0u64..40 {
-rt::push_byte(&mut hb, b'.');
-}
+let mut hb: Vec<u8> = vec![b'.'; 40];
 rt::push_bytes(&mut hb, "S k SS kk S.".as_bytes());
 for _ in 0u64..68 {
 rt::push_byte(&mut hb, b'.');
@@ -2097,41 +1665,18 @@ rt::push_byte(&mut hb, b'.');
 }
 let hay = &hb[..];
 assert_eq!(hay.len() as u64, 390);
-m_bd.find_all_bytes_into(hay, &mut out_fast);
-find_all_slow_into(&m_bd, hay, false, &mut out_slow);
-assert!(out_fast.len() == 4 && out_slow.len() == 4);
-for i in 0..out_fast.len() as u64 {
-let sf: Span = out_fast[i as usize];
-let ss: Span = out_slow[i as usize];
-assert!(sf.lo == ss.lo && sf.hi == ss.hi);
-}
-assert!(out_fast[0].lo == 120 && out_fast[0].hi == 135);
-assert!(out_fast[1].lo == 227 && out_fast[1].hi == 242);
-assert!(out_fast[2].lo == 264 && out_fast[2].hi == 282);
-assert!(out_fast[3].lo == 370 && out_fast[3].hi == 385);
-let fields: (u64, u8, u64, u8) = match m_bd.prog.lead {
-LeadSkip::Exact { o1, c1, o2, c2, .. } => (o1, c1, o2, c2),
-_ => {
-assert!(false);
-(0, 0, 0, 0)
-},
-};
-let (o1, c1, o2, c2) = fields;
+assert_matches_slow(&m_bd, hay, &mut out_fast, &mut out_slow);
+assert_span_list(&out_fast, &[(120, 135), (227, 242), (264, 282), (370, 385)]);
+let (o1, c1, o2, c2) = exact_lead_fields(m_bd.prog.lead);
 let mut direct: Vec<Span> = Vec::new();
 let resume: u64 = find_all_lead_exact_into(&m_bd, hay, o1, c1, o2, c2, &mut direct);
 assert!(resume > hay.len() as u64);
-assert_eq!(direct.len() as u64, out_fast.len() as u64);
-for i in 0..direct.len() as u64 {
-assert!(direct[i as usize].lo == out_fast[i as usize].lo && direct[i as usize].hi == out_fast[i as usize].hi);
-}
+assert!(l2_spans_eq(&direct, &out_fast));
 // 2. Word-boundary forward-only exact lead (`word_start == 2` lanes).
 let m_wb: Matcher = Matcher::compile("\\bSherlock.{0,20}Holmes\\b", opts_rt)?;
 assert!(!m_wb.has_flat_dfa() && m_wb.un.trans.is_empty() && !m_wb.fwd.trans.is_empty() && m_wb.word_start == 2);
 assert!(matches!(m_wb.lead, LeadSkip::None) && matches!(m_wb.prog.lead, LeadSkip::Exact { full: false, .. }));
-let mut wb: Bytes = Bytes::with_capacity(240);
-for _ in 0u64..40 {
-rt::push_byte(&mut wb, b'.');
-}
+let mut wb: Vec<u8> = vec![b'.'; 40];
 let r1: u64 = wb.len() as u64;
 rt::push_bytes(&mut wb, "xSherlock Holmes .. ".as_bytes()); // rejects: preceded by word byte
 let r2: u64 = wb.len() as u64;
@@ -2148,17 +1693,11 @@ rt::push_byte(&mut wb, b'.');
 }
 let whay = &wb[..];
 assert_eq!(whay.len() as u64, 164);
-out_fast.clear();
-out_slow.clear();
-m_wb.find_all_bytes_into(whay, &mut out_fast);
-find_all_slow_into(&m_wb, whay, false, &mut out_slow);
-assert_eq!(out_fast.len() as u64, out_slow.len() as u64);
+assert_matches_slow(&m_wb, whay, &mut out_fast, &mut out_slow);
 let mut hit_good: bool = false;
 let mut hit_hyph: bool = false;
 for i in 0..out_fast.len() as u64 {
 let sf: Span = out_fast[i as usize];
-let ss: Span = out_slow[i as usize];
-assert!(sf.lo == ss.lo && sf.hi == ss.hi);
 assert!(sf.lo != r1 + 1 && sf.lo != r2);
 if sf.lo == pos_good && sf.hi == pos_good + 15 {
 hit_good = true;
@@ -2177,56 +1716,23 @@ let m_bail: Matcher = Matcher::compile("Sherlock.{0,20}Holmes[a-z]*!", opts_rt)?
 assert!(matches!(m_bail.lead, LeadSkip::None));
 assert!(!m_bail.has_flat_dfa() && m_bail.un.trans.is_empty() && !m_bail.fwd.trans.is_empty());
 assert!(matches!(m_bail.prog.lead, LeadSkip::Exact { full: false, .. }));
-let bfields: (u64, u8, u64, u8) = match m_bail.prog.lead {
-LeadSkip::Exact { o1, c1, o2, c2, .. } => (o1, c1, o2, c2),
-_ => {
-assert!(false);
-(0, 0, 0, 0)
-},
-};
-let (bo1, bc1, bo2, bc2) = bfields;
-let mut b0: Bytes = Bytes::with_capacity(320);
-rt::push_bytes(&mut b0, "Sherlock Holmes".as_bytes());
-for _ in 0u64..280 {
-rt::push_byte(&mut b0, b'a');
-}
-rt::push_byte(&mut b0, b'!');
+let (bo1, bc1, bo2, bc2) = exact_lead_fields(m_bail.prog.lead);
+let b0: Vec<u8> = word_bound_repeat(b"Sherlock Holmes", b"a", 280, b"!");
 let h0 = &b0[..];
-out_fast.clear();
-out_slow.clear();
-m_bail.find_all_bytes_into(h0, &mut out_fast);
-find_all_slow_into(&m_bail, h0, false, &mut out_slow);
-assert!(out_fast.len() == 1 && out_slow.len() == 1);
-assert!(out_fast[0].lo == out_slow[0].lo && out_fast[0].hi == out_slow[0].hi);
-assert!(out_fast[0].lo == 0 && out_fast[0].hi == 296);
+assert_matches_slow(&m_bail, h0, &mut out_fast, &mut out_slow);
+assert_span_list(&out_fast, &[(0, 296)]);
 direct.clear();
 assert_eq!(find_all_lead_exact_into(&m_bail, h0, bo1, bc1, bo2, bc2, &mut direct), 0);
-let mut b140: Bytes = Bytes::with_capacity(460);
-for _ in 0u64..140 {
-rt::push_byte(&mut b140, b'.');
-}
-rt::push_bytes(&mut b140, "Sherlock Holmes".as_bytes());
-for _ in 0u64..280 {
-rt::push_byte(&mut b140, b'a');
-}
-rt::push_byte(&mut b140, b'!');
+let b140: Vec<u8> = word_bound_repeat(b"", b".", 140, h0);
 let h140 = &b140[..];
-out_fast.clear();
-out_slow.clear();
-m_bail.find_all_bytes_into(h140, &mut out_fast);
-find_all_slow_into(&m_bail, h140, false, &mut out_slow);
-assert!(out_fast.len() == 1 && out_slow.len() == 1);
-assert!(out_fast[0].lo == out_slow[0].lo && out_fast[0].hi == out_slow[0].hi);
-assert!(out_fast[0].lo == 140 && out_fast[0].hi == 436);
+assert_matches_slow(&m_bail, h140, &mut out_fast, &mut out_slow);
+assert_span_list(&out_fast, &[(140, 436)]);
 direct.clear();
 assert_eq!(find_all_lead_exact_into(&m_bail, h140, bo1, bc1, bo2, bc2, &mut direct), 140);
 // 4. Folded forward-only lead parity on the same overflow shape (<= 64 forward states).
 let m_fold: Matcher = Matcher::compile("(?i)ab.{0,20}f", opts_rt)?;
 assert!(!m_fold.has_flat_dfa() && m_fold.un.trans.is_empty() && m_fold.fwd.direct.len() >= 512 && m_fold.accepts.len() <= 64 && matches!(m_fold.lead, LeadSkip::None) && matches!(m_fold.prog.lead, LeadSkip::Fold { full: false, .. }));
-let mut fb: Bytes = Bytes::with_capacity(200);
-for _ in 0u64..60 {
-rt::push_byte(&mut fb, b'.');
-}
+let mut fb: Vec<u8> = vec![b'.'; 60];
 rt::push_bytes(&mut fb, "AB f".as_bytes());
 for _ in 0u64..60 {
 rt::push_byte(&mut fb, b'.');
@@ -2241,19 +1747,8 @@ rt::push_byte(&mut fb, b'.');
 rt::push_bytes(&mut fb, "ab 123456789012345678901 f".as_bytes());
 let fhay = &fb[..];
 assert_eq!(fhay.len() as u64, 197);
-out_fast.clear();
-out_slow.clear();
-m_fold.find_all_bytes_into(fhay, &mut out_fast);
-find_all_slow_into(&m_fold, fhay, false, &mut out_slow);
-assert_eq!(out_fast.len() as u64, out_slow.len() as u64);
-for i in 0..out_fast.len() as u64 {
-let sf: Span = out_fast[i as usize];
-let ss: Span = out_slow[i as usize];
-assert!(sf.lo == ss.lo && sf.hi == ss.hi);
-}
-assert_eq!(out_fast.len() as u64, 2);
-assert!(out_fast[0].lo == 60 && out_fast[0].hi == 64);
-assert!(out_fast[1].lo == 124 && out_fast[1].hi == 131);
+assert_matches_slow(&m_fold, fhay, &mut out_fast, &mut out_slow);
+assert_span_list(&out_fast, &[(60, 64), (124, 131)]);
 let ffields: (u64, u8, u8, u64, u8, u8, u64) = match m_fold.prog.lead {
 LeadSkip::Fold { o1, c1, m1, o2, c2, m2, fmask, .. } => (o1, c1, m1, o2, c2, m2, fmask),
 _ => {
@@ -2265,10 +1760,7 @@ let (fo1, fc1, fm1, fo2, fc2, fm2, ffmask) = ffields;
 direct.clear();
 let fresume: u64 = find_all_lead_fold_into(&m_fold, fhay, fo1, fc1, fm1, fo2, fc2, fm2, ffmask, &mut direct);
 assert!(fresume > fhay.len() as u64);
-assert_eq!(direct.len() as u64, out_fast.len() as u64);
-for i in 0..direct.len() as u64 {
-assert!(direct[i as usize].lo == out_fast[i as usize].lo && direct[i as usize].hi == out_fast[i as usize].hi);
-}
+assert!(l2_spans_eq(&direct, &out_fast));
 // 5. Folded <= 64-state forward-only DEAD_CK_TRIGGER bailout at cand == 0 and cand > 0.
 let m_fbail: Matcher = Matcher::compile("(?i)ab.{0,16}f[0-9]*!", opts_rt)?;
 assert!(!m_fbail.has_flat_dfa() && m_fbail.un.trans.is_empty() && m_fbail.fwd.direct.len() >= 512 && m_fbail.accepts.len() <= 64 && matches!(m_fbail.lead, LeadSkip::None) && matches!(m_fbail.prog.lead, LeadSkip::Fold { full: false, .. }));
@@ -2280,44 +1772,21 @@ assert!(false);
 },
 };
 let (fbo1, fbc1, fbm1, fbo2, fbc2, fbm2, fbfmask) = fbfields;
-let mut fa: Bytes = Bytes::with_capacity(540);
-rt::push_bytes(&mut fa, "AB f".as_bytes());
-for _ in 0u64..520 {
-rt::push_byte(&mut fa, b'7');
-}
-rt::push_byte(&mut fa, b'!');
+let fa: Vec<u8> = word_bound_repeat(b"AB f", b"7", 520, b"!");
 let fha = &fa[..];
 assert_eq!(fha.len() as u64, 525);
 direct.clear();
 assert_eq!(find_all_lead_fold_into(&m_fbail, fha, fbo1, fbc1, fbm1, fbo2, fbc2, fbm2, fbfmask, &mut direct), 0);
-out_fast.clear();
-out_slow.clear();
-m_fbail.find_all_bytes_into(fha, &mut out_fast);
-find_all_slow_into(&m_fbail, fha, false, &mut out_slow);
-assert!(out_fast.len() == 1 && out_slow.len() == 1);
-assert!(out_fast[0].lo == out_slow[0].lo && out_fast[0].hi == out_slow[0].hi);
-assert!(out_fast[0].lo == 0 && out_fast[0].hi == 525);
-let mut fc: Bytes = Bytes::with_capacity(560);
-rt::push_bytes(&mut fc, ".ABf!\n".as_bytes());
-rt::push_bytes(&mut fc, "Ab f".as_bytes());
-for _ in 0u64..520 {
-rt::push_byte(&mut fc, b'7');
-}
-rt::push_byte(&mut fc, b'!');
+assert_matches_slow(&m_fbail, fha, &mut out_fast, &mut out_slow);
+assert_span_list(&out_fast, &[(0, 525)]);
+let fc: Vec<u8> = word_bound_repeat(b".ABf!\nAb f", b"7", 520, b"!");
 let fhc = &fc[..];
 assert_eq!(fhc.len() as u64, 531);
 direct.clear();
 assert_eq!(find_all_lead_fold_into(&m_fbail, fhc, fbo1, fbc1, fbm1, fbo2, fbc2, fbm2, fbfmask, &mut direct), 6);
-assert!(direct.len() == 1 && direct[0].lo == 1 && direct[0].hi == 5);
-out_fast.clear();
-out_slow.clear();
-m_fbail.find_all_bytes_into(fhc, &mut out_fast);
-find_all_slow_into(&m_fbail, fhc, false, &mut out_slow);
-assert!(out_fast.len() == 2 && out_slow.len() == 2);
-assert!(out_fast[0].lo == out_slow[0].lo && out_fast[0].hi == out_slow[0].hi);
-assert!(out_fast[1].lo == out_slow[1].lo && out_fast[1].hi == out_slow[1].hi);
-assert!(out_fast[0].lo == 1 && out_fast[0].hi == 5);
-assert!(out_fast[1].lo == 6 && out_fast[1].hi == 531);
+assert_span_list(&direct, &[(1, 5)]);
+assert_matches_slow(&m_fbail, fhc, &mut out_fast, &mut out_slow);
+assert_span_list(&out_fast, &[(1, 5), (6, 531)]);
 Ok(())
 });
 }
@@ -2336,7 +1805,7 @@ let mut m_compact: Matcher = m.clone();
 m_compact.un.direct = Vec::new();
 let has_direct: bool = m.un.direct.len() >= 512;
 for &hay in hays.iter() {
-if needs_unicode_pike(&m, hay) {
+if m.has_uni_nwb && !rt::bytes::is_valid_utf8(hay) {
 continue;
 }
 let froms: &[u64] = &[0, 1, 2, hay.len() as u64];
@@ -2352,26 +1821,30 @@ let expect: bool = matches!(pike_search(&m, hay, from), Some(_));
 let got_c: bool = matches!(match_un_plain(&m_compact, hay, from, true), FwdStep::Match(_));
 assert!(got_c == expect);
 if has_direct {
-let got_d: bool = match_un_plain_direct_bool(&m, hay, from);
-assert!(got_d == expect);
+let got_d = match_un_plain_direct_bool_step(&m, hay, from);
+if expect {
+assert!(matches!(got_d, FwdStep::Match(_)));
+} else {
+assert!(got_d == FwdStep::NoMatch);
+}
 assert!(matches!(match_un_plain(&m, hay, from, true), FwdStep::Match(_)) == expect);
 }
 }
 assert!(match_un_plain(&m_compact, hay, hay.len() as u64 + 1, true) == FwdStep::NoMatch);
 assert!(match_un_plain(&m_compact, hay, u64::MAX, true) == FwdStep::NoMatch);
 if has_direct {
-assert!(!match_un_plain_direct_bool(&m, hay, hay.len() as u64 + 1));
-assert!(!match_un_plain_direct_bool(&m, hay, u64::MAX));
+assert!(match_un_plain_direct_bool_step(&m, hay, hay.len() as u64 + 1) == FwdStep::NoMatch);
+assert!(match_un_plain_direct_bool_step(&m, hay, u64::MAX) == FwdStep::NoMatch);
 }
 }
 }
 // Confirm the direct and compact paths actually ran on a multi-byte min_bytes pattern.
 let mw: Matcher = Matcher::compile("\\w{3}\\s+\\w{3}", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(mw.prog.min_bytes == 7 && mw.un.direct.len() >= 512);
-assert!(match_un_plain_direct_bool(&mw, b"foo bar", 0));
-assert!(!match_un_plain_direct_bool(&mw, b"foo ba", 0));
-assert!(!match_un_plain_direct_bool(&mw, b"xx foo ba", 0));
-assert!(match_un_plain_direct_bool(&mw, b"xx foo bar", 0));
+assert!(matches!(match_un_plain_direct_bool_step(&mw, b"foo bar", 0), FwdStep::Match(_)));
+assert!(match_un_plain_direct_bool_step(&mw, b"foo ba", 0) == FwdStep::NoMatch);
+assert!(match_un_plain_direct_bool_step(&mw, b"xx foo ba", 0) == FwdStep::NoMatch);
+assert!(matches!(match_un_plain_direct_bool_step(&mw, b"xx foo bar", 0), FwdStep::Match(_)));
 let mwb: Matcher = Matcher::compile("\\B\\w{3}\\b", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(mwb.word_mask != 0 && mwb.prog.min_bytes == 3);
 assert!(matches!(match_un_plain(&mwb, b"abcd", 0, true), FwdStep::Match(_)));
@@ -2397,14 +1870,11 @@ m_compact.un.direct = Vec::new();
 for &pre in prefixes.iter() {
 for &core in cores.iter() {
 for &suf in suffixes.iter() {
-let mut buf: Bytes = Bytes::with_capacity(pre.len() + core.len() + suf.len());
-rt::push_bytes(&mut buf, pre);
-rt::push_bytes(&mut buf, core);
-rt::push_bytes(&mut buf, suf);
+let mut buf: Vec<u8> = Vec::with_capacity(pre.len() + core.len() + suf.len());
+buf.extend_from_slice(pre);
+buf.extend_from_slice(core);
+buf.extend_from_slice(suf);
 let hay = &buf[..];
-if needs_unicode_pike(&m, hay) {
-continue;
-}
 let from_lim: u64 = if hay.len() < 4 {
 hay.len() as u64
 } else {
@@ -2415,7 +1885,12 @@ if align_utf8_ceil(hay, from) != from {
 continue;
 }
 let expect: bool = matches!(pike_search(&m, hay, from), Some(_));
-assert!(match_un_plain_direct_bool(&m, hay, from) == expect);
+let got_d = match_un_plain_direct_bool_step(&m, hay, from);
+if expect {
+assert!(matches!(got_d, FwdStep::Match(_)));
+} else {
+assert!(got_d == FwdStep::NoMatch);
+}
 assert!(matches!(match_un_plain(&m_compact, hay, from, true), FwdStep::Match(_)) == expect);
 }
 }
@@ -2426,10 +1901,112 @@ assert!(matches!(match_un_plain(&m_compact, hay, from, true), FwdStep::Match(_))
 let mw: Matcher = Matcher::compile("\\w{4}\\s+\\w{4}", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(mw.un.direct.len() >= 512);
 assert_eq!(mw.prog.min_bytes, 9);
-assert!(match_un_plain_direct_bool(&mw, b"........\xc3\xa9bcd efgh", 0));
-assert!(!match_un_plain_direct_bool(&mw, b"........\xc3\xa9bcd efg", 0));
-assert!(match_un_plain_direct_bool(&mw, b"................................abcd efgh", 0));
-assert!(!match_un_plain_direct_bool(&mw, b"................................abcd efg", 0));
+assert!(matches!(match_un_plain_direct_bool_step(&mw, b"........\xc3\xa9bcd efgh", 0), FwdStep::Match(_)));
+assert!(match_un_plain_direct_bool_step(&mw, b"........\xc3\xa9bcd efg", 0) == FwdStep::NoMatch);
+assert!(matches!(match_un_plain_direct_bool_step(&mw, b"................................abcd efgh", 0), FwdStep::Match(_)));
+assert!(match_un_plain_direct_bool_step(&mw, b"................................abcd efg", 0) == FwdStep::NoMatch);
+Ok(())
+});
+}
+
+#[test]
+fn eof_anchor_classifies_and_matches_anchored_patterns_identically_to_pikevm() {
+rt::testing::check(|| {
+let bounded: &[(Str, u64)] = &[(Str::lit("\\w{4}$"), 16), (Str::lit("(?-u)\\w{4}$"), 4), (Str::lit("(?i)k$"), 3), (Str::lit("(?i)s$"), 2), (Str::lit("\\b$"), 0), (Str::lit("foo[0-9]{2}$"), 5), (Str::lit("(foo|bar|baz)$"), 3)];
+for (pat, want) in bounded.iter() {
+let m: Matcher = Matcher::compile(pat, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(matches!(m.eof_anchor, EofAnchor::Bounded { max_bytes, .. } if max_bytes == *want));
+}
+for &pat in ["\\w+$", "a+b+$"].iter() {
+assert!(matches!(Matcher::compile(pat, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?.eof_anchor, EofAnchor::Unbounded(..)));
+}
+for &pat in ["\\w{4}", "a|b$", "a$b", "(?m)\\w{4}$", "^\\w{4}$"].iter() {
+assert!(matches!(Matcher::compile(pat, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?.eof_anchor, EofAnchor::Absent));
+}
+let mw4: Matcher = Matcher::compile("\\w{4}$", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(mw4.un.direct.len() >= 512);
+for i in 0u64..mw4.un.direct.len() as u64 {
+let e: u16 = mw4.un.direct[i as usize];
+if e < DDEAD_ENTRY {
+assert_eq!((e as u32 & 0x8000), 0);
+}
+}
+let pats: &[Str] = &[Str::lit("\\w{4}$"), Str::lit("(?-u)\\w{4}$"), Str::lit("(?i)k$"), Str::lit("(?i)s$"), Str::lit("$"), Str::lit("a*$"), Str::lit("\\b$"), Str::lit("\\B$"), Str::lit("\\B\\w{4}$"), Str::lit("\\w+$"), Str::lit("a+b+$"), Str::lit("a\\z"), Str::lit("foo[0-9]{2}$"), Str::lit("[0-9]{4}$"), Str::lit("(foo|bar|baz)$"), Str::lit("[a-z]{2}@x$"), Str::lit("[a-z0-9]{4}$"), Str::lit("a|b$"), Str::lit("a$b"), Str::lit("(?m)\\w{4}$"), Str::lit("(?-u)(?u:\\b{start-half})a$"), Str::lit("(?-u)(?u:\\b)a{1,2}$"), Str::lit("(?-u)(?u:\\B)a{1,2}$"), Str::lit("(?-u)(?u:\\B)a?$"), Str::lit("(?-u)(?u:\\B)[a-zA-Z]{1,2}$"), Str::lit("\\ba{1,2}$")];
+let hays: &[&[u8]] = &[&b""[..], &b"a"[..], &b"}"[..], &b"abcd"[..], &b"xabcd"[..], &b"xxabcd"[..], &b"xxxabcd"[..], &b"abcd\nxyz"[..], &b"abcd}"[..], &b"aaaa\xe2\x84\xaa"[..], &b"aaaa\xc5\xbf"[..], &b"aaaa\xc3\xa9"[..], &b"aaaa\xc3\xa9\xa9"[..], &b"\xc3\xa9"[..], &b"0123456789012345678901234567890123456789\xf0\x90\x90\x80\xf0\x90\x90\x80\xf0\x90\x90\x80\xf0\x90\x90\x80"[..], &b"xxxxxxxxxxxxxxxx\xc3\xa9aaaaaaaaaaaaaaa"[..], &b"xxxx\xffaaaaaaaaaaaaaaaa"[..], &b"xxxx\xff\xf0\x90\x90\x80\xf0\x90\x90\x80\xf0\x90\x90\x80\xf0\x90\x90\x80"[..], &b"xxxx \x80"[..], &b"xxxxa\x80"[..], &b"xxxx\xff"[..], &b"xxxx\xc2\xa0a"[..], &b"xxxx\xc3\xa9a"[..], &b"xxxxfoo42"[..], &b"xxxxfoo4"[..], &b"xxxx1234"[..], &b"xxxxbar"[..], &b"xxxxbaz}"[..], &b"xxxxab@x"[..], &b"................................ab@x"[..], &b"aabb \xc3\xa9 aabb"[..], &b"aabb \xc3\xa9 aa"[..], &b"aaaa bbbb cccc dddd"[..], &b"aaaa bbbb cccc ddd}"[..], &b"aaaa\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9"[..], &b"................................................................ab12"[..]];
+for pat in pats.iter() {
+let m: Matcher = Matcher::compile(pat, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let direct: bool = !m.has_uni_nwb && m.un.direct.len() >= 512;
+let eof_only: bool = !matches!(m.eof_anchor, EofAnchor::Absent);
+for &hay in hays.iter() {
+for &from in [0u64, 1u64, 2u64, 3u64, 4u64, hay.len() as u64].iter() {
+if from > hay.len() as u64 {
+continue;
+}
+let aligned: u64 = if m.prog.byte_mode {
+from
+} else {
+align_utf8_ceil(hay, from)
+};
+let want: Option<Span> = pike_search(&m, hay, aligned);
+let expect: bool = matches!(want, Some(_));
+assert!(m.is_match_bytes_at(hay, from) == expect);
+assert!(pk_span_eq(m.find_bytes_at(hay, from), want));
+if direct && aligned == from {
+let got_d = match_un_plain_direct_bool_step(&m, hay, from);
+if expect {
+assert!(matches!(got_d, FwdStep::Match(_)));
+} else {
+assert!(got_d == FwdStep::NoMatch);
+}
+}
+}
+if eof_only {
+let all: Vec<Span> = find_all_bytes(&m, hay);
+let want0: Option<Span> = pike_search(&m, hay, 0);
+let got0: Option<Span> = if all.is_empty() {
+None
+} else {
+Some(all[0])
+};
+assert!(all.len() <= 1 && pk_span_eq(got0, want0));
+}
+assert!(!m.is_match_bytes_at(hay, hay.len() as u64 + 1));
+assert!(!m.is_match_bytes_at(hay, u64::MAX));
+}
+}
+// Verify range and inner-seeded direct paths (and EOF-only find_all_bytes skip of find_all_direct_into).
+let m_rng: Matcher = Matcher::compile("[0-9]{4}$", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(matches!(m_rng.skip, SkipKind::Range { .. }) && m_rng.un.direct.len() >= 512);
+let m_in: Matcher = Matcher::compile("[a-z]{2}@x$", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let in_hay: &[u8] = b"................................ab@x";
+assert!(inner_ready(m_in.inner, in_hay, 0) && m_in.un.direct.len() >= 512);
+assert!(pk_span_eq(m_in.find_bytes_at(in_hay, 0), Some(Span { lo: 32, hi: 36 })));
+// byte_mode + has_uni_nwb must still align raw_tail to a UTF-8 scalar boundary (no bail on valid UTF-8).
+let m_bm: Matcher = Matcher::compile("(?-u)(?u:\\B)a?$", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(m_bm.has_uni_nwb && m_bm.prog.byte_mode && m_bm.un.direct.len() >= 512 && matches!(m_bm.skip, SkipKind::None));
+assert!(un_eof_prepare(&m_bm, b"\xc3\xa9", 0) == EofPrep::Scan(2));
+assert!(!matches!(match_un_plain_direct_bool_step(&m_bm, b"\xc3\xa9", 0), FwdStep::Bail(_)));
+assert!(is_match(&m_bm, "\u{e9}") == matches!(pike_search(&m_bm, b"\xc3\xa9", 0), Some(_)));
+let m_sh: Matcher = Matcher::compile("(?-u)(?u:\\b{start-half}a|\\b)$", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(!matches!(un_eof_prepare(&m_sh, b"\xc3\xa9", 0), EofPrep::Bail(_)));
+assert!(!matches!(match_un_plain_direct_bool_step(&m_sh, b"\xc3\xa9", 0), FwdStep::Bail(_)));
+let mw: Matcher = Matcher::compile("foo$", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(!is_match_bytes(&mw, b"xfoo") && is_match_bytes(&mw, b" foo") && is_match_bytes(&mw, b"foo"));
+let ml_w: Matcher = Matcher::from_parsed(&parse_runtime_lossy("(?-u)(?u:\\w)$")?, CompileOptions { budget: BudgetMode::Runtime, unicode: true, ucp: false, word: false, longest: false, dialect: Dialect::Default })?;
+let ml_s: Matcher = Matcher::from_parsed(&parse_runtime_lossy("(?-u)\\u{dca9}$")?, CompileOptions { budget: BudgetMode::Runtime, unicode: true, ucp: false, word: false, longest: false, dialect: Dialect::Default })?;
+let lossy_hays: &[&[u8]] = &[&b"aaaa\xc3\xa9"[..], &b"aaaa\xc3\xa9\xa9"[..], &b"aaaa"[..]];
+for &hay in lossy_hays.iter() {
+assert!(is_match_bytes(&ml_w, hay) == matches!(pike_search(&ml_w, hay, 0), Some(_)));
+assert!(is_match_bytes(&ml_s, hay) == matches!(pike_search(&ml_s, hay, 0), Some(_)));
+}
+let mc: Matcher = Matcher::compile("(?-u)\\w{70}$", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(matches!(mc.skip, SkipKind::None) && !mc.un.trans.is_empty() && mc.un.direct.is_empty());
+assert!(matches!(mc.eof_anchor, EofAnchor::Bounded { max_bytes: 70, .. }));
+let mut a80: Vec<u8> = vec![b'a'; 80];
+assert!(is_match_bytes(&mc, &a80));
+assert!(!is_match_bytes(&mc, &(&a80)[..69]));
+rt::push_byte(&mut a80, b'!');
+assert!(!is_match_bytes(&mc, &a80));
 Ok(())
 });
 }

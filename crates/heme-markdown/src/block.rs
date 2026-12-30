@@ -179,14 +179,14 @@ write!(f, "TableLayout {{ start: {}, end: {}, body: {} }}", self.start, self.end
 #[derive(Clone, Debug)]
 pub struct Inlines {
 pub(crate) inl: InlScratch,
-pub(crate) cell_buf: Out,
-pub(crate) cell_unesc: Out,
+pub(crate) cell_buf: Vec<u8>,
+pub(crate) cell_unesc: Vec<u8>,
 pub(crate) dspans: Vec<Span>,
 pub(crate) rspans: Vec<Span>,
 }
 
 pub(crate) fn block_scratch_new() -> Inlines {
-Inlines { inl: inl_scratch_new(), cell_buf: Out::new(0), cell_unesc: Out::new(0), dspans: Vec::new(), rspans: Vec::new() }
+Inlines { inl: inl_scratch_new(), cell_buf: Vec::with_capacity(0), cell_unesc: Vec::with_capacity(0), dspans: Vec::new(), rspans: Vec::new() }
 }
 
 #[inline]
@@ -401,7 +401,7 @@ next_row_pipe(s, from, from, to, has_ticks, true, &mut ticks) < to
 }
 
 /// Replaces unescaped `\|` with `|` inside `s[from..to]` into `dst`.
-pub(crate) fn unescape_pipes_into(dst: &mut Out, s: &[u8], from: u64, to: u64) {
+pub(crate) fn unescape_pipes_into(dst: &mut Vec<u8>, s: &[u8], from: u64, to: u64) {
 let mut seg: u64 = from;
 let mut i: u64 = from;
 while i < to {
@@ -410,14 +410,14 @@ if hit >= to {
 break;
 }
 if escaped_at_b(s, hit) && hit > from {
-out_bytes(dst, &s[seg as usize..hit.wrapping_sub(1) as usize]);
-out_byte(dst, 124);
+dst.extend_from_slice(&s[seg as usize..hit.wrapping_sub(1) as usize]);
+dst.push(124);
 seg = hit.wrapping_add(1);
 }
 i = hit.wrapping_add(1);
 }
 if seg < to {
-out_bytes(dst, &s[seg as usize..to as usize]);
+dst.extend_from_slice(&s[seg as usize..to as usize]);
 }
 }
 

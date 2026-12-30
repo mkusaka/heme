@@ -22,11 +22,15 @@ impl Parser {
 
 impl Parser {
     pub fn eat_opt_q(&mut self) -> bool {
-        if self.at_qalt() {
-            false
-        } else {
-            self.eat(b'?')
+        let saved_at = self.at;
+        let saved_last = self.last;
+        self.skip();
+        if !self.at_qalt() && self.eat(b'?') {
+            return true;
         }
+        self.at = saved_at;
+        self.last = saved_last;
+        false
     }
 }
 

@@ -260,7 +260,7 @@ match &self.parts[i as usize] {
 Part::AtEnd | Part::AtStart | Part::LineStart(_) | Part::LineEnd(_) | Part::Not { .. } => return false,
 Part::Sym(set) => {
 let s = &self.sets[*set as usize];
-if pcre_raw_set_holds(s, 10) || (crlf && pcre_raw_set_holds(s, 13)) {
+if pat_holds(s, 10) || (crlf && pat_holds(s, 13)) {
 return false;
 }
 },
@@ -279,13 +279,17 @@ pub multi_line: bool,
 pub dot_all: bool,
 pub crlf: bool,
 pub need_captures: bool,
+/// Read bare script properties (such as `\p{Greek}`) as `Script_Extensions` (PCRE2) when
+/// `true`, or `Script` (Oniguruma/jq) when `false`. Explicit `sc=` and `scx=` prefixes are
+/// unaffected.
+pub script_extensions: bool,
 }
 
 /// Compile `pattern` with default flags (`case_insensitive = false`, `multi_line = false`, `dot_all = false`).
 /// Runs the separate byte-oriented PCRE engine (e.g. `a(?!b)` accepts an ill-formed byte like
 /// `b"a\xff"`, intentionally differing from strict Unicode-mode `Matcher` and `Pike`).
 pub fn compile_pcre(pattern: &str) -> Result<PcreMatcher, Refused> {
-compile_pcre_with(pattern, PcreOptions { case_insensitive: false, multi_line: false, dot_all: false, crlf: false, need_captures: true })
+compile_pcre_with(pattern, PcreOptions { case_insensitive: false, multi_line: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })
 }
 
 /// Compile `pattern` with explicit case-insensitivity, multiline `^`/`$`, dot-matches-newline, and CRLF flags.
@@ -294,6 +298,7 @@ pat_check_bytes(pattern, BudgetMode::Runtime)?;
 let mut p: Parser = pat_parser(pattern, true);
 p.budget = BudgetMode::Runtime;
 p.pcre_mode = true;
+p.script_extensions = opts.script_extensions;
 p.flags.icase = opts.case_insensitive;
 p.flags.multiline = opts.multi_line;
 p.flags.dotall = opts.dot_all;

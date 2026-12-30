@@ -14,21 +14,6 @@ pub has_excludes: bool,
 pub sort_entries: bool,
 }
 
-/// Device + inode pair for `-L` / `--follow` ancestor symlink-loop detection.
-#[derive(Clone, Copy, Debug)]
-pub struct DevIno {
-pub dev: u64,
-pub ino: u64,
-}
-
-#[inline]
-pub fn dir_dev_ino(dir: &DirFd) -> Option<DevIno> {
-match 'try_1: {
-let st: CStat = match dir.borrow().fstat() { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
-Ok(Some(DevIno { dev: rt::sys::stat_dev(st), ino: rt::sys::stat_ino(st) }))
-} { Ok(v) => v, Err(Errno { .. }) => None, }
-}
-
 /// Whether `--one-file-system` (`rg -x`) makes `names[off..off + len]` a mount boundary: a
 /// child directory whose `st_dev` differs from its parent's is never descended into.
 /// Comparing a child with its own parent is the same skip `rg` makes against the walk root,
@@ -39,12 +24,9 @@ pub fn one_fs_crosses(opts: &Options, dir: &DirFd, names: &Bytes, off: u64, len:
 if !opts.one_file_system {
 return false;
 }
-let mut parent_dev: u64 = 0;
-if let Some(id) = dir_dev_ino(dir) {
-parent_dev = id.dev;
-} else {
+let Some(parent_dev) = heme_walk::dir_dev(dir) else {
 return false;
-}
+};
 let flags: i32 = if opts.follow {
 0
 } else {
@@ -56,11 +38,11 @@ rt::sys::stat_dev(st) != parent_dev
 }
 
 #[inline]
-pub fn clone_dev_inos(anc: &[DevIno]) -> Vec<DevIno> {
+pub fn clone_dev_inos(anc: &[FileId]) -> Vec<FileId> {
 if anc.is_empty() {
 return Vec::new();
 }
-let mut out: Vec<DevIno> = Vec::with_capacity(anc.len());
+let mut out: Vec<FileId> = Vec::with_capacity(anc.len());
 for &a in anc.iter() {
 out.push(a);
 }
@@ -68,9 +50,9 @@ out
 }
 
 #[inline]
-pub fn ancestors_contain(anc: &[DevIno], id: DevIno) -> bool {
+pub fn ancestors_contain(anc: &[FileId], id: FileId) -> bool {
 for &a in anc.iter() {
-if a.dev == id.dev && a.ino == id.ino {
+if a == id {
 return true;
 }
 }
@@ -155,8 +137,8 @@ let flags: i32 = if opts.follow {
 } else {
 rt::os::AT_SYMLINK_NOFOLLOW
 };
-let ok: bool = match 'try_4: {
-match dir.fstatat_in(names, off, len, &mut st, flags) { Ok(v) => v, Err(e) => break 'try_4 Err(e) };
+let ok: bool = match 'try_3: {
+match dir.fstatat_in(names, off, len, &mut st, flags) { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 if !ok {
@@ -169,24 +151,63 @@ sz > 0 && sz as u64 > max_sz
 /// Returns the `errno` for a broken symlink encountered under `-L` / `--follow`.
 pub fn broken_symlink_errno(dir: &DirFd, names: &Bytes, off: u64, len: u64) -> i32 {
 let mut st: CStat = rt::sys::zero_stat();
-match 'try_5: {
-match dir.fstatat_in(names, off, len, &mut st, 0) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
+match 'try_4: {
+match dir.fstatat_in(names, off, len, &mut st, 0) { Ok(v) => v, Err(e) => break 'try_4 Err(e) };
 Ok(libc::ENOENT)
 } { Ok(v) => v, Err(Errno { code }) => code, }
 }
 
 /// Formats a symlink loop warning message matching `rg -L`.
 pub fn fmt_loop_msg(path: &[u8]) -> Str {
-let p: Str = path_lossy(path);
+let p: Str = fmt_diag_path(path);
 rt::text(&[&"hgrep: File system loop found: ", &p, &" points to an ancestor"])
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum FollowRefusal {
+Loop,
+NoFileId,
+StatFailed(i32),
+}
+
+/// Decides whether `-L` may enter a followed child directory. An unavailable (`None`) file
+/// identity fails closed so a symlink cycle on a volume without file numbers cannot loop forever.
+#[inline]
+pub(crate) fn follow_child_check(anc: &[FileId], id: Option<FileId>) -> Result<FileId, FollowRefusal> {
+match id {
+Some(cid) => if ancestors_contain(anc, cid) {
+Err(FollowRefusal::Loop)
+} else {
+Ok(cid)
+},
+None => Err(FollowRefusal::NoFileId),
+}
+}
+
+/// Reads `dir`'s file identity and checks it against `anc`, preserving `fstat` errno codes.
+pub(crate) fn follow_dir_check(anc: &[FileId], dir: &DirFd) -> Result<FileId, FollowRefusal> {
+let id: Option<FileId> = match heme_walk::dir_file_id(dir) { Ok(v) => v, Err(Errno { code }) => return Err(FollowRefusal::StatFailed(code)), };
+follow_child_check(anc, id)
+}
+
+pub(crate) fn fmt_follow_refusal(reason: FollowRefusal, path: &[u8]) -> Str {
+match reason {
+FollowRefusal::Loop => fmt_loop_msg(path),
+FollowRefusal::NoFileId => {
+let p: Str = fmt_diag_path(path);
+rt::text(&[&"hgrep: ", &p, &": skipping directory under -L because its file identity is unavailable"])
+},
+FollowRefusal::StatFailed(code) => fmt_errno_msg(path, code),
+}
 }
 
 /// Formats a walk error (preserving pre-formatted `bgrep: ...` diagnostics).
 pub fn fmt_walk_err(bad: &str) -> Str {
-if bad.starts_with("hgrep: ") {
-rt::owned(&bad)
+let safe: Str = rt::text::escape_term_hazards(bad);
+if safe.starts_with("hgrep: ") {
+safe
 } else {
-rt::text(&[&"hgrep: ", &bad, &": could not be read"])
+rt::text(&[&"hgrep: ", &safe, &": could not be read"])
 }
 }
 
@@ -225,8 +246,8 @@ opts.raw_ignore_files[idx as usize].clone()
 } else {
 rt::OsPath::from_str(&opts.ignore_files[idx as usize])
 };
-let res: Result<Option<Bytes>, i32> = match 'try_8: {
-Ok(Ok(match heme_walk::read_ignore_path_bytes(os_p.view_of()) { Ok(v) => v, Err(e) => break 'try_8 Err(e) }))
+let res: Result<Option<Bytes>, i32> = match 'try_7: {
+Ok(Ok(match heme_walk::read_ignore_path_bytes(os_p.view_of()) { Ok(v) => v, Err(e) => break 'try_7 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 match &res {
 Ok(Some(data)) => root_ig.add_custom_ignore_bytes(root_prefix.as_bytes(), data),
@@ -322,7 +343,7 @@ rt::push_bytes(out, &source[run_start as usize..source.len()]);
 }
 }
 
-pub fn join_rel_bytes_in(flavor: PathFlavor, parent: &[u8], leaf: &[u8]) -> Bytes {
+pub fn join_rel_bytes(parent: &[u8], leaf: &[u8], flavor: PathFlavor) -> Bytes {
 if parent.is_empty() {
 return path_bytes(leaf);
 }
@@ -343,50 +364,13 @@ rt::push_bytes(&mut out, leaf);
 out
 }
 
-pub fn join_rel_bytes(parent: &[u8], leaf: &[u8]) -> Bytes {
-join_rel_bytes_in(rt::path::host_flavor(), parent, leaf)
-}
-
-pub(crate) fn join_rel_paths_in(flavor: PathFlavor, parent: &[u8], leaf: &[u8]) -> Str {
-let b: Bytes = join_rel_bytes_in(flavor, parent, leaf);
+pub fn join_root_rel(root: &[u8], rel: &[u8], flavor: PathFlavor) -> Str {
+let b: Bytes = join_rel_bytes(root, rel, flavor);
 path_lossy(&b)
 }
 
-pub fn join_root_rel_bytes_in(flavor: PathFlavor, root: &[u8], rel: &[u8]) -> Bytes {
-if rel.is_empty() {
-return path_bytes(root);
-}
-if root.is_empty() {
-return path_bytes(rel);
-}
-let need_sep: bool = needs_path_sep_in(flavor, root);
-let mut out: Bytes = Bytes::with_capacity((root.len() as u64 + rel.len() as u64 + (if need_sep {
-1
-} else {
-0
-})) as usize);
-rt::push_bytes(&mut out, root);
-if need_sep {
-rt::push_byte(&mut out, path_sep_for(flavor));
-}
-rt::push_bytes(&mut out, rel);
-out
-}
-
-pub fn join_root_rel_bytes(root: &[u8], rel: &[u8]) -> Bytes {
-join_root_rel_bytes_in(rt::path::host_flavor(), root, rel)
-}
-
-pub fn join_root_rel_in(flavor: PathFlavor, root: &[u8], rel: &[u8]) -> Str {
-let b: Bytes = join_root_rel_bytes_in(flavor, root, rel);
-path_lossy(&b)
-}
-
-pub fn join_root_rel(root: &[u8], rel: &[u8]) -> Str {
-join_root_rel_in(rt::path::host_flavor(), root, rel)
-}
-
-pub fn make_shown_prefix_bytes_in(root: &[u8], prefix_mode: RootPrefix, flavor: PathFlavor) -> Bytes {
+#[inline]
+pub fn make_shown_prefix_bytes(root: &[u8], prefix_mode: RootPrefix, flavor: PathFlavor) -> Bytes {
 if matches!(prefix_mode, RootPrefix::StripDot) && rt::bytes::eq(root, b".") {
 return Bytes::new();
 }
@@ -400,42 +384,8 @@ out
 }
 
 #[inline]
-pub fn make_shown_prefix_bytes(root: &[u8], prefix_mode: RootPrefix) -> Bytes {
-make_shown_prefix_bytes_in(root, prefix_mode, rt::path::host_flavor())
-}
-
-pub fn format_shown_leaf_bytes_in(shown_prefix: &[u8], parent_rel: &[u8], leaf: &[u8], need_path: bool, flavor: PathFlavor) -> Bytes {
-if !need_path {
-return Bytes::new();
-}
+pub(crate) fn push_shown_dir(out: &mut Bytes, shown_prefix: &[u8], parent_rel: &[u8], flavor: PathFlavor) {
 let sep: u8 = path_sep_for(flavor);
-let mut out: Bytes = Bytes::with_capacity(shown_prefix.len() + parent_rel.len() + leaf.len() + 1);
-rt::push_bytes(&mut out, shown_prefix);
-if !parent_rel.is_empty() {
-if matches!(flavor, PathFlavor::Windows) {
-push_replaced(&mut out, parent_rel, b'/', sep);
-} else {
-rt::push_bytes(&mut out, parent_rel);
-}
-if needs_path_sep_in(flavor, parent_rel) {
-rt::push_byte(&mut out, sep);
-}
-}
-rt::push_bytes(&mut out, leaf);
-out
-}
-
-#[inline]
-pub fn format_shown_leaf(shown_prefix: &[u8], parent_rel: &[u8], leaf: &[u8], need_path: bool) -> Bytes {
-format_shown_leaf_bytes_in(shown_prefix, parent_rel, leaf, need_path, rt::path::host_flavor())
-}
-
-/// Formats the directory prefix of a shown path (`shown_prefix + parent_rel + sep`) into reusable
-/// `out` so each leaf in the same directory only truncates and appends its own filename.
-pub fn format_shown_dir_into(out: &mut Bytes, shown_prefix: &[u8], parent_rel: &[u8]) {
-let flavor: PathFlavor = rt::path::host_flavor();
-let sep: u8 = path_sep_for(flavor);
-out.clear();
 rt::push_bytes(out, shown_prefix);
 if !parent_rel.is_empty() {
 if matches!(flavor, PathFlavor::Windows) {
@@ -447,6 +397,24 @@ if needs_path_sep_in(flavor, parent_rel) {
 rt::push_byte(out, sep);
 }
 }
+}
+
+#[inline]
+pub fn format_shown_leaf(shown_prefix: &[u8], parent_rel: &[u8], leaf: &[u8], need_path: bool, flavor: PathFlavor) -> Bytes {
+if !need_path {
+return Bytes::new();
+}
+let mut out: Bytes = Bytes::with_capacity(shown_prefix.len() + parent_rel.len() + leaf.len() + 1);
+push_shown_dir(&mut out, shown_prefix, parent_rel, flavor);
+rt::push_bytes(&mut out, leaf);
+out
+}
+
+/// Formats the directory prefix of a shown path (`shown_prefix + parent_rel + sep`) into reusable
+/// `out` so each leaf in the same directory only truncates and appends its own filename.
+pub fn format_shown_dir_into(out: &mut Bytes, shown_prefix: &[u8], parent_rel: &[u8]) {
+out.clear();
+push_shown_dir(out, shown_prefix, parent_rel, rt::path::host_flavor());
 }
 
 pub(crate) fn current_cwd() -> Option<Str> {
@@ -606,7 +574,7 @@ out
 /// `'/'` and `'\\'` match interchangeably, `./` and `.\` runs are stripped, and output is
 /// `'/'`-separated so `BaseKind.Ancestor` rules match exact gitignore syntax. Under
 /// `PathFlavor.Posix`, literal `'\\'` bytes in filenames are preserved untouched.
-pub fn glob_prefix_with_cwd_in(shown_prefix: &str, cwd: &str, flavor: PathFlavor) -> Str {
+pub fn glob_prefix_with_cwd(shown_prefix: &str, cwd: &str, flavor: PathFlavor) -> Str {
 match flavor {
 PathFlavor::Posix => {
 if rt::path::is_abs_in(PathFlavor::Posix, shown_prefix) {
@@ -732,10 +700,6 @@ win_rel_to_posix(shown_prefix, lo, hi)
 }
 }
 
-pub fn glob_prefix_with_cwd(shown_prefix: &str, cwd: &str) -> Str {
-glob_prefix_with_cwd_in(shown_prefix, cwd, rt::path::host_flavor())
-}
-
 pub fn glob_prefix_for(shown_prefix: &str) -> Str {
 let flavor: PathFlavor = rt::path::host_flavor();
 let cwd_own__;
@@ -745,12 +709,12 @@ cwd_own__ = current_cwd().unwrap_or_default();
 } else {
 ""
 };
-glob_prefix_with_cwd_in(shown_prefix, cwd, flavor)
+glob_prefix_with_cwd(shown_prefix, cwd, flavor)
 }
 
-/// Byte-exact twin of [[glob_prefix_with_cwd_in]]: preserves arbitrary POSIX directory bytes
+/// Byte-exact twin of [[glob_prefix_with_cwd]]: preserves arbitrary POSIX directory bytes
 /// without `U+FFFD` replacement so `-g` globs never alias non-UTF-8 directories to `U+FFFD` siblings.
-pub fn glob_prefix_bytes_with_cwd_in(shown_prefix: &[u8], cwd: &[u8], flavor: PathFlavor) -> Bytes {
+pub fn glob_prefix_bytes_with_cwd(shown_prefix: &[u8], cwd: &[u8], flavor: PathFlavor) -> Bytes {
 match flavor {
 PathFlavor::Posix => {
 if !shown_prefix.is_empty() && shown_prefix[0] == b'/' {
@@ -811,14 +775,10 @@ path_bytes(&shown_prefix[lo as usize..hi as usize])
 }
 },
 PathFlavor::Windows => {
-let win_s: Str = glob_prefix_with_cwd_in(&path_lossy(shown_prefix), &path_lossy(cwd), PathFlavor::Windows);
+let win_s: Str = glob_prefix_with_cwd(&path_lossy(shown_prefix), &path_lossy(cwd), PathFlavor::Windows);
 path_bytes(&win_s.as_bytes().to_vec())
 },
 }
-}
-
-pub fn glob_prefix_bytes_with_cwd(shown_prefix: &[u8], cwd: &[u8]) -> Bytes {
-glob_prefix_bytes_with_cwd_in(shown_prefix, cwd, rt::path::host_flavor())
 }
 
 pub fn glob_prefix_bytes_for(shown_prefix: &[u8]) -> Bytes {
@@ -834,7 +794,7 @@ cwd_own__ = current_cwd().unwrap_or_default();
 } else {
 ""
 };
-glob_prefix_bytes_with_cwd_in(shown_prefix, &cwd.as_bytes().to_vec(), flavor)
+glob_prefix_bytes_with_cwd(shown_prefix, &cwd.as_bytes().to_vec(), flavor)
 }
 
 pub(crate) fn make_glob_parent(glob_prefix: &str, parent_rel: &[u8]) -> Str {
@@ -843,7 +803,7 @@ path_lossy(parent_rel)
 } else if parent_rel.is_empty() {
 rt::owned(&glob_prefix)
 } else {
-join_rel_paths_in(PathFlavor::Posix, glob_prefix.as_bytes(), parent_rel)
+join_root_rel(glob_prefix.as_bytes(), parent_rel, PathFlavor::Posix)
 }
 }
 
@@ -854,7 +814,7 @@ path_bytes(parent_rel)
 } else if parent_rel.is_empty() {
 path_bytes(glob_prefix)
 } else {
-join_rel_bytes_in(PathFlavor::Posix, glob_prefix, parent_rel)
+join_rel_bytes(glob_prefix, parent_rel, PathFlavor::Posix)
 }
 }
 
@@ -943,8 +903,8 @@ no_globs || heme_walk::allowed_entry(&opts.globs, glob_parent, leaf, heme_walk::
 /// Opens `path` by raw bytes with `flags | O_CLOEXEC`, the lossless twin of `std.os.open`.
 pub fn open_bytes(path: &[u8], flags: i32) -> Result<Fd, Errno> {
 let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-let res: Result<Fd, i32> = match 'try_44: {
-Ok(Ok(match cwd.open_at_bytes(path, flags | rt::os::O_CLOEXEC, 0) { Ok(v) => v, Err(e) => break 'try_44 Err(e) }))
+let res: Result<Fd, i32> = match 'try_43: {
+Ok(Ok(match cwd.open_at_bytes(path, flags | rt::os::O_CLOEXEC, 0) { Ok(v) => v, Err(e) => break 'try_43 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 let _ = rt::DirFd::into_raw(cwd);
 match res {
@@ -962,8 +922,8 @@ open_bytes(path, rt::os::O_RDONLY)
 /// `AT_SYMLINK_NOFOLLOW`. Windows keeps its UTF-16 path API through a lossy decode.
 pub fn stat_at_bytes(path: &[u8], flags: i32) -> Result<CStat, Errno> {
 let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-let res: Result<CStat, i32> = match 'try_45: {
-Ok(Ok(match cwd.fstatat_bytes(path, flags) { Ok(v) => v, Err(e) => break 'try_45 Err(e) }))
+let res: Result<CStat, i32> = match 'try_44: {
+Ok(Ok(match cwd.fstatat_bytes(path, flags) { Ok(v) => v, Err(e) => break 'try_44 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 let _ = rt::DirFd::into_raw(cwd);
 match res {
@@ -978,11 +938,11 @@ let st: CStat = stat_at_bytes(path, 0)?;
 Ok(rt::sys::stat_mode(st))
 }
 
-/// `(dev, ino)` of `path` without following a final symlink, or `None` when it cannot be read.
-pub fn path_dev_ino_bytes(path: &[u8]) -> Option<DevIno> {
-match 'try_46: {
-let st: CStat = match stat_at_bytes(path, rt::os::AT_SYMLINK_NOFOLLOW) { Ok(v) => v, Err(e) => break 'try_46 Err(e) };
-Ok(Some(DevIno { dev: rt::sys::stat_dev(st), ino: rt::sys::stat_ino(st) }))
+/// File identity of `path` without following a final symlink (including the Windows 128-bit high
+/// word), or `None` when unreadable or when the file number is unavailable (all-zero).
+pub fn path_dev_ino_bytes(path: &[u8]) -> Option<FileId> {
+match 'try_45: {
+Ok(rt::sys::stat_meta(match stat_at_bytes(path, rt::os::AT_SYMLINK_NOFOLLOW) { Ok(v) => v, Err(e) => break 'try_45 Err(e) }).file_id())
 } { Ok(v) => v, Err(Errno { .. }) => None, }
 }
 
@@ -1023,7 +983,7 @@ pub fn path_is_abs_bytes(p: &[u8]) -> bool {
 /// The working directory as canonical raw bytes, or `None` when it cannot be resolved
 /// (a non-UTF-8 cwd fails [[std.sys.Fs.resolve]]'s decode).
 pub fn cwd_path_bytes() -> Option<Bytes> {
-match 'try_50: {
-Ok(Some(path_bytes(match rt::sys::fs::resolve(".") { Ok(v) => v, Err(e) => break 'try_50 Err(e) }.as_bytes())))
+match 'try_49: {
+Ok(Some(path_bytes(match rt::sys::fs::resolve(".") { Ok(v) => v, Err(e) => break 'try_49 Err(e) }.as_bytes())))
 } { Ok(v) => v, Err(IoError { .. }) => None, }
 }

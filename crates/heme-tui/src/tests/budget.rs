@@ -5,6 +5,8 @@ use crate::tests_harness::*;
 #[allow(unused_imports)]
 use crate::tests_input_widget::*;
 #[allow(unused_imports)]
+use crate::tests_link::*;
+#[allow(unused_imports)]
 use crate::tests_paint::*;
 #[allow(unused_imports)]
 use crate::tests_r10::*;
@@ -23,14 +25,14 @@ use crate::tests_widgets::*;
 
 pub(crate) fn budget_color_and_id() -> u64 {
 let _budget = AllocBudget::new(0);
-let d = Color::default();
-let r = Color::from_raw(d.raw());
-let rgb = Color::rgb(10, 20, 30);
-let hx = Color::hex(0x112233);
-let pal = Color::palette(42);
-let an = Color::ansi(3);
-let tinted = Color::tint(rgb, hx, 128);
-let _tc = tinted.to_term();
+let d = heme_ui_tokens::PackedColor::default();
+let r = heme_ui_tokens::PackedColor::from_raw(d.raw());
+let rgb = heme_ui_tokens::PackedColor::rgb(10, 20, 30);
+let hx = heme_ui_tokens::PackedColor::hex(0x112233);
+let pal = heme_ui_tokens::PackedColor::palette(42);
+let an = heme_ui_tokens::PackedColor::ansi(3);
+let tinted = heme_ui_tokens::PackedColor::tint(rgb, hx, 128);
+let _tc = heme_terminal::unpack_color(tinted.raw());
 let _ts = to_term_style(pal, an, 1);
 let root = Id::root();
 let none = Id::none();
@@ -72,7 +74,7 @@ let i2 = Insets::xy(2, 3);
 let i3 = Insets::x(4);
 let i4 = Insets::y(5);
 let st0 = Style::plain();
-let st1 = Style::from_pen(InkPen { foreground: Color::ansi(2), attributes: 1 });
+let st1 = Style::from_pen(InkPen { foreground: heme_ui_tokens::PackedColor::ansi(2), attributes: 1 });
 let to = st1.to_text();
 let st2 = to.to_style();
 let bx0 = Box::fill();
@@ -85,9 +87,9 @@ let _bx4 = sc.to_box();
 let _bx5 = ov.to_box();
 let a_st = st0.resolved_attributes() + st2.resolved_attributes();
 let a_to = to.resolved_attributes();
-let a_btn = (ButtonOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { right: 1, left: 1, top: 0, bottom: 0 }, width: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, emphasis: Emphasis::Secondary, disabled: false }).resolved_attributes();
-let a_in = (InputOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, width: Sizing::Fill, height: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false }).resolved_attributes();
-let a_ti = (TextInputOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, height: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false }).resolved_attributes();
+let a_btn = (ButtonOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { right: 1, left: 1, top: 0, bottom: 0 }, width: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, emphasis: Emphasis::Secondary, disabled: false }).resolved_attributes();
+let a_in = (InputOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, width: Sizing::Fill, height: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false }).resolved_attributes();
+let a_ti = (TextInputOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, height: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false }).resolved_attributes();
 part + bi.top as u64 + i0.top as u64 + i1.left as u64 + i2.right as u64 + i3.left as u64 + i4.bottom as u64 + bx2.gap as u64 + bx3.gap as u64 + a_st as u64 + a_to as u64 + a_btn as u64 + a_in as u64 + a_ti as u64
 }
 
@@ -146,18 +148,18 @@ th.base.raw() as u64
 pub(crate) fn budget_view_runtime(v: &mut View<u8>, theme: &Theme) {
 let _budget = AllocBudget::new(0);
 // Exercises file-private Group.open, IdScope.open, and RichGroup.{open,close} on warmed buffers.
-let g = v.open_box(Box { background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false });
-let gf = v.open_box(Box { focusable: true, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, selected: false });
+let g = v.open_box(Box { background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false });
+let gf = v.open_box(Box { focusable: true, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, selected: false });
 v.end(gf);
-let gh = v.open_row(Box { hover_background: Color::hex(0x405060), background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false });
+let gh = v.open_row(Box { hover_background: heme_ui_tokens::PackedColor::hex(0x405060), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false });
 v.end(gh);
-let gk = v.open_box_keyed("kb", Box { background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false });
+let gk = v.open_box_keyed("kb", Box { background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false });
 v.end(gk);
 let tok = v.push_key("k");
 v.pop_scope(tok);
 let itok = v.push_index(0);
 v.pop_scope(itok);
-let rg = v.open_rich(TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+let rg = v.open_rich(TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 v.end_rich(rg);
 v.end(g);
 v.reset(80, 24, 3, Id::none(), Id::none(), theme);
@@ -167,7 +169,7 @@ pub(crate) fn budget_vlist_static(l: &VList, bit: &Vec<i64>) -> i64 {
 let _budget = AllocBudget::new(0);
 let lb = lowbit(12);
 let p2 = pow2_at_least(17);
-let cl = clamp_i64(50, 0, 10);
+let cl = rt::clamp(50i64, 0i64, 10i64);
 let vh = clamp_viewport_h(20);
 let mo = max_offset(100, vh);
 let bp = bit_prefix(bit, 2);
@@ -216,15 +218,15 @@ l.probe_gens.push(1);
 l.probe_gens.push(2);
 budget_slab_clear(&mut d, &mut l);
 assert_eq!(l.probe_gen, 1);
-let theme = Theme::dark(heme_terminal::ColorDepth::Truecolor);
+let theme = Theme::dark(ColorDepth::Truecolor);
 let mut v = View::<u8>::new(8, 80, 24, &theme);
 // Warm one frame first so View.reset reuses its retained buffers.
 v.reset(80, 24, 1, Id::none(), Id::none(), &theme);
-let g = v.open_box(Box { background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false });
+let g = v.open_box(Box { background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false });
 let tok = v.push_key("k");
 assert_eq!(budget_view_static(&mut v, tok, g), theme.base.raw() as u64);
 // Warm the rich-text buffers before checking zero-alloc reuse.
-let rg = v.open_rich(TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+let rg = v.open_rich(TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 v.end_rich(rg);
 v.reset(80, 24, 2, Id::none(), Id::none(), &theme);
 budget_view_runtime(&mut v, &theme);

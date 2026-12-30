@@ -15,7 +15,7 @@ b == b' ' || b == b'\t' || b == b'\n' || b == b'\r' || b == 11 || b == 12
 /// Unescapes backslash-escaped ASCII punctuation and resolves character references in
 /// `bs[from..to]` into `dst`: the one rule a destination, title or fenced info string follows
 /// (CommonMark §2.5, where entities are recognized in every context but code).
-pub(crate) fn inl_unescape_into(dst: &mut Out, bs: &[u8], from: u64, to: u64) {
+pub(crate) fn inl_unescape_into(dst: &mut Vec<u8>, bs: &[u8], from: u64, to: u64) {
 let mut seg: u64 = from;
 let mut i: u64 = from;
 while i < to {
@@ -24,10 +24,10 @@ if hit >= to {
 break;
 }
 if hit > seg {
-out_bytes(dst, &bs[seg as usize..hit as usize]);
+dst.extend_from_slice(&bs[seg as usize..hit as usize]);
 }
 if bs[hit as usize] == b'\\' && hit.wrapping_add(1) < to && inl_punct(bs[hit.wrapping_add(1) as usize]) {
-out_byte(dst, bs[hit.wrapping_add(1) as usize]);
+dst.push(bs[hit.wrapping_add(1) as usize]);
 i = hit.wrapping_add(2);
 } else if bs[hit as usize] == 38 {
 let (next, e) = entity_lookup(bs, hit);
@@ -35,17 +35,17 @@ if next != 0 {
 entity_push(dst, e);
 i = next;
 } else {
-out_byte(dst, 38);
+dst.push(38);
 i = hit.wrapping_add(1);
 }
 } else {
-out_byte(dst, bs[hit as usize]);
+dst.push(bs[hit as usize]);
 i = hit.wrapping_add(1);
 }
 seg = i;
 }
 if seg < to {
-out_bytes(dst, &bs[seg as usize..to as usize]);
+dst.extend_from_slice(&bs[seg as usize..to as usize]);
 }
 }
 
@@ -476,17 +476,17 @@ m = m & !2048;
 s.nonempty = m;
 }
 
-pub(crate) fn tr_push_src_pool(tr: &mut TextRun, pool: &mut Out, sb: &[u8], st: u64, en: u64) {
+pub(crate) fn tr_push_src_pool(tr: &mut TextRun, pool: &mut Vec<u8>, sb: &[u8], st: u64, en: u64) {
 match *tr {
 TextRun::Src { st: s0, en: e0 } => {
-let pst: u64 = out_len(pool);
-out_bytes(pool, &sb[s0 as usize..e0 as usize]);
-out_bytes(pool, &sb[st as usize..en as usize]);
-*tr = TextRun::Pool { st: pst, en: out_len(pool) };
+let pst: u64 = pool.len() as u64;
+pool.extend_from_slice(&sb[s0 as usize..e0 as usize]);
+pool.extend_from_slice(&sb[st as usize..en as usize]);
+*tr = TextRun::Pool { st: pst, en: pool.len() as u64 };
 },
 TextRun::Pool { st: pst, en: _ } => {
-out_bytes(pool, &sb[st as usize..en as usize]);
-*tr = TextRun::Pool { st: pst, en: out_len(pool) };
+pool.extend_from_slice(&sb[st as usize..en as usize]);
+*tr = TextRun::Pool { st: pst, en: pool.len() as u64 };
 },
 TextRun::Empty => {
 *tr = TextRun::Src { st, en };
@@ -495,7 +495,7 @@ TextRun::Empty => {
 }
 
 #[inline(always)]
-pub(crate) fn tr_push_src(tr: &mut TextRun, pool: &mut Out, sb: &[u8], st: u64, en: u64) {
+pub(crate) fn tr_push_src(tr: &mut TextRun, pool: &mut Vec<u8>, sb: &[u8], st: u64, en: u64) {
 if st >= en {
 return;
 }
@@ -511,29 +511,29 @@ tr_push_src_pool(tr, pool, sb, st, en);
 }
 
 #[inline]
-pub(crate) fn tr_push_byte(tr: &mut TextRun, pool: &mut Out, sb: &[u8], b: u8) {
+pub(crate) fn tr_push_byte(tr: &mut TextRun, pool: &mut Vec<u8>, sb: &[u8], b: u8) {
 let pst: u64 = match *tr {
-TextRun::Empty => out_len(pool),
+TextRun::Empty => pool.len() as u64,
 TextRun::Src { st: s0, en: e0 } => {
-let p: u64 = out_len(pool);
-out_bytes(pool, &sb[s0 as usize..e0 as usize]);
+let p: u64 = pool.len() as u64;
+pool.extend_from_slice(&sb[s0 as usize..e0 as usize]);
 p
 },
 TextRun::Pool { st: p, en: _ } => p,
 };
-out_byte(pool, b);
-*tr = TextRun::Pool { st: pst, en: out_len(pool) };
+pool.push(b);
+*tr = TextRun::Pool { st: pst, en: pool.len() as u64 };
 }
 
 /// Flushes a pending `Src` run into `pool` and returns the offset that run now starts at, so
 /// bytes decoded from a character reference can join the same text run.
 #[inline]
-pub(crate) fn tr_open_pool(tr: &mut TextRun, pool: &mut Out, sb: &[u8]) -> u64 {
+pub(crate) fn tr_open_pool(tr: &mut TextRun, pool: &mut Vec<u8>, sb: &[u8]) -> u64 {
 match *tr {
-TextRun::Empty => out_len(pool),
+TextRun::Empty => pool.len() as u64,
 TextRun::Src { st, en } => {
-let p: u64 = out_len(pool);
-out_bytes(pool, &sb[st as usize..en as usize]);
+let p: u64 = pool.len() as u64;
+pool.extend_from_slice(&sb[st as usize..en as usize]);
 p
 },
 TextRun::Pool { st, en: _ } => st,
@@ -586,16 +586,16 @@ tr_flush_nonempty(*tr, toks);
 
 /// A refused reference can be used thousands of times without emitting its
 /// destination. Pay to classify it just once, when the definition is stored.
-pub(crate) fn store_target(s: &[u8], dest: Span, title: Option<Span>, origin: Origin, pool: &mut Out) -> Target {
-let start = out_len(pool);
+pub(crate) fn store_target(s: &[u8], dest: Span, title: Option<Span>, origin: Origin, pool: &mut Vec<u8>) -> Target {
+let start = pool.len() as u64;
 inl_unescape_into(pool, s, dest.start, dest.end);
-let end = out_len(pool);
+let end = pool.len() as u64;
 let mut saved: Option<Span> = None;
 if let Some(t) = title {
 inl_unescape_into(pool, s, t.start, t.end);
-saved = Some(Span { start: end, end: out_len(pool) });
+saved = Some(Span { start: end, end: pool.len() as u64 });
 }
-let dv = out_view_range(pool, start, end);
+let dv = &pool[start as usize..end as usize];
 Target { origin, dest: Span { start, end }, title: saved, safe: safe_url_bytes(dv), url_safe: url_unsafe_at(dv, 0) == dv.len() as u64 }
 }
 
@@ -656,7 +656,7 @@ to
 #[cold]
 pub(crate) fn build_ticks_vec(sb: &[u8]) -> Vec<u64> {
 let mut next: Vec<u64> = vec![INL_NONE; sb.len()];
-let mut last: Map<u64, u64> = rt::Map::new();
+let mut last: OrderedMap<u64, u64> = OrderedMap::new();
 let mut i = sb.len() as u64;
 while i > 0 {
 if sb[(i - 1) as usize] != b'`' {
@@ -835,7 +835,7 @@ Some((dest, title, i))
 
 /// Only decode a target once the final ')' has committed it. Simple links
 /// keep spans into the source; only escapes and entities need the local pool.
-pub(crate) fn inline_target(s: &[u8], at: u64, pool: &mut Out) -> Option<(Target, u64)> {
+pub(crate) fn inline_target(s: &[u8], at: u64, pool: &mut Vec<u8>) -> Option<(Target, u64)> {
 let Some(found) = inline_target_spans(s, at) else {
 return None;
 };

@@ -1,7 +1,7 @@
 # hsed
 
 Port of `bsed` (`apps/bsed`, which uses `pkg/regex`) at the pinned commit, translated by `blood2rs`. The reference is
-Blood v0.0.25, which itself targets `LC_ALL=C` GNU sed 4.9. Only `Cargo.toml`, the head of `src/lib.rs`, and `src/bin.rs`
+Blood v0.0.28, which itself targets `LC_ALL=C` GNU sed 4.9. Only `Cargo.toml`, the head of `src/lib.rs`, and `src/bin.rs`
 are written by hand. Each file of Blood is the Rust file of the same name.
 
 ## Blood's design
@@ -35,14 +35,19 @@ are written by hand. Each file of Blood is the Rust file of the same name.
 
 ## Test map
 
-| Upstream | Rust | Tests |
-| --- | --- | --- |
-| `bsed_tests.blood` | `tests/bsed.rs` | 44 |
-| `posix_tests.blood` | `tests/posix.rs` | 5 |
+| Blood test file | Tests | Rust | Translated |
+|---|---|---|---|
+| `apps/bsed/bracket_class_tests.blood` | 3 | `tests/bracket_class.rs` | 3 |
+| `apps/bsed/bsed_tests.blood` | 48 | `tests/bsed.rs` | 48 |
+| `apps/bsed/gnu_compat_tests.blood` | 3 | `tests/gnu_compat.rs` | 3 |
+| `apps/bsed/parser_tests.blood` | 1 | `tests/parser.rs` | 1 |
+| `apps/bsed/posix_tests.blood` | 6 | `tests/posix.rs` | 6 |
+| `apps/bsed/raw_filename_tests.blood` | 2 | `tests/raw_filename.rs` | 2 |
+| Total | 63 | | 63 |
 
-49 upstream tests, 0 without a passing Rust test, 0 Rust tests without an upstream test
+The test patch preserves octal escapes in raw strings and reads two counters through their lock guards.
 
-## Checks
+## Earlier checks (Blood v0.0.25)
 
 - `conformance/cases/hsed.toml`: 898 of 898 cases agree with the recorded answers and with `bsed` run beside it (macOS ARM64).
 - `tests/cli.rs`: pipes, permissions, links, failures, and inputs larger than one block. 11 tests, from the first port.

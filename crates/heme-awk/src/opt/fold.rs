@@ -5,14 +5,23 @@ use crate::*;
 pub(crate) fn inst_is_pure_dce_safe(ins: IrInst) -> bool {
 match ins.kind {
 IrKind::Nop | IrKind::ConstI | IrKind::ConstF | IrKind::ConstS | IrKind::ConstU | IrKind::MovI | IrKind::MovF | IrKind::MovV | IrKind::I2F | IrKind::F2I | IrKind::V2I | IrKind::V2F | IrKind::I2V | IrKind::F2V | IrKind::ToStr | IrKind::AddI | IrKind::SubI | IrKind::MulI | IrKind::AddF | IrKind::SubF | IrKind::MulF | IrKind::NegF | IrKind::ConcatTake | IrKind::CmpI | IrKind::CmpF | IrKind::CmpV | IrKind::LdG | IrKind::LdL | IrKind::LdSpec | IrKind::ArrIn | IrKind::ArrLen | IrKind::MatchConst => true,
-IrKind::LdFldV | IrKind::LdFldNum => (ins.flags & 1) != 0,
-IrKind::CmpFieldNum => (ins.flags & 0x10) != 0,
+// Reading $0 snapshots a dirty record under the current CONVFMT.
+IrKind::LdFldV | IrKind::LdFldNum => (ins.flags & 1) != 0 && ins.a != 0,
+IrKind::CmpFieldNum => (ins.flags & 0x10) != 0 && ins.a != 0,
 IrKind::CallBuiltin => match BuiltinFn::from_u8_tag(ins.flags) {
-Some(BuiltinFn::Atan2) | Some(BuiltinFn::Cos) | Some(BuiltinFn::Sin) | Some(BuiltinFn::Exp) | Some(BuiltinFn::Int) | Some(BuiltinFn::Index) | Some(BuiltinFn::Length) | Some(BuiltinFn::Substr) | Some(BuiltinFn::Tolower) | Some(BuiltinFn::Toupper) => true,
+Some(BuiltinFn::Atan2) | Some(BuiltinFn::Cos) | Some(BuiltinFn::Sin) | Some(BuiltinFn::Exp) | Some(BuiltinFn::Int) | Some(BuiltinFn::Index) | Some(BuiltinFn::Substr) | Some(BuiltinFn::Tolower) | Some(BuiltinFn::Toupper) => true,
 _ => false,
 },
 _ => false,
 }
+}
+
+pub(crate) fn inst_is_dce_safe(ctx: &OptCtx, ins: IrInst) -> bool {
+if matches!(ins.kind, IrKind::CallBuiltin) && ins.flags == BuiltinFn::Length.bytecode_tag() {
+// 0-arg length() implicitly reads $0 and snapshots a dirty record.
+return !ctx.arg_lists[ins.a as u64 as usize].regs.is_empty();
+}
+inst_is_pure_dce_safe(ins)
 }
 
 pub(crate) fn inst_def_bank_reg(ins: IrInst) -> (u8, u32) {
@@ -71,179 +80,147 @@ pub dst: u32,
 pub is_fld: bool,
 }
 
-pub(crate) fn sub_uses_in_inst(ctx: &OptCtx, ins: IrInst, ui: &mut Vec<u32>, uf: &mut Vec<u32>, uv: &mut Vec<u32>) {
+pub(crate) const NO_BANK: u8 = 255;
+
+/// Returns the `(dst, a, b)` register banks read and safely rewritable by `ins`.
+/// `ConcatAppend.dst` and `ForInNext.a` are written in place; only `sub_uses_in_inst` counts them.
+pub(crate) fn inst_use_banks(ins: IrInst) -> (u8, u8, u8) {
+let f = ins.flags;
+let redir_v = if (f & 0x0f) != RedirKind::None.bytecode_tag() {
+BANK_V
+} else {
+NO_BANK
+};
 match ins.kind {
-IrKind::MovI | IrKind::I2F | IrKind::I2V => {
-ui[ins.a as u64 as usize] = ui[ins.a as u64 as usize] + 1;
-},
-IrKind::JmpTrue | IrKind::JmpFalse => {
-ui[ins.dst as u64 as usize] = ui[ins.dst as u64 as usize] + 1;
-},
-IrKind::MovF | IrKind::F2I | IrKind::F2V | IrKind::NegF => {
-uf[ins.a as u64 as usize] = uf[ins.a as u64 as usize] + 1;
-},
-IrKind::StG => {
-if (ins.flags & 0x0f) == BANK_F {
-uf[ins.a as u64 as usize] = uf[ins.a as u64 as usize] + 1;
+IrKind::MovI | IrKind::I2F | IrKind::I2V => (NO_BANK, BANK_I, NO_BANK),
+IrKind::JmpTrue | IrKind::JmpFalse => (BANK_I, NO_BANK, NO_BANK),
+IrKind::MovF | IrKind::F2I | IrKind::F2V | IrKind::NegF => (NO_BANK, BANK_F, NO_BANK),
+IrKind::StG => (NO_BANK, if (f & 0x0f) == BANK_F {
+BANK_F
 } else {
-uv[ins.a as u64 as usize] = uv[ins.a as u64 as usize] + 1;
-}
-},
-IrKind::MovV | IrKind::V2I | IrKind::V2F | IrKind::StL | IrKind::StSpec => {
-uv[ins.a as u64 as usize] = uv[ins.a as u64 as usize] + 1;
-},
-IrKind::ToStr => {
-if ins.flags == BANK_I {
-ui[ins.a as u64 as usize] = ui[ins.a as u64 as usize] + 1;
-} else if ins.flags == BANK_F {
-uf[ins.a as u64 as usize] = uf[ins.a as u64 as usize] + 1;
+BANK_V
+}, NO_BANK),
+IrKind::MovV | IrKind::V2I | IrKind::V2F | IrKind::StL | IrKind::StSpec | IrKind::ConcatAppend | IrKind::ArrDel | IrKind::MatchConst => (NO_BANK, BANK_V, NO_BANK),
+IrKind::ToStr => (NO_BANK, if f == BANK_I || f == BANK_F {
+f
 } else {
-uv[ins.a as u64 as usize] = uv[ins.a as u64 as usize] + 1;
-}
-},
-IrKind::PinV => {
-if ins.flags == 0 {
-uv[ins.dst as u64 as usize] = uv[ins.dst as u64 as usize] + 1;
-}
-},
-IrKind::AddI | IrKind::SubI | IrKind::MulI | IrKind::CmpI => {
-ui[ins.a as u64 as usize] = ui[ins.a as u64 as usize] + 1;
-ui[ins.b as u64 as usize] = ui[ins.b as u64 as usize] + 1;
-},
-IrKind::DivModF | IrKind::AddF | IrKind::SubF | IrKind::MulF | IrKind::PowF | IrKind::CmpF => {
-uf[ins.a as u64 as usize] = uf[ins.a as u64 as usize] + 1;
-uf[ins.b as u64 as usize] = uf[ins.b as u64 as usize] + 1;
-},
-IrKind::CmpV | IrKind::ConcatTake | IrKind::MatchDyn => {
-uv[ins.a as u64 as usize] = uv[ins.a as u64 as usize] + 1;
-uv[ins.b as u64 as usize] = uv[ins.b as u64 as usize] + 1;
-},
-IrKind::ConcatAppend => {
-uv[ins.dst as u64 as usize] = uv[ins.dst as u64 as usize] + 1;
-uv[ins.a as u64 as usize] = uv[ins.a as u64 as usize] + 1;
-},
-IrKind::CmpFieldNum => {
-if (ins.flags & 0x10) == 0 {
-ui[ins.a as u64 as usize] = ui[ins.a as u64 as usize] + 1;
-}
-uf[ins.b as u64 as usize] = uf[ins.b as u64 as usize] + 1;
-},
+BANK_V
+}, NO_BANK),
+IrKind::PinV => (if f == 0 {
+BANK_V
+} else {
+NO_BANK
+}, NO_BANK, NO_BANK),
+IrKind::AddI | IrKind::SubI | IrKind::MulI | IrKind::CmpI => (NO_BANK, BANK_I, BANK_I),
+IrKind::DivModF | IrKind::AddF | IrKind::SubF | IrKind::MulF | IrKind::PowF | IrKind::CmpF => (NO_BANK, BANK_F, BANK_F),
+IrKind::CmpV | IrKind::ConcatTake | IrKind::MatchDyn | IrKind::ArrSt => (NO_BANK, BANK_V, BANK_V),
+IrKind::CmpFieldNum => (NO_BANK, if (f & 0x10) == 0 {
+BANK_I
+} else {
+NO_BANK
+}, BANK_F),
 IrKind::Ret => {
-if ins.flags == BANK_I {
-ui[ins.a as u64 as usize] = ui[ins.a as u64 as usize] + 1;
-} else if ins.flags == BANK_F {
-uf[ins.a as u64 as usize] = uf[ins.a as u64 as usize] + 1;
-} else if ins.flags == BANK_V {
-uv[ins.a as u64 as usize] = uv[ins.a as u64 as usize] + 1;
+let b = if f == BANK_I || f == BANK_F || f == BANK_V {
+f
+} else {
+NO_BANK
+};
+(NO_BANK, b, NO_BANK)
+},
+IrKind::LdFldV | IrKind::LdFldNum => (NO_BANK, if (f & 1) == 0 {
+BANK_I
+} else {
+NO_BANK
+}, NO_BANK),
+IrKind::StFld => (if (f & 1) == 0 {
+BANK_I
+} else {
+NO_BANK
+}, BANK_V, NO_BANK),
+IrKind::IncFld => (NO_BANK, if (f & 0x10) == 0 {
+BANK_I
+} else {
+NO_BANK
+}, NO_BANK),
+IrKind::ExitProg => (NO_BANK, if f == 1 {
+BANK_I
+} else {
+NO_BANK
+}, NO_BANK),
+IrKind::ArrLd | IrKind::ArrIn => (NO_BANK, NO_BANK, BANK_V),
+IrKind::ArrAdd => (NO_BANK, BANK_V, BANK_F),
+IrKind::PrintRec | IrKind::PrintArgs => (redir_v, NO_BANK, NO_BANK),
+IrKind::PrintFmt => (if (f & 0x20) == 0 {
+BANK_V
+} else {
+NO_BANK
+}, NO_BANK, redir_v),
+_ => (NO_BANK, NO_BANK, NO_BANK),
 }
-},
-IrKind::LdFldV | IrKind::LdFldNum => {
-if (ins.flags & 1) == 0 {
-ui[ins.a as u64 as usize] = ui[ins.a as u64 as usize] + 1;
 }
-},
-IrKind::StFld => {
-if (ins.flags & 1) == 0 {
-ui[ins.dst as u64 as usize] = ui[ins.dst as u64 as usize] + 1;
+
+pub(crate) fn bump_bank_use(bank: u8, reg: u32, ui: &mut Vec<u32>, uf: &mut Vec<u32>, uv: &mut Vec<u32>) {
+if bank == BANK_I {
+ui[reg as u64 as usize] += 1;
+} else if bank == BANK_F {
+uf[reg as u64 as usize] += 1;
+} else if bank == BANK_V {
+uv[reg as u64 as usize] += 1;
 }
-uv[ins.a as u64 as usize] = uv[ins.a as u64 as usize] + 1;
-},
-IrKind::IncFld => {
-if (ins.flags & 0x10) == 0 {
-ui[ins.a as u64 as usize] = ui[ins.a as u64 as usize] + 1;
 }
-},
-IrKind::ExitProg => {
-if ins.flags == 1 {
-ui[ins.a as u64 as usize] = ui[ins.a as u64 as usize] + 1;
-}
-},
-IrKind::ArrLd | IrKind::ArrIn => {
-uv[ins.b as u64 as usize] = uv[ins.b as u64 as usize] + 1;
-},
-IrKind::ArrSt => {
-uv[ins.a as u64 as usize] = uv[ins.a as u64 as usize] + 1;
-uv[ins.b as u64 as usize] = uv[ins.b as u64 as usize] + 1;
-},
-IrKind::ArrAdd => {
-uv[ins.a as u64 as usize] = uv[ins.a as u64 as usize] + 1;
-uf[ins.b as u64 as usize] = uf[ins.b as u64 as usize] + 1;
-},
-IrKind::ArrDel | IrKind::MatchConst => {
-uv[ins.a as u64 as usize] = uv[ins.a as u64 as usize] + 1;
+
+pub(crate) fn sub_uses_in_inst(ctx: &OptCtx, ins: IrInst, ui: &mut Vec<u32>, uf: &mut Vec<u32>, uv: &mut Vec<u32>) {
+let (bd, ba, bb) = inst_use_banks(ins);
+bump_bank_use(bd, ins.dst, ui, uf, uv);
+bump_bank_use(ba, ins.a, ui, uf, uv);
+bump_bank_use(bb, ins.b, ui, uf, uv);
+match ins.kind {
+IrKind::ConcatAppend => {
+uv[ins.dst as u64 as usize] += 1;
 },
 IrKind::ForInNext => {
-uv[ins.a as u64 as usize] = uv[ins.a as u64 as usize] + 1;
+uv[ins.a as u64 as usize] += 1;
 },
-IrKind::PrintRec => {
-if (ins.flags & 0x0f) != RedirKind::None.bytecode_tag() {
-uv[ins.dst as u64 as usize] = uv[ins.dst as u64 as usize] + 1;
-}
-},
-IrKind::PrintArgs => {
-if (ins.flags & 0x0f) != RedirKind::None.bytecode_tag() {
-uv[ins.dst as u64 as usize] = uv[ins.dst as u64 as usize] + 1;
-}
+IrKind::PrintArgs | IrKind::PrintFmt | IrKind::CallBuiltin => {
 let rs = &ctx.arg_lists[ins.a as u64 as usize].regs;
 for k in 0..rs.len() as u64 {
-let ridx: u64 = rs[k as usize] as u64;
-uv[ridx as usize] = uv[ridx as usize] + 1;
-}
-},
-IrKind::PrintFmt => {
-if (ins.flags & 0x20) == 0 {
-uv[ins.dst as u64 as usize] = uv[ins.dst as u64 as usize] + 1;
-}
-if (ins.flags & 0x0f) != RedirKind::None.bytecode_tag() {
-uv[ins.b as u64 as usize] = uv[ins.b as u64 as usize] + 1;
-}
-let rs = &ctx.arg_lists[ins.a as u64 as usize].regs;
-for k in 0..rs.len() as u64 {
-let ridx: u64 = rs[k as usize] as u64;
-uv[ridx as usize] = uv[ridx as usize] + 1;
-}
-},
-IrKind::CallBuiltin => {
-let rs = &ctx.arg_lists[ins.a as u64 as usize].regs;
-for k in 0..rs.len() as u64 {
-let ridx: u64 = rs[k as usize] as u64;
-uv[ridx as usize] = uv[ridx as usize] + 1;
+uv[rs[k as usize] as u64 as usize] += 1;
 }
 },
 IrKind::CallFn => {
-let mid: u64 = ins.b as u64;
+let mid = ins.b as u64;
 for k in 0..ctx.call_metas[mid as usize].args.len() as u64 {
-let ca: IrCallArg = ctx.call_metas[mid as usize].args[k as usize];
+let ca = ctx.call_metas[mid as usize].args[k as usize];
 if ca.arg_kind == ARG_KIND_VREG {
-uv[ca.slot as u64 as usize] = uv[ca.slot as u64 as usize] + 1;
+uv[ca.slot as u64 as usize] += 1;
 } else if ca.arg_kind == ARG_KIND_LOCAL && ca.snap != OPT_U32_SENTINEL {
-uv[ca.snap as u64 as usize] = uv[ca.snap as u64 as usize] + 1;
+uv[ca.snap as u64 as usize] += 1;
 }
 }
 },
 IrKind::SubOp => {
-let sm: IrSubMeta = ctx.sub_metas[ins.a as u64 as usize];
+let sm = ctx.sub_metas[ins.a as u64 as usize];
 if sm.pat_is_vreg {
-uv[sm.pat_slot as u64 as usize] = uv[sm.pat_slot as u64 as usize] + 1;
+uv[sm.pat_slot as u64 as usize] += 1;
 }
-uv[sm.repl_vreg as u64 as usize] = uv[sm.repl_vreg as u64 as usize] + 1;
+uv[sm.repl_vreg as u64 as usize] += 1;
 if sm.tgt_kind == TGT_FLD_IREG {
-ui[sm.tgt_slot as u64 as usize] = ui[sm.tgt_slot as u64 as usize] + 1;
+ui[sm.tgt_slot as u64 as usize] += 1;
 }
 if sm.tgt_kind == TGT_ARR_ELEM {
-uv[sm.key_vreg as u64 as usize] = uv[sm.key_vreg as u64 as usize] + 1;
+uv[sm.key_vreg as u64 as usize] += 1;
 }
 },
 IrKind::Getline => {
-let gm: IrGetlineMeta = ctx.getline_metas[ins.a as u64 as usize];
+let gm = ctx.getline_metas[ins.a as u64 as usize];
 if gm.tgt_kind == TGT_FLD_IREG {
-ui[gm.tgt_slot as u64 as usize] = ui[gm.tgt_slot as u64 as usize] + 1;
+ui[gm.tgt_slot as u64 as usize] += 1;
 }
 if gm.tgt_kind == TGT_ARR_ELEM {
-uv[gm.key_vreg as u64 as usize] = uv[gm.key_vreg as u64 as usize] + 1;
+uv[gm.key_vreg as u64 as usize] += 1;
 }
-if matches!(gm.mode, GetlineMode::FromFile) || matches!(gm.mode, GetlineMode::IntoVarFile) || matches!(gm.mode, GetlineMode::FromPipe) || matches!(gm.mode, GetlineMode::IntoVarPipe) {
-uv[gm.src_vreg as u64 as usize] = uv[gm.src_vreg as u64 as usize] + 1;
+if matches!(gm.mode, GetlineMode::FromFile | GetlineMode::IntoVarFile | GetlineMode::FromPipe | GetlineMode::IntoVarPipe) {
+uv[gm.src_vreg as u64 as usize] += 1;
 }
 },
 _ => {},
@@ -299,143 +276,35 @@ steps += 1;
 cur
 }
 
+pub(crate) fn rewrite_bank_reg(bank: u8, reg: u32, ci: &Vec<u32>, cf: &Vec<u32>, cv: &Vec<u32>) -> u32 {
+if bank == BANK_I {
+rewrite_reg(reg, ci)
+} else if bank == BANK_F {
+rewrite_reg(reg, cf)
+} else if bank == BANK_V {
+rewrite_reg(reg, cv)
+} else {
+reg
+}
+}
+
 pub(crate) fn rewrite_inst_uses(ctx: &mut OptCtx, ins: IrInst, ci: &Vec<u32>, cf: &Vec<u32>, cv: &Vec<u32>) -> IrInst {
-let mut r: IrInst = ins;
+let mut r = ins;
+let (bd, ba, bb) = inst_use_banks(r);
+r.dst = rewrite_bank_reg(bd, r.dst, ci, cf, cv);
+r.a = rewrite_bank_reg(ba, r.a, ci, cf, cv);
+r.b = rewrite_bank_reg(bb, r.b, ci, cf, cv);
 match r.kind {
-IrKind::MovI | IrKind::I2F | IrKind::I2V => {
-r.a = rewrite_reg(r.a, ci);
-},
-IrKind::JmpTrue | IrKind::JmpFalse => {
-r.dst = rewrite_reg(r.dst, ci);
-},
-IrKind::MovF | IrKind::F2I | IrKind::F2V | IrKind::NegF => {
-r.a = rewrite_reg(r.a, cf);
-},
-IrKind::StG => {
-if (r.flags & 0x0f) == BANK_F {
-r.a = rewrite_reg(r.a, cf);
-} else {
-r.a = rewrite_reg(r.a, cv);
-}
-},
-IrKind::MovV | IrKind::V2I | IrKind::V2F | IrKind::StL | IrKind::StSpec => {
-r.a = rewrite_reg(r.a, cv);
-},
-IrKind::ToStr => {
-if r.flags == BANK_I {
-r.a = rewrite_reg(r.a, ci);
-} else if r.flags == BANK_F {
-r.a = rewrite_reg(r.a, cf);
-} else {
-r.a = rewrite_reg(r.a, cv);
-}
-},
-IrKind::PinV => {
-if r.flags == 0 {
-r.dst = rewrite_reg(r.dst, cv);
-}
-},
-IrKind::AddI | IrKind::SubI | IrKind::MulI | IrKind::CmpI => {
-r.a = rewrite_reg(r.a, ci);
-r.b = rewrite_reg(r.b, ci);
-},
-IrKind::DivModF | IrKind::AddF | IrKind::SubF | IrKind::MulF | IrKind::PowF | IrKind::CmpF => {
-r.a = rewrite_reg(r.a, cf);
-r.b = rewrite_reg(r.b, cf);
-},
-IrKind::CmpV | IrKind::ConcatTake | IrKind::MatchDyn => {
-r.a = rewrite_reg(r.a, cv);
-r.b = rewrite_reg(r.b, cv);
-},
-IrKind::ConcatAppend => {
-r.a = rewrite_reg(r.a, cv);
-},
-IrKind::CmpFieldNum => {
-if (r.flags & 0x10) == 0 {
-r.a = rewrite_reg(r.a, ci);
-}
-r.b = rewrite_reg(r.b, cf);
-},
-IrKind::Ret => {
-if r.flags == BANK_I {
-r.a = rewrite_reg(r.a, ci);
-} else if r.flags == BANK_F {
-r.a = rewrite_reg(r.a, cf);
-} else if r.flags == BANK_V {
-r.a = rewrite_reg(r.a, cv);
-}
-},
-IrKind::LdFldV | IrKind::LdFldNum => {
-if (r.flags & 1) == 0 {
-r.a = rewrite_reg(r.a, ci);
-}
-},
-IrKind::StFld => {
-if (r.flags & 1) == 0 {
-r.dst = rewrite_reg(r.dst, ci);
-}
-r.a = rewrite_reg(r.a, cv);
-},
-IrKind::IncFld => {
-if (r.flags & 0x10) == 0 {
-r.a = rewrite_reg(r.a, ci);
-}
-},
-IrKind::ExitProg => {
-if r.flags == 1 {
-r.a = rewrite_reg(r.a, ci);
-}
-},
-IrKind::ArrLd | IrKind::ArrIn => {
-r.b = rewrite_reg(r.b, cv);
-},
-IrKind::ArrSt => {
-r.a = rewrite_reg(r.a, cv);
-r.b = rewrite_reg(r.b, cv);
-},
-IrKind::ArrAdd => {
-r.a = rewrite_reg(r.a, cv);
-r.b = rewrite_reg(r.b, cf);
-},
-IrKind::ArrDel | IrKind::MatchConst => {
-r.a = rewrite_reg(r.a, cv);
-},
-IrKind::PrintRec => {
-if (r.flags & 0x0f) != RedirKind::None.bytecode_tag() {
-r.dst = rewrite_reg(r.dst, cv);
-}
-},
-IrKind::PrintArgs => {
-if (r.flags & 0x0f) != RedirKind::None.bytecode_tag() {
-r.dst = rewrite_reg(r.dst, cv);
-}
-let al: u64 = r.a as u64;
-for k in 0..ctx.arg_lists[al as usize].regs.len() as u64 {
-ctx.arg_lists[al as usize].regs[k as usize] = rewrite_reg(ctx.arg_lists[al as usize].regs[k as usize], cv);
-}
-},
-IrKind::PrintFmt => {
-if (r.flags & 0x20) == 0 {
-r.dst = rewrite_reg(r.dst, cv);
-}
-if (r.flags & 0x0f) != RedirKind::None.bytecode_tag() {
-r.b = rewrite_reg(r.b, cv);
-}
-let al: u64 = r.a as u64;
-for k in 0..ctx.arg_lists[al as usize].regs.len() as u64 {
-ctx.arg_lists[al as usize].regs[k as usize] = rewrite_reg(ctx.arg_lists[al as usize].regs[k as usize], cv);
-}
-},
-IrKind::CallBuiltin => {
-let al: u64 = r.a as u64;
+IrKind::PrintArgs | IrKind::PrintFmt | IrKind::CallBuiltin => {
+let al = r.a as u64;
 for k in 0..ctx.arg_lists[al as usize].regs.len() as u64 {
 ctx.arg_lists[al as usize].regs[k as usize] = rewrite_reg(ctx.arg_lists[al as usize].regs[k as usize], cv);
 }
 },
 IrKind::CallFn => {
-let mid: u64 = r.b as u64;
+let mid = r.b as u64;
 for k in 0..ctx.call_metas[mid as usize].args.len() as u64 {
-let ca: IrCallArg = ctx.call_metas[mid as usize].args[k as usize];
+let ca = ctx.call_metas[mid as usize].args[k as usize];
 if ca.arg_kind == ARG_KIND_VREG {
 ctx.call_metas[mid as usize].args[k as usize].slot = rewrite_reg(ca.slot, cv);
 } else if ca.arg_kind == ARG_KIND_LOCAL && ca.snap != OPT_U32_SENTINEL {
@@ -444,30 +313,33 @@ ctx.call_metas[mid as usize].args[k as usize].snap = rewrite_reg(ca.snap, cv);
 }
 },
 IrKind::SubOp => {
-let mid: u64 = r.a as u64;
-if ctx.sub_metas[mid as usize].pat_is_vreg {
-ctx.sub_metas[mid as usize].pat_slot = rewrite_reg(ctx.sub_metas[mid as usize].pat_slot, cv);
+let mid = r.a as u64;
+let mut sm = ctx.sub_metas[mid as usize];
+if sm.pat_is_vreg {
+sm.pat_slot = rewrite_reg(sm.pat_slot, cv);
 }
-ctx.sub_metas[mid as usize].repl_vreg = rewrite_reg(ctx.sub_metas[mid as usize].repl_vreg, cv);
-if ctx.sub_metas[mid as usize].tgt_kind == TGT_FLD_IREG {
-ctx.sub_metas[mid as usize].tgt_slot = rewrite_reg(ctx.sub_metas[mid as usize].tgt_slot, ci);
+sm.repl_vreg = rewrite_reg(sm.repl_vreg, cv);
+if sm.tgt_kind == TGT_FLD_IREG {
+sm.tgt_slot = rewrite_reg(sm.tgt_slot, ci);
 }
-if ctx.sub_metas[mid as usize].tgt_kind == TGT_ARR_ELEM {
-ctx.sub_metas[mid as usize].key_vreg = rewrite_reg(ctx.sub_metas[mid as usize].key_vreg, cv);
+if sm.tgt_kind == TGT_ARR_ELEM {
+sm.key_vreg = rewrite_reg(sm.key_vreg, cv);
 }
+ctx.sub_metas[mid as usize] = sm;
 },
 IrKind::Getline => {
-let mid: u64 = r.a as u64;
-if ctx.getline_metas[mid as usize].tgt_kind == TGT_FLD_IREG {
-ctx.getline_metas[mid as usize].tgt_slot = rewrite_reg(ctx.getline_metas[mid as usize].tgt_slot, ci);
+let mid = r.a as u64;
+let mut gm = ctx.getline_metas[mid as usize];
+if gm.tgt_kind == TGT_FLD_IREG {
+gm.tgt_slot = rewrite_reg(gm.tgt_slot, ci);
 }
-if ctx.getline_metas[mid as usize].tgt_kind == TGT_ARR_ELEM {
-ctx.getline_metas[mid as usize].key_vreg = rewrite_reg(ctx.getline_metas[mid as usize].key_vreg, cv);
+if gm.tgt_kind == TGT_ARR_ELEM {
+gm.key_vreg = rewrite_reg(gm.key_vreg, cv);
 }
-let m: GetlineMode = ctx.getline_metas[mid as usize].mode;
-if matches!(m, GetlineMode::FromFile) || matches!(m, GetlineMode::IntoVarFile) || matches!(m, GetlineMode::FromPipe) || matches!(m, GetlineMode::IntoVarPipe) {
-ctx.getline_metas[mid as usize].src_vreg = rewrite_reg(ctx.getline_metas[mid as usize].src_vreg, cv);
+if matches!(gm.mode, GetlineMode::FromFile | GetlineMode::IntoVarFile | GetlineMode::FromPipe | GetlineMode::IntoVarPipe) {
+gm.src_vreg = rewrite_reg(gm.src_vreg, cv);
 }
+ctx.getline_metas[mid as usize] = gm;
 },
 _ => {},
 }
@@ -485,6 +357,36 @@ if *slot == reg {
 }
 }
 
+/// NOPs a single-use `LdFldV` of `$0` once fused into `LdFldNum`/`CmpFieldNum` with no
+/// intervening branch barrier, since `$0` loads are otherwise kept alive by DCE.
+pub(crate) fn nop_fused_rec0_load(out: &mut Vec<IrInst>, cse: &mut Vec<CseEntry>, kv_is_fld: &mut Vec<bool>, vreg: u32, orig_vreg: u32, uses: u32, oi: u64) {
+if orig_vreg != vreg || uses != 1 || oi >= out.len() as u64 {
+return;
+}
+let def = out[oi as usize];
+if !matches!(def.kind, IrKind::LdFldV) || def.dst != vreg {
+return;
+}
+for j in (oi + 1)..out.len() as u64 {
+if inst_is_barrier(out[j as usize]) {
+return;
+}
+}
+out[oi as usize] = mk_ir(IrKind::Nop, 0, 0, 0, 0, 0);
+kv_is_fld[vreg as u64 as usize] = false;
+let mut k: u64 = 0;
+while k < cse.len() as u64 {
+if matches!(cse[k as usize].kind, IrKind::LdFldV) && cse[k as usize].dst == vreg {
+let _ = match swap_remove_at(cse, k) { Ok(v) => v, Err(_) => break };
+} else {
+k += 1;
+}
+}
+}
+
+/// Runs one fold/CSE/DCE round on `fi`. All active functions must be lowered and inlined before
+/// whole-program `StG` DCE starts, and callers must refresh `ctx.global_reads` via
+/// `count_global_reads` before each round (re-counting cannot restore already-deleted stores).
 pub(crate) fn pass4_fold_func(ctx: &mut OptCtx, fi: u64) -> Result<bool, CompileError> {
 let mut changed: bool = false;
 let ni: u64 = ctx.funcs[fi as usize].n_i as u64;
@@ -593,6 +495,9 @@ changed = true;
 if matches!(ins.kind, IrKind::V2F) && kv_is_fld[ins.a as u64 as usize] && uv_pre[ins.a as u64 as usize] == 1 {
 let fa: u64 = ins.a as u64;
 if kv_fld_const[fa as usize] {
+if kv_fld_k[fa as usize] == 0 {
+nop_fused_rec0_load(&mut out, &mut cse, &mut kv_is_fld, ins.a, orig_a, uv_pre[fa as usize], kv_fld_out_idx[fa as usize]);
+}
 ins = mk_ir(IrKind::LdFldNum, 1, ins.dst, kv_fld_k[fa as usize], 0, ins.line);
 changed = true;
 } else if orig_a == ins.a && !out.is_empty() && kv_fld_out_idx[fa as usize] + 1 == out.len() as u64 {
@@ -644,6 +549,8 @@ nr
 };
 if dyn_adj {
 out[oi as usize] = mk_ir(IrKind::Nop, 0, 0, 0, 0, 0);
+} else if fc && kv_fld_k[fv as usize] == 0 {
+nop_fused_rec0_load(&mut out, &mut cse, &mut kv_is_fld, fv as u32, fld_orig, uv_pre[fv as usize], oi);
 }
 let rop0: RelOp = rel_op_of_tag(ins.flags);
 let rop: RelOp = if fld_on_a {
@@ -894,6 +801,7 @@ ins = mk_ir(IrKind::MovF, 0, ins.dst, hit, 0, ins.line);
 changed = true;
 } else if db == BANK_V {
 ins = mk_ir(IrKind::MovV, 0, ins.dst, hit, 0, ins.line);
+uv_pre[hit as u64 as usize] += 1;
 changed = true;
 }
 } else {
@@ -1122,7 +1030,7 @@ if matches!(ins.kind, IrKind::StL) && local_reads[ins.dst as u64 as usize] == 0 
 changed = true;
 continue;
 }
-if inst_is_pure_dce_safe(ins) {
+if inst_is_dce_safe(ctx, ins) {
 let (db, dr) = inst_def_bank_reg(ins);
 let dead: bool = (db == BANK_I && ui[dr as u64 as usize] == 0) || (db == BANK_F && uf[dr as u64 as usize] == 0) || (db == BANK_V && uv[dr as u64 as usize] == 0);
 if dead {

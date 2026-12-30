@@ -123,6 +123,35 @@ pub(crate) fn emit(
     });
 }
 
+/// Emits a delete-then-insert replacement, omitting either empty side.
+#[inline(always)]
+pub(crate) fn emit_replace(
+    out: &mut Vec<Edit>,
+    a_start: u64,
+    a_len: u64,
+    b_start: u64,
+    b_len: u64,
+) {
+    if a_len > 0 {
+        emit(out, EditOp::Delete, a_start, a_len, b_start, 0);
+    }
+    if b_len > 0 {
+        emit(out, EditOp::Insert, a_start + a_len, 0, b_start, b_len);
+    }
+}
+
+/// Extends a trailing `.Equal` edit in `out` when present, returning whether it merged.
+#[inline(always)]
+pub(crate) fn extend_equal(out: &mut Vec<Edit>, a_len: u64, b_len: u64) -> bool {
+    if out.is_empty() || out[out.len() - 1].op != EditOp::Equal {
+        return false;
+    }
+    let last = out.len() as u64 - 1;
+    out[last as usize].a_len += a_len;
+    out[last as usize].b_len += b_len;
+    true
+}
+
 /// The line edits between two byte strings, in order, each run maximal. Prefix and suffix lines
 /// that agree are compared as raw bytes and skipped first, so the usual one-edit-in-a-big-file
 /// case never hashes the unchanged edges or reaches the search.
@@ -174,11 +203,7 @@ pub fn diff_lines(a: &[u8], b: &[u8]) -> Vec<Edit> {
         }
         for k in 0..mid.len() as u64 {
             let e = mid[k as usize];
-            if e.op == EditOp::Equal && !out.is_empty() && out[out.len() - 1].op == EditOp::Equal {
-                let last = out.len() as u64 - 1;
-                out[last as usize].a_len += e.a_len;
-                out[last as usize].b_len += e.b_len;
-            } else {
+            if !(matches!(e.op, EditOp::Equal) && extend_equal(&mut out, e.a_len, e.b_len)) {
                 emit(
                     &mut out,
                     e.op,
@@ -189,22 +214,16 @@ pub fn diff_lines(a: &[u8], b: &[u8]) -> Vec<Edit> {
                 );
             }
         }
-        if suf_lines > 0 {
-            if !out.is_empty() && out[out.len() - 1].op == EditOp::Equal {
-                let last = out.len() as u64 - 1;
-                out[last as usize].a_len += suf_lines;
-                out[last as usize].b_len += suf_lines;
-            } else {
-                let last = mid[mid.len() - 1];
-                emit(
-                    &mut out,
-                    EditOp::Equal,
-                    pref_lines + last.a_start + last.a_len,
-                    suf_lines,
-                    pref_lines + last.b_start + last.b_len,
-                    suf_lines,
-                );
-            }
+        if suf_lines > 0 && !extend_equal(&mut out, suf_lines, suf_lines) {
+            let last = mid[mid.len() - 1];
+            emit(
+                &mut out,
+                EditOp::Equal,
+                pref_lines + last.a_start + last.a_len,
+                suf_lines,
+                pref_lines + last.b_start + last.b_len,
+                suf_lines,
+            );
         }
         return out;
     }
@@ -245,8 +264,8 @@ pub(crate) fn diff_prepared(a: &[u8], la: &Lines, b: &[u8], lb: &Lines) -> Vec<E
         },
         dict: Dictionary {
             slots: Vec::new(),
-            items: Vec::new(),
             small: Vec::new(),
+            items: Vec::new(),
             active_cap: 0,
         },
         classes: ClassScratch {
@@ -327,15 +346,8 @@ pub(crate) fn diff_range(
     if sa > a0 {
         emit(out, EditOp::Equal, a0, sa - a0, b0, sb - b0);
     }
-    if sa == ea {
-        if eb > sb {
-            emit(out, EditOp::Insert, sa, 0, sb, eb - sb);
-        }
-    } else if sb == eb {
-        emit(out, EditOp::Delete, sa, ea - sa, sb, 0);
-    } else if depth == 0 || work.steps == 0 {
-        emit(out, EditOp::Delete, sa, ea - sa, sb, 0);
-        emit(out, EditOp::Insert, ea, 0, sb, eb - sb);
+    if sa == ea || sb == eb || depth == 0 || work.steps == 0 {
+        emit_replace(out, sa, ea - sa, sb, eb - sb);
     } else {
         match find_anchors(a, la, b, lb, sa, ea, sb, eb, work, &mut scratch.anchors) {
             AnchorResult::Found(anchors) => {
@@ -412,10 +424,7 @@ pub(crate) fn diff_range(
                 }
                 scratch.anchors.chains.push(anchors);
             }
-            AnchorResult::NoneShared => {
-                emit(out, EditOp::Delete, sa, ea - sa, sb, 0);
-                emit(out, EditOp::Insert, ea, 0, sb, eb - sb);
-            }
+            AnchorResult::NoneShared => emit_replace(out, sa, ea - sa, sb, eb - sb),
             AnchorResult::NoUnique => {
                 let gn = ea - sa;
                 let gm = eb - sb;
@@ -439,8 +448,7 @@ pub(crate) fn diff_range(
                     }
                 }
                 if disjoint {
-                    emit(out, EditOp::Delete, sa, gn, sb, 0);
-                    emit(out, EditOp::Insert, ea, 0, sb, gm);
+                    emit_replace(out, sa, gn, sb, gm);
                 } else {
                     class_range_into(
                         a,
@@ -502,14 +510,7 @@ pub(crate) fn find_anchors(
     }
     let mask = cap.wrapping_sub(1);
     let shift = 64u64.wrapping_sub(bits);
-    if (pool.table.len() as u64) < cap {
-        pool.table = vec![0; cap as usize];
-    } else {
-        let clr = &mut pool.table[..cap as usize];
-        for item in clr.iter_mut() {
-            *item = 0;
-        }
-    }
+    reset_zero(&mut pool.table, cap, 0);
     let ah = &(&la.hashes)[a0 as usize..a1 as usize];
     let bh = &(&lb.hashes)[b0 as usize..b1 as usize];
     let tbl = &mut pool.table[..cap as usize];
@@ -639,7 +640,7 @@ pub(crate) fn find_anchors(
         } else {
             for t in k..r {
                 let an = cand[t as usize];
-                if !same_bytes(la, a, an.ai, lb, b, an.bi) {
+                if !line_eq_at(a, &la.starts, an.ai, b, &lb.starts, an.bi) {
                     continue;
                 }
                 if write > 0 && an.ai <= last_ai {
@@ -748,12 +749,8 @@ pub(crate) fn is_merged(edits: &Vec<Edit>) -> bool {
     let n = edits.len() as u64;
     for i in 0..n {
         let e = edits[i as usize];
-        if e.op == EditOp::Equal {
-            if e.a_len == 0 || (i + 1 < n && edits[(i + 1) as usize].op == EditOp::Equal) {
-                return false;
-            }
-        } else if e.op == EditOp::Delete {
-            if e.a_len == 0 || (i + 1 < n && edits[(i + 1) as usize].op == EditOp::Delete) {
+        if matches!(e.op, EditOp::Equal | EditOp::Delete) {
+            if e.a_len == 0 || (i + 1 < n && edits[(i + 1) as usize].op == e.op) {
                 return false;
             }
         } else if e.b_len == 0 || (i + 1 < n && edits[(i + 1) as usize].op != EditOp::Equal) {
@@ -779,14 +776,8 @@ pub(crate) fn merge_into(edits: &Vec<Edit>, out: &mut Vec<Edit>) {
     while k < edits.len() as u64 {
         let e = edits[k as usize];
         if e.op == EditOp::Equal {
-            if e.a_len > 0 {
-                if !out.is_empty() && out[out.len() - 1].op == EditOp::Equal {
-                    let last = out.len() as u64 - 1;
-                    out[last as usize].a_len += e.a_len;
-                    out[last as usize].b_len += e.b_len;
-                } else {
-                    out.push(e);
-                }
+            if e.a_len > 0 && !extend_equal(out, e.a_len, e.b_len) {
+                out.push(e);
             }
             k += 1;
         } else {
@@ -801,12 +792,7 @@ pub(crate) fn merge_into(edits: &Vec<Edit>, out: &mut Vec<Edit>) {
                 b_len += edits[k as usize].b_len;
                 k += 1;
             }
-            if a_len > 0 {
-                emit(out, EditOp::Delete, a_start, a_len, b_start, 0);
-            }
-            if b_len > 0 {
-                emit(out, EditOp::Insert, a_start + a_len, 0, b_start, b_len);
-            }
+            emit_replace(out, a_start, a_len, b_start, b_len);
         }
     }
 }

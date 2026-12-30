@@ -3143,9 +3143,9 @@ fn bounded_mt_blake3_wave_folding_parallel_barrier_classification_and_redirected
 fn parallel_blake3_digest_posix_stat_fd_honors_cursor_offset_and_advances_to_eof() {
     rt::testing::check(|| {
         {
-            let _layer_99 = rt::sys::SystemFs::provide();
-            let _layer_100 = rt::sys::SystemEnv::provide();
-            let _layer_101 = rt::sys::stdio::Null::provide();
+            let _layer_101 = rt::sys::SystemFs::provide();
+            let _layer_102 = rt::sys::SystemEnv::provide();
+            let _layer_103 = rt::sys::stdio::Null::provide();
 
             let dir: Str = fresh_dir("b3_cursor")?;
             let end_97__ = 'defer_97: {
@@ -3162,8 +3162,9 @@ fn parallel_blake3_digest_posix_stat_fd_honors_cursor_offset_and_advances_to_eof
                 let want0: [u8; 32] = rt::hash::blake3(dv);
                 let want_off: [u8; 32] = rt::hash::blake3(&dv[off as usize..sz as usize]);
                 assert!(!digests_equal(want0, want_off));
-                let want0_hex: Str = rt::enc::hex_32(want0);
+                assert!(sz >= MMAP_MIN);
                 let want_off_hex: Str = rt::enc::hex_32(want_off);
+                let sha0: [u8; 32] = rt::crypto::sha256(dv);
                 match rt::sys::fs::write(&rt::text(&[&dir, &"/big.bin"]), &pattern(sz)) {
                     Ok(v) => v,
                     Err(e) => break 'defer_97 Err(e.into()),
@@ -3175,6 +3176,10 @@ fn parallel_blake3_digest_posix_stat_fd_honors_cursor_offset_and_advances_to_eof
                 let mut buf: Bytes = Bytes::with_capacity(READ_CHUNK as usize);
                 assert!(matches!(
                     verify_raw_path(dfd, b"big.bin", want0, Alg::Blake3, pcfg, &mut buf),
+                    CheckOutcome::Ok
+                ));
+                assert!(matches!(
+                    verify_raw_path(dfd, b"big.bin", sha0, Alg::Sha256, pcfg, &mut buf),
                     CheckOutcome::Ok
                 ));
                 if is_posix_fast() {
@@ -3193,124 +3198,208 @@ fn parallel_blake3_digest_posix_stat_fd_honors_cursor_offset_and_advances_to_eof
                                 Ok(v) => v,
                                 Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
                             };
-                            // Offset 0 (unprobed and probed): matches full digest and advances cursor to EOF.
-                            assert_eq!(
-                                &*rt::enc::hex_32(
-                                    match digest_posix_stat_fd(
-                                        fd,
-                                        st,
-                                        Alg::Blake3,
-                                        &mut buf,
-                                        false,
-                                        pcfg
-                                    ) {
+                            // Both parallel BLAKE3 and mmap SHA-256 honor SEEK_CUR and advance the cursor to EOF.
+                            for &alg in [Alg::Blake3, Alg::Sha256].iter() {
+                                let w0: Str = rt::enc::hex_32(digest_slice(alg, dv));
+                                let w_off: Str = rt::enc::hex_32(digest_slice(
+                                    alg,
+                                    &dv[off as usize..sz as usize],
+                                ));
+                                let w_empty: Str = rt::enc::hex_32(digest_slice(alg, b""));
+                                assert!(w0 != w_off && w_off != w_empty);
+                                // Offset 0 (unprobed and probed): matches full digest and advances cursor to EOF.
+                                let _ = match fd.lseek(0, rt::os::SEEK_SET) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                };
+                                assert_eq!(
+                                    &*rt::enc::hex_32(
+                                        match digest_posix_stat_fd(
+                                            fd, st, alg, &mut buf, false, pcfg
+                                        ) {
+                                            Ok(v) => v,
+                                            Err(e) =>
+                                                break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                        }
+                                    ),
+                                    &*w0
+                                );
+                                assert_eq!(
+                                    match fd.lseek(0, rt::os::SEEK_CUR) {
                                         Ok(v) => v,
                                         Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
-                                    }
-                                ),
-                                &*want0_hex
-                            );
-                            assert_eq!(
-                                match fd.lseek(0, rt::os::SEEK_CUR) {
+                                    },
+                                    sz
+                                );
+                                let _ = match fd.lseek(0, rt::os::SEEK_SET) {
                                     Ok(v) => v,
                                     Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
-                                },
-                                sz
-                            );
-                            let _ = match fd.lseek(0, rt::os::SEEK_SET) {
-                                Ok(v) => v,
-                                Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
-                            };
-                            assert!(
-                                !(match fill_raw_fd(fd.raw, &mut buf, READ_CHUNK, "") {
-                                    Ok(v) => v,
-                                    Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
-                                })
-                            );
-                            assert_eq!(
-                                &*rt::enc::hex_32(
-                                    match digest_posix_stat_fd(
-                                        fd,
-                                        st,
-                                        Alg::Blake3,
-                                        &mut buf,
-                                        true,
-                                        pcfg
-                                    ) {
+                                };
+                                assert!(
+                                    !(match fill_raw_fd(fd.raw, &mut buf, READ_CHUNK, "") {
                                         Ok(v) => v,
                                         Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
-                                    }
-                                ),
-                                &*want0_hex
-                            );
-                            assert_eq!(
-                                match fd.lseek(0, rt::os::SEEK_CUR) {
+                                    })
+                                );
+                                assert_eq!(
+                                    &*rt::enc::hex_32(
+                                        match digest_posix_stat_fd(
+                                            fd, st, alg, &mut buf, true, pcfg
+                                        ) {
+                                            Ok(v) => v,
+                                            Err(e) =>
+                                                break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                        }
+                                    ),
+                                    &*w0
+                                );
+                                assert_eq!(
+                                    match fd.lseek(0, rt::os::SEEK_CUR) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                    },
+                                    sz
+                                );
+                                // Nonzero offset (unprobed and probed): streams tail without rewinding and hits EOF.
+                                let _ = match fd.lseek(off as i64, rt::os::SEEK_SET) {
                                     Ok(v) => v,
                                     Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
-                                },
-                                sz
-                            );
-                            // Nonzero offset (unprobed and probed): streams tail without rewinding and hits EOF.
+                                };
+                                assert_eq!(
+                                    &*rt::enc::hex_32(
+                                        match digest_posix_stat_fd(
+                                            fd, st, alg, &mut buf, false, pcfg
+                                        ) {
+                                            Ok(v) => v,
+                                            Err(e) =>
+                                                break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                        }
+                                    ),
+                                    &*w_off
+                                );
+                                assert_eq!(
+                                    match fd.lseek(0, rt::os::SEEK_CUR) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                    },
+                                    sz
+                                );
+                                let _ = match fd.lseek(off as i64, rt::os::SEEK_SET) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                };
+                                assert!(
+                                    !(match fill_raw_fd(fd.raw, &mut buf, READ_CHUNK, "") {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                    })
+                                );
+                                assert_eq!(
+                                    &*rt::enc::hex_32(
+                                        match digest_posix_stat_fd(
+                                            fd, st, alg, &mut buf, true, pcfg
+                                        ) {
+                                            Ok(v) => v,
+                                            Err(e) =>
+                                                break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                        }
+                                    ),
+                                    &*w_off
+                                );
+                                assert_eq!(
+                                    match fd.lseek(0, rt::os::SEEK_CUR) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                    },
+                                    sz
+                                );
+                                // At EOF and past EOF (unprobed): hashes empty tail without rewinding.
+                                assert_eq!(
+                                    &*rt::enc::hex_32(
+                                        match digest_posix_stat_fd(
+                                            fd, st, alg, &mut buf, false, pcfg
+                                        ) {
+                                            Ok(v) => v,
+                                            Err(e) =>
+                                                break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                        }
+                                    ),
+                                    &*w_empty
+                                );
+                                assert_eq!(
+                                    match fd.lseek(0, rt::os::SEEK_CUR) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                    },
+                                    sz
+                                );
+                                let past: u64 = sz + 13;
+                                let _ = match fd.lseek(past as i64, rt::os::SEEK_SET) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                };
+                                assert_eq!(
+                                    &*rt::enc::hex_32(
+                                        match digest_posix_stat_fd(
+                                            fd, st, alg, &mut buf, false, pcfg
+                                        ) {
+                                            Ok(v) => v,
+                                            Err(e) =>
+                                                break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                        }
+                                    ),
+                                    &*w_empty
+                                );
+                                assert_eq!(
+                                    match fd.lseek(0, rt::os::SEEK_CUR) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                    },
+                                    past
+                                );
+                            }
+                            // Direct check that the SHA-256 mmap fast path fires on matching cursor and skips otherwise.
                             let _ = match fd.lseek(off as i64, rt::os::SEEK_SET) {
                                 Ok(v) => v,
                                 Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
                             };
-                            assert_eq!(
-                                &*rt::enc::hex_32(
-                                    match digest_posix_stat_fd(
-                                        fd,
-                                        st,
-                                        Alg::Blake3,
-                                        &mut buf,
-                                        false,
-                                        pcfg
-                                    ) {
-                                        Ok(v) => v,
-                                        Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
-                                    }
-                                ),
-                                &*want_off_hex
-                            );
+                            assert!(matches!(
+                                match try_sha256_mapped_fd(fd, sz as i64, 0, "") {
+                                    Ok(v) => v,
+                                    Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                },
+                                None
+                            ));
                             assert_eq!(
                                 match fd.lseek(0, rt::os::SEEK_CUR) {
                                     Ok(v) => v,
                                     Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
                                 },
-                                sz
+                                off
                             );
-                            let _ = match fd.lseek(off as i64, rt::os::SEEK_SET) {
-                                Ok(v) => v,
-                                Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
-                            };
-                            assert!(
-                                !(match fill_raw_fd(fd.raw, &mut buf, READ_CHUNK, "") {
+                            for &first_len in [0u64, READ_CHUNK].iter() {
+                                let _ = match fd.lseek(first_len as i64, rt::os::SEEK_SET) {
                                     Ok(v) => v,
                                     Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
-                                })
-                            );
-                            assert_eq!(
-                                &*rt::enc::hex_32(
-                                    match digest_posix_stat_fd(
-                                        fd,
-                                        st,
-                                        Alg::Blake3,
-                                        &mut buf,
-                                        true,
-                                        pcfg
-                                    ) {
+                                };
+                                let Some(got) =
+                                    (match try_sha256_mapped_fd(fd, sz as i64, first_len, "") {
                                         Ok(v) => v,
                                         Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
-                                    }
-                                ),
-                                &*want_off_hex
-                            );
-                            assert_eq!(
-                                match fd.lseek(0, rt::os::SEEK_CUR) {
-                                    Ok(v) => v,
-                                    Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
-                                },
-                                sz
-                            );
+                                    })
+                                else {
+                                    assert!(false);
+                                    break 'defer_98 rt::Flow::Return(Ok(()));
+                                };
+                                assert!(digests_equal(got, sha0));
+                                assert_eq!(
+                                    match fd.lseek(0, rt::os::SEEK_CUR) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'defer_98 rt::Flow::Return(Err(e.into())),
+                                    },
+                                    sz
+                                );
+                            }
                             // digest_stdin_fd shares the same nonzero-offset guard and EOF cursor contract.
                             let scfg: RunCfg = RunCfg {
                                 native_stdin: true,

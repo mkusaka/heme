@@ -289,7 +289,7 @@ d.last_overflow = over;
 ev
 }
 
-/// XParseColor rgb:R/G/B permits one to four digits per channel, each scaled independently.
+/// Reads one to four hex digits from `at` up to `end`, rounded to 0..=255 (256 if empty or over 4).
 pub(crate) fn ti_channel(input: &[u8], at: &mut u64, end: u64) -> u32 {
 let start: u64 = *at;
 {
@@ -319,8 +319,26 @@ continue;
 }
 }
 
-/// `rgb:R/G/B` from `at` to exactly `end`, as 24-bit RGB.
+/// `rgb:R/G/B` or `#` hex (3, 6, 9, or 12 digits) from `from` to `end`, as 24-bit RGB.
 pub(crate) fn ti_rgb(input: &[u8], from: u64, end: u64) -> Option<u32> {
+if from < end && input[from as usize] == b'#' {
+let digits = end - from - 1;
+if digits < 3 || digits > 12 || digits % 3 != 0 {
+return None;
+}
+let width = digits / 3;
+let mut at = from + 1;
+let mut rgb: u32 = 0;
+for _i in 0u64..3 {
+let stop = at + width;
+let ch = ti_channel(input, &mut at, stop);
+if ch > 255 || at != stop {
+return None;
+}
+rgb = (rgb << 8) | ch;
+}
+return Some(rgb);
+}
 if !ti_prefix(input, from, end, "rgb:") {
 None
 } else {
@@ -428,7 +446,7 @@ if body == end || (end == body + 3 && ti_prefix(input, body, end, "=38")) {
 true
 } else if end == body + 11 && input[body as usize] == b'=' {
 let want: Str = Str::lit("382f382f38");
-'find_4: { for i in 0u64..10 {
+'find_5: { for i in 0u64..10 {
 let b: u8 = input[(body + 1 + i) as usize];
 let lo: u8 = if b >= b'A' && b <= b'Z' {
 b + 32
@@ -436,7 +454,7 @@ b + 32
 b
 };
 if lo != want.as_bytes()[i as usize] {
-break 'find_4 false;
+break 'find_5 false;
 }
 }
 true

@@ -360,6 +360,20 @@ cc.loop_slots += 1;
 Ok(id as u16)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SplitOrder {
+Greedy,
+Lazy,
+}
+
+#[inline]
+pub(crate) fn pcre_split_op(order: SplitOrder, enter: u32, exit: u32) -> PcreOp {
+match order {
+SplitOrder::Greedy => PcreOp::Split { first: enter, second: exit },
+SplitOrder::Lazy => PcreOp::Split { first: exit, second: enter },
+}
+}
+
 pub(crate) fn pcre_lower_repeat(cc: &mut PcreCompiler, p: &mut Parser, u: &Unicode, ast: &PcreAst, body: u64, min: u64, max: u64, lazy: bool, possessive: bool, follow: FollowInfo, depth: u64) -> Result<(), Refused> {
 if min == 0 && max == 0 {
 return Ok(());
@@ -444,47 +458,32 @@ follow
 } else {
 FollowInfo::Any
 };
+let order: SplitOrder = if lazy {
+SplitOrder::Lazy
+} else {
+SplitOrder::Greedy
+};
 if min == 0 && max == 1 {
 let split_pc: u32 = pcre_emit(cc, PcreOp::Split { first: 0, second: 0 })?;
 let body_pc: u32 = cc.ops.len() as u64 as u32;
 pcre_lower(cc, p, u, ast, body, body_follow, depth)?;
 let exit_pc: u32 = cc.ops.len() as u64 as u32;
-cc.ops[split_pc as u64 as usize] = if lazy {
-PcreOp::Split { first: exit_pc, second: body_pc }
-} else {
-PcreOp::Split { first: body_pc, second: exit_pc }
-};
-} else if min == 0 && max == u64::MAX {
+cc.ops[split_pc as u64 as usize] = pcre_split_op(order, body_pc, exit_pc);
+} else if min >= 1 && max == u64::MAX {
+// Unroll the first `min - 1` required copies so the `min`-th iteration runs inside the
+// `LoopEnter`/`LoopCheck` guard and exits when it matches zero width.
+for _i in 0..(min - 1) {
+pcre_lower(cc, p, u, ast, body, FollowInfo::Any, depth)?;
+}
 let lslot: u16 = pcre_alloc_loop(cc)?;
-let loop_pc: u32 = pcre_emit(cc, PcreOp::Split { first: 0, second: 0 })?;
 let body_pc: u32 = cc.ops.len() as u64 as u32;
 let _ = pcre_emit(cc, PcreOp::LoopEnter(lslot))?;
 pcre_lower(cc, p, u, ast, body, FollowInfo::Any, depth)?;
 let lc_pc: u32 = pcre_emit(cc, PcreOp::LoopCheck { slot: lslot, exit: 0 })?;
-let _ = pcre_emit(cc, PcreOp::Jump(loop_pc))?;
-let exit_pc: u32 = cc.ops.len() as u64 as u32;
-cc.ops[lc_pc as u64 as usize] = PcreOp::LoopCheck { slot: lslot, exit: exit_pc };
-cc.ops[loop_pc as u64 as usize] = if lazy {
-PcreOp::Split { first: exit_pc, second: body_pc }
-} else {
-PcreOp::Split { first: body_pc, second: exit_pc }
-};
-} else if min == 1 && max == u64::MAX {
-let lslot: u16 = pcre_alloc_loop(cc)?;
-let body_pc: u32 = cc.ops.len() as u64 as u32;
-let _ = pcre_emit(cc, PcreOp::LoopEnter(lslot))?;
-pcre_lower(cc, p, u, ast, body, FollowInfo::Any, depth)?;
 let split_pc: u32 = pcre_emit(cc, PcreOp::Split { first: 0, second: 0 })?;
-let again_pc: u32 = cc.ops.len() as u64 as u32;
-let lc_pc: u32 = pcre_emit(cc, PcreOp::LoopCheck { slot: lslot, exit: 0 })?;
-let _ = pcre_emit(cc, PcreOp::Jump(body_pc))?;
 let exit_pc: u32 = cc.ops.len() as u64 as u32;
 cc.ops[lc_pc as u64 as usize] = PcreOp::LoopCheck { slot: lslot, exit: exit_pc };
-cc.ops[split_pc as u64 as usize] = if lazy {
-PcreOp::Split { first: exit_pc, second: again_pc }
-} else {
-PcreOp::Split { first: again_pc, second: exit_pc }
-};
+cc.ops[split_pc as u64 as usize] = pcre_split_op(order, body_pc, exit_pc);
 } else {
 for _i in 0..min {
 pcre_lower(cc, p, u, ast, body, body_follow, depth)?;
@@ -499,11 +498,7 @@ let lc_pc: u32 = pcre_emit(cc, PcreOp::LoopCheck { slot: lslot, exit: 0 })?;
 let _ = pcre_emit(cc, PcreOp::Jump(loop_pc))?;
 let exit_pc: u32 = cc.ops.len() as u64 as u32;
 cc.ops[lc_pc as u64 as usize] = PcreOp::LoopCheck { slot: lslot, exit: exit_pc };
-cc.ops[loop_pc as u64 as usize] = if lazy {
-PcreOp::Split { first: exit_pc, second: body_pc }
-} else {
-PcreOp::Split { first: body_pc, second: exit_pc }
-};
+cc.ops[loop_pc as u64 as usize] = pcre_split_op(order, body_pc, exit_pc);
 } else {
 let extra: u64 = max - min;
 let mut splits: Vec<u32> = Vec::new();
@@ -516,11 +511,7 @@ let exit_pc: u32 = cc.ops.len() as u64 as u32;
 for i in 0..splits.len() as u64 {
 let sp: u32 = splits[i as usize];
 let body_pc: u32 = sp + 1;
-cc.ops[sp as u64 as usize] = if lazy {
-PcreOp::Split { first: exit_pc, second: body_pc }
-} else {
-PcreOp::Split { first: body_pc, second: exit_pc }
-};
+cc.ops[sp as u64 as usize] = pcre_split_op(order, body_pc, exit_pc);
 }
 }
 }
@@ -616,8 +607,8 @@ let _ = pcre_emit(&mut cc, PcreOp::Match)?;
 }
 }
 }
-let anchored: bool = pcre_is_anchored(&ast, root, 0);
-let anchored_search: bool = pcre_is_anchored_search(&ast, root, 0);
+let anchored: bool = pcre_is_anchored(&ast, root, PcreStartAnchor::Text, 0);
+let anchored_search: bool = pcre_is_anchored(&ast, root, PcreStartAnchor::Search, 0);
 let mut plan: PcrePlan = pcre_extract_plan(&ast, &p.sets, &sets, root, anchored);
 if !ast.has_reset_start && !ast.has_start_search {
 plan.anchor = pcre_extract_run_anchor(&cc.ops, &cc.lit_pool, &sets);
@@ -692,6 +683,9 @@ Vec::new()
 // holds one still tests candidate starts at every byte, so `(?-u:\X)` finds the second byte of
 // `é` at offset 1 instead of aligning past it.
 let raw_bytes: bool = pcre_parser_raw_bytes(p) || !ast.raw_graphemes.is_empty();
+// `compile_pcre_with` starts with `unicode: true` and `extended: false`
+// (`PcreOptions` exposes neither field).
+let lead_unicode: bool = pat_leading_unicode(p, Flags { icase: false, unicode: true, dotall: false, multiline: false, crlf: false, extended: false, swap_greed: false });
 Ok(PcreMatcher {
 ops: cc.ops,
 lit_pool: cc.lit_pool,
@@ -712,10 +706,10 @@ anchored_search,
 has_start_search: ast.has_start_search,
 has_reset_start: ast.has_reset_start,
 is_linear,
-// A pattern holding any raw `(?-u)` byte tests candidate starts at every byte, never only
-// at UTF-8 scalar boundaries, so a scoped `(?-u:...)` group inside a Unicode pattern can
-// still match bytes that begin inside a scalar.
-unicode: p.flags.unicode && !raw_bytes,
+// Candidate starts step by UTF-8 scalar only when leading flags stay Unicode and no atom
+// names a raw `(?-u)` byte, so scoped `(?-u:...)` raw bytes still start inside a scalar
+// while non-leading toggles such as `a(?-u)` do not flip whole-pattern stepping.
+unicode: lead_unicode && !raw_bytes,
 lit_covers_masks,
 plan
 })

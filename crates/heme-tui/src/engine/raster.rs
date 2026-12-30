@@ -56,7 +56,6 @@ pub(crate) raw: RawRect,
 pub(crate) clip: RawRect,
 pub(crate) eff_bg: u32,
 pub(crate) fill_attr: u16,
-pub(crate) is_ov: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -253,42 +252,34 @@ return (ox - sl.offset_x as i64, oy - sl.offset_y as i64);
 (ox, oy)
 }
 
-/// Paints a 1-row overlay partial border across `[vx0, vx1)` at `ryo` without heap allocations,
-/// preserving each cell's underlying background (including split wide-glyph continuations and
-/// uncovered neighbor cells blanked on the left or right boundary) while honoring `g.clip`.
-pub(crate) fn ov_hline(g: &mut heme_terminal::Grid, vx0: i64, vx1: i64, ryo: u64, cp: u32, bstyle: heme_terminal::Style) {
+/// Paints a 1-cell overlay partial border along `axis` across `[v0, v1)` at `fixed` without heap
+/// allocations, preserving each cell's underlying background (including split wide-glyph
+/// continuations and uncovered neighbor cells) while honoring `g.clip`.
+#[inline]
+pub(crate) fn ov_line(g: &mut heme_terminal::Grid, axis: Axis, fixed: u64, v0: i64, v1: i64, cp: u32, bstyle: heme_terminal::Style) {
 let clip = heme_terminal::clip_rect(g);
-if clip.is_empty() || ryo >= g.rows || ryo < clip.y as u64 || ryo >= clip.bottom() {
+let horiz = matches!(axis, Axis::Horizontal);
+let (f_lim, f_lo, f_hi, s_lim, s_lo, s_hi) = if horiz {
+(g.rows, clip.y as u64, clip.bottom(), g.cols, clip.x as u64, clip.right())
+} else {
+(g.cols, clip.x as u64, clip.right(), g.rows, clip.y as u64, clip.bottom())
+};
+if clip.is_empty() || fixed >= f_lim || fixed < f_lo || fixed >= f_hi {
 return;
 }
-let x0_raw = if vx0 < 0 {
+let lo_raw = if v0 < 0 {
 0u64
 } else {
-vx0 as u64
+v0 as u64
 };
-let x1_raw = if vx1 <= 0 {
+let hi_raw = if v1 <= 0 {
 0u64
 } else {
-vx1 as u64
+v1 as u64
 };
-let cx0 = clip.x as u64;
-let cx1 = clip.right();
-let x0 = if x0_raw < cx0 {
-cx0
-} else {
-x0_raw
-};
-let x1_cap = if cx1 < g.cols {
-cx1
-} else {
-g.cols
-};
-let x1 = if x1_raw > x1_cap {
-x1_cap
-} else {
-x1_raw
-};
-if x0 >= x1 {
+let lo = lo_raw.max(s_lo);
+let hi = hi_raw.min(s_hi.min(s_lim));
+if lo >= hi {
 return;
 }
 // Write each width-1 border cell via `put_lanes` so split wide partners on either edge and
@@ -296,92 +287,15 @@ return;
 let fg_raw = heme_terminal::pack_color(bstyle.fg) as u64;
 let la: [u64; 1] = [heme_terminal::pack_cell_a(cp, bstyle.attr, 1)];
 let mut lb: [u64; 1] = [0];
-for cx in x0..x1 {
+for pos in lo..hi {
+let (cx, ryo) = if horiz {
+(pos, fixed)
+} else {
+(fixed, pos)
+};
 lb[0] = fg_raw | ((heme_terminal::unpack_bg_raw(heme_terminal::cell(g, cx, ryo).b) as u64) << 32);
 let _ = heme_terminal::put_lanes(g, ryo, cx, &la, &lb);
 }
-}
-
-/// Paints a 1-column overlay partial border across `[vy0, vy1)` at `cx` without heap allocations,
-/// preserving each cell's underlying background (including split wide-glyph continuations and
-/// uncovered neighbor cells blanked on the left or right boundary) while honoring `g.clip`.
-pub(crate) fn ov_vline(g: &mut heme_terminal::Grid, cx: u64, vy0: i64, vy1: i64, cp: u32, bstyle: heme_terminal::Style) {
-let clip = heme_terminal::clip_rect(g);
-if clip.is_empty() || cx >= g.cols || cx < clip.x as u64 || cx >= clip.right() {
-return;
-}
-let y0_raw = if vy0 < 0 {
-0u64
-} else {
-vy0 as u64
-};
-let y1_raw = if vy1 <= 0 {
-0u64
-} else {
-vy1 as u64
-};
-let cy0 = clip.y as u64;
-let cy1 = clip.bottom();
-let y0 = if y0_raw < cy0 {
-cy0
-} else {
-y0_raw
-};
-let y1_cap = if cy1 < g.rows {
-cy1
-} else {
-g.rows
-};
-let y1 = if y1_raw > y1_cap {
-y1_cap
-} else {
-y1_raw
-};
-if y0 >= y1 {
-return;
-}
-let fg_raw = heme_terminal::pack_color(bstyle.fg) as u64;
-let la: [u64; 1] = [heme_terminal::pack_cell_a(cp, bstyle.attr, 1)];
-let mut lb: [u64; 1] = [0];
-for ryo in y0..y1 {
-lb[0] = fg_raw | ((heme_terminal::unpack_bg_raw(heme_terminal::cell(g, cx, ryo).b) as u64) << 32);
-let _ = heme_terminal::put_lanes(g, ryo, cx, &la, &lb);
-}
-}
-
-/// Clears `area` for an overlay without erasing the background of uncovered wide-glyph halves
-/// split across the rectangle's left or right edge (unlike `terminal.clear_rect`, `put_lanes` blanks
-/// split neighbors with `tb_blank_keep_bg`).
-pub(crate) fn ov_clear_rect(g: &mut heme_terminal::Grid, area: heme_ui_tokens::Area, style: heme_terminal::Style) {
-let clip = heme_terminal::clip_rect(g);
-if clip.is_empty() || area.w == 0 || area.h == 0 {
-return;
-}
-let x0 = (area.x as u64).max(clip.x as u64);
-let y0 = (area.y as u64).max(clip.y as u64);
-let x1_cap = clip.right().min(g.cols);
-let y1_cap = clip.bottom().min(g.rows);
-let x1 = (area.x as u64 + area.w as u64).min(x1_cap);
-let y1 = (area.y as u64 + area.h as u64).min(y1_cap);
-if x0 >= x1 || y0 >= y1 {
-return;
-}
-let la: [u64; 1] = [heme_terminal::pack_cell_a(32, style.attr, 1)];
-let lb: [u64; 1] = [heme_terminal::pack_cell_b(style.fg, style.bg)];
-let has_left = x0 > 0;
-let rx = x1 - 1;
-let has_right = x1 < g.cols && (!has_left || rx > x0);
-if has_left || has_right {
-for ryo in y0..y1 {
-if has_left {
-let _ = heme_terminal::put_lanes(g, ryo, x0, &la, &lb);
-}
-if has_right {
-let _ = heme_terminal::put_lanes(g, ryo, rx, &la, &lb);
-}
-}
-}
-heme_terminal::clear_rect(g, area, style);
 }
 
 /// Clears the interior of a node with a partial border (strictly inside its border strips).
@@ -394,11 +308,7 @@ let fy1 = (spec.raw.y + spec.raw.h as i64 - bb as i64).min(spec.clip.y + spec.cl
 if fx1 > fx0 && fy1 > fy0 {
 let fill_a = heme_ui_tokens::Area::new(fx0 as u16, fy0 as u16, (fx1 - fx0) as u16, (fy1 - fy0) as u16);
 let fill_st = raw_to_term_style(0, spec.eff_bg, spec.fill_attr);
-if spec.is_ov {
-ov_clear_rect(g, fill_a, fill_st);
-} else {
 heme_terminal::clear_rect(g, fill_a, fill_st);
-}
 }
 }
 
@@ -423,13 +333,9 @@ let is_ov_node = matches!(spec.kind, NodeKind::Overlay);
 let need_bg = eff_bg != spec.parent_bg || (spec.st.bg != 0 && !spec.bg_clean) || (own_sel && spec.low_sel_attr != 0) || is_ov_node || matches!(spec.kind, NodeKind::Input);
 if need_bg {
 if spec.partial_border {
-// Overlay partial borders paint before the interior clear so `put_lanes`
-// captures each split wide-glyph cell's bg before `clear_rect` blanks it.
-if !is_ov_node {
-clear_partial_bg(g, &PartialBg { border: spec.st.border, raw: spec.rect, clip: RawRect { x: spec.vis.x as i64, y: spec.vis.y as i64, w: spec.vis.w as u64, h: spec.vis.h as u64 }, eff_bg, fill_attr: spec.fill_attr, is_ov: false });
-}
-} else if is_ov_node {
-ov_clear_rect(g, spec.vis, raw_to_term_style(0, eff_bg, spec.fill_attr));
+let (vx, vy) = (spec.vis.x as i64, spec.vis.y as i64);
+let clip = RawRect { x: vx, y: vy, w: spec.vis.w as u64, h: spec.vis.h as u64 };
+clear_partial_bg(g, &PartialBg { border: spec.st.border, raw: spec.rect, clip, eff_bg, fill_attr: spec.fill_attr });
 } else {
 heme_terminal::clear_rect(g, spec.vis, raw_to_term_style(0, eff_bg, spec.fill_attr));
 }
@@ -437,7 +343,7 @@ heme_terminal::clear_rect(g, spec.vis, raw_to_term_style(0, eff_bg, spec.fill_at
 (eff_bg, need_bg)
 }
 
-/// Draws a full node border whose unclipped bounds fall outside `u16` `Area` range, clipping
+/// Draws a full node border (for ASCII glyphs or bounds outside `u16` `Area` range), clipping
 /// edges and corners against `[0, cols_i) x [0, rows_i)`.
 pub(crate) fn draw_clipped_border(g: &mut heme_terminal::Grid, border: u8, bstyle: heme_terminal::Style, raw_x: i64, raw_y: i64, raw_w: u64, raw_h: u64, vis: heme_ui_tokens::Area, cols_i: i64, rows_i: i64) {
 let x0 = raw_x;
@@ -521,7 +427,7 @@ heme_terminal::put_char(g, x1 as u64, y1 as u64, ch_br, bstyle);
 }
 
 /// Resolves border foreground contrast and attributes, then paints partial, full, or clipped
-/// borders (plus the deferred interior clear for partial-bordered overlays).
+/// borders.
 /// Caller ensures `!is_divider && border != BORDER_NONE` and a non-empty visible rectangle `vis`.
 pub(crate) fn draw_border(g: &mut heme_terminal::Grid, theme: &Theme, spec: &BorderSpec) {
 let partial_border = border_is_partial(spec.border);
@@ -578,7 +484,7 @@ let cp_h = if is_ascii {
 0x2500
 };
 if spec.is_ov {
-ov_hline(g, vx0, vx1, spec.rect.y as u64, cp_h, bstyle);
+ov_line(g, Axis::Horizontal, spec.rect.y as u64, vx0, vx1, cp_h, bstyle);
 } else {
 heme_terminal::fill_rect(g, heme_ui_tokens::Area::new(spec.vis.x, spec.rect.y as u16, spec.vis.w, 1), rt::text::Char(cp_h), bstyle);
 }
@@ -592,7 +498,7 @@ let cp_l = if is_ascii {
 0x2503
 };
 if spec.is_ov {
-ov_vline(g, spec.rect.x as u64, vy0, vy1, cp_l, bstyle);
+ov_line(g, Axis::Vertical, spec.rect.x as u64, vy0, vy1, cp_l, bstyle);
 } else {
 heme_terminal::fill_rect(g, heme_ui_tokens::Area::new(spec.rect.x as u16, spec.vis.y, 1, spec.vis.h), rt::text::Char(cp_l), bstyle);
 }
@@ -606,22 +512,15 @@ let cp_r = if is_ascii {
 0x2503
 };
 if spec.is_ov {
-ov_vline(g, rx as u64, vy0, vy1, cp_r, bstyle);
+ov_line(g, Axis::Vertical, rx as u64, vy0, vy1, cp_r, bstyle);
 } else {
 heme_terminal::fill_rect(g, heme_ui_tokens::Area::new(rx as u16, spec.vis.y, 1, spec.vis.h), rt::text::Char(cp_r), bstyle);
 }
 }
 }
-if spec.is_ov {
-clear_partial_bg(g, &PartialBg { border: spec.border, raw: spec.rect, clip: RawRect { x: vx0, y: vy0, w: spec.vis.w as u64, h: spec.vis.h as u64 }, eff_bg: spec.eff_bg, fill_attr: spec.fill_attr, is_ov: true });
-}
-} else if spec.rect.x >= 0 && spec.rect.y >= 0 && (spec.rect.x + spec.rect.w as i64) <= 65535 && (spec.rect.y + spec.rect.h as i64) <= 65535 {
+} else if !matches!(g.glyphs, heme_terminal::Glyphs::Ascii) && spec.rect.x >= 0 && spec.rect.y >= 0 && (spec.rect.x + spec.rect.w as i64) <= 65535 && (spec.rect.y + spec.rect.h as i64) <= 65535 {
 let raw_area = heme_ui_tokens::Area::new(spec.rect.x as u16, spec.rect.y as u16, spec.rect.w as u16, spec.rect.h as u16);
-if matches!(g.glyphs, heme_terminal::Glyphs::Ascii) {
-ascii_box(g, raw_area, bstyle);
-} else {
 heme_terminal::draw_box(g, raw_area, border_kind(spec.border), bstyle);
-}
 } else {
 draw_clipped_border(g, spec.border, bstyle, spec.rect.x, spec.rect.y, spec.rect.w, spec.rect.h, spec.vis, spec.cols_i, spec.rows_i);
 }
@@ -629,42 +528,24 @@ draw_clipped_border(g, spec.border, bstyle, spec.rect.x, spec.rect.y, spec.rect.
 
 /// Dispatches visible leaf-node widgets to their specialized `tpnt_paint_*` routines.
 pub(crate) fn paint_leaf(d: &Decl, theme: &Theme, g: &mut heme_terminal::Grid, sc: &mut PaintScratch, spec: &LeafSpec) {
+let r = spec.rect;
+let vis_h = if matches!(spec.kind, NodeKind::Badge | NodeKind::Progress) {
+1u64
+} else {
+r.h
+};
+if !has_visible_area(r.x, r.y, r.w, vis_h, spec.cur_clip, g.cols, g.rows) {
+return;
+}
+let wp = WidgetPaint { idx: spec.ixu, st: spec.st_leaf, ff: spec.ff, eff_bg: spec.eff_bg, inner: r };
 match spec.kind {
-NodeKind::Text => {
-if has_visible_area(spec.rect.x, spec.rect.y, spec.rect.w, spec.rect.h, spec.cur_clip, g.cols, g.rows) {
-paint_text(d, theme, g, spec.ixu, spec.st_leaf, spec.eff_bg, spec.rect.x, spec.rect.y, spec.rect.w, spec.rect.h);
-}
-},
-NodeKind::RichText => {
-if has_visible_area(spec.rect.x, spec.rect.y, spec.rect.w, spec.rect.h, spec.cur_clip, g.cols, g.rows) {
-paint_rich(d, theme, g, spec.ixu, spec.st_leaf, spec.eff_bg, spec.rect.x, spec.rect.y, spec.rect.w, spec.rect.h);
-}
-},
-NodeKind::Divider | NodeKind::DividerV => {
-if has_visible_area(spec.rect.x, spec.rect.y, spec.rect.w, spec.rect.h, spec.cur_clip, g.cols, g.rows) {
-paint_divider(d, theme, g, spec.ixu, spec.st_leaf, spec.eff_bg, spec.rect.x, spec.rect.y, spec.rect.w, spec.rect.h);
-}
-},
-NodeKind::Button => {
-if has_visible_area(spec.rect.x, spec.rect.y, spec.rect.w, spec.rect.h, spec.cur_clip, g.cols, g.rows) {
-paint_button(d, theme, g, WidgetPaint { idx: spec.ixu, st: spec.st_leaf, ff: spec.ff, eff_bg: spec.eff_bg, inner: spec.rect });
-}
-},
-NodeKind::Badge => {
-if has_visible_area(spec.rect.x, spec.rect.y, spec.rect.w, 1, spec.cur_clip, g.cols, g.rows) {
-paint_badge(d, theme, g, spec.ixu, spec.st_leaf, spec.eff_bg, spec.rect.x, spec.rect.y, spec.rect.w);
-}
-},
-NodeKind::Progress => {
-if has_visible_area(spec.rect.x, spec.rect.y, spec.rect.w, 1, spec.cur_clip, g.cols, g.rows) {
-paint_progress(d, theme, g, spec.ixu, spec.st_leaf, spec.eff_bg, spec.rect.x, spec.rect.y, spec.rect.w);
-}
-},
-NodeKind::Input => {
-if has_visible_area(spec.rect.x, spec.rect.y, spec.rect.w, spec.rect.h, spec.cur_clip, g.cols, g.rows) {
-paint_input(d, theme, g, WidgetPaint { idx: spec.ixu, st: spec.st_leaf, ff: spec.ff, eff_bg: spec.eff_bg, inner: spec.rect }, sc);
-}
-},
+NodeKind::Text => paint_text(d, theme, g, wp.idx, wp.st, wp.eff_bg, r.x, r.y, r.w, r.h),
+NodeKind::RichText => paint_rich(d, theme, g, wp.idx, wp.st, wp.eff_bg, r.x, r.y, r.w, r.h),
+NodeKind::Divider | NodeKind::DividerV => paint_divider(d, theme, g, wp),
+NodeKind::Button => paint_button(d, theme, g, wp),
+NodeKind::Badge => paint_badge(d, theme, g, wp),
+NodeKind::Progress => paint_progress(d, theme, g, wp),
+NodeKind::Input => paint_input(d, theme, g, wp, sc),
 NodeKind::Box | NodeKind::Row | NodeKind::Col | NodeKind::Scroll | NodeKind::Overlay | NodeKind::Spacer | NodeKind::Canvas => {},
 }
 }
@@ -764,27 +645,31 @@ if !clip_a.is_empty() && !cur_clip.is_empty() {
 // Match tpnt_node_bounds and tlay_hit_node: a missing slot uses zero scroll offset and no scrollbar.
 let (child_ox, child_oy) = apply_scroll(d, ixu, kind, ox, oy);
 let content_w = tui_scroll_content_w(d, l, ixu, inner_w, inner_h);
-if content_w < inner_w {
-let cclip = shifted_clip(ix, iy, content_w, inner_h, vis);
-heme_terminal::push_clip(g, cclip);
-let _ = paint_children(d, l, theme, g, ChildPaintPass { parent_idx: ixu, ox: child_ox, oy: child_oy, bg: eff_bg, depth, in_selected: child_sel, axis: PaintAxis::Col, parent_clips: true, inner_clean: base_clean }, sc);
+let narrow = content_w < inner_w;
+if narrow {
+heme_terminal::push_clip(g, shifted_clip(ix, iy, content_w, inner_h, vis));
+}
+let pass = ChildPaintPass { parent_idx: ixu, ox: child_ox, oy: child_oy, bg: eff_bg, depth, in_selected: child_sel, axis: PaintAxis::Col, parent_clips: true, inner_clean: base_clean };
+let _ = paint_children(d, l, theme, g, pass, sc);
+if narrow {
 heme_terminal::pop_clip(g);
-} else {
-let _ = paint_children(d, l, theme, g, ChildPaintPass { parent_idx: ixu, ox: child_ox, oy: child_oy, bg: eff_bg, depth, in_selected: child_sel, axis: PaintAxis::Col, parent_clips: true, inner_clean: base_clean }, sc);
 }
 if let Some(slot) = scroll_slot(d, ixu) {
 paint_scrollbar(d, g, theme, l, ixu, slot, eff_bg, fill_attr, ix, iy, inner_w, inner_h);
 }
 }
 },
-NodeKind::Box => {
-contained = paint_children(d, l, theme, g, ChildPaintPass { parent_idx: ixu, ox, oy, bg: eff_bg, depth, in_selected: child_sel, axis: PaintAxis::Stack, parent_clips: need_clip, inner_clean: base_clean }, sc) && (need_clip || inner_in_rect);
-},
-NodeKind::Row => {
-contained = paint_children(d, l, theme, g, ChildPaintPass { parent_idx: ixu, ox, oy, bg: eff_bg, depth, in_selected: child_sel, axis: PaintAxis::Row, parent_clips: need_clip, inner_clean: base_clean }, sc) && (need_clip || inner_in_rect);
-},
-NodeKind::Col => {
-contained = paint_children(d, l, theme, g, ChildPaintPass { parent_idx: ixu, ox, oy, bg: eff_bg, depth, in_selected: child_sel, axis: PaintAxis::Col, parent_clips: need_clip, inner_clean: base_clean }, sc) && (need_clip || inner_in_rect);
+NodeKind::Box | NodeKind::Row | NodeKind::Col => {
+let axis: PaintAxis = if matches!(kind, NodeKind::Box) {
+PaintAxis::Stack
+} else if matches!(kind, NodeKind::Row) {
+PaintAxis::Row
+} else {
+PaintAxis::Col
+};
+let pass = ChildPaintPass { parent_idx: ixu, ox, oy, bg: eff_bg, depth, in_selected: child_sel, axis, parent_clips: need_clip, inner_clean: base_clean };
+let ok = paint_children(d, l, theme, g, pass, sc);
+contained = ok && (need_clip || inner_in_rect);
 },
 NodeKind::Overlay => {
 let _ = paint_children(d, l, theme, g, ChildPaintPass { parent_idx: ixu, ox, oy, bg: eff_bg, depth, in_selected: false, axis: PaintAxis::Col, parent_clips: true, inner_clean: base_clean }, sc);

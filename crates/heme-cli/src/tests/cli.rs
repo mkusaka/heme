@@ -3804,18 +3804,22 @@ pub struct Args {
     pub path: Option<Str>,
 }
 
+/// A minimal `code == 0` help page used to exercise `cli.report`'s stdout write paths.
+pub(crate) fn report_help_page() -> Usage {
+    Usage {
+        message: Str::lit("Help text"),
+        usage: Str::lit("Usage: x"),
+        code: 0,
+        kind: UsageKind::Help(HelpLevel::Short),
+    }
+}
+
 #[test]
 fn cli_report_needs_only_stdio_and_writes_help_to_stdout_an_error_to_stderr() {
     rt::testing::check(|| {
         let _layer_85 = rt::sys::stdio::Capture::provide();
 
-        let page: Usage = Usage {
-            message: Str::lit("Help text"),
-            usage: Str::lit("Usage: x"),
-            code: 0,
-            kind: UsageKind::Help(HelpLevel::Short),
-        };
-        let help_code: u8 = report(page);
+        let help_code: u8 = report(report_help_page());
         assert_eq!(help_code, 0);
         assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "Help text");
         assert_eq!(&*rt::sys::stdio::Capture::stderr_text()?, "");
@@ -3839,22 +3843,179 @@ fn cli_report_needs_only_stdio_and_writes_help_to_stdout_an_error_to_stderr() {
     });
 }
 
+/// A `std.sys.Stdio` wrapper that fails `write_out` with `kind` and forwards every other op.
+pub struct ReportFailStdout {
+    kind: IoKind,
+}
+impl ReportFailStdout {
+    pub fn provide(kind: IoKind) -> rt::service::Provided {
+        let layer = std::sync::Arc::new(Self { kind });
+        rt::sys::STDIO.provide(layer)
+    }
+}
+impl rt::sys::Stdio for ReportFailStdout {
+    /// Reads once from standard input onto the end of `into`: how many bytes landed, `0` at end
+    /// of input. A failure names `"<stdin>"`.
+    fn read_in(&self, into: &mut Bytes) -> Result<u64, IoError> {
+        rt::sys::stdio::read_in(into)
+    }
+    fn write_out(&self, _bytes: &[u8]) -> Result<(), IoError> {
+        Err(rt::sys::io(self.kind, "<stdout>"))
+    }
+    /// Receives a zero cursor and records the accepted prefix even on failure. The default
+    /// can only record a successful whole write.
+    fn write_out_progress(&self, bytes: &[u8], written: &mut u64) -> Result<(), IoError> {
+        rt::sys::stdio::write_out_progress(bytes, written)
+    }
+    /// Writes all of `bytes` to standard error. A failure names `"<stderr>"`.
+    fn write_err_bytes(&self, bytes: &[u8]) -> Result<(), IoError> {
+        rt::sys::stdio::write_err_bytes(bytes)
+    }
+    /// Writes `s` and a newline to standard error in one write; a failed write is dropped.
+    ///
+    /// On [[std.sys.SystemStdio]], this suppresses `SIGPIPE` through the same guarded stderr path
+    /// as [[std.sys.Stdio.write_err_bytes_no_sigpipe]], dropping any guard `fcntl` or write error,
+    /// and carries the same Linux signal-mask and macOS `dup2` / shared open file description
+    /// (`2>&1`) assumptions documented there. Custom `Stdio` layers define their own behavior.
+    fn eprintln(&self, s: &str) {
+        rt::sys::stdio::eprintln(s)
+    }
+    /// Whether descriptor `fd` (`0` stdin, `1` stdout, `2` stderr) refers to a terminal (`isatty(3)`).
+    fn is_tty(&self, fd: i32) -> bool {
+        rt::sys::stdio::is_tty(fd)
+    }
+    /// Reads once from standard input onto the end of `into`, appending at most `max_bytes` bytes
+    /// even when `into` holds more spare capacity. When `max_bytes == 0`, returns `0` immediately
+    /// without reserving capacity or issuing a read (pass `max_bytes > 0` to distinguish a zero cap
+    /// from end of input). On [[std.sys.SystemStdio]] for POSIX/WASM, the single read requests
+    /// `min(max_bytes, max(spare, std.sys.READ_SPARE), std.os.IO_MAX)` bytes (never reserving an
+    /// unbounded `max_bytes` upfront and never consuming more than `max_bytes` from a non-seekable
+    /// stream), reuses existing spare capacity without allocating when it already covers the
+    /// request, retries `EINTR`, and leaves `into`'s length and existing bytes unchanged on EOF or
+    /// error (capacity may have grown). On Windows, redirected handles request at most
+    /// `min(max_bytes, std.sys.READ_SPARE)` bytes (delivering partial bytes on `ERROR_MORE_DATA`
+    /// and avoiding zero-filling large spare tails); interactive consoles decode UTF-16 via
+    /// `ReadConsoleW` under a dedicated console lock, fetching at most `(max_bytes - 1) / 3` code
+    /// units (plus 1 trailing low surrogate when needed) for `max_bytes >= 4` and reading at the
+    /// granularity of one Unicode scalar for `1 <= max_bytes <= 3` while buffering the remaining
+    /// `0..=3` UTF-8 bytes in a per-process spill slot keyed by the console handle so subsequent
+    /// `read_in` or `read_in_max` calls never lose bytes or exceed `max_bytes`. A failure names
+    /// `"<stdin>"`. Layers that do not override this op fail `std.os.ENOTSUP` naming `"<stdin>"`
+    /// (even when `max_bytes == 0`) rather than calling [[std.sys.Stdio.read_in]] and truncating,
+    /// which would discard unread bytes from a non-seekable stream.
+    fn read_in_max(&self, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
+        rt::sys::stdio::read_in_max(_into, _max_bytes)
+    }
+    /// Writes all of `bytes` to standard output without letting a closed stdout pipe kill the
+    /// process via `SIGPIPE` when `SIGPIPE` is at `SIG_DFL` (Blood's startup default).
+    ///
+    /// On [[std.sys.SystemStdio]], empty `bytes` returns immediately without calling into the OS,
+    /// and any failure names `"<stdout>"`. Linux blocks `SIGPIPE` on only the calling thread via
+    /// `pthread_sigmask` around the write to descriptor `1`, drains a resulting broken-pipe signal
+    /// via zero-timeout `sigtimedwait` (preserving a `SIGPIPE` that was already blocked and
+    /// pending on entry), and unblocks `SIGPIPE` only if it started unblocked and draining
+    /// succeeded; macOS acquires a process-wide refcounted `F_SETNOSIGPIPE` guard on stdout's
+    /// open file description (fd `1`) under `SIG_TBL_STDIO_NOSIGPIPE_LOCK`
+    /// (`RtRoot[ROOT_SIGNALS_TABLE]`),
+    /// releasing the lock before writing and restoring `0` when the last concurrent caller exits
+    /// if the `0 -> 1` caller observed it clear, propagating any `fcntl` error before writing;
+    /// Windows and WebAssembly have no `SIGPIPE` and write directly. Because macOS tracks fd `1`
+    /// and fd `2` in separate refcount slots, this assumes fd `1` is not concurrently swapped via
+    /// `dup2` and does not share an open file description with fd `2` (such as `2>&1`), where the
+    /// first owning slot to exit can restore `0` while a concurrent write on the other descriptor
+    /// is still in flight.
+    ///
+    /// Layers inheriting the default body (neither overriding this op nor forwarding it with `..`)
+    /// delegate directly to [[std.sys.Stdio.write_out]]: the default body performs no descriptor
+    /// `1` or signal-mask operations of its own and propagates any `IoError` from `write_out`
+    /// unchanged. Forwarding wrappers using `..` without overriding this op forward it to the
+    /// captured `Stdio` provider, bypassing any `write_out` override on the wrapper.
+    fn write_out_no_sigpipe(&self, bytes: &[u8]) -> Result<(), IoError> {
+        rt::sys::stdio::write_out_no_sigpipe(bytes)
+    }
+    /// Writes all of `bytes` to standard error without letting a closed stderr pipe kill the
+    /// process via `SIGPIPE` when `SIGPIPE` is at `SIG_DFL` (Blood's startup default).
+    ///
+    /// On [[std.sys.SystemStdio]], empty `bytes` returns immediately without calling into the OS;
+    /// Linux blocks `SIGPIPE` on only the calling thread via `pthread_sigmask` around the write
+    /// to descriptor `2`, drains a resulting broken-pipe signal via zero-timeout `sigtimedwait`
+    /// (preserving a `SIGPIPE` that was already blocked and pending on entry), and unblocks
+    /// `SIGPIPE` only if it started unblocked and draining succeeded; macOS acquires a
+    /// process-wide refcounted `F_SETNOSIGPIPE` guard on stderr's
+    /// open file description (fd `2`) under `SIG_TBL_STDIO_NOSIGPIPE_LOCK`
+    /// (`RtRoot[ROOT_SIGNALS_TABLE]`),
+    /// releasing the lock before writing and restoring `0` when the last concurrent caller exits
+    /// if the `0 -> 1` caller observed it clear, propagating any `fcntl` error before writing;
+    /// Windows and WebAssembly have no `SIGPIPE` and write directly. Because macOS tracks fd `1`
+    /// and fd `2` in separate refcount slots, this assumes fd `2` is not concurrently swapped via
+    /// `dup2` and does not share an open file description with fd `1` (such as `2>&1`), where the
+    /// first owning slot to exit can restore `0` while a concurrent write on the other descriptor
+    /// is still in flight.
+    ///
+    /// Layers that do not override this op delegate to [[std.sys.Stdio.write_err_bytes]] without
+    /// touching descriptor `2` or the thread's signal mask. A failure names `"<stderr>"`.
+    fn write_err_bytes_no_sigpipe(&self, bytes: &[u8]) -> Result<(), IoError> {
+        rt::sys::stdio::write_err_bytes_no_sigpipe(bytes)
+    }
+}
+
+#[test]
+fn cli_report_returns_0_on_brokenpipe_and_1_quietly_on_other_stdout_write_errors() {
+    rt::testing::check(|| {
+        {
+            let _layer_89 = rt::sys::stdio::Capture::provide();
+
+            {
+                let _layer_86 = ReportFailStdout::provide(IoKind::BrokenPipe);
+
+                assert_eq!(report(report_help_page()), 0);
+            }
+            assert_eq!(&*rt::sys::stdio::Capture::stderr_text()?, "");
+            let failure_kinds: &[IoKind] = &[
+                IoKind::Other(libc::ENOSPC),
+                IoKind::Other(libc::EIO),
+                IoKind::Denied,
+            ];
+            for &kind in failure_kinds.iter() {
+                {
+                    let _layer_88 = ReportFailStdout::provide(kind);
+
+                    assert_eq!(report(report_help_page()), 1);
+                }
+                assert_eq!(&*rt::sys::stdio::Capture::stderr_text()?, "");
+            }
+        }
+        // Both layers map errno via `io_of` (`EPIPE` / `ENOSPC`), unlike `ReportFailStdout`.
+        {
+            let _layer_90 = rt::sys::stdio::BrokenPipe::provide();
+
+            assert_eq!(report(report_help_page()), 0);
+        }
+        {
+            let _layer_91 = rt::sys::stdio::Full::provide();
+
+            assert_eq!(report(report_help_page()), 1);
+            Ok(())
+        }
+    });
+}
+
 #[test]
 fn parse_self_and_run_take_the_program_name_from_the_process_s_own_path() {
     rt::testing::check(|| {
         {
-            let _layer_87 = rt::sys::env::Test::provide();
-            let _layer_88 = ArgsProcess::provide();
+            let _layer_93 = rt::sys::env::Test::provide();
+            let _layer_94 = ArgsProcess::provide();
 
             rt::sys::env::Test::push_arg("-n");
             rt::sys::env::Test::push_arg("7");
             let parsed: Args = parse_self::<Args>()?;
             assert_eq!(parsed.count, 7);
             rt::sys::env::Test::push_arg("--bogus");
-            let shown: Str = match 'try_86: {
+            let shown: Str = match 'try_92: {
                 let _ = match parse_self::<Args>() {
                     Ok(v) => v,
-                    Err(e) => break 'try_86 Err(e),
+                    Err(e) => break 'try_92 Err(e),
                 };
                 Ok(Str::lit("ok"))
             } {
@@ -3864,9 +4025,9 @@ fn parse_self_and_run_take_the_program_name_from_the_process_s_own_path() {
             assert_eq!(&*shown, "Usage: my-tool [OPTIONS] [PATH]");
         }
         {
-            let _layer_89 = rt::sys::env::Test::provide();
-            let _layer_90 = ArgsProcess::provide();
-            let _layer_91 = rt::sys::stdio::Capture::provide();
+            let _layer_95 = rt::sys::env::Test::provide();
+            let _layer_96 = ArgsProcess::provide();
+            let _layer_97 = rt::sys::stdio::Capture::provide();
 
             rt::sys::env::Test::push_arg("--bogus");
             let code: u8 = rt::sure(run::<_, Args>(|a| -> Result<_, std::convert::Infallible> {
@@ -3879,9 +4040,9 @@ fn parse_self_and_run_take_the_program_name_from_the_process_s_own_path() {
             );
         }
         {
-            let _layer_92 = rt::sys::env::Test::provide();
-            let _layer_93 = ArgsProcess::provide();
-            let _layer_94 = rt::sys::stdio::Capture::provide();
+            let _layer_98 = rt::sys::env::Test::provide();
+            let _layer_99 = ArgsProcess::provide();
+            let _layer_100 = rt::sys::stdio::Capture::provide();
 
             rt::sys::env::Test::push_arg("-n");
             rt::sys::env::Test::push_arg("7");
@@ -3921,20 +4082,20 @@ fn cli_run_accepts_inline_closures_with_ambient_services_propagates_fails_e_and_
  {
     rt::testing::check(|| {
         {
-            let _layer_96 = rt::sys::env::Test::provide();
-            let _layer_97 = ArgsProcess::provide();
-            let _layer_98 = rt::sys::stdio::Capture::provide();
+            let _layer_102 = rt::sys::env::Test::provide();
+            let _layer_103 = ArgsProcess::provide();
+            let _layer_104 = rt::sys::stdio::Capture::provide();
 
             rt::sys::env::Test::push_arg("-n");
             rt::sys::env::Test::push_arg("42");
             let code: u8 = rt::sure(run::<_, Args>(
                 |opts: &Args| -> Result<_, std::convert::Infallible> {
-                    let _ = match 'try_95: {
+                    let _ = match 'try_101: {
                         match rt::sys::stdio::write_out(
                             rt::text(&[&"count=", &opts.count, &"\n"]).as_bytes(),
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'try_95 Err(e),
+                            Err(e) => break 'try_101 Err(e),
                         };
                         Ok(true)
                     } {
@@ -3948,18 +4109,18 @@ fn cli_run_accepts_inline_closures_with_ambient_services_propagates_fails_e_and_
             assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "count=42\n");
         }
         {
-            let _layer_100 = rt::sys::env::Test::provide();
-            let _layer_101 = ArgsProcess::provide();
-            let _layer_102 = rt::sys::stdio::Capture::provide();
+            let _layer_106 = rt::sys::env::Test::provide();
+            let _layer_107 = ArgsProcess::provide();
+            let _layer_108 = rt::sys::stdio::Capture::provide();
 
             rt::sys::env::Test::push_arg("-n");
             rt::sys::env::Test::push_arg("9");
-            let msg: Str = match 'try_99: {
+            let msg: Str = match 'try_105: {
                 let _ = match run::<_, Args>(|opts: &Args| -> Result<_, CtRunBodyErr> {
                     Ok(ct_fail_body(opts)?)
                 }) {
                     Ok(v) => v,
-                    Err(e) => break 'try_99 Err(e),
+                    Err(e) => break 'try_105 Err(e),
                 };
                 Ok(Str::lit("ok"))
             } {
@@ -3969,9 +4130,9 @@ fn cli_run_accepts_inline_closures_with_ambient_services_propagates_fails_e_and_
             assert_eq!(&*msg, "boom:9");
         }
         {
-            let _layer_103 = rt::sys::env::Test::provide();
-            let _layer_104 = ArgsProcess::provide();
-            let _layer_105 = rt::sys::stdio::Capture::provide();
+            let _layer_109 = rt::sys::env::Test::provide();
+            let _layer_110 = ArgsProcess::provide();
+            let _layer_111 = rt::sys::stdio::Capture::provide();
 
             rt::sys::env::Test::push_arg("--version");
             let code: u8 = rt::sure(run_as::<_, Args>(
@@ -3983,18 +4144,18 @@ fn cli_run_accepts_inline_closures_with_ambient_services_propagates_fails_e_and_
             assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "my-tool 2.3.4\n");
         }
         {
-            let _layer_107 = rt::sys::env::Test::provide();
-            let _layer_108 = rt::sys::stdio::Capture::provide();
+            let _layer_113 = rt::sys::env::Test::provide();
+            let _layer_114 = rt::sys::stdio::Capture::provide();
 
             rt::sys::env::Test::push_arg("-n");
             rt::sys::env::Test::push_arg("11");
-            let detail: Str = match 'try_106: {
+            let detail: Str = match 'try_112: {
                 let _ =
                     match run_as::<_, Args>("args", "", |opts: &Args| -> Result<_, CtRunBodyErr> {
                         Ok(ct_fail_body(opts)?)
                     }) {
                         Ok(v) => v,
-                        Err(e) => break 'try_106 Err(e),
+                        Err(e) => break 'try_112 Err(e),
                     };
                 Ok(Str::lit("ok"))
             } {
@@ -4013,8 +4174,8 @@ fn cli_run_as_and_cli_try_parse_env_as_work_without_std_sys_process_honor_versio
     rt::testing::check(|| {
         // Notice: ZERO std.sys.Process provided in any block below.
         {
-            let _layer_109 = rt::sys::env::Test::provide();
-            let _layer_110 = rt::sys::stdio::Capture::provide();
+            let _layer_115 = rt::sys::env::Test::provide();
+            let _layer_116 = rt::sys::stdio::Capture::provide();
 
             rt::sys::env::Test::push_arg("--version");
             let code: u8 = rt::sure(run_as::<_, CtEnvDemo>(
@@ -4026,8 +4187,8 @@ fn cli_run_as_and_cli_try_parse_env_as_work_without_std_sys_process_honor_versio
             assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "1.2.3\n");
         }
         {
-            let _layer_111 = rt::sys::env::Test::provide();
-            let _layer_112 = rt::sys::stdio::Capture::provide();
+            let _layer_117 = rt::sys::env::Test::provide();
+            let _layer_118 = rt::sys::stdio::Capture::provide();
 
             rt::sys::env::Test::push_arg("--bogus");
             let code: u8 = rt::sure(run_as::<_, CtEnvDemo>(
@@ -4040,20 +4201,20 @@ fn cli_run_as_and_cli_try_parse_env_as_work_without_std_sys_process_honor_versio
             assert!(err.contains("Usage: demo "));
         }
         {
-            let _layer_114 = rt::sys::env::Test::provide();
-            let _layer_115 = rt::sys::stdio::Capture::provide();
+            let _layer_120 = rt::sys::env::Test::provide();
+            let _layer_121 = rt::sys::stdio::Capture::provide();
 
             rt::sys::env::Test::set("DEMO_PORT", "8080");
             let code: u8 = rt::sure(run_as::<_, CtEnvDemo>(
                 "demo",
                 "1.2.3",
                 |&opts| -> Result<_, std::convert::Infallible> {
-                    let _ = match 'try_113: {
+                    let _ = match 'try_119: {
                         match rt::sys::stdio::write_out(
                             rt::text(&[&"port=", &opts.port, &"\n"]).as_bytes(),
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'try_113 Err(e),
+                            Err(e) => break 'try_119 Err(e),
                         };
                         Ok(true)
                     } {
@@ -4067,7 +4228,7 @@ fn cli_run_as_and_cli_try_parse_env_as_work_without_std_sys_process_honor_versio
             assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "port=8080\n");
         }
         {
-            let _layer_116 = rt::sys::env::Test::provide();
+            let _layer_122 = rt::sys::env::Test::provide();
 
             rt::sys::env::Test::set("DEMO_PORT", "8080");
             rt::sys::env::Test::push_arg("--port");
@@ -4118,10 +4279,10 @@ pub fn aliased(line: &str) -> Result<Aliased, Usage> {
 }
 
 pub fn aliased_says(line: &str) -> Str {
-    match 'try_117: {
+    match 'try_123: {
         match aliased(line) {
             Ok(v) => v,
-            Err(e) => break 'try_117 Err(e),
+            Err(e) => break 'try_123 Err(e),
         };
         Ok(Str::lit("ok"))
     } {
@@ -4131,10 +4292,10 @@ pub fn aliased_says(line: &str) -> Str {
 }
 
 pub fn aliased_error(line: &str) -> Str {
-    match 'try_118: {
+    match 'try_124: {
         match aliased(line) {
             Ok(v) => v,
-            Err(e) => break 'try_118 Err(e),
+            Err(e) => break 'try_124 Err(e),
         };
         Ok(Str::lit("ok"))
     } {
@@ -4243,10 +4404,10 @@ fn flags_toggles_counts_lists_and_last_wins_all_answer_to_their_aliases() {
             Str::lit("second"),
         ])?;
         assert!(matches!(&back.label, Some(value) if value == "second"));
-        let valued: Str = match 'try_119: {
+        let valued: Str = match 'try_125: {
             let _ = match parse::<AliasRoles>(&vec![Str::lit("--quiet=yes")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_119 Err(e),
+                Err(e) => break 'try_125 Err(e),
             };
             Ok(Str::lit("ok"))
         } {
@@ -4337,10 +4498,10 @@ fn a_subcommand_alias_enters_the_same_command_with_its_options() {
                 _ => false,
             })
         );
-        let unknown: Str = match 'try_120: {
+        let unknown: Str = match 'try_126: {
             let _ = match parse_versioned::<Remote>("remote", "", &vec![Str::lit("nope")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_120 Err(e),
+                Err(e) => break 'try_126 Err(e),
             };
             Ok(Str::lit("ok"))
         } {
@@ -4494,10 +4655,10 @@ fn an_alias_shadowing_help_and_version_parses_as_its_field_while_h_and_v_still_s
             &vec![Str::lit("--help"), Str::lit("--version"), Str::lit("x")],
         )?;
         assert!(parsed.guide && parsed.build && parsed.target == "x");
-        let short_help: Usage = match 'try_121: {
+        let short_help: Usage = match 'try_127: {
             let _ = match parse_versioned::<ShadowAliasCmd>("sh", "sh 3.0", &vec![Str::lit("-h")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_121 Err(e),
+                Err(e) => break 'try_127 Err(e),
             };
             Ok(refuse(Str::lit("the parse should have succeeded")))
         } {
@@ -4505,10 +4666,10 @@ fn an_alias_shadowing_help_and_version_parses_as_its_field_while_h_and_v_still_s
             Err(u) => u.clone(),
         };
         assert!(short_help.code == 0 && matches!(short_help.kind, UsageKind::Help(..)));
-        let short_version: Usage = match 'try_122: {
+        let short_version: Usage = match 'try_128: {
             let _ = match parse_versioned::<ShadowAliasCmd>("sh", "sh 3.0", &vec![Str::lit("-V")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_122 Err(e),
+                Err(e) => break 'try_128 Err(e),
             };
             Ok(refuse(Str::lit("the parse should have succeeded")))
         } {
@@ -4564,7 +4725,7 @@ fn an_explicit_long_and_an_alias_are_one_option_in_parsing_usage_help_and_errors
             &*help(&s, ROOT_CMD, HelpLevel::Long),
             "An explicit `long` beside an `alias`: both names reach the one option, and the primary name\n\nUsage: la [OPTIONS]\n\nOptions:\n      --custom, --alt <VALUE>  A custom value\n  -h, --help                   Print help\n"
         );
-        let twice: Str = match 'try_123: {
+        let twice: Str = match 'try_129: {
             let _ = match parse_versioned::<LongAliasCmd>(
                 "la",
                 "",
@@ -4576,7 +4737,7 @@ fn an_explicit_long_and_an_alias_are_one_option_in_parsing_usage_help_and_errors
                 ],
             ) {
                 Ok(v) => v,
-                Err(e) => break 'try_123 Err(e),
+                Err(e) => break 'try_129 Err(e),
             };
             Ok(Str::lit("accepted"))
         } {
@@ -4587,14 +4748,14 @@ fn an_explicit_long_and_an_alias_are_one_option_in_parsing_usage_help_and_errors
             &*twice,
             "the argument '--custom <VALUE>' cannot be used multiple times"
         );
-        let kebab: Str = match 'try_124: {
+        let kebab: Str = match 'try_130: {
             let _ = match parse_versioned::<LongAliasCmd>(
                 "la",
                 "",
                 &vec![Str::lit("--value"), Str::lit("a")],
             ) {
                 Ok(v) => v,
-                Err(e) => break 'try_124 Err(e),
+                Err(e) => break 'try_130 Err(e),
             };
             Ok(Str::lit("accepted"))
         } {
@@ -4709,14 +4870,14 @@ fn help_aligns_columns_by_display_width_not_bytes_for_non_ascii_aliases_and_comm
 #[test]
 fn a_subcommand_alias_with_help_shows_the_primary_usage_and_the_command_s_own_options() {
     rt::testing::check(|| {
-        let info_help: Usage = match 'try_125: {
+        let info_help: Usage = match 'try_131: {
             let _ = match parse_versioned::<Remote>(
                 "remote",
                 "",
                 &vec![Str::lit("info"), Str::lit("--help")],
             ) {
                 Ok(v) => v,
-                Err(e) => break 'try_125 Err(e),
+                Err(e) => break 'try_131 Err(e),
             };
             Ok(refuse(Str::lit("the parse should have succeeded")))
         } {
@@ -4728,14 +4889,14 @@ fn a_subcommand_alias_with_help_shows_the_primary_usage_and_the_command_s_own_op
             &*info_help.message,
             "Show one\n\nUsage: remote get [OPTIONS] <KEY>\n\nArguments:\n  <KEY>  The key\n\nOptions:\n  -l, --line, --line-number <LINE>  Line N\n  -h, --help                        Print help\n"
         );
-        let dash: Usage = match 'try_126: {
+        let dash: Usage = match 'try_132: {
             let _ = match parse_versioned::<Remote>(
                 "remote",
                 "",
                 &vec![Str::lit("show"), Str::lit("-h")],
             ) {
                 Ok(v) => v,
-                Err(e) => break 'try_126 Err(e),
+                Err(e) => break 'try_132 Err(e),
             };
             Ok(refuse(Str::lit("the parse should have succeeded")))
         } {
@@ -4756,10 +4917,10 @@ pub fn aliased_fn_cmd(count: u8) -> u8 {
 #[test]
 fn cli_show_tailors_its_help_hint_when_help_or_both_h_and_help_are_shadowed() {
     rt::testing::check(|| {
-        let only_long: Str = match 'try_127: {
+        let only_long: Str = match 'try_133: {
             let _ = match parse_versioned::<ShadowAliasCmd>("sh", "", &vec![Str::lit("--nope")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_127 Err(e),
+                Err(e) => break 'try_133 Err(e),
             };
             Ok(Str::lit("ok"))
         } {
@@ -4770,10 +4931,10 @@ fn cli_show_tailors_its_help_hint_when_help_or_both_h_and_help_are_shadowed() {
             &*only_long,
             "error: unexpected argument '--nope' found\n\n  tip: to pass '--nope' as a value, use '-- --nope'\n\nUsage: sh [OPTIONS] <TARGET>\n\nFor more information, try '-h'.\n"
         );
-        let both: Str = match 'try_128: {
+        let both: Str = match 'try_134: {
             let _ = match parse_versioned::<ShadowHelpBoth>("shb", "", &vec![Str::lit("--nope")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_128 Err(e),
+                Err(e) => break 'try_134 Err(e),
             };
             Ok(Str::lit("ok"))
         } {
@@ -4825,11 +4986,11 @@ fn exact_token_aliases_suppress_shadowed_builtin_help_version_rows_and_error_hin
             &*h_long,
             "Usage: ex [OPTIONS]\n\nOptions:\n      --guide, --help     Show the guide\n      --build, --version  Show the build\n  -h                      Print help\n  -V                      Print version\n"
         );
-        let err_long: Str = match 'try_129: {
+        let err_long: Str = match 'try_135: {
             let _ = match parse_versioned::<ShadowExactHelpCmd>("ex", "", &vec![Str::lit("--nope")])
             {
                 Ok(v) => v,
-                Err(e) => break 'try_129 Err(e),
+                Err(e) => break 'try_135 Err(e),
             };
             Ok(Str::lit("ok"))
         } {
@@ -4863,14 +5024,14 @@ fn exact_token_aliases_suppress_shadowed_builtin_help_version_rows_and_error_hin
             HelpLevel::Long,
         );
         assert!(!h_both.contains("Print help") && !h_both.contains("Print version"));
-        let err_both: Str = match 'try_130: {
+        let err_both: Str = match 'try_136: {
             let _ = match parse_versioned::<ShadowExactHelpBothCmd>(
                 "shb",
                 "",
                 &vec![Str::lit("--nope")],
             ) {
                 Ok(v) => v,
-                Err(e) => break 'try_130 Err(e),
+                Err(e) => break 'try_136 Err(e),
             };
             Ok(Str::lit("ok"))
         } {
@@ -4894,14 +5055,14 @@ fn exact_token_aliases_suppress_shadowed_builtin_help_version_rows_and_error_hin
             HelpLevel::Long,
         );
         assert!(!h_split.contains("Print help"));
-        let err_split: Str = match 'try_131: {
+        let err_split: Str = match 'try_137: {
             let _ = match parse_versioned::<ShadowExactHelpSplitCmd>(
                 "shs",
                 "",
                 &vec![Str::lit("--nope")],
             ) {
                 Ok(v) => v,
-                Err(e) => break 'try_131 Err(e),
+                Err(e) => break 'try_137 Err(e),
             };
             Ok(Str::lit("ok"))
         } {
@@ -4997,10 +5158,10 @@ fn exact_token_aliases_suppress_shadowed_builtin_help_version_rows_and_error_hin
             !h_short.contains("-V, --version")
                 && h_short.contains("      --version    Print version\n")
         );
-        let err_short: Str = match 'try_132: {
+        let err_short: Str = match 'try_138: {
             let _ = match matches(sh_spec, &vec![Str::lit("--nope")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_132 Err(e),
+                Err(e) => break 'try_138 Err(e),
             };
             Ok(Str::lit("ok"))
         } {
@@ -5089,10 +5250,10 @@ fn exact_token_aliases_suppress_shadowed_builtin_help_version_rows_and_error_hin
             },
         );
         assert!(!help(&pc, run, HelpLevel::Long).contains("Print help"));
-        let err_pc: Str = match 'try_133: {
+        let err_pc: Str = match 'try_139: {
             let _ = match matches(pc, &vec![Str::lit("run"), Str::lit("--nope")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_133 Err(e),
+                Err(e) => break 'try_139 Err(e),
             };
             Ok(Str::lit("ok"))
         } {
@@ -5148,10 +5309,10 @@ fn exact_token_aliases_suppress_shadowed_builtin_help_version_rows_and_error_hin
         assert!(
             !h_ch.contains("-h, --help") && h_ch.contains("  -h                   Print help\n")
         );
-        let err_ch: Str = match 'try_134: {
+        let err_ch: Str = match 'try_140: {
             let _ = match matches(ch, &vec![Str::lit("--nope")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_134 Err(e),
+                Err(e) => break 'try_140 Err(e),
             };
             Ok(Str::lit("ok"))
         } {
@@ -5177,10 +5338,10 @@ pub struct Acronyms {
 fn derived_long_names_are_acronym_aware() {
     rt::testing::check(|| {
         assert!(parse::<Acronyms>(&vec![Str::lit("--enable-http")])?.enableHTTP);
-        let old = match 'try_136: {
+        let old = match 'try_142: {
             let _ = match parse::<Acronyms>(&vec![Str::lit("--enableHTTP")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_136 Err(e),
+                Err(e) => break 'try_142 Err(e),
             };
             Ok(Str::lit("accepted"))
         } {
@@ -5451,10 +5612,10 @@ pub(crate) fn self_expand() -> Spec {
 #[test]
 fn a_self_expanding_argument_stops_on_its_expansion_budget() {
     rt::testing::check(|| {
-        let msg = match 'try_138: {
+        let msg = match 'try_144: {
             let _ = match matches(self_expand(), &vec![Str::lit("-p")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_138 Err(e),
+                Err(e) => break 'try_144 Err(e),
             };
             Ok(Str::new())
         } {
@@ -5549,10 +5710,10 @@ pub(crate) fn mutual_expand() -> Spec {
 #[test]
 fn mutually_expanding_arguments_stop_on_the_same_budget() {
     rt::testing::check(|| {
-        let msg = match 'try_140: {
+        let msg = match 'try_146: {
             let _ = match matches(mutual_expand(), &vec![Str::lit("-p")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_140 Err(e),
+                Err(e) => break 'try_146 Err(e),
             };
             Ok(Str::new())
         } {
@@ -6579,13 +6740,13 @@ fn an_expand_cycle_stops_the_pre_scan_on_the_budget_the_matcher_refuses() {
             .len() as u64,
             0
         );
-        let msg = match 'try_142: {
+        let msg = match 'try_148: {
             let _ = match matches(
                 long_cycle_spec(),
                 &vec![Str::lit("--again"), Str::lit("--no-config")],
             ) {
                 Ok(v) => v,
-                Err(e) => break 'try_142 Err(e),
+                Err(e) => break 'try_148 Err(e),
             };
             Ok(Str::new())
         } {
@@ -6885,10 +7046,10 @@ fn held_cluster_expansions_are_refused_as_soon_as_they_would_overrun_the_budget(
             .len() as u64,
             0
         );
-        let msg = match 'try_145: {
+        let msg = match 'try_151: {
             let _ = match matches(wide_expand_spec(), &vec![Str::lit("-bbb")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_145 Err(e),
+                Err(e) => break 'try_151 Err(e),
             };
             Ok(Str::new())
         } {
@@ -6896,6 +7057,250 @@ fn held_cluster_expansions_are_refused_as_soon_as_they_would_overrun_the_budget(
             Err(Usage { message, .. }) => head(&message),
         };
         assert!(msg.contains("budget"));
+        Ok(())
+    });
+}
+
+/// Derived command for checking `cli.Toggle` inline `=false` suppression of `expand:`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ToggleExpandProbe {
+    pub(crate) pretty: Toggle,
+    pub(crate) color: bool,
+}
+
+#[test]
+fn toggle_with_expand_suppresses_expansion_on_inline_false_and_invalid_values() {
+    rt::testing::check(|| {
+        let bare = parse::<ToggleExpandProbe>(&vec![Str::lit("--pretty")])?;
+        assert!(bare.pretty.on);
+        assert!(bare.color);
+        let short_on = parse::<ToggleExpandProbe>(&vec![Str::lit("-p")])?;
+        assert!(short_on.pretty.on);
+        assert!(short_on.color);
+        let eq_true = parse::<ToggleExpandProbe>(&vec![Str::lit("--pretty=true")])?;
+        assert!(eq_true.pretty.on);
+        assert!(eq_true.color);
+        let eq_false = parse::<ToggleExpandProbe>(&vec![Str::lit("--pretty=false")])?;
+        assert!(!eq_false.pretty.on);
+        assert!(!eq_false.color);
+        let alias_false = parse::<ToggleExpandProbe>(&vec![Str::lit("--fancy=false")])?;
+        assert!(!alias_false.pretty.on);
+        assert!(!alias_false.color);
+        let negated = parse::<ToggleExpandProbe>(&vec![Str::lit("--no-pretty")])?;
+        assert!(!negated.pretty.on);
+        assert!(!negated.color);
+        let on_then_off = parse::<ToggleExpandProbe>(&vec![
+            Str::lit("--pretty=true"),
+            Str::lit("--pretty=false"),
+        ])?;
+        assert!(!on_then_off.pretty.on);
+        assert!(on_then_off.color);
+        let bad = match 'try_153: {
+            let _ = match parse::<ToggleExpandProbe>(&vec![Str::lit("--pretty=maybe")]) {
+                Ok(v) => v,
+                Err(e) => break 'try_153 Err(e),
+            };
+            Ok(Str::lit("ok"))
+        } {
+            Ok(v) => v,
+            Err(Usage { message, .. }) => head(&message),
+        };
+        assert!(bad.contains("expected true or false"));
+        let mut s = root(Str::lit("app"), Str::new());
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("pretty"),
+            Kind::Toggle,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("pretty"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                opts: ArgOptions {
+                    expand: vec![Str::lit("--color")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("plain"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("plain"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                opts: ArgOptions {
+                    expand: vec![Str::lit("--color")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("self_loop"),
+            Kind::Toggle,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("self-loop"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                opts: ArgOptions {
+                    expand: vec![Str::lit("--self-loop")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("color"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("color"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                opts: ArgOptions {
+                    prescan: true,
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        assert_eq!(prescan(&s, &[Str::lit("--pretty=false")]).len() as u64, 0);
+        assert_eq!(
+            prescan(&s, &[Str::lit("--pretty=false"), Str::lit("--color")]).len() as u64,
+            1
+        );
+        assert_eq!(prescan(&s, &[Str::lit("--pretty=maybe")]).len() as u64, 0);
+        assert_eq!(prescan(&s, &[Str::lit("--pretty=")]).len() as u64, 0);
+        assert_eq!(prescan(&s, &[Str::lit("--pretty=true")]).len() as u64, 1);
+        assert_eq!(prescan(&s, &[Str::lit("--pretty")]).len() as u64, 1);
+        assert_eq!(prescan(&s, &[Str::lit("--plain=true")]).len() as u64, 0);
+        assert_eq!(prescan(&s, &[Str::lit("--plain")]).len() as u64, 1);
+        let no_loop = matches(s.clone(), &vec![Str::lit("--self-loop=false")])?;
+        assert!(texts(&no_loop, ROOT_CMD, "self_loop") == vec![Str::lit("false")]);
+        let help_code: u8 = match 'try_154: {
+            let _ = match matches(
+                s.clone(),
+                &vec![Str::lit("--help"), Str::lit("--self-loop=false")],
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'try_154 Err(e),
+            };
+            Ok(9)
+        } {
+            Ok(v) => v,
+            Err(Usage { code, .. }) => code,
+        };
+        assert_eq!(help_code, 0);
+        let raw_off = [raw_b(b"--pretty=false")];
+        let m_off = matches_bytes(s.clone(), &raw_off)?;
+        assert!(texts(&m_off, ROOT_CMD, "pretty") == vec![Str::lit("false")]);
+        assert!(texts(&m_off, ROOT_CMD, "color").is_empty());
+        let raw_on = [raw_b(b"--pretty=true")];
+        let m_on = matches_bytes(s.clone(), &raw_on)?;
+        assert!(texts(&m_on, ROOT_CMD, "color") == vec![Str::lit("true")]);
+        let raw_bad = [raw_b(b"--pretty=\xff")];
+        let bad_code: u8 = match 'try_155: {
+            let _ = match matches_bytes(s, &raw_bad) {
+                Ok(v) => v,
+                Err(e) => break 'try_155 Err(e),
+            };
+            Ok(0)
+        } {
+            Ok(v) => v,
+            Err(Usage { code, .. }) => code,
+        };
+        assert_eq!(bad_code, 2);
         Ok(())
     });
 }
@@ -7029,13 +7434,13 @@ fn a_negated_argument_neither_fires_nor_answers_a_relation() {
             ],
         )?;
         assert_eq!(count_hits(&off, ROOT_CMD, "fast"), 2);
-        let need = match 'try_147: {
+        let need = match 'try_157: {
             let _ = match matches(
                 relations_spec(),
                 &vec![Str::lit("--fast"), Str::lit("--no-deep")],
             ) {
                 Ok(v) => v,
-                Err(e) => break 'try_147 Err(e),
+                Err(e) => break 'try_157 Err(e),
             };
             Ok(Str::new())
         } {
@@ -7054,13 +7459,13 @@ fn a_negated_argument_neither_fires_nor_answers_a_relation() {
             ),
             1
         );
-        let both = match 'try_149: {
+        let both = match 'try_159: {
             let _ = match matches(
                 relations_spec(),
                 &vec![Str::lit("--quiet"), Str::lit("--deep")],
             ) {
                 Ok(v) => v,
-                Err(e) => break 'try_149 Err(e),
+                Err(e) => break 'try_159 Err(e),
             };
             Ok(Str::new())
         } {
@@ -7123,13 +7528,13 @@ pub(crate) fn required_encoding() -> Spec {
 #[test]
 fn a_required_option_reset_by_no_name_counts_as_missing() {
     rt::testing::check(|| {
-        let missing = match 'try_151: {
+        let missing = match 'try_161: {
             let _ = match matches(
                 required_encoding(),
                 &vec![Str::lit("-E"), Str::lit("utf-8"), Str::lit("--no-encoding")],
             ) {
                 Ok(v) => v,
-                Err(e) => break 'try_151 Err(e),
+                Err(e) => break 'try_161 Err(e),
             };
             Ok(Str::new())
         } {
@@ -7160,14 +7565,14 @@ fn a_a_b_value_reads_its_last_complete_pair() {
             Str::lit("4"),
         ])?;
         assert!(two == (3, 4));
-        let odd = match 'try_153: {
+        let odd = match 'try_163: {
             let _ = match read_values::<(u64, u64)>(vec![
                 Str::lit("1"),
                 Str::lit("2"),
                 Str::lit("3"),
             ]) {
                 Ok(v) => v,
-                Err(e) => break 'try_153 Err(e),
+                Err(e) => break 'try_163 Err(e),
             };
             Ok(Str::new())
         } {
@@ -7325,10 +7730,10 @@ pub fn err_of(u: &Usage) -> ParseError {
 
 /// The refusal `line` makes against `s`.
 pub fn refusal_of(s: Spec, line: &str) -> Usage {
-    match 'try_154: {
+    match 'try_164: {
         let _ = match matches(s, &argv(line)) {
             Ok(v) => v,
-            Err(e) => break 'try_154 Err(e),
+            Err(e) => break 'try_164 Err(e),
         };
         Ok(refuse(Str::lit("the parse should have refused")))
     } {
@@ -7339,10 +7744,10 @@ pub fn refusal_of(s: Spec, line: &str) -> Usage {
 
 /// The [[cli.ParseError]] `line` refuses as `T`, or a `Custom` placeholder when it parses.
 pub fn refusal<T: Command>(name: &str, line: &str) -> ParseError {
-    let u: Usage = match 'try_155: {
+    let u: Usage = match 'try_165: {
         let _ = match parse_versioned::<T>(name, "", &argv(line)) {
             Ok(v) => v,
-            Err(e) => break 'try_155 Err(e),
+            Err(e) => break 'try_165 Err(e),
         };
         Ok(refuse(Str::lit("the parse should have refused")))
     } {
@@ -7934,10 +8339,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
             );
             // Unknown ASCII letter short flag `-z` is still rejected even with allow_non_letter_hyphens.
             let bad_z: Vec<Bytes> = vec![raw_b(b"-z")];
-            let z_err: Str = match 'try_156: {
+            let z_err: Str = match 'try_166: {
                 let _ = match parse_versioned_bytes::<RawDerivedCli>("rawtool", "", &bad_z) {
                     Ok(v) => v,
-                    Err(e) => break 'try_156 Err(e),
+                    Err(e) => break 'try_166 Err(e),
                 };
                 Ok(Str::new())
             } {
@@ -7947,10 +8352,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
             assert_eq!(&*z_err, "unexpected argument '-z' found");
             // Unknown non-ASCII short flag `-ü` followed by `-o<raw>` reports `-ü`, not Utf8Error on `<raw>`.
             let bad_u: Vec<Bytes> = vec![raw_b(b"-\xc3\xbco/tmp/\xff")];
-            let u_err: Str = match 'try_157: {
+            let u_err: Str = match 'try_167: {
                 let _ = match parse_versioned_bytes::<RawDerivedCli>("rawtool", "", &bad_u) {
                     Ok(v) => v,
-                    Err(e) => break 'try_157 Err(e),
+                    Err(e) => break 'try_167 Err(e),
                 };
                 Ok(Str::new())
             } {
@@ -7964,10 +8369,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
                 raw_b(b"bad_\xff"),
                 raw_b(b"/tmp/ok.json"),
             ];
-            let pk_err: Str = match 'try_158: {
+            let pk_err: Str = match 'try_168: {
                 let _ = match parse_versioned_bytes::<RawDerivedCli>("rawtool", "", &bad_pair_key) {
                     Ok(v) => v,
-                    Err(e) => break 'try_158 Err(e),
+                    Err(e) => break 'try_168 Err(e),
                 };
                 Ok(Str::new())
             } {
@@ -7978,10 +8383,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
         }
         // Earlier overridden --tag=<non-utf8> fails closed before --tag=ok overrides it.
         let bad_tag: Vec<Bytes> = vec![raw_b(b"--tag=bad_\xff"), raw_b(b"--tag=ok")];
-        let err_msg: Str = match 'try_159: {
+        let err_msg: Str = match 'try_169: {
             let _ = match parse_versioned_bytes::<RawDerivedCli>("rawtool", "", &bad_tag) {
                 Ok(v) => v,
-                Err(e) => break 'try_159 Err(e),
+                Err(e) => break 'try_169 Err(e),
             };
             Ok(Str::new())
         } {
@@ -7994,10 +8399,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
         // raw_bytes positionals.
         let raw_spec: Spec = with_version(describe::<RawDerivedCli>("rawtool"), "rawtool 1.0");
         let help_ok_args: Vec<Bytes> = vec![raw_b(b"--help"), raw_b(b"--bogus")];
-        let ok_help: Usage = match 'try_160: {
+        let ok_help: Usage = match 'try_170: {
             let _ = match matches_bytes(raw_spec.clone(), &help_ok_args) {
                 Ok(v) => v,
-                Err(e) => break 'try_160 Err(e),
+                Err(e) => break 'try_170 Err(e),
             };
             Ok(refuse(Str::lit("expected help")))
         } {
@@ -8007,10 +8412,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
         assert!(ok_help.code == 0 && matches!(ok_help.kind, UsageKind::Help(..)));
         let help_bad_args: Vec<Bytes> =
             vec![raw_b(b"--help"), raw_b(b"--bogus"), raw_b(b"bad_\xff")];
-        let bad_after_bogus: Usage = match 'try_161: {
+        let bad_after_bogus: Usage = match 'try_171: {
             let _ = match matches_bytes(raw_spec.clone(), &help_bad_args) {
                 Ok(v) => v,
-                Err(e) => break 'try_161 Err(e),
+                Err(e) => break 'try_171 Err(e),
             };
             Ok(refuse(Str::lit("expected error")))
         } {
@@ -8023,10 +8428,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
         );
         let ver_bad_args: Vec<Bytes> =
             vec![raw_b(b"--version"), raw_b(b"--bogus"), raw_b(b"bad_\xff")];
-        let bad_ver_bogus: Usage = match 'try_162: {
+        let bad_ver_bogus: Usage = match 'try_172: {
             let _ = match matches_bytes(raw_spec.clone(), &ver_bad_args) {
                 Ok(v) => v,
-                Err(e) => break 'try_162 Err(e),
+                Err(e) => break 'try_172 Err(e),
             };
             Ok(refuse(Str::lit("expected error")))
         } {
@@ -8038,10 +8443,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
                 && head(&bad_ver_bogus.message) == "argument 3 is not valid UTF-8 (byte 4: 0xff)"
         );
         let sep_short_bad: Vec<Bytes> = vec![raw_b(b"-h"), raw_b(b"-x\xff")];
-        let bad_sep_short: Usage = match 'try_163: {
+        let bad_sep_short: Usage = match 'try_173: {
             let _ = match matches_bytes(raw_spec.clone(), &sep_short_bad) {
                 Ok(v) => v,
-                Err(e) => break 'try_163 Err(e),
+                Err(e) => break 'try_173 Err(e),
             };
             Ok(refuse(Str::lit("expected error")))
         } {
@@ -8053,10 +8458,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
                 && head(&bad_sep_short.message) == "argument 2 is not valid UTF-8 (byte 2: 0xff)"
         );
         let help_then_hx_bad: Vec<Bytes> = vec![raw_b(b"--help"), raw_b(b"-hx\xff")];
-        let bad_after_help_hx: Usage = match 'try_164: {
+        let bad_after_help_hx: Usage = match 'try_174: {
             let _ = match matches_bytes(raw_spec.clone(), &help_then_hx_bad) {
                 Ok(v) => v,
-                Err(e) => break 'try_164 Err(e),
+                Err(e) => break 'try_174 Err(e),
             };
             Ok(refuse(Str::lit("expected error")))
         } {
@@ -8069,10 +8474,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
                     == "argument 2 is not valid UTF-8 (byte 3: 0xff)"
         );
         let short_hx_bad: Vec<Bytes> = vec![raw_b(b"-hx\xff")];
-        let bad_hx_cluster: Usage = match 'try_165: {
+        let bad_hx_cluster: Usage = match 'try_175: {
             let _ = match matches_bytes(raw_spec.clone(), &short_hx_bad) {
                 Ok(v) => v,
-                Err(e) => break 'try_165 Err(e),
+                Err(e) => break 'try_175 Err(e),
             };
             Ok(refuse(Str::lit("expected error")))
         } {
@@ -8084,10 +8489,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
                 && head(&bad_hx_cluster.message) == "unexpected argument '-x' found"
         );
         let short_broken_h: Vec<Bytes> = vec![raw_b(b"-h\xff")];
-        let bad_broken_h: Usage = match 'try_166: {
+        let bad_broken_h: Usage = match 'try_176: {
             let _ = match matches_bytes(raw_spec.clone(), &short_broken_h) {
                 Ok(v) => v,
-                Err(e) => break 'try_166 Err(e),
+                Err(e) => break 'try_176 Err(e),
             };
             Ok(refuse(Str::lit("expected error")))
         } {
@@ -8099,10 +8504,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
                 && head(&bad_broken_h.message) == "argument 1 is not valid UTF-8 (byte 2: 0xff)"
         );
         let short_broken_hq: Vec<Bytes> = vec![raw_b(b"-hq\xff")];
-        let bad_broken_hq: Usage = match 'try_167: {
+        let bad_broken_hq: Usage = match 'try_177: {
             let _ = match matches_bytes(raw_spec.clone(), &short_broken_hq) {
                 Ok(v) => v,
-                Err(e) => break 'try_167 Err(e),
+                Err(e) => break 'try_177 Err(e),
             };
             Ok(refuse(Str::lit("expected error")))
         } {
@@ -8114,10 +8519,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
                 && head(&bad_broken_hq.message) == "argument 1 is not valid UTF-8 (byte 3: 0xff)"
         );
         let short_broken_v: Vec<Bytes> = vec![raw_b(b"-V\xff")];
-        let bad_broken_v: Usage = match 'try_168: {
+        let bad_broken_v: Usage = match 'try_178: {
             let _ = match matches_bytes(raw_spec.clone(), &short_broken_v) {
                 Ok(v) => v,
-                Err(e) => break 'try_168 Err(e),
+                Err(e) => break 'try_178 Err(e),
             };
             Ok(refuse(Str::lit("expected error")))
         } {
@@ -8130,10 +8535,10 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
         );
         // Windows target (`os == 2u8`) refuses raw non-UTF-8 bytes even on OsPath / RawOperand fields.
         let win_args: Vec<Bytes> = vec![raw_b(b"-o"), raw_b(b"win_\xff.bin")];
-        let win_refused: Usage = match 'try_169: {
+        let win_refused: Usage = match 'try_179: {
             let _ = match matches_bytes_target(raw_spec, &win_args, 2) {
                 Ok(v) => v,
-                Err(e) => break 'try_169 Err(e),
+                Err(e) => break 'try_179 Err(e),
             };
             Ok(refuse(Str::lit("expected windows refusal")))
         } {
@@ -8146,7 +8551,7 @@ fn derived_ospath_rawoperand_str_ospath_option_group_ospath_and_allow_non_letter
         );
         // Env.Test.push_arg_bytes routes std.os.args_bytes() and try_parse_env_as hermetically without host argv.
         {
-            let _layer_170 = rt::sys::env::Test::provide();
+            let _layer_180 = rt::sys::env::Test::provide();
 
             rt::sys::env::Test::push_arg("literal_\u{fffd}");
             rt::sys::env::Test::push_arg_bytes(b"raw_\xff.bin");
@@ -8252,10 +8657,10 @@ fn float_defaults_decode_when_omitted_and_require_enforces_sibling_presence_at_r
         assert!(over.scale == 0.5f32);
         assert!(over.push);
         // Missing argv fails MissingRequired.
-        let missing_err: Usage = match 'try_171: {
+        let missing_err: Usage = match 'try_181: {
             let _ = match parse_spec::<IdealDemo>(describe::<IdealDemo>("ideal"), &[]) {
                 Ok(v) => v,
-                Err(e) => break 'try_171 Err(e),
+                Err(e) => break 'try_181 Err(e),
             };
             Ok(refuse(Str::lit("expected missing")))
         } {
@@ -8270,13 +8675,13 @@ fn float_defaults_decode_when_omitted_and_require_enforces_sibling_presence_at_r
                 )
         );
         // `--push` without `--token` on argv triggers MissingDependency via `require: "token"`.
-        let dep_err: Usage = match 'try_172: {
+        let dep_err: Usage = match 'try_182: {
             let _ = match parse_spec::<IdealDemo>(
                 describe::<IdealDemo>("ideal"),
                 &[Str::lit("--push")],
             ) {
                 Ok(v) => v,
-                Err(e) => break 'try_172 Err(e),
+                Err(e) => break 'try_182 Err(e),
             };
             Ok(refuse(Str::lit("expected missing dep")))
         } {
@@ -8298,7 +8703,7 @@ fn float_defaults_decode_when_omitted_and_require_enforces_sibling_presence_at_r
 fn required_idealdemo_token_comes_from_env_before_required_check_and_argv_overrides_env() {
     rt::testing::check(|| {
         {
-            let _layer_173 = rt::sys::env::Test::provide();
+            let _layer_183 = rt::sys::env::Test::provide();
 
             rt::sys::env::Test::set("IDEAL_TOKEN", "secret");
             let parsed: IdealDemo = try_parse_env_as::<IdealDemo>("ideal", "")?;
@@ -8323,12 +8728,12 @@ fn required_idealdemo_token_comes_from_env_before_required_check_and_argv_overri
             assert!(over.push);
         }
         {
-            let _layer_175 = rt::sys::env::Test::provide();
+            let _layer_185 = rt::sys::env::Test::provide();
 
-            let missing_err: Usage = match 'try_174: {
+            let missing_err: Usage = match 'try_184: {
                 let _ = match try_parse_env_as::<IdealDemo>("ideal", "") {
                     Ok(v) => v,
-                    Err(e) => break 'try_174 Err(e),
+                    Err(e) => break 'try_184 Err(e),
                 };
                 Ok(refuse(Str::lit("expected missing")))
             } {
@@ -8366,10 +8771,10 @@ fn cli_help_and_with_free_functions_configure_the_spec() {
         let page: Str = help(&chained, ROOT_CMD, HelpLevel::Long);
         assert!(page.contains("Usage: ideal -t <TOKEN> [OPTIONS]"));
         assert!(page.contains("EXAMPLES:\n  ideal --token abc"));
-        let compact_err: Str = match 'try_176: {
+        let compact_err: Str = match 'try_186: {
             let _ = match parse_spec::<IdealDemo>(chained, &[Str::lit("--bogus")]) {
                 Ok(v) => v,
-                Err(e) => break 'try_176 Err(e),
+                Err(e) => break 'try_186 Err(e),
             };
             Ok(Str::new())
         } {

@@ -1,6 +1,8 @@
 //! `apps/bfzf/bfzf_tests.blood`.
 #[allow(unused_imports)]
 use crate::tests_cli_path_fidelity::*;
+#[allow(unused_imports)]
+use crate::tests_parallel::*;
 use crate::*;
 
 pub(crate) fn bytes_of(s: &str) -> Vec<u8> {

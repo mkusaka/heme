@@ -28,6 +28,8 @@ use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
 #[allow(unused_imports)]
+use crate::tests_strptime::*;
+#[allow(unused_imports)]
 use crate::tests_test_support::*;
 use crate::*;
 
@@ -177,11 +179,12 @@ fn whole_file_direct_read_2_word_swar_stop_at_rollback_and_relaxed_json_line_tra
                     );
                     assert!(matches!(ctx.direct, DirectPlan::Array(..)));
                     let mut cur: Cursor = Cursor::with_depth(ctx.depth_cap);
-                    read_file_with_hint_cap(
+                    read_file_with_caps(
                         &rt::OsPath::from_str("cap.json"),
                         &mut cur,
                         &mut ctx,
                         cap,
+                        0,
                     )?;
                     if cap < body.len() as u64 {
                         assert_eq!(cur.buf.capacity() as u64, IN_CHUNK);
@@ -1829,5 +1832,34 @@ fn direct_object_and_array_projections_stream_arithmetic_comparisons_and_fallbac
             );
             Ok(())
         }
+    });
+}
+
+#[test]
+fn fast_recurse_kind_at_stays_on_the_fast_path_past_max_loop_steps_values() {
+    rt::testing::check(|| {
+        let mut doc = Bytes::with_capacity((MAX_LOOP_STEPS * 2 + 1) as usize);
+        rt::push_byte(&mut doc, b'[');
+        for k in 0u64..MAX_LOOP_STEPS {
+            if k > 0 {
+                rt::push_byte(&mut doc, b',');
+            }
+            rt::push_byte(&mut doc, b'0');
+        }
+        rt::push_byte(&mut doc, b']');
+        let data = &doc[..];
+        let mut dup: DupScratch = make_dup_scratch();
+        let mut out = Bytes::with_capacity((MAX_LOOP_STEPS * 2) as usize);
+        let res = fast_recurse_kind_at(&mut out, &mut dup, data, 0, true, EmitStyle::Json, 4);
+        assert!(
+            matches!(res, StepOutcome::Emitted { end, truthy: true } if end == data.len() as u64)
+        );
+        assert_eq!(out.len() as u64, MAX_LOOP_STEPS * 2);
+        let mut skip_out = Bytes::new();
+        let skip_res =
+            fast_recurse_kind_at(&mut skip_out, &mut dup, data, 0, true, EmitStyle::Json, 1);
+        assert!(matches!(skip_res, StepOutcome::Skipped(end) if end == data.len() as u64));
+        assert_eq!(skip_out.len() as u64, 0);
+        Ok(())
     });
 }

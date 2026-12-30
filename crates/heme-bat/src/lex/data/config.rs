@@ -39,7 +39,7 @@ pub(crate) fn lx_json_const(line: &[u8], from: u64, to: u64) -> bool {
 slice_eq_b(line, from, to, b"true") || slice_eq_b(line, from, to, b"false") || slice_eq_b(line, from, to, b"null")
 }
 
-pub(crate) fn lex_json_line(line: &[u8], state: &mut LexState, spans: &mut Vec<TokenSpan>) {
+pub(crate) fn lex_json_line(line: &[u8], spans: &mut Vec<TokenSpan>) {
 let n: u64 = line.len() as u64;
 let mut i: u64 = 0;
 let mut gap: bool = false;

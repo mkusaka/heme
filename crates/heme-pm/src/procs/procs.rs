@@ -132,6 +132,9 @@ pub start_usec: u32,
 pub name: Str,
 /// `argv` as the process left it; empty for kernel threads and processes we may not read.
 pub args: Vec<Str>,
+/// Account name when the backend resolves owners directly (Windows SIDs, which have no
+/// collision-free 32-bit uid table); `None` looks `uid` up in `Procs.users()`.
+pub user: Option<Str>,
 }
 
 impl Proc {
@@ -304,9 +307,12 @@ cpu_rate(ns, p.cpu_ns, elapsed)
 },
 None => 0,
 };
-let user: Str = match users.get_cloned(&(p.uid as u64)) {
+let user: Str = match &p.user {
+Some(n) => rt::owned(&n),
+None => match users.get_cloned(&(p.uid as u64)) {
 Some(n) => n,
 None => rt::text(&[&p.uid]),
+},
 };
 out.push(Row { pid: p.pid, ppid: p.ppid, uid: p.uid, ruid: p.ruid, kind: p.kind, user, state: p.state, threads: p.threads, cpu_tenths: rate, rss_bytes: p.rss_bytes, mem_tenths: tenths_of(p.rss_bytes, cur.mem_total), start_unix: p.start_unix, start_usec: p.start_usec, elapsed_secs: if cur.now_unix > p.start_unix {
 (cur.now_unix - p.start_unix) as u64

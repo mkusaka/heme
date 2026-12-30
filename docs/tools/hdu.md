@@ -22,6 +22,7 @@ The first port, written by hand, is at the tag `before-conversion`.
 
 | Place | Edit | Reason |
 | --- | --- | --- |
+| `forest.rs` | `PendingId` wraps `FileId` in the two pending sets and hashes its three fields in order | `heme-rt` does not implement Blood's `Hash` derive for `FileId`. |
 | `main.rs`, `tests/du_cli.rs` | "pure-Blood" is not in the title of `--help` | It is not written in Blood. |
 | `ncdu.rs`, `import_ncdu_inner` | the device index is worked out in front of the call that uses it | Rust lends the tree for changing only once at a time. The fields before it read locals. |
 | `sum_fast.rs`, `fast_process_chunk` and `fast_process_sum_chunk` | the buffer of a chunk is taken out of the scratch and put back; the body stands in `.._lent` | The names of a chunk are read while the rest of the scratch changes. |
@@ -87,14 +88,14 @@ This has not been reported to Blood.
 | --- | --- | --- |
 | `du_tests.blood` | `tests/du.rs` | 28 |
 | `du_scan_tests.blood` | `tests/du_scan.rs` | 29 |
-| `du_cli_tests.blood` | `tests/du_cli.rs` | 29 |
+| `du_cli_tests.blood` | `tests/du_cli.rs` | 30 |
 | `report_parity_tests.blood` | `tests/report_parity.rs` | 26 |
 | `sum_fast_tests.blood` | `tests/sum_fast.rs` | 14 |
-| `du_ncdu_tests.blood` | `tests/du_ncdu.rs` | 11 |
-| `du_tui_tests.blood` | `tests/du_tui.rs` | 11 |
+| `du_ncdu_tests.blood` | `tests/du_ncdu.rs` | 12 |
+| `du_tui_tests.blood` | `tests/du_tui.rs` | 12 |
 | `cli_path_fidelity_tests.blood` | `tests/cli_path_fidelity.rs` | 1 |
 
-149 upstream tests, 0 without a Rust test. Tests with a time limit keep the limit of Blood. CI runs three of them alone and, when one fails, up to three times, because the machine is shared:
+152 upstream tests, 0 without a Rust test. Tests with a time limit keep the limit of Blood. CI runs three of them alone and, when one fails, up to three times, because the machine is shared:
 the two that must end within 20 ms, and the one that must wake within 2 ms. On a loaded Mac, Blood itself failed the one of 2 ms in 4 of 10 runs, and the
 translation in 15 of 100.
 

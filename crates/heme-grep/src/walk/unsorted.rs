@@ -97,7 +97,7 @@ pub(crate) dig_sig: u64,
 pub(crate) path_cstr: Bytes,
 /// Refcounted ignore snapshot (`dig_bank`, `0` = no inherited rules).
 pub(crate) dig_id: u64,
-pub(crate) ancestors: Vec<DevIno>,
+pub(crate) ancestors: Vec<FileId>,
 }
 
 #[derive(Debug)]
@@ -175,7 +175,7 @@ if b.capacity() as u64 > WALKED_WHOLE_MAX {
 }
 }
 
-pub(crate) fn make_child_dir_job(root_id: u32, depth: u32, parent_cstr: &Bytes, parent_rel_off: u32, leaf: &[u8], dig_id: u64, snap_ok: bool, dig_sig: u64, ancestors: Vec<DevIno>) -> UnsortedDirJob {
+pub(crate) fn make_child_dir_job(root_id: u32, depth: u32, parent_cstr: &Bytes, parent_rel_off: u32, leaf: &[u8], dig_id: u64, snap_ok: bool, dig_sig: u64, ancestors: Vec<FileId>) -> UnsortedDirJob {
 let flavor: PathFlavor = rt::path::host_flavor();
 let plen: u64 = if !parent_cstr.is_empty() {
 parent_cstr.len() as u64 - 1
@@ -296,7 +296,7 @@ if !files.opts.no_messages {
 if need_path {
 ub.errs.push(fmt_errno_msg(&ub.shown, code));
 } else {
-let ep: Bytes = format_shown_leaf(shown_prefix, parent_rel, &buf[at.off as usize..(at.off + at.len) as usize], true);
+let ep: Bytes = format_shown_leaf(shown_prefix, parent_rel, &buf[at.off as usize..(at.off + at.len) as usize], true, rt::path::host_flavor());
 ub.errs.push(fmt_errno_msg(&ep, code));
 }
 }
@@ -469,7 +469,7 @@ let leaf = &names[off as usize..(off + len) as usize];
 if opts.no_messages {
 return None;
 }
-let ep: Bytes = format_shown_leaf(shown_prefix, rel_bytes, leaf, true);
+let ep: Bytes = format_shown_leaf(shown_prefix, rel_bytes, leaf, true, rt::path::host_flavor());
 Some(fmt_errno_msg(&ep, broken_symlink_errno(dir, names, off, len)))
 }
 
@@ -543,7 +543,7 @@ Err(code) => {
 ub.had_error = true;
 if !wcfg.opts.no_messages && !fb.spans.is_empty() {
 let sp0: heme_walk::RawDirItem = fb.spans[0];
-let sh0: Bytes = format_shown_leaf(&rmeta.shown_prefix, &parent_rel, &(&fb.names)[sp0.off as u64 as usize..(sp0.off + sp0.len) as u64 as usize], true);
+let sh0: Bytes = format_shown_leaf(&rmeta.shown_prefix, &parent_rel, &(&fb.names)[sp0.off as u64 as usize..(sp0.off + sp0.len) as u64 as usize], true, rt::path::host_flavor());
 ub.errs.push(fmt_errno_msg(&sh0, code));
 }
 },
@@ -570,7 +570,7 @@ let dir: DirFd = match open_res {
 Err(code) => {
 ub.had_error = true;
 if !wcfg.opts.no_messages {
-ub.errs.push(fmt_errno_msg(rt::text::from_utf8_lossy(&(&job.path_cstr)[..flen as usize]).as_bytes(), code));
+ub.errs.push(fmt_errno_msg(&(&job.path_cstr)[..flen as usize], code));
 }
 heme_walk::release_dig(dig_mx, job.dig_id);
 finish_unsorted_item(pool);
@@ -580,19 +580,26 @@ Ok(d) => d,
 };
 let mut dir_scope = Scoped::new(dir, rt::DirFd::close_quiet);
 let dir = &mut *dir_scope;
-let mut cur_anc: Vec<DevIno> = job.ancestors;
+let mut cur_anc: Vec<FileId> = job.ancestors;
 if wcfg.opts.follow {
-if let Some(cid) = dir_dev_ino(dir) {
-if job.depth > 0 && ancestors_contain(&cur_anc, cid) {
+if job.depth == 0 {
+let did: Option<FileId> = match heme_walk::dir_file_id(dir) { Ok(v) => v, Err(Errno { .. }) => None, };
+if let Some(cid) = did {
+cur_anc.push(cid);
+}
+} else {
+match follow_dir_check(&cur_anc, dir) {
+Ok(cid) => cur_anc.push(cid),
+Err(reason) => {
 ub.had_error = true;
 if !wcfg.opts.no_messages {
-ub.errs.push(fmt_loop_msg(rt::text::from_utf8_lossy(&(&job.path_cstr)[..flen as usize]).as_bytes()));
+ub.errs.push(fmt_follow_refusal(reason, &(&job.path_cstr)[..flen as usize]));
 }
 heme_walk::release_dig(dig_mx, job.dig_id);
 finish_unsorted_item(pool);
 continue;
+},
 }
-cur_anc.push(cid);
 }
 }
 let ro: u64 = job.rel_off as u64;
@@ -627,7 +634,7 @@ let dots: heme_walk::DirMeta = match dots_res {
 Err(code) => {
 ub.had_error = true;
 if !wcfg.opts.no_messages {
-ub.errs.push(fmt_errno_msg(rt::text::from_utf8_lossy(&(&job.path_cstr)[..flen as usize]).as_bytes(), code));
+ub.errs.push(fmt_errno_msg(&(&job.path_cstr)[..flen as usize], code));
 }
 heme_walk::release_dig(dig_mx, job.dig_id);
 finish_unsorted_item(pool);
@@ -722,7 +729,7 @@ for si in 0..subs.len() as u64 {
 let sp: heme_walk::RawDirItem = subs[si as usize];
 let off: u64 = sp.off as u64;
 let len: u64 = sp.len as u64;
-let canc: Vec<DevIno> = clone_dev_inos(&cur_anc);
+let canc: Vec<FileId> = clone_dev_inos(&cur_anc);
 child_work.push(UnsortedWork::Dir(make_child_dir_job(job.root_id, job.depth, &job.path_cstr, job.rel_off, &(&names)[off as usize..(off + len) as usize], sub_dig, child_snap_ok, child_dig_sig, canc)));
 }
 // One batch's search decides how many workers a directory's files reach, so
@@ -782,7 +789,7 @@ sroot.cstr.len() as u64 - 1
 } else {
 0
 };
-let root_anc: Vec<DevIno> = if wcfg.opts.follow {
+let root_anc: Vec<FileId> = if wcfg.opts.follow {
 follow_root_ancestors(sroot.dir, &sroot.cstr[..flen as usize])
 } else {
 Vec::new()
@@ -967,7 +974,7 @@ let fast_no_ig: bool = can_use_fast_no_ig(wcfg.opts, &ig, wcfg.excludes);
 let root_cstr: Bytes = make_cstr_bytes(root_path);
 let flen: u64 = root_path.len() as u64;
 let root_dig_id: u64 = heme_walk::publish_dig(dig_mx, heme_walk::DirIgnore::root(in_repo), 1);
-let root_anc: Vec<DevIno> = if wcfg.opts.follow {
+let root_anc: Vec<FileId> = if wcfg.opts.follow {
 follow_ancestor_ids(root_path)
 } else {
 Vec::new()
@@ -1014,8 +1021,8 @@ let mut spans: Vec<heme_walk::RawDirItem> = Vec::new();
 let cwd: Str = current_cwd().unwrap_or_default();
 for ri in 0..root_paths.len() as u64 {
 let root_path: Bytes = rt::clone_vec(&root_paths[ri as usize]);
-let shown_prefix: Bytes = make_shown_prefix_bytes(&root_path, prefix_mode);
-let glob_prefix: Bytes = glob_prefix_bytes_with_cwd(&shown_prefix, &cwd.as_bytes().to_vec());
+let shown_prefix: Bytes = make_shown_prefix_bytes(&root_path, prefix_mode, rt::path::host_flavor());
+let glob_prefix: Bytes = glob_prefix_bytes_with_cwd(&shown_prefix, &cwd.as_bytes().to_vec(), rt::path::host_flavor());
 let root_cstr: Bytes = make_cstr_bytes(&root_path);
 let rdir_res: Result<DirFd, i32> = match 'try_34: {
 Ok(Ok(match open_dir_cstr(&root_cstr, true) { Ok(v) => v, Err(e) => break 'try_34 Err(e) }))
@@ -1047,7 +1054,7 @@ Ok(d) => d,
 };
 let mut root_errors: Vec<Str> = Vec::new();
 let mut root_ig: heme_walk::RootIgnore = build_root_ignore_scoped(&root_path, root_dir, dots, &wo.global_ignore, opts, &mut root_errors);
-load_custom_ignore_files(&mut root_ig, opts, &glob_prefix_with_cwd(&path_lossy(&shown_prefix), &cwd));
+load_custom_ignore_files(&mut root_ig, opts, &glob_prefix_with_cwd(&path_lossy(&shown_prefix), &cwd, rt::path::host_flavor()));
 let in_repo: bool = ignore_in_repo(opts, root_ig.in_repo);
 let mut dig_errors: Vec<Str> = Vec::new();
 let root_dig: heme_walk::DirIgnore = root_dir_ignore(root_dir, &root_path, dots, opts, in_repo, &mut dig_errors);

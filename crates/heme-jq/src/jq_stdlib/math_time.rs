@@ -2,38 +2,6 @@
 use crate::*;
 
 // ---------------------------------------------------------------- float / math
-/// C `cbrt` as glibc computes it (the fdlibm polynomial plus `frexp`/`ldexp` remapping), so
-/// `jq`'s own bytes come out rather than a correctly rounded but different last digit.
-pub(crate) fn libm_cbrt(x: f64) -> f64 {
-    if x.is_nan() || x == 1.0 / 0.0 || x == -1.0 / 0.0 || x == 0.0 {
-        return x + x;
-    }
-    let (xm, exp) = elem_frexp(x.abs());
-    let xe = exp as i64;
-    let p0: f64 = 0.784932344976639262 - 0.145263899385486377 * xm;
-    let p1: f64 = -1.83469277483613086 + p0 * xm;
-    let p2: f64 = 2.44693122563534430 + p1 * xm;
-    let p3: f64 = -2.11499494167371287 + p2 * xm;
-    let p4: f64 = 1.50819193781584896 + p3 * xm;
-    let u: f64 = 0.354895765043919860 + p4 * xm;
-    let t2: f64 = u * u * u;
-    let rem: i64 = xe - (xe / 3) * 3;
-    let fi: u64 = (2 + rem) as u64;
-    let f: f64 = if fi == 0 {
-        1.0 / 1.5874010519681994748
-    } else if fi == 1 {
-        1.0 / 1.2599210498948731648
-    } else if fi == 2 {
-        1.0
-    } else if fi == 3 {
-        1.2599210498948731648
-    } else {
-        1.5874010519681994748
-    };
-    let ym: f64 = u * (t2 + 2.0 * xm) / (2.0 * t2 + xm) * f;
-    elem_ldexp(if x > 0.0 { ym } else { 0.0 - ym }, xe / 3)
-}
-
 /// One unary float builtin's value, or the exact `number required` fault jq gives.
 pub(crate) fn math_unary_into(
     op: Builtin,
@@ -47,7 +15,7 @@ pub(crate) fn math_unary_into(
                 Builtin::Fabs => x.abs(),
                 Builtin::Trunc => x.trunc(),
                 Builtin::Sqrt => x.sqrt(),
-                Builtin::Cbrt => libm_cbrt(x),
+                Builtin::Cbrt => rt::math::cbrt(x),
                 Builtin::Log => rt::math::ln(x),
                 Builtin::Log2 => rt::math::log2(x),
                 Builtin::Log10 => rt::math::log10(x),
@@ -193,12 +161,7 @@ pub(crate) fn math_binary_into(
 pub(crate) fn ensure_number(v: &Value) -> Result<(), Fault> {
     match v {
         Value::Number(..) => Ok(()),
-        other => Err(runtime(&rt::text(&[
-            &type_name(other),
-            &" (",
-            &to_json_text(other),
-            &") number required",
-        ]))),
+        other => Err(runtime(&rt::text(&[&describe(other), &" number required"]))),
     }
 }
 

@@ -12,6 +12,8 @@ Three packages of Blood at the pinned commit, translated by `blood2rs`, file by 
 
 ## Hand edits
 
+`mods.rs` imports the runtime's `ColorDepth` through `heme-terminal`.
+
 | Place | Edit | Reason |
 | --- | --- | --- |
 | `heme-tui`, `tests/spine.rs`, one test | expects the message of Rust and an end by `SIGABRT` | See the difference below. The test looked for the text `blood trap:`. |
@@ -30,9 +32,10 @@ Three packages of Blood at the pinned commit, translated by `blood2rs`, file by 
 | `budget_tests.blood` | `tests/budget.rs` | 3 |
 | `focus_tests.blood` | `tests/focus.rs` | 17 |
 | `harness_tests.blood` | `tests/harness.rs` | 7 |
-| `input_widget_tests.blood` | `tests/input_widget.rs` | 20 |
+| `input_widget_tests.blood` | `tests/input_widget.rs` | 22 |
 | `layout_tests.blood` | `tests/layout.rs` | 39 |
-| `paint_tests.blood` | `tests/paint.rs` | 43 |
+| `link_tests.blood` | `tests/link.rs` | 3 |
+| `paint_tests.blood` | `tests/paint.rs` | 44 |
 | `r10_tests.blood` | `tests/r10.rs` | 21 |
 | `r11_tests.blood` | `tests/r11.rs` | 9 |
 | `runtime_tests.blood` | `tests/runtime.rs` | 46 |
@@ -47,18 +50,19 @@ Three packages of Blood at the pinned commit, translated by `blood2rs`, file by 
 | --- | --- | --- |
 | `rich_text_tests.blood` | `tests/rich_text.rs` | 19 |
 | `spec_tests.blood` | `tests/spec.rs` | 4 |
-| `text_tests.blood` | `tests/text.rs` | 31 |
+| `text_tests.blood` | `tests/text.rs` | 34 |
 | `theme_tests.blood` | `tests/theme.rs` | 8 |
-| `tokens_tests.blood` | `tests/tokens.rs` | 7 |
+| `tokens_tests.blood` | `tests/tokens.rs` | 8 |
 | `pt64_tests.blood` | `tests/pt64.rs` | 1 |
 
 `heme-ui-doc`:
 
 | Upstream | Rust | Tests |
 | --- | --- | --- |
-| `doc_tests.blood` | `tests/doc.rs` | 31 |
+| `doc_tests.blood` | `tests/doc.rs` | 32 |
+| `limit_tests.blood` | `tests/limit.rs` | 4 |
 
-342 upstream tests, 0 without a Rust test.
+357 upstream tests, 0 without a Rust test.
 
 ## Checks
 

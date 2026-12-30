@@ -253,7 +253,7 @@ sink.len() as u64
 } else {
 0
 };
-let shown: Bytes = shown_path_bytes(path, opts.path_separator);
+let shown: Bytes = shown_path_bytes(path, opts.path_separator, rt::path::host_flavor());
 push_heading(sink, &shown, fmt_for(opts, color), opts.with_filename, gap);
 if opts.stats {
 st.bytes_printed += stats_visible_len(&sink[jb as usize..sink.len()], color);

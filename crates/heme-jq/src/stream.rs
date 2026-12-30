@@ -1030,6 +1030,7 @@ pub(crate) fn slurped(ctx: &mut Ctx) -> Result<(), Fault> {
 /// Commit one top-level array only after its closing bracket. An evaluation
 /// error is local to that document; syntax errors win over any pending result.
 pub(crate) fn finish_rows(ctx: &mut Ctx) -> Result<(), Fault> {
+    let prior = output_status(ctx);
     if let Err(err) = 'try_10: {
         match slurped(ctx) {
             Ok(v) => v,
@@ -1041,7 +1042,7 @@ pub(crate) fn finish_rows(ctx: &mut Ctx) -> Result<(), Fault> {
         if !matches!(err.kind, FaultKind::Runtime) {
             return Err(err.clone());
         }
-        report_runtime(ctx, &err)?;
+        report_runtime(ctx, &err, prior)?;
     }
     ctx.slurp_count = 0;
     ctx.slurp_max_depth = 0;
@@ -1459,6 +1460,7 @@ pub(crate) fn pump(c: &mut Cursor, eof: bool, ctx: &mut Ctx) -> Result<(), Fault
                 // jq reports a runtime error per input document and keeps going; the last
                 // document's outcome then decides the exit code. Parse and I/O faults still
                 // end the run.
+                let prior = output_status(ctx);
                 match 'try_14: {
                     match document(ctx, doc, try_fast) {
                         Ok(v) => v,
@@ -1481,6 +1483,7 @@ pub(crate) fn pump(c: &mut Cursor, eof: bool, ctx: &mut Ctx) -> Result<(), Fault
                                 msg,
                                 path,
                             },
+                            prior,
                         )?;
                     }
                     Err(other) => return Err(other),
@@ -1710,15 +1713,7 @@ pub(crate) fn read_file(path: &OsPath, c: &mut Cursor, ctx: &mut Ctx) -> Result<
 /// `<= hint_cap`, allocates exact hinted capacity plus EOF headroom and buffers until EOF
 /// (or `c.buf.len() > hint_cap` if the file grows) so `direct_at` runs in one pass without
 /// `std.json.Framer` copying. Any valid buffered prefix is pumped before propagating a read error.
-pub(crate) fn read_file_with_hint_cap(
-    path: &OsPath,
-    c: &mut Cursor,
-    ctx: &mut Ctx,
-    hint_cap: u64,
-) -> Result<(), Fault> {
-    read_file_with_caps(path, c, ctx, hint_cap, 0)
-}
-
+/// When `adaptive_cap > hint_cap`, eligible files up to `adaptive_cap` probe chunk one first.
 pub(crate) fn read_file_with_caps(
     path: &OsPath,
     c: &mut Cursor,
@@ -1814,7 +1809,26 @@ pub(crate) fn deliver(ctx: &mut Ctx, v: Value) -> Result<(), Fault> {
     deliver_checked(ctx, v, false)
 }
 
+/// Committed `-e` exit-status state after the last input that finished without failing.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum OutputStatus {
+    Empty,
+    Falsy,
+    Truthy,
+}
+
+pub(crate) fn output_status(ctx: &Ctx) -> OutputStatus {
+    if !ctx.produced {
+        OutputStatus::Empty
+    } else if ctx.last_truthy {
+        OutputStatus::Truthy
+    } else {
+        OutputStatus::Falsy
+    }
+}
+
 pub(crate) fn deliver_checked(ctx: &mut Ctx, v: Value, shallow: bool) -> Result<(), Fault> {
+    let prior = output_status(ctx);
     if let Err(err) = 'try_19: {
         match run_value_checked(ctx, v, shallow) {
             Ok(v) => v,
@@ -1826,12 +1840,12 @@ pub(crate) fn deliver_checked(ctx: &mut Ctx, v: Value, shallow: bool) -> Result<
         if !matches!(err.kind, FaultKind::Runtime) {
             return Err(err.clone());
         }
-        report_runtime(ctx, &err)?;
+        report_runtime(ctx, &err, prior)?;
     };
     Ok(())
 }
 
-pub(crate) fn report_runtime(ctx: &mut Ctx, err: &Fault) -> Result<(), Fault> {
+pub(crate) fn report_runtime(ctx: &mut Ctx, err: &Fault, prior: OutputStatus) -> Result<(), Fault> {
     flush(ctx)?;
     let site = &ctx.ast.site;
     let at_own__;
@@ -1858,8 +1872,10 @@ pub(crate) fn report_runtime(ctx: &mut Ctx, err: &Fault) -> Result<(), Fault> {
         &text,
     ]));
     clear_error_values(&mut ctx.ast);
-    ctx.produced = false;
-    ctx.last_truthy = false;
+    // Preserve `-e` status from the last completed input; partial output from this failing input
+    // does not count, matching jq.
+    ctx.produced = !matches!(prior, OutputStatus::Empty);
+    ctx.last_truthy = matches!(prior, OutputStatus::Truthy);
     ctx.last_failed = true;
     Ok(())
 }

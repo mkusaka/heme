@@ -306,7 +306,7 @@ pub(crate) fn build_lookup(
 /// reach it, where the fast loop stopped before the chunk tail or `max_out` boundary.
 pub(crate) fn hdecode_slow(
     input: &[u8],
-    bits: &mut Bits,
+    bits: &mut crate::deflate::Bits,
     h: &Huffman,
 ) -> Result<Option<u16>, Error> {
     let mut code: u32 = 0;
@@ -336,7 +336,7 @@ pub(crate) fn hdecode_slow(
 /// bits remain in the current chunk.
 pub(crate) fn cl_decode_slow(
     input: &[u8],
-    bits: &mut Bits,
+    bits: &mut crate::deflate::Bits,
     counts: [u16; 16],
     syms: [u8; 19],
     used: u64,
@@ -370,7 +370,7 @@ pub(crate) fn cl_decode_slow(
 /// and retries on more input or fails `Error.Truncated` at EOF.
 pub(crate) fn dynamic_tables(
     input: &[u8],
-    bits: &mut Bits,
+    bits: &mut crate::deflate::Bits,
     lit: &mut Huffman,
     dist: &mut Huffman,
 ) -> Result<Option<()>, Error> {

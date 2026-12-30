@@ -773,8 +773,7 @@ pub fn drive_event(
                     let Some(row) = frame.event.old.take() else {
                         return Err(Error::Corrupt);
                     };
-                    changed =
-                        fts_apply_delete(p, cat, &cat.schema.fts[fi as usize], row.id, facts, tmp)?;
+                    changed = fts_apply_delete(p, cat, fi, &mut work.fts, row.id, facts, tmp)?;
                 }
             }
             if changed {

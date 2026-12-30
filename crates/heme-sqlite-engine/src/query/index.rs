@@ -1,4 +1,6 @@
 pub mod access;
+pub mod disjunctive;
+pub use disjunctive::*;
 pub mod plan;
 pub mod seek;
 pub use access::*;
@@ -1046,6 +1048,24 @@ pub fn narrow_keys(
     allow_params: bool,
     strip: &mut ExprStripSet,
 ) -> Option<IndexAccess> {
+    narrow_keys_with(q, t, keys, fe, allow_params, None, strip).map(|nk| pack_access(nk.spec))
+}
+
+pub struct NarrowedKeys {
+    pub spec: CompositeSpec,
+    pub in_slot: Option<(usize, Vec<Val>)>,
+}
+
+pub fn narrow_keys_with(
+    q: &Query,
+    t: TableRef<'_>,
+    keys: &[IndexKey],
+    fe: ExprId,
+    allow_params: bool,
+    disj: Option<DisjunctiveLimit>,
+    strip: &mut ExprStripSet,
+) -> Option<NarrowedKeys> {
+    let mut in_slot = None;
     if keys.is_empty() {
         return None;
     }
@@ -1103,6 +1123,26 @@ pub fn narrow_keys(
             k += 1;
             continue;
         }
+        if in_slot.is_none()
+            && let Some(lim) = disj
+            && (spec.eq_count as u64) < MAX_INDEX_EQ
+            && let Some(vals) = extract_col_in_or(q, t, key, aff, fe, lim)
+        {
+            let slot = spec.eq_count as usize;
+            spec.eq_keys[slot] = key;
+            spec.eq_affs[slot] = aff;
+            spec.eq_count += 1;
+            if vals.is_empty() {
+                return Some(NarrowedKeys {
+                    spec,
+                    in_slot: Some((slot, vals)),
+                });
+            }
+            spec.eq_vals[slot] = BoundVal::Lit(vals[0]);
+            in_slot = Some((slot, vals));
+            k += 1;
+            continue;
+        }
         if n.lo.is_some() || n.hi.is_some() {
             spec.has_range = true;
             spec.range_key = key;
@@ -1117,5 +1157,5 @@ pub fn narrow_keys(
     if spec.eq_count == 0 && !spec.has_range {
         return None;
     }
-    Some(pack_access(spec))
+    Some(NarrowedKeys { spec, in_slot })
 }

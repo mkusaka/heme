@@ -534,6 +534,49 @@ pub fn parse_operand(p: &mut Parser<'_>, q: &mut Query, t: Token) -> Result<Expr
 /// The arena belongs to this execution. Never cache one of these values,
 /// nor reuse a CmpCol containing a previous operand on the next reset.
 pub fn resolve_operands(q: &mut Query, values: &[OwnedVal]) -> Result<(), Error> {
+    resolve_operands_unfolded(q, values)?;
+    if q.operands.is_empty() {
+        return Ok(());
+    }
+    let mut op_of = Vec::new();
+    for i in 0..q.exprs.len() {
+        let ExprKind::Neg(inner) = q.exprs[i].kind else {
+            continue;
+        };
+        let j = inner.raw as usize;
+        let Some(node) = q.exprs.get(j) else { continue };
+        let Some(neg) = fold_neg_int(node) else {
+            continue;
+        };
+        if op_of.is_empty() {
+            op_of.resize(q.exprs.len(), usize::MAX);
+            for (k, op) in q.operands.iter().enumerate() {
+                op_of[op.node.raw as usize] = k;
+            }
+        }
+        let k = op_of[j];
+        if k != usize::MAX {
+            q.exprs[i].kind = ExprKind::Lit(Val::Int(neg));
+            q.operands[k].node = ExprId { raw: i as u32 };
+            op_of[i] = k;
+        }
+    }
+    Ok(())
+}
+
+pub fn fold_neg_int(node: &ExprNode) -> Option<i64> {
+    if node.collate.is_none()
+        && !node.from_outer
+        && node.register_coll.is_none()
+        && node.affinity == Affinity::None
+        && let ExprKind::Lit(Val::Int(n)) = node.kind
+    {
+        return n.checked_neg();
+    }
+    None
+}
+
+pub fn resolve_operands_unfolded(q: &mut Query, values: &[OwnedVal]) -> Result<(), Error> {
     // The same large value can occur many times in a predicate. Keep
     // only one literal per slot, without a table for the common lone site.
     let mut offsets: Vec<u64> = Vec::new();
@@ -562,7 +605,7 @@ pub fn resolve_operands(q: &mut Query, values: &[OwnedVal]) -> Result<(), Error>
         };
         q.exprs[site.node.raw as usize].kind = ExprKind::Lit(v);
     }
-    if !q.bounds.is_empty() {
+    if !q.bounds.is_empty() && !limit_plan_has_random(&q.bounds[0]) {
         let bound = q.bounds[0].clone();
         apply_limit_plan(q, &bound, values)?;
     };
@@ -589,8 +632,13 @@ pub struct LimitPlan {
     pub swap: bool,
 }
 
-pub fn limit_eval_val(term: &LimitTerm, values: &[OwnedVal]) -> Result<LimitVal, Error> {
+pub fn limit_eval_val(
+    term: &LimitTerm,
+    values: &[OwnedVal],
+    sql: SqlState,
+) -> Result<LimitVal, Error> {
     let mut lq = empty_query();
+    lq.sql = sql;
     lq.exprs = term.exprs.clone();
     lq.args = term.args.clone();
     lq.lits = term.literals.clone();
@@ -613,8 +661,8 @@ pub fn limit_eval_val(term: &LimitTerm, values: &[OwnedVal]) -> Result<LimitVal,
     )
 }
 
-pub fn limit_value(term: &LimitTerm, values: &[OwnedVal]) -> Result<i64, Error> {
-    match limit_eval_val(term, values)? {
+pub fn limit_value(term: &LimitTerm, values: &[OwnedVal], sql: SqlState) -> Result<i64, Error> {
+    match limit_eval_val(term, values, sql)? {
         LimitVal::Int(i) => Ok(i),
         LimitVal::NonInt(at) | LimitVal::NegZero(at) => Err(Error::Sql(at)),
     }
@@ -660,7 +708,10 @@ pub fn child_query(env: &mut Scope<'_>, sql: &str, base: Option<u64>) -> Result<
                             base: None,
                         }),
                     )?;
-                    if !q.bounds.is_empty() && !q.has_untrusted {
+                    if !q.bounds.is_empty()
+                        && !q.has_untrusted
+                        && !limit_plan_has_random(&q.bounds[0])
+                    {
                         let bounds = std::mem::take(&mut q.bounds);
                         apply_limit_plan(&mut q, &bounds[0], &[])?;
                     }

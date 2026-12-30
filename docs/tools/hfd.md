@@ -12,6 +12,7 @@ written by hand. The walk is [heme-walk](heme-walk.md), `--tracked` reads the in
 - On macOS a search that needs metadata lists with `getattrlistbulk(2)`. On Linux the kernel's records are filtered and
   formatted in one pass over the chunk (`write_linux_dent_batch`).
 - Cheap tests come first: kind, extension, pattern, then metadata.
+- With `-L`, both walks check the opened directory's file identity against its ancestors and skip descent if the identity is unavailable.
 - `-j 1` is a depth-first walk (`serial.rs`). Otherwise work-stealing workers format into buffers of their own (`par_walk.rs`).
 - Patterns stay as cheap as they can: substring search, specialized globs, and a DFA.
 
@@ -20,6 +21,7 @@ written by hand. The walk is [heme-walk](heme-walk.md), `--tracked` reads the in
 - `--color` highlights the matched text and ignores `LS_COLORS`.
 - `-x` and `-X` run after the walk with an empty stdin. With several threads, `-L` makes the order of results differ from run
   to run, and so the order of the arguments of `-X`.
+- `--path-separator` also maps paths passed to `-x` and `-X`, after placeholder extraction. The parent's scoped SIGPIPE guard preserves the inherited disposition for children.
 - `--help`, `-h` and `--completions bash` all print the same page.
 - `-S1z` is a bare usage error, but `-S 1z` names the bad value.
 - `-j1 -C DIR -p PATTERN` matches against the caller's directory, not `DIR`. Without `-j1` it uses `DIR`.
@@ -37,6 +39,7 @@ written by hand. The walk is [heme-walk](heme-walk.md), `--tracked` reads the in
 | `serial.rs` | 25 | Borrows |
 | `par_walk.rs` | 9 | Borrows |
 | `main.rs` | 1 | Name of the port |
+| `tests/exec.rs` | 4 | Check the requested SIGPIPE handler and wrap the platform calls to query, set and restore it in `unsafe` |
 | `tests/output.rs` | 3 | Test: a directory that this crate has in the place of the sources of bfd |
 | `tests/tracked.rs` | 2 | Test: `git` runs without the settings of the user and the machine |
 | `tests/walk.rs` | 3 | Test: tells what failed; the test failed once and nobody knows why |
@@ -63,17 +66,21 @@ a `return`, `?`, `break` or `continue` leaves the part before the buffer is back
 
 | Upstream | Rust | Tests |
 | --- | --- | --- |
-| `exec_tests.blood` | `tests/exec.rs` | 5 |
-| `output_tests.blood` | `tests/output.rs` | 32 |
+| `exec_tests.blood` | `tests/exec.rs` | 9 |
+| `output_tests.blood` | `tests/output.rs` | 34 |
 | `owner_tests.blood` | `tests/owner.rs` | 5 |
 | `pattern_tests.blood` | `tests/pattern.rs` | 62 |
-| `tracked_tests.blood` | `tests/tracked.rs` | 17 |
-| `walk_tests.blood` | `tests/walk.rs` | 73 |
+| `tracked_tests.blood` | `tests/tracked.rs` | 18 |
+| `walk_tests.blood` | `tests/walk.rs` | 74 |
 
 One test needs a machine that is not overloaded: "-x runs results across -j workers instead of one at a time" allows 1.2 s for
 24 commands of 0.1 s.
 
-## Checks
+## Checks (v0.0.28)
+
+All 202 upstream tests translated. During the shared upgrade, an isolated macOS ARM64 build used the previous `heme-regex` and exposed `OsPath::from_owned_bytes` outside runtime tests. Targeted Clippy, the bconform suite and all 20 CLI tests passed there (CLI rerun with normal SIGINT disposition). Of 202 upstream tests, 201 passed. The unoptimized test build exceeded the 1.2 s limit above; the assertion is unchanged.
+
+## Checks (v0.0.25)
 
 - Upstream tests: 193 of 193 on macOS ARM64, Linux ARM64 and Linux x86-64. The tests beside them, which start the program, pass on all three
   too: `tests/cli.rs`, and the 89 cases of upstream's `bconform` suite in `tests/suite.rs`.
@@ -86,7 +93,7 @@ One test needs a machine that is not overloaded: "-x runs results across -j work
 - Every vector operation that hfd uses gave the same results as Blood on macOS ARM64.
 - Clippy without a warning on macOS ARM64 and Linux x86-64.
 
-## Performance
+## Performance (v0.0.25)
 
 Instructions against `bfd` in 135 cases on macOS ARM64, 17 of them with names and patterns that are not ASCII, with the release
 profile of this repository: none takes more than 1.10 times as many. Counts of a search vary by a third from run to run in both

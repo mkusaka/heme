@@ -713,8 +713,8 @@ InnerSkip::Pair { min_before, .. } | InnerSkip::Lit { min_before, .. } => min_be
 }
 }
 
-/// Back `floor` up over at most 3 UTF-8 continuation bytes so a bounded skip never splits a
-/// valid multi-byte scalar (which would decode as ill-formed UTF-8 and corrupt `\b`/`\B`).
+/// Back `floor` up to the start (at or after `from`) of an enclosing valid UTF-8 scalar when
+/// `floor` lands on its continuation byte. Leaves boundaries and stray ill-formed bytes untouched.
 #[inline]
 pub(crate) fn align_utf8_floor(d: &[u8], from: u64, floor: u64) -> u64 {
 assert!(from <= floor && floor <= d.len() as u64);
@@ -724,7 +724,11 @@ while p > from && p < d.len() as u64 && (d[p as usize] & 192) == 128 && steps < 
 p = p.wrapping_sub(1);
 steps = steps.wrapping_add(1);
 }
+if p < floor && match_utf8(d, p) > floor.wrapping_sub(p) {
 p
+} else {
+floor
+}
 }
 
 /// Safe match-start floor derived from `inner` hit `hit` when searching from `from`.
@@ -734,7 +738,7 @@ assert!(from <= hit && hit <= d.len() as u64);
 match inner {
 InnerSkip::None => from,
 InnerSkip::Byte { max_before, line_bound, before, use_before, .. } | InnerSkip::Pair { max_before, line_bound, before, use_before, .. } | InnerSkip::Lit { max_before, line_bound, before, use_before, .. } => {
-let cap: u64 = if !line_bound && hit > max_before && hit.wrapping_sub(max_before) > from {
+let cap: u64 = if hit > max_before && hit.wrapping_sub(max_before) > from {
 hit.wrapping_sub(max_before)
 } else {
 from
@@ -757,7 +761,12 @@ align_utf8_floor(d, from, cap)
 from
 }
 } else {
-rfind_nl_after(d, from, hit)
+let p: u64 = rfind_nl_after(d, cap, hit);
+if p == cap && cap > from {
+align_utf8_floor(d, from, cap)
+} else {
+p
+}
 }
 },
 }
@@ -797,11 +806,23 @@ earliest = p;
 (earliest, found)
 }
 
-/// Next `(floor, hit)` candidate window for `inner` (matching `prog.inner` when active) at or after
-/// `from`, or `(d.len(), d.len())`. With `prog.rev_inner`, rejected hits jump past `hit` so each
+#[inline]
+pub(crate) fn inner_scan_lim(hit: u64, min_b: u64, len: u64) -> u64 {
+if hit < min_b {
+0
+} else if hit - min_b < len {
+hit - min_b + 1
+} else {
+len
+}
+}
+
+/// Next `(floor, hit)` candidate window for `prog.inner` at or after `from`, or
+/// `(d.len(), d.len())`. With `prog.rev_inner`, rejected hits jump past `hit` so each
 /// byte is scanned backward at most once.
-pub(crate) fn inner_next_window(inner: InnerSkip, prog: &PikeProg, alpha: &Alphabet, d: &[u8], from: u64) -> (u64, u64) {
-assert!(from <= d.len() as u64);
+pub(crate) fn inner_next_window(prog: &PikeProg, alpha: &Alphabet, d: &[u8], from: u64) -> (u64, u64) {
+assert!(from <= d.len() as u64 && !matches!(prog.inner, InnerSkip::None));
+let inner: InnerSkip = prog.inner;
 if matches!(inner, InnerSkip::Lit { .. }) {
 if let Some(rd) = &prog.rev_inner {
 let mut cur: u64 = from;
@@ -826,13 +847,16 @@ inner_next_floor(inner, d, from)
 pub(crate) fn inner_blocks_before(inner: InnerSkip, b: u8) -> bool {
 match inner {
 InnerSkip::None => false,
-InnerSkip::Byte { before, use_before, .. } | InnerSkip::Pair { before, use_before, .. } | InnerSkip::Lit { before, use_before, .. } => use_before && !before.allows(b),
+InnerSkip::Byte { line_bound, before, use_before, .. } | InnerSkip::Pair { line_bound, before, use_before, .. } | InnerSkip::Lit { line_bound, before, use_before, .. } => {
+(use_before && !before.allows(b)) || (line_bound && b == 10)
+},
 }
 }
 
 /// Next `(floor, hit)` candidate window without a reverse-prefix DFA. When `before` excludes
-/// `d[hit]` and `hit - floor < min_before`, no match can start in `cur..=hit`, so advancing to
-/// `hit + 1` keeps total backward scanning linear.
+/// `d[hit]` (or `line_bound` excludes newline and `d[hit]` is newline) and
+/// `hit - floor < min_before`, no match can start in `cur..=hit`, so advancing to `hit + 1`
+/// keeps total backward scanning linear.
 pub(crate) fn inner_next_floor(inner: InnerSkip, d: &[u8], from: u64) -> (u64, u64) {
 assert!(from <= d.len() as u64);
 let min_b: u64 = inner_min_before(inner);
@@ -857,10 +881,11 @@ return (floor, hit);
 /// the SIMD rejection when the entire haystack lacks it.
 #[inline]
 pub(crate) fn inner_ready(inner: InnerSkip, d: &[u8], from: u64) -> bool {
+assert!(from <= d.len() as u64);
 match inner {
 InnerSkip::None => false,
-InnerSkip::Byte { line_bound, min_before, max_before, b, fold, .. } => {
-if !line_bound && (max_before <= PREFILTER_MAX_GAP || min_before == max_before) {
+InnerSkip::Byte { min_before, max_before, b, fold, .. } => {
+if max_before <= PREFILTER_MAX_GAP || min_before == max_before {
 return true;
 }
 let freq: u64 = entry_freq(b, fold);
@@ -872,8 +897,8 @@ return false;
 }
 freq <= 250 || pf_scan_byte(d, from, from + 128, b, fold) == from + 128
 },
-InnerSkip::Pair { line_bound, min_before, max_before, .. } => {
-(!line_bound && (max_before <= INNER_MAX_BEFORE || min_before == max_before)) || d.len() as u64 - from >= 128
+InnerSkip::Pair { min_before, max_before, .. } => {
+(max_before <= INNER_MAX_BEFORE || min_before == max_before) || d.len() as u64 - from >= 128
 },
 InnerSkip::Lit { max_before, .. } => max_before <= INNER_MAX_BEFORE || d.len() as u64 - from >= 32,
 }

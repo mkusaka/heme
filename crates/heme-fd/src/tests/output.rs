@@ -91,12 +91,12 @@ return true;
 false
 }
 
-pub fn bfd_raw_walk_files(opts: &heme_walk::RawOptions) -> Vec<Str> {
-let mut w: heme_walk::RawWalk = heme_walk::RawWalk::new(opts);
+pub fn bfd_raw_walk_files(opts: &heme_walk::Options) -> Vec<Str> {
+let mut w: heme_walk::Walk = heme_walk::Walk::new(opts.clone());
 let mut out: Vec<Str> = Vec::new();
-while let Some(e) = w.next() {
+while let Some(e) = w.next_raw() {
 if matches!(e.kind, FileKind::File) {
-out.push(rt::text::from_utf8_lossy(&e.rel));
+out.push(rt::text::from_utf8_lossy(e.rel.view_of()));
 }
 }
 out
@@ -107,7 +107,7 @@ pub fn filter_test_render(word: &Word, path: &str) -> Str {
 match word {
 Word::Plain(t) => rt::text::from_utf8_lossy(t),
 Word::Tokens(ts) => {
-let raw: Bytes = render(ts, path.as_bytes());
+let raw: Bytes = render(ts, path.as_bytes(), &None);
 rt::text::from_utf8_lossy(&raw)
 },
 }
@@ -203,6 +203,11 @@ rt::sys::stdio::Capture::clear_stdout();
 rt::sys::stdio::Capture::clear_stderr();
 }
 
+pub(crate) fn exec_words_clean(words: &Vec<Str>) -> u8 {
+cli_test_clear();
+exec_words(words)
+}
+
 /// One command line over the memory tapes: its exit code, stdout and stderr.
 pub fn cli_test_capture(words: &Vec<Str>) -> (u8, Bytes, Bytes) {
 cli_test_clear();
@@ -228,7 +233,7 @@ let mut words: Vec<Str> = vec![Str::lit("-0"), Str::lit("-t"), Str::lit("f")];
 words.push(Str::new());
 words.push(root.clone());
 let opts: Options = parse(&words)?;
-let pat: Pattern = Pattern::compile(&opts.pattern, opts.kind, opts.case, opts.reach)?;
+let pat: Pattern = Pattern::compile(&opts.pattern, opts.kind, opts.case, opts.reach, rt::path::host_flavor())?;
 let res: ParRunOutcome = serial_search_capture(&opts, &pat)?;
 assert!(res.found);
 assert!(!res.captured.is_empty());
@@ -239,7 +244,7 @@ let mut words: Vec<Str> = vec![Str::lit("-q"), Str::lit("-t"), Str::lit("f")];
 words.push(Str::new());
 words.push(root.clone());
 let quiet: Options = parse(&words)?;
-let qp: Pattern = Pattern::compile(&quiet.pattern, quiet.kind, quiet.case, quiet.reach)?;
+let qp: Pattern = Pattern::compile(&quiet.pattern, quiet.kind, quiet.case, quiet.reach, rt::path::host_flavor())?;
 let qres: ParRunOutcome = serial_search_capture(&quiet, &qp)?;
 assert!(qres.found && qres.count == 1 && qres.captured.is_empty());
 rt::sys::fs::remove_tree(&root)?;
@@ -503,22 +508,22 @@ assert_eq!(got_mixed.len() as u64, 2);
 assert!(has_raw_item(&got_mixed, &keep_path));
 assert!(has_raw_item(&got_mixed, &keep2_path));
 // (c) Global gitignore + ancestor `.gitignore` + `.git/info/exclude` + `GitIgnorePolicy.RepoOnly` vs `Always`
-//     verified end-to-end on `walk.RawWalk` with non-UTF-8 CLI root!
+//     verified end-to-end on `walk.Walk.next_raw` with non-UTF-8 CLI root!
 let gfile: Str = rt::path::join(&xdg, "git/ignore");
 match rt::sys::fs::write(&gfile, &bytes("*.glob\n")) { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
 let p_glob: Bytes = heme_walk::join_path_bytes(&bad_dir_path, b"drop.glob");
 assert!(raw_write_file(&p_glob, b"x"));
 match rt::sys::fs::write(&rt::path::join(&repo2, "drop2.glob"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
-let mut ro: heme_walk::RawOptions = heme_walk::RawOptions::new(&vec![rt::clone_vec(&bad_dir_path), bytes_from_slice(repo2.clone().as_bytes())]);
+let mut ro: heme_walk::Options = heme_walk::Options::new(vec![rt::OsPath::from_bytes(&bad_dir_path), rt::OsPath::from_str(&repo2)]);
 ro.gitignore = heme_walk::GitIgnorePolicy::RepoOnly;
 ro.global_ignore = Some(gfile.clone());
 ro.excludes = vec![heme_walk::Glob::parse("*.ex")];
-let mut rw: heme_walk::RawWalk = heme_walk::RawWalk::new(&ro);
+let mut rw: heme_walk::Walk = heme_walk::Walk::new(ro);
 let mut rfiles: Vec<Bytes> = Vec::new();
 loop {
-match rw.next() {
+match rw.next_raw() {
 Some(e) => if matches!(e.kind, FileKind::File) {
-rfiles.push(e.path);
+rfiles.push(e.path.into_bytes());
 },
 None => break,
 }
@@ -532,12 +537,12 @@ match rt::sys::fs::make_dir_all(&plain) { Ok(v) => v, Err(e) => break 'defer_47 
 match rt::sys::fs::write(&rt::path::join(&plain, ".gitignore"), &bytes("*.ign\n")) { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&plain, "a.ign"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&plain, "b.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
-let mut p_ro: heme_walk::RawOptions = heme_walk::RawOptions::from_strs(&vec![plain.clone()]);
+let mut p_ro: heme_walk::Options = heme_walk::Options::from_strs(&[plain.clone()]);
 p_ro.gitignore = heme_walk::GitIgnorePolicy::RepoOnly;
-let mut w_ro: heme_walk::RawWalk = heme_walk::RawWalk::new(&p_ro);
+let mut w_ro: heme_walk::Walk = heme_walk::Walk::new(p_ro);
 let mut n_ro: u64 = 0;
 loop {
-match w_ro.next() {
+match w_ro.next_raw() {
 Some(e) => if matches!(e.kind, FileKind::File) {
 n_ro += 1;
 },
@@ -545,12 +550,12 @@ None => break,
 }
 }
 assert_eq!(n_ro, 2);
-let mut p_alw: heme_walk::RawOptions = heme_walk::RawOptions::from_strs(&vec![plain.clone()]);
+let mut p_alw: heme_walk::Options = heme_walk::Options::from_strs(&[plain.clone()]);
 p_alw.gitignore = heme_walk::GitIgnorePolicy::Always;
-let mut w_alw: heme_walk::RawWalk = heme_walk::RawWalk::new(&p_alw);
+let mut w_alw: heme_walk::Walk = heme_walk::Walk::new(p_alw);
 let mut n_alw: u64 = 0;
 loop {
-match w_alw.next() {
+match w_alw.next_raw() {
 Some(e) => if matches!(e.kind, FileKind::File) {
 n_alw += 1;
 },
@@ -597,9 +602,9 @@ let mut start: u64 = 0;
 let mut chunks: u64 = 0;
 let mut total: u64 = 0;
 while start < view.len() as u64 {
-let last: u64 = batch_end_with(words, view, start, budget, BATCH_MAX_ARGS);
+let last: u64 = batch_end_with(words, view, start, budget, BATCH_MAX_ARGS, &None);
 assert!(last > start);
-let argv: Vec<Bytes> = argv_batch(words, view, start, last);
+let argv: Vec<Bytes> = argv_batch(words, view, start, last, &None);
 let mut bytes: u64 = 0;
 for j in 0..argv.len() as u64 {
 bytes += argv[j as usize].len() as u64 + 1;
@@ -620,8 +625,8 @@ let mut one: Bytes = Bytes::with_capacity(1);
 rt::push_bytes(&mut one, "p".as_bytes());
 short.push(one);
 }
-assert_eq!(batch_end_with(words, &short, 0, BATCH_BYTES_WINDOWS, BATCH_MAX_ARGS), BATCH_MAX_ARGS);
-assert_eq!(batch_end_with(words, &short, 0, BATCH_BYTES_POSIX, BATCH_MAX_ARGS), BATCH_MAX_ARGS);
+assert_eq!(batch_end_with(words, &short, 0, BATCH_BYTES_WINDOWS, BATCH_MAX_ARGS, &None), BATCH_MAX_ARGS);
+assert_eq!(batch_end_with(words, &short, 0, BATCH_BYTES_POSIX, BATCH_MAX_ARGS, &None), BATCH_MAX_ARGS);
 Ok(())
 });
 }
@@ -651,8 +656,7 @@ tail.push_str("n");
 for i in 0..600u64 {
 match rt::sys::fs::write(&rt::path::join(&root, &rt::text(&[&"f", &i, &"_", &tail])), &Vec::new()) { Ok(v) => v, Err(e) => break 'defer_60 Err(e.into()) };
 }
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+cli_test_clear();
 // No placeholder: the results are appended. `printf '%s\n' "$@"` writes one line per
 // positional argument, so the line count is the number of results that reached a child.
 assert_eq!(exec_words(&vec![Str::lit("-u"), Str::new(), root.clone(), Str::lit("-X"), Str::lit("sh"), Str::lit("-c"), Str::lit("printf '%s\\n' \"$@\""), Str::lit("_")]), 0);
@@ -783,6 +787,68 @@ Ok(())
 }
 
 #[test]
+fn descendants_of_a_dash_prefixed_folder_under_a_stripped_root_keep() {
+rt::testing::check(|| {
+assert!(SerialWalk::dir_rel(b"./-rf/", 0) == b"-rf");
+assert!(SerialWalk::dir_rel(b"./-rf/sub/", 0) == b"-rf/sub");
+assert!(SerialWalk::dir_rel(b"ok/", 0) == b"ok");
+assert!(SerialWalk::dir_rel(b"-rf/sub/", 4) == b"sub");
+{
+let _layer_87 = rt::sys::SystemFs::provide();
+let _layer_88 = rt::sys::SystemProcess::provide();
+let _layer_89 = rt::sys::env::Test::provide();
+let _layer_90 = rt::sys::stdio::Capture::provide();
+let _layer_91 = rt::sys::clock::Live::provide();
+
+let root: Str = {
+let _layer_84 = rt::sys::SystemEnv::provide();
+
+fresh("bfd_dash_subdir")?
+};
+let end_85__ = 'defer_85: {
+match trk_write(&root, "-n", "") { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) };
+match trk_write(&root, "-rf/a", "") { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) };
+match trk_write(&root, "-rf/skip", "") { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) };
+match trk_write(&root, "-rf/sub/b", "") { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) };
+match trk_write(&root, "ok/-x", "") { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) };
+match trk_write(&root, ".fdignore", "/-rf/skip\n") { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) };
+let s: Str = if matches!(rt::path::host_flavor(), PathFlavor::Windows) {
+Str::lit("\\")
+} else {
+Str::lit("/")
+};
+let want: Vec<Str> = vec![Str::lit("./-n"), rt::text(&[&"./-rf", &s]), rt::text(&[&"./-rf", &s, &"a"]), rt::text(&[&"./-rf", &s, &"sub", &s]), rt::text(&[&"./-rf", &s, &"sub", &s, &"b"]), rt::text(&[&"ok", &s]), rt::text(&[&"ok", &s, &"-x"])];
+let want_all: Vec<Str> = vec![Str::lit("./-n"), rt::text(&[&"./-rf", &s]), rt::text(&[&"./-rf", &s, &"a"]), rt::text(&[&"./-rf", &s, &"skip"]), rt::text(&[&"./-rf", &s, &"sub", &s]), rt::text(&[&"./-rf", &s, &"sub", &s, &"b"]), rt::text(&[&"ok", &s]), rt::text(&[&"ok", &s, &"-x"])];
+let want_explicit: Vec<Str> = vec![rt::text(&[&"-rf", &s, &"a"]), rt::text(&[&"-rf", &s, &"skip"]), rt::text(&[&"-rf", &s, &"sub", &s]), rt::text(&[&"-rf", &s, &"sub", &s, &"b"])];
+for &j in ["1", "2"].iter() {
+let (rc, out, _) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("-c"), Str::lit("never"), Str::lit("-j"), rt::owned(&j), Str::new()]);
+assert!(rc == 0 && same(&trk_lines(&(match bytes_to_str(&out) { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) })), &want));
+let (rci, outi, _) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-j"), rt::owned(&j), Str::new()]);
+assert!(rci == 0 && same(&trk_lines(&(match bytes_to_str(&outi) { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) })), &want_all));
+let (rce, oute, _) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-j"), rt::owned(&j), Str::lit("--"), Str::new(), Str::lit("-rf")]);
+assert!(rce == 0 && same(&trk_lines(&(match bytes_to_str(&oute) { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) })), &want_explicit));
+let (rcp, outp, _) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("-I"), Str::lit("-j"), rt::owned(&j), Str::lit("-p"), Str::lit("-c"), Str::lit("always"), Str::lit("--"), Str::lit("-rf/a")]);
+assert!(rcp == 0 && (match bytes_to_str(&outp) { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }) == rt::text(&[&"./\x1b[1;32m-rf", &s, &"a\x1b[0m\n"]));
+let (rcs, outs, _) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-j"), rt::owned(&j), Str::lit("--path-separator"), Str::lit("|"), Str::lit("^b$")]);
+assert!(rcs == 0 && (match bytes_to_str(&outs) { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }) == ".|-rf|sub|b\n");
+let (rcf, outf, _) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-j"), rt::owned(&j), Str::lit("--format"), Str::lit("{}|{.}"), Str::lit("^a$")]);
+assert!(rcf == 0 && (match bytes_to_str(&outf) { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }) == rt::text(&[&"./-rf", &s, &"a|-rf", &s, &"a\n"]));
+let (rch, outh, _) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("-I"), Str::lit("-c"), Str::lit("never"), Str::lit("-j"), rt::owned(&j), Str::lit("--hyperlink=always"), Str::lit("^a$")]);
+assert!(rch == 0 && (match bytes_to_str(&outh) { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }).contains(&*rt::text(&[&"/-rf/a\x1b\\./-rf", &s, &"a\x1b]8;;\x1b\\"])));
+let (rc0, out0, _) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("-I"), Str::lit("-j"), rt::owned(&j), Str::lit("-0"), Str::lit("^a$")]);
+assert!(rc0 == 0 && (match bytes_to_str(&out0) { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }) == rt::text(&[&"./-rf", &s, &"a\0"]));
+let (rc0s, out0s, _) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("-I"), Str::lit("-j"), rt::owned(&j), Str::lit("-0"), Str::lit("--strip-cwd-prefix=always"), Str::lit("^a$")]);
+assert!(rc0s == 0 && (match bytes_to_str(&out0s) { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }) == rt::text(&[&"./-rf", &s, &"a\0"]));
+}
+Ok(())
+};
+let _ = rt::sys::fs::remove_tree(&root);
+end_85__
+}
+});
+}
+
+#[test]
 fn command_words_read_fd_s_placeholders_escapes_and_the_batch_shape() {
 rt::testing::check(|| {
 let base: Str = filter_test_render(&parse_word("{/}"), "./a.tar.gz");
@@ -828,57 +894,57 @@ Ok(())
 fn x_runs_once_per_result_and_x_once_for_all_with_fd_s_path_forms_and_exit_codes() {
 rt::testing::check(|| {
 {
-let _layer_86 = rt::sys::SystemFs::provide();
-let _layer_87 = rt::sys::env::Test::provide();
-let _layer_88 = rt::sys::stdio::Capture::provide();
-let _layer_89 = rt::sys::clock::Live::provide();
-let _layer_90 = rt::sys::SystemProcess::provide();
+let _layer_94 = rt::sys::SystemFs::provide();
+let _layer_95 = rt::sys::env::Test::provide();
+let _layer_96 = rt::sys::stdio::Capture::provide();
+let _layer_97 = rt::sys::clock::Live::provide();
+let _layer_98 = rt::sys::SystemProcess::provide();
 
 let root: Str = {
-let _layer_84 = rt::sys::SystemEnv::provide();
+let _layer_92 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_w2_exec")?
 };
-let end_85__ = 'defer_85: {
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, "sub")) { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "a.tar.gz"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "noext"), &bytes("y")) { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) };
+let end_93__ = 'defer_93: {
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, "sub")) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "a.tar.gz"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "noext"), &bytes("y")) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
 let a: Str = rt::path::join(&root, "a.tar.gz");
 let n: Str = rt::path::join(&root, "noext");
 let s: Str = rt::path::join(&root, "sub");
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::new(), root.clone(), Str::lit("-x"), Str::lit("echo"), Str::lit("{/}")]), 0);
-assert!(same(&(match filter_test_stdout_lines() { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }), &vec![Str::lit("a.tar.gz"), Str::lit("noext"), Str::lit("sub")]));
+assert!(same(&(match filter_test_stdout_lines() { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) }), &vec![Str::lit("a.tar.gz"), Str::lit("noext"), Str::lit("sub")]));
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::new(), root.clone(), Str::lit("-x"), Str::lit("echo"), Str::lit("{}")]), 0);
-assert!(same(&(match filter_test_stdout_lines() { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }), &vec![a.clone(), n.clone(), s.clone()]));
+assert!(same(&(match filter_test_stdout_lines() { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) }), &vec![a.clone(), n.clone(), s.clone()]));
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::new(), root.clone(), Str::lit("-x"), Str::lit("echo"), Str::lit("pre{}post")]), 0);
-assert!(same(&(match filter_test_stdout_lines() { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }), &vec![rt::str_concat("pre", &rt::str_concat(&a.clone(), "post")), rt::str_concat("pre", &rt::str_concat(&n.clone(), "post")), rt::str_concat("pre", &rt::str_concat(&s.clone(), "post"))]));
+assert!(same(&(match filter_test_stdout_lines() { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) }), &vec![rt::str_concat("pre", &rt::str_concat(&a.clone(), "post")), rt::str_concat("pre", &rt::str_concat(&n.clone(), "post")), rt::str_concat("pre", &rt::str_concat(&s.clone(), "post"))]));
 // A directory reaches the command without its printed trailing slash.
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("-t"), Str::lit("d"), Str::new(), root.clone(), Str::lit("-x"), Str::lit("echo"), Str::lit("{}")]), 0);
-assert!(same(&(match filter_test_stdout_lines() { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }), &vec![s.clone()]));
+assert!(same(&(match filter_test_stdout_lines() { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) }), &vec![s.clone()]));
 // `-X` runs one child with every path in the placeholder's word.
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::new(), root.clone(), Str::lit("-X"), Str::lit("echo"), Str::lit("{}")]), 0);
-assert!(same(&(match filter_test_batch_words() { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }), &vec![a.clone(), n.clone(), s.clone()]));
+assert!(same(&(match filter_test_batch_words() { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) }), &vec![a.clone(), n.clone(), s.clone()]));
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::new(), root.clone(), Str::lit("-X"), Str::lit("echo"), Str::lit("pre"), Str::lit("{}"), Str::lit("post")]), 0);
-assert!(same(&(match filter_test_batch_words() { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }), &vec![a.clone(), n.clone(), s.clone(), Str::lit("post"), Str::lit("pre")]));
+assert!(same(&(match filter_test_batch_words() { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) }), &vec![a.clone(), n.clone(), s.clone(), Str::lit("post"), Str::lit("pre")]));
 // Any failing child, or a missing program, ends the search with `1`.
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::new(), root.clone(), Str::lit("-x"), Str::lit("false")]), 1);
 assert_eq!(exec_words(&vec![Str::new(), root.clone(), Str::lit("-X"), Str::lit("false")]), 1);
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::new(), root.clone(), Str::lit("-x"), Str::lit("bfd-no-such-program")]), 1);
-assert!(!(match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_85 Err(e.into()) }).is_empty());
+assert!(!(match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) }).is_empty());
 // Nothing matched: no child runs and the search still exits 0.
 assert_eq!(exec_words(&vec![Str::lit("zzz"), root.clone(), Str::lit("-x"), Str::lit("false")]), 0);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_85__
+end_93__
 }
 });
 }
@@ -916,26 +982,26 @@ Ok(())
 fn repeated_x_runs_every_command_and_a_dangling_x_is_a_usage_error() {
 rt::testing::check(|| {
 {
-let _layer_95 = rt::sys::SystemFs::provide();
-let _layer_96 = rt::sys::env::Test::provide();
-let _layer_97 = rt::sys::stdio::Capture::provide();
-let _layer_98 = rt::sys::clock::Live::provide();
-let _layer_99 = rt::sys::SystemProcess::provide();
+let _layer_103 = rt::sys::SystemFs::provide();
+let _layer_104 = rt::sys::env::Test::provide();
+let _layer_105 = rt::sys::stdio::Capture::provide();
+let _layer_106 = rt::sys::clock::Live::provide();
+let _layer_107 = rt::sys::SystemProcess::provide();
 
 let root: Str = {
-let _layer_91 = rt::sys::SystemEnv::provide();
+let _layer_99 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_w2_exec_many")?
 };
-let end_92__ = 'defer_92: {
-match rt::sys::fs::write(&rt::path::join(&root, "one"), &bytes("1")) { Ok(v) => v, Err(e) => break 'defer_92 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "two"), &bytes("2")) { Ok(v) => v, Err(e) => break 'defer_92 Err(e.into()) };
+let end_100__ = 'defer_100: {
+match rt::sys::fs::write(&rt::path::join(&root, "one"), &bytes("1")) { Ok(v) => v, Err(e) => break 'defer_100 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "two"), &bytes("2")) { Ok(v) => v, Err(e) => break 'defer_100 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::new(), root.clone(), Str::lit("-x"), Str::lit("echo"), Str::lit("first"), Str::lit("{/}"), Str::lit(";"), Str::lit("-x"), Str::lit("echo"), Str::lit("second"), Str::lit("{/}")]), 0);
 // `fd 10.5.2` runs stacked `-x` commands one after another for each result and buffers that
 // result's output together: first-then-second for one result, then first-then-second for
 // the next. Sorted lines alone would hide that interleaving.
-let text: Str = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_92 Err(e.into()) };
+let text: Str = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_100 Err(e.into()) };
 let raw: Vec<Str> = rt::text::split(&text, "\n");
 let mut lines: Vec<Str> = Vec::new();
 for i in 0..raw.len() as u64 {
@@ -950,13 +1016,13 @@ let b: Str = lines[(i * 2 + 1) as usize].clone();
 assert!(a.starts_with("first ") && b.starts_with("second "));
 assert!(&a[6..a.len()] == &b[7..b.len()]);
 }
-assert!(same(&(match filter_test_stdout_lines() { Ok(v) => v, Err(e) => break 'defer_92 Err(e.into()) }), &vec![Str::lit("first one"), Str::lit("first two"), Str::lit("second one"), Str::lit("second two")]));
+assert!(same(&(match filter_test_stdout_lines() { Ok(v) => v, Err(e) => break 'defer_100 Err(e.into()) }), &vec![Str::lit("first one"), Str::lit("first two"), Str::lit("second one"), Str::lit("second two")]));
 // A run with no word at all is refused before anything is searched.
 assert!(complains(&vec![Str::lit("-x"), Str::lit("echo"), Str::lit("a"), Str::lit(";"), Str::lit("-x")]));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_92__
+end_100__
 }
 });
 }
@@ -968,11 +1034,11 @@ rt::testing::check(|| {
 // is visible in the record, so both engines must map the same span onto the same bytes.
 let root: Str = Str::lit("src/tests");
 {
-let _layer_100 = rt::sys::SystemFs::provide();
-let _layer_101 = rt::sys::SystemProcess::provide();
-let _layer_102 = rt::sys::env::Test::provide();
-let _layer_103 = rt::sys::stdio::Capture::provide();
-let _layer_104 = rt::sys::clock::Live::provide();
+let _layer_108 = rt::sys::SystemFs::provide();
+let _layer_109 = rt::sys::SystemProcess::provide();
+let _layer_110 = rt::sys::env::Test::provide();
+let _layer_111 = rt::sys::stdio::Capture::provide();
+let _layer_112 = rt::sys::clock::Live::provide();
 
 let (rc1, out1, err1) = probe_run(&vec![Str::lit("-j"), Str::lit("1"), Str::lit("-d"), Str::lit("1"), Str::lit("-p"), Str::lit("-F"), root.clone(), root.clone()])?;
 let (rc4, out4, err4) = probe_run(&vec![Str::lit("-j"), Str::lit("4"), Str::lit("-d"), Str::lit("1"), Str::lit("-p"), Str::lit("-F"), root.clone(), root.clone()])?;
@@ -1003,33 +1069,29 @@ Ok(())
 fn x_and_x_hand_a_raw_non_utf_8_path_to_the_child_instead_of_refusing() {
 rt::testing::check(|| {
 {
-let _layer_108 = rt::sys::SystemFs::provide();
-let _layer_109 = rt::sys::SystemProcess::provide();
-let _layer_110 = rt::sys::env::Test::provide();
-let _layer_111 = rt::sys::stdio::Capture::provide();
-let _layer_112 = rt::sys::clock::Live::provide();
+let _layer_116 = rt::sys::SystemFs::provide();
+let _layer_117 = rt::sys::SystemProcess::provide();
+let _layer_118 = rt::sys::env::Test::provide();
+let _layer_119 = rt::sys::stdio::Capture::provide();
+let _layer_120 = rt::sys::clock::Live::provide();
 
 let root: Str = {
-let _layer_105 = rt::sys::SystemEnv::provide();
+let _layer_113 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_v012_execraw")?
 };
-let end_106__ = 'defer_106: {
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "a.log"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_106 Err(e.into()) };
+let end_114__ = 'defer_114: {
+match rt::sys::fs::write(&rt::path::join(&root.clone(), "a.log"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_114 Err(e.into()) };
 let raw: Bytes = mk_raw_path(&root, "", 0xff, ".log");
 if raw_write_file(&raw, b"") {
 {
 // One child per result, then one child for the whole batch: both pass the path's own
 // bytes, so echo writes two records and the raw 0xff byte survives the round trip.
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-e"), Str::lit("log"), Str::lit("-x"), Str::lit("echo"), Str::lit(";"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-e"), Str::lit("log"), Str::lit("-x"), Str::lit("echo"), Str::lit(";"), Str::new(), root.clone()]), 0);
 let one: Bytes = tape_out();
 assert_eq!(line_count_in(&one), 2);
 assert_eq!(count_byte_in(&one, 0xff), 1);
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-e"), Str::lit("log"), Str::lit("-X"), Str::lit("echo"), Str::lit(";"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-e"), Str::lit("log"), Str::lit("-X"), Str::lit("echo"), Str::lit(";"), Str::new(), root.clone()]), 0);
 let batch: Bytes = tape_out();
 assert_eq!(line_count_in(&batch), 1);
 assert!(holds_bytes(&batch, b"a.log"));
@@ -1040,7 +1102,7 @@ let _ = raw_unlink_test(&raw);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
-end_106__
+end_114__
 }
 });
 }
@@ -1049,65 +1111,27 @@ end_106__
 fn x_runs_results_across_j_workers_instead_of_one_at_a_time() {
 rt::testing::check(|| {
 {
-let _layer_116 = rt::sys::SystemFs::provide();
-let _layer_117 = rt::sys::SystemProcess::provide();
-let _layer_118 = rt::sys::clock::Live::provide();
-let _layer_119 = rt::sys::env::Test::provide();
-let _layer_120 = rt::sys::stdio::Capture::provide();
-
-let root: Str = {
-let _layer_113 = rt::sys::SystemEnv::provide();
-
-fresh("b2_bfd_v012_parx")?
-};
-let end_114__ = 'defer_114: {
-// 24 children of 100 ms each: 2.4 s one at a time, ~0.3 s across 8 workers.
-for i in 0..24u64 {
-match rt::sys::fs::write(&rt::path::join(&root, &rt::text(&[&"f", &i, &".zz"])), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_114 Err(e.into()) };
-}
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-let before: i64 = rt::time::wall_ns();
-assert_eq!(exec_words(&vec![Str::lit("-e"), Str::lit("zz"), Str::lit("-j"), Str::lit("8"), Str::lit("-x"), Str::lit("sh"), Str::lit("-c"), Str::lit("sleep 0.1"), Str::lit(";"), Str::new(), root.clone()]), 0);
-let took_ms: i64 = (rt::time::wall_ns() - before) / 1_000_000;
-assert!(took_ms < 1200);
-Ok(())
-};
-let _ = rt::sys::fs::remove_tree(&root.clone());
-end_114__
-}
-});
-}
-
-#[test]
-fn l_lists_details_through_ls_and_refuses_to_run_beside_x() {
-rt::testing::check(|| {
-{
-let _layer_123 = rt::sys::SystemFs::provide();
-let _layer_124 = rt::sys::SystemProcess::provide();
-let _layer_125 = rt::sys::env::Test::provide();
-let _layer_126 = rt::sys::stdio::Capture::provide();
-let _layer_127 = rt::sys::clock::Live::provide();
+let _layer_124 = rt::sys::SystemFs::provide();
+let _layer_125 = rt::sys::SystemProcess::provide();
+let _layer_126 = rt::sys::clock::Live::provide();
+let _layer_127 = rt::sys::env::Test::provide();
+let _layer_128 = rt::sys::stdio::Capture::provide();
 
 let root: Str = {
 let _layer_121 = rt::sys::SystemEnv::provide();
 
-fresh("b2_bfd_v012_details")?
+fresh("b2_bfd_v012_parx")?
 };
 let end_122__ = 'defer_122: {
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "one.txt"), &bytes("xy")) { Ok(v) => v, Err(e) => break 'defer_122 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-l"), Str::new(), root.clone()]), 0);
-let out: Bytes = tape_out();
-assert!(holds_bytes(&out, b"one.txt"));
-assert!(holds_bytes(&out, b"-rw"));
-// A command cannot share the listing, exactly as fd refuses --list-details with --exec.
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-l"), Str::lit("-x"), Str::lit("echo"), Str::lit(";"), Str::new(), root.clone()]), 2);
-let err: Bytes = tape_err();
-assert!(holds_bytes(&err, b"list-details"));
+// 24 children of 100 ms each: 2.4 s one at a time, ~0.3 s across 8 workers.
+for i in 0..24u64 {
+match rt::sys::fs::write(&rt::path::join(&root, &rt::text(&[&"f", &i, &".zz"])), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_122 Err(e.into()) };
+}
+cli_test_clear();
+let before: i64 = rt::time::wall_ns();
+assert_eq!(exec_words(&vec![Str::lit("-e"), Str::lit("zz"), Str::lit("-j"), Str::lit("8"), Str::lit("-x"), Str::lit("sh"), Str::lit("-c"), Str::lit("sleep 0.1"), Str::lit(";"), Str::new(), root.clone()]), 0);
+let took_ms: i64 = (rt::time::wall_ns() - before) / 1_000_000;
+assert!(took_ms < 1200);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
@@ -1117,30 +1141,62 @@ end_122__
 }
 
 #[test]
+fn l_lists_details_through_ls_and_refuses_to_run_beside_x() {
+rt::testing::check(|| {
+{
+let _layer_131 = rt::sys::SystemFs::provide();
+let _layer_132 = rt::sys::SystemProcess::provide();
+let _layer_133 = rt::sys::env::Test::provide();
+let _layer_134 = rt::sys::stdio::Capture::provide();
+let _layer_135 = rt::sys::clock::Live::provide();
+
+let root: Str = {
+let _layer_129 = rt::sys::SystemEnv::provide();
+
+fresh("b2_bfd_v012_details")?
+};
+let end_130__ = 'defer_130: {
+match rt::sys::fs::write(&rt::path::join(&root.clone(), "one.txt"), &bytes("xy")) { Ok(v) => v, Err(e) => break 'defer_130 Err(e.into()) };
+assert_eq!(exec_words_clean(&vec![Str::lit("-l"), Str::new(), root.clone()]), 0);
+let out: Bytes = tape_out();
+assert!(holds_bytes(&out, b"one.txt"));
+assert!(holds_bytes(&out, b"-rw"));
+// A command cannot share the listing, exactly as fd refuses --list-details with --exec.
+assert_eq!(exec_words_clean(&vec![Str::lit("-l"), Str::lit("-x"), Str::lit("echo"), Str::lit(";"), Str::new(), root.clone()]), 2);
+let err: Bytes = tape_err();
+assert!(holds_bytes(&err, b"list-details"));
+Ok(())
+};
+let _ = rt::sys::fs::remove_tree(&root.clone());
+end_130__
+}
+});
+}
+
+#[test]
 fn l_lists_a_directory_once_instead_of_expanding_it_and_survives_an_unreadable_one() {
 rt::testing::check(|| {
 {
-let _layer_130 = rt::sys::SystemFs::provide();
-let _layer_131 = rt::sys::SystemProcess::provide();
-let _layer_132 = rt::sys::env::Test::provide();
-let _layer_133 = rt::sys::stdio::Capture::provide();
-let _layer_134 = rt::sys::clock::Live::provide();
+let _layer_138 = rt::sys::SystemFs::provide();
+let _layer_139 = rt::sys::SystemProcess::provide();
+let _layer_140 = rt::sys::env::Test::provide();
+let _layer_141 = rt::sys::stdio::Capture::provide();
+let _layer_142 = rt::sys::clock::Live::provide();
 
 let root: Str = {
-let _layer_128 = rt::sys::SystemEnv::provide();
+let _layer_136 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_v012_details_tree")?
 };
 let sub: Str = rt::path::join(&root.clone(), "sub");
 let locked: Str = rt::path::join(&root.clone(), "locked");
-let end_129__ = 'defer_129: {
-match rt::sys::fs::make_dir_all(&sub.clone()) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&locked.clone()) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&sub.clone(), "kid.txt"), &bytes("xy")) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "top.txt"), &bytes("z")) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) };
+let end_137__ = 'defer_137: {
+match rt::sys::fs::make_dir_all(&sub.clone()) { Ok(v) => v, Err(e) => break 'defer_137 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&locked.clone()) { Ok(v) => v, Err(e) => break 'defer_137 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&sub.clone(), "kid.txt"), &bytes("xy")) { Ok(v) => v, Err(e) => break 'defer_137 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root.clone(), "top.txt"), &bytes("z")) { Ok(v) => v, Err(e) => break 'defer_137 Err(e.into()) };
 assert!(run_chmod_bfd("000", &locked.clone()));
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+cli_test_clear();
 // `fd`'s -l is a batch `ls -l -h -d`: four matched entries, four rows. Without -d, `ls`
 // opened sub/ and locked/, so the directory rows vanished, sub/kid.txt printed twice,
 // `total N` headers leaked, and the unreadable directory made the run exit 1.
@@ -1157,7 +1213,7 @@ Ok(())
 let _ = run_chmod_bfd("755", &locked.clone());
 let _ = rt::sys::fs::remove_tree(&root.clone());
 }
-end_129__
+end_137__
 }
 });
 }
@@ -1166,22 +1222,21 @@ end_129__
 fn t_0_with_x_is_accepted_and_leaves_the_child_s_argv_alone_as_fd_does() {
 rt::testing::check(|| {
 {
-let _layer_137 = rt::sys::SystemFs::provide();
-let _layer_138 = rt::sys::SystemProcess::provide();
-let _layer_139 = rt::sys::env::Test::provide();
-let _layer_140 = rt::sys::stdio::Capture::provide();
-let _layer_141 = rt::sys::clock::Live::provide();
+let _layer_145 = rt::sys::SystemFs::provide();
+let _layer_146 = rt::sys::SystemProcess::provide();
+let _layer_147 = rt::sys::env::Test::provide();
+let _layer_148 = rt::sys::stdio::Capture::provide();
+let _layer_149 = rt::sys::clock::Live::provide();
 
 let root: Str = {
-let _layer_135 = rt::sys::SystemEnv::provide();
+let _layer_143 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_v012_print0_exec")?
 };
-let end_136__ = 'defer_136: {
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "one"), &bytes("1")) { Ok(v) => v, Err(e) => break 'defer_136 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "two"), &bytes("2")) { Ok(v) => v, Err(e) => break 'defer_136 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+let end_144__ = 'defer_144: {
+match rt::sys::fs::write(&rt::path::join(&root.clone(), "one"), &bytes("1")) { Ok(v) => v, Err(e) => break 'defer_144 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root.clone(), "two"), &bytes("2")) { Ok(v) => v, Err(e) => break 'defer_144 Err(e.into()) };
+cli_test_clear();
 // `fd 10.5.2` takes -0 beside -x and ignores it: the child still receives one plain path,
 // and no NUL reaches either its argv or the forwarded output.
 assert_eq!(exec_words(&vec![Str::lit("-0"), Str::lit("-x"), Str::lit("echo"), Str::lit("{/}"), Str::lit(";"), Str::new(), root.clone()]), 0);
@@ -1193,7 +1248,7 @@ assert!(holds_bytes(&out, b"two"));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
-end_136__
+end_144__
 }
 });
 }
@@ -1202,26 +1257,25 @@ end_136__
 fn x_hands_a_raw_leaf_to_the_child_and_traps_nothing() {
 rt::testing::check(|| {
 {
-let _layer_145 = rt::sys::SystemFs::provide();
-let _layer_146 = rt::sys::SystemProcess::provide();
-let _layer_147 = rt::sys::env::Test::provide();
-let _layer_148 = rt::sys::stdio::Capture::provide();
-let _layer_149 = rt::sys::clock::Live::provide();
+let _layer_153 = rt::sys::SystemFs::provide();
+let _layer_154 = rt::sys::SystemProcess::provide();
+let _layer_155 = rt::sys::env::Test::provide();
+let _layer_156 = rt::sys::stdio::Capture::provide();
+let _layer_157 = rt::sys::clock::Live::provide();
 
 let root: Str = {
-let _layer_142 = rt::sys::SystemEnv::provide();
+let _layer_150 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_v012_rawleaf")?
 };
-let end_143__ = 'defer_143: {
+let end_151__ = 'defer_151: {
 let sub: Str = rt::path::join(&root.clone(), "dir");
-match rt::sys::fs::make_dir_all(&sub.clone()) { Ok(v) => v, Err(e) => break 'defer_143 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&sub.clone(), "ok.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_143 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&sub.clone()) { Ok(v) => v, Err(e) => break 'defer_151 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&sub.clone(), "ok.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_151 Err(e.into()) };
 let raw: Bytes = mk_raw_path(&sub, "", 0xff, "");
 if raw_write_file(&raw, b"") {
 {
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+cli_test_clear();
 // The leaf placeholder is the path's own bytes, so the child echoes 0xff as itself;
 // no UTF-8 decode stands between the dirent and the child, and nothing traps.
 assert_eq!(exec_words(&vec![Str::lit("-j"), Str::lit("1"), Str::lit("-x"), Str::lit("echo"), Str::lit("{/}"), Str::lit(";"), Str::new(), root.clone()]), 0);
@@ -1236,7 +1290,7 @@ let _ = raw_unlink_test(&raw);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
-end_143__
+end_151__
 }
 });
 }
@@ -1245,24 +1299,22 @@ end_143__
 fn x_reports_a_command_that_cannot_start_and_the_run_exits_1() {
 rt::testing::check(|| {
 {
-let _layer_152 = rt::sys::SystemFs::provide();
-let _layer_153 = rt::sys::SystemProcess::provide();
-let _layer_154 = rt::sys::env::Test::provide();
-let _layer_155 = rt::sys::stdio::Capture::provide();
-let _layer_156 = rt::sys::clock::Live::provide();
+let _layer_160 = rt::sys::SystemFs::provide();
+let _layer_161 = rt::sys::SystemProcess::provide();
+let _layer_162 = rt::sys::env::Test::provide();
+let _layer_163 = rt::sys::stdio::Capture::provide();
+let _layer_164 = rt::sys::clock::Live::provide();
 
 let root: Str = {
-let _layer_150 = rt::sys::SystemEnv::provide();
+let _layer_158 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_v012_spawnfail")?
 };
-let end_151__ = 'defer_151: {
+let end_159__ = 'defer_159: {
 // A plain file is no program: the path as a command cannot start, so the run says so and
 // exits 1 instead of trapping or exiting 0.
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "plain.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_151 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-j"), Str::lit("1"), Str::lit("-x"), Str::lit("{}"), Str::lit(";"), Str::new(), root.clone()]), 1);
+match rt::sys::fs::write(&rt::path::join(&root.clone(), "plain.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_159 Err(e.into()) };
+assert_eq!(exec_words_clean(&vec![Str::lit("-j"), Str::lit("1"), Str::lit("-x"), Str::lit("{}"), Str::lit(";"), Str::new(), root.clone()]), 1);
 let err: Bytes = tape_err();
 assert!(holds_bytes(&err, b"could not run"));
 assert!(holds_bytes(&err, b"plain.txt"));
@@ -1271,7 +1323,7 @@ assert_eq!((&silent).len() as u64, 0);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
-end_151__
+end_159__
 }
 });
 }
@@ -1295,7 +1347,7 @@ rt::push_byte(&mut raw_tpl, 0xfe);
 match parse_word_bytes(&raw_tpl) {
 Word::Plain(_) => { assert!(false); },
 Word::Tokens(ts) => {
-let rendered: Bytes = render(&ts, b"a.txt");
+let rendered: Bytes = render(&ts, b"a.txt", &None);
 let mut want: Bytes = Bytes::new();
 rt::push_bytes(&mut want, b"pre");
 rt::push_byte(&mut want, 0xff);
@@ -1307,33 +1359,31 @@ assert!(&rendered == &want);
 match parse_word("café{}🔥") {
 Word::Plain(_) => { assert!(false); },
 Word::Tokens(ts) => {
-let rendered: Bytes = render(&ts, b"a.txt");
+let rendered: Bytes = render(&ts, b"a.txt", &None);
 assert!(&rendered == "caféa.txt🔥".as_bytes());
 },
 }
 {
-let _layer_159 = rt::sys::SystemFs::provide();
-let _layer_160 = rt::sys::SystemProcess::provide();
-let _layer_161 = rt::sys::env::Test::provide();
-let _layer_162 = rt::sys::stdio::Capture::provide();
-let _layer_163 = rt::sys::clock::Live::provide();
+let _layer_167 = rt::sys::SystemFs::provide();
+let _layer_168 = rt::sys::SystemProcess::provide();
+let _layer_169 = rt::sys::env::Test::provide();
+let _layer_170 = rt::sys::stdio::Capture::provide();
+let _layer_171 = rt::sys::clock::Live::provide();
 
 let root: Str = {
-let _layer_157 = rt::sys::SystemEnv::provide();
+let _layer_165 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_v012_exec_raw_word")?
 };
-let end_158__ = 'defer_158: {
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "a.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_158 Err(e.into()) };
+let end_166__ = 'defer_166: {
+match rt::sys::fs::write(&rt::path::join(&root.clone(), "a.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_166 Err(e.into()) };
 let mut raw_arg: Bytes = Bytes::new();
 rt::push_byte(&mut raw_arg, 0xff);
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+cli_test_clear();
 assert_eq!(exec_raw_words(&vec![bytes_from_slice(b"-x"), bytes_from_slice(b"echo"), rt::clone_vec(&raw_arg), bytes_from_slice(b";"), bytes_from_slice(b""), bytes_from_slice(root.clone().as_bytes())]), 0);
 let out_x: Bytes = tape_out();
 assert_eq!(count_byte_in(&out_x, 0xff), 1);
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+cli_test_clear();
 assert_eq!(exec_raw_words(&vec![bytes_from_slice(b"-X"), bytes_from_slice(b"echo"), rt::clone_vec(&raw_arg), bytes_from_slice(b";"), bytes_from_slice(b""), bytes_from_slice(root.clone().as_bytes())]), 0);
 let out_xb: Bytes = tape_out();
 assert_eq!(count_byte_in(&out_xb, 0xff), 1);
@@ -1344,7 +1394,7 @@ assert!(holds_bytes(&out_u8, "café".as_bytes()));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
-end_158__
+end_166__
 }
 });
 }
@@ -1363,7 +1413,7 @@ Some(spec) => {
 assert_eq!(spec.words.len() as u64, 1);
 match &spec.words[0] {
 Word::Tokens(ts) => {
-let out: Bytes = render(ts, b"a.txt");
+let out: Bytes = render(ts, b"a.txt", &None);
 assert_eq!(count_byte_in(&out, 0xff), 1);
 assert_eq!(out.len() as u64, 6);
 Ok(())
@@ -1380,19 +1430,19 @@ None => { { assert!(false); }; Ok(()) },
 fn x_and_x_carry_a_template_word_that_is_not_utf_8_to_the_child_even_with_no_match() {
 rt::testing::check(|| {
 {
-let _layer_167 = rt::sys::SystemFs::provide();
-let _layer_168 = rt::sys::SystemProcess::provide();
-let _layer_169 = rt::sys::env::Test::provide();
-let _layer_170 = rt::sys::stdio::Capture::provide();
-let _layer_171 = rt::sys::clock::Live::provide();
+let _layer_175 = rt::sys::SystemFs::provide();
+let _layer_176 = rt::sys::SystemProcess::provide();
+let _layer_177 = rt::sys::env::Test::provide();
+let _layer_178 = rt::sys::stdio::Capture::provide();
+let _layer_179 = rt::sys::clock::Live::provide();
 
 let root: Str = {
-let _layer_164 = rt::sys::SystemEnv::provide();
+let _layer_172 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_v013_xtpl")?
 };
-let end_165__ = 'defer_165: {
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "a.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_165 Err(e.into()) };
+let end_173__ = 'defer_173: {
+match rt::sys::fs::write(&rt::path::join(&root.clone(), "a.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) };
 // The command *template* is the caller's own bytes: `echo <0xff>` holds a byte no `str`
 // can carry, so a parser reading it as text traps on the slice (a byte read never does).
 let root_arg: Str = root.clone();
@@ -1406,8 +1456,7 @@ words.push(tpl);
 words.push(bytes_from_slice(b";"));
 words.push(bytes_from_slice(b""));
 words.push(bytes_from_slice(root_arg.as_bytes()));
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+cli_test_clear();
 assert_eq!(exec_raw_words(&words), 0);
 let out: Bytes = tape_out();
 assert_eq!(count_byte_in(&out, 0xff), 1);
@@ -1422,57 +1471,9 @@ bare.push(tpl2);
 bare.push(bytes_from_slice(b";"));
 bare.push(bytes_from_slice(b"zzzz-no-such-name"));
 bare.push(bytes_from_slice(root_arg.as_bytes()));
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+cli_test_clear();
 assert_eq!(exec_raw_words(&bare), 0);
 assert_eq!(rt::sys::stdio::Capture::stdout_bytes().len() as u64, 0);
-Ok(())
-};
-let _ = rt::sys::fs::remove_tree(&root.clone());
-end_165__
-}
-});
-}
-
-#[test]
-fn stacked_x_runs_one_stage_per_result_short_circuits_a_failure_and_forwards_result_major() {
-rt::testing::check(|| {
-{
-let _layer_175 = rt::sys::SystemFs::provide();
-let _layer_176 = rt::sys::SystemProcess::provide();
-let _layer_177 = rt::sys::env::Test::provide();
-let _layer_178 = rt::sys::stdio::Capture::provide();
-let _layer_179 = rt::sys::clock::Live::provide();
-
-let root: Str = {
-let _layer_172 = rt::sys::SystemEnv::provide();
-
-fresh("b2_bfd_v013_execstage")?
-};
-let end_173__ = 'defer_173: {
-let names: Vec<Str> = vec![Str::lit("one"), Str::lit("two"), Str::lit("three")];
-for i in 0..names.len() as u64 {
-match rt::sys::fs::write(&rt::text(&[&root, &"/", &names[i as usize]]), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) };
-}
-// Result-major and command order: one result's two lines print together.
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-j"), Str::lit("4"), Str::lit("-x"), Str::lit("echo"), Str::lit("first"), Str::lit("{/}"), Str::lit(";"), Str::lit("-x"), Str::lit("echo"), Str::lit("second"), Str::lit("{/}"), Str::lit(";"), Str::new(), root.clone()]), 0);
-let text: Str = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) };
-assert!(text.contains("first one\nsecond one") && text.contains("first two\nsecond two"));
-assert!(text.contains("first three\nsecond three"));
-// A failed first command stops that result's later commands, but not its siblings'.
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-j"), Str::lit("4"), Str::lit("-x"), Str::lit("sh"), Str::lit("-c"), Str::lit("echo first-{/}; test {/} = one"), Str::lit(";"), Str::lit("-x"), Str::lit("echo"), Str::lit("second-{/}"), Str::lit(";"), Str::new(), root.clone()]), 1);
-let cut: Str = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) };
-assert!(cut.contains("second-one"));
-assert!(!cut.contains("second-two") && !cut.contains("second-three"));
-// The second command must see the first one's side effect even with four workers: old
-// flattened waves spawned both commands for a result at once and raced here.
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-j"), Str::lit("4"), Str::lit("-x"), Str::lit("sh"), Str::lit("-c"), Str::lit("sleep 0.2; echo hello > {}.txt"), Str::lit(";"), Str::lit("-x"), Str::lit("sh"), Str::lit("-c"), Str::lit("grep -q hello {}.txt"), Str::lit(";"), Str::new(), root.clone()]), 0);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
@@ -1482,23 +1483,132 @@ end_173__
 }
 
 #[test]
-fn fd_10_5_2_path_separator_rewrites_printed_separators_only() {
+fn serial_and_parallel_show_errors_escape_non_utf_8_unreadable_directory_bytes() {
 rt::testing::check(|| {
+assert_eq!(&*format_raw_path(b"dir/sub-\xff"), "dir/sub-\\xff");
+if !cfg!(target_os = "linux") {
+return Ok(());
+}
 {
-let _layer_182 = rt::sys::SystemFs::provide();
-let _layer_183 = rt::sys::SystemProcess::provide();
-let _layer_184 = rt::sys::env::Test::provide();
-let _layer_185 = rt::sys::stdio::Capture::provide();
-let _layer_186 = rt::sys::clock::Live::provide();
+let _layer_184 = rt::sys::SystemFs::provide();
+let _layer_185 = rt::sys::SystemProcess::provide();
+let _layer_186 = rt::sys::env::Test::provide();
+let _layer_187 = rt::sys::stdio::Capture::provide();
+let _layer_188 = rt::sys::clock::Live::provide();
 
 let root: Str = {
 let _layer_180 = rt::sys::SystemEnv::provide();
 
+fresh("bfd_raw_diag")?
+};
+let end_181__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_181: {
+rt::Flow::Value({
+let leaf: &[u8] = b"sub-\xff";
+let root_fd: DirFd = match rt::DirFd::open_dir(&root) { Ok(v) => v, Err(e) => break 'defer_181 rt::Flow::Return(Err(e.into())) };
+let end_182__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_182: {
+rt::Flow::Value({
+match root_fd.mkdir_at_bytes(leaf, 0) { Ok(v) => v, Err(e) => break 'defer_182 rt::Flow::Return(Err(e.into())) };
+let can_bypass: bool = match root_fd.open_at_bytes(leaf, rt::os::O_RDONLY, 0) {
+Ok(fd) => {
+rt::os::close_quiet(fd);
+true
+},
+Err(_) => false,
+};
+if can_bypass {
+break 'defer_182 rt::Flow::Return(Ok(()));
+}
+for &jobs in ["1", "2"].iter() {
+assert_eq!(exec_words_clean(&vec![Str::lit("--show-errors"), Str::lit("-j"), rt::owned(&jobs), Str::new(), root.clone()]), 0);
+let err: Str = match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_182 rt::Flow::Return(Err(e.into())) };
+assert!(err.contains("sub-\\xff could not be read"));
+assert!(!err.contains("sub-\u{fffd}"));
+}
+})
+};
+{
+let _ = root_fd.unlink_at_bytes(leaf, rt::os::AT_REMOVEDIR);
+rt::DirFd::close_quiet(root_fd);
+}
+match end_182__ {
+rt::Flow::Value(()) => {},
+rt::Flow::Return(v) => break 'defer_181 rt::Flow::Return(v),
+}
+})
+};
+let _ = rt::sys::fs::remove_tree(&root);
+match end_181__ {
+rt::Flow::Value(()) => {},
+rt::Flow::Return(v) => return v,
+}
+}
+assert_eq!(&*join_child_display(b"dir", b"sub-\xff"), "dir/sub-\\xff");
+Ok(())
+});
+}
+
+#[test]
+fn stacked_x_runs_one_stage_per_result_short_circuits_a_failure_and_forwards_result_major() {
+rt::testing::check(|| {
+{
+let _layer_192 = rt::sys::SystemFs::provide();
+let _layer_193 = rt::sys::SystemProcess::provide();
+let _layer_194 = rt::sys::env::Test::provide();
+let _layer_195 = rt::sys::stdio::Capture::provide();
+let _layer_196 = rt::sys::clock::Live::provide();
+
+let root: Str = {
+let _layer_189 = rt::sys::SystemEnv::provide();
+
+fresh("b2_bfd_v013_execstage")?
+};
+let end_190__ = 'defer_190: {
+let names: Vec<Str> = vec![Str::lit("one"), Str::lit("two"), Str::lit("three")];
+for i in 0..names.len() as u64 {
+match rt::sys::fs::write(&rt::text(&[&root, &"/", &names[i as usize]]), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_190 Err(e.into()) };
+}
+// Result-major and command order: one result's two lines print together.
+cli_test_clear();
+assert_eq!(exec_words(&vec![Str::lit("-j"), Str::lit("4"), Str::lit("-x"), Str::lit("echo"), Str::lit("first"), Str::lit("{/}"), Str::lit(";"), Str::lit("-x"), Str::lit("echo"), Str::lit("second"), Str::lit("{/}"), Str::lit(";"), Str::new(), root.clone()]), 0);
+let text: Str = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_190 Err(e.into()) };
+assert!(text.contains("first one\nsecond one") && text.contains("first two\nsecond two"));
+assert!(text.contains("first three\nsecond three"));
+// A failed first command stops that result's later commands, but not its siblings'.
+cli_test_clear();
+assert_eq!(exec_words(&vec![Str::lit("-j"), Str::lit("4"), Str::lit("-x"), Str::lit("sh"), Str::lit("-c"), Str::lit("echo first-{/}; test {/} = one"), Str::lit(";"), Str::lit("-x"), Str::lit("echo"), Str::lit("second-{/}"), Str::lit(";"), Str::new(), root.clone()]), 1);
+let cut: Str = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_190 Err(e.into()) };
+assert!(cut.contains("second-one"));
+assert!(!cut.contains("second-two") && !cut.contains("second-three"));
+// The second command must see the first one's side effect even with four workers: old
+// flattened waves spawned both commands for a result at once and raced here.
+cli_test_clear();
+assert_eq!(exec_words(&vec![Str::lit("-j"), Str::lit("4"), Str::lit("-x"), Str::lit("sh"), Str::lit("-c"), Str::lit("sleep 0.2; echo hello > {}.txt"), Str::lit(";"), Str::lit("-x"), Str::lit("sh"), Str::lit("-c"), Str::lit("grep -q hello {}.txt"), Str::lit(";"), Str::new(), root.clone()]), 0);
+Ok(())
+};
+let _ = rt::sys::fs::remove_tree(&root.clone());
+end_190__
+}
+});
+}
+
+#[test]
+fn fd_10_5_2_path_separator_rewrites_printed_separators_only() {
+rt::testing::check(|| {
+{
+let _layer_199 = rt::sys::SystemFs::provide();
+let _layer_200 = rt::sys::SystemProcess::provide();
+let _layer_201 = rt::sys::env::Test::provide();
+let _layer_202 = rt::sys::stdio::Capture::provide();
+let _layer_203 = rt::sys::clock::Live::provide();
+
+let root: Str = {
+let _layer_197 = rt::sys::SystemEnv::provide();
+
 fresh("b2_bfd_p14_sep")?
 };
-let end_181__ = 'defer_181: {
-match rt::sys::fs::make_dir_all(&rt::path::join(&root.clone(), "sub")) { Ok(v) => v, Err(e) => break 'defer_181 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "sub/f.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_181 Err(e.into()) };
+let end_198__ = 'defer_198: {
+match rt::sys::fs::make_dir_all(&rt::path::join(&root.clone(), "sub")) { Ok(v) => v, Err(e) => break 'defer_198 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root.clone(), "sub/f.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_198 Err(e.into()) };
 let (rc, out, _err): (u8, Bytes, Bytes) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("--path-separator"), Str::lit(":"), Str::new()]);
 assert_eq!(rc, 0);
 assert!(holds_bytes(&out, b"sub:f.txt"));
@@ -1506,7 +1616,7 @@ assert!(!holds_bytes(&out, b"sub/f.txt"));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
-end_181__
+end_198__
 }
 });
 }
@@ -1515,20 +1625,20 @@ end_181__
 fn fd_10_5_2_format_expands_and_honours_escapes() {
 rt::testing::check(|| {
 {
-let _layer_189 = rt::sys::SystemFs::provide();
-let _layer_190 = rt::sys::SystemProcess::provide();
-let _layer_191 = rt::sys::env::Test::provide();
-let _layer_192 = rt::sys::stdio::Capture::provide();
-let _layer_193 = rt::sys::clock::Live::provide();
+let _layer_206 = rt::sys::SystemFs::provide();
+let _layer_207 = rt::sys::SystemProcess::provide();
+let _layer_208 = rt::sys::env::Test::provide();
+let _layer_209 = rt::sys::stdio::Capture::provide();
+let _layer_210 = rt::sys::clock::Live::provide();
 
 let root: Str = {
-let _layer_187 = rt::sys::SystemEnv::provide();
+let _layer_204 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_p14_format")?
 };
-let end_188__ = 'defer_188: {
-match rt::sys::fs::make_dir_all(&rt::path::join(&root.clone(), "sub")) { Ok(v) => v, Err(e) => break 'defer_188 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "sub/file.tar.gz"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_188 Err(e.into()) };
+let end_205__ = 'defer_205: {
+match rt::sys::fs::make_dir_all(&rt::path::join(&root.clone(), "sub")) { Ok(v) => v, Err(e) => break 'defer_205 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root.clone(), "sub/file.tar.gz"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_205 Err(e.into()) };
 let (rc, out, _err): (u8, Bytes, Bytes) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("--format"), Str::lit("{/}|{//}|{.}|{/.}|{{x}}"), Str::lit("file")]);
 assert_eq!(rc, 0);
 assert!(holds_bytes(&out, b"file.tar.gz|sub|sub/file.tar|file.tar|{x}"));
@@ -1537,7 +1647,7 @@ assert!(holds_bytes(&dirs, b"XsubX"));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
-end_188__
+end_205__
 }
 });
 }
@@ -1546,33 +1656,33 @@ end_188__
 fn fd_10_5_2_batch_size_caps_the_results_one_x_child_receives() {
 rt::testing::check(|| {
 {
-let _layer_198 = rt::sys::SystemFs::provide();
-let _layer_199 = rt::sys::SystemProcess::provide();
-let _layer_200 = rt::sys::env::Test::provide();
-let _layer_201 = rt::sys::stdio::Capture::provide();
-let _layer_202 = rt::sys::clock::Live::provide();
+let _layer_215 = rt::sys::SystemFs::provide();
+let _layer_216 = rt::sys::SystemProcess::provide();
+let _layer_217 = rt::sys::env::Test::provide();
+let _layer_218 = rt::sys::stdio::Capture::provide();
+let _layer_219 = rt::sys::clock::Live::provide();
 
 let root: Str = {
-let _layer_194 = rt::sys::SystemEnv::provide();
+let _layer_211 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_p14_batch")?
 };
-let end_195__ = 'defer_195: {
+let end_212__ = 'defer_212: {
 for &n in ["f0", "f1", "f2", "f3", "f4"].iter() {
-match rt::sys::fs::write(&rt::path::join(&root, n), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_195 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, n), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_212 Err(e.into()) };
 }
 let log: Str = rt::path::join(&root.clone(), "counts.log");
 let script: Str = rt::text::join(&vec![Str::lit("echo $# >> "), log.clone()], "");
 let (rc, _out, _err): (u8, Bytes, Bytes) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("--batch-size"), Str::lit("2"), Str::lit("-X"), Str::lit("sh"), Str::lit("-c"), script.clone(), Str::lit("sh"), Str::lit("{}")]);
 assert_eq!(rc, 0);
-let counts: Str = match rt::sys::fs::read_text(&log.clone()) { Ok(v) => v, Err(e) => break 'defer_195 Err(e.into()) };
+let counts: Str = match rt::sys::fs::read_text(&log.clone()) { Ok(v) => v, Err(e) => break 'defer_212 Err(e.into()) };
 let lines: Vec<Str> = rt::text::split(&counts.clone(), "\n");
 assert_eq!(line_count_in(&bytes_from_slice(counts.clone().as_bytes())), 3);
 // Children run in parallel, so the log's lines arrive in no fixed order: what the cap
 // promises is three children, none over two results, together covering all five.
 let mut total: u64 = 0;
 for i in 0..3u64 {
-let n: u64 = match rt::num::parse_u64(&lines[i as usize].clone()) { Ok(v) => v, Err(e) => break 'defer_195 Err(e.into()) };
+let n: u64 = match rt::num::parse_u64(&lines[i as usize].clone()) { Ok(v) => v, Err(e) => break 'defer_212 Err(e.into()) };
 assert!(n <= 2);
 total += n;
 }
@@ -1580,7 +1690,7 @@ assert_eq!(total, 5);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
-end_195__
+end_212__
 }
 });
 }
@@ -1589,19 +1699,19 @@ end_195__
 fn fd_10_5_2_hyperlink_wraps_each_record_in_an_osc_8_file_link() {
 rt::testing::check(|| {
 {
-let _layer_205 = rt::sys::SystemFs::provide();
-let _layer_206 = rt::sys::SystemProcess::provide();
-let _layer_207 = rt::sys::env::Test::provide();
-let _layer_208 = rt::sys::stdio::Capture::provide();
-let _layer_209 = rt::sys::clock::Live::provide();
+let _layer_222 = rt::sys::SystemFs::provide();
+let _layer_223 = rt::sys::SystemProcess::provide();
+let _layer_224 = rt::sys::env::Test::provide();
+let _layer_225 = rt::sys::stdio::Capture::provide();
+let _layer_226 = rt::sys::clock::Live::provide();
 
 let root: Str = {
-let _layer_203 = rt::sys::SystemEnv::provide();
+let _layer_220 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_p14_hyper")?
 };
-let end_204__ = 'defer_204: {
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "a.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
+let end_221__ = 'defer_221: {
+match rt::sys::fs::write(&rt::path::join(&root.clone(), "a.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_221 Err(e.into()) };
 let (rc, linked, _err): (u8, Bytes, Bytes) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("--hyperlink=always"), Str::new()]);
 assert_eq!(rc, 0);
 assert!(holds_bytes(&linked, b"\x1b]8;;file://"));
@@ -1612,7 +1722,7 @@ assert!(!holds_bytes(&plain, b"\x1b]8;;"));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
-end_204__
+end_221__
 }
 });
 }
@@ -1631,19 +1741,19 @@ let mut win_want: Bytes = Bytes::new();
 rt::push_bytes(&mut win_want, "\x1b]8;;file:///C:/roots/a.txt\x1b\\".as_bytes());
 assert!(&win_link == &win_want);
 {
-let _layer_212 = rt::sys::SystemFs::provide();
-let _layer_213 = rt::sys::SystemProcess::provide();
-let _layer_214 = rt::sys::env::Test::provide();
-let _layer_215 = rt::sys::stdio::Capture::provide();
-let _layer_216 = rt::sys::clock::Live::provide();
+let _layer_229 = rt::sys::SystemFs::provide();
+let _layer_230 = rt::sys::SystemProcess::provide();
+let _layer_231 = rt::sys::env::Test::provide();
+let _layer_232 = rt::sys::stdio::Capture::provide();
+let _layer_233 = rt::sys::clock::Live::provide();
 
 let root: Str = {
-let _layer_210 = rt::sys::SystemEnv::provide();
+let _layer_227 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_p14_hlink")?
 };
-let end_211__ = 'defer_211: {
-match rt::sys::fs::write(&rt::path::join(&root.clone(), "a.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_211 Err(e.into()) };
+let end_228__ = 'defer_228: {
+match rt::sys::fs::write(&rt::path::join(&root.clone(), "a.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_228 Err(e.into()) };
 let (rc, linked, _err): (u8, Bytes, Bytes) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("--hyperlink=always"), Str::new(), Str::lit(".")]);
 assert_eq!(rc, 0);
 assert!(holds_bytes(&linked, b"./a.txt"));
@@ -1651,7 +1761,7 @@ assert!(!holds_bytes(&linked, b"/./"));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
-end_211__
+end_228__
 }
 });
 }

@@ -351,7 +351,7 @@ Ok(true)
 let res: bool = if !reg_ok {
 false
 } else {
-let mut h = Host { guard: HostGuard {  }, in_fd: fds.read, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: fds.read, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let rep_rc: i32 = rt::os::term_exit_replay_resume();
 let mut buf: [u8; 64] = [0u8; 64];
 let n: i64 = { let deadline = h.now() + 1_000_000_000; h.read(deadline, &mut buf) };
@@ -390,7 +390,7 @@ let n: u64 = u.present(1);
 u.modes.want = MODE_THEME;
 let _ = tpt_define(&mut u.enc, &vec![0xff0000]);
 let direct_ok: bool = {
-let mut h: Host = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: false, status: ENOTTY, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, win: win_console_empty() };
+let mut h: Host = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: false, status: ENOTTY, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let r0: bool = h.show(&mut u, 0);
 let r1: bool = h.show(&mut u, n);
 let rc: i32 = Host::close(h);
@@ -399,6 +399,8 @@ let rc: i32 = Host::close(h);
 assert!(direct_ok && n > 0 && u.modes.want == MODE_THEME && !u.enc.pal_sent && u.enc.pal_set_to == 0 && u.enc.pal_reset_to == 0 && u.grid.front_a[0] != INVALID_CELL_A && matches!(u.drawn, Some(_)) && u.out_snap.valid);
 let pipe_ok = {
 {
+let _layer_6 = rt::sys::env::Empty::provide();
+
 let mut fds: PipePair = PipePair { read: -1, write: -1 };
 let made: bool = match 'try_5: {
 let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };

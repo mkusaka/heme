@@ -1220,49 +1220,6 @@ pub(crate) fn toboolean_into(input: &Value, out: &mut Vec<Value>) -> Result<(), 
     }
 }
 
-pub(crate) fn add_fold_step(mut acc: Value, mut cur: Value) -> Result<Value, Fault> {
-    if matches!(acc, Value::Null) {
-        return Ok(cur);
-    }
-    if matches!(cur, Value::Null) {
-        return Ok(acc);
-    }
-    if matches!(acc, Value::Str(_)) && matches!(cur, Value::Str(_)) {
-        let mut left = match &mut acc {
-            Value::Str(value) => {
-                let value = rt::deep::take(value);
-                value
-            }
-            _ => Str::new(),
-        };
-        let right = match &mut cur {
-            Value::Str(value) => {
-                let value = rt::deep::take(value);
-                value
-            }
-            _ => Str::new(),
-        };
-        left.push_str(&right);
-        return Ok(Value::Str(left));
-    }
-    if (matches!(acc, Value::List(_)) || matches!(acc, Value::Object(_)))
-        && kind_rank(&acc) == kind_rank(&cur)
-    {
-        return value_add_owned(acc, cur);
-    }
-    let sum = match value_add(&acc, &cur) {
-        Ok(v) => v,
-        Err(err) => {
-            drop_value_iter(acc);
-            drop_value_iter(cur);
-            return Err(err);
-        }
-    };
-    drop_value_iter(acc);
-    drop_value_iter(cur);
-    Ok(sum)
-}
-
 /// `add(f)`: `reduce f as $x (null; . + $x)`, folding each streamed output into the owned
 /// accumulator slot without materializing the stream.
 pub(crate) fn add_by_into(

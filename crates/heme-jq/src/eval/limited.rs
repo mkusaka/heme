@@ -44,12 +44,13 @@ impl rt::sys::Stdio for DiscardStdio {
 }
 
 /// The continuation decides when to stop. The sink decides what to keep:
-/// whole values, just a count, or a bounded buffer of output bytes.
+/// whole values, just a count, nothing (discard), or a bounded buffer of output bytes.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum SinkMode {
     Collect,
     Last,
     Count,
+    Discard,
     Truthy,
     Add,
     Stdout,
@@ -226,6 +227,11 @@ pub(crate) fn sink_push(s: &mut EvalSink, v: Value) -> Result<(), Fault> {
                 drop_value_iter(v);
             }
             s.count = checked_count_add(s.count, 1)?;
+            return Ok(());
+        }
+        SinkMode::Discard => {
+            drop_value_iter(v);
+            s.count = s.count.saturating_add(1);
             return Ok(());
         }
         SinkMode::Truthy => {
@@ -1082,7 +1088,7 @@ pub(crate) fn eval_pipe_owned_limited(
             ContKind::Add(fold) => {
                 ast.cur = prev;
                 let acc = Fold::take_value(&mut ast.folds[fold as usize]);
-                let next = match add_fold_step(acc, cur) {
+                let next = match value_add_owned(acc, cur) {
                     Ok(v) => v,
                     Err(err) => {
                         Fold::put_value(&mut ast.folds[fold as usize], Value::Null);
@@ -1537,6 +1543,13 @@ pub(crate) fn eval_pipe_limited(
             return Ok(());
         }
         sink_count_borrowed(sink, v)?;
+        return Ok(());
+    }
+    if at >= conts.len() as u64 && matches!(sink.mode, SinkMode::Discard) {
+        if sink_reached(sink, stop) {
+            return Ok(());
+        }
+        sink.count = sink.count.saturating_add(1);
         return Ok(());
     }
     if at >= conts.len() as u64 && matches!(sink.mode, SinkMode::Add) {

@@ -86,7 +86,7 @@ pub path_cstr: Bytes,
 pub rel_off: u32,
 /// Refcounted ignore snapshot (`dig_bank`, `0` = no inherited rules).
 pub dig_id: u64,
-pub ancestors: Vec<DevIno>,
+pub ancestors: Vec<FileId>,
 pub inline_ok: bool,
 }
 
@@ -934,7 +934,7 @@ cur_err = next.err_chunk;
 }
 }
 
-pub fn publish_dir_plan(st: &mut WalkState, dir_id: u32, dir_depth: u32, dir_rel: Bytes, dir_cstr: Bytes, rel_off: u32, ig: heme_walk::DirIgnore, dir_ancestors: Vec<DevIno>, walk_errors: Vec<Str>, subdirs: Vec<PendingChildDir>, batches: Vec<FileBatch>, total_steps: u32, inline_b0: Option<BatchResult>, consume_self: bool, opts: &Options, max_free: u64) {
+pub fn publish_dir_plan(st: &mut WalkState, dir_id: u32, dir_depth: u32, dir_rel: Bytes, dir_cstr: Bytes, rel_off: u32, ig: heme_walk::DirIgnore, dir_ancestors: Vec<FileId>, walk_errors: Vec<Str>, subdirs: Vec<PendingChildDir>, batches: Vec<FileBatch>, total_steps: u32, inline_b0: Option<BatchResult>, consume_self: bool, opts: &Options, max_free: u64) {
 if st.epipe || st.write_errno != 0 {
 let _ = dir_rel;
 let _ = dir_cstr;

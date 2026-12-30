@@ -28,6 +28,8 @@ use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
 #[allow(unused_imports)]
+use crate::tests_strptime::*;
+#[allow(unused_imports)]
 use crate::tests_test_support::*;
 use crate::*;
 
@@ -1462,6 +1464,199 @@ fn regex_builtins_keep_oniguruma_literal_braces_after_b() {
 }
 
 #[test]
+fn regex_bare_script_properties_match_script_instead_of_script_extensions() {
+    rt::testing::check(|| {
+        check_eval(&[
+            (
+                Str::from(r#"gsub("\\p{Greek}"; "_")"#),
+                Str::from(r#""a\u0301b""#),
+                Str::lit("\"a\u{0301}b\""),
+            ),
+            (
+                Str::from(r#"gsub("\\p{Greek}"; "_")"#),
+                Str::from(r#""aα\u0301b""#),
+                Str::lit("\"a_\u{0301}b\""),
+            ),
+            (
+                Str::from(r#"[test("\\p{Hiragana}"),test("\\p{Katakana}"),test("\\p{Common}")]"#),
+                Str::from(r#""ー""#),
+                Str::lit("[false,false,true]"),
+            ),
+            (
+                Str::from(r#"[test("\\p{Greek}"),test("\\p{Grek}"),test("\\p{greek}")]"#),
+                Str::from(r#""e\u0301""#),
+                Str::lit("[false,false,false]"),
+            ),
+            (
+                Str::from(r#"[test("\\p{Greek}"),test("\\p{Grek}"),test("\\p{greek}")]"#),
+                Str::from(r#""α""#),
+                Str::lit("[true,true,true]"),
+            ),
+            (
+                Str::from(r#"[test("\\P{Greek}"),test("\\p{^Greek}"),test("\\P{^Greek}")]"#),
+                Str::from(r#""\u0301""#),
+                Str::lit("[true,true,false]"),
+            ),
+            (
+                Str::from(r#"[test("\\P{Greek}"),test("\\p{^Greek}"),test("\\P{^Greek}")]"#),
+                Str::from(r#""α""#),
+                Str::lit("[false,false,true]"),
+            ),
+            (
+                Str::from(r#"[test("[\\p{Greek}]"),test("[^\\p{Greek}]")]"#),
+                Str::from(r#""\u0301""#),
+                Str::lit("[false,true]"),
+            ),
+            (
+                Str::from(r#"[test("[\\p{Greek}]"),test("[^\\p{Greek}]")]"#),
+                Str::from(r#""α""#),
+                Str::lit("[true,false]"),
+            ),
+            (
+                Str::from(
+                    r#"[test("[\\p{Greek}]$"),test("[^\\p{Greek}]$"),test("[\\P{Greek}]$"),test("[\\p{^Greek}]$")]"#,
+                ),
+                Str::from(r#""\u0301""#),
+                Str::lit("[false,true,true,true]"),
+            ),
+            (
+                Str::from(
+                    r#"[test("\\p{Greek}$"),test("e(?=\\p{Greek})"),test("\\p{Greek}*"; "n")]"#,
+                ),
+                Str::from(r#""e\u0301""#),
+                Str::lit("[false,false,false]"),
+            ),
+            (
+                Str::from(
+                    r#"[test("\\p{Greek}$"),test("e(?=\\p{Greek})"),test("\\p{Greek}*"; "n")]"#,
+                ),
+                Str::from(r#""eα""#),
+                Str::lit("[true,true,true]"),
+            ),
+            (
+                Str::from(r#"test("(\\p{Greek})\\1")"#),
+                Str::from(r#""e\u0301\u0301""#),
+                Str::lit("false"),
+            ),
+            (
+                Str::from(r#"test("(\\p{Greek})\\1")"#),
+                Str::from(r#""αα""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(r#"test("\\p{Inherited}")"#),
+                Str::from(r#""\u0301""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(
+                    r#"[test("\\p{Old_Italic}"),test("\\p{old-italic}"),test("\\p{Old Italic}")]"#,
+                ),
+                Str::from(r#""\ud800\udf00""#),
+                Str::lit("[true,true,true]"),
+            ),
+            (
+                Str::from(r#"[test("\\p{L}"),test("\\p{Alpha}")]"#),
+                Str::from(r#""e""#),
+                Str::lit("[true,true]"),
+            ),
+            (
+                Str::from(r#"test("\\p{L}")"#),
+                Str::from(r#""\u0301""#),
+                Str::lit("false"),
+            ),
+            (
+                Str::from(r#"test("\\\\p{Greek}")"#),
+                Str::from(r#""\\p{Greek}""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(r#"test("\\\\p{Greek}")"#),
+                Str::from(r#""α""#),
+                Str::lit("false"),
+            ),
+            (
+                Str::from(
+                    r#"[("\\" | test("[\\\\p{Greek}]")),("s" | test("[\\\\p{Greek}]")),("α" | test("[\\\\p{Greek}]"))]"#,
+                ),
+                Str::lit("null"),
+                Str::lit("[true,false,false]"),
+            ),
+            (
+                Str::from(r#"test("\\Q\\p{Greek}\\E")"#),
+                Str::from(r#""\\p{Greek}""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(
+                    r#"[("s" | test("[\\Q\\p{Greek}\\E]")),("c" | test("[\\Q\\p{Greek}\\E]")),("=" | test("[\\Q\\p{Greek}\\E]"))]"#,
+                ),
+                Str::lit("null"),
+                Str::lit("[false,false,false]"),
+            ),
+            (
+                Str::from(
+                    r#"[("s" | test("[\\c\\p{Greek}]")),("c" | test("[\\c\\p{Greek}]")),("=" | test("[\\c\\p{Greek}]"))]"#,
+                ),
+                Str::lit("null"),
+                Str::lit("[false,false,false]"),
+            ),
+            (
+                Str::from(
+                    r#"[("a]\u0301" | test("[a[:b]]\\p{Greek}")),("a]α" | test("[a[:b]]\\p{Greek}"))]"#,
+                ),
+                Str::lit("null"),
+                Str::lit("[false,true]"),
+            ),
+            (
+                Str::from(
+                    r#"[("\u0301" | test("(?#\\)\\Q)\\p{Greek}")),("α" | test("(?#\\)\\Q)\\p{Greek}"))]"#,
+                ),
+                Str::lit("null"),
+                Str::lit("[false,true]"),
+            ),
+            (
+                Str::from(
+                    r#"[("a\u0301" | test("(?x)a(?#\\)#)\\p{Greek}")),("aα" | test("(?x)a(?#\\)#)\\p{Greek}"))]"#,
+                ),
+                Str::lit("null"),
+                Str::lit("[false,true]"),
+            ),
+            (
+                Str::from(r#"test("(?x)a # \\p{Greek}")"#),
+                Str::from(r#""a""#),
+                Str::lit("true"),
+            ),
+            (
+                Str::from(r#"try test("\\p{Greek") catch "err""#),
+                Str::from(r#""α""#),
+                Str::from(r#""err""#),
+            ),
+            (
+                Str::from(r#"try test("\\p{}") catch "err""#),
+                Str::from(r#""α""#),
+                Str::from(r#""err""#),
+            ),
+            (
+                Str::from(r#"try test("\\p{^}") catch "err""#),
+                Str::from(r#""α""#),
+                Str::from(r#""err""#),
+            ),
+        ])?;
+        assert_eq!(&*re_form(r"\p{sc=Greek}", "")?.pattern, r"\p{sc=Greek}");
+        assert_eq!(&*re_form(r"\p{scx=Greek}", "")?.pattern, r"\p{scx=Greek}");
+        assert_eq!(&*re_form(r"\p{scx:Greek}", "")?.pattern, r"\p{scx:Greek}");
+        assert_eq!(
+            &*re_form(r"\p{Script=Greek}", "")?.pattern,
+            r"\p{Script=Greek}"
+        );
+        assert_eq!(&*re_form(r"(?#\p{Greek})a", "")?.pattern, r"(?#\p{Greek})a");
+        assert_eq!(&*re_form(r"\p{Greek", "")?.pattern, r"\p{Greek");
+        Ok(())
+    });
+}
+
+#[test]
 fn map_values_takes_the_first_output_of_its_filter_and_never_evaluates_past_it() {
     rt::testing::check(|| {
         check_eval(&[
@@ -1651,5 +1846,360 @@ fn map_values_takes_the_first_output_of_its_filter_and_never_evaluates_past_it()
             assert!(re_rc == 0 && re_out == "[\"e\",[\"a\",\"b\"]]\n" && re_err == "");
             Ok(())
         }
+    });
+}
+
+#[test]
+fn regex_n_flag_retries_on_full_haystack_so_anchors_and_lookbehind_stay_accurate() {
+    rt::testing::check(|| {
+        let hit_b_at_1 = r#"[{"offset":1,"length":1,"string":"b","captures":[]}]"#;
+        let hit_b_at_2 = r#"[{"offset":2,"length":1,"string":"b","captures":[]}]"#;
+        let cap_b = r#"{"offset":2,"length":1,"string":"b","name":null}"#;
+        let hit_b_cap = rt::str_concat(
+            &rt::str_concat(
+                r#"[{"offset":2,"length":1,"string":"b","captures":["#,
+                cap_b,
+            ),
+            "]}]",
+        );
+        assert_eq!(
+            &*run_filter(r#"gsub("(^\\s)*"; ""; "n")"#, r#""a b c""#, true)?,
+            r#""a b c""#
+        );
+        assert_eq!(
+            &*run_filter(r#"gsub("(^\\s)*"; "X"; "n")"#, r#"" a b c""#, true)?,
+            r#""Xa b c""#
+        );
+        assert_eq!(
+            &*run_filter(r#"test("(^b)?"; "n")"#, r#""ab""#, true)?,
+            "false"
+        );
+        assert_eq!(
+            &*run_filter(r#"test("(\\Ab)?"; "n")"#, r#""ab""#, true)?,
+            "false"
+        );
+        assert_eq!(
+            &*run_filter(r#"[match("(|^b)"; "gn")]"#, r#""ab""#, true)?,
+            "[]"
+        );
+        assert_eq!(
+            &*run_filter(r#"[match("(?m)|^b"; "gn")]"#, r#""a\nb""#, true)?,
+            AsRef::<str>::as_ref(&hit_b_at_2)
+        );
+        assert_eq!(
+            &*run_filter(r#"[match("(\\bb)?"; "gn")]"#, r#""ab""#, true)?,
+            "[]"
+        );
+        assert_eq!(
+            &*run_filter(r#"[match("(\\bb)?"; "gn")]"#, r#""a b""#, true)?,
+            &*hit_b_cap
+        );
+        assert_eq!(
+            &*run_filter(r#"[match("|(?<=a)b"; "gn")]"#, r#""ab""#, true)?,
+            AsRef::<str>::as_ref(&hit_b_at_1)
+        );
+        assert_eq!(
+            &*run_filter(r#"[match("(?<=a)b|"; "gn")]"#, r#""ab""#, true)?,
+            AsRef::<str>::as_ref(&hit_b_at_1)
+        );
+        assert_eq!(
+            &*run_filter(r#"[match("|(?<!^)b"; "gn")]"#, r#""ab""#, true)?,
+            AsRef::<str>::as_ref(&hit_b_at_1)
+        );
+        assert_eq!(
+            &*run_filter(r#"[match("|\\Bb"; "gn")]"#, r#""ab""#, true)?,
+            AsRef::<str>::as_ref(&hit_b_at_1)
+        );
+        assert_eq!(
+            &*run_filter(r#"[match("|^b|(?<= )b"; "gn")]"#, r#""a b""#, true)?,
+            AsRef::<str>::as_ref(&hit_b_at_2)
+        );
+        assert_eq!(
+            &*run_filter(r#"[match("\\b|b"; "gn")]"#, r#""ba""#, true)?,
+            r#"[{"offset":0,"length":1,"string":"b","captures":[]}]"#
+        );
+        assert_eq!(
+            &*run_filter(r#"[match("|^a"; "gn")]"#, r#""éa""#, true)?,
+            "[]"
+        );
+        assert_eq!(
+            &*run_filter(r#"[match("|(?<=é)a"; "gn")]"#, r#""éa""#, true)?,
+            r#"[{"offset":1,"length":1,"string":"a","captures":[]}]"#
+        );
+        Ok(())
+    });
+}
+
+#[test]
+fn borrowed_bound_container_lookups_match_jq_for_has_in_bsearch_and_dynamic_index() {
+    rt::testing::check(|| {
+        let q_arr_has = rt::str_concat(
+            "[10, 20, 30] as \u{24}a | [(-1, 0, 2, 3, 1.5) | . as \u{24}i | ",
+            "\u{24}a | has(\u{24}i)]",
+        );
+        let q_obj_has = rt::str_concat(
+            "{a:1, b:null, \"2\":3} as \u{24}m | ",
+            "[(\"a\", \"b\", \"c\", 2) | . as \u{24}k | \u{24}m | has(\u{24}k|tostring)]",
+        );
+        let q_in = "{a:1, b:null} as \u{24}m | [(\"a\", \"b\", \"c\") | in(\u{24}m)]";
+        let q_in_arr = "[10, 20] as \u{24}a | [(-1, 0, 1, 2) | in(\u{24}a)]";
+        let q_bs = rt::str_concat(
+            "[10, 20, 30, 40] as \u{24}a | [(5, 10, 25, 40, 50) | . as \u{24}k | ",
+            "\u{24}a | bsearch(\u{24}k)]",
+        );
+        let q_bs_uns = rt::str_concat(
+            "[30, 10, 20] as \u{24}a | [(10, 20, 30) | . as \u{24}k | ",
+            "\u{24}a | bsearch(\u{24}k)]",
+        );
+        let q_dyn = rt::str_concat(
+            "{\"0\":10, \"1\":20} as \u{24}m | [(0, 1, 2) | . as \u{24}k | ",
+            "\u{24}m | .[(\u{24}k|tostring)]]",
+        );
+        let q_nest = rt::str_concat(
+            &rt::str_concat(
+                &rt::str_concat(
+                    "{inner:{x:7, y:8}} as \u{24}m | \"x\" as \u{24}k | ",
+                    "[(\u{24}m | .inner | has(\u{24}k)), (\u{24}m | .inner | .[\u{24}k]), ",
+                ),
+                "(\u{24}m | .inner | has(\u{24}k + \"z\")), ",
+            ),
+            "(\u{24}m | .missing | has(\u{24}k))]",
+        );
+        let q_shadow = rt::str_concat(
+            "{a:1} as \u{24}m | {b:2} as \u{24}m | ",
+            "[(\u{24}m | has(\"a\")), (\u{24}m | has(\"b\")), (\"b\" | in(\u{24}m))]",
+        );
+        let q_dot_arg = "{k:\"a\", a:9} as \u{24}m | [(\u{24}m | has(.k)), (\u{24}m | .[.k])]";
+        let q_empty = rt::str_concat(
+            "1 as \u{24}x | [(\u{24}x | has(0 | empty)), (\u{24}x | .[0 | empty]), ",
+            "(\u{24}x | .foo? | has(\"skip\" | error)), (\u{24}x | .[\"a\"]?)]",
+        );
+        let q_env = rt::str_concat(
+            &rt::str_concat(
+                "def f: \"outer\" as \u{24}k | {inner:1, outer:2} as \u{24}m | ",
+                "(\u{24}m, \u{24}m); \"inner\" as \u{24}k | ",
+            ),
+            "[(f | has(\u{24}k)), (f | .[\u{24}k])]",
+        );
+        let q_gen = rt::str_concat(
+            "{a:1, b:2} as \u{24}m | [(\u{24}m | has(\"a\", \"c\")), ",
+            "(\u{24}m | .[\"a\", \"b\"])]",
+        );
+        let q_cont = rt::str_concat(
+            "{a:1, b:2} as \u{24}m | [({a:1} | inside(\u{24}m)), ",
+            "(\u{24}m | contains({a:1}))]",
+        );
+        let q_idx_rewalk = rt::str_concat(
+            &rt::str_concat(
+                &rt::str_concat(
+                    &rt::str_concat(
+                        &rt::str_concat(
+                            "[{az:1, b:2}] as \u{24}a | \"a\" as \u{24}k | ",
+                            "[(\u{24}a | .[0] | has(\u{24}k + \"z\")), ",
+                        ),
+                        "(\u{24}a | .[0] | has(\u{24}k + \"q\")), ",
+                    ),
+                    "(\u{24}a | .[0] | has(0 | empty)), ",
+                ),
+                "(\u{24}a | .[5] | has(\u{24}k + \"z\")), ",
+            ),
+            "(1 as \u{24}x | \u{24}x | .[0]? | has(\"skip\" | error))]",
+        );
+        let q_def_flow = rt::str_concat(
+            &rt::str_concat(
+                &rt::str_concat(
+                    &rt::str_concat(
+                        &rt::str_concat(
+                            &rt::str_concat(
+                                &rt::str_concat(
+                                    &rt::str_concat(
+                                        &rt::str_concat(
+                                            &rt::str_concat(
+                                                &rt::str_concat(
+                                                    "[10, 20] as \u{24}a | {inner:[10, 20]} as \u{24}m | def k: 1; def g: not; ",
+                                                    "def pm(\u{24}i): (0, 1) | \u{24}a | has(\u{24}i); ",
+                                                ),
+                                                "def pe(\u{24}i): empty | \u{24}a | has(\u{24}i); ",
+                                            ),
+                                            "def p0(\u{24}i): 0 | \u{24}a | has(\u{24}i); ",
+                                        ),
+                                        "def pg: \u{24}a | has(0, 5); ",
+                                    ),
+                                    "def f1: (\u{24}a | .), 0; ",
+                                ),
+                                "def f2: (\u{24}m | .inner | .), 0; ",
+                            ),
+                            "def f3: (\u{24}a | has(k)), 0; ",
+                        ),
+                        "def f4: (\u{24}m | (.inner | (has(1) | g))), 0; ",
+                    ),
+                    "def f5: (\u{24}m | (.inner | .) | has(1)), 0; ",
+                ),
+                "[[pm(1)], [pe(1)], [p0(1)], [pg], ",
+            ),
+            "first(f1 | has(1)), first(f2 | length), first(f3), first(f4), first(f5)]",
+        );
+        let q_time = rt::str_concat(
+            "0 as \u{24}t | \"%Y\" as \u{24}f | ",
+            "[(\u{24}t | strftime(\u{24}f)), (\u{24}t | strftime(\"%Y\"))]",
+        );
+        let cases: Vec<(Str, Str)> = vec![
+            (q_arr_has, Str::lit("[false,true,true,false,true]")),
+            (q_obj_has, Str::lit("[true,true,false,true]")),
+            (rt::owned(&q_in), Str::lit("[true,true,false]")),
+            (rt::owned(&q_in_arr), Str::lit("[false,true,true,false]")),
+            (q_bs, Str::lit("[-1,0,-3,3,-5]")),
+            (q_bs_uns, Str::lit("[1,2,-4]")),
+            (q_dyn, Str::lit("[10,20,null]")),
+            (q_nest, Str::lit("[true,7,false,false]")),
+            (q_shadow, Str::lit("[false,true,true]")),
+            (rt::owned(&q_dot_arg), Str::lit("[true,9]")),
+            (q_empty, Str::lit("[]")),
+            (q_env, Str::lit("[true,true,1,1]")),
+            (q_gen, Str::lit("[true,false,1,2]")),
+            (q_cont, Str::lit("[true,true]")),
+            (q_idx_rewalk, Str::lit("[true,false,false]")),
+            (
+                q_def_flow,
+                Str::lit("[[true,true],[],[true],[true,false],true,2,true,false,true]"),
+            ),
+            (q_time, Str::lit("[\"1970\",\"1970\"]")),
+        ];
+        for (q, want) in cases.iter() {
+            assert_eq!(&*run_filter(q, "null", true)?, AsRef::<str>::as_ref(&want));
+        }
+        assert_eq!(
+            &*r2_msg(
+                "1 as \u{24}x | \u{24}x | .foo | has(\"late\" | error)",
+                "null"
+            ),
+            r#"Cannot index number with string ("foo")"#
+        );
+        assert_eq!(
+            &*r2_msg(
+                "[{az:1}] as \u{24}a | \u{24}a | .[0] | has(\"boom\" | error)",
+                "null"
+            ),
+            "boom"
+        );
+        assert_eq!(
+            &*r2_msg(
+                "[10] as \u{24}a | def p(\u{24}i): (\"boom\" | error) | \u{24}a | has(\u{24}i); p(0)",
+                "null"
+            ),
+            "boom"
+        );
+        assert_eq!(
+            &*r2_msg("{a:1} as \u{24}m | \u{24}m | has(1)", "null"),
+            r"Cannot check whether object has a number key"
+        );
+        assert_eq!(
+            &*r2_msg("{a:1} as \u{24}m | \u{24}m | bsearch(1)", "null"),
+            &*r2_msg("{a:1} | bsearch(1)", "null")
+        );
+        assert_eq!(
+            &*r2_msg("1 as \u{24}m | \"a\" | in(\u{24}m)", "null"),
+            r"Cannot check whether number has a string key"
+        );
+        // Cloning a 2000-element container 500 times allocates > 80 MB; borrowing stays under 4 MB.
+        let heap_cases: Vec<(Str, Str)> = vec![
+            (
+                rt::str_concat(
+                    "[range(2000)] as \u{24}a | ",
+                    "[range(500) | . as \u{24}i | \u{24}a | has(\u{24}i)] | length",
+                ),
+                Str::lit("500"),
+            ),
+            (
+                rt::str_concat(
+                    "[range(2000)] as \u{24}a | ",
+                    "[range(500) | . as \u{24}k | \u{24}a | bsearch(\u{24}k)] | add",
+                ),
+                Str::lit("124750"),
+            ),
+            (
+                rt::str_concat(
+                    "(reduce range(2000) as \u{24}i ({}; .[(\u{24}i|tostring)] = \u{24}i)) as \u{24}m | ",
+                    "[range(500) | . as \u{24}k | \u{24}m | has(\u{24}k|tostring)] | length",
+                ),
+                Str::lit("500"),
+            ),
+            (
+                rt::str_concat(
+                    "(reduce range(2000) as \u{24}i ({}; .[(\u{24}i|tostring)] = \u{24}i)) as \u{24}m | ",
+                    "[range(500) | . as \u{24}k | \u{24}m | .[(\u{24}k|tostring)]] | add",
+                ),
+                Str::lit("124750"),
+            ),
+            (
+                rt::str_concat(
+                    "(reduce range(2000) as \u{24}i ({}; .[(\u{24}i|tostring)] = \u{24}i)) as \u{24}m | ",
+                    "[range(500) | (.|tostring) | in(\u{24}m)] | length",
+                ),
+                Str::lit("500"),
+            ),
+            (
+                rt::str_concat(
+                    "[range(2000)] as \u{24}a | def probe(\u{24}i): \u{24}a | has(\u{24}i); ",
+                    "[range(500) | probe(.)] | length",
+                ),
+                Str::lit("500"),
+            ),
+            (
+                Str::lit(
+                    "[range(2000)] as \u{24}a | [range(500)] | map(0 | \u{24}a | has(1)) | length",
+                ),
+                Str::lit("500"),
+            ),
+            (
+                rt::str_concat(
+                    "{inner:[range(2000)]} as \u{24}m | def p(\u{24}i): \u{24}m | .inner | has(\u{24}i); ",
+                    "[range(500) | p(.)] | length",
+                ),
+                Str::lit("500"),
+            ),
+            (
+                rt::str_concat(
+                    "{inner:[range(2000)]} as \u{24}m | def p(\u{24}i): \u{24}m.inner | has(\u{24}i); ",
+                    "[range(500) | p(.)] | length",
+                ),
+                Str::lit("500"),
+            ),
+            (
+                rt::str_concat(
+                    "[range(2000)] as \u{24}a | def p(\u{24}i): 0 | \u{24}a | has(\u{24}i); ",
+                    "[range(500) | p(.)] | length",
+                ),
+                Str::lit("500"),
+            ),
+            (
+                rt::str_concat(
+                    "[range(2000)] as \u{24}a | def p(\u{24}i): \u{24}a | . | has(\u{24}i); ",
+                    "[range(500) | p(.)] | length",
+                ),
+                Str::lit("500"),
+            ),
+            (
+                Str::lit(
+                    "[range(2000)] as \u{24}a | def p: \u{24}a | .[0]; [range(500) | p] | add",
+                ),
+                Str::lit("0"),
+            ),
+            (
+                rt::str_concat(
+                    "(reduce range(2000) as \u{24}i ({}; .[(\u{24}i|tostring)] = \u{24}i)) as \u{24}m | ",
+                    "def p: \u{24}m | .[\"1\"]; [range(500) | p] | add",
+                ),
+                Str::lit("500"),
+            ),
+        ];
+        for (q, want) in heap_cases.iter() {
+            let before = rt::perf::heap_bytes();
+            let got = run_filter(q, "null", true)?;
+            let used = rt::perf::heap_bytes() - before;
+            assert_eq!(&*got, AsRef::<str>::as_ref(&want));
+            assert!(used < 4_194_304);
+        }
+        Ok(())
     });
 }

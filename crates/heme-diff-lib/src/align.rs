@@ -115,26 +115,13 @@ pub(crate) fn append_script(out: &mut Vec<Edit>, left: &[u8], right: &[u8], a0: 
         while j < right.len() as u64 && right[j as usize] != KEEP {
             j = j.wrapping_add(1);
         }
-        if i > ai {
-            emit(
-                out,
-                EditOp::Delete,
-                a0.wrapping_add(ai),
-                i.wrapping_sub(ai),
-                b0.wrapping_add(bj),
-                0,
-            );
-        }
-        if j > bj {
-            emit(
-                out,
-                EditOp::Insert,
-                a0.wrapping_add(i),
-                0,
-                b0.wrapping_add(bj),
-                j.wrapping_sub(bj),
-            );
-        }
+        emit_replace(
+            out,
+            a0.wrapping_add(ai),
+            i.wrapping_sub(ai),
+            b0.wrapping_add(bj),
+            j.wrapping_sub(bj),
+        );
         let first = i;
         let other = j;
         while i < left.len() as u64
@@ -251,8 +238,8 @@ pub(crate) fn class_range(
     };
     let mut dict = Dictionary {
         slots: Vec::new(),
-        items: Vec::new(),
         small: Vec::new(),
+        items: Vec::new(),
         active_cap: 0,
     };
     class_range_into(
@@ -309,12 +296,7 @@ pub(crate) fn class_range_into(
             return;
         }
     }
-    if n > 0 {
-        emit(out, EditOp::Delete, a0, n, b0, 0);
-    }
-    if m > 0 {
-        emit(out, EditOp::Insert, a0 + n, 0, b0, m);
-    }
+    emit_replace(out, a0, n, b0, m);
 }
 
 pub(crate) const SYNC_MIN_LINES: u64 = 512;
@@ -486,8 +468,8 @@ pub(crate) fn sync_range(
     let mut probed = false;
     let mut dict = Dictionary {
         slots: Vec::new(),
-        items: Vec::new(),
         small: Vec::new(),
+        items: Vec::new(),
         active_cap: 0,
     };
     let mut cls = ClassScratch {
@@ -569,8 +551,7 @@ pub(crate) fn sync_range(
                     }
                     total_lost = total_lost.wrapping_add(di);
                 } else if di == 1 && dj == 1 {
-                    emit(out, EditOp::Delete, i, 1, j, 0);
-                    emit(out, EditOp::Insert, i.wrapping_add(1), 0, j, 1);
+                    emit_replace(out, i, 1, j, 1);
                     total_lost = total_lost.wrapping_add(1);
                 } else {
                     let before = out.len() as u64;
@@ -618,26 +599,27 @@ pub(crate) fn sync_range(
                 if out.len() as u64 > checkpoint && (di > 0 && dj > 0) {
                     let last = (out.len() as u64).wrapping_sub(1);
                     let op = out[last as usize].op;
-                    if matches!(op, EditOp::Delete) {
+                    let is_del = matches!(op, EditOp::Delete);
+                    let pure_ins = matches!(op, EditOp::Insert)
+                        && (last == checkpoint
+                            || !matches!(out[last.wrapping_sub(1) as usize].op, EditOp::Delete));
+                    if is_del || pure_ins {
+                        let e = out[last as usize];
                         let mut shift: u64 = 0;
                         while i < ae
                             && j < be
                             && line_eq_at(a, sa, i, b, sb, j)
-                            && line_eq_at(
-                                a,
-                                sa,
-                                out[last as usize].a_start.wrapping_add(shift),
-                                a,
-                                sa,
-                                i,
-                            )
+                            && (if is_del {
+                                line_eq_at(a, sa, e.a_start.wrapping_add(shift), a, sa, i)
+                            } else {
+                                line_eq_at(b, sb, e.b_start.wrapping_add(shift), b, sb, j)
+                            })
                         {
                             i = i.wrapping_add(1);
                             j = j.wrapping_add(1);
                             shift = shift.wrapping_add(1);
                         }
                         if shift > 0 {
-                            let e = out[last as usize];
                             out[last as usize] = Edit {
                                 op: EditOp::Equal,
                                 a_start: e.a_start,
@@ -647,48 +629,9 @@ pub(crate) fn sync_range(
                             };
                             emit(
                                 out,
-                                EditOp::Delete,
+                                op,
                                 e.a_start.wrapping_add(shift),
                                 e.a_len,
-                                e.b_start.wrapping_add(shift),
-                                0,
-                            );
-                        }
-                    } else if matches!(op, EditOp::Insert)
-                        && (last == checkpoint
-                            || !matches!(out[last.wrapping_sub(1) as usize].op, EditOp::Delete))
-                    {
-                        let mut shift: u64 = 0;
-                        while i < ae
-                            && j < be
-                            && line_eq_at(a, sa, i, b, sb, j)
-                            && line_eq_at(
-                                b,
-                                sb,
-                                out[last as usize].b_start.wrapping_add(shift),
-                                b,
-                                sb,
-                                j,
-                            )
-                        {
-                            i = i.wrapping_add(1);
-                            j = j.wrapping_add(1);
-                            shift = shift.wrapping_add(1);
-                        }
-                        if shift > 0 {
-                            let e = out[last as usize];
-                            out[last as usize] = Edit {
-                                op: EditOp::Equal,
-                                a_start: e.a_start,
-                                a_len: shift,
-                                b_start: e.b_start,
-                                b_len: shift,
-                            };
-                            emit(
-                                out,
-                                EditOp::Insert,
-                                e.a_start.wrapping_add(shift),
-                                0,
                                 e.b_start.wrapping_add(shift),
                                 e.b_len,
                             );
@@ -733,12 +676,7 @@ pub(crate) fn sync_range(
         );
         return;
     }
-    if i < ae {
-        emit(out, EditOp::Delete, i, ae.wrapping_sub(i), j, 0);
-    }
-    if j < be {
-        emit(out, EditOp::Insert, i, 0, j, be.wrapping_sub(j));
-    }
+    emit_replace(out, i, ae.wrapping_sub(i), j, be.wrapping_sub(j));
 }
 
 #[inline(always)]
@@ -749,6 +687,38 @@ pub(crate) fn line_eq_at(a: &[u8], sa: &[u64], i: u64, b: &[u8], sb: &[u64], j: 
     let b1 = sb[j.wrapping_add(1) as usize];
     a1.wrapping_sub(a0) == b1.wrapping_sub(b0)
         && bytes_eq_inline(&a[a0 as usize..a1 as usize], &b[b0 as usize..b1 as usize])
+}
+
+/// Whether changed line run `[s0, s1)` can slide across either edge within `[lo, hi)`.
+#[inline(always)]
+pub(crate) fn can_slide_edge(d: &[u8], starts: &[u64], lo: u64, hi: u64, s0: u64, s1: u64) -> bool {
+    (s0 > lo && line_eq_at(d, starts, s0.wrapping_sub(1), d, starts, s1.wrapping_sub(1)))
+        || (s1 < hi && line_eq_at(d, starts, s0, d, starts, s1))
+}
+
+/// Peels matching prefix and suffix lines from `[a0, a1)` and `[b0, b1)` in place.
+#[inline(always)]
+pub(crate) fn trim_equal_lines(
+    a: &[u8],
+    sa: &[u64],
+    b: &[u8],
+    sb: &[u64],
+    a0: &mut u64,
+    a1: &mut u64,
+    b0: &mut u64,
+    b1: &mut u64,
+) {
+    while *a0 < *a1 && *b0 < *b1 && line_eq_at(a, sa, *a0, b, sb, *b0) {
+        *a0 = (*a0).wrapping_add(1);
+        *b0 = (*b0).wrapping_add(1);
+    }
+    while *a1 > *a0
+        && *b1 > *b0
+        && line_eq_at(a, sa, (*a1).wrapping_sub(1), b, sb, (*b1).wrapping_sub(1))
+    {
+        *a1 = (*a1).wrapping_sub(1);
+        *b1 = (*b1).wrapping_sub(1);
+    }
 }
 
 /// Fast path for a single non-sliding contiguous change (pure insert, pure delete, or 1-for-1
@@ -766,17 +736,10 @@ pub(crate) fn try_single_change(
     out: &mut Vec<Edit>,
 ) -> bool {
     let mut a0 = head;
-    let mut b0 = head;
-    while a0 < ae && b0 < be && line_eq_at(a, sa, a0, b, sb, b0) {
-        a0 = a0.wrapping_add(1);
-        b0 = b0.wrapping_add(1);
-    }
     let mut a1 = ae;
+    let mut b0 = head;
     let mut b1 = be;
-    while a1 > a0 && b1 > b0 && line_eq_at(a, sa, a1.wrapping_sub(1), b, sb, b1.wrapping_sub(1)) {
-        a1 = a1.wrapping_sub(1);
-        b1 = b1.wrapping_sub(1);
-    }
+    trim_equal_lines(a, sa, b, sb, &mut a0, &mut a1, &mut b0, &mut b1);
     let da = a1.wrapping_sub(a0);
     let db = b1.wrapping_sub(b0);
     if da == 0 && db == 0 {
@@ -786,38 +749,19 @@ pub(crate) fn try_single_change(
         }
         return true;
     }
-    if da == 0 {
-        if (b0 > head && line_eq_at(b, sb, b0.wrapping_sub(1), b, sb, b1.wrapping_sub(1)))
-            || (b1 < be && line_eq_at(b, sb, b0, b, sb, b1))
-        {
-            return false;
-        }
-    } else if db == 0 {
-        if (a0 > head && line_eq_at(a, sa, a0.wrapping_sub(1), a, sa, a1.wrapping_sub(1)))
-            || (a1 < ae && line_eq_at(a, sa, a0, a, sa, a1))
-        {
-            return false;
-        }
-    } else if da == 1 && db == 1 {
-        if (a0 > head && line_eq_at(a, sa, a0.wrapping_sub(1), a, sa, a0))
-            || (a1 < ae && line_eq_at(a, sa, a0, a, sa, a1))
-            || (b0 > head && line_eq_at(b, sb, b0.wrapping_sub(1), b, sb, b0))
-            || (b1 < be && line_eq_at(b, sb, b0, b, sb, b1))
-        {
-            return false;
-        }
-    } else {
+    if da > 0 && db > 0 && (da != 1 || db != 1) {
+        return false;
+    }
+    if da > 0 && can_slide_edge(a, sa, head, ae, a0, a1) {
+        return false;
+    }
+    if db > 0 && can_slide_edge(b, sb, head, be, b0, b1) {
         return false;
     }
     if a0 > 0 {
         emit(out, EditOp::Equal, 0, a0, 0, b0);
     }
-    if da > 0 {
-        emit(out, EditOp::Delete, a0, da, b0, 0);
-    }
-    if db > 0 {
-        emit(out, EditOp::Insert, a1, 0, b0, db);
-    }
+    emit_replace(out, a0, da, b0, db);
     let trail = ae.wrapping_sub(a1).wrapping_add(tail);
     if trail > 0 {
         emit(out, EditOp::Equal, a1, trail, b1, trail);

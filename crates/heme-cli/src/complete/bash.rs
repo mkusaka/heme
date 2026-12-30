@@ -327,12 +327,11 @@ pub(crate) fn bash_compgen_call(
 /// `'--depth'|'-d')` then its `COMPREPLY` lines, `opt_done=1 ;;`. Each spelling is single-quoted
 /// because a `case` pattern is expanded (a `$(...)` in a long name would run).
 pub(crate) fn bash_value_arm(
-    a: &Arg,
+    h: &ArgHint,
     pats: &Vec<Str>,
     fn_name: &str,
     files: &mut BashFileHelper,
 ) -> Str {
-    let h: ArgHint = cmpl_hint(a);
     let mut out: Str = Str::lit("        ");
     for i in 0..pats.len() as u64 {
         if i > 0 {
@@ -347,6 +346,8 @@ pub(crate) fn bash_value_arm(
         out.push_str(&bash_compgen_call(fn_name, "-d", "            ", files));
     } else if matches!(h.kind, CompleteKind::None) {
         out.push_str("            COMPREPLY=()\n");
+        out.push_str("            if (( BASH_VERSINFO[0] >= 4 )); then ");
+        out.push_str("builtin compopt +o default 2>/dev/null || :; fi\n");
     } else {
         out.push_str(&bash_compgen_call(fn_name, "-f", "            ", files));
     }
@@ -550,10 +551,14 @@ pub(crate) fn bash_hint_emits(hint: &ArgHint) -> bool {
         || matches!(hint.kind, CompleteKind::Files)
 }
 
-/// Whether any positional in `s` carries an explicit value hint (`Words`, `Dirs`, or `Files`).
+/// Whether any visible positional in `s` carries an explicit value hint (`Words`, `Dirs`, or
+/// `Files`).
 pub(crate) fn bash_has_pos_hints(s: &Spec) -> bool {
     for a in s.args.iter() {
-        if matches!(a.form, ArgForm::Positional) && bash_hint_emits(&cmpl_hint(a)) {
+        if !arg_hidden(s, a)
+            && matches!(a.form, ArgForm::Positional)
+            && bash_hint_emits(&cmpl_hint(a))
+        {
             return true;
         }
     }
@@ -567,7 +572,9 @@ pub(crate) fn bash_pos_case(s: &Spec, cmd: u64, fn_name: &str, files: &mut BashF
     let pos_args: Vec<u64> = cmpl_cmd_positionals(s, cmd);
     let any_hint: bool = 'find_13: {
         for &idx in pos_args.iter() {
-            if bash_hint_emits(&cmpl_hint(&s.args[idx as usize])) {
+            if !arg_hidden(s, &s.args[idx as usize])
+                && bash_hint_emits(&cmpl_hint(&s.args[idx as usize]))
+            {
                 break 'find_13 true;
             }
         }
@@ -587,7 +594,14 @@ pub(crate) fn bash_pos_case(s: &Spec, cmd: u64, fn_name: &str, files: &mut BashF
             label_own__ = rt::text(&[&pi]);
             &*label_own__
         };
-        let h: ArgHint = cmpl_hint(a);
+        let h: ArgHint = if arg_hidden(s, a) {
+            ArgHint {
+                kind: CompleteKind::Auto,
+                words: Vec::new(),
+            }
+        } else {
+            cmpl_hint(a)
+        };
         if matches!(h.kind, CompleteKind::Words) {
             body.push_str(&rt::text(&[&"                ", &label, &")\n"]));
             body.push_str(&bash_append_words(&h.words, "                    "));
@@ -627,7 +641,8 @@ pub(crate) fn bash_pos_case(s: &Spec, cmd: u64, fn_name: &str, files: &mut BashF
 
 /// Emit the bash `case "$path"` arm body for command `cmd`: scoped option-value hints (when the
 /// preceding word opened a value-taking option on `cmd`, an ancestor, or `cmd`'s default action),
-/// `cmd`'s own flags/aliases/subcommands, and any positional value hints.
+/// `cmd`'s own and unshadowed inherited ancestor flags/aliases, subcommands, and any positional
+/// value hints.
 pub(crate) fn bash_cmd_arm(
     s: &Spec,
     cmd: u64,
@@ -670,7 +685,15 @@ pub(crate) fn bash_cmd_arm(
             }
         }
         if !pats.is_empty() {
-            arms.push_str(&bash_value_arm(a, &pats, fn_name, files));
+            let hint = if arg_hidden(s, a) {
+                ArgHint {
+                    kind: CompleteKind::None,
+                    words: Vec::new(),
+                }
+            } else {
+                cmpl_hint(a)
+            };
+            arms.push_str(&bash_value_arm(&hint, &pats, fn_name, files));
         }
     }
     if !arms.is_empty() {

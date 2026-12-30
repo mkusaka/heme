@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -65,8 +69,8 @@ out.push_str(&rt::text(&[&sp.lo, &"-", &sp.hi]));
 out
 }
 
-pub(crate) fn v016p_raw(xs: &[u8]) -> Bytes {
-let mut out: Bytes = Bytes::with_capacity(xs.len() + 1);
+pub(crate) fn v016p_raw(xs: &[u8]) -> Vec<u8> {
+let mut out: Vec<u8> = Vec::with_capacity(xs.len() + 1);
 for &b in xs.iter() {
 rt::push_byte(&mut out, b);
 }
@@ -93,7 +97,7 @@ assert!(m.has_buf_prefilter(false));
 assert!(m.buf_prefilter_needs_scratch());
 let mut sc: PcreScratch = m.scratch();
 for n in 0u64..=64 {
-let mut buf_q: Bytes = Bytes::with_capacity((n + 1) as usize);
+let mut buf_q: Vec<u8> = Vec::with_capacity((n + 1) as usize);
 for k in 0..n {
 rt::push_byte(&mut buf_q, if (k & 3) == 3 {
 10
@@ -128,7 +132,7 @@ assert_eq!(m_multi.find_buf_candidate(b"zzz\nqqq\n", 0, false, &mut sc_m), 8);
 assert!(!m_multi.is_match(b"zzz\nqqq\n"));
 // Hit placement sweep on lengths 8..=16 (the previously trapping window).
 for n in 8u64..=16 {
-let mut h: Bytes = Bytes::with_capacity((n + 1) as usize);
+let mut h: Vec<u8> = Vec::with_capacity((n + 1) as usize);
 for k in 0..n {
 rt::push_byte(&mut h, if k == n - 1 {
 b'e'
@@ -225,7 +229,7 @@ assert!(pcre_span_eq(m12.find(b"abcdefghijkllj"), 0, 14));
 assert!(!m12.is_match(b"abcdefghijkla2a0"));
 // Fewer than 10 groups opened: \10 falls back to octal 010 (0x08).
 let m_oct10: PcreMatcher = compile_pcre("(a)(b)(c)(d)(e)(f)(g)(h)(i)\\10")?;
-let mut h_oct: Bytes = Bytes::new();
+let mut h_oct: Vec<u8> = Vec::new();
 rt::push_bytes(&mut h_oct, "abcdefghi".as_bytes());
 rt::push_byte(&mut h_oct, 8);
 assert!(pcre_span_eq(m_oct10.find(&h_oct), 0, 10));
@@ -236,7 +240,7 @@ assert!(pcre_span_eq(m_octA.find(b"xAy"), 1, 2));
 let m_oct_long: PcreMatcher = compile_pcre("^\\123456789$")?;
 assert!(m_oct_long.is_match(b"S456789"));
 let m_oct0: PcreMatcher = compile_pcre("\\010")?;
-let h_bs: Bytes = v016p_raw(&[8]);
+let h_bs: Vec<u8> = v016p_raw(&[8]);
 assert!(m_oct0.is_match(&h_bs));
 // \g absolute, braced, and relative backrefs.
 assert!(needs_pcre("(a)(b)\\g-1"));
@@ -254,7 +258,7 @@ assert!(pcre_span_eq(mg_relb.find(b"aba"), 0, 3));
 let mfwd_g: PcreMatcher = compile_pcre("^(?:\\g{10}|(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)){2}$")?;
 assert!(mfwd_g.is_match(b"abcdefghijj"));
 let mfwd_oct: PcreMatcher = compile_pcre("^(a)(b)(c)(d)(e)(f)(g)(h)(i)\\10(j)$")?;
-let mut h_oct_fwd: Bytes = Bytes::new();
+let mut h_oct_fwd: Vec<u8> = Vec::new();
 rt::push_bytes(&mut h_oct_fwd, "abcdefghi".as_bytes());
 rt::push_byte(&mut h_oct_fwd, 8);
 rt::push_bytes(&mut h_oct_fwd, "j".as_bytes());
@@ -308,7 +312,7 @@ let m_pos: PcreMatcher = compile_pcre("[[:alpha:]]")?;
 assert!(m_pos.is_match(b"z") && !m_pos.is_match(b"9"));
 // Octal and literal \8/\9 inside PCRE character classes.
 let m_coct: PcreMatcher = compile_pcre("[\\10]")?;
-let h_bs: Bytes = v016p_raw(&[8]);
+let h_bs: Vec<u8> = v016p_raw(&[8]);
 assert!(m_coct.is_match(&h_bs));
 let m_c8: PcreMatcher = compile_pcre("[\\8]")?;
 assert!(m_c8.is_match(b"8"));
@@ -331,7 +335,7 @@ Ok(())
 fn v016_p1_u8_apis_step_zero_width_matches_per_byte_while_str_apis_keep_scalar_step() {
 rt::testing::check(|| {
 let hay: Str = Str::lit("xßy");
-let mut hb: Bytes = Bytes::new();
+let mut hb: Vec<u8> = Vec::new();
 rt::push_bytes(&mut hb, hay.as_bytes());
 let dv = &hb[..];
 // Raw-byte APIs match rg: offsets 0, 1, 2, 3, 4 on "xßy" (len 4).
@@ -374,50 +378,50 @@ rt::testing::check(|| {
 let mb: Matcher = Matcher::compile("\\b", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let mnb: Matcher = Matcher::compile("\\B", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 // abc\x80def -> 0, 3, 7 (no extra boundary at 4!)
-let d1: Bytes = v016p_raw(&[97, 98, 99, 0x80, 100, 101, 102]);
+let d1: Vec<u8> = v016p_raw(&[97, 98, 99, 0x80, 100, 101, 102]);
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes(&mb, &d1)), "0-0,3-3,7-7");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes(&mb, &d1)), "0-0,3-3,7-7");
 // ab\x80cd -> 0, 2, 5
-let d2: Bytes = v016p_raw(&[97, 98, 0x80, 99, 100]);
+let d2: Vec<u8> = v016p_raw(&[97, 98, 0x80, 99, 100]);
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes(&mb, &d2)), "0-0,2-2,5-5");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes(&mb, &d2)), "0-0,2-2,5-5");
 // ab\x80\x80cd -> 0, 2, 3, 6
-let d3: Bytes = v016p_raw(&[97, 98, 0x80, 0x80, 99, 100]);
+let d3: Vec<u8> = v016p_raw(&[97, 98, 0x80, 0x80, 99, 100]);
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes(&mb, &d3)), "0-0,2-2,3-3,6-6");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes(&mb, &d3)), "0-0,2-2,3-3,6-6");
 // \x80abc -> 1, 4
-let d4: Bytes = v016p_raw(&[0x80, 97, 98, 99]);
+let d4: Vec<u8> = v016p_raw(&[0x80, 97, 98, 99]);
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes(&mb, &d4)), "1-1,4-4");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes(&mb, &d4)), "1-1,4-4");
 // a\xc3b (truncated lead) -> 0, 1, 2, 3
-let d5: Bytes = v016p_raw(&[97, 0xc3, 98]);
+let d5: Vec<u8> = v016p_raw(&[97, 0xc3, 98]);
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes(&mb, &d5)), "0-0,1-1,2-2,3-3");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes(&mb, &d5)), "0-0,1-1,2-2,3-3");
 // a\x80b -> \b at 0, 1, 3 and \B at 2
-let d6: Bytes = v016p_raw(&[97, 0x80, 98]);
+let d6: Vec<u8> = v016p_raw(&[97, 0x80, 98]);
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes(&mb, &d6)), "0-0,1-1,3-3");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes(&mb, &d6)), "0-0,1-1,3-3");
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes(&mnb, &d6)), "2-2");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes(&mnb, &d6)), "2-2");
 // 4 stray continuation bytes exceed decode_last's 3-byte lookback window:
 // abc\x80\x80\x80\x80def -> 0, 3, 4, 5, 6, 7, 10
-let d7: Bytes = v016p_raw(&[97, 98, 99, 0x80, 0x80, 0x80, 0x80, 100, 101, 102]);
+let d7: Vec<u8> = v016p_raw(&[97, 98, 99, 0x80, 0x80, 0x80, 0x80, 100, 101, 102]);
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes(&mb, &d7)), "0-0,3-3,4-4,5-5,6-6,7-7,10-10");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes(&mb, &d7)), "0-0,3-3,4-4,5-5,6-6,7-7,10-10");
 // Unicode \B fails on invalid UTF-8 / mid-codepoint bytes (matches regex-automata is_word_unicode_negate).
-let mut dxby: Bytes = Bytes::new();
+let mut dxby: Vec<u8> = Vec::new();
 rt::push_bytes(&mut dxby, "xßy".as_bytes());
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes_raw(&mnb, &dxby)), "1-1,3-3");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes_raw(&mnb, &dxby)), "1-1,3-3");
-let d_bad2: Bytes = v016p_raw(&[0x80, 0x80]);
+let d_bad2: Vec<u8> = v016p_raw(&[0x80, 0x80]);
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes_raw(&mnb, &d_bad2)), "");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes_raw(&mnb, &d_bad2)), "");
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes_raw(&mnb, &d1)), "1-1,2-2,4-4,5-5,6-6");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes_raw(&mnb, &d1)), "1-1,2-2,4-4,5-5,6-6");
-let d_bang: Bytes = v016p_raw(&[33, 0x80, 33]);
+let d_bang: Vec<u8> = v016p_raw(&[33, 0x80, 33]);
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes_raw(&mnb, &d_bang)), "0-0,2-2,3-3");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes_raw(&mnb, &d_bang)), "0-0,2-2,3-3");
-let d_b0: Bytes = v016p_raw(&[0x80, 33]);
+let d_b0: Vec<u8> = v016p_raw(&[0x80, 33]);
 assert_eq!(&*v016p_spans_fmt(&find_all_bytes_raw(&mnb, &d_b0)), "2-2");
 assert_eq!(&*v016p_spans_fmt(&pike_find_all_bytes_raw(&mnb, &d_b0)), "2-2");
 // PCRE \B under Unicode rejects continuation/mid-codepoint positions matching rg 16.0.0 -P:
@@ -431,12 +435,12 @@ assert_eq!(p_nwb.count_all(&d_bad2, false), 2);
 assert!(pcre_span_eq(p_nwb.find_at(&d_bad2, 0), 0, 0));
 assert!(pcre_span_eq(p_nwb.find_at(&d_bad2, 1), 2, 2));
 assert_eq!(p_nwb.count_all(&d1, false), 4);
-let d_b2: Bytes = v016p_raw(&[33, 0x80, 0x80, 33]);
+let d_b2: Vec<u8> = v016p_raw(&[33, 0x80, 0x80, 33]);
 assert_eq!(p_nwb.count_all(&d_b2, false), 4);
-let mut d_han: Bytes = Bytes::new();
+let mut d_han: Vec<u8> = Vec::new();
 rt::push_bytes(&mut d_han, "x中y".as_bytes());
 assert_eq!(p_nwb.count_all(&d_han, false), 2);
-let mut d_emo: Bytes = Bytes::new();
+let mut d_emo: Vec<u8> = Vec::new();
 rt::push_bytes(&mut d_emo, "x😀y".as_bytes());
 assert_eq!(p_nwb.count_all(&d_emo, false), 0);
 // Non-Unicode PCRE (?-u)\B treats byte 2 inside xßy as raw non-word when probed at byte 2.

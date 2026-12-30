@@ -138,11 +138,11 @@ display_path_bytes_for(path, strip_dot, target_os() as u8)
 
 /// Translates `bgrep`'s flags into `walk.Options`, flipping `--glob` entries into `excludes`.
 pub fn walk_opts(roots: &Vec<Str>, opts: &Options, gitignore: heme_walk::GitIgnorePolicy) -> heme_walk::Options {
-let mut wo: heme_walk::Options = heme_walk::Options::new(roots);
+let mut wo: heme_walk::Options = heme_walk::Options::from_strs(roots);
 wo.hidden = opts.hidden;
 wo.no_ignore = opts.no_ignore;
 wo.gitignore = gitignore;
-wo.max_depth = opts.max_depth.unwrap_or(0);
+wo.max_depth = opts.max_depth;
 wo.enter_git = true;
 // A metadata sort orders files by a time only `stat` knows, so the walk itself stays unsorted.
 wo.sorted = opts.is_sorted() && !opts.stop_on_match() && !opts.sorts_by_time();
@@ -349,13 +349,13 @@ if res.quiet && res.matched {
 
 /// Counts one search unit's errno as an error and reports it like `rg`, unless it is `EPIPE`,
 /// which stops the whole run at once.
-pub(crate) fn note_unit_errno(shown: &str, opts: &Options, code: i32, status: &mut RunResult) -> Result<(), Errno> {
+pub(crate) fn note_unit_errno(shown: &[u8], opts: &Options, code: i32, status: &mut RunResult) -> Result<(), Errno> {
 if code == libc::EPIPE {
 return Err(Errno { code });
 }
 status.had_error = true;
 if !opts.no_messages {
-rt::sys::stdio::eprintln(&fmt_errno_msg(shown.as_bytes(), code));
+rt::sys::stdio::eprintln(&fmt_errno_msg(shown, code));
 };
 Ok(())
 }
@@ -378,7 +378,7 @@ Some(match search_compressed_path(path, opts, e, color, file_shape(opts), sink, 
 Some(match search_file(path, opts, e, color, origin, scratch, sink, ctx, sink_mode) { Ok(v) => v, Err(e) => break 'try_15 Err(e) })
 })
 } { Ok(v) => v, Err(rt::OneOf2::A(Errno { code })) => {
-note_unit_errno(&path_lossy(path), opts, code, status).map_err(rt::OneOf2::A)?;
+note_unit_errno(path, opts, code, status).map_err(rt::OneOf2::A)?;
 None
 }, Err(e) => return Err(e), };
 Ok(admit_unit(hit, totals))
@@ -388,7 +388,7 @@ pub(crate) fn run_stdin(opts: &Options, e: &Engine, color: bool, totals: &mut To
 let hit: Option<FileHit> = match 'try_16: {
 Ok(Some(match search_stdin(opts, e, color, scratch, sink, ctx, sink_mode) { Ok(v) => v, Err(e) => break 'try_16 Err(e) }))
 } { Ok(v) => v, Err(rt::OneOf2::A(Errno { code })) => {
-note_unit_errno("<stdin>", opts, code, status).map_err(rt::OneOf2::A)?;
+note_unit_errno(b"<stdin>", opts, code, status).map_err(rt::OneOf2::A)?;
 None
 }, Err(e) => return Err(e), };
 Ok(admit_unit(hit, totals))

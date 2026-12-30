@@ -23,6 +23,8 @@ pub(crate) const CACHE_SIP_K1: u64 = 0x0f0e0d0c0b0a0908;
 
 pub(crate) const POSIX_NAMES: [&str; 12] = ["alnum", "alpha", "blank", "cntrl", "digit", "graph", "lower", "print", "punct", "space", "upper", "xdigit"];
 
+// Keep non-ASCII \p{Nd} in [:alpha:] so alnum == alpha | digit with digit = 0-9
+// (POSIX.1-2024 XBD 7.3.1; matches gawk under glibc C.UTF-8, tools/bconform/manifests/bawk.json).
 pub(crate) const POSIX_UNI: [&str; 12] = ["\\p{Alphabetic}\\p{Nd}", "[\\p{Alphabetic}\\p{Nd}--0-9]", "\\x09 \\u{1680}\\u{2000}-\\u{200a}\\u{202f}\\u{205f}\\u{3000}", "\\x00-\\x1f\\x7f-\\u{9f}", "0-9", "[\\p{Assigned}--\\x00-\\x20\\x7f-\\u{9f}\\u{1680}\\u{2000}-\\u{200a}\\u{2028}\\u{2029}\\u{202f}\\u{205f}\\u{3000}]", "\\p{Lowercase}", "[\\p{Assigned}--\\x00-\\x1f\\x7f-\\u{9f}]", "\\p{P}\\p{S}", "\\x09-\\x0d \\u{1680}\\u{2000}-\\u{200a}\\u{2028}\\u{2029}\\u{202f}\\u{205f}\\u{3000}", "\\p{Uppercase}", "0-9A-Fa-f"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,7 +50,7 @@ Suffix(Bytes),
 Exact(Bytes),
 ByteSet { set: ByteSet, plus: bool },
 ByteSetSeq { head: ByteSet, tail: ByteSet },
-TeddyAlt(heme_regex::Teddy),
+TeddyAlt(Box<heme_regex::Teddy>),
 ReqLit { needle: Bytes, p0: u64, p1: u64, b0: u8, b1: u8 },
 }
 
@@ -59,8 +61,8 @@ pub enc: Encoding,
 pub posix_mode: bool,
 pub paragraph_wrapped: bool,
 pub approx_bytes: u64,
-pub matcher: Option<heme_regex::Matcher>,
-pub(crate) ascii_matcher: Option<heme_regex::Matcher>,
+pub(crate) matcher: Option<Box<heme_regex::Matcher>>,
+pub(crate) ascii_matcher: Option<Box<heme_regex::Matcher>>,
 pub(crate) key_hash: u64,
 pub(crate) engine: FastEngine,
 }
@@ -82,6 +84,7 @@ pub total_bytes: u64,
 pub clock: u64,
 pub scratch: heme_regex::Scratch,
 pub(crate) raw_spans: Vec<heme_regex::Span>,
+pub(crate) last_idx: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -127,7 +130,7 @@ GroupFrame { start_pos, atom_count: 0, has_alt: false, max_depth: 0, last_is_anc
 }
 
 #[inline]
-pub(crate) fn make_awk_re(raw_pat: Bytes, enc: Encoding, posix_mode: bool, paragraph_wrapped: bool, approx_bytes: u64, matcher: Option<heme_regex::Matcher>, engine: FastEngine) -> AwkRegex {
+pub(crate) fn make_awk_re(raw_pat: Bytes, enc: Encoding, posix_mode: bool, paragraph_wrapped: bool, approx_bytes: u64, matcher: Option<Box<heme_regex::Matcher>>, engine: FastEngine) -> AwkRegex {
 let kh: u64 = cache_key_hash(&raw_pat, enc, posix_mode, paragraph_wrapped);
 AwkRegex { raw_pat, enc, posix_mode, paragraph_wrapped, approx_bytes, matcher, key_hash: kh, engine, ascii_matcher: None }
 }
@@ -152,20 +155,10 @@ pub(crate) fn is_safe_ascii(b: u8) -> bool {
 (b >= b'a' && b <= b'z') || (b >= b'A' && b <= b'Z') || (b >= b'0' && b <= b'9') || b == b' ' || b == b':' || b == b'=' || b == b',' || b == b'/' || b == b'_' || b == b';' || b == b'!' || b == b'@' || b == b'#' || b == b'%' || b == b'<' || b == b'>'
 }
 
-#[inline]
-pub(crate) fn hex_lo(v: u32) -> u8 {
-let d: u8 = (v & 0xf) as u8;
-if d < 10 {
-b'0' + d
-} else {
-b'a' + (d - 10)
-}
-}
-
 pub(crate) fn push_hex_byte(out: &mut Bytes, b: u8) {
 rt::push_bytes(out, "\\x".as_bytes());
-rt::push_byte(out, hex_lo((b >> 4) as u32));
-rt::push_byte(out, hex_lo(b as u32));
+rt::push_byte(out, rt::enc::hex_digit_lower((b >> 4) as u64));
+rt::push_byte(out, rt::enc::hex_digit_lower(b as u64));
 }
 
 pub(crate) fn push_escaped_cp(out: &mut Bytes, cp: u32, enc: Encoding) {
@@ -188,7 +181,7 @@ let mut shift: u32 = 20;
 loop {
 let nib: u32 = (cp >> shift) & 0xf;
 if nib != 0 || started || shift == 0 {
-rt::push_byte(out, hex_lo(nib));
+rt::push_byte(out, rt::enc::hex_digit_lower(nib as u64));
 started = true;
 }
 if shift == 0 {
@@ -327,6 +320,39 @@ i += 1;
 None
 }
 
+/// Given `pat[start] == '['`, returns the index just past the matching closing `']'`, or `.None`
+/// if the bracket expression (or a nested `[:`, `[.`, or `[=` element) is unclosed or ends with a
+/// trailing backslash.
+pub(crate) fn skip_bracket_expr(pat: &[u8], start: u64) -> Option<u64> {
+let n: u64 = pat.len() as u64;
+let mut i: u64 = start + 1;
+if i < n && pat[i as usize] == b'^' {
+i += 1;
+}
+let mut first: bool = true;
+while i < n {
+let bc: u8 = pat[i as usize];
+if bc == b']' && !first {
+return Some(i + 1);
+}
+first = false;
+if bc == b'\\' {
+if i + 1 >= n {
+return None;
+}
+i += 2;
+} else if bc == b'[' && i + 1 < n && is_posix_bracket_kind(pat[(i + 1) as usize]) {
+let Some(cl) = find_bracket_close(pat, i + 2, pat[(i + 1) as usize]) else {
+return None;
+};
+i = cl + 2;
+} else {
+i += 1;
+}
+}
+None
+}
+
 pub(crate) fn decode_single_coll(sb: &[u8], lo: u64, hi: u64, enc: Encoding) -> Result<u32, RegexError> {
 if hi == lo {
 return Err(RegexError::Invalid(Str::lit("empty collating or equivalence element")));
@@ -358,10 +384,12 @@ st.pos += 1;
 break;
 }
 first = false;
-if b == b'[' && st.pos + 2 < sb.len() as u64 {
+if b == b'[' && st.pos + 1 < sb.len() as u64 {
 let kind: u8 = sb[(st.pos + 1) as usize];
-if kind == b':' || kind == b'.' || kind == b'=' {
-if let Some(close) = find_bracket_close(sb, st.pos + 2, kind) {
+if is_posix_bracket_kind(kind) {
+let Some(close) = find_bracket_close(sb, st.pos + 2, kind) else {
+return Err(RegexError::Invalid(Str::lit("unterminated bracket expression")));
+};
 let lo: u64 = st.pos + 2;
 st.pos = close + 2;
 if kind == b':' {
@@ -379,10 +407,9 @@ has_prev = kind == b'.';
 continue;
 }
 }
-}
 if b == b'-' && has_prev && st.pos + 1 < sb.len() as u64 && sb[(st.pos + 1) as usize] != b']' {
 st.pos += 1;
-let end_cp: u32 = if st.pos + 2 < sb.len() as u64 && sb[st.pos as usize] == b'[' && (sb[(st.pos + 1) as usize] == b':' || sb[(st.pos + 1) as usize] == b'.' || sb[(st.pos + 1) as usize] == b'=') {
+let end_cp: u32 = if st.pos + 1 < sb.len() as u64 && sb[st.pos as usize] == b'[' && is_posix_bracket_kind(sb[(st.pos + 1) as usize]) {
 let kind: u8 = sb[(st.pos + 1) as usize];
 match find_bracket_close(sb, st.pos + 2, kind) {
 Some(close) => {
@@ -393,7 +420,7 @@ return Err(RegexError::Invalid(Str::lit("invalid range endpoint in bracket expre
 }
 decode_single_coll(sb, lo, close, st.enc)?
 },
-None => read_unit_cp(sb, st)?,
+None => return Err(RegexError::Invalid(Str::lit("unterminated bracket expression"))),
 }
 } else {
 read_unit_cp(sb, st)?
@@ -522,6 +549,17 @@ _ => Ok(()),
 }
 }
 
+#[inline(always)]
+pub(crate) fn wrap_group(st: &mut EreState, start: u64, depth: u32) -> Result<u32, RegexError> {
+let next: u32 = depth + 1;
+if next >= st.max_depth {
+return Err(RegexError::TooDeep);
+}
+st.open_starts.push(start);
+rt::push_byte(&mut st.buf, b')');
+Ok(next)
+}
+
 pub(crate) fn consume_quantifiers(sb: &[u8], st: &mut EreState, atom_start: u64, anc_in: bool, q_in: bool, d_in: u32) -> Result<(bool, bool, u32), RegexError> {
 let mut anc: bool = anc_in;
 let mut has_q: bool = q_in;
@@ -530,12 +568,7 @@ while st.pos < sb.len() as u64 {
 let b: u8 = sb[st.pos as usize];
 if b == b'*' || b == b'+' || b == b'?' {
 if has_q || anc {
-depth += 1;
-if depth >= st.max_depth {
-return Err(RegexError::TooDeep);
-}
-st.open_starts.push(atom_start);
-rt::push_byte(&mut st.buf, b')');
+depth = wrap_group(st, atom_start, depth)?;
 anc = false;
 }
 rt::push_byte(&mut st.buf, b);
@@ -548,12 +581,7 @@ IntervalScan::NotInterval => break,
 IntervalScan::TooLarge | IntervalScan::Reversed => fail_interval_err(iv)?,
 IntervalScan::Ok { min_v, has_max, max_v, next_pos } => {
 if has_q || anc {
-depth += 1;
-if depth >= st.max_depth {
-return Err(RegexError::TooDeep);
-}
-st.open_starts.push(atom_start);
-rt::push_byte(&mut st.buf, b')');
+depth = wrap_group(st, atom_start, depth)?;
 anc = false;
 }
 rt::push_byte(&mut st.buf, b'{');
@@ -625,14 +653,11 @@ Ok(out)
 /// `pkg/regex`'s `PAT_DEPTH = 32` limit. Returns `RegexError.TooDeep` if non-redundant
 /// nesting still exceeds the limit.
 pub fn translate_ere(pat: &[u8], enc: Encoding, posix_mode: bool, paragraph_wrap: bool) -> Result<Bytes, RegexError> {
-let mut all_safe: bool = true;
-for i in 0..pat.len() as u64 {
+'find_16: { for i in 0..pat.len() as u64 {
 if !is_safe_ascii(pat[i as usize]) {
-all_safe = false;
-break;
+break 'find_16;
 }
 }
-if all_safe {
 let prefix: Str = ere_prefix(enc, paragraph_wrap);
 let mut out: Bytes = Bytes::with_capacity(prefix.len() + pat.len() + 1);
 rt::push_bytes(&mut out, prefix.as_bytes());
@@ -641,7 +666,7 @@ if paragraph_wrap {
 rt::push_byte(&mut out, b')');
 }
 return Ok(out);
-}
+ }
 let mut st: EreState = EreState { pos: 0, enc, posix_mode, max_depth: if paragraph_wrap {
 ERE_PAT_DEPTH_LIMIT - 1
 } else {
@@ -691,12 +716,7 @@ let mut added: u64 = if need_wrap {
 child.atom_count
 };
 if need_wrap {
-ad += 1;
-if ad >= st.max_depth {
-return Err(RegexError::TooDeep);
-}
-st.open_starts.push(child.start_pos);
-rt::push_byte(&mut st.buf, b')');
+ad = wrap_group(&mut st, child.start_pos, ad)?;
 }
 if next_q {
 let (qa, qq, qd) = consume_quantifiers(pat, &mut st, child.start_pos, aa, aq, ad)?;
@@ -770,7 +790,7 @@ let max_cp: u32 = if matches!(st.enc, Encoding::Single) {
 if cp > max_cp {
 rt::push_bytes(&mut st.buf, "[a--a]".as_bytes());
 } else {
-{ let item_17__ = st.enc; push_escaped_cp(&mut st.buf, cp, item_17__) };
+{ let item_19__ = st.enc; push_escaped_cp(&mut st.buf, cp, item_19__) };
 }
 }
 let (qa, qq, qd) = consume_quantifiers(pat, &mut st, atom_start, is_anc, false, 0)?;
@@ -825,37 +845,10 @@ i += 2;
 continue;
 }
 if c == b'[' {
-i += 1;
-if i < n && pat[i as usize] == b'^' {
-i += 1;
-}
-let mut first: bool = true;
-let mut closed: bool = false;
-while i < n {
-let bc: u8 = pat[i as usize];
-if bc == b']' && !first {
-i += 1;
-closed = true;
-break;
-}
-first = false;
-if bc == b'\\' {
-if i + 1 >= n {
+let Some(next) = skip_bracket_expr(pat, i) else {
 return pat;
-}
-i += 2;
-} else if bc == b'[' && i + 2 < n && (pat[(i + 1) as usize] == b':' || pat[(i + 1) as usize] == b'.' || pat[(i + 1) as usize] == b'=') {
-i = match find_bracket_close(pat, i + 2, pat[(i + 1) as usize]) {
-Some(cl) => cl + 2,
-None => i + 1,
 };
-} else {
-i += 1;
-}
-}
-if !closed {
-return pat;
-}
+i = next;
 continue;
 }
 if c == b'(' {
@@ -968,37 +961,25 @@ None
 
 pub(crate) fn parse_translated(translated: &Bytes, enc: Encoding) -> Result<heme_regex::Parsed, RegexError> {
 let text: Str = match rt::bytes::bytes_::to_str_ascii(translated) { Ok(v) => v, Err(Malformed { .. }) => return Err(RegexError::Invalid(Str::lit("non-ASCII translated regex"))), };
-Ok(match 'try_23: {
+Ok(match 'try_24: {
 Ok(if matches!(enc, Encoding::Single) {
-match heme_regex::parse_runtime_bytes(&text) { Ok(v) => v, Err(e) => break 'try_23 Err(e) }
+match heme_regex::parse_runtime_bytes(&text) { Ok(v) => v, Err(e) => break 'try_24 Err(e) }
 } else {
-match heme_regex::parse_runtime_lossy(&text) { Ok(v) => v, Err(e) => break 'try_23 Err(e) }
+match heme_regex::parse_runtime_lossy(&text) { Ok(v) => v, Err(e) => break 'try_24 Err(e) }
 })
 } { Ok(v) => v, Err(heme_regex::Refused { why, .. }) => return Err(map_refused(&why)), })
 }
 
 #[inline]
-pub(crate) fn mk_lit_pair(ns: &[u8]) -> (u64, u64, u8, u8) {
-if ns.len() >= 2 {
-let (p0, p1) = rt::bytes::find_pair_offsets(ns);
-(p0, p1, ns[p0 as usize], ns[p1 as usize])
-} else if ns.len() == 1 {
-(0, 0, ns[0], ns[0])
-} else {
-(0, 0, 0, 0)
-}
-}
-
-#[inline]
 pub(crate) fn mk_lit_engine(needle: Bytes) -> FastEngine {
-let (p0, p1, b0, b1) = mk_lit_pair(&needle);
-FastEngine::Literal { needle, p0, p1, b0, b1 }
+let pr: PfLitPair = pf_make_pair(&needle);
+FastEngine::Literal { needle, p0: pr.p0, p1: pr.p1, b0: pr.b0, b1: pr.b1 }
 }
 
 #[inline]
 pub(crate) fn mk_req_lit_engine(needle: Bytes) -> FastEngine {
-let (p0, p1, b0, b1) = mk_lit_pair(&needle);
-FastEngine::ReqLit { needle, p0, p1, b0, b1 }
+let pr: PfLitPair = pf_make_pair(&needle);
+FastEngine::ReqLit { needle, p0: pr.p0, p1: pr.p1, b0: pr.b0, b1: pr.b1 }
 }
 
 #[inline]
@@ -1011,11 +992,6 @@ pub(crate) fn try_single_byte_alts_set(arms: &[Bytes], enc: Encoding) -> Option<
 if arms.len() < 2 {
 return None;
 }
-let limit: u8 = if matches!(enc, Encoding::Utf8) {
-128
-} else {
-255
-};
 let is_utf8: bool = matches!(enc, Encoding::Utf8);
 let mut bm: [u64; 4] = [0u64; 4];
 for i in 0..arms.len() as u64 {
@@ -1024,7 +1000,7 @@ if s.len() != 1 {
 return None;
 }
 let b: u8 = s[0];
-if is_utf8 && b >= limit {
+if is_utf8 && b >= 128 {
 return None;
 }
 bm_set_byte(&mut bm, b);
@@ -1062,61 +1038,45 @@ closed = true;
 break;
 }
 first = false;
-if b == b'[' && pos + 2 < inner.len() as u64 {
-let kind: u8 = inner[(pos + 1) as usize];
-if (kind == b':' || kind == b'.' || kind == b'=') && matches!(find_bracket_close(inner, pos + 2, kind), Some(_)) {
-return None;
-}
-}
-if b == b'-' && has_prev && pos + 1 < inner.len() as u64 && inner[(pos + 1) as usize] != b']' {
+let is_range: bool = b == b'-' && has_prev && pos + 1 < inner.len() as u64 && inner[(pos + 1) as usize] != b']';
+let cb: u8 = if is_range {
 pos += 1;
-if pos + 2 < inner.len() as u64 && inner[pos as usize] == b'[' {
-let kind: u8 = inner[(pos + 1) as usize];
-if (kind == b':' || kind == b'.' || kind == b'=') && matches!(find_bracket_close(inner, pos + 2, kind), Some(_)) {
-return None;
-}
-}
-let end_cp: u32 = if inner[pos as usize] == b'\\' {
-let (cp, np) = match read_escaped_cp_at(inner, pos + 1, enc) { Ok(v) => v, Err(RegexError::Invalid(..) | RegexError::TooDeep | RegexError::BudgetExceeded) => return None, };
-pos = np;
-cp
+inner[pos as usize]
 } else {
-let u: CharUnit = decode_unit(inner, pos, enc);
-if matches!(enc, Encoding::Utf8) && !u.valid {
-return None;
-}
-pos += u.byte_len;
-u.cp
+b
 };
-if end_cp >= limit || prev_cp > end_cp {
+if cb == b'[' && pos + 1 < inner.len() as u64 && is_posix_bracket_kind(inner[(pos + 1) as usize]) {
 return None;
 }
-let mut c: u32 = prev_cp;
-while c <= end_cp {
-bm_set_byte(&mut bm, c as u8);
-c += 1;
-}
-has_prev = false;
-continue;
-}
-let cp: u32 = if b == b'\\' {
-let (cv, np) = match read_escaped_cp_at(inner, pos + 1, enc) { Ok(v) => v, Err(RegexError::Invalid(..) | RegexError::TooDeep | RegexError::BudgetExceeded) => return None, };
+let cp: u32 = if cb == b'\\' {
+let Ok((cv, np)) = read_escaped_cp_at(inner, pos + 1, enc) else {
+return None;
+};
 pos = np;
 cv
 } else {
 let u: CharUnit = decode_unit(inner, pos, enc);
-if matches!(enc, Encoding::Utf8) && !u.valid {
-return None;
-}
 pos += u.byte_len;
 u.cp
 };
 if cp >= limit {
 return None;
 }
+if is_range {
+if prev_cp > cp {
+return None;
+}
+let mut c: u32 = prev_cp;
+while c <= cp {
+bm_set_byte(&mut bm, c as u8);
+c += 1;
+}
+has_prev = false;
+} else {
 bm_set_byte(&mut bm, cp as u8);
 prev_cp = cp;
 has_prev = true;
+}
 }
 if !closed {
 return None;
@@ -1169,7 +1129,7 @@ return None;
 Some((rt::ByteSet::from_bitmap(hbm), rt::ByteSet::from_bitmap(tbm)))
 }
 
-pub(crate) fn try_compile_ascii_matcher(t: &[u8]) -> Option<heme_regex::Matcher> {
+pub(crate) fn try_compile_ascii_matcher(t: &[u8]) -> Option<Box<heme_regex::Matcher>> {
 if t.len() < 6 || !rt::bytes::eq(&t[..6], b"(?s-u)") {
 return None;
 }
@@ -1199,12 +1159,12 @@ i += 1;
 let mut ab: Bytes = Bytes::with_capacity(t.len() - 2);
 rt::push_bytes(&mut ab, "(?s)".as_bytes());
 rt::push_bytes(&mut ab, &t[6..t.len()]);
-match 'try_29: {
-let am: heme_regex::Matcher = match heme_regex::Matcher::from_parsed(&(match heme_regex::parse_runtime_lossy(&(match rt::bytes::bytes_::to_str_ascii(&ab) { Ok(v) => v, Err(e) => break 'try_29 Err(rt::OneOf2::A(e)) })) { Ok(v) => v, Err(e) => break 'try_29 Err(rt::OneOf2::B(e)) }), heme_regex::CompileOptions { budget: heme_regex::BudgetMode::Runtime, longest: true, unicode: true, ucp: false, word: false, dialect: heme_regex::Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_29 Err(rt::OneOf2::B(e)) };
+match 'try_30: {
+let am: heme_regex::Matcher = match heme_regex::Matcher::from_parsed(&(match heme_regex::parse_runtime_lossy(&(match rt::bytes::bytes_::to_str_ascii(&ab) { Ok(v) => v, Err(e) => break 'try_30 Err(rt::OneOf2::A(e)) })) { Ok(v) => v, Err(e) => break 'try_30 Err(rt::OneOf2::B(e)) }), heme_regex::CompileOptions { budget: heme_regex::BudgetMode::Runtime, longest: true, unicode: true, ucp: false, word: false, dialect: heme_regex::Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_30 Err(rt::OneOf2::B(e)) };
 Ok(if am.uses_pike() {
 None
 } else {
-Some(am)
+Some(Box::new(am))
 })
 } { Ok(v) => v, Err(rt::OneOf2::A(Malformed { .. }) | rt::OneOf2::B(heme_regex::Refused { .. })) => None, }
 }
@@ -1233,7 +1193,7 @@ let mut sum: u64 = 0;
 for i in 0..arms.len() as u64 {
 sum += arms[i as usize].len() as u64;
 }
-return Ok(make_awk_re(raw, enc, posix_mode, false, base + sum + 512, None, FastEngine::TeddyAlt(teddy)));
+return Ok(make_awk_re(raw, enc, posix_mode, false, base + sum + std::mem::size_of::<heme_regex::Teddy>() as u64, None, FastEngine::TeddyAlt(Box::new(teddy))));
 }
 }
 if let Some((set, plus)) = parse_byteset_ere(pat, enc, false) {
@@ -1280,7 +1240,7 @@ if let Some(set) = try_single_byte_alts_set(&with_nl, enc) {
 return Ok(make_awk_re(raw, enc, posix_mode, true, base + 64, None, FastEngine::ByteSet { set, plus: false }));
 }
 if let Some(teddy) = heme_regex::Teddy::from_bytes(&with_nl, false) {
-return Ok(make_awk_re(raw, enc, posix_mode, true, base + sum + 512, None, FastEngine::TeddyAlt(teddy)));
+return Ok(make_awk_re(raw, enc, posix_mode, true, base + sum + std::mem::size_of::<heme_regex::Teddy>() as u64, None, FastEngine::TeddyAlt(Box::new(teddy))));
 }
 } else if let Some((set, plus)) = parse_byteset_ere(pat, enc, true) {
 return Ok(make_awk_re(raw, enc, posix_mode, true, base + 64, None, FastEngine::ByteSet { set, plus }));
@@ -1291,13 +1251,13 @@ Some(needle) => mk_req_lit_engine(needle),
 None => FastEngine::General,
 };
 let matcher: heme_regex::Matcher = match heme_regex::Matcher::from_parsed(&parsed, heme_regex::CompileOptions { budget: heme_regex::BudgetMode::Runtime, longest: true, unicode: true, ucp: false, word: false, dialect: heme_regex::Dialect::Default }) { Ok(v) => v, Err(heme_regex::Refused { why, .. }) => return Err(map_refused(&why)), };
-let ascii_m: Option<heme_regex::Matcher> = if matches!(enc, Encoding::Single) && matcher.uses_pike() {
+let ascii_m: Option<Box<heme_regex::Matcher>> = if matches!(enc, Encoding::Single) && matcher.uses_pike() {
 try_compile_ascii_matcher(&translated)
 } else {
 None
 };
 let extra_est: u64 = match &ascii_m {
-Some(am) => if am.has_flat_dfa() {
+Some(am) => if (&**am).has_flat_dfa() {
 4096 + translated.len() as u64 * 16
 } else {
 1024
@@ -1309,14 +1269,14 @@ let est: u64 = extra_est + (if matcher.has_flat_dfa() {
 } else {
 1024 + translated.len() as u64 * 8
 });
-let mut out_re: AwkRegex = make_awk_re(raw, enc, posix_mode, paragraph_wrap, base + est, Some(matcher), engine);
+let mut out_re: AwkRegex = make_awk_re(raw, enc, posix_mode, paragraph_wrap, base + est, Some(Box::new(matcher)), engine);
 out_re.ascii_matcher = ascii_m;
 Ok(out_re)
 }
 
 impl RegexCache {
 pub fn new() -> RegexCache {
-RegexCache { const_count: 0, entries: Vec::new(), total_bytes: 0, clock: 0, scratch: heme_regex::Scratch::new(), raw_spans: Vec::new() }
+RegexCache { const_count: 0, entries: Vec::new(), total_bytes: 0, clock: 0, scratch: heme_regex::Scratch::new(), raw_spans: Vec::new(), last_idx: None }
 }
 }
 
@@ -1343,20 +1303,40 @@ h
 }
 }
 
+#[inline]
+pub(crate) fn cache_key_eq(re: &AwkRegex, pat: &[u8], enc: Encoding, posix_mode: bool, paragraph_wrap: bool) -> bool {
+re.enc == enc && re.posix_mode == posix_mode && re.paragraph_wrapped == paragraph_wrap && rt::bytes::eq(&re.raw_pat, pat)
+}
+
 impl RegexCache {
 /// Inserts or fetches a cached compiled regex keyed by `(enc, posix_mode, paragraph_wrap, pat)`.
 /// Entries below `const_count` and entries with `pins > 0` are never evicted.
+#[inline]
 pub fn get_or_compile(&mut self, pat: &[u8], enc: Encoding, posix_mode: bool, paragraph_wrap: bool) -> Result<RegexHandle, RegexError> {
 self.clock += 1;
 let stamp: u64 = self.clock;
+if let Some(li32) = self.last_idx {
+let li: u64 = li32 as u64;
+if li < self.entries.len() as u64 && self.entries[li as usize].active && let Some(ref re) = *self.entries[li as usize].re && cache_key_eq(re, pat, enc, posix_mode, paragraph_wrap) {
+self.entries[li as usize].stamp = stamp;
+return Ok(RegexHandle { id: li32, gen_: self.entries[li as usize].gen_ });
+}
+}
+regex_cache_get_or_compile_slow(self, pat, enc, posix_mode, paragraph_wrap, stamp)
+}
+}
+
+#[cold]
+pub(crate) fn regex_cache_get_or_compile_slow(cache: &mut RegexCache, pat: &[u8], enc: Encoding, posix_mode: bool, paragraph_wrap: bool, stamp: u64) -> Result<RegexHandle, RegexError> {
 let h: u64 = cache_key_hash(pat, enc, posix_mode, paragraph_wrap);
-for i in 0..self.entries.len() as u64 {
-if !self.entries[i as usize].active {
+for i in 0..cache.entries.len() as u64 {
+if !cache.entries[i as usize].active {
 continue;
 }
-if let Some(ref re) = *self.entries[i as usize].re && (re.key_hash == 0 || re.key_hash == h) && re.enc == enc && re.posix_mode == posix_mode && re.paragraph_wrapped == paragraph_wrap && rt::bytes::eq(&re.raw_pat, pat) {
-self.entries[i as usize].stamp = stamp;
-return Ok(RegexHandle { id: i as u32, gen_: self.entries[i as usize].gen_ });
+if let Some(ref re) = *cache.entries[i as usize].re && (re.key_hash == 0 || re.key_hash == h) && cache_key_eq(re, pat, enc, posix_mode, paragraph_wrap) {
+cache.entries[i as usize].stamp = stamp;
+cache.last_idx = Some(i as u32);
+return Ok(RegexHandle { id: i as u32, gen_: cache.entries[i as usize].gen_ });
 }
 }
 let re: AwkRegex = compile_ere(pat, enc, posix_mode, paragraph_wrap)?;
@@ -1364,40 +1344,40 @@ let approx: u64 = re.approx_bytes;
 if approx > REGEX_CACHE_MAX_BYTES {
 return Err(RegexError::BudgetExceeded);
 }
-let base: u64 = if self.const_count <= self.entries.len() as u64 {
-self.const_count
+let base: u64 = if cache.const_count <= cache.entries.len() as u64 {
+cache.const_count
 } else {
-self.entries.len() as u64
+cache.entries.len() as u64
 };
 let mut dyn_active: u64 = 0;
 let mut evict_count: u64 = 0;
 let mut evict_bytes: u64 = 0;
-for i in base..self.entries.len() as u64 {
-if self.entries[i as usize].active {
+for i in base..cache.entries.len() as u64 {
+if cache.entries[i as usize].active {
 dyn_active += 1;
-if self.entries[i as usize].pins == 0 {
+if cache.entries[i as usize].pins == 0 {
 evict_count += 1;
-if let Some(er) = &*self.entries[i as usize].re {
+if let Some(er) = &*cache.entries[i as usize].re {
 evict_bytes += er.approx_bytes;
 }
 }
 }
 }
-let locked_bytes: u64 = if self.total_bytes > evict_bytes {
-self.total_bytes - evict_bytes
+let locked_bytes: u64 = if cache.total_bytes > evict_bytes {
+cache.total_bytes - evict_bytes
 } else {
 0
 };
 if (dyn_active >= REGEX_CACHE_MAX_ENTRIES && evict_count == 0) || locked_bytes > REGEX_CACHE_MAX_BYTES - approx {
 return Err(RegexError::BudgetExceeded);
 }
-while dyn_active >= REGEX_CACHE_MAX_ENTRIES || self.total_bytes > REGEX_CACHE_MAX_BYTES - approx {
+while dyn_active >= REGEX_CACHE_MAX_ENTRIES || cache.total_bytes > REGEX_CACHE_MAX_BYTES - approx {
 let mut found: bool = false;
 let mut victim: u64 = 0;
 let mut best: u64 = 0;
-for i in base..self.entries.len() as u64 {
-if self.entries[i as usize].active && self.entries[i as usize].pins == 0 {
-let st: u64 = self.entries[i as usize].stamp;
+for i in base..cache.entries.len() as u64 {
+if cache.entries[i as usize].active && cache.entries[i as usize].pins == 0 {
+let st: u64 = cache.entries[i as usize].stamp;
 if !found || st < best {
 found = true;
 victim = i;
@@ -1408,42 +1388,43 @@ best = st;
 if !found {
 return Err(RegexError::BudgetExceeded);
 }
-let ob: u64 = match &*self.entries[victim as usize].re {
+let ob: u64 = match &*cache.entries[victim as usize].re {
 Some(er) => er.approx_bytes,
 None => 0,
 };
-self.total_bytes = if self.total_bytes > ob {
-self.total_bytes - ob
+cache.total_bytes = if cache.total_bytes > ob {
+cache.total_bytes - ob
 } else {
 0
 };
-let g: u32 = self.entries[victim as usize].gen_;
-self.entries[victim as usize].active = false;
-self.entries[victim as usize].re = std::rc::Rc::new(None);
-self.entries[victim as usize].gen_ = if g == 0xffff_ffff {
+let g: u32 = cache.entries[victim as usize].gen_;
+cache.entries[victim as usize].active = false;
+cache.entries[victim as usize].re = std::rc::Rc::new(None);
+cache.entries[victim as usize].gen_ = if g == 0xffff_ffff {
 1
 } else {
 g + 1
 };
 dyn_active -= 1;
 }
-for i in base..self.entries.len() as u64 {
-if !self.entries[i as usize].active {
-let gen_: u32 = if self.entries[i as usize].gen_ == 0 {
+for i in base..cache.entries.len() as u64 {
+if !cache.entries[i as usize].active {
+let gen_: u32 = if cache.entries[i as usize].gen_ == 0 {
 1
 } else {
-self.entries[i as usize].gen_
+cache.entries[i as usize].gen_
 };
-self.entries[i as usize] = RegexCacheEntry { active: true, gen_, pins: 0, stamp, re: std::rc::Rc::new(Some(re)) };
-self.total_bytes += approx;
+cache.entries[i as usize] = RegexCacheEntry { active: true, gen_, pins: 0, stamp, re: std::rc::Rc::new(Some(re)) };
+cache.total_bytes += approx;
+cache.last_idx = Some(i as u32);
 return Ok(RegexHandle { id: i as u32, gen_ });
 }
 }
-let id: u32 = self.entries.len() as u64 as u32;
-self.total_bytes += approx;
-self.entries.push(RegexCacheEntry { active: true, gen_: 1, pins: 0, stamp, re: std::rc::Rc::new(Some(re)) });
+let id: u32 = cache.entries.len() as u64 as u32;
+cache.total_bytes += approx;
+cache.entries.push(RegexCacheEntry { active: true, gen_: 1, pins: 0, stamp, re: std::rc::Rc::new(Some(re)) });
+cache.last_idx = Some(id);
 Ok(RegexHandle { id, gen_: 1 })
-}
 }
 
 impl RegexCache {
@@ -1473,19 +1454,24 @@ self.entries[idx as usize].pins -= 1;
 }
 }
 
-pub(crate) fn matcher_find_from(opt_m: &Option<heme_regex::Matcher>, hay: &[u8], from: u64, anchor_zero: u64, scratch: &mut heme_regex::Scratch) -> Option<MatchSpan> {
-let Some(m) = opt_m else {
-return None;
-};
+#[inline(always)]
+pub(crate) fn matcher_find_from(re: &AwkRegex, hay: &[u8], from: u64, anchor_zero: u64, scratch: &mut heme_regex::Scratch) -> Option<MatchSpan> {
 let slice = if anchor_zero == 0 {
 hay
 } else {
 &hay[anchor_zero as usize..hay.len()]
 };
-match m.find_bytes_at_scratch(slice, from - anchor_zero, scratch) {
-Some(sp) => Some(MatchSpan { lo: sp.lo + anchor_zero, hi: sp.hi + anchor_zero }),
-None => None,
-}
+let hit: Option<heme_regex::Span> = if let Some(am) = &re.ascii_matcher && rt::bytes::is_ascii(hay) {
+(&**am).find_bytes_at_scratch(slice, from - anchor_zero, scratch)
+} else if let Some(m) = &re.matcher {
+(&**m).find_bytes_at_scratch(slice, from - anchor_zero, scratch)
+} else {
+return None;
+};
+let Some(sp) = hit else {
+return None;
+};
+Some(MatchSpan { lo: sp.lo + anchor_zero, hi: sp.hi + anchor_zero })
 }
 
 pub(crate) fn awk_re_find(re: &AwkRegex, hay: &[u8], from: u64, az: u64, scratch: &mut heme_regex::Scratch) -> Option<MatchSpan> {
@@ -1536,11 +1522,8 @@ None
 FastEngine::ByteSet { set, plus } => match set.find_first(hay, from) {
 None => None,
 Some(lo) => {
-let hi: u64 = if *plus {
-match set.find_first_not(hay, lo + 1) {
-Some(e) => e,
-None => hay.len() as u64,
-}
+let hi = if *plus {
+set.find_first_not(hay, lo + 1).unwrap_or_else(|| hay.len() as u64)
 } else {
 lo + 1
 };
@@ -1549,15 +1532,9 @@ Some(MatchSpan { lo, hi })
 },
 FastEngine::ByteSetSeq { head, tail } => match head.find_first(hay, from) {
 None => None,
-Some(lo) => {
-let hi: u64 = match tail.find_first_not(hay, lo + 1) {
-Some(e) => e,
-None => hay.len() as u64,
-};
-Some(MatchSpan { lo, hi })
+Some(lo) => Some(MatchSpan { lo, hi: tail.find_first_not(hay, lo + 1).unwrap_or_else(|| hay.len() as u64) }),
 },
-},
-FastEngine::TeddyAlt(teddy) => match teddy.find_longest_at(hay, from) {
+FastEngine::TeddyAlt(teddy) => match (&**teddy).find_longest_at(hay, from) {
 Some(mm) => Some(MatchSpan { lo: mm.lo, hi: mm.hi }),
 None => None,
 },
@@ -1565,17 +1542,9 @@ FastEngine::ReqLit { needle, p0, p1, b0, b1 } => {
 if matches!(find_bytes_from_pair(hay, from, needle, *p0, *p1, *b0, *b1), None) {
 return None;
 }
-if matches!(re.ascii_matcher, Some(_)) && rt::bytes::is_ascii(hay) {
-return matcher_find_from(&re.ascii_matcher, hay, from, az, scratch);
-}
-matcher_find_from(&re.matcher, hay, from, az, scratch)
+matcher_find_from(re, hay, from, az, scratch)
 },
-FastEngine::General => {
-if matches!(re.ascii_matcher, Some(_)) && rt::bytes::is_ascii(hay) {
-return matcher_find_from(&re.ascii_matcher, hay, from, az, scratch);
-}
-matcher_find_from(&re.matcher, hay, from, az, scratch)
-},
+FastEngine::General => matcher_find_from(re, hay, from, az, scratch),
 }
 }
 
@@ -1583,9 +1552,8 @@ impl RegexCache {
 /// Validates `handle` once and returns its entry index for hoisted loops.
 #[inline]
 pub fn resolve_live_idx(&self, handle: RegexHandle) -> Option<u64> {
-let idx: u64 = handle.id as u64;
-if idx < self.entries.len() as u64 && self.entries[idx as usize].active && self.entries[idx as usize].gen_ == handle.gen_ {
-Some(idx)
+if self.is_live(handle) {
+Some(handle.id as u64)
 } else {
 None
 }
@@ -1596,12 +1564,10 @@ impl RegexCache {
 /// Returns `(set, plus)` when entry `idx` uses `FastEngine.ByteSet`.
 #[inline]
 pub fn byteset_at_idx(&self, idx: u64) -> Option<(ByteSet, bool)> {
-match &*self.entries[idx as usize].re {
-Some(re) => match &re.engine {
-FastEngine::ByteSet { set, plus } => Some((*set, *plus)),
-_ => None,
-},
-None => None,
+if let Some(re) = &*self.entries[idx as usize].re && let FastEngine::ByteSet { set, plus } = &re.engine {
+Some((*set, *plus))
+} else {
+None
 }
 }
 }
@@ -1640,7 +1606,7 @@ if !use_ascii {
 let Some(bm) = &re.matcher else {
 return false;
 };
-if bm.uses_pike() {
+if (&**bm).uses_pike() {
 return false;
 }
 }
@@ -1652,10 +1618,10 @@ return true;
 }
 if use_ascii {
 if let Some(am) = &re.ascii_matcher {
-am.find_all_bytes_into_scratch(hay, &mut self.scratch, &mut self.raw_spans);
+(&**am).find_all_bytes_into_scratch(hay, &mut self.scratch, &mut self.raw_spans);
 }
 } else if let Some(bm) = &re.matcher {
-bm.find_all_bytes_into_scratch(hay, &mut self.scratch, &mut self.raw_spans);
+(&**bm).find_all_bytes_into_scratch(hay, &mut self.scratch, &mut self.raw_spans);
 }
 true
 }
@@ -1683,10 +1649,7 @@ pub fn find_from(&mut self, handle: RegexHandle, hay: &[u8], from: u64, anchor_z
 if !self.is_live(handle) {
 return None;
 }
-match &*self.entries[handle.id as u64 as usize].re {
-Some(re) => awk_re_find(re, hay, from, anchor_zero, &mut self.scratch),
-None => None,
-}
+self.find_from_idx(handle.id as u64, hay, from, anchor_zero)
 }
 }
 
@@ -1716,20 +1679,8 @@ Ok(())
 }
 
 #[inline]
-pub(crate) fn sub_push_str(out: &mut Bytes, s: &str, max_bytes: u64) -> Result<(), RuntimeError> {
-if s.is_empty() {
-return Ok(());
-}
-sub_check_cap(out.len() as u64, s.len() as u64, max_bytes)?;
-rt::push_bytes(out, s.as_bytes());
-Ok(())
-}
-
-#[inline]
 pub(crate) fn sub_reserve_capped(out: &mut Bytes, src_len: u64, repl_len: u64, max_bytes: u64) {
-let want: u64 = if src_len >= max_bytes {
-max_bytes
-} else if repl_len >= max_bytes - src_len {
+let want: u64 = if src_len >= max_bytes || repl_len >= max_bytes - src_len {
 max_bytes
 } else {
 src_len + repl_len
@@ -1743,36 +1694,30 @@ pub(crate) fn awk_re_is_match(re: &AwkRegex, hay: &[u8], scratch: &mut heme_rege
 match &re.engine {
 FastEngine::Empty => true,
 FastEngine::Literal { needle, p0, p1, b0, b1 } => matches!(find_bytes_from_pair(hay, 0, needle, *p0, *p1, *b0, *b1), Some(_)),
-FastEngine::Prefix(needle) => {
-let ns = needle;
-hay.len() >= ns.len() && rt::bytes::eq(&hay[..ns.len()], ns)
-},
+FastEngine::Prefix(needle) => hay.starts_with(needle),
 FastEngine::PrefixSet { needle, set } => {
 let ns = needle;
 hay.len() > ns.len() && set.contains(hay[ns.len()]) && rt::bytes::eq(&hay[..ns.len()], ns)
 },
-FastEngine::Suffix(needle) => {
-let ns = needle;
-hay.len() >= ns.len() && rt::bytes::eq(&hay[hay.len() - ns.len()..hay.len()], ns)
-},
+FastEngine::Suffix(needle) => rt::bytes::ends_with(hay, needle),
 FastEngine::Exact(needle) => rt::bytes::eq(hay, needle),
 FastEngine::ByteSet { set, .. } => matches!(set.find_first(hay, 0), Some(_)),
 FastEngine::ByteSetSeq { head, .. } => matches!(head.find_first(hay, 0), Some(_)),
-FastEngine::TeddyAlt(teddy) => teddy.is_match(hay),
+FastEngine::TeddyAlt(teddy) => (&**teddy).is_match(hay),
 FastEngine::ReqLit { needle, p0, p1, b0, b1 } => {
 if matches!(find_bytes_from_pair(hay, 0, needle, *p0, *p1, *b0, *b1), None) {
 return false;
 }
 if let Some(am) = &re.ascii_matcher && rt::bytes::is_ascii(hay) {
-return am.is_match_bytes_at_scratch(hay, 0, scratch);
+return (&**am).is_match_bytes_at_scratch(hay, 0, scratch);
 }
-matches!(&re.matcher, Some(m) if m.is_match_bytes_at_scratch(hay, 0, scratch))
+matches!(&re.matcher, Some(m) if (&**m).is_match_bytes_at_scratch(hay, 0, scratch))
 },
 FastEngine::General => {
 if let Some(am) = &re.ascii_matcher && rt::bytes::is_ascii(hay) {
-return am.is_match_bytes_at_scratch(hay, 0, scratch);
+return (&**am).is_match_bytes_at_scratch(hay, 0, scratch);
 }
-matches!(&re.matcher, Some(m) if m.is_match_bytes_at_scratch(hay, 0, scratch))
+matches!(&re.matcher, Some(m) if (&**m).is_match_bytes_at_scratch(hay, 0, scratch))
 },
 }
 }
@@ -1795,14 +1740,15 @@ pub b0: u8,
 pub b1: u8,
 }
 
+#[inline]
 pub(crate) fn pf_make_pair(s: &[u8]) -> PfLitPair {
-if s.is_empty() {
-PfLitPair { p0: 0, p1: 0, b0: 0, b1: 0 }
+if s.len() >= 2 {
+let (p0, p1) = rt::bytes::find_pair_offsets(s);
+PfLitPair { p0, p1, b0: s[p0 as usize], b1: s[p1 as usize] }
 } else if s.len() == 1 {
 PfLitPair { p0: 0, p1: 0, b0: s[0], b1: s[0] }
 } else {
-let (p0, p1) = rt::bytes::find_pair_offsets(s);
-PfLitPair { p0, p1, b0: s[p0 as usize], b1: s[p1 as usize] }
+PfLitPair { p0: 0, p1: 0, b0: 0, b1: 0 }
 }
 }
 
@@ -1812,46 +1758,43 @@ Any,
 Never,
 ReqLit { needle: Bytes, pair: PfLitPair },
 All { needles: Vec<Bytes>, first_pair: PfLitPair },
-Teddy(heme_regex::Teddy),
+Teddy(Box<heme_regex::Teddy>),
 AnyOf { needles: Vec<Bytes>, pairs: Vec<PfLitPair> },
+}
+
+#[inline]
+pub(crate) fn req_lit_plan(s: &[u8]) -> PrefilterPlan {
+PrefilterPlan::ReqLit { needle: clone_slice(s), pair: pf_make_pair(s) }
 }
 
 pub fn build_prefilter_plan(pf: &Prefilter) -> PrefilterPlan {
 match pf {
 Prefilter::Any => PrefilterPlan::Any,
 Prefilter::Never => PrefilterPlan::Never,
-Prefilter::ReqLit { needle, .. } => {
-let ns: Bytes = clone_slice(needle);
-let pair: PfLitPair = pf_make_pair(&ns);
-PrefilterPlan::ReqLit { needle: ns, pair }
-},
+Prefilter::ReqLit { needle, .. } => req_lit_plan(needle),
 Prefilter::All(needles) => {
 if needles.is_empty() {
 return PrefilterPlan::Any;
+}
+if needles.len() == 1 {
+return req_lit_plan(&needles[0]);
 }
 let mut out: Vec<Bytes> = Vec::new();
 for i in 0..needles.len() as u64 {
 out.push(clone_slice(&needles[i as usize]));
 }
 let fp: PfLitPair = pf_make_pair(&out[0]);
-if out.len() == 1 {
-let n0: Bytes = clone_slice(&out[0]);
-PrefilterPlan::ReqLit { needle: n0, pair: fp }
-} else {
 PrefilterPlan::All { needles: out, first_pair: fp }
-}
 },
 Prefilter::AnyOf { needles, .. } => {
 if needles.is_empty() || needles.len() as u64 > PREFILTER_MAX_ANYOF {
 return PrefilterPlan::Any;
 }
 if needles.len() == 1 {
-let n0: Bytes = clone_slice(&needles[0]);
-let pair: PfLitPair = pf_make_pair(&n0);
-return PrefilterPlan::ReqLit { needle: n0, pair };
+return req_lit_plan(&needles[0]);
 }
 if let Some(teddy) = heme_regex::Teddy::from_bytes(needles, false) {
-return PrefilterPlan::Teddy(teddy);
+return PrefilterPlan::Teddy(Box::new(teddy));
 }
 let mut out: Vec<Bytes> = Vec::new();
 let mut pairs: Vec<PfLitPair> = Vec::new();
@@ -1882,7 +1825,7 @@ PrefilterPlan::Any => Some(from),
 PrefilterPlan::Never => None,
 PrefilterPlan::ReqLit { needle, pair } => find_bytes_from_pair(buf, from, needle, pair.p0, pair.p1, pair.b0, pair.b1),
 PrefilterPlan::All { needles, first_pair } => find_bytes_from_pair(buf, from, &needles[0], first_pair.p0, first_pair.p1, first_pair.b0, first_pair.b1),
-PrefilterPlan::Teddy(teddy) => match teddy.find_at(buf, from) {
+PrefilterPlan::Teddy(teddy) => match (&**teddy).find_at(buf, from) {
 Some(mm) => Some(mm.lo),
 None => None,
 },
@@ -1950,7 +1893,7 @@ return false;
 }
 true
 },
-PrefilterPlan::Teddy(teddy) => teddy.is_match(rec),
+PrefilterPlan::Teddy(teddy) => (&**teddy).is_match(rec),
 PrefilterPlan::AnyOf { needles, pairs } => {
 for i in 0..needles.len() as u64 {
 let pr: PfLitPair = pairs[i as usize];
@@ -1980,17 +1923,14 @@ i += 2;
 if posix_mode {
 sub_push_byte(out, b'\\', max_bytes)?;
 i += 2;
-} else if i + 3 < repl.len() as u64 && repl[(i + 2) as usize] == b'\\' && repl[(i + 3) as usize] == b'&' {
-sub_push_str(out, "\\&", max_bytes)?;
-i += 4;
-} else if i + 3 < repl.len() as u64 && repl[(i + 2) as usize] == b'\\' && repl[(i + 3) as usize] == b'\\' {
-sub_push_str(out, "\\\\", max_bytes)?;
+} else if i + 3 < repl.len() as u64 && repl[(i + 2) as usize] == b'\\' && (repl[(i + 3) as usize] == b'&' || repl[(i + 3) as usize] == b'\\') {
+sub_push_bytes(out, &repl[(i + 2) as usize..(i + 4) as usize], max_bytes)?;
 i += 4;
 } else if i + 2 < repl.len() as u64 && repl[(i + 2) as usize] == b'&' {
 sub_push_byte(out, b'\\', max_bytes)?;
 i += 2;
 } else {
-sub_push_str(out, "\\\\", max_bytes)?;
+sub_push_bytes(out, b"\\\\", max_bytes)?;
 i += 2;
 }
 } else {
@@ -2581,21 +2521,6 @@ cur = nxt.wrapping_add(m);
 return hits;
 }
 let mut count: u64 = 0;
-if is_sub {
-let _ = write_spare(out, src.len() as u64, |sw: &mut SpareWriter| {
-if first > 0 {
-sw.push_bytes(&src[..first as usize]);
-}
-if !repl.is_empty() {
-sw.push_bytes(repl);
-}
-let tail: u64 = first.wrapping_add(ns.len() as u64);
-if tail < src.len() as u64 {
-sw.push_bytes(&src[tail as usize..src.len()]);
-}
-});
-return 1;
-}
 let _ = write_spare(out, src.len() as u64, |sw: &mut SpareWriter| {
 let mut cur: u64 = 0;
 let mut hit: u64 = first;
@@ -2608,7 +2533,7 @@ sw.push_bytes(repl);
 }
 count = count.wrapping_add(1);
 cur = hit.wrapping_add(ns.len() as u64);
-if cur > src.len() as u64 {
+if is_sub || cur > src.len() as u64 {
 break;
 }
 let Some(nxt) = find_bytes_from_pair(src, cur, ns, p0, p1, b0, b1) else {
@@ -2647,19 +2572,6 @@ return Ok(ere_subst_lit_nonexpand(src, first, ns, *p0, *p1, *b0, *b1, repl, matc
 }
 out.clear();
 sub_reserve_capped(out, src.len() as u64, repl.len() as u64, max_bytes);
-if matches!(mode, SubMode::Sub) {
-if first > 0 {
-sub_push_bytes(out, &src[..first as usize], max_bytes)?;
-}
-if !repl.is_empty() {
-sub_push_bytes(out, repl, max_bytes)?;
-}
-let tail: u64 = first + ns.len() as u64;
-if tail < src.len() as u64 {
-sub_push_bytes(out, &src[tail as usize..src.len()], max_bytes)?;
-}
-return Ok(1);
-}
 let mut count: u64 = 0;
 let mut cur: u64 = 0;
 let mut hit: u64 = first;
@@ -2672,7 +2584,7 @@ sub_push_bytes(out, repl, max_bytes)?;
 }
 count += 1;
 cur = hit + ns.len() as u64;
-if cur > src.len() as u64 {
+if matches!(mode, SubMode::Sub) || cur > src.len() as u64 {
 break;
 }
 let Some(nxt) = find_bytes_from_pair(src, cur, ns, *p0, *p1, *b0, *b1) else {
@@ -2708,9 +2620,7 @@ return;
 runs.push(clone_slice(cs));
 let mut k: u64 = runs.len() as u64 - 1;
 while k > 0 && runs[k as usize].len() > runs[(k - 1) as usize].len() {
-let t: Bytes = std::mem::replace(&mut runs[k as usize], Bytes::new());
-let p: Bytes = std::mem::replace(&mut runs[(k - 1) as usize], t);
-let _ = std::mem::replace(&mut runs[k as usize], p);
+runs.swap(k as usize, (k - 1) as usize);
 k -= 1;
 }
 cur.clear();
@@ -2732,30 +2642,10 @@ if b == b'[' {
 if depth == 0 {
 push_req_run(&mut runs, &mut cur);
 }
-pos += 1;
-if pos < pat.len() as u64 && pat[pos as usize] == b'^' {
-pos += 1;
-}
-let mut first: bool = true;
-while pos < pat.len() as u64 {
-let c: u8 = pat[pos as usize];
-if c == b']' && !first {
-pos += 1;
-break;
-}
-first = false;
-if c == b'[' && pos + 2 < pat.len() as u64 && (pat[(pos + 1) as usize] == b':' || pat[(pos + 1) as usize] == b'.' || pat[(pos + 1) as usize] == b'=') {
-if let Some(cl) = find_bracket_close(pat, pos + 2, pat[(pos + 1) as usize]) {
-pos = cl + 2;
-continue;
-}
-}
-pos += if c == b'\\' && pos + 1 < pat.len() as u64 {
-2
-} else {
-1
+let Some(next) = skip_bracket_expr(pat, pos) else {
+return Vec::new();
 };
-}
+pos = next;
 continue;
 }
 if b == b'(' {

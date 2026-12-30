@@ -74,27 +74,26 @@ pub(crate) fn coerce_to_v(ctx: &mut OptCtx, fi: u64, vr: ValRef, line: u32) -> u
 if vr.bank == BANK_V {
 return vr.reg;
 }
-if vr.bank == BANK_I {
-let dst: u32 = fresh_v(&mut ctx.funcs[fi as usize], AwkType { bits: AWK_TY_INT });
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::I2V, 0, dst, vr.reg, 0, line));
-return dst;
-}
-let dst: u32 = fresh_v(&mut ctx.funcs[fi as usize], AwkType { bits: AWK_TY_FLOAT });
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::F2V, 0, dst, vr.reg, 0, line));
-dst
+let (bits, op) = if vr.bank == BANK_I {
+(AWK_TY_INT, IrKind::I2V)
+} else {
+(AWK_TY_FLOAT, IrKind::F2V)
+};
+emit_v(ctx, fi, bits, op, 0, vr.reg, 0, line).reg
 }
 
 pub(crate) fn coerce_to_f(ctx: &mut OptCtx, fi: u64, vr: ValRef, line: u32) -> u32 {
 if vr.bank == BANK_F {
 return vr.reg;
 }
-if vr.bank == BANK_I {
-let dst: u32 = fresh_f(&mut ctx.funcs[fi as usize], true);
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::I2F, 0, dst, vr.reg, 0, line));
-return dst;
-}
-let dst: u32 = fresh_f(&mut ctx.funcs[fi as usize], false);
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::V2F, 0, dst, vr.reg, 0, line));
+let from_i = vr.bank == BANK_I;
+let dst: u32 = fresh_f(&mut ctx.funcs[fi as usize], from_i);
+let op = if from_i {
+IrKind::I2F
+} else {
+IrKind::V2F
+};
+ctx.funcs[fi as usize].insts.push(mk_ir(op, 0, dst, vr.reg, 0, line));
 dst
 }
 
@@ -102,13 +101,13 @@ pub(crate) fn coerce_to_i_int(ctx: &mut OptCtx, fi: u64, vr: ValRef, line: u32) 
 if vr.bank == BANK_I {
 return vr.reg;
 }
-if vr.bank == BANK_F {
 let dst: u32 = fresh_i(&mut ctx.funcs[fi as usize], false);
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::F2I, 0, dst, vr.reg, 0, line));
-return dst;
-}
-let dst: u32 = fresh_i(&mut ctx.funcs[fi as usize], false);
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::V2I, 0, dst, vr.reg, 0, line));
+let op = if vr.bank == BANK_F {
+IrKind::F2I
+} else {
+IrKind::V2I
+};
+ctx.funcs[fi as usize].insts.push(mk_ir(op, 0, dst, vr.reg, 0, line));
 dst
 }
 
@@ -144,21 +143,14 @@ ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::ForInEnd, 0, 0, 0, 0, line));
 }
 
 pub(crate) fn expr_const_field(ast: &ProgramAst, eid: ExprId) -> Option<u32> {
-let mut cur: ExprId = eid;
-loop {
-match &ast.exprs[cur.raw as u64 as usize] {
-ExprNode::Group(expr) => {
-cur = *expr;
-},
-ExprNode::NumLit(val) => {
-if (*val).is_finite() && *val >= 0.0 && *val <= MAX_FIELD_INDEX as f64 && (*val).floor() == *val {
+let cur: ExprId = unwrap_group(ast, eid);
+if let ExprNode::NumLit(val) = &ast.exprs[cur.raw as u64 as usize] {
+let in_range = (*val).is_finite() && *val >= 0.0 && *val <= MAX_FIELD_INDEX as f64;
+if in_range && (*val).floor() == *val {
 return Some(*val as u32);
 }
-return None;
-},
-_ => return None,
 }
-}
+None
 }
 
 pub(crate) fn unwrap_group(ast: &ProgramAst, eid: ExprId) -> ExprId {
@@ -215,27 +207,20 @@ emit_v(ctx, fi, AWK_TY_ANY, IrKind::ArrLd, lv.arr_kind, lv.slot, lv.key_vreg, li
 
 pub(crate) fn emit_lval_store(ctx: &mut OptCtx, fi: u64, lv: LvalInfo, vr: ValRef, line: u32) {
 let reg: u32 = coerce_to_v(ctx, fi, vr, line);
-if lv.kind == TGT_GLOBAL_V {
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::StG, BANK_V, lv.slot, reg, 0, line));
-return;
-}
-if lv.kind == TGT_LOCAL_V {
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::StL, BANK_V, lv.slot, reg, 0, line));
-return;
-}
-if lv.kind == TGT_SPECIAL {
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::StSpec, 0, lv.slot, reg, 0, line));
-return;
-}
-if lv.kind == TGT_FLD_CONST {
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::StFld, 1, lv.slot, reg, 0, line));
-return;
-}
-if lv.kind == TGT_FLD_IREG {
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::StFld, 0, lv.slot, reg, 0, line));
-return;
-}
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::ArrSt, lv.arr_kind, lv.slot, lv.key_vreg, reg, line));
+let (op, fl, a, b) = if lv.kind == TGT_GLOBAL_V {
+(IrKind::StG, BANK_V, reg, 0u32)
+} else if lv.kind == TGT_LOCAL_V {
+(IrKind::StL, BANK_V, reg, 0)
+} else if lv.kind == TGT_SPECIAL {
+(IrKind::StSpec, 0, reg, 0)
+} else if lv.kind == TGT_FLD_CONST {
+(IrKind::StFld, 1, reg, 0)
+} else if lv.kind == TGT_FLD_IREG {
+(IrKind::StFld, 0, reg, 0)
+} else {
+(IrKind::ArrSt, lv.arr_kind, lv.key_vreg, reg)
+};
+ctx.funcs[fi as usize].insts.push(mk_ir(op, fl, lv.slot, a, b, line));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,7 +253,7 @@ AssignDone { op: AssignOp, line: u32, need_val: bool },
 IncrDone { kind: IncrKind, line: u32, need_val: bool },
 BuiltinDone { eid: u32, func: BuiltinFn, argc: u32, line: u32, need_val: bool, sep_is_regex: bool },
 SubDone { mode: SubMode, has_const_re: bool, re_idx: u32, has_target: bool, line: u32, need_val: bool },
-CallDone { eid: u32, argc: u32, line: u32, need_val: bool },
+CallDone { eid: u32, val_base: u32, line: u32, need_val: bool },
 CallArgVar { eid: u32, line: u32 },
 GetlineDone { has_tgt: bool, has_src: bool, is_pipe: bool, line: u32, need_val: bool },
 PrintDone { is_printf: bool, argc: u32, redir: RedirKind, has_tgt: bool, fmt_eid: u32, has_fmt_eid: bool, line: u32 },
@@ -371,6 +356,16 @@ lvals.truncate(lvals.len() - 1);
 v
 }
 
+pub(crate) fn pop_arg_list(ctx: &mut OptCtx, fi: u64, vals: &mut Vec<ValRef>, count: u64, line: u32) -> Result<u32, CompileError> {
+let start: u64 = vals.len() as u64 - count;
+let mut regs: Vec<u32> = Vec::new();
+for i in start..vals.len() as u64 {
+regs.push(coerce_to_v(ctx, fi, vals[i as usize], line));
+}
+vals.truncate(start as usize);
+push_arg_list(ctx, regs, line)
+}
+
 pub(crate) fn run_lower_stack(ast: &ProgramAst, ctx: &mut OptCtx, re_cache: &mut RegexCache, fi: u64, stack: &mut Vec<Task>) -> Result<(), CompileError> {
 let mut vals: Vec<ValRef> = Vec::new();
 let mut lvals: Vec<LvalInfo> = Vec::new();
@@ -438,7 +433,8 @@ let mut acc: u32 = coerce_to_v(ctx, fi, vals[start as usize], line);
 let mut k: u64 = 1;
 while k < nu {
 let sep: u32 = fresh_v(&mut ctx.funcs[fi as usize], AwkType { bits: AWK_TY_STR });
-ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::LdSpec, 0, sep, SpecialVar::Subsep.bytecode_tag() as u32, 0, line));
+let subsep_tag: u32 = SpecialVar::Subsep.bytecode_tag() as u32;
+ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::LdSpec, LD_SPEC_RAW_STR, sep, subsep_tag, 0, line));
 let t1: u32 = fresh_v(&mut ctx.funcs[fi as usize], AwkType { bits: AWK_TY_STR });
 ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::ConcatTake, if k > 1 {
 1
@@ -536,8 +532,12 @@ ExprNode::Group(..) => {},
 ExprNode::Field(expr) => {
 match expr_const_field(ast, *expr) {
 Some(k) => {
+// Reading $0 snapshots a dirty record under the current CONVFMT.
+if need_val || k == 0 {
+let vr = emit_v(ctx, fi, AWK_TY_RECSPAN | AWK_TY_STR | AWK_TY_STRNUM, IrKind::LdFldV, 1, k, 0, line);
 if need_val {
-vals.push(emit_v(ctx, fi, AWK_TY_RECSPAN | AWK_TY_STR | AWK_TY_STRNUM, IrKind::LdFldV, 1, k, 0, line));
+vals.push(vr);
+}
 }
 },
 None => {
@@ -564,17 +564,11 @@ if matches!(*op, BinOp::And) || matches!(*op, BinOp::Or) {
 let is_and: bool = matches!(*op, BinOp::And);
 let res_i: u32 = fresh_i(&mut ctx.funcs[fi as usize], true);
 let done_lbl: u32 = fresh_label(&mut ctx.funcs[fi as usize]);
+if !need_val {
+stack.push(Task::DropVal);
+}
 stack.push(Task::LogicMid { is_and, rhs: rhs.raw, res_i, done_lbl, line });
 stack.push(Task::Expr { eid: lhs.raw, need_val: true });
-if !need_val {
-// Drop happens after LogicEnd pushes; handle via wrapper.
-let mid: Task = stack[stack.len() - 2];
-let le: Task = stack[stack.len() - 1];
-stack.truncate(stack.len() - 2);
-stack.push(Task::DropVal);
-stack.push(mid);
-stack.push(le);
-}
 continue;
 }
 if matches!(*op, BinOp::Match) || matches!(*op, BinOp::NotMatch) {
@@ -749,9 +743,9 @@ ExprNode::Call { name, args } => {
 if !ctx.fn_map.contains_str(name) {
 return Err(CompileError { line, msg: rt::text(&[&"calling undefined function ", &name]), safe: false });
 }
-let argc: u64 = args.len() as u64;
-stack.push(Task::CallDone { eid: ue.raw, argc: argc as u32, line, need_val });
-let mut k: u64 = argc;
+let val_base: u32 = check_u32_limit(vals.len() as u64, line, "value stack limit exceeded")?;
+stack.push(Task::CallDone { eid: ue.raw, val_base, line, need_val });
+let mut k: u64 = args.len() as u64;
 while k > 0 {
 k -= 1;
 let ua: ExprId = unwrap_group(ast, args[k as usize]);
@@ -770,11 +764,21 @@ ExprNode::Getline { target, source, is_pipe } => {
 let has_tgt: bool = matches!(*target, Some(_));
 let has_src: bool = matches!(*source, Some(_));
 stack.push(Task::GetlineDone { has_tgt, has_src, is_pipe: *is_pipe, line, need_val });
+if *is_pipe {
+// `stack` is LIFO: evaluate `cmd` before `lval` for pipes.
+if let Some(te) = *target {
+stack.push(Task::Lval(te.raw));
+}
+if let Some(se) = *source {
+stack.push(Task::Expr { eid: se.raw, need_val: true });
+}
+} else {
 if let Some(se) = *source {
 stack.push(Task::Expr { eid: se.raw, need_val: true });
 }
 if let Some(te) = *target {
 stack.push(Task::Lval(te.raw));
+}
 }
 },
 }
@@ -1085,33 +1089,17 @@ vals.push(ValRef { bank: BANK_I, reg: dst });
 },
 Task::BuiltinDone { eid, func, argc, line, need_val, sep_is_regex } => {
 let _ = eid;
-let mut regs: Vec<u32> = Vec::new();
-let mut split_extra: u32 = 0;
-let mut split_ak: u8 = 0;
-if matches!(func, BuiltinFn::Split) {
+let (n_pushed, split_extra, split_ak) = if matches!(func, BuiltinFn::Split) {
 let lv: LvalInfo = pop_lval(&mut lvals);
-split_extra = lv.slot;
-split_ak = lv.arr_kind;
-let n_pushed: u64 = if argc == 3 {
-2
+(if argc == 3 {
+2u64
 } else {
 1
-};
-let start: u64 = vals.len() as u64 - n_pushed;
-regs.push(coerce_to_v(ctx, fi, vals[start as usize], line));
-if argc == 3 {
-regs.push(coerce_to_v(ctx, fi, vals[(start + 1) as usize], line));
-}
-vals.truncate(start as usize);
+}, lv.slot, lv.arr_kind)
 } else {
-let nu: u64 = argc as u64;
-let start: u64 = vals.len() as u64 - nu;
-for i in 0..nu {
-regs.push(coerce_to_v(ctx, fi, vals[(start + i) as usize], line));
-}
-vals.truncate(start as usize);
-}
-let al: u32 = push_arg_list(ctx, regs, line)?;
+(argc as u64, 0, 0)
+};
+let al: u32 = pop_arg_list(ctx, fi, &mut vals, n_pushed, line)?;
 let ret_ty: AwkType = match func {
 BuiltinFn::Sprintf | BuiltinFn::Substr | BuiltinFn::Tolower | BuiltinFn::Toupper => AwkType { bits: AWK_TY_STR },
 BuiltinFn::Length | BuiltinFn::Index | BuiltinFn::Match | BuiltinFn::Split | BuiltinFn::System | BuiltinFn::Close | BuiltinFn::Fflush => AwkType { bits: AWK_TY_INT },
@@ -1147,39 +1135,17 @@ VarLoc::Argv | VarLoc::Environ | VarLoc::Special(..) => {},
 _ => {},
 }
 },
-Task::CallDone { eid, argc, line, need_val } => {
+Task::CallDone { eid, val_base, line, need_val } => {
 match &ast.exprs[eid as u64 as usize] {
 ExprNode::Call { name, args } => {
 let fn_idx: u32 = match ctx.fn_map.lookup_str(name) {
 Some(idx) => idx,
 None => return Err(CompileError { line, msg: rt::text(&[&"calling undefined function ", &name]), safe: false }),
 };
-let mut n_expr: u64 = 0;
-let nu: u64 = argc as u64;
-for k in 0..nu {
-let ua: ExprId = unwrap_group(ast, args[k as usize]);
-let mut takes_val: bool = true;
-match &ast.exprs[ua.raw as u64 as usize] {
-ExprNode::Var(aname) => {
-if matches!(classify_special_var(aname), None) {
-match resolve_var(ctx, fi, aname, line)? {
-VarLoc::Argv | VarLoc::Environ | VarLoc::Special(..) => {
-takes_val = false;
-},
-_ => {},
-}
-}
-},
-_ => {},
-}
-if takes_val {
-n_expr += 1;
-}
-}
-let base: u64 = vals.len() as u64 - n_expr;
+let base: u64 = val_base as u64;
 let mut ei: u64 = 0;
 let mut cargs: Vec<IrCallArg> = Vec::new();
-for k in 0..nu {
+for k in 0..args.len() as u64 {
 let ua: ExprId = unwrap_group(ast, args[k as usize]);
 match &ast.exprs[ua.raw as u64 as usize] {
 ExprNode::Var(aname) => {
@@ -1280,7 +1246,7 @@ if is_printf {
 if nu == 0 {
 return Err(CompileError { line, msg: Str::lit("printf requires a format string"), safe: false });
 }
-let plan_opt: Option<u32> = if has_fmt_eid {
+let plan: Option<u32> = if has_fmt_eid {
 let uf: ExprId = unwrap_group(ast, ExprId { raw: fmt_eid });
 match &ast.exprs[uf.raw as u64 as usize] {
 ExprNode::StrLit(bytes) => try_compile_fmt(ctx, bytes),
@@ -1290,30 +1256,16 @@ _ => None,
 None
 };
 let fmt_reg: u32 = coerce_to_v(ctx, fi, vals[start as usize], line);
-let mut regs: Vec<u32> = Vec::new();
-for i in 1..nu {
-regs.push(coerce_to_v(ctx, fi, vals[(start + i) as usize], line));
-}
+let al: u32 = pop_arg_list(ctx, fi, &mut vals, nu - 1, line)?;
 vals.truncate(start as usize);
-let al: u32 = push_arg_list(ctx, regs, line)?;
-match plan_opt {
-Some(pid) => {
-let ins: IrInst = mk_ir(IrKind::PrintFmt, redir.bytecode_tag() | 0x20, pid, al, redir_v, line);
-ctx.funcs[fi as usize].insts.push(ins);
-},
-None => {
-let ins: IrInst = mk_ir(IrKind::PrintFmt, redir.bytecode_tag(), fmt_reg, al, redir_v, line);
-ctx.funcs[fi as usize].insts.push(ins);
-},
-}
+let (fl, dst) = match plan {
+Some(pid) => (redir.bytecode_tag() | 0x20, pid),
+None => (redir.bytecode_tag(), fmt_reg),
+};
+ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::PrintFmt, fl, dst, al, redir_v, line));
 continue;
 }
-let mut regs: Vec<u32> = Vec::new();
-for i in 0..nu {
-regs.push(coerce_to_v(ctx, fi, vals[(start + i) as usize], line));
-}
-vals.truncate(start as usize);
-let al: u32 = push_arg_list(ctx, regs, line)?;
+let al: u32 = pop_arg_list(ctx, fi, &mut vals, nu, line)?;
 ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::PrintArgs, redir.bytecode_tag(), redir_v, al, 0, line));
 },
 Task::IfCondDone { then_s, has_else, else_s, line } => {
@@ -1528,24 +1480,18 @@ emit_forin_unwind(ctx, fi, forin_depth, line);
 ctx.funcs[fi as usize].insts.push(mk_ir(IrKind::NextFile, 0, 0, 0, 0, line));
 },
 StmtNode::Exit(code) => {
-match *code {
-Some(ce) => {
-stack.push(Task::ExitDone { has_code: true, line });
+stack.push(Task::ExitDone { has_code: matches!(*code, Some(_)), line });
+if let Some(ce) = *code {
 stack.push(Task::Expr { eid: ce.raw, need_val: true });
-},
-None => stack.push(Task::ExitDone { has_code: false, line }),
 }
 },
 StmtNode::Return(val) => {
 if fi < FN_USER_BASE as u64 {
 return Err(CompileError { line, msg: Str::lit("return statement outside of function"), safe: false });
 }
-match *val {
-Some(ve) => {
-stack.push(Task::ReturnDone { has_val: true, line });
+stack.push(Task::ReturnDone { has_val: matches!(*val, Some(_)), line });
+if let Some(ve) = *val {
 stack.push(Task::Expr { eid: ve.raw, need_val: true });
-},
-None => stack.push(Task::ReturnDone { has_val: false, line }),
 }
 },
 }

@@ -33,6 +33,9 @@ jobs:
         with: { persist-credentials: false }
       - run: rustup toolchain install "$RUST" --profile minimal --component clippy,rustfmt && rustup default "$RUST"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Check Blood update staging (offline)
+        if: runner.os == 'Linux'
+        run: python3 scripts/blood2rs/tests/test_update.py
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7

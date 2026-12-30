@@ -11,6 +11,8 @@ use crate::tests_ffi::*;
 use crate::tests_merge3_slide::*;
 #[allow(unused_imports)]
 use crate::tests_patch::*;
+#[allow(unused_imports)]
+use crate::tests_patch_crlf::*;
 use crate::*;
 
 /// A merge that must come out clean and byte-exact.
@@ -30,6 +32,18 @@ pub(crate) fn clean(base: &str, ours: &str, theirs: &str, want: &str) -> bool {
         },
     );
     out.conflicts == 0 && &out.bytes == want.as_bytes()
+}
+
+/// A merge that yields one conflict matching `want` byte-for-byte.
+pub(crate) fn marked(
+    base: &str,
+    ours: &str,
+    theirs: &str,
+    opts: &Merge3Options,
+    want: &str,
+) -> bool {
+    let out = merge_lines_3way(base.as_bytes(), ours.as_bytes(), theirs.as_bytes(), opts);
+    out.conflicts == 1 && &out.bytes == want.as_bytes()
 }
 
 /// The markers one conflict hunk carries, for a given width.
@@ -928,14 +942,15 @@ fn t_3_way_a_derive_attribute_line_still_unions_while_a_prefixed_call_line_confl
 }
 
 #[test]
-fn t_3_way_eol_of_detects_crlf_and_ignores_bare_cr_lf_and_empty_input() {
+fn t_3_way_detect_eol_returns_crlf_lf_or_none_for_bare_cr_and_empty_input() {
     rt::testing::check(|| {
-        assert_eq!(&*eol_of(b""), "\n");
-        assert_eq!(&*eol_of(b"a\nb\n"), "\n");
-        assert_eq!(&*eol_of(b"a\rb\rc"), "\n");
-        assert_eq!(&*eol_of(b"a\r"), "\n");
-        assert_eq!(&*eol_of(b"a\r\nb\n"), "\r\n");
-        assert_eq!(&*eol_of(b"a\r\rb\r\nc"), "\r\n");
+        assert!(matches!(detect_eol(b""), None));
+        assert!(matches!(detect_eol(b"a\nb\n"), Some(Ending::Lf)));
+        assert!(matches!(detect_eol(b"a\rb\rc"), None));
+        assert!(matches!(detect_eol(b"a\r"), None));
+        assert!(matches!(detect_eol(b"a\r\nb\n"), Some(Ending::Crlf)));
+        assert!(matches!(detect_eol(b"a\r\rb\r\nc"), Some(Ending::Crlf)));
+        assert!(matches!(detect_eol(b"a\nb\r\n"), Some(Ending::Crlf)));
         Ok(())
     });
 }
@@ -1263,6 +1278,46 @@ fn t_3_way_union_lists_falls_back_to_conflict_when_disjoint_deletions_empty_the_
             &opts,
         );
         assert!(ok.conflicts == 0 && &ok.bytes == b"@derive(Copy)\n");
+        Ok(())
+    });
+}
+
+#[test]
+fn t_3_way_eol_auto_detection_falls_through_inputs_that_contain_no_line_break() {
+    rt::testing::check(|| {
+        let labels = Merge3Options {
+            ours_label: Str::lit("ours"),
+            theirs_label: Str::lit("theirs"),
+            marker_size: 7,
+            style: ConflictStyle::Merge,
+            base_label: Str::new(),
+            union_lists: false,
+            eol: Str::new(),
+        };
+        let want_crlf = "<<<<<<< ours\r\n2.0\r\n=======\r\n3.0\r\n>>>>>>> theirs\r\n";
+        let want_empty = "<<<<<<< ours\r\n=======\r\n3.0\r\n>>>>>>> theirs\r\n";
+        let want_bare_cr = "<<<<<<< ours\r\n2.0\r\r\n=======\r\n3.0\r\n>>>>>>> theirs\r\n";
+        let want_lf = "<<<<<<< ours\n2.0\n=======\n3.0\r\n>>>>>>> theirs\n";
+        let want_base_crlf = "<<<<<<< ours\r\n2.0\r\n=======\r\n3.0\n>>>>>>> theirs\r\n";
+        assert!(marked("1.0\r\n", "2.0", "3.0\r\n", &labels, want_crlf));
+        assert!(marked("1.0", "2.0", "3.0\r\n", &labels, want_crlf));
+        assert!(marked("1.0", "", "3.0\r\n", &labels, want_empty));
+        assert!(marked("1.0\r\n", "2.0\r", "3.0\r\n", &labels, want_bare_cr));
+        assert!(marked("1.0\r\n", "2.0\n", "3.0\r\n", &labels, want_lf));
+        assert!(marked("1.0\r\n", "2.0", "3.0\n", &labels, want_base_crlf));
+        let forced_lf = Merge3Options {
+            ours_label: Str::lit("ours"),
+            theirs_label: Str::lit("theirs"),
+            eol: Str::lit("\n"),
+            marker_size: 7,
+            style: ConflictStyle::Merge,
+            base_label: Str::new(),
+            union_lists: false,
+        };
+        assert!(marked("1.0\r\n", "2.0", "3.0\r\n", &forced_lf, want_lf));
+        let block_base = conflict_block(b"1.0\r\n", b"2.0", b"3.0\r\n", &labels);
+        assert_eq!(block_base.conflicts, 1);
+        assert!(&block_base.bytes == want_crlf.as_bytes());
         Ok(())
     });
 }

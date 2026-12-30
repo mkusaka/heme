@@ -131,9 +131,9 @@ assert_eq!(str_width_with("\u{0915}\u{094D}\u{200D}\u{0937}", u), 2);
 assert_eq!(str_width_with("\u{1CF5}\u{0915}", u), 2);
 assert_eq!(str_width_with("Hello \u{0928}\u{092E}\u{0938}\u{094D}\u{0924}\u{0947} World", u), 16);
 assert_eq!(str_width_with("Hello \u{4E16}\u{754C}! \u{0928}\u{092E}\u{0938}\u{094D}\u{0924}\u{0947} \u{1F64F}", u), 19);
-assert_eq!(str_width_with("a\u{1160}b", u), 3);
-assert_eq!(str_width_with("a\u{1160}b", nz), 3);
-assert_eq!(str_width_with("a\u{1160}b", uw), 3);
+assert_eq!(str_width_with("a\u{1160}b", u), 2);
+assert_eq!(str_width_with("a\u{1160}b", nz), 2);
+assert_eq!(str_width_with("a\u{1160}b", uw), 2);
 // Non-emoji base + Fitzpatrick modifier stays 1; text-default emoji base widens in Unicode but not UnicodeWide
 assert_eq!(str_width_with("a\u{1F3FB}", u), 1);
 assert_eq!(str_width_with("\u{261D}\u{1F3FB}", u), 2);
@@ -341,7 +341,8 @@ let mut at0: u64 = 0;
 let mut atw: u64 = 0;
 let u0 = next_wrapped_line("\u{1160}", 0, &mut at0);
 let uw = next_wrapped_line("\u{1160}", 100, &mut atw);
-assert!(u0 == uw && u0.cols == 1);
+assert!(u0 == uw);
+assert_eq!(u0.cols, 0);
 let mut d0_at: u64 = 0;
 let mut dw_at: u64 = 0;
 let conj = "\u{0915}\u{094D}\u{0924}";
@@ -410,7 +411,7 @@ let n2: TextLine = next_wrapped_line(&s_nl, 1, &mut at3);
 assert!(n1 == (TextLine { start: 0, end: 3, cols: 2 }));
 assert!(n2 == (TextLine { start: 5, end: 6, cols: 1 }) && at3 == s_nl.len() as u64 + 1);
 // 2. UnicodeWide pinned exceptions in measurement and wrapping:
-// Fitzpatrick on ASCII/text-default base, Devanagari RA after virama/linker, Hangul L+U+1160.
+// Fitzpatrick on ASCII/text-default base, Devanagari RA after virama/linker, Hangul L+V.
 let uw = WidthMethod::UnicodeWide;
 assert_eq!(str_width_with("a🏻", uw), 1);
 assert_eq!(str_width_with("☝🏻", uw), 1);
@@ -441,15 +442,15 @@ assert_eq!(str_width_with(&vk, wc), 1);
 assert_eq!(str_width_with(&vk, nz), 1);
 let vkx: Str = Str::lit("\u{094D}\u{0915}x");
 assert!(wrap_break_with(&vkx, 0, vkx.len() as u64, 2, uw) == (LineBreak { end: 6, next: 6, cols: 2 }));
-// Intervening extender, zero-width + spacing mark, Prepend + Vedic linker, and non-lead V + U+1160.
+// Intervening extender, zero-width + spacing mark, Prepend + Vedic linker, and zero-width V+V.
 assert_eq!(str_width_with("\u{094D}\u{0308}\u{0915}", uw), 2);
 assert_eq!(str_width_with("\u{094D}\u{0308}\u{0915}", u), 1);
 assert_eq!(str_width_with("\u{0301}\u{093E}", uw), 2);
 assert_eq!(str_width_with("\u{0301}\u{093E}", u), 1);
 assert_eq!(str_width_with("\u{0600}\u{1CF5}", uw), 2);
 assert_eq!(str_width_with("\u{0600}\u{1CF5}", u), 1);
-assert_eq!(str_width_with("\u{1161}\u{1160}", uw), 2);
-assert_eq!(str_width_with("\u{1161}\u{1160}", u), 1);
+assert_eq!(str_width_with("\u{1161}\u{1160}", uw), 0);
+assert_eq!(str_width_with("\u{1161}\u{1160}", u), 0);
 assert_eq!(str_width_with("\u{0301}\u{0308}", uw), 0);
 // RA after virama remains excluded (1 cell); chained conjunct stays at 2 rather than inflating to 3.
 assert_eq!(str_width_with("\u{094D}\u{0930}", uw), 1);
@@ -641,6 +642,50 @@ let mut at: u64 = 0;
 assert!(next_wrapped_line_with(&with_x, 2, &mut at, m) == (TextLine { start: 0, end: with_x.len() as u64, cols: 2 }) && at == with_x.len() as u64 + 1);
 }
 }
+Ok(())
+});
+}
+
+#[test]
+fn hangul_fillers_u_3164_u_ffa0_and_u_1160_have_width_0_while_u_115f_stays_width_2() {
+rt::testing::check(|| {
+// Non-vacuous precondition: stdlib still scores U+3164 and U+FFA0 as 2 and 1.
+assert_eq!(rt::text::char_width(rt::text::Char(0x3164)), 2);
+assert_eq!(rt::text::char_width(rt::text::Char(0xFFA0)), 1);
+let scalars: [(u32, u64); 8] = [(0x3163, 2), (0x3164, 0), (0x3165, 2), (0xFF9F, 1), (0xFFA0, 0), (0xFFA1, 1), (0x115F, 2), (0x1160, 0)];
+for &(cp, want) in scalars.iter() {
+assert_eq!(za_scalar_width(cp), want);
+}
+let cases: [(Str, u64); 15] = [(Str::lit("\u{3164}"), 0), (Str::lit("\u{FFA0}"), 0), (Str::lit("a\u{3164}b"), 2), (Str::lit("a\u{FFA0}b"), 2), (Str::lit("a\u{3164}\u{FFA0}b"), 2), (Str::lit("\u{3164}\u{0301}"), 0), (Str::lit("\u{FFA0}\u{0301}"), 0), (Str::lit("\u{3164}\u{FE0F}"), 0), (Str::lit("\u{FFA0}\u{FE0F}"), 0), (Str::lit("\u{0600}\u{3164}"), 1), (Str::lit("\u{0600}\u{FFA0}"), 1), (Str::lit("\u{115F}"), 2), (Str::lit("a\u{115F}b"), 4), (Str::lit("\u{1160}"), 0), (Str::lit("a\u{1160}b"), 2)];
+for (s, want) in cases.iter() {
+assert_width_matrix(s, *want, *want, *want, *want);
+}
+assert_width_matrix("\u{0600}\u{3164}\u{FE0F}", 2, 1, 2, 2);
+assert_width_matrix("a\u{1160}\u{11A8}b", 2, 2, 2, 2);
+assert_width_matrix("\u{1100}\u{1160}\u{11A8}", 2, 2, 2, 2);
+let zwj_tail = "\u{2764}\u{200D}\u{1F525}\u{3164}";
+assert_eq!(cluster_width_with(zwj_tail, 0, zwj_tail.len() as u64, WidthMethod::Unicode), 2);
+let padded = "a\u{3164}\u{FFA0}b";
+assert_eq!(&*fit_with(padded, 2, Cut::Right, WidthMethod::Unicode), AsRef::<str>::as_ref(&padded));
+assert!(wrap_break_with(padded, 0, padded.len() as u64, 2, WidthMethod::Unicode) == (LineBreak { end: padded.len() as u64, next: padded.len() as u64, cols: 2 }));
+Ok(())
+});
+}
+
+#[test]
+fn thai_u_0e33_and_lao_u_0eb3_widen_joined_clusters_to_2_cells_in_unicode_and_nozwj() {
+rt::testing::check(|| {
+let cases: [(Str, u64, u64, u64, u64); 10] = [(Str::lit("\u{0E33}"), 1, 1, 1, 1), (Str::lit("\u{0EB3}"), 1, 1, 1, 1), (Str::lit("\u{0E01}\u{0E33}"), 2, 2, 2, 2), (Str::lit("\u{0E04}\u{0E33}\u{0E27}\u{0E48}\u{0E32}"), 4, 4, 4, 4), (Str::lit("\u{0E19}\u{0E49}\u{0E33}"), 2, 2, 2, 2), (Str::lit("\u{0E81}\u{0EB3}"), 2, 2, 2, 2), (Str::lit("\u{0E99}\u{0EC9}\u{0EB3}"), 2, 2, 2, 2), (Str::lit("\u{0E01}\u{0E33}\u{0E33}"), 2, 3, 2, 2), (Str::lit("\u{4E2D}\u{0E33}"), 2, 3, 2, 2), (Str::lit("\u{0301}\u{0E33}"), 1, 1, 1, 2)];
+for (s, u_w, wc_w, nz_w, uw_w) in cases.iter() {
+assert_width_matrix(s, *u_w, *wc_w, *nz_w, *uw_w);
+}
+// Devanagari gc=Mc spacing mark stays width 1 in Unicode and NoZwj.
+assert_width_matrix("\u{0915}\u{093E}", 1, 2, 1, 2);
+// Synthetic slice with virama before U+0E33 clears the pending linker.
+let synth = "\u{0915}\u{094D}\u{0E33}\u{0937}";
+assert_eq!(cluster_width_with(synth, 0, synth.len() as u64, WidthMethod::Unicode), 2);
+let lead_virama = "\u{094D}\u{0E33}\u{0937}";
+assert_eq!(cluster_width_with(lead_virama, 0, lead_virama.len() as u64, WidthMethod::Unicode), 1);
 Ok(())
 });
 }
@@ -881,7 +926,7 @@ assert_eq!(za_scalar_width(0x094D), 0);
 assert_eq!(za_scalar_width(0x0600), 1);
 assert_eq!(za_scalar_width(0x110BD), 1);
 assert_eq!(za_scalar_width(0x6F22), 2);
-assert_eq!(za_scalar_width(0x1160), 1);
+assert_eq!(za_scalar_width(0x1160), 0);
 let ascii: Str = Str::lit("hello world");
 let long_ascii: Str = Str::lit("abcdefghijklmnopqrstuvwxyz 0123456789");
 let c0: Str = Str::lit("\u{0000}\u{0007}\u{001F}\u{007F}");
@@ -1483,6 +1528,123 @@ let mut runs = Vec::with_capacity(8);
 let mut items: Vec<u32> = Vec::with_capacity(8);
 let mut parallel: ParallelLevels<u32> = ParallelLevels::<u32> { items: Vec::with_capacity(8), base: 1, levels: Vec::with_capacity(8) };
 exercise_bidi_reorder_zero_alloc(&mut levels, &mut runs, &mut items, &mut parallel);
+Ok(())
+});
+}
+
+pub(crate) fn assert_wrapped_with(text: &str, cols: u64, method: WidthMethod, want: &[Str]) {
+let mut at: u64 = 0;
+let mut idx: u64 = 0;
+while at <= text.len() as u64 {
+let line = next_wrapped_line_with(text, cols, &mut at, method);
+assert!(idx < want.len() as u64);
+assert!(*&text[line.start as usize..line.end as usize] == want[idx as usize]);
+idx += 1;
+}
+assert_eq!(idx, want.len() as u64);
+}
+
+pub(crate) fn assert_wrapped(text: &str, cols: u64, want: &[Str]) {
+assert_wrapped_with(text, cols, WidthMethod::Unicode, want);
+}
+
+#[test]
+fn wrap_break_with_breaks_at_zwsp_and_between_cjk_glyphs_while_honoring_uax_14() {
+rt::testing::check(|| {
+assert_wrapped("hello\u{200B}world", 6, &[Str::lit("hello"), Str::lit("world")]);
+assert_wrapped("hello\u{200B}world", 20, &[Str::lit("hello\u{200B}world")]);
+assert_wrapped("\u{200B}abcd", 3, &[Str::lit("\u{200B}abc"), Str::lit("d")]);
+assert_wrapped("ab\u{200B}\u{200B}cd", 3, &[Str::lit("ab"), Str::lit("cd")]);
+assert_wrapped("xa \u{200B}x", 3, &[Str::lit("xa"), Str::lit("x")]);
+assert_wrapped("xa\u{200B} x", 3, &[Str::lit("xa"), Str::lit("x")]);
+assert_wrapped("xa\u{200B}  ", 3, &[Str::lit("xa")]);
+assert_wrapped("xa \u{200B}x", 2, &[Str::lit("xa"), Str::lit("x")]);
+assert_wrapped("xa \u{200B}", 2, &[Str::lit("xa")]);
+assert_wrapped("xa \u{200B} ", 2, &[Str::lit("xa")]);
+assert_wrapped("界\u{200B}", 1, &[Str::lit("界")]);
+assert_wrapped("界\u{200B}x", 1, &[Str::lit("界"), Str::lit("x")]);
+assert_wrapped("  \u{200B}abcdef", 4, &[Str::lit("  \u{200B}ab"), Str::lit("cdef")]);
+assert_wrapped("  \u{200B}abcd", 2, &[Str::lit("  "), Str::lit("ab"), Str::lit("cd")]);
+assert_wrapped("  \u{200B}ab", 2, &[Str::lit("  "), Str::lit("ab")]);
+assert_wrapped("  abcd", 2, &[Str::lit("  "), Str::lit("ab"), Str::lit("cd")]);
+assert_wrapped("  ab\u{200B}cdef", 3, &[Str::lit("  "), Str::lit("ab"), Str::lit("cde"), Str::lit("f")]);
+assert_wrapped("  abcd測", 5, &[Str::lit("  "), Str::lit("abcd"), Str::lit("測")]);
+assert_wrapped("  测。文字", 4, &[Str::lit("  "), Str::lit("测。"), Str::lit("文字")]);
+assert_wrapped("  $中", 3, &[Str::lit("  "), Str::lit("$中")]);
+assert_wrapped("  abcd%中", 5, &[Str::lit("  "), Str::lit("abcd%"), Str::lit("中")]);
+assert_wrapped_with("AB 测试文字", 6, WidthMethod::Wcwidth, &[Str::lit("AB 测"), Str::lit("试文字")]);
+assert_wrapped_with("测试。文字", 4, WidthMethod::Wcwidth, &[Str::lit("测"), Str::lit("试。"), Str::lit("文字")]);
+for &m in [WidthMethod::Wcwidth, WidthMethod::Unicode, WidthMethod::NoZwj, WidthMethod::UnicodeWide].iter() {
+assert_wrapped_with("AB カ・ナ", 6, m, &[Str::lit("AB"), Str::lit("カ・ナ")]);
+assert_wrapped_with("か\u{3099}\n\nA 日本語", 4, m, &[Str::lit("か\u{3099}"), Str::new(), Str::lit("A 日"), Str::lit("本語")]);
+}
+assert_wrapped("测试。", 1, &[Str::lit("测"), Str::lit("试"), Str::lit("。")]);
+assert_wrapped("X あっ", 5, &[Str::lit("X"), Str::lit("あっ")]);
+assert_wrapped("日\u{3000}ABC", 5, &[Str::lit("日\u{3000}"), Str::lit("ABC")]);
+assert_wrapped("日日\u{3000}.文", 6, &[Str::lit("日"), Str::lit("日\u{3000}."), Str::lit("文")]);
+assert_wrapped("测试foo", 4, &[Str::lit("测试"), Str::lit("foo")]);
+assert_wrapped("测试。foo", 6, &[Str::lit("测试。"), Str::lit("foo")]);
+assert_wrapped("AB测。", 4, &[Str::lit("AB"), Str::lit("测。")]);
+assert_wrapped("测试.", 4, &[Str::lit("测"), Str::lit("试.")]);
+assert_wrapped("测试.文", 5, &[Str::lit("测试."), Str::lit("文")]);
+assert_wrapped("测试.\u{200B}x", 4, &[Str::lit("测"), Str::lit("试.\u{200B}x")]);
+assert_wrapped("あ(测)", 4, &[Str::lit("あ"), Str::lit("(测)")]);
+for &br in ["「测」", "\u{301A}测\u{301B}", "\u{301D}测\u{301E}", "\u{301D}测\u{301F}"].iter() {
+assert_wrapped(&rt::text(&[&"あ", &br]), 6, &[Str::lit("あ"), rt::owned(&br)]);
+}
+assert_wrapped("約 五%です", 5, &[Str::lit("約"), Str::lit("五%で"), Str::lit("す")]);
+assert_wrapped("約￥五", 4, &[Str::lit("約"), Str::lit("￥五")]);
+assert_wrapped("AB \u{323B0}\u{33479}", 5, &[Str::lit("AB \u{323B0}"), Str::lit("\u{33479}")]);
+let no_before = ["%", "％", "℃", "‼", "‥", "-", "/", "|", ".", ")", "\u{2026}", "\u{301C}", "\u{303B}", "\u{303C}", "\u{31F0}", "\u{31FF}", "\u{FF67}", "\u{FF70}"];
+for &ch in no_before.iter() {
+assert_wrapped(&rt::text(&[&"测试", &ch, &"文"]), 4, &[Str::lit("测"), rt::text(&[&"试", &ch]), Str::lit("文")]);
+}
+let no_after = ["(", "$", "+", "\\", "€", "¥", "￥", "¡", "¿", "´", "\u{201A}", "\u{201E}"];
+for &ch in no_after.iter() {
+assert_wrapped(&rt::text(&[&"x ", &ch, &"测"]), 4, &[Str::lit("x"), rt::text(&[&ch, &"测"])]);
+}
+assert_wrapped("测试\u{201A}文", 4, &[Str::lit("测试"), Str::lit("\u{201A}文")]);
+assert_wrapped("测试\u{201E}文", 4, &[Str::lit("测试"), Str::lit("\u{201E}文")]);
+for &q in ["\"测试\"", "'测试'", "\u{201C}测试\u{201D}", "\u{00AB}测试\u{00BB}"].iter() {
+assert_wrapped(&rt::text(&[&"say ", &q]), 6, &[Str::lit("say"), rt::owned(&q)]);
+}
+assert_wrapped("测试\u{201D}", 4, &[Str::lit("测"), Str::lit("试\u{201D}")]);
+assert_wrapped("测试\u{201C}文\u{201D}", 4, &[Str::lit("测试"), Str::lit("\u{201C}文\u{201D}")]);
+assert_wrapped("测试\u{201C}文\u{201D}", 5, &[Str::lit("测试"), Str::lit("\u{201C}文\u{201D}")]);
+assert_wrapped("测试\u{201C}a", 4, &[Str::lit("测"), Str::lit("试\u{201C}a")]);
+assert_wrapped("x a\u{201D}测", 4, &[Str::lit("x"), Str::lit("a\u{201D}测")]);
+assert_wrapped("\u{201C}文\u{201D}测试", 4, &[Str::lit("\u{201C}文\u{201D}"), Str::lit("测试")]);
+assert_wrapped("x \u{201C}文\u{201D}测", 6, &[Str::lit("x \u{201C}文\u{201D}"), Str::lit("测")]);
+for &m in ["\u{102B}\u{103A}\u{1038}", "\u{102B}\u{0301}\u{102B}"].iter() {
+assert_wrapped(&rt::text(&[&"x 中\u{201D}", &m, &"中"]), 7, &[rt::text(&[&"x 中\u{201D}", &m]), Str::lit("中")]);
+}
+for &g in ["\u{2060}", "\u{FEFF}", "\u{200D}"].iter() {
+assert_wrapped(&rt::text(&[&"a 中", &g, &"文"]), 4, &[Str::lit("a"), rt::text(&[&"中", &g, &"文"])]);
+}
+for &g in ["\u{00A0}", "\u{202F}", "\u{2007}", "\u{2011}"].iter() {
+assert_wrapped(&rt::text(&[&"中文", &g, &"abc"]), 6, &[Str::lit("中"), rt::text(&[&"文", &g, &"abc"])]);
+assert_wrapped(&rt::text(&[&"a 中", &g, &"文"]), 5, &[Str::lit("a"), rt::text(&[&"中", &g, &"文"])]);
+}
+for &fmt in ["\u{200E}", "\u{200F}", "\u{2066}", "\u{2069}", "\u{061C}", "\u{200E}\u{0301}"].iter() {
+assert_wrapped(&rt::text(&[&"测试", &fmt, &"。"]), 4, &[Str::lit("测"), rt::text(&[&"试", &fmt, &"。"])]);
+}
+assert_wrapped("x $\u{200E}中", 4, &[Str::lit("x"), Str::lit("$\u{200E}中")]);
+assert_wrapped("x $\u{0001}中", 4, &[Str::lit("x"), Str::lit("$\u{0001}中")]);
+assert_wrapped("あ「\u{200E}中", 4, &[Str::lit("あ"), Str::lit("「\u{200E}中")]);
+assert_wrapped("x a\u{0301}中", 3, &[Str::lit("x a\u{0301}"), Str::lit("中")]);
+assert_wrapped("x \"\u{0301}中", 4, &[Str::lit("x"), Str::lit("\"\u{0301}中")]);
+assert_wrapped("x a\u{00A0}中", 4, &[Str::lit("x"), Str::lit("a\u{00A0}中")]);
+assert_wrapped("x \u{200E}中", 2, &[Str::lit("x \u{200E}"), Str::lit("中")]);
+assert_wrapped("测试\u{200E}\u{FF9E}文", 4, &[Str::lit("测"), Str::lit("试\u{200E}\u{FF9E}"), Str::lit("文")]);
+let plain = ["foo/bar", "foo-bar", "100%ok", "$100", "foo\u{2025}bar", "foo\u{2026}bar", "\u{2026}foo"];
+for &w in plain.iter() {
+assert_wrapped(&rt::text(&[&"x ", &w]), str_width_with(w, WidthMethod::Unicode), &[Str::lit("x"), rt::owned(&w)]);
+}
+for &s in ["测试。文字", "测试\u{200E}\u{0301}。"].iter() {
+assert_eq!(za_wrap_break_with(s, 0, s.len() as u64, 4, WidthMethod::Unicode).cols, 2);
+}
+let quoted = "测试\u{201C}文\u{201D}";
+assert_eq!(za_wrap_break_with(quoted, 0, quoted.len() as u64, 4, WidthMethod::Unicode).cols, 4);
 Ok(())
 });
 }

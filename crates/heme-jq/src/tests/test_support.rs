@@ -29,6 +29,8 @@ use crate::tests_read_origin::*;
 use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
+#[allow(unused_imports)]
+use crate::tests_strptime::*;
 use crate::*;
 
 pub struct TestHost;

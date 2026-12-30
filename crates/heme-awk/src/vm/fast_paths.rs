@@ -78,11 +78,12 @@ sk = if asid.is_const() {
 } else {
 return 0;
 }
+let is_single: bool = matches!(vm.enc, Encoding::Single);
 if sk == 3 {
-if d_abs == base && matches!(vm.enc, Encoding::Single) {
+if d_abs == base {
 let aidx: u64 = asid.index();
 let alen: u64 = vm.str_pool.bufs[aidx as usize].bytes.len() as u64;
-if vm.str_pool.refs[aidx as usize] == 1 && alen <= MAX_STR_BYTES {
+if vm.str_pool.refs[aidx as usize] == 1 && alen <= MAX_STR_BYTES && (is_single || rt::bytes::is_ascii(&vm.str_pool.bufs[aidx as usize].bytes)) {
 if alen > 0 {
 let dst = &mut vm.str_pool.bufs[aidx as usize].bytes[..alen as usize];
 utf_ascii_case_inplace(dst, !is_low);
@@ -99,7 +100,12 @@ shi.wrapping_sub(slo)
 } else {
 vm.str_pool.len_of(&vm.prog.str_spans, asid)
 };
-if matches!(vm.enc, Encoding::Single) && pc < end && dst_r != WIDE_OPERAND {
+let ascii_ok: bool = is_single || hs_len == 0 || (hs_len <= MAX_STR_BYTES && rt::bytes::is_ascii(if sk == 1 {
+&vm.reader.buf[slo as usize..shi as usize]
+} else {
+const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, asid)
+}));
+if ascii_ok && pc < end && dst_r != WIDE_OPERAND {
 let ni: Instr = code[pc as usize];
 if ni.op == OP_CONCAT_TAKE && (ni.flags & 3) == 3 && ni.b == dst_r && ni.a != dst_r && ni.a != WIDE_OPERAND && ni.dst != WIDE_OPERAND {
 let la_abs: u64 = v_base.wrapping_add(ni.a as u64);
@@ -188,7 +194,7 @@ if hs_len == 0 {
 vm_set_vreg_non_rec(vm, d_abs, Val::str_val(STR_EMPTY));
 return 1;
 }
-if hs_len > MAX_STR_BYTES || (!matches!(vm.enc, Encoding::Single) && hs_len > MAX_STR_BYTES / 3) {
+if hs_len > MAX_STR_BYTES || (!ascii_ok && hs_len > MAX_STR_BYTES / 3) {
 return 0;
 }
 let old: Val = vm.v_regs[d_abs as usize];
@@ -210,7 +216,7 @@ let hs = if sk == 1 {
 } else {
 const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, asid)
 };
-if matches!(vm.enc, Encoding::Single) {
+if ascii_ok {
 vm.str_pool.bufs[ti as usize].bytes.clear();
 rt::push_bytes(&mut vm.str_pool.bufs[ti as usize].bytes, hs);
 let ds = &mut vm.str_pool.bufs[ti as usize].bytes[..hs_len as usize];
@@ -262,7 +268,10 @@ return 0;
 }
 let mut lo: u64 = 0;
 let mut hi: u64 = 0;
-if matches!(vm.enc, Encoding::Single) {
+// `sk == 1u8` is a live unmodified subslice of `reader.buf[borrow_lo..borrow_hi]` for `rec.gen`.
+// When `rec0_clen` equals the byte length, every character unit in `$0` (and any subslice) is 1 byte.
+let byte_indexed: bool = matches!(vm.enc, Encoding::Single) || (sk == 1 && !vm.rec.is_owned && matches!(vm.rec0_clen_gen, Some(cg) if cg == vm.rec.gen_ && vm.rec0_clen == vm.rec.borrow_hi.wrapping_sub(vm.rec.borrow_lo)));
+if byte_indexed {
 let hlen: u64 = if sk == 1 {
 shi.wrapping_sub(slo)
 } else if sk == 3 {
@@ -302,15 +311,27 @@ hi = uhi;
 let slen: u64 = hi.wrapping_sub(lo);
 if pc < end && ins_dst != WIDE_OPERAND {
 let ni: Instr = code[pc as usize];
-if matches!(vm.enc, Encoding::Single) && ni.op == OP_CALL_BUILTIN && (ni.flags & 0x7f) == VM_BUILTIN_LENGTH && (ni.flags & 0x80) != 0 && ni.a == ins_dst && ni.b == 1 && ni.dst != WIDE_OPERAND {
+if ni.op == OP_CALL_BUILTIN && (ni.flags & 0x7f) == VM_BUILTIN_LENGTH && (ni.flags & 0x80) != 0 && ni.a == ins_dst && ni.b == 1 && ni.dst != WIDE_OPERAND {
 if slen > MAX_STR_BYTES {
 return 0;
 }
+let clen: u64 = if byte_indexed || slen == 0 {
+slen
+} else {
+let ss = if sk == 1 {
+&vm.reader.buf[slo.wrapping_add(lo) as usize..slo.wrapping_add(hi) as usize]
+} else if sk == 2 {
+&const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, asid)[lo as usize..hi as usize]
+} else {
+&vm.str_pool.dyn_slice(asid)[lo as usize..hi as usize]
+};
+utf_char_len(ss, vm.enc)
+};
 let nd: u64 = v_base.wrapping_add(ni.dst as u64);
 if nd != d_abs {
 vm_set_vreg_non_rec(vm, d_abs, Val::uninit());
 }
-vm_set_vreg_non_rec(vm, nd, Val::int(slen as i64));
+vm_set_vreg_non_rec(vm, nd, Val::int(clen as i64));
 if pc.wrapping_add(4) < end && code[pc.wrapping_add(1) as usize].op == OP_LD_G && code[pc.wrapping_add(2) as usize].op == OP_V2F && code[pc.wrapping_add(3) as usize].op == OP_ADD_F && code[pc.wrapping_add(4) as usize].op == OP_ST_G {
 let n1: Instr = code[pc.wrapping_add(1) as usize];
 let n2: Instr = code[pc.wrapping_add(2) as usize];
@@ -319,7 +340,7 @@ let n4: Instr = code[pc.wrapping_add(4) as usize];
 if n1.flags == BANK_F && n1.dst != WIDE_OPERAND && n1.a != WIDE_OPERAND && n2.a == ni.dst && n2.dst != WIDE_OPERAND && n2.dst != n1.dst && n3.dst != WIDE_OPERAND && ((n3.a == n1.dst && n3.b == n2.dst) || (n3.a == n2.dst && n3.b == n1.dst)) && (n4.flags & 0x0f) == BANK_F && n4.dst == n1.a && n4.a == n3.dst {
 let gd: u64 = n1.a as u64;
 let gv: f64 = vm.g_f[gd as usize];
-let sf: f64 = slen as f64;
+let sf: f64 = clen as f64;
 let rf: f64 = gv + sf;
 vm.f_regs[f_base.wrapping_add(n1.dst as u64) as usize] = gv;
 vm.f_regs[f_base.wrapping_add(n2.dst as u64) as usize] = sf;
@@ -594,7 +615,7 @@ true
 pub(crate) fn vm_ldfld0_index(vm: &mut Vm, code: &[Instr], pc: u64, end: u64, ins_dst: u16, f_base: u64, v_base: u64) -> u64 {
 let n1: Instr = code[pc as usize];
 let n2: Instr = code[pc.wrapping_add(1) as usize];
-if vm.rec.is_owned || vm.rec.rec0_dirty || !matches!(vm.enc, Encoding::Single) || n1.dst != ins_dst.wrapping_add(1) || n1.dst == WIDE_OPERAND || n1.a == WIDE_OPERAND {
+if vm.rec.is_owned || vm.rec.rec0_dirty || n1.dst != ins_dst.wrapping_add(1) || n1.dst == WIDE_OPERAND || n1.a == WIDE_OPERAND {
 return 0;
 }
 if n2.flags != (VM_BUILTIN_INDEX | 0x80) || n2.a != ins_dst || n2.b != 2 || n2.dst == WIDE_OPERAND {
@@ -750,7 +771,7 @@ let cs = &vm.prog.str_blob[..];
 let sp = &vm.prog.str_spans[..];
 let sip: SipKey = vm.sip_key;
 if kind <= 3 || kind == 6 {
-if vm.rec.is_owned || !vm.rec.split_done || vm.rec.mod_count != 0 || lim > MAX_FIELD_INDEX as i64 || lim as u64 > vm.rec.fields.len() as u64 || ((kind == 2 || kind == 3) && !matches!(vm.enc, Encoding::Single)) {
+if vm.rec.is_owned || !vm.rec.split_done || vm.rec.mod_count != 0 || lim > MAX_FIELD_INDEX as i64 || lim as u64 > vm.rec.fields.len() as u64 {
 return u64::MAX;
 }
 let r0 = &vm.reader.buf[vm.rec.borrow_lo as usize..vm.rec.borrow_hi as usize];
@@ -800,6 +821,7 @@ let lo_b: u8 = if kind == 2 {
 97
 };
 let hi_b: u8 = lo_b.wrapping_add(25);
+let is_single: bool = matches!(vm.enc, Encoding::Single);
 while cur <= lim {
 let fr: FieldRef = flds[cur.wrapping_sub(1) as u64 as usize];
 let flen: u64 = if fr.lo < fr.hi() && fr.hi() <= r0.len() as u64 {
@@ -811,14 +833,19 @@ if flen > 64 {
 break;
 }
 let mut j: u64 = 0;
+let mut or_b: u8 = 0;
 while j < flen {
 let c: u8 = r0[fr.lo.wrapping_add(j) as usize];
+or_b = or_b | c;
 sbuf[j as usize] = if c >= lo_b && c <= hi_b {
 c ^ 32
 } else {
 c
 };
 j = j.wrapping_add(1);
+}
+if !is_single && (or_b & 0x80) != 0 {
+break;
 }
 let ei: u64 = vm.globals_arr[cid as usize].ensure_entry_h(&sbuf[..flen as usize], 0, sip);
 let _ = vm.globals_arr[cid as usize].add_num_at(&mut vm.str_pool, ei, delta, cs, sp);
@@ -949,7 +976,8 @@ None => false,
 /// - `eager_k`: highest constant field index `1..=128` unconditionally read in the entry block
 ///   (before any jump, call, or record mutation) so the first field access splits up to it in one pass.
 /// - `only_k`: the sole constant field index `> 0` read anywhere in the rule when no other field,
-///   `NF`, call, or record-clobbering op occurs (enabling zero-push direct `find_nth_field_*`).
+///   `NF`, call, backward jump, or record-clobbering op occurs (enabling zero-push direct `find_nth_field_*`
+///   without rescanning a record on every loop iteration).
 pub(crate) fn vm_analyze_main_fields(code: &[Instr], entry: u64, end: u64) -> (u32, u32) {
 let mut in_entry_bb: bool = true;
 let mut eager_k: u32 = 0;
@@ -994,7 +1022,18 @@ only_ok = false;
 only_ok = false;
 no_fld = false;
 }
-} else if op == OP_JMP || op == OP_JMP_TRUE || op == OP_JMP_FALSE || op == OP_NEXT_REC || op == OP_NEXT_FILE || op == OP_EXIT_PROG {
+} else if op == OP_JMP || op == OP_JMP_TRUE || op == OP_JMP_FALSE {
+in_entry_bb = false;
+let tgt: i32 = decode_jump_target(ins.a, ins.b);
+if tgt < 0 || (tgt as u64) <= i {
+only_ok = false;
+}
+} else if op == OP_ENTER_NUM_LOOP {
+in_entry_bb = false;
+if ins.a == WIDE_OPERAND || (ins.a as u64) <= i {
+only_ok = false;
+}
+} else if op == OP_NEXT_REC || op == OP_NEXT_FILE || op == OP_EXIT_PROG {
 in_entry_bb = false;
 } else if op == OP_CALL_FN || op == OP_ST_FLD || op == OP_INC_FLD || op == OP_SUB_OP || op == OP_GETLINE || op == OP_ST_SPEC || op == OP_LD_SPEC {
 in_entry_bb = false;
@@ -1081,12 +1120,16 @@ b""
 vm_set_vreg_non_rec(vm, d_abs, Val::uninit());
 return pc.wrapping_add(2);
 }
-} else if matches!(vm.enc, Encoding::Single) && n0.a == dst_r && n0.b == 1 && n0.dst != WIDE_OPERAND {
+} else if n0.op == OP_CALL_BUILTIN && n0.a == dst_r && n0.b == 1 && n0.dst != WIDE_OPERAND {
 let (flo, fhi) = vm_find_only_field(vm.rec.saved_fs, r0, k);
 if flo == u64::MAX {
 return 0;
 }
-let slen: u64 = fhi.wrapping_sub(flo);
+let slen: u64 = if flo < fhi {
+utf_char_len(&r0[flo as usize..fhi as usize], vm.enc)
+} else {
+0
+};
 let nd: u64 = v_base.wrapping_add(n0.dst as u64);
 if nd != d_abs {
 vm_set_vreg_non_rec(vm, d_abs, Val::uninit());

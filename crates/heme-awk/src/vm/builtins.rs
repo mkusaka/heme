@@ -36,6 +36,16 @@ vm.ov_mask = vm.ov_mask & 0xfc;
 }
 }
 
+/// Reads one redirected `getline` record, returning `1` on record, `0` on EOF, or `-1` on non-fatal I/O error.
+pub(crate) fn read_getline_stream(reader: &mut InputReader, rec: &mut RecordState, pool: &mut StrPool, rs: &[u8], fs_snap: FsSnap, re_cache: &mut RegexCache, enc: Encoding, rs_mode: RsRegexMode) -> Result<i64, RuntimeError> {
+let got = match next_record_with_defaults(reader, rec, pool, rs, fs_snap, re_cache, enc, rs_mode) { Ok(v) => v, Err(rt::OneOf2::A(IoError { .. })) => return Ok(-1), Err(e) => return Err(match e { rt::OneOf2::A(_) => unreachable!(), rt::OneOf2::B(e) => e }), };
+if got {
+Ok(1)
+} else {
+Ok(0)
+}
+}
+
 pub(crate) fn vm_exec_getline(vm: &mut Vm, mode: GetlineMode, aux_off: u64, i_base: u64, v_base: u64, slot_base: u64) -> Result<i64, RuntimeError> {
 let tgt_kind: u32 = vm.prog.aux[aux_off as usize];
 let tgt_slot: u32 = vm.prog.aux[(aux_off + 1) as usize];
@@ -103,12 +113,7 @@ return Err(RuntimeError { msg: rt::owned(&msg), safe: true });
 }
 let sv: Val = vm.v_regs[(v_base + src_vreg as u64) as usize];
 let cached_idx: Option<u64> = if !is_pipe && sv.has_str_id() {
-let sid: StrId = sv.str_id();
-let ts = if sid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, sid)
-} else {
-vm.str_pool.dyn_slice(sid)
-};
+let ts = val_str_slice(sv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
 vm.streams.find_cached_in_file(ts)
 } else {
 None
@@ -137,23 +142,12 @@ if into_rec0 {
 vm.before_record_clobber(true)?;
 vm_sync_fs_snap(vm)?;
 let old_fs: FsSnap = vm.rec.saved_fs;
-let got_res: Result<bool, RuntimeError> = match 'try_2: {
-Ok(Ok(match { let fs_snap = vm.fs_snap; let enc = vm.enc; vm.streams.in_streams[idx as usize].reader.next_record(&mut vm.rec, &mut vm.str_pool, &vm.rs, fs_snap, &mut vm.re_cache, enc) } { Ok(v) => v, Err(e) => break 'try_2 Err(e) }))
-} { Ok(v) => v, Err(e) => Err(e), };
-match &got_res {
-Err(RuntimeError { msg, safe }) => {
-if *safe || msg.contains("regular expression") || msg.contains("limit") {
-return Err(RuntimeError { msg: rt::owned(&msg), safe: *safe });
-}
-Ok(-1)
-},
-Ok(false) => Ok(0),
-Ok(true) => {
+let status: i64 = { let _ = &vm.streams.in_streams[idx as usize].reader; let fs_snap = vm.fs_snap; let enc = vm.enc; let rs_mode = rs_regex_mode(vm.posix_mode); read_getline_stream(&mut vm.streams.in_streams[idx as usize].reader, &mut vm.rec, &mut vm.str_pool, &vm.rs, fs_snap, &mut vm.re_cache, enc, rs_mode) }?;
+if status == 1 {
 vm.rec.detach_rec0(&*vm.streams.in_streams[idx as usize].reader.buf);
 vm_finish_rec_replace(vm, old_fs);
-Ok(1)
-},
 }
+Ok(status)
 } else {
 if vm.rs.len() == 1 && !matches!(vm.streams.in_streams[idx as usize].reader.src, ReaderSource::Closed) {
 if let Some((lo, hi)) = { let _ = &vm.streams.in_streams[idx as usize].reader; let sep = vm.rs[0]; take_delimited_for(&mut vm.streams.in_streams[idx as usize].reader, sep, false) } {
@@ -169,18 +163,8 @@ vm_store_lvalue_owned(vm, i_base, v_base, slot_base, tgt_kind, tgt_slot, key_vre
 return Ok(1);
 }
 }
-let got_res: Result<bool, RuntimeError> = match 'try_3: {
-Ok(Ok(match { let enc = vm.enc; vm.streams.in_streams[idx as usize].reader.next_record(&mut vm.tmp_rec, &mut vm.str_pool, &vm.rs, FsSnap::DefaultSpace, &mut vm.re_cache, enc) } { Ok(v) => v, Err(e) => break 'try_3 Err(e) }))
-} { Ok(v) => v, Err(e) => Err(e), };
-match &got_res {
-Err(RuntimeError { msg, safe }) => {
-if *safe || msg.contains("regular expression") || msg.contains("limit") {
-return Err(RuntimeError { msg: rt::owned(&msg), safe: *safe });
-}
-Ok(-1)
-},
-Ok(false) => Ok(0),
-Ok(true) => {
+let status: i64 = { let _ = &vm.streams.in_streams[idx as usize].reader; let enc = vm.enc; let rs_mode = rs_regex_mode(vm.posix_mode); read_getline_stream(&mut vm.streams.in_streams[idx as usize].reader, &mut vm.tmp_rec, &mut vm.str_pool, &vm.rs, FsSnap::DefaultSpace, &mut vm.re_cache, enc, rs_mode) }?;
+if status == 1 {
 if tgt_kind == VM_TGT_GLOBAL_V {
 let sl = vm_rec0_slice(&vm.tmp_rec, &*vm.streams.in_streams[idx as usize].reader.buf);
 vm_store_strnum_bytes_into_slot(&mut vm.str_pool, &mut vm.g_v[tgt_slot as u64 as usize], sl)?;
@@ -193,9 +177,8 @@ let sl = vm_rec0_slice(&vm.tmp_rec, &*vm.streams.in_streams[idx as usize].reader
 let val: Val = materialize_bytes(&mut vm.str_pool, sl, true)?;
 vm_store_lvalue_owned(vm, i_base, v_base, slot_base, tgt_kind, tgt_slot, key_vreg, arr_kind, val)?;
 }
-Ok(1)
-},
 }
+Ok(status)
 }
 },
 }
@@ -291,12 +274,7 @@ snap_owned = true;
 } else {
 let sep_v: Val = vm.v_regs[(base + 1) as usize];
 if sep_v.has_str_id() {
-let sid: StrId = sep_v.str_id();
-let sep_sl = if sid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, sid)
-} else {
-vm.str_pool.dyn_slice(sid)
-};
+let sep_sl = val_str_slice(sep_v, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
 if sep_sl.len() == 1 {
 let b0: u8 = sep_sl[0];
 if !sep_is_regex && b0 == b' ' {
@@ -316,8 +294,8 @@ snap_owned = true;
 } else {
 let mut sep_b: Bytes = std::mem::replace(&mut vm.scratch_b, Bytes::new());
 vm_val_to_bytes_into(vm, sep_v, &mut sep_b);
-let r: Result<FsSnap, RuntimeError> = match 'try_6: {
-Ok(Ok(match { let enc = vm.enc; let posix_mode = vm.posix_mode; vm_compile_fs_snap_ex(&sep_b, false, sep_is_regex, enc, posix_mode, &mut vm.re_cache) } { Ok(v) => v, Err(e) => break 'try_6 Err(e) }))
+let r: Result<FsSnap, RuntimeError> = match 'try_4: {
+Ok(Ok(match { let enc = vm.enc; let posix_mode = vm.posix_mode; vm_compile_fs_snap_ex(&sep_b, false, sep_is_regex, enc, posix_mode, &mut vm.re_cache) } { Ok(v) => v, Err(e) => break 'try_4 Err(e) }))
 } { Ok(v) => v, Err(e) => Err(e.clone()), };
 let _ = std::mem::replace(&mut vm.scratch_b, sep_b);
 snap_owned = true;
@@ -330,9 +308,9 @@ Err(e) => return Err(e),
 let (tag, id) = if arr_kind == VM_ARR_GLOBAL {
 (0u8, arr_slot as u64)
 } else {
-let root_res: Result<(u8, u64), RuntimeError> = match 'try_7: {
-let r: VarRoot = match vm_resolve_arr_root(vm, arr_kind, arr_slot, slot_base) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
-Ok(Ok(match vm_root_to_storage(vm, r) { Ok(v) => v, Err(e) => break 'try_7 Err(e) }))
+let root_res: Result<(u8, u64), RuntimeError> = match 'try_5: {
+let r: VarRoot = match vm_resolve_arr_root(vm, arr_kind, arr_slot, slot_base) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
+Ok(Ok(match vm_root_to_storage(vm, r) { Ok(v) => v, Err(e) => break 'try_5 Err(e) }))
 } { Ok(v) => v, Err(e) => Err(e.clone()), };
 match root_res {
 Ok(p) => p,
@@ -345,11 +323,11 @@ return Err(e);
 }
 };
 let src_v: Val = vm.v_regs[base as usize];
-let count_res: Result<u64, RuntimeError> = if tag != 3 && src_v.is_rec_span() {
-let fk: u32 = src_v.id;
 let mut use_span: bool = false;
 let mut slo: u64 = 0;
 let mut shi: u64 = 0;
+if tag != 3 && src_v.is_rec_span() {
+let fk: u32 = src_v.id;
 if fk == 0 {
 if matches!(vm.rec.rec0_val, None) {
 vm_ensure_rec0_ready(vm);
@@ -374,52 +352,36 @@ shi = fr.hi();
 }
 }
 }
-if use_span {
+}
+let is_const_str: bool = tag != 3 && src_v.has_str_id() && src_v.str_id().is_const();
+let count_res: Result<u64, RuntimeError> = if use_span || is_const_str {
+let sl: &[u8] = if use_span {
 let r0 = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
-let sl: &[u8] = if slo < shi && shi <= r0.len() as u64 {
+if slo < shi && shi <= r0.len() as u64 {
 &r0[slo as usize..shi as usize]
 } else {
 b""
-};
-match 'try_8: {
-let c: u64 = if tag == 0 {
-match { let enc = vm.enc; let sip = vm.sip_key; vm_split_on_arr(&mut vm.split_rec.fields, snap, enc, &mut vm.re_cache, sl, &mut vm.globals_arr[id as usize], &mut vm.str_pool, sip) } { Ok(v) => v, Err(e) => break 'try_8 Err(e) }
-} else if tag == 1 {
-match { let enc = vm.enc; let sip = vm.sip_key; vm_split_on_arr(&mut vm.split_rec.fields, snap, enc, &mut vm.re_cache, sl, &mut vm.array_pool.arrays[id as usize], &mut vm.str_pool, sip) } { Ok(v) => v, Err(e) => break 'try_8 Err(e) }
-} else {
-match { let enc = vm.enc; let sip = vm.sip_key; vm_split_on_arr(&mut vm.split_rec.fields, snap, enc, &mut vm.re_cache, sl, &mut vm.argv_arr, &mut vm.str_pool, sip) } { Ok(v) => v, Err(e) => break 'try_8 Err(e) }
-};
-Ok(Ok(c))
-} { Ok(v) => v, Err(e) => Err(e), }
-} else {
-let mut src_b: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
-vm_val_to_bytes_into(vm, src_v, &mut src_b);
-let r: Result<u64, RuntimeError> = vm_split_on_tag(vm, snap, &src_b, tag, id);
-let _ = std::mem::replace(&mut vm.scratch_a, src_b);
-r
 }
-} else if tag != 3 && src_v.has_str_id() {
-let sid: StrId = src_v.str_id();
-if sid.is_const() {
-let sl = const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, sid);
-match 'try_9: {
-let c: u64 = if tag == 0 {
-match { let enc = vm.enc; let sip = vm.sip_key; vm_split_on_arr(&mut vm.split_rec.fields, snap, enc, &mut vm.re_cache, sl, &mut vm.globals_arr[id as usize], &mut vm.str_pool, sip) } { Ok(v) => v, Err(e) => break 'try_9 Err(e) }
-} else if tag == 1 {
-match { let enc = vm.enc; let sip = vm.sip_key; vm_split_on_arr(&mut vm.split_rec.fields, snap, enc, &mut vm.re_cache, sl, &mut vm.array_pool.arrays[id as usize], &mut vm.str_pool, sip) } { Ok(v) => v, Err(e) => break 'try_9 Err(e) }
 } else {
-match { let enc = vm.enc; let sip = vm.sip_key; vm_split_on_arr(&mut vm.split_rec.fields, snap, enc, &mut vm.re_cache, sl, &mut vm.argv_arr, &mut vm.str_pool, sip) } { Ok(v) => v, Err(e) => break 'try_9 Err(e) }
+const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, src_v.str_id())
+};
+match 'try_6: {
+let c: u64 = if tag == 0 {
+match { let enc = vm.enc; let sip = vm.sip_key; vm_split_on_arr(&mut vm.split_rec.fields, snap, enc, &mut vm.re_cache, sl, &mut vm.globals_arr[id as usize], &mut vm.str_pool, sip) } { Ok(v) => v, Err(e) => break 'try_6 Err(e) }
+} else if tag == 1 {
+match { let enc = vm.enc; let sip = vm.sip_key; vm_split_on_arr(&mut vm.split_rec.fields, snap, enc, &mut vm.re_cache, sl, &mut vm.array_pool.arrays[id as usize], &mut vm.str_pool, sip) } { Ok(v) => v, Err(e) => break 'try_6 Err(e) }
+} else {
+match { let enc = vm.enc; let sip = vm.sip_key; vm_split_on_arr(&mut vm.split_rec.fields, snap, enc, &mut vm.re_cache, sl, &mut vm.argv_arr, &mut vm.str_pool, sip) } { Ok(v) => v, Err(e) => break 'try_6 Err(e) }
 };
 Ok(Ok(c))
 } { Ok(v) => v, Err(e) => Err(e), }
-} else {
-// Borrow dynamic string buffer via swap; `v_regs[base]` retains `sid` so any alias in `arr` has `refs >= 2`.
-let lidx: u64 = sid.index();
+} else if tag != 3 && src_v.has_str_id() {
+// Borrow dynamic string buffer via swap; `v_regs[base]` retains `src_v.str_id()` so any alias in `arr` has `refs >= 2`.
+let lidx: u64 = src_v.str_id().index();
 let dyn_b: Bytes = std::mem::replace(&mut vm.str_pool.bufs[lidx as usize].bytes, Bytes::new());
 let r: Result<u64, RuntimeError> = vm_split_on_tag(vm, snap, &dyn_b, tag, id);
 let _ = std::mem::replace(&mut vm.str_pool.bufs[lidx as usize].bytes, dyn_b);
 r
-}
 } else if tag != 3 && src_v.is_uninit() {
 vm_split_on_tag(vm, snap, b"", tag, id)
 } else {
@@ -432,7 +394,7 @@ vm_arr_clear(vm, tag, id);
 { let enc = vm.enc; split_slice_fields(&src_b, snap, enc, &mut vm.split_rec.fields, &mut vm.re_cache) };
 let count: u64 = vm.split_rec.fields.len() as u64;
 let mut kbuf: [u8; 24] = [0u8; 24];
-match 'try_10: {
+match 'try_7: {
 for i in 0..count {
 let st: u64 = fmt_i64_stack((i + 1) as i64, &mut kbuf);
 let fr: FieldRef = vm.split_rec.fields[i as usize];
@@ -441,7 +403,7 @@ let sl = if fr.is_modified() {
 } else {
 &src_b[fr.lo as usize..fr.hi() as usize]
 };
-let fval: Val = match materialize_bytes(&mut vm.str_pool, sl, true) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
+let fval: Val = match materialize_bytes(&mut vm.str_pool, sl, true) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
 vm_arr_set(vm, tag, id, &kbuf[st as usize..24], fval);
 }
 vm.environ_arr.split_keys = true;
@@ -487,14 +449,7 @@ rt::sys::stdio::eprintln("hawk: warning: log argument out of domain");
 Ok(Val::num(rt::math::ln(x)))
 },
 BuiltinFn::Sqrt => Ok(Val::num(vm_vreg_to_num(vm, base)?.sqrt())),
-BuiltinFn::Int => {
-let t: f64 = vm_vreg_to_num(vm, base)?.trunc();
-Ok(Val::num(if t == 0.0 {
-0.0
-} else {
-t
-}))
-},
+BuiltinFn::Int => Ok(Val::num(vm_vreg_to_num(vm, base)?.trunc())),
 BuiltinFn::Rand => Ok(Val::num(vm.rng.next_f64())),
 BuiltinFn::Srand => {
 let seed: i64 = if argc == 0 {
@@ -513,26 +468,11 @@ BuiltinFn::Index => {
 let va: Val = vm.v_regs[base as usize];
 let vb: Val = vm.v_regs[(base + 1) as usize];
 let pos: u64 = if va.has_str_id() && vb.has_str_id() {
-let aid: StrId = va.str_id();
-let bid: StrId = vb.str_id();
-let hs = if aid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, aid)
-} else {
-vm.str_pool.dyn_slice(aid)
-};
-let ns = if bid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, bid)
-} else {
-vm.str_pool.dyn_slice(bid)
-};
+let hs = val_str_slice(va, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
+let ns = val_str_slice(vb, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
 utf_index(hs, ns, vm.enc)
 } else if va.is_rec_span() && va.id == 0 && va.rec_gen() == vm.rec.gen_ && !vm.rec.rec0_dirty && matches!(vm.rec.rec0_val, None) && vb.has_str_id() {
-let bid: StrId = vb.str_id();
-let ns = if bid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, bid)
-} else {
-vm.str_pool.dyn_slice(bid)
-};
+let ns = val_str_slice(vb, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
 utf_index(vm_rec0_slice(&vm.rec, &*vm.reader.buf), ns, vm.enc)
 } else {
 let mut sa: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
@@ -552,12 +492,7 @@ if let Some(rv) = vm.rec.rec0_val {
 vm_val_char_len(vm, rv)
 } else {
 vm_ensure_rec0_ready(vm);
-let r0 = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
-if matches!(vm.enc, Encoding::Single) {
-r0.len() as u64
-} else {
-utf_char_len(r0, vm.enc)
-}
+vm_rec0_char_len(vm)
 }
 } else {
 let lv: Val = vm.v_regs[base as usize];
@@ -573,20 +508,11 @@ Ok(Val::int(n as i64))
 },
 BuiltinFn::Match => {
 let mut sa: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
-let mut sb: Bytes = std::mem::replace(&mut vm.scratch_b, Bytes::new());
 { let v = vm.v_regs[base as usize]; vm_val_to_bytes_into(vm, v, &mut sa) };
-{ let v = vm.v_regs[(base + 1) as usize]; vm_val_to_bytes_into(vm, v, &mut sb) };
-let hr: Result<RegexHandle, RuntimeError> = match 'try_12: {
-Ok(Ok(match { let enc = vm.enc; let posix_mode = vm.posix_mode; vm.re_cache.get_or_compile(&sb, enc, posix_mode, false) } { Ok(v) => v, Err(e) => break 'try_12 Err(e) }))
-} { Ok(v) => v, Err(e) => Err(vm_regex_err(&e)), };
-let _ = std::mem::replace(&mut vm.scratch_b, sb);
-let h: RegexHandle = match hr {
-Ok(x) => x,
-Err(e) => {
+let h: RegexHandle = match { let pv = vm.v_regs[(base + 1) as usize]; vm_compile_dyn_pat(vm, pv) } { Ok(v) => v, Err(e) => {
 let _ = std::mem::replace(&mut vm.scratch_a, sa);
-return Err(e);
-},
-};
+return Err(vm_regex_err(&e));
+}, };
 let hay = &sa[..];
 let hit: Option<MatchSpan> = vm.re_cache.find_from(h, hay, 0, 0);
 vm_drop_opt_val(&mut vm.str_pool, &mut vm.rstart_ov);
@@ -615,9 +541,9 @@ return Err(RuntimeError { msg: Str::lit("sprintf requires a format string"), saf
 }
 let mut out: Bytes = std::mem::replace(&mut vm.scratch_d, Bytes::new());
 out.clear();
-let res: Result<StrId, RuntimeError> = match 'try_13: {
-match vm_render_fmt_into(vm, false, a, v_base, a + 1, argc - 1, &mut out) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
-Ok(Ok(match vm.str_pool.alloc_bytes(&out) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }))
+let res: Result<StrId, RuntimeError> = match 'try_9: {
+match vm_render_fmt_into(vm, false, a, v_base, a + 1, argc - 1, &mut out) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
+Ok(Ok(match vm.str_pool.alloc_bytes(&out) { Ok(v) => v, Err(e) => break 'try_9 Err(e) }))
 } { Ok(v) => v, Err(e) => Err(e.clone()), };
 if (out.capacity() as u64) <= STR_POOL_MAX_REUSE_CAP {
 let _ = std::mem::replace(&mut vm.scratch_d, out);
@@ -630,8 +556,8 @@ Err(e) => Err(e.clone()),
 BuiltinFn::Substr => {
 let mut sa: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
 { let v = vm.v_regs[base as usize]; vm_val_to_bytes_into(vm, v, &mut sa) };
-let st_pos_res: Result<i64, RuntimeError> = match 'try_14: {
-Ok(Ok(vm_f64_to_i64(match vm_vreg_to_num(vm, base + 1) { Ok(v) => v, Err(e) => break 'try_14 Err(e) })))
+let st_pos_res: Result<i64, RuntimeError> = match 'try_10: {
+Ok(Ok(vm_f64_to_i64(match vm_vreg_to_num(vm, base + 1) { Ok(v) => v, Err(e) => break 'try_10 Err(e) })))
 } { Ok(v) => v, Err(e) => Err(e.clone()), };
 let st_pos: i64 = match st_pos_res {
 Ok(x) => x,
@@ -641,8 +567,8 @@ return Err(e);
 },
 };
 let max_c: i64 = if argc == 3 {
-let mc_res: Result<i64, RuntimeError> = match 'try_15: {
-Ok(Ok(vm_f64_to_i64(match vm_vreg_to_num(vm, base + 2) { Ok(v) => v, Err(e) => break 'try_15 Err(e) })))
+let mc_res: Result<i64, RuntimeError> = match 'try_11: {
+Ok(Ok(vm_f64_to_i64(match vm_vreg_to_num(vm, base + 2) { Ok(v) => v, Err(e) => break 'try_11 Err(e) })))
 } { Ok(v) => v, Err(e) => Err(e.clone()), };
 match mc_res {
 Ok(x) => x,
@@ -655,8 +581,8 @@ return Err(e);
 i64::MAX
 };
 let (lo, hi) = utf_substr_range(&sa, st_pos, max_c, vm.enc);
-let id_res: Result<StrId, RuntimeError> = match 'try_16: {
-Ok(Ok(match vm.str_pool.alloc_bytes(&sa[lo as usize..hi as usize]) { Ok(v) => v, Err(e) => break 'try_16 Err(e) }))
+let id_res: Result<StrId, RuntimeError> = match 'try_12: {
+Ok(Ok(match vm.str_pool.alloc_bytes(&sa[lo as usize..hi as usize]) { Ok(v) => v, Err(e) => break 'try_12 Err(e) }))
 } { Ok(v) => v, Err(e) => Err(e.clone()), };
 let _ = std::mem::replace(&mut vm.scratch_a, sa);
 match &id_res {
@@ -692,8 +618,8 @@ return Err(RuntimeError { msg: Str::lit("system() is forbidden in safe mode"), s
 }
 let mut sa: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
 { let v = vm.v_regs[base as usize]; vm_val_to_bytes_into(vm, v, &mut sa) };
-let rc_res: Result<i32, RuntimeError> = match 'try_17: {
-Ok(Ok(match vm.streams.run_system(&sa, &*vm.reader.buf) { Ok(v) => v, Err(e) => break 'try_17 Err(e) }))
+let rc_res: Result<i32, RuntimeError> = match 'try_13: {
+Ok(Ok(match vm.streams.run_system(&sa, &*vm.reader.buf) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }))
 } { Ok(v) => v, Err(e) => Err(e.clone()), };
 let _ = std::mem::replace(&mut vm.scratch_a, sa);
 match &rc_res {

@@ -62,6 +62,7 @@ impl Counts {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StrMode {
     Double,
+    DoublePlain,
     Single,
     Backtick,
     TripleDouble,
@@ -70,21 +71,29 @@ pub(crate) enum StrMode {
     RawTriple,
     CppRaw,
     LuaLong,
+    NixIndent,
 }
 
 /// What the scanner is inside at the current byte. Exactly one variant holds, so a block
 /// comment and a string (or a line comment and a string) can never be open at the same time.
+/// `LineCommentEsc` and `LineCommentEscCr` record a trailing `\` or `\<CR>` at a chunk end inside
+/// an `F_LINE_SPLICE` line comment, so a following `<LF>` (or `<CR><LF>`) continues it;
 /// `StrEscaped` is a string whose last chunk byte was a backslash still to be consumed;
-/// `Regex` and `RegexEsc` track a JS/TS regex literal (and whether it is inside `[...]`);
+/// `StrEscCr` is a string right after `\\<CR>`, so a following `<LF>` continues the string;
+/// `Regex` and `RegexEsc` track a JS/TS or Ruby regex literal (and whether it is inside `[...]`);
 /// `YamlSqClose` is a YAML single-quoted scalar whose last chunk byte was `'` (a following `'`
 /// stays inside the scalar as an escaped apostrophe, anything else closes it and is re-scanned).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Phase {
     Code,
     LineComment,
+    LineCommentEsc,
+    LineCommentEscCr,
     Block(u32),
+    RubyDoc,
     Str(StrMode),
     StrEscaped(StrMode),
+    StrEscCr(StrMode),
     Regex(bool),
     RegexEsc(bool),
     YamlSqClose,
@@ -100,7 +109,7 @@ pub(crate) enum LineKind {
     Code,
 }
 
-/// Markup tag and raw-text element context for `F_MARKUP` (1 byte, fits inside the 64-byte `Cursor`).
+/// Markup tag, raw-text, and CDATA context for `F_MARKUP` (1 byte, fits in 64-byte `Cursor`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum MarkupState {
     Text,
@@ -109,6 +118,11 @@ pub(crate) enum MarkupState {
     OpenStyle,
     RawScript,
     RawStyle,
+    Cdata,
+    CdataScript,
+    CdataStyle,
+    CommentScript,
+    CommentStyle,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -183,8 +197,9 @@ pub enum RegexPend {
     JsxExtends,
 }
 
-/// Streaming JS/TS/JSX/TSX lexical context (32 bytes, align 1): partial identifier buffer, token
-/// state, `case`/ternary counters (`flags`), and a 32-entry 4-bit scope stack plus overflow count.
+/// Streaming JS/TS/JSX/TSX lexical context (36 bytes, align 1): partial identifier buffer, token
+/// state, `case`/ternary counters (`flags`), a 32-entry 4-bit scope stack plus overflow count,
+/// and a per-depth `case` bitmask (`case_mask`, depths 0..31; depth 32 uses `FL_IN_CASE`).
 #[derive(Clone, Copy, Debug)]
 pub struct JsRegex {
     pub buf: [u8; 10],
@@ -195,24 +210,35 @@ pub struct JsRegex {
     pub depth: u8,
     pub over: u8,
     pub stack: [u8; 16],
+    pub case_mask: [u8; 4],
 }
 
-/// Mutually exclusive per-language scanner state (C++ raw delimiter vs JS/TS regex context).
+/// Mutually exclusive per-language scanner state (C++ raw delimiter, YAML flow depth, JS/TS, or
+/// Blood/Nix `${...}` interpolation stack: 35 bytes, align 1, 128 2-bit slots + 16-bit overflow).
 #[derive(Clone, Copy, Debug)]
 pub enum ScanAux {
     None,
-    CppRaw { delim: [u8; 16], len: u8 },
+    CppRaw {
+        delim: [u8; 16],
+        len: u8,
+    },
+    Yaml([u8; 4]),
     Js(JsRegex),
+    Blood {
+        depth: u8,
+        over: [u8; 2],
+        stack: [u8; 32],
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ScanState {
     pub phase: Phase,
     pub raw_hashes: u32,
-    /// Current YAML flow collection nesting depth (`[`/`{` vs `]`/`}`).
-    pub yaml_flow: u32,
     /// Trailing JS/TS identifier bytes carried across a partial chunk for `F_SQ_JS_KW`
-    /// (`0..=10` exact bytes; `11` means longer than the 10-byte max keyword `instanceof`).
+    /// (`0..=10` exact bytes; `11` means longer than `instanceof`). For `F_NIX_STR`, `ident_len`
+    /// holds the `NIX_TOK_*` state; for `F_RUBY_DOC`, `ident_len` holds `RB_*` (with `1..=6`
+    /// buffering a lowercase keyword candidate in `ident_buf`) to tell `/.../` from division.
     pub ident_buf: [u8; 10],
     pub ident_len: u8,
     pub line: LineKind,
@@ -222,7 +248,7 @@ pub(crate) struct ScanState {
     pub markup: MarkupState,
     /// Current YAML node-start state for `F_QUOTE_YAML`.
     pub yaml_node: YamlNode,
-    /// C++ raw-string delimiter or `F_JS_REGEX` context (33 bytes, align 1; total `ScanState` = 64B).
+    /// Per-language auxiliary state (37 bytes, align 1; total `ScanState` = 64B).
     pub aux: ScanAux,
 }
 
@@ -236,6 +262,7 @@ pub fn js_regex_init() -> JsRegex {
         depth: 0,
         over: 0,
         stack: [0u8; 16],
+        case_mask: [0u8; 4],
     }
 }
 
@@ -243,7 +270,6 @@ pub(crate) fn scan_state_init() -> ScanState {
     ScanState {
         phase: Phase::Code,
         raw_hashes: 0,
-        yaml_flow: 0,
         ident_buf: [0u8; 10],
         ident_len: 0,
         line: LineKind::Start,
@@ -290,6 +316,279 @@ pub(crate) fn is_js_ident(b: u8) -> bool {
     is_ident(b) || b == b'$'
 }
 
+// Ruby trailing-token states in `ScanState.ident_len` (1..=6 = lowercase word in `ident_buf`).
+pub(crate) const RB_ALLOW: u8 = 0;
+
+pub(crate) const RB_IDENT: u8 = 7;
+
+pub(crate) const RB_IDENT_WS: u8 = 8;
+
+pub(crate) const RB_DENY: u8 = 9;
+
+pub(crate) const RB_DOT: u8 = 10;
+
+pub(crate) const RB_SIGIL: u8 = 11;
+
+pub(crate) const RB_COLON: u8 = 12;
+
+pub(crate) const RB_PCT: u8 = 13;
+
+pub(crate) const RB_PCT_R: u8 = 14;
+
+pub(crate) const RB_PCT_BODY: u8 = 15;
+
+/// Classifies a buffered 1..=6 byte lowercase Ruby word as regexp-allowing, value/def-denying,
+/// or an ordinary identifier (which may precede a paren-less regexp argument after whitespace).
+pub(crate) fn ruby_finish_word(st: ScanState) -> u8 {
+    let n = st.ident_len as u64;
+    let w = &st.ident_buf[..n as usize];
+    let allow = match n {
+        2 => {
+            rt::bytes::eq(w, b"if")
+                || rt::bytes::eq(w, b"in")
+                || rt::bytes::eq(w, b"or")
+                || rt::bytes::eq(w, b"do")
+        }
+        3 => rt::bytes::eq(w, b"and") || rt::bytes::eq(w, b"not"),
+        4 => {
+            rt::bytes::eq(w, b"when")
+                || rt::bytes::eq(w, b"then")
+                || rt::bytes::eq(w, b"else")
+                || rt::bytes::eq(w, b"case")
+                || rt::bytes::eq(w, b"next")
+        }
+        5 => {
+            rt::bytes::eq(w, b"elsif")
+                || rt::bytes::eq(w, b"while")
+                || rt::bytes::eq(w, b"until")
+                || rt::bytes::eq(w, b"begin")
+                || rt::bytes::eq(w, b"break")
+        }
+        6 => {
+            rt::bytes::eq(w, b"unless")
+                || rt::bytes::eq(w, b"return")
+                || rt::bytes::eq(w, b"rescue")
+                || rt::bytes::eq(w, b"ensure")
+        }
+        _ => false,
+    };
+    if allow {
+        return RB_ALLOW;
+    }
+    let deny = match n {
+        3 => rt::bytes::eq(w, b"def") || rt::bytes::eq(w, b"end") || rt::bytes::eq(w, b"nil"),
+        4 => rt::bytes::eq(w, b"self") || rt::bytes::eq(w, b"true"),
+        5 => {
+            rt::bytes::eq(w, b"alias")
+                || rt::bytes::eq(w, b"class")
+                || rt::bytes::eq(w, b"false")
+                || rt::bytes::eq(w, b"undef")
+        }
+        6 => rt::bytes::eq(w, b"module"),
+        _ => false,
+    };
+    if deny { RB_DENY } else { RB_IDENT }
+}
+
+/// Advances Ruby's trailing-token state across one code byte `b` (outside strings and comments).
+#[inline]
+pub(crate) fn ruby_tok_step(st: &mut ScanState, b: u8) {
+    let mut s = st.ident_len;
+    if s == RB_PCT_BODY {
+        let close = st.ident_buf[1];
+        if b == close {
+            if st.ident_buf[2] == 0 {
+                st.ident_len = RB_SIGIL;
+            } else {
+                st.ident_buf[2] -= 1;
+            }
+        } else if st.ident_buf[0] != close && b == st.ident_buf[0] && st.ident_buf[2] < 255 {
+            st.ident_buf[2] += 1;
+        }
+        return;
+    }
+    if s == RB_PCT || s == RB_PCT_R {
+        if s == RB_PCT
+            && (b == b'r'
+                || b == b'q'
+                || b == b'Q'
+                || b == b'w'
+                || b == b'W'
+                || b == b'i'
+                || b == b'I'
+                || b == b's'
+                || b == b'x')
+        {
+            st.ident_buf[0] = b;
+            st.ident_len = RB_PCT_R;
+            return;
+        }
+        if b > b' ' && b < 127 && !is_ident(b) && (s == RB_PCT_R || b != b'=') {
+            st.ident_buf[0] = b;
+            st.ident_buf[1] = match b {
+                b'{' => b'}',
+                b'(' => b')',
+                b'[' => b']',
+                b'<' => b'>',
+                _ => b,
+            };
+            st.ident_buf[2] = 0;
+            st.ident_len = RB_PCT_BODY;
+            return;
+        }
+        s = if s == RB_PCT {
+            RB_ALLOW
+        } else if st.ident_buf[0] >= b'a' {
+            1
+        } else {
+            RB_SIGIL
+        };
+        st.ident_len = s;
+    }
+    if is_ws(b) {
+        if s >= 1 && s <= 6 {
+            let fin = ruby_finish_word(*st);
+            st.ident_len = if fin == RB_IDENT { RB_IDENT_WS } else { fin };
+        } else if s == RB_IDENT {
+            st.ident_len = RB_IDENT_WS;
+        } else if s == RB_COLON {
+            st.ident_len = RB_ALLOW;
+        } else if s == RB_SIGIL {
+            st.ident_len = RB_DENY;
+        }
+        return;
+    }
+    if is_ident(b) {
+        if s >= 1 && s <= 6 {
+            if b >= b'a' && b <= b'z' && s < 6 {
+                st.ident_buf[s as u64 as usize] = b;
+                st.ident_len = s + 1;
+            } else {
+                st.ident_len = RB_IDENT;
+            }
+        } else if s == RB_IDENT {
+            st.ident_len = RB_IDENT;
+        } else if s == RB_DOT {
+            st.ident_len = if b >= b'0' && b <= b'9' {
+                RB_SIGIL
+            } else {
+                RB_IDENT
+            };
+        } else if s == RB_SIGIL || s == RB_COLON {
+            st.ident_len = RB_SIGIL;
+        } else if b >= b'a' && b <= b'z' {
+            st.ident_buf[0] = b;
+            st.ident_len = 1;
+        } else if b == b'_' {
+            st.ident_len = RB_IDENT;
+        } else {
+            st.ident_len = RB_SIGIL;
+        }
+        return;
+    }
+    let in_word = s >= 1 && s <= RB_IDENT;
+    st.ident_len = if b == b')' || b == b']' || b == b'}' {
+        RB_DENY
+    } else if b == b'.' {
+        RB_DOT
+    } else if b == b'@' || b == b'$' || b >= 128 {
+        RB_SIGIL
+    } else if b == b':' {
+        if in_word { RB_ALLOW } else { RB_COLON }
+    } else if b == b'?' {
+        if in_word { RB_IDENT } else { RB_COLON }
+    } else if b == b'!' {
+        if in_word { RB_IDENT } else { RB_ALLOW }
+    } else if b == b'%'
+        && (s == RB_ALLOW
+            || s == RB_IDENT_WS
+            || (s >= 1 && s <= 6 && ruby_finish_word(*st) == RB_ALLOW))
+    {
+        RB_PCT
+    } else {
+        RB_ALLOW
+    };
+}
+
+/// Advances Ruby's trailing-token state across `d[from..to]`.
+#[inline]
+pub(crate) fn ruby_tok_advance(d: &[u8], from: u64, to: u64, st: &mut ScanState) {
+    assert!(from <= to && to <= d.len() as u64);
+    for p in from..to {
+        ruby_tok_step(st, d[p as usize]);
+    }
+}
+
+pub(crate) const NIX_TOK_NONE: u8 = 0;
+
+pub(crate) const NIX_TOK_IDENT: u8 = 1;
+
+pub(crate) const NIX_TOK_SLASH: u8 = 2;
+
+pub(crate) const NIX_TOK_PATH: u8 = 3;
+
+#[inline(always)]
+pub(crate) fn is_nix_ident_cont(b: u8) -> bool {
+    is_ident(b) || b == b'\'' || b == b'-'
+}
+
+#[inline(always)]
+pub(crate) fn is_nix_path_char(b: u8) -> bool {
+    is_ident(b) || b == b'.' || b == b'-' || b == b'+'
+}
+
+#[inline(always)]
+pub(crate) fn is_nix_tok_byte(b: u8) -> bool {
+    is_nix_path_char(b) || b == b'\'' || b == b'/'
+}
+
+/// Advances the Nix trailing-token state across one code byte `b` so identifiers
+/// (`[a-zA-Z_][a-zA-Z0-9_'-]*`) block a following `''`, while single-`/` path segments
+/// (`./foo`, `/etc/hosts`, `~/cfg`, `a/b`) do not and `//` resets to `NIX_TOK_NONE`.
+#[inline]
+pub(crate) fn nix_ident_step(state: u8, b: u8) -> u8 {
+    if b == b'/' {
+        if state == NIX_TOK_SLASH {
+            NIX_TOK_NONE
+        } else {
+            NIX_TOK_SLASH
+        }
+    } else if state == NIX_TOK_SLASH || state == NIX_TOK_PATH {
+        if is_nix_path_char(b) {
+            NIX_TOK_PATH
+        } else {
+            NIX_TOK_NONE
+        }
+    } else if state == NIX_TOK_IDENT {
+        if is_nix_ident_cont(b) {
+            NIX_TOK_IDENT
+        } else {
+            NIX_TOK_NONE
+        }
+    } else if is_ascii_alpha(b) || b == b'_' {
+        NIX_TOK_IDENT
+    } else {
+        NIX_TOK_NONE
+    }
+}
+
+/// Returns the `NIX_TOK_*` state after `d[from..to]`, starting from `prev_state` at `from`.
+/// Callers advance `seg_lo` to at least `to` to stay linear.
+#[inline]
+pub(crate) fn nix_ident_after(d: &[u8], from: u64, to: u64, prev_state: u8) -> u8 {
+    assert!(from <= to && to <= d.len() as u64);
+    let mut p = to;
+    while p > from && is_nix_tok_byte(d[(p - 1) as usize]) {
+        p -= 1;
+    }
+    let mut state = if p == from { prev_state } else { NIX_TOK_NONE };
+    while p < to {
+        state = nix_ident_step(state, d[p as usize]);
+        p += 1;
+    }
+    state
+}
+
 #[inline(always)]
 pub(crate) fn is_sh_sep(b: u8) -> bool {
     is_ws(b) || b == b';' || b == 38 || b == 124 || b == 40 || b == 41 || b == 60 || b == 62
@@ -312,6 +611,19 @@ pub(crate) fn is_in_tag(m: MarkupState) -> bool {
         || matches!(m, MarkupState::OpenStyle)
 }
 
+#[inline(always)]
+pub(crate) fn is_in_cdata(m: MarkupState) -> bool {
+    matches!(
+        m,
+        MarkupState::Cdata | MarkupState::CdataScript | MarkupState::CdataStyle
+    )
+}
+
+#[inline(always)]
+pub(crate) fn is_in_raw_comment(m: MarkupState) -> bool {
+    matches!(m, MarkupState::CommentScript | MarkupState::CommentStyle)
+}
+
 #[inline]
 pub(crate) fn is_tag_name_end(b: u8) -> bool {
     is_ws(b) || b == b'\n' || b == b'>' || b == b'/'
@@ -330,6 +642,66 @@ pub(crate) fn is_markup_tag_start(d: &[u8], p: u64, end: u64) -> bool {
         || b == b'/'
         || b == b'?'
         || (b == b'!' && p.wrapping_add(1) < end && is_ascii_alpha(d[p.wrapping_add(1) as usize]))
+}
+
+/// Compares `d[p..end]` byte-for-byte against `pat`, returning `NeedMore` only while the prefix
+/// still matches.
+#[inline(always)]
+pub(crate) fn match_prefix(d: &[u8], p: u64, end: u64, pat: &[u8]) -> PrefixMatch {
+    assert!(p <= end && end <= d.len() as u64);
+    let avail = end.wrapping_sub(p);
+    let cmp = if avail < pat.len() as u64 {
+        avail
+    } else {
+        pat.len() as u64
+    };
+    for i in 0..cmp {
+        if d[p.wrapping_add(i) as usize] != pat[i as usize] {
+            return PrefixMatch::NoMatch;
+        }
+    }
+    if avail < pat.len() as u64 {
+        PrefixMatch::NeedMore
+    } else {
+        PrefixMatch::Matched
+    }
+}
+
+/// Matches a Ruby column-zero `=begin` or `=end` marker followed by ASCII whitespace, `\n`, or
+/// EOF, returning `NeedMore` only when a partial chunk ends inside the marker or right after it.
+#[inline]
+pub(crate) fn match_ruby_doc_marker(
+    d: &[u8],
+    p: u64,
+    end: u64,
+    pat: &[u8],
+    tail: ChunkEnd,
+) -> PrefixMatch {
+    assert!(p <= end && end <= d.len() as u64);
+    match match_prefix(d, p, end, pat) {
+        PrefixMatch::NoMatch => PrefixMatch::NoMatch,
+        PrefixMatch::NeedMore => {
+            if matches!(tail, ChunkEnd::Partial) {
+                PrefixMatch::NeedMore
+            } else {
+                PrefixMatch::NoMatch
+            }
+        }
+        PrefixMatch::Matched => {
+            let after = p + pat.len() as u64;
+            if after >= end {
+                if matches!(tail, ChunkEnd::Partial) {
+                    PrefixMatch::NeedMore
+                } else {
+                    PrefixMatch::Matched
+                }
+            } else if is_ws(d[after as usize]) || d[after as usize] == b'\n' {
+                PrefixMatch::Matched
+            } else {
+                PrefixMatch::NoMatch
+            }
+        }
+    }
 }
 
 /// Compares `d[p..end]` ASCII-case-insensitively against lowercase `name` plus a tag-name
@@ -421,7 +793,11 @@ impl Cursor {
         assert!(lx.end <= d.len() as u64);
         let end: u64 = lx.end;
         let mut n: YamlNode = self.yaml_node;
-        let mut flow: u32 = st.yaml_flow;
+        let mut flow: u32 = match st.aux {
+            ScanAux::Yaml(b) => load_u32_le(&b[..], 0),
+            _ => 0,
+        };
+        let mut res = Step::Stop;
         let mut i: u64 = self.i;
         let (ylo, yhi) = (U8x32::from_array(YAML_LO), U8x32::from_array(YAML_HI));
         let (v0f, vsh, vz) = (U8x32::splat(15), U8x32::splat(4), U8x32::splat(0));
@@ -626,10 +1002,9 @@ impl Cursor {
                             continue;
                         }
                         self.phase = Phase::Str(StrMode::Double);
-                        self.i = i.wrapping_add(1);
-                        self.yaml_node = n;
-                        st.yaml_flow = flow;
-                        return Step::Go;
+                        i = i.wrapping_add(1);
+                        res = Step::Go;
+                        break;
                     }
                     let hit: u64 = find_nn1(d, i.wrapping_add(1), end, 39);
                     if hit.wrapping_add(1) < end
@@ -642,10 +1017,9 @@ impl Cursor {
                         continue;
                     }
                     self.phase = Phase::Str(StrMode::Single);
-                    self.i = i.wrapping_add(1);
-                    self.yaml_node = n;
-                    st.yaml_flow = flow;
-                    return Step::Go;
+                    i = i.wrapping_add(1);
+                    res = Step::Go;
+                    break;
                 }
                 if !matches!(n, YamlNode::Prop) {
                     n = YamlNode::Plain;
@@ -724,9 +1098,20 @@ impl Cursor {
         }
         self.i = i;
         self.yaml_node = n;
-        st.yaml_flow = flow;
-        Step::Stop
+        if flow == 0 {
+            st.aux = ScanAux::None;
+        } else {
+            let mut b = [0u8; 4];
+            store_u32_le(&mut b[..], 0, flow);
+            st.aux = ScanAux::Yaml(b);
+        }
+        res
     }
+}
+
+#[inline(always)]
+pub(crate) fn is_inline_esc(b: u8) -> bool {
+    b != 10 && b != 13 && b != 0
 }
 
 #[inline]
@@ -1403,9 +1788,69 @@ pub const SC_TYPE_ANGLE: u8 = 12;
 
 pub const SC_PAREN_CLASS_EXT: u8 = 13;
 
+pub(crate) const SC_TEMPLATE: u8 = 14;
+
 pub const SC_OVER: u8 = 15;
 
 pub const FL_IN_CASE: u8 = 1;
+
+pub(crate) const FL_OUTER_TERN: u8 = 2;
+
+/// Loads the 33-bit per-depth `case` mask (depths 0..31 in `case_mask`, depth 32 in `FL_IN_CASE`).
+#[inline(always)]
+pub(crate) fn rx_load_case(rx: JsRegex) -> u64 {
+    load_u32_le(&rx.case_mask[..], 0) as u64 | (((rx.flags & FL_IN_CASE) as u64) << 32)
+}
+
+/// Stores the 33-bit per-depth `case` mask and ternary flags back into `rx`.
+#[inline(always)]
+pub(crate) fn rx_save_case(rx: &mut JsRegex, cm: u64, flags: u8) {
+    store_u32_le(&mut rx.case_mask[..], 0, (cm & 0xffff_ffff) as u32);
+    rx.flags = (flags & !FL_IN_CASE) | ((cm >> 32) as u8 & FL_IN_CASE);
+}
+
+/// Whether the active `case` at `depth` owns the shared 6-bit ternary counter in `flags >> 2`.
+#[inline(always)]
+pub(crate) fn rx_owns_tern(cm: u64, flags: u8, depth: u8, over: u8) -> bool {
+    let bit = 1u64.wrapping_shl(depth as u64 as u32);
+    over == 0
+        && (cm & bit) != 0
+        && ((cm & bit.wrapping_sub(1)) == 0 || (flags & FL_OUTER_TERN) == 0)
+}
+
+/// Marks a `case` label open at `depth`, preserving enclosing `case` bits.
+/// `FL_OUTER_TERN` preserves only the outermost open `case`'s (lowest set bit) ternary count.
+#[inline(always)]
+pub(crate) fn rx_set_case(cm: &mut u64, flags: &mut u8, depth: u8, over: u8) {
+    if over > 0 {
+        return;
+    }
+    let bit = 1u64.wrapping_shl(depth as u64 as u32);
+    let keep_outer = (*cm & bit.wrapping_sub(1)) != 0
+        && (*flags >> 2) > 0
+        && ((*flags & FL_OUTER_TERN) != 0 || (*cm & (*cm).wrapping_sub(1)) == 0);
+    *flags = if keep_outer {
+        *flags | FL_OUTER_TERN
+    } else {
+        0
+    };
+    *cm = *cm | bit;
+}
+
+/// Clears any open `case` label at `depth`, releasing the ternary counter when it belonged here.
+#[inline(always)]
+pub(crate) fn rx_clear_case(cm: &mut u64, flags: &mut u8, depth: u8, over: u8) {
+    let bit = 1u64.wrapping_shl(depth as u64 as u32);
+    if over > 0 || (*cm & bit) == 0 {
+        return;
+    }
+    *cm = *cm & !bit;
+    if *cm == 0 || (*flags & FL_OUTER_TERN) == 0 {
+        *flags = 0;
+    } else if (*cm & (*cm).wrapping_sub(1)) == 0 {
+        *flags = *flags & !FL_OUTER_TERN;
+    }
+}
 
 #[inline(always)]
 pub fn is_open_jsx_frame(v: u8) -> bool {
@@ -1760,7 +2205,10 @@ pub(crate) fn rx_finish_ident_buf(rx: &mut JsRegex, is_jsx: bool) {
         rx_set_top(rx, st);
     }
     if sf != 255 {
-        rx.flags = sf;
+        let mut cm = rx_load_case(*rx);
+        let mut f = rx.flags;
+        rx_set_case(&mut cm, &mut f, rx.depth, rx.over);
+        rx_save_case(rx, cm, f);
     }
 }
 
@@ -1906,6 +2354,35 @@ pub(crate) fn rx_fin_op(ctx: RegexCtx, top: u8) -> RegexCtx {
     }
 }
 
+/// Whether any active frame in `stack[0..depth]` is `SC_TEMPLATE`.
+#[inline(always)]
+pub(crate) fn reg_has_template(lo: u64, hi: u64, depth: u8) -> bool {
+    for d in 1..(depth as u64 + 1) {
+        if reg_top(lo, hi, d as u8, 0) == SC_TEMPLATE {
+            return true;
+        }
+    }
+    false
+}
+
+/// Pushes `SC_TEMPLATE` on `${`, or returns `false` when the 32-entry stack is full.
+#[inline]
+pub(crate) fn rx_push_template(st: &mut ScanState) -> bool {
+    let mut rx = match st.aux {
+        ScanAux::Js(r) => r,
+        _ => js_regex_init(),
+    };
+    if rx.depth >= RX_STACK_CAP || rx.over > 0 {
+        return false;
+    }
+    rx.depth = rx.depth.wrapping_add(1);
+    rx_set_top(&mut rx, SC_TEMPLATE);
+    rx.ctx = RegexCtx::AllowExpr;
+    rx.pend = RegexPend::None;
+    st.aux = ScanAux::Js(rx);
+    true
+}
+
 impl Cursor {
     /// Loads and saves `ScanAux.Js` around `Cursor.scan_js_fast`.
     pub(crate) fn scan_js_entry(&mut self, d: &[u8], lx: Lexer, st: &mut ScanState) -> Step {
@@ -1975,6 +2452,7 @@ impl Cursor {
         let mut ctx: RegexCtx = rx.ctx;
         let mut pend: RegexPend = rx.pend;
         let mut flags: u8 = rx.flags;
+        let mut cm = rx_load_case(*rx);
         let mut depth: u8 = rx.depth;
         let mut over: u8 = rx.over;
         let mut st_lo: u64 = if depth > 0 {
@@ -2107,7 +2585,7 @@ impl Cursor {
                         dirty = true;
                     }
                     if sfv != 255 {
-                        flags = sfv;
+                        rx_set_case(&mut cm, &mut flags, depth, over);
                     }
                 }
                 continue;
@@ -2128,6 +2606,19 @@ impl Cursor {
                 return Step::Binary;
             }
             if cls == 25 {
+                // Inside `${...}`, `/` in JSX child text (outside `</`) must not open a JS comment
+                // or regex and swallow the closing `}`; leave top-level JSX/TSX scanning unchanged.
+                if is_jsx
+                    && top == SC_JSX_CHILD
+                    && !matches!(ctx, RegexCtx::AfterLt)
+                    && reg_has_template(st_lo, st_hi, depth)
+                {
+                    self.line = LineKind::Code;
+                    ctx = RegexCtx::Deny;
+                    pend = RegexPend::None;
+                    i = i.wrapping_add(1);
+                    continue;
+                }
                 if need_defer(lx.partial, i, lx.start, end, 2) {
                     break;
                 }
@@ -2325,7 +2816,11 @@ impl Cursor {
                         continue;
                     }
                 }
-                let hit: u64 = find_nn2(d, i.wrapping_add(1), end, b, 92);
+                let hit = if cls == 28 {
+                    find_nn3(d, i.wrapping_add(1), end, b, 92, 36)
+                } else {
+                    find_nn2(d, i.wrapping_add(1), end, b, 92)
+                };
                 if hit < end && d[hit as usize] == b {
                     i = hit.wrapping_add(1);
                     self.seg_lo = i;
@@ -2402,8 +2897,9 @@ impl Cursor {
                     pend = RegexPend::None;
                 }
                 4 => {
+                    let owns = rx_owns_tern(cm, flags, depth, over);
                     if matches!(ctx, RegexCtx::Ques) {
-                        if (flags & FL_IN_CASE) != 0 && (flags >> 2u8) > 0 {
+                        if owns && (flags >> 2) > 0 {
                             flags = flags.wrapping_sub(4);
                         }
                         ctx = RegexCtx::AllowExpr;
@@ -2415,7 +2911,7 @@ impl Cursor {
                             top = SC_PAREN_CTRL;
                             dirty = true;
                         }
-                        if (flags & FL_IN_CASE) != 0 && (flags >> 2u8) < 63 {
+                        if owns && (flags >> 2) < 63 {
                             flags = flags.wrapping_add(4);
                         }
                         ctx = RegexCtx::Ques;
@@ -2424,8 +2920,8 @@ impl Cursor {
                 }
                 5 => {
                     if matches!(ctx, RegexCtx::Ques)
-                        && (flags & FL_IN_CASE) != 0
-                        && (flags >> 2u8) > 0
+                        && (flags >> 2) > 0
+                        && rx_owns_tern(cm, flags, depth, over)
                     {
                         flags = flags.wrapping_sub(4);
                     }
@@ -2589,24 +3085,33 @@ impl Cursor {
                         top = reg_top(st_lo, st_hi, depth, over);
                         ctx = RegexCtx::Deny;
                     } else {
-                        if is_jsx && top >= SC_JSX_TAG {
-                            while depth > 0 && top >= SC_JSX_TAG && top <= SC_TYPE_ANGLE {
+                        if is_jsx {
+                            // Valid JSX/TSX never closes `}` inside an open `(`, `[`, JSX, or `<T>`
+                            // frame; unwind SC_PAREN_EXPR..=SC_PAREN_CLASS_EXT to reach `{` or `${`.
+                            while depth > 0 && top > SC_BRACE_EXPR && top < SC_TEMPLATE {
                                 depth = depth.wrapping_sub(1);
                                 dirty = true;
                                 top = reg_top(st_lo, st_hi, depth, over);
                             }
                         }
                         if top == SC_BRACE_BLOCK {
+                            rx_clear_case(&mut cm, &mut flags, depth, over);
                             depth = depth.wrapping_sub(1);
                             dirty = true;
                             top = reg_top(st_lo, st_hi, depth, over);
-                            flags = 0;
                             ctx = RegexCtx::AllowStmt;
                         } else if top == SC_BRACE_EXPR {
                             depth = depth.wrapping_sub(1);
                             dirty = true;
                             top = reg_top(st_lo, st_hi, depth, over);
                             ctx = RegexCtx::Deny;
+                        } else if top == SC_TEMPLATE {
+                            depth = depth.wrapping_sub(1);
+                            dirty = true;
+                            ctx = RegexCtx::Deny;
+                            self.phase = Phase::Str(StrMode::Backtick);
+                            res = Step::Go;
+                            break;
                         } else {
                             ctx = RegexCtx::Deny;
                         }
@@ -2721,7 +3226,7 @@ impl Cursor {
                         top = SC_PAREN_CTRL;
                         dirty = true;
                     }
-                    flags = 0;
+                    rx_clear_case(&mut cm, &mut flags, depth, over);
                     pend = RegexPend::None;
                     ctx = if top == SC_NONE || top == SC_BRACE_BLOCK {
                         RegexCtx::AllowStmt
@@ -2761,13 +3266,12 @@ impl Cursor {
                             || matches!(pend, RegexPend::DefaultKw)
                             || matches!(pend, RegexPend::AsyncStmt));
                     let mut cc: bool = false;
-                    if (flags & FL_IN_CASE) != 0 {
-                        if (flags >> 2u8) > 0 {
-                            flags = flags.wrapping_sub(4);
-                        } else if ss {
-                            flags = 0;
-                            cc = true;
-                        }
+                    if (flags >> 2) > 0 && rx_owns_tern(cm, flags, depth, over) {
+                        flags = flags.wrapping_sub(4);
+                    } else if ss && over == 0 && (cm & 1u64.wrapping_shl(depth as u64 as u32)) != 0
+                    {
+                        rx_clear_case(&mut cm, &mut flags, depth, over);
+                        cc = true;
                     }
                     pend = RegexPend::None;
                     ctx = if lbl || cc {
@@ -2831,11 +3335,163 @@ impl Cursor {
         self.i = i;
         rx.ctx = ctx;
         rx.pend = pend;
-        rx.flags = flags;
+        rx_save_case(rx, cm, flags);
         if dirty {
             rx_pack_save(rx, st_lo, st_hi, depth, over);
         }
         res
+    }
+}
+
+pub(crate) const HOLE_CAP: u8 = 128;
+
+pub(crate) const HOLE_NIX_INDENT: u8 = 0;
+
+pub(crate) const HOLE_BRACE: u8 = 1;
+
+pub(crate) const HOLE_DOUBLE: u8 = 2;
+
+pub(crate) const HOLE_TRIPLE: u8 = 3;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RawPrefix {
+    Rust,
+    Blood,
+}
+
+#[inline(always)]
+pub(crate) fn has_blood_hole(st: ScanState) -> bool {
+    matches!(st.aux, ScanAux::Blood { .. })
+}
+
+/// Pushes a Blood `${...}` hole or nested `{` frame onto `ScanAux.Blood` (128 2-bit slots).
+/// Extra `{` braces spill into the saturating 16-bit `over` count; a `${` while full or
+/// overflowing returns `false` so the scanner stays in string mode.
+#[inline]
+pub(crate) fn push_blood_hole(st: &mut ScanState, kind: u8) -> bool {
+    let (depth, mut over, mut stack) = match st.aux {
+        ScanAux::Blood { depth, over, stack } => (depth, over, stack),
+        _ => (0, [0u8; 2], [0u8; 32]),
+    };
+    let ov: u32 = over[0] as u32 | ((over[1] as u32) << 8);
+    if depth >= HOLE_CAP || ov > 0 {
+        if kind != HOLE_BRACE {
+            return false;
+        }
+        if ov < 65535 {
+            let nv = ov.wrapping_add(1);
+            over[0] = (nv & 255) as u8;
+            over[1] = (nv >> 8) as u8;
+            st.aux = ScanAux::Blood { depth, over, stack };
+        }
+        return true;
+    }
+    let idx = (depth >> 2) as u64;
+    let shift: u8 = (depth & 3) << 1;
+    let mask: u8 = 3u8.wrapping_shl(shift as u32);
+    stack[idx as usize] = (stack[idx as usize] & !mask) | kind.wrapping_shl(shift as u32);
+    st.aux = ScanAux::Blood {
+        depth: depth.wrapping_add(1),
+        over,
+        stack,
+    };
+    true
+}
+
+/// Pops one frame on `}` inside a Blood `${...}` hole, returning the enclosing string mode when
+/// the brace ends a hole and clearing `st.aux` once the outermost hole closes.
+#[inline]
+pub(crate) fn pop_blood_hole(st: &mut ScanState) -> Option<StrMode> {
+    let ScanAux::Blood {
+        depth,
+        mut over,
+        stack,
+    } = st.aux
+    else {
+        return None;
+    };
+    let ov: u32 = over[0] as u32 | ((over[1] as u32) << 8);
+    if ov > 0 {
+        let nv = ov.wrapping_sub(1);
+        over[0] = (nv & 255) as u8;
+        over[1] = (nv >> 8) as u8;
+        st.aux = ScanAux::Blood { depth, over, stack };
+        return None;
+    }
+    if depth == 0 {
+        st.aux = ScanAux::None;
+        return None;
+    }
+    let nd = depth.wrapping_sub(1);
+    let idx = (nd >> 2) as u64;
+    let shift: u8 = (nd & 3) << 1;
+    let kind = stack[idx as usize].wrapping_shr(shift as u32) & 3;
+    st.aux = if nd == 0 {
+        ScanAux::None
+    } else {
+        ScanAux::Blood {
+            depth: nd,
+            over,
+            stack,
+        }
+    };
+    if kind == HOLE_DOUBLE {
+        Some(StrMode::Double)
+    } else if kind == HOLE_TRIPLE {
+        Some(StrMode::TripleDouble)
+    } else if kind == HOLE_NIX_INDENT {
+        Some(StrMode::NixIndent)
+    } else {
+        None
+    }
+}
+
+/// Whether `d[pos]` (`pos >= seg_lo`) follows an unattached `r#` escaped-identifier prefix.
+#[inline]
+pub(crate) fn is_escaped_ident_at(
+    d: &[u8],
+    seg_lo: u64,
+    line_lo: u64,
+    start: u64,
+    prev: u8,
+    pos: u64,
+) -> bool {
+    pos.wrapping_sub(seg_lo) >= 2
+        && d[pos.wrapping_sub(1) as usize] == b'#'
+        && d[pos.wrapping_sub(2) as usize] == b'r'
+        && !ident_before(d, pos.wrapping_sub(2), line_lo, start, prev)
+}
+
+/// Whether a Blood `"` at `quote_at` opens a non-interpolating `b"..."` or `c"..."` literal
+/// (excluding longer tags such as `xb"` and escaped-identifier tags such as `r#b"`).
+#[inline]
+pub(crate) fn is_blood_plain_prefix(
+    d: &[u8],
+    seg_lo: u64,
+    line_lo: u64,
+    start: u64,
+    prev: u8,
+    quote_at: u64,
+) -> bool {
+    if quote_at <= seg_lo {
+        return false;
+    }
+    let p = quote_at.wrapping_sub(1);
+    let c = d[p as usize];
+    (c == b'b' || c == b'c')
+        && !ident_before(d, p, line_lo, start, prev)
+        && !is_escaped_ident_at(d, seg_lo, line_lo, start, prev, p)
+}
+
+#[inline]
+pub(crate) fn cut_escaped_ident(d: &[u8], seg_lo: u64, p: u64) -> u64 {
+    if p.wrapping_sub(seg_lo) >= 2
+        && d[p.wrapping_sub(1) as usize] == b'#'
+        && d[p.wrapping_sub(2) as usize] == b'r'
+    {
+        p.wrapping_sub(2)
+    } else {
+        p
     }
 }
 
@@ -2847,6 +3503,7 @@ pub(crate) fn raw_hash_before(
     start: u64,
     prev: u8,
     quote_at: u64,
+    kind: RawPrefix,
 ) -> Option<u32> {
     let mut p: u64 = quote_at;
     while p > seg_lo
@@ -2860,13 +3517,17 @@ pub(crate) fn raw_hash_before(
     }
     let r: u64 = p.wrapping_sub(1);
     if ident_before(d, r, line_lo, start, prev) {
-        if r <= line_lo {
+        if matches!(kind, RawPrefix::Blood) || r <= line_lo {
             return None;
         }
         let pr: u8 = d[r.wrapping_sub(1) as usize];
         if !((pr == 98 || pr == 99) && !ident_before(d, r.wrapping_sub(1), line_lo, start, prev)) {
             return None;
         }
+    } else if matches!(kind, RawPrefix::Blood)
+        && is_escaped_ident_at(d, seg_lo, line_lo, start, prev, r)
+    {
+        return None;
     }
     Some(quote_at.wrapping_sub(p) as u32)
 }
@@ -3049,6 +3710,7 @@ pub(crate) fn partial_prefix_cut(d: &[u8], seg_lo: u64, end: u64, spec: LangSpec
         return end;
     }
     if has_flag(spec, F_RAW_H) {
+        let blood = has_flag(spec, F_BLOOD_STR);
         let mut p: u64 = end;
         while p > seg_lo
             && d[p.wrapping_sub(1) as usize] == 35
@@ -3058,6 +3720,9 @@ pub(crate) fn partial_prefix_cut(d: &[u8], seg_lo: u64, end: u64, spec: LangSpec
         }
         if p > seg_lo && d[p.wrapping_sub(1) as usize] == 114 {
             p = p.wrapping_sub(1);
+            if blood {
+                return cut_escaped_ident(d, seg_lo, p);
+            }
             if p > seg_lo
                 && (d[p.wrapping_sub(1) as usize] == 98 || d[p.wrapping_sub(1) as usize] == 99)
             {
@@ -3067,8 +3732,12 @@ pub(crate) fn partial_prefix_cut(d: &[u8], seg_lo: u64, end: u64, spec: LangSpec
         }
         if p == end {
             let last: u8 = d[end.wrapping_sub(1) as usize];
-            if last == 98 || last == 99 {
-                return end.wrapping_sub(1);
+            if last == b'b' || last == b'c' {
+                return if blood {
+                    cut_escaped_ident(d, seg_lo, end.wrapping_sub(1))
+                } else {
+                    end.wrapping_sub(1)
+                };
             }
         }
         return end;
@@ -3130,9 +3799,9 @@ pub struct Lexer {
 
 /// The bytes the code scanner stops at besides `\0`, `\n` and the comment lead, fixed per chunk so
 /// each token search is one branch: both quotes (`Quotes`), plus `\` (`QuotesEsc`), a backtick
-/// (`Ticks`) or Lua's `[` (`Lua`); HTML/XML tags vs text (`Markup`); a block opener unlike the lead
-/// with both quotes (`Opener`) or `"` and `\` (`OpenerDoubleEsc`); `"` alone (`Double`); or
-/// nothing more (`Lead`).
+/// (`Ticks`) or Lua's `[` (`Lua`); HTML/XML tags, CDATA, or text (`Markup`); a block opener
+/// unlike the lead with both quotes (`Opener`) or `"` and `\` (`OpenerDoubleEsc`); `"` alone
+/// (`Double`); or nothing more (`Lead`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Stops {
     Quotes,
@@ -3140,10 +3809,46 @@ pub(crate) enum Stops {
     Ticks,
     Lua,
     Markup,
+    Nix,
     Opener,
     OpenerDoubleEsc,
     Double,
     Lead,
+}
+
+/// Exact-match low-nibble LUT for Nix code stop bytes (`\0`, `\n`, `#`, `/`, `"`, `'`, `\`, `{`,
+/// `}`); every target byte has a distinct low nibble.
+pub(crate) const TOK_NIX: [u8; 32] = [
+    0, 2, b'"', b'#', 5, 6, 7, b'\'', 9, 10, b'\n', b'{', b'\\', b'}', 15, b'/', 0, 2, b'"', b'#',
+    5, 6, 7, b'\'', 9, 10, b'\n', b'{', b'\\', b'}', 15, b'/',
+];
+
+/// Next Nix or Ruby code stop byte in `d[from..end]`, or `end`, in a single linear pass via
+/// `TOK_NIX` (`F_NIX_STR` and `F_RUBY_DOC` share `#`, `/`, `"`, `'`, `\`; Ruby passes `{`/`}`).
+#[inline]
+pub(crate) fn find_nix_token(d: &[u8], from: u64, end: u64) -> u64 {
+    assert!(from <= end && end <= d.len() as u64);
+    let mut i = from;
+    if end - i >= 32 {
+        let lut = U8x32::from_array(TOK_NIX);
+        let v0f = U8x32::splat(15);
+        while end - i >= 32 {
+            let v = U8x32::load(d, i as usize);
+            let m = lut.swizzle(v & v0f).eq(v).bitmask();
+            if m != 0 {
+                return i + (m as u64).trailing_zeros() as u64;
+            }
+            i += 32;
+        }
+    }
+    while i < end {
+        let b = d[i as usize];
+        if TOK_NIX[(b & 15) as u64 as usize] == b {
+            return i;
+        }
+        i += 1;
+    }
+    end
 }
 
 impl Lexer {
@@ -3157,6 +3862,8 @@ impl Lexer {
             Stops::Lua
         } else if has_flag(spec, F_MARKUP) {
             Stops::Markup
+        } else if has_flag(spec, F_NIX_STR | F_RUBY_DOC) {
+            Stops::Nix
         } else if open != 0 && open != lead {
             if quotes {
                 Stops::Opener
@@ -3187,6 +3894,14 @@ impl Lexer {
             lead,
             stops,
         }
+    }
+}
+
+impl Lexer {
+    /// Whether the spec has no comment syntax at all, including column-zero Ruby `=begin`..`=end`.
+    #[inline(always)]
+    pub(crate) fn is_plain(self) -> bool {
+        self.lead == 0 && !has_flag(self.spec, F_RUBY_DOC)
     }
 }
 
@@ -3230,11 +3945,16 @@ impl Lexer {
                 Stops::Lua => find_nn4(d, from, end, c, 34, 39, 91),
                 Stops::Markup => {
                     if is_in_tag(markup) {
-                        find_nn3(d, from, end, 62, 34, 39)
+                        find_nn3(d, from, end, b'>', b'"', b'\'')
+                    } else if is_in_cdata(markup) {
+                        find_nn1(d, from, end, b']')
+                    } else if is_in_raw_comment(markup) {
+                        find_nn2(d, from, end, b'-', b'<')
                     } else {
-                        find_nn1(d, from, end, 60)
+                        find_nn1(d, from, end, b'<')
                     }
                 }
+                Stops::Nix => find_nix_token(d, from, end),
                 Stops::Opener => find_nn4(d, from, end, c, self.open, 34, 39),
                 Stops::OpenerDoubleEsc => find_nn4(d, from, end, c, self.open, 34, 92),
                 Stops::Double => find_nn2(d, from, end, c, 34),
@@ -3326,6 +4046,79 @@ impl Cursor {
     }
 }
 
+/// Updates the 3-state splice tail (`0` none, `1` `\`, `2` `\<CR>`) across `d[from..to]`.
+#[inline]
+pub(crate) fn splice_tail(d: &[u8], from: u64, to: u64, prev: u8) -> u8 {
+    assert!(from <= to && to <= d.len() as u64);
+    if to == from {
+        return prev;
+    }
+    let last = d[to.wrapping_sub(1) as usize];
+    if last == b'\\' {
+        return 1;
+    }
+    if last == b'\r' {
+        let after_bs = if to.wrapping_sub(from) == 1 {
+            prev == 1
+        } else {
+            d[to.wrapping_sub(2) as usize] == b'\\'
+        };
+        if after_bs {
+            return 2;
+        }
+    }
+    0
+}
+
+#[inline]
+pub(crate) fn splice_phase(tail: u8) -> Phase {
+    if tail == 1 {
+        Phase::LineCommentEsc
+    } else if tail == 2 {
+        Phase::LineCommentEscCr
+    } else {
+        Phase::LineComment
+    }
+}
+
+impl Cursor {
+    /// Scans one physical line of an `F_LINE_SPLICE` line comment from `from`, staying in the comment
+    /// across `\<LF>` and `\<CR><LF>` (ISO C phase 2: last byte only, ignoring `\` parity).
+    #[inline]
+    pub(crate) fn close_spliced_comment(
+        &mut self,
+        d: &[u8],
+        from: u64,
+        end: u64,
+        prev: u8,
+    ) -> Step {
+        assert!(from <= end && end <= d.len() as u64);
+        if matches!(self.line, LineKind::Start) {
+            self.line = LineKind::Blank;
+        }
+        let nl = find_nl_or_nul(d, from, end);
+        if matches!(self.line, LineKind::Blank) && nl > from && has_non_ws(d, from, nl) {
+            self.line = LineKind::Comment;
+        }
+        let tail = splice_tail(d, from, nl, prev);
+        if nl >= end {
+            self.phase = splice_phase(tail);
+            self.i = end;
+            return Step::Go;
+        }
+        if d[nl as usize] == 0 {
+            return Step::Binary;
+        }
+        self.phase = if tail != 0 {
+            Phase::LineComment
+        } else {
+            Phase::Code
+        };
+        self.newline(nl);
+        Step::Go
+    }
+}
+
 impl Cursor {
     /// Opens a block comment at `at`, where `d[at]` is the block opener's lead byte.
     #[inline]
@@ -3393,6 +4186,9 @@ impl Cursor {
             return Step::Pass;
         }
         self.line = mark_comment(self.line);
+        if has_flag(lx.spec, F_LINE_SPLICE) {
+            return self.close_spliced_comment(d, at.wrapping_add(1), lx.end, 0);
+        }
         self.close_line(
             d,
             lx.end,
@@ -3444,10 +4240,24 @@ impl Cursor {
         // stays in registers.
         let prev: u8 = self.prev;
         if has_flag(lx.spec, F_RAW_H) {
-            if let Some(nh) = raw_hash_before(d, self.seg_lo, self.line_lo, lx.start, prev, hit) {
+            let blood = has_flag(lx.spec, F_BLOOD_STR);
+            let kind: RawPrefix = if blood {
+                RawPrefix::Blood
+            } else {
+                RawPrefix::Rust
+            };
+            if let Some(nh) =
+                raw_hash_before(d, self.seg_lo, self.line_lo, lx.start, prev, hit, kind)
+            {
                 self.line = LineKind::Code;
                 self.phase = Phase::Str(StrMode::RawHash);
                 self.raw_hashes = nh;
+                self.i = hit.wrapping_add(1);
+                return Step::Go;
+            }
+            if blood && is_blood_plain_prefix(d, self.seg_lo, self.line_lo, lx.start, prev, hit) {
+                self.line = LineKind::Code;
+                self.phase = Phase::Str(StrMode::DoublePlain);
                 self.i = hit.wrapping_add(1);
                 return Step::Go;
             }
@@ -3588,7 +4398,11 @@ impl Cursor {
         if eb == 0 {
             return Step::Binary;
         }
-        self.phase = Phase::Str(mode);
+        self.phase = if eb == 13 {
+            Phase::StrEscCr(mode)
+        } else {
+            Phase::Str(mode)
+        };
         if eb == 10 {
             {
                 let nl = self.i;
@@ -3637,7 +4451,9 @@ impl Cursor {
             self.line = LineKind::Blank;
         }
         let end: u64 = lx.end;
-        let hit: u64 = if in_class {
+        let hit: u64 = if has_flag(lx.spec, F_RUBY_DOC) {
+            find_nn2(d, self.i, end, b'/', b'\\')
+        } else if in_class {
             find_nn2(d, self.i, end, 93, 92)
         } else {
             find_nn3(d, self.i, end, 47, 91, 92)
@@ -3696,10 +4512,16 @@ impl Cursor {
 impl Cursor {
     /// Scans inside a `mode` string, up to its line end, escape or closing delimiter.
     #[inline]
-    pub(crate) fn in_string(&mut self, d: &[u8], lx: Lexer, mode: StrMode, st: ScanState) -> Step {
+    pub(crate) fn in_string(
+        &mut self,
+        d: &[u8],
+        lx: Lexer,
+        mode: StrMode,
+        st: &mut ScanState,
+    ) -> Step {
         let (q, esc, triple, no_nl): (u8, bool, bool, bool) = match mode {
-            StrMode::Double => (
-                34,
+            StrMode::Double | StrMode::DoublePlain => (
+                b'"',
                 !has_flag(lx.spec, F_DQ_RAW),
                 false,
                 has_flag(lx.spec, F_STR_NO_NL),
@@ -3711,21 +4533,33 @@ impl Cursor {
                 has_flag(lx.spec, F_STR_NO_NL),
             ),
             StrMode::Backtick => (96, !has_flag(lx.spec, F_BT_RAW), false, false),
-            StrMode::TripleDouble => (34, !has_flag(lx.spec, F_DQ_RAW), true, false),
+            StrMode::TripleDouble => (
+                b'"',
+                !has_flag(lx.spec, F_DQ_RAW | F_TRIPLE_RAW),
+                true,
+                false,
+            ),
             StrMode::TripleSingle => (39, !has_flag(lx.spec, F_SQ_RAW), true, false),
             StrMode::CppRaw => (41, false, false, false),
             StrMode::LuaLong => (93, false, false, false),
             _ => (34, false, false, false),
         };
+        let tmpl = matches!(mode, StrMode::Backtick) && has_flag(lx.spec, F_JS_REGEX);
+        let blood_interp = matches!(mode, StrMode::Double | StrMode::TripleDouble)
+            && has_flag(lx.spec, F_BLOOD_STR);
+        let nix_interp = matches!(mode, StrMode::Double) && has_flag(lx.spec, F_NIX_STR);
+        let dollar = tmpl || blood_interp || nix_interp;
         let end: u64 = lx.end;
         while self.i < end {
             if matches!(self.line, LineKind::Start) {
                 self.line = LineKind::Blank;
             }
-            let hit: u64 = if esc {
-                find_nn2(d, self.i, end, q, 92)
-            } else {
+            let hit = if !esc {
                 find_nn1(d, self.i, end, q)
+            } else if dollar {
+                find_nn3(d, self.i, end, q, b'\\', b'$')
+            } else {
+                find_nn2(d, self.i, end, q, 92)
             };
             if !matches!(self.line, LineKind::Code) && has_non_ws(d, self.i, hit) {
                 self.line = LineKind::Code;
@@ -3759,9 +4593,49 @@ impl Cursor {
                 }
                 if nb == 10 {
                     self.newline(hit.wrapping_add(1));
+                } else if nb == 13 && no_nl && hit.wrapping_add(2) >= end {
+                    self.phase = Phase::StrEscCr(mode);
+                    self.i = end;
+                    return Step::Stop;
+                } else if nb == 13 && no_nl && d[hit.wrapping_add(2) as usize] == 10 {
+                    self.newline(hit.wrapping_add(2));
                 } else {
                     self.i = hit.wrapping_add(2);
                 }
+                continue;
+            }
+            if dollar && hb == b'$' {
+                if need_defer(lx.partial, hit, lx.start, end, 2) {
+                    self.i = hit;
+                    return Step::Stop;
+                }
+                self.line = LineKind::Code;
+                if hit.wrapping_add(1) >= end {
+                    self.i = end;
+                    return Step::Stop;
+                }
+                let nb = d[hit.wrapping_add(1) as usize];
+                if nb == 0 {
+                    return Step::Binary;
+                }
+                if (blood_interp || nix_interp) && nb == b'$' {
+                    self.i = hit.wrapping_add(2);
+                    continue;
+                }
+                if nb == b'{' {
+                    let pushed = if blood_interp || nix_interp {
+                        push_blood_hole(st, if triple { HOLE_TRIPLE } else { HOLE_DOUBLE })
+                    } else {
+                        rx_push_template(st)
+                    };
+                    if pushed {
+                        self.phase = Phase::Code;
+                        self.i = hit.wrapping_add(2);
+                        self.seg_lo = self.i;
+                        return Step::Go;
+                    }
+                }
+                self.i = hit.wrapping_add((if nb == b'{' { 2 } else { 1 }));
                 continue;
             }
             if triple {
@@ -3794,8 +4668,16 @@ impl Cursor {
                 || matches!(mode, StrMode::CppRaw)
                 || matches!(mode, StrMode::LuaLong)
             {
-                let r: u64 =
-                    try_close_special(d, hit, lx.start, end, lx.partial, mode, self.raw_hashes, st);
+                let r: u64 = try_close_special(
+                    d,
+                    hit,
+                    lx.start,
+                    end,
+                    lx.partial,
+                    mode,
+                    self.raw_hashes,
+                    *st,
+                );
                 if r == 0 {
                     self.i = hit;
                     return Step::Stop;
@@ -3835,10 +4717,242 @@ impl Cursor {
 }
 
 impl Cursor {
+    /// Scans inside a Blood `${...}` interpolation hole (Blood forbids comments inside holes, so only
+    /// literals and `{`/`}` change state) until a string opens, a hole closes, or the chunk ends.
+    #[inline]
+    pub(crate) fn in_blood_hole(&mut self, d: &[u8], lx: Lexer, st: &mut ScanState) -> Step {
+        let end = lx.end;
+        while self.i < end {
+            if matches!(self.line, LineKind::Start) {
+                self.line = LineKind::Blank;
+            }
+            let hit = find_nn4(d, self.i, end, b'"', b'\'', b'{', b'}');
+            if hit >= end {
+                let cut = if lx.partial {
+                    lx.cut_before(d, self.seg_lo, end, MAX_RAW_HASHES.wrapping_add(4))
+                } else {
+                    end
+                };
+                if !matches!(self.line, LineKind::Code)
+                    && cut > self.i
+                    && has_non_ws(d, self.i, cut)
+                {
+                    self.line = LineKind::Code;
+                }
+                self.i = cut;
+                return Step::Stop;
+            }
+            if !matches!(self.line, LineKind::Code) && hit > self.i && has_non_ws(d, self.i, hit) {
+                self.line = LineKind::Code;
+            }
+            let b = d[hit as usize];
+            if b == 0 {
+                return Step::Binary;
+            }
+            if b == b'\n' {
+                self.newline(hit);
+                continue;
+            }
+            if b == b'"' {
+                return self.open_double(d, lx, hit, st);
+            }
+            if b == b'\'' {
+                if need_defer(lx.partial, hit, lx.start, end, 13) {
+                    self.i = hit;
+                    return Step::Stop;
+                }
+                self.line = LineKind::Code;
+                self.i = skip_char(d, hit, end);
+                self.seg_lo = self.i;
+                continue;
+            }
+            self.line = LineKind::Code;
+            self.i = hit.wrapping_add(1);
+            self.seg_lo = self.i;
+            if b == b'{' {
+                let _ = push_blood_hole(st, HOLE_BRACE);
+            } else if let Some(mode) = pop_blood_hole(st) {
+                self.phase = Phase::Str(mode);
+                return Step::Go;
+            }
+        }
+        Step::Stop
+    }
+}
+
+impl Cursor {
+    /// Scans inside a Ruby `=begin`..`=end` embedded documentation block until a column-zero `=end`
+    /// line closes it (the entire `=end` line counts as a comment; blank lines count as blank).
+    pub(crate) fn in_ruby_doc(&mut self, d: &[u8], lx: Lexer) -> Step {
+        assert!(lx.end <= d.len() as u64);
+        let end = lx.end;
+        let tail: ChunkEnd = if lx.partial {
+            ChunkEnd::Partial
+        } else {
+            ChunkEnd::Eof
+        };
+        while self.i < end {
+            if matches!(self.line, LineKind::Start) && d[self.i as usize] == b'=' {
+                match match_ruby_doc_marker(d, self.i, end, b"=end", tail) {
+                    PrefixMatch::NeedMore => return Step::Stop,
+                    PrefixMatch::Matched => {
+                        self.line = LineKind::Comment;
+                        return {
+                            let nl = find_nl_or_nul(d, self.i + 4, end);
+                            self.close_line(d, end, nl, Phase::LineComment)
+                        };
+                    }
+                    PrefixMatch::NoMatch => {}
+                }
+            }
+            if matches!(self.line, LineKind::Start) {
+                self.line = LineKind::Blank;
+            }
+            let nl = find_nl_or_nul(d, self.i, end);
+            if matches!(self.line, LineKind::Blank) && has_non_ws(d, self.i, nl) {
+                self.line = LineKind::Comment;
+            }
+            if nl >= end {
+                self.i = end;
+                return Step::Stop;
+            }
+            if d[nl as usize] == 0 {
+                return Step::Binary;
+            }
+            self.newline(nl);
+        }
+        Step::Stop
+    }
+}
+
+impl Cursor {
+    /// Scans inside a Nix `''...''` indented string. `\` is literal; `'''`, `''$`, and `''\` + byte
+    /// escape content without closing, `${` enters a code hole, and any other `''` closes.
+    pub(crate) fn in_nix_indent(&mut self, d: &[u8], lx: Lexer, st: &mut ScanState) -> Step {
+        assert!(lx.end <= d.len() as u64);
+        let end = lx.end;
+        while self.i < end {
+            if matches!(self.line, LineKind::Start) {
+                self.line = LineKind::Blank;
+            }
+            let hit = find_nn2(d, self.i, end, b'\'', b'$');
+            if !matches!(self.line, LineKind::Code) && has_non_ws(d, self.i, hit) {
+                self.line = LineKind::Code;
+            }
+            if hit >= end {
+                self.i = end;
+                return Step::Stop;
+            }
+            let hb = d[hit as usize];
+            if hb == 0 {
+                return Step::Binary;
+            }
+            if hb == b'\n' {
+                self.newline(hit);
+                continue;
+            }
+            if hb == b'$' {
+                if need_defer(lx.partial, hit, lx.start, end, 2) {
+                    self.i = hit;
+                    return Step::Stop;
+                }
+                self.line = LineKind::Code;
+                if hit + 1 >= end {
+                    self.i = end;
+                    return Step::Stop;
+                }
+                let nb = d[(hit + 1) as usize];
+                if nb == 0 {
+                    return Step::Binary;
+                }
+                if nb == b'$' {
+                    self.i = hit + 2;
+                    continue;
+                }
+                if nb == b'{' && push_blood_hole(st, HOLE_NIX_INDENT) {
+                    self.phase = Phase::Code;
+                    self.i = hit + 2;
+                    self.seg_lo = self.i;
+                    return Step::Go;
+                }
+                self.i = hit + (if nb == b'{' { 2 } else { 1 });
+                continue;
+            }
+            if need_defer(lx.partial, hit, lx.start, end, 2) {
+                self.i = hit;
+                return Step::Stop;
+            }
+            self.line = LineKind::Code;
+            if hit + 1 >= end {
+                self.i = end;
+                return Step::Stop;
+            }
+            if d[(hit + 1) as usize] != b'\'' {
+                self.i = hit + 1;
+                continue;
+            }
+            if need_defer(lx.partial, hit, lx.start, end, 3) {
+                self.i = hit;
+                return Step::Stop;
+            }
+            if hit + 2 < end {
+                let b2 = d[(hit + 2) as usize];
+                if b2 == b'\'' || b2 == b'$' {
+                    self.i = hit + 3;
+                    continue;
+                }
+                if b2 == b'\\' {
+                    if need_defer(lx.partial, hit, lx.start, end, 4) {
+                        self.i = hit;
+                        return Step::Stop;
+                    }
+                    if hit + 3 >= end {
+                        self.i = end;
+                        return Step::Stop;
+                    }
+                    let b3 = d[(hit + 3) as usize];
+                    if b3 == 0 {
+                        return Step::Binary;
+                    }
+                    if b3 == b'\n' {
+                        self.newline(hit + 3);
+                    } else {
+                        self.i = hit + 4;
+                    }
+                    continue;
+                }
+            }
+            self.phase = Phase::Code;
+            self.i = hit + 2;
+            self.seg_lo = self.i;
+            return Step::Go;
+        }
+        Step::Stop
+    }
+}
+
+impl Cursor {
     /// Starts a line in code: skips leading whitespace, counts a blank line, and opens a comment that
     /// begins the line. `Pass` marks the line as code for `in_code` to scan from its first token.
     #[inline]
     pub(crate) fn line_start(&mut self, d: &[u8], lx: Lexer) -> Step {
+        if has_flag(lx.spec, F_RUBY_DOC) && d[self.i as usize] == b'=' {
+            let tail: ChunkEnd = if lx.partial {
+                ChunkEnd::Partial
+            } else {
+                ChunkEnd::Eof
+            };
+            match match_ruby_doc_marker(d, self.i, lx.end, b"=begin", tail) {
+                PrefixMatch::NeedMore => return Step::Stop,
+                PrefixMatch::Matched => {
+                    self.line = LineKind::Comment;
+                    self.phase = Phase::RubyDoc;
+                    self.i = self.i.wrapping_add(6);
+                    return Step::Go;
+                }
+                PrefixMatch::NoMatch => {}
+            }
+        }
         self.line = LineKind::Blank;
         let ws_start: u64 = self.i;
         self.i = skip_ws(d, self.i, lx.end);
@@ -3857,7 +4971,7 @@ impl Cursor {
         if b == 0 {
             return Step::Binary;
         }
-        if lx.lead == 0 {
+        if lx.is_plain() {
             self.line = LineKind::Code;
             return self.close_line(
                 d,
@@ -3892,6 +5006,36 @@ impl Cursor {
 }
 
 impl Cursor {
+    /// Opens an XML `<![CDATA[` section at `hit` (where `d[hit..hit+2] == "<!"`), preserving whether
+    /// it started in `Text`, `RawScript`, or `RawStyle`.
+    #[inline]
+    pub(crate) fn open_cdata(&mut self, d: &[u8], lx: Lexer, hit: u64) -> Step {
+        assert!(hit.wrapping_add(1) < lx.end && lx.end <= d.len() as u64);
+        match match_prefix(d, hit.wrapping_add(2), lx.end, b"[CDATA[") {
+            PrefixMatch::NeedMore => {
+                if lx.partial {
+                    self.i = hit;
+                    Step::Stop
+                } else {
+                    Step::Pass
+                }
+            }
+            PrefixMatch::Matched => {
+                self.markup = match self.markup {
+                    MarkupState::RawScript => MarkupState::CdataScript,
+                    MarkupState::RawStyle => MarkupState::CdataStyle,
+                    _ => MarkupState::Cdata,
+                };
+                self.line = LineKind::Code;
+                self.i = hit.wrapping_add(9);
+                Step::Go
+            }
+            PrefixMatch::NoMatch => Step::Pass,
+        }
+    }
+}
+
+impl Cursor {
     /// Updates markup tag and `<script>`/`<style>` raw-text state at `d[hit]` (already past `open_block`).
     #[inline]
     pub(crate) fn step_markup(&mut self, d: &[u8], lx: Lexer, hit: u64, b: u8) -> Step {
@@ -3909,6 +5053,12 @@ impl Cursor {
                 if nb == b'!' && hit.wrapping_add(2) >= end && lx.partial {
                     self.i = hit;
                     return Step::Stop;
+                }
+                if nb == b'!' && has_flag(lx.spec, F_CDATA) {
+                    let s = self.open_cdata(d, lx, hit);
+                    if !matches!(s, Step::Pass) {
+                        return s;
+                    }
                 }
                 if (nb | 32) == b's' {
                     match match_raw_tag(d, hit.wrapping_add(1), end) {
@@ -3942,14 +5092,51 @@ impl Cursor {
             return Step::Go;
         }
         if b == b'<'
-            && (matches!(self.markup, MarkupState::RawScript)
-                || matches!(self.markup, MarkupState::RawStyle))
+            && matches!(
+                self.markup,
+                MarkupState::RawScript
+                    | MarkupState::RawStyle
+                    | MarkupState::CommentScript
+                    | MarkupState::CommentStyle
+            )
         {
-            let is_script: bool = matches!(self.markup, MarkupState::RawScript);
+            let is_script = matches!(
+                self.markup,
+                MarkupState::RawScript | MarkupState::CommentScript
+            );
             if hit.wrapping_add(1) >= end {
                 if lx.partial {
                     self.i = hit;
                     return Step::Stop;
+                }
+            } else if d[hit.wrapping_add(1) as usize] == b'!'
+                && has_flag(lx.spec, F_CDATA)
+                && !is_in_raw_comment(self.markup)
+            {
+                // Suppress `<![CDATA[` inside `<!-- ... -->` while still letting `</script>`/`</style>`
+                // end raw-text mode for unclosed `<!--` inside inline SVG scripts.
+                match match_prefix(d, hit.wrapping_add(2), end, b"--") {
+                    PrefixMatch::NeedMore => {
+                        if lx.partial {
+                            self.i = hit;
+                            return Step::Stop;
+                        }
+                    }
+                    PrefixMatch::Matched => {
+                        self.markup = if is_script {
+                            MarkupState::CommentScript
+                        } else {
+                            MarkupState::CommentStyle
+                        };
+                        self.line = LineKind::Code;
+                        self.i = hit.wrapping_add(4);
+                        return Step::Go;
+                    }
+                    PrefixMatch::NoMatch => {}
+                }
+                let s = self.open_cdata(d, lx, hit);
+                if !matches!(s, Step::Pass) {
+                    return s;
                 }
             } else if d[hit.wrapping_add(1) as usize] == b'/' {
                 let name: &[u8] = if is_script {
@@ -3972,6 +5159,54 @@ impl Cursor {
                     }
                     PrefixMatch::NoMatch => {}
                 }
+            }
+            self.line = LineKind::Code;
+            self.i = hit.wrapping_add(1);
+            return Step::Go;
+        }
+        if b == b'-' && is_in_raw_comment(self.markup) {
+            match match_prefix(d, hit, end, b"-->") {
+                PrefixMatch::NeedMore => {
+                    if lx.partial {
+                        self.i = hit;
+                        return Step::Stop;
+                    }
+                }
+                PrefixMatch::Matched => {
+                    self.markup = if matches!(self.markup, MarkupState::CommentScript) {
+                        MarkupState::RawScript
+                    } else {
+                        MarkupState::RawStyle
+                    };
+                    self.line = LineKind::Code;
+                    self.i = hit.wrapping_add(3);
+                    return Step::Go;
+                }
+                PrefixMatch::NoMatch => {}
+            }
+            self.line = LineKind::Code;
+            self.i = hit.wrapping_add(1);
+            return Step::Go;
+        }
+        if b == b']' && is_in_cdata(self.markup) {
+            match match_prefix(d, hit, end, b"]]>") {
+                PrefixMatch::NeedMore => {
+                    if lx.partial {
+                        self.i = hit;
+                        return Step::Stop;
+                    }
+                }
+                PrefixMatch::Matched => {
+                    self.markup = match self.markup {
+                        MarkupState::CdataScript => MarkupState::RawScript,
+                        MarkupState::CdataStyle => MarkupState::RawStyle,
+                        _ => MarkupState::Text,
+                    };
+                    self.line = LineKind::Code;
+                    self.i = hit.wrapping_add(3);
+                    return Step::Go;
+                }
+                PrefixMatch::NoMatch => {}
             }
             self.line = LineKind::Code;
             self.i = hit.wrapping_add(1);
@@ -4001,7 +5236,7 @@ impl Cursor {
     pub(crate) fn in_code(&mut self, d: &[u8], lx: Lexer, st: &mut ScanState) -> Step {
         let i: u64 = self.i;
         let end: u64 = lx.end;
-        if lx.lead == 0 {
+        if lx.is_plain() {
             let nl: u64 = find_nl_or_nul(d, i, end);
             if !matches!(self.line, LineKind::Code) && has_non_ws(d, i, nl) {
                 self.line = LineKind::Code;
@@ -4043,6 +5278,19 @@ impl Cursor {
         if b == 0 {
             return Step::Binary;
         }
+        let is_nix = has_flag(lx.spec, F_NIX_STR);
+        let is_ruby = has_flag(lx.spec, F_RUBY_DOC);
+        if is_nix {
+            st.ident_len = if is_nix_tok_byte(b) {
+                nix_ident_after(d, self.seg_lo, hit, st.ident_len)
+            } else {
+                NIX_TOK_NONE
+            };
+            self.seg_lo = hit;
+        } else if is_ruby && b != b'\n' {
+            ruby_tok_advance(d, self.seg_lo, hit, st);
+            self.seg_lo = hit;
+        }
         let is_yaml: bool = has_flag(lx.spec, F_QUOTE_YAML);
         if b == b'\n' {
             self.newline(hit);
@@ -4066,13 +5314,57 @@ impl Cursor {
                 self.newline(hit.wrapping_add(1));
                 return Step::Go;
             }
+            if is_ruby && st.ident_len != RB_PCT_BODY {
+                st.ident_len = RB_DENY;
+            }
             self.i = hit.wrapping_add(2);
+            self.seg_lo = self.i;
+            return Step::Go;
+        }
+        if is_ruby && st.ident_len == RB_PCT_BODY {
+            self.line = LineKind::Code;
+            ruby_tok_step(st, b);
+            self.i = hit.wrapping_add(1);
+            self.seg_lo = self.i;
+            return Step::Go;
+        }
+        if b == b'/' && is_ruby {
+            let s = if st.ident_len >= 1 && st.ident_len <= 6 {
+                ruby_finish_word(*st)
+            } else {
+                st.ident_len
+            };
+            let open_re = if s == RB_ALLOW {
+                true
+            } else if s == RB_IDENT_WS {
+                if need_defer(lx.partial, hit, lx.start, end, 2) {
+                    self.i = hit;
+                    return Step::Stop;
+                }
+                hit.wrapping_add(1) < end
+                    && !is_ws(d[hit.wrapping_add(1) as usize])
+                    && d[hit.wrapping_add(1) as usize] != b'\n'
+                    && d[hit.wrapping_add(1) as usize] != b'='
+            } else {
+                false
+            };
+            self.line = LineKind::Code;
+            if open_re {
+                st.ident_len = RB_SIGIL;
+                self.phase = Phase::Regex(false);
+            } else {
+                ruby_tok_step(st, b'/');
+            }
+            self.i = hit.wrapping_add(1);
             self.seg_lo = self.i;
             return Step::Go;
         }
         if b == lx.open && matches!(self.markup, MarkupState::Text) {
             let s: Step = self.open_block(d, lx, hit);
             if !matches!(s, Step::Pass) {
+                if is_nix && matches!(s, Step::Go) {
+                    st.ident_len = NIX_TOK_NONE;
+                }
                 return s;
             }
         }
@@ -4121,6 +5413,9 @@ impl Cursor {
                 true
             };
             if ok {
+                if is_ruby {
+                    st.ident_len = RB_DENY;
+                }
                 return self.open_double(d, lx, hit, st);
             }
             if is_yaml && !matches!(self.yaml_node, YamlNode::Prop) {
@@ -4147,6 +5442,9 @@ impl Cursor {
                 true
             };
             if ok {
+                if is_ruby {
+                    st.ident_len = RB_DENY;
+                }
                 return self.open_quote(d, lx, hit, 39, StrMode::Single, StrMode::TripleSingle);
             }
             if is_yaml && !matches!(self.yaml_node, YamlNode::Prop) {
@@ -4154,6 +5452,40 @@ impl Cursor {
             }
             self.line = LineKind::Code;
             self.i = hit.wrapping_add(1);
+            return Step::Go;
+        }
+        if b == b'\'' && is_nix {
+            let tok = st.ident_len;
+            if tok != NIX_TOK_IDENT {
+                if need_defer(lx.partial, hit, lx.start, end, 2) {
+                    st.ident_len = NIX_TOK_NONE;
+                    self.i = hit;
+                    return Step::Stop;
+                }
+                if hit.wrapping_add(1) < end && d[hit.wrapping_add(1) as usize] == b'\'' {
+                    st.ident_len = NIX_TOK_NONE;
+                    self.line = LineKind::Code;
+                    self.phase = Phase::Str(StrMode::NixIndent);
+                    self.i = hit.wrapping_add(2);
+                    self.seg_lo = self.i;
+                    return Step::Go;
+                }
+            }
+            st.ident_len = nix_ident_step(tok, b'\'');
+            self.line = LineKind::Code;
+            self.i = hit.wrapping_add(1);
+            self.seg_lo = self.i;
+            return Step::Go;
+        }
+        if (b == b'{' || b == b'}') && is_nix && has_blood_hole(*st) {
+            self.line = LineKind::Code;
+            self.i = hit.wrapping_add(1);
+            self.seg_lo = self.i;
+            if b == b'{' {
+                let _ = push_blood_hole(st, HOLE_BRACE);
+            } else if let Some(mode) = pop_blood_hole(st) {
+                self.phase = Phase::Str(mode);
+            }
             return Step::Go;
         }
         if b == b'\'' && has_flag(lx.spec, F_CHAR) {
@@ -4174,6 +5506,13 @@ impl Cursor {
             self.phase = Phase::Str(StrMode::Backtick);
         }
         self.i = hit.wrapping_add(1);
+        if is_nix {
+            st.ident_len = nix_ident_step(st.ident_len, b);
+            self.seg_lo = self.i;
+        } else if is_ruby {
+            ruby_tok_step(st, b);
+            self.seg_lo = self.i;
+        }
         Step::Go
     }
 }
@@ -4640,6 +5979,13 @@ impl Cursor {
             (flags & F_TRIPLE) != 0,
             (flags & F_NEST) != 0,
         );
+        let has_blood = (flags & F_BLOOD_STR) != 0;
+        let has_splice = (flags & F_LINE_SPLICE) != 0;
+        let raw_kind: RawPrefix = if has_blood {
+            RawPrefix::Blood
+        } else {
+            RawPrefix::Rust
+        };
         let (mut t, mut ret, mut next_phase, mut next_rh) =
             (Tallies::of(*self), Step::Pass, Phase::Code, self.raw_hashes);
         while i <= lim {
@@ -4808,6 +6154,16 @@ impl Cursor {
                             t.line_lo = i.wrapping_add(pos);
                             t.seg_lo = t.line_lo;
                             t.prev = b' ';
+                            if has_splice
+                                && splice_tail(d, hit.wrapping_add(1), t.line_lo.wrapping_sub(1), 0)
+                                    != 0
+                            {
+                                i = t.line_lo;
+                                next_phase = Phase::LineComment;
+                                ret = Step::Go;
+                                stop = true;
+                                break;
+                            }
                             rem = if pos < 64 {
                                 m_tok & (!0u64).wrapping_shl(pos as u32)
                             } else {
@@ -4821,7 +6177,11 @@ impl Cursor {
                                 t.line = 2;
                             }
                             i = end;
-                            next_phase = Phase::LineComment;
+                            next_phase = if has_splice {
+                                splice_phase(splice_tail(d, hit.wrapping_add(1), end, 0))
+                            } else {
+                                Phase::LineComment
+                            };
                             ret = Step::Go;
                             stop = true;
                             break;
@@ -4839,6 +6199,12 @@ impl Cursor {
                         t.line_lo = i;
                         t.seg_lo = i;
                         t.prev = b' ';
+                        if has_splice && splice_tail(d, hit.wrapping_add(1), nl, 0) != 0 {
+                            next_phase = Phase::LineComment;
+                            ret = Step::Go;
+                            stop = true;
+                            break;
+                        }
                         jumped = true;
                         break;
                     }
@@ -4889,15 +6255,17 @@ impl Cursor {
                     stop = true;
                     break;
                 }
+                let mut plain_dq = false;
                 let (try_str, esc): (bool, bool) = if b == 34 && has_dq {
                     if has_raw_h
                         && hit > t.seg_lo
                         && (d[hit.wrapping_sub(1) as usize] == 35
                             || d[hit.wrapping_sub(1) as usize] == 114)
                     {
-                        if let Some(nh) =
-                            raw_hash_before(d, t.seg_lo, t.line_lo, lx.start, t.prev, hit)
-                        {
+                        let rh_opt = raw_hash_before(
+                            d, t.seg_lo, t.line_lo, lx.start, t.prev, hit, raw_kind,
+                        );
+                        if let Some(nh) = rh_opt {
                             t.line = 3;
                             if nh == 1 {
                                 let mut rp: u64 = hit.wrapping_add(1);
@@ -4926,11 +6294,15 @@ impl Cursor {
                             break;
                         }
                     }
-                    if has_triple
+                    if has_blood
+                        && is_blood_plain_prefix(d, t.seg_lo, t.line_lo, lx.start, t.prev, hit)
+                    {
+                        plain_dq = true;
+                    } else if has_triple
                         && (flags & (F_SWIFT_RAW | F_CPP_RAW)) == 0
                         && hit.wrapping_add(2) < end
-                        && d[hit.wrapping_add(1) as usize] == 34
-                        && d[hit.wrapping_add(2) as usize] == 34
+                        && d[hit.wrapping_add(1) as usize] == b'"'
+                        && d[hit.wrapping_add(2) as usize] == b'"'
                     {
                         t.line = 3;
                         i = hit.wrapping_add(3);
@@ -4939,14 +6311,13 @@ impl Cursor {
                         stop = true;
                         break;
                     }
-                    (
-                        (flags & F_SWIFT_RAW) == 0
+                    let ok_dq = plain_dq
+                        || ((flags & F_SWIFT_RAW) == 0
                             && ((flags & F_CPP_RAW) == 0
                                 || hit <= t.seg_lo
-                                || d[hit.wrapping_sub(1) as usize] != 82)
-                            && (!has_triple || hit.wrapping_add(2) < end),
-                        true,
-                    )
+                                || d[hit.wrapping_sub(1) as usize] != b'R')
+                            && (!has_triple || hit.wrapping_add(2) < end));
+                    (ok_dq, true)
                 } else if b == 39 && has_sq {
                     if has_triple
                         && hit.wrapping_add(2) < end
@@ -4968,6 +6339,12 @@ impl Cursor {
                 };
                 if try_str {
                     t.line = 3;
+                    let interp = has_blood && b == b'"' && !plain_dq;
+                    let smode: StrMode = if plain_dq {
+                        StrMode::DoublePlain
+                    } else {
+                        str_mode_of_quote(b)
+                    };
                     let mut qp: u64 = 0;
                     if tz.wrapping_add(1) < 64 {
                         let mq: u64 = eq_mask64(v0, v1, U8x32::splat(b));
@@ -4976,8 +6353,13 @@ impl Cursor {
                         } else {
                             0
                         };
+                        let md: u64 = if interp {
+                            eq_mask64(v0, v1, U8x32::splat(b'$'))
+                        } else {
+                            0
+                        };
                         let (all_s, mut sp, mut closed, mut hit_nl): (u64, u64, u64, bool) =
-                            (mq | me | m_nl, tz.wrapping_add(1), 0, false);
+                            (mq | me | md | m_nl, tz.wrapping_add(1), 0, false);
                         while sp < 64 {
                             let sm: u64 = all_s & (!0u64).wrapping_shl(sp as u32);
                             if sm == 0 {
@@ -4988,20 +6370,62 @@ impl Cursor {
                                 closed = stz.wrapping_add(1);
                                 break;
                             }
-                            if esc && (me.wrapping_shr(stz as u32) & 1) != 0 {
-                                if stz.wrapping_add(1) < 64
-                                    && (m_nl.wrapping_shr(stz.wrapping_add(1) as u32) & 1) == 0
-                                {
+                            let nx = i.wrapping_add(stz).wrapping_add(1);
+                            if esc
+                                && (me.wrapping_shr(stz as u32) & 1) != 0
+                                && nx < end
+                                && is_inline_esc(d[nx as usize])
+                            {
+                                if stz < 63 {
                                     sp = stz.wrapping_add(2);
                                     continue;
                                 }
-                                if stz == 63
-                                    && i.wrapping_add(64) < end
-                                    && d[i.wrapping_add(64) as usize] != 10
-                                    && d[i.wrapping_add(64) as usize] != 0
-                                {
+                                qp = i.wrapping_add(65);
+                                break;
+                            }
+                            if interp && (md.wrapping_shr(stz as u32) & 1) != 0 && nx < end {
+                                let nb = d[nx as usize];
+                                if nb == b'$' {
+                                    if stz < 63 {
+                                        sp = stz.wrapping_add(2);
+                                        continue;
+                                    }
                                     qp = i.wrapping_add(65);
                                     break;
+                                }
+                                if nb == b'{' {
+                                    // Skip flat, single-line, literal-free `${...}` holes inline.
+                                    let tail_from = if stz.wrapping_add(2) < 64 {
+                                        let mrc = eq_mask64(v0, v1, U8x32::splat(b'}'));
+                                        let mlc = eq_mask64(v0, v1, U8x32::splat(b'{'));
+                                        let hm = (mrc | mlc | m_tok | m_nl)
+                                            .wrapping_shr(stz.wrapping_add(2) as u32);
+                                        if hm != 0 {
+                                            let htz = stz
+                                                .wrapping_add(2)
+                                                .wrapping_add(hm.trailing_zeros() as u64);
+                                            if (mrc.wrapping_shr(htz as u32) & 1) != 0 {
+                                                sp = htz.wrapping_add(1);
+                                                continue;
+                                            }
+                                            end
+                                        } else {
+                                            i.wrapping_add(64)
+                                        }
+                                    } else {
+                                        nx.wrapping_add(1)
+                                    };
+                                    if tail_from < end {
+                                        let he =
+                                            find_nn4(d, tail_from, end, b'"', b'\'', b'{', b'}');
+                                        if he < end && d[he as usize] == b'}' {
+                                            qp = he.wrapping_add(1);
+                                            break;
+                                        }
+                                    }
+                                } else if nb != 0 {
+                                    sp = stz.wrapping_add(1);
+                                    continue;
                                 }
                             }
                             qp = i.wrapping_add(stz);
@@ -5020,7 +6444,7 @@ impl Cursor {
                         }
                         if hit_nl {
                             i = qp;
-                            next_phase = Phase::Str(str_mode_of_quote(b));
+                            next_phase = Phase::Str(smode);
                             ret = Step::Go;
                             stop = true;
                             break;
@@ -5031,10 +6455,12 @@ impl Cursor {
                     }
                     let mut qclosed: bool = false;
                     while qp < end {
-                        let qh: u64 = if esc {
-                            find_nn2(d, qp, end, b, 92)
-                        } else {
+                        let qh = if !esc {
                             find_nn1(d, qp, end, b)
+                        } else if interp {
+                            find_nn3(d, qp, end, b, b'\\', b'$')
+                        } else {
+                            find_nn2(d, qp, end, b, b'\\')
                         };
                         if qh >= end {
                             qp = end;
@@ -5053,11 +6479,28 @@ impl Cursor {
                         if esc
                             && qb == 92
                             && qh.wrapping_add(1) < end
-                            && d[qh.wrapping_add(1) as usize] != 10
-                            && d[qh.wrapping_add(1) as usize] != 0
+                            && is_inline_esc(d[qh.wrapping_add(1) as usize])
                         {
                             qp = qh.wrapping_add(2);
                             continue;
+                        }
+                        if interp && qb == b'$' && qh.wrapping_add(1) < end {
+                            let nb = d[qh.wrapping_add(1) as usize];
+                            if nb == b'$' {
+                                qp = qh.wrapping_add(2);
+                                continue;
+                            }
+                            if nb == b'{' {
+                                let he =
+                                    find_nn4(d, qh.wrapping_add(2), end, b'"', b'\'', b'{', b'}');
+                                if he < end && d[he as usize] == b'}' {
+                                    qp = he.wrapping_add(1);
+                                    continue;
+                                }
+                            } else if nb != 0 {
+                                qp = qh.wrapping_add(1);
+                                continue;
+                            }
                         }
                         qp = qh;
                         break;
@@ -5067,7 +6510,7 @@ impl Cursor {
                         break;
                     }
                     i = qp;
-                    next_phase = Phase::Str(str_mode_of_quote(b));
+                    next_phase = Phase::Str(smode);
                     ret = Step::Go;
                     stop = true;
                     break;
@@ -5362,6 +6805,13 @@ impl Cursor {
                             self.i = hit;
                             return Step::Stop;
                         }
+                        if has_flag(lx.spec, F_CDATA)
+                            && hit.wrapping_add(2) < end
+                            && d[hit.wrapping_add(2) as usize] == b'['
+                        {
+                            self.i = hit;
+                            return Step::Pass;
+                        }
                     } else if (nb | 32) == 115 {
                         match match_raw_tag(d, hit.wrapping_add(1), end) {
                             RawTagMatch::NeedMore => {
@@ -5391,6 +6841,15 @@ impl Cursor {
                     self.line = LineKind::Code;
                     i = hit.wrapping_add(1);
                 } else {
+                    if nb == b'!'
+                        && has_flag(lx.spec, F_CDATA)
+                        && (hit.wrapping_add(2) >= end
+                            || d[hit.wrapping_add(2) as usize] == b'['
+                            || d[hit.wrapping_add(2) as usize] == b'-')
+                    {
+                        self.i = hit;
+                        return Step::Pass;
+                    }
                     if nb == 47 {
                         let name: &[u8] = if matches!(self.markup, MarkupState::RawScript) {
                             &b"script"[..]
@@ -5551,11 +7010,16 @@ pub(crate) fn scan_chunk(
         blanks: 0,
     };
     let is_js_re: bool = has_flag(spec, F_JS_REGEX);
-    let is_plain: bool = lx.lead == 0;
+    let is_blood_str = has_flag(spec, F_BLOOD_STR);
+    let is_nix_str = has_flag(spec, F_NIX_STR);
+    let is_ruby = has_flag(spec, F_RUBY_DOC);
+    let is_plain = lx.is_plain();
     let is_yaml_fast: bool = has_flag(spec, F_QUOTE_YAML);
     let is_fast_code: bool = !is_plain
         && !is_yaml_fast
         && !is_js_re
+        && !is_nix_str
+        && !is_ruby
         && !matches!(lx.stops, Stops::Markup)
         && !matches!(lx.stops, Stops::Lua);
     let is_markup_fast: bool = matches!(lx.stops, Stops::Markup)
@@ -5577,10 +7041,13 @@ pub(crate) fn scan_chunk(
     };
     let blk_slash: bool = matches!(spec.block, BlockStyle::SlashStar);
     let blk_nest: bool = has_flag(spec, F_NEST);
+    let is_line_splice = has_flag(spec, F_LINE_SPLICE);
     while k.i < end {
         let phase: Phase = k.phase;
         let step: Step = if matches!(phase, Phase::Code) {
-            if is_plain && k.i.wrapping_add(64) <= end {
+            if is_blood_str && has_blood_hole(*st) {
+                k.in_blood_hole(d, lx, st)
+            } else if is_plain && k.i.wrapping_add(64) <= end {
                 k.scan_plain_fast(d, end)
             } else {
                 let fs: Step = if is_fast_code && k.i.wrapping_add(64) <= code_fast_end {
@@ -5589,13 +7056,18 @@ pub(crate) fn scan_chunk(
                     k.scan_js_entry(d, lx, st)
                 } else if is_yaml_fast {
                     k.scan_yaml_fast(d, lx, st)
-                } else if is_markup_fast {
+                } else if is_markup_fast && !is_in_cdata(k.markup) && !is_in_raw_comment(k.markup) {
                     k.scan_markup_fast(d, lx)
                 } else {
                     Step::Pass
                 };
                 if matches!(fs, Step::Pass) && k.i < end {
                     let s: Step = if matches!(k.line, LineKind::Start) {
+                        if is_nix_str {
+                            st.ident_len = NIX_TOK_NONE;
+                        } else if is_ruby {
+                            st.ident_len = RB_ALLOW;
+                        }
                         k.line_start(d, lx)
                     } else {
                         Step::Pass
@@ -5610,7 +7082,13 @@ pub(crate) fn scan_chunk(
                 }
             }
         } else if let Phase::Str(smode) = phase {
-            k.in_string(d, lx, smode, *st)
+            if matches!(smode, StrMode::NixIndent) {
+                k.in_nix_indent(d, lx, st)
+            } else {
+                k.in_string(d, lx, smode, st)
+            }
+        } else if matches!(phase, Phase::RubyDoc) {
+            k.in_ruby_doc(d, lx)
         } else if let Phase::Block(depth) = phase {
             if blk_slash && k.i.wrapping_add(64) <= end {
                 let bs: Step = k.scan_block_fast(d, end, blk_nest, depth);
@@ -5631,6 +7109,15 @@ pub(crate) fn scan_chunk(
             k.after_regex_escape(d, in_class)
         } else if let Phase::StrEscaped(smode) = phase {
             k.after_escape(d, smode)
+        } else if let Phase::StrEscCr(smode) = phase {
+            k.phase = Phase::Str(smode);
+            if d[k.i as usize] == 10 {
+                {
+                    let nl = k.i;
+                    k.newline(nl)
+                };
+            }
+            Step::Go
         } else if matches!(phase, Phase::YamlSqClose) {
             if d[k.i as usize] == 39 {
                 k.phase = Phase::Str(StrMode::Single);
@@ -5642,6 +7129,16 @@ pub(crate) fn scan_chunk(
                 k.seg_lo = k.i;
             }
             Step::Go
+        } else if is_line_splice {
+            let prev: u8 = match phase {
+                Phase::LineCommentEsc => 1,
+                Phase::LineCommentEscCr => 2,
+                _ => 0,
+            };
+            {
+                let from = k.i;
+                k.close_spliced_comment(d, from, end, prev)
+            }
         } else {
             {
                 let nl = find_nl_or_nul(d, k.i, end);
@@ -5662,13 +7159,25 @@ pub(crate) fn scan_chunk(
             } else if k.i > start {
                 save_ident_tail(d, start, k.line_lo, k.i, st);
             }
+        } else if is_nix_str {
+            if !matches!(k.phase, Phase::Code) || matches!(k.line, LineKind::Start) {
+                st.ident_len = NIX_TOK_NONE;
+            } else if k.i > k.seg_lo {
+                st.ident_len = nix_ident_after(d, k.seg_lo, k.i, st.ident_len);
+            }
+        } else if is_ruby && matches!(k.phase, Phase::Code) {
+            if matches!(k.line, LineKind::Start) {
+                st.ident_len = RB_ALLOW;
+            } else if k.i > k.seg_lo {
+                ruby_tok_advance(d, k.seg_lo, k.i, st);
+            }
         }
         if !matches!(k.line, LineKind::Start) && k.i > start {
             k.prev = d[k.i.wrapping_sub(1) as usize];
         }
     } else {
         st.ident_len = 0;
-        if is_js_re {
+        if is_js_re || is_yaml_fast || is_blood_str || is_nix_str {
             st.aux = ScanAux::None;
         }
         if !matches!(k.line, LineKind::Start) {
@@ -5678,7 +7187,6 @@ pub(crate) fn scan_chunk(
         }
         k.markup = MarkupState::Text;
         k.yaml_node = YamlNode::LineStart;
-        st.yaml_flow = 0;
     }
     st.phase = k.phase;
     st.raw_hashes = k.raw_hashes;
@@ -5751,6 +7259,13 @@ pub(crate) fn has_risky_js_slash(d: &[u8], from: u64, end: u64) -> bool {
     false
 }
 
+/// Whether `d[from..end]` contains `` ` `` followed later by `${` (keeps `F_JS_REGEX` enabled).
+pub(crate) fn has_js_template_expr(d: &[u8], from: u64, end: u64) -> bool {
+    assert!(from <= end && end <= d.len() as u64);
+    let bt = rt::bytes::find_byte(d, from, end, 96);
+    bt < end && end - bt > 2 && rt::bytes::find(d, bt + 1, end, b"${") < end
+}
+
 /// Counts an in-memory slice; returns `None` when a NUL byte marks it binary.
 pub fn count_bytes(d: &[u8], spec: LangSpec) -> Option<Counts> {
     let mut c: Counts = Counts {
@@ -5765,16 +7280,18 @@ pub fn count_bytes(d: &[u8], spec: LangSpec) -> Option<Counts> {
     if start >= d.len() as u64 {
         return Some(c);
     }
-    let eff: LangSpec =
-        if has_flag(spec, F_JS_REGEX) && !has_risky_js_slash(d, start, d.len() as u64) {
-            LangSpec {
-                line: spec.line,
-                block: spec.block,
-                flags: spec.flags & (!F_JS_REGEX),
-            }
-        } else {
-            spec
-        };
+    let drop_js = has_flag(spec, F_JS_REGEX)
+        && !has_risky_js_slash(d, start, d.len() as u64)
+        && !has_js_template_expr(d, start, d.len() as u64);
+    let eff: LangSpec = if drop_js {
+        LangSpec {
+            line: spec.line,
+            block: spec.block,
+            flags: spec.flags & (!F_JS_REGEX),
+        }
+    } else {
+        spec
+    };
     let mut st: ScanState = scan_state_init();
     if matches!(
         scan_chunk(

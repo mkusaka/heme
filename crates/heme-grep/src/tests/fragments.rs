@@ -208,7 +208,7 @@ let Some(p5) = test_plan(&vec![Str::lit("XYZ123")])? else {
 assert!(false);
 return Ok(());
 };
-let mut c = FragmentCache { path: Str::new(), root: DevIno { dev: 1, ino: 1 }, plan: p1, before: 100, written: 0, header_before: 0, row_count: 0, table_len: 0, table_mask: 0, rows_off: 0, dir_section_off: 0, dir_snap_ok: false, dir_filter_sig: 0, dir_has_loaded: false, dir_count: 0, dir_table_len: 0, dir_table_mask: 0, dir_blob_off: 0, dir_blob_end: 0, active_slot_count: 0, active_descs: [0u32; 8], evicted_mask: 0, has_loaded: false };
+let mut c = FragmentCache { path: Str::new(), root: FileId { dev: 1, low: 1, high: 0 }, plan: p1, before: 100, written: 0, header_before: 0, row_count: 0, table_len: 0, table_mask: 0, rows_off: 0, dir_section_off: 0, dir_snap_ok: false, dir_filter_sig: 0, dir_has_loaded: false, dir_count: 0, dir_table_len: 0, dir_table_mask: 0, dir_blob_off: 0, dir_blob_end: 0, active_slot_count: 0, active_descs: [0u32; 8], evicted_mask: 0, has_loaded: false };
 resolve_plan_slots(&mut c);
 assert_eq!(c.evicted_mask, 0);
 c.plan = p2;
@@ -236,7 +236,7 @@ let Some(p) = test_plan(&vec![Str::lit("[A-Z]+_SUSPEND")])? else {
 assert!(false);
 return Ok(());
 };
-let mut c = FragmentCache { path: Str::new(), root: DevIno { dev: 1, ino: 1 }, plan: p, before: 100, written: 0, header_before: 0, row_count: 0, table_len: 0, table_mask: 0, rows_off: 0, dir_section_off: 0, dir_snap_ok: false, dir_filter_sig: 0, dir_has_loaded: false, dir_count: 0, dir_table_len: 0, dir_table_mask: 0, dir_blob_off: 0, dir_blob_end: 0, active_slot_count: 0, active_descs: [0u32; 8], evicted_mask: 0, has_loaded: false };
+let mut c = FragmentCache { path: Str::new(), root: FileId { dev: 1, low: 1, high: 0 }, plan: p, before: 100, written: 0, header_before: 0, row_count: 0, table_len: 0, table_mask: 0, rows_off: 0, dir_section_off: 0, dir_snap_ok: false, dir_filter_sig: 0, dir_has_loaded: false, dir_count: 0, dir_table_len: 0, dir_table_mask: 0, dir_blob_off: 0, dir_blob_end: 0, active_slot_count: 0, active_descs: [0u32; 8], evicted_mask: 0, has_loaded: false };
 resolve_plan_slots(&mut c);
 let mut acc = FragmentAccum::begin(&c, b"", 0);
 acc.feed(&c, b"alpha line one\n");
@@ -266,11 +266,11 @@ Ok(())
 fn an_opted_in_walk_saves_mapped_file_and_directory_hits_and_rejects_stale_ones() {
 rt::testing::check(|| {
 {
-let _layer_12 = rt::tasks::deterministic();
-let _layer_13 = rt::sys::SystemFs::provide();
-let _layer_14 = rt::sys::clock::Live::provide();
-let _layer_15 = rt::sys::env::Test::provide();
-let _layer_16 = rt::sys::stdio::Null::provide();
+let _layer_13 = rt::tasks::deterministic();
+let _layer_14 = rt::sys::SystemFs::provide();
+let _layer_15 = rt::sys::clock::Live::provide();
+let _layer_16 = rt::sys::env::Test::provide();
+let _layer_17 = rt::sys::stdio::Null::provide();
 
 let tmp = rt::os::temp_dir("/tmp", "b2_bgrep_mapped")?;
 let end_7__ = 'defer_7: {
@@ -327,9 +327,28 @@ assert!(!matches!(probe_fragments(c, bytes, dir, &names, off, len), FragmentProb
 assert!(probe_dir_snap(c, bytes, dir, c.dir_filter_sig, &mut names, &mut subs, &mut files));
 let _ = match t_text(&sub, "b", "foo\n") { Ok(v) => v, Err(e) => break 'defer_10 Err(e.into()) };
 assert!(!probe_dir_snap(c, bytes, dir, c.dir_filter_sig, &mut names, &mut subs, &mut files));
+// A previous-generation DSN3 DirSnap section (with a valid header checksum) is discarded
+// while the independently validated file-fragment rows still load.
+let dir_off = c.dir_section_off;
+let mut legacy = Bytes::with_capacity(bytes.len());
+rt::push_bytes(&mut legacy, &bytes[..dir_off as usize]);
+rt::push_bytes(&mut legacy, &0x334E5344u32.to_le_bytes());
+rt::push_bytes(&mut legacy, &bytes[(dir_off + 4) as usize..(dir_off + 24) as usize]);
+let legacy_crc = rt::hash::xxh64(&(&legacy)[dir_off as usize..(dir_off + 24) as usize], MAGIC_V2);
+rt::push_bytes(&mut legacy, &legacy_crc.to_le_bytes());
+rt::push_bytes(&mut legacy, &bytes[(dir_off + 32) as usize..bytes.len()]);
+match rt::os::replace_file(&c.path, &legacy, Durability::RenameOnly) { Ok(v) => v, Err(e) => break 'defer_10 Err(e.into()) };
+let (old_warm, old_mapped) = open_fragments(&env_opts, &engine);
+let end_11__ = 'defer_11: {
+let Some(old_c) = &old_warm else {
+assert!(false);
+break 'defer_11 Ok(());
+};
+assert!(old_c.has_loaded && old_c.row_count == 1);
+assert!(!old_c.dir_has_loaded && old_c.dir_count == 0);
 rt::sys::env::Test::set("BGREP_NO_CACHE", "1");
 let (disabled, unused) = open_fragments(&opts, &engine);
-let end_11__ = {
+let end_12__ = {
 assert!(matches!(disabled, None) && unused.len() == 0);
 Ok(())
 };
@@ -337,6 +356,9 @@ Ok(())
 let _ = rt::ReadMap::close(unused);
 
 }
+end_12__
+};
+rt::ReadMap::close(old_mapped).unwrap_or_else(|_| ());
 end_11__
 };
 rt::os::close_quiet(fd);
@@ -364,16 +386,16 @@ end_7__
 fn dirsnap_filter_signature_stamps_parent_ignores_and_worktree_excludes_from_relative_roots() {
 rt::testing::check(|| {
 {
-let _layer_18 = rt::sys::SystemFs::provide();
-let _layer_19 = EmptyEnv::provide();
+let _layer_19 = rt::sys::SystemFs::provide();
+let _layer_20 = EmptyEnv::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_dsig")?;
-let end_17__ = 'defer_17: {
+let end_18__ = 'defer_18: {
 let sub: Str = rt::path::join(&root, "sub");
-match rt::sys::fs::make_dir_all(&sub) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git/info")) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &text("a\n")) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
-let opts: Options = match argv_opts(&[Str::lit("foo")]) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&sub) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git/info")) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &text("a\n")) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
+let opts: Options = match argv_opts(&[Str::lit("foo")]) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
 // No file is inside the racy window, so every stamp is trusted.
 let never: u64 = 0xFFFF_FFFF_FFFF_FFFF;
 // `sub` (as for `bgrep foo sub`) and `.` from inside it resolve to the absolute root.
@@ -382,7 +404,7 @@ let (ok_dot, s_dot) = compute_dir_filter_sig_at(&opts, b".", sub.as_bytes(), nev
 let (ok_abs, s_abs) = compute_dir_filter_sig_at(&opts, sub.as_bytes(), b"", never);
 assert!(ok_rel && ok_dot && ok_abs && s_rel == s_abs && s_dot == s_abs);
 // Ignore-file glob case folding changes which paths a listing keeps, so it keys the signature.
-let ci: Options = match argv_opts(&[Str::lit("--ignore-file-case-insensitive"), Str::lit("foo")]) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
+let ci: Options = match argv_opts(&[Str::lit("--ignore-file-case-insensitive"), Str::lit("foo")]) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
 let (ok_ci, s_ci) = compute_dir_filter_sig_at(&ci, sub.as_bytes(), b"", never);
 assert!(ok_ci && s_ci != s_abs);
 // A non-UTF-8 root never trusts DirSnap: it cannot be canonicalized like the walker's root.
@@ -393,39 +415,39 @@ assert!(!ok_raw);
 let (ok_nocwd, _) = compute_dir_filter_sig_at(&opts, b"sub", b"", never);
 assert!(!ok_nocwd);
 // A parent `.gitignore` edit invalidates a relative root.
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &text("a\nb\n")) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &text("a\nb\n")) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
 let (ok2, s2) = compute_dir_filter_sig_at(&opts, b"sub", root.as_bytes(), never);
 let (_, s2_dot) = compute_dir_filter_sig_at(&opts, b".", sub.as_bytes(), never);
 assert!(ok2 && s2 != s_rel && s2_dot == s2);
 // So does a parent `.git/info/exclude`, and a new `.git` boundary right at the root.
-match rt::sys::fs::write(&rt::path::join(&root, ".git/info/exclude"), &text("x\n")) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".git/info/exclude"), &text("x\n")) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
 let (_, s3) = compute_dir_filter_sig_at(&opts, b".", sub.as_bytes(), never);
 assert!(s3 != s2);
-match rt::sys::fs::make_dir_all(&rt::path::join(&sub, ".git")) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&sub, ".git")) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
 let (_, s4) = compute_dir_filter_sig_at(&opts, b".", sub.as_bytes(), never);
 assert!(s4 != s3);
 // A linked worktree's `.git` pointer file leads to the shared `commondir` exclude.
 let main_git: Str = rt::path::join(&root, "main/.git");
-match rt::sys::fs::make_dir_all(&rt::path::join(&main_git, "info")) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&rt::path::join(&main_git, "worktrees/wt")) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&main_git, "worktrees/wt/commondir"), &text("../..\n")) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&main_git, "info")) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&main_git, "worktrees/wt")) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&main_git, "worktrees/wt/commondir"), &text("../..\n")) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
 let wt: Str = rt::path::join(&root, "wt");
-match rt::sys::fs::make_dir_all(&wt) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&wt, ".git"), &text(&rt::text(&[&"gitdir: ", &main_git, &"/worktrees/wt\n"]))) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&wt) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&wt, ".git"), &text(&rt::text(&[&"gitdir: ", &main_git, &"/worktrees/wt\n"]))) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
 let (ok_w1, w1) = compute_dir_filter_sig_at(&opts, b".", wt.as_bytes(), never);
-match rt::sys::fs::write(&rt::path::join(&main_git, "info/exclude"), &text("secret\n")) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&main_git, "info/exclude"), &text("secret\n")) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
 let (ok_w2, w2) = compute_dir_filter_sig_at(&opts, b".", wt.as_bytes(), never);
 assert!(ok_w1 && ok_w2 && w1 != w2);
 // `--no-ignore-parent` drops parent rules but keeps the ancestor `.git` boundary.
-let np: Options = match argv_opts(&[Str::lit("--no-ignore-parent"), Str::lit("foo")]) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
+let np: Options = match argv_opts(&[Str::lit("--no-ignore-parent"), Str::lit("foo")]) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
 let (_, n1) = compute_dir_filter_sig_at(&np, b"sub", root.as_bytes(), never);
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &text("a\nb\nc\n")) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &text("a\nb\nc\n")) { Ok(v) => v, Err(e) => break 'defer_18 Err(e.into()) };
 let (_, n2) = compute_dir_filter_sig_at(&np, b"sub", root.as_bytes(), never);
 assert_eq!(n1, n2);
 Ok(())
 };
 t_cleanup(&root);
-end_17__
+end_18__
 }
 });
 }
@@ -434,32 +456,32 @@ end_17__
 fn the_cache_directory_keeps_at_most_cache_max_files_generations_and_drops_pre_v2_files() {
 rt::testing::check(|| {
 {
-let _layer_24 = rt::sys::SystemFs::provide();
+let _layer_25 = rt::sys::SystemFs::provide();
 
 let dir: Str = rt::os::temp_dir("/tmp", "b2_bgrep_prune")?;
-let end_20__ = 'defer_20: {
+let end_21__ = 'defer_21: {
 for i in 0u64..40 {
-match rt::sys::fs::write(&rt::text(&[&dir, &"/fragments-1-", &i, &".v2.bin"]), &text("x")) { Ok(v) => v, Err(e) => break 'defer_20 Err(e.into()) };
+match rt::sys::fs::write(&rt::text(&[&dir, &"/fragments-1-", &i, &".v2.bin"]), &text("x")) { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) };
 }
-match rt::sys::fs::write(&rt::text(&[&dir, &"/fragments-1-900.bin"]), &text("old")) { Ok(v) => v, Err(e) => break 'defer_20 Err(e.into()) };
-match rt::sys::fs::write(&rt::text(&[&dir, &"/unrelated.bin"]), &text("keep")) { Ok(v) => v, Err(e) => break 'defer_20 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&rt::text(&[&dir, &"/fragments-dir.v2.bin"])) { Ok(v) => v, Err(e) => break 'defer_20 Err(e.into()) };
+match rt::sys::fs::write(&rt::text(&[&dir, &"/fragments-1-900.bin"]), &text("old")) { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) };
+match rt::sys::fs::write(&rt::text(&[&dir, &"/unrelated.bin"]), &text("keep")) { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::text(&[&dir, &"/fragments-dir.v2.bin"])) { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) };
 let keep: Str = rt::text(&[&dir, &"/fragments-1-7.v2.bin"]);
 prune_cache_dir(&dir, &keep);
 let mut gens: u64 = 0;
-for ent in (match rt::sys::fs::list(&dir) { Ok(v) => v, Err(e) => break 'defer_20 Err(e.into()) }).iter() {
+for ent in (match rt::sys::fs::list(&dir) { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) }).iter() {
 if matches!(ent.kind, FileKind::File) && ent.name.ends_with(".v2.bin") {
 gens += 1;
 }
 }
 assert_eq!(gens, CACHE_MAX_FILES);
-assert!((match rt::sys::fs::exists(&keep) { Ok(v) => v, Err(e) => break 'defer_20 Err(e.into()) }));
-assert!(!(match rt::sys::fs::exists(&rt::text(&[&dir, &"/fragments-1-900.bin"])) { Ok(v) => v, Err(e) => break 'defer_20 Err(e.into()) }));
-assert!((match rt::sys::fs::exists(&rt::text(&[&dir, &"/unrelated.bin"])) { Ok(v) => v, Err(e) => break 'defer_20 Err(e.into()) }) && (match rt::sys::fs::exists(&rt::text(&[&dir, &"/fragments-dir.v2.bin"])) { Ok(v) => v, Err(e) => break 'defer_20 Err(e.into()) }));
+assert!((match rt::sys::fs::exists(&keep) { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) }));
+assert!(!(match rt::sys::fs::exists(&rt::text(&[&dir, &"/fragments-1-900.bin"])) { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) }));
+assert!((match rt::sys::fs::exists(&rt::text(&[&dir, &"/unrelated.bin"])) { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) }) && (match rt::sys::fs::exists(&rt::text(&[&dir, &"/fragments-dir.v2.bin"])) { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) }));
 // Under the cap, nothing is removed.
 prune_cache_dir(&dir, &keep);
 let mut again: u64 = 0;
-for ent in (match rt::sys::fs::list(&dir) { Ok(v) => v, Err(e) => break 'defer_20 Err(e.into()) }).iter() {
+for ent in (match rt::sys::fs::list(&dir) { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) }).iter() {
 if matches!(ent.kind, FileKind::File) && ent.name.ends_with(".v2.bin") {
 again += 1;
 }
@@ -468,7 +490,7 @@ assert_eq!(again, CACHE_MAX_FILES);
 Ok(())
 };
 t_cleanup(&dir);
-end_20__
+end_21__
 }
 });
 }
@@ -494,7 +516,7 @@ out
 }
 
 pub(crate) fn make_dir_snap_cache(dev: u64, ino: u64, cutoff: u64, blob_end: u64, plan: FragmentPlan, loaded: bool) -> FragmentCache {
-FragmentCache { path: Str::new(), root: DevIno { dev, ino }, plan, before: cutoff, written: cutoff, header_before: cutoff, row_count: 0, table_len: 0, table_mask: 0, rows_off: 0, dir_section_off: 0, dir_snap_ok: true, dir_filter_sig: 0, dir_has_loaded: loaded, dir_count: 1, dir_table_len: 1, dir_table_mask: 0, dir_blob_off: DIR_HEADER + 4, dir_blob_end: blob_end, active_slot_count: 0, active_descs: [0u32; 8], evicted_mask: 0, has_loaded: false }
+FragmentCache { path: Str::new(), root: FileId { dev, low: ino, high: 0 }, plan, before: cutoff, written: cutoff, header_before: cutoff, row_count: 0, table_len: 0, table_mask: 0, rows_off: 0, dir_section_off: 0, dir_snap_ok: true, dir_filter_sig: 0, dir_has_loaded: loaded, dir_count: 1, dir_table_len: 1, dir_table_mask: 0, dir_blob_off: DIR_HEADER + 4, dir_blob_end: blob_end, active_slot_count: 0, active_descs: [0u32; 8], evicted_mask: 0, has_loaded: false }
 }
 
 pub(crate) fn seed_stale_dir_items(subs: &mut Vec<heme_walk::RawDirItem>, files: &mut Vec<heme_walk::RawDirItem>) {
@@ -511,27 +533,27 @@ if !cfg!(target_os = "linux") && !cfg!(target_os = "macos") {
 return Ok(());
 }
 {
-let _layer_27 = rt::sys::SystemFs::provide();
+let _layer_28 = rt::sys::SystemFs::provide();
 
 let Some(plan) = test_plan(&vec![Str::lit("TODO")])? else {
 assert!(false);
 return Ok(());
 };
 let tmp: Str = rt::os::temp_dir("/tmp", "b2_bgrep_snap_clr")?;
-let end_26__ = 'defer_26: {
-let dir: DirFd = match rt::DirFd::open_dir(&tmp) { Ok(v) => v, Err(e) => break 'defer_26 Err(e.into()) };
+let end_27__ = 'defer_27: {
+let dir: DirFd = match rt::DirFd::open_dir(&tmp) { Ok(v) => v, Err(e) => break 'defer_27 Err(e.into()) };
 let mut dir_scope = Scoped::new(dir, rt::DirFd::close_quiet);
 let dir = &mut *dir_scope;
-let st = match dir.borrow().fstat() { Ok(v) => v, Err(e) => break 'defer_26 Err(e.into()) };
+let st = match dir.borrow().fstat() { Ok(v) => v, Err(e) => break 'defer_27 Err(e.into()) };
 let dev: u64 = rt::sys::stat_dev(st);
 let ino: u64 = rt::sys::stat_ino(st);
 let Some(mtime) = stamp(rt::sys::stat_mtime(st)) else {
 assert!(false);
-break 'defer_26 Ok(());
+break 'defer_27 Ok(());
 };
 let Some(ctime) = stamp(rt::sys::stat_ctime(st)) else {
 assert!(false);
-break 'defer_26 Ok(());
+break 'defer_27 Ok(());
 };
 let cutoff: u64 = (if mtime > ctime {
 mtime
@@ -584,7 +606,19 @@ assert!(subs.is_empty() && files.is_empty());
 Ok(())
 };
 t_cleanup(&tmp);
-end_26__
+end_27__
 }
+});
+}
+
+#[test]
+fn fragment_root_id_rejects_unavailable_and_128_bit_high_word_fileids() {
+rt::testing::check(|| {
+assert!(matches!(fragment_root_id(rt::sys::stat_meta(rt::sys::zero_stat()).file_id()), None));
+assert!(matches!(fragment_root_id(Some(FileId { dev: 7, low: 0, high: 1 })), None));
+assert!(matches!(fragment_root_id(Some(FileId { dev: 7, low: 9, high: 1 })), None));
+let ok = FileId { dev: 7, low: 9, high: 0 };
+assert!(fragment_root_id(Some(ok)) == Some(ok));
+Ok(())
 });
 }

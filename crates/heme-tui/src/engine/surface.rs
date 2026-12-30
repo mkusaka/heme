@@ -5,6 +5,15 @@ use crate::*;
 /// overlapping/unsorted `Input` spans (clearing the cursor and clip stack first).
 /// Zero-alloc on warm frames once `sc` and `g.pool` have reached capacity.
 pub fn paint_base_with_scratch(d: &Decl, l: &Laid, theme: &Theme, g: &mut heme_terminal::Grid, sc: &mut PaintScratch) {
+let link_gen = heme_terminal::link_generation(g);
+paint_base_once(d, l, theme, g, sc);
+// Repaint at most once if a mid-frame OSC 8 link-table rollover cleared earlier cells.
+if heme_terminal::link_generation(g) != link_gen {
+paint_base_once(d, l, theme, g, sc);
+}
+}
+
+pub(crate) fn paint_base_once(d: &Decl, l: &Laid, theme: &Theme, g: &mut heme_terminal::Grid, sc: &mut PaintScratch) {
 heme_terminal::hide_cursor(g);
 heme_terminal::reset_clips(g);
 if !theme.base.is_default() {
@@ -49,7 +58,7 @@ if (raw >> 24u32) == heme_ui_tokens::COLOR_TAG_RGB {
 let r = ((((raw >> 16u32) & 255) * keep + 127) / 255) as u8;
 let g = ((((raw >> 8u32) & 255) * keep + 127) / 255) as u8;
 let b = (((raw & 255) * keep + 127) / 255) as u8;
-Color::rgb(r, g, b).raw()
+heme_ui_tokens::PackedColor::rgb(r, g, b).raw()
 } else {
 raw
 }
@@ -100,10 +109,12 @@ for c in 0..row_b {
 let ob = nb_sl[c as usize];
 let fg = ob as u32;
 let bg = (ob >> 32) as u32;
+let is_placeholder = c < row_a && heme_terminal::is_kitty_placeholder(&g.pool, na_sl[c as usize]);
 let fg_is_rgb = (fg >> 24) == rgb_tag;
+let dim_fg = fg_is_rgb && !is_placeholder;
 let bg_is_rgb = (bg >> 24) == rgb_tag;
-if fg_is_rgb || bg_is_rgb {
-let nfg = if fg_is_rgb {
+if dim_fg || bg_is_rgb {
+let nfg = if dim_fg {
 dim_color(fg, keep)
 } else {
 fg
@@ -119,7 +130,7 @@ nb_sl[c as usize] = nb;
 changed = true;
 }
 }
-if !fg_is_rgb && c < row_a {
+if !fg_is_rgb && !is_placeholder && c < row_a {
 let oa = na_sl[c as usize];
 let na = oa | dim_bit;
 if na != oa {
@@ -170,11 +181,8 @@ dim_backdrop(g, alpha);
 }
 if g.cursor_visible && ovu < l.rect.len() as u64 && ovu < l.pos_x.len() as u64 && ovu < l.pos_y.len() as u64 {
 let or = l.rect[ovu as usize];
-let ox0 = l.pos_x[ovu as usize];
-let oy0 = l.pos_y[ovu as usize];
-let cx = g.cursor_col as i64;
-let cy = g.cursor_row as i64;
-if or.w > 0 && or.h > 0 && cx >= ox0 && cy >= oy0 && cx < ox0 + or.w as i64 && cy < oy0 + or.h as i64 {
+let (cx, cy) = (g.cursor_col as i64, g.cursor_row as i64);
+if or.w > 0 && or.h > 0 && box_contains(l.pos_x[ovu as usize], l.pos_y[ovu as usize], or.w, or.h, cx, cy) {
 heme_terminal::hide_cursor(g);
 }
 }
@@ -212,8 +220,14 @@ paint_overlays_with_scratch(d, l, theme, g, &mut sc);
 /// Clears the hardware cursor and clip stack first. Zero-alloc on warm frames once `sc` and
 /// `g.pool` have reached capacity.
 pub fn paint_with_scratch(d: &Decl, l: &Laid, theme: &Theme, g: &mut heme_terminal::Grid, sc: &mut PaintScratch) {
-paint_base_with_scratch(d, l, theme, g, sc);
+let link_gen = heme_terminal::link_generation(g);
+paint_base_once(d, l, theme, g, sc);
 paint_overlays_with_scratch(d, l, theme, g, sc);
+// Repaint both layers at most once if either base or an overlay rolled over `g.links`.
+if heme_terminal::link_generation(g) != link_gen {
+paint_base_once(d, l, theme, g, sc);
+paint_overlays_with_scratch(d, l, theme, g, sc);
+}
 }
 
 /// Paints the whole declared frame into `g`: root grid background, every non-overlay root node,
@@ -226,33 +240,42 @@ let mut sc = PaintScratch::new();
 paint_with_scratch(d, l, theme, g, &mut sc);
 }
 
+/// Fills `chain` from `node` up to its root or enclosing `Overlay` when `l` covers `d` and the
+/// ancestor chain fits within `MAX_TREE_DEPTH`. Returns the populated length, or `0` when invalid.
+pub(crate) fn collect_ancestor_chain(d: &Decl, l: &Laid, node: u64, chain: &mut [u32; 128]) -> u64 {
+let n = d.len();
+if node >= n || (l.rect.len() as u64) < n || (l.inner.len() as u64) < n || (l.pos_x.len() as u64) < n || (l.pos_y.len() as u64) < n || (l.in_x.len() as u64) < n || (l.in_y.len() as u64) < n {
+return 0;
+}
+let mut len = 0u64;
+let mut cur = node as u32;
+while cur != NO_NODE && len < MAX_TREE_DEPTH {
+let cu = cur as u64;
+if cu >= n {
+return 0;
+}
+chain[len as usize] = cur;
+len += 1;
+if matches!(d.kind[cu as usize], NodeKind::Overlay) {
+return len;
+}
+cur = d.parent[cu as usize];
+}
+if cur == NO_NODE {
+len
+} else {
+0
+}
+}
+
 /// Computes `(inner_origin_x, inner_origin_y, visible_rect, visible_inner)` for `node` in grid
 /// coordinates by walking clipping and `Scroll` ancestors from its root or enclosing `Overlay`.
 /// Zero heap allocations (uses a 128-entry stack chain matching the painter's depth cap).
 pub fn node_bounds(d: &Decl, l: &Laid, node: u64) -> (i64, i64, heme_ui_tokens::Area, heme_ui_tokens::Area) {
 let zero = heme_ui_tokens::Area::zero();
-let n = d.len();
-if node >= n || (l.rect.len() as u64) < n || (l.inner.len() as u64) < n || (l.pos_x.len() as u64) < n || (l.pos_y.len() as u64) < n || (l.in_x.len() as u64) < n || (l.in_y.len() as u64) < n {
-return (0, 0, zero, zero);
-}
 let mut chain: [u32; 128] = [0u32; 128];
-let mut len = 0u64;
-let mut cur = node as u32;
-let mut reached_top = false;
-while cur != NO_NODE && len < MAX_TREE_DEPTH {
-let cu = cur as u64;
-if cu >= n {
-return (0, 0, zero, zero);
-}
-chain[len as usize] = cur;
-len += 1;
-if matches!(d.kind[cu as usize], NodeKind::Overlay) {
-reached_top = true;
-break;
-}
-cur = d.parent[cu as usize];
-}
-if !reached_top && cur != NO_NODE {
+let len = collect_ancestor_chain(d, l, node, &mut chain);
+if len == 0 {
 return (0, 0, zero, zero);
 }
 let mut ox = 0i64;
@@ -307,89 +330,5 @@ if i < n {
 (i, i + 1)
 } else {
 (n, n)
-}
-}
-
-/// Returns the visible grid rectangle of `node` after applying scroll offsets and ancestor clips.
-pub fn node_visible_rect(d: &Decl, l: &Laid, node: u64) -> heme_ui_tokens::Area {
-let (_ix, _iy, vis_rect, _vis_inner) = node_bounds(d, l, node);
-vis_rect
-}
-
-/// Returns the translated, clipped visible inner area of the canvas whose id is `target`, or
-/// `None` when absent, filtered out of the active layer pass, or scrolled/clipped out of view.
-pub fn canvas_area(d: &Decl, l: &Laid, target: Id) -> Option<heme_ui_tokens::Area> {
-let (lo, hi) = active_canvas_range(d);
-for i in lo..hi {
-let slot = d.canvases[i as usize];
-if slot.id == target {
-let (_ix, _iy, _vr, vis) = node_bounds(d, l, slot.node as u64);
-if !vis.is_empty() {
-return Some(vis);
-}
-return None;
-}
-}
-None
-}
-
-/// Returns the translated, clipped visible inner area of the first active canvas carrying `tag`,
-/// or `None` when absent, filtered out of the active layer pass, or scrolled/clipped out of view.
-pub fn canvas_area_by_tag(d: &Decl, l: &Laid, tag: u32) -> Option<heme_ui_tokens::Area> {
-let (lo, hi) = active_canvas_range(d);
-for i in lo..hi {
-let slot = d.canvases[i as usize];
-if slot.tag == tag {
-let (_ix, _iy, _vr, vis) = node_bounds(d, l, slot.node as u64);
-if !vis.is_empty() {
-return Some(vis);
-}
-return None;
-}
-}
-None
-}
-
-/// Returns the translated (possibly negative) inner origin `(x, y)` of `target` in grid space,
-/// useful when a canvas is partially scrolled past the top or left edge of its clip.
-pub fn canvas_origin(d: &Decl, l: &Laid, target: Id) -> Option<(i64, i64)> {
-let (lo, hi) = active_canvas_range(d);
-for i in lo..hi {
-let slot = d.canvases[i as usize];
-if slot.id == target && (slot.node as u64) < l.in_x.len() as u64 {
-let (ix, iy, _vr, _vis) = node_bounds(d, l, slot.node as u64);
-return Some((ix, iy));
-}
-}
-None
-}
-
-/// Invokes `draw` for canvas `target` when visible, bracketing `g` with its clipped inner area.
-#[inline]
-pub fn paint_canvas(d: &Decl, l: &Laid, target: Id, g: &mut heme_terminal::Grid, draw: impl FnOnce(heme_ui_tokens::Area, &mut heme_terminal::Grid)) {
-if let Some(vis) = canvas_area(d, l, target) {
-heme_terminal::push_clip(g, vis);
-{
-draw(vis, g);
-}
-heme_terminal::pop_clip(g);
-}
-}
-
-/// Invokes `draw` once for each active, visible declared canvas, bracketing each call with
-/// `terminal.push_clip` / `terminal.pop_clip` for that canvas's translated visible inner area.
-#[inline]
-pub fn paint_each_canvas(d: &Decl, l: &Laid, g: &mut heme_terminal::Grid, mut draw: impl FnMut(CanvasSlot, heme_ui_tokens::Area, &mut heme_terminal::Grid)) {
-let (lo, hi) = active_canvas_range(d);
-for i in lo..hi {
-let slot = d.canvases[i as usize];
-let (_ix, _iy, _vr, vis) = node_bounds(d, l, slot.node as u64);
-if !vis.is_empty() {
-heme_terminal::push_clip(g, vis);
-{
-draw(slot, vis, g);
-}
-heme_terminal::pop_clip(g);
-}
 }
 }

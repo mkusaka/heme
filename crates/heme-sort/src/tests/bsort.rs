@@ -2,6 +2,8 @@
 use crate::*;
 #[allow(unused_imports)]
 use crate::tests_cli_path_fidelity::*;
+#[allow(unused_imports)]
+use crate::tests_version_sort::*;
 
 // Types, enums and zero-allocation budgets
 #[derive(Clone, Copy, Debug)]
@@ -244,7 +246,7 @@ NumPath::Fast => rdx_number_fast(&b),
 
 pub(crate) fn radix_raw(data: &[u8], opts: &Options) -> Vec<u8> {
 let delim = types_delim(opts);
-let stripes: Vec<Stripe> = match rdx_sort(data, opts, 1) {
+let stripes: Vec<Stripe> = match rdx_sort(data, opts, 1, EXT_PAR_SPILL_MIN) {
 SortedRun::Input => {
 let mut out = Bytes::with_capacity(data.len() + 1);
 rt::push_bytes(&mut out, data);
@@ -414,6 +416,16 @@ assert_ok_status(code, &err);
 assert_eq!(&*out, AsRef::<str>::as_ref(&want));
 }
 
+pub(crate) fn assert_cap_ok_width(w: u64, words: &Vec<Str>, input: &str, want: &str) {
+let (code, out, err) = {
+let _layer_15 = FixedWidthTasks::provide(w);
+
+capture_in_tasks(words, input)
+};
+assert_ok_status(code, &err);
+assert_eq!(&*out, AsRef::<str>::as_ref(&want));
+}
+
 pub(crate) fn assert_cap_err(words: &Vec<Str>, input: &str, want_code: u8, want_err: &str) {
 let (code, out, err) = capture_words(words, input);
 assert_eq!(code, want_code);
@@ -423,7 +435,7 @@ assert_eq!(&*err, AsRef::<str>::as_ref(&want_err));
 
 pub(crate) fn capture_check(data: &[u8], opts: &Options) -> (u8, Str) {
 {
-let _layer_15 = rt::sys::stdio::Capture::provide();
+let _layer_16 = rt::sys::stdio::Capture::provide();
 
 let code = eng_check_data(data, "-", opts);
 (code, cap_text(&rt::sys::stdio::Capture::stderr_bytes()))
@@ -432,8 +444,9 @@ let code = eng_check_data(data, "-", opts);
 
 pub(crate) fn capture_ext(op: ExtOp, opts: &Options) -> Result<(Vec<u8>, u64), SortFault> {
 {
-let _layer_17 = rt::sys::signals::Test::provide();
-let _layer_18 = rt::sys::stdio::Capture::provide();
+let _layer_18 = rt::sys::signals::Test::provide();
+let _layer_19 = FallbackDarwinHostMem::provide();
+let _layer_20 = rt::sys::stdio::Capture::provide();
 
 let watch: Option<SignalWatcher> = None;
 let mut watch_scope = Scoped::new(watch, sig_close_quiet);
@@ -447,20 +460,20 @@ let sink = &mut *sink_scope__;
 match op {
 ExtOp::MergeQueue => {
 let mut temps = ext_temp_set(opts);
-let end_16__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_16: {
+let end_17__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_17: {
 rt::Flow::Value({
-match ext_merge_queue(rt::clone_vec(&opts.files), opts, &mut temps, sink, watch) { Ok(v) => v, Err(e) => break 'defer_16 rt::Flow::Return(Err(e)) };
+match ext_merge_queue(rt::clone_vec(&opts.files), opts, &mut temps, sink, watch) { Ok(v) => v, Err(e) => break 'defer_17 rt::Flow::Return(Err(e)) };
 n_temps = temps.names.len() as u64;
 })
 };
 ext_remove_files(&temps);
-match end_16__ {
+match end_17__ {
 rt::Flow::Value(()) => {},
 rt::Flow::Return(v) => return v,
 }
 },
 ExtOp::MergeFiles => ext_merge_files(opts, sink, watch)?,
-ExtOp::SortExternal => ext_sort_external(opts, sink, watch)?,
+ExtOp::SortExternal => ext_sort_external(opts, None, sink, watch)?,
 }
 }
 sink = sink_scope__.release();
@@ -472,11 +485,11 @@ Ok((rt::sys::stdio::Capture::stdout_bytes(), n_temps))
 
 pub(crate) fn write_raw(path: &str, data: &[u8]) -> Result<(), IoError> {
 let fd = rt::sys::fs::open(path, OpenHow::Truncate)?;
-let end_19__ = {
+let end_21__ = {
 rt::sys::fs::write_all(fd, data)
 };
 let _ = rt::sys::fs::close(fd);
-end_19__
+end_21__
 }
 
 pub(crate) fn make_tmp_sub(td: &TempDir, name: &str) -> Result<Str, IoError> {
@@ -520,8 +533,8 @@ let mut cmd = rt::sys::command(prog);
 for arg in args.iter() {
 rt::sys::arg(&mut cmd, arg);
 }
-match 'try_22: {
-Ok(matches!((match rt::sys::process::run_status(&cmd) { Ok(v) => v, Err(e) => break 'try_22 Err(e) }).status, Exit::Code(0)))
+match 'try_24: {
+Ok(matches!((match rt::sys::process::run_status(&cmd) { Ok(v) => v, Err(e) => break 'try_24 Err(e) }).status, Exit::Code(0)))
 } { Ok(v) => v, Err(IoError { .. }) => false, }
 }
 
@@ -721,7 +734,7 @@ rc.push(line_rec(0x0100_0000_0000_0000 + ((i & mask) << 40), i as u32, 1));
 }
 let oc = rdx_transpose_balance(wrap_stripe(rc, vec![0, 65_537], 0, u64::MAX, NulHint::MayNul), workers);
 assert!(oc.len() >= 2);
-assert!(oc.len() <= 32);
+assert!((oc.len() as u64) <= ENG_MAX_WORKERS);
 let mut tot: u64 = 0;
 for st in oc.iter() {
 let rn = st.rows.len() as u64;
@@ -750,7 +763,12 @@ Ok(())
 }
 
 pub(crate) fn assert_par_ok(args: &Vec<Str>, out_path: &str, want: &[u8]) -> Result<(), IoError> {
-let (code, _, err) = capture_in_tasks(args, "");
+let pw = rt::tasks::width().max(4);
+let (code, _, err) = {
+let _layer_35 = FixedWidthTasks::provide(pw);
+
+capture_in_tasks(args, "")
+};
 assert_ok_status(code, &err);
 let got = rt::sys::fs::read(out_path)?;
 assert!(&got == want);
@@ -773,7 +791,12 @@ w4.push(rt::owned(&fl));
 w1.push(rt::owned(&path));
 w4.push(rt::owned(&path));
 let (c1, _, e1) = capture_in_tasks(&w1, "");
-let (c4, _, e4) = capture_in_tasks(&w4, "");
+let pw = rt::tasks::width().max(4);
+let (c4, _, e4) = {
+let _layer_37 = FixedWidthTasks::provide(pw);
+
+capture_in_tasks(&w4, "")
+};
 match expect {
 CheckExpect::Sorted => {
 assert_ok_status(c1, &e1);
@@ -1023,31 +1046,31 @@ assert_eq!(&*parse_msg_ctx(&argv, CliContext { max_batch: *cap, physical: CLI_PH
 assert!(matches!(cli_parse_args("hsort", &vec![Str::lit("--help")], 7, CliContext { max_batch: 0, physical: CLI_PHYS_BYTES })?.action, CliAction::Help));
 assert!(matches!(cli_parse_args("hsort", &vec![Str::lit("--version")], 7, CliContext { max_batch: 0, physical: CLI_PHYS_BYTES })?.action, CliAction::Version));
 {
-let _layer_48 = rt::tasks::deterministic();
-let _layer_49 = rt::sys::SystemFs::provide();
-let _layer_50 = rt::sys::SystemEnv::provide();
+let _layer_52 = rt::tasks::deterministic();
+let _layer_53 = rt::sys::SystemFs::provide();
+let _layer_54 = rt::sys::SystemEnv::provide();
 
 let td = rt::TempDir::with_prefix("bsort-lowfd")?;
-let end_46__ = 'defer_46: {
-let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
+let end_50__ = 'defer_50: {
+let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) };
 let mut args: Vec<Str> = vec![Str::lit("-m"), Str::lit("-n"), Str::lit("-T"), tmpdir.clone()];
 let mut want = Str::with_capacity(64);
 for i in 1u64..11 {
-let path = match td.join(&rt::text(&[&"f", &i])) { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
-match rt::sys::write_text(&path, &rt::text(&[&i, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
+let path = match td.join(&rt::text(&[&"f", &i])) { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) };
+match rt::sys::write_text(&path, &rt::text(&[&i, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) };
 args.push(path);
 want.push_str(&rt::text(&[&i, &"\n"]));
 }
-let low_opts = match cli_parse_args("hsort", &args, 7, CliContext { max_batch: cli_max_batch(8), physical: CLI_PHYS_BYTES }) { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
+let low_opts = match cli_parse_args("hsort", &args, 7, CliContext { max_batch: cli_max_batch(8), physical: CLI_PHYS_BYTES }) { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) };
 assert_eq!(low_opts.batch_size, 2);
-let (got, n_temps) = match capture_ext(ExtOp::MergeQueue, &low_opts) { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
+let (got, n_temps) = match capture_ext(ExtOp::MergeQueue, &low_opts) { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) };
 assert!(n_temps > 0);
 assert!(eq_bytes(&got, &want));
-assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) }).len() as u64, 0);
+assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) }).len() as u64, 0);
 Ok(())
 };
 td.close_quiet();
-end_46__
+end_50__
 }
 });
 }
@@ -1074,8 +1097,8 @@ let name = CLI_OPTIONS[i as usize].name;
 let opt = CLI_OPTIONS[i as usize].opt;
 let word = rt::text(&[&"--", &name]);
 if matches!(opt, CliOpt::Reserved) {
-assert!((match 'try_55: {
-let _ = match cli_long_of(name, &word) { Ok(v) => v, Err(e) => break 'try_55 Err(e) };
+assert!((match 'try_59: {
+let _ = match cli_long_of(name, &word) { Ok(v) => v, Err(e) => break 'try_59 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(SortFault::OptionError(..)) => true, Err(fault) => return Err(fault.into()), }));
 assert!(!CLI_HELP_TEXT.contains(&*word));
@@ -1347,7 +1370,7 @@ let nl_data = *b"  !b-Z0\x7f\n\ta_z9\x80\n\x00Alpha\xff\n\x1falpha~\nsamePREFIX-
 let z_data = *b"a\nb\x00a b\x00A\tB\x00ab\x00a!b\x00";
 let mut opts = parse_args(&Vec::new())?;
 {
-let _layer_86 = rt::tasks::deterministic();
+let _layer_90 = rt::tasks::deterministic();
 
 for &dict in bools.iter() {
 for &nonprint in bools.iter() {
@@ -1525,7 +1548,7 @@ Ok(())
 fn radix_sort_handles_whole_line_modes_numeric_values_multi_key_ties_and_blank_ignored_random() {
 rt::testing::check(|| {
 {
-let _layer_97 = rt::tasks::deterministic();
+let _layer_101 = rt::tasks::deterministic();
 
 assert_radix_str("b\na\nc\n", &Vec::new(), "a\nb\nc\n")?;
 assert_radix_str("b\na\nb\na\nc\n", &Vec::new(), "a\na\nb\nb\nc\n")?;
@@ -1772,7 +1795,7 @@ for st in four.iter() {
 assert_empty_stripe(st);
 }
 {
-let _layer_125 = rt::tasks::deterministic();
+let _layer_129 = rt::tasks::deterministic();
 
 let mut nbuf = Bytes::new();
 rt::push_bytes(&mut nbuf, b"1234567\x00,b\n1234567,a\n12345678\x00,b\n12345678,a\n");
@@ -2182,7 +2205,7 @@ Ok(())
 fn radix_multi_key_refinement_stripe_checks_ordered_field_probes_rdx_refine_plain_and_rdx_single_preserve_order_and_guards() {
 rt::testing::check(|| {
 {
-let _layer_164 = rt::tasks::deterministic();
+let _layer_168 = rt::tasks::deterministic();
 
 let mut buf = Bytes::new();
 for i in 0u64..300 {
@@ -2199,12 +2222,12 @@ rt::push_bytes(&mut buf, ",padding_for_32byte_simd_window\n".as_bytes());
 }
 let data = &buf[..];
 let opts = parse_args(&vec![Str::lit("-r"), Str::lit("-t,"), Str::lit("-k1,1"), Str::lit("-k2,2n")])?;
-let rows = &expect_indexed(rdx_sort(data, &opts, 1))[0].rows;
+let rows = &expect_indexed(rdx_sort(data, &opts, 1, EXT_PAR_SPILL_MIN))[0].rows;
 assert_eq!(rows.len() as u64, 300);
 for i in 1..rows.len() as u64 {
 assert!(!matches!(cmp_lines_full(data, rows[(i - 1) as usize], rows[i as usize], &opts), Ordering::Greater));
 }
-let srows = &expect_indexed(rdx_sort(data, &parse_args(&vec![Str::lit("-s"), Str::lit("-t,"), Str::lit("-k1,1")])?, 1))[0].rows;
+let srows = &expect_indexed(rdx_sort(data, &parse_args(&vec![Str::lit("-s"), Str::lit("-t,"), Str::lit("-k1,1")])?, 1, EXT_PAR_SPILL_MIN))[0].rows;
 assert_eq!(srows.len() as u64, 300);
 for i in 1..srows.len() as u64 {
 assert!(srows[(i - 1) as usize].off < srows[i as usize].off);
@@ -2216,7 +2239,7 @@ rt::push_byte(&mut lbuf, (b'z' as u64 - (i % 26)) as u8);
 rt::push_byte(&mut lbuf, b'\n');
 }
 let ldata = &lbuf[..];
-let lrows = &expect_indexed(rdx_sort(ldata, &parse_args(&Vec::new())?, 1))[0].rows;
+let lrows = &expect_indexed(rdx_sort(ldata, &parse_args(&Vec::new())?, 1, EXT_PAR_SPILL_MIN))[0].rows;
 assert_eq!(lrows.len() as u64, 40);
 for i in 1..lrows.len() as u64 {
 assert!(!matches!(cmp_bytes_fast(rdx_line(ldata, lrows[(i - 1) as usize]), rdx_line(ldata, lrows[i as usize])), Ordering::Greater));
@@ -2453,7 +2476,7 @@ let (hb1_lo, hb1_hi) = rdx_heavy_bucket(&[0, 2, 9, 10], 10, 5);
 assert_eq!(hb1_lo, 2);
 assert_eq!(hb1_hi, 9);
 {
-let _layer_189 = rt::tasks::deterministic();
+let _layer_193 = rt::tasks::deterministic();
 
 let s_empty: Vec<Stripe> = Vec::new();
 assert_eq!(rdx_transpose_balance(s_empty, 0).len() as u64, 0);
@@ -2557,15 +2580,24 @@ rt::testing::check(|| {
 let o_def = parse_args(&Vec::new())?;
 let o_num = parse_args(&vec![Str::lit("-n")])?;
 let o_buf = parse_args(&vec![Str::lit("-n"), Str::lit("-S"), Str::lit("64M")])?;
-let cap_lim = EXT_MAX_CHUNK / 33;
-assert!(rdx_can_skip_count(cap_lim, &o_def, cap_lim));
-assert!(rdx_can_skip_count(cap_lim, &o_def, u64::MAX));
-assert!(!rdx_can_skip_count(cap_lim + 1, &o_def, u64::MAX));
-assert!(!rdx_can_skip_count(100_000, &o_def, 99_999));
-assert!(!rdx_can_skip_count(268_435_456, &o_num, 8_388_608));
+let cap_lim = EXT_BASE_CHUNK / 33;
+assert!(rdx_can_skip_count(cap_lim, &o_def, cap_lim, EXT_BASE_CHUNK));
+assert!(rdx_can_skip_count(cap_lim, &o_def, u64::MAX, EXT_BASE_CHUNK));
+assert!(!rdx_can_skip_count(cap_lim + 1, &o_def, u64::MAX, EXT_BASE_CHUNK));
+assert!(!rdx_can_skip_count(100_000, &o_def, 99_999, EXT_BASE_CHUNK));
+assert!(!rdx_can_skip_count(268_435_456, &o_num, 8_388_608, EXT_BASE_CHUNK));
 for &sz in [33_554_432u64, 1_048_576, 1_024].iter() {
-assert!(!rdx_can_skip_count(sz, &o_buf, u64::MAX));
+assert!(!rdx_can_skip_count(sz, &o_buf, u64::MAX, EXT_BASE_CHUNK));
 }
+for &shrunk in [EXT_PAR_SPILL_MIN, 16_777_216u64].iter() {
+let low_lim = shrunk / 33;
+assert!(rdx_can_skip_count(low_lim, &o_def, u64::MAX, shrunk));
+assert!(!rdx_can_skip_count(low_lim + 1, &o_def, u64::MAX, shrunk));
+}
+let unprobed_lim = ext_limits(&o_def, EXT_BASE_CHUNK);
+assert_eq!(ext_sort_work_cap(unprobed_lim, false), EXT_PAR_SPILL_MIN);
+assert_eq!(ext_sort_work_cap(unprobed_lim, true), EXT_BASE_CHUNK);
+assert!(!rdx_can_skip_count(300_000, &o_def, u64::MAX, ext_sort_work_cap(unprobed_lim, false)));
 let dn: u64 = 300_000;
 let span = dn - 4096;
 let step = span / 3;
@@ -2608,12 +2640,20 @@ assert_eq!(rdx_index(dv, 0, dn, b'\n', rdx_primary(&o_buf)).rows.len() as u64, d
 // Run on the native pool: the 300 KB rdx_sort_bounded loop exceeds the 64 MiB VM byte cap.
 {
 for &w in [1u64, 4].iter() {
-assert!(matches!(rdx_sort_bounded(sv, &o_def, w, actual - 1), None));
-assert!(matches!(rdx_sort_bounded(sv, &o_num, w, 10_000), None));
-assert!(matches!(rdx_sort_bounded(sv, &o_def, w, actual), Some(_)));
-assert_indexed_count(rdx_sort_bounded(sv, &o_num, w, dn), actual);
-assert_indexed_count(rdx_sort_bounded(dv, &o_buf, w, u64::MAX), d_actual);
+assert!(matches!(rdx_sort_bounded(sv, &o_def, w, actual - 1, EXT_BASE_CHUNK), None));
+assert!(matches!(rdx_sort_bounded(sv, &o_num, w, 10_000, EXT_BASE_CHUNK), None));
+assert!(matches!(rdx_sort_bounded(sv, &o_def, w, actual, EXT_BASE_CHUNK), Some(_)));
+assert_indexed_count(rdx_sort_bounded(sv, &o_num, w, dn, EXT_BASE_CHUNK), actual);
+assert_indexed_count(rdx_sort_bounded(dv, &o_buf, w, u64::MAX, EXT_BASE_CHUNK), d_actual);
 }
+// Under a shrunk 8 MiB cap (300 KB > 8 MiB / 33), dense sample windows must exact-count
+// instead of reserving `dn` (300,000) LineRec slots.
+let mut low_stripes = expect_indexed(rdx_sort(dv, &o_def, 1, EXT_PAR_SPILL_MIN));
+let low_s = low_stripes.pop().ok_or(NotFound {})?;
+assert!(low_s.rows.len() as u64 == d_actual && low_s.rows.capacity() < 65_536);
+let mut hi_stripes = expect_indexed(rdx_sort(dv, &o_def, 1, EXT_BASE_CHUNK));
+let hi_s = hi_stripes.pop().ok_or(NotFound {})?;
+assert!(hi_s.rows.len() as u64 == d_actual && hi_s.rows.capacity() as u64 >= dn);
 Ok(())
 }
 });
@@ -2742,9 +2782,9 @@ Ok(())
 fn exec_sorts_stdin_prints_help_and_version_checks_order_and_handles_u_s_z_n_v_and_r() {
 rt::testing::check(|| {
 {
-let _layer_206 = rt::sys::SystemFs::provide();
-let _layer_207 = rt::sys::SystemEnv::provide();
-let _layer_208 = rt::sys::SystemProcess::provide();
+let _layer_211 = rt::sys::SystemFs::provide();
+let _layer_212 = rt::sys::SystemEnv::provide();
+let _layer_213 = rt::sys::SystemProcess::provide();
 
 assert_cap_ok(&Vec::new(), "b\na\nc\n", "a\nb\nc\n");
 for (flag, inp, want) in EXEC_1FLAG_CASES.iter() {
@@ -2780,20 +2820,20 @@ Ok(())
 fn exec_handles_broken_pipes_usage_faults_missing_inputs_late_open_errors_and_host_ram_probes() {
 rt::testing::check(|| {
 {
-let _layer_211 = rt::tasks::deterministic();
-let _layer_212 = rt::sys::SystemFs::provide();
-let _layer_213 = rt::sys::SystemEnv::provide();
-let _layer_214 = rt::sys::SystemProcess::provide();
-let _layer_215 = rt::sys::signals::Test::provide();
-let _layer_216 = FallbackDarwinHostMem::provide();
+let _layer_216 = rt::tasks::deterministic();
+let _layer_217 = rt::sys::SystemFs::provide();
+let _layer_218 = rt::sys::SystemEnv::provide();
+let _layer_219 = rt::sys::SystemProcess::provide();
+let _layer_220 = rt::sys::signals::Test::provide();
+let _layer_221 = FallbackDarwinHostMem::provide();
 
 let td = rt::TempDir::with_prefix("bsort-faults")?;
-let end_209__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_209: {
+let end_214__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_214: {
 rt::Flow::Value({
-let f = match td.join("in.txt") { Ok(v) => v, Err(e) => break 'defer_209 rt::Flow::Return(Err(e.into())) };
-match rt::sys::write_text(&f, "b\na\n") { Ok(v) => v, Err(e) => break 'defer_209 rt::Flow::Return(Err(e.into())) };
+let f = match td.join("in.txt") { Ok(v) => v, Err(e) => break 'defer_214 rt::Flow::Return(Err(e.into())) };
+match rt::sys::write_text(&f, "b\na\n") { Ok(v) => v, Err(e) => break 'defer_214 rt::Flow::Return(Err(e.into())) };
 {
-let _layer_210 = rt::sys::stdio::BrokenPipe::provide();
+let _layer_215 = rt::sys::stdio::BrokenPipe::provide();
 
 let (code, caught) = exec_with_prog_status("hsort", &vec![f]);
 assert!(caught == Some(rt::sys::SIGPIPE));
@@ -2805,26 +2845,26 @@ assert_cap_err(&vec![Str::lit("-k0")], "", 2, "hsort: field number is zero: inva
 assert_cap_err(&vec![Str::lit("-n"), Str::lit("-g")], "", 2, "hsort: options '-gn' are incompatible\n");
 assert_cap_err(&vec![Str::lit("--nope")], "", 2, "hsort: unrecognized option '--nope'\nTry 'hsort --help' for more information.\n");
 assert_cap_err(&vec![Str::lit("-c"), Str::lit("one"), Str::lit("two")], "", 2, "hsort: extra operand 'two' not allowed with -c\n");
-let missing = match td.join("nope.txt") { Ok(v) => v, Err(e) => break 'defer_209 rt::Flow::Return(Err(e.into())) };
+let missing = match td.join("nope.txt") { Ok(v) => v, Err(e) => break 'defer_214 rt::Flow::Return(Err(e.into())) };
 assert_cap_err(&vec![missing.clone()], "", 2, &rt::text(&[&"hsort: cannot read: ", &missing, &": No such file or directory\n"]));
-let out_p = match td.join("out") { Ok(v) => v, Err(e) => break 'defer_209 rt::Flow::Return(Err(e.into())) };
-match rt::sys::write_text(&out_p, "original\n") { Ok(v) => v, Err(e) => break 'defer_209 rt::Flow::Return(Err(e.into())) };
+let out_p = match td.join("out") { Ok(v) => v, Err(e) => break 'defer_214 rt::Flow::Return(Err(e.into())) };
+match rt::sys::write_text(&out_p, "original\n") { Ok(v) => v, Err(e) => break 'defer_214 rt::Flow::Return(Err(e.into())) };
 assert_eq!(capture_words(&vec![Str::lit("-S1K"), Str::lit("-o"), out_p.clone(), Str::lit("-"), missing], "a\nb\n").0, 2);
-let after = match rt::sys::fs::read(&out_p) { Ok(v) => v, Err(e) => break 'defer_209 rt::Flow::Return(Err(e.into())) };
+let after = match rt::sys::fs::read(&out_p) { Ok(v) => v, Err(e) => break 'defer_214 rt::Flow::Return(Err(e.into())) };
 assert!(eq_bytes(&after, "original\n"));
 })
 };
 td.close_quiet();
-match end_209__ {
+match end_214__ {
 rt::Flow::Value(()) => {},
 rt::Flow::Return(v) => return v,
 }
 }
 {
-let _layer_218 = rt::sys::SystemFs::provide();
+let _layer_223 = rt::sys::SystemFs::provide();
 
 {
-let _layer_217 = SystemDarwinHostMem::provide();
+let _layer_222 = SystemDarwinHostMem::provide();
 
 let no_pct = cli_raw_of_words(&[Str::lit("-S"), Str::lit("64M")]);
 let with_pct = cli_raw_of_words(&[Str::lit("-S"), Str::lit("50%")]);
@@ -2840,67 +2880,67 @@ Ok(())
 fn file_sinks_lazy_empty_input_o_preallocate_overlap_detection_and_output_paths_handle_in_place_writes_safely() {
 rt::testing::check(|| {
 {
-let _layer_220 = rt::tasks::deterministic();
-let _layer_221 = rt::sys::SystemFs::provide();
-let _layer_222 = rt::sys::SystemEnv::provide();
-let _layer_223 = rt::sys::SystemProcess::provide();
-let _layer_224 = rt::sys::stdio::Capture::provide();
+let _layer_225 = rt::tasks::deterministic();
+let _layer_226 = rt::sys::SystemFs::provide();
+let _layer_227 = rt::sys::SystemEnv::provide();
+let _layer_228 = rt::sys::SystemProcess::provide();
+let _layer_229 = rt::sys::stdio::Capture::provide();
 
 let td = rt::TempDir::with_prefix("bsort-io")?;
-let end_219__ = 'defer_219: {
-let empty_out = match td.join("empty.out") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+let end_224__ = 'defer_224: {
+let empty_out = match td.join("empty.out") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 assert_cap_ok(&vec![Str::lit("-o"), empty_out.clone()], "", "");
-assert_eq!((match rt::sys::fs::read(&empty_out) { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) }).len() as u64, 0);
-let f = match td.join("out.txt") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
-match rt::sys::write_text(&f, "b\na\n") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+assert_eq!((match rt::sys::fs::read(&empty_out) { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) }).len() as u64, 0);
+let f = match td.join("out.txt") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
+match rt::sys::write_text(&f, "b\na\n") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 assert_cap_ok(&vec![Str::lit("-o"), f.clone(), f.clone()], "", "");
-assert_eq!(&*(match rt::sys::fs::read_text(&f) { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) }), "a\nb\n");
-let src = match td.join("src.txt") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
-let dst = match td.join("dst.txt") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
-match rt::sys::write_text(&src, "c\na\nb\n") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+assert_eq!(&*(match rt::sys::fs::read_text(&f) { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) }), "a\nb\n");
+let src = match td.join("src.txt") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
+let dst = match td.join("dst.txt") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
+match rt::sys::write_text(&src, "c\na\nb\n") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 assert_cap_ok(&vec![Str::lit("-o"), dst.clone(), src.clone()], "", "");
-assert_eq!(&*(match rt::sys::fs::read_text(&dst) { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) }), "a\nb\nc\n");
-assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) }), "c\na\nb\n");
-let p = match td.join("early.txt") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+assert_eq!(&*(match rt::sys::fs::read_text(&dst) { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) }), "a\nb\nc\n");
+assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) }), "c\na\nb\n");
+let p = match td.join("early.txt") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 {
-let mut f_sink = match io_sink_file_os(&os_path(&p)) { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+let mut f_sink = match io_sink_file_os(&os_path(&p)) { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 {
 let mut f_sink_scope__ = Scoped::new(f_sink, io_sink_close_quiet);
 {
 let f_sink = &mut *f_sink_scope__;
-match io_sink_write(f_sink, b"kept\n") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+match io_sink_write(f_sink, b"kept\n") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 }
 f_sink = f_sink_scope__.release();
 }
-match io_sink_finish(f_sink) { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+match io_sink_finish(f_sink) { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 }
-assert_eq!(&*(match rt::sys::fs::read_text(&p) { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) }), "kept\n");
-match rt::sys::fs::remove(&p) { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+assert_eq!(&*(match rt::sys::fs::read_text(&p) { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) }), "kept\n");
+match rt::sys::fs::remove(&p) { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 let out_sink = io_sink_stdout();
-match io_sink_finish(out_sink) { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+match io_sink_finish(out_sink) { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 assert_eq!(rt::sys::stdio::Capture::stdout_bytes().len() as u64, 0);
 let mut pre_sink = io_sink_stdout();
 {
 let mut pre_sink_scope__ = Scoped::new(pre_sink, io_sink_close_quiet);
 {
 let pre_sink = &mut *pre_sink_scope__;
-match io_sink_preallocate(pre_sink, 4_000_000) { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+match io_sink_preallocate(pre_sink, 4_000_000) { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 }
 pre_sink = pre_sink_scope__.release();
 }
 io_sink_close_quiet(pre_sink);
-let g = match td.join("early2.txt") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+let g = match td.join("early2.txt") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 {
-let g_sink = match io_sink_file_os(&os_path(&g)) { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+let g_sink = match io_sink_file_os(&os_path(&g)) { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 let mut g_sink_scope = Scoped::new(g_sink, io_sink_close_quiet);
 let g_sink = &mut *g_sink_scope;
-match io_sink_write(g_sink, b"drop\n") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+match io_sink_write(g_sink, b"drop\n") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 }
-match rt::sys::fs::remove(&g) { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
-let same = match td.join("same.txt") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
-let other = match td.join("other.txt") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
-match rt::sys::write_text(&same, "b\na\n") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
-match rt::sys::write_text(&other, "c\nd\n") { Ok(v) => v, Err(e) => break 'defer_219 Err(e.into()) };
+match rt::sys::fs::remove(&g) { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
+let same = match td.join("same.txt") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
+let other = match td.join("other.txt") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
+match rt::sys::write_text(&same, "b\na\n") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
+match rt::sys::write_text(&other, "c\nd\n") { Ok(v) => v, Err(e) => break 'defer_224 Err(e.into()) };
 let empty_paths: Vec<OsPath> = Vec::new();
 let ts0 = Timestamp { ns: 0 };
 let zero_dir = Stat { kind: FileKind::Dir, len: 0, modified: ts0, inode: 0, dev: 1, inode_hi: 0, mode: 0, changed: Timestamp { ns: 0 }, nlink: 0 };
@@ -2918,7 +2958,7 @@ assert!(!io_output_overlaps_inputs_os(&os_path(&same), &empty_paths));
 Ok(())
 };
 td.close_quiet();
-end_219__
+end_224__
 }
 });
 }
@@ -2927,55 +2967,55 @@ end_219__
 fn streaming_o_over_input_preserves_inode_mode_hardlinks_symlinks_and_works_in_read_only_parent() {
 rt::testing::check(|| {
 {
-let _layer_227 = rt::tasks::deterministic();
-let _layer_228 = rt::sys::SystemFs::provide();
-let _layer_229 = rt::sys::SystemEnv::provide();
-let _layer_230 = rt::sys::SystemProcess::provide();
+let _layer_232 = rt::tasks::deterministic();
+let _layer_233 = rt::sys::SystemFs::provide();
+let _layer_234 = rt::sys::SystemEnv::provide();
+let _layer_235 = rt::sys::SystemProcess::provide();
 
 let td = rt::TempDir::with_prefix("bsort-inode")?;
-let end_225__ = 'defer_225: {
-let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
+let end_230__ = 'defer_230: {
+let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
 let (unsorted, sorted) = make_spill_text(6_000);
-let f = match td.join("data.txt") { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
-let hl = match td.join("data.hl") { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
-match rt::sys::write_text(&f, &unsorted) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
+let f = match td.join("data.txt") { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
+let hl = match td.join("data.hl") { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
+match rt::sys::write_text(&f, &unsorted) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
 assert!(run_tool("chmod", &[Str::lit("600"), f.clone()]));
-match rt::os::link(&f, &hl) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
-let st_before = match rt::sys::fs::stat(&f) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
+match rt::os::link(&f, &hl) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
+let st_before = match rt::sys::fs::stat(&f) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
 assert_eq!((st_before.mode & 511), 384);
-match assert_in_place_run(InPlaceOp::Spill, &f, &f, st_before.inode, &tmpdir, &f, ModeCheck::Private600, &sorted) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
-assert_eq!((match rt::sys::fs::stat(&hl) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) }).inode, st_before.inode);
-assert_eq!(&*(match rt::sys::fs::read_text(&hl) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) }), &*sorted);
-match assert_in_place_run(InPlaceOp::Merge, &hl, &f, st_before.inode, &tmpdir, &f, ModeCheck::Private600, &sorted) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
-assert_eq!((match rt::sys::fs::stat(&hl) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) }).inode, st_before.inode);
-let tgt = match td.join("sym_tgt.txt") { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
-let sl = match td.join("sym_link") { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
-match rt::sys::write_text(&tgt, &unsorted) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
+match assert_in_place_run(InPlaceOp::Spill, &f, &f, st_before.inode, &tmpdir, &f, ModeCheck::Private600, &sorted) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
+assert_eq!((match rt::sys::fs::stat(&hl) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) }).inode, st_before.inode);
+assert_eq!(&*(match rt::sys::fs::read_text(&hl) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) }), &*sorted);
+match assert_in_place_run(InPlaceOp::Merge, &hl, &f, st_before.inode, &tmpdir, &f, ModeCheck::Private600, &sorted) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
+assert_eq!((match rt::sys::fs::stat(&hl) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) }).inode, st_before.inode);
+let tgt = match td.join("sym_tgt.txt") { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
+let sl = match td.join("sym_link") { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
+match rt::sys::write_text(&tgt, &unsorted) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
 assert!(run_tool("ln", &[Str::lit("-s"), tgt.clone(), sl.clone()]));
-let tgt_ino = (match rt::sys::fs::stat(&tgt) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) }).inode;
-let tgt_hl = match td.join("sym_tgt.hl") { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
-match rt::os::link(&tgt, &tgt_hl) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
+let tgt_ino = (match rt::sys::fs::stat(&tgt) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) }).inode;
+let tgt_hl = match td.join("sym_tgt.hl") { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
+match rt::os::link(&tgt, &tgt_hl) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
 assert!(io_output_overlaps_inputs_os(&os_path(&sl), &vec![os_path(&tgt_hl)]));
-match assert_in_place_run(InPlaceOp::Spill, &sl, &sl, tgt_ino, &tmpdir, &tgt, ModeCheck::Any, &sorted) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
-assert!(matches!((match rt::sys::fs::stat(&sl) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) }).kind, FileKind::Symlink));
-match assert_in_place_run(InPlaceOp::Merge, &sl, &sl, tgt_ino, &tmpdir, &tgt, ModeCheck::Any, &sorted) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
-assert!(matches!((match rt::sys::fs::stat(&sl) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) }).kind, FileKind::Symlink));
-let rodir = match td.join("rodir") { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
-match rt::sys::fs::create_dir(&rodir) { Ok(v) => v, Err(e) => break 'defer_225 Err(e.into()) };
-let end_226__ = 'defer_226: {
+match assert_in_place_run(InPlaceOp::Spill, &sl, &sl, tgt_ino, &tmpdir, &tgt, ModeCheck::Any, &sorted) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
+assert!(matches!((match rt::sys::fs::stat(&sl) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) }).kind, FileKind::Symlink));
+match assert_in_place_run(InPlaceOp::Merge, &sl, &sl, tgt_ino, &tmpdir, &tgt, ModeCheck::Any, &sorted) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
+assert!(matches!((match rt::sys::fs::stat(&sl) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) }).kind, FileKind::Symlink));
+let rodir = match td.join("rodir") { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
+match rt::sys::fs::create_dir(&rodir) { Ok(v) => v, Err(e) => break 'defer_230 Err(e.into()) };
+let end_231__ = 'defer_231: {
 let rof = rt::path::join(&rodir, "item.txt");
-match rt::sys::write_text(&rof, &unsorted) { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) };
-let rof_ino = (match rt::sys::fs::stat(&rof) { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) }).inode;
+match rt::sys::write_text(&rof, &unsorted) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
+let rof_ino = (match rt::sys::fs::stat(&rof) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) }).inode;
 assert!(run_tool("chmod", &[Str::lit("555"), rodir.clone()]));
-match assert_in_place_run(InPlaceOp::Spill, &rof, &rof, rof_ino, &tmpdir, &rof, ModeCheck::Any, &sorted) { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) };
-match assert_in_place_run(InPlaceOp::Merge, &rof, &rof, rof_ino, &tmpdir, &rof, ModeCheck::Any, &sorted) { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) };
+match assert_in_place_run(InPlaceOp::Spill, &rof, &rof, rof_ino, &tmpdir, &rof, ModeCheck::Any, &sorted) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
+match assert_in_place_run(InPlaceOp::Merge, &rof, &rof, rof_ino, &tmpdir, &rof, ModeCheck::Any, &sorted) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
 Ok(())
 };
 let _ = run_tool("chmod", &[Str::lit("755"), rodir.clone()]);
-end_226__
+end_231__
 };
 td.close_quiet();
-end_225__
+end_230__
 }
 });
 }
@@ -2984,40 +3024,40 @@ end_225__
 fn merge_and_external_sort_spill_match_sorted_output_and_leave_temp_directories_clean() {
 rt::testing::check(|| {
 {
-let _layer_232 = rt::tasks::deterministic();
-let _layer_233 = rt::sys::SystemFs::provide();
-let _layer_234 = rt::sys::SystemEnv::provide();
-let _layer_235 = rt::sys::SystemProcess::provide();
+let _layer_237 = rt::tasks::deterministic();
+let _layer_238 = rt::sys::SystemFs::provide();
+let _layer_239 = rt::sys::SystemEnv::provide();
+let _layer_240 = rt::sys::SystemProcess::provide();
 
 let td = rt::TempDir::with_prefix("bsort-ext")?;
-let end_231__ = 'defer_231: {
-let ma = match td.join("ma.txt") { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
-let mb = match td.join("mb.txt") { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
-match rt::sys::write_text(&ma, "a\nc\n") { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
-match rt::sys::write_text(&mb, "b\nd\n") { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
+let end_236__ = 'defer_236: {
+let ma = match td.join("ma.txt") { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
+let mb = match td.join("mb.txt") { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
+match rt::sys::write_text(&ma, "a\nc\n") { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
+match rt::sys::write_text(&mb, "b\nd\n") { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
 assert_cap_ok(&vec![Str::lit("-m"), ma, mb], "", "a\nb\nc\nd\n");
-let tmp1 = match make_tmp_sub(&td, "tmp1") { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
-let asc200 = match rt::bytes_into_str(make_u64_lines(1, 201, RowOrder::Asc, 0, LineEnd::Final)) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
+let tmp1 = match make_tmp_sub(&td, "tmp1") { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
+let asc200 = match rt::bytes_into_str(make_u64_lines(1, 201, RowOrder::Asc, 0, LineEnd::Final)) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
 assert_cap_ok(&vec![Str::lit("-n"), Str::lit("-S"), Str::lit("1K"), Str::lit("-T"), tmp1.clone()], &asc200, &asc200);
-assert_eq!((match rt::sys::fs::list(&tmp1) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) }).len() as u64, 0);
-let rev100 = match rt::bytes_into_str(make_u64_lines(1, 101, RowOrder::Desc, 0, LineEnd::Final)) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
-let want100 = match rt::bytes_into_str(make_u64_lines(1, 101, RowOrder::Asc, 0, LineEnd::Final)) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
+assert_eq!((match rt::sys::fs::list(&tmp1) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) }).len() as u64, 0);
+let rev100 = match rt::bytes_into_str(make_u64_lines(1, 101, RowOrder::Desc, 0, LineEnd::Final)) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
+let want100 = match rt::bytes_into_str(make_u64_lines(1, 101, RowOrder::Asc, 0, LineEnd::Final)) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
 assert_cap_ok(&vec![Str::lit("-n"), Str::lit("-S"), Str::lit("1K"), Str::lit("-T"), tmp1.clone()], &rev100, &want100);
-assert_eq!((match rt::sys::fs::list(&tmp1) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) }).len() as u64, 0);
-let mf_dir = match make_tmp_sub(&td, "mfiles") { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
+assert_eq!((match rt::sys::fs::list(&tmp1) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) }).len() as u64, 0);
+let mf_dir = match make_tmp_sub(&td, "mfiles") { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
 let fa = rt::path::join(&mf_dir, "a.txt");
 let fb = rt::path::join(&mf_dir, "b.txt");
 let first = make_u64_lines(1, 151, RowOrder::Asc, 0, LineEnd::Final);
 let second = make_u64_lines(151, 301, RowOrder::Asc, 0, LineEnd::Bare);
-let want300 = match rt::bytes_into_str(make_u64_lines(1, 301, RowOrder::Asc, 0, LineEnd::Final)) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
-match write_raw(&fa, &first) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
-match write_raw(&fb, &second) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) };
+let want300 = match rt::bytes_into_str(make_u64_lines(1, 301, RowOrder::Asc, 0, LineEnd::Final)) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
+match write_raw(&fa, &first) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
+match write_raw(&fb, &second) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
 assert_cap_ok(&vec![Str::lit("-n"), Str::lit("-S"), Str::lit("1K"), Str::lit("-T"), mf_dir.clone(), fa, fb], "", &want300);
-assert_eq!((match rt::sys::fs::list(&mf_dir) { Ok(v) => v, Err(e) => break 'defer_231 Err(e.into()) }).len() as u64, 2);
+assert_eq!((match rt::sys::fs::list(&mf_dir) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) }).len() as u64, 2);
 Ok(())
 };
 td.close_quiet();
-end_231__
+end_236__
 }
 });
 }
@@ -3026,13 +3066,13 @@ end_231__
 fn tournament_deduplication_keeps_first_occurrence_and_repeated_stdin_reads_once() {
 rt::testing::check(|| {
 {
-let _layer_239 = rt::tasks::deterministic();
-let _layer_240 = rt::sys::SystemFs::provide();
-let _layer_241 = rt::sys::SystemEnv::provide();
-let _layer_242 = rt::sys::SystemProcess::provide();
+let _layer_245 = rt::tasks::deterministic();
+let _layer_246 = rt::sys::SystemFs::provide();
+let _layer_247 = rt::sys::SystemEnv::provide();
+let _layer_248 = rt::sys::SystemProcess::provide();
 
 let td = rt::TempDir::with_prefix("bsort-dedup")?;
-let end_236__ = 'defer_236: {
+let end_241__ = 'defer_241: {
 let mut inp40 = Bytes::with_capacity(800_000);
 for i in 0u64..40_000 {
 rt::push_bytes(&mut inp40, "common-prefix-".as_bytes());
@@ -3049,25 +3089,29 @@ rt::push_byte(&mut want40, b':');
 rt::bytes::bytes_::push_u64(&mut want40, 9 - i);
 rt::push_byte(&mut want40, b'\n');
 }
-let inp40_s = match rt::bytes_into_str(inp40) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
-let want40_s = match rt::bytes_into_str(want40) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
-assert_cap_ok(&vec![Str::lit("--parallel=4"), Str::lit("-u"), Str::lit("-t:"), Str::lit("-k1,1")], &inp40_s, &want40_s);
+let inp40_s = match rt::bytes_into_str(inp40) { Ok(v) => v, Err(e) => break 'defer_241 Err(e.into()) };
+let want40_s = match rt::bytes_into_str(want40) { Ok(v) => v, Err(e) => break 'defer_241 Err(e.into()) };
+{
+let _layer_244 = rt::tasks::deterministic();
+
+assert_cap_ok_width(4, &vec![Str::lit("--parallel=4"), Str::lit("-u"), Str::lit("-t:"), Str::lit("-k1,1")], &inp40_s, &want40_s);
+}
 assert_cap_ok(&vec![Str::lit("-S8K"), Str::lit("--batch-size=3"), Str::lit("-u"), Str::lit("-t:"), Str::lit("-k1,1")], &inp40_s, &want40_s);
 let sin = make_u64_lines(1, 10_001, RowOrder::Asc, 6, LineEnd::Final);
-let sin_s = match bytes_to_str(&sin) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
+let sin_s = match bytes_to_str(&sin) { Ok(v) => v, Err(e) => break 'defer_241 Err(e.into()) };
 assert_cap_ok(&vec![Str::lit("-m"), Str::lit("-"), Str::lit("-")], &sin_s, &sin_s);
-let extra = match td.join("extra.txt") { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
-match rt::sys::write_text(&extra, "000000\n999999\n") { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
+let extra = match td.join("extra.txt") { Ok(v) => v, Err(e) => break 'defer_241 Err(e.into()) };
+match rt::sys::write_text(&extra, "000000\n999999\n") { Ok(v) => v, Err(e) => break 'defer_241 Err(e.into()) };
 let mut swant = bytes_from_str("000000\n");
 rt::push_bytes(&mut swant, &sin);
 rt::push_bytes(&mut swant, "999999\n".as_bytes());
-let swant_s = match rt::bytes_into_str(swant) { Ok(v) => v, Err(e) => break 'defer_236 Err(e.into()) };
+let swant_s = match rt::bytes_into_str(swant) { Ok(v) => v, Err(e) => break 'defer_241 Err(e.into()) };
 assert_cap_ok(&vec![Str::lit("-m"), Str::lit("-"), extra.clone(), Str::lit("-")], &sin_s, &swant_s);
 assert_cap_ok(&vec![Str::lit("-m"), Str::lit("--batch-size=2"), Str::lit("-"), extra, Str::lit("-")], &sin_s, &swant_s);
 Ok(())
 };
 td.close_quiet();
-end_236__
+end_241__
 }
 });
 }
@@ -3079,85 +3123,89 @@ for &(sig, code) in [(Signal::Int, rt::os::SIGINT), (Signal::Term, rt::os::SIGTE
 assert_eq!(main_signal_exit(sig), (128 + code) as u8);
 }
 {
-let _layer_250 = rt::tasks::deterministic();
-let _layer_251 = rt::sys::SystemFs::provide();
-let _layer_252 = rt::sys::SystemEnv::provide();
-let _layer_253 = rt::sys::SystemProcess::provide();
-let _layer_254 = rt::sys::signals::Test::provide();
-let _layer_255 = rt::sys::stdio::Capture::provide();
+let _layer_257 = rt::tasks::deterministic();
+let _layer_258 = rt::sys::SystemFs::provide();
+let _layer_259 = rt::sys::SystemEnv::provide();
+let _layer_260 = rt::sys::SystemProcess::provide();
+let _layer_261 = rt::sys::signals::Test::provide();
+let _layer_262 = rt::sys::stdio::Capture::provide();
 
 let td = rt::TempDir::with_prefix("bsort-sig")?;
-let end_244__ = 'defer_244: {
-let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) };
+let end_250__ = 'defer_250: {
+let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
 let watch = main_open_signals();
 let mut watch_scope = Scoped::new(watch, sig_close_quiet);
 let watch = &mut *watch_scope;
-let opts = match parse_args(&vec![Str::lit("-S"), Str::lit("64K"), Str::lit("-T"), tmpdir.clone(), Str::lit("--batch-size"), Str::lit("2")]) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) };
+let opts = match parse_args(&vec![Str::lit("-S"), Str::lit("64K"), Str::lit("-T"), tmpdir.clone(), Str::lit("--batch-size"), Str::lit("2")]) { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
 let mut temps = ext_temp_set(&opts);
 {
-let end_245__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_245: {
+let end_251__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_251: {
 rt::Flow::Value({
-match ext_write_run(b"b\na\n", &opts, 1, &mut temps, watch) { Ok(v) => v, Err(e) => break 'defer_245 rt::Flow::Return(Err(e.into())) };
-match ext_write_run(b"d\nc\n", &opts, 1, &mut temps, watch) { Ok(v) => v, Err(e) => break 'defer_245 rt::Flow::Return(Err(e.into())) };
-match ext_write_run(b"f\ne\n", &opts, 1, &mut temps, watch) { Ok(v) => v, Err(e) => break 'defer_245 rt::Flow::Return(Err(e.into())) };
-assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_245 rt::Flow::Return(Err(e.into())) }).len() as u64, 3);
+match ext_write_run(b"b\na\n", &opts, 1, EXT_PAR_SPILL_MIN, &mut temps, watch) { Ok(v) => v, Err(e) => break 'defer_251 rt::Flow::Return(Err(e.into())) };
+match ext_write_run(b"d\nc\n", &opts, 1, EXT_PAR_SPILL_MIN, &mut temps, watch) { Ok(v) => v, Err(e) => break 'defer_251 rt::Flow::Return(Err(e.into())) };
+match ext_write_run(b"f\ne\n", &opts, 1, EXT_PAR_SPILL_MIN, &mut temps, watch) { Ok(v) => v, Err(e) => break 'defer_251 rt::Flow::Return(Err(e.into())) };
+assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_251 rt::Flow::Return(Err(e.into())) }).len() as u64, 3);
 rt::sys::signals::Test::inject(Signal::Term);
 let sink = io_sink_stdout();
 let mut sink_scope = Scoped::new(sink, io_sink_close_quiet);
 let sink = &mut *sink_scope;
-assert!((match 'try_246: {
+assert!((match 'try_252: {
 let queued = rt::clone_vec(&temps.names);
-match ext_merge_queue(queued, &opts, &mut temps, sink, watch) { Ok(v) => v, Err(e) => break 'try_246 Err(e) };
+match ext_merge_queue(queued, &opts, &mut temps, sink, watch) { Ok(v) => v, Err(e) => break 'try_252 Err(e) };
 Ok(false)
-} { Ok(v) => v, Err(SortFault::Interrupted(sig)) => sig == Signal::Term, Err(fault) => break 'defer_245 rt::Flow::Return(Err(fault.into())), }));
+} { Ok(v) => v, Err(SortFault::Interrupted(sig)) => sig == Signal::Term, Err(fault) => break 'defer_251 rt::Flow::Return(Err(fault.into())), }));
 })
 };
 ext_remove_files(&temps);
-match end_245__ {
+match end_251__ {
 rt::Flow::Value(()) => {},
-rt::Flow::Return(v) => break 'defer_244 v,
+rt::Flow::Return(v) => break 'defer_250 v,
 }
 }
-assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) }).len() as u64, 0);
-let in_f = match td.join("in.txt") { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) };
-match rt::sys::write_text(&in_f, "c\nb\na\n") { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) };
-let ext_opts = match parse_args(&vec![Str::lit("-S"), Str::lit("64K"), Str::lit("-T"), tmpdir.clone(), in_f]) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) };
+assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }).len() as u64, 0);
+let in_f = match td.join("in.txt") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+match rt::sys::write_text(&in_f, "c\nb\na\n") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+let ext_opts = match parse_args(&vec![Str::lit("-S"), Str::lit("64K"), Str::lit("-T"), tmpdir.clone(), in_f]) { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
 rt::sys::signals::Test::inject(Signal::Hup);
 let sink2 = io_sink_stdout();
 let mut sink2_scope = Scoped::new(sink2, io_sink_close_quiet);
 let sink2 = &mut *sink2_scope;
-assert!((match 'try_247: {
-match ext_sort_external(&ext_opts, sink2, watch) { Ok(v) => v, Err(e) => break 'try_247 Err(e) };
+assert!((match 'try_253: {
+{
+let _layer_254 = FallbackDarwinHostMem::provide();
+
+match ext_sort_external(&ext_opts, None, sink2, watch) { Ok(v) => v, Err(e) => break 'try_253 Err(e) }
+}
 Ok(false)
-} { Ok(v) => v, Err(SortFault::Interrupted(sig)) => sig == Signal::Hup, Err(fault) => break 'defer_244 Err(fault.clone().into()), }));
-assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) }).len() as u64, 0);
-let staged = match td.join("staged.tmp") { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) };
-let target = match td.join("target.txt") { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) };
-match rt::sys::write_text(&staged, "a\nb\n") { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) };
-match rt::sys::write_text(&target, "orig\n") { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) };
-let orig_id = (match rt::sys::fs::stat(&target) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) }).file_id();
+} { Ok(v) => v, Err(SortFault::Interrupted(sig)) => sig == Signal::Hup, Err(fault) => break 'defer_250 Err(fault.clone().into()), }));
+assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }).len() as u64, 0);
+let staged = match td.join("staged.tmp") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+let target = match td.join("target.txt") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+match rt::sys::write_text(&staged, "a\nb\n") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+match rt::sys::write_text(&target, "orig\n") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+let orig_id = (match rt::sys::fs::stat(&target) { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }).file_id();
 assert!(matches!(orig_id, Some(_)));
 rt::sys::signals::Test::inject(Signal::Int);
 assert!((match {
-let end_249__: rt::Flow<_, std::convert::Infallible, _, std::convert::Infallible> = 'defer_249: {
+let end_256__: rt::Flow<_, std::convert::Infallible, _, std::convert::Infallible> = 'defer_256: {
 rt::Flow::Value({
-match main_copy_in_place_os(&os_path(&staged), &os_path(&target), watch) { Ok(v) => v, Err(e) => break 'defer_249 rt::Flow::Fail(e) };
+match main_copy_in_place_os(&os_path(&staged), &os_path(&target), watch) { Ok(v) => v, Err(e) => break 'defer_256 rt::Flow::Fail(e) };
 Ok(false)
 })
 };
 let _ = rt::sys::fs::remove(&staged);
-match end_249__ {
+match end_256__ {
 rt::Flow::Value(v) => v,
 rt::Flow::Fail(e) => Err(e),
 }
-} { Ok(v) => v, Err(SortFault::Interrupted(sig)) => sig == Signal::Int, Err(fault) => break 'defer_244 Err(fault.into()), }));
-assert!(!(match rt::sys::fs::exists(&staged) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) }));
-assert!((match rt::sys::fs::stat(&target) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) }).file_id() == orig_id);
-assert_eq!(&*(match rt::sys::fs::read_text(&target) { Ok(v) => v, Err(e) => break 'defer_244 Err(e.into()) }), "orig\n");
+} { Ok(v) => v, Err(SortFault::Interrupted(sig)) => sig == Signal::Int, Err(fault) => break 'defer_250 Err(fault.into()), }));
+assert!(!(match rt::sys::fs::exists(&staged) { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }));
+assert!((match rt::sys::fs::stat(&target) { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }).file_id() == orig_id);
+assert_eq!(&*(match rt::sys::fs::read_text(&target) { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }), "orig\n");
 Ok(())
 };
 td.close_quiet();
-end_244__
+end_250__
 }
 });
 }
@@ -3166,9 +3214,9 @@ end_244__
 fn external_merge_plain_loser_tree_and_reader_guards_handle_dead_heads_0xff_and_invalid_bounds() {
 rt::testing::check(|| {
 {
-let _layer_262 = rt::sys::SystemFs::provide();
-let _layer_263 = rt::sys::stdio::Capture::provide();
-let _layer_264 = rt::sys::signals::Test::provide();
+let _layer_269 = rt::sys::SystemFs::provide();
+let _layer_270 = rt::sys::stdio::Capture::provide();
+let _layer_271 = rt::sys::signals::Test::provide();
 
 let dead = ext_head_dead();
 let ff_live = run_head(u64::MAX, 0);
@@ -3252,77 +3300,89 @@ Ok(())
 fn mapped_passthrough_handles_sparse_and_oversized_z_records_and_declines_before_touching_output() {
 rt::testing::check(|| {
 {
-let _layer_268 = rt::sys::SystemFs::provide();
-let _layer_269 = rt::sys::SystemEnv::provide();
-let _layer_270 = rt::sys::SystemStdio::provide();
-let _layer_271 = rt::sys::SystemProcess::provide();
-let _layer_272 = rt::sys::signals::Live::provide();
-let _layer_273 = FallbackDarwinHostMem::provide();
+let _layer_275 = rt::sys::SystemFs::provide();
+let _layer_276 = rt::sys::SystemEnv::provide();
+let _layer_277 = rt::sys::SystemStdio::provide();
+let _layer_278 = rt::sys::SystemProcess::provide();
+let _layer_279 = rt::sys::signals::Live::provide();
+let _layer_280 = FallbackDarwinHostMem::provide();
 
 let td = rt::TempDir::with_prefix("bsort-map")?;
-let end_265__ = 'defer_265: {
-let input = match td.join("input") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-let output = match td.join("output") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-let opts = match parse_args(&vec![Str::lit("-z"), Str::lit("-o"), output.clone(), input.clone()]) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+let end_272__ = 'defer_272: {
+let input = match td.join("input") { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+let output = match td.join("output") { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+let opts = match parse_args(&vec![Str::lit("-z"), Str::lit("-o"), output.clone(), input.clone()]) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 let limits = RunLimits { work: 1024, per_line: 32, delim: 0 };
 let payload = rt::text::repeat("middle\n", 300);
-match rt::sys::write_text(&input, &rt::text(&[&"z\0", &payload, &"\0a"])) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-assert!((match main_mapped(&opts, limits) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) }));
-let got = match rt::sys::fs::read(&output) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+match rt::sys::write_text(&input, &rt::text(&[&"z\0", &payload, &"\0a"])) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+assert!((match main_mapped(&opts, limits) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) }));
+let got = match rt::sys::fs::read(&output) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 assert!(eq_bytes(&got, &rt::text(&[&"a\0", &payload, &"\0z\0"])));
-match rt::sys::write_text(&input, &rt::text::repeat("x\0", RDX_PAR_MIN + 1)) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-assert!(!(match main_mapped(&opts, limits) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) }));
-let after = match rt::sys::fs::read(&output) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+match rt::sys::write_text(&input, &rt::text::repeat("x\0", RDX_PAR_MIN + 1)) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+assert!(!(match main_mapped(&opts, limits) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) }));
+let after = match rt::sys::fs::read(&output) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 assert!(&got == &after);
 let mut body = Bytes::with_capacity((MAIN_MMAP_MIN + 64) as usize);
 while (body.len() as u64) < MAIN_MMAP_MIN + 16 {
 rt::push_bytes(&mut body, "line-inside-nul-record\n0123456789abcdef\n".as_bytes());
 }
 let body_len = body.len() as u64;
-let f_in = match td.join("rec.bin") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-let f_out = match td.join("out.bin") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-match write_raw(&f_in, &body) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+let f_in = match td.join("rec.bin") { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+let f_out = match td.join("out.bin") { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+match write_raw(&f_in, &body) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("-z"), Str::lit("-S1K"), Str::lit("-o"), f_out.clone(), f_in.clone()]), 0);
-let got1 = match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+let got1 = match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 assert_eq!(got1.len() as u64, body_len + 1);
 assert_eq!(got1[body_len as usize], 0);
 assert_eq!(rt::bytes::count_byte(&got1, 0), 1);
 assert!(&(&got1)[..body_len as usize] == &body);
-let f_out2 = match td.join("out2.bin") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+let f_out2 = match td.join("out2.bin") { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 rt::push_byte(&mut body, 0);
-match write_raw(&f_in, &body) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+match write_raw(&f_in, &body) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("-z"), Str::lit("-S1K"), Str::lit("-o"), f_out2.clone(), f_in.clone()]), 0);
-let got2 = match rt::sys::fs::read(&f_out2) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+let got2 = match rt::sys::fs::read(&f_out2) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 assert_eq!(got2.len() as u64, body_len + 1);
 assert!(&got2 == &body);
 rt::push_byte(&mut body, b'a');
-match write_raw(&f_in, &body) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-match rt::sys::write_text(&f_out, "untouched\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-let opts_two = match cli_parse_args("hsort", &vec![Str::lit("-z"), Str::lit("-S1K"), Str::lit("-o"), f_out.clone(), f_in.clone()], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-assert!(!(match main_mapped(&opts_two, ext_limits(&opts_two)) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) }));
-let untouched = match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+match write_raw(&f_in, &body) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+match rt::sys::write_text(&f_out, "untouched\n") { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+let opts_two = match cli_parse_args("hsort", &vec![Str::lit("-z"), Str::lit("-S1K"), Str::lit("-o"), f_out.clone(), f_in.clone()], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+assert!(!(match main_mapped(&opts_two, ext_limits(&opts_two, EXT_MAX_CHUNK)) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) }));
+let untouched = match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 assert!(eq_bytes(&untouched, "untouched\n"));
-// Tiny -S with small --batch-size keeps work >= per_line + 1 (no u64 underflow in main_mapped).
-let lim_cases: Vec<(Str, Str, u64, u64)> = vec![(Str::lit("--batch-size=2"), Str::lit("--parallel=1"), 48, 49), (Str::lit("--batch-size=4"), Str::lit("--parallel=8"), 128, 129), (Str::lit("--batch-size=7"), Str::lit("--parallel=8"), 128, 129), (Str::lit("--batch-size=8"), Str::lit("--parallel=8"), 128, 158)];
+// Explicit -S keeps the 32 B/line two-plane charge across worker counts, and tiny -S
+// keeps work >= per_line + 1 (no u64 underflow in main_mapped).
+let lim_cases: Vec<(Str, Str, u64, u64)> = vec![(Str::lit("--batch-size=2"), Str::lit("--parallel=1"), 32, 62), (Str::lit("--batch-size=4"), Str::lit("--parallel=8"), 32, 126), (Str::lit("--batch-size=8"), Str::lit("--parallel=8"), 32, 254), (Str::lit("--batch-size=8"), Str::lit("--parallel=32"), 32, 254)];
 for (batch_flag, par_flag, want_per_line, want_work) in lim_cases.iter() {
-let lo = match cli_parse_args("hsort", &vec![Str::lit("-S"), Str::lit("1b"), rt::owned(&batch_flag), rt::owned(&par_flag)], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-let got_lim = ext_limits(&lo);
+let lo = match cli_parse_args("hsort", &vec![Str::lit("-S"), Str::lit("1b"), rt::owned(&batch_flag), rt::owned(&par_flag)], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+let got_lim = ext_limits(&lo, EXT_MAX_CHUNK);
 assert!(got_lim.per_line == *want_per_line && got_lim.work == *want_work);
 }
-let mut opts_huge = match cli_parse_args("hsort", &vec![Str::lit("-S"), Str::lit("1b"), Str::lit("--parallel=8")], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+let mut opts_floor = match cli_parse_args("hsort", &vec![Str::lit("-S"), Str::lit("1b"), Str::lit("--parallel=8")], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+opts_floor.batch_size = 1;
+assert_eq!(ext_limits(&opts_floor, EXT_MAX_CHUNK).work, 33);
+assert_eq!(ext_limits(&opts_floor, 0).work, 33);
+let mut opts_huge = match cli_parse_args("hsort", &vec![Str::lit("-S"), Str::lit("1b"), Str::lit("--parallel=8")], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 opts_huge.batch_size = u64::MAX;
-assert_eq!(ext_limits(&opts_huge).work, EXT_MAX_CHUNK);
-let opts_tiny = match cli_parse_args("hsort", &vec![Str::lit("-z"), Str::lit("-S"), Str::lit("1b"), Str::lit("--batch-size=4"), Str::lit("--parallel=8"), Str::lit("-o"), f_out.clone(), f_in.clone()], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
-assert!(!(match main_mapped(&opts_tiny, ext_limits(&opts_tiny)) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) }));
-assert!(!(match main_mapped(&opts_tiny, RunLimits { work: 30, per_line: 128, delim: 0 }) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) }));
-assert!(eq_bytes(&match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) }, "untouched\n"));
+assert_eq!(ext_limits(&opts_huge, EXT_MAX_CHUNK).work, EXT_MAX_CHUNK);
+assert!(EXT_MAX_CHUNK < u32::MAX as u64);
+let opts_4g = match cli_parse_args("hsort", &vec![Str::lit("-S"), Str::lit("4G"), Str::lit("--parallel=8")], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+let lim_4g = ext_limits(&opts_4g, EXT_MAX_CHUNK);
+assert!(lim_4g.per_line == 32 && lim_4g.work > EXT_BASE_CHUNK && lim_4g.work <= EXT_MAX_CHUNK);
+assert!(ext_limits(&opts_4g, 1_073_741_824).work <= 1_073_741_824);
+assert_eq!(ext_read_window(&opts_4g, 16), EXT_WINDOW_MERGE);
+assert_eq!(ext_read_window(&opts_4g, u64::MAX), rt::sys::READ_SPARE);
+let opts_tiny = match cli_parse_args("hsort", &vec![Str::lit("-z"), Str::lit("-S"), Str::lit("1b"), Str::lit("--batch-size=4"), Str::lit("--parallel=8"), Str::lit("-o"), f_out.clone(), f_in.clone()], 0, CliContext { physical: CLI_PHYS_BYTES, max_batch: 1018 }) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
+assert!(!(match main_mapped(&opts_tiny, ext_limits(&opts_tiny, EXT_MAX_CHUNK)) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) }));
+assert!(!(match main_mapped(&opts_tiny, RunLimits { work: 30, per_line: 128, delim: 0 }) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) }));
+assert!(eq_bytes(&match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) }, "untouched\n"));
 assert_eq!(exec_words(&vec![Str::lit("-z"), Str::lit("-S"), Str::lit("1b"), Str::lit("--batch-size=4"), Str::lit("--parallel=8"), Str::lit("-T"), td.path(), Str::lit("-o"), f_out.clone(), f_in.clone()]), 0);
-let got_tiny = match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+let got_tiny = match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 assert!(got_tiny.len() as u64 == body_len + 3 && got_tiny[0] == b'a' && got_tiny[1] == 0);
 assert!(&(&got_tiny)[2..(body_len + 2) as usize] == &(&body)[..body_len as usize] && got_tiny[(body_len + 2) as usize] == 0);
-match rt::sys::write_text(&f_out, "untouched\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+match rt::sys::write_text(&f_out, "untouched\n") { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("-z"), Str::lit("-S1K"), Str::lit("-T"), td.path(), Str::lit("-o"), f_out.clone(), f_in]), 0);
-let got3 = match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+let got3 = match rt::sys::fs::read(&f_out) { Ok(v) => v, Err(e) => break 'defer_272 Err(e.into()) };
 assert_eq!(got3.len() as u64, body_len + 3);
 assert_eq!(got3[0], b'a');
 assert_eq!(got3[1], 0);
@@ -3331,7 +3391,7 @@ assert_eq!(got3[(body_len + 2) as usize], 0);
 Ok(())
 };
 td.close_quiet();
-end_265__
+end_272__
 }
 });
 }
@@ -3340,13 +3400,13 @@ end_265__
 fn presorted_and_reversed_fast_paths_cover_1t_parallel_boundary_inversions_and_4_mib_reverse_emit() {
 rt::testing::check(|| {
 {
-let _layer_279 = rt::sys::SystemFs::provide();
-let _layer_280 = rt::sys::SystemEnv::provide();
-let _layer_281 = rt::sys::SystemProcess::provide();
+let _layer_286 = rt::sys::SystemFs::provide();
+let _layer_287 = rt::sys::SystemEnv::provide();
+let _layer_288 = rt::sys::SystemProcess::provide();
 
 let td = rt::TempDir::with_prefix("bsort-fast")?;
-let end_274__ = 'defer_274: {
-let fs = match td.join("rows") { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+let end_281__ = 'defer_281: {
+let fs = match td.join("rows") { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 let mut left = rt::text::repeat("000000000\n", 16_384);
 let right = rt::text::repeat("zzzzzzzzz\n", 16_383);
 let mut want_s = left.clone();
@@ -3354,57 +3414,57 @@ want_s.push_str("aaaaaaaa1\naaaaaaaa2\n");
 want_s.push_str(&right);
 left.push_str("aaaaaaaa2\naaaaaaaa1\n");
 left.push_str(&right);
-match rt::sys::write_text(&fs, &left) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-assert_cap_ok(&vec![Str::lit("--parallel=2"), fs.clone()], "", &want_s);
-match rt::sys::write_text(&fs, &want_s) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-assert_cap_ok(&vec![Str::lit("--parallel=2"), fs.clone()], "", &want_s);
-assert_cap_ok(&vec![Str::lit("--parallel=2"), Str::lit("-u"), fs], "", "000000000\naaaaaaaa1\naaaaaaaa2\nzzzzzzzzz\n");
+match rt::sys::write_text(&fs, &left) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+assert_cap_ok_width(2, &vec![Str::lit("--parallel=2"), fs.clone()], "", &want_s);
+match rt::sys::write_text(&fs, &want_s) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+assert_cap_ok_width(2, &vec![Str::lit("--parallel=2"), fs.clone()], "", &want_s);
+assert_cap_ok_width(2, &vec![Str::lit("--parallel=2"), Str::lit("-u"), fs], "", "000000000\naaaaaaaa1\naaaaaaaa2\nzzzzzzzzz\n");
 let asc = "00000001\n00000002\n00000003\n00000004";
 let desc = "00000004\n00000003\n00000002\n00000001";
-let o_plain = match parse_args(&Vec::new()) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-let o_rev = match parse_args(&vec![Str::lit("-r")]) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-let o_uniq = match parse_args(&vec![Str::lit("-u")]) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+let o_plain = match parse_args(&Vec::new()) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+let o_rev = match parse_args(&vec![Str::lit("-r")]) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+let o_uniq = match parse_args(&vec![Str::lit("-u")]) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 let ba_b = *b"00000001\n00000002\n00000003\n00000004";
 let bd_b = *b"00000004\n00000003\n00000002\n00000001";
-assert!(matches!(rdx_sort(&ba_b, &o_plain, 1), SortedRun::Input));
-assert!(matches!(rdx_sort(&ba_b, &o_uniq, 1), SortedRun::Input));
-assert!(matches!(rdx_sort(&bd_b, &o_plain, 1), SortedRun::Reversed(..)));
-assert!(matches!(rdx_sort(&bd_b, &o_uniq, 1), SortedRun::Reversed(..)));
-assert!(matches!(rdx_sort(&ba_b, &o_rev, 1), SortedRun::Reversed(..)));
-assert!(matches!(rdx_sort(&bd_b, &o_rev, 1), SortedRun::Input));
-assert!(!matches!(rdx_sort(b"a\na\nb\n", &o_uniq, 1), SortedRun::Input));
-assert!(!matches!(rdx_sort(b"b\na\na\n", &o_uniq, 1), SortedRun::Reversed(..)));
-match assert_radix_str(asc, &Vec::new(), &rt::text(&[&asc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-match assert_radix_str(desc, &Vec::new(), &rt::text(&[&asc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-match assert_radix_str(asc, &vec![Str::lit("-r")], &rt::text(&[&desc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-match assert_radix_str(desc, &vec![Str::lit("-r")], &rt::text(&[&desc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+assert!(matches!(rdx_sort(&ba_b, &o_plain, 1, EXT_PAR_SPILL_MIN), SortedRun::Input));
+assert!(matches!(rdx_sort(&ba_b, &o_uniq, 1, EXT_PAR_SPILL_MIN), SortedRun::Input));
+assert!(matches!(rdx_sort(&bd_b, &o_plain, 1, EXT_PAR_SPILL_MIN), SortedRun::Reversed(..)));
+assert!(matches!(rdx_sort(&bd_b, &o_uniq, 1, EXT_PAR_SPILL_MIN), SortedRun::Reversed(..)));
+assert!(matches!(rdx_sort(&ba_b, &o_rev, 1, EXT_PAR_SPILL_MIN), SortedRun::Reversed(..)));
+assert!(matches!(rdx_sort(&bd_b, &o_rev, 1, EXT_PAR_SPILL_MIN), SortedRun::Input));
+assert!(!matches!(rdx_sort(b"a\na\nb\n", &o_uniq, 1, EXT_PAR_SPILL_MIN), SortedRun::Input));
+assert!(!matches!(rdx_sort(b"b\na\na\n", &o_uniq, 1, EXT_PAR_SPILL_MIN), SortedRun::Reversed(..)));
+match assert_radix_str(asc, &Vec::new(), &rt::text(&[&asc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+match assert_radix_str(desc, &Vec::new(), &rt::text(&[&asc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+match assert_radix_str(asc, &vec![Str::lit("-r")], &rt::text(&[&desc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+match assert_radix_str(desc, &vec![Str::lit("-r")], &rt::text(&[&desc, &"\n"])) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 let suf5 = "_0123456789abcdef0123456789abcde";
 let big_asc = make_key_rows(30_000, "k_", 5, suf5, RowOrder::Asc, LineEnd::Bare);
 let big_desc = make_key_rows(30_000, "k_", 5, suf5, RowOrder::Desc, LineEnd::Final);
 let want_big_asc = make_key_rows(30_000, "k_", 5, suf5, RowOrder::Asc, LineEnd::Final);
 assert!(big_asc.len() as u64 >= MAIN_MMAP_MIN);
-assert!(matches!(rdx_sort(&big_asc, &o_plain, 4), SortedRun::Input));
-assert_reversed_workers(&rdx_sort(&big_desc, &o_plain, 1), 1);
-assert_reversed_workers(&rdx_sort(&big_desc, &o_plain, 4), 4);
-let f_asc = match td.join("asc") { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-let f_out = match td.join("out") { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-let f_in = match td.join("in") { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-match write_raw(&f_asc, &big_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-match assert_par_sort_eq(&f_in, &f_out, &big_desc, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-match assert_par_ok(&vec![Str::lit("--parallel=1"), Str::lit("-r"), Str::lit("-o"), f_out.clone(), f_asc.clone()], &f_out, &big_desc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-assert!(matches!(rdx_sort_bounded(&big_asc, &(match parse_args(&vec![Str::lit("-S"), Str::lit("64K")]) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) }), 4, 100), None));
-assert!(matches!(rdx_sort(b"only-one-line", &(match parse_args(&vec![Str::lit("-n")]) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) }), 4), SortedRun::Input));
+assert!(matches!(rdx_sort(&big_asc, &o_plain, 4, EXT_PAR_SPILL_MIN), SortedRun::Input));
+assert_reversed_workers(&rdx_sort(&big_desc, &o_plain, 1, EXT_PAR_SPILL_MIN), 1);
+assert_reversed_workers(&rdx_sort(&big_desc, &o_plain, 4, EXT_PAR_SPILL_MIN), 4);
+let f_asc = match td.join("asc") { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+let f_out = match td.join("out") { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+let f_in = match td.join("in") { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+match write_raw(&f_asc, &big_asc) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+match assert_par_sort_eq(&f_in, &f_out, &big_desc, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+match assert_par_ok(&vec![Str::lit("--parallel=1"), Str::lit("-r"), Str::lit("-o"), f_out.clone(), f_asc.clone()], &f_out, &big_desc) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+assert!(matches!(rdx_sort_bounded(&big_asc, &(match parse_args(&vec![Str::lit("-S"), Str::lit("64K")]) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) }), 4, 100, EXT_PAR_SPILL_MIN), None));
+assert!(matches!(rdx_sort(b"only-one-line", &(match parse_args(&vec![Str::lit("-n")]) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) }), 4, EXT_PAR_SPILL_MIN), SortedRun::Input));
 assert_cap_ok(&vec![Str::lit("--parallel=1"), Str::lit("-z")], "b\0a", "a\0b\0");
-let orig_id = (match rt::sys::fs::stat(&f_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) }).file_id();
+let orig_id = (match rt::sys::fs::stat(&f_asc) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) }).file_id();
 assert!(matches!(orig_id, Some(_)));
 {
-let link = match td.join("asc.link") { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+let link = match td.join("asc.link") { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 assert!(run_tool("ln", &[Str::lit("-s"), f_asc.clone(), link.clone()]));
-match assert_par_ok(&vec![Str::lit("--parallel=4"), Str::lit("-o"), link, f_asc.clone()], &f_asc, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-assert!((match rt::sys::fs::stat(&f_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) }).file_id() == orig_id);
+match assert_par_ok(&vec![Str::lit("--parallel=4"), Str::lit("-o"), link, f_asc.clone()], &f_asc, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+assert!((match rt::sys::fs::stat(&f_asc) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) }).file_id() == orig_id);
 }
-match assert_par_ok(&vec![Str::lit("--parallel=4"), Str::lit("-o"), f_asc.clone(), f_asc.clone()], &f_asc, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-assert!((match rt::sys::fs::stat(&f_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) }).file_id() == orig_id);
+match assert_par_ok(&vec![Str::lit("--parallel=4"), Str::lit("-o"), f_asc.clone(), f_asc.clone()], &f_asc, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+assert!((match rt::sys::fs::stat(&f_asc) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) }).file_id() == orig_id);
 let cuts = rdx_split(&want_big_asc, b'\n', 4, 39);
 let cut_row = assert_four_cuts(&cuts);
 let lo = (cut_row - 1) * 40;
@@ -3424,40 +3484,40 @@ asc_dup[(ro + k) as usize] = asc_dup[(lo + k) as usize];
 desc_dup[(ro + k) as usize] = desc_dup[(lo + k) as usize];
 }
 for &d in [&asc_inv[..], &desc_inv[..]].iter() {
-assert!(matches!(rdx_sort(d, &o_plain, 4), SortedRun::Indexed(..)));
+assert!(matches!(rdx_sort(d, &o_plain, 4, EXT_PAR_SPILL_MIN), SortedRun::Indexed(..)));
 }
-assert!(matches!(rdx_sort(&asc_dup, &o_plain, 4), SortedRun::Input));
-assert!(matches!(rdx_sort(&desc_dup, &o_plain, 4), SortedRun::Reversed(..)));
+assert!(matches!(rdx_sort(&asc_dup, &o_plain, 4, EXT_PAR_SPILL_MIN), SortedRun::Input));
+assert!(matches!(rdx_sort(&desc_dup, &o_plain, 4, EXT_PAR_SPILL_MIN), SortedRun::Reversed(..)));
 for &d in [&asc_dup[..], &desc_dup[..]].iter() {
-assert!(matches!(rdx_sort(d, &o_uniq, 4), SortedRun::Indexed(..)));
+assert!(matches!(rdx_sort(d, &o_uniq, 4, EXT_PAR_SPILL_MIN), SortedRun::Indexed(..)));
 }
-match assert_par_sort_eq(&f_in, &f_out, &asc_inv, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+match assert_par_sort_eq(&f_in, &f_out, &asc_inv, &want_big_asc) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 let mut want_dup = Bytes::with_capacity(want_big_asc.len() - 40);
 rt::push_bytes(&mut want_dup, &want_big_asc[..ro as usize]);
 rt::push_bytes(&mut want_dup, &want_big_asc[(ro + 40) as usize..]);
-match write_raw(&f_in, &asc_dup) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
-match assert_par_ok(&vec![Str::lit("--parallel=4"), Str::lit("-u"), Str::lit("-o"), f_out.clone(), f_in.clone()], &f_out, &want_dup) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+match write_raw(&f_in, &asc_dup) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+match assert_par_ok(&vec![Str::lit("--parallel=4"), Str::lit("-u"), Str::lit("-o"), f_out.clone(), f_in.clone()], &f_out, &want_dup) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 let mut span_ok = make_par_span(b'm', "z_0123456789abcdef0123456789abcdef01234\n");
 let scuts = rdx_split(&span_ok, b'\n', 4, 600_000);
 assert_eq!(scuts[0], 0);
 assert_eq!(scuts[1], 600_001);
 assert_eq!(scuts[2], 600_001);
 assert_eq!(scuts[3], 600_001);
-assert!(matches!(rdx_sort(&span_ok, &o_plain, 4), SortedRun::Input));
+assert!(matches!(rdx_sort(&span_ok, &o_plain, 4, EXT_PAR_SPILL_MIN), SortedRun::Input));
 span_ok[600_001] = b'a';
-assert!(matches!(rdx_sort(&span_ok, &o_plain, 4), SortedRun::Indexed(..)));
+assert!(matches!(rdx_sort(&span_ok, &o_plain, 4, EXT_PAR_SPILL_MIN), SortedRun::Indexed(..)));
 let mut span_rev = make_par_span(b'm', "a_0123456789abcdef0123456789abcdef01234\n");
-assert!(matches!(rdx_sort(&span_rev, &o_plain, 4), SortedRun::Reversed(..)));
+assert!(matches!(rdx_sort(&span_rev, &o_plain, 4, EXT_PAR_SPILL_MIN), SortedRun::Reversed(..)));
 span_rev[600_001] = b'z';
-assert!(matches!(rdx_sort(&span_rev, &o_plain, 4), SortedRun::Indexed(..)));
+assert!(matches!(rdx_sort(&span_rev, &o_plain, 4, EXT_PAR_SPILL_MIN), SortedRun::Indexed(..)));
 let suf6 = "_0123456789abcdef0123456789abcd";
 let want4m = make_key_rows(120_000, "r_", 6, suf6, RowOrder::Asc, LineEnd::Final);
 let mut desc4m = make_key_rows(120_000, "r_", 6, suf6, RowOrder::Desc, LineEnd::Bare);
 assert_eq!(desc4m.len() as u64, 4_799_999);
-assert_reversed_workers(&rdx_sort(&desc4m, &o_plain, 4), 4);
-match assert_par_sort_eq(&f_in, &f_out, &desc4m, &want4m) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+assert_reversed_workers(&rdx_sort(&desc4m, &o_plain, 4, EXT_PAR_SPILL_MIN), 4);
+match assert_par_sort_eq(&f_in, &f_out, &desc4m, &want4m) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 rt::push_byte(&mut desc4m, b'\n');
-match assert_par_sort_eq(&f_in, &f_out, &desc4m, &want4m) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+match assert_par_sort_eq(&f_in, &f_out, &desc4m, &want4m) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 let mut mix_in = Bytes::with_capacity(4_800_000);
 push_rep_line(b'd', 1_200_000, &mut mix_in);
 let mid_desc = make_key_rows(30_000, "c_", 5, suf5, RowOrder::Desc, LineEnd::Final);
@@ -3465,16 +3525,16 @@ rt::push_bytes(&mut mix_in, &mid_desc);
 push_rep_line(b'b', 1_200_000, &mut mix_in);
 mix_in.resize(mix_in.len() + 1_000_000, b'a');
 assert!(mix_in.len() > 4_194_304);
-assert!(matches!(rdx_sort(&mix_in, &o_plain, 4), SortedRun::Reversed(..)));
+assert!(matches!(rdx_sort(&mix_in, &o_plain, 4, EXT_PAR_SPILL_MIN), SortedRun::Reversed(..)));
 let mut mix_want = Bytes::with_capacity(4_800_000);
 push_rep_line(b'a', 1_000_000, &mut mix_want);
 push_rep_line(b'b', 1_200_000, &mut mix_want);
 let mid_asc = make_key_rows(30_000, "c_", 5, suf5, RowOrder::Asc, LineEnd::Final);
 rt::push_bytes(&mut mix_want, &mid_asc);
 push_rep_line(b'd', 1_200_000, &mut mix_want);
-match assert_par_sort_eq(&f_in, &f_out, &mix_in, &mix_want) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+match assert_par_sort_eq(&f_in, &f_out, &mix_in, &mix_want) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 rt::push_byte(&mut mix_in, b'\n');
-match assert_par_sort_eq(&f_in, &f_out, &mix_in, &mix_want) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+match assert_par_sort_eq(&f_in, &f_out, &mix_in, &mix_want) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 let mut huge_in = Bytes::with_capacity(4_400_010);
 let mut huge_want = Bytes::with_capacity(4_400_010);
 let pairs: [(u8, u8); 4] = [(b'd', b'a'), (b'c', b'b'), (b'b', b'c'), (b'a', b'd')];
@@ -3485,12 +3545,12 @@ rt::push_byte(&mut huge_in, b'\n');
 }
 push_rep_line(pairs[i as usize].1, 1_100_000, &mut huge_want);
 }
-assert!(matches!(rdx_sort(&huge_in, &o_plain, 4), SortedRun::Reversed(..)));
-match assert_par_sort_eq(&f_in, &f_out, &huge_in, &huge_want) { Ok(v) => v, Err(e) => break 'defer_274 Err(e.into()) };
+assert!(matches!(rdx_sort(&huge_in, &o_plain, 4, EXT_PAR_SPILL_MIN), SortedRun::Reversed(..)));
+match assert_par_sort_eq(&f_in, &f_out, &huge_in, &huge_want) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 Ok(())
 };
 td.close_quiet();
-end_274__
+end_281__
 }
 });
 }
@@ -3499,19 +3559,19 @@ end_274__
 fn parallel_check_reports_earliest_disorder_line_across_stripes_and_parallel_search_finds_earliest_delimiter() {
 rt::testing::check(|| {
 {
-let _layer_284 = rt::sys::SystemFs::provide();
-let _layer_285 = rt::sys::SystemEnv::provide();
-let _layer_286 = rt::sys::SystemProcess::provide();
+let _layer_291 = rt::sys::SystemFs::provide();
+let _layer_292 = rt::sys::SystemEnv::provide();
+let _layer_293 = rt::sys::SystemProcess::provide();
 
 let td = rt::TempDir::with_prefix("bsort-parchk")?;
-let end_282__ = 'defer_282: {
+let end_289__ = 'defer_289: {
 let buf = make_key_rows(27_000, "k_", 5, "_0123456789abcdef0123456789abcde", RowOrder::Asc, LineEnd::Final);
 assert_eq!(buf.len() as u64, 1_080_000);
 assert!(buf.len() as u64 / (ENG_CHECK_PAR_MIN / 2) >= 4);
 let cuts = rdx_split(&buf, b'\n', 4, 39);
 let cut_row = assert_four_cuts(&cuts);
-let f_ok = match td.join("ok") { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
-match write_raw(&f_ok, &buf) { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
+let f_ok = match td.join("ok") { Ok(v) => v, Err(e) => break 'defer_289 Err(e.into()) };
+match write_raw(&f_ok, &buf) { Ok(v) => v, Err(e) => break 'defer_289 Err(e.into()) };
 let empty_fl: [Str; 0] = [];
 let num_fl: [Str; 2] = [Str::lit("-t_"), Str::lit("-k2,2n")];
 assert_par_check_pair(&f_ok, &empty_fl, CheckExpect::Sorted, "");
@@ -3525,9 +3585,9 @@ assert!(bv[pos as usize] != b'9');
 }
 assert_eq!(bv[(cut_row * 40 + 2) as usize], b'0');
 assert_eq!(bv[(later_row * 40 + 2) as usize], b'0');
-match assert_mutated_check(&(match td.join("bad") { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) }), bv, 5000 * 40 + 6, 18_000 * 40 + 6, b'9', &num_fl, CheckExpect::Disorder, CheckExpect::Disorder, ":5002:") { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
-match assert_mutated_check(&(match td.join("bnd") { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) }), bv, (cut_row - 1) * 40 + 2, later_row * 40 + 2, b'9', &num_fl, CheckExpect::Disorder, CheckExpect::Disorder, &want_tag) { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
-match assert_mutated_check(&(match td.join("num") { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) }), bv, cut_row * 40 + 2, later_row * 40 + 2, b' ', &num_fl, CheckExpect::Disorder, CheckExpect::Sorted, &want_tag) { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
+match assert_mutated_check(&(match td.join("bad") { Ok(v) => v, Err(e) => break 'defer_289 Err(e.into()) }), bv, 5000 * 40 + 6, 18_000 * 40 + 6, b'9', &num_fl, CheckExpect::Disorder, CheckExpect::Disorder, ":5002:") { Ok(v) => v, Err(e) => break 'defer_289 Err(e.into()) };
+match assert_mutated_check(&(match td.join("bnd") { Ok(v) => v, Err(e) => break 'defer_289 Err(e.into()) }), bv, (cut_row - 1) * 40 + 2, later_row * 40 + 2, b'9', &num_fl, CheckExpect::Disorder, CheckExpect::Disorder, &want_tag) { Ok(v) => v, Err(e) => break 'defer_289 Err(e.into()) };
+match assert_mutated_check(&(match td.join("num") { Ok(v) => v, Err(e) => break 'defer_289 Err(e.into()) }), bv, cut_row * 40 + 2, later_row * 40 + 2, b' ', &num_fl, CheckExpect::Disorder, CheckExpect::Sorted, &want_tag) { Ok(v) => v, Err(e) => break 'defer_289 Err(e.into()) };
 let mut sbuf: Vec<u8> = vec![b'x'; 5_000_000];
 assert_eq!(rdx_find_byte_par(&sbuf, 0, 4), 5_000_000);
 sbuf[4_999_999] = 0;
@@ -3540,7 +3600,7 @@ assert_eq!(rdx_find_byte_par(&sbuf, 0, 4), 123);
 Ok(())
 };
 td.close_quiet();
-end_282__
+end_289__
 }
 });
 }
@@ -3697,7 +3757,7 @@ let mut doc = Bytes::with_capacity(1024);
 let mut dup = Bytes::with_capacity(128);
 let mut opts = parse_args(&Vec::new())?;
 {
-let _layer_293 = rt::tasks::deterministic();
+let _layer_300 = rt::tasks::deterministic();
 
 for _ in 0u64..48 {
 opts.global = pick_valid_flags(&mut t);
@@ -3730,7 +3790,7 @@ let mut opts = parse_args(&Vec::new())?;
 let sep_pool: [u8; 4] = [0, b':', b',', b'\t'];
 let toks: [Str; 12] = [Str::lit("a"), Str::lit("A"), Str::lit("b"), Str::lit("02"), Str::lit("2"), Str::lit("10"), Str::lit("-1"), Str::lit("abcdefgh1"), Str::lit("abcdefgh2"), Str::lit("  x"), Str::lit("JAN"), Str::new()];
 {
-let _layer_299 = rt::tasks::deterministic();
+let _layer_306 = rt::tasks::deterministic();
 
 for _ in 0u64..48 {
 let sep_ch = sep_pool[t.pick(sep_pool.len() as u64) as usize];
@@ -3815,7 +3875,7 @@ let mut dup = Bytes::with_capacity(128);
 let mut opts = parse_args(&Vec::new())?;
 let mut disorders: u64 = 0;
 {
-let _layer_301 = rt::tasks::deterministic();
+let _layer_308 = rt::tasks::deterministic();
 
 for _ in 0u64..48 {
 opts.global = pick_valid_flags(&mut t);
@@ -3890,21 +3950,21 @@ fn run(seed: u64) -> TestResult {
 let mut t = Tape::fresh(seed);
 let modes: [SortMode; 4] = [SortMode::Byte, SortMode::Numeric, SortMode::Month, SortMode::Version];
 {
-let _layer_306 = rt::tasks::deterministic();
-let _layer_307 = rt::sys::SystemFs::provide();
-let _layer_308 = rt::sys::SystemEnv::provide();
+let _layer_313 = rt::tasks::deterministic();
+let _layer_314 = rt::sys::SystemFs::provide();
+let _layer_315 = rt::sys::SystemEnv::provide();
 
 let td = rt::TempDir::with_prefix("bsort-smerge")?;
-let end_302__ = 'defer_302: {
-let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_302 Err(e.into()) };
+let end_309__ = 'defer_309: {
+let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) };
 let mut paths: Vec<Str> = Vec::with_capacity(6);
 for i in 0u64..6 {
-paths.push(match td.join(&rt::text(&[&"c", &i])) { Ok(v) => v, Err(e) => break 'defer_302 Err(e.into()) });
+paths.push(match td.join(&rt::text(&[&"c", &i])) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) });
 }
 let mut chunk = Bytes::with_capacity(512);
 let mut combined = Bytes::with_capacity(2048);
 let mut dup = Bytes::with_capacity(128);
-let mut opts = match parse_args(&vec![Str::lit("-T"), tmpdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_302 Err(e.into()) };
+let mut opts = match parse_args(&vec![Str::lit("-T"), tmpdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) };
 opts.merge = true;
 for _ in 0u64..32 {
 opts.global = KeyFlags { mode: modes[t.pick(modes.len() as u64) as usize], reverse: t.bool(), ignore_case: false, ignore_blanks_start: false, ignore_blanks_end: false, dictionary: false, ignore_nonprinting: false, has_local_opts: false };
@@ -3928,18 +3988,18 @@ sv.len() as u64 - 1
 } else {
 sv.len() as u64
 };
-match write_raw(&paths[i as usize], &sv[..write_len as usize]) { Ok(v) => v, Err(e) => break 'defer_302 Err(e.into()) };
+match write_raw(&paths[i as usize], &sv[..write_len as usize]) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) };
 opts.files.push(os_path(&paths[i as usize]));
 }
-let merged = &(match capture_ext(ExtOp::MergeFiles, &opts) { Ok(v) => v, Err(e) => break 'defer_302 Err(e.into()) }).0;
+let merged = &(match capture_ext(ExtOp::MergeFiles, &opts) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) }).0;
 let want = radix_raw(&combined, &opts);
 assert!(merged == &want);
-assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_302 Err(e.into()) }).len() as u64, 0);
+assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) }).len() as u64, 0);
 }
 Ok(())
 };
 td.close_quiet();
-end_302__
+end_309__
 }
 }
 rt::testing::check(|| (0..8).try_for_each(run));
@@ -3952,17 +4012,17 @@ let mut t = Tape::fresh(seed);
 let modes: [SortMode; 4] = [SortMode::Byte, SortMode::Numeric, SortMode::Version, SortMode::Random];
 let bufs: [u64; 3] = [256, 512, 1024];
 {
-let _layer_311 = rt::tasks::deterministic();
-let _layer_312 = rt::sys::SystemFs::provide();
-let _layer_313 = rt::sys::SystemEnv::provide();
+let _layer_318 = rt::tasks::deterministic();
+let _layer_319 = rt::sys::SystemFs::provide();
+let _layer_320 = rt::sys::SystemEnv::provide();
 
 let td = rt::TempDir::with_prefix("bsort-sspill")?;
-let end_309__ = 'defer_309: {
-let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) };
-let in_p = match td.join("in") { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) };
+let end_316__ = 'defer_316: {
+let tmpdir = match make_tmp_sub(&td, "tmp") { Ok(v) => v, Err(e) => break 'defer_316 Err(e.into()) };
+let in_p = match td.join("in") { Ok(v) => v, Err(e) => break 'defer_316 Err(e.into()) };
 let mut doc = Bytes::with_capacity(2048);
 let mut dup = Bytes::with_capacity(128);
-let mut opts = match parse_args(&vec![Str::lit("-T"), tmpdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) };
+let mut opts = match parse_args(&vec![Str::lit("-T"), tmpdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_316 Err(e.into()) };
 opts.files = vec![os_path(&in_p)];
 for _ in 0u64..32 {
 opts.global = KeyFlags { mode: modes[t.pick(modes.len() as u64) as usize], reverse: t.bool(), ignore_case: false, ignore_blanks_start: false, ignore_blanks_end: false, dictionary: false, ignore_nonprinting: false, has_local_opts: false };
@@ -3984,16 +4044,16 @@ LineEnd::Bare
 };
 doc.clear();
 push_rand_doc(opts.global.mode, types_delim(&opts), CheckAlphabet::Raw, count, end, &mut t, &mut dup, &mut doc);
-match write_raw(&in_p, &doc) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) };
-let spilled = &(match capture_ext(ExtOp::SortExternal, &opts) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) }).0;
+match write_raw(&in_p, &doc) { Ok(v) => v, Err(e) => break 'defer_316 Err(e.into()) };
+let spilled = &(match capture_ext(ExtOp::SortExternal, &opts) { Ok(v) => v, Err(e) => break 'defer_316 Err(e.into()) }).0;
 let want = radix_raw(&doc, &opts);
 assert!(spilled == &want);
-assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_309 Err(e.into()) }).len() as u64, 0);
+assert_eq!((match rt::sys::fs::list(&tmpdir) { Ok(v) => v, Err(e) => break 'defer_316 Err(e.into()) }).len() as u64, 0);
 }
 Ok(())
 };
 td.close_quiet();
-end_309__
+end_316__
 }
 }
 rt::testing::check(|| (0..8).try_for_each(run));
@@ -4154,14 +4214,14 @@ assert_ok_status(code, &err);
 fn small_files_empty_inputs_and_short_stdin_defer_tasks_width_until_the_parallel_threshold() {
 rt::testing::check(|| {
 {
-let _layer_321 = rt::tasks::deterministic();
-let _layer_322 = rt::sys::SystemFs::provide();
-let _layer_323 = rt::sys::SystemEnv::provide();
-let _layer_324 = rt::sys::SystemProcess::provide();
-let _layer_325 = WidthCounterMemory::provide();
+let _layer_328 = rt::tasks::deterministic();
+let _layer_329 = rt::sys::SystemFs::provide();
+let _layer_330 = rt::sys::SystemEnv::provide();
+let _layer_331 = rt::sys::SystemProcess::provide();
+let _layer_332 = WidthCounterMemory::provide();
 
 {
-let _layer_320 = CountWidthTasks::provide();
+let _layer_327 = CountWidthTasks::provide();
 
 let td = rt::TempDir::with_prefix("bsort-lazy-pool")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -4203,16 +4263,133 @@ assert_eq!(w6, 0);
 let (o7, w7) = run_counting_width(&Vec::new(), &edge);
 assert_eq!(o7.len() as u64, limit);
 assert!(w7 >= 1);
-// Explicit -S still queries width for per_line unless --parallel is set.
+// Explicit -S no longer depends on worker count for per_line, so small inputs stay lazy.
 let (o8, w8) = run_counting_width(&vec![Str::lit("-S"), Str::lit("64K"), small_p.clone()], "");
 assert_eq!(&*o8, "a\nb\n");
-assert!(w8 >= 1);
+assert_eq!(w8, 0);
 let (o9, w9) = run_counting_width(&vec![Str::lit("-S"), Str::lit("64K"), Str::lit("--parallel=1"), small_p], "");
 assert_eq!(&*o9, "a\nb\n");
 assert_eq!(w9, 0);
 Ok(())
 }
 }
+});
+}
+
+pub struct FixedWidthTasks {
+w: u64,
+}
+impl FixedWidthTasks {
+pub fn provide(w: u64) -> rt::service::Provided {
+let layer = std::sync::Arc::new(Self { w });
+rt::tasks::provide(layer)
+}
+}
+impl rt::tasks::Tasks for FixedWidthTasks {
+fn width(&self) -> u64 {
+self.w
+}
+}
+
+#[test]
+fn worker_caps_follow_tasks_width_default_ram_stays_capped_at_512_mib_and_regular_stdin_stays_buffered() {
+rt::testing::check(|| {
+let o_auto = parse_args(&Vec::new())?;
+let o_p1 = parse_args(&vec![Str::lit("--parallel=1")])?;
+let o_p48 = parse_args(&vec![Str::lit("--parallel=48")])?;
+let o_p99 = parse_args(&vec![Str::lit("--parallel=99")])?;
+{
+let _layer_338 = rt::tasks::deterministic();
+
+for &(tw, want_auto, want_48, want_99) in [(0u64, 1u64, 1u64, 1u64), (16, 16, 16, 16), (64, 64, 48, 64), (128, 64, 48, 64)].iter() {
+{
+let _layer_336 = FixedWidthTasks::provide(tw);
+
+assert_eq!(eng_effective_workers(&o_auto), want_auto);
+assert_eq!(eng_effective_workers(&o_p1), 1);
+assert_eq!(eng_effective_workers(&o_p48), want_48);
+assert_eq!(eng_effective_workers(&o_p99), want_99);
+}
+}
+{
+let _layer_337 = FixedWidthTasks::provide(64);
+
+assert_eq!(eng_sort_workers(&o_auto, RDX_PAR_LANE_BYTES * 3), 3);
+}
+}
+let sample = "MemTotal:       8388608 kB\nMemFree:        1024 kB\nMemAvailable:   4194304 kB\n";
+assert!(main_meminfo_bytes(sample, "MemTotal:") == Some(8_388_608 * 1024));
+assert!(main_meminfo_bytes(sample, "MemAvailable:") == Some(4_194_304 * 1024));
+assert!(matches!(main_meminfo_bytes(sample, "Missing:"), None));
+assert!(main_meminfo_bytes("MemAvailable: 0 kB\n", "MemAvailable:") == Some(0));
+assert!(matches!(main_meminfo_bytes("MemAvailable: 99999999999999999999999 kB\n", "MemAvailable:"), None));
+for &(cap, want) in [(0u64, 0u64), (EXT_PAR_SPILL_MIN, EXT_PAR_SPILL_MIN), (EXT_BASE_CHUNK, EXT_BASE_CHUNK), (1_207_959_552, 1_073_741_824), (2_415_919_104, EXT_MAX_BUF_CHUNK), (EXT_MAX_CHUNK, EXT_MAX_BUF_CHUNK)].iter() {
+assert_eq!(ext_buf_chunk_cap(cap), want);
+}
+let o_4g = parse_args(&vec![Str::lit("-S"), Str::lit("4G")])?;
+let pct_raw = cli_raw_of_words(&[Str::lit("-S"), Str::lit("50%")]);
+{
+let _layer_344 = rt::sys::MemFs::provide();
+let _layer_345 = rt::sys::env::Test::provide();
+let _layer_346 = rt::sys::SystemProcess::provide();
+let _layer_347 = FallbackDarwinHostMem::provide();
+
+assert!(matches!(darwin_host_mem::memsize(), None));
+if cfg!(target_os = "linux") {
+rt::sys::fs::create_dir("/proc")?;
+// Large host MemAvailable must not lift the automatic default past 512 MiB (no cgroup probe yet).
+// Strictly interior (unclamped) scaling: 1/2 MemAvailable, 1/4 MemTotal-only, 3/4 explicit.
+for (info, want_auto, want_4g) in [(Str::lit("MemTotal: 4194304 kB\nMemAvailable: 524288 kB\n"), 268_435_456u64, 402_653_184u64), (Str::lit("MemTotal: 1048576 kB\n"), 268_435_456u64, 805_306_368u64), (Str::lit("MemTotal: 8388608 kB\nMemAvailable: 2097152 kB\n"), EXT_BASE_CHUNK, 1_610_612_736u64)].iter() {
+rt::sys::write_text("/proc/meminfo", info)?;
+assert_eq!(main_probe_chunk_cap(&o_auto), *want_auto);
+assert_eq!(main_probe_chunk_cap(&o_4g), *want_4g);
+}
+rt::sys::fs::write("/proc/meminfo", &b"MemTotal: 67108864 kB\nMemAvailable: 16777216 kB\n".to_vec())?;
+assert_eq!(main_probe_chunk_cap(&o_auto), EXT_BASE_CHUNK);
+assert_eq!(main_probe_chunk_cap(&o_4g), EXT_MAX_CHUNK);
+// 300 KB of newlines (< 8 MiB raw, ~9.9 MB charged) stays in memory at 16 GiB, but
+// probes and spills (hitting missing -T) once MemAvailable drops to 0 kB.
+let nl = rt::text::repeat("\n", 300_000);
+rt::sys::write_text("/nl.txt", &nl)?;
+let (ok_c, _, _) = capture_words(&vec![Str::lit("-n"), Str::lit("--parallel=1"), Str::lit("-T"), Str::lit("/no-such-tmp"), Str::lit("/nl.txt")], "");
+assert_eq!(ok_c, 0);
+rt::sys::fs::write("/proc/meminfo", &b"MemTotal: 67108864 kB\nMemAvailable: 0 kB\n".to_vec())?;
+assert_eq!(main_probe_chunk_cap(&o_auto), EXT_PAR_SPILL_MIN);
+assert_eq!(main_probe_chunk_cap(&o_4g), EXT_PAR_SPILL_MIN);
+let (sp_file, _, sp_ferr) = capture_words(&vec![Str::lit("-n"), Str::lit("--parallel=1"), Str::lit("-T"), Str::lit("/no-such-tmp"), Str::lit("/nl.txt")], "");
+assert!(sp_file == MAIN_EXIT_FAULT && rt::text::contains(&sp_ferr, "cannot create temporary file"));
+let (sp_in, _, sp_ierr) = capture_words(&vec![Str::lit("-n"), Str::lit("--parallel=1"), Str::lit("-T"), Str::lit("/no-such-tmp")], &nl);
+assert!(sp_in == MAIN_EXIT_FAULT && rt::text::contains(&sp_ierr, "cannot create temporary file"));
+rt::sys::fs::write("/proc/meminfo", &b"MemTotal: 0 kB\n".to_vec())?;
+assert_eq!(main_probe_chunk_cap(&o_auto), EXT_BASE_CHUNK);
+assert_eq!(main_probe_chunk_cap(&o_4g), EXT_MAX_CHUNK);
+assert_eq!(main_physical_bytes_raw(&pct_raw), CLI_PHYS_BYTES);
+} else if cfg!(target_os = "macos") {
+assert_eq!(main_probe_chunk_cap(&o_auto), EXT_BASE_CHUNK);
+assert_eq!(main_probe_chunk_cap(&o_4g), EXT_MAX_CHUNK);
+assert_eq!(main_physical_bytes_raw(&pct_raw), CLI_PHYS_BYTES);
+{
+let _layer_341 = FixedDarwinHostMem::provide(Some(1_073_741_824));
+
+assert_eq!(main_probe_chunk_cap(&o_auto), 268_435_456);
+assert_eq!(main_probe_chunk_cap(&o_4g), 805_306_368);
+}
+{
+let _layer_342 = FixedDarwinHostMem::provide(Some(0));
+
+assert_eq!(main_probe_chunk_cap(&o_auto), EXT_BASE_CHUNK);
+assert_eq!(main_probe_chunk_cap(&o_4g), EXT_MAX_CHUNK);
+}
+{
+let _layer_343 = SystemDarwinHostMem::provide();
+
+assert!(matches!(darwin_host_mem::memsize(), Some(b) if b > 0));
+assert!(main_probe_chunk_cap(&o_auto) <= EXT_BASE_CHUNK);
+}
+}
+}
+// The regular-file stdin checks run in tests/cli.rs, outside the multithreaded test harness.
+Ok(())
 });
 }
 
@@ -4338,11 +4515,14 @@ rt::sys::fs::sync(fd, how)
 /// request replaces the previous whole-file mode for the same open file description; repeating
 /// a held mode does not stack another lock. Conversion between shared and exclusive need not be
 /// atomic: on Linux and Windows the previous lock may be released before the new mode is
-/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. On
-/// Windows, byte-range modes (`Range*`, including `RangeTestExclusive`) overlapping the
-/// reserved sentinel byte `0x7FFF_FFFF_0000_0000` fail with `IoKind.Invalid` (`EINVAL`). To
-/// test a whole-file lock without waiting, open the file again and lock that descriptor with
-/// `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone holds it.
+/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. All
+/// byte-range modes (`Range*`, including `RangeTestExclusive` and `RangeUnlock`) require
+/// `len > 0` and `start + len <= std.sys.MAX_FILE_LEN`; `len == 0` or a range past
+/// `std.sys.MAX_FILE_LEN` fails with `IoKind.Invalid` (`EINVAL`). On Windows, byte-range modes
+/// overlapping the reserved sentinel byte `0x7FFF_FFFF_0000_0000` also fail with
+/// `IoKind.Invalid` (`EINVAL`). To test a whole-file lock without waiting, open the file again
+/// and lock that descriptor with `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone
+/// holds it.
 fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
 rt::sys::fs::lock(fd, how)
 }
@@ -4533,7 +4713,7 @@ rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
 fn overlap_detection_compares_full_128_bit_fileid_and_stages_conservatively_on_missing_fileid() {
 rt::testing::check(|| {
 {
-let _layer_330 = rt::sys::MemFs::provide();
+let _layer_362 = rt::sys::MemFs::provide();
 
 let a = "/a.txt";
 let b = "/b.txt";
@@ -4543,14 +4723,14 @@ rt::sys::fs::write(b, &b"4\n3\n".to_vec())?;
 let empty_paths: Vec<OsPath> = Vec::new();
 // ReFS-style zero low word with matching non-zero inode_hi aliases (and matches stdin).
 {
-let _layer_326 = OverrideFileIdFs::provide(Str::from(a), 0, 7, 0, 7, FileKind::File);
+let _layer_358 = OverrideFileIdFs::provide(Str::from(a), 0, 7, 0, 7, FileKind::File);
 
 assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
 assert!(io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
 }
 // Same low word with distinct inode_hi does not alias.
 {
-let _layer_327 = OverrideFileIdFs::provide(Str::from(a), 42, 1, 42, 2, FileKind::File);
+let _layer_359 = OverrideFileIdFs::provide(Str::from(a), 42, 1, 42, 2, FileKind::File);
 
 assert!(!io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
 assert!(!io_output_overlaps_inputs_os(&os_path(a), &vec![os_path("/./a.txt")]));
@@ -4559,14 +4739,14 @@ assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
 // Missing FileId (0, 0) treats two existing regular files (or regular-file stdin) as
 // overlapping, while leaving missing outputs and non-file stdin (pipe/tty) non-overlapping.
 {
-let _layer_328 = OverrideFileIdFs::provide(Str::from(a), 0, 0, 0, 0, FileKind::File);
+let _layer_360 = OverrideFileIdFs::provide(Str::from(a), 0, 0, 0, 0, FileKind::File);
 
 assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
 assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path("-")]));
 assert!(!io_output_overlaps_inputs_os(&os_path(missing), &vec![os_path(b)]));
 }
 {
-let _layer_329 = OverrideFileIdFs::provide(Str::from(a), 0, 0, 0, 0, FileKind::Other);
+let _layer_361 = OverrideFileIdFs::provide(Str::from(a), 0, 0, 0, 0, FileKind::Other);
 
 assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
 Ok(())
@@ -4579,11 +4759,11 @@ pub struct FailStatFollowFs {
 fail_a: Str,
 fail_b: Str,
 err_kind: IoKind,
-stdin_kind: FileKind,
+stdin_res: Result<FileKind, IoKind>,
 }
 impl FailStatFollowFs {
-pub fn provide(fail_a: Str, fail_b: Str, err_kind: IoKind, stdin_kind: FileKind) -> rt::service::Provided {
-let layer = std::sync::Arc::new(Self { fail_a, fail_b, err_kind, stdin_kind });
+pub fn provide(fail_a: Str, fail_b: Str, err_kind: IoKind, stdin_res: Result<FileKind, IoKind>) -> rt::service::Provided {
+let layer = std::sync::Arc::new(Self { fail_a, fail_b, err_kind, stdin_res });
 rt::sys::FS.provide(layer)
 }
 }
@@ -4611,7 +4791,10 @@ rt::sys::fs::stat(path)
 }
 fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
 let _ = fd;
-Ok(Stat { kind: self.stdin_kind, len: 0, modified: Timestamp { ns: 0 }, inode: 77, inode_hi: 0, dev: 9, mode: 0, changed: Timestamp { ns: 0 }, nlink: 0 })
+match self.stdin_res {
+Ok(kind) => Ok(Stat { kind, len: 0, modified: Timestamp { ns: 0 }, inode: 77, inode_hi: 0, dev: 9, mode: 0, changed: Timestamp { ns: 0 }, nlink: 0 }),
+Err(kind) => Err(rt::sys::io(kind, "")),
+}
 }
 fn remove(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove(path)
@@ -4749,10 +4932,10 @@ rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
 }
 
 #[test]
-fn overlap_detection_fails_closed_on_non_absence_stat_follow_os_errors() {
+fn overlap_detection_fails_closed_on_non_absence_stat_follow_os_and_stat_fd_errors() {
 rt::testing::check(|| {
 {
-let _layer_337 = rt::sys::MemFs::provide();
+let _layer_370 = rt::sys::MemFs::provide();
 
 let a = "/a.txt";
 let b = "/b.txt";
@@ -4760,10 +4943,11 @@ let missing = "/new.txt";
 rt::sys::fs::write(a, &b"2\n1\n".to_vec())?;
 rt::sys::fs::write(b, &b"4\n3\n".to_vec())?;
 let empty_paths: Vec<OsPath> = Vec::new();
+let other_st = Stat { kind: FileKind::Other, len: 0, modified: Timestamp { ns: 0 }, inode: 12, inode_hi: 0, dev: 3, mode: 0, changed: Timestamp { ns: 0 }, nlink: 0 };
 // Non-absence error on output, input, or both fails closed against regular files and Unknown.
 for &kind in [IoKind::Denied, IoKind::Other(libc::EIO)].iter() {
 {
-let _layer_332 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, FileKind::File);
+let _layer_364 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, Ok(FileKind::File));
 
 assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
 assert!(io_output_overlaps_inputs_os(&os_path(b), &vec![os_path(a)]));
@@ -4773,20 +4957,33 @@ assert!(!io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(missing)]));
 assert!(!io_output_overlaps_inputs_os(&os_path(missing), &vec![os_path(a)]));
 }
 {
-let _layer_333 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, FileKind::Other);
+let _layer_365 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, Ok(FileKind::Other));
 
 assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
 }
 {
-let _layer_334 = FailStatFollowFs::provide(Str::from(a), Str::from(b), kind, FileKind::Other);
+let _layer_366 = FailStatFollowFs::provide(Str::from(a), Str::from(b), kind, Ok(FileKind::Other));
 
 assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
+}
+// A failing stat_fd(0) (collapsed to None by stdin_stat) fails closed against
+// Present(.File) and Unknown outputs, while Present(.Other) and Absent stay false.
+{
+let _layer_367 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, Err(kind));
+
+assert!(io_output_overlaps_inputs_os(&os_path(b), &empty_paths));
+assert!(io_output_overlaps_inputs_os(&os_path(b), &vec![os_path("-")]));
+assert!(io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
+assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path("-")]));
+assert!(!io_stdin_matches(&StatProbe::Present(other_st)));
+assert!(!io_output_overlaps_inputs_os(&os_path(missing), &empty_paths));
+assert!(!io_output_overlaps_inputs_os(&os_path(missing), &vec![os_path("-")]));
 }
 }
 // Confirmed absence (NotFound / NotDir) stays non-overlapping.
 for &kind in [IoKind::NotFound, IoKind::NotDir].iter() {
 {
-let _layer_336 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, FileKind::File);
+let _layer_369 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, Ok(FileKind::File));
 
 assert!(!io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
 assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
@@ -4795,4 +4992,19 @@ assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
 Ok(())
 }
 });
+}
+
+pub struct FixedDarwinHostMem {
+bytes: Option<u64>,
+}
+impl FixedDarwinHostMem {
+pub fn provide(bytes: Option<u64>) -> rt::service::Provided {
+let layer = std::sync::Arc::new(Self { bytes });
+DARWIN_HOST_MEM.provide(layer)
+}
+}
+impl DarwinHostMem for FixedDarwinHostMem {
+fn memsize(&self) -> Option<u64> {
+self.bytes
+}
 }

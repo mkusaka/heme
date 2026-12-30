@@ -292,7 +292,7 @@ return None;
 }
 }
 
-pub(crate) fn linux_probe_child_exec(path_c: CStr, argv_ptrs: &[u64], envp_ptrs: &[u64], stdin_c: CStr, cwd_c: Option<CStr>) {
+pub(crate) fn linux_probe_child_exec(path_c: CStr, argv_ptrs: &[u64], envp_ptrs: &[u64], stdin_c: CStr, cwd_c: Option<CStr>, sigdef_bits: u64, unblock_bits: u64) {
 if !cfg!(target_os = "linux") {
 return;
 }
@@ -319,14 +319,37 @@ rt::host::sys::proc_sys::_exit(PROBE_EXIT_SETUP);
 if out_fd > 2 {
 rt::sys::close_raw(out_fd);
 }
-if let Some(dir) = cwd_c && bench_wait_sys::linux_chdir(dir) != 0 {
+if let Some(dir) = cwd_c && crate::bench_wait_sys::linux_chdir(dir) != 0 {
 rt::host::sys::proc_sys::_exit(PROBE_EXIT_SETUP);
 }
-if bench_wait_sys::linux_ptrace(PTRACE_TRACEME, 0, 0, 0) < 0 {
+// Reset owning-guard SIG_IGN dispositions (such as SIGPIPE) before unblocking watcher-held
+// signals; both signal(2) and sigprocmask(2) are async-signal-safe in this single-threaded
+// post-fork child, and signal(2) avoids libc-specific struct sigaction layouts.
+let mut rem: u64 = sigdef_bits;
+let mut bit: u64 = 0;
+while rem != 0 {
+if (rem & 1) != 0 {
+let sig: i32 = (bit + 1) as i32;
+if sig != 9 && sig != 19 && sig != 32 && sig != 33 && rt::host::sys::proc_sys::signal(sig, rt::os::SIG_DFL) == u64::MAX {
+rt::host::sys::proc_sys::_exit(PROBE_EXIT_SETUP);
+}
+}
+rem = rem >> 1u64;
+bit += 1;
+}
+if unblock_bits != 0 {
+let mut unblock: SigSet = SigSet { words: [0u64; 16] };
+let mut prev: SigSet = SigSet { words: [0u64; 16] };
+unblock.words[0] = unblock_bits;
+if rt::host::sys::proc_sys::sigmask(rt::os::SIG_UNBLOCK, &mut unblock, &mut prev) != 0 {
+rt::host::sys::proc_sys::_exit(PROBE_EXIT_SETUP);
+}
+}
+if crate::bench_wait_sys::linux_ptrace(PTRACE_TRACEME, 0, 0, 0) < 0 {
 rt::host::sys::proc_sys::_exit(PROBE_EXIT_DENIED);
 }
-let _ = rt::host::sys::proc_sys::kill(bench_wait_sys::linux_getpid(), rt::os::SIGSTOP);
-let _ = bench_wait_sys::linux_execvpe(path_c, argv_ptrs, envp_ptrs);
+let _ = rt::host::sys::proc_sys::kill(crate::bench_wait_sys::linux_getpid(), rt::os::SIGSTOP);
+let _ = crate::bench_wait_sys::linux_execvpe(path_c, argv_ptrs, envp_ptrs);
 rt::host::sys::proc_sys::_exit(PROBE_EXIT_EXEC);
 }
 
@@ -353,11 +376,15 @@ return RssProbeResult::Unavailable;
 let Some(envp_ptrs) = pack_cstr_ptrs(envp) else {
 return RssProbeResult::Unavailable;
 };
-let pid: i32 = bench_wait_sys::linux_fork();
+let held: WatchedSpawn = rt::WatchedSpawn::hold();
+let sigdef_bits: u64 = held.sigdef;
+let unblock_bits: u64 = held.unblock;
+let pid: i32 = crate::bench_wait_sys::linux_fork();
 if pid == 0 {
-linux_probe_child_exec(path_c, &argv_ptrs, &envp_ptrs, stdin_c, cwd_c);
+linux_probe_child_exec(path_c, &argv_ptrs, &envp_ptrs, stdin_c, cwd_c, sigdef_bits, unblock_bits);
 rt::host::sys::proc_sys::_exit(PROBE_EXIT_EXEC);
 }
+rt::WatchedSpawn::release(held);
 pid
 };
 if root < 0 {
@@ -689,21 +716,21 @@ rt::text(&[&"failed to spawn '", &prog, &"': ", &err_msg])
 pub(crate) fn open_cloexec_pipe() -> Result<PipePair, i32> {
 let mut fds: PipePair = PipePair { read: -1, write: -1 };
 if cfg!(target_os = "linux") {
-return match 'try_19: {
-let _ = match rt::host::sys::proc_sys::pipe2(&mut fds, rt::os::O_CLOEXEC) { Ok(v) => v, Err(e) => break 'try_19 Err(e) };
+return match 'try_20: {
+let _ = match rt::host::sys::proc_sys::pipe2(&mut fds, rt::os::O_CLOEXEC) { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
 Ok(Ok(fds))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 }
-let created: Result<(), i32> = match 'try_20: {
-let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
+let created: Result<(), i32> = match 'try_21: {
+let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
 Ok(Ok(()))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 if let Err(c) = created {
 return Err(c);
 }
-let flagged: Result<(), i32> = match 'try_21: {
-match rt::sys::close_on_exec(fds.read) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
-match rt::sys::close_on_exec(fds.write) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
+let flagged: Result<(), i32> = match 'try_22: {
+match rt::sys::close_on_exec(fds.read) { Ok(v) => v, Err(e) => break 'try_22 Err(e) };
+match rt::sys::close_on_exec(fds.write) { Ok(v) => v, Err(e) => break 'try_22 Err(e) };
 Ok(Ok(()))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 if let Err(c) = flagged {
@@ -750,13 +777,72 @@ let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(act) };
 r
 }
 
+/// Initializes `attrs` with `POSIX_SPAWN_SETSIGDEF` and/or `POSIX_SPAWN_SETSIGMASK` from the
+/// `sigdef` and `unblock` masks returned by [[std.sys.WatchedSpawn.hold]]. Returns `.Ok(false)`
+/// without initializing `attrs` when both masks are zero. On failure after `attrs_init` succeeds,
+/// destroys `attrs` before returning the non-zero errno.
+pub(crate) fn unix_init_signal_attrs(attrs: &mut SpawnAttrs, sigdef: u64, unblock: u64) -> Result<bool, i32> {
+let sigdef_flag: i16 = if sigdef != 0 {
+rt::sys::SPAWN_SETSIGDEF
+} else {
+0
+};
+let mask_flag: i16 = if unblock != 0 {
+rt::sys::SPAWN_SETSIGMASK
+} else {
+0
+};
+let flags: i16 = sigdef_flag | mask_flag;
+if flags == 0 {
+return Ok(false);
+}
+let r0: i32 = rt::host::sys::proc_sys::attrs_init(attrs);
+if r0 != 0 {
+return Err(r0);
+}
+// SAFETY: attrs_init succeeded and attrs is live until attrs_destroy.
+let mut r: i32 = unsafe { rt::host::sys::proc_sys::attrs_flags(attrs, flags) };
+if r == 0 && unblock != 0 {
+let mut empty: SigSet = SigSet { words: [0u64; 16] };
+let mut mask: SigSet = SigSet { words: [0u64; 16] };
+if rt::host::sys::proc_sys::sigmask(rt::sys::SIG_BLOCK, &mut empty, &mut mask) != 0 {
+r = libc::EINVAL;
+} else {
+mask.words[0] = mask.words[0] & (!unblock);
+// SAFETY: attrs_init succeeded and mask is a live sigset_t from sigmask.
+r = unsafe { libc::posix_spawnattr_setsigmask(std::ptr::from_mut(attrs).cast(), std::ptr::from_ref(&mask).cast()) };
+}
+}
+if r == 0 && sigdef != 0 {
+let mut defaults: SigSet = SigSet { words: [0u64; 16] };
+defaults.words[0] = sigdef;
+// SAFETY: attrs is live and defaults uses the same SigSet storage as sigmask.
+r = unsafe { libc::posix_spawnattr_setsigdefault(std::ptr::from_mut(attrs).cast(), std::ptr::from_ref(&defaults).cast()) };
+}
+if r != 0 {
+// SAFETY: attrs_init succeeded; the error path destroys attrs exactly once.
+let _ = unsafe { rt::host::sys::proc_sys::attrs_destroy(attrs) };
+return Err(r);
+}
+Ok(true)
+}
+
+pub(crate) fn unix_destroy_spawn(act: &mut SpawnActions, attrs: &mut SpawnAttrs, has_attrs: bool) {
+if has_attrs {
+// SAFETY: has_attrs records successful initialization; this is the last use.
+let _ = unsafe { rt::host::sys::proc_sys::attrs_destroy(attrs) };
+}
+// SAFETY: unix_init_actions succeeded; each exit path destroys act once.
+let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(act) };
+}
+
 pub(crate) fn drain_unix_pipe(read_fd: i32, order: VerifyOrder, hash: ParityHash) -> (u64, [u8; 32], Option<i32>) {
 let mut chunk: [u8; 65536] = [0u8; 65536];
 let mut acc: ParityAccum = parity_accum_new(order, hash);
 let mut read_err: Option<i32> = None;
 loop {
-let got: Result<u64, i32> = match 'try_23: {
-Ok(Ok(match rt::sys::read_raw(read_fd, &mut chunk) { Ok(v) => v, Err(e) => break 'try_23 Err(e) }))
+let got: Result<u64, i32> = match 'try_24: {
+Ok(Ok(match rt::sys::read_raw(read_fd, &mut chunk) { Ok(v) => v, Err(e) => break 'try_24 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => if code == libc::EINTR {
 Ok(u64::MAX)
 } else {
@@ -787,8 +873,8 @@ let (total_bytes, digest) = parity_accum_finish(&mut acc);
 
 pub(crate) fn drain_unix_pipe_discard(read_fd: i32, chunk: &mut [u8]) -> Option<i32> {
 loop {
-let got: Result<u64, i32> = match 'try_25: {
-Ok(Ok(match rt::sys::read_raw(read_fd, chunk) { Ok(v) => v, Err(e) => break 'try_25 Err(e) }))
+let got: Result<u64, i32> = match 'try_26: {
+Ok(Ok(match rt::sys::read_raw(read_fd, chunk) { Ok(v) => v, Err(e) => break 'try_26 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => if code == libc::EINTR {
 Ok(u64::MAX)
 } else {
@@ -824,11 +910,14 @@ let hw = &mut *hw_scope;
 unix_run_child(exec_path, argv, envp, stdin_path, stdout_mode, cwd, timed, hw, false)
 }
 
-/// Shared Unix child runner for hooks, timed invocations, and parity capture. `SpawnActions` setup,
-/// pipe creation, and the `StdoutMode.Pipe` scratch buffer stay before `now_ns()`, and teardown
-/// stays after `now_ns()`. With `DevNull`, the timing bracket wraps `posix_spawnp` + `wait4_rusage`;
-/// with `Pipe`, it also wraps draining child stdout to EOF before `wait4_rusage`. Optional hardware
-/// counter snapshots bracket `now_ns()` outside the wall-time interval.
+/// Shared Unix child runner for hooks, timed invocations, and parity capture. `SpawnActions` and
+/// `SpawnAttrs` setup, `WatchedSpawn` lock acquisition, pipe creation, and the `StdoutMode.Pipe`
+/// scratch buffer stay before `now_ns()`, and `SpawnActions`/`SpawnAttrs` teardown stays after
+/// `now_ns()`. `WatchedSpawn` is released right after `posix_spawnp` so the process-wide signal
+/// table lock is never held across pipe draining or `wait4`. With `DevNull`, the timing bracket
+/// wraps `posix_spawnp` + `wait4_rusage`; with `Pipe`, it also wraps draining child stdout to EOF
+/// before `wait4_rusage`. Optional hardware counter snapshots bracket `now_ns()` outside the
+/// wall-time interval.
 pub(crate) fn unix_run_child(exec_path: &str, argv: &Vec<Str>, envp: &Vec<Str>, stdin_path: &str, stdout_mode: StdoutMode, cwd: &Option<Str>, timed: bool, hw: &HwCounters, measure_hw: bool) -> Result<ChildOutcome, UnixRunError> {
 let is_capture: bool = matches!(stdout_mode, StdoutMode::Capture { .. });
 let is_pipe: bool = matches!(stdout_mode, StdoutMode::Pipe);
@@ -860,6 +949,25 @@ Vec::new()
 };
 let mut pid: SpawnPid = SpawnPid { value: 0 };
 let want_hw: bool = timed && !is_capture && measure_hw;
+let held: WatchedSpawn = rt::WatchedSpawn::hold();
+let mut attrs: SpawnAttrs = SpawnAttrs { words: [0u64; 48] };
+let has_attrs: bool = match unix_init_signal_attrs(&mut attrs, held.sigdef, held.unblock) {
+Ok(initialized) => initialized,
+Err(code) => {
+rt::WatchedSpawn::release(held);
+unix_destroy_spawn(&mut act, &mut attrs, false);
+if let Some(p) = pipe_fds {
+rt::sys::close_raw(p.read);
+rt::sys::close_raw(p.write);
+}
+return Err(UnixRunError::Init(code));
+},
+};
+let attrs_opt: Option<SpawnAttrs> = if has_attrs {
+Some(attrs)
+} else {
+None
+};
 let hw_before: Option<HwExtSnap> = if want_hw {
 Some(hw.snap_extended())
 } else {
@@ -870,27 +978,22 @@ now_ns()
 } else {
 0
 };
-// SAFETY: `unix_init_actions` filled `act`, and it is destroyed only after this call.
-let spawn_rc: i32 = match unsafe { rt::host::sys::proc_sys::spawn_attrs(&mut pid, exec_path, Some(act), None, argv, envp) } { Ok(v) => v, Err(Errno { code }) => code, };
+// SAFETY: act and any supplied attrs were initialized and remain live until after spawn.
+let spawn_rc: i32 = match unsafe { rt::host::sys::proc_sys::spawn_attrs(&mut pid, exec_path, Some(act), attrs_opt, argv, envp) } { Ok(v) => v, Err(Errno { code }) => code, };
+rt::WatchedSpawn::release(held);
 let mut read_err: Option<i32> = None;
 let mut stdout_bytes: u64 = 0;
 let mut digest: [u8; 32] = [0u8; 32];
 if is_capture || is_pipe {
 if is_capture {
-{
-// SAFETY: `actions_init` filled `act`. Each way through this function destroys it once, and nothing uses it or a copy after that.
-let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut act) };
-}
+unix_destroy_spawn(&mut act, &mut attrs, has_attrs);
 }
 if let Some(p) = pipe_fds {
 rt::sys::close_raw(p.write);
 if spawn_rc != 0 {
 rt::sys::close_raw(p.read);
 if !is_capture {
-{
-// SAFETY: `actions_init` filled `act`. Each way through this function destroys it once, and nothing uses it or a copy after that.
-let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut act) };
-}
+unix_destroy_spawn(&mut act, &mut attrs, has_attrs);
 }
 return Err(UnixRunError::Spawn(spawn_rc));
 }
@@ -910,8 +1013,8 @@ rt::sys::close_raw(p.read);
 }
 }
 let wait_res: Result<ReapedUsage, i32> = if spawn_rc == 0 {
-match 'try_26: {
-Ok(Ok(match reap_unix_child(pid.value) { Ok(v) => v, Err(e) => break 'try_26 Err(e) }))
+match 'try_27: {
+Ok(Ok(match reap_unix_child(pid.value) { Ok(v) => v, Err(e) => break 'try_27 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), }
 } else {
 Err(spawn_rc)
@@ -927,10 +1030,7 @@ Some(hw.snap_extended())
 None
 };
 if !is_capture {
-{
-// SAFETY: `actions_init` filled `act`. Each way through this function destroys it once, and nothing uses it or a copy after that.
-let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut act) };
-}
+unix_destroy_spawn(&mut act, &mut attrs, has_attrs);
 }
 if spawn_rc != 0 {
 return Err(UnixRunError::Spawn(spawn_rc));

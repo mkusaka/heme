@@ -121,6 +121,25 @@ pub const F_MARKUP: u32 = 524288;
 /// terminated at `\n`) in JS/TS expression-start positions; with `F_SQ_JS_KW`, skip JSX `</` and `/>`.
 pub const F_JS_REGEX: u32 = 1048576;
 
+/// XML `<![CDATA[...]]>` raw character data sections (with `F_MARKUP`).
+pub(crate) const F_CDATA: u32 = 2097152;
+
+/// Blood `${...}` string interpolation (with `$$` escape), non-interpolating `b"`/`c"` literals,
+/// and Blood-only `r#*"` raw prefixes (no `br`/`cr`, skipping `r#` escaped-identifier tags).
+pub(crate) const F_BLOOD_STR: u32 = 4194304;
+
+/// Ruby column-zero `=begin`..`=end` embedded documentation blocks.
+pub(crate) const F_RUBY_DOC: u32 = 8388608;
+
+/// Nix `''...''` indented strings (`'''`, `''$`, `''\` escapes) and `${...}` interpolation holes.
+pub(crate) const F_NIX_STR: u32 = 16777216;
+
+/// Triple-double-quoted strings (`"""..."""`) treat `\` as a literal byte (e.g. Kotlin).
+pub(crate) const F_TRIPLE_RAW: u32 = 33554432;
+
+/// Trailing `\` before `\n` or `\r\n` splices a `//` line comment onto the next line (C/C++).
+pub(crate) const F_LINE_SPLICE: u32 = 67108864;
+
 // Literal sets shared by a family: `"` and `'` strings, C `"` strings with `'c'` chars,
 // strings whose `'...'` form has no escapes (shell, SQL, YAML), and markup attributes.
 pub(crate) const QUOTES: u32 = F_DQ | F_SQ;
@@ -159,7 +178,7 @@ pub const LANGS: [LangDef; 39] = [
         spec: LangSpec {
             line: LineStyle::Slash,
             block: BlockStyle::None,
-            flags: C_LIT | F_RAW_H,
+            flags: C_LIT | F_RAW_H | F_TRIPLE | F_BLOOD_STR,
         },
     },
     LangDef {
@@ -225,7 +244,7 @@ pub const LANGS: [LangDef; 39] = [
         spec: LangSpec {
             line: LineStyle::Slash,
             block: BlockStyle::SlashStar,
-            flags: C_LIT,
+            flags: C_LIT | F_LINE_SPLICE,
         },
     },
     LangDef {
@@ -236,7 +255,7 @@ pub const LANGS: [LangDef; 39] = [
         spec: LangSpec {
             line: LineStyle::Slash,
             block: BlockStyle::SlashStar,
-            flags: C_LIT,
+            flags: C_LIT | F_LINE_SPLICE,
         },
     },
     LangDef {
@@ -247,7 +266,7 @@ pub const LANGS: [LangDef; 39] = [
         spec: LangSpec {
             line: LineStyle::Slash,
             block: BlockStyle::SlashStar,
-            flags: C_LIT | F_CPP_RAW,
+            flags: C_LIT | F_CPP_RAW | F_LINE_SPLICE,
         },
     },
     LangDef {
@@ -324,7 +343,7 @@ pub const LANGS: [LangDef; 39] = [
         spec: LangSpec {
             line: LineStyle::Slash,
             block: BlockStyle::SlashStar,
-            flags: C_LIT | F_NEST | F_TRIPLE,
+            flags: C_LIT | F_NEST | F_TRIPLE | F_TRIPLE_RAW,
         },
     },
     LangDef {
@@ -346,7 +365,7 @@ pub const LANGS: [LangDef; 39] = [
         spec: LangSpec {
             line: LineStyle::Hash,
             block: BlockStyle::None,
-            flags: QUOTES | F_CODE_ESC,
+            flags: QUOTES | F_CODE_ESC | F_RUBY_DOC,
         },
     },
     LangDef {
@@ -401,7 +420,7 @@ pub const LANGS: [LangDef; 39] = [
         spec: LangSpec {
             line: LineStyle::None,
             block: BlockStyle::Html,
-            flags: MARKUP_LIT,
+            flags: MARKUP_LIT | F_CDATA,
         },
     },
     LangDef {
@@ -489,7 +508,7 @@ pub const LANGS: [LangDef; 39] = [
         spec: LangSpec {
             line: LineStyle::Hash,
             block: BlockStyle::None,
-            flags: SH_LIT,
+            flags: SH_LIT | F_CODE_ESC,
         },
     },
     LangDef {
@@ -544,7 +563,7 @@ pub const LANGS: [LangDef; 39] = [
         spec: LangSpec {
             line: LineStyle::Hash,
             block: BlockStyle::SlashStar,
-            flags: F_DQ | F_CODE_ESC,
+            flags: F_DQ | F_CODE_ESC | F_NIX_STR,
         },
     },
     LangDef {

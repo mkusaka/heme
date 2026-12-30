@@ -57,15 +57,18 @@ acc as i64
 Some(v)
 }
 
-/// Exact signed 64-bit integer or finite IEEE 754 `f64` for numeric `filter` `>`/`<`/`>=`/`<=`.
+/// Exact 64-bit integer (signed or unsigned) or finite IEEE 754 `f64` for numeric `filter`
+/// `>`/`<`/`>=`/`<=`.
 #[derive(Clone, Copy, Debug)]
 pub enum NumVal {
 Int(i64),
+Uint(u64),
 Float(f64),
 }
 
-/// Fast-path exact parser for `data[start..end)` as `i64`, correctly-rounded `<= 15`-digit simple
-/// decimal `f64` (single IEEE 754 divide, zero exceptions/arena), or general finite `std.num.parse_f64`.
+/// Fast-path exact parser for `data[start..end)` as `i64`/`u64`, correctly-rounded `<= 15`-digit
+/// simple decimal `f64` (single IEEE 754 divide, zero exceptions/arena), or general finite
+/// `std.num.parse_f64`.
 /// Rejects `inf`, `nan`, whitespace, and non-numeric strings (e.g. `"abc"`, dates).
 #[inline]
 pub(crate) fn parse_num_range(data: &[u8], start: u64, end: u64) -> Option<NumVal> {
@@ -158,6 +161,14 @@ if !has_digit || (!has_float_tok && end - start < 19) {
 return None;
 }
 let sv: Str = match bytes_to_str(&data[start as usize..end as usize]) { Ok(v) => v, Err(Malformed { .. }) => return None, };
+if !has_float_tok && data[start as usize] != b'-' {
+let u: Option<u64> = match 'try_5: {
+Ok(Some(match rt::num::parse_u64(&sv) { Ok(v) => v, Err(e) => break 'try_5 Err(e) }))
+} { Ok(v) => v, Err(rt::OneOf2::A(Malformed { .. })) => return None, Err(rt::OneOf2::B(Overflow {  })) => None, };
+if let Some(v) = u {
+return Some(NumVal::Uint(v));
+}
+}
 let f: f64 = match rt::num::parse_f64(&sv) { Ok(v) => v, Err(Malformed { .. }) => return None, };
 if !f.is_finite() {
 return None;
@@ -176,6 +187,7 @@ return f64::NAN;
 }
 match parse_num_range(data, start, end) {
 Some(NumVal::Int(v)) => v as f64,
+Some(NumVal::Uint(v)) => v as f64,
 Some(NumVal::Float(v)) => v,
 None => f64::NAN,
 }
@@ -264,6 +276,47 @@ if f > t {
 }
 
 #[inline]
+pub(crate) fn cmp_u64(a: u64, b: u64) -> i64 {
+if a < b {
+-1
+} else if a > b {
+1
+} else {
+0
+}
+}
+
+#[inline]
+pub(crate) fn cmp_i64_u64(i: i64, u: u64) -> i64 {
+if i < 0 {
+-1
+} else {
+cmp_u64(i as u64, u)
+}
+}
+
+/// Exact ordering between a `u64` and a finite `f64` (preserving full 64-bit integer precision).
+#[inline]
+pub(crate) fn cmp_u64_f64(u: u64, f: f64) -> i64 {
+if f < 0.0 {
+return 1;
+}
+if f >= 18446744073709551616.0 {
+return -1;
+}
+let t = f.trunc();
+let ord = cmp_u64(u, t as u64);
+if ord != 0 {
+return ord;
+}
+if f > t {
+-1
+} else {
+0
+}
+}
+
+#[inline]
 pub(crate) fn cmp_num(a: NumVal, b: NumVal) -> i64 {
 match a {
 NumVal::Int(x) => match b {
@@ -274,10 +327,17 @@ NumVal::Int(y) => if x < y {
 } else {
 0
 },
+NumVal::Uint(y) => cmp_i64_u64(x, y),
 NumVal::Float(y) => cmp_i64_f64(x, y),
+},
+NumVal::Uint(x) => match b {
+NumVal::Int(y) => 0 - cmp_i64_u64(y, x),
+NumVal::Uint(y) => cmp_u64(x, y),
+NumVal::Float(y) => cmp_u64_f64(x, y),
 },
 NumVal::Float(x) => match b {
 NumVal::Int(y) => 0 - cmp_i64_f64(y, x),
+NumVal::Uint(y) => 0 - cmp_u64_f64(y, x),
 NumVal::Float(y) => if x < y {
 -1
 } else if x > y {
@@ -382,8 +442,9 @@ field_matches_op(data, start, end, escaped, in_opts, op, val, hint, want_num, sc
 /// Numeric summaries share filter's parser: blank, missing and non-finite
 /// values don't contribute. Shifted-anchor Welford (`dx = x - anchor`) + Chan
 /// parallel merge keep `m2`/`stddev` exact near `10^15` or `2^51`, while
-/// unshifted Neumaier summation `(sum, sum_comp)` keeps `sum`/`mean` exact
-/// under both tight clustering and large mixed-sign cancellation (e.g. `[4e15, -4e15, 1]`).
+/// unshifted Neumaier summation `(sum, sum_comp) * 2^sum_scale` keeps `sum`/`mean` accurate
+/// under tight clustering, large mixed-sign cancellation (e.g. `[4e15, -4e15, 1]`), and
+/// intermediate `f64` overflow. `sum_scale` stays `0` on the normal-range fast path.
 /// The true second moment is `m2 * 2^(2 * m2_scale)`; `m2_scale` stays `0` on the
 /// normal-range fast path and shifts by exact powers of two whenever intermediate
 /// squares would overflow `f64` or underflow into subnormals/zero.
@@ -398,6 +459,7 @@ pub max: f64,
 pub mean_off: f64,
 pub m2: f64,
 pub(crate) m2_scale: i32,
+pub(crate) sum_scale: i32,
 }
 
 pub(crate) const F64_MAX: f64 = 1.7976931348623157e308;
@@ -570,24 +632,80 @@ v
 }
 
 impl Moments {
-#[inline]
-pub(crate) fn add_sum(&mut self, v: f64) {
+/// Accumulate `v * 2^v_scale` into `(a.sum + a.sum_comp) * 2^a.sum_scale` with Neumaier
+/// compensation, shifting `sum_scale` up by exact powers of two on finite `f64` overflow.
+#[cold]
+pub(crate) fn add_sum_scaled(&mut self, v: f64, v_scale: i32) {
+if !self.sum.is_finite() || !v.is_finite() {
 let t = self.sum + v;
-if !t.is_finite() {
 self.sum = t;
 self.sum_comp = if t.is_nan() {
 t
 } else {
 0.0
 };
+self.sum_scale = 0;
 return;
 }
+if v == 0.0 {
+return;
+}
+let mut vs = if v_scale > self.sum_scale {
+let shift = self.sum_scale - v_scale;
+self.sum = scale_pow2(self.sum, shift);
+self.sum_comp = scale_pow2(self.sum_comp, shift);
+self.sum_scale = v_scale;
+v
+} else {
+scale_pow2(v, v_scale - self.sum_scale)
+};
+let mut t = self.sum + vs;
+if !t.is_finite() {
+// Both operands are finite, so halving once guarantees a finite sum.
+self.sum = self.sum * 0.5;
+self.sum_comp = self.sum_comp * 0.5;
+self.sum_scale += 1;
+vs = vs * 0.5;
+t = self.sum + vs;
+}
+let err = if self.sum.abs() >= vs.abs() {
+(self.sum - t) + vs
+} else {
+(vs - t) + self.sum
+};
+let next_comp = self.sum_comp + err;
+if !next_comp.is_finite() {
+self.sum = t * 0.5;
+self.sum_comp = self.sum_comp * 0.5 + err * 0.5;
+self.sum_scale += 1;
+return;
+}
+self.sum_comp = next_comp;
+self.sum = t;
+if self.sum == -self.sum_comp {
+self.sum = 0.0;
+self.sum_comp = 0.0;
+self.sum_scale = 0;
+}
+}
+}
+
+impl Moments {
+#[inline]
+pub(crate) fn add_sum(&mut self, v: f64) {
+if self.sum_scale == 0 {
+let t = self.sum + v;
+if t.is_finite() {
 if self.sum.abs() >= v.abs() {
 self.sum_comp += (self.sum - t) + v;
 } else {
 self.sum_comp += (v - t) + self.sum;
 }
 self.sum = t;
+return;
+}
+}
+self.add_sum_scaled(v, 0);
 }
 }
 
@@ -598,10 +716,10 @@ if self.n == 0 {
 return 0.0;
 }
 let s = self.sum + self.sum_comp;
-if s.is_finite() {
+if self.sum_scale == 0 {
 s
 } else {
-self.mean_val() * self.n as f64
+scale_pow2(s, self.sum_scale)
 }
 }
 }
@@ -613,16 +731,36 @@ if self.n == 0 {
 return 0.0;
 }
 let n_f = self.n as f64;
-let m = self.sum / n_f + self.sum_comp / n_f;
-if m.is_finite() {
+// Renormalize before scaling/dividing so nearly cancelling terms keep low bits;
+// order by magnitude (FastTwoSum) so the subtraction cannot overflow near F64_MAX.
+let t = self.sum + self.sum_comp;
+let (s, c) = if t.is_finite() {
+let err = if self.sum.abs() >= self.sum_comp.abs() {
+(self.sum - t) + self.sum_comp
+} else {
+(self.sum_comp - t) + self.sum
+};
+(t, err)
+} else {
+(self.sum, self.sum_comp)
+};
+if self.sum_scale != 0 {
+let hi = scale_pow2(s, self.sum_scale);
+let lo = scale_pow2(c, self.sum_scale);
+if hi.is_finite() && lo.is_finite() {
+return hi / n_f + lo / n_f;
+}
+}
+let m = s / n_f + c / n_f;
+let scaled = if self.sum_scale == 0 {
 m
 } else {
-let shifted = self.anchor + self.mean_off;
-if shifted.is_finite() {
-shifted
+scale_pow2(m, self.sum_scale)
+};
+if !scaled.is_finite() && self.sum.is_finite() && self.sum_comp.is_finite() {
+clamp_finite_f64(scaled)
 } else {
-clamp_finite_f64((self.anchor * 0.5 + self.mean_off * 0.5) * 2.0)
-}
+scaled
 }
 }
 }
@@ -656,6 +794,7 @@ self.max = x;
 self.mean_off = 0.0;
 self.m2 = 0.0;
 self.m2_scale = 0;
+self.sum_scale = 0;
 return;
 }
 if x < self.min {
@@ -1114,8 +1253,13 @@ self.mean_off = clamp_finite_f64(clamp_half_f64(ha + hdelta * weight) * 2.0);
 self.add_m2(b.m2, b.m2_scale);
 self.add_m2_scaled(hdelta, 1, n_a * weight);
 }
+if self.sum_scale == 0 && b.sum_scale == 0 {
 self.add_sum(b.sum);
 self.add_sum(b.sum_comp);
+} else {
+self.add_sum_scaled(b.sum, b.sum_scale);
+self.add_sum_scaled(b.sum_comp, b.sum_scale);
+}
 self.n = n;
 if b.min < self.min {
 self.min = b.min;

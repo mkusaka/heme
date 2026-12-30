@@ -174,7 +174,7 @@ if is_broken_sym {
 // leaving it in a `FileBatch` would print the broken target and exit 0 instead of
 // diagnosing it (`rg -L --files` reports it and exits 2). It never enters a batch, so
 // the file-open path cannot report it a second time.
-let eshown: Bytes = format_shown_leaf(&run.shown_prefix, rel, leaf, true);
+let eshown: Bytes = format_shown_leaf(&run.shown_prefix, rel, leaf, true, rt::path::host_flavor());
 walk_errors.push(fmt_errno_msg(&eshown, broken_symlink_errno(sd.dir, names, off, len)));
 continue;
 }
@@ -193,7 +193,7 @@ cur_zip = false;
 order_pos += 1;
 }
 let lf = &names[off as usize..(off + len) as usize];
-let (crel, ccstr) = (join_rel_bytes(rel, lf), heme_walk::join_path_cstr(sd.path_cstr, lf));
+let (crel, ccstr) = (join_rel_bytes(rel, lf, rt::path::host_flavor()), heme_walk::join_path_cstr(sd.path_cstr, lf));
 subdirs.push(PendingChildDir { rel: crel, path_cstr: ccstr, rel_off: sd.rel_off, order_pos });
 order_pos += 1;
 } else {
@@ -289,9 +289,13 @@ return Ok(Some(finish_stream_binary(shown, opts, engine, PathOrigin::Walked, nul
 Ok(None)
 }
 
-pub(crate) fn read_stream_step(fd: Fd, buf: &mut Bytes, step: u64) -> Result<u64, Errno> {
+pub(crate) fn read_stream_step(fd: Fd, buf: &mut Bytes, step: u64, align_pos: Option<u64>) -> Result<u64, Errno> {
 if step > READ_BLOCK {
+if let Some(pos) = align_pos {
+read_chunk_aligned(fd, buf, pos, step)
+} else {
 rt::bytes::bytes_::read_from_fd(buf, fd, step)
+}
 } else {
 read_append(fd, buf, step, step)
 }
@@ -327,6 +331,7 @@ READ_BLOCK
 } else {
 CHUNK
 };
+let align_nul: bool = chunk_aligns_nul(run.opts, PathOrigin::Walked, run.opts.text, read_step, size);
 if (w.scratch.capacity() as u64) < read_step {
 { let spare__ = read_step - w.scratch.len() as u64; bytes_reserve(&mut w.scratch, spare__) };
 }
@@ -349,13 +354,18 @@ st.done = true;
 if st.done {
 break;
 }
-let cut: u64 = last_line_end(&w.scratch, from);
+let scan_len: u64 = if align_nul {
+aligned_read_block_len(st.base, w.scratch.len() as u64)
+} else {
+w.scratch.len() as u64
+};
+let cut: u64 = last_line_end(&(&w.scratch)[..scan_len as usize], from);
 if cut > 0 {
 stream_part(shown, run.opts, run.engine, &mut st, out, &mut w.ctx, &paint, shape, &(&w.scratch)[..cut as usize])?;
 w.scratch.drain(..cut as usize);
 flush_sorted_stream_out(run, pool, tok, cfg, dir_id, batch_idx, st.matched_lines > 0, printed_before, w, out, prog);
 }
-from = w.scratch.len() as u64;
+from = scan_len - cut;
 if st.done {
 break;
 }
@@ -363,7 +373,12 @@ if tok.is_cancelled() {
 return Ok(no_hit());
 }
 let prev: u64 = w.scratch.len() as u64;
-let got: u64 = read_stream_step(fd, &mut w.scratch, read_step).map_err(rt::OneOf2::A)?;
+let align_pos: Option<u64> = if align_nul {
+Some(st.base + prev)
+} else {
+None
+};
+let got: u64 = read_stream_step(fd, &mut w.scratch, read_step, align_pos).map_err(rt::OneOf2::A)?;
 if got == 0 {
 if !w.scratch.is_empty() {
 stream_part(shown, run.opts, run.engine, &mut st, out, &mut w.ctx, &paint, shape, &w.scratch)?;
@@ -531,8 +546,9 @@ Load::Binary { at, stream, peek_len } => {
 // no complete line sits inside `BOM_PEEK`, reuse `scratch` for prefix / `--binary`
 // checks, and jump straight into 64 KiB streaming when `can_stream` holds.
 let can_stream: bool = stream || at >= READ_BLOCK;
+let peek_prefix: bool = !can_stream && has_binary_peek_prefix(opts, at, peek_len, scratch);
 if !opts.binary && !can_stream {
-if !reports_walked_binary_prefix(opts, at, peek_len) || line_begin(scratch, peek_len) == 0 {
+if !peek_prefix {
 return WalkFileStep::Done(Ok(no_hit()));
 }
 let shown = &*shown_buf;
@@ -543,7 +559,7 @@ Ok(Ok(match search_walked_binary_prefix_fd(shown, opts, engine, fcfg.color, fcfg
 } { Ok(v) => v, Err(rt::OneOf2::A(Errno { code })) => Err(code), Err(rt::OneOf2::B(NotFound {  })) => Err(libc::EINVAL), };
 return WalkFileStep::Done(res);
 }
-if opts.binary && (!can_stream || (binary_scans_full(opts) && !(at >= READ_BLOCK && late_nul_named(opts, PathOrigin::Walked)))) {
+if opts.binary && (!(can_stream || peek_prefix) || (binary_scans_full(opts) && !(at >= READ_BLOCK && late_nul_named(opts, PathOrigin::Walked)))) {
 let shown = &*shown_buf;
 let res: Result<FileHit, i32> = match 'try_12: {
 let fd2: Fd = match dir.open_file_at_in(names, off, len) { Ok(v) => v, Err(e) => break 'try_12 Err(rt::OneOf2::A(e)) };
@@ -585,6 +601,7 @@ READ_BLOCK
 } else {
 CHUNK
 };
+let align_nul: bool = chunk_aligns_nul(opts, PathOrigin::Walked, opts.text, step, size);
 if (scratch.capacity() as u64) < step {
 { let spare__ = step - scratch.len() as u64; bytes_reserve(scratch, spare__) };
 }
@@ -613,12 +630,17 @@ st.done = true;
 if st.done {
 break;
 }
-let cut: u64 = last_line_end(scratch, from);
+let scan_len: u64 = if align_nul {
+aligned_read_block_len(st.base, scratch.len() as u64)
+} else {
+scratch.len() as u64
+};
+let cut: u64 = last_line_end(&scratch[..scan_len as usize], from);
 if cut > 0 {
 stream_part(shown, opts, engine, &mut st, out, ctx, &paint, shape, &scratch[..cut as usize])?;
 scratch.drain(..cut as usize);
 }
-from = scratch.len() as u64;
+from = scan_len - cut;
 if st.done {
 break;
 }
@@ -626,7 +648,12 @@ if tok.is_cancelled() {
 return Ok(no_hit());
 }
 let prev: u64 = scratch.len() as u64;
-let got: u64 = read_stream_step(hfd, scratch, step).map_err(rt::OneOf2::A)?;
+let align_pos: Option<u64> = if align_nul {
+Some(st.base + prev)
+} else {
+None
+};
+let got: u64 = read_stream_step(hfd, scratch, step, align_pos).map_err(rt::OneOf2::A)?;
 if got == 0 {
 if !scratch.is_empty() {
 stream_part(shown, opts, engine, &mut st, out, ctx, &paint, shape, scratch)?;
@@ -759,7 +786,7 @@ match res {
 Err(code) => {
 had_error = true;
 if !run.opts.no_messages {
-let ep: Bytes = format_shown_leaf(&run.shown_prefix, dir_rel, &(&fb.names)[off as usize..(off + len) as usize], true);
+let ep: Bytes = format_shown_leaf(&run.shown_prefix, dir_rel, &(&fb.names)[off as usize..(off + len) as usize], true, rt::path::host_flavor());
 errs.push(fmt_errno_msg(&ep, code));
 }
 },
@@ -838,7 +865,7 @@ pub(crate) depth: u32,
 pub(crate) rel: Bytes,
 pub(crate) path_cstr: Bytes,
 pub(crate) ig: heme_walk::DirIgnore,
-pub(crate) ancestors: Vec<DevIno>,
+pub(crate) ancestors: Vec<FileId>,
 pub(crate) walk_errors: Vec<Str>,
 pub(crate) subdirs: Vec<PendingChildDir>,
 pub(crate) batches: Vec<FileBatch>,
@@ -848,7 +875,7 @@ pub(crate) inline_b0: Option<BatchResult>,
 pub(crate) fn process_sorted_dir(dt: DirTask, init_out: Bytes, root_dir: &DirFd, root_path: &[u8], run: &SortedRun<'_>, rules: SortedRules<'_>, pool: &SortedPool, tok: &CancelToken, w: &mut SortedWorker) {
 let DirTask { dir_id, depth: dt_depth, rel, path_cstr, rel_off, dig_id: dt_dig, ancestors: dt_anc_in, inline_ok, .. } = dt;
 let cfg: WalkRunCfg = pool.cfg;
-let mut dt_anc: Vec<DevIno> = dt_anc_in;
+let mut dt_anc: Vec<FileId> = dt_anc_in;
 if tok.is_cancelled() {
 release_sorted_dig(&pool.mutex, dt_dig);
 let lease: FlushLease = rt::sure(pool.mutex.with(|st: &mut WalkState| -> Result<_, std::convert::Infallible> {
@@ -860,14 +887,14 @@ Ok(claim_flush_and_wakes(st, run.opts, cfg))
 run_flush_lease(lease, &pool.mutex, &pool.wake, &pool.captured, tok, run.opts, cfg);
 return;
 }
-let disp_dir: Str = join_root_rel(root_path, &rel);
+let disp_dir: Bytes = join_rel_bytes(root_path, &rel, rt::path::host_flavor());
 let mut ig: heme_walk::DirIgnore = take_dig(&pool.mutex, dt_dig);
 let opened: Result<DirFd, i32> = match 'try_21: {
 Ok(Ok(match heme_walk::open_dir_under_opt(root_dir, &path_cstr, rel_off, run.opts.follow) { Ok(v) => v, Err(e) => break 'try_21 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 let sub_dir: DirFd = match opened {
 Err(code) => {
-publish_failed_dir(&pool.mutex, &pool.wake, &pool.captured, tok, run.opts, cfg, dir_id, &fmt_errno_msg(disp_dir.as_bytes(), code));
+publish_failed_dir(&pool.mutex, &pool.wake, &pool.captured, tok, run.opts, cfg, dir_id, &fmt_errno_msg(&disp_dir, code));
 return;
 },
 Ok(d) => d,
@@ -875,12 +902,12 @@ Ok(d) => d,
 let mut sub_dir_scope = Scoped::new(sub_dir, rt::DirFd::close_quiet);
 let sub_dir = &mut *sub_dir_scope;
 if run.opts.follow {
-if let Some(cid) = dir_dev_ino(sub_dir) {
-if ancestors_contain(&dt_anc, cid) {
-publish_failed_dir(&pool.mutex, &pool.wake, &pool.captured, tok, run.opts, cfg, dir_id, &fmt_loop_msg(disp_dir.as_bytes()));
+match follow_dir_check(&dt_anc, sub_dir) {
+Ok(cid) => dt_anc.push(cid),
+Err(reason) => {
+publish_failed_dir(&pool.mutex, &pool.wake, &pool.captured, tok, run.opts, cfg, dir_id, &fmt_follow_refusal(reason, &disp_dir));
 return;
-}
-dt_anc.push(cid);
+},
 }
 }
 let dots_res: Result<heme_walk::DirMeta, i32> = match 'try_22: {
@@ -888,14 +915,14 @@ Ok(Ok(match bgrep_list_dir_raw(sub_dir, run.opts, ListCfg { has_excludes: !rules
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 let dots: heme_walk::DirMeta = match dots_res {
 Err(code) => {
-publish_failed_dir(&pool.mutex, &pool.wake, &pool.captured, tok, run.opts, cfg, dir_id, &fmt_errno_msg(disp_dir.as_bytes(), code));
+publish_failed_dir(&pool.mutex, &pool.wake, &pool.captured, tok, run.opts, cfg, dir_id, &fmt_errno_msg(&disp_dir, code));
 return;
 },
 Ok(d) => d,
 };
 let mut walk_errors: Vec<Str> = Vec::new();
 if !run.opts.no_ignore {
-let _ = ig.extend_in_dir_options(sub_dir, disp_dir.as_bytes(), &rel, dots, gitignore_policy(run.opts), ignore_opts(run.opts), &mut walk_errors);
+let _ = ig.extend_in_dir_options(sub_dir, &disp_dir, &rel, dots, gitignore_policy(run.opts), ignore_opts(run.opts), &mut walk_errors);
 resolve_walk_errors(&mut walk_errors);
 }
 let split = SortedDir { dir: sub_dir, path_cstr: &path_cstr, rel_off, depth: dt_depth };
@@ -941,7 +968,7 @@ let SortedBatchJob { dir_id, batch_idx, start_i, total_n, reserved, names, spans
 let mut errs: Vec<Str> = Vec::new();
 if !run.opts.no_messages && start_i < total_n {
 let sp0: heme_walk::RawDirItem = spans[start_i as usize];
-let sh0: Bytes = format_shown_leaf(&run.shown_prefix, dir_rel, &(&names)[sp0.off as u64 as usize..(sp0.off + sp0.len) as u64 as usize], true);
+let sh0: Bytes = format_shown_leaf(&run.shown_prefix, dir_rel, &(&names)[sp0.off as u64 as usize..(sp0.off + sp0.len) as u64 as usize], true, rt::path::host_flavor());
 errs.push(fmt_errno_msg(&sh0, code));
 }
 let eb: BatchResult = BatchResult { out, errs, totals: Totals { searches: 0, matched_files: 0, bytes: 0, lines: 0, matches: 0, bytes_printed: 0, elapsed_ns: 0 }, matched: false, had_error: true, starts_with_sep: false, set_printed_any: false };
@@ -1117,7 +1144,7 @@ break;
 }
 had_error = true;
 if !run.opts.no_messages {
-let ep: Bytes = format_shown_leaf(&run.shown_prefix, dir_rel, &(&names)[off as usize..(off + len) as usize], true);
+let ep: Bytes = format_shown_leaf(&run.shown_prefix, dir_rel, &(&names)[off as usize..(off + len) as usize], true, rt::path::host_flavor());
 errs.push(fmt_errno_msg(&ep, code));
 }
 },

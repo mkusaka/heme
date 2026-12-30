@@ -807,14 +807,18 @@ pub(crate) fn run_cfg(cfg: Cli, stack_bytes: u64) -> Result<u8, Fault> {
             kind: FaultKind::Runtime,
             msg,
             path,
-        }) => report_runtime(
-            &mut ctx,
-            &Fault {
-                kind: FaultKind::Runtime,
-                msg,
-                path,
-            },
-        )?,
+        }) => {
+            // No further input follows this outer catch, so `last_failed` exits 5 below.
+            report_runtime(
+                &mut ctx,
+                &Fault {
+                    kind: FaultKind::Runtime,
+                    msg,
+                    path,
+                },
+                OutputStatus::Empty,
+            )?;
+        }
         Err(err) => {
             if !matches!(err.kind, FaultKind::Output) {
                 flush(&mut ctx)?;

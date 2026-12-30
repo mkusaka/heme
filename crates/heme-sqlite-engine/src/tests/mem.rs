@@ -510,6 +510,7 @@ fn skip_proj_skips_placeholder_outrow_allocation_in_emit_emit_join_row_and_union
             values: &[],
             aggs: &[],
             sql: SqlState {
+                rng: 0,
                 changes: 0,
                 total_changes: 0,
                 last_insert_rowid: 0,
@@ -576,6 +577,7 @@ fn skip_proj_skips_placeholder_outrow_allocation_in_emit_emit_join_row_and_union
             key_peak: 0,
             steps: 0,
             sql: SqlState {
+                rng: 0,
                 changes: 0,
                 total_changes: 0,
                 last_insert_rowid: 0,

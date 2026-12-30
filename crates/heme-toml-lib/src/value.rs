@@ -301,7 +301,8 @@ impl Value {
 }
 
 impl Value {
-    /// Return the exact source spelling alongside its RFC 3339 shape.
+    /// Return the exact source spelling alongside its RFC 3339 shape, except that TOML 1.1
+    /// omitted seconds are normalized to `:00`.
     pub fn get_datetime(&self, key: &str) -> Option<(Str, DateKind)> {
         let Value::Table(entries) = self else {
             return None;

@@ -1,6 +1,8 @@
 //! `apps/bsqlite/main.blood`.
 use crate::*;
 
+pub(crate) const VERSION_TRIPLE: &str = env!("CARGO_PKG_VERSION");
+
 pub(crate) const VERSION: &str = concat!("hsqlite ", env!("CARGO_PKG_VERSION"));
 
 /// Run a SQL script against a SQLite database or :memory:.

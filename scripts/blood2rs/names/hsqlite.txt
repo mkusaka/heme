@@ -3,27 +3,32 @@ layer std.sys.Clock.Fixed
 layer std.sys.Clock.Test
 layer std.sys.Env.Test
 layer std.sys.MemFs
+layer std.sys.Random.Fixed
 layer std.sys.SimFs
 layer std.sys.Stdio.BrokenPipe
 layer std.sys.Stdio.Capture
 layer std.sys.Stdio.Full
 layer std.sys.Stdio.Null
+layer std.sys.SystemEnv
 layer std.sys.SystemFs
 std.bytes.find_byte
 std.os.args_bytes
 std.os.from_raw
 std.os.into_raw
+std.path.host_flavor
+std.path.join_in
 std.sim.Disk.faults
 std.sys.Clock.Test.advance
 std.sys.Clock.Test.reading
 std.sys.Clock.Test.set_step
 std.sys.Env.Test.push_arg_bytes
+std.sys.Env.Test.set
 std.sys.Fs.exists
 std.sys.Fs.list
 std.sys.Fs.make_dir_all
 std.sys.Fs.open
 std.sys.Fs.read
-std.sys.Fs.write
+std.sys.Fs.remove_tree
 std.sys.Process.ignore_sigpipe
 std.sys.Stdio.Capture.clear_stderr
 std.sys.Stdio.Capture.clear_stdout
@@ -39,8 +44,8 @@ std.sys.Stdio.write_out_or_broken_pipe
 std.sys.close_quiet
 std.sys.temp_dir
 std.test.TempDir.close_quiet
+std.test.TempDir.new_in
 std.test.TempDir.path
-std.test.TempDir.with_prefix
 std.time.seconds
 type ArgOptions
 type ArgRole
@@ -55,8 +60,10 @@ type Matches
 type OpenHow
 type Option
 type ParseError
+type PathFlavor
 type SimFsFaults
 type Spec
+type TempDir
 type Usage
 type UsageKind
 type Vec

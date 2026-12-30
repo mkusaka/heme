@@ -385,7 +385,7 @@ pub(crate) fn materialize_dict_seq_tables(
             return Err(Error::Corrupt);
         }
         if (rows.len() as u64) < SEQ_TABLES_LEN {
-            grow_seq_tables(rows);
+            ensure_seq_tables(rows);
         }
         if (rows.len() as u64) < SEQ_TABLES_LEN {
             return Err(Error::Corrupt);

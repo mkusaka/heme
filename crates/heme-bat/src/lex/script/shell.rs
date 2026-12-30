@@ -143,11 +143,7 @@ return hit.wrapping_add(1);
 }
 if b == b'\\' {
 emit_span(spans, hit, TokenKind::StringLit, emit);
-i = if hit.wrapping_add(1) < n {
-hit.wrapping_add(2)
-} else {
-n
-};
+i = utf8_scalar_end(line, hit.wrapping_add(1));
 emit_span(spans, i, TokenKind::Escape, emit);
 } else {
 if hit.wrapping_add(1) < n && line[hit.wrapping_add(1) as usize] == b'(' {
@@ -319,11 +315,7 @@ cmd = false;
 continue;
 }
 if b == b'\\' {
-i = if i + 1 < n {
-i + 2
-} else {
-n
-};
+i = utf8_scalar_end(line, i + 1);
 emit_span(spans, i, TokenKind::Escape, emit);
 continue;
 }

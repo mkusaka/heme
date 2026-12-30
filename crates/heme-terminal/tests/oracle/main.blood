@@ -32,8 +32,8 @@ priv fn hexout(mut out: std.bytes.Bytes, b: [u8]) {
 priv fn method(n: u64) -> ui.tokens.WidthMethod {
     if n == 0u64 { ui.tokens.WidthMethod.Wcwidth } else if n == 1u64 { ui.tokens.WidthMethod.Unicode } else if n == 2u64 { ui.tokens.WidthMethod.NoZwj } else { ui.tokens.WidthMethod.UnicodeWide }
 }
-priv fn depth(n: u64) -> terminal.ColorDepth {
-    if n == 0u64 { terminal.ColorDepth.Mono } else if n == 1u64 { terminal.ColorDepth.C16 } else if n == 2u64 { terminal.ColorDepth.C256 } else { terminal.ColorDepth.Truecolor }
+priv fn depth(n: u64) -> std.sys.ColorDepth {
+    if n == 0u64 { std.sys.ColorDepth.Mono } else if n == 1u64 { std.sys.ColorDepth.C16 } else if n == 2u64 { std.sys.ColorDepth.C256 } else { std.sys.ColorDepth.Truecolor }
 }
 priv fn opt(o: Option<u32>) -> str { match o { .Some(v) => "$v", .None => "-" } }
 priv fn show(ev: terminal.Event) -> str {

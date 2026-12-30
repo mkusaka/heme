@@ -542,6 +542,20 @@ Escaped,
 Literal,
 }
 
+/// Byte offset immediately after the UTF-8 scalar starting at `at` (or `at + 1` for an invalid
+/// byte, clamped to `line.len()`), so single-character lexer steps do not split a scalar.
+#[inline]
+pub(crate) fn utf8_scalar_end(line: &[u8], at: u64) -> u64 {
+let n = line.len() as u64;
+if at >= n {
+return n;
+}
+if line[at as usize] < 0x80 {
+return at + 1;
+}
+at + render_decode_utf8(line, at).1
+}
+
 /// Return the end and whether we saw an escape. JSON and YAML can then color a key or
 /// an escape-free value in one span. Markup declarations treat backslashes literally.
 pub fn scan_quoted(line: &[u8], at: u64, q: u8, spans: &mut Vec<TokenSpan>, emit: bool, style: QuoteStyle) -> (u64, bool) {
@@ -585,11 +599,7 @@ return (hit.wrapping_add(1), escaped);
 }
 escaped = true;
 emit_span(spans, hit, TokenKind::StringLit, emit);
-i = if hit.wrapping_add(1) < n {
-hit.wrapping_add(2)
-} else {
-n
-};
+i = utf8_scalar_end(line, hit.wrapping_add(1));
 emit_span(spans, i, TokenKind::Escape, emit);
 }
 emit_span(spans, n, TokenKind::StringLit, emit);

@@ -11,6 +11,8 @@ use crate::tests_merge3::*;
 use crate::tests_merge3_slide::*;
 #[allow(unused_imports)]
 use crate::tests_patch::*;
+#[allow(unused_imports)]
+use crate::tests_patch_crlf::*;
 use crate::*;
 
 pub(crate) fn verify_script(a: &[u8], b: &[u8], edits: &[Edit]) -> bool {

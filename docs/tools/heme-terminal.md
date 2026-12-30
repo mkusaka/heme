@@ -8,7 +8,7 @@ The guard that restores the terminal however the process ends (`std/rt/term_exit
 
 ## Hand edits
 
-Only tests, apart from the head of `src/lib.rs`:
+`src/lib.rs` re-exports the runtime's `ColorDepth` for the terminal, TUI and process monitor.
 
 | Place | Edit | Reason |
 | --- | --- | --- |
@@ -20,25 +20,25 @@ Only tests, apart from the head of `src/lib.rs`:
 | Upstream | Rust | Tests |
 | --- | --- | --- |
 | `bulk_tests.blood` | `tests/bulk.rs` | 5 |
-| `caps_encoder_tests.blood` | `tests/caps_encoder.rs` | 18 |
+| `caps_encoder_tests.blood` | `tests/caps_encoder.rs` | 19 |
 | `clip_tests.blood` | `tests/clip.rs` | 1 |
-| `decode_tests.blood` | `tests/decode.rs` | 4 |
-| `diff_tests.blood` | `tests/diff.rs` | 24 |
-| `encode_tests.blood` | `tests/encode.rs` | 28 |
+| `decode_tests.blood` | `tests/decode.rs` | 18 |
+| `diff_tests.blood` | `tests/diff.rs` | 25 |
+| `encode_tests.blood` | `tests/encode.rs` | 29 |
 | `exit_ir_audit_tests.blood` | `tests/exit_ir_audit.rs` | 4, 1 ignored |
 | `exit_signal_r7_tests.blood` | `tests/exit_signal_r7.rs` | 4 |
-| `grid_draw_tests.blood` | `tests/grid_draw.rs` | 13 |
-| `grid_tests.blood` | `tests/grid.rs` | 16 |
+| `grid_draw_tests.blood` | `tests/grid_draw.rs` | 16 |
+| `grid_tests.blood` | `tests/grid.rs` | 17 |
 | `ground_tests.blood` | `tests/ground.rs` | 9 |
 | `host_modes_tests.blood` | `tests/host_modes.rs` | 13 |
-| `host_tests.blood` | `tests/host.rs` | 17 |
+| `host_tests.blood` | `tests/host.rs` | 20 |
 | `inline_tests.blood` | `tests/inline.rs` | 7 |
-| `input_tests.blood` | `tests/input.rs` | 41 |
+| `input_tests.blood` | `tests/input.rs` | 44 |
 | `opentui_conformance_tests.blood` | `tests/opentui_conformance.rs` | 17 |
-| `palette_tests.blood` | `tests/palette.rs` | 16 |
+| `palette_tests.blood` | `tests/palette.rs` | 17 |
 | `r11_tests.blood` | `tests/r11.rs` | 21 |
 | `r12_tests.blood` | `tests/r12.rs` | 7 |
-| `r7_tests.blood` | `tests/r7.rs` | 22 |
+| `r7_tests.blood` | `tests/r7.rs` | 24 |
 | `resize_reuse_tests.blood` | `tests/resize_reuse.rs` | 7 |
 | `sanitize_tests.blood` | `tests/sanitize.rs` | 11 |
 | `screen_r7_tests.blood` | `tests/screen_r7.rs` | 5 |
@@ -50,11 +50,11 @@ Only tests, apart from the head of `src/lib.rs`:
 | `wake_tests.blood` | `tests/wake.rs` | 5 |
 | `win_console_tests.blood` | `tests/win_console.rs` | 17 |
 | `split_scrollback_tests.blood` | `tests/split_scrollback.rs` | 20 |
-| `input_options_tests.blood` | `tests/input_options.rs` | 13 |
-| `encode_parity_tests.blood` | `tests/encode_parity.rs` | 5 |
-| `color_caps_parity_tests.blood` | `tests/color_caps_parity.rs` | 11 |
+| `input_options_tests.blood` | `tests/input_options.rs` | 14 |
+| `encode_parity_tests.blood` | `tests/encode_parity.rs` | 6 |
+| `color_caps_parity_tests.blood` | `tests/color_caps_parity.rs` | 12 |
 
-447 upstream tests, 0 without a Rust test, 1 of them ignored.
+480 upstream tests, 0 without a Rust test, 1 of them ignored.
 
 A test that limits the steps of Blood's interpreter counts instructions here, on macOS only, with Blood's limits. Interrupts of the kernel only ever add to the count, so a test
 that went over is measured again, up to five times, and prints each count.

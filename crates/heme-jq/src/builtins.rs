@@ -416,8 +416,17 @@ pub(crate) fn run_with_arg(
         Builtin::TruncateStream | Builtin::Fromstream => events_into(ast, b, arg, input, out),
         Builtin::Error => error_by_into(ast, arg, input, out),
         _ => {
-            if let Node::Literal(value) = &ast.nodes[arg.raw as usize] {
-                out.push_grown(apply_one(b, input, value)?);
+            if lhs_atom_frame_pure(ast, arg) {
+                let got = with_borrowed_atom(ast, arg, input, |av| -> Result<_, Fault> {
+                    Ok(Some(apply_one(b, input, av)?))
+                })
+                .map_err(|e| match e {
+                    rt::OneOf2::A(e) => e,
+                    rt::OneOf2::B(e) => e,
+                })?;
+                if let Some(res) = got {
+                    out.push_grown(res);
+                }
                 return Ok(());
             }
             let mut values = Vec::new();
@@ -430,10 +439,58 @@ pub(crate) fn run_with_arg(
     }
 }
 
+/// Whether `op` is an ordinary one-argument builtin handled by [[apply_one]].
+#[inline]
+pub(crate) fn is_value_arg_builtin(op: Builtin) -> bool {
+    matches!(
+        op,
+        Builtin::Has
+            | Builtin::In
+            | Builtin::Contains
+            | Builtin::Inside
+            | Builtin::Ltrimstr
+            | Builtin::Rtrimstr
+            | Builtin::Trimstr
+            | Builtin::Startswith
+            | Builtin::Endswith
+            | Builtin::Split
+            | Builtin::Format
+            | Builtin::Getpath
+            | Builtin::Delpaths
+            | Builtin::Nth
+            | Builtin::Join
+            | Builtin::Bsearch
+            | Builtin::Indices
+            | Builtin::Index
+            | Builtin::Rindex
+            | Builtin::Strptime
+            | Builtin::Strftime
+            | Builtin::Strflocaltime
+            | Builtin::Flatten
+    )
+}
+
+/// Whether `op` is a pure one-argument builtin handled by [[apply_one_pure]] without `QueryHost`.
+#[inline]
+pub(crate) fn is_pure_value_arg_builtin(op: Builtin) -> bool {
+    is_value_arg_builtin(op) && !matches!(op, Builtin::Strftime | Builtin::Strflocaltime)
+}
+
 /// Ordinary one-argument functions apply to a single argument value.
 /// A generator argument resumes this very same operation in `apply_argument`;
 /// no function needs its own collector or a second streaming implementation.
 pub(crate) fn apply_one(op: Builtin, input: &Value, arg: &Value) -> Result<Value, Fault> {
+    if is_pure_value_arg_builtin(op) {
+        return apply_one_pure(op, input, arg);
+    }
+    if is_value_arg_builtin(op) {
+        return time_apply(op, input, arg);
+    }
+    Err(runtime("internal: invalid value argument"))
+}
+
+/// Pure subset of [[apply_one]] (every value-argument builtin except `strftime`/`strflocaltime`).
+pub(crate) fn apply_one_pure(op: Builtin, input: &Value, arg: &Value) -> Result<Value, Fault> {
     match op {
         Builtin::Has => Ok(Value::Bool(has_single(input, arg)?)),
         Builtin::In => Ok(Value::Bool(has_single(arg, input)?)),
@@ -466,9 +523,7 @@ pub(crate) fn apply_one(op: Builtin, input: &Value, arg: &Value) -> Result<Value
         Builtin::Join => join_value(input, arg),
         Builtin::Bsearch => bsearch(input, arg),
         Builtin::Indices | Builtin::Index | Builtin::Rindex => search_value(op, input, arg),
-        Builtin::Strptime | Builtin::Strftime | Builtin::Strflocaltime => {
-            time_apply(op, input, arg)
-        }
+        Builtin::Strptime => parse_time(input, arg),
         Builtin::Flatten => flattened(input, flatten_depth(input, arg)?),
         _ => Err(runtime("internal: invalid value argument")),
     }
@@ -585,14 +640,14 @@ pub(crate) fn value_add(a: &Value, b: &Value) -> Result<Value, Fault> {
 /// A `reduce` accumulator is the one owner of `a`, so this is where `reduce ... (. + [x])` stops
 /// being quadratic.
 pub(crate) fn value_add_owned(mut a: Value, mut b: Value) -> Result<Value, Fault> {
-    // Append directly into an owned left string (e.g. `reduce .[] as $x (""; . + $x)`) instead of
-    // reallocating via `av.concat(bv)` on every step; also reuse `a` on `str + null`.
     if matches!(a, Value::Null) {
         return Ok(b);
     }
     if matches!(b, Value::Null) {
         return Ok(a);
     }
+    // Append directly into an owned left string (e.g. `reduce .[] as $x (""; . + $x)`) instead of
+    // reallocating via `av.concat(bv)` on every step.
     if matches!(a, Value::Str(_)) {
         if matches!(b, Value::Str(_)) {
             let Value::Str(left) = &mut a else {
@@ -642,7 +697,6 @@ pub(crate) fn value_add_owned(mut a: Value, mut b: Value) -> Result<Value, Fault
                     move_buf_into(more, &mut out);
                     Ok(list_of(out))
                 }
-                Value::Null => Ok(list_of(items)),
                 _ => Err(runtime("Invalid add operands")),
             }
         }
@@ -660,7 +714,6 @@ pub(crate) fn value_add_owned(mut a: Value, mut b: Value) -> Result<Value, Fault
                     drop_value_iter(list_of(more_values));
                     Ok(acc.into_value())
                 }
-                Value::Null => Ok(Value::Object(aobj)),
                 _ => Err(runtime("Invalid add operands")),
             }
         }
@@ -820,6 +873,23 @@ pub(crate) fn value_sub(a: &Value, b: &Value) -> Result<Value, Fault> {
     }
 }
 
+/// Multiplies two owned values, merging objects in place via [[deep_merge_owned]].
+pub(crate) fn value_mul_owned(a: Value, b: Value) -> Result<Value, Fault> {
+    if matches!(a, Value::Object(_)) && matches!(b, Value::Object(_)) {
+        return Ok(deep_merge_owned(a, b));
+    }
+    value_mul(&a, &b)
+}
+
+/// Multiplies an owned LHS by a borrowed RHS, merging objects in place via [[deep_merge_at]]
+/// without cloning `b` (including on type mismatch).
+pub(crate) fn value_mul_owned_borrowed(a: Value, b: &Value) -> Result<Value, Fault> {
+    if matches!(a, Value::Object(_)) && matches!(b, Value::Object(_)) {
+        return Ok(deep_merge_at(a, b, 0));
+    }
+    value_mul(&a, b)
+}
+
 pub(crate) fn value_mul(a: &Value, b: &Value) -> Result<Value, Fault> {
     match a {
         Value::Number(av) => match b {
@@ -968,29 +1038,10 @@ pub(crate) fn accum_of_owned(v: Value) -> ObjAccum {
     take_object_accum(v)
 }
 
-/// Extracts `(keys, values)` from an owned `.Object` into `out_k` / `out_v` and returns `true`
-/// AFTER `v` is dropped, so the extracted buffers keep `rc == 1` (zero COW deep-clones on mutation).
-pub(crate) fn unpack_object_owned(
-    mut v: Value,
-    out_k: &mut Vec<Vec<Str>>,
-    out_v: &mut Vec<Vec<Value>>,
-) -> bool {
-    match &mut v {
-        Value::Object(obj) => {
-            let obj = rt::deep::take(obj);
-            let ks = obj.keys;
-            let vs = obj.values;
-            out_k.push_grown(ks);
-            out_v.push_grown(vs);
-            true
-        }
-        Value::List(items) => {
-            let items = rt::deep::take(items);
-            drop_value_iter(list_of(items));
-            false
-        }
-        _ => false,
-    }
+#[derive(Debug)]
+pub(crate) enum MergeStep {
+    Done(Value),
+    Descend { a: Value, b: Value },
 }
 
 pub(crate) fn merge_scan_rhs(
@@ -999,8 +1050,7 @@ pub(crate) fn merge_scan_rhs(
     values: Vec<Value>,
     start_at: u64,
     stack: &mut Vec<MergeFrame>,
-    handoff: &mut Vec<Value>,
-) -> bool {
+) -> MergeStep {
     let mut a = acc;
     let bk = keys;
     let mut bv = values;
@@ -1016,9 +1066,10 @@ pub(crate) fn merge_scan_rhs(
                 {
                     let existing = take_slot(&mut a.values, pos);
                     stack.push_grown(merge_frame_of(a, bk, bv, idx, pos));
-                    handoff.push_grown(existing);
-                    handoff.push_grown(incoming);
-                    return true;
+                    return MergeStep::Descend {
+                        a: existing,
+                        b: incoming,
+                    };
                 } else {
                     let old = take_slot(&mut a.values, pos);
                     drop_value_iter(old);
@@ -1028,35 +1079,45 @@ pub(crate) fn merge_scan_rhs(
             None => a.set(key, incoming),
         }
     }
-    drop_value_iter(object_of(bk, bv));
-    handoff.push_grown(a.into_value());
-    false
+    MergeStep::Done(a.into_value())
 }
 
 pub(crate) fn deep_merge_owned(a: Value, b: Value) -> Value {
+    if matches!(a, Value::Object(_))
+        && let Value::Object(JsonObj { keys, .. }) = &b
+        && keys.is_empty()
+    {
+        return a;
+    }
     let mut stack: Vec<MergeFrame> = Vec::new();
-    let mut handoff = Vec::new();
-    let mut kbox: Vec<Vec<Str>> = Vec::new();
-    let mut vbox: Vec<Vec<Value>> = Vec::new();
     let mut cur_a = a;
     let mut cur_b = b;
     loop {
         let acc = accum_of_owned(cur_a);
         cur_a = Value::Null;
-        let has_rhs = unpack_object_owned(cur_b, &mut kbox, &mut vbox);
+        let step: MergeStep = match &mut cur_b {
+            Value::Object(bobj) => {
+                let bobj = rt::deep::take(bobj);
+                let rk = bobj.keys;
+                let rv = bobj.values;
+                merge_scan_rhs(acc, rk, rv, 0, &mut stack)
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::Str(_) | Value::List(_) => {
+                MergeStep::Done(acc.into_value())
+            }
+        };
         cur_b = Value::Null;
-        if has_rhs {
-            let rk = kbox.pop().expect("pop of an empty buffer");
-            let rv = vbox.pop().expect("pop of an empty buffer");
-            if merge_scan_rhs(acc, rk, rv, 0, &mut stack, &mut handoff) {
-                cur_b = handoff.pop().expect("pop of an empty buffer");
-                cur_a = handoff.pop().expect("pop of an empty buffer");
+        let mut merged = match step {
+            MergeStep::Descend {
+                a: next_a,
+                b: next_b,
+            } => {
+                cur_a = next_a;
+                cur_b = next_b;
                 continue;
             }
-        } else {
-            handoff.push_grown(acc.into_value());
-        }
-        let mut merged = handoff.pop().expect("pop of an empty buffer");
+            MergeStep::Done(val) => val,
+        };
         let mut stepped = false;
         while !stack.is_empty() {
             let top = stack.pop().expect("pop of an empty buffer");
@@ -1068,14 +1129,21 @@ pub(crate) fn deep_merge_owned(a: Value, b: Value) -> Value {
                 merged = parent_acc.into_value();
                 continue;
             }
-            if merge_scan_rhs(parent_acc, bk, bv, top.at, &mut stack, &mut handoff) {
-                cur_b = handoff.pop().expect("pop of an empty buffer");
-                cur_a = handoff.pop().expect("pop of an empty buffer");
-                merged = Value::Null;
-                stepped = true;
-                break;
+            match merge_scan_rhs(parent_acc, bk, bv, top.at, &mut stack) {
+                MergeStep::Descend {
+                    a: next_a,
+                    b: next_b,
+                } => {
+                    cur_a = next_a;
+                    cur_b = next_b;
+                    merged = Value::Null;
+                    stepped = true;
+                    break;
+                }
+                MergeStep::Done(val) => {
+                    merged = val;
+                }
             }
-            merged = handoff.pop().expect("pop of an empty buffer");
         }
         if !stepped {
             return merged;
@@ -1083,11 +1151,17 @@ pub(crate) fn deep_merge_owned(a: Value, b: Value) -> Value {
     }
 }
 
-pub(crate) fn deep_merge_at(a: &Value, b: &Value, depth: u64) -> Value {
-    if depth >= 4 {
-        return deep_merge_owned(clone_value(a), clone_value(b));
+pub(crate) fn deep_merge_at(a: Value, b: &Value, depth: u64) -> Value {
+    if matches!(a, Value::Object(_))
+        && let Value::Object(JsonObj { keys, .. }) = b
+        && keys.is_empty()
+    {
+        return a;
     }
-    let mut acc: ObjAccum = ObjAccum::from_value(a);
+    if depth >= 4 {
+        return deep_merge_owned(a, b.clone());
+    }
+    let mut acc = take_object_accum(a);
     match b {
         Value::Object(JsonObj { keys, values, .. }) => {
             for i in 0..keys.len() as u64 {
@@ -1095,21 +1169,21 @@ pub(crate) fn deep_merge_at(a: &Value, b: &Value, depth: u64) -> Value {
                 let incoming = &values[i as usize];
                 match acc.find_pos(key) {
                     Some(pos) => {
-                        let existing = &acc.values[pos as usize];
-                        if matches!(existing, Value::Object(_))
+                        if matches!(acc.values[pos as usize], Value::Object(_))
                             && matches!(incoming, Value::Object(_))
                         {
-                            let merged: Value = deep_merge_at(existing, incoming, depth + 1);
-                            acc.values[pos as usize] = merged;
+                            let existing = take_slot(&mut acc.values, pos);
+                            let merged = deep_merge_at(existing, incoming, depth + 1);
+                            put_slot(&mut acc.values, pos, merged);
                         } else {
-                            acc.values[pos as usize] = clone_value(incoming);
+                            acc.values[pos as usize] = incoming.clone();
                         }
                     }
-                    None => acc.set(key, clone_value(incoming)),
+                    None => acc.set(key, incoming.clone()),
                 }
             }
         }
-        _ => {}
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Str(_) | Value::List(_) => {}
     }
     acc.into_value()
 }
@@ -1117,5 +1191,5 @@ pub(crate) fn deep_merge_at(a: &Value, b: &Value, depth: u64) -> Value {
 /// jq's object `*`: objects merge key by key, and two objects under the same key merge again;
 /// O(M + N) per level via `ObjAccum`.
 pub(crate) fn deep_merge(a: &Value, b: &Value) -> Value {
-    deep_merge_at(a, b, 0)
+    deep_merge_at(a.clone(), b, 0)
 }

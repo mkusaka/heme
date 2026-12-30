@@ -92,10 +92,6 @@ Str::lit("unknown")
 }
 }
 
-pub(crate) fn is_ascii_alpha_byte(b: u8) -> bool {
-(b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z')
-}
-
 /// Whether `p` is an absolute path on `target_os`. On Unix (`!= 2u8`), only leading `/` is
 /// absolute; on Windows (`2u8`), leading `/`, `\`, or a rooted drive `C:/` / `C:\` is absolute
 /// (excluding drive-relative `C:foo`).
@@ -106,7 +102,7 @@ return p.starts_with("/");
 if p.starts_with("/") || p.starts_with("\\") {
 return true;
 }
-p.len() >= 3 && is_ascii_alpha_byte(p.as_bytes()[0]) && p.as_bytes()[1] == b':' && (p.as_bytes()[2] == b'/' || p.as_bytes()[2] == b'\\')
+p.len() >= 3 && p.as_bytes()[0].is_ascii_alphabetic() && p.as_bytes()[1] == b':' && (p.as_bytes()[2] == b'/' || p.as_bytes()[2] == b'\\')
 }
 
 pub(crate) fn basename_of_for(p: &str, target_os: u8) -> Str {
@@ -609,7 +605,7 @@ pub(crate) fn resolve_program_path_with(prog: &str, cwd: &Option<Str>, path_env:
 if prog.is_empty() {
 return None;
 }
-let has_drive: bool = target_os == 2 && prog.len() >= 2 && is_ascii_alpha_byte(prog.as_bytes()[0]) && prog.as_bytes()[1] == b':';
+let has_drive: bool = target_os == 2 && prog.len() >= 2 && prog.as_bytes()[0].is_ascii_alphabetic() && prog.as_bytes()[1] == b':';
 let has_sep: bool = prog.contains("/") || (target_os == 2 && prog.contains("\\")) || has_drive;
 if has_sep {
 let candidate: Str = join_cwd_for(cwd, prog, target_os);

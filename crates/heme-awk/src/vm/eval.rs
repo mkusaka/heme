@@ -588,13 +588,7 @@ let v: Val = vm.v_regs[abs as usize];
 if v.is_rec_span() && v.rec_gen() == vm.rec.gen_ && v.id > 0 {
 { let enc = vm.enc; vm.rec.ensure_field(v.id, &*vm.reader.buf, &mut vm.re_cache, enc) };
 if vm_recspan_absent(v, &vm.rec) {
-vm.v_regs[abs as usize] = Val::uninit();
-if vm.live_rec_spans > 0 {
-vm.live_rec_spans -= 1;
-}
-if abs < 64 {
-vm.rec_span_mask = vm.rec_span_mask & (0xffff_ffff_ffff_ffff ^ (1u64 << abs));
-}
+vm_drop_vreg(vm, abs);
 return Ok(());
 }
 }
@@ -607,106 +601,40 @@ let va0: Val = vm.v_regs[a_abs as usize];
 let vb0: Val = vm.v_regs[b_abs as usize];
 let rel_tag: u8 = flags & 0x3f;
 let rel: RelOp = vm_rel_from_tag(rel_tag);
+let a_live_rs: bool = va0.is_rec_span() && va0.rec_gen() == vm.rec.gen_;
+let b_live_rs: bool = vb0.is_rec_span() && vb0.rec_gen() == vm.rec.gen_;
 match 'try_18: {
-let c: bool = if va0.is_rec_span() && vb0.is_str() && va0.rec_gen() == vm.rec.gen_ {
-let fk: u32 = va0.id;
-if fk == 0 {
-if let Some(rv) = vm.rec.rec0_val {
-{ let enc = vm.enc; eval_rel_vals_scratch(rel, rv, vb0, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, &vm.convfmt, enc, &mut vm.scratch_a) }
+let fast: Option<bool> = if (a_live_rs && vb0.is_str()) || (b_live_rs && va0.is_str()) {
+let (eff_rel, span_v, str_v) = if a_live_rs {
+(rel, va0, vb0)
 } else {
-vm_ensure_rec0_ready(vm);
-let r0 = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
-let bid: StrId = vb0.str_id();
-let bs = if bid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, bid)
-} else {
-vm.str_pool.dyn_slice(bid)
+(flip_rel_op(rel), vb0, va0)
 };
-eval_rel_bytes(rel, r0, bs)
+let fk: u32 = span_v.id;
+let mod_val: Option<Val> = if fk == 0 {
+if matches!(vm.rec.rec0_val, None) {
+vm_ensure_rec0_ready(vm);
 }
+vm.rec.rec0_val
 } else {
 { let enc = vm.enc; vm.rec.ensure_field(fk, &*vm.reader.buf, &mut vm.re_cache, enc) };
 let fidx: u64 = (fk - 1) as u64;
-if fidx >= vm.rec.fields.len() as u64 {
-match vm_pin_cmp_vreg(vm, a_abs) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
-if b_abs != a_abs {
-match vm_pin_cmp_vreg(vm, b_abs) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
+if fidx < vm.rec.fields.len() as u64 && vm.rec.fields[fidx as usize].is_modified() {
+Some(vm.rec.mod_fields[vm.rec.fields[fidx as usize].mod_idx() as u64 as usize])
+} else {
+None
 }
-{ let a = vm.v_regs[a_abs as usize]; let b = vm.v_regs[b_abs as usize]; let enc = vm.enc; eval_rel_vals_scratch(rel, a, b, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, &vm.convfmt, enc, &mut vm.scratch_a) }
-} else {
-let fr: FieldRef = vm.rec.fields[fidx as usize];
-if fr.is_modified() {
-let mv: Val = vm.rec.mod_fields[fr.mod_idx() as u64 as usize];
-{ let enc = vm.enc; eval_rel_vals_scratch(rel, mv, vb0, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, &vm.convfmt, enc, &mut vm.scratch_a) }
-} else {
-let lo: u64 = fr.lo;
-let hi: u64 = fr.hi();
-let r0 = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
-let fs: &[u8] = if lo < hi && hi <= r0.len() as u64 {
-&r0[lo as usize..hi as usize]
-} else {
-b""
 };
-let bid: StrId = vb0.str_id();
-let bs = if bid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, bid)
+if let Some(mv) = mod_val {
+Some({ let enc = vm.enc; eval_rel_vals_scratch(eff_rel, mv, str_v, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, &vm.convfmt, enc, &mut vm.scratch_a) })
+} else if vm_recspan_absent(span_v, &vm.rec) {
+None
 } else {
-vm.str_pool.dyn_slice(bid)
-};
-eval_rel_bytes(rel, fs, bs)
+let fs = vm_recspan_slice(span_v, &vm.rec, &*vm.reader.buf);
+let ss = val_str_slice(str_v, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
+Some(eval_rel_bytes(eff_rel, fs, ss))
 }
-}
-}
-} else if vb0.is_rec_span() && va0.is_str() && vb0.rec_gen() == vm.rec.gen_ {
-let fk: u32 = vb0.id;
-if fk == 0 {
-if let Some(rv) = vm.rec.rec0_val {
-{ let enc = vm.enc; eval_rel_vals_scratch(rel, va0, rv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, &vm.convfmt, enc, &mut vm.scratch_a) }
-} else {
-vm_ensure_rec0_ready(vm);
-let r0 = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
-let aid: StrId = va0.str_id();
-let as_ = if aid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, aid)
-} else {
-vm.str_pool.dyn_slice(aid)
-};
-eval_rel_bytes(rel, as_, r0)
-}
-} else {
-{ let enc = vm.enc; vm.rec.ensure_field(fk, &*vm.reader.buf, &mut vm.re_cache, enc) };
-let fidx: u64 = (fk - 1) as u64;
-if fidx >= vm.rec.fields.len() as u64 {
-match vm_pin_cmp_vreg(vm, a_abs) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
-if b_abs != a_abs {
-match vm_pin_cmp_vreg(vm, b_abs) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
-}
-{ let a = vm.v_regs[a_abs as usize]; let b = vm.v_regs[b_abs as usize]; let enc = vm.enc; eval_rel_vals_scratch(rel, a, b, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, &vm.convfmt, enc, &mut vm.scratch_a) }
-} else {
-let fr: FieldRef = vm.rec.fields[fidx as usize];
-if fr.is_modified() {
-let mv: Val = vm.rec.mod_fields[fr.mod_idx() as u64 as usize];
-{ let enc = vm.enc; eval_rel_vals_scratch(rel, va0, mv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, &vm.convfmt, enc, &mut vm.scratch_a) }
-} else {
-let lo: u64 = fr.lo;
-let hi: u64 = fr.hi();
-let r0 = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
-let fs: &[u8] = if lo < hi && hi <= r0.len() as u64 {
-&r0[lo as usize..hi as usize]
-} else {
-b""
-};
-let aid: StrId = va0.str_id();
-let as_ = if aid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, aid)
-} else {
-vm.str_pool.dyn_slice(aid)
-};
-eval_rel_bytes(rel, as_, fs)
-}
-}
-}
-} else if va0.is_rec_span() && vb0.is_rec_span() && va0.rec_gen() == vm.rec.gen_ && vb0.rec_gen() == vm.rec.gen_ {
+} else if a_live_rs && b_live_rs {
 let ka: u32 = va0.id;
 let kb: u32 = vb0.id;
 if ka == 0 || kb == 0 {
@@ -718,16 +646,8 @@ if ka > 0 {
 if kb > 0 && kb != ka {
 { let enc = vm.enc; vm.rec.ensure_field(kb, &*vm.reader.buf, &mut vm.re_cache, enc) };
 }
-let a_absent: bool = vm_recspan_absent(va0, &vm.rec);
-let b_absent: bool = vm_recspan_absent(vb0, &vm.rec);
-let a_mod: bool = vm_recspan_field_modified(va0, &vm.rec);
-let b_mod: bool = vm_recspan_field_modified(vb0, &vm.rec);
-if a_absent || b_absent || a_mod || b_mod {
-match vm_pin_cmp_vreg(vm, a_abs) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
-if b_abs != a_abs {
-match vm_pin_cmp_vreg(vm, b_abs) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
-}
-{ let a = vm.v_regs[a_abs as usize]; let b = vm.v_regs[b_abs as usize]; let enc = vm.enc; eval_rel_vals_scratch(rel, a, b, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, &vm.convfmt, enc, &mut vm.scratch_a) }
+if vm_recspan_absent(va0, &vm.rec) || vm_recspan_absent(vb0, &vm.rec) || vm_recspan_field_modified(va0, &vm.rec) || vm_recspan_field_modified(vb0, &vm.rec) {
+None
 } else {
 let rbuf = &vm.reader.buf[..];
 let asl = vm_recspan_slice(va0, &vm.rec, rbuf);
@@ -738,20 +658,26 @@ if a_sn && b_sn {
 let anp: NumParse = parse_awk_num_bytes(asl);
 let bnp: NumParse = parse_awk_num_bytes(bsl);
 if anp.is_strnum && bnp.is_strnum {
-eval_float_rel(rel, anp.val, bnp.val)
+Some(eval_float_rel(rel, anp.val, bnp.val))
 } else {
-eval_rel_bytes(rel, asl, bsl)
+Some(eval_rel_bytes(rel, asl, bsl))
 }
 } else {
-eval_rel_bytes(rel, asl, bsl)
+Some(eval_rel_bytes(rel, asl, bsl))
 }
 }
 } else {
+None
+};
+let c: bool = match fast {
+Some(r) => r,
+None => {
 match vm_pin_cmp_vreg(vm, a_abs) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
 if b_abs != a_abs {
 match vm_pin_cmp_vreg(vm, b_abs) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
 }
 { let a = vm.v_regs[a_abs as usize]; let b = vm.v_regs[b_abs as usize]; let enc = vm.enc; eval_rel_vals_scratch(rel, a, b, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, &vm.convfmt, enc, &mut vm.scratch_a) }
+},
 };
 vm.i_regs[d_abs as usize] = if c {
 1

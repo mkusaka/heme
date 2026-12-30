@@ -538,6 +538,21 @@ pub(crate) fn walk_into_at(
     apply_walk(ast, f, rebuilt, want, out)
 }
 
+/// Checks `MAX_TREE_DEPTH` on any root outputs `walk` pushed (including pre-fault outputs kept for
+/// an enclosing `try`) before re-raising a held fault, so a failing depth check also discards any
+/// held `error(v)` payload instead of leaving it on `ast.error_values`.
+pub(crate) fn finish_walk_outputs(
+    ast: &mut Ast,
+    out: &mut Vec<Value>,
+    before: u64,
+    held: &mut Option<HeldFault>,
+) -> Result<(), Fault> {
+    if ast.max_depth_ub >= MAX_TREE_DEPTH {
+        check_buf_depths_tracked(ast, out, before, MAX_TREE_DEPTH)?;
+    }
+    raise_held(ast, held)
+}
+
 pub(crate) fn walk_into(
     ast: &mut Ast,
     f: NodeId,
@@ -545,15 +560,24 @@ pub(crate) fn walk_into(
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
     let before = out.len() as u64;
-    if has_depth_at_least(v, FAST_WALK_DEPTH) {
-        walk_deep(ast, f, clone_value(v), WalkWant::All, out)?;
-    } else {
-        walk_into_at(ast, f, v, 0, WalkWant::All, out)?;
-    }
-    if ast.max_depth_ub >= MAX_TREE_DEPTH {
-        check_buf_depths_tracked(ast, out, before, MAX_TREE_DEPTH)?;
+    let mut held: Option<HeldFault> = match 'try_12: {
+        if has_depth_at_least(v, FAST_WALK_DEPTH) {
+            match walk_deep(ast, f, clone_value(v), WalkWant::All, out) {
+                Ok(v) => v,
+                Err(e) => break 'try_12 Err(e),
+            };
+        } else {
+            match walk_into_at(ast, f, v, 0, WalkWant::All, out) {
+                Ok(v) => v,
+                Err(e) => break 'try_12 Err(e),
+            };
+        }
+        Ok(None)
+    } {
+        Ok(v) => v,
+        Err(err) => Some(hold_fault(ast, err)),
     };
-    Ok(())
+    finish_walk_outputs(ast, out, before, &mut held)
 }
 
 pub(crate) fn walk_owned_into(
@@ -563,28 +587,24 @@ pub(crate) fn walk_owned_into(
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
     let before = out.len() as u64;
-    if has_depth_at_least(&input, FAST_WALK_DEPTH) {
-        walk_deep(ast, arg, input, WalkWant::All, out)?;
-    } else {
-        let err_opt: Option<Fault> = match 'try_12: {
+    let mut held: Option<HeldFault> = match 'try_13: {
+        if has_depth_at_least(&input, FAST_WALK_DEPTH) {
+            match walk_deep(ast, arg, input, WalkWant::All, out) {
+                Ok(v) => v,
+                Err(e) => break 'try_13 Err(e),
+            };
+        } else {
             match walk_into_at(ast, arg, &input, 0, WalkWant::All, out) {
                 Ok(v) => v,
-                Err(e) => break 'try_12 Err(e),
+                Err(e) => break 'try_13 Err(e),
             };
-            Ok(None)
-        } {
-            Ok(v) => v,
-            Err(err) => Some(err.clone()),
-        };
-        drop_value_iter(input);
-        if let Some(err) = &err_opt {
-            return Err(err.clone());
         }
-    }
-    if ast.max_depth_ub >= MAX_TREE_DEPTH {
-        check_buf_depths_tracked(ast, out, before, MAX_TREE_DEPTH)?;
+        Ok(None)
+    } {
+        Ok(v) => v,
+        Err(err) => Some(hold_fault(ast, err)),
     };
-    Ok(())
+    finish_walk_outputs(ast, out, before, &mut held)
 }
 
 pub(crate) fn walk_by_into(

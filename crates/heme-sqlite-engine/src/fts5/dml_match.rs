@@ -238,6 +238,34 @@ pub fn fts_insert_row(
     Ok((id, bytes))
 }
 
+/// Open the shadow tables and read averages once per pending batch.
+fn fts_ensure_batch(
+    p: &mut Pager,
+    cat: &Catalog,
+    fi: u64,
+    kind: FtsBatchKind,
+    pending: &mut FtsPending,
+    tmp: &mut TreeWork,
+) -> Result<(), Error> {
+    let delete = matches!(kind, FtsBatchKind::Delete);
+    let b = &mut pending.prior;
+    if b.setup.is_some() {
+        if b.slot != fi || b.terms.delete != delete {
+            return Err(Error::Corrupt);
+        }
+        return Ok(());
+    }
+    let ft = &cat.schema.fts[fi as usize];
+    let sh = fts_open_shadows_cat(cat, ft)?;
+    let cfg = fts_read_config(p, &sh, &mut tmp.decode)?;
+    b.avg = fts_read_avg(p, &sh, ft.cols.len() as u64, &mut tmp.decode)?;
+    b.slot = fi;
+    b.setup = Some(Box::new(FtsSetup { sh, cfg }));
+    b.terms.ids = SecureMap::with_key(p.hash_key);
+    b.terms.delete = delete;
+    Ok(())
+}
+
 /// Apply one `INSERT` (normal row insert, `'delete'`, or `'pgsz'` command) to an
 /// FTS5 virtual table. Returns the rowid for counter updates (`0` for commands).
 pub fn fts_apply_insert(
@@ -257,15 +285,8 @@ pub fn fts_apply_insert(
     } else {
         OwnedVal::Null
     };
-    if pending.batch && matches!(cmd, OwnedVal::Null) {
-        if pending.prior.setup.is_none() {
-            let sh = fts_open_shadows_cat(cat, ft)?;
-            let cfg = fts_read_config(p, &sh, &mut tmp.decode)?;
-            pending.prior.slot = fi;
-            pending.prior.avg = fts_read_avg(p, &sh, ncols, &mut tmp.decode)?;
-            pending.prior.setup = Some(Box::new(FtsSetup { sh, cfg }));
-            pending.prior.terms.ids = SecureMap::with_key(p.hash_key);
-        }
+    if pending.batch == FtsBatchPhase::Active && matches!(cmd, OwnedVal::Null) {
+        fts_ensure_batch(p, cat, fi, FtsBatchKind::Insert, pending, tmp)?;
         let Some(ctx_box) = &pending.prior.setup else {
             return Err(Error::Corrupt);
         };
@@ -382,16 +403,38 @@ pub fn fts_apply_insert(
 pub fn fts_apply_delete(
     p: &mut Pager,
     cat: &Catalog,
-    ft: &FtsTable,
+    fi: u64,
+    pending: &mut FtsPending,
     id: i64,
     facts: &mut Evidence,
     tmp: &mut TreeWork,
 ) -> Result<bool, Error> {
+    let ft = &cat.schema.fts[fi as usize];
     if matches!(
         ft.content,
         FtsContent::External(_) | FtsContent::Contentless
     ) {
         return Err(Error::Sql(0));
+    }
+    if pending.batch == FtsBatchPhase::Active && matches!(ft.content, FtsContent::Normal) {
+        fts_ensure_batch(p, cat, fi, FtsBatchKind::Delete, pending, tmp)?;
+        let b = &mut pending.prior;
+        let ctx = b.setup.as_ref().ok_or(Error::Corrupt)?;
+        let cs = ctx.sh.content.as_ref().ok_or(Error::Corrupt)?;
+        let before = p.mutation;
+        let Some(bytes) = fts_delete_normal(p, ft, &ctx.sh, cs, id, &mut b.avg, &mut b.terms, tmp)?
+        else {
+            if b.bytes == 0 {
+                *b = FtsBatch::default();
+            }
+            return Ok(false);
+        };
+        fts_advance_facts(cat, &ctx.sh, before, p.mutation, facts);
+        b.bytes += bytes;
+        if b.bytes >= FTS_BATCH_BYTES {
+            fts_spill(p, cat, pending, facts, tmp)?;
+        }
+        return Ok(true);
     }
     let sh = fts_open_shadows_cat(cat, ft)?;
     let cfg = fts_read_config(p, &sh, &mut tmp.decode)?;
@@ -445,7 +488,8 @@ pub fn fts_apply_delete(
                 posts: Vec::new(),
                 positions: Bytes::new(),
             };
-            let Some(avg) = fts_delete_normal(p, ft, &sh, cs, id, &mut terms, tmp)? else {
+            let mut avg = fts_read_avg(p, &sh, ncols, &mut tmp.decode)?;
+            if fts_delete_normal(p, ft, &sh, cs, id, &mut avg, &mut terms, tmp)?.is_none() {
                 return Ok(false);
             };
             fts_write_avg(p, &sh, &avg, tmp)?;
@@ -458,24 +502,24 @@ pub fn fts_apply_delete(
 }
 
 /// Remove one `.Normal` FTS5 row from `docsize` and `content`, recording its
-/// delete postings in `terms` and returning the decremented `FtsAvg`, or `.None`
-/// when `id` is absent.
+/// delete postings and decrementing averages. Return the batch byte charge,
+/// or `None` when the row is absent.
 pub fn fts_delete_normal(
     p: &mut Pager,
     ft: &FtsTable,
     sh: &FtsShadows,
     cs: &TreeSpec,
     id: i64,
+    avg: &mut FtsAvg,
     terms: &mut FtsTerms,
     tmp: &mut TreeWork,
-) -> Result<Option<FtsAvg>, Error> {
+) -> Result<Option<u64>, Error> {
     let ncols = ft.cols.len() as u64;
     let Some(vals) = fts_get_content_row(p, cs, id, ncols, &mut tmp.decode)? else {
         return Ok(None);
     };
     let mut lens = Vec::with_capacity(ncols as usize);
-    let _ = fts_build_doc_terms(ft.tokenizer, id, &vals, ncols, terms, &mut lens)?;
-    let mut avg = fts_read_avg(p, sh, ncols, &mut tmp.decode)?;
+    let bytes = fts_build_doc_terms(ft.tokenizer, id, &vals, ncols, terms, &mut lens)?;
     if avg.n_row < 1 {
         return Err(Error::Corrupt);
     }
@@ -488,7 +532,7 @@ pub fn fts_delete_normal(
     avg.n_row -= 1;
     fts_del_rowid(p, &sh.docsize, id, tmp)?;
     fts_del_rowid(p, cs, id, tmp)?;
-    Ok(Some(avg))
+    Ok(Some(bytes))
 }
 
 /// Reject `UPDATE` on non-content-bearing FTS5 tables (`content='...'`,
@@ -540,7 +584,8 @@ pub fn fts_apply_update(
         posts: Vec::new(),
         positions: Bytes::new(),
     };
-    let Some(mut avg) = fts_delete_normal(p, ft, &sh, cs, old_id, &mut del_terms, tmp)? else {
+    let mut avg = fts_read_avg(p, &sh, ft.cols.len() as u64, &mut tmp.decode)?;
+    if fts_delete_normal(p, ft, &sh, cs, old_id, &mut avg, &mut del_terms, tmp)?.is_none() {
         return Ok(false);
     };
     let mut ins_terms = FtsTerms {

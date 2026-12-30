@@ -1171,3 +1171,48 @@ assert!(n2 > GRID_MAX_DIM && e.area == 0 && ot_bytes_str(&out).contains("\u{1b}[
 Ok(())
 });
 }
+
+#[test]
+fn diff_does_not_emit_an_unpaired_sync_end_when_only_closing_a_lingering_osc_8_link() {
+rt::testing::check(|| {
+let mut g = new_grid(4, 1);
+let mut e = new_encoder(true);
+e.osc8 = true;
+let mut out = Bytes::with_capacity(64);
+let _ = diff(&mut g, &mut e, &mut out);
+out.clear();
+e.stats = EncoderStats { frames: 0, frames_skipped: 0, bytes: 0, cells: 0, cell_bytes: 0, move_cup: 0, move_cuf: 0, move_cub: 0, move_cuu: 0, move_cud: 0, move_cr: 0, move_lf: 0, move_bs: 0, move_through: 0, through_cells: 0, move_bytes: 0, sgr: 0, sgr_resets: 0, sgr_bytes: 0, erase_el: 0, erase_ech: 0, erase_cells: 0, erase_bytes: 0, rep: 0, rep_cells: 0, rep_bytes: 0, scrolls: 0, scroll_lines: 0, scroll_bytes: 0, scroll_searches: 0, links: 0, link_bytes: 0, sync_bytes: 0, cursor_bytes: 0 };
+e.pen_link = 1;
+let n = diff(&mut g, &mut e, &mut out);
+let wire = ot_bytes_str(&out);
+assert!(n > 0);
+assert_eq!(e.pen_link, 0);
+assert!(!wire.contains("\u{1b}[?2026h"));
+assert!(!wire.contains("\u{1b}[?2026l"));
+assert_eq!(e.stats.sync_bytes, 0);
+assert_eq!(stats_accounted(e.stats), e.stats.bytes);
+// Same when osc8 is false and out already carries a prefix.
+out.clear();
+rt::push_bytes(&mut out, "PRE".as_bytes());
+e.osc8 = false;
+e.pen_link = 2;
+e.stats = EncoderStats { frames: 0, frames_skipped: 0, bytes: 0, cells: 0, cell_bytes: 0, move_cup: 0, move_cuf: 0, move_cub: 0, move_cuu: 0, move_cud: 0, move_cr: 0, move_lf: 0, move_bs: 0, move_through: 0, through_cells: 0, move_bytes: 0, sgr: 0, sgr_resets: 0, sgr_bytes: 0, erase_el: 0, erase_ech: 0, erase_cells: 0, erase_bytes: 0, rep: 0, rep_cells: 0, rep_bytes: 0, scrolls: 0, scroll_lines: 0, scroll_bytes: 0, scroll_searches: 0, links: 0, link_bytes: 0, sync_bytes: 0, cursor_bytes: 0 };
+let np = diff(&mut g, &mut e, &mut out);
+let pw = ot_bytes_str(&out);
+assert!(pw.starts_with("PRE"));
+assert_eq!(np, out.len() as u64 - 3);
+assert!(!pw.contains("\u{1b}[?2026l"));
+assert_eq!(e.stats.sync_bytes, 0);
+assert_eq!(stats_accounted(e.stats), e.stats.bytes);
+out.clear();
+e.stats = EncoderStats { frames: 0, frames_skipped: 0, bytes: 0, cells: 0, cell_bytes: 0, move_cup: 0, move_cuf: 0, move_cub: 0, move_cuu: 0, move_cud: 0, move_cr: 0, move_lf: 0, move_bs: 0, move_through: 0, through_cells: 0, move_bytes: 0, sgr: 0, sgr_resets: 0, sgr_bytes: 0, erase_el: 0, erase_ech: 0, erase_cells: 0, erase_bytes: 0, rep: 0, rep_cells: 0, rep_bytes: 0, scrolls: 0, scroll_lines: 0, scroll_bytes: 0, scroll_searches: 0, links: 0, link_bytes: 0, sync_bytes: 0, cursor_bytes: 0 };
+put_char(&mut g, 0, 0, rt::text::Char(b'x' as u32), default_style());
+let _ = diff(&mut g, &mut e, &mut out);
+let changed_wire = ot_bytes_str(&out);
+assert!(changed_wire.starts_with("\u{1b}[?2026h"));
+assert!(changed_wire.ends_with("\u{1b}[?2026l"));
+assert_eq!(e.stats.sync_bytes, 16);
+assert_eq!(stats_accounted(e.stats), e.stats.bytes);
+Ok(())
+});
+}

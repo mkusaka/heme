@@ -47,7 +47,7 @@ if match_literal_len(teddy, data, candidate, literals, first, last, MatchKind::L
 continue;
 }
 match teddy_pf_verify_fwd(matcher, data, candidate) {
-FwdStep::Overflow => {
+FwdStep::Overflow | FwdStep::Bail(_) => {
 *min_start = next_min;
 return Some(candidate);
 },
@@ -70,7 +70,7 @@ let Some(found) = teddy_scan(teddy, data, at, false) else {
 break;
 };
 match teddy_pf_verify_fwd(matcher, data, found.lo) {
-FwdStep::Overflow => return Some(found.lo),
+FwdStep::Overflow | FwdStep::Bail(_) => return Some(found.lo),
 FwdStep::Match(hi) => {
 out.push(Span { lo: found.lo, hi });
 at = hi;

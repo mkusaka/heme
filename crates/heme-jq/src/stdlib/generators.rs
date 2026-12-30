@@ -229,6 +229,10 @@ pub(crate) fn emit_range(
                     sink_add_count(sink, take)?;
                     return Ok(());
                 }
+                if matches!(sink.mode, SinkMode::Discard) {
+                    sink.count = sink.count.saturating_add(take);
+                    return Ok(());
+                }
                 if matches!(sink.mode, SinkMode::Last) {
                     let last_v = if take == 1 {
                         clone_value(from)
@@ -876,6 +880,10 @@ pub(crate) fn repeat_const_sink(
         sink.count = target;
         return Ok(true);
     }
+    if matches!(sink.mode, SinkMode::Discard) {
+        sink.count = target;
+        return Ok(true);
+    }
     if matches!(sink.mode, SinkMode::Collect) {
         if need <= 16_777_216 {
             buf_reserve(&mut sink.items, need);
@@ -1194,7 +1202,7 @@ pub(crate) fn take_count(
                     match end_25__ {
                         rt::Flow::Return(v) => return v,
                     }
-                } else if matches!(sink.mode, SinkMode::Add) {
+                } else if matches!(sink.mode, SinkMode::Add | SinkMode::Discard) {
                     // With no outer stop or continuation, rebase the sink counter so a bounded
                     // stream (such as `repeat("")`) keeps its O(1) fold past `u64::MAX` items.
                     sink.count = 0;

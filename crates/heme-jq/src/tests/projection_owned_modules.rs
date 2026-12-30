@@ -28,6 +28,8 @@ use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
 #[allow(unused_imports)]
+use crate::tests_strptime::*;
+#[allow(unused_imports)]
 use crate::tests_test_support::*;
 use crate::*;
 
@@ -1631,5 +1633,298 @@ fn module_lookup_handles_double_slashes_relative_home_symlinks_and_raw_l() {
             let _ = rt::sys::fs::remove_tree(&root);
             end_33__
         }
+    });
+}
+
+#[test]
+fn streamed_defs_borrow_projected_variable_chains_across_caller_continuations() {
+    rt::testing::check(|| {
+        // Cloning a 2000-element array 500 times allocates > 80 MB; borrowing stays under 4 MiB.
+        let budget: u64 = 4_194_304;
+        let bind = r"{b:[range(1; 2001)]} as $a | ";
+        let sl = r"[range(500) | f | length] | add";
+        let s0 = r"[range(500) | f | .[0]] | add";
+        let q_dot = rt::str_concat(
+            &rt::str_concat(
+                bind,
+                r"def f: ($a | .b | .), []; [range(500) | first(f | . | length)]",
+            ),
+            " | add",
+        );
+        let q_nest = rt::str_concat(
+            r"{b:{c:[range(1; 2001)]}} as $a | def f: $a | .b | .c; ",
+            sl,
+        );
+        let q_idx = rt::str_concat(
+            r"[[range(1; 2001)]] as $a | def f: $a | .[0]?; ",
+            r"[range(500) | f | . | length] | add",
+        );
+        let q_arg = rt::str_concat(
+            &rt::str_concat(r"def outer($a): def f: $a | .b; ", sl),
+            r"; outer({b:[range(1; 2001)]})",
+        );
+        let cases: Vec<(Str, Str)> = vec![
+            (
+                rt::str_concat(&rt::str_concat(bind, r"def f: $a | .b; "), sl),
+                Str::lit("1000000"),
+            ),
+            (
+                rt::str_concat(&rt::str_concat(bind, r"def f: $a | .b; "), s0),
+                Str::lit("500"),
+            ),
+            (
+                rt::str_concat(&rt::str_concat(bind, r"def f: ($a | .b) | .; "), sl),
+                Str::lit("1000000"),
+            ),
+            (
+                rt::str_concat(&rt::str_concat(bind, r"def f: ($a | .b) | .; "), s0),
+                Str::lit("500"),
+            ),
+            (
+                rt::str_concat(&rt::str_concat(bind, r"def f: 0 | $a | .b; "), sl),
+                Str::lit("1000000"),
+            ),
+            (
+                rt::str_concat(&rt::str_concat(bind, r"def f: 0 | $a | .b; "), s0),
+                Str::lit("500"),
+            ),
+            (q_dot, Str::lit("1000000")),
+            (q_nest, Str::lit("1000000")),
+            (q_idx, Str::lit("1000000")),
+            (
+                rt::str_concat(bind, r"def f: $a | .b?; [range(500) | f | type] | length"),
+                Str::lit("500"),
+            ),
+            (q_arg, Str::lit("1000000")),
+        ];
+        for (filter, want) in cases.iter() {
+            let (got, used) = counted_filter_bytes(filter, "null")?;
+            assert!(
+                got == *want,
+                "{}",
+                rt::text(&[&filter, &" gave ", &got, &", not ", &want])
+            );
+            assert!(
+                used < budget,
+                "{}",
+                rt::text(&[&filter, &" used ", &used, &" bytes"])
+            );
+        }
+        let var_doc = run_filter("{b:[range(1; 2001)]}", "null", true)?;
+        let var_cases: Vec<(Str, Str)> = vec![
+            (rt::str_concat(r"def f: $a | .b; ", sl), Str::lit("1000000")),
+            (
+                rt::str_concat(r"def f: ($a | .b) | .; ", s0),
+                Str::lit("500"),
+            ),
+            (
+                rt::str_concat(r"def f: 0 | $a | .b; ", sl),
+                Str::lit("1000000"),
+            ),
+        ];
+        for (filter, want) in var_cases.iter() {
+            let (got, used) = run_with_var(filter, "a", &var_doc)?;
+            assert!(
+                got == *want,
+                "{}",
+                rt::text(&[&"var ", &filter, &" gave ", &got, &", not ", &want])
+            );
+            assert!(
+                used < budget,
+                "{}",
+                rt::text(&[&"var ", &filter, &" used ", &used, &" bytes"])
+            );
+        }
+        let q_suf = rt::str_concat(
+            &rt::str_concat(
+                r"1 as $a | def f: if . > 0 then ($a | .b?), (. - 1 | f) else 0 end; [2000 | f",
+                &rt::text::repeat(" | length", 2000),
+            ),
+            "] | add",
+        );
+        let q_flat = rt::str_concat(
+            &rt::str_concat(
+                r"{b:[1]} as $a | [1] as $one | def f: ([]",
+                &rt::text::repeat(r" | . + $one", 2000),
+            ),
+            r" | $a | .b), []; first(f | length)",
+        );
+        let q_d63 = rt::str_concat(
+            &rt::str_concat(
+                &rt::str_concat(
+                    r"(reduce range(63) as $_ ([range(1; 2001)]; {b: .})) as $a | def f: $a",
+                    &rt::text::repeat(" | .b", 63),
+                ),
+                "; ",
+            ),
+            sl,
+        );
+        let q_d64 = rt::str_concat(
+            &rt::str_concat(
+                r"(reduce range(64) as $_ ([range(1; 2001)]; {b: .})) as $a | def f: $a",
+                &rt::text::repeat(" | .b", 64),
+            ),
+            "; f | length",
+        );
+        let scaled: Vec<(Str, Str, Str, u64)> = vec![
+            (Str::lit("opt_miss_suffix"), q_suf, Str::lit("0"), budget),
+            (Str::lit("depth_63"), q_d63, Str::lit("1000000"), budget),
+            (Str::lit("depth_64"), q_d64, Str::lit("2000"), budget),
+            (
+                Str::lit("flat_prefix_add"),
+                q_flat,
+                Str::lit("1"),
+                budget * 2,
+            ),
+        ];
+        for (name, filter, want, cap) in scaled.iter() {
+            let (got, used) = counted_filter_bytes(filter, "null")?;
+            assert!(
+                got == *want,
+                "{}",
+                rt::text(&[&name, &" gave ", &got, &", not ", &want])
+            );
+            assert!(
+                used < *cap,
+                "{}",
+                rt::text(&[&name, &" used ", &used, &" bytes"])
+            );
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn streamed_defs_returning_projected_variable_chains_preserve_scope_and_control_flow() {
+    rt::testing::check(|| {
+        let sh = r"{b:{outer:1}} as $a | def f($k): ($a | .b), {}; ";
+        let q_sh1 = rt::str_concat(
+            sh,
+            r#""outer" as $k | [first(f("in") | .[$k]), first(f("in") | has($k))]"#,
+        );
+        let q_sh2 = rt::str_concat(
+            &rt::str_concat(sh, r#""miss" as $k | [first(f("outer") | .[$k]), "#),
+            r#"first(f("outer") | has($k))]"#,
+        );
+        let q_loc = rt::str_concat(
+            r"def f: {b:[1,2,3]} as $a | ($a | .b), []; ",
+            r"{b:[]} as $a | [first(f | length), ($a.b | length)]",
+        );
+        let q_err = rt::str_concat(
+            r#"{b:[1,2]} as $a | def f: (error("boom") | $a | .b), []; "#,
+            r"try first(f | length) catch .",
+        );
+        let q_own = r"{b:[1,2]} as $a | def f: ($a | .b), []; [first(f), first(f | . + [4])]";
+        let q_rec = rt::str_concat(
+            r"{b:[1,2,3,4]} as $a | def f: if . == 0 then ($a | .b), [] ",
+            r"else (. - 1 | f) end; first(5000 | f | length)",
+        );
+        let cases: Vec<(Str, Str)> = vec![
+            (q_sh1, Str::lit("[1,true]")),
+            (q_sh2, Str::lit("[null,false]")),
+            (
+                Str::from(r"def f: {b:[.,2,3]} as $a | ($a | .b), []; 1 | first(f | length)"),
+                Str::lit("3"),
+            ),
+            (q_loc, Str::lit("[3,0]")),
+            (
+                Str::from(r"{b:[1,2]} as $a | def f: (empty | $a | .b), [9]; [f | length]"),
+                Str::lit("[1]"),
+            ),
+            (q_err, Str::from(r#""boom""#)),
+            (
+                Str::from(r"1 as $a | def f: ($a | .b?), [7,8]; [f | length]"),
+                Str::lit("[2]"),
+            ),
+            (
+                Str::from(r"1 as $a | def f: ($a | .[0]?), [7]; [f | length]"),
+                Str::lit("[1]"),
+            ),
+            (
+                Str::from(r"{b:[10,20,30]} as $a | def f: ($a | .b), f; [limit(3; f | length)]"),
+                Str::lit("[3,3,3]"),
+            ),
+            (
+                Str::from(r"{b:[10,20,30]} as $a | def f: ($a | .b), []; first(f | .[])"),
+                Str::lit("10"),
+            ),
+            (rt::owned(&q_own), Str::lit("[[1,2],[1,2,4]]")),
+            (
+                Str::from(r"{b:{y:1,x:2}} as $a | def f: ($a | .b), {}; first(f | keys)"),
+                Str::from(r#"["x","y"]"#),
+            ),
+            (
+                Str::from(
+                    r"{b:[1,2]} as $a | def f: ($a | .b) | .; [range(500) | f | has(0)] | length",
+                ),
+                Str::lit("500"),
+            ),
+            (q_rec, Str::lit("4")),
+        ];
+        for (filter, want) in cases.iter() {
+            let got = run_filter(filter, "null", true)?;
+            assert!(
+                got == *want,
+                "{}",
+                rt::text(&[&filter, &" gave ", &got, &", not ", &want])
+            );
+        }
+        let budget: u64 = 4_194_304;
+        let pad = r"{b:{c:{outer:1}, pad:[range(1; 2001)]}} as $a | def f($k): ($a | .b), {}; ";
+        let q_hit = rt::str_concat(
+            &rt::str_concat(
+                pad,
+                r#""outer" as $k | [range(500) | first(f("in") | .c | has($k))] "#,
+            ),
+            "| map(if . then 1 else 0 end) | add",
+        );
+        let q_miss = rt::str_concat(pad, r#""miss" as $k | first(f("outer") | .c | has($k))"#);
+        let q_lim = rt::str_concat(
+            r"{b:[range(1; 2001)]} as $a | def f: ($a | .b), f; ",
+            "[limit(500; f | length)] | add",
+        );
+        let bounded: Vec<(Str, Str, Str)> = vec![
+            (Str::lit("partial_has_hit"), q_hit, Str::lit("500")),
+            (Str::lit("partial_has_miss"), q_miss, Str::lit("false")),
+            (Str::lit("limit_rec"), q_lim, Str::lit("1000000")),
+        ];
+        for (name, filter, want) in bounded.iter() {
+            let (got, used) = counted_filter_bytes(filter, "null")?;
+            assert!(
+                got == *want,
+                "{}",
+                rt::text(&[&name, &" gave ", &got, &", not ", &want])
+            );
+            assert!(
+                used < budget,
+                "{}",
+                rt::text(&[&name, &" used ", &used, &" bytes"])
+            );
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn commandhost_writes_diagnostic_bytes_verbatim_through_stdio_without_libc() {
+    rt::testing::check(|| {
+        let _layer_49 = rt::sys::MemFs::provide();
+        let _layer_50 = rt::sys::env::Test::provide();
+        let _layer_51 = rt::sys::clock::Live::provide();
+        let _layer_52 = rt::sys::stdio::Capture::provide();
+
+        {
+            let _layer_48 = CommandHost::provide();
+
+            let mut tape: Vec<Str> = Vec::new();
+            query_host::diagnostic(&mut tape, "raw-no-nl");
+            query_host::diagnostic(&mut tape, "\nsecond\n");
+            assert_eq!(tape.len() as u64, 0);
+        }
+        assert_eq!(
+            &*rt::sys::stdio::Capture::stderr_text()?,
+            "raw-no-nl\nsecond\n"
+        );
+        Ok(())
     });
 }

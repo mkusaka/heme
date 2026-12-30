@@ -48,13 +48,6 @@ fn windows_batch_cancel_drain_captures_multi_chunk_tails_and_isolates_per_stream
 // std/sys/win_process/drain_race_tests.blood
 #[test]
 #[cfg(test)]
-fn windows_batch_cancel_drains_bound_stuck_pipes_enforce_sibling_budgets_and_bound_abandon() {
-    rt::testing::check(|| Ok(()));
-}
-
-// std/sys/win_process/drain_race_tests.blood
-#[test]
-#[cfg(test)]
 fn windows_run_batch_preserves_trailing_stdout_stderr_1_byte_output_and_exit_code_259() {
     rt::testing::check(|| Ok(()));
 }

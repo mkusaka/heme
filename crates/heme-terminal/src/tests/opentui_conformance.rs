@@ -366,7 +366,7 @@ let _ = match 'try_8: {
 match rt::os::close(rt::os::from_raw(fds.read)) { Ok(v) => v, Err(e) => break 'try_8 Err(e) };
 Ok(0i32)
 } { Ok(v) => v, Err(Errno { .. }) => 0, };
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let wrote: bool = h.write(b"ping");
 let stopped: bool = !h.is_tty();
 let _ = Host::close(h);
@@ -2794,7 +2794,7 @@ fn opentui_host_cursor_shape_color_register_one_inverse_and_replay_only_latest_v
 rt::testing::check(|| {
 {
 // Without an ExitCleanup slot, calls fail and must not latch cursor_*_set
-let mut hf = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, win: win_console_empty() };
+let mut hf = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 assert!(!hf.set_cursor_shape(CursorShape::Bar) && !hf.cursor_shape_set);
 assert!(!hf.set_cursor_color(1, 2, 3) && !hf.cursor_color_set);
 let _ = Host::close(hf);
@@ -2821,7 +2821,7 @@ Ok(0i32)
 } { Ok(v) => v, Err(Errno { .. }) => 0, };
 false
 } else {
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let mut all_ok: bool = rt::os::exit_cleanup::step(b"\x1b[?25l", b"\x1b[?25h") == 0;
 for i in 0u64..1600 {
 if !h.set_cursor_shape(if i == 1599 {
@@ -2884,7 +2884,7 @@ let reg_ok: bool = rt::os::exit_cleanup::register(fds.write, b"", -1, 0).is_ok()
 let res: bool = if !reg_ok {
 false
 } else {
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, opts: HostOptions { inline: 8, mouse: true, kitty: true, probes: true }, owns_cleanup: true, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, opts: HostOptions { inline: 8, mouse: true, kitty: true, probes: true }, owns_cleanup: true, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let pre_ok: bool = rt::os::exit_cleanup::step(b"\x1b[?25l", b"\x1b[?25h") == 0;
 host_inline_reserve(&mut h, 4);
 let post_ok: bool = h.is_tty() && h.inline_rows() == 4 && rt::os::exit_cleanup::step(b"\x1b[?2031h", b"\x1b[?2031l") == 0;

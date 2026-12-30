@@ -1,3 +1,6 @@
+const std.text.decode_char
+const std.text.is_ascii_alpha
+const std.text.is_whitespace
 const std.u64.to_u16
 const std.u64.to_u32
 layer std.sim.SimDisk
@@ -117,6 +120,7 @@ type SharedReadMap
 type Spec
 type Stat
 type SyncMode
+type TempDir
 type Usage
 type UsageKind
 type Vec

@@ -1,6 +1,36 @@
+--- a/procs/windows.rs
++++ b/procs/windows.rs
+@@ -232,5 +232,5 @@
+ units.push(u);
+ }
+-rt::utf16::utf16_to_utf8_lossy(&units)
++String::from_utf16_lossy(&units).into()
+ }
+ 
+@@ -262,5 +262,19 @@
+ let lo: u32 = (ticks & 0xFFFF_FFFF) as u32;
+ let hi: u32 = (ticks >> 32) as u32;
+-let (secs, nsec) = rt::sys::win_filetime_to_timespec(lo, hi);
++// The runtime exposes std.sys.win_filetime_to_timespec only to its own tests.
++let ticks = ((hi as u64) << 32) | lo as u64;
++const EPOCH: u64 = 116_444_736_000_000_000;
++let (secs, nsec) = if ticks == 0 {
++(0i64, 0i64)
++} else if ticks >= EPOCH {
++let diff = ticks - EPOCH;
++((diff / 10_000_000) as i64, ((diff % 10_000_000) * 100) as i64)
++} else {
++let diff = EPOCH - ticks;
++let whole = diff / 10_000_000;
++let rem = diff % 10_000_000;
++if rem == 0 { (-(whole as i64), 0) }
++else { (-((whole + 1) as i64), ((10_000_000 - rem) * 100) as i64) }
++};
+ let usec: u32 = if nsec > 0 {
+ (nsec / 1000) as u32
 --- a/tui.rs
 +++ b/tui.rs
-@@ -1513,5 +1513,5 @@
+@@ -1541,5 +1541,5 @@
  let (k, wd0) = kv;
  let wd_own__;
 -let wd: &str = if k == "K" && hidden > 0 {

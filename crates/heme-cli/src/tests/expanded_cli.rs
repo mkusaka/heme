@@ -4968,7 +4968,7 @@ impl Command for Args {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:1988 as
+// Defined in std/cli/cli_tests.blood:2027 as
 //     @derive(cli.Command, Copy)
 //     pub struct CtEnvDemo {
 //         @cli.Command(short: "p", env: "DEMO_PORT", default: "3000", help: "Port to listen on")
@@ -5033,7 +5033,7 @@ impl Command for CtEnvDemo {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2076 as
+// Defined in std/cli/cli_tests.blood:2115 as
 //     @derive(cli.Command)
 //     pub struct Aliased {
 //         @cli.Command(alias: "file", help: "What to read")
@@ -5187,7 +5187,7 @@ impl Command for Aliased {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2087 as
+// Defined in std/cli/cli_tests.blood:2126 as
 //     @derive(cli.Command)
 //     pub struct AliasRoles {
 //         @cli.Command(alias: "quiet", help: "Say nothing")
@@ -5423,7 +5423,7 @@ impl Command for AliasRoles {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2102 as
+// Defined in std/cli/cli_tests.blood:2141 as
 //     @derive(cli.Command)
 //     pub enum Remote {
 //         @cli.Command(alias: "info show", help: "Show one")
@@ -5593,7 +5593,7 @@ impl Command for Remote {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2119 as
+// Defined in std/cli/cli_tests.blood:2158 as
 //     @derive(cli.Command)
 //     pub struct RemoteCli {
 //         @cli.Command(short: "v", alias: "verb", help: "Say more")
@@ -5664,7 +5664,7 @@ impl Command for RemoteCli {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2332 as
+// Defined in std/cli/cli_tests.blood:2371 as
 //     @derive(cli.Command)
 //     pub struct ExactAliasCmd {
 //         @cli.Command(short: "i", alias: "+i", prescan: true, help: "Interactive")
@@ -5898,7 +5898,7 @@ impl Command for ExactAliasCmd {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2357 as
+// Defined in std/cli/cli_tests.blood:2396 as
 //     @derive(cli.Command)
 //     pub enum DefaultPlusAliasCmd {
 //         @cli.Command(root: true, help: "Run default")
@@ -6108,7 +6108,7 @@ impl Command for DefaultPlusAliasCmd {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2406 as
+// Defined in std/cli/cli_tests.blood:2445 as
 //     @derive(cli.Command)
 //     pub struct ShadowAliasCmd {
 //         @cli.Command(alias: "help", help: "Show the guide")
@@ -6255,7 +6255,7 @@ impl Command for ShadowAliasCmd {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2439 as
+// Defined in std/cli/cli_tests.blood:2478 as
 //     @derive(cli.Command)
 //     pub struct LongAliasCmd {
 //         @cli.Command(long: "custom", alias: "alt", help: "A custom value")
@@ -6322,7 +6322,7 @@ impl Command for LongAliasCmd {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2497 as
+// Defined in std/cli/cli_tests.blood:2536 as
 //     @derive(cli.Command)
 //     pub fn aliased_fn_cmd(@cli.Command(alias: "num", help: "How many") count: u8) -> u8 {
 //         count
@@ -6405,7 +6405,7 @@ pub fn Command_for_aliased_fn_cmd() -> u8 {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2604 as
+// Defined in std/cli/cli_tests.blood:2643 as
 //     @derive(cli.Command)
 //     pub struct ShadowExactHelpCmd {
 //         @cli.Command(alias: "--help", help: "Show the guide")
@@ -6512,7 +6512,7 @@ impl Command for ShadowExactHelpCmd {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2612 as
+// Defined in std/cli/cli_tests.blood:2651 as
 //     @derive(cli.Command)
 //     pub struct ShadowExactHelpBothCmd {
 //         @cli.Command(alias: "--help -h", help: "Show the guide")
@@ -6619,7 +6619,7 @@ impl Command for ShadowExactHelpBothCmd {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2620 as
+// Defined in std/cli/cli_tests.blood:2659 as
 //     @derive(cli.Command)
 //     pub struct ShadowExactHelpSplitCmd {
 //         @cli.Command(alias: "--help", help: "Show the guide")
@@ -6726,7 +6726,7 @@ impl Command for ShadowExactHelpSplitCmd {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2707 as
+// Defined in std/cli/cli_tests.blood:2746 as
 //     @derive(cli.Command, Copy)
 //     pub struct Acronyms {
 //         enableHTTP: bool,
@@ -6790,7 +6790,7 @@ impl Command for Acronyms {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2719 as
+// Defined in std/cli/cli_tests.blood:2758 as
 //     @derive(cli.Command, Copy)
 //     pub struct Presence {
 //         heading: Option<bool> = .None,
@@ -6856,7 +6856,7 @@ impl Command for Presence {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:2730 as
+// Defined in std/cli/cli_tests.blood:2769 as
 //     @derive(cli.Command)
 //     pub struct RawFiles {
 //         @cli.Command(positional: true)
@@ -6917,7 +6917,117 @@ impl Command for RawFiles {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:3366 as
+// Defined in std/cli/cli_tests.blood:3180 as
+//     @derive(cli.Command, Copy)
+//     priv struct ToggleExpandProbe {
+//         @cli.Command(short: "p", alias: "fancy", negatable: true, expand: "--color")
+//         priv pretty: cli.Toggle = cli.Toggle { on: false },
+//         priv color: bool = false,
+//     }
+impl Command for ToggleExpandProbe {
+    fn decode(v0: &Matches, v1: CmdId) -> Result<ToggleExpandProbe, Usage> {
+        let v2: bool = <bool as Value>::read(texts(v0, v1, "color"))
+            .map_err(|v2| invalid(v0, v1, "color", &v2.text, &v2.expected, &v2.detail))?;
+        let mut v3: ToggleExpandProbe = ToggleExpandProbe {
+            color: v2,
+            pretty: Toggle { on: false },
+        };
+        if !texts(v0, v1, "pretty").is_empty() {
+            v3.pretty = <Toggle as Value>::read(texts(v0, v1, "pretty"))
+                .map_err(|v4| invalid(v0, v1, "pretty", &v4.text, &v4.expected, &v4.detail))?;
+        }
+        Ok(v3)
+    }
+    fn header() -> Header {
+        Header {
+            name: Str::lit("toggle-expand-probe"),
+            about: Str::lit(
+                "Derived command for checking `cli.Toggle` inline `=false` suppression of `expand:`.",
+            ),
+            version: Str::new(),
+            after_help: Str::new(),
+        }
+    }
+    fn spec(v0: &mut Spec, v1: CmdId) {
+        buf_reserve(&mut v0.args, 2);
+        arg(
+            v0,
+            v1,
+            Str::lit("pretty"),
+            <Toggle as Value>::kind(),
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("p"),
+                    long: Str::lit("pretty"),
+                    aliases: vec![Str::lit("fancy")],
+                    negatable: true,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: vec![Str::lit("--color")],
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <Toggle as Value>::choices(),
+            },
+        );
+        arg(
+            v0,
+            v1,
+            Str::lit("color"),
+            <bool as Value>::kind(),
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::new(),
+                    long: Str::lit("color"),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: <bool as Value>::choices(),
+            },
+        );
+    }
+}
+
+// Defined in std/cli/cli_tests.blood:3489 as
 //     @derive(cli.Command)
 //     pub struct RawDerivedCli {
 //         @cli.Command(short: "q")
@@ -7329,7 +7439,7 @@ impl Command for RawDerivedCli {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:3559 as
+// Defined in std/cli/cli_tests.blood:3682 as
 //     @derive(cli.Command)
 //     priv struct IdealDemo {
 //         @cli.Command(short: "t", env: "IDEAL_TOKEN", help: "Auth token")
@@ -7657,7 +7767,7 @@ impl Command for IdealDemo {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:3578 as
+// Defined in std/cli/cli_tests.blood:3701 as
 //     @derive(cli.Command, Copy)
 //     priv enum DocFallbackRoot {
 //         @cli.Command(root: true)
@@ -7693,7 +7803,7 @@ impl Command for DocFallbackRoot {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:3747 as
+// Defined in std/cli/cli_tests.blood:3870 as
 //     @derive(cli.Command, Copy)
 //     priv struct NegDefaults {
 //         priv offset: i64 = -1,
@@ -7977,7 +8087,7 @@ impl Command for NegDefaults {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:3778 as
+// Defined in std/cli/cli_tests.blood:3901 as
 //     @derive(cli.Command, Copy)
 //     priv struct OptBoolFlags {
 //         @cli.Command(negatable: true)
@@ -8256,7 +8366,7 @@ impl Command for OptBoolFlags {
     }
 }
 
-// Defined in std/cli/cli_tests.blood:3819 as
+// Defined in std/cli/cli_tests.blood:3942 as
 //     @derive(cli.Command, Copy)
 //     priv struct CountNegArgs {
 //         @cli.Command(short: "v", count: true, negate: "--quiet, -Q", conflicts: "silent")

@@ -492,10 +492,10 @@ self.step_sparse_tagged(st & AC_PAYLOAD_MASK, raw_b)
 }
 
 impl AhoCorasick {
-/// Record all outputs ending at `at` in state `start_s` into `(best_lo, best_hi, best_idx)`
-/// without word-boundary checks.
+/// Record all outputs ending at `at` in state `start_s` into `(best_lo, best_hi, best_idx)`,
+/// checking word/boundary edges when `edges` is `.Some`.
 #[cold]
-pub(crate) fn record_hits_bare(&self, start_s: u32, at: u64, tie: AcTie, best_lo: &mut u64, best_hi: &mut u64, best_idx: &mut u64) {
+pub(crate) fn record_hits(&self, edges: Option<&Matcher>, d: &[u8], start_s: u32, at: u64, tie: AcTie, best_lo: &mut u64, best_hi: &mut u64, best_idx: &mut u64) {
 let mut s: u32 = start_s;
 loop {
 let nd: AcNode = self.nodes[s as u64 as usize];
@@ -510,45 +510,15 @@ at > *best_hi || (at == *best_hi && idx < *best_idx)
 idx < *best_idx
 };
 if lo < *best_lo || (lo == *best_lo && tie_ok) {
-*best_lo = lo;
-*best_hi = at;
-*best_idx = idx;
-}
-o = out.next;
-}
-if nd.out_link == AC_NONE {
-break;
-}
-s = nd.out_link;
-}
-}
-}
-
-impl AhoCorasick {
-/// Record all outputs ending at `at` in state `start_s`, checking `m.wrap_word` when enabled.
-#[cold]
-pub(crate) fn record_hits_mode(&self, m: &Matcher, d: &[u8], start_s: u32, at: u64, tie: AcTie, best_lo: &mut u64, best_hi: &mut u64, best_idx: &mut u64) {
-if !ac_has_edge_check(self, m) {
-self.record_hits_bare(start_s, at, tie, best_lo, best_hi, best_idx);
-return;
-}
-let mut s: u32 = start_s;
-loop {
-let nd: AcNode = self.nodes[s as u64 as usize];
-let mut o: u32 = nd.out;
-while o != AC_NONE {
-let out: AcOut = self.outs[o as u64 as usize];
-let lo: u64 = at.wrapping_sub(out.len as u64);
-let idx: u64 = out.idx as u64;
-let tie_ok: bool = if matches!(tie, AcTie::Longest) {
-at > *best_hi || (at == *best_hi && idx < *best_idx)
-} else {
-idx < *best_idx
+let ok = match edges {
+None => true,
+Some(m) => ac_edges_ok(self, m, d, lo, at),
 };
-if (lo < *best_lo || (lo == *best_lo && tie_ok)) && ac_edges_ok(self, m, d, lo, at) {
+if ok {
 *best_lo = lo;
 *best_hi = at;
 *best_idx = idx;
+}
 }
 o = out.next;
 }
@@ -571,7 +541,7 @@ let mut at: u64 = start_at;
 let mut best_lo: u64 = u64::MAX;
 let mut best_hi: u64 = 0;
 let mut best_idx: u64 = u64::MAX;
-self.record_hits_bare(node, at, tie, &mut best_lo, &mut best_hi, &mut best_idx);
+self.record_hits(None, d, node, at, tie, &mut best_lo, &mut best_hi, &mut best_idx);
 while at < d.len() as u64 {
 if best_lo != u64::MAX && at.wrapping_sub(best_lo) > self.depth[node as u64 as usize] as u64 {
 break;
@@ -581,7 +551,7 @@ at = at.wrapping_add(1);
 cur = e2 & AC_STATE_MASK;
 node = self.entry_node(cur);
 if e2 >= AC_MATCH_BIT {
-self.record_hits_bare(node, at, tie, &mut best_lo, &mut best_hi, &mut best_idx);
+self.record_hits(None, d, node, at, tie, &mut best_lo, &mut best_hi, &mut best_idx);
 }
 }
 if best_lo == u64::MAX {
@@ -675,8 +645,8 @@ None
 }
 
 impl AhoCorasick {
-/// Tagged dense-table scan supporting `first_n` SIMD skip, `fold`, and `m.wrap_word`.
-pub(crate) fn find_general(&self, m: &Matcher, d: &[u8], from: u64, tie: AcTie) -> Option<Span> {
+/// Tagged dense-table scan supporting `first_n` SIMD skip, `fold`, and optional edge checks.
+pub(crate) fn find_general(&self, edges: Option<&Matcher>, d: &[u8], from: u64, tie: AcTie) -> Option<Span> {
 let dense = &self.dense[..self.dense.len()];
 let dmask: u64 = (dense.len() as u64).wrapping_sub(1);
 if dense.len() < 256 || (dense.len() as u64 & dmask) != 0 {
@@ -717,7 +687,7 @@ let e: u32 = self.step_tagged(dense, dmask, st, d[at as usize]);
 at = at.wrapping_add(1);
 st = e & AC_STATE_MASK;
 if e >= AC_MATCH_BIT {
-self.record_hits_mode(m, d, self.entry_node(st), at, tie, &mut best_lo, &mut best_hi, &mut best_idx);
+self.record_hits(edges, d, self.entry_node(st), at, tie, &mut best_lo, &mut best_hi, &mut best_idx);
 }
 if best_lo != u64::MAX && at.wrapping_sub(best_lo) > self.depth[self.entry_node(st) as u64 as usize] as u64 {
 break;
@@ -770,67 +740,15 @@ AcTie::Longest
 } else {
 AcTie::First
 };
-if self.first_n == 0 && !ac_has_edge_check(self, m) {
+let edges = if ac_has_edge_check(self, m) {
+Some(m)
+} else {
+None
+};
+if self.first_n == 0 && matches!(edges, None) {
 return self.find_plain(d, from, tie);
 }
-self.find_general(m, d, from, tie)
-}
-}
-
-impl AhoCorasick {
-/// Tagged dense-table byte scan supporting `first_n` SIMD skip and `fold` without a `Matcher`.
-pub(crate) fn find_bytes_general(&self, d: &[u8], from: u64) -> Option<Span> {
-let dense = &self.dense[..self.dense.len()];
-let dmask: u64 = (dense.len() as u64).wrapping_sub(1);
-if dense.len() < 256 || (dense.len() as u64 & dmask) != 0 {
-return None;
-}
-let has_skip: bool = !self.fold && self.first_n > 0;
-let nib_ok: bool = !has_skip && self.first_nib_ok;
-let lv: U8x32 = U8x32::from_array(self.first_nib_lo);
-let hv: U8x32 = U8x32::from_array(ASCII_NIB_HI);
-let m0f: U8x32 = U8x32::splat(15);
-let sh4: U8x32 = U8x32::splat(4);
-let z: U8x32 = U8x32::splat(0);
-let mut st: u32 = 0;
-let mut at: u64 = from;
-let mut best_lo: u64 = u64::MAX;
-let mut best_hi: u64 = 0;
-let mut best_idx: u64 = u64::MAX;
-while at < d.len() as u64 {
-if st == 0 {
-if has_skip && (d.len() as u64).wrapping_sub(at) >= 64 {
-let skip: u64 = ac_first_mask(self, d, at);
-if skip == 0 {
-at = at.wrapping_add(64);
-continue;
-}
-at = at.wrapping_add(skip.trailing_zeros() as u64);
-} else if nib_ok && (d.len() as u64).wrapping_sub(at) >= 32 {
-let v: U8x32 = U8x32::load(d, at as usize);
-let pm: u32 = (!(lv.swizzle(v & m0f) & hv.swizzle(v >> sh4)).eq(z)).bitmask();
-if pm == 0 {
-at = at.wrapping_add(32);
-continue;
-}
-at = at.wrapping_add((pm as u64).trailing_zeros() as u64);
-}
-}
-let e: u32 = self.step_tagged(dense, dmask, st, d[at as usize]);
-at = at.wrapping_add(1);
-st = e & AC_STATE_MASK;
-if e >= AC_MATCH_BIT {
-self.record_hits_bare(self.entry_node(st), at, AcTie::First, &mut best_lo, &mut best_hi, &mut best_idx);
-}
-if best_lo != u64::MAX && at.wrapping_sub(best_lo) > self.depth[self.entry_node(st) as u64 as usize] as u64 {
-break;
-}
-}
-if best_lo == u64::MAX {
-None
-} else {
-Some(Span { lo: best_lo, hi: best_hi })
-}
+self.find_general(edges, d, from, tie)
 }
 }
 
@@ -849,7 +767,7 @@ return None;
 if self.first_n == 0 {
 return self.find_plain(d, from, AcTie::First);
 }
-self.find_bytes_general(d, from)
+self.find_general(None, d, from, AcTie::First)
 }
 }
 

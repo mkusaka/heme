@@ -5,32 +5,38 @@ A finished implementation alone does not make Parity or Conformance `x`.
 
 | Heme | Blood | Analysis | Implementation | Parity | Conformance | Benchmark | Release |
 |---|---|---|---|---|---|---|---|
-| hgrep | bgrep | x | x | x | x | ~ | - |
-| hfd | bfd | x | x | x | x | ~ | - |
-| hdu | bdu | x | x | x | x | ~ | - |
-| hjq | bjq | x | x | x | x | ~ | - |
-| hawk | bawk | x | x | x | x | ~ | - |
-| hcsv | bcsv | x | x | x | x | ~ | - |
-| hdiff | bdiff | x | x | x | x | ~ | - |
-| hsort | bsort | x | x | x | x | ~ | - |
-| htoml | btoml | x | x | x | x | ~ | - |
-| hpm | bpm | x | x | x | x | ~ | - |
-| hbat | bbat | x | x | x | x | ~ | - |
-| hfzf | bfzf | x | x | x | x | ~ | - |
-| hhash | bhash | x | x | x | x | ~ | - |
-| hloc | blood-loc | x | x | x | x | ~ | - |
-| hsd | blood-sd | x | x | x | x | ~ | - |
-| hmd | bmd | x | x | x | x | ~ | - |
-| hsed | bsed | x | x | x | x | ~ | - |
-| hsqlite | bsqlite | x | x | x | x | ~ | - |
-| hwc | bwc | x | x | x | x | ~ | - |
-| hbench | bbench | x | x | x | x | ~ | - |
+| hgrep | bgrep | x | x | ~ | ~ | ~ | - |
+| hfd | bfd | x | x | ~ | ~ | ~ | - |
+| hdu | bdu | x | x | ~ | ~ | ~ | - |
+| hjq | bjq | x | x | ~ | ~ | ~ | - |
+| hawk | bawk | x | x | ~ | ~ | ~ | - |
+| hcsv | bcsv | x | x | ~ | ~ | ~ | - |
+| hdiff | bdiff | x | x | ~ | ~ | ~ | - |
+| hsort | bsort | x | x | ~ | ~ | ~ | - |
+| htoml | btoml | x | x | ~ | ~ | ~ | - |
+| hpm | bpm | x | x | ~ | ~ | ~ | - |
+| hbat | bbat | x | ~ | ~ | ~ | ~ | - |
+| hfzf | bfzf | x | x | ~ | ~ | ~ | - |
+| hhash | bhash | x | x | ~ | ~ | ~ | - |
+| hloc | blood-loc | x | x | ~ | ~ | ~ | - |
+| hsd | blood-sd | x | x | ~ | ~ | ~ | - |
+| hmd | bmd | x | x | ~ | ~ | ~ | - |
+| hsed | bsed | x | x | ~ | ~ | ~ | - |
+| hsqlite | bsqlite | x | ~ | ~ | ~ | ~ | - |
+| hwc | bwc | x | x | ~ | ~ | ~ | - |
+| hbench | bbench | x | x | ~ | ~ | ~ | - |
 
 Every `~` and `-` is explained here:
 
-- Benchmark: instructions and memory of every workload are in the [README](../README.md#performance). CPU times come from Linux machines of GitHub Actions. Times on macOS are missing: they need an idle machine.
-- Tests of the standard library: `heme-rt` runs 1,979 of 5,413. [Its test map](tools/heme-rt.md) counts the others by reason.
+- Blood v0.0.28 (`c3b7430d`): rebuilt all 20 reference binaries on macOS ARM64. All 9,836 cases passed both against the recorded results and in `heme-conformance --live` (no known divergences). Linux ARM64 and x86-64 still need verification against this pin. Earlier three-platform results are not evidence for the new version.
+- macOS ARM64: `cargo nextest run --workspace --no-fail-fast` passed 9,103 tests in the staged update (5 skipped; nextest flagged 1 as leaky). Formatting, workspace Clippy with warnings denied, and `cargo shear` passed. `rt.py check` still differs from the checked-in runtime.
+- [SQLite FTS5 batching](tools/hsqlite-engine.md#blood-v0028-update-partial): ported direct `INSERT SELECT` and normal-content `DELETE`. All 12 batch tests and 471 live cases passed. See the [30-run comparison](blood-28-performance.md#fts5-after-porting-the-batch-path) for the insert workload.
+- [hbat](tools/hbat.md) implements a subset of the Git reader. The [SQL engine](tools/hsqlite.md) and [runtime](tools/heme-rt.md) still have upstream changes and tests to port.
+- Benchmark: [local v0.0.25 to v0.0.28 comparison](blood-28-performance.md) on macOS ARM64. The [README](../README.md#performance) and [Grace comparison](blood-rust-grace.md) still report v0.0.25 measurements; the local comparison is not a publication run.
+- Tests of the standard library: 1,989 of 5,654 matched in `heme-rt` and `heme-cli`. [The test map](tools/heme-rt.md) counts the others by reason.
 - Release: none is planned. The tools are installed from source with `cargo install-git`. The release workflow exists but has never run.
+
+The [release updater](../scripts/blood2rs/README.md#updating-a-release) stages a candidate outside the source tree. On macOS ARM64 at v0.0.28, `edits.py check` on the regenerated outputs reported zero differing lines in 40 packages after patches. This does not cover handwritten code, the SQLite engine or the runtime. `hbat`, `hbench` and `hgrep` still emit translator diagnostics; the updater leaves these packages for review.
 
 How the code came from Blood:
 

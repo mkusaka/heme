@@ -25,5 +25,6 @@ pub use heme_rt as rt;
 #[global_allocator]
 static COUNTING: heme_rt::testing::Counting = heme_rt::testing::Counting;
 
+use heme_rt::BTreeMap as AncestorMap;
 include!("mods.rs");
 mod raw;

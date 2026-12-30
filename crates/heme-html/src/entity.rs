@@ -159,7 +159,7 @@ let n = name.len() as u64;
 if n == 0 || n > MAX_ENTITY_NAME_LEN {
 return 0;
 }
-let mut h = ENTITY_HASH_INIT;
+let mut h = rt::hash::FNV32_BASIS;
 for i in 0..n {
 let b = name[i as usize];
 if !rt::text::is_ascii_alnum(b) {
@@ -232,7 +232,7 @@ n
 from + MAX_ENTITY_NAME_LEN
 };
 let mut k = from;
-let mut h = ENTITY_HASH_INIT;
+let mut h = rt::hash::FNV32_BASIS;
 let mut no_semi: Option<(u64, u64)> = None;
 while k < lim {
 let cb = src[k as usize];

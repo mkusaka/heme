@@ -36,279 +36,30 @@ pub(crate) fn move_buf_into(src: Vec<Value>, dst: &mut Vec<Value>) {
 /// and dropping `b` never recurses into already-visited children.
 #[inline]
 pub(crate) fn take_slot_null(b: &mut Vec<Value>, at: u64) -> Value {
-    b.push_grown(Value::Null);
-    let last = b.len() as u64 - 1;
-    b.swap(at as usize, last as usize);
-    b.pop().expect("pop of an empty buffer")
+    std::mem::replace(&mut b[at as usize], Value::Null)
 }
 
-/// Drops an arbitrarily deep `Value` iteratively in O(1) native stack so rejecting an oversized
-/// tree never overflows generated recursive drop glue (zero heap allocation when depth < 64).
+// compat: expires: 2027-01-24 (#7229) delete once #4740, #4693, #4601, and #3075 merge or close and apps/bjq callers are swept
+/// Drops `v` via the compiler's iterative cyclic `buf<Value>` drop glue (`@__blood_schedule_drop`
+/// on LLVM, `--dev`, and WASM). New code should rely on normal drops.
+#[inline]
 pub(crate) fn drop_value_iter(v: Value) {
-    if !has_depth_at_least(&v, FAST_WALK_DEPTH) {
-        return;
-    }
-    let mut work = vec![v];
-    while !work.is_empty() {
-        let mut cur = work.pop().expect("pop of an empty buffer");
-        match &mut cur {
-            Value::List(items) => {
-                let items = rt::deep::take(items);
-                let mut b = items;
-                while !b.is_empty() {
-                    work.push_grown(b.pop().expect("pop of an empty buffer"));
-                }
-            }
-            Value::Object(obj) => {
-                let obj = rt::deep::take(obj);
-                let mut b = obj.values;
-                while !b.is_empty() {
-                    work.push_grown(b.pop().expect("pop of an empty buffer"));
-                }
-            }
-            _ => {}
-        }
-    }
+    let _ = v;
 }
 
+// compat: expires: 2027-01-24 (#7229) delete once #4740, #4693, #4601, and #3075 merge or close and apps/bjq callers are swept
+/// Truncates `vec` to `target` via `Vec.truncate` (a no-op when `target >= vec.len()`).
+#[inline]
 pub(crate) fn truncate_vec_values_iter(vec: &mut Vec<Value>, target: u64) {
-    while vec.len() as u64 > target {
-        drop_value_iter(vec.pop().expect("pop of an empty buffer"));
-    }
+    vec.truncate(target as usize);
 }
 
-#[derive(Debug)]
-pub(crate) struct CloneFrame {
-    pub(crate) is_obj: bool,
-    pub(crate) len: u64,
-    pub(crate) at: u64,
-    pub(crate) dst_keys: Vec<Str>,
-    pub(crate) dst_vals: Vec<Value>,
-    pub(crate) dst_idx: Vec<u32>,
-}
-
-pub(crate) fn prepare_clone_container(
-    v: &Value,
-    kbox: &mut Vec<Vec<Str>>,
-    lbox: &mut Vec<Vec<Value>>,
-    ibox: &mut Vec<Vec<u32>>,
-) -> (bool, u64) {
-    match v {
-        Value::List(items) => {
-            let n = items.len() as u64;
-            let mut dv = Vec::new();
-            buf_reserve(&mut dv, n);
-            kbox.push_grown(Vec::new());
-            lbox.push_grown(dv);
-            ibox.push_grown(Vec::new());
-            (false, n)
-        }
-        Value::Object(obj) => {
-            let n = obj.keys.len() as u64;
-            let mut dk = Vec::new();
-            buf_reserve(&mut dk, n);
-            for i in 0..n {
-                dk.push_grown(obj.keys[i as usize].clone());
-            }
-            let mut dv = Vec::new();
-            buf_reserve(&mut dv, n);
-            kbox.push_grown(dk);
-            lbox.push_grown(dv);
-            ibox.push_grown(rt::clone_vec(&obj.index));
-            (true, n)
-        }
-        _ => {
-            kbox.push_grown(Vec::new());
-            lbox.push_grown(Vec::new());
-            ibox.push_grown(Vec::new());
-            (false, 0)
-        }
-    }
-}
-
-pub(crate) fn unpack_clone_frame(
-    f: CloneFrame,
-    kbox: &mut Vec<Vec<Str>>,
-    lbox: &mut Vec<Vec<Value>>,
-    ibox: &mut Vec<Vec<u32>>,
-) -> (bool, u64, u64) {
-    let is_obj = f.is_obj;
-    let n = f.len;
-    let at = f.at;
-    let dk = f.dst_keys;
-    let dv = f.dst_vals;
-    let di = f.dst_idx;
-    kbox.push_grown(dk);
-    lbox.push_grown(dv);
-    ibox.push_grown(di);
-    (is_obj, n, at)
-}
-
-pub(crate) fn clone_value_deep(root: &Value) -> Value {
-    if !has_depth_at_least(root, 8) {
-        return root.clone();
-    }
-    let mut frames: Vec<CloneFrame> = Vec::new();
-    let mut slices: Vec<&[Value]> = Vec::new();
-    let mut cursor: Vec<u64> = Vec::new();
-    let mut kbox: Vec<Vec<Str>> = Vec::new();
-    let mut lbox: Vec<Vec<Value>> = Vec::new();
-    let mut ibox: Vec<Vec<u32>> = Vec::new();
-    let mut handoff = Vec::new();
-    let empty_vals: &[Value] = &[];
-    let (root_obj, root_n) = prepare_clone_container(root, &mut kbox, &mut lbox, &mut ibox);
-    let rdk = kbox.pop().expect("pop of an empty buffer");
-    let mut rdv = lbox.pop().expect("pop of an empty buffer");
-    let rdi = ibox.pop().expect("pop of an empty buffer");
-    let root_slice = match root {
-        Value::List(items) => &items[..items.len()],
-        Value::Object(obj) => &obj.values[..obj.values.len()],
-        _ => empty_vals,
-    };
-    let mut rat: u64 = 0;
-    let mut root_deep: Option<u64> = None;
-    while rat < root_n {
-        if !has_depth_at_least(&root_slice[rat as usize], 8) {
-            rdv.push_grown(root_slice[rat as usize].clone());
-            rat += 1;
-        } else {
-            root_deep = Some(rat);
-            break;
-        }
-    }
-    if let Some(da) = root_deep {
-        frames.push_grown(CloneFrame {
-            is_obj: root_obj,
-            len: root_n,
-            at: da + 1,
-            dst_keys: rdk,
-            dst_vals: rdv,
-            dst_idx: rdi,
-        });
-        slices.push_grown(root_slice);
-        cursor.push_grown(da);
-    } else {
-        return if root_obj {
-            object_of_parts(rdk, rdv, rdi)
-        } else {
-            let _k = rdk;
-            let _i = rdi;
-            Value::List(rdv)
-        };
-    }
-    loop {
-        loop {
-            let top_s = slices[slices.len() - 1];
-            let last_idx = cursor[cursor.len() - 1];
-            if !has_depth_at_least(&top_s[last_idx as usize], 8) {
-                handoff.push_grown(top_s[last_idx as usize].clone());
-                break;
-            }
-            let (is_obj, n) =
-                prepare_clone_container(&top_s[last_idx as usize], &mut kbox, &mut lbox, &mut ibox);
-            let dk = kbox.pop().expect("pop of an empty buffer");
-            let mut dv = lbox.pop().expect("pop of an empty buffer");
-            let di = ibox.pop().expect("pop of an empty buffer");
-            let next_s = match &top_s[last_idx as usize] {
-                Value::List(items) => &items[..items.len()],
-                Value::Object(obj) => &obj.values[..obj.values.len()],
-                _ => empty_vals,
-            };
-            let mut at: u64 = 0;
-            let mut deep_opt: Option<u64> = None;
-            while at < n {
-                if !has_depth_at_least(&next_s[at as usize], 8) {
-                    dv.push_grown(next_s[at as usize].clone());
-                    at += 1;
-                } else {
-                    deep_opt = Some(at);
-                    break;
-                }
-            }
-            if let Some(da) = deep_opt {
-                frames.push_grown(CloneFrame {
-                    is_obj,
-                    len: n,
-                    at: da + 1,
-                    dst_keys: dk,
-                    dst_vals: dv,
-                    dst_idx: di,
-                });
-                slices.push_grown(next_s);
-                cursor.push_grown(da);
-                continue;
-            } else {
-                handoff.push_grown(if is_obj {
-                    object_of_parts(dk, dv, di)
-                } else {
-                    let _k = dk;
-                    let _i = di;
-                    Value::List(dv)
-                });
-                break;
-            }
-        }
-        let mut stepped = false;
-        while !frames.is_empty() {
-            let built = handoff.pop().expect("pop of an empty buffer");
-            let (is_obj, n, at0) = unpack_clone_frame(
-                frames.pop().expect("pop of an empty buffer"),
-                &mut kbox,
-                &mut lbox,
-                &mut ibox,
-            );
-            let mut at = at0;
-            cursor.truncate(cursor.len() - 1);
-            let parent_s = slices[slices.len() - 1];
-            let dk = kbox.pop().expect("pop of an empty buffer");
-            let mut dv = lbox.pop().expect("pop of an empty buffer");
-            let di = ibox.pop().expect("pop of an empty buffer");
-            dv.push_grown(built);
-            let mut deep_opt: Option<u64> = None;
-            while at < n {
-                if !has_depth_at_least(&parent_s[at as usize], 8) {
-                    dv.push_grown(parent_s[at as usize].clone());
-                    at += 1;
-                } else {
-                    deep_opt = Some(at);
-                    break;
-                }
-            }
-            if let Some(da) = deep_opt {
-                frames.push_grown(CloneFrame {
-                    is_obj,
-                    len: n,
-                    at: da + 1,
-                    dst_keys: dk,
-                    dst_vals: dv,
-                    dst_idx: di,
-                });
-                cursor.push_grown(da);
-                stepped = true;
-                break;
-            } else {
-                let _ = slices.pop().expect("pop of an empty buffer");
-                handoff.push_grown(if is_obj {
-                    object_of_parts(dk, dv, di)
-                } else {
-                    let _k = dk;
-                    let _i = di;
-                    Value::List(dv)
-                });
-            }
-        }
-        if !stepped {
-            return handoff.pop().expect("pop of an empty buffer");
-        }
-    }
-}
-
+// compat: expires: 2027-01-24 (#7229) delete once #4740, #4693, #4601, and #3075 merge or close and apps/bjq callers are swept
+/// Clones `v` via the compiler's iterative cyclic `buf<Value>` clone glue
+/// (`@__blood_schedule_clone` on LLVM, `--dev`, and WASM). New code should call `.clone()` directly.
 #[inline]
 pub(crate) fn clone_value(v: &Value) -> Value {
-    if !has_depth_at_least(v, FAST_WALK_DEPTH) {
-        return v.clone();
-    }
-    clone_value_deep(v)
+    v.clone()
 }
 
 #[derive(Debug)]

@@ -1014,9 +1014,9 @@ pub current_median_s: f64,
 pub ratio: f64,
 pub ci_lo: f64,
 pub ci_hi: f64,
-/// Two-sided Welch p-value over the two runs' wall-time samples.
-pub p_value: f64,
-/// `p_value < 0.05`.
+/// Two-sided Welch p-value over the two runs' wall-time samples; omitted when unjudged.
+pub p_value: Option<f64>,
+/// `true` when judged and `p_value < 0.05`.
 pub significant: bool,
 /// Percent slower than the baseline (negative when faster).
 pub delta_pct: f64,

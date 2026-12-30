@@ -25,6 +25,7 @@ pub use heme_rt as rt;
 #[global_allocator]
 static COUNTING: heme_rt::testing::Counting = heme_rt::testing::Counting;
 
+use heme_rt::BTreeMap as OrderedMap;
 include!("mods.rs");
 #[cfg(test)]
 mod growth;

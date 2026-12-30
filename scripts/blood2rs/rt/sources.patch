@@ -103,17 +103,6 @@
      if !(std.os.target() is .Linux) { return }
      provide { std.os.Libc, std.sys.SystemFs, std.sys.ProcSys, TtyTestPipeSys, TtyTestRawErrStdio, TtyPipeSys } {
          let prev_handler: u64 = std.sys.ProcSys.signal(std.sys.SIGPIPE, std.os.SIG_DFL)
---- a/std/sys/fs_tests.blood
-+++ b/std/sys/fs_tests.blood
-@@ -7358,7 +7358,7 @@
-         let b_lnb = fs_probe_block_token();
-         std.sys.Fs.lock(fd, std.os.FlockMode.SharedNonBlocking)?;
-         let a_lnb = fs_probe_block_token();
--        if !fs_block_gen_delta_ok(b_lnb, a_lnb, 2u64) { return 29i32 }
-+        if !fs_block_gen_delta_ok(b_lnb, a_lnb, 2u64) { return 29i32 }; std.sys.Fs.lock(fd, std.os.FlockMode.Unlock)?  // macOS 27 takes the shared lock for a conflict below
- 
-         let b_lrs = fs_probe_block_token();
-         std.sys.Fs.lock(fd, std.os.FlockMode.RangeShared { start: 0u64, len: 4u64 })?;
 --- a/std/sys/fs/lock_tests.blood
 +++ b/std/sys/fs/lock_tests.blood
 @@ -8,20 +8,20 @@
@@ -780,8 +769,8 @@
              assert record.open_calls == 1
              assert record.last_path == expected
              assert record.last_how == .Some(.ReadWriteCreateNoFollow)
-@@ -841,31 +841,31 @@
-             invalid.push("\\\\?\\C:\\dir\\data:stream")
+@@ -844,31 +844,31 @@
+             invalid.push("sub.\\keep.txt")
          }
          for bad in invalid {
 -            Fs.Probe.TestControl.reset()

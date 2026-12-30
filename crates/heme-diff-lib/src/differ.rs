@@ -49,8 +49,8 @@ impl Differ {
             right: Vec::with_capacity(rows as usize),
             dict: Dictionary {
                 slots: Vec::new(),
-                items: Vec::new(),
                 small: Vec::new(),
+                items: Vec::new(),
                 active_cap: 0,
             },
             ids: Vec::new(),
@@ -104,7 +104,7 @@ impl Differ {
         self.scratch.edits.clear();
         let base_v = &self.base[..];
         let n = self.left.len() as u64 - 1;
-        let raw_p = common_prefix_bytes(base_v, revision);
+        let raw_p = rt::bytes::common_prefix_len(base_v, revision);
         if raw_p == base_v.len() as u64 && raw_p == revision.len() as u64 {
             if n > 0 {
                 emit(&mut self.scratch.edits, EditOp::Equal, 0, n, 0, n);
@@ -207,8 +207,7 @@ impl Differ {
                 return;
             }
         }
-        emit(&mut self.scratch.edits, EditOp::Delete, 0, n, 0, 0);
-        emit(&mut self.scratch.edits, EditOp::Insert, n, 0, 0, m);
+        emit_replace(&mut self.scratch.edits, 0, n, 0, m);
     }
 }
 
@@ -240,26 +239,15 @@ pub(crate) fn editor_script(a: &[u8], b: &[u8]) -> Vec<Edit> {
     let m = right.len() as u64 - 1;
     if n + m < ANCHOR_MIN {
         let mut sa: u64 = 0;
-        let mut sb: u64 = 0;
-        while sa < n && sb < m && line_eq_at(a, &left, sa, b, &right, sb) {
-            sa += 1;
-            sb += 1;
-        }
         let mut ea = n;
+        let mut sb: u64 = 0;
         let mut eb = m;
-        while ea > sa && eb > sb && line_eq_at(a, &left, ea - 1, b, &right, eb - 1) {
-            ea -= 1;
-            eb -= 1;
-        }
+        trim_equal_lines(a, &left, b, &right, &mut sa, &mut ea, &mut sb, &mut eb);
         if sa > 0 {
             emit(&mut out, EditOp::Equal, 0, sa, 0, sb);
         }
-        if sa == ea {
-            if eb > sb {
-                emit(&mut out, EditOp::Insert, sa, 0, sb, eb - sb);
-            }
-        } else if sb == eb {
-            emit(&mut out, EditOp::Delete, sa, ea - sa, sb, 0);
+        if sa == ea || sb == eb {
+            emit_replace(&mut out, sa, ea - sa, sb, eb - sb);
         } else {
             let mut work = Work { steps: WORK_BUDGET };
             let mut vf: Vec<i32> = Vec::new();

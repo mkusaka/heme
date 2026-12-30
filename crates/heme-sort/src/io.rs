@@ -222,7 +222,7 @@ Ok(())
 /// Outcome of probing a path with `Fs.stat_follow_os` for alias detection. Only confirmed
 /// absence (`.NotFound` or `.NotDir`) yields `.Absent`; other errors yield `.Unknown` so
 /// output/input overlap checks fail closed instead of treating an unreadable path as missing.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum StatProbe {
 Present(Stat),
 Absent,
@@ -264,16 +264,6 @@ _ => false,
 /// Whether `path_a` and `path_b` may name one file: by `Stat.file_id()` (following symlinks via
 /// `Fs`, conservative for regular files without a `FileId`) when both exist, else by
 /// parent-directory `FileId` + exact raw leaf bytes, else by UTF-8 `Fs.resolve`.
-pub(crate) fn io_is_same_file_os(path_a: &OsPath, path_b: &OsPath) -> bool {
-if rt::bytes::eq(path_a.view_of(), path_b.view_of()) {
-return true;
-}
-if path_a.len() == 0 || path_b.len() == 0 {
-return false;
-}
-same_file_with_stat_os(path_a, &io_stat_follow_os(path_a), path_b)
-}
-
 pub(crate) fn same_file_with_stat_os(path_a: &OsPath, st_a_probe: &StatProbe, path_b: &OsPath) -> bool {
 if rt::bytes::eq(path_a.view_of(), path_b.view_of()) {
 return true;
@@ -325,18 +315,19 @@ return io_same_resolved(&sa, &sb);
 false
 }
 
-/// Whether standard input may refer to the same file as `out_st`.
+/// Whether standard input may refer to the same file as `out_st`. Because `std.sys.stdin_stat()`
+/// collapses every `Fs.stat_fd(0)` error into `.None`, `.None` is treated like `StatProbe.Unknown`
+/// so non-absence errors fail closed (matching `same_file_with_stat_os`).
 pub(crate) fn io_stdin_matches(out_st: &StatProbe) -> bool {
 if matches!(out_st, StatProbe::Absent) {
 return false;
 }
-let Some(stdin_st) = rt::sys::stdin_stat() else {
-return false;
-};
-match out_st {
-StatProbe::Present(st) => io_stats_may_alias(stdin_st, *st),
-StatProbe::Unknown => matches!(stdin_st.kind, FileKind::File),
-StatProbe::Absent => false,
+match (rt::sys::stdin_stat(), out_st.clone()) {
+(Some(stdin_st), StatProbe::Present(st)) => io_stats_may_alias(stdin_st, st),
+(Some(stdin_st), StatProbe::Unknown) => matches!(stdin_st.kind, FileKind::File),
+(None, StatProbe::Present(st)) => matches!(st.kind, FileKind::File),
+(None, StatProbe::Unknown) => true,
+(_, StatProbe::Absent) => false,
 }
 }
 

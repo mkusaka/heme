@@ -11,6 +11,7 @@ rust-version.workspace = true
 doctest = false
 
 [dependencies]
+heme-git = { path = "../heme-git", version = "0.1.0" }
 heme-rt = { path = "../heme-rt", version = "0.1.0" }
 libc = "0.2"
 

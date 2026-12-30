@@ -109,9 +109,12 @@ assert!(scan_padded_hit(&code, IsaKind::Sha, op as u32));
 assert!(!is_baseline_compatible(&scan_x86_64(&code)));
 }
 assert!(scan_padded_hit(b"\x0f\x3a\xcc\xc1\x00", IsaKind::Sha, 0xCC));
-// ADX: adcx (66 0F 38 F6) and adox (F3 0F 38 F6).
+// ADX: adcx (66 0F 38 F6) and adox (F3 0F 38 F6; F3 overrides 66 and earlier F2).
 assert!(scan_padded_hit(b"\x66\x0f\x38\xf6\xc1", IsaKind::Adx, 0xF6));
 assert!(scan_padded_hit(b"\xf3\x0f\x38\xf6\xc1", IsaKind::Adx, 0xF6));
+assert!(scan_padded_hit(b"\x66\xf3\x0f\x38\xf6\xc1", IsaKind::Adx, 0xf6));
+assert!(scan_padded_hit(b"\xf3\x66\x0f\x38\xf6\xc1", IsaKind::Adx, 0xf6));
+assert!(scan_padded_hit(b"\xf2\xf3\x0f\x38\xf6\xc1", IsaKind::Adx, 0xf6));
 // VEX-encoded vaesenc / vpclmulqdq stay Vex.
 assert!(scan_padded_hit(b"\xc4\xe2\x79\xdc\xc1", IsaKind::Vex, 0xDC));
 assert!(scan_padded_hit(b"\xc4\xe3\x79\x44\xc1\x00", IsaKind::Vex, 0x44));
@@ -123,7 +126,8 @@ assert!(scan_padded_hit(b"\x66\x0f\x38\xc8\xc1", IsaKind::LegacyExt, 0xC8));
 assert!(scan_padded_hit(b"\xf2\x0f\x3a\xcc\xc1\x00", IsaKind::LegacyExt, 0xCC));
 assert!(scan_padded_hit(b"\x0f\x38\xf6\xc1", IsaKind::LegacyExt, 0xF6));
 assert!(scan_padded_hit(b"\xf2\x0f\x38\xf6\xc1", IsaKind::LegacyExt, 0xF6));
-assert!(scan_padded_hit(b"\x66\xf3\x0f\x38\xf6\xc1", IsaKind::LegacyExt, 0xF6));
+assert!(scan_padded_hit(b"\x66\xf2\x0f\x38\xf6\xc1", IsaKind::LegacyExt, 0xf6));
+assert!(scan_padded_hit(b"\xf3\xf2\x0f\x38\xf6\xc1", IsaKind::LegacyExt, 0xf6));
 assert!(scan_padded_hit(b"\x0f\x38\x00\xc1", IsaKind::LegacyExt, 0x00)); // MMX pshufb
 assert!(scan_padded_hit(b"\x66\x0f\x38\x80\xc1", IsaKind::LegacyExt, 0x80)); // invept
 // Combined 66+F2 / 66+F3 override 66 and must not classify as SSSE3, SSE4.1, or SSE4.2.
@@ -137,6 +141,131 @@ let code3a: [u8; 7] = [0x66, rep, 0x0F, 0x3A, op, 0xC1, 0x00];
 assert!(scan_padded_hit(&code3a, IsaKind::LegacyExt, op as u32));
 }
 }
+Ok(())
+});
+}
+
+#[test]
+fn x86_scanner_resolves_last_wins_f2_f3_mandatory_prefix_precedence() {
+rt::testing::check(|| {
+// 0F 38 F0/F1: F3 -> LegacyExt, F2 -> Crc32, last of F2/F3 wins (even across REX).
+// 0F 38 / 0F 3A: F2/F3 before 66 still overrides 66.
+// Plain 0F SSE3, SSE4a, and POPCNT/TZCNT/LZCNT.
+let hit_cases: [(&[u8], IsaKind, u32); 24] = [(&b"\xf3\x0f\x38\xf0\x00"[..], IsaKind::LegacyExt, 0xf0), (&b"\xf3\x0f\x38\xf1\x00"[..], IsaKind::LegacyExt, 0xf1), (&b"\x66\xf3\x0f\x38\xf0\x00"[..], IsaKind::LegacyExt, 0xf0), (&b"\xf3\x66\x0f\x38\xf1\x00"[..], IsaKind::LegacyExt, 0xf1), (&b"\xf2\xf3\x0f\x38\xf0\xc0"[..], IsaKind::LegacyExt, 0xf0), (&b"\xf2\xf3\x0f\x38\xf1\x00"[..], IsaKind::LegacyExt, 0xf1), (&b"\xf2\x48\xf3\x0f\x38\xf0\xc0"[..], IsaKind::LegacyExt, 0xf0), (&b"\xf3\xf2\x0f\x38\xf0\xc0"[..], IsaKind::Crc32, 0xf0), (&b"\xf3\xf2\x0f\x38\xf1\x00"[..], IsaKind::Crc32, 0xf1), (&b"\xf3\x48\xf2\x0f\x38\xf0\xc0"[..], IsaKind::Crc32, 0xf0), (&b"\x66\xf2\x0f\x38\xf1\xc0"[..], IsaKind::Crc32, 0xf1), (&b"\xf3\x66\x0f\x38\x00\xc1"[..], IsaKind::LegacyExt, 0x00), (&b"\xf2\x66\x0f\x38\xdc\xc1"[..], IsaKind::LegacyExt, 0xdc), (&b"\xf3\x66\x0f\x3a\x44\xc1\x00"[..], IsaKind::LegacyExt, 0x44), (&b"\xf3\xf2\x0f\x7c\xc0"[..], IsaKind::Sse3, 0x7c), (&b"\xf2\xf3\x0f\x16\xc0"[..], IsaKind::Sse3, 0x16), (&b"\xf3\xf2\x0f\xf0\x00"[..], IsaKind::Sse3, 0xf0), (&b"\xf2\xf3\x0f\xb8\xc0"[..], IsaKind::Popcnt, 0xb8), (&b"\x66\xf3\x0f\xb8\xc0"[..], IsaKind::Popcnt, 0xb8), (&b"\xf2\xf3\x0f\xbc\xc0"[..], IsaKind::Tzcnt, 0xbc), (&b"\x66\xf3\x0f\xbc\xc0"[..], IsaKind::Tzcnt, 0xbc), (&b"\xf2\xf3\x0f\xbd\xc0"[..], IsaKind::Lzcnt, 0xbd), (&b"\x66\xf3\x0f\xbd\xc0"[..], IsaKind::Lzcnt, 0xbd), (&b"\xf3\xf2\x0f\x79\xc0"[..], IsaKind::LegacyExt, 0x79)];
+for &(bytes, want_kind, want_op) in hit_cases.iter() {
+let ins = decode_instruction(bytes, 0);
+assert_eq!(ins.len, bytes.len() as u64);
+assert!(ins.kind == Some(want_kind));
+assert_eq!(ins.opcode, want_op);
+assert!(scan_padded_hit(bytes, want_kind, want_op));
+}
+// Plain 0F BSF/BSR stay baseline when the effective repeat prefix is F2.
+let baseline_cases: [&[u8]; 2] = [&b"\xf3\xf2\x0f\xbc\xc0"[..], &b"\xf3\xf2\x0f\xbd\xc0"[..]];
+for &bytes in baseline_cases.iter() {
+let ins = decode_instruction(bytes, 0);
+assert_eq!(ins.len, bytes.len() as u64);
+assert!(matches!(ins.kind, None));
+let mut buf: Vec<u8> = Vec::new();
+for &b in bytes.iter() {
+buf.push(b);
+}
+for _ in 0u64..16 {
+buf.push(0x90);
+}
+let scan = scan_x86_64(&buf);
+assert_eq!(scan.instructions, 17);
+assert_eq!(scan.undecodable, 0);
+assert_eq!(scan.hits.len() as u64, 0);
+assert!(is_baseline_compatible(&scan));
+}
+// Reserved plain 0F mandatory-prefix and prefixed SSE4a memory forms fail closed.
+let invalid_cases: [&[u8]; 23] = [&b"\x0f\xb8\xc0"[..], &b"\x66\x0f\xb8\xc0"[..], &b"\xf2\x0f\xb8\xc0"[..], &b"\xf3\xf2\x0f\xb8\xc0"[..], &b"\xf2\x0f\x16\xc0"[..], &b"\xf3\xf2\x0f\x16\xc0"[..], &b"\x0f\x7c\xc0"[..], &b"\xf3\x0f\x7c\xc0"[..], &b"\xf2\xf3\x0f\x7c\xc0"[..], &b"\xf3\x66\x0f\x7c\xc0"[..], &b"\x0f\x7d\xc0"[..], &b"\xf2\xf3\x0f\x7d\xc0"[..], &b"\x0f\xd0\xc0"[..], &b"\xf2\xf3\x0f\xd0\xc0"[..], &b"\x0f\xf0\x00"[..], &b"\x66\x0f\xf0\x00"[..], &b"\xf3\x0f\xf0\x00"[..], &b"\xf2\xf3\x0f\xf0\x00"[..], &b"\xf3\x0f\x78\xc0"[..], &b"\xf2\xf3\x0f\x78\xc0\x01\x02"[..], &b"\xf2\xf3\x0f\x79\xc0"[..], &b"\xf2\x0f\x78\x00"[..], &b"\xf2\x0f\x79\x00"[..]];
+for &bytes in invalid_cases.iter() {
+let ins = decode_instruction(bytes, 0);
+assert_eq!(ins.len, 0);
+assert!(matches!(ins.kind, None));
+let mut buf: Vec<u8> = Vec::new();
+for &b in bytes.iter() {
+buf.push(b);
+}
+for _ in 0u64..16 {
+buf.push(0x90);
+}
+let scan = scan_x86_64(&buf);
+assert!(scan.undecodable > 0);
+assert!(!is_baseline_compatible(&scan));
+}
+assert_eq!(scan_x86_64(b"\xf3\xf2\x0f\xb8\xc0").hits.len() as u64, 0);
+assert_eq!(scan_x86_64(b"\xf2\xf3\x0f\x78\xc0\x01\x02").hits.len() as u64, 0);
+// SSE4a 0F 78: effective F2 keeps both imm8 bytes and flags LegacyExt.
+let s4a_f2 = decode_instruction(b"\xf3\xf2\x0f\x78\xc0\x01\x02", 0);
+assert_eq!(s4a_f2.len, 7);
+assert!(matches!(s4a_f2.kind, Some(IsaKind::LegacyExt)));
+assert!(scan_padded_hit(b"\xf3\xf2\x0f\x78\xc0\x01\x02", IsaKind::LegacyExt, 0x78));
+// A legacy prefix after REX.W still clears REX.W on the scan_x86_64 fast path (imm16, len 6).
+let rex_cleared: [&[u8]; 3] = [&b"\xf3\x48\x66\xb8\x01\x02\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90"[..], &b"\x66\x48\xf3\xb8\x01\x02\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90"[..], &b"\x66\x48\xf2\xb8\x01\x02\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90\x90"[..]];
+for &mov_buf in rex_cleared.iter() {
+assert_eq!(decode_instruction(mov_buf, 0).len, 6);
+let mov_scan = scan_x86_64(mov_buf);
+assert_eq!(mov_scan.instructions, 13);
+assert_eq!(mov_scan.undecodable, 0);
+}
+Ok(())
+});
+}
+
+#[test]
+fn x86_scanner_rejects_register_form_modrm_on_memory_only_opcodes() {
+rt::testing::check(|| {
+// Plain 0F tag 4 memory-only opcodes (LDDQU, MOVLPD, MOVHPD) fail closed at mod == 3.
+let bad_plain: [&[u8]; 4] = [&b"\xf2\x0f\xf0\xc0"[..], &b"\xf3\xf2\x0f\xf0\xc0"[..], &b"\x66\x0f\x12\xc0"[..], &b"\x66\x0f\x16\xc0"[..]];
+for &bytes in bad_plain.iter() {
+let ins = decode_instruction(bytes, 0);
+assert_eq!(ins.len, 0);
+assert!(matches!(ins.kind, None));
+let mut buf: Vec<u8> = Vec::new();
+for &b in bytes.iter() {
+buf.push(b);
+}
+for _ in 0u64..16 {
+buf.push(0x90);
+}
+let scan = scan_x86_64(&buf);
+assert!(scan.undecodable > 0);
+assert!(!is_baseline_compatible(&scan));
+}
+assert_eq!(scan_x86_64(b"\xf2\x0f\xf0\xc0").hits.len() as u64, 0);
+// 0F 38 memory-only opcodes report LegacyExt at mod == 3 and keep their kind on memory forms.
+let hit_cases: [(&[u8], IsaKind, u32); 14] = [(&b"\x0f\x38\xf0\xc0"[..], IsaKind::LegacyExt, 0xf0), (&b"\x0f\x38\xf1\xc0"[..], IsaKind::LegacyExt, 0xf1), (&b"\x66\x0f\x38\xf0\xc0"[..], IsaKind::LegacyExt, 0xf0), (&b"\x66\x0f\x38\xf1\xc0"[..], IsaKind::LegacyExt, 0xf1), (&b"\x48\x0f\x38\xf0\xc0"[..], IsaKind::LegacyExt, 0xf0), (&b"\x66\x0f\x38\x2a\xc0"[..], IsaKind::LegacyExt, 0x2a), (&b"\x66\x0f\x38\x2a\x00"[..], IsaKind::Sse41, 0x2a), (&b"\x66\x0f\x38\x2a\xbf\x00\x00\x00\x00"[..], IsaKind::Sse41, 0x2a), (&b"\x0f\x38\xf0\x00"[..], IsaKind::Movbe, 0xf0), (&b"\x0f\x38\xf1\x00"[..], IsaKind::Movbe, 0xf1), (&b"\x66\x0f\x38\xf0\x00"[..], IsaKind::Movbe, 0xf0), (&b"\x66\x0f\x38\xf1\x00"[..], IsaKind::Movbe, 0xf1), (&b"\x0f\x38\xf0\xbf\x00\x00\x00\x00"[..], IsaKind::Movbe, 0xf0), (&b"\xf2\x0f\xf0\xbf\x00\x00\x00\x00"[..], IsaKind::Sse3, 0xf0)];
+for &(bytes, want_kind, want_op) in hit_cases.iter() {
+let ins = decode_instruction(bytes, 0);
+assert_eq!(ins.len, bytes.len() as u64);
+assert!(ins.kind == Some(want_kind));
+assert_eq!(ins.opcode, want_op);
+assert!(scan_padded_hit(bytes, want_kind, want_op));
+}
+// Highest memory-form ModRM byte (0xbf, mod == 2, disp32) stays baseline for MOVLPD/MOVHPD.
+let baseline_mem: [&[u8]; 2] = [&b"\x66\x0f\x12\xbf\x00\x00\x00\x00"[..], &b"\x66\x0f\x16\xbf\x00\x00\x00\x00"[..]];
+for &bytes in baseline_mem.iter() {
+let ins = decode_instruction(bytes, 0);
+assert_eq!(ins.len, 8);
+assert!(matches!(ins.kind, None));
+assert!(baseline_single_passes(bytes));
+}
+// 15-vs-16-byte prefixed escape boundary on a 17-byte buffer (12x 0x66 + F3 0F B8 C0 + 0x90).
+let overlong: [u8; 17] = [0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0xf3, 0x0f, 0xb8, 0xc0, 0x90];
+assert_eq!(decode_instruction(&overlong, 0).len, 0);
+let scan = scan_x86_64(&overlong);
+assert_eq!(scan.undecodable, 1);
+assert_eq!(scan.instructions, 2);
+assert_eq!(scan.hits.len() as u64, 1);
+assert_eq!(scan.hits[0].at, 1);
+assert!(matches!(scan.hits[0].kind, IsaKind::Popcnt));
+let exact = &overlong[1..16];
+let exact_ins = decode_instruction(exact, 0);
+assert_eq!(exact_ins.len, 15);
+assert!(matches!(exact_ins.kind, Some(IsaKind::Popcnt)));
+assert!(scan_padded_hit(exact, IsaKind::Popcnt, 0xb8));
 Ok(())
 });
 }

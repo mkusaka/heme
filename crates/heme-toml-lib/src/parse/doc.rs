@@ -110,7 +110,7 @@ pub fn hash_bytes_fast(b: &[u8]) -> u64 {
         }
         let mut i: u64 = 0;
         while i.wrapping_add(8) <= n {
-            a = rt::hash::wymix(load_u64_le(b, i) ^ 0xe703_7ed1_a0b4_28db, a);
+            a = rt::hash::wymix(load_u64_le(b, i) ^ a, 0xe703_7ed1_a0b4_28db);
             i = i.wrapping_add(8);
         }
         return rt::hash::wymix(load_u64_le(b, n.wrapping_sub(8)) ^ a, 0x8ebc_6af0_9c88_c6e3);

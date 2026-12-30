@@ -1,3 +1,66 @@
+--- a/forest.rs
++++ b/forest.rs
+@@ -244,17 +244,31 @@
+ }
+ 
+-pub(crate) fn seen_with_pending_has(seen: &[FileId], pending: &Set<FileId>, key: FileId) -> bool {
+-pending.contains(&key) || seen_hl_has(seen, key)
+-}
+-
+-pub(crate) fn seen_with_pending_take(seen: &[FileId], pending: &mut Set<FileId>, key: FileId) -> bool {
+-if pending.contains(&key) || seen_hl_has(seen, key) {
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub(crate) struct PendingId(FileId);
++
++// The three-field std.Hash derive of std.sys.FileId, absent in heme-rt.
++impl rt::Hash for PendingId {
++fn hash(&self) -> u64 {
++let mut h = 0xcbf2_9ce4_8422_2325u64;
++for v in [self.0.dev, self.0.low, self.0.high] {
++h = (h ^ rt::Hash::hash(&v)).wrapping_mul(0x0000_0100_0000_01b3);
++}
++h
++}
++}
++
++pub(crate) fn seen_with_pending_has(seen: &[FileId], pending: &Set<PendingId>, key: FileId) -> bool {
++pending.contains(&PendingId(key)) || seen_hl_has(seen, key)
++}
++
++pub(crate) fn seen_with_pending_take(seen: &[FileId], pending: &mut Set<PendingId>, key: FileId) -> bool {
++if pending.contains(&PendingId(key)) || seen_hl_has(seen, key) {
+ return true;
+ }
+-let _ = pending.insert(key);
++let _ = pending.insert(PendingId(key));
+ false
+ }
+ 
+-pub(crate) fn flush_pending_hl(seen: &mut Vec<FileId>, pending: &mut Set<FileId>) {
++pub(crate) fn flush_pending_hl(seen: &mut Vec<FileId>, pending: &mut Set<PendingId>) {
+ if pending.len() == 0 {
+ return;
+@@ -262,5 +276,5 @@
+ let mut keys: Vec<FileId> = Vec::with_capacity(pending.len() as usize);
+ for &k in pending.items_view().iter() {
+-keys.push(k);
++keys.push(k.0);
+ }
+ rt::vec_::sort(&mut keys);
+@@ -279,5 +293,5 @@
+ // file operand and a hardlink to it inside a later directory are the same inode.
+ let mut seen_hl: Vec<FileId> = Vec::new();
+-let mut pending_hl: Set<FileId> = rt::Set::new();
++let mut pending_hl: Set<PendingId> = rt::Set::new();
+ // GNU `du` counts each inode once across ALL operands, not only hardlinked ones. The tracked
+ // set makes `bdu -sc d d/f` pay for `d/f` inside `d` and print nothing for the duplicate file
+@@ -285,5 +299,5 @@
+ let track: bool = raw_paths.len() > 1 && !scan.count_links;
+ let mut seen_inodes: Vec<FileId> = Vec::new();
+-let mut pending_inodes: Set<FileId> = rt::Set::new();
++let mut pending_inodes: Set<PendingId> = rt::Set::new();
+ for k in 0..raw_paths.len() as u64 {
+ let raw = &raw_paths[k as usize];
 --- a/main.rs
 +++ b/main.rs
 @@ -109,5 +109,5 @@
@@ -9,7 +72,7 @@
  /// The complete CLI spec, shared by option pre-scans, parsing, and `--help`.
 --- a/ncdu.rs
 +++ b/ncdu.rs
-@@ -637,5 +637,6 @@
+@@ -647,5 +647,6 @@
  0
  }) });
 -tree.dirs.push(DirMeta { node: cid, child_start: 0, child_len: 0, hl_stamp: 0, items: 0, mtime: dm.mtime, own_dsize: od, own_asize: oa, dev_idx: tree.intern_dev(dev), scan_state: if is_excl {
@@ -19,7 +82,7 @@
  } else {
 --- a/report.rs
 +++ b/report.rs
-@@ -1369,4 +1369,5 @@
+@@ -1367,4 +1367,5 @@
  if opts.flat {
  let rows: Vec<ReportRow> = merge_top_rows::<S>(src, &dirs, &files, Some(limit), opts.apparent, opts.sort);
 +drop((dirs, files));
@@ -27,7 +90,7 @@
  rt::push_bytes(out, "\nTop entries:\n".as_bytes());
 --- a/sum_fast.rs
 +++ b/sum_fast.rs
-@@ -405,10 +405,20 @@
+@@ -385,10 +385,20 @@
  /// `DT_DIR` entries until opened. Returns `false` if a record is malformed (`EINVAL`).
  pub(crate) fn fast_process_chunk(cfg: FastSumCfg, dir: &DirFd, filled: u64, sc: &mut FastScratch) -> bool {
 -if filled > sc.buf.len() as u64 {
@@ -51,14 +114,14 @@
 +let fx = excl;
  let one_fs: bool = cfg.one_file_system;
  let apparent: bool = cfg.apparent;
-@@ -443,5 +453,5 @@
+@@ -423,5 +433,5 @@
  }
  let code: i32 = match 'try_10: {
 -match bdir.statx_in(&sc.buf, noff, nlen, STATX_FLAGS, rt::os::STATX_LITE, &mut sc.stx) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
 +match bdir.statx_in(buf, noff, nlen, STATX_FLAGS, rt::os::STATX_LITE, &mut sc.stx) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
  Ok(0)
  } { Ok(v) => v, Err(Errno { code }) => code, };
-@@ -495,10 +505,20 @@
+@@ -475,10 +485,20 @@
  
  pub(crate) fn fast_process_sum_chunk(cfg: FastSumCfg, dir: &DirFd, filled: u64, sc: &mut FastScratch) -> bool {
 -if filled > sc.buf.len() as u64 {
@@ -82,7 +145,7 @@
 +let fx = excl;
  let one_fs: bool = cfg.one_file_system;
  let apparent: bool = cfg.apparent;
-@@ -566,5 +586,5 @@
+@@ -546,5 +566,5 @@
  }
  let code: i32 = match 'try_12: {
 -match bdir.statx_in(&sc.buf, noff, nlen, STATX_FLAGS, rt::os::STATX_LITE, &mut sc.stx) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };

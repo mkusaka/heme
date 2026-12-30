@@ -121,7 +121,7 @@ rt::push_byte(&mut bad_root_leaf, 0xFF);
 let end_4__ = 'defer_4: {
 let mut raw_root: Bytes = Bytes::new();
 rt::push_bytes(&mut raw_root, base.as_bytes());
-push_path_sep_if_needed(&mut raw_root);
+push_path_sep_if_needed(&mut raw_root, rt::path::host_flavor());
 rt::push_bytes(&mut raw_root, &bad_root_leaf);
 {
 let bdir: DirFd = match rt::DirFd::open_dir_nofollow(&base) { Ok(v) => v, Err(e) => break 'defer_4 Err(e.into()) };
@@ -439,60 +439,60 @@ rt::testing::check(|| {
 let win: PathFlavor = PathFlavor::Windows;
 let posix: PathFlavor = PathFlavor::Posix;
 // Trailing separator detection preserves Windows drive/UNC/verbatim roots without flagging follow_root.
-assert!(!has_trailing_sep_bytes_in(win, b"C:\\"));
-assert!(!has_trailing_sep_bytes_in(win, b"C:/"));
-assert!(has_trailing_sep_bytes_in(win, b"C:\\Users\\"));
-assert!(has_trailing_sep_bytes_in(win, b"C:/Users/"));
-assert!(!has_trailing_sep_bytes_in(win, b"C:\\Users"));
-assert!(!has_trailing_sep_bytes_in(win, b"C:"));
-assert!(has_trailing_sep_bytes_in(win, b"C:sub\\"));
-assert!(!has_trailing_sep_bytes_in(win, b"\\\\server\\share"));
-assert!(!has_trailing_sep_bytes_in(win, b"\\\\server\\share\\"));
-assert!(has_trailing_sep_bytes_in(win, b"\\\\server\\share\\dir\\"));
-assert!(!has_trailing_sep_bytes_in(win, b"\\\\?\\C:\\"));
-assert!(has_trailing_sep_bytes_in(win, b"\\\\?\\C:\\dir\\"));
-assert!(!has_trailing_sep_bytes_in(win, b"\\"));
-assert!(has_trailing_sep_bytes_in(win, b"sub\\"));
-assert!(!has_trailing_sep_bytes_in(posix, b"/"));
-assert!(has_trailing_sep_bytes_in(posix, b"/tmp/"));
+assert!(!has_trailing_sep_bytes(b"C:\\", win));
+assert!(!has_trailing_sep_bytes(b"C:/", win));
+assert!(has_trailing_sep_bytes(b"C:\\Users\\", win));
+assert!(has_trailing_sep_bytes(b"C:/Users/", win));
+assert!(!has_trailing_sep_bytes(b"C:\\Users", win));
+assert!(!has_trailing_sep_bytes(b"C:", win));
+assert!(has_trailing_sep_bytes(b"C:sub\\", win));
+assert!(!has_trailing_sep_bytes(b"\\\\server\\share", win));
+assert!(!has_trailing_sep_bytes(b"\\\\server\\share\\", win));
+assert!(has_trailing_sep_bytes(b"\\\\server\\share\\dir\\", win));
+assert!(!has_trailing_sep_bytes(b"\\\\?\\C:\\", win));
+assert!(has_trailing_sep_bytes(b"\\\\?\\C:\\dir\\", win));
+assert!(!has_trailing_sep_bytes(b"\\", win));
+assert!(has_trailing_sep_bytes(b"sub\\", win));
+assert!(!has_trailing_sep_bytes(b"/", posix));
+assert!(has_trailing_sep_bytes(b"/tmp/", posix));
 // clean_root_bytes preserves C:\, UNC roots, and verbatim roots while stripping redundant trailing seps.
-assert_eq!(&*bytes_str(&clean_root_bytes_in(win, b"C:\\"))?, "C:\\");
-assert_eq!(&*bytes_str(&clean_root_bytes_in(win, b"C:\\\\\\"))?, "C:\\");
-assert_eq!(&*bytes_str(&clean_root_bytes_in(win, b"C:/"))?, "C:/");
-assert_eq!(&*bytes_str(&clean_root_bytes_in(win, b"C:\\Users\\"))?, "C:\\Users");
-assert_eq!(&*bytes_str(&clean_root_bytes_in(win, b"C:/Users///"))?, "C:/Users");
-assert_eq!(&*bytes_str(&clean_root_bytes_in(win, b"C:"))?, "C:");
-assert_eq!(&*bytes_str(&clean_root_bytes_in(win, b"\\\\server\\share\\"))?, "\\\\server\\share\\");
-assert_eq!(&*bytes_str(&clean_root_bytes_in(win, b"\\\\server\\share"))?, "\\\\server\\share");
-assert_eq!(&*bytes_str(&clean_root_bytes_in(win, b"\\\\server\\share\\dir\\"))?, "\\\\server\\share\\dir");
-assert_eq!(&*bytes_str(&clean_root_bytes_in(win, b"\\\\?\\C:\\"))?, "\\\\?\\C:\\");
-assert_eq!(&*bytes_str(&clean_root_bytes_in(win, b"\\\\?\\C:\\dir\\"))?, "\\\\?\\C:\\dir");
-assert_eq!(&*bytes_str(&clean_root_bytes_in(posix, b"/"))?, "/");
-assert_eq!(&*bytes_str(&clean_root_bytes_in(posix, b"/tmp///"))?, "/tmp");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"C:\\", win))?, "C:\\");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"C:\\\\\\", win))?, "C:\\");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"C:/", win))?, "C:/");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"C:\\Users\\", win))?, "C:\\Users");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"C:/Users///", win))?, "C:/Users");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"C:", win))?, "C:");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"\\\\server\\share\\", win))?, "\\\\server\\share\\");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"\\\\server\\share", win))?, "\\\\server\\share");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"\\\\server\\share\\dir\\", win))?, "\\\\server\\share\\dir");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"\\\\?\\C:\\", win))?, "\\\\?\\C:\\");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"\\\\?\\C:\\dir\\", win))?, "\\\\?\\C:\\dir");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"/", posix))?, "/");
+assert_eq!(&*bytes_str(&clean_root_bytes(b"/tmp///", posix))?, "/tmp");
 // Root detection, normalization, and parent climbing stop cleanly at C:\ and \\server\share\.
-assert!(is_root_path_in(win, "C:\\") && is_root_path_in(win, "C:/"));
-assert!(is_root_path_in(win, "\\\\server\\share\\") && is_root_path_in(win, "\\\\server\\share"));
-assert!(is_root_path_in(win, "\\\\?\\C:\\") && !is_root_path_in(win, "C:\\Users"));
-assert_eq!(&*normalize_abs_path_in(win, "C:\\Users\\demo", "code\\.\\proj\\.."), "C:\\Users\\demo\\code");
-assert_eq!(&*normalize_abs_path_in(win, "C:\\Users\\demo", "D:\\work\\sub"), "D:\\work\\sub");
-assert_eq!(&*normalize_abs_path_in(win, "C:\\Users\\demo", "\\rootdir"), "C:\\rootdir");
-assert!(climb_parent_path_in(win, "C:\\Users\\demo", "C:\\") == Some((Str::lit("C:\\Users"), Str::lit("demo"))));
-assert!(climb_parent_path_in(win, "C:\\Users", "C:\\") == Some((Str::lit("C:\\"), Str::lit("Users"))));
-assert!(matches!(climb_parent_path_in(win, "C:\\", "C:\\"), None));
-assert!(climb_parent_path_in(win, "\\\\server\\share\\sub", "C:\\") == Some((Str::lit("\\\\server\\share\\"), Str::lit("sub"))));
-assert!(matches!(climb_parent_path_in(win, "\\\\server\\share\\", "C:\\"), None));
-// push_path_sep_if_needed_in avoids doubling separators on Windows roots and skips after bare C:.
+assert!(is_root_path("C:\\", win) && is_root_path("C:/", win));
+assert!(is_root_path("\\\\server\\share\\", win) && is_root_path("\\\\server\\share", win));
+assert!(is_root_path("\\\\?\\C:\\", win) && !is_root_path("C:\\Users", win));
+assert_eq!(&*normalize_abs_path("C:\\Users\\demo", "code\\.\\proj\\..", win), "C:\\Users\\demo\\code");
+assert_eq!(&*normalize_abs_path("C:\\Users\\demo", "D:\\work\\sub", win), "D:\\work\\sub");
+assert_eq!(&*normalize_abs_path("C:\\Users\\demo", "\\rootdir", win), "C:\\rootdir");
+assert!(climb_parent_path("C:\\Users\\demo", "C:\\", win) == Some((Str::lit("C:\\Users"), Str::lit("demo"))));
+assert!(climb_parent_path("C:\\Users", "C:\\", win) == Some((Str::lit("C:\\"), Str::lit("Users"))));
+assert!(matches!(climb_parent_path("C:\\", "C:\\", win), None));
+assert!(climb_parent_path("\\\\server\\share\\sub", "C:\\", win) == Some((Str::lit("\\\\server\\share\\"), Str::lit("sub"))));
+assert!(matches!(climb_parent_path("\\\\server\\share\\", "C:\\", win), None));
+// push_path_sep_if_needed avoids doubling separators on Windows roots and skips after bare C:.
 let mut pb: Bytes = Bytes::new();
 rt::push_bytes(&mut pb, "C:\\".as_bytes());
-push_path_sep_if_needed_in(win, &mut pb);
+push_path_sep_if_needed(&mut pb, win);
 rt::push_bytes(&mut pb, "Users".as_bytes());
 assert_eq!(&*bytes_str(&pb)?, "C:\\Users");
-push_path_sep_if_needed_in(win, &mut pb);
+push_path_sep_if_needed(&mut pb, win);
 rt::push_bytes(&mut pb, "demo".as_bytes());
 assert_eq!(&*bytes_str(&pb)?, "C:\\Users\\demo");
 pb.clear();
 rt::push_bytes(&mut pb, "C:".as_bytes());
-push_path_sep_if_needed_in(win, &mut pb);
+push_path_sep_if_needed(&mut pb, win);
 rt::push_bytes(&mut pb, "work".as_bytes());
 assert_eq!(&*bytes_str(&pb)?, "C:work");
 Ok(())
@@ -1130,8 +1130,8 @@ raw.len() as u64
 /// The multiplier a parsed command line's `-B` named, or `0` when the line names no `-B`.
 pub(crate) fn parsed_block_size(words: &Vec<Str>) -> Result<u64, rt::OneOf2<BadSize, Fault>> {
 match parse_args(words)?.report.block {
-BlockUnit::Blocks(size) => Ok(size),
-_ => Ok(0),
+BlockUnit::Bytes | BlockUnit::KiB | BlockUnit::MiB | BlockUnit::Human => Ok(0),
+other => Ok(du_unit(other)),
 }
 }
 
@@ -1638,5 +1638,80 @@ assert!(help.contains("--inodes"));
 assert!(help.contains("--time"));
 assert!(help.contains("dust-style"));
 Ok(())
+});
+}
+
+#[test]
+fn threshold_keeps_binary_k_under_si_and_bare_b_keeps_its_output_suffix() {
+rt::testing::check(|| {
+assert_eq!(parse_args(&vec![Str::lit("--si"), Str::lit("-t"), Str::lit("1K"), Str::lit(".")])?.report.min_bytes, 1024);
+assert_eq!(parse_args(&vec![Str::lit("-t"), Str::lit("1K"), Str::lit("--si"), Str::lit(".")])?.report.min_bytes, 1024);
+assert_eq!(parse_args(&vec![Str::lit("--si"), Str::lit("--threshold=1KB"), Str::lit(".")])?.report.min_bytes, 1000);
+assert_eq!(parse_args(&vec![Str::lit("--si"), Str::lit("-t"), Str::lit("1KiB"), Str::lit(".")])?.report.min_bytes, 1024);
+assert!(parse_args(&vec![Str::lit("--si"), Str::lit("-t"), Str::lit("-1K"), Str::lit(".")])?.report.max_bytes == Some(1024));
+assert!(parse_args(&vec![Str::lit("-t"), Str::lit("-1K"), Str::lit("--si"), Str::lit(".")])?.report.max_bytes == Some(1024));
+assert!(parse_args(&vec![Str::lit("--si"), Str::lit("-t"), Str::lit("-1KB"), Str::lit(".")])?.report.max_bytes == Some(1000));
+{
+let _layer_131 = rt::tasks::deterministic();
+let _layer_132 = rt::sys::SystemEnv::provide();
+let _layer_133 = rt::sys::SystemFs::provide();
+let _layer_134 = rt::sys::SystemProcess::provide();
+let _layer_135 = rt::sys::clock::Live::provide();
+let _layer_136 = rt::sys::stdio::Capture::provide();
+
+let root = fresh_dir("du-si-thresh-bare-b")?;
+let end_129__ = 'defer_129: {
+let f0 = rt::text(&[&root, &"/f0"]);
+let f1000 = rt::text(&[&root, &"/f1000"]);
+let f1024 = rt::text(&[&root, &"/f1024"]);
+let sub = rt::text(&[&root, &"/sub"]);
+let f4096 = rt::text(&[&sub, &"/f4096"]);
+match rt::sys::fs::make_dir_all(&sub) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) };
+match write_n(&f0, 0) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) };
+match write_n(&f1000, 1000) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) };
+match write_n(&f1024, 1024) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) };
+match write_n(&f4096, 4096) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) };
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(match run_words(&vec![Str::lit("-a"), Str::lit("-s"), Str::lit("--si"), Str::lit("-t"), Str::lit("1K"), f1000.clone(), f1024.clone()]) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }, 0);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }), &*rt::text(&[&"1.1k\t", &f1024, &"\n"]));
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(match run_words(&vec![Str::lit("-a"), Str::lit("-s"), Str::lit("--si"), Str::lit("-t"), Str::lit("1KB"), f1000.clone(), f1024.clone()]) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }, 0);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }), &*rt::text(&[&"1.0k\t", &f1000, &"\n1.1k\t", &f1024, &"\n"]));
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(match run_words(&vec![Str::lit("-a"), Str::lit("-s"), Str::lit("--si"), Str::lit("-t"), Str::lit("-1K"), f1000.clone(), f1024.clone()]) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }, 0);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }), &*rt::text(&[&"1.0k\t", &f1000, &"\n1.1k\t", &f1024, &"\n"]));
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(match run_words(&vec![Str::lit("-a"), Str::lit("-s"), Str::lit("--si"), Str::lit("-t"), Str::lit("-1KB"), f1000.clone(), f1024.clone()]) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }, 0);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }), &*rt::text(&[&"1.0k\t", &f1000, &"\n"]));
+let specs: [Str; 17] = [Str::lit("K"), Str::lit("k"), Str::lit("1K"), Str::lit("01K"), Str::lit("KB"), Str::lit("kB"), Str::lit("1KB"), Str::lit("KiB"), Str::lit("1KiB"), Str::lit("M"), Str::lit("MB"), Str::lit("MiB"), Str::lit("1M"), Str::lit("G"), Str::lit("TB"), Str::lit("PiB"), Str::lit("E")];
+let wants: [Str; 17] = [Str::lit("4K"), Str::lit("4K"), Str::lit("4"), Str::lit("4"), Str::lit("5kB"), Str::lit("5kB"), Str::lit("5"), Str::lit("4KiB"), Str::lit("4"), Str::lit("1M"), Str::lit("1MB"), Str::lit("1MiB"), Str::lit("1"), Str::lit("1G"), Str::lit("1TB"), Str::lit("1PiB"), Str::lit("1E")];
+for i in 0..specs.len() as u64 {
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(match run_words(&vec![Str::lit("-a"), Str::lit("-s"), Str::lit("-B"), specs[i as usize].clone(), f4096.clone()]) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }, 0);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }), &*rt::text(&[&wants[i as usize], &"\t", &f4096, &"\n"]));
+}
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(match run_words(&vec![Str::lit("-a"), Str::lit("-s"), Str::lit("--block-size=K"), f4096.clone()]) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }, 0);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }), &*rt::text(&[&"4K\t", &f4096, &"\n"]));
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(match run_words(&vec![Str::lit("-a"), Str::lit("-s"), Str::lit("-BB"), f4096.clone()]) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }, 0);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }), &*rt::text(&[&"4096\t", &f4096, &"\n"]));
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(match run_words(&vec![Str::lit("-a"), Str::lit("-s"), Str::lit("-BK"), f0.clone()]) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }, 0);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }), &*rt::text(&[&"0K\t", &f0, &"\n"]));
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(match run_words(&vec![Str::lit("-a"), Str::lit("-s"), Str::lit("-c"), Str::lit("-BK"), sub.clone()]) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }, 0);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }), &*rt::text(&[&"4K\t", &sub, &"\n4K\ttotal\n"]));
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(match run_words(&vec![Str::lit("-a"), Str::lit("-S"), Str::lit("-s"), Str::lit("-BK"), sub.clone()]) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }, 0);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }), &*rt::text(&[&"4K\t", &sub, &"\n"]));
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(match run_words(&vec![Str::lit("--inodes"), Str::lit("-s"), Str::lit("-BK"), f4096.clone()]) { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }, 0);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_129 Err(e.into()) }), &*rt::text(&[&"1\t", &f4096, &"\n"]));
+Ok(())
+};
+let _ = rt::os::remove_all(&root);
+end_129__
+}
 });
 }

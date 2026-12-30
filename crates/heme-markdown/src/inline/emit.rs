@@ -2,7 +2,7 @@
 use crate::*;
 
 #[inline]
-pub(crate) fn emit_plain_bytes(o: &mut Out, bs: &[u8], mode: RenderMode) {
+pub(crate) fn emit_plain_bytes(o: &mut Vec<u8>, bs: &[u8], mode: RenderMode) {
 match mode {
 RenderMode::Html | RenderMode::Xhtml => rh_escape(o, bs, mode),
 RenderMode::Ansi => ans_push_clean(o, bs),
@@ -11,7 +11,7 @@ RenderMode::Ansi => ans_push_clean(o, bs),
 
 /// Emits a code span `raw` with `\n` folded to space and one leading + trailing space stripped
 /// when both ends are space/newline and the span is not all spaces.
-pub(crate) fn emit_code_span(o: &mut Out, raw: &[u8], mode: RenderMode) {
+pub(crate) fn emit_code_span(o: &mut Vec<u8>, raw: &[u8], mode: RenderMode) {
 if raw.is_empty() {
 return;
 }
@@ -25,7 +25,7 @@ emit_plain_bytes(o, &raw[seg as usize..nl as usize], mode);
 if nl >= en {
 break;
 }
-out_byte(o, 32);
+o.push(32);
 seg = nl.wrapping_add(1);
 }
 }
@@ -33,13 +33,13 @@ seg = nl.wrapping_add(1);
 /// Both renderers walk exactly the same description tokens, even for nested
 /// images. Wrappers disappear but unmatched delimiter bytes remain literal.
 #[cold]
-pub(crate) fn emit_alt_token(o: &mut Out, sb: &[u8], sc: &InlScratch, t: Tok, mode: RenderMode) {
+pub(crate) fn emit_alt_token(o: &mut Vec<u8>, sb: &[u8], sc: &InlScratch, t: Tok, mode: RenderMode) {
 match t {
 Tok::TextSrc { st, en } => if en > st {
 emit_plain_bytes(o, &sb[st as usize..en as usize], mode);
 },
 Tok::TextPool { st, en } => if en > st {
-emit_plain_bytes(o, out_view_range(&sc.pool, st, en), mode);
+emit_plain_bytes(o, &sc.pool[st as usize..en as usize], mode);
 },
 Tok::Code { st, en } => emit_code_span(o, &sb[st as usize..en as usize], mode),
 Tok::Html { st, en } => if matches!(mode, RenderMode::Xhtml) {
@@ -47,8 +47,10 @@ rh_escape(o, &sb[st as usize..en as usize], mode);
 },
 Tok::Open(..) | Tok::Close(..) => {},
 Tok::AutoUri { st, en } | Tok::AutoEmail { st, en } | Tok::AutoAddr { st, en } | Tok::AutoWww { st, en } => emit_plain_bytes(o, &sb[st as usize..en as usize], mode),
-Tok::AutoUriPool { st, en } => emit_plain_bytes(o, out_view_range(&sc.pool, st, en), mode),
-Tok::Break(..) => out_byte(o, if matches!(mode, RenderMode::Xhtml) {
+Tok::AutoUriPool { st, en } | Tok::AutoEmailPool { st, en } | Tok::AutoAddrPool { st, en } => {
+emit_plain_bytes(o, &sc.pool[st as usize..en as usize], mode);
+},
+Tok::Break(..) => o.push(if matches!(mode, RenderMode::Xhtml) {
 b' '
 } else {
 b'\n'
@@ -130,20 +132,20 @@ tw_pop_spill(w, d.wrapping_sub(64));
 }
 
 #[inline(always)]
-pub(crate) fn htm_emit_close_tag(o: &mut Out, tag: Tag, w: &mut TagWriter) {
+pub(crate) fn htm_emit_close_tag(o: &mut Vec<u8>, tag: Tag, w: &mut TagWriter) {
 if w.compact {
 tw_pop(w);
 if redundant_strong(w, tag) {
 return;
 }
 }
-out_bytes(o, htm_close_bytes(tag));
+o.extend_from_slice(htm_close_bytes(tag));
 }
 
 #[inline(always)]
-pub(crate) fn htm_emit_open_tag(o: &mut Out, tag: Tag, w: &mut TagWriter) {
+pub(crate) fn htm_emit_open_tag(o: &mut Vec<u8>, tag: Tag, w: &mut TagWriter) {
 if !w.compact || !redundant_strong(w, tag) {
-out_bytes(o, htm_open_bytes(tag));
+o.extend_from_slice(htm_open_bytes(tag));
 }
 if w.compact {
 tw_push(w, tag);
@@ -166,7 +168,7 @@ i = next;
 }
 }
 
-pub(crate) fn htm_emit_delim_tags_slow(o: &mut Out, delims: &[Delim], slot: u64, tags: &[TagNode], w: &mut TagWriter) {
+pub(crate) fn htm_emit_delim_tags_slow(o: &mut Vec<u8>, delims: &[Delim], slot: u64, tags: &[TagNode], w: &mut TagWriter) {
 let d = delims[slot as usize];
 for_each_delim_tag(d.closes_head, tags, |tag| htm_emit_close_tag(o, tag, w));
 if d.literal > 0 {
@@ -175,7 +177,7 @@ out_repeat(o, d.ch, d.literal);
 for_each_delim_tag(d.opens_head, tags, |tag| htm_emit_open_tag(o, tag, w));
 }
 
-pub(crate) fn emit_delim_tags(o: &mut Out, delims: &[Delim], slot: u64, tags: &[TagNode], attrs: &mut AnsStyle) {
+pub(crate) fn emit_delim_tags(o: &mut Vec<u8>, delims: &[Delim], slot: u64, tags: &[TagNode], attrs: &mut AnsStyle) {
 let d = delims[slot as usize];
 for_each_delim_tag(d.closes_head, tags, |tag| ans_close(o, tag, attrs));
 if d.literal > 0 {
@@ -184,7 +186,7 @@ out_repeat(o, d.ch, d.literal);
 for_each_delim_tag(d.opens_head, tags, |tag| ans_open(o, tag, attrs));
 }
 
-pub(crate) fn emit_inline_delim(delims: &[Delim], slot: u64, tags: &[TagNode], scratch: &mut Out, mut emit: impl FnMut(Inline<'_>)) {
+pub(crate) fn emit_inline_delim(delims: &[Delim], slot: u64, tags: &[TagNode], scratch: &mut Vec<u8>, mut emit: impl FnMut(Inline<'_>)) {
 let d = delims[slot as usize];
 for_each_delim_tag(d.closes_head, tags, |tag| emit(Inline::Close(tag)));
 if d.literal > 0 {
@@ -195,13 +197,13 @@ emit(Inline::Text(&buf[..d.literal as usize]));
 } else {
 scratch.clear();
 out_repeat(scratch, byte, d.literal);
-emit(Inline::Text(scratch.view_of()));
+emit(Inline::Text(scratch));
 }
 }
 for_each_delim_tag(d.opens_head, tags, |tag| emit(Inline::Open(tag)));
 }
 
-pub(crate) fn emit_inline_code(raw: &[u8], scratch: &mut Out, mut emit: impl FnMut(Inline<'_>)) {
+pub(crate) fn emit_inline_code(raw: &[u8], scratch: &mut Vec<u8>, mut emit: impl FnMut(Inline<'_>)) {
 let (a, b): (u64, u64) = code_span_bounds(raw);
 let body = &raw[a as usize..b as usize];
 let nl = rt::bytes::find_byte(body, 0, body.len() as u64, 10);
@@ -214,14 +216,14 @@ let mut seg: u64 = 0;
 let mut hit: u64 = nl;
 loop {
 if hit > seg {
-out_bytes(scratch, &body[seg as usize..hit as usize]);
+scratch.extend_from_slice(&body[seg as usize..hit as usize]);
 }
 if hit >= body.len() as u64 {
 break;
 }
-out_byte(scratch, 32);
+scratch.push(32);
 seg = hit + 1;
 hit = rt::bytes::find_byte(body, seg, body.len() as u64, 10);
 }
-emit(Inline::Code(scratch.view_of()));
+emit(Inline::Code(scratch));
 }

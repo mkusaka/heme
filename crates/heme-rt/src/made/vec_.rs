@@ -1,4 +1,6 @@
 //! Translated from `std.vec_`.
+// std/bytes.blood: Vec<u8> and Bytes both use buf_into_str_lossy.
+pub use crate::bytes::bytes_::into_str_lossy;
 pub use crate::made::types::*;
 use crate::*;
 use std::sync::{Arc, Mutex};

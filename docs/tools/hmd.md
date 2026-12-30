@@ -1,9 +1,8 @@
 # hmd
 
 Port of Blood's `bmd` 0.1.0 (`apps/bmd`, with `pkg/md`, the escape scanner of `pkg/ansi`, and the entity table of
-`pkg/html`) at the pinned commit, translated by `blood2rs`: renders Markdown as ANSI for a terminal or as HTML. Only
-`Cargo.toml`, the heads of the crates (`src/lib.rs`, `src/root.rs`), `src/bin.rs`, and `growth.rs` are written by hand. Each
-file of Blood is the Rust file of the same name.
+`pkg/html`) at Blood v0.0.28, translated by `blood2rs`: renders Markdown as ANSI for a terminal or as HTML.
+The crate heads, binary entry point and growth tests are handwritten. See Hand edits for the generated files.
 
 ## Features
 
@@ -23,6 +22,9 @@ file of Blood is the Rust file of the same name.
 - **Linear time.** Nesting uses explicit stacks without a depth limit. Failed searches (code spans, comments, thematic
   breaks, link destinations) are remembered or bounded. ANSI prefixes stop at 32 levels, and padding of ragged table rows is
   capped.
+- **Ordered maps.** Reference labels, heading slugs and delimiter lengths use Blood's B-tree instead of the old hash map.
+  `heme-rt/src/btree.rs` is shared with `heme-walk`: 32-slot slabs, a separate value array, binary search for wide
+  keys and straight-line Shar steps for integer keys. Clearing a map retains its backing buffers; reset replaces oversized maps.
 - **Memory.** Bounded by the largest top-level block, the definitions and the heading slugs. A table or paragraph as large as
   the input is held in full.
 - **Speed.** Plain paragraphs, headings, fence bodies and table rows are written straight from the input and skip the event
@@ -41,7 +43,7 @@ file of Blood is the Rust file of the same name.
 - The bash and zsh completion functions are named `_hmd_complete`, and usage and version text say `hmd`.
 - The temporary directory for input that is replayed from a pipe is `.hmd.heme-tmp-PID-N`, where Blood has `.bmd.blood-tmp-PID-N`.
   See the names of temporary files in `heme-rt.md`.
-- Of `pkg/html` only `entity.blood` is here. The rest covers templates, attributes, CSS and URL types that `bmd` does not use.
+- Of `pkg/html` only `entity.blood`, its table and syntax modules, and its tests are here. The rest covers templates, attributes, CSS and URL types that `bmd` does not use.
 - Limits on steps (`@budget(max_steps: n)`, five in `pkg/md`) count the steps of Blood's interpreter. The Rust tests count
   instructions of the processor instead, one for each step, which only macOS reports to a process without privileges. On
   other systems the tests in `growth.rs` check what the limits stand for: four times the input takes less than six times the
@@ -56,17 +58,24 @@ Changed from the first version, which was written by hand:
 Quirks kept from Blood: footnotes are not implemented, heading ids drop non-ASCII characters, and an image whose whole label is
 another image collapses into one image.
 
+## Hand edits
+
+- `edits/md.patch` borrows two integer search keys in `inline/delims_links.rs`. The crate imports the shared map as `OrderedMap`.
+- `edits/html.patch` implements the prefix comparison and UTF-8 scalar/whitespace check in const Rust for packing
+  the full and syntax entity tables. The runtime text helpers and `str::starts_with` are not const.
+- `hmd` needs no patch.
+
 ## Test map
 
 | Blood | Rust | Tests, all ported | Not ported |
 | --- | --- | --- | --- |
-| `pkg/md/block_tests.blood` | `tests/block.rs` | 15 | 0 |
-| `pkg/md/gfm_tests.blood` | `tests/gfm.rs` | 12 | 0 |
+| `pkg/md/block_tests.blood` | `tests/block.rs` | 18 | 0 |
+| `pkg/md/gfm_tests.blood` | `tests/gfm.rs` | 13 | 0 |
 | `pkg/md/inline_tests.blood` | `tests/inline.rs` | 15 | 0 |
-| `pkg/md/md_tests.blood` | `tests/md.rs` | 60 | 0 |
+| `pkg/md/md_tests.blood` | `tests/md.rs` | 61 | 0 |
 | `pkg/md/raw_tests.blood` | `tests/raw.rs` | 8 | 0 |
-| `pkg/md/reference_tests.blood` | `tests/reference.rs` | 14 | 0 |
-| `pkg/md/render_ansi_tests.blood` | `tests/render_ansi.rs` | 22 | 0 |
+| `pkg/md/reference_tests.blood` | `tests/reference.rs` | 15 | 0 |
+| `pkg/md/render_ansi_tests.blood` | `tests/render_ansi.rs` | 23 | 0 |
 | `pkg/ansi/scan_tests.blood` | `tests/scan.rs` | 14 | 0 |
 | `apps/bmd/bmd_tests.blood` | `tests/bmd.rs` | 20 | 0 |
 | `pkg/html/entity_tests.blood` | `tests/entity.rs` | 8 | 0 |
@@ -77,6 +86,13 @@ script URL, and no escape sequence but those of the renderer. It has 11 tests, a
 program as well; the other one asks for the name of the temporary directory.
 
 ## Checks
+
+Blood v0.0.28 on macOS ARM64: all three packages regenerated with empty `messages.txt` files, and the patched output matched the crates.
+The release build passed all 345 conformance cases both against the golden and live `bmd`. Tests passed: 8 entity,
+153 Markdown plus 3 growth, 20 application and 11 CLI. The HTML growth test failed once with concurrent tests;
+the full Markdown suite passed with one test thread. The shared map passed both runtime tests and all 126 walk tests.
+
+### Earlier verification (before v0.0.28)
 
 On Linux x86-64, Linux ARM64, and macOS ARM64, on the machines of GitHub, unless something else is said:
 
@@ -95,7 +111,7 @@ A document from a pipe can arrive in parts. If a later part is not UTF-8, what c
 programs write more or less of it from one run to the next. The comparison accepts that one output begins with the other, if both stop
 with the same message, and then compares the same document as a file.
 
-## Performance
+## Performance (before v0.0.28)
 
 Instructions against Blood in the 398 combinations above, one run each (macOS ARM64; `opt-level = 3`, `lto = "fat"`, one codegen unit,
 `panic = "abort"`, checks for overflow in the translated crates): median 0.90, lowest 0.79, highest 1.07 (`table-wide:w200`). Peak memory is at most 1.02 times Blood's.

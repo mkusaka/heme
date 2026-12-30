@@ -12,7 +12,9 @@ std.text.grapheme_width
 std.text.is_char_boundary
 std.text.is_whitespace
 std.text.matches_at
+std.text.next_grapheme_bytes
 std.text.unicode_version
+type Cluster
 type Decoded
 type Option
 type Result

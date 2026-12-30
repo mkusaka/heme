@@ -934,6 +934,9 @@ impl Fs for SystemFs {
     fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
         rt::fstat_meta(fd)
     }
+    fn read_prealloc_fd(&self, fd: Fd) -> u64 {
+        rt::regular_file_prealloc(fd)
+    }
     fn remove(&self, path: &str) -> Result<(), IoError> {
         let code: i32 = rt::remove_code(path);
         if code != 0 {
@@ -1730,6 +1733,9 @@ pub trait Fs: Send + Sync {
     /// A caller can compare its file_id with the path's without closing the descriptor.
     fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
         rt::service::undefined("std.sys.Fs.stat_fd")
+    }
+    fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+        rt::READ_PREALLOC_CAP
     }
     fn remove(&self, path: &str) -> Result<(), IoError> {
         rt::service::undefined("std.sys.Fs.remove")

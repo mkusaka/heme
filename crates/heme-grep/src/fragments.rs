@@ -297,7 +297,7 @@ bits
 }
 
 // ============================================================================
-// TFRGBGC2 + DSN3 binary format, zero-copy mmap load & DirSnap
+// TFRGBGC2 + DSN4 binary format, zero-copy mmap load & DirSnap
 // ============================================================================
 pub(crate) const HEADER_V2: u64 = 96;
 
@@ -313,7 +313,7 @@ pub(crate) const MAGIC_V2: u64 = 0x3243474247524654;
 
 pub(crate) const FIB_HASH: u64 = 0x9e3779b97f4a7c15;
 
-pub(crate) const DIR_MAGIC: u32 = 0x334E5344;
+pub(crate) const DIR_MAGIC: u32 = 0x344E5344;
 
 pub(crate) const DIR_HEADER: u64 = 32;
 
@@ -334,7 +334,7 @@ pub size: u32,
 #[derive(Clone, Debug)]
 pub struct FragmentCache {
 pub path: Str,
-pub root: DevIno,
+pub root: FileId,
 pub plan: FragmentPlan,
 pub before: u64,
 pub written: u64,
@@ -372,6 +372,17 @@ if ts.sec < 0 || ts.sec > 18_446_744_072 || ts.nsec < 0 || ts.nsec >= 1_000_000_
 return None;
 }
 Some(ts.sec as u64 * 1_000_000_000 + ts.nsec as u64)
+}
+
+/// Accepts only a present 64-bit `FileId` for the v2 fragment cache filename and header.
+pub(crate) fn fragment_root_id(id: Option<FileId>) -> Option<FileId> {
+let Some(root) = id else {
+return None;
+};
+if root.high != 0 {
+return None;
+}
+Some(root)
 }
 
 pub fn fragment_key(c: &FragmentCache, st: CStat) -> Option<FragmentKey> {
@@ -788,7 +799,7 @@ let map: ReadMap = match rt::os::mmap_ro_fd(fd, n) { Ok(v) => v, Err(e) => break
 let mut ok: bool = false;
 {
 let bytes = rt::ReadMap::view_of(&map);
-if bytes.len() as u64 == n && load_u64_le(bytes, 0) == MAGIC_V2 && load_u64_le(bytes, 8) == c.root.dev && load_u64_le(bytes, 16) == c.root.ino && load_u64_le(bytes, 88) == rt::hash::xxh64(&bytes[..88], MAGIC_V2) {
+if bytes.len() as u64 == n && load_u64_le(bytes, 0) == MAGIC_V2 && load_u64_le(bytes, 8) == c.root.dev && load_u64_le(bytes, 16) == c.root.low && load_u64_le(bytes, 88) == rt::hash::xxh64(&bytes[..88], MAGIC_V2) {
 let header_before: u64 = load_u64_le(bytes, 24);
 let row_count: u64 = load_u32_le(bytes, 32) as u64;
 let table_len: u64 = load_u32_le(bytes, 36) as u64;
@@ -867,8 +878,10 @@ return (None, rt::ReadMap::empty());
 if (rt::sys::stat_mode(st) & 0xf000) != 0x4000 {
 return (None, rt::ReadMap::empty());
 }
-let root = DevIno { dev: rt::sys::stat_dev(st), ino: rt::sys::stat_ino(st) };
-let path = rt::text(&[&dir, &"/fragments-", &root.dev, &"-", &root.ino, &".v2.bin"]);
+let Some(root) = fragment_root_id(rt::sys::stat_meta(st).file_id()) else {
+return (None, rt::ReadMap::empty());
+};
+let path = rt::text(&[&dir, &"/fragments-", &root.dev, &"-", &root.low, &".v2.bin"]);
 let now = rt::time::wall_ns();
 if now <= 0 {
 return (None, rt::ReadMap::empty());

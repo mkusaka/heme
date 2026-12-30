@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -89,15 +93,15 @@ out.push_str(&rt::text(&[&sp.lo, &"-", &sp.hi]));
 out
 }
 
-pub(crate) fn pp_replace_byte(s: &str, idx: u64, ch: u8) -> Bytes {
-let mut b: Bytes = Bytes::new();
+pub(crate) fn pp_replace_byte(s: &str, idx: u64, ch: u8) -> Vec<u8> {
+let mut b: Vec<u8> = Vec::new();
 rt::push_bytes(&mut b, s.as_bytes());
 let raw = &b[..];
-let mut out: Bytes = Bytes::new();
-rt::push_bytes(&mut out, &raw[..idx as usize]);
+let mut out: Vec<u8> = Vec::new();
+out.extend_from_slice(&raw[..idx as usize]);
 rt::push_byte(&mut out, ch);
 if idx + 1 < raw.len() as u64 {
-rt::push_bytes(&mut out, &raw[(idx + 1) as usize..raw.len()]);
+out.extend_from_slice(&raw[(idx + 1) as usize..raw.len()]);
 }
 out
 }
@@ -185,15 +189,15 @@ probes.push(32);
 probes.push(n - 32);
 }
 for &idx in probes.iter() {
-let bad: Bytes = pp_replace_byte(&run, idx, b'b');
+let bad: Vec<u8> = pp_replace_byte(&run, idx, b'b');
 assert!(matches!(find_bytes(&m, &bad), None));
 }
 // Embedded after long sparse prefix + near-miss (`a` at both ends, `b` in middle).
 if n >= 3 {
-let near: Bytes = pp_replace_byte(&run, n / 2, b'b');
-let mut hay: Bytes = Bytes::new();
+let near: Vec<u8> = pp_replace_byte(&run, n / 2, b'b');
+let mut hay: Vec<u8> = Vec::new();
 rt::push_bytes(&mut hay, pad_l.as_bytes());
-rt::push_bytes(&mut hay, &near);
+hay.extend_from_slice(&near);
 rt::push_bytes(&mut hay, pp_rep("z", 19).as_bytes());
 rt::push_bytes(&mut hay, run.as_bytes());
 rt::push_bytes(&mut hay, pad_r.as_bytes());
@@ -215,7 +219,7 @@ let m16: Matcher = pp_compile_rt(&pp_rep("a", 16))?;
 assert!(matches!(find(&m16, &rt::text(&[&pad_l, &pp_rep("a", 16), &pad_r])), Some(Span { lo: 97, hi: 113 })));
 let mff: Matcher = Matcher::compile("\\xff{16}", CompileOptions { unicode: false, budget: BudgetMode::Runtime, ucp: false, word: false, longest: false, dialect: Dialect::Default })?;
 assert!(matches!(mff.prog.run, Some(CountedRun { single: 255, .. })));
-let mut raw: Bytes = Bytes::new();
+let mut raw: Vec<u8> = Vec::new();
 for _i in 0u64..40 {
 rt::push_byte(&mut raw, 0xfe);
 }
@@ -641,6 +645,104 @@ let pg: Pike = pike_unicode("^.*needle")?;
 let mut g_slots: [u64; 16] = [PIKE_UNSET; 16];
 assert!(!pike_try_onepass_slots(&pg.prog, &pg.alphabet, b"xxneedle", 0, 2, &mut g_slots));
 pp_assert_onepass_parity("^.*needle", "xxneedle")?;
+Ok(())
+});
+}
+
+/// Direct `pike_exec` span (nslots = 2) bypassing onepass, DFA pre-scan, and unanchored windows.
+pub(crate) fn pp_exec_span(prog: &PikeProg, alpha: &Alphabet, d: &[u8]) -> Option<Span> {
+let mut w: PikeWork = pike_work_for(prog);
+if !pike_exec(prog, alpha, &mut w, d, 0, 2, None, false, false) {
+return None;
+}
+Some(Span { lo: w.best_slots[0], hi: w.best_slots[1] })
+}
+
+#[test]
+fn pike_perf_anchored_dotstar_accel_miss_break_and_skip_gates() {
+rt::testing::check(|| {
+// Anchored ak 2/3 misses stop on the first accel visit instead of stepping the whole haystack.
+let p2: Pike = pike_unicode("^a.*?Z")?;
+let p3: Pike = pike_unicode("^(?s)a.*?Z")?;
+assert!(p2.prog.accel_kind == 2 && p3.prog.accel_kind == 3);
+let big: Str = rt::text(&[&"a", &pp_rep("b", 2047)]);
+let mut w2: PikeWork = p2.work();
+assert!(matches!(find_first_bytes(&p2, &mut w2, big.as_bytes(), 0), None) && w2.gen_ < 16);
+let mut w3: PikeWork = p3.work();
+assert!(matches!(find_first_bytes(&p3, &mut w3, big.as_bytes(), 0), None) && w3.gen_ < 16);
+let nlmiss: Str = rt::text(&[&"a", &pp_rep("b", 1024), &"\nZ"]);
+let mut wn: PikeWork = p2.work();
+assert!(matches!(find_first_bytes(&p2, &mut wn, nlmiss.as_bytes(), 0), None) && wn.gen_ < 16);
+// nslots = 0 still breaks early on a miss and matches a valid scalar prefix.
+let mut w0: PikeWork = p2.work();
+assert!(!pike_exec(&p2.prog, &p2.alphabet, &mut w0, big.as_bytes(), 0, 0, None, false, false) && w0.gen_ < 16);
+assert!(pike_exec(&p2.prog, &p2.alphabet, &mut w0, b"a\xc3\xa9Z", 0, 0, None, false, false));
+// Drive short inputs straight through pike_exec_kind's ak 2/3 branch (no onepass, DFA, or window).
+let m_nl: Matcher = Matcher::compile("^a.*?\\n", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let m_xny: Matcher = Matcher::compile("^a.*?x\\ny", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let m2: Matcher = Matcher::compile("^a.*?Z", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let m3: Matcher = Matcher::compile("^(?s)a.*?Z", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let m_alt: Matcher = Matcher::compile("a.*?Z|b", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(m_nl.prog.accel_kind == 2 && m_xny.prog.accel_kind == 2 && m2.prog.accel_kind == 2);
+assert!(m3.prog.accel_kind == 3 && m_alt.prog.accel_kind == 2 && !m_alt.anchored);
+assert!(matches!(pp_exec_span(&m_nl.prog, &m_nl.alphabet, b"abc\n"), Some(Span { lo: 0, hi: 4 })));
+assert!(matches!(pp_exec_span(&m_nl.prog, &m_nl.alphabet, b"abc"), None));
+assert!(matches!(pp_exec_span(&m_xny.prog, &m_xny.alphabet, b"ax\ny"), Some(Span { lo: 0, hi: 4 })));
+assert!(matches!(pp_exec_span(&m_xny.prog, &m_xny.alphabet, b"a\nx\ny"), None));
+assert!(matches!(pp_exec_span(&m2.prog, &m2.alphabet, b"a\xc3\xa9Z"), Some(Span { lo: 0, hi: 4 })));
+assert!(matches!(pp_exec_span(&m2.prog, &m2.alphabet, b"a\xffZ"), None));
+assert!(matches!(pp_exec_span(&m3.prog, &m3.alphabet, b"a\n\xc3\xa9Z"), Some(Span { lo: 0, hi: 5 })));
+assert!(matches!(pp_exec_span(&m_alt.prog, &m_alt.alphabet, b"axxxb"), Some(Span { lo: 4, hi: 5 })));
+assert!(matches!(pp_exec_span(&m_alt.prog, &m_alt.alphabet, b"a\nZb"), Some(Span { lo: 3, hi: 4 })));
+// Skip gate: ak 2/3 fire only with nslots <= 2 on long haystacks, while ak >= 4 works for any nslots.
+assert!(!pike_accel_active(&m2.prog, 512, 0, MatchKind::LeftmostFirst));
+assert!(pike_accel_active(&m2.prog, 513, 0, MatchKind::LeftmostFirst));
+assert!(pike_accel_active(&m2.prog, 513, 2, MatchKind::LeftmostFirst));
+assert!(!pike_accel_active(&m2.prog, 513, 4, MatchKind::LeftmostFirst));
+assert!(!pike_accel_active(&m2.prog, 513, 0, MatchKind::LeftmostLongest));
+assert!(!lazy_skip_anc_dfa(&m2, 512, 0, MatchKind::LeftmostFirst));
+assert!(lazy_skip_anc_dfa(&m2, 513, 0, MatchKind::LeftmostFirst));
+let m_long: Matcher = Matcher::compile("^a.*?Z", CompileOptions { longest: true, unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, dialect: Dialect::Default })?;
+assert!(m_long.longest && m_long.prog.longest && !lazy_skip_anc_dfa(&m_long, 513, 0, MatchKind::LeftmostFirst));
+let lh: Str = rt::text(&[&"a", &pp_rep("b", 600), &"ZZ"]);
+assert!(matches!(find_bytes(&m_long, lh.as_bytes()), Some(Span { lo: 0, hi: 603 })));
+assert!(is_match_bytes(&m_long, lh.as_bytes()) && !is_match_bytes(&m_long, rt::text(&[&"a", &pp_rep("b", 600)]).as_bytes()));
+let m_cap: Matcher = Matcher::compile("^(a).*?Z", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(m_cap.prog.accel_kind == 2 && m_cap.prog.captures == 1);
+assert!(!lazy_skip_anc_dfa(&m_cap, 513, 4, MatchKind::LeftmostFirst));
+let cc: Option<Captures> = m_cap.captures(&rt::text(&[&"a", &pp_rep("b", 600), &"Z"]));
+assert!(matches!(&cc, Some(c) if matches!(c.group(0), Some((0, 602))) && matches!(c.group(1), Some((0, 1)))));
+assert!(matches!(m_cap.captures(&rt::text(&[&"a", &pp_rep("b", 600)])), None));
+let m_ak6: Matcher = Matcher::compile("^a.*?Z[0-9]", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(m_ak6.prog.accel_kind == 6 && pike_accel_active(&m_ak6.prog, 513, 4, MatchKind::LeftmostFirst));
+assert!(!pike_accel_active(&m_ak6.prog, 513, 4, MatchKind::LeftmostLongest));
+// pike_prev_pair equals (pike_prev_cls, pike_prev_dl), and 'c' and stray 0x80 take distinct classes.
+let alpha = &pike_unicode("c")?.alphabet;
+let alpha_ill = &pike_from_parsed(&parse_runtime_lossy("c")?)?.alphabet;
+assert!(!alpha.raw_ill && alpha_ill.raw_ill);
+let ab: &[u8] = b"ab";
+let c3a9: &[u8] = b"\xc3\xa9";
+let abc80: &[u8] = b"abc\x80";
+let (p0c, p0d) = pike_prev_pair(alpha, ab, 0);
+assert!(p0c == PIKE_CLS_NONE && p0d == PIKE_CLS_NONE);
+let (p1c, p1d) = pike_prev_pair(alpha, ab, 1);
+assert!(p1c == pike_prev_cls(alpha, ab, 1) && p1d == pike_prev_dl(alpha, ab, 1) && p1c != PIKE_CLS_NONE);
+for &pos in [1u64, 2u64].iter() {
+let (ac, ad) = pike_prev_pair(alpha, c3a9, pos);
+assert!(ac == pike_prev_cls(alpha, c3a9, pos) && ad == pike_prev_dl(alpha, c3a9, pos));
+}
+let (mc, md) = pike_prev_pair(alpha, c3a9, 1);
+assert!(mc == PIKE_CLS_NONE && md == PIKE_CLS_NONE);
+let (mc2, md2) = pike_prev_pair(alpha, c3a9, 2);
+assert!(mc2 != PIKE_CLS_NONE && md2 == mc2);
+let (imc, imd) = pike_prev_pair(alpha_ill, c3a9, 1);
+assert!(imc == PIKE_CLS_NONE && imd == PIKE_CLS_NONE);
+let (xc, xd) = pike_prev_pair(alpha, abc80, 4);
+assert!(xc == PIKE_CLS_NONE && xd == pike_prev_dl(alpha, abc80, 4) && xd != PIKE_CLS_NONE);
+let (ic, id) = pike_prev_pair(alpha_ill, abc80, 4);
+assert!(ic == id && ic == pike_prev_cls(alpha_ill, abc80, 4) && ic != PIKE_CLS_NONE);
+let cch: u8 = b'c';
+assert!(ic != alpha_ill.ascii[cch as u64 as usize] as u64);
 Ok(())
 });
 }

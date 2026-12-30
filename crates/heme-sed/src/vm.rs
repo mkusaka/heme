@@ -10,6 +10,7 @@ pub(crate) const VM_COMPACT_MIN: u64 = 4096;
 /// One thing queued by `a`, `r` or `R`, written at the next read (or by `q`) in command order.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum AppendItem {
+Empty,
 Text(TextId),
 ReadFile(ReadFileId),
 ReadLine(ReadLineFileId),
@@ -493,6 +494,8 @@ vm_do_list(st, width);
 Op::Append(text) => {
 if let Some(text_id) = text {
 st.append_queue.push(AppendItem::Text(text_id));
+} else {
+st.append_queue.push(AppendItem::Empty);
 }
 },
 Op::Insert(text) => {
@@ -670,7 +673,8 @@ reader.close();
 /// Runs `prog` over `files` (standard input when empty) into `out`, writing `w`/`W`/`s///w`
 /// commands to the caller-owned `wfiles` table and restoring `shared` on every exit.
 pub(crate) fn run_vm_with(prog: &Program, cfg: &CliConfig, files: &[Str], out: &mut OutWriter, wfiles: &mut WriteFileTable, shared: &mut VmSharedState) -> Result<StreamResult, SedError> {
-let reader: LineReader = LineReader::new(files, cfg.sep, cfg.mode);
+let mut reader: LineReader = LineReader::new(files, cfg.sep, cfg.mode);
+reader.unbuffered = matches!(cfg.buffering, Buffering::Unbuffered);
 let cur_shared: VmSharedState = std::mem::replace(shared, VmSharedState { wpend: Vec::new(), last_regex: None, regex_has_sub: Vec::new() });
 let mut st: VmState = VmState::new(prog, cfg, reader, out.is_stdout(), cur_shared);
 let loop_res: Result<(u8, bool, WriteStatus), SedError> = match 'try_9: {

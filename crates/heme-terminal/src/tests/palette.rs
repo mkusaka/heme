@@ -145,6 +145,33 @@ Ok(())
 });
 }
 
+#[test]
+fn osc_4_10_and_11_color_replies_decode_x11_hex_forms_and_reject_malformed_ones() {
+rt::testing::check(|| {
+let cases: [(Str, Str, u32, bool); 8] = [(Str::lit("#000"), Str::lit("rgb:0/0/0"), 0x000000, false), (Str::lit("#f0A"), Str::lit("rgb:f/0/A"), 0xff00aa, false), (Str::lit("#FFF"), Str::lit("rgb:F/F/F"), 0xffffff, true), (Str::lit("#1e1e1e"), Str::lit("rgb:1e/1e/1e"), 0x1e1e1e, false), (Str::lit("#FDF6E3"), Str::lit("rgb:FD/F6/E3"), 0xfdf6e3, true), (Str::lit("#808081"), Str::lit("rgb:80/80/81"), 0x808081, true), (Str::lit("#12f80000a"), Str::lit("rgb:12f/800/00a"), 0x138001, false), (Str::lit("#FfFf80000000"), Str::lit("rgb:FfFf/8000/0000"), 0xff8000, true)];
+for row in cases.iter() {
+let bg: Event = Event::Background { light: row.3, rgb: Some(row.2) };
+for &term in ["\u{7}", "\u{1b}\\"].iter() {
+assert!(tit_one(&rt::text(&[&"\u{1b}]11;", &row.0, &term]), bg));
+assert!(tit_one(&rt::text(&[&"\u{1b}]11;", &row.1, &term]), bg));
+assert!(tit_one(&rt::text(&[&"\u{1b}]10;", &row.0, &term]), Event::Foreground(row.2)));
+assert!(tit_one(&rt::text(&[&"\u{1b}]4;17;", &row.0, &term]), Event::Palette { slot: 17, rgb: row.2 }));
+}
+}
+assert!(tit_two("\u{1b}]11;#1e1e1e\u{7}q", Event::Background { light: false, rgb: Some(0x1e1e1e) }, tit_k(b'q' as u32, 0)));
+let bad = ["", "1e1e1e", "#", "#1", "#12", "#1234", "#12345", "#1234567", "#12345678", "#1234567890", "#1234567890123", "#123456789012345", "#zzzzzz", "#1g2233", "#12g456", "#12345g", "#12/34/", "##12345", "#1234\u{e9}", "#1e1e1e ", "#123456x", "#123   ", "#1e1e1e;0", "#123;ab", " #1e1e1e", "#12\u{1b}"];
+for &spec in bad.iter() {
+for &prefix in ["\u{1b}]11;", "\u{1b}]10;", "\u{1b}]4;17;"].iter() {
+for &term in ["\u{7}", "\u{1b}\\"].iter() {
+let raw = rt::text(&[&prefix, &spec, &term]);
+assert!(tit_one(&raw, Event::Unknown(tit_span(0, raw.len() as u64))));
+}
+}
+}
+Ok(())
+});
+}
+
 /// Two cells in the palette's colours, then one in a colour outside it, and one bold.
 pub(crate) fn tpt_frame(g: &mut Grid, e: &mut Encoder, shift: u8) -> Bytes {
 put_char(g, 0, 0, rt::text::Char(0x2588), style_fg_bg(hex_color(0x0a0b0c), hex_color(0xff8000)));
@@ -210,7 +237,7 @@ assert!(e.pal_on && e.pal_wait.is_empty());
 {
 let mut e2: Encoder = new_encoder(false);
 tpt_define(&mut e2, &vec![0x010203, 0x040506]);
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 assert!(!h.set_palette(&mut e2));
 assert!(!e2.pal_sent && e2.pal_reset_to == 0 && e2.pal_wait.is_empty());
 let _ = Host::close(h);
@@ -298,29 +325,29 @@ true
 } else {
 {
 let mut fds: PipePair = PipePair { read: -1, write: -1 };
-let pipe_ok: bool = match 'try_8: {
-let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_8 Err(e) };
+let pipe_ok: bool = match 'try_13: {
+let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 if !pipe_ok {
 false
 } else {
-let reg_ok: bool = match 'try_9: {
-let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
+let reg_ok: bool = match 'try_14: {
+let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 if !reg_ok {
-let _ = match 'try_10: {
-match rt::os::close(rt::os::from_raw(fds.write)) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
+let _ = match 'try_15: {
+match rt::os::close(rt::os::from_raw(fds.write)) { Ok(v) => v, Err(e) => break 'try_15 Err(e) };
 Ok(0i32)
 } { Ok(v) => v, Err(Errno { .. }) => 0, };
-let _ = match 'try_11: {
-match rt::os::close(rt::os::from_raw(fds.read)) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
+let _ = match 'try_16: {
+match rt::os::close(rt::os::from_raw(fds.read)) { Ok(v) => v, Err(e) => break 'try_16 Err(e) };
 Ok(0i32)
 } { Ok(v) => v, Err(Errno { .. }) => 0, };
 false
 } else {
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let mut e: Encoder = new_encoder(false);
 let mut all_ok: bool = true;
 for i in 0u32..40 {
@@ -340,12 +367,12 @@ let rep_rc: i32 = rt::os::term_exit_replay_resume();
 let replayed: Str = ot_read_avail(fds.read);
 let _ = Host::close(h);
 let teardown: Str = ot_read_avail(fds.read);
-let _ = match 'try_13: {
-match rt::os::close(rt::os::from_raw(fds.write)) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
+let _ = match 'try_18: {
+match rt::os::close(rt::os::from_raw(fds.write)) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
 Ok(0i32)
 } { Ok(v) => v, Err(Errno { .. }) => 0, };
-let _ = match 'try_14: {
-match rt::os::close(rt::os::from_raw(fds.read)) { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
+let _ = match 'try_19: {
+match rt::os::close(rt::os::from_raw(fds.read)) { Ok(v) => v, Err(e) => break 'try_19 Err(e) };
 Ok(0i32)
 } { Ok(v) => v, Err(Errno { .. }) => 0, };
 all_ok && rep_rc == 0 && replayed == "\u{1b}]4;16;rgb:11/22/33;17;rgb:44/55/66;18;rgb:77/88/99\u{1b}\\\u{1b}]4;18;?\u{1b}\\" && teardown.contains("104;18") && teardown.contains("104;16;17")
@@ -364,21 +391,21 @@ rt::testing::check(|| {
 let ok = {
 {
 let mut fds: PipePair = PipePair { read: -1, write: -1 };
-let pipe_ok: bool = match 'try_15: {
-let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_15 Err(e) };
+let pipe_ok: bool = match 'try_20: {
+let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 if !pipe_ok {
 false
 } else {
-let reg_ok: bool = match 'try_16: {
-let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_16 Err(e) };
+let reg_ok: bool = match 'try_21: {
+let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 let res: bool = if !reg_ok {
 false
 } else {
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 // 1. Unconfirmed set_palette([red]) avoids undecided slot 16 (red -> 196, black -> 232).
 let mut e: Encoder = new_encoder(false);
 e.depth = ColorDepth::C256;
@@ -411,12 +438,12 @@ let _ = Host::close(h);
 let teardown: Str = ot_read_avail(fds.read);
 pre_ok && post1_ok && two_ok && shrink_ok && teardown.contains("104;16") && teardown.contains("104;17")
 };
-let _ = match 'try_17: {
-match rt::os::close(rt::os::from_raw(fds.write)) { Ok(v) => v, Err(e) => break 'try_17 Err(e) };
+let _ = match 'try_22: {
+match rt::os::close(rt::os::from_raw(fds.write)) { Ok(v) => v, Err(e) => break 'try_22 Err(e) };
 Ok(0i32)
 } { Ok(v) => v, Err(Errno { .. }) => 0, };
-let _ = match 'try_18: {
-match rt::os::close(rt::os::from_raw(fds.read)) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
+let _ = match 'try_23: {
+match rt::os::close(rt::os::from_raw(fds.read)) { Ok(v) => v, Err(e) => break 'try_23 Err(e) };
 Ok(0i32)
 } { Ok(v) => v, Err(Errno { .. }) => 0, };
 res
@@ -449,12 +476,12 @@ assert!(td_color_nearest(&mut ef, 0xff0000, false) < 16);
 {
 let ok: bool = {
 let mut fds: PipePair = PipePair { read: -1, write: -1 };
-let pipe_ok: bool = match 'try_20: {
-let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
+let pipe_ok: bool = match 'try_25: {
+let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_25 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-let reg_ok: bool = pipe_ok && (match 'try_21: {
-let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
+let reg_ok: bool = pipe_ok && (match 'try_26: {
+let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_26 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, });
 let res: bool = if !reg_ok {
@@ -472,7 +499,7 @@ put_char(&mut u2.grid, 0, 0, rt::text::Char(b'B' as u32), style_fg(rgb(0, 0, 0))
 let n2: u64 = u2.present(1);
 let pre2_had_16: bool = ot_bytes_str(&u2.out).contains("38;5;16");
 let _ = tpt_define(&mut u2.enc, &vec![0xff0000]);
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let s1: bool = h.show(&mut u1, n1);
 let w1: Str = ot_read_avail(fds.read);
 let s2: bool = h.show(&mut u2, n2);
@@ -504,12 +531,12 @@ rt::testing::check(|| {
 let ok = {
 {
 let mut fds: PipePair = PipePair { read: -1, write: -1 };
-let pipe_ok: bool = match 'try_22: {
-let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_22 Err(e) };
+let pipe_ok: bool = match 'try_27: {
+let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_27 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-let reg_ok: bool = pipe_ok && (match 'try_23: {
-let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_23 Err(e) };
+let reg_ok: bool = pipe_ok && (match 'try_28: {
+let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_28 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, });
 let res: bool = if !reg_ok {
@@ -543,7 +570,7 @@ u4.trows = 10;
 encoder_inline(&mut u4.enc);
 set_cursor(&mut u4.grid, 3, 1, true);
 let n4a: u64 = u4.present(1);
-let mut h0 = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: false, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h0 = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: false, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let s4a: bool = h0.show(&mut u4, n4a);
 let _ = Host::close(h0);
 let drain4a: Str = ot_read_avail(fds.read);
@@ -552,7 +579,7 @@ hide_cursor(&mut u4.grid);
 put_char(&mut u4.grid, 0, 0, rt::text::Char(b'D' as u32), style_fg(rgb(0, 0, 0)));
 let n4b: u64 = u4.present(2);
 let _ = tpt_define(&mut u4.enc, &vec![0xff0000]);
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let s1: bool = h.show(&mut u1, n1);
 let w1: Str = ot_read_avail(fds.read);
 let s2: bool = h.show(&mut u2, n2);
@@ -666,12 +693,12 @@ assert_eq!(td_color_nearest(&mut eu, 0x000000, false), 16);
 let posix_ok = {
 {
 let mut fds: PipePair = PipePair { read: -1, write: -1 };
-let pipe_ok: bool = match 'try_27: {
-let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_27 Err(e) };
+let pipe_ok: bool = match 'try_32: {
+let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_32 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-let reg_ok: bool = pipe_ok && (match 'try_28: {
-let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_28 Err(e) };
+let reg_ok: bool = pipe_ok && (match 'try_33: {
+let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_33 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, });
 let res: bool = if !reg_ok {
@@ -693,7 +720,7 @@ let np1: u64 = u_pre.present(1);
 let mut u0: Screen = Screen::new(look, 2, 1);
 let _ = tpt_define(&mut u0.enc, &vec![0xff0000]);
 let nu0: u64 = u0.present(1);
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 // 1. Confirmed [red] -> [] retires slot 16, resets quantizer/cache, replaces replay, and keeps teardown.
 let mut e1: Encoder = new_encoder(false);
 e1.depth = ColorDepth::C256;
@@ -705,10 +732,10 @@ let blk_before: u8 = td_color_nearest(&mut e1, 0x000000, false);
 let _ = tpt_clear(&mut e1);
 let pre_retire_ok: bool = s1 && blk_before == 232 && !e1.pal_on && !e1.pal_sent && e1.pal_dirty && e1.pal_set_to == 17 && e1.pal_pending_to == 17 && palette_needs_sync(&e1);
 // Failed retire (inactive host or no cleanup slot) must return false and preserve pending/set tracking.
-let mut h_dead = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: false, status: ENOTTY, owns_cleanup: false, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h_dead = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: false, status: ENOTTY, owns_cleanup: false, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let dead_ok: bool = !h_dead.set_palette(&mut e1) && e1.pal_set_to == 17 && e1.pal_pending_to == 17;
 let _ = Host::close(h_dead);
-let mut h_bad = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: true, status: 0, owns_cleanup: false, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h_bad = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: true, status: 0, owns_cleanup: false, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let bad_ok: bool = !h_bad.set_palette(&mut e1) && e1.pal_set_to == 17 && e1.pal_pending_to == 17;
 let _ = Host::close(h_bad);
 let r1: bool = h.set_palette(&mut e1);
@@ -791,12 +818,12 @@ rt::testing::check(|| {
 let posix_ok = {
 {
 let mut fds: PipePair = PipePair { read: -1, write: -1 };
-let pipe_ok: bool = match 'try_30: {
-let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_30 Err(e) };
+let pipe_ok: bool = match 'try_35: {
+let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_35 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-let reg_ok: bool = pipe_ok && (match 'try_31: {
-let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_31 Err(e) };
+let reg_ok: bool = pipe_ok && (match 'try_36: {
+let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_36 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, });
 let res: bool = if !reg_ok {
@@ -811,7 +838,7 @@ let mut ur: Screen = Screen::new(look, 2, 1);
 let _ = tpt_define(&mut ur.enc, &vec![0xff0000]);
 put_char(&mut ur.grid, 0, 0, rt::text::Char(b'R' as u32), style_fg(rgb(255, 0, 0)));
 let nr1: u64 = ur.present(1);
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 // 1. Confirm red at slot 16, present a red cell (uses 38;5;16), clear palette, then show.
 let _ = h.show(&mut uc, nc1);
 let _ = ot_read_avail(fds.read);
@@ -855,12 +882,12 @@ rt::testing::check(|| {
 let posix_ok = {
 {
 let mut fds: PipePair = PipePair { read: -1, write: -1 };
-let pipe_ok: bool = match 'try_32: {
-let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_32 Err(e) };
+let pipe_ok: bool = match 'try_37: {
+let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_37 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-let reg_ok: bool = pipe_ok && (match 'try_33: {
-let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_33 Err(e) };
+let reg_ok: bool = pipe_ok && (match 'try_38: {
+let _ = match rt::os::exit_cleanup::register(fds.write, b"", -1, 0) { Ok(v) => v, Err(e) => break 'try_38 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, });
 let res: bool = if !reg_ok {
@@ -877,7 +904,7 @@ put_char(&mut uz.grid, 0, 0, rt::text::Char(b'R' as u32), style_fg(rgb(255, 0, 0
 uz.grid.cursor_col = 0;
 uz.grid.cursor_row = 0;
 let nz1: u64 = uz.present(1);
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 // 1. Explicit Host.set_palette between present and show on Truecolor (clear after confirm).
 let _ = h.show(&mut ue, ne1);
 let _ = ot_read_avail(fds.read);

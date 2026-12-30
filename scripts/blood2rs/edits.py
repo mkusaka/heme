@@ -5,7 +5,7 @@
     edits.py check [NAME..] [GEN] translates, applies, and compares with the crates: nothing may differ. Names the files that no package wrote.
 
 `apply` fails when a patch does not fit; then the source of Blood or a rule has changed at that place, and somebody has to look."""
-import difflib,os,re,subprocess,sys,tempfile
+import difflib,os,re,shutil,subprocess,sys,tempfile
 HERE=os.path.dirname(os.path.abspath(__file__));CRATES=os.environ.get('B2R_CRATES') or os.path.abspath(HERE+'/../../crates')
 # package -> its directory in crates, and whether rustfmt has formatted it there
 AT={'regex':'heme-regex/src','cli':'heme-cli/src','walk':'heme-walk/src','git':'heme-git/src/git','gitindex':'heme-git/src/gitindex','deflate':'heme-compress/src/deflate','gzip':'heme-compress/src/gzip',
@@ -27,7 +27,7 @@ def settle(name,d):
 def make(name,gen):
     with tempfile.TemporaryDirectory() as t:
         d=t+'/g'
-        if gen: subprocess.run(['cp','-R',f'{gen}/{name}',d],check=True)
+        if gen: shutil.copytree(f'{gen}/{name}',d)
         else: subprocess.run([sys.executable,HERE+'/gen.py',name,d],check=True,stdout=subprocess.DEVNULL)
         settle(name,d);o=[];n=[0,0];c=f'{CRATES}/{AT[name]}'
         for f in files(d):
@@ -40,14 +40,17 @@ def make(name,gen):
         print(f'{name}: {n[0]} lines of code, {n[1]} of tests')
 def patch(name,d):
     settle(name,d);p=f'{HERE}/edits/{name}.patch'
-    if os.path.exists(p): subprocess.run(['patch','-s','-p1','--fuzz=0','-d',d,'-i',p],check=True)
+    if os.path.exists(p): subprocess.run(['patch','-s','-f','-p1','--fuzz=0','-d',d,'-i',p],check=True)
 def check(names,gen):
     bad=0;made=set()
     for name in names:
         with tempfile.TemporaryDirectory() as t:
             d=t+'/g'
-            if gen: subprocess.run(['cp','-R',f'{gen}/{name}',d],check=True)
+            if gen: shutil.copytree(f'{gen}/{name}',d)
             else: subprocess.run([sys.executable,HERE+'/gen.py',name,d],check=True,stdout=subprocess.DEVNULL)
+            messages=os.path.join(d,'messages.txt')
+            if os.path.isfile(messages) and os.path.getsize(messages):
+                print(f'{name}: translator diagnostics; checking patched output only',file=sys.stderr)
             patch(name,d);c=f'{CRATES}/{AT[name]}'
             for f in files(d):
                 a=open(f'{d}/{f}').read().splitlines();b=open(f'{c}/{f}').read().splitlines() if os.path.exists(f'{c}/{f}') else []

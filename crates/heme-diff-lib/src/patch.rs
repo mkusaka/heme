@@ -406,6 +406,7 @@ pub(crate) enum FilePhase {
     BeforeFile,
     AfterGitHeader,
     InFile,
+    InSignature,
 }
 
 /// `a` and `b` as one unified patch: `--- label_a`, `+++ label_b`, then one `@@` hunk per change
@@ -563,7 +564,7 @@ pub(crate) fn apply_unified_into<S: PatchSink>(
                 FilePhase::BeforeFile => {
                     phase = FilePhase::AfterGitHeader;
                 }
-                FilePhase::AfterGitHeader | FilePhase::InFile => {
+                FilePhase::AfterGitHeader | FilePhase::InFile | FilePhase::InSignature => {
                     return Err(PatchError::MultiFile(at));
                 }
             }
@@ -573,13 +574,25 @@ pub(crate) fn apply_unified_into<S: PatchSink>(
                 FilePhase::BeforeFile | FilePhase::AfterGitHeader => {
                     phase = FilePhase::InFile;
                 }
-                FilePhase::InFile => return Err(PatchError::MultiFile(at)),
+                FilePhase::InFile | FilePhase::InSignature => {
+                    return Err(PatchError::MultiFile(at));
+                }
             }
+            at = at.wrapping_add(1);
+        } else if first_b == b'-'
+            && applied > 0
+            && matches!(phase, FilePhase::InFile)
+            && is_mail_signature(patch, start, end)
+        {
+            phase = FilePhase::InSignature;
             at = at.wrapping_add(1);
         } else if first_b == b'@'
             && end.wrapping_sub(start) >= 2
             && patch[start.wrapping_add(1) as usize] == b'@'
         {
+            if matches!(phase, FilePhase::InSignature) {
+                return Err(PatchError::BadHunk(at));
+            }
             let h = parse_hunk(patch, start, end, at)?;
             if (h.a_count > 0 && h.a_start == 0) || (h.b_count > 0 && h.b_start == 0) {
                 return Err(PatchError::BadHunk(at));
@@ -616,24 +629,29 @@ pub(crate) fn apply_unified_into<S: PatchSink>(
                 let s = ps[at as usize];
                 let e = ps[at.wrapping_add(1) as usize];
                 let raw_tag = patch[s as usize];
-                let blank = raw_tag == b'\n';
+                let blank = raw_tag == b'\n'
+                    || (raw_tag == b'\r'
+                        && e.wrapping_sub(s) == 2
+                        && patch[s.wrapping_add(1) as usize] == b'\n');
                 if blank && seen == h.a_count && made == h.b_count {
                     break;
                 }
                 let tag = if blank { b' ' } else { raw_tag };
                 let text = if blank { s } else { s.wrapping_add(1) };
-                if seen == h.a_count
-                    && made == h.b_count
-                    && raw_tag == b'-'
-                    && is_file_header(patch, s, e)
-                    && at.wrapping_add(1) < p_len
-                    && is_plus_header(
-                        patch,
-                        ps[at.wrapping_add(1) as usize],
-                        ps[at.wrapping_add(2) as usize],
-                    )
-                {
-                    break;
+                if seen == h.a_count && made == h.b_count && raw_tag == b'-' {
+                    if is_mail_signature(patch, s, e) {
+                        break;
+                    }
+                    if is_file_header(patch, s, e)
+                        && at.wrapping_add(1) < p_len
+                        && is_plus_header(
+                            patch,
+                            ps[at.wrapping_add(1) as usize],
+                            ps[at.wrapping_add(2) as usize],
+                        )
+                    {
+                        break;
+                    }
                 }
                 if tag == b' ' || tag == b'-' || tag == b'+' {
                     if e <= text || patch[e.wrapping_sub(1) as usize] != b'\n' {
@@ -778,6 +796,25 @@ pub(crate) fn has_prefix(d: &[u8], start: u64, end: u64, prefix: &[u8]) -> bool 
             &d[start as usize..start.wrapping_add(prefix.len() as u64) as usize],
             prefix,
         )
+}
+
+/// Whether `d[start..end]` is the RFC 3676 / `git format-patch` signature separator (`-- `).
+#[inline(always)]
+pub(crate) fn is_mail_signature(d: &[u8], start: u64, end: u64) -> bool {
+    let body = if end > start && d[end.wrapping_sub(1) as usize] == b'\n' {
+        end.wrapping_sub(1)
+    } else {
+        end
+    };
+    let trimmed = if body < end && body > start && d[body.wrapping_sub(1) as usize] == b'\r' {
+        body.wrapping_sub(1)
+    } else {
+        body
+    };
+    trimmed.wrapping_sub(start) == 3
+        && d[start as usize] == b'-'
+        && d[start.wrapping_add(1) as usize] == b'-'
+        && d[start.wrapping_add(2) as usize] == b' '
 }
 
 /// Whether `d[start..end]` is the `--- label` (space or tab) line that opens a file section.

@@ -271,12 +271,22 @@ pub(crate) fn parse_raw(raw: &[Bytes]) -> Result<Options, Fault> {
         heme_cli::with_version(heme_cli::describe::<Cli>("htoml"), VERSION),
         "Read, query, edit (--set/--del), or format (fmt) TOML 1.1 (or 1.0 with --toml 1.0). Exit 0 on success, 1 for missing key, fmt --check mismatch, or invalid TOML in --tagged decoder mode, 2 for other errors.",
     );
-    let m: heme_cli::Matches = match heme_cli::matches_bytes(cli_spec, raw) {
+    let (m, c) = match 'try_3: {
+        let m: heme_cli::Matches = match heme_cli::matches_bytes(cli_spec, raw) {
+            Ok(v) => v,
+            Err(e) => break 'try_3 Err(e),
+        };
+        let c: Cli = match <Cli as heme_cli::Command>::decode(&m, heme_cli::ROOT_CMD) {
+            Ok(v) => v,
+            Err(e) => break 'try_3 Err(e),
+        };
+        Ok((m, c))
+    } {
         Ok(v) => v,
         Err(heme_cli::Usage { kind, message, .. }) => {
             return Ok(match kind {
-                heme_cli::UsageKind::Help(..)
-                | heme_cli::UsageKind::Completion(..)
+                heme_cli::UsageKind::Help(_)
+                | heme_cli::UsageKind::Completion(_)
                 | heme_cli::UsageKind::Version => Options {
                     action: Action::Show(message),
                     file: None,
@@ -284,24 +294,7 @@ pub(crate) fn parse_raw(raw: &[Bytes]) -> Result<Options, Fault> {
                     tagged: false,
                     spec: heme_toml_lib::Spec::V1_1,
                 },
-                heme_cli::UsageKind::Error(..) => return Err(Fault::Usage(message)),
-            });
-        }
-    };
-    let c: Cli = match <Cli as heme_cli::Command>::decode(&m, heme_cli::ROOT_CMD) {
-        Ok(v) => v,
-        Err(heme_cli::Usage { kind, message, .. }) => {
-            return Ok(match kind {
-                heme_cli::UsageKind::Help(..)
-                | heme_cli::UsageKind::Completion(..)
-                | heme_cli::UsageKind::Version => Options {
-                    action: Action::Show(message),
-                    file: None,
-                    raw_file: None,
-                    tagged: false,
-                    spec: heme_toml_lib::Spec::V1_1,
-                },
-                heme_cli::UsageKind::Error(..) => return Err(Fault::Usage(message)),
+                heme_cli::UsageKind::Error(_) => return Err(Fault::Usage(message)),
             });
         }
     };
@@ -530,8 +523,7 @@ pub(crate) fn parse_raw(raw: &[Bytes]) -> Result<Options, Fault> {
                 )));
             }
             let first: Str = operand_to_utf8(&args[0], "set")?;
-            let split_ok: Option<(Str, Str)> =
-                heme_toml_lib::split_assignment_with(&first, spec).ok();
+            let split_ok = heme_toml_lib::split_assignment_with(&first, spec).ok();
             let (op, file_op) = match &split_ok {
                 Some((p, v)) => {
                     if args.len() > 2 {
@@ -664,16 +656,7 @@ pub(crate) fn input_label(raw_file: &Option<OsPath>) -> Str {
 }
 
 pub(crate) fn close_map_quiet(m: ReadMap) {
-    let _ = match 'try_8: {
-        match rt::ReadMap::close(m) {
-            Ok(v) => v,
-            Err(e) => break 'try_8 Err(e),
-        };
-        Ok(true)
-    } {
-        Ok(v) => v,
-        Err(Errno { .. }) => false,
-    };
+    rt::ReadMap::close(m).unwrap_or_else(|_| ());
 }
 
 pub(crate) fn read_os_or_stdin(raw_file: &Option<OsPath>) -> Result<Bytes, Fault> {
@@ -713,15 +696,7 @@ pub(crate) fn read_input(o: &Options) -> Result<Bytes, Fault> {
 }
 
 pub(crate) fn write_stdout_bytes(bytes: &[u8]) -> Result<(), Fault> {
-    let ok: bool = match rt::sys::stdio::write_out_or_broken_pipe(bytes) {
-        Ok(v) => v,
-        Err(IoError { kind, .. }) => {
-            return Err(Fault::Io {
-                path: Str::lit("<stdout>"),
-                kind,
-            });
-        }
-    };
+    let ok: bool = map_io_error(rt::sys::stdio::write_out_or_broken_pipe(bytes), "<stdout>")?;
     if !ok {
         return Err(Fault::BrokenPipe);
     };
@@ -748,20 +723,19 @@ pub(crate) fn close_in_place_anchor_quiet(anchor: InPlaceAnchor) {
     rt::sys::fs::close_quiet(anchor.anchor_fd);
 }
 
-pub(crate) fn close_in_place_anchor(anchor: InPlaceAnchor, shown: &str) -> Result<(), Fault> {
-    match rt::sys::fs::close(anchor.anchor_fd) {
-        Ok(()) => {}
-        Err(IoError { kind, .. }) => {
-            return Err(Fault::Io {
-                path: rt::owned(&shown),
-                kind,
-            });
-        }
-    };
-    Ok(())
+pub(crate) fn map_io_error<T>(res: Result<T, IoError>, path: &str) -> Result<T, Fault> {
+    match res {
+        Ok(v) => Ok(v),
+        Err(e) => Err(Fault::Io {
+            path: rt::owned(&path),
+            kind: e.kind,
+        }),
+    }
 }
 
-pub(crate) const IN_PLACE_PREALLOC_CAP: u64 = 16_777_216;
+pub(crate) fn close_in_place_anchor(anchor: InPlaceAnchor, shown: &str) -> Result<(), Fault> {
+    map_io_error(rt::sys::fs::close(anchor.anchor_fd), shown)
+}
 
 pub(crate) fn ensure_in_place_regular(kind: FileKind, shown: &str) -> Result<(), Fault> {
     match kind {
@@ -797,15 +771,7 @@ pub(crate) fn validate_in_place_path(path: &OsPath, shown: &str) -> Result<(), F
     let raw = path.view_of();
     let flavor: PathFlavor = rt::path::host_flavor();
     if rt::path::is_sep_in(flavor, raw[raw.len() - 1]) {
-        let st: Stat = match rt::sys::fs::stat_follow_os(path) {
-            Ok(v) => v,
-            Err(IoError { kind, .. }) => {
-                return Err(Fault::Io {
-                    path: rt::owned(&shown),
-                    kind,
-                });
-            }
-        };
+        let st: Stat = map_io_error(rt::sys::fs::stat_follow_os(path), shown)?;
         if matches!(st.kind, FileKind::Dir) {
             return Err(Fault::Io {
                 path: rt::owned(&shown),
@@ -838,15 +804,7 @@ pub(crate) fn in_place_parent_id(path: &OsPath, shown: &str) -> Result<FileId, F
         let p: OsPath = rt::OsPath::from_bytes(raw_parent);
         p
     };
-    let pst: Stat = match rt::sys::fs::stat_follow_os(&parent_path) {
-        Ok(v) => v,
-        Err(IoError { kind, .. }) => {
-            return Err(Fault::Io {
-                path: rt::owned(&shown),
-                kind,
-            });
-        }
-    };
+    let pst: Stat = map_io_error(rt::sys::fs::stat_follow_os(&parent_path), shown)?;
     if !matches!(pst.kind, FileKind::Dir) {
         return Err(Fault::Io {
             path: rt::owned(&shown),
@@ -875,15 +833,7 @@ pub(crate) fn resolve_in_place_destination(
     anchor_id: FileId,
     shown: &str,
 ) -> Result<(OsPath, InPlaceKind, FileId), Fault> {
-    let lst: Stat = match rt::sys::fs::stat_os(orig_path) {
-        Ok(v) => v,
-        Err(IoError { kind, .. }) => {
-            return Err(Fault::Io {
-                path: rt::owned(&shown),
-                kind,
-            });
-        }
-    };
+    let lst: Stat = map_io_error(rt::sys::fs::stat_os(orig_path), shown)?;
     if !matches!(lst.kind, FileKind::Symlink) {
         ensure_in_place_regular(lst.kind, shown)?;
         if lst.file_id() != Some(anchor_id) {
@@ -895,34 +845,15 @@ pub(crate) fn resolve_in_place_destination(
         let parent_id: FileId = in_place_parent_id(orig_path, shown)?;
         return Ok((orig_path.clone(), InPlaceKind::Direct, parent_id));
     }
-    let utf8_path: Str = match orig_path.to_str() {
-        Ok(v) => v,
-        Err(Malformed { .. }) => {
-            return Err(Fault::Io {
-                path: rt::owned(&shown),
-                kind: IoKind::Invalid,
-            });
-        }
+    let Ok(utf8_path) = orig_path.to_str() else {
+        return Err(Fault::Io {
+            path: rt::owned(&shown),
+            kind: IoKind::Invalid,
+        });
     };
-    let resolved_str: Str = match rt::sys::fs::resolve(&utf8_path) {
-        Ok(v) => v,
-        Err(IoError { kind, .. }) => {
-            return Err(Fault::Io {
-                path: rt::owned(&shown),
-                kind,
-            });
-        }
-    };
+    let resolved_str: Str = map_io_error(rt::sys::fs::resolve(&utf8_path), shown)?;
     let resolved: OsPath = rt::OsPath::from_str(&resolved_str);
-    let rst: Stat = match rt::sys::fs::stat_os(&resolved) {
-        Ok(v) => v,
-        Err(IoError { kind, .. }) => {
-            return Err(Fault::Io {
-                path: rt::owned(&shown),
-                kind,
-            });
-        }
-    };
+    let rst: Stat = map_io_error(rt::sys::fs::stat_os(&resolved), shown)?;
     ensure_in_place_regular(rst.kind, shown)?;
     if rst.file_id() != Some(anchor_id) {
         return Err(Fault::Io {
@@ -934,44 +865,6 @@ pub(crate) fn resolve_in_place_destination(
     Ok((resolved, InPlaceKind::Symlink, parent_id))
 }
 
-/// Drains an already-validated regular file descriptor into `Bytes`, capping only initial
-/// preallocation at `IN_PLACE_PREALLOC_CAP`. Intentionally matches `read_os_or_stdin`'s full-file
-/// read semantics while keeping this fix scoped inside `apps/btoml/` (any shared `std.sys.Fs`
-/// open-fd helper is deferred post-`v0.0.20`).
-pub(crate) fn read_regular_fd(fd: Fd, size_hint: u64, shown: &str) -> Result<Bytes, Fault> {
-    let init_cap: u64 = if size_hint > IN_PLACE_PREALLOC_CAP {
-        IN_PLACE_PREALLOC_CAP
-    } else {
-        size_hint
-    };
-    let mut buf: Bytes = if init_cap == 0 {
-        Bytes::new()
-    } else {
-        Bytes::with_capacity(init_cap as usize)
-    };
-    match 'try_11: {
-        loop {
-            if (match rt::sys::fs::read_some(fd, &mut buf) {
-                Ok(v) => v,
-                Err(e) => break 'try_11 Err(e),
-            }) == 0
-            {
-                break;
-            }
-        }
-        Ok(())
-    } {
-        Ok(()) => {}
-        Err(IoError { kind, .. }) => {
-            return Err(Fault::Io {
-                path: rt::owned(&shown),
-                kind,
-            });
-        }
-    };
-    Ok(buf)
-}
-
 /// Opens an `--in-place` (`-i`) target with `OpenHow.ReadNonBlock`, validates `stat_fd` as a
 /// regular file with a verifiable `FileId` before reading (preventing writerless-FIFO hangs and
 /// unbounded reads from character devices), resolves and checks the destination and parent
@@ -980,33 +873,24 @@ pub(crate) fn read_regular_fd(fd: Fd, size_hint: u64, shown: &str) -> Result<Byt
 pub(crate) fn open_in_place_input(orig_path: &OsPath) -> Result<(InPlaceAnchor, Bytes), Fault> {
     let shown: Str = orig_path.display_safe();
     validate_in_place_path(orig_path, &shown)?;
-    let anchor_fd: Fd = match rt::sys::fs::open_mode_os(orig_path, OpenHow::ReadNonBlock, 0) {
-        Ok(v) => v,
-        Err(IoError { kind, .. }) => {
-            return Err(Fault::Io {
-                path: shown.clone(),
-                kind,
-            });
-        }
-    };
+    let anchor_fd = map_io_error(
+        rt::sys::fs::open_mode_os(orig_path, OpenHow::ReadNonBlock, 0),
+        &shown,
+    )?;
     let (resolved_path, kind, file_id, parent_id, buf) = {
-        let end_13__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_13: {
+        let end_11__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_11: {
             rt::Flow::Value({
-                let anchor_stat: Stat = match rt::sys::fs::stat_fd(anchor_fd) {
+                let anchor_stat: Stat = match map_io_error(rt::sys::fs::stat_fd(anchor_fd), &shown)
+                {
                     Ok(v) => v,
-                    Err(IoError { kind, .. }) => {
-                        break 'defer_13 rt::Flow::Return(Err(Fault::Io {
-                            path: shown.clone(),
-                            kind,
-                        }));
-                    }
+                    Err(e) => break 'defer_11 rt::Flow::Return(Err(e)),
                 };
                 match ensure_in_place_regular(anchor_stat.kind, &shown) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_13 rt::Flow::Return(Err(e)),
+                    Err(e) => break 'defer_11 rt::Flow::Return(Err(e)),
                 };
                 let Some(anchor_id) = anchor_stat.file_id() else {
-                    break 'defer_13 rt::Flow::Return(Err(Fault::Io {
+                    break 'defer_11 rt::Flow::Return(Err(Fault::Io {
                         path: shown.clone(),
                         kind: IoKind::Invalid,
                     }));
@@ -1014,23 +898,29 @@ pub(crate) fn open_in_place_input(orig_path: &OsPath) -> Result<(InPlaceAnchor, 
                 let (resolved, link_kind, dir_id) =
                     match resolve_in_place_destination(orig_path, anchor_id, &shown) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_13 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_11 rt::Flow::Return(Err(e)),
                     };
-                let input: Bytes = match read_regular_fd(anchor_fd, anchor_stat.len, &shown) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_13 rt::Flow::Return(Err(e)),
-                };
+                let input: Bytes =
+                    match rt::sys::fs::read_regular_bounded_fd(anchor_fd, rt::sys::MAX_FILE_LEN) {
+                        Ok(v) => v,
+                        Err(IoError { kind, .. }) => {
+                            break 'defer_11 rt::Flow::Return(Err(Fault::Io {
+                                path: shown.clone(),
+                                kind,
+                            }));
+                        }
+                    };
                 (resolved, link_kind, anchor_id, dir_id, input)
             })
         };
 
-        match end_13__ {
+        match end_11__ {
             rt::Flow::Value(v) => v,
-            rt::Flow::Return(left_13__) => {
-                if left_13__.is_err() {
+            rt::Flow::Return(left_11__) => {
+                if left_11__.is_err() {
                     rt::sys::fs::close_quiet(anchor_fd);
                 }
-                return left_13__;
+                return left_11__;
             }
         }
     };
@@ -1102,42 +992,41 @@ pub(crate) fn publish_in_place(
 /// POSIX mode `0600` (subject to umask; Windows has no POSIX mode bits) when creating a new file
 /// or replacing a symlink entry directly rather than following it.
 pub(crate) fn write_output_file(path: &OsPath, buf: Bytes) -> Result<(), Fault> {
-    match 'try_14: {
-        let existing: Option<Stat> = rt::sys::fs::stat_follow_os(path).ok();
-        if let Some(st) = existing
+    match 'try_12: {
+        if let Ok(st) = rt::sys::fs::stat_follow_os(path)
             && matches!(st.kind, FileKind::Other)
         {
             let fd: Fd = match rt::sys::fs::open_mode_os(path, OpenHow::WriteOnly, 420) {
                 Ok(v) => v,
-                Err(e) => break 'try_14 Err(e),
+                Err(e) => break 'try_12 Err(e),
             };
             {
-                let end_15__: rt::Flow<_, std::convert::Infallible, _, std::convert::Infallible> = 'defer_15: {
+                let end_13__: rt::Flow<_, std::convert::Infallible, _, std::convert::Infallible> = 'defer_13: {
                     rt::Flow::Value({
                         match rt::sys::fs::write_all(fd, &buf) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_15 rt::Flow::Fail(e),
+                            Err(e) => break 'defer_13 rt::Flow::Fail(e),
                         };
                     })
                 };
 
-                match end_15__ {
+                match end_13__ {
                     rt::Flow::Value(()) => {}
-                    rt::Flow::Fail(left_15__) => {
+                    rt::Flow::Fail(left_13__) => {
                         rt::sys::fs::close_quiet(fd);
-                        break 'try_14 Err(left_15__);
+                        break 'try_12 Err(left_13__);
                     }
                 }
             }
             match rt::sys::fs::close(fd) {
                 Ok(v) => v,
-                Err(e) => break 'try_14 Err(e),
+                Err(e) => break 'try_12 Err(e),
             };
             return Ok(());
         }
         match rt::sys::fs::write_os(path, &buf) {
             Ok(v) => v,
-            Err(e) => break 'try_14 Err(e),
+            Err(e) => break 'try_12 Err(e),
         }
         Ok(())
     } {
@@ -1183,22 +1072,22 @@ pub(crate) fn format_file_in_place(
     let shown: Str = target.display_safe();
     let (anchor, input) = open_in_place_input(target)?;
     let formatted: Bytes = {
-        let end_17__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_17: {
+        let end_15__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_15: {
             rt::Flow::Value({
                 match format_input_bytes(&input, opts, &shown) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_17 rt::Flow::Return(Err(e)),
+                    Err(e) => break 'defer_15 rt::Flow::Return(Err(e)),
                 }
             })
         };
 
-        match end_17__ {
+        match end_15__ {
             rt::Flow::Value(v) => v,
-            rt::Flow::Return(left_17__) => {
-                if left_17__.is_err() {
+            rt::Flow::Return(left_15__) => {
+                if left_15__.is_err() {
                     close_in_place_anchor_quiet(anchor);
                 }
-                return left_17__;
+                return left_15__;
             }
         }
     };
@@ -1249,31 +1138,31 @@ pub(crate) fn run_read_action(o: &Options, bytes: &[u8]) -> Result<u8, Fault> {
     }
     let mut out = Bytes::new();
     let mut found_json: heme_toml_lib::SelectResult = heme_toml_lib::SelectResult::Missing;
-    let value: Option<heme_toml_lib::Value> = 'try_19: {
+    let value: Option<heme_toml_lib::Value> = 'try_17: {
         Ok(if let Action::Get { segments, .. } = &o.action {
             if o.tagged {
                 match heme_toml_lib::select_segments_bytes_with(bytes, segments, o.spec) {
                     Ok(v) => v,
-                    Err(e) => break 'try_19 Err(e),
+                    Err(e) => break 'try_17 Err(e),
                 }
             } else {
                 found_json =
                     match heme_toml_lib::select_json_into_with(bytes, segments, &mut out, o.spec) {
                         Ok(v) => v,
-                        Err(e) => break 'try_19 Err(e),
+                        Err(e) => break 'try_17 Err(e),
                     };
                 None
             }
         } else if o.tagged {
             match heme_toml_lib::tagged_json_into_with(bytes, o.spec, &mut out) {
                 Ok(v) => v,
-                Err(e) => break 'try_19 Err(e),
+                Err(e) => break 'try_17 Err(e),
             };
             None
         } else {
             match heme_toml_lib::json_into_with(bytes, &mut out, o.spec) {
                 Ok(v) => v,
-                Err(e) => break 'try_19 Err(e),
+                Err(e) => break 'try_17 Err(e),
             };
             None
         })
@@ -1308,36 +1197,29 @@ pub(crate) fn run_file_read_action(o: &Options, path: &OsPath) -> Result<u8, Fau
             });
         }
     };
-    let mapped: Option<ReadMap> = rt::sys::fs::mmap_ro_fd(fd).ok();
-    match mapped {
-        Some(m) => {
-            if !rt::ReadMap::view_of(&m).is_empty() {
-                let mut m_scope = Scoped::new(m, close_map_quiet);
-                let m = &mut *m_scope;
-                match rt::sys::fs::close(fd) {
-                    Ok(()) => {}
-                    Err(IoError { kind, .. }) => {
-                        return Err(Fault::Io {
-                            path: path.display_safe(),
-                            kind,
-                        });
-                    }
-                };
-                return run_read_action(o, rt::ReadMap::view_of(m));
+    if let Ok(m) = rt::sys::fs::mmap_ro_fd(fd) {
+        if !rt::ReadMap::view_of(&m).is_empty() {
+            let mut m_scope = Scoped::new(m, close_map_quiet);
+            let m = &mut *m_scope;
+            if let Err(e) = rt::sys::fs::close(fd) {
+                return Err(Fault::Io {
+                    path: path.display_safe(),
+                    kind: e.kind,
+                });
             }
-            close_map_quiet(m);
+            return run_read_action(o, rt::ReadMap::view_of(m));
         }
-        None => {}
+        close_map_quiet(m);
     }
     let mut buf = Bytes::new();
-    match 'try_20: {
+    match 'try_18: {
         {
-            let end_21__: rt::Flow<_, std::convert::Infallible, _, std::convert::Infallible> = 'defer_21: {
+            let end_19__: rt::Flow<_, std::convert::Infallible, _, std::convert::Infallible> = 'defer_19: {
                 rt::Flow::Value({
                     loop {
                         if (match rt::sys::fs::read_some(fd, &mut buf) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_21 rt::Flow::Fail(e),
+                            Err(e) => break 'defer_19 rt::Flow::Fail(e),
                         }) == 0
                         {
                             break;
@@ -1346,17 +1228,17 @@ pub(crate) fn run_file_read_action(o: &Options, path: &OsPath) -> Result<u8, Fau
                 })
             };
 
-            match end_21__ {
+            match end_19__ {
                 rt::Flow::Value(()) => {}
-                rt::Flow::Fail(left_21__) => {
+                rt::Flow::Fail(left_19__) => {
                     rt::sys::close_quiet(fd);
-                    break 'try_20 Err(left_21__);
+                    break 'try_18 Err(left_19__);
                 }
             }
         }
         match rt::sys::fs::close(fd) {
             Ok(v) => v,
-            Err(e) => break 'try_20 Err(e),
+            Err(e) => break 'try_18 Err(e),
         }
         Ok(())
     } {
@@ -1422,22 +1304,22 @@ pub(crate) fn run_opts(o: &Options) -> Result<u8, Fault> {
             };
             let (anchor, input) = open_in_place_input(target)?;
             let edited: Bytes = {
-                let end_23__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_23: {
+                let end_21__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_21: {
                     rt::Flow::Value({
                         match apply_edit_bytes(&input, ops, o.spec, &source(o)) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_23 rt::Flow::Return(Err(e)),
+                            Err(e) => break 'defer_21 rt::Flow::Return(Err(e)),
                         }
                     })
                 };
 
-                match end_23__ {
+                match end_21__ {
                     rt::Flow::Value(v) => v,
-                    rt::Flow::Return(left_23__) => {
-                        if left_23__.is_err() {
+                    rt::Flow::Return(left_21__) => {
+                        if left_21__.is_err() {
                             close_in_place_anchor_quiet(anchor);
                         }
-                        return left_23__;
+                        return left_21__;
                     }
                 }
             };
@@ -1474,22 +1356,22 @@ pub(crate) fn run_check(files: &Vec<Option<OsPath>>, spec: heme_toml_lib::Spec) 
             raw_file: None,
             tagged: false,
         };
-        if let Err(err) = 'try_25: {
+        if let Err(err) = 'try_23: {
             match f {
                 Some(path) => {
                     let _ = match run_file_read_action(&one, path) {
                         Ok(v) => v,
-                        Err(e) => break 'try_25 Err(e),
+                        Err(e) => break 'try_23 Err(e),
                     };
                 }
                 None => {
                     let input = match read_os_or_stdin(&None) {
                         Ok(v) => v,
-                        Err(e) => break 'try_25 Err(e),
+                        Err(e) => break 'try_23 Err(e),
                     };
                     let _ = match run_read_action(&one, &input) {
                         Ok(v) => v,
-                        Err(e) => break 'try_25 Err(e),
+                        Err(e) => break 'try_23 Err(e),
                     };
                 }
             }

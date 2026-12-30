@@ -117,6 +117,31 @@ fn a_directory_on_stdin_is_reported() {
     );
 }
 
+#[test]
+fn seekable_stdin_counts_from_the_current_offset_through_a_long_line() {
+    let mut file = tempfile::tempfile().unwrap();
+    let len = 9 * 1024 * 1024;
+    file.write_all(b"skip me\n").unwrap();
+    file.write_all(&vec![b'x'; len]).unwrap();
+    file.write_all(b"\ty\n").unwrap();
+    file.seek(SeekFrom::Start(8)).unwrap();
+    let out = hwc(&["-lwmcL"])
+        .stdin(file.try_clone().unwrap())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let counts: Vec<usize> = text(&out)
+        .1
+        .split_whitespace()
+        .map(|s| s.parse().unwrap())
+        .collect();
+    assert_eq!(counts, [1, 2, len + 3, len + 3, len + 9]);
+    assert_eq!(
+        file.stream_position().unwrap(),
+        file.metadata().unwrap().len()
+    );
+}
+
 /// Files above 8 MiB are cut between threads; the same bytes through a pipe are not.
 #[test]
 fn parallel_and_streamed_counts_agree() {
@@ -134,7 +159,7 @@ fn parallel_and_streamed_counts_agree() {
     for (data, runs) in [
         (lines, &every[..]),
         (one_line, &every[..1]),
-        (broken, &every[1..2]),
+        (broken, &every[1..]),
     ] {
         std::fs::write(&f, &data).unwrap();
         for (locale, flags) in runs {

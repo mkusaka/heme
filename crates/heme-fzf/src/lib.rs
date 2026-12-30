@@ -35,7 +35,11 @@ pub(crate) use rt::{
 };
 #[cfg(test)]
 #[allow(unused_imports)]
-pub(crate) use rt::{HelpLevel, Shell, TempDir};
+pub(crate) use rt::{
+    CopyOptions, DirEntry, DirListing, FileTime, FlockMode, HelpLevel, NativeFileFd,
+    NativeWatchToken, ReadMap, SharedReadMap, Shell, SyncMode, TempDir, Timestamp,
+};
+use rt::{Fd, FileId, FileKind, OpenHow};
 #[allow(unused_imports)]
 pub(crate) use std::cmp::Ordering;
 #[path = "main.rs"]
@@ -48,6 +52,10 @@ mod tests_bfzf;
 #[allow(non_snake_case)]
 #[path = "tests/cli_path_fidelity.rs"]
 mod tests_cli_path_fidelity;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/parallel.rs"]
+mod tests_parallel;
 #[allow(unused_imports)]
 pub use main::*;
 #[path = "expanded/main.rs"]

@@ -24,6 +24,9 @@ pub const BLANK_A: u64 = heme_ui_tokens::CELL_BLANK;
 /// Packed `b` word of a default blank cell (`Color.Default` fg and bg).
 pub const BLANK_B: u64 = 0;
 
+/// High 32-bit background color word in cell lane `b`; masking clears `fg` to `Color.Default`.
+pub(crate) const BACKGROUND_MASK: u64 = 0xffff_ffff_0000_0000;
+
 /// Sentinel `a` word (`width == 3`, never valid in `next`) placed in `front_a` by `invalidate`
 /// and `resize` so the next diff rewrites every cell.
 pub(crate) const INVALID_CELL_A: u64 = 0xffff_ffff_ffff_ffff;
@@ -282,6 +285,8 @@ pub width_method: heme_ui_tokens::WidthMethod,
 pub links: Vec<Str>,
 pub(crate) link_idx: Map<Str, u64>,
 pub(crate) link_idx_len: u64,
+pub(crate) link_scratch: Str,
+pub(crate) link_generation: u64,
 }
 
 /// Read-only zero-copy region slice view of `b[start..end]` for vectorized row comparison.
@@ -305,21 +310,25 @@ pub fn hex_color(rgb24: u32) -> Color {
 Color::Rgb { r: ((rgb24 >> 16) & 0xff) as u8, g: ((rgb24 >> 8) & 0xff) as u8, b: (rgb24 & 0xff) as u8 }
 }
 
-/// Packs `Color` into 32 bits (`tag:8 << 24 | payload:24`); `Color.Default` packs to `0`.
+/// Packs `Color` into 32 bits via `ui.tokens.PackedColor`; `Color.Default` packs to `0`.
+/// `Color.Ansi { idx }` uses `PackedColor.indexed`, so `0..=15` encodes with
+/// `ui.tokens.COLOR_TAG_ANSI` and `16..=255` encodes with `ui.tokens.COLOR_TAG_PALETTE` (matching
+/// `Color.Palette { idx }`) and unpacks as `Color.Palette { idx }`.
 pub fn pack_color(c: Color) -> u32 {
 match c {
-Color::Default => 0,
-Color::Ansi(idx) => (COLOR_TAG_ANSI << 24) | idx as u32,
-Color::Palette(idx) => (COLOR_TAG_PALETTE << 24) | idx as u32,
-Color::Rgb { r, g, b } => {
-(COLOR_TAG_RGB << 24) | ((r as u32) << 16) | ((g as u32) << 8) | b as u32
-},
+Color::Default => heme_ui_tokens::PackedColor::default().raw(),
+Color::Ansi(idx) => heme_ui_tokens::PackedColor::indexed(idx).raw(),
+Color::Palette(idx) => heme_ui_tokens::PackedColor::palette(idx).raw(),
+Color::Rgb { r, g, b } => heme_ui_tokens::PackedColor::rgb(r, g, b).raw(),
 }
 }
 
-/// Unpacks a 32-bit color word produced by `pack_color`.
+/// Unpacks a 32-bit color word produced by `pack_color`; unknown tags yield `Color.Default`.
+/// Because `pack_color` stores `Color.Ansi { idx }` for `16..=255` with
+/// `ui.tokens.COLOR_TAG_PALETTE`, those words unpack as `Color.Palette { idx }` (including via
+/// `unpack_fg`, `unpack_bg`, and `unpack_style`).
 pub fn unpack_color(raw: u32) -> Color {
-let tag: u32 = raw >> 24;
+let tag: u32 = heme_ui_tokens::PackedColor::from_raw(raw).tag();
 if tag == COLOR_TAG_ANSI {
 Color::Ansi((raw & 0xff) as u8)
 } else if tag == COLOR_TAG_PALETTE {

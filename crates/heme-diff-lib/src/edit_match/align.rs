@@ -112,6 +112,16 @@ pub fn has_bare_lf(d: &[u8]) -> bool {
 /// so a bare `\r` immediately before the newline stays content — the one place `edit.ts` splits
 /// differently from the region it replaces.
 pub fn split_replacement(d: &[u8]) -> SplitRegion {
+    split_with_ending(d, Ending::Lf)
+}
+
+pub fn split_region(d: &[u8]) -> SplitRegion {
+    split_with_ending(d, Ending::Crlf)
+}
+
+/// Splits `d` on `\n`; `.Crlf` also folds a preceding `\r` into each line's recorded ending.
+#[inline(always)]
+pub(crate) fn split_with_ending(d: &[u8], mode: Ending) -> SplitRegion {
     let mut starts: Vec<u64> = Vec::new();
     let mut text_ends: Vec<u64> = Vec::new();
     let mut endings: Vec<MatchSpan> = Vec::new();
@@ -121,52 +131,19 @@ pub fn split_replacement(d: &[u8]) -> SplitRegion {
         starts.push(at);
         if nl >= d.len() as u64 {
             text_ends.push(d.len() as u64);
-            at = d.len() as u64 + 1;
-        } else {
-            text_ends.push(nl);
-            endings.push(MatchSpan {
-                start: nl,
-                end: nl + 1,
-            });
-            at = nl + 1;
+            break;
         }
-    }
-    SplitRegion {
-        starts,
-        text_ends,
-        endings,
-    }
-}
-
-pub fn split_region(d: &[u8]) -> SplitRegion {
-    let mut starts: Vec<u64> = Vec::new();
-    let mut text_ends: Vec<u64> = Vec::new();
-    let mut endings: Vec<MatchSpan> = Vec::new();
-    let mut at: u64 = 0;
-    while at <= d.len() as u64 {
-        let nl = rt::bytes::find_byte(d, at, d.len() as u64, b'\n');
-        if nl >= d.len() as u64 {
-            starts.push(at);
-            text_ends.push(d.len() as u64);
-            at = d.len() as u64 + 1;
+        let end = if matches!(mode, Ending::Crlf) && nl > at && d[(nl - 1) as usize] == 0x0d {
+            nl - 1
         } else {
-            if nl > at && d[(nl - 1) as usize] == 0x0d {
-                starts.push(at);
-                text_ends.push(nl - 1);
-                endings.push(MatchSpan {
-                    start: nl - 1,
-                    end: nl + 1,
-                });
-            } else {
-                starts.push(at);
-                text_ends.push(nl);
-                endings.push(MatchSpan {
-                    start: nl,
-                    end: nl + 1,
-                });
-            }
-            at = nl + 1;
-        }
+            nl
+        };
+        text_ends.push(end);
+        endings.push(MatchSpan {
+            start: end,
+            end: nl + 1,
+        });
+        at = nl + 1;
     }
     SplitRegion {
         starts,

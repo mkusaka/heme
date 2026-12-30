@@ -153,6 +153,39 @@ pub(crate) fn eval_pipe_tail(
             drain_step(ast, step, current, out)?;
             return Ok(());
         }
+        if matches!(
+            ast.nodes[step.raw as usize],
+            Node::Var(_) | Node::EnvVar { .. }
+        ) {
+            let count = current.len() as u64;
+            drain_buf_iter(&mut current);
+            let z = NodeId { raw: 0 };
+            let mut next = Vec::new();
+            let mut next_at = at;
+            for _ in 0..count {
+                let (rem, got) = match eval_var_pipe(ast, step, steps, z, at, 0) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        drain_buf_iter(&mut next);
+                        return Err(err);
+                    }
+                };
+                if let Some(val) = got {
+                    next_at = rem;
+                    next.push_grown(val);
+                }
+            }
+            if next.is_empty() {
+                return Ok(());
+            }
+            if next_at == 0 {
+                move_buf_into(next, out);
+                return Ok(());
+            }
+            current = next;
+            at = next_at - 1;
+            continue;
+        }
         let mut next: Vec<Value> = Vec::new();
         drain_step(ast, step, current, &mut next)?;
         current = next;
@@ -278,8 +311,32 @@ pub(crate) enum PureVal {
     Unhandled,
 }
 
+/// Whether `op` is handled by [[pure_var_builtin]] without cloning a borrowed container.
+#[inline]
+pub(crate) fn is_pure_var_builtin(op: Builtin) -> bool {
+    matches!(
+        op,
+        Builtin::Length
+            | Builtin::Utf8bytelength
+            | Builtin::Type
+            | Builtin::Empty
+            | Builtin::Not
+            | Builtin::Tostring
+            | Builtin::Tojson
+            | Builtin::Keys
+            | Builtin::KeysUnsorted
+            | Builtin::Tonumber
+            | Builtin::Toboolean
+            | Builtin::AsciiUpcase
+            | Builtin::AsciiDowncase
+    )
+}
+
 /// Evaluates a pure, read-only, zero-argument builtin against a borrowed `Value` without `mut ast`.
 pub(crate) fn pure_var_builtin(op: Builtin, v: &Value) -> Result<PureVal, Fault> {
+    if !is_pure_var_builtin(op) {
+        return Ok(PureVal::Unhandled);
+    }
     match op {
         Builtin::Length => Ok(PureVal::Emit(length_value(v)?)),
         Builtin::Utf8bytelength => match v {
@@ -317,7 +374,7 @@ pub(crate) fn pure_var_builtin(op: Builtin, v: &Value) -> Result<PureVal, Fault>
             }
             Ok(PureVal::Emit(tmp.pop().expect("pop of an empty buffer")))
         }
-        _ => Ok(PureVal::Unhandled),
+        _ => Err(runtime("internal: unhandled pure_var_builtin")),
     }
 }
 
@@ -474,11 +531,11 @@ pub(crate) fn bind_id_vars(ast: &mut Ast, slot: u64, body: NodeId, v: &Value) ->
         let mark: u64 = ast.bind_memo.len() as u64;
         let fr: u64 = ast.frames.len() as u64;
         let ok: bool = mask == 0
-            || (match 'try_9: {
+            || (match 'try_10: {
                 if (mask & 1) != 0
                     && let PureVal::Emit(value) = match pure_var_builtin(Builtin::Length, v) {
                         Ok(v) => v,
-                        Err(e) => break 'try_9 Err(e),
+                        Err(e) => break 'try_10 Err(e),
                     }
                 {
                     ast.bind_memo.push_grown(BindMemo {
@@ -491,7 +548,7 @@ pub(crate) fn bind_id_vars(ast: &mut Ast, slot: u64, body: NodeId, v: &Value) ->
                     && let PureVal::Emit(value) = match pure_var_builtin(Builtin::Utf8bytelength, v)
                     {
                         Ok(v) => v,
-                        Err(e) => break 'try_9 Err(e),
+                        Err(e) => break 'try_10 Err(e),
                     }
                 {
                     ast.bind_memo.push_grown(BindMemo {
@@ -503,7 +560,7 @@ pub(crate) fn bind_id_vars(ast: &mut Ast, slot: u64, body: NodeId, v: &Value) ->
                 if (mask & 4) != 0
                     && let PureVal::Emit(value) = match pure_var_builtin(Builtin::Type, v) {
                         Ok(v) => v,
-                        Err(e) => break 'try_9 Err(e),
+                        Err(e) => break 'try_10 Err(e),
                     }
                 {
                     ast.bind_memo.push_grown(BindMemo {
@@ -525,213 +582,399 @@ pub(crate) fn bind_id_vars(ast: &mut Ast, slot: u64, body: NodeId, v: &Value) ->
     single_var_frame_owned(slot, clone_value(v))
 }
 
-/// Walks borrowed `.` / `.k` / `.[i]` projections (and one trailing pure zero-arg builtin)
-/// over reverse-order pipe `steps` (`pair_end` when empty) or forward `conts` (when `use_conts`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum VarArgOp {
+    Call(Builtin),
+    DynIndex(bool),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum VarWalk {
+    Emit(u64),
+    Empty,
+    NeedArg(u64),
+}
+
+#[derive(Debug)]
+pub(crate) enum VarWalkMode {
+    Scan,
+    Apply { pos: u64, op: VarArgOp, arg: Value },
+}
+
+/// Whether a trailing 1-arg builtin or `.[key]` argument can run against a borrowed container.
+#[inline]
+pub(crate) fn can_borrow_var_arg(ast: &Ast, arg: NodeId) -> bool {
+    lhs_atom_frame_pure(ast, arg) || (!multiple(&ast.flow, arg) && !reads_dot_at(ast, arg))
+}
+
+/// Applies a single-value argument `av` to a borrowed container `v` for [[VarArgOp]].
+#[inline(never)]
+pub(crate) fn apply_var_arg(op: VarArgOp, v: &Value, av: &Value) -> Result<Option<Value>, Fault> {
+    match op {
+        VarArgOp::Call(b) => Ok(Some(apply_one_pure(b, v, av)?)),
+        VarArgOp::DynIndex(optional) => dyn_index_one(v, av, optional),
+    }
+}
+
+/// Extracts a borrowable pure 1-arg value builtin or `.[key]` step and its argument node.
+#[inline]
+pub(crate) fn var_arg_step(ast: &Ast, id: NodeId) -> Option<(VarArgOp, NodeId)> {
+    match &ast.nodes[id.raw as usize] {
+        Node::Call {
+            op,
+            arg: Some(arg_id),
+        } if is_pure_value_arg_builtin(*op) => Some((VarArgOp::Call(*op), *arg_id)),
+        Node::DynIndex {
+            target,
+            key,
+            optional,
+        } if matches!(ast.nodes[target.raw as usize], Node::Identity) => {
+            Some((VarArgOp::DynIndex(*optional), *key))
+        }
+        _ => None,
+    }
+}
+
+/// Handles a trailing pure 1-arg value builtin or `.[key]` step against a borrowed container `v`
+/// without cloning `v`. Kept out of [[walk_var_chain]]'s hot path for zero-arg steps.
+#[inline(never)]
+pub(crate) fn walk_var_chain_tail(
+    ast: &Ast,
+    next_id: NodeId,
+    pos: u64,
+    next_pos: u64,
+    v: &Value,
+) -> Result<(VarWalk, Option<Value>), Fault> {
+    let Some((op, arg_id)) = var_arg_step(ast, next_id) else {
+        return Ok((VarWalk::Emit(pos), Some(clone_value(v))));
+    };
+    if !can_borrow_var_arg(ast, arg_id) {
+        return Ok((VarWalk::Emit(pos), Some(clone_value(v))));
+    }
+    if lhs_atom_frame_pure(ast, arg_id) {
+        let got = with_borrowed_atom(ast, arg_id, v, |av| -> Result<_, Fault> {
+            Ok(apply_var_arg(op, v, av)?)
+        })
+        .map_err(|e| match e {
+            rt::OneOf2::A(e) => e,
+            rt::OneOf2::B(e) => e,
+        })?;
+        return Ok(if matches!(got, Some(_)) {
+            (VarWalk::Emit(next_pos), got)
+        } else {
+            (VarWalk::Empty, None)
+        });
+    }
+    Ok((VarWalk::NeedArg(pos), None))
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum VarCursor<'a> {
+    Pipe {
+        steps: &'a [NodeId],
+        pair_end: NodeId,
+    },
+    Conts(&'a [Cont]),
+    PipeConts {
+        steps: &'a [NodeId],
+        conts: &'a [Cont],
+    },
+}
+
+impl VarCursor<'_> {
+    #[inline]
+    pub(crate) fn has_next(self, pos: u64) -> bool {
+        match self {
+            VarCursor::Pipe { .. } => pos > 0,
+            VarCursor::Conts(conts) => {
+                pos < conts.len() as u64 && matches!(conts[pos as usize].kind, ContKind::Step)
+            }
+            VarCursor::PipeConts { steps, conts } => {
+                if pos < steps.len() as u64 {
+                    return true;
+                }
+                let ci = pos - steps.len() as u64;
+                ci < conts.len() as u64 && matches!(conts[ci as usize].kind, ContKind::Step)
+            }
+        }
+    }
+}
+
+impl VarCursor<'_> {
+    #[inline]
+    pub(crate) fn step(self, pos: u64) -> (NodeId, u64) {
+        match self {
+            VarCursor::Pipe { steps, pair_end } => (
+                if !steps.is_empty() {
+                    steps[(pos - 1) as usize]
+                } else {
+                    pair_end
+                },
+                pos - 1,
+            ),
+            VarCursor::Conts(conts) => (conts[pos as usize].id, pos + 1),
+            VarCursor::PipeConts { steps, conts } => {
+                if pos < steps.len() as u64 {
+                    (steps[(steps.len() as u64 - 1 - pos) as usize], pos + 1)
+                } else {
+                    (conts[(pos - steps.len() as u64) as usize].id, pos + 1)
+                }
+            }
+        }
+    }
+}
+
+impl VarCursor<'_> {
+    #[inline]
+    pub(crate) fn same_env(self, pos: u64, env: u64) -> bool {
+        match self {
+            VarCursor::Pipe { .. } => true,
+            VarCursor::Conts(conts) => conts[pos as usize].env == env,
+            VarCursor::PipeConts { steps, conts } => {
+                pos < steps.len() as u64 || conts[(pos - steps.len() as u64) as usize].env == env
+            }
+        }
+    }
+}
+
+impl VarCursor<'_> {
+    /// Whether `c` at `pos` can be consumed against a borrowed container by [[walk_var_chain]].
+    #[inline]
+    pub(crate) fn can_borrow_next(self, ast: &Ast, pos: u64) -> bool {
+        if !self.has_next(pos) {
+            return false;
+        }
+        let (id, _) = self.step(pos);
+        match &ast.nodes[id.raw as usize] {
+            Node::Field { .. } | Node::Index { .. } => true,
+            Node::Call { op, arg: None } => is_pure_var_builtin(*op),
+            Node::Call { arg: Some(_), .. } | Node::DynIndex { .. } => {
+                self.same_env(pos, ast.cur)
+                    && matches!(var_arg_step(ast, id), Some((_, arg_id)) if can_borrow_var_arg(ast, arg_id))
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Whether `id` in `ast.cur` can be consumed against a borrowed container by [[walk_var_chain]].
+#[inline]
+pub(crate) fn is_var_chain_rhs(ast: &Ast, id: NodeId) -> bool {
+    let empty: Vec<NodeId> = Vec::new();
+    VarCursor::Pipe {
+        steps: &empty,
+        pair_end: id,
+    }
+    .can_borrow_next(ast, 1)
+}
+
+/// Whether `conts[at]` is a `.Step` that [[walk_var_chain]] can consume in `ast.cur`.
+#[inline]
+pub(crate) fn cont_continues_var_chain(ast: &Ast, conts: &[Cont], at: u64) -> bool {
+    VarCursor::Conts(conts).can_borrow_next(ast, at)
+}
+
+/// Walks borrowed `.` / `.k` / `.[i]` projections (and one trailing pure zero-arg builtin,
+/// pure value-arg 1-arg builtin, or `.[key]` lookup) over `cur`. In `.Apply` mode, stops at the
+/// saved `pos` and applies the pre-evaluated argument directly to the re-borrowed container.
 pub(crate) fn walk_var_chain(
     ast: &Ast,
-    steps: &[NodeId],
-    pair_end: NodeId,
-    conts: &[Cont],
-    use_conts: bool,
+    cur: VarCursor<'_>,
     pos: u64,
     depth: u64,
     v: &Value,
-) -> Result<(u64, Option<Value>), Fault> {
-    let has_next: bool = if use_conts {
-        pos < conts.len() as u64 && matches!(conts[pos as usize].kind, ContKind::Step)
-    } else {
-        pos > 0
-    };
-    if !has_next || depth >= MAX_BORROW_PIPE_DEPTH {
-        return Ok((pos, Some(clone_value(v))));
+    mode: &VarWalkMode,
+) -> Result<(VarWalk, Option<Value>), Fault> {
+    if let VarWalkMode::Apply {
+        pos: stop_pos,
+        op,
+        arg,
+    } = mode
+        && pos == *stop_pos
+    {
+        return Ok((VarWalk::Emit(pos), apply_var_arg(*op, v, arg)?));
     }
-    let next_id: NodeId = if use_conts {
-        conts[pos as usize].id
-    } else if !steps.is_empty() {
-        steps[(pos - 1) as usize]
-    } else {
-        pair_end
-    };
-    let next_pos: u64 = if use_conts { pos + 1 } else { pos - 1 };
+    if !cur.has_next(pos) || depth >= MAX_BORROW_PIPE_DEPTH {
+        return Ok((VarWalk::Emit(pos), Some(clone_value(v))));
+    }
+    let (next_id, next_pos) = cur.step(pos);
     match &ast.nodes[next_id.raw as usize] {
-        Node::Identity => walk_var_chain(
-            ast,
-            steps,
-            pair_end,
-            conts,
-            use_conts,
-            next_pos,
-            depth + 1,
-            v,
-        ),
+        Node::Identity => walk_var_chain(ast, cur, next_pos, depth + 1, v, mode),
         Node::Field { name, optional } => match v {
             Value::Object(obj) => match json_obj_find_idx(obj, name) {
-                Some(i) => walk_var_chain(
-                    ast,
-                    steps,
-                    pair_end,
-                    conts,
-                    use_conts,
-                    next_pos,
-                    depth + 1,
-                    &obj.values[i as usize],
-                ),
-                None => walk_var_chain(
-                    ast,
-                    steps,
-                    pair_end,
-                    conts,
-                    use_conts,
-                    next_pos,
-                    depth + 1,
-                    &Value::Null,
-                ),
+                Some(i) => {
+                    walk_var_chain(ast, cur, next_pos, depth + 1, &obj.values[i as usize], mode)
+                }
+                None => walk_var_chain(ast, cur, next_pos, depth + 1, &Value::Null, mode),
             },
-            Value::Null => walk_var_chain(
-                ast,
-                steps,
-                pair_end,
-                conts,
-                use_conts,
-                next_pos,
-                depth + 1,
-                &Value::Null,
-            ),
+            Value::Null => walk_var_chain(ast, cur, next_pos, depth + 1, &Value::Null, mode),
             _ => {
                 if !*optional {
                     fail_field(v, name)?;
                 }
-                Ok((pos, None))
+                Ok((VarWalk::Empty, None))
             }
         },
         Node::Index { index, optional } => match v {
             Value::List(items) => match resolve_index(items.len() as u64, *index) {
-                Some(i) => walk_var_chain(
-                    ast,
-                    steps,
-                    pair_end,
-                    conts,
-                    use_conts,
-                    next_pos,
-                    depth + 1,
-                    &items[i as usize],
-                ),
-                None => walk_var_chain(
-                    ast,
-                    steps,
-                    pair_end,
-                    conts,
-                    use_conts,
-                    next_pos,
-                    depth + 1,
-                    &Value::Null,
-                ),
+                Some(i) => walk_var_chain(ast, cur, next_pos, depth + 1, &items[i as usize], mode),
+                None => walk_var_chain(ast, cur, next_pos, depth + 1, &Value::Null, mode),
             },
-            Value::Null => walk_var_chain(
-                ast,
-                steps,
-                pair_end,
-                conts,
-                use_conts,
-                next_pos,
-                depth + 1,
-                &Value::Null,
-            ),
+            Value::Null => walk_var_chain(ast, cur, next_pos, depth + 1, &Value::Null, mode),
             _ => {
                 if !*optional {
                     fail_index_i64(v, *index)?;
                 }
-                Ok((pos, None))
+                Ok((VarWalk::Empty, None))
             }
         },
         Node::Call { op, arg: None } => match pure_var_builtin(*op, v)? {
-            PureVal::Emit(value) => Ok((next_pos, Some(value))),
-            PureVal::Empty => Ok((pos, None)),
-            PureVal::Unhandled => Ok((pos, Some(clone_value(v)))),
+            PureVal::Emit(value) => Ok((VarWalk::Emit(next_pos), Some(value))),
+            PureVal::Empty => Ok((VarWalk::Empty, None)),
+            PureVal::Unhandled => Ok((VarWalk::Emit(pos), Some(clone_value(v)))),
         },
-        _ => Ok((pos, Some(clone_value(v)))),
+        Node::Call { arg: Some(_), .. } | Node::DynIndex { .. } if cur.same_env(pos, ast.cur) => {
+            walk_var_chain_tail(ast, next_id, pos, next_pos, v)
+        }
+        _ => Ok((VarWalk::Emit(pos), Some(clone_value(v)))),
     }
 }
 
-pub(crate) fn eval_var_chain(
-    ast: &Ast,
+#[inline(never)]
+pub(crate) fn finish_var_chain_arg(
+    ast: &mut Ast,
     id: NodeId,
-    steps: &[NodeId],
-    pair_end: NodeId,
-    conts: &[Cont],
-    use_conts: bool,
+    cur: VarCursor<'_>,
+    pos: u64,
+    stop_pos: u64,
+) -> Result<(u64, Option<Value>), Fault> {
+    let (step_id, next_pos) = cur.step(stop_pos);
+    let Some((op, arg_id)) = var_arg_step(ast, step_id) else {
+        return Err(runtime("internal: missing var-chain arg step"));
+    };
+    let Some(av) = eval_one(ast, arg_id, &Value::Null)? else {
+        return Ok((next_pos, None));
+    };
+    let mode = VarWalkMode::Apply {
+        pos: stop_pos,
+        op,
+        arg: av,
+    };
+    let end_11__ = 'defer_11: {
+        let got = match with_borrowed_atom(ast, id, &Value::Null, |root| -> Result<_, Fault> {
+            let (_, val) = walk_var_chain(ast, cur, pos, 0, root, &mode)?;
+            Ok(val)
+        }) {
+            Ok(v) => v,
+            Err(e) => {
+                break 'defer_11 Err(match e {
+                    rt::OneOf2::A(e) => e,
+                    rt::OneOf2::B(e) => e,
+                });
+            }
+        };
+        Ok((next_pos, got))
+    };
+    if let VarWalkMode::Apply { arg, .. } = mode {
+        drop_value_iter(arg);
+    }
+    end_11__
+}
+
+#[inline]
+pub(crate) fn eval_var_chain(
+    ast: &mut Ast,
+    id: NodeId,
+    cur: VarCursor<'_>,
     pos: u64,
     depth: u64,
 ) -> Result<(u64, Option<Value>), Fault> {
-    match &ast.nodes[id.raw as usize] {
+    let (status, got) = match &ast.nodes[id.raw as usize] {
         Node::Var(index) => walk_var_chain(
             ast,
-            steps,
-            pair_end,
-            conts,
-            use_conts,
+            cur,
             pos,
             depth,
             &ast.vars[*index as usize].value,
-        ),
+            &VarWalkMode::Scan,
+        )?,
         Node::EnvVar { levels, slot } => {
             let fr = frame_at(ast, *levels);
             if *slot >= ast.frames[fr as usize].vars.len() as u64 {
                 return Err(runtime("internal: unbound variable"));
             }
-            if !ast.bind_memo.is_empty()
-                && (if use_conts {
-                    pos < conts.len() as u64 && matches!(conts[pos as usize].kind, ContKind::Step)
-                } else {
-                    pos > 0
-                })
-            {
-                let next_id: NodeId = if use_conts {
-                    conts[pos as usize].id
-                } else if !steps.is_empty() {
-                    steps[(pos - 1) as usize]
-                } else {
-                    pair_end
-                };
+            if !ast.bind_memo.is_empty() && cur.has_next(pos) {
+                let (next_id, next_pos) = cur.step(pos);
                 if let Some(val) = bind_memo_hit(ast, fr, next_id) {
-                    return Ok((if use_conts { pos + 1 } else { pos - 1 }, Some(val)));
+                    return Ok((next_pos, Some(val)));
                 }
             }
             walk_var_chain(
                 ast,
-                steps,
-                pair_end,
-                conts,
-                use_conts,
+                cur,
                 pos,
                 depth,
                 &ast.frames[fr as usize].vars[*slot as usize],
-            )
+                &VarWalkMode::Scan,
+            )?
         }
-        _ => Err(runtime("internal: expected variable node")),
+        _ => return Err(runtime("internal: expected variable node")),
+    };
+    match status {
+        VarWalk::Emit(end_pos) => Ok((end_pos, got)),
+        VarWalk::Empty => Ok((pos, None)),
+        VarWalk::NeedArg(stop_pos) => finish_var_chain_arg(ast, id, cur, pos, stop_pos),
     }
 }
 
+#[inline]
 pub(crate) fn eval_var_pipe(
-    ast: &Ast,
+    ast: &mut Ast,
     id: NodeId,
     steps: &[NodeId],
     pair_end: NodeId,
     rem: u64,
     depth: u64,
 ) -> Result<(u64, Option<Value>), Fault> {
-    eval_var_chain(ast, id, steps, pair_end, &no_conts(), false, rem, depth)
+    eval_var_chain(ast, id, VarCursor::Pipe { steps, pair_end }, rem, depth)
 }
 
+#[inline]
 pub(crate) fn eval_var_conts(
-    ast: &Ast,
+    ast: &mut Ast,
     id: NodeId,
     conts: &[Cont],
     at: u64,
     depth: u64,
 ) -> Result<(u64, Option<Value>), Fault> {
-    let empty: Vec<NodeId> = Vec::new();
-    eval_var_chain(ast, id, &empty, NodeId { raw: 0 }, conts, true, at, depth)
+    eval_var_chain(ast, id, VarCursor::Conts(conts), at, depth)
+}
+
+/// Walks `steps` (fewer than `MAX_BORROW_PIPE_DEPTH` reverse-order `.Field`/`.Index` projections)
+/// then `conts[at..]` (`at <= conts.len()`) against a borrowed variable without copying `conts`.
+#[inline]
+pub(crate) fn eval_var_pipe_conts(
+    ast: &mut Ast,
+    id: NodeId,
+    steps: &[NodeId],
+    conts: &[Cont],
+    at: u64,
+) -> Result<(u64, Option<Value>), Fault> {
+    if at > conts.len() as u64 {
+        return Err(runtime(
+            "internal: var-chain continuation offset out of range",
+        ));
+    }
+    let tail = &conts[at as usize..conts.len()];
+    let (end_pos, got) =
+        eval_var_chain(ast, id, VarCursor::PipeConts { steps, conts: tail }, 0, 0)?;
+    let Some(val) = got else {
+        return Ok((at, None));
+    };
+    if end_pos < steps.len() as u64 {
+        return Err(runtime("internal: unconsumed var-chain projection"));
+    }
+    Ok((at + (end_pos - steps.len() as u64), Some(val)))
 }
 
 pub(crate) fn single_var_frame_owned(slot: u64, v: Value) -> Vec<Value> {
@@ -1204,10 +1447,10 @@ pub(crate) fn eval_try_one(
     handler: Option<NodeId>,
     input: &Value,
 ) -> Result<Option<Value>, Fault> {
-    let caught: Option<Str> = match 'try_20: {
+    let caught: Option<Str> = match 'try_22: {
         return Ok(match eval_one(ast, body, input) {
             Ok(v) => v,
-            Err(e) => break 'try_20 Err(e),
+            Err(e) => break 'try_22 Err(e),
         });
     } {
         Ok(v) => v,
@@ -1408,10 +1651,10 @@ pub(crate) fn eval_one(ast: &mut Ast, id: NodeId, input: &Value) -> Result<Optio
         OneStep::Empty => Ok(None),
         OneStep::General(rem) => {
             let mut tmp = Vec::new();
-            let end_22__ = 'defer_22: {
+            let end_24__ = 'defer_24: {
                 match eval_into_general(ast, rem, input, &mut tmp) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_22 Err(e),
+                    Err(e) => break 'defer_24 Err(e),
                 };
                 if tmp.is_empty() {
                     Ok(None)
@@ -1420,7 +1663,7 @@ pub(crate) fn eval_one(ast: &mut Ast, id: NodeId, input: &Value) -> Result<Optio
                 }
             };
             drain_buf_iter(&mut tmp);
-            end_22__
+            end_24__
         }
     }
 }
@@ -1514,11 +1757,11 @@ pub(crate) fn eval_into_general(
             };
             let tfr = frame_at(ast, tl);
             let mut keys = Vec::new();
-            let end_24__ = {
+            let end_26__ = {
                 let mut held = eval_held(ast, *key, input, &mut keys);
-                let end_25__ = 'defer_25: {
+                let end_27__ = 'defer_27: {
                     if ts >= ast.frames[tfr as usize].vars.len() as u64 {
-                        break 'defer_25 Err(runtime("internal: unbound variable"));
+                        break 'defer_27 Err(runtime("internal: unbound variable"));
                     }
                     for ki in 0..keys.len() as u64 {
                         match dyn_index_into(
@@ -1528,16 +1771,16 @@ pub(crate) fn eval_into_general(
                             out,
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_25 Err(e),
+                            Err(e) => break 'defer_27 Err(e),
                         };
                     }
                     raise_held(ast, &mut held)
                 };
                 drop_held_fault(&mut held);
-                end_25__
+                end_27__
             };
             drain_buf_iter(&mut keys);
-            end_24__
+            end_26__
         }
         Node::DynIndex { .. } | Node::DynSlice { .. } => dynamic_into(ast, id, input, out),
         Node::Iterate(optional) => iterate_into(input, *optional, 0, out),
@@ -1585,10 +1828,10 @@ pub(crate) fn eval_into_general(
         Node::Assign { path, op, rhs } => eval_assign_into(ast, *path, *op, *rhs, input, out),
         Node::Del(path) => eval_del_into(ast, *path, input, out),
         Node::Try { body, handler } => {
-            let caught: Option<Str> = match 'try_27: {
+            let caught: Option<Str> = match 'try_29: {
                 match eval_into(ast, *body, input, out) {
                     Ok(v) => v,
-                    Err(e) => break 'try_27 Err(e),
+                    Err(e) => break 'try_29 Err(e),
                 };
                 Ok(None)
             } {

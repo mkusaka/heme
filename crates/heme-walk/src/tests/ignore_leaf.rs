@@ -51,15 +51,15 @@ let snap = ig.mark();
 ig.add("sub", "secret.txt\n");
 assert!(ig.has_any_rules() && ig.bases.len() == 2 && ig.rules.len() == 3);
 let mut scratch: EntryScratch = EntryScratch::new();
-assert!(matches!(ignore_verdict_entry(&ig, b"sub", b"secret.txt", EntryKind::File, &mut scratch), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"sub", b"secret.txt", EntryKind::File, &mut scratch, rt::path::host_flavor()), Some(true)));
 scratch.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"sub", b"keep.log", EntryKind::File, &mut scratch), Some(false)));
+assert!(matches!(ignore_verdict_entry(&ig, b"sub", b"keep.log", EntryKind::File, &mut scratch, rt::path::host_flavor()), Some(false)));
 scratch.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"sub", b"drop.log", EntryKind::File, &mut scratch), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"sub", b"drop.log", EntryKind::File, &mut scratch, rt::path::host_flavor()), Some(true)));
 ig.rewind(snap);
 assert!(ig.bases.len() == 1 && ig.rules.len() == 2);
 scratch.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"sub", b"secret.txt", EntryKind::File, &mut scratch), None));
+assert!(matches!(ignore_verdict_entry(&ig, b"sub", b"secret.txt", EntryKind::File, &mut scratch, rt::path::host_flavor()), None));
 Ok(())
 });
 }

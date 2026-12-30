@@ -618,7 +618,7 @@ self.push_root_raw_into(out);
 if id == ROOT_ID {
 return;
 }
-push_path_sep_if_needed(out);
+push_path_sep_if_needed(out, rt::path::host_flavor());
 self.push_rel_path_into(id, out);
 }
 }

@@ -439,27 +439,67 @@ pub(crate) fn digest_raw_stream(
     Ok(h.finish())
 }
 
-pub(crate) fn try_sha256_mapped_fd(bfd: BorrowedFd, size: u64) -> Option<[u8; 32]> {
-    let map_opt: Option<ReadMap> = match 'try_17: {
-        Ok(Some(match rt::os::mmap_ro_fd(bfd, size) {
+pub(crate) fn cursor_at(fd: Fd, want: u64) -> bool {
+    match 'try_17: {
+        Ok((match fd.lseek(0, rt::os::SEEK_CUR) {
             Ok(v) => v,
             Err(e) => break 'try_17 Err(e),
+        }) == want)
+    } {
+        Ok(v) => v,
+        Err(Errno { .. }) => false,
+    }
+}
+
+pub(crate) fn seek_set(fd: Fd, off: i64, err_path: &str) -> Result<(), IoError> {
+    match 'try_18: {
+        let _ = match fd.lseek(off, rt::os::SEEK_SET) {
+            Ok(v) => v,
+            Err(e) => break 'try_18 Err(e),
+        };
+
+        Ok(())
+    } {
+        Ok(()) => {}
+        Err(Errno { code }) => return Err(rt::sys::io_of(code, err_path)),
+    };
+    Ok(())
+}
+
+/// Maps and SHA-256-hashes regular `fd` (`0..raw_sz`) only when its cursor equals `first_len`
+/// (`0` unprobed, or `buf.len()` after a probe from offset 0). On `Some(d)`, advances `fd` to
+/// `raw_sz` so shared-OFD callers see EOF; otherwise leaves `fd` untouched for streaming.
+pub(crate) fn try_sha256_mapped_fd(
+    fd: Fd,
+    raw_sz: i64,
+    first_len: u64,
+    err_path: &str,
+) -> Result<Option<[u8; 32]>, IoError> {
+    if raw_sz <= 0 || !cursor_at(fd, first_len) {
+        return Ok(None);
+    }
+    let map_opt: Option<ReadMap> = match 'try_19: {
+        Ok(Some(match rt::os::mmap_ro_fd(fd, raw_sz as u64) {
+            Ok(v) => v,
+            Err(e) => break 'try_19 Err(e),
         }))
     } {
         Ok(v) => v,
         Err(Errno { .. }) => None,
     };
-    match map_opt {
-        Some(m) => {
-            let map: ReadMap = m;
-            let end_18__ = { Some(rt::crypto::sha256(rt::ReadMap::view_of(&map))) };
-            {
-                let _ = rt::ReadMap::close(map);
-            }
-            end_18__
+    let Some(m) = map_opt else {
+        return Ok(None);
+    };
+    let d: [u8; 32] = {
+        let map: ReadMap = m;
+        let end_20__ = { rt::crypto::sha256(rt::ReadMap::view_of(&map)) };
+        {
+            let _ = rt::ReadMap::close(map);
         }
-        None => None,
-    }
+        end_20__
+    };
+    seek_set(fd, raw_sz, err_path)?;
+    Ok(Some(d))
 }
 
 /// Hashes one stream, taking the one-shot slice path when the entire stream fits in one buffer.
@@ -515,14 +555,14 @@ pub(crate) fn open_raw_ro_stat(base: &DirFd, path: &[u8]) -> Result<(Fd, Stat), 
         Ok(v) => v,
         Err(Errno { code }) => return Err(rt::sys::io_of(code, "")),
     };
-    let st: Stat = match 'try_21: {
+    let st: Stat = match 'try_23: {
         let info: Stat = match rt::sys::fs::stat_fd(fd) {
             Ok(v) => v,
-            Err(e) => break 'try_21 Err(e),
+            Err(e) => break 'try_23 Err(e),
         };
         match reject_file_kind("", info.kind) {
             Ok(v) => v,
-            Err(e) => break 'try_21 Err(e),
+            Err(e) => break 'try_23 Err(e),
         };
         Ok(info)
     } {
@@ -565,19 +605,7 @@ pub(crate) fn try_blake3_par_stat(
     if probed && first_len != B3_TILE_BYTES {
         return Ok(None);
     }
-    let pos_opt: Option<u64> = match 'try_22: {
-        Ok(Some(match fd.lseek(0, rt::os::SEEK_CUR) {
-            Ok(v) => v,
-            Err(e) => break 'try_22 Err(e),
-        }))
-    } {
-        Ok(v) => v,
-        Err(Errno { .. }) => None,
-    };
-    let Some(pos) = pos_opt else {
-        return Ok(None);
-    };
-    if pos != first_len {
+    if !cursor_at(fd, first_len) {
         return Ok(None);
     }
     let raw: i32 = fd.raw;
@@ -595,31 +623,11 @@ pub(crate) fn try_blake3_par_stat(
         first_cv,
         buf,
     ) {
-        match 'try_23: {
-            let _ = match fd.lseek(raw_sz, rt::os::SEEK_SET) {
-                Ok(v) => v,
-                Err(e) => break 'try_23 Err(e),
-            };
-
-            Ok(())
-        } {
-            Ok(()) => {}
-            Err(Errno { code }) => return Err(rt::sys::io_of(code, err_path)),
-        };
+        seek_set(fd, raw_sz, err_path)?;
         return Ok(Some(d));
     }
     if probed {
-        match 'try_24: {
-            let _ = match fd.lseek(0, rt::os::SEEK_SET) {
-                Ok(v) => v,
-                Err(e) => break 'try_24 Err(e),
-            };
-
-            Ok(())
-        } {
-            Ok(()) => {}
-            Err(Errno { code }) => return Err(rt::sys::io_of(code, err_path)),
-        };
+        seek_set(fd, 0, err_path)?;
         if fill_raw_fd(raw, buf, READ_CHUNK, err_path)? {
             return Ok(Some(digest_slice(Alg::Blake3, buf)));
         }
@@ -640,7 +648,8 @@ pub(crate) fn digest_posix_stat_fd(
     let raw_sz: i64 = rt::sys::stat_size(st);
     if is_reg && raw_sz >= MMAP_MIN as i64 {
         if matches!(alg, Alg::Sha256) {
-            if let Some(d) = try_sha256_mapped_fd(fd, raw_sz as u64) {
+            let first_len: u64 = if probed { buf.len() as u64 } else { 0 };
+            if let Some(d) = try_sha256_mapped_fd(fd, raw_sz, first_len, "")? {
                 return Ok(d);
             }
         } else if let Some(d) = try_blake3_par_stat(fd, raw_sz, probed, cfg, buf, "")? {
@@ -670,33 +679,33 @@ pub(crate) fn digest_posix_file(
         Ok(v) => v,
         Err(Errno { code }) => return Err(rt::sys::io_of(code, "")),
     };
-    let end_25__ = 'defer_25: {
+    let end_24__ = 'defer_24: {
         if probe_first
             && (match fill_raw_fd(fd.raw, buf, READ_CHUNK, "") {
                 Ok(v) => v,
-                Err(e) => break 'defer_25 Err(e),
+                Err(e) => break 'defer_24 Err(e),
             })
         {
-            break 'defer_25 Ok(digest_slice(alg, buf));
+            break 'defer_24 Ok(digest_slice(alg, buf));
         }
         let st: CStat = match fd.fstat() {
             Ok(v) => v,
-            Err(Errno { code }) => break 'defer_25 Err(rt::sys::io_of(code, "")),
+            Err(Errno { code }) => break 'defer_24 Err(rt::sys::io_of(code, "")),
         };
         if !probe_first && (rt::sys::stat_mode(st) & MODE_FMT_MASK) == MODE_DIR {
-            break 'defer_25 Err(rt::sys::io_of(libc::EISDIR, ""));
+            break 'defer_24 Err(rt::sys::io_of(libc::EISDIR, ""));
         }
         Ok(
             match digest_posix_stat_fd(fd, st, alg, buf, probe_first, cfg) {
                 Ok(v) => v,
-                Err(e) => break 'defer_25 Err(e),
+                Err(e) => break 'defer_24 Err(e),
             },
         )
     };
     {
         let _ = rt::os::close(fd);
     }
-    end_25__
+    end_24__
 }
 
 /// Parallel-worker digest: opens with `O_NONBLOCK` and checks `S_ISREG` before reading (`None` otherwise).
@@ -711,25 +720,25 @@ pub(crate) fn digest_posix_reg_only(
         Ok(v) => v,
         Err(Errno { code }) => return Err(rt::sys::io_of(code, "")),
     };
-    let end_26__ = 'defer_26: {
+    let end_25__ = 'defer_25: {
         let st: CStat = match fd.fstat() {
             Ok(v) => v,
-            Err(Errno { code }) => break 'defer_26 Err(rt::sys::io_of(code, "")),
+            Err(Errno { code }) => break 'defer_25 Err(rt::sys::io_of(code, "")),
         };
         if (rt::sys::stat_mode(st) & MODE_FMT_MASK) != MODE_REG {
-            break 'defer_26 Ok(None);
+            break 'defer_25 Ok(None);
         }
         Ok(Some(
             match digest_posix_stat_fd(fd, st, alg, buf, false, cfg) {
                 Ok(v) => v,
-                Err(e) => break 'defer_26 Err(e),
+                Err(e) => break 'defer_25 Err(e),
             },
         ))
     };
     {
         let _ = rt::os::close(fd);
     }
-    end_26__
+    end_25__
 }
 
 pub(crate) fn digest_file_fast(
@@ -744,12 +753,12 @@ pub(crate) fn digest_file_fast(
         return Ok(digest_posix_file(base, path, alg, buf, probe_first, cfg)?);
     }
     let (fd, st) = open_raw_ro_stat(base, path)?;
-    let end_27__ = 'defer_27: {
+    let end_26__ = 'defer_26: {
         if matches!(alg, Alg::Sha256) && matches!(st.kind, FileKind::File) && st.len >= MMAP_MIN {
-            let map_opt: Option<ReadMap> = match 'try_28: {
+            let map_opt: Option<ReadMap> = match 'try_27: {
                 Ok(Some(match rt::sys::fs::mmap_ro_fd(fd) {
                     Ok(v) => v,
-                    Err(e) => break 'try_28 Err(e),
+                    Err(e) => break 'try_27 Err(e),
                 }))
             } {
                 Ok(v) => v,
@@ -757,33 +766,33 @@ pub(crate) fn digest_file_fast(
             };
             if let Some(m) = map_opt {
                 let map: ReadMap = m;
-                let end_29__: rt::Flow<
+                let end_28__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_29: {
-                    break 'defer_29 rt::Flow::Return(Ok(rt::crypto::sha256(
+                > = 'defer_28: {
+                    break 'defer_28 rt::Flow::Return(Ok(rt::crypto::sha256(
                         rt::ReadMap::view_of(&map),
                     )));
                 };
                 {
                     let _ = rt::ReadMap::close(map);
                 }
-                match end_29__ {
-                    rt::Flow::Return(v) => break 'defer_27 v,
+                match end_28__ {
+                    rt::Flow::Return(v) => break 'defer_26 v,
                 }
             }
         }
         Ok(match digest_reader(Reader::Fd(fd.raw), alg, buf) {
             Ok(v) => v,
-            Err(e) => break 'defer_27 Err(e),
+            Err(e) => break 'defer_26 Err(e),
         })
     };
     {
         let _ = rt::sys::fs::close(fd);
     }
-    end_27__
+    end_26__
 }
 
 pub(crate) fn digest_stdin_fd(
@@ -793,11 +802,11 @@ pub(crate) fn digest_stdin_fd(
     cfg: RunCfg,
 ) -> Result<[u8; 32], IoError> {
     let fd: Fd = rt::os::from_raw(raw);
-    let end_30__ = 'defer_30: {
-        let st_opt: Option<CStat> = match 'try_31: {
+    let end_29__ = 'defer_29: {
+        let st_opt: Option<CStat> = match 'try_30: {
             Ok(Some(match fd.fstat() {
                 Ok(v) => v,
-                Err(e) => break 'try_31 Err(e),
+                Err(e) => break 'try_30 Err(e),
             }))
         } {
             Ok(v) => v,
@@ -812,29 +821,29 @@ pub(crate) fn digest_stdin_fd(
             if let Some(d) =
                 match try_blake3_par_stat(fd, rt::sys::stat_size(st), false, cfg, buf, "<stdin>") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_30 Err(e),
+                    Err(e) => break 'defer_29 Err(e),
                 }
             {
-                break 'defer_30 Ok(d);
+                break 'defer_29 Ok(d);
             }
         }
         if !is_reg {
             buf.clear();
         } else if match fill_raw_fd(raw, buf, READ_CHUNK, "<stdin>") {
             Ok(v) => v,
-            Err(e) => break 'defer_30 Err(e),
+            Err(e) => break 'defer_29 Err(e),
         } {
-            break 'defer_30 Ok(digest_slice(alg, buf));
+            break 'defer_29 Ok(digest_slice(alg, buf));
         }
         Ok(match digest_raw_stream(raw, alg, is_reg, buf, "<stdin>") {
             Ok(v) => v,
-            Err(e) => break 'defer_30 Err(e),
+            Err(e) => break 'defer_29 Err(e),
         })
     };
     {
         let _ = rt::os::into_raw(fd);
     }
-    end_30__
+    end_29__
 }
 
 pub(crate) fn digest_stdin_fast(
@@ -856,7 +865,7 @@ pub(crate) fn digest_source_with(
     buf: &mut Bytes,
 ) -> Result<[u8; 32], IoError> {
     {
-        let _layer_32 = rt::tasks::deterministic();
+        let _layer_31 = rt::tasks::deterministic();
 
         let cfg: RunCfg = RunCfg {
             native_stdin: false,

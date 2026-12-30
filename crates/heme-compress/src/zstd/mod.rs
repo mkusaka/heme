@@ -15,10 +15,10 @@ pub(crate) use rt::{
 };
 #[allow(unused_imports)]
 pub(crate) use std::cmp::Ordering;
-#[path = "zstd.rs"]
-mod zstd;
+#[path = "zstd/lib.rs"]
+mod zstd_lib;
 #[allow(unused_imports)]
-pub use zstd::*;
+pub use zstd_lib::*;
 #[path = "zstd/decode.rs"]
 mod zstd_decode;
 #[allow(unused_imports)]
@@ -83,3 +83,7 @@ mod tests_zstd_decode_audit;
 #[allow(non_snake_case)]
 #[path = "tests/zstd_dict.rs"]
 mod tests_zstd_dict;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/zstd_options.rs"]
+mod tests_zstd_options;

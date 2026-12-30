@@ -439,7 +439,7 @@ at = at.wrapping_add(1);
 cnt
 }
 
-/// Single-pass default-whitespace chunk plan (`RS == "\n"`, `FS == " "`).
+/// Single-pass chunk plan for `RS == "\n"` with default-whitespace or single-byte ASCII `FS`.
 /// `kind`: 0=none, 1=sum_fld, 2=cnt_cmp, 3=grp_add_fld, 4=grp_add_const, 5=print_2, 6=print_3.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FieldStreamPlan {
@@ -456,6 +456,12 @@ pub cmp_val: f64,
 pub cmp_i: i64,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum FieldSep {
+DefaultSpace,
+Byte(u8),
+}
+
 pub(crate) fn field_stream_plan_none() -> FieldStreamPlan {
 FieldStreamPlan { kind: 0, rel_tag: 0, has_cmp: false, has_int_cmp: false, cmp_k: 0, k0: 0, k1: 0, k2: 0, slot: 0, cmp_val: 0.0, cmp_i: 0 }
 }
@@ -466,8 +472,17 @@ ins.op == op && (ins.flags & 1) != 0 && ins.dst != WIDE_OPERAND && ins.a >= 1 &&
 }
 
 #[inline(always)]
+pub(crate) fn vm_field_sep(snap: FsSnap) -> Option<FieldSep> {
+match snap {
+FsSnap::DefaultSpace => Some(FieldSep::DefaultSpace),
+FsSnap::SingleByte(sep) if sep < 0x80 && sep != b' ' && sep != b'\n' => Some(FieldSep::Byte(sep)),
+FsSnap::SingleByte(_) | FsSnap::ParagraphByte(_) | FsSnap::EmptyChars | FsSnap::Regex(_) | FsSnap::ParagraphRegex(_) => None,
+}
+}
+
+#[inline(always)]
 pub(crate) fn vm_fs_applies(vm: &Vm, p: FieldStreamPlan) -> bool {
-p.kind != 0 && vm.rs.len() == 1 && (&vm.rs)[0] == b'\n' && matches!(vm.fs_snap, FsSnap::DefaultSpace) && (p.kind < 5 || (vm.ofs.len() == 1 && vm.ors.len() == 1))
+p.kind != 0 && vm.rs.len() == 1 && (&vm.rs)[0] == b'\n' && matches!(vm_field_sep(vm.fs_snap), Some(_)) && (p.kind < 5 || (vm.ofs.len() == 1 && vm.ors.len() == 1))
 }
 
 pub(crate) fn vm_detect_field_stream(vm: &Vm, code: &[Instr], entry: u32, end: u32) -> FieldStreamPlan {
@@ -561,9 +576,24 @@ field_stream_plan_none()
 }
 
 #[inline(always)]
-pub(crate) fn fs_scan_line(rbuf: &[u8], at: u64, chunk_end: u64, line_end: &mut u64, starts: &mut u64, ws_sent: &mut u64) -> bool {
+pub(crate) fn byte_line_masks64(buf: &[u8], at: u64, sep: u8) -> (u64, u64) {
+assert!(at <= buf.len() as u64 && (buf.len() as u64).wrapping_sub(at) >= 64);
+let vsep: U8x32 = U8x32::splat(sep);
+let vnl: U8x32 = U8x32::splat(b'\n');
+let w1_: &[_; 64] = rt::window(buf, at);
+let v0: U8x32 = U8x32::load(w1_, 0);
+let v1: U8x32 = U8x32::load(w1_, 32);
+let nl_m: u64 = v0.eq(vnl).bitmask() as u64 | ((v1.eq(vnl).bitmask() as u64) << 32);
+let sep_m: u64 = v0.eq(vsep).bitmask() as u64 | ((v1.eq(vsep).bitmask() as u64) << 32);
+(nl_m, sep_m)
+}
+
+#[inline(always)]
+pub(crate) fn fs_scan_line(rbuf: &[u8], at: u64, chunk_end: u64, sep: FieldSep, line_end: &mut u64, starts: &mut u64, sent: &mut u64) -> bool {
 assert!(at <= chunk_end && chunk_end <= rbuf.len() as u64);
 if chunk_end.wrapping_sub(at) >= 64 {
+match sep {
+FieldSep::DefaultSpace => {
 let (nl_m, ws_m) = ws_line_masks64(rbuf, at);
 if nl_m != 0 {
 let nl_off: u64 = nl_m.trailing_zeros() as u64;
@@ -571,8 +601,26 @@ let lm: u64 = 1u64.wrapping_shl(nl_off as u32).wrapping_sub(1);
 let non: u64 = (ws_m ^ 0xffff_ffff_ffff_ffff) & lm;
 *line_end = at.wrapping_add(nl_off);
 *starts = non & ((non << 1) ^ 0xffff_ffff_ffff_ffff);
-*ws_sent = ws_m | (lm ^ 0xffff_ffff_ffff_ffff);
+*sent = ws_m | (lm ^ 0xffff_ffff_ffff_ffff);
 return true;
+}
+},
+FieldSep::Byte(b) => {
+let (nl_m, d_m) = byte_line_masks64(rbuf, at, b);
+if nl_m != 0 {
+let nl_off: u64 = nl_m.trailing_zeros() as u64;
+let lm: u64 = 1u64.wrapping_shl(nl_off as u32).wrapping_sub(1);
+// Non-empty line: field 1 starts at 0; each sep at j < nl_off <= 63 starts a field at j + 1 <= 63.
+*line_end = at.wrapping_add(nl_off);
+*starts = if nl_off == 0 {
+0
+} else {
+1 | ((d_m & lm) << 1)
+};
+*sent = d_m | (lm ^ 0xffff_ffff_ffff_ffff);
+return true;
+}
+},
 }
 *line_end = rt::bytes::find_byte(rbuf, at.wrapping_add(64), chunk_end, b'\n');
 return false;
@@ -581,8 +629,9 @@ return false;
 false
 }
 
+// Scalar out-param (like fs_scan_line) avoids a 24-byte Option return and spills in the hot print loop.
 #[inline(always)]
-pub(crate) fn fs_field_span(rbuf: &[u8], at: u64, line_end: u64, fast: bool, starts: u64, ws_sent: u64, k: u64) -> (u64, u64) {
+pub(crate) fn fs_field_span_present(rbuf: &[u8], at: u64, line_end: u64, fast: bool, starts: u64, sent: u64, sep: FieldSep, k: u64, present: &mut bool) -> (u64, u64) {
 if fast {
 let mut s: u64 = starts;
 let mut i: u64 = 1;
@@ -591,17 +640,41 @@ s = s & s.wrapping_sub(1);
 i = i.wrapping_add(1);
 }
 if s == 0 {
+*present = false;
 return (0, 0);
 }
 let lo: u64 = s.trailing_zeros() as u64;
-return (at.wrapping_add(lo), at.wrapping_add(lo).wrapping_add(ws_sent.wrapping_shr(lo as u32).trailing_zeros() as u64));
+*present = true;
+return (at.wrapping_add(lo), at.wrapping_add(lo).wrapping_add(sent.wrapping_shr(lo as u32).trailing_zeros() as u64));
 }
-let (lo, hi) = find_nth_field_ws(&rbuf[at as usize..line_end as usize], k);
+let rec = &rbuf[at as usize..line_end as usize];
+match sep {
+FieldSep::DefaultSpace => {
+let (lo, hi) = find_nth_field_ws(rec, k);
+*present = lo < hi;
 if lo < hi {
 (at.wrapping_add(lo), at.wrapping_add(hi))
 } else {
 (0, 0)
 }
+},
+FieldSep::Byte(b) => match find_nth_field_byte_opt(rec, b, k) {
+Some((lo, hi)) => {
+*present = true;
+(at.wrapping_add(lo), at.wrapping_add(hi))
+},
+None => {
+*present = false;
+(0, 0)
+},
+},
+}
+}
+
+#[inline(always)]
+pub(crate) fn fs_field_span(rbuf: &[u8], at: u64, line_end: u64, fast: bool, starts: u64, sent: u64, sep: FieldSep, k: u64) -> (u64, u64) {
+let mut present: bool = false;
+fs_field_span_present(rbuf, at, line_end, fast, starts, sent, sep, k, &mut present)
 }
 
 #[inline(always)]
@@ -635,13 +708,24 @@ return eval_float_rel(rel, 0.0, p.cmp_val);
 { let bytes = &rbuf[flo as usize..fhi as usize]; let enc = vm.enc; vm_cmp_field_bytes_vs_num(rel, p.cmp_val, bytes, true, &mut vm.scratch_a, &vm.convfmt, enc) }
 }
 
+#[cold]
+pub(crate) fn fs_cmp_empty_str(vm: &mut Vm, p: FieldStreamPlan) -> bool {
+// Under single-byte FS, an in-range empty field is plain "" (string), while k > NF is uninit (0.0).
+{ let rel = vm_rel_from_tag(p.rel_tag); let enc = vm.enc; vm_cmp_field_bytes_vs_num(rel, p.cmp_val, b"", true, &mut vm.scratch_a, &vm.convfmt, enc) }
+}
+
 #[inline(always)]
-pub(crate) fn fs_cmp_match(vm: &mut Vm, rbuf: &[u8], flo: u64, fhi: u64, p: FieldStreamPlan) -> bool {
+pub(crate) fn fs_cmp_match(vm: &mut Vm, rbuf: &[u8], at: u64, line_end: u64, fast: bool, starts: u64, sent: u64, sep: FieldSep, ck: u64, p: FieldStreamPlan) -> bool {
+let mut present: bool = false;
+let (flo, fhi) = fs_field_span_present(rbuf, at, line_end, fast, starts, sent, sep, ck, &mut present);
 if p.has_int_cmp && flo < fhi {
 let v: i64 = fs_parse_u64_15(rbuf, flo, fhi);
 if v >= 0 {
 return vm_eval_int_rel_tag(p.rel_tag, v, p.cmp_i);
 }
+}
+if flo >= fhi && present {
+return fs_cmp_empty_str(vm, p);
 }
 fs_cmp_cold(vm, rbuf, flo, fhi, p)
 }
@@ -691,7 +775,8 @@ return vm_flush_stdout_checked(vm);
 0
 }
 
-pub(crate) fn vm_fs_sum(vm: &mut Vm, p: FieldStreamPlan, pos: u64, chunk_end: u64) -> u64 {
+#[inline(always)]
+pub(crate) fn vm_fs_sum(vm: &mut Vm, p: FieldStreamPlan, sep: FieldSep, pos: u64, chunk_end: u64) -> u64 {
 let held_1 = std::rc::Rc::clone(&vm.reader.buf);
 let rbuf = &held_1[..];
 if chunk_end > rbuf.len() as u64 {
@@ -714,17 +799,14 @@ while at < chunk_end {
 let mut le: u64 = 0;
 let mut st: u64 = 0;
 let mut ws: u64 = 0;
-let fast: bool = fs_scan_line(rbuf, at, chunk_end, &mut le, &mut st, &mut ws);
+let fast: bool = fs_scan_line(rbuf, at, chunk_end, sep, &mut le, &mut st, &mut ws);
 lines = lines.wrapping_add(1);
-if p.has_cmp {
-let (clo, chi) = fs_field_span(rbuf, at, le, fast, st, ws, ck);
-if !fs_cmp_match(vm, rbuf, clo, chi, p) {
+if p.has_cmp && !fs_cmp_match(vm, rbuf, at, le, fast, st, ws, sep, ck, p) {
 at = le.wrapping_add(1);
 continue;
 }
-}
 hits = hits.wrapping_add(1);
-let (flo, fhi) = fs_field_span(rbuf, at, le, fast, st, ws, k0);
+let (flo, fhi) = fs_field_span(rbuf, at, le, fast, st, ws, sep, k0);
 if in_int {
 if flo < fhi {
 let v: i64 = fs_parse_u64_15(rbuf, flo, fhi);
@@ -755,7 +837,8 @@ vm.g_f_init[gid as usize] = 1;
 lines
 }
 
-pub(crate) fn vm_fs_cnt(vm: &mut Vm, p: FieldStreamPlan, pos: u64, chunk_end: u64) -> u64 {
+#[inline(always)]
+pub(crate) fn vm_fs_cnt(vm: &mut Vm, p: FieldStreamPlan, sep: FieldSep, pos: u64, chunk_end: u64) -> u64 {
 let held_1 = std::rc::Rc::clone(&vm.reader.buf);
 let rbuf = &held_1[..];
 if chunk_end > rbuf.len() as u64 {
@@ -770,10 +853,9 @@ while at < chunk_end {
 let mut le: u64 = 0;
 let mut st: u64 = 0;
 let mut ws: u64 = 0;
-let fast: bool = fs_scan_line(rbuf, at, chunk_end, &mut le, &mut st, &mut ws);
+let fast: bool = fs_scan_line(rbuf, at, chunk_end, sep, &mut le, &mut st, &mut ws);
 lines = lines.wrapping_add(1);
-let (clo, chi) = fs_field_span(rbuf, at, le, fast, st, ws, ck);
-if fs_cmp_match(vm, rbuf, clo, chi, p) {
+if fs_cmp_match(vm, rbuf, at, le, fast, st, ws, sep, ck, p) {
 hits = hits.wrapping_add(1);
 }
 at = le.wrapping_add(1);
@@ -794,7 +876,8 @@ vm.g_f_init[gid as usize] = 1;
 lines
 }
 
-pub(crate) fn vm_fs_grp(vm: &mut Vm, p: FieldStreamPlan, pos: u64, chunk_end: u64) -> u64 {
+#[inline(always)]
+pub(crate) fn vm_fs_grp(vm: &mut Vm, p: FieldStreamPlan, sep: FieldSep, pos: u64, chunk_end: u64) -> u64 {
 let held_1 = std::rc::Rc::clone(&vm.reader.buf);
 let rbuf = &held_1[..];
 if chunk_end > rbuf.len() as u64 {
@@ -821,16 +904,13 @@ while at < chunk_end {
 let mut le: u64 = 0;
 let mut st: u64 = 0;
 let mut ws: u64 = 0;
-let fast: bool = fs_scan_line(rbuf, at, chunk_end, &mut le, &mut st, &mut ws);
+let fast: bool = fs_scan_line(rbuf, at, chunk_end, sep, &mut le, &mut st, &mut ws);
 lines = lines.wrapping_add(1);
-if p.has_cmp {
-let (clo, chi) = fs_field_span(rbuf, at, le, fast, st, ws, ck);
-if !fs_cmp_match(vm, rbuf, clo, chi, p) {
+if p.has_cmp && !fs_cmp_match(vm, rbuf, at, le, fast, st, ws, sep, ck, p) {
 at = le.wrapping_add(1);
 continue;
 }
-}
-let (klo, khi) = fs_field_span(rbuf, at, le, fast, st, ws, k0);
+let (klo, khi) = fs_field_span(rbuf, at, le, fast, st, ws, sep, k0);
 let key: &[u8] = if klo < khi {
 &rbuf[klo as usize..khi as usize]
 } else {
@@ -856,7 +936,7 @@ use_cache = false;
 }
 }
 if is_fld {
-let (vlo, vhi) = fs_field_span(rbuf, at, le, fast, st, ws, k1);
+let (vlo, vhi) = fs_field_span(rbuf, at, le, fast, st, ws, sep, k1);
 let vi: i64 = if vlo < vhi {
 fs_parse_u64_15(rbuf, vlo, vhi)
 } else {
@@ -877,7 +957,8 @@ at = le.wrapping_add(1);
 lines
 }
 
-pub(crate) fn vm_fs_print(vm: &mut Vm, p: FieldStreamPlan, pos: u64, chunk_end: u64, needs_nr: bool) -> u8 {
+#[inline(always)]
+pub(crate) fn vm_fs_print(vm: &mut Vm, p: FieldStreamPlan, sep: FieldSep, pos: u64, chunk_end: u64, needs_nr: bool) -> u8 {
 let held_1 = std::rc::Rc::clone(&vm.reader.buf);
 let rbuf = &held_1[..];
 if chunk_end > rbuf.len() as u64 {
@@ -899,17 +980,14 @@ while at < chunk_end {
 let mut le: u64 = 0;
 let mut st: u64 = 0;
 let mut ws: u64 = 0;
-let fast: bool = fs_scan_line(rbuf, at, chunk_end, &mut le, &mut st, &mut ws);
+let fast: bool = fs_scan_line(rbuf, at, chunk_end, sep, &mut le, &mut st, &mut ws);
 lines = lines.wrapping_add(1);
-if p.has_cmp {
-let (clo, chi) = fs_field_span(rbuf, at, le, fast, st, ws, ck);
-if !fs_cmp_match(vm, rbuf, clo, chi, p) {
+if p.has_cmp && !fs_cmp_match(vm, rbuf, at, le, fast, st, ws, sep, ck, p) {
 at = le.wrapping_add(1);
 continue;
 }
-}
-let (o0, h0) = fs_field_span(rbuf, at, le, fast, st, ws, k0);
-let (o1, h1) = fs_field_span(rbuf, at, le, fast, st, ws, k1);
+let (o0, h0) = fs_field_span(rbuf, at, le, fast, st, ws, sep, k0);
+let (o1, h1) = fs_field_span(rbuf, at, le, fast, st, ws, sep, k1);
 let l0: u64 = h0.wrapping_sub(o0);
 let l1: u64 = h1.wrapping_sub(o1);
 let mut rc: u8 = 0;
@@ -941,7 +1019,7 @@ b""
 }, ors_b);
 }
 } else {
-let (o2, h2) = fs_field_span(rbuf, at, le, fast, st, ws, k2);
+let (o2, h2) = fs_field_span(rbuf, at, le, fast, st, ws, sep, k2);
 let l2: u64 = h2.wrapping_sub(o2);
 let s0: &[u8] = if l0 > 0 {
 &rbuf[o0 as usize..h0 as usize]
@@ -987,16 +1065,68 @@ vm.reader.at_stream_start = false;
 0
 }
 
-pub(crate) fn vm_run_field_stream(vm: &mut Vm, p: FieldStreamPlan, pos: u64, chunk_end: u64, needs_nr: bool) -> u8 {
-if p.kind >= 5 {
-return vm_fs_print(vm, p, pos, chunk_end, needs_nr);
+// Specialize each chunk loop on FieldSep's tag so the per-line scan carries no separator branch.
+pub(crate) fn vm_fs_sum_ws(vm: &mut Vm, p: FieldStreamPlan, pos: u64, end: u64) -> u64 {
+vm_fs_sum(vm, p, FieldSep::DefaultSpace, pos, end)
 }
-let lines: u64 = if p.kind == 1 {
-vm_fs_sum(vm, p, pos, chunk_end)
+
+pub(crate) fn vm_fs_sum_byte(vm: &mut Vm, p: FieldStreamPlan, sep: u8, pos: u64, end: u64) -> u64 {
+vm_fs_sum(vm, p, FieldSep::Byte(sep), pos, end)
+}
+
+pub(crate) fn vm_fs_cnt_ws(vm: &mut Vm, p: FieldStreamPlan, pos: u64, end: u64) -> u64 {
+vm_fs_cnt(vm, p, FieldSep::DefaultSpace, pos, end)
+}
+
+pub(crate) fn vm_fs_cnt_byte(vm: &mut Vm, p: FieldStreamPlan, sep: u8, pos: u64, end: u64) -> u64 {
+vm_fs_cnt(vm, p, FieldSep::Byte(sep), pos, end)
+}
+
+pub(crate) fn vm_fs_grp_ws(vm: &mut Vm, p: FieldStreamPlan, pos: u64, end: u64) -> u64 {
+vm_fs_grp(vm, p, FieldSep::DefaultSpace, pos, end)
+}
+
+pub(crate) fn vm_fs_grp_byte(vm: &mut Vm, p: FieldStreamPlan, sep: u8, pos: u64, end: u64) -> u64 {
+vm_fs_grp(vm, p, FieldSep::Byte(sep), pos, end)
+}
+
+pub(crate) fn vm_fs_print_ws(vm: &mut Vm, p: FieldStreamPlan, pos: u64, end: u64, nr: bool) -> u8 {
+vm_fs_print(vm, p, FieldSep::DefaultSpace, pos, end, nr)
+}
+
+pub(crate) fn vm_fs_print_byte(vm: &mut Vm, p: FieldStreamPlan, sep: u8, pos: u64, end: u64, nr: bool) -> u8 {
+vm_fs_print(vm, p, FieldSep::Byte(sep), pos, end, nr)
+}
+
+pub(crate) fn vm_run_field_stream(vm: &mut Vm, p: FieldStreamPlan, pos: u64, chunk_end: u64, needs_nr: bool) -> u8 {
+let Some(sep) = vm_field_sep(vm.fs_snap) else {
+return 0;
+};
+let lines: u64 = match sep {
+FieldSep::DefaultSpace => {
+if p.kind >= 5 {
+return vm_fs_print_ws(vm, p, pos, chunk_end, needs_nr);
+}
+if p.kind == 1 {
+vm_fs_sum_ws(vm, p, pos, chunk_end)
 } else if p.kind == 2 {
-vm_fs_cnt(vm, p, pos, chunk_end)
+vm_fs_cnt_ws(vm, p, pos, chunk_end)
 } else {
-vm_fs_grp(vm, p, pos, chunk_end)
+vm_fs_grp_ws(vm, p, pos, chunk_end)
+}
+},
+FieldSep::Byte(b) => {
+if p.kind >= 5 {
+return vm_fs_print_byte(vm, p, b, pos, chunk_end, needs_nr);
+}
+if p.kind == 1 {
+vm_fs_sum_byte(vm, p, b, pos, chunk_end)
+} else if p.kind == 2 {
+vm_fs_cnt_byte(vm, p, b, pos, chunk_end)
+} else {
+vm_fs_grp_byte(vm, p, b, pos, chunk_end)
+}
+},
 };
 if needs_nr {
 vm_add_skipped_nr(vm, lines);

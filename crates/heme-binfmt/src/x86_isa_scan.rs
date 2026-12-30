@@ -43,9 +43,10 @@ Pclmul,
 Sha,
 /// Legacy-encoded ADX (`adcx` `66 0F 38 F6`, `adox` `F3 0F 38 F6`).
 Adx,
-/// Any other 0F 38/0F 3A opcode not classified above (MMX SSSE3, wrong-prefix encodings, and
-/// the remaining legacy-map extensions), 3DNow! (`0F 0F /r ib`), SSE4a `EXTRQ`/`INSERTQ`
-/// (`66`/`F2 0F 78`/`79`), or AMD XOP (`8F` maps 8 to 10), none of which is baseline.
+/// Any other 0F 38/0F 3A opcode not classified above (MMX SSSE3, wrong-prefix encodings,
+/// invalid register-form encodings of memory-only 0F 38 opcodes, and the remaining legacy-map
+/// extensions), 3DNow! (`0F 0F /r ib`), SSE4a `EXTRQ`/`INSERTQ` (`66`/`F2 0F 78`/`79`), or AMD
+/// XOP (`8F` maps 8 to 10), none of which is baseline.
 LegacyExt,
 }
 rt::shown_piece!(IsaKind);
@@ -131,24 +132,6 @@ write!(f, "LeakFind {{ offset: {}, needle: {}, utf16: {} }}", self.offset, self.
 }
 }
 
-/// The legacy prefixes and REX.W seen before an opcode. `op16` is the operand-size decision:
-/// 66 selects a 16-bit immediate only when no later REX.W overrides it.
-#[derive(Clone, Copy, Debug)]
-pub struct X86Prefixes {
-/// 66 was seen and not overridden by REX.W: the immediate is 16-bit.
-pub op16: bool,
-/// A 66 prefix was present at all, for mandatory-prefix SIMD opcodes.
-pub has66: bool,
-/// An F2 prefix was present.
-pub hasf2: bool,
-/// An F3 prefix was present.
-pub hasf3: bool,
-/// The last REX byte set REX.W.
-pub rexw: bool,
-/// A 67 address-size override prefix was present (selects moffs32 for A0..A3).
-pub addr32: bool,
-}
-
 /// The decoded shape of one instruction.
 #[derive(Clone, Copy, Debug)]
 pub struct Instr {
@@ -158,6 +141,7 @@ pub opcode: u32,
 }
 
 // Bit flags: 1=other legacy, 2=66, 4=F2, 8=F3, 16=67, 32=REX, 64=REX.W.
+// After `step_prefix_flags`, bits 4 (F2) and 8 (F3) are mutually exclusive (last wins).
 pub(crate) const X86_PREFIX_LUT: [u8; 256] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 32, 32, 32, 32, 32, 32, 32, 32, 96, 96, 96, 96, 96, 96, 96, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 // 0=invalid in baseline 64-bit mode, 1..5=fixed len, 6=op16?3:5, 7=addr32?5:9,
@@ -187,6 +171,48 @@ pub(crate) const X86_MAX_INSTR_LEN: u64 = 15;
 #[inline]
 pub(crate) fn is_prefix_byte(b: u8) -> bool {
 X86_PREFIX_LUT[b as u64 as usize] != 0
+}
+
+/// Folds one `X86_PREFIX_LUT` entry into `pflags`: any prefix clears `REX.W` (only a REX
+/// immediately before the opcode widens the operand), and `F2`/`F3` replace each other so the
+/// last repeat prefix wins while preserving `66` and `67`.
+#[inline]
+pub(crate) fn step_prefix_flags(pflags: u8, pf: u8) -> u8 {
+let add: u8 = if (pf & 32) != 0 {
+pf & 64
+} else {
+pf
+};
+let keep: u8 = if (add & 0x0c) != 0 {
+0xb3
+} else {
+0xbf
+};
+(pflags & keep) | add
+}
+
+/// Effective mandatory prefix for legacy `0F`, `0F 38`, and `0F 3A` opcodes.
+/// `F2` and `F3` override `66` regardless of order, and the last of `F2`/`F3` wins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MandatoryPrefix {
+Bare,
+Prefix66,
+PrefixF2,
+PrefixF3,
+}
+
+/// Resolves the effective mandatory prefix from `pflags` produced by [[step_prefix_flags]]
+/// (where `F2` and `F3` are mutually exclusive).
+pub(crate) fn mandatory_prefix(pflags: u8) -> MandatoryPrefix {
+if (pflags & 4) != 0 {
+MandatoryPrefix::PrefixF2
+} else if (pflags & 8) != 0 {
+MandatoryPrefix::PrefixF3
+} else if (pflags & 2) != 0 {
+MandatoryPrefix::Prefix66
+} else {
+MandatoryPrefix::Bare
+}
 }
 
 /// Rejects encodings whose total length exceeds x86-64's 15-byte architectural maximum or the
@@ -264,11 +290,8 @@ return decode_escape_8f(code, p, prefix, rem);
 if tag == 19 {
 return decode_x87_escape(code, p, prefix, rem);
 }
-let rexw: bool = (pflags & 64) != 0;
-let has66: bool = (pflags & 2) != 0;
-let prefixes: X86Prefixes = X86Prefixes { op16: has66 && !rexw, has66, hasf2: (pflags & 4) != 0, hasf3: (pflags & 8) != 0, rexw, addr32: (pflags & 16) != 0 };
 if tag == 14 {
-let ins: Instr = decode_two_byte(code, p, prefixes);
+let ins: Instr = decode_two_byte(code, p, mandatory_prefix(pflags));
 return cap_x86_len(Instr { len: if ins.len == 0 {
 0
 } else {
@@ -318,51 +341,35 @@ None
 cap_x86_len(Instr { len: prefix + 5 + extra, kind, opcode: opcode as u32 }, rem)
 }
 
-/// Decodes the length and feature of the instruction at `at`, answering `len = 0` when the
-/// buffer ends inside it or the encoding exceeds x86-64's 15-byte maximum length.
-#[inline(always)]
-pub fn decode_instruction(code: &[u8], at: u64) -> Instr {
-if at >= code.len() as u64 {
-return Instr { len: 0, kind: None, opcode: 0 };
-}
-let rem: u64 = (code.len() as u64).wrapping_sub(at);
-let prefix_limit: u64 = if rem < X86_MAX_INSTR_LEN {
-code.len() as u64
-} else {
-at.wrapping_add(X86_MAX_INSTR_LEN)
-};
+/// Consumes legacy and REX prefixes starting at `at` up to `limit`, returning `(p, pflags, op)`.
+/// When `p < limit`, `op` is the first non-prefix byte at `code[p]`.
+#[inline]
+pub(crate) fn scan_prefixes(code: &[u8], at: u64, limit: u64) -> (u64, u8, u8) {
 let mut p: u64 = at;
 let mut pflags: u8 = 0;
 let mut op: u8 = 0;
-loop {
-if p >= prefix_limit {
-return Instr { len: 0, kind: None, opcode: 0 };
-}
+while p < limit {
 op = code[p as usize];
 let pf: u8 = X86_PREFIX_LUT[op as u64 as usize];
 if pf == 0 {
 break;
 }
-// Legacy prefixes clear REX.W (only a REX right before the opcode widens the operand).
-let add: u8 = if (pf & 32) != 0 {
-pf & 64
-} else {
-pf
-};
-pflags = (pflags & 0xBF) | add;
+pflags = step_prefix_flags(pflags, pf);
 p = p.wrapping_add(1);
 }
-let prefix: u64 = p.wrapping_sub(at);
-let tag: u8 = X86_OP1_LUT[op as u64 as usize];
-if tag == 0 {
-return Instr { len: 0, kind: None, opcode: op as u32 };
+(p, pflags, op)
 }
-if tag >= 14 {
-return decode_escape(code, p, prefix, rem, tag, pflags);
-}
+
+/// Body length (opcode, ModRM/SIB/displacement, and immediate) for one-byte tags `1..=13`, or `0`
+/// when a required ModRM or SIB byte is truncated.
+#[inline]
+pub(crate) fn op1_body_len(code: &[u8], p: u64, tag: u8, pflags: u8) -> u64 {
 let op16: bool = (pflags & 66) == 2;
-let body: u64 = if tag >= 9 {
+if tag >= 9 {
 let m: u64 = modrm_bytes(code, p.wrapping_add(1));
+if m == 0 {
+return 0;
+}
 let imm: u64 = if tag == 9 {
 0
 } else if tag == 10 {
@@ -373,8 +380,6 @@ if op16 {
 } else {
 4
 }
-} else if m == 0 {
-0
 } else if ((code[p.wrapping_add(1) as usize] >> 3u8) & 7) <= 1 {
 if tag == 12 {
 1
@@ -386,11 +391,7 @@ if tag == 12 {
 } else {
 0
 };
-if m == 0 {
-0
-} else {
 1u64.wrapping_add(m).wrapping_add(imm)
-}
 } else if tag <= 5 {
 tag as u64
 } else if tag == 8 {
@@ -413,7 +414,37 @@ if (pflags & 16) != 0 {
 } else {
 9
 }
+}
+}
+
+/// Decodes the length and feature of the instruction at `at`, answering `len = 0` on truncation,
+/// encodings over x86-64's 15-byte maximum length, or rejected invalid or reserved encodings
+/// (invalid 64-bit one-byte opcodes, reserved `0x8f` forms, and reserved prefix or ModRM forms on
+/// prefix-gated plain `0F` opcodes).
+#[inline(always)]
+pub fn decode_instruction(code: &[u8], at: u64) -> Instr {
+if at >= code.len() as u64 {
+return Instr { len: 0, kind: None, opcode: 0 };
+}
+let rem: u64 = (code.len() as u64).wrapping_sub(at);
+let prefix_limit: u64 = if rem < X86_MAX_INSTR_LEN {
+code.len() as u64
+} else {
+at.wrapping_add(X86_MAX_INSTR_LEN)
 };
+let (p, pflags, op) = scan_prefixes(code, at, prefix_limit);
+if p >= prefix_limit {
+return Instr { len: 0, kind: None, opcode: 0 };
+}
+let prefix: u64 = p.wrapping_sub(at);
+let tag: u8 = X86_OP1_LUT[op as u64 as usize];
+if tag == 0 {
+return Instr { len: 0, kind: None, opcode: op as u32 };
+}
+if tag >= 14 {
+return decode_escape(code, p, prefix, rem, tag, pflags);
+}
+let body: u64 = op1_body_len(code, p, tag, pflags);
 let tot: u64 = if body == 0 {
 0
 } else {
@@ -518,7 +549,9 @@ if (code[at.wrapping_add(1) as usize] & 7) == 5 {
 }
 
 /// The 0F map: 0F 38, 0F 3A, and the plain two-byte opcodes.
-pub(crate) fn decode_two_byte(code: &[u8], p: u64, prefixes: X86Prefixes) -> Instr {
+/// Reserved mandatory-prefix or ModRM forms on prefix-gated plain 0F opcodes (including
+/// register-form `LDDQU`, `MOVLPD`, and `MOVHPD`) return `len: 0`.
+pub(crate) fn decode_two_byte(code: &[u8], p: u64, mp: MandatoryPrefix) -> Instr {
 if p + 1 >= code.len() as u64 {
 return Instr { len: 0, kind: None, opcode: 0 };
 }
@@ -539,33 +572,57 @@ let m: u64 = modrm_bytes(code, p + 3);
 if m == 0 {
 return Instr { len: 0, kind: None, opcode: op3 as u32 };
 }
-return Instr { len: 3 + m + (if op == 0x3A {
+let imm: u64 = if op == 0x3a {
 1
 } else {
 0
-}), kind: classify_legacy_map(op, op3, prefixes), opcode: op3 as u32 };
+};
+let kind: Option<IsaKind> = Some(classify_legacy_map(op, op3, mp, code[(p + 3) as usize]));
+return Instr { len: 3 + m + imm, kind, opcode: op3 as u32 };
 }
+let bad = Instr { len: 0, kind: None, opcode: op as u32 };
 let m: u64 = modrm_bytes(code, p + 2);
 if m == 0 {
-return Instr { len: 0, kind: None, opcode: op as u32 };
+return bad;
 }
+let modrm = code[(p + 2) as usize];
+let is_mem = modrm < 0xc0;
 // Register-only (`mod == 3`) `66`/`F2 0F 78` and `0F 79` are SSE4a `EXTRQ`/`INSERTQ`;
-// `0F 78` carries two `imm8` bytes (`NP` is `VMREAD`/`VMWRITE`, and `F3` overrides `66`).
-let sse4a = tag == 7 && code[(p + 2) as usize] >= 0xC0 && has_mandatory_66_or_f2(prefixes);
-let kind: Option<IsaKind> = if tag == 6 && prefixes.hasf3 {
-if op == 0xBC {
+// `0F 78` takes two `imm8` bytes. `NP` is `VMREAD`/`VMWRITE`; `F3` and prefixed mem are `#UD`.
+let sse4a = tag == 7 && !is_mem && (matches!(mp, MandatoryPrefix::Prefix66) || matches!(mp, MandatoryPrefix::PrefixF2));
+let kind: Option<IsaKind> = match tag {
+6 => if matches!(mp, MandatoryPrefix::PrefixF3) {
+if op == 0xbc {
 Some(IsaKind::Tzcnt)
-} else if op == 0xBD {
+} else if op == 0xbd {
 Some(IsaKind::Lzcnt)
 } else {
 Some(IsaKind::Popcnt)
 }
-} else if tag == 4 && is_sse3_two_byte(op, prefixes) {
+} else if op == 0xb8 {
+return bad;
+} else {
+None
+},
+4 => if is_sse3_two_byte(op, mp, modrm) {
 Some(IsaKind::Sse3)
-} else if op == 0x0F || sse4a {
+} else if (op == 0x12 || op == 0x16) && (matches!(mp, MandatoryPrefix::Bare) || (matches!(mp, MandatoryPrefix::Prefix66) && is_mem)) {
+None
+} else {
+return bad;
+},
+7 => if sse4a {
+Some(IsaKind::LegacyExt)
+} else if matches!(mp, MandatoryPrefix::Bare) {
+None
+} else {
+return bad;
+},
+_ => if op == 0x0f {
 Some(IsaKind::LegacyExt)
 } else {
 None
+},
 };
 let immediate = if tag == 1 {
 1
@@ -577,27 +634,19 @@ let immediate = if tag == 1 {
 Instr { len: 2 + m + immediate, kind, opcode: op as u32 }
 }
 
-/// Whether `prefixes` selects a mandatory `66` or `F2` SIMD encoding (`F2` and `F3` override
-/// `66`; [[X86Prefixes]] records presence rather than relative `F2`/`F3` order).
-pub(crate) fn has_mandatory_66_or_f2(prefixes: X86Prefixes) -> bool {
-prefixes.hasf2 || (prefixes.has66 && !prefixes.hasf3)
-}
-
-/// Whether `op` in the plain 0F map with `prefixes` is a prefix-dependent SSE3 opcode
+/// Whether `op` in the plain 0F map with `mp` and `modrm` is a prefix-dependent SSE3 opcode
 /// (`MOVSLDUP`/`MOVDDUP` F3/F2 0F 12, `MOVSHDUP` F3 0F 16, `HADDPD`/`HADDPS` 66/F2 0F 7C,
-/// `HSUBPD`/`HSUBPS` 66/F2 0F 7D, `ADDSUBPD`/`ADDSUBPS` 66/F2 0F D0, `LDDQU` F2 0F F0).
-/// `F2` and `F3` override `66` as mandatory SIMD prefixes.
-pub(crate) fn is_sse3_two_byte(op: u8, prefixes: X86Prefixes) -> bool {
-if op == 0x12 {
-return prefixes.hasf2 || prefixes.hasf3;
+/// `HSUBPD`/`HSUBPS` 66/F2 0F 7D, `ADDSUBPD`/`ADDSUBPS` 66/F2 0F D0, and memory-only `LDDQU`
+/// F2 0F F0 with `mod != 3`). `mp` already applies `F2`/`F3` overriding `66` and last-wins
+/// `F2`/`F3` precedence.
+pub(crate) fn is_sse3_two_byte(op: u8, mp: MandatoryPrefix, modrm: u8) -> bool {
+match op {
+0x12 => matches!(mp, MandatoryPrefix::PrefixF2) || matches!(mp, MandatoryPrefix::PrefixF3),
+0x16 => matches!(mp, MandatoryPrefix::PrefixF3),
+0x7c | 0x7d | 0xd0 => matches!(mp, MandatoryPrefix::Prefix66) || matches!(mp, MandatoryPrefix::PrefixF2),
+0xf0 => matches!(mp, MandatoryPrefix::PrefixF2) && modrm < 0xc0,
+_ => false,
 }
-if op == 0x16 {
-return prefixes.hasf3;
-}
-if op == 0x7C || op == 0x7D || op == 0xD0 {
-return has_mandatory_66_or_f2(prefixes);
-}
-op == 0xF0 && prefixes.hasf2
 }
 
 /// Whether `op3` in the 66-prefixed 0F 38 map is one of SSE4.1's opcodes.
@@ -610,60 +659,74 @@ pub(crate) fn is_sse41_3a(op3: u8) -> bool {
 (op3 >= 0x08 && op3 <= 0x0E) || (op3 >= 0x14 && op3 <= 0x17) || (op3 >= 0x20 && op3 <= 0x22) || (op3 >= 0x40 && op3 <= 0x42)
 }
 
-/// The feature a legacy 0F 38 or 0F 3A opcode needs. MOVBE and CRC32 share F0/F1 and differ only
-/// by the F2 prefix; SSSE3, SSE4.1, SSE4.2, AES-NI, PCLMULQDQ, SHA-NI and ADX live in these maps
-/// and require exact mandatory prefixes, and every opcode this cannot name individually is
-/// reported as [[IsaKind.LegacyExt]] rather than mislabelled.
-pub(crate) fn classify_legacy_map(map: u8, op3: u8, prefixes: X86Prefixes) -> Option<IsaKind> {
-let only66 = prefixes.has66 && !prefixes.hasf2 && !prefixes.hasf3;
-let onlyf3 = prefixes.hasf3 && !prefixes.has66 && !prefixes.hasf2;
-let no_prefix = !prefixes.has66 && !prefixes.hasf2 && !prefixes.hasf3;
+/// The feature a legacy 0F 38 or 0F 3A opcode needs. `mp` already resolves `F2`/`F3` overriding
+/// `66` and last-wins `F2`/`F3` order. Memory-only MOVBE (`[66] 0F 38 F0/F1`) and CRC32
+/// (`F2 [66] 0F 38 F0/F1`) share F0/F1, while `F3 0F 38 F0/F1` and register-form (`mod == 3`)
+/// MOVBE or SSE4.1 MOVNTDQA (`66 0F 38 2A`) are reported as [[IsaKind.LegacyExt]]. SSSE3, SSE4.1,
+/// SSE4.2, AES-NI, PCLMULQDQ, SHA-NI and ADX require exact mandatory prefixes, and every opcode
+/// this cannot name individually is reported as [[IsaKind.LegacyExt]].
+pub(crate) fn classify_legacy_map(map: u8, op3: u8, mp: MandatoryPrefix, modrm: u8) -> IsaKind {
 if map == 0x38 {
-if op3 == 0xF0 || op3 == 0xF1 {
-if prefixes.hasf2 {
-return Some(IsaKind::Crc32);
+let is_mem = modrm < 0xc0;
+if op3 == 0xf0 || op3 == 0xf1 {
+return match mp {
+MandatoryPrefix::PrefixF2 => IsaKind::Crc32,
+MandatoryPrefix::Bare | MandatoryPrefix::Prefix66 => if is_mem {
+IsaKind::Movbe
+} else {
+IsaKind::LegacyExt
+},
+MandatoryPrefix::PrefixF3 => IsaKind::LegacyExt,
+};
 }
-return Some(IsaKind::Movbe);
+if op3 == 0xf6 && (matches!(mp, MandatoryPrefix::Prefix66) || matches!(mp, MandatoryPrefix::PrefixF3)) {
+return IsaKind::Adx;
 }
-if op3 == 0xF6 && (only66 || onlyf3) {
-return Some(IsaKind::Adx);
+return match mp {
+MandatoryPrefix::Prefix66 => {
+if op3 >= 0xdb && op3 <= 0xdf {
+IsaKind::Aes
+} else if op3 <= 0x0b || (op3 >= 0x1c && op3 <= 0x1e) {
+IsaKind::Ssse3
+} else if op3 == 0x37 {
+IsaKind::Sse42
+} else if is_sse41_38(op3) && (op3 != 0x2a || is_mem) {
+IsaKind::Sse41
+} else {
+IsaKind::LegacyExt
 }
-if only66 && op3 >= 0xDB && op3 <= 0xDF {
-return Some(IsaKind::Aes);
+},
+MandatoryPrefix::Bare => if op3 >= 0xc8 && op3 <= 0xcd {
+IsaKind::Sha
+} else {
+IsaKind::LegacyExt
+},
+MandatoryPrefix::PrefixF2 | MandatoryPrefix::PrefixF3 => IsaKind::LegacyExt,
+};
 }
-if no_prefix && op3 >= 0xC8 && op3 <= 0xCD {
-return Some(IsaKind::Sha);
+match mp {
+MandatoryPrefix::Prefix66 => {
+if op3 == 0x44 {
+IsaKind::Pclmul
+} else if op3 == 0xdf {
+IsaKind::Aes
+} else if op3 == 0x0f {
+IsaKind::Ssse3
+} else if op3 >= 0x60 && op3 <= 0x63 {
+IsaKind::Sse42
+} else if is_sse41_3a(op3) {
+IsaKind::Sse41
+} else {
+IsaKind::LegacyExt
 }
-if only66 && (op3 <= 0x0B || (op3 >= 0x1C && op3 <= 0x1E)) {
-return Some(IsaKind::Ssse3);
+},
+MandatoryPrefix::Bare => if op3 == 0xcc {
+IsaKind::Sha
+} else {
+IsaKind::LegacyExt
+},
+MandatoryPrefix::PrefixF2 | MandatoryPrefix::PrefixF3 => IsaKind::LegacyExt,
 }
-if only66 && op3 == 0x37 {
-return Some(IsaKind::Sse42);
-}
-if only66 && is_sse41_38(op3) {
-return Some(IsaKind::Sse41);
-}
-return Some(IsaKind::LegacyExt);
-}
-if only66 && op3 == 0x44 {
-return Some(IsaKind::Pclmul);
-}
-if only66 && op3 == 0xDF {
-return Some(IsaKind::Aes);
-}
-if no_prefix && op3 == 0xCC {
-return Some(IsaKind::Sha);
-}
-if only66 && op3 == 0x0F {
-return Some(IsaKind::Ssse3);
-}
-if only66 && op3 >= 0x60 && op3 <= 0x63 {
-return Some(IsaKind::Sse42);
-}
-if only66 && is_sse41_3a(op3) {
-return Some(IsaKind::Sse41);
-}
-Some(IsaKind::LegacyExt)
 }
 
 /// Scans `code` instruction by instruction.
@@ -674,94 +737,30 @@ let mut undecodable: u64 = 0;
 let n: u64 = code.len() as u64;
 let mut at: u64 = 0;
 while at < n {
-if n.wrapping_sub(at) >= 17 {
-let mut p: u64 = at;
+let ins: Instr = if n.wrapping_sub(at) >= 17 {
 let plim: u64 = at.wrapping_add(X86_MAX_INSTR_LEN);
-let mut pflags: u8 = 0;
-let mut op: u8 = 0;
-while p < plim {
-op = code[p as usize];
-let pf: u8 = X86_PREFIX_LUT[op as u64 as usize];
-if pf == 0 {
-break;
-}
-let add: u8 = if (pf & 32) != 0 {
-pf & 64
+let (p, pflags, op) = scan_prefixes(code, at, plim);
+if p >= plim {
+Instr { len: 0, kind: None, opcode: 0 }
 } else {
-pf
-};
-pflags = (pflags & 0xBF) | add;
-p = p.wrapping_add(1);
-}
-if p < plim {
 let tag: u8 = X86_OP1_LUT[op as u64 as usize];
 if tag != 0 && tag < 14 {
-let op16: bool = (pflags & 66) == 2;
-let body: u64 = if tag >= 9 {
-let m: u8 = code[p.wrapping_add(1) as usize];
-let mv: u8 = X86_MODRM_LUT[(((m >> 3u8) & 0x18) | (m & 7)) as u64 as usize];
-let ml: u64 = if mv != 0 {
-mv as u64
-} else if (code[p.wrapping_add(2) as usize] & 7) == 5 {
-6
-} else {
-2
-};
-let imm: u64 = if tag == 9 {
-0
-} else if tag == 10 {
-1
-} else if tag == 11 {
-if op16 {
-2
-} else {
-4
-}
-} else if ((m >> 3u8) & 7) <= 1 {
-if tag == 12 {
-1
-} else if op16 {
-2
-} else {
-4
-}
-} else {
-0
-};
-1u64.wrapping_add(ml).wrapping_add(imm)
-} else if tag <= 5 {
-tag as u64
-} else if tag == 8 {
-if (pflags & 64) != 0 {
-9
-} else if op16 {
-3
-} else {
-5
-}
-} else if tag == 6 {
-if op16 {
-3
-} else {
-5
-}
-} else {
-if (pflags & 16) != 0 {
-5
-} else {
-9
-}
-};
-let tot: u64 = p.wrapping_sub(at).wrapping_add(body);
+let tot: u64 = p.wrapping_sub(at).wrapping_add(op1_body_len(code, p, tag, pflags));
 if tot <= X86_MAX_INSTR_LEN {
 instructions = instructions.wrapping_add(1);
 at = at.wrapping_add(tot);
 continue;
 }
+Instr { len: 0, kind: None, opcode: op as u32 }
+} else if tag >= 14 {
+decode_escape(code, p, p.wrapping_sub(at), n.wrapping_sub(at), tag, pflags)
+} else {
+Instr { len: 0, kind: None, opcode: op as u32 }
 }
 }
-}
-let ins: Instr = decode_instruction(code, at);
+} else {
+decode_instruction(code, at)
+};
 if ins.len == 0 {
 if is_prefix_byte(code[at as usize]) {
 // Skip an unbroken prefix run in one linear pass: if it reaches EOF every byte is
@@ -940,7 +939,7 @@ at += 2;
 }
 let chars: u64 = (at - start) >> 1u64;
 if chars >= min_len {
-let mut text: Bytes = Bytes::with_capacity(chars as usize);
+let mut text: Vec<u8> = Vec::with_capacity(chars as usize);
 let mut k: u64 = start;
 while at - k >= 8 {
 let w: u64 = load_u64_le(bytes, k);
@@ -952,7 +951,7 @@ while k < at {
 rt::push_byte(&mut text, bytes[k as usize]);
 k += 2;
 }
-out.push(FoundString { offset: start, text: rt::bytes::bytes_::into_str_lossy(text), utf16: true });
+out.push(FoundString { offset: start, text: rt::vec_::into_str_lossy(text), utf16: true });
 }
 }
 out

@@ -5,6 +5,75 @@ pub use crate::made::types::*;
 use crate::*;
 use std::sync::{Arc, Mutex};
 
+// std/text/utf8.blood
+#[inline]
+pub fn is_term_hazard(c: u32) -> bool {
+    if c.wrapping_sub(0x20) < 0x5f || c > 0x2069 {
+        return false;
+    }
+    c <= 0x9f
+        || c == 0x061c
+        || c.wrapping_sub(0x200e) <= 1
+        || c.wrapping_sub(0x2028) <= 6
+        || c.wrapping_sub(0x2066) <= 3
+}
+
+// std/text/utf8.blood
+pub fn term_hazard_at(bytes: &[u8], at: u64) -> Option<Decoded> {
+    let b = *bytes.get(at as usize)?;
+    if b < 0x80 {
+        return (b < 0x20 || b == 0x7f).then_some(Decoded {
+            c: u32::from(b),
+            len: 1,
+        });
+    }
+    if !matches!(b, 0xc2 | 0xd8 | 0xe2) {
+        return None;
+    }
+    let d = rt::bytes::decode_utf8_at(bytes, at).ok()?;
+    is_term_hazard(d.c).then_some(d)
+}
+
+// std/text/utf8.blood
+pub fn escape_term_hazards(s: &str) -> Str {
+    let bytes = s.as_bytes();
+    let Some(mut i) = (0..bytes.len()).find(|&i| term_hazard_at(bytes, i as u64).is_some()) else {
+        return Str::from(s);
+    };
+    let mut out = Str::with_capacity(bytes.len() + 8);
+    let mut run = 0;
+    while i < bytes.len() {
+        if let Some(d) = term_hazard_at(bytes, i as u64) {
+            if i > run {
+                out.push_str(&s[run..i]);
+            }
+            match d.c {
+                10 => out.push_str("\\n"),
+                13 => out.push_str("\\r"),
+                9 => out.push_str("\\t"),
+                0 => out.push_str("\\0"),
+                c if c < 0x80 => {
+                    out.push_str("\\x");
+                    push_hex_u64(&mut out, u64::from(c), 2);
+                }
+                c => {
+                    out.push_str("\\u{");
+                    push_hex_u64(&mut out, u64::from(c), 4);
+                    out.push_str("}");
+                }
+            }
+            i += d.len as usize;
+            run = i;
+        } else {
+            i += 1;
+        }
+    }
+    if run < bytes.len() {
+        out.push_str(&s[run..]);
+    }
+    out
+}
+
 /// `std.text.Char`.
 #[inline]
 pub const fn Char(v: u32) -> u32 {

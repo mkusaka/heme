@@ -133,7 +133,7 @@ encoder_inline(&mut u.enc);
 inline_area(&mut u.enc, 2);
 put_char(&mut u.grid, 0, 0, rt::text::Char(b'x' as u32), style_fg(Color::Default));
 let n: u64 = u.present(1);
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: pf.write, active: true, status: 0, opts: HostOptions { inline: 4, mouse: true, kitty: true, probes: true }, inline_rows: 4, owns_cleanup: true, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: pf.write, active: true, status: 0, opts: HostOptions { inline: 4, mouse: true, kitty: true, probes: true }, inline_rows: 4, owns_cleanup: true, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let shown: bool = h.show(&mut u, n);
 let still_four: bool = h.inline_rows() == 4;
 let _ = Host::close(h);

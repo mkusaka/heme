@@ -35,12 +35,21 @@ jobs:
         with: { tool: hyperfine }
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .blood/bin
+          path: |
+            .blood/bin
+            .blood/.heme-pin
           key: blood-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('conformance/upstream.toml', 'scripts/build-blood.sh') }}-${{ inputs.tools }}
       - name: Build the pinned Blood tools
+        env:
+          HEME_BLOOD_SOURCES: ${{ matrix.os == 'macos-latest' && !inputs.tools && '1' || '0' }}
         run: |
           read -ra tools <<< "$TOOLS"
           scripts/build-blood.sh .blood "${tools[@]}"
+      - name: Reproduce patched Rust for registered packages
+        if: matrix.os == 'macos-latest' && !inputs.tools
+        run: |
+          rustup component add rustfmt
+          python3 scripts/blood2rs/edits.py check
       - run: cargo build --release --workspace --locked
       - name: Live conformance
         run: |

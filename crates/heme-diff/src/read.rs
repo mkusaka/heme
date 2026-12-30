@@ -104,6 +104,7 @@ pub(crate) fn stats_line(o: &Options, pair: &Pair, s: heme_diff_lib::Stats) -> R
             &s.equal,
             &" unchanged)\n",
         ]),
+        NameStyle::Raw,
     )?;
     if s.added + s.deleted == 0 {
         Ok(0)
@@ -505,7 +506,7 @@ pub(crate) fn report(
         return differ(o, pair);
     }
     let mut out = Bytes::with_capacity(65536);
-    push_preamble(&mut out, o, pair)?;
+    push_preamble(&mut out, o, pair, rt::path::host_flavor())?;
     render(&mut out, a, b, &c, o, omitted.before)?;
     if changed { Ok(1) } else { Ok(0) }
 }
@@ -686,25 +687,90 @@ pub(crate) fn materialize(f: &File) -> Result<Bytes, IoError> {
     read_operand(&f.path)
 }
 
-pub(crate) fn trusted_len(fd: Fd) -> Option<u64> {
+/// On macOS, `/dev/fd` lives on `devfs`: `stat` on `/dev/fd/N`, `/dev/std*`, or any symlink to
+/// them reports that `devfs` device while `open` duplicates the caller's open file description.
+pub(crate) fn macos_devfs_dev() -> Option<u64> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    match 'try_23: {
+        Ok(Some(rt::sys::stat_dev(
+            match rt::os::stat_bytes(b"/dev/fd") {
+                Ok(v) => v,
+                Err(e) => break 'try_23 Err(e),
+            },
+        )))
+    } {
+        Ok(v) => v,
+        Err(Errno { .. }) => None,
+    }
+}
+
+pub(crate) fn fd_is_linux_kernfs(raw: i32) -> bool {
+    let dir = rt::DirFd::from_raw(raw);
+    let kern = dir.is_linux_kernfs();
+    let _ = rt::DirFd::into_raw(dir);
+    kern
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RegularProbe {
+    /// `fstat` identity and `SEEK_CUR` when `fd` is a seekable regular file.
+    pub(crate) at: Option<(Identity, u64)>,
+    /// Length when `fd` is safe for positioned `scan` from byte 0 (offset 0, matching `inspect`
+    /// device on POSIX, and not a Linux zero-block kernel pseudo-file).
+    pub(crate) scan_len: Option<u64>,
+}
+
+pub(crate) fn probe_regular(fd: Fd, expected_dev: u64) -> RegularProbe {
     let st = match fd.fstat() {
         Ok(v) => v,
-        Err(Errno { .. }) => return None,
+        Err(Errno { .. }) => {
+            return RegularProbe {
+                at: None,
+                scan_len: None,
+            };
+        }
     };
     let info = rt::sys::stat_meta(st);
     if info.kind != FileKind::File {
-        return None;
+        return RegularProbe {
+            at: None,
+            scan_len: None,
+        };
     }
-    if rt::sys::stat_blocks(st) <= 0 && cfg!(target_os = "linux") {
-        // A procfs file can be nonempty with st_size zero.
-        let dir = rt::DirFd::from_raw(fd.raw);
-        let trusted = !dir.is_linux_kernfs();
-        let _ = rt::DirFd::into_raw(dir);
-        if !trusted {
-            return None;
+    // Positioned reads and mmap always start at byte 0; a non-zero or unseekable
+    // cursor (such as a shared open file description) must stream sequentially.
+    let pos = match fd.lseek(0, rt::os::SEEK_CUR) {
+        Ok(v) => v,
+        Err(Errno { .. }) => {
+            return RegularProbe {
+                at: None,
+                scan_len: None,
+            };
         }
+    };
+    let id = Identity {
+        device: info.dev,
+        inode: info.inode,
+    };
+    let at: Option<(Identity, u64)> = Some((id, pos));
+    if pos != 0 {
+        return RegularProbe { at, scan_len: None };
     }
-    Some(info.len)
+    // On macOS, stat on /dev/fd/N (including via a symlink) reports the devfs device while fstat
+    // reports the underlying file's device; stream sequentially so the shared cursor advances.
+    if expected_dev != 0 && id.device != expected_dev {
+        return RegularProbe { at, scan_len: None };
+    }
+    // A Linux procfs file can be nonempty with st_size zero.
+    if rt::sys::stat_blocks(st) <= 0 && cfg!(target_os = "linux") && fd_is_linux_kernfs(fd.raw) {
+        return RegularProbe { at, scan_len: None };
+    }
+    RegularProbe {
+        at,
+        scan_len: Some(info.len),
+    }
 }
 
 pub(crate) fn fill(fd: Fd, file: &File, at: u64, n: u64, buf: &mut Bytes) -> Result<bool, IoError> {
@@ -943,36 +1009,36 @@ pub(crate) fn scan(
         Ok(v) => v,
         Err(Errno { .. }) => return Ok(None),
     };
-    let end_25__ = 'defer_25: {
+    let end_26__ = 'defer_26: {
         let mb = match rt::os::mmap_ro_fd(fd_b, nb) {
             Ok(v) => v,
-            Err(Errno { .. }) => break 'defer_25 Ok(None),
+            Err(Errno { .. }) => break 'defer_26 Ok(None),
         };
-        let end_26__ = 'defer_26: {
+        let end_27__ = 'defer_27: {
             if whole {
-                break 'defer_26 Ok(Some(match loaded(ma.view_of(), mb.view_of(), o, pair) {
+                break 'defer_27 Ok(Some(match loaded(ma.view_of(), mb.view_of(), o, pair) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_26 Err(e),
+                    Err(e) => break 'defer_27 Err(e),
                 }));
             }
             Ok(Some(match mapped(ma.view_of(), mb.view_of(), e, o, pair) {
                 Ok(v) => v,
-                Err(e) => break 'defer_26 Err(e),
+                Err(e) => break 'defer_27 Err(e),
             }))
         };
         let _ = rt::ReadMap::close(mb);
-        end_26__
+        end_27__
     };
     let _ = rt::ReadMap::close(ma);
-    end_25__
+    end_26__
 }
 
 /// Opening one operand must not suppress a diagnostic for the other.
 pub(crate) fn open_input(f: &File) -> Option<Fd> {
-    match 'try_27: {
+    match 'try_28: {
         Ok(Some(match open_arg_read(&f.path) {
             Ok(v) => v,
-            Err(e) => break 'try_27 Err(e),
+            Err(e) => break 'try_28 Err(e),
         }))
     } {
         Ok(v) => v,
@@ -1003,19 +1069,34 @@ pub(crate) fn compare_files(o: &Options, pair: &Pair) -> Result<u8, IoError> {
         let b = materialize(&pair.b)?;
         return loaded(&a, &b, o, pair);
     }
-    if !o.stat && o.style != Style::Columns && pair.a.id == pair.b.id {
-        return Ok(0);
-    }
-    // The size of an allocated regular file is useful even if it cannot
-    // be opened. Zero-block entries may still be kernel pseudo-files.
-    if o.brief
+    let same_id = pair.a.id == pair.b.id;
+    let brief_diff_len = o.brief
         && !o.ignores()
         && pair.a.len != pair.b.len
         && pair.a.allocated
         && pair.b.allocated
         && pair.a.kind == FileKind::File
-        && pair.b.kind == FileKind::File
+        && pair.b.kind == FileKind::File;
+    // Only macOS devfs (/dev/fd/N, /dev/std*, and symlinks to them) duplicates an existing open
+    // file description on open; Linux creates a fresh offset-0 OFD for regular files. Non-regular
+    // files (pipes/FIFOs) keep the pre-open same-inode shortcut on every platform.
+    let devfs: Option<u64> = if cfg!(target_os = "macos")
+        && ((same_id && pair.a.kind == FileKind::File && pair.b.kind == FileKind::File)
+            || brief_diff_len)
     {
+        macos_devfs_dev()
+    } else {
+        None
+    };
+    let shared_file = matches!(devfs, Some(d) if ((pair.a.kind == FileKind::File && pair.a.id.device == d) || (pair.b.kind == FileKind::File && pair.b.id.device == d)));
+    let same_path = pair.a.path.eq_bytes(pair.b.path.view_of());
+    if same_id && (!shared_file || same_path) && !o.stat && o.style != Style::Columns {
+        return Ok(0);
+    }
+    // The size of an allocated regular file is useful even if it cannot
+    // be opened. Zero-block entries may still be kernel pseudo-files, and
+    // macOS devfs descriptor entries may share an offset past byte zero.
+    if brief_diff_len && !shared_file {
         return differ(o, pair);
     }
     let fd_a = match open_input(&pair.a) {
@@ -1030,42 +1111,56 @@ pub(crate) fn compare_files(o: &Options, pair: &Pair) -> Result<u8, IoError> {
             return Ok(2);
         }
     };
-    let end_28__ = 'defer_28: {
+    let end_29__ = 'defer_29: {
         let fd_b = match open_input(&pair.b) {
             Some(fd) => fd,
-            None => break 'defer_28 Ok(2),
+            None => break 'defer_29 Ok(2),
         };
-        let end_29__ = 'defer_29: {
-            let len_a = trusted_len(fd_a);
-            let len_b = trusted_len(fd_b);
-            if let Some(na) = len_a
-                && let Some(nb) = len_b
-            {
-                if let Some(status) = match scan(fd_a, fd_b, na, nb, o, pair) {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_29 Err(e),
-                } {
-                    break 'defer_29 Ok(status);
-                }
-            }
-            if o.brief && !o.ignores() {
-                break 'defer_29 brief_streams(o, pair, Some(fd_a), Some(fd_b));
-            }
-            let a = match read_full_fd(fd_a, &pair.a.path.to_str_lossy(), len_a.unwrap_or(0)) {
-                Ok(v) => v,
-                Err(e) => break 'defer_29 Err(e),
-            };
-            let b = match read_full_fd(fd_b, &pair.b.path.to_str_lossy(), len_b.unwrap_or(0)) {
-                Ok(v) => v,
-                Err(e) => break 'defer_29 Err(e),
-            };
-            loaded(&a, &b, o, pair)
-        };
+        let end_30__ = { compare_open_files(o, pair, fd_a, fd_b) };
         let _ = rt::sys::fs::close(fd_b);
-        end_29__
+        end_30__
     };
     let _ = rt::sys::fs::close(fd_a);
-    end_28__
+    end_29__
+}
+
+pub(crate) fn compare_open_files(
+    o: &Options,
+    pair: &Pair,
+    fd_a: Fd,
+    fd_b: Fd,
+) -> Result<u8, IoError> {
+    let pa = probe_regular(fd_a, pair.a.id.device);
+    let pb = probe_regular(fd_b, pair.b.id.device);
+    if let Some(na) = pa.scan_len
+        && let Some(nb) = pb.scan_len
+    {
+        if let Some(status) = scan(fd_a, fd_b, na, nb, o, pair)? {
+            return Ok(status);
+        }
+    }
+    // Two un-scannable regular descriptors at the same (dev, ino) and SEEK_CUR may alias one
+    // shared OFD (e.g. macOS /dev/stdin vs /dev/fd/0, 4<&3, or -y/--stat on /dev/fd/3 twice).
+    // Avoid draining fd_a and reading EOF from fd_b; match the `- -` branch for --stat/-y.
+    if matches!(pa.scan_len, None)
+        && matches!(pb.scan_len, None)
+        && let Some((id_a, pos_a)) = pa.at
+        && let Some((id_b, pos_b)) = pb.at
+        && id_a == id_b
+        && pos_a == pos_b
+    {
+        if !o.stat && o.style != Style::Columns {
+            return Ok(0);
+        }
+        let input = read_full_fd(fd_a, &pair.a.path.to_str_lossy(), 0)?;
+        return loaded(&input, &input, o, pair);
+    }
+    if o.brief && !o.ignores() {
+        return brief_streams(o, pair, Some(fd_a), Some(fd_b));
+    }
+    let a = read_full_fd(fd_a, &pair.a.path.to_str_lossy(), pa.scan_len.unwrap_or(0))?;
+    let b = read_full_fd(fd_b, &pair.b.path.to_str_lossy(), pb.scan_len.unwrap_or(0))?;
+    loaded(&a, &b, o, pair)
 }
 
 pub(crate) fn files_run(o: &Options, pair: &Pair) -> Result<u8, IoError> {

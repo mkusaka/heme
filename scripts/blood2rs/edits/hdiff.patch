@@ -1,0 +1,20 @@
+--- a/tests/bdiff.rs
++++ b/tests/bdiff.rs
+@@ -3414,5 +3414,5 @@
+                         let _ = match chmod_res {
+                             Ok(v) => v,
+-                            Err(e) => break 'defer_107 Err(e),
++                            Err(e) => break 'defer_107 Err(e.into()),
+                         };
+                         assert_eq!(
+@@ -3713,6 +3713,8 @@
+                                 };
+                                 let rc = {
+-                                    let _layer_117 =
+-                                        RedirectStdioFs::provide(sp.clone(), via_long_real.clone());
++                                    let _layer_117 = RedirectStdioFs::provide(
++                                        rt::owned(&sp),
++                                        via_long_real.clone(),
++                                    );
+ 
+                                     exec_words(&vec![

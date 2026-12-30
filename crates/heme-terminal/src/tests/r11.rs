@@ -103,7 +103,7 @@ false
 } else if !r11_fill_pipe(pf.write) {
 false
 } else {
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: pf.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: pf.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let t0: u64 = now_ns();
 let rep_rc: i32 = rt::os::term_exit_replay_resume();
 let dt_rep: u64 = now_ns() - t0;
@@ -133,7 +133,11 @@ let end_3__ = 'defer_3: {
 let slave: i32 = match rt::host::os::libc::open(&peer, rt::os::O_RDWR | tty_o_noctty(), 0) { Ok(v) => v, Err(e) => break 'defer_3 Err(e) };
 let end_4__ = 'defer_4: {
 let before = match tty_attrs(slave) { Ok(v) => v, Err(e) => break 'defer_4 Err(e) };
-let mut h = host_open_fds(slave, slave, HostOptions { kitty: false, probes: false, mouse: true, inline: 0 });
+let mut h = {
+let _layer_5 = rt::sys::env::Empty::provide();
+
+host_open_fds(slave, slave, HostOptions { kitty: false, probes: false, mouse: true, inline: 0 })
+};
 let entered: bool = h.is_tty();
 let step_rc: i32 = rt::os::exit_cleanup::step(b"ROGUE_ON", b"ROGUE_OFF");
 let fin_rc: i32 = rt::os::exit_cleanup::finish();
@@ -174,7 +178,7 @@ Ok(())
 fn r11_host_set_progress_is_backed_by_cleanup_prop_slot_and_fails_cleanly_when_inactive() {
 rt::testing::check(|| {
 let hi_ok: bool = {
-let mut hi = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: false, status: ENOTTY, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, win: win_console_empty() };
+let mut hi = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: false, status: ENOTTY, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let ok1: bool = !hi.set_progress(ProgressState::Normal(50)) && !hi.progress_set;
 let _ = Host::close(hi);
 ok1
@@ -189,7 +193,7 @@ let reg: bool = rt::os::exit_cleanup::register(fds.write, b"", -1, 0).is_ok();
 let res: bool = if !reg {
 false
 } else {
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let s1: bool = h.set_progress(ProgressState::Normal(10));
 let s2: bool = h.set_progress(ProgressState::Normal(75));
 let s3: bool = h.set_progress(ProgressState::Indeterminate);
@@ -265,7 +269,7 @@ ht_close_fd(pc.read);
 let res: bool = if !reg {
 false
 } else {
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: pc.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: pc.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let ok_call: bool = if kind == 0 {
 let mut m = Modes { want: MODE_THEME | MODE_UNICODE, on: 0, preexisting: 0, tried: 0, kitty: 31, mouse: true, pixels_ok: false };
 !h.apply(&mut m) && m.on == 0
@@ -293,7 +297,7 @@ res
 fn r11_host_apply_returns_false_when_inactive_with_want_and_preserves_epipe_on_step_failures() {
 rt::testing::check(|| {
 let inactive_ok: bool = {
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: false, status: ENOTTY, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: false, status: ENOTTY, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let mut m0 = Modes { want: 0, on: 0, preexisting: 0, tried: 0, kitty: 31, mouse: true, pixels_ok: false };
 let mut mw = Modes { want: MODE_THEME, on: 0, preexisting: 0, tried: 0, kitty: 31, mouse: true, pixels_ok: false };
 let r0: bool = h.apply(&mut m0);
@@ -312,7 +316,7 @@ Ok(())
 fn r11_r2_split_fd_wait_host_reports_resume_err_for_on_out_fd_and_ignores_unrelated_fds() {
 rt::testing::check(|| {
 let ok: bool = {
-let _layer_6 = TermExitBridgeLive::provide();
+let _layer_7 = TermExitBridgeLive::provide();
 
 let mut out_pf = PipePair { read: -1, write: -1 };
 let mut in_pf = PipePair { read: -1, write: -1 };
@@ -327,7 +331,7 @@ if !stepped || !r11_fill_pipe(out_pf.write) {
 false
 } else {
 let wch: WakeChannel = WakeChannel::open();
-let mut h = Host { guard: HostGuard {  }, in_fd: in_pf.read, out_fd: out_pf.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: in_pf.read, out_fd: out_pf.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let rep_rc: i32 = rt::os::term_exit_replay_resume();
 let w_active: i32 = wch.wait_host(&mut h, -1, 200_000_000);
 h.active = false;
@@ -476,7 +480,7 @@ let k2: u64 = look_key(l2, 80, 24);
 let k3: u64 = look_key(l3, 80, 24);
 assert!(k0 != k1 && k1 != k2 && k0 != k2 && k0 != k3);
 let opts_ok: bool = {
-let h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: false, status: 0, opts: HostOptions { mouse: false, kitty: false, probes: false, inline: 3 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, win: win_console_empty() };
+let h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: false, status: 0, opts: HostOptions { mouse: false, kitty: false, probes: false, inline: 3 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let got: HostOptions = h.options();
 let _ = Host::close(h);
 !got.mouse && !got.kitty && !got.probes && got.inline == 3
@@ -505,7 +509,7 @@ Ok(())
 fn r11_caps_from_env_honors_blood_term_nozwj_blood_term_unicode_and_blood_term_wcwidth() {
 rt::testing::check(|| {
 {
-let _layer_7 = rt::sys::env::Test::provide();
+let _layer_8 = rt::sys::env::Test::provide();
 
 rt::sys::env::Test::set("BLOOD_TERM_NOZWJ", "1");
 let c1: Caps = caps_from_env();
@@ -531,7 +535,7 @@ Ok(())
 fn r11_direct_host_close_after_drained_replay_failure_preserves_etimedout_and_unrelated_borrowed_writer_stays_active() {
 rt::testing::check(|| {
 let ok: bool = {
-let _layer_9 = TermExitBridgeLive::provide();
+let _layer_10 = TermExitBridgeLive::provide();
 
 let mut pa = PipePair { read: -1, write: -1 };
 let mut pb = PipePair { read: -1, write: -1 };
@@ -567,7 +571,7 @@ break;
 Err(..) => break,
 }
 }
-let ha = Host { guard: HostGuard {  }, in_fd: -1, out_fd: pa.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let ha = Host { guard: HostGuard {  }, in_fd: -1, out_fd: pa.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let ha_rc: i32 = Host::close(ha);
 let cleared: i32 = rt::os::term_exit_resume_err();
 rep_rc == libc::ETIMEDOUT && err_a == libc::ETIMEDOUT && err_b == 0 && wb_ok && rb_ok && hb_active && hb_rc == 0 && ha_rc == libc::ETIMEDOUT && cleared == 0
@@ -597,7 +601,7 @@ Ok(())
 fn r11_write_once_on_full_blocking_owned_pipe_returns_eagain_without_blocking_or_leaking_o_nonblock() {
 rt::testing::check(|| {
 let ok: bool = {
-let _layer_10 = TermExitBridgeLive::provide();
+let _layer_11 = TermExitBridgeLive::provide();
 
 let mut pf = PipePair { read: -1, write: -1 };
 let made: bool = rt::host::sys::proc_sys::pipe(&mut pf).is_ok();
@@ -671,10 +675,10 @@ Ok(())
 fn r11_read_once_on_empty_blocking_owned_pty_returns_eagain_without_blocking_or_leaking_o_nonblock() {
 rt::testing::check(|| {
 let ok: bool = {
-let _layer_12 = TermExitBridgeLive::provide();
+let _layer_13 = TermExitBridgeLive::provide();
 
-let pair: Result<(i32, Str), Errno> = match 'try_11: {
-Ok(Ok(match tty_open_pty_master_and_path() { Ok(v) => v, Err(e) => break 'try_11 Err(e) }))
+let pair: Result<(i32, Str), Errno> = match 'try_12: {
+Ok(Ok(match tty_open_pty_master_and_path() { Ok(v) => v, Err(e) => break 'try_12 Err(e) }))
 } { Ok(v) => v, Err(e) => Err(e), };
 match pair {
 Err(_) => false,
@@ -716,10 +720,10 @@ Ok(())
 fn r11_read_once_and_host_read_return_sticky_resume_err_immediately_on_split_fd_owned_pty() {
 rt::testing::check(|| {
 let ok: bool = {
-let _layer_14 = TermExitBridgeLive::provide();
+let _layer_15 = TermExitBridgeLive::provide();
 
-let pair: Result<(i32, Str), Errno> = match 'try_13: {
-Ok(Ok(match tty_open_pty_master_and_path() { Ok(v) => v, Err(e) => break 'try_13 Err(e) }))
+let pair: Result<(i32, Str), Errno> = match 'try_14: {
+Ok(Ok(match tty_open_pty_master_and_path() { Ok(v) => v, Err(e) => break 'try_14 Err(e) }))
 } { Ok(v) => v, Err(e) => Err(e), };
 match pair {
 Err(_) => false,
@@ -835,10 +839,10 @@ let _ = rt::host::os::libc::write(fd, &b[..]);
 fn r11_read_once_and_host_read_from_guard_dup_input_and_retry_eagain_on_unowned_host() {
 rt::testing::check(|| {
 let ok: bool = {
-let _layer_19 = TermExitBridgeLive::provide();
+let _layer_20 = TermExitBridgeLive::provide();
 
-let pair: Result<(i32, Str), Errno> = match 'try_18: {
-Ok(Ok(match tty_open_pty_master_and_path() { Ok(v) => v, Err(e) => break 'try_18 Err(e) }))
+let pair: Result<(i32, Str), Errno> = match 'try_19: {
+Ok(Ok(match tty_open_pty_master_and_path() { Ok(v) => v, Err(e) => break 'try_19 Err(e) }))
 } { Ok(v) => v, Err(e) => Err(e), };
 match pair {
 Err(_) => false,
@@ -914,8 +918,8 @@ Ok(())
 }
 
 pub(crate) fn r11_run_no_dup_mode(mode: i32) -> i32 {
-let pair: Result<(i32, Str), Errno> = match 'try_20: {
-Ok(Ok(match tty_open_pty_master_and_path() { Ok(v) => v, Err(e) => break 'try_20 Err(e) }))
+let pair: Result<(i32, Str), Errno> = match 'try_21: {
+Ok(Ok(match tty_open_pty_master_and_path() { Ok(v) => v, Err(e) => break 'try_21 Err(e) }))
 } { Ok(v) => v, Err(e) => Err(e), };
 match pair {
 Err(_) => 1,
@@ -966,7 +970,7 @@ let _ = rt::host::sys::proc_sys::kill(rt::os::current_pid() as i32, rt::os::SIGT
 let _ = rt::os::term_exit_finish_for(outp.write, 0);
 } else if mode == 1 {
 let _ = {
-let _layer_21 = TermExitBridgeLive::provide();
+let _layer_22 = TermExitBridgeLive::provide();
 
 rt::os::term_abort()
 };
@@ -1089,13 +1093,13 @@ rc
 fn r11_distinct_pty_masters_do_not_alias_owned_read_or_wait() {
 rt::testing::check(|| {
 let ok: bool = {
-let _layer_24 = TermExitBridgeLive::provide();
+let _layer_25 = TermExitBridgeLive::provide();
 
-let p1: Result<(i32, Str), Errno> = match 'try_22: {
-Ok(Ok(match tty_open_pty_master_and_path() { Ok(v) => v, Err(e) => break 'try_22 Err(e) }))
-} { Ok(v) => v, Err(e) => Err(e), };
-let p2: Result<(i32, Str), Errno> = match 'try_23: {
+let p1: Result<(i32, Str), Errno> = match 'try_23: {
 Ok(Ok(match tty_open_pty_master_and_path() { Ok(v) => v, Err(e) => break 'try_23 Err(e) }))
+} { Ok(v) => v, Err(e) => Err(e), };
+let p2: Result<(i32, Str), Errno> = match 'try_24: {
+Ok(Ok(match tty_open_pty_master_and_path() { Ok(v) => v, Err(e) => break 'try_24 Err(e) }))
 } { Ok(v) => v, Err(e) => Err(e), };
 match (p1, p2) {
 (Ok((m1, _s1p)), Ok((m2, s2p))) => {

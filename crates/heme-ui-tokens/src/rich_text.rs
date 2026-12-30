@@ -672,20 +672,6 @@ x
 }
 }
 
-#[inline]
-pub(crate) fn max_i64(a: i64, b: i64) -> i64 {
-if a > b {
-a
-} else {
-b
-}
-}
-
-#[inline]
-pub(crate) fn sat_sub(a: i64, b: i64) -> i64 {
-a.saturating_sub(b)
-}
-
 /// Effective `(ascent, descent)` of a text run after applying half-leading from either
 /// `style.line_height` (when `> 0`) or `m.leading` (when auto).
 #[inline]
@@ -693,12 +679,12 @@ pub(crate) fn effective_text_metrics(style: TextStyle, m: RichFontMetrics) -> (i
 let raw_asc: i64 = clamp_nonneg(m.ascent);
 let raw_desc: i64 = clamp_nonneg(m.descent);
 let extra: i64 = if style.line_height.raw > 0 {
-sat_sub(style.line_height.raw, raw_asc.saturating_add(raw_desc))
+style.line_height.raw.saturating_sub(raw_asc.saturating_add(raw_desc))
 } else {
 clamp_nonneg(m.leading)
 };
 let half_top: i64 = extra / 2;
-let half_bot: i64 = sat_sub(extra, half_top);
+let half_bot: i64 = extra.saturating_sub(half_top);
 (clamp_nonneg(raw_asc.saturating_add(half_top)), clamp_nonneg(raw_desc.saturating_add(half_bot)))
 }
 
@@ -733,47 +719,30 @@ return false;
 rt::text::is_whitespace(rt::text::Char(c))
 }
 
-/// Largest UTF-8 scalar boundary `k` in `start..=end` with `measure(text[start..k]) <= budget`.
-pub(crate) fn fit_prefix_of_text<M: RichMeasurer>(measurer: &M, text: &str, start: u64, end: u64, style: TextStyle, budget: i64) -> (u64, i64) {
-if start >= end {
-return (start, 0);
-}
-let full_w: i64 = measure_slice(measurer, text, start, end, style);
-if full_w <= budget {
-return (end, full_w);
-}
-let mut lo: u64 = start;
-let mut hi: u64 = end;
-let mut best_w: i64 = 0;
-while lo < hi {
-let mid_raw: u64 = lo + (hi - lo) / 2;
-let mut mid: u64 = rt::text::floor_char_boundary(text, mid_raw);
-if mid <= lo {
-let next: u64 = next_scalar_end(text, lo, hi);
-if next >= hi {
-break;
-}
-mid = next;
-}
-let w: i64 = measure_slice(measurer, text, start, mid, style);
-if w <= budget {
-lo = mid;
-best_w = w;
-} else {
-hi = mid;
-}
-}
-(lo, best_w)
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum FitSide {
+Prefix,
+Suffix,
 }
 
-/// Smallest UTF-8 scalar boundary `k` in `start..=end` with `measure(text[k..end]) <= budget`.
-pub(crate) fn fit_suffix_of_text<M: RichMeasurer>(measurer: &M, text: &str, start: u64, end: u64, style: TextStyle, budget: i64) -> (u64, i64) {
+/// Largest (for `.Prefix`, `text[start..k]`) or smallest (for `.Suffix`, `text[k..end]`)
+/// UTF-8 scalar boundary `k` in `start..=end` whose measured width is `<= budget`.
+pub(crate) fn fit_text_edge<M: RichMeasurer>(measurer: &M, text: &str, start: u64, end: u64, style: TextStyle, budget: i64, side: FitSide) -> (u64, i64) {
+let is_prefix = matches!(side, FitSide::Prefix);
 if start >= end {
-return (end, 0);
+return (if is_prefix {
+start
+} else {
+end
+}, 0);
 }
 let full_w: i64 = measure_slice(measurer, text, start, end, style);
 if full_w <= budget {
-return (start, full_w);
+return (if is_prefix {
+end
+} else {
+start
+}, full_w);
 }
 let mut lo: u64 = start;
 let mut hi: u64 = end;
@@ -788,15 +757,30 @@ break;
 }
 mid = next;
 }
-let w: i64 = measure_slice(measurer, text, mid, end, style);
+let (s, e) = if is_prefix {
+(start, mid)
+} else {
+(mid, end)
+};
+let w: i64 = measure_slice(measurer, text, s, e, style);
 if w <= budget {
+if is_prefix {
+lo = mid;
+} else {
 hi = mid;
+}
 best_w = w;
+} else if is_prefix {
+hi = mid;
 } else {
 lo = mid;
 }
 }
-(hi, best_w)
+(if is_prefix {
+lo
+} else {
+hi
+}, best_w)
 }
 
 /// Finds the next hard line break (`\n` or `\r\n`) in `text[from..end]`.
@@ -865,7 +849,7 @@ if !last.is_atom && !last.is_ellipsis && last.item_ix == item_ix && last.style_i
 let new_len: u64 = end - last.byte_start as u64;
 let style: TextStyle = doc.styles[style_ix as u64 as usize];
 let new_w: i64 = measure_slice(measurer, &doc.text, last.byte_start as u64, end, style);
-st.cur_w = sat_sub(st.cur_w, last.width).saturating_add(new_w);
+st.cur_w = st.cur_w.saturating_sub(last.width).saturating_add(new_w);
 let updated = PositionedRun { byte_len: new_len as u32, width: new_w, ..last };
 out.runs[(run_n - 1) as usize] = updated;
 st.line_has_content = true;
@@ -928,52 +912,36 @@ sim_w = last.width;
 }
 }
 let ws_n: u64 = out.scratch_ws.len() as u64;
-for i in 0..ws_n {
-let r: PositionedRun = out.scratch_ws[i as usize];
+let wd_n: u64 = if include_word {
+out.scratch_word.len() as u64
+} else {
+0
+};
+for i in 0..(ws_n + wd_n) {
+let r: PositionedRun = if i < ws_n {
+out.scratch_ws[i as usize]
+} else {
+out.scratch_word[(i - ws_n) as usize]
+};
 let rs: u64 = r.byte_start as u64;
 let re: u64 = rs + r.byte_len as u64;
 if !r.is_atom && has_last && sim_item == r.item_ix && sim_style == r.style_ix && sim_end == rs {
 let nw: i64 = measure_slice(measurer, &doc.text, sim_start, re, doc.styles[sim_style as u64 as usize]);
-total = sat_sub(total, sim_w).saturating_add(nw);
+total = total.saturating_sub(sim_w).saturating_add(nw);
 sim_end = re;
 sim_w = nw;
 } else {
-total = total.saturating_add(clamp_nonneg(r.width));
+let rw: i64 = clamp_nonneg(r.width);
+total = total.saturating_add(rw);
 if !r.is_atom {
 has_last = true;
 sim_item = r.item_ix;
 sim_style = r.style_ix;
 sim_start = rs;
 sim_end = re;
-sim_w = clamp_nonneg(r.width);
+sim_w = rw;
 } else {
 has_last = false;
-}
-}
-}
-if include_word {
-let wd_n: u64 = out.scratch_word.len() as u64;
-for i in 0..wd_n {
-let r: PositionedRun = out.scratch_word[i as usize];
-let rs: u64 = r.byte_start as u64;
-let re: u64 = rs + r.byte_len as u64;
-if !r.is_atom && has_last && sim_item == r.item_ix && sim_style == r.style_ix && sim_end == rs {
-let nw: i64 = measure_slice(measurer, &doc.text, sim_start, re, doc.styles[sim_style as u64 as usize]);
-total = sat_sub(total, sim_w).saturating_add(nw);
-sim_end = re;
-sim_w = nw;
-} else {
-total = total.saturating_add(clamp_nonneg(r.width));
-if !r.is_atom {
-has_last = true;
-sim_item = r.item_ix;
-sim_style = r.style_ix;
-sim_start = rs;
-sim_end = re;
-sim_w = clamp_nonneg(r.width);
-} else {
-has_last = false;
-}
 }
 }
 }
@@ -1012,17 +980,17 @@ b_raw
 };
 match atom.align {
 AtomAlign::Baseline => {
-base_asc = max_i64(base_asc, b);
-base_desc = max_i64(base_desc, sat_sub(h, b));
+base_asc = base_asc.max(b);
+base_desc = base_desc.max(h.saturating_sub(b));
 },
 AtomAlign::Center => {
-max_box_h = max_i64(max_box_h, h);
+max_box_h = max_box_h.max(h);
 },
 AtomAlign::Top => {
-max_box_h = max_i64(max_box_h, h);
+max_box_h = max_box_h.max(h);
 },
 AtomAlign::Bottom => {
-max_box_h = max_i64(max_box_h, h);
+max_box_h = max_box_h.max(h);
 },
 }
 },
@@ -1031,25 +999,25 @@ RichItem::Text(..) => {},
 } else {
 let style: TextStyle = doc.styles[r.style_ix as u64 as usize];
 let (ea, ed) = effective_text_metrics(style, measurer.metrics(style));
-base_asc = max_i64(base_asc, ea);
-base_desc = max_i64(base_desc, ed);
+base_asc = base_asc.max(ea);
+base_desc = base_desc.max(ed);
 }
 }
 }
 let base_h: i64 = base_asc.saturating_add(base_desc);
 let surplus: i64 = if max_box_h > base_h {
-sat_sub(max_box_h, base_h)
+max_box_h.saturating_sub(base_h)
 } else {
 0
 };
 let pad_top: i64 = surplus / 2;
-let pad_bot: i64 = sat_sub(surplus, pad_top);
+let pad_bot: i64 = surplus.saturating_sub(pad_top);
 let line_asc: i64 = base_asc.saturating_add(pad_top);
 let line_desc: i64 = base_desc.saturating_add(pad_bot);
 let line_h: i64 = line_asc.saturating_add(line_desc);
 let baseline_y: i64 = line_y.saturating_add(line_asc);
 let slack: i64 = if limit > line_w {
-sat_sub(limit, line_w)
+limit.saturating_sub(line_w)
 } else {
 0
 };
@@ -1072,10 +1040,10 @@ h
 b_raw
 };
 match atom.align {
-AtomAlign::Baseline => sat_sub(baseline_y, b),
-AtomAlign::Center => line_y.saturating_add(sat_sub(line_h, h) / 2),
+AtomAlign::Baseline => baseline_y.saturating_sub(b),
+AtomAlign::Center => line_y.saturating_add(line_h.saturating_sub(h) / 2),
 AtomAlign::Top => line_y,
-AtomAlign::Bottom => line_y.saturating_add(sat_sub(line_h, h)),
+AtomAlign::Bottom => line_y.saturating_add(line_h.saturating_sub(h)),
 }
 },
 RichItem::Text(..) => baseline_y,
@@ -1083,7 +1051,7 @@ RichItem::Text(..) => baseline_y,
 } else {
 let style: TextStyle = doc.styles[r.style_ix as u64 as usize];
 let (ea, _) = effective_text_metrics(style, measurer.metrics(style));
-sat_sub(baseline_y, ea)
+baseline_y.saturating_sub(ea)
 };
 let updated = PositionedRun { x: cx, y: ry, line: line_ix, ..r };
 out.runs[i as usize] = updated;
@@ -1092,10 +1060,68 @@ cx = cx.saturating_add(clamp_nonneg(r.width));
 RichLine { y: line_y, baseline_y, ascent: line_asc, descent: line_desc, height: line_h, width: line_w, run_start: run_start as u32, run_len: (run_end - run_start) as u32, fade_width, truncated, rtl: false }
 }
 
+/// Appends runs from `out.runs[run_start..run_end]` fitting within `budget` into
+/// `out.scratch_trunc`, walking forward for `.Prefix` or backward (reversed) for `.Suffix` and
+/// splitting the first overflowing text run via `fit_text_edge`. Returns `(used, stop_ix,
+/// stop_byte)`, where `stop_byte` is `.Some(cut)` when a text run at `stop_ix` was split (or
+/// tested and yielded no bytes) and `.None` otherwise.
+pub(crate) fn collect_trunc_edge<M: RichMeasurer>(doc: &RichDoc, measurer: &M, out: &mut RichLayout, run_start: u64, run_end: u64, budget: i64, side: FitSide) -> (i64, u64, Option<u64>) {
+let mut used: i64 = 0;
+let mut stop_ix: u64 = if matches!(side, FitSide::Prefix) {
+run_start
+} else {
+run_end
+};
+let count: u64 = run_end - run_start;
+for step in 0..count {
+let i: u64 = if matches!(side, FitSide::Prefix) {
+run_start + step
+} else {
+run_end - 1 - step
+};
+let r: PositionedRun = out.runs[i as usize];
+let rw: i64 = clamp_nonneg(r.width);
+if used.saturating_add(rw) <= budget {
+out.scratch_trunc.push(r);
+used = used.saturating_add(rw);
+stop_ix = if matches!(side, FitSide::Prefix) {
+i + 1
+} else {
+i
+};
+} else if !r.is_atom && !r.is_ellipsis {
+let rs: u64 = r.byte_start as u64;
+let re: u64 = rs + r.byte_len as u64;
+let st_r = doc.styles[r.style_ix as u64 as usize];
+let (cut, nw) = fit_text_edge(measurer, &doc.text, rs, re, st_r, budget.saturating_sub(used), side);
+let span: Option<(u64, u64)> = match side {
+FitSide::Prefix => if cut > rs {
+Some((rs, cut - rs))
+} else {
+None
+},
+FitSide::Suffix => if cut < re {
+Some((cut, re - cut))
+} else {
+None
+},
+};
+if let Some((bs, bl)) = span {
+out.scratch_trunc.push(PositionedRun { byte_start: bs as u32, byte_len: bl as u32, width: nw, ..r });
+used = used.saturating_add(nw);
+}
+return (used, i, Some(cut));
+} else {
+break;
+}
+}
+(used, stop_ix, None)
+}
+
 /// Truncates the tail line's runs `out.runs[run_start..]` to fit `limit` under `overflow`.
-/// When `force_ellipsis` is true, always inserts an ellipsis (unless `overflow == .Clip` or
-/// `el_w > limit`, in which case it leaves the line empty and marks it truncated).
-/// Returns `true` when truncation was applied.
+/// When `force_ellipsis` is true, inserts an ellipsis for `.Ellipsis*` modes (leaving the line
+/// empty if `el_w > limit`); `.Clip` and `.FadeEnd` never insert an ellipsis and keep the runs
+/// unchanged when `line_w <= limit`. Returns `true` when truncation was applied.
 pub(crate) fn truncate_tail_runs<M: RichMeasurer>(doc: &RichDoc, measurer: &M, out: &mut RichLayout, line_ix: u32, run_start: u64, line_w: i64, limit: i64, base_style: TextStyle, force_ellipsis: bool) -> bool {
 if !force_ellipsis && line_w <= limit {
 return false;
@@ -1110,80 +1136,28 @@ clamp_nonneg(measurer.measure_text(RICH_ELLIPSIS, base_style))
 };
 let ellipsis = PositionedRun { width: el_w, line: line_ix, style_ix: 0, is_ellipsis: true, x: 0, y: 0, item_ix: 0, byte_start: 0, byte_len: 0, atom_id: 0, is_atom: false };
 match base_style.overflow {
-TextOverflow::Clip | TextOverflow::FadeEnd(..) => {
-if line_w <= limit {
+TextOverflow::Clip | TextOverflow::FadeEnd(..) | TextOverflow::EllipsisEnd => {
+let add_ellipsis = matches!(base_style.overflow, TextOverflow::EllipsisEnd);
+if !add_ellipsis && line_w <= limit {
 // Content overflowed vertically on `max_lines`; keep the line runs unchanged.
 return true;
 }
-let mut used: i64 = 0;
-for i in run_start..run_end {
-let r: PositionedRun = out.runs[i as usize];
-let rw: i64 = clamp_nonneg(r.width);
-if used.saturating_add(rw) <= limit {
-out.scratch_trunc.push(r);
-used = used.saturating_add(rw);
-} else if !r.is_atom && !r.is_ellipsis {
-let rs: u64 = r.byte_start as u64;
-let re: u64 = rs + r.byte_len as u64;
-let (ne, nw) = fit_prefix_of_text(measurer, &doc.text, rs, re, doc.styles[r.style_ix as u64 as usize], sat_sub(limit, used));
-if ne > rs {
-out.scratch_trunc.push(PositionedRun { byte_len: (ne - rs) as u32, width: nw, ..r });
-}
-break;
+if !add_ellipsis || el_w <= limit {
+let avail: i64 = if add_ellipsis {
+limit.saturating_sub(el_w)
 } else {
-break;
-}
-}
-},
-TextOverflow::EllipsisEnd => {
-if el_w <= limit {
-let avail: i64 = sat_sub(limit, el_w);
-let mut used: i64 = 0;
-for i in run_start..run_end {
-let r: PositionedRun = out.runs[i as usize];
-let rw: i64 = clamp_nonneg(r.width);
-if used.saturating_add(rw) <= avail {
-out.scratch_trunc.push(r);
-used = used.saturating_add(rw);
-} else if !r.is_atom && !r.is_ellipsis {
-let rs: u64 = r.byte_start as u64;
-let re: u64 = rs + r.byte_len as u64;
-let (ne, nw) = fit_prefix_of_text(measurer, &doc.text, rs, re, doc.styles[r.style_ix as u64 as usize], sat_sub(avail, used));
-if ne > rs {
-out.scratch_trunc.push(PositionedRun { byte_len: (ne - rs) as u32, width: nw, ..r });
-}
-break;
-} else {
-break;
-}
-}
+limit
+};
+let _ = collect_trunc_edge(doc, measurer, out, run_start, run_end, avail, FitSide::Prefix);
+if add_ellipsis {
 out.scratch_trunc.push(ellipsis);
+}
 }
 },
 TextOverflow::EllipsisStart => {
 if el_w <= limit {
-let avail: i64 = sat_sub(limit, el_w);
-let mut used: i64 = 0;
-let count: u64 = run_end - run_start;
-for step in 0..count {
-let i: u64 = run_end - 1 - step;
-let r: PositionedRun = out.runs[i as usize];
-let rw: i64 = clamp_nonneg(r.width);
-if used.saturating_add(rw) <= avail {
-out.scratch_trunc.push(r);
-used = used.saturating_add(rw);
-} else if !r.is_atom && !r.is_ellipsis {
-let rs: u64 = r.byte_start as u64;
-let re: u64 = rs + r.byte_len as u64;
-let (ns, nw) = fit_suffix_of_text(measurer, &doc.text, rs, re, doc.styles[r.style_ix as u64 as usize], sat_sub(avail, used));
-if ns < re {
-out.scratch_trunc.push(PositionedRun { byte_start: ns as u32, byte_len: (re - ns) as u32, width: nw, ..r });
-}
-break;
-} else {
-break;
-}
-}
+let avail: i64 = limit.saturating_sub(el_w);
+let _ = collect_trunc_edge(doc, measurer, out, run_start, run_end, avail, FitSide::Suffix);
 out.scratch_trunc.push(ellipsis);
 let tn: u64 = out.scratch_trunc.len() as u64;
 reverse_range(&mut out.scratch_trunc, 0, tn);
@@ -1191,7 +1165,7 @@ reverse_range(&mut out.scratch_trunc, 0, tn);
 },
 TextOverflow::EllipsisMiddle => {
 if el_w <= limit {
-let avail: i64 = sat_sub(limit, el_w);
+let avail: i64 = limit.saturating_sub(el_w);
 if line_w <= avail {
 // Vertical max_lines overflow on a line that already fits alongside the ellipsis.
 for i in run_start..run_end {
@@ -1200,48 +1174,17 @@ out.scratch_trunc.push(out.runs[i as usize]);
 out.scratch_trunc.push(ellipsis);
 } else {
 let tail_budget: i64 = avail / 2;
-let mut used_t: i64 = 0;
-let mut tail_stop_ix: u64 = run_end;
-let mut tail_stop_byte: u64 = 0;
-let mut has_tail_byte_limit: bool = false;
-let count: u64 = run_end - run_start;
 // Collect tail right-to-left so any unused tail slack goes to the head.
-for step in 0..count {
-let i: u64 = run_end - 1 - step;
-let r: PositionedRun = out.runs[i as usize];
-let rw: i64 = clamp_nonneg(r.width);
-if used_t.saturating_add(rw) <= tail_budget {
-out.scratch_trunc.push(r);
-used_t = used_t.saturating_add(rw);
-tail_stop_ix = i;
-has_tail_byte_limit = false;
-} else if !r.is_atom && !r.is_ellipsis {
-let rs: u64 = r.byte_start as u64;
-let re: u64 = rs + r.byte_len as u64;
-let (ns, nw) = fit_suffix_of_text(measurer, &doc.text, rs, re, doc.styles[r.style_ix as u64 as usize], sat_sub(tail_budget, used_t));
-tail_stop_ix = i;
-tail_stop_byte = ns;
-has_tail_byte_limit = true;
-if ns < re {
-out.scratch_trunc.push(PositionedRun { byte_start: ns as u32, byte_len: (re - ns) as u32, width: nw, ..r });
-used_t = used_t.saturating_add(nw);
-}
-break;
-} else {
-tail_stop_ix = i + 1;
-has_tail_byte_limit = false;
-break;
-}
-}
+let (used_t, tail_stop_ix, tail_stop_byte) = collect_trunc_edge(doc, measurer, out, run_start, run_end, tail_budget, FitSide::Suffix);
 out.scratch_trunc.push(ellipsis);
 let head_start: u64 = out.scratch_trunc.len() as u64;
-let head_budget: i64 = sat_sub(avail, used_t);
+let head_budget: i64 = avail.saturating_sub(used_t);
 let mut used_h: i64 = 0;
 for i in run_start..run_end {
 if i > tail_stop_ix {
 break;
 }
-if i == tail_stop_ix && !has_tail_byte_limit {
+if i == tail_stop_ix && matches!(tail_stop_byte, None) {
 break;
 }
 let r: PositionedRun = out.runs[i as usize];
@@ -1249,8 +1192,8 @@ let rw: i64 = clamp_nonneg(r.width);
 if !r.is_atom && !r.is_ellipsis {
 let rs: u64 = r.byte_start as u64;
 let raw_end: u64 = rs + r.byte_len as u64;
-let max_byte: u64 = if i == tail_stop_ix && has_tail_byte_limit && tail_stop_byte < raw_end {
-tail_stop_byte
+let max_byte: u64 = if i == tail_stop_ix && let Some(sb) = tail_stop_byte && sb < raw_end {
+sb
 } else {
 raw_end
 };
@@ -1267,7 +1210,7 @@ if used_h.saturating_add(seg_w) <= head_budget {
 out.scratch_trunc.push(PositionedRun { byte_len: (max_byte - rs) as u32, width: seg_w, ..r });
 used_h = used_h.saturating_add(seg_w);
 } else {
-let (ne, nw) = fit_prefix_of_text(measurer, &doc.text, rs, max_byte, style, sat_sub(head_budget, used_h));
+let (ne, nw) = fit_text_edge(measurer, &doc.text, rs, max_byte, style, head_budget.saturating_sub(used_h), FitSide::Prefix);
 if ne > rs {
 out.scratch_trunc.push(PositionedRun { byte_len: (ne - rs) as u32, width: nw, ..r });
 }
@@ -1313,7 +1256,7 @@ out.scratch_hard_break.push(matches!(brk, BreakKind::Hard));
 if trunc {
 out.truncated = true;
 }
-out.total_width = max_i64(out.total_width, line.width);
+out.total_width = out.total_width.max(line.width);
 out.total_height = out.total_height.saturating_add(line.height);
 st.line_y = st.line_y.saturating_add(line.height);
 st.line_run_start = run_end;
@@ -1344,7 +1287,7 @@ return;
 if !st.line_has_content && reached_line_cap(out, st) {
 return;
 }
-let rem: i64 = sat_sub(st.limit, st.cur_w);
+let rem: i64 = st.limit.saturating_sub(st.cur_w);
 // Account for coalescing with an immediately preceding run from the same span.
 let run_n: u64 = out.runs.len() as u64;
 let (fit_end, fit_w): (u64, i64) = if run_n > st.line_run_start {
@@ -1353,17 +1296,17 @@ let last_end: u64 = last.byte_start as u64 + last.byte_len as u64;
 if !last.is_atom && !last.is_ellipsis && last.item_ix == item_ix && last.style_ix == style_ix && last_end == pos {
 let ls: u64 = last.byte_start as u64;
 let join_budget: i64 = last.width.saturating_add(rem);
-let (je, jw) = fit_prefix_of_text(measurer, &doc.text, ls, end, style, join_budget);
+let (je, jw) = fit_text_edge(measurer, &doc.text, ls, end, style, join_budget, FitSide::Prefix);
 if je > pos {
-(je, sat_sub(jw, last.width))
+(je, jw.saturating_sub(last.width))
 } else {
 (pos, 0)
 }
 } else {
-fit_prefix_of_text(measurer, &doc.text, pos, end, style, rem)
+fit_text_edge(measurer, &doc.text, pos, end, style, rem, FitSide::Prefix)
 }
 } else {
-fit_prefix_of_text(measurer, &doc.text, pos, end, style, rem)
+fit_text_edge(measurer, &doc.text, pos, end, style, rem, FitSide::Prefix)
 };
 if fit_end > pos {
 append_text_run(doc, measurer, out, st, item_ix, pos, fit_end, style_ix, fit_w);
@@ -1466,7 +1409,7 @@ let mut tw: i64 = 0;
 let mut th: i64 = 0;
 for i in 0..ln {
 let l: RichLine = out.lines[i as usize];
-tw = max_i64(tw, l.width);
+tw = tw.max(l.width);
 th = th.saturating_add(l.height);
 }
 out.total_width = tw;
@@ -1635,7 +1578,7 @@ for ri in new_start..new_end {
 line_w = line_w.saturating_add(clamp_nonneg(out.scratch_bidi[ri as usize].width));
 }
 let slack: i64 = if limit > line_w {
-sat_sub(limit, line_w)
+limit.saturating_sub(line_w)
 } else {
 0
 };
@@ -1650,7 +1593,7 @@ out.scratch_bidi[ri as usize] = PositionedRun { x: cx, ..rr };
 cx = cx.saturating_add(clamp_nonneg(rr.width));
 }
 out.lines[li as usize] = RichLine { width: line_w, run_start: new_start as u32, run_len: len as u32, rtl: true, ..line };
-total_w = max_i64(total_w, line_w);
+total_w = total_w.max(line_w);
 }
 let tmp = std::mem::replace(&mut out.scratch_bidi, Vec::new());
 out.scratch_bidi = std::mem::replace(&mut out.runs, tmp);
@@ -1676,53 +1619,8 @@ return Ok(());
 let base_style: TextStyle = doc.styles[0];
 let mut st = LayoutState { limit: clamp_nonneg(max_width), cur_w: 0, line_y: 0, line_run_start: 0, max_lines: base_style.max_lines as u64, base_style, empty_style_ix: 0, line_has_content: false, pending_empty_line: false, had_more_lines: false };
 match base_style.wrap {
-TextWrap::NoWrap => {
-for i in 0..item_n {
-if st.had_more_lines {
-break;
-}
-match doc.items[i as usize] {
-RichItem::Atom(atom) => {
-if !st.line_has_content && reached_line_cap(out, &mut st) {
-break;
-}
-append_atom_run(out, &mut st, i as u32, atom);
-},
-RichItem::Text(span) => {
-let style: TextStyle = doc.styles[span.style_ix as u64 as usize];
-let mut pos: u64 = span.start as u64;
-let end: u64 = pos + span.len as u64;
-while pos < end {
-let (seg_end, next_pos, found) = next_line_break(&doc.text, pos, end);
-if seg_end > pos {
-if !st.line_has_content && reached_line_cap(out, &mut st) {
-break;
-}
-let w: i64 = measure_slice(measurer, &doc.text, pos, seg_end, style);
-append_text_run(doc, measurer, out, &mut st, i as u32, pos, seg_end, span.style_ix, w);
-}
-if found {
-st.empty_style_ix = span.style_ix;
-if !st.line_has_content && reached_line_cap(out, &mut st) {
-break;
-}
-finish_line(doc, measurer, out, &mut st, true, BreakKind::Hard);
-st.pending_empty_line = true;
-st.empty_style_ix = span.style_ix;
-if reached_line_cap(out, &mut st) {
-break;
-}
-}
-pos = next_pos;
-}
-},
-}
-}
-if !st.had_more_lines && (st.line_has_content || st.pending_empty_line) {
-finish_line(doc, measurer, out, &mut st, true, BreakKind::Hard);
-}
-},
-TextWrap::Anywhere => {
+TextWrap::NoWrap | TextWrap::Anywhere => {
+let wrap = matches!(base_style.wrap, TextWrap::Anywhere);
 for i in 0..item_n {
 if st.had_more_lines {
 break;
@@ -1730,7 +1628,8 @@ break;
 match doc.items[i as usize] {
 RichItem::Atom(atom) => {
 let w: i64 = clamp_nonneg(atom.width);
-if st.line_has_content && st.cur_w.saturating_add(w) > st.limit {
+let over = st.cur_w.saturating_add(w) > st.limit;
+if wrap && st.line_has_content && over {
 finish_line(doc, measurer, out, &mut st, false, BreakKind::Soft);
 }
 if !st.line_has_content && reached_line_cap(out, &mut st) {
@@ -1744,9 +1643,18 @@ let end: u64 = pos + span.len as u64;
 while pos < end {
 let (seg_end, next_pos, found) = next_line_break(&doc.text, pos, end);
 if seg_end > pos {
+if wrap {
 place_text_anywhere(doc, measurer, out, &mut st, i as u32, pos, seg_end, span.style_ix);
 if st.had_more_lines {
 break;
+}
+} else {
+if !st.line_has_content && reached_line_cap(out, &mut st) {
+break;
+}
+let style: TextStyle = doc.styles[span.style_ix as u64 as usize];
+let w = measure_slice(measurer, &doc.text, pos, seg_end, style);
+append_text_run(doc, measurer, out, &mut st, i as u32, pos, seg_end, span.style_ix, w);
 }
 }
 if found {
@@ -1754,7 +1662,7 @@ st.empty_style_ix = span.style_ix;
 if !st.line_has_content && reached_line_cap(out, &mut st) {
 break;
 }
-finish_line(doc, measurer, out, &mut st, false, BreakKind::Hard);
+finish_line(doc, measurer, out, &mut st, !wrap, BreakKind::Hard);
 st.pending_empty_line = true;
 st.empty_style_ix = span.style_ix;
 if reached_line_cap(out, &mut st) {
@@ -1767,7 +1675,7 @@ pos = next_pos;
 }
 }
 if !st.had_more_lines && (st.line_has_content || st.pending_empty_line) {
-finish_line(doc, measurer, out, &mut st, false, BreakKind::Hard);
+finish_line(doc, measurer, out, &mut st, !wrap, BreakKind::Hard);
 }
 },
 TextWrap::Words => {

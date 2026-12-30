@@ -42,17 +42,17 @@ path_lossy(&b)
 }
 
 pub fn t_msp(root: &[u8], prefix_mode: RootPrefix) -> Str {
-let b: Bytes = make_shown_prefix_bytes(root, prefix_mode);
+let b: Bytes = make_shown_prefix_bytes(root, prefix_mode, rt::path::host_flavor());
 path_lossy(&b)
 }
 
 pub fn t_msp_in(root: &[u8], prefix_mode: RootPrefix, flavor: PathFlavor) -> Str {
-let b: Bytes = make_shown_prefix_bytes_in(root, prefix_mode, flavor);
+let b: Bytes = make_shown_prefix_bytes(root, prefix_mode, flavor);
 path_lossy(&b)
 }
 
 pub fn t_fsl_in(shown_prefix: &[u8], parent_rel: &[u8], leaf: &[u8], need_path: bool, flavor: PathFlavor) -> Str {
-let b: Bytes = format_shown_leaf_bytes_in(shown_prefix, parent_rel, leaf, need_path, flavor);
+let b: Bytes = format_shown_leaf(shown_prefix, parent_rel, leaf, need_path, flavor);
 path_lossy(&b)
 }
 

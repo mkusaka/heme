@@ -5,11 +5,15 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_fast_lit::*;
 #[allow(unused_imports)]
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -54,17 +58,16 @@ use crate::tests_v018_regex_fix::*;
 use crate::tests_word_boundary::*;
 
 pub(crate) fn co_is_refused_why(pat: &str, u: &Unicode, want: &str) -> bool {
-match 'try_1: {
-let _ = match parse_runtime_with_unicode(pat, u) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { why, .. }) => why == *want, }
+matches!(parse_runtime_with_unicode(pat, u), Err(Refused { why, .. }) if why == *want)
 }
 
 pub(crate) fn co_parse_refused_why(pat: &str, u: &Unicode, want: &str) -> bool {
-match 'try_2: {
-let _ = match parse(pat, u) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { why, .. }) => why == *want, }
+matches!(parse(pat, u), Err(Refused { why, .. }) if why == *want)
+}
+
+pub(crate) fn assert_custom_word_refused(p: &Parsed) {
+let Err(Refused { why, .. }) = Matcher::from_parsed(p, CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) else { panic!("pattern assertion failed") };
+assert_eq!(&*why, "whole-word compilation of custom Unicode tables requires Matcher.compile_with_unicode");
 }
 
 #[test]
@@ -79,11 +82,7 @@ let m_posix: Matcher = Matcher::compile("^[[:alpha:]]+$", CompileOptions { unico
 assert!(m_posix.matches("abc"));
 assert!(!m_posix.matches("é"));
 // Default budget is ConstBounded: exponential DFA blowup is refused.
-let refused: bool = match 'try_3: {
-let _ = match Matcher::compile("(a|b)*a(a|b){20}", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, };
-assert!(refused);
+assert!(matches!(Matcher::compile("(a|b)*a(a|b){20}", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }), Err(Refused { .. })));
 // CompileOptions is Copy and can be reused across calls without cloning.
 let opts = CompileOptions { ucp: true, unicode: true, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default };
 let m1: Matcher = Matcher::compile("^[[:alpha:]]+$", opts)?;
@@ -193,12 +192,7 @@ let p_ascii_mode: Parsed = parse("(?-u)caf", &ascii())?;
 let m_ascii_mode: Matcher = Matcher::from_parsed(&p_ascii_mode, CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(matches!(find(&m_ascii_mode, "café"), Some(Span { lo: 0, hi: 3 })));
 // word: true on non-builtin Parsed in Unicode mode refuses cleanly (caller must pass tables).
-let p_custom: Parsed = parse("caf", &wide())?;
-let custom_refused: bool = match 'try_4: {
-let _ = match Matcher::from_parsed(&p_custom, CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_4 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { why, .. }) => why == "whole-word compilation of custom Unicode tables requires Matcher.compile_with_unicode", };
-assert!(custom_refused);
+assert_custom_word_refused(&parse("caf", &wide())?);
 Ok(())
 });
 }
@@ -254,12 +248,7 @@ let p_u: Parsed = parse_runtime_with_unicode("(?-u)(?u)\\w+", &wide())?;
 let m_u: Matcher = Matcher::from_parsed(&p_u, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 assert!(m_u.matches("é"));
 // `word: true` still refuses a custom-Unicode runtime tree.
-let p_custom_w: Parsed = parse_runtime_with_unicode("caf", &wide())?;
-let custom_word_refused: bool = match 'try_5: {
-let _ = match Matcher::from_parsed(&p_custom_w, CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { why, .. }) => why == "whole-word compilation of custom Unicode tables requires Matcher.compile_with_unicode", };
-assert!(custom_word_refused);
+assert_custom_word_refused(&parse_runtime_with_unicode("caf", &wide())?);
 Ok(())
 });
 }
@@ -270,25 +259,99 @@ rt::testing::check(|| {
 let pat: Str = Str::lit("a.{0,25}b.{0,25}c");
 let mut want: Str = Str::lit("the pattern asks for more compile work than the ConstBounded budget allows");
 want.push_str("; pass CompileOptions { budget: .Runtime } for PikeVM fallback");
-let def_ok: bool = match 'try_6: {
-let _ = match Matcher::compile(&pat, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { from, to, why }) => from == 0 && to == 17 && why == want, };
-assert!(def_ok);
-let const_ok: bool = match 'try_7: {
-let _ = match Matcher::compile(&pat, CompileOptions { budget: BudgetMode::ConstBounded, unicode: true, ucp: false, word: false, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { from, to, why }) => from == 0 && to == 17 && why == want, };
-assert!(const_ok);
+let want_refused = Refused { from: 0, to: 17, why: want };
+let Err(def_got) = Matcher::compile(&pat, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) else { panic!("pattern assertion failed") };
+assert!(def_got == want_refused);
+let Err(const_got) = Matcher::compile(&pat, CompileOptions { budget: BudgetMode::ConstBounded, unicode: true, ucp: false, word: false, longest: false, dialect: Dialect::Default }) else { panic!("pattern assertion failed") };
+assert!(const_got == want_refused);
 let parsed: Parsed = parse_runtime(&pat)?;
-let parsed_ok: bool = match 'try_8: {
-let _ = match Matcher::from_parsed(&parsed, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) { Ok(v) => v, Err(e) => break 'try_8 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { from, to, why }) => from == 0 && to == 17 && why == want, };
-assert!(parsed_ok);
+let Err(parsed_got) = Matcher::from_parsed(&parsed, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default }) else { panic!("pattern assertion failed") };
+assert!(parsed_got == want_refused);
 let m_rt: Matcher = Matcher::compile(&pat, CompileOptions { budget: BudgetMode::Runtime, unicode: true, ucp: false, word: false, longest: false, dialect: Dialect::Default })?;
 assert!(m_rt.uses_pike());
 assert!(m_rt.matches("axbyc"));
+Ok(())
+});
+}
+
+#[test]
+fn leading_inline_flags_control_whole_pattern_byte_mode_and_word_unicode() {
+rt::testing::check(|| {
+let default_cases: [(Str, bool); 19] = [(Str::lit("a(?-u)"), true), (Str::lit("(?-u)a(?u)"), false), (Str::lit("(?-u)(?u)a"), true), (Str::lit("(?u)(?-u)a"), false), (Str::lit("(?i)(?-u)a"), false), (Str::lit("(?R)(?-u)a"), false), (Str::lit("(?-u:a)"), true), (Str::lit("(?-u:)"), true), (Str::lit("(?-u:)(?-u)a"), true), (Str::lit("(?-u)(?u:a)"), false), (Str::lit("(?x) # comment\n (?-u)a"), false), (Str::lit("(?x)\u{00a0}(?-u)a"), false), (Str::lit("(?x)(?-x) (?-u)a"), true), (Str::lit("(?-u)a|b"), false), (Str::lit("a|(?-u)b"), true), (Str::lit("|(?-u)"), true), (Str::lit("()"), true), (Str::new(), true), (Str::lit("(?-u)"), false)];
+for (pat, want_u) in default_cases.iter() {
+let parsed: Parsed = parse_runtime(pat)?;
+assert!(parsed.byte_mode == !*want_u);
+assert!(parsed.word_unicode == *want_u);
+}
+let byte_cases: [(Str, bool); 9] = [(Str::lit("a(?u)"), false), (Str::lit("(?u)a(?-u)"), true), (Str::lit("(?-u)(?u)a"), true), (Str::lit("(?u:a)"), false), (Str::lit("(?i)(?u)a"), true), (Str::lit("(?x) # comment\n (?u)a"), true), (Str::lit("a|(?u)b"), false), (Str::lit("(?u)"), true), (Str::new(), false)];
+for (pat, want_u) in byte_cases.iter() {
+let parsed: Parsed = parse_runtime_bytes(pat)?;
+assert!(parsed.byte_mode == !*want_u);
+assert!(parsed.word_unicode == *want_u);
+}
+let m_trail: Matcher = Matcher::compile("caf(?-u)", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(!m_trail.prog.byte_mode);
+assert!(matches!(find(&m_trail, "caf\u{00e9}"), None));
+assert!(matches!(find(&m_trail, "caf\u{00df}"), None));
+assert!(matches!(find(&m_trail, "caf!"), Some(Span { lo: 0, hi: 3 })));
+let m_lead: Matcher = Matcher::compile("(?-u)caf(?u)", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(m_lead.prog.byte_mode);
+assert!(matches!(find(&m_lead, "caf\u{00e9}"), Some(Span { lo: 0, hi: 3 })));
+assert!(matches!(find(&m_lead, "caf\u{00df}"), Some(Span { lo: 0, hi: 3 })));
+let m_alt_trail: Matcher = Matcher::compile("foo|(?-u)caf", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(matches!(find(&m_alt_trail, "caf\u{00e9}"), None));
+let m_alt_lead: Matcher = Matcher::compile("(?-u)foo|caf", CompileOptions { word: true, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(matches!(find(&m_alt_lead, "caf\u{00e9}"), Some(Span { lo: 0, hi: 3 })));
+let m_b_trail: Matcher = Matcher::compile("caf(?u)", CompileOptions { unicode: false, word: true, budget: BudgetMode::Runtime, ucp: false, longest: false, dialect: Dialect::Default })?;
+assert!(matches!(find(&m_b_trail, "caf\u{00e9}"), Some(Span { lo: 0, hi: 3 })));
+let m_b_lead: Matcher = Matcher::compile("(?u)caf(?-u)", CompileOptions { unicode: false, word: true, budget: BudgetMode::Runtime, ucp: false, longest: false, dialect: Dialect::Default })?;
+assert!(matches!(find(&m_b_lead, "caf\u{00e9}"), None));
+assert_custom_word_refused(&parse("caf(?-u)", &wide())?);
+let m_bre: Matcher = Matcher::compile("(?-u)caf", CompileOptions { word: true, dialect: Dialect::PosixBre, unicode: true, ucp: false, budget: BudgetMode::ConstBounded, longest: false })?;
+assert!(!m_bre.prog.byte_mode);
+assert!(matches!(find(&m_bre, "(?-u)caf\u{00e9}"), None));
+assert!(matches!(find(&m_bre, "(?-u)caf!"), Some(Span { lo: 0, hi: 8 })));
+let m_bre_b: Matcher = Matcher::compile("(?u)caf", CompileOptions { unicode: false, budget: BudgetMode::Runtime, dialect: Dialect::PosixBre, ucp: false, word: false, longest: false })?;
+assert!(m_bre_b.prog.byte_mode);
+let m_ere_b: Matcher = Matcher::compile("caf", CompileOptions { unicode: false, budget: BudgetMode::Runtime, dialect: Dialect::PosixEre, ucp: false, word: false, longest: false })?;
+assert!(m_ere_b.prog.byte_mode);
+Ok(())
+});
+}
+
+pub(crate) fn parse_unicode_slice(raw: &str, lo: u64, hi: u64) -> Result<Parsed, Refused> {
+let sub = &raw[lo as usize..hi as usize];
+parse_unicode(sub)
+}
+
+pub(crate) fn analyze_alts_slice(raw: &str, lo: u64, hi: u64) -> Result<Vec<Str>, Refused> {
+let sub = &raw[lo as usize..hi as usize];
+Ok(analyze_runtime(sub)?.literal_alts)
+}
+
+#[test]
+fn parse_unicode_and_analyze_runtime_accept_borrowed_str_slices() {
+rt::testing::check(|| {
+let parsed: Parsed = {
+let owned: Str = rt::str_concat("xx", "(?-u)caf(?u)yy");
+let sub = &owned[2..14];
+parse_unicode(sub)?
+};
+assert!(parsed.byte_mode);
+assert!(!parsed.word_unicode);
+let via_param: Parsed = {
+let owned: Str = rt::str_concat("xx", "caf(?-u)yy");
+parse_unicode_slice(&owned, 2, 10)?
+};
+assert!(!via_param.byte_mode);
+assert!(via_param.word_unicode);
+let alts: Vec<Str> = {
+let owned: Str = rt::str_concat("((", "foo|bar))");
+analyze_alts_slice(&owned, 2, 9)?
+};
+assert_eq!(alts.len() as u64, 2);
+assert_eq!(&*alts[0], "foo");
+assert_eq!(&*alts[1], "bar");
 Ok(())
 });
 }

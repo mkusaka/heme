@@ -42,6 +42,7 @@ The code is translated file by file with `blood2rs`: every function, type and co
 
 | Where | Edit | Reason |
 |---|---|---|
+| `main.rs`: parallel bucket ordering | Push `run.as_slice()` | The list holds borrowed slices, not references to vectors |
 | `fuzzy.rs`: the two rows of the alignment for wide windows | One `if` gives both rows, instead of one `if` for each | Rust has to see in one step that they are two buffers |
 | `fuzzy.rs`: `score_unicode_from` | Each round of the alignment picks its two rows once, cut to `wlim`, instead of for every column | Blood drops the bounds checks of these loops for `wlim`. Without the edit Rust keeps more of them, and a search for text that is not ASCII takes 1.13 times the instructions of Blood instead of 1.06 |
 
@@ -51,12 +52,18 @@ The code is translated file by file with `blood2rs`: every function, type and co
 |---|---|---|---|
 | `apps/bfzf/bfzf_tests.blood` | 42 | `tests/bfzf.rs` | 42 |
 | `apps/bfzf/cli_path_fidelity_tests.blood` | 3 | `tests/cli_path_fidelity.rs` | 3 |
-| `pkg/fuzzy/fuzzy_tests.blood` | 20 | `tests/fuzzy.rs` | 20 |
-| Total | 65 | | 65 |
+| `apps/bfzf/parallel_tests.blood` | 5 | `tests/parallel.rs` | 5 |
+| `pkg/fuzzy/fuzzy_anchor_tests.blood` | 9 | `tests/fuzzy_anchor.rs` | 9 |
+| `pkg/fuzzy/fuzzy_match_tests.blood` | 15 | `tests/fuzzy_match.rs` | 15 |
+| `pkg/fuzzy/fuzzy_query_tests.blood` | 6 | `tests/fuzzy_query.rs` | 6 |
+| `pkg/fuzzy/fuzzy_rank_tests.blood` | 9 | `tests/fuzzy_rank.rs` | 9 |
+| `pkg/fuzzy/fuzzy_score_tests.blood` | 12 | `tests/fuzzy_score.rs` | 12 |
+| `pkg/fuzzy/fuzzy_tests.blood` | 7 | `tests/fuzzy.rs` | 7 |
+| Total | 108 | | 108 |
 
 `tests/process.rs` starts the program itself and is not from Blood.
 
-## Verification
+## Earlier verification (Blood v0.0.25)
 
 Checked on Linux x86-64, Linux ARM64 and macOS ARM64:
 

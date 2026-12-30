@@ -344,7 +344,7 @@ StartTime { secs: boot_unix + (start_ticks / LINUX_HZ) as i64, usec: ((start_tic
 /// One process from its three `/proc` files, given the boot time the start ticks count from.
 pub fn linux_proc(stat: &LinuxStat, status: LinuxStatus, args: Vec<Str>, boot_unix: i64) -> Proc {
 let start: StartTime = linux_start_of(boot_unix, stat.start_ticks);
-Proc { pid: stat.pid, ppid: stat.ppid, uid: status.uid, ruid: status.ruid, kind: stat.kind, state: stat.state, threads: stat.threads, cpu_ns: stat.utime.saturating_add(stat.stime).saturating_mul(1_000_000_000 / LINUX_HZ), rss_bytes: status.rss_bytes, start_unix: start.secs, start_usec: start.usec, name: stat.comm.clone(), args }
+Proc { pid: stat.pid, ppid: stat.ppid, uid: status.uid, ruid: status.ruid, kind: stat.kind, state: stat.state, threads: stat.threads, cpu_ns: stat.utime.saturating_add(stat.stime).saturating_mul(1_000_000_000 / LINUX_HZ), rss_bytes: status.rss_bytes, start_unix: start.secs, start_usec: start.usec, name: stat.comm.clone(), args, user: None }
 }
 
 /// The four `/proc/net` socket tables the detail pane reads.

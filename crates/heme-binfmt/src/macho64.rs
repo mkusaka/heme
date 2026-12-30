@@ -993,7 +993,7 @@ return None;
 let syms = span(slice, symoff, nsyms * NLIST64_LEN)?;
 let strtab = span(slice, symtab.stroff as u64, symtab.strsize as u64)?;
 let mut out: Vec<Str> = Vec::new();
-let mut cur = SpanCursor::new(strtab);
+let mut cur = rt::Reader::new(strtab);
 let out_budget = symbol_output_budget(strtab.len() as u64, SYMTAB_OUTPUT_FACTOR);
 let mut total_bytes: u64 = 0;
 let mut i: u64 = 0;
@@ -1006,7 +1006,7 @@ let strx: u64 = u32_le(syms, entry + NLIST64_STRX_OFF)? as u64;
 if strx == 0 {
 out.push(Str::new());
 } else {
-if strx >= strtab.len() as u64 || !cur.seek(strx) {
+if strx >= strtab.len() as u64 || matches!(cur.seek(strx), None) {
 return None;
 }
 let avail = strtab.len() as u64 - strx;
@@ -1016,7 +1016,7 @@ rem + 1
 } else {
 avail
 };
-let sym = cur.read_cstr(cap)?;
+let sym = read_cstr(&mut cur, cap)?;
 if sym.len() as u64 > rem {
 return None;
 }
@@ -1059,7 +1059,7 @@ Some(out)
 
 #[inline(always)]
 pub(crate) fn valid_export_terminal(term: &[u8]) -> bool {
-let mut cur = SpanCursor::new(term);
+let mut cur = rt::Reader::new(term);
 let flags: u64 = match read_uleb128(&mut cur) { Some(v) => v, None => (return false) };
 if (flags & (0xFFFF_FFFF_FFFF_FFFF - EXPORT_SYMBOL_FLAGS_KNOWN_MASK)) != 0 {
 return false;
@@ -1078,14 +1078,14 @@ return false;
 }
 if is_reexport {
 let _: u64 = match read_uleb128(&mut cur) { Some(v) => v, None => (return false) };
-let rem_at: u64 = cur.offset();
+let rem_at: u64 = cur.pos();
 return rem_at < term.len() as u64 && rt::bytes::find_byte(term, rem_at, term.len() as u64, 0) == term.len() as u64 - 1;
 }
 let _: u64 = match read_uleb128(&mut cur) { Some(v) => v, None => (return false) };
 if is_stub_and_resolver {
 let _: u64 = match read_uleb128(&mut cur) { Some(v) => v, None => (return false) };
 }
-cur.at_end()
+cur.is_empty()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1100,7 +1100,7 @@ pub(crate) fn walk_export_trie(trie: &[u8], out_budget: u64, out: &mut Vec<Str>)
 // rejects cycles and shared DAG nodes in O(1) and bounds total visits to `trie.len()`. Walking
 // iteratively avoids call-stack limits on deep valid tries.
 let mut seen_bits: Vec<u8> = vec![0u8; (((trie.len() as u64 - 1) >> 3) + 1) as usize];
-let mut prefix = Bytes::with_capacity(256);
+let mut prefix: Vec<u8> = Vec::with_capacity(256);
 let mut stack: Vec<ExportTrieFrame> = Vec::new();
 let mut out_bytes: u64 = 0;
 let mut scanned: u64 = 0;
@@ -1116,7 +1116,7 @@ if (cur_b & mask) != 0 {
 return false;
 }
 seen_bits[bi as usize] = cur_b | mask;
-let mut cur = SpanCursor::new(trie);
+let mut cur = rt::Reader::new(trie);
 let _ = cur.seek(next_off);
 let terminal_size = match read_uleb128(&mut cur) { Some(v) => v, None => return false };
 if terminal_size > 0 {
@@ -1124,7 +1124,7 @@ if terminal_size > trie.len() as u64 - scanned {
 return false;
 }
 scanned += terminal_size;
-let term_bytes = match span(trie, cur.offset(), terminal_size) { Some(v) => v, None => return false };
+let term_bytes = match span(trie, cur.pos(), terminal_size) { Some(v) => v, None => return false };
 if !valid_export_terminal(term_bytes) {
 return false;
 }
@@ -1140,9 +1140,9 @@ return false;
 out_bytes += sym.len() as u64;
 out.push(sym);
 }
-let child_count = match cur.read_u8() { Some(v) => v, None => return false };
+let child_count = match cur.u8() { Some(v) => v, None => return false };
 if child_count > 0 {
-stack.push(ExportTrieFrame { cursor: cur.offset(), remaining: child_count, saved_prefix: prefix.len() as u64 });
+stack.push(ExportTrieFrame { cursor: cur.pos(), remaining: child_count, saved_prefix: prefix.len() as u64 });
 }
 if stack.is_empty() {
 return true;
@@ -1164,7 +1164,7 @@ return false;
 let edge_len = edge_end - frame.cursor;
 scanned += edge_len + 1;
 // Apple ld can emit empty-label edges; seen_bits and scanned still bound cycles and work.
-if !cur.seek(edge_end + 1) {
+if matches!(cur.seek(edge_end + 1), None) {
 return false;
 }
 let child_off = match read_uleb128(&mut cur) { Some(v) => v, None => return false };
@@ -1174,9 +1174,9 @@ return false;
 if frame.remaining == 1 {
 stack.truncate(last as usize);
 } else {
-stack[last as usize] = ExportTrieFrame { cursor: cur.offset(), remaining: frame.remaining - 1, saved_prefix: frame.saved_prefix };
+stack[last as usize] = ExportTrieFrame { cursor: cur.pos(), remaining: frame.remaining - 1, saved_prefix: frame.saved_prefix };
 }
-rt::push_bytes(&mut prefix, &trie[frame.cursor as usize..edge_end as usize]);
+prefix.extend_from_slice(&trie[frame.cursor as usize..edge_end as usize]);
 next_off = child_off;
 }
 }

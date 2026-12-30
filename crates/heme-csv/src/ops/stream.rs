@@ -54,7 +54,7 @@ Ok(StreamState { o, opts, reader: heme_csv_lib::StreamReader::with_capacity(opts
 
 pub(crate) fn header_stats(o: &Opts, opts: heme_csv_lib::Options, data: &[u8], spans: &Vec<heme_csv_lib::FieldSpan>, width: u64) -> Result<StatsSink, Fault> {
 let target = resolve_col(&o.args[0], data, spans, Some(width), o.headers, opts)?;
-let mut stats = StatsSink { target, quote: opts.quote, values: Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 }, col: 0, has_pending: false, pending: 0.0 };
+let mut stats = StatsSink { target, quote: opts.quote, values: Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 }, col: 0, has_pending: false, pending: 0.0 };
 if !o.headers && target < spans.len() as u64 {
 let sp = spans[target as usize];
 if matches!(sp.quoting, heme_csv_lib::Quoting::Escaped) {
@@ -134,7 +134,12 @@ Cmd::Select => {
 let cols = resolve_cols(&st.o.args[0], data, &spans, Some(width), st.o.headers, opts).map_err(rt::OneOf3::B)?;
 let mut s = select_sink(opts, st.o.comment, cols);
 if has_row {
-write_selected(&mut s.out, data, &spans, &s.cols, opts).map_err(rt::OneOf3::C)?;
+let bom: LeadingBom = if !st.o.bom && header_line == 1 {
+LeadingBom::KeepRaw
+} else {
+LeadingBom::Quote
+};
+write_selected(&mut s.out, data, &spans, &s.cols, opts, bom).map_err(rt::OneOf3::C)?;
 }
 ActiveSink::Select(s)
 },
@@ -581,11 +586,10 @@ st.sink = ActiveSink::Slice(s);
 ActiveSink::ToTsv(mut s) => {
 if st.opts.quote == s.out_opts.quote {
 if st.opts.delimiter != 9 {
-let tr = emit_tsv_plain_lf(slice, end, st.opts.delimiter, st.opts.quote, &mut s.out);
-if tr.ok {
+if let Some(rows) = emit_tsv_plain_lf(slice, end, st.opts.delimiter, st.opts.quote, &mut s.out) {
 s.out.check()?;
 consumed = end;
-added_rows = tr.rows;
+added_rows = rows;
 } else {
 let ps = scan_plain_kind(slice, end, st.opts.quote);
 if ps.kind == 2 && rt::bytes::find_byte(slice, 0, end, 9) == end {
@@ -1009,9 +1013,9 @@ pub(crate) end: u64,
 /// byte must complete a record without EOF, except at the actual file end.
 pub(crate) const MIN_PARALLEL_STRIPE: u64 = 65536;
 
-pub(crate) fn reduce_stripe(raw: i32, stripe: Stripe, len: u64, opts: heme_csv_lib::Options, cmd: Cmd, target: u64) -> Option<Summary> {
+pub(crate) fn reduce_stripe(fd: Fd, stripe: Stripe, len: u64, opts: heme_csv_lib::Options, cmd: Cmd, target: u64) -> Option<Summary> {
 let mut reader = heme_csv_lib::StreamReader::with_capacity(opts, 0);
-let mut stats = StatsSink { target, quote: opts.quote, values: Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 }, col: 0, has_pending: false, pending: 0.0 };
+let mut stats = StatsSink { target, quote: opts.quote, values: Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 }, col: 0, has_pending: false, pending: 0.0 };
 let mut buf = Bytes::with_capacity(IN_CHUNK as usize);
 let mut rows: u64 = 0;
 let mut at = stripe.start;
@@ -1023,7 +1027,7 @@ left
 } else {
 room
 };
-let got = match rt::bytes::bytes_::read_at(&mut buf, raw, at, n) { Ok(v) => v, Err(_) => return None };
+let got = match rt::sys::fs::read_at(fd, at, n, &mut buf) { Ok(v) => v, Err(_) => return None };
 if got != n {
 return None;
 }
@@ -1055,10 +1059,10 @@ Some(Summary { rows, values: stats.values })
 }
 
 /// Reduce every stripe in parallel, then merge in stripe order so the
-/// floating-point merge order stays identical to the file. Only the
-/// shareable pread binding crosses into the workers, never the Fs layer.
-pub(crate) fn reduce_stripes(raw: i32, stripes: &[Stripe], len: u64, opts: heme_csv_lib::Options, cmd: Cmd, target: u64, total: &mut Summary) -> bool {
-let parts = rt::tasks::par_map(stripes, |&s| reduce_stripe(raw, s, len, opts, cmd, target));
+/// floating-point merge order stays identical to the file. Reads go through
+/// the shareable `std.sys.Fs` service borrowing the caller's `Fd`.
+pub(crate) fn reduce_stripes(fd: Fd, stripes: &[Stripe], len: u64, opts: heme_csv_lib::Options, cmd: Cmd, target: u64, total: &mut Summary) -> bool {
+let parts = rt::tasks::par_map(stripes, |&s| reduce_stripe(fd, s, len, opts, cmd, target));
 for &part in parts.iter() {
 let Some(value) = part else {
 return false;
@@ -1185,7 +1189,7 @@ if !matches!(meta.kind, FileKind::File) || meta.len <= start || meta.len - start
 return false;
 }
 let (width, cmd, target, mut total) = match &st.sink {
-ActiveSink::Count { rows, cols } => (*cols, Cmd::Count, 0u64, Summary { rows: *rows, values: Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 } }),
+ActiveSink::Count { rows, cols } => (*cols, Cmd::Count, 0u64, Summary { rows: *rows, values: Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 } }),
 ActiveSink::Stats { stats, cols } => (*cols, Cmd::Stats, stats.target, Summary { rows: 0, values: stats.values }),
 _ => return false,
 };
@@ -1193,8 +1197,7 @@ let slots = match try_indexed_stripes(fd, &st.o, start, meta.len, jobs) {
 Some(idx_slots) => idx_slots,
 None => match sample_stripes(fd, start, meta.len, jobs, st.opts, width) { Some(v) => v, None => return false },
 };
-let raw = fd.raw;
-if !reduce_stripes(raw, &slots, meta.len, st.opts, cmd, target, &mut total) {
+if !reduce_stripes(fd, &slots, meta.len, st.opts, cmd, target, &mut total) {
 return false;
 }
 let after = match rt::sys::fs::stat_fd(fd) { Ok(v) => v, Err(_) => return false };

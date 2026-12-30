@@ -29,6 +29,25 @@ pub(crate) struct Dictionary {
     pub(crate) active_cap: u64,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SlotWidth {
+    Small,
+    Wide,
+}
+
+/// Ensures `v` holds at least `n` elements with `v[0..n]` zeroed, reusing existing capacity.
+#[inline(always)]
+pub(crate) fn reset_zero<T: Copy>(v: &mut Vec<T>, n: u64, zero: T) {
+    if (v.len() as u64) < n {
+        *v = vec![zero; n as usize];
+    } else {
+        let clr = &mut v[..n as usize];
+        for item in clr.iter_mut() {
+            *item = zero;
+        }
+    }
+}
+
 #[inline(always)]
 pub(crate) fn dict_init_cap(na: u64) -> (u64, u64) {
     let mut cap: u64 = 16;
@@ -61,16 +80,7 @@ pub(crate) fn try_sync_run(
     next_a: &mut u64,
     j: &mut u64,
 ) -> bool {
-    let sa0 = sa[*next_a as usize];
-    let sa1 = sa[(*next_a).wrapping_add(1) as usize];
-    let sb0 = sb[*j as usize];
-    let sb1 = sb[(*j).wrapping_add(1) as usize];
-    if sa1.wrapping_sub(sa0) != sb1.wrapping_sub(sb0)
-        || !bytes_eq_inline(
-            &a[sa0 as usize..sa1 as usize],
-            &b[sb0 as usize..sb1 as usize],
-        )
-    {
+    if !line_eq_at(a, sa, *next_a, b, sb, *j) {
         return false;
     }
     let id = left[*next_a as usize];
@@ -82,16 +92,10 @@ pub(crate) fn try_sync_run(
     *j = (*j).wrapping_add(1);
     // If a second consecutive line also aligns, SIMD-scan the whole synchronized run.
     if *next_a < na && *j < nb {
-        let s2a0 = sa[*next_a as usize];
-        let s2b0 = sb[*j as usize];
-        if sa[(*next_a).wrapping_add(1) as usize].wrapping_sub(s2a0)
-            == sb[(*j).wrapping_add(1) as usize].wrapping_sub(s2b0)
-            && bytes_eq_inline(
-                &a[s2a0 as usize..sa[(*next_a).wrapping_add(1) as usize] as usize],
-                &b[s2b0 as usize..sb[(*j).wrapping_add(1) as usize] as usize],
-            )
-        {
-            let a_lim = s2a0.wrapping_add(common_prefix_bytes(
+        if line_eq_at(a, sa, *next_a, b, sb, *j) {
+            let s2a0 = sa[*next_a as usize];
+            let s2b0 = sb[*j as usize];
+            let a_lim = s2a0.wrapping_add(rt::bytes::common_prefix_len(
                 &a[s2a0 as usize..sa[na as usize] as usize],
                 &b[s2b0 as usize..sb[nb as usize] as usize],
             ));
@@ -118,14 +122,7 @@ pub(crate) fn try_sync_run(
 #[cold]
 pub(crate) fn grow_small_to(dict: &mut Dictionary, cap: u64, a: &[u8], sa: &[u64]) {
     let mask = cap.wrapping_sub(1);
-    if (dict.small.len() as u64) < cap {
-        dict.small = vec![0; cap as usize];
-    } else {
-        let clr = &mut dict.small[..cap as usize];
-        for item in clr.iter_mut() {
-            *item = 0;
-        }
-    }
+    reset_zero(&mut dict.small, cap, 0);
     let small = &mut dict.small[..cap as usize];
     for id0 in 0..dict.items.len() as u64 {
         let rep = dict.items[id0 as usize].line as u64;
@@ -161,23 +158,9 @@ pub(crate) fn index_into_dict_with(
     }
     let (mut cap, init_items) = dict_init_cap(na);
     if small_mode {
-        if (dict.small.len() as u64) < cap {
-            dict.small = vec![0; cap as usize];
-        } else {
-            let clr = &mut dict.small[..cap as usize];
-            for item in clr.iter_mut() {
-                *item = 0;
-            }
-        }
+        reset_zero(&mut dict.small, cap, 0);
     } else {
-        if (dict.slots.len() as u64) < cap {
-            dict.slots = vec![0; cap as usize];
-        } else {
-            let clr = &mut dict.slots[..cap as usize];
-            for item in clr.iter_mut() {
-                *item = 0;
-            }
-        }
+        reset_zero(&mut dict.slots, cap, 0);
     }
     dict.active_cap = cap;
     dict.items.clear();
@@ -309,7 +292,10 @@ pub(crate) fn index_into_dict_small(
     index_into_dict_with(a, sa, left, dict, true);
 }
 
-pub(crate) fn probe_classes_small(
+/// Shared line-probing loop for 32-bit packed (`.Small`) and 64-bit (`.Wide`) slots.
+/// Always inlined so `width` constant-folds at both callers.
+#[inline(always)]
+pub(crate) fn probe_classes_with(
     dict: &mut Dictionary,
     a: &[u8],
     sa: &[u64],
@@ -317,6 +303,7 @@ pub(crate) fn probe_classes_small(
     sb: &[u64],
     left: &[u32],
     right: &mut Vec<u32>,
+    width: SlotWidth,
 ) -> bool {
     if sa.is_empty() || sb.is_empty() {
         return false;
@@ -326,19 +313,25 @@ pub(crate) fn probe_classes_small(
     if (left.len() as u64) < na {
         return false;
     }
+    let is_small = matches!(width, SlotWidth::Small);
+    let backing = if is_small {
+        dict.small.len() as u64
+    } else {
+        dict.slots.len() as u64
+    };
     let cap = if dict.active_cap > 0 {
         dict.active_cap
     } else {
-        dict.small.len() as u64
+        backing
     };
-    if cap == 0 || cap > dict.small.len() as u64 {
+    if cap == 0 || cap > backing {
         return false;
     }
-    let small = &(&dict.small)[..cap as usize];
+    let small = &(&dict.small)[..(if is_small { cap } else { 0 }) as usize];
+    let slots = &(&dict.slots)[..(if is_small { 0 } else { cap }) as usize];
     let items_n = dict.items.len() as u64;
     let items = &mut dict.items[..items_n as usize];
-    if cap == 0
-        || sa.len() as u64 != na.wrapping_add(1)
+    if sa.len() as u64 != na.wrapping_add(1)
         || sb.len() as u64 != nb.wrapping_add(1)
         || items.len() as u64 != items_n
     {
@@ -373,12 +366,25 @@ pub(crate) fn probe_classes_small(
         let mut at = tag & mask;
         let mut found: u32 = 0;
         loop {
-            let entry = small[at as usize];
+            let entry = if is_small {
+                small[at as usize] as u64
+            } else {
+                slots[at as usize]
+            };
             if entry == 0 {
                 break;
             }
-            if (entry & SMALL_TAG_MASK) == fp {
-                let id = entry & SMALL_ID_MASK;
+            let hit = if is_small {
+                (entry as u32 & SMALL_TAG_MASK) == fp
+            } else {
+                (entry >> 32) == tag
+            };
+            if hit {
+                let id = if is_small {
+                    entry as u32 & SMALL_ID_MASK
+                } else {
+                    (entry & 0xffff_ffff) as u32
+                };
                 let pos = (id as u64).wrapping_sub(1);
                 if match_class(a, sa, items[pos as usize], line) {
                     items[pos as usize].right = items[pos as usize].right.wrapping_add(1);
@@ -392,12 +398,26 @@ pub(crate) fn probe_classes_small(
         if found != 0 {
             shared = true;
         } else {
+            // A miss gives no predicted successor. A run of unrelated
+            // lines should not keep comparing against the same stale row.
             next_a = na;
         }
         right.push(found);
         j = j.wrapping_add(1);
     }
     shared
+}
+
+pub(crate) fn probe_classes_small(
+    dict: &mut Dictionary,
+    a: &[u8],
+    sa: &[u64],
+    b: &[u8],
+    sb: &[u64],
+    left: &[u32],
+    right: &mut Vec<u32>,
+) -> bool {
+    probe_classes_with(dict, a, sa, b, sb, left, right, SlotWidth::Small)
 }
 
 #[cold]
@@ -465,8 +485,8 @@ pub(crate) fn classify_lines(
 pub(crate) fn index_classes(a: &[u8], sa: &[u64], left: &mut Vec<u32>) -> Dictionary {
     let mut dict = Dictionary {
         slots: Vec::new(),
-        items: Vec::new(),
         small: Vec::new(),
+        items: Vec::new(),
         active_cap: 0,
     };
     index_into_dict(a, sa, left, &mut dict);
@@ -474,14 +494,7 @@ pub(crate) fn index_classes(a: &[u8], sa: &[u64], left: &mut Vec<u32>) -> Dictio
 }
 
 pub(crate) fn index_into_dict(a: &[u8], sa: &[u64], left: &mut Vec<u32>, dict: &mut Dictionary) {
-    if sa.is_empty() {
-        dict.slots.clear();
-        dict.small.clear();
-        dict.items.clear();
-        dict.active_cap = 0;
-        return;
-    }
-    if (sa.len() as u64).wrapping_sub(1) < SMALL_LIMIT {
+    if sa.is_empty() || (sa.len() as u64).wrapping_sub(1) < SMALL_LIMIT {
         index_into_dict_small(a, sa, left, dict);
         return;
     }
@@ -521,79 +534,7 @@ pub(crate) fn probe_classes(
     if !dict.small.is_empty() {
         return probe_classes_small(dict, a, sa, b, sb, left, right);
     }
-    let cap = if dict.active_cap > 0 {
-        dict.active_cap
-    } else {
-        dict.slots.len() as u64
-    };
-    if cap == 0 || cap > dict.slots.len() as u64 {
-        return false;
-    }
-    let slots = &(&dict.slots)[..cap as usize];
-    let items_n = dict.items.len() as u64;
-    let items = &mut dict.items[..items_n as usize];
-    if cap == 0
-        || sa.len() as u64 != na.wrapping_add(1)
-        || sb.len() as u64 != nb.wrapping_add(1)
-        || items.len() as u64 != items_n
-    {
-        return false;
-    }
-    let mask = cap.wrapping_sub(1);
-    let mut shared = false;
-    let mut next_a: u64 = 0;
-    let mut j: u64 = 0;
-    while j < nb {
-        if next_a < na
-            && try_sync_run(
-                a,
-                sa,
-                b,
-                sb,
-                left,
-                items,
-                right,
-                na,
-                nb,
-                &mut next_a,
-                &mut j,
-            )
-        {
-            shared = true;
-            continue;
-        }
-        let line = &b[sb[j as usize] as usize..sb[j.wrapping_add(1) as usize] as usize];
-        let tag = hash_line(line).wrapping_mul(HASH_MIX) >> 32;
-        let mut at = tag & mask;
-        let mut found: u32 = 0;
-        loop {
-            let entry = slots[at as usize];
-            if entry == 0 {
-                break;
-            }
-            if (entry >> 32) == tag {
-                let id = (entry & 0xffff_ffff) as u32;
-                let pos = (id as u64).wrapping_sub(1);
-                if match_class(a, sa, items[pos as usize], line) {
-                    items[pos as usize].right = items[pos as usize].right.wrapping_add(1);
-                    found = id;
-                    next_a = (items[pos as usize].line as u64).wrapping_add(1);
-                    break;
-                }
-            }
-            at = at.wrapping_add(1) & mask;
-        }
-        if found != 0 {
-            shared = true;
-        } else {
-            // A miss gives no predicted successor. A run of unrelated
-            // lines should not keep comparing against the same stale row.
-            next_a = na;
-        }
-        right.push(found);
-        j = j.wrapping_add(1);
-    }
-    shared
+    probe_classes_with(dict, a, sa, b, sb, left, right, SlotWidth::Wide)
 }
 
 pub(crate) const KEEP: u8 = 0;

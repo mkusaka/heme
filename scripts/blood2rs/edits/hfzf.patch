@@ -1,0 +1,9 @@
+--- a/main.rs
++++ b/main.rs
+@@ -3502,5 +3502,5 @@
+                 let mut views = Vec::with_capacity(runs.len());
+                 for run in runs.iter() {
+-                    views.push(run);
++                    views.push(run.as_slice());
+                 }
+                 ord_opt = bucket_order_slices(&views, total, want_pack, &mut score_high);

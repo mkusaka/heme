@@ -271,7 +271,7 @@ sink.len() as u64
 0
 };
 if use_heading(opts) {
-let shown: Bytes = shown_path_bytes(path, opts.path_separator);
+let shown: Bytes = shown_path_bytes(path, opts.path_separator, rt::path::host_flavor());
 push_heading(sink, &shown, fmt_for(opts, color), opts.with_filename, heading_gap(ctx.printed_any));
 ctx.printed_any = true;
 }
@@ -743,7 +743,7 @@ sink.len() as u64
 0
 };
 if use_heading(opts) && !st.started {
-let shown: Bytes = shown_path_bytes(path, opts.path_separator);
+let shown: Bytes = shown_path_bytes(path, opts.path_separator, rt::path::host_flavor());
 push_heading(sink, &shown, paint.fmt, paint.with_filename, heading_gap(ctx.printed_any));
 st.started = true;
 ctx.printed_any = true;
@@ -907,11 +907,12 @@ carry.clear();
 return Ok(walked_binary_quit_hit(opts, *st, st.base));
 }
 // Earlier clean 64 KiB blocks were already drained by the streaming loop (or [[finish_huge_nul]]),
-// so `carry` holds the buffer that received the NUL. Only a walked file's complete lines inside
-// its unstripped `BOM_PEEK` read precede that buffer and still print as text; an explicit stream
-// treats the entire NUL-bearing buffer as binary and emits only the notice on a match.
-let drain_prefix: bool = !matches!(origin, PathOrigin::Explicit) && reports_walked_binary_prefix(opts, nul_abs, tc.peek_len);
-if drain_prefix && nul_abs > st.base && !st.done {
+// so `carry` holds the buffer that received the NUL. Only complete lines inside an unstripped
+// `BOM_PEEK` read precede that buffer and still print as text, for both walked files and
+// buffered explicit streams (stdin, pipes/FIFOs, and `--no-mmap` files). Mapped regular files
+// (`MmapMode.Always`) stay excluded, while a non-regular `fd` cannot be mapped and still peeks.
+let drain_prefix: bool = nul_abs > st.base && !st.done && allows_binary_peek_prefix(opts, nul_abs, tc.peek_len) && (!matches!(opts.mmap, MmapMode::Always) || !fd_stat_reg(fd).0);
+if drain_prefix {
 let nul_rel: u64 = nul_abs - st.base;
 let stop: u64 = nul_rel.min(tc.peek_len.saturating_sub(st.base));
 let lim: u64 = if stop <= carry.len() as u64 {
@@ -996,7 +997,7 @@ BinaryNotice::Matches
 } else {
 BinaryNotice::StoppedAfterMatch
 };
-let shown: Bytes = shown_path_bytes(path, opts.path_separator);
+let shown: Bytes = shown_path_bytes(path, opts.path_separator, rt::path::host_flavor());
 push_binary_notice(sink, &shown, fmt, notice, nul_abs);
 if opts.stats {
 bp += stats_visible_len(&sink[nb0 as usize..sink.len()], paint.fmt.color);

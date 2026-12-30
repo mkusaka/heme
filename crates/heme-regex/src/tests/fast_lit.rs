@@ -5,11 +5,15 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -53,13 +57,13 @@ use crate::tests_v018_regex_fix::*;
 #[allow(unused_imports)]
 use crate::tests_word_boundary::*;
 
-pub(crate) fn fl_filled(n: u64, b: u8) -> Bytes {
-let mut out: Bytes = Bytes::with_capacity(n as usize);
-out.resize(n as usize, b);
+pub(crate) fn fl_filled(n: u64, b: u8) -> Vec<u8> {
+let mut out: Vec<u8> = Vec::with_capacity(n as usize);
+rt::vec_::resize_u8(&mut out, n, b);
 out
 }
 
-pub(crate) fn fl_put(buf: &mut Bytes, at: u64, data: &[u8]) {
+pub(crate) fn fl_put(buf: &mut Vec<u8>, at: u64, data: &[u8]) {
 let s = &mut buf[..];
 for i in 0..data.len() as u64 {
 s[(at + i) as usize] = data[i as usize];
@@ -98,7 +102,7 @@ for needle in needles.iter() {
 let lp: FastLitPair = fast_lit_pair_new(needle.as_bytes());
 let m: u64 = needle.len() as u64;
 for &n in lens.iter() {
-let empty_hay: Bytes = fl_filled(n, b'.');
+let empty_hay: Vec<u8> = fl_filled(n, b'.');
 let starts: u64 = if m > 0 && n >= m {
 n - m + 1
 } else {
@@ -109,7 +113,7 @@ if m > 0 && n >= m {
 // Place hit at start, middle, and exact last start position.
 let positions: [u64; 3] = [0, (n - m) / 2, n - m];
 for &pos in positions.iter() {
-let mut hay: Bytes = fl_filled(n, b'.');
+let mut hay: Vec<u8> = fl_filled(n, b'.');
 fl_put(&mut hay, pos, needle.as_bytes());
 assert_eq!(fast_lit_find_from(&hay, 0, starts, needle.as_bytes(), lp), pos);
 assert_eq!(fast_lit_find_from(&hay, pos, starts, needle.as_bytes(), lp), pos);
@@ -126,7 +130,7 @@ let n3: Str = Str::lit("zqz");
 let lp3: FastLitPair = fast_lit_pair_new(n3.as_bytes());
 let hit_offsets: [u64; 7] = [140, 260, 300, 383, 384, 520, 637];
 for &ho in hit_offsets.iter() {
-let mut hay: Bytes = fl_filled(640, b'.');
+let mut hay: Vec<u8> = fl_filled(640, b'.');
 if ho > 50 {
 fl_put(&mut hay, 10, b"z.z");
 fl_put(&mut hay, 20, b".qz");
@@ -137,7 +141,7 @@ let starts: u64 = 640 - 3 + 1;
 assert_eq!(fast_lit_find_from(&hay, 0, starts, n3.as_bytes(), lp3), fl_oracle_find(&hay, 0, starts, n3.as_bytes()));
 }
 // Invalid bounds and duplicate filter offsets return starts without trapping.
-let hay: Bytes = fl_filled(16, b'a');
+let hay: Vec<u8> = fl_filled(16, b'a');
 let bad_lp: FastLitPair = fast_lit_pair_from(b"aa", 0, 0, b'a', b'a');
 assert_eq!(fast_lit_find_from(&hay, 0, 15, b"aa", bad_lp), 15);
 let good_lp: FastLitPair = fast_lit_pair_new(b"aa");
@@ -155,7 +159,7 @@ for (needle, repl) in pairs.iter() {
 let m: u64 = needle.len() as u64;
 let lp: FastLitPair = fast_lit_pair_new(needle.as_bytes());
 let n: u64 = 360;
-let mut hay: Bytes = fl_filled(n, b'.');
+let mut hay: Vec<u8> = fl_filled(n, b'.');
 fl_put(&mut hay, 0, needle.as_bytes());
 fl_put(&mut hay, 63, needle.as_bytes());
 fl_put(&mut hay, 128, needle.as_bytes());
@@ -175,14 +179,14 @@ assert!(&hay[200..(200 + m) as usize] == repl.as_bytes());
 assert!(&hay[tail_pos as usize..(tail_pos + m) as usize] == needle.as_bytes());
 }
 // Overlapping all-same needle stays leftmost-first non-overlapping.
-let mut aaa: Bytes = fl_filled(7, b'a');
+let mut aaa: Vec<u8> = fl_filled(7, b'a');
 let lp_a: FastLitPair = fast_lit_pair_new(b"aaa");
 let dst_a = &mut aaa[..7];
 let (cnt_a, end_a) = fast_lit_replace_inplace(dst_a, 5, 0, b"aaa", b"aba", lp_a);
 assert!(cnt_a == 2 && end_a == 6);
 assert!(&aaa == b"abaabaa");
 // Precondition failures return (0, 0) without mutating dst.
-let mut guard_buf: Bytes = fl_filled(8, b'x');
+let mut guard_buf: Vec<u8> = fl_filled(8, b'x');
 let bad3: FastLitPair = fast_lit_pair_from(b"xxx", 1, 1, b'x', b'x');
 let lp_x: FastLitPair = fast_lit_pair_new(b"xxx");
 let gdst = &mut guard_buf[..8];
@@ -197,8 +201,8 @@ Ok(())
 #[test]
 fn fast_pair_mask128_m_reports_exact_and_masked_128_byte_hits() {
 rt::testing::check(|| {
-let mut a: Bytes = fl_filled(128, b'.');
-let mut b: Bytes = fl_filled(128, b'.');
+let mut a: Vec<u8> = fl_filled(128, b'.');
+let mut b: Vec<u8> = fl_filled(128, b'.');
 let v1: U8x32 = U8x32::splat(b'a');
 let v2: U8x32 = U8x32::splat(b'!');
 let vm1: U8x32 = U8x32::splat(32);
@@ -230,14 +234,14 @@ let full: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ012345";
 let widths: [u64; 8] = [2, 3, 4, 8, 9, 16, 17, 25];
 for &m in widths.iter() {
 let exact = &full[..m as usize];
-let mut buf: Bytes = fl_filled(m + 2, b'.');
+let mut buf: Vec<u8> = fl_filled(m + 2, b'.');
 let dst = &mut buf[..(m + 2) as usize];
 let lr: FastLitRepl = fast_lit_repl_from(exact, m);
 fast_lit_store_repl(dst, 1, exact, m, lr);
 assert_eq!((&buf)[0], b'.');
 assert!(&buf[1..(1 + m) as usize] == exact);
 assert_eq!((&buf)[(1 + m) as usize], b'.');
-let mut buf2: Bytes = fl_filled(m + 2, b'#');
+let mut buf2: Vec<u8> = fl_filled(m + 2, b'#');
 let dst2 = &mut buf2[..(m + 2) as usize];
 let lr2: FastLitRepl = fast_lit_repl_from(full, m);
 fast_lit_store_repl(dst2, 1, full, m, lr2);
@@ -300,8 +304,8 @@ let cases: [Str; 8] = [Str::lit("a"), Str::lit("Ab"), Str::lit("FoO"), Str::lit(
 for needle in cases.iter() {
 let m: u64 = needle.len() as u64;
 let ip: FastIcasePair = fast_icase_pair_new(needle.as_bytes());
-let mut hay: Bytes = fl_filled(240, b'.');
-let mut toggled: Bytes = fl_filled(m, b'.');
+let mut hay: Vec<u8> = fl_filled(240, b'.');
+let mut toggled: Vec<u8> = fl_filled(m, b'.');
 let ts = &mut toggled[..m as usize];
 let nb = needle.as_bytes();
 for i in 0..m {

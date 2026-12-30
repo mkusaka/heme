@@ -31,13 +31,33 @@ BlockUnit::KiB => 1024,
 BlockUnit::MiB => 1_048_576,
 BlockUnit::Human => 1,
 BlockUnit::Blocks(size) => size,
+BlockUnit::Suffixed(suffix) => block_suffix_bytes(suffix),
 }
 }
 
-/// One `du` size field: block counts for `-b/-k/-m/-B`, `du -h`'s compact `4.0K` for `-h`.
+/// One `du` size field: block counts for `-b/-k/-m/-B` (with the unit suffix for a bare `-B UNIT`),
+/// and `du -h`'s compact `4.0K` for `-h`.
 pub fn push_du_size(out: &mut Bytes, bytes: u64, block: BlockUnit, si: bool) {
 match block {
 BlockUnit::Human => push_du_human(out, bytes, si),
+BlockUnit::Suffixed(suffix) => {
+rt::bytes::bytes_::push_u64(out, du_qty(bytes, block_suffix_bytes(suffix)));
+match suffix {
+BlockSuffix::Short(p) => rt::push_byte(out, unit_prefix_letter(p)),
+BlockSuffix::Decimal(p) => {
+rt::push_byte(out, if matches!(p, UnitPrefix::K) {
+b'k'
+} else {
+unit_prefix_letter(p)
+});
+rt::push_byte(out, b'B');
+},
+BlockSuffix::Binary(p) => {
+rt::push_byte(out, unit_prefix_letter(p));
+rt::push_bytes(out, "iB".as_bytes());
+},
+}
+},
 _ => rt::bytes::bytes_::push_u64(out, du_qty(bytes, du_unit(block))),
 }
 }
@@ -191,7 +211,7 @@ frames[fi as usize].next = nexts[f.next as u64 as usize];
 let ct: u64 = f.next as u64;
 let saved: u32 = pbuf.len() as u64 as u32;
 let cd: SumDir = rep.dirs[ct as usize];
-push_path_sep_if_needed(&mut pbuf);
+push_path_sep_if_needed(&mut pbuf, rt::path::host_flavor());
 rep.names.push_into(cd.name_off, cd.name_len, &mut pbuf);
 frames.push(SumDuFrame { ticket: f.next, next: first[ct as usize], prev_len: saved });
 continue;
@@ -223,27 +243,41 @@ rt::push_bytes(out, "\ttotal\n".as_bytes());
 }
 }
 
-pub(crate) fn seen_with_pending_has(seen: &[HlKey], pending: &Set<HlKey>, key: HlKey) -> bool {
-pending.contains(&key) || seen_hl_has(seen, key)
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PendingId(FileId);
+
+// The three-field std.Hash derive of std.sys.FileId, absent in heme-rt.
+impl rt::Hash for PendingId {
+fn hash(&self) -> u64 {
+let mut h = 0xcbf2_9ce4_8422_2325u64;
+for v in [self.0.dev, self.0.low, self.0.high] {
+h = (h ^ rt::Hash::hash(&v)).wrapping_mul(0x0000_0100_0000_01b3);
+}
+h
+}
 }
 
-pub(crate) fn seen_with_pending_take(seen: &[HlKey], pending: &mut Set<HlKey>, key: HlKey) -> bool {
-if pending.contains(&key) || seen_hl_has(seen, key) {
+pub(crate) fn seen_with_pending_has(seen: &[FileId], pending: &Set<PendingId>, key: FileId) -> bool {
+pending.contains(&PendingId(key)) || seen_hl_has(seen, key)
+}
+
+pub(crate) fn seen_with_pending_take(seen: &[FileId], pending: &mut Set<PendingId>, key: FileId) -> bool {
+if pending.contains(&PendingId(key)) || seen_hl_has(seen, key) {
 return true;
 }
-let _ = pending.insert(key);
+let _ = pending.insert(PendingId(key));
 false
 }
 
-pub(crate) fn flush_pending_hl(seen: &mut Vec<HlKey>, pending: &mut Set<HlKey>) {
+pub(crate) fn flush_pending_hl(seen: &mut Vec<FileId>, pending: &mut Set<PendingId>) {
 if pending.len() == 0 {
 return;
 }
-let mut keys: Vec<HlKey> = Vec::with_capacity(pending.len() as usize);
+let mut keys: Vec<FileId> = Vec::with_capacity(pending.len() as usize);
 for &k in pending.items_view().iter() {
-keys.push(k);
+keys.push(k.0);
 }
-rt::sure(rt::vec_::sort_by(&mut keys, |&a, &b| -> Result<_, std::convert::Infallible> { Ok(cmp_hl_key(a, b)) }));
+rt::vec_::sort(&mut keys);
 seen_inodes_merge(seen, &keys);
 pending.clear();
 }
@@ -254,17 +288,17 @@ pending.clear();
 pub fn scan_forest(raw_paths: &Vec<Bytes>, scan: &ScanOpts) -> Result<Forest, IoError> {
 let mut trees: Vec<Tree> = Vec::new();
 let mut failed: u64 = 0;
-let mut seen_dirs: Vec<HlKey> = Vec::new();
+let mut seen_dirs: Vec<FileId> = Vec::new();
 // One inode set for the whole run: cross-root hardlinks and file operands share it, so a
 // file operand and a hardlink to it inside a later directory are the same inode.
-let mut seen_hl: Vec<HlKey> = Vec::new();
-let mut pending_hl: Set<HlKey> = rt::Set::new();
+let mut seen_hl: Vec<FileId> = Vec::new();
+let mut pending_hl: Set<PendingId> = rt::Set::new();
 // GNU `du` counts each inode once across ALL operands, not only hardlinked ones. The tracked
 // set makes `bdu -sc d d/f` pay for `d/f` inside `d` and print nothing for the duplicate file
 // operand; it is recorded only for a multi-operand run, so a single root keeps the fast path.
 let track: bool = raw_paths.len() > 1 && !scan.count_links;
-let mut seen_inodes: Vec<HlKey> = Vec::new();
-let mut pending_inodes: Set<HlKey> = rt::Set::new();
+let mut seen_inodes: Vec<FileId> = Vec::new();
+let mut pending_inodes: Set<PendingId> = rt::Set::new();
 for k in 0..raw_paths.len() as u64 {
 let raw = &raw_paths[k as usize];
 // `-l` counts every name again, so an operand already walked inside an earlier one must
@@ -273,10 +307,10 @@ if k > 0 && !scan.count_links {
 let (dev, ino, kind) = probe_root_ident(raw, scan.deref || scan.deref_args);
 if ino != 0 {
 if matches!(kind, EntryKind::Dir) {
-if seen_hl_has(&seen_dirs, HlKey { dev, ino }) {
+if seen_hl_has(&seen_dirs, FileId { dev, low: ino, high: 0 }) {
 continue;
 }
-} else if seen_with_pending_has(&seen_inodes, &pending_inodes, HlKey { dev, ino }) {
+} else if seen_with_pending_has(&seen_inodes, &pending_inodes, FileId { dev, low: ino, high: 0 }) {
 continue;
 }
 }
@@ -302,7 +336,7 @@ if !scan.count_links {
 // A file operand names the inode itself, and it has no directory-entry record: enter
 // its identity into both cross-root sets before a later operand is scanned.
 if track && !tree.is_dir(ROOT_ID) && tree.root_ino != 0 {
-let root_key: HlKey = HlKey { dev: tree.devs[0], ino: tree.root_ino };
+let root_key: FileId = FileId { dev: tree.devs[0], low: tree.root_ino, high: 0 };
 let _ = seen_with_pending_take(&seen_hl, &mut pending_hl, root_key);
 let _ = seen_with_pending_take(&seen_inodes, &mut pending_inodes, root_key);
 }
@@ -310,7 +344,7 @@ let _ = seen_with_pending_take(&seen_inodes, &mut pending_inodes, root_key);
 // skips later ones (`bdu f f`, `bdu a/x b/y`, `bdu a/x b`). With inode tracking on,
 // the pre-scan probe above already skipped a duplicate; a single-root run has none.
 if !track && !tree.is_dir(ROOT_ID) && tree.root_ino != 0 {
-if seen_with_pending_take(&seen_hl, &mut pending_hl, HlKey { dev: tree.devs[0], ino: tree.root_ino }) {
+if seen_with_pending_take(&seen_hl, &mut pending_hl, FileId { dev: tree.devs[0], low: tree.root_ino, high: 0 }) {
 continue;
 }
 }

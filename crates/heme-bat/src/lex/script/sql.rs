@@ -54,11 +54,7 @@ return n;
 }
 if line[hit as usize] == b'\\' {
 emit_span(spans, hit, TokenKind::StringLit, emit);
-let esc_end: u64 = if hit + 1 < n {
-hit + 2
-} else {
-n
-};
+let esc_end: u64 = utf8_scalar_end(line, hit + 1);
 emit_span(spans, esc_end, TokenKind::Escape, emit);
 i = esc_end;
 continue;

@@ -330,13 +330,6 @@ pub const COLOR_UNDERLINE: u8 = 4;
 
 pub const COLOR_ANSI_ONLY: u8 = 8;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ColorDepth {
-TrueColor,
-Ansi256,
-Ansi16,
-}
-
 /// Full color palette for a theme, indexed by `token_kind_idx`.
 #[derive(Clone, Copy, Debug)]
 pub struct ThemePalette {

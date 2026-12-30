@@ -164,35 +164,35 @@ Ok(())
 #[test]
 fn url_allowlist_blocks_embedded_controls_escapes_entities_and_huge_schemes() {
 rt::testing::check(|| {
-assert!(!safe_url("javascript:alert(1)"));
-assert!(!safe_url("java\x00script:alert(1)"));
-assert!(!safe_url("java\x0bscript:alert(1)"));
-assert!(!safe_url("java\x1fscript:alert(1)"));
-assert!(!safe_url("  \t\r\n JAVASCRIPT:1"));
-assert!(!safe_url("file:///etc/passwd"));
-assert!(!safe_url("blob:https://e.test/id"));
-assert!(!safe_url("ftp://e.test/f"));
-assert!(!safe_url("data:image/svg+xml,<svg/>"));
-assert!(!safe_url(":leading-colon"));
-// Backslash-escaped colon in destination is unescaped and then rejected by safe_url.
+assert!(!safe_url_bytes(b"javascript:alert(1)"));
+assert!(!safe_url_bytes(b"java\x00script:alert(1)"));
+assert!(!safe_url_bytes(b"java\x0bscript:alert(1)"));
+assert!(!safe_url_bytes(b"java\x1fscript:alert(1)"));
+assert!(!safe_url_bytes(b"  \t\r\n JAVASCRIPT:1"));
+assert!(!safe_url_bytes(b"file:///etc/passwd"));
+assert!(!safe_url_bytes(b"blob:https://e.test/id"));
+assert!(!safe_url_bytes(b"ftp://e.test/f"));
+assert!(!safe_url_bytes(b"data:image/svg+xml,<svg/>"));
+assert!(!safe_url_bytes(b":leading-colon"));
+// Backslash-escaped colon in destination is unescaped and then rejected by safe_url_bytes.
 assert_eq!(&*to_html("[x](javascript\\:alert(1))"), "<p>x</p>\n");
 // Character references are decoded before the allowlist runs, so an entity cannot smuggle a
 // refused scheme through: `&#58;` becomes `:` and the target renders as text.
 assert_eq!(&*to_html("[x](javascript&#58;alert(1))"), "<p>x</p>\n");
 // Unbounded unknown scheme stays bounded and rejected.
 let huge_scheme: Str = rt::str_concat(&rt::text::repeat("a", 20000), ":payload");
-assert!(!safe_url(&huge_scheme));
+assert!(!safe_url_bytes(huge_scheme.as_bytes()));
 // Safe relative URLs with colons after path, query or fragment separators.
-assert!(safe_url(""));
-assert!(safe_url("./a:b"));
-assert!(safe_url("../a:b"));
-assert!(safe_url("dir/a:b"));
-assert!(safe_url("?q=a:b"));
-assert!(safe_url("#sec:1"));
-assert!(safe_url("//cdn.e.test/x"));
-assert!(safe_url("http://e.test"));
-assert!(safe_url("https://e.test"));
-assert!(safe_url("mailto:a@b.c"));
+assert!(safe_url_bytes(b""));
+assert!(safe_url_bytes(b"./a:b"));
+assert!(safe_url_bytes(b"../a:b"));
+assert!(safe_url_bytes(b"dir/a:b"));
+assert!(safe_url_bytes(b"?q=a:b"));
+assert!(safe_url_bytes(b"#sec:1"));
+assert!(safe_url_bytes(b"//cdn.e.test/x"));
+assert!(safe_url_bytes(b"http://e.test"));
+assert!(safe_url_bytes(b"https://e.test"));
+assert!(safe_url_bytes(b"mailto:a@b.c"));
 Ok(())
 });
 }
@@ -417,7 +417,7 @@ let multi_out = rt::text(&[&base, &"/?a=1&amp;nope;&amp;b=2&amp;c=3&amp;&amp;nop
 assert_eq!(&*common(&rt::text(&[&"<", &multi, &">"])), &*auto_link_html(&multi_out, &multi_out));
 let para = common("a &amp; <https://e.test/?x=1&amp;y=2> &amp; <https://e.test/?p=1&#38;q=2>");
 assert_eq!(&*para, &*rt::str_concat(&rt::str_concat("<p>a &amp; <a href=\"https://e.test/?x=1&amp;y=2\">https://e.test/?x=1&amp;y=2", "</a> &amp; <a href=\"https://e.test/?p=1&amp;q=2\">https://e.test/?p=1&amp;q=2"), "</a></p>\n"));
-// Semicolon is invalid in an email autolink; bare GFM autolinks do not decode entities.
+// Semicolon is invalid in an angle email autolink; bare GFM URL/www links keep raw entities.
 assert_eq!(&*common("<foo&amp;bar@example.com>"), "<p>&lt;foo&amp;bar@example.com&gt;</p>\n");
 let bare_www = "www.example.org/?a=1&amp;amp;b=2";
 let bare_url = rt::text(&[&base, &"/?a=1&amp;amp;b=2"]);

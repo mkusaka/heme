@@ -67,7 +67,11 @@ let dm: DirMeta = t.dirs[n.aux as u64 as usize];
 // import. Writing the zeroed non-owner size would lose the bytes whenever a non-owner
 // happens to be serialized before the credited path.
 let rec: HardlinkRec = t.hl.recs[n.aux as u64 as usize];
-(rec.asize, rec.dsize, 0)
+(rec.asize, rec.dsize, if rec.has_mtime {
+rec.mtime
+} else {
+0
+})
 } else {
 (n.asize, n.dsize, n.aux as i64)
 };
@@ -270,6 +274,7 @@ pub(crate) name: Bytes,
 pub(crate) asize: u64,
 pub(crate) dsize: u64,
 pub(crate) mtime: i64,
+pub(crate) has_mtime: bool,
 pub(crate) dev: u64,
 pub(crate) has_dev: bool,
 pub(crate) ino: u64,
@@ -351,7 +356,7 @@ pe
 
 pub(crate) fn parse_meta_obj(d: &[u8], at: &mut u64) -> Result<ParsedMeta, Bad> {
 j_expect(d, at, 123)?;
-let mut m: ParsedMeta = ParsedMeta { name: Bytes::new(), asize: 0, dsize: 0, mtime: 0, dev: 0, has_dev: false, ino: 0, nlink: 1, hlnkc: false, notreg: false, is_symlink: false, read_err: false, excl: ExcludeKind::None };
+let mut m = ParsedMeta { name: Bytes::new(), asize: 0, dsize: 0, mtime: 0, has_mtime: false, dev: 0, has_dev: false, ino: 0, nlink: 1, hlnkc: false, notreg: false, is_symlink: false, read_err: false, excl: ExcludeKind::None };
 *at = rt::json::skip_ws(d, *at);
 if *at < d.len() as u64 && d[*at as usize] == 125 {
 *at += 1;
@@ -372,6 +377,7 @@ m.asize = u64_from_json(d, at)?;
 m.dsize = u64_from_json(d, at)?;
 } else if key == "mtime" {
 m.mtime = j_mtime(d, at)?;
+m.has_mtime = true;
 } else if key == "dev" {
 m.dev = u64_from_json(d, at)?;
 m.has_dev = true;
@@ -472,6 +478,10 @@ fm.nlink
 2
 }, od, oa);
 tree.nodes[cid.raw as u64 as usize].aux = rid.raw;
+if fm.has_mtime && !tree.hl.recs[rid.raw as u64 as usize].has_mtime {
+tree.hl.recs[rid.raw as u64 as usize].has_mtime = true;
+tree.hl.recs[rid.raw as u64 as usize].mtime = fm.mtime;
+}
 if !credit_hardlink_batched(tree, rid, cid, parent_id) {
 return (cid, 0, 0, 1);
 }

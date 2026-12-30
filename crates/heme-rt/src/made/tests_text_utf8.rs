@@ -5,6 +5,61 @@ use std::sync::{Arc, Mutex};
 
 // std/text/utf8_tests.blood
 #[test]
+fn is_term_hazard_and_term_hazard_at_match_c0_del_c1_separators_and_bidi_controls() {
+    use rt::text::{is_term_hazard, term_hazard_at};
+    rt::testing::check(|| {
+        for cp in [0, 0x1b, 0x1f, 0x7f, 0x80, 0x9f, 0x61c, 0x200e, 0x200f]
+            .into_iter()
+            .chain(0x2028..0x202f)
+            .chain(0x2066..0x206a)
+        {
+            assert!(is_term_hazard(cp));
+        }
+        for cp in [
+            0x20, 0x7e, 0xa0, 0x61b, 0x200d, 0x2010, 0x2027, 0x202f, 0x2065, 0x206a, 0x1f600,
+        ] {
+            assert!(!is_term_hazard(cp));
+        }
+        let at = |b: &[u8], i| term_hazard_at(b, i).map(|d| (d.len, d.c));
+        assert_eq!(at(b"a\x1b\x7f", 0), None);
+        assert_eq!(at(b"a\x1b\x7f", 1), Some((1, 0x1b)));
+        assert_eq!(at(b"a\x1b\x7f", 2), Some((1, 0x7f)));
+        assert_eq!(at(b"a\x1b\x7f", 3), None);
+        assert_eq!(at(b"\xc2\x9b", 0), Some((2, 0x9b)));
+        assert_eq!(at(b"\xc2\xa0", 0), None);
+        assert_eq!(at(b"\xd8\x9c", 0), Some((2, 0x61c)));
+        assert_eq!(at(b"\xe2\x80\xae", 0), Some((3, 0x202e)));
+        assert_eq!(at(b"\xe2\x81\xa6", 0), Some((3, 0x2066)));
+        assert_eq!(at(b"\xe2\x80\x94", 0), None);
+        assert_eq!(at(b"\xc2", 0), None);
+        assert_eq!(at(b"\xe2\x80", 0), None);
+        assert_eq!(at(b"\xff", 0), None);
+        Ok(())
+    });
+}
+
+// std/text/utf8_tests.blood
+#[test]
+fn escape_term_hazards_replaces_c0_del_c1_separators_and_bidi_scalars_with_visible_escapes() {
+    use rt::text::escape_term_hazards;
+    rt::testing::check(|| {
+        assert_eq!(escape_term_hazards(""), "");
+        let plain = "plain/dir\\file-caf\u{e9}-\u{00a0}-\u{2014}";
+        assert_eq!(escape_term_hazards(plain), plain);
+        assert_eq!(
+            escape_term_hazards("a\nb\rc\td\0e\x1b[31m\x7f"),
+            r"a\nb\rc\td\0e\x1b[31m\x7f"
+        );
+        assert_eq!(
+            escape_term_hazards("x\u{009b}y\u{2028}\u{2029}\u{061c}\u{200e}\u{202e}\u{2066}z"),
+            r"x\u{009b}y\u{2028}\u{2029}\u{061c}\u{200e}\u{202e}\u{2066}z"
+        );
+        Ok(())
+    });
+}
+
+// std/text/utf8_tests.blood
+#[test]
 #[cfg(test)]
 fn scalar_char_answers_u_fffd_for_a_utf_16_surrogate() {
     rt::testing::check(|| {

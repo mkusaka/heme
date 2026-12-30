@@ -39,7 +39,13 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<Sample, Bad> {
 <Sample as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<Sample, Bad> {
-let v3: u64 = *v1;
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+*v1
+} else {
+rt::json::skip_ws(v0, *v1)
+}
+};
 let mut v4: Option<u64> = None;
 let mut v5: Option<u64> = None;
 let mut v6: Option<u64> = None;
@@ -356,7 +362,13 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<HwStats, Bad> {
 <HwStats as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<HwStats, Bad> {
-let v3: u64 = *v1;
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+*v1
+} else {
+rt::json::skip_ws(v0, *v1)
+}
+};
 let mut v4: Option<u64> = None;
 let mut v5: Option<u64> = None;
 let mut v6: Option<u64> = None;
@@ -491,7 +503,13 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<ParityRecord, Bad> {
 <ParityRecord as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<ParityRecord, Bad> {
-let v3: u64 = *v1;
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+*v1
+} else {
+rt::json::skip_ws(v0, *v1)
+}
+};
 let mut v4: Option<u64> = None;
 let mut v5: Option<u64> = None;
 let mut v6: Option<u64> = None;
@@ -719,7 +737,13 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<BinaryMeta, Bad> {
 <BinaryMeta as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<BinaryMeta, Bad> {
-let v3: u64 = *v1;
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+*v1
+} else {
+rt::json::skip_ws(v0, *v1)
+}
+};
 let mut v4: Option<u64> = None;
 let mut v5: Option<u64> = None;
 let mut v6: Option<u64> = None;
@@ -1055,21 +1079,17 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<TimeStats, Bad> {
 <TimeStats as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<TimeStats, Bad> {
-let v3: u64 = *v1;
-{
-let v4: u64 = v0.len() as u64;
-let v5: u64 = {
-if *v1 < v4 && v0[*v1 as usize] > 32 {
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
 *v1
 } else {
 rt::json::skip_ws(v0, *v1)
 }
 };
-if v5 < v4 && v0[v5 as usize] == 123 && v2 < 128 {
-*v1 = v5 + 1;
+if v3 < v0.len() as u64 && v0[v3 as usize] == 123 && v2 < 128 {
+*v1 = v3 + 1;
 } else {
 rt::json_derive_open_object(v0, v1, v2, "TimeStats")?;
-}
 }
 let v4: u64 = v2 + 1;
 let mut v5: u64 = 0;
@@ -1513,7 +1533,13 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<ResourceStats, Bad> {
 <ResourceStats as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<ResourceStats, Bad> {
-let v3: u64 = *v1;
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+*v1
+} else {
+rt::json::skip_ws(v0, *v1)
+}
+};
 let mut v4: Option<u64> = None;
 let mut v5: Option<u64> = None;
 let mut v6: Option<u64> = None;
@@ -1837,7 +1863,13 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<CommandReport, Bad> {
 <CommandReport as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<CommandReport, Bad> {
-let v3: u64 = *v1;
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+*v1
+} else {
+rt::json::skip_ws(v0, *v1)
+}
+};
 let mut v4: Option<u64> = None;
 let mut v5: Option<u64> = None;
 let mut v6: Option<u64> = None;
@@ -2223,21 +2255,17 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<WelchTest, Bad> {
 <WelchTest as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<WelchTest, Bad> {
-let v3: u64 = *v1;
-{
-let v4: u64 = v0.len() as u64;
-let v5: u64 = {
-if *v1 < v4 && v0[*v1 as usize] > 32 {
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
 *v1
 } else {
 rt::json::skip_ws(v0, *v1)
 }
 };
-if v5 < v4 && v0[v5 as usize] == 123 && v2 < 128 {
-*v1 = v5 + 1;
+if v3 < v0.len() as u64 && v0[v3 as usize] == 123 && v2 < 128 {
+*v1 = v3 + 1;
 } else {
 rt::json_derive_open_object(v0, v1, v2, "WelchTest")?;
-}
 }
 let v4: u64 = v2 + 1;
 let mut v5: f64 = 0.0f64;
@@ -2484,7 +2512,13 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<HostInfo, Bad> {
 <HostInfo as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<HostInfo, Bad> {
-let v3: u64 = *v1;
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+*v1
+} else {
+rt::json::skip_ws(v0, *v1)
+}
+};
 let mut v4: Option<u64> = None;
 let mut v5: Option<u64> = None;
 let mut v6: Option<u64> = None;
@@ -2788,7 +2822,13 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<ConfigSummary, Bad> {
 <ConfigSummary as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<ConfigSummary, Bad> {
-let v3: u64 = *v1;
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+*v1
+} else {
+rt::json::skip_ws(v0, *v1)
+}
+};
 let mut v4: Option<u64> = None;
 let mut v5: Option<u64> = None;
 let mut v6: Option<u64> = None;
@@ -3186,9 +3226,9 @@ rt::json::put(v1, v2, "}");
 //         ratio: f64,
 //         ci_lo: f64,
 //         ci_hi: f64,
-//         /// Two-sided Welch p-value over the two runs' wall-time samples.
-//         p_value: f64,
-//         /// `p_value < 0.05`.
+//         /// Two-sided Welch p-value over the two runs' wall-time samples; omitted when unjudged.
+//         @std.Json(omit_empty: true) p_value: Option<f64> = Option.None,
+//         /// `true` when judged and `p_value < 0.05`.
 //         significant: bool,
 //         /// Percent slower than the baseline (negative when faster).
 //         delta_pct: f64,
@@ -3202,387 +3242,234 @@ rt::json::put(v1, v2, "}");
 //     }
 impl rt::Json for ComparisonRow {
 fn absent() -> Result<ComparisonRow, Bad> {
-Ok(ComparisonRow { index: <u64 as rt::Json>::absent()?, name: <Str as rt::Json>::absent()?, status: <ComparisonStatus as rt::Json>::absent()?, baseline_median_s: <f64 as rt::Json>::absent()?, current_median_s: <f64 as rt::Json>::absent()?, ratio: <f64 as rt::Json>::absent()?, ci_lo: <f64 as rt::Json>::absent()?, ci_hi: <f64 as rt::Json>::absent()?, p_value: <f64 as rt::Json>::absent()?, significant: <bool as rt::Json>::absent()?, delta_pct: <f64 as rt::Json>::absent()?, direction: <ComparisonDirection as rt::Json>::absent()?, regression: <bool as rt::Json>::absent()?, verdict: <Str as rt::Json>::absent()? })
+Ok(ComparisonRow { index: <u64 as rt::Json>::absent()?, name: <Str as rt::Json>::absent()?, status: <ComparisonStatus as rt::Json>::absent()?, baseline_median_s: <f64 as rt::Json>::absent()?, current_median_s: <f64 as rt::Json>::absent()?, ratio: <f64 as rt::Json>::absent()?, ci_lo: <f64 as rt::Json>::absent()?, ci_hi: <f64 as rt::Json>::absent()?, significant: <bool as rt::Json>::absent()?, delta_pct: <f64 as rt::Json>::absent()?, direction: <ComparisonDirection as rt::Json>::absent()?, regression: <bool as rt::Json>::absent()?, verdict: <Str as rt::Json>::absent()?, p_value: None })
 }
 fn from_json(v0: &[u8], v1: &mut u64) -> Result<ComparisonRow, Bad> {
 <ComparisonRow as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<ComparisonRow, Bad> {
-let v3: u64 = *v1;
-{
-let v4: u64 = v0.len() as u64;
-let v5: u64 = {
-if *v1 < v4 && v0[*v1 as usize] > 32 {
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
 *v1
 } else {
 rt::json::skip_ws(v0, *v1)
 }
 };
-if v5 < v4 && v0[v5 as usize] == 123 && v2 < 128 {
-*v1 = v5 + 1;
-} else {
+let mut v4: Option<u64> = None;
+let mut v5: Option<u64> = None;
+let mut v6: Option<u64> = None;
+let mut v7: Option<u64> = None;
+let mut v8: Option<u64> = None;
+let mut v9: Option<u64> = None;
+let mut v10: Option<u64> = None;
+let mut v11: Option<u64> = None;
+let mut v12: Option<u64> = None;
+let mut v13: Option<u64> = None;
+let mut v14: Option<u64> = None;
+let mut v15: Option<u64> = None;
+let mut v16: Option<u64> = None;
+let mut v17: Option<u64> = None;
+{
 rt::json_derive_open_object(v0, v1, v2, "ComparisonRow")?;
-}
-}
-let v4: u64 = v2 + 1;
-let mut v5: u64 = 0;
-let mut v6: Str = Str::new();
-let mut v7: Option<ComparisonStatus> = None;
-let mut v8: f64 = 0.0f64;
-let mut v9: f64 = 0.0f64;
-let mut v10: f64 = 0.0f64;
-let mut v11: f64 = 0.0f64;
-let mut v12: f64 = 0.0f64;
-let mut v13: f64 = 0.0f64;
-let mut v14: f64 = 0.0f64;
-let mut v15: Option<ComparisonDirection> = None;
-let mut v16: Str = Str::new();
-let mut v17: u64 = 0;
-let mut v18: u64 = 0;
-let mut v19: u64 = 14;
-{
-let mut v20: Option<Bad> = None;
-if let Err(v21) = 'try_13: {
-let mut v21: bool = false;
-{
-{
-let v22: u64 = rt::json::skip_ws(v0, *v1);
-if v22 <= v0.len() as u64 && v0.len() as u64 - v22 >= 8 && load_u64_le(v0, v22) == 4189042980279970082 {
-{
-*v1 = v22 + 8;
-v19 = 0;
-v5 = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <u64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-v18 = v18 | 1;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v23: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v23 <= v0.len() as u64 && v0.len() as u64 - v23 >= 7 && load_u32_le(v0, v23) == 1835101730 && load_u32_le(v0, v23 + 3) == 975332717 {
-{
-*v1 = v23 + 7;
-v19 = 1;
-v6 = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match rt::json::get_str(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-v18 = v18 | 2;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v24: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v24 <= v0.len() as u64 && v0.len() as u64 - v24 >= 9 && load_u64_le(v0, v24) ^ 2482456962322952994 | load_u64_le(v0, v24 + 1) ^ 4189037551708894323 == 0 {
-{
-*v1 = v24 + 9;
-v19 = 2;
-v7 = Some(match <ComparisonStatus as rt::Json>::from_json_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_13 Err(e) });
-v18 = v18 | 4;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v25: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v25 <= v0.len() as u64 && v0.len() as u64 - v25 >= 20 && load_u64_le(v0, v25) == 7956009399709950498 && load_u64_le(v0, v25 + 8) == 7953754296832319333 && load_u64_le(v0, v25 + 12) == 4189037457118947684 {
-{
-*v1 = v25 + 20;
-v19 = 3;
-v8 = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <f64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-v18 = v18 | 8;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v26: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v26 <= v0.len() as u64 && v0.len() as u64 - v26 >= 19 && load_u64_le(v0, v26) == 8389754698058785570 && load_u64_le(v0, v26 + 8) == 6876540786325155167 && load_u64_le(v0, v26 + 11) == 4189037457118947684 {
-{
-*v1 = v26 + 19;
-v19 = 4;
-v9 = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <f64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-v18 = v18 | 16;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v27: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v27 <= v0.len() as u64 && v0.len() as u64 - v27 >= 8 && load_u64_le(v0, v27) == 4189033102122775074 {
-{
-*v1 = v27 + 8;
-v19 = 5;
-v10 = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <f64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-v18 = v18 | 32;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v28: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v28 <= v0.len() as u64 && v0.len() as u64 - v28 >= 8 && load_u64_le(v0, v28) == 4189033114655875874 {
-{
-*v1 = v28 + 8;
-v19 = 6;
-v11 = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <f64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-v18 = v18 | 64;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v29: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v29 <= v0.len() as u64 && v0.len() as u64 - v29 >= 8 && load_u64_le(v0, v29) == 4189026500406240034 {
-{
-*v1 = v29 + 8;
-v19 = 7;
-v12 = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <f64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-v18 = v18 | 128;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v30: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v30 <= v0.len() as u64 && v0.len() as u64 - v30 >= 10 && load_u64_le(v0, v30) ^ 7310868735959461922 | load_u64_le(v0, v30 + 2) ^ 4189022158411888223 == 0 {
-{
-*v1 = v30 + 10;
-v19 = 8;
-v13 = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <f64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-v18 = v18 | 256;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v31: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v31 <= v0.len() as u64 && v0.len() as u64 - v31 >= 14 && load_u64_le(v0, v31) ^ 7594873744509203234 | load_u64_le(v0, v31 + 6) ^ 4189038620837112166 == 0 {
-{
-*v1 = v31 + 14;
-v19 = 9;
-if {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <bool as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-} {
-v17 = v17 | 512;
-}
-v18 = v18 | 512;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v32: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v32 <= v0.len() as u64 && v0.len() as u64 - v32 >= 12 && load_u64_le(v0, v32) ^ 8097297807698125858 | load_u64_le(v0, v32 + 4) ^ 4189038573843865972 == 0 {
-{
-*v1 = v32 + 12;
-v19 = 10;
-v14 = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <f64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-v18 = v18 | 1024;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v33: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v33 <= v0.len() as u64 && v0.len() as u64 - v33 >= 12 && load_u64_le(v0, v33) ^ 7598807758643225634 | load_u64_le(v0, v33 + 4) ^ 4189032028197643109 == 0 {
-{
-*v1 = v33 + 12;
-v19 = 11;
-v15 = Some(match <ComparisonDirection as rt::Json>::from_json_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_13 Err(e) });
-v18 = v18 | 2048;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v34: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v34 <= v0.len() as u64 && v0.len() as u64 - v34 >= 13 && load_u64_le(v0, v34) ^ 8319104478718816802 | load_u64_le(v0, v34 + 5) ^ 4189032028197581669 == 0 {
-{
-*v1 = v34 + 13;
-v19 = 12;
-if {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <bool as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-} {
-v17 = v17 | 4096;
-}
-v18 = v18 | 4096;
-}
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 44 {
-let v35: u64 = rt::json::skip_ws(v0, *v1 + 1);
-if v35 <= v0.len() as u64 && v0.len() as u64 - v35 >= 10 && load_u64_le(v0, v35) ^ 8386662811230893602 | load_u64_le(v0, v35 + 2) ^ 4189038573726757477 == 0 {
-{
-*v1 = v35 + 10;
-v19 = 13;
-v16 = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match rt::json::get_str(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-v18 = v18 | 8192;
-}
-let v36: u64 = rt::json::skip_ws(v0, *v1);
-if v36 < v0.len() as u64 && v0[v36 as usize] == 125 {
-*v1 = v36 + 1;
-v21 = true;
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-}
-v19 = 14;
-}
-if !v21 {
-{
-let mut v22: bool = v18 == 0;
-let mut v23: u64 = 0;
+let mut v18: bool = true;
+let mut v19: u64 = 0;
 loop {
-let v24: u64 = match match rt::json_derive_next_field(v0, v1, v22, b"\x05;\0\0\0\0\0\0\0\0\0B\0Y\0)\0\x16\0\0\0\0\0\0\0|\0\0\0\x08\0\x01\0\0\0\0\0\0\0I\0f\0\x08\x01P\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0q\0\x0e\0\x05\0index\x04\x01name\x06\x02status\x11\x03baseline_median_s\x10\x04current_median_s\x05\x05ratio\x05\x06ci_lo\x05\x07ci_hi\x07\x08p_value\x0b\tsignificant\t\ndelta_pct\t\x0bdirection\n\x0cregression\x07\rverdict", &mut v23) { Ok(v) => v, Err(e) => break 'try_13 Err(e) } {
+let v20: u64 = match rt::json_derive_scan_next_field(v0, v1, v18, b"\x05;\0\0\0\0\0\0\0\0\0B\0Y\0)\0\x16\0\0\0\0\0\0\0|\0\0\0\x08\0\x01\0\0\0\0\0\0\0I\0f\0\x08\x01P\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0q\0\x0e\0\x05\0index\x04\x01name\x06\x02status\x11\x03baseline_median_s\x10\x04current_median_s\x05\x05ratio\x05\x06ci_lo\x05\x07ci_hi\x07\x08p_value\x0b\tsignificant\t\ndelta_pct\t\x0bdirection\n\x0cregression\x07\rverdict", &mut v19)? {
 None => break,
-Some(v24) => {
-v22 = false;
-match v24 {
-Some(v25) => v25,
+Some(v20) => {
+v18 = false;
+match v20 {
+Some(v21) => v21,
 None => {
-match rt::json::skip_value_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
+rt::json::skip_value_at(v0, v1, v2 + 1)?;
 continue;
 },
 }
 },
 };
-let v25: u64 = 1u64 << v24;
-if v18 & v25 != 0 {
-v19 = v24;
-break 'try_13 Err(rt::json_derive_bad_duplicate(v23));
-}
-v19 = v24;
-match v24 {
-0 => { v5 = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <u64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-}; },
-1 | 13 => {
-let v26: Str = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match rt::json::get_str(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-match v24 {
-1 => { v6 = v26; },
-13 => { v16 = v26; },
-_ => {},
-}
-},
-2 => { v7 = Some(match <ComparisonStatus as rt::Json>::from_json_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }); },
-3 | 4 | 5 | 6 | 7 | 8 | 10 => {
-let v26: f64 = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <f64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-match v24 {
-3 => { v8 = v26; },
-4 => { v9 = v26; },
-5 => { v10 = v26; },
-6 => { v11 = v26; },
-7 => { v12 = v26; },
-8 => { v13 = v26; },
-10 => { v14 = v26; },
-_ => {},
-}
-},
-9 | 12 => {
-let v26: bool = {
-if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
-*v1 = *v1 + 1;
-}
-match <bool as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
-};
-match v24 {
-9 => if v26 {
-v17 = v17 | 512;
-},
-12 => if v26 {
-v17 = v17 | 4096;
-},
-_ => {},
-}
-},
-11 => { v15 = Some(match <ComparisonDirection as rt::Json>::from_json_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }); },
-_ => {},
-}
-v18 = v18 | v25;
-v19 = 14;
-}
-}
-if v18 & 16383 != 16383 {
-v19 = (16383 ^ v18 & 16383).trailing_zeros() as u64;
-break 'try_13 Err(rt::json_derive_bad_missing(v3, b"\0\x03\0u64\x03\x01str\x10\x02ComparisonStatus\x03\x03f64\x03\x04f64\x03\x05f64\x03\x06f64\x03\x07f64\x03\x08f64\x04\tbool\x03\nf64\x13\x0bComparisonDirection\x04\x0cbool\x03\rstr", v19));
-}
-}
-Ok(())
-} { v20 = Some(v21.clone()); }
 match v20 {
-Some(v21) => return Err(rt::json_derive_bad_in_slot(v21, b"\x05;\0\0\0\0\0\0\0\0\0B\0Y\0)\0\x16\0\0\0\0\0\0\0|\0\0\0\x08\0\x01\0\0\0\0\0\0\0I\0f\0\x08\x01P\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0q\0\x0e\0\x05\0index\x04\x01name\x06\x02status\x11\x03baseline_median_s\x10\x04current_median_s\x05\x05ratio\x05\x06ci_lo\x05\x07ci_hi\x07\x08p_value\x0b\tsignificant\t\ndelta_pct\t\x0bdirection\n\x0cregression\x07\rverdict", v19)),
-None => {},
+0 => if matches!(v4, None) {
+v4 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "index", "a unique field", rt::json::Token::Str));
+},
+1 => if matches!(v5, None) {
+v5 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "name", "a unique field", rt::json::Token::Str));
+},
+2 => if matches!(v6, None) {
+v6 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "status", "a unique field", rt::json::Token::Str));
+},
+3 => if matches!(v7, None) {
+v7 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "baseline_median_s", "a unique field", rt::json::Token::Str));
+},
+4 => if matches!(v8, None) {
+v8 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "current_median_s", "a unique field", rt::json::Token::Str));
+},
+5 => if matches!(v9, None) {
+v9 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "ratio", "a unique field", rt::json::Token::Str));
+},
+6 => if matches!(v10, None) {
+v10 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "ci_lo", "a unique field", rt::json::Token::Str));
+},
+7 => if matches!(v11, None) {
+v11 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "ci_hi", "a unique field", rt::json::Token::Str));
+},
+8 => if matches!(v12, None) {
+v12 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "p_value", "a unique field", rt::json::Token::Str));
+},
+9 => if matches!(v13, None) {
+v13 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "significant", "a unique field", rt::json::Token::Str));
+},
+10 => if matches!(v14, None) {
+v14 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "delta_pct", "a unique field", rt::json::Token::Str));
+},
+11 => if matches!(v15, None) {
+v15 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "direction", "a unique field", rt::json::Token::Str));
+},
+12 => if matches!(v16, None) {
+v16 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "regression", "a unique field", rt::json::Token::Str));
+},
+13 => if matches!(v17, None) {
+v17 = Some(*v1);
+} else {
+return Err(rt::json_derive_bad_field(v19, "verdict", "a unique field", rt::json::Token::Str));
+},
+_ => {},
+}
+rt::json::skip_value_at(v0, v1, v2 + 1)?;
 }
 }
-let v20: ComparisonStatus = match v7 {
-Some(v20) => v20,
-_ => return Err(rt::json_derive_bad(v3, "", rt::json::Token::Missing)),
+let v18: u64 = *v1;
+let v19: u64 = match v4 {
+Some(v19) => {
+*v1 = v19;
+<u64 as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v20| rt::json_derive_bad_in_field(v20, "index"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "index", "u64", rt::json::Token::Missing)),
 };
-let v21: bool = v17 & 512 != 0;
-let v22: ComparisonDirection = match v15 {
-Some(v22) => v22,
-_ => return Err(rt::json_derive_bad(v3, "", rt::json::Token::Missing)),
+let v20: Str = match v5 {
+Some(v20) => {
+*v1 = v20;
+<Str as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v21| rt::json_derive_bad_in_field(v21, "name"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "name", "str", rt::json::Token::Missing)),
 };
-let v23: bool = v17 & 4096 != 0;
-Ok(ComparisonRow { index: v5, name: v6, status: v20, baseline_median_s: v8, current_median_s: v9, ratio: v10, ci_lo: v11, ci_hi: v12, p_value: v13, significant: v21, delta_pct: v14, direction: v22, regression: v23, verdict: v16 })
+let v21: ComparisonStatus = match v6 {
+Some(v21) => {
+*v1 = v21;
+<ComparisonStatus as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v22| rt::json_derive_bad_in_field(v22, "status"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "status", "ComparisonStatus", rt::json::Token::Missing)),
+};
+let v22: f64 = match v7 {
+Some(v22) => {
+*v1 = v22;
+<f64 as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v23| rt::json_derive_bad_in_field(v23, "baseline_median_s"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "baseline_median_s", "f64", rt::json::Token::Missing)),
+};
+let v23: f64 = match v8 {
+Some(v23) => {
+*v1 = v23;
+<f64 as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v24| rt::json_derive_bad_in_field(v24, "current_median_s"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "current_median_s", "f64", rt::json::Token::Missing)),
+};
+let v24: f64 = match v9 {
+Some(v24) => {
+*v1 = v24;
+<f64 as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v25| rt::json_derive_bad_in_field(v25, "ratio"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "ratio", "f64", rt::json::Token::Missing)),
+};
+let v25: f64 = match v10 {
+Some(v25) => {
+*v1 = v25;
+<f64 as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v26| rt::json_derive_bad_in_field(v26, "ci_lo"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "ci_lo", "f64", rt::json::Token::Missing)),
+};
+let v26: f64 = match v11 {
+Some(v26) => {
+*v1 = v26;
+<f64 as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v27| rt::json_derive_bad_in_field(v27, "ci_hi"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "ci_hi", "f64", rt::json::Token::Missing)),
+};
+let v27: bool = match v13 {
+Some(v27) => {
+*v1 = v27;
+<bool as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v28| rt::json_derive_bad_in_field(v28, "significant"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "significant", "bool", rt::json::Token::Missing)),
+};
+let v28: f64 = match v14 {
+Some(v28) => {
+*v1 = v28;
+<f64 as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v29| rt::json_derive_bad_in_field(v29, "delta_pct"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "delta_pct", "f64", rt::json::Token::Missing)),
+};
+let v29: ComparisonDirection = match v15 {
+Some(v29) => {
+*v1 = v29;
+<ComparisonDirection as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v30| rt::json_derive_bad_in_field(v30, "direction"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "direction", "ComparisonDirection", rt::json::Token::Missing)),
+};
+let v30: bool = match v16 {
+Some(v30) => {
+*v1 = v30;
+<bool as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v31| rt::json_derive_bad_in_field(v31, "regression"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "regression", "bool", rt::json::Token::Missing)),
+};
+let v31: Str = match v17 {
+Some(v31) => {
+*v1 = v31;
+<Str as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v32| rt::json_derive_bad_in_field(v32, "verdict"))?
+},
+_ => return Err(rt::json_derive_bad_field(v3, "verdict", "str", rt::json::Token::Missing)),
+};
+*v1 = v18;
+let mut v32: ComparisonRow = ComparisonRow { index: v19, name: v20, status: v21, baseline_median_s: v22, current_median_s: v23, ratio: v24, ci_lo: v25, ci_hi: v26, significant: v27, delta_pct: v28, direction: v29, regression: v30, verdict: v31, p_value: None };
+match v12 {
+Some(v33) => {
+*v1 = v33;
+v32.p_value = <Option<f64> as rt::Json>::from_json_at(v0, v1, v2 + 1).map_err(|v34| rt::json_derive_bad_in_field(v34, "p_value"))?;
+},
+_ => {},
+}
+*v1 = v18;
+Ok(v32)
 }
 fn to_json(&self, v1: &mut [u8], v2: &mut u64) {
-rt::json::put(v1, v2, "{\"index\":");
+rt::json::put(v1, v2, "{");
+rt::json::put(v1, v2, "\"index\":");
 rt::Json::to_json(&self.index, v1, v2);
 rt::json::put(v1, v2, ",\"name\":");
 rt::Json::to_json(&self.name, v1, v2);
@@ -3598,8 +3485,10 @@ rt::json::put(v1, v2, ",\"ci_lo\":");
 rt::Json::to_json(&self.ci_lo, v1, v2);
 rt::json::put(v1, v2, ",\"ci_hi\":");
 rt::Json::to_json(&self.ci_hi, v1, v2);
+if !matches!(self.p_value, None) {
 rt::json::put(v1, v2, ",\"p_value\":");
 rt::Json::to_json(&self.p_value, v1, v2);
+}
 rt::json::put(v1, v2, ",\"significant\":");
 rt::Json::to_json(&self.significant, v1, v2);
 rt::json::put(v1, v2, ",\"delta_pct\":");
@@ -3632,21 +3521,17 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<ComparisonReport, Bad> {
 <ComparisonReport as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<ComparisonReport, Bad> {
-let v3: u64 = *v1;
-{
-let v4: u64 = v0.len() as u64;
-let v5: u64 = {
-if *v1 < v4 && v0[*v1 as usize] > 32 {
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
 *v1
 } else {
 rt::json::skip_ws(v0, *v1)
 }
 };
-if v5 < v4 && v0[v5 as usize] == 123 && v2 < 128 {
-*v1 = v5 + 1;
+if v3 < v0.len() as u64 && v0[v3 as usize] == 123 && v2 < 128 {
+*v1 = v3 + 1;
 } else {
 rt::json_derive_open_object(v0, v1, v2, "ComparisonReport")?;
-}
 }
 let v4: u64 = v2 + 1;
 let mut v5: Str = Str::new();
@@ -3658,7 +3543,7 @@ let mut v10: u64 = 0;
 let mut v11: u64 = 5;
 {
 let mut v12: Option<Bad> = None;
-if let Err(v13) = 'try_15: {
+if let Err(v13) = 'try_14: {
 let mut v13: bool = false;
 {
 {
@@ -3671,7 +3556,7 @@ v5 = {
 if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
 *v1 = *v1 + 1;
 }
-match rt::json::get_str(v0, v1) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }
+match rt::json::get_str(v0, v1) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }
 };
 v10 = v10 | 1;
 }
@@ -3684,7 +3569,7 @@ v6 = {
 if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
 *v1 = *v1 + 1;
 }
-match <Option<f64> as rt::Json>::from_json_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }
+match <Option<f64> as rt::Json>::from_json_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }
 };
 v10 = v10 | 2;
 }
@@ -3699,7 +3584,7 @@ v7 = {
 if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
 *v1 = *v1 + 1;
 }
-match <u64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }
+match <u64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }
 };
 v10 = v10 | 4;
 }
@@ -3713,7 +3598,7 @@ if {
 if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
 *v1 = *v1 + 1;
 }
-match <bool as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }
+match <bool as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }
 } {
 v9 = v9 | 8;
 }
@@ -3725,7 +3610,7 @@ if v17 <= v0.len() as u64 && v0.len() as u64 - v17 >= 7 && load_u32_le(v0, v17) 
 {
 *v1 = v17 + 7;
 v11 = 4;
-v8 = match <Vec<ComparisonRow> as rt::Json>::from_json_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_15 Err(e) };
+v8 = match <Vec<ComparisonRow> as rt::Json>::from_json_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
 v10 = v10 | 16;
 }
 let v18: u64 = rt::json::skip_ws(v0, *v1);
@@ -3748,14 +3633,14 @@ if !v13 {
 let mut v14: bool = v10 == 0;
 let mut v15: u64 = 0;
 loop {
-let v16: u64 = match match rt::json_derive_next_field(v0, v1, v14, b"\0\x08\0baseline\x16\x01fail_on_regression_pct\x0b\x02regressions\x06\x03failed\x04\x04rows", &mut v15) { Ok(v) => v, Err(e) => break 'try_15 Err(e) } {
+let v16: u64 = match match rt::json_derive_next_field(v0, v1, v14, b"\0\x08\0baseline\x16\x01fail_on_regression_pct\x0b\x02regressions\x06\x03failed\x04\x04rows", &mut v15) { Ok(v) => v, Err(e) => break 'try_14 Err(e) } {
 None => break,
 Some(v16) => {
 v14 = false;
 match v16 {
 Some(v17) => v17,
 None => {
-match rt::json::skip_value_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_15 Err(e) };
+match rt::json::skip_value_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
 continue;
 },
 }
@@ -3764,7 +3649,7 @@ continue;
 let v17: u64 = 1u64 << v16;
 if v10 & v17 != 0 {
 v11 = v16;
-break 'try_15 Err(rt::json_derive_bad_duplicate(v15));
+break 'try_14 Err(rt::json_derive_bad_duplicate(v15));
 }
 v11 = v16;
 match v16 {
@@ -3772,29 +3657,29 @@ match v16 {
 if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
 *v1 = *v1 + 1;
 }
-match rt::json::get_str(v0, v1) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }
+match rt::json::get_str(v0, v1) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }
 }; },
 1 => { v6 = {
 if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
 *v1 = *v1 + 1;
 }
-match <Option<f64> as rt::Json>::from_json_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }
+match <Option<f64> as rt::Json>::from_json_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }
 }; },
 2 => { v7 = {
 if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
 *v1 = *v1 + 1;
 }
-match <u64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }
+match <u64 as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }
 }; },
 3 => if {
 if *v1 < v0.len() as u64 && v0[*v1 as usize] == 32 {
 *v1 = *v1 + 1;
 }
-match <bool as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }
+match <bool as rt::Json>::from_json(v0, v1) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }
 } {
 v9 = v9 | 8;
 },
-4 => { v8 = match <Vec<ComparisonRow> as rt::Json>::from_json_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }; },
+4 => { v8 = match <Vec<ComparisonRow> as rt::Json>::from_json_at(v0, v1, v4) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }; },
 _ => {},
 }
 v10 = v10 | v17;
@@ -3803,7 +3688,7 @@ v11 = 5;
 }
 if v10 & 29 != 29 {
 v11 = (29 ^ v10 & 29).trailing_zeros() as u64;
-break 'try_15 Err(rt::json_derive_bad_missing(v3, b"\0\x03\0str\x03\x02u64\x04\x03bool\x03\x04Vec", v11));
+break 'try_14 Err(rt::json_derive_bad_missing(v3, b"\0\x03\0str\x03\x02u64\x04\x03bool\x03\x04Vec", v11));
 }
 }
 Ok(())
@@ -3864,7 +3749,13 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<SuiteReport, Bad> {
 <SuiteReport as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<SuiteReport, Bad> {
-let v3: u64 = *v1;
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+*v1
+} else {
+rt::json::skip_ws(v0, *v1)
+}
+};
 let mut v4: Option<u64> = None;
 let mut v5: Option<u64> = None;
 let mut v6: Option<u64> = None;

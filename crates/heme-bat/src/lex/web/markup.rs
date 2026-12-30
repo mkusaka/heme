@@ -110,9 +110,10 @@ state.mode = LexMode::MarkupTag;
 return n;
 }
 if !is_ident_start(line[at as usize]) {
-emit_span(spans, at + 1, TokenKind::Punctuation, emit);
+let end = utf8_scalar_end(line, at);
+emit_span(spans, end, TokenKind::Punctuation, emit);
 state.mode = LexMode::Normal;
-return at + 1;
+return end;
 }
 let end: u64 = webmk_name_end(line, at);
 emit_span(spans, end, TokenKind::Tag, emit);

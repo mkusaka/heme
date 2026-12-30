@@ -1216,9 +1216,9 @@ match &opts.raw_pattern {
 Some(rp) => if matches!(opts.kind, Kind::Exact) {
 Ok(Pattern::compile_raw_exact(rp, opts.case, opts.reach))
 } else {
-Ok(Pattern::compile_raw_literal(rp, opts.case, opts.reach))
+Ok(Pattern::compile_raw_literal(rp, opts.case, opts.reach, rt::path::host_flavor()))
 },
-None => Pattern::compile(&opts.pattern, opts.kind, opts.case, opts.reach),
+None => Pattern::compile(&opts.pattern, opts.kind, opts.case, opts.reach, rt::path::host_flavor()),
 }
 }
 
@@ -1513,7 +1513,7 @@ match serial_search_run_fds(&opts, &pat, OutMode::Capture, &mut pre_fds) { Ok(v)
 if opts.show_errors {
 report_par_diags(&res.diags);
 }
-break 'defer_22 Ok(Exec::run_many(&opts.exec, &res.captured, opts.threads, &opts.base, opts.batch_size));
+break 'defer_22 Ok(Exec::run_many(&opts.exec, &res.captured, opts.threads, &opts.base, opts.batch_size, &opts.path_separator));
 }
 let plan: heme_walk::FdPlan = resolve_par_plan(opts.threads);
 // `-j 1` takes the serial depth-first engine: `openat` off the directory already open, the
@@ -1588,11 +1588,23 @@ rt::sys::stdio::eprintln("hfd: a path, pattern, or ignore file is not UTF-8");
 }, }
 }
 
+/// Runs `exec_raw_words` under a scoped `SIGPIPE` guard so `bfd` still turns closed-pipe writes
+/// into `EPIPE`, while `std.sys.WatchedSpawn` resets an owned `SIG_IGN` to `SIG_DFL` in spawned
+/// children (`-x`/`-X`, `--owner`) and preserves an inherited `SIG_IGN`.
+pub(crate) fn exec_raw_words_scoped(raw_words: &Vec<Bytes>) -> u8 {
+let sigpipe: Option<SigpipeGuard> = rt::sys::ignore_sigpipe_scoped().ok();
+let code: u8 = exec_raw_words(raw_words);
+match sigpipe {
+Some(g) => g.restore(),
+None => {},
+}
+code
+}
+
 pub fn main() -> u8 {
 {
-rt::sys::process::ignore_sigpipe();
 let raw_args: Vec<Bytes> = rt::os::args_bytes();
-exec_raw_words(&raw_args)
+exec_raw_words_scoped(&raw_args)
 }
 }
 

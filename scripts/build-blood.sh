@@ -19,6 +19,32 @@ repo=$(top repository)
 tag=$(top tag)
 commit=$(top commit)
 
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64) host=linux-x86_64 ;;
+  Linux-aarch64) host=linux-arm64 ;;
+  Darwin-arm64) host=macos-arm64 ;;
+  *) echo "$0: unsupported host $(uname -s) $(uname -m)" >&2; exit 1 ;;
+esac
+sum=$(top "$host")
+printf '%s\n' "$sum" | grep -Eq '^[0-9a-f]{64}$' || {
+  echo "$0: no toolchain checksum for $tag ($host)" >&2; exit 1
+}
+
+# A checkout alone does not identify the compiler or any cached executables.
+key="$tag $commit $host $sum"
+if [ -e "$dir/toolchain" ] || [ -e "$dir/bin" ]; then
+  if [ ! -f "$dir/.heme-pin" ] || [ "$(head -1 "$dir/.heme-pin")" != "$key" ]; then
+    echo "$0: stale or unidentified cache at $dir; use a fresh directory" >&2; exit 1
+  fi
+fi
+if [ -d "$dir/src/.git" ]; then
+  actual=$(git -C "$dir/src" rev-parse HEAD)
+  [ "$actual" = "$commit" ] || {
+    echo "$0: $dir contains Blood $actual, expected $tag ($commit); use a fresh directory" >&2
+    exit 1
+  }
+fi
+
 # Binary names contain no spaces, so splitting is intended.
 # shellcheck disable=SC2046
 [ $# -gt 0 ] || set -- $(sed -n 's/^binary = "\(.*\)"/\1/p' "$upstream")
@@ -35,16 +61,12 @@ for binary in "$@"; do
   [ -n "$entry" ] || { echo "$0: unknown binary $binary" >&2; exit 2; }
   [ -x "$dir/bin/${entry%% *}" ] || missing=1
 done
-[ -n "$missing" ] || exit 0
-
-# Checksums come from SHA256SUMS.txt of the pinned release. Update them together with the tag.
-[ "$tag" = v0.0.25 ] || { echo "$0: no toolchain checksums for $tag" >&2; exit 1; }
-case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) host=linux-x86_64 sum=0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84 ;;
-  Linux-aarch64) host=linux-arm64 sum=68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249 ;;
-  Darwin-arm64) host=macos-arm64 sum=d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566 ;;
-  *) echo "$0: unsupported host $(uname -s) $(uname -m)" >&2; exit 1 ;;
-esac
+# CI restores only bin/ and the pin. Translation also needs src/ and toolchain/.
+if [ -z "$missing" ]; then
+  if [ "${HEME_BLOOD_SOURCES:-0}" != 1 ] || { [ -d "$dir/src/.git" ] && [ -x "$dir/toolchain/blood" ]; }; then
+    exit 0
+  fi
+fi
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
@@ -57,6 +79,7 @@ if [ ! -x "$dir/toolchain/blood" ]; then
   rm -rf "$dir/toolchain.tmp"
   mkdir "$dir/toolchain.tmp"
   tar -xzf "$archive" -C "$dir/toolchain.tmp"
+  printf '%s\n' "$key" > "$dir/.heme-pin"
   mv "$dir/toolchain.tmp" "$dir/toolchain"
   rm "$archive"
 fi

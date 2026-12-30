@@ -3,6 +3,7 @@ layer std.sys.Env.Test
 layer std.sys.MemFs
 layer std.sys.SimFs
 layer std.sys.Stdio.Capture
+layer std.sys.SystemProcess
 std.Map.clear
 std.Map.contains
 std.Map.for_each
@@ -12,6 +13,7 @@ std.Map.insert
 std.Map.len
 std.Map.new
 std.Map.with_capacity
+std.Vec.contains
 std.Vec.sort_by
 std.bytes.Bytes.push_hex
 std.bytes.Bytes.push_i64
@@ -27,6 +29,7 @@ std.json.decode_value_bytes
 std.os.Errno.name
 std.os.args
 std.os.current_pid
+std.path.is_fully_qualified_win
 std.sim.mem_tree_symlink
 std.sim.sim_fs
 std.sim.sim_fs_run
@@ -53,6 +56,7 @@ std.sys.Stdio.write_err_bytes
 std.sys.Stdio.write_out_or_broken_pipe
 std.sys.io
 std.sys.io_of
+std.sys.win_filetime_to_timespec
 std.text.Char
 std.text.ascii_lower_str
 std.text.from_utf8_lossy
@@ -60,17 +64,20 @@ std.text.is_char_boundary
 std.text.join
 std.text.push_char
 std.text.push_hex_u64
+std.text.push_u64
 std.text.str_width
 std.text.str_width_range
 std.time.nanos
 std.u64.add_carry
 std.u64.div_rem_wide
 std.u64.mul_wide
+std.utf16.utf16_to_utf8_lossy
 type ArgOptions
 type ArgRole
 type Attrs
 type Case
 type CmdId
+type ColorDepth
 type Command
 type DirEntry
 type DivByZero

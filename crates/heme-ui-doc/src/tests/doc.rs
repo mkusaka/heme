@@ -1,5 +1,7 @@
 //! `pkg/ui_doc/doc_tests.blood`.
 use crate::*;
+#[allow(unused_imports)]
+use crate::tests_limit::*;
 
 #[test]
 fn snap_inside_a_combining_sequence_crlf_and_a_supplementary_zwj_cluster_before_slicing() {
@@ -488,7 +490,7 @@ Ok(())
 }
 
 pub(crate) fn make_change(rev: u64, deleted_len: u64, inserted_len: u64) -> Change {
-Change { delta: EditDelta { at: 0, deleted_len, inserted_len, rev }, removed: Str::new(), inserted: Str::new() }
+Change { delta: EditDelta { at: 0, deleted_len, inserted_len, rev }, before_caret: 0, after_caret: 0, removed: Str::new(), inserted: Str::new() }
 }
 
 #[test]
@@ -1215,6 +1217,48 @@ assert!(matches!(apply_edit_zero_alloc(&mut document, &Edit::Undo), Some(_)));
 assert_eq!(document.len(), 22);
 assert_eq!(heap_allocs(), allocs_before);
 assert_eq!(rt::perf::heap_bytes(), bytes_before);
+Ok(())
+});
+}
+
+#[test]
+fn undo_and_redo_restore_pre_edit_and_post_edit_carets_across_trimming() {
+rt::testing::check(|| {
+let cases: [(Str, u64, u64, Str, u64, u64); 8] = [(Str::lit("abcd"), 2, 2, Str::lit("XY"), 2, 4), (Str::lit("abcd"), 1, 2, Str::new(), 2, 1), (Str::lit("abcd"), 2, 1, Str::new(), 1, 1), (Str::lit("one two"), 4, 0, Str::new(), 0, 0), (Str::lit("abcdef"), 1, 4, Str::lit("X"), 4, 2), (Str::lit("abcdef"), 4, 1, Str::lit("X"), 1, 2), (Str::lit("Ae\u{0301}Z"), 3, 2, Str::new(), 1, 1), (Str::lit("\u{1F1FA}x\u{1F1F8}"), 5, 4, Str::new(), 4, 8)];
+for (seed, a, c, repl, before_c, after_c) in cases.iter() {
+let mut doc = Document::new(rt::owned(&seed), HistoryLimit { edits: 64, bytes: 1_048_576 });
+let sel = Selection { anchor: *a, caret: *c };
+assert!(matches!(doc.last_caret(), None));
+assert!(matches!(doc.apply(0, &Edit::Replace { selection: sel, text: rt::owned(&repl) }), Some(_)));
+let edited = doc.to_str();
+assert!(doc.last_caret() == Some(*after_c));
+assert!(matches!(doc.apply(0, &Edit::Undo), None));
+assert!(doc.last_caret() == Some(*after_c));
+assert!(matches!(doc.apply(1, &Edit::Undo), Some(_)));
+assert_eq!(&*doc.text(), AsRef::<str>::as_ref(&seed));
+assert!(doc.last_caret() == Some(*before_c));
+assert!(matches!(doc.apply(2, &Edit::Redo), Some(_)));
+assert_eq!(&*doc.text(), &*edited);
+assert!(doc.last_caret() == Some(*after_c));
+}
+let mut d = Document::new(Str::lit("abcdef"), HistoryLimit { edits: 10, bytes: 3 });
+let trims: [(u64, u64, u64); 3] = [(0, 0, 2), (1, 2, 0), (2, 1, 2)];
+for &(rev, a, c) in trims.iter() {
+let sel = Selection { anchor: a, caret: c };
+assert!(matches!(d.apply(rev, &Edit::Replace { selection: sel, text: Str::new() }), Some(_)));
+}
+assert!(matches!(d.apply(3, &Edit::Undo), Some(_)));
+assert!(d.last_caret() == Some(2));
+assert!(matches!(d.apply(4, &Edit::Undo), Some(_)));
+assert_eq!(&*d.text(), "cdef");
+assert!(d.last_caret() == Some(0));
+assert!(matches!(d.apply(5, &Edit::Undo), None));
+assert!(d.last_caret() == Some(0));
+let clear: Edit = Edit::Replace { selection: Selection { anchor: 4, caret: 0 }, text: Str::new() };
+assert!(matches!(d.apply(5, &clear), Some(_)));
+assert_eq!(d.undo_len(), 0);
+assert_eq!(d.redo_len(), 0);
+assert!(d.last_caret() == Some(0));
 Ok(())
 });
 }

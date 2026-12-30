@@ -179,10 +179,15 @@ pub fn main() -> u8 {
 {
 rt::sys::process::ignore_sigpipe();
 let words: Vec<Str> = rt::os::args();
+// `WindowsProcSys` calls `ntdll.dll` and System32 `advapi32.dll` through `@indirect` so
+// Windows links only the default `kernel32` and CRT libraries; wiring an `@indirect`
+// extern service requires an enclosing `std.Unsafe` at this local FFI root.
+{
 {
 let _layer_2 = SystemProcs::provide();
 
 exec_words(&words)
+}
 }
 }
 }

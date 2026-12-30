@@ -463,7 +463,7 @@ path_bytes(path)
 
 /// `path` with every separator replaced by `sep` (`--path-separator`). Raw bytes in and out:
 /// separators are spliced one byte at a time, so a non-UTF-8 name crosses over unchanged.
-pub fn shown_path_bytes_in(flavor: PathFlavor, path: &[u8], sep: Option<u8>) -> Bytes {
+pub fn shown_path_bytes(path: &[u8], sep: Option<u8>, flavor: PathFlavor) -> Bytes {
 let Some(s) = sep else {
 return path_bytes(path);
 };
@@ -484,17 +484,13 @@ rt::push_bytes(&mut out, &path[run_start as usize..path.len()]);
 out
 }
 
-pub fn shown_path_bytes(path: &[u8], sep: Option<u8>) -> Bytes {
-shown_path_bytes_in(rt::path::host_flavor(), path, sep)
-}
-
 /// Writes `path` after `--path-separator` rewriting: with no separator the raw bytes stream
 /// straight out, and only a set separator builds a spliced copy.
 pub fn push_path_display(out: &mut Bytes, path: &[u8], sep: Option<u8>, fmt: Format) {
 match sep {
 None => push_path_styled(out, path, fmt),
 Some(..) => {
-let shown: Bytes = shown_path_bytes(path, sep);
+let shown: Bytes = shown_path_bytes(path, sep, rt::path::host_flavor());
 push_path_styled(out, &shown, fmt);
 },
 }
@@ -506,7 +502,7 @@ pub fn push_heading_display(out: &mut Bytes, path: &[u8], sep: Option<u8>, fmt: 
 match sep {
 None => push_heading(out, path, fmt, show_name, gap),
 Some(..) => {
-let shown: Bytes = shown_path_bytes(path, sep);
+let shown: Bytes = shown_path_bytes(path, sep, rt::path::host_flavor());
 push_heading(out, &shown, fmt, show_name, gap);
 },
 }

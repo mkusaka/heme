@@ -6,18 +6,20 @@ need it (`NEEDS`). What it changes is names, and only these:
 - `std.compress.deflate`, `.gzip` and `.zstd` are packages, `pkg/deflate` and so on. They are too large for the runtime, and few tools use them.
 
 - `ui.tokens` and `ui.doc` are `ui_tokens` and `ui_doc`: a package has a name of one word here. In `apps/bpm`, `procs.x` is written out as `bpm.procs.x`.
+- `apps/bpm` uses the flattened external name `tui.KEY_MOD_MASK`. The Windows-only operations of `WindowsProcSys` are excluded after checking their targets.
 - `apps/bdu` gets one more file, `std_json.blood`: `std.Json.from_json` of the three types that it reads, as functions, with the bodies of std.
 
-One test of `pkg/git` is left out (`NOT_HERE`). Everything else is a link to the sources as they are."""
-import glob,os,re,shutil,sys
+Two tests of `pkg/git` are left out (`NOT_HERE`). Everything else is a link to the sources as they are."""
+import atexit,glob,os,re,shutil,sys,tempfile
 import paths
 NEEDS={'hgrep','git','gitindex','hfd','deflate','gzip','zstd'}
 UI={'pkg/ui_tokens':'pkg/ui/tokens','pkg/ui_doc':'pkg/ui/doc','pkg/terminal':'pkg/terminal','pkg/tui':'pkg/tui','apps/bdu':'apps/bdu','apps/bpm':'apps/bpm'}
 NEEDS_UI={'tokens','doc','terminal','tui','hdu','hpm'}
-GIT=('oid.blood','repo.blood','repo_tests.blood')
+GIT=('oid.blood','repo.blood','repo_tests.blood','config/lex.blood','config/lex_tests.blood')
 CODECS=('deflate','gzip','zstd')
-# A test of `pkg/git/repo_tests.blood` that reads branches and the status of a working tree, with files of `pkg/git` that `bfd` does not need
-NOT_HERE=('repo object_format: linked worktree with relativeWorktrees reads branch and status',)
+# Tests of repo that require branches, status or diff, outside the subset used by bfd.
+NOT_HERE=('repo object_format: linked worktree with relativeWorktrees reads branch and status',
+          'repo config: extensions.worktreeConfig and config.worktree core.filemode')
 def names(s): return re.sub(r'\bstd\.compress\.(deflate|gzip|zstd)\b',r'\1',re.sub(r'\bgit\.index\b','gitindex',s))
 def make(out):
     """Writes the tree to `out`, new every time, and returns it as a root for `b2r`."""
@@ -87,7 +89,11 @@ def json_reads():
     return '\n'.join(o)
 def make_ui(out):
     """As `make`, for the packages of the terminal and `hdu` and `hpm`."""
-    P=paths.PINNED;shutil.rmtree(out,ignore_errors=True);os.makedirs(out+'/pkg');os.makedirs(out+'/apps')
+    # Parallel generators sharing WORK must not remove each other's sources.
+    os.makedirs(out,exist_ok=True)
+    out=tempfile.mkdtemp(dir=out)
+    atexit.register(shutil.rmtree,out,ignore_errors=True)
+    P=paths.PINNED;os.makedirs(out+'/pkg');os.makedirs(out+'/apps')
     def put(p,s): os.makedirs(os.path.dirname(p),exist_ok=True);open(p,'w').write(s)
     for d in('std','pkg/ansi','pkg/fuzzy','pkg/walk'): os.symlink(P+d,f'{out}/{d}')
     for new,old in UI.items():
@@ -96,6 +102,16 @@ def make_ui(out):
         for f in fs:
             s=dots(open(f).read())
             if new.startswith('apps'): s=re.sub(r'\bstd\.Json\.from_json<(\w+)>\(',r'\1_from_json(',procs(s))
+            if f.endswith('/apps/bpm/tui.blood'):
+                # External constants are indexed by package and unqualified name.
+                s=s.replace('tui.engine.KEY_MOD_MASK','tui.KEY_MOD_MASK')
+            if f.endswith('/apps/bpm/procs/windows.blood'):
+                # osfold removes all calls to this Windows-only service. Its indirect
+                # operations have no C link name. Keep all platform-independent decoders.
+                service=re.search(r'(?ms)^pub shareable extern service WindowsProcSys \{.*?^\}',s)
+                if not service or service[0].count('@target(os: "windows")')!=service[0].count('priv fn '):
+                    sys.exit('stage.py: check WindowsProcSys targets')
+                s=s[:service.start()]+'pub shareable extern service WindowsProcSys {}'+s[service.end():]
             put(out+'/'+new+f[len(P+old):],s)
     put(out+'/apps/bdu/std_json.blood',json_reads());return out+'/'
 ENUM=['FromName','Name','Ordinal','Variants']   # what `std.Enum` stands for

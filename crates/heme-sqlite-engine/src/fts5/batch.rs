@@ -28,6 +28,40 @@ pub struct FtsMark {
     pub avg: FtsAvg,
 }
 
+/// Only DML with a rollback mark can activate deferred posting writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FtsBatchPhase {
+    Off,
+    Eligible,
+    Active,
+}
+
+#[derive(Clone, Copy)]
+pub enum FtsBatchKind {
+    Insert,
+    Delete,
+}
+
+impl Default for FtsBatch {
+    fn default() -> Self {
+        Self {
+            slot: 0,
+            setup: None,
+            bytes: 0,
+            avg: FtsAvg {
+                n_row: 0,
+                sums: Vec::new(),
+            },
+            terms: FtsTerms {
+                ids: SecureMap::with_key(default_hash_key()),
+                posts: Vec::new(),
+                positions: Bytes::new(),
+                delete: false,
+            },
+        }
+    }
+}
+
 /// A statement appends directly to prior. If it spills, hold the first
 /// batch until the pager releases the statement mark. Only that batch can
 /// include rows accepted before this statement.
@@ -36,7 +70,7 @@ pub struct FtsPending {
     pub prior: FtsBatch,
     pub mark: Option<FtsMark>,
     pub saved: Option<Box<FtsBatch>>,
-    pub batch: bool,
+    pub batch: FtsBatchPhase,
 }
 
 pub fn fts_write_batch(
@@ -72,56 +106,35 @@ pub fn fts_spill(
         && let Some(m) = &f.mark
         && m.bytes != 0
     {
-        f.saved = Some(Box::new(std::mem::replace(
-            &mut f.prior,
-            FtsBatch {
-                slot: 0,
-                setup: None,
-                avg: FtsAvg {
-                    n_row: 0,
-                    sums: Vec::new(),
-                },
-                terms: FtsTerms {
-                    ids: SecureMap::with_key(default_hash_key()),
-                    posts: Vec::new(),
-                    positions: Bytes::new(),
-                    delete: false,
-                },
-                bytes: 0,
-            },
-        )));
-        Ok(())
+        f.saved = Some(Box::new(std::mem::take(&mut f.prior)));
     } else {
-        f.prior = FtsBatch {
-            slot: 0,
-            setup: None,
-            avg: FtsAvg {
-                n_row: 0,
-                sums: Vec::new(),
-            },
-            terms: FtsTerms {
-                ids: SecureMap::with_key(default_hash_key()),
-                posts: Vec::new(),
-                positions: Bytes::new(),
-                delete: false,
-            },
-            bytes: 0,
-        };
-        Ok(())
+        f.prior = FtsBatch::default();
     }
+    Ok(())
 }
 
-// VALUES cannot read the index. A direct insert has no trigger steps and
-// docsize rejects duplicate rowids, so (term, rowid) is unique. Commands,
-// deletes, trigger writes and V2 origin accounting keep their eager order.
+// Direct inserts reject duplicate rowids; content removal prevents duplicate
+// deletes. Commands, updates, triggers and V2 origin accounting stay eager.
 pub fn fts_batch_slot(cat: &Catalog, prog: &Program) -> Result<Option<u64>, Error> {
+    if let ProgramBody::Delete(m) = &prog.body {
+        let ChangeTarget::Virtual(id) = m.target else {
+            return Ok(None);
+        };
+        if m.returning.is_some() || matches!(m.policy, Some(pol) if pol != ConflictPolicy::Abort) {
+            return Ok(None);
+        }
+        let slot = fts_slot(cat, id)?;
+        return Ok(
+            matches!(cat.schema.fts[slot as usize].content, FtsContent::Normal).then_some(slot),
+        );
+    }
     let ProgramBody::Insert(ins) = &prog.body else {
         return Ok(None);
     };
     let ChangeTarget::Virtual(id) = ins.target else {
         return Ok(None);
     };
-    if !matches!(ins.input, InsertSource::Values)
+    if !matches!(ins.input, InsertSource::Values | InsertSource::Select(_))
         || ins.policy.is_some()
         || ins.returning.is_some()
         || ins.upsert.is_some()
@@ -151,13 +164,17 @@ pub fn fts_begin_dml(
     facts: &mut Evidence,
     tmp: &mut TreeWork,
 ) -> Result<(), Error> {
-    let slot = if f.batch {
+    let slot = if f.batch == FtsBatchPhase::Eligible {
         fts_batch_slot(cat, prog)?
     } else {
         None
     };
-    f.batch = slot.is_some();
-    if !f.batch && f.prior.bytes == 0 {
+    f.batch = if slot.is_some() {
+        FtsBatchPhase::Active
+    } else {
+        FtsBatchPhase::Off
+    };
+    if f.batch != FtsBatchPhase::Active && f.prior.bytes == 0 {
         return Ok(());
     }
     f.mark = Some(FtsMark {
@@ -166,9 +183,13 @@ pub fn fts_begin_dml(
         posts: f.prior.terms.posts.len() as u64,
         avg: f.prior.avg.clone(),
     });
-    if let Some(i) = slot
-        && i == f.prior.slot
-    {
+    // SELECT and DELETE materialize their input before the write loop.
+    let reads_db = match &prog.body {
+        ProgramBody::Insert(ins) => matches!(ins.input, InsertSource::Select(_)),
+        ProgramBody::Delete(_) => true,
+        _ => false,
+    };
+    if !reads_db && slot == Some(f.prior.slot) && !f.prior.terms.delete {
         return Ok(());
     }
     if f.prior.bytes != 0 {
@@ -177,32 +198,33 @@ pub fn fts_begin_dml(
     Ok(())
 }
 
+#[inline(always)]
 pub fn fts_finish_statement(f: &mut FtsPending, accept: bool) {
-    f.batch = false;
+    f.batch = FtsBatchPhase::Off;
     // A compile failure can cancel a statement before fts_begin_dml.
+    if f.mark.is_none() {
+        return;
+    }
+    if accept {
+        fts_accept_mark(f);
+    } else {
+        fts_rollback_mark(f);
+    }
+}
+
+#[inline(never)]
+fn fts_accept_mark(f: &mut FtsPending) {
+    f.mark = None;
+    f.saved = None;
+}
+
+#[cold]
+fn fts_rollback_mark(f: &mut FtsPending) {
     let Some(m) = f.mark.take() else {
         return;
     };
-    if accept {
-        f.saved = None;
-        return;
-    }
     if m.bytes == 0 {
-        f.prior = FtsBatch {
-            slot: 0,
-            setup: None,
-            avg: FtsAvg {
-                n_row: 0,
-                sums: Vec::new(),
-            },
-            terms: FtsTerms {
-                ids: SecureMap::with_key(default_hash_key()),
-                posts: Vec::new(),
-                positions: Bytes::new(),
-                delete: false,
-            },
-            bytes: 0,
-        };
+        f.prior = FtsBatch::default();
         return;
     }
     if let Some(old) = f.saved.take() {
@@ -228,10 +250,16 @@ pub fn fts_finish_statement(f: &mut FtsPending, accept: bool) {
 
 /// Materialize before a read, schema change or control boundary. A failed
 /// flush rolls back only its own pages and leaves the batch retryable.
+#[inline(always)]
 pub fn fts_flush(s: &mut Session) -> Result<(), Error> {
     if s.work.fts.prior.bytes == 0 {
         return Ok(());
     }
+    fts_flush_slow(s)
+}
+
+#[cold]
+fn fts_flush_slow(s: &mut Session) -> Result<(), Error> {
     let boundary = WriteBoundary::Nested(mark_session(s, LevelName::Statement)?);
     let result = 'try_1: {
         let Some(cat) = &s.catalog else {
@@ -254,20 +282,6 @@ pub fn fts_flush(s: &mut Session) -> Result<(), Error> {
         return Err(e);
     }
     accept_statement(s, boundary)?;
-    s.work.fts.prior = FtsBatch {
-        slot: 0,
-        setup: None,
-        avg: FtsAvg {
-            n_row: 0,
-            sums: Vec::new(),
-        },
-        terms: FtsTerms {
-            ids: SecureMap::with_key(default_hash_key()),
-            posts: Vec::new(),
-            positions: Bytes::new(),
-            delete: false,
-        },
-        bytes: 0,
-    };
+    s.work.fts.prior = FtsBatch::default();
     Ok(())
 }

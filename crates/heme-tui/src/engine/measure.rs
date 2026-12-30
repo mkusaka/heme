@@ -1,6 +1,55 @@
 //! `pkg/tui/engine/measure.blood`.
 use crate::*;
 
+/// Stores `res` in the probe memo when probing stayed untruncated and restores the caller's flag.
+#[inline]
+pub(crate) fn probe_finish(l: &mut Laid, memo_key: Option<u64>, was_trunc: bool, res: u64) -> u64 {
+let truncated = l.probe_truncated;
+if l.probe_on && !truncated {
+if let Some(mk) = memo_key {
+probe_put(l, mk, res);
+}
+}
+l.probe_truncated = was_trunc || truncated;
+res
+}
+
+/// Preferred height of node `c` at `alloc_w`, probing `height_for_width` only when `c` hugs.
+#[inline]
+pub(crate) fn pref_height_for_width(d: &Decl, l: &mut Laid, c: u64, alloc_w: u64, depth: u64) -> u64 {
+if matches!(d.h[c as usize], Sizing::Hug) {
+height_for_width(d, l, c, alloc_w, depth)
+} else {
+l.pref_h[c as usize] as u64
+}
+}
+
+/// Clamped height of child `cu` at `alloc_w` for `height_for_width` container walks.
+#[inline]
+pub(crate) fn child_height_for_width(d: &Decl, l: &mut Laid, cu: u64, alloc_w: u64, depth: u64) -> u64 {
+let ph = pref_height_for_width(d, l, cu, alloc_w, depth + 1);
+clamp_axis(ph, d.min_h[cu as usize] as u64, d.max_h[cu as usize] as u64)
+}
+
+/// Clamped `(off, end)` span slice bounds for node `idx` inside `d.spans`.
+#[inline]
+pub(crate) fn span_range(d: &Decl, idx: u64) -> (u64, u64) {
+let total = d.spans.len() as u64;
+let raw_off = d.span_off[idx as usize] as u64;
+let off = if raw_off > total {
+total
+} else {
+raw_off
+};
+let len = d.span_len[idx as usize] as u64;
+let end = if len > total - off {
+total
+} else {
+off + len
+};
+(off, end)
+}
+
 /// Intrinsic height of node `c` given its allocated outer width `alloc_w`, propagating
 /// wrapped `Text` line counts through auto-height `Box`, `Row`, `Col`, and `Scroll` containers.
 /// Uses `l.main_sz` / `l.main_frozen` only for direct children of `Row` nodes (disjoint from
@@ -28,51 +77,28 @@ let cw = il + ir;
 let ch = it + ib;
 let inner_w = alloc_w.saturating_sub(cw);
 let res = match kind {
-NodeKind::Text => {
-if (stc.flags & SFLAG_WRAP) != 0 {
+NodeKind::Text | NodeKind::RichText => {
+if (stc.flags & SFLAG_WRAP) == 0 {
+l.pref_h[c as usize] as u64
+} else if matches!(kind, NodeKind::Text) {
 wrapped_height(d, c, inner_w, l.width_method)
 } else {
-l.pref_h[c as usize] as u64
-}
-},
-NodeKind::RichText => {
-if (stc.flags & SFLAG_WRAP) != 0 {
 rich_wrapped_height(d, c, inner_w, l.width_method)
-} else {
-l.pref_h[c as usize] as u64
 }
 },
 NodeKind::Box => {
 let mut maxh = 0u64;
-let first = d.first_child[c as usize];
-if first != NO_NODE {
-let mut ch_i = first;
-loop {
+let mut ch_i = d.first_child[c as usize];
+while ch_i != NO_NODE {
 let cu = ch_i as u64;
 if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
-let ow = resolve_child_axis(d.w[cu as usize], l.pref_w[cu as usize] as u64, inner_w, d.min_w[cu as usize] as u64, d.max_w[cu as usize] as u64);
-let ow_c = if ow > inner_w {
-inner_w
-} else {
-ow
-};
-let ph = if matches!(d.h[cu as usize], Sizing::Hug) {
-height_for_width(d, l, cu, ow_c, depth + 1)
-} else {
-l.pref_h[cu as usize] as u64
-};
-let oh = clamp_axis(ph, d.min_h[cu as usize] as u64, d.max_h[cu as usize] as u64);
+let ow_c = resolve_node_w(d, cu, l.pref_w[cu as usize] as u64, inner_w);
+let oh = child_height_for_width(d, l, cu, ow_c, depth);
 if oh > maxh {
 maxh = oh;
 }
 }
-let nx = d.next_sibling[cu as usize];
-if nx == NO_NODE {
-break;
-} else {
-ch_i = nx;
-}
-}
+ch_i = d.next_sibling[cu as usize];
 }
 maxh + ch
 },
@@ -111,13 +137,7 @@ let mut ch_i = first;
 while ch_i != NO_NODE {
 let cu = ch_i as u64;
 if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
-let child_w = l.main_sz[cu as usize];
-let ph = if matches!(d.h[cu as usize], Sizing::Hug) {
-height_for_width(d, l, cu, child_w, depth + 1)
-} else {
-l.pref_h[cu as usize] as u64
-};
-let oh = clamp_axis(ph, d.min_h[cu as usize] as u64, d.max_h[cu as usize] as u64);
+let oh = { let item_4__ = l.main_sz[cu as usize]; child_height_for_width(d, l, cu, item_4__, depth) };
 if oh > maxh {
 maxh = oh;
 }
@@ -145,29 +165,15 @@ let align = stc.cross_align();
 let gap = stc.gap as u64;
 let mut sum = 0u64;
 let mut cnt = 0u64;
-let first = d.first_child[c as usize];
-if first != NO_NODE {
-let mut ch_i = first;
-loop {
+let mut ch_i = d.first_child[c as usize];
+while ch_i != NO_NODE {
 let cu = ch_i as u64;
 if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
 let (_cx, child_w) = cross_span_opt(d, l, cu, inner_w, 0, align, false, true);
-let ph = if matches!(d.h[cu as usize], Sizing::Hug) {
-height_for_width(d, l, cu, child_w, depth + 1)
-} else {
-l.pref_h[cu as usize] as u64
-};
-let oh = clamp_axis(ph, d.min_h[cu as usize] as u64, d.max_h[cu as usize] as u64);
-sum += oh;
+sum += child_height_for_width(d, l, cu, child_w, depth);
 cnt += 1;
 }
-let nx = d.next_sibling[cu as usize];
-if nx == NO_NODE {
-break;
-} else {
-ch_i = nx;
-}
-}
+ch_i = d.next_sibling[cu as usize];
 }
 let gaps = if cnt > 1 {
 gap * (cnt - 1)
@@ -179,14 +185,7 @@ sum + gaps + ch
 NodeKind::Scroll => scroll_measure_h(d, l, c, inner_w, 0, false, false, depth) + ch,
 _ => l.pref_h[c as usize] as u64,
 };
-let truncated = l.probe_truncated;
-if l.probe_on && !truncated {
-if let Some(mk) = memo_key {
-probe_put(l, mk, res);
-}
-}
-l.probe_truncated = was_trunc || truncated;
-res
+probe_finish(l, memo_key, was_trunc, res)
 }
 
 /// Auto main-axis size of child `c` in a vertical stack, honouring wrapped `Text` height.
@@ -243,39 +242,35 @@ d.max_h[c as usize] as u64
 } else {
 d.max_w[c as usize] as u64
 };
-let kind = d.kind[c as usize];
-let size = match cl {
-Sizing::Fixed(cells) => clamp_axis(cells as u64, minv, maxv),
-Sizing::Percent(percent) => clamp_axis((inner_cross * percent as u64) / 100, minv, maxv),
-Sizing::Fill | Sizing::FillWeight(_) => clamp_axis(inner_cross, minv, maxv),
-Sizing::Hug => {
-if parent_align == ALIGN_STRETCH && is_container(kind) {
-clamp_axis(inner_cross, minv, maxv)
+let hug_pref = if parent_align == ALIGN_STRETCH && is_container(d.kind[c as usize]) {
+inner_cross
 } else {
-clamp_axis(pref, minv, maxv)
-}
-},
+pref
 };
+let size = resolve_child_axis(cl, hug_pref, inner_cross, minv, maxv);
 let sz = if clamp_cross && size > inner_cross {
 inner_cross
 } else {
 size
 };
-let off = if parent_align == ALIGN_CENTER {
-if inner_cross > sz {
-(inner_cross - sz) / 2
+(origin + cross_align_offset(inner_cross, sz, parent_align) as i64, sz)
+}
+
+/// Leading offset for a child of `size` inside `avail` under cross-axis `align`.
+#[inline]
+pub(crate) fn cross_align_offset(avail: u64, size: u64, align: u8) -> u64 {
+let extra = avail.saturating_sub(size);
+if align == ALIGN_CENTER {
+extra / 2
+} else if align == ALIGN_END {
+extra
 } else {
 0
 }
-} else if parent_align == ALIGN_END {
-inner_cross.saturating_sub(sz)
-} else {
-0
-};
-(origin + off as i64, sz)
 }
 
 /// Resolves a regular (non-main) length against `avail` and clamps to `minv..=maxv`.
+#[inline]
 pub(crate) fn resolve_child_axis(lenv: Sizing, pref: u64, avail: u64, minv: u64, maxv: u64) -> u64 {
 let raw = match lenv {
 Sizing::Hug => pref,
@@ -286,14 +281,18 @@ Sizing::Fill | Sizing::FillWeight(_) => avail,
 clamp_axis(raw, minv, maxv)
 }
 
-/// Resolves an overlay's width or height against the viewport, clamped to `min..=max` and viewport.
-pub(crate) fn resolve_overlay_axis(lenv: Sizing, pref: u64, viewport: u64, minv: u64, maxv: u64) -> u64 {
-let clamped = resolve_child_axis(lenv, pref, viewport, minv, maxv);
-if clamped > viewport {
-viewport
-} else {
-clamped
+/// Resolves node `c`'s width against `avail`, clamped to `min_w..=max_w` and `avail`.
+#[inline]
+pub(crate) fn resolve_node_w(d: &Decl, c: u64, pref: u64, avail: u64) -> u64 {
+let w = resolve_child_axis(d.w[c as usize], pref, avail, d.min_w[c as usize] as u64, d.max_w[c as usize] as u64);
+w.min(avail)
 }
+
+/// Resolves node `c`'s height against `avail`, clamped to `min_h..=max_h` and `avail`.
+#[inline]
+pub(crate) fn resolve_node_h(d: &Decl, c: u64, pref: u64, avail: u64) -> u64 {
+let h = resolve_child_axis(d.h[c as usize], pref, avail, d.min_h[c as usize] as u64, d.max_h[c as usize] as u64);
+h.min(avail)
 }
 
 /// Reverses `xs[from..to]` in place so newly discovered overlays pop in DFS declaration order.
@@ -321,9 +320,8 @@ return;
 }
 let kind = d.kind[i as usize];
 let first = d.first_child[i as usize];
-if first != NO_NODE {
 let mut c = first;
-loop {
+while c != NO_NODE {
 let cu = c as u64;
 if matches!(d.kind[cu as usize], NodeKind::Overlay) {
 if depth + 1 < MAX_TREE_DEPTH {
@@ -332,13 +330,7 @@ l.ov_stack.push(c);
 } else {
 layout_measure(d, l, cu, depth + 1);
 }
-let nx = d.next_sibling[cu as usize];
-if nx == NO_NODE {
-break;
-} else {
-c = nx;
-}
-}
+c = d.next_sibling[cu as usize];
 }
 let st = d.style[i as usize];
 let (it, ir, ib, il) = layout_insets(d, i);
@@ -365,16 +357,7 @@ raw_h = th;
 } else {
 let s = &d.text;
 let bytes = s.as_bytes();
-let sp0 = d.span_off[i as usize] as u64;
-let spn = d.span_len[i as usize] as u64;
-let total_sp = d.spans.len() as u64;
-let sp_end = if sp0 > total_sp {
-total_sp
-} else if spn > total_sp - sp0 {
-total_sp
-} else {
-sp0 + spn
-};
+let (sp0, sp_end) = span_range(d, i);
 let mut tw = 0u64;
 for k in sp0..sp_end {
 let sp = d.spans[k as usize];
@@ -464,106 +447,48 @@ raw_w = line_w + 1 + cw;
 raw_h = 1 + ch;
 }
 },
-NodeKind::Row => {
-let mut sumw = 0u64;
-let mut maxh = 0u64;
+NodeKind::Row | NodeKind::Col | NodeKind::Scroll | NodeKind::Overlay | NodeKind::Box => {
+let mut sum_w = 0u64;
+let mut max_w = 0u64;
+let mut sum_h = 0u64;
+let mut max_h = 0u64;
 let mut count = 0u64;
-if first != NO_NODE {
-let mut c = first;
-loop {
-let cu = c as u64;
+let mut ch_i = first;
+while ch_i != NO_NODE {
+let cu = ch_i as u64;
 if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
-sumw += l.pref_w[cu as usize] as u64;
+let pw = l.pref_w[cu as usize] as u64;
 let ph = l.pref_h[cu as usize] as u64;
-if ph > maxh {
-maxh = ph;
+sum_w += pw;
+sum_h += ph;
+if pw > max_w {
+max_w = pw;
+}
+if ph > max_h {
+max_h = ph;
 }
 if !matches!(d.w[cu as usize], Sizing::Fixed(_)) && has_w_dep_h(l, cu) {
 child_w_dep = true;
 }
 count += 1;
 }
-let nx = d.next_sibling[cu as usize];
-if nx == NO_NODE {
-break;
-} else {
-c = nx;
-}
-}
+ch_i = d.next_sibling[cu as usize];
 }
 let g = if count > 1 {
 st.gap as u64 * (count - 1)
 } else {
 0
 };
-raw_w = sumw + g + cw;
-raw_h = maxh + ch;
-},
-NodeKind::Col | NodeKind::Scroll | NodeKind::Overlay => {
-let mut maxw = 0u64;
-let mut sumh = 0u64;
-let mut count = 0u64;
-if first != NO_NODE {
-let mut c = first;
-loop {
-let cu = c as u64;
-if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
-let pw = l.pref_w[cu as usize] as u64;
-if pw > maxw {
-maxw = pw;
-}
-sumh += l.pref_h[cu as usize] as u64;
-if !matches!(d.w[cu as usize], Sizing::Fixed(_)) && has_w_dep_h(l, cu) {
-child_w_dep = true;
-}
-count += 1;
-}
-let nx = d.next_sibling[cu as usize];
-if nx == NO_NODE {
-break;
+raw_w = (if matches!(kind, NodeKind::Row) {
+sum_w + g
 } else {
-c = nx;
-}
-}
-}
-let g = if count > 1 {
-st.gap as u64 * (count - 1)
+max_w
+}) + cw;
+raw_h = (if matches!(kind, NodeKind::Row | NodeKind::Box) {
+max_h
 } else {
-0
-};
-raw_w = maxw + cw;
-raw_h = sumh + g + ch;
-},
-NodeKind::Box => {
-let mut maxw = 0u64;
-let mut maxh = 0u64;
-if first != NO_NODE {
-let mut c = first;
-loop {
-let cu = c as u64;
-if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
-let pw = l.pref_w[cu as usize] as u64;
-let ph = l.pref_h[cu as usize] as u64;
-if pw > maxw {
-maxw = pw;
-}
-if ph > maxh {
-maxh = ph;
-}
-if !matches!(d.w[cu as usize], Sizing::Fixed(_)) && has_w_dep_h(l, cu) {
-child_w_dep = true;
-}
-}
-let nx = d.next_sibling[cu as usize];
-if nx == NO_NODE {
-break;
-} else {
-c = nx;
-}
-}
-}
-raw_w = maxw + cw;
-raw_h = maxh + ch;
+sum_h + g
+}) + ch;
 },
 }
 let fw = match d.w[i as usize] {
@@ -585,8 +510,7 @@ if !matches!(d.w[i as usize], Sizing::Fixed(_)) && (self_w_dep || child_w_dep) {
 if i < l.w_dep_h.len() as u64 {
 l.w_dep_h[i as usize] = 1;
 }
-let (has_cap, cap_h) = height_cap(d, i);
-if has_cap {
+if let Some(cap_h) = height_cap(d, i) {
 let cw_h = width_for_height(d, l, i, cap_h, depth);
 l.pref_w[i as usize] = layout_to_u16(clamp_axis(cw_h, d.min_w[i as usize] as u64, d.max_w[i as usize] as u64));
 }

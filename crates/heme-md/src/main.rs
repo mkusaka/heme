@@ -115,16 +115,16 @@ Output::Html => heme_md_lib::Renderer::html(heme_md_lib::Options { flavor: a.fla
 }
 }
 
-pub(crate) fn flush(out: &mut heme_md_lib::Out) -> Result<(), rt::OneOf2<ClosedOutput, IoError>> {
-if out.view_of().is_empty() {
+pub(crate) fn flush(out: &mut Vec<u8>) -> Result<(), rt::OneOf2<ClosedOutput, IoError>> {
+if out.is_empty() {
 return Ok(());
 }
-write_stdout(out.view_of())?;
+write_stdout(out)?;
 out.clear();
 Ok(())
 }
 
-pub fn finish(r: &mut heme_md_lib::Renderer, out: &mut heme_md_lib::Out) -> Result<(), rt::OneOf2<ClosedOutput, IoError>> {
+pub fn finish(r: &mut heme_md_lib::Renderer, out: &mut Vec<u8>) -> Result<(), rt::OneOf2<ClosedOutput, IoError>> {
 r.finish_into(out);
 flush(out)
 }
@@ -142,7 +142,7 @@ rt::bytes::utf8_safe_prefix_len(s, s.len() as u64)
 }
 }
 
-pub(crate) fn feed_chunk(r: &mut heme_md_lib::Renderer, raw: &mut Bytes, end: u64, out: &mut heme_md_lib::Out) -> Result<(), rt::OneOf2<ClosedOutput, IoError>> {
+pub(crate) fn feed_chunk(r: &mut heme_md_lib::Renderer, raw: &mut Bytes, end: u64, out: &mut Vec<u8>) -> Result<(), rt::OneOf2<ClosedOutput, IoError>> {
 if end > 0 {
 r.feed(&raw[..end as usize], out);
 raw.drain(..end as usize);
@@ -150,7 +150,7 @@ raw.drain(..end as usize);
 flush(out)
 }
 
-pub fn accept_chunk(r: &mut heme_md_lib::Renderer, raw: &mut Bytes, end: u64, out: &mut heme_md_lib::Out) -> Result<(), rt::OneOf3<ClosedOutput, IoError, Malformed>> {
+pub fn accept_chunk(r: &mut heme_md_lib::Renderer, raw: &mut Bytes, end: u64, out: &mut Vec<u8>) -> Result<(), rt::OneOf3<ClosedOutput, IoError, Malformed>> {
 if end > 0 {
 rt::bytes::validate_utf8(&raw[..end as usize]).map_err(rt::OneOf3::C)?;
 }
@@ -248,7 +248,7 @@ Trusted,
 /// `READ_CHUNK`) and the accepted byte count. Count accepted bytes, not the
 /// descriptor's offset: `raw` may still hold the leading bytes of a split UTF-8
 /// scalar.
-pub(crate) fn stream_chunks(src_fd: Option<&Fd>, kind: ReadKind, start: u64, path: &str, r: &mut heme_md_lib::Renderer, raw: &mut Bytes, out: &mut heme_md_lib::Out, until: ReadUntil, mode: ChunkMode, spool_fd: Option<&Fd>, spool_path: &str) -> Result<(ReadUntil, u64), rt::OneOf3<ClosedOutput, IoError, Malformed>> {
+pub(crate) fn stream_chunks(src_fd: Option<&Fd>, kind: ReadKind, start: u64, path: &str, r: &mut heme_md_lib::Renderer, raw: &mut Bytes, out: &mut Vec<u8>, until: ReadUntil, mode: ChunkMode, spool_fd: Option<&Fd>, spool_path: &str) -> Result<(ReadUntil, u64), rt::OneOf3<ClosedOutput, IoError, Malformed>> {
 let mut pos: u64 = start;
 let mut offset: u64 = 0;
 loop {
@@ -292,7 +292,7 @@ return Ok((ReadUntil::Deferred, offset));
 /// A definition at EOF may resolve a link at the start of a pipe. Once enough
 /// output is waiting, index the remaining bytes while spooling just that
 /// validated suffix, then replay it from offset 0 of the same open descriptor.
-pub(crate) fn spool_stdin(r: &mut heme_md_lib::Renderer, raw: &mut Bytes, out: &mut heme_md_lib::Out) -> Result<(), rt::OneOf3<ClosedOutput, IoError, Malformed>> {
+pub(crate) fn spool_stdin(r: &mut heme_md_lib::Renderer, raw: &mut Bytes, out: &mut Vec<u8>) -> Result<(), rt::OneOf3<ClosedOutput, IoError, Malformed>> {
 let spool = Spool::open().map_err(rt::OneOf3::B)?;
 let mut spool_scope = Scoped::new(spool, Spool::close_quiet);
 let spool = &mut *spool_scope;
@@ -306,7 +306,7 @@ return Err(rt::OneOf3::B(rt::sys::io(IoKind::UnexpectedEof, &spool.path)));
 Ok(())
 }
 
-pub(crate) fn read_stdin(r: &mut heme_md_lib::Renderer, out: &mut heme_md_lib::Out) -> Result<(), rt::OneOf3<ClosedOutput, IoError, Malformed>> {
+pub(crate) fn read_stdin(r: &mut heme_md_lib::Renderer, out: &mut Vec<u8>) -> Result<(), rt::OneOf3<ClosedOutput, IoError, Malformed>> {
 let mut raw = Bytes::with_capacity(READ_CHUNK as usize);
 let (stop, _) = stream_chunks(None, ReadKind::Seq, 0, "<stdin>", r, &mut raw, out, ReadUntil::Deferred, ChunkMode::Validate, None, "")?;
 if matches!(stop, ReadUntil::Deferred) {
@@ -315,7 +315,7 @@ spool_stdin(r, &mut raw, out)?;
 Ok(())
 }
 
-pub(crate) fn read_file(path: &OsPath, r: &mut heme_md_lib::Renderer, out: &mut heme_md_lib::Out) -> Result<(), rt::OneOf3<ClosedOutput, IoError, Malformed>> {
+pub(crate) fn read_file(path: &OsPath, r: &mut heme_md_lib::Renderer, out: &mut Vec<u8>) -> Result<(), rt::OneOf3<ClosedOutput, IoError, Malformed>> {
 let shown = path.display_safe();
 let fd = rt::sys::fs::open_os(path, OpenHow::Read).map_err(|e| rt::OneOf3::B(e.with_path(&shown)))?;
 let _fd_guard = Scoped::new(fd, rt::sys::fs::close_quiet);
@@ -358,7 +358,7 @@ write_stdout(rt::text(&[&"hmd ", &VERSION_TRIPLE, &"\n"]).as_bytes()).map_err(|e
 return Ok(0);
 };
 let mut r = renderer(a);
-let mut out = heme_md_lib::Out::new(READ_CHUNK * 2);
+let mut out: Vec<u8> = Vec::with_capacity((READ_CHUNK * 2) as usize);
 match &a.file {
 Some(p) => read_file(p, &mut r, &mut out)?,
 None => read_stdin(&mut r, &mut out)?,

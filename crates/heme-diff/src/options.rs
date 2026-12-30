@@ -46,6 +46,7 @@ pub struct Options {
     pub version: bool,
     pub operands: Vec<OsPath>,
     pub switches: Bytes,
+    pub(crate) time_layout: TimeLayout,
 }
 
 impl Options {
@@ -314,6 +315,14 @@ pub(crate) fn set_options(c: &Cli, o: &mut Options, old_context: Option<u64>) ->
 /// patch. Switch arguments use shell quoting; patch filenames use C quoting.
 pub(crate) fn remember(out: &mut Bytes, token: &[u8]) {
     rt::push_byte(out, b' ');
+    push_shell_quoted(out, token, PathFlavor::Posix);
+}
+
+/// Append `token` with POSIX shell quoting, leaving plain tokens unquoted.
+/// Under `PathFlavor.Windows`, native `'\\'` separators do not trigger quoting, but a trailing or
+/// doubled `'\\'` still disables double quoting so it cannot escape the closing quote or collapse.
+pub(crate) fn push_shell_quoted(out: &mut Bytes, token: &[u8], flavor: PathFlavor) {
+    let win = matches!(flavor, PathFlavor::Windows);
     let mut apostrophe = false;
     let mut quotes = token.is_empty();
     let mut double_ok = true;
@@ -329,7 +338,8 @@ pub(crate) fn remember(out: &mut Bytes, token: &[u8]) {
         }
         let special = match c {
             b'\t' | b'\n' | b'\r' | b'!' | b'"' | b'$' | b'&' | b'(' | b')' | b'*' | b';'
-            | b'<' | b'=' | b'>' | b'?' | b'[' | b'\\' | b'^' | b'`' | b'|' => true,
+            | b'<' | b'=' | b'>' | b'?' | b'[' | b'^' | b'`' | b'|' => true,
+            b'\\' => !win,
             b'#' | b'~' => i == 0,
             b'{' | b'}' => token.len() == 1,
             _ => false,
@@ -337,7 +347,17 @@ pub(crate) fn remember(out: &mut Bytes, token: &[u8]) {
         if special {
             quotes = true;
         }
-        if special || c < b' ' || c >= 127 || c == b'{' || c == b'}' || c == b'~' || c == b'#' {
+        let unsafe_dquote_bs =
+            c == b'\\' && (i + 1 == token.len() as u64 || token[(i + 1) as usize] == b'\\');
+        if special
+            || unsafe_dquote_bs
+            || c < b' '
+            || c >= 127
+            || c == b'{'
+            || c == b'}'
+            || c == b'~'
+            || c == b'#'
+        {
             double_ok = false;
         }
     }
@@ -555,6 +575,7 @@ pub fn parse_raw_words(words: &Vec<Bytes>) -> Result<Options, Fault> {
         help: false,
         version: false,
         operands: Vec::new(),
+        time_layout: TimeLayout::Ctime,
     };
     let mut norm: Vec<Str> = Vec::new();
     let old_context = scan_options(words, &mut o, &mut norm)?;

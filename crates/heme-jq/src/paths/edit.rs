@@ -1073,6 +1073,8 @@ pub(crate) fn remove_keys(
         _ => return Ok(owner),
     };
     let mut doomed = vec![false; size as usize];
+    // Lazy difference array keeps overlapping `.Range` deletions O(M + N) instead of O(M * N).
+    let mut range_delta: Vec<i64> = Vec::new();
     for &leaf in leaves.iter() {
         match &ordered[leaf as usize].steps[at as usize] {
             PathStep::Key(name) => {
@@ -1089,11 +1091,26 @@ pub(crate) fn remove_keys(
             }
             PathStep::Range { start, end, .. } => {
                 let n = size as i64;
-                for i in resolve_slice_lo(*start, n)..resolve_slice_hi(*end, n) {
-                    doomed[i as u64 as usize] = true;
+                let lo = resolve_slice_lo(*start, n);
+                let hi = resolve_slice_hi(*end, n);
+                if lo < hi {
+                    if range_delta.is_empty() {
+                        range_delta = vec![0; (size + 1) as usize];
+                    }
+                    range_delta[lo as u64 as usize] += 1;
+                    range_delta[hi as u64 as usize] -= 1;
                 }
             }
             PathStep::NaN | PathStep::Raw(_) => {}
+        }
+    }
+    if !range_delta.is_empty() {
+        let mut active: i64 = 0;
+        for i in 0..size {
+            active += range_delta[i as usize];
+            if active > 0 {
+                doomed[i as usize] = true;
+            }
         }
     }
     match &mut owner {

@@ -209,6 +209,8 @@ pub(crate) set_hashes: Vec<u64>,
 pub(crate) set_index: Vec<u64>,
 pub(crate) parts: Vec<Part>,
 pub(crate) has_upper: bool,
+/// Non-ASCII case-sensitive literal scalars checked lazily in [[Parsed.info]].
+pub(crate) upper_candidates: Vec<u32>,
 pub(crate) ascii_fast: bool,
 pub(crate) has_lazy: bool,
 pub(crate) has_choice: bool,
@@ -222,6 +224,9 @@ pub(crate) literal_cr_at: Option<u64>,
 pub(crate) literal_nul_at: Option<u64>,
 pub(crate) budget: BudgetMode,
 pub(crate) pcre_mode: bool,
+/// In `pcre_mode`, read bare script properties as `Script_Extensions` (PCRE2) rather than
+/// `Script` (Oniguruma/jq). Explicit `scx=` / `Script_Extensions=` prefixes stay honored.
+pub(crate) script_extensions: bool,
 /// POSIX bracket classes name Unicode properties instead of their ASCII subsets: the
 /// Oniguruma reading jq's regex builtins use, where the alpha class matches é. ripgrep keeps
 /// the ASCII reading, so only callers that ask for it set this.
@@ -275,7 +280,7 @@ Frame { alts: vec![Vec::new()], outer, open, kind, repeat_depth: 0, sym_unicode:
 
 /// A parser over `text`, whose `(?i:)` groups fold through `folding` (or builtin UCD 16.0.0).
 pub(crate) fn pat_parser(text: &str, builtin: bool) -> Parser {
-Parser { text: rt::owned(&text), at: 0, flags: Flags { icase: false, unicode: true, dotall: false, multiline: false, crlf: false, extended: false, swap_greed: false }, builtin, general: None, properties: None, folds: None, gc_table: None, gc_masks: Vec::new(), gc_sets: Vec::new(), space: None, word: None, digit: None, sets: Vec::new(), set_hashes: Vec::new(), set_index: Vec::new(), parts: Vec::new(), has_upper: false, ascii_fast: true, has_lazy: false, has_choice: false, has_multiline: false, captures: 0, capture_names: Vec::new(), capture_name_set: rt::Set::<Str>::new(), in_neg_class: false, literal_newline_at: None, literal_cr_at: None, literal_nul_at: None, budget: BudgetMode::ConstBounded, pcre_mode: false, posix_ucp: false, raw_ill: false, in_quote: false, pcre_word: None }
+Parser { text: rt::owned(&text), at: 0, flags: Flags { icase: false, unicode: true, dotall: false, multiline: false, crlf: false, extended: false, swap_greed: false }, builtin, general: None, properties: None, folds: None, gc_table: None, gc_masks: Vec::new(), gc_sets: Vec::new(), space: None, word: None, digit: None, sets: Vec::new(), set_hashes: Vec::new(), set_index: Vec::new(), parts: Vec::new(), has_upper: false, upper_candidates: Vec::new(), ascii_fast: true, has_lazy: false, has_choice: false, has_multiline: false, captures: 0, capture_names: Vec::new(), capture_name_set: rt::Set::<Str>::new(), in_neg_class: false, literal_newline_at: None, literal_cr_at: None, literal_nul_at: None, budget: BudgetMode::ConstBounded, pcre_mode: false, script_extensions: true, posix_ucp: false, raw_ill: false, in_quote: false, pcre_word: None }
 }
 
 /// An empty `Unicode` value used when `Parser.builtin` supplies the pinned UCD 16.0.0 tables.
@@ -418,19 +423,21 @@ Set { ranges: out }
 /// The builtin pinned UCD 16.0.0 set a property name names, and whether it came from a script:
 /// scripts, binary properties, `\p{Age=}` and the explicit `\p{scx=}` sets live only in those
 /// tables (a pinned `Unicode` carries general categories, `PropList` rows and folding), so a
-/// caller pinning ASCII rows still gets `\p{Greek}`/`\p{Han}`/`\p{Alphabetic}`. `pcre` reads a
-/// bare script name as `Script_Extensions`, the way PCRE2 does.
-pub(crate) fn pat_builtin_prop(prop: &str, pcre: bool) -> (Set, bool) {
-if !pcre {
-// Rust `regex`'s extra properties: `\p{Age=3.0}` (cumulative) and the explicit
-// `\p{scx=...}` / `\p{Script_Extensions=...}` sets; a bare name stays `Script`.
-if let Some(ranges) = lookup_age_chars(prop) {
+/// caller pinning ASCII rows still gets `\p{Greek}`/`\p{Han}`/`\p{Alphabetic}`. When `pcre` and
+/// `script_extensions` are both set, a bare script name reads as `Script_Extensions`, the way
+/// PCRE2 does.
+pub(crate) fn pat_builtin_prop(prop: &str, pcre: bool, script_extensions: bool) -> (Set, bool) {
+if !pcre && let Some(ranges) = lookup_age_chars(prop) {
+// Rust `regex`'s cumulative `\p{Age=3.0}` stays gated on non-PCRE mode.
 return (Set { ranges }, false);
-} else if let Some(ranges) = lookup_prefixed_script_ext_chars(prop) {
-return (Set { ranges }, true);
 }
-} else if let Some(ranges) = lookup_script_ext_chars(prop) {
-return (Set { ranges }, true);
+let ext = if pcre && script_extensions {
+lookup_script_ext_chars(prop)
+} else {
+lookup_prefixed_script_ext_chars(prop)
+};
+if let Some(ranges) = &ext {
+return (Set { ranges: rt::clone_vec(ranges) }, true);
 }
 match lookup_script_chars(prop) {
 Some(ranges) => (Set { ranges }, true),
@@ -489,10 +496,14 @@ out.push(Chars { lo: 97, hi: 123 });
 Set { ranges: out }
 }
 
-/// The scalars `\s` matches under the current `unicode` flag.
+/// The scalars `\s` matches under the current `unicode` flag. Default mode uses Unicode
+/// `White_Space`; PCRE mode (`p.pcre_mode`) uses PCRE2's `\h | \v`, which also includes U+180E.
 pub(crate) fn pat_space(p: &mut Parser, u: &Unicode) -> Result<Set, Refused> {
 if !p.flags.unicode {
 return Ok(pat_ascii_space());
+}
+if p.pcre_mode {
+return Ok(pat_union(&pat_pcre_hspace(true), &pat_pcre_vspace(true)));
 }
 if p.builtin {
 if matches!(p.space, None) {
@@ -710,13 +721,7 @@ buf_reserve(out, need);
 let mut i: u64 = 0;
 let mut j: u64 = 0;
 while i < an || j < bn {
-let from_a: bool = if j >= bn {
-true
-} else if i >= an {
-false
-} else {
-a[i as usize].lo <= b[j as usize].lo
-};
+let from_a: bool = j >= bn || (i < an && a[i as usize].lo <= b[j as usize].lo);
 let x: Chars = if from_a {
 a[i as usize]
 } else {
@@ -856,17 +861,14 @@ let x: Chars = list[i as usize];
 let j: u64 = {
 let mut k: u64 = i;
 loop {
-if k == 0 {
+if k == 0 || list[(k - 1) as usize].lo <= x.lo {
 break k;
-} else if list[(k - 1) as usize].lo <= x.lo {
-break k;
-} else {
+}
 list[k as usize] = list[(k - 1) as usize];
 {
 k = k - 1;
 continue;
 };
-}
 }
 };
 list[j as usize] = x;
@@ -906,23 +908,7 @@ pat_normalize_owned(rt::clone_vec(ranges))
 
 /// Whether `s` holds the scalar `c`.
 pub(crate) fn pat_holds(s: &Set, c: u64) -> bool {
-let mut lo: u64 = 0;
-let mut hi: u64 = s.ranges.len() as u64;
-loop {
-if lo >= hi {
-break false;
-}
-let mid: u64 = (lo + hi) / 2;
-let x: Chars = s.ranges[mid as usize];
-if c < x.lo {
-hi = mid;
-continue;
-} else if c >= x.hi {
-lo = mid + 1;
-continue;
-}
-break true;
-}
+slice_holds(&s.ranges[..s.ranges.len()], c)
 }
 
 /// Whether sorted disjoint slice `rs` holds `c`.

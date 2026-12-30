@@ -135,18 +135,18 @@ Ok(())
 
 pub(crate) fn render_indexed(src: &str, mut r: Renderer) -> Str {
 let input = src.as_bytes();
-let mut out = Out::new(input.len() as u64 + 64);
+let mut out: Vec<u8> = Vec::with_capacity(input.len() + 64);
 let point = begin_index(&mut r);
 r.feed(input, &mut out);
 rewind(&mut r, point);
 r.feed(input, &mut out);
 r.finish_into(&mut out);
-out.finish()
+rt::vec_::into_str_lossy(out)
 }
 
 pub(crate) fn render_streamed(src: &str, mut r: Renderer, chunk: u64) -> Str {
 let input = src.as_bytes();
-let mut out = Out::new(input.len() as u64 + 64);
+let mut out: Vec<u8> = Vec::with_capacity(input.len() + 64);
 let mut at: u64 = 0;
 while at < input.len() as u64 {
 let end = (at + chunk).min(input.len() as u64);
@@ -154,7 +154,7 @@ r.feed(&input[at as usize..end as usize], &mut out);
 at = end;
 }
 r.finish_into(&mut out);
-out.finish()
+rt::vec_::into_str_lossy(out)
 }
 
 #[test]
@@ -162,20 +162,20 @@ fn titled_inline_links_stream_without_deferring_and_match_indexed_html_and_ansi(
 rt::testing::check(|| {
 // Complete titled links stream immediately in both HTML and ANSI.
 let mut hr = Renderer::html(Options::gfm());
-let mut hout = Out::new(256);
+let mut hout: Vec<u8> = Vec::with_capacity(256);
 hr.feed(b"[a](u \"t\") [a](u 't') [a](u (t))\n\n", &mut hout);
-assert!(hr.deferred_bytes() == 0 && hout.finish() == "<p><a href=\"u\" title=\"t\">a</a> <a href=\"u\" title=\"t\">a</a> <a href=\"u\" title=\"t\">a</a></p>\n");
+assert!(hr.deferred_bytes() == 0 && rt::vec_::into_str_lossy(hout) == "<p><a href=\"u\" title=\"t\">a</a> <a href=\"u\" title=\"t\">a</a> <a href=\"u\" title=\"t\">a</a></p>\n");
 let mut ar = Renderer::ansi(80, Flavor::Gfm);
-let mut aout = Out::new(256);
+let mut aout: Vec<u8> = Vec::with_capacity(256);
 ar.feed(b"[a](u \"t\")\n\n", &mut aout);
-assert!(ar.deferred_bytes() == 0 && !aout.view_of().is_empty());
+assert!(ar.deferred_bytes() == 0 && !(&aout).is_empty());
 // Unclosed title and bracket-in-title after escaped opener still defer until EOF.
 let deferred: [Str; 3] = [Str::lit("[a](u \"t\"\n\n"), Str::lit("[a](u \"t\n\n"), Str::lit("\\[a](u \"[b]\")\n\n")];
 for prefix in deferred.iter() {
 let mut dr = Renderer::html(Options::gfm());
-let mut dout = Out::new(64);
+let mut dout: Vec<u8> = Vec::with_capacity(64);
 dr.feed(prefix.as_bytes(), &mut dout);
-assert!(dr.deferred_bytes() > 0 && dout.view_of().is_empty());
+assert!(dr.deferred_bytes() > 0 && (&dout).is_empty());
 }
 let cases: [Str; 7] = [Str::lit("[a](u \"t\")\n\n[a]: /ref\n[b]: /ref2\n"), Str::lit("[a](u 't')\n\n[a]: /ref\n[b]: /ref2\n"), Str::lit("[a](u (t))\n\n[a]: /ref\n[b]: /ref2\n"), Str::lit("[a](u \"t\"\n\n[a]: /ref\n[b]: /ref2\n"), Str::lit("\\[a](u \"[b]\")\n\n[a]: /ref\n[b]: /ref2\n"), Str::lit("[a](u \"t\")\n\n[a](u \"t\n\n\\[a](u \"[b]\")\n\n[a]: /ref\n[b]: /ref2\n"), Str::lit("[a](<u v> \"t\\\"x\" )\n\n[a]: /ref\n")];
 for doc in cases.iter() {
@@ -253,6 +253,28 @@ assert_eq!(&*source_trace(dash, Flavor::CommonMark, 1), &*source_trace(star, Fla
 let want_ansi = render_text(star, Renderer::ansi(80, Flavor::Gfm));
 assert_eq!(&*render_text(dash, Renderer::ansi(80, Flavor::Gfm)), &*want_ansi);
 }
+Ok(())
+});
+}
+
+#[test]
+fn reference_book_deduplicates_long_ascii_and_folded_non_ascii_labels_in_first_wins_order() {
+rt::testing::check(|| {
+let long_a = "this-reference-label-exceeds-twenty-three-bytes-inline";
+let long_b = "THIS-REFERENCE-LABEL-EXCEEDS-TWENTY-THREE-BYTES-INLINE";
+let defs = rt::text(&[&"[", &long_a, &"]: /first\n[", &long_b, &"]: /second\n[Straße]: /de1\n[STRASSE]: /de2\n\n"]);
+let src = rt::text(&[&defs, &"[", &long_a, &"], [", &long_b, &"], [STRASSE], and [Straße]\n"]);
+let html = to_html_with(&src, Options::commonmark());
+assert_eq!(rt::text::count(&html, "href=\"/first\""), 2);
+assert!(!html.contains("/second"));
+assert_eq!(rt::text::count(&html, "href=\"/de1\""), 2);
+assert!(!html.contains("/de2"));
+// Colliding heading slugs longer than 23 bytes exercise write_unique_slug_attr/generated_slug.
+let h = "this-heading-slug-exceeds-twenty-three-bytes";
+let sh = to_html(&rt::text(&[&"# ", &h, &"\n# ", &h, &"\n# ", &h, &"-1\n"]));
+assert!(sh.contains(&*rt::text(&[&"id=\"", &h, &"\""])));
+assert!(sh.contains(&*rt::text(&[&"id=\"", &h, &"-1\""])));
+assert!(sh.contains(&*rt::text(&[&"id=\"", &h, &"-1-1\""])));
 Ok(())
 });
 }

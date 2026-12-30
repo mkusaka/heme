@@ -1,4 +1,6 @@
 //! `apps/bwc/bwc_tests.blood`.
+#[allow(unused_imports)]
+use crate::tests_parallel::*;
 use crate::*;
 
 pub(crate) fn raw_words(words: &Vec<Str>) -> Vec<Bytes> {
@@ -467,6 +469,71 @@ fn the_width_of_every_scalar_matches_glibc_wcwidth_s_own_table() {
 }
 
 #[test]
+fn hangul_fillers_match_glibc_c_utf_8_wcwidth_in_l() {
+    rt::testing::check(|| {
+        // glibc's UTF-8 charmap assigns width 0 to U+1160, U+3164, and U+FFA0, and keeps U+115F at 2.
+        assert_eq!(char_width(0x115f, Encoding::Utf8), 2);
+        assert_eq!(char_width(0x1160, Encoding::Utf8), 0);
+        assert_eq!(char_width(0x3164, Encoding::Utf8), 0);
+        assert_eq!(char_width(0xffa0, Encoding::Utf8), 0);
+        assert_eq!(char_width(0x3163, Encoding::Utf8), 2);
+        assert_eq!(char_width(0x3165, Encoding::Utf8), 2);
+        assert_eq!(char_width(0xff9f, Encoding::Utf8), 1);
+        assert_eq!(char_width(0xffa1, Encoding::Utf8), 1);
+        let ml = Wants {
+            lines: false,
+            words: false,
+            bytes: false,
+            chars: false,
+            max_line: true,
+        };
+        assert_eq!(counts_of("\u{115f}", ml, Encoding::Utf8).max_line, 2);
+        assert_eq!(
+            counts_of("a\u{115f}b\n", all_wants(), Encoding::Utf8).max_line,
+            4
+        );
+        assert_eq!(counts_of("\u{1160}", ml, Encoding::Utf8).max_line, 0);
+        assert_eq!(
+            counts_of("a\u{1160}b\n", all_wants(), Encoding::Utf8).max_line,
+            2
+        );
+        assert_eq!(counts_of("\u{3164}", ml, Encoding::Utf8).max_line, 0);
+        assert_eq!(
+            counts_of("a\u{3164}b\n", all_wants(), Encoding::Utf8).max_line,
+            2
+        );
+        assert_eq!(counts_of("\u{ffa0}", ml, Encoding::Utf8).max_line, 0);
+        assert_eq!(
+            counts_of("a\u{ffa0}b\n", all_wants(), Encoding::Utf8).max_line,
+            2
+        );
+        assert_eq!(
+            counts_of("a\u{115f}\u{1160}\u{3164}\u{ffa0}b\n", ml, Encoding::Single).max_line,
+            2
+        );
+        // Exercise the >= 96-byte SIMD valid-span and Stage-2 WS3 fallback paths (48 * 3 = 144 bytes).
+        let mut long_3164 = Str::lit("a");
+        let mut long_ffa0 = Str::lit("a");
+        let mut long_3163 = Str::new();
+        for _ in 0u64..48 {
+            long_3164.push_str("\u{3164}");
+            long_ffa0.push_str("\u{ffa0}");
+            long_3163.push_str("\u{3163}");
+        }
+        long_3164.push_str("b\n");
+        long_ffa0.push_str("b\n");
+        assert_eq!(counts_of(&long_3164, ml, Encoding::Utf8).max_line, 2);
+        assert_eq!(
+            counts_of(&long_3164, all_wants(), Encoding::Utf8).max_line,
+            2
+        );
+        assert_eq!(counts_of(&long_ffa0, ml, Encoding::Utf8).max_line, 2);
+        assert_eq!(counts_of(&long_3163, ml, Encoding::Utf8).max_line, 96);
+        Ok(())
+    });
+}
+
+#[test]
 fn u_2060_word_joiner_separates_words_as_gnu_wc_9_12_counts_it() {
     rt::testing::check(|| {
         let joiner: Counts = counts_of("a\u{2060}b\n", all_wants(), Encoding::Utf8);
@@ -706,8 +773,8 @@ fn a_byte_only_stdin_count_trusts_a_stat_only_when_the_descriptor_seeks_to_its_e
             rest: 12345,
         };
         {
-            let _layer_20 = rt::sys::SystemFs::provide();
-            let _layer_21 = rt::sys::stdio::Null::provide();
+            let _layer_21 = rt::sys::SystemFs::provide();
+            let _layer_22 = rt::sys::stdio::Null::provide();
 
             // The stat alone does not answer: fd 0 here is no seekable full-size regular file, so the
             // bytes are read (std.sys.Stdio.Null answers end of file, so nothing counts).
@@ -757,8 +824,8 @@ fn a_byte_only_stdin_count_trusts_a_stat_only_when_the_descriptor_seeks_to_its_e
 fn seeking_a_regular_file_to_its_end_answers_its_remaining_bytes_and_consumes_them() {
     rt::testing::check(|| {
         {
-            let _layer_22 = rt::sys::SystemFs::provide();
-            let _layer_23 = rt::sys::SystemEnv::provide();
+            let _layer_23 = rt::sys::SystemFs::provide();
+            let _layer_24 = rt::sys::SystemEnv::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("bwc-seek")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -787,8 +854,8 @@ fn seeking_a_regular_file_to_its_end_answers_its_remaining_bytes_and_consumes_th
 fn a_size_with_no_block_behind_it_is_read_not_trusted() {
     rt::testing::check(|| {
         {
-            let _layer_24 = rt::sys::SystemFs::provide();
-            let _layer_25 = rt::sys::stdio::Null::provide();
+            let _layer_25 = rt::sys::SystemFs::provide();
+            let _layer_26 = rt::sys::stdio::Null::provide();
 
             if !cfg!(target_os = "linux") {
                 return Ok(());
@@ -985,10 +1052,10 @@ fn render_quotes_filenames_containing_newlines_on_a_single_row_like_gnu_wc() {
 }
 
 pub fn parse_fault(words: &Vec<Str>) -> Option<Fault> {
-    match 'try_26: {
+    match 'try_27: {
         let _ = match parse_words(words) {
             Ok(v) => v,
-            Err(e) => break 'try_26 Err(e),
+            Err(e) => break 'try_27 Err(e),
         };
         Ok(None)
     } {
@@ -1093,9 +1160,9 @@ fn parse_raw_words_and_exec_raw_words_emit_shell_completions_and_reject_bad_shel
             let want: Str = heme_cli::complete(&spec, shell);
             assert!(!want.is_empty() && want != HELP);
             {
-                let _layer_28 = rt::sys::SystemFs::provide();
-                let _layer_29 = rt::sys::SystemEnv::provide();
-                let _layer_30 = rt::sys::stdio::Capture::provide();
+                let _layer_29 = rt::sys::SystemFs::provide();
+                let _layer_30 = rt::sys::SystemEnv::provide();
+                let _layer_31 = rt::sys::stdio::Capture::provide();
 
                 assert_eq!(
                     exec_words(&vec![Str::lit("--completions"), name.clone()]),
@@ -1131,10 +1198,10 @@ fn parse_raw_words_and_exec_raw_words_emit_shell_completions_and_reject_bad_shel
         rt::push_byte(&mut bad_shell, 0xFF);
         let mut comp_flag: Bytes = Bytes::new();
         rt::push_bytes(&mut comp_flag, "--completions".as_bytes());
-        let bad_shell_fault: Option<Fault> = match 'try_31: {
+        let bad_shell_fault: Option<Fault> = match 'try_32: {
             let _ = match parse_raw_words(&vec![comp_flag, bad_shell]) {
                 Ok(v) => v,
-                Err(e) => break 'try_31 Err(e),
+                Err(e) => break 'try_32 Err(e),
             };
             Ok(None)
         } {
@@ -1145,10 +1212,10 @@ fn parse_raw_words_and_exec_raw_words_emit_shell_completions_and_reject_bad_shel
         let mut bad_eq: Bytes = Bytes::new();
         rt::push_bytes(&mut bad_eq, "--completions=".as_bytes());
         rt::push_byte(&mut bad_eq, 0xFF);
-        let bad_eq_fault: Option<Fault> = match 'try_32: {
+        let bad_eq_fault: Option<Fault> = match 'try_33: {
             let _ = match parse_raw_words(&vec![bad_eq]) {
                 Ok(v) => v,
-                Err(e) => break 'try_32 Err(e),
+                Err(e) => break 'try_33 Err(e),
             };
             Ok(None)
         } {
@@ -1239,9 +1306,9 @@ fn scan_ascii_matches_step_byte_for_byte_across_all_128_ascii_values() {
 fn exec_words_covers_h_v_c_stat_fd_fast_path_exit_1_epipe_0_and_enospc_1() {
     rt::testing::check(|| {
         {
-            let _layer_39 = rt::sys::SystemFs::provide();
-            let _layer_40 = rt::sys::SystemEnv::provide();
-            let _layer_41 = rt::sys::stdio::Null::provide();
+            let _layer_40 = rt::sys::SystemFs::provide();
+            let _layer_41 = rt::sys::SystemEnv::provide();
+            let _layer_42 = rt::sys::stdio::Null::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("bwc-exec")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1298,7 +1365,7 @@ fn exec_words_covers_h_v_c_stat_fd_fast_path_exit_1_epipe_0_and_enospc_1() {
             );
             assert_eq!(exec_words(&vec![Str::lit("-")]), 0);
             {
-                let _layer_37 = rt::sys::stdio::BrokenPipe::provide();
+                let _layer_38 = rt::sys::stdio::BrokenPipe::provide();
 
                 assert_eq!(exec_words(&vec![Str::lit("-h")]), 0);
                 assert_eq!(exec_words(&vec![Str::lit("-V")]), 0);
@@ -1306,7 +1373,7 @@ fn exec_words_covers_h_v_c_stat_fd_fast_path_exit_1_epipe_0_and_enospc_1() {
                 assert_eq!(exec_words(&vec![p.clone(), empty.clone()]), 0);
             }
             {
-                let _layer_38 = rt::sys::stdio::Full::provide();
+                let _layer_39 = rt::sys::stdio::Full::provide();
 
                 assert_eq!(exec_words(&vec![Str::lit("-h")]), 1);
                 assert_eq!(exec_words(&vec![Str::lit("-V")]), 1);
@@ -1661,10 +1728,10 @@ pub(crate) fn make_symlink(target: &str, link_path: &str) -> bool {
     rt::sys::arg(&mut cmd, "-s");
     rt::sys::arg(&mut cmd, target);
     rt::sys::arg(&mut cmd, link_path);
-    match 'try_65: {
+    match 'try_66: {
         let out: Output = match rt::sys::process::run_status(&cmd) {
             Ok(v) => v,
-            Err(e) => break 'try_65 Err(e),
+            Err(e) => break 'try_66 Err(e),
         };
         Ok(matches!(out.status, Exit::Code(0)))
     } {
@@ -1685,10 +1752,10 @@ pub(crate) fn is_dir(path: &[u8]) -> bool {
 fn probe_path_and_is_dir_follow_symlinks_and_all_hole_sparse_files_take_the_o_1_size_path() {
     rt::testing::check(|| {
         {
-            let _layer_67 = rt::sys::SystemFs::provide();
-            let _layer_68 = rt::sys::SystemEnv::provide();
-            let _layer_69 = rt::sys::SystemProcess::provide();
-            let _layer_70 = rt::sys::stdio::Null::provide();
+            let _layer_68 = rt::sys::SystemFs::provide();
+            let _layer_69 = rt::sys::SystemEnv::provide();
+            let _layer_70 = rt::sys::SystemProcess::provide();
+            let _layer_71 = rt::sys::stdio::Null::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("bwc-sym")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1732,11 +1799,11 @@ fn probe_path_and_is_dir_follow_symlinks_and_all_hole_sparse_files_take_the_o_1_
                 let rf: Fd = rt::sys::fs::open(&sparse.clone(), OpenHow::Read)?;
                 let rraw: i32 = rt::os::into_raw(rf);
                 let rfd: Fd = rt::os::from_raw(rraw);
-                let end_66__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_66: {
+                let end_67__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_67: {
                     rt::Flow::Value({
                         let rst: CStat = match rfd.fstat() {
                             Ok(v) => v,
-                            Err(e) => break 'defer_66 rt::Flow::Return(Err(e.into())),
+                            Err(e) => break 'defer_67 rt::Flow::Return(Err(e.into())),
                         };
                         assert_eq!(rt::sys::stat_blocks(rst), 0);
                         assert!(matches!(raw_size_holds(rraw), Some(1073741824)));
@@ -1744,7 +1811,7 @@ fn probe_path_and_is_dir_follow_symlinks_and_all_hole_sparse_files_take_the_o_1_
                     })
                 };
                 rt::sys::close_quiet(rfd);
-                match end_66__ {
+                match end_67__ {
                     rt::Flow::Value(()) => {}
                     rt::Flow::Return(v) => return v,
                 }
@@ -1770,9 +1837,9 @@ fn probe_path_and_is_dir_follow_symlinks_and_all_hole_sparse_files_take_the_o_1_
 fn count_source_uses_fstat_size_on_open_fd_rather_than_stale_pre_open_stat() {
     rt::testing::check(|| {
         {
-            let _layer_71 = rt::sys::SystemFs::provide();
-            let _layer_72 = rt::sys::SystemEnv::provide();
-            let _layer_73 = rt::sys::stdio::Null::provide();
+            let _layer_72 = rt::sys::SystemFs::provide();
+            let _layer_73 = rt::sys::SystemEnv::provide();
+            let _layer_74 = rt::sys::stdio::Null::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("bwc-toctou")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2022,12 +2089,12 @@ fn single_byte_and_utf_8_l_simd_paths_match_scalar_step() {
 #[test]
 fn stdin_read_error_prints_zero_count_row_and_exits_1() {
     rt::testing::check(|| {
-        let _layer_91 = rt::sys::SystemFs::provide();
-        let _layer_92 = rt::sys::SystemEnv::provide();
-        let _layer_93 = rt::sys::stdio::Capture::provide();
+        let _layer_92 = rt::sys::SystemFs::provide();
+        let _layer_93 = rt::sys::SystemEnv::provide();
+        let _layer_94 = rt::sys::stdio::Capture::provide();
 
         {
-            let _layer_90 = FailStdinStdio::provide();
+            let _layer_91 = FailStdinStdio::provide();
 
             assert_eq!(exec_words(&vec![Str::lit("-c")]), 1);
             assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "0\n");
@@ -2043,8 +2110,8 @@ fn stdin_read_error_prints_zero_count_row_and_exits_1() {
 fn raw_non_utf_8_file_path_counts_and_renders_exact_bytes_and_streaming_epipe_halts_early() {
     rt::testing::check(|| {
         {
-            let _layer_98 = rt::sys::SystemFs::provide();
-            let _layer_99 = rt::sys::SystemEnv::provide();
+            let _layer_99 = rt::sys::SystemFs::provide();
+            let _layer_100 = rt::sys::SystemEnv::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("bwc-rawpath")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2074,7 +2141,7 @@ fn raw_non_utf_8_file_path_counts_and_renders_exact_bytes_and_streaming_epipe_ha
                 let mut args: Vec<Bytes> = Vec::new();
                 args.push(rt::clone_vec(&full));
                 let got: Vec<u8> = {
-                    let _layer_94 = rt::sys::stdio::Capture::provide();
+                    let _layer_95 = rt::sys::stdio::Capture::provide();
 
                     assert_eq!(exec_raw_words(&args), 0);
                     rt::sys::stdio::Capture::stdout_bytes()
@@ -2089,7 +2156,7 @@ fn raw_non_utf_8_file_path_counts_and_renders_exact_bytes_and_streaming_epipe_ha
                 let mut margs: Vec<Bytes> = Vec::new();
                 margs.push(rt::clone_vec(&full));
                 let err_bytes: Vec<u8> = {
-                    let _layer_95 = rt::sys::stdio::Capture::provide();
+                    let _layer_96 = rt::sys::stdio::Capture::provide();
 
                     assert_eq!(exec_raw_words(&margs), 1);
                     assert_eq!(rt::sys::stdio::Capture::stdout_bytes().len() as u64, 0);
@@ -2111,7 +2178,7 @@ fn raw_non_utf_8_file_path_counts_and_renders_exact_bytes_and_streaming_epipe_ha
             let mut fargs: Vec<Bytes> = Vec::new();
             fargs.push(bad_flag);
             {
-                let _layer_96 = rt::sys::stdio::Null::provide();
+                let _layer_97 = rt::sys::stdio::Null::provide();
 
                 assert_eq!(exec_raw_words(&fargs), 1);
             }
@@ -2119,12 +2186,25 @@ fn raw_non_utf_8_file_path_counts_and_renders_exact_bytes_and_streaming_epipe_ha
             let good: Str = rt::text(&[&root, &"/ok.txt"]);
             rt::sys::write_text(&good, "hi\n")?;
             {
-                let _layer_97 = rt::sys::stdio::BrokenPipe::provide();
+                let _layer_98 = rt::sys::stdio::BrokenPipe::provide();
 
                 assert_eq!(
-                    exec_words(&vec![good, rt::text(&[&root, &"/does-not-exist"])]),
+                    exec_words(&vec![good.clone(), rt::text(&[&root, &"/does-not-exist"])]),
                     0
                 );
+                // An earlier operand error is preserved when a later row or total flush hits EPIPE.
+                assert_eq!(
+                    exec_words(&vec![rt::text(&[&root, &"/does-not-exist"]), good.clone()]),
+                    1
+                );
+                assert_eq!(
+                    exec_words(&vec![
+                        rt::text(&[&root, &"/does-not-exist"]),
+                        rt::text(&[&root, &"/also-missing"])
+                    ]),
+                    1
+                );
+                assert_eq!(exec_words(&vec![root.clone()]), 1);
                 Ok(())
             }
         }
@@ -2191,8 +2271,8 @@ fn chars_only_counts_the_same_at_every_chunk_split_including_inside_a_scalar() {
 fn m_streams_a_regular_file_across_read_boundaries() {
     rt::testing::check(|| {
         {
-            let _layer_110 = rt::sys::SystemFs::provide();
-            let _layer_111 = rt::sys::SystemEnv::provide();
+            let _layer_111 = rt::sys::SystemFs::provide();
+            let _layer_112 = rt::sys::SystemEnv::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("bwc-stream")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2223,7 +2303,7 @@ fn m_streams_a_regular_file_across_read_boundaries() {
             broken.push(0xbf);
             rt::sys::fs::write(&bad, &broken)?;
             {
-                let _layer_109 = rt::sys::stdio::Capture::provide();
+                let _layer_110 = rt::sys::stdio::Capture::provide();
 
                 assert_eq!(exec_words(&vec![Str::lit("-m"), p.clone()]), 0);
                 assert_eq!(
@@ -2472,8 +2552,8 @@ fn utf_8_invalid_bytes_separators_and_truncated_scalars_word_the_same_in_every_c
 #[test]
 fn character_stripes_own_split_leads_not_following_bytes_or_newlines() {
     rt::testing::check(|| {
-        let _layer_126 = rt::sys::SystemFs::provide();
-        let _layer_127 = rt::sys::SystemEnv::provide();
+        let _layer_127 = rt::sys::SystemFs::provide();
+        let _layer_128 = rt::sys::SystemEnv::provide();
 
         let td = rt::TempDir::with_prefix("bwc-stripe")?;
         let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2486,7 +2566,7 @@ fn character_stripes_own_split_leads_not_following_bytes_or_newlines() {
         ];
         rt::sys::fs::write(&file, &bytes)?;
         let fd = open_read_path(file.as_bytes())?;
-        let end_125__ = {
+        let end_126__ = {
             let w = Wants {
                 words: false,
                 chars: true,
@@ -2499,8 +2579,35 @@ fn character_stripes_own_split_leads_not_following_bytes_or_newlines() {
             Ok(())
         };
         rt::sys::close_quiet(fd);
-        end_125__
+        end_126__
     });
+}
+
+pub(crate) fn count_stripes(
+    raw: i32,
+    len: u64,
+    w: Wants,
+    enc: Encoding,
+    width: u64,
+    end: u64,
+) -> Option<Counts> {
+    if end != len || width == 0 {
+        return None;
+    }
+    if end == 0 {
+        return count_range_additive(raw, 0, 0, w, enc, width, 1);
+    }
+    let tile: u64 = if end < STRIPE_MIN {
+        (end - 1) / width.min(end) + 1
+    } else {
+        let (t, _n) = tile_plan(end, width);
+        t
+    };
+    count_range_additive(raw, 0, end, w, enc, width, tile)
+}
+
+pub(crate) fn exec_raw_words(raw_words: &Vec<Bytes>) -> u8 {
+    exec_raw_words_with(raw_words, StdinMode::Service)
 }
 
 #[test]
@@ -2581,8 +2688,8 @@ fn lines_only_matches_only_l_and_lc_and_stripes_accurately() {
         }));
         assert!(!lines_only(bytes_only()));
         {
-            let _layer_129 = rt::sys::SystemFs::provide();
-            let _layer_130 = rt::sys::SystemEnv::provide();
+            let _layer_130 = rt::sys::SystemFs::provide();
+            let _layer_131 = rt::sys::SystemEnv::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("bwc-lines-stripe")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2591,7 +2698,7 @@ fn lines_only_matches_only_l_and_lc_and_stripes_accurately() {
             let file: Str = rt::text(&[&root, &"/lines"]);
             rt::sys::write_text(&file, "a\nb\nc\nd\ne")?;
             let fd: Fd = open_read_path(file.as_bytes())?;
-            let end_128__ = {
+            let end_129__ = {
                 let lc: Wants = Wants {
                     lines: true,
                     words: false,
@@ -2608,7 +2715,7 @@ fn lines_only_matches_only_l_and_lc_and_stripes_accurately() {
                 Ok(())
             };
             rt::sys::close_quiet(fd);
-            end_128__
+            end_129__
         }
     });
 }
@@ -2616,9 +2723,9 @@ fn lines_only_matches_only_l_and_lc_and_stripes_accurately() {
 #[test]
 fn buffered_multi_file_output_preserves_rows_widths_and_totals() {
     rt::testing::check(|| {
-        let _layer_131 = rt::sys::SystemFs::provide();
-        let _layer_132 = rt::sys::SystemEnv::provide();
-        let _layer_133 = rt::sys::stdio::Capture::provide();
+        let _layer_132 = rt::sys::SystemFs::provide();
+        let _layer_133 = rt::sys::SystemEnv::provide();
+        let _layer_134 = rt::sys::stdio::Capture::provide();
 
         let td: TempDir = rt::TempDir::with_prefix("bwc-buf")?;
         let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2945,9 +3052,9 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
         tail[128] = 10;
         let want_lines: u64 = blocks * 3 + 2;
         {
-            let _layer_171 = rt::sys::SystemFs::provide();
-            let _layer_172 = rt::sys::SystemEnv::provide();
-            let _layer_173 = rt::sys::stdio::Null::provide();
+            let _layer_172 = rt::sys::SystemFs::provide();
+            let _layer_173 = rt::sys::SystemEnv::provide();
+            let _layer_174 = rt::sys::stdio::Null::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("bwc-stream-dispatch")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2964,7 +3071,7 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
             }
             // Single-threaded production dispatch (`Tasks.Deterministic.width() == 1`) streams via `count_stripes`.
             {
-                let _layer_162 = rt::tasks::deterministic();
+                let _layer_163 = rt::tasks::deterministic();
 
                 let det_c: Counts = count_source(
                     &Source::File(rt::OsPath::from_str(&file.clone())),
@@ -2991,7 +3098,7 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                 {
                     let raw: i32 = fd.raw;
                     {
-                        let _layer_164 = rt::tasks::deterministic();
+                        let _layer_165 = rt::tasks::deterministic();
 
                         let s1 = count_stripes(raw, file_len, lw, Encoding::Utf8, 1, file_len);
                         assert!(
@@ -3047,13 +3154,13 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                 let expect_striped: bool = sz >= STRIPE_MIN;
                 truncate_file_to(&file, sz)?;
                 let bfd: Fd = open_read_path(file.as_bytes())?;
-                let end_166__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_166: {
+                let end_167__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_167: {
                     rt::Flow::Value({
                         let braw: i32 = bfd.raw;
                         let probed: Sized = probe_path(file.as_bytes());
                         assert!(probed.statted && probed.regular && probed.len == sz);
                         {
-                            let _layer_167 = rt::tasks::deterministic();
+                            let _layer_168 = rt::tasks::deterministic();
 
                             let s1 = count_stripes(braw, sz, lw, Encoding::Utf8, 1, sz);
                             assert!(
@@ -3063,18 +3170,18 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                                 match count_source(&file_src, lw, Encoding::Utf8, Sized::missing())
                                 {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                             assert!(sc.lines == exp_lines && sc.bytes == sz);
                             {
                                 let _ = match bfd.lseek(0, rt::os::SEEK_SET) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                                 let dup_raw: i32 =
                                     match rt::host::os::libc::fcntl(braw, f_dupfd_cloexec, 3) {
                                         Ok(v) => v,
-                                        Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                        Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                     };
                                 let mut rbuf: Bytes = Bytes::new();
                                 let dup_fd: Fd = rt::os::from_raw(dup_raw);
@@ -3088,22 +3195,22 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                                     &mut rbuf,
                                 ) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                                 assert!(dc.lines == exp_lines && dc.bytes == sz);
                                 let off: u64 = match bfd.lseek(0, rt::os::SEEK_CUR) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                                 assert_eq!(off, (if expect_striped { 0 } else { sz }));
                                 let _ = match bfd.lseek(0, rt::os::SEEK_SET) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                                 let dup_raw2: i32 =
                                     match rt::host::os::libc::fcntl(braw, f_dupfd_cloexec, 3) {
                                         Ok(v) => v,
-                                        Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                        Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                     };
                                 let mut rbuf2: Bytes = Bytes::new();
                                 let dup_fd2: Fd = rt::os::from_raw(dup_raw2);
@@ -3117,12 +3224,12 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                                     &mut rbuf2,
                                 ) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                                 assert!(dc2.lines == exp_lines && dc2.bytes == sz);
                                 let off2: u64 = match bfd.lseek(0, rt::os::SEEK_CUR) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                                 assert_eq!(off2, (if expect_striped { 0 } else { sz }));
                             }
@@ -3136,18 +3243,18 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                                 match count_source(&file_src, lw, Encoding::Utf8, Sized::missing())
                                 {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                             assert!(sc.lines == exp_lines && sc.bytes == sz);
                             {
                                 let _ = match bfd.lseek(0, rt::os::SEEK_SET) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                                 let dup_raw: i32 =
                                     match rt::host::os::libc::fcntl(braw, f_dupfd_cloexec, 3) {
                                         Ok(v) => v,
-                                        Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                        Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                     };
                                 let mut rbuf: Bytes = Bytes::new();
                                 let dup_fd: Fd = rt::os::from_raw(dup_raw);
@@ -3161,22 +3268,22 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                                     &mut rbuf,
                                 ) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                                 assert!(dc.lines == exp_lines && dc.bytes == sz);
                                 let off: u64 = match bfd.lseek(0, rt::os::SEEK_CUR) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                                 assert_eq!(off, (if expect_striped { 0 } else { sz }));
                                 let _ = match bfd.lseek(0, rt::os::SEEK_SET) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                                 let dup_raw2: i32 =
                                     match rt::host::os::libc::fcntl(braw, f_dupfd_cloexec, 3) {
                                         Ok(v) => v,
-                                        Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                        Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                     };
                                 let mut rbuf2: Bytes = Bytes::new();
                                 let dup_fd2: Fd = rt::os::from_raw(dup_raw2);
@@ -3190,12 +3297,12 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                                     &mut rbuf2,
                                 ) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                                 assert!(dc2.lines == exp_lines && dc2.bytes == sz);
                                 let off2: u64 = match bfd.lseek(0, rt::os::SEEK_CUR) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_166 rt::Flow::Return(Err(e.into())),
+                                    Err(e) => break 'defer_167 rt::Flow::Return(Err(e.into())),
                                 };
                                 assert_eq!(off2, (if expect_striped { 0 } else { sz }));
                             }
@@ -3203,7 +3310,7 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                     })
                 };
                 rt::sys::close_quiet(bfd);
-                match end_166__ {
+                match end_167__ {
                     rt::Flow::Value(()) => {}
                     rt::Flow::Return(v) => return v,
                 }
@@ -3214,7 +3321,7 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
             lead_bytes[15] = 0xe2;
             rt::sys::fs::write(&lead_file, &lead_bytes)?;
             let lfd: Fd = open_read_path(lead_file.as_bytes())?;
-            let end_168__ = 'defer_168: {
+            let end_169__ = 'defer_169: {
                 assert!(matches!(
                     count_stripe(lfd.raw, 0, 16, 32, cw, Encoding::Utf8),
                     None
@@ -3223,30 +3330,30 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                 // falls back directly from `count_opened_fd` to sequential reading with exact counts.
                 match truncate_file_to(&file, STRIPE_MIN + 1) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_168 Err(e.into()),
+                    Err(e) => break 'defer_169 Err(e.into()),
                 };
                 let tfd: Fd = match open_read_path(file.as_bytes()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_168 Err(e.into()),
+                    Err(e) => break 'defer_169 Err(e.into()),
                 };
-                let end_169__ = 'defer_169: {
+                let end_170__ = 'defer_170: {
                     let stale: Sized = probe_path(file.as_bytes());
                     assert!(stale.statted && stale.regular && stale.len == STRIPE_MIN + 1);
                     {
                         let wf: Fd = match rt::sys::fs::open(&file, OpenHow::Truncate) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_169 Err(e.into()),
+                            Err(e) => break 'defer_170 Err(e.into()),
                         };
                         let _wf_guard = Scoped::new(wf, rt::sys::close_quiet);
                         match rt::os::write_all(wf, b"one\ntwo\n") {
                             Ok(v) => v,
-                            Err(e) => break 'defer_169 Err(e.into()),
+                            Err(e) => break 'defer_170 Err(e.into()),
                         };
                     }
                     assert_eq!(
                         (match rt::sys::fs::stat_fd(tfd) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_169 Err(e.into()),
+                            Err(e) => break 'defer_170 Err(e.into()),
                         })
                         .len,
                         8
@@ -3254,16 +3361,16 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                     {
                         let traw: i32 = tfd.raw;
                         {
-                            let _layer_170 = rt::tasks::deterministic();
+                            let _layer_171 = rt::tasks::deterministic();
 
                             let _ = match tfd.lseek(0, rt::os::SEEK_SET) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_169 Err(e.into()),
+                                Err(e) => break 'defer_170 Err(e.into()),
                             };
                             let dup_raw: i32 =
                                 match rt::host::os::libc::fcntl(traw, f_dupfd_cloexec, 3) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_169 Err(e.into()),
+                                    Err(e) => break 'defer_170 Err(e.into()),
                                 };
                             let mut rbuf: Bytes = Bytes::new();
                             let dup_fd: Fd = rt::os::from_raw(dup_raw);
@@ -3277,13 +3384,13 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                                 &mut rbuf,
                             ) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_169 Err(e.into()),
+                                Err(e) => break 'defer_170 Err(e.into()),
                             };
                             assert!(trunc_c.lines == 2 && trunc_c.bytes == 8);
                             assert_eq!(
                                 match tfd.lseek(0, rt::os::SEEK_CUR) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_169 Err(e.into()),
+                                    Err(e) => break 'defer_170 Err(e.into()),
                                 },
                                 8
                             );
@@ -3291,12 +3398,12 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                         {
                             let _ = match tfd.lseek(0, rt::os::SEEK_SET) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_169 Err(e.into()),
+                                Err(e) => break 'defer_170 Err(e.into()),
                             };
                             let dup_raw: i32 =
                                 match rt::host::os::libc::fcntl(traw, f_dupfd_cloexec, 3) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_169 Err(e.into()),
+                                    Err(e) => break 'defer_170 Err(e.into()),
                                 };
                             let mut rbuf: Bytes = Bytes::new();
                             let dup_fd: Fd = rt::os::from_raw(dup_raw);
@@ -3310,13 +3417,13 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                                 &mut rbuf,
                             ) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_169 Err(e.into()),
+                                Err(e) => break 'defer_170 Err(e.into()),
                             };
                             assert!(trunc_c.lines == 2 && trunc_c.bytes == 8);
                             assert_eq!(
                                 match tfd.lseek(0, rt::os::SEEK_CUR) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_169 Err(e.into()),
+                                    Err(e) => break 'defer_170 Err(e.into()),
                                 },
                                 8
                             );
@@ -3325,10 +3432,10 @@ fn streaming_stripe_path_dispatches_at_stripe_min_and_returns_none_on_truncation
                     }
                 };
                 rt::sys::close_quiet(tfd);
-                end_169__
+                end_170__
             };
             rt::sys::close_quiet(lfd);
-            end_168__
+            end_169__
         }
     });
 }
@@ -4748,203 +4855,6 @@ fn new_utf_8_scan_helpers_handle_degenerate_bounds_and_chunk_split_6_byte_sequen
 }
 
 #[test]
-fn count_stripes_nl_and_helpers_guard_degenerate_bounds_missing_delimiters_and_match_ref_counts() {
-    rt::testing::check(|| {
-        let all: Wants = all_wants();
-        {
-            let _layer_291 = rt::sys::SystemFs::provide();
-            let _layer_292 = rt::sys::SystemEnv::provide();
-            let _layer_293 = rt::sys::stdio::Null::provide();
-
-            assert!(matches!(find_newline_cut(-1, 0, 100), None));
-            assert!(matches!(
-                count_stripe_nl(-1, 0, 10, 10, all, Encoding::Utf8),
-                None
-            ));
-            {
-                let _layer_280 = rt::tasks::deterministic();
-
-                assert!(matches!(
-                    count_stripes_nl(-1, 100, all, Encoding::Utf8, 2),
-                    None
-                ));
-            }
-            {
-                let td: TempDir = rt::TempDir::with_prefix("bwc-nl-stripe")?;
-                let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
-                let td = &mut *td_scope;
-                let root: Str = rt::TempDir::path(td);
-                let path: Str = rt::text(&[&root, &"/mixed.bin"]);
-                let mut sample: Vec<u8> = Vec::new();
-                let line: &[u8] = b"hello \xc3\xa9 \xe4\xb8\x96\xe7\x95\x8c \xf0\x9f\x9a\x80 \xe3\x80\x80\xff\xfe\tcol\n";
-                for _i in 0u64..600 {
-                    for j in 0u64..line.len() as u64 {
-                        sample.push(line[j as usize]);
-                    }
-                }
-                sample.push(b'e');
-                sample.push(b'n');
-                sample.push(b'd');
-                let sv = &sample[..];
-                let flen: u64 = sv.len() as u64;
-                {
-                    let wf: Fd = rt::sys::fs::open(&path, OpenHow::ReadWriteCreate)?;
-                    let _wf_guard = Scoped::new(wf, rt::sys::close_quiet);
-                    rt::os::write_all(wf, sv)?;
-                }
-                let path_b: Vec<u8> = path.as_bytes().to_vec();
-                let fd: Fd = open_read_path(&path_b)?;
-                let end_283__ = 'defer_283: {
-                    let raw: i32 = fd.raw;
-                    assert!(matches!(find_newline_cut(raw, flen, flen), None));
-                    assert!(matches!(find_newline_cut(raw, u64::MAX, u64::MAX), None));
-                    assert!(matches!(
-                        find_newline_cut(raw, 0x8000_0000_0000_0000, u64::MAX),
-                        None
-                    ));
-                    assert!(matches!(find_newline_cut(raw, 5, 3), None));
-                    assert!(matches!(
-                        count_stripe_nl(raw, 10, 5, flen, all, Encoding::Utf8),
-                        None
-                    ));
-                    assert!(matches!(
-                        count_stripe_nl(raw, 0, flen + 1, flen, all, Encoding::Utf8),
-                        None
-                    ));
-                    assert!(matches!(
-                        count_stripe_nl(raw, 0, flen + 1, flen + 1, all, Encoding::Utf8),
-                        None
-                    ));
-                    // Non-final stripe ending on non-newline byte (`'h'` at index 0) must return `.None`.
-                    assert!(matches!(
-                        count_stripe_nl(raw, 0, 1, flen, all, Encoding::Utf8),
-                        None
-                    ));
-                    // Empty stripe `lo == hi` succeeds with zeros.
-                    let emp_s = count_stripe_nl(raw, 5, 5, flen, all, Encoding::Utf8);
-                    assert!(matches!(emp_s, Some(ec) if ec.lines == 0 && ec.bytes == 0));
-                    let want_u: Counts = ref_counts(sv, all, Encoding::Utf8);
-                    let want_c: Counts = ref_counts(sv, all, Encoding::Single);
-                    {
-                        let _layer_285 = rt::tasks::deterministic();
-
-                        assert!(matches!(
-                            count_stripes_nl(raw, flen, all, Encoding::Utf8, 0),
-                            None
-                        ));
-                        assert!(matches!(
-                            count_stripes_nl(raw, flen, all, Encoding::Utf8, 1),
-                            None
-                        ));
-                        assert!(matches!(
-                            count_stripes_nl(raw, flen, all, Encoding::Utf8, MAX_STRIPES + 1),
-                            None
-                        ));
-                        assert!(matches!(
-                            count_stripes_nl(raw, flen, all, Encoding::Utf8, u64::MAX),
-                            None
-                        ));
-                        assert!(matches!(
-                            count_stripes_nl(raw, 2, all, Encoding::Utf8, 3),
-                            None
-                        ));
-                        for w_n in 2u64..=MAX_STRIPES {
-                            let ru = count_stripes_nl(raw, flen, all, Encoding::Utf8, w_n);
-                            assert!(
-                                matches!(ru, Some(gu) if gu.lines == want_u.lines && gu.words == want_u.words && gu.bytes == want_u.bytes && gu.chars == want_u.chars && gu.max_line == want_u.max_line)
-                            );
-                            let rc = count_stripes_nl(raw, flen, all, Encoding::Single, w_n);
-                            assert!(
-                                matches!(rc, Some(gc) if gc.lines == want_c.lines && gc.words == want_c.words && gc.bytes == want_c.bytes && gc.max_line == want_c.max_line)
-                            );
-                        }
-                    }
-                    {
-                        let ru = count_stripes_nl(raw, flen, all, Encoding::Utf8, MAX_STRIPES);
-                        assert!(
-                            matches!(ru, Some(gu) if gu.lines == want_u.lines && gu.words == want_u.words && gu.bytes == want_u.bytes && gu.chars == want_u.chars && gu.max_line == want_u.max_line)
-                        );
-                    }
-                    // No newline within 262 KiB search window must return `.None`.
-                    let nonl_path: Str = rt::text(&[&root, &"/nonl.txt"]);
-                    let chunk: Vec<u8> = vec![b'x'; 65_536];
-                    {
-                        let wf: Fd = match rt::sys::fs::open(&nonl_path, OpenHow::ReadWriteCreate) {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_283 Err(e.into()),
-                        };
-                        let _wf_guard = Scoped::new(wf, rt::sys::close_quiet);
-                        for _i in 0u64..5 {
-                            match rt::os::write_all(wf, &chunk) {
-                                Ok(v) => v,
-                                Err(e) => break 'defer_283 Err(e.into()),
-                            };
-                        }
-                    }
-                    let nonl_b: Vec<u8> = nonl_path.as_bytes().to_vec();
-                    let nfd: Fd = match open_read_path(&nonl_b) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_283 Err(e.into()),
-                    };
-                    let end_287__ = 'defer_287: {
-                        let nraw: i32 = nfd.raw;
-                        assert!(matches!(find_newline_cut(nraw, 0, 327_680), None));
-                        {
-                            let _layer_288 = rt::tasks::deterministic();
-
-                            assert!(matches!(
-                                count_stripes_nl(nraw, 327_680, all, Encoding::Utf8, 2),
-                                None
-                            ));
-                        }
-                        // Single trailing newline: `cuts[1] == end` produces a safe empty second stripe.
-                        let tail_nl_path: Str = rt::text(&[&root, &"/tail_nl.txt"]);
-                        let mut tbuf: Vec<u8> = vec![b'z'; 127];
-                        tbuf.push(10);
-                        {
-                            let wf: Fd =
-                                match rt::sys::fs::open(&tail_nl_path, OpenHow::ReadWriteCreate) {
-                                    Ok(v) => v,
-                                    Err(e) => break 'defer_287 Err(e.into()),
-                                };
-                            let _wf_guard = Scoped::new(wf, rt::sys::close_quiet);
-                            match rt::os::write_all(wf, &tbuf) {
-                                Ok(v) => v,
-                                Err(e) => break 'defer_287 Err(e.into()),
-                            };
-                        }
-                        let tnl_b: Vec<u8> = tail_nl_path.as_bytes().to_vec();
-                        let tfd: Fd = match open_read_path(&tnl_b) {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_287 Err(e.into()),
-                        };
-                        let end_289__ = {
-                            let traw: i32 = tfd.raw;
-                            let want_tnl: Counts = ref_counts(&tbuf, all, Encoding::Utf8);
-                            {
-                                let _layer_290 = rt::tasks::deterministic();
-
-                                let rt = count_stripes_nl(traw, 128, all, Encoding::Utf8, 2);
-                                assert!(
-                                    matches!(rt, Some(gt) if gt.lines == want_tnl.lines && gt.words == want_tnl.words && gt.bytes == want_tnl.bytes && gt.chars == want_tnl.chars && gt.max_line == want_tnl.max_line)
-                                );
-                                Ok(())
-                            }
-                        };
-                        rt::sys::close_quiet(tfd);
-                        end_289__
-                    };
-                    rt::sys::close_quiet(nfd);
-                    end_287__
-                };
-                rt::sys::close_quiet(fd);
-                end_283__
-            }
-        }
-    });
-}
-
-#[test]
 fn scan_max_line_utf8_nonascii_masks_unaligned_span_cap_and_handles_backoff() {
     rt::testing::check(|| {
         let w: Wants = Wants {
@@ -5116,7 +5026,7 @@ fn scan_words_utf8_wide_saturates_caller_counters_instead_of_wrapping() {
 }
 
 #[test]
-fn count_stripes_nl_returns_none_when_descriptor_size_differs_from_end() {
+fn count_range_segments_and_additive_stripes_reject_descriptor_size_mismatch() {
     rt::testing::check(|| {
         let all: Wants = all_wants();
         let lc: Wants = Wants {
@@ -5126,8 +5036,7 @@ fn count_stripes_nl_returns_none_when_descriptor_size_differs_from_end() {
             chars: false,
             max_line: false,
         };
-        // 128-byte buffer with newlines at indices 31, 47, 63, 95, 127 so both
-        // end=64 (target=32 -> cut=48) and end=128 (target=64 -> cut=96) split cleanly.
+        // 128-byte buffer with newlines at indices 31, 47, 63, 95, 127 for 64- and 128-byte checks.
         let mut buf: Vec<u8> = vec![b'a'; 128];
         buf[31] = 10;
         for i in 32u64..47 {
@@ -5152,9 +5061,9 @@ fn count_stripes_nl_returns_none_when_descriptor_size_differs_from_end() {
         assert!(want64.lines == 3 && want64.words == 3 && want64.bytes == 64);
         assert!(want128.lines == 5 && want128.words == 5 && want128.bytes == 128);
         {
-            let _layer_306 = rt::sys::SystemFs::provide();
-            let _layer_307 = rt::sys::SystemEnv::provide();
-            let _layer_308 = rt::sys::stdio::Null::provide();
+            let _layer_293 = rt::sys::SystemFs::provide();
+            let _layer_294 = rt::sys::SystemEnv::provide();
+            let _layer_295 = rt::sys::stdio::Null::provide();
 
             {
                 let td: TempDir = rt::TempDir::with_prefix("bwc-nl-grow")?;
@@ -5169,12 +5078,12 @@ fn count_stripes_nl_returns_none_when_descriptor_size_differs_from_end() {
                 }
                 let path_b: Vec<u8> = path.as_bytes().to_vec();
                 let fd: Fd = open_read_path(&path_b)?;
-                let end_303__ = 'defer_303: {
+                let end_290__ = 'defer_290: {
                     let raw: i32 = fd.raw;
                     {
-                        let _layer_304 = rt::tasks::deterministic();
+                        let _layer_291 = rt::tasks::deterministic();
 
-                        let r64_ok = count_stripes_nl(raw, 64, all, Encoding::Utf8, 2);
+                        let r64_ok = count_range_segments(raw, 0, 64, all, Encoding::Utf8, 2, 32);
                         assert!(
                             matches!(r64_ok, Some(g) if g.lines == want64.lines && g.words == want64.words && g.bytes == want64.bytes && g.chars == want64.chars && g.max_line == want64.max_line)
                         );
@@ -5191,23 +5100,41 @@ fn count_stripes_nl_returns_none_when_descriptor_size_differs_from_end() {
                     {
                         let wf: Fd = match rt::sys::fs::open(&path, OpenHow::ReadWriteCreate) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_303 Err(e.into()),
+                            Err(e) => break 'defer_290 Err(e.into()),
                         };
                         let _wf_guard = Scoped::new(wf, rt::sys::close_quiet);
                         match rt::os::write_all(wf, sv) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_303 Err(e.into()),
+                            Err(e) => break 'defer_290 Err(e.into()),
                         };
                     }
-                    // Confirm cut discovery and stripes over 0..64 still succeed, so `.None`
+                    // Confirm single-segment and stripe reads over 0..64 still succeed, so `.None`
                     // comes strictly from the trailing descriptor size recheck (128 != 64).
-                    assert!(matches!(find_newline_cut(raw, 32, 64), Some(48)));
+                    let mut sbuf: Bytes = Bytes::new();
                     assert!(matches!(
-                        count_stripe_nl(raw, 0, 48, 64, all, Encoding::Utf8),
+                        count_segment_into(
+                            raw,
+                            0,
+                            32,
+                            64,
+                            SegmentKind::Origin,
+                            all,
+                            Encoding::Utf8,
+                            &mut sbuf
+                        ),
                         Some(_)
                     ));
                     assert!(matches!(
-                        count_stripe_nl(raw, 48, 64, 64, all, Encoding::Utf8),
+                        count_segment_into(
+                            raw,
+                            32,
+                            64,
+                            64,
+                            SegmentKind::Interior,
+                            all,
+                            Encoding::Utf8,
+                            &mut sbuf
+                        ),
                         Some(_)
                     ));
                     assert!(matches!(
@@ -5223,13 +5150,13 @@ fn count_stripes_nl_returns_none_when_descriptor_size_differs_from_end() {
                         Some(_)
                     ));
                     {
-                        let _layer_305 = rt::tasks::deterministic();
+                        let _layer_292 = rt::tasks::deterministic();
 
                         assert!(matches!(
-                            count_stripes_nl(raw, 64, all, Encoding::Utf8, 2),
+                            count_range_segments(raw, 0, 64, all, Encoding::Utf8, 2, 32),
                             None
                         ));
-                        let r128_ok = count_stripes_nl(raw, 128, all, Encoding::Utf8, 2);
+                        let r128_ok = count_range_segments(raw, 0, 128, all, Encoding::Utf8, 2, 64);
                         assert!(
                             matches!(r128_ok, Some(g) if g.lines == want128.lines && g.words == want128.words && g.bytes == want128.bytes && g.chars == want128.chars && g.max_line == want128.max_line)
                         );
@@ -5253,7 +5180,7 @@ fn count_stripes_nl_returns_none_when_descriptor_size_differs_from_end() {
                     }
                 };
                 rt::sys::close_quiet(fd);
-                end_303__
+                end_290__
             }
         }
     });
@@ -5388,9 +5315,8 @@ fn scan_chars_only_saturates_u64_max_counters_and_drains_pending_multi_byte_stat
 }
 
 #[test]
-fn count_stripe_into_plan_newline_cuts_and_count_stripes_nl_cuts_guard_bounds_and_reuse_buffer() {
+fn count_stripe_into_guards_bounds_and_reuses_buffer() {
     rt::testing::check(|| {
-        let all: Wants = all_wants();
         let m_only: Wants = Wants {
             lines: false,
             words: false,
@@ -5398,25 +5324,22 @@ fn count_stripe_into_plan_newline_cuts_and_count_stripes_nl_cuts_guard_bounds_an
             chars: true,
             max_line: false,
         };
-        assert!(NL_PROBE_MAX == 262_144 && STRIPE_MIN > NL_PROBE_MAX);
         {
-            let _layer_316 = rt::sys::SystemFs::provide();
-            let _layer_317 = rt::sys::SystemEnv::provide();
-            let _layer_318 = rt::sys::stdio::Null::provide();
+            let _layer_301 = rt::sys::SystemFs::provide();
+            let _layer_302 = rt::sys::SystemEnv::provide();
+            let _layer_303 = rt::sys::stdio::Null::provide();
 
             let mut neg_buf: Bytes = Bytes::new();
             assert!(matches!(
                 count_stripe_into(-1, 0, 16, 16, m_only, Encoding::Utf8, &mut neg_buf),
                 None
             ));
-            assert!(matches!(plan_newline_cuts(-1, 64, 2), None));
             {
                 let td: TempDir = rt::TempDir::with_prefix("bwc-cuts-guard")?;
                 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
                 let td = &mut *td_scope;
                 let root: Str = rt::TempDir::path(td);
-                // 300,000-byte file with single newline at 280,000 (past NL_PROBE_MAX from offset 0,
-                // within NL_PROBE_MAX from offset 20,000) to verify adaptive read and exact probe cap.
+                // 300,000-byte file to verify `count_stripe_into` bounds and buffer reuse.
                 let p_long: Str = rt::text(&[&root, &"/long.txt"]);
                 let long_len: u64 = 300_000;
                 let mut long_vec: Vec<u8> = vec![b'x'; long_len as usize];
@@ -5428,17 +5351,8 @@ fn count_stripe_into_plan_newline_cuts_and_count_stripes_nl_cuts_guard_bounds_an
                 }
                 let pl_b: Vec<u8> = p_long.as_bytes().to_vec();
                 let lfd: Fd = open_read_path(&pl_b)?;
-                let end_313__ = 'defer_313: {
+                let end_300__ = {
                     let lraw: i32 = lfd.raw;
-                    assert!(matches!(find_newline_cut(lraw, 0, long_len), None));
-                    assert!(matches!(
-                        find_newline_cut(lraw, 20_000, long_len),
-                        Some(280_001)
-                    ));
-                    assert!(matches!(
-                        find_newline_cut(lraw, 0x8000_0000_0000_0000, u64::MAX),
-                        None
-                    ));
                     // `count_stripe_into` guards degenerate ranges and reuses caller `buf`.
                     let mut rbuf: Bytes = Bytes::new();
                     assert!(matches!(
@@ -5503,105 +5417,17 @@ fn count_stripe_into_plan_newline_cuts_and_count_stripes_nl_cuts_guard_bounds_an
                     assert!(
                         matches!(s_second, Some(cs) if cs.chars == long_len && rbuf.capacity() as u64 == cap_after)
                     );
-                    // `plan_newline_cuts` and `count_stripes_nl_cuts` guards.
-                    let p_small: Str = rt::text(&[&root, &"/small.txt"]);
-                    let mut small_vec: Vec<u8> = vec![b'a'; 64];
-                    small_vec[31] = 10;
-                    small_vec[63] = 10;
-                    {
-                        let wf: Fd = match rt::sys::fs::open(&p_small, OpenHow::ReadWriteCreate) {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_313 Err(e.into()),
-                        };
-                        let _wf_guard = Scoped::new(wf, rt::sys::close_quiet);
-                        match rt::os::write_all(wf, &small_vec) {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_313 Err(e.into()),
-                        };
-                    }
-                    let ps_b: Vec<u8> = p_small.as_bytes().to_vec();
-                    let sfd: Fd = match open_read_path(&ps_b) {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_313 Err(e.into()),
-                    };
-                    let end_314__ = {
-                        let sraw: i32 = sfd.raw;
-                        assert!(matches!(plan_newline_cuts(-1, 64, 2), None));
-                        assert!(matches!(plan_newline_cuts(sraw, 64, 1), None));
-                        assert!(matches!(plan_newline_cuts(sraw, 64, MAX_STRIPES + 1), None));
-                        assert!(matches!(
-                            plan_newline_cuts(sraw, 0x8000_0000_0000_0000, 2),
-                            None
-                        ));
-                        let want_s: Counts = ref_counts(&small_vec, all, Encoding::Utf8);
-                        let c_ok: Vec<u64> = vec![0, 32, 64];
-                        let c_short: Vec<u64> = vec![0, 64];
-                        let c_bad0: Vec<u64> = vec![1, 32, 64];
-                        let c_badend: Vec<u64> = vec![0, 32, 63];
-                        let c_dup: Vec<u64> = vec![0, 32, 32, 64];
-                        let c_dec: Vec<u64> = vec![0, 48, 32, 64];
-                        let c_nonl: Vec<u64> = vec![0, 16, 64];
-                        let c_grow: Vec<u64> = vec![0, 32, 128];
-                        let c_tail: Vec<u64> = vec![0, 64, 64];
-                        {
-                            let _layer_315 = rt::tasks::deterministic();
-
-                            assert!(matches!(
-                                count_stripes_nl_cuts(-1, 64, all, Encoding::Utf8, &c_ok),
-                                None
-                            ));
-                            assert!(matches!(
-                                count_stripes_nl_cuts(sraw, 64, all, Encoding::Utf8, &c_short),
-                                None
-                            ));
-                            assert!(matches!(
-                                count_stripes_nl_cuts(sraw, 64, all, Encoding::Utf8, &c_bad0),
-                                None
-                            ));
-                            assert!(matches!(
-                                count_stripes_nl_cuts(sraw, 64, all, Encoding::Utf8, &c_badend),
-                                None
-                            ));
-                            assert!(matches!(
-                                count_stripes_nl_cuts(sraw, 64, all, Encoding::Utf8, &c_dup),
-                                None
-                            ));
-                            assert!(matches!(
-                                count_stripes_nl_cuts(sraw, 64, all, Encoding::Utf8, &c_dec),
-                                None
-                            ));
-                            assert!(matches!(
-                                count_stripes_nl_cuts(sraw, 64, all, Encoding::Utf8, &c_nonl),
-                                None
-                            ));
-                            assert!(matches!(
-                                count_stripes_nl_cuts(sraw, 128, all, Encoding::Utf8, &c_grow),
-                                None
-                            ));
-                            let ok_c = count_stripes_nl_cuts(sraw, 64, all, Encoding::Utf8, &c_ok);
-                            assert!(
-                                matches!(ok_c, Some(g) if g.lines == want_s.lines && g.words == want_s.words && g.bytes == want_s.bytes && g.chars == want_s.chars && g.max_line == want_s.max_line)
-                            );
-                            let ok_tail =
-                                count_stripes_nl_cuts(sraw, 64, all, Encoding::Utf8, &c_tail);
-                            assert!(
-                                matches!(ok_tail, Some(gt) if gt.lines == want_s.lines && gt.bytes == want_s.bytes)
-                            );
-                            Ok(())
-                        }
-                    };
-                    rt::sys::close_quiet(sfd);
-                    end_314__
+                    Ok(())
                 };
                 rt::sys::close_quiet(lfd);
-                end_313__
+                end_300__
             }
         }
     });
 }
 
 #[test]
-fn count_opened_fd_falls_back_sequentially_on_hugeline_file_and_stripes_lined_file() {
+fn count_opened_fd_stripes_both_hugeline_and_lined_files() {
     rt::testing::check(|| {
         let ml_only: Wants = Wants {
             lines: false,
@@ -5623,11 +5449,10 @@ fn count_opened_fd_falls_back_sequentially_on_hugeline_file_and_stripes_lined_fi
             ref_counts(sbv, ml_only, Encoding::Single).max_line
         );
         {
-            let _layer_323 = rt::sys::SystemFs::provide();
-            let _layer_324 = rt::sys::SystemEnv::provide();
-            let _layer_325 = rt::sys::stdio::Null::provide();
+            let _layer_308 = rt::sys::SystemFs::provide();
+            let _layer_309 = rt::sys::SystemEnv::provide();
+            let _layer_310 = rt::sys::stdio::Null::provide();
 
-            assert!(matches!(find_newline_cut(-1, 0, STRIPE_MIN), None));
             {
                 let td: TempDir = rt::TempDir::with_prefix("bwc-hugeline-fb")?;
                 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -5636,9 +5461,8 @@ fn count_opened_fd_falls_back_sequentially_on_hugeline_file_and_stripes_lined_fi
                 let mut blk: Vec<u8> = vec![b'a'; 65_536];
                 let n_blks: u64 = STRIPE_MIN / 65_536;
                 let f_dupfd_cloexec: i32 = if cfg!(target_os = "linux") { 1030 } else { 67 };
-                // `STRIPE_MIN` bytes with no newline: `plan_newline_cuts` (which requires no `Tasks`
-                // service) returns `.None` before `Tasks.width()`, and `count_opened_fd` streams
-                // sequentially (advancing the shared file description offset to `STRIPE_MIN`).
+                // `STRIPE_MIN` bytes with no newline: `count_opened_fd` merges positioned `read_at`
+                // segments in parallel when multi-CPU `PoolTasks.width() > 1` (leaving offset at 0).
                 let p_huge: Str = rt::text(&[&root, &"/huge.txt"]);
                 {
                     let wf: Fd = rt::sys::fs::open(&p_huge, OpenHow::ReadWriteCreate)?;
@@ -5649,17 +5473,18 @@ fn count_opened_fd_falls_back_sequentially_on_hugeline_file_and_stripes_lined_fi
                 }
                 let ph_b: Vec<u8> = p_huge.as_bytes().to_vec();
                 let hfd: Fd = open_read_path(&ph_b)?;
-                let end_320__ = 'defer_320: {
+                let end_305__ = 'defer_305: {
                     let hraw: i32 = hfd.raw;
-                    assert!(matches!(plan_newline_cuts(hraw, STRIPE_MIN, 4), None));
                     let hdup: Fd = rt::os::from_raw(
                         match rt::host::os::libc::fcntl(hraw, f_dupfd_cloexec, 3) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_320 Err(e.into()),
+                            Err(e) => break 'defer_305 Err(e.into()),
                         },
                     );
                     let mut rbuf: Bytes = Bytes::new();
+                    let mut huge_pool: bool = false;
                     {
+                        huge_pool = rt::os::cpu_count() > 1 && rt::tasks::width() > 1;
                         let got: Counts = match count_opened_fd(
                             hdup,
                             ml_only,
@@ -5670,46 +5495,46 @@ fn count_opened_fd_falls_back_sequentially_on_hugeline_file_and_stripes_lined_fi
                             &mut rbuf,
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_320 Err(e.into()),
+                            Err(e) => break 'defer_305 Err(e.into()),
                         };
                         assert!(got.bytes == STRIPE_MIN && got.max_line == STRIPE_MIN);
                     }
+                    let want_huge_off: u64 = if huge_pool { 0 } else { STRIPE_MIN };
                     assert_eq!(
                         match hfd.lseek(0, rt::os::SEEK_CUR) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_320 Err(e.into()),
+                            Err(e) => break 'defer_305 Err(e.into()),
                         },
-                        STRIPE_MIN
+                        want_huge_off
                     );
-                    // Positive control: `STRIPE_MIN` bytes with newlines finds cuts and (when multi-CPU
-                    // `PoolTasks.width() > 1`) uses positioned `read_at` stripes leaving offset at 0.
+                    // Positive control: `STRIPE_MIN` bytes with newlines also uses positioned `read_at`
+                    // segments (leaving offset at 0) when multi-CPU `PoolTasks.width() > 1`.
                     let p_nl: Str = rt::text(&[&root, &"/lined.txt"]);
                     blk[0] = 10;
                     {
                         let wf: Fd = match rt::sys::fs::open(&p_nl, OpenHow::ReadWriteCreate) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_320 Err(e.into()),
+                            Err(e) => break 'defer_305 Err(e.into()),
                         };
                         let _wf_guard = Scoped::new(wf, rt::sys::close_quiet);
                         for _i in 0u64..n_blks {
                             match rt::os::write_all(wf, &blk) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_320 Err(e.into()),
+                                Err(e) => break 'defer_305 Err(e.into()),
                             };
                         }
                     }
                     let pn_b: Vec<u8> = p_nl.as_bytes().to_vec();
                     let nfd: Fd = match open_read_path(&pn_b) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_320 Err(e.into()),
+                        Err(e) => break 'defer_305 Err(e.into()),
                     };
-                    let end_322__ = 'defer_322: {
+                    let end_307__ = 'defer_307: {
                         let nraw: i32 = nfd.raw;
-                        assert!(matches!(plan_newline_cuts(nraw, STRIPE_MIN, 4), Some(_)));
                         let ndup: Fd = rt::os::from_raw(
                             match rt::host::os::libc::fcntl(nraw, f_dupfd_cloexec, 3) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_322 Err(e.into()),
+                                Err(e) => break 'defer_307 Err(e.into()),
                             },
                         );
                         let mut rbuf2: Bytes = Bytes::new();
@@ -5726,24 +5551,24 @@ fn count_opened_fd_falls_back_sequentially_on_hugeline_file_and_stripes_lined_fi
                                 &mut rbuf2,
                             ) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_322 Err(e.into()),
+                                Err(e) => break 'defer_307 Err(e.into()),
                             };
                             assert!(got_nl.bytes == STRIPE_MIN && got_nl.max_line == 65_535);
                         }
                         assert_eq!(
                             match nfd.lseek(0, rt::os::SEEK_CUR) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_322 Err(e.into()),
+                                Err(e) => break 'defer_307 Err(e.into()),
                             },
                             (if used_pool { 0 } else { STRIPE_MIN })
                         );
                         Ok(())
                     };
                     rt::sys::close_quiet(nfd);
-                    end_322__
+                    end_307__
                 };
                 rt::sys::close_quiet(hfd);
-                end_320__
+                end_305__
             }
         }
     });
@@ -5783,9 +5608,9 @@ fn count_stripe_into_checked_rejects_descriptor_growth_non_regular_fd_and_preser
         assert!(want64_lc.lines == 2 && want64_lc.bytes == 64 && want64_m.chars == 63);
         assert!(want128_lc.lines == 3 && want128_lc.bytes == 128 && want128_m.chars == 126);
         {
-            let _layer_328 = rt::sys::SystemFs::provide();
-            let _layer_329 = rt::sys::SystemEnv::provide();
-            let _layer_330 = rt::sys::stdio::Null::provide();
+            let _layer_313 = rt::sys::SystemFs::provide();
+            let _layer_314 = rt::sys::SystemEnv::provide();
+            let _layer_315 = rt::sys::stdio::Null::provide();
 
             let mut rbuf: Bytes = Bytes::new();
             assert!(matches!(
@@ -5809,7 +5634,7 @@ fn count_stripe_into_checked_rejects_descriptor_growth_non_regular_fd_and_preser
                 }
                 let path_b: Vec<u8> = path.as_bytes().to_vec();
                 let fd: Fd = open_read_path(&path_b)?;
-                let end_326__ = 'defer_326: {
+                let end_311__ = 'defer_311: {
                     let raw: i32 = fd.raw;
                     // Positive control on 64-byte file (both lc and UTF-8 chars_only).
                     let ok64_lc = count_stripe_into_checked(raw, 64, lc, Encoding::Utf8, &mut rbuf);
@@ -5822,7 +5647,7 @@ fn count_stripe_into_checked_rejects_descriptor_growth_non_regular_fd_and_preser
                     assert_eq!(
                         match fd.lseek(0, rt::os::SEEK_CUR) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_326 Err(e.into()),
+                            Err(e) => break 'defer_311 Err(e.into()),
                         },
                         0
                     );
@@ -5830,12 +5655,12 @@ fn count_stripe_into_checked_rejects_descriptor_growth_non_regular_fd_and_preser
                     {
                         let wf: Fd = match rt::sys::fs::open(&path, OpenHow::ReadWriteCreate) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_326 Err(e.into()),
+                            Err(e) => break 'defer_311 Err(e.into()),
                         };
                         let _wf_guard = Scoped::new(wf, rt::sys::close_quiet);
                         match rt::os::write_all(wf, sv) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_326 Err(e.into()),
+                            Err(e) => break 'defer_311 Err(e.into()),
                         };
                     }
                     // Non-vacuity proof: raw count_stripe_into still returns .Some over 0..64,
@@ -5863,7 +5688,7 @@ fn count_stripe_into_checked_rejects_descriptor_growth_non_regular_fd_and_preser
                     assert_eq!(
                         match fd.lseek(0, rt::os::SEEK_CUR) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_326 Err(e.into()),
+                            Err(e) => break 'defer_311 Err(e.into()),
                         },
                         0
                     );
@@ -5881,16 +5706,16 @@ fn count_stripe_into_checked_rejects_descriptor_growth_non_regular_fd_and_preser
                         rbuf.capacity() as u64 == cap_before
                             && (match fd.lseek(0, rt::os::SEEK_CUR) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_326 Err(e.into()),
+                                Err(e) => break 'defer_311 Err(e.into()),
                             }) == 0
                     );
                     // Non-regular descriptor (directory fd) returns .None even when len == 0.
                     let root_b: Vec<u8> = root.as_bytes().to_vec();
                     let dfd: Fd = match open_read_path(&root_b) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_326 Err(e.into()),
+                        Err(e) => break 'defer_311 Err(e.into()),
                     };
-                    let end_327__ = {
+                    let end_312__ = {
                         let draw: i32 = dfd.raw;
                         assert!(matches!(
                             count_stripe_into_checked(draw, 0, lc, Encoding::Utf8, &mut rbuf),
@@ -5903,10 +5728,10 @@ fn count_stripe_into_checked_rejects_descriptor_growth_non_regular_fd_and_preser
                         Ok(())
                     };
                     rt::sys::close_quiet(dfd);
-                    end_327__
+                    end_312__
                 };
                 rt::sys::close_quiet(fd);
-                end_326__
+                end_311__
             }
         }
     });
@@ -6463,9 +6288,9 @@ fn sticky_tab_run_transitions_and_saturation_near_u64_max() {
 fn w23bwc_unreadable_mode_000_directory_prints_no_zero_row_while_readable_directory_does() {
     rt::testing::check(|| {
         {
-            let _layer_375 = rt::sys::SystemFs::provide();
-            let _layer_376 = rt::sys::SystemEnv::provide();
-            let _layer_377 = rt::sys::stdio::Capture::provide();
+            let _layer_360 = rt::sys::SystemFs::provide();
+            let _layer_361 = rt::sys::SystemEnv::provide();
+            let _layer_362 = rt::sys::stdio::Capture::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("bwc-eacces")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -6478,11 +6303,11 @@ fn w23bwc_unreadable_mode_000_directory_prints_no_zero_row_while_readable_direct
             let r_out: Str = rt::sys::stdio::Capture::stdout_text()?;
             assert!(r_out.contains("0") && r_out.contains(&*sub));
             let cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-            let fd_res: Result<Fd, i32> = match 'try_371: {
+            let fd_res: Result<Fd, i32> = match 'try_356: {
                 Ok(Ok(
                     match cwd.open_at_bytes(sub.clone().as_bytes(), rt::os::O_RDONLY, 0) {
                         Ok(v) => v,
-                        Err(e) => break 'try_371 Err(e),
+                        Err(e) => break 'try_356 Err(e),
                     },
                 ))
             } {
@@ -6496,11 +6321,11 @@ fn w23bwc_unreadable_mode_000_directory_prints_no_zero_row_while_readable_direct
             };
             let raw_fd: i32 = rt::os::into_raw(dfd);
             let keep: Fd = rt::os::from_raw(raw_fd);
-            let end_372__ = 'defer_372: {
-                let chmod_ok: bool = match 'try_373: {
+            let end_357__ = 'defer_357: {
+                let chmod_ok: bool = match 'try_358: {
                     match rt::os::fchmod(raw_fd, 0) {
                         Ok(v) => v,
-                        Err(e) => break 'try_373 Err(e),
+                        Err(e) => break 'try_358 Err(e),
                     };
                     Ok(true)
                 } {
@@ -6510,11 +6335,11 @@ fn w23bwc_unreadable_mode_000_directory_prints_no_zero_row_while_readable_direct
                 assert!(chmod_ok);
                 // Skip EACCES assertion only when running as a privileged user that bypasses mode 000.
                 let cwd2: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-                let denied: bool = match 'try_374: {
+                let denied: bool = match 'try_359: {
                     let probe: Fd =
                         match cwd2.open_at_bytes(sub.clone().as_bytes(), rt::os::O_RDONLY, 0) {
                             Ok(v) => v,
-                            Err(e) => break 'try_374 Err(e),
+                            Err(e) => break 'try_359 Err(e),
                         };
                     rt::sys::close_quiet(probe);
                     Ok(false)
@@ -6529,7 +6354,7 @@ fn w23bwc_unreadable_mode_000_directory_prints_no_zero_row_while_readable_direct
                     assert_eq!(
                         &*(match rt::sys::stdio::Capture::stdout_text() {
                             Ok(v) => v,
-                            Err(e) => break 'defer_372 Err(e.into()),
+                            Err(e) => break 'defer_357 Err(e.into()),
                         }),
                         ""
                     );
@@ -6540,7 +6365,7 @@ fn w23bwc_unreadable_mode_000_directory_prints_no_zero_row_while_readable_direct
                 let _ = rt::os::fchmod(raw_fd, 493).ok();
                 rt::sys::close_quiet(keep);
             }
-            end_372__
+            end_357__
         }
     });
 }

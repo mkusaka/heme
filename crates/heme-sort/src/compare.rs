@@ -309,257 +309,232 @@ rt::bytes::eq_ignore_ascii_case(s, at, at + lit.len() as u64, lit)
 }
 
 // ---------------------------------------------------------------------------
-// -V: GNU "filevercmp" ("verrevcmp" after suffix stripping)
+// -V: natural version order
 // ---------------------------------------------------------------------------
-/// The `verrevcmp` weight of the byte at `i`: `'~'` is -2, the end of the string is -1
-/// (so `'~'` sorts before the end), a digit is 0, a letter is its own byte, and any other
-/// byte is 256 above it.
-pub(crate) fn cmp_ver_order(s: &[u8], i: u64) -> i32 {
-if i >= s.len() as u64 {
-return -1;
-}
-let c: u8 = s[i as usize];
-if c == b'~' {
-return -2;
-}
-if key_is_digit(c) {
+/// Partitions a slice into the five strictly ordered version-sort classes:
+/// 0 = empty, 1 = ".", 2 = "..", 3 = other leading-dot, 4 = other non-empty.
+#[inline(always)]
+pub(crate) fn ver_class(s: &[u8]) -> u8 {
+let n: u64 = s.len() as u64;
+if n == 0 {
 return 0;
 }
-if key_is_alpha(c) {
-return c as i32;
+if s[0] != b'.' {
+return 4;
 }
-c as i32 + 256
+if n == 1 {
+return 1;
 }
-
-/// The Debian version comparison `verrevcmp`: alternating non-digit runs (by weight) and
-/// digit runs (leading zeros dropped, then length, then the first differing digit).
-pub(crate) fn cmp_verrevcmp(s1: &[u8], s2: &[u8]) -> Ordering {
-let mut i1: u64 = 0;
-let mut i2: u64 = 0;
-while i1 < s1.len() as u64 || i2 < s2.len() as u64 {
-let mut first_diff: i32 = 0;
-while (i1 < s1.len() as u64 && !key_is_digit(s1[i1 as usize])) || (i2 < s2.len() as u64 && !key_is_digit(s2[i2 as usize])) {
-let o1: i32 = cmp_ver_order(s1, i1);
-let o2: i32 = cmp_ver_order(s2, i2);
-if o1 != o2 {
-return o1.cmp(&o2);
+if n == 2 && s[1] == b'.' {
+return 2;
 }
-i1 += 1;
-i2 += 1;
-}
-while i1 < s1.len() as u64 && s1[i1 as usize] == b'0' {
-i1 += 1;
-}
-while i2 < s2.len() as u64 && s2[i2 as usize] == b'0' {
-i2 += 1;
-}
-while i1 < s1.len() as u64 && i2 < s2.len() as u64 && key_is_digit(s1[i1 as usize]) && key_is_digit(s2[i2 as usize]) {
-if first_diff == 0 {
-first_diff = s1[i1 as usize] as i32 - s2[i2 as usize] as i32;
-}
-i1 += 1;
-i2 += 1;
-}
-if i1 < s1.len() as u64 && key_is_digit(s1[i1 as usize]) {
-return Ordering::Greater;
-}
-if i2 < s2.len() as u64 && key_is_digit(s2[i2 as usize]) {
-return Ordering::Less;
-}
-if first_diff != 0 {
-return first_diff.cmp(&0);
-}
-}
-Ordering::Equal
+3
 }
 
-/// The length of the prefix of `s` that `filevercmp` compares on its own: everything
-/// before the longest suffix matching `(\.[A-Za-z~][A-Za-z0-9~]*)*` that is not all of
-/// `s`. This is GNU's `file_prefixlen`, which scans suffix runs from the left.
-pub(crate) fn cmp_file_prefixlen(s: &[u8]) -> u64 {
-let n: u64 = s.len() as u64;
-let mut prefixlen: u64 = 0;
-let mut i: u64 = 0;
-let mut done: bool = false;
-while !done {
-if i == n {
-done = true;
+/// Rank of a single non-digit byte within a non-digit run.
+/// End-of-run uses rank 1, so '~' (0) sorts before it, ASCII letters (65..=122)
+/// sort after it, and all remaining bytes (256..=511) follow by unsigned value.
+#[inline(always)]
+pub(crate) fn ver_nondigit_rank(b: u8) -> u16 {
+if b == b'~' {
+return 0;
+}
+if key_is_alpha(b) {
+return b as u16;
+}
+256 + b as u16
+}
+
+/// Length of the shortest non-empty prefix of `s` whose trailing suffix matches
+/// `(\.[A-Za-z~][A-Za-z0-9~]*)*`. Scans right to left without backtracking.
+#[inline]
+pub(crate) fn ver_stem_len(s: &[u8]) -> u64 {
+let mut end: u64 = s.len() as u64;
+while end >= 3 {
+let mut i: u64 = end;
+while i > 1 {
+let c: u8 = s[i.wrapping_sub(1) as usize];
+if !key_is_alnum(c) && c != b'~' {
+break;
+}
+i = i.wrapping_sub(1);
+}
+if i == end || i < 2 || s[i.wrapping_sub(1) as usize] != b'.' {
+break;
+}
+let first: u8 = s[i as usize];
+if !key_is_alpha(first) && first != b'~' {
+break;
+}
+end = i.wrapping_sub(1);
+}
+end
+}
+
+/// Compares the maximal ASCII digit runs starting at `x[ix0]` and `y[iy0]` as
+/// arbitrary-precision unsigned decimal integers. Leading zeros are ignored and
+/// equal numeric values tie. Returns the ordering and the indices past each run.
+#[inline]
+pub(crate) fn ver_cmp_digits(x: &[u8], ix0: u64, y: &[u8], iy0: u64) -> (Ordering, u64, u64) {
+let nx: u64 = x.len() as u64;
+let ny: u64 = y.len() as u64;
+let mut ix: u64 = ix0;
+let mut iy: u64 = iy0;
+while ix < nx && x[ix as usize] == b'0' {
+ix = ix.wrapping_add(1);
+}
+while iy < ny && y[iy as usize] == b'0' {
+iy = iy.wrapping_add(1);
+}
+let sx: u64 = ix;
+let sy: u64 = iy;
+while ix < nx && key_is_digit(x[ix as usize]) {
+ix = ix.wrapping_add(1);
+}
+while iy < ny && key_is_digit(y[iy as usize]) {
+iy = iy.wrapping_add(1);
+}
+let lx: u64 = ix.wrapping_sub(sx);
+let ly: u64 = iy.wrapping_sub(sy);
+if lx != ly {
+return (lx.cmp(&ly), ix, iy);
+}
+let ord: Ordering = if lx > 0 {
+rt::bytes::cmp(&x[sx as usize..ix as usize], &y[sy as usize..iy as usize])
 } else {
-i += 1;
-prefixlen = i;
-while i + 1 < n && s[i as usize] == b'.' && (key_is_alpha(s[(i + 1) as usize]) || s[(i + 1) as usize] == b'~') {
-i += 2;
-while i < n && (key_is_alnum(s[i as usize]) || s[i as usize] == b'~') {
-i += 1;
-}
-}
-}
-}
-prefixlen
+Ordering::Equal
+};
+(ord, ix, iy)
 }
 
-/// The suffix-stripping half of `-V`: `file_prefixlen` on both names, `verrevcmp` of the
-/// prefixes and, only when those tie, `verrevcmp` of the whole names.
-pub(crate) fn cmp_version_prefix(a: &[u8], b: &[u8]) -> Ordering {
-let ap: u64 = cmp_file_prefixlen(a);
-let bp: u64 = cmp_file_prefixlen(b);
-let one_pass: bool = ap == a.len() as u64 && bp == b.len() as u64;
-let pr: Ordering = cmp_verrevcmp(&a[..ap as usize], &b[..bp as usize]);
-if !matches!(pr, Ordering::Equal) {
-return pr;
+/// Compares two slices by alternating maximal non-digit and digit runs from
+/// left to right, without leading-zero or raw-byte tie-breaking.
+pub(crate) fn ver_cmp_natural(x: &[u8], y: &[u8]) -> Ordering {
+let nx: u64 = x.len() as u64;
+let ny: u64 = y.len() as u64;
+let mut ix: u64 = 0;
+let mut iy: u64 = 0;
+while ix < nx || iy < ny {
+loop {
+let hx: bool = ix < nx && !key_is_digit(x[ix as usize]);
+let hy: bool = iy < ny && !key_is_digit(y[iy as usize]);
+if !hx && !hy {
+break;
 }
-if one_pass {
-return Ordering::Equal;
+if hx && hy && x[ix as usize] == y[iy as usize] {
+ix = ix.wrapping_add(1);
+iy = iy.wrapping_add(1);
+continue;
 }
-cmp_verrevcmp(a, b)
+let rx: u16 = if hx {
+ver_nondigit_rank(x[ix as usize])
+} else {
+1
+};
+let ry: u16 = if hy {
+ver_nondigit_rank(y[iy as usize])
+} else {
+1
+};
+return rx.cmp(&ry);
 }
-
-/// The two digit runs of `a` and `b` that both start at `at`, compared exactly as
-/// `verrevcmp` compares them: leading zeros dropped, then the longer run, then the digits.
-pub(crate) fn cmp_ver_digit_runs(a: &[u8], b: &[u8], at: u64) -> Ordering {
-let mut i1: u64 = at;
-let mut i2: u64 = at;
-while i1 < a.len() as u64 && a[i1 as usize] == b'0' {
-i1 += 1;
+let (ord, next_x, next_y) = ver_cmp_digits(x, ix, y, iy);
+if !matches!(ord, Ordering::Equal) {
+return ord;
 }
-while i2 < b.len() as u64 && b[i2 as usize] == b'0' {
-i2 += 1;
-}
-let mut first_diff: i32 = 0;
-while i1 < a.len() as u64 && i2 < b.len() as u64 && key_is_digit(a[i1 as usize]) && key_is_digit(b[i2 as usize]) {
-if first_diff == 0 {
-first_diff = a[i1 as usize] as i32 - b[i2 as usize] as i32;
-}
-i1 += 1;
-i2 += 1;
-}
-if i1 < a.len() as u64 && key_is_digit(a[i1 as usize]) {
-return Ordering::Greater;
-}
-if i2 < b.len() as u64 && key_is_digit(b[i2 as usize]) {
-return Ordering::Less;
-}
-if first_diff != 0 {
-return first_diff.cmp(&0);
+ix = next_x;
+iy = next_y;
 }
 Ordering::Equal
 }
 
-/// `-V`: GNU `filevercmp`. The empty name is least, a leading `.` makes a dotfile sort
-/// first (`.` before `..` before the rest), then the suffixes are stripped and the prefixes
-/// compare, and only when those tie do the whole names compare.
-///
-/// Two plain names are settled in one pass first: while their bytes agree there is no
-/// `'.'` and no digit, so neither name's `file_prefixlen` can cut inside that run and a
-/// first difference -- or a differing digit run, which no suffix can start in -- is already
-/// the final `verrevcmp` verdict. Only a tie, a `'.'` or an equal digit run falls back to
-/// the suffix-stripping comparison.
+/// Natural version-order comparison on raw byte slices (zero heap allocation).
+/// Handles embedded NUL and non-ASCII bytes, separates trailing extension
+/// suffixes in a two-pass comparison, and leaves equal numeric runs tied.
 pub(crate) fn cmp_version(a: &[u8], b: &[u8]) -> Ordering {
-if a.is_empty() && b.is_empty() {
+let ca: u8 = ver_class(a);
+let cb: u8 = ver_class(b);
+if ca != cb {
+return ca.cmp(&cb);
+}
+if ca <= 2 {
 return Ordering::Equal;
 }
-if a.is_empty() {
-return Ordering::Less;
-}
-if b.is_empty() {
-return Ordering::Greater;
-}
-if a[0] == b'.' {
-if b[0] != b'.' {
-return Ordering::Less;
-}
-let a_one: bool = a.len() == 1;
-let b_one: bool = b.len() == 1;
-if a_one {
-return if b_one {
-Ordering::Equal
+// Fast path: skip identical prefix bytes that cannot begin a stripped suffix.
+// A '.' at index > 0 is safe to cross when both slices follow it with a digit.
+let na: u64 = a.len() as u64;
+let nb: u64 = b.len() as u64;
+let common: u64 = if na < nb {
+na
 } else {
-Ordering::Less
-};
-}
-if b_one {
-return Ordering::Greater;
-}
-let mut a_two: bool = false;
-if a.len() == 2 {
-if a[1] == b'.' {
-a_two = true;
-}
-}
-let mut b_two: bool = false;
-if b.len() == 2 {
-if b[1] == b'.' {
-b_two = true;
-}
-}
-if a_two {
-return if b_two {
-Ordering::Equal
-} else {
-Ordering::Less
-};
-}
-if b_two {
-return Ordering::Greater;
-}
-return cmp_version_prefix(a, b);
-}
-if b[0] == b'.' {
-return Ordering::Greater;
-}
-let common: u64 = if a.len() < b.len() {
-a.len() as u64
-} else {
-b.len() as u64
+nb
 };
 let mut i: u64 = 0;
+let mut prefix_safe: bool = true;
 while i < common {
-let ca: u8 = a[i as usize];
-let cb: u8 = b[i as usize];
-if ca == cb {
-if ca == b'.' {
-if i + 1 < common && key_is_digit(a[(i + 1) as usize]) && key_is_digit(b[(i + 1) as usize]) {
-i += 1;
-continue;
-}
+let ba: u8 = a[i as usize];
+let bb: u8 = b[i as usize];
+if ba != bb {
 break;
 }
-if key_is_digit(ca) {
-let r: Ordering = cmp_ver_digit_runs(a, b, i);
-if !matches!(r, Ordering::Equal) {
-return r;
-}
-let mut ea: u64 = i;
-while ea < a.len() as u64 && key_is_digit(a[ea as usize]) {
-ea += 1;
-}
-let mut eb: u64 = i;
-while eb < b.len() as u64 && key_is_digit(b[eb as usize]) {
-eb += 1;
-}
-if ea != eb {
+if i > 0 && ba == b'.' {
+let next: u64 = i.wrapping_add(1);
+if next >= common || !key_is_digit(a[next as usize]) || !key_is_digit(b[next as usize]) {
+prefix_safe = false;
 break;
 }
-i = ea;
-continue;
 }
-i += 1;
-} else if ca == b'.' || cb == b'.' {
-break;
-} else if key_is_digit(ca) && key_is_digit(cb) {
-let r: Ordering = cmp_ver_digit_runs(a, b, i);
-if !matches!(r, Ordering::Equal) {
-return r;
+i = i.wrapping_add(1);
 }
-break;
-} else {
-return cmp_ver_order(a, i).cmp(&cmp_ver_order(b, i));
-}
-}
-if i == common && a.len() == b.len() {
+if prefix_safe {
+if i == common {
+if na == nb {
 return Ordering::Equal;
 }
-cmp_version_prefix(a, b)
+} else {
+let ba: u8 = a[i as usize];
+let bb: u8 = b[i as usize];
+if ba != b'.' && bb != b'.' {
+let da: bool = key_is_digit(ba);
+let db: bool = key_is_digit(bb);
+if !da && !db {
+return ver_nondigit_rank(ba).cmp(&ver_nondigit_rank(bb));
+}
+if (da && db) || (i > 0 && key_is_digit(a[i.wrapping_sub(1) as usize])) {
+let mut d: u64 = i;
+while d > 0 && key_is_digit(a[d.wrapping_sub(1) as usize]) {
+d = d.wrapping_sub(1);
+}
+let (ord, _, _) = ver_cmp_digits(a, d, b, d);
+if !matches!(ord, Ordering::Equal) {
+return ord;
+}
+} else {
+let ra: u16 = if da {
+1
+} else {
+ver_nondigit_rank(ba)
+};
+let rb: u16 = if db {
+1
+} else {
+ver_nondigit_rank(bb)
+};
+return ra.cmp(&rb);
+}
+}
+}
+}
+let sa: u64 = ver_stem_len(a);
+let sb: u64 = ver_stem_len(b);
+let stem_ord: Ordering = ver_cmp_natural(&a[..sa as usize], &b[..sb as usize]);
+if !matches!(stem_ord, Ordering::Equal) {
+return stem_ord;
+}
+if sa == na && sb == nb {
+return Ordering::Equal;
+}
+ver_cmp_natural(a, b)
 }
 
 // ---------------------------------------------------------------------------

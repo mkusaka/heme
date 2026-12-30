@@ -603,7 +603,9 @@ Some(am)
 } else {
 None
 };
-// Derive required literals and non-ASCII facts from the folded tree when `fold` is active.
+// Derive lead/required literals and non-ASCII facts from the folded tree when `fold` is
+// active: an unfolded class (such as `[ab&&Ab]`, `[ab--[^Ab]]`, or `[^[^ab][^Ab]]`) can
+// shrink to a single scalar before `(?i)` widens its operands, dropping matches.
 let eff_info_own__;
 let eff_info: &heme_regex::PatternInfo = if fold {
 eff_info_own__ = parse_engine(text, no_unicode)?.info();
@@ -619,8 +621,8 @@ if rl.fold {
 req_fold = true;
 }
 }
-let mut hints: Vec<Vec<u8>> = Vec::with_capacity(info.lead_literals.len());
-for h in info.lead_literals.iter() {
+let mut hints: Vec<Vec<u8>> = Vec::with_capacity(eff_info.lead_literals.len());
+for h in eff_info.lead_literals.iter() {
 hints.push(h.as_bytes().to_vec());
 }
 let mut hint_fold: bool = fold;
@@ -831,16 +833,29 @@ Ok(())
 
 /// The first byte `pat` spells as a literal NUL: raw bytes for a fixed string, else the span the
 /// parser remembered (a class of NUL alone is a literal, `[a\x00]` and `[\x00-\x01]` are not).
-pub(crate) fn pattern_nul_at(pat: &str, fixed: bool) -> Result<Option<u64>, heme_regex::Refused> {
-if fixed || !needs_regex(pat) {
-let at: u64 = rt::bytes::find_byte(pat.as_bytes(), 0, pat.len() as u64, 0);
+pub(crate) fn pattern_nul_at(pat: &str, options: &Options) -> Result<Option<u64>, heme_regex::Refused> {
+if options.fixed || !needs_regex(pat) {
+let at = rt::bytes::find_byte(pat.as_bytes(), 0, pat.len() as u64, 0);
 return Ok(if at < pat.len() as u64 {
 Some(at)
 } else {
 None
 });
 }
-Ok(heme_regex::analyze_runtime(pat)?.literal_nul_at)
+if query_no_unicode(options) {
+if !options.ignore_case {
+return Ok(parse_engine(pat, true)?.info().literal_nul_at);
+}
+return Ok(match parse_engine(&rt::text(&[&"(?i)", &pat]), true)?.info().literal_nul_at {
+Some(at) => Some(if at >= 4 {
+at - 4
+} else {
+0
+}),
+None => None,
+});
+}
+Ok(heme_regex::analyze_options(pat, options.ignore_case)?.literal_nul_at)
 }
 
 /// Refuses a pattern that names a NUL while NUL terminates every record (`--null-data`), the way
@@ -848,7 +863,7 @@ Ok(heme_regex::analyze_runtime(pat)?.literal_nul_at)
 /// another reason is left to the compiler's own fallback.
 pub(crate) fn reject_pattern_nul(patterns: &[Str], opts: &Options) -> Result<(), heme_regex::Refused> {
 for p in patterns.iter() {
-let at_opt: Option<u64> = match pattern_nul_at(p, opts.fixed) { Ok(v) => v, Err(heme_regex::Refused { .. }) => None, };
+let at_opt: Option<u64> = match pattern_nul_at(p, opts) { Ok(v) => v, Err(heme_regex::Refused { .. }) => None, };
 if let Some(at) = at_opt {
 return Err(heme_regex::Refused { from: at, to: at + 1, why: Str::lit("the literal \"\\0\" is not allowed in a regex") });
 }
@@ -903,7 +918,7 @@ false
 }
 
 pub(crate) fn auto_uses_pcre(pat: &str, opts: &Options) -> bool {
-(!opts.fixed && heme_regex::needs_pcre(pat)) || (opts.null_data && matches!(pattern_nul_at(pat, opts.fixed).unwrap_or(None), Some(_)))
+(!opts.fixed && heme_regex::needs_pcre(pat)) || (opts.null_data && matches!(pattern_nul_at(pat, opts).unwrap_or(None), Some(_)))
 }
 
 /// ripgrep's slow line search emits only context after `-m`. Use the selected dialect:
@@ -1048,7 +1063,7 @@ Some(parsed) => {
 if !opts.crlf || !any_has_crlf_meta(patterns) {
 return parsed.allows_line_mode(opts.crlf);
 }
-let popts: heme_regex::PcreOptions = heme_regex::PcreOptions { case_insensitive: opts.ignore_case, multi_line: true, dot_all: opts.multiline_dotall, crlf: true, need_captures: false };
+let popts: heme_regex::PcreOptions = heme_regex::PcreOptions { case_insensitive: opts.ignore_case, multi_line: true, dot_all: opts.multiline_dotall, crlf: true, need_captures: false, script_extensions: true };
 match heme_regex::compile_pcre_with(&body, popts).ok() {
 Some(pm) => pm.allows_line_mode(true),
 None => false,
@@ -1214,7 +1229,7 @@ rt::owned(&raw)
 if opts.no_unicode {
 shaped = rt::text(&[&"(?-u)", &shaped]);
 }
-let popts: heme_regex::PcreOptions = heme_regex::PcreOptions { case_insensitive: fold, multi_line: opts.multiline || opts.crlf, dot_all: opts.multiline && opts.multiline_dotall, crlf: opts.crlf, need_captures: matches!(opts.replace, Some(_)) };
+let popts: heme_regex::PcreOptions = heme_regex::PcreOptions { case_insensitive: fold, multi_line: opts.multiline || opts.crlf, dot_all: opts.multiline && opts.multiline_dotall, crlf: opts.crlf, need_captures: matches!(opts.replace, Some(_)), script_extensions: true };
 let matcher: heme_regex::PcreMatcher = heme_regex::compile_pcre_with(&shaped, popts)?;
 Ok(Engine::Pcre { matcher, fold })
 }

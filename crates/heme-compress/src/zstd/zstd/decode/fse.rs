@@ -326,19 +326,26 @@ pub(crate) const ZERO_U16_128: [u16; 128] = [0u16; 128];
 
 pub(crate) const ZERO_U32_64: [u32; 64] = [0u32; 64];
 
-pub(crate) fn ensure_seq_tables(rows: &mut Vec<u64>) {
-    let cur: u64 = rows.len() as u64;
-    if cur >= SEQ_TABLES_LEN {
+pub(crate) fn ensure_zero_fill<T: Copy>(rows: &mut Vec<T>, target: u64, zero: &[T]) {
+    if target > 65_536 || zero.is_empty() {
         return;
     }
-    buf_reserve(rows, SEQ_TABLES_LEN - cur);
+    let cur: u64 = rows.len() as u64;
+    if cur >= target {
+        return;
+    }
+    buf_reserve(rows, target - cur);
     let mut pos: u64 = cur;
-    while pos < SEQ_TABLES_LEN {
-        let rem: u64 = SEQ_TABLES_LEN - pos;
-        let chunk: u64 = if rem > 64 { 64 } else { rem };
-        rt::bytes::buf_copy(rows, pos, &ZERO_U64_64, 0, chunk);
+    while pos < target {
+        let chunk: u64 = min_u64(target - pos, zero.len() as u64);
+        rt::bytes::buf_copy(rows, pos, zero, 0, chunk);
         pos += chunk;
     }
+}
+
+#[cold]
+pub(crate) fn ensure_seq_tables(rows: &mut Vec<u64>) {
+    ensure_zero_fill::<u64>(rows, SEQ_TABLES_LEN, &ZERO_U64_64);
 }
 
 pub(crate) fn sequence_table(
@@ -366,7 +373,7 @@ pub(crate) fn sequence_table(
     if mode == 0 {
         if !matches!(meta.state, SeqTableState::Predef) {
             if (rows.len() as u64) < SEQ_TABLES_LEN {
-                grow_seq_tables(rows);
+                ensure_seq_tables(rows);
             }
             let r = &mut rows[..SEQ_TABLES_LEN as usize];
             if base_off.wrapping_add(64) <= r.len() as u64 {
@@ -394,7 +401,7 @@ pub(crate) fn sequence_table(
         }
         meta.log = 0;
         if (rows.len() as u64) < SEQ_TABLES_LEN {
-            grow_seq_tables(rows);
+            ensure_seq_tables(rows);
         }
         rows[base_off as usize] = pack_seq_entry(kind, symbol, 0, 0);
         meta.state = SeqTableState::Rle;
@@ -569,11 +576,6 @@ pub(crate) fn fse_read_counts_i16(
     Ok((accuracy, len))
 }
 
-#[cold]
-pub(crate) fn grow_seq_tables(rows: &mut Vec<u64>) {
-    ensure_seq_tables(rows);
-}
-
 /// Fused FSE spread and packed sequence table build using compact `[i16; 64]` counts and `[u16; 64]` next-state counters.
 pub(crate) const FSE_PACK_LUT64: [u64; 2048] = {
     let mut lut: [u64; 2048] = [0u64; 2048];
@@ -665,7 +667,7 @@ pub(crate) fn seq_table_from_i16(
         SEQ_ML_OFF
     };
     if (rows.len() as u64) < SEQ_TABLES_LEN {
-        grow_seq_tables(rows);
+        ensure_seq_tables(rows);
     }
     if (rows.len() as u64) < SEQ_TABLES_LEN {
         return Err(Error::Corrupt);
@@ -725,48 +727,12 @@ pub(crate) fn seq_table_from_i16(
     Ok(())
 }
 
-pub(crate) fn ensure_u16_zeros(rows: &mut Vec<u16>, target: u64) {
-    if target > 65_536 {
-        return;
-    }
-    let cur: u64 = rows.len() as u64;
-    if cur >= target {
-        return;
-    }
-    buf_reserve(rows, target - cur);
-    let mut pos: u64 = cur;
-    while pos < target {
-        let rem: u64 = target - pos;
-        let chunk: u64 = if rem > 128 { 128 } else { rem };
-        rt::bytes::buf_copy(rows, pos, &ZERO_U16_128, 0, chunk);
-        pos += chunk;
-    }
-}
-
-pub(crate) fn ensure_u32_zeros(rows: &mut Vec<u32>, target: u64) {
-    if target > 65_536 {
-        return;
-    }
-    let cur: u64 = rows.len() as u64;
-    if cur >= target {
-        return;
-    }
-    buf_reserve(rows, target - cur);
-    let mut pos: u64 = cur;
-    while pos < target {
-        let rem: u64 = target - pos;
-        let chunk: u64 = if rem > 64 { 64 } else { rem };
-        rt::bytes::buf_copy(rows, pos, &ZERO_U32_64, 0, chunk);
-        pos += chunk;
-    }
-}
-
 #[cold]
 pub(crate) fn huff_grow_rows(table: &mut Huff) {
-    ensure_u16_zeros(&mut table.rows, 2048);
+    ensure_zero_fill::<u16>(&mut table.rows, 2048, &ZERO_U16_128);
 }
 
 #[cold]
 pub(crate) fn huff_grow_rows2(table: &mut Huff) {
-    ensure_u32_zeros(&mut table.rows2, 4096);
+    ensure_zero_fill::<u32>(&mut table.rows2, 4096, &ZERO_U32_64);
 }

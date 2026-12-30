@@ -150,7 +150,7 @@ if need_sep {
 rt::push_byte(&mut b, sep_byte_in(flavor));
 }
 rt::push_bytes(&mut b, leaf);
-rt::text::from_utf8_lossy(&b)
+rt::OsPath::from_owned_bytes(b).display_safe()
 }
 
 impl SerialWalk {
@@ -238,18 +238,13 @@ impl SerialWalk {
 /// open; `false` when every frame already reads its children by full path.
 pub fn evict_open_fd(&mut self, top: u64) -> bool {
 let mut i: u64 = 0;
-while i < top {
+while i <= top {
 if let Some(raw) = self.frames[i as usize].fd_raw {
 rt::DirFd::close_quiet(rt::DirFd::from_raw(raw));
 self.frames[i as usize].fd_raw = None;
 return true;
 }
 i = i + 1;
-}
-if let Some(raw) = self.frames[top as usize].fd_raw {
-rt::DirFd::close_quiet(rt::DirFd::from_raw(raw));
-self.frames[top as usize].fd_raw = None;
-return true;
 }
 false
 }
@@ -260,11 +255,7 @@ impl SerialWalk {
 /// `-1`, `--max-results`, `EPIPE`, a write error) left on the stack, so the run exits in the same
 /// state a complete walk would leave.
 pub fn drain_frames(&mut self) {
-while !self.frames.is_empty() {
-let popped: SerFrame = match self.frames.pop().ok_or(NotFound {}) {
-Ok(f) => f,
-Err(NotFound {  }) => break,
-};
+while let Ok(popped) = self.frames.pop().ok_or(NotFound {}) {
 if let Some(raw) = popped.fd_raw {
 rt::DirFd::close_quiet(rt::DirFd::from_raw(raw));
 }
@@ -279,14 +270,19 @@ self.full.truncate(0);
 
 impl SerialWalk {
 /// The root-relative directory path a frame's entries are matched against: what `disp` gained over
-/// the walked root's own prefix, without the trailing separator.
+/// the walked root's own prefix (and any `./` dash guard added under a stripped root), without the
+/// trailing separator.
 #[inline]
 pub fn dir_rel(disp: &[u8], sp_len: u64) -> &[u8] {
-if disp.len() as u64 > sp_len {
-&disp[sp_len as usize..disp.len() - 1]
-} else {
-&b""[..]
+if (disp.len() as u64) <= sp_len {
+return b"";
 }
+let start: u64 = if sp_len == 0 && disp.len() > 2 && disp[0] == b'.' && disp[1] == b'/' {
+2
+} else {
+sp_len
+};
+&disp[start as usize..disp.len() - 1]
 }
 }
 
@@ -347,7 +343,7 @@ let show_hidden: bool = self.opts.hidden;
 let fast_leaf: bool = !has_excl && self.opts.ignore_contain.is_empty() && !self.opts.one_file_system && !self.opts.prune && !wants_bulk_meta(self.want_mask, &self.opts) && !matches!(self.pat.reach, Reach::Path) && (self.sink.plain || self.sink.color_only) && entry_depth < heme_walk::MAX_DEPTH;
 let lcfg_opt: Option<(DentBatchCfg, DentStatCfg)> = { let want_mask = self.want_mask; let allow_hoist = matches!(self.opts.base, None); try_linux_cfg(&self.opts, want_mask, &self.pat, &self.sink, entry_depth, emit_ok, descend_ok, allow_hoist, &self.abs_prefix, dir_rel, &mut self.abs_buf) };
 let parent_dev: Option<u64> = if matches!(lcfg_opt, None) && self.opts.one_file_system {
-dir_dev_of(dir)
+heme_walk::dir_dev(dir)
 } else {
 None
 };
@@ -466,7 +462,7 @@ if !list_ok {
 self.all_kids.truncate(self.frames[top as usize].kid_start as usize);
 self.all_kid_bytes.truncate(self.frames[top as usize].bytes_start as usize);
 self.frames[top as usize].kid_end = self.frames[top as usize].kid_start;
-let p: Str = rt::text::from_utf8_lossy(&self.full);
+let p: Str = format_raw_path(&self.full);
 self.diags.push(ParDiag::ReadErr(p));
 }
 }
@@ -531,7 +527,7 @@ PAR_DENT_CHUNK
 };
 let (rok, status, filled1) = { let scan_dots = !self.opts.no_ignore; linux_read_dir_or_slab(dir, first_sz, scan_dots, drop_files || !cfg.emit_ok, &self.ext, can_pre_pat, &self.pat, &mut self.dent, &mut self.dent_eof, &mut dm, &mut self.st, &mut self.names, &mut self.items) };
 if !rok {
-self.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(&self.full[..full_len as usize])));
+self.diags.push(ParDiag::ReadErr(format_raw_path(&self.full[..full_len as usize])));
 return;
 }
 if status == 0 {
@@ -552,7 +548,7 @@ return;
 }
 cfg_ig.has_ig = self.root_ig.has_any_rules() || self.dig.has_rules();
 if !self.drain_linux_chunk(dir, top, filled1, &disp_buf[..disp_len as usize], cfg_ig, &scfg) {
-self.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(&self.full[..full_len as usize])));
+self.diags.push(ParDiag::ReadErr(format_raw_path(&self.full[..full_len as usize])));
 }
 return;
 }
@@ -563,7 +559,7 @@ let dm_res: Result<heme_walk::DirMeta, i32> = list_slab_filtered(dir, lcfg, drop
 dm = match dm_res {
 Ok(d) => d,
 Err(_) => {
-let p: Str = rt::text::from_utf8_lossy(&self.full[..full_len as usize]);
+let p: Str = format_raw_path(&self.full[..full_len as usize]);
 self.diags.push(ParDiag::ReadErr(p));
 return;
 },
@@ -654,7 +650,7 @@ self.names = names;
 return;
 }
 let parent_dev: Option<u64> = if self.opts.one_file_system {
-dir_dev_of(dir)
+heme_walk::dir_dev(dir)
 } else {
 None
 };
@@ -749,10 +745,7 @@ self.dig = heme_walk::DirIgnore::root(false);
 }
 let k0: u64 = self.all_kids.len() as u64;
 let b0: u64 = self.all_kid_bytes.len() as u64;
-let root_frame: SerFrame = SerFrame { fd_raw: None, depth: 0, disp_len: self.disp.len() as u64, full_len: self.full.len() as u64, kid_start: k0, kid_end: k0, kid_at: k0, bytes_start: b0, mark: heme_walk::DirIgnore::checkpoint(&self.dig), scanned: false };
-self.frames.push(root_frame);
-self.frames[0].fd_raw = Some(rt::DirFd::into_raw(root_dir));
-self.frames[0].mark = heme_walk::DirIgnore::checkpoint(&self.dig);
+self.frames.push(SerFrame { fd_raw: Some(rt::DirFd::into_raw(root_dir)), depth: 0, disp_len: self.disp.len() as u64, full_len: self.full.len() as u64, kid_start: k0, kid_end: k0, kid_at: k0, bytes_start: b0, mark: heme_walk::DirIgnore::checkpoint(&self.dig), scanned: false });
 while !self.frames.is_empty() {
 if self.stopped || self.sink.stop {
 self.drain_frames();
@@ -790,14 +783,25 @@ let mut n: u64 = 0;
 // this child opens by `openat` or by its recorded full path.
 while matches!(child_raw, None) && n < tries {
 n = n + 1;
-if let Some(parent_raw) = self.frames[top as usize].fd_raw {
-let opened: Result<DirFd, i32> = {
-let pdir: DirFd = rt::DirFd::from_raw(parent_raw);
-let r: Result<DirFd, i32> = match 'try_21: {
-Ok(Ok(match pdir.open_dir_at_nofollow_in(&self.all_kid_bytes, koff, klen) { Ok(v) => v, Err(e) => break 'try_21 Err(e) }))
-} { Ok(v) => v, Err(Errno { code }) => Err(code), };
+let opened: Result<DirFd, i32> = if let Some(praw) = self.frames[top as usize].fd_raw {
+let pdir: DirFd = rt::DirFd::from_raw(praw);
+let end_21__ = {
+match 'try_22: {
+Ok(Ok(match pdir.open_dir_at_nofollow_in(&self.all_kid_bytes, koff, klen) { Ok(v) => v, Err(e) => break 'try_22 Err(e) }))
+} { Ok(v) => v, Err(Errno { code }) => Err(code), }
+};
 let _ = rt::DirFd::into_raw(pdir);
-r
+end_21__
+} else {
+self.path_buf.clear();
+rt::push_bytes(&mut self.path_buf, &self.full);
+if need_full_sep {
+rt::push_byte(&mut self.path_buf, sep_byte_in(rt::path::host_flavor()));
+}
+rt::push_bytes(&mut self.path_buf, &self.all_kid_bytes[koff as usize..(koff + klen) as usize]);
+match 'try_23: {
+Ok(Ok(match open_walk_dir_bytes(&self.path_buf, &self.cwd, false) { Ok(v) => v, Err(e) => break 'try_23 Err(e) }))
+} { Ok(v) => v, Err(Errno { code }) => Err(code), }
 };
 match opened {
 Ok(cd) => { child_raw = Some(rt::DirFd::into_raw(cd)); },
@@ -811,33 +815,6 @@ break;
 }
 },
 }
-continue;
-}
-let by_path: Result<DirFd, i32> = {
-let lv = &self.all_kid_bytes[koff as usize..(koff + klen) as usize];
-self.path_buf.clear();
-if need_full_sep {
-rt::push_bytes(&mut self.path_buf, &self.full);
-rt::push_byte(&mut self.path_buf, sep_byte_in(rt::path::host_flavor()));
-} else {
-rt::push_bytes(&mut self.path_buf, &self.full);
-}
-rt::push_bytes(&mut self.path_buf, lv);
-match 'try_22: {
-Ok(Ok(match open_walk_dir_bytes(&self.path_buf, &self.cwd, false) { Ok(v) => v, Err(e) => break 'try_22 Err(e) }))
-} { Ok(v) => v, Err(Errno { code: c2 }) => Err(c2), }
-};
-match by_path {
-Ok(cd) => { child_raw = Some(rt::DirFd::into_raw(cd)); },
-Err(code) => {
-if code != libc::EMFILE && code != libc::ENFILE {
-break;
-}
-if !self.evict_open_fd(top) {
-break;
-}
-},
-}
 }
 if matches!(child_raw, None) {
 let p: Str = join_child_display(&self.full, &self.all_kid_bytes[koff as usize..(koff + klen) as usize]);
@@ -846,6 +823,9 @@ continue;
 }
 let sep: u8 = sep_byte_in(rt::path::host_flavor());
 let lv_ok = &self.all_kid_bytes[koff as usize..(koff + klen) as usize];
+if self.disp.is_empty() && !lv_ok.is_empty() && lv_ok[0] == b'-' {
+rt::push_bytes(&mut self.disp, "./".as_bytes());
+}
 rt::push_bytes(&mut self.disp, lv_ok);
 rt::push_byte(&mut self.disp, sep);
 if need_full_sep {
@@ -883,14 +863,14 @@ pub fn walk_root_path(&mut self, raw_root: &[u8]) {
 let st_res: Option<Stat> = stat_walk_root_bytes(raw_root, &self.cwd).ok();
 match st_res {
 None => {
-let p: Str = rt::text::from_utf8_lossy(raw_root);
+let p: Str = format_raw_path(raw_root);
 self.diags.push(ParDiag::ReadErr(p));
 },
 Some(st) => {
 if matches!(st.kind, FileKind::Dir) {
 if !(self.opts.max_depth == Some(0)) {
-let dir_res: Result<DirFd, i32> = match 'try_23: {
-Ok(Ok(match open_walk_dir_bytes(raw_root, &self.cwd, true) { Ok(v) => v, Err(e) => break 'try_23 Err(e) }))
+let dir_res: Result<DirFd, i32> = match 'try_24: {
+Ok(Ok(match open_walk_dir_bytes(raw_root, &self.cwd, true) { Ok(v) => v, Err(e) => break 'try_24 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 match dir_res {
 Ok(d) => {
@@ -902,7 +882,7 @@ self.walk_root(d, raw_root);
 }
 },
 Err(_) => {
-let p: Str = rt::text::from_utf8_lossy(raw_root);
+let p: Str = format_raw_path(raw_root);
 self.diags.push(ParDiag::ReadErr(p));
 },
 }
@@ -934,7 +914,7 @@ let mut body = raw_root;
 self.path_buf.clear();
 if self.opts.absolute {
 fill_abs_bytes_in(flavor, &self.cwd, raw_root, &mut self.path_buf);
-} else if !(self.keep_cwd_pfx || !has_dotslash(raw_root)) {
+} else if !(self.keep_cwd_pfx || !has_dotslash(raw_root, rt::path::host_flavor())) {
 rt::push_bytes(&mut self.path_buf, strip_cwd_display(raw_root));
 } else {
 rt::push_bytes(&mut self.path_buf, raw_root);
@@ -959,7 +939,7 @@ match probe_entry_path(raw_root, needs, kind, true, &self.opts) {
 ProbeOutcome::Pass => {},
 ProbeOutcome::Reject => return,
 ProbeOutcome::ReadErr => {
-let p: Str = rt::text::from_utf8_lossy(raw_root);
+let p: Str = format_raw_path(raw_root);
 self.diags.push(ParDiag::ReadErr(p));
 return;
 },
@@ -980,12 +960,12 @@ rt::DirFd::close_quiet(rt::DirFd::from_raw(fd));
 }
 
 pub(crate) fn serial_search_run_fds(opts: &Options, pat: &Pattern, mode: OutMode, pre_fds: &mut Vec<i32>) -> Result<ParRunOutcome, IoError> {
-let end_25__ = 'defer_25: {
+let end_26__ = 'defer_26: {
 // `-a` prints, `-p` matches an absolute path, and Windows needs `cwd` to resolve relative
 // paths past `MAX_PATH`; one resolution of `.` serves all three.
 let cwd_own__;
 let cwd: &str = if opts.absolute || matches!(opts.reach, Reach::Path) {
-cwd_own__ = match rt::sys::fs::resolve(".") { Ok(v) => v, Err(e) => break 'defer_25 Err(e) };
+cwd_own__ = match rt::sys::fs::resolve(".") { Ok(v) => v, Err(e) => break 'defer_26 Err(e) };
 &*cwd_own__
 } else {
 ""
@@ -1026,12 +1006,12 @@ w.walk_root_path(rv);
 }
 let _ = w.flush();
 if let Some(err) = &w.io_err {
-break 'defer_25 Err(err.clone());
+break 'defer_26 Err(err.clone());
 }
 Ok(ParRunOutcome { captured: w.captured, diags: w.diags, found: w.sink.found, count: w.sink.total, epipe: w.epipe, workers: 1, dig_live: 0 })
 };
 close_raw_fds(pre_fds);
-end_25__
+end_26__
 }
 
 pub(crate) fn serial_search_run(opts: &Options, pat: &Pattern, mode: OutMode) -> Result<ParRunOutcome, IoError> {

@@ -1,25 +1,6 @@
 //! `pkg/terminal/color_caps.blood`.
 use crate::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ColorDepth {
-Mono,
-C16,
-C256,
-Truecolor,
-}
-rt::shown_piece!(ColorDepth);
-impl std::fmt::Display for ColorDepth {
-fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-match self {
-ColorDepth::Mono => f.write_str("ColorDepth.Mono"),
-ColorDepth::C16 => f.write_str("ColorDepth.C16"),
-ColorDepth::C256 => f.write_str("ColorDepth.C256"),
-ColorDepth::Truecolor => f.write_str("ColorDepth.Truecolor"),
-}
-}
-}
-
 /// Known terminal emulators and multiplexers classified from XTVERSION or environment variables.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -417,7 +398,11 @@ pub ver_patch: u16,
 pub from_xtversion: bool,
 /// True when running under SSH or mosh (inherited local terminal env vars are untrusted).
 pub remote: bool,
-/// True when running inside GNU screen without an explicit truecolor override.
+/// True when running inside GNU screen. `caps_from_env`, `caps_from_term_env`, and XTVERSION
+/// handling keep this true even when `force_truecolor` is set; `force_truecolor` and
+/// `Look.block_truecolor` (`in_screen && !force_truecolor`) control the 24-bit color override.
+/// `Screen.new` seeds `Screen.caps.in_screen` from `Look.block_truecolor` (which `look_from_caps`
+/// clears when `force_truecolor` is set), whereas `Screen.from_caps` preserves the full `Caps`.
 pub in_screen: bool,
 /// True when `STY` or `ZELLIJ` was present in the local environment alongside `TMUX`.
 pub env_tmux_inner: bool,
@@ -483,8 +468,10 @@ pub sync_mode: SyncOutputMode,
 pub notify_override: Option<NotifyProto>,
 /// Explicit-width override from `OPENTUI_FORCE_EXPLICIT_WIDTH` (`.Some(false)` suppresses, `.Some(true)` forces).
 pub force_explicit_width: Option<bool>,
-/// An OSC 66 CPR probe pair produced a conclusive result (positive or negative); see
-/// `probed_explicit_width` and `probed_scaled_text` for the measured outcome.
+/// An OSC 66 CPR probe pair was sent or produced a conclusive result, suppressing version-based
+/// inference; `probed_explicit_width` and `probed_scaled_text` record the outcome once received.
+/// DA1 settlement does not clear this flag, so an unanswered or inconclusive probe remains
+/// indistinguishable from `(1, 1)` and permanently suppresses version-based inference.
 pub explicit_width_probed: bool,
 /// Bracketed paste (DEC 2004) received an explicit DECRPM reply.
 pub bracketed_paste_queried: bool,
@@ -500,9 +487,9 @@ pub explicit_width_probe_first_col: u16,
 pub xt_hyperlink: bool,
 /// Unforced Sixel result inferred by the latest XTVERSION identity (Foot / WezTerm).
 pub xt_sixel: bool,
-/// Measured OSC 66 explicit-width result from a CPR probe pair (valid when `explicit_width_probed`).
+/// Measured OSC 66 explicit-width result from a CPR probe pair (`false` until a conclusive pair completes).
 pub probed_explicit_width: bool,
-/// Measured OSC 66 scaled-text result from a CPR probe pair (valid when `explicit_width_probed`).
+/// Measured OSC 66 scaled-text result from a CPR probe pair (`false` until a conclusive pair completes).
 pub probed_scaled_text: bool,
 /// Measured notification protocol from an OSC 99 / 1337 reply (valid when `notify_queried`).
 pub probed_notify: NotifyProto,
@@ -770,7 +757,7 @@ false
 impl Caps {
 /// Applies version-based explicit-width inference for `name` / `version`.
 /// Requires `mux is .None && !in_screen` and respects `force_explicit_width == .Some(false)`
-/// as well as measured CPR results (`explicit_width_probed`).
+/// as well as sent or completed CPR probes (`explicit_width_probed`).
 pub fn apply_term_width(&mut self, name: &str, version: &str) -> bool {
 if !matches!(self.mux, Mux::None) || self.in_screen || matches!(self.force_explicit_width, Some(false)) || self.explicit_width_probed {
 return false;
@@ -1040,21 +1027,23 @@ explicit_pos = true;
 } else if !env.remote && matches!(kind, Kind::Zellij) {
 mux = Mux::Zellij;
 }
-if !env.remote && (env.term_name.contains("alacritty") || env.has_alacritty || matches!(kind, Kind::Alacritty)) {
-explicit_pos = true;
-}
-let xterm_or_empty: bool = env.term_name.is_empty() || env.term_name.starts_with("xterm");
 let is_kitty_term: bool = env.term_name.starts_with("xterm-kitty") || env.term_name.starts_with("kitty");
+let is_ghostty_term: bool = env.term_name.starts_with("xterm-ghostty") || env.term_name.starts_with("ghostty");
+let xterm_or_empty: bool = env.term_name.is_empty() || (env.term_name.starts_with("xterm") && !is_kitty_term && !is_ghostty_term);
 let term_matches_kind: bool = match kind {
-Kind::Ghostty | Kind::Libghostty => env.term_name.starts_with("ghostty"),
+Kind::Ghostty | Kind::Libghostty => is_ghostty_term,
 Kind::Kitty => is_kitty_term,
 Kind::WezTerm => env.term_name.starts_with("wezterm"),
 Kind::Foot => cap_name_is_foot(&env.term_name),
 Kind::ITerm2 => env.term_name.starts_with("iterm"),
-_ => false,
+Kind::Alacritty => env.term_name.starts_with("alacritty"),
+Kind::Vte => env.term_name.starts_with("vte") || env.term_name.starts_with("gnome"),
+Kind::Konsole => env.term_name.starts_with("konsole"),
+Kind::Rxvt => env.term_name.starts_with("rxvt") || env.term_name.starts_with("urxvt"),
+Kind::Unknown | Kind::Tmux | Kind::Screen | Kind::Zellij | Kind::XTerm | Kind::XTermJs | Kind::VSCode | Kind::WindowsTerminal | Kind::AppleTerminal => false,
 };
 let mut identity_mismatch = false;
-if !xterm_or_empty && !term_matches_kind && matches!(kind, Kind::Ghostty | Kind::Libghostty | Kind::Kitty | Kind::WezTerm | Kind::Foot | Kind::ITerm2 | Kind::VSCode | Kind::AppleTerminal) {
+if !xterm_or_empty && !term_matches_kind && !matches!(kind, Kind::Unknown | Kind::Tmux | Kind::Zellij | Kind::Screen) {
 // TERM identifies the innermost terminal; ignore an inherited TERM_PROGRAM from an outer terminal.
 kind = Kind::Unknown;
 vmaj = 0;
@@ -1063,7 +1052,12 @@ vpat = 0;
 identity_mismatch = true;
 }
 let has_prog: bool = matches!(prog, Some(_));
-let env_wcwidth: bool = !env.remote && (env.has_termux || env.has_vhs || env.term_name.starts_with("alacritty") || env.term_name.starts_with("rxvt") || (xterm_or_empty && (matches!(kind, Kind::VSCode | Kind::AppleTerminal) || (!has_prog && !env.has_konsole && (env.has_vte || env.has_xterm || env.has_alacritty)))));
+let inherited_xterm_env = xterm_or_empty && !has_prog && !env.has_konsole;
+let alacritty_env = env.has_alacritty && inherited_xterm_env && matches!(kind, Kind::Unknown);
+if !env.remote && (env.term_name.contains("alacritty") || alacritty_env || matches!(kind, Kind::Alacritty)) {
+explicit_pos = true;
+}
+let env_wcwidth: bool = !env.remote && (env.has_termux || env.has_vhs || env.term_name.starts_with("alacritty") || env.term_name.starts_with("rxvt") || (xterm_or_empty && matches!(kind, Kind::VSCode | Kind::AppleTerminal)) || (inherited_xterm_env && (env.has_vte || env.has_xterm || env.has_alacritty)));
 let env_grapheme: bool = !env.remote && (is_kitty_term || matches!(kind, Kind::Kitty | Kind::ITerm2));
 let known_osc: bool = env.term_name != "dumb" && !env.remote && term_kind_supports_octants(kind);
 let prog_str = prog.as_deref().unwrap_or("");
@@ -1158,25 +1152,9 @@ image_protocol = ImageProtocol::Sixel;
 image_protocol = ImageProtocol::Blocks;
 }
 }
-let mut explicit_width = false;
-let mut scaled_text = false;
-let allow_width_infer = !env.remote && matches!(mux, Mux::None) && !in_screen && clean_identity && has_prog;
-match env.force_explicit_width {
-Some(value) => {
-if value {
-explicit_width = true;
-if allow_width_infer {
-scaled_text = term_scaled_text_supported(prog_str, prog_ver);
-}
-}
-},
-None => {
-if allow_width_infer && term_explicit_width_supported(prog_str, prog_ver) {
-explicit_width = true;
-scaled_text = term_scaled_text_supported(prog_str, prog_ver);
-}
-},
-}
+// Neither kitty nor foot sets TERM_PROGRAM; leave OSC 66 to XTVERSION, CPR, or explicit override.
+let explicit_width = matches!(env.force_explicit_width, Some(true));
+let scaled_text = false;
 let mut c: Caps = Caps { color: depth, glyphs: match &env.glyph {
 Some(value) => match glyphs_named(value) {
 Some(named) => named,
@@ -1204,16 +1182,9 @@ pub fn caps_for(term_name: &str, colorterm: &str, glyph: &Option<Str>, program: 
 caps_for_env(term_name, colorterm, glyph, program, false)
 }
 
-pub(crate) fn cap_clone_opt_str(s: &Option<Str>) -> Option<Str> {
-match s {
-Some(value) => Some(rt::owned(&value)),
-None => None,
-}
-}
-
 /// Terminal capabilities from environment values plus whether `NO_COLOR` disables colour.
 pub fn caps_for_env(term_name: &str, colorterm: &str, glyph: &Option<Str>, program: &Option<Str>, no_color: bool) -> Caps {
-caps_from_term_env(&Env { term_name: rt::owned(&term_name), colorterm: rt::owned(&colorterm), glyph: cap_clone_opt_str(glyph), program: cap_clone_opt_str(program), no_color, program_version: None, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None })
+caps_from_term_env(&Env { term_name: rt::owned(&term_name), colorterm: rt::owned(&colorterm), glyph: glyph.clone(), program: program.clone(), no_color, program_version: None, has_tmux: false, has_sty: false, has_zellij: false, has_wt_session: false, remote: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, force_hyperlink: None, force_truecolor: false, force_width: None, force_explicit_width: None, graphics: None, image_protocol: None, notification_protocol: None, notifications: None, term_features: None, vte_version: None })
 }
 
 pub(crate) fn cap_env_present(name: &str) -> bool {
@@ -1244,7 +1215,7 @@ cap_is_true_flag(&rt::sys::env::var("OPENTUI_FORCE_TRUECOLOR")) || cap_is_true_f
 }
 
 /// Terminal capabilities read from the shell environment (`NO_COLOR` non-empty selects
-/// `ColorDepth.Mono`). Under SSH/mosh (`remote = true`), inherited local terminal identity is
+/// `std.sys.ColorDepth.Mono`). Under SSH/mosh (`remote = true`), inherited local terminal identity is
 /// isolated while preserving explicit Blood user overrides (`BLOOD_TERM_GLYPHS`, `BLOOD_TERM_*`,
 /// `OPENTUI_FORCE_*`, `FORCE_HYPERLINK`). Use `caps_from_remote_env()` for strict OpenTUI
 /// `forwardEnvKeys` isolation (which also drops `BLOOD_TERM_GLYPHS` and `ZELLIJ*`).
@@ -1279,7 +1250,7 @@ Env { term_name: rt::sys::env::var("TERM").unwrap_or_default(), colorterm: rt::s
 /// and application overrides) and drops local terminal identity (`BLOOD_TERM_GLYPHS`, `ZELLIJ*`,
 /// `TERM_PROGRAM`, `TERM_FEATURES`, `VTE_VERSION`, `WT_SESSION`, and emulator markers).
 pub fn caps_from_remote_env_snapshot(env: &Env) -> Caps {
-caps_from_term_env(&Env { term_name: env.term_name.clone(), colorterm: env.colorterm.clone(), no_color: env.no_color, has_tmux: env.has_tmux, has_sty: env.has_sty, remote: true, force_hyperlink: env.force_hyperlink, force_truecolor: env.force_truecolor, force_width: env.force_width, force_explicit_width: env.force_explicit_width, graphics: cap_clone_opt_str(&env.graphics), image_protocol: cap_clone_opt_str(&env.image_protocol), notification_protocol: cap_clone_opt_str(&env.notification_protocol), notifications: cap_clone_opt_str(&env.notifications), glyph: None, program: None, program_version: None, has_zellij: false, has_wt_session: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, term_features: None, vte_version: None })
+caps_from_term_env(&Env { term_name: env.term_name.clone(), colorterm: env.colorterm.clone(), no_color: env.no_color, has_tmux: env.has_tmux, has_sty: env.has_sty, remote: true, force_hyperlink: env.force_hyperlink, force_truecolor: env.force_truecolor, force_width: env.force_width, force_explicit_width: env.force_explicit_width, graphics: env.graphics.clone(), image_protocol: env.image_protocol.clone(), notification_protocol: env.notification_protocol.clone(), notifications: env.notifications.clone(), glyph: None, program: None, program_version: None, has_zellij: false, has_wt_session: false, has_vhs: false, has_vte: false, has_xterm: false, has_konsole: false, has_termux: false, has_alacritty: false, term_features: None, vte_version: None })
 }
 
 /// Terminal capabilities for an isolated remote session read from the process environment,
@@ -1299,25 +1270,56 @@ pub fn write_caps_probe(out: &mut Bytes) {
 write_caps_probe_options(out, HostOptions { mouse: true, kitty: true, probes: true, inline: 0 });
 }
 
-/// No visible probe. The capability queries (XTGETTCAP RGB, XTVERSION, OSC 11, and DECRQM, with
-/// pixel mouse only under `mouse`) under `probes`; the guard's probe (sync under `probes`, Kitty
-/// keyboard flags under `kitty`, then DA1) last.
+/// Separate XTGETTCAP queries for `RGB` (`524742`) and `Tc` (`5463`). Kept as two DCS frames
+/// because xterm stops scanning a combined list at the first unknown capability name.
+pub(crate) const XTGETTCAP_TRUECOLOR_QUERY: &str = "\u{1b}P+q524742\u{1b}\\\u{1b}P+q5463\u{1b}\\";
+
+/// Whether a startup probe batch includes the raw DCS `XTGETTCAP` truecolor queries.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum XtgettcapProbe {
+Emit,
+Skip,
+}
+
+/// No visible probe on terminals that handle DCS queries. The capability queries (XTGETTCAP RGB
+/// and Tc, XTVERSION, OSC 11, and DECRQM, with pixel mouse only under `mouse`) under `probes`;
+/// the guard's probe (sync under `probes`, Kitty keyboard flags under `kitty`, then DA1) last.
+/// Pure: does not inspect `std.sys.Env` for GNU screen (`Host.open`, `Host.open_options`, and
+/// `host_open_fds` skip `XTGETTCAP` when `caps_from_env().in_screen` is true).
 pub fn write_caps_probe_options(out: &mut Bytes, opts: HostOptions) {
-if opts.probes {
-rt::push_bytes(out, "\u{1b}P+q524742\u{1b}\\".as_bytes());
+write_caps_probe_for(out, opts, XtgettcapProbe::Emit);
+}
+
+/// Shared writer for `write_caps_probe_options` and `host_ask`. GNU screen treats `ESC P ... ESC \`
+/// as passthrough and prints `+q524742` and `+q5463` directly to the outer terminal, so callers
+/// inside GNU screen pass `.Skip`.
+pub(crate) fn write_caps_probe_for(out: &mut Bytes, options: HostOptions, xtgettcap: XtgettcapProbe) {
+if options.probes {
+if matches!(xtgettcap, XtgettcapProbe::Emit) {
+rt::push_bytes(out, XTGETTCAP_TRUECOLOR_QUERY.as_bytes());
+}
 rt::push_bytes(out, "\u{1b}[>q\u{1b}]11;?\u{1b}\\".as_bytes());
 rt::push_bytes(out, "\u{1b}[?2031$p\u{1b}[?2027$p".as_bytes());
-if opts.mouse {
+if options.mouse {
 rt::push_bytes(out, "\u{1b}[?1016$p".as_bytes());
 }
 }
-write_probe_options(out, opts);
+write_probe_options(out, options);
 }
 
 /// Options for `write_caps_probe_extended`. `probes` gates every query group except `kitty` and
 /// `da1`; `mouse` is gated under `decrqm` (`CSI ? 1016 $ p`), and `truecolor` is gated under
-/// `xtgettcap` (`RGB` and `Tc`). Callers disabling `cursor_position` while keeping `explicit_width`
-/// enabled should set `Caps.cpr_startup_seen = true` before feeding replies to `Caps.apply_reply_raw`.
+/// `xtgettcap` (`RGB` and `Tc`). Set `xtgettcap: false` when `Caps.in_screen` is true (from
+/// `caps_from_env`, `caps_from_term_env`, or `Screen.from_caps`; `Screen.new` seeds
+/// `caps.in_screen` from `Look.block_truecolor`, which `look_from_caps` clears when
+/// `force_truecolor` is set) so GNU screen does not print raw DCS bodies as visible text. Callers
+/// disabling `cursor_position` while keeping `explicit_width` enabled should set
+/// `Caps.cpr_startup_seen = true` before feeding replies to `Caps.apply_reply_raw`. Callers
+/// enabling `explicit_width` (with `probes: true`) should also set
+/// `Caps.explicit_width_probed = true` before feeding replies so XTVERSION does not infer
+/// OSC 66 support ahead of the CPR pair; once set, an unanswered or inconclusive probe remains
+/// indistinguishable from `(1, 1)` and permanently suppresses version-based inference (DA1
+/// settlement does not clear it).
 #[derive(Clone, Copy, Debug)]
 pub struct ExtendedProbeOptions {
 pub probes: bool,
@@ -1342,7 +1344,10 @@ pub da1: bool,
 /// modes, XTGETTCAP colour/clipboard, XTVERSION, Kitty keyboard and graphics, Sixel geometry,
 /// OSC 66 width probes, notification/program-status queries, and the trailing DA1 sentinel.
 /// Note: when `options.explicit_width` is true, the OSC 66 probe writes two spaces at row 2 col 1
-/// between cursor save/restore; run before first paint or set `explicit_width: false` on live surfaces.
+/// between DECSC/DECRC (`ESC 7` / `ESC 8`), which restores cursor state (not overwritten cells)
+/// and uses the terminal's saved-cursor slot (shared across screens on some multiplexers such as
+/// tmux and GNU screen). Run on the alternate screen before first paint; set
+/// `explicit_width: false` on primary-screen, inline, or live surfaces.
 pub fn write_caps_probe_extended(out: &mut Bytes, options: ExtendedProbeOptions) {
 if options.probes {
 if options.osc10 {
@@ -1363,7 +1368,7 @@ rt::push_bytes(out, "\u{1b}[?2004$p\u{1b}[?2026$p\u{1b}[?2027$p\u{1b}[?2031$p".a
 }
 if options.xtgettcap {
 if options.truecolor {
-rt::push_bytes(out, "\u{1b}P+q524742\u{1b}\\\u{1b}P+q5463\u{1b}\\".as_bytes());
+rt::push_bytes(out, XTGETTCAP_TRUECOLOR_QUERY.as_bytes());
 }
 rt::push_bytes(out, "\u{1b}P+q4d73\u{1b}\\".as_bytes());
 }
@@ -1379,7 +1384,8 @@ if options.sixel {
 rt::push_bytes(out, "\u{1b}[?2;1;0S".as_bytes());
 }
 if options.explicit_width {
-rt::push_bytes(out, "\u{1b}[s\u{1b}[2H\u{1b}]66;w=1; \u{1b}\\\u{1b}[6n\u{1b}[2H\u{1b}]66;s=2; \u{1b}\\\u{1b}[6n\u{1b}[u".as_bytes());
+rt::push_bytes(out, "\u{1b}7\u{1b}[2H\u{1b}]66;w=1; \u{1b}\\\u{1b}[6n".as_bytes());
+rt::push_bytes(out, "\u{1b}[2H\u{1b}]66;s=2; \u{1b}\\\u{1b}[6n\u{1b}8".as_bytes());
 }
 if options.notifications {
 rt::push_bytes(out, "\u{1b}]99;i=".as_bytes());
@@ -1641,7 +1647,7 @@ look.theme.tone(heme_ui_tokens::Tone::Base).rgb
 }
 
 /// The 24-bit RGB colour of a theme's hand-tuned xterm-256 index, kept as `Color.Rgb` on
-/// `ColorDepth.C256` so the encoder quantizes it against the active/pending palette while
+/// `std.sys.ColorDepth.C256` so the encoder quantizes it against the active/pending palette while
 /// reproducing the exact xterm index when that slot is untouched.
 pub(crate) fn c256_color(idx: u8) -> Color {
 hex_color(cap_rgb(idx as u32))

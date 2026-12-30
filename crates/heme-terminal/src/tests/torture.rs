@@ -361,12 +361,11 @@ assert!(matches!(next_event(&p, &mut d, false), Event::None));
 assert!(matches!(next_event(&p, &mut d, true), Event::Paste(_)));
 let mut big: Bytes = Bytes::with_capacity((PASTE_MAX_BYTES + 16) as usize);
 rt::push_bytes(&mut big, "\u{1b}[200~".as_bytes());
-for _i in 0..PASTE_MAX_BYTES + 8 {
-rt::push_byte(&mut big, 97);
-}
+big.resize((6 + PASTE_MAX_BYTES + 8) as usize, b'a');
 let mut bd: Decoder = decoder();
 let ev: Event = next_event(&big, &mut bd, false);
 assert!(!matches!(ev, Event::Key { .. }));
+assert!(bd.overflow);
 Ok(())
 });
 }
@@ -375,12 +374,13 @@ Ok(())
 fn p0_2_a_ready_pipe_survives_a_refused_host_entry_and_an_unwatched_sigwinch() {
 rt::testing::check(|| {
 let ok: bool = {
-let _layer_11 = TermExitBridgeLive::provide();
+let _layer_10 = TermExitBridgeLive::provide();
+let _layer_11 = rt::sys::env::Empty::provide();
 
-match 'try_9: {
+match 'try_8: {
 let mut fds = PipePair { read: -1, write: -1 };
-let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
-let end_10__: rt::Flow<_, std::convert::Infallible, _, std::convert::Infallible> = 'defer_10: {
+let _ = match rt::host::sys::proc_sys::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'try_8 Err(e) };
+let end_9__: rt::Flow<_, std::convert::Infallible, _, std::convert::Infallible> = 'defer_9: {
 rt::Flow::Value({
 assert_eq!(rt::os::term_wait(fds.read, 0), 0);
 let rejected = host_open_fds(fds.read, fds.write, HostOptions { mouse: true, kitty: true, probes: true, inline: 0 });
@@ -389,9 +389,9 @@ let status = Host::close(rejected);
 assert!(inactive && status == ENOTTY);
 assert_eq!(rt::host::sys::proc_sys::kill(rt::os::current_pid() as i32, rt::os::SIGWINCH), 0);
 assert_eq!(rt::os::term_wait(fds.read, 0), 0);
-assert_eq!(match rt::host::os::libc::write(fds.write, b"x") { Ok(v) => v, Err(e) => break 'defer_10 rt::Flow::Fail(e) }, 1);
+assert_eq!(match rt::host::os::libc::write(fds.write, b"x") { Ok(v) => v, Err(e) => break 'defer_9 rt::Flow::Fail(e) }, 1);
 assert_eq!(rt::os::term_wait(fds.read, 1_000_000_000), 1);
-assert!((match tty_expect(fds.read, b"x") { Ok(v) => v, Err(e) => break 'defer_10 rt::Flow::Fail(e) }));
+assert!((match tty_expect(fds.read, b"x") { Ok(v) => v, Err(e) => break 'defer_9 rt::Flow::Fail(e) }));
 Ok(rt::os::term_wait(fds.read, 0) == 0)
 })
 };
@@ -399,7 +399,7 @@ Ok(rt::os::term_wait(fds.read, 0) == 0)
 tty_test_close(fds.read);
 tty_test_close(fds.write);
 }
-match end_10__ {
+match end_9__ {
 rt::Flow::Value(v) => v,
 rt::Flow::Fail(e) => Err(e),
 }

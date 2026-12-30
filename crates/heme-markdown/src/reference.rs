@@ -3,18 +3,18 @@ use crate::*;
 
 #[derive(Clone, Debug)]
 pub(crate) struct RefBook {
-pub(crate) bytes: Out,
-pub(crate) map: Map<Str, Target>,
+pub(crate) bytes: Vec<u8>,
+pub(crate) map: OrderedMap<Str, Target>,
 pub(crate) key_bytes: u64,
 }
 
 pub(crate) fn ref_book_new() -> RefBook {
-RefBook { bytes: Out::new(0), map: rt::Map::new(), key_bytes: 0 }
+RefBook { bytes: Vec::with_capacity(0), map: OrderedMap::new(), key_bytes: 0 }
 }
 
 /// Live byte usage of stored reference definitions (excluding spare capacity).
 pub(crate) fn ref_book_bytes(refs: &RefBook) -> u64 {
-out_len(&refs.bytes) + refs.key_bytes + refs.map.len() * (std::mem::size_of::<Str>() as u64 + std::mem::size_of::<Target>() as u64)
+refs.bytes.len() as u64 + refs.key_bytes + refs.map.len() * (std::mem::size_of::<Str>() as u64 + std::mem::size_of::<Target>() as u64)
 }
 
 #[inline]
@@ -98,11 +98,15 @@ i = i.wrapping_add(1);
 true
 }
 
-/// Fold and look up `s[open + 1..close]` in `refs.map` without allocating on ASCII labels
-/// up to 128 bytes (falling back to `label_key` for longer or non-ASCII labels).
+/// Fold and look up `s[open + 1..close]` in `refs.map`, staging ASCII labels up to 128 bytes
+/// on the stack (inline without heap allocation when the folded key is at most 23 bytes) and
+/// falling back to `label_key` for longer or non-ASCII labels.
 pub(crate) fn ref_lookup(refs: &RefBook, s: &[u8], open: u64, close: u64) -> Option<Target> {
+if refs.map.is_empty() {
+return None;
+}
 if ref_is_folded_ascii(s, open.wrapping_add(1), close) {
-return refs.map.lookup_bytes(&s[open.wrapping_add(1) as usize..close as usize]);
+return refs.map.get_cloned(&rt::text::from_utf8_lossy(&s[open.wrapping_add(1) as usize..close as usize]));
 }
 let raw_len: u64 = close.wrapping_sub(open).wrapping_sub(1);
 if raw_len <= 128 {
@@ -135,10 +139,10 @@ pos = pos.wrapping_add(1);
 i = i.wrapping_add(1);
 }
 if ascii {
-return refs.map.lookup_bytes(&buf[..pos as usize]);
+return refs.map.get_cloned(&rt::text::from_utf8_lossy(&buf[..pos as usize]));
 }
 }
-refs.map.lookup_str(&label_key(s, open, close))
+refs.map.get_cloned(&label_key(s, open, close))
 }
 
 /// Resolve full, collapsed and shortcut forms. An explicit second label
@@ -223,19 +227,12 @@ let Some(tail) = definition_tail(s, after) else {
 break;
 };
 let (title, end) = tail;
-let key_opt: Option<Str> = if ref_is_folded_ascii(s, i + 1, close) {
-let raw = &s[(i + 1) as usize..close as usize];
-if matches!(refs.map.lookup_bytes(raw), None) {
-Some(rt::text::from_utf8_lossy(raw))
+let key: Str = if ref_is_folded_ascii(s, i + 1, close) {
+rt::text::from_utf8_lossy(&s[(i + 1) as usize..close as usize])
 } else {
-None
-}
-} else if matches!(ref_lookup(refs, s, i, close), None) {
-Some(label_key(s, i, close))
-} else {
-None
+label_key(s, i, close)
 };
-if let Some(key) = key_opt {
+if !refs.map.contains(&key) {
 refs.key_bytes += key.len() as u64;
 let target = store_target(s, span, title, Origin::Document, &mut refs.bytes);
 refs.map.insert(key, target);

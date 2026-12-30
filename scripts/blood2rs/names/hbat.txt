@@ -1,7 +1,6 @@
 layer std.sys.Clock.Live
 layer std.sys.Env.Empty
 layer std.sys.Env.Fixed
-layer std.sys.Env.Overlay
 layer std.sys.Env.Test
 layer std.sys.MemFs
 layer std.sys.Process.Test
@@ -35,6 +34,8 @@ raw std.test.TrapChild.fork
 raw std.test.TrapChild.pipe
 std.ReadMap.close
 std.ReadMap.view_of
+std.Vec.sort_by
+std.bytes.Bytes.push_hex
 std.bytes.Bytes.push_u64
 std.bytes.count_byte
 std.bytes.decode_utf8_at
@@ -72,23 +73,23 @@ std.os.from_raw
 std.os.interrupted
 std.os.into_raw
 std.os.poll_batch
+std.os.shell_quote
 std.path.OsPath.display_safe
 std.path.OsPath.eq_bytes
 std.path.OsPath.from_bytes
 std.path.OsPath.from_str
 std.path.OsPath.to_str
 std.path.OsPath.view_of
-std.path.join
-std.path.parent
+std.path.file_name_in
+std.path.host_flavor
+std.path.is_sep_in
+std.path.parent_in
 std.sys.Clock.sleep
 std.sys.ColorMode.is_enabled
 std.sys.Env.Test.set
 std.sys.Env.Test.unset
 std.sys.Env.var
-std.sys.Env.var_bytes
 std.sys.EnvMap.from_in
-std.sys.EnvPatch.new
-std.sys.EnvPatch.set
 std.sys.Fs.allow_native_child_mutations
 std.sys.Fs.close
 std.sys.Fs.close_quiet
@@ -102,6 +103,7 @@ std.sys.Fs.link_os
 std.sys.Fs.list
 std.sys.Fs.list_lossless
 std.sys.Fs.lock
+std.sys.Fs.lstat
 std.sys.Fs.make_dir_all
 std.sys.Fs.mmap_ro_fd
 std.sys.Fs.mmap_ro_os
@@ -116,6 +118,8 @@ std.sys.Fs.read_at
 std.sys.Fs.read_into
 std.sys.Fs.read_into_os
 std.sys.Fs.read_link
+std.sys.Fs.read_prealloc_fd
+std.sys.Fs.read_regular_bounded_nofollow
 std.sys.Fs.read_some
 std.sys.Fs.read_some_max
 std.sys.Fs.read_text
@@ -187,7 +191,6 @@ std.sys.inherited_env
 std.sys.io
 std.sys.io_of
 std.sys.peek_child_exit
-std.sys.run_bytes
 std.sys.spawn_stdin
 std.sys.spawn_stdin_raw
 std.sys.which
@@ -212,9 +215,9 @@ type ArgRole
 type Attempt
 type Attrs
 type BorrowedFd
-type BytesOutput
 type CNfds
 type CStr
+type Case
 type CmdId
 type ColorMode
 type Command
@@ -223,8 +226,8 @@ type DarwinSigaction
 type Decoded
 type DirEntry
 type DirListing
+type Duration
 type EnvCase
-type EnvPatch
 type Errno
 type Exit
 type Fd
@@ -247,7 +250,7 @@ type OpenHow
 type Option
 type OsPath
 type Output
-type Overflow
+type PathFlavor
 type PipeChild
 type PipePair
 type PollBatch

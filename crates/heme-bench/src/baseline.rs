@@ -95,19 +95,28 @@ Err(e) => Err(e),
 }
 }
 
-/// The saved row this run's row is compared against: same label first (a rerun may reorder
-/// commands), then the same position.
-pub(crate) fn find_baseline_row(rows: &[BaselineRow], name: &str, index: u64) -> Option<u64> {
-for i in 0..rows.len() as u64 {
-if rows[i as usize].name == *name {
-return Some(i);
+/// Matches each current arm to at most one baseline row: first in order by label so duplicate
+/// labels pair by occurrence instead of collapsing onto the first row, then by position for
+/// remaining unmatched arms whose baseline slot is still unused.
+pub(crate) fn match_baseline_rows(arms: &[ArmCapture], rows: &[BaselineRow]) -> Vec<Option<u64>> {
+let mut matched: Vec<Option<u64>> = vec![None; arms.len()];
+let mut used: Vec<bool> = vec![false; rows.len()];
+for i in 0..arms.len() as u64 {
+for j in 0..rows.len() as u64 {
+if !used[j as usize] && rows[j as usize].name == arms[i as usize].name {
+matched[i as usize] = Some(j);
+used[j as usize] = true;
+break;
 }
 }
-if index < rows.len() as u64 {
-Some(index)
-} else {
-None
 }
+for i in 0..arms.len() as u64 {
+if matches!(matched[i as usize], None) && i < rows.len() as u64 && !used[i as usize] {
+matched[i as usize] = Some(i);
+used[i as usize] = true;
+}
+}
+matched
 }
 
 /// Raw wall nanoseconds of the current row's samples.
@@ -120,16 +129,15 @@ out
 }
 
 pub(crate) fn unscored_comparison_row(index: u64, name: &str, status: ComparisonStatus, baseline_median_s: f64, current_median_s: f64, verdict: &str) -> ComparisonRow {
-ComparisonRow { index, name: rt::owned(&name), status, baseline_median_s, current_median_s, ratio: 1.0, ci_lo: 1.0, ci_hi: 1.0, p_value: 1.0, significant: false, delta_pct: 0.0, direction: ComparisonDirection::None, regression: false, verdict: rt::owned(&verdict) }
+ComparisonRow { index, name: rt::owned(&name), status, baseline_median_s, current_median_s, ratio: 1.0, ci_lo: 1.0, ci_hi: 1.0, p_value: None, significant: false, delta_pct: 0.0, direction: ComparisonDirection::None, regression: false, verdict: rt::owned(&verdict) }
 }
 
-/// One row's comparison against its baseline, or a named reason it could not be judged.
-pub(crate) fn compare_row(index: u64, name: &str, disqualified: bool, current_median_s: f64, cur_s: &[f64], rows: &[BaselineRow]) -> ComparisonRow {
-let cur_med: f64 = current_median_s;
-let base_idx: Option<u64> = find_baseline_row(rows, name, index);
+/// One row's comparison against its matched baseline row, or a named reason it was not judged.
+pub(crate) fn compare_row(index: u64, name: &str, disqualified: bool, current_median_s: f64, cur_s: &[f64], rows: &[BaselineRow], base_idx: Option<u64>) -> ComparisonRow {
+let cur_med = current_median_s;
 let base_row: &BaselineRow = match base_idx {
-None => return unscored_comparison_row(index, name, ComparisonStatus::MissingBaseline, 0.0, cur_med, "no baseline row with this name or position"),
-Some(i) => &rows[i as usize],
+Some(i) if i < rows.len() as u64 => &rows[i as usize],
+Some(_) | None => return unscored_comparison_row(index, name, ComparisonStatus::MissingBaseline, 0.0, cur_med, "no baseline row with this name or position"),
 };
 let base_med: f64 = base_row.stats.median_s;
 if disqualified || base_row.disqualified {
@@ -146,7 +154,8 @@ if !valid_baseline_sample_s(cur_med) || !valid_baseline_sample_s(base_med) {
 return unscored_comparison_row(index, name, ComparisonStatus::NoSamples, base_med, cur_med, "zero-duration run: no honest ratio");
 }
 let ratio: f64 = base_med / cur_med;
-let delta_pct: f64 = (cur_med / base_med - 1.0) * 100.0;
+// Display/report delta; `finalize_comparison` gates with exact shortest-decimal math.
+let delta_pct: f64 = (cur_med - base_med) / base_med * 100.0;
 let base_s = &base_row.samples_s[..];
 let mut samples_valid: bool = true;
 for &s in base_s.iter() {
@@ -155,36 +164,71 @@ samples_valid = false;
 break;
 }
 }
-let judged: bool = samples_valid && base_s.len() >= 2 && cur_s.len() >= 2;
-let (raw_lo, raw_hi) = if judged {
-median_ratio_ci95(cur_s, base_s)
+let base_ready = samples_valid && base_s.len() >= 2;
+let cur_ready = cur_s.len() >= 2;
+if !base_ready || !cur_ready {
+let status: ComparisonStatus = if !base_ready {
+ComparisonStatus::NoBaselineSamples
 } else {
-(ratio, ratio)
+ComparisonStatus::NoSamples
 };
+let verdict: &str = if !samples_valid {
+"invalid baseline samples: not judged"
+} else if !base_ready && !cur_ready {
+"fewer than 2 baseline and current samples: not judged"
+} else if !base_ready {
+"fewer than 2 baseline samples: not judged"
+} else {
+"fewer than 2 current samples: not judged"
+};
+return ComparisonRow { index, name: rt::owned(&name), status, baseline_median_s: base_med, current_median_s: cur_med, ratio, ci_lo: ratio, ci_hi: ratio, p_value: None, significant: false, delta_pct, direction: ComparisonDirection::None, regression: false, verdict: rt::owned(&verdict) };
+}
+let (raw_lo, raw_hi) = median_ratio_ci95(cur_s, base_s);
 // The interval always brackets the reported ratio, so no printed row can say
 // `1.2x [0.9..1.1]` when there were too few samples to resample.
-let lo: f64 = if raw_lo < ratio {
+let lo = if raw_lo < ratio {
 raw_lo
 } else {
 ratio
 };
-let hi: f64 = if raw_hi > ratio {
+let hi = if raw_hi > ratio {
 raw_hi
 } else {
 ratio
 };
-let w: WelchTest = if judged {
-welch_test(base_s, cur_s)
-} else {
-WelchTest { t_stat: 0.0, df: 0.0, p_value: 1.0, significant: false, n_a: base_s.len() as u64, n_b: cur_s.len() as u64 }
-};
-let direction: ComparisonDirection = compare_direction(w, delta_pct);
-let regression: bool = matches!(direction, ComparisonDirection::Slower);
-ComparisonRow { index, name: rt::owned(&name), status: if judged {
-ComparisonStatus::Compared
-} else {
-ComparisonStatus::NoBaselineSamples
-}, baseline_median_s: base_med, current_median_s: cur_med, ratio, ci_lo: lo, ci_hi: hi, p_value: w.p_value, significant: w.significant, delta_pct, direction, regression, verdict: verdict_phrase(ratio, delta_pct, w) }
+let w = welch_test(base_s, cur_s);
+let direction = compare_direction(w, delta_pct);
+let regression = matches!(direction, ComparisonDirection::Slower);
+ComparisonRow { index, name: rt::owned(&name), status: ComparisonStatus::Compared, baseline_median_s: base_med, current_median_s: cur_med, ratio, ci_lo: lo, ci_hi: hi, p_value: Some(w.p_value), significant: w.significant, delta_pct, direction, regression, verdict: verdict_phrase(ratio, delta_pct, w) }
+}
+
+pub(crate) fn shortest_rational(x: f64) -> Result<Rational, rt::OneOf2<DivByZero, Malformed>> {
+let mut s: Str = Str::new();
+rt::text::push_f64_shortest_compact(&mut s, x);
+Rational::parse(&s)
+}
+
+/// True when `row`'s median slowdown strictly exceeds `pct` percent. Compares
+/// `cur * 100 > base * (100 + pct)` exactly over each value's shortest round-trip decimal
+/// spelling via `pkg/rational`, avoiding `f64` rounding drift at exact boundaries.
+pub(crate) fn exceeds_regression_pct(row: &ComparisonRow, pct: f64) -> bool {
+let base: f64 = row.baseline_median_s;
+let cur: f64 = row.current_median_s;
+if !base.is_finite() || base <= 0.0 || !cur.is_finite() || !pct.is_finite() || pct < 0.0 {
+return row.delta_pct > pct;
+}
+if cur <= base {
+return false;
+}
+if pct == 0.0 {
+return true;
+}
+match 'try_9: {
+let b = match shortest_rational(base) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
+let c = match shortest_rational(cur) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
+let p = match shortest_rational(pct) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
+Ok(c.mul_i64(100).gt(b.mul(p.add_i64(100))))
+} { Ok(v) => v, Err(rt::OneOf2::B(Malformed { .. }) | rt::OneOf2::A(DivByZero {  })) => row.delta_pct > pct, }
 }
 
 /// Counts significant regressions and decides the `--fail-on-regression` gate. The threshold is
@@ -197,7 +241,7 @@ let row = &rows[i as usize];
 if row.regression {
 regressions += 1;
 match threshold {
-Some(pct) => if row.delta_pct > pct {
+Some(pct) => if exceeds_regression_pct(row, pct) {
 failed = true;
 },
 None => {},

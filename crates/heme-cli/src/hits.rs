@@ -479,10 +479,32 @@ pub(crate) fn early_exit_hit(s: &Spec, hits: &Vec<Hit>) -> bool {
     !active.is_empty()
 }
 
-/// Checks the `require` and `conflicts` relations of every argument that is set right now,
-/// naming both arguments as the user spelled them. A negated or reset argument is not set, so it
-/// neither fires its own relation nor answers another argument's requirement.
-pub(crate) fn relations(s: &Spec, hits: &Vec<Hit>, cmd: u64) -> Result<(), Usage> {
+/// Whether `a` has an active `env:` fallback in `env_vals`. Count flags never read `env_vals`,
+/// and boolean flags activate only on `"true"`, matching [[read_flag]] so invalid values reach
+/// `decode` as `InvalidValue` instead of firing or satisfying relations.
+pub(crate) fn env_fallback_active(a: &Arg, env_vals: &Vec<EnvVal>) -> bool {
+    if arg_is_count(a) {
+        return false;
+    }
+    let Some(ei) = env_fallback_index(a, env_vals) else {
+        return false;
+    };
+    if takes_value(a.kind) {
+        return true;
+    }
+    env_vals[ei as usize].value == "true"
+}
+
+/// Checks the `require` and `conflicts` relations of every argument that is set right now on
+/// `path`, including `env:` fallbacks, naming both arguments as the user spelled them. A negated
+/// flag is off and overrides `env:`; a reset value option falls back to `env:` like [[cli.texts]].
+pub(crate) fn relations(
+    s: &Spec,
+    hits: &Vec<Hit>,
+    env_vals: &Vec<EnvVal>,
+    path: &Vec<u64>,
+    cmd: u64,
+) -> Result<(), Usage> {
     let n: u64 = s.args.len() as u64;
     let has_rel: bool = 'find_8: {
         for i in 0..n {
@@ -498,20 +520,31 @@ pub(crate) fn relations(s: &Spec, hits: &Vec<Hit>, cmd: u64) -> Result<(), Usage
         return Ok(());
     }
     let mut is_active: Vec<bool> = vec![false; n as usize];
+    let mut has_hit: Vec<bool> = vec![false; n as usize];
     for h in hits.iter() {
         let ai: u64 = h.arg.id as u64;
         if ai >= n {
             continue;
         }
         if h.reset {
+            has_hit[ai as usize] = false;
             is_active[ai as usize] = false;
         } else if !takes_value(s.args[ai as usize].kind)
             && let Some(t) = &h.text
             && t == "false"
         {
+            has_hit[ai as usize] = true;
             is_active[ai as usize] = false;
         } else {
+            has_hit[ai as usize] = true;
             is_active[ai as usize] = true;
+        }
+    }
+    if !env_vals.is_empty() {
+        for i in 0..n {
+            if !has_hit[i as usize] && on_path(path, s.args[i as usize].cmd) {
+                is_active[i as usize] = env_fallback_active(&s.args[i as usize], env_vals);
+            }
         }
     }
     let mut rel_cmds: Set<u64> = rt::Set::new();

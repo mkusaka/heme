@@ -61,8 +61,8 @@ fn headers_show_local_times() {
     assert_eq!(
         run("UTC", "-c"),
         [
-            "*** a\tFri Jan  2 00:00:00 1970",
-            "--- b\tTue Nov 14 22:13:20 2023"
+            "*** a\t1970-01-02 00:00:00.000000005 +0000",
+            "--- b\t2023-11-14 22:13:20.000000000 +0000"
         ]
     );
 }
@@ -89,9 +89,15 @@ fn links_and_special_files_in_directories() {
     let o = hdiff(p, &["-r", "--no-dereference", "x", "y"])
         .output()
         .unwrap();
-    let out = text(&o).1;
-    assert!(out.contains("Symbolic links x/l and y/l differ\n"), "{out}");
-    assert!(!out.contains("x/m"));
+    let (code, out, err) = text(&o);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        out,
+        "File x/k is a regular file while file y/k is a fifo\n\
+         Symbolic links 'x/l' -> 'f' and 'y/l' -> 't' differ\n\
+         Only in y: t\n"
+    );
+    assert!(err.is_empty());
 }
 
 #[test]

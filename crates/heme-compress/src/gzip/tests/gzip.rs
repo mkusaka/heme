@@ -2129,7 +2129,7 @@ fn gzip_stored_block_after_compressed_block_at_emit_high_minus_3_stops_at_emit_h
             for k in 0..buf_bytes {
                 acc |= k << (k * 8);
             }
-            d.bits = Bits {
+            d.bits = crate::deflate::Bits {
                 at: buf_bytes,
                 buffer: acc,
                 count: buf_bytes * 8,
@@ -4019,6 +4019,108 @@ fn gzip_compress_with_scratch_into_makes_zero_heap_allocations_when_warmed() {
         assert_eq!(out.capacity() as u64, warm_cap);
         let reset_dec: Vec<u8> = decompress(&out, incomp.len() as u64)?;
         assert!(&reset_dec == &incomp);
+        Ok(())
+    });
+}
+
+#[test]
+fn gzip_streaming_fast_loop_carries_root_lookups_and_isolates_member_history() {
+    rt::testing::check(|| {
+        // Mix varied literal runs (1..4+), incompressible bytes, and repeated spans so dynamic
+        // blocks exercise next-entry carry across literal runs and matches.
+        let mut raw = Vec::<u8>::with_capacity(20_480);
+        let noise = make_incompressible_bytes(0x7391_cafe_babe_0001, 512);
+        let comp = make_compressible_bytes(4_096);
+        for i in 0u64..4 {
+            raw.extend_from_slice(&comp);
+            let off = (i * 17) & 255;
+            raw.extend_from_slice(&(&noise)[off as usize..(off + 1 + i) as usize]);
+            raw.extend_from_slice(b"alpha-beta-gamma-delta-epsilon-zeta-");
+            raw.extend_from_slice(&(&noise)[..64]);
+        }
+        let gz = compress_level(&raw, 6);
+        let mut one = Vec::<u8>::with_capacity(raw.len());
+        assert_eq!(
+            decompress_into(&gz, DEFAULT_MAX_OUT, &mut one)?,
+            raw.len() as u64
+        );
+        assert!(&one == &raw);
+        let chunks = [1u64, 7u64, 8u64, 9u64, 15u64, 64u64, 4_096u64, 65_536u64];
+        for &ch in chunks.iter() {
+            let Ok(got) = stream_decode_chunks(&gz, ch) else {
+                assert!(false);
+                return Ok(());
+            };
+            assert!(&got == &one);
+        }
+        // Multi-member stream: fixed member followed by dynamic member and fixed member, with
+        // step_out = 1 so member 2 enters step_compressed_fast with member 1 still pending in win.
+        let mut mm =
+            Vec::<u8>::with_capacity((HELLO_GZ.len() as u64 * 2 + gz.len() as u64) as usize);
+        mm.extend_from_slice(&HELLO_GZ);
+        mm.extend_from_slice(&gz);
+        mm.extend_from_slice(&HELLO_GZ);
+        let mut want_mm = Vec::<u8>::with_capacity(24 + raw.len());
+        want_mm.extend_from_slice(b"hello world\n");
+        want_mm.extend_from_slice(&raw);
+        want_mm.extend_from_slice(b"hello world\n");
+        let mut dec = Decoder::new();
+        let mut got_mm = Vec::<u8>::with_capacity(want_mm.len());
+        let (used, made) = dec.push_bounded(&mm, 1, &mut got_mm)?;
+        assert!(used == mm.len() as u64 && made == 1);
+        let _ = dec.finish(&mut got_mm)?;
+        assert!(dec.is_finished() && dec.members() == 3);
+        assert!(&got_mm == &want_mm);
+        // One-shot multi-member fixed-Huffman fast path with a non-empty output prefix (pos0 > 0).
+        let mut ff = Vec::<u8>::with_capacity((HELLO_GZ.len() as u64 * 3) as usize);
+        ff.extend_from_slice(&HELLO_GZ);
+        ff.extend_from_slice(&HELLO_GZ);
+        ff.extend_from_slice(&HELLO_GZ);
+        let mut pref = Vec::<u8>::with_capacity(48);
+        pref.extend_from_slice(b"pfx:");
+        assert_eq!(decompress_into(&ff, DEFAULT_MAX_OUT, &mut pref)?, 36);
+        assert!(&pref == b"pfx:hello world\nhello world\nhello world\n");
+        // Corrupt member 2 back-reference (len 3, dist 1) must not read member 1's pending window.
+        let bad_ref = [
+            0x1fu8, 0x8bu8, 0x08u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x03u8, 0x03u8,
+            0x02u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8,
+        ];
+        let mut cross = Vec::<u8>::with_capacity(HELLO_GZ.len() + bad_ref.len() + 8);
+        cross.extend_from_slice(&HELLO_GZ);
+        cross.extend_from_slice(&bad_ref);
+        cross.extend_from_slice(&[0u8; 8]);
+        assert_drains_then_err(
+            &cross,
+            b"hello world\n",
+            cross.len() as u64,
+            1,
+            gzip_err_code(Error::Corrupt),
+        );
+        assert!(
+            (match 'try_237: {
+                let _ = match decompress(&cross, DEFAULT_MAX_OUT) {
+                    Ok(v) => v,
+                    Err(e) => break 'try_237 Err(e),
+                };
+                Ok(false)
+            } {
+                Ok(v) => v,
+                Err(Error::Corrupt) => true,
+                Err(e) => return Err(e.into()),
+            })
+        );
+        // Corrupt CRC-32 trailer on the final member still drains valid bytes then reports mismatch.
+        let mut bad_crc = Vec::<u8>::with_capacity(mm.len());
+        bad_crc.extend_from_slice(&mm);
+        let crc_idx = bad_crc.len() as u64 - 8;
+        bad_crc[crc_idx as usize] = bad_crc[crc_idx as usize] ^ 0x80;
+        assert_drains_then_err(
+            &bad_crc,
+            &want_mm,
+            4_096,
+            4_096,
+            gzip_err_code(Error::ChecksumMismatch),
+        );
         Ok(())
     });
 }

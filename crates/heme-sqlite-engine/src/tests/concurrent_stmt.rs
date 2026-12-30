@@ -2236,6 +2236,7 @@ fn concurrent_overflowing_secondary_index_and_without_rowid_scans_avoid_buf_byte
         assert_eq!(s.indexes.len() as u64, 1);
         let root = s.indexes[0].root;
         let ix_spec = ScanSpec {
+            list_probe: RowidListProbe::Allow,
             table: Some(0),
             index: Some(IndexPlan {
                 root,
@@ -2261,6 +2262,7 @@ fn concurrent_overflowing_secondary_index_and_without_rowid_scans_avoid_buf_byte
         assert!(matches!(index_cursor_keys(&unk_s, &ix_spec), None));
         // Non-ordered and empty WITHOUT ROWID cluster keys.
         let wr_spec = ScanSpec {
+            list_probe: RowidListProbe::Allow,
             table: Some(0),
             index: None,
             root: s.tables[0].root,

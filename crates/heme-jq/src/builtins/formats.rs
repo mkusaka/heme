@@ -75,15 +75,18 @@ pub(crate) fn push_base64d(out: &mut Bytes, s: &str) -> Result<(), Fault> {
         Ok(v) => v,
         Err(Malformed { at }) => {
             let stop: u64 = rt::bytes::find_byte(s.as_bytes(), 0, s.len() as u64, 61);
+            let shown = preview_string(s);
             if at == stop {
                 return Err(runtime(&rt::text(&[
-                    &describe(&Value::Str(rt::owned(&s))),
-                    &" trailing base64 byte found",
+                    &"string (",
+                    &shown,
+                    &") trailing base64 byte found",
                 ])));
             }
             return Err(runtime(&rt::text(&[
-                &describe(&Value::Str(rt::owned(&s))),
-                &" is not valid base64 data",
+                &"string (",
+                &shown,
+                &") is not valid base64 data",
             ])));
         }
     };
@@ -143,17 +146,18 @@ pub(crate) fn push_row_cell(out: &mut Bytes, v: &Value, tsv: bool) -> Result<(),
     }
 }
 
-/// A CSV cell: always quoted, with `"` doubled.
+/// A CSV cell: always quoted, with `"` doubled and NUL escaped as `\0`.
 pub(crate) fn push_csv_cell(out: &mut Bytes, s: &str) {
     rt::push_byte(out, 34);
     let mut at: u64 = 0;
     let mut i: u64 = 0;
     while i < s.len() as u64 {
-        if s.as_bytes()[i as usize] == b'"' {
+        let c = s.as_bytes()[i as usize];
+        if c == b'"' || c == 0 {
             if i > at {
                 rt::push_bytes(out, (&s[at as usize..i as usize]).as_bytes());
             }
-            rt::push_bytes(out, "\"\"".as_bytes());
+            rt::push_bytes(out, (if c == b'"' { "\"\"" } else { "\\0" }).as_bytes());
             at = i + 1;
         }
         i = i + 1;
@@ -261,7 +265,8 @@ pub(crate) fn push_sh_one(out: &mut Bytes, v: &Value) -> Result<(), Fault> {
     }
 }
 
-/// `@html`: `&`, `<`, `>`, `'` and `"` become their entities; every other byte is copied.
+/// `@html`: `&`, `<`, `>`, `'` and `"` become their entities and NUL becomes `\0`;
+/// every other byte is copied.
 pub(crate) fn push_html(out: &mut Bytes, s: &str) {
     let mut at: u64 = 0;
     let mut i: u64 = 0;
@@ -277,6 +282,8 @@ pub(crate) fn push_html(out: &mut Bytes, s: &str) {
             "&apos;"
         } else if c == b'"' {
             "&quot;"
+        } else if c == 0 {
+            "\\0"
         } else {
             ""
         };

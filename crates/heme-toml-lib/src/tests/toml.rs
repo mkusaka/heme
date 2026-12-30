@@ -8,55 +8,15 @@ use crate::tests_rules::*;
 use crate::*;
 
 pub(crate) fn rejects(text: &str) -> bool {
-    match 'try_1: {
-        let _ = match parse(text) {
-            Ok(v) => v,
-            Err(e) => break 'try_1 Err(e),
-        };
-        Ok(false)
-    } {
-        Ok(v) => v,
-        Err(Error { .. }) => true,
-    }
+    matches!(parse(text), Err(_))
 }
 
 pub(crate) fn error_of(text: &str) -> Option<Error> {
-    match 'try_2: {
-        let _ = match parse(text) {
-            Ok(v) => v,
-            Err(e) => break 'try_2 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(e) => Some(e),
-    }
+    parse(text).err()
 }
 
 pub(crate) fn rejects_bytes(bytes: &Vec<u8>) -> bool {
-    match 'try_3: {
-        let _ = match parse_bytes(bytes) {
-            Ok(v) => v,
-            Err(e) => break 'try_3 Err(e),
-        };
-        Ok(false)
-    } {
-        Ok(v) => v,
-        Err(Error { .. }) => true,
-    }
-}
-
-pub(crate) fn rejects_with(src: &str, spec: Spec) -> bool {
-    match 'try_4: {
-        let _ = match parse_with(src, spec) {
-            Ok(v) => v,
-            Err(e) => break 'try_4 Err(e),
-        };
-        Ok(false)
-    } {
-        Ok(v) => v,
-        Err(Error { .. }) => true,
-    }
+    matches!(parse_bytes(bytes), Err(_))
 }
 
 pub(crate) fn all_rejected(cases: &Vec<Str>) -> bool {
@@ -70,7 +30,7 @@ pub(crate) fn all_rejected(cases: &Vec<Str>) -> bool {
 
 pub(crate) fn all_rejected_v10(cases: &Vec<Str>) -> bool {
     for c in cases.iter() {
-        if !rejects_with(c, Spec::V1_0) {
+        if matches!(parse_with(c, Spec::V1_0), Ok(_)) {
             return false;
         }
     }
@@ -87,127 +47,54 @@ pub(crate) fn all_accepted(cases: &Vec<Str>) -> bool {
 }
 
 pub(crate) fn str_is(v: &Value, key: &str, want: &str) -> bool {
-    match v.get_str(key) {
-        Some(got) => got == *want,
-        None => false,
-    }
+    matches!(v.get_str(key), Some(g) if g == *want)
 }
 
 pub(crate) fn int_is(v: &Value, key: &str, want: i64) -> bool {
-    match v.get_int(key) {
-        Some(got) => got == want,
-        None => false,
-    }
+    v.get_int(key) == Some(want)
 }
 
 pub(crate) fn bool_is(v: &Value, key: &str, want: bool) -> bool {
-    match v.get_bool(key) {
-        Some(got) => got == want,
-        None => false,
-    }
-}
-
-pub(crate) fn date_is(v: &Value, key: &str, want: &str, want_kind: DateKind) -> bool {
-    match v.get(key) {
-        Some(mut got) => match &mut got {
-            Value::DateTime { raw, kind } => {
-                let raw = rt::deep::take(raw);
-                let kind = *kind;
-                raw == *want && same_kind(kind, want_kind)
-            }
-            _ => false,
-        },
-        None => false,
-    }
-}
-
-pub(crate) fn same_kind(a: DateKind, b: DateKind) -> bool {
-    match a {
-        DateKind::OffsetDateTime => matches!(b, DateKind::OffsetDateTime),
-        DateKind::LocalDateTime => matches!(b, DateKind::LocalDateTime),
-        DateKind::LocalDate => matches!(b, DateKind::LocalDate),
-        DateKind::LocalTime => matches!(b, DateKind::LocalTime),
-    }
-}
-
-pub(crate) fn float_of(v: &Value, key: &str) -> f64 {
-    match v.get(key) {
-        Some(got) => match got {
-            Value::Float(x) => x,
-            _ => 0.0,
-        },
-        None => 0.0,
-    }
+    v.get_bool(key) == Some(want)
 }
 
 pub(crate) fn len_is(v: &Value, key: &str, want: u64) -> bool {
-    match v.get(key) {
-        Some(mut got) => match &mut got {
-            Value::Array(items) => {
-                let items = rt::deep::take(items);
-                items.len() as u64 == want
-            }
-            Value::Table(entries) => {
-                let entries = rt::deep::take(entries);
-                entries.len() as u64 == want
-            }
-            _ => false,
-        },
-        None => false,
-    }
-}
-
-pub(crate) fn is_valid_json(text: &str) -> bool {
-    match 'try_8: {
-        let _ = match rt::json::decode::<rt::json::Value>(text) {
-            Ok(v) => v,
-            Err(e) => break 'try_8 Err(e),
-        };
-        Ok(true)
-    } {
-        Ok(v) => v,
-        Err(Bad { .. }) => false,
+    match &mut v.get(key) {
+        Some(Value::Array(items)) => {
+            let items = rt::deep::take(items);
+            items.len() as u64 == want
+        }
+        Some(Value::Table(entries)) => {
+            let entries = rt::deep::take(entries);
+            entries.len() as u64 == want
+        }
+        _ => false,
     }
 }
 
 #[test]
 fn error_spans_report_exact_line_col_and_raw_byte_offset_across_crlf_inputs() {
     rt::testing::check(|| {
-        match error_of("a = 1\r\nb = [") {
-            Some(e) => {
-                assert_eq!(e.line, 2);
-                assert_eq!(e.col, 6);
-                assert_eq!(e.offset, 12);
-            }
-            None => {
-                assert!(false);
-            }
-        }
-        match error_of("a = 1\r\n[bad") {
-            Some(e) => {
-                assert_eq!(e.line, 2);
-                assert_eq!(e.col, 5);
-                assert_eq!(e.offset, 11);
-            }
-            None => {
-                assert!(false);
-            }
-        }
-        match error_of("a = True") {
-            Some(e) => {
-                assert_eq!(e.line, 1);
-                assert_eq!(e.col, 5);
-                assert_eq!(e.offset, 4);
-                assert_eq!(&*e.msg, "expected a value");
-                Ok(())
-            }
-            None => {
-                {
-                    assert!(false);
-                };
-                Ok(())
-            }
-        }
+        let Some(e1) = error_of("a = 1\r\nb = [") else {
+            panic!("pattern assertion failed")
+        };
+        assert_eq!(e1.line, 2);
+        assert_eq!(e1.col, 6);
+        assert_eq!(e1.offset, 12);
+        let Some(e2) = error_of("a = 1\r\n[bad") else {
+            panic!("pattern assertion failed")
+        };
+        assert_eq!(e2.line, 2);
+        assert_eq!(e2.col, 5);
+        assert_eq!(e2.offset, 11);
+        let Some(e3) = error_of("a = True") else {
+            panic!("pattern assertion failed")
+        };
+        assert_eq!(e3.line, 1);
+        assert_eq!(e3.col, 5);
+        assert_eq!(e3.offset, 4);
+        assert_eq!(&*e3.msg, "expected a value");
+        Ok(())
     });
 }
 
@@ -220,26 +107,14 @@ fn every_scalar_and_typed_value_accessor_behaves_strictly() {
         assert!(str_is(&v, "s", "hi"));
         assert!(int_is(&v, "i", 42));
         assert!(bool_is(&v, "b", true));
-        assert!(float_of(&v, "f") == 3.5);
-        assert!(date_is(&v, "d", "2024-02-29", DateKind::LocalDate));
+        assert!(matches!(v.get_float("f"), Some(f) if f == 3.5));
+        assert!(
+            matches!(v.get_datetime("d"), Some((raw, DateKind::LocalDate)) if raw == "2024-02-29")
+        );
         assert!(int_is(&v, "c.d", 9));
         assert!(len_is(&v, "d", 0) == false);
-        match v.get_table("tbl") {
-            Some(t) => {
-                assert!(str_is(&t, "k", "v"));
-            }
-            None => {
-                assert!(false);
-            }
-        }
-        match v.get_array("arr") {
-            Some(items) => {
-                assert_eq!(items.len() as u64, 2);
-            }
-            None => {
-                assert!(false);
-            }
-        }
+        assert!(matches!(v.get_table("tbl"), Some(t) if str_is(&t, "k", "v")));
+        assert!(matches!(v.get_array("arr"), Some(items) if items.len() == 2));
         // Mismatched types and missing keys return None without deep-copying unrelated subtrees.
         assert!(matches!(v.get("missing"), None));
         assert!(matches!(v.get_str("tbl"), None));
@@ -500,27 +375,11 @@ fn bare_empty_quoted_unicode_quoted_and_dotted_keys_follow_toml_1_0() {
         assert!(int_is(&v, "café", 9));
         assert!(int_is(&v, "日本語", 10));
         assert!(int_is(&v, "ʎǝʞ", 11));
-        match v.get("x") {
-            Some(x) => match x.get("y") {
-                Some(y) => {
-                    assert!(int_is(&y, "z", 3));
-                }
-                None => {
-                    assert!(false);
-                }
-            },
-            None => {
-                assert!(false);
-            }
-        }
-        match v.get("1") {
-            Some(one) => {
-                assert!(int_is(&one, "2", 8));
-            }
-            None => {
-                assert!(false);
-            }
-        }
+        let Some(x) = v.get("x") else {
+            panic!("pattern assertion failed")
+        };
+        assert!(matches!(x.get("y"), Some(y) if int_is(&y, "z", 3)));
+        assert!(matches!(v.get("1"), Some(one) if int_is(&one, "2", 8)));
         assert_eq!(&*encode_json(&parse("'' = 1")?, false), "{\"\":1}");
         assert_eq!(
             &*encode_json(&parse("\"\".\"\" = 1")?, false),
@@ -621,41 +480,13 @@ fn nested_dotted_keys_in_inline_tables_and_headers_cannot_bypass_the_64_level_ca
 fn a_key_holding_a_nul_escape_is_distinct_from_a_nested_key() {
     rt::testing::check(|| {
         let v: Value = parse("[a.b]\nx = 1\n[\"a\\u0000b\"]\ny = 2\n")?;
-        match &v {
-            Value::Table(entries) => {
-                assert_eq!(entries.len() as u64, 2);
-            }
-            _ => {
-                assert!(false);
-            }
-        }
-        match v.get("a") {
-            Some(a) => match a.get("b") {
-                Some(b) => {
-                    assert!(int_is(&b, "x", 1));
-                }
-                None => {
-                    assert!(false);
-                }
-            },
-            None => {
-                assert!(false);
-            }
-        }
-        match v.get("a\u{0}b") {
-            Some(n) => {
-                {
-                    assert!(int_is(&n, "y", 2));
-                };
-                Ok(())
-            }
-            None => {
-                {
-                    assert!(false);
-                };
-                Ok(())
-            }
-        }
+        assert!(matches!(&v, Value::Table(entries) if entries.len() == 2));
+        let Some(a) = v.get("a") else {
+            panic!("pattern assertion failed")
+        };
+        assert!(matches!(a.get("b"), Some(b) if int_is(&b, "x", 1)));
+        assert!(matches!(v.get("a\u{0}b"), Some(n) if int_is(&n, "y", 2)));
+        Ok(())
     });
 }
 
@@ -676,17 +507,10 @@ fn parse_bytes_rejects_malformed_utf_8_overlongs_surrogates_10ffff_truncated_wit
         assert!(rejects_bytes(&vec![0xf0, 0x9f, 0x98]));
         // Invalid byte inside a comment reports exact byte offset 2.
         let bad_cmt: Vec<u8> = vec![35, 32, 0xff, 10];
-        let got_off: u64 = match 'try_12: {
-            let _ = match parse_bytes(&bad_cmt) {
-                Ok(v) => v,
-                Err(e) => break 'try_12 Err(e),
-            };
-            Ok(99)
-        } {
-            Ok(v) => v,
-            Err(Error { offset, .. }) => offset,
+        let Err(bad_err) = parse_bytes(&bad_cmt) else {
+            panic!("pattern assertion failed")
         };
-        assert_eq!(got_off, 2);
+        assert_eq!(bad_err.offset, 2);
         // Valid multi-byte UTF-8 (2-, 3-, and 4-byte sequences).
         let good: Vec<u8> = "a = \"é日😀\"\n".as_bytes().to_vec();
         let parsed: Value = parse_bytes(&good)?;
@@ -705,7 +529,10 @@ fn encode_json_into_appends_to_an_existing_bytes_buffer_and_preserves_document_o
         encode_json_into(&v, false, &mut buf);
         let out: Str = bytes_to_str(&buf).unwrap_or_default();
         assert_eq!(&*out, "prefix:{\"z\":1,\"a\":\"\u{7f}\",\"m\":3}");
-        assert!(is_valid_json(&out[7..out.len()]));
+        assert!(matches!(
+            rt::json::decode::<rt::json::Value>(&out[7..out.len()]),
+            Ok(_)
+        ));
         Ok(())
     });
 }
@@ -745,10 +572,10 @@ fn control_bytes_in_strings_and_comments_are_refused_at_every_offset_and_boundar
 }
 
 pub(crate) fn check_rejects(s: &str) -> bool {
-    match 'try_17: {
+    match 'try_11: {
         match check(s) {
             Ok(v) => v,
-            Err(e) => break 'try_17 Err(e),
+            Err(e) => break 'try_11 Err(e),
         };
         Ok(false)
     } {
@@ -787,10 +614,10 @@ fn utf_8_simd_scan_stop_streams_non_ascii_0x80_including_c1_controls_and_rejects
         }
         // UTF-8 BOM at document start is rejected by TOML 1.0.
         let bom: Vec<u8> = vec![0xef, 0xbb, 0xbf, b'a', b' ', b'=', b' ', b'1', b'\n'];
-        let bom_bad: bool = match 'try_21: {
+        let bom_bad: bool = match 'try_15: {
             let _ = match parse_bytes(&bom) {
                 Ok(v) => v,
-                Err(e) => break 'try_21 Err(e),
+                Err(e) => break 'try_15 Err(e),
             };
             Ok(false)
         } {
@@ -1069,76 +896,20 @@ pub(crate) fn assert_valid_inline_parity(src: &str, spec: Spec) -> Result<(), Er
 }
 
 pub(crate) fn assert_err_inline_parity(src: &str, spec: Spec, want_msg: &str) {
-    let ep: Error = match 'try_31: {
-        let _ = match parse_bytes_with(src.as_bytes(), spec) {
-            Ok(v) => v,
-            Err(e) => break 'try_31 Err(e),
-        };
-        Ok(Error {
-            line: 0,
-            col: 0,
-            offset: 0,
-            msg: Str::new(),
-        })
-    } {
-        Ok(v) => v,
-        Err(e) => e.clone(),
+    let Err(ep) = parse_bytes_with(src.as_bytes(), spec) else {
+        panic!("pattern assertion failed")
     };
     assert_eq!(&*ep.msg, AsRef::<str>::as_ref(&want_msg));
-    let ec: Error = match 'try_32: {
-        match check_bytes_with(src.as_bytes(), spec) {
-            Ok(v) => v,
-            Err(e) => break 'try_32 Err(e),
-        };
-        Ok(Error {
-            line: 0,
-            col: 0,
-            offset: 0,
-            msg: Str::new(),
-        })
-    } {
-        Ok(v) => v,
-        Err(e) => e.clone(),
-    };
-    assert!(ec == ep);
+    assert!(matches!(check_bytes_with(src.as_bytes(), spec), Err(ec) if ec == ep));
     let mut jout = Bytes::new();
     rt::push_bytes(&mut jout, "PRE:".as_bytes());
-    let ej: Error = match 'try_33: {
-        match json_into_with(src.as_bytes(), &mut jout, spec) {
-            Ok(v) => v,
-            Err(e) => break 'try_33 Err(e),
-        };
-        Ok(Error {
-            line: 0,
-            col: 0,
-            offset: 0,
-            msg: Str::new(),
-        })
-    } {
-        Ok(v) => v,
-        Err(e) => e.clone(),
-    };
-    assert!(ej == ep);
+    assert!(matches!(json_into_with(src.as_bytes(), &mut jout, spec), Err(ej) if ej == ep));
     assert!(&jout == b"PRE:");
     let a_segs: Vec<PathSeg> = vec![PathSeg::Key(Str::lit("a"))];
     let mut sout = Bytes::new();
     rt::push_bytes(&mut sout, "SEL:".as_bytes());
-    let es: Error = match 'try_34: {
-        let _ = match select_json_into_with(src.as_bytes(), &a_segs, &mut sout, spec) {
-            Ok(v) => v,
-            Err(e) => break 'try_34 Err(e),
-        };
-        Ok(Error {
-            line: 0,
-            col: 0,
-            offset: 0,
-            msg: Str::new(),
-        })
-    } {
-        Ok(v) => v,
-        Err(e) => e,
-    };
-    assert!(es == ep);
+    let sel = select_json_into_with(src.as_bytes(), &a_segs, &mut sout, spec);
+    assert!(matches!(&sel, Err(es) if *es == ep));
     assert!(&sout == b"SEL:");
 }
 
@@ -1452,107 +1223,30 @@ fn recycling_arrays_of_tables_and_repeated_decoded_headers_stay_bounded() {
     });
 }
 
-pub(crate) fn assert_err_eq(got: &Option<Error>, want: &Error) {
-    let Some(err) = got else {
-        assert!(false);
-        return;
-    };
-    assert!(err == want);
-}
-
 pub(crate) fn assert_reject_parity(
     doc: &str,
     paths: &[Str],
     parts: &[Str],
 ) -> Result<(), rt::OneOf2<Error, Malformed>> {
     let Some(e_parse) = error_of(doc) else {
-        assert!(false);
-        return Ok(());
+        panic!("pattern assertion failed")
     };
-    let e_parse_bytes: Option<Error> = match 'try_44: {
-        let _ = match parse_bytes(doc.as_bytes()) {
-            Ok(v) => v,
-            Err(e) => break 'try_44 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(e) => Some(e.clone()),
-    };
-    assert_err_eq(&e_parse_bytes, &e_parse);
-    let e_check: Option<Error> = match 'try_45: {
-        match check(doc) {
-            Ok(v) => v,
-            Err(e) => break 'try_45 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(e) => Some(e.clone()),
-    };
-    assert_err_eq(&e_check, &e_parse);
-    let e_check_bytes: Option<Error> = match 'try_46: {
-        match check_bytes(doc.as_bytes()) {
-            Ok(v) => v,
-            Err(e) => break 'try_46 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(e) => Some(e.clone()),
-    };
-    assert_err_eq(&e_check_bytes, &e_parse);
+    assert!(matches!(parse_bytes(doc.as_bytes()), Err(e) if e == e_parse));
+    assert!(matches!(check(doc), Err(e) if e == e_parse));
+    assert!(matches!(check_bytes(doc.as_bytes()), Err(e) if e == e_parse));
     let mut buf = Bytes::new();
     rt::push_bytes(&mut buf, "PRE".as_bytes());
-    let e_json: Option<Error> = match 'try_47: {
-        match json_into(doc.as_bytes(), &mut buf) {
-            Ok(v) => v,
-            Err(e) => break 'try_47 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(e) => Some(e.clone()),
-    };
-    assert_err_eq(&e_json, &e_parse);
+    assert!(matches!(json_into(doc.as_bytes(), &mut buf), Err(e) if e == e_parse));
     assert_eq!(&*bytes_to_str(&buf).map_err(rt::OneOf2::B)?, "PRE");
-    let e_parts: Option<Error> = match 'try_48: {
-        let _ = match select_bytes(doc.as_bytes(), parts) {
-            Ok(v) => v,
-            Err(e) => break 'try_48 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(e) => Some(e.clone()),
-    };
-    assert_err_eq(&e_parts, &e_parse);
+    assert!(matches!(select_bytes(doc.as_bytes(), parts), Err(e) if e == e_parse));
     for path in paths.iter() {
         let segs = parse_segments(path).map_err(rt::OneOf2::A)?;
-        let e_sel: Option<Error> = match 'try_50: {
-            let _ = match select_segments_bytes(doc.as_bytes(), &segs) {
-                Ok(v) => v,
-                Err(e) => break 'try_50 Err(e),
-            };
-            Ok(None)
-        } {
-            Ok(v) => v,
-            Err(e) => Some(e.clone()),
-        };
-        assert_err_eq(&e_sel, &e_parse);
+        assert!(matches!(select_segments_bytes(doc.as_bytes(), &segs), Err(e) if e == e_parse));
         buf.clear();
         rt::push_bytes(&mut buf, "PRE".as_bytes());
-        let e_sel_json: Option<Error> = match 'try_51: {
-            let _ = match select_json_into(doc.as_bytes(), &segs, &mut buf) {
-                Ok(v) => v,
-                Err(e) => break 'try_51 Err(e),
-            };
-            Ok(None)
-        } {
-            Ok(v) => v,
-            Err(e) => Some(e),
-        };
-        assert_err_eq(&e_sel_json, &e_parse);
+        assert!(
+            matches!(select_json_into(doc.as_bytes(), &segs, &mut buf), Err(e) if e == e_parse)
+        );
         assert_eq!(&*bytes_to_str(&buf).map_err(rt::OneOf2::B)?, "PRE");
     }
     Ok(())
@@ -2498,6 +2192,40 @@ fn json_doc_fallback_pooled_slices_stay_within_pool_bounds_for_every_live_node()
         let mut jb = Bytes::new();
         json_into(src.as_bytes(), &mut jb)?;
         assert!(&jb == encode_json(&parse(&src)?, false).as_bytes());
+        Ok(())
+    });
+}
+
+#[test]
+fn hash_bytes_fast_long_loop_does_not_absorb_on_wyp1_wyp1_or_wyp1_1() {
+    rt::testing::check(|| {
+        let wyp1: u64 = 0xe703_7ed1_a0b4_28db;
+        let not_wyp1: u64 = wyp1 ^ u64::MAX;
+        let tail: u64 = 0x1122_3344_5566_7788;
+        let probe: u64 = 0x0123_4567_89ab_cdef;
+        let mut seen: Set<u64> = rt::Set::with_capacity(64);
+        let mut buf: [u8; 24] = [0u8; 24];
+        store_u64_le(&mut buf, 16, tail);
+        for &p in [wyp1, not_wyp1, wyp1 ^ 1].iter() {
+            seen.clear();
+            store_u64_le(&mut buf, 8, p);
+            for i in 0..64u64 {
+                store_u64_le(&mut buf, 0, i);
+                assert!(seen.insert(hash_bytes_fast(&buf)));
+            }
+            seen.clear();
+            store_u64_le(&mut buf, 0, p);
+            for i in 0..64u64 {
+                store_u64_le(&mut buf, 8, i);
+                assert!(seen.insert(hash_bytes_fast(&buf)));
+            }
+            store_u64_le(&mut buf, 0, p);
+            store_u64_le(&mut buf, 8, probe);
+            let h_left = hash_bytes_fast(&buf);
+            store_u64_le(&mut buf, 0, probe);
+            store_u64_le(&mut buf, 8, p);
+            assert!(h_left != hash_bytes_fast(&buf));
+        }
         Ok(())
     });
 }

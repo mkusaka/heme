@@ -125,6 +125,7 @@ pub struct DmlAttempt {
 /// Connection-level SQL state visible to scalar expressions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SqlState {
+    pub(crate) rng: u64,
     pub changes: i64,
     pub total_changes: i64,
     pub last_insert_rowid: i64,

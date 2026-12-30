@@ -1601,7 +1601,7 @@ impl Command for ColorCli {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:998 as
+// Defined in std/cli/derive_tests.blood:1042 as
 //     @derive(cli.Command)
 //     priv struct EmptyDefaultAttr {
 //         @cli.Command(short: "o", default: "", help: "Output file")
@@ -1665,7 +1665,7 @@ impl Command for EmptyDefaultAttr {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:1004 as
+// Defined in std/cli/derive_tests.blood:1048 as
 //     @derive(cli.Command)
 //     priv struct EmptyDefaultInit {
 //         @cli.Command(short: "o", help: "Output file")
@@ -1729,7 +1729,7 @@ impl Command for EmptyDefaultInit {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:1010 as
+// Defined in std/cli/derive_tests.blood:1054 as
 //     @derive(cli.Command)
 //     priv struct RequiredOut {
 //         @cli.Command(short: "o", help: "Output file")
@@ -1793,7 +1793,7 @@ impl Command for RequiredOut {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:1278 as
+// Defined in std/cli/derive_tests.blood:1322 as
 //     @derive(cli.Command)
 //     pub struct GroupRelCli {
 //         @cli.Command(short: "t", help: "Auth token")
@@ -2176,7 +2176,7 @@ impl Command for GroupRelCli {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:1422 as
+// Defined in std/cli/derive_tests.blood:1466 as
 //     @derive(cli.Command)
 //     pub fn exclusive_group_fn_cmd(@cli.Command(exclusive: true) mode: Option<CaseMode>) -> u8 {
 //         match mode {
@@ -2361,7 +2361,7 @@ pub fn Command_for_exclusive_group_fn_cmd() -> u8 {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:1529 as
+// Defined in std/cli/derive_tests.blood:1573 as
 //     @derive(cli.Command)
 //     pub fn failing_entry_cmd(flag: bool) -> u8 fails { EntryFault } {
 //         if flag { fail EntryFault { code: 7u8 } }
@@ -2464,7 +2464,7 @@ pub fn Command_for_failing_entry_cmd() -> Result<u8, EntryFault> {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:1536 as
+// Defined in std/cli/derive_tests.blood:1580 as
 //     @derive(cli.Command)
 //     pub fn failing_both_cmd(flag: bool) -> u8 fails { cli.Usage, EntryFault } {
 //         if flag { fail cli.refuse("bad") }
@@ -2565,7 +2565,7 @@ pub fn Command_for_failing_both_cmd() -> Result<u8, EntryFault> {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:1598 as
+// Defined in std/cli/derive_tests.blood:1642 as
 //     @derive(std.Eq, std.Show, cli.Command)
 //     pub enum VisMode {
 //         @cli.Command(flag: true, help: "Public arm")
@@ -2592,7 +2592,7 @@ impl Command for VisMode {
     fn spec(v0: &mut Spec, v1: CmdId) {}
 }
 
-// Defined in std/cli/derive_tests.blood:1608 as
+// Defined in std/cli/derive_tests.blood:1652 as
 //     @derive(cli.Command)
 //     pub struct VisCli {
 //         mode: VisMode = .Public,
@@ -2775,7 +2775,7 @@ impl Command for VisCli {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:1805 as
+// Defined in std/cli/derive_tests.blood:1849 as
 //     @derive(cli.Command, Copy)
 //     pub struct NegExpandCli {
 //         @cli.Command(short: "c", negate: "-N, --plain", help: "Color output")
@@ -2924,7 +2924,7 @@ impl Command for NegExpandCli {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:1866 as
+// Defined in std/cli/derive_tests.blood:1910 as
 //     @derive(std.Eq, std.Show, cli.Value, Copy)
 //     pub enum RealFormat {
 //         Text,
@@ -2976,7 +2976,7 @@ impl RealFormat {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:1875 as
+// Defined in std/cli/derive_tests.blood:1919 as
 //     @derive(std.Eq, cli.Value, Copy)
 //     priv enum PrivMode {
 //         Fast,
@@ -3022,7 +3022,7 @@ impl PrivMode {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:2091 as
+// Defined in std/cli/derive_tests.blood:2135 as
 //     @derive(cli.Command)
 //     priv struct DeferredTestVal {
 //         x: u64 = 1u64,
@@ -3086,7 +3086,7 @@ impl Command for DeferredTestVal {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:2096 as
+// Defined in std/cli/derive_tests.blood:2140 as
 //     @derive(cli.Command)
 //     priv enum GenericDeferredCmd<T> {
 //         Run {
@@ -3223,7 +3223,7 @@ impl<T0: Command> Command for GenericDeferredCmd<T0> {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:2118 as
+// Defined in std/cli/derive_tests.blood:2162 as
 //     @derive(cli.Command)
 //     priv struct TupleAdd {
 //         @cli.Command(positional: true, help: "File to add")
@@ -3564,7 +3564,7 @@ impl Command for TupleAdd {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:2129 as
+// Defined in std/cli/derive_tests.blood:2173 as
 //     @derive(cli.Command)
 //     priv struct TupleOwner {
 //         @cli.Command(help: "Who adds it")
@@ -3628,7 +3628,7 @@ impl Command for TupleOwner {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:2135 as
+// Defined in std/cli/derive_tests.blood:2179 as
 //     @derive(cli.Command)
 //     priv enum TupleRemote {
 //         Prune(TupleOwner),
@@ -3665,7 +3665,7 @@ impl Command for TupleRemote {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:2141 as
+// Defined in std/cli/derive_tests.blood:2185 as
 //     @derive(cli.Command)
 //     priv enum TupleVerb {
 //         /// Add one file.
@@ -3738,7 +3738,7 @@ impl Command for TupleVerb {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:2153 as
+// Defined in std/cli/derive_tests.blood:2197 as
 //     @derive(cli.Command, Copy)
 //     priv enum TupleGeneric<T> { Show(T) }
 impl<T0: Command> Command for TupleGeneric<T0> {
@@ -3764,7 +3764,7 @@ impl<T0: Command> Command for TupleGeneric<T0> {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:2156 as
+// Defined in std/cli/derive_tests.blood:2200 as
 //     @derive(cli.Command)
 //     priv enum TupleLevel {
 //         @cli.Command(flag: true, help: "Skip the slow checks")
@@ -3791,7 +3791,7 @@ impl Command for TupleLevel {
     fn spec(v0: &mut Spec, v1: CmdId) {}
 }
 
-// Defined in std/cli/derive_tests.blood:2166 as
+// Defined in std/cli/derive_tests.blood:2210 as
 //     @derive(cli.Command)
 //     priv struct TupleRun { priv level: Option<TupleLevel> }
 impl Command for TupleRun {
@@ -3954,7 +3954,7 @@ impl Command for TupleRun {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:2169 as
+// Defined in std/cli/derive_tests.blood:2213 as
 //     @derive(cli.Command)
 //     priv struct TupleRunDefault { priv level: TupleLevel = .Level(1) }
 impl Command for TupleRunDefault {
@@ -4128,7 +4128,7 @@ impl Command for TupleRunDefault {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:2363 as
+// Defined in std/cli/derive_tests.blood:2407 as
 //     @derive(cli.Command, Copy)
 //     priv enum HiddenChild {
 //         /// List entries.
@@ -4166,7 +4166,7 @@ impl Command for HiddenChild {
     }
 }
 
-// Defined in std/cli/derive_tests.blood:2372 as
+// Defined in std/cli/derive_tests.blood:2416 as
 //     @derive(cli.Command)
 //     priv enum HiddenVerb {
 //         /// Run normally.

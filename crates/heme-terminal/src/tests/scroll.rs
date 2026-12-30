@@ -313,7 +313,7 @@ let cell: i64 = if len <= 4 {
 0
 };
 let b: u64 = if blank {
-(pen_b & 0xffff_ffff) | (nb[i as usize] & 0xffff_ffff_0000_0000)
+(pen_b & 0xffff_ffff) | (nb[i as usize] & BACKGROUND_MASK)
 } else {
 nb[i as usize]
 };

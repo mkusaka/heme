@@ -268,7 +268,7 @@ unescape_16_block(src, qch, out, 0, 0)
 }
 
 #[cold]
-pub(crate) fn grow_scratch(scratch: &mut Bytes, need: u64) {
+pub(crate) fn grow_scratch(scratch: &mut Vec<u8>, need: u64) {
 let cur = scratch.len() as u64;
 let mut next = if cur < SCRATCH_INIT {
 SCRATCH_INIT
@@ -278,7 +278,7 @@ cur * 2
 if next < need {
 next = need;
 }
-scratch.resize(next as usize, 0);
+rt::vec_::resize_u8(scratch, next, 0);
 }
 
 #[inline]
@@ -309,7 +309,7 @@ sink.on_field(&data[s as usize..e as usize], o, FieldSpan { start, end, quoting 
 
 /// Out-of-line slow path for cold/overflow escaped fields (`> 256 B` straddling or cold row).
 #[cold]
-pub(crate) fn unescape_to_overflow(raw: &[u8], qch: u8, overflow: &mut Bytes) -> u64 {
+pub(crate) fn unescape_to_overflow(raw: &[u8], qch: u8, overflow: &mut Vec<u8>) -> u64 {
 let need = (raw.len() as u64).wrapping_add(64);
 if (overflow.len() as u64) < need {
 grow_scratch(overflow, need);
@@ -318,7 +318,7 @@ let dst = &mut overflow[..];
 unescape_to_slice(raw, qch, dst)
 }
 
-pub(crate) fn emit_escaped_fast<S: FieldSink>(sink: &mut S, data: &[u8], o: Options, start: u64, end: u64, scratch: &mut [u8], overflow: &mut Bytes) {
+pub(crate) fn emit_escaped_fast<S: FieldSink>(sink: &mut S, data: &[u8], o: Options, start: u64, end: u64, scratch: &mut [u8], overflow: &mut Vec<u8>) {
 let raw = if start <= end && end <= data.len() as u64 {
 &data[start as usize..end as usize]
 } else {
@@ -559,7 +559,7 @@ sink.on_field(&sc[..n as usize], o, FieldSpan { start: cstart, end: close, quoti
 }
 
 #[inline]
-pub(crate) fn emit_escaped_straddle<S: FieldSink>(sink: &mut S, data: &[u8], o: Options, start: u64, end: u64, sc: &mut [u8], overflow: &mut Bytes) {
+pub(crate) fn emit_escaped_straddle<S: FieldSink>(sink: &mut S, data: &[u8], o: Options, start: u64, end: u64, sc: &mut [u8], overflow: &mut Vec<u8>) {
 if end > start && end.wrapping_sub(start) > 256 {
 emit_escaped_fast(sink, data, o, start, end, sc, overflow);
 return;
@@ -568,7 +568,7 @@ let n = unescape_straddle(data, o.quote, start, end, sc);
 sink.on_field(&sc[..n as usize], o, FieldSpan { start, end, quoting: Quoting::Escaped });
 }
 
-pub(crate) fn emit_quoted<S: FieldSink>(sink: &mut S, data: &[u8], o: Options, start: u64, end: u64, quoting: Quoting, unesc: Unescape, scratch: &mut [u8], overflow: &mut Bytes) {
+pub(crate) fn emit_quoted<S: FieldSink>(sink: &mut S, data: &[u8], o: Options, start: u64, end: u64, quoting: Quoting, unesc: Unescape, scratch: &mut [u8], overflow: &mut Vec<u8>) {
 if matches!(quoting, Quoting::Escaped) && matches!(unesc, Unescape::Decode) {
 emit_escaped_fast(sink, data, o, start, end, scratch, overflow);
 } else {
@@ -579,12 +579,12 @@ emit_raw(sink, data, o, start, end, quoting);
 /// Reusable unescape scratch + overflow pair owned by [[Cursor]], [[StreamReader]], or whole-buffer scan.
 #[derive(Clone, Debug)]
 pub(crate) struct UnescBuf {
-pub(crate) scratch: Bytes,
-pub(crate) overflow: Bytes,
+pub(crate) scratch: Vec<u8>,
+pub(crate) overflow: Vec<u8>,
 }
 
 pub(crate) fn unesc_buf_new() -> UnescBuf {
-UnescBuf { scratch: Bytes::new(), overflow: Bytes::new() }
+UnescBuf { scratch: Vec::new(), overflow: Vec::new() }
 }
 
 /// Copy `data[start..end]` into `out`, collapsing each adjacent `opts.quote` pair to one byte

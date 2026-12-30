@@ -1,13 +1,11 @@
+const std.text.decode_char
+const std.text.is_ascii_alpha
+const std.text.is_whitespace
 const std.u64.to_u16
 const std.u64.to_u32
-std.Map.capacity
-std.Map.clear
-std.Map.get_cloned
-std.Map.insert
-std.Map.len
-std.Map.lookup_bytes
-std.Map.lookup_str
-std.Map.new
+std.Vec.into_str_lossy
+std.Vec.push_u64
+std.Vec.resize_u8
 std.bytes.Bytes.into_str_lossy
 std.bytes.Bytes.push_scalar
 std.bytes.Bytes.push_u64
@@ -40,7 +38,6 @@ std.u64.mask_below
 type Case
 type Cluster
 type Malformed
-type Map
 type NotFound
 type Option
 type Overflow

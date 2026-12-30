@@ -4819,6 +4819,7 @@ pub fn fd_bs_err_tag(e: Error) -> u8 {
         Error::Constraint => 24,
         Error::Mismatch => 25,
         Error::Transaction => 26,
+        Error::UnseededRandom => 27,
     }
 }
 

@@ -29,3 +29,5 @@ static COUNTING: heme_rt::testing::Counting = heme_rt::testing::Counting;
 
 include!("mods.rs");
 mod bench_wait_sys;
+mod rational;
+use rational::Rational;

@@ -1229,6 +1229,7 @@ pub fn typed_query(
     }?;
     if db.session.pager.fast_paths
         && remember
+        && rel.rowids_presence == RowidsPresence::Required
         && (matches!(result.plan, Plan::RowidSeek(_)) || matches!(result.plan, Plan::RowidRange(_)))
     {
         // The answer is already complete. A plan that cannot be built

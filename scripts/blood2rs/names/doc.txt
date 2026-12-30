@@ -3,10 +3,15 @@ std.bytes.count_byte
 std.hash.mix64
 std.perf.buffer_copies
 std.perf.heap_bytes
+std.rand.splitmix_word
+std.text.grapheme_count
 std.text.is_char_boundary
 std.text.next_grapheme
+std.text.next_grapheme_bytes
 std.text.prev_grapheme
 std.text.repeat
+std.text.replace
+type Key
 type NotFound
 type Option
 type Vec

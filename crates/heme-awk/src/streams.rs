@@ -202,9 +202,7 @@ OutFileEntry { active: true, path, fd, buf, ever_written: true, is_null, append,
 }
 
 pub(crate) fn st_fd_is_regular(fd: Fd) -> bool {
-match 'try_2: {
-Ok(matches!((match rt::sys::fs::stat_fd(fd) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }).kind, FileKind::File))
-} { Ok(v) => v, Err(IoError { .. }) => false, }
+matches!(rt::sys::fs::stat_fd(fd), Ok(info) if matches!(info.kind, FileKind::File))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -289,25 +287,20 @@ false
 }
 
 pub(crate) fn st_drop_fd(fd_opt: Option<Fd>) {
-match fd_opt {
-Some(f) => rt::sys::fs::close_quiet(f),
-None => {},
+if let Some(f) = fd_opt {
+rt::sys::fs::close_quiet(f);
 }
 }
 
 pub(crate) fn st_drop_pipe_child(child_opt: Option<PipeChild>) {
-match child_opt {
-Some(c) => {
+if let Some(c) = child_opt {
 let _ = rt::PipeChild::close_exit(c).ok();
-},
-None => {},
 }
 }
 
 pub(crate) fn st_drop_sigpipe_guard(guard_opt: Option<SigpipeGuard>) {
-match guard_opt {
-Some(g) => rt::SigpipeGuard::restore(g),
-None => {},
+if let Some(g) = guard_opt {
+rt::SigpipeGuard::restore(g);
 }
 }
 
@@ -319,15 +312,12 @@ pub(crate) fn st_ensure_sigpipe_ignored(st: &mut StreamTable) {
 if matches!(st.sigpipe_guard, Some(_)) {
 return;
 }
-let g_opt: Option<SigpipeGuard> = rt::sys::ignore_sigpipe_scoped().ok();
-match g_opt {
-Some(g) => {
+let Ok(g) = rt::sys::ignore_sigpipe_scoped() else {
+return;
+};
 st.sigpipe_ignored_by_us = rt::SigpipeGuard::owned(&g);
-let old: Option<SigpipeGuard> = std::mem::replace(&mut st.sigpipe_guard, Some(g));
+let old = std::mem::replace(&mut st.sigpipe_guard, Some(g));
 st_drop_sigpipe_guard(old);
-},
-None => {},
-}
 }
 
 pub(crate) fn st_handle_stdout_write_res(st: &mut StreamTable, write_res: &Result<(), IoError>) -> Result<(), RuntimeError> {
@@ -353,25 +343,20 @@ st.stdout.drain_slab();
 
 pub(crate) fn st_flush_stdout_ok(st: &mut StreamTable, reader_buf: &[u8]) -> bool {
 st.stdout.flush_pending_borrow(reader_buf);
-match 'try_4: {
-match st.flush_stdout() { Ok(v) => v, Err(e) => break 'try_4 Err(e) };
-Ok(!st.stdout.epipe_hit)
-} { Ok(v) => v, Err(RuntimeError { .. }) => false, }
+matches!(st.flush_stdout(), Ok(_)) && !st.stdout.epipe_hit
 }
 
-pub(crate) fn st_shell_spawn_opts(st: &StreamTable, stdin: StdinMode) -> SpawnOptions {
-SpawnOptions { stdin, stdout: Stream::Inherit, stderr: Stream::Inherit, own_group: false, reset_sigpipe: st.sigpipe_ignored_by_us, detached: false }
+pub(crate) fn shell_spawn_spec(st: &StreamTable, script: &[u8], stdin: StdinMode) -> Result<(RawCommand, SpawnOptions), IoError> {
+let raw_cmd = rt::sys::raw_shell_command_for(rt::path::host_flavor(), script)?;
+let options = SpawnOptions { stdin, stdout: Stream::Inherit, stderr: Stream::Inherit, own_group: false, reset_sigpipe: st.sigpipe_ignored_by_us, detached: false };
+Ok((raw_cmd, options))
 }
 
 pub(crate) fn st_write_raw_stdout(st: &mut StreamTable, data: &[u8]) -> Result<(), RuntimeError> {
 if data.is_empty() || st.stdout.epipe_hit {
 return Ok(());
 }
-let write_res: Result<(), IoError> = match 'try_5: {
-match rt::sys::stdio::write_out(data) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
-Ok(Ok(()))
-} { Ok(v) => v, Err(e) => Err(e), };
-st_handle_stdout_write_res(st, &write_res)
+st_handle_stdout_write_res(st, &rt::sys::stdio::write_out(data))
 }
 
 impl StreamTable {
@@ -385,15 +370,15 @@ self.stdout.buf.clear();
 self.stdout.slab_len = 0;
 return Ok(());
 }
-let write_res: Result<(), IoError> = match 'try_6: {
+let write_res = 'try_3: {
 if !self.stdout.buf.is_empty() {
-match rt::sys::stdio::write_out(&self.stdout.buf) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
+match rt::sys::stdio::write_out(&self.stdout.buf) { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
 }
 if self.stdout.slab_len > 0 {
-match rt::sys::stdio::write_out(&self.stdout.slab[..self.stdout.slab_len as usize]) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
+match rt::sys::stdio::write_out(&self.stdout.slab[..self.stdout.slab_len as usize]) { Ok(v) => v, Err(e) => break 'try_3 Err(e) }
 }
-Ok(Ok(()))
-} { Ok(v) => v, Err(e) => Err(e), };
+Ok(())
+};
 self.stdout.buf.clear();
 self.stdout.slab_len = 0;
 st_handle_stdout_write_res(self, &write_res)
@@ -426,6 +411,20 @@ Ok(())
 }
 }
 
+/// Extends an active pending borrowed slice in `out` when `lo..lo + len` immediately follows it
+/// in the same `(reader_id, buf_gen)` and keeps `out.buf.len() + pending_len < OUT_BUF_CAP`.
+/// Uses wrapping arithmetic to avoid overflow traps on the hot print path; callers must maintain
+/// `out.pending_lo + out.pending_len` within the reader buffer and `out.pending_len < OUT_BUF_CAP`.
+#[inline(always)]
+pub(crate) fn extend_pending_borrow(out: &mut OutBuf, reader_id: u32, buf_gen: u64, lo: u64, len: u64) -> bool {
+let plen: u64 = out.pending_len;
+if plen > 0 && out.pending_reader_id == reader_id && out.pending_buf_gen == buf_gen && out.pending_lo.wrapping_add(plen) == lo && len < OUT_BUF_CAP && (out.buf.len() as u64).wrapping_add(plen).wrapping_add(len) < OUT_BUF_CAP {
+out.pending_len = plen.wrapping_add(len);
+return true;
+}
+false
+}
+
 impl StreamTable {
 /// Queues a contiguous slice borrowed from `reader_buf`, coalescing adjacent hits from the same
 /// `(reader_id, buf_gen)` generation and flushing before `OUT_BUF_CAP`.
@@ -433,8 +432,7 @@ pub fn queue_borrowed_stdout(&mut self, reader_id: u32, buf_gen: u64, lo: u64, l
 if len == 0 || self.stdout.epipe_hit {
 return Ok(());
 }
-if self.stdout.pending_len > 0 && self.stdout.pending_reader_id == reader_id && self.stdout.pending_buf_gen == buf_gen && self.stdout.pending_lo + self.stdout.pending_len == lo && self.stdout.buf.len() as u64 + self.stdout.pending_len + len < OUT_BUF_CAP {
-self.stdout.pending_len += len;
+if extend_pending_borrow(&mut self.stdout, reader_id, buf_gen, lo, len) {
 return Ok(());
 }
 st_flush_pending_or_slab(self, reader_buf);
@@ -515,11 +513,9 @@ if st.out_files[idx as usize].buf.is_empty() && st.out_files[idx as usize].ever_
 return None;
 }
 let fd_opt: Option<Fd> = std::mem::replace(&mut st.out_files[idx as usize].fd, None);
-let mut opened_new: bool = false;
-let mut opened_reg: bool = false;
 let mut failed: Option<u64> = None;
-let fd_res: Option<Fd> = match fd_opt {
-Some(f) => Some(f),
+let f = match fd_opt {
+Some(f) => f,
 None => {
 if allow_recycle && st.open_out_fd_count >= ST_MAX_OPEN_OUT_FDS {
 failed = st_recycle_oldest_out_fd(st, idx);
@@ -530,41 +526,26 @@ OpenHow::Append
 OpenHow::Truncate
 };
 let osp: OsPath = rt::OsPath::from_bytes(&st.out_files[idx as usize].path);
-match 'try_10: {
-let f: Fd = match rt::sys::fs::open_os(&osp, how) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
-opened_reg = st_fd_is_regular(f);
-opened_new = true;
-Ok(Some(f))
-} { Ok(v) => v, Err(IoError { .. }) => {
+let Ok(f) = rt::sys::fs::open_os(&osp, how) else {
 st.stdout.io_err_hit = true;
 st.out_files[idx as usize].buf.clear();
-None
-}, }
-},
+return if matches!(failed, Some(_)) {
+failed
+} else {
+Some(idx)
 };
-if opened_new {
-st.out_files[idx as usize].is_regular = opened_reg;
-if opened_reg {
+};
+let is_reg = st_fd_is_regular(f);
+st.out_files[idx as usize].is_regular = is_reg;
+if is_reg {
 st.open_out_fd_count += 1;
 }
-}
-let put_back: Option<Fd> = match fd_res {
-None => {
-if matches!(failed, None) {
-failed = Some(idx);
-}
-None
+f
 },
-Some(f) => {
+};
 if !st.out_files[idx as usize].buf.is_empty() {
-let w_ok: bool = match 'try_11: {
-match rt::sys::fs::write_all(f, &st.out_files[idx as usize].buf) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
-Ok(true)
-} { Ok(v) => v, Err(IoError { .. }) => {
+if matches!(rt::sys::fs::write_all(f, &st.out_files[idx as usize].buf), Err(_)) {
 st.stdout.io_err_hit = true;
-false
-}, };
-if !w_ok {
 if matches!(failed, None) {
 failed = Some(idx);
 }
@@ -572,10 +553,7 @@ failed = Some(idx);
 st.out_files[idx as usize].buf.clear();
 }
 st.out_files[idx as usize].ever_written = true;
-Some(f)
-},
-};
-let prev: Option<Fd> = std::mem::replace(&mut st.out_files[idx as usize].fd, put_back);
+let prev = std::mem::replace(&mut st.out_files[idx as usize].fd, Some(f));
 st_drop_fd(prev);
 failed
 }
@@ -601,15 +579,11 @@ None
 
 pub(crate) fn st_alloc_out_file_slot(st: &mut StreamTable, entry: OutFileEntry) -> u64 {
 let utf8_key: Option<Str> = if entry.active {
-match bytes_to_str(&entry.path) {
-Ok(s) => Some(s.clone()),
-Err(_) => None,
-}
+bytes_to_str(&entry.path).ok()
 } else {
 None
 };
-let reused: Option<u64> = st.free_out_files.pop().ok_or(NotFound {}).ok();
-let idx: u64 = match reused {
+let idx: u64 = match st.free_out_files.pop().ok_or(NotFound {}).ok() {
 Some(i) => {
 let old: OutFileEntry = std::mem::replace(&mut st.out_files[i as usize], entry);
 if old.active {
@@ -626,9 +600,8 @@ st.out_files.push(entry);
 i
 },
 };
-match utf8_key {
-Some(k) => st.out_file_idx.insert(k, idx),
-None => {},
+if let Some(k) = utf8_key {
+st.out_file_idx.insert(k, idx);
 }
 idx
 }
@@ -657,38 +630,28 @@ if st.out_pipes[idx as usize].buf.is_empty() {
 return PipeFlush::Ok;
 }
 let child_opt: Option<PipeChild> = std::mem::replace(&mut st.out_pipes[idx as usize].child, None);
-let mut res: PipeFlush = PipeFlush::Ok;
-let put_back: Option<PipeChild> = match child_opt {
-None => {
+let Some(mut pc) = child_opt else {
 st.out_pipes[idx as usize].buf.clear();
-None
-},
-Some(c) => {
-let mut pc: PipeChild = c;
-res = match 'try_13: {
-match rt::PipeChild::write_all(&mut pc, &st.out_pipes[idx as usize].buf) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
-Ok(PipeFlush::Ok)
-} { Ok(v) => v, Err(IoError { kind, .. }) => {
-if kind == IoKind::BrokenPipe {
+return PipeFlush::Ok;
+};
+let mut res: PipeFlush = PipeFlush::Ok;
+if let Err(err) = rt::PipeChild::write_all(&mut pc, &st.out_pipes[idx as usize].buf) {
+if err.kind == IoKind::BrokenPipe {
 st.out_pipes[idx as usize].broken = true;
-PipeFlush::Broken
+res = PipeFlush::Broken;
 } else {
 st.stdout.io_err_hit = true;
-PipeFlush::Err
+res = PipeFlush::Err;
 }
-}, };
+}
 st.out_pipes[idx as usize].buf.clear();
-Some(pc)
-},
-};
-let prev: Option<PipeChild> = std::mem::replace(&mut st.out_pipes[idx as usize].child, put_back);
+let prev = std::mem::replace(&mut st.out_pipes[idx as usize].child, Some(pc));
 st_drop_pipe_child(prev);
 res
 }
 
 pub(crate) fn st_alloc_out_pipe_slot(st: &mut StreamTable, entry: OutPipeEntry) -> u64 {
-let reused: Option<u64> = st.free_out_pipes.pop().ok_or(NotFound {}).ok();
-match reused {
+match st.free_out_pipes.pop().ok_or(NotFound {}).ok() {
 Some(idx) => {
 let old: OutPipeEntry = std::mem::replace(&mut st.out_pipes[idx as usize], entry);
 close_out_pipe(old);
@@ -704,8 +667,7 @@ idx
 
 pub(crate) fn st_alloc_in_stream_slot(st: &mut StreamTable, entry: InStreamEntry) -> u64 {
 st.last_in_idx = u64::MAX;
-let reused: Option<u64> = st.free_in_streams.pop().ok_or(NotFound {}).ok();
-match reused {
+match st.free_in_streams.pop().ok_or(NotFound {}).ok() {
 Some(idx) => {
 let old: InStreamEntry = std::mem::replace(&mut st.in_streams[idx as usize], entry);
 close_in_stream(old);
@@ -831,14 +793,13 @@ if self.stdout.epipe_hit {
 return Ok(());
 }
 st_ensure_sigpipe_ignored(self);
-let opts: SpawnOptions = st_shell_spawn_opts(self, StdinMode::Pipe);
-let child: PipeChild = match 'try_18: {
-let raw_cmd: RawCommand = match rt::sys::raw_shell_command_for(rt::path::host_flavor(), target) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
-Ok(match rt::sys::spawn_stdin_raw(&raw_cmd, &opts) { Ok(v) => v, Err(e) => break 'try_18 Err(e) })
-} { Ok(v) => v, Err(IoError { .. }) => {
-let shown: Str = rt::OsPath::from_bytes(target).display_safe();
+let Ok(child) = ('try_12: {
+let (raw_cmd, options) = match shell_spawn_spec(self, target, StdinMode::Pipe) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+Ok(match rt::sys::spawn_stdin_raw(&raw_cmd, &options) { Ok(v) => v, Err(e) => break 'try_12 Err(e) })
+}) else {
+let shown = rt::OsPath::from_bytes(target).display_safe();
 return Err(RuntimeError { msg: rt::text(&[&"can't open pipe ", &shown]), safe: false });
-}, };
+};
 let ne: OutPipeEntry = OutPipeEntry { active: true, cmd: st_bytes_copy(target), child: Some(child), buf: Bytes::with_capacity(ST_FILE_INIT_CAP as usize), broken: false };
 st_alloc_out_pipe_slot(self, ne)
 },
@@ -884,10 +845,10 @@ OpenHow::Append
 } else {
 OpenHow::Truncate
 };
-let f: Fd = match rt::sys::fs::open_os(&osp, how) { Ok(v) => v, Err(IoError { .. }) => {
-let shown: Str = osp.display_safe();
+let Ok(f) = rt::sys::fs::open_os(&osp, how) else {
+let shown = osp.display_safe();
 return Err(RuntimeError { msg: rt::text(&[&"can't open file ", &shown]), safe: false });
-}, };
+};
 let is_reg: bool = st_fd_is_regular(f);
 if is_reg {
 self.open_out_fd_count += 1;
@@ -940,15 +901,12 @@ InputReader::from_stdin(rid)
 InputReader::from_mem(rid, Bytes::new())
 } else {
 let osp: OsPath = rt::OsPath::from_bytes(target);
-let fd_opt: Option<Fd> = rt::sys::fs::open_os(&osp, OpenHow::Read).ok();
-match fd_opt {
-None => return Ok(None),
-Some(f) => {
-let mut ir: InputReader = InputReader::closed(rid);
+let Ok(f) = rt::sys::fs::open_os(&osp, OpenHow::Read) else {
+return Ok(None);
+};
+let mut ir = InputReader::closed(rid);
 ir.reset_source(ReaderSource::File(f));
 ir
-},
-}
 };
 let entry: InStreamEntry = InStreamEntry { active: true, key: st_bytes_copy(target), is_pipe: false, reader: r };
 let idx: u64 = st_alloc_in_stream_slot(self, entry);
@@ -971,20 +929,14 @@ if let Some(i) = st_find_in_stream(self, target, true) {
 return Ok(Some(i));
 }
 self.flush_all(reader_buf)?;
-let child_opt: Option<ReadPipeChild> = match 'try_19: {
-let raw_cmd: RawCommand = match rt::sys::raw_shell_command_for(rt::path::host_flavor(), target) { Ok(v) => v, Err(e) => break 'try_19 Err(e) };
-let opts: SpawnOptions = st_shell_spawn_opts(self, StdinMode::Inherit);
-Ok(Some(match rt::sys::spawn_stdout_raw(&raw_cmd, &opts) { Ok(v) => v, Err(e) => break 'try_19 Err(e) }))
-} { Ok(v) => v, Err(IoError { .. }) => None, };
-let r: InputReader = match child_opt {
-None => return Ok(None),
-Some(child) => {
-let rid: u32 = st_next_reader_id(self);
-let mut ir: InputReader = InputReader::closed(rid);
-ir.reset_source(ReaderSource::Pipe(child));
-ir
-},
+let Ok((raw_cmd, options)) = shell_spawn_spec(self, target, StdinMode::Inherit) else {
+return Ok(None);
 };
+let Ok(child) = rt::sys::spawn_stdout_raw(&raw_cmd, &options) else {
+return Ok(None);
+};
+let mut r = InputReader::closed(st_next_reader_id(self));
+r.reset_source(ReaderSource::Pipe(child));
 let entry: InStreamEntry = InStreamEntry { active: true, key: st_bytes_copy(target), is_pipe: true, reader: r };
 Ok(Some(st_alloc_in_stream_slot(self, entry)))
 }
@@ -1018,9 +970,7 @@ if let Some(i) = st_find_out_pipe(self, name) {
 let flush_res: PipeFlush = st_flush_out_pipe_idx(self, i);
 let old_c: Option<PipeChild> = std::mem::replace(&mut self.out_pipes[i as usize].child, None);
 let mut rc: i32 = match old_c {
-Some(c) => match 'try_20: {
-Ok(st_exit_to_status(match rt::PipeChild::close_exit(c) { Ok(v) => v, Err(e) => break 'try_20 Err(e) }))
-} { Ok(v) => v, Err(IoError { .. }) => -1, },
+Some(c) => st_exit_to_status(&rt::PipeChild::close_exit(c)),
 None => 0,
 };
 if matches!(flush_res, PipeFlush::Err) && rc == 0 {
@@ -1038,9 +988,7 @@ if self.in_streams[i as usize].active && rt::bytes::eq(&self.in_streams[i as usi
 let prev: ReaderSource = self.in_streams[i as usize].reader.take_source(ReaderSource::Closed);
 self.in_streams[i as usize].reader.buf = std::rc::Rc::new(Bytes::new());
 let rc: i32 = match prev {
-ReaderSource::Pipe(child) => match 'try_22: {
-Ok(st_exit_to_status(match rt::ReadPipeChild::close(child) { Ok(v) => v, Err(e) => break 'try_22 Err(e) }))
-} { Ok(v) => v, Err(IoError { .. }) => -1, },
+ReaderSource::Pipe(child) => st_exit_to_status(&rt::ReadPipeChild::close(child)),
 ReaderSource::File(fd) => {
 rt::sys::fs::close_quiet(fd);
 0
@@ -1061,11 +1009,11 @@ return rc;
 }
 }
 
-pub(crate) fn st_exit_to_status(ex: Exit) -> i32 {
-match ex {
-Exit::Code(code) => code as i32,
-Exit::Signal(number) => 256 + number as i32,
-Exit::Unknown => -1,
+pub(crate) fn st_exit_to_status(res: &Result<Exit, IoError>) -> i32 {
+match res {
+Ok(Exit::Code(code)) => *code as i32,
+Ok(Exit::Signal(number)) => 256 + *number as i32,
+Ok(Exit::Unknown) | Err(_) => -1,
 }
 }
 
@@ -1079,15 +1027,10 @@ self.flush_all(reader_buf)?;
 if cmd.is_empty() {
 return Ok(0);
 }
-let ex_opt: Option<Exit> = match 'try_23: {
-let raw_cmd: RawCommand = match rt::sys::raw_shell_command_for(rt::path::host_flavor(), cmd) { Ok(v) => v, Err(e) => break 'try_23 Err(e) };
-let opts: SpawnOptions = st_shell_spawn_opts(self, StdinMode::Inherit);
-Ok(Some(match rt::sys::run_raw_inherit(&raw_cmd, &opts) { Ok(v) => v, Err(e) => break 'try_23 Err(e) }))
-} { Ok(v) => v, Err(IoError { .. }) => None, };
-match ex_opt {
-None => Ok(-1),
-Some(ex) => Ok(st_exit_to_status(ex)),
-}
+let Ok((raw_cmd, options)) = shell_spawn_spec(self, cmd, StdinMode::Inherit) else {
+return Ok(-1);
+};
+Ok(st_exit_to_status(&rt::sys::run_raw_inherit(&raw_cmd, &options)))
 }
 }
 

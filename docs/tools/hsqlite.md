@@ -19,6 +19,20 @@ Memory comes from `SmallHeap` of [`heme-alloc`](heme-alloc.md): Blood's allocato
 - The time (`'now'`, `CURRENT_TIMESTAMP`) is read once per script. `'localtime'` is UTC.
 - Exit code 1 is a failure, 2 is a usage error.
 
+## Engine update toward Blood v0.0.28 (partial)
+
+- The CLI's `execute_script_stdio` seeds each connection from `heme_rt::sys::random` before running a nonempty script. `Database` starts unseeded: call `seed_random()` or `set_random_seed([u8; 32])`. The descriptor helpers `execute_script` and `execute_script_in` remain unseeded. An attempted draw without a seed returns `UnseededRandom`.
+- `random()` and `randomblob()` share a ChaCha20 stream. Each call takes a separate nonce. Reseeding restarts the stream; rolling back does not. Rust uses a pager-owned slot in a mutex-protected handle table instead of Blood's shared hot box. The key is wiped on replacement and slot retirement. Random LIMIT/OFFSET expressions are deferred to execution. The upstream LIMIT/OFFSET test is only partly translated: nested correlation, trigger, view, compound and prepared DML paths still need the new scoped binding and probe logic. `c_bs_set_random_seed` is not tested here because this crate has no C ABI.
+- `ORDER BY` and `GROUP BY` only interpret integer literals as column positions up to magnitude 2,147,483,647. Larger magnitudes and negative two's-complement hex literals are constants. See `src/tests/sql_clauses.rs` and `src/tests/functions_random.rs` in the engine crate.
+
+- The [engine update](hsqlite-engine.md#blood-v0028-update-partial) also covers row-value assignments in `UPDATE`, end-of-tree seeks for `MAX`, and bounded index and rowid probes for `IN` and `OR`.
+
+On macOS ARM64, all 471 CLI cases matched the pinned binary. The separate 1,000-case damaged database comparison also matched (293 errors, no traps). Cases 923 and 973 changed relative to the previous golden results.
+
+FTS5 now batches eligible `INSERT SELECT` and normal-content `DELETE` statements. After this change, `cargo nextest run -p heme-sqlite-engine -p heme-sqlite` passed 1,763 tests (2 skipped, 1 marked leaky), including all 12 upstream batch tests. All 471 recorded and 471 live CLI cases still matched. On the [local 30-run comparison](../blood-28-performance.md#fts5-after-porting-the-batch-path), `fts5-build-and-match` fell from 2,733 to 402 million instructions; peak RSS rose from 11.27 to 13.25 MiB.
+
+This is not a full v0.0.28 engine port. The earlier verification below does not cover these changes. Outstanding work includes date and JSON changes, schema and trigger handling, REINDEX, database export, planner and prepared-statement changes, FTS5 query processing, storage changes, and their upstream tests.
+
 ## Limits
 
 `hsqlite` supports what Blood's engine supports, which is less than SQLite. When it refuses something it changes nothing, and says one of these:
@@ -149,7 +163,7 @@ sqlite3 n.db "PRAGMA integrity_check"   # ok
 
 ## Test map
 
-All 28 tests of `apps/bsqlite/main_tests.blood` run as `blood2rs` writes them, in `src/tests/main.rs`. The engine takes its files, clock and streams from the services of `heme-rt`, so a test puts files in memory, a simulated disk, or a captured output in their place.
+All 30 tests of `apps/bsqlite/main_tests.blood` run as `blood2rs` writes them, in `src/tests/main.rs`. The engine takes its files, clock and streams from the services of `heme-rt`, so a test puts files in memory, a simulated disk, or a captured output in their place.
 
 `tests/main_tests.rs` has 25 of them once more, run with the real program on real files.
 

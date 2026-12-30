@@ -10,7 +10,8 @@ pub struct Cmd {
     pub(crate) parent: u64,
     pub(crate) is_default: bool,
     pub(crate) aliases: Vec<Str>,
-    /// Omitted from `-h` and `--help`, shown by `--help-all` and `man` (`@cli.Command(hidden: true)`).
+    /// Omitted from `-h`, `--help`, offered shell completions, and typo suggestions (still
+    /// recognized when typed); shown by `--help-all` and `man` (`@cli.Command(hidden: true)`).
     pub hidden: bool,
 }
 
@@ -50,7 +51,8 @@ pub struct Arg {
     pub(crate) opts: ArgOptions,
     /// Section heading this argument is listed under (`""` = `Arguments` / `Options`).
     pub(crate) section: Str,
-    /// Omitted from `-h` and `--help`, shown by `--help-all` and `man`.
+    /// Omitted from `-h`, `--help`, offered shell completions, and typo suggestions (still
+    /// recognized when typed); shown by `--help-all` and `man`.
     pub(crate) hidden: bool,
     /// Whether `-h` lists this argument at all (`false` defers its row to `--help`).
     pub(crate) short_help: bool,
@@ -461,7 +463,8 @@ pub fn sub(s: &mut Spec, parent: CmdId, name: Str, help: Str) -> CmdId {
     id
 }
 
-/// Marks `cmd` hidden: `-h` and `--help` omit it, `--help-all` and `man` list it
+/// Marks `cmd` hidden: `-h`, `--help`, offered completions, and typo suggestions omit it (still
+/// recognized when typed); `--help-all` and `man` list it
 /// (a `@cli.Command(hidden: true)` variant, or a hand-built spec's own).
 pub fn hide(s: &mut Spec, cmd: CmdId) {
     s.cmds[cmd.id as u64 as usize].hidden = true;
@@ -593,6 +596,28 @@ pub(crate) fn cmd_option_scopes(s: &Spec, cmd: u64) -> Vec<u64> {
     out
 }
 
+/// Whether `cmd` is a hidden default action or sits beneath one in a `default_child` chain.
+pub(crate) fn default_hidden(s: &Spec, cmd: u64) -> bool {
+    let mut cur = cmd;
+    while cur > 0 && s.cmds[cur as usize].is_default {
+        if s.cmds[cur as usize].hidden {
+            return true;
+        }
+        let parent = s.cmds[cur as usize].parent;
+        if parent == cur {
+            break;
+        }
+        cur = parent;
+    }
+    false
+}
+
+/// Whether `a` is hidden itself or lives on a hidden default action. Visible arguments on a
+/// hidden subcommand stay usable once the user types that subcommand explicitly.
+pub(crate) fn arg_hidden(s: &Spec, a: &Arg) -> bool {
+    a.hidden || default_hidden(s, a.cmd)
+}
+
 /// Adds `parent`'s default action (`help` becomes `parent`'s about text when `parent` has none),
 /// or returns the one `parent` already has. Traps `requires_violation` when it must add one and
 /// the spec already holds `std.u32.MAX` commands.
@@ -617,13 +642,13 @@ pub fn default_sub(s: &mut Spec, parent: CmdId, help: Str) -> CmdId {
 /// The index of `cmd`'s child named `name` (or answering to it as an alias), or `.None` when it
 /// has none.
 pub(crate) fn child_index(s: &Spec, cmd: u64, name: &str) -> Option<u64> {
-    'find_12: {
+    'find_13: {
         for i in 1..s.cmds.len() as u64 {
             if s.cmds[i as usize].parent == cmd
                 && !s.cmds[i as usize].is_default
                 && (s.cmds[i as usize].name == *name || str_in(&s.cmds[i as usize].aliases, name))
             {
-                break 'find_12 Some(i);
+                break 'find_13 Some(i);
             }
         }
         None
@@ -643,12 +668,12 @@ impl Spec {
 impl Spec {
     /// The id of `field` on `cmd`, or `.None` when `cmd` declares no such argument.
     pub fn find_arg(&self, cmd: CmdId, field: &str) -> Option<ArgId> {
-        'find_14: {
+        'find_15: {
             for i in 0..self.args.len() as u64 {
                 if self.args[i as usize].cmd == cmd.id as u64
                     && self.args[i as usize].field == *field
                 {
-                    break 'find_14 Some(at_arg(i));
+                    break 'find_15 Some(at_arg(i));
                 }
             }
             None
@@ -780,8 +805,31 @@ pub(crate) fn option_metavars(a: &Arg, arity: u8) -> Str {
     out
 }
 
-/// How `a` is written in usage and errors: `--depth <DEPTH>`, `--arg <KEY> <VALUE>`, `--no-color`,
-/// `<PATH>`, `[ROW]`, `[FILES]...`.
+/// How an option's inline value attaches to a rendered spelling, matching [[take_of]].
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum OptionSyntax {
+    Long,
+    Short,
+    Exact,
+}
+
+/// The value suffix rendered after an option spelling of `syntax`. A `default_missing` option
+/// never consumes a separate word, so it renders inline-only (`[=<VAL>]`, `[<VAL>]`, or empty
+/// for verbatim exact-token aliases).
+pub(crate) fn option_value_suffix(a: &Arg, arity: u8, syntax: OptionSyntax) -> Str {
+    let mv = option_metavars(a, arity);
+    if !matches!(take_of(a, false), OptTake::Fallback) {
+        return rt::text(&[&" ", &mv]);
+    }
+    match syntax {
+        OptionSyntax::Long => rt::text(&[&"[=", &mv, &"]"]),
+        OptionSyntax::Short => rt::text(&[&"[", &mv, &"]"]),
+        OptionSyntax::Exact => Str::new(),
+    }
+}
+
+/// How `a` is written in usage and errors: `--depth <DEPTH>`, `--compress[=<COMPRESS>]`,
+/// `--arg <KEY> <VALUE>`, `--no-color`, `<PATH>`, `[ROW]`, `[FILES]...`.
 pub(crate) fn display(a: &Arg) -> Str {
     match &a.form {
         ArgForm::Positional => {
@@ -798,9 +846,11 @@ pub(crate) fn display(a: &Arg) -> Str {
             }
         }
         ArgForm::Flag { long, .. } => rt::text(&[&"--", &long]),
-        ArgForm::Option { long, arity, .. } => {
-            rt::text(&[&"--", &long, &" ", &option_metavars(a, *arity)])
-        }
+        ArgForm::Option { long, arity, .. } => rt::text(&[
+            &"--",
+            &long,
+            &option_value_suffix(a, *arity, OptionSyntax::Long),
+        ]),
     }
 }
 
@@ -866,10 +916,10 @@ pub(crate) fn cmd_path(s: &Spec, cmd: u64) -> Str {
 }
 
 pub(crate) fn has_children(s: &Spec, cmd: u64) -> bool {
-    'find_25: {
+    'find_26: {
         for i in 1..s.cmds.len() as u64 {
             if s.cmds[i as usize].parent == cmd && !s.cmds[i as usize].is_default {
-                break 'find_25 true;
+                break 'find_26 true;
             }
         }
         false
@@ -935,28 +985,41 @@ pub(crate) fn effective_positive_display(s: &Spec, path: &Vec<u64>, ai: u64) -> 
             arity,
             ..
         } => {
-            let mv: Str = option_metavars(a, *arity);
             if !long.is_empty() && arg_owns_token(s, path, ai, &rt::text(&[&"--", &long])) {
-                return Some(rt::text(&[&"--", &long, &" ", &mv]));
+                return Some(rt::text(&[
+                    &"--",
+                    &long,
+                    &option_value_suffix(a, *arity, OptionSyntax::Long),
+                ]));
             }
             for al in aliases.iter() {
                 if al.is_empty() {
                     continue;
                 }
-                let tok: Str = if is_exact_alias(al) {
+                let exact = is_exact_alias(al);
+                let tok: Str = if exact {
                     rt::owned(&al)
                 } else {
                     rt::text(&[&"--", &al])
                 };
                 if arg_owns_token(s, path, ai, &tok) {
-                    return Some(rt::text(&[&tok, &" ", &mv]));
+                    let syntax: OptionSyntax = if exact {
+                        OptionSyntax::Exact
+                    } else {
+                        OptionSyntax::Long
+                    };
+                    return Some(rt::text(&[&tok, &option_value_suffix(a, *arity, syntax)]));
                 }
             }
             if let Some(v) = short
                 && !v.is_empty()
                 && arg_owns_token(s, path, ai, &rt::text(&[&"-", &v]))
             {
-                return Some(rt::text(&[&"-", &v, &" ", &mv]));
+                return Some(rt::text(&[
+                    &"-",
+                    &v,
+                    &option_value_suffix(a, *arity, OptionSyntax::Short),
+                ]));
             }
             None
         }

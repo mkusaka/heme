@@ -5,13 +5,21 @@ use crate::tests_array::*;
 #[allow(unused_imports)]
 use crate::tests_compound_assign::*;
 #[allow(unused_imports)]
+use crate::tests_eval_parity::*;
+#[allow(unused_imports)]
 use crate::tests_fmt::*;
+#[allow(unused_imports)]
+use crate::tests_inline_budget::*;
 #[allow(unused_imports)]
 use crate::tests_num::*;
 #[allow(unused_imports)]
 use crate::tests_opt::*;
 #[allow(unused_imports)]
 use crate::tests_parser::*;
+#[allow(unused_imports)]
+use crate::tests_pinv::*;
+#[allow(unused_imports)]
+use crate::tests_prefilter_arr_len::*;
 #[allow(unused_imports)]
 use crate::tests_regex_ere::*;
 #[allow(unused_imports)]
@@ -223,7 +231,7 @@ let zeros: Vec<u32> = vec![0; pool.refs.len()];
 assert_str_pool_balanced(pool, &zeros, false)
 }
 
-pub(crate) fn rt_collect_mem(data: &[u8], rs: &[u8], crlf: bool) -> Result<Vec<Bytes>, RuntimeError> {
+pub(crate) fn rt_collect_mem(data: &[u8], rs: &[u8], crlf: bool) -> Result<Vec<Bytes>, rt::OneOf2<IoError, RuntimeError>> {
 {
 let _layer_3 = rt::sys::fs::Empty::provide();
 let _layer_4 = rt::sys::stdio::Null::provide();
@@ -236,19 +244,19 @@ let mut rec: RecordState = RecordState::new();
 let mut pool: StrPool = StrPool::new();
 let mut re_cache: RegexCache = RegexCache::new();
 let mut out: Vec<Bytes> = Vec::new();
-while next_record_with_opts(r, &mut rec, &mut pool, rs, FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, crlf, MAX_REGEX_RS_BYTES)? {
+while next_record_with_opts(r, &mut rec, &mut pool, rs, FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, RsRegexMode::Default, crlf, MAX_REGEX_RS_BYTES)? {
 if !rec.rec0_strnum {
-return Err(RuntimeError { msg: Str::lit("expected rec0_strnum"), safe: false });
+return Err(rt::OneOf2::B(RuntimeError { msg: Str::lit("expected rec0_strnum"), safe: false }));
 }
 out.push(rt_rec_bytes(&rec, &*r.buf));
 }
 rec.reset(&mut pool);
-rt_assert_balanced(&pool)?;
+rt_assert_balanced(&pool).map_err(rt::OneOf2::B)?;
 Ok(out)
 }
 }
 
-pub(crate) fn rt_collect_chunked(data: &[u8], chunk_size: u64, rs: &[u8], crlf: bool) -> Result<Vec<Bytes>, RuntimeError> {
+pub(crate) fn rt_collect_chunked(data: &[u8], chunk_size: u64, rs: &[u8], crlf: bool) -> Result<Vec<Bytes>, rt::OneOf2<IoError, RuntimeError>> {
 {
 let _layer_7 = rt::sys::fs::Empty::provide();
 let _layer_8 = RecChunkTapeMem::provide();
@@ -263,11 +271,11 @@ let mut rec: RecordState = RecordState::new();
 let mut pool: StrPool = StrPool::new();
 let mut re_cache: RegexCache = RegexCache::new();
 let mut out: Vec<Bytes> = Vec::new();
-while next_record_with_opts(r, &mut rec, &mut pool, rs, FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, crlf, MAX_REGEX_RS_BYTES)? {
+while next_record_with_opts(r, &mut rec, &mut pool, rs, FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, RsRegexMode::Default, crlf, MAX_REGEX_RS_BYTES)? {
 out.push(rt_rec_bytes(&rec, &*r.buf));
 }
 rec.reset(&mut pool);
-rt_assert_balanced(&pool)?;
+rt_assert_balanced(&pool).map_err(rt::OneOf2::B)?;
 Ok(out)
 }
 }
@@ -546,7 +554,7 @@ let mut r1_scope = Scoped::new(r1, InputReader::close);
 let r1 = &mut *r1_scope;
 let mut p1: Vec<Bytes> = Vec::new();
 loop {
-match scan_regex_rs_cached(r1, b"[,;]+", &mut re_cache, Encoding::Utf8, MAX_REGEX_RS_BYTES)? {
+match scan_regex_rs_cached(r1, b"[,;]+", &mut re_cache, Encoding::Utf8, RsRegexMode::Default, MAX_REGEX_RS_BYTES)? {
 Some((lo, hi)) => p1.push(rt_bytes(&r1.buf[lo as usize..hi as usize])),
 None => break,
 }
@@ -564,7 +572,7 @@ let mut r2_scope = Scoped::new(r2, InputReader::close);
 let r2 = &mut *r2_scope;
 let mut p2: Vec<Bytes> = Vec::new();
 loop {
-match scan_regex_rs_cached(r2, b"a.*z|b", &mut re_cache, Encoding::Utf8, MAX_REGEX_RS_BYTES)? {
+match scan_regex_rs_cached(r2, b"a.*z|b", &mut re_cache, Encoding::Utf8, RsRegexMode::Default, MAX_REGEX_RS_BYTES)? {
 Some((lo, hi)) => p2.push(rt_bytes(&r2.buf[lo as usize..hi as usize])),
 None => break,
 }
@@ -574,16 +582,16 @@ assert!(p2.len() == 1 && p2[0].is_empty());
 let r3: InputReader = InputReader::from_mem(10, rt_bytes(b"xabxz"));
 let mut r3_scope = Scoped::new(r3, InputReader::close);
 let r3 = &mut *r3_scope;
-let p3 = scan_regex_rs_cached(r3, b"a.*z|b", &mut re_cache, Encoding::Utf8, MAX_REGEX_RS_BYTES)?;
+let p3 = scan_regex_rs_cached(r3, b"a.*z|b", &mut re_cache, Encoding::Utf8, RsRegexMode::Default, MAX_REGEX_RS_BYTES)?;
 assert!(matches!(p3, Some((0, 1))));
-assert!(matches!(scan_regex_rs_cached(r3, b"a.*z|b", &mut re_cache, Encoding::Utf8, MAX_REGEX_RS_BYTES)?, None));
+assert!(matches!(scan_regex_rs_cached(r3, b"a.*z|b", &mut re_cache, Encoding::Utf8, RsRegexMode::Default, MAX_REGEX_RS_BYTES)?, None));
 // Anchor "^a" matches only at byte 0, not at pos >= 1.
 let r4: InputReader = InputReader::from_mem(11, rt_bytes(b"aabaa"));
 let mut r4_scope = Scoped::new(r4, InputReader::close);
 let r4 = &mut *r4_scope;
-let a1 = scan_regex_rs_cached(r4, b"^a", &mut re_cache, Encoding::Utf8, MAX_REGEX_RS_BYTES)?;
+let a1 = scan_regex_rs_cached(r4, b"^a", &mut re_cache, Encoding::Utf8, RsRegexMode::Default, MAX_REGEX_RS_BYTES)?;
 assert!(matches!(a1, Some((0, 0))));
-let a2 = scan_regex_rs_cached(r4, b"^a", &mut re_cache, Encoding::Utf8, MAX_REGEX_RS_BYTES)?;
+let a2 = scan_regex_rs_cached(r4, b"^a", &mut re_cache, Encoding::Utf8, RsRegexMode::Default, MAX_REGEX_RS_BYTES)?;
 assert!(matches!(a2, Some((1, 5))));
 // Nullable "a*" on "aba" skips zero-length match at 'b' -> ["", "b"].
 let r5: InputReader = InputReader::from_mem(12, rt_bytes(b"aba"));
@@ -591,7 +599,7 @@ let mut r5_scope = Scoped::new(r5, InputReader::close);
 let r5 = &mut *r5_scope;
 let mut pn: Vec<Bytes> = Vec::new();
 loop {
-match scan_regex_rs_cached(r5, b"a*", &mut re_cache, Encoding::Utf8, MAX_REGEX_RS_BYTES)? {
+match scan_regex_rs_cached(r5, b"a*", &mut re_cache, Encoding::Utf8, RsRegexMode::Default, MAX_REGEX_RS_BYTES)? {
 Some((lo, hi)) => pn.push(rt_bytes(&r5.buf[lo as usize..hi as usize])),
 None => break,
 }
@@ -612,7 +620,7 @@ let mut re_cache: RegexCache = RegexCache::new();
 let r_ok: InputReader = InputReader::from_mem(13, rt_bytes(b"0123456789abcdef"));
 let mut r_ok_scope = Scoped::new(r_ok, InputReader::close);
 let r_ok = &mut *r_ok_scope;
-assert!(next_record_with_opts(r_ok, &mut rec, &mut pool, b"[,;]+", FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, false, 16)?);
+assert!(next_record_with_opts(r_ok, &mut rec, &mut pool, b"[,;]+", FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, RsRegexMode::Default, false, 16)?);
 rec.detach_rec0(&*r_ok.buf);
 rec_chunk_tape::push_chunk(b"0123456789");
 rec_chunk_tape::push_chunk(b"abcdef!");
@@ -620,9 +628,9 @@ let r_big: InputReader = InputReader::from_stdin(14);
 let mut r_big_scope = Scoped::new(r_big, InputReader::close);
 let r_big = &mut *r_big_scope;
 let failed: bool = match 'try_40: {
-let _ = match next_record_with_opts(r_big, &mut rec, &mut pool, b"[,;]+", FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, false, 16) { Ok(v) => v, Err(e) => break 'try_40 Err(e) };
+let _ = match next_record_with_opts(r_big, &mut rec, &mut pool, b"[,;]+", FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, RsRegexMode::Default, false, 16) { Ok(v) => v, Err(e) => break 'try_40 Err(e) };
 Ok(false)
-} { Ok(v) => v, Err(RuntimeError { .. }) => true, };
+} { Ok(v) => v, Err(rt::OneOf2::B(RuntimeError { .. })) => true, Err(e) => return Err(e.into()), };
 assert!(failed);
 assert!(&*rec.owned_rec == b"0123456789abcdef");
 rec.reset(&mut pool);
@@ -856,10 +864,10 @@ Ok(())
 fn detach_rec0_ensure_rec0_rebuild_savefs_reset_source_and_i_o_errors() {
 rt::testing::check(|| {
 {
-let _layer_55 = rt::sys::fs::Empty::provide();
-let _layer_56 = RecChunkTapeMem::provide();
-let _layer_57 = RecChunkStdio::provide();
-let _layer_58 = rt::sys::process::Test::provide();
+let _layer_59 = rt::sys::fs::Empty::provide();
+let _layer_60 = RecChunkTapeMem::provide();
+let _layer_61 = RecChunkStdio::provide();
+let _layer_62 = rt::sys::process::Test::provide();
 
 let mut pool: StrPool = StrPool::new();
 let mut re_cache: RegexCache = RegexCache::new();
@@ -932,6 +940,44 @@ Ok(false)
 } { Ok(v) => v, Err(RuntimeError { .. }) => true, };
 assert!(io_err);
 assert!(&*rec.owned_rec == b"stay");
+// Redirected getline returns -1 on mid-stream IoError in both RS modes while preserving rec,
+// and still propagates non-I/O RuntimeError (such as an invalid regex RS).
+for &mode in [RsRegexMode::Default, RsRegexMode::Posix].iter() {
+let base_reads = rec_chunk_tape::reads();
+rec_chunk_tape::push_chunk(b"first\n");
+rec_chunk_tape::fail_on_read(base_reads + 1);
+r.reset_source(ReaderSource::Stdin);
+assert_eq!(read_getline_stream(r, &mut rec, &mut pool, b"\n", FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, mode)?, 1);
+rec.detach_rec0(&*r.buf);
+assert!(&*rec.owned_rec == b"first");
+assert_eq!(read_getline_stream(r, &mut rec, &mut pool, b"\n", FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, mode)?, -1);
+assert!(&*rec.owned_rec == b"first");
+let bad_rs = match 'try_56: {
+let _ = match read_getline_stream(r, &mut rec, &mut pool, b"[unclosed", FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, mode) { Ok(v) => v, Err(e) => break 'try_56 Err(e) };
+Ok(false)
+} { Ok(v) => v, Err(RuntimeError { .. }) => true, };
+assert!(bad_rs);
+assert!(&*rec.owned_rec == b"first");
+// next_record_with_defaults surfaces the raw std.sys.IoError (not a formatted RuntimeError).
+let want_io = rt::sys::io_of(libc::EIO, "<stdin>");
+rec_chunk_tape::fail_on_read(rec_chunk_tape::reads());
+r.reset_source(ReaderSource::Stdin);
+let typed_io = match 'try_57: {
+let _ = match next_record_with_defaults(r, &mut rec, &mut pool, b"\n", FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, mode) { Ok(v) => v, Err(e) => break 'try_57 Err(e) };
+Ok(false)
+} { Ok(v) => v, Err(rt::OneOf2::A(IoError { kind, path })) => kind == want_io.kind && path == "<stdin>", Err(e) => return Err(e.into()), };
+assert!(typed_io);
+assert!(&*rec.owned_rec == b"first");
+}
+// next_record_in_mode (.Posix) still formats IoError into RuntimeError.
+rec_chunk_tape::fail_on_read(rec_chunk_tape::reads());
+r.reset_source(ReaderSource::Stdin);
+let posix_io = match 'try_58: {
+let _ = match next_record_in_mode(r, &mut rec, &mut pool, b"\n", FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8, RsRegexMode::Posix) { Ok(v) => v, Err(e) => break 'try_58 Err(e) };
+Ok(false)
+} { Ok(v) => v, Err(RuntimeError { msg, .. }) => msg.starts_with("error reading input: "), };
+assert!(posix_io);
+assert!(&*rec.owned_rec == b"first");
 rec.reset(&mut pool);
 rt_assert_balanced(&pool)?;
 Ok(())
@@ -943,9 +989,9 @@ Ok(())
 fn pin_slot_preserves_str_vs_strnum_offsets_rec_gen_check_and_balanced_strpool() {
 rt::testing::check(|| {
 {
-let _layer_60 = rt::sys::fs::Empty::provide();
-let _layer_61 = rt::sys::stdio::Null::provide();
-let _layer_62 = rt::sys::process::Test::provide();
+let _layer_64 = rt::sys::fs::Empty::provide();
+let _layer_65 = rt::sys::stdio::Null::provide();
+let _layer_66 = rt::sys::process::Test::provide();
 
 let mut pool: StrPool = StrPool::new();
 let mut re_cache: RegexCache = RegexCache::new();
@@ -980,8 +1026,8 @@ assert!(r.next_record(&mut rec, &mut pool, b"\n", FsSnap::DefaultSpace, &mut re_
 let g2: u64 = rec.gen_;
 assert!(g2 != g1);
 let mut stale: Val = Val::rec_span(0, g1);
-let stale_failed: bool = match 'try_59: {
-let _ = match pin_slot(&mut pool, &mut rec, &*r.buf, &consts, &spans, b" ", b"%.6g", Encoding::Utf8, &mut stale) { Ok(v) => v, Err(e) => break 'try_59 Err(e) };
+let stale_failed: bool = match 'try_63: {
+let _ = match pin_slot(&mut pool, &mut rec, &*r.buf, &consts, &spans, b" ", b"%.6g", Encoding::Utf8, &mut stale) { Ok(v) => v, Err(e) => break 'try_63 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(RuntimeError { .. }) => true, };
 assert!(stale_failed);
@@ -1031,9 +1077,9 @@ fn file_fd_source_chunked_crlf_sentinel_anchor_after_compaction_nullable_regex_a
 rt::testing::check(|| {
 // 1. ReaderSource.File { fd } backed by MemFs (zero raw-fd conversions).
 {
-let _layer_64 = rt::sys::MemFs::provide();
-let _layer_65 = rt::sys::stdio::Null::provide();
-let _layer_66 = rt::sys::process::Test::provide();
+let _layer_68 = rt::sys::MemFs::provide();
+let _layer_69 = rt::sys::stdio::Null::provide();
+let _layer_70 = rt::sys::process::Test::provide();
 
 rt::sys::write_text("/sample.txt", "row1\nrow2\nrow3")?;
 let fd: Fd = rt::sys::fs::open("/sample.txt", OpenHow::Read)?;
@@ -1068,10 +1114,10 @@ assert!(&ch_cr[2] == b"c");
 // 3. Compaction retains 1 sentinel byte so `^a` does not match after consuming > 40 KiB.
 let m_astar: heme_regex::Matcher = rt_compile_longest("a*")?;
 {
-let _layer_68 = rt::sys::fs::Empty::provide();
-let _layer_69 = RecChunkTapeMem::provide();
-let _layer_70 = RecChunkStdio::provide();
-let _layer_71 = rt::sys::process::Test::provide();
+let _layer_72 = rt::sys::fs::Empty::provide();
+let _layer_73 = RecChunkTapeMem::provide();
+let _layer_74 = RecChunkStdio::provide();
+let _layer_75 = rt::sys::process::Test::provide();
 
 let mut pad: Bytes = Bytes::new();
 for _ in 0u64..40_000 {
@@ -1089,20 +1135,20 @@ let mut re_cache: RegexCache = RegexCache::new();
 assert!(r.next_record(&mut rec, &mut pool, b"\n", FsSnap::DefaultSpace, &mut re_cache, Encoding::Utf8)?);
 assert!(!r.at_stream_start);
 // Now switch to regex RS = "^a": compaction keeps 1 sentinel byte (pos == 1), so `^a` MUST NOT match "after"!
-let sp_opt = scan_regex_rs_cached(r, b"^a", &mut re_cache, Encoding::Utf8, MAX_REGEX_RS_BYTES)?;
+let sp_opt = scan_regex_rs_cached(r, b"^a", &mut re_cache, Encoding::Utf8, RsRegexMode::Default, MAX_REGEX_RS_BYTES)?;
 assert!(matches!(sp_opt, Some((lo, hi)) if &r.buf[lo as usize..hi as usize] == b"after"));
 // "xabxy" with "a.*z|b" -> ["xa", "xy"].
 let r2: InputReader = InputReader::from_mem(52, rt_bytes(b"xabxy"));
 let mut r2_scope = Scoped::new(r2, InputReader::close);
 let r2 = &mut *r2_scope;
-let s1 = scan_regex_rs_cached(r2, b"a.*z|b", &mut re_cache, Encoding::Utf8, MAX_REGEX_RS_BYTES)?;
-let s2 = scan_regex_rs_cached(r2, b"a.*z|b", &mut re_cache, Encoding::Utf8, MAX_REGEX_RS_BYTES)?;
+let s1 = scan_regex_rs_cached(r2, b"a.*z|b", &mut re_cache, Encoding::Utf8, RsRegexMode::Default, MAX_REGEX_RS_BYTES)?;
+let s2 = scan_regex_rs_cached(r2, b"a.*z|b", &mut re_cache, Encoding::Utf8, RsRegexMode::Default, MAX_REGEX_RS_BYTES)?;
 assert!(matches!(s1, Some((0, 2))) && matches!(s2, Some((3, 5))));
 // Nullable "x*" on "abc" -> ["abc"].
 let r3: InputReader = InputReader::from_mem(53, rt_bytes(b"abc"));
 let mut r3_scope = Scoped::new(r3, InputReader::close);
 let r3 = &mut *r3_scope;
-let sx = scan_regex_rs_cached(r3, b"x*", &mut re_cache, Encoding::Utf8, MAX_REGEX_RS_BYTES)?;
+let sx = scan_regex_rs_cached(r3, b"x*", &mut re_cache, Encoding::Utf8, RsRegexMode::Default, MAX_REGEX_RS_BYTES)?;
 assert!(matches!(sx, Some((0, 3))));
 rec.reset(&mut pool);
 rt_assert_balanced(&pool)?;
@@ -1119,9 +1165,9 @@ assert!(af.len() == 2 && ad && af[0] == FieldRef::span(0, 1) && af[1] == FieldRe
 // 5. ensure_rec0 directly on borrowed record (borrow_lo > 0) with trailing sep, Float/Uninit/ConstS,
 //    clean `!rec0_dirty` no-op, and dirty rebuild of "00" -> Str (not Strnum).
 {
-let _layer_72 = rt::sys::fs::Empty::provide();
-let _layer_73 = rt::sys::stdio::Null::provide();
-let _layer_74 = rt::sys::process::Test::provide();
+let _layer_76 = rt::sys::fs::Empty::provide();
+let _layer_77 = rt::sys::stdio::Null::provide();
+let _layer_78 = rt::sys::process::Test::provide();
 
 let mut pool: StrPool = StrPool::new();
 let mut re_cache: RegexCache = RegexCache::new();
@@ -1182,9 +1228,9 @@ assert!(!s.is_modified() && s.lo == 12 && s.hi() == 345);
 let m: FieldRef = FieldRef::modified(7);
 assert!(m.is_modified() && m.mod_idx() == 7);
 {
-let _layer_75 = rt::sys::MemFs::provide();
-let _layer_76 = rt::sys::stdio::Capture::provide();
-let _layer_77 = rt::sys::process::Test::provide();
+let _layer_79 = rt::sys::MemFs::provide();
+let _layer_80 = rt::sys::stdio::Capture::provide();
+let _layer_81 = rt::sys::process::Test::provide();
 
 let mut pool: StrPool = StrPool::new();
 let mut rc: RegexCache = RegexCache::new();
@@ -1516,16 +1562,21 @@ assert!(rec.split_done == (k >= expected.len() as u64));
 }
 }
 assert!(find_nth_field_byte(data, b',', 0) == (0, 0));
+assert!(matches!(find_nth_field_byte_opt(data, b',', 0), None));
 for k in 1..=kmax {
 let got: (u64, u64) = find_nth_field_byte(data, b',', k);
+let got_opt: Option<(u64, u64)> = find_nth_field_byte_opt(data, b',', k);
 if k <= expected.len() as u64 {
 let want: FieldRef = expected[(k - 1) as usize];
 assert!(got == (want.lo, want.hi()));
+assert!(got_opt == Some((want.lo, want.hi())));
 } else {
 assert!(got == (0, 0));
+assert!(matches!(got_opt, None));
 }
 }
 assert!(find_nth_field_byte(data, b',', kmax + 7) == (0, 0));
+assert!(matches!(find_nth_field_byte_opt(data, b',', kmax + 7), None));
 }
 }
 let p_lens: &[u64] = &[0, 1, 31, 32, 63, 64, 65, 96, 128, 129];
@@ -1642,8 +1693,8 @@ let plain_end = compact_crlf_in_place(plain_buffer, 0, plain_length);
 fn bawk2_record_entry_points_perform_zero_heap_allocations() {
 rt::testing::check(|| {
 {
-let _layer_106 = rt::sys::fs::Empty::provide();
-let _layer_107 = rt::sys::process::Test::provide();
+let _layer_110 = rt::sys::fs::Empty::provide();
+let _layer_111 = rt::sys::process::Test::provide();
 
 let mut interior_reader = InputReader::from_mem(1, rt_bytes(b"HEADrest"));
 interior_reader.pos = 5;

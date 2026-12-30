@@ -50,6 +50,16 @@ Ok(())
 });
 }
 
+pub(crate) fn slug(s: &str) -> Str {
+let mut o: Vec<u8> = Vec::with_capacity(s.len() + 6);
+write_slug_attr(&mut o, s.as_bytes());
+if o.len() > 6 {
+rt::text::from_utf8_lossy(&o[5..o.len() - 1])
+} else {
+Str::new()
+}
+}
+
 #[test]
 fn heading_slugs_keep_underscores_collapse_dashes_and_omit_empty_ids() {
 rt::testing::check(|| {
@@ -425,6 +435,138 @@ let trace: Str = stream_events_trace(&basic, Flavor::CommonMark, 1);
 assert_eq!(&*trace, &*stream_events_trace(&basic, Flavor::CommonMark, full));
 assert_eq!(&*trace, &*stream_events_trace(&plain, Flavor::CommonMark, 1));
 assert_eq!(&*source_trace(&basic, Flavor::Gfm, 1), &*source_trace(&basic, Flavor::Gfm, full));
+Ok(())
+});
+}
+
+#[test]
+fn blank_line_after_unterminated_raw_html_block_inside_a_list_loosens_it() {
+rt::testing::check(|| {
+let mut cm = Options::commonmark();
+cm.unsafe_html = true;
+let mut gfm = Options::gfm();
+gfm.unsafe_html = true;
+let mut doc_opts = Options::plain();
+doc_opts.unsafe_html = true;
+let openers: [(Str, Str); 7] = [(Str::lit("<style>"), Str::lit("&lt;style>")), (Str::lit("<pre>"), Str::lit("<pre>")), (Str::lit("<script>"), Str::lit("&lt;script>")), (Str::lit("<?php"), Str::lit("<?php")), (Str::lit("<![CDATA["), Str::lit("<![CDATA[")), (Str::lit("<!DOCTYPE html"), Str::lit("<!DOCTYPE html")), (Str::lit("<style"), Str::lit("&lt;style"))];
+for (open, gfm_open) in openers.iter() {
+let src = rt::text(&[&"1. ", &open, &"\n\n1. bar\n"]);
+let cm_want = rt::text(&[&"<ol>\n<li>\n", &open, &"\n\n</li>\n<li>\n<p>bar</p>\n</li>\n</ol>\n"]);
+let gfm_want = rt::text(&[&"<ol>\n<li>\n", &gfm_open, &"\n\n</li>\n<li>\n<p>bar</p>\n</li>\n</ol>\n"]);
+assert_eq!(&*to_html_with(&src, cm), &*cm_want);
+assert_eq!(&*to_html_with(&src, gfm), &*gfm_want);
+}
+let bullet_want = "<ul>\n<li>\n<style>\n\n</li>\n<li>\n<p>bar</p>\n</li>\n</ul>\n";
+assert_eq!(&*to_html_with("- <style>\n\n- bar\n", cm), AsRef::<str>::as_ref(&bullet_want));
+let doc_want = "<ul>\n<li><style>\n\n</li>\n<li><p>bar</p>\n</li>\n</ul>\n";
+assert_eq!(&*to_html_with("- <style>\n\n- bar\n", doc_opts), AsRef::<str>::as_ref(&doc_want));
+// Earlier item in the same list also becomes loose.
+let three = "1. a\n2. <style>\n\n3. bar\n";
+let three_want = rt::str_concat("<ol>\n<li>\n<p>a</p>\n</li>\n<li>\n<style>\n\n</li>\n", "<li>\n<p>bar</p>\n</li>\n</ol>\n");
+assert_eq!(&*to_html_with(three, cm), &*three_want);
+// Indented blank line and blank line after body inside an unterminated raw block.
+assert_eq!(&*to_html_with("1. <style>\n   \n1. bar\n", cm), "<ol>\n<li>\n<style>\n\n</li>\n<li>\n<p>bar</p>\n</li>\n</ol>\n");
+assert_eq!(&*to_html_with("1. <style>\n\n   bar\n\n2. baz\n", cm), "<ol>\n<li>\n<style>\n\nbar\n\n</li>\n<li>\n<p>baz</p>\n</li>\n</ol>\n");
+// Non-blank lines after a blank line inside a raw block keep the list tight.
+let closed_comment = "1. <!-- c\n\n   -->\n1. x\n";
+let closed_want = "<ol>\n<li>\n<!-- c\n\n-->\n</li>\n<li>x</li>\n</ol>\n";
+assert_eq!(&*to_html_with(closed_comment, cm), AsRef::<str>::as_ref(&closed_want));
+let body_after = "1. <style>\n\n   bar\n1. x\n";
+let body_want = "<ol>\n<li>\n<style>\n\nbar\n</li>\n<li>x</li>\n</ol>\n";
+assert_eq!(&*to_html_with(body_after, cm), AsRef::<str>::as_ref(&body_want));
+// Blank line inside a quoted raw block stays scoped to the quote.
+let quoted = "- > <style>\n  >\n- next\n";
+let quoted_want = rt::str_concat("<ul>\n<li>\n<blockquote>\n<style>\n\n</blockquote>\n</li>\n", "<li>next</li>\n</ul>\n");
+assert_eq!(&*to_html_with(quoted, cm), &*quoted_want);
+// Escaped raw HTML (unsafe_html = false) and 1-byte chunked EventStream parity.
+let escaped_want = "<ol>\n<li>\n<p>&lt;style&gt;\n</p>\n</li>\n<li>\n<p>bar</p>\n</li>\n</ol>\n";
+assert_eq!(&*to_html_with("1. <style>\n\n1. bar\n", Options::commonmark()), AsRef::<str>::as_ref(&escaped_want));
+let sample = "1. <style>\n\n1. bar\n";
+let full = sample.len() as u64;
+assert_eq!(&*stream_events_trace(sample, Flavor::CommonMark, 1), &*stream_events_trace(sample, Flavor::CommonMark, full));
+assert_eq!(&*source_trace(sample, Flavor::CommonMark, 1), &*source_trace(sample, Flavor::CommonMark, full));
+Ok(())
+});
+}
+
+#[test]
+fn list_item_starting_with_a_link_reference_definition_keeps_text_after_blank_line() {
+rt::testing::check(|| {
+let cm = Options::commonmark();
+let gfm = Options::gfm();
+let basic = "1. [docs]: /docs\n\n   Install it.\n2. Run it.\n";
+let basic_want = "<ol>\n<li>Install it.</li>\n<li>Run it.</li>\n</ol>\n";
+assert_eq!(&*to_html_with(basic, cm), AsRef::<str>::as_ref(&basic_want));
+assert_eq!(&*to_html_with(basic, gfm), AsRef::<str>::as_ref(&basic_want));
+assert_eq!(&*to_html(basic), AsRef::<str>::as_ref(&basic_want));
+// The definition resolves both inside the item and as a forward reference.
+let linked = "See [docs].\n\n1. [docs]: /docs\n\n   Install [docs].\n2. Run it.\n";
+let linked_want = rt::str_concat("<p>See <a href=\"/docs\">docs</a>.</p>\n<ol>\n", "<li>Install <a href=\"/docs\">docs</a>.</li>\n<li>Run it.</li>\n</ol>\n");
+assert_eq!(&*to_html_with(linked, cm), &*linked_want);
+// Duplicate definition is still consumed and keeps the item non-empty.
+let dup = "[docs]: /first\n\n1. [docs]: /second\n\n   Read [docs].\n";
+let dup_want = "<ol>\n<li>Read <a href=\"/first\">docs</a>.</li>\n</ol>\n";
+assert_eq!(&*to_html_with(dup, cm), AsRef::<str>::as_ref(&dup_want));
+// Multiple definitions, single leading blank line, bullet lists, and quotes.
+let multi = "1. [a]: /a\n   [b]: /b\n\n   Use [a] and [b].\n";
+assert_eq!(&*to_html_with(multi, cm), "<ol>\n<li>Use <a href=\"/a\">a</a> and <a href=\"/b\">b</a>.</li>\n</ol>\n");
+assert_eq!(&*to_html_with("1.\n   [docs]: /docs\n\n   Install it.\n", cm), "<ol>\n<li>Install it.</li>\n</ol>\n");
+assert_eq!(&*to_html_with("- [docs]: /docs\n\n  Install it.\n- Run it.\n", cm), "<ul>\n<li>Install it.</li>\n<li>Run it.</li>\n</ul>\n");
+assert_eq!(&*to_html_with("> 1. [docs]: /docs\n>\n>    Install it.\n> 2. Run it.\n", cm), &*rt::text(&[&"<blockquote>\n", &basic_want, &"</blockquote>\n"]));
+// Blank lines between two real blocks or between peer items still loosen the list.
+assert_eq!(&*to_html_with("1. [docs]: /docs\n\n   One.\n\n   Two.\n2. Run.\n", cm), "<ol>\n<li>\n<p>One.</p>\n<p>Two.</p>\n</li>\n<li>\n<p>Run.</p>\n</li>\n</ol>\n");
+assert_eq!(&*to_html_with("1. [docs]: /docs\n\n2. Run.\n", cm), "<ol>\n<li></li>\n<li>\n<p>Run.</p>\n</li>\n</ol>\n");
+assert_eq!(&*to_html_with("1. [docs]: /docs\n\n   Install it.\n\n2. Run.\n", cm), "<ol>\n<li>\n<p>Install it.</p>\n</li>\n<li>\n<p>Run.</p>\n</li>\n</ol>\n");
+// Unindented text and truly empty items still close the list.
+assert_eq!(&*to_html_with("1. [docs]: /docs\n\nOutside.\n", cm), "<ol>\n<li></li>\n</ol>\n<p>Outside.</p>\n");
+assert_eq!(&*to_html_with("1.\n\n   [docs]: /docs\n\n   Outside [docs].\n", cm), "<ol>\n<li></li>\n</ol>\n<p>Outside <a href=\"/docs\">docs</a>.</p>\n");
+// 1-byte chunked streaming and EventStream source-span parity.
+let full = linked.len() as u64;
+assert_eq!(&*stream_events_trace(linked, Flavor::CommonMark, 1), &*stream_events_trace(linked, Flavor::CommonMark, full));
+assert_eq!(&*source_trace(basic, Flavor::CommonMark, 1), &*source_trace(basic, Flavor::CommonMark, basic.len() as u64));
+Ok(())
+});
+}
+
+#[test]
+fn trailing_link_reference_definition_keeps_final_list_item_tight() {
+rt::testing::check(|| {
+let cm = Options::commonmark();
+let gfm = Options::gfm();
+let single = "- foo\n\n  [a]: /url\n";
+let single_want = "<ul>\n<li>foo</li>\n</ul>\n";
+assert_eq!(&*to_html_with(single, cm), AsRef::<str>::as_ref(&single_want));
+assert_eq!(&*to_html_with(single, gfm), AsRef::<str>::as_ref(&single_want));
+assert_eq!(&*to_html(single), AsRef::<str>::as_ref(&single_want));
+let linked = "- see [a]\n\n  [a]: /url\n";
+let linked_want = "<ul>\n<li>see <a href=\"/url\">a</a></li>\n</ul>\n";
+assert_eq!(&*to_html_with(linked, cm), AsRef::<str>::as_ref(&linked_want));
+// Ordered, final item of a list, multi-line/multiple defs, and following outside blocks.
+assert_eq!(&*to_html_with("1. one\n2. two\n\n   [a]:\n   /url\n", cm), "<ol>\n<li>one</li>\n<li>two</li>\n</ol>\n");
+assert_eq!(&*to_html_with("- foo\n\n  [a]: /a\n\n  [b]: /b\n", cm), AsRef::<str>::as_ref(&single_want));
+assert_eq!(&*to_html_with("- foo\n\n  [a]: /url\n\noutside\n", cm), "<ul>\n<li>foo</li>\n</ul>\n<p>outside</p>\n");
+assert_eq!(&*to_html_with("- foo\n\n  [a]: /url\n# hi\n", cm), "<ul>\n<li>foo</li>\n</ul>\n<h1>hi</h1>\n");
+assert_eq!(&*to_html_with("- foo\n\n  [a]: /url\n+ bar\n", cm), "<ul>\n<li>foo</li>\n</ul>\n<ul>\n<li>bar</li>\n</ul>\n");
+// Nested list and quote boundaries match cmark 0.31.2.
+assert_eq!(&*to_html_with("- a\n  - b\n\n    [ref]: /url\n", cm), "<ul>\n<li>a\n<ul>\n<li>b</li>\n</ul>\n</li>\n</ul>\n");
+assert_eq!(&*to_html_with("- a\n  - b\n\n    [ref]: /url\n- d\n", cm), "<ul>\n<li>\n<p>a</p>\n<ul>\n<li>b</li>\n</ul>\n</li>\n<li>\n<p>d</p>\n</li>\n</ul>\n");
+let quoted = "- > - b\n  >\n  >   [ref]: /url\n- d\n";
+let quoted_want = rt::str_concat("<ul>\n<li>\n<blockquote>\n<ul>\n<li>b</li>\n</ul>\n</blockquote>\n</li>\n", "<li>d</li>\n</ul>\n");
+assert_eq!(&*to_html_with(quoted, cm), &*quoted_want);
+// CommonMark 0.31.2 example 317 and any following real block still loosen the list.
+assert_eq!(&*to_html_with("- a\n- b\n\n  [ref]: /url\n- d\n", cm), "<ul>\n<li>\n<p>a</p>\n</li>\n<li>\n<p>b</p>\n</li>\n<li>\n<p>d</p>\n</li>\n</ul>\n");
+assert_eq!(&*to_html_with("- foo\n\n  [a]: /url\n  bar\n", cm), "<ul>\n<li>\n<p>foo</p>\n<p>bar</p>\n</li>\n</ul>\n");
+assert_eq!(&*to_html_with("- foo\n\n  [a]: /url\nbar\n", cm), "<ul>\n<li>\n<p>foo</p>\n<p>bar</p>\n</li>\n</ul>\n");
+assert_eq!(&*to_html_with("- foo\n\n  [not a def]\n", cm), "<ul>\n<li>\n<p>foo</p>\n<p>[not a def]</p>\n</li>\n</ul>\n");
+assert_eq!(&*to_html_with("- foo\n\n  [a]: /url\n  # hi\n", cm), "<ul>\n<li>\n<p>foo</p>\n<h1>hi</h1>\n</li>\n</ul>\n");
+assert_eq!(&*to_html_with("- foo\n\n  [a]: /url\n  ---\n", cm), "<ul>\n<li>\n<p>foo</p>\n<hr />\n</li>\n</ul>\n");
+assert_eq!(&*to_html_with("- foo\n\n  [a]: /url\n  ===\n", cm), "<ul>\n<li>\n<p>foo</p>\n<p>===</p>\n</li>\n</ul>\n");
+assert_eq!(&*to_html_with("- foo\n\n  [a]: /url\n  bar\n  ===\n", cm), "<ul>\n<li>\n<p>foo</p>\n<h1>bar</h1>\n</li>\n</ul>\n");
+assert!(has(&to_html_with("- foo\n\n  [a] | b\n  --- | ---\n", gfm), "<p>foo</p>"));
+assert!(has(&to_html_with("- foo\n\n  [a]: /url\n  | x |\n  | - |\n", gfm), "<p>foo</p>"));
+// 1-byte chunked streaming and source-span parity.
+assert_eq!(&*stream_events_trace(linked, Flavor::CommonMark, 1), &*stream_events_trace(linked, Flavor::CommonMark, linked.len() as u64));
+assert_eq!(&*source_trace(single, Flavor::CommonMark, 1), &*source_trace(single, Flavor::CommonMark, single.len() as u64));
 Ok(())
 });
 }

@@ -44,7 +44,7 @@ path_bytes(path)
 Bytes::new()
 }, field_sep: FieldSep { custom: false, bytes: Bytes::new() }, ctx_field_sep: FieldSep { custom: false, bytes: Bytes::new() }, fmt, json: opts.json, only_matching: opts.only_matching, vimgrep: opts.vimgrep, heading, ctx_sep_on, ctx_sep, with_filename: opts.with_filename, invert: opts.invert, word: opts.word && !query_no_unicode(opts), ignore_case: opts.ignore_case, fixed: opts.fixed, no_unicode: opts.no_unicode, replace: None, query: Str::new(), patterns: Vec::new() };
 if matches!(shape, Shape::Context) {
-paint.path = shown_path_bytes(path, opts.path_separator);
+paint.path = shown_path_bytes(path, opts.path_separator, rt::path::host_flavor());
 paint.field_sep = clone_field_sep(&opts.field_sep);
 paint.ctx_field_sep = clone_field_sep(&opts.field_context_sep);
 paint.replace = match &opts.replace {
@@ -129,6 +129,7 @@ let mut probe_opts: Options = Options::new();
 probe_opts.ignore_case = paint.ignore_case;
 probe_opts.word = paint.word;
 probe_opts.crlf = paint.fmt.crlf;
+probe_opts.null_data = paint.fmt.term == 0;
 probe_opts.fixed = paint.fixed;
 probe_opts.no_unicode = paint.no_unicode;
 probe_opts.query = paint.query.clone();
@@ -150,7 +151,7 @@ LineKind::Match
 } else {
 LineKind::Context
 };
-let need_inv_ctx_subs: bool = paint.invert && !matched && (paint.json || paint.only_matching || matches!(paint.replace, Some(_)) || paint.fmt.color || paint.fmt.show_col);
+let need_inv_ctx_subs: bool = paint.invert && !matched && (paint.json || paint.only_matching || paint.vimgrep || matches!(paint.replace, Some(_)) || paint.fmt.color || paint.fmt.show_col);
 if paint.json {
 // `--json` names the real path; `--path-separator` rewrites displayed paths only.
 let jpath = if !paint.raw_path.is_empty() {
@@ -162,7 +163,7 @@ if !started {
 json_begin(out, jpath);
 }
 if need_inv_ctx_subs {
-let sc: Scan = match scan_block(text, &make_inv_probe_opts(paint), e, Some(1), true) { Ok(v) => v, Err(Errno { .. }) => Scan { lines: Vec::new(), binary: false }, };
+let sc: Scan = match scan_part(text, &make_inv_probe_opts(paint), e, Some(1), true) { Ok(v) => v, Err(Errno { .. }) => Scan { lines: Vec::new(), binary: false }, };
 let csubs = if !sc.lines.is_empty() {
 &sc.lines[0].matches
 } else {
@@ -186,7 +187,7 @@ push_context_sep(out, &sep, paint.fmt);
 let msep = paint.field_sep.or_default(b":");
 let csep = paint.ctx_field_sep.or_default(b"-");
 if need_inv_ctx_subs {
-let sc: Scan = match scan_block(text, &make_inv_probe_opts(paint), e, Some(1), true) { Ok(v) => v, Err(Errno { .. }) => Scan { lines: Vec::new(), binary: false }, };
+let sc: Scan = match scan_part(text, &make_inv_probe_opts(paint), e, Some(1), true) { Ok(v) => v, Err(Errno { .. }) => Scan { lines: Vec::new(), binary: false }, };
 let csubs = if !sc.lines.is_empty() {
 &sc.lines[0].matches
 } else {
@@ -194,6 +195,8 @@ subs
 };
 if paint.only_matching && !csubs.is_empty() {
 push_only_matching(out, &paint.path, number, offset, text, csubs, kind, csep, paint.fmt, &paint.replace, e);
+} else if paint.vimgrep && !csubs.is_empty() {
+push_vimgrep_line(out, &paint.path, number, offset, text, csubs, kind, csep, paint.fmt, &paint.replace, e);
 } else {
 push_prefix_at(out, &paint.path, number, first_col(csubs), offset, kind, msep, csep, paint.fmt);
 push_line_body(out, text, csubs, kind, paint.fmt, &paint.replace, e);

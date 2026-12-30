@@ -1,0 +1,40 @@
+namespace probrun
+
+priv fn pr_draw() -> u64 needs { Gen } {
+    let x = std.Gen.below(17)
+    Gen.show("x", x)
+    x
+}
+
+@seed(0)
+@trials(3)
+prop "pr draws continue in helpers" (raw: u64) {
+    let x = pr_draw()
+    let y = Gen.range(10, 20)
+    let b = Gen.bool()
+    assert Gen.cursor() == 4
+    if raw == 0 {
+        assert x == 0 && y == 10 && !b
+    } else if raw == 7960286522194355700u64 {
+        assert x == 9 && y == 17 && !b
+    } else {
+        assert raw == 13757245211066428519u64 && x == 0 && y == 17 && !b
+    }
+}
+
+@trials(1)
+@seed(11400714819323198485)
+prop "pr guard rejects the zero probe" (raw: u64) where raw != 0 {
+    assert raw == 487617019471545679u64
+    assert Gen.below(17) == 2
+    let bytes = Gen.any<[u8; 4]>()
+    assert bytes.len == 4 && Gen.cursor() == 6
+}
+
+prop "pr default trials" {
+    let value: Option<u64> = .Some(Gen.below(Gen.range(1, 9)))
+    let assert .Some(draw) = value
+    assert draw < 9
+    let edge: Option<u64> = .Some(std.u64.MAX)
+    assert edge is .Some(std.u64.MAX)
+}

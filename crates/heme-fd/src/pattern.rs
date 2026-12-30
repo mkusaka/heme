@@ -180,7 +180,7 @@ pub(crate) ands: Vec<Compiled>,
 impl Pattern {
 /// Compiles a pattern for `flavor`: under `PathFlavor.Windows`, `\\` normalizes to `/` for
 /// literal and glob patterns (never regex, preserving escapes such as `\\.` and `\\d`).
-pub fn compile_in(flavor: PathFlavor, text: &str, kind: Kind, case: Case, reach: Reach) -> Result<Pattern, heme_regex::Refused> {
+pub fn compile(text: &str, kind: Kind, case: Case, reach: Reach, flavor: PathFlavor) -> Result<Pattern, heme_regex::Refused> {
 if text.is_empty() {
 return Ok(Pattern { compiled: Compiled::Empty, reach, ands: Vec::new() });
 }
@@ -676,14 +676,8 @@ Compiled::Glob { pat: rt::owned(&pat), folded }
 }
 
 impl Pattern {
-pub fn compile(text: &str, kind: Kind, case: Case, reach: Reach) -> Result<Pattern, heme_regex::Refused> {
-Pattern::compile_in(rt::path::host_flavor(), text, kind, case, reach)
-}
-}
-
-impl Pattern {
 /// Compiles a literal pattern holding arbitrary raw OS bytes (possibly non-UTF-8) for `flavor`.
-pub fn compile_raw_literal_in(flavor: PathFlavor, raw: &[u8], case: Case, reach: Reach) -> Pattern {
+pub fn compile_raw_literal(raw: &[u8], case: Case, reach: Reach, flavor: PathFlavor) -> Pattern {
 let compiled: Compiled = if raw.is_empty() {
 Compiled::Empty
 } else if matches!(case, Case::Folded) {
@@ -692,13 +686,6 @@ folded_literal(flavor, raw)
 make_exact(literal_needle_bytes(flavor, raw, case))
 };
 Pattern { compiled, reach, ands: Vec::new() }
-}
-}
-
-impl Pattern {
-/// Compiles a literal pattern holding arbitrary raw OS bytes (possibly non-UTF-8).
-pub fn compile_raw_literal(raw: &[u8], case: Case, reach: Reach) -> Pattern {
-Pattern::compile_raw_literal_in(rt::path::host_flavor(), raw, case, reach)
 }
 }
 
@@ -1324,7 +1311,7 @@ None => None,
 impl Pattern {
 /// Adds one `--and` pattern: every extra pattern must match the same subject as the first.
 pub fn and_text(&mut self, text: &str, kind: Kind, case: Case) -> Result<(), heme_regex::Refused> {
-let extra: Pattern = Pattern::compile_in(rt::path::host_flavor(), text, kind, case, self.reach)?;
+let extra: Pattern = Pattern::compile(text, kind, case, self.reach, rt::path::host_flavor())?;
 self.ands.push(extra.compiled);
 Ok(())
 }

@@ -21,7 +21,7 @@ bp.wrapping_add(len)
 /// A clean prefix `first <= 256` is staged inline (`bp <= 262 <= 312` after the first entity).
 /// One 32-byte input block expands to at most `32 * 6 = 192` bytes, so every 8-byte slop store
 /// stays within `312 + 31 * 6 + 8 = 506 <= 512` and all source indices stay in `0..=bs.len`.
-pub(crate) fn rh_escape_slow(o: &mut Out, bs: &[u8], first: u64, xhtml: bool) {
+pub(crate) fn rh_escape_slow(o: &mut Vec<u8>, bs: &[u8], first: u64, xhtml: bool) {
 let n: u64 = bs.len() as u64;
 let mut buf: [u8; 512] = [0u8; 512];
 let mut bp: u64 = 0;
@@ -105,10 +105,10 @@ stage_copy32(&mut buf, bp, &bs[seg as usize..n as usize]);
 bp = bp.wrapping_add(n.wrapping_sub(seg));
 }
 }
-out_bytes(o, &buf[..bp as usize]);
+o.extend_from_slice(&buf[..bp as usize]);
 }
 
-pub(crate) fn rh_escape_xhtml(o: &mut Out, bs: &[u8]) {
+pub(crate) fn rh_escape_xhtml(o: &mut Vec<u8>, bs: &[u8]) {
 let n: u64 = bs.len() as u64;
 if n == 0 {
 return;
@@ -122,13 +122,13 @@ hit = hit.wrapping_add(1);
 hit = xhtml_special_at(bs, 0, n);
 }
 if hit == n {
-out_bytes(o, bs);
+o.extend_from_slice(bs);
 return;
 }
 rh_escape_slow(o, bs, hit, true);
 }
 
-pub(crate) fn rh_escape_html(o: &mut Out, bs: &[u8]) {
+pub(crate) fn rh_escape_html(o: &mut Vec<u8>, bs: &[u8]) {
 let n: u64 = bs.len() as u64;
 if n == 0 {
 return;
@@ -142,14 +142,14 @@ hit = hit.wrapping_add(1);
 hit = html_special_at(bs, 0, n);
 }
 if hit == n {
-out_bytes(o, bs);
+o.extend_from_slice(bs);
 return;
 }
 rh_escape_slow(o, bs, hit, false);
 }
 
 #[inline(always)]
-pub(crate) fn rh_escape(o: &mut Out, bs: &[u8], mode: RenderMode) {
+pub(crate) fn rh_escape(o: &mut Vec<u8>, bs: &[u8], mode: RenderMode) {
 if matches!(mode, RenderMode::Xhtml) {
 rh_escape_xhtml(o, bs);
 } else {
@@ -158,18 +158,18 @@ rh_escape_html(o, bs);
 }
 
 /// Emits raw HTML bytes with NUL (`\x00`) replaced by `U+FFFD` per CommonMark §2.3.
-pub(crate) fn rh_raw_no_nul(o: &mut Out, bs: &[u8]) {
+pub(crate) fn rh_raw_no_nul(o: &mut Vec<u8>, bs: &[u8]) {
 let n: u64 = bs.len() as u64;
 let mut at: u64 = 0;
 loop {
 let hit: u64 = rt::bytes::find_byte(bs, at, n, 0);
 if at < hit {
-out_bytes(o, &bs[at as usize..hit as usize]);
+o.extend_from_slice(&bs[at as usize..hit as usize]);
 }
 if hit >= n {
 break;
 }
-out_bytes(o, b"\xef\xbf\xbd");
+o.extend_from_slice(b"\xef\xbf\xbd");
 at = hit.wrapping_add(1);
 }
 }
@@ -179,12 +179,12 @@ at = hit.wrapping_add(1);
 #[derive(Clone, Debug)]
 pub(crate) struct HtmScratch {
 pub(crate) blk: Inlines,
-pub(crate) slugs: Map<Str, u64>,
+pub(crate) slugs: OrderedMap<Str, u64>,
 pub(crate) first_slug: Str,
 }
 
 pub(crate) fn htm_scratch_new() -> HtmScratch {
-HtmScratch { blk: block_scratch_new(), slugs: rt::Map::new(), first_slug: Str::new() }
+HtmScratch { blk: block_scratch_new(), slugs: OrderedMap::new(), first_slug: Str::new() }
 }
 
 #[inline(always)]
@@ -263,7 +263,7 @@ i
 
 /// Encode bytes, not Unicode scalars. Preserve already present percent escapes;
 /// ampersands and apostrophes are HTML attribute escapes, not URL escapes.
-pub(crate) fn html_url(o: &mut Out, s: &[u8], mode: RenderMode) {
+pub(crate) fn html_url(o: &mut Vec<u8>, s: &[u8], mode: RenderMode) {
 if matches!(mode, RenderMode::Html) {
 rh_escape(o, s, mode);
 return;
@@ -273,21 +273,21 @@ let mut st: u64 = 0;
 loop {
 let i = url_unsafe_at(s, st);
 if i > st {
-out_bytes(o, &s[st as usize..i as usize]);
+o.extend_from_slice(&s[st as usize..i as usize]);
 }
 if i >= n {
 break;
 }
 let b = s[i as usize];
 if b == b'&' {
-out_bytes(o, b"&amp;");
+o.extend_from_slice(b"&amp;");
 } else if b == b'\'' {
-out_bytes(o, b"&#x27;");
+o.extend_from_slice(b"&#x27;");
 } else if b == 0 {
-out_bytes(o, b"%EF%BF%BD");
+o.extend_from_slice(b"%EF%BF%BD");
 } else {
 let esc: [u8; 3] = [b'%', rt::enc::hex_digit_in(b as u64 >> 4, Case::Upper), rt::enc::hex_digit_in(b as u64, Case::Upper)];
-out_bytes(o, &esc);
+o.extend_from_slice(&esc);
 }
 st = i.wrapping_add(1);
 }
@@ -295,7 +295,7 @@ st = i.wrapping_add(1);
 
 /// GFM tagfilter changes only the opening '<' of the disallowed element,
 /// including occurrences in an otherwise opaque HTML block.
-pub(crate) fn html_raw(o: &mut Out, s: &[u8], opts: Options) {
+pub(crate) fn html_raw(o: &mut Vec<u8>, s: &[u8], opts: Options) {
 if !opts.unsafe_html {
 rh_escape(o, s, html_mode(opts));
 return;
@@ -315,54 +315,54 @@ break;
 }
 if gfm_disallowed_tag(&s[hit as usize..n as usize]) {
 if nul_at >= hit {
-out_bytes(o, &s[st as usize..hit as usize]);
+o.extend_from_slice(&s[st as usize..hit as usize]);
 } else {
 rh_raw_no_nul(o, &s[st as usize..hit as usize]);
 }
-out_bytes(o, b"&lt;");
+o.extend_from_slice(b"&lt;");
 st = hit + 1;
 }
 i = hit + 1;
 }
 if nul_at >= n {
-out_bytes(o, &s[st as usize..n as usize]);
+o.extend_from_slice(&s[st as usize..n as usize]);
 } else {
 rh_raw_no_nul(o, &s[st as usize..n as usize]);
 }
 }
 
 #[inline]
-pub(crate) fn html_title(o: &mut Out, s: &[u8], sc: &InlScratch, target: Target, mode: RenderMode) {
+pub(crate) fn html_title(o: &mut Vec<u8>, s: &[u8], sc: &InlScratch, target: Target, mode: RenderMode) {
 if let Some(t) = target.title {
 let bytes = target_bytes(s, sc, target.origin);
-out_bytes(o, b" title=\"");
+o.extend_from_slice(b" title=\"");
 rh_escape(o, &bytes[t.start as usize..t.end as usize], mode);
-out_byte(o, b'"');
+o.push(b'"');
 }
 }
 
-pub(crate) fn html_auto(o: &mut Out, url: &[u8], kind: AutoKind, opts: Options, inside: bool) {
+pub(crate) fn html_auto(o: &mut Vec<u8>, url: &[u8], kind: AutoKind, opts: Options, inside: bool) {
 let mode = html_mode(opts);
 let prefixed = matches!(kind, AutoKind::Email | AutoKind::Www);
 let link = !inside && (prefixed || trust_urls(opts) || safe_url_bytes(url));
 if link {
-out_bytes(o, b"<a href=\"");
+o.extend_from_slice(b"<a href=\"");
 match kind {
-AutoKind::Email => out_bytes(o, b"mailto:"),
-AutoKind::Www => out_bytes(o, b"http://"),
+AutoKind::Email => o.extend_from_slice(b"mailto:"),
+AutoKind::Www => o.extend_from_slice(b"http://"),
 AutoKind::Uri | AutoKind::Address => {},
 }
 html_url(o, url, mode);
-out_bytes(o, b"\">");
+o.extend_from_slice(b"\">");
 }
 rh_escape(o, url, mode);
 if link {
-out_bytes(o, b"</a>");
+o.extend_from_slice(b"</a>");
 }
 }
 
 #[inline]
-pub(crate) fn htm_inline_with_probe(o: &mut Out, s: &[u8], probe: u64, opts: Options, sc: &mut InlScratch) {
+pub(crate) fn htm_inline_with_probe(o: &mut Vec<u8>, s: &[u8], probe: u64, opts: Options, sc: &mut InlScratch) {
 let min_st: u64 = auto_probe_min_start(s, 0, probe);
 if min_st > 0 {
 let hit: u64 = inl_special_at_b(s, 0, min_st);
@@ -372,7 +372,7 @@ htm_emit_parsed(o, s, opts, sc);
 return;
 }
 }
-htm_inline_with_bare(o, s, bare_next_from(s, 0, probe), opts, sc);
+htm_inline_with_bare(o, s, bare_next_from(s, 0, probe), probe, opts, sc);
 }
 
 /// Plain text and code spans before the first structural marker need
@@ -380,7 +380,7 @@ htm_inline_with_bare(o, s, bare_next_from(s, 0, probe), opts, sc);
 /// label, escape, or possible autolink. The full parser then owns the
 /// suffix, including any trailing whitespace before a hard break.
 #[inline(always)]
-pub(crate) fn htm_inline_b(o: &mut Out, s: &[u8], opts: Options, sc: &mut InlScratch) {
+pub(crate) fn htm_inline_b(o: &mut Vec<u8>, s: &[u8], opts: Options, sc: &mut InlScratch) {
 if s.is_empty() {
 return;
 }
@@ -391,10 +391,10 @@ htm_inline_with_probe(o, s, p, opts, sc);
 return;
 }
 }
-htm_inline_with_bare(o, s, AUTO_NONE, opts, sc);
+htm_inline_with_bare(o, s, AUTO_NONE, s.len() as u64, opts, sc);
 }
 
-pub(crate) fn htm_inline_with_bare(o: &mut Out, s: &[u8], initial: AutoHit, opts: Options, sc: &mut InlScratch) {
+pub(crate) fn htm_inline_with_bare(o: &mut Vec<u8>, s: &[u8], initial: AutoHit, probe_at: u64, opts: Options, sc: &mut InlScratch) {
 let mode = html_mode(opts);
 let mut bare = initial;
 let mut stop = auto_start(bare, s.len() as u64);
@@ -406,6 +406,11 @@ let mut i: u64 = 0;
 while i < s.len() as u64 {
 let hit = inl_next_special(s, i, stop, &mut mbase, &mut mmask);
 if hit == s.len() as u64 {
+if probe_at < s.len() as u64 && has_raw_email(sc.flavor, &s[st as usize..s.len()]) {
+inl_parse_rest(s, st, s.len() as u64, bare, sc);
+htm_emit_parsed(o, s, opts, sc);
+return;
+}
 if st == 0 {
 rh_escape(o, s, mode);
 } else {
@@ -417,7 +422,7 @@ if hit < stop && s[hit as usize] == b'\n' && (hit == st || !ascii_whitespace(s[(
 i = hit + 1;
 continue;
 }
-if hit < stop && s[hit as usize] == b'`' {
+if hit < stop && s[hit as usize] == b'`' && !(probe_at < hit && has_raw_email(sc.flavor, &s[st as usize..hit as usize])) {
 let n = run_len_b(s, hit, s.len() as u64, b'`');
 if let Some(end) = find_tick_run_b(s, hit + n, n) {
 if st < hit {
@@ -433,20 +438,25 @@ stop = auto_start(bare, s.len() as u64);
 continue;
 }
 }
-if stop == s.len() as u64 && (s[hit as usize] == b'*' || s[hit as usize] == b'_') {
-let start = out_len(o);
+if stop == s.len() as u64 && (s[hit as usize] == b'*' || s[hit as usize] == b'_') && !(probe_at < s.len() as u64 && matches!(sc.flavor, Flavor::Gfm) && rt::bytes::find_byte(s, st, s.len() as u64, b'@') < s.len() as u64) {
+let start = o.len() as u64;
 sc.html_tags.compact = matches!(opts.flavor, Flavor::Gfm);
 if htm_emphasis(o, s, st, hit, mode, &mut sc.html_tags) {
 return;
 }
-out_truncate(o, start);
+o.truncate(start as usize);
 }
 inl_parse_rest(s, st, hit, bare, sc);
 htm_emit_parsed(o, s, opts, sc);
 return;
 }
 if st < s.len() as u64 {
+if probe_at < s.len() as u64 && has_raw_email(sc.flavor, &s[st as usize..s.len()]) {
+inl_parse_rest(s, st, s.len() as u64, bare, sc);
+htm_emit_parsed(o, s, opts, sc);
+} else {
 rh_escape(o, &s[st as usize..s.len()], mode);
+}
 }
 }
 
@@ -454,7 +464,7 @@ rh_escape(o, &s[st as usize..s.len()], mode);
 /// tag per open run. Equal one- and two-byte runs match in nesting order.
 /// Reject mixed openers, ambiguous flanks or partial matches; the caller
 /// rolls back this one trial and resolves the whole suffix normally.
-pub(crate) fn htm_emphasis(o: &mut Out, s: &[u8], from: u64, first: u64, mode: RenderMode, w: &mut TagWriter) -> bool {
+pub(crate) fn htm_emphasis(o: &mut Vec<u8>, s: &[u8], from: u64, first: u64, mode: RenderMode, w: &mut TagWriter) -> bool {
 if s.len() as u64 - from < 32 {
 let xh: bool = matches!(mode, RenderMode::Xhtml);
 for k in from..s.len() as u64 {
@@ -471,7 +481,7 @@ return false;
 }
 tw_reset(w);
 let marker = s[first as usize];
-let start = out_len(o);
+let start = o.len() as u64;
 let mut st = from;
 let mut i = first;
 let mut mbase: u64 = 0;
@@ -500,10 +510,10 @@ if ch != marker {
 return false;
 }
 if i > st {
-out_bytes(o, &s[st as usize..i as usize]);
+o.extend_from_slice(&s[st as usize..i as usize]);
 }
 if !w.compact || !redundant_strong(w, tag) {
-out_bytes(o, htm_open_bytes(tag));
+o.extend_from_slice(htm_open_bytes(tag));
 }
 tw_push(w, tag);
 st = i + n;
@@ -514,10 +524,10 @@ if parent_strong != matches!(tag, Tag::Strong) {
 return false;
 }
 if i > st {
-out_bytes(o, &s[st as usize..i as usize]);
+o.extend_from_slice(&s[st as usize..i as usize]);
 }
 if !w.compact || !redundant_strong(w, tag) {
-out_bytes(o, htm_close_bytes(tag));
+o.extend_from_slice(htm_close_bytes(tag));
 }
 paired = true;
 st = i + n;
@@ -532,29 +542,29 @@ if w.depth > 0 {
 if paired {
 return false;
 }
-out_truncate(o, start);
+o.truncate(start as usize);
 st = from;
 }
 if st < s.len() as u64 {
-out_bytes(o, &s[st as usize..s.len()]);
+o.extend_from_slice(&s[st as usize..s.len()]);
 }
 true
 }
 
 #[inline(always)]
-pub(crate) fn htm_source(o: &mut Out, s: &[u8], st: u64, en: u64, mode: RenderMode, frontier: &mut u64) {
+pub(crate) fn htm_source(o: &mut Vec<u8>, s: &[u8], st: u64, en: u64, mode: RenderMode, frontier: &mut u64) {
 if st >= *frontier {
 *frontier = escape_frontier(s, st, mode);
 }
 if en <= *frontier {
-out_bytes(o, &s[st as usize..en as usize]);
+o.extend_from_slice(&s[st as usize..en as usize]);
 } else {
 rh_escape(o, &s[st as usize..en as usize], mode);
 }
 }
 
 /// Grow once for the tags and the unescaped body, then copy straight into the buffer.
-pub(crate) fn htm_code_span(o: &mut Out, s: &[u8], st: u64, en: u64, mode: RenderMode, frontier: &mut u64) {
+pub(crate) fn htm_code_span(o: &mut Vec<u8>, s: &[u8], st: u64, en: u64, mode: RenderMode, frontier: &mut u64) {
 let text = &s[st as usize..en as usize];
 let clean: bool = if en <= *frontier {
 true
@@ -571,16 +581,16 @@ false
 if clean {
 let (a, b) = code_span_bounds(text);
 let body_len = b - a;
-out_reserve(o, 13 + body_len);
-out_bytes(o, b"<code>");
+{ let spare__ = 13 + body_len; buf_reserve(o, spare__) };
+o.extend_from_slice(b"<code>");
 if body_len > 0 {
-out_bytes(o, &text[a as usize..b as usize]);
+o.extend_from_slice(&text[a as usize..b as usize]);
 }
-out_bytes(o, b"</code>");
+o.extend_from_slice(b"</code>");
 } else {
-out_bytes(o, b"<code>");
+o.extend_from_slice(b"<code>");
 emit_code_span(o, text, mode);
-out_bytes(o, b"</code>");
+o.extend_from_slice(b"</code>");
 }
 }
 
@@ -599,24 +609,24 @@ esc_special_at(s, start, s.len() as u64, 10, if matches!(mode, RenderMode::Xhtml
 /// Paired open/close tokens make both the outer link and an image's plain
 /// description iterative. No label is reparsed, even inside an image.
 #[cold]
-pub(crate) fn htm_emit_image(o: &mut Out, s: &[u8], sc: &InlScratch, slot: u64, allowed: bool, mode: RenderMode, from: u64, tlen: u64) -> u64 {
+pub(crate) fn htm_emit_image(o: &mut Vec<u8>, s: &[u8], sc: &InlScratch, slot: u64, allowed: bool, mode: RenderMode, from: u64, tlen: u64) -> u64 {
 let link = sc.links[slot as usize];
 if allowed {
-out_bytes(o, b"<img src=\"");
+o.extend_from_slice(b"<img src=\"");
 html_url(o, link_dest(s, sc, link.target), mode);
-out_bytes(o, b"\" alt=\"");
+o.extend_from_slice(b"\" alt=\"");
 }
 let mut ti = from + 1;
 while ti < tlen {
 let t = sc.toks[ti as usize];
 if let Tok::Close(cid) = t && cid == slot {
 if allowed {
-out_byte(o, b'"');
+o.push(b'"');
 html_title(o, s, sc, link.target, mode);
 if matches!(mode, RenderMode::Xhtml) {
-out_bytes(o, b" />");
+o.extend_from_slice(b" />");
 } else {
-out_byte(o, b'>');
+o.push(b'>');
 }
 }
 return ti;
@@ -628,7 +638,7 @@ ti += 1;
 ti
 }
 
-pub(crate) fn htm_emit_parsed(o: &mut Out, s: &[u8], opts: Options, sc: &mut InlScratch) {
+pub(crate) fn htm_emit_parsed(o: &mut Vec<u8>, s: &[u8], opts: Options, sc: &mut InlScratch) {
 let mode = html_mode(opts);
 let xhtml: bool = matches!(mode, RenderMode::Xhtml);
 let compact: bool = matches!(opts.flavor, Flavor::Gfm);
@@ -659,7 +669,7 @@ rh_escape(o, &s[st as usize..en as usize], mode);
 }
 },
 Tok::TextPool { st, en } => {
-let tp = out_view_range(&sc.pool, st, en);
+let tp = &sc.pool[st as usize..en as usize];
 if tp.len() <= 16 && is_plain_code_short(tp, xhtml) {
 stage_put(o, &mut buf, &mut bp, tp);
 } else {
@@ -694,9 +704,9 @@ stage_copy32(&mut buf, bp.wrapping_add(6).wrapping_add(blen), b"</code>");
 bp = bp.wrapping_add(13u64.wrapping_add(blen));
 } else {
 stage_flush(o, &buf, &mut bp);
-out_bytes(o, b"<code>");
-out_bytes(o, &text[a as usize..b as usize]);
-out_bytes(o, b"</code>");
+o.extend_from_slice(b"<code>");
+o.extend_from_slice(&text[a as usize..b as usize]);
+o.extend_from_slice(b"</code>");
 }
 } else {
 stage_flush(o, &buf, &mut bp);
@@ -713,15 +723,23 @@ html_auto(o, &s[st as usize..en as usize], AutoKind::Uri, opts, anchor);
 },
 Tok::AutoUriPool { st, en } => {
 stage_flush(o, &buf, &mut bp);
-html_auto(o, out_view_range(&sc.pool, st, en), AutoKind::Uri, opts, anchor);
+html_auto(o, &sc.pool[st as usize..en as usize], AutoKind::Uri, opts, anchor);
 },
 Tok::AutoEmail { st, en } => {
 stage_flush(o, &buf, &mut bp);
 html_auto(o, &s[st as usize..en as usize], AutoKind::Email, opts, anchor);
 },
+Tok::AutoEmailPool { st, en } => {
+stage_flush(o, &buf, &mut bp);
+html_auto(o, &sc.pool[st as usize..en as usize], AutoKind::Email, opts, anchor);
+},
 Tok::AutoAddr { st, en } => {
 stage_flush(o, &buf, &mut bp);
 html_auto(o, &s[st as usize..en as usize], AutoKind::Address, opts, anchor);
+},
+Tok::AutoAddrPool { st, en } => {
+stage_flush(o, &buf, &mut bp);
+html_auto(o, &sc.pool[st as usize..en as usize], AutoKind::Address, opts, anchor);
 },
 Tok::AutoWww { st, en } => {
 stage_flush(o, &buf, &mut bp);
@@ -755,11 +773,11 @@ buf[bp.wrapping_add(1) as usize] = b'>';
 bp = bp.wrapping_add(2);
 } else {
 stage_flush(o, &buf, &mut bp);
-out_bytes(o, b"<a href=\"");
+o.extend_from_slice(b"<a href=\"");
 html_url(o, dest, mode);
-out_byte(o, b'"');
+o.push(b'"');
 html_title(o, s, sc, link.target, mode);
-out_byte(o, b'>');
+o.push(b'>');
 }
 }
 }
@@ -784,7 +802,7 @@ buf[bp as usize] = 10;
 bp = bp.wrapping_add(1);
 } else {
 stage_flush(o, &buf, &mut bp);
-out_byte(o, 10);
+o.push(10);
 }
 }
 },
@@ -845,60 +863,60 @@ Align::Center => if gfm {
 }
 
 #[inline(always)]
-pub(crate) fn out_cell_open(o: &mut Out, head: bool, align: Align, gfm: bool) {
+pub(crate) fn out_cell_open(o: &mut Vec<u8>, head: bool, align: Align, gfm: bool) {
 if head {
 match align {
-Align::None => out_bytes(o, b"<th>"),
+Align::None => o.extend_from_slice(b"<th>"),
 Align::Left => if gfm {
-out_bytes(o, b"<th align=\"left\">");
+o.extend_from_slice(b"<th align=\"left\">");
 } else {
-out_bytes(o, b"<th style=\"text-align: left\">");
+o.extend_from_slice(b"<th style=\"text-align: left\">");
 },
 Align::Right => if gfm {
-out_bytes(o, b"<th align=\"right\">");
+o.extend_from_slice(b"<th align=\"right\">");
 } else {
-out_bytes(o, b"<th style=\"text-align: right\">");
+o.extend_from_slice(b"<th style=\"text-align: right\">");
 },
 Align::Center => if gfm {
-out_bytes(o, b"<th align=\"center\">");
+o.extend_from_slice(b"<th align=\"center\">");
 } else {
-out_bytes(o, b"<th style=\"text-align: center\">");
+o.extend_from_slice(b"<th style=\"text-align: center\">");
 },
 }
 } else {
 match align {
-Align::None => out_bytes(o, b"<td>"),
+Align::None => o.extend_from_slice(b"<td>"),
 Align::Left => if gfm {
-out_bytes(o, b"<td align=\"left\">");
+o.extend_from_slice(b"<td align=\"left\">");
 } else {
-out_bytes(o, b"<td style=\"text-align: left\">");
+o.extend_from_slice(b"<td style=\"text-align: left\">");
 },
 Align::Right => if gfm {
-out_bytes(o, b"<td align=\"right\">");
+o.extend_from_slice(b"<td align=\"right\">");
 } else {
-out_bytes(o, b"<td style=\"text-align: right\">");
+o.extend_from_slice(b"<td style=\"text-align: right\">");
 },
 Align::Center => if gfm {
-out_bytes(o, b"<td align=\"center\">");
+o.extend_from_slice(b"<td align=\"center\">");
 } else {
-out_bytes(o, b"<td style=\"text-align: center\">");
+o.extend_from_slice(b"<td style=\"text-align: center\">");
 },
 }
 }
 }
 
 /// Only a cell containing a backslash can require a copy to remove a pipe escape, and
-/// only a cell containing `:`, `@`, or `ww` can contain a bare GFM autolink. Carry
-/// both frontiers across cells and rows.
+/// among plain-ASCII cells without `&`, only one containing `:/`, `@`, or `ww` can contain
+/// a bare GFM autolink. Carry both frontiers across cells and rows.
 #[cold]
-pub(crate) fn htm_emit_cell_escaped(o: &mut Out, sb: &[u8], sp: Span, opts: Options, blk: &mut Inlines) {
+pub(crate) fn htm_emit_cell_escaped(o: &mut Vec<u8>, sb: &[u8], sp: Span, opts: Options, blk: &mut Inlines) {
 blk.cell_buf.clear();
 unescape_pipes_into(&mut blk.cell_buf, sb, sp.start, sp.end);
-htm_inline_b(o, blk.cell_buf.view_of(), opts, &mut blk.inl);
+htm_inline_b(o, &blk.cell_buf, opts, &mut blk.inl);
 }
 
 #[inline(always)]
-pub(crate) fn htm_emit_cell(o: &mut Out, sb: &[u8], sp: Span, opts: Options, blk: &mut Inlines, escape: &mut u64, auto_hit: &mut u64) {
+pub(crate) fn htm_emit_cell(o: &mut Vec<u8>, sb: &[u8], sp: Span, opts: Options, blk: &mut Inlines, escape: &mut u64, auto_hit: &mut u64) {
 if *escape < sp.start {
 *escape = rt::bytes::find_byte(sb, sp.start, sb.len() as u64, b'\\');
 }
@@ -920,7 +938,7 @@ if *auto_hit >= sp.end {
 let xhtml: bool = !matches!(opts.flavor, Flavor::Document);
 if cell.len() < 32 {
 if is_plain_cell_short(cell, xhtml) {
-out_bytes(o, cell);
+o.extend_from_slice(cell);
 return;
 }
 if cell.len() >= 3 && cell[0] == 96 && cell[(cell.len() as u64).wrapping_sub(1) as usize] == 96 && cell[1] != 96 {
@@ -932,7 +950,7 @@ let mut cbuf: [u8; 48] = [0u8; 48];
 stage_copy32(&mut cbuf, 0, b"<code>");
 stage_copy32(&mut cbuf, 6, &inner[a as usize..b as usize]);
 stage_copy32(&mut cbuf, 6u64.wrapping_add(body_len), b"</code>");
-out_bytes(o, &cbuf[..13u64.wrapping_add(body_len) as usize]);
+o.extend_from_slice(&cbuf[..13u64.wrapping_add(body_len) as usize]);
 return;
 }
 }
@@ -943,23 +961,23 @@ let mut sbuf: [u8; 48] = [0u8; 48];
 stage_copy32(&mut sbuf, 0, b"<strong>");
 stage_copy32(&mut sbuf, 8, inner);
 stage_copy32(&mut sbuf, 8u64.wrapping_add(inner.len() as u64), b"</strong>");
-out_bytes(o, &sbuf[..17u64.wrapping_add(inner.len() as u64) as usize]);
+o.extend_from_slice(&sbuf[..17u64.wrapping_add(inner.len() as u64) as usize]);
 return;
 }
 }
 }
-htm_inline_with_bare(o, cell, AUTO_NONE, opts, &mut blk.inl);
+htm_inline_with_bare(o, cell, AUTO_NONE, cell.len() as u64, opts, &mut blk.inl);
 } else {
 htm_inline_with_probe(o, cell, (*auto_hit).wrapping_sub(sp.start), opts, &mut blk.inl);
 }
 }
 
-pub(crate) fn htm_emit_head_cell(o: &mut Out, sb: &[u8], sp: Span, opts: Options, blk: &mut Inlines, escape: &mut u64, auto_hit: &mut u64) {
+pub(crate) fn htm_emit_head_cell(o: &mut Vec<u8>, sb: &[u8], sp: Span, opts: Options, blk: &mut Inlines, escape: &mut u64, auto_hit: &mut u64) {
 htm_emit_cell(o, sb, sp, opts, blk, escape, auto_hit);
 }
 
 #[inline(always)]
-pub(crate) fn stage_push_cell(o: &mut Out, buf: &mut [u8], bpos: &mut u64, row: &[u8], seg: u64, end: u64, align: Align, gfm: bool) {
+pub(crate) fn stage_push_cell(o: &mut Vec<u8>, buf: &mut [u8], bpos: &mut u64, row: &[u8], seg: u64, end: u64, align: Align, gfm: bool) {
 let mut cs: u64 = seg;
 let mut ce: u64 = end;
 if cs < ce && row[cs as usize] == b' ' {
@@ -991,14 +1009,14 @@ return;
 }
 *bpos = stage_flush_put(o, buf, *bpos, open);
 if clen > 0 {
-out_bytes(o, &row[cs as usize..ce as usize]);
+o.extend_from_slice(&row[cs as usize..ce as usize]);
 }
-out_bytes(o, b"</td>\n");
+o.extend_from_slice(b"</td>\n");
 }
 
 /// Emits consecutive plain body rows starting at `start` into one 512B stack staging buffer,
 /// returning the first unconsumed offset. Single-pass SIMD checks both `|` and inline specials.
-pub(crate) fn htm_emit_plain_rows(o: &mut Out, sb: &[u8], start: u64, heads: &[TableColumn], gfm: bool, xhtml: bool, escape: &mut u64, auto_hit: &mut u64, padded: &mut u64) -> u64 {
+pub(crate) fn htm_emit_plain_rows(o: &mut Vec<u8>, sb: &[u8], start: u64, heads: &[TableColumn], gfm: bool, xhtml: bool, escape: &mut u64, auto_hit: &mut u64, padded: &mut u64) -> u64 {
 let ncols: u64 = heads.len() as u64;
 let body_end: u64 = sb.len() as u64;
 let mut buf: [u8; 512] = [0u8; 512];
@@ -1029,7 +1047,7 @@ if *auto_hit < l3.end {
 break;
 }
 let row = &sb[l3.at as usize..l3.end as usize];
-let row_mark_out: u64 = out_len(o);
+let row_mark_out: u64 = o.len() as u64;
 let row_mark_buf: u64 = bpos;
 let mut st: u64 = 0;
 let mut en: u64 = row.len() as u64;
@@ -1087,10 +1105,10 @@ seg = p.wrapping_add(1);
 p = p.wrapping_add(1);
 }
 if !ok {
-if out_len(o) == row_mark_out {
+if o.len() as u64 == row_mark_out {
 bpos = row_mark_buf;
 } else {
-out_truncate(o, row_mark_out.wrapping_add(row_mark_buf));
+o.truncate(row_mark_out.wrapping_add(row_mark_buf) as usize);
 bpos = 0;
 }
 break;
@@ -1113,7 +1131,7 @@ stage_flush(o, &buf, &mut bpos);
 next
 }
 
-pub(crate) fn htm_render_table(o: &mut Out, sb: &[u8], body_at: u64, heads: &[TableColumn], opts: Options, blk: &mut Inlines) {
+pub(crate) fn htm_render_table(o: &mut Vec<u8>, sb: &[u8], body_at: u64, heads: &[TableColumn], opts: Options, blk: &mut Inlines) {
 let ncols = heads.len() as u64;
 let gfm: bool = matches!(opts.flavor, Flavor::Gfm);
 let mut escape = rt::bytes::find_byte(sb, 0, sb.len() as u64, b'\\');
@@ -1122,14 +1140,14 @@ auto_probe(sb, 0)
 } else {
 sb.len() as u64
 };
-out_bytes(o, b"<table>\n<thead>\n<tr>\n");
+o.extend_from_slice(b"<table>\n<thead>\n<tr>\n");
 for i in 0..ncols {
 out_cell_open(o, true, heads[i as usize].align, gfm);
 let sp = heads[i as usize].cell;
 htm_emit_head_cell(o, sb, sp, opts, blk, &mut escape, &mut auto_hit);
-out_bytes(o, b"</th>\n");
+o.extend_from_slice(b"</th>\n");
 }
-out_bytes(o, b"</tr>\n</thead>\n");
+o.extend_from_slice(b"</tr>\n</thead>\n");
 let xhtml: bool = !matches!(opts.flavor, Flavor::Document);
 let mut padded: u64 = 0;
 let body_end: u64 = sb.len() as u64;
@@ -1138,7 +1156,7 @@ let mut in_body: bool = false;
 let mut skip_plain: u64 = 0;
 while next < body_end {
 if !in_body {
-out_bytes(o, b"<tbody>\n");
+o.extend_from_slice(b"<tbody>\n");
 in_body = true;
 }
 if skip_plain == 0 && ncols <= 64 {
@@ -1169,28 +1187,28 @@ let l3: Line = line_at_b(sb, next);
 split_row_spans_ex(sb, l3.at, l3.end, escape < l3.end, &mut blk.rspans);
 let rlen: u64 = blk.rspans.len() as u64;
 let emit_cols = row_width(ncols, rlen, l3.next, &mut padded);
-out_bytes(o, b"<tr>\n");
+o.extend_from_slice(b"<tr>\n");
 for k in 0..emit_cols {
 out_cell_open(o, false, heads[k as usize].align, gfm);
 if k < rlen {
 let sp: Span = blk.rspans[k as usize];
 htm_emit_cell(o, sb, sp, opts, blk, &mut escape, &mut auto_hit);
 }
-out_bytes(o, b"</td>\n");
+o.extend_from_slice(b"</td>\n");
 }
-out_bytes(o, b"</tr>\n");
+o.extend_from_slice(b"</tr>\n");
 next = l3.next;
 }
 if in_body {
-out_bytes(o, b"</tbody>\n");
+o.extend_from_slice(b"</tbody>\n");
 }
-out_bytes(o, b"</table>\n");
+o.extend_from_slice(b"</table>\n");
 }
 
 /// A record for `name` covers `name` and every positive suffix below
 /// `next`. A source heading like "name 2" can itself claim `name-2`, so
 /// test both literal names and the generated range of the parent.
-pub(crate) fn generated_slug_bytes(seen: &Map<Str, u64>, slug: &[u8]) -> bool {
+pub(crate) fn generated_slug_bytes(seen: &OrderedMap<Str, u64>, slug: &[u8]) -> bool {
 let mut i: u64 = slug.len() as u64;
 while i > 0 && slug[(i - 1) as usize] != b'-' {
 i -= 1;
@@ -1207,7 +1225,8 @@ let n: u64 = match rt::bytes::parse_u64(slug, 10, &mut at) { Ok(v) => v, Err(rt:
 if at != slug.len() as u64 {
 return false;
 }
-if let Some(next) = seen.lookup_bytes(&slug[..(start - 1) as usize]) {
+let parent = rt::text::from_utf8_lossy(&slug[..(start - 1) as usize]);
+if let Some(next) = seen.get_cloned(&parent) {
 return n < next;
 }
 false
@@ -1217,10 +1236,10 @@ false
 /// heading. A candidate beyond the counter can collide only with a literal.
 /// The first heading is kept inline in `first_slug` so single-heading documents
 /// skip allocating the map.
-pub(crate) fn write_unique_slug_attr(o: &mut Out, text: &[u8], sc: &mut HtmScratch) {
-let mark = out_len(o);
+pub(crate) fn write_unique_slug_attr(o: &mut Vec<u8>, text: &[u8], sc: &mut HtmScratch) {
+let mark = o.len() as u64;
 write_slug_attr(o, text);
-let after = out_len(o);
+let after = o.len() as u64;
 if after == mark {
 return;
 }
@@ -1228,52 +1247,52 @@ let start = mark + 5;
 let end = after - 1;
 if sc.slugs.len() == 0 {
 if sc.first_slug.is_empty() {
-sc.first_slug = rt::text::from_utf8_lossy(out_view_range(o, start, end));
+sc.first_slug = rt::text::from_utf8_lossy(&o[start as usize..end as usize]);
 return;
 }
 let prev = sc.first_slug.clone();
 sc.slugs.insert(prev, 1);
 }
-let slug_bs = out_view_range(o, start, end);
+let slug_bs = &o[start as usize..end as usize];
+let base = rt::text::from_utf8_lossy(slug_bs);
 let mut n: u64 = 1;
-if let Some(next) = sc.slugs.lookup_bytes(slug_bs) {
+if let Some(next) = sc.slugs.get_cloned(&base) {
 n = next;
 } else if !generated_slug_bytes(&sc.slugs, slug_bs) {
-let base = rt::text::from_utf8_lossy(slug_bs);
 sc.slugs.insert(base, 1);
 return;
 }
-let base = rt::text::from_utf8_lossy(slug_bs);
 loop {
-out_truncate(o, end);
-out_bytes(o, b"-");
-o.num(n);
-if matches!(sc.slugs.lookup_bytes({ let to = out_len(o); out_view_range(o, start, to) }), None) {
+o.truncate(end as usize);
+o.extend_from_slice(b"-");
+rt::vec_::push_u64(o, n);
+let cand = rt::text::from_utf8_lossy(&o[start as usize..]);
+if !sc.slugs.contains(&cand) {
 break;
 }
 n += 1;
 }
 sc.slugs.insert(base, n + 1);
-out_bytes(o, b"\"");
+o.extend_from_slice(b"\"");
 }
 
 #[inline]
-pub(crate) fn htm_emit_heading(o: &mut Out, level: u64, text: &[u8], opts: Options, sc: &mut HtmScratch) {
+pub(crate) fn htm_emit_heading(o: &mut Vec<u8>, level: u64, text: &[u8], opts: Options, sc: &mut HtmScratch) {
 let digit: u8 = (48 + level) as u8;
 let open: [u8; 3] = [b'<', b'h', digit];
-out_bytes(o, &open);
+o.extend_from_slice(&open);
 if opts.heading_ids {
 write_unique_slug_attr(o, text, sc);
 }
-out_bytes(o, b">");
+o.extend_from_slice(b">");
 htm_inline_b(o, text, opts, &mut sc.blk.inl);
 let close: [u8; 6] = [b'<', b'/', b'h', digit, b'>', b'\n'];
-out_bytes(o, &close);
+o.extend_from_slice(&close);
 }
 
 /// Pick the first word of the *decoded* info string. Character references
 /// can introduce spaces even before the first word.
-pub(crate) fn code_language(o: &mut Out, info: &[u8], mode: RenderMode) {
+pub(crate) fn code_language(o: &mut Vec<u8>, info: &[u8], mode: RenderMode) {
 let mut st: u64 = 0;
 while st < info.len() as u64 && md_is_ascii_space(info[st as usize]) {
 st += 1;
@@ -1285,15 +1304,15 @@ let mut en = st;
 while en < info.len() as u64 && !md_is_ascii_space(info[en as usize]) {
 en += 1;
 }
-out_bytes(o, b" class=\"language-");
+o.extend_from_slice(b" class=\"language-");
 rh_escape(o, &info[st as usize..en as usize], mode);
-out_byte(o, b'"');
+o.push(b'"');
 }
 
-pub(crate) fn html_code(o: &mut Out, info: &[u8], text: &[u8], opts: Options, blk: &mut Inlines) {
+pub(crate) fn html_code(o: &mut Vec<u8>, info: &[u8], text: &[u8], opts: Options, blk: &mut Inlines) {
 let mode = html_mode(opts);
 if info.is_empty() {
-out_bytes(o, b"<pre><code>");
+o.extend_from_slice(b"<pre><code>");
 } else if info.len() <= 32 && is_plain_cell_short(info, matches!(mode, RenderMode::Xhtml)) {
 let mut st: u64 = 0;
 while st < info.len() as u64 && md_is_ascii_space(info[st as usize]) {
@@ -1305,25 +1324,25 @@ en += 1;
 }
 let l: u64 = en - st;
 if l == 0 {
-out_bytes(o, b"<pre><code>");
+o.extend_from_slice(b"<pre><code>");
 } else {
 let mut hbuf: [u8; 64] = [0u8; 64];
 stage_copy32(&mut hbuf, 0, b"<pre><code class=\"language-");
 stage_copy32(&mut hbuf, 27, &info[st as usize..en as usize]);
 hbuf[(27 + l) as usize] = b'"';
 hbuf[(28 + l) as usize] = b'>';
-out_bytes(o, &hbuf[..(29 + l) as usize]);
+o.extend_from_slice(&hbuf[..(29 + l) as usize]);
 }
 } else {
-out_bytes(o, b"<pre><code");
+o.extend_from_slice(b"<pre><code");
 if rt::bytes::find_byte2(info, 0, info.len() as u64, b'\\', b'&') == info.len() as u64 {
 code_language(o, info, mode);
 } else {
 blk.cell_buf.clear();
 inl_unescape_into(&mut blk.cell_buf, info, 0, info.len() as u64);
-code_language(o, blk.cell_buf.view_of(), mode);
+code_language(o, &blk.cell_buf, mode);
 }
-out_byte(o, b'>');
+o.push(b'>');
 }
 let end = if matches!(mode, RenderMode::Html) && !text.is_empty() {
 text.len() as u64 - 1
@@ -1331,54 +1350,54 @@ text.len() as u64 - 1
 text.len() as u64
 };
 rh_escape(o, &text[..end as usize], mode);
-out_bytes(o, b"</code></pre>\n");
+o.extend_from_slice(b"</code></pre>\n");
 }
 
-pub(crate) fn html_item(o: &mut Out, task: TaskState, events: &[Block], next: u64, opts: Options) {
+pub(crate) fn html_item(o: &mut Vec<u8>, task: TaskState, events: &[Block], next: u64, opts: Options) {
 if !matches!(opts.flavor, Flavor::Document) && next < events.len() as u64 && !matches!(events[next as usize], Block::EndItem | Block::EndList { .. }) && !is_tight_para(events, next) {
-out_bytes(o, b"<li>\n");
+o.extend_from_slice(b"<li>\n");
 } else {
-out_bytes(o, b"<li>");
+o.extend_from_slice(b"<li>");
 }
 if matches!(task, TaskState::None) {
 return;
 }
 if matches!(opts.flavor, Flavor::Gfm) {
 if matches!(task, TaskState::Checked) {
-out_bytes(o, b"<input checked=\"\" disabled=\"\" type=\"checkbox\"> ");
+o.extend_from_slice(b"<input checked=\"\" disabled=\"\" type=\"checkbox\"> ");
 } else {
-out_bytes(o, b"<input disabled=\"\" type=\"checkbox\"> ");
+o.extend_from_slice(b"<input disabled=\"\" type=\"checkbox\"> ");
 }
 } else {
 if matches!(task, TaskState::Checked) {
-out_bytes(o, b"<input type=\"checkbox\" disabled checked> ");
+o.extend_from_slice(b"<input type=\"checkbox\" disabled checked> ");
 } else {
-out_bytes(o, b"<input type=\"checkbox\" disabled> ");
+o.extend_from_slice(b"<input type=\"checkbox\" disabled> ");
 }
 }
 }
 
-pub(crate) fn html_list(o: &mut Out, kind: ListKind) {
+pub(crate) fn html_list(o: &mut Vec<u8>, kind: ListKind) {
 match kind {
-ListKind::Bullet => out_bytes(o, b"<ul>\n"),
+ListKind::Bullet => o.extend_from_slice(b"<ul>\n"),
 ListKind::Ordered(start) => {
 if start != 1 {
-out_bytes(o, b"<ol start=\"");
-o.num(start);
-out_bytes(o, b"\">\n");
+o.extend_from_slice(b"<ol start=\"");
+rt::vec_::push_u64(o, start);
+o.extend_from_slice(b"\">\n");
 } else {
-out_bytes(o, b"<ol>\n");
+o.extend_from_slice(b"<ol>\n");
 }
 },
 }
 }
 
 /// Repeat a run of nested markers without one grow/copy call per level.
-pub(crate) fn repeat_tags(o: &mut Out, tag: &[u8], count: u64) {
+pub(crate) fn repeat_tags(o: &mut Vec<u8>, tag: &[u8], count: u64) {
 out_repeat_bytes(o, tag, count);
 }
 
-pub(crate) fn htm_blocks(o: &mut Out, events: &[Block], s: &[u8], columns: &[TableColumn], opts: Options, sc: &mut HtmScratch) {
+pub(crate) fn htm_blocks(o: &mut Vec<u8>, events: &[Block], s: &[u8], columns: &[TableColumn], opts: Options, sc: &mut HtmScratch) {
 for i in 0..events.len() as u64 {
 match events[i as usize] {
 Block::Quote(count) => repeat_tags(o, b"<blockquote>\n", count),
@@ -1394,19 +1413,19 @@ Block::EndList { kind, count } => repeat_tags(o, if matches!(kind, ListKind::Bul
 } else {
 &b"</li>\n</ol>\n"[..]
 }, count),
-Block::EndItem => out_bytes(o, b"</li>\n"),
+Block::EndItem => o.extend_from_slice(b"</li>\n"),
 Block::Heading { level, text } => htm_emit_heading(o, level, &s[text.start as usize..text.end as usize], opts, sc),
 Block::Rule => if matches!(opts.flavor, Flavor::Document) {
-out_bytes(o, b"<hr>\n");
+o.extend_from_slice(b"<hr>\n");
 } else {
-out_bytes(o, b"<hr />\n");
+o.extend_from_slice(b"<hr />\n");
 },
 Block::Code { info, text } => html_code(o, &s[info.start as usize..info.end as usize], &s[text.start as usize..text.end as usize], opts, &mut sc.blk),
 Block::Raw(text) => {
 if !opts.unsafe_html {
-out_bytes(o, b"<p>");
+o.extend_from_slice(b"<p>");
 html_raw(o, &s[text.start as usize..(text.end - 1) as usize], opts);
-out_bytes(o, b"</p>\n");
+o.extend_from_slice(b"</p>\n");
 } else {
 html_raw(o, &s[text.start as usize..text.end as usize], opts);
 }
@@ -1417,13 +1436,13 @@ htm_render_table(o, &s[text.start as usize..text.end as usize], layout.body, &co
 Block::Para { text, .. } => {
 let tight = is_tight_para(events, i);
 if !tight {
-out_bytes(o, b"<p>");
+o.extend_from_slice(b"<p>");
 }
 htm_inline_b(o, &s[text.start as usize..text.end as usize], opts, &mut sc.blk.inl);
 if !tight {
-out_bytes(o, b"</p>\n");
+o.extend_from_slice(b"</p>\n");
 } else if i + 1 < events.len() as u64 && !matches!(events[(i + 1) as usize], Block::EndItem | Block::EndList { .. }) {
-out_byte(o, b'\n');
+o.push(b'\n');
 }
 },
 }

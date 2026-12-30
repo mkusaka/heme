@@ -66,7 +66,7 @@
 +let (used, made) = pushed.map_err(rt::OneOf2::A)?;
  s.at += used;
  if made > 0 {
-@@ -893,7 +898,10 @@
+@@ -855,7 +860,10 @@
  // Every source is `>= 3` and distinct from its target, so each dup clears close-on-exec and
  // the stderr open cannot overwrite a descriptor a later action still reads.
 -let in_dup: i32 = rt::host::sys::proc_sys::actions_dup(&mut actions, input, 0);
@@ -80,7 +80,7 @@
 +let null_err: i32 = unsafe { rt::host::sys::proc_sys::actions_open(&mut actions, 2, "/dev/null", rt::os::O_WRONLY, 0) };
  let actions_rc: i32 = if in_dup != 0 {
  in_dup
-@@ -904,5 +912,6 @@
+@@ -866,5 +874,6 @@
  };
  if actions_rc != 0 {
 -let _ = rt::host::sys::proc_sys::actions_destroy(&mut actions);
@@ -88,7 +88,7 @@
 +let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut actions) };
  rt::sys::close_raw(pair.read);
  rt::sys::close_raw(pair.write);
-@@ -920,12 +929,16 @@
+@@ -882,12 +891,16 @@
  if cfg!(target_os = "macos") {
  if rt::host::sys::proc_sys::attrs_init(&mut darwin_attrs) != 0 {
 -let _ = rt::host::sys::proc_sys::actions_destroy(&mut actions);
@@ -96,7 +96,7 @@
 +let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut actions) };
  rt::sys::close_raw(pair.read);
  rt::sys::close_raw(pair.write);
- break 'defer_20 Err(DecompressError::ToolFailed);
+ break 'defer_19 Err(DecompressError::ToolFailed);
  }
 -if rt::host::sys::proc_sys::attrs_flags(&mut darwin_attrs, 0x4000) != 0 {
 -let _ = rt::host::sys::proc_sys::attrs_destroy(&mut darwin_attrs);
@@ -109,7 +109,7 @@
 +let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut actions) };
  rt::sys::close_raw(pair.read);
  rt::sys::close_raw(pair.write);
-@@ -941,9 +954,12 @@
+@@ -903,9 +916,12 @@
  let acts: Option<SpawnActions> = Some(actions);
  let mut pid: SpawnPid = SpawnPid { value: 0 };
 -let spawned: i32 = match rt::host::sys::proc_sys::spawn_attrs(&mut pid, &tool_name(kind), acts, attrs_opt, &argv, &envp) { Ok(v) => v, Err(Errno { code }) => code, };
@@ -128,14 +128,14 @@
  if spawned != 0 {
 --- a/fragments.rs
 +++ b/fragments.rs
-@@ -391,5 +391,5 @@
+@@ -402,5 +402,5 @@
  pub(crate) fn cache_dir() -> Option<Str> {
  let flavor = rt::path::host_flavor();
 -let custom = rt::sys::env::var("BGREP_CACHE_DIR").unwrap_or_default();
 +let custom = crate::own_var("CACHE_DIR").unwrap_or_default();
  if rt::path::is_abs_in(flavor, &custom) {
  return Some(custom);
-@@ -847,9 +847,9 @@
+@@ -858,9 +858,9 @@
  
  pub fn open_fragments(opts: &Options, e: &Engine) -> (Option<FragmentCache>, ReadMap) {
 -if rt::sys::env::var("BGREP_NO_CACHE") == Some(Str::lit("1")) {
@@ -149,7 +149,7 @@
  return (None, rt::ReadMap::empty());
 --- a/output/context.rs
 +++ b/output/context.rs
-@@ -244,5 +244,10 @@
+@@ -247,5 +247,10 @@
  let after_hit: bool = self.last_match > 0 && number > self.last_match && number - self.last_match <= self.after;
  if matched || after_hit || before_hit {
 -self.emit_and_record(out, paint, e, number, offset, &self.ring[idx as usize].text, matched, &self.ring[idx as usize].subs)?;
@@ -163,7 +163,7 @@
  Ok(())
 --- a/output/multiline.rs
 +++ b/output/multiline.rs
-@@ -1123,5 +1123,6 @@
+@@ -1136,5 +1136,6 @@
  let rv = &raw[..];
  if !tc.needs_decode() && bskip == 0 && known > rv.len() as u64 {
 -bytes_reserve(&mut raw, known - rv.len() as u64);
@@ -222,7 +222,7 @@
  let probe_before: i32 = probe_fd_before.raw;
 --- a/walk/ignore.rs
 +++ b/walk/ignore.rs
-@@ -194,5 +194,5 @@
+@@ -215,5 +215,5 @@
  pub fn resolve_walk_errors(errs: &mut Vec<Str>) {
  for err in errs.iter_mut() {
 -let bad = err;

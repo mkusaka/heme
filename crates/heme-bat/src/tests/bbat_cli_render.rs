@@ -125,10 +125,15 @@ let head: Vec<u8> = line.as_bytes().to_vec();
 detect_lang(path, &head)
 }
 
-/// The per-line change table of a unified diff.
-pub(crate) fn bt_changes(diff: &str) -> Vec<ChangeKind> {
-let d: Vec<u8> = diff.as_bytes().to_vec();
-parse_git_changes(&d)
+/// The per-line change table folded from zero-context hunk spans, dropping all on overflow.
+pub(crate) fn bt_changes(spans: &[HunkSpan]) -> Vec<ChangeKind> {
+let mut changes: Vec<ChangeKind> = Vec::new();
+for &h in spans.iter() {
+if !apply_hunk_span(h, &mut changes) {
+return Vec::new();
+}
+}
+changes
 }
 
 /// 9000 ASCII bytes with one NUL at `at`, for the binary probe window.
@@ -174,7 +179,7 @@ s
 
 /// A fully specified `RenderOpts`; tests tweak the one or two fields they exercise.
 pub(crate) fn bt_opts(style_flags: StyleFlags, color: bool, deco: bool, width: u64) -> RenderOpts {
-RenderOpts { lang: Lang::Plaintext, color_enabled: color, color_depth: ColorDepth::Ansi256, deco_enabled: deco, style: style_flags, palette: theme_palette(Theme::MonokaiExtended), term_width: width, show_all: false, show_all_notation: ShowAllNotation::Unicode, tabs: 4, wrap: WrapMode::Never, squeeze_blank: false, squeeze_limit: 1, strip_ansi: StripAnsiMode::Never, diff_only: false, is_tty: false, file_index: 0, file_size: None, diff_context: 0 }
+RenderOpts { lang: Lang::Plaintext, color_enabled: color, color_depth: ColorDepth::C256, deco_enabled: deco, style: style_flags, palette: theme_palette(Theme::MonokaiExtended), term_width: width, show_all: false, show_all_notation: ShowAllNotation::Unicode, tabs: 4, wrap: WrapMode::Never, squeeze_blank: false, squeeze_limit: 1, strip_ansi: StripAnsiMode::Never, diff_only: false, is_tty: false, file_index: 0, file_size: None, diff_context: 0 }
 }
 
 /// One `RenderOpts` per wrap case: `bt_opts` with the style, mode and terminal under test. Every
@@ -205,8 +210,8 @@ Bytes::new()
 };
 let mut spans: Vec<TokenSpan> = Vec::new();
 let mut sink: OutSink = sink_stdout();
-let written: bool = match 'try_4: {
-let _ = match render_bytes(data, name, opts, &sgr, ranges, hl, changes, &mut out, &mut scratch, &mut spans, &mut sink) { Ok(v) => v, Err(e) => break 'try_4 Err(e) };
+let written: bool = match 'try_5: {
+let _ = match render_bytes(data, name, opts, &sgr, ranges, hl, changes, &mut out, &mut scratch, &mut spans, &mut sink) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(SinkErr::Io | SinkErr::BrokenPipe | SinkErr::ProbeOverflow) => false, };
 let closed: bool = sink_close(sink);
@@ -216,9 +221,9 @@ written && closed
 /// Capture the production renderer, including every flush, on an in-memory stdout.
 pub(crate) fn bt_render_full(data: &[u8], name: &str, opts: RenderOpts, ranges: &[LineRange], hl: &[LineRange], changes: &[ChangeKind]) -> Result<Str, Malformed> {
 let (written, bytes) = {
-let _layer_5 = rt::sys::stdio::Capture::provide();
-let _layer_6 = rt::sys::process::Test::provide();
-let _layer_7 = rt::sys::signals::Test::provide();
+let _layer_6 = rt::sys::stdio::Capture::provide();
+let _layer_7 = rt::sys::process::Test::provide();
+let _layer_8 = rt::sys::signals::Test::provide();
 
 let ok = bt_write_full(data, name, opts, ranges, hl, changes);
 (ok, rt::sys::stdio::Capture::stdout_bytes())
@@ -258,7 +263,7 @@ true
 fn action_flags_v_version_h_help_l_list_languages_and_list_themes() {
 rt::testing::check(|| {
 {
-let _layer_9 = rt::sys::env::Empty::provide();
+let _layer_10 = rt::sys::env::Empty::provide();
 
 assert!(matches!(bt_action(&vec![Str::lit("-V")])?, CliAction::Version));
 assert!(matches!(bt_action(&vec![Str::lit("--version")])?, CliAction::Version));
@@ -276,7 +281,7 @@ Ok(())
 fn help_and_version_remain_usable_with_broken_display_defaults() {
 rt::testing::check(|| {
 {
-let _layer_10 = rt::sys::env::Test::provide();
+let _layer_11 = rt::sys::env::Test::provide();
 
 rt::sys::env::Test::set("BAT_TABS", "oops");
 assert!(matches!(bt_action(&vec![Str::lit("--help")])?, CliAction::Help(..)));
@@ -295,19 +300,19 @@ Ok(())
 fn explicit_color_hints_override_term_and_generic_256color_terminals_stay_indexed() {
 rt::testing::check(|| {
 {
-let _layer_12 = rt::sys::env::Test::provide();
+let _layer_13 = rt::sys::env::Test::provide();
 
 for &name in ["xterm-256color", "tmux-256color", "screen-256color"].iter() {
 rt::sys::env::Test::set("TERM", name);
-assert!(detect_color_depth(true) == ColorDepth::Ansi256);
+assert!(detect_color_depth(true) == ColorDepth::C256);
 }
 rt::sys::env::Test::set("COLORTERM", "truecolor");
-assert!(detect_color_depth(true) == ColorDepth::TrueColor);
+assert!(detect_color_depth(true) == ColorDepth::Truecolor);
 rt::sys::env::Test::set("COLORTERM", "");
 rt::sys::env::Test::set("TERM", "xterm-kitty");
-assert!(detect_color_depth(true) == ColorDepth::TrueColor);
+assert!(detect_color_depth(true) == ColorDepth::Truecolor);
 rt::sys::env::Test::set("TERM", "dumb");
-assert!(detect_color_depth(true) == ColorDepth::Ansi16);
+assert!(detect_color_depth(true) == ColorDepth::C16);
 Ok(())
 }
 });
@@ -317,7 +322,7 @@ Ok(())
 fn defaults_stdin_input_auto_modes_tab_pass_through_and_monokai() {
 rt::testing::check(|| {
 {
-let _layer_13 = rt::sys::env::Empty::provide();
+let _layer_14 = rt::sys::env::Empty::provide();
 
 let none: Vec<Str> = Vec::new();
 let c: Config = bt_parse_cfg(&none)?;
@@ -347,7 +352,7 @@ Ok(())
 fn p_counts_once_and_pp_counts_twice_the_second_time_disabling_paging() {
 rt::testing::check(|| {
 {
-let _layer_14 = rt::sys::env::Empty::provide();
+let _layer_15 = rt::sys::env::Empty::provide();
 
 let one: Config = bt_parse_cfg(&vec![Str::lit("-p")])?;
 assert_eq!(one.plain_count, 1);
@@ -369,7 +374,7 @@ Ok(())
 fn n_cancels_an_earlier_p_count_and_restores_pp_s_paging() {
 rt::testing::check(|| {
 {
-let _layer_15 = rt::sys::env::Empty::provide();
+let _layer_16 = rt::sys::env::Empty::provide();
 
 // `-n` starts the plain count over: a trailing `-p` counts once, not three times.
 let pnp: Config = bt_parse_cfg(&vec![Str::lit("-p"), Str::lit("-n"), Str::lit("-p")])?;
@@ -400,7 +405,7 @@ Ok(())
 fn style_is_validated_after_n_or_p_but_cannot_replace_their_style() {
 rt::testing::check(|| {
 {
-let _layer_16 = rt::sys::env::Empty::provide();
+let _layer_17 = rt::sys::env::Empty::provide();
 
 assert!(bt_rejects(&vec![Str::lit("-n"), Str::lit("--style=bogus")]));
 assert!(bt_rejects(&vec![Str::lit("-n"), Str::lit("--style=")]));
@@ -426,7 +431,7 @@ Ok(())
 fn style_full_and_style_plain_replace_the_whole_component_set() {
 rt::testing::check(|| {
 {
-let _layer_17 = rt::sys::env::Empty::provide();
+let _layer_18 = rt::sys::env::Empty::provide();
 
 let full: Config = bt_parse_cfg(&vec![Str::lit("--style=full")])?;
 assert!(full.style == style_full());
@@ -446,7 +451,7 @@ Ok(())
 fn style_numbers_grid_starts_from_plain_and_adds_both_components() {
 rt::testing::check(|| {
 {
-let _layer_18 = rt::sys::env::Empty::provide();
+let _layer_19 = rt::sys::env::Empty::provide();
 
 let c: Config = bt_parse_cfg(&vec![Str::lit("--style=numbers,grid")])?;
 assert!(c.style.numbers);
@@ -465,7 +470,7 @@ Ok(())
 fn style_header_is_an_alias_for_header_filename_only() {
 rt::testing::check(|| {
 {
-let _layer_19 = rt::sys::env::Empty::provide();
+let _layer_20 = rt::sys::env::Empty::provide();
 
 let header: Config = bt_parse_cfg(&vec![Str::lit("--style=header")])?;
 assert!(header.style.header_filename);
@@ -486,7 +491,7 @@ Ok(())
 fn style_default_grid_header_filesize_resets_removes_and_adds_in_order() {
 rt::testing::check(|| {
 {
-let _layer_20 = rt::sys::env::Empty::provide();
+let _layer_21 = rt::sys::env::Empty::provide();
 
 let c: Config = bt_parse_cfg(&vec![Str::lit("--style=default,-grid,+header-filesize")])?;
 assert!(c.style.numbers && c.style.changes && c.style.snip);
@@ -502,7 +507,7 @@ Ok(())
 fn color_decorations_and_paging_take_auto_always_and_never() {
 rt::testing::check(|| {
 {
-let _layer_21 = rt::sys::env::Empty::provide();
+let _layer_22 = rt::sys::env::Empty::provide();
 
 assert!(bt_parse_cfg(&vec![Str::lit("--color=always")])?.color == ColorMode::Always);
 assert!(bt_parse_cfg(&vec![Str::lit("--color=never")])?.color == ColorMode::Never);
@@ -522,10 +527,10 @@ Ok(())
 fn resolve_deco_enabled_a_pipe_honours_n_like_cat_n_a_terminal_keeps_every_style() {
 rt::testing::check(|| {
 {
-let _layer_22 = rt::sys::env::Empty::provide();
+let _layer_23 = rt::sys::env::Empty::provide();
 
-let pipe: TermEnv = TermEnv { stdout_tty: false, width: 80, color_depth: ColorDepth::Ansi256 };
-let tty: TermEnv = TermEnv { stdout_tty: true, width: 80, color_depth: ColorDepth::Ansi256 };
+let pipe: TermEnv = TermEnv { stdout_tty: false, width: 80, color_depth: ColorDepth::C256 };
+let tty: TermEnv = TermEnv { stdout_tty: true, width: 80, color_depth: ColorDepth::C256 };
 let bare: Vec<Str> = Vec::new();
 assert!(!resolve_deco_enabled(&bt_parse_cfg(&bare)?, pipe));
 // A terminal decorates under every style, explicit or not.
@@ -559,7 +564,7 @@ Ok(())
 fn pager_l_language_and_theme_store_their_values() {
 rt::testing::check(|| {
 {
-let _layer_23 = rt::sys::env::Empty::provide();
+let _layer_24 = rt::sys::env::Empty::provide();
 
 let c: Config = bt_parse_cfg(&vec![Str::lit("--pager=less"), Str::lit("-l"), Str::lit("rs"), Str::lit("--theme=Nord")])?;
 assert!(bt_opt_eq(&c.pager, "less"));
@@ -576,7 +581,7 @@ Ok(())
 fn r_m_n_n_k_and_repeated_ranges_fill_the_line_list() {
 rt::testing::check(|| {
 {
-let _layer_24 = rt::sys::env::Empty::provide();
+let _layer_25 = rt::sys::env::Empty::provide();
 
 let a: Config = bt_parse_cfg(&vec![Str::lit("-r"), Str::lit("2:5")])?;
 assert_eq!(a.ranges.len() as u64, 1);
@@ -605,7 +610,7 @@ Ok(())
 fn invalid_line_ranges_fail_with_fault_usage() {
 rt::testing::check(|| {
 {
-let _layer_25 = rt::sys::env::Empty::provide();
+let _layer_26 = rt::sys::env::Empty::provide();
 
 assert!(bt_rejects(&vec![Str::lit("-r"), Str::lit("0:5")]));
 assert!(bt_rejects(&vec![Str::lit("-r"), Str::lit("5:2")]));
@@ -623,7 +628,7 @@ Ok(())
 fn h_accepts_n_n_m_and_n_k_highlight_specs() {
 rt::testing::check(|| {
 {
-let _layer_26 = rt::sys::env::Empty::provide();
+let _layer_27 = rt::sys::env::Empty::provide();
 
 let a: Config = bt_parse_cfg(&vec![Str::lit("-H"), Str::lit("3")])?;
 assert_eq!(a.highlight_lines.len() as u64, 1);
@@ -642,7 +647,7 @@ Ok(())
 fn display_flags_a_notation_tabs_wrap_s_and_terminal_width() {
 rt::testing::check(|| {
 {
-let _layer_27 = rt::sys::env::Empty::provide();
+let _layer_28 = rt::sys::env::Empty::provide();
 
 let a: Config = bt_parse_cfg(&vec![Str::lit("-A"), Str::lit("--nonprintable-notation=caret"), Str::lit("--tabs=4"), Str::lit("--wrap=character")])?;
 assert!(a.show_all);
@@ -667,7 +672,7 @@ Ok(())
 fn file_name_d_diff_context_s_squeeze_limit_and_strip_ansi() {
 rt::testing::check(|| {
 {
-let _layer_28 = rt::sys::env::Empty::provide();
+let _layer_29 = rt::sys::env::Empty::provide();
 
 let f: Config = bt_parse_cfg(&vec![Str::lit("--file-name=foo.rs")])?;
 assert!(f.file_names.len() == 1 && f.file_names[0] == "foo.rs");
@@ -691,7 +696,7 @@ Ok(())
 fn bundled_short_flags_parse_left_to_right_np_na_sa_and_lrs() {
 rt::testing::check(|| {
 {
-let _layer_29 = rt::sys::env::Empty::provide();
+let _layer_30 = rt::sys::env::Empty::provide();
 
 let np: Config = bt_parse_cfg(&vec![Str::lit("-np")])?;
 assert_eq!(np.plain_count, 1);
@@ -711,7 +716,7 @@ Ok(())
 fn ordered_flags_and_repeated_values_retain_their_argv_order_across_files() {
 rt::testing::check(|| {
 {
-let _layer_30 = rt::sys::env::Empty::provide();
+let _layer_31 = rt::sys::env::Empty::provide();
 
 let c: Config = bt_parse_cfg(&vec![Str::lit("--paging=always"), Str::lit("-ppnpS"), Str::lit("--wrap"), Str::lit("character"), Str::lit("-lrs"), Str::lit("--file-name=first"), Str::lit("-r1"), Str::lit("-H2"), Str::lit("-"), Str::lit("--language=go"), Str::lit("--file-name"), Str::lit("second"), Str::lit("-r"), Str::lit("3:5"), Str::lit("--highlight-line=4"), Str::lit("--"), Str::lit("-"), Str::lit("-n")])?;
 assert!(c.plain_count == 1 && !c.number_from_cli && c.paging == PagingWhen::Always);
@@ -741,7 +746,7 @@ Ok(())
 fn a_bare_is_stdin_makes_it_a_file_and_no_file_means_stdin() {
 rt::testing::check(|| {
 {
-let _layer_31 = rt::sys::env::Empty::provide();
+let _layer_32 = rt::sys::env::Empty::provide();
 
 let literal: Config = bt_parse_cfg(&vec![Str::lit("--"), Str::lit("-")])?;
 assert_eq!(literal.inputs.len() as u64, 1);
@@ -768,7 +773,7 @@ fn every_environment_default_reads_at_once_bat_language_included() {
 rt::testing::check(|| {
 let env = rt::EnvMap::from_in(EnvCase::Exact, &[(Str::lit("BAT_THEME"), Str::lit("Nord")), (Str::lit("BAT_STYLE"), Str::lit("full")), (Str::lit("BAT_TABS"), Str::lit("8")), (Str::lit("BAT_LANGUAGE"), Str::lit("rust")), (Str::lit("BAT_PAGER"), Str::lit("less -R"))])?;
 {
-let _layer_32 = rt::sys::env::Fixed::provide(env.clone());
+let _layer_33 = rt::sys::env::Fixed::provide(env.clone());
 
 let c: Config = bt_parse_cfg(&vec![Str::lit("-")])?;
 assert!(bt_opt_eq(&c.theme, "Nord"));
@@ -785,7 +790,7 @@ Ok(())
 fn bat_theme_bat_style_bat_tabs_and_bat_pager_with_pager_as_the_fallback() {
 rt::testing::check(|| {
 {
-let _layer_33 = rt::sys::env::Test::provide();
+let _layer_34 = rt::sys::env::Test::provide();
 
 rt::sys::env::Test::set("BAT_THEME", "Nord");
 rt::sys::env::Test::set("BAT_STYLE", "full");
@@ -812,7 +817,7 @@ Ok(())
 fn bat_tabs_and_bat_style_are_validated_only_when_argv_needs_them() {
 rt::testing::check(|| {
 {
-let _layer_34 = rt::sys::env::Test::provide();
+let _layer_35 = rt::sys::env::Test::provide();
 
 rt::sys::env::Test::set("BAT_TABS", "oops");
 // Any --tabs replaces BAT_TABS outright, so its broken default is never parsed.
@@ -841,9 +846,9 @@ Ok(())
 #[test]
 fn an_empty_pager_disables_paging_and_never_falls_through_to_pager() {
 rt::testing::check(|| {
-let tty: TermEnv = TermEnv { stdout_tty: true, width: 80, color_depth: ColorDepth::Ansi256 };
+let tty: TermEnv = TermEnv { stdout_tty: true, width: 80, color_depth: ColorDepth::C256 };
 {
-let _layer_35 = rt::sys::env::Empty::provide();
+let _layer_36 = rt::sys::env::Empty::provide();
 
 let blank: Config = bt_parse_cfg(&vec![Str::lit("--pager=")])?;
 assert!(bt_opt_eq(&blank.pager, ""));
@@ -859,7 +864,7 @@ assert!(pager_is_blank(&Some(Str::new())) && pager_is_blank(&Some(Str::lit("   "
 assert!(!pager_is_blank(&Some(Str::lit("less"))) && !pager_is_blank(&None));
 }
 {
-let _layer_36 = rt::sys::env::Test::provide();
+let _layer_37 = rt::sys::env::Test::provide();
 
 // BAT_PAGER="" is an instruction, not an absent default: PAGER never gets a say.
 rt::sys::env::Test::set("BAT_PAGER", "");
@@ -881,8 +886,8 @@ fn pager_command_splits_on_ascii_whitespace_including_tabs() {
 rt::testing::check(|| {
 assert!(pager_is_blank(&Some(Str::lit("\t\r\n"))));
 {
-let _layer_37 = rt::sys::env::Test::provide();
-let _layer_38 = rt::sys::SystemFs::provide();
+let _layer_38 = rt::sys::env::Test::provide();
+let _layer_39 = rt::sys::SystemFs::provide();
 
 rt::sys::env::Test::set("PATH", "/bin:/usr/bin");
 assert!(matches!(pager_command(&Some(Str::lit("\t \r\n"))), None));
@@ -902,7 +907,7 @@ None => { { assert!(false); }; Ok(()) },
 fn bat_language_sets_the_default_language_and_l_or_language_wins() {
 rt::testing::check(|| {
 {
-let _layer_39 = rt::sys::env::Test::provide();
+let _layer_40 = rt::sys::env::Test::provide();
 
 rt::sys::env::Test::set("BAT_LANGUAGE", "python");
 let from_env: Config = bt_parse_cfg(&vec![Str::lit("-")])?;
@@ -926,7 +931,7 @@ Ok(())
 fn flags_override_environment_defaults_read_first() {
 rt::testing::check(|| {
 {
-let _layer_40 = rt::sys::env::Test::provide();
+let _layer_41 = rt::sys::env::Test::provide();
 
 rt::sys::env::Test::set("BAT_THEME", "Nord");
 rt::sys::env::Test::set("BAT_STYLE", "plain");
@@ -951,8 +956,8 @@ assert!(parse_lang_name("shell script")? == Lang::Shell);
 assert!(parse_lang_name("gnumakefile")? == Lang::Makefile);
 assert!(parse_lang_name("dotenv")? == Lang::Ini);
 assert!(parse_lang_name("txt")? == Lang::Plaintext);
-let bad: bool = match 'try_41: {
-let _l: Lang = match parse_lang_name("klingon") { Ok(v) => v, Err(e) => break 'try_41 Err(e) };
+let bad: bool = match 'try_42: {
+let _l: Lang = match parse_lang_name("klingon") { Ok(v) => v, Err(e) => break 'try_42 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Fault::UnknownLang(..)) => true, Err(Fault::Usage(..)) => false, Err(Fault::UnknownTheme(..)) => false, };
 assert!(bad);
@@ -1016,8 +1021,8 @@ Ok(())
 #[test]
 fn an_unknown_theme_fails_fault_unknowntheme() {
 rt::testing::check(|| {
-let bad: bool = match 'try_44: {
-let _p: ThemePalette = match resolve_theme(&Some(Str::lit("solarized-midnight"))) { Ok(v) => v, Err(e) => break 'try_44 Err(e) };
+let bad: bool = match 'try_45: {
+let _p: ThemePalette = match resolve_theme(&Some(Str::lit("solarized-midnight"))) { Ok(v) => v, Err(e) => break 'try_45 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Fault::UnknownTheme(name)) => name == "solarized-midnight", Err(Fault::Usage(..)) => false, Err(Fault::UnknownLang(..)) => false, };
 assert!(bad);
@@ -1029,14 +1034,29 @@ Ok(())
 fn push_sgr_token_emits_true_color_256_color_and_16_color_escapes() {
 rt::testing::check(|| {
 let mono: ThemePalette = resolve_theme(&Some(Str::lit("monokai")))?;
-assert_eq!(&*bt_sgr(mono, TokenKind::Keyword, ColorDepth::TrueColor)?, "\x1b[0;38;2;249;38;114m");
-assert_eq!(&*bt_sgr(mono, TokenKind::Control, ColorDepth::TrueColor)?, "\x1b[0;1;38;2;249;38;114m");
-assert_eq!(&*bt_sgr(mono, TokenKind::Keyword, ColorDepth::Ansi256)?, "\x1b[0;38;5;197m");
-assert_eq!(&*bt_sgr(mono, TokenKind::Keyword, ColorDepth::Ansi16)?, "\x1b[0;91m");
+assert_eq!(&*bt_sgr(mono, TokenKind::Keyword, ColorDepth::Truecolor)?, "\x1b[0;38;2;249;38;114m");
+assert_eq!(&*bt_sgr(mono, TokenKind::Control, ColorDepth::Truecolor)?, "\x1b[0;1;38;2;249;38;114m");
+assert_eq!(&*bt_sgr(mono, TokenKind::Keyword, ColorDepth::C256)?, "\x1b[0;38;5;197m");
+assert_eq!(&*bt_sgr(mono, TokenKind::Keyword, ColorDepth::C16)?, "\x1b[0;91m");
+assert_eq!(&*bt_sgr(mono, TokenKind::Keyword, ColorDepth::Mono)?, "");
+let mut mono_buf: Bytes = Bytes::new();
+push_sgr_color(&mut mono_buf, mono.tokens[0], ColorDepth::Mono);
+push_sgr_bg(&mut mono_buf, mono.highlight_bg, ColorDepth::Mono);
+push_sgr_token_hl(&mut mono_buf, mono, mono.tokens[0], ColorDepth::Mono);
+let mono_baked: ThemeSgr = bake_theme_sgr(mono, ColorDepth::Mono);
+push_baked_token(&mut mono_buf, &mono_baked, TokenKind::Keyword);
+push_baked_token_hl(&mut mono_buf, &mono_baked, TokenKind::Keyword);
+assert_eq!(mono_buf.len() as u64, 0);
 let ansi_theme: ThemePalette = resolve_theme(&Some(Str::lit("ansi")))?;
-assert_eq!(&*bt_sgr(ansi_theme, TokenKind::Keyword, ColorDepth::TrueColor)?, "\x1b[0;94m");
-assert_eq!(&*bt_sgr(ansi_theme, TokenKind::Comment, ColorDepth::Ansi16)?, "\x1b[0;3;90m");
-assert_eq!(&*bt_sgr(ansi_theme, TokenKind::Plain, ColorDepth::Ansi16)?, "\x1b[0;37m");
+push_sgr_bg(&mut mono_buf, ansi_theme.highlight_bg, ColorDepth::Mono);
+push_sgr_token_hl(&mut mono_buf, ansi_theme, ansi_theme.tokens[0], ColorDepth::Mono);
+let ansi_baked: ThemeSgr = bake_theme_sgr(ansi_theme, ColorDepth::Mono);
+push_baked_token(&mut mono_buf, &ansi_baked, TokenKind::Keyword);
+push_baked_token_hl(&mut mono_buf, &ansi_baked, TokenKind::Keyword);
+assert_eq!(mono_buf.len() as u64, 0);
+assert_eq!(&*bt_sgr(ansi_theme, TokenKind::Keyword, ColorDepth::Truecolor)?, "\x1b[0;94m");
+assert_eq!(&*bt_sgr(ansi_theme, TokenKind::Comment, ColorDepth::C16)?, "\x1b[0;3;90m");
+assert_eq!(&*bt_sgr(ansi_theme, TokenKind::Plain, ColorDepth::C16)?, "\x1b[0;37m");
 Ok(())
 });
 }
@@ -1079,7 +1099,7 @@ fn all_ansi16_foreground_and_highlight_parameters_stay_in_their_own_sgr_banks() 
 rt::testing::check(|| {
 for spec in THEMES.iter() {
 let palette = theme_palette(spec.theme);
-let sgr = bake_theme_sgr(palette, ColorDepth::Ansi16);
+let sgr = bake_theme_sgr(palette, ColorDepth::C16);
 for k in 0..TOKEN_KIND_COUNT {
 let fg = sgr.off[k as usize] as u64;
 let hl = sgr.hl_off[k as usize] as u64;
@@ -1088,7 +1108,7 @@ assert!(bt_valid_ansi16(&sgr.hl_bytes[hl as usize..(hl + sgr.hl_len[k as usize] 
 }
 for &c in [palette.gutter, palette.line_number, palette.header_label, palette.header_value, palette.git_add, palette.git_mod, palette.git_del].iter() {
 let mut buf = Bytes::new();
-push_sgr_token(&mut buf, c, ColorDepth::Ansi16);
+push_sgr_token(&mut buf, c, ColorDepth::C16);
 assert!(bt_valid_ansi16(&buf, false));
 }
 }
@@ -1105,7 +1125,7 @@ for i in 0..TOKEN_KIND_COUNT {
 palette.tokens[i as usize] = color;
 }
 palette.highlight_bg = ThemeColor { r: 100, g: 100, b: 100, ansi256: 241, flags: 0 };
-let sgr = bake_theme_sgr(palette, ColorDepth::TrueColor);
+let sgr = bake_theme_sgr(palette, ColorDepth::Truecolor);
 let mut out = Bytes::new();
 push_baked_token(&mut out, &sgr, TokenKind::Link);
 assert_eq!(&*bytes_to_str(&out)?, "\x1b[0;1;3;4;38;2;255;255;255m");
@@ -1266,15 +1286,15 @@ Ok(())
 }
 
 #[test]
-fn parse_git_changes_marks_additions_and_a_deletion_above_line_one() {
+fn apply_hunk_span_marks_additions_and_a_deletion_above_line_one() {
 rt::testing::check(|| {
-let add: Vec<ChangeKind> = bt_changes("@@ -0,0 +1,3 @@\n+a\n+b\n+c\n");
+let add: Vec<ChangeKind> = bt_changes(&[HunkSpan { old_count: 0, new_start: 1, new_count: 3 }]);
 assert_eq!(add.len() as u64, 4);
 assert!(add[0] == ChangeKind::None);
 assert!(add[1] == ChangeKind::Added);
 assert!(add[2] == ChangeKind::Added);
 assert!(add[3] == ChangeKind::Added);
-let above: Vec<ChangeKind> = bt_changes("@@ -1,2 +0,0 @@\n-a\n-b\n");
+let above: Vec<ChangeKind> = bt_changes(&[HunkSpan { old_count: 2, new_start: 0, new_count: 0 }]);
 assert_eq!(above.len() as u64, 2);
 assert!(above[1] == ChangeKind::RemovedAbove);
 Ok(())
@@ -1282,16 +1302,16 @@ Ok(())
 }
 
 #[test]
-fn parse_git_changes_marks_a_deletion_below_replacements_and_several_hunks() {
+fn apply_hunk_span_marks_a_deletion_below_replacements_and_several_hunks() {
 rt::testing::check(|| {
-let below: Vec<ChangeKind> = bt_changes("@@ -7,1 +6,0 @@\n-x\n");
+let below: Vec<ChangeKind> = bt_changes(&[HunkSpan { old_count: 1, new_start: 6, new_count: 0 }]);
 assert_eq!(below.len() as u64, 7);
 assert!(below[6] == ChangeKind::RemovedBelow);
-let repl: Vec<ChangeKind> = bt_changes("@@ -3,2 +3,2 @@\n-a\n+b\n");
+let repl: Vec<ChangeKind> = bt_changes(&[HunkSpan { old_count: 2, new_start: 3, new_count: 2 }]);
 assert_eq!(repl.len() as u64, 5);
 assert!(repl[3] == ChangeKind::Modified);
 assert!(repl[4] == ChangeKind::Modified);
-let multi: Vec<ChangeKind> = bt_changes("@@ -1 +1 @@\n-a\n+b\n@@ -10,1 +12,2 @@\n-x\n+y\n+z\n");
+let multi: Vec<ChangeKind> = bt_changes(&[HunkSpan { old_count: 1, new_start: 1, new_count: 1 }, HunkSpan { old_count: 1, new_start: 12, new_count: 2 }]);
 assert_eq!(multi.len() as u64, 14);
 assert!(multi[1] == ChangeKind::Modified);
 assert!(multi[2] == ChangeKind::None);
@@ -1302,53 +1322,23 @@ Ok(())
 }
 
 #[test]
-fn parse_git_changes_marks_a_single_line_added_at_eof_from_a_count_less_hunk() {
+fn apply_hunk_span_validates_bounds_and_overflow_before_growing_the_gutter() {
 rt::testing::check(|| {
-let eof: Vec<ChangeKind> = bt_changes("@@ -12,0 +12 @@\n+newline-added\n\\ No newline at end of file\n");
-assert_eq!(eof.len() as u64, 13);
-assert!(eof[12] == ChangeKind::Added);
-assert!(eof[0] == ChangeKind::None);
-let counted: Vec<ChangeKind> = bt_changes("@@ -12,0 +12,2 @@\n+\n+newline-added\n");
-assert_eq!(counted.len() as u64, 14);
-assert!(counted[12] == ChangeKind::Added && counted[13] == ChangeKind::Added);
-Ok(())
-});
-}
-
-#[test]
-fn parse_git_changes_ignores_malformed_and_combined_hunk_headers() {
-rt::testing::check(|| {
-assert_eq!(bt_changes("@@@ -1,2 -1,2 +1,2 @@@\n-a\n+b\n").len() as u64, 0);
-assert_eq!(bt_changes("@@ -x +1 @@\n-a\n+b\n").len() as u64, 0);
-assert_eq!(bt_changes("not a diff\n").len() as u64, 0);
-Ok(())
-});
-}
-
-#[test]
-fn parse_git_changes_drops_earlier_hunks_when_a_later_hunk_exceeds_the_gutter_or_overflows() {
-rt::testing::check(|| {
-let first = "@@ -1 +1 @@\n-a\n+b\n";
-assert_eq!(bt_changes(&rt::text(&[&first, &"@@ -2 +", &(GIT_LINE_LIMIT + 1), &" @@\n"])).len() as u64, 0);
-assert_eq!(bt_changes(&rt::text(&[&first, &"@@ -2 +", &GIT_LINE_LIMIT, &",2 @@\n"])).len() as u64, 0);
-assert_eq!(bt_changes(&rt::text(&[&first, &"@@ -2 +2,18446744073709551616 @@\n"])).len() as u64, 0);
-assert_eq!(bt_changes(&rt::text(&[&first, &"@@ -18446744073709551616 +2 @@\n"])).len() as u64, 0);
-assert_eq!(bt_changes(&rt::text(&[&first, &"@@ -x +2 @@\n"])).len() as u64, 2);
-Ok(())
-});
-}
-
-#[test]
-fn git_hunk_bounds_and_closing_markers_are_validated_before_growing_the_gutter() {
-rt::testing::check(|| {
-assert_eq!(bt_changes("@@ -1 +18446744073709551615,1 @@\n").len() as u64, 0);
-assert_eq!(bt_changes("@@ -1 +18446744073709551615,0 @@\n").len() as u64, 0);
-assert_eq!(bt_changes("@@ -1 +2,18446744073709551615 @@\n").len() as u64, 0);
-assert_eq!(bt_changes("@@ -1 +999999999 @@\n").len() as u64, 0);
-assert_eq!(bt_changes("@@ -1 +2 @@garbage\n").len() as u64, 0);
-assert_eq!(bt_changes("@@ -1 +2,1\n").len() as u64, 0);
-assert_eq!(bt_changes("@@ -1 +2 @@ function\n").len() as u64, 3);
-assert_eq!(bt_changes("@@ -1 +2,1 @@\r\n").len() as u64, 3);
+let first = HunkSpan { old_count: 1, new_start: 1, new_count: 1 };
+assert_eq!(bt_changes(&[first, HunkSpan { old_count: 1, new_start: GIT_LINE_LIMIT + 1, new_count: 1 }]).len() as u64, 0);
+assert_eq!(bt_changes(&[first, HunkSpan { old_count: 1, new_start: GIT_LINE_LIMIT, new_count: 2 }]).len() as u64, 0);
+assert_eq!(bt_changes(&[HunkSpan { old_count: 1, new_start: u64::MAX, new_count: 1 }]).len() as u64, 0);
+assert_eq!(bt_changes(&[HunkSpan { old_count: 1, new_start: u64::MAX, new_count: 0 }]).len() as u64, 0);
+assert_eq!(bt_changes(&[HunkSpan { old_count: 1, new_start: 2, new_count: u64::MAX }]).len() as u64, 0);
+assert_eq!(bt_changes(&[HunkSpan { old_count: 1, new_start: 999_999_999, new_count: 1 }]).len() as u64, 0);
+assert_eq!(bt_changes(&[HunkSpan { old_count: 0, new_start: 0, new_count: 1 }]).len() as u64, 0);
+let mut changes: Vec<ChangeKind> = Vec::new();
+assert!(apply_hunk_span(first, &mut changes));
+assert!(!apply_hunk_span(HunkSpan { old_count: 1, new_start: GIT_LINE_LIMIT, new_count: 2 }, &mut changes));
+assert_eq!(changes.len() as u64, 2);
+assert!(apply_hunk_span(HunkSpan { old_count: 0, new_start: GIT_LINE_LIMIT, new_count: 0 }, &mut changes));
+assert!(!apply_hunk_span(HunkSpan { old_count: 0, new_start: GIT_LINE_LIMIT + 1, new_count: 0 }, &mut changes));
+assert_eq!(changes.len() as u64, 2);
 Ok(())
 });
 }
@@ -1484,7 +1474,7 @@ Ok(())
 #[test]
 fn diff_ranges_widens_each_change_by_diff_context_and_clamps_at_eof() {
 rt::testing::check(|| {
-let changes: Vec<ChangeKind> = bt_changes("@@ -3,2 +3,2 @@\n-a\n+b\n@@ -6 +5,0 @@\n-x\n@@ -12,0 +12,2 @@\n+\n+newline-added\n");
+let changes: Vec<ChangeKind> = bt_changes(&[HunkSpan { old_count: 2, new_start: 3, new_count: 2 }, HunkSpan { old_count: 1, new_start: 5, new_count: 0 }, HunkSpan { old_count: 0, new_start: 12, new_count: 2 }]);
 let one: Vec<LineRange> = diff_ranges(&changes, 1, 12);
 assert_eq!(one.len() as u64, 2);
 assert!(one[0].start == 2 && one[0].end == 6);
@@ -1539,7 +1529,7 @@ rt::testing::check(|| {
 let mut opts = bt_opts(style_full(), true, true, 40);
 opts.diff_only = true;
 opts.diff_context = 2;
-let changes = bt_changes("@@ -10,1 +10,1 @@\n-old\n+new\n");
+let changes = bt_changes(&[HunkSpan { old_count: 1, new_start: 10, new_count: 1 }]);
 let data = rt::text::repeat("line\n", 12);
 let early: Vec<LineRange> = vec![LineRange { start: 1, end: 2 }];
 assert_eq!(&*bt_render_full(data.as_bytes(), "file.txt", opts, &early, &[], &changes)?, "");
@@ -1557,9 +1547,9 @@ Ok(())
 fn a_suppressed_diff_does_not_consume_a_file_separator() {
 rt::testing::check(|| {
 let (ok, bytes) = {
-let _layer_53 = rt::sys::stdio::Capture::provide();
-let _layer_54 = rt::sys::process::Test::provide();
-let _layer_55 = rt::sys::signals::Test::provide();
+let _layer_54 = rt::sys::stdio::Capture::provide();
+let _layer_55 = rt::sys::process::Test::provide();
+let _layer_56 = rt::sys::signals::Test::provide();
 
 let mut opts = bt_opts(style_plain(), false, true, 40);
 opts.diff_only = true;
@@ -1570,14 +1560,14 @@ let mut out = Bytes::new();
 let sgr: ThemeSgr = ThemeSgr { bytes: [0u8; 672], off: [0u16; 21], len: [0u8; 21], hl_bytes: [0u8; 1024], hl_off: [0u16; 21], hl_len: [0u8; 21], color_id: [0u8; 21], has_underline: [false; 21], underline_mask: 0, ln_bytes: [0u8; 32], ln_len: 0, gut_bytes: [0u8; 32], gut_len: 0 };
 let mut scratch: Bytes = Bytes::new();
 let mut spans: Vec<TokenSpan> = Vec::new();
-let wrote = match 'try_52: {
-if match render_bytes(b"unchanged\n", "clean.txt", opts, &sgr, &[], &[], &[], &mut out, &mut scratch, &mut spans, &mut sink) { Ok(v) => v, Err(e) => break 'try_52 Err(e) } {
+let wrote = match 'try_53: {
+if match render_bytes(b"unchanged\n", "clean.txt", opts, &sgr, &[], &[], &[], &mut out, &mut scratch, &mut spans, &mut sink) { Ok(v) => v, Err(e) => break 'try_53 Err(e) } {
 opts.file_index += 1;
 }
-if match render_bytes(b"first\n", "dirty.txt", opts, &sgr, &[], &[], &changes, &mut out, &mut scratch, &mut spans, &mut sink) { Ok(v) => v, Err(e) => break 'try_52 Err(e) } {
+if match render_bytes(b"first\n", "dirty.txt", opts, &sgr, &[], &[], &changes, &mut out, &mut scratch, &mut spans, &mut sink) { Ok(v) => v, Err(e) => break 'try_53 Err(e) } {
 opts.file_index += 1;
 }
-Ok(match render_bytes(b"second\n", "next.txt", opts, &sgr, &[], &[], &changes, &mut out, &mut scratch, &mut spans, &mut sink) { Ok(v) => v, Err(e) => break 'try_52 Err(e) })
+Ok(match render_bytes(b"second\n", "next.txt", opts, &sgr, &[], &[], &changes, &mut out, &mut scratch, &mut spans, &mut sink) { Ok(v) => v, Err(e) => break 'try_53 Err(e) })
 } { Ok(v) => v, Err(SinkErr::Io | SinkErr::BrokenPipe | SinkErr::ProbeOverflow) => false, };
 let closed = sink_close(sink);
 (wrote && closed, rt::sys::stdio::Capture::stdout_bytes())
@@ -1705,7 +1695,7 @@ fn h_under_the_ansi_theme_underlines_the_highlighted_line() {
 rt::testing::check(|| {
 let mut o: RenderOpts = bt_opts(style_plain(), true, true, 40);
 o.palette = resolve_theme(&Some(Str::lit("ansi")))?;
-o.color_depth = ColorDepth::Ansi16;
+o.color_depth = ColorDepth::C16;
 let ranges: Vec<LineRange> = Vec::new();
 let hl: Vec<LineRange> = vec![LineRange { start: 1, end: 1 }];
 let changes: Vec<ChangeKind> = Vec::new();
@@ -1733,6 +1723,150 @@ assert_eq!(&*bt_render_str("x\0y\n", caret)?, "x^@y^J\n");
 assert_eq!(&*bt_render_str("a\rb\n", caret)?, "a^Mb^J\n");
 assert_eq!(&*bt_render_str("a b\tc\r\n", caret)?, "a·b↹c^M^J\n");
 Ok(())
+});
+}
+
+#[test]
+fn a_escapes_c1_controls_and_invalid_utf_8_bytes_in_both_notations() {
+rt::testing::check(|| {
+let mut uni = bt_opts(style_plain(), false, true, 80);
+uni.show_all = true;
+let mut caret = bt_opts(style_plain(), false, true, 80);
+caret.show_all = true;
+caret.show_all_notation = ShowAllNotation::Caret;
+let c1: &[u8] = b"\xc2\x80\xc2\x85\xc2\x9b\xc2\x9f\n";
+assert_eq!(&*bt_render_data(c1, "t.bin", uni)?, "\\u{80}\\u{85}\\u{9b}\\u{9f}\u{240a}\n");
+assert_eq!(&*bt_render_data(c1, "t.bin", caret)?, "\\u{80}\\u{85}\\u{9b}\\u{9f}^J\n");
+let bad: &[u8] = b"\x80\x9b\xff\xc0\xaf\xed\xa0\x80\xc3";
+let want_bad = "\\x80\\x9B\\xFF\\xC0\\xAF\\xED\\xA0\\x80\\xC3";
+assert_eq!(&*bt_render_data(bad, "t.bin", uni)?, AsRef::<str>::as_ref(&want_bad));
+assert_eq!(&*bt_render_data(bad, "t.bin", caret)?, AsRef::<str>::as_ref(&want_bad));
+// A truncated lead byte does not swallow a following valid scalar or C1 control.
+assert_eq!(&*bt_render_data(b"\xc3a\xc2\xc2\x9b", "t.bin", uni)?, "\\xC3a\\xC2\\u{9b}");
+assert_eq!(&*bt_render_data(b"\xc1\xf5\xe0\x80\xaf", "t.bin", caret)?, "\\xC1\\xF5\\xE0\\x80\\xAF");
+// Valid non-C1 UTF-8 scalars (NBSP, Latin, CJK, emoji, U+FFFD) stay intact.
+let valid = "\u{a0}\u{e9}\u{65e5}\u{1f680}\u{fffd}";
+assert_eq!(&*bt_render_str(valid, uni)?, AsRef::<str>::as_ref(&valid));
+assert_eq!(&*bt_render_str(valid, caret)?, AsRef::<str>::as_ref(&valid));
+Ok(())
+});
+}
+
+#[test]
+fn a_keeps_wrapping_tab_stops_padding_and_colored_spans_aligned_for_c1_and_invalid_bytes() {
+rt::testing::check(|| {
+let mut w6 = bt_opts(style_plain(), false, true, 6);
+w6.show_all = true;
+w6.wrap = WrapMode::Character;
+assert_eq!(&*bt_render_data(b"a\xc2\x9bx\n", "t.bin", w6)?, "a\n\\u{9b}\nx\u{240a}\n");
+assert_eq!(&*bt_render_data(b"a\x80xy\n", "t.bin", w6)?, "a\\x80x\ny\u{240a}\n");
+w6.show_all_notation = ShowAllNotation::Caret;
+assert_eq!(&*bt_render_data(b"a\xc2\x9bx\n", "t.bin", w6)?, "a\n\\u{9b}\nx^J\n");
+assert_eq!(&*bt_render_data(b"a\x80xy\n", "t.bin", w6)?, "a\\x80x\ny^J\n");
+// A 6-column C1 escape on a 4-column row stays intact and still advances.
+let mut w4 = bt_opts(style_plain(), false, true, 4);
+w4.show_all = true;
+w4.wrap = WrapMode::Character;
+assert_eq!(&*bt_render_data(b"\xc2\x80x\n", "t.bin", w4)?, "\\u{80}\nx\u{240a}\n");
+// Tab stops advance by 6 for C1 (2 cols left) and 4 for an invalid byte (4 cols left).
+let mut tabs = bt_opts(style_plain(), false, true, 80);
+tabs.show_all = true;
+tabs.tabs = 4;
+assert_eq!(&*bt_render_data(b"\xc2\x80\tx", "t.bin", tabs)?, "\\u{80}\u{251c}\u{2524}x");
+assert_eq!(&*bt_render_data(b"\x80\tx", "t.bin", tabs)?, "\\x80\u{251c}\u{2500}\u{2500}\u{2524}x");
+// Highlight padding measures the escaped display widths (6 and 4 of 10 columns).
+let mut hl_opts = bt_opts(style_plain(), true, true, 10);
+hl_opts.show_all = true;
+let hl: Vec<LineRange> = vec![LineRange { start: 1, end: 1 }];
+let p_c1 = bt_render_full(b"\xc2\x9b\n", "t.bin", hl_opts, &[], &hl, &[])?;
+assert_eq!(&*bt_strip_str(&p_c1)?, "\\u{9b}    \u{240a}\n");
+let p_bad = bt_render_full(b"\xff\n", "t.bin", hl_opts, &[], &hl, &[])?;
+assert_eq!(&*bt_strip_str(&p_bad)?, "\\xFF      \u{240a}\n");
+// A byte-oriented backslash escape span does not split a C1 control or valid scalar.
+let mut md = bt_opts(style_plain(), true, true, 80);
+md.show_all = true;
+md.lang = Lang::Markdown;
+md.strip_ansi = StripAnsiMode::Never;
+let md_out = bt_render_data(b"\\\xc2\x9b\\\xc3\xa9\n", "t.md", md)?;
+assert_eq!(&*bt_strip_str(&md_out)?, "\\\\u{9b}\\\u{e9}\u{240a}\n");
+Ok(())
+});
+}
+
+#[test]
+fn colored_single_scalar_spans_keep_multi_byte_utf_8_scalars_whole_across_lexers() {
+rt::testing::check(|| {
+let cases: Vec<(Lang, Str, Str)> = vec![(Lang::Markdown, Str::lit("t.md"), Str::lit("\\\u{e9}\\\u{65e5}\tx\n")), (Lang::C, Str::lit("t.c"), Str::lit("\"\\\u{e9}\\\u{65e5}\tx\"\n")), (Lang::Python, Str::lit("t.py"), Str::lit("\"\\\u{e9}\\\u{65e5}\tx\"\n")), (Lang::Python, Str::lit("t.py"), Str::lit("\"\"\"\\\u{e9}\\\u{65e5}\tx\"\"\"\n")), (Lang::Shell, Str::lit("t.sh"), Str::lit("\"\\\u{e9}\\\u{65e5}\tx\"\n")), (Lang::Shell, Str::lit("t.sh"), Str::lit("echo \\\u{e9}\\\u{65e5}\tx\n")), (Lang::Sql, Str::lit("t.sql"), Str::lit("E'\\\u{e9}\\\u{65e5}\tx'\n")), (Lang::JavaScript, Str::lit("t.js"), Str::lit("`\\\u{e9}\\\u{65e5}\tx`\n")), (Lang::Json, Str::lit("t.json"), Str::lit("\"\\\u{e9}\\\u{65e5}\tx\"\n")), (Lang::Makefile, Str::lit("Makefile"), Str::lit("X = $\u{e9}\tx\n")), (Lang::Xml, Str::lit("t.xml"), Str::lit("</\u{e9}>\tx\n")), (Lang::Html, Str::lit("t.html"), Str::lit("</\u{e9}>\tx\n"))];
+for (lang, name, src) in cases.iter() {
+for &show_all in [false, true].iter() {
+for &tabs in [0u64, 4u64].iter() {
+let mut col = bt_opts(style_plain(), true, true, 80);
+col.lang = *lang;
+col.show_all = show_all;
+col.tabs = tabs;
+let mut plain = bt_opts(style_plain(), false, true, 80);
+plain.lang = *lang;
+plain.show_all = show_all;
+plain.tabs = tabs;
+// `bt_render_data` fails `Malformed` if an ANSI SGR sequence splits a UTF-8 scalar.
+let colored = bt_render_data(src.as_bytes(), name, col)?;
+let uncolored = bt_render_data(src.as_bytes(), name, plain)?;
+assert_eq!(&*bt_strip_str(&colored)?, &*uncolored);
+}
+}
+}
+// Truncated/invalid byte after backslash stays a single escaped byte under `-A`.
+let mut bad = bt_opts(style_plain(), true, true, 80);
+bad.lang = Lang::C;
+bad.show_all = true;
+let bad_out = bt_render_data(b"\"\\\xc3a\"\n", "t.c", bad)?;
+assert_eq!(&*bt_strip_str(&bad_out)?, "\"\\\\xC3a\"\u{240a}\n");
+Ok(())
+});
+}
+
+#[test]
+fn a_disables_ansi_stripping_under_auto_and_always_modes() {
+rt::testing::check(|| {
+let sample = "a\u{85}b\x1b[31mfn\n";
+let want_uni = "a\\u{85}b\u{241b}[31mfn\u{240a}\n";
+let want_caret = "a\\u{85}b^[[31mfn^J\n";
+let mut opts = bt_opts(style_plain(), false, true, 80);
+opts.lang = Lang::Rust;
+opts.strip_ansi = StripAnsiMode::Auto;
+assert_eq!(&*bt_render_str(sample, opts)?, "abfn\n");
+opts.show_all = true;
+assert_eq!(&*bt_render_str(sample, opts)?, AsRef::<str>::as_ref(&want_uni));
+opts.show_all_notation = ShowAllNotation::Caret;
+assert_eq!(&*bt_render_str(sample, opts)?, AsRef::<str>::as_ref(&want_caret));
+opts.show_all_notation = ShowAllNotation::Unicode;
+opts.strip_ansi = StripAnsiMode::Always;
+assert_eq!(&*bt_render_str(sample, opts)?, AsRef::<str>::as_ref(&want_uni));
+opts.lang = Lang::Plaintext;
+assert_eq!(&*bt_render_str(sample, opts)?, AsRef::<str>::as_ref(&want_uni));
+let mut colored = bt_opts(style_plain(), true, true, 80);
+colored.lang = Lang::Rust;
+colored.strip_ansi = StripAnsiMode::Auto;
+colored.show_all = true;
+assert_eq!(&*bt_strip_str(&bt_render_str(sample, colored)?)?, AsRef::<str>::as_ref(&want_uni));
+{
+let _layer_60 = rt::sys::SystemFs::provide();
+let _layer_61 = rt::sys::env::Empty::provide();
+let _layer_62 = rt::sys::SystemProcess::provide();
+let _layer_63 = rt::sys::signals::Live::provide();
+let _layer_64 = rt::sys::tty::Live::provide();
+let _layer_65 = rt::sys::stdio::Capture::provide();
+
+let td = rt::TempDir::with_prefix("bbat-show-all-strip")?;
+let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+let td = &mut *td_scope;
+let path = rt::text(&[&rt::TempDir::path(td), &"/sample.rs"]);
+rt::sys::write_text(&path, sample)?;
+assert_eq!(&*bt_run_file(false, &mut vec![Str::lit("-A"), Str::lit("--color=never")], path.clone())?, AsRef::<str>::as_ref(&want_uni));
+let always = bt_run_file(false, &mut vec![Str::lit("-A"), Str::lit("--color=never"), Str::lit("--strip-ansi=always")], path)?;
+assert_eq!(&*always, AsRef::<str>::as_ref(&want_uni));
+Ok(())
+}
 });
 }
 
@@ -1925,7 +2059,7 @@ Ok(())
 fn r_inside_a_continued_makefile_rule_treats_include_as_a_prerequisite() {
 rt::testing::check(|| {
 {
-let _layer_56 = rt::sys::env::Empty::provide();
+let _layer_66 = rt::sys::env::Empty::provide();
 
 let cfg = bt_parse_cfg(&vec![Str::lit("-r"), Str::lit("2")])?;
 let mut opts = bt_opts(style_plain(), true, false, 80);
@@ -2247,12 +2381,12 @@ Ok(())
 fn exec_words_h_l_and_list_themes_write_their_full_reports() {
 rt::testing::check(|| {
 {
-let _layer_57 = rt::sys::SystemFs::provide();
-let _layer_58 = rt::sys::SystemEnv::provide();
-let _layer_59 = rt::sys::SystemProcess::provide();
-let _layer_60 = rt::sys::signals::Live::provide();
-let _layer_61 = rt::sys::tty::Live::provide();
-let _layer_62 = rt::sys::stdio::Capture::provide();
+let _layer_67 = rt::sys::SystemFs::provide();
+let _layer_68 = rt::sys::SystemEnv::provide();
+let _layer_69 = rt::sys::SystemProcess::provide();
+let _layer_70 = rt::sys::signals::Live::provide();
+let _layer_71 = rt::sys::tty::Live::provide();
+let _layer_72 = rt::sys::stdio::Capture::provide();
 
 assert_eq!(exec_words(&vec![Str::lit("--version")]), 0);
 assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, concat!("hbat ", env!("CARGO_PKG_VERSION"), "\n"));
@@ -2284,12 +2418,12 @@ Ok(())
 fn exec_words_plain_color_never_copies_a_file_byte_for_byte() {
 rt::testing::check(|| {
 {
-let _layer_63 = rt::sys::SystemFs::provide();
-let _layer_64 = rt::sys::SystemEnv::provide();
-let _layer_65 = rt::sys::SystemProcess::provide();
-let _layer_66 = rt::sys::signals::Live::provide();
-let _layer_67 = rt::sys::tty::Live::provide();
-let _layer_68 = rt::sys::stdio::Capture::provide();
+let _layer_73 = rt::sys::SystemFs::provide();
+let _layer_74 = rt::sys::SystemEnv::provide();
+let _layer_75 = rt::sys::SystemProcess::provide();
+let _layer_76 = rt::sys::signals::Live::provide();
+let _layer_77 = rt::sys::tty::Live::provide();
+let _layer_78 = rt::sys::stdio::Capture::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbat-cli-plain")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2311,12 +2445,12 @@ Ok(())
 fn exec_words_color_always_plain_colors_a_rust_file_but_preserves_its_bytes() {
 rt::testing::check(|| {
 {
-let _layer_69 = rt::sys::SystemFs::provide();
-let _layer_70 = rt::sys::SystemEnv::provide();
-let _layer_71 = rt::sys::SystemProcess::provide();
-let _layer_72 = rt::sys::signals::Live::provide();
-let _layer_73 = rt::sys::tty::Live::provide();
-let _layer_74 = rt::sys::stdio::Capture::provide();
+let _layer_79 = rt::sys::SystemFs::provide();
+let _layer_80 = rt::sys::SystemEnv::provide();
+let _layer_81 = rt::sys::SystemProcess::provide();
+let _layer_82 = rt::sys::signals::Live::provide();
+let _layer_83 = rt::sys::tty::Live::provide();
+let _layer_84 = rt::sys::stdio::Capture::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbat-cli-color")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2342,11 +2476,11 @@ Ok(())
 fn exec_words_exits_1_for_a_missing_file_and_0_when_stdout_closes_early() {
 rt::testing::check(|| {
 {
-let _layer_77 = rt::sys::SystemFs::provide();
-let _layer_78 = rt::sys::SystemEnv::provide();
-let _layer_79 = rt::sys::SystemProcess::provide();
-let _layer_80 = rt::sys::signals::Live::provide();
-let _layer_81 = rt::sys::tty::Live::provide();
+let _layer_87 = rt::sys::SystemFs::provide();
+let _layer_88 = rt::sys::SystemEnv::provide();
+let _layer_89 = rt::sys::SystemProcess::provide();
+let _layer_90 = rt::sys::signals::Live::provide();
+let _layer_91 = rt::sys::tty::Live::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbat-cli-io")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2356,13 +2490,13 @@ let p: Str = rt::text(&[&root, &"/sample.txt"]);
 rt::sys::fs::write(&p.clone(), &"hello\n".as_bytes().to_vec())?;
 let missing: Str = rt::text(&[&root, &"/not-here.txt"]);
 {
-let _layer_75 = rt::sys::stdio::Null::provide();
+let _layer_85 = rt::sys::stdio::Null::provide();
 
 assert_eq!(exec_words(&vec![missing.clone()]), 1);
 assert_eq!(exec_words(&vec![p.clone()]), 0);
 }
 {
-let _layer_76 = rt::sys::stdio::BrokenPipe::provide();
+let _layer_86 = rt::sys::stdio::BrokenPipe::provide();
 
 assert_eq!(exec_words(&vec![p.clone()]), 0);
 assert_eq!(exec_words(&vec![Str::lit("--version")]), 0);
@@ -2390,12 +2524,12 @@ rt::sys::stdio::Capture::stdout_text()
 fn automatic_color_honors_terminal_and_environment_defaults_explicit_flags_win() {
 rt::testing::check(|| {
 {
-let _layer_82 = rt::sys::SystemFs::provide();
-let _layer_83 = rt::sys::env::Test::provide();
-let _layer_84 = rt::sys::SystemProcess::provide();
-let _layer_85 = rt::sys::signals::Live::provide();
-let _layer_86 = rt::sys::tty::Live::provide();
-let _layer_87 = rt::sys::stdio::Capture::provide();
+let _layer_92 = rt::sys::SystemFs::provide();
+let _layer_93 = rt::sys::env::Test::provide();
+let _layer_94 = rt::sys::SystemProcess::provide();
+let _layer_95 = rt::sys::signals::Live::provide();
+let _layer_96 = rt::sys::tty::Live::provide();
+let _layer_97 = rt::sys::stdio::Capture::provide();
 
 let td = rt::TempDir::with_prefix("bbat-color")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2430,12 +2564,12 @@ Ok(())
 fn auto_stripping_keeps_an_otherwise_raw_pipe_byte_for_byte_before_detection() {
 rt::testing::check(|| {
 {
-let _layer_88 = rt::sys::SystemFs::provide();
-let _layer_89 = rt::sys::env::Empty::provide();
-let _layer_90 = rt::sys::SystemProcess::provide();
-let _layer_91 = rt::sys::signals::Live::provide();
-let _layer_92 = rt::sys::tty::Live::provide();
-let _layer_93 = rt::sys::stdio::Capture::provide();
+let _layer_98 = rt::sys::SystemFs::provide();
+let _layer_99 = rt::sys::env::Empty::provide();
+let _layer_100 = rt::sys::SystemProcess::provide();
+let _layer_101 = rt::sys::signals::Live::provide();
+let _layer_102 = rt::sys::tty::Live::provide();
+let _layer_103 = rt::sys::stdio::Capture::provide();
 
 let td = rt::TempDir::with_prefix("bbat-raw")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2454,12 +2588,12 @@ Ok(())
 fn bat_language_overrides_file_detection_and_a_flag_overrides_even_an_invalid_default() {
 rt::testing::check(|| {
 {
-let _layer_94 = rt::sys::SystemFs::provide();
-let _layer_95 = rt::sys::env::Test::provide();
-let _layer_96 = rt::sys::SystemProcess::provide();
-let _layer_97 = rt::sys::signals::Live::provide();
-let _layer_98 = rt::sys::tty::Live::provide();
-let _layer_99 = rt::sys::stdio::Capture::provide();
+let _layer_104 = rt::sys::SystemFs::provide();
+let _layer_105 = rt::sys::env::Test::provide();
+let _layer_106 = rt::sys::SystemProcess::provide();
+let _layer_107 = rt::sys::signals::Live::provide();
+let _layer_108 = rt::sys::tty::Live::provide();
+let _layer_109 = rt::sys::stdio::Capture::provide();
 
 let td = rt::TempDir::with_prefix("bbat-lang")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2482,12 +2616,12 @@ Ok(())
 fn piped_stdout_matches_bat_bare_style_and_p_stay_raw_n_and_number_number() {
 rt::testing::check(|| {
 {
-let _layer_100 = rt::sys::SystemFs::provide();
-let _layer_101 = rt::sys::env::Empty::provide();
-let _layer_102 = rt::sys::SystemProcess::provide();
-let _layer_103 = rt::sys::signals::Live::provide();
-let _layer_104 = rt::sys::tty::Live::provide();
-let _layer_105 = rt::sys::stdio::Capture::provide();
+let _layer_110 = rt::sys::SystemFs::provide();
+let _layer_111 = rt::sys::env::Empty::provide();
+let _layer_112 = rt::sys::SystemProcess::provide();
+let _layer_113 = rt::sys::signals::Live::provide();
+let _layer_114 = rt::sys::tty::Live::provide();
+let _layer_115 = rt::sys::stdio::Capture::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbat-pipe-deco")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2537,12 +2671,12 @@ Ok(())
 fn piped_decorations_overrides_the_style_never_wins_over_n_always_decorates() {
 rt::testing::check(|| {
 {
-let _layer_106 = rt::sys::SystemFs::provide();
-let _layer_107 = rt::sys::env::Empty::provide();
-let _layer_108 = rt::sys::SystemProcess::provide();
-let _layer_109 = rt::sys::signals::Live::provide();
-let _layer_110 = rt::sys::tty::Live::provide();
-let _layer_111 = rt::sys::stdio::Capture::provide();
+let _layer_116 = rt::sys::SystemFs::provide();
+let _layer_117 = rt::sys::env::Empty::provide();
+let _layer_118 = rt::sys::SystemProcess::provide();
+let _layer_119 = rt::sys::signals::Live::provide();
+let _layer_120 = rt::sys::tty::Live::provide();
+let _layer_121 = rt::sys::stdio::Capture::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbat-pipe-deco-when")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2573,12 +2707,12 @@ Ok(())
 fn a_terminal_still_decorates_by_default_and_keeps_style_and_p_unchanged() {
 rt::testing::check(|| {
 {
-let _layer_112 = rt::sys::SystemFs::provide();
-let _layer_113 = rt::sys::env::Empty::provide();
-let _layer_114 = rt::sys::SystemProcess::provide();
-let _layer_115 = rt::sys::signals::Live::provide();
-let _layer_116 = rt::sys::tty::Live::provide();
-let _layer_117 = rt::sys::stdio::Capture::provide();
+let _layer_122 = rt::sys::SystemFs::provide();
+let _layer_123 = rt::sys::env::Empty::provide();
+let _layer_124 = rt::sys::SystemProcess::provide();
+let _layer_125 = rt::sys::signals::Live::provide();
+let _layer_126 = rt::sys::tty::Live::provide();
+let _layer_127 = rt::sys::stdio::Capture::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbat-tty-deco")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2606,12 +2740,12 @@ Ok(())
 fn tty_p_and_pp_copy_a_long_line_without_auto_wrapping() {
 rt::testing::check(|| {
 {
-let _layer_119 = rt::sys::SystemFs::provide();
-let _layer_120 = rt::sys::env::Empty::provide();
-let _layer_121 = rt::sys::SystemProcess::provide();
-let _layer_122 = rt::sys::signals::Live::provide();
-let _layer_123 = rt::sys::tty::Live::provide();
-let _layer_124 = rt::sys::stdio::Capture::provide();
+let _layer_129 = rt::sys::SystemFs::provide();
+let _layer_130 = rt::sys::env::Empty::provide();
+let _layer_131 = rt::sys::SystemProcess::provide();
+let _layer_132 = rt::sys::signals::Live::provide();
+let _layer_133 = rt::sys::tty::Live::provide();
+let _layer_134 = rt::sys::stdio::Capture::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbat-tty-plain-wrap")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2648,12 +2782,12 @@ Ok(())
 fn a_piped_p_wrap_character_passes_through_and_color_always_wraps_it() {
 rt::testing::check(|| {
 {
-let _layer_125 = rt::sys::SystemFs::provide();
-let _layer_126 = rt::sys::env::Empty::provide();
-let _layer_127 = rt::sys::SystemProcess::provide();
-let _layer_128 = rt::sys::signals::Live::provide();
-let _layer_129 = rt::sys::tty::Live::provide();
-let _layer_130 = rt::sys::stdio::Capture::provide();
+let _layer_135 = rt::sys::SystemFs::provide();
+let _layer_136 = rt::sys::env::Empty::provide();
+let _layer_137 = rt::sys::SystemProcess::provide();
+let _layer_138 = rt::sys::signals::Live::provide();
+let _layer_139 = rt::sys::tty::Live::provide();
+let _layer_140 = rt::sys::stdio::Capture::provide();
 
 let td = rt::TempDir::with_prefix("bbat-pipe-char-wrap")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2678,12 +2812,12 @@ Ok(())
 fn bat_style_numbers_stays_raw_on_a_pipe_while_n_still_numbers_it() {
 rt::testing::check(|| {
 {
-let _layer_131 = rt::sys::SystemFs::provide();
-let _layer_132 = rt::sys::env::Test::provide();
-let _layer_133 = rt::sys::SystemProcess::provide();
-let _layer_134 = rt::sys::signals::Live::provide();
-let _layer_135 = rt::sys::tty::Live::provide();
-let _layer_136 = rt::sys::stdio::Capture::provide();
+let _layer_141 = rt::sys::SystemFs::provide();
+let _layer_142 = rt::sys::env::Test::provide();
+let _layer_143 = rt::sys::SystemProcess::provide();
+let _layer_144 = rt::sys::signals::Live::provide();
+let _layer_145 = rt::sys::tty::Live::provide();
+let _layer_146 = rt::sys::stdio::Capture::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbat-pipe-bat-style")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2712,7 +2846,7 @@ Ok(())
 fn terminal_width_rejects_i64_min_overflow_zero_and_oversized_values_cleanly() {
 rt::testing::check(|| {
 {
-let _layer_137 = rt::sys::env::Empty::provide();
+let _layer_147 = rt::sys::env::Empty::provide();
 
 assert!(bt_rejects(&vec![Str::lit("--terminal-width=-9223372036854775808")]));
 assert!(bt_rejects(&vec![Str::lit("--terminal-width=+9223372036854775808")]));
@@ -2739,7 +2873,7 @@ Ok(())
 fn tabs_and_bat_tabs_reject_huge_or_invalid_values_without_oom() {
 rt::testing::check(|| {
 {
-let _layer_138 = rt::sys::env::Empty::provide();
+let _layer_148 = rt::sys::env::Empty::provide();
 
 assert!(bt_rejects(&vec![Str::lit("--tabs=999999999")]));
 assert!(bt_rejects(&vec![Str::lit("--tabs=999999999999999")]));
@@ -2748,7 +2882,7 @@ assert_eq!(bt_parse_cfg(&vec![Str::lit("--tabs=1024")])?.tabs, 1024);
 assert_eq!(bt_parse_cfg(&vec![Str::lit("--tabs=0")])?.tabs, 0);
 }
 {
-let _layer_139 = rt::sys::env::Test::provide();
+let _layer_149 = rt::sys::env::Test::provide();
 
 rt::sys::env::Test::set("BAT_TABS", "999999999");
 assert!(bt_rejects(&vec![Str::lit("-")]));
@@ -2924,8 +3058,8 @@ Ok(())
 fn sink_close_reports_pager_exit_status_true_on_0_false_on_non_zero() {
 rt::testing::check(|| {
 {
-let _layer_145 = rt::sys::SystemProcess::provide();
-let _layer_146 = rt::sys::signals::Live::provide();
+let _layer_155 = rt::sys::SystemProcess::provide();
+let _layer_156 = rt::sys::signals::Live::provide();
 
 let ok_child = rt::sys::spawn_stdin(&rt::sys::command("/usr/bin/true"))?;
 let ok_sink = OutSink { target: OutTarget::Pager, pager: Some(ok_child), sigint: None, probe: None, needs_abort: false };
@@ -3245,9 +3379,9 @@ Ok(())
 /// Render `data` through `render_bytes` with caller-chosen `sgr` and `scratch_cap`, returning raw bytes.
 pub(crate) fn bt_render_raw(data: &[u8], name: &str, opts: RenderOpts, sgr: &ThemeSgr, scratch_cap: u64, ranges: &[LineRange], hl: &[LineRange]) -> Vec<u8> {
 let (ok, bytes) = {
-let _layer_192 = rt::sys::stdio::Capture::provide();
-let _layer_193 = rt::sys::process::Test::provide();
-let _layer_194 = rt::sys::signals::Test::provide();
+let _layer_202 = rt::sys::stdio::Capture::provide();
+let _layer_203 = rt::sys::process::Test::provide();
+let _layer_204 = rt::sys::signals::Test::provide();
 
 let mut out = Bytes::with_capacity(8192);
 let mut scratch = if scratch_cap > 0 {
@@ -3257,8 +3391,8 @@ Bytes::new()
 };
 let mut spans: Vec<TokenSpan> = Vec::new();
 let mut sink: OutSink = sink_stdout();
-let wrote: bool = match 'try_191: {
-let _ = match render_bytes(data, name, opts, sgr, ranges, hl, &[], &mut out, &mut scratch, &mut spans, &mut sink) { Ok(v) => v, Err(e) => break 'try_191 Err(e) };
+let wrote: bool = match 'try_201: {
+let _ = match render_bytes(data, name, opts, sgr, ranges, hl, &[], &mut out, &mut scratch, &mut spans, &mut sink) { Ok(v) => v, Err(e) => break 'try_201 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(SinkErr::Io | SinkErr::BrokenPipe | SinkErr::ProbeOverflow) => false, };
 let closed: bool = sink_close(sink);
@@ -3319,7 +3453,7 @@ let r2: [LineRange; 1] = [LineRange { start: 2, end: 2 }];
 for (lang, name, src) in cases.iter() {
 let mut opts: RenderOpts = bt_opts(style_plain(), true, false, 80);
 opts.lang = *lang;
-opts.color_depth = ColorDepth::TrueColor;
+opts.color_depth = ColorDepth::Truecolor;
 opts.tabs = 0;
 let sgr: ThemeSgr = bake_theme_sgr(opts.palette, opts.color_depth);
 let full = bt_render_raw(src, name, opts, &sgr, SCRATCH_CAP, &[], &[]);
@@ -3337,7 +3471,7 @@ rt::testing::check(|| {
 let mut opts: RenderOpts = bt_opts(style_plain(), true, false, 80);
 opts.lang = Lang::Yaml;
 opts.palette = theme_palette(Theme::MonokaiExtended);
-opts.color_depth = ColorDepth::TrueColor;
+opts.color_depth = ColorDepth::Truecolor;
 opts.tabs = 0;
 let sgr: ThemeSgr = bake_theme_sgr(opts.palette, opts.color_depth);
 // Exact expected SGR on short input (reset precedes space because trailing Plain coalesces).
@@ -3379,7 +3513,7 @@ let nc_fast = bt_render_raw(nc_data, "nc.blood", nc, &ThemeSgr { bytes: [0u8; 67
 let nc_slow = bt_render_raw(nc_data, "nc.blood", nc, &ThemeSgr { bytes: [0u8; 672], off: [0u16; 21], len: [0u8; 21], hl_bytes: [0u8; 1024], hl_off: [0u16; 21], hl_len: [0u8; 21], color_id: [0u8; 21], has_underline: [false; 21], underline_mask: 0, ln_bytes: [0u8; 32], ln_len: 0, gut_bytes: [0u8; 32], gut_len: 0 }, 0, &[], &[]);
 assert!(&nc_fast == &nc_slow);
 // 2. Custom ThemeSgr with max 32-byte slots on 500 alternating 1-byte tokens near SCRATCH_FLUSH.
-let mut big_sgr: ThemeSgr = bake_theme_sgr(theme_palette(Theme::MonokaiExtended), ColorDepth::TrueColor);
+let mut big_sgr: ThemeSgr = bake_theme_sgr(theme_palette(Theme::MonokaiExtended), ColorDepth::Truecolor);
 let mut ti: u64 = 1;
 while ti < 21 {
 let slot: u64 = ti << 5;
@@ -3413,7 +3547,7 @@ bud.push(b'\n');
 bt_push_bytes(&mut bud, b"padding_after_line_012345678901234567890123456789\n");
 let mut b_opts: RenderOpts = bt_opts(style_plain(), true, false, 80);
 b_opts.lang = Lang::C;
-b_opts.color_depth = ColorDepth::TrueColor;
+b_opts.color_depth = ColorDepth::Truecolor;
 b_opts.tabs = 0;
 let slow_hl: [LineRange; 1] = [LineRange { start: 999_999, end: 999_999 }];
 let b_fast = bt_render_raw(&bud, "b.c", b_opts, &big_sgr, SCRATCH_CAP, &[], &[]);
@@ -3421,7 +3555,7 @@ let b_slow = bt_render_raw(&bud, "b.c", b_opts, &big_sgr, 0, &[], &slow_hl);
 assert!(&b_fast == &b_slow);
 let mut bw_opts: RenderOpts = bt_opts(style_full(), true, true, 16);
 bw_opts.lang = Lang::C;
-bw_opts.color_depth = ColorDepth::TrueColor;
+bw_opts.color_depth = ColorDepth::Truecolor;
 bw_opts.tabs = 0;
 bw_opts.wrap = WrapMode::Character;
 let mut wbud: Vec<u8> = Vec::new();
@@ -3489,7 +3623,7 @@ Ok(())
 fn bulk_32_byte_range_skip_past_line_33_and_fused_mid_line_bailout_parity() {
 rt::testing::check(|| {
 let r60: [LineRange; 1] = [LineRange { start: 60, end: 65 }];
-let sgr: ThemeSgr = bake_theme_sgr(theme_palette(Theme::MonokaiExtended), ColorDepth::TrueColor);
+let sgr: ThemeSgr = bake_theme_sgr(theme_palette(Theme::MonokaiExtended), ColorDepth::Truecolor);
 // 1. 80-line bulk range skip parity (JSON, TOML, Plaintext, Blood quote-free w/ 32B-aligned NL,
 //    Blood with raw string across line 60, Blood with /*, C with #include <dir//hdr.h> /*, no-color).
 let mut b_json: Vec<u8> = Vec::new();
@@ -3537,7 +3671,7 @@ let skip_cases: Vec<(Lang, bool, &[u8])> = vec![(Lang::Json, true, &b_json[..]),
 for &(lang, colored, data) in skip_cases.iter() {
 let mut o: RenderOpts = bt_opts(style_plain(), colored, false, 80);
 o.lang = lang;
-o.color_depth = ColorDepth::TrueColor;
+o.color_depth = ColorDepth::Truecolor;
 o.tabs = 0;
 let ts: ThemeSgr = if colored {
 sgr.clone()
@@ -3561,14 +3695,14 @@ bt_push_bytes(&mut buf, line);
 bt_push_bytes(&mut buf, pad_tail);
 let mut o: RenderOpts = bt_opts(style_plain(), true, false, 80);
 o.lang = lang;
-o.color_depth = ColorDepth::TrueColor;
+o.color_depth = ColorDepth::Truecolor;
 o.tabs = 0;
 bt_assert_fast_matches_slow(&buf, "f", o);
 }
 // Wrapped C-family mid-line bailout.
 let mut wo: RenderOpts = bt_opts(style_full(), true, true, 20);
 wo.lang = Lang::C;
-wo.color_depth = ColorDepth::TrueColor;
+wo.color_depth = ColorDepth::Truecolor;
 wo.tabs = 0;
 wo.wrap = WrapMode::Character;
 let mut wbuf: Vec<u8> = Vec::new();

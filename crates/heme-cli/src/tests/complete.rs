@@ -3,6 +3,8 @@
 use crate::tests_bash::*;
 #[allow(unused_imports)]
 use crate::tests_expanded_complete::*;
+#[allow(unused_imports)]
+use crate::tests_fish::*;
 use crate::*;
 
 /// The spec the script shapes below were written against.
@@ -228,14 +230,14 @@ fn the_bash_script_registers_one_function_and_walks_the_subcommand_paths() {
 }
 
 #[test]
-fn bash_really_completes_a_subcommand_s_own_flags_after_its_word() {
+fn bash_really_completes_a_subcommand_s_own_and_inherited_flags_after_its_word() {
     rt::testing::check(|| {
         assert!(have("bash"));
         let sh: Str = complete(&demo(), Shell::Bash);
         let add: Str = bash_reply(&sh, &vec![Str::lit("app"), Str::lit("add"), Str::new()]);
         assert!(add.contains("--name"));
         assert!(add.contains("--out"));
-        assert!(!add.contains("--verbose"));
+        assert!(add.contains("--verbose"));
         let deploy: Str = bash_reply(
             &sh,
             &vec![
@@ -246,7 +248,7 @@ fn bash_really_completes_a_subcommand_s_own_flags_after_its_word() {
             ],
         );
         assert!(deploy.contains("--help"));
-        assert!(!deploy.contains("--verbose"));
+        assert!(deploy.contains("--verbose"));
         assert!(!deploy.contains("--name"));
         Ok(())
     });
@@ -341,10 +343,68 @@ fn a_complete_none_option_keeps_bash_s_file_fallback_off_the_program() {
             },
         );
         let sh: Str = complete(&s, Shell::Bash);
-        let want = "'--out')\n            COMPREPLY=()\n            opt_done=1\n            ;;\n";
-        assert!(sh.contains(want));
+        let mut want = Str::lit("'--out')\n            COMPREPLY=()\n");
+        want.push_str("            if (( BASH_VERSINFO[0] >= 4 )); then ");
+        want.push_str("builtin compopt +o default 2>/dev/null || :; fi\n");
+        want.push_str("            opt_done=1\n            ;;\n");
+        assert!(sh.contains(&*want));
         assert!(sh.contains("complete -F _app_complete 'app'\n"));
         assert!(!sh.contains("-o default"));
+        Ok(())
+    });
+}
+
+#[test]
+fn a_hidden_complete_none_option_keeps_bash_s_file_fallback_off_too() {
+    rt::testing::check(|| {
+        let mut s = root(Str::lit("app"), Str::new());
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("token"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("token"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Secret token."),
+                hidden: true,
+                complete: Str::lit("none"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let sh = complete(&s, Shell::Bash);
+        assert!(!sh.contains("-o default"));
+        assert!(sh.contains("complete -F _app_complete 'app'\n"));
+        let mut want = Str::lit("'--token')\n            COMPREPLY=()\n");
+        want.push_str("            if (( BASH_VERSINFO[0] >= 4 )); then ");
+        want.push_str("builtin compopt +o default 2>/dev/null || :; fi\n");
+        want.push_str("            opt_done=1\n            ;;\n");
+        assert!(sh.contains(&*want));
         Ok(())
     });
 }
@@ -1057,7 +1117,12 @@ fn fish_adds_a_complete_entry_per_flag_hint_and_subcommand() {
         assert!(f.contains(
             "complete -c 'app' -n '__fish_use_subcommand' -a 'add' -f -d 'Adds one thing.'\n"
         ));
-        assert!(f.contains("complete -c 'app' -n '__fish_seen_subcommand_from serve' -a 'deploy' -f -d 'Deploys it.'\n"));
+        let sc = "__fish_seen_subcommand_from serve; and not __fish_seen_subcommand_from deploy";
+        assert!(f.contains(&*rt::text(&[
+            &"complete -c 'app' -n '",
+            &sc,
+            &"' -a 'deploy' -f -d 'Deploys it.'\n"
+        ])));
         assert!(f.contains("-a '(__fish_complete_directories)'"));
         Ok(())
     });
@@ -2275,9 +2340,28 @@ fn fish_emits_command_aliases_alias_aware_conditions_and_flag_option_aliases() {
         );
         assert!(f.contains("complete -c 'app' -n '__fish_seen_subcommand_from read fetch' -l 'input' -r -d 'Source file.' -f -a 'a.csv b.csv'\n"));
         assert!(f.contains("complete -c 'app' -n '__fish_seen_subcommand_from read fetch' -l 'sourcefile' -r -d 'Source file.' -f -a 'a.csv b.csv'\n"));
-        assert!(f.contains("complete -c 'app' -n '__fish_seen_subcommand_from serve sv' -a 'deploy' -f -d 'Deploy release.'\n"));
-        assert!(f.contains("complete -c 'app' -n '__fish_seen_subcommand_from serve sv' -a 'dp' -f -d 'Deploy release.'\n"));
-        assert!(f.contains("complete -c 'app' -n '__fish_seen_subcommand_from deploy dp' -l 'region' -r -d 'Target region.' -f -a 'west east'\n"));
+        let sv =
+            "__fish_seen_subcommand_from serve sv; and not __fish_seen_subcommand_from deploy dp";
+        let mut dp = Str::lit(
+            "__fish_seen_subcommand_from serve sv; and __fish_seen_subcommand_from deploy dp; ",
+        );
+        dp.push_str("and not __fish_seen_subcommand_from rollback");
+        assert!(f.contains(&*rt::text(&[
+            &"complete -c 'app' -n '",
+            &sv,
+            &"' -a 'deploy' -f -d 'Deploy release.'\n"
+        ])));
+        assert!(f.contains(&*rt::text(&[
+            &"complete -c 'app' -n '",
+            &sv,
+            &"' -a 'dp' -f -d 'Deploy release.'\n"
+        ])));
+        let dp_reg = rt::text(&[
+            &"complete -c 'app' -n '",
+            &dp,
+            &"' -l 'region' -r -d 'Target region.' -f -a 'west east'\n",
+        ]);
+        assert!(f.contains(&*dp_reg));
         if have("fish") {
             assert!(syntax_ok(&f, "fish", "--no-execute"));
         };
@@ -2293,7 +2377,9 @@ pub(crate) fn zsh_trace(script: &str, argv: &Vec<Str>) -> Str {
         "_describe() { shift 3; local arr=\"$1\"; printf 'DESC:%s\\n' \"${(P@)arr}\"; }\n",
     );
     driver.push_str("_arguments() {\n");
-    driver.push_str("    shift\n");
+    driver.push_str("    local pat='-*'\n");
+    driver.push_str("    if [[ \"$1\" == '-C' || \"$1\" == '-S' ]]; then shift; fi\n");
+    driver.push_str("    if [[ \"$1\" == '-A' ]]; then pat=\"$2\"; shift 2; fi\n");
     driver.push_str("    if (( $#words <= 1 )); then\n");
     driver.push_str("        printf 'SPEC:%s\\n' \"$@\"\n");
     driver.push_str("        state=''\n");
@@ -2313,7 +2399,8 @@ pub(crate) fn zsh_trace(script: &str, argv: &Vec<Str>) -> Str {
     driver.push_str(
         "    for sp in \"$@\"; do [[ \"$sp\" == '1:command:->command' ]] && has_cmd=1; done\n",
     );
-    driver.push_str("    if (( has_cmd )) && [[ \"${words[2]}\" != -* ]]; then\n");
+    driver
+        .push_str("    if (( has_cmd && $#words > 2 )) && [[ \"${words[2]}\" != $~pat ]]; then\n");
     driver.push_str("        words=(\"${words[@]:1}\")\n");
     driver.push_str("        state=args\n");
     driver.push_str("        return 0\n");
@@ -2472,9 +2559,9 @@ fn fish_tracks_h_help_and_v_version_across_flags_and_options_like_bash() {
             },
         );
         let f: Str = complete(&with_version(s, "srv 1.0"), Shell::Fish);
-        assert!(f.contains("-n '__fish_use_subcommand' -l help -f -d 'Print help'\n"));
+        assert!(f.contains("complete -c 'srv' -l help -f -d 'Print help'\n"));
         assert!(!f.contains("-s h -l help"));
-        assert!(f.contains("-n '__fish_use_subcommand' -s V -f -d 'Print version'\n"));
+        assert!(f.contains("complete -c 'srv' -s V -f -d 'Print version'\n"));
         assert!(!f.contains("-s V -l version"));
         let mut s2 = root(Str::lit("tool"), Str::lit("Runs."));
         let _ = arg(
@@ -2554,10 +2641,180 @@ fn fish_tracks_h_help_and_v_version_across_flags_and_options_like_bash() {
             },
         );
         let f2: Str = complete(&with_version(s2, "tool 1.0"), Shell::Fish);
-        assert!(f2.contains("-n '__fish_use_subcommand' -s h -f -d 'Print help'\n"));
+        assert!(f2.contains("complete -c 'tool' -s h -f -d 'Print help'\n"));
         assert!(!f2.contains("-s h -l help"));
-        assert!(f2.contains("-n '__fish_use_subcommand' -l version -f -d 'Print version'\n"));
+        assert!(f2.contains("complete -c 'tool' -l version -f -d 'Print version'\n"));
         assert!(!f2.contains("-s V -l version"));
+        Ok(())
+    });
+}
+
+#[test]
+fn fish_omits_fish_use_subcommand_on_flat_cli_flags_and_keeps_it_on_hinted_positionals() {
+    rt::testing::check(|| {
+        let mut s = with_version(root(Str::lit("flat"), Str::lit("Flat.")), "flat 1.0");
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("v"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("v"),
+                    long: Str::lit("verbose"),
+                    aliases: vec![Str::lit("+v")],
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Loud."),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("fmt"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("format"),
+                    aliases: vec![Str::lit("fmt")],
+                    short: Str::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Fmt."),
+                choices: vec![Str::lit("json"), Str::lit("text")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let plain = complete(&s, Shell::Fish);
+        assert!(!plain.contains("__fish_use_subcommand") && !plain.contains("-n ''"));
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("env"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("ENV"),
+                    default: None,
+                },
+                choices: vec![Str::lit("dev"), Str::lit("prod")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("file"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("FILE"),
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let f = complete(&s, Shell::Fish);
+        assert!(!f.contains("-n ''"));
+        assert!(f.contains("complete -c 'flat' -s 'v' -l 'verbose' -f -d 'Loud.'\n"));
+        assert!(f.contains("complete -c 'flat' -a '+v' -d 'Loud.'\n"));
+        assert!(!f.contains("-a '+v' -f"));
+        assert!(f.contains("complete -c 'flat' -l 'format' -r -d 'Fmt.' -f -a 'json text'\n"));
+        assert!(f.contains("complete -c 'flat' -l 'fmt' -r -d 'Fmt.' -f -a 'json text'\n"));
+        assert!(f.contains("complete -c 'flat' -s h -l help -f -d 'Print help'\n"));
+        assert!(f.contains("complete -c 'flat' -s V -l version -f -d 'Print version'\n"));
+        assert!(f.contains("complete -c 'flat' -n '__fish_use_subcommand' -f -a 'dev prod'\n"));
+        let hid = sub(&mut s, ROOT_CMD, Str::lit("internal"), Str::lit("Hidden."));
+        hide(&mut s, hid);
+        assert!(
+            complete(&s, Shell::Fish)
+                .contains("complete -c 'flat' -n '__fish_use_subcommand' -s 'v'")
+        );
         Ok(())
     });
 }
@@ -2727,8 +2984,13 @@ fn zsh_synthesizes_undeclared_h_help_and_root_v_version_halves() {
         // Root declared -h and alias version, so only --help and -V are synthesized at root.
         assert!(z.contains("'--help[Print help]'"));
         assert!(z.contains("'-V[Print version]'"));
-        // Subcommand run inherits root's -h, so it synthesizes only --help and never marks -h as help.
-        assert!(z.contains("_srv_complete_1() {\n    _arguments -C \\\n        '--help[Print help]' \\\n        '*::arg:->args'\n}"));
+        // Subcommand run inherits root's -h/--host/--version, so it synthesizes only --help.
+        let mut want_run = Str::lit("_srv_complete_1() {\n    _arguments -C \\\n        ");
+        want_run.push_str("'(-h --host --version)-h+[Bind host.]:host:_files' ");
+        want_run.push_str("'(-h --host --version)--host=[Bind host.]:host:_files' ");
+        want_run.push_str("'(-h --host --version)--version=[Bind host.]:host:_files' \\\n");
+        want_run.push_str("        '--help[Print help]' \\\n        '*::arg:->args'\n}");
+        assert!(z.contains(&*want_run));
         assert!(!z.contains("-h[Print help]"));
         assert!(!z.contains("'(-V --version)-V[Print version]'"));
         if have("zsh") {
@@ -3250,7 +3512,8 @@ fn default_action_positional_hints_work_alongside_named_subcommands_in_zsh_and_b
         let z: Str = complete(&s, Shell::Zsh);
         assert!(z.contains("'1:command:->command'"));
         assert!(z.contains("pos_words=( 'dev' 'prod' )"));
-        assert!(z.contains("_arguments '*:DIR:_files -/'"));
+        assert!(z.contains("_arguments '1:ENV:(dev prod)' '*:DIR:_files -/'"));
+        assert!(z.contains("_arguments -S \"${opts[@]}\" '*:DIR:_files -/'"));
         let b: Str = complete(&s, Shell::Bash);
         {
             assert!(have("bash"));
@@ -3313,21 +3576,40 @@ fn inherited_short_h_suppresses_built_in_help_half_across_zsh_fish_and_bash() {
         let z: Str = complete(&s, Shell::Zsh);
         assert!(!z.contains("-h[Print help]"));
         assert!(z.contains("'--help[Print help]'"));
-        assert!(z.contains("_app_complete_2() {\n    _arguments -C \\\n        '--help[Print help]' \\\n        '*::arg:->args'\n}"));
+        let mut want_deep = Str::lit("_app_complete_2() {\n    _arguments -C \\\n        ");
+        want_deep.push_str("'(-h --host)-h+[Bind host.]:HOST:(localhost 127.0.0.1)' ");
+        want_deep.push_str("'(-h --host)--host=[Bind host.]:HOST:(localhost 127.0.0.1)' \\\n");
+        want_deep.push_str("        '--help[Print help]' \\\n        '*::arg:->args'\n}");
+        assert!(z.contains(&*want_deep));
         let f: Str = complete(&s, Shell::Fish);
         assert!(!f.contains("-s h -l help"));
         assert!(!f.contains("-s h -f -d 'Print help'"));
-        assert!(f.contains("-n '__fish_seen_subcommand_from run' -l help -f -d 'Print help'\n"));
-        assert!(f.contains("-n '__fish_seen_subcommand_from deep' -l help -f -d 'Print help'\n"));
+        let rc = "__fish_seen_subcommand_from run; and not __fish_seen_subcommand_from deep";
+        let dc = "__fish_seen_subcommand_from run; and __fish_seen_subcommand_from deep";
+        assert!(f.contains(&*rt::text(&[
+            &"-n '",
+            &rc,
+            &"' -l help -f -d 'Print help'\n"
+        ])));
+        assert!(f.contains(&*rt::text(&[
+            &"-n '",
+            &dc,
+            &"' -l help -f -d 'Print help'\n"
+        ])));
+        let mut f_host = rt::text(&[&"-n '", &dc, &"' -s 'h' -l 'host' "]);
+        f_host.push_str("-r -d 'Bind host.' -f -a 'localhost 127.0.0.1'\n");
+        assert!(f.contains(&*f_host));
         let b: Str = complete(&s, Shell::Bash);
-        assert!(b.contains("for cand in 'deep' '--help'; do"));
-        assert!(b.contains("for cand in '--help'; do"));
+        assert!(b.contains("for cand in '-h' '--host' 'deep' '--help'; do"));
+        assert!(b.contains("for cand in '-h' '--host' '--help'; do"));
         {
             assert!(have("bash"));
             assert!(syntax_ok(&b, "bash", "-n"));
             let run_out: Str = bash_reply(&b, &vec![Str::lit("app"), Str::lit("run"), Str::new()]);
             let run_reply: Str = rt::text(&[&"\n", &run_out]);
-            assert!(run_reply.contains("\n--help\n") && !run_reply.contains("\n-h\n"));
+            assert!(run_reply.contains("\n--help\n"));
+            assert!(run_reply.contains("\n-h\n"));
+            assert!(run_reply.contains("\n--host\n"));
             let host_reply: Str = bash_reply(
                 &b,
                 &vec![Str::lit("app"), Str::lit("run"), Str::lit("-h"), Str::new()],
@@ -3347,7 +3629,7 @@ fn inherited_short_h_suppresses_built_in_help_half_across_zsh_fish_and_bash() {
 #[test]
 fn inherited_long_help_and_aliases_suppress_matching_built_in_help_spellings() {
     rt::testing::check(|| {
-        // Inherited primary --help suppresses --help on subcommands, leaving only -h.
+        // Inherited primary --help suppresses built-in --help, leaving only built-in -h.
         let mut s1: Spec = root(Str::lit("app"), Str::lit("Tool."));
         let _ = arg(
             &mut s1,
@@ -3388,12 +3670,15 @@ fn inherited_long_help_and_aliases_suppress_matching_built_in_help_spellings() {
         );
         let _ = sub(&mut s1, ROOT_CMD, Str::lit("run"), Str::lit("Run."));
         let z1: Str = complete(&s1, Shell::Zsh);
-        assert!(z1.contains("_app_complete_1() {\n    _arguments -C \\\n        '-h[Print help]' \\\n        '*::arg:->args'\n}"));
+        let mut want_z1 = Str::lit("_app_complete_1() {\n    _arguments -C \\\n");
+        want_z1.push_str("        '--help[Custom help.]' \\\n");
+        want_z1.push_str("        '-h[Print help]' \\\n        '*::arg:->args'\n}");
+        assert!(z1.contains(&*want_z1));
         assert!(!z1.contains("--help[Print help]"));
         let f1: Str = complete(&s1, Shell::Fish);
         assert!(f1.contains("-n '__fish_seen_subcommand_from run' -s h -f -d 'Print help'\n"));
         assert!(!f1.contains("-l help -f -d 'Print help'"));
-        // Inherited bare alias `help` suppresses --help, leaving only -h.
+        // Inherited bare alias `help` suppresses built-in --help, leaving only built-in -h.
         let mut s2: Spec = root(Str::lit("app"), Str::lit("Tool."));
         let _ = arg(
             &mut s2,
@@ -3434,7 +3719,12 @@ fn inherited_long_help_and_aliases_suppress_matching_built_in_help_spellings() {
         );
         let _ = sub(&mut s2, ROOT_CMD, Str::lit("run"), Str::lit("Run."));
         let z2: Str = complete(&s2, Shell::Zsh);
-        assert!(z2.contains("_app_complete_1() {\n    _arguments -C \\\n        '-h[Print help]' \\\n        '*::arg:->args'\n}"));
+        let mut want_z2 = Str::lit("_app_complete_1() {\n    _arguments -C \\\n");
+        want_z2.push_str(
+            "        '(--guide --help)--guide[Guide.]' '(--guide --help)--help[Guide.]' \\\n",
+        );
+        want_z2.push_str("        '-h[Print help]' \\\n        '*::arg:->args'\n}");
+        assert!(z2.contains(&*want_z2));
         let f2: Str = complete(&s2, Shell::Fish);
         assert!(f2.contains("-n '__fish_seen_subcommand_from run' -s h -f -d 'Print help'\n"));
         // Exact aliases `-h` on root and `--help` on parent omit built-in help completely on leaf.
@@ -3518,14 +3808,18 @@ fn inherited_long_help_and_aliases_suppress_matching_built_in_help_spellings() {
         let z3: Str = complete(&s3, Shell::Zsh);
         assert!(!z3.contains("-h[Print help]"));
         assert_eq!(rt::text::split(&z3, "Print help").len() as u64, 2);
-        assert!(
-            z3.contains("_app_complete_2() {\n    _arguments -C \\\n        '*::arg:->args'\n}")
+        let mut want_z3 = Str::lit("_app_complete_2() {\n    _arguments -C \\\n        ");
+        want_z3.push_str(
+            "'(--manual --help)--manual[Manual.]' '(--manual --help)--help[Manual.]' \\\n",
         );
+        want_z3.push_str("        '(--guide -h)--guide[Guide.]' '(--guide -h)-h[Guide.]' \\\n");
+        want_z3.push_str("        '*::arg:->args'\n}");
+        assert!(z3.contains(&*want_z3));
         let f3: Str = complete(&s3, Shell::Fish);
         assert_eq!(rt::text::split(&f3, "Print help").len() as u64, 2);
         assert!(f3.contains("-n '__fish_use_subcommand' -l help -f -d 'Print help'\n"));
         let b3: Str = complete(&s3, Shell::Bash);
-        assert!(b3.contains("for cand in; do"));
+        assert!(b3.contains("for cand in '--manual' '--help' '--guide' '-h'; do"));
         // Inherited bare alias `h` spells `--h`, not `-h`, so both `-h` and `--help` remain.
         let mut s4: Spec = root(Str::lit("app"), Str::lit("Tool."));
         let _ = arg(
@@ -3567,14 +3861,64 @@ fn inherited_long_help_and_aliases_suppress_matching_built_in_help_spellings() {
         );
         let _ = sub(&mut s4, ROOT_CMD, Str::lit("run"), Str::lit("Run."));
         let z4: Str = complete(&s4, Shell::Zsh);
-        assert!(z4.contains("_app_complete_1() {\n    _arguments -C \\\n        '(-h --help)-h[Print help]' '(-h --help)--help[Print help]' \\\n        '*::arg:->args'\n}"));
+        let mut want_z4 = Str::lit("_app_complete_1() {\n    _arguments -C \\\n");
+        want_z4.push_str(
+            "        '(--height --h)--height[Height.]' '(--height --h)--h[Height.]' \\\n",
+        );
+        want_z4
+            .push_str("        '(-h --help)-h[Print help]' '(-h --help)--help[Print help]' \\\n");
+        want_z4.push_str("        '*::arg:->args'\n}");
+        assert!(z4.contains(&*want_z4));
         let f4: Str = complete(&s4, Shell::Fish);
         assert!(
             f4.contains("-n '__fish_seen_subcommand_from run' -s h -l help -f -d 'Print help'\n")
         );
+        // Hidden inherited -h and --help suppress built-in help, leaving an empty bash word list.
+        let mut hid = root(Str::lit("app"), Str::lit("Tool."));
+        let _ = arg(
+            &mut hid,
+            ROOT_CMD,
+            Str::lit("help"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("h"),
+                    long: Str::lit("help"),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = sub(&mut hid, ROOT_CMD, Str::lit("run"), Str::lit("Run."));
+        let b_hid = complete(&hid, Shell::Bash);
+        assert!(b_hid.contains("for cand in; do"));
         {
             assert!(have("bash"));
             assert!(syntax_ok(&b3, "bash", "-n"));
+            assert!(syntax_ok(&b_hid, "bash", "-n"));
             if have("zsh") {
                 assert!(syntax_ok(&z3, "zsh", "-n"));
             }
@@ -3681,12 +4025,18 @@ fn sibling_and_ancestor_default_help_spellings_do_not_suppress_unrelated_subcomm
         assert!(z.contains("'--help[Print help]'"));
         let f: Str = complete(&s, Shell::Fish);
         assert!(f.contains("-n '__fish_seen_subcommand_from alpha' -l help -f -d 'Print help'\n"));
-        assert!(
-            f.contains("-n '__fish_seen_subcommand_from beta' -s h -l help -f -d 'Print help'\n")
-        );
-        assert!(
-            f.contains("-n '__fish_seen_subcommand_from gamma' -s h -l help -f -d 'Print help'\n")
-        );
+        let bc = "__fish_seen_subcommand_from beta; and not __fish_seen_subcommand_from gamma";
+        let gc = "__fish_seen_subcommand_from beta; and __fish_seen_subcommand_from gamma";
+        assert!(f.contains(&*rt::text(&[
+            &"-n '",
+            &bc,
+            &"' -s h -l help -f -d 'Print help'\n"
+        ])));
+        assert!(f.contains(&*rt::text(&[
+            &"-n '",
+            &gc,
+            &"' -s h -l help -f -d 'Print help'\n"
+        ])));
         Ok(())
     });
 }
@@ -4602,6 +4952,606 @@ fn root_negatable_flag_shadows_default_child_option_across_zsh_fish_and_bash() {
                 ),
                 "nested\n"
             );
+            Ok(())
+        }
+    });
+}
+
+/// Derived command for checking explicit `negate:` completions on flags and options.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ExplicitNegCmd {
+    pub(crate) line_number: bool,
+    pub(crate) config: Option<Str>,
+}
+rt::shown_piece!(ExplicitNegCmd);
+impl std::fmt::Display for ExplicitNegCmd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "ExplicitNegCmd {{ line_number: {}, config: {} }}",
+            self.line_number,
+            rt::Shown(&self.config)
+        )
+    }
+}
+
+#[test]
+fn completions_include_owned_explicit_negate_spellings_for_flags_and_options() {
+    rt::testing::check(|| {
+        let derived = describe::<ExplicitNegCmd>("app");
+        let parsed = parse::<ExplicitNegCmd>(&vec![
+            Str::lit("-n"),
+            Str::lit("-N"),
+            Str::lit("--no-line-number"),
+            Str::lit("--config"),
+            Str::lit("x"),
+            Str::lit("--no-config"),
+        ])?;
+        assert!(!parsed.line_number);
+        assert!(matches!(parsed.config, None));
+        let db = complete(&derived, Shell::Bash);
+        assert!(db.contains("'-N'"));
+        assert!(db.contains("'--no-line-number'"));
+        assert!(db.contains("'--no-config'"));
+        let dz = complete(&derived, Shell::Zsh);
+        assert!(dz.contains("'(-n --line-number)-n[Show line numbers.]'"));
+        assert!(dz.contains("'*-N[Show line numbers.]'"));
+        assert!(dz.contains("'*--no-line-number[Show line numbers.]'"));
+        assert!(dz.contains("'*--no-config[Config path.]'"));
+        assert!(!dz.contains("--no-config=["));
+        let df = complete(&derived, Shell::Fish);
+        assert!(df.contains("-s 'N' -f -d 'Show line numbers.'\n"));
+        assert!(df.contains("-l 'no-line-number' -f -d 'Show line numbers.'\n"));
+        assert!(df.contains("-l 'no-config' -f -d 'Config path.'\n"));
+        assert!(!df.contains("-l 'no-config' -r"));
+        let mut s = root(Str::lit("app"), Str::lit("Tool."));
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("line_number"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("n"),
+                    long: Str::lit("line-number"),
+                    negatable: true,
+                    aliases: Vec::new(),
+                    default: None,
+                },
+                help: Str::lit("Show lines."),
+                opts: ArgOptions {
+                    negate: vec![
+                        Str::lit("-N"),
+                        Str::lit("-N"),
+                        Str::lit("--no-line-number"),
+                        Str::lit("-off"),
+                        Str::lit("--no-end)ok"),
+                        Str::lit("-\u{e9}"),
+                        Str::new(),
+                        Str::lit("-"),
+                        Str::lit("--"),
+                        Str::lit("bare"),
+                        Str::lit("+plus"),
+                        Str::lit("--no-eq=1"),
+                        Str::lit("-x=1"),
+                        Str::lit("--help"),
+                        Str::lit("-h"),
+                    ],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("verbose"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Count {
+                    short: Str::lit("v"),
+                    long: Str::lit("verbose"),
+                    aliases: Vec::new(),
+                },
+                help: Str::lit("Loud."),
+                opts: ArgOptions {
+                    negate: vec![Str::lit("-Q"), Str::lit("--quiet")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("config"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("config"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Config."),
+                choices: vec![Str::lit("alpha"), Str::lit("beta")],
+                opts: ArgOptions {
+                    negate: vec![Str::lit("--no-config")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("weird"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("weird"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Weird."),
+                opts: ArgOptions {
+                    negate: vec![Str::lit("--no-a'b:c[d]$(id)")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("taken"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("taken"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Taken."),
+                choices: vec![Str::lit("one")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("other"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("other"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Other."),
+                opts: ArgOptions {
+                    negate: vec![Str::lit("--taken")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("secret"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("secret"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Secret."),
+                hidden: true,
+                opts: ArgOptions {
+                    negate: vec![Str::lit("--no-secret"), Str::lit("-S")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("secret_opt"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("secret-opt"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Secret opt."),
+                hidden: true,
+                opts: ArgOptions {
+                    negate: vec![Str::lit("--no-secret-opt")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = sub(&mut s, ROOT_CMD, Str::lit("run"), Str::lit("Run."));
+        let def = default_sub(&mut s, ROOT_CMD, Str::lit("Default."));
+        let _ = arg(
+            &mut s,
+            def,
+            Str::lit("shadowed_opt"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("config"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Shadowed opt."),
+                opts: ArgOptions {
+                    negate: vec![Str::lit("--no-default-only"), Str::lit("--no-config")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let b = complete(&s, Shell::Bash);
+        assert!(b.contains("'-off'"));
+        assert!(b.contains("'-Q'"));
+        assert!(b.contains("'--quiet'"));
+        assert!(b.contains("'--no-default-only'"));
+        assert!(b.contains("'--no-a'\\''b:c[d]$(id)'"));
+        for &bad in [
+            "'bare'",
+            "'+plus'",
+            "'--no-eq=1'",
+            "'-x=1'",
+            "'--no-secret'",
+            "'-S'",
+            "'--no-secret-opt'",
+        ]
+        .iter()
+        {
+            assert!(!b.contains(bad));
+        }
+        let b_root = rt::text::find(&b, "    case \"$path\" in\n        \"\")\n").unwrap_or(0);
+        assert!(b_root > 0);
+        let b_run_rel = rt::text::find(&b[b_root as usize..], "        'run')\n").unwrap_or(0);
+        assert!(b_run_rel > 0);
+        let b_run = b_root + b_run_rel;
+        let b_head = Str::from(&b[..b_run as usize]);
+        let b_tail = Str::from(&b[b_run as usize..]);
+        assert_eq!(rt::text::split(&b_head, "'-N'").len() as u64, 2);
+        assert_eq!(
+            rt::text::split(&b_head, "'--no-line-number'").len() as u64,
+            2
+        );
+        assert_eq!(rt::text::split(&b_tail, "'-N'").len() as u64, 2);
+        assert_eq!(
+            rt::text::split(&b_tail, "'--no-line-number'").len() as u64,
+            2
+        );
+        let z = complete(&s, Shell::Zsh);
+        assert!(z.contains("'(-n --line-number)-n[Show lines.]'"));
+        assert!(z.contains("'*-N[Show lines.]'"));
+        assert!(z.contains("'*--no-line-number[Show lines.]'"));
+        assert!(z.contains("'*-off[Show lines.]'"));
+        assert!(z.contains("'*--no-end)ok[Show lines.]'"));
+        assert!(z.contains("'*-Q[Loud.]'"));
+        assert!(z.contains("'*--quiet[Loud.]'"));
+        assert!(z.contains("'*--no-default-only[Shadowed opt.]'"));
+        assert!(!z.contains("Shadowed opt.]:"));
+        assert!(!z.contains("--no-config[Shadowed opt.]"));
+        assert!(z.contains("'*--no-a'\\''b\\:c\\[d\\]$(id)[Weird.]'"));
+        assert!(!z.contains("--taken[Other.]"));
+        assert!(z.contains("'--taken=[Taken.]:taken:(one)'"));
+        // Hidden explicit negates stay '!'-prefixed with no description so _arguments parses them
+        // without offering them as candidates.
+        assert!(z.contains("'!*-S'"));
+        assert!(z.contains("'!*--no-secret'"));
+        assert!(z.contains("'!*--no-secret-opt'"));
+        for &bad in [
+            "*[Show lines.]",
+            "*-[Show lines.]",
+            "*--[Show lines.]",
+            "--help[Show lines.]",
+            "-h[Show lines.]",
+            "bare",
+            "+plus",
+            "--no-eq=1",
+            "-x=1",
+            "'*--no-secret",
+            "'*-S",
+            "'*--no-secret-opt",
+            "Secret.",
+            "Secret opt.",
+        ]
+        .iter()
+        {
+            assert!(!z.contains(bad));
+        }
+        let z_run = rt::text::find(&z, "_app_complete_1() {").unwrap_or(0);
+        assert!(z_run > 0);
+        let z_head = Str::from(&z[..z_run as usize]);
+        let z_tail = Str::from(&z[z_run as usize..]);
+        assert_eq!(rt::text::split(&z_head, "-N[Show lines.]").len() as u64, 2);
+        assert_eq!(
+            rt::text::split(&z_head, "--no-line-number[Show lines.]").len() as u64,
+            2
+        );
+        assert_eq!(rt::text::split(&z_tail, "-N[Show lines.]").len() as u64, 2);
+        assert_eq!(
+            rt::text::split(&z_tail, "--no-line-number[Show lines.]").len() as u64,
+            2
+        );
+        let f = complete(&s, Shell::Fish);
+        assert!(f.contains("-o 'off' -f -d 'Show lines.'\n"));
+        assert!(f.contains("-s '\u{e9}' -f -d 'Show lines.'\n"));
+        assert!(f.contains("-s 'Q' -f -d 'Loud.'\n"));
+        assert!(f.contains("-l 'quiet' -f -d 'Loud.'\n"));
+        assert!(f.contains("-l 'no-default-only' -f -d 'Shadowed opt.'\n"));
+        assert!(!f.contains("-l 'no-config' -f -d 'Shadowed opt.'"));
+        assert!(f.contains("-l 'no-a\\'b:c[d]$(id)' -f -d 'Weird.'\n"));
+        assert!(!f.contains("-l 'taken' -f -d 'Other.'"));
+        for &bad in [
+            "-l ''",
+            "-o ''",
+            "-s ''",
+            "-l 'help' -f -d 'Show lines.'",
+            "-s 'h' -f -d 'Show lines.'",
+            "bare",
+            "+plus",
+            "no-eq=1",
+            "x=1",
+            "no-secret",
+            "-s 'S'",
+            "no-secret-opt",
+        ]
+        .iter()
+        {
+            assert!(!f.contains(bad));
+        }
+        for &cond in ["__fish_use_subcommand", "__fish_seen_subcommand_from run"].iter() {
+            assert_eq!(
+                rt::text::split(
+                    &f,
+                    &rt::text(&[&"-n '", &cond, &"' -s 'N' -f -d 'Show lines.'\n"])
+                )
+                .len() as u64,
+                2
+            );
+            assert_eq!(
+                rt::text::split(
+                    &f,
+                    &rt::text(&[
+                        &"-n '",
+                        &cond,
+                        &"' -l 'no-line-number' -f -d 'Show lines.'\n"
+                    ])
+                )
+                .len() as u64,
+                2
+            );
+        }
+        assert_eq!(
+            rt::text::split(&f, "-s 'N' -f -d 'Show lines.'\n").len() as u64,
+            3
+        );
+        assert_eq!(
+            rt::text::split(&f, "-l 'no-line-number' -f -d 'Show lines.'\n").len() as u64,
+            3
+        );
+        {
+            assert!(have("bash"));
+            assert!(syntax_ok(&b, "bash", "-n"));
+            assert!(syntax_ok(&db, "bash", "-n"));
+            if have("zsh") {
+                assert!(syntax_ok(&z, "zsh", "-n"));
+                assert!(syntax_ok(&dz, "zsh", "-n"));
+            }
+            if have("fish") {
+                assert!(syntax_ok(&f, "fish", "--no-execute"));
+                assert!(syntax_ok(&df, "fish", "--no-execute"));
+            }
+            let no_reply = bash_reply(&b, &vec![Str::lit("app"), Str::lit("--no-")]);
+            assert!(no_reply.contains("--no-line-number"));
+            assert!(no_reply.contains("--no-config"));
+            assert!(no_reply.contains("--no-default-only"));
+            assert!(bash_reply(&b, &vec![Str::lit("app"), Str::lit("-o")]).contains("-off"));
+            assert!(bash_reply(&b, &vec![Str::lit("app"), Str::lit("-N")]).contains("-N"));
+            assert!(!no_reply.contains("--no-secret"));
+            assert!(!no_reply.contains("--no-eq=1"));
+            let dash_reply = bash_reply(&b, &vec![Str::lit("app"), Str::lit("-")]);
+            let dash_words = rt::text::split(&dash_reply, "\n");
+            let mut help_long = 0u64;
+            let mut help_short = 0u64;
+            for w in dash_words.iter() {
+                assert!(w != "-" && w != "--" && w != "-S" && w != "-x=1");
+                if w == "--help" {
+                    help_long += 1;
+                }
+                if w == "-h" {
+                    help_short += 1;
+                }
+            }
+            assert!(help_long == 1 && help_short == 1);
+            let after_neg = bash_reply(
+                &b,
+                &vec![Str::lit("app"), Str::lit("--no-config"), Str::new()],
+            );
+            assert!(!after_neg.contains("alpha"));
+            assert!(after_neg.contains("run"));
             Ok(())
         }
     });
@@ -6842,5 +7792,3122 @@ fn bash_keeps_remaining_slots_after_coalesced_word_break_tokens() {
             .contains("alpha")
         );
         Ok(())
+    });
+}
+
+#[test]
+fn completions_omit_hidden_flags_options_positionals_and_subcommands() {
+    rt::testing::check(|| {
+        let mut s = root(Str::lit("app"), Str::lit("Demo CLI"));
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("verbose"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("verbose"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Verbose output"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("trace"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("t"),
+                    long: Str::lit("trace"),
+                    aliases: vec![Str::lit("trc")],
+                    negatable: true,
+                    default: None,
+                },
+                help: Str::lit("Internal trace"),
+                hidden: true,
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("secret_mode"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("secret-mode"),
+                    aliases: vec![Str::lit("smode")],
+                    short: Str::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Internal mode"),
+                hidden: true,
+                complete: Str::lit("stealth-a stealth-b"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let run = sub(&mut s, ROOT_CMD, Str::lit("run"), Str::lit("Run app"));
+        let _ = arg(
+            &mut s,
+            run,
+            Str::lit("hidden_slot"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("HIDDEN_SLOT"),
+                    default: None,
+                },
+                hidden: true,
+                complete: Str::lit("ghost-one ghost-two"),
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            run,
+            Str::lit("target"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("TARGET"),
+                    default: None,
+                },
+                complete: Str::lit("dev prod"),
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("rep"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Count {
+                    long: Str::lit("rep"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                },
+                help: Str::lit("Internal repeat"),
+                hidden: true,
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let two = sub(&mut s, ROOT_CMD, Str::lit("two"), Str::lit("Two slots"));
+        let _ = arg(
+            &mut s,
+            two,
+            Str::lit("hopt"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::lit("h"),
+                    long: Str::lit("hopt"),
+                    aliases: vec![Str::lit("hopt-alias")],
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Internal hopt"),
+                hidden: true,
+                complete: Str::lit("hval-a hval-b"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            two,
+            Str::lit("first"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("FIRST"),
+                    default: None,
+                },
+                complete: Str::lit("alpha beta"),
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            two,
+            Str::lit("second"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("SECOND"),
+                    default: None,
+                },
+                complete: Str::lit("gamma delta"),
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let diags = sub_aliased(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("diags"),
+            vec![Str::lit("dgalias")],
+            Str::lit("Internal diagnostics"),
+        );
+        hide(&mut s, diags);
+        let _ = arg(
+            &mut s,
+            diags,
+            Str::lit("json"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("json"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("JSON output"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            diags,
+            Str::lit("secret"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("secret"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Internal secret"),
+                hidden: true,
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = sub(
+            &mut s,
+            diags,
+            Str::lit("dump-heap"),
+            Str::lit("Nested child"),
+        );
+        let nuke = sub(&mut s, diags, Str::lit("nuke"), Str::lit("Internal nuke"));
+        hide(&mut s, nuke);
+        let def_vis = default_sub(&mut s, ROOT_CMD, Str::lit("Default"));
+        let _ = arg(
+            &mut s,
+            def_vis,
+            Str::lit("mode_vis"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::lit("m"),
+                    long: Str::lit("secret-mode"),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Shadowed long"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let def_hid = default_sub(&mut s, run, Str::lit("Hidden default"));
+        hide(&mut s, def_hid);
+        let _ = arg(
+            &mut s,
+            def_hid,
+            Str::lit("def_secret"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("def-secret"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Internal default"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let pack = sub(&mut s, ROOT_CMD, Str::lit("pack"), Str::lit("Pack items"));
+        let _ = arg(
+            &mut s,
+            pack,
+            Str::lit("skip_first"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("HIDDEN_FIRST"),
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            pack,
+            Str::lit("items"),
+            Kind::Many,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("ITEMS"),
+                    default: None,
+                },
+                complete: Str::lit("one two"),
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let tail = sub(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("tail"),
+            Str::lit("Trailing hidden slot"),
+        );
+        let _ = arg(
+            &mut s,
+            tail,
+            Str::lit("head"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("HEAD"),
+                    default: None,
+                },
+                complete: Str::lit("first second"),
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            tail,
+            Str::lit("extra"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("HIDDEN_LAST"),
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let bash = complete(&s, Shell::Bash);
+        let zsh = complete(&s, Shell::Zsh);
+        let fish = complete(&s, Shell::Fish);
+        let hidden_meta = [
+            "stealth-a",
+            "hval-a",
+            "ghost-one",
+            "HIDDEN_SLOT",
+            "HIDDEN_FIRST",
+            "HIDDEN_LAST",
+            "Internal trace",
+            "Internal mode",
+            "Internal hopt",
+            "Internal repeat",
+            "Internal diagnostics",
+            "Internal secret",
+            "Internal nuke",
+            "Internal default",
+        ];
+        for script in [bash.clone(), zsh.clone(), fish.clone()].iter() {
+            assert!(script.contains("verbose"));
+            assert!(script.contains("run"));
+            assert!(script.contains("prod"));
+            for &token in hidden_meta.iter() {
+                assert!(!script.contains(token));
+            }
+        }
+        let hidden_names = [
+            "trace",
+            "trc",
+            "rep",
+            "secret-mode",
+            "smode",
+            "hopt",
+            "diags",
+            "dgalias",
+            "nuke",
+            "def-secret",
+            "--secret",
+        ];
+        for &bad in [
+            "-a 'diags'",
+            "-a 'dgalias'",
+            "-a 'nuke'",
+            "-s 't'",
+            "-s 'h'",
+            "-l 'trace'",
+            "-l 'trc'",
+            "-l 'no-trace'",
+            "-l 'rep'",
+            "-l 'secret-mode'",
+            "-l 'smode'",
+            "-l 'hopt'",
+            "-l 'hopt-alias'",
+            "-l 'def-secret'",
+            "-l 'secret'",
+        ]
+        .iter()
+        {
+            assert!(!fish.contains(bad));
+        }
+        let mut dg = Str::lit("-n '__fish_seen_subcommand_from diags dgalias; ");
+        dg.push_str("and not __fish_seen_subcommand_from dump-heap nuke'");
+        assert!(fish.contains(&*rt::text(&[&dg, &" -l 'json'"])));
+        assert!(fish.contains(&*rt::text(&[&dg, &" -l 'verbose'"])));
+        assert!(fish.contains(&*rt::text(&[&dg, &" -a 'dump-heap'"])));
+        // Bash keeps hidden value options in skip/empty-value arms and hidden subcommands in dispatch,
+        // while omitting every hidden name from candidate `for cand in` lists.
+        for line in rt::text::split(&bash, "\n").iter() {
+            if line.contains("for cand in") {
+                for &token in hidden_names.iter() {
+                    assert!(!line.contains(token));
+                }
+                assert!(!line.contains("'-t'"));
+            }
+        }
+        for &want in [
+            "'-m'",
+            "'--secret-mode'|'--smode') skip=1;",
+            "'--hopt'|'--hopt-alias') skip=1;",
+            "'-h') skip=1;",
+            "'dgalias') path='diags' ;;",
+            "        'diags')\n",
+        ]
+        .iter()
+        {
+            assert!(bash.contains(want));
+        }
+        assert!(
+            bash.contains(
+                "0) ;;\n                1)\n                    for cand in 'dev' 'prod';"
+            )
+        );
+        assert!(bash.contains("complete -o default "));
+        let mut sm_arm = Str::lit("'--secret-mode'|'--smode')\n            COMPREPLY=()\n");
+        sm_arm.push_str("            if (( BASH_VERSINFO[0] >= 4 )); then ");
+        sm_arm.push_str("builtin compopt +o default 2>/dev/null || :; fi\n");
+        assert!(bash.contains(&*sm_arm));
+        // Zsh marks hidden flags/options with `!` and keeps hidden subcommand dispatch arms, while
+        // omitting them from `commands=(...)` and non-`!` specs.
+        for &want in [
+            "'!(-t --trace --trc --no-trace --no-trc)--trace'",
+            "'!(-t --trace --trc --no-trace --no-trc)--no-trace'",
+            "'!*--rep'",
+            "'!(--secret-mode --smode)--secret-mode=: :'",
+            "'!(-h --hopt --hopt-alias)-h+: :'",
+            "'!(-h --hopt --hopt-alias)--hopt=: :'",
+            "'!--def-secret'",
+            "'!--secret'",
+            "'--json[JSON output]'",
+            "'diags'|'dgalias')\n",
+        ]
+        .iter()
+        {
+            assert!(zsh.contains(want));
+        }
+        for &bad in ["-t[", "'diags:", "'dgalias:", "'nuke:"].iter() {
+            assert!(!zsh.contains(bad));
+        }
+        assert!(zsh.contains("'2:TARGET:(dev prod)'"));
+        assert!(!zsh.contains("'1: :' \\\n        '2:TARGET:(dev prod)'"));
+        assert!(zsh.contains("'1:HEAD:(first second)'"));
+        assert!(!zsh.contains("'2: :'"));
+        assert!(zsh.contains("'1: :' \\\n        '*:ITEMS:(one two)'"));
+        if have("bash") {
+            assert!(syntax_ok(&bash, "bash", "-n"));
+            let root_r = bash_reply_line(&bash, &vec![Str::lit("app"), Str::new()], "app ");
+            for &token in hidden_names.iter() {
+                assert!(!root_r.contains(token));
+            }
+            assert!(root_r.contains("-m\n"));
+            assert_eq!(
+                &*bash_reply_line(
+                    &bash,
+                    &vec![Str::lit("app"), Str::lit("--secret-mode"), Str::new()],
+                    "app --secret-mode "
+                ),
+                "\n"
+            );
+            let after_sm = bash_reply_line(
+                &bash,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--secret-mode"),
+                    Str::lit("run"),
+                    Str::new(),
+                ],
+                "app --secret-mode run ",
+            );
+            assert!(after_sm.contains("pack\n"));
+            let after_tr = bash_reply_line(
+                &bash,
+                &vec![
+                    Str::lit("app"),
+                    Str::lit("--trace"),
+                    Str::lit("run"),
+                    Str::lit("x"),
+                    Str::new(),
+                ],
+                "app --trace run x ",
+            );
+            assert!(after_tr.contains("dev\n"));
+            for line_r in [
+                bash_reply_line(
+                    &bash,
+                    &vec![
+                        Str::lit("app"),
+                        Str::lit("two"),
+                        Str::lit("--hopt"),
+                        Str::lit("val"),
+                        Str::new(),
+                    ],
+                    "app two --hopt val ",
+                ),
+                bash_reply_line(
+                    &bash,
+                    &vec![
+                        Str::lit("app"),
+                        Str::lit("two"),
+                        Str::lit("--hopt"),
+                        Str::lit("="),
+                        Str::lit("val"),
+                        Str::new(),
+                    ],
+                    "app two --hopt=val ",
+                ),
+                bash_reply_line(
+                    &bash,
+                    &vec![
+                        Str::lit("app"),
+                        Str::lit("two"),
+                        Str::lit("-h"),
+                        Str::lit("val"),
+                        Str::new(),
+                    ],
+                    "app two -h val ",
+                ),
+                bash_reply_line(
+                    &bash,
+                    &vec![
+                        Str::lit("app"),
+                        Str::lit("two"),
+                        Str::lit("--hopt-alias"),
+                        Str::lit("v"),
+                        Str::new(),
+                    ],
+                    "app two --hopt-alias v ",
+                ),
+                bash_reply_line(
+                    &bash,
+                    &vec![
+                        Str::lit("app"),
+                        Str::lit("two"),
+                        Str::lit("--secret-mode"),
+                        Str::lit("val"),
+                        Str::new(),
+                    ],
+                    "app two --secret-mode val ",
+                ),
+                bash_reply_line(
+                    &bash,
+                    &vec![
+                        Str::lit("app"),
+                        Str::lit("two"),
+                        Str::lit("--trace"),
+                        Str::new(),
+                    ],
+                    "app two --trace ",
+                ),
+            ]
+            .iter()
+            {
+                assert!(line_r.contains("alpha\n"));
+                assert!(!line_r.contains("gamma"));
+            }
+            assert_eq!(
+                &*bash_reply_line(
+                    &bash,
+                    &vec![
+                        Str::lit("app"),
+                        Str::lit("two"),
+                        Str::lit("--hopt"),
+                        Str::new()
+                    ],
+                    "app two --hopt "
+                ),
+                "\n"
+            );
+            assert_eq!(
+                &*bash_reply_line(
+                    &bash,
+                    &vec![
+                        Str::lit("app"),
+                        Str::lit("two"),
+                        Str::lit("--secret-mode"),
+                        Str::new()
+                    ],
+                    "app two --secret-mode "
+                ),
+                "\n"
+            );
+            assert!(
+                !bash_reply_line(
+                    &bash,
+                    &vec![Str::lit("app"), Str::lit("two"), Str::lit("-")],
+                    "app two -"
+                )
+                .contains("-h\n")
+            );
+            let dg = bash_reply_line(
+                &bash,
+                &vec![Str::lit("app"), Str::lit("diags"), Str::new()],
+                "app diags ",
+            );
+            assert!(dg.contains("dump-heap\n"));
+            assert!(!dg.contains("pack"));
+            assert!(!dg.contains("nuke"));
+            let dga = bash_reply_line(
+                &bash,
+                &vec![Str::lit("app"), Str::lit("dgalias"), Str::new()],
+                "app dgalias ",
+            );
+            assert!(dga.contains("dump-heap\n"));
+            assert!(!dga.contains("run"));
+            let dgf = bash_reply_line(
+                &bash,
+                &vec![Str::lit("app"), Str::lit("diags"), Str::lit("--")],
+                "app diags --",
+            );
+            assert!(dgf.contains("--json\n"));
+            assert!(dgf.contains("--verbose\n"));
+            assert!(!dgf.contains("--secret"));
+            assert!(!dgf.contains("--trace"));
+        }
+        if have("zsh") {
+            assert!(syntax_ok(&zsh, "zsh", "-n"));
+            let root_z = zsh_trace(&zsh, &vec![Str::lit("app"), Str::new()]);
+            assert!(root_z.contains("DESC:run:"));
+            assert!(!root_z.contains("diags"));
+            assert!(!root_z.contains("dgalias"));
+            let dg_z = zsh_trace(&zsh, &vec![Str::lit("app"), Str::lit("diags"), Str::new()]);
+            assert!(dg_z.contains("DESC:dump-heap:Nested child"));
+            assert!(!dg_z.contains("nuke"));
+            assert!(!dg_z.contains("DESC:run:"));
+            let dgf_z = zsh_trace(
+                &zsh,
+                &vec![Str::lit("app"), Str::lit("dgalias"), Str::lit("--")],
+            );
+            assert!(dgf_z.contains("SPEC:--json[JSON output]"));
+            assert!(dgf_z.contains("SPEC:--verbose[Verbose output]"));
+            assert!(dgf_z.contains("SPEC:!--secret"));
+            assert!(dgf_z.contains("SPEC:!(--secret-mode --smode)--secret-mode=: :"));
+        }
+        let _ = matches(
+            s,
+            &vec![
+                Str::lit("--trace"),
+                Str::lit("--secret-mode"),
+                Str::lit("stealth-a"),
+                Str::lit("diags"),
+                Str::lit("dump-heap"),
+            ],
+        )?;
+        Ok(())
+    });
+}
+
+#[test]
+fn zsh_uses_single_colon_wildcard_when_all_positionals_are_hidden() {
+    rt::testing::check(|| {
+        let mut s = root(Str::lit("app"), Str::lit("Demo CLI"));
+        let only = sub(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("only"),
+            Str::lit("One hidden slot"),
+        );
+        let _ = arg(
+            &mut s,
+            only,
+            Str::lit("a"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::new(),
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let only2 = sub(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("only2"),
+            Str::lit("Two hidden slots"),
+        );
+        let _ = arg(
+            &mut s,
+            only2,
+            Str::lit("a"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::new(),
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            only2,
+            Str::lit("b"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::new(),
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let hmany = sub(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("hmany"),
+            Str::lit("Hidden variadic"),
+        );
+        let _ = arg(
+            &mut s,
+            hmany,
+            Str::lit("rest"),
+            Kind::Many,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::new(),
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let hdef = sub(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("hdef"),
+            Str::lit("Hidden default slot"),
+        );
+        let def = default_sub(&mut s, hdef, Str::lit("Hidden default"));
+        hide(&mut s, def);
+        let _ = arg(
+            &mut s,
+            def,
+            Str::lit("d"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = sub(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("nopos"),
+            Str::lit("No positionals"),
+        );
+        let tail = sub(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("tail"),
+            Str::lit("Visible then hidden"),
+        );
+        let _ = arg(
+            &mut s,
+            tail,
+            Str::lit("head"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("HEAD"),
+                    default: None,
+                },
+                complete: Str::lit("first second"),
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            tail,
+            Str::lit("extra"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::new(),
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let zsh = complete(&s, Shell::Zsh);
+        let help = "'(-h --help)-h[Print help]' '(-h --help)--help[Print help]'";
+        let mid = rt::text(&[
+            &"() {\n    _arguments -C \\\n        ",
+            &help,
+            &" \\\n        ",
+        ]);
+        for &id in ["1", "2", "3", "4"].iter() {
+            assert!(zsh.contains(&*rt::text(&[&"_app_complete_", &id, &mid, &"'*: :'\n}"])));
+            assert!(!zsh.contains(&*rt::text(&[
+                &"_app_complete_",
+                &id,
+                &mid,
+                &"'*::arg:->args'\n}"
+            ])));
+        }
+        assert!(zsh.contains(&*rt::text(&[
+            &"_app_complete_6",
+            &mid,
+            &"'*::arg:->args'\n}"
+        ])));
+        assert!(zsh.contains(&*rt::text(&[
+            &"_app_complete_7",
+            &mid,
+            &"'1:HEAD:(first second)'\n}"
+        ])));
+        if have("zsh") {
+            assert!(syntax_ok(&zsh, "zsh", "-n"));
+        };
+        Ok(())
+    });
+}
+
+#[test]
+fn subcommand_completions_inherit_unshadowed_visible_ancestor_flags_and_options() {
+    rt::testing::check(|| {
+        let mut s = root(Str::lit("app"), Str::lit("Demo CLI"));
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("verbose"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("v"),
+                    long: Str::lit("verbose"),
+                    negatable: true,
+                    aliases: Vec::new(),
+                    default: None,
+                },
+                help: Str::lit("Verbose"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("config"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::lit("c"),
+                    long: Str::lit("config"),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Config"),
+                choices: vec![Str::lit("a.toml"), Str::lit("b.toml")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("profile"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("profile"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Profile"),
+                choices: vec![Str::lit("p1"), Str::lit("p2")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("secret"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("secret"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Secret"),
+                hidden: true,
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("root_hopt"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("root-hopt"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Root hopt"),
+                hidden: true,
+                complete: Str::lit("rh-a rh-b"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("root_pos"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("ROOT_POS"),
+                    default: None,
+                },
+                complete: Str::lit("root-only"),
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let mid = sub(&mut s, ROOT_CMD, Str::lit("mid"), Str::lit("Mid"));
+        let _ = arg(
+            &mut s,
+            mid,
+            Str::lit("region"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("region"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Mid region"),
+                choices: vec![Str::lit("us"), Str::lit("eu")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            mid,
+            Str::lit("view"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("v"),
+                    long: Str::lit("view"),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Mid view"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            mid,
+            Str::lit("quiet"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("quiet"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Mid quiet"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let leaf = sub(&mut s, mid, Str::lit("leaf"), Str::lit("Leaf"));
+        let _ = arg(
+            &mut s,
+            leaf,
+            Str::lit("release"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("release"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Release"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            leaf,
+            Str::lit("no_verbose"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("no-verbose"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Leaf no-v"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            leaf,
+            Str::lit("quiet_hide"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("quiet"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Hidden shadow"),
+                hidden: true,
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            leaf,
+            Str::lit("profile_hide"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("profile"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Hidden profile"),
+                hidden: true,
+                complete: Str::lit("hp1 hp2"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let root_def = default_sub(&mut s, ROOT_CMD, Str::lit("Root default"));
+        let _ = arg(
+            &mut s,
+            root_def,
+            Str::lit("root_def"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("root-def"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Root def"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let leaf_def = default_sub(&mut s, leaf, Str::lit("Leaf default"));
+        let _ = arg(
+            &mut s,
+            leaf_def,
+            Str::lit("leaf_def"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("leaf-def"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Leaf def"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            leaf_def,
+            Str::lit("def_region"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("region"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Leaf def region"),
+                choices: vec![Str::lit("ap")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let bash = complete(&s, Shell::Bash);
+        let mut want_leaf =
+            Str::lit("for cand in '--release' '--no-verbose' '--region' '-v' '--view' ");
+        want_leaf.push_str("'--verbose' '-c' '--config' '--leaf-def' '-h' '--help'; do");
+        assert!(bash.contains(&*want_leaf));
+        let mut want_mid = Str::lit("for cand in '--region' '-v' '--view' '--quiet' '--verbose' ");
+        want_mid.push_str("'--no-verbose' '-c' '--config' '--profile' 'leaf' '-h' '--help'; do");
+        assert!(bash.contains(&*want_mid));
+        let zsh = complete(&s, Shell::Zsh);
+        let z_mid_start = rt::text::find(&zsh, "_app_complete_1() {").unwrap_or(0);
+        let z_start = rt::text::find(&zsh, "_app_complete_2() {").unwrap_or(0);
+        assert!(z_mid_start > 0);
+        assert!(z_start > z_mid_start);
+        let z_root = &zsh[..z_mid_start as usize];
+        assert!(z_root.contains("    _arguments -C -A '(-[^-]*|--?*)' \\\n"));
+        let root_dd =
+            "                --)\n                    _arguments '1:ROOT_POS:(root-only)'\n";
+        assert!(z_root.contains(root_dd));
+        let opts_arm = "                *)\n                    _arguments -S \"${opts[@]}\"\n";
+        assert!(z_root.contains(opts_arm));
+        assert!(
+            zsh[z_mid_start as usize..z_start as usize]
+                .contains("    _arguments -C -A '(-[^-]*|--?*)' \\\n")
+        );
+        let z_leaf = &zsh[z_start as usize..];
+        assert!(z_leaf.contains("    _arguments -C \\\n"));
+        assert!(!z_leaf.contains(" -A "));
+        assert!(z_leaf.contains("'--release[Release]'"));
+        assert!(z_leaf.contains("'--no-verbose[Leaf no-v]'"));
+        assert!(z_leaf.contains("'--region=[Mid region]:region:(us eu)'"));
+        assert!(z_leaf.contains("'(-v --view)-v[Mid view]'"));
+        assert!(z_leaf.contains("'--verbose[Verbose]'"));
+        assert!(z_leaf.contains("'(-c --config)-c+[Config]:config:(a.toml b.toml)'"));
+        assert!(z_leaf.contains("'--leaf-def[Leaf def]'"));
+        assert!(z_leaf.contains("'!--quiet'"));
+        assert!(z_leaf.contains("'!--profile=: :'"));
+        assert!(z_leaf.contains("'!--secret'"));
+        assert!(z_leaf.contains("'!--root-hopt=: :'"));
+        for &bad in [
+            "-v[Verbose]",
+            "--no-verbose[Verbose]",
+            "'--quiet",
+            "'--profile",
+            "'--secret",
+            "'--root-hopt",
+            "Mid quiet",
+            "Hidden shadow",
+            "Profile",
+            "Hidden profile",
+            "hp1",
+            "p1",
+            "Secret",
+            "Root hopt",
+            "rh-a",
+            "root-def",
+            "ROOT_POS",
+            "root-only",
+            "Leaf def region",
+        ]
+        .iter()
+        {
+            assert!(!z_leaf.contains(bad));
+        }
+        let fish = complete(&s, Shell::Fish);
+        let mut lp = Str::lit("complete -c 'app' -n '__fish_seen_subcommand_from mid; ");
+        lp.push_str("and __fish_seen_subcommand_from leaf' ");
+        assert!(fish.contains(&*rt::text(&[&lp, &"-l 'release' -f -d 'Release'\n"])));
+        assert!(fish.contains(&*rt::text(&[&lp, &"-l 'no-verbose' -f -d 'Leaf no-v'\n"])));
+        assert!(fish.contains(&*rt::text(&[
+            &lp,
+            &"-l 'region' -r -d 'Mid region' -f -a 'us eu'\n"
+        ])));
+        assert!(fish.contains(&*rt::text(&[&lp, &"-s 'v' -l 'view' -f -d 'Mid view'\n"])));
+        assert!(fish.contains(&*rt::text(&[&lp, &"-l 'verbose' -f -d 'Verbose'\n"])));
+        assert!(fish.contains(&*rt::text(&[
+            &lp,
+            &"-s 'c' -l 'config' -r -d 'Config' -f -a 'a.toml b.toml'\n"
+        ])));
+        assert!(fish.contains(&*rt::text(&[&lp, &"-l 'leaf-def' -f -d 'Leaf def'\n"])));
+        assert!(!fish.contains(&*rt::text(&[&lp, &"-s 'v' -l 'verbose'"])));
+        assert!(!fish.contains(&*rt::text(&[&lp, &"-l 'no-verbose' -f -d 'Verbose'"])));
+        assert!(!fish.contains(&*rt::text(&[&lp, &"-l 'quiet'"])));
+        assert!(!fish.contains(&*rt::text(&[&lp, &"-l 'profile'"])));
+        assert!(!fish.contains(&*rt::text(&[&lp, &"-l 'root-def'"])));
+        assert!(!fish.contains(&*rt::text(&[&lp, &"-f -a 'root-only'"])));
+        let mut mp = Str::lit("complete -c 'app' -n '__fish_seen_subcommand_from mid; ");
+        mp.push_str("and not __fish_seen_subcommand_from leaf' ");
+        assert!(fish.contains(&*rt::text(&[&mp, &"-l 'quiet' -f -d 'Mid quiet'\n"])));
+        assert!(fish.contains(&*rt::text(&[
+            &mp,
+            &"-l 'profile' -r -d 'Profile' -f -a 'p1 p2'\n"
+        ])));
+        assert!(fish.contains(&*rt::text(&[&mp, &"-l 'no-verbose' -f -d 'Verbose'\n"])));
+        assert!(!fish.contains("-n '__fish_seen_subcommand_from mid' -l 'quiet'"));
+        assert!(!fish.contains("-n '__fish_seen_subcommand_from mid' -l 'profile'"));
+        assert!(!fish.contains("hp1"));
+        assert!(!fish.contains("secret"));
+        assert!(!fish.contains("root-hopt"));
+        assert!(!fish.contains("rh-a"));
+        assert!(!fish.contains("Leaf def region"));
+        {
+            assert!(have("bash"));
+            assert!(syntax_ok(&bash, "bash", "-n"));
+            if have("zsh") {
+                assert!(syntax_ok(&zsh, "zsh", "-n"));
+                let after_pos = zsh_trace(
+                    &zsh,
+                    &vec![Str::lit("app"), Str::lit("root-only"), Str::lit("--")],
+                );
+                assert!(
+                    after_pos
+                        .contains("SPEC:(-c --config)--config=[Config]:config:(a.toml b.toml)")
+                );
+                assert!(!after_pos.contains("SPEC:1:command:->command"));
+                let after_dash =
+                    zsh_trace(&zsh, &vec![Str::lit("app"), Str::lit("-"), Str::lit("--")]);
+                assert!(
+                    after_dash
+                        .contains("SPEC:(-c --config)--config=[Config]:config:(a.toml b.toml)")
+                );
+                assert!(!after_dash.contains("SPEC:1:command:->command"));
+                let after_dd = zsh_trace(&zsh, &vec![Str::lit("app"), Str::lit("--"), Str::new()]);
+                assert!(after_dd.contains("SPEC:1:ROOT_POS:(root-only)"));
+                assert!(!after_dd.contains("--config"));
+            }
+            if have("fish") {
+                assert!(syntax_ok(&fish, "fish", "--no-execute"));
+                let mid_f = fish_candidates(&fish, "app mid --");
+                assert!(mid_f.contains("--profile"));
+                assert!(mid_f.contains("--verbose"));
+                let leaf_f = fish_candidates(&fish, "app mid leaf --");
+                assert!(leaf_f.contains("--verbose"));
+                assert!(!leaf_f.contains("--profile"));
+                assert!(!leaf_f.contains("--quiet"));
+                assert!(!fish_candidates(&fish, "app mid leaf --profile ").contains("p1"));
+            };
+            Ok(())
+        }
+    });
+}
+
+#[test]
+fn zsh_trailing_var_arg_and_fish_full_path_conditions_avoid_leaks_and_self_contradiction() {
+    rt::testing::check(|| {
+        let mut tva = root(Str::lit("tva"), Str::lit("TVA"));
+        let _ = arg(
+            &mut tva,
+            ROOT_CMD,
+            Str::lit("verbose"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("verbose"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::lit("Verbose"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = sub(&mut tva, ROOT_CMD, Str::lit("sub"), Str::lit("Sub"));
+        let _ = arg(
+            &mut tva,
+            ROOT_CMD,
+            Str::lit("rest"),
+            Kind::Many,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("REST"),
+                    default: None,
+                },
+                complete: Str::lit("files"),
+                opts: ArgOptions {
+                    trailing_var_arg: true,
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                choices: Vec::new(),
+            },
+        );
+        let z_tva = complete(&tva, Shell::Zsh);
+        assert!(!z_tva.contains("local -a opts"));
+        assert!(!z_tva.contains("_arguments -S"));
+        assert!(
+            z_tva.contains("                --)\n                    _arguments '*:REST:_files'\n")
+        );
+        assert!(
+            z_tva.contains("                *)\n                    _arguments '*:REST:_files'\n")
+        );
+        let mut hpos = root(Str::lit("hpos"), Str::lit("Hidden pos"));
+        let _ = sub(&mut hpos, ROOT_CMD, Str::lit("sub"), Str::lit("Sub"));
+        let _ = arg(
+            &mut hpos,
+            ROOT_CMD,
+            Str::lit("hp"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::new(),
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let z_hpos = complete(&hpos, Shell::Zsh);
+        assert!(z_hpos.contains("                --)\n                    ;;\n"));
+        let opts_arm = "                *)\n                    _arguments -S \"${opts[@]}\"\n";
+        assert!(z_hpos.contains(opts_arm));
+        // Slot-aware -A pattern on pos_args[0] matches arg_allows_hyphen_tok plus claimed short units
+        // (including hidden, multibyte, metachar, single-scalar negate, and built-in -h/-V), while
+        // leaving 1-char exact aliases and multi-scalar negates out of cluster prefixes.
+        let mut anlh = root(Str::lit("anlh"), Str::lit("ANLH"));
+        let _ = sub(&mut anlh, ROOT_CMD, Str::lit("sub"), Str::lit("Sub"));
+        let _ = arg(
+            &mut anlh,
+            ROOT_CMD,
+            Str::lit("one"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("1"),
+                    long: Str::lit("one"),
+                    aliases: vec![Str::lit("-2")],
+                    negatable: false,
+                    default: None,
+                },
+                opts: ArgOptions {
+                    negate: vec![Str::lit("-0"), Str::lit("-off")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut anlh,
+            ROOT_CMD,
+            Str::lit("qmark"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("?"),
+                    long: Str::lit("qmark"),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut anlh,
+            ROOT_CMD,
+            Str::lit("verb"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("v"),
+                    long: Str::lit("verbose"),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut anlh,
+            ROOT_CMD,
+            Str::lit("acc"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("é"),
+                    long: Str::lit("accent"),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let quote_shorts = [
+            (Str::lit("bs"), Str::lit("\\")),
+            (Str::lit("sq"), Str::lit("'")),
+            (Str::lit("dq"), Str::lit("\"")),
+            (Str::lit("dl"), Str::lit("$")),
+            (Str::lit("bt"), Str::lit("`")),
+        ];
+        for (name, sh) in quote_shorts.iter() {
+            let _ = arg(
+                &mut anlh,
+                ROOT_CMD,
+                rt::owned(&name),
+                Kind::Flag,
+                Attrs {
+                    role: ArgRole::Flag {
+                        short: rt::owned(&sh),
+                        long: rt::owned(&name),
+                        aliases: Vec::new(),
+                        negatable: false,
+                        default: None,
+                    },
+                    help: Str::new(),
+                    opts: ArgOptions {
+                        default_missing: Str::new(),
+                        delimiter: Str::new(),
+                        negate: Vec::new(),
+                        expand: Vec::new(),
+                        allow_hyphen_values: false,
+                        allow_non_letter_hyphens: false,
+                        trailing_var_arg: false,
+                        prescan: false,
+                        early_exit: false,
+                        require: Vec::new(),
+                        conflicts: Vec::new(),
+                        env: Str::new(),
+                        raw_bytes: false,
+                        raw_pair_value: false,
+                    },
+                    section: Str::new(),
+                    hidden: false,
+                    short_help: true,
+                    complete: Str::new(),
+                    choices: Vec::new(),
+                },
+            );
+        }
+        let _ = arg(
+            &mut anlh,
+            ROOT_CMD,
+            Str::lit("p1"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("P1"),
+                    default: None,
+                },
+                opts: ArgOptions {
+                    allow_non_letter_hyphens: true,
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut anlh,
+            ROOT_CMD,
+            Str::lit("p2"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("P2"),
+                    default: None,
+                },
+                choices: vec![Str::lit("alpha"), Str::lit("beta")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let z_anlh = complete(&anlh, Shell::Zsh);
+        let anlh_pat = "(-[A-Za-z]*|-[^[:ascii:]]*|-1*|-0*|-\\?*|--?*)";
+        assert!(z_anlh.contains(&*rt::text(&[
+            &"    _arguments -C -A '",
+            &anlh_pat,
+            &"' \\\n"
+        ])));
+        let mut ahv = with_version(root(Str::lit("ahv"), Str::lit("AHV")), "1.0");
+        let _ = sub(&mut ahv, ROOT_CMD, Str::lit("sub"), Str::lit("Sub"));
+        let _ = arg(
+            &mut ahv,
+            ROOT_CMD,
+            Str::lit("verb"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("v"),
+                    long: Str::lit("verbose"),
+                    aliases: vec![Str::lit("-1")],
+                    negatable: false,
+                    default: None,
+                },
+                opts: ArgOptions {
+                    negate: vec![Str::lit("-N"), Str::lit("-off")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut ahv,
+            ROOT_CMD,
+            Str::lit("quiet"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("q"),
+                    long: Str::lit("quiet"),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut ahv,
+            ROOT_CMD,
+            Str::lit("acc"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("é"),
+                    long: Str::lit("accent"),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut ahv,
+            ROOT_CMD,
+            Str::lit("star"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("*"),
+                    long: Str::lit("star"),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut ahv,
+            ROOT_CMD,
+            Str::lit("dash"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    short: Str::lit("-"),
+                    long: Str::lit("dash"),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        for (name, sh) in quote_shorts.iter() {
+            let _ = arg(
+                &mut ahv,
+                ROOT_CMD,
+                rt::owned(&name),
+                Kind::Flag,
+                Attrs {
+                    role: ArgRole::Flag {
+                        short: rt::owned(&sh),
+                        long: rt::owned(&name),
+                        aliases: Vec::new(),
+                        negatable: false,
+                        default: None,
+                    },
+                    help: Str::new(),
+                    opts: ArgOptions {
+                        default_missing: Str::new(),
+                        delimiter: Str::new(),
+                        negate: Vec::new(),
+                        expand: Vec::new(),
+                        allow_hyphen_values: false,
+                        allow_non_letter_hyphens: false,
+                        trailing_var_arg: false,
+                        prescan: false,
+                        early_exit: false,
+                        require: Vec::new(),
+                        conflicts: Vec::new(),
+                        env: Str::new(),
+                        raw_bytes: false,
+                        raw_pair_value: false,
+                    },
+                    section: Str::new(),
+                    hidden: false,
+                    short_help: true,
+                    complete: Str::new(),
+                    choices: Vec::new(),
+                },
+            );
+        }
+        let _ = arg(
+            &mut ahv,
+            ROOT_CMD,
+            Str::lit("p1"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("P1"),
+                    default: None,
+                },
+                opts: ArgOptions {
+                    allow_hyphen_values: true,
+                    allow_non_letter_hyphens: true,
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut ahv,
+            ROOT_CMD,
+            Str::lit("p2"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("P2"),
+                    default: None,
+                },
+                choices: vec![Str::lit("alpha"), Str::lit("beta")],
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let z_ahv = complete(&ahv, Shell::Zsh);
+        assert!(z_ahv.contains("    _arguments -C -A '(-v*|-N*|-q*|-é*|-\\**|-h*|-V*|--?*)' \\\n"));
+        assert!(z_tva.contains("    _arguments -C -A '(-[^-]*|--?*)' \\\n"));
+        // Sibling groups sharing a leaf name, shadowed option choices, default_sub, and `run run`.
+        let mut s = root(Str::lit("app"), Str::lit("App"));
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("profile"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("profile"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Profile"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let db = sub(&mut s, ROOT_CMD, Str::lit("db"), Str::lit("DB"));
+        let dbl = sub(&mut s, db, Str::lit("list"), Str::lit("List DB"));
+        let _ = arg(
+            &mut s,
+            dbl,
+            Str::lit("ph"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("profile"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let cache = sub(&mut s, ROOT_CMD, Str::lit("cache"), Str::lit("Cache"));
+        let _ = arg(
+            &mut s,
+            cache,
+            Str::lit("ttl"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("ttl"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("TTL"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = sub(&mut s, cache, Str::lit("list"), Str::lit("List cache"));
+        let rdef = default_sub(&mut s, ROOT_CMD, Str::lit("Root def"));
+        let _ = arg(
+            &mut s,
+            rdef,
+            Str::lit("dprof"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("dprof"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Def prof"),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let mid = sub(&mut s, rdef, Str::lit("mid"), Str::lit("Mid"));
+        let _ = arg(
+            &mut s,
+            mid,
+            Str::lit("mode"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("mode"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Mid mode"),
+                choices: vec![Str::lit("fast"), Str::lit("slow")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let mdef = default_sub(&mut s, mid, Str::lit("Mid def"));
+        let leaf = sub(&mut s, mdef, Str::lit("leaf"), Str::lit("Leaf"));
+        let _ = arg(
+            &mut s,
+            leaf,
+            Str::lit("dph"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("dprof"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            leaf,
+            Str::lit("mode"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("mode"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::lit("Leaf mode"),
+                choices: vec![Str::lit("safe")],
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+            },
+        );
+        let r1 = sub_aliased(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("run"),
+            vec![Str::lit("r")],
+            Str::lit("Outer run"),
+        );
+        let _ = sub_aliased(
+            &mut s,
+            r1,
+            Str::lit("run"),
+            vec![Str::lit("r"), Str::lit("go")],
+            Str::lit("Inner run"),
+        );
+        let f = complete(&s, Shell::Fish);
+        let db_c = "-n '__fish_seen_subcommand_from db; and __fish_seen_subcommand_from list'";
+        let ca_c = "-n '__fish_seen_subcommand_from cache; and __fish_seen_subcommand_from list'";
+        assert!(!f.contains("-n '__fish_seen_subcommand_from list'"));
+        assert!(!f.contains(&*rt::text(&[&db_c, &" -l 'ttl'"])));
+        assert!(!f.contains(&*rt::text(&[&db_c, &" -l 'profile'"])));
+        assert!(f.contains(&*rt::text(&[&ca_c, &" -l 'ttl'"])));
+        assert!(f.contains(&*rt::text(&[&ca_c, &" -l 'profile'"])));
+        let mc = "-n '__fish_seen_subcommand_from mid; and not __fish_seen_subcommand_from leaf'";
+        let lc = "-n '__fish_seen_subcommand_from mid; and __fish_seen_subcommand_from leaf'";
+        assert!(f.contains(&*rt::text(&[&mc, &" -l 'dprof'"])));
+        assert!(f.contains(&*rt::text(&[
+            &mc,
+            &" -l 'mode' -r -d 'Mid mode' -f -a 'fast slow'\n"
+        ])));
+        assert!(!f.contains(&*rt::text(&[&lc, &" -l 'dprof'"])));
+        assert!(f.contains(&*rt::text(&[
+            &lc,
+            &" -l 'mode' -r -d 'Leaf mode' -f -a 'safe'\n"
+        ])));
+        let rc = "-n '__fish_seen_subcommand_from run r; and not __fish_seen_subcommand_from go'";
+        assert!(f.contains(&*rt::text(&[&rc, &" -a 'run'"])));
+        assert!(!f.contains("not __fish_seen_subcommand_from run"));
+        {
+            if have("zsh") {
+                assert!(syntax_ok(&z_tva, "zsh", "-n"));
+                assert!(syntax_ok(&z_hpos, "zsh", "-n"));
+                assert!(syntax_ok(&z_anlh, "zsh", "-n"));
+                assert!(syntax_ok(&z_ahv, "zsh", "-n"));
+                let p1 = "SPEC:1:command:->command";
+                let p2 = "SPEC:1:P2:(alpha beta)";
+                let quoted = ["-\\?x", "-'?'x", "-\"?\"x", "-$'?'x", "-`echo x`"];
+                for &tok in ["-7", "-.5", "-2c"].iter() {
+                    assert!(
+                        zsh_trace(
+                            &z_anlh,
+                            &vec![Str::lit("anlh"), rt::owned(&tok), Str::new()]
+                        )
+                        .contains(p2)
+                    );
+                }
+                for &tok in quoted.iter() {
+                    assert!(
+                        zsh_trace(
+                            &z_anlh,
+                            &vec![Str::lit("anlh"), rt::owned(&tok), Str::new()]
+                        )
+                        .contains(p2)
+                    );
+                    assert!(
+                        zsh_trace(&z_ahv, &vec![Str::lit("ahv"), rt::owned(&tok), Str::new()])
+                            .contains(p2)
+                    );
+                }
+                for &tok in ["-x", "-1v", "-0v", "-?x"].iter() {
+                    let tr = zsh_trace(
+                        &z_anlh,
+                        &vec![Str::lit("anlh"), rt::owned(&tok), Str::new()],
+                    );
+                    assert!(tr.contains(p1));
+                    assert!(!tr.contains(p2));
+                }
+                for &tok in ["-x", "-1c", "-offx"].iter() {
+                    assert!(
+                        zsh_trace(&z_ahv, &vec![Str::lit("ahv"), rt::owned(&tok), Str::new()])
+                            .contains(p2)
+                    );
+                }
+                for &tok in ["--x", "-vca.toml", "-qx", "-éx", "-*x", "-Nx", "-hv", "-Vv"].iter() {
+                    let tr = zsh_trace(&z_ahv, &vec![Str::lit("ahv"), rt::owned(&tok), Str::new()]);
+                    assert!(tr.contains(p1));
+                    assert!(!tr.contains(p2));
+                }
+                assert!(
+                    zsh_trace(&z_ahv, &vec![Str::lit("ahv"), Str::lit("--"), Str::new()])
+                        .contains("SPEC:2:P2:(alpha beta)")
+                );
+            }
+            if have("fish") {
+                assert!(syntax_ok(&f, "fish", "--no-execute"));
+                let dbl_f = fish_candidates(&f, "app db list --");
+                assert!(!dbl_f.contains("--ttl"));
+                assert!(!dbl_f.contains("--profile"));
+                assert!(!fish_candidates(&f, "app val mid leaf --").contains("--dprof"));
+                let lm_f = fish_candidates(&f, "app val mid leaf --mode ");
+                assert!(lm_f.contains("safe"));
+                assert!(!lm_f.contains("fast"));
+            };
+            Ok(())
+        }
     });
 }

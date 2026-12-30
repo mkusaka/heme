@@ -4,55 +4,35 @@ use crate::*;
 /// Partial-block glyphs for the 1..7 eighths of a progress cell.
 pub(crate) const EIGHTHS: [u32; 7] = [0x258f, 0x258e, 0x258d, 0x258c, 0x258b, 0x258a, 0x2589];
 
-pub(crate) fn ascii_box(g: &mut heme_terminal::Grid, r: heme_ui_tokens::Area, ts: heme_terminal::Style) {
-if r.w == 0 || r.h == 0 {} else if r.h == 1 {
-heme_terminal::fill_rect(g, r, rt::text::Char(45), ts);
-} else if r.w == 1 {
-heme_terminal::fill_rect(g, r, rt::text::Char(124), ts);
-} else {
-let x0 = r.x as u64;
-let y0 = r.y as u64;
-let x1 = r.right() - 1;
-let y1 = r.bottom() - 1;
-let plus = rt::text::Char(43);
-heme_terminal::put_char(g, x0, y0, plus, ts);
-heme_terminal::put_char(g, x1, y0, plus, ts);
-heme_terminal::put_char(g, x0, y1, plus, ts);
-heme_terminal::put_char(g, x1, y1, plus, ts);
-if r.w > 2 {
-let mid_w = r.w as u64 - 2;
-heme_terminal::fill_rect(g, heme_ui_tokens::Area::new((x0 + 1) as u16, r.y, mid_w as u16, 1), rt::text::Char(45), ts);
-heme_terminal::fill_rect(g, heme_ui_tokens::Area::new((x0 + 1) as u16, y1 as u16, mid_w as u16, 1), rt::text::Char(45), ts);
+pub(crate) fn paint_divider(d: &Decl, theme: &Theme, g: &mut heme_terminal::Grid, spec: WidgetPaint) {
+let r = spec.inner;
+if r.w == 0 || r.h == 0 {
+return;
 }
-if r.h > 2 {
-let mid_h = r.h as u64 - 2;
-heme_terminal::fill_rect(g, heme_ui_tokens::Area::new(r.x, (y0 + 1) as u16, 1, mid_h as u16), rt::text::Char(124), ts);
-heme_terminal::fill_rect(g, heme_ui_tokens::Area::new(x1 as u16, (y0 + 1) as u16, 1, mid_h as u16), rt::text::Char(124), ts);
+let a = clipped_area(r.x, r.y, r.w, r.h, g.cols, g.rows);
+if a.is_empty() {
+return;
 }
-}
-}
-
-pub(crate) fn paint_divider(d: &Decl, theme: &Theme, g: &mut heme_terminal::Grid, idx: u64, st: TuiStyle, eff_bg: u32, ix: i64, iy: i64, inner_w: u64, inner_h: u64) {
-if inner_w == 0 || inner_h == 0 {} else {
-let fg = if st.fg != 0 {
-st.fg
+let fg = if spec.st.fg != 0 {
+spec.st.fg
 } else {
 theme.border.raw()
 };
-let ts = raw_to_term_style(fg, eff_bg, st.attr);
-let a = clipped_area(ix, iy, inner_w, inner_h, g.cols, g.rows);
-if a.is_empty() {} else if matches!(d.kind[idx as usize], NodeKind::DividerV) {
+let ts = raw_to_term_style(fg, spec.eff_bg, spec.st.attr);
+let vertical = matches!(d.kind[spec.idx as usize], NodeKind::DividerV);
 if matches!(g.glyphs, heme_terminal::Glyphs::Ascii) {
-heme_terminal::fill_rect(g, heme_ui_tokens::Area::new(a.x, a.y, 1, a.h), rt::text::Char(124), ts);
+let (w, h, cp) = if vertical {
+(1u16, a.h, 124u32)
 } else {
-heme_terminal::vline(g, a.x as u64, a.y as u64, a.h as u64, border_kind(st.border), ts);
-}
+(a.w, 1, 45)
+};
+heme_terminal::fill_rect(g, heme_ui_tokens::Area::new(a.x, a.y, w, h), rt::text::Char(cp), ts);
 } else {
-if matches!(g.glyphs, heme_terminal::Glyphs::Ascii) {
-heme_terminal::fill_rect(g, heme_ui_tokens::Area::new(a.x, a.y, a.w, 1), rt::text::Char(45), ts);
+let bk = border_kind(spec.st.border);
+if vertical {
+heme_terminal::vline(g, a.x as u64, a.y as u64, a.h as u64, bk, ts);
 } else {
-heme_terminal::hline(g, a.x as u64, a.y as u64, a.w as u64, border_kind(st.border), ts);
-}
+heme_terminal::hline(g, a.x as u64, a.y as u64, a.w as u64, bk, ts);
 }
 }
 }
@@ -69,18 +49,12 @@ theme.sunken.raw()
 }
 
 pub(crate) fn paint_button(d: &Decl, theme: &Theme, g: &mut heme_terminal::Grid, spec: WidgetPaint) {
-let off = d.text_off[spec.idx as usize] as u64;
-let end0 = off + d.text_len[spec.idx as usize] as u64;
-let end = if end0 > d.text.len() as u64 {
-d.text.len() as u64
-} else {
-end0
-};
+let (off, end) = text_bounds(d, spec.idx);
 if off >= end || spec.inner.w == 0 || spec.inner.h == 0 {} else {
 let disabled = (spec.ff & FOCUS_DISABLED) != 0;
 let active = (spec.ff & FOCUS_ACTIVE) != 0;
 let primary = (spec.ff & FOCUS_PRIMARY) != 0;
-let mono_like = theme.depth == heme_terminal::ColorDepth::Mono || theme.depth == heme_terminal::ColorDepth::C16;
+let mono_like = theme.depth == ColorDepth::Mono || theme.depth == ColorDepth::C16;
 let primary_fg = primary_contrast_fg(theme);
 let fg = if disabled {
 theme.faint.foreground.raw()
@@ -128,35 +102,30 @@ let _ = put_range(g, bx, by, maxc, &d.text, off, end, ts);
 }
 }
 
-pub(crate) fn paint_badge(d: &Decl, theme: &Theme, g: &mut heme_terminal::Grid, idx: u64, st: TuiStyle, eff_bg: u32, ix: i64, iy: i64, inner_w: u64) {
-let off = d.text_off[idx as usize] as u64;
-let end0 = off + d.text_len[idx as usize] as u64;
-let end = if end0 > d.text.len() as u64 {
-d.text.len() as u64
-} else {
-end0
-};
-if off >= end || inner_w == 0 {} else {
-let fg = if st.fg != 0 {
-st.fg
+pub(crate) fn paint_badge(d: &Decl, theme: &Theme, g: &mut heme_terminal::Grid, spec: WidgetPaint) {
+let (off, end) = text_bounds(d, spec.idx);
+let r = spec.inner;
+if off >= end || r.w == 0 {
+return;
+}
+let fg = if spec.st.fg != 0 {
+spec.st.fg
 } else {
 theme.text.foreground.raw()
 };
-let ts = raw_to_term_style(fg, eff_bg, st.attr);
-let _ = put_range(g, ix, iy, inner_w, &d.text, off, end, ts);
-}
+let ts = raw_to_term_style(fg, spec.eff_bg, spec.st.attr);
+let _ = put_range(g, r.x, r.y, r.w, &d.text, off, end, ts);
 }
 
-pub(crate) fn paint_progress(d: &Decl, theme: &Theme, g: &mut heme_terminal::Grid, idx: u64, st: TuiStyle, eff_bg: u32, ix: i64, iy: i64, inner_w: u64) {
-if inner_w == 0 || iy < 0 || idx >= d.slot.len() as u64 || idx >= d.aux_color.len() as u64 {} else {
-let pm0 = d.slot[idx as usize];
-let pm = if pm0 > 1000 {
-1000u64
-} else {
-pm0 as u64
-};
-let fg = if st.fg != 0 {
-st.fg
+pub(crate) fn paint_progress(d: &Decl, theme: &Theme, g: &mut heme_terminal::Grid, spec: WidgetPaint) {
+let r = spec.inner;
+let idx = spec.idx;
+if r.w == 0 || r.y < 0 || idx >= d.slot.len() as u64 || idx >= d.aux_color.len() as u64 {
+return;
+}
+let pm = (d.slot[idx as usize] as u64).min(1000);
+let fg = if spec.st.fg != 0 {
+spec.st.fg
 } else {
 theme.accent.foreground.raw()
 };
@@ -165,20 +134,25 @@ d.aux_color[idx as usize]
 } else {
 theme.faint.foreground.raw()
 };
-let fstyle = raw_to_term_style(fg, eff_bg, st.attr);
-let tstyle = raw_to_term_style(tfg, eff_bg, st.attr);
+let fstyle = raw_to_term_style(fg, spec.eff_bg, spec.st.attr);
+let tstyle = raw_to_term_style(tfg, spec.eff_bg, spec.st.attr);
 let ascii = matches!(g.glyphs, heme_terminal::Glyphs::Ascii);
-let eighths = (inner_w * 8 * pm) / 1000;
+let eighths = (r.w * 8 * pm) / 1000;
 let full = eighths / 8;
 let rem = eighths % 8;
-let row = iy as u64;
-for k in 0..inner_w {
-let px = ix + k as i64;
+let row = r.y as u64;
+for k in 0..r.w {
+let px = r.x + k as i64;
 if px >= 0 {
 let filled_n = k < full;
 let partial_n = k == full && rem > 0;
+let filled = filled_n || (if ascii {
+k == full && rem >= 4
+} else {
+partial_n
+});
 let cp = if ascii {
-if filled_n || (k == full && rem >= 4) {
+if filled {
 35u32
 } else {
 45
@@ -186,15 +160,9 @@ if filled_n || (k == full && rem >= 4) {
 } else if filled_n {
 0x2588
 } else if partial_n {
-let idx8 = rem - 1;
-EIGHTHS[idx8 as usize]
+EIGHTHS[(rem - 1) as usize]
 } else {
 0x2591
-};
-let filled = if ascii {
-filled_n || (k == full && rem >= 4)
-} else {
-filled_n || partial_n
 };
 let sty = if filled {
 fstyle
@@ -202,7 +170,6 @@ fstyle
 tstyle
 };
 heme_terminal::put_char(g, px as u64, row, rt::text::Char(cp), sty);
-}
 }
 }
 }
@@ -247,16 +214,7 @@ spec.inner.h
 } else {
 1
 };
-let span_off = d.span_off[spec.idx as usize] as u64;
-let span_len = d.span_len[spec.idx as usize] as u64;
-let total_sp = d.spans.len() as u64;
-let limit_s = if span_off > total_sp {
-total_sp
-} else if span_len > total_sp - span_off {
-total_sp
-} else {
-span_off + span_len
-};
+let (span_off, limit_s) = span_range(d, spec.idx);
 let clamped_len = limit_s.saturating_sub(span_off);
 let has_spans = clamped_len > 0 && !slot.is_placeholder && !disabled;
 let sorted_disjoint = if has_spans {

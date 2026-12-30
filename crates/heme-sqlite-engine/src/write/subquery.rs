@@ -485,6 +485,19 @@ pub fn apply_row_entry(
     for item in entry.values.iter() {
         keys.push(subquery_value(item, &mut q.lits)?);
     }
+    if sub.row_op == ROW_OP_ASSIGN {
+        let base = sub.row_first as u64;
+        let count = sub.row_count as u64;
+        if !expr_args_in_bounds(q.args.len() as u64, base, count) {
+            return Err(Error::Corrupt);
+        }
+        for j in 0..count as usize {
+            let dst = q.args[base as usize + j];
+            let node = q.exprs.get_mut(dst.raw as usize).ok_or(Error::Corrupt)?;
+            node.kind = ExprKind::Lit(keys.get(j).copied().unwrap_or(Val::Null));
+        }
+        return Ok(());
+    }
     let probe = match sub.kind {
         SubqueryKind::Membership(op, _) => op,
         _ => sub.probe,
@@ -846,7 +859,10 @@ pub fn validate_deferred_query(
             has_empty_in_sub = true;
         }
         let mut child = parse_deferred_child(sub)?;
-        let is_row_cmp = (sub.row_count >= 2 && sub.row_op != 0 && sub.row_op != ROW_OP_CASE)
+        let is_row_cmp = (sub.row_count >= 2
+            && sub.row_op != 0
+            && sub.row_op != ROW_OP_CASE
+            && sub.row_op != ROW_OP_ASSIGN)
             || (sub.row_pair == 2 && sub.row_op != 0)
             || (sub.row_pair == 1 && pair_partner_is_cmp(q, sub.target));
         let (raw_cols, check_val_tail) = if is_row_cmp {

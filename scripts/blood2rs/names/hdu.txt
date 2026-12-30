@@ -20,6 +20,7 @@ std.Set.insert
 std.Set.items_view
 std.Set.len
 std.Set.new
+std.Vec.sort
 std.Vec.sort_by
 std.Vec.sort_by_key
 std.Vec.sort_unstable_by
@@ -34,6 +35,7 @@ std.bytes.validate_utf8
 std.enc.hex_digit_lower
 std.get_bool_slow
 std.get_u64_slow
+std.hash.fnv1a
 std.i64.div_floor
 std.i64.rem_floor
 std.io.STDOUT_BUFFER_BYTES
@@ -135,6 +137,8 @@ std.path.parent_in
 std.path.parse_win_prefix
 std.path.win_kind_seps_literal
 std.perf.thread_id
+std.rand.SPLITMIX_GAMMA
+std.rand.splitmix_mix
 std.slice.copy_from
 std.slice.sort_by_key
 std.slice.sort_unstable_by
@@ -159,7 +163,6 @@ std.sync.Mutex.with
 std.sync.Shared.new
 std.sync.Shared.release_mutex
 std.sync.Shared.release_with
-std.sync.Shared.with
 std.sync.WaitFlag.close
 std.sync.WaitFlag.is_set
 std.sync.WaitFlag.new
@@ -213,6 +216,7 @@ std.sys.write_text
 std.sys.zero_stat
 std.tasks.run_workers
 std.test.TempDir.close_quiet
+std.test.TempDir.path
 std.test.TempDir.with_prefix
 std.test.tmp_base_in
 std.text.Char
@@ -252,6 +256,7 @@ type Duration
 type Errno
 type Exit
 type Fd
+type FileId
 type FileKind
 type Header
 type HelpLevel

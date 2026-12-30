@@ -180,6 +180,19 @@ RecordState { is_owned: true, borrow_lo: 0, borrow_hi: 0, owned_rec: std::rc::Rc
 }
 }
 
+#[inline(always)]
+pub(crate) fn mark_owned_clean(rec: &mut RecordState, split_cursor: u64) {
+rec.is_owned = true;
+rec.borrow_lo = 0;
+rec.borrow_hi = 0;
+rec.split_cursor = split_cursor;
+rec.split_done = true;
+rec.rec0_dirty = false;
+rec.rec0_strnum = false;
+rec.rec0_val = None;
+rec.last_hash_val = 0;
+}
+
 pub(crate) fn clear_mod_fields(rec: &mut RecordState, pool: &mut StrPool) {
 let n: u64 = rec.mod_fields.len() as u64;
 if n > 0 {
@@ -197,15 +210,7 @@ pub fn reset(&mut self, pool: &mut StrPool) {
 clear_mod_fields(self, pool);
 self.fields.clear();
 rt::own_mut(&mut self.owned_rec).clear();
-self.is_owned = true;
-self.borrow_lo = 0;
-self.borrow_hi = 0;
-self.split_cursor = 0;
-self.split_done = true;
-self.rec0_dirty = false;
-self.rec0_strnum = false;
-self.rec0_val = None;
-self.last_hash_val = 0;
+mark_owned_clean(self, 0);
 self.gen_ += 1;
 }
 }
@@ -229,6 +234,22 @@ self.borrow_hi = 0;
 // ============================================================================
 // Internal `Bytes` / I/O Helpers (isolated for future `std` migration)
 // ============================================================================
+/// Controls whether regex `RS` compilation applies `--posix` ERE rules.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RsRegexMode {
+Default,
+Posix,
+}
+
+/// Converts a VM `posix_mode` flag into `RsRegexMode`.
+pub(crate) fn rs_regex_mode(posix_mode: bool) -> RsRegexMode {
+if posix_mode {
+RsRegexMode::Posix
+} else {
+RsRegexMode::Default
+}
+}
+
 pub(crate) fn format_io_error(err: &IoError) -> RuntimeError {
 let mut msg: Str = Str::lit("error reading input: ");
 rt::Piece::put(err, &mut msg);
@@ -246,26 +267,17 @@ RegexError::BudgetExceeded => RuntimeError { msg: Str::lit("regex cache budget e
 /// Drops consumed prefix bytes while retaining 1 consumed sentinel byte once `!at_stream_start`,
 /// keeping `pos >= 1` so `^` anchoring (`anchor_zero = 0`) in regex `RS` never fires mid-stream.
 pub(crate) fn compact_reader_buf(r: &mut InputReader) {
-if r.pos == 0 {
+let keep: u64 = if r.at_stream_start {
+0
+} else {
+1
+};
+if r.pos <= keep {
 return;
 }
-if r.at_stream_start {
-rt::own_mut(&mut r.buf).drain(..r.pos as usize);
-r.pos = 0;
+rt::own_mut(&mut r.buf).drain(..(r.pos - keep) as usize);
+r.pos = keep;
 r.buf_gen += 1;
-} else if r.pos > 1 {
-rt::own_mut(&mut r.buf).drain(..(r.pos - 1) as usize);
-r.pos = 1;
-r.buf_gen += 1;
-}
-}
-
-pub(crate) fn read_source_once(src: &ReaderSource, buf: &mut Bytes) -> Result<u64, IoError> {
-match src {
-ReaderSource::Stdin => rt::sys::stdio::read_in(buf),
-ReaderSource::File(fd) => rt::sys::fs::read_some(*fd, buf),
-ReaderSource::Closed | ReaderSource::Mem | ReaderSource::Pipe(..) => Ok(0),
-}
 }
 
 pub(crate) fn read_pipe_once(r: &mut InputReader) -> Result<u64, IoError> {
@@ -273,9 +285,7 @@ let prev: ReaderSource = std::mem::replace(&mut r.src, ReaderSource::Closed);
 match prev {
 ReaderSource::Pipe(child) => {
 let mut c: ReadPipeChild = child;
-let rr: Result<u64, IoError> = match 'try_2: {
-Ok(Ok(match rt::ReadPipeChild::read_some(&mut c, rt::own_mut(&mut r.buf)) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }))
-} { Ok(v) => v, Err(e) => Err(e.clone()), };
+let rr = rt::ReadPipeChild::read_some(&mut c, rt::own_mut(&mut r.buf));
 let gone: ReaderSource = std::mem::replace(&mut r.src, ReaderSource::Pipe(c));
 close_reader_source(gone);
 match rr {
@@ -293,7 +303,7 @@ Ok(0)
 
 /// Compacts consumed prefix bytes when worthwhile and appends another chunk from `r.src`.
 /// Returns `true` if at least one byte arrived, `false` on EOF.
-pub(crate) fn fill_reader_more(r: &mut InputReader) -> Result<bool, RuntimeError> {
+pub(crate) fn fill_reader_more(r: &mut InputReader) -> Result<bool, IoError> {
 if r.eof {
 return Ok(false);
 }
@@ -304,10 +314,11 @@ if r.has_filled_4k && (r.buf.len() as u64) < IO_CHUNK {
 { let spare__ = IO_CHUNK - r.buf.len() as u64; bytes_reserve(rt::own_mut(&mut r.buf), spare__) };
 }
 let before: u64 = r.buf.len() as u64;
-let got: u64 = if matches!(r.src, ReaderSource::Pipe(..)) {
-read_pipe_once(r).map_err(|err| format_io_error(&err))?
-} else {
-read_source_once(&r.src, rt::own_mut(&mut r.buf)).map_err(|err| format_io_error(&err))?
+let got: u64 = match r.src {
+ReaderSource::Stdin => rt::sys::stdio::read_in(rt::own_mut(&mut r.buf))?,
+ReaderSource::File(fd) => rt::sys::fs::read_some(fd, rt::own_mut(&mut r.buf))?,
+ReaderSource::Pipe(_) => read_pipe_once(r)?,
+ReaderSource::Closed | ReaderSource::Mem => 0,
 };
 if got == 0 || r.buf.len() as u64 == before {
 r.eof = true;
@@ -323,22 +334,13 @@ Ok(true)
 // ============================================================================
 // Record Framing (`RS`: single-byte, paragraph, streaming literal, regex)
 // ============================================================================
-/// Returns a complete single-byte-delimited record already in `r.buf` without allocation.
-/// When `crlf` is `true` and `sep == '\n'`, strips one `\r` immediately preceding `\n`.
-#[inline(always)]
-pub(crate) fn rec_mask64(s: &[u8], at: u64, b: u8) -> u64 {
-let vb: U8x32 = U8x32::splat(b);
-let w0_: &[_; 64] = rt::window(s, at);
-let m0: u32 = U8x32::load(w0_, 0).eq(vb).bitmask();
-let m1: u32 = U8x32::load(w0_, 32).eq(vb).bitmask();
-m0 as u64 | ((m1 as u64) << 32)
-}
-
 #[cold]
 pub(crate) fn take_delimited_far(view: &[u8], from: u64, len: u64, sep: u8) -> u64 {
 rt::bytes::find_byte(view, from, len, sep)
 }
 
+/// Returns a complete single-byte-delimited record already in `r.buf` without allocation.
+/// When `crlf` is `true` and `sep == '\n'`, strips one `\r` immediately preceding `\n`.
 #[inline(always)]
 pub fn take_delimited_for(r: &mut InputReader, sep: u8, crlf: bool) -> Option<(u64, u64)> {
 let len: u64 = r.buf.len() as u64;
@@ -349,11 +351,11 @@ return None;
 let view = &r.buf[..];
 let rem: u64 = len.wrapping_sub(start);
 let hit: u64 = if rem >= 64 {
-let m0: u64 = rec_mask64(view, start, sep);
+let m0: u64 = rt::bytes::mask64(view, start, sep);
 if m0 != 0 {
 start.wrapping_add(m0.trailing_zeros() as u64)
 } else if rem >= 128 {
-let m1: u64 = rec_mask64(view, start.wrapping_add(64), sep);
+let m1: u64 = rt::bytes::mask64(view, start.wrapping_add(64), sep);
 if m1 != 0 {
 start.wrapping_add(64).wrapping_add(m1.trailing_zeros() as u64)
 } else {
@@ -389,7 +391,7 @@ r.at_stream_start = false;
 Some((start, blen))
 }
 
-pub(crate) fn scan_single_byte_rs(r: &mut InputReader, sep: u8, crlf: bool) -> Result<Option<(u64, u64)>, RuntimeError> {
+pub(crate) fn scan_single_byte_rs(r: &mut InputReader, sep: u8, crlf: bool) -> Result<Option<(u64, u64)>, IoError> {
 loop {
 if let Some(span) = take_delimited_for(r, sep, crlf) {
 return Ok(Some(span));
@@ -445,39 +447,22 @@ break;
 skip_end
 }
 
-pub(crate) fn scan_paragraph_rs(r: &mut InputReader, crlf: bool) -> Result<Option<(u64, u64)>, RuntimeError> {
+pub(crate) fn scan_paragraph_rs(r: &mut InputReader, crlf: bool) -> Result<Option<(u64, u64)>, IoError> {
 loop {
 let blen: u64 = r.buf.len() as u64;
-let mut need_more: bool = false;
-while r.pos < blen {
-let b: u8 = r.buf[r.pos as usize];
-if b == b'\n' {
+if crlf {
+r.pos = skip_crlf_blank_tail(&*r.buf, r.pos, blen);
+} else {
+while r.pos < blen && r.buf[r.pos as usize] == b'\n' {
 r.pos = r.pos.wrapping_add(1);
-} else if crlf && b == b'\r' {
-if r.pos.wrapping_add(1) < blen {
-if r.buf[r.pos.wrapping_add(1) as usize] == b'\n' {
-r.pos = r.pos.wrapping_add(2);
-} else {
-break;
-}
-} else {
-if !r.eof {
-need_more = true;
-}
-break;
-}
-} else {
-break;
 }
 }
-if !need_more && r.pos < blen {
+let split_cr: bool = crlf && !r.eof && r.pos.wrapping_add(1) == blen && r.buf[r.pos as usize] == b'\r';
+if !split_cr && r.pos < blen {
 break;
 }
 if r.eof {
-if r.pos >= blen {
 return Ok(None);
-}
-break;
 }
 let _ = fill_reader_more(r)?;
 }
@@ -604,7 +589,7 @@ rt::bytes::is_valid_utf8(rs)
 
 /// True streaming scanner for fixed literal multi-char `RS` (`L = rs.len >= 2`), keeping only a
 /// bounded `L - 1` byte carry across refills and delegating search to `utf.find_bytes_from`.
-pub(crate) fn scan_literal_rs(r: &mut InputReader, rs: &[u8]) -> Result<Option<(u64, u64)>, RuntimeError> {
+pub(crate) fn scan_literal_rs(r: &mut InputReader, rs: &[u8]) -> Result<Option<(u64, u64)>, IoError> {
 let needle_len: u64 = rs.len() as u64;
 let mut search_from: u64 = r.pos;
 loop {
@@ -638,68 +623,47 @@ r.pos
 
 /// Buffers remaining bytes of `r` through EOF (retaining at most 1 consumed sentinel byte for
 /// `^` anchoring), failing `RuntimeError` if unconsumed bytes exceed `limit`.
-pub(crate) fn buffer_to_eof_bounded(r: &mut InputReader, limit: u64) -> Result<bool, RuntimeError> {
+pub(crate) fn buffer_to_eof_bounded(r: &mut InputReader, limit: u64) -> Result<bool, rt::OneOf2<IoError, RuntimeError>> {
 if !r.eof {
 compact_reader_buf(r);
+}
 loop {
 let blen: u64 = r.buf.len() as u64;
 if blen > r.pos && blen - r.pos > limit {
-return Err(RuntimeError { msg: Str::lit("regex RS input exceeds maximum buffered size"), safe: false });
+return Err(rt::OneOf2::B(RuntimeError { msg: Str::lit("regex RS input exceeds maximum buffered size"), safe: false }));
 }
 if r.eof {
-break;
+return Ok(r.pos < blen);
 }
-let _ = fill_reader_more(r)?;
-}
-}
-let final_len: u64 = r.buf.len() as u64;
-if final_len > r.pos && final_len - r.pos > limit {
-return Err(RuntimeError { msg: Str::lit("regex RS input exceeds maximum buffered size"), safe: false });
-}
-Ok(r.pos < final_len)
-}
-
-pub(crate) fn finish_regex_rs(r: &mut InputReader, chosen: Option<MatchSpan>, blen: u64) -> (u64, u64) {
-let start: u64 = r.pos;
-r.at_stream_start = false;
-match chosen {
-Some(sp) => {
-r.pos = sp.hi;
-(start, sp.lo)
-},
-None => {
-r.pos = blen;
-(start, blen)
-},
+let _ = fill_reader_more(r).map_err(rt::OneOf2::A)?;
 }
 }
 
 /// General regex `RS` scanner: buffers through EOF up to `limit` (`MAX_REGEX_RS_BYTES`)
 /// so leftmost-longest semantics (`"a.*z|b"` on `"abx" + "z"`) never commit prematurely.
-pub(crate) fn scan_regex_rs_cached(r: &mut InputReader, rs: &[u8], re_cache: &mut RegexCache, enc: Encoding, limit: u64) -> Result<Option<(u64, u64)>, RuntimeError> {
+pub(crate) fn scan_regex_rs_cached(r: &mut InputReader, rs: &[u8], re_cache: &mut RegexCache, enc: Encoding, rs_mode: RsRegexMode, limit: u64) -> Result<Option<(u64, u64)>, rt::OneOf2<IoError, RuntimeError>> {
+let handle = re_cache.get_or_compile(rs, enc, matches!(rs_mode, RsRegexMode::Posix), false).map_err(|err| rt::OneOf2::B(format_regex_error(&err)))?;
 if !buffer_to_eof_bounded(r, limit)? {
 return Ok(None);
 }
-let handle: RegexHandle = re_cache.get_or_compile(rs, enc, false, false).map_err(|err| format_regex_error(&err))?;
 let blen: u64 = r.buf.len() as u64;
 let mut search_from: u64 = r.pos;
-let mut chosen: Option<MatchSpan> = None;
 while search_from <= blen {
-match re_cache.find_from(handle, &*r.buf, search_from, 0) {
-None => break,
-Some(sp) => {
-if sp.hi > sp.lo {
-chosen = Some(sp);
+let Some(sp) = re_cache.find_from(handle, &*r.buf, search_from, 0) else {
 break;
+};
+if sp.hi > sp.lo {
+let start: u64 = r.pos;
+r.pos = sp.hi;
+r.at_stream_start = false;
+return Ok(Some((start, sp.lo)));
 }
 if sp.lo >= blen {
 break;
 }
 search_from = sp.lo + decode_unit(&*r.buf, sp.lo, enc).byte_len;
-},
 }
-}
-Ok(Some(finish_regex_rs(r, chosen, blen)))
+Ok(take_eof_tail(r, blen))
 }
 
 // ============================================================================
@@ -738,18 +702,6 @@ rec.rec0_strnum = true;
 rec.rec0_val = None;
 rec.last_hash_val = 0;
 rec.gen_ = rec.gen_.wrapping_add(1);
-}
-
-pub(crate) fn accept_borrowed_record(rec: &mut RecordState, pool: &mut StrPool, lo: u64, hi: u64, fs_snap: FsSnap, is_paragraph: bool) {
-if rec.mod_fields.is_empty() {
-rec.mod_count = 0;
-}
-let snap: FsSnap = if is_paragraph {
-promote_paragraph_fs(fs_snap)
-} else {
-fs_snap
-};
-accept_borrowed_record_fast(rec, pool, lo, hi, snap);
 }
 
 /// 32-byte SIMD scan for the first `' '`, `'\t'`, or `'\n'` at or after `from` in `rec`.
@@ -935,7 +887,7 @@ while (fields.len() as u64) < want && scan_from <= n && n.wrapping_sub(scan_from
 let mask: u64 = if also_nl {
 rt::bytes::mask64_2(rec, scan_from, sep, b'\n')
 } else {
-rec_mask64(rec, scan_from, sep)
+rt::bytes::mask64(rec, scan_from, sep)
 };
 if mask != 0 {
 drain_sep_mask(mask, scan_from, want, fields, &mut cur);
@@ -1047,36 +999,6 @@ return false;
 matches!(&*cache.entries[handle.id as u64 as usize].re, Some(re) if re.paragraph_wrapped)
 }
 
-/// Applies one regex-separator lookup result; returns `true` when splitting has reached EOF.
-#[inline]
-pub(crate) fn apply_regex_sep_step(rec: &[u8], sep_opt: Option<MatchSpan>, enc: Encoding, fields: &mut Vec<FieldRef>, cur: &mut u64, search_at: &mut u64, cursor: &mut u64, done: &mut bool) -> bool {
-let n: u64 = rec.len() as u64;
-match sep_opt {
-None => {
-fields.push(FieldRef::span(*cur, n));
-*cursor = n;
-*done = true;
-true
-},
-Some(sp) => {
-if sp.hi <= sp.lo {
-if sp.lo >= n {
-fields.push(FieldRef::span(*cur, n));
-*cursor = n;
-*done = true;
-return true;
-}
-*search_at = sp.lo + decode_unit(rec, sp.lo, enc).byte_len;
-return false;
-}
-fields.push(FieldRef::span(*cur, sp.lo));
-*cur = sp.hi;
-*search_at = sp.hi;
-false
-},
-}
-}
-
 pub(crate) fn split_regex_cached(rec: &[u8], handle: RegexHandle, also_nl: bool, enc: Encoding, want: u64, fields: &mut Vec<FieldRef>, cursor: &mut u64, done: &mut bool, re_cache: &mut RegexCache) {
 let n: u64 = rec.len() as u64;
 let mut cur: u64 = *cursor;
@@ -1137,10 +1059,7 @@ return;
 Some(lo) => {
 fields.push(FieldRef::span(cur, lo));
 cur = if plus {
-match tail.find_first_not(rec, lo.wrapping_add(1)) {
-Some(e) => e,
-None => n,
-}
+tail.find_first_not(rec, lo.wrapping_add(1)).unwrap_or(n)
 } else {
 lo.wrapping_add(1)
 };
@@ -1156,13 +1075,7 @@ let n: u64 = rec.len() as u64;
 let mut cur: u64 = *cursor;
 let mut search_at: u64 = cur;
 while (fields.len() as u64) < want {
-if cur == n {
-fields.push(FieldRef::span(n, n));
-*cursor = n;
-*done = true;
-return;
-}
-if search_at >= n {
+if cur == n || search_at >= n {
 fields.push(FieldRef::span(cur, n));
 *cursor = n;
 *done = true;
@@ -1173,9 +1086,23 @@ rt::bytes::find_byte(rec, search_at, n, b'\n')
 } else {
 n
 };
-let sep: Option<MatchSpan> = select_regex_sep(find_at(rec, search_at), nl, n, also_nl);
-if apply_regex_sep_step(rec, sep, enc, fields, &mut cur, &mut search_at, cursor, done) {
+let Some(sp) = select_regex_sep(find_at(rec, search_at), nl, n, also_nl) else {
+fields.push(FieldRef::span(cur, n));
+*cursor = n;
+*done = true;
 return;
+};
+if sp.hi > sp.lo {
+fields.push(FieldRef::span(cur, sp.lo));
+cur = sp.hi;
+search_at = sp.hi;
+} else if sp.lo >= n {
+fields.push(FieldRef::span(cur, n));
+*cursor = n;
+*done = true;
+return;
+} else {
+search_at = sp.lo.wrapping_add(decode_unit(rec, sp.lo, enc).byte_len);
 }
 }
 *cursor = cur;
@@ -1225,23 +1152,45 @@ _ => {},
 }
 }
 
-pub(crate) fn next_record_with_opts(r: &mut InputReader, rec: &mut RecordState, pool: &mut StrPool, rs: &[u8], fs_snap: FsSnap, re_cache: &mut RegexCache, enc: Encoding, crlf: bool, regex_rs_limit: u64) -> Result<bool, RuntimeError> {
+#[inline]
+pub(crate) fn next_record_with_opts(r: &mut InputReader, rec: &mut RecordState, pool: &mut StrPool, rs: &[u8], fs_snap: FsSnap, re_cache: &mut RegexCache, enc: Encoding, rs_mode: RsRegexMode, crlf: bool, regex_rs_limit: u64) -> Result<bool, rt::OneOf2<IoError, RuntimeError>> {
 let is_paragraph: bool = rs.is_empty();
 let span_opt: Option<(u64, u64)> = if rs.len() == 1 {
-scan_single_byte_rs(r, rs[0], crlf)?
+scan_single_byte_rs(r, rs[0], crlf).map_err(rt::OneOf2::A)?
 } else if is_paragraph {
-scan_paragraph_rs(r, crlf)?
+scan_paragraph_rs(r, crlf).map_err(rt::OneOf2::A)?
 } else if is_streaming_literal_rs(rs, enc) {
-scan_literal_rs(r, rs)?
+scan_literal_rs(r, rs).map_err(rt::OneOf2::A)?
 } else {
-scan_regex_rs_cached(r, rs, re_cache, enc, regex_rs_limit)?
+scan_regex_rs_cached(r, rs, re_cache, enc, rs_mode, regex_rs_limit)?
 };
-match span_opt {
-Some((lo, hi)) => {
-accept_borrowed_record(rec, pool, lo, hi, fs_snap, is_paragraph);
+let Some((lo, hi)) = span_opt else {
+return Ok(false);
+};
+if rec.mod_fields.is_empty() {
+rec.mod_count = 0;
+}
+let snap: FsSnap = if is_paragraph {
+promote_paragraph_fs(fs_snap)
+} else {
+fs_snap
+};
+accept_borrowed_record_fast(rec, pool, lo, hi, snap);
 Ok(true)
-},
-None => Ok(false),
+}
+
+/// Reads the next record using host CRLF and regex-`RS` buffer defaults, keeping `IoError` typed.
+#[inline(always)]
+pub(crate) fn next_record_with_defaults(r: &mut InputReader, rec: &mut RecordState, pool: &mut StrPool, rs: &[u8], fs_snap: FsSnap, re_cache: &mut RegexCache, enc: Encoding, rs_mode: RsRegexMode) -> Result<bool, rt::OneOf2<IoError, RuntimeError>> {
+next_record_with_opts(r, rec, pool, rs, fs_snap, re_cache, enc, rs_mode, false, MAX_REGEX_RS_BYTES)
+}
+
+/// Reads the next record using host CRLF and regex-`RS` buffer defaults with `rs_mode`,
+/// formatting any `IoError` into `RuntimeError`.
+pub(crate) fn next_record_in_mode(r: &mut InputReader, rec: &mut RecordState, pool: &mut StrPool, rs: &[u8], fs_snap: FsSnap, re_cache: &mut RegexCache, enc: Encoding, rs_mode: RsRegexMode) -> Result<bool, RuntimeError> {
+match rs_mode {
+RsRegexMode::Default => r.next_record(rec, pool, rs, fs_snap, re_cache, enc),
+RsRegexMode::Posix => Ok(match next_record_with_defaults(r, rec, pool, rs, fs_snap, re_cache, enc, RsRegexMode::Posix) { Ok(v) => v, Err(rt::OneOf2::A(IoError { kind, path })) => return Err(format_io_error(&rt::sys::io(kind, &path))), Err(e) => return Err(match e { rt::OneOf2::A(_) => unreachable!(), rt::OneOf2::B(e) => e }), }),
 }
 }
 
@@ -1255,7 +1204,7 @@ impl InputReader {
 /// borrows from `r` must call `rec.detach_rec0` (via `before_record_clobber`) before a call that
 /// may refill or compact `r.buf`.
 pub fn next_record(&mut self, rec: &mut RecordState, pool: &mut StrPool, rs: &[u8], fs_snap: FsSnap, re_cache: &mut RegexCache, enc: Encoding) -> Result<bool, RuntimeError> {
-next_record_with_opts(self, rec, pool, rs, fs_snap, re_cache, enc, false, MAX_REGEX_RS_BYTES)
+Ok(match next_record_with_defaults(self, rec, pool, rs, fs_snap, re_cache, enc, RsRegexMode::Default) { Ok(v) => v, Err(rt::OneOf2::A(IoError { kind, path })) => return Err(format_io_error(&rt::sys::io(kind, &path))), Err(e) => return Err(match e { rt::OneOf2::A(_) => unreachable!(), rt::OneOf2::B(e) => e }), })
 }
 }
 
@@ -1297,7 +1246,7 @@ pub(crate) fn ensure_field_slow(rec: &mut RecordState, want: u64, reader_buf: &[
 if rec.is_owned {
 { let saved_fs = rec.saved_fs; split_fields_into(&*rec.owned_rec, saved_fs, enc, want, &mut rec.fields, &mut rec.split_cursor, &mut rec.split_done, re_cache) }
 } else {
-{ let item_32__ = &reader_buf[rec.borrow_lo as usize..rec.borrow_hi as usize]; let saved_fs = rec.saved_fs; split_fields_into(item_32__, saved_fs, enc, want, &mut rec.fields, &mut rec.split_cursor, &mut rec.split_done, re_cache) }
+{ let item_31__ = &reader_buf[rec.borrow_lo as usize..rec.borrow_hi as usize]; let saved_fs = rec.saved_fs; split_fields_into(item_31__, saved_fs, enc, want, &mut rec.fields, &mut rec.split_cursor, &mut rec.split_done, re_cache) }
 }
 }
 
@@ -1308,9 +1257,9 @@ assert!(at <= buf.len() as u64 && (buf.len() as u64).wrapping_sub(at) >= 64);
 let vsp: U8x32 = U8x32::splat(b' ');
 let vtb: U8x32 = U8x32::splat(b'\t');
 let vnl: U8x32 = U8x32::splat(b'\n');
-let w1_: &[_; 64] = rt::window(buf, at);
-let v0: U8x32 = U8x32::load(w1_, 0);
-let v1: U8x32 = U8x32::load(w1_, 32);
+let w0_: &[_; 64] = rt::window(buf, at);
+let v0: U8x32 = U8x32::load(w0_, 0);
+let v1: U8x32 = U8x32::load(w0_, 32);
 let nl0: M8x32 = v0.eq(vnl);
 let nl1: M8x32 = v1.eq(vnl);
 let nl_m: u64 = nl0.bitmask() as u64 | ((nl1.bitmask() as u64) << 32);
@@ -1400,40 +1349,35 @@ cur = tok_hi;
 }
 
 /// Returns the 0-based `(lo, hi)` span of the 1-based `k`-th field under single-byte `sep`
-/// without pushing intermediate spans into `RecordState.fields`, or `(0, 0)` if absent/empty.
-pub fn find_nth_field_byte(rec: &[u8], sep: u8, k: u64) -> (u64, u64) {
+/// without pushing intermediate spans into `RecordState.fields`, or `.None` if `k == 0` or `k > NF`.
+/// In-range empty fields return `.Some((pos, pos))`.
+pub(crate) fn find_nth_field_byte_opt(rec: &[u8], sep: u8, k: u64) -> Option<(u64, u64)> {
 let n: u64 = rec.len() as u64;
 if k == 0 || n == 0 {
-return (0, 0);
+return None;
 }
 let mut cur: u64 = 0;
 let mut scan_from: u64 = 0;
 let mut rem: u64 = k;
 while scan_from <= n && n.wrapping_sub(scan_from) >= 64 {
-let mask: u64 = rec_mask64(rec, scan_from, sep);
-if mask != 0 {
+let mask: u64 = rt::bytes::mask64(rec, scan_from, sep);
 if let Some(sp) = drain_nth_mask(mask, scan_from, &mut cur, &mut rem) {
-return sp;
-}
+return Some(sp);
 }
 scan_from = scan_from.wrapping_add(64);
 }
 if n >= 32 && scan_from < n {
 if n.wrapping_sub(scan_from) >= 32 {
 let mask: u64 = rec_mask32(rec, scan_from, sep);
-if mask != 0 {
 if let Some(sp) = drain_nth_mask(mask, scan_from, &mut cur, &mut rem) {
-return sp;
-}
+return Some(sp);
 }
 scan_from = scan_from.wrapping_add(32);
 }
 if scan_from < n {
 let mask: u64 = rec_tail_mask32(rec, scan_from, n, sep);
-if mask != 0 {
 if let Some(sp) = drain_nth_mask(mask, scan_from, &mut cur, &mut rem) {
-return sp;
-}
+return Some(sp);
 }
 scan_from = n;
 }
@@ -1442,7 +1386,7 @@ let mut i: u64 = scan_from;
 while i < n {
 if rec[i as usize] == sep {
 if rem == 1 {
-return (cur, i);
+return Some((cur, i));
 }
 rem = rem.wrapping_sub(1);
 cur = i.wrapping_add(1);
@@ -1450,10 +1394,16 @@ cur = i.wrapping_add(1);
 i = i.wrapping_add(1);
 }
 if rem == 1 {
-(cur, n)
+Some((cur, n))
 } else {
-(0, 0)
+None
 }
+}
+
+/// Returns the 0-based `(lo, hi)` span of the 1-based `k`-th field under single-byte `sep`
+/// without pushing intermediate spans into `RecordState.fields`, or `(0, 0)` if absent/empty.
+pub fn find_nth_field_byte(rec: &[u8], sep: u8, k: u64) -> (u64, u64) {
+find_nth_field_byte_opt(rec, sep, k).unwrap_or_else(|| (0, 0))
 }
 
 impl RecordState {
@@ -1574,16 +1524,19 @@ self.fields[i as usize] = FieldRef::span(fld_lo, fld_hi);
 }
 let new_len: u64 = out.len() as u64;
 let _ = std::mem::replace(rt::own_mut(&mut self.owned_rec), out);
-self.is_owned = true;
-self.borrow_lo = 0;
-self.borrow_hi = 0;
-self.split_cursor = new_len;
-self.split_done = true;
-self.rec0_dirty = false;
-self.rec0_strnum = false;
-self.rec0_val = None;
-self.last_hash_val = 0;
+mark_owned_clean(self, new_len);
 }
+}
+
+#[inline]
+pub(crate) fn checked_rec_bytes<'a>(rec: &'a RecordState, reader_buf: &'a [u8]) -> Result<&'a [u8], RuntimeError> {
+if rec.is_owned {
+return Ok(&*rec.owned_rec);
+}
+if rec.borrow_hi < rec.borrow_lo || rec.borrow_hi > reader_buf.len() as u64 {
+return Err(RuntimeError { msg: Str::lit("record span out of reader buffer bounds"), safe: false });
+}
+Ok(&reader_buf[rec.borrow_lo as usize..rec.borrow_hi as usize])
 }
 
 /// Record-aware slot pin: if `slot` holds `ValTag.RecSpan`, verifies `slot.rec_gen() == rec.gen`,
@@ -1605,16 +1558,8 @@ if let Some(rv) = rec.rec0_val {
 *slot = rv;
 return Ok(true);
 }
-let is_sn: bool = rec.rec0_strnum;
-let mat: Val = if rec.is_owned {
-materialize_bytes(pool, &*rec.owned_rec, is_sn)?
-} else {
-if rec.borrow_hi < rec.borrow_lo || rec.borrow_hi > reader_buf.len() as u64 {
-return Err(RuntimeError { msg: Str::lit("record span out of reader buffer bounds"), safe: false });
-}
-materialize_bytes(pool, &reader_buf[rec.borrow_lo as usize..rec.borrow_hi as usize], is_sn)?
-};
-*slot = mat;
+let src = checked_rec_bytes(rec, reader_buf)?;
+*slot = materialize_bytes(pool, src, rec.rec0_strnum)?;
 return Ok(true);
 }
 let fidx: u64 = (field_idx - 1) as u64;
@@ -1634,24 +1579,13 @@ return Err(RuntimeError { msg: Str::lit("modified field holds unpinned record sp
 }
 *slot = copied;
 } else {
+let src = checked_rec_bytes(rec, reader_buf)?;
 let lo: u64 = fref.lo;
 let hi: u64 = fref.hi();
-let mat: Val = if rec.is_owned {
-if lo > hi || hi > rec.owned_rec.len() as u64 {
+if lo > hi || hi > src.len() as u64 {
 return Err(RuntimeError { msg: Str::lit("record field span out of bounds"), safe: false });
 }
-materialize_bytes(pool, &rec.owned_rec[lo as usize..hi as usize], true)?
-} else {
-if rec.borrow_hi < rec.borrow_lo || rec.borrow_hi > reader_buf.len() as u64 {
-return Err(RuntimeError { msg: Str::lit("record span out of reader buffer bounds"), safe: false });
-}
-let rec_len: u64 = rec.borrow_hi - rec.borrow_lo;
-if lo > hi || hi > rec_len {
-return Err(RuntimeError { msg: Str::lit("record field span out of bounds"), safe: false });
-}
-materialize_bytes(pool, &reader_buf[(rec.borrow_lo + lo) as usize..(rec.borrow_lo + hi) as usize], true)?
-};
-*slot = mat;
+*slot = materialize_bytes(pool, &src[lo as usize..hi as usize], true)?;
 }
 Ok(true)
 }

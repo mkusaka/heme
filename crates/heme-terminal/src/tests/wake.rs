@@ -229,7 +229,7 @@ let got: i32 = wch.wait(pc.read, -1, 40_000_000);
 let elapsed: u64 = now_ns() - t0;
 assert!(got == 0 && elapsed >= 25_000_000);
 // wait_host delivers a deferred pending_resize exactly once when active, then sees a wake.
-let mut h_act: Host = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: true, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, win: win_console_empty() };
+let mut h_act: Host = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: true, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 assert_eq!(wch.wait_host(&mut h_act, -1, 0), WAIT_RESIZE);
 assert!(!h_act.pending_resize);
 let waker: Waker = wch.waker();
@@ -238,7 +238,7 @@ assert!((wch.wait_host(&mut h_act, -1, 0) & WAIT_WAKE) != 0);
 host_stop(&mut h_act, 0);
 let _ = Host::close(h_act);
 // Inactive host with pending_resize does not return WAIT_RESIZE.
-let mut h_off: Host = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: false, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: true, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, win: win_console_empty() };
+let mut h_off: Host = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: false, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: true, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 assert_eq!(wch.wait_host(&mut h_off, -1, 0), 0);
 let _ = Host::close(h_off);
 twk_close_fd(pa.write);
@@ -271,7 +271,7 @@ return Ok(());
 let wch: WakeChannel = WakeChannel::open();
 assert!(wch.is_open());
 let waker: Waker = wch.waker();
-let mut h: Host = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resume: true, pending_resize: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, win: win_console_empty() };
+let mut h: Host = Host { guard: HostGuard {  }, in_fd: -1, out_fd: -1, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resume: true, pending_resize: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 assert_eq!(wch.wait_host(&mut h, -1, 0), (WAIT_RESIZE | WAIT_RESUMED));
 assert!(!h.pending_resume && !h.pending_resize);
 // Pending resume must not mask an already-ready wake bit.
@@ -318,7 +318,7 @@ assert!(!h.pending_resize && !h.pending_resume);
 let mut pp = PipePair { read: -1, write: -1 };
 assert!(rt::host::sys::proc_sys::pipe(&mut pp).is_ok());
 assert!(rt::host::os::libc::write(pp.write, b"a").is_ok());
-let mut hi: Host = Host { guard: HostGuard {  }, in_fd: pp.read, out_fd: -1, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, win: win_console_empty() };
+let mut hi: Host = Host { guard: HostGuard {  }, in_fd: pp.read, out_fd: -1, active: true, status: 0, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, owns_cleanup: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let old_t: u64 = 1;
 host_note_input_bytes_at(&mut hi, b"\x1b", old_t, false);
 assert!(host_defer_report(&hi));
@@ -404,7 +404,11 @@ WakeChannel::close(nch);
 let tc: WinTestConsole = WinTestConsole::open();
 let tc_ok: bool = tc.is_open();
 let tc_in: WinTestInput = tc.input();
-let mut h: Host = Host::open_options(HostOptions { mouse: false, kitty: false, probes: false, inline: 0 });
+let mut h: Host = {
+let _layer_13 = rt::sys::env::Empty::provide();
+
+Host::open_options(HostOptions { mouse: false, kitty: false, probes: false, inline: 0 })
+};
 let wch: WakeChannel = WakeChannel::open();
 let waker: Waker = wch.waker();
 let ok_win: bool = if tc_ok && h.is_tty() && wch.is_open() {
@@ -423,8 +427,8 @@ let rz_ok: bool = tc_in.write_resize(100, 30);
 let r_rz: i32 = wch.wait_host(&mut h, -1, 500_000_000);
 // Cross-thread wake interrupts WaitForMultipleObjects.
 let mut r_wk: i32 = 0;
-rt::tasks::scope(|scope_13__| {
-let wk_task = scope_13__.fork(move || -> Result<_, std::convert::Infallible> {
+rt::tasks::scope(|scope_14__| {
+let wk_task = scope_14__.fork(move || -> Result<_, std::convert::Infallible> {
 let _ = waker.wake();
 Ok(0u32)
 });
@@ -434,8 +438,8 @@ let _ = wk_task.join();
 // Cross-thread console key input interrupts WaitForMultipleObjects and feeds Host.read.
 let mut r_in: i32 = 0;
 let mut wrote_k: bool = false;
-rt::tasks::scope(|scope_14__| {
-let in_task = scope_14__.fork(move || -> Result<_, std::convert::Infallible> { if tc_in.write_ascii(b"k") {
+rt::tasks::scope(|scope_15__| {
+let in_task = scope_15__.fork(move || -> Result<_, std::convert::Infallible> { if tc_in.write_ascii(b"k") {
 Ok(1u32)
 } else {
 Ok(0u32)

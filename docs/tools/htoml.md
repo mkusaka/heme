@@ -70,12 +70,12 @@ None.
 | `pkg/toml/cst_path_tests.blood` | 2 | `tests/cst_path.rs` | 2 |
 | `pkg/toml/edit_fmt_tests.blood` | 28 | `tests/edit_fmt.rs` | 28 |
 | `pkg/toml/rules_tests.blood` | 15 | `tests/rules.rs` | 15 |
-| `pkg/toml/toml_tests.blood` | 34 | `tests/toml.rs` | 34 |
-| Total | 116 | | 116 |
+| `pkg/toml/toml_tests.blood` | 35 | `tests/toml.rs` | 35 |
+| Total | 117 | | 117 |
 
 `tests/process.rs` starts the program itself and is not from Blood.
 
-## Verification
+## Earlier verification (Blood v0.0.25)
 
 Checked on Linux x86-64, Linux ARM64 and macOS ARM64:
 

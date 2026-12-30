@@ -3,13 +3,21 @@ use crate::*;
 #[allow(unused_imports)]
 use crate::tests_compound_assign::*;
 #[allow(unused_imports)]
+use crate::tests_eval_parity::*;
+#[allow(unused_imports)]
 use crate::tests_fmt::*;
+#[allow(unused_imports)]
+use crate::tests_inline_budget::*;
 #[allow(unused_imports)]
 use crate::tests_num::*;
 #[allow(unused_imports)]
 use crate::tests_opt::*;
 #[allow(unused_imports)]
 use crate::tests_parser::*;
+#[allow(unused_imports)]
+use crate::tests_pinv::*;
+#[allow(unused_imports)]
+use crate::tests_prefilter_arr_len::*;
 #[allow(unused_imports)]
 use crate::tests_record::*;
 #[allow(unused_imports)]
@@ -34,22 +42,7 @@ rt::SipKey::from_bytes([0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x11, 0x22, 0x33, 0x
 pub(crate) fn make_key_bytes(prefix: &str, n: u64) -> Bytes {
 let mut b: Bytes = Bytes::with_capacity(prefix.len() + 20);
 rt::push_bytes(&mut b, prefix.as_bytes());
-if n == 0 {
-rt::push_byte(&mut b, 48);
-return b;
-}
-let mut rev: [u8; 20] = [0u8; 20];
-let mut len: u64 = 0;
-let mut v: u64 = n;
-while v > 0 {
-rev[len as usize] = 48 + (v % 10) as u8;
-v = v / 10;
-len += 1;
-}
-while len > 0 {
-len -= 1;
-rt::push_byte(&mut b, rev[len as usize]);
-}
+rt::bytes::bytes_::push_u64(&mut b, n);
 b
 }
 
@@ -282,17 +275,17 @@ None => { assert!(false); },
 assert!(arr.get(b"empty_s", sip) == Some(Val::str_val(STR_EMPTY)));
 assert!(arr.get(b"rec", sip) == Some(Val::uninit()));
 // Storing a non-empty dynamic string lazily allocates str_id_pages.
-match 'try_12: {
-let s1: Val = match alloc_str_val(&mut pool, b"hello world") { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
-let s2: Val = match alloc_str_val(&mut pool, b"second string") { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
-let sn: Val = match alloc_strnum_val(&mut pool, b" 3.25 ", 3.25) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+match 'try_10: {
+let s1: Val = match alloc_str_val(&mut pool, b"hello world") { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
+let s2: Val = match alloc_str_val(&mut pool, b"second string") { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
+let sn: Val = match alloc_strnum_val(&mut pool, b" 3.25 ", 3.25) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
 let c1: Val = Val::str_val(StrId::from_const(1));
 arr.set(&mut pool, b"k1", s1, sip);
 assert_eq!(arr.str_id_pages.len() as u64, 1);
 arr.set(&mut pool, b"k2", s2, sip);
 arr.set(&mut pool, b"kn", sn, sip);
 arr.set(&mut pool, b"kc", c1, sip);
-match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
 match arr.get(b"kn", sip) {
 Some(v) => { assert!(v.is_strnum() && v.as_f64() == 3.25 && v.str_id() == sn.str_id()); },
 None => { assert!(false); },
@@ -305,20 +298,20 @@ None => Val::uninit(),
 };
 let dup_k1: Val = copy_slot(&mut pool, got_k1);
 arr.set(&mut pool, b"k1", dup_k1, sip);
-match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
 assert!(pool.dyn_slice(got_k1.str_id()) == b"hello world");
 // Share one dynamic string across 25 keys + 1 local slot.
-let mut shared: Val = match alloc_str_val(&mut pool, b"shared payload") { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+let mut shared: Val = match alloc_str_val(&mut pool, b"shared payload") { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
 for i in 0..25u64 {
 let kb: Bytes = make_key_bytes("sh_", i);
 let copy_v: Val = copy_slot(&mut pool, shared);
 arr.set(&mut pool, &kb, copy_v, sip);
 }
 assert_eq!(pool.refs[shared.str_id().index() as usize], 26);
-match assert_balanced_one(&arr, &pool, &[shared]) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+match assert_balanced_one(&arr, &pool, &[shared]) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
 // Overwrite transitions: Str -> Int, Str -> Strnum, Strnum -> Float, Str -> STR_EMPTY, Str -> Uninit.
 arr.set(&mut pool, b"k1", Val::int(7), sip);
-let sn2: Val = match alloc_strnum_val(&mut pool, b"99", 99.0) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+let sn2: Val = match alloc_strnum_val(&mut pool, b"99", 99.0) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
 arr.set(&mut pool, b"k2", sn2, sip);
 arr.set(&mut pool, b"kn", Val::float(2.5), sip);
 arr.set(&mut pool, b"sh_0", Val::str_val(STR_EMPTY), sip);
@@ -326,13 +319,13 @@ arr.set(&mut pool, b"sh_1", Val::uninit(), sip);
 arr.delete_key(&mut pool, b"sh_2", sip);
 arr.delete_key(&mut pool, b"kc", sip);
 assert_eq!(pool.refs[shared.str_id().index() as usize], 23);
-match assert_balanced_one(&arr, &pool, &[shared]) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+match assert_balanced_one(&arr, &pool, &[shared]) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
 // Clear releases all remaining array refs and retains empty page 0 for split reuse.
 arr.clear(&mut pool);
 assert!(arr.len() == 0 && arr.str_id_pages.len() == 1 && arr.str_id_pages[0].is_empty());
 assert_eq!(pool.refs[shared.str_id().index() as usize], 1);
 drop_slot(&mut pool, &mut shared);
-match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_12 Err(e) }
+match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_10 Err(e) }
 Ok(())
 } { Ok(()) => {}, Err(RuntimeError { .. }) => { assert!(false); }, };
 Ok(())
@@ -351,8 +344,8 @@ assert!(v0.is_uninit());
 assert_eq!(arr.len(), 1);
 assert!(arr.contains(b"viv", sip));
 // Calling get_or_vivify on an existing string returns it without retaining or overwriting.
-match 'try_14: {
-let sv: Val = match alloc_str_val(&mut pool, b"keep") { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
+match 'try_12: {
+let sv: Val = match alloc_str_val(&mut pool, b"keep") { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
 arr.set(&mut pool, b"viv", sv, sip);
 let v1: Val = arr.get_or_vivify(b"viv", sip);
 assert!(v1 == sv);
@@ -382,15 +375,15 @@ Some(v) => { assert!(v.is_float()); },
 None => { assert!(false); },
 }
 // add_num on Strnum, dynamic Str, const Str, non-numeric Str, STR_EMPTY releases old StrId.
-let sn: Val = match alloc_strnum_val(&mut pool, b"42.5", 42.5) { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
+let sn: Val = match alloc_strnum_val(&mut pool, b"42.5", 42.5) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
 arr.set(&mut pool, b"sn", sn, sip);
 assert!(arr.add_num(&mut pool, b"sn", 7.5, b"", &[], sip) == 50.0);
 assert!(arr.get(b"sn", sip) == Some(Val::int(50)));
-let ds: Val = match alloc_str_val(&mut pool, b"  12.5xyz") { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
+let ds: Val = match alloc_str_val(&mut pool, b"  12.5xyz") { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
 arr.set(&mut pool, b"ds", ds, sip);
 assert!(arr.add_num(&mut pool, b"ds", 2.5, b"", &[], sip) == 15.0);
 assert!(arr.get(b"ds", sip) == Some(Val::int(15)));
-let ns: Val = match alloc_str_val(&mut pool, b"nope") { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
+let ns: Val = match alloc_str_val(&mut pool, b"nope") { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
 arr.set(&mut pool, b"ns", ns, sip);
 assert!(arr.add_num(&mut pool, b"ns", 5.0, b"", &[], sip) == 5.0);
 let consts: &[u8] = b"99abc";
@@ -399,9 +392,9 @@ arr.set(&mut pool, b"cs", Val::str_val(StrId::from_const(1)), sip);
 assert!(arr.add_num(&mut pool, b"cs", 1.0, consts, spans, sip) == 100.0);
 arr.set(&mut pool, b"es", Val::str_val(STR_EMPTY), sip);
 assert!(arr.add_num(&mut pool, b"es", 3.0, b"", &[], sip) == 3.0);
-match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
+match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
 arr.clear(&mut pool);
-match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_14 Err(e) }
+match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_12 Err(e) }
 Ok(())
 } { Ok(()) => {}, Err(RuntimeError { .. }) => { assert!(false); }, };
 Ok(())
@@ -415,12 +408,12 @@ let sip: SipKey = test_sip_a();
 let mut pool: StrPool = StrPool::new();
 let mut arr: AwkArray = AwkArray::new();
 let n: u64 = 12_000;
-match 'try_15: {
+match 'try_13: {
 for i in 0..n {
 let kb: Bytes = make_key_bytes("key_", i);
 let vb: Bytes = make_key_bytes("val_", i);
 let v: Val = if (i & 1) == 0 {
-match alloc_str_val(&mut pool, &vb) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }
+match alloc_str_val(&mut pool, &vb) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
 } else {
 Val::int(i as i64)
 };
@@ -449,10 +442,10 @@ arr.delete_key(&mut pool, &kb, sip);
 }
 }
 assert_eq!(arr.len(), n / 3);
-match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_15 Err(e) };
+match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
 arr.clear(&mut pool);
 assert_eq!(arr.len(), 0);
-match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }
+match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
 Ok(())
 } { Ok(()) => {}, Err(RuntimeError { .. }) => { assert!(false); }, };
 Ok(())
@@ -546,12 +539,12 @@ let mut ecur: u64 = 0;
 assert!(matches!(arr.iter_next_idx(&mut ecur, el, ee), None));
 arr.iter_end(&mut pool);
 assert!(arr.active_iters == 0 && arr.clear_epoch == ee);
-match 'try_25: {
+match 'try_23: {
 // Insert 10 keys including empty key.
-match set_str(&mut arr, &mut pool, b"", b"empty", sip) { Ok(v) => v, Err(e) => break 'try_25 Err(e) };
+match set_str(&mut arr, &mut pool, b"", b"empty", sip) { Ok(v) => v, Err(e) => break 'try_23 Err(e) };
 for i in 1..10u64 {
 let kb: Bytes = make_key_bytes("k", i);
-match set_str(&mut arr, &mut pool, &kb, &kb, sip) { Ok(v) => v, Err(e) => break 'try_25 Err(e) };
+match set_str(&mut arr, &mut pool, &kb, &kb, sip) { Ok(v) => v, Err(e) => break 'try_23 Err(e) };
 }
 assert_eq!(arr.len(), 10);
 // copy_key_into clears prior buffer contents and safely handles OOB/empty.
@@ -586,7 +579,7 @@ if &out == b"k2" {
 seen_k2_count += 1;
 arr.delete_key(&mut pool, b"k2", sip);
 // Reinsert during active loop: must land at idx >= limit and NOT be revisited.
-match set_str(&mut arr, &mut pool, b"k2", b"k2_new", sip) { Ok(v) => v, Err(e) => break 'try_25 Err(e) };
+match set_str(&mut arr, &mut pool, b"k2", b"k2_new", sip) { Ok(v) => v, Err(e) => break 'try_23 Err(e) };
 } else if (idx & 1) == 0 {
 let del_key: Bytes = rt::clone_vec(&out);
 arr.delete_key(&mut pool, &del_key, sip);
@@ -611,9 +604,9 @@ match arr.get(b"k2", sip) {
 Some(v) => { assert!(v.is_str() && pool.dyn_slice(v.str_id()) == b"k2_new"); },
 None => { assert!(false); },
 }
-match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_25 Err(e) };
+match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_23 Err(e) };
 arr.clear(&mut pool);
-match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_25 Err(e) }
+match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_23 Err(e) }
 Ok(())
 } { Ok(()) => {}, Err(RuntimeError { .. }) => { assert!(false); }, };
 Ok(())
@@ -626,8 +619,8 @@ rt::testing::check(|| {
 let sip: SipKey = test_sip_a();
 let mut pool: StrPool = StrPool::new();
 let mut arr: AwkArray = AwkArray::new();
-match 'try_28: {
-match set_str(&mut arr, &mut pool, b"only", b"one", sip) { Ok(v) => v, Err(e) => break 'try_28 Err(e) };
+match 'try_26: {
+match set_str(&mut arr, &mut pool, b"only", b"one", sip) { Ok(v) => v, Err(e) => break 'try_26 Err(e) };
 let (limit, epoch) = arr.iter_begin();
 assert!(limit == 1 && arr.active_iters == 1);
 // Delete the FINAL live element while iterating.
@@ -637,7 +630,7 @@ assert_eq!(arr.entry_count, 1);
 assert_eq!(arr.clear_epoch, epoch);
 assert_eq!(arr.active_iters, 1);
 // Insert a brand-new element: must get entry_idx == 1 >= limit and NOT be visited.
-match set_str(&mut arr, &mut pool, b"fresh", b"two", sip) { Ok(v) => v, Err(e) => break 'try_28 Err(e) };
+match set_str(&mut arr, &mut pool, b"fresh", b"two", sip) { Ok(v) => v, Err(e) => break 'try_26 Err(e) };
 assert_eq!(arr.entry_count, 2);
 let mut cur: u64 = 0;
 assert!(matches!(arr.iter_next_idx(&mut cur, limit, epoch), None));
@@ -645,7 +638,7 @@ arr.iter_end(&mut pool);
 assert_eq!(arr.active_iters, 0);
 assert_eq!(arr.len(), 1);
 assert!(arr.contains(b"fresh", sip));
-match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_28 Err(e) };
+match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_26 Err(e) };
 // Deleting all without reinsert triggers deferred clear on iter_end.
 let (limit2, epoch2) = arr.iter_begin();
 arr.delete_key(&mut pool, b"fresh", sip);
@@ -659,7 +652,7 @@ assert_eq!(arr.active_iters, 0);
 assert_eq!(arr.entry_count, 0);
 assert_eq!(arr.used_slots, 0);
 assert_eq!(arr.clear_epoch, epoch2 + 1);
-match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_28 Err(e) }
+match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_26 Err(e) }
 Ok(())
 } { Ok(()) => {}, Err(RuntimeError { .. }) => { assert!(false); }, };
 Ok(())
@@ -672,11 +665,11 @@ rt::testing::check(|| {
 let sip: SipKey = test_sip_a();
 let mut pool: StrPool = StrPool::new();
 let mut arr: AwkArray = AwkArray::new();
-match 'try_29: {
+match 'try_27: {
 // Seed 200 entries.
 for i in 0..200u64 {
 let kb: Bytes = make_key_bytes("n_", i);
-match set_str(&mut arr, &mut pool, &kb, &kb, sip) { Ok(v) => v, Err(e) => break 'try_29 Err(e) };
+match set_str(&mut arr, &mut pool, &kb, &kb, sip) { Ok(v) => v, Err(e) => break 'try_27 Err(e) };
 }
 // Outer and inner nested iterators.
 let (outer_lim, outer_ep) = arr.iter_begin();
@@ -728,7 +721,7 @@ match arr.get(b"n_0", sip) {
 Some(v) => { assert!(v.is_str() && pool.dyn_slice(v.str_id()) == b"n_0"); },
 None => { assert!(false); },
 }
-match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_29 Err(e) };
+match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_27 Err(e) };
 // Compaction when only numeric entries survive drops str_id_pages back to empty.
 arr.set(&mut pool, b"n_0", Val::int(42), sip);
 for i in 0..100u64 {
@@ -744,9 +737,9 @@ arr.iter_end(&mut pool);
 assert!(arr.len() == 1 && arr.entry_count == 1);
 assert_eq!(arr.str_id_pages.len() as u64, 0);
 assert!(arr.get(b"n_0", sip) == Some(Val::int(42)));
-match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_29 Err(e) };
+match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_27 Err(e) };
 arr.clear(&mut pool);
-match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_29 Err(e) }
+match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_27 Err(e) }
 Ok(())
 } { Ok(()) => {}, Err(RuntimeError { .. }) => { assert!(false); }, };
 Ok(())
@@ -759,10 +752,10 @@ rt::testing::check(|| {
 let sip: SipKey = test_sip_a();
 let mut pool: StrPool = StrPool::new();
 let mut arr: AwkArray = AwkArray::new();
-match 'try_36: {
+match 'try_34: {
 for i in 0..5u64 {
 let kb: Bytes = make_key_bytes("m", i);
-match set_str(&mut arr, &mut pool, &kb, b"v", sip) { Ok(v) => v, Err(e) => break 'try_36 Err(e) };
+match set_str(&mut arr, &mut pool, &kb, b"v", sip) { Ok(v) => v, Err(e) => break 'try_34 Err(e) };
 }
 let (lim1, ep1) = arr.iter_begin();
 let (lim2, ep2) = arr.iter_begin();
@@ -775,7 +768,7 @@ assert_eq!(arr.active_iters, 2);
 assert_eq!(arr.clear_epoch, ep1 + 1);
 assert_eq!(arr.len(), 0);
 // Inserting a brand-new key at entry_idx 0 must NOT be seen by either invalidated iterator.
-match set_str(&mut arr, &mut pool, b"after_clear", b"new", sip) { Ok(v) => v, Err(e) => break 'try_36 Err(e) };
+match set_str(&mut arr, &mut pool, b"after_clear", b"new", sip) { Ok(v) => v, Err(e) => break 'try_34 Err(e) };
 assert_eq!(arr.entry_count, 1);
 assert!(matches!(arr.iter_next_idx(&mut cur1, lim1, ep1), None));
 assert!(matches!(arr.iter_next_idx(&mut cur2, lim2, ep2), None));
@@ -783,9 +776,9 @@ arr.iter_end(&mut pool);
 arr.iter_end(&mut pool);
 assert_eq!(arr.active_iters, 0);
 assert!(arr.len() == 1 && arr.contains(b"after_clear", sip));
-match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_36 Err(e) };
+match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_34 Err(e) };
 arr.clear(&mut pool);
-match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_36 Err(e) }
+match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_34 Err(e) }
 Ok(())
 } { Ok(()) => {}, Err(RuntimeError { .. }) => { assert!(false); }, };
 Ok(())
@@ -798,20 +791,20 @@ rt::testing::check(|| {
 let sip: SipKey = test_sip_b();
 let mut pool: StrPool = StrPool::new();
 let mut arr: AwkArray = AwkArray::new();
-match 'try_38: {
-match set_str(&mut arr, &mut pool, b"anchor", b"stay", sip) { Ok(v) => v, Err(e) => break 'try_38 Err(e) };
+match 'try_36: {
+match set_str(&mut arr, &mut pool, b"anchor", b"stay", sip) { Ok(v) => v, Err(e) => break 'try_36 Err(e) };
 for round in 0..500u64 {
 let kb: Bytes = make_key_bytes("churn_", round);
-match set_str(&mut arr, &mut pool, &kb, b"tmp", sip) { Ok(v) => v, Err(e) => break 'try_38 Err(e) };
+match set_str(&mut arr, &mut pool, &kb, b"tmp", sip) { Ok(v) => v, Err(e) => break 'try_36 Err(e) };
 arr.delete_key(&mut pool, &kb, sip);
 }
 assert_eq!(arr.len(), 1);
 // Compaction kept entry_count tightly bounded (never grew to 501).
 assert!(arr.entry_count < 128);
 assert!(arr.contains(b"anchor", sip));
-match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_38 Err(e) };
+match assert_balanced_one(&arr, &pool, &[]) { Ok(v) => v, Err(e) => break 'try_36 Err(e) };
 arr.clear(&mut pool);
-match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_38 Err(e) }
+match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_36 Err(e) }
 Ok(())
 } { Ok(()) => {}, Err(RuntimeError { .. }) => { assert!(false); }, };
 Ok(())
@@ -839,14 +832,14 @@ diffs += 1;
 }
 assert!(diffs > 0);
 // ArrayPool alloc, populate, release, LIFO reuse, active_iters reset, OOB release.
-match 'try_42: {
+match 'try_40: {
 let mut ap: ArrayPool = ArrayPool::new();
 let id0: u32 = ap.alloc();
 let id1: u32 = ap.alloc();
 assert!(id0 == 0 && id1 == 1);
-let pv0: Val = match alloc_str_val(&mut pool, b"pooled0") { Ok(v) => v, Err(e) => break 'try_42 Err(e) };
+let pv0: Val = match alloc_str_val(&mut pool, b"pooled0") { Ok(v) => v, Err(e) => break 'try_40 Err(e) };
 ap.arrays[id0 as u64 as usize].set(&mut pool, b"x", pv0, sip_a);
-let pv1: Val = match alloc_str_val(&mut pool, b"pooled1") { Ok(v) => v, Err(e) => break 'try_42 Err(e) };
+let pv1: Val = match alloc_str_val(&mut pool, b"pooled1") { Ok(v) => v, Err(e) => break 'try_40 Err(e) };
 ap.arrays[id1 as u64 as usize].set(&mut pool, b"y", pv1, sip_a);
 let (_, _) = ap.arrays[id0 as u64 as usize].iter_begin();
 assert_eq!(ap.arrays[id0 as u64 as usize].active_iters, 1);
@@ -862,7 +855,7 @@ assert!(ap.arrays[reused as u64 as usize].clear_epoch >= 1);
 ap.release(999, &mut pool);
 assert_eq!(ap.free_ids.len() as u64, 0);
 // Reused array works cleanly with a different SipKey after clear.
-let pv2: Val = match alloc_str_val(&mut pool, b"other_sip") { Ok(v) => v, Err(e) => break 'try_42 Err(e) };
+let pv2: Val = match alloc_str_val(&mut pool, b"other_sip") { Ok(v) => v, Err(e) => break 'try_40 Err(e) };
 ap.arrays[reused as u64 as usize].set(&mut pool, b"z", pv2, sip_b);
 assert!(ap.arrays[reused as u64 as usize].contains(b"z", sip_b));
 // Extra unmatched iter_end at active_iters == 0 is a safe no-op.
@@ -871,7 +864,7 @@ assert_eq!(ap.arrays[reused as u64 as usize].active_iters, 0);
 ap.release(reused, &mut pool);
 ap.release(id1, &mut pool);
 assert_eq!(ap.free_ids.len() as u64, 2);
-match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_42 Err(e) }
+match assert_balanced_empty_pool(&pool) { Ok(v) => v, Err(e) => break 'try_40 Err(e) }
 Ok(())
 } { Ok(()) => {}, Err(RuntimeError { .. }) => { assert!(false); }, };
 Ok(())

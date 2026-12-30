@@ -125,6 +125,7 @@ pub fn value_field(
             Target::Rowid,
             &mut empty,
             SqlState {
+                rng: 0,
                 changes: 0,
                 total_changes: 0,
                 last_insert_rowid: 0,

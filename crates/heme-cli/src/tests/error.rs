@@ -1217,3 +1217,567 @@ fn unknown_flags_suggest_the_exact_long_option_on_wrong_dash_count() {
         Ok(())
     });
 }
+
+#[test]
+fn typo_suggestions_omit_hidden_flags_options_and_subcommands() {
+    rt::testing::check(|| {
+        let mut s = root(Str::lit("app"), Str::lit("Demo CLI"));
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("verbose"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("verbose"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("trace"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("trace"),
+                    aliases: vec![Str::lit("tracing")],
+                    negatable: true,
+                    short: Str::new(),
+                    default: None,
+                },
+                opts: ArgOptions {
+                    negate: vec![Str::lit("--quiet-trace")],
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                hidden: true,
+                help: Str::new(),
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("secret_mode"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Option {
+                    long: Str::lit("secret-mode"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let build = sub(&mut s, ROOT_CMD, Str::lit("build"), Str::lit("Build app"));
+        let def_hid = default_sub(&mut s, build, Str::lit("Hidden default"));
+        hide(&mut s, def_hid);
+        let _ = arg(
+            &mut s,
+            def_hid,
+            Str::lit("item"),
+            Kind::Maybe,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::lit("ITEM"),
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            def_hid,
+            Str::lit("def_secret"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("def-secret"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let under = sub(
+            &mut s,
+            def_hid,
+            Str::lit("under"),
+            Str::lit("Visible child under hidden default"),
+        );
+        let _ = arg(
+            &mut s,
+            under,
+            Str::lit("under_flag"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("under-flag"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let wrap = sub(&mut s, ROOT_CMD, Str::lit("wrap"), Str::lit("Wrap app"));
+        let wrap_def = default_sub(&mut s, wrap, Str::lit("Hidden default without positionals"));
+        hide(&mut s, wrap_def);
+        let _ = sub(
+            &mut s,
+            wrap_def,
+            Str::lit("inner"),
+            Str::lit("Visible child under hidden default"),
+        );
+        let diags = sub_aliased(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("diags"),
+            vec![Str::lit("diagnose")],
+            Str::lit("Internal diagnostics"),
+        );
+        hide(&mut s, diags);
+        assert!(flag_suggestion(&s, &vec![Str::lit("--verbos")]) == Some(Str::lit("--verbose")));
+        let bad_flags = [
+            "--trce",
+            "---trace",
+            "--tracng",
+            "--no-trce",
+            "--quiet-trce",
+            "--secret-mod",
+        ];
+        for &bad in bad_flags.iter() {
+            assert!(matches!(flag_suggestion(&s, &vec![rt::owned(&bad)]), None));
+        }
+        assert!(matches!(
+            flag_suggestion(&s, &vec![Str::lit("build"), Str::lit("--def-secrt")]),
+            None
+        ));
+        assert!(matches!(
+            flag_suggestion(
+                &s,
+                &vec![Str::lit("build"), Str::lit("val"), Str::lit("--def-secrt")]
+            ),
+            None
+        ));
+        assert!(
+            flag_suggestion(
+                &s,
+                &vec![Str::lit("build"), Str::lit("val"), Str::lit("--verbos")]
+            ) == Some(Str::lit("--verbose"))
+        );
+        assert!(
+            flag_suggestion(
+                &s,
+                &vec![
+                    Str::lit("build"),
+                    Str::lit("val"),
+                    Str::lit("under"),
+                    Str::lit("--under-flg")
+                ]
+            ) == Some(Str::lit("--under-flag"))
+        );
+        assert!(matches!(
+            flag_suggestion(
+                &s,
+                &vec![
+                    Str::lit("build"),
+                    Str::lit("val"),
+                    Str::lit("under"),
+                    Str::lit("--def-secrt")
+                ]
+            ),
+            None
+        ));
+        assert!(matches!(
+            sub_suggestion(&s, &vec![Str::lit("wrap"), Str::lit("innr")]),
+            None
+        ));
+        assert!(sub_suggestion(&s, &vec![Str::lit("buil")]) == Some(Str::lit("build")));
+        assert!(matches!(sub_suggestion(&s, &vec![Str::lit("diag")]), None));
+        assert!(matches!(
+            sub_suggestion(&s, &vec![Str::lit("diagnos")]),
+            None
+        ));
+        let _ = matches(
+            s.clone(),
+            &vec![
+                Str::lit("--trace"),
+                Str::lit("--secret-mode"),
+                Str::lit("ok"),
+                Str::lit("diags"),
+            ],
+        )?;
+        let _ = matches(
+            s,
+            &vec![
+                Str::lit("build"),
+                Str::lit("val"),
+                Str::lit("under"),
+                Str::lit("--under-flag"),
+            ],
+        )?;
+        Ok(())
+    });
+}
+
+#[test]
+fn typo_suggestions_include_active_built_in_flags_and_respect_version_and_shadowing() {
+    rt::testing::check(|| {
+        let mut base = root(Str::lit("app"), Str::new());
+        let _ = arg(
+            &mut base,
+            ROOT_CMD,
+            Str::lit("verbose"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("verbose"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut base,
+            ROOT_CMD,
+            Str::lit("held"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("held"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = sub(&mut base, ROOT_CMD, Str::lit("run"), Str::new());
+        // Unversioned spec offers --help and --help-all, never --version.
+        assert!(flag_suggestion(&base, &vec![Str::lit("--hlep")]) == Some(Str::lit("--help")));
+        assert!(flag_suggestion(&base, &vec![Str::lit("---help")]) == Some(Str::lit("--help")));
+        assert!(
+            flag_suggestion(&base, &vec![Str::lit("--help-al")]) == Some(Str::lit("--help-all"))
+        );
+        assert!(
+            flag_suggestion(&base, &vec![Str::lit("--verison")]) == Some(Str::lit("--verbose"))
+        );
+        // Declared flags win distance ties against built-ins.
+        assert!(flag_suggestion(&base, &vec![Str::lit("--helx")]) == Some(Str::lit("--held")));
+        // Versioned spec prefers --version (distance 1) over --verbose (distance 3), including subcmds.
+        let ver = with_version(base, "1.0.0");
+        assert!(flag_suggestion(&ver, &vec![Str::lit("--verison")]) == Some(Str::lit("--version")));
+        assert!(
+            flag_suggestion(&ver, &vec![Str::lit("---version")]) == Some(Str::lit("--version"))
+        );
+        assert!(
+            flag_suggestion(&ver, &vec![Str::lit("run"), Str::lit("--verison")])
+                == Some(Str::lit("--version"))
+        );
+        // Hidden or exact-alias overrides suppress the built-in suggestion.
+        let mut shadowed = with_version(root(Str::lit("app"), Str::new()), "1.0.0");
+        let _ = arg(
+            &mut shadowed,
+            ROOT_CMD,
+            Str::lit("version"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("version"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut shadowed,
+            ROOT_CMD,
+            Str::lit("guide"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    aliases: vec![Str::lit("--help")],
+                    short: Str::new(),
+                    long: Str::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut shadowed,
+            ROOT_CMD,
+            Str::lit("all_help"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("help-all"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                hidden: true,
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        assert!(matches!(
+            flag_suggestion(&shadowed, &vec![Str::lit("--verison")]),
+            None
+        ));
+        assert!(matches!(
+            flag_suggestion(&shadowed, &vec![Str::lit("--hlep")]),
+            None
+        ));
+        assert!(matches!(
+            flag_suggestion(&shadowed, &vec![Str::lit("--help-al")]),
+            None
+        ));
+        Ok(())
+    });
+}

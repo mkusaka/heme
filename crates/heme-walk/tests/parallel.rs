@@ -1,13 +1,12 @@
 //! The parallel loop finds what the serial walk finds, through the public interface alone.
 
 use heme_rt::sync::Mutex;
-use heme_rt::{DirFd, FileKind, Str};
+use heme_rt::{DirFd, FileKind, OsPath, Str};
 use heme_walk::{
-    DigBank, DirIgnore, DirJob, EntryKind, EntryScratch, GitIgnorePolicy, IgnoreOptions,
-    RawListConfig, RawOptions, RawWalk, StealShared, StealWorker, ToolIgnore,
-    build_root_ignore_with_tool_options, compute_fd_plan, detach_job_pin,
-    extend_dir_ignore_with_tool_options, hidden_allowed, list_dir_raw, open_dir_under_opt,
-    publish_and_release_dig, resolve_dig,
+    DigBank, DirIgnore, DirJob, EntryKind, EntryScratch, GitIgnorePolicy, IgnoreOptions, Options,
+    RawListConfig, StealShared, StealWorker, ToolIgnore, Walk, build_root_ignore_with_tool_options,
+    compute_fd_plan, detach_job_pin, extend_dir_ignore_with_tool_options, hidden_allowed,
+    list_dir_raw, open_dir_under_opt, publish_and_release_dig, resolve_dig,
 };
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -149,10 +148,12 @@ fn the_parallel_loop_finds_what_the_serial_walk_finds() {
     let dir = tempfile::tempdir().unwrap();
     build(dir.path(), 0);
     let root = dir.path().to_str().unwrap();
-    let mut walk = RawWalk::new(&RawOptions::new(&vec![
-        dir.path().as_os_str().as_bytes().to_vec(),
-    ]));
-    let mut want: Vec<Vec<u8>> = std::iter::from_fn(|| walk.next()).map(|e| e.rel).collect();
+    let mut walk = Walk::new(Options::new(vec![OsPath::from_bytes(
+        dir.path().as_os_str().as_bytes(),
+    )]));
+    let mut want: Vec<Vec<u8>> = std::iter::from_fn(|| walk.next_raw())
+        .map(|e| e.rel.into_bytes())
+        .collect();
     want.sort();
     assert!(want.len() > 50);
     for workers in [1, 2, 8] {

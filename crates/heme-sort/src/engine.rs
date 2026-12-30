@@ -1,8 +1,8 @@
 //! `apps/bsort/engine.blood`.
 use crate::*;
 
-/// Hard ceiling on worker threads.
-pub(crate) const ENG_MAX_WORKERS: u64 = 32;
+/// Hard ceiling on worker lanes (matches `std.tasks.par_for_chunks_mut`'s 64-worker cap).
+pub(crate) const ENG_MAX_WORKERS: u64 = 64;
 
 /// Streaming checker read size (1 MiB, L2-resident to cut read syscalls on stdin/streaming).
 pub(crate) const ENG_READ_CHUNK: u64 = 1_048_576;
@@ -11,25 +11,19 @@ pub(crate) const ENG_READ_CHUNK: u64 = 1_048_576;
 /// the streaming path).
 pub(crate) const ENG_CHECK_MMAP_MIN: u64 = 65_536;
 
-/// Returns the number of workers this run may use: `--parallel 1` forces one, `0` asks
-/// the pool width (at most GNU's automatic eight), and an explicit
-/// request is capped at 32 lanes.
+/// Returns the number of workers this run may use: `--parallel 1` forces one, `0` uses
+/// the live task pool width, and an explicit request is clamped to the pool width and
+/// `ENG_MAX_WORKERS`.
 pub(crate) fn eng_effective_workers(opts: &Options) -> u64 {
 if opts.parallel == 1 {
 return 1;
 }
-let raw: u64 = if opts.parallel > 0 {
-opts.parallel
+let cap = rdx_min(rt::tasks::width().max(1), ENG_MAX_WORKERS);
+if opts.parallel > 0 {
+rdx_min(opts.parallel, cap)
 } else {
-rdx_min(rt::tasks::width(), 8)
-};
-if raw < 1 {
-return 1;
+cap
 }
-if raw > ENG_MAX_WORKERS {
-return ENG_MAX_WORKERS;
-}
-raw
 }
 
 /// Returns the worker count for sorting a `data_len`-byte buffer, skipping
@@ -38,7 +32,7 @@ pub(crate) fn eng_sort_workers(opts: &Options, data_len: u64) -> u64 {
 if data_len < RDX_PAR_LANE_BYTES * 2 {
 return 1;
 }
-eng_effective_workers(opts)
+rdx_min(eng_effective_workers(opts), data_len / RDX_PAR_LANE_BYTES)
 }
 
 /// Gather from random input locations in parallel. Each tile has a hard
@@ -672,7 +666,7 @@ EMIT_TILE
 rdx_min(IO_OUT_CAP, data.len() as u64 + 1)
 };
 let count: u64 = if parallel {
-rdx_min(stripes.len() as u64, data.len() as u64 / EMIT_TILE)
+rdx_min(rdx_min(stripes.len() as u64, ENG_MAX_WORKERS), data.len() as u64 / EMIT_TILE)
 } else if total_rows >= 256 {
 1
 } else {

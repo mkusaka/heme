@@ -78,7 +78,7 @@ pos = end;
 false
 }
 
-pub(crate) fn base_sub_in(flavor: PathFlavor, base: &[u8], rel: &[u8], case_mode: CaseMode) -> u64 {
+pub(crate) fn base_sub(base: &[u8], rel: &[u8], case_mode: CaseMode, flavor: PathFlavor) -> u64 {
 if base.is_empty() {
 return 0;
 }
@@ -87,10 +87,6 @@ if rel.len() > base.len() && rt::path::is_sep_in(flavor, rel[base.len()]) && pat
 } else {
 (rel.len() as u64).wrapping_add(1)
 }
-}
-
-pub(crate) fn base_sub(base: &[u8], rel: &[u8], case_mode: CaseMode) -> u64 {
-base_sub_in(rt::path::host_flavor(), base, rel, case_mode)
 }
 
 /// Computes `base_sub(base, "$parent_rel/$name")` under `flavor` without allocating the joined
@@ -142,11 +138,11 @@ match_ancestor_anchored_into(pat, &ig.bases[rr.base as usize], rel, ig.case_mode
 leaf_seg_fast(pat, 0, pat.len() as u64, rel, leaf, rel.len() as u64, ig.case_mode)
 }
 } else {
-let sub: u64 = base_sub(&ig.bases[rr.base as usize], rel, ig.case_mode);
+let sub: u64 = base_sub(&ig.bases[rr.base as usize], rel, ig.case_mode, rt::path::host_flavor());
 if sub > rel.len() as u64 {
 false
 } else if rr.anchored {
-glob_at_plain(pat, 0, rel, sub, ig.case_mode)
+glob_at_plain(pat, 0, rel, sub, ig.case_mode, GlobstarMode::Double)
 } else {
 leaf_seg_fast(pat, 0, pat.len() as u64, rel, leaf, rel.len() as u64, ig.case_mode)
 }
@@ -184,8 +180,8 @@ sub != NO_SUB && leaf_seg_fast(pat, 0, pat.len() as u64, name, 0, name.len() as 
 if rr.is_anc {
 match_ancestor_anchored_into(pat, &ig.bases[rr.base as usize], name, ig.case_mode, &mut scratch.anc_buf)
 } else {
-let sub: u64 = base_sub_in(flavor, &ig.bases[rr.base as usize], name, ig.case_mode);
-sub <= name.len() as u64 && glob_at_plain(pat, 0, name, sub, ig.case_mode)
+let sub: u64 = base_sub(&ig.bases[rr.base as usize], name, ig.case_mode, flavor);
+sub <= name.len() as u64 && glob_at_plain(pat, 0, name, sub, ig.case_mode, GlobstarMode::Double)
 }
 } else {
 if !scratch.ready {
@@ -196,8 +192,8 @@ let full = &scratch.buf[..];
 if rr.is_anc {
 match_ancestor_anchored_into(pat, &ig.bases[rr.base as usize], full, ig.case_mode, &mut scratch.anc_buf)
 } else {
-let sub: u64 = base_sub_in(flavor, &ig.bases[rr.base as usize], full, ig.case_mode);
-sub <= full.len() as u64 && glob_at_plain(pat, 0, full, sub, ig.case_mode)
+let sub: u64 = base_sub(&ig.bases[rr.base as usize], full, ig.case_mode, flavor);
+sub <= full.len() as u64 && glob_at_plain(pat, 0, full, sub, ig.case_mode, GlobstarMode::Double)
 }
 };
 if hit {
@@ -334,7 +330,7 @@ pat.as_bytes()[prefix.len()] == b'/' && rel[rem as usize] == 47 && bytes_eq_exac
 }
 
 /// Evaluates rule `idx` against full relative byte path `rel` with precomputed `leaf` under `flavor`.
-pub(crate) fn eval_rule_in(flavor: PathFlavor, ig: &Ignore, idx: u64, m: RuleMeta, rel: &[u8], leaf: u64, kind: EntryKind, best: &mut u64, state: &mut bool, anc_buf: &mut Bytes) {
+pub(crate) fn eval_rule(ig: &Ignore, idx: u64, m: RuleMeta, rel: &[u8], leaf: u64, kind: EntryKind, best: &mut u64, state: &mut bool, anc_buf: &mut Bytes, flavor: PathFlavor) {
 if m.score <= *best {
 return;
 }
@@ -362,7 +358,7 @@ return;
 let sub: u64 = if (m.flags & FLAG_EMPTY_BASE) != 0 {
 0
 } else {
-base_sub_in(flavor, &ig.bases[m.base as usize], rel, ig.case_mode)
+base_sub(&ig.bases[m.base as usize], rel, ig.case_mode, flavor)
 };
 if sub > rel.len() as u64 || (eff_anc && leaf != sub) {
 return;
@@ -392,7 +388,7 @@ match_ancestor_anchored_into(ig.rules[idx as usize].pattern.as_bytes(), base, re
 let sub: u64 = if (m.flags & FLAG_EMPTY_BASE) != 0 {
 0
 } else {
-base_sub_in(flavor, &ig.bases[m.base as usize], rel, ig.case_mode)
+base_sub(&ig.bases[m.base as usize], rel, ig.case_mode, flavor)
 };
 if sub > rel.len() as u64 {
 false
@@ -432,7 +428,7 @@ glob_at_plain(ig.rules[idx as usize].pattern.as_bytes(), 0, rel, if eff_anc {
 sub
 } else {
 leaf
-}, ig.case_mode)
+}, ig.case_mode, GlobstarMode::Double)
 }
 };
 if hit {
@@ -441,17 +437,13 @@ if hit {
 }
 }
 
-pub(crate) fn eval_rule(ig: &Ignore, idx: u64, m: RuleMeta, rel: &[u8], leaf: u64, kind: EntryKind, best: &mut u64, state: &mut bool, anc_buf: &mut Bytes) {
-eval_rule_in(rt::path::host_flavor(), ig, idx, m, rel, leaf, kind, best, state, anc_buf);
-}
-
 impl Ignore {
 pub(crate) fn scan_chain(&self, start: u64, rel: &[u8], leaf: u64, kind: EntryKind, best: &mut u64, state: &mut bool, anc_buf: &mut Bytes) {
 let mut head: u64 = start;
 while head > 0 {
 let i: u64 = head.wrapping_sub(1);
 head = self.prev_rule[i as usize];
-eval_rule(self, i, self.meta[i as usize], rel, leaf, kind, best, state, anc_buf);
+eval_rule(self, i, self.meta[i as usize], rel, leaf, kind, best, state, anc_buf, rt::path::host_flavor());
 }
 }
 }
@@ -499,7 +491,7 @@ return;
 return;
 }
 if parent_rel.is_empty() {
-eval_rule_in(flavor, ig, idx, m, name, 0, kind, best, state, &mut scratch.anc_buf);
+eval_rule(ig, idx, m, name, 0, kind, best, state, &mut scratch.anc_buf, flavor);
 return;
 }
 if is_anc {
@@ -560,7 +552,7 @@ if !scratch.ready {
 fill_joined_rel_in(flavor, &mut scratch.buf, parent_rel, name);
 scratch.ready = true;
 }
-eval_rule_in(flavor, ig, idx, m, &scratch.buf, leaf, kind, best, state, &mut scratch.anc_buf);
+eval_rule(ig, idx, m, &scratch.buf, leaf, kind, best, state, &mut scratch.anc_buf, flavor);
 }
 
 impl Ignore {
@@ -659,7 +651,7 @@ return;
 if q.is_entry {
 eval_rule_entry_in(q.flavor, ig, i, m, q.git_floor, pbuf, nbuf, q.kind, best, state, scratch);
 } else {
-eval_rule_in(q.flavor, ig, i, m, nbuf, q.nlo, q.kind, best, state, &mut scratch.anc_buf);
+eval_rule(ig, i, m, nbuf, q.nlo, q.kind, best, state, &mut scratch.anc_buf, q.flavor);
 }
 }
 
@@ -868,13 +860,9 @@ self.verdict_bytes(rel.as_bytes(), kind)
 /// `Some((tier_rank, ignored))` so callers composing a shared root `Ignore` with a nested
 /// directory `Ignore` resolve cross-tier precedence without copying rules. When `skip_git`
 /// is true, `Tier.Exclude` and `Tier.Gitignore` rules are masked via `git_floor = u64.MAX`.
-pub(crate) fn ignore_verdict_ranked_entry_in(flavor: PathFlavor, ig: &Ignore, parent_rel: &[u8], name: &[u8], kind: EntryKind, skip_git: bool, scratch: &mut EntryScratch) -> Option<(u8, bool)> {
-ignore_verdict_ranked_entry_plain(flavor, ig, parent_rel, name, kind, skip_git, scratch)
-}
-
-/// The ranked verdict body: matchers fold case themselves, so `parent_rel`/`name` are never
-/// rewritten and `scratch` only ever holds the caller's exact-case joined path.
-pub(crate) fn ignore_verdict_ranked_entry_plain(flavor: PathFlavor, ig: &Ignore, parent_rel: &[u8], name: &[u8], kind: EntryKind, skip_git: bool, scratch: &mut EntryScratch) -> Option<(u8, bool)> {
+/// Matchers fold case themselves, so `parent_rel`/`name` are never rewritten and `scratch` only
+/// ever holds the caller's exact-case joined path.
+pub(crate) fn ignore_verdict_ranked_entry(ig: &Ignore, parent_rel: &[u8], name: &[u8], kind: EntryKind, skip_git: bool, scratch: &mut EntryScratch, flavor: PathFlavor) -> Option<(u8, bool)> {
 if !ig.has_any_rules() {
 return None;
 }
@@ -965,24 +953,13 @@ None
 }
 }
 
+/// Zero-alloc variant of `Ignore.verdict_bytes` for `Walk.next` and `Walk.next_raw`.
 #[inline]
-pub(crate) fn ignore_verdict_ranked_entry(ig: &Ignore, parent_rel: &[u8], name: &[u8], kind: EntryKind, skip_git: bool, scratch: &mut EntryScratch) -> Option<(u8, bool)> {
-ignore_verdict_ranked_entry_in(rt::path::host_flavor(), ig, parent_rel, name, kind, skip_git, scratch)
-}
-
-/// Zero-alloc variant of `Ignore.verdict_bytes` under explicit `flavor`.
-#[inline]
-pub(crate) fn ignore_verdict_entry_in(flavor: PathFlavor, ig: &Ignore, parent_rel: &[u8], name: &[u8], kind: EntryKind, scratch: &mut EntryScratch) -> Option<bool> {
-match ignore_verdict_ranked_entry_in(flavor, ig, parent_rel, name, kind, false, scratch) {
+pub(crate) fn ignore_verdict_entry(ig: &Ignore, parent_rel: &[u8], name: &[u8], kind: EntryKind, scratch: &mut EntryScratch, flavor: PathFlavor) -> Option<bool> {
+match ignore_verdict_ranked_entry(ig, parent_rel, name, kind, false, scratch, flavor) {
 Some(value) => Some(value.1),
 None => None,
 }
-}
-
-/// Zero-alloc variant of `Ignore.verdict_bytes` for `Walk.next` and `RawWalk.next`.
-#[inline]
-pub(crate) fn ignore_verdict_entry(ig: &Ignore, parent_rel: &[u8], name: &[u8], kind: EntryKind, scratch: &mut EntryScratch) -> Option<bool> {
-ignore_verdict_entry_in(rt::path::host_flavor(), ig, parent_rel, name, kind, scratch)
 }
 
 impl Ignore {

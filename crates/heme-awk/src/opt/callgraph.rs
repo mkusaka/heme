@@ -1,7 +1,7 @@
 //! `apps/bawk2/opt/callgraph.blood`.
 use crate::*;
 
-// ─── Pass 2: Transitive Call-Graph SymKind + EffectMask + Provenance ─────────
+// ─── Pass 2: Transitive Call-Graph SymKind + Provenance ──────────────────────
 pub(crate) fn merge_kind(cur: SymKind, incoming: SymKind, line: u32) -> Result<SymKind, CompileError> {
 if matches!(incoming, SymKind::Unknown) {
 return Ok(cur);
@@ -70,6 +70,14 @@ None => {
 *eff = *eff | EFF_WRITES_FIELD | EFF_REBUILDS_REC0 | EFF_MAY_CLOBBER_REC | EFF_CLOBBERS_COUNTERS | EFF_WRITES_RSTART | EFF_MAY_TRAP;
 },
 }
+}
+
+/// Returns whether writing the special variable with bytecode `tag` may clobber the current record.
+pub(crate) fn spec_write_clobbers_rec(tag: u32) -> bool {
+let mut eff: u32 = EFF_NONE;
+let mut wspec: u16 = 0;
+add_spec_write_effects(tag, &mut eff, &mut wspec);
+(eff & EFF_CLOBBER_REC_MASK) != 0
 }
 
 pub(crate) fn add_fld_write_effects(is_const: bool, slot: u32, eff: &mut u32, max_f: &mut u32, reads_rec: &mut bool) {
@@ -148,7 +156,6 @@ eff = eff | EFF_WRITES_GLOBAL;
 } else if sm.tgt_kind == TGT_ARR_ELEM {
 eff = eff | EFF_VIVIFIES_ARR | EFF_WRITES_GLOBAL;
 } else if sm.tgt_kind == TGT_SPECIAL {
-eff = eff | EFF_MAY_CLOBBER_REC;
 add_spec_read_effects(sm.tgt_slot, &mut eff, &mut reads_nf_nr, &mut reads_rec);
 add_spec_write_effects(sm.tgt_slot, &mut eff, &mut wspec);
 }
@@ -254,11 +261,6 @@ ctx.funcs[fi as usize].reads_rec = reads_rec;
 
 pub(crate) fn pass2_callgraph_and_kinds(ctx: &mut OptCtx) -> Result<(), CompileError> {
 let nf: u64 = ctx.funcs.len() as u64;
-for fi in 0..nf {
-if ctx.funcs[fi as usize].active {
-compute_direct_effects(ctx, fi);
-}
-}
 // Build call-graph reachability for user functions (detect recursion).
 let nu: u64 = if nf > FN_USER_BASE as u64 {
 nf - FN_USER_BASE as u64
@@ -300,12 +302,11 @@ ctx.fn_is_rec[u as usize] = true;
 }
 }
 }
-// Fixpoint: SymKind propagation + transitive EffectMask / max_field / writes_specials.
-let mut changed: bool = true;
+// Fixpoint: SymKind propagation. Direct and transitive effects (with fail-closed widening)
+// are computed once in Pass 5 after inlining and DCE.
 let mut kind_changed: bool = true;
 let mut iter: u64 = 0;
-while changed && iter < 64 {
-changed = false;
+while kind_changed && iter < 64 {
 kind_changed = false;
 iter += 1;
 for fi in 0..nf {
@@ -319,31 +320,6 @@ continue;
 }
 let callee_u: u64 = ins.a as u64;
 let cfi: u64 = FN_USER_BASE as u64 + callee_u;
-// Propagate effects.
-let old_eff: u32 = ctx.funcs[fi as usize].effects.bits;
-let new_eff: u32 = old_eff | ctx.funcs[cfi as usize].effects.bits;
-if new_eff != old_eff {
-ctx.funcs[fi as usize].effects = EffectMask { bits: new_eff };
-changed = true;
-}
-let cmf: u32 = ctx.funcs[cfi as usize].max_field;
-if cmf > ctx.funcs[fi as usize].max_field {
-ctx.funcs[fi as usize].max_field = cmf;
-changed = true;
-}
-let cws: u16 = ctx.funcs[cfi as usize].writes_specials;
-if (ctx.funcs[fi as usize].writes_specials | cws) != ctx.funcs[fi as usize].writes_specials {
-ctx.funcs[fi as usize].writes_specials = ctx.funcs[fi as usize].writes_specials | cws;
-changed = true;
-}
-if ctx.funcs[cfi as usize].reads_nr_fnr && !ctx.funcs[fi as usize].reads_nr_fnr {
-ctx.funcs[fi as usize].reads_nr_fnr = true;
-changed = true;
-}
-if ctx.funcs[cfi as usize].reads_rec && !ctx.funcs[fi as usize].reads_rec {
-ctx.funcs[fi as usize].reads_rec = true;
-changed = true;
-}
 // Propagate SymKind between actual args and formal params.
 let mid: u64 = ins.b as u64;
 let argc: u64 = ctx.call_metas[mid as usize].args.len() as u64;
@@ -368,16 +344,13 @@ SymKind::Scalar
 let merged: SymKind = merge_kind(pk, ak, ins.line)?;
 if !(merged == pk) {
 ctx.funcs[cfi as usize].local_kinds[p as usize] = merged;
-changed = true;
 kind_changed = true;
 }
 if arg.arg_kind == ARG_KIND_GLOBAL && !(merged == ak) {
 ctx.global_kinds[arg.slot as u64 as usize] = merged;
-changed = true;
 kind_changed = true;
 } else if arg.arg_kind == ARG_KIND_LOCAL && !(merged == ak) {
 ctx.funcs[fi as usize].local_kinds[arg.slot as u64 as usize] = merged;
-changed = true;
 kind_changed = true;
 }
 }
@@ -392,46 +365,7 @@ ctx.sym_may_be_arr = Vec::new();
 }
 // Resolve `ArrLen` with uncertain bit `4` if symbol resolved to Scalar or Array.
 for fi in 0..nf {
-if !ctx.funcs[fi as usize].active {
-continue;
-}
-let mut out: Vec<IrInst> = Vec::new();
-for i in 0..ctx.funcs[fi as usize].insts.len() as u64 {
-let ins: IrInst = ctx.funcs[fi as usize].insts[i as usize];
-if matches!(ins.kind, IrKind::ArrLen) && (ins.flags & 4) != 0 {
-let ak: u8 = ins.flags & 3;
-if ak == ARR_KIND_GLOBAL || ak == ARR_KIND_LOCAL {
-let sk: SymKind = if ak == ARR_KIND_GLOBAL {
-ctx.global_kinds[ins.a as u64 as usize]
-} else {
-ctx.funcs[fi as usize].local_kinds[ins.a as u64 as usize]
-};
-if matches!(sk, SymKind::Scalar) {
-let load_op: IrKind = if ak == ARR_KIND_GLOBAL {
-IrKind::LdG
-} else {
-IrKind::LdL
-};
-let lv: u32 = fresh_v(&mut ctx.funcs[fi as usize], AwkType { bits: AWK_TY_ANY });
-out.push(mk_ir(load_op, BANK_V, lv, ins.a, 0, ins.line));
-let al: u32 = push_arg_list(ctx, vec![lv], ins.line)?;
-let rv: u32 = fresh_v(&mut ctx.funcs[fi as usize], AwkType { bits: AWK_TY_INT });
-out.push(mk_ir(IrKind::CallBuiltin, BuiltinFn::Length.bytecode_tag(), rv, al, 0, ins.line));
-out.push(mk_ir(IrKind::V2I, 0, ins.dst, rv, 0, ins.line));
-continue;
-}
-if matches!(sk, SymKind::Array) {
-out.push(mk_ir(IrKind::ArrLen, ak, ins.dst, ins.a, 0, ins.line));
-continue;
-}
-} else {
-out.push(mk_ir(IrKind::ArrLen, ak, ins.dst, ins.a, 0, ins.line));
-continue;
-}
-}
-out.push(ins);
-}
-ctx.funcs[fi as usize].insts = out;
+pass2_resolve_arr_len_func(ctx, fi)?;
 }
 // Assign compact array slot indices for global arrays.
 let ng: u64 = ctx.global_names.len() as u64;
@@ -535,6 +469,52 @@ may.push(has_arr[uf_find(&mut parent, i) as usize]);
 }
 ctx.sym_local_off = local_off;
 ctx.sym_may_be_arr = may;
+}
+
+/// Resolves uncertain `ArrLen` instructions (flag bit `4`) in `fi` once symbol kinds are fixed.
+pub(crate) fn pass2_resolve_arr_len_func(ctx: &mut OptCtx, fi: u64) -> Result<(), CompileError> {
+if !ctx.funcs[fi as usize].active {
+return Ok(());
+}
+let mut out: Vec<IrInst> = Vec::new();
+for i in 0..ctx.funcs[fi as usize].insts.len() as u64 {
+let ins = ctx.funcs[fi as usize].insts[i as usize];
+if matches!(ins.kind, IrKind::ArrLen) && (ins.flags & 4) != 0 {
+let ak = ins.flags & 3;
+if ak == ARR_KIND_GLOBAL || ak == ARR_KIND_LOCAL {
+let sk = if ak == ARR_KIND_GLOBAL {
+ctx.global_kinds[ins.a as u64 as usize]
+} else {
+ctx.funcs[fi as usize].local_kinds[ins.a as u64 as usize]
+};
+if matches!(sk, SymKind::Scalar) {
+let load_op = if ak == ARR_KIND_GLOBAL {
+IrKind::LdG
+} else {
+IrKind::LdL
+};
+let lv = fresh_v(&mut ctx.funcs[fi as usize], AwkType { bits: AWK_TY_ANY });
+out.push(mk_ir(load_op, BANK_V, lv, ins.a, 0, ins.line));
+let al = push_arg_list(ctx, vec![lv], ins.line)?;
+let rv = fresh_v(&mut ctx.funcs[fi as usize], AwkType { bits: AWK_TY_INT });
+let tag = BuiltinFn::Length.bytecode_tag();
+out.push(mk_ir(IrKind::CallBuiltin, tag, rv, al, 0, ins.line));
+out.push(mk_ir(IrKind::V2I, 0, ins.dst, rv, 0, ins.line));
+continue;
+}
+if matches!(sk, SymKind::Array) {
+out.push(mk_ir(IrKind::ArrLen, ak, ins.dst, ins.a, 0, ins.line));
+continue;
+}
+} else {
+out.push(mk_ir(IrKind::ArrLen, ak, ins.dst, ins.a, 0, ins.line));
+continue;
+}
+}
+out.push(ins);
+}
+ctx.funcs[fi as usize].insts = out;
+Ok(())
 }
 
 pub(crate) fn pass2b_snapshot_scalar_args_func(ctx: &mut OptCtx, fi: u64) {

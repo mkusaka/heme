@@ -426,8 +426,8 @@ state.mode = LexMode::CString;
 emit_span(spans, n, TokenKind::Escape, emit);
 return n;
 }
-emit_span(spans, hit + 2, TokenKind::Escape, emit);
-i = hit + 2;
+i = utf8_scalar_end(line, hit + 1);
+emit_span(spans, i, TokenKind::Escape, emit);
 }
 state.mode = LexMode::Normal;
 emit_span(spans, n, TokenKind::StringLit, emit);

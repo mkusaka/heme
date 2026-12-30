@@ -426,7 +426,7 @@ RecordEvent::End { next, .. } => return Some(next),
 }
 
 #[cold]
-pub(crate) fn finish_one_cold_row<S: FieldSink>(data: &[u8], p: u64, fields: u64, line: u64, o: Options, sink: &mut S, unesc: Unescape, scratch: &mut [u8], overflow: &mut Bytes) -> Result<Row, Error> {
+pub(crate) fn finish_one_cold_row<S: FieldSink>(data: &[u8], p: u64, fields: u64, line: u64, o: Options, sink: &mut S, unesc: Unescape, scratch: &mut [u8], overflow: &mut Vec<u8>) -> Result<Row, Error> {
 let mut st = record_start(fields);
 let mut at = p;
 let mut current = line;

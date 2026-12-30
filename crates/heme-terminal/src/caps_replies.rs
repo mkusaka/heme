@@ -397,33 +397,12 @@ let was_inscreen = c.in_screen;
 if matches!(kind, Kind::Tmux) {
 c.mux = Mux::Tmux;
 c.in_screen = false;
-if !c.explicit_cursor_pos {
-c.explicit_cursor_pos = true;
-ch.any = true;
-ch.visible = true;
-}
 } else if matches!(kind, Kind::Zellij) {
 c.mux = Mux::Zellij;
 c.in_screen = false;
 } else if matches!(kind, Kind::Screen) {
 c.mux = Mux::Screen;
 c.in_screen = true;
-if c.bce {
-c.bce = false;
-ch.any = true;
-ch.visible = true;
-}
-if !c.explicit_cursor_pos {
-c.explicit_cursor_pos = true;
-ch.any = true;
-ch.visible = true;
-}
-} else if matches!(kind, Kind::Alacritty) {
-if !c.explicit_cursor_pos {
-c.explicit_cursor_pos = true;
-ch.any = true;
-ch.visible = true;
-}
 } else if matches!(kind, Kind::Kitty) {
 if !c.kitty_keyboard {
 c.kitty_keyboard = true;
@@ -474,14 +453,16 @@ ch
 }
 
 /// Reconciles override- and policy-governed XTVERSION capabilities (width, graphics, colour,
-/// OSC 8/52, REP, glyphs, notifications, and `width_method`) from stored unforced XTVERSION and
-/// probe decisions (`c.xt_hyperlink`, `c.xt_sixel`, `c.probed_*`, `c.term_name`, `kind`,
-/// `major`, `minor`) and active overrides. `force_truecolor` promotes non-Mono terminals and
-/// restores GNU Screen's `.C256` cap when cleared. Shared by fresh and settled XTVERSION paths.
+/// OSC 8/52, REP, `bce`, glyphs, notifications, `explicit_cursor_pos`, and `width_method`) from
+/// stored unforced XTVERSION and probe decisions (`c.xt_hyperlink`, `c.xt_sixel`, `c.probed_*`,
+/// `c.term_name`, `kind`, `major`, `minor`) and active overrides. `force_truecolor` promotes
+/// non-Mono terminals and restores GNU Screen's `.C256` cap when cleared. Shared by fresh and
+/// settled XTVERSION paths.
 pub(crate) fn cap_reconcile_xt_policies(c: &mut Caps, kind: Kind, major: u16, minor: u16) -> CapChange {
 let mut ch = CapChange { any: false, visible: false };
-// Explicit-width overrides always take precedence over measured CPR and heuristic inference;
-// clearing the override restores the measured CPR result (when probed) or heuristic inference.
+// Explicit-width overrides always take precedence over CPR probe state and heuristic inference;
+// clearing the override restores `probed_*` when `explicit_width_probed` is set (false while
+// pending, unanswered, or inconclusive) or heuristic inference otherwise.
 let allow_infer = matches!(c.mux, Mux::None) && !c.in_screen;
 let base_ew = if c.explicit_width_probed {
 c.probed_explicit_width
@@ -572,6 +553,19 @@ term_name_notify_protocol(&c.term_name)
 if c.notify != want_notify {
 c.notify = want_notify;
 ch.any = true;
+}
+if matches!(kind, Kind::Screen) && c.bce {
+c.bce = false;
+ch.any = true;
+ch.visible = true;
+}
+if !matches!(kind, Kind::Unknown) {
+let want_ecp = matches!(c.mux, Mux::Tmux | Mux::Screen) || c.in_screen || matches!(kind, Kind::Alacritty);
+if c.explicit_cursor_pos != want_ecp {
+c.explicit_cursor_pos = want_ecp;
+ch.any = true;
+ch.visible = true;
+}
 }
 let wm = c.select_width_method();
 if wm != c.width_method {

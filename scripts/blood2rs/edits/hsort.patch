@@ -132,7 +132,7 @@
  
 --- a/tests/bsort.rs
 +++ b/tests/bsort.rs
-@@ -4130,65 +4130,16 @@
+@@ -4190,73 +4190,16 @@
  }
  
 +/// Counts how often the layer around it is asked for its width, which `Tasks.Deterministic` answers with 1.
@@ -156,10 +156,18 @@
 -fn scope_context(&self, next: &Option<CancelToken>) -> CancelToken {
 -rt::tasks::scope_context(next)
 -}
+-/// Spawns `job` inside `frame` and returns its raw task handle. Wrapping layers should delegate
+-/// `fork` with `..`. Custom implementations used by source `fork { ... }` must run `job` at
+-/// most once per path by calling `job()` directly or, inside `std.tasks`, calling a vouched
+-/// forwarding helper; forwarding `job` once to a non-inlined custom helper is rejected during
+-/// verification, including when the layer is called via raw `Tasks.fork`.
 -fn fork(&self, frame: &ScopeFrame, job: impl FnMut()) -> rt::tasks::Task<'_, Result<(), std::convert::Infallible>> {
 -rt::tasks::fork(frame, job)
 -}
--/// Waits for the task `task_id` names; `cell` is its sealed outcome box handle (empty for a raw task).
+-/// Waits for the task `task_id` names; `cell` is its sealed outcome box handle (empty for a raw
+-/// task). [[Task.join]] intercepts scheduler-tagged native handles before calling this op and
+-/// routes them via their scope's `live` address; direct native callers inside `std.tasks` must
+-/// pass a scheduler-tagged scope `live` address rather than a unique `Task.id`.
 -fn join(&self, task_id: u64, cell: TaskCell) {
 -rt::tasks::join(task_id, cell)
 -}
@@ -208,58 +216,269 @@
 +    }
  }
  
-@@ -4593,5 +4544,5 @@
+@@ -4340,77 +4283,11 @@
+ pub fn provide(w: u64) -> rt::service::Provided {
+ let layer = std::sync::Arc::new(Self { w });
+-rt::TASKS.provide(layer)
+-}
+-}
+-impl rt::Tasks for FixedWidthTasks {
+-fn scope_enter(&self, parent: &CancelToken, max_concurrency: Option<u64>) -> ScopeFrame {
+-rt::tasks::scope_enter(parent, max_concurrency)
+-}
+-fn scope_exit(&self, frame: &ScopeFrame) {
+-rt::tasks::scope_exit(frame)
+-}
+-fn token(&self, frame: &ScopeFrame) -> CancelToken {
+-rt::tasks::token(frame)
+-}
+-fn scope_context(&self, next: &Option<CancelToken>) -> CancelToken {
+-rt::tasks::scope_context(next)
+-}
+-fn fork(&self, frame: &ScopeFrame, job: impl FnMut()) -> rt::tasks::Task<'_, Result<(), std::convert::Infallible>> {
+-rt::tasks::fork(frame, job)
+-}
+-fn join(&self, task_id: u64, cell: TaskCell) {
+-rt::tasks::join(task_id, cell)
+-}
+-fn join_raw(&self, task: rt::tasks::Task<'_, Result<(), std::convert::Infallible>>) {
+-rt::tasks::join_raw(task)
+-}
+-fn cancel(&self, token: &CancelToken) {
+-rt::tasks::cancel(token)
+-}
+-fn is_cancelled(&self, token: &CancelToken) -> bool {
+-rt::tasks::is_cancelled(token)
+-}
+-fn yield_now(&self, frame: &ScopeFrame) -> u64 {
+-rt::tasks::yield_now(frame)
+-}
++rt::tasks::provide(layer)
++}
++}
++impl rt::tasks::Tasks for FixedWidthTasks {
+ fn width(&self) -> u64 {
+ self.w
+ }
+-fn carrier_limit(&self) -> u64 {
+-rt::tasks::carrier_limit()
+-}
+-}
+-
+-pub(crate) fn dup_fd_onto(raw: i32, target: i32) -> bool {
+-if raw == target {
+-return true;
+-}
+-let ok = loop {
+-let got: Attempt<i32> = match 'try_334: {
+-Ok(Attempt::Done(match rt::host::test::trap_child::dup2(raw, target) { Ok(v) => v, Err(e) => break 'try_334 Err(e) }))
+-} { Ok(v) => v, Err(Errno { code }) => rt::os::interrupted::<i32>(code), };
+-match got {
+-Attempt::Done(..) => break true,
+-Attempt::Again => {},
+-Attempt::Err(..) => break false,
+-}
+-};
+-rt::os::close_quiet(rt::os::from_raw(raw));
+-ok
+-}
+-
+-pub(crate) fn run_stdin_child(in_path: &str, out_raw: i32, words: &Vec<Str>) -> i32 {
+-let Ok(in_fd) = rt::sys::fs::open(in_path, OpenHow::Read) else {
+-return 97;
+-};
+-if !dup_fd_onto(rt::os::into_raw(in_fd), 0) {
+-return 96;
+-}
+-if !dup_fd_onto(out_raw, 1) {
+-return 95;
+-}
+-let raw = cli_raw_of_words(words);
+-let (code, _) = exec_raw_with_prog_status(CLI_PROG, &raw);
+-code as i32
+ }
+ 
+@@ -4512,100 +4389,6 @@
+ }
+ }
+-// Regular-file stdin >= 1 MiB stays buffered: independent `<f 1<>f` descriptors cannot
+-// clobber unread records, and truncating `f` after the first emitted bytes cannot SIGBUS.
+-{
+-let _layer_351 = rt::tasks::deterministic();
+-let _layer_352 = rt::sys::SystemFs::provide();
+-let _layer_353 = rt::sys::SystemEnv::provide();
+-let _layer_354 = rt::sys::SystemStdio::provide();
+-let _layer_355 = rt::sys::SystemProcess::provide();
+-let _layer_356 = rt::sys::signals::Test::provide();
+-let _layer_357 = FallbackDarwinHostMem::provide();
+-
+-let td = rt::TempDir::with_prefix("bsort-fd0")?;
+-let end_348__ = 'defer_348: {
+-let half = MAIN_MMAP_MIN / 2;
+-let rec_z = rt::text::repeat("z", half - 1);
+-let rec_a = rt::text::repeat("a", half - 1);
+-let mut alias_in = Bytes::with_capacity(MAIN_MMAP_MIN as usize);
+-rt::push_bytes(&mut alias_in, rec_z.as_bytes());
+-rt::push_byte(&mut alias_in, b'\n');
+-rt::push_bytes(&mut alias_in, rec_a.as_bytes());
+-rt::push_byte(&mut alias_in, b'\n');
+-let mut alias_want = Bytes::with_capacity(MAIN_MMAP_MIN as usize);
+-rt::push_bytes(&mut alias_want, rec_a.as_bytes());
+-rt::push_byte(&mut alias_want, b'\n');
+-rt::push_bytes(&mut alias_want, rec_z.as_bytes());
+-rt::push_byte(&mut alias_want, b'\n');
+-let f_alias = match td.join("alias.txt") { Ok(v) => v, Err(e) => break 'defer_348 Err(e.into()) };
+-match write_raw(&f_alias, &alias_in) { Ok(v) => v, Err(e) => break 'defer_348 Err(e.into()) };
+-let pid1 = match rt::host::test::trap_child::fork() { Ok(v) => v, Err(e) => break 'defer_348 Err(e.into()) };
+-if pid1 == 0 {
+-let _ = rt::host::test::trap_child::alarm(10);
+-let rc = match rt::sys::fs::open(&f_alias, OpenHow::ReadWrite) {
+-Ok(out_fd) => run_stdin_child(&f_alias, rt::os::into_raw(out_fd), &vec![Str::lit("--parallel=1"), Str::lit("-k1,1")]),
+-Err(_) => 98,
+-};
+-rt::host::sys::proc_sys::_exit(rc);
+-}
+-let st1 = match rt::test::wait_status(pid1) { Ok(v) => v, Err(e) => break 'defer_348 Err(e.into()) };
+-assert!(matches!(rt::sys::wait_exit(st1), Exit::Code(0)));
+-assert!(&match rt::sys::fs::read(&f_alias) { Ok(v) => v, Err(e) => break 'defer_348 Err(e.into()) } == &alias_want);
+-// 2 MiB (131,072 x 16 B) exceeds both MAIN_MMAP_MIN and a 1 MiB pipe on 64 KiB-page hosts.
+-let desc = make_u64_lines(0, 131_072, RowOrder::Desc, 15, LineEnd::Final);
+-let asc = make_u64_lines(0, 131_072, RowOrder::Asc, 15, LineEnd::Final);
+-let f_trunc = match td.join("trunc.txt") { Ok(v) => v, Err(e) => break 'defer_348 Err(e.into()) };
+-match write_raw(&f_trunc, &desc) { Ok(v) => v, Err(e) => break 'defer_348 Err(e.into()) };
+-let mut fds = PipePair { read: -1, write: -1 };
+-let _ = match rt::host::test::trap_child::pipe(&mut fds) { Ok(v) => v, Err(e) => break 'defer_348 Err(e.into()) };
+-let pid2 = match rt::host::test::trap_child::fork() { Ok(v) => v, Err(e) => {
+-rt::os::close_quiet(rt::os::from_raw(fds.read));
+-rt::os::close_quiet(rt::os::from_raw(fds.write));
+-break 'defer_348 Err(e.into());
+-}, };
+-if pid2 == 0 {
+-let _ = rt::host::test::trap_child::alarm(10);
+-rt::os::close_quiet(rt::os::from_raw(fds.read));
+-rt::host::sys::proc_sys::_exit(run_stdin_child(&f_trunc, fds.write, &vec![Str::lit("--parallel=1")]));
+-}
+-rt::os::close_quiet(rt::os::from_raw(fds.write));
+-let mut out = Bytes::with_capacity(desc.len() + 65_536);
+-let mut first: u64 = 0;
+-let st2 = {
+-let end_349__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_349: {
+-rt::Flow::Value({
+-{
+-let rd = rt::os::from_raw(fds.read);
+-let _rd_guard = Scoped::new(rd, rt::os::close_quiet);
+-first = match rt::bytes::bytes_::read_from_fd_upto(&mut out, rd, 4096) { Ok(v) => v, Err(e) => break 'defer_349 rt::Flow::Return(Err(e.into())) };
+-let tfd = match rt::sys::fs::open(&f_trunc, OpenHow::Truncate) { Ok(v) => v, Err(e) => break 'defer_349 rt::Flow::Return(Err(e.into())) };
+-rt::sys::close_quiet(tfd);
+-while (match rt::bytes::bytes_::read_from_fd(&mut out, rd, 65_536) { Ok(v) => v, Err(e) => break 'defer_349 rt::Flow::Return(Err(e.into())) }) > 0 {}
+-}
+-match rt::test::wait_status(pid2) { Ok(v) => v, Err(e) => break 'defer_349 rt::Flow::Return(Err(e.into())) }
+-})
+-};
+-
+-match end_349__ {
+-rt::Flow::Value(v) => v,
+-rt::Flow::Return(left_349__) => {
+-if left_349__.is_err() {
+-{
+-let _ = rt::host::sys::proc_sys::kill(pid2, rt::sys::SIGKILL);
+-let _ = rt::test::wait_status(pid2);
+-}
+-}
+-break 'defer_348 left_349__
+-},
+-}
+-};
+-assert!(first > 0);
+-assert!(matches!(rt::sys::wait_exit(st2), Exit::Code(0)));
+-assert!(&out == &asc);
++// The regular-file stdin checks run in tests/cli.rs, outside the multithreaded test harness.
+ Ok(())
+-};
+-td.close_quiet();
+-end_348__
+-}
+ });
+ }
+@@ -4671,11 +4454,4 @@
+ let _ = fd;
+ Ok(Stat { kind: self.stdin_kind, len: 0, modified: Timestamp { ns: 0 }, inode: self.lo_b, inode_hi: self.hi_b, dev: 9, mode: 0, changed: Timestamp { ns: 0 }, nlink: 0 })
+-}
+-/// Initial byte reservation hint (at most `READ_BACKED_PREALLOC_CAP`) for
+-/// [[std.sys.Fs.read_regular_bounded_fd]] on regular files larger than `READ_PREALLOC_CAP`.
+-/// Defaults to `READ_PREALLOC_CAP` (and `priv` keeps it out of the public surface and implicit
+-/// `..` forwarding); [[std.sys.SystemFs]] answers the block-backed `fstat` hint.
+-fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+-rt::sys::fs::read_prealloc_fd(_fd)
+ }
+ fn remove(&self, path: &str) -> Result<(), IoError> {
+@@ -4948,5 +4724,5 @@
  // ReFS-style zero low word with matching non-zero inode_hi aliases (and matches stdin).
  {
--let _layer_326 = OverrideFileIdFs::provide(a.clone(), 0, 7, 0, 7, FileKind::File);
-+let _layer_326 = OverrideFileIdFs::provide(Str::from(a), 0, 7, 0, 7, FileKind::File);
+-let _layer_358 = OverrideFileIdFs::provide(a.clone(), 0, 7, 0, 7, FileKind::File);
++let _layer_358 = OverrideFileIdFs::provide(Str::from(a), 0, 7, 0, 7, FileKind::File);
  
  assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
-@@ -4600,5 +4551,5 @@
+@@ -4955,5 +4731,5 @@
  // Same low word with distinct inode_hi does not alias.
  {
--let _layer_327 = OverrideFileIdFs::provide(a.clone(), 42, 1, 42, 2, FileKind::File);
-+let _layer_327 = OverrideFileIdFs::provide(Str::from(a), 42, 1, 42, 2, FileKind::File);
+-let _layer_359 = OverrideFileIdFs::provide(a.clone(), 42, 1, 42, 2, FileKind::File);
++let _layer_359 = OverrideFileIdFs::provide(Str::from(a), 42, 1, 42, 2, FileKind::File);
  
  assert!(!io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
-@@ -4609,5 +4560,5 @@
+@@ -4964,5 +4740,5 @@
  // overlapping, while leaving missing outputs and non-file stdin (pipe/tty) non-overlapping.
  {
--let _layer_328 = OverrideFileIdFs::provide(a.clone(), 0, 0, 0, 0, FileKind::File);
-+let _layer_328 = OverrideFileIdFs::provide(Str::from(a), 0, 0, 0, 0, FileKind::File);
+-let _layer_360 = OverrideFileIdFs::provide(a.clone(), 0, 0, 0, 0, FileKind::File);
++let _layer_360 = OverrideFileIdFs::provide(Str::from(a), 0, 0, 0, 0, FileKind::File);
  
  assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
-@@ -4616,5 +4567,5 @@
+@@ -4971,5 +4747,5 @@
  }
  {
--let _layer_329 = OverrideFileIdFs::provide(a.clone(), 0, 0, 0, 0, FileKind::Other);
-+let _layer_329 = OverrideFileIdFs::provide(Str::from(a), 0, 0, 0, 0, FileKind::Other);
+-let _layer_361 = OverrideFileIdFs::provide(a.clone(), 0, 0, 0, 0, FileKind::Other);
++let _layer_361 = OverrideFileIdFs::provide(Str::from(a), 0, 0, 0, 0, FileKind::Other);
  
  assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
-@@ -4813,5 +4764,5 @@
+@@ -5020,7 +4796,4 @@
+ Err(kind) => Err(rt::sys::io(kind, "")),
+ }
+-}
+-fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+-rt::sys::fs::read_prealloc_fd(_fd)
+ }
+ fn remove(&self, path: &str) -> Result<(), IoError> {
+@@ -5175,5 +4948,5 @@
  for &kind in [IoKind::Denied, IoKind::Other(libc::EIO)].iter() {
  {
--let _layer_332 = FailStatFollowFs::provide(a.clone(), Str::new(), kind, FileKind::File);
-+let _layer_332 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, FileKind::File);
+-let _layer_364 = FailStatFollowFs::provide(a.clone(), Str::new(), kind, Ok(FileKind::File));
++let _layer_364 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, Ok(FileKind::File));
  
  assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
-@@ -4823,10 +4774,10 @@
+@@ -5185,10 +4958,10 @@
  }
  {
--let _layer_333 = FailStatFollowFs::provide(a.clone(), Str::new(), kind, FileKind::Other);
-+let _layer_333 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, FileKind::Other);
+-let _layer_365 = FailStatFollowFs::provide(a.clone(), Str::new(), kind, Ok(FileKind::Other));
++let _layer_365 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, Ok(FileKind::Other));
  
  assert!(!io_output_overlaps_inputs_os(&os_path(a), &empty_paths));
  }
  {
--let _layer_334 = FailStatFollowFs::provide(a.clone(), b.clone(), kind, FileKind::Other);
-+let _layer_334 = FailStatFollowFs::provide(Str::from(a), Str::from(b), kind, FileKind::Other);
+-let _layer_366 = FailStatFollowFs::provide(a.clone(), b.clone(), kind, Ok(FileKind::Other));
++let _layer_366 = FailStatFollowFs::provide(Str::from(a), Str::from(b), kind, Ok(FileKind::Other));
  
  assert!(io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));
-@@ -4836,5 +4787,5 @@
+@@ -5197,5 +4970,5 @@
+ // Present(.File) and Unknown outputs, while Present(.Other) and Absent stay false.
+ {
+-let _layer_367 = FailStatFollowFs::provide(a.clone(), Str::new(), kind, Err(kind));
++let _layer_367 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, Err(kind));
+ 
+ assert!(io_output_overlaps_inputs_os(&os_path(b), &empty_paths));
+@@ -5211,5 +4984,5 @@
  for &kind in [IoKind::NotFound, IoKind::NotDir].iter() {
  {
--let _layer_336 = FailStatFollowFs::provide(a.clone(), Str::new(), kind, FileKind::File);
-+let _layer_336 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, FileKind::File);
+-let _layer_369 = FailStatFollowFs::provide(a.clone(), Str::new(), kind, Ok(FileKind::File));
++let _layer_369 = FailStatFollowFs::provide(Str::from(a), Str::new(), kind, Ok(FileKind::File));
  
  assert!(!io_output_overlaps_inputs_os(&os_path(a), &vec![os_path(b)]));

@@ -51,7 +51,7 @@ None.
 
 `tests/process.rs` starts the program itself and is not from Blood.
 
-## Verification
+## Earlier verification (Blood v0.0.25)
 
 Checked on Linux x86-64, Linux ARM64 and macOS ARM64:
 

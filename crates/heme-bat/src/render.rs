@@ -102,8 +102,11 @@ rt::push_byte(out, (tenths % 10) as u8 + b'0');
 }
 
 /// `true` when this file's lines have their ANSI sequences removed. Decided once per file, so a
-/// row never re-asks the mode.
+/// row never re-asks the mode. `--show-all` disables stripping so controls stay visible.
 pub(crate) fn render_strip_on(opts: RenderOpts) -> bool {
+if opts.show_all {
+return false;
+}
 if matches!(opts.strip_ansi, StripAnsiMode::Always) {
 return true;
 }
@@ -224,7 +227,7 @@ hi = 0;
 }
 
 /// The git gutter kind for `line_no`; the table is 1-based (index 0 is a filler), exactly like
-/// `detect.parse_git_changes` builds it.
+/// `detect.compute_git_changes` builds it.
 pub(crate) fn render_change_at(line_no: u64, changes: &[ChangeKind]) -> ChangeKind {
 if line_no >= changes.len() as u64 {
 return ChangeKind::None;

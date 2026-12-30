@@ -18,6 +18,9 @@ name = "hbat"
 path = "src/bin.rs"
 
 [dependencies]
+heme-compress = { path = "../heme-compress", version = "0.1.0" }
+heme-diff-lib = { path = "../heme-diff-lib", version = "0.1.0" }
+heme-git = { path = "../heme-git", version = "0.1.0" }
 heme-ansi = { path = "../heme-ansi", version = "0.1.0" }
 heme-cli = { path = "../heme-cli", version = "0.1.0" }
 heme-rt = { path = "../heme-rt", version = "0.1.0" }

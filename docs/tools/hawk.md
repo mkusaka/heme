@@ -1,7 +1,7 @@
 # hawk
 
 Port of `bawk` 0.2.0 (`apps/bawk2`, which uses `pkg/regex`) at the pinned commit, translated by `blood2rs`: POSIX awk with
-the usual `func`, `**`, `-e`, `/dev/std*` and `-safe` additions. The reference is Blood v0.0.25. Only `Cargo.toml`, the head
+the usual `func`, `**`, `-e`, `/dev/std*` and `-safe` additions. The reference is Blood v0.0.28. Only `Cargo.toml`, the head
 of `src/lib.rs`, and `src/bin.rs` are written by hand. Each file of Blood is the Rust file of the same name; `src/expanded`
 holds what Blood's derives stand for.
 
@@ -25,7 +25,7 @@ holds what Blood's derives stand for.
 
 ## Where the translation needs more than the source says
 
-No line of the output is edited by hand, and none is `unsafe`. Two settings of the translator belong to this tool.
+`edits/hawk.patch` labels the outer loop in `opt/num_loop.rs` so `continue` can cross the labeled search block. No `unsafe` is needed. Two settings of the translator belong to this tool.
 
 - Three fields are `Rc<T>`: `InputReader.buf`, `RecordState.owned_rec`, and `RegexCacheEntry.re`. Blood lets a function
   hold a view of the record, or a compiled regex, while the object that owns it is handed on as `mut`, and proves that the
@@ -68,26 +68,31 @@ Checked against `bawk`, and different from POSIX or from gawk:
 
 ## Test map
 
-| Upstream | Rust | Tests |
-| --- | --- | --- |
-| `array_tests.blood` | `tests/array.rs` | 14 |
-| `fmt_tests.blood` | `tests/fmt.rs` | 11 |
-| `num_tests.blood` | `tests/num.rs` | 13 |
-| `opt_tests.blood` | `tests/opt.rs` | 28 |
-| `parser_tests.blood` | `tests/parser.rs` | 9 |
-| `record_tests.blood` | `tests/record.rs` | 12 |
-| `regex_ere_tests.blood` | `tests/regex_ere.rs` | 13 |
-| `spine_tests.blood` | `tests/spine.rs` | 15 of 16 |
-| `streams_tests.blood` | `tests/streams.rs` | 10 |
-| `value_parity_tests.blood` | `tests/value_parity.rs` | 1 |
-| `vm_tests.blood` | `tests/vm.rs` | 39 |
-| `compound_assign_tests.blood` | `tests/compound_assign.rs` | 4 |
+| Blood test file | Tests | Rust | Translated |
+|---|---|---|---|
+| `apps/bawk2/array_tests.blood` | 14 | `tests/array.rs` | 14 |
+| `apps/bawk2/compound_assign_tests.blood` | 4 | `tests/compound_assign.rs` | 4 |
+| `apps/bawk2/eval_parity_tests.blood` | 5 | `tests/eval_parity.rs` | 5 |
+| `apps/bawk2/fmt_tests.blood` | 11 | `tests/fmt.rs` | 11 |
+| `apps/bawk2/inline_budget_tests.blood` | 1 | `tests/inline_budget.rs` | 1 |
+| `apps/bawk2/num_tests.blood` | 13 | `tests/num.rs` | 13 |
+| `apps/bawk2/opt_tests.blood` | 29 | `tests/opt.rs` | 29 |
+| `apps/bawk2/parser_tests.blood` | 10 | `tests/parser.rs` | 10 |
+| `apps/bawk2/pinv_tests.blood` | 2 | `tests/pinv.rs` | 2 |
+| `apps/bawk2/prefilter_arr_len_tests.blood` | 2 | `tests/prefilter_arr_len.rs` | 2 |
+| `apps/bawk2/record_tests.blood` | 12 | `tests/record.rs` | 12 |
+| `apps/bawk2/regex_ere_tests.blood` | 15 | `tests/regex_ere.rs` | 15 |
+| `apps/bawk2/spine_tests.blood` | 16 | `tests/spine.rs` | 15 |
+| `apps/bawk2/streams_tests.blood` | 10 | `tests/streams.rs` | 10 |
+| `apps/bawk2/value_parity_tests.blood` | 2 | `tests/value_parity.rs` | 2 |
+| `apps/bawk2/vm_tests.blood` | 49 | `tests/vm.rs` | 49 |
+| Total | 195 | | 194 |
 
-170 upstream tests, 169 with a passing Rust test. Without one: "derive_bytecode_tag fails with Refused on invalid targets".
+195 upstream tests, 194 translated. Without one: "derive_bytecode_tag fails with Refused on invalid targets".
 It calls a function that runs in Blood's compiler and checks that it refuses its input. The translation starts from what
 such functions produce, so there is nothing to call. All 7 limits of `@budget(max_heap_allocs)` are checked.
 
-## Checks
+## Earlier checks (Blood v0.0.25)
 
 | Check | Where | Result |
 | --- | --- | --- |

@@ -9,8 +9,10 @@ layer std.sys.SystemEnv
 layer std.sys.SystemFs
 layer std.sys.SystemProcess
 raw std.sys.FsSys.readlink
+raw std.sys.ProcSys.pipe
 std.ReadMap.close
 std.ReadMap.view_of
+std.Vec.sort
 std.bytes.Bytes.push_u64
 std.bytes.Bytes.read_at
 std.bytes.SpareWriter.push_bytes
@@ -19,9 +21,12 @@ std.bytes.eq
 std.bytes.find_byte
 std.os.AT_FDCWD
 std.os.AT_SYMLINK_NOFOLLOW
+std.os.BorrowedDirFd.raw_fd
+std.os.BorrowedFd.raw_fd
 std.os.BorrowedFd.read
 std.os.DirCursor.new
 std.os.DirCursor.next
+std.os.DirFd.borrow_dir
 std.os.DirFd.close_quiet
 std.os.DirFd.from_raw
 std.os.DirFd.fstatat_bytes
@@ -33,15 +38,23 @@ std.os.DirFd.open_path_bytes
 std.os.DirFd.unlink_at_bytes
 std.os.Errno.message
 std.os.Fd.fstat
+std.os.Fd.lseek
 std.os.O_APPEND
 std.os.O_CREAT
 std.os.O_RDONLY
 std.os.O_TRUNC
 std.os.O_WRONLY
+std.os.SEEK_CUR
+std.os.SEEK_SET
 std.os.args_bytes
 std.os.close_quiet
+std.os.current_pid
+std.os.fchmod
+std.os.from_raw
 std.os.mmap_ro_fd
 std.os.open
+std.os.stat_bytes
+std.os.symlink
 std.os.write_all
 std.os.write_stderr
 std.path.OsPath.display_safe
@@ -52,25 +65,76 @@ std.path.OsPath.from_str
 std.path.OsPath.is_empty
 std.path.OsPath.join_in
 std.path.OsPath.len
+std.path.OsPath.parent_in
 std.path.OsPath.to_str_lossy
 std.path.OsPath.view_of
 std.path.host_flavor
 std.path.is_sep_in
 std.path.join_in
+std.sys.AtomicFile.abort
+std.sys.AtomicFile.borrow_fd
+std.sys.AtomicFile.commit
+std.sys.AtomicFile.create_os
+std.sys.AtomicFile.write_all
 std.sys.Clock.wall
 std.sys.Clock.zone_offset
 std.sys.ColorMode.is_enabled
 std.sys.Env.Test.set
 std.sys.Env.Test.unset
+std.sys.Env.var_non_empty
+std.sys.Fs.allow_native_child_mutations
 std.sys.Fs.close
+std.sys.Fs.close_quiet
+std.sys.Fs.copy_file_with
+std.sys.Fs.create_dir_mode
+std.sys.Fs.create_dir_mode_os
+std.sys.Fs.exchange
+std.sys.Fs.exists
+std.sys.Fs.exists_os
+std.sys.Fs.link_os
+std.sys.Fs.list
+std.sys.Fs.list_lossless
+std.sys.Fs.lock
 std.sys.Fs.make_dir_all
+std.sys.Fs.mmap_ro_fd
+std.sys.Fs.mmap_ro_os
+std.sys.Fs.mmap_shm_ro_fd
+std.sys.Fs.native_fd
+std.sys.Fs.native_watch_token
+std.sys.Fs.open
+std.sys.Fs.open_mode_os
 std.sys.Fs.read
+std.sys.Fs.read_at
+std.sys.Fs.read_into
+std.sys.Fs.read_into_os
+std.sys.Fs.read_link
+std.sys.Fs.read_prealloc_fd
 std.sys.Fs.read_some
+std.sys.Fs.read_some_max
 std.sys.Fs.read_text
+std.sys.Fs.remove
+std.sys.Fs.remove_os
 std.sys.Fs.remove_tree
+std.sys.Fs.rename
+std.sys.Fs.rename_os
+std.sys.Fs.resolve
+std.sys.Fs.set_times
+std.sys.Fs.set_times_fd
+std.sys.Fs.set_times_nofollow
+std.sys.Fs.size
+std.sys.Fs.stat
 std.sys.Fs.stat_fd
+std.sys.Fs.stat_follow_os
+std.sys.Fs.stat_os
+std.sys.Fs.symlink
+std.sys.Fs.sync
+std.sys.Fs.sync_dir_os
+std.sys.Fs.temp_seed
+std.sys.Fs.truncate
 std.sys.Fs.write
 std.sys.Fs.write_all
+std.sys.Fs.write_at
+std.sys.Fs.write_os
 std.sys.IoError.with_path
 std.sys.IoKind.message
 std.sys.Process.run_status
@@ -87,6 +151,7 @@ std.sys.close_quiet
 std.sys.command
 std.sys.io
 std.sys.io_of
+std.sys.set_file_mode
 std.sys.stat_blocks
 std.sys.stat_dev
 std.sys.stat_meta
@@ -96,7 +161,12 @@ std.test.TempDir.keep
 std.test.TempDir.with_prefix
 std.text.Char
 std.text.from_scalar
+std.text.grapheme_width
+std.text.next_grapheme_bytes
+std.text.push_byte
 std.text.push_u64_pad_start
+std.text.repeat
+std.text.str_width
 std.time.at_offset
 std.time.weekday
 type ArgOptions
@@ -106,26 +176,38 @@ type BorrowedFd
 type CmdId
 type ColorMode
 type Command
+type CopyOptions
+type DirEntry
 type DirFd
+type DirListing
 type Errno
 type Exit
 type Fd
 type FileKind
+type FileTime
+type FlockMode
 type Header
 type IoError
 type IoKind
 type Malformed
 type Matches
+type NativeFileFd
+type NativeWatchToken
+type OpenHow
 type Option
 type Ordering
 type OsPath
 type Output
 type ParseError
 type PathFlavor
+type PipePair
+type ReadMap
 type Result
+type SharedReadMap
 type SpareWriter
 type Spec
 type Stat
+type SyncMode
 type TempDir
 type Timestamp
 type Usage

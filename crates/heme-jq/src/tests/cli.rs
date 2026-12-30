@@ -28,6 +28,8 @@ use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
 #[allow(unused_imports)]
+use crate::tests_strptime::*;
+#[allow(unused_imports)]
 use crate::tests_test_support::*;
 use crate::*;
 
@@ -1176,10 +1178,63 @@ fn raw_output0_nul_terminates_values_and_refuses_a_nul_inside_one() {
 }
 
 #[test]
+fn csv_and_html_escape_nul_as_backslash_zero_for_raw_output0() {
+    rt::testing::check(|| {
+        let _layer_37 = rt::sys::MemFs::provide();
+
+        let (hcode, hout) = cli_bytes(
+            b"",
+            &[
+                Str::lit("-n"),
+                Str::lit("--raw-output0"),
+                Str::lit("[97,0,98] | implode | @html"),
+            ],
+        );
+        assert_eq!(hcode, 0);
+        assert!(hout == vec![97, 92, 48, 98, 0]);
+        let (ccode, cout) = cli_bytes(
+            b"",
+            &[
+                Str::lit("-n"),
+                Str::lit("--raw-output0"),
+                Str::lit("[[97,0,98] | implode] | @csv"),
+            ],
+        );
+        assert_eq!(ccode, 0);
+        assert!(cout == vec![34, 97, 92, 48, 98, 34, 0]);
+        let interp = r#"@html "x\([97,0,98] | implode)y""#;
+        let (icode, iout) = cli_bytes(
+            b"",
+            &[
+                Str::lit("-n"),
+                Str::lit("--raw-output0"),
+                rt::owned(&interp),
+            ],
+        );
+        assert_eq!(icode, 0);
+        assert!(iout == vec![120, 97, 92, 48, 98, 121, 0]);
+        let csv_in = r#"["a\"b","a\\b","\u0000\u0000"]"#;
+        let (qcode, qout) = cli_bytes(
+            csv_in.as_bytes(),
+            &[Str::lit("--raw-output0"), Str::lit("@csv")],
+        );
+        assert_eq!(qcode, 0);
+        let mut csv_want = r#""a""b","a\b","\0\0""#.as_bytes().to_vec();
+        csv_want.push(0);
+        assert!(qout == csv_want);
+        let (ncode, nout, _) =
+            cli_text(r#"{"a":"x\u0000y"}"#, &[Str::lit("-r"), Str::lit("@html")])?;
+        assert_eq!(ncode, 0);
+        assert_eq!(&*nout, "{&quot;a&quot;:&quot;x\\u0000y&quot;}\n");
+        Ok(())
+    });
+}
+
+#[test]
 fn r_streams_across_files_s_map_keeps_its_fast_plan_and_args_is_protected() {
     rt::testing::check(|| {
         {
-            let _layer_37 = rt::sys::MemFs::provide();
+            let _layer_38 = rt::sys::MemFs::provide();
 
             rt::sys::write_text("f1.txt", "a\nb")?;
             rt::sys::write_text("f2.txt", "c\nd\n")?;
@@ -1264,7 +1319,7 @@ fn r_streams_across_files_s_map_keeps_its_fast_plan_and_args_is_protected() {
 #[test]
 fn raw_output0_keeps_its_nul_terminator_with_j_and_r() {
     rt::testing::check(|| {
-        let _layer_38 = rt::sys::MemFs::provide();
+        let _layer_39 = rt::sys::MemFs::provide();
 
         let text: Vec<u8> = "\"a\" \"b\"".as_bytes().to_vec();
         let (jcode, jout) = cli_bytes(
@@ -1287,7 +1342,7 @@ fn raw_output0_keeps_its_nul_terminator_with_j_and_r() {
 fn a_leading_utf_8_bom_is_stripped_once() {
     rt::testing::check(|| {
         {
-            let _layer_39 = rt::sys::MemFs::provide();
+            let _layer_40 = rt::sys::MemFs::provide();
 
             let (code, out, _) = cli_text("\u{feff}{\"a\":1}", &[Str::lit("-c"), Str::lit(".")])?;
             assert!(code == 0 && out == "{\"a\":1}\n");
@@ -1316,8 +1371,8 @@ fn a_leading_utf_8_bom_is_stripped_once() {
 fn one_failing_document_does_not_abort_the_stream_and_the_last_document_decides() {
     rt::testing::check(|| {
         {
-            let _layer_40 = rt::sys::MemFs::provide();
-            let _layer_41 = TestHost::provide();
+            let _layer_41 = rt::sys::MemFs::provide();
+            let _layer_42 = TestHost::provide();
 
             // jq reports each failing document on stderr and still evaluates the next one.
             let (code, out, err) = cli_text("1 2 {\"a\":3}\n", &[Str::lit("-c"), Str::lit(".[]")])?;
@@ -1360,8 +1415,8 @@ fn one_failing_document_does_not_abort_the_stream_and_the_last_document_decides(
 fn a_fast_path_hit_clears_an_earlier_document_s_failure() {
     rt::testing::check(|| {
         {
-            let _layer_42 = rt::sys::MemFs::provide();
-            let _layer_43 = TestHost::provide();
+            let _layer_43 = rt::sys::MemFs::provide();
+            let _layer_44 = TestHost::provide();
 
             // doc 1 fails, doc 2 takes the fast path: the last document decides, so the exit is 0.
             let (acode, aout, aerr) =
@@ -1386,7 +1441,7 @@ fn a_fast_path_hit_clears_an_earlier_document_s_failure() {
 fn an_uncaught_error_payload_never_leaks_into_the_next_document() {
     rt::testing::check(|| {
         {
-            let _layer_44 = rt::sys::MemFs::provide();
+            let _layer_45 = rt::sys::MemFs::provide();
 
             // doc 1's error({\"a\":1}) is reported and dropped; doc 2's internal 1/0 fault must
             // still hand `catch` its message string, not doc 1's object.
@@ -1408,7 +1463,7 @@ fn an_uncaught_error_payload_never_leaks_into_the_next_document() {
 fn a_fault_after_some_values_keeps_them_on_stdout() {
     rt::testing::check(|| {
         {
-            let _layer_45 = rt::sys::MemFs::provide();
+            let _layer_46 = rt::sys::MemFs::provide();
 
             let (ncode, nout, nerr) = cli_text("", &[Str::lit("-n"), Str::lit("1, (1/0)")])?;
             assert!(ncode == 5 && nout == "1\n" && nerr != "");
@@ -1439,7 +1494,7 @@ fn a_fault_after_some_values_keeps_them_on_stdout() {
 fn a_generator_fault_keeps_the_values_it_already_made() {
     rt::testing::check(|| {
         {
-            let _layer_46 = rt::sys::MemFs::provide();
+            let _layer_47 = rt::sys::MemFs::provide();
 
             // jq writes each top-level generator's values as it makes them, so the values before a
             // fault stay on stdout and the error still exits 5.
@@ -1501,7 +1556,7 @@ fn a_generator_fault_keeps_the_values_it_already_made() {
 fn a_faulting_document_forgets_e_s_witness() {
     rt::testing::check(|| {
         {
-            let _layer_47 = rt::sys::MemFs::provide();
+            let _layer_48 = rt::sys::MemFs::provide();
 
             // Doc 1 writes 1 and then faults; jq drops that witness, so doc 2 making nothing exits 4.
             let (ncode, nout, nerr) = cli_text(
@@ -1560,7 +1615,7 @@ fn a_faulting_document_forgets_e_s_witness() {
 fn stdin_dash_literal_help_version_and_exit_codes_match_jq() {
     rt::testing::check(|| {
         {
-            let _layer_48 = rt::sys::MemFs::provide();
+            let _layer_49 = rt::sys::MemFs::provide();
 
             let stdin_cli: Cli = parse_vec(&vec![Str::lit("."), Str::lit("-")])?;
             assert!(stdin_cli.files.len() == 1 && matches!(stdin_cli.files[0], Input::Stdin));
@@ -1612,28 +1667,28 @@ fn stdin_dash_literal_help_version_and_exit_codes_match_jq() {
             assert!(dv_c == 3 && dv_o == "");
         }
         {
-            let _layer_50 = rt::sys::SystemEnv::provide();
-            let _layer_51 = rt::sys::SystemFs::provide();
-            let _layer_52 = rt::sys::stdio::Null::provide();
+            let _layer_51 = rt::sys::SystemEnv::provide();
+            let _layer_52 = rt::sys::SystemFs::provide();
+            let _layer_53 = rt::sys::stdio::Null::provide();
 
             let dir: Str = fresh_dir("cli")?;
-            let end_49__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_49: {
+            let end_50__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_50: {
                 rt::Flow::Value({
                     let ok_file: Str = rt::text(&[&dir, &"/ok.json"]);
                     let sub_dir: Str = rt::text(&[&dir, &"/sub"]);
                     let nul_filter: Str = rt::text(&[&dir, &"/nul.jq"]);
                     match rt::sys::fs::write(&ok_file, &"{\"a\":1}\n".as_bytes().to_vec()) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_49 rt::Flow::Return(Err(e.into())),
+                        Err(e) => break 'defer_50 rt::Flow::Return(Err(e.into())),
                     };
                     match rt::sys::fs::make_dir_all(&sub_dir) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_49 rt::Flow::Return(Err(e.into())),
+                        Err(e) => break 'defer_50 rt::Flow::Return(Err(e.into())),
                     };
                     let raw_nul: Vec<u8> = vec![46, 0, 120];
                     match rt::sys::fs::write(&nul_filter, &raw_nul) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_49 rt::Flow::Return(Err(e.into())),
+                        Err(e) => break 'defer_50 rt::Flow::Return(Err(e.into())),
                     };
                     assert_eq!(exec_vec(&vec![Str::lit("-h")]), 0);
                     assert_eq!(exec_vec(&vec![Str::lit("-V")]), 0);
@@ -1662,16 +1717,16 @@ fn stdin_dash_literal_help_version_and_exit_codes_match_jq() {
                 })
             };
             let _ = rt::sys::fs::remove_tree(&dir);
-            match end_49__ {
+            match end_50__ {
                 rt::Flow::Value(()) => {}
                 rt::Flow::Return(v) => return v,
             }
         }
         // A reader that closes the pipe is a failed write: jq exits 2 (only help is best-effort).
         {
-            let _layer_53 = rt::sys::SystemFs::provide();
-            let _layer_54 = rt::sys::stdio::BrokenPipe::provide();
-            let _layer_55 = TestHost::provide();
+            let _layer_54 = rt::sys::SystemFs::provide();
+            let _layer_55 = rt::sys::stdio::BrokenPipe::provide();
+            let _layer_56 = TestHost::provide();
 
             assert_eq!(exec_vec(&vec![Str::lit("-h")]), 0);
             assert_eq!(exec_vec(&vec![Str::lit("-V")]), 2);
@@ -1679,8 +1734,8 @@ fn stdin_dash_literal_help_version_and_exit_codes_match_jq() {
         }
         // A full disk fails every write; only help ignores it (jq prints help best-effort).
         {
-            let _layer_56 = rt::sys::SystemFs::provide();
-            let _layer_57 = rt::sys::stdio::Full::provide();
+            let _layer_57 = rt::sys::SystemFs::provide();
+            let _layer_58 = rt::sys::stdio::Full::provide();
 
             assert_eq!(exec_vec(&vec![Str::lit("-h")]), 0);
             assert_eq!(exec_vec(&vec![Str::lit("-V")]), 2);
@@ -1694,23 +1749,23 @@ fn stdin_dash_literal_help_version_and_exit_codes_match_jq() {
 fn multi_file_missing_input_continues_and_exits_2() {
     rt::testing::check(|| {
         {
-            let _layer_61 = rt::sys::SystemEnv::provide();
-            let _layer_62 = rt::sys::SystemFs::provide();
-            let _layer_63 = rt::sys::stdio::Null::provide();
+            let _layer_62 = rt::sys::SystemEnv::provide();
+            let _layer_63 = rt::sys::SystemFs::provide();
+            let _layer_64 = rt::sys::stdio::Null::provide();
 
             let dir: Str = fresh_dir("multi_io")?;
-            let end_58__ = 'defer_58: {
+            let end_59__ = 'defer_59: {
                 let ok_file: Str = rt::text(&[&dir, &"/ok.json"]);
                 let str_file: Str = rt::text(&[&dir, &"/str.json"]);
                 let missing: Str = rt::text(&[&dir, &"/missing.json"]);
                 let deep_file: Str = rt::text(&[&dir, &"/deep.json"]);
                 match rt::sys::fs::write(&ok_file, &"{\"a\":1}\n".as_bytes().to_vec()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_58 Err(e.into()),
+                    Err(e) => break 'defer_59 Err(e.into()),
                 };
                 match rt::sys::fs::write(&str_file, &"\"hi\"\n".as_bytes().to_vec()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_58 Err(e.into()),
+                    Err(e) => break 'defer_59 Err(e.into()),
                 };
                 let mut deep: Bytes = Bytes::new();
                 for _i in 0..200u64 {
@@ -1721,7 +1776,7 @@ fn multi_file_missing_input_continues_and_exits_2() {
                 }
                 match rt::sys::fs::write(&deep_file, &deep) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_58 Err(e.into()),
+                    Err(e) => break 'defer_59 Err(e.into()),
                 };
                 // Missing file + valid file: reports error, continues processing valid file, exits 2.
                 assert_eq!(
@@ -1773,7 +1828,7 @@ fn multi_file_missing_input_continues_and_exits_2() {
                 let bad_file: Str = rt::text(&[&dir, &"/bad.json"]);
                 match rt::sys::fs::write(&bad_file, &"[1,]\n".as_bytes().to_vec()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_58 Err(e.into()),
+                    Err(e) => break 'defer_59 Err(e.into()),
                 };
                 assert_eq!(
                     exec_vec(&vec![
@@ -1797,7 +1852,7 @@ fn multi_file_missing_input_continues_and_exits_2() {
                 Ok(())
             };
             let _ = rt::sys::fs::remove_tree(&dir);
-            end_58__
+            end_59__
         }
     });
 }
@@ -1806,12 +1861,12 @@ fn multi_file_missing_input_continues_and_exits_2() {
 fn streaming_ndjson_flushes_valid_output_before_a_parse_or_runtime_error() {
     rt::testing::check(|| {
         {
-            let _layer_65 = rt::sim::SimDisk::provide();
-            let _layer_66 = rt::sys::stdio::Capture::provide();
-            let _layer_67 = TestHost::provide();
+            let _layer_66 = rt::sim::SimDisk::provide();
+            let _layer_67 = rt::sys::stdio::Capture::provide();
+            let _layer_68 = TestHost::provide();
 
             {
-                let _layer_64 = rt::sys::SimFs::provide();
+                let _layer_65 = rt::sys::SimFs::provide();
 
                 // Fast-path `.a` over stdin flushes `1\n` before reporting `NOTJSON` and exiting 5.
                 rt::sys::stdio::Capture::feed_text("{\"a\":1}\nNOTJSON\n{\"a\":4}\n");
@@ -1854,9 +1909,9 @@ fn streaming_ndjson_flushes_valid_output_before_a_parse_or_runtime_error() {
 fn a_streamed_epipe_exits_2_the_status_jq_answers_for_a_refused_write() {
     rt::testing::check(|| {
         {
-            let _layer_68 = rt::sys::MemFs::provide();
-            let _layer_69 = rt::sys::stdio::BrokenPipe::provide();
-            let _layer_70 = TestHost::provide();
+            let _layer_69 = rt::sys::MemFs::provide();
+            let _layer_70 = rt::sys::stdio::BrokenPipe::provide();
+            let _layer_71 = TestHost::provide();
 
             assert_eq!(
                 exec_words(&[Str::lit("-n"), Str::lit("1")], DEFAULT_STACK_BYTES),
@@ -1896,9 +1951,9 @@ fn unbounded_generators_stop_immediately_on_epipe_and_exit_2() {
     rt::testing::check(|| {
         // Stopping promptly is half the contract; the other half is jq's status, 2, not a silent 0.
         {
-            let _layer_71 = rt::sys::MemFs::provide();
-            let _layer_72 = rt::sys::stdio::BrokenPipe::provide();
-            let _layer_73 = TestHost::provide();
+            let _layer_72 = rt::sys::MemFs::provide();
+            let _layer_73 = rt::sys::stdio::BrokenPipe::provide();
+            let _layer_74 = TestHost::provide();
 
             assert_eq!(
                 exec_words(
@@ -1946,7 +2001,7 @@ fn unbounded_generators_stop_immediately_on_epipe_and_exit_2() {
 #[test]
 fn b_and_binary_are_accepted_as_no_ops_matching_default_raw_output() {
     rt::testing::check(|| {
-        let _layer_74 = rt::sys::MemFs::provide();
+        let _layer_75 = rt::sys::MemFs::provide();
 
         let (base_c, base_o) = cli_bytes(b"{\"a\":1}\n", &[Str::lit("-c"), Str::lit(".")]);
         let (short_c, short_o) = cli_bytes(
@@ -1976,7 +2031,7 @@ fn b_and_binary_are_accepted_as_no_ops_matching_default_raw_output() {
 #[test]
 fn help_documents_every_implemented_flag_without_stale_color_or_indent_claims() {
     rt::testing::check(|| {
-        let _layer_76 = rt::sys::MemFs::provide();
+        let _layer_77 = rt::sys::MemFs::provide();
 
         let (hc, ho, he) = cli_text("", &[Str::lit("--help")])?;
         assert!(hc == 0 && he == "");
@@ -2017,8 +2072,8 @@ fn help_documents_every_implemented_flag_without_stale_color_or_indent_claims() 
 /// Runs one command line over raw `stdin` bytes, answering its exit code and raw stdout.
 pub(crate) fn cli_bytes(stdin: &[u8], words: &[Str]) -> (u8, Vec<u8>) {
     {
-        let _layer_77 = rt::sys::stdio::Capture::provide();
-        let _layer_78 = TestHost::provide();
+        let _layer_78 = rt::sys::stdio::Capture::provide();
+        let _layer_79 = TestHost::provide();
 
         rt::sys::stdio::Capture::feed(stdin);
         let code: u8 = exec_words(words, DEFAULT_STACK_BYTES);
@@ -2034,7 +2089,7 @@ pub(crate) fn parse_vec(words: &Vec<Str>) -> Result<Cli, Fault> {
 /// Runs a word vector over the default stack and answers its exit code.
 pub(crate) fn exec_vec(words: &Vec<Str>) -> u8 {
     {
-        let _layer_79 = TestHost::provide();
+        let _layer_80 = TestHost::provide();
 
         exec_words(words, DEFAULT_STACK_BYTES)
     }
@@ -2042,7 +2097,7 @@ pub(crate) fn exec_vec(words: &Vec<Str>) -> u8 {
 
 pub(crate) fn parse_layout(words: &Vec<Str>) -> Result<Layout, Fault> {
     {
-        let _layer_80 = rt::sys::MemFs::provide();
+        let _layer_81 = rt::sys::MemFs::provide();
 
         Ok(parse_args_from(words)?.layout)
     }
@@ -2052,9 +2107,9 @@ pub(crate) fn parse_layout(words: &Vec<Str>) -> Result<Layout, Fault> {
 fn w33zone_host_zone_name_follows_symlinked_tzif_zoneinfo_files() {
     rt::testing::check(|| {
         {
-            let _layer_82 = rt::sys::SystemFs::provide();
-            let _layer_83 = rt::sys::SystemEnv::provide();
-            let _layer_84 = rt::sys::SystemProcess::provide();
+            let _layer_83 = rt::sys::SystemFs::provide();
+            let _layer_84 = rt::sys::SystemEnv::provide();
+            let _layer_85 = rt::sys::SystemProcess::provide();
 
             let tmp = rt::TempDir::with_prefix("bjq-tz")?;
             let mut tmp_scope = Scoped::new(tmp, rt::TempDir::close_quiet);
@@ -2081,7 +2136,7 @@ fn w33zone_host_zone_name_follows_symlinked_tzif_zoneinfo_files() {
             rt::sys::arg(&mut mk2, &dangling);
             let _ = rt::sys::process::run_status(&mk2)?;
             {
-                let _layer_81 = rt::sys::env::Test::provide();
+                let _layer_82 = rt::sys::env::Test::provide();
 
                 rt::sys::env::Test::set("TZ", &rt::text(&[&":", &link]));
                 assert_eq!(&*host_zone_name(-18000), "EST");

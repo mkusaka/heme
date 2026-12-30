@@ -43,18 +43,19 @@ The program is called `hsd` in its messages.
 
 ## Test map
 
-| Upstream | Rust | Tests |
-| --- | --- | --- |
-| `class_tests.blood` | `tests/class.rs` | 2 |
-| `cli_path_fidelity_tests.blood` | `tests/cli_path_fidelity.rs` | 1 |
-| `literal_tests.blood` | `tests/literal.rs` | 12 |
-| `pivot_tests.blood` | `tests/pivot.rs` | 3 |
-| `preview_tests.blood` | `tests/preview.rs` | 1 |
-| `regex_tests.blood` | `tests/regex.rs` | 21 |
-| `sd_tests.blood` | `tests/sd.rs` | 15 |
-| `stream_tests.blood` | `tests/stream.rs` | 6 |
+| Blood test file | Tests | Rust | Translated |
+|---|---|---|---|
+| `apps/blood-sd/class_tests.blood` | 2 | `tests/class.rs` | 2 |
+| `apps/blood-sd/cli_path_fidelity_tests.blood` | 1 | `tests/cli_path_fidelity.rs` | 1 |
+| `apps/blood-sd/literal_tests.blood` | 12 | `tests/literal.rs` | 12 |
+| `apps/blood-sd/pivot_tests.blood` | 3 | `tests/pivot.rs` | 3 |
+| `apps/blood-sd/preview_tests.blood` | 1 | `tests/preview.rs` | 1 |
+| `apps/blood-sd/regex_tests.blood` | 22 | `tests/regex.rs` | 22 |
+| `apps/blood-sd/sd_tests.blood` | 15 | `tests/sd.rs` | 15 |
+| `apps/blood-sd/stream_tests.blood` | 6 | `tests/stream.rs` | 6 |
+| Total | 62 | | 62 |
 
-## Checks
+## Earlier checks (Blood v0.0.25)
 
 - Upstream tests: 61 of 61 on macOS ARM64, Linux ARM64 and Linux x86-64. The one limit on allocations is checked. The tests beside them,
   which start the program (`tests/cli.rs`), pass on all three too.

@@ -1,0 +1,20 @@
+{
+ "tui.kit|card": [
+  "body"
+ ],
+ "tui.kit|modal": [
+  "body"
+ ],
+ "tui.kit|panel": [
+  "body"
+ ],
+ "tui.kit|table_row": [
+  "body"
+ ],
+ "tui|Runtime.paint_with_canvas": [
+  "after_paint"
+ ],
+ "tui|Runtime.render_with_canvas": [
+  "after_paint"
+ ]
+}

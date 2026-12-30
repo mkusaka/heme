@@ -405,7 +405,9 @@ out.push_str("-u)");
 /// NUL-multiline (`-z` with `m`/`M`) carries `(?-msu)` because callers split on NUL so `^`/`$`
 /// anchor to NUL boundaries while `.` and `[^...]` still exclude LF (matching `LC_ALL=C gsed 4.9`).
 /// Backreferences force the PCRE engine; otherwise the pattern builds a `Matcher` (flat DFA) plus a `Pike` for captures.
-pub(crate) fn compile_sed_regex(raw_pat: &[u8], dialect: RegexDialect, flags: RegexFlags) -> Result<CompiledRegex, SedError> {
+pub(crate) fn compile_sed_regex(src_pat: &[u8], dialect: RegexDialect, flags: RegexFlags) -> Result<CompiledRegex, SedError> {
+let norm = normalize_regex_escapes(src_pat, flags)?;
+let raw_pat = &norm[..];
 let nul_multiline: bool = flags.multiline && flags.null_data;
 let lf_multiline: bool = flags.multiline && !flags.null_data;
 // A bare `^` or `$` outside multiline mode matches at exactly one offset of a line.
@@ -439,7 +441,7 @@ if tr.has_backref {
 let mut pat: Str = Str::lit("(?-u)");
 let body: Str = match rt::bytes::bytes_::to_str_ascii(&tr.ere) { Ok(v) => v, Err(Malformed { .. }) => return Err(make_error("Invalid regular expression")), };
 pat.push_str(&body);
-let opts: heme_regex::PcreOptions = heme_regex::PcreOptions { case_insensitive: flags.icase, multi_line: lf_multiline, dot_all: !flags.multiline, crlf: false, need_captures: true };
+let opts: heme_regex::PcreOptions = heme_regex::PcreOptions { case_insensitive: flags.icase, multi_line: lf_multiline, dot_all: !flags.multiline, crlf: false, need_captures: true, script_extensions: true };
 let matcher: heme_regex::PcreMatcher = match heme_regex::compile_pcre_with(&pat, opts) { Ok(v) => v, Err(heme_regex::Refused { .. }) => return Err(make_error("Invalid regular expression")), };
 return Ok(CompiledRegex { engine: RegexEngine::Pcre { matcher, icase: flags.icase, multiline: flags.multiline }, num_groups: tr.groups, has_captures: tr.groups > 0, icase: flags.icase, multiline: flags.multiline, nul_multiline, anchored_start: false, anchored_end: tr.anchored_end, prefilter_lit: Bytes::new(), cap1_wrap: None, exact_prefix_lit: false, trim_mode: 0, trim_table: Vec::new(), pfx_class_lo: 1, pfx_class_hi: 0 });
 }

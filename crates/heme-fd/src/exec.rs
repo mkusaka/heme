@@ -167,11 +167,25 @@ rt::push_byte(out, sep);
 push_mapped(out, stem, sep_on, sep_repl);
 }
 
+/// `path` as an owned buffer, rewriting path separators when `sep` is `.Some` (`.Some("")` strips).
+pub(crate) fn mapped_path(path: &[u8], sep: &Option<Str>) -> Bytes {
+let mut out: Bytes = Bytes::with_capacity(path.len());
+match sep {
+Some(s) => push_mapped(&mut out, path, true, s.as_bytes()),
+None => rt::push_bytes(&mut out, path),
+}
+out
+}
+
 /// `tokens` rendered for `path`: literals copied and placeholders expanded into the path's own
-/// bytes, so no decode ever stands between the walk and the child.
-pub(crate) fn render(tokens: &[FmtTok], path: &[u8]) -> Bytes {
+/// bytes, so no decode ever stands between the walk and the child. When `sep` is `.Some`, path
+/// separators inside expanded placeholders are rewritten to it (`.Some("")` strips them).
+pub(crate) fn render(tokens: &[FmtTok], path: &[u8], sep: &Option<Str>) -> Bytes {
 let mut out: Bytes = Bytes::with_capacity(path.len() + 8);
-expand_fmt_tokens(tokens, path, false, false, b"", &mut out);
+match sep {
+Some(s) => expand_fmt_tokens(tokens, path, false, true, s.as_bytes(), &mut out),
+None => expand_fmt_tokens(tokens, path, false, false, b"", &mut out),
+}
 out
 }
 
@@ -200,20 +214,20 @@ out
 
 /// This result's argv for `-x`: every word rendered, with the path appended when no word holds a
 /// placeholder.
-pub(crate) fn argv_one(words: &[Word], path: &[u8]) -> Vec<Bytes> {
+pub(crate) fn argv_one(words: &[Word], path: &[u8], sep: &Option<Str>) -> Vec<Bytes> {
 let mut argv: Vec<Bytes> = Vec::new();
 let mut has: bool = false;
 for w in words.iter() {
 match w {
 Word::Plain(t) => argv.push(bytes_of(t)),
 Word::Tokens(ts) => {
-argv.push(render(ts, path));
+argv.push(render(ts, path, sep));
 has = true;
 },
 }
 }
 if !has {
-argv.push(bytes_of(path));
+argv.push(mapped_path(path, sep));
 }
 argv
 }
@@ -268,26 +282,29 @@ n
 /// The argv bytes `path` adds to a batch: its own word when the command holds no placeholder, or
 /// its rendered placeholder word, plus the NUL that separates it. `-X` admits one placeholder
 /// word, so a result renders at most once.
-pub(crate) fn batch_result_bytes(words: &[Word], path: &[u8]) -> u64 {
+pub(crate) fn batch_result_bytes(words: &[Word], path: &[u8], sep: &Option<Str>) -> u64 {
 let mut i: u64 = 0;
 while i < words.len() as u64 {
 match &words[i as usize] {
 Word::Plain(_) => {},
-Word::Tokens(ts) => return render(ts, path).len() as u64 + 1,
+Word::Tokens(ts) => return render(ts, path, sep).len() as u64 + 1,
 }
 i += 1;
 }
-path.len() as u64 + 1
+if matches!(sep, None) {
+return path.len() as u64 + 1;
+}
+mapped_path(path, sep).len() as u64 + 1
 }
 
 /// The first result after the batch that starts at `start`: results join it while its argv stays
 /// inside `budget` bytes and `max_args` results. One result always joins its own batch, however
 /// long its name, because a single path cannot be split.
-pub(crate) fn batch_end_with(words: &[Word], paths: &[Bytes], start: u64, budget: u64, max_args: u64) -> u64 {
+pub(crate) fn batch_end_with(words: &[Word], paths: &[Bytes], start: u64, budget: u64, max_args: u64, sep: &Option<Str>) -> u64 {
 let mut bytes: u64 = batch_fixed_bytes(words);
 let mut end: u64 = start;
 while end < paths.len() as u64 && end - start < max_args {
-let cost: u64 = batch_result_bytes(words, &paths[end as usize]);
+let cost: u64 = batch_result_bytes(words, &paths[end as usize], sep);
 if end > start && bytes + cost > budget {
 break;
 }
@@ -298,13 +315,13 @@ end
 }
 
 /// [[batch_end_with]] at this host's byte budget and `--batch-size` (0 keeps bfd's own cap).
-pub(crate) fn batch_end(words: &[Word], paths: &[Bytes], start: u64, max_args: u64) -> u64 {
-batch_end_with(words, paths, start, batch_byte_budget(), max_args)
+pub(crate) fn batch_end(words: &[Word], paths: &[Bytes], start: u64, max_args: u64, sep: &Option<Str>) -> u64 {
+batch_end_with(words, paths, start, batch_byte_budget(), max_args, sep)
 }
 
 /// The argv for one batch: the one placeholder word rendered once per result in place, and every
 /// path appended when the command holds no placeholder.
-pub(crate) fn argv_batch(words: &[Word], paths: &[Bytes], first: u64, last: u64) -> Vec<Bytes> {
+pub(crate) fn argv_batch(words: &[Word], paths: &[Bytes], first: u64, last: u64, sep: &Option<Str>) -> Vec<Bytes> {
 let mut argv: Vec<Bytes> = Vec::new();
 let mut any_token: bool = false;
 for w in words.iter() {
@@ -313,14 +330,14 @@ Word::Plain(t) => argv.push(bytes_of(t)),
 Word::Tokens(ts) => {
 any_token = true;
 for i in first..last {
-argv.push(render(ts, &paths[i as usize]));
+argv.push(render(ts, &paths[i as usize], sep));
 }
 },
 }
 }
 if !any_token {
 for i in first..last {
-argv.push(bytes_of(&paths[i as usize]));
+argv.push(mapped_path(&paths[i as usize], sep));
 }
 }
 argv
@@ -403,7 +420,7 @@ Some((run_in, paths, width, window))
 }
 
 impl Exec {
-pub fn run(&self, blob: &[u8], threads: u64, cwd: &Option<Str>, batch_size: u64) -> u8 {
+pub fn run(&self, blob: &[u8], threads: u64, cwd: &Option<Str>, batch_size: u64, path_separator: &Option<Str>) -> u8 {
 let (run_in, paths, width, window) = match exec_setup(blob, threads, cwd) {
 Some(s) => s,
 None => return 0,
@@ -422,8 +439,9 @@ if self.batch {
 // `fd` batches too: one child cannot carry a command line the OS refuses, so the walk's
 // whole result set runs as many children as its argv budget needs, in order.
 while start < view.len() as u64 && (chunk.len() as u64) < window {
-let last: u64 = batch_end(&self.words, view, start, max_args);
-chunk.push(command_of(argv_batch(&self.words, view, start, last), &run_in));
+let last: u64 = batch_end(&self.words, view, start, max_args, path_separator);
+let argv: Vec<Bytes> = argv_batch(&self.words, view, start, last, path_separator);
+chunk.push(command_of(argv, &run_in));
 start = last;
 }
 } else {
@@ -435,7 +453,8 @@ rem
 };
 buf_reserve(&mut chunk, take);
 for i in start..(start + take) {
-chunk.push(command_of(argv_one(&self.words, &view[i as usize]), &run_in));
+let argv: Vec<Bytes> = argv_one(&self.words, &view[i as usize], path_separator);
+chunk.push(command_of(argv, &run_in));
 }
 start += take;
 }
@@ -480,12 +499,12 @@ impl Exec {
 /// order `fd 10.5.2` documents for stacked `--exec`. A single command (and every `-X` batch set,
 /// where each command receives the whole result set) takes [[Exec.run]] unchanged, so the ordinary
 /// run keeps the same windowing and forwarding.
-pub fn run_many(specs: &[Exec], blob: &[u8], threads: u64, cwd: &Option<Str>, batch_size: u64) -> u8 {
+pub fn run_many(specs: &[Exec], blob: &[u8], threads: u64, cwd: &Option<Str>, batch_size: u64, path_separator: &Option<Str>) -> u8 {
 if specs.is_empty() {
 return 0;
 }
 if specs.len() == 1 {
-return Exec::run(&specs[0], blob, threads, cwd, batch_size);
+return Exec::run(&specs[0], blob, threads, cwd, batch_size, path_separator);
 }
 let mut all_one: bool = true;
 for i in 0..specs.len() as u64 {
@@ -498,7 +517,7 @@ all_one = false;
 if !all_one {
 let mut code: u8 = 0;
 for i in 0..specs.len() as u64 {
-let rc: u8 = Exec::run(&specs[i as usize], blob, threads, cwd, batch_size);
+let rc: u8 = Exec::run(&specs[i as usize], blob, threads, cwd, batch_size, path_separator);
 if rc != 0 {
 code = rc;
 }
@@ -543,7 +562,8 @@ for r in 0..n {
 if !alive[r as usize] {
 continue;
 }
-cmds.push(command_of(argv_one(&specs[k as usize].words, &view[(start + r) as usize]), &run_in));
+let argv: Vec<Bytes> = argv_one(&specs[k as usize].words, &view[(start + r) as usize], path_separator);
+cmds.push(command_of(argv, &run_in));
 rows.push(r);
 }
 if cmds.is_empty() {

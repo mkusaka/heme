@@ -8,8 +8,8 @@ use crate::*;
 //   B  WholeTranslit        one y/src/dst/ LUT, SIMD when it is a contiguous shift.
 //   C  LineFilter           /re/d and -n /re/p over complete lines.
 //   D  LineSlice            Np / N,Mp / Nd / N,Md / Nq line-number slices.
-//   E1 SingleRegexSubst     one unaddressed global s///g: a contiguous [class]+ range or a
-//                           pivot pair scans the whole chunk, everything else line by line.
+//   E1 SingleRegexSubst     one unaddressed s/// (global, plain non-global literal, or quiet
+//                           `-n s///p` when `subst.print` is set); whole-chunk where possible.
 //   E3 AddressedSingleSubst one regex-addressed substitution (`/re/s/.../` or `/re/!s/.../`),
 //                           any `g` or nth flag.
 //   E2 LinearPipeline       2..16 unaddressed s/// / y/// plus /re/d in one pass; `s/^/` and
@@ -462,7 +462,7 @@ _ => false,
 },
 FastPlan::SingleRegexSubst(subst_id) => {
 let sid: u64 = subst_id.raw as u64;
-if sid >= prog.substs.len() as u64 || !prog.substs[sid as usize].is_plain_literal || prog.substs[sid as usize].nth > 1 {
+if sid >= prog.substs.len() as u64 || prog.substs[sid as usize].print || !prog.substs[sid as usize].is_plain_literal || prog.substs[sid as usize].nth > 1 {
 return false;
 }
 let Some(re) = prog.substs[sid as usize].re else {
@@ -497,7 +497,11 @@ _ => false,
 #[inline]
 pub(crate) fn fast_plan_is_inplace(prog: &Program, plan: FastPlan) -> bool {
 match plan {
-FastPlan::WholeTranslit { .. } | FastPlan::SingleRegexSubst(..) => true,
+FastPlan::WholeTranslit { .. } => true,
+FastPlan::SingleRegexSubst(subst_id) => {
+let sid: u64 = subst_id.raw as u64;
+sid < prog.substs.len() as u64 && !prog.substs[sid as usize].print
+},
 FastPlan::GlobalLiteralChain => prog.instrs.len() == 1,
 _ => false,
 }

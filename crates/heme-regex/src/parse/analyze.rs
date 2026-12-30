@@ -143,7 +143,8 @@ let step: u64 = if bc == 0 {
 bc
 };
 if *max == u64::MAX {
-let extra: u64 = if *possessive {
+let nullable_star = *min == 0 && pat_least(parts, *body) == 0;
+let extra: u64 = if *possessive || nullable_star {
 2
 } else {
 1
@@ -494,8 +495,8 @@ best = req_pick_better(best, sub);
 _ => {
 let sub: Vec<RequiredLiteral> = req_lits_walk(parts, sets, kid, depth + 1);
 let mut appended: bool = false;
-// Extend the current contiguous run when `kid` is a capture or small exact
-// series (e.g. `(?:TODO)` or `(a|b)`), preserving full-run selectivity.
+// Extend the current contiguous run only when `kid` is a `Part.Capture`
+// unwrapping via `pat_bare_root` to a single exact-ASCII-byte `Part.Sym`.
 if matches!(parts[kid as usize], Part::Capture { .. }) {
 let bare: u64 = pat_bare_root(parts, kid);
 if let Part::Sym(set) = &parts[bare as usize] {

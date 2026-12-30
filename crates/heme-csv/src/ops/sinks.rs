@@ -28,18 +28,12 @@ pub fn tsv_sink(in_opts: heme_csv_lib::Options, comment: Option<u8>) -> TsvSink 
 TsvSink { out: record_out(comment), in_opts, out_opts: heme_csv_lib::Options::tsv(), col: 0, first_empty: false, chunk_has_tab: false, row_out_save: 0 }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct TsvPlainRes {
-pub ok: bool,
-pub rows: u64,
-}
-
 /// Convert a quote-, CR-, and tab-free LF-terminated prefix `data[0..end]` directly into
 /// `out` via 64-byte `2x u8x32` `select(delim -> '\t')`, counting rows in the same pass.
-/// Returns `ok: false` without advancing `out.len` if any quote, CR, or tab is encountered.
-pub(crate) fn emit_tsv_plain_lf(data: &[u8], end: u64, delim: u8, quote: u8, out: &mut Out) -> TsvPlainRes {
+/// Returns `.None` without advancing `out.len` if any quote, CR, or tab is encountered.
+pub(crate) fn emit_tsv_plain_lf(data: &[u8], end: u64, delim: u8, quote: u8, out: &mut Out) -> Option<u64> {
 if end == 0 {
-return TsvPlainRes { ok: true, rows: 0 };
+return Some(0);
 }
 let base: u64 = out.len;
 out.ensure(end);
@@ -59,7 +53,7 @@ let v1 = U8x32::load(w0_, 32);
 let bad0 = v0.eq(vq) | v0.eq(vcr) | v0.eq(vtab);
 let bad1 = v1.eq(vq) | v1.eq(vcr) | v1.eq(vtab);
 if (bad0 | bad1).any() {
-return TsvPlainRes { ok: false, rows: 0 };
+return None;
 }
 let nl = v0.eq(vnl).bitmask() as u64 | ((v1.eq(vnl).bitmask() as u64) << 32u64);
 rows = rows.wrapping_add(nl.count_ones() as u64);
@@ -72,7 +66,7 @@ at = at.wrapping_add(64);
 while at < end {
 let b = data[at as usize];
 if b == quote || b == 13 || b == 9 {
-return TsvPlainRes { ok: false, rows: 0 };
+return None;
 }
 if b == 10 {
 rows = rows.wrapping_add(1);
@@ -85,7 +79,7 @@ b
 at = at.wrapping_add(1);
 }
 out.len = base.wrapping_add(end);
-TsvPlainRes { ok: true, rows }
+Some(rows)
 }
 
 impl heme_csv_lib::PlainSink for TsvSink {

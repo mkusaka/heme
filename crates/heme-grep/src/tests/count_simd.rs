@@ -1329,7 +1329,7 @@ Ok(())
 });
 }
 
-pub(crate) fn count_lit_matches_needles(t: &mut Tape, sl: &[u8], needles: &[Str], bad_pr: LitScanProbe) -> bool {
+pub(crate) fn count_lit_matches_needles(sl: &[u8], needles: &[Str], bad_pr: LitScanProbe) -> bool {
 for ni in 0u64..needles.len() as u64 {
 let nd_v: Vec<u8> = needles[ni as usize].as_bytes().to_vec();
 let nd = &nd_v[..];
@@ -1337,17 +1337,17 @@ let want: u64 = ref_count_lines_naive(sl, nd);
 let got: u64 = count_literal_lines_simd(sl, nd, make_lit_probe(nd, false));
 let got_bad: u64 = count_literal_lines_simd(sl, nd, bad_pr);
 if got != want || got_bad != want {
-t.show("needle", &needles[ni as usize]);
-t.show("want", want);
-t.show("got", got);
-t.show("got_bad", got_bad);
+rt::testing::Gen::show("needle", &needles[ni as usize]);
+rt::testing::Gen::show("want", &want);
+rt::testing::Gen::show("got", &got);
+rt::testing::Gen::show("got_bad", &got_bad);
 return false;
 }
 }
 true
 }
 
-pub(crate) fn count_lit_fold_matches_needles(t: &mut Tape, rsl: &[u8], lsl: &[u8], needles: &[Str], bad_pr: LitScanProbe) -> bool {
+pub(crate) fn count_lit_fold_matches_needles(rsl: &[u8], lsl: &[u8], needles: &[Str], bad_pr: LitScanProbe) -> bool {
 for ni in 0u64..needles.len() as u64 {
 let nd_v: Vec<u8> = needles[ni as usize].as_bytes().to_vec();
 let nd = &nd_v[..];
@@ -1355,10 +1355,10 @@ let want: u64 = ref_count_lines_naive(lsl, nd);
 let got: u64 = count_lit_fold_lines_simd(rsl, nd, make_lit_probe(nd, true));
 let got_bad: u64 = count_lit_fold_lines_simd(rsl, nd, bad_pr);
 if got != want || got_bad != want {
-t.show("needle", &needles[ni as usize]);
-t.show("want", want);
-t.show("got", got);
-t.show("got_bad", got_bad);
+rt::testing::Gen::show("needle", &needles[ni as usize]);
+rt::testing::Gen::show("want", &want);
+rt::testing::Gen::show("got", &got);
+rt::testing::Gen::show("got_bad", &got_bad);
 return false;
 }
 }
@@ -1468,16 +1468,30 @@ let (dc, da) = count_lit_rare_prefix(&dense, b"ok!", 2, b'!');
 assert!(da < dense.len() as u64 - 2 && dc > 0);
 let d_sl = &dense[..];
 assert_eq!(count_literal_lines_simd(d_sl, b"ok!", make_lit_probe(b"ok!", false)), ref_count_lines_naive(d_sl, b"ok!"));
-// All length tiers (1, 2, 3, 4, 5, 8, 10, 16, 20) across boundary sizes and bad probe fallback.
+// Multiple matches spanning 64B and 128B boundaries on a single line count once; no trailing NL works.
+let mut one: Bytes = Bytes::new();
+for _ in 0u64..40 {
+rt::push_bytes(&mut one, b"WARN....");
+}
+assert_eq!(count_literal_lines_simd(&one, b"WARN", make_lit_probe(b"WARN", false)), 1);
+let no_nl: &[u8] = b"xxxxWARN";
+assert_eq!(count_literal_lines_simd(no_nl, b"WARN", make_lit_probe(b"WARN", false)), 1);
+Ok(())
+});
+}
+
+#[test]
+fn count_literal_lines_simd_matches_naive_oracle_across_length_tiers_and_boundary_sizes() {
+rt::testing::prop("bgrep.count_literal_lines_simd matches naive oracle across length tiers and boundary sizes", Some(11400714819323198485), 5, || {
+let bad_pr: LitScanProbe = LitScanProbe { has_pair: true, k1: 99, k2: 99, c1: 0, m1: 0, c2: 0, m2: 0 };
 let needles: &[Str] = &[Str::lit("!"), Str::lit("z"), Str::lit("ok"), Str::lit("ok!"), Str::lit("WARN"), Str::lit("this"), Str::lit("alpha"), Str::lit("01234567"), Str::lit("dictionary"), Str::lit("0123456789abcdef"), Str::lit("abcdefghijklmnopqrst")];
 let sizes: &[u64] = &[0, 1, 2, 3, 4, 16, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256, 257, 513, 1025];
 let mut buf: Bytes = Bytes::new();
 for si in 0u64..sizes.len() as u64 {
 let target: u64 = sizes[si as usize];
-rt::testing::property("bgrep_count_lit_lines_simd", 0x9e37_79b9_7f4a_7c15 ^ si, 4, |t: &mut Tape| {
 buf.clear();
 while (buf.len() as u64) < target {
-let r: u64 = t.pick(16);
+let r: u64 = rt::testing::Gen::below(16);
 if r == 0 {
 rt::push_byte(&mut buf, b'\n');
 } else if r == 1 && target >= 4 {
@@ -1487,21 +1501,12 @@ rt::push_bytes(&mut buf, b"dictionary0123456789abcdefghijklmnopqrst");
 } else if r == 3 {
 rt::push_bytes(&mut buf, b"alpha01234567");
 } else {
-rt::push_byte(&mut buf, b'a' + t.pick(26) as u8);
+rt::push_byte(&mut buf, b'a' + rt::testing::Gen::below(26) as u8);
 }
 }
-t.show("target", target);
-count_lit_matches_needles(t, &(&buf)[..target as usize], needles, bad_pr)
-});
+rt::testing::Gen::show("target", &target);
+assert!(count_lit_matches_needles(&(&buf)[..target as usize], needles, bad_pr));
 }
-// Multiple matches spanning 64B and 128B boundaries on a single line count once; no trailing NL works.
-let mut one: Bytes = Bytes::new();
-for _ in 0u64..40 {
-rt::push_bytes(&mut one, b"WARN....");
-}
-assert_eq!(count_literal_lines_simd(&one, b"WARN", make_lit_probe(b"WARN", false)), 1);
-let no_nl: &[u8] = b"xxxxWARN";
-assert_eq!(count_literal_lines_simd(no_nl, b"WARN", make_lit_probe(b"WARN", false)), 1);
 Ok(())
 });
 }
@@ -1533,44 +1538,6 @@ let bounded: &[u8] = b"aaaaaaaXbbbb";
 let single_pr: LitScanProbe = make_lit_probe(b"x", true);
 assert_eq!(find_fold_with_probe(bounded, 0, 7, b"x", single_pr), 7);
 assert_eq!(find_fold_with_probe(bounded, 0, 8, b"x", single_pr), 7);
-// count_lit_fold_lines_simd across length tiers, mixed case, boundary sizes, and bad probe.
-let bad_pr: LitScanProbe = LitScanProbe { has_pair: true, k1: 99, k2: 99, c1: 0, m1: 0, c2: 0, m2: 0 };
-let needles: &[Str] = &[Str::lit("!"), Str::lit("z"), Str::lit("x"), Str::lit("ok"), Str::lit("ok!"), Str::lit("warn"), Str::lit("this"), Str::lit("alpha"), Str::lit("handled"), Str::lit("01234567"), Str::lit("dictionary"), Str::lit("0123456789abcdef")];
-let sizes: &[u64] = &[0, 1, 2, 3, 4, 31, 32, 63, 64, 65, 127, 128, 129, 255, 256, 257, 513, 1025];
-let mut raw: Bytes = Bytes::new();
-let mut low: Bytes = Bytes::new();
-for si in 0u64..sizes.len() as u64 {
-let target: u64 = sizes[si as usize];
-rt::testing::property("bgrep_count_lit_fold_lines_simd", 0x517c_c1b7_2722_0a95 ^ si, 4, |t: &mut Tape| {
-raw.clear();
-low.clear();
-while (raw.len() as u64) < target {
-let r: u64 = t.pick(16);
-let chunk: &[u8] = if r == 0 {
-&b"\n"[..]
-} else if r == 1 && target >= 4 {
-&b"Ok!wArNThIs!Z"[..]
-} else if r == 2 && target >= 16 {
-&b"DiCtIoNaRy0123456789AbCdEf"[..]
-} else if r == 3 {
-&b"AlPhA HaNdLeD"[..]
-} else if t.bool() {
-&b"X"[..]
-} else {
-&b"e"[..]
-};
-for ci in 0u64..chunk.len() as u64 {
-if (raw.len() as u64) < target {
-let b: u8 = chunk[ci as usize];
-rt::push_byte(&mut raw, b);
-rt::push_byte(&mut low, b.to_ascii_lowercase());
-}
-}
-}
-t.show("target", target);
-count_lit_fold_matches_needles(t, &(&raw)[..target as usize], &(&low)[..target as usize], needles, bad_pr)
-});
-}
 // Multiple folded matches spanning 64B/128B boundaries on one line count once; no trailing NL.
 let mut one: Bytes = Bytes::new();
 for _ in 0u64..40 {
@@ -1603,14 +1570,14 @@ assert!(da < dense.len() as u64 - 3 && dc > 0);
 assert_eq!(count_lit_fold_lines_simd(&dense, b"warn", make_lit_probe(b"warn", true)), ref_count_lines_naive(&dlow, b"warn"));
 // Mapped-line speculative scan must not leak wrong line numbers or raw binary on PCRE2 error.
 {
-let _layer_151 = rt::sys::SystemFs::provide();
+let _layer_148 = rt::sys::SystemFs::provide();
 
 let dir: Str = rt::os::temp_dir("/tmp", "b2_bgrep_w5_pcre")?;
-let end_144__ = 'defer_144: {
-let o_ln: Options = match argv_opts(&[Str::lit("--mmap"), Str::lit("-j1"), Str::lit("-I"), Str::lit("-n"), Str::lit("-P"), Str::lit("((a+)+)b\\1")]) { Ok(v) => v, Err(e) => break 'defer_144 Err(e.into()) };
-let o_tx: Options = match argv_opts(&[Str::lit("--mmap"), Str::lit("-j1"), Str::lit("-I"), Str::lit("-a"), Str::lit("-n"), Str::lit("-P"), Str::lit("((a+)+)b\\1")]) { Ok(v) => v, Err(e) => break 'defer_144 Err(e.into()) };
-let e_ln: Engine = match Engine::new(&o_ln) { Ok(v) => v, Err(e) => break 'defer_144 Err(e.into()) };
-let e_tx: Engine = match Engine::new(&o_tx) { Ok(v) => v, Err(e) => break 'defer_144 Err(e.into()) };
+let end_141__ = 'defer_141: {
+let o_ln: Options = match argv_opts(&[Str::lit("--mmap"), Str::lit("-j1"), Str::lit("-I"), Str::lit("-n"), Str::lit("-P"), Str::lit("((a+)+)b\\1")]) { Ok(v) => v, Err(e) => break 'defer_141 Err(e.into()) };
+let o_tx: Options = match argv_opts(&[Str::lit("--mmap"), Str::lit("-j1"), Str::lit("-I"), Str::lit("-a"), Str::lit("-n"), Str::lit("-P"), Str::lit("((a+)+)b\\1")]) { Ok(v) => v, Err(e) => break 'defer_141 Err(e.into()) };
+let e_ln: Engine = match Engine::new(&o_ln) { Ok(v) => v, Err(e) => break 'defer_141 Err(e.into()) };
+let e_tx: Engine = match Engine::new(&o_tx) { Ok(v) => v, Err(e) => break 'defer_141 Err(e.into()) };
 let mut evil: Bytes = Bytes::with_capacity(43);
 for _ in 0u64..40 {
 rt::push_byte(&mut evil, b'a');
@@ -1640,21 +1607,21 @@ while (buf.len() as u64) < HUGE {
 rt::push_bytes(&mut buf, b"x\n");
 }
 {
-let wf: Fd = match rt::sys::fs::open(&p, OpenHow::Truncate) { Ok(v) => v, Err(e) => break 'defer_144 Err(e.into()) };
+let wf: Fd = match rt::sys::fs::open(&p, OpenHow::Truncate) { Ok(v) => v, Err(e) => break 'defer_141 Err(e.into()) };
 let _wf_guard = Scoped::new(wf, rt::os::close_quiet);
-match rt::sys::fs::write_all(wf, &buf) { Ok(v) => v, Err(e) => break 'defer_144 Err(e.into()) };
+match rt::sys::fs::write_all(wf, &buf) { Ok(v) => v, Err(e) => break 'defer_141 Err(e.into()) };
 }
-let fd: Fd = match rt::os::open(&p, rt::os::O_RDONLY, 0) { Ok(v) => v, Err(e) => break 'defer_144 Err(e.into()) };
+let fd: Fd = match rt::os::open(&p, rt::os::O_RDONLY, 0) { Ok(v) => v, Err(e) => break 'defer_141 Err(e.into()) };
 let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
 let mut carry: Bytes = Bytes::new();
 let mut sink: Bytes = Bytes::new();
 rt::push_bytes(&mut sink, b"pre\n");
 let mut ctx: Ctx = Ctx::new(0, 0);
 let pv: Vec<u8> = p.as_bytes().to_vec();
-let code: i32 = match 'try_149: {
-let _ = match try_search_huge_mapped_lines(&pv, &o_ln, &e_ln, fd, buf.len() as u64, PathOrigin::Explicit, &mut carry, &mut sink, &mut ctx, &make_paint(&pv, &o_ln, false, file_shape(&o_ln)), file_shape(&o_ln), SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'try_149 Err(e) };
+let code: i32 = match 'try_146: {
+let _ = match try_search_huge_mapped_lines(&pv, &o_ln, &e_ln, fd, buf.len() as u64, PathOrigin::Explicit, &mut carry, &mut sink, &mut ctx, &make_paint(&pv, &o_ln, false, file_shape(&o_ln)), file_shape(&o_ln), SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'try_146 Err(e) };
 Ok(0)
-} { Ok(v) => v, Err(rt::OneOf2::A(Errno { code: c })) => c, Err(e) => break 'defer_144 Err(e.into()), };
+} { Ok(v) => v, Err(rt::OneOf2::A(Errno { code: c })) => c, Err(e) => break 'defer_141 Err(e.into()), };
 assert_eq!(code, ERR_PCRE_MATCH_LIMIT);
 let want: &[u8] = if kind == 0 {
 &b"pre\n131073:aabaa\n"[..]
@@ -1666,10 +1633,10 @@ if kind == 1 {
 carry.clear();
 sink.clear();
 rt::push_bytes(&mut sink, b"pre\n");
-let tcode: i32 = match 'try_150: {
-let _ = match try_search_huge_mapped_lines(&pv, &o_tx, &e_tx, fd, buf.len() as u64, PathOrigin::Explicit, &mut carry, &mut sink, &mut ctx, &make_paint(&pv, &o_tx, false, file_shape(&o_tx)), file_shape(&o_tx), SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'try_150 Err(e) };
+let tcode: i32 = match 'try_147: {
+let _ = match try_search_huge_mapped_lines(&pv, &o_tx, &e_tx, fd, buf.len() as u64, PathOrigin::Explicit, &mut carry, &mut sink, &mut ctx, &make_paint(&pv, &o_tx, false, file_shape(&o_tx)), file_shape(&o_tx), SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'try_147 Err(e) };
 Ok(0)
-} { Ok(v) => v, Err(rt::OneOf2::A(Errno { code: c })) => c, Err(e) => break 'defer_144 Err(e.into()), };
+} { Ok(v) => v, Err(rt::OneOf2::A(Errno { code: c })) => c, Err(e) => break 'defer_141 Err(e.into()), };
 assert_eq!(tcode, ERR_PCRE_MATCH_LIMIT);
 assert!(&sink == b"pre\n131073:aabaa\x00\n");
 }
@@ -1680,7 +1647,49 @@ Ok(())
 let _ = rt::os::remove_all(&dir);
 
 }
-end_144__
+end_141__
 }
+});
+}
+
+#[test]
+fn count_lit_fold_lines_simd_matches_naive_oracle_across_length_tiers_and_boundary_sizes() {
+rt::testing::prop("bgrep.count_lit_fold_lines_simd matches naive oracle across length tiers and boundary sizes", Some(5871781006564002453), 5, || {
+let bad_pr: LitScanProbe = LitScanProbe { has_pair: true, k1: 99, k2: 99, c1: 0, m1: 0, c2: 0, m2: 0 };
+let needles: &[Str] = &[Str::lit("!"), Str::lit("z"), Str::lit("x"), Str::lit("ok"), Str::lit("ok!"), Str::lit("warn"), Str::lit("this"), Str::lit("alpha"), Str::lit("handled"), Str::lit("01234567"), Str::lit("dictionary"), Str::lit("0123456789abcdef")];
+let sizes: &[u64] = &[0, 1, 2, 3, 4, 31, 32, 63, 64, 65, 127, 128, 129, 255, 256, 257, 513, 1025];
+let mut raw: Bytes = Bytes::new();
+let mut low: Bytes = Bytes::new();
+for si in 0u64..sizes.len() as u64 {
+let target: u64 = sizes[si as usize];
+raw.clear();
+low.clear();
+while (raw.len() as u64) < target {
+let r: u64 = rt::testing::Gen::below(16);
+let chunk: &[u8] = if r == 0 {
+&b"\n"[..]
+} else if r == 1 && target >= 4 {
+&b"Ok!wArNThIs!Z"[..]
+} else if r == 2 && target >= 16 {
+&b"DiCtIoNaRy0123456789AbCdEf"[..]
+} else if r == 3 {
+&b"AlPhA HaNdLeD"[..]
+} else if rt::testing::Gen::bool() {
+&b"X"[..]
+} else {
+&b"e"[..]
+};
+for ci in 0u64..chunk.len() as u64 {
+if (raw.len() as u64) < target {
+let b: u8 = chunk[ci as usize];
+rt::push_byte(&mut raw, b);
+rt::push_byte(&mut low, b.to_ascii_lowercase());
+}
+}
+}
+rt::testing::Gen::show("target", &target);
+assert!(count_lit_fold_matches_needles(&(&raw)[..target as usize], &(&low)[..target as usize], needles, bad_pr));
+}
+Ok(())
 });
 }

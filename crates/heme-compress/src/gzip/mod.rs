@@ -15,10 +15,10 @@ pub(crate) use rt::{
 };
 #[allow(unused_imports)]
 pub(crate) use std::cmp::Ordering;
-#[path = "gzip.rs"]
-mod gzip;
+#[path = "gzip/lib.rs"]
+mod gzip_lib;
 #[allow(unused_imports)]
-pub use gzip::*;
+pub use gzip_lib::*;
 #[path = "gzip/huffman.rs"]
 mod gzip_huffman;
 #[allow(unused_imports)]

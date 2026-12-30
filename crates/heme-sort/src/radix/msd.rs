@@ -909,7 +909,7 @@ if !has_heavy {
 return stripes;
 }
 let mut out: Vec<Stripe> = Vec::with_capacity((stripes.len() as u64 + workers) as usize);
-stripes.into_iter().for_each(|s: Stripe| {
+stripes.into_iter().for_each(|mut s: Stripe| {
 let rn: u64 = s.rows.len() as u64;
 let (blo, bhi) = if rn > limit {
 rdx_heavy_bucket(&s.ends, rn, limit)
@@ -926,8 +926,10 @@ if sw < 2 {
 out.push(s);
 } else {
 let mut parts: Vec<Stripe> = rdx_empty_stripes(sw);
-let sv = &s.rows[..];
 let chunk_sz: u64 = (bn + sw - 1) / sw;
+let has_nul = s.has_nul;
+{
+let sv = &s.rows[..];
 rt::tasks::par_for_chunks_mut::<Stripe>(&mut parts, 1, |idx, slot| {
 let c_lo: u64 = blo + idx * chunk_sz;
 if c_lo < bhi {
@@ -950,10 +952,11 @@ if k > mx {
 mx = k;
 }
 }
-slot[0] = Stripe { rows: sub_rows, ends: Vec::new(), min: mn, max: mx, has_nul: s.has_nul, all_le8: false };
+slot[0] = Stripe { rows: sub_rows, ends: Vec::new(), min: mn, max: mx, has_nul, all_le8: false };
 }
 }
 });
+}
 let mut gmin: u64 = u64::MAX;
 let mut gmax: u64 = 0;
 for p in 0u64..sw {
@@ -967,6 +970,8 @@ gmax = parts[p as usize].max;
 if gmin >= gmax {
 out.push(s);
 } else {
+let post_opt: Option<Stripe> = {
+let sv = &s.rows[..];
 if blo > 0 {
 let pre = sv[..blo as usize].to_vec();
 let mut pe: Vec<u64> = Vec::new();
@@ -977,12 +982,8 @@ if ev == blo {
 break;
 }
 }
-out.push(Stripe { rows: pre, ends: pe, min: 0, max: 0, has_nul: s.has_nul, all_le8: false });
+out.push(Stripe { rows: pre, ends: pe, min: 0, max: 0, has_nul, all_le8: false });
 }
-let sub_stripes = rdx_transpose(parts, false);
-sub_stripes.into_iter().for_each(|ss: Stripe| if !ss.rows.is_empty() {
-out.push(ss);
-});
 if bhi < rn {
 let post = sv[bhi as usize..rn as usize].to_vec();
 let mut te: Vec<u64> = Vec::new();
@@ -992,7 +993,20 @@ if ev >= bhi {
 te.push(ev - bhi);
 }
 }
-out.push(Stripe { rows: post, ends: te, min: 0, max: 0, has_nul: s.has_nul, all_le8: false });
+Some(Stripe { rows: post, ends: te, min: 0, max: 0, has_nul, all_le8: false })
+} else {
+None
+}
+};
+// Release `s` before transposing `parts` so peak index memory stays <= 2 * total rows.
+s.rows = Vec::new();
+s.ends = Vec::new();
+let sub_stripes = rdx_transpose(parts, false);
+sub_stripes.into_iter().for_each(|ss: Stripe| if !ss.rows.is_empty() {
+out.push(ss);
+});
+if let Some(ps) = post_opt {
+out.push(ps);
 }
 }
 }

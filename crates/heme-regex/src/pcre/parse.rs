@@ -269,7 +269,7 @@ let sid: u64 = pat_set(p, s)?;
 pat_checked_part(p, Part::Sym(sid), from)
 }
 
-/// Parse `\A`, `\z`, `\Z`, `\b`, `\B`, backreferences (`\1..\9`, `\10`..`\99`, `\g<..>`,
+/// Parse `\A`, `\z`, `\Z`, `\N`, `\b`, `\B`, backreferences (`\1..\9`, `\10`..`\99`, `\g<..>`,
 /// `\g{..}`, `\g'..'`, `\k<name>`), octal escapes (`\0dd`, `\ddd`), or delegate to `pat_escape`.
 pub(crate) fn pcre_parse_backslash(p: &mut Parser, u: &Unicode, ast: &mut PcreAst, from: u64, in_look: bool) -> Result<u64, Refused> {
 if p.at + 1 < p.text.len() as u64 {
@@ -325,6 +325,24 @@ alt_k.push(crlf_n);
 alt_k.push(vs_n);
 let alt_n: u64 = pat_checked_part(p, Part::Choice(alt_k), from)?;
 return pat_checked_part(p, Part::Atomic(alt_n), from);
+}
+if nb == b'N' {
+if p.at + 2 < p.text.len() as u64 && p.text.as_bytes()[(p.at + 2) as usize] == b'{' && !pcre_is_brace_quant_syntax(&p.text, p.at + 2) {
+return Err(Refused { from, to: p.at + 3, why: Str::lit("`\\N{...}` character escapes are not supported") });
+}
+p.at += 2;
+// `\N` always excludes line breaks, ignoring `(?s)` and `dot_all`.
+let breaks = if p.flags.crlf {
+pat_union(&pat_one(b'\n' as u64), &pat_one(b'\r' as u64))
+} else {
+pat_one(b'\n' as u64)
+};
+let s = if pat_runtime_bytes(p) {
+pat_byte_complement(&breaks)
+} else {
+pat_complement(&breaks)
+};
+return pat_symbol(p, s, from);
 }
 if nb == b'K' {
 if in_look {

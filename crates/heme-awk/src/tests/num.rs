@@ -5,11 +5,19 @@ use crate::tests_array::*;
 #[allow(unused_imports)]
 use crate::tests_compound_assign::*;
 #[allow(unused_imports)]
+use crate::tests_eval_parity::*;
+#[allow(unused_imports)]
 use crate::tests_fmt::*;
+#[allow(unused_imports)]
+use crate::tests_inline_budget::*;
 #[allow(unused_imports)]
 use crate::tests_opt::*;
 #[allow(unused_imports)]
 use crate::tests_parser::*;
+#[allow(unused_imports)]
+use crate::tests_pinv::*;
+#[allow(unused_imports)]
+use crate::tests_prefilter_arr_len::*;
 #[allow(unused_imports)]
 use crate::tests_record::*;
 #[allow(unused_imports)]

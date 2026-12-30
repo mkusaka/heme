@@ -16,18 +16,19 @@ TOOLS={'hsed':b2r.Conf('hsed','apps/bsed','bsed',{'regex':'heme_regex'},zeroed=F
  'binfmt':b2r.Conf('binfmt','pkg/binfmt','binfmt'),
  'hbench':b2r.Conf('hbench','apps/bbench','bbench',{'cli':'heme_cli','binfmt':'heme_binfmt'},raw={'BenchWaitSys':'crate::bench_wait_sys'}),
  'hsqlite':b2r.Conf('hsqlite','apps/bsqlite','bsqlitecli',{'cli':'heme_cli','bsqlite':'crate::engine'}),
- 'walk':b2r.Conf('walk','pkg/walk','walk'),
+ 'walk':b2r.Conf('walk','pkg/walk','walk',{'git':'heme_git::git'}),
  'csv':b2r.Conf('csv','pkg/csv','csv',shared={
   'StreamReader.buf':'a probe of the reader reads a view of it',
-  'OwnedRecord.spans':'the record is filled from its own spans'},leaves={('stop_at_three_fields','for_each_row'):
-  '`for_each_row` has no `defer` and changes nothing of the caller, and an error of its own comes second.'}),
+  'OwnedRecord.spans':'the record is filled from its own spans'},leaves={(caller,'for_each_row'):
+  '`for_each_row` has no `defer` and changes nothing of the caller, and an error of its own comes second.'
+  for caller in ('stop_on_three','Seeded quoted seams count physical breaks and decode doubled quotes')}),
  'hcsv':b2r.Conf('hcsv','apps/bcsv','bcsv',{'csv':'heme_csv_lib','cli':'heme_cli'}),
  'git':b2r.Conf('git','pkg/git','git',{'gitindex':'crate::gitindex'}),'gitindex':b2r.Conf('gitindex','pkg/gitindex','gitindex',{'git':'crate::git'}),
  'deflate':b2r.Conf('deflate','pkg/deflate','deflate'),'gzip':b2r.Conf('gzip','pkg/gzip','gzip',{'deflate':'crate::deflate'}),'zstd':b2r.Conf('zstd','pkg/zstd','zstd'),
  'hfd':b2r.Conf('hfd','apps/bfd','bfd',{'walk':'heme_walk','git':'heme_git::git','gitindex':'heme_git::gitindex','regex':'heme_regex','cli':'heme_cli'},raw={'SpecialFileSys':'crate::raw::special_file_sys'}),
  'hsd':b2r.Conf('hsd','apps/blood-sd','blood_sd',{'regex':'heme_regex','cli':'heme_cli'},rename={'blood-sd':'hsd'}),
  'ansi':b2r.Conf('ansi','pkg/ansi','ansi'),'hbat':b2r.Conf('hbat','apps/bbat','bbat',{'ansi':'heme_ansi','cli':'heme_cli'},rename={'bbat':'hbat'},raw={'PagerSigSym':'crate::raw::pager_sig_sym','GitEnvTestSys':'crate::raw::git_env_test_sys'}),
- 'html':b2r.Conf('html','pkg/html','html',skip=tuple(f for f in os.listdir(b2r.ROOT+'pkg/html') if not f.startswith('entity'))+('entity/syntax',)),   # only the entities
+ 'html':b2r.Conf('html','pkg/html','html',skip=tuple(f for f in os.listdir(b2r.ROOT+'pkg/html') if not f.startswith('entity'))),   # only the entities
  'md':b2r.Conf('md','pkg/md','md',{'ansi':'heme_ansi','html':'heme_html'}),
  'hmd':b2r.Conf('hmd','apps/bmd','bmd',{'ansi':'heme_ansi','html':'heme_html','md':'heme_md_lib','cli':'heme_cli'}),
  'fuzzy':b2r.Conf('fuzzy','pkg/fuzzy','fuzzy'),'diff':b2r.Conf('diff','pkg/diff','diff'),'toml':b2r.Conf('toml','pkg/toml','toml',grown=True),
@@ -121,6 +122,11 @@ def main():
         w.used=set();e=b2r.Emit(w,f);e.watch=True;e.msgs=[];c=e.file_out();p=os.path.join(out,out_name(f));os.makedirs(os.path.dirname(p),exist_ok=True)
         for z in set(re.findall(r'(?<![\w:.])[A-Z]\w+',c)):  # a type that only a pattern names
             if z not in w.user and not hasattr(b2r,'_'+z) and (z in w.struct or z in w.enum) and 'type '+z not in w.used and re.search(r'\bErr\('+z+r' \{',c): w.used.add('type '+z)
+        if t in ('walk','md'):
+            # Both import heme-rt's hand port of Blood's std.btree, not Rust's collection.
+            alias='AncestorMap' if t=='walk' else 'OrderedMap'
+            c=re.sub(r'\b(?:rt::)?BTreeMap(?=<|::new\()', alias, c)
+            w.used-={'type BTreeMap',*('std.BTreeMap.'+m for m in ('new','len','get_view','get_cloned','insert','remove','clear','is_empty','contains'))}
         open(p,'w').write(f'//! `{b2r.CONF.src[0]}/{f}`.\nuse crate::*;\n\n'+c);msgs+=e.msgs;prog|=set() if f.endswith('_tests.blood') else w.used;every|=w.used
     root=''
     for f in w.pkg:

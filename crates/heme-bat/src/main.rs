@@ -953,8 +953,8 @@ Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 }
 
-/// Detects the language, folds `git diff` changes into the gutter (or into `--diff` ranges), and
-/// renders the bytes already in hand.
+/// Detects the language, folds git index-to-worktree changes into the gutter (or `--diff` ranges),
+/// and renders the bytes already in hand.
 pub(crate) fn render_loaded(data: &[u8], display_name: &str, opts: &mut RenderOpts, inp: &InputSpec, forced_lang: Option<Lang>, cfg: &Config, sgr: &ThemeSgr, out: &mut Bytes, scratch: &mut Bytes, spans: &mut Vec<TokenSpan>, ls: &mut LazySink) -> FileOutcome {
 opts.lang = match forced_lang {
 Some(l) => l,

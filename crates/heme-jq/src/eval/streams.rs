@@ -39,22 +39,9 @@ pub(crate) fn join_stream_limited(
                     conts,
                     at,
                 );
-                let failed: Option<Fault> = match 'try_4: {
-                    match eval_stage_limited(ast, b, &inner, 0, input, stop, sink) {
-                        Ok(v) => v,
-                        Err(e) => break 'try_4 Err(e),
-                    };
-                    Ok(None)
-                } {
-                    Ok(v) => v,
-                    Err(Fault { kind, msg, path }) => Some(Fault {
-                        kind,
-                        msg: msg.clone(),
-                        path: path.clone(),
-                    }),
-                };
+                let rr = eval_stage_limited(ast, b, &inner, 0, input, stop, sink);
                 truncate_vec_values_iter(&mut ast.binds, slot);
-                if let Some(err) = &failed {
+                if let Err(err) = &rr {
                     break 'defer_2 Err(err.clone());
                 }
             }
@@ -155,22 +142,9 @@ pub(crate) fn bind_stream_limited(
         conts,
         at,
     );
-    let failed: Option<Fault> = match 'try_6: {
-        match eval_stage_limited(ast, expr, &inner, 0, v, stop, sink) {
-            Ok(v) => v,
-            Err(e) => break 'try_6 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(Fault { kind, msg, path }) => Some(Fault {
-            kind,
-            msg: msg.clone(),
-            path: path.clone(),
-        }),
-    };
+    let rr = eval_stage_limited(ast, expr, &inner, 0, v, stop, sink);
     truncate_vec_values_iter(&mut ast.binds, slot);
-    if let Some(err) = &failed {
+    if let Err(err) = &rr {
         return Err(err.clone());
     };
     Ok(())
@@ -202,22 +176,13 @@ pub(crate) fn run_bind_limited(
     } else {
         Value::Null
     };
-    let failed: Option<Fault> = match 'try_7: {
-        match run_bind_body_limited(
-            ast, cont, pattern, *body, conts, at, &input, item, stop, sink,
-        ) {
-            Ok(v) => v,
-            Err(e) => break 'try_7 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(err) => Some(err.clone()),
-    };
+    let rr = run_bind_body_limited(
+        ast, cont, pattern, *body, conts, at, &input, item, stop, sink,
+    );
     if need_input {
         ast.binds[bind as usize] = input;
     }
-    if let Some(err) = &failed {
+    if let Err(err) = &rr {
         return Err(err.clone());
     };
     Ok(())
@@ -241,20 +206,20 @@ pub(crate) fn run_bind_body_limited(
         }
         let prev = ast.cur;
         let frame = push_frame(ast, cont.env, single_var_frame(*slot, item), Vec::new());
-        let end_8__: rt::Flow<
+        let end_5__: rt::Flow<
             std::convert::Infallible,
             _,
             std::convert::Infallible,
             std::convert::Infallible,
-        > = 'defer_8: {
+        > = 'defer_5: {
             match eval_stage_limited(ast, body, conts, at, input, stop, sink) {
                 Ok(v) => v,
-                Err(e) => break 'defer_8 rt::Flow::Return(Err(e)),
+                Err(e) => break 'defer_5 rt::Flow::Return(Err(e)),
             };
-            break 'defer_8 rt::Flow::Return(Ok(()));
+            break 'defer_5 rt::Flow::Return(Ok(()));
         };
         pop_frame(ast, frame, prev);
-        match end_8__ {
+        match end_5__ {
             rt::Flow::Return(v) => return v,
         }
     }
@@ -298,10 +263,10 @@ pub(crate) fn run_foreach_pass(
         conts,
         at,
     );
-    let failed: Option<Fault> = match 'try_9: {
+    let failed: Option<Fault> = match 'try_6: {
         match eval_stage_limited(ast, expr, &inner, 0, input, stop, sink) {
             Ok(v) => v,
-            Err(e) => break 'try_9 Err(e),
+            Err(e) => break 'try_6 Err(e),
         };
         Ok(None)
     } {
@@ -309,14 +274,14 @@ pub(crate) fn run_foreach_pass(
         Err(err) => Some(err.clone()),
     };
     let tail_err: Option<Fault> = if matches!(failed, None) {
-        match 'try_10: {
+        match 'try_7: {
             if ast.folds[fold as usize].acc_ub >= MAX_TREE_DEPTH {
                 let end_v = match check_owned_depth(
                     Fold::take_value(&mut ast.folds[fold as usize]),
                     MAX_TREE_DEPTH,
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'try_10 Err(e),
+                    Err(e) => break 'try_7 Err(e),
                 };
                 drop_value_iter(end_v);
             } else {
@@ -356,20 +321,11 @@ pub(crate) fn run_foreach_init_limited(
         return Err(runtime("internal: a foreach continuation is not a foreach"));
     };
     let input = std::mem::replace(&mut ast.binds[slot as usize], Value::Null);
-    let failed: Option<Fault> = match 'try_11: {
-        match run_foreach_pass(
-            ast, cont.id, cont.env, expr, initial, &input, conts, at, stop, sink,
-        ) {
-            Ok(v) => v,
-            Err(e) => break 'try_11 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(err) => Some(err.clone()),
-    };
+    let rr = run_foreach_pass(
+        ast, cont.id, cont.env, expr, initial, &input, conts, at, stop, sink,
+    );
     ast.binds[slot as usize] = input;
-    if let Some(err) = &failed {
+    if let Err(err) = &rr {
         return Err(err.clone());
     };
     Ok(())
@@ -393,12 +349,12 @@ pub(crate) fn foreach_stream_limited(
     if multiple(&ast.flow, init) {
         let slot: u64 = ast.binds.len() as u64;
         ast.binds.push_grown(clone_value(v));
-        let end_12__: rt::Flow<
+        let end_8__: rt::Flow<
             std::convert::Infallible,
             _,
             std::convert::Infallible,
             std::convert::Infallible,
-        > = 'defer_12: {
+        > = 'defer_8: {
             let inner = conts_prefix(
                 Cont {
                     id,
@@ -410,22 +366,22 @@ pub(crate) fn foreach_stream_limited(
             );
             match eval_stage_limited(ast, init, &inner, 0, v, stop, sink) {
                 Ok(v) => v,
-                Err(e) => break 'defer_12 rt::Flow::Return(Err(e)),
+                Err(e) => break 'defer_8 rt::Flow::Return(Err(e)),
             };
-            break 'defer_12 rt::Flow::Return(Ok(()));
+            break 'defer_8 rt::Flow::Return(Ok(()));
         };
         truncate_vec_values_iter(&mut ast.binds, slot);
-        match end_12__ {
+        match end_8__ {
             rt::Flow::Return(v) => return v,
         }
     }
     let mut inits: Vec<Value> = Vec::new();
-    let end_13__ = {
+    let end_9__ = {
         let mut held = eval_held(ast, init, v, &mut inits);
-        let end_14__ = 'defer_14: {
+        let end_10__ = 'defer_10: {
             for si in 0..inits.len() as u64 {
                 if sink_reached(sink, stop) {
-                    break 'defer_14 Ok(());
+                    break 'defer_10 Ok(());
                 }
                 match {
                     let env = ast.cur;
@@ -443,22 +399,22 @@ pub(crate) fn foreach_stream_limited(
                     )
                 } {
                     Ok(v) => v,
-                    Err(e) => break 'defer_14 Err(e),
+                    Err(e) => break 'defer_10 Err(e),
                 };
             }
             if !sink_reached(sink, stop) {
                 match raise_held(ast, &mut held) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_14 Err(e),
+                    Err(e) => break 'defer_10 Err(e),
                 };
             };
             Ok(())
         };
         drop_held_fault(&mut held);
-        end_14__
+        end_10__
     };
     drain_buf_iter(&mut inits);
-    end_13__
+    end_9__
 }
 
 /// Streams `reduce EXPR as PATTERN (INIT; UPDATE)` across multi-valued initializers so a cutoff
@@ -481,7 +437,7 @@ pub(crate) fn reduce_stream_limited(
     }
     let slot: u64 = ast.binds.len() as u64;
     ast.binds.push_grown(clone_value(v));
-    let end_16__ = {
+    let end_12__ = {
         let inner = conts_prefix(
             Cont {
                 id,
@@ -494,7 +450,7 @@ pub(crate) fn reduce_stream_limited(
         eval_stage_limited(ast, init, &inner, 0, v, stop, sink)
     };
     truncate_vec_values_iter(&mut ast.binds, slot);
-    end_16__
+    end_12__
 }
 
 pub(crate) fn run_reduce_init_limited(
@@ -512,19 +468,9 @@ pub(crate) fn run_reduce_init_limited(
         return Err(runtime("internal: a reduce continuation is not a reduce"));
     };
     let input = std::mem::replace(&mut ast.binds[slot as usize], Value::Null);
-    let res: Result<Value, Fault> = match 'try_17: {
-        Ok(Ok(
-            match eval_reduce_one(ast, cont.id, cont.env, expr, initial, &input) {
-                Ok(v) => v,
-                Err(e) => break 'try_17 Err(e),
-            },
-        ))
-    } {
-        Ok(v) => v,
-        Err(err) => Err(err.clone()),
-    };
+    let rr = eval_reduce_one(ast, cont.id, cont.env, expr, initial, &input);
     ast.binds[slot as usize] = input;
-    let out = match res {
+    let out = match rr {
         Ok(v) => v,
         Err(err) => return Err(err),
     };
@@ -561,25 +507,25 @@ pub(crate) fn run_foreach_limited(
                     single_var_frame_owned(*slot, item),
                     Vec::new(),
                 );
-                let end_18__: rt::Flow<
+                let end_13__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_18: {
+                > = 'defer_13: {
                     match run_fold_value(ast, fold, *update, *extract, conts, at, stop, sink) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_18 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_13 rt::Flow::Return(Err(e)),
                     };
-                    break 'defer_18 rt::Flow::Return(Ok(()));
+                    break 'defer_13 rt::Flow::Return(Ok(()));
                 };
                 pop_frame(ast, frame, prev);
-                match end_18__ {
+                match end_13__ {
                     rt::Flow::Return(v) => return v,
                 }
             }
             let mut holder = vec![item];
-            let end_19__ = {
+            let end_14__ = {
                 run_pattern_arms(
                     ast,
                     cont.id,
@@ -598,7 +544,7 @@ pub(crate) fn run_foreach_limited(
                 )
             };
             drain_buf_iter(&mut holder);
-            end_19__
+            end_14__
         }
         _ => Err(runtime("internal: a foreach continuation is not a foreach")),
     }
@@ -654,13 +600,13 @@ pub(crate) fn fold_updates(
     let value: Value = Fold::take_value(&mut ast.folds[fold as usize]);
     let mut updates: Vec<Value> = Fold::take_scratch(&mut ast.folds[fold as usize]);
     let mut held = eval_owned_held(ast, update, value, &mut updates);
-    let end_21__ = 'defer_21: {
+    let end_16__ = 'defer_16: {
         let updates_ub: u64 = match measure_fold_updates_ub(ast, ext_ub, &mut updates) {
             Ok(v) => v,
             Err(err) => {
                 ast.folds[fold as usize].acc_ub = FAST_WALK_DEPTH;
                 Fold::put_value(&mut ast.folds[fold as usize], Value::Null);
-                break 'defer_21 Err(err);
+                break 'defer_16 Err(err);
             }
         };
         Ok((
@@ -671,7 +617,7 @@ pub(crate) fn fold_updates(
         ))
     };
     drop_held_fault(&mut held);
-    end_21__
+    end_16__
 }
 
 pub(crate) fn fold_next_ext_ub(
@@ -686,10 +632,10 @@ pub(crate) fn fold_next_ext_ub(
     if at < conts.len() as u64 {
         post_ub
     } else if matches!(sink.mode, SinkMode::Collect) && post_ub > ext_ub {
-        let saw_deep = 'find_22: {
+        let saw_deep = 'find_17: {
             for k in sink_before..sink.items.len() as u64 {
                 if has_depth_at_least(&sink.items[k as usize], FAST_WALK_DEPTH) {
-                    break 'find_22 true;
+                    break 'find_17 true;
                 }
             }
             false
@@ -722,7 +668,7 @@ pub(crate) fn run_foreach_extract(
         ast.max_depth_ub
     };
     let mut holder = vec![item];
-    let end_24__ = {
+    let end_19__ = {
         ast.folds[fold as usize].acc_ub = u_ub;
         Fold::set_value(&mut ast.folds[fold as usize], clone_value(&holder[0]));
         match extract {
@@ -738,7 +684,7 @@ pub(crate) fn run_foreach_extract(
         }
     };
     drain_buf_iter(&mut holder);
-    end_24__
+    end_19__
 }
 
 pub(crate) fn run_fold_value(
@@ -763,12 +709,12 @@ pub(crate) fn run_fold_value(
             ast.max_depth_ub = acc_ub;
         }
         let mut old_holder = vec![Fold::take_value(&mut ast.folds[fold as usize])];
-        let end_25__: rt::Flow<
+        let end_20__: rt::Flow<
             std::convert::Infallible,
             _,
             std::convert::Infallible,
             std::convert::Infallible,
-        > = 'defer_25: {
+        > = 'defer_20: {
             ast.folds[fold as usize].acc_ub = FAST_WALK_DEPTH;
             Fold::put_value(&mut ast.folds[fold as usize], Value::Null);
             let inner = conts_prefix(
@@ -782,18 +728,18 @@ pub(crate) fn run_fold_value(
             );
             match eval_stage_limited(ast, update, &inner, 0, &old_holder[0], stop, sink) {
                 Ok(v) => v,
-                Err(e) => break 'defer_25 rt::Flow::Return(Err(e)),
+                Err(e) => break 'defer_20 rt::Flow::Return(Err(e)),
             };
             ast.max_depth_ub = fold_next_ext_ub(ast, ext_ub, at, conts, sink, sink_before);
-            break 'defer_25 rt::Flow::Return(Ok(()));
+            break 'defer_20 rt::Flow::Return(Ok(()));
         };
         drain_buf_iter(&mut old_holder);
-        match end_25__ {
+        match end_20__ {
             rt::Flow::Return(v) => return v,
         }
     }
     let (mut updates, ext_ub, updates_ub, mut held) = fold_updates(ast, fold, update)?;
-    let end_26__ = 'defer_26: {
+    let end_21__ = 'defer_21: {
         let mut extract_err: Option<Fault> = None;
         let mut last_u: Option<u64> = None;
         for u in 0..updates.len() as u64 {
@@ -801,7 +747,7 @@ pub(crate) fn run_fold_value(
                 break;
             }
             last_u = Some(u);
-            if let Err(err) = 'try_28: {
+            if let Err(err) = 'try_23: {
                 match extract {
                     Some(node) => {
                         if !ast.effects
@@ -812,7 +758,7 @@ pub(crate) fn run_fold_value(
                         {
                             match eval_into(ast, node, &updates[u as usize], &mut sink.items) {
                                 Ok(v) => v,
-                                Err(e) => break 'try_28 Err(e),
+                                Err(e) => break 'try_23 Err(e),
                             };
                         } else {
                             match eval_stage_limited(
@@ -825,14 +771,14 @@ pub(crate) fn run_fold_value(
                                 sink,
                             ) {
                                 Ok(v) => v,
-                                Err(e) => break 'try_28 Err(e),
+                                Err(e) => break 'try_23 Err(e),
                             };
                         }
                     }
                     None => {
                         match eval_pipe_limited(ast, conts, at, &updates[u as usize], stop, sink) {
                             Ok(v) => v,
-                            Err(e) => break 'try_28 Err(e),
+                            Err(e) => break 'try_23 Err(e),
                         }
                     }
                 }
@@ -845,41 +791,34 @@ pub(crate) fn run_fold_value(
         let next_ext_ub: u64 = fold_next_ext_ub(ast, ext_ub, at, conts, sink, sink_before);
         // The carried state is the update's last value (or the value whose extract faulted, so `?//`
         // retries see the updated accumulator), null when the update made none.
-        let next: Value = if matches!(extract_err, Some(_)) {
-            match last_u {
-                Some(idx) => {
-                    while updates.len() as u64 > idx + 1 {
-                        drop_value_iter(updates.pop().expect("pop of an empty buffer"));
-                    }
-                    updates.pop().expect("pop of an empty buffer")
-                }
-                None => Value::Null,
-            }
-        } else if !updates.is_empty() {
+        if matches!(extract_err, Some(_))
+            && let Some(idx) = last_u
+        {
+            updates.truncate((idx + 1) as usize);
+        }
+        let next: Value = if !updates.is_empty() {
             updates.pop().expect("pop of an empty buffer")
         } else {
             Value::Null
         };
-        while !updates.is_empty() {
-            drop_value_iter(updates.pop().expect("pop of an empty buffer"));
-        }
+        drain_buf_iter(&mut updates);
         ast.folds[fold as usize].acc_ub = updates_ub;
         Fold::put_scratch(&mut ast.folds[fold as usize], updates);
         Fold::put_value(&mut ast.folds[fold as usize], next);
         if let Some(err) = &extract_err {
-            break 'defer_26 Err(err.clone());
+            break 'defer_21 Err(err.clone());
         }
         if matches!(held, Some(_)) && !sink_reached(sink, stop) {
             match raise_held(ast, &mut held) {
                 Ok(v) => v,
-                Err(e) => break 'defer_26 Err(e),
+                Err(e) => break 'defer_21 Err(e),
             };
         }
         ast.max_depth_ub = next_ext_ub;
         Ok(())
     };
     drop_held_fault(&mut held);
-    end_26__
+    end_21__
 }
 
 /// Runs one continuation slot in its own lexical frame, restoring the caller's frame on every
@@ -894,22 +833,9 @@ pub(crate) fn run_cont_limited(
     stop: Option<u64>,
     sink: &mut EvalSink,
 ) -> Result<(), Fault> {
-    let failed: Option<Fault> = match 'try_31: {
-        match eval_stage_limited(ast, cont.id, conts, at, v, stop, sink) {
-            Ok(v) => v,
-            Err(e) => break 'try_31 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(Fault { kind, msg, path }) => Some(Fault {
-            kind,
-            msg: msg.clone(),
-            path: path.clone(),
-        }),
-    };
+    let rr = eval_stage_limited(ast, cont.id, conts, at, v, stop, sink);
     ast.cur = prev;
-    if let Some(err) = &failed {
+    if let Err(err) = &rr {
         return Err(err.clone());
     };
     Ok(())
@@ -945,45 +871,45 @@ pub(crate) fn forward_whole(
         return Ok(());
     }
     let mut tmp: Vec<Value> = Vec::new();
-    let end_32__ = {
+    let end_24__ = {
         // Not [[eval_held]]: that streams a generator, which is how the walk got here.
-        let mut held: Option<HeldFault> = match 'try_33: {
+        let mut held: Option<HeldFault> = match 'try_25: {
             match eval_into(ast, id, v, &mut tmp) {
                 Ok(v) => v,
-                Err(e) => break 'try_33 Err(e),
+                Err(e) => break 'try_25 Err(e),
             };
             Ok(None)
         } {
             Ok(v) => v,
             Err(err) => Some(hold_fault(ast, err)),
         };
-        let end_34__ = 'defer_34: {
+        let end_26__ = 'defer_26: {
             // Drain from the end so each value leaves the buffer by move: forwarding one value at a time
             // must not clone the elements a whole-node step just built.
             reverse_buf(&mut tmp);
             while !tmp.is_empty() {
                 if sink_reached(sink, stop) {
-                    break 'defer_34 Ok(());
+                    break 'defer_26 Ok(());
                 }
                 let popped: Value = tmp.pop().expect("pop of an empty buffer");
                 match eval_pipe_owned_limited(ast, conts, at, popped, stop, sink) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_34 Err(e),
+                    Err(e) => break 'defer_26 Err(e),
                 };
             }
             if !sink_reached(sink, stop) {
                 match raise_held(ast, &mut held) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_34 Err(e),
+                    Err(e) => break 'defer_26 Err(e),
                 };
             };
             Ok(())
         };
         drop_held_fault(&mut held);
-        end_34__
+        end_26__
     };
     drain_buf_iter(&mut tmp);
-    end_32__
+    end_24__
 }
 
 /// A nested `left | right` inside a stage: its own chain runs first and hands every value it
@@ -1092,20 +1018,20 @@ pub(crate) fn emit_iter_item(
             ContKind::Bind(bind_input) => {
                 let prev = ast.cur;
                 ast.cur = cont.env;
-                let end_39__: rt::Flow<
+                let end_31__: rt::Flow<
                     std::convert::Infallible,
                     _,
                     std::convert::Infallible,
                     std::convert::Infallible,
-                > = 'defer_39: {
+                > = 'defer_31: {
                     match run_bind_limited(ast, cont, bind_input, conts, at + 1, item, stop, sink) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_39 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_31 rt::Flow::Return(Err(e)),
                     };
-                    break 'defer_39 rt::Flow::Return(Ok(()));
+                    break 'defer_31 rt::Flow::Return(Ok(()));
                 };
                 ast.cur = prev;
-                match end_39__ {
+                match end_31__ {
                     rt::Flow::Return(v) => return v,
                 }
             }
@@ -1206,36 +1132,12 @@ pub(crate) fn eval_call_param_limited(
     stop: Option<u64>,
     sink: &mut EvalSink,
 ) -> Result<(), Fault> {
-    let hf = frame_at(ast, holder);
-    if slot >= ast.frames[hf as usize].funcs.len() as u64 {
-        return Err(runtime("internal: unknown filter parameter"));
+    let closure = lookup_param_closure(ast, holder, slot)?;
+    let (prev_cur, prev_depth) = enter_closure_frame(ast, closure.env)?;
+    let end_35__ = { eval_stage_limited(ast, closure.body, conts, at, v, stop, sink) };
+    {
+        ast.cur = prev_cur;
+        ast.depth = prev_depth;
     }
-    let closure: FuncVal = ast.frames[hf as usize].funcs[slot as usize];
-    if ast.depth >= ast.max_depth {
-        return Err(runtime("recursion limit exceeded"));
-    }
-    let prev_depth: u64 = ast.depth;
-    let prev_cur: u64 = ast.cur;
-    ast.depth = prev_depth + 1;
-    ast.cur = closure.env;
-    let failed: Option<Fault> = match 'try_43: {
-        match eval_stage_limited(ast, closure.body, conts, at, v, stop, sink) {
-            Ok(v) => v,
-            Err(e) => break 'try_43 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(Fault { kind, msg, path }) => Some(Fault {
-            kind,
-            msg: msg.clone(),
-            path: path.clone(),
-        }),
-    };
-    ast.cur = prev_cur;
-    ast.depth = prev_depth;
-    if let Some(err) = &failed {
-        return Err(err.clone());
-    };
-    Ok(())
+    end_35__
 }

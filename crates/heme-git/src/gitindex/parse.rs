@@ -266,7 +266,7 @@ pub(crate) fn parse_layout(
         }
     }
     let oid_len: u64 = fmt.hash_len();
-    let (st, entries, paths, oids, mtime_ns) = if version == 4 {
+    let (st, entries, paths, oids, stat_meta) = if version == 4 {
         parse_v4(
             bytes,
             limit,
@@ -335,7 +335,7 @@ pub(crate) fn parse_layout(
         entries,
         paths,
         oids,
-        mtime_ns,
+        stat_meta,
         tree_ext,
     })
 }
@@ -438,6 +438,15 @@ pub(crate) fn make_entry(
         flags,
         extended: ext,
         stage,
+    }
+}
+
+pub(crate) fn read_stat_meta(hdr: &[u8]) -> StatMeta {
+    StatMeta {
+        mtime_ns: load_u32_be(hdr, 12),
+        ctime_s: load_u32_be(hdr, 0),
+        ctime_ns: load_u32_be(hdr, 4),
+        ino: load_u32_be(hdr, 20),
     }
 }
 
@@ -762,7 +771,7 @@ pub(crate) fn parse_v23_other(
     entries: &mut Vec<Entry>,
     paths: &mut Vec<u8>,
     oids: &mut Vec<u8>,
-    mtime_ns: &mut Vec<u32>,
+    stat_meta: &mut Vec<StatMeta>,
 ) -> Result<(u64, u64, u64, u64, u64, bool, PathKind), Error> {
     let es: u64 = pos;
     if header > limit.wrapping_sub(pos) {
@@ -802,7 +811,7 @@ pub(crate) fn parse_v23_other(
         entries.push(entry);
         if keep_oids {
             oids.extend_from_slice(&hdr[40..40u64.wrapping_add(oid_len) as usize]);
-            mtime_ns.push(load_u32_be(hdr, 12));
+            stat_meta.push(read_stat_meta(hdr));
         }
         return Ok((
             es.wrapping_add(padded),
@@ -827,7 +836,7 @@ pub(crate) fn parse_v23(
     entries_cap0: u64,
     cap0: u64,
     opts: Options,
-) -> Result<(ParseState, Vec<Entry>, Vec<u8>, Vec<u8>, Vec<u32>), Error> {
+) -> Result<(ParseState, Vec<Entry>, Vec<u8>, Vec<u8>, Vec<StatMeta>), Error> {
     if limit > bytes.len() as u64 {
         return Err(Error::Truncated(limit));
     }
@@ -839,7 +848,7 @@ pub(crate) fn parse_v23(
     } else {
         Vec::new()
     };
-    let mut mtime_ns: Vec<u32> = if keep_oids {
+    let mut stat_meta: Vec<StatMeta> = if keep_oids {
         Vec::with_capacity(entries_cap0 as usize)
     } else {
         Vec::new()
@@ -945,7 +954,7 @@ pub(crate) fn parse_v23(
             &mut entries,
             &mut paths,
             &mut oids,
-            &mut mtime_ns,
+            &mut stat_meta,
         )?;
         if matches!(kind, PathKind::SparseDir) && matches!(sparse, None) {
             sparse = Some(pos);
@@ -971,7 +980,7 @@ pub(crate) fn parse_v23(
         entries,
         paths,
         oids,
-        mtime_ns,
+        stat_meta,
     ))
 }
 
@@ -1202,7 +1211,7 @@ pub(crate) fn parse_v4_other(
     paths: &mut Vec<u8>,
     prev_buf: &mut Vec<u8>,
     oids: &mut Vec<u8>,
-    mtime_ns: &mut Vec<u32>,
+    stat_meta: &mut Vec<StatMeta>,
 ) -> Result<(u64, u64, V4Prev, bool, PathKind), Error> {
     let es: u64 = pos;
     let blen: u64 = bytes.len() as u64;
@@ -1312,7 +1321,7 @@ pub(crate) fn parse_v4_other(
                         entries.push(make_entry(hdr, used0, hint, mode, flags, ext, stage));
                         if keep_oids {
                             oids.extend_from_slice(&hdr[40..40u64.wrapping_add(oid_len) as usize]);
-                            mtime_ns.push(load_u32_be(hdr, 12));
+                            stat_meta.push(read_stat_meta(hdr));
                         }
                         return Ok((
                             after.wrapping_add(suffix).wrapping_add(1),
@@ -1407,7 +1416,7 @@ pub(crate) fn parse_v4_other(
         entries.push(entry);
         if keep_oids {
             oids.extend_from_slice(&hdr[40..40u64.wrapping_add(oid_len) as usize]);
-            mtime_ns.push(load_u32_be(hdr, 12));
+            stat_meta.push(read_stat_meta(hdr));
         }
         return Ok((
             end.wrapping_add(1),
@@ -1465,7 +1474,7 @@ pub(crate) fn parse_v4(
     entries_cap0: u64,
     cap0: u64,
     opts: Options,
-) -> Result<(ParseState, Vec<Entry>, Vec<u8>, Vec<u8>, Vec<u32>), Error> {
+) -> Result<(ParseState, Vec<Entry>, Vec<u8>, Vec<u8>, Vec<StatMeta>), Error> {
     if limit > bytes.len() as u64 {
         return Err(Error::Truncated(limit));
     }
@@ -1477,7 +1486,7 @@ pub(crate) fn parse_v4(
     } else {
         Vec::new()
     };
-    let mut mtime_ns: Vec<u32> = if keep_oids {
+    let mut stat_meta: Vec<StatMeta> = if keep_oids {
         Vec::with_capacity(entries_cap0 as usize)
     } else {
         Vec::new()
@@ -1601,7 +1610,7 @@ pub(crate) fn parse_v4(
             &mut paths,
             &mut prev_buf,
             &mut oids,
-            &mut mtime_ns,
+            &mut stat_meta,
         )?;
         if matches!(kind, PathKind::SparseDir) && matches!(sparse, None) {
             sparse = Some(pos);
@@ -1630,7 +1639,7 @@ pub(crate) fn parse_v4(
         entries,
         paths,
         oids,
-        mtime_ns,
+        stat_meta,
     ))
 }
 

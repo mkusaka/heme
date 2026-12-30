@@ -225,7 +225,7 @@ assert!(matches!(pbad, None));
 assert_eq!(pfiles.len() as u64, 4);
 let mut pwo: heme_walk::Options = walk_opts(&vec![root.clone()], &prune, heme_walk::GitIgnorePolicy::ForceRepo);
 pwo.ignore.report_non_utf8 = true;
-let mut pw: heme_walk::Walk = heme_walk::Walk::new(&pwo);
+let mut pw: heme_walk::Walk = heme_walk::Walk::new(pwo);
 while matches!(pw.next(), Some(_)) {}
 assert!(matches!(pw.bad, None));
 // Without pruning, default `report_non_utf8 = false` stays quiet (ripgrep parity), while
@@ -234,7 +234,7 @@ let mut all: Vec<Str> = Vec::new();
 assert!(matches!(collect_files(&root, &Options::new(), heme_walk::GitIgnorePolicy::ForceRepo, &mut all), None));
 let mut rwo: heme_walk::Options = walk_opts(&vec![root.clone()], &Options::new(), heme_walk::GitIgnorePolicy::ForceRepo);
 rwo.ignore.report_non_utf8 = true;
-let mut rw: heme_walk::Walk = heme_walk::Walk::new(&rwo);
+let mut rw: heme_walk::Walk = heme_walk::Walk::new(rwo);
 while matches!(rw.next(), Some(_)) {}
 assert!(matches!(rw.bad, Some(_)));
 // Last-match-wins glob order: !*.log then keep.log keeps keep.log only.
@@ -446,14 +446,14 @@ let o_quiet: Options = argv_opts(&[Str::lit("--sort=path"), Str::lit("-q"), Str:
 let wo_sorted: heme_walk::Options = walk_opts(&vec![root.clone()], &o_sorted, heme_walk::GitIgnorePolicy::RepoOnly);
 let wo_quiet: heme_walk::Options = walk_opts(&vec![root.clone()], &o_quiet, heme_walk::GitIgnorePolicy::RepoOnly);
 assert!(wo_sorted.sorted && !wo_quiet.sorted);
-let mut ws_sorted: heme_walk::Walk = heme_walk::Walk::new(&wo_sorted);
-let mut ws_raw: heme_walk::Walk = heme_walk::Walk::new(&wo_quiet);
+let mut ws_sorted: heme_walk::Walk = heme_walk::Walk::new(wo_sorted);
+let mut ws_raw: heme_walk::Walk = heme_walk::Walk::new(wo_quiet);
 let mut a: Vec<Str> = Vec::new();
 let mut b: Vec<Str> = Vec::new();
 loop {
 match ws_sorted.next() {
 Some(e) => if entry_allowed(&e, &o_sorted.globs) {
-a.push(e.rel);
+a.push(e.rel.to_str_lossy());
 },
 None => break,
 }
@@ -461,7 +461,7 @@ None => break,
 loop {
 match ws_raw.next() {
 Some(e) => if entry_allowed(&e, &o_quiet.globs) {
-b.push(e.rel);
+b.push(e.rel.to_str_lossy());
 },
 None => break,
 }
@@ -1609,13 +1609,21 @@ match rt::sys::fs::make_dir_all(&root) { Ok(v) => v, Err(e) => break 'defer_127 
 match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &"*.skip\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_127 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root, "keep.skip"), &"needle\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_127 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root, "keep.txt"), &"needle\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_127 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, "sub/.git")) { Ok(v) => v, Err(e) => break 'defer_127 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "sub/nested.skip"), &"needle\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_127 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "sub/nested.txt"), &"needle\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_127 Err(e.into()) };
 let mut o: Options = match argv_opts(&[Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_127 Err(e.into()) };
 o.sort_mode = SortMode::Path;
-o.with_filename = false;
+o.with_filename = true;
 o.line_number = false;
-assert_eq!(&*(match dir_search_out(&root, &o) { Ok(v) => v, Err(e) => break 'defer_127 Err(e.into()) }), "needle\nneedle\n");
+let sub: Str = rt::path::join(&root, "sub");
+let kskip: Str = rt::path::join(&root, "keep.skip");
+let ktxt: Str = rt::path::join(&root, "keep.txt");
+let nskip: Str = rt::path::join(&sub, "nested.skip");
+let ntxt: Str = rt::path::join(&sub, "nested.txt");
+assert_eq!(&*(match dir_search_out(&root, &o) { Ok(v) => v, Err(e) => break 'defer_127 Err(e.into()) }), &*rt::text(&[&kskip, &":needle\n", &ktxt, &":needle\n", &nskip, &":needle\n", &ntxt, &":needle\n"]));
 o.no_require_git = true;
-assert_eq!(&*(match dir_search_out(&root, &o) { Ok(v) => v, Err(e) => break 'defer_127 Err(e.into()) }), "needle\n");
+assert_eq!(&*(match dir_search_out(&root, &o) { Ok(v) => v, Err(e) => break 'defer_127 Err(e.into()) }), &*rt::text(&[&ktxt, &":needle\n", &ntxt, &":needle\n"]));
 Ok(())
 };
 t_cleanup(&root);
@@ -1776,10 +1784,10 @@ match rt::sys::fs::write(&ig, &text("/root.txt\n/sub/x.txt\nsub/x.txt\n/sub/deep
 // The four root spellings bgrep accepts map to two cwd-relative prefixes: '.' and $PWD are
 // empty, 'sub' and $PWD/sub are 'sub'. A leading '/' left on the base breaks every anchored
 // rule, so `--ignore-file` must anchor on these prefixes, exactly like ripgrep.
-let p_dot: Str = glob_prefix_with_cwd(&t_msp(b".", RootPrefix::Keep), "");
-let p_sub: Str = glob_prefix_with_cwd(&t_msp(b"sub", RootPrefix::Keep), "");
-let p_pwd: Str = glob_prefix_with_cwd(&t_msp(root.as_bytes(), RootPrefix::Keep), &root);
-let p_pwd_sub: Str = glob_prefix_with_cwd(&t_msp(rt::path::join(&root, "sub").as_bytes(), RootPrefix::Keep), &root);
+let p_dot: Str = glob_prefix_with_cwd(&t_msp(b".", RootPrefix::Keep), "", rt::path::host_flavor());
+let p_sub: Str = glob_prefix_with_cwd(&t_msp(b"sub", RootPrefix::Keep), "", rt::path::host_flavor());
+let p_pwd: Str = glob_prefix_with_cwd(&t_msp(root.as_bytes(), RootPrefix::Keep), &root, rt::path::host_flavor());
+let p_pwd_sub: Str = glob_prefix_with_cwd(&t_msp(rt::path::join(&root, "sub").as_bytes(), RootPrefix::Keep), &root, rt::path::host_flavor());
 assert!(p_dot == "" && p_sub == "sub" && p_pwd == "" && p_pwd_sub == "sub");
 // Walking '.' or $PWD (prefix ""): every anchored rule hides its cwd-relative path.
 assert!(matches!((match t_ig_verdict(&ig, &p_dot, b"", b"root.txt", false) { Ok(v) => v, Err(e) => break 'defer_144 Err(e.into()) }), Some(true)));
@@ -1900,48 +1908,48 @@ Ok(())
 }
 
 #[test]
-fn pathflavor_matrix_glob_prefix_with_cwd_in_anchors_windows_posix_roots_and_emits_slash_separated_relative_keys() {
+fn pathflavor_matrix_glob_prefix_with_cwd_anchors_windows_posix_roots_and_emits_slash_separated_relative_keys() {
 rt::testing::check(|| {
 let posix: PathFlavor = PathFlavor::Posix;
 let win: PathFlavor = PathFlavor::Windows;
 // POSIX: exact matching, trailing slash stripping without destroying '/', repo vs repo2, literal '\' preserved.
-assert_eq!(&*glob_prefix_with_cwd_in("/work/repo/sub/deep/", "/work/repo", posix), "sub/deep");
-assert_eq!(&*glob_prefix_with_cwd_in("/work/repo/", "/work/repo", posix), "");
-assert_eq!(&*glob_prefix_with_cwd_in("/work/repo", "/work/repo/", posix), "");
-assert_eq!(&*glob_prefix_with_cwd_in("/work/repo2/sub/", "/work/repo", posix), "/work/repo2/sub");
-assert_eq!(&*glob_prefix_with_cwd_in("/other/dir/", "/work/repo", posix), "/other/dir");
-assert_eq!(&*glob_prefix_with_cwd_in("/", "/work/repo", posix), "/");
-assert_eq!(&*glob_prefix_with_cwd_in("/sub/deep", "/", posix), "sub/deep");
-assert_eq!(&*glob_prefix_with_cwd_in("././sub/deep/", "", posix), "sub/deep");
-assert_eq!(&*glob_prefix_with_cwd_in("./", "", posix), "");
-assert_eq!(&*glob_prefix_with_cwd_in(".", "", posix), "");
-assert_eq!(&*glob_prefix_with_cwd_in("sub\\deep/", "", posix), "sub\\deep");
-assert_eq!(&*glob_prefix_with_cwd_in("/work/repo/a\\b/", "/work/repo", posix), "a\\b");
+assert_eq!(&*glob_prefix_with_cwd("/work/repo/sub/deep/", "/work/repo", posix), "sub/deep");
+assert_eq!(&*glob_prefix_with_cwd("/work/repo/", "/work/repo", posix), "");
+assert_eq!(&*glob_prefix_with_cwd("/work/repo", "/work/repo/", posix), "");
+assert_eq!(&*glob_prefix_with_cwd("/work/repo2/sub/", "/work/repo", posix), "/work/repo2/sub");
+assert_eq!(&*glob_prefix_with_cwd("/other/dir/", "/work/repo", posix), "/other/dir");
+assert_eq!(&*glob_prefix_with_cwd("/", "/work/repo", posix), "/");
+assert_eq!(&*glob_prefix_with_cwd("/sub/deep", "/", posix), "sub/deep");
+assert_eq!(&*glob_prefix_with_cwd("././sub/deep/", "", posix), "sub/deep");
+assert_eq!(&*glob_prefix_with_cwd("./", "", posix), "");
+assert_eq!(&*glob_prefix_with_cwd(".", "", posix), "");
+assert_eq!(&*glob_prefix_with_cwd("sub\\deep/", "", posix), "sub\\deep");
+assert_eq!(&*glob_prefix_with_cwd("/work/repo/a\\b/", "/work/repo", posix), "a\\b");
 // Windows: drive-letter CI, '/' vs '\' equivalence, UNC volume CI, verbatim drive/UNC, trailing sep preservation,
 // ./ and .\ runs, repo vs repo2 boundary, bare C: untouched, no ../ for outside roots, and '/' output.
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\work\\repo\\sub\\deep\\", "C:\\work\\repo", win), "sub/deep");
-assert_eq!(&*glob_prefix_with_cwd_in("c:/work/repo/sub\\deep/", "C:\\work\\repo\\", win), "sub/deep");
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\Work\\Repo\\", "c:/work/repo", win), "");
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\work\\repo2\\sub\\", "C:\\work\\repo", win), "C:/work/repo2/sub");
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\work\\", "C:\\work\\repo", win), "C:/work");
-assert_eq!(&*glob_prefix_with_cwd_in("D:\\other\\dir\\", "C:\\work\\repo", win), "D:/other/dir");
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\\\", "D:\\work", win), "C:/");
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\sub\\deep\\", "c:\\", win), "sub/deep");
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\", "c:/", win), "");
-assert_eq!(&*glob_prefix_with_cwd_in("\\\\SERVER\\Share\\sub\\deep\\", "//server/share", win), "sub/deep");
-assert_eq!(&*glob_prefix_with_cwd_in("//server/share/sub/", "\\\\SERVER\\Share\\", win), "sub");
-assert_eq!(&*glob_prefix_with_cwd_in("\\\\SERVER\\Share\\", "//server/share", win), "");
-assert_eq!(&*glob_prefix_with_cwd_in("\\\\server\\share\\", "C:\\work", win), "//server/share");
-assert_eq!(&*glob_prefix_with_cwd_in("\\\\?\\C:\\work\\repo\\sub\\", "C:\\work\\repo", win), "sub");
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\work\\repo\\sub\\", "\\\\?\\C:\\work\\repo", win), "sub");
-assert_eq!(&*glob_prefix_with_cwd_in(".\\.\\.\\sub\\deep\\", "", win), "sub/deep");
-assert_eq!(&*glob_prefix_with_cwd_in("./.\\sub/deep\\", "", win), "sub/deep");
-assert_eq!(&*glob_prefix_with_cwd_in(".\\", "", win), "");
-assert_eq!(&*glob_prefix_with_cwd_in(".", "", win), "");
-assert_eq!(&*glob_prefix_with_cwd_in("C:", "C:\\work", win), "C:");
-assert_eq!(&*glob_prefix_with_cwd_in("C:sub\\deep\\", "", win), "C:sub/deep");
+assert_eq!(&*glob_prefix_with_cwd("C:\\work\\repo\\sub\\deep\\", "C:\\work\\repo", win), "sub/deep");
+assert_eq!(&*glob_prefix_with_cwd("c:/work/repo/sub\\deep/", "C:\\work\\repo\\", win), "sub/deep");
+assert_eq!(&*glob_prefix_with_cwd("C:\\Work\\Repo\\", "c:/work/repo", win), "");
+assert_eq!(&*glob_prefix_with_cwd("C:\\work\\repo2\\sub\\", "C:\\work\\repo", win), "C:/work/repo2/sub");
+assert_eq!(&*glob_prefix_with_cwd("C:\\work\\", "C:\\work\\repo", win), "C:/work");
+assert_eq!(&*glob_prefix_with_cwd("D:\\other\\dir\\", "C:\\work\\repo", win), "D:/other/dir");
+assert_eq!(&*glob_prefix_with_cwd("C:\\\\", "D:\\work", win), "C:/");
+assert_eq!(&*glob_prefix_with_cwd("C:\\sub\\deep\\", "c:\\", win), "sub/deep");
+assert_eq!(&*glob_prefix_with_cwd("C:\\", "c:/", win), "");
+assert_eq!(&*glob_prefix_with_cwd("\\\\SERVER\\Share\\sub\\deep\\", "//server/share", win), "sub/deep");
+assert_eq!(&*glob_prefix_with_cwd("//server/share/sub/", "\\\\SERVER\\Share\\", win), "sub");
+assert_eq!(&*glob_prefix_with_cwd("\\\\SERVER\\Share\\", "//server/share", win), "");
+assert_eq!(&*glob_prefix_with_cwd("\\\\server\\share\\", "C:\\work", win), "//server/share");
+assert_eq!(&*glob_prefix_with_cwd("\\\\?\\C:\\work\\repo\\sub\\", "C:\\work\\repo", win), "sub");
+assert_eq!(&*glob_prefix_with_cwd("C:\\work\\repo\\sub\\", "\\\\?\\C:\\work\\repo", win), "sub");
+assert_eq!(&*glob_prefix_with_cwd(".\\.\\.\\sub\\deep\\", "", win), "sub/deep");
+assert_eq!(&*glob_prefix_with_cwd("./.\\sub/deep\\", "", win), "sub/deep");
+assert_eq!(&*glob_prefix_with_cwd(".\\", "", win), "");
+assert_eq!(&*glob_prefix_with_cwd(".", "", win), "");
+assert_eq!(&*glob_prefix_with_cwd("C:", "C:\\work", win), "C:");
+assert_eq!(&*glob_prefix_with_cwd("C:sub\\deep\\", "", win), "C:sub/deep");
 // The slash-separated Windows relative prefix feeds BaseKind.Ancestor custom ignore rules cleanly.
-let pfx_win: Str = glob_prefix_with_cwd_in("C:\\work\\repo\\sub\\deep\\", "C:\\work\\repo", win);
+let pfx_win: Str = glob_prefix_with_cwd("C:\\work\\repo\\sub\\deep\\", "C:\\work\\repo", win);
 assert_eq!(&*pfx_win, "sub/deep");
 let mut rig: heme_walk::RootIgnore = heme_walk::RootIgnore::empty();
 rig.add_custom_ignore_bytes(pfx_win.as_bytes(), b"/sub/deep/hit.txt\n/other.txt\n");
@@ -1953,9 +1961,9 @@ Ok(())
 });
 }
 
-/// Text form of [[shown_path_bytes_in]] for the parity tests; the pipeline writes bytes.
+/// Text form of [[shown_path_bytes]] for the parity tests; the pipeline writes bytes.
 pub(crate) fn shown_path_in(flavor: PathFlavor, path: &[u8], sep: Option<u8>) -> Str {
-let b = shown_path_bytes_in(flavor, path, sep);
+let b = shown_path_bytes(path, sep, flavor);
 path_lossy(&b)
 }
 
@@ -1975,7 +1983,7 @@ assert!(!needs_path_sep_in(win, b"C:\\"));
 assert!(!needs_path_sep_in(win, b"C:/"));
 assert!(!needs_path_sep_in(win, b"C:\\dir\\"));
 assert!(needs_path_sep_in(win, b"C:\\dir"));
-// make_shown_prefix_in + join_rel_paths_in + join_root_rel_in + format_shown_leaf_in.
+// make_shown_prefix_bytes + join_root_rel + format_shown_leaf.
 assert_eq!(&*t_msp_in(b".", RootPrefix::StripDot, posix), "");
 assert_eq!(&*t_msp_in(b".", RootPrefix::Keep, posix), "./");
 assert_eq!(&*t_msp_in(b"/tmp/dir", RootPrefix::Keep, posix), "/tmp/dir/");
@@ -1987,16 +1995,16 @@ assert_eq!(&*t_msp_in(b"C:\\dir\\", RootPrefix::Keep, win), "C:\\dir\\");
 assert_eq!(&*t_msp_in(b"C:/dir/", RootPrefix::Keep, win), "C:/dir/");
 assert_eq!(&*t_msp_in(b"C:", RootPrefix::Keep, win), "C:");
 assert_eq!(&*t_msp_in(b"", RootPrefix::Keep, win), "");
-assert_eq!(&*join_rel_paths_in(posix, b"a", b"b"), "a/b");
-assert_eq!(&*join_rel_paths_in(posix, b"", b"b"), "b");
-assert_eq!(&*join_rel_paths_in(win, b"a", b"b"), "a\\b");
-assert_eq!(&*join_rel_paths_in(win, b"a\\b", b"c"), "a\\b\\c");
-assert_eq!(&*join_rel_paths_in(win, b"", b"b"), "b");
-assert_eq!(&*join_root_rel_in(posix, b"/tmp/dir", b"a/b"), "/tmp/dir/a/b");
-assert_eq!(&*join_root_rel_in(posix, b"/tmp/dir/", b"a/b"), "/tmp/dir/a/b");
-assert_eq!(&*join_root_rel_in(win, b"C:\\dir", b"a\\b"), "C:\\dir\\a\\b");
-assert_eq!(&*join_root_rel_in(win, b"C:\\dir\\", b"a\\b"), "C:\\dir\\a\\b");
-assert_eq!(&*join_root_rel_in(win, b"C:", b"a\\b"), "C:a\\b");
+assert_eq!(&*join_root_rel(b"a", b"b", posix), "a/b");
+assert_eq!(&*join_root_rel(b"", b"b", posix), "b");
+assert_eq!(&*join_root_rel(b"a", b"b", win), "a\\b");
+assert_eq!(&*join_root_rel(b"a\\b", b"c", win), "a\\b\\c");
+assert_eq!(&*join_root_rel(b"", b"b", win), "b");
+assert_eq!(&*join_root_rel(b"/tmp/dir", b"a/b", posix), "/tmp/dir/a/b");
+assert_eq!(&*join_root_rel(b"/tmp/dir/", b"a/b", posix), "/tmp/dir/a/b");
+assert_eq!(&*join_root_rel(b"C:\\dir", b"a\\b", win), "C:\\dir\\a\\b");
+assert_eq!(&*join_root_rel(b"C:\\dir\\", b"a\\b", win), "C:\\dir\\a\\b");
+assert_eq!(&*join_root_rel(b"C:", b"a\\b", win), "C:a\\b");
 assert_eq!(&*t_fsl_in(b"/tmp/dir/", b"a/b", b"c.txt", true, posix), "/tmp/dir/a/b/c.txt");
 assert_eq!(&*t_fsl_in(b"C:\\dir\\", b"a\\b", b"c.txt", true, win), "C:\\dir\\a\\b\\c.txt");
 assert_eq!(&*t_fsl_in(b"C:", b"a\\b", b"c.txt", true, win), "C:a\\b\\c.txt");
@@ -2037,7 +2045,7 @@ assert_eq!(&*win_rel_to_posix(&wdup, 0, wdup.len() as u64), "日本語/café");
 let unc: Str = Str::lit("\\\\server\\日本語\\café");
 assert_eq!(&*win_slashed_prefix(&unc, unc.len() as u64), "//server/日本語/café");
 // Both helpers drive the cwd-relative glob anchor through public behavior.
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\日本語\\café\\src", "C:\\日本語\\café", PathFlavor::Windows), "src");
+assert_eq!(&*glob_prefix_with_cwd("C:\\日本語\\café\\src", "C:\\日本語\\café", PathFlavor::Windows), "src");
 // shown_path_in swaps separators around multi-byte scalars, byte for byte.
 assert_eq!(&*shown_path_in(posix, "日本語/café/🔥.txt".as_bytes(), Some(58)), "日本語:café:🔥.txt");
 assert_eq!(&*shown_path_in(win, "C:\\日本語\\café\\🔥.txt".as_bytes(), Some(47)), "C:/日本語/café/🔥.txt");
@@ -3278,25 +3286,25 @@ rt::testing::check(|| {
 let win: PathFlavor = PathFlavor::Windows;
 let px: PathFlavor = PathFlavor::Posix;
 // 1. POSIX absolute roots keep their pre-existing behavior (cwd stripping, repeated `./`).
-assert_eq!(&*glob_prefix_with_cwd_in("/work/repo/apps/bgrep/", "/work/repo", px), "apps/bgrep");
-assert_eq!(&*glob_prefix_with_cwd_in("/work/repo/", "/work/repo", px), "");
-assert_eq!(&*glob_prefix_with_cwd_in("/work/repo", "/work/repo", px), "");
-assert_eq!(&*glob_prefix_with_cwd_in("/other/dir/apps/bgrep/", "/work/repo", px), "/other/dir/apps/bgrep");
-assert_eq!(&*glob_prefix_with_cwd_in("/repo/sub", "/", px), "repo/sub");
-assert_eq!(&*glob_prefix_with_cwd_in("././apps/bgrep/", "", px), "apps/bgrep");
+assert_eq!(&*glob_prefix_with_cwd("/work/repo/apps/bgrep/", "/work/repo", px), "apps/bgrep");
+assert_eq!(&*glob_prefix_with_cwd("/work/repo/", "/work/repo", px), "");
+assert_eq!(&*glob_prefix_with_cwd("/work/repo", "/work/repo", px), "");
+assert_eq!(&*glob_prefix_with_cwd("/other/dir/apps/bgrep/", "/work/repo", px), "/other/dir/apps/bgrep");
+assert_eq!(&*glob_prefix_with_cwd("/repo/sub", "/", px), "repo/sub");
+assert_eq!(&*glob_prefix_with_cwd("././apps/bgrep/", "", px), "apps/bgrep");
 // 2. Windows drive/UNC roots are absolute and mix separators, so a cwd prefix strips however
 //    either side is spelled; the drive letter's case is irrelevant; and every returned prefix
 //    is `/`-separated, the form ignore bases and globs speak (`\` and `/` are one identity).
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\work\\repo\\sub\\", "C:\\work\\repo", win), "sub");
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\work\\repo", "C:\\work\\repo", win), "");
-assert_eq!(&*glob_prefix_with_cwd_in("C:/work/repo/sub", "C:\\work\\repo", win), "sub");
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\work\\repo\\sub", "c:/work/repo", win), "sub");
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\work\\repo\\sub", "C:\\", win), "work/repo/sub");
-assert_eq!(&*glob_prefix_with_cwd_in("C:\\other\\dir", "C:\\work\\repo", win), "C:/other/dir");
-assert_eq!(&*glob_prefix_with_cwd_in("\\\\srv\\share\\sub", "\\\\srv\\share", win), "sub");
-assert_eq!(&*glob_prefix_with_cwd_in("\\\\srv\\share", "\\\\srv\\share", win), "");
-assert_eq!(&*glob_prefix_with_cwd_in(".\\sub\\", "", win), "sub");
-assert_eq!(&*glob_prefix_with_cwd_in(".\\a\\b\\", "", win), "a/b");
+assert_eq!(&*glob_prefix_with_cwd("C:\\work\\repo\\sub\\", "C:\\work\\repo", win), "sub");
+assert_eq!(&*glob_prefix_with_cwd("C:\\work\\repo", "C:\\work\\repo", win), "");
+assert_eq!(&*glob_prefix_with_cwd("C:/work/repo/sub", "C:\\work\\repo", win), "sub");
+assert_eq!(&*glob_prefix_with_cwd("C:\\work\\repo\\sub", "c:/work/repo", win), "sub");
+assert_eq!(&*glob_prefix_with_cwd("C:\\work\\repo\\sub", "C:\\", win), "work/repo/sub");
+assert_eq!(&*glob_prefix_with_cwd("C:\\other\\dir", "C:\\work\\repo", win), "C:/other/dir");
+assert_eq!(&*glob_prefix_with_cwd("\\\\srv\\share\\sub", "\\\\srv\\share", win), "sub");
+assert_eq!(&*glob_prefix_with_cwd("\\\\srv\\share", "\\\\srv\\share", win), "");
+assert_eq!(&*glob_prefix_with_cwd(".\\sub\\", "", win), "sub");
+assert_eq!(&*glob_prefix_with_cwd(".\\a\\b\\", "", win), "a/b");
 Ok(())
 });
 }
@@ -3575,9 +3583,9 @@ None => {},
 },
 None => {},
 }
-let mut plain: heme_walk::RawOptions = heme_walk::RawOptions::from_strs(&vec![Str::lit("/dev")]);
+let mut plain: heme_walk::Options = heme_walk::Options::from_strs(&[Str::lit("/dev")]);
 plain.max_depth = Some(2);
-let mut crossed: heme_walk::RawOptions = heme_walk::RawOptions::from_strs(&vec![Str::lit("/dev")]);
+let mut crossed: heme_walk::Options = heme_walk::Options::from_strs(&[Str::lit("/dev")]);
 crossed.one_file_system = true;
 crossed.max_depth = Some(2);
 if !boundary {
@@ -3595,12 +3603,12 @@ Ok(())
 }
 
 /// Whether a raw walk of `/dev` at depth 2 yields any entry under the `/dev/pts` mount.
-pub(crate) fn traversal_crosses_pts(opts: &mut heme_walk::RawOptions) -> bool {
-let mut w: heme_walk::RawWalk = heme_walk::RawWalk::new(opts);
+pub(crate) fn traversal_crosses_pts(opts: &mut heme_walk::Options) -> bool {
+let mut w: heme_walk::Walk = heme_walk::Walk::new(opts.clone());
 loop {
-match w.next() {
+match w.next_raw() {
 Some(e) => {
-if rt::text::from_utf8_lossy(&e.rel).starts_with("pts/") {
+if rt::text::from_utf8_lossy(e.rel.view_of()).starts_with("pts/") {
 return true;
 }
 },
@@ -4401,7 +4409,7 @@ let mut dir_scope = Scoped::new(dir, rt::DirFd::close_quiet);
 let dir = &mut *dir_scope;
 match dir.mkdir_at_bytes(b"par\xff", 493) { Ok(v) => v, Err(e) => break 'defer_365 Err(e.into()) };
 let child: Bytes = raw_path_join(root.as_bytes(), b"par\xff");
-let ids: Vec<DevIno> = follow_ancestor_ids(&child);
+let ids: Vec<FileId> = follow_ancestor_ids(&child);
 // Both the non-UTF-8 directory and its parent are in the chain: the old lossy decode
 // turned \xff into U+FFFD, so `lstat` missed the directory and `-L` loop detection
 // could not see an ancestor above a non-UTF-8 root.
@@ -4433,7 +4441,7 @@ let _layer_369 = rt::sys::SystemFs::provide();
 // A relative root's raw parent chain ends at its first component, so everything it is
 // nested under is above the cwd: without chaining there, a symlink inside a relative
 // `pear\xff` could point above the root and escape `-L` loop detection.
-let ids: Vec<DevIno> = follow_ancestor_ids(b"pear\xff");
+let ids: Vec<FileId> = follow_ancestor_ids(b"pear\xff");
 let cwd: Str = rt::sys::fs::resolve(".")?;
 let cwd_ok: bool = match path_dev_ino_bytes(cwd.as_bytes()) {
 Some(id) => ancestors_contain(&ids, id),
@@ -4641,5 +4649,48 @@ Ok(())
 t_cleanup(&root);
 end_374__
 }
+});
+}
+
+#[test]
+fn follow_child_check_refuses_unavailable_and_cyclic_ancestor_fileids_and_preserves_high_word() {
+rt::testing::check(|| {
+let zero_id = rt::sys::stat_meta(rt::sys::zero_stat()).file_id();
+assert!(matches!(zero_id, None));
+assert!(matches!(follow_child_check(&[], zero_id), Err(FollowRefusal::NoFileId)));
+let a = FileId { dev: 7, low: 0, high: 1 };
+let b = FileId { dev: 7, low: 0, high: 2 };
+assert!(matches!(follow_child_check(&[a], Some(a)), Err(FollowRefusal::Loop)));
+assert!(matches!(follow_child_check(&[a], Some(b)), Ok(_)));
+assert!(fmt_follow_refusal(FollowRefusal::NoFileId, b"sub").contains("unavailable"));
+assert!(fmt_follow_refusal(FollowRefusal::Loop, b"sub").contains("loop"));
+assert_eq!(&*fmt_follow_refusal(FollowRefusal::StatFailed(libc::EACCES), b"sub"), &*fmt_errno_msg(b"sub", libc::EACCES));
+{
+let bad: DirFd = rt::DirFd::from_raw(-1);
+let res = follow_dir_check(&[], &bad);
+let _ = rt::DirFd::into_raw(bad);
+assert!((match res {
+Err(FollowRefusal::StatFailed(code)) => code == libc::EBADF,
+_ => false,
+}));
+Ok(())
+}
+});
+}
+
+#[test]
+fn fmt_follow_refusal_escapes_control_separator_bidi_and_ill_formed_utf_8_path_bytes() {
+rt::testing::check(|| {
+let raw: &[u8] = b"dir/\x1b[31m\n\x7f\xc2\x9b\xe2\x80\xa8\xe2\x80\xae\xff";
+let want = "dir/\\x1b[31m\\n\\x7f\\u{009b}\\u{2028}\\u{202e}\\xff";
+assert_eq!(&*fmt_follow_refusal(FollowRefusal::NoFileId, raw), &*rt::text(&[&"hgrep: ", &want, &": skipping directory under -L because its file identity is unavailable"]));
+assert_eq!(&*fmt_follow_refusal(FollowRefusal::Loop, raw), &*rt::text(&[&"hgrep: File system loop found: ", &want, &" points to an ancestor"]));
+assert!(fmt_follow_refusal(FollowRefusal::StatFailed(libc::EACCES), raw).starts_with(&*rt::text(&[&"hgrep: ", &want, &": "])));
+assert!(fmt_errno_msg(raw, libc::EACCES).starts_with(&*rt::text(&[&"hgrep: ", &want, &": "])));
+assert_eq!(&*fmt_walk_err("d\x1b[31m\nx"), "hgrep: d\\x1b[31m\\nx: could not be read");
+assert_eq!(&*fmt_walk_err("hgrep: d\x1b[31m\nx"), "hgrep: d\\x1b[31m\\nx");
+assert!(fmt_follow_refusal(FollowRefusal::Loop, b"up\xff") != fmt_follow_refusal(FollowRefusal::Loop, "up\u{fffd}".as_bytes()));
+assert_eq!(&*fmt_follow_refusal(FollowRefusal::NoFileId, "caf\u{e9}/ok".as_bytes()), "hgrep: caf\u{e9}/ok: skipping directory under -L because its file identity is unavailable");
+Ok(())
 });
 }

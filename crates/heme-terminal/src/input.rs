@@ -104,7 +104,7 @@ pub(crate) const TI_CSI_MAX: u64 = 256;
 pub(crate) const TI_TEXT_MAX: u64 = TI_CSI_MAX / 2;
 
 /// Maximum bracketed paste payload kept before draining through `CSI 201 ~` as `Event.Unknown`.
-pub(crate) const PASTE_MAX_BYTES: u64 = 1_048_576;
+pub(crate) const PASTE_MAX_BYTES: u64 = 4_194_304;
 
 /// Absolute deadline for an unclosed bracketed paste so a missing `CSI 201 ~` cannot hang input.
 pub(crate) const PASTE_TIMEOUT_NS: u64 = 5_000_000_000;
@@ -165,7 +165,7 @@ KittyFlags(u32),
 /// The terminal's ground: `rgb` is its colour (the reply to `OSC 11 ; ?`), or `None` when the
 /// terminal said only light or dark (`CSI ? 997 ; 1|2 n`, DEC mode 2031).
 Background { light: bool, rgb: Option<u32> },
-/// The terminal's default foreground colour (`OSC 10 ; rgb:...`).
+/// The terminal's default foreground colour (the reply to `OSC 10 ; ?`).
 Foreground(u32),
 /// What palette slot `slot` holds, 24-bit `rgb` (the reply to `OSC 4 ; slot ; ?`).
 Palette { slot: u8, rgb: u32 },
@@ -288,9 +288,23 @@ ResetMode::KeepPendingReply => f.write_str("ResetMode.KeepPendingReply"),
 /// text in `code`, and CSI 29~ as F16.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Options {
-/// Ambiguity timeout before finalizing an incomplete Escape, escape prefix, or UTF-8 sequence.
-/// Defaults to `25_000_000` ns (25 ms; clamped >= 1 ns when active). Callers pairing with `Host`
-/// should keep `Host.sync_input_deadline` synced with the stream's deadline.
+/// Ambiguity timeout before finalizing an incomplete Escape or short escape prefix (including
+/// 2-byte `ESC [`/`ESC ]`/`ESC O`, parameterized SS3 such as `ESC O 1;`, `ESC [[`, and
+/// `ESC [M`). Defaults to `25_000_000` ns (25 ms; clamped >= 1 ns when active). Valid
+/// incomplete UTF-8 sequences (including `ESC` + UTF-8) and 3+ byte parameterized/private CSI
+/// prefixes wait for at least the 250 ms reply timeout, anchored when first observed; once
+/// `esc_timeout_ns` passes, a deferred CSI cuts before an unexpected final or intermediate
+/// byte. When an unheld short prefix waits on a trailing `ESC` sequence, or a held prefix
+/// waits on a trailing non-CSI or 1-2 byte `ESC` sequence, one `esc_timeout_ns` grace deadline
+/// is anchored on first sight and does not restart on appended bytes (unless raised by a
+/// caller-extended stream deadline). After a lone `ESC` flushes on timeout, a bare SGR mouse
+/// (`[<...M/m`), X10 mouse
+/// (`[M...`), or focus (`[I`/`[O`) tail arriving within `max(esc_timeout_ns, 250 ms)` of the
+/// expired `ESC` deadline (not a delayed flush timestamp) is recovered (lone `[` and partial
+/// `[M` wait `esc_timeout_ns`; valid partial `[<` waits the anchored reply timeout; mismatches
+/// and timeouts emit literal `[`). Callers pairing with `Host` should keep
+/// `Host.sync_input_deadline` synced with the stream's deadline; `Host`'s internal framing
+/// stream always uses the default 25 ms timeout.
 pub esc_timeout_ns: u64,
 /// Maximum total byte length (including introducer and terminator) retained for a single
 /// OSC/DCS/APC/PM/SOS control string before marking it overflowed and draining only its framing.
@@ -299,7 +313,7 @@ pub esc_timeout_ns: u64,
 /// retain full Kitty graphics APC, `OSC 99`/`1337`/`7501`, and `XTVERSION` replies across split
 /// reads (for example when feeding [[Caps.apply_decoded]] or [[parse_kitty_apc_reply]]).
 pub max_string_bytes: u64,
-/// Stream bracketed paste chunks without the bounded 1 MiB cap, 5 s timeout, or ETX abort.
+/// Stream bracketed paste chunks without the bounded 4 MiB cap, 5 s timeout, or ETX abort.
 /// Latched when `CSI 200 ~` opens a paste. If `CSI 201 ~` never arrives, recover via
 /// `Decoder.reset(.ClearAll)` / `InputStream.reset(.ClearAll)` or by decoding with
 /// `final = true`. Both `Span.len` and `Span.off` fit in `u32`, so if `Decoder.needs_compact`
@@ -356,9 +370,10 @@ pub resumed: bool,
 /// Decode options; see [[Decoder.Options]].
 pub options: Options,
 /// Span of the most recently decoded event in the caller's input slice. On interrupted,
-/// segmented-paste, or overflowing events this covers only the live tail span in the caller's
-/// buffer (not saved or discarded prefix bytes). Returning `Event.None` leaves `last_*` and
-/// `paste_flags` intact, and queued Kitty text events (`key == 0`) keep the parent key's `last_*` metadata.
+/// segmented-paste, post-timeout recovered, or overflowing events this covers only the live
+/// tail span in the caller's buffer (not saved, flushed, or discarded prefix bytes). Returning
+/// `Event.None` leaves `last_*` and `paste_flags` intact, and queued Kitty text events
+/// (`key == 0`) keep the parent key's `last_*` metadata.
 pub last_span: Span,
 /// Escape sequence family of the most recently decoded event, or `.None` for plain keys,
 /// legacy two-byte Alt keys, ETX aborts, and streaming paste continuations.
@@ -401,17 +416,33 @@ pub(crate) deferred_etx: bool,
 pub(crate) report_needs_compact: bool,
 /// True when `ti_scan_string_payload` stopped on a buffered terminator or ETX while draining queued text.
 pub(crate) string_ready: bool,
+/// True when `decoder_deadline` returns `key_hold_due` directly instead of waking at
+/// `options.esc_timeout_ns` first.
+pub(crate) key_deferred: bool,
+/// True while holding a bare `[`, `[<...`, or `[M...` prefix during post-timeout `ESC`
+/// recovery.
+pub(crate) esc_recovering: bool,
+/// Absolute monotonic deadline (`0` when unset) for a held incomplete UTF-8, 3+ byte CSI, or
+/// recovered `[<` SGR mouse prefix, anchored once on entry so later bytes cannot slide it.
+pub(crate) key_hold_due: u64,
+/// Absolute monotonic short grace deadline (`0` when unset) anchored once when an incomplete
+/// key prefix precedes a waiting trailing `ESC` sequence, so dripped bytes cannot restart
+/// `options.esc_timeout_ns`.
+pub(crate) trail_wait_due: u64,
+/// Absolute monotonic expiry (`0` when inactive) of the post-timeout window armed when a lone
+/// `ESC` flushes on timeout; never arms `decoder_deadline` while the buffer is empty.
+pub(crate) esc_recover_until: u64,
 }
 
 /// A fresh decoder with default options.
 pub fn decoder() -> Decoder {
-Decoder { at: 0, scan: 0, mode: InputMode::Key, overflow: false, reply_esc: false, saved: [0u8; 256], saved_len: 0, form: InputForm { pixels: false, w: 0, h: 0, us_keys: false, kitty_active: false, expect_cpr: false, held_buttons: 0 }, text: [0u32; 128], text_n: 0, text_i: 0, text_mods: 0, text_kind: 0, pixels_source: 0, resumed: false, options: Options { esc_timeout_ns: ESC_TIMEOUT_NS, max_string_bytes: 128, streaming_paste: false, eight_bit_meta: false, preserve_kitty_code: false, keep_lock_mods: false, menu_on_29: false }, last_span: Span { off: 0, len: 0 }, last_raw_protocol: None, last_is_cpr: false, last_overflow: false, discarded_count: 0, paste_flags: 0, last_text: Span { off: 0, len: 0 }, paste_streaming: false, paste_started: false, drain_proto: None, paste_seg_off: [0u64; 5], paste_seg_end: [0u64; 5], paste_seg_n: 0, paste_seg_len: 0, paste_resume_at: 0, paste_seg_flushing: false, deferred_etx: false, report_needs_compact: false, string_ready: false }
+Decoder { at: 0, scan: 0, mode: InputMode::Key, overflow: false, reply_esc: false, saved: [0u8; 256], saved_len: 0, form: InputForm { pixels: false, w: 0, h: 0, us_keys: false, kitty_active: false, expect_cpr: false, held_buttons: 0 }, text: [0u32; 128], text_n: 0, text_i: 0, text_mods: 0, text_kind: 0, pixels_source: 0, resumed: false, options: Options { esc_timeout_ns: ESC_TIMEOUT_NS, max_string_bytes: 128, streaming_paste: false, eight_bit_meta: false, preserve_kitty_code: false, keep_lock_mods: false, menu_on_29: false }, last_span: Span { off: 0, len: 0 }, last_raw_protocol: None, last_is_cpr: false, last_overflow: false, discarded_count: 0, paste_flags: 0, last_text: Span { off: 0, len: 0 }, paste_streaming: false, paste_started: false, drain_proto: None, paste_seg_off: [0u64; 5], paste_seg_end: [0u64; 5], paste_seg_n: 0, paste_seg_len: 0, paste_resume_at: 0, paste_seg_flushing: false, deferred_etx: false, report_needs_compact: false, string_ready: false, key_deferred: false, esc_recovering: false, key_hold_due: 0, trail_wait_due: 0, esc_recover_until: 0 }
 }
 
 impl Decoder {
 /// A fresh decoder configured with `options`.
 pub fn with_options(options: Options) -> Decoder {
-Decoder { at: 0, scan: 0, options, mode: InputMode::Key, overflow: false, reply_esc: false, saved: [0u8; 256], saved_len: 0, form: InputForm { pixels: false, w: 0, h: 0, us_keys: false, kitty_active: false, expect_cpr: false, held_buttons: 0 }, text: [0u32; 128], text_n: 0, text_i: 0, text_mods: 0, text_kind: 0, pixels_source: 0, resumed: false, last_span: Span { off: 0, len: 0 }, last_raw_protocol: None, last_is_cpr: false, last_overflow: false, discarded_count: 0, paste_flags: 0, last_text: Span { off: 0, len: 0 }, paste_streaming: false, paste_started: false, drain_proto: None, paste_seg_off: [0u64; 5], paste_seg_end: [0u64; 5], paste_seg_n: 0, paste_seg_len: 0, paste_resume_at: 0, paste_seg_flushing: false, deferred_etx: false, report_needs_compact: false, string_ready: false }
+Decoder { at: 0, scan: 0, options, mode: InputMode::Key, overflow: false, reply_esc: false, saved: [0u8; 256], saved_len: 0, form: InputForm { pixels: false, w: 0, h: 0, us_keys: false, kitty_active: false, expect_cpr: false, held_buttons: 0 }, text: [0u32; 128], text_n: 0, text_i: 0, text_mods: 0, text_kind: 0, pixels_source: 0, resumed: false, last_span: Span { off: 0, len: 0 }, last_raw_protocol: None, last_is_cpr: false, last_overflow: false, discarded_count: 0, paste_flags: 0, last_text: Span { off: 0, len: 0 }, paste_streaming: false, paste_started: false, drain_proto: None, paste_seg_off: [0u64; 5], paste_seg_end: [0u64; 5], paste_seg_n: 0, paste_seg_len: 0, paste_resume_at: 0, paste_seg_flushing: false, deferred_etx: false, report_needs_compact: false, string_ready: false, key_deferred: false, esc_recovering: false, key_hold_due: 0, trail_wait_due: 0, esc_recover_until: 0 }
 }
 }
 
@@ -449,6 +480,8 @@ self.text_n = 0;
 ti_clear_paste_state(self);
 self.deferred_etx = false;
 self.report_needs_compact = false;
+clear_key_hold(self);
+clear_escape_recovery(self);
 if !keep_mode {
 self.at = 0;
 self.scan = 0;
@@ -726,7 +759,7 @@ pub(crate) fn ti_control(b: u8) -> Event {
 let c: u32 = b as u32;
 if c == b'\t' as u32 {
 ti_key(KEY_TAB, 0)
-} else if c == b'\r' as u32 || c == b'\n' as u32 {
+} else if c == b'\r' as u32 {
 ti_key(KEY_ENTER, 0)
 } else if c == 8 || c == 127 {
 ti_key(KEY_BACKSPACE, 0)

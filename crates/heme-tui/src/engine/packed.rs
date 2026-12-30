@@ -207,10 +207,8 @@ heme_terminal::Style { fg: heme_terminal::unpack_color(fg), bg: heme_terminal::u
 /// SplitMix64 avalanche mixer shared by `tui.Id.child`, `tui.Id.index`, and `tui`'s scoped auto-`Id`s.
 #[inline]
 pub fn id_mix(tag: u64, h: u64) -> u64 {
-let z0 = (h ^ tag.wrapping_mul(11400714819323198485)).wrapping_add(11400714819323198485);
-let z1 = (z0 ^ (z0 >> 30u64)).wrapping_mul(13787848793156543929);
-let z2 = (z1 ^ (z1 >> 27u64)).wrapping_mul(10723151780598845931);
-z2 ^ (z2 >> 31u64)
+let g = rt::rand::SPLITMIX_GAMMA;
+rt::rand::splitmix_mix((h ^ tag.wrapping_mul(g)).wrapping_add(g))
 }
 
 /// Derives a non-zero child identity hash from `parent_bits` and `local`.

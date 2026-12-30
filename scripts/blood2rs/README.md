@@ -2,6 +2,61 @@
 
 Translates Blood sources to Rust, one item to one item, with the comments. What has no rule stops with a message; nothing is skipped silently.
 
+## Updating a release
+
+From the repository root, use an **existing** `vMAJOR.MINOR.PATCH` tag. The examples use the current pin; substitute the next release when available. Python 3.11+, Git, curl, tar, `patch`, a SHA-256 utility, the official Rust toolchain with rustfmt and Clippy, cargo-nextest, cargo-shear and the workspace test prerequisites are required. Allow room for a second Cargo build. Only run trusted upstream releases: staging isolates files, not the execution of compilers, build scripts or tests.
+
+```sh
+./scripts/update-blood.sh v0.0.28                              # complete pass
+./scripts/update-blood.sh v0.0.28 --stop-after pin             # inspect tag, commit and checksums only
+./scripts/update-blood.sh v0.0.28 --stop-after generate --packages hwc hsqlite
+./scripts/update-blood.sh v0.0.28 --stop-after record          # all packages and goldens, no Rust test suite
+./scripts/update-blood.sh v0.0.28 --jobs 4 --benchmark         # optional local measurements after checks
+```
+
+Each invocation starts a new `target/blood-update/TAG/run-*/` directory. The printed path is `RUN` below. A private Git index under `RUN/repo/` snapshots the working files, **including local changes and non-ignored new source files**. No checkout, commit, staging or patch application takes place in the original repository. Start with a clean tree for a release. Do not run two builds of the same tag concurrently: the reference binaries and compiler cache are shared under `target/blood-update/TAG/blood/`.
+
+1. For a new tag, resolve the commit (peel annotated tags), read the release's `SHA256SUMS.txt` and require one digest per supported host. The proposed pin and checksums live together in `conformance/upstream.toml`. Review them against the upstream release before accepting. The current tag reuses the checked-in pin. `scripts/build-blood.sh` verifies the host archive and checkout and refuses mismatched or unmarked binary caches. Use a fresh directory if upgrading an older cache.
+2. Build all reference programs, read their `--version` lines and update tool versions. `upstream.log` lists changed files between commits. `manual.log` highlights `pkg/bsqlite`, `pkg/git` and `std` when changing pins; review the full list too, especially new packages and dependencies. Old revisions must remain fetchable.
+3. Run `gen.py` and `edits.py apply` for each registered package. `RUN/packages/NAME/` contains `raw/` (including `messages.txt`, `omitted.txt`, `used.txt`), `patched/` and `log`. Successful packages update generated Rust and the standard-library name lists in the candidate. Other packages still run after a failure. A full pass runs `rt.py check` without overwriting the runtime. If translation and patching succeeded, `RUN/runtime/` contains the proposed files plus `missing.txt`, `skip.txt` and `names.txt`, even when comparison fails. A package-only pass checks neither dependencies nor runtime coverage.
+4. Build the conformance runner and record **only from Blood**. Review golden diffs, especially on hosts other than macOS ARM64. The full pass runs parser and property tests, CLI test maps, the standard-library test map, format, Clippy, workspace nextest, cargo-shear, release build, recorded and live conformance. `maps/NAME.log` compares test names, not inputs or assertions. A missing test is flagged unless its name appears in `docs/tools/NAME.md`; review the reason there. Name matches do not establish execution. Each step has its own log. If the release build fails, neither comparison runs. `--benchmark` requests 30 runs in ten rounds with the [benchmark prerequisites](../../benchmarks/README.md); it does not publish tables. Publish only from the reviewed, clean commit with `benchmarks/summary.py`.
+
+### Review and recovery
+
+A nonzero exit or any `issues` in `report.json` means **do not apply the patch as a completed port**. A partial patch is useful for inspection. Passing tests on a candidate that kept an old package is not evidence that its new source was translated. Exit zero refers only to the requested stages. In particular `--stop-after pin` does not verify an archive or build anything.
+
+- **New language feature:** reduce it to a case in `tests/run/`, add a parser or emitter rule and regenerate. Prefer fixing the rule over editing generated Rust. `python3 scripts/blood2rs/tests/test_update.py` runs offline checks for the updater itself.
+- **Rejected patch:** inspect the failed hunks and compare `raw/` to the old code. Fix ownership or bindings in `RUN/repo/` and regenerate the patch from the **unpatched** output, never from stale Rust. For example, with `RUN` set to the absolute directory printed by the script:
+
+  ```sh
+  mkdir -p "$RUN/rebase"
+  cp -R "$RUN/packages/hwc/raw" "$RUN/rebase/hwc"
+  (cd "$RUN/repo/scripts/blood2rs" && python3 edits.py make hwc "$RUN/rebase" && python3 edits.py check hwc "$RUN/rebase")
+  ```
+
+- **New, removed or renamed files:** check `patched/mods.rs` against `mods.rs`, `lib.rs`, `root.rs` or `mod.rs`; register the tests as well. Module lists contain manual imports and are not overwritten. Stale source markers and collisions with handwritten files block that package. A new generated file is staged for review, not proof that Rust compiled it.
+- **Incomplete translation:** compare the old and new Blood implementations and their tests, port uncovered code explicitly, and list omissions with reasons in `docs/tools/`. Inspect `omitted.txt` even when `messages.txt` is empty. Keep `docs/STATUS.md`, test maps and measurements current.
+
+After manual repairs in `RUN/repo/`, run `./scripts/update-blood.sh v0.0.28 --resume "$RUN"` (optionally `--benchmark`). This requires a complete package pass for that pin, re-records goldens and reruns verification **without regenerating**. Its `verify-*/report.json` and `update.patch` are separate; the original generation issues remain for review. A successful verification-only pass does not clear them. Re-run generation after changing a conversion rule. Do not commit inside the scratch repository.
+
+```sh
+# From the original checkout, after reviewing every change and resolving all issues:
+RESULT="$RUN"  # or the printed RUN/verify-... directory after repairs
+git apply --stat "$RESULT/update.patch"
+git apply --check "$RESULT/update.patch" && git apply "$RESULT/update.patch"
+```
+
+Skip `git apply` for an empty patch. Keep the results until reviewed; remove the specific run directory afterwards. `target/` is disposable, including on `cargo clean`.
+
+The full macOS job in the [upstream comparison workflow](../../.github/workflows/upstream.yml) runs `python3 scripts/blood2rs/edits.py check` to compare the patched files of all registered packages. This is a reproducibility check, not the updater's stricter review gate. It does not include the runtime, handwritten roots or files without a generated counterpart.
+
+### Current translation limits
+
+- The parser builds an AST. Name lookup and local type inference guide the Rust emitter; it does not consume a fully type-checked Blood IR. Overlapping views, evaluation order, effects, unsafe bindings, platform code and specialized data structures can require explicit adapters. Text fixes are a last resort, not the main translation mechanism.
+- The 40 targets in `edits.AT` include the 20 CLIs. At v0.0.28, `hbat` (128 diagnostics), `hbench` (8) and `hgrep` (13) require inspection even when existing patches reproduce their Rust. The updater does not install diagnostics-bearing packages or silently accept new diagnostics.
+- `gen.py hsqlite` binds `apps/bsqlite` to `crate::engine`. There is no registered generator for `pkg/bsqlite`. Parsing the engine is not translating it. Check [the engine port](../../docs/tools/hsqlite-engine.md) and [the FTS5 example](../../docs/blood-28-performance.md#fts5-after-porting-the-batch-path). Git support is also a subset, especially for `hbat`.
+- `heme-rt/src/made` is only part of the runtime. The current pin has unresolved `rt.py check` differences. Recompute `rt.py lists` in a disposable copy, reconcile omitted tests, `rt/sources.patch` and `edits/heme-rt.patch`, then check again. Do not blindly run `rt.py make` over the working tree. The full updater intentionally reports these limitations instead of promising a green run on the current pin.
+
 ## Use
 
 `paths.py` names the places: `BLOOD_DIR` (the pinned sources in `pinned` or `src`, the compiler in `toolchain`), `B2R_WORK`, `B2R_CACHE`, and `B2R_EXPANDED`, where `derive.py` keeps what the
@@ -75,11 +130,12 @@ Lines changed (removed and added), and why. The page of each tool in `docs/tools
 | Package | Code | Tests | Reason |
 | --- | ---: | ---: | --- |
 | `cli` | 15 | 0 | `Bytes` and `Vec<u8>` are one type in Rust, so one of them reads its option through a type of its own |
+| `csv` | 0 | 13 | The grammar test compares errors at run time because derived equality is not const in Rust |
 | `hbat` | 24 | 56 | `unsafe` with its reason around calls that take a handler or fork; a child that is taken out of its place |
 | `hgrep` | 79 | 18 | `unsafe` with its reason around the calls that start a decoder; buffers that leave their owner while they are read, as in `hfd`; the names of its variables |
 | `hfd` | 143 | 38 | A buffer of the walk is read while a method changes the rest: it is taken out and put back. The name of the language in the help. Tests: names of files of this repository, a message on failure, `git` without the settings of the user |
 | `hdu` | 42 | 2 | As in `hfd`, for two functions; the order of two `&mut` in one call; two lists given back after their last use; the name of the language |
-| `gzip` | 76 | 0 | As in `hfd`; the main loop of the decoder checks its bounds once for each round |
+| `gzip` | 77 | 0 | As in `hfd`; the main loop of the decoder checks its bounds once for each round |
 | `zstd` | 85 | 0 | As in `hfd`; copies inside of one buffer, and the main loop, check their bounds once |
 | `deflate` | 2 | 18 | A borrow spelled out |
 | `fuzzy` | 34 | 0 | The two rows of the matrix are picked once for each row, so that Rust sees that they are different and drops checks of bounds |
@@ -96,6 +152,6 @@ Lines changed (removed and added), and why. The page of each tool in `docs/tools
 | `tui` | 0 | 2 | Rust ends with another signal when memory runs out |
 | `heme-rt` | 0 | 66 | Types that stand only in Blood's source; owned texts and views of them; bytes behind the length of a list, which Rust has no safe way to read |
 
-The other 21 packages have none. Rules could take over: borrows, `mut` and `ref` that are spelled wrong (`walk`, `hpm`, `deflate`, `gitindex`, the tests of `hsd`),
+The other 20 packages have none. Rules could take over: borrows, `mut` and `ref` that are spelled wrong (`walk`, `hpm`, `deflate`, `gitindex`, the tests of `hsd`),
 the early return in `hsd`, the order of two `&mut` in `hdu`, the values given away in deferred blocks in `hjq`, and the paths in `hbench`. No rule will know when a whole function may take a buffer out of its owner, how a
 loop has to look for the compiler to drop checks, why an `unsafe` call is right, or what differs between the two languages and test environments.

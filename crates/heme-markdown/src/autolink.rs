@@ -246,7 +246,7 @@ colon - 3
 } else {
 return None;
 };
-if st > 0 && !auto_boundary(s[(st - 1) as usize]) && s[(st - 1) as usize] != b'"' && s[(st - 1) as usize] != b'\'' {
+if st > 0 && !auto_boundary(s[(st - 1) as usize]) && s[(st - 1) as usize] != b'"' && s[(st - 1) as usize] != b'\'' && s[(st - 1) as usize] != b'<' {
 return None;
 }
 Some(st)
@@ -398,16 +398,12 @@ if t == s.len() as u64 {
 break;
 }
 i = t.wrapping_add(1);
+if s[t as usize] == b'@' {
+continue;
+}
 let mut st = t;
 let mut host = t;
 let mut kind = AutoKind::Www;
-if s[t as usize] == b'@' {
-let hit = auto_email_at(s, t, from);
-if auto_is_some(hit) {
-return hit;
-}
-continue;
-}
 if s[t as usize] == b':' {
 let Some(start) = url_start(s, from, t) else {
 continue;
@@ -479,9 +475,6 @@ bare_next_from(s, from, t)
 /// right parentheses and a trailing entity-like suffix (§6.9 of the GFM spec).
 pub(crate) fn bare_finish(s: &[u8], head: AutoHit) -> AutoHit {
 let kind = auto_kind(head);
-if matches!(kind, AutoKind::Email | AutoKind::Address) {
-return head;
-}
 let head_en = auto_end(head);
 let mut open: u64 = 0;
 let mut close: u64 = 0;

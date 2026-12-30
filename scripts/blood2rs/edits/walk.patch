@@ -1,20 +1,20 @@
 --- a/par_walk.rs
 +++ b/par_walk.rs
-@@ -644,5 +644,5 @@
+@@ -645,5 +645,5 @@
  return;
  };
 -let mut snaps = bank.snaps.values_mut();
 +let snaps = bank.snaps.values_mut();
  if snaps[at as usize].refs > 1 {
  snaps[at as usize].refs -= 1;
-@@ -667,5 +667,5 @@
+@@ -668,5 +668,5 @@
  }
  rt::sure(dig_mx.with(|bank: &mut DigBank| -> Result<_, std::convert::Infallible> { { if let Some((_, at)) = bank.find(dig_id) {
 -let mut snaps = bank.snaps.values_mut();
 +let snaps = bank.snaps.values_mut();
  snaps[at as usize].refs += extra_refs;
  }; Ok(()) } }));
-@@ -679,5 +679,5 @@
+@@ -680,5 +680,5 @@
  return DirIgnore::root(false);
  };
 -let mut snaps = self.snaps.values_mut();
@@ -23,7 +23,7 @@
  snaps[at as usize].refs -= 1;
 --- a/tests/walk.rs
 +++ b/tests/walk.rs
-@@ -4228,9 +4228,9 @@
+@@ -4235,9 +4235,9 @@
  let (stop_a, next_a) = w1.dispatch_children(&sh1, 2, fd_a, &mut kids_a);
  assert!(!stop_a && w1.pins.pinned_count() == 1 && sh1.1.load(rt::sync::Ordering::Acquire) == 3);
 -let info_a: Option<(DirJob, bool)> = take_active_dir_info(next_a);
@@ -36,13 +36,26 @@
 +detach_job_pin(self_a, &w1.pins);
  assert!(matches!(self_a.parent_pin, None) && w1.pins.pinned_count() == 1);
  }
---- a/walk.rs
-+++ b/walk.rs
-@@ -1017,6 +1017,5 @@
- return None;
- }
--// SAFETY: nothing here changes `opts`.
--let root = unsafe { rt::held(&self.opts.roots[self.root_at as usize]) };
-+let root = &self.opts.roots[self.root_at as usize];
- self.root_at = self.root_at.wrapping_add(1);
- let st: Stat = match root_stat(root) { Ok(v) => v, Err(IoError { .. }) => {
+@@ -6418,5 +6418,5 @@
+ opts.ignore.no_ignore_parent = true;
+ {
+-let _layer_212 = IgnoreOpenFaultFs::provide(name.clone(), code);
++let _layer_212 = IgnoreOpenFaultFs::provide(rt::owned(name), code);
+ 
+ let mut w = Walk::new(opts);
+@@ -6429,5 +6429,5 @@
+ opts_eio.ignore.no_ignore_parent = true;
+ {
+-let _layer_214 = IgnoreOpenFaultFs::provide(name.clone(), libc::EIO);
++let _layer_214 = IgnoreOpenFaultFs::provide(rt::owned(name), libc::EIO);
+ 
+ let mut w = Walk::new(opts_eio);
+@@ -7266,5 +7266,7 @@
+ let hidden_cap = hidden_buf.capacity() as u64;
+ let hidden = rt::OsPath::from_owned_bytes(hidden_buf).into_bytes();
+-assert_eq!(hidden.capacity() as u64, hidden.len() as u64);
++// Rust Bytes is the backing Vec itself; check both the visible bytes and retained spare capacity.
++assert_eq!(hidden.as_slice(), b"*.tmp\n");
++assert_eq!(hidden.capacity() as u64, hidden_cap);
+ let hidden_key = rt::OsPath::from_str("/c/5/.gitignore");
+ insert_cached_ignore_file(&mut cache, &hidden_key, &ReadFileRes::Ok(hidden));

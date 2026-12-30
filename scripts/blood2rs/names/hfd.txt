@@ -9,6 +9,9 @@ layer std.sys.SystemEnv
 layer std.sys.SystemFs
 layer std.sys.SystemProcess
 layer std.sys.SystemStdio
+raw std.sys.ProcSys.darwin_sigaction
+raw std.sys.ProcSys.linux_sigaction
+std.Vec.sort_by
 std.bytes.SpareWriter.push_bytes
 std.bytes.eq
 std.bytes.find
@@ -22,8 +25,8 @@ std.i64.rem_floor
 std.io.STDOUT_BUFFER_BYTES
 std.num.parse_u64
 std.os.AT_FDCWD
+std.os.AT_REMOVEDIR
 std.os.AT_SYMLINK_NOFOLLOW
-std.os.BorrowedFd.fstat
 std.os.BorrowedFd.raw_fd
 std.os.DirCursor.chunk_bytes
 std.os.DirCursor.new
@@ -53,6 +56,8 @@ std.os.O_CREAT
 std.os.O_RDONLY
 std.os.O_TRUNC
 std.os.O_WRONLY
+std.os.SIG_DFL
+std.os.SIG_IGN
 std.os.X_OK
 std.os.args_bytes
 std.os.close_quiet
@@ -63,6 +68,12 @@ std.os.lstat
 std.os.nofile_soft_limit
 std.os.open
 std.os.write_all
+std.path.OsPath.display_safe
+std.path.OsPath.from_bytes
+std.path.OsPath.from_owned_bytes
+std.path.OsPath.from_str
+std.path.OsPath.into_bytes
+std.path.OsPath.view_of
 std.path.file_name
 std.path.host_flavor
 std.path.is_abs_in
@@ -99,11 +110,12 @@ std.sys.Fs.stat
 std.sys.Fs.write
 std.sys.IoError.with_path
 std.sys.IoKind.message
-std.sys.Process.ignore_sigpipe
 std.sys.Process.run
 std.sys.Process.run_status
 std.sys.RawCommand.in_dir
 std.sys.RawCommand.new
+std.sys.SIGPIPE
+std.sys.SigpipeGuard.restore
 std.sys.Stdio.Capture.clear_stderr
 std.sys.Stdio.Capture.clear_stdout
 std.sys.Stdio.Capture.set_tty
@@ -124,12 +136,12 @@ std.sys.Stdio.write_out_progress
 std.sys.arg
 std.sys.command
 std.sys.enable_vt_out
+std.sys.ignore_sigpipe_scoped
 std.sys.io
 std.sys.io_of
 std.sys.run_bytes_batch
 std.sys.stat_dev
 std.sys.stat_gid
-std.sys.stat_ino
 std.sys.stat_meta
 std.sys.stat_mode
 std.sys.stat_mtime
@@ -141,6 +153,7 @@ std.test.TempDir.keep
 std.test.TempDir.with_prefix
 std.test.tmp_root
 std.text.Char
+std.text.escape_term_hazards
 std.text.fold_char
 std.text.from_utf8_lossy
 std.text.is_ascii_lower
@@ -168,6 +181,7 @@ type Channel
 type CmdId
 type ColorMode
 type Command
+type DarwinSigaction
 type Date
 type DateTime
 type DirCursor
@@ -177,12 +191,14 @@ type Duration
 type Errno
 type Exit
 type Fd
+type FileId
 type FileKind
 type Header
 type HelpLevel
 type IoError
 type IoKind
 type Kind
+type LinuxSigaction
 type Malformed
 type Matches
 type Mutex
@@ -197,6 +213,7 @@ type PathFlavor
 type RawCommand
 type RawDirent
 type Result
+type SigpipeGuard
 type SpareWriter
 type Spec
 type Stat

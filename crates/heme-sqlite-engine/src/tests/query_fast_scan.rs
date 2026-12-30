@@ -3022,7 +3022,7 @@ fn eval_replace_eval_trim_sqlite_version_and_randomblob_fast_paths_preserve_edge
         );
         // randomblob: clamped <=0 -> 1, 7 (tail), 8 (exact), 100 (mixed), 4096 (large).
         assert_eq!(
-            &*write_test_script(
+            &*drop_script_seeded(
                 "SELECT typeof(randomblob(7)), length(randomblob(-5)), length(randomblob(0)), length(randomblob(7)), length(randomblob(8)), length(randomblob(100)), length(randomblob(4096)), length(randomblob(length('abc') || ''))"
             )?,
             "blob\t1\t1\t7\t8\t100\t4096\t3\n"

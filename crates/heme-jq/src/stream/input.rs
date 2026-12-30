@@ -210,7 +210,7 @@ impl QueryHost for CommandHost {
         release_host_fd(fd);
     }
     fn diagnostic(&self, _tape: &mut Vec<Str>, text: &str) {
-        let _ = rt::os::write_raw_all(2, text.as_bytes());
+        rt::sys::stdio::write_err_bytes(text.as_bytes()).unwrap_or_else(|_| ());
     }
     fn now_ns(&self) -> i64 {
         rt::sys::clock::wall().ns
@@ -546,14 +546,15 @@ pub(crate) fn pull_json(
             Err(err) => {
                 let rs = feed.at > 0 && data[(feed.at - 1) as usize] == 30;
                 let nl = feed.at > 0 && data[(feed.at - 1) as usize] == b'\n';
-                site.line = {
-                    let end = feed.at;
-                    let lines = feed.reader.line - 1;
-                    feed_line(&mut feed.next_nl_plus1, data, end, lines)
+                let lines = feed.reader.line - 1 + feed.reader.skipped_lines;
+                site.line = if nl {
+                    lines
+                } else {
+                    {
+                        let end = feed.at;
+                        feed_line(&mut feed.next_nl_plus1, data, end, lines)
+                    }
                 };
-                if nl {
-                    site.line = feed.reader.line - 1;
-                }
                 let state = if feed.reader.seq {
                     if rs {
                         LexState::Normal
@@ -587,12 +588,12 @@ pub(crate) fn pull_json(
                 continue;
             }
         };
+        let lines = feed.reader.line - 1 + feed.reader.skipped_lines;
         if feed.at > 0 && data[(feed.at - 1) as usize] == b'\n' {
-            site.line = feed.reader.line - 1;
+            site.line = lines;
         } else {
             site.line = {
                 let end = feed.at;
-                let lines = feed.reader.line - 1;
                 feed_line(&mut feed.next_nl_plus1, data, end, lines)
             };
         }
@@ -615,7 +616,6 @@ pub(crate) fn next_document(
                 continue;
             }
         }
-        let ended = feed.reader.ended;
         let item = if feed.raw {
             pull_raw(feed, site)
         } else {
@@ -627,12 +627,6 @@ pub(crate) fn next_document(
             return Ok(item);
         }
         if feed.eof {
-            // Without a final newline jq has already closed the source
-            // when a filter asks for a value past the end.
-            if !feed.slurp && !feed.raw && (ended || feed.reader.col != 0) {
-                site.name = Str::new();
-                site.line = 0;
-            }
             feed.index += 1;
             feed.started = false;
             feed.bom = 0;
@@ -651,11 +645,8 @@ pub(crate) fn pull_input(
     site: &mut InputSite,
     demand: Demand,
 ) -> Result<Option<Value>, Fault> {
+    // jq 1.8 retains the last opened source name and line once all inputs are exhausted.
     if feed.done || feed.index == feed.sources.len() as u64 {
-        if !site.had_io || site.line != 0 {
-            site.name = Str::new();
-            site.line = 0;
-        }
         return Ok(None);
     }
     if !feed.slurp {

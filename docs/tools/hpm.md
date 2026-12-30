@@ -23,12 +23,13 @@ On macOS, other users' processes have no CPU, memory, threads, or arguments unle
 | Place | What | Reason |
 | --- | --- | --- |
 | `csys.rs` | the system calls that `procs/darwin.blood` declares | They take and fill memory, so each has its `unsafe` and the reason why it holds. |
+| `procs/windows.rs` | Local FILETIME conversion and Rust's lossy UTF-16 decoder | The runtime exposes the former only in its tests and lacks the latter. UTF-16 fast-path parity has not been measured. |
 | `tui.rs`, one comparison | `*k == "K"` for `k == "K"` | The row of the table is lent. |
 
 ## Differences
 
 - The program calls itself `hpm`.
-- Windows is not supported.
+- Windows is not supported. The v0.0.28 pure Windows decoders and tests are translated. Staging leaves the Windows-only extern service empty; the live backend test returns early on non-Windows systems. `ColorDepth` comes from `heme-terminal`.
 
 ## Limitation taken over from Blood
 
@@ -47,10 +48,10 @@ terminal. See "a terminal that is not restored" in [hdu](hdu.md), with the cause
 
 | Upstream | Rust | Tests |
 | --- | --- | --- |
-| `bpm_tests.blood` | `tests/bpm.rs` | 57 |
-| `procs_tests.blood` | `tests/procs.rs` | 35 |
+| `bpm_tests.blood` | `tests/bpm.rs` | 58 |
+| `procs_tests.blood` | `tests/procs.rs` | 43 |
 
-92 upstream tests, 0 without a Rust test.
+101 upstream tests, 0 without a Rust test.
 
 ## Checks
 

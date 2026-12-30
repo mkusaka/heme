@@ -963,7 +963,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "binary file matches (found \"\\0\" byte around offset 3)\n"
+      "text": "BM\nbinary file matches (found \"\\0\" byte around offset 3)\n"
     },
     "stderr": {
       "text": ""
@@ -973,7 +973,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "binary file matches (found \"\\0\" byte around offset 3)\n"
+      "text": "BM\nbinary file matches (found \"\\0\" byte around offset 3)\n"
     },
     "stderr": {
       "text": ""
@@ -993,7 +993,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "binary file matches (found \"\\0\" byte around offset 3)\n"
+      "text": "BM\nbinary file matches (found \"\\0\" byte around offset 3)\n"
     },
     "stderr": {
       "text": ""
@@ -1003,7 +1003,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "binary file matches (found \"\\0\" byte around offset 3)\n"
+      "text": "BM\nbinary file matches (found \"\\0\" byte around offset 3)\n"
     },
     "stderr": {
       "text": ""
@@ -2153,7 +2153,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "./a: binary file matches (found \"\\0\" byte around offset 6)\n./b: binary file matches (found \"\\0\" byte around offset 6)\n"
+      "text": "./a:\n./a: binary file matches (found \"\\0\" byte around offset 6)\n./b:x\n./b: binary file matches (found \"\\0\" byte around offset 6)\n"
     },
     "stderr": {
       "text": ""
@@ -2163,7 +2163,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "./a: binary file matches (found \"\\0\" byte around offset 6)\n./b: binary file matches (found \"\\0\" byte around offset 6)\n"
+      "text": "./a:\n./a: binary file matches (found \"\\0\" byte around offset 6)\n--\n./b:x\n./b: binary file matches (found \"\\0\" byte around offset 6)\n"
     },
     "stderr": {
       "text": ""
@@ -2173,7 +2173,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "./a: binary file matches (found \"\\0\" byte around offset 6)\n./b: binary file matches (found \"\\0\" byte around offset 6)\n"
+      "text": "./a:\n./a: binary file matches (found \"\\0\" byte around offset 6)\n./b:x\n./b: binary file matches (found \"\\0\" byte around offset 6)\n"
     },
     "stderr": {
       "text": ""
@@ -7353,7 +7353,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "1:\n4:\n"
+      "text": ""
     },
     "stderr": {
       "text": ""
@@ -7413,7 +7413,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "1:\n1:\n2:b\n4:\n4:b\n"
+      "text": "2:b\n4:b\n"
     },
     "stderr": {
       "text": ""
@@ -7953,7 +7953,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
+      "text": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
     },
     "stderr": {
       "text": ""
@@ -7963,7 +7963,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "[]f[]o[]o[] []a[]\n[]b[]a[]r[]\n[]\u0000[]x[]\n[]f[]o[]o[]\n[]\u0000[]\u0000[]f[]o[]o[]\n[]\u0000"
+      "text": "[]f[]o[]o[] []a[]\n[]b[]a[]r[]\n[]\u0000[]x[]\n[]f[]o[]o[]\n[]\u0000[]\u0000[]f[]o[]o[]\n\u0000"
     },
     "stderr": {
       "text": ""
@@ -8013,7 +8013,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "\u0000\u0000\u0000\u0000"
+      "text": "\u0000\u0000\u0000foo\n\u0000"
     },
     "stderr": {
       "text": ""
@@ -8023,7 +8023,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "foo a\nbar\n[]\u0000x\nfoo\n[]\u0000[]\u0000foo\n[]\u0000"
+      "text": "foo a\nbar\n[]\u0000x\nfoo\n[]\u0000[]\u0000foo\n\u0000"
     },
     "stderr": {
       "text": ""
@@ -8780,13 +8780,13 @@
     }
   },
   "pcre-16": {
-    "exit": 2,
+    "exit": 0,
     "signal": null,
     "stdout": {
-      "text": ""
+      "text": "1:0:foo bar foobar\n2:15:abab aaa 12 1234 é É ß ſs K k\n3:49:σίγμας ΣΊΓΜΑ 日本語ー 😀\n4:91:baz\n4:96: foo\n5:102:\ttab  \n7:110:(a)[b]{c}/-\\ A_1\r\n8:128:end foo\n"
     },
     "stderr": {
-      "text": "hgrep: regex: an unknown escape (bytes 0..2)\n"
+      "text": ""
     }
   },
   "pcre-17": {
@@ -12643,7 +12643,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "0:\n4:\n"
+      "text": "0:\n2:\n4:\n"
     },
     "stderr": {
       "text": ""
@@ -12683,7 +12683,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "0:a\n2:\n8:\n12:\n13:foo\n"
+      "text": "0:a\n2:\n4:foo\n8:\n10:\n12:\n13:foo\n"
     },
     "stderr": {
       "text": ""
@@ -12723,7 +12723,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "0:\n"
+      "text": "0:\n2:foo\n"
     },
     "stderr": {
       "text": ""
@@ -12763,7 +12763,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "0:日\n6:\n15:\n"
+      "text": "0:日\n6:\n9:foo\n15:\n"
     },
     "stderr": {
       "text": ""

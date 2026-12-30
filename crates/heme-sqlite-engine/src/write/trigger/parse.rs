@@ -559,15 +559,22 @@ pub fn trigger_syntax(sql: &str, syntax: SyntaxUse) -> Result<TriggerSyntax, Err
         if verb == TriggerVerb::Update {
             p.expect("SET")?;
             loop {
-                fields.push(p.ident()?);
+                let cols = if p.punct(b'(') {
+                    ident_list(&mut p)?
+                } else {
+                    vec![p.ident()?]
+                };
                 p.expect_punct(b'=')?;
-                let expr = parse_expr(&mut p, &mut q, 0)?;
-                q.cols.push(ProjCol {
-                    expr,
-                    alias: None,
-                    is_star: false,
-                    label: Str::new(),
-                });
+                let exprs = parse_assign_rhs(&mut p, &mut q, cols.len())?;
+                for (column, expr) in cols.into_iter().zip(exprs) {
+                    fields.push(column);
+                    q.cols.push(ProjCol {
+                        expr,
+                        alias: None,
+                        is_star: false,
+                        label: Str::new(),
+                    });
+                }
                 if !p.punct(b',') {
                     break;
                 }

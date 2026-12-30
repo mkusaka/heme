@@ -114,7 +114,7 @@ fn fast_class_walk_dst_and_64b_classrange_classascii_loops_match_scalar_oracle_a
 rt::testing::check(|| {
 let repl32: Str = Str::lit("0123456789abcdef0123456789abcdef");
 let repl33: Str = Str::lit("0123456789abcdef0123456789abcdef!");
-let (_, a_lo, a_hi) = parse_ascii_class("[a-z0-9_-]", 0).unwrap_or_else(|| (0, 0, 0));
+let (_, a_lo, a_hi, _) = parse_ascii_class_ex("[a-z0-9_-]", 0, false).unwrap_or_else(|| (0, 0, 0, false));
 assert!(a_lo != 0 && a_hi != 0);
 // All 256 byte values (exercises lo-1, lo, hi, hi+1, 0x7f, 0x80, 0xff inside 64B SIMD blocks).
 let mut all256: Bytes = Bytes::with_capacity(256);

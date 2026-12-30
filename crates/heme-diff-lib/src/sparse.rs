@@ -304,18 +304,7 @@ pub(crate) fn sparse_probe(
             x
         };
     }
-    if x < n && y < m {
-        let pa0 = sa[x as usize];
-        let pa1 = sa[x.wrapping_add(1) as usize];
-        let pb0 = sb[y as usize];
-        let pb1 = sb[y.wrapping_add(1) as usize];
-        if pa1.wrapping_sub(pa0) == pb1.wrapping_sub(pb0)
-            && line_eq_probe(a, pa0, pa1, b, pb0, pb1, pa1.wrapping_sub(pa0))
-        {
-            return snake_continue(a, sa, x, b, sb, y);
-        }
-    }
-    x
+    snake(a, sa, x, b, sb, y)
 }
 
 #[inline(always)]

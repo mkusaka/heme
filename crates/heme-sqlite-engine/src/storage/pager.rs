@@ -554,6 +554,7 @@ pub struct Pager {
     pub memory: MemoryBase,
     pub sql: SqlState,
     pub live_sql: Option<SqlState>,
+    pub(crate) rng_slot: crate::random::RngSlot,
     pub attempt: DmlAttempt,
     pub clock_wall_ns: Option<i64>,
     pub zone_offset_s: Option<i64>,
@@ -1614,7 +1615,9 @@ pub fn opening_pager(path: &str, access: Access, scratch: &str) -> Result<Pager,
         memory: MemoryBase {
             bytes: Bytes::new(),
         },
+        rng_slot: Default::default(),
         sql: SqlState {
+            rng: 0,
             changes: 0,
             total_changes: 0,
             last_insert_rowid: 0,

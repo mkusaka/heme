@@ -160,6 +160,30 @@ i = hit + 1;
 out
 }
 
+/// Normalizes CRLF and bare CR line breaks to LF for multi-line pastes before sanitization.
+pub(crate) fn normalize_multiline_cr(s: &str) -> Str {
+let bs = s.as_bytes();
+let n = bs.len() as u64;
+let mut out = Str::with_capacity(n as usize);
+let mut i: u64 = 0;
+while i < n {
+let hit = rt::bytes::find_byte(bs, i, n, b'\r');
+if hit > i {
+out.push_str(&s[i as usize..hit as usize]);
+}
+if hit >= n {
+break;
+}
+out.push_str("\n");
+i = if hit + 1 < n && bs[(hit + 1) as usize] == b'\n' {
+hit + 2
+} else {
+hit + 1
+};
+}
+out
+}
+
 impl TextInputState {
 /// Returns `s` seeded with `text`, placing the caret at the end and resetting scroll, undo/redo
 /// history, revision, and any pending edit delta while preserving single/multi-line mode,
@@ -200,6 +224,12 @@ s.cache_valid = true;
 }
 }
 
+/// Refreshes `s.cache` and returns `s.caret_pos` clamped to a scalar boundary.
+pub(crate) fn sync_caret(s: &mut TextInputState) -> u64 {
+sync_cache(s);
+clamp_offset(&s.cache, s.caret_pos)
+}
+
 /// Converts an operation result to `Changed` or `None`.
 pub(crate) fn input_action(ok: bool) -> InputAction {
 if ok {
@@ -209,54 +239,43 @@ InputAction::None
 }
 }
 
-/// Applies a replacement over `start..end`, then moves the caret to the insertion end.
-pub(crate) fn input_replace(s: &mut TextInputState, start: u64, end: u64, text: &str) -> bool {
+/// Applies `edit` at the current revision, refreshes `s.cache`, and moves the caret to the
+/// caret recorded by `ui.doc.Document` for that step.
+pub(crate) fn apply_input_edit(s: &mut TextInputState, kind: EditKind, edit: &heme_ui_doc::Edit) -> bool {
 s.last_edit = None;
 let rev = heme_ui_doc::Document::rev(&s.doc);
-let sel = heme_ui_doc::Selection { anchor: start, caret: end };
+let Some(delta) = s.doc.apply(rev, edit) else {
+return false;
+};
+s.cache_valid = false;
+sync_cache(s);
+let target = s.doc.last_caret().unwrap_or_else(|| (delta.at + delta.inserted_len));
+s.caret_pos = heme_ui_doc::boundary(&s.cache, target, heme_ui_doc::Edge::After);
+s.goal_col = None;
+s.last_edit = Some(InputEdit { kind, delta });
+true
+}
+
+/// Applies a replacement over `Selection { anchor, caret }` (reversed selections keep `caret` at
+/// the start for undo), then moves the caret to the insertion end.
+pub(crate) fn input_replace(s: &mut TextInputState, anchor: u64, caret: u64, text: &str) -> bool {
+let sel = heme_ui_doc::Selection { anchor, caret };
 let stored = if !s.multiline && has_newline(text) {
 normalize_single_line(text)
 } else {
 rt::owned(&text)
 };
-let edit = heme_ui_doc::Edit::Replace { selection: sel, text: stored };
-match s.doc.apply(rev, &edit) {
-Some(delta) => {
-s.cache_valid = false;
-sync_cache(s);
-s.caret_pos = heme_ui_doc::boundary(&s.cache, delta.at + delta.inserted_len, heme_ui_doc::Edge::After);
-s.goal_col = None;
-s.last_edit = Some(InputEdit { kind: EditKind::Replace, delta });
-true
-},
-None => false,
-}
+apply_input_edit(s, EditKind::Replace, &heme_ui_doc::Edit::Replace { selection: sel, text: stored })
 }
 
-/// Applies undo or redo and moves the caret to the replayed splice end.
+/// Applies undo or redo and restores the caret recorded for that edit.
 pub(crate) fn step_history(s: &mut TextInputState, redo: bool) -> bool {
-s.last_edit = None;
-let rev = heme_ui_doc::Document::rev(&s.doc);
-let edit = if redo {
-heme_ui_doc::Edit::Redo
+let (kind, edit) = if redo {
+(EditKind::Redo, heme_ui_doc::Edit::Redo)
 } else {
-heme_ui_doc::Edit::Undo
+(EditKind::Undo, heme_ui_doc::Edit::Undo)
 };
-match s.doc.apply(rev, &edit) {
-Some(delta) => {
-s.cache_valid = false;
-sync_cache(s);
-s.caret_pos = heme_ui_doc::boundary(&s.cache, delta.at + delta.inserted_len, heme_ui_doc::Edge::After);
-s.goal_col = None;
-s.last_edit = Some(InputEdit { kind: if redo {
-EditKind::Redo
-} else {
-EditKind::Undo
-}, delta });
-true
-},
-None => false,
-}
+apply_input_edit(s, kind, &edit)
 }
 
 /// Matches a Ctrl+letter chord by typed scalar, uppercase, or C0 fallback byte.
@@ -367,27 +386,12 @@ p
 
 /// Byte offset of the first byte on the line containing `at`.
 pub(crate) fn input_line_start(text: &str, at: u64) -> u64 {
-let p = if at > text.len() as u64 {
-text.len() as u64
-} else {
-at
-};
-let res: u64 = {
-let mut i: u64 = p;
-loop {
-if i == 0 {
-break 0;
-} else if text.as_bytes()[(i - 1) as usize] == b'\n' {
-break i;
-} else {
-{
-i = i - 1;
-continue;
-};
+let p = at.min(text.len() as u64);
+let bs = text.as_bytes();
+match rt::bytes::rfind_byte(&bs[..p as usize], b'\n') {
+Some(idx) => idx + 1,
+None => 0,
 }
-}
-};
-res
 }
 
 /// Returns `(content_end, nl_pos)` for the line containing `at` (without splitting CRLF).
@@ -431,10 +435,7 @@ rt::bytes::count_byte(&bs[..p as usize], 10)
 let line_start = if row == 0 {
 0u64
 } else {
-match rt::bytes::rfind_byte(&bs[..p as usize], 10) {
-Some(idx) => idx + 1,
-None => 0,
-}
+input_line_start(text, p)
 };
 let col = heme_ui_tokens::str_width_range_with(text, line_start, p, wm, 0);
 (col, row)
@@ -442,8 +443,7 @@ let col = heme_ui_tokens::str_width_range_with(text, line_start, p, wm, 0);
 
 /// Moves the caret left by one grapheme or word step.
 pub(crate) fn move_left(s: &mut TextInputState, word: bool) {
-sync_cache(s);
-let p = clamp_offset(&s.cache, s.caret_pos);
+let p = sync_caret(s);
 s.caret_pos = if word {
 prev_word(&s.cache, p)
 } else if p == 0 {
@@ -456,8 +456,7 @@ s.goal_col = None;
 
 /// Moves the caret right by one grapheme or word step.
 pub(crate) fn move_right(s: &mut TextInputState, word: bool) {
-sync_cache(s);
-let p = clamp_offset(&s.cache, s.caret_pos);
+let p = sync_caret(s);
 let n = s.cache.len() as u64;
 s.caret_pos = if word {
 next_word(&s.cache, p)
@@ -471,8 +470,7 @@ s.goal_col = None;
 
 /// Moves the caret to the start of the current line (or document in single-line mode).
 pub(crate) fn move_home(s: &mut TextInputState) {
-sync_cache(s);
-let p = clamp_offset(&s.cache, s.caret_pos);
+let p = sync_caret(s);
 s.caret_pos = if s.multiline {
 input_line_start(&s.cache, p)
 } else {
@@ -484,8 +482,7 @@ s.goal_col = None;
 /// Moves the caret to the end of the current line content (before CRLF/LF), or document end in
 /// single-line mode.
 pub(crate) fn move_end(s: &mut TextInputState) {
-sync_cache(s);
-let p = clamp_offset(&s.cache, s.caret_pos);
+let p = sync_caret(s);
 s.caret_pos = if s.multiline {
 let (ce, _nl) = input_line_bounds(&s.cache, p);
 ce
@@ -497,8 +494,7 @@ s.goal_col = None;
 
 /// Moves the caret to the previous or next line while preserving cell column and CRLF boundaries.
 pub(crate) fn move_vertical(s: &mut TextInputState, up: bool) -> bool {
-sync_cache(s);
-let p = clamp_offset(&s.cache, s.caret_pos);
+let p = sync_caret(s);
 let start = input_line_start(&s.cache, p);
 let (_ce, nl) = line_bounds(&s.cache, start, s.cache.len() as u64);
 if up && start == 0 {
@@ -511,28 +507,20 @@ let col = match s.goal_col {
 Some(c) => c,
 None => heme_ui_tokens::str_width_range_with(&s.cache, start, p, s.width_method, 0),
 };
-if up {
-let prev_nl = start - 1;
-let prev_start = input_line_start(&s.cache, prev_nl);
-let prev_ce = if prev_nl > prev_start && s.cache.as_bytes()[(prev_nl - 1) as usize] == b'\r' {
-prev_nl - 1
+let target_start = if up {
+input_line_start(&s.cache, start - 1)
 } else {
-prev_nl
+nl + 1
 };
-s.caret_pos = col_to_offset(&s.cache, prev_start, prev_ce, col, s.width_method);
-} else {
-let next_start = nl + 1;
-let (next_ce, _nnl) = line_bounds(&s.cache, next_start, s.cache.len() as u64);
-s.caret_pos = col_to_offset(&s.cache, next_start, next_ce, col, s.width_method);
-}
+let (target_ce, _tnl) = line_bounds(&s.cache, target_start, s.cache.len() as u64);
+s.caret_pos = col_to_offset(&s.cache, target_start, target_ce, col, s.width_method);
 s.goal_col = Some(col);
 true
 }
 
 /// Deletes the grapheme cluster before the caret.
 pub(crate) fn backspace(s: &mut TextInputState) -> bool {
-sync_cache(s);
-let p = clamp_offset(&s.cache, s.caret_pos);
+let p = sync_caret(s);
 if p == 0 {
 s.last_edit = None;
 return false;
@@ -543,20 +531,18 @@ input_replace(s, q, p, "")
 
 /// Deletes the grapheme cluster after the caret.
 pub(crate) fn delete_forward(s: &mut TextInputState) -> bool {
-sync_cache(s);
-let p = clamp_offset(&s.cache, s.caret_pos);
+let p = sync_caret(s);
 if p >= s.cache.len() as u64 {
 return input_replace(s, p, p, "");
 }
 let q = rt::text::next_grapheme(&s.cache, p);
-input_replace(s, p, q, "")
+input_replace(s, q, p, "")
 }
 
 /// Kills from the caret to the end of the line content (preserving CRLF/LF), or deletes the entire
 /// line terminator when already at content end.
 pub(crate) fn kill_to_end(s: &mut TextInputState) -> bool {
-sync_cache(s);
-let p = clamp_offset(&s.cache, s.caret_pos);
+let p = sync_caret(s);
 let (ce, nl) = input_line_bounds(&s.cache, p);
 let end = if p < ce {
 ce
@@ -569,13 +555,12 @@ if end <= p {
 s.last_edit = None;
 return false;
 }
-input_replace(s, p, end, "")
+input_replace(s, end, p, "")
 }
 
 /// Kills from the start of the current line to the caret.
 pub(crate) fn kill_to_start(s: &mut TextInputState) -> bool {
-sync_cache(s);
-let p = clamp_offset(&s.cache, s.caret_pos);
+let p = sync_caret(s);
 let start = input_line_start(&s.cache, p);
 if start >= p {
 s.last_edit = None;
@@ -586,8 +571,7 @@ input_replace(s, start, p, "")
 
 /// Deletes the previous word before the caret.
 pub(crate) fn kill_word(s: &mut TextInputState) -> bool {
-sync_cache(s);
-let p = clamp_offset(&s.cache, s.caret_pos);
+let p = sync_caret(s);
 let target = prev_word(&s.cache, p);
 if target >= p {
 s.last_edit = None;
@@ -646,6 +630,7 @@ ev
 
 impl TextInputState {
 /// Replaces byte range `start..end` (snapped to grapheme clusters by `ui.doc`) as one undoable edit.
+/// Reversed ranges are accepted; undo restores the caret to the snapped `end` offset.
 pub fn replace_range(&mut self, start: u64, end: u64, text: &str) -> bool {
 input_replace(self, start, end, text)
 }
@@ -696,10 +681,17 @@ input_replace(self, p, p, text)
 
 impl TextInputState {
 /// Sanitizes untrusted clipboard text and inserts it in one document edit.
+/// Multi-line inputs normalize CR and CRLF line breaks to LF before sanitization.
 pub fn paste(&mut self, raw: &str) -> bool {
 if heme_terminal::has_term_hazard(raw) {
 let mut b = Bytes::with_capacity(raw.len());
+let bs = raw.as_bytes();
+if self.multiline && rt::bytes::find_byte(bs, 0, bs.len() as u64, b'\r') < bs.len() as u64 {
+let norm = normalize_multiline_cr(raw);
+heme_terminal::push_sanitized(&mut b, &norm, true);
+} else {
 heme_terminal::push_sanitized(&mut b, raw, self.multiline);
+}
 let clean = rt::bytes::bytes_::into_str_lossy(b);
 self.insert(&clean)
 } else {
@@ -729,8 +721,8 @@ return InputAction::None;
 }
 return InputAction::Cancel;
 }
-// Note: `pkg/terminal/input.blood:270-271` normalizes legacy LF (0x0A) to `KEY_ENTER` with
-// `mods == 0`, so only direct numeric 10 (here) and decoded Kitty Ctrl-J (below) distinguish it.
+// Note: `ti_control` in `pkg/terminal/input.blood` decodes legacy LF (0x0A) as Ctrl-J
+// (`'j'` with `MOD_CTRL`, handled below); this branch handles direct numeric `code == 10`.
 let extra_mods = KEY_EXTRA_MODS;
 if code == 10 {
 if (mods & (heme_terminal::MOD_SHIFT | extra_mods)) != 0 {
@@ -794,64 +786,48 @@ return input_action(step_history(self, true));
 }
 }
 }
-let word_step = (mods & (heme_terminal::MOD_ALT | heme_terminal::MOD_CTRL)) != 0;
+let word_mods = heme_terminal::MOD_ALT | heme_terminal::MOD_CTRL;
+if code == heme_terminal::KEY_LEFT || code == heme_terminal::KEY_RIGHT {
+if (mods & (KEY_MOD_MASK & !word_mods)) == 0 {
+let word_step = (mods & word_mods) != 0;
 if code == heme_terminal::KEY_LEFT {
-if (mods & (KEY_MOD_MASK & !(heme_terminal::MOD_ALT | heme_terminal::MOD_CTRL))) != 0 {
-return InputAction::None;
-}
 move_left(self, word_step);
-return InputAction::None;
-}
-if code == heme_terminal::KEY_RIGHT {
-if (mods & (KEY_MOD_MASK & !(heme_terminal::MOD_ALT | heme_terminal::MOD_CTRL))) != 0 {
-return InputAction::None;
-}
+} else {
 move_right(self, word_step);
-return InputAction::None;
 }
-if code == heme_terminal::KEY_UP {
-if (mods & KEY_MOD_MASK) != 0 {
-return InputAction::None;
-}
-if self.multiline {
-let _ = move_vertical(self, true);
 }
 return InputAction::None;
 }
-if code == heme_terminal::KEY_DOWN {
-if (mods & KEY_MOD_MASK) != 0 {
-return InputAction::None;
-}
-if self.multiline {
-let _ = move_vertical(self, false);
+let plain = (mods & KEY_MOD_MASK) == 0;
+if code == heme_terminal::KEY_UP || code == heme_terminal::KEY_DOWN {
+if plain && self.multiline {
+let _ = move_vertical(self, code == heme_terminal::KEY_UP);
 }
 return InputAction::None;
 }
+if code == heme_terminal::KEY_HOME || code == heme_terminal::KEY_END {
+if plain {
 if code == heme_terminal::KEY_HOME {
-if (mods & KEY_MOD_MASK) != 0 {
-return InputAction::None;
-}
 move_home(self);
-return InputAction::None;
-}
-if code == heme_terminal::KEY_END {
-if (mods & KEY_MOD_MASK) != 0 {
-return InputAction::None;
-}
+} else {
 move_end(self);
+}
+}
 return InputAction::None;
 }
 if code == heme_terminal::KEY_BACKSPACE {
-if (mods & KEY_MOD_MASK) != 0 {
-return InputAction::None;
-}
-return input_action(backspace(self));
+return if plain {
+input_action(backspace(self))
+} else {
+InputAction::None
+};
 }
 if code == heme_terminal::KEY_DELETE {
-if (mods & KEY_MOD_MASK) != 0 {
-return InputAction::None;
-}
-return input_action(delete_forward(self));
+return if plain {
+input_action(delete_forward(self))
+} else {
+InputAction::None
+};
 }
 // Reject all non-shift, non-lock Kitty modifier bits (including Hyper=16 and Meta=32).
 if code >= 32 && code != 127 && code <= 0x10FFFF && !(code >= 0x80 && code <= 0x9F) && !(code >= 0xD800 && code <= 0xDFFF) && !(code >= 0xE000 && code <= 0xF8FF) && !heme_terminal::is_term_hazard(code) && (mods & (heme_terminal::MOD_CTRL | extra_mods)) == 0 {
@@ -863,7 +839,7 @@ InputAction::None
 }
 
 pub(crate) fn sync_scroll_at(s: &mut TextInputState, view_w: u16, view_h: u16, x: u64, y: u64) {
-sync_cache(s);
+let p = sync_caret(s);
 s.last_view_w = view_w;
 s.last_view_h = view_h;
 let w = if view_w == 0 {
@@ -876,7 +852,6 @@ let h = if view_h == 0 {
 } else {
 view_h as u64
 };
-let p = clamp_offset(&s.cache, s.caret_pos);
 let ls = input_line_start(&s.cache, p);
 let (ce, _nl) = line_bounds(&s.cache, ls, s.cache.len() as u64);
 let caret_w = if p < ce {
@@ -966,10 +941,10 @@ self.sync_scroll(view_w, view_h);
 /// Flat visual and sizing options for `text_input` and `text_input_themed` (`size_of <= 40`, `Copy`).
 #[derive(Clone, Copy, Debug)]
 pub struct TextInputOptions {
-pub foreground: Color,
-pub background: Color,
-pub border_color: Color,
-pub placeholder_color: Color,
+pub foreground: heme_ui_tokens::PackedColor,
+pub background: heme_ui_tokens::PackedColor,
+pub border_color: heme_ui_tokens::PackedColor,
+pub placeholder_color: heme_ui_tokens::PackedColor,
 pub padding: Insets,
 pub width: Sizing,
 pub height: Sizing,
@@ -986,19 +961,19 @@ pub disabled: bool,
 rt::shown_piece!(TextInputOptions);
 impl std::fmt::Display for TextInputOptions {
 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-write!(f, "TextInputOptions {{ foreground: {}, background: {}, border_color: {}, placeholder_color: {}, padding: {}, width: {}, height: {}, attributes: {}, border: {}, bold: {}, dim: {}, italic: {}, underline: {}, reverse: {}, strike: {}, disabled: {} }}", self.foreground, self.background, self.border_color, self.placeholder_color, self.padding, self.width, self.height, self.attributes, self.border, self.bold, self.dim, self.italic, self.underline, self.reverse, self.strike, self.disabled)
+write!(f, "TextInputOptions {{ foreground: {}, background: {}, border_color: {}, placeholder_color: {}, padding: {}, width: {}, height: {}, attributes: {}, border: {}, bold: {}, dim: {}, italic: {}, underline: {}, reverse: {}, strike: {}, disabled: {} }}", rt::Shown(&self.foreground), rt::Shown(&self.background), rt::Shown(&self.border_color), rt::Shown(&self.placeholder_color), self.padding, self.width, self.height, self.attributes, self.border, self.bold, self.dim, self.italic, self.underline, self.reverse, self.strike, self.disabled)
 }
 }
 impl Default for TextInputOptions {
 fn default() -> Self {
-TextInputOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, height: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false }
+TextInputOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, height: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false }
 }
 }
 
 impl TextInputOptions {
 #[inline]
 pub fn resolved_attributes(self) -> u16 {
-(Style { attributes: self.attributes, bold: self.bold, dim: self.dim, italic: self.italic, underline: self.underline, reverse: self.reverse, strike: self.strike, foreground: Color { raw: 0 }, background: Color { raw: 0 } }).resolved_attributes()
+(Style { attributes: self.attributes, bold: self.bold, dim: self.dim, italic: self.italic, underline: self.underline, reverse: self.reverse, strike: self.strike, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default() }).resolved_attributes()
 }
 }
 
@@ -1010,7 +985,11 @@ self.foreground == other.foreground && self.background == other.background && se
 }
 impl Eq for TextInputOptions {}
 
-pub(crate) fn emit_input<Msg>(v: &mut View<Msg>, key: &str, state: &mut TextInputState, placeholder: &str, options: TextInputOptions) {
+/// Declares a text input box styled and sized by `options`.
+/// If `v.width_method` differs from `state.width_method` and `sync_scroll` ran previously, scroll
+/// offsets are recomputed once under `v.width_method` so scroll and caret agree on the first frame.
+/// Read `v.last_id()` (or `v.child_id(key)`) when you need its identity.
+pub fn text_input<Msg>(v: &mut View<Msg>, key: &str, state: &mut TextInputState, placeholder: &str, options: TextInputOptions) {
 let method_changed = state.width_method != v.width_method;
 state.set_width_method(v.width_method);
 let (cx, cy) = state.cursor_coords();
@@ -1024,14 +1003,6 @@ v.input_box(key, placeholder, opts);
 } else {
 v.input_box(key, &state.cache, opts);
 }
-}
-
-/// Declares a text input box styled and sized by `options`.
-/// If `v.width_method` differs from `state.width_method` and `sync_scroll` ran previously, scroll
-/// offsets are recomputed once under `v.width_method` so scroll and caret agree on the first frame.
-/// Read `v.last_id()` (or `v.child_id(key)`) when you need its identity.
-pub fn text_input<Msg>(v: &mut View<Msg>, key: &str, state: &mut TextInputState, placeholder: &str, options: TextInputOptions) {
-emit_input(v, key, state, placeholder, options);
 }
 
 /// Declares a themed text input box for `state`, showing `placeholder` when empty.
@@ -1060,5 +1031,5 @@ v.theme.faint.foreground
 } else {
 options.placeholder_color
 };
-emit_input(v, key, state, placeholder, TextInputOptions { foreground, background, border_color, placeholder_color, ..options });
+text_input(v, key, state, placeholder, TextInputOptions { foreground, background, border_color, placeholder_color, ..options });
 }

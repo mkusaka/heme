@@ -3,21 +3,71 @@
 use crate::tests_cli_path_fidelity::*;
 use crate::*;
 
-pub(crate) fn parse_fault(words: &Vec<Str>) -> Option<Fault> {
-    match 'try_1: {
-        let _ = match parse_words(words) {
-            Ok(v) => v,
-            Err(e) => break 'try_1 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(f) => Some(f),
-    }
+pub(crate) fn parse_fails(words: &Vec<Str>) -> bool {
+    matches!(parse_words(words), Err(Fault::Usage(_)))
 }
 
-pub(crate) fn parse_fails(words: &Vec<Str>) -> bool {
-    matches!(parse_fault(words), Some(Fault::Usage(..)))
+pub(crate) fn run_captured(input: &str, words: &Vec<Str>, code: u8) {
+    if !input.is_empty() {
+        rt::sys::stdio::Capture::feed_text(input);
+    }
+    assert_eq!(exec_words(words), code);
+}
+
+pub(crate) fn expect_exit_code(input: &str, words: &Vec<Str>, code: u8) {
+    run_captured(input, words, code);
+    rt::sys::stdio::Capture::clear_stderr();
+}
+
+/// Asserts exit code and stdout, then clears both stdout and stderr.
+pub(crate) fn expect_stdout(
+    input: &str,
+    words: &Vec<Str>,
+    code: u8,
+    expected: &str,
+) -> Result<(), Malformed> {
+    run_captured(input, words, code);
+    assert_eq!(
+        &*rt::sys::stdio::Capture::stdout_text()?,
+        AsRef::<str>::as_ref(&expected)
+    );
+    rt::sys::stdio::Capture::clear_stdout();
+    rt::sys::stdio::Capture::clear_stderr();
+    Ok(())
+}
+
+pub(crate) fn expect_stdio(
+    input: &str,
+    words: &Vec<Str>,
+    code: u8,
+    expected_out: &str,
+    expected_err: &str,
+) -> Result<(), Malformed> {
+    run_captured(input, words, code);
+    assert_eq!(
+        &*rt::sys::stdio::Capture::stdout_text()?,
+        AsRef::<str>::as_ref(&expected_out)
+    );
+    assert_eq!(
+        &*rt::sys::stdio::Capture::stderr_text()?,
+        AsRef::<str>::as_ref(&expected_err)
+    );
+    rt::sys::stdio::Capture::clear_stdout();
+    rt::sys::stdio::Capture::clear_stderr();
+    Ok(())
+}
+
+pub(crate) fn expect_stderr_contains(
+    input: &str,
+    words: &Vec<Str>,
+    code: u8,
+    needle: &str,
+) -> Result<(), Malformed> {
+    run_captured(input, words, code);
+    assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "");
+    assert!(rt::sys::stdio::Capture::stderr_text()?.contains(needle));
+    rt::sys::stdio::Capture::clear_stderr();
+    Ok(())
 }
 
 pub(crate) fn fresh_dir(tag: &str) -> Result<Str, IoError> {
@@ -142,7 +192,7 @@ pub(crate) fn query_json_out(
         return Ok(None);
     };
     {
-        let _layer_2 = rt::sys::stdio::Capture::provide();
+        let _layer_1 = rt::sys::stdio::Capture::provide();
 
         print_json(&v, tagged).map_err(rt::OneOf3::B)?;
         Ok(Some(
@@ -176,8 +226,8 @@ fn query_walks_nested_tables_and_array_indices_and_returns_none_on_misses() {
 fn input_bytes_reach_the_parser_intact_and_invalid_utf_8_reports_coordinates() {
     rt::testing::check(|| {
         {
-            let _layer_3 = rt::sys::SystemFs::provide();
-            let _layer_4 = rt::sys::stdio::Capture::provide();
+            let _layer_2 = rt::sys::SystemFs::provide();
+            let _layer_3 = rt::sys::stdio::Capture::provide();
 
             rt::sys::stdio::Capture::feed_text("key = \"hi\"");
             assert_eq!(
@@ -192,8 +242,8 @@ fn input_bytes_reach_the_parser_intact_and_invalid_utf_8_reports_coordinates() {
             );
         }
         {
-            let _layer_5 = rt::sys::SystemFs::provide();
-            let _layer_6 = rt::sys::stdio::Capture::provide();
+            let _layer_4 = rt::sys::SystemFs::provide();
+            let _layer_5 = rt::sys::stdio::Capture::provide();
 
             rt::sys::stdio::Capture::feed(&[0xff, 0xfe]);
             assert_eq!(exec_words(&vec![Str::lit("-")]), 2);
@@ -225,39 +275,39 @@ fn tagged_encoding_through_btoml_produces_valid_toml_test_json() {
 #[test]
 fn read_input_reads_a_toml_file_and_reports_fault_io_when_missing() {
     rt::testing::check(|| {
-        let _layer_9 = rt::sys::SystemEnv::provide();
-        let _layer_10 = rt::sys::SystemFs::provide();
-        let _layer_11 = rt::sys::stdio::Null::provide();
+        let _layer_8 = rt::sys::SystemEnv::provide();
+        let _layer_9 = rt::sys::SystemFs::provide();
+        let _layer_10 = rt::sys::stdio::Null::provide();
 
         let root: Str = fresh_dir("read")?;
-        let end_7__ = 'defer_7: {
+        let end_6__ = 'defer_6: {
             let path: Str = rt::text(&[&root, &"/sample.toml"]);
             match rt::sys::write_text(&path, "title = \"ok\"\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_7 Err(e.into()),
+                Err(e) => break 'defer_6 Err(e.into()),
             };
             let o: Options = match parse_words(&vec![path.clone()]) {
                 Ok(v) => v,
-                Err(e) => break 'defer_7 Err(e.into()),
+                Err(e) => break 'defer_6 Err(e.into()),
             };
             assert_eq!(
                 &*(match bytes_to_str(&match read_input(&o) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_7 Err(e.into()),
+                    Err(e) => break 'defer_6 Err(e.into()),
                 }) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_7 Err(e.into()),
+                    Err(e) => break 'defer_6 Err(e.into()),
                 }),
                 "title = \"ok\"\n"
             );
             let miss: Options = match parse_words(&vec![rt::text(&[&root, &"/missing.toml"])]) {
                 Ok(v) => v,
-                Err(e) => break 'defer_7 Err(e.into()),
+                Err(e) => break 'defer_6 Err(e.into()),
             };
-            let got_io: Option<Fault> = match 'try_8: {
+            let got_io: Option<Fault> = match 'try_7: {
                 let _ = match read_input(&miss) {
                     Ok(v) => v,
-                    Err(e) => break 'try_8 Err(e),
+                    Err(e) => break 'try_7 Err(e),
                 };
                 Ok(None)
             } {
@@ -280,7 +330,7 @@ fn read_input_reads_a_toml_file_and_reports_fault_io_when_missing() {
             }
         };
         let _ = rt::sys::fs::remove_tree(&root.clone());
-        end_7__
+        end_6__
     });
 }
 
@@ -289,27 +339,27 @@ fn exec_words_exits_0_on_valid_help_version_epipe_1_on_missing_key_2_on_invalid_
  {
     rt::testing::check(|| {
         {
-            let _layer_13 = rt::sys::SystemEnv::provide();
-            let _layer_14 = rt::sys::SystemFs::provide();
-            let _layer_15 = rt::sys::stdio::Null::provide();
+            let _layer_12 = rt::sys::SystemEnv::provide();
+            let _layer_13 = rt::sys::SystemFs::provide();
+            let _layer_14 = rt::sys::stdio::Null::provide();
 
             let root: Str = fresh_dir("exec")?;
-            let end_12__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_12: {
+            let end_11__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_11: {
                 rt::Flow::Value({
                     let good: Str = rt::text(&[&root, &"/good.toml"]);
                     let bad: Str = rt::text(&[&root, &"/bad.toml"]);
                     let raw_bad: Str = rt::text(&[&root, &"/bad_utf8.toml"]);
                     match rt::sys::write_text(&good, "a = 1\n") {
                         Ok(v) => v,
-                        Err(e) => break 'defer_12 rt::Flow::Return(Err(e.into())),
+                        Err(e) => break 'defer_11 rt::Flow::Return(Err(e.into())),
                     };
                     match rt::sys::write_text(&bad, "a = [1, 2\n") {
                         Ok(v) => v,
-                        Err(e) => break 'defer_12 rt::Flow::Return(Err(e.into())),
+                        Err(e) => break 'defer_11 rt::Flow::Return(Err(e.into())),
                     };
                     match rt::sys::fs::write(&raw_bad, &vec![0xff, 0xfe]) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_12 rt::Flow::Return(Err(e.into())),
+                        Err(e) => break 'defer_11 rt::Flow::Return(Err(e.into())),
                     };
                     assert_eq!(exec_words(&vec![Str::lit("-h")]), 0);
                     assert_eq!(exec_words(&vec![Str::lit("--help")]), 0);
@@ -351,14 +401,14 @@ fn exec_words_exits_0_on_valid_help_version_epipe_1_on_missing_key_2_on_invalid_
                 })
             };
             let _ = rt::sys::fs::remove_tree(&root.clone());
-            match end_12__ {
+            match end_11__ {
                 rt::Flow::Value(()) => {}
                 rt::Flow::Return(v) => return v,
             }
         }
         {
-            let _layer_16 = rt::sys::SystemFs::provide();
-            let _layer_17 = rt::sys::stdio::Capture::provide();
+            let _layer_15 = rt::sys::SystemFs::provide();
+            let _layer_16 = rt::sys::stdio::Capture::provide();
 
             rt::sys::stdio::Capture::feed_text("name = \"blood\"\n");
             assert_eq!(exec_words(&vec![Str::lit("-")]), 0);
@@ -378,16 +428,16 @@ fn exec_words_exits_0_on_valid_help_version_epipe_1_on_missing_key_2_on_invalid_
             assert_eq!(exec_words(&vec![Str::lit("--check"), Str::lit("-")]), 2);
         }
         {
-            let _layer_18 = rt::sys::SystemFs::provide();
-            let _layer_19 = rt::sys::stdio::BrokenPipe::provide();
+            let _layer_17 = rt::sys::SystemFs::provide();
+            let _layer_18 = rt::sys::stdio::BrokenPipe::provide();
 
             assert_eq!(exec_words(&vec![Str::lit("-h")]), 0);
             assert_eq!(exec_words(&vec![Str::lit("-V")]), 0);
             assert_eq!(exec_words(&vec![Str::lit("-")]), 0);
         }
         {
-            let _layer_20 = rt::sys::SystemFs::provide();
-            let _layer_21 = rt::sys::stdio::Full::provide();
+            let _layer_19 = rt::sys::SystemFs::provide();
+            let _layer_20 = rt::sys::stdio::Full::provide();
 
             assert_eq!(exec_words(&vec![Str::lit("-V")]), 2);
             Ok(())
@@ -400,7 +450,7 @@ pub(crate) fn encode_stream(
     tagged: bool,
 ) -> Result<Str, rt::OneOf2<Fault, Malformed>> {
     {
-        let _layer_22 = rt::sys::stdio::Capture::provide();
+        let _layer_21 = rt::sys::stdio::Capture::provide();
 
         print_json(root, tagged).map_err(rt::OneOf2::A)?;
         let text = rt::sys::stdio::Capture::stdout_text().map_err(rt::OneOf2::B)?;
@@ -528,12 +578,12 @@ fn streaming_cli_flushes_mid_table_and_mid_array_past_stdout_buffer_bytes_and_st
             &*heme_toml_lib::encode_json(&root, false)
         );
         let saw_epipe: bool = {
-            let _layer_27 = rt::sys::stdio::BrokenPipe::provide();
+            let _layer_26 = rt::sys::stdio::BrokenPipe::provide();
 
-            match 'try_26: {
+            match 'try_25: {
                 match print_json(&root, false) {
                     Ok(v) => v,
-                    Err(e) => break 'try_26 Err(e),
+                    Err(e) => break 'try_25 Err(e),
                 };
                 Ok(false)
             } {
@@ -549,8 +599,8 @@ fn streaming_cli_flushes_mid_table_and_mid_array_past_stdout_buffer_bytes_and_st
 #[test]
 fn escaped_keys_select_the_same_json_through_dotted_and_bracket_paths_across_flushes() {
     rt::testing::check(|| {
-        let _layer_29 = rt::sys::SystemFs::provide();
-        let _layer_30 = rt::sys::stdio::Capture::provide();
+        let _layer_28 = rt::sys::SystemFs::provide();
+        let _layer_29 = rt::sys::stdio::Capture::provide();
 
         let mut payload: Str = Str::new();
         while (payload.len() as u64) < rt::io::STDOUT_BUFFER_BYTES {
@@ -566,25 +616,25 @@ fn escaped_keys_select_the_same_json_through_dotted_and_bracket_paths_across_flu
             &payload,
             &"\",\"\\n\\\"\",3],\"tail\":true}\n",
         ]);
-        rt::sys::stdio::Capture::feed_text(&input);
-        assert_eq!(
-            exec_words(&vec![Str::lit("--get"), Str::lit("\"a\\x2Eb\".0")]),
-            0
-        );
-        assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, &*expected);
-        rt::sys::stdio::Capture::clear_stdout();
-        rt::sys::stdio::Capture::feed_text(&input);
-        assert_eq!(
-            exec_words(&vec![
+        expect_stdio(
+            &input,
+            &vec![Str::lit("--get"), Str::lit("\"a\\x2Eb\".0")],
+            0,
+            &expected,
+            "",
+        )?;
+        expect_stdio(
+            &input,
+            &vec![
                 Str::lit("--toml"),
                 Str::lit("1.0"),
                 Str::lit("--get"),
-                Str::lit("\"a\\u002Eb\"[-1]")
-            ]),
-            0
-        );
-        assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, &*expected);
-        assert_eq!(&*rt::sys::stdio::Capture::stderr_text()?, "");
+                Str::lit("\"a\\u002Eb\"[-1]"),
+            ],
+            0,
+            &expected,
+            "",
+        )?;
         Ok(())
     });
 }
@@ -724,8 +774,8 @@ fn subcommand_help_lists_only_accepted_global_options_never_default_action_flags
 #[test]
 fn bad_queries_stop_before_stdin_and_invalid_documents_never_leak_json_to_stdout() {
     rt::testing::check(|| {
-        let _layer_31 = rt::sys::SystemFs::provide();
-        let _layer_32 = rt::sys::stdio::Capture::provide();
+        let _layer_30 = rt::sys::SystemFs::provide();
+        let _layer_31 = rt::sys::stdio::Capture::provide();
 
         rt::sys::stdio::Capture::feed_text("\"é\" = ?");
         assert_eq!(
@@ -735,12 +785,12 @@ fn bad_queries_stop_before_stdin_and_invalid_documents_never_leak_json_to_stdout
         assert_eq!(rt::sys::stdio::Capture::stdin_left(), 8);
         assert!(rt::sys::stdio::Capture::stderr_text()?.contains("--get: column 5"));
         rt::sys::stdio::Capture::clear_stderr();
-        assert_eq!(exec_words(&vec![Str::lit("-")]), 2);
-        assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "");
-        assert!(
-            rt::sys::stdio::Capture::stderr_text()?
-                .contains("<stdin>:1:7: expected a value (byte 7)")
-        );
+        expect_stderr_contains(
+            "",
+            &vec![Str::lit("-")],
+            2,
+            "<stdin>:1:7: expected a value (byte 7)",
+        )?;
         Ok(())
     });
 }
@@ -749,8 +799,8 @@ fn bad_queries_stop_before_stdin_and_invalid_documents_never_leak_json_to_stdout
 fn generated_completions_quoted_query_output_and_full_stdout_errors_use_real_cli_paths() {
     rt::testing::check(|| {
         {
-            let _layer_33 = rt::sys::SystemFs::provide();
-            let _layer_34 = rt::sys::stdio::Capture::provide();
+            let _layer_32 = rt::sys::SystemFs::provide();
+            let _layer_33 = rt::sys::stdio::Capture::provide();
 
             assert_eq!(
                 exec_words(&vec![Str::lit("--completions"), Str::lit("bash")]),
@@ -758,24 +808,21 @@ fn generated_completions_quoted_query_output_and_full_stdout_errors_use_real_cli
             );
             assert!(rt::sys::stdio::Capture::stdout_text()?.contains("complete"));
             rt::sys::stdio::Capture::clear_stdout();
-            rt::sys::stdio::Capture::feed_text("[[app]]\n'a.b'=[42]");
-            assert_eq!(
-                exec_words(&vec![
+            expect_stdio(
+                "[[app]]\n'a.b'=[42]",
+                &vec![
                     Str::lit("--get"),
                     Str::lit("app . 0 . 'a.b' . 0"),
-                    Str::lit("--tagged")
-                ]),
-                0
-            );
-            assert_eq!(
-                &*rt::sys::stdio::Capture::stdout_text()?,
-                "{\"type\":\"integer\",\"value\":\"42\"}\n"
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stderr_text()?, "");
+                    Str::lit("--tagged"),
+                ],
+                0,
+                "{\"type\":\"integer\",\"value\":\"42\"}\n",
+                "",
+            )?;
         }
         {
-            let _layer_35 = rt::sys::SystemFs::provide();
-            let _layer_36 = rt::sys::stdio::Full::provide();
+            let _layer_34 = rt::sys::SystemFs::provide();
+            let _layer_35 = rt::sys::stdio::Full::provide();
 
             assert_eq!(exec_words(&vec![Str::lit("-")]), 2);
             assert_eq!(exec_words(&vec![Str::lit("--check"), Str::lit("-")]), 0);
@@ -790,8 +837,8 @@ fn toml_1_0_and_toml_1_1_default_gate_toml_1_1_constructs_across_print_check_tag
         assert!(parse_fails(&vec![Str::lit("--toml"), Str::lit("0.5")]));
         assert!(parse_fails(&vec![Str::lit("--toml=2.0")]));
         {
-            let _layer_37 = rt::sys::SystemFs::provide();
-            let _layer_38 = rt::sys::stdio::Capture::provide();
+            let _layer_36 = rt::sys::SystemFs::provide();
+            let _layer_37 = rt::sys::stdio::Capture::provide();
 
             let v11_doc: Str = Str::lit("t = {\n  x = \"\\e\\x41\",\n  at = 07:32,\n}\n");
             // Default (1.1) and explicit --toml 1.1 / --toml=1.1 accept TOML 1.1.
@@ -805,54 +852,48 @@ fn toml_1_0_and_toml_1_1_default_gate_toml_1_1_constructs_across_print_check_tag
                 exec_words(&vec![Str::lit("--toml=1.1"), Str::lit("--check")]),
                 0
             );
-            rt::sys::stdio::Capture::feed_text(&v11_doc);
-            assert_eq!(
-                exec_words(&vec![
+            expect_stdout(
+                &v11_doc,
+                &vec![
                     Str::lit("--toml"),
                     Str::lit("1.1"),
                     Str::lit("--get"),
-                    Str::lit("t.at")
-                ]),
-                0
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "\"07:32:00\"\n");
-            rt::sys::stdio::Capture::clear_stdout();
+                    Str::lit("t.at"),
+                ],
+                0,
+                "\"07:32:00\"\n",
+            )?;
             // --toml 1.0 / --toml=1.0 rejects TOML 1.1 constructs across print, --check, and --get.
-            rt::sys::stdio::Capture::feed_text(&v11_doc);
-            assert_eq!(exec_words(&vec![Str::lit("--toml"), Str::lit("1.0")]), 2);
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "");
-            rt::sys::stdio::Capture::clear_stderr();
-            rt::sys::stdio::Capture::feed_text(&v11_doc);
-            assert_eq!(
-                exec_words(&vec![Str::lit("--toml=1.0"), Str::lit("--check")]),
-                2
+            expect_stdout(&v11_doc, &vec![Str::lit("--toml"), Str::lit("1.0")], 2, "")?;
+            expect_exit_code(
+                &v11_doc,
+                &vec![Str::lit("--toml=1.0"), Str::lit("--check")],
+                2,
             );
-            rt::sys::stdio::Capture::clear_stderr();
             // Late-error rejection under --get: valid key followed by TOML 1.1 construct fails under --toml 1.0.
             let late_doc: Str = Str::lit("ok = 1\nlater = 07:32\n");
-            rt::sys::stdio::Capture::feed_text(&late_doc);
-            assert_eq!(
-                exec_words(&vec![
+            expect_stdout(
+                &late_doc,
+                &vec![
                     Str::lit("--toml"),
                     Str::lit("1.0"),
                     Str::lit("--get"),
-                    Str::lit("ok")
-                ]),
-                2
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "");
-            rt::sys::stdio::Capture::clear_stderr();
-            rt::sys::stdio::Capture::feed_text(&late_doc);
-            assert_eq!(
-                exec_words(&vec![
+                    Str::lit("ok"),
+                ],
+                2,
+                "",
+            )?;
+            expect_stdout(
+                &late_doc,
+                &vec![
                     Str::lit("--toml"),
                     Str::lit("1.1"),
                     Str::lit("--get"),
-                    Str::lit("ok")
-                ]),
-                0
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "1\n");
+                    Str::lit("ok"),
+                ],
+                0,
+                "1\n",
+            )?;
             Ok(())
         }
     });
@@ -863,8 +904,8 @@ fn set_set_str_del_string_if_exists_and_set_del_subcommands_preserve_comments_an
  {
     rt::testing::check(|| {
         {
-            let _layer_39 = rt::sys::SystemFs::provide();
-            let _layer_40 = rt::sys::stdio::Capture::provide();
+            let _layer_38 = rt::sys::SystemFs::provide();
+            let _layer_39 = rt::sys::stdio::Capture::provide();
 
             let doc: Str = Str::lit(
                 "# Header\nname = \"old\" # keep\ncount = 1 # count\n[server]\nhost = \"127.0.0.1\" # bind\n",
@@ -890,79 +931,66 @@ fn set_set_str_del_string_if_exists_and_set_del_subcommands_preserve_comments_an
             );
             rt::sys::stdio::Capture::clear_stdout();
             // --string / --raw alias with --set
-            rt::sys::stdio::Capture::feed_text("v = \"0.1.0\" # ver\n");
-            assert_eq!(
-                exec_words(&vec![
-                    Str::lit("--raw"),
-                    Str::lit("--set"),
-                    Str::lit("v=1.2.3")
-                ]),
-                0
-            );
-            assert_eq!(
-                &*rt::sys::stdio::Capture::stdout_text()?,
-                "v = \"1.2.3\" # ver\n"
-            );
-            rt::sys::stdio::Capture::clear_stdout();
+            expect_stdout(
+                "v = \"0.1.0\" # ver\n",
+                &vec![Str::lit("--raw"), Str::lit("--set"), Str::lit("v=1.2.3")],
+                0,
+                "v = \"1.2.3\" # ver\n",
+            )?;
             // Subcommand `btoml set` both PATH=VALUE and PATH VALUE forms
-            rt::sys::stdio::Capture::feed_text("a = 1 # c\n");
-            assert_eq!(exec_words(&vec![Str::lit("set"), Str::lit("a=2")]), 0);
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "a = 2 # c\n");
-            rt::sys::stdio::Capture::clear_stdout();
-            rt::sys::stdio::Capture::feed_text("a = \"x\" # c\n");
-            assert_eq!(
-                exec_words(&vec![
+            expect_stdout(
+                "a = 1 # c\n",
+                &vec![Str::lit("set"), Str::lit("a=2")],
+                0,
+                "a = 2 # c\n",
+            )?;
+            expect_stdout(
+                "a = \"x\" # c\n",
+                &vec![
                     Str::lit("set"),
                     Str::lit("--string"),
                     Str::lit("a"),
-                    Str::lit("hello world")
-                ]),
-                0
-            );
-            assert_eq!(
-                &*rt::sys::stdio::Capture::stdout_text()?,
-                "a = \"hello world\" # c\n"
-            );
-            rt::sys::stdio::Capture::clear_stdout();
+                    Str::lit("hello world"),
+                ],
+                0,
+                "a = \"hello world\" # c\n",
+            )?;
             // Subcommand `btoml del` existing, missing (exit 1), and --if-exists (exit 0)
-            rt::sys::stdio::Capture::feed_text("a = 1\nb = 2 # keep\n");
-            assert_eq!(exec_words(&vec![Str::lit("del"), Str::lit("a")]), 0);
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "b = 2 # keep\n");
-            rt::sys::stdio::Capture::clear_stdout();
-            rt::sys::stdio::Capture::feed_text("a = 1\n");
-            assert_eq!(exec_words(&vec![Str::lit("del"), Str::lit("missing")]), 1);
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "");
-            rt::sys::stdio::Capture::clear_stderr();
-            rt::sys::stdio::Capture::feed_text("a = 1\n");
-            assert_eq!(
-                exec_words(&vec![
+            expect_stdout(
+                "a = 1\nb = 2 # keep\n",
+                &vec![Str::lit("del"), Str::lit("a")],
+                0,
+                "b = 2 # keep\n",
+            )?;
+            expect_stdout(
+                "a = 1\n",
+                &vec![Str::lit("del"), Str::lit("missing")],
+                1,
+                "",
+            )?;
+            expect_stdout(
+                "a = 1\n",
+                &vec![
                     Str::lit("del"),
                     Str::lit("--if-exists"),
-                    Str::lit("missing")
-                ]),
-                0
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "a = 1\n");
-            rt::sys::stdio::Capture::clear_stdout();
+                    Str::lit("missing"),
+                ],
+                0,
+                "a = 1\n",
+            )?;
             // --get supports bracket indices and negative indices consistently with --set/--del
-            rt::sys::stdio::Capture::feed_text(
+            expect_stdout(
                 "items = [{ name = \"first\" }, { name = \"last\" }]\n",
-            );
-            assert_eq!(
-                exec_words(&vec![Str::lit("--get"), Str::lit("items[-1].name")]),
-                0
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "\"last\"\n");
-            rt::sys::stdio::Capture::clear_stdout();
-            rt::sys::stdio::Capture::feed_text(
+                &vec![Str::lit("--get"), Str::lit("items[-1].name")],
+                0,
+                "\"last\"\n",
+            )?;
+            expect_stdout(
                 "items = [{ name = \"first\" }, { name = \"last\" }]\n",
-            );
-            assert_eq!(
-                exec_words(&vec![Str::lit("--get"), Str::lit("items[0].name")]),
-                0
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "\"first\"\n");
-            rt::sys::stdio::Capture::clear_stdout();
+                &vec![Str::lit("--get"), Str::lit("items[0].name")],
+                0,
+                "\"first\"\n",
+            )?;
             Ok(())
         }
     });
@@ -972,64 +1000,52 @@ fn set_set_str_del_string_if_exists_and_set_del_subcommands_preserve_comments_an
 fn btoml_fmt_handles_stdin_check_exit_0_1_2_indent_sort_keys_o_and_toml_1_0() {
     rt::testing::check(|| {
         {
-            let _layer_41 = rt::sys::SystemFs::provide();
-            let _layer_42 = rt::sys::stdio::Capture::provide();
+            let _layer_40 = rt::sys::SystemFs::provide();
+            let _layer_41 = rt::sys::stdio::Capture::provide();
 
-            rt::sys::stdio::Capture::feed_text("b=2 # b\na=1 # a\n");
-            assert_eq!(exec_words(&vec![Str::lit("fmt")]), 0);
-            assert_eq!(
-                &*rt::sys::stdio::Capture::stdout_text()?,
-                "b = 2 # b\na = 1 # a\n"
-            );
-            rt::sys::stdio::Capture::clear_stdout();
-            rt::sys::stdio::Capture::feed_text("b=2 # b\na=1 # a\n");
-            assert_eq!(
-                exec_words(&vec![Str::lit("fmt"), Str::lit("--sort-keys")]),
-                0
-            );
-            assert_eq!(
-                &*rt::sys::stdio::Capture::stdout_text()?,
-                "a = 1 # a\nb = 2 # b\n"
-            );
-            rt::sys::stdio::Capture::clear_stdout();
-            rt::sys::stdio::Capture::feed_text("a = [\n1,\n]\n");
-            assert_eq!(
-                exec_words(&vec![Str::lit("fmt"), Str::lit("--indent"), Str::lit("4")]),
-                0
-            );
-            assert_eq!(
-                &*rt::sys::stdio::Capture::stdout_text()?,
-                "a = [\n    1,\n]\n"
-            );
-            rt::sys::stdio::Capture::clear_stdout();
+            expect_stdout(
+                "b=2 # b\na=1 # a\n",
+                &vec![Str::lit("fmt")],
+                0,
+                "b = 2 # b\na = 1 # a\n",
+            )?;
+            expect_stdout(
+                "b=2 # b\na=1 # a\n",
+                &vec![Str::lit("fmt"), Str::lit("--sort-keys")],
+                0,
+                "a = 1 # a\nb = 2 # b\n",
+            )?;
+            expect_stdout(
+                "a = [\n1,\n]\n",
+                &vec![Str::lit("fmt"), Str::lit("--indent"), Str::lit("4")],
+                0,
+                "a = [\n    1,\n]\n",
+            )?;
             // --check exits 0 when formatted, 1 when changes needed, 2 on invalid TOML
-            rt::sys::stdio::Capture::feed_text("a = 1\n");
-            assert_eq!(exec_words(&vec![Str::lit("fmt"), Str::lit("--check")]), 0);
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "");
-            rt::sys::stdio::Capture::feed_text("a=1\n");
-            assert_eq!(exec_words(&vec![Str::lit("fmt"), Str::lit("--check")]), 1);
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "");
-            rt::sys::stdio::Capture::clear_stderr();
-            rt::sys::stdio::Capture::feed_text("a = [1, 2\n");
-            assert_eq!(exec_words(&vec![Str::lit("fmt"), Str::lit("--check")]), 2);
-            rt::sys::stdio::Capture::clear_stderr();
+            expect_stdout(
+                "a = 1\n",
+                &vec![Str::lit("fmt"), Str::lit("--check")],
+                0,
+                "",
+            )?;
+            expect_stdout("a=1\n", &vec![Str::lit("fmt"), Str::lit("--check")], 1, "")?;
+            expect_exit_code(
+                "a = [1, 2\n",
+                &vec![Str::lit("fmt"), Str::lit("--check")],
+                2,
+            );
             // --toml 1.0 rejects TOML 1.1 constructs in fmt
-            rt::sys::stdio::Capture::feed_text("t = {\n  x = 1,\n}\n");
-            assert_eq!(
-                exec_words(&vec![Str::lit("fmt"), Str::lit("--toml"), Str::lit("1.0")]),
-                2
+            expect_exit_code(
+                "t = {\n  x = 1,\n}\n",
+                &vec![Str::lit("fmt"), Str::lit("--toml"), Str::lit("1.0")],
+                2,
             );
-            rt::sys::stdio::Capture::clear_stderr();
-            rt::sys::stdio::Capture::feed_text("t = {\n  x = 1,\n}\n");
-            assert_eq!(
-                exec_words(&vec![Str::lit("fmt"), Str::lit("--toml"), Str::lit("1.1")]),
-                0
-            );
-            assert_eq!(
-                &*rt::sys::stdio::Capture::stdout_text()?,
-                "t = {\n  x = 1,\n}\n"
-            );
-            rt::sys::stdio::Capture::clear_stdout();
+            expect_stdout(
+                "t = {\n  x = 1,\n}\n",
+                &vec![Str::lit("fmt"), Str::lit("--toml"), Str::lit("1.1")],
+                0,
+                "t = {\n  x = 1,\n}\n",
+            )?;
             Ok(())
         }
     });
@@ -1040,12 +1056,12 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
  {
     rt::testing::check(|| {
         {
-            let _layer_45 = rt::sys::SystemEnv::provide();
-            let _layer_46 = rt::sys::SystemFs::provide();
-            let _layer_47 = rt::sys::stdio::Null::provide();
+            let _layer_44 = rt::sys::SystemEnv::provide();
+            let _layer_45 = rt::sys::SystemFs::provide();
+            let _layer_46 = rt::sys::stdio::Null::provide();
 
             let root: Str = fresh_dir("inplace")?;
-            let end_43__ = 'defer_43: {
+            let end_42__ = 'defer_42: {
                 // Create file with restrictive 0600 permissions (384u32) on POSIX
                 let f1: Str = rt::text(&[&root, &"/secret.toml"]);
                 let fd: Fd = match rt::sys::fs::open_mode_os(
@@ -1054,36 +1070,36 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
                     384,
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_43 Err(e.into()),
+                    Err(e) => break 'defer_42 Err(e.into()),
                 };
                 {
-                    let end_44__: rt::Flow<
+                    let end_43__: rt::Flow<
                         _,
                         _,
                         std::convert::Infallible,
                         std::convert::Infallible,
-                    > = 'defer_44: {
+                    > = 'defer_43: {
                         rt::Flow::Value({
                             match rt::sys::fs::write_all(fd, b"# secret\nkey=\"old\" # keep\n") {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_44 rt::Flow::Return(Err(e.into())),
+                                Err(e) => break 'defer_43 rt::Flow::Return(Err(e.into())),
                             };
                         })
                     };
 
-                    match end_44__ {
+                    match end_43__ {
                         rt::Flow::Value(()) => {}
-                        rt::Flow::Return(left_44__) => {
-                            if left_44__.is_err() {
+                        rt::Flow::Return(left_43__) => {
+                            if left_43__.is_err() {
                                 rt::sys::close_quiet(fd);
                             }
-                            break 'defer_43 left_44__;
+                            break 'defer_42 left_43__;
                         }
                     }
                 }
                 match rt::sys::fs::close(fd) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_43 Err(e.into()),
+                    Err(e) => break 'defer_42 Err(e.into()),
                 };
                 // --set -i preserves comments AND 0600 mode
                 assert_eq!(
@@ -1098,7 +1114,7 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&f1.clone()) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_43 Err(e.into()),
+                        Err(e) => break 'defer_42 Err(e.into()),
                     }),
                     "# secret\nkey=\"new\" # keep\n"
                 );
@@ -1106,7 +1122,7 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
                     assert_eq!(
                         ((match rt::sys::fs::stat(&f1.clone()) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_43 Err(e.into()),
+                            Err(e) => break 'defer_42 Err(e.into()),
                         })
                         .mode
                             & 511),
@@ -1126,7 +1142,7 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&f1.clone()) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_43 Err(e.into()),
+                        Err(e) => break 'defer_42 Err(e.into()),
                     }),
                     "# secret\nkey=\"new\" # keep\n"
                 );
@@ -1143,7 +1159,7 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&f1.clone()) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_43 Err(e.into()),
+                        Err(e) => break 'defer_42 Err(e.into()),
                     }),
                     "# secret\nkey=\"new\" # keep\n"
                 );
@@ -1155,7 +1171,7 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&f1.clone()) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_43 Err(e.into()),
+                        Err(e) => break 'defer_42 Err(e.into()),
                     }),
                     "# secret\nkey=\"new\" # keep\n"
                 );
@@ -1163,7 +1179,7 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
                 let f2: Str = rt::text(&[&root, &"/second.toml"]);
                 match rt::sys::write_text(&f2.clone(), "[a]\nx=1\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_43 Err(e.into()),
+                    Err(e) => break 'defer_42 Err(e.into()),
                 };
                 assert_eq!(
                     exec_words(&vec![
@@ -1177,14 +1193,14 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&f1.clone()) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_43 Err(e.into()),
+                        Err(e) => break 'defer_42 Err(e.into()),
                     }),
                     "# secret\nkey = \"new\" # keep\n"
                 );
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&f2.clone()) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_43 Err(e.into()),
+                        Err(e) => break 'defer_42 Err(e.into()),
                     }),
                     "[a]\nx = 1\n"
                 );
@@ -1192,7 +1208,7 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
                     assert_eq!(
                         ((match rt::sys::fs::stat(&f1.clone()) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_43 Err(e.into()),
+                            Err(e) => break 'defer_42 Err(e.into()),
                         })
                         .mode
                             & 511),
@@ -1223,21 +1239,21 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&f2.clone()) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_43 Err(e.into()),
+                        Err(e) => break 'defer_42 Err(e.into()),
                     }),
                     "[a]\nx = 1\n"
                 );
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&out_f.clone()) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_43 Err(e.into()),
+                        Err(e) => break 'defer_42 Err(e.into()),
                     }),
                     "x = 99\n\n[a]\nx = 1\n"
                 );
                 // Ensure zero temp leftovers in directory (only secret.toml, second.toml, out.toml)
                 let entries: Vec<DirEntry> = match rt::sys::fs::list(&root.clone()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_43 Err(e.into()),
+                    Err(e) => break 'defer_42 Err(e.into()),
                 };
                 assert_eq!(entries.len() as u64, 3);
                 // /dev/full write failure on Linux exits 2 cleanly
@@ -1255,7 +1271,7 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
                 Ok(())
             };
             let _ = rt::sys::fs::remove_tree(&root.clone());
-            end_43__
+            end_42__
         }
     });
 }
@@ -1263,8 +1279,8 @@ fn in_place_i_preserves_permissions_handles_multiple_files_leaves_file_untouched
 #[test]
 fn cli_usage_errors_print_one_newline_on_stderr() {
     rt::testing::check(|| {
-        let _layer_48 = rt::sys::SystemFs::provide();
-        let _layer_49 = rt::sys::stdio::Capture::provide();
+        let _layer_47 = rt::sys::SystemFs::provide();
+        let _layer_48 = rt::sys::stdio::Capture::provide();
 
         assert_eq!(exec_words(&vec![Str::lit("--unknown")]), 2);
         let err: Str = rt::sys::stdio::Capture::stderr_text()?;
@@ -1278,107 +1294,97 @@ fn cli_usage_errors_print_one_newline_on_stderr() {
 #[test]
 fn set_subcommand_reads_path_value_file_and_path_value_file_forms() {
     rt::testing::check(|| {
-        let _layer_51 = rt::sys::SystemEnv::provide();
-        let _layer_52 = rt::sys::SystemFs::provide();
-        let _layer_53 = rt::sys::stdio::Capture::provide();
+        let _layer_50 = rt::sys::SystemEnv::provide();
+        let _layer_51 = rt::sys::SystemFs::provide();
+        let _layer_52 = rt::sys::stdio::Capture::provide();
 
         let root: Str = fresh_dir("set_file")?;
-        let end_50__ = 'defer_50: {
+        let end_49__ = 'defer_49: {
             let path: Str = rt::text(&[&root, &"/cfg.toml"]);
             match rt::sys::write_text(&path.clone(), "a = 1 # c\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_50 Err(e.into()),
+                Err(e) => break 'defer_49 Err(e.into()),
             };
-            assert_eq!(
-                exec_words(&vec![Str::lit("set"), Str::lit("a=2"), path.clone()]),
-                0
-            );
-            assert_eq!(
-                &*(match rt::sys::stdio::Capture::stdout_text() {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_50 Err(e.into()),
-                }),
-                "a = 2 # c\n"
-            );
-            rt::sys::stdio::Capture::clear_stdout();
-            assert_eq!(
-                exec_words(&vec![
-                    Str::lit("set"),
-                    Str::lit("a"),
-                    Str::lit("3"),
-                    path.clone()
-                ]),
-                0
-            );
-            assert_eq!(
-                &*(match rt::sys::stdio::Capture::stdout_text() {
-                    Ok(v) => v,
-                    Err(e) => break 'defer_50 Err(e.into()),
-                }),
-                "a = 3 # c\n"
-            );
+            match expect_stdout(
+                "",
+                &vec![Str::lit("set"), Str::lit("a=2"), path.clone()],
+                0,
+                "a = 2 # c\n",
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'defer_49 Err(e.into()),
+            };
+            match expect_stdout(
+                "",
+                &vec![Str::lit("set"), Str::lit("a"), Str::lit("3"), path.clone()],
+                0,
+                "a = 3 # c\n",
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'defer_49 Err(e.into()),
+            };
             assert_eq!(
                 &*(match rt::sys::fs::read_text(&path.clone()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_50 Err(e.into()),
+                    Err(e) => break 'defer_49 Err(e.into()),
                 }),
                 "a = 1 # c\n"
             );
             Ok(())
         };
         let _ = rt::sys::fs::remove_tree(&root.clone());
-        end_50__
+        end_49__
     });
 }
 
 #[test]
 fn fmt_rejects_invalid_toml_with_the_file_path_and_coordinates() {
     rt::testing::check(|| {
-        let _layer_55 = rt::sys::SystemEnv::provide();
-        let _layer_56 = rt::sys::SystemFs::provide();
-        let _layer_57 = rt::sys::stdio::Capture::provide();
+        let _layer_54 = rt::sys::SystemEnv::provide();
+        let _layer_55 = rt::sys::SystemFs::provide();
+        let _layer_56 = rt::sys::stdio::Capture::provide();
 
         let root: Str = fresh_dir("fmt_bad")?;
-        let end_54__ = 'defer_54: {
+        let end_53__ = 'defer_53: {
             let path: Str = rt::text(&[&root, &"/bad.toml"]);
             match rt::sys::write_text(&path.clone(), "key = ?\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_54 Err(e.into()),
+                Err(e) => break 'defer_53 Err(e.into()),
             };
             assert_eq!(exec_words(&vec![Str::lit("fmt"), path.clone()]), 2);
             let err: Str = match rt::sys::stdio::Capture::stderr_text() {
                 Ok(v) => v,
-                Err(e) => break 'defer_54 Err(e.into()),
+                Err(e) => break 'defer_53 Err(e.into()),
             };
             assert!(err.contains(&*rt::text(&[&"htoml: ", &path, &":1:"])));
             assert!(err.contains("expected a value"));
             Ok(())
         };
         let _ = rt::sys::fs::remove_tree(&root.clone());
-        end_54__
+        end_53__
     });
 }
 
 #[test]
 fn fmt_check_names_unformatted_stdin_and_files_on_stderr() {
     rt::testing::check(|| {
-        let _layer_59 = rt::sys::SystemEnv::provide();
-        let _layer_60 = rt::sys::SystemFs::provide();
-        let _layer_61 = rt::sys::stdio::Capture::provide();
+        let _layer_58 = rt::sys::SystemEnv::provide();
+        let _layer_59 = rt::sys::SystemFs::provide();
+        let _layer_60 = rt::sys::stdio::Capture::provide();
 
-        rt::sys::stdio::Capture::feed_text("a=1\n");
-        assert_eq!(exec_words(&vec![Str::lit("fmt"), Str::lit("--check")]), 1);
-        assert_eq!(
-            &*rt::sys::stdio::Capture::stderr_text()?,
-            "htoml: <stdin>: needs formatting\n"
-        );
-        rt::sys::stdio::Capture::clear_stderr();
+        expect_stdio(
+            "a=1\n",
+            &vec![Str::lit("fmt"), Str::lit("--check")],
+            1,
+            "",
+            "htoml: <stdin>: needs formatting\n",
+        )?;
         let root: Str = fresh_dir("fmt_check")?;
-        let end_58__ = 'defer_58: {
+        let end_57__ = 'defer_57: {
             let path: Str = rt::text(&[&root, &"/raw.toml"]);
             match rt::sys::write_text(&path.clone(), "a=1\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_58 Err(e.into()),
+                Err(e) => break 'defer_57 Err(e.into()),
             };
             assert_eq!(
                 exec_words(&vec![Str::lit("fmt"), Str::lit("--check"), path.clone()]),
@@ -1387,14 +1393,14 @@ fn fmt_check_names_unformatted_stdin_and_files_on_stderr() {
             assert_eq!(
                 &*(match rt::sys::stdio::Capture::stderr_text() {
                     Ok(v) => v,
-                    Err(e) => break 'defer_58 Err(e.into()),
+                    Err(e) => break 'defer_57 Err(e.into()),
                 }),
                 &*rt::text(&[&"htoml: ", &path, &": needs formatting\n"])
             );
             Ok(())
         };
         let _ = rt::sys::fs::remove_tree(&root.clone());
-        end_58__
+        end_57__
     });
 }
 
@@ -1522,8 +1528,8 @@ fn parse_raw_rejects_unused_string_and_if_exists_modifiers_with_exit_code_2() {
         assert!(parse_fails(&vec![Str::lit("--string")]));
         assert!(parse_fails(&vec![Str::lit("--if-exists")]));
         {
-            let _layer_62 = rt::sys::SystemFs::provide();
-            let _layer_63 = rt::sys::stdio::Capture::provide();
+            let _layer_61 = rt::sys::SystemFs::provide();
+            let _layer_62 = rt::sys::stdio::Capture::provide();
 
             rt::sys::stdio::Capture::feed_text("a = 1\n");
             assert_eq!(
@@ -1571,106 +1577,87 @@ fn get_streams_bracket_indices_respects_typed_table_array_lookup_clears_stale_1_
  {
     rt::testing::check(|| {
         {
-            let _layer_64 = rt::sys::SystemFs::provide();
-            let _layer_65 = rt::sys::stdio::Capture::provide();
+            let _layer_63 = rt::sys::SystemFs::provide();
+            let _layer_64 = rt::sys::stdio::Capture::provide();
 
             let doc: Str = Str::lit(
                 "[[package]]\nname = \"a\"\n[[package]]\nname = \"b\"\n[[package]]\nversion = \"3\"\n[tbl]\n\"0\" = \"key0\"\n\"-1\" = \"keym1\"\nnums = [1, 2, 3]\n",
             );
-            rt::sys::stdio::Capture::feed_text(&doc);
-            assert_eq!(
-                exec_words(&vec![Str::lit("--get"), Str::lit("package[1].name")]),
-                0
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "\"b\"\n");
-            rt::sys::stdio::Capture::clear_stdout();
-            rt::sys::stdio::Capture::feed_text(&doc);
-            assert_eq!(
-                exec_words(&vec![
+            expect_stdout(
+                &doc,
+                &vec![Str::lit("--get"), Str::lit("package[1].name")],
+                0,
+                "\"b\"\n",
+            )?;
+            expect_stdout(
+                &doc,
+                &vec![
                     Str::lit("--tagged"),
                     Str::lit("--get"),
-                    Str::lit("package[0].name")
-                ]),
-                0
-            );
-            assert_eq!(
-                &*rt::sys::stdio::Capture::stdout_text()?,
-                "{\"type\":\"string\",\"value\":\"a\"}\n"
-            );
-            rt::sys::stdio::Capture::clear_stdout();
+                    Str::lit("package[0].name"),
+                ],
+                0,
+                "{\"type\":\"string\",\"value\":\"a\"}\n",
+            )?;
             // Final [[package]] has no `name`: exit 1, not stale "b".
-            rt::sys::stdio::Capture::feed_text(&doc);
-            assert_eq!(
-                exec_words(&vec![Str::lit("--get"), Str::lit("package[-1].name")]),
-                1
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "");
-            rt::sys::stdio::Capture::clear_stderr();
-            rt::sys::stdio::Capture::feed_text(&doc);
-            assert_eq!(
-                exec_words(&vec![Str::lit("--get"), Str::lit("package[-1]")]),
-                0
-            );
-            assert_eq!(
-                &*rt::sys::stdio::Capture::stdout_text()?,
-                "{\"version\":\"3\"}\n"
-            );
-            rt::sys::stdio::Capture::clear_stdout();
-            rt::sys::stdio::Capture::feed_text(&doc);
-            assert_eq!(
-                exec_words(&vec![Str::lit("--get"), Str::lit("package[-2].name")]),
-                0
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "\"b\"\n");
-            rt::sys::stdio::Capture::clear_stdout();
+            expect_stdout(
+                &doc,
+                &vec![Str::lit("--get"), Str::lit("package[-1].name")],
+                1,
+                "",
+            )?;
+            expect_stdout(
+                &doc,
+                &vec![Str::lit("--get"), Str::lit("package[-1]")],
+                0,
+                "{\"version\":\"3\"}\n",
+            )?;
+            expect_stdout(
+                &doc,
+                &vec![Str::lit("--get"), Str::lit("package[-2].name")],
+                0,
+                "\"b\"\n",
+            )?;
             // Bracket index never matches a numeric table key; dotted key does.
-            rt::sys::stdio::Capture::feed_text(&doc);
-            assert_eq!(exec_words(&vec![Str::lit("--get"), Str::lit("tbl[0]")]), 1);
-            rt::sys::stdio::Capture::clear_stderr();
-            rt::sys::stdio::Capture::feed_text(&doc);
-            assert_eq!(exec_words(&vec![Str::lit("--get"), Str::lit("tbl.0")]), 0);
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "\"key0\"\n");
-            rt::sys::stdio::Capture::clear_stdout();
-            rt::sys::stdio::Capture::feed_text(&doc);
-            assert_eq!(exec_words(&vec![Str::lit("--get"), Str::lit("tbl[-1]")]), 1);
-            rt::sys::stdio::Capture::clear_stderr();
-            rt::sys::stdio::Capture::feed_text(&doc);
-            assert_eq!(
-                exec_words(&vec![Str::lit("--get"), Str::lit("tbl.nums[-1]")]),
-                0
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "3\n");
-            rt::sys::stdio::Capture::clear_stdout();
+            expect_exit_code(&doc, &vec![Str::lit("--get"), Str::lit("tbl[0]")], 1);
+            expect_stdout(
+                &doc,
+                &vec![Str::lit("--get"), Str::lit("tbl.0")],
+                0,
+                "\"key0\"\n",
+            )?;
+            expect_exit_code(&doc, &vec![Str::lit("--get"), Str::lit("tbl[-1]")], 1);
+            expect_stdout(
+                &doc,
+                &vec![Str::lit("--get"), Str::lit("tbl.nums[-1]")],
+                0,
+                "3\n",
+            )?;
             // Whole array-of-tables direct JSON matches parse.
-            rt::sys::stdio::Capture::feed_text(&doc);
-            assert_eq!(exec_words(&vec![Str::lit("--get"), Str::lit("package")]), 0);
-            assert_eq!(
-                &*rt::sys::stdio::Capture::stdout_text()?,
-                "[{\"name\":\"a\"},{\"name\":\"b\"},{\"version\":\"3\"}]\n"
-            );
-            rt::sys::stdio::Capture::clear_stdout();
+            expect_stdout(
+                &doc,
+                &vec![Str::lit("--get"), Str::lit("package")],
+                0,
+                "[{\"name\":\"a\"},{\"name\":\"b\"},{\"version\":\"3\"}]\n",
+            )?;
             // Late error after bracket hit exits 2 with empty stdout.
-            rt::sys::stdio::Capture::feed_text(
+            expect_stdout(
                 "[[package]]\nname = \"ok\"\n[[package]]\ndup = 1\ndup = 2\n",
-            );
-            assert_eq!(
-                exec_words(&vec![Str::lit("--get"), Str::lit("package[0].name")]),
-                2
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "");
-            rt::sys::stdio::Capture::clear_stderr();
-            rt::sys::stdio::Capture::feed_text("[[package]]\nname = \"ok\"\nt = 07:32\n");
-            assert_eq!(
-                exec_words(&vec![
+                &vec![Str::lit("--get"), Str::lit("package[0].name")],
+                2,
+                "",
+            )?;
+            expect_stdout(
+                "[[package]]\nname = \"ok\"\nt = 07:32\n",
+                &vec![
                     Str::lit("--toml"),
                     Str::lit("1.0"),
                     Str::lit("--get"),
-                    Str::lit("package[-1].name")
-                ]),
-                2
-            );
-            assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, "");
-            rt::sys::stdio::Capture::clear_stderr();
+                    Str::lit("package[-1].name"),
+                ],
+                2,
+                "",
+            )?;
             Ok(())
         }
     });
@@ -1936,12 +1923,12 @@ impl MmapProbe for MmapFallbackFs {
 fn empty_or_failing_mmap_drains_the_single_open_fd_instead_of_truncating_to_empty() {
     rt::testing::check(|| {
         let dir: Str = {
-            let _layer_66 = rt::sys::SystemEnv::provide();
-            let _layer_67 = rt::sys::SystemFs::provide();
+            let _layer_65 = rt::sys::SystemEnv::provide();
+            let _layer_66 = rt::sys::SystemFs::provide();
 
             fresh_dir("mmap_fallback")?
         };
-        let end_68__ = 'defer_68: {
+        let end_67__ = 'defer_67: {
             let ok_path: Str = rt::text(&[&dir, &"/ok.toml"]);
             let bad_path: Str = rt::text(&[&dir, &"/bad.toml"]);
             let empty_path: Str = rt::text(&[&dir, &"/empty.toml"]);
@@ -1950,27 +1937,27 @@ fn empty_or_failing_mmap_drains_the_single_open_fd_instead_of_truncating_to_empt
             let mut bad_buf = Bytes::new();
             rt::push_bytes(&mut bad_buf, "not valid toml\n".as_bytes());
             {
-                let _layer_69 = rt::sys::SystemFs::provide();
+                let _layer_68 = rt::sys::SystemFs::provide();
 
                 match rt::sys::fs::write(&ok_path.clone(), &ok_buf) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_68 Err(e.into()),
+                    Err(e) => break 'defer_67 Err(e.into()),
                 };
                 match rt::sys::fs::write(&bad_path.clone(), &bad_buf) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_68 Err(e.into()),
+                    Err(e) => break 'defer_67 Err(e.into()),
                 };
                 match rt::sys::fs::write(&empty_path.clone(), &Vec::new()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_68 Err(e.into()),
+                    Err(e) => break 'defer_67 Err(e.into()),
                 }
             }
             {
-                let _layer_72 = rt::sys::SystemFs::provide();
+                let _layer_71 = rt::sys::SystemFs::provide();
 
                 {
-                    let _layer_70 = MmapFallbackFs::provide();
-                    let _layer_71 = rt::sys::stdio::Capture::provide();
+                    let _layer_69 = MmapFallbackFs::provide();
+                    let _layer_70 = rt::sys::stdio::Capture::provide();
 
                     // Non-empty ReadMap reads directly without falling back to read_some.
                     mmap_probe::reset(MmapMode::Real, false);
@@ -1978,7 +1965,7 @@ fn empty_or_failing_mmap_drains_the_single_open_fd_instead_of_truncating_to_empt
                     assert_eq!(
                         &*(match rt::sys::stdio::Capture::stdout_text() {
                             Ok(v) => v,
-                            Err(e) => break 'defer_68 Err(e.into()),
+                            Err(e) => break 'defer_67 Err(e.into()),
                         }),
                         "{\"a\":1}\n"
                     );
@@ -1992,14 +1979,14 @@ fn empty_or_failing_mmap_drains_the_single_open_fd_instead_of_truncating_to_empt
                     assert_eq!(
                         &*(match rt::sys::stdio::Capture::stdout_text() {
                             Ok(v) => v,
-                            Err(e) => break 'defer_68 Err(e.into()),
+                            Err(e) => break 'defer_67 Err(e.into()),
                         }),
                         ""
                     );
                     assert!(
                         (match rt::sys::stdio::Capture::stderr_text() {
                             Ok(v) => v,
-                            Err(e) => break 'defer_68 Err(e.into()),
+                            Err(e) => break 'defer_67 Err(e.into()),
                         })
                         .contains("htoml:")
                     );
@@ -2013,7 +2000,7 @@ fn empty_or_failing_mmap_drains_the_single_open_fd_instead_of_truncating_to_empt
                     assert_eq!(
                         &*(match rt::sys::stdio::Capture::stdout_text() {
                             Ok(v) => v,
-                            Err(e) => break 'defer_68 Err(e.into()),
+                            Err(e) => break 'defer_67 Err(e.into()),
                         }),
                         "{\"a\":1}\n"
                     );
@@ -2026,14 +2013,14 @@ fn empty_or_failing_mmap_drains_the_single_open_fd_instead_of_truncating_to_empt
                     assert_eq!(
                         &*(match rt::sys::stdio::Capture::stdout_text() {
                             Ok(v) => v,
-                            Err(e) => break 'defer_68 Err(e.into()),
+                            Err(e) => break 'defer_67 Err(e.into()),
                         }),
                         ""
                     );
                     assert!(
                         (match rt::sys::stdio::Capture::stderr_text() {
                             Ok(v) => v,
-                            Err(e) => break 'defer_68 Err(e.into()),
+                            Err(e) => break 'defer_67 Err(e.into()),
                         })
                         .contains("expected '='")
                     );
@@ -2050,7 +2037,7 @@ fn empty_or_failing_mmap_drains_the_single_open_fd_instead_of_truncating_to_empt
                     assert_eq!(
                         &*(match rt::sys::stdio::Capture::stdout_text() {
                             Ok(v) => v,
-                            Err(e) => break 'defer_68 Err(e.into()),
+                            Err(e) => break 'defer_67 Err(e.into()),
                         }),
                         "{}\n"
                     );
@@ -2066,7 +2053,7 @@ fn empty_or_failing_mmap_drains_the_single_open_fd_instead_of_truncating_to_empt
                     assert_eq!(
                         &*(match rt::sys::stdio::Capture::stdout_text() {
                             Ok(v) => v,
-                            Err(e) => break 'defer_68 Err(e.into()),
+                            Err(e) => break 'defer_67 Err(e.into()),
                         }),
                         "1\n"
                     );
@@ -2080,12 +2067,12 @@ fn empty_or_failing_mmap_drains_the_single_open_fd_instead_of_truncating_to_empt
         };
         {
             let _ = {
-                let _layer_74 = rt::sys::SystemFs::provide();
+                let _layer_73 = rt::sys::SystemFs::provide();
 
-                match 'try_73: {
+                match 'try_72: {
                     match rt::sys::fs::remove_tree(&dir.clone()) {
                         Ok(v) => v,
-                        Err(e) => break 'try_73 Err(e),
+                        Err(e) => break 'try_72 Err(e),
                     };
                     Ok(true)
                 } {
@@ -2094,7 +2081,7 @@ fn empty_or_failing_mmap_drains_the_single_open_fd_instead_of_truncating_to_empt
                 }
             };
         }
-        end_68__
+        end_67__
     });
 }
 
@@ -2186,12 +2173,12 @@ fn btoml_check_accepts_multiple_files_checks_every_input_and_reports_each_failur
             Str::lit("b.toml")
         ]));
         {
-            let _layer_76 = rt::sys::SystemEnv::provide();
-            let _layer_77 = rt::sys::SystemFs::provide();
-            let _layer_78 = rt::sys::stdio::Capture::provide();
+            let _layer_75 = rt::sys::SystemEnv::provide();
+            let _layer_76 = rt::sys::SystemFs::provide();
+            let _layer_77 = rt::sys::stdio::Capture::provide();
 
             let root: Str = fresh_dir("check_multi")?;
-            let end_75__ = 'defer_75: {
+            let end_74__ = 'defer_74: {
                 let good1: Str = rt::text(&[&root, &"/good1.toml"]);
                 let good2: Str = rt::text(&[&root, &"/good2.toml"]);
                 let empty: Str = rt::text(&[&root, &"/empty.toml"]);
@@ -2203,60 +2190,52 @@ fn btoml_check_accepts_multiple_files_checks_every_input_and_reports_each_failur
                 let v11: Str = rt::text(&[&root, &"/v11.toml"]);
                 match rt::sys::write_text(&good1.clone(), "a = 1\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_75 Err(e.into()),
+                    Err(e) => break 'defer_74 Err(e.into()),
                 };
                 match rt::sys::write_text(&good2.clone(), "b = \"ok\"\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_75 Err(e.into()),
+                    Err(e) => break 'defer_74 Err(e.into()),
                 };
                 match rt::sys::write_text(&empty.clone(), "") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_75 Err(e.into()),
+                    Err(e) => break 'defer_74 Err(e.into()),
                 };
                 match rt::sys::write_text(&bad1.clone(), "a = [1, 2\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_75 Err(e.into()),
+                    Err(e) => break 'defer_74 Err(e.into()),
                 };
                 match rt::sys::write_text(&bad2.clone(), "= broken\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_75 Err(e.into()),
+                    Err(e) => break 'defer_74 Err(e.into()),
                 };
                 match rt::sys::fs::write(&bad_utf8.clone(), &vec![0xff, 0xfe]) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_75 Err(e.into()),
+                    Err(e) => break 'defer_74 Err(e.into()),
                 };
                 match rt::sys::write_text(&v10.clone(), "k = \"ok\"\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_75 Err(e.into()),
+                    Err(e) => break 'defer_74 Err(e.into()),
                 };
                 match rt::sys::write_text(&v11.clone(), "k = \"\\x41\"\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_75 Err(e.into()),
+                    Err(e) => break 'defer_74 Err(e.into()),
                 };
                 // All valid: exit 0, nothing printed to stdout or stderr.
-                assert_eq!(
-                    exec_words(&vec![
+                match expect_stdio(
+                    "",
+                    &vec![
                         Str::lit("--check"),
                         good1.clone(),
                         good2.clone(),
-                        empty.clone()
-                    ]),
-                    0
-                );
-                assert_eq!(
-                    &*(match rt::sys::stdio::Capture::stdout_text() {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_75 Err(e.into()),
-                    }),
-                    ""
-                );
-                assert_eq!(
-                    &*(match rt::sys::stdio::Capture::stderr_text() {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_75 Err(e.into()),
-                    }),
-                    ""
-                );
+                        empty.clone(),
+                    ],
+                    0,
+                    "",
+                    "",
+                ) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_74 Err(e.into()),
+                };
                 // Mixed valid, invalid, missing, and invalid UTF-8: checks all and names every failure.
                 assert_eq!(
                     exec_words(&vec![
@@ -2273,13 +2252,13 @@ fn btoml_check_accepts_multiple_files_checks_every_input_and_reports_each_failur
                 assert_eq!(
                     &*(match rt::sys::stdio::Capture::stdout_text() {
                         Ok(v) => v,
-                        Err(e) => break 'defer_75 Err(e.into()),
+                        Err(e) => break 'defer_74 Err(e.into()),
                     }),
                     ""
                 );
                 let err: Str = match rt::sys::stdio::Capture::stderr_text() {
                     Ok(v) => v,
-                    Err(e) => break 'defer_75 Err(e.into()),
+                    Err(e) => break 'defer_74 Err(e.into()),
                 };
                 assert!(err.contains(&*rt::text(&[&"htoml: ", &bad1, &":"])));
                 assert!(err.contains(&*rt::text(&[&"htoml: ", &missing, &":"])));
@@ -2304,7 +2283,7 @@ fn btoml_check_accepts_multiple_files_checks_every_input_and_reports_each_failur
                 );
                 let err10: Str = match rt::sys::stdio::Capture::stderr_text() {
                     Ok(v) => v,
-                    Err(e) => break 'defer_75 Err(e.into()),
+                    Err(e) => break 'defer_74 Err(e.into()),
                 };
                 assert!(
                     err10.contains(&*rt::text(&[&"htoml: ", &v11, &":"]))
@@ -2324,35 +2303,26 @@ fn btoml_check_accepts_multiple_files_checks_every_input_and_reports_each_failur
                 assert_eq!(
                     &*(match rt::sys::stdio::Capture::stderr_text() {
                         Ok(v) => v,
-                        Err(e) => break 'defer_75 Err(e.into()),
+                        Err(e) => break 'defer_74 Err(e.into()),
                     }),
                     ""
                 );
                 // Mixed stdin and files.
-                rt::sys::stdio::Capture::feed_text("from_stdin = true\n");
-                assert_eq!(
-                    exec_words(&vec![
+                match expect_stdio(
+                    "from_stdin = true\n",
+                    &vec![
                         Str::lit("--check"),
                         good1.clone(),
                         Str::lit("-"),
-                        good2.clone()
-                    ]),
-                    0
-                );
-                assert_eq!(
-                    &*(match rt::sys::stdio::Capture::stdout_text() {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_75 Err(e.into()),
-                    }),
-                    ""
-                );
-                assert_eq!(
-                    &*(match rt::sys::stdio::Capture::stderr_text() {
-                        Ok(v) => v,
-                        Err(e) => break 'defer_75 Err(e.into()),
-                    }),
-                    ""
-                );
+                        good2.clone(),
+                    ],
+                    0,
+                    "",
+                    "",
+                ) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_74 Err(e.into()),
+                };
                 rt::sys::stdio::Capture::feed_text("bad = ?\n");
                 assert_eq!(
                     exec_words(&vec![
@@ -2365,7 +2335,7 @@ fn btoml_check_accepts_multiple_files_checks_every_input_and_reports_each_failur
                 );
                 let err_in: Str = match rt::sys::stdio::Capture::stderr_text() {
                     Ok(v) => v,
-                    Err(e) => break 'defer_75 Err(e.into()),
+                    Err(e) => break 'defer_74 Err(e.into()),
                 };
                 assert!(
                     err_in.contains("htoml: <stdin>:")
@@ -2375,7 +2345,7 @@ fn btoml_check_accepts_multiple_files_checks_every_input_and_reports_each_failur
                 Ok(())
             };
             let _ = rt::sys::fs::remove_tree(&root.clone());
-            end_75__
+            end_74__
         }
     });
 }
@@ -2391,28 +2361,28 @@ pub(crate) fn write_file_with_exact_mode(
 ) -> Result<(), IoError> {
     let fd: Fd = rt::sys::fs::open_mode_os(&rt::OsPath::from_str(path), OpenHow::CreateNew, 384)?;
     {
-        let end_79__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_79: {
+        let end_78__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_78: {
             rt::Flow::Value({
                 match rt::sys::fs::write_all(fd, text) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_79 rt::Flow::Return(Err(e)),
+                    Err(e) => break 'defer_78 rt::Flow::Return(Err(e)),
                 };
                 if is_posix() {
                     match rt::sys::set_file_mode(fd, mode) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_79 rt::Flow::Return(Err(e)),
+                        Err(e) => break 'defer_78 rt::Flow::Return(Err(e)),
                     };
                 }
             })
         };
 
-        match end_79__ {
+        match end_78__ {
             rt::Flow::Value(()) => {}
-            rt::Flow::Return(left_79__) => {
-                if left_79__.is_err() {
+            rt::Flow::Return(left_78__) => {
+                if left_78__.is_err() {
                     rt::sys::fs::close_quiet(fd);
                 }
-                return left_79__;
+                return left_78__;
             }
         }
     }
@@ -2422,10 +2392,10 @@ pub(crate) fn write_file_with_exact_mode(
 pub(crate) fn create_fifo_for_test(path: &str) -> bool {
     let mut mk: Command = rt::sys::command("mkfifo");
     rt::sys::arg(&mut mk, path);
-    match 'try_80: {
+    match 'try_79: {
         let _out: Output = match rt::sys::process::run(&mk) {
             Ok(v) => v,
-            Err(e) => break 'try_80 Err(e),
+            Err(e) => break 'try_79 Err(e),
         };
         Ok(true)
     } {
@@ -2443,10 +2413,10 @@ pub(crate) fn create_raw_symlink_for_test(target: &[u8], link: &[u8]) -> bool {
         heme_cli::raw_arg("", link),
     ];
     let cmd: RawCommand = rt::RawCommand::new(argv);
-    match 'try_81: {
+    match 'try_80: {
         let outs: Vec<BytesOutput> = match rt::sys::run_bytes_batch(&vec![cmd], 1) {
             Ok(v) => v,
-            Err(e) => break 'try_81 Err(e),
+            Err(e) => break 'try_80 Err(e),
         };
         Ok(outs.len() == 1
             && matches!(outs[0].spawn, None)
@@ -2487,7 +2457,7 @@ pub(crate) struct InPlaceSpyState {
     pub(crate) read_eof_seen: bool,
     pub(crate) last_open_how: Option<OpenHow>,
     pub(crate) stat_fd_calls: u64,
-    pub(crate) read_some_calls: u64,
+    pub(crate) read_calls: u64,
     pub(crate) write_os_calls: u64,
     pub(crate) open_fd_balance: i64,
     pub(crate) reval_fd_balance: Option<i64>,
@@ -2497,14 +2467,17 @@ pub trait InPlaceSpy: Send + Sync {
     fn reset(&self, mode: &InPlaceSpyMode) {
         rt::service::undefined("InPlaceSpy.reset")
     }
+    fn triggered(&self) -> bool {
+        rt::service::undefined("InPlaceSpy.triggered")
+    }
     fn last_open_how(&self) -> Option<OpenHow> {
         rt::service::undefined("InPlaceSpy.last_open_how")
     }
     fn stat_fd_calls(&self) -> u64 {
         rt::service::undefined("InPlaceSpy.stat_fd_calls")
     }
-    fn read_some_calls(&self) -> u64 {
-        rt::service::undefined("InPlaceSpy.read_some_calls")
+    fn read_calls(&self) -> u64 {
+        rt::service::undefined("InPlaceSpy.read_calls")
     }
     fn write_os_calls(&self) -> u64 {
         rt::service::undefined("InPlaceSpy.write_os_calls")
@@ -2525,6 +2498,12 @@ pub mod in_place_spy {
             None => IN_PLACE_SPY.required("InPlaceSpy").reset(mode),
         }
     }
+    pub fn triggered() -> bool {
+        match IN_PLACE_SPY.active() {
+            Some(layer) => layer.triggered(),
+            None => IN_PLACE_SPY.required("InPlaceSpy").triggered(),
+        }
+    }
     pub fn last_open_how() -> Option<OpenHow> {
         match IN_PLACE_SPY.active() {
             Some(layer) => layer.last_open_how(),
@@ -2537,10 +2516,10 @@ pub mod in_place_spy {
             None => IN_PLACE_SPY.required("InPlaceSpy").stat_fd_calls(),
         }
     }
-    pub fn read_some_calls() -> u64 {
+    pub fn read_calls() -> u64 {
         match IN_PLACE_SPY.active() {
-            Some(layer) => layer.read_some_calls(),
-            None => IN_PLACE_SPY.required("InPlaceSpy").read_some_calls(),
+            Some(layer) => layer.read_calls(),
+            None => IN_PLACE_SPY.required("InPlaceSpy").read_calls(),
         }
     }
     pub fn write_os_calls() -> u64 {
@@ -2568,6 +2547,48 @@ pub(crate) fn swap_symlink_target(link: &str, new_target: &str) -> Result<(), Io
     rt::sys::fs::symlink(new_target, link)
 }
 
+pub(crate) fn in_place_spy_on_eof(
+    state: &std::sync::Arc<rt::sync::Mutex<InPlaceSpyState>>,
+) -> Result<(), IoError> {
+    let after_eof: Option<InPlaceSpyMode> = (|s: &mut InPlaceSpyState| -> Option<_> {
+        s.read_eof_seen = true;
+        if !s.triggered
+            && matches!(
+                s.mode,
+                InPlaceSpyMode::RetargetAfterRead { .. }
+                    | InPlaceSpyMode::ReplaceTargetAfterRead { .. }
+                    | InPlaceSpyMode::ReplaceSymlinkWithHardlinkAfterRead { .. }
+                    | InPlaceSpyMode::ReplaceDirectWithSymlinkAfterRead { .. }
+            )
+        {
+            s.triggered = true;
+            return Some(s.mode.clone());
+        }
+        None
+    })(&mut *state.lock());
+    let Some(action) = &after_eof else {
+        return Ok(());
+    };
+    match action {
+        InPlaceSpyMode::RetargetAfterRead { link, new_target } => {
+            swap_symlink_target(link, new_target)
+        }
+        InPlaceSpyMode::ReplaceTargetAfterRead {
+            target,
+            replacement,
+        } => rt::sys::fs::rename(replacement, target),
+        InPlaceSpyMode::ReplaceSymlinkWithHardlinkAfterRead { link, target } => {
+            rt::sys::fs::remove(link)?;
+            let src = rt::OsPath::from_str(target);
+            rt::sys::fs::link_os(&src, &rt::OsPath::from_str(link))
+        }
+        InPlaceSpyMode::ReplaceDirectWithSymlinkAfterRead { path, victim } => {
+            swap_symlink_target(path, victim)
+        }
+        _ => Ok(()),
+    }
+}
+
 pub struct InPlaceSpyFs {
     state: std::sync::Arc<rt::sync::Mutex<InPlaceSpyState>>,
 }
@@ -2579,7 +2600,7 @@ impl InPlaceSpyFs {
             read_eof_seen: false,
             last_open_how: None,
             stat_fd_calls: 0,
-            read_some_calls: 0,
+            read_calls: 0,
             write_os_calls: 0,
             open_fd_balance: 0,
             reval_fd_balance: None,
@@ -2669,49 +2690,11 @@ impl rt::sys::Fs for InPlaceSpyFs {
     }
     fn read_some(&self, fd: Fd, into: &mut Bytes) -> Result<u64, IoError> {
         (|s: &mut InPlaceSpyState| -> () {
-            s.read_some_calls += 1;
+            s.read_calls += 1;
         })(&mut *self.state.lock());
         let n: u64 = rt::sys::fs::read_some(fd, into)?;
         if n == 0 {
-            let after_eof: Option<InPlaceSpyMode> = (|s: &mut InPlaceSpyState| -> Option<_> {
-                s.read_eof_seen = true;
-                if !s.triggered {
-                    match s.mode {
-                        InPlaceSpyMode::RetargetAfterRead { .. }
-                        | InPlaceSpyMode::ReplaceTargetAfterRead { .. }
-                        | InPlaceSpyMode::ReplaceSymlinkWithHardlinkAfterRead { .. }
-                        | InPlaceSpyMode::ReplaceDirectWithSymlinkAfterRead { .. } => {
-                            s.triggered = true;
-                            return Some(s.mode.clone());
-                        }
-                        _ => {}
-                    }
-                }
-                None
-            })(&mut *self.state.lock());
-            if let Some(action) = &after_eof {
-                match action {
-                    InPlaceSpyMode::RetargetAfterRead { link, new_target } => {
-                        swap_symlink_target(link, new_target)?
-                    }
-                    InPlaceSpyMode::ReplaceTargetAfterRead {
-                        target,
-                        replacement,
-                    } => rt::sys::fs::rename(replacement, target)?,
-                    InPlaceSpyMode::ReplaceSymlinkWithHardlinkAfterRead { link, target } => {
-                        rt::sys::fs::remove(link)?;
-                        rt::sys::fs::link_os(
-                            &rt::OsPath::from_str(target),
-                            &rt::OsPath::from_str(link),
-                        )?;
-                    }
-                    InPlaceSpyMode::ReplaceDirectWithSymlinkAfterRead { path, victim } => {
-                        rt::sys::fs::remove(path)?;
-                        rt::sys::fs::symlink(victim, path)?;
-                    }
-                    _ => {}
-                }
-            }
+            in_place_spy_on_eof(&self.state)?;
         }
         Ok(n)
     }
@@ -2728,7 +2711,14 @@ impl rt::sys::Fs for InPlaceSpyFs {
         rt::sys::fs::size(fd)
     }
     fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
-        rt::sys::fs::read_at(fd, at, len, into)
+        (|s: &mut InPlaceSpyState| -> () {
+            s.read_calls += 1;
+        })(&mut *self.state.lock());
+        let n: u64 = rt::sys::fs::read_at(fd, at, len, into)?;
+        if len > 0 && n == 0 {
+            in_place_spy_on_eof(&self.state)?;
+        }
+        Ok(n)
     }
     fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
         rt::sys::fs::write_at(fd, at, bytes)
@@ -2836,11 +2826,14 @@ impl InPlaceSpy for InPlaceSpyFs {
             s.read_eof_seen = false;
             s.last_open_how = None;
             s.stat_fd_calls = 0;
-            s.read_some_calls = 0;
+            s.read_calls = 0;
             s.write_os_calls = 0;
             s.open_fd_balance = 0;
             s.reval_fd_balance = None;
         })(&mut *self.state.lock());
+    }
+    fn triggered(&self) -> bool {
+        (|s: &mut InPlaceSpyState| s.triggered)(&mut *self.state.lock())
     }
     fn last_open_how(&self) -> Option<OpenHow> {
         (|s: &mut InPlaceSpyState| s.last_open_how)(&mut *self.state.lock())
@@ -2848,8 +2841,8 @@ impl InPlaceSpy for InPlaceSpyFs {
     fn stat_fd_calls(&self) -> u64 {
         (|s: &mut InPlaceSpyState| s.stat_fd_calls)(&mut *self.state.lock())
     }
-    fn read_some_calls(&self) -> u64 {
-        (|s: &mut InPlaceSpyState| s.read_some_calls)(&mut *self.state.lock())
+    fn read_calls(&self) -> u64 {
+        (|s: &mut InPlaceSpyState| s.read_calls)(&mut *self.state.lock())
     }
     fn write_os_calls(&self) -> u64 {
         (|s: &mut InPlaceSpyState| s.write_os_calls)(&mut *self.state.lock())
@@ -2867,29 +2860,29 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
  {
     rt::testing::check(|| {
         {
-            let _layer_85 = rt::sys::SystemEnv::provide();
-            let _layer_86 = rt::sys::SystemFs::provide();
-            let _layer_87 = rt::sys::SystemProcess::provide();
-            let _layer_88 = rt::sys::stdio::Capture::provide();
+            let _layer_84 = rt::sys::SystemEnv::provide();
+            let _layer_85 = rt::sys::SystemFs::provide();
+            let _layer_86 = rt::sys::SystemProcess::provide();
+            let _layer_87 = rt::sys::stdio::Capture::provide();
 
             let root: Str = fresh_dir("inplace_symlinks_702")?;
-            let end_83__ = 'defer_83: {
+            let end_82__ = 'defer_82: {
                 // 1. Regular file edit/fmt/del -i works across platforms and preserves 0644 bits on POSIX.
                 let reg_dir: Str = rt::text(&[&root, &"/reg"]);
                 match rt::sys::fs::make_dir_all(&reg_dir) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_83 Err(e.into()),
+                    Err(e) => break 'defer_82 Err(e.into()),
                 };
                 let reg644: Str = rt::text(&[&reg_dir, &"/regular644.toml"]);
                 match write_file_with_exact_mode(&reg644, b"# header\na=1\nb=2\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_83 Err(e.into()),
+                    Err(e) => break 'defer_82 Err(e.into()),
                 };
                 if is_posix() {
                     assert_eq!(
                         ((match rt::sys::fs::stat(&reg644) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .mode
                             & 511),
@@ -2908,14 +2901,14 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&reg644) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     }),
                     "# header\na=2\nb=2\n"
                 );
                 assert!(matches!(
                     (match rt::sys::fs::stat(&reg644) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     })
                     .kind,
                     FileKind::File
@@ -2924,7 +2917,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         ((match rt::sys::fs::stat(&reg644) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .mode
                             & 511),
@@ -2938,7 +2931,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&reg644) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     }),
                     "# header\na = 2\nb = 2\n"
                 );
@@ -2946,7 +2939,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         ((match rt::sys::fs::stat(&reg644) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .mode
                             & 511),
@@ -2965,7 +2958,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&reg644) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     }),
                     "# header\na = 2\n"
                 );
@@ -2973,7 +2966,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         ((match rt::sys::fs::stat(&reg644) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .mode
                             & 511),
@@ -2982,28 +2975,28 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                 }
                 match assert_no_hidden_temps(&reg_dir, 1) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_83 Err(e.into()),
+                    Err(e) => break 'defer_82 Err(e.into()),
                 };
                 // 2. Portable invalid-path and error-path checks (dir, parse error, empty, NUL, trailing sep).
                 let err_dir: Str = rt::text(&[&root, &"/errs"]);
                 let sub_dir: Str = rt::text(&[&err_dir, &"/subdir"]);
                 match rt::sys::fs::make_dir_all(&sub_dir) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_83 Err(e.into()),
+                    Err(e) => break 'defer_82 Err(e.into()),
                 };
                 let reg_in_err: Str = rt::text(&[&err_dir, &"/reg.toml"]);
                 match write_file_with_exact_mode(&reg_in_err, b"a = 1\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_83 Err(e.into()),
+                    Err(e) => break 'defer_82 Err(e.into()),
                 };
                 let bad_toml: Str = rt::text(&[&err_dir, &"/bad.toml"]);
                 match write_file_with_exact_mode(&bad_toml, b"a = [\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_83 Err(e.into()),
+                    Err(e) => break 'defer_82 Err(e.into()),
                 };
                 let bad_fid: Option<FileId> = (match rt::sys::fs::stat(&bad_toml) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_83 Err(e.into()),
+                    Err(e) => break 'defer_82 Err(e.into()),
                 })
                 .file_id();
                 let missing_target: Str = rt::text(&[&err_dir, &"/does_not_exist.toml"]);
@@ -3032,7 +3025,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                 assert!(
                     (match rt::sys::fs::stat(&bad_toml) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     })
                     .file_id()
                         == bad_fid
@@ -3040,7 +3033,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&bad_toml) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     }),
                     "a = [\n"
                 );
@@ -3057,7 +3050,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                 assert!(
                     (match rt::sys::stdio::Capture::stderr_text() {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     })
                     .contains("No such file or directory")
                 );
@@ -3078,7 +3071,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                 assert!(
                     (match rt::sys::stdio::Capture::stderr_text() {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     })
                     .contains("Invalid argument")
                 );
@@ -3095,7 +3088,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                 assert!(
                     (match rt::sys::stdio::Capture::stderr_text() {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     })
                     .contains("Is a directory")
                 );
@@ -3112,7 +3105,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                 if is_posix() {
                     let err_reg_slash: Str = match rt::sys::stdio::Capture::stderr_text() {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     assert!(
                         err_reg_slash.contains("Not a directory")
@@ -3132,7 +3125,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                 assert!(
                     (match rt::sys::stdio::Capture::stderr_text() {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     })
                     .contains("No such file or directory")
                 );
@@ -3142,17 +3135,17 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     let same_dir: Str = rt::text(&[&root, &"/same"]);
                     match rt::sys::fs::make_dir_all(&same_dir) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     let real_path: Str = rt::text(&[&same_dir, &"/real.toml"]);
                     let link_path: Str = rt::text(&[&same_dir, &"/link.toml"]);
                     match write_file_with_exact_mode(&real_path, b"# keep comment\na=1\n", 420) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     match rt::sys::fs::symlink("real.toml", &link_path) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     assert_eq!(
                         exec_words(&vec![
@@ -3166,7 +3159,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(matches!(
                         (match rt::sys::fs::stat(&link_path) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Symlink
@@ -3174,14 +3167,14 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         &*(match rt::sys::fs::read_link(&link_path) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         }),
                         "real.toml"
                     );
                     assert!(matches!(
                         (match rt::sys::fs::stat(&real_path) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::File
@@ -3189,7 +3182,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         ((match rt::sys::fs::stat(&real_path) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .mode
                             & 511),
@@ -3198,17 +3191,17 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         &*(match rt::sys::fs::read_text(&real_path) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         }),
                         "# keep comment\na=2\n"
                     );
                     match assert_no_hidden_temps(&same_dir, 2) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     let real_fid: Option<FileId> = (match rt::sys::fs::stat(&real_path) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     })
                     .file_id();
                     assert!(matches!(real_fid, Some(_)));
@@ -3233,7 +3226,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(matches!(
                         (match rt::sys::fs::stat(&link_path) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Symlink
@@ -3241,7 +3234,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(
                         (match rt::sys::fs::stat(&real_path) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .file_id()
                             == real_fid
@@ -3249,14 +3242,14 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         &*(match rt::sys::fs::read_text(&real_path) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         }),
                         "# keep comment\na=2\n"
                     );
                     assert_eq!(
                         ((match rt::sys::fs::stat(&real_path) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .mode
                             & 511),
@@ -3264,7 +3257,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     );
                     match assert_no_hidden_temps(&same_dir, 2) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     // Chained cross-directory relative symlinks with 0640 mode (416) and no-op fmt -i.
                     let dir_a: Str = rt::text(&[&root, &"/dir_a"]);
@@ -3272,15 +3265,15 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     let dir_c: Str = rt::text(&[&root, &"/dir_c"]);
                     match rt::sys::fs::make_dir_all(&dir_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     match rt::sys::fs::make_dir_all(&dir_b) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     match rt::sys::fs::make_dir_all(&dir_c) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     let chain_target: Str = rt::text(&[&dir_c, &"/target.toml"]);
                     let chain_mid: Str = rt::text(&[&dir_b, &"/mid.toml"]);
@@ -3291,15 +3284,15 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                         416,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     match rt::sys::fs::symlink("../dir_c/target.toml", &chain_mid) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     match rt::sys::fs::symlink("../dir_b/mid.toml", &chain_entry) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     assert_eq!(
                         exec_words(&vec![
@@ -3319,7 +3312,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     let chain_fid_before_noop: Option<FileId> =
                         (match rt::sys::fs::stat(&chain_target) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .file_id();
                     assert!(matches!(chain_fid_before_noop, Some(_)));
@@ -3330,7 +3323,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(
                         (match rt::sys::fs::stat(&chain_target) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .file_id()
                             == chain_fid_before_noop
@@ -3338,7 +3331,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(matches!(
                         (match rt::sys::fs::stat(&chain_entry) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Symlink
@@ -3346,14 +3339,14 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         &*(match rt::sys::fs::read_link(&chain_entry) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         }),
                         "../dir_b/mid.toml"
                     );
                     assert!(matches!(
                         (match rt::sys::fs::stat(&chain_mid) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Symlink
@@ -3361,14 +3354,14 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         &*(match rt::sys::fs::read_link(&chain_mid) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         }),
                         "../dir_c/target.toml"
                     );
                     assert!(matches!(
                         (match rt::sys::fs::stat(&chain_target) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::File
@@ -3376,7 +3369,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         ((match rt::sys::fs::stat(&chain_target) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .mode
                             & 511),
@@ -3385,27 +3378,27 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         &*(match rt::sys::fs::read_text(&chain_target) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         }),
                         "[pkg]\nversion = \"0.2.0\"\n"
                     );
                     match assert_no_hidden_temps(&dir_a, 1) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     match assert_no_hidden_temps(&dir_b, 1) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     match assert_no_hidden_temps(&dir_c, 1) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     // Symlink error cases and isolated writerless FIFO in err_dir.
                     let reg_link_in_err: Str = rt::text(&[&err_dir, &"/reg_link.toml"]);
                     match rt::sys::fs::symlink("reg.toml", &reg_link_in_err) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     rt::sys::stdio::Capture::clear_stderr();
                     assert_eq!(
@@ -3418,7 +3411,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     );
                     let err_link_slash: Str = match rt::sys::stdio::Capture::stderr_text() {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     assert!(
                         err_link_slash.contains("Not a directory")
@@ -3427,7 +3420,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     let dangling: Str = rt::text(&[&err_dir, &"/dangling.toml"]);
                     match rt::sys::fs::symlink("does_not_exist.toml", &dangling) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     assert_eq!(
                         exec_words(&vec![
@@ -3445,7 +3438,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(matches!(
                         (match rt::sys::fs::stat(&dangling) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Symlink
@@ -3453,18 +3446,18 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(
                         !(match rt::sys::fs::exists(&missing_target) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                     );
                     let loop_a: Str = rt::text(&[&err_dir, &"/loop_a.toml"]);
                     let loop_b: Str = rt::text(&[&err_dir, &"/loop_b.toml"]);
                     match rt::sys::fs::symlink("loop_b.toml", &loop_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     match rt::sys::fs::symlink("loop_a.toml", &loop_b) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     assert_eq!(
                         exec_words(&vec![
@@ -3478,7 +3471,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(matches!(
                         (match rt::sys::fs::stat(&loop_a) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Symlink
@@ -3486,7 +3479,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(matches!(
                         (match rt::sys::fs::stat(&loop_b) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Symlink
@@ -3494,7 +3487,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     let dir_link: Str = rt::text(&[&err_dir, &"/dir_link.toml"]);
                     match rt::sys::fs::symlink("subdir", &dir_link) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     assert_eq!(
                         exec_words(&vec![
@@ -3508,7 +3501,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(matches!(
                         (match rt::sys::fs::stat(&dir_link) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Symlink
@@ -3516,7 +3509,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     let bad_link: Str = rt::text(&[&err_dir, &"/bad_link.toml"]);
                     match rt::sys::fs::symlink("bad.toml", &bad_link) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     assert_eq!(
                         exec_words(&vec![
@@ -3534,7 +3527,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(matches!(
                         (match rt::sys::fs::stat(&bad_link) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Symlink
@@ -3542,7 +3535,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(
                         (match rt::sys::fs::stat(&bad_toml) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .file_id()
                             == bad_fid
@@ -3550,7 +3543,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         &*(match rt::sys::fs::read_text(&bad_toml) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         }),
                         "a = [\n"
                     );
@@ -3559,7 +3552,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(create_fifo_for_test(&fifo_path));
                     match rt::sys::fs::symlink("pipe.fifo", &fifo_link) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     assert_eq!(
                         exec_words(&vec![
@@ -3590,7 +3583,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(matches!(
                         (match rt::sys::fs::stat(&fifo_path) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Other
@@ -3598,19 +3591,19 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(matches!(
                         (match rt::sys::fs::stat(&fifo_link) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Symlink
                     ));
                     match assert_no_hidden_temps(&err_dir, 11) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                 } else {
                     match assert_no_hidden_temps(&err_dir, 3) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                 }
                 // 4. Non-UTF-8 symlink path and non-UTF-8 symlink target fail closed without modifying files.
@@ -3618,22 +3611,22 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     let raw_dir: Str = rt::text(&[&root, &"/nonutf8_links"]);
                     match rt::sys::fs::make_dir_all(&raw_dir) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     let utf8_real: Str = rt::text(&[&raw_dir, &"/real.toml"]);
                     match write_file_with_exact_mode(&utf8_real, b"a=1\n", 420) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     let utf8_real_fid: Option<FileId> = (match rt::sys::fs::stat(&utf8_real) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     })
                     .file_id();
                     let tmp_link: Str = rt::text(&[&raw_dir, &"/tmp_link.toml"]);
                     match rt::sys::fs::symlink("real.toml", &tmp_link) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     let raw_link_bytes: Bytes = heme_cli::raw_arg(
                         &rt::text(&[&raw_dir, &"/link-"]),
@@ -3642,7 +3635,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     let raw_link_os: OsPath = rt::OsPath::from_bytes(&raw_link_bytes);
                     match rt::sys::fs::rename_os(&rt::OsPath::from_str(&tmp_link), &raw_link_os) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     assert_eq!(
                         exec_raw(&[
@@ -3666,7 +3659,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(matches!(
                         (match rt::sys::fs::stat_os(&raw_link_os) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Symlink
@@ -3674,7 +3667,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(
                         (match rt::sys::fs::stat(&utf8_real) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .file_id()
                             == utf8_real_fid
@@ -3682,7 +3675,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert_eq!(
                         &*(match rt::sys::fs::read_text(&utf8_real) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         }),
                         "a=1\n"
                     );
@@ -3695,12 +3688,12 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     let raw_target_os: OsPath = rt::OsPath::from_bytes(&raw_target_bytes);
                     match rt::sys::fs::write_os(&raw_target_os, &"b=1\n".as_bytes().to_vec()) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     let raw_target_fid: Option<FileId> =
                         (match rt::sys::fs::stat_os(&raw_target_os) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .file_id();
                     let utf8_to_raw_link: Str = rt::text(&[&raw_dir, &"/utf8_to_raw.toml"]);
@@ -3729,7 +3722,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(matches!(
                         (match rt::sys::fs::stat(&utf8_to_raw_link) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .kind,
                         FileKind::Symlink
@@ -3737,7 +3730,7 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(
                         (match rt::sys::fs::stat_os(&raw_target_os) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         })
                         .file_id()
                             == raw_target_fid
@@ -3745,28 +3738,28 @@ fn in_place_i_preserves_0777_regular_permissions_follows_symlinks_distinguishes_
                     assert!(
                         &match rt::sys::fs::read_os(&raw_target_os) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_83 Err(e.into()),
+                            Err(e) => break 'defer_82 Err(e.into()),
                         } == b"b=1\n"
                     );
                     let listing: DirListing = match rt::sys::fs::list_lossless(&raw_dir) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_83 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     };
                     assert!(listing.entries.len() == 2 && listing.invalid.len() == 2);
                 };
                 Ok(())
             };
-            let _ = match 'try_84: {
+            let _ = match 'try_83: {
                 match rt::sys::fs::remove_tree(&root) {
                     Ok(v) => v,
-                    Err(e) => break 'try_84 Err(e),
+                    Err(e) => break 'try_83 Err(e),
                 };
                 Ok(true)
             } {
                 Ok(v) => v,
                 Err(IoError { .. }) => false,
             };
-            end_83__
+            end_82__
         }
     });
 }
@@ -3776,12 +3769,12 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
  {
     rt::testing::check(|| {
         let root: Str = {
-            let _layer_89 = rt::sys::SystemEnv::provide();
-            let _layer_90 = rt::sys::SystemFs::provide();
+            let _layer_88 = rt::sys::SystemEnv::provide();
+            let _layer_89 = rt::sys::SystemFs::provide();
 
             fresh_dir("inplace_spy_702")?
         };
-        let end_91__ = 'defer_91: {
+        let end_90__ = 'defer_90: {
             let file_a: Str = rt::text(&[&root, &"/a.toml"]);
             let direct_pre: Str = rt::text(&[&root, &"/direct_pre.toml"]);
             let direct_pre_repl: Str = rt::text(&[&root, &"/direct_pre_repl.toml"]);
@@ -3790,47 +3783,47 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
             let close_fail_file: Str = rt::text(&[&root, &"/close_fail.toml"]);
             let bad_parse: Str = rt::text(&[&root, &"/bad_parse.toml"]);
             {
-                let _layer_92 = rt::sys::SystemFs::provide();
+                let _layer_91 = rt::sys::SystemFs::provide();
 
                 match write_file_with_exact_mode(&file_a, b"a = 1\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match write_file_with_exact_mode(&direct_pre, b"p = 1\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match write_file_with_exact_mode(&direct_pre_repl, b"p = 99\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match write_file_with_exact_mode(&direct_post, b"d = 1\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match write_file_with_exact_mode(&direct_post_repl, b"d = 77\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match write_file_with_exact_mode(&close_fail_file, b"k = 1\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match write_file_with_exact_mode(&bad_parse, b"broken = [\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 }
             }
             {
-                let _layer_93 = rt::sys::SystemEnv::provide();
-                let _layer_94 = rt::sys::SystemFs::provide();
-                let _layer_95 = InPlaceSpyFs::provide();
-                let _layer_96 = rt::sys::stdio::Null::provide();
+                let _layer_92 = rt::sys::SystemEnv::provide();
+                let _layer_93 = rt::sys::SystemFs::provide();
+                let _layer_94 = InPlaceSpyFs::provide();
+                let _layer_95 = rt::sys::stdio::Null::provide();
 
                 // 1. Direct no-op fmt -i: ReadNonBlock open, zero write_os calls, unchanged FileId.
                 let fid_a0: Option<FileId> = (match rt::sys::fs::stat(&file_a) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 })
                 .file_id();
                 in_place_spy::reset(&InPlaceSpyMode::PassThrough);
@@ -3839,19 +3832,19 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                     0
                 );
                 assert!(in_place_spy::last_open_how() == Some(OpenHow::ReadNonBlock));
-                assert_eq!(in_place_spy::stat_fd_calls(), 1);
-                assert!(in_place_spy::read_some_calls() > 0);
+                assert_eq!(in_place_spy::stat_fd_calls(), 2); // anchor check + read_regular_bounded_fd
+                assert!(in_place_spy::read_calls() > 0);
                 assert_eq!(in_place_spy::write_os_calls(), 0);
                 assert_eq!(in_place_spy::open_fd_balance(), 0);
                 assert!(
                     (match rt::sys::fs::stat(&file_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == fid_a0
                 );
-                // 2. Special file (FileKind.Other on stat_fd) fails before any read_some or write_os.
+                // 2. Special file (FileKind.Other on stat_fd) fails before any read or write_os.
                 in_place_spy::reset(&InPlaceSpyMode::FakeSpecialDevice);
                 assert_eq!(
                     exec_words(&vec![
@@ -3864,13 +3857,13 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 );
                 assert!(in_place_spy::last_open_how() == Some(OpenHow::ReadNonBlock));
                 assert_eq!(in_place_spy::stat_fd_calls(), 1);
-                assert_eq!(in_place_spy::read_some_calls(), 0);
+                assert_eq!(in_place_spy::read_calls(), 0);
                 assert_eq!(in_place_spy::write_os_calls(), 0);
                 assert_eq!(in_place_spy::open_fd_balance(), 0);
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&file_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "a = 1\n"
                 );
@@ -3885,20 +3878,20 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                     ]),
                     2
                 );
-                assert_eq!(in_place_spy::read_some_calls(), 0);
+                assert_eq!(in_place_spy::read_calls(), 0);
                 assert_eq!(in_place_spy::write_os_calls(), 0);
                 assert_eq!(in_place_spy::open_fd_balance(), 0);
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&file_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "a = 1\n"
                 );
                 // 4. Direct regular file swapped between open_mode_os and lstat fails before reading.
                 let repl_fid: Option<FileId> = (match rt::sys::fs::stat(&direct_pre_repl) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 })
                 .file_id();
                 in_place_spy::reset(&InPlaceSpyMode::SwapDirectOnStatOs {
@@ -3914,20 +3907,20 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                     ]),
                     2
                 );
-                assert_eq!(in_place_spy::read_some_calls(), 0);
+                assert_eq!(in_place_spy::read_calls(), 0);
                 assert_eq!(in_place_spy::write_os_calls(), 0);
                 assert_eq!(in_place_spy::open_fd_balance(), 0);
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&direct_pre) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "p = 99\n"
                 );
                 assert!(
                     (match rt::sys::fs::stat(&direct_pre) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == repl_fid
@@ -3935,7 +3928,7 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 // 5. Direct regular file replaced after read fails revalidation with anchor open.
                 let post_repl_fid: Option<FileId> = (match rt::sys::fs::stat(&direct_post_repl) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 })
                 .file_id();
                 in_place_spy::reset(&InPlaceSpyMode::ReplaceTargetAfterRead {
@@ -3951,21 +3944,22 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                     ]),
                     2
                 );
-                assert!(in_place_spy::read_some_calls() > 0);
+                assert!(in_place_spy::triggered());
+                assert!(in_place_spy::read_calls() > 0);
                 assert!(in_place_spy::reval_fd_balance() == Some(1));
                 assert_eq!(in_place_spy::write_os_calls(), 0);
                 assert_eq!(in_place_spy::open_fd_balance(), 0);
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&direct_post) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "d = 77\n"
                 );
                 assert!(
                     (match rt::sys::fs::stat(&direct_post) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == post_repl_fid
@@ -3973,7 +3967,7 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 // 6. Successful-path Fs.close failures propagate on both no-op and changed runs.
                 let close_fail_fid: Option<FileId> = (match rt::sys::fs::stat(&close_fail_file) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 })
                 .file_id();
                 in_place_spy::reset(&InPlaceSpyMode::FailClose);
@@ -3990,7 +3984,7 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 assert!(
                     (match rt::sys::fs::stat(&close_fail_file) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == close_fail_fid
@@ -4011,14 +4005,14 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&close_fail_file) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "k = 1\n"
                 );
                 assert!(
                     (match rt::sys::fs::stat(&close_fail_file) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == close_fail_fid
@@ -4039,7 +4033,7 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&bad_parse) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "broken = [\n"
                 );
@@ -4060,14 +4054,14 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&close_fail_file) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "k = 2\n"
                 );
             }
             // 9. POSIX symlink & hardlink race checks (retargeting, target/symlink swaps, parent-dir swap).
             if !is_posix() {
-                break 'defer_91 Ok(());
+                break 'defer_90 Ok(());
             }
             let file_b: Str = rt::text(&[&root, &"/b.toml"]);
             let file_c: Str = rt::text(&[&root, &"/c.toml"]);
@@ -4085,89 +4079,89 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
             let pdir_b_cfg: Str = rt::text(&[&pdir_b, &"/config.toml"]);
             let pdir_cur: Str = rt::text(&[&root, &"/current"]);
             {
-                let _layer_97 = rt::sys::SystemFs::provide();
+                let _layer_96 = rt::sys::SystemFs::provide();
 
                 match write_file_with_exact_mode(&file_b, b"b = 2\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match write_file_with_exact_mode(&file_c, b"c = 3\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match rt::sys::fs::symlink("a.toml", &link_ab) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match write_file_with_exact_mode(&direct_path, b"x = 1\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match write_file_with_exact_mode(&victim_path, b"victim = true\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match write_file_with_exact_mode(&hlink_target, b"h = 1\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match rt::sys::fs::symlink("hlink_target.toml", &hlink_entry) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match write_file_with_exact_mode(&same_ino_a, b"s = 1\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match rt::sys::fs::link_os(
                     &rt::OsPath::from_str(&same_ino_a),
                     &rt::OsPath::from_str(&same_ino_b),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match rt::sys::fs::symlink("same_ino_a.toml", &same_ino_link) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match rt::sys::fs::make_dir_all(&pdir_a) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match rt::sys::fs::make_dir_all(&pdir_b) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match write_file_with_exact_mode(&pdir_a_cfg, b"p = 1\n", 420) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match rt::sys::fs::link_os(
                     &rt::OsPath::from_str(&pdir_a_cfg),
                     &rt::OsPath::from_str(&pdir_b_cfg),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 match rt::sys::fs::symlink("pdir_a", &pdir_cur) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 }
             }
             {
-                let _layer_98 = rt::sys::SystemEnv::provide();
-                let _layer_99 = rt::sys::SystemFs::provide();
-                let _layer_100 = InPlaceSpyFs::provide();
-                let _layer_101 = rt::sys::stdio::Null::provide();
+                let _layer_97 = rt::sys::SystemEnv::provide();
+                let _layer_98 = rt::sys::SystemFs::provide();
+                let _layer_99 = InPlaceSpyFs::provide();
+                let _layer_100 = rt::sys::stdio::Null::provide();
 
                 let fid_a0: Option<FileId> = (match rt::sys::fs::stat(&file_a) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 })
                 .file_id();
                 let fid_b0: Option<FileId> = (match rt::sys::fs::stat(&file_b) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 })
                 .file_id();
                 // No-op fmt -i through symlink skips write_os.
@@ -4181,7 +4175,7 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 assert!(
                     (match rt::sys::fs::stat(&file_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == fid_a0
@@ -4200,27 +4194,27 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                     ]),
                     2
                 );
-                assert_eq!(in_place_spy::read_some_calls(), 0);
+                assert_eq!(in_place_spy::read_calls(), 0);
                 assert_eq!(in_place_spy::write_os_calls(), 0);
                 assert_eq!(in_place_spy::open_fd_balance(), 0);
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&file_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "a = 1\n"
                 );
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&file_b) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "b = 2\n"
                 );
                 assert!(
                     (match rt::sys::fs::stat(&file_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == fid_a0
@@ -4228,14 +4222,14 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 assert!(
                     (match rt::sys::fs::stat(&file_b) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == fid_b0
                 );
                 match swap_symlink_target(&link_ab, "a.toml") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 // Symlink retargeted A -> B after read fails revalidation.
                 in_place_spy::reset(&InPlaceSpyMode::RetargetAfterRead {
@@ -4251,28 +4245,29 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                     ]),
                     2
                 );
-                assert!(in_place_spy::read_some_calls() > 0);
+                assert!(in_place_spy::triggered());
+                assert!(in_place_spy::read_calls() > 0);
                 assert!(in_place_spy::reval_fd_balance() == Some(1));
                 assert_eq!(in_place_spy::write_os_calls(), 0);
                 assert_eq!(in_place_spy::open_fd_balance(), 0);
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&file_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "a = 1\n"
                 );
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&file_b) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "b = 2\n"
                 );
                 assert!(
                     (match rt::sys::fs::stat(&file_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == fid_a0
@@ -4280,7 +4275,7 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 assert!(
                     (match rt::sys::fs::stat(&file_b) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == fid_b0
@@ -4288,11 +4283,11 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 // Resolved target A replaced by C after read fails revalidation.
                 match swap_symlink_target(&link_ab, "a.toml") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 };
                 let fid_c0: Option<FileId> = (match rt::sys::fs::stat(&file_c) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 })
                 .file_id();
                 in_place_spy::reset(&InPlaceSpyMode::ReplaceTargetAfterRead {
@@ -4308,20 +4303,21 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                     ]),
                     2
                 );
+                assert!(in_place_spy::triggered());
                 assert!(in_place_spy::reval_fd_balance() == Some(1));
                 assert_eq!(in_place_spy::write_os_calls(), 0);
                 assert_eq!(in_place_spy::open_fd_balance(), 0);
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&file_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "c = 3\n"
                 );
                 assert!(
                     (match rt::sys::fs::stat(&file_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == fid_c0
@@ -4329,7 +4325,7 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 // Direct regular file replaced by symlink after read fails revalidation.
                 let victim_fid: Option<FileId> = (match rt::sys::fs::stat(&victim_path) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 })
                 .file_id();
                 in_place_spy::reset(&InPlaceSpyMode::ReplaceDirectWithSymlinkAfterRead {
@@ -4345,13 +4341,14 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                     ]),
                     2
                 );
+                assert!(in_place_spy::triggered());
                 assert!(in_place_spy::reval_fd_balance() == Some(1));
                 assert_eq!(in_place_spy::write_os_calls(), 0);
                 assert_eq!(in_place_spy::open_fd_balance(), 0);
                 assert!(matches!(
                     (match rt::sys::fs::stat(&direct_path) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .kind,
                     FileKind::Symlink
@@ -4359,14 +4356,14 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&victim_path) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "victim = true\n"
                 );
                 assert!(
                     (match rt::sys::fs::stat(&victim_path) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == victim_fid
@@ -4374,7 +4371,7 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 // Symlink replaced by hardlink to same target inode fails on InPlaceKind / path change.
                 let hlink_fid: Option<FileId> = (match rt::sys::fs::stat(&hlink_target) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 })
                 .file_id();
                 in_place_spy::reset(&InPlaceSpyMode::ReplaceSymlinkWithHardlinkAfterRead {
@@ -4390,13 +4387,14 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                     ]),
                     2
                 );
+                assert!(in_place_spy::triggered());
                 assert!(in_place_spy::reval_fd_balance() == Some(1));
                 assert_eq!(in_place_spy::write_os_calls(), 0);
                 assert_eq!(in_place_spy::open_fd_balance(), 0);
                 assert!(matches!(
                     (match rt::sys::fs::stat(&hlink_entry) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .kind,
                     FileKind::File
@@ -4404,14 +4402,14 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&hlink_target) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "h = 1\n"
                 );
                 assert!(
                     (match rt::sys::fs::stat(&hlink_target) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == hlink_fid
@@ -4419,13 +4417,13 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 // Same-inode hardlink symlink retarget fails on resolved path change.
                 let same_ino_fid: Option<FileId> = (match rt::sys::fs::stat(&same_ino_a) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 })
                 .file_id();
                 assert!(
                     (match rt::sys::fs::stat(&same_ino_b) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == same_ino_fid
@@ -4443,28 +4441,29 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                     ]),
                     2
                 );
-                assert!(in_place_spy::read_some_calls() > 0);
+                assert!(in_place_spy::triggered());
+                assert!(in_place_spy::read_calls() > 0);
                 assert!(in_place_spy::reval_fd_balance() == Some(1));
                 assert_eq!(in_place_spy::write_os_calls(), 0);
                 assert_eq!(in_place_spy::open_fd_balance(), 0);
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&same_ino_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "s = 1\n"
                 );
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&same_ino_b) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "s = 1\n"
                 );
                 assert!(
                     (match rt::sys::fs::stat(&same_ino_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == same_ino_fid
@@ -4472,7 +4471,7 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 assert!(
                     (match rt::sys::fs::stat(&same_ino_b) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == same_ino_fid
@@ -4482,13 +4481,13 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 // match, so parent_id revalidation catches the swap and refuses to overwrite pdir_b's entry.
                 let pcfg_fid: Option<FileId> = (match rt::sys::fs::stat(&pdir_a_cfg) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_91 Err(e.into()),
+                    Err(e) => break 'defer_90 Err(e.into()),
                 })
                 .file_id();
                 assert!(
                     (match rt::sys::fs::stat(&pdir_b_cfg) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == pcfg_fid
@@ -4496,12 +4495,12 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 assert!(
                     (match rt::sys::fs::stat(&pdir_a) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         != (match rt::sys::fs::stat(&pdir_b) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_91 Err(e.into()),
+                            Err(e) => break 'defer_90 Err(e.into()),
                         })
                         .file_id()
                 );
@@ -4518,28 +4517,29 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                     ]),
                     2
                 );
-                assert!(in_place_spy::read_some_calls() > 0);
+                assert!(in_place_spy::triggered());
+                assert!(in_place_spy::read_calls() > 0);
                 assert!(in_place_spy::reval_fd_balance() == Some(1));
                 assert_eq!(in_place_spy::write_os_calls(), 0);
                 assert_eq!(in_place_spy::open_fd_balance(), 0);
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&pdir_a_cfg) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "p = 1\n"
                 );
                 assert_eq!(
                     &*(match rt::sys::fs::read_text(&pdir_b_cfg) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     }),
                     "p = 1\n"
                 );
                 assert!(
                     (match rt::sys::fs::stat(&pdir_a_cfg) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == pcfg_fid
@@ -4547,7 +4547,7 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 assert!(
                     (match rt::sys::fs::stat(&pdir_b_cfg) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_91 Err(e.into()),
+                        Err(e) => break 'defer_90 Err(e.into()),
                     })
                     .file_id()
                         == pcfg_fid
@@ -4557,12 +4557,12 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
         };
         {
             let _ = {
-                let _layer_103 = rt::sys::SystemFs::provide();
+                let _layer_102 = rt::sys::SystemFs::provide();
 
-                match 'try_102: {
+                match 'try_101: {
                     match rt::sys::fs::remove_tree(&root) {
                         Ok(v) => v,
-                        Err(e) => break 'try_102 Err(e),
+                        Err(e) => break 'try_101 Err(e),
                     };
                     Ok(true)
                 } {
@@ -4571,7 +4571,7 @@ fn in_place_i_validates_opened_fd_before_reading_skips_writes_on_no_op_and_fails
                 }
             };
         }
-        end_91__
+        end_90__
     });
 }
 
@@ -4580,249 +4580,171 @@ fn tagged_decoder_mode_exits_1_on_invalid_toml_and_utf_8_while_keeping_exit_2_fo
  {
     rt::testing::check(|| {
         {
-            let _layer_105 = rt::sys::SystemEnv::provide();
-            let _layer_106 = rt::sys::SystemFs::provide();
-            let _layer_107 = rt::sys::stdio::Capture::provide();
+            let _layer_104 = rt::sys::SystemEnv::provide();
+            let _layer_105 = rt::sys::SystemFs::provide();
+            let _layer_106 = rt::sys::stdio::Capture::provide();
 
             let root = fresh_dir("tagged_exit")?;
-            let end_104__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_104: {
+            let end_103__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_103: {
                 rt::Flow::Value({
                     let good = rt::text(&[&root, &"/good.toml"]);
                     let bad = rt::text(&[&root, &"/bad.toml"]);
                     let raw_bad = rt::text(&[&root, &"/bad_utf8.toml"]);
                     match rt::sys::write_text(&good, "a = 1\n") {
                         Ok(v) => v,
-                        Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
+                        Err(e) => break 'defer_103 rt::Flow::Return(Err(e.into())),
                     };
                     match rt::sys::write_text(&bad, "a = [1,, 2]\n") {
                         Ok(v) => v,
-                        Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
+                        Err(e) => break 'defer_103 rt::Flow::Return(Err(e.into())),
                     };
                     match rt::sys::fs::write(&raw_bad, &vec![0xff, 0xfe]) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
+                        Err(e) => break 'defer_103 rt::Flow::Return(Err(e.into())),
                     };
-                    assert_eq!(exec_words(&vec![Str::lit("--tagged"), good.clone()]), 0);
-                    assert_eq!(
-                        &*(match rt::sys::stdio::Capture::stdout_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        }),
-                        "{\"a\":{\"type\":\"integer\",\"value\":\"1\"}}\n"
-                    );
-                    assert_eq!(
-                        &*(match rt::sys::stdio::Capture::stderr_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        }),
-                        ""
-                    );
-                    rt::sys::stdio::Capture::clear_stdout();
-                    assert_eq!(exec_words(&vec![Str::lit("--tagged"), bad.clone()]), 1);
-                    assert_eq!(
-                        &*(match rt::sys::stdio::Capture::stdout_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        }),
-                        ""
-                    );
-                    assert!(
-                        (match rt::sys::stdio::Capture::stderr_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        })
-                        .contains(&*rt::text(&[&bad, &":"]))
-                    );
-                    rt::sys::stdio::Capture::clear_stderr();
-                    assert_eq!(exec_words(&vec![Str::lit("--tagged"), raw_bad.clone()]), 1);
-                    assert_eq!(
-                        &*(match rt::sys::stdio::Capture::stdout_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        }),
-                        ""
-                    );
-                    assert!(
-                        (match rt::sys::stdio::Capture::stderr_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        })
-                        .contains("input is not valid UTF-8")
-                    );
-                    rt::sys::stdio::Capture::clear_stderr();
-                    rt::sys::stdio::Capture::feed_text("a = [1,, 2]\n");
-                    assert_eq!(exec_words(&vec![Str::lit("--tagged")]), 1);
-                    assert_eq!(
-                        &*(match rt::sys::stdio::Capture::stdout_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        }),
-                        ""
-                    );
-                    assert!(
-                        (match rt::sys::stdio::Capture::stderr_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        })
-                        .contains("<stdin>:1:8:")
-                    );
-                    rt::sys::stdio::Capture::clear_stderr();
-                    rt::sys::stdio::Capture::feed_text("= broken\n");
-                    assert_eq!(exec_words(&vec![Str::lit("--tagged"), Str::lit("-")]), 1);
-                    assert_eq!(
-                        &*(match rt::sys::stdio::Capture::stdout_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        }),
-                        ""
-                    );
-                    assert!(
-                        (match rt::sys::stdio::Capture::stderr_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        })
-                        .contains("<stdin>:")
-                    );
-                    rt::sys::stdio::Capture::clear_stderr();
+                    match expect_stdio(
+                        "",
+                        &vec![Str::lit("--tagged"), good.clone()],
+                        0,
+                        "{\"a\":{\"type\":\"integer\",\"value\":\"1\"}}\n",
+                        "",
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_103 rt::Flow::Return(Err(e.into())),
+                    };
+                    match expect_stderr_contains(
+                        "",
+                        &vec![Str::lit("--tagged"), bad.clone()],
+                        1,
+                        &rt::text(&[&bad, &":"]),
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_103 rt::Flow::Return(Err(e.into())),
+                    };
+                    match expect_stderr_contains(
+                        "",
+                        &vec![Str::lit("--tagged"), raw_bad.clone()],
+                        1,
+                        "input is not valid UTF-8",
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_103 rt::Flow::Return(Err(e.into())),
+                    };
+                    match expect_stderr_contains(
+                        "a = [1,, 2]\n",
+                        &vec![Str::lit("--tagged")],
+                        1,
+                        "<stdin>:1:8:",
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_103 rt::Flow::Return(Err(e.into())),
+                    };
+                    match expect_stderr_contains(
+                        "= broken\n",
+                        &vec![Str::lit("--tagged"), Str::lit("-")],
+                        1,
+                        "<stdin>:",
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_103 rt::Flow::Return(Err(e.into())),
+                    };
                     rt::sys::stdio::Capture::feed(&[0xff, 0xfe]);
-                    assert_eq!(exec_words(&vec![Str::lit("--tagged")]), 1);
-                    assert_eq!(
-                        &*(match rt::sys::stdio::Capture::stdout_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        }),
-                        ""
-                    );
-                    assert!(
-                        (match rt::sys::stdio::Capture::stderr_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        })
-                        .contains("<stdin>:1:1: input is not valid UTF-8 (byte 0)")
-                    );
-                    rt::sys::stdio::Capture::clear_stderr();
+                    match expect_stderr_contains(
+                        "",
+                        &vec![Str::lit("--tagged")],
+                        1,
+                        "<stdin>:1:1: input is not valid UTF-8 (byte 0)",
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_103 rt::Flow::Return(Err(e.into())),
+                    };
                     // TOML 1.1 construct rejected under `--toml 1.0 --tagged` exits 1; accepted under default 1.1.
                     let v11_doc = "at = 07:32\n";
-                    rt::sys::stdio::Capture::feed_text(v11_doc);
-                    assert_eq!(
-                        exec_words(&vec![
-                            Str::lit("--toml"),
-                            Str::lit("1.0"),
-                            Str::lit("--tagged")
-                        ]),
-                        1
-                    );
-                    assert_eq!(
-                        &*(match rt::sys::stdio::Capture::stdout_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        }),
-                        ""
-                    );
-                    assert!(
-                        (match rt::sys::stdio::Capture::stderr_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        })
-                        .contains("<stdin>:")
-                    );
-                    rt::sys::stdio::Capture::clear_stderr();
+                    match expect_stderr_contains(
+                        v11_doc,
+                        &vec![Str::lit("--toml"), Str::lit("1.0"), Str::lit("--tagged")],
+                        1,
+                        "<stdin>:",
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_103 rt::Flow::Return(Err(e.into())),
+                    };
                     rt::sys::stdio::Capture::feed_text(v11_doc);
                     assert_eq!(exec_words(&vec![Str::lit("--tagged")]), 0);
                     assert!(
                         (match rt::sys::stdio::Capture::stdout_text() {
                             Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
+                            Err(e) => break 'defer_103 rt::Flow::Return(Err(e.into())),
                         })
                         .contains("\"07:32:00\"")
                     );
                     rt::sys::stdio::Capture::clear_stdout();
                     // `--tagged --get` preserves exit 1 for missing key and exit 2 for malformed TOML.
-                    assert_eq!(
-                        exec_words(&vec![
+                    expect_exit_code(
+                        "",
+                        &vec![
                             Str::lit("--tagged"),
                             Str::lit("--get"),
                             Str::lit("missing"),
-                            good.clone()
-                        ]),
-                        1
+                            good.clone(),
+                        ],
+                        1,
                     );
-                    rt::sys::stdio::Capture::clear_stderr();
-                    assert_eq!(
-                        exec_words(&vec![
+                    match expect_stdout(
+                        "",
+                        &vec![
                             Str::lit("--tagged"),
                             Str::lit("--get"),
                             Str::lit("a"),
-                            bad.clone()
-                        ]),
-                        2
-                    );
-                    assert_eq!(
-                        &*(match rt::sys::stdio::Capture::stdout_text() {
-                            Ok(v) => v,
-                            Err(e) => break 'defer_104 rt::Flow::Return(Err(e.into())),
-                        }),
-                        ""
-                    );
-                    rt::sys::stdio::Capture::clear_stderr();
+                            bad.clone(),
+                        ],
+                        2,
+                        "",
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'defer_103 rt::Flow::Return(Err(e.into())),
+                    };
                     // Untagged mode and `--check` (with or without `--tagged`) keep exit 2 on malformed input.
-                    assert_eq!(exec_words(&vec![bad.clone()]), 2);
-                    rt::sys::stdio::Capture::clear_stderr();
-                    assert_eq!(exec_words(&vec![Str::lit("--check"), bad.clone()]), 2);
-                    rt::sys::stdio::Capture::clear_stderr();
-                    assert_eq!(
-                        exec_words(&vec![
-                            Str::lit("--tagged"),
-                            Str::lit("--check"),
-                            bad.clone()
-                        ]),
-                        2
+                    expect_exit_code("", &vec![bad.clone()], 2);
+                    expect_exit_code("", &vec![Str::lit("--check"), bad.clone()], 2);
+                    expect_exit_code(
+                        "",
+                        &vec![Str::lit("--tagged"), Str::lit("--check"), bad.clone()],
+                        2,
                     );
-                    rt::sys::stdio::Capture::clear_stderr();
-                    assert_eq!(
-                        exec_words(&vec![Str::lit("--tagged"), Str::lit("--unknown")]),
-                        2
+                    expect_exit_code("", &vec![Str::lit("--tagged"), Str::lit("--unknown")], 2);
+                    expect_exit_code(
+                        "",
+                        &vec![Str::lit("--toml"), Str::lit("0.5"), Str::lit("--tagged")],
+                        2,
                     );
-                    rt::sys::stdio::Capture::clear_stderr();
-                    assert_eq!(
-                        exec_words(&vec![
-                            Str::lit("--toml"),
-                            Str::lit("0.5"),
-                            Str::lit("--tagged")
-                        ]),
-                        2
+                    expect_exit_code(
+                        "",
+                        &vec![Str::lit("--tagged"), good.clone(), bad.clone()],
+                        2,
                     );
-                    rt::sys::stdio::Capture::clear_stderr();
-                    assert_eq!(
-                        exec_words(&vec![Str::lit("--tagged"), good.clone(), bad.clone()]),
-                        2
+                    expect_exit_code(
+                        "",
+                        &vec![Str::lit("--tagged"), rt::text(&[&root, &"/missing.toml"])],
+                        2,
                     );
-                    rt::sys::stdio::Capture::clear_stderr();
-                    assert_eq!(
-                        exec_words(&vec![
-                            Str::lit("--tagged"),
-                            rt::text(&[&root, &"/missing.toml"])
-                        ]),
-                        2
-                    );
-                    rt::sys::stdio::Capture::clear_stderr();
                 })
             };
             let _ = rt::sys::fs::remove_tree(&root);
-            match end_104__ {
+            match end_103__ {
                 rt::Flow::Value(()) => {}
                 rt::Flow::Return(v) => return v,
             }
         }
         {
-            let _layer_108 = rt::sys::SystemFs::provide();
-            let _layer_109 = rt::sys::stdio::BrokenPipe::provide();
+            let _layer_107 = rt::sys::SystemFs::provide();
+            let _layer_108 = rt::sys::stdio::BrokenPipe::provide();
 
             assert_eq!(exec_words(&vec![Str::lit("--tagged"), Str::lit("-")]), 0);
         }
         {
-            let _layer_110 = rt::sys::SystemFs::provide();
-            let _layer_111 = rt::sys::stdio::Full::provide();
+            let _layer_109 = rt::sys::SystemFs::provide();
+            let _layer_110 = rt::sys::stdio::Full::provide();
 
             assert_eq!(exec_words(&vec![Str::lit("--tagged"), Str::lit("-")]), 2);
             Ok(())

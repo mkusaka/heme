@@ -765,6 +765,9 @@ return -libc::ENOSYS;
 if !rt::TermWakeHandle::is_valid(self.handle) {
 return -libc::EBADF;
 }
+if h.active && !h.size_probed {
+refresh_posix_size(h);
+}
 let fd: i32 = if h.active {
 h.in_fd
 } else {
@@ -812,6 +815,9 @@ return -rerr;
 if r0 >= 0 {
 let f0: i32 = host_filter_wait_ready(h, r0);
 if f0 != 0 {
+if (f0 & (WAIT_RESIZE | WAIT_RESUMED)) != 0 {
+refresh_posix_size(h);
+}
 return f0;
 }
 if ns == 0 {
@@ -856,6 +862,9 @@ return ready;
 if ready != 0 {
 let filtered: i32 = host_filter_wait_ready(h, ready);
 if filtered != 0 {
+if (filtered & (WAIT_RESIZE | WAIT_RESUMED)) != 0 {
+refresh_posix_size(h);
+}
 return filtered;
 }
 if !has_pending {
@@ -867,7 +876,11 @@ return 0;
 continue;
 }
 if ns == 0 {
-return host_take_pending_resize(h);
+let pending: i32 = host_take_pending_resize(h);
+if (pending & (WAIT_RESIZE | WAIT_RESUMED)) != 0 {
+refresh_posix_size(h);
+}
+return pending;
 }
 let now: u64 = now_ns();
 if host_continue_after_timeout_at(h, deadline, has_pending, now) {

@@ -105,10 +105,10 @@ if (bs & 1) == 0 {
 if (bs & 2) == 0 {
 return leaf_seg_fast(pat.as_bytes(), pi, pn, text, ti, tn, CaseMode::Sensitive);
 }
-return glob_at_plain(pat.as_bytes(), pi, text, ti, CaseMode::Sensitive);
+return glob_at_plain(pat.as_bytes(), pi, text, ti, CaseMode::Sensitive, GlobstarMode::Double);
 }
 } else if !has_byte_from(pat.as_bytes(), pi, 123) {
-return glob_at_plain(pat.as_bytes(), pi, text, ti, case_mode);
+return glob_at_plain(pat.as_bytes(), pi, text, ti, case_mode, GlobstarMode::Double);
 } else {
 match try_ext_brace_match(pat, pi, text, ti, case_mode, text_is_leaf) {
 Some(value) => return value,
@@ -123,7 +123,7 @@ glob_at_braces_slow(pat, pi, text, ti, case_mode)
 
 pub(crate) fn glob_at_brace_variants(variants: &[Str], text: &[u8], ti: u64, case_mode: CaseMode) -> bool {
 for i in 0..variants.len() as u64 {
-if glob_at_plain(variants[i as usize].as_bytes(), 0, text, ti, case_mode) {
+if glob_at_plain(variants[i as usize].as_bytes(), 0, text, ti, case_mode, GlobstarMode::Double) {
 return true;
 }
 }
@@ -175,7 +175,7 @@ let start: u64 = if anchored {
 } else {
 leaf
 };
-if glob_at_plain((&v[lo as usize..hi as usize]).as_bytes(), 0, rel, start, case_mode) {
+if glob_at_plain((&v[lo as usize..hi as usize]).as_bytes(), 0, rel, start, case_mode, GlobstarMode::Double) {
 return true;
 }
 }
@@ -251,10 +251,33 @@ off = off.wrapping_add(3);
 off
 }
 
-/// Brace-free path matcher shared by `glob_at` and pre-expanded `Ignore` rules. Matching walks
-/// path segments: one `*` never crosses a slash, and a `**` segment absorbs zero or more whole
-/// segments, so `**/x` matches `x` at the root and `a/**/b` matches `a/b`.
-pub(crate) fn glob_at_plain(pat: &[u8], pi: u64, text: &[u8], ti: u64, case_mode: CaseMode) -> bool {
+/// Whether `pat[ps..pe]` is a whole-segment globstar under `mode`.
+#[inline]
+pub(crate) fn is_globstar_seg(pat: &[u8], ps: u64, pe: u64, mode: GlobstarMode) -> bool {
+let len = pe.wrapping_sub(ps);
+if len < 2 || pat[ps as usize] != b'*' || pat[ps.wrapping_add(1) as usize] != b'*' {
+return false;
+}
+if len == 2 {
+return true;
+}
+if matches!(mode, GlobstarMode::Double) {
+return false;
+}
+for i in ps.wrapping_add(2)..pe {
+if pat[i as usize] != b'*' {
+return false;
+}
+}
+true
+}
+
+/// Brace-free path matcher shared by `glob_at`, `glob_at_plain_bytes`, and pre-expanded `Ignore`
+/// rules. Matching walks path segments: one `*` never crosses a slash, and a globstar segment
+/// (`**`, or any run of two or more `'*'` under `.MultiStar`) absorbs zero or more whole segments
+/// (or one or more when immediately followed by an escaped `\/` under `.MultiStar`), so `**/x`
+/// matches `x` at the root and `a/**/b` matches `a/b`.
+pub(crate) fn glob_at_plain(pat: &[u8], pi: u64, text: &[u8], ti: u64, case_mode: CaseMode, globstar_mode: GlobstarMode) -> bool {
 let fold: bool = matches!(case_mode, CaseMode::Insensitive);
 let mut ps: u64 = pi;
 let mut ts: u64 = ti;
@@ -301,7 +324,13 @@ pe.wrapping_sub(1)
 } else {
 pe
 };
-let globstar: bool = pe.wrapping_sub(ps) == 2 && pat[ps as usize] == 42 && pat[ps.wrapping_add(1) as usize] == 42;
+let escaped_sep = seg_pe < pe;
+let gs_end = if matches!(globstar_mode, GlobstarMode::MultiStar) {
+seg_pe
+} else {
+pe
+};
+let globstar = is_globstar_seg(pat, ps, gs_end, globstar_mode);
 if ps >= pn {
 if ts >= tn {
 return true;
@@ -310,10 +339,20 @@ return true;
 if pe >= pn {
 return true;
 }
+if escaped_sep {
+if te < tn {
+star_pat = pe.wrapping_add(1);
+star_text = te.wrapping_add(1);
+ps = star_pat;
+ts = star_text;
+continue;
+}
+} else {
 star_pat = pe.wrapping_add(1);
 star_text = ts;
 ps = star_pat;
 continue;
+}
 } else if (pe >= pn) == (te >= tn) && (if !fold {
 leaf_seg_fast(pat, ps, seg_pe, text, ts, te, CaseMode::Sensitive)
 } else {
@@ -384,7 +423,7 @@ bytes_reserve(joined, cap);
 rt::push_bytes(joined, prefix);
 rt::push_byte(joined, 47);
 rt::push_bytes(joined, rel);
-glob_at_plain(pat, 0, joined, 0, case_mode)
+glob_at_plain(pat, 0, joined, 0, case_mode, GlobstarMode::Double)
 }
 
 /// Expands balanced unescaped `{a,b,c}` brace groups (including nested groups, skipping `\`
@@ -586,9 +625,9 @@ return Some(text_is_leaf || !has_byte_from(text, ti, 47));
 pos = end;
 }
 }
-if budget_ok && !('find_21: { for k in alo..body_hi {
+if budget_ok && !('find_22: { for k in alo..body_hi {
 if pb[k as usize] != 44 {
-break 'find_21 true;
+break 'find_22 true;
 }
 }
 false

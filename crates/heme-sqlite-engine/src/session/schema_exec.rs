@@ -754,7 +754,11 @@ pub fn begin_statement(s: &mut Session) -> Result<WriteBoundary, Error> {
     // A parked shadow-table scan can resume without starting a new read.
     // Keep its interleaved writes eager, including on the C cursor paths.
     s.work.fts.batch =
-        s.active_readers == 0 && matches!(&s.catalog, Some(cat) if !cat.schema.fts.is_empty());
+        if s.active_readers == 0 && matches!(&s.catalog, Some(cat) if !cat.schema.fts.is_empty()) {
+            FtsBatchPhase::Eligible
+        } else {
+            FtsBatchPhase::Off
+        };
     Ok(boundary)
 }
 
@@ -1784,6 +1788,7 @@ pub fn execute_script_stdio(
     };
     let mut s_scope = Scoped::new(s, close_session);
     let s = &mut *s_scope;
+    crate::random::seed_pager_random(&mut s.pager)?;
     s.pager.clock_wall_ns = Some(clock_wall_now_ns());
     let mut out = Output::staged(scratch);
     let result: Result<_, Error> = (|| {

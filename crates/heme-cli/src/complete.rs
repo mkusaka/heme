@@ -322,55 +322,84 @@ pub(crate) fn cmpl_negated_names(s: &Spec, path: &Vec<u64>, ai: u64) -> Vec<Str>
     out
 }
 
-/// Every word a shell may offer at command `cmd` (including its `default_child` chain): its short
-/// and long flags, aliases, owned generated `--no-` forms, and child command names, plus
-/// `-h`/`--help` and, at the root, `-V`/`--version` when the spec has one and no spelling in
-/// `cmd`, an ancestor, or its `default_child` chain claims it.
+/// Owned explicit `opts.negate` tokens (with leading dashes) that `scan.blood` resolves to
+/// `s.args[ai]` on `path`, de-duplicated in declaration order.
+pub(crate) fn cmpl_explicit_negates(s: &Spec, path: &Vec<u64>, ai: u64) -> Vec<Str> {
+    let mut out: Vec<Str> = Vec::new();
+    for neg in s.args[ai as usize].opts.negate.iter() {
+        if !neg.is_empty() && arg_owns_negate(s, path, ai, neg) {
+            cmpl_push(&mut out, neg);
+        }
+    }
+    out
+}
+
+/// All owned negation tokens (with leading dashes) for `s.args[ai]` on `path`: generated `--no-`
+/// forms from [[cmpl_negated_names]] followed by [[cmpl_explicit_negates]], de-duplicated in order.
+pub(crate) fn cmpl_negated_tokens(s: &Spec, path: &Vec<u64>, ai: u64) -> Vec<Str> {
+    let mut out: Vec<Str> = Vec::new();
+    for neg in cmpl_negated_names(s, path, ai).iter() {
+        cmpl_push(&mut out, &rt::text(&[&"--", &neg]));
+    }
+    for neg in cmpl_explicit_negates(s, path, ai).iter() {
+        cmpl_push(&mut out, neg);
+    }
+    out
+}
+
+/// Every word a shell may offer at command `cmd` (including unshadowed inherited ancestor options
+/// and its `default_child` chain): its visible short and long flags, aliases, owned negation
+/// forms, and child command names, plus `-h`/`--help` and, at the root, `-V`/`--version` when the
+/// spec has one and no spelling in `cmd`, an ancestor, or its `default_child` chain claims it.
 pub(crate) fn complete_words(s: &Spec, cmd: CmdId) -> Vec<Str> {
     let c: u64 = cmd.id as u64;
     let mut out: Vec<Str> = Vec::new();
     let mut seen: Set<Str> = rt::Set::new();
     let path = cmd_path_ids(s, c);
-    let chain: Vec<u64> = cmd_default_chain(s, c);
-    for &scope in chain.iter() {
-        for idx in 0..s.args.len() as u64 {
-            let a = &s.args[idx as usize];
-            if a.cmd == scope {
-                match &a.form {
-                    ArgForm::Positional => {}
-                    ArgForm::Flag {
-                        short,
-                        long,
-                        aliases,
-                        ..
+    for &idx in cmpl_cmd_named(s, c).iter() {
+        let a = &s.args[idx as usize];
+        if arg_hidden(s, a) {
+            continue;
+        }
+        match &a.form {
+            ArgForm::Positional => {}
+            ArgForm::Flag {
+                short,
+                long,
+                aliases,
+                ..
+            }
+            | ArgForm::Option {
+                short,
+                long,
+                aliases,
+                ..
+            } => {
+                if let Some(value) = short
+                    && arg_owns_positive(s, &path, idx, &rt::text(&[&"-", &value]))
+                {
+                    cmpl_push_seen(&mut out, &mut seen, &rt::text(&[&"-", &value]));
+                }
+                if arg_owns_positive(s, &path, idx, &rt::text(&[&"--", &long])) {
+                    cmpl_push_seen(&mut out, &mut seen, &rt::text(&[&"--", &long]));
+                }
+                for alias in aliases.iter() {
+                    let tok = cmpl_alias_token(alias);
+                    if arg_owns_positive(s, &path, idx, &tok) {
+                        cmpl_push_seen(&mut out, &mut seen, &tok);
                     }
-                    | ArgForm::Option {
-                        short,
-                        long,
-                        aliases,
-                        ..
-                    } => {
-                        if let Some(value) = short {
-                            cmpl_push_seen(&mut out, &mut seen, &rt::text(&[&"-", &value]));
-                        }
-                        cmpl_push_seen(&mut out, &mut seen, &rt::text(&[&"--", &long]));
-                        for alias in aliases.iter() {
-                            if is_exact_alias(alias) {
-                                cmpl_push_seen(&mut out, &mut seen, alias);
-                            } else {
-                                cmpl_push_seen(&mut out, &mut seen, &rt::text(&[&"--", &alias]));
-                            }
-                        }
-                        for neg in cmpl_negated_names(s, &path, idx).iter() {
-                            cmpl_push_seen(&mut out, &mut seen, &rt::text(&[&"--", &neg]));
-                        }
-                    }
+                }
+                for neg in cmpl_negated_tokens(s, &path, idx).iter() {
+                    cmpl_push_seen(&mut out, &mut seen, neg);
                 }
             }
         }
     }
     for i in 1..s.cmds.len() as u64 {
-        if s.cmds[i as usize].parent == c && !s.cmds[i as usize].is_default {
+        if s.cmds[i as usize].parent == c
+            && !s.cmds[i as usize].is_default
+            && !s.cmds[i as usize].hidden
+        {
             cmpl_push_seen(&mut out, &mut seen, &s.cmds[i as usize].name);
             for alias in s.cmds[i as usize].aliases.iter() {
                 cmpl_push_seen(&mut out, &mut seen, alias);
@@ -499,7 +528,7 @@ pub(crate) fn cmpl_inline_spellings(s: &Spec, path: &Vec<u64>, ai: u64) -> Vec<S
 }
 
 /// The non-default commands' canonical relative paths (`add`, `serve`, `serve deploy`), in
-/// declaration order.
+/// declaration order (including hidden commands so typing one still shifts completion scope).
 pub(crate) fn cmpl_paths(s: &Spec) -> Vec<Str> {
     let mut out: Vec<Str> = Vec::new();
     for i in 1..s.cmds.len() as u64 {
@@ -539,25 +568,41 @@ pub(crate) fn cmpl_alias_paths(s: &Spec, prog: &str) -> Vec<(Str, Str)> {
     out
 }
 
+/// Indices into `s.args` of flags and options active at `cmd` (including hidden ones so Bash and
+/// Zsh still parse typed hidden items), in [[cmd_option_scopes]] order (`cmd`, strict ancestors
+/// innermost-first, then `cmd`'s `default_child` chain). Callers offering candidates skip
+/// [[arg_hidden]], and all callers filter individual spellings via [[arg_owns_positive]],
+/// [[arg_owns_inline]], and [[cmpl_negated_tokens]] (or [[cmpl_negated_names]] and
+/// [[cmpl_explicit_negates]]) so shadowed names are omitted.
+pub(crate) fn cmpl_cmd_named(s: &Spec, cmd: u64) -> Vec<u64> {
+    let mut out: Vec<u64> = Vec::new();
+    for &scope in cmd_option_scopes(s, cmd).iter() {
+        for idx in 0..s.args.len() as u64 {
+            let a = &s.args[idx as usize];
+            if a.cmd == scope && is_named(a) {
+                out.push(idx);
+            }
+        }
+    }
+    out
+}
+
 /// Value-taking options active at command `cmd`, in lookup order (ancestors innermost first, then
 /// `cmd`'s `default_child` chain), each retaining only its owned standalone spellings (via
 /// [[arg_owns_positive]]) and owned inline `--name` spellings (via [[arg_owns_inline]]).
 pub(crate) fn cmpl_cmd_options(s: &Spec, cmd: u64) -> Vec<ActiveOption> {
     let mut out: Vec<ActiveOption> = Vec::new();
     let path = cmd_path_ids(s, cmd);
-    for &scope in cmd_option_scopes(s, cmd).iter() {
-        for idx in 0..s.args.len() as u64 {
-            let a = &s.args[idx as usize];
-            if a.cmd == scope && matches!(a.form, ArgForm::Option { .. }) {
-                let spellings = cmpl_owned_spellings(s, &path, idx);
-                let inline = cmpl_inline_spellings(s, &path, idx);
-                if !spellings.is_empty() || !inline.is_empty() {
-                    out.push(ActiveOption {
-                        arg: idx,
-                        spellings,
-                        inline,
-                    });
-                }
+    for &idx in cmpl_cmd_named(s, cmd).iter() {
+        if matches!(s.args[idx as usize].form, ArgForm::Option { .. }) {
+            let spellings = cmpl_owned_spellings(s, &path, idx);
+            let inline = cmpl_inline_spellings(s, &path, idx);
+            if !spellings.is_empty() || !inline.is_empty() {
+                out.push(ActiveOption {
+                    arg: idx,
+                    spellings,
+                    inline,
+                });
             }
         }
     }

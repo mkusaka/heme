@@ -195,33 +195,6 @@ Justify::SpaceAround => (0xcbf2_9ce4_8422_2325u64 ^ 4).wrapping_mul(0x0000_0100_
 }
 }
 
-/// Horizontal text alignment inside a single-line or wrapped text leaf.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum TextAlign {
-Start,
-Center,
-End,
-}
-rt::shown_piece!(TextAlign);
-impl std::fmt::Display for TextAlign {
-fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-match self {
-TextAlign::Start => f.write_str("TextAlign.Start"),
-TextAlign::Center => f.write_str("TextAlign.Center"),
-TextAlign::End => f.write_str("TextAlign.End"),
-}
-}
-}
-impl rt::Hash for TextAlign {
-fn hash(&self) -> u64 {
-match self {
-TextAlign::Start => (0xcbf2_9ce4_8422_2325u64 ^ 0).wrapping_mul(0x0000_0100_0000_01b3),
-TextAlign::Center => (0xcbf2_9ce4_8422_2325u64 ^ 1).wrapping_mul(0x0000_0100_0000_01b3),
-TextAlign::End => (0xcbf2_9ce4_8422_2325u64 ^ 2).wrapping_mul(0x0000_0100_0000_01b3),
-}
-}
-}
-
 /// Viewport anchor mode for an `Overlay` container.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Anchor {
@@ -390,8 +363,8 @@ Insets { top: vertical, bottom: vertical, right: 0, left: 0 }
 /// `attributes` (`ui.tokens.ATTR_*` bits) when emitted; `Eq` and `Hash` compare the resolved mask.
 #[derive(Clone, Copy, Debug)]
 pub struct Style {
-pub foreground: Color,
-pub background: Color,
+pub foreground: heme_ui_tokens::PackedColor,
+pub background: heme_ui_tokens::PackedColor,
 pub attributes: u16,
 pub bold: bool,
 pub dim: bool,
@@ -403,26 +376,26 @@ pub strike: bool,
 rt::shown_piece!(Style);
 impl std::fmt::Display for Style {
 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-write!(f, "Style {{ foreground: {}, background: {}, attributes: {}, bold: {}, dim: {}, italic: {}, underline: {}, reverse: {}, strike: {} }}", self.foreground, self.background, self.attributes, self.bold, self.dim, self.italic, self.underline, self.reverse, self.strike)
+write!(f, "Style {{ foreground: {}, background: {}, attributes: {}, bold: {}, dim: {}, italic: {}, underline: {}, reverse: {}, strike: {} }}", rt::Shown(&self.foreground), rt::Shown(&self.background), self.attributes, self.bold, self.dim, self.italic, self.underline, self.reverse, self.strike)
 }
 }
 impl Default for Style {
 fn default() -> Self {
-Style { foreground: Color { raw: 0 }, background: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }
+Style { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }
 }
 }
 
 impl Style {
 #[inline]
 pub fn plain() -> Style {
-Style { foreground: Color { raw: 0 }, background: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }
+Style { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }
 }
 }
 
 impl Style {
 #[inline]
 pub fn from_pen(pen: InkPen) -> Style {
-Style { foreground: pen.foreground, attributes: pen.attributes, background: Color { raw: 0 }, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }
+Style { foreground: pen.foreground, attributes: pen.attributes, background: heme_ui_tokens::PackedColor::default(), bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }
 }
 }
 
@@ -460,7 +433,7 @@ heme_ui_tokens::ATTR_STRIKE
 impl Style {
 #[inline]
 pub fn to_text(self) -> TextOptions {
-TextOptions { foreground: self.foreground, background: self.background, attributes: self.resolved_attributes(), width: Sizing::Hug, height: Sizing::Hug, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }
+TextOptions { foreground: self.foreground, background: self.background, attributes: self.resolved_attributes(), width: Sizing::Hug, height: Sizing::Hug, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }
 }
 }
 
@@ -493,9 +466,9 @@ let h = (h ^ self.background.raw() as u64).wrapping_mul(rt::hash::FNV_PRIME);
 /// containers so focus and hover do not shift when an earlier sibling toggles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Box {
-pub background: Color,
-pub hover_background: Color,
-pub border_color: Color,
+pub background: heme_ui_tokens::PackedColor,
+pub hover_background: heme_ui_tokens::PackedColor,
+pub border_color: heme_ui_tokens::PackedColor,
 pub padding: Insets,
 pub width: Sizing,
 pub height: Sizing,
@@ -514,40 +487,40 @@ pub selected: bool,
 rt::shown_piece!(Box);
 impl std::fmt::Display for Box {
 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-write!(f, "Box {{ background: {}, hover_background: {}, border_color: {}, padding: {}, width: {}, height: {}, min_width: {}, max_width: {}, min_height: {}, max_height: {}, gap: {}, align: {}, justify: {}, border: {}, clip: {}, focusable: {}, selected: {} }}", self.background, self.hover_background, self.border_color, self.padding, self.width, self.height, self.min_width, self.max_width, self.min_height, self.max_height, self.gap, self.align, self.justify, self.border, self.clip, self.focusable, self.selected)
+write!(f, "Box {{ background: {}, hover_background: {}, border_color: {}, padding: {}, width: {}, height: {}, min_width: {}, max_width: {}, min_height: {}, max_height: {}, gap: {}, align: {}, justify: {}, border: {}, clip: {}, focusable: {}, selected: {} }}", rt::Shown(&self.background), rt::Shown(&self.hover_background), rt::Shown(&self.border_color), self.padding, self.width, self.height, self.min_width, self.max_width, self.min_height, self.max_height, self.gap, self.align, self.justify, self.border, self.clip, self.focusable, self.selected)
 }
 }
 impl Default for Box {
 fn default() -> Self {
-Box { background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }
+Box { background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }
 }
 }
 
 impl Box {
 #[inline]
 pub fn fill() -> Box {
-Box { width: Sizing::Fill, height: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }
+Box { width: Sizing::Fill, height: Sizing::Fill, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }
 }
 }
 
 impl Box {
 #[inline]
 pub fn hug() -> Box {
-Box { background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }
+Box { background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }
 }
 }
 
 impl Box {
 #[inline]
 pub fn fixed(width: u16, height: u16) -> Box {
-Box { width: Sizing::fixed(width), height: Sizing::fixed(height), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }
+Box { width: Sizing::fixed(width), height: Sizing::fixed(height), background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }
 }
 }
 
 impl Box {
 #[inline]
 pub fn row(gap: u8) -> Box {
-Box { gap, align: Align::Center, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }
+Box { gap, align: Align::Center, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }
 }
 }
 
@@ -570,8 +543,8 @@ Overlay { background: self.background, border_color: self.border_color, padding:
 /// Layout and focus defaults match `Box` (`width: .Hug, height: .Hug, focusable: false`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scroll {
-pub background: Color,
-pub border_color: Color,
+pub background: heme_ui_tokens::PackedColor,
+pub border_color: heme_ui_tokens::PackedColor,
 pub padding: Insets,
 pub offset_x: u32,
 pub offset_y: u32,
@@ -592,19 +565,19 @@ pub scrollbar: bool,
 rt::shown_piece!(Scroll);
 impl std::fmt::Display for Scroll {
 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-write!(f, "Scroll {{ background: {}, border_color: {}, padding: {}, offset_x: {}, offset_y: {}, width: {}, height: {}, min_width: {}, max_width: {}, min_height: {}, max_height: {}, gap: {}, align: {}, justify: {}, border: {}, focusable: {}, selected: {}, scrollbar: {} }}", self.background, self.border_color, self.padding, self.offset_x, self.offset_y, self.width, self.height, self.min_width, self.max_width, self.min_height, self.max_height, self.gap, self.align, self.justify, self.border, self.focusable, self.selected, self.scrollbar)
+write!(f, "Scroll {{ background: {}, border_color: {}, padding: {}, offset_x: {}, offset_y: {}, width: {}, height: {}, min_width: {}, max_width: {}, min_height: {}, max_height: {}, gap: {}, align: {}, justify: {}, border: {}, focusable: {}, selected: {}, scrollbar: {} }}", rt::Shown(&self.background), rt::Shown(&self.border_color), self.padding, self.offset_x, self.offset_y, self.width, self.height, self.min_width, self.max_width, self.min_height, self.max_height, self.gap, self.align, self.justify, self.border, self.focusable, self.selected, self.scrollbar)
 }
 }
 impl Default for Scroll {
 fn default() -> Self {
-Scroll { background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, focusable: false, selected: false, scrollbar: true }
+Scroll { background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, focusable: false, selected: false, scrollbar: true }
 }
 }
 
 impl Scroll {
 #[inline]
 pub fn to_box(self) -> Box {
-Box { background: self.background, border_color: self.border_color, padding: self.padding, width: self.width, height: self.height, min_width: self.min_width, max_width: self.max_width, min_height: self.min_height, max_height: self.max_height, gap: self.gap, align: self.align, justify: self.justify, border: self.border, clip: true, focusable: self.focusable, selected: self.selected, hover_background: Color { raw: 0 } }
+Box { background: self.background, border_color: self.border_color, padding: self.padding, width: self.width, height: self.height, min_width: self.min_width, max_width: self.max_width, min_height: self.min_height, max_height: self.max_height, gap: self.gap, align: self.align, justify: self.justify, border: self.border, clip: true, focusable: self.focusable, selected: self.selected, hover_background: heme_ui_tokens::PackedColor::default() }
 }
 }
 
@@ -613,8 +586,8 @@ Box { background: self.background, border_color: self.border_color, padding: sel
 /// Overlay containers always clip their children.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Overlay {
-pub background: Color,
-pub border_color: Color,
+pub background: heme_ui_tokens::PackedColor,
+pub border_color: heme_ui_tokens::PackedColor,
 pub padding: Insets,
 pub width: Sizing,
 pub height: Sizing,
@@ -638,19 +611,19 @@ pub trap_focus: bool,
 rt::shown_piece!(Overlay);
 impl std::fmt::Display for Overlay {
 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-write!(f, "Overlay {{ background: {}, border_color: {}, padding: {}, width: {}, height: {}, min_width: {}, max_width: {}, min_height: {}, max_height: {}, offset_x: {}, offset_y: {}, gap: {}, align: {}, justify: {}, border: {}, anchor: {}, backdrop_alpha: {}, focusable: {}, selected: {}, backdrop: {}, trap_focus: {} }}", self.background, self.border_color, self.padding, self.width, self.height, self.min_width, self.max_width, self.min_height, self.max_height, self.offset_x, self.offset_y, self.gap, self.align, self.justify, self.border, self.anchor, self.backdrop_alpha, self.focusable, self.selected, self.backdrop, self.trap_focus)
+write!(f, "Overlay {{ background: {}, border_color: {}, padding: {}, width: {}, height: {}, min_width: {}, max_width: {}, min_height: {}, max_height: {}, offset_x: {}, offset_y: {}, gap: {}, align: {}, justify: {}, border: {}, anchor: {}, backdrop_alpha: {}, focusable: {}, selected: {}, backdrop: {}, trap_focus: {} }}", rt::Shown(&self.background), rt::Shown(&self.border_color), self.padding, self.width, self.height, self.min_width, self.max_width, self.min_height, self.max_height, self.offset_x, self.offset_y, self.gap, self.align, self.justify, self.border, self.anchor, self.backdrop_alpha, self.focusable, self.selected, self.backdrop, self.trap_focus)
 }
 }
 impl Default for Overlay {
 fn default() -> Self {
-Overlay { background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, anchor: Anchor::Center, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }
+Overlay { background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, anchor: Anchor::Center, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }
 }
 }
 
 impl Overlay {
 #[inline]
 pub fn to_box(self) -> Box {
-Box { background: self.background, border_color: self.border_color, padding: self.padding, width: self.width, height: self.height, min_width: self.min_width, max_width: self.max_width, min_height: self.min_height, max_height: self.max_height, gap: self.gap, align: self.align, justify: self.justify, border: self.border, clip: true, focusable: self.focusable, selected: self.selected, hover_background: Color { raw: 0 } }
+Box { background: self.background, border_color: self.border_color, padding: self.padding, width: self.width, height: self.height, min_width: self.min_width, max_width: self.max_width, min_height: self.min_height, max_height: self.max_height, gap: self.gap, align: self.align, justify: self.justify, border: self.border, clip: true, focusable: self.focusable, selected: self.selected, hover_background: heme_ui_tokens::PackedColor::default() }
 }
 }
 
@@ -659,13 +632,13 @@ Box { background: self.background, border_color: self.border_color, padding: sel
 /// (`size_of <= 32`, `Copy`).
 #[derive(Clone, Copy, Debug)]
 pub struct TextOptions {
-pub foreground: Color,
-pub background: Color,
+pub foreground: heme_ui_tokens::PackedColor,
+pub background: heme_ui_tokens::PackedColor,
 pub width: Sizing,
 pub height: Sizing,
 pub attributes: u16,
 pub cut: heme_ui_tokens::Cut,
-pub align: TextAlign,
+pub align: heme_ui_tokens::TextAlign,
 pub bold: bool,
 pub dim: bool,
 pub italic: bool,
@@ -677,19 +650,19 @@ pub wrap: bool,
 rt::shown_piece!(TextOptions);
 impl std::fmt::Display for TextOptions {
 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-write!(f, "TextOptions {{ foreground: {}, background: {}, width: {}, height: {}, attributes: {}, cut: {}, align: {}, bold: {}, dim: {}, italic: {}, underline: {}, reverse: {}, strike: {}, wrap: {} }}", self.foreground, self.background, self.width, self.height, self.attributes, rt::Shown(&self.cut), self.align, self.bold, self.dim, self.italic, self.underline, self.reverse, self.strike, self.wrap)
+write!(f, "TextOptions {{ foreground: {}, background: {}, width: {}, height: {}, attributes: {}, cut: {}, align: {}, bold: {}, dim: {}, italic: {}, underline: {}, reverse: {}, strike: {}, wrap: {} }}", rt::Shown(&self.foreground), rt::Shown(&self.background), self.width, self.height, self.attributes, rt::Shown(&self.cut), rt::Shown(&self.align), self.bold, self.dim, self.italic, self.underline, self.reverse, self.strike, self.wrap)
 }
 }
 impl Default for TextOptions {
 fn default() -> Self {
-TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }
+TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }
 }
 }
 
 impl TextOptions {
 #[inline]
 pub fn resolved_attributes(self) -> u16 {
-(Style { attributes: self.attributes, bold: self.bold, dim: self.dim, italic: self.italic, underline: self.underline, reverse: self.reverse, strike: self.strike, foreground: Color { raw: 0 }, background: Color { raw: 0 } }).resolved_attributes()
+(Style { attributes: self.attributes, bold: self.bold, dim: self.dim, italic: self.italic, underline: self.underline, reverse: self.reverse, strike: self.strike, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default() }).resolved_attributes()
 }
 }
 
@@ -711,8 +684,8 @@ impl Eq for TextOptions {}
 /// Flat options for `View.divider` (`size_of <= 16`, `Copy`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DividerOptions {
-pub foreground: Color,
-pub background: Color,
+pub foreground: heme_ui_tokens::PackedColor,
+pub background: heme_ui_tokens::PackedColor,
 pub attributes: u16,
 pub border: Border,
 pub axis: Axis,
@@ -720,21 +693,21 @@ pub axis: Axis,
 rt::shown_piece!(DividerOptions);
 impl std::fmt::Display for DividerOptions {
 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-write!(f, "DividerOptions {{ foreground: {}, background: {}, attributes: {}, border: {}, axis: {} }}", self.foreground, self.background, self.attributes, self.border, self.axis)
+write!(f, "DividerOptions {{ foreground: {}, background: {}, attributes: {}, border: {}, axis: {} }}", rt::Shown(&self.foreground), rt::Shown(&self.background), self.attributes, self.border, self.axis)
 }
 }
 impl Default for DividerOptions {
 fn default() -> Self {
-DividerOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, attributes: 0, border: Border::Single, axis: Axis::Horizontal }
+DividerOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), attributes: 0, border: Border::Single, axis: Axis::Horizontal }
 }
 }
 
 /// Flat options for `View.button` (`size_of <= 36`, `Copy`).
 #[derive(Clone, Copy, Debug)]
 pub struct ButtonOptions {
-pub foreground: Color,
-pub background: Color,
-pub border_color: Color,
+pub foreground: heme_ui_tokens::PackedColor,
+pub background: heme_ui_tokens::PackedColor,
+pub border_color: heme_ui_tokens::PackedColor,
 pub padding: Insets,
 pub width: Sizing,
 pub attributes: u16,
@@ -751,19 +724,19 @@ pub disabled: bool,
 rt::shown_piece!(ButtonOptions);
 impl std::fmt::Display for ButtonOptions {
 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-write!(f, "ButtonOptions {{ foreground: {}, background: {}, border_color: {}, padding: {}, width: {}, attributes: {}, border: {}, bold: {}, dim: {}, italic: {}, underline: {}, reverse: {}, strike: {}, emphasis: {}, disabled: {} }}", self.foreground, self.background, self.border_color, self.padding, self.width, self.attributes, self.border, self.bold, self.dim, self.italic, self.underline, self.reverse, self.strike, self.emphasis, self.disabled)
+write!(f, "ButtonOptions {{ foreground: {}, background: {}, border_color: {}, padding: {}, width: {}, attributes: {}, border: {}, bold: {}, dim: {}, italic: {}, underline: {}, reverse: {}, strike: {}, emphasis: {}, disabled: {} }}", rt::Shown(&self.foreground), rt::Shown(&self.background), rt::Shown(&self.border_color), self.padding, self.width, self.attributes, self.border, self.bold, self.dim, self.italic, self.underline, self.reverse, self.strike, self.emphasis, self.disabled)
 }
 }
 impl Default for ButtonOptions {
 fn default() -> Self {
-ButtonOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { right: 1, left: 1, top: 0, bottom: 0 }, width: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, emphasis: Emphasis::Secondary, disabled: false }
+ButtonOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { right: 1, left: 1, top: 0, bottom: 0 }, width: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, emphasis: Emphasis::Secondary, disabled: false }
 }
 }
 
 impl ButtonOptions {
 #[inline]
 pub fn resolved_attributes(self) -> u16 {
-(Style { attributes: self.attributes, bold: self.bold, dim: self.dim, italic: self.italic, underline: self.underline, reverse: self.reverse, strike: self.strike, foreground: Color { raw: 0 }, background: Color { raw: 0 } }).resolved_attributes()
+(Style { attributes: self.attributes, bold: self.bold, dim: self.dim, italic: self.italic, underline: self.underline, reverse: self.reverse, strike: self.strike, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default() }).resolved_attributes()
 }
 }
 
@@ -779,9 +752,9 @@ impl Eq for ButtonOptions {}
 /// `size_of <= 24`, `Copy`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProgressOptions {
-pub foreground: Color,
-pub background: Color,
-pub track_color: Color,
+pub foreground: heme_ui_tokens::PackedColor,
+pub background: heme_ui_tokens::PackedColor,
+pub track_color: heme_ui_tokens::PackedColor,
 pub width: Sizing,
 pub attributes: u16,
 pub permille: u16,
@@ -789,12 +762,12 @@ pub permille: u16,
 rt::shown_piece!(ProgressOptions);
 impl std::fmt::Display for ProgressOptions {
 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-write!(f, "ProgressOptions {{ foreground: {}, background: {}, track_color: {}, width: {}, attributes: {}, permille: {} }}", self.foreground, self.background, self.track_color, self.width, self.attributes, self.permille)
+write!(f, "ProgressOptions {{ foreground: {}, background: {}, track_color: {}, width: {}, attributes: {}, permille: {} }}", rt::Shown(&self.foreground), rt::Shown(&self.background), rt::Shown(&self.track_color), self.width, self.attributes, self.permille)
 }
 }
 impl Default for ProgressOptions {
 fn default() -> Self {
-ProgressOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, track_color: Color { raw: 0 }, width: Sizing::Fill, attributes: 0, permille: 0 }
+ProgressOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), track_color: heme_ui_tokens::PackedColor::default(), width: Sizing::Fill, attributes: 0, permille: 0 }
 }
 }
 
@@ -802,7 +775,7 @@ ProgressOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, tr
 /// `size_of <= 24`, `Copy`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CanvasOptions {
-pub background: Color,
+pub background: heme_ui_tokens::PackedColor,
 pub tag: u32,
 pub width: Sizing,
 pub height: Sizing,
@@ -811,12 +784,12 @@ pub focusable: bool,
 rt::shown_piece!(CanvasOptions);
 impl std::fmt::Display for CanvasOptions {
 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-write!(f, "CanvasOptions {{ background: {}, tag: {}, width: {}, height: {}, focusable: {} }}", self.background, self.tag, self.width, self.height, self.focusable)
+write!(f, "CanvasOptions {{ background: {}, tag: {}, width: {}, height: {}, focusable: {} }}", rt::Shown(&self.background), self.tag, self.width, self.height, self.focusable)
 }
 }
 impl Default for CanvasOptions {
 fn default() -> Self {
-CanvasOptions { background: Color { raw: 0 }, tag: 0, width: Sizing::Fill, height: Sizing::Fill, focusable: false }
+CanvasOptions { background: heme_ui_tokens::PackedColor::default(), tag: 0, width: Sizing::Fill, height: Sizing::Fill, focusable: false }
 }
 }
 
@@ -824,10 +797,10 @@ CanvasOptions { background: Color { raw: 0 }, tag: 0, width: Sizing::Fill, heigh
 /// `size_of <= 64`, `Copy`).
 #[derive(Clone, Copy, Debug)]
 pub struct InputOptions {
-pub foreground: Color,
-pub background: Color,
-pub border_color: Color,
-pub placeholder_color: Color,
+pub foreground: heme_ui_tokens::PackedColor,
+pub background: heme_ui_tokens::PackedColor,
+pub border_color: heme_ui_tokens::PackedColor,
+pub placeholder_color: heme_ui_tokens::PackedColor,
 pub padding: Insets,
 pub cursor_col: u32,
 pub cursor_row: u32,
@@ -850,19 +823,19 @@ pub disabled: bool,
 rt::shown_piece!(InputOptions);
 impl std::fmt::Display for InputOptions {
 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-write!(f, "InputOptions {{ foreground: {}, background: {}, border_color: {}, placeholder_color: {}, padding: {}, cursor_col: {}, cursor_row: {}, scroll_x: {}, scroll_y: {}, width: {}, height: {}, attributes: {}, border: {}, bold: {}, dim: {}, italic: {}, underline: {}, reverse: {}, strike: {}, multiline: {}, is_placeholder: {}, disabled: {} }}", self.foreground, self.background, self.border_color, self.placeholder_color, self.padding, self.cursor_col, self.cursor_row, self.scroll_x, self.scroll_y, self.width, self.height, self.attributes, self.border, self.bold, self.dim, self.italic, self.underline, self.reverse, self.strike, self.multiline, self.is_placeholder, self.disabled)
+write!(f, "InputOptions {{ foreground: {}, background: {}, border_color: {}, placeholder_color: {}, padding: {}, cursor_col: {}, cursor_row: {}, scroll_x: {}, scroll_y: {}, width: {}, height: {}, attributes: {}, border: {}, bold: {}, dim: {}, italic: {}, underline: {}, reverse: {}, strike: {}, multiline: {}, is_placeholder: {}, disabled: {} }}", rt::Shown(&self.foreground), rt::Shown(&self.background), rt::Shown(&self.border_color), rt::Shown(&self.placeholder_color), self.padding, self.cursor_col, self.cursor_row, self.scroll_x, self.scroll_y, self.width, self.height, self.attributes, self.border, self.bold, self.dim, self.italic, self.underline, self.reverse, self.strike, self.multiline, self.is_placeholder, self.disabled)
 }
 }
 impl Default for InputOptions {
 fn default() -> Self {
-InputOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, width: Sizing::Fill, height: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false }
+InputOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, width: Sizing::Fill, height: Sizing::Hug, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false }
 }
 }
 
 impl InputOptions {
 #[inline]
 pub fn resolved_attributes(self) -> u16 {
-(Style { attributes: self.attributes, bold: self.bold, dim: self.dim, italic: self.italic, underline: self.underline, reverse: self.reverse, strike: self.strike, foreground: Color { raw: 0 }, background: Color { raw: 0 } }).resolved_attributes()
+(Style { attributes: self.attributes, bold: self.bold, dim: self.dim, italic: self.italic, underline: self.underline, reverse: self.reverse, strike: self.strike, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default() }).resolved_attributes()
 }
 }
 

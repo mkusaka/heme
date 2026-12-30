@@ -34,6 +34,8 @@ pub(crate) blocks: Vec<u32>,
 pub(crate) posix: bool,
 pub(crate) null_data: bool,
 pub(crate) breaks: Vec<SourceBreak>,
+pub(crate) write_file_ids: Map<OsPath, ()>,
+pub(crate) read_line_file_ids: Map<OsPath, ()>,
 }
 
 // ---------------------------------------------------------------------------
@@ -126,7 +128,8 @@ n
 
 impl ParState {
 /// A filename runs to the next newline (or end of script); `;` and `}` belong to it.
-pub(crate) fn scan_filename(&mut self, src: &[u8]) -> Result<Str, SedError> {
+/// Keeps raw bytes verbatim so non-UTF-8 POSIX names are never rewritten with `U+FFFD`.
+pub(crate) fn scan_filename(&mut self, src: &[u8]) -> Result<OsPath, SedError> {
 par_skip_blanks(src, self);
 let start = self.pos;
 while self.pos < src.len() as u64 && src[self.pos as usize] != b'\n' {
@@ -135,7 +138,7 @@ self.pos += 1;
 if start == self.pos {
 return Err(make_error("missing filename in r/R/w/W commands"));
 }
-Ok(rt::text::from_utf8_lossy(&src[start as usize..self.pos as usize]))
+Ok(rt::OsPath::from_bytes(&src[start as usize..self.pos as usize]))
 }
 }
 
@@ -169,12 +172,19 @@ st.prog.instrs.push(Instr { addr, op });
 idx
 }
 
-pub(crate) fn intern_filename(files: &mut Vec<Str>, name: Str) -> u32 {
-let i = rt::vec_::index_of(files, &name).unwrap_or_else(|_| files.len() as u64);
-if i == files.len() as u64 {
-files.push(name);
+/// Interns `name` by exact raw bytes in insertion order, returning its stable table index.
+pub(crate) fn intern_filename(ids: &mut Map<OsPath, ()>, name: OsPath) -> u32 {
+ids.ensure(name, ()) as u32
 }
-i as u32
+
+/// Moves interned filenames out of `ids` in their original insertion order without cloning.
+pub(crate) fn into_interned_paths(ids: Map<OsPath, ()>) -> Vec<OsPath> {
+let entries = ids.into_entries();
+let mut out: Vec<OsPath> = Vec::with_capacity(entries.len());
+for (path, _) in entries {
+out.push(path);
+}
+out
 }
 
 pub(crate) fn par_branch_op(kind: ParJumpKind) -> Op {
@@ -196,8 +206,9 @@ return Ok(SedEscape { found: false, val: 0, next: 0 });
 gnu_escape(src, pos, EscapedLf::Reject)
 }
 
-/// Bytes consumed by a backslash inside `[...]`, matching `read_class_atom`, or `0` at EOF or a
-/// raw newline. A control escape may not consume the raw newline that ends the command.
+/// Bytes consumed by a backslash inside `[...]` via `gnu_escape_in_line`, or `0` at EOF or a raw
+/// newline. Returns `1` on zero-digit `\x`/`\d`/`\o` (whereas `normalize_regex_escapes` later drops
+/// their backslash). A control escape may not consume the raw newline that ends the command.
 pub(crate) fn par_bracket_escape_len(src: &[u8], pos: u64) -> u64 {
 if pos + 1 >= src.len() as u64 {
 return 0;
@@ -205,7 +216,7 @@ return 0;
 if src[(pos + 1) as usize] == b'\n' {
 return 0;
 }
-let esc = match gnu_escape_in_line(src, pos + 1) { Ok(v) => v, // `read_class_atom` rejects the recursive escape once the bracket closes. Skip all of
+let esc = match gnu_escape_in_line(src, pos + 1) { Ok(v) => v, // `normalize_regex_escapes` rejects the recursive escape before compilation. Skip all of
 // `\c\` so the second `\c` in `[\c\c]` cannot consume `]`; a following `\n` still stops
 // the caller on the next iteration as unterminated.
 Err(SedError { .. }) => return 3, };
@@ -231,8 +242,8 @@ pub(crate) kind: BreakKind,
 
 /// Returns the boundary kind if byte offset `pos` terminates a non-final `-e`/`-f` source.
 pub(crate) fn par_break_at(breaks: &[SourceBreak], pos: u64) -> Option<BreakKind> {
-match 'try_9: {
-let idx = match rt::slice::binary_search_by(breaks, |&b| -> Result<_, std::convert::Infallible> { Ok(b.pos.cmp(&pos)) }) { Ok(v) => v, Err(e) => break 'try_9 Err(match e { rt::OneOf2::A(e) => match e {}, rt::OneOf2::B(e) => e }) };
+match 'try_10: {
+let idx = match rt::slice::binary_search_by(breaks, |&b| -> Result<_, std::convert::Infallible> { Ok(b.pos.cmp(&pos)) }) { Ok(v) => v, Err(e) => break 'try_10 Err(match e { rt::OneOf2::A(e) => match e {}, rt::OneOf2::B(e) => e }) };
 Ok(Some(breaks[idx as usize].kind))
 } { Ok(v) => v, Err(NotFound {  }) => None, }
 }
@@ -241,7 +252,8 @@ Ok(Some(breaks[idx as usize].kind))
 /// close it), POSIX `[:class:]` forms, and backslash escapes. Outside `[...]`, `\<delim>` becomes
 /// the delimiter itself and every other escape (including backslash-newline within one source,
 /// stopping as unterminated on a newline ending a non-final `-e`/`-f` source) keeps its
-/// backslash; inside `[...]`, backslashes follow `read_class_atom` so literal `[\]` and `[\/]`
+/// backslash; inside `[...]`, backslashes follow `par_bracket_escape_len` (decoded later by
+/// `normalize_regex_escapes`) so literal `[\]` and `[\/]`
 /// stay raw.
 pub(crate) fn par_scan_regex_bytes(src: &[u8], st: &mut ParState, delim: u8, subst: bool) -> Result<Vec<u8>, SedError> {
 let mut out: Vec<u8> = Vec::new();
@@ -400,8 +412,10 @@ pub(crate) fn par_one_addr(src: &[u8], st: &mut ParState, dialect: RegexDialect)
 let c: u8 = src[st.pos as usize];
 if c.is_ascii_digit() {
 let first = par_number(src, st);
+par_skip_blanks(src, st);
 if st.pos < src.len() as u64 && src[st.pos as usize] == b'~' {
 st.pos += 1;
+par_skip_blanks(src, st);
 if st.pos >= src.len() as u64 || !src[st.pos as usize].is_ascii_digit() {
 return Err(make_error("unexpected `,'"));
 }
@@ -455,6 +469,7 @@ if st.posix {
 return Err(make_error("invalid usage of +N in --posix mode"));
 }
 st.pos += 1;
+par_skip_blanks(src, st);
 if st.pos >= src.len() as u64 || !src[st.pos as usize].is_ascii_digit() {
 return Err(make_error("unexpected `,'"));
 }
@@ -464,6 +479,7 @@ if st.posix {
 return Err(make_error("invalid usage of ~N in --posix mode"));
 }
 st.pos += 1;
+par_skip_blanks(src, st);
 if st.pos >= src.len() as u64 || !src[st.pos as usize].is_ascii_digit() {
 return Err(make_error("unexpected `,'"));
 }
@@ -743,6 +759,9 @@ return Err(make_error("multiple `g' options to `s' command"));
 global = true;
 st.pos += 1;
 } else if f == b'p' {
+if print {
+return Err(make_error("multiple `p' options to `s' command"));
+}
 print = true;
 st.pos += 1;
 } else if f == b'i' || f == b'I' {
@@ -769,7 +788,11 @@ nth = n;
 } else if f == b'w' {
 st.pos += 1;
 let name = st.scan_filename(src)?;
-write_file = Some(WriteFileId { raw: intern_filename(&mut st.prog.write_files, name) });
+write_file = Some(WriteFileId { raw: intern_filename(&mut st.write_file_ids, name) });
+break;
+} else if f == b'\r' && st.pos + 1 < src.len() as u64 && src[(st.pos + 1) as usize] == b'\n' && !matches!(par_break_at(&st.breaks, st.pos + 1), Some(BreakKind::Synthetic)) {
+// Leave the real '\n' for par_expect_end and par_skip_seps.
+st.pos += 1;
 break;
 } else if f == b'\n' || f == b';' || f == b'}' || f == b'#' {
 break;
@@ -835,6 +858,9 @@ if st.posix && par_is_gnu_only_cmd(cmd) {
 let cs: Str = par_byte_str(cmd);
 return Err(make_error(&rt::text(&[&"unknown command: `", &cs, &"'"])));
 }
+if st.posix && matches!(addr.spec, AddrSpec::Range { .. }) && (cmd == b'a' || cmd == b'i' || cmd == b'r' || cmd == b'=') {
+return Err(make_error("command only uses one address"));
+}
 st.pos += 1;
 if cmd == b's' {
 return Ok(Some(par_subst(src, st, dialect)?));
@@ -888,10 +914,10 @@ st.prog.read_files.push(name);
 return Ok(Some(Op::ReadFile(path_id)));
 }
 if cmd == b'R' {
-let id = ReadLineFileId { raw: intern_filename(&mut st.prog.read_line_files, name) };
+let id = ReadLineFileId { raw: intern_filename(&mut st.read_line_file_ids, name) };
 return Ok(Some(Op::ReadLine(id)));
 }
-let id = WriteFileId { raw: intern_filename(&mut st.prog.write_files, name) };
+let id = WriteFileId { raw: intern_filename(&mut st.write_file_ids, name) };
 if cmd == b'w' {
 return Ok(Some(Op::WriteFile(id)));
 }
@@ -1126,10 +1152,12 @@ let mut initial: Program = empty_program(cfg.quiet);
 if script_bytes.len() >= 2 && script_bytes[0] == b'#' && script_bytes[1] == b'n' {
 initial.quiet = true;
 }
-let mut st0: ParState = ParState { pos: 0, prog: initial, labels: Vec::new(), pending: Vec::new(), blocks: Vec::new(), posix: cfg.posix, null_data: matches!(cfg.sep, LineSep::Nul), breaks };
+let mut st0: ParState = ParState { pos: 0, prog: initial, labels: Vec::new(), pending: Vec::new(), blocks: Vec::new(), posix: cfg.posix, null_data: matches!(cfg.sep, LineSep::Nul), breaks, write_file_ids: rt::Map::new(), read_line_file_ids: rt::Map::new() };
 par_parse_script(script_bytes, &mut st0, cfg.dialect, cfg.line_wrap)?;
 par_resolve_jumps(&mut st0)?;
-let ParState { mut prog, .. } = st0;
+let ParState { mut prog, write_file_ids, read_line_file_ids, .. } = st0;
+prog.write_files = into_interned_paths(write_file_ids);
+prog.read_line_files = into_interned_paths(read_line_file_ids);
 let plan: FastPlan = analyze_fast_plan(&prog, cfg);
 prog.fast_plan = plan;
 Ok(prog)

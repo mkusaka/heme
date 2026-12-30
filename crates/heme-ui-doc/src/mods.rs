@@ -14,3 +14,11 @@ pub use doc::*;
 #[allow(non_snake_case)]
 #[path = "tests/doc.rs"]
 mod tests_doc;
+#[path = "limit.rs"]
+mod limit;
+#[allow(unused_imports)]
+pub use limit::*;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/limit.rs"]
+mod tests_limit;

@@ -245,28 +245,21 @@ let b: u8 = pat_peek(p);
 let from: u64 = p.at;
 let mut min: u64 = 1;
 let mut max: u64 = 1;
-let mut matched: bool = false;
 if b == b'*' {
 min = 0;
 max = u64::MAX;
 p.at = from + 1;
-matched = true;
 } else if !bre && b == b'+' {
 max = u64::MAX;
 p.at = from + 1;
-matched = true;
 } else if !bre && b == b'?' {
 min = 0;
 p.at = from + 1;
-matched = true;
 } else if bre && b == b'\\' && from + 1 < p.text.len() as u64 && p.text.as_bytes()[(from + 1) as usize] == b'{' {
 pat_posix_bounds(p, true, &mut min, &mut max)?;
-matched = true;
 } else if !bre && b == b'{' {
 pat_posix_bounds(p, false, &mut min, &mut max)?;
-matched = true;
-}
-if !matched {
+} else {
 if nested > *deepest {
 *deepest = nested;
 }

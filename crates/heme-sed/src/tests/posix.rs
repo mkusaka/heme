@@ -1,7 +1,15 @@
 //! `apps/bsed/posix_tests.blood`.
 use crate::*;
 #[allow(unused_imports)]
+use crate::tests_bracket_class::*;
+#[allow(unused_imports)]
 use crate::tests_bsed::*;
+#[allow(unused_imports)]
+use crate::tests_gnu_compat::*;
+#[allow(unused_imports)]
+use crate::tests_parser::*;
+#[allow(unused_imports)]
+use crate::tests_raw_filename::*;
 
 pub(crate) fn pt_raw_args(words: &[Str]) -> Vec<Bytes> {
 let mut out: Vec<Bytes> = Vec::with_capacity(words.len());
@@ -205,6 +213,36 @@ let (cx, ox, _) = pt_exec(&[Str::lit("sxax\\x41x")], "a\n")?;
 assert!(cx == 0 && ox == "x41\n");
 let (cu, ou, _) = pt_exec(&[Str::lit("sUaU\\UbU")], "a\n")?;
 assert!(cu == 0 && ou == "Ub\n");
+Ok(())
+}
+});
+}
+
+#[test]
+fn posix_rejects_ranges_on_a_i_r_and_s_rejects_duplicate_p() {
+rt::testing::check(|| {
+{
+let _layer_22 = rt::sys::MemFs::provide();
+let _layer_23 = rt::sys::env::Test::provide();
+
+for &s in ["1,2a\\\nx", "1,2i\\\nx", "1,2r /r.txt", "1,2=", "1,2!="].iter() {
+pt_assert_rejected(&[Str::lit("--posix"), rt::owned(&s)], "a\nb\n", "command only uses one address")?;
+}
+let ok: &[(Str, Str)] = &[(Str::lit("1,2c\\\nx"), Str::lit("x\n")), (Str::lit("1,2l"), Str::lit("a$\nb$\n")), (Str::lit("1="), Str::lit("1\n")), (Str::lit("="), Str::lit("1\n2\n"))];
+for (s, want) in ok.iter() {
+let (c, o, e) = pt_exec(&[Str::lit("--posix"), Str::lit("-n"), rt::owned(&s)], "a\nb\n")?;
+assert!(c == 0 && o == *want && e == "");
+}
+for &s in ["s/a/b/pp", "s/a/b/pgp"].iter() {
+let msg = "multiple `p' options to `s' command";
+pt_assert_rejected(&[Str::lit("-n"), rt::owned(&s)], "aa\n", msg)?;
+pt_assert_rejected(&[Str::lit("--posix"), Str::lit("-n"), rt::owned(&s)], "aa\n", msg)?;
+}
+let def: &[(Str, Str, Str)] = &[(Str::lit("1,2="), Str::lit("a\nb\n"), Str::lit("1\na\n2\nb\n")), (Str::lit("s/a/b/p"), Str::lit("aa\n"), Str::lit("ba\nba\n")), (Str::lit("s/a/b/gp"), Str::lit("aa\n"), Str::lit("bb\nbb\n")), (Str::lit("s/a/b/ii"), Str::lit("A\n"), Str::lit("b\n")), (Str::lit("s/a/b/mm"), Str::lit("a\n"), Str::lit("b\n"))];
+for (s, inp, want) in def.iter() {
+let (c, o, e) = pt_exec(&[rt::owned(&s)], inp)?;
+assert!(c == 0 && o == *want && e == "");
+}
 Ok(())
 }
 });

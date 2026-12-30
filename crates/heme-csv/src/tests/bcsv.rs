@@ -547,27 +547,41 @@ Ok(())
 fn carry_free_swar_handles_comma_minus_in_to_tsv_and_newline_vtab_in_to_json() {
 rt::testing::check(|| {
 {
-let _layer_34 = rt::sys::SystemEnv::provide();
-let _layer_35 = rt::sys::SystemFs::provide();
-let _layer_36 = rt::sys::stdio::Null::provide();
-let _layer_37 = StreamOnly::provide();
+let _layer_35 = rt::sys::SystemEnv::provide();
+let _layer_36 = rt::sys::SystemFs::provide();
+let _layer_37 = rt::sys::stdio::Null::provide();
+let _layer_38 = StreamOnly::provide();
 
 let root: Str = fresh_dir("swar_edges")?;
 let end_31__ = 'defer_31: {
 let p_tsv: Str = rt::text(&[&root, &"/neg.csv"]);
 let p_vt: Str = rt::text(&[&root, &"/vtab.csv"]);
-// Repeat enough rows to exceed the 64-byte fast-path threshold, with ",-" across every alignment.
+// Repeat enough rows to exceed the 128-byte `try_fast` gate, with ",-" across every alignment.
 let mut b: Bytes = Bytes::with_capacity(512);
+let mut want: Bytes = Bytes::with_capacity(512);
 rt::push_bytes(&mut b, "a,b,c,d\n".as_bytes());
-for i in 0u64..8 {
+rt::push_bytes(&mut want, "a\tb\tc\td\n".as_bytes());
+for i in 0u64..16 {
 rt::bytes::bytes_::push_u64(&mut b, i);
 rt::push_bytes(&mut b, ",-1,-23,-456\n".as_bytes());
+rt::bytes::bytes_::push_u64(&mut want, i);
+rt::push_bytes(&mut want, "\t-1\t-23\t-456\n".as_bytes());
 }
+let fast_len: u64 = b.len() as u64;
+assert!(fast_len >= 128);
 {
 let v = &b[..];
 let got: Str = match run_stream_text(&vec![Str::lit("to-tsv"), Str::lit("-")], v) { Ok(v) => v, Err(e) => break 'defer_31 Err(e.into()) };
-assert!(got.starts_with("a\tb\tc\td\n0\t-1\t-23\t-456\n"));
-assert!(!got.contains(","));
+assert_eq!(&*got, &*rt::bytes::bytes_::into_str_lossy(want));
+// A trailing error after the >= 128 B plain LF chunk reports the fast_rows-adjusted line.
+let mut bad: Bytes = Bytes::with_capacity((fast_len + 16) as usize);
+rt::push_bytes(&mut bad, v);
+rt::push_bytes(&mut bad, "x,\"unclosed\n".as_bytes());
+let (err_line, err_off) = match 'try_33: {
+let _ = match run_stream_chunked(&vec![Str::lit("to-tsv"), Str::lit("-")], &bad, fast_len) { Ok(v) => v, Err(e) => break 'try_33 Err(e) };
+Ok((0u64, 0u64))
+} { Ok(v) => v, Err(rt::OneOf5::B(heme_csv_lib::Error::UnclosedQuote { line, offset })) => (line, offset), Err(e) => break 'defer_31 Err(e.into()), };
+assert!(err_line == 18 && err_off == fast_len + 3);
 }
 let mut vt: Bytes = Bytes::with_capacity(256);
 rt::push_bytes(&mut vt, "k,v\n".as_bytes());
@@ -600,13 +614,13 @@ end_31__
 fn streaming_handles_chunk_boundaries_past_256_kib_including_split_quotes_crlf_and_trailing_errors() {
 rt::testing::check(|| {
 {
-let _layer_42 = rt::sys::SystemEnv::provide();
-let _layer_43 = rt::sys::SystemFs::provide();
-let _layer_44 = rt::sys::stdio::Null::provide();
-let _layer_45 = StreamOnly::provide();
+let _layer_43 = rt::sys::SystemEnv::provide();
+let _layer_44 = rt::sys::SystemFs::provide();
+let _layer_45 = rt::sys::stdio::Null::provide();
+let _layer_46 = StreamOnly::provide();
 
 let root: Str = fresh_dir("stream_256k")?;
-let end_38__ = 'defer_38: {
+let end_39__ = 'defer_39: {
 let path: Str = rt::text(&[&root, &"/big.csv"]);
 let mut b: Bytes = Bytes::with_capacity(300000);
 rt::push_bytes(&mut b, "id,val\n".as_bytes());
@@ -623,7 +637,7 @@ for j in 0u64..16 {
 rt::bytes::bytes_::push_u64(&mut b, 1000000 + j);
 rt::push_bytes(&mut b, ",tail\r\n".as_bytes());
 }
-match rt::sys::fs::write(&path, &b) { Ok(v) => v, Err(e) => break 'defer_38 Err(e.into()) };
+match rt::sys::fs::write(&path, &b) { Ok(v) => v, Err(e) => break 'defer_39 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("count"), path.clone()]), 0);
 assert_eq!(exec_words(&vec![Str::lit("headers"), path.clone()]), 0);
 assert_eq!(exec_words(&vec![Str::lit("select"), Str::lit("2,1"), path.clone()]), 0);
@@ -641,17 +655,17 @@ while bb.len() < 262200 {
 rt::push_bytes(&mut bb, "1,2\n".as_bytes());
 }
 rt::push_bytes(&mut bb, "3,\"unclosed\n".as_bytes());
-match rt::sys::fs::write(&bad, &bb) { Ok(v) => v, Err(e) => break 'defer_38 Err(e.into()) };
+match rt::sys::fs::write(&bad, &bb) { Ok(v) => v, Err(e) => break 'defer_39 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("count"), bad.clone()]), 2);
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("0"), Str::lit("--len"), Str::lit("1"), bad.clone()]), 2);
 // Header-only file with invalid UTF-8 header exits 0 in to-json (0 data rows).
 let hdr_only: Str = rt::text(&[&root, &"/hdr_only.csv"]);
-match rt::sys::fs::write(&hdr_only, &vec![0xff, 44, 97, 10]) { Ok(v) => v, Err(e) => break 'defer_38 Err(e.into()) };
+match rt::sys::fs::write(&hdr_only, &vec![0xff, 44, 97, 10]) { Ok(v) => v, Err(e) => break 'defer_39 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("to-json"), hdr_only.clone()]), 0);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_38__
+end_39__
 }
 });
 }
@@ -686,11 +700,11 @@ assert!(test_row_matches(data, &spans, 0, opts, "contains", "", None, &mut scrat
 // Out-of-range missing column is treated as empty and also contains "".
 assert!(test_row_matches(data, &spans, 5, opts, "contains", "", None, &mut scratch));
 {
-let _layer_48 = rt::sys::SystemEnv::provide();
-let _layer_49 = rt::sys::SystemFs::provide();
+let _layer_49 = rt::sys::SystemEnv::provide();
+let _layer_50 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh_dir("parity2")?;
-let end_46__ = 'defer_46: {
+let end_47__ = 'defer_47: {
 // Exercise emit_filter_fast (> 64 bytes) with empty fields and contains "".
 let fast_f: Str = rt::text(&[&root, &"/fast_empty.csv"]);
 let mut fb: Bytes = Bytes::new();
@@ -699,19 +713,19 @@ for _i in 0..8u64 {
 rt::push_bytes(&mut fb, ",0123456789abcdef\n".as_bytes());
 }
 rt::push_bytes(&mut fb, "foo,0123456789abcdef\n".as_bytes());
-let fast_want: Str = match bytes_to_str(&fb) { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
-match rt::sys::fs::write(&fast_f, &fb) { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
-let cap_out: Str = match run_stream_text(&vec![Str::lit("filter"), Str::lit("a"), Str::lit("contains"), Str::new(), fast_f.clone()], fast_want.as_bytes()) { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
+let fast_want: Str = match bytes_to_str(&fb) { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
+match rt::sys::fs::write(&fast_f, &fb) { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
+let cap_out: Str = match run_stream_text(&vec![Str::lit("filter"), Str::lit("a"), Str::lit("contains"), Str::new(), fast_f.clone()], fast_want.as_bytes()) { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
 assert_eq!(&*cap_out, &*fast_want);
 // Blank first row `\n` is preserved (not conflated with empty input `""`).
-let tsv_blank: Str = match run_stream_text(&vec![Str::lit("to-tsv"), Str::lit("-")], b"\na,b\n") { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
-let tsv_empty: Str = match run_stream_text(&vec![Str::lit("to-tsv"), Str::lit("-")], b"") { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
+let tsv_blank: Str = match run_stream_text(&vec![Str::lit("to-tsv"), Str::lit("-")], b"\na,b\n") { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
+let tsv_empty: Str = match run_stream_text(&vec![Str::lit("to-tsv"), Str::lit("-")], b"") { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
 assert_eq!(&*tsv_blank, "\na\tb\n");
 assert_eq!(tsv_empty.len() as u64, 0);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_46__
+end_47__
 }
 });
 }
@@ -786,8 +800,8 @@ Ok(())
 }
 
 pub(crate) fn usage_err(words: &Vec<Str>) -> Option<Str> {
-match 'try_52: {
-let _ = match parse_words(words) { Ok(v) => v, Err(e) => break 'try_52 Err(e) };
+match 'try_53: {
+let _ = match parse_words(words) { Ok(v) => v, Err(e) => break 'try_53 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(Fault::Usage(msg)) => Some(msg), }
 }
@@ -842,12 +856,12 @@ Some(value) => { assert!(value.contains("unknown command")); },
 None => { assert!(false); },
 }
 {
-let _layer_56 = rt::sim::SimDisk::provide();
+let _layer_57 = rt::sim::SimDisk::provide();
 
 {
-let _layer_53 = rt::sys::SimFs::provide();
-let _layer_54 = rt::sys::stdio::Capture::provide();
-let _layer_55 = StreamOnly::provide();
+let _layer_54 = rt::sys::SimFs::provide();
+let _layer_55 = rt::sys::stdio::Capture::provide();
+let _layer_56 = StreamOnly::provide();
 
 rt::sys::stdio::Capture::feed_text("a,b\n1,2\n");
 assert_eq!(exec_words(&vec![Str::lit("count")]), 0);
@@ -912,12 +926,12 @@ assert!(c_exact.len() == 3 && c_exact[0] == 0 && c_exact[1] == 1 && c_exact[2] =
 assert_eq!(cols_or("4", spaced, &hdr, opts)[0], 999);
 assert_eq!(cols_or("99", spaced, &hdr, opts)[0], 999);
 {
-let _layer_61 = rt::sim::SimDisk::provide();
+let _layer_62 = rt::sim::SimDisk::provide();
 
 {
-let _layer_58 = rt::sys::SimFs::provide();
-let _layer_59 = rt::sys::stdio::Null::provide();
-let _layer_60 = StreamOnly::provide();
+let _layer_59 = rt::sys::SimFs::provide();
+let _layer_60 = rt::sys::stdio::Null::provide();
+let _layer_61 = StreamOnly::provide();
 
 rt::sys::write_text("two.csv", "a,b\n1,2\n")?;
 assert_eq!(exec_words(&vec![Str::lit("select"), Str::lit("99"), Str::lit("two.csv")]), 2);
@@ -938,7 +952,7 @@ pub(crate) fn run_stream_chunked(words: &Vec<Str>, input: &[u8], chunk_sz: u64) 
 let o = parse_words(words).map_err(rt::OneOf5::C)?;
 let mut st = stream_new(o).map_err(rt::OneOf5::C)?;
 {
-let _layer_63 = rt::sys::stdio::Capture::provide();
+let _layer_64 = rt::sys::stdio::Capture::provide();
 
 let mut pos: u64 = 0;
 let mut done: bool = false;
@@ -1022,23 +1036,23 @@ rt::testing::check(|| {
 let opts = heme_csv_lib::Options::rfc4180();
 let data: &[u8] = b"a,b,c\n1,2,3\n";
 let hdr = spans_of(data);
-let e_name: Str = match 'try_66: {
-let _ = match resolve_cols("foo", data, &hdr, Some(3), true, opts) { Ok(v) => v, Err(e) => break 'try_66 Err(e) };
+let e_name: Str = match 'try_67: {
+let _ = match resolve_cols("foo", data, &hdr, Some(3), true, opts) { Ok(v) => v, Err(e) => break 'try_67 Err(e) };
 Ok(Str::new())
 } { Ok(v) => v, Err(Fault::Usage(msg)) => msg.clone(), };
 assert!(e_name == "no column named 'foo'" && !e_name.contains("\n"));
-let e_zero: Str = match 'try_67: {
-let _ = match resolve_cols("0", data, &hdr, Some(3), true, opts) { Ok(v) => v, Err(e) => break 'try_67 Err(e) };
+let e_zero: Str = match 'try_68: {
+let _ = match resolve_cols("0", data, &hdr, Some(3), true, opts) { Ok(v) => v, Err(e) => break 'try_68 Err(e) };
 Ok(Str::new())
 } { Ok(v) => v, Err(Fault::Usage(msg)) => msg.clone(), };
 assert!(e_zero.contains("1-based") && !e_zero.contains("\n"));
-let e_oob: Str = match 'try_68: {
-let _ = match resolve_cols("99", data, &hdr, Some(3), true, opts) { Ok(v) => v, Err(e) => break 'try_68 Err(e) };
+let e_oob: Str = match 'try_69: {
+let _ = match resolve_cols("99", data, &hdr, Some(3), true, opts) { Ok(v) => v, Err(e) => break 'try_69 Err(e) };
 Ok(Str::new())
 } { Ok(v) => v, Err(Fault::Usage(msg)) => msg.clone(), };
 assert!(e_oob == "column index 99 out of range (1..=3)" && !e_oob.contains("\n"));
-let e_op: Str = match 'try_69: {
-let _ = match parse_filter_op("~=") { Ok(v) => v, Err(e) => break 'try_69 Err(e) };
+let e_op: Str = match 'try_70: {
+let _ = match parse_filter_op("~=") { Ok(v) => v, Err(e) => break 'try_70 Err(e) };
 Ok(Str::new())
 } { Ok(v) => v, Err(Fault::Usage(msg)) => msg, };
 assert!(e_op.contains("unknown operator '~='") && e_op.contains(">=") && e_op.contains("<=") && !e_op.contains("\n"));
@@ -1056,12 +1070,12 @@ None => { assert!(false); },
 }
 // Empty file rejects out-of-range select index with exit 2.
 {
-let _layer_73 = rt::sim::SimDisk::provide();
+let _layer_74 = rt::sim::SimDisk::provide();
 
 {
-let _layer_70 = rt::sys::SimFs::provide();
-let _layer_71 = rt::sys::stdio::Null::provide();
-let _layer_72 = StreamOnly::provide();
+let _layer_71 = rt::sys::SimFs::provide();
+let _layer_72 = rt::sys::stdio::Null::provide();
+let _layer_73 = StreamOnly::provide();
 
 rt::sys::write_text("empty.csv", "")?;
 assert_eq!(exec_words(&vec![Str::lit("select"), Str::lit("1"), Str::lit("empty.csv")]), 2);
@@ -1118,8 +1132,8 @@ assert_eq!(&*run_stream_text(&vec![Str::lit("select"), Str::lit("a"), Str::lit("
 assert_eq!(&*run_stream_text(&vec![Str::lit("--bom"), Str::lit("select"), Str::lit("a"), Str::lit("-")], v)?, "a\n1\n");
 assert_eq!(&*run_stream_text(&vec![Str::lit("to-json"), Str::lit("-")], v)?, "{\"a\":\"1\",\"b\":\"2\"}\n");
 // `--keep-bom` keeps raw `\xef\xbb\xbfa`, so `select a` reports missing column.
-let keep_failed: bool = match 'try_74: {
-let _ = match run_stream_text(&vec![Str::lit("--keep-bom"), Str::lit("select"), Str::lit("a"), Str::lit("-")], v) { Ok(v) => v, Err(e) => break 'try_74 Err(e) };
+let keep_failed: bool = match 'try_75: {
+let _ = match run_stream_text(&vec![Str::lit("--keep-bom"), Str::lit("select"), Str::lit("a"), Str::lit("-")], v) { Ok(v) => v, Err(e) => break 'try_75 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(rt::OneOf5::C(Fault::Usage(msg))) => msg == "no column named 'a'", Err(e) => {
 let e = match e { rt::OneOf5::A(e) => rt::OneOf4::A(e), rt::OneOf5::B(e) => rt::OneOf4::B(e), rt::OneOf5::C(_) => unreachable!(), rt::OneOf5::D(e) => rt::OneOf4::C(e), rt::OneOf5::E(e) => rt::OneOf4::D(e) };
@@ -1148,12 +1162,12 @@ let words: Vec<Str> = rt::clone_vec(&cmds[ci as usize]);
 let o = parse_words(&words)?;
 assert!(matches!(o.input, Input::ImplicitStdin));
 {
-let _layer_79 = rt::sim::SimDisk::provide();
+let _layer_80 = rt::sim::SimDisk::provide();
 
 {
-let _layer_76 = rt::sys::SimFs::provide();
-let _layer_77 = rt::sys::stdio::Capture::provide();
-let _layer_78 = StreamOnly::provide();
+let _layer_77 = rt::sys::SimFs::provide();
+let _layer_78 = rt::sys::stdio::Capture::provide();
+let _layer_79 = StreamOnly::provide();
 
 rt::sys::stdio::Capture::feed_text("a,b\n1,2\n");
 assert_eq!(exec_words(&words), 0);
@@ -1165,12 +1179,12 @@ assert_eq!(exec_words(&words), 2);
 }
 // Explicit `-` is allowed even when stdin reports TTY.
 {
-let _layer_83 = rt::sim::SimDisk::provide();
+let _layer_84 = rt::sim::SimDisk::provide();
 
 {
-let _layer_80 = rt::sys::SimFs::provide();
-let _layer_81 = rt::sys::stdio::Capture::provide();
-let _layer_82 = StreamOnly::provide();
+let _layer_81 = rt::sys::SimFs::provide();
+let _layer_82 = rt::sys::stdio::Capture::provide();
+let _layer_83 = StreamOnly::provide();
 
 rt::sys::stdio::Capture::set_tty(true);
 assert_eq!(exec_words(&vec![Str::lit("count"), Str::lit("-")]), 0);
@@ -1188,12 +1202,12 @@ let got_dump = run_stream_text(&vec![Str::lit("dump"), Str::lit("-")], data)?;
 assert_eq!(&*got_dump, "[\"a\",\"b\"]\n[\"\\\"ab\\\"cd\",\"x\\\"y\"]\n");
 assert_eq!(&*run_stream_text(&vec![Str::lit("count"), Str::lit("-")], data)?, "1\t2\n");
 {
-let _layer_87 = rt::sim::SimDisk::provide();
+let _layer_88 = rt::sim::SimDisk::provide();
 
 {
-let _layer_84 = rt::sys::SimFs::provide();
-let _layer_85 = rt::sys::stdio::Null::provide();
-let _layer_86 = StreamOnly::provide();
+let _layer_85 = rt::sys::SimFs::provide();
+let _layer_86 = rt::sys::stdio::Null::provide();
+let _layer_87 = StreamOnly::provide();
 
 rt::sys::write_text("trail.csv", "a,b\n1,2\n\"ab\"cd,3\n")?;
 rt::sys::write_text("bare.csv", "a,b\n1,2\nx\"y,3\n")?;
@@ -1217,8 +1231,8 @@ rt::push_byte(&mut b1, 0xff);
 rt::push_byte(&mut b1, 10);
 {
 let v = &b1[..];
-let ln_json: u64 = match 'try_88: {
-let _ = match run_stream_text(&vec![Str::lit("to-json"), Str::lit("-")], v) { Ok(v) => v, Err(e) => break 'try_88 Err(e) };
+let ln_json: u64 = match 'try_89: {
+let _ = match run_stream_text(&vec![Str::lit("to-json"), Str::lit("-")], v) { Ok(v) => v, Err(e) => break 'try_89 Err(e) };
 Ok(0)
 } { Ok(v) => v, Err(rt::OneOf5::A(BadUtf8::Invalid { line, at })) => {
 assert_eq!(at, 0);
@@ -1228,8 +1242,8 @@ let e = match e { rt::OneOf5::A(_) => unreachable!(), rt::OneOf5::B(e) => rt::On
 return Err(e.clone().into())
 }, };
 assert_eq!(ln_json, 4);
-let ln_dump: u64 = match 'try_89: {
-let _ = match run_stream_text(&vec![Str::lit("dump"), Str::lit("-")], v) { Ok(v) => v, Err(e) => break 'try_89 Err(e) };
+let ln_dump: u64 = match 'try_90: {
+let _ = match run_stream_text(&vec![Str::lit("dump"), Str::lit("-")], v) { Ok(v) => v, Err(e) => break 'try_90 Err(e) };
 Ok(0)
 } { Ok(v) => v, Err(rt::OneOf5::A(BadUtf8::Invalid { line, at })) => {
 assert_eq!(at, 0);
@@ -1246,8 +1260,8 @@ rt::push_bytes(&mut b2, "k\n\"line2\n\"\"line3\"\"\nxy".as_bytes());
 rt::push_byte(&mut b2, 0x80);
 rt::push_bytes(&mut b2, "\"\n".as_bytes());
 {
-let ln_ml: u64 = match 'try_90: {
-let _ = match run_stream_text(&vec![Str::lit("to-json"), Str::lit("-")], &b2) { Ok(v) => v, Err(e) => break 'try_90 Err(e) };
+let ln_ml: u64 = match 'try_91: {
+let _ = match run_stream_text(&vec![Str::lit("to-json"), Str::lit("-")], &b2) { Ok(v) => v, Err(e) => break 'try_91 Err(e) };
 Ok(0)
 } { Ok(v) => v, Err(rt::OneOf5::A(BadUtf8::Invalid { line, .. })) => line, Err(e) => {
 let e = match e { rt::OneOf5::A(_) => unreachable!(), rt::OneOf5::B(e) => rt::OneOf4::A(e), rt::OneOf5::C(e) => rt::OneOf4::B(e), rt::OneOf5::D(e) => rt::OneOf4::C(e), rt::OneOf5::E(e) => rt::OneOf4::D(e) };
@@ -1261,8 +1275,8 @@ rt::push_bytes(&mut b3, "\"h1\n".as_bytes());
 rt::push_byte(&mut b3, 0xff);
 rt::push_bytes(&mut b3, "\",b\n1,2\n".as_bytes());
 {
-let ln_h: u64 = match 'try_91: {
-let _ = match run_stream_text(&vec![Str::lit("to-json"), Str::lit("-")], &b3) { Ok(v) => v, Err(e) => break 'try_91 Err(e) };
+let ln_h: u64 = match 'try_92: {
+let _ = match run_stream_text(&vec![Str::lit("to-json"), Str::lit("-")], &b3) { Ok(v) => v, Err(e) => break 'try_92 Err(e) };
 Ok(0)
 } { Ok(v) => v, Err(rt::OneOf5::A(BadUtf8::Invalid { line, .. })) => line, Err(e) => {
 let e = match e { rt::OneOf5::A(_) => unreachable!(), rt::OneOf5::B(e) => rt::OneOf4::A(e), rt::OneOf5::C(e) => rt::OneOf4::B(e), rt::OneOf5::D(e) => rt::OneOf4::C(e), rt::OneOf5::E(e) => rt::OneOf4::D(e) };
@@ -1336,8 +1350,8 @@ for _i in 0u64..16 {
 rt::push_bytes(&mut input, "3,x,y\n".as_bytes());
 }
 for &size in [1u64, 65536].iter() {
-let line = match 'try_98: {
-let _ = match run_stream_chunked(&vec![Str::lit("--strict"), Str::lit("select"), Str::lit("tail,id")], &input, size) { Ok(v) => v, Err(e) => break 'try_98 Err(e) };
+let line = match 'try_99: {
+let _ = match run_stream_chunked(&vec![Str::lit("--strict"), Str::lit("select"), Str::lit("tail,id")], &input, size) { Ok(v) => v, Err(e) => break 'try_99 Err(e) };
 Ok(0u64)
 } { Ok(v) => v, Err(rt::OneOf5::B(heme_csv_lib::Error::BareQuote { line, .. })) => line, Err(e) => return Err(e.into()), };
 assert_eq!(line, 10);
@@ -1380,11 +1394,11 @@ let mut o = parse_words(&vec![Str::lit("dump"), Str::lit("-")])?;
 o.delim = 0xc3;
 let mut st = stream_new(o)?;
 let rejected: bool = {
-let _layer_102 = rt::sys::stdio::Null::provide();
+let _layer_103 = rt::sys::stdio::Null::provide();
 
-match 'try_101: {
-let _ = match stream_feed(&mut st, v) { Ok(v) => v, Err(e) => break 'try_101 Err(e) };
-match stream_eof(&mut st) { Ok(v) => v, Err(e) => break 'try_101 Err(e) };
+match 'try_102: {
+let _ = match stream_feed(&mut st, v) { Ok(v) => v, Err(e) => break 'try_102 Err(e) };
+match stream_eof(&mut st) { Ok(v) => v, Err(e) => break 'try_102 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(rt::OneOf5::A(BadUtf8::Invalid { .. })) => true, Err(e) => {
 let e = match e { rt::OneOf5::A(_) => unreachable!(), rt::OneOf5::B(e) => rt::OneOf4::A(e), rt::OneOf5::C(e) => rt::OneOf4::B(e), rt::OneOf5::D(e) => rt::OneOf4::C(e), rt::OneOf5::E(e) => rt::OneOf4::D(e) };
@@ -1497,16 +1511,16 @@ rt::push_bytes(&mut bad, "1,2\n".as_bytes());
 }
 rt::push_bytes(&mut bad, "3,\"unclosed_past_64k\n".as_bytes());
 let bv = &bad[..];
-let e_whole: (u64, u64) = match 'try_108: {
-let _ = match run_stream_text(&vec![Str::lit("count"), Str::lit("-")], bv) { Ok(v) => v, Err(e) => break 'try_108 Err(e) };
+let e_whole: (u64, u64) = match 'try_109: {
+let _ = match run_stream_text(&vec![Str::lit("count"), Str::lit("-")], bv) { Ok(v) => v, Err(e) => break 'try_109 Err(e) };
 Ok((0, 0))
 } { Ok(v) => v, Err(rt::OneOf5::B(heme_csv_lib::Error::UnclosedQuote { line, offset })) => (line, offset), Err(e) => return Err(e.clone().into()), };
-let e_64k: (u64, u64) = match 'try_109: {
-let _ = match run_stream_chunked(&vec![Str::lit("count"), Str::lit("-")], bv, 65536) { Ok(v) => v, Err(e) => break 'try_109 Err(e) };
+let e_64k: (u64, u64) = match 'try_110: {
+let _ = match run_stream_chunked(&vec![Str::lit("count"), Str::lit("-")], bv, 65536) { Ok(v) => v, Err(e) => break 'try_110 Err(e) };
 Ok((0, 0))
 } { Ok(v) => v, Err(rt::OneOf5::B(heme_csv_lib::Error::UnclosedQuote { line, offset })) => (line, offset), Err(e) => return Err(e.clone().into()), };
-let e_4k: (u64, u64) = match 'try_110: {
-let _ = match run_stream_chunked(&vec![Str::lit("count"), Str::lit("-")], bv, 4096) { Ok(v) => v, Err(e) => break 'try_110 Err(e) };
+let e_4k: (u64, u64) = match 'try_111: {
+let _ = match run_stream_chunked(&vec![Str::lit("count"), Str::lit("-")], bv, 4096) { Ok(v) => v, Err(e) => break 'try_111 Err(e) };
 Ok((0, 0))
 } { Ok(v) => v, Err(rt::OneOf5::B(heme_csv_lib::Error::UnclosedQuote { line, offset })) => (line, offset), Err(e) => return Err(e.into()), };
 assert!(e_whole.0 > 10000 && e_64k == e_whole && e_4k == e_whole);
@@ -1521,8 +1535,8 @@ Ok(())
 /// the verb word too, so this proves every refusal (options and command alike) comes out before
 /// any dispatch, and therefore before `Fs.open` or `Stdio.is_tty`.
 pub fn words_message(words: &Vec<Str>) -> Str {
-match 'try_111: {
-let _ = match parse_words(words) { Ok(v) => v, Err(e) => break 'try_111 Err(e) };
+match 'try_112: {
+let _ = match parse_words(words) { Ok(v) => v, Err(e) => break 'try_112 Err(e) };
 Ok(Str::new())
 } { Ok(v) => v, Err(Fault::Usage(msg)) => msg.clone(), }
 }
@@ -1592,9 +1606,9 @@ assert_eq!(&*words_message(&vec![Str::lit("slice"), Str::lit("--start"), Str::li
 // A TTY stdin with a window but the wrong verb refuses before `Stdio.is_tty(0)` would say
 // "no input file": the slice line wins and nothing is read.
 {
-let _layer_112 = rt::sys::SystemFs::provide();
-let _layer_113 = rt::sys::stdio::Capture::provide();
-let _layer_114 = StreamOnly::provide();
+let _layer_113 = rt::sys::SystemFs::provide();
+let _layer_114 = rt::sys::stdio::Capture::provide();
+let _layer_115 = StreamOnly::provide();
 
 rt::sys::stdio::Capture::set_tty(true);
 assert_eq!(exec_words(&vec![Str::lit("count"), Str::lit("--start"), Str::lit("0")]), 2);
@@ -1604,9 +1618,9 @@ assert_eq!(rt::sys::stdio::Capture::stdin_left(), 0);
 // A missing file refuses with the slice line, never the file system's `not_found`: the exit
 // happens before `Fs.open` is ever reached.
 {
-let _layer_115 = rt::sys::SystemFs::provide();
-let _layer_116 = rt::sys::stdio::Capture::provide();
-let _layer_117 = StreamOnly::provide();
+let _layer_116 = rt::sys::SystemFs::provide();
+let _layer_117 = rt::sys::stdio::Capture::provide();
+let _layer_118 = StreamOnly::provide();
 
 assert_eq!(exec_words(&vec![Str::lit("count"), Str::lit("--start"), Str::lit("0"), Str::lit("/nonexistent/bcsv/missing.csv")]), 2);
 let err: Str = rt::sys::stdio::Capture::stderr_text()?;
@@ -1670,12 +1684,12 @@ Ok(())
 fn write_failures_propagate_on_final_and_midstream_flushes() {
 rt::testing::check(|| {
 {
-let _layer_125 = rt::sim::SimDisk::provide();
+let _layer_126 = rt::sim::SimDisk::provide();
 
 {
-let _layer_122 = rt::sys::SimFs::provide();
-let _layer_123 = rt::sys::stdio::Full::provide();
-let _layer_124 = StreamOnly::provide();
+let _layer_123 = rt::sys::SimFs::provide();
+let _layer_124 = rt::sys::stdio::Full::provide();
+let _layer_125 = StreamOnly::provide();
 
 rt::sys::write_text("small", "h\nv\n")?;
 let mut data = Bytes::new();
@@ -1781,31 +1795,31 @@ fn eight_scoped_reads_count_each_complete_stripe_once() {
 rt::testing::check(|| {
 let mut st = stream_new(parse_words(&vec![Str::lit("--jobs"), Str::lit("8"), Str::lit("count"), Str::lit("in")])?)?;
 {
-let _layer_135 = rt::sys::SystemEnv::provide();
-let _layer_136 = rt::sys::SystemFs::provide();
-let _layer_137 = rt::sys::stdio::Null::provide();
+let _layer_136 = rt::sys::SystemEnv::provide();
+let _layer_137 = rt::sys::SystemFs::provide();
+let _layer_138 = rt::sys::stdio::Null::provide();
 
 let root = fresh_dir("eight_csv")?;
-let end_132__ = 'defer_132: {
+let end_133__ = 'defer_133: {
 let path = rt::text(&[&root, &"/parallel.csv"]);
 let mut batch = Bytes::new();
 rt::push_bytes(&mut batch, "key,amount\n".as_bytes());
 for _i in 0u64..32768 {
 rt::push_bytes(&mut batch, "\"two\nlines\",2\nx,4\n".as_bytes());
 }
-match rt::sys::fs::write(&path, &batch) { Ok(v) => v, Err(e) => break 'defer_132 Err(e.into()) };
-let fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_132 Err(e.into()) };
-let end_134__ = 'defer_134: {
-let _ = match stream_feed(&mut st, b"key,amount\n") { Ok(v) => v, Err(e) => break 'defer_134 Err(e.into()) };
+match rt::sys::fs::write(&path, &batch) { Ok(v) => v, Err(e) => break 'defer_133 Err(e.into()) };
+let fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_133 Err(e.into()) };
+let end_135__ = 'defer_135: {
+let _ = match stream_feed(&mut st, b"key,amount\n") { Ok(v) => v, Err(e) => break 'defer_135 Err(e.into()) };
 assert!(reduce_file(fd, &mut st));
 assert!(matches!(st.sink, ActiveSink::Count { rows: 65536, .. }));
 Ok(())
 };
 let _ = rt::sys::fs::close(fd);
-end_134__
+end_135__
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_132__
+end_133__
 }
 });
 }
@@ -1819,13 +1833,13 @@ assert!(cmd_refused(&vec![Str::lit("--jobs"), Str::lit("2"), Str::lit("count"), 
 let o = parse_words(&vec![Str::lit("--jobs"), Str::lit("2"), Str::lit("stats"), Str::lit("amount"), Str::lit("in")])?;
 let mut st = stream_new(o)?;
 {
-let _layer_141 = rt::tasks::deterministic();
-let _layer_142 = rt::sys::SystemEnv::provide();
-let _layer_143 = rt::sys::SystemFs::provide();
-let _layer_144 = rt::sys::stdio::Null::provide();
+let _layer_142 = rt::tasks::deterministic();
+let _layer_143 = rt::sys::SystemEnv::provide();
+let _layer_144 = rt::sys::SystemFs::provide();
+let _layer_145 = rt::sys::stdio::Null::provide();
 
 let root = fresh_dir("parallel_csv")?;
-let end_138__ = 'defer_138: {
+let end_139__ = 'defer_139: {
 let path = rt::text(&[&root, &"/parallel.csv"]);
 let mut batch = Bytes::new();
 rt::push_bytes(&mut batch, "key,amount\n".as_bytes());
@@ -1833,16 +1847,16 @@ for _i in 0u64..8192 {
 rt::push_bytes(&mut batch, "\"two\nlines\",2\nx,4\n".as_bytes());
 }
 let len = batch.len() as u64;
-match rt::sys::fs::write(&path, &batch) { Ok(v) => v, Err(e) => break 'defer_138 Err(e.into()) };
-let fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_138 Err(e.into()) };
-let end_140__ = 'defer_140: {
-let _ = match stream_feed(&mut st, b"key,amount\n") { Ok(v) => v, Err(e) => break 'defer_140 Err(e.into()) };
+match rt::sys::fs::write(&path, &batch) { Ok(v) => v, Err(e) => break 'defer_139 Err(e.into()) };
+let fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_139 Err(e.into()) };
+let end_141__ = 'defer_141: {
+let _ = match stream_feed(&mut st, b"key,amount\n") { Ok(v) => v, Err(e) => break 'defer_141 Err(e.into()) };
 let split = Stripe { start: 11, end: 16 };
-assert!(matches!(reduce_stripe(fd.raw, split, len, st.opts, Cmd::Count, 0), None));
+assert!(matches!(reduce_stripe(fd, split, len, st.opts, Cmd::Count, 0), None));
 assert!(reduce_file(fd, &mut st));
 let ActiveSink::Stats { stats, .. } = &st.sink else {
 assert!(false);
-break 'defer_140 Ok(());
+break 'defer_141 Ok(());
 };
 assert_eq!(stats.values.n, 16384);
 assert!(stats.values.total_sum() == 49152.0);
@@ -1851,17 +1865,17 @@ assert!(stats.values.m2 == 16384.0);
 Ok(())
 };
 let _ = rt::sys::fs::close(fd);
-end_140__
+end_141__
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_138__
+end_139__
 }
 });
 }
 
 pub(crate) fn stream_err_msg(words: &Vec<Str>, input: &[u8]) -> Result<Str, rt::OneOf4<BadUtf8, heme_csv_lib::Error, IoError, Malformed>> {
-Ok(match 'try_145: {
-let _ = match run_stream_text(words, input) { Ok(v) => v, Err(e) => break 'try_145 Err(e) };
+Ok(match 'try_146: {
+let _ = match run_stream_text(words, input) { Ok(v) => v, Err(e) => break 'try_146 Err(e) };
 Ok(Str::new())
 } { Ok(v) => v, Err(rt::OneOf5::C(Fault::Usage(msg))) => msg, Err(e) => {
 let e = match e { rt::OneOf5::A(e) => rt::OneOf4::A(e), rt::OneOf5::B(e) => rt::OneOf4::B(e), rt::OneOf5::C(_) => unreachable!(), rt::OneOf5::D(e) => rt::OneOf4::C(e), rt::OneOf5::E(e) => rt::OneOf4::D(e) };
@@ -1927,12 +1941,12 @@ assert_eq!(&*run_stream_text(&vec![Str::lit("-d"), Str::lit(";"), Str::lit("-q")
 assert_eq!(&*run_stream_text(&vec![Str::lit("-d"), Str::lit(";"), Str::lit("-q"), Str::lit("'"), Str::lit("select"), Str::lit("\"Cost, USD;EUR\",it's,\"Multi\nLine\"")], custom)?, "'Cost, USD;EUR';'it''s';'Multi\nLine'\n15;ok;9\n");
 // Non-UTF-8 bytes in headers remain byte-transparent for `headers`.
 {
-let _layer_151 = rt::sim::SimDisk::provide();
+let _layer_152 = rt::sim::SimDisk::provide();
 
 {
-let _layer_148 = rt::sys::SimFs::provide();
-let _layer_149 = rt::sys::stdio::Capture::provide();
-let _layer_150 = StreamOnly::provide();
+let _layer_149 = rt::sys::SimFs::provide();
+let _layer_150 = rt::sys::stdio::Capture::provide();
+let _layer_151 = StreamOnly::provide();
 
 rt::sys::fs::write("latin1.csv", &vec![0xe9, b',', b'v', b'\t', b'1', b'\n', b'1', b',', b'2', b'\n'])?;
 assert_eq!(exec_words(&vec![Str::lit("headers"), Str::lit("latin1.csv")]), 0);
@@ -1980,8 +1994,8 @@ assert_eq!(&*stream_err_msg(&vec![Str::lit("select"), Str::lit("\" b\"")], space
 let opts = heme_csv_lib::Options::rfc4180();
 let hdr = spans_of(plain);
 for &bad in ["", ",a", "a,", "a,,b", "   ", "\"unclosed", "a\"b,c", "\"a\"b,c", "a\nb", "a\n", "\n", "\"a\"\n"].iter() {
-let msg = match 'try_154: {
-let _ = match resolve_cols(bad, plain, &hdr, Some(2), true, opts) { Ok(v) => v, Err(e) => break 'try_154 Err(e) };
+let msg = match 'try_155: {
+let _ = match resolve_cols(bad, plain, &hdr, Some(2), true, opts) { Ok(v) => v, Err(e) => break 'try_155 Err(e) };
 Ok(Str::new())
 } { Ok(v) => v, Err(Fault::Usage(err)) => err, };
 assert!(!msg.is_empty() && !msg.contains("\n") && !msg.contains("\r") && !msg.contains("\t"));
@@ -1998,13 +2012,13 @@ Ok(())
 fn parallel_jobs_8_stats_matches_serial_jobs_1_across_bom_crlf_missing_final_lf_and_comma_quote_multiline_tab_headers() {
 rt::testing::check(|| {
 {
-let _layer_158 = rt::sys::SystemEnv::provide();
-let _layer_159 = rt::sys::SystemFs::provide();
-let _layer_160 = rt::sys::stdio::Capture::provide();
-let _layer_161 = SystemJobs::provide();
+let _layer_159 = rt::sys::SystemEnv::provide();
+let _layer_160 = rt::sys::SystemFs::provide();
+let _layer_161 = rt::sys::stdio::Capture::provide();
+let _layer_162 = SystemJobs::provide();
 
 let root = fresh_dir("special_hdr_jobs")?;
-let end_155__ = 'defer_155: {
+let end_156__ = 'defer_156: {
 let path = rt::text(&[&root, &"/special.csv"]);
 let mut batch = Bytes::with_capacity(900000);
 rt::push_byte(&mut batch, 0xef);
@@ -2019,39 +2033,39 @@ if i + 1 < 32000 {
 rt::push_bytes(&mut batch, "\r\n".as_bytes());
 }
 }
-match rt::sys::fs::write(&path, &batch) { Ok(v) => v, Err(e) => break 'defer_155 Err(e.into()) };
+match rt::sys::fs::write(&path, &batch) { Ok(v) => v, Err(e) => break 'defer_156 Err(e.into()) };
 // Prove the 8-worker stripe reducer itself succeeds after the multiline BOM+CRLF header.
 {
-let mut st = match stream_new(match parse_words(&vec![Str::lit("--jobs"), Str::lit("8"), Str::lit("stats"), Str::lit("Cost, USD"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_155 Err(e.into()) }) { Ok(v) => v, Err(e) => break 'defer_155 Err(e.into()) };
-let fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_155 Err(e.into()) };
-let end_157__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_157: {
+let mut st = match stream_new(match parse_words(&vec![Str::lit("--jobs"), Str::lit("8"), Str::lit("stats"), Str::lit("Cost, USD"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_156 Err(e.into()) }) { Ok(v) => v, Err(e) => break 'defer_156 Err(e.into()) };
+let fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_156 Err(e.into()) };
+let end_158__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_158: {
 rt::Flow::Value({
-let _ = match stream_feed(&mut st, &[0xef, 0xbb, 0xbf]) { Ok(v) => v, Err(e) => break 'defer_157 rt::Flow::Return(Err(e.into())) };
-let _ = match stream_feed(&mut st, b"\"Multi\r\nLine\",\"Cost, USD\",\"Note \"\"A\"\"\",\"Tab\tCol\"\r\n") { Ok(v) => v, Err(e) => break 'defer_157 rt::Flow::Return(Err(e.into())) };
+let _ = match stream_feed(&mut st, &[0xef, 0xbb, 0xbf]) { Ok(v) => v, Err(e) => break 'defer_158 rt::Flow::Return(Err(e.into())) };
+let _ = match stream_feed(&mut st, b"\"Multi\r\nLine\",\"Cost, USD\",\"Note \"\"A\"\"\",\"Tab\tCol\"\r\n") { Ok(v) => v, Err(e) => break 'defer_158 rt::Flow::Return(Err(e.into())) };
 assert!(matches!(st.sink, ActiveSink::Stats { .. }));
 assert!(reduce_file(fd, &mut st));
 let ActiveSink::Stats { stats, .. } = &st.sink else {
 assert!(false);
-break 'defer_157 rt::Flow::Return(Ok(()));
+break 'defer_158 rt::Flow::Return(Ok(()));
 };
 assert!(stats.values.n == 32000 && stats.values.total_sum() == 48000.0);
 })
 };
 let _ = rt::sys::fs::close(fd);
-match end_157__ {
+match end_158__ {
 rt::Flow::Value(()) => {},
-rt::Flow::Return(v) => break 'defer_155 v,
+rt::Flow::Return(v) => break 'defer_156 v,
 }
 }
 // Replay full CLI exec_words end-to-end: serial (--jobs 1) vs parallel (--jobs 8).
-match assert_serial_eq_parallel_stats(&path, "Cost, USD") { Ok(v) => v, Err(e) => break 'defer_155 Err(e.into()) };
-match assert_serial_eq_parallel_stats(&path, "Note \"A\"") { Ok(v) => v, Err(e) => break 'defer_155 Err(e.into()) };
-match assert_serial_eq_parallel_stats(&path, "Multi\r\nLine") { Ok(v) => v, Err(e) => break 'defer_155 Err(e.into()) };
-match assert_serial_eq_parallel_stats(&path, "Tab\tCol") { Ok(v) => v, Err(e) => break 'defer_155 Err(e.into()) };
+match assert_serial_eq_parallel_stats(&path, "Cost, USD") { Ok(v) => v, Err(e) => break 'defer_156 Err(e.into()) };
+match assert_serial_eq_parallel_stats(&path, "Note \"A\"") { Ok(v) => v, Err(e) => break 'defer_156 Err(e.into()) };
+match assert_serial_eq_parallel_stats(&path, "Multi\r\nLine") { Ok(v) => v, Err(e) => break 'defer_156 Err(e.into()) };
+match assert_serial_eq_parallel_stats(&path, "Tab\tCol") { Ok(v) => v, Err(e) => break 'defer_156 Err(e.into()) };
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_155__
+end_156__
 }
 });
 }
@@ -2086,13 +2100,13 @@ Ok(())
 fn bcsv_index_builds_exact_serial_parallel_sidecar_indexes_and_accelerates_count_and_slice_byte_identically() {
 rt::testing::check(|| {
 {
-let _layer_167 = rt::sys::SystemEnv::provide();
-let _layer_168 = rt::sys::SystemFs::provide();
-let _layer_169 = rt::sys::stdio::Capture::provide();
-let _layer_170 = SystemJobs::provide();
+let _layer_168 = rt::sys::SystemEnv::provide();
+let _layer_169 = rt::sys::SystemFs::provide();
+let _layer_170 = rt::sys::stdio::Capture::provide();
+let _layer_171 = SystemJobs::provide();
 
 let root = fresh_dir("bcsv_index_e2e")?;
-let end_163__ = 'defer_163: {
+let end_164__ = 'defer_164: {
 // 1. Quoted + multiline + escaped + BOM CSV large enough to exercise 8-worker parallel index.
 let path = rt::text(&[&root, &"/data.csv"]);
 let mut b = Bytes::with_capacity(400000);
@@ -2114,69 +2128,69 @@ rt::bytes::bytes_::push_u64(&mut b, i);
 rt::push_bytes(&mut b, "\"\n".as_bytes());
 }
 }
-match rt::sys::fs::write(&path, &b) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+match rt::sys::fs::write(&path, &b) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 // Capture unindexed baselines.
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("count"), path.clone()]), 0);
-let unidx_count = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+let unidx_count = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 assert_eq!(&*unidx_count, "8000\t4\n");
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("4095"), Str::lit("--len"), Str::lit("17"), path.clone()]), 0);
-let unidx_slice_mid = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+let unidx_slice_mid = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("4096"), Str::lit("--len"), Str::lit("5"), path.clone()]), 0);
-let unidx_slice_exact = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+let unidx_slice_exact = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("7998"), Str::lit("--len"), Str::lit("10"), path.clone()]), 0);
-let unidx_slice_tail = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+let unidx_slice_tail = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("9000"), Str::lit("--len"), Str::lit("5"), path.clone()]), 0);
-let unidx_slice_past = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+let unidx_slice_past = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 // Build index serial (-o .idx1) and parallel --jobs 8 (default .idx) -> must be byte-identical.
 let idx1_path = rt::text(&[&root, &"/data.idx1"]);
 let idx_path = rt::text(&[&root, &"/data.csv.idx"]);
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("--stride"), Str::lit("64"), Str::lit("-o"), idx1_path.clone(), path.clone()]), 0);
 assert_eq!(exec_words(&vec![Str::lit("--jobs"), Str::lit("8"), Str::lit("index"), Str::lit("--stride"), Str::lit("64"), path.clone()]), 0);
-let raw1 = match rt::sys::fs::read(&idx1_path) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
-let raw8 = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+let raw1 = match rt::sys::fs::read(&idx1_path) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
+let raw8 = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 assert!(raw1.len() == raw8.len() && &raw1 == &raw8);
 // Indexed count & slice must match unindexed byte-for-byte across every boundary.
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("count"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), &*unidx_count);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), &*unidx_count);
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("4095"), Str::lit("--len"), Str::lit("17"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), &*unidx_slice_mid);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), &*unidx_slice_mid);
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("4096"), Str::lit("--len"), Str::lit("5"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), &*unidx_slice_exact);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), &*unidx_slice_exact);
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("7998"), Str::lit("--len"), Str::lit("10"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), &*unidx_slice_tail);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), &*unidx_slice_tail);
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("9000"), Str::lit("--len"), Str::lit("5"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), &*unidx_slice_past);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), &*unidx_slice_past);
 // Dialect mismatch (--no-headers against a headered index) must ignore the index cleanly.
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("--no-headers"), Str::lit("count"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), "8001\t4\n");
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), "8001\t4\n");
 // Corrupt / truncated index must fail closed (never trap) and fall back to exact results.
-match rt::sys::fs::write(&idx_path, &vec![66, 67, 83, 86, 88, 49, 0, 0, 1]) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+match rt::sys::fs::write(&idx_path, &vec![66, 67, 83, 86, 88, 49, 0, 0, 1]) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("count"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), &*unidx_count);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), &*unidx_count);
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("4095"), Str::lit("--len"), Str::lit("17"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), &*unidx_slice_mid);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), &*unidx_slice_mid);
 // Rebuild fresh index, then mutate file (same size, different header) -> header_hash catches staleness!
 assert_eq!(exec_words(&vec![Str::lit("index"), path.clone()]), 0);
-let orig = match rt::sys::fs::read(&path) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
-let orig_st = match rt::sys::fs::stat(&path) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
-let idx_raw = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
-let cnt_opts = match parse_words(&vec![Str::lit("count"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
-let src_fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+let orig = match rt::sys::fs::read(&path) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
+let orig_st = match rt::sys::fs::stat(&path) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
+let idx_raw = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
+let cnt_opts = match parse_words(&vec![Str::lit("count"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
+let src_fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 let stamp = source_stamp(src_fd).unwrap_or_else(|| SourceStamp { ctime_ns: 0, inode: 0 });
-match rt::sys::fs::close(src_fd) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+match rt::sys::fs::close(src_fd) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 assert!(matches!(decode_index_checked(&idx_raw, &cnt_opts, orig_st.len, orig_st.modified.ns as u64, stamp, rt::hash::fnv1a(&(&orig)[..4096])), Some(_)));
 // Same size + same mtime but different header hash -> refused!
 assert!(matches!(decode_index_checked(&idx_raw, &cnt_opts, orig_st.len, orig_st.modified.ns as u64, stamp, 12345), None));
@@ -2189,29 +2203,29 @@ assert!(matches!(decode_index_checked(&idx_raw, &cnt_opts, orig_st.len, orig_st.
 let mut grown = Bytes::with_capacity(orig.len() + 32);
 rt::push_bytes(&mut grown, &orig);
 rt::push_bytes(&mut grown, "8000,\"us-west\",9,\"added\"\n".as_bytes());
-match rt::sys::fs::write(&path, &grown) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+match rt::sys::fs::write(&path, &grown) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("count"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), "8001\t4\n");
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), "8001\t4\n");
 // --comment, --no-headers, empty file, single-row file, and usage rejections.
 let cpath = rt::text(&[&root, &"/comments.csv"]);
 let ctxt = "# lead\n\"#h\",v\n# skip\n\"#r0\",10\n2,20\n# mid\n3,30\n";
 let mut cb = Bytes::new();
 rt::push_bytes(&mut cb, ctxt.as_bytes());
-match rt::sys::fs::write(&cpath, &cb) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+match rt::sys::fs::write(&cpath, &cb) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("--comment"), Str::lit("#"), Str::lit("index"), Str::lit("--stride"), Str::lit("1"), cpath.clone()]), 0);
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("--comment"), Str::lit("#"), Str::lit("count"), cpath.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), "3\t2\n");
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), "3\t2\n");
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("--comment"), Str::lit("#"), Str::lit("slice"), Str::lit("--start"), Str::lit("1"), Str::lit("--len"), Str::lit("2"), cpath.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), "\"#h\",v\n2,20\n3,30\n");
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), "\"#h\",v\n2,20\n3,30\n");
 let epath = rt::text(&[&root, &"/empty.csv"]);
-match rt::sys::fs::write(&epath, &Vec::new()) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+match rt::sys::fs::write(&epath, &Vec::new()) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("index"), epath.clone()]), 0);
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("count"), epath.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), "0\t0\n");
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), "0\t0\n");
 // QuotedSink chunk-boundary rollback parity: stats/select/filter must never double-count
 // a row that straddles a chunk boundary after the target column was already parsed.
 let mut qbuf = Bytes::with_capacity(200000);
@@ -2225,14 +2239,14 @@ rt::bytes::bytes_::push_u64(&mut qbuf, i);
 rt::push_bytes(&mut qbuf, "\"\n".as_bytes());
 }
 let qdata = &qbuf[..];
-let stats_whole = match run_stream_chunked(&vec![Str::lit("stats"), Str::lit("amount")], qdata, qdata.len() as u64) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
+let stats_whole = match run_stream_chunked(&vec![Str::lit("stats"), Str::lit("amount")], qdata, qdata.len() as u64) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
 for &sz in [129u64, 513u64, 4096u64, 65536u64].iter() {
-assert_eq!(&*(match run_stream_chunked(&vec![Str::lit("stats"), Str::lit("amount")], qdata, sz) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), &*stats_whole);
+assert_eq!(&*(match run_stream_chunked(&vec![Str::lit("stats"), Str::lit("amount")], qdata, sz) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), &*stats_whole);
 }
-let sel_whole = match run_stream_chunked(&vec![Str::lit("select"), Str::lit("2,3")], qdata, qdata.len() as u64) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
-assert_eq!(&*(match run_stream_chunked(&vec![Str::lit("select"), Str::lit("2,3")], qdata, 513) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), &*sel_whole);
-let flt_whole = match run_stream_chunked(&vec![Str::lit("filter"), Str::lit("region"), Str::lit("=="), Str::lit("us-east")], qdata, qdata.len() as u64) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
-assert_eq!(&*(match run_stream_chunked(&vec![Str::lit("filter"), Str::lit("region"), Str::lit("=="), Str::lit("us-east")], qdata, 513) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) }), &*flt_whole);
+let sel_whole = match run_stream_chunked(&vec![Str::lit("select"), Str::lit("2,3")], qdata, qdata.len() as u64) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
+assert_eq!(&*(match run_stream_chunked(&vec![Str::lit("select"), Str::lit("2,3")], qdata, 513) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), &*sel_whole);
+let flt_whole = match run_stream_chunked(&vec![Str::lit("filter"), Str::lit("region"), Str::lit("=="), Str::lit("us-east")], qdata, qdata.len() as u64) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) };
+assert_eq!(&*(match run_stream_chunked(&vec![Str::lit("filter"), Str::lit("region"), Str::lit("=="), Str::lit("us-east")], qdata, 513) { Ok(v) => v, Err(e) => break 'defer_164 Err(e.into()) }), &*flt_whole);
 // Usage errors for index.
 assert!(cmd_refused(&vec![Str::lit("index"), Str::lit("-")]));
 assert!(cmd_refused(&vec![Str::lit("index")]));
@@ -2244,7 +2258,7 @@ assert!(cmd_refused(&vec![Str::lit("count"), Str::lit("-o"), idx1_path, path]));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_163__
+end_164__
 }
 });
 }
@@ -2264,7 +2278,7 @@ assert!((sd - 0.5).abs() < 1e-12);
 fn bcsv_stats_shifted_anchor_welford_and_chan_merge_stay_exact_at_2_51_and_10_15_across_serial_parallel_and_indexed_paths() {
 rt::testing::check(|| {
 // 1. Unit check: 2^51 * 4 + (2^51 + 1) * 4
-let mut m1 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut m1 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 for _ in 0..4u64 {
 m1.add_f64(2251799813685248.0);
 }
@@ -2275,16 +2289,16 @@ assert_eq!(m1.n, 8);
 assert!(m1.mean_val() == 2251799813685248.5);
 assert!((m1.m2 / m1.n as f64).sqrt() == 0.5);
 // Parallel split merge across 4 shards (including single-value shards with distinct anchors).
-let mut s0 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut s0 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 s0.add_f64(2251799813685248.0);
 s0.add_f64(2251799813685248.0);
-let mut s1 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut s1 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 s1.add_f64(2251799813685248.0);
 s1.add_f64(2251799813685248.0);
-let mut s2 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut s2 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 s2.add_f64(2251799813685249.0);
 s2.add_f64(2251799813685249.0);
-let mut s3 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut s3 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 s3.add_f64(2251799813685249.0);
 s3.add_f64(2251799813685249.0);
 s0.merge(s1);
@@ -2295,13 +2309,13 @@ assert!(s0.mean_val() == 2251799813685248.5);
 assert!((s0.m2 / s0.n as f64).sqrt() == 0.5);
 // 2. End-to-end CLI checks for both 2^51 (--jobs 1, --jobs 4) and 10^15 (--jobs 1, --jobs 8 unindexed & indexed).
 {
-let _layer_178 = rt::sys::SystemEnv::provide();
-let _layer_179 = rt::sys::SystemFs::provide();
-let _layer_180 = rt::sys::stdio::Capture::provide();
-let _layer_181 = SystemJobs::provide();
+let _layer_179 = rt::sys::SystemEnv::provide();
+let _layer_180 = rt::sys::SystemFs::provide();
+let _layer_181 = rt::sys::stdio::Capture::provide();
+let _layer_182 = SystemJobs::provide();
 
 let root = fresh_dir("bcsv_stats_stability")?;
-let end_173__ = 'defer_173: {
+let end_174__ = 'defer_174: {
 // Repro 2: 2^51 * 4 + (2^51 + 1) * 4
 let p51 = rt::text(&[&root, &"/pow51.csv"]);
 let mut b51 = Bytes::new();
@@ -2312,14 +2326,14 @@ rt::push_bytes(&mut b51, "2251799813685248\n".as_bytes());
 for _ in 0..4u64 {
 rt::push_bytes(&mut b51, "2251799813685249\n".as_bytes());
 }
-match rt::sys::fs::write(&p51, &b51) { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) };
+match rt::sys::fs::write(&p51, &b51) { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) };
 let want51 = "count,sum,min,max,mean,stddev\n8,1.8014398509481988e16,2251799813685248.0,2251799813685249.0,2251799813685248.5,0.5\n";
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("stats"), Str::lit("x"), p51.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) }), AsRef::<str>::as_ref(&want51));
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) }), AsRef::<str>::as_ref(&want51));
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("--jobs"), Str::lit("4"), Str::lit("stats"), Str::lit("x"), p51.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) }), AsRef::<str>::as_ref(&want51));
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) }), AsRef::<str>::as_ref(&want51));
 // Repro 1: 10^15 * 32768 + (10^15 + 1) * 32768 (~1.1 MiB -> exercises 8-stripe parallel unindexed & indexed)
 let p15 = rt::text(&[&root, &"/e15.csv"]);
 let mut b15 = Bytes::with_capacity(1200000);
@@ -2330,56 +2344,56 @@ rt::push_bytes(&mut b15, "1000000000000000\n".as_bytes());
 for _ in 0..32768u64 {
 rt::push_bytes(&mut b15, "1000000000000001\n".as_bytes());
 }
-match rt::sys::fs::write(&p15, &b15) { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) };
+match rt::sys::fs::write(&p15, &b15) { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("stats"), Str::lit("x"), p15.clone()]), 0);
-assert_e15_stats(&(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) }));
+assert_e15_stats(&(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) }));
 // Parallel --jobs 8 unindexed must preserve exact mean and <=1e-12 stddev.
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("--jobs"), Str::lit("8"), Str::lit("stats"), Str::lit("x"), p15.clone()]), 0);
-assert_e15_stats(&(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) }));
+assert_e15_stats(&(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) }));
 // Build sidecar index, then parallel --jobs 8 indexed must preserve exact mean and <=1e-12 stddev.
 assert_eq!(exec_words(&vec![Str::lit("index"), p15.clone()]), 0);
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("--jobs"), Str::lit("8"), Str::lit("stats"), Str::lit("x"), p15.clone()]), 0);
-assert_e15_stats(&(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) }));
+assert_e15_stats(&(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) }));
 // Repro 3: large mixed-sign cancellation [4e15, -4e15, 1] and reversed [1, 4e15, -4e15]
 let pmix = rt::text(&[&root, &"/mixed.csv"]);
 let mut bmix = Bytes::new();
 rt::push_bytes(&mut bmix, "x\n4000000000000000\n-4000000000000000\n1\n".as_bytes());
-match rt::sys::fs::write(&pmix, &bmix) { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) };
+match rt::sys::fs::write(&pmix, &bmix) { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) };
 let want_mix_prefix = "count,sum,min,max,mean,stddev\n3,1.0,-4000000000000000.0,4000000000000000.0,0.3333333333333333,";
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("stats"), Str::lit("x"), pmix.clone()]), 0);
-assert!((match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) }).starts_with(want_mix_prefix));
+assert!((match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) }).starts_with(want_mix_prefix));
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("--jobs"), Str::lit("4"), Str::lit("stats"), Str::lit("x"), pmix.clone()]), 0);
-assert!((match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) }).starts_with(want_mix_prefix));
+assert!((match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) }).starts_with(want_mix_prefix));
 let prev = rt::text(&[&root, &"/mixed_rev.csv"]);
 let mut brev = Bytes::new();
 rt::push_bytes(&mut brev, "x\n1\n4000000000000000\n-4000000000000000\n".as_bytes());
-match rt::sys::fs::write(&prev, &brev) { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) };
+match rt::sys::fs::write(&prev, &brev) { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("stats"), Str::lit("x"), prev.clone()]), 0);
-assert!((match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) }).starts_with(want_mix_prefix));
+assert!((match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) }).starts_with(want_mix_prefix));
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("--jobs"), Str::lit("4"), Str::lit("stats"), Str::lit("x"), prev.clone()]), 0);
-assert!((match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_173 Err(e.into()) }).starts_with(want_mix_prefix));
+assert!((match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_174 Err(e.into()) }).starts_with(want_mix_prefix));
 // Direct unit merge check across separate shards for [4e15], [-4e15], [1] and [1], [4e15], [-4e15].
-let mut ma = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut ma = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 ma.add_f64(4000000000000000.0);
-let mut mb = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut mb = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 mb.add_f64(-4000000000000000.0);
-let mut mc = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut mc = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 mc.add_f64(1.0);
 ma.merge(mb);
 ma.merge(mc);
 assert!(ma.total_sum() == 1.0 && ma.mean_val() == 1.0 / 3.0);
-let mut ra = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut ra = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 ra.add_f64(1.0);
-let mut rb = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut rb = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 rb.add_f64(4000000000000000.0);
-let mut rc = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut rc = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 rc.add_f64(-4000000000000000.0);
 ra.merge(rb);
 ra.merge(rc);
@@ -2387,7 +2401,7 @@ assert!(ra.total_sum() == 1.0 && ra.mean_val() == 1.0 / 3.0);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_173__
+end_174__
 }
 });
 }
@@ -2396,46 +2410,46 @@ end_173__
 fn bcsv_index_enforces_max_field_bytes_cap_and_writes_idx_atomically_without_leftover_temp_files() {
 rt::testing::check(|| {
 {
-let _layer_183 = rt::sys::SystemEnv::provide();
-let _layer_184 = rt::sys::SystemFs::provide();
-let _layer_185 = rt::sys::stdio::Capture::provide();
-let _layer_186 = SystemJobs::provide();
+let _layer_184 = rt::sys::SystemEnv::provide();
+let _layer_185 = rt::sys::SystemFs::provide();
+let _layer_186 = rt::sys::stdio::Capture::provide();
+let _layer_187 = SystemJobs::provide();
 
 let root = fresh_dir("bcsv_index_polish")?;
-let end_182__ = 'defer_182: {
+let end_183__ = 'defer_183: {
 let path = rt::text(&[&root, &"/wide.csv"]);
 let mut b = Bytes::new();
 rt::push_bytes(&mut b, "id,val\n1,short\n2,this_field_is_longer_than_twelve_bytes\n3,ok\n".as_bytes());
-match rt::sys::fs::write(&path, &b) { Ok(v) => v, Err(e) => break 'defer_182 Err(e.into()) };
+match rt::sys::fs::write(&path, &b) { Ok(v) => v, Err(e) => break 'defer_183 Err(e.into()) };
 // 1. Building with default --max-field-bytes succeeds; subsequent query with stricter
 //    --max-field-bytes 12 MUST ignore the index and fail with FieldTooLarge (exit 2).
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("--stride"), Str::lit("1"), path.clone()]), 0);
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("count"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_182 Err(e.into()) }), "3\t2\n");
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_183 Err(e.into()) }), "3\t2\n");
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::lit("--max-field-bytes"), Str::lit("12"), Str::lit("count"), path.clone()]), 2);
-assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_182 Err(e.into()) }).contains("field"));
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_183 Err(e.into()) }).contains("field"));
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::lit("--max-field-bytes"), Str::lit("12"), Str::lit("slice"), Str::lit("--start"), Str::lit("0"), Str::lit("--len"), Str::lit("1"), path.clone()]), 2);
 // 2. Building with --max-field-bytes 12 fails immediately (no index written for invalid cap).
 let strict_idx = rt::text(&[&root, &"/strict.idx"]);
 assert_eq!(exec_words(&vec![Str::lit("--max-field-bytes"), Str::lit("12"), Str::lit("index"), Str::lit("-o"), strict_idx.clone(), path.clone()]), 2);
-assert!(!(match rt::sys::fs::exists(&strict_idx) { Ok(v) => v, Err(e) => break 'defer_182 Err(e.into()) }));
+assert!(!(match rt::sys::fs::exists(&strict_idx) { Ok(v) => v, Err(e) => break 'defer_183 Err(e.into()) }));
 // 3. Re-indexing over existing .idx atomically replaces it with zero leftover temp files,
 //    and failing to write over an existing directory leaves zero temp files behind.
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("--stride"), Str::lit("2"), path.clone()]), 0);
-let entries_after = match rt::sys::fs::list(&root) { Ok(v) => v, Err(e) => break 'defer_182 Err(e.into()) };
+let entries_after = match rt::sys::fs::list(&root) { Ok(v) => v, Err(e) => break 'defer_183 Err(e.into()) };
 assert_eq!(entries_after.len() as u64, 2);
 let blocker = rt::text(&[&root, &"/dir_target"]);
-match rt::sys::fs::create_dir(&blocker) { Ok(v) => v, Err(e) => break 'defer_182 Err(e.into()) };
+match rt::sys::fs::create_dir(&blocker) { Ok(v) => v, Err(e) => break 'defer_183 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), blocker, path]), 2);
-let entries_fail = match rt::sys::fs::list(&root) { Ok(v) => v, Err(e) => break 'defer_182 Err(e.into()) };
+let entries_fail = match rt::sys::fs::list(&root) { Ok(v) => v, Err(e) => break 'defer_183 Err(e.into()) };
 assert_eq!(entries_fail.len() as u64, 3);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_182__
+end_183__
 }
 });
 }
@@ -2444,13 +2458,13 @@ end_182__
 fn bcsv_index_is_ignored_after_a_same_size_edit_past_the_header_sample_that_keeps_the_mtime() {
 rt::testing::check(|| {
 {
-let _layer_193 = rt::sys::SystemEnv::provide();
-let _layer_194 = rt::sys::SystemFs::provide();
-let _layer_195 = rt::sys::stdio::Capture::provide();
-let _layer_196 = SystemJobs::provide();
+let _layer_194 = rt::sys::SystemEnv::provide();
+let _layer_195 = rt::sys::SystemFs::provide();
+let _layer_196 = rt::sys::stdio::Capture::provide();
+let _layer_197 = SystemJobs::provide();
 
 let root = fresh_dir("bcsv_index_stamp")?;
-let end_187__ = 'defer_187: {
+let end_188__ = 'defer_188: {
 let nine: &[u8] = b"9";
 // Turn the newline at byte 6007 into a digit, merging two rows without changing the
 // size or the first 4 KiB: once in place (same inode) and once by replacing the file.
@@ -2462,7 +2476,7 @@ rt::push_bytes(&mut b, "n\n".as_bytes());
 for _i in 0u64..3000 {
 rt::push_bytes(&mut b, "12345\n".as_bytes());
 }
-match rt::sys::fs::write(&path, &b) { Ok(v) => v, Err(e) => break 'defer_187 Err(e.into()) };
+match rt::sys::fs::write(&path, &b) { Ok(v) => v, Err(e) => break 'defer_188 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("--stride"), Str::lit("1"), path.clone()]), 0);
 if replace {
 let mut edited = Bytes::new();
@@ -2471,41 +2485,41 @@ for _i in 0u64..3000 {
 rt::push_bytes(&mut edited, "12345\n".as_bytes());
 }
 edited[6007] = b'9';
-match rt::sys::fs::write(&path, &edited) { Ok(v) => v, Err(e) => break 'defer_187 Err(e.into()) };
+match rt::sys::fs::write(&path, &edited) { Ok(v) => v, Err(e) => break 'defer_188 Err(e.into()) };
 } else {
-let fd = match rt::sys::fs::open(&path, OpenHow::ReadWrite) { Ok(v) => v, Err(e) => break 'defer_187 Err(e.into()) };
-let end_191__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_191: {
+let fd = match rt::sys::fs::open(&path, OpenHow::ReadWrite) { Ok(v) => v, Err(e) => break 'defer_188 Err(e.into()) };
+let end_192__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_192: {
 rt::Flow::Value({
-assert_eq!(match rt::sys::fs::write_at(fd, 6007, nine) { Ok(v) => v, Err(e) => break 'defer_191 rt::Flow::Return(Err(e.into())) }, 1);
+assert_eq!(match rt::sys::fs::write_at(fd, 6007, nine) { Ok(v) => v, Err(e) => break 'defer_192 rt::Flow::Return(Err(e.into())) }, 1);
 })
 };
-let _ = match 'try_192: {
-match rt::sys::fs::close(fd) { Ok(v) => v, Err(e) => break 'try_192 Err(e) };
+let _ = match 'try_193: {
+match rt::sys::fs::close(fd) { Ok(v) => v, Err(e) => break 'try_193 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
-match end_191__ {
+match end_192__ {
 rt::Flow::Value(()) => {},
-rt::Flow::Return(v) => break 'defer_187 v,
+rt::Flow::Return(v) => break 'defer_188 v,
 }
 }
 // Equivalent to `touch -r` restoring the old mtime: store the new mtime in the index.
-let raw = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_187 Err(e.into()) };
+let raw = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_188 Err(e.into()) };
 let mut patched = Bytes::new();
 rt::push_bytes(&mut patched, &raw);
-store_u64_le(&mut patched, 24, (match rt::sys::fs::stat(&path) { Ok(v) => v, Err(e) => break 'defer_187 Err(e.into()) }).modified.ns as u64);
+store_u64_le(&mut patched, 24, (match rt::sys::fs::stat(&path) { Ok(v) => v, Err(e) => break 'defer_188 Err(e.into()) }).modified.ns as u64);
 reseal_index_checksum(&mut patched);
-match rt::sys::fs::write(&idx_path, &patched) { Ok(v) => v, Err(e) => break 'defer_187 Err(e.into()) };
+match rt::sys::fs::write(&idx_path, &patched) { Ok(v) => v, Err(e) => break 'defer_188 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("count"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_187 Err(e.into()) }), "2999\t1\n");
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_188 Err(e.into()) }), "2999\t1\n");
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("2998"), Str::lit("--len"), Str::lit("5"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_187 Err(e.into()) }), "n\n12345\n");
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_188 Err(e.into()) }), "n\n12345\n");
 }
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_187__
+end_188__
 }
 });
 }
@@ -2527,35 +2541,35 @@ buf
 pub(crate) fn set_mtime_after(idx_path: &str, ctime_ns: u64) -> Result<(), rt::OneOf2<Errno, IoError>> {
 let sec: i64 = (ctime_ns / 1_000_000_000 + 10) as i64;
 let fd = rt::sys::fs::open(idx_path, OpenHow::ReadWrite).map_err(rt::OneOf2::B)?;
-let end_197__ = 'defer_197: {
-match rt::os::futimens(fd.raw, FileTimes { access: Timespec { sec: 0, nsec: rt::os::UTIME_OMIT }, modified: Timespec { sec, nsec: 0 } }) { Ok(v) => v, Err(e) => break 'defer_197 Err(rt::OneOf2::A(e)) };
+let end_198__ = 'defer_198: {
+match rt::os::futimens(fd.raw, FileTimes { access: Timespec { sec: 0, nsec: rt::os::UTIME_OMIT }, modified: Timespec { sec, nsec: 0 } }) { Ok(v) => v, Err(e) => break 'defer_198 Err(rt::OneOf2::A(e)) };
 Ok(())
 };
 rt::sys::close_quiet(fd);
-end_197__
+end_198__
 }
 
 #[test]
 fn bcsv_index_rejects_single_bit_header_and_offset_corruption_and_falls_back_to_streaming() {
 rt::testing::check(|| {
 {
-let _layer_200 = rt::sys::SystemEnv::provide();
-let _layer_201 = rt::sys::SystemFs::provide();
-let _layer_202 = rt::sys::stdio::Capture::provide();
-let _layer_203 = SystemJobs::provide();
+let _layer_201 = rt::sys::SystemEnv::provide();
+let _layer_202 = rt::sys::SystemFs::provide();
+let _layer_203 = rt::sys::stdio::Capture::provide();
+let _layer_204 = SystemJobs::provide();
 
 let root = fresh_dir("bcsv_index_checksum")?;
-let end_198__ = 'defer_198: {
+let end_199__ = 'defer_199: {
 let path = rt::text(&[&root, &"/two.csv"]);
 let idx_path = rt::text(&[&path, &".idx"]);
 let csv_bytes = "a,b\n1,2\n3,4\n".as_bytes().to_vec();
-match rt::sys::fs::write(&path, &csv_bytes) { Ok(v) => v, Err(e) => break 'defer_198 Err(e.into()) };
+match rt::sys::fs::write(&path, &csv_bytes) { Ok(v) => v, Err(e) => break 'defer_199 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("index"), path.clone()]), 0);
-let idx_raw = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_198 Err(e.into()) };
-let src_st = match rt::sys::fs::stat(&path) { Ok(v) => v, Err(e) => break 'defer_198 Err(e.into()) };
-let src_fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_198 Err(e.into()) };
+let idx_raw = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_199 Err(e.into()) };
+let src_st = match rt::sys::fs::stat(&path) { Ok(v) => v, Err(e) => break 'defer_199 Err(e.into()) };
+let src_fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_199 Err(e.into()) };
 let _src_fd_guard = Scoped::new(src_fd, rt::sys::close_quiet);
-let cnt_opts = match parse_words(&vec![Str::lit("count"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_198 Err(e.into()) };
+let cnt_opts = match parse_words(&vec![Str::lit("count"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_199 Err(e.into()) };
 let stamp = source_stamp(src_fd).unwrap_or_else(|| SourceStamp { ctime_ns: 0, inode: 0 });
 let hdr_hash = rt::hash::fnv1a(&csv_bytes);
 assert_eq!(idx_raw.len() as u64, INDEX_MIN_BYTES + 8);
@@ -2563,21 +2577,21 @@ assert_eq!(idx_raw[8], INDEX_VERSION);
 assert_eq!(load_u64_le(&idx_raw, 40), 2);
 assert!(matches!(decode_index_checked(&idx_raw, &cnt_opts, src_st.len, src_st.modified.ns as u64, stamp, hdr_hash), Some(_)));
 {
-match set_mtime_after(&idx_path, stamp.ctime_ns) { Ok(v) => v, Err(e) => break 'defer_198 Err(e.into()) };
+match set_mtime_after(&idx_path, stamp.ctime_ns) { Ok(v) => v, Err(e) => break 'defer_199 Err(e.into()) };
 assert!(matches!(try_load_sidecar_index(src_fd, &cnt_opts, stamp), Some(_)));
 }
 // Flip the low bit of total_rows (2 -> 3 at byte 40); both counts share one checkpoint at stride 256.
 let flipped_rows = flip_index_byte(&idx_raw, 40);
 assert_eq!(load_u64_le(&flipped_rows, 40), 3);
 assert!(matches!(decode_index_checked(&flipped_rows, &cnt_opts, src_st.len, src_st.modified.ns as u64, stamp, hdr_hash), None));
-match rt::sys::fs::write(&idx_path, &flipped_rows) { Ok(v) => v, Err(e) => break 'defer_198 Err(e.into()) };
+match rt::sys::fs::write(&idx_path, &flipped_rows) { Ok(v) => v, Err(e) => break 'defer_199 Err(e.into()) };
 {
-match set_mtime_after(&idx_path, stamp.ctime_ns) { Ok(v) => v, Err(e) => break 'defer_198 Err(e.into()) };
+match set_mtime_after(&idx_path, stamp.ctime_ns) { Ok(v) => v, Err(e) => break 'defer_199 Err(e.into()) };
 assert!(matches!(try_load_sidecar_index(src_fd, &cnt_opts, stamp), None));
 }
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("count"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_198 Err(e.into()) }), "2\t2\n");
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_199 Err(e.into()) }), "2\t2\n");
 // Flip a bit in the trailing checksum and downgrade the version byte even after resealing.
 let flipped_sum = flip_index_byte(&idx_raw, idx_raw.len() as u64 - 1);
 assert!(matches!(decode_index_checked(&flipped_sum, &cnt_opts, src_st.len, src_st.modified.ns as u64, stamp, hdr_hash), None));
@@ -2588,18 +2602,18 @@ reseal_index_checksum(&mut old_ver);
 assert!(matches!(decode_index_checked(&old_ver, &cnt_opts, src_st.len, src_st.modified.ns as u64, stamp, hdr_hash), None));
 // With stride 1, flip offsets[1] from 8 to 9 (still strictly increasing and < source_size 12).
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("--stride"), Str::lit("1"), path]), 0);
-let s1_raw = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_198 Err(e.into()) };
+let s1_raw = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_199 Err(e.into()) };
 assert_eq!(s1_raw.len() as u64, INDEX_MIN_BYTES + 16);
 assert!(matches!(decode_index_checked(&s1_raw, &cnt_opts, src_st.len, src_st.modified.ns as u64, stamp, hdr_hash), Some(_)));
 let flipped_off = flip_index_byte(&s1_raw, INDEX_HDR_BYTES + 8);
 assert!(matches!(decode_index_checked(&flipped_off, &cnt_opts, src_st.len, src_st.modified.ns as u64, stamp, hdr_hash), None));
 Ok(())
 };
-let _ = match 'try_199: {
-match rt::sys::fs::remove_tree(&root) { Ok(v) => v, Err(e) => break 'try_199 Err(e) };
+let _ = match 'try_200: {
+match rt::sys::fs::remove_tree(&root) { Ok(v) => v, Err(e) => break 'try_200 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
-end_198__
+end_199__
 }
 });
 }
@@ -2641,8 +2655,8 @@ None
 }
 
 pub(crate) fn index_limit_err(checkpoints: u64, stride: u64) -> Str {
-match 'try_204: {
-match check_index_checkpoints(checkpoints, "big.csv", stride) { Ok(v) => v, Err(e) => break 'try_204 Err(e) };
+match 'try_205: {
+match check_index_checkpoints(checkpoints, "big.csv", stride) { Ok(v) => v, Err(e) => break 'try_205 Err(e) };
 Ok(Str::new())
 } { Ok(v) => v, Err(Fault::Usage(msg)) => msg, }
 }
@@ -2678,46 +2692,46 @@ let err_max = index_limit_err(INDEX_MAX_CHECKPOINTS + 1, INDEX_MAX_STRIDE);
 assert!(err_max.contains("maximum --stride") && !err_max.contains("increase --stride"));
 assert!(index_limit_err(0xffff_ffff_ffff_ffff, 1).contains("16777202"));
 {
-let _layer_213 = rt::sys::SystemEnv::provide();
-let _layer_214 = rt::sys::SystemFs::provide();
+let _layer_214 = rt::sys::SystemEnv::provide();
+let _layer_215 = rt::sys::SystemFs::provide();
 
 let dir = fresh_dir("bcsv_index_limit")?;
-let end_205__ = 'defer_205: {
+let end_206__ = 'defer_206: {
 let path = rt::text(&[&dir, &"/one.csv"]);
 let idx_path = rt::text(&[&path, &".idx"]);
 let csv_bytes = "a\n1\n".as_bytes().to_vec();
 let sentinel = "keep".as_bytes().to_vec();
-match rt::sys::fs::write(&path, &csv_bytes) { Ok(v) => v, Err(e) => break 'defer_205 Err(e.into()) };
+match rt::sys::fs::write(&path, &csv_bytes) { Ok(v) => v, Err(e) => break 'defer_206 Err(e.into()) };
 {
-let _layer_206 = rt::sys::stdio::Capture::provide();
-let _layer_207 = TooLargeParallelJobs::provide();
+let _layer_207 = rt::sys::stdio::Capture::provide();
+let _layer_208 = TooLargeParallelJobs::provide();
 
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::lit("--jobs"), Str::lit("2"), Str::lit("index"), Str::lit("--stride"), Str::lit("1"), path.clone()]), 2);
-let msg = match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_205 Err(e.into()) };
+let msg = match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_206 Err(e.into()) };
 assert!(msg.contains("increase --stride") && msg.contains("16777202") && msg.contains("134217728"));
-assert!(!(match rt::sys::fs::exists(&idx_path) { Ok(v) => v, Err(e) => break 'defer_205 Err(e.into()) }));
-match rt::sys::fs::write(&idx_path, &sentinel) { Ok(v) => v, Err(e) => break 'defer_205 Err(e.into()) };
+assert!(!(match rt::sys::fs::exists(&idx_path) { Ok(v) => v, Err(e) => break 'defer_206 Err(e.into()) }));
+match rt::sys::fs::write(&idx_path, &sentinel) { Ok(v) => v, Err(e) => break 'defer_206 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::lit("--jobs"), Str::lit("2"), Str::lit("index"), Str::lit("--stride"), Str::lit("1"), path.clone()]), 2);
-assert!(&match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_205 Err(e.into()) } == &sentinel);
+assert!(&match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_206 Err(e.into()) } == &sentinel);
 }
 {
-let _layer_208 = rt::sys::stdio::Capture::provide();
-let _layer_209 = OversizedCountJobs::provide();
+let _layer_209 = rt::sys::stdio::Capture::provide();
+let _layer_210 = OversizedCountJobs::provide();
 
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::lit("--jobs"), Str::lit("2"), Str::lit("index"), Str::lit("--stride"), Str::lit("1"), path.clone()]), 2);
-let msg = match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_205 Err(e.into()) };
+let msg = match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_206 Err(e.into()) };
 assert!(msg.contains("increase --stride") && msg.contains("16777202"));
-assert!(&match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_205 Err(e.into()) } == &sentinel);
+assert!(&match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_206 Err(e.into()) } == &sentinel);
 }
 {
-let _layer_210 = rt::sys::stdio::Capture::provide();
-let _layer_211 = StreamOnly::provide();
+let _layer_211 = rt::sys::stdio::Capture::provide();
+let _layer_212 = StreamOnly::provide();
 
 assert_eq!(exec_words(&vec![Str::lit("index"), path.clone()]), 0);
-let valid_raw = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_205 Err(e.into()) };
+let valid_raw = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_206 Err(e.into()) };
 assert_eq!(valid_raw.len() as u64, INDEX_MIN_BYTES + 8);
 let mut claimed = Bytes::with_capacity(valid_raw.len());
 rt::push_bytes(&mut claimed, &valid_raw);
@@ -2726,19 +2740,19 @@ store_u64_le(&mut claimed, 16, fake_src_size);
 store_u64_le(&mut claimed, 32, 1);
 store_u64_le(&mut claimed, 40, INDEX_MAX_CHECKPOINTS + 1);
 reseal_index_checksum(&mut claimed);
-let src_st = match rt::sys::fs::stat(&path) { Ok(v) => v, Err(e) => break 'defer_205 Err(e.into()) };
-let cnt_opts = match parse_words(&vec![Str::lit("count"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_205 Err(e.into()) };
+let src_st = match rt::sys::fs::stat(&path) { Ok(v) => v, Err(e) => break 'defer_206 Err(e.into()) };
+let cnt_opts = match parse_words(&vec![Str::lit("count"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_206 Err(e.into()) };
 let hdr_hash = rt::hash::fnv1a(&csv_bytes);
 let zero_stamp = SourceStamp { ctime_ns: 0, inode: 0 };
 assert!(matches!(decode_index_checked(&claimed, &cnt_opts, fake_src_size, src_st.modified.ns as u64, zero_stamp, hdr_hash), None));
 Ok(())
 }
 };
-let _ = match 'try_212: {
-match rt::sys::fs::remove_tree(&dir) { Ok(v) => v, Err(e) => break 'try_212 Err(e) };
+let _ = match 'try_213: {
+match rt::sys::fs::remove_tree(&dir) { Ok(v) => v, Err(e) => break 'try_213 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
-end_205__
+end_206__
 }
 });
 }
@@ -2879,9 +2893,9 @@ for fl in flags.iter() {
 assert!(text.contains(&**fl));
 }
 {
-let _layer_217 = rt::sys::SystemFs::provide();
-let _layer_218 = rt::sys::stdio::Capture::provide();
-let _layer_219 = StreamOnly::provide();
+let _layer_218 = rt::sys::SystemFs::provide();
+let _layer_219 = rt::sys::stdio::Capture::provide();
+let _layer_220 = StreamOnly::provide();
 
 assert_eq!(exec_words(&vec![Str::lit("--help")]), 0);
 assert_eq!(&*rt::sys::stdio::Capture::stdout_text()?, &*text);
@@ -2913,9 +2927,9 @@ assert!(dash_delim.delim == b'-' && matches!(dash_delim.input, Input::ImplicitSt
 // `std/cli` stops a short cluster at unknown `-x`, so `--len=-1` is rejected (not swallowed by `-d`).
 assert!(words_message(&vec![Str::lit("-hxd"), Str::lit("--len=-1")]).contains("non-negative"));
 {
-let _layer_220 = rt::sys::SystemFs::provide();
-let _layer_221 = rt::sys::stdio::Capture::provide();
-let _layer_222 = StreamOnly::provide();
+let _layer_221 = rt::sys::SystemFs::provide();
+let _layer_222 = rt::sys::stdio::Capture::provide();
+let _layer_223 = StreamOnly::provide();
 
 // Bundled `-ho<raw>` and `-Vo<raw>` are not exempted from UTF-8 validation.
 assert_eq!(exec_raw(&[heme_cli::raw_arg("-ho", &[0xff])]), 2);
@@ -3215,8 +3229,8 @@ rt::push_bytes(&mut bad, rt::text(&[&i, &",café_ok\n"]).as_bytes());
 rt::push_bytes(&mut bad, "99,ab".as_bytes());
 rt::push_byte(&mut bad, 0xff);
 rt::push_bytes(&mut bad, "cd\n".as_bytes());
-let err_line: u64 = match 'try_244: {
-let _ = match run_stream_text(&vec![Str::lit("to-json"), Str::lit("-")], &bad) { Ok(v) => v, Err(e) => break 'try_244 Err(e) };
+let err_line: u64 = match 'try_245: {
+let _ = match run_stream_text(&vec![Str::lit("to-json"), Str::lit("-")], &bad) { Ok(v) => v, Err(e) => break 'try_245 Err(e) };
 Ok(0)
 } { Ok(v) => v, Err(rt::OneOf5::A(BadUtf8::Invalid { line, at })) => {
 assert_eq!(at, 2);
@@ -3252,8 +3266,8 @@ let got = resolve_cols(spec, hdr_s.as_bytes(), &spans, Some(spans.len() as u64),
 assert_eq!(got.len() as u64, 10);
 assert!(got[0] == 0 && got[8] == 9 && got[9] == 10);
 assert_eq!(resolve_col("Cost, USD", hdr_s.as_bytes(), &spans, Some(spans.len() as u64), true, opts)?, 9);
-let no_hdr_err = match 'try_245: {
-let _ = match resolve_cols(spec, hdr_s.as_bytes(), &spans, Some(spans.len() as u64), false, opts) { Ok(v) => v, Err(e) => break 'try_245 Err(e) };
+let no_hdr_err = match 'try_246: {
+let _ = match resolve_cols(spec, hdr_s.as_bytes(), &spans, Some(spans.len() as u64), false, opts) { Ok(v) => v, Err(e) => break 'try_246 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Fault::Usage(..)) => true, };
 assert!(no_hdr_err);
@@ -3265,13 +3279,13 @@ Ok(())
 fn indexed_slice_plain_lf_and_crlf_fast_path_matches_streaming_across_64_kib_and_unterminated_tail() {
 rt::testing::check(|| {
 {
-let _layer_249 = rt::sys::SystemEnv::provide();
-let _layer_250 = rt::sys::SystemFs::provide();
-let _layer_251 = rt::sys::stdio::Capture::provide();
-let _layer_252 = SystemJobs::provide();
+let _layer_250 = rt::sys::SystemEnv::provide();
+let _layer_251 = rt::sys::SystemFs::provide();
+let _layer_252 = rt::sys::stdio::Capture::provide();
+let _layer_253 = SystemJobs::provide();
 
 let root = fresh_dir("bcsv_idx_plain")?;
-let end_246__ = 'defer_246: {
+let end_247__ = 'defer_247: {
 for mode in 0u64..2 {
 let eol = if mode == 0 {
 "\n"
@@ -3286,37 +3300,37 @@ rt::push_bytes(&mut b, rt::text(&[&"r", &i, &",value_", &i, &",tag_", &(i % 17),
 }
 rt::push_bytes(&mut b, "last,unterminated,tail".as_bytes());
 let hdr_hash = rt::hash::fnv1a(&(&b)[..4096]);
-match rt::sys::fs::write(&path, &b) { Ok(v) => v, Err(e) => break 'defer_246 Err(e.into()) };
+match rt::sys::fs::write(&path, &b) { Ok(v) => v, Err(e) => break 'defer_247 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("300"), Str::lit("--len"), Str::lit("3000"), path.clone()]), 0);
-let want_mid = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_246 Err(e.into()) };
+let want_mid = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_247 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("3995"), Str::lit("--len"), Str::lit("20"), path.clone()]), 0);
-let want_tail = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_246 Err(e.into()) };
+let want_tail = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_247 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("--stride"), Str::lit("128"), path.clone()]), 0);
 let idx_path = rt::text(&[&path, &".idx"]);
-let idx_raw = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_246 Err(e.into()) };
-let src_st = match rt::sys::fs::stat(&path) { Ok(v) => v, Err(e) => break 'defer_246 Err(e.into()) };
-let src_fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_246 Err(e.into()) };
+let idx_raw = match rt::sys::fs::read(&idx_path) { Ok(v) => v, Err(e) => break 'defer_247 Err(e.into()) };
+let src_st = match rt::sys::fs::stat(&path) { Ok(v) => v, Err(e) => break 'defer_247 Err(e.into()) };
+let src_fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_247 Err(e.into()) };
 let _src_fd_guard = Scoped::new(src_fd, rt::sys::close_quiet);
-let slc_opts = match parse_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("300"), Str::lit("--len"), Str::lit("3000"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_246 Err(e.into()) };
+let slc_opts = match parse_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("300"), Str::lit("--len"), Str::lit("3000"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_247 Err(e.into()) };
 let stamp = source_stamp(src_fd).unwrap_or_else(|| SourceStamp { ctime_ns: 0, inode: 0 });
 assert!(matches!(decode_index_checked(&idx_raw, &slc_opts, src_st.len, src_st.modified.ns as u64, stamp, hdr_hash), Some(_)));
 {
-match set_mtime_after(&idx_path, stamp.ctime_ns) { Ok(v) => v, Err(e) => break 'defer_246 Err(e.into()) };
+match set_mtime_after(&idx_path, stamp.ctime_ns) { Ok(v) => v, Err(e) => break 'defer_247 Err(e.into()) };
 assert!(matches!(try_load_sidecar_index(src_fd, &slc_opts, stamp), Some(_)));
 }
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("300"), Str::lit("--len"), Str::lit("3000"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_246 Err(e.into()) }), &*want_mid);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_247 Err(e.into()) }), &*want_mid);
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("slice"), Str::lit("--start"), Str::lit("3995"), Str::lit("--len"), Str::lit("20"), path.clone()]), 0);
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_246 Err(e.into()) }), &*want_tail);
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_247 Err(e.into()) }), &*want_tail);
 }
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_246__
+end_247__
 }
 });
 }
@@ -3456,42 +3470,42 @@ Ok(())
 fn bcsv_index_records_data_start_offset_after_post_header_comments() {
 rt::testing::check(|| {
 {
-let _layer_266 = rt::sys::SystemEnv::provide();
-let _layer_267 = rt::sys::SystemFs::provide();
-let _layer_268 = rt::sys::stdio::Capture::provide();
-let _layer_269 = SystemJobs::provide();
+let _layer_267 = rt::sys::SystemEnv::provide();
+let _layer_268 = rt::sys::SystemFs::provide();
+let _layer_269 = rt::sys::stdio::Capture::provide();
+let _layer_270 = SystemJobs::provide();
 
 let root = fresh_dir("bcsv_idx_comment")?;
-let end_264__ = 'defer_264: {
+let end_265__ = 'defer_265: {
 let no_offs: Vec<u64> = Vec::new();
 // Header + 0 comments + data.
-match verify_comment_index(&root, "none", b"h1,h2\n1,2\n3,4\n", true, 0, 6, 2, 2, &[6, 10], "2\t2\n", "1", "1", "h1,h2\n3,4\n") { Ok(v) => v, Err(e) => break 'defer_264 Err(e.into()) };
+match verify_comment_index(&root, "none", b"h1,h2\n1,2\n3,4\n", true, 0, 6, 2, 2, &[6, 10], "2\t2\n", "1", "1", "h1,h2\n3,4\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 // Header + single post-header comment + data.
-match verify_comment_index(&root, "one", b"h1,h2\n#note\n1,2\n", true, 0, 12, 1, 2, &[12], "1\t2\n", "0", "1", "h1,h2\n1,2\n") { Ok(v) => v, Err(e) => break 'defer_264 Err(e.into()) };
+match verify_comment_index(&root, "one", b"h1,h2\n#note\n1,2\n", true, 0, 12, 1, 2, &[12], "1\t2\n", "0", "1", "h1,h2\n1,2\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 // Header + multiple comments (LF, CRLF, unbalanced quote) + mid-file comment + data.
-match verify_comment_index(&root, "multi", b"h1,h2\n#c1\n#c2 \"q\r\n#c3\n1,2\n#mid\n3,4\n", true, 0, 22, 2, 2, &[22, 31], "2\t2\n", "1", "1", "h1,h2\n3,4\n") { Ok(v) => v, Err(e) => break 'defer_264 Err(e.into()) };
+match verify_comment_index(&root, "multi", b"h1,h2\n#c1\n#c2 \"q\r\n#c3\n1,2\n#mid\n3,4\n", true, 0, 22, 2, 2, &[22, 31], "2\t2\n", "1", "1", "h1,h2\n3,4\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 // Header + post-header comment + blank line (preserved as row 0) + data.
-match verify_comment_index(&root, "blank", b"h1,h2\n#note\n\n1,2\n", true, 0, 12, 2, 2, &[12, 13], "2\t2\n", "1", "1", "h1,h2\n1,2\n") { Ok(v) => v, Err(e) => break 'defer_264 Err(e.into()) };
+match verify_comment_index(&root, "blank", b"h1,h2\n#note\n\n1,2\n", true, 0, 12, 2, 2, &[12, 13], "2\t2\n", "1", "1", "h1,h2\n1,2\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 // Header + comments + EOF (terminated and unterminated, 0 data rows).
-match verify_comment_index(&root, "eof_term", b"h1,h2\n#c1\n#c2\n", true, 0, 14, 0, 2, &no_offs, "0\t2\n", "0", "5", "h1,h2\n") { Ok(v) => v, Err(e) => break 'defer_264 Err(e.into()) };
-match verify_comment_index(&root, "eof_unterm", b"h1,h2\n#tail", true, 0, 11, 0, 2, &no_offs, "0\t2\n", "0", "5", "h1,h2\n") { Ok(v) => v, Err(e) => break 'defer_264 Err(e.into()) };
+match verify_comment_index(&root, "eof_term", b"h1,h2\n#c1\n#c2\n", true, 0, 14, 0, 2, &no_offs, "0\t2\n", "0", "5", "h1,h2\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+match verify_comment_index(&root, "eof_unterm", b"h1,h2\n#tail", true, 0, 11, 0, 2, &no_offs, "0\t2\n", "0", "5", "h1,h2\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 // No header + leading comments + data, and comments-only EOF.
-match verify_comment_index(&root, "nohdr", b"#lead1\n#lead2\n1,2\n#mid\n3,4\n", false, 0, 14, 2, 2, &[14, 23], "2\t2\n", "1", "1", "3,4\n") { Ok(v) => v, Err(e) => break 'defer_264 Err(e.into()) };
-match verify_comment_index(&root, "nohdr_only", b"#only\n", false, 0, 6, 0, 0, &no_offs, "0\t0\n", "0", "5", "") { Ok(v) => v, Err(e) => break 'defer_264 Err(e.into()) };
+match verify_comment_index(&root, "nohdr", b"#lead1\n#lead2\n1,2\n#mid\n3,4\n", false, 0, 14, 2, 2, &[14, 23], "2\t2\n", "1", "1", "3,4\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
+match verify_comment_index(&root, "nohdr_only", b"#only\n", false, 0, 6, 0, 0, &no_offs, "0\t0\n", "0", "5", "") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 // UTF-8 BOM + header + post-header comment + data.
 let mut bom_after = Bytes::new();
 rt::push_byte(&mut bom_after, 0xef);
 rt::push_byte(&mut bom_after, 0xbb);
 rt::push_byte(&mut bom_after, 0xbf);
 rt::push_bytes(&mut bom_after, "h1,h2\n#note\n1,2\n".as_bytes());
-match verify_comment_index(&root, "bom_after", &bom_after, true, 3, 15, 1, 2, &[15], "1\t2\n", "0", "1", "h1,h2\n1,2\n") { Ok(v) => v, Err(e) => break 'defer_264 Err(e.into()) };
+match verify_comment_index(&root, "bom_after", &bom_after, true, 3, 15, 1, 2, &[15], "1\t2\n", "0", "1", "h1,h2\n1,2\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 // UTF-8 BOM + leading comment + quoted comment-marker header + post-header comment + data.
 let mut bom_both = Bytes::new();
 rt::push_byte(&mut bom_both, 0xef);
 rt::push_byte(&mut bom_both, 0xbb);
 rt::push_byte(&mut bom_both, 0xbf);
 rt::push_bytes(&mut bom_both, "#lead\n\"#h\",v\n#skip\n\"#r0\",10\n2,20\n".as_bytes());
-match verify_comment_index(&root, "bom_both", &bom_both, true, 3, 22, 2, 2, &[22, 31], "2\t2\n", "0", "1", "\"#h\",v\n\"#r0\",10\n") { Ok(v) => v, Err(e) => break 'defer_264 Err(e.into()) };
+match verify_comment_index(&root, "bom_both", &bom_both, true, 3, 22, 2, 2, &[22, 31], "2\t2\n", "0", "1", "\"#h\",v\n\"#r0\",10\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 // Post-header comment crossing IN_CHUNK (65536) with CRLF split across bytes 65535 and 65536.
 let mut big = Bytes::with_capacity(65544);
 rt::push_bytes(&mut big, "h1,h2\n#".as_bytes());
@@ -3499,11 +3513,11 @@ for _ in 0u64..65528 {
 rt::push_byte(&mut big, b'x');
 }
 rt::push_bytes(&mut big, "\r\n1,2\n".as_bytes());
-match verify_comment_index(&root, "split_crlf", &big, true, 0, 65537, 1, 2, &[65537], "1\t2\n", "0", "1", "h1,h2\n1,2\n") { Ok(v) => v, Err(e) => break 'defer_264 Err(e.into()) };
+match verify_comment_index(&root, "split_crlf", &big, true, 0, 65537, 1, 2, &[65537], "1\t2\n", "0", "1", "h1,h2\n1,2\n") { Ok(v) => v, Err(e) => break 'defer_265 Err(e.into()) };
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_264__
+end_265__
 }
 });
 }
@@ -3566,6 +3580,13 @@ rt::sys::fs::stat(path)
 fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
 rt::sys::fs::stat_fd(fd)
 }
+/// Initial byte reservation hint (at most `READ_BACKED_PREALLOC_CAP`) for
+/// [[std.sys.Fs.read_regular_bounded_fd]] on regular files larger than `READ_PREALLOC_CAP`.
+/// Defaults to `READ_PREALLOC_CAP` (and `priv` keeps it out of the public surface and implicit
+/// `..` forwarding); [[std.sys.SystemFs]] answers the block-backed `fstat` hint.
+fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+rt::sys::fs::read_prealloc_fd(_fd)
+}
 fn remove(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove(path)
 }
@@ -3627,11 +3648,14 @@ rt::sys::fs::sync(fd, how)
 /// request replaces the previous whole-file mode for the same open file description; repeating
 /// a held mode does not stack another lock. Conversion between shared and exclusive need not be
 /// atomic: on Linux and Windows the previous lock may be released before the new mode is
-/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. On
-/// Windows, byte-range modes (`Range*`, including `RangeTestExclusive`) overlapping the
-/// reserved sentinel byte `0x7FFF_FFFF_0000_0000` fail with `IoKind.Invalid` (`EINVAL`). To
-/// test a whole-file lock without waiting, open the file again and lock that descriptor with
-/// `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone holds it.
+/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. All
+/// byte-range modes (`Range*`, including `RangeTestExclusive` and `RangeUnlock`) require
+/// `len > 0` and `start + len <= std.sys.MAX_FILE_LEN`; `len == 0` or a range past
+/// `std.sys.MAX_FILE_LEN` fails with `IoKind.Invalid` (`EINVAL`). On Windows, byte-range modes
+/// overlapping the reserved sentinel byte `0x7FFF_FFFF_0000_0000` also fail with
+/// `IoKind.Invalid` (`EINVAL`). To test a whole-file lock without waiting, open the file again
+/// and lock that descriptor with `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone
+/// holds it.
 fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
 rt::sys::fs::lock(fd, how)
 }
@@ -3815,13 +3839,13 @@ rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
 fn bcsv_indexed_slice_bounds_header_reads_across_large_post_header_comments() {
 rt::testing::check(|| {
 {
-let _layer_273 = rt::sys::SystemEnv::provide();
-let _layer_274 = rt::sys::SystemFs::provide();
-let _layer_275 = rt::sys::stdio::Capture::provide();
-let _layer_276 = SystemJobs::provide();
+let _layer_274 = rt::sys::SystemEnv::provide();
+let _layer_275 = rt::sys::SystemFs::provide();
+let _layer_276 = rt::sys::stdio::Capture::provide();
+let _layer_277 = SystemJobs::provide();
 
 let root = fresh_dir("bcsv_idx_hdr_bound")?;
-let end_270__ = 'defer_270: {
+let end_271__ = 'defer_271: {
 let path = rt::text(&[&root, &"/huge_comment.csv"]);
 let comment_body = IN_CHUNK * 3;
 let data_start = 6u64 + 1 + comment_body + 1;
@@ -3831,30 +3855,30 @@ for _ in 0u64..comment_body {
 rt::push_byte(&mut buf, b'x');
 }
 rt::push_bytes(&mut buf, "\n1,2\n".as_bytes());
-match rt::sys::fs::write(&path, &buf) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
+match rt::sys::fs::write(&path, &buf) { Ok(v) => v, Err(e) => break 'defer_271 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("--comment"), Str::lit("#"), Str::lit("index"), Str::lit("--stride"), Str::lit("1"), path.clone()]), 0);
 {
-let src_fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
+let src_fd = match rt::sys::fs::open(&path, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_271 Err(e.into()) };
 let _src_fd_guard = Scoped::new(src_fd, rt::sys::close_quiet);
 let stamp = source_stamp(src_fd).unwrap_or_else(|| SourceStamp { ctime_ns: 0, inode: 0 });
-match set_mtime_after(&rt::text(&[&path, &".idx"]), stamp.ctime_ns) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
-let slc0 = match parse_words(&vec![Str::lit("--comment"), Str::lit("#"), Str::lit("slice"), Str::lit("--start"), Str::lit("0"), Str::lit("--len"), Str::lit("0"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
-let slc1 = match parse_words(&vec![Str::lit("--comment"), Str::lit("#"), Str::lit("slice"), Str::lit("--start"), Str::lit("0"), Str::lit("--len"), Str::lit("1"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
+match set_mtime_after(&rt::text(&[&path, &".idx"]), stamp.ctime_ns) { Ok(v) => v, Err(e) => break 'defer_271 Err(e.into()) };
+let slc0 = match parse_words(&vec![Str::lit("--comment"), Str::lit("#"), Str::lit("slice"), Str::lit("--start"), Str::lit("0"), Str::lit("--len"), Str::lit("0"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_271 Err(e.into()) };
+let slc1 = match parse_words(&vec![Str::lit("--comment"), Str::lit("#"), Str::lit("slice"), Str::lit("--start"), Str::lit("0"), Str::lit("--len"), Str::lit("1"), path.clone()]) { Ok(v) => v, Err(e) => break 'defer_271 Err(e.into()) };
 {
-let _layer_272 = ForbidReadRangeFs::provide(IN_CHUNK, data_start);
+let _layer_273 = ForbidReadRangeFs::provide(IN_CHUNK, data_start);
 
 rt::sys::stdio::Capture::clear_stdout();
-assert!((match try_indexed_slice(src_fd, &slc0) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) }));
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) }), "h1,h2\n");
+assert!((match try_indexed_slice(src_fd, &slc0) { Ok(v) => v, Err(e) => break 'defer_271 Err(e.into()) }));
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_271 Err(e.into()) }), "h1,h2\n");
 rt::sys::stdio::Capture::clear_stdout();
-assert!((match try_indexed_slice(src_fd, &slc1) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) }));
-assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) }), "h1,h2\n1,2\n");
+assert!((match try_indexed_slice(src_fd, &slc1) { Ok(v) => v, Err(e) => break 'defer_271 Err(e.into()) }));
+assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_271 Err(e.into()) }), "h1,h2\n1,2\n");
 Ok(())
 }
 }
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_270__
+end_271__
 }
 });
 }
@@ -3863,29 +3887,29 @@ end_270__
 fn bcsv_index_reports_physical_line_and_byte_offset_after_post_header_comments() {
 rt::testing::check(|| {
 {
-let _layer_279 = rt::sys::SystemEnv::provide();
-let _layer_280 = rt::sys::SystemFs::provide();
-let _layer_281 = rt::sys::stdio::Capture::provide();
-let _layer_282 = SystemJobs::provide();
+let _layer_280 = rt::sys::SystemEnv::provide();
+let _layer_281 = rt::sys::SystemFs::provide();
+let _layer_282 = rt::sys::stdio::Capture::provide();
+let _layer_283 = SystemJobs::provide();
 
 let root = fresh_dir("bcsv_idx_err_line")?;
-let end_277__ = 'defer_277: {
+let end_278__ = 'defer_278: {
 let path = rt::text(&[&root, &"/bad.csv"]);
-match rt::sys::write_text(&path, "h\n#note\na\"b\n") { Ok(v) => v, Err(e) => break 'defer_277 Err(e.into()) };
+match rt::sys::write_text(&path, "h\n#note\na\"b\n") { Ok(v) => v, Err(e) => break 'defer_278 Err(e.into()) };
 let words: Vec<Str> = vec![Str::lit("--strict"), Str::lit("--comment"), Str::lit("#"), Str::lit("index"), path.clone()];
 let raw = bcsv_raw_of_words(&words);
-let loc: (u64, u64) = match 'try_278: {
-let _ = match run_raw(&raw) { Ok(v) => v, Err(e) => break 'try_278 Err(e) };
+let loc: (u64, u64) = match 'try_279: {
+let _ = match run_raw(&raw) { Ok(v) => v, Err(e) => break 'try_279 Err(e) };
 Ok((0, 0))
-} { Ok(v) => v, Err(rt::OneOf5::B(heme_csv_lib::Error::BareQuote { line, offset })) => (line, offset), Err(e) => break 'defer_277 Err(e.into()), };
+} { Ok(v) => v, Err(rt::OneOf5::B(heme_csv_lib::Error::BareQuote { line, offset })) => (line, offset), Err(e) => break 'defer_278 Err(e.into()), };
 assert!(loc == (3, 10));
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&words), 2);
-assert_eq!(&*(match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_277 Err(e.into()) }), "hcsv: quote inside an unquoted field at line 3, byte 10\n");
+assert_eq!(&*(match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_278 Err(e.into()) }), "hcsv: quote inside an unquoted field at line 3, byte 10\n");
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_277__
+end_278__
 }
 });
 }
@@ -3893,19 +3917,19 @@ end_277__
 #[test]
 fn w33bcsv_moments_stays_free_of_nan_when_sum_delta_or_merge_overflows_f64() {
 rt::testing::check(|| {
-let mut m1 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut m1 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 m1.add_f64(1.0e308);
 m1.add_f64(1.0e308);
 assert!(m1.total_sum().is_infinite() && m1.total_sum() > 0.0);
 assert!(m1.mean_val() == 1.0e308);
 assert!(m1.m2 == 0.0);
-let mut m2 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut m2 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 m2.add_f64(-1.0e308);
 m2.add_f64(-1.0e308);
 assert!(m2.total_sum().is_infinite() && m2.total_sum() < 0.0);
 assert!(m2.mean_val() == -1.0e308);
 // Opposite-sign wide inputs overflow dx = x - anchor; mean and scaled stddev stay finite and exact.
-let mut m3 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut m3 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 m3.add_f64(1.5e308);
 m3.add_f64(-1.5e308);
 assert!(m3.total_sum() == 0.0);
@@ -3913,7 +3937,7 @@ assert!(m3.mean_val() == 0.0);
 assert!(m3.m2.is_finite() && m3.m2 > 0.0);
 assert!(m3.stddev_val() == 1.5e308);
 // Overflowing sum followed by cancellation keeps mean_val positive, total_sum non-NaN, and stddev accurate.
-let mut m4 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut m4 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 m4.add_f64(1.0e308);
 m4.add_f64(1.0e308);
 m4.add_f64(-1.0e308);
@@ -3933,13 +3957,13 @@ assert!(merged.stddev_val() == 1.0e308);
 let rendered = run_stream_text(&vec![Str::lit("stats"), Str::lit("v")], b"v\n1e308\n1e308\n")?;
 assert!(!rendered.contains("NaN") && !rendered.contains("nan"));
 // Guard against ha rounding 1 ULP past HALF_MAX to 2^1023 after >= 2^53 merge doublings.
-let mut big = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut big = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 big.add_f64(1.7976931348623157e308);
 for _ in 0u64..55 {
 let dup = big;
 big.merge(dup);
 }
-let mut wide = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut wide = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 wide.add_f64(2.9937604643020797e292);
 wide.merge(big);
 let mut wide_add = wide;
@@ -3947,7 +3971,7 @@ wide_add.add_f64(-1.7976931348623157e308);
 assert!(wide_add.mean_val().is_finite() && wide_add.mean_val() > 1.7e308);
 assert!(wide_add.m2.is_finite() && wide_add.m2 > 0.0);
 assert_rel_close(wide_add.stddev_val(), 2.1177548319895424e300, 1e-14);
-let mut neg_one = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut neg_one = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 neg_one.add_f64(-1.7976931348623157e308);
 let mut wide_merge = wide;
 wide_merge.merge(neg_one);
@@ -3978,27 +4002,27 @@ assert_eq!(&*run_stream_text(&vec![Str::lit("stats"), Str::lit("v")], b"v\n0\n1e
 assert_eq!(&*run_stream_text(&vec![Str::lit("stats"), Str::lit("v")], b"v\n1e308\n1.5e308\n")?, "count,sum,min,max,mean,stddev\n2,inf,1e308,1.5e308,1.25e308,2.5e307\n");
 assert_eq!(&*run_stream_text(&vec![Str::lit("stats"), Str::lit("v")], b"v\n-1e308\n1e308\n")?, "count,sum,min,max,mean,stddev\n2,0.0,-1e308,1e308,0.0,1e308\n");
 // Exact extreme endpoints, shifted huge cluster, and subnormal pairs.
-let mut ext = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut ext = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 ext.add_f64(-f64::MAX);
 ext.add_f64(f64::MAX);
 assert!(ext.mean_val() == 0.0);
 assert!(ext.stddev_val() == f64::MAX);
-let mut adj = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut adj = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 let step_hi = f64::from_bits(0x7ca0_0000_0000_0000); // 2^971
 adj.add_f64(1.0e308);
 adj.add_f64(1.0e308 + step_hi);
 assert_rel_close(adj.stddev_val(), step_hi * 0.5, 1e-15);
 let subs: [(f64, f64); 4] = [(1e-320f64, 5e-321f64), (2e-320f64, 1e-320f64), (1e-323f64, 5e-324f64), (f64::from_bits(1), 0.0f64)];
 for &pair in subs.iter() {
-let mut sub = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut sub = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 sub.add_f64(0.0);
 sub.add_f64(pair.0);
 assert!(sub.stddev_val() == pair.1);
 }
 // Chan merge across extreme scales, mixed scales, and large counts.
-let mut z = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut z = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 z.add_f64(0.0);
-let mut hi155 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut hi155 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 hi155.add_f64(1e155);
 for _ in 0u64..17 {
 let dz = z;
@@ -4009,9 +4033,9 @@ hi155.merge(dh);
 let mut m155 = z;
 m155.merge(hi155);
 assert!(m155.stddev_val() == 5e154);
-let mut pos_max = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut pos_max = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 pos_max.add_f64(f64::MAX);
-let mut neg_max = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut neg_max = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 neg_max.add_f64(-f64::MAX);
 for _ in 0u64..20 {
 let dp = pos_max;
@@ -4022,40 +4046,40 @@ neg_max.merge(dn);
 let mut m_max = neg_max;
 m_max.merge(pos_max);
 assert_rel_close(m_max.stddev_val(), f64::MAX, 1e-14);
-let mut tiny_z = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut tiny_z = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 tiny_z.add_f64(0.0);
 tiny_z.add_f64(0.0);
-let mut tiny_v = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut tiny_v = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 tiny_v.add_f64(1e-200);
 tiny_v.add_f64(1e-200);
 let mut m_tiny = tiny_z;
 m_tiny.merge(tiny_v);
 assert!(m_tiny.stddev_val() == 5e-201);
 // Equal-mean merge of already-scaled buckets.
-let mut eq_a = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut eq_a = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 eq_a.add_f64(0.0);
 eq_a.add_f64(1e155);
 let eq_b = eq_a;
 eq_a.merge(eq_b);
 assert!(eq_a.stddev_val() == 5e154);
 // Merging opposite extremes discards the negligible tiny m2 without shift overflow.
-let mut mix_lo = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut mix_lo = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 mix_lo.add_f64(0.0);
 mix_lo.add_f64(1e-320);
-let mut mix_hi = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0 };
+let mut mix_hi = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
 mix_hi.add_f64(0.0);
 mix_hi.add_f64(1e308);
 mix_lo.merge(mix_hi);
 assert_rel_close(mix_lo.stddev_val(), 4.330127018922193e307, 1e-14);
 // Parallel --jobs 2 end-to-end CSV exceeding 2 * 64 KiB stripe threshold.
 {
-let _layer_290 = rt::sys::SystemEnv::provide();
-let _layer_291 = rt::sys::SystemFs::provide();
-let _layer_292 = rt::sys::stdio::Capture::provide();
-let _layer_293 = SystemJobs::provide();
+let _layer_291 = rt::sys::SystemEnv::provide();
+let _layer_292 = rt::sys::SystemFs::provide();
+let _layer_293 = rt::sys::stdio::Capture::provide();
+let _layer_294 = SystemJobs::provide();
 
 let root = fresh_dir("bcsv_stats_scaled")?;
-let end_287__ = 'defer_287: {
+let end_288__ = 'defer_288: {
 let p = rt::text(&[&root, &"/wide.csv"]);
 let mut buf = Bytes::with_capacity(400000);
 rt::push_bytes(&mut buf, "v\n".as_bytes());
@@ -4065,23 +4089,186 @@ rt::push_bytes(&mut buf, "0\n".as_bytes());
 for _ in 0u64..40000 {
 rt::push_bytes(&mut buf, "1e155\n".as_bytes());
 }
-match rt::sys::fs::write(&p, &buf) { Ok(v) => v, Err(e) => break 'defer_287 Err(e.into()) };
+match rt::sys::fs::write(&p, &buf) { Ok(v) => v, Err(e) => break 'defer_288 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stdout();
 assert_eq!(exec_words(&vec![Str::lit("--jobs"), Str::lit("2"), Str::lit("stats"), Str::lit("v"), p.clone()]), 0);
-let par_out = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_287 Err(e.into()) };
+let par_out = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_288 Err(e.into()) };
 let want_prefix = "count,sum,min,max,mean,stddev\n80000,4e159,0.0,1e155,5e154,";
 assert!(par_out.starts_with(want_prefix));
 let tail = &par_out[want_prefix.len()..par_out.len() - 1];
 let Some(NumVal::Float(sd)) = parse_num_range(tail.as_bytes(), 0, tail.len() as u64) else {
 assert!(false);
-break 'defer_287 Ok(());
+break 'defer_288 Ok(());
 };
 assert_rel_close(sd, 5e154, 1e-14);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_287__
+end_288__
 }
+});
+}
+
+#[test]
+fn bcsv_stats_keeps_finite_sum_and_mean_after_intermediate_overflow() {
+rt::testing::check(|| {
+let want_pos = "count,sum,min,max,mean,stddev\n5,1.0,-1e308,1e308,0.2,";
+assert!(run_stream_text(&vec![Str::lit("stats"), Str::lit("v")], b"v\n1e308\n1e308\n1\n-1e308\n-1e308\n")?.starts_with(want_pos));
+assert!(run_stream_text(&vec![Str::lit("stats"), Str::lit("v")], b"v\n1e308\n-1e308\n1\n1e308\n-1e308\n")?.starts_with(want_pos));
+assert!(run_stream_text(&vec![Str::lit("stats"), Str::lit("v")], b"v\n1e308\n1e308\n-1e308\n-1e308\n1\n")?.starts_with(want_pos));
+assert!(run_stream_text(&vec![Str::lit("stats"), Str::lit("v")], b"v\n1e308\ninf\n1e308\n-inf\n1\nNaN\n-1e308\n-1e308\n")?.starts_with(want_pos));
+let want_neg = "count,sum,min,max,mean,stddev\n5,-1.0,-1e308,1e308,-0.2,";
+assert!(run_stream_text(&vec![Str::lit("stats"), Str::lit("v")], b"v\n-1e308\n-1e308\n-1\n1e308\n1e308\n")?.starts_with(want_neg));
+// True overflowing sums report signed infinity while keeping finite means.
+assert_eq!(&*run_stream_text(&vec![Str::lit("stats"), Str::lit("v")], b"v\n1e308\n1e308\n")?, "count,sum,min,max,mean,stddev\n2,inf,1e308,1e308,1e308,0.0\n");
+assert_eq!(&*run_stream_text(&vec![Str::lit("stats"), Str::lit("v")], b"v\n-1e308\n-1e308\n")?, "count,sum,min,max,mean,stddev\n2,-inf,-1e308,-1e308,-1e308,0.0\n");
+let mut max3 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+for _ in 0u64..3 {
+max3.add_f64(f64::MAX);
+}
+assert!(max3.total_sum().is_infinite() && max3.total_sum() > 0.0);
+assert!(max3.mean_val() == f64::MAX);
+// Explicit non-finite add_f64 inputs terminate without scaling forever and propagate.
+let mut pos_inf = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+for &x in [1.0e308f64, 1.0e308f64, f64::INFINITY].iter() {
+pos_inf.add_f64(x);
+}
+assert!(pos_inf.total_sum().is_infinite() && pos_inf.total_sum() > 0.0);
+assert!(pos_inf.mean_val().is_infinite() && pos_inf.mean_val() > 0.0);
+let mut neg_inf = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+for &x in [1.0e308f64, 1.0e308f64, f64::NEG_INFINITY].iter() {
+neg_inf.add_f64(x);
+}
+assert!(neg_inf.total_sum().is_infinite() && neg_inf.total_sum() < 0.0);
+assert!(neg_inf.mean_val().is_infinite() && neg_inf.mean_val() < 0.0);
+let mut nan_m = pos_inf;
+nan_m.add_f64(f64::NEG_INFINITY);
+assert!(nan_m.total_sum().is_nan() && nan_m.mean_val().is_nan());
+let mut nan_in = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+for &x in [1.0e308f64, 1.0e308f64, f64::NAN].iter() {
+nan_in.add_f64(x);
+}
+assert!(nan_in.total_sum().is_nan() && nan_in.mean_val().is_nan());
+// Merge across distinct sum_scale values (0, 1, and 2) in both directions.
+let mut p2 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+p2.add_f64(1.0e308);
+p2.add_f64(1.0e308);
+let mut p4 = p2;
+p4.merge(p2);
+let mut n2 = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+n2.add_f64(-1.0e308);
+n2.add_f64(-1.0e308);
+let mut unit = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+unit.add_f64(1.0);
+let mut lo_hi = unit;
+lo_hi.merge(p4);
+lo_hi.merge(n2);
+lo_hi.merge(n2);
+assert!(lo_hi.total_sum() == 1.0 && lo_hi.mean_val() == 1.0 / 9.0);
+let mut hi_lo = p4;
+hi_lo.merge(n2);
+hi_lo.merge(unit);
+hi_lo.merge(n2);
+assert!(hi_lo.total_sum() == 1.0 && hi_lo.mean_val() == 1.0 / 9.0);
+// Rescale before dividing in mean_val so tiny residual sums avoid premature underflow.
+let mut sub_mean = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+for &x in [1.0e308f64, 1.0e308f64, 3e-323f64, -1.0e308f64, -1.0e308f64].iter() {
+sub_mean.add_f64(x);
+}
+assert!(sub_mean.total_sum() == 3e-323 && sub_mean.mean_val() == 5e-324);
+let p1023 = f64::from_bits(0x7fe0_0000_0000_0000);
+let mut deep_mean = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+for _ in 0u64..1024 {
+deep_mean.add_f64(p1023);
+}
+deep_mean.add_f64(1e-304);
+for _ in 0u64..1024 {
+deep_mean.add_f64(-p1023);
+}
+assert!(deep_mean.total_sum() == 1e-304 && deep_mean.mean_val() == 1e-304 / 2049.0);
+// Exact cancellation (including non-zero `sum == -sum_comp`) resets `sum_scale` so later
+// subnormals survive `add_f64` and both `merge` orders.
+let cancel_seqs: Vec<Vec<f64>> = vec![vec![1.0e308f64, 1.0e308f64, -1.0e308f64, -1.0e308f64], vec![1.0e308f64, 1.0e308f64, 1.0, -1.0e308f64, -1.0e308f64, -1.0], vec![1.0e308f64, 1.0e308f64, 1e-323, -1.0e308f64, -1.0e308f64, -1e-323]];
+let mut tiny = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+tiny.add_f64(5e-324);
+for seq in cancel_seqs.iter() {
+let mut cancel = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+for &x in seq.iter() {
+cancel.add_f64(x);
+}
+assert!(cancel.sum == 0.0 && cancel.sum_comp == 0.0 && cancel.sum_scale == 0);
+let mut after_cancel = cancel;
+after_cancel.add_f64(5e-324);
+assert!(after_cancel.total_sum() == 5e-324);
+let mut cancel_tiny = cancel;
+cancel_tiny.merge(tiny);
+let mut tiny_cancel = tiny;
+tiny_cancel.merge(cancel);
+assert!(cancel_tiny.total_sum() == 5e-324 && tiny_cancel.total_sum() == 5e-324);
+}
+// Parallel --jobs 2 end-to-end CSV exceeding IN_CHUNK + 2 * 64 KiB stripe threshold.
+{
+let _layer_307 = rt::sys::SystemEnv::provide();
+let _layer_308 = rt::sys::SystemFs::provide();
+let _layer_309 = rt::sys::stdio::Capture::provide();
+let _layer_310 = SystemJobs::provide();
+
+let root = fresh_dir("bcsv_stats_scaled_sum")?;
+let end_304__ = 'defer_304: {
+let p = rt::text(&[&root, &"/cancel.csv"]);
+let mut body = Str::lit("v\n1e308\n1e308\n");
+for _ in 0u64..60000 {
+body.push_str("0\n");
+}
+body.push_str("1\n");
+for _ in 0u64..60000 {
+body.push_str("0\n");
+}
+body.push_str("-1e308\n-1e308\n");
+match rt::sys::write_text(&p, &body) { Ok(v) => v, Err(e) => break 'defer_304 Err(e.into()) };
+rt::sys::stdio::Capture::clear_stdout();
+assert_eq!(exec_words(&vec![Str::lit("--jobs"), Str::lit("2"), Str::lit("stats"), Str::lit("v"), p.clone()]), 0);
+let par_out = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_304 Err(e.into()) };
+assert!(par_out.starts_with("count,sum,min,max,mean,stddev\n120005,1.0,-1e308,1e308,"));
+Ok(())
+};
+rt::sys::fs::remove_tree(&root).unwrap_or_else(|_| ());
+end_304__
+}
+});
+}
+
+#[test]
+fn bcsv_stats_renormalizes_cancelling_compensated_sum_before_dividing_mean() {
+rt::testing::check(|| {
+let want = "count,sum,min,max,mean,stddev\n5,2.0,-1e100,1e100,0.4,";
+let out = run_stream_text(&vec![Str::lit("stats"), Str::lit("v")], b"v\n1e100\n1e16\n-1e100\n2\n-1e16\n")?;
+assert!(out.starts_with(want));
+// Same cancellation after intermediate overflow (sum_scale != 0).
+let mut scaled = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+let vals = [1.0e308f64, 1.0e308f64, 1.0e16f64, -1.0e308f64, -1.0e308f64, 2.0f64, -1.0e16f64];
+for &x in vals.iter() {
+scaled.add_f64(x);
+}
+assert!(scaled.total_sum() == 2.0 && scaled.mean_val() == 2.0 / 7.0);
+// Low-order bit in sum_comp survives division ((2^53 + 1) / 3), and cancellation yields 0.
+let mut half_ulp = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+for &x in [9007199254740992.0f64, 1.0f64, 0.0f64].iter() {
+half_ulp.add_f64(x);
+}
+assert!(half_ulp.mean_val() == 3002399751580331.0);
+let mut zero = Moments { n: 0, anchor: 0.0, sum: 0.0, sum_comp: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+for &x in [1.0e100f64, 1.0e16f64, -1.0e100f64, -1.0e16f64].iter() {
+zero.add_f64(x);
+}
+assert!(zero.mean_val() == 0.0);
+// Same-sign overflow skips renormalization; near-MAX opposite-sign avoids subtraction overflow.
+let same_ovf = Moments { n: 2, sum: 1.0e308, sum_comp: 1.0e308, anchor: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+assert!(same_ovf.mean_val() == 1.0e308);
+let p970 = f64::from_bits(0x7c90_0000_0000_0000);
+let near_max = Moments { n: 2, sum: 3.0 * p970, sum_comp: -f64::MAX, anchor: 0.0, min: 0.0, max: 0.0, mean_off: 0.0, m2: 0.0, m2_scale: 0, sum_scale: 0 };
+assert!(near_max.mean_val() == (-f64::MAX + 3.0 * p970) * 0.5);
+Ok(())
 });
 }
 
@@ -4131,6 +4318,9 @@ Ok(Stat { inode: 0, inode_hi: 0, ..st })
 } else {
 Ok(st)
 }
+}
+fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+rt::sys::fs::read_prealloc_fd(_fd)
 }
 fn remove(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove(path)
@@ -4280,23 +4470,23 @@ rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
 fn bcsv_index_refuses_o_and_default_sidecar_paths_that_alias_the_input_csv() {
 rt::testing::check(|| {
 {
-let _layer_302 = rt::sys::SystemEnv::provide();
-let _layer_303 = rt::sys::SystemFs::provide();
-let _layer_304 = rt::sys::stdio::Capture::provide();
-let _layer_305 = SystemJobs::provide();
+let _layer_322 = rt::sys::SystemEnv::provide();
+let _layer_323 = rt::sys::SystemFs::provide();
+let _layer_324 = rt::sys::stdio::Capture::provide();
+let _layer_325 = SystemJobs::provide();
 
 let root = fresh_dir("bcsv_index_same_file")?;
-let end_294__ = 'defer_294: {
+let end_314__ = 'defer_314: {
 let src = rt::text(&[&root, &"/data.csv"]);
 let body = "id,val\n1,alpha\n2,beta\n";
-match rt::sys::fs::write(&src, &body.as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+match rt::sys::fs::write(&src, &body.as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) };
 let dot_alias = rt::text(&[&root, &"/./data.csv"]);
 let hard = rt::text(&[&root, &"/hard.csv"]);
-match rt::sys::fs::link_os(&rt::OsPath::from_str(&src), &rt::OsPath::from_str(&hard)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+match rt::sys::fs::link_os(&rt::OsPath::from_str(&src), &rt::OsPath::from_str(&hard)) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) };
 let sym = rt::text(&[&root, &"/sym.csv"]);
 let mut cases: Vec<(Str, Str)> = vec![(src.clone(), src.clone()), (dot_alias.clone(), src.clone()), (hard.clone(), src.clone())];
 {
-match rt::sys::fs::symlink(&src, &sym) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+match rt::sys::fs::symlink(&src, &sym) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) };
 cases.push((sym.clone(), src.clone()));
 cases.push((src.clone(), sym.clone()));
 cases.push((rt::text(&[&root, &"/./sym.csv"]), sym.clone()));
@@ -4304,84 +4494,203 @@ cases.push((rt::text(&[&root, &"/./sym.csv"]), sym.clone()));
 for (out_p, in_p) in cases.iter() {
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), rt::owned(&out_p), rt::owned(&in_p)]), 2);
-assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).contains("same file as input"));
-assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }), AsRef::<str>::as_ref(&body));
-assert_eq!(&*(match rt::sys::fs::read_text(&hard) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }), AsRef::<str>::as_ref(&body));
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }).contains("same file as input"));
+assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }), AsRef::<str>::as_ref(&body));
+assert_eq!(&*(match rt::sys::fs::read_text(&hard) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }), AsRef::<str>::as_ref(&body));
 {
-assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&sym)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).kind, FileKind::Symlink));
+assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&sym)) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }).kind, FileKind::Symlink));
 }
 }
 // Default sidecar hard-linked to the input is also refused without overwriting either.
 let sidecar = rt::text(&[&root, &"/data.csv.idx"]);
-match rt::sys::fs::link_os(&rt::OsPath::from_str(&src), &rt::OsPath::from_str(&sidecar)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+match rt::sys::fs::link_os(&rt::OsPath::from_str(&src), &rt::OsPath::from_str(&sidecar)) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) };
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::lit("index"), src.clone()]), 2);
-assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).contains("same file as input"));
-assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }), AsRef::<str>::as_ref(&body));
-assert_eq!(&*(match rt::sys::fs::read_text(&sidecar) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }), AsRef::<str>::as_ref(&body));
-match rt::sys::fs::remove(&sidecar) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }).contains("same file as input"));
+assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }), AsRef::<str>::as_ref(&body));
+assert_eq!(&*(match rt::sys::fs::read_text(&sidecar) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }), AsRef::<str>::as_ref(&body));
+match rt::sys::fs::remove(&sidecar) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) };
 // Positive controls: distinct -o, overwriting an existing .idx, and replacing a dangling symlink.
 let out_idx = rt::text(&[&root, &"/custom.idx"]);
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), out_idx.clone(), src.clone()]), 0);
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), out_idx.clone(), src.clone()]), 0);
-assert!((match rt::sys::fs::exists(&out_idx) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }));
+assert!((match rt::sys::fs::exists(&out_idx) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }));
 {
 let dangling = rt::text(&[&root, &"/dangling.idx"]);
-match rt::sys::fs::symlink(&rt::text(&[&root, &"/missing.idx"]), &dangling) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+match rt::sys::fs::symlink(&rt::text(&[&root, &"/missing.idx"]), &dangling) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), dangling.clone(), src.clone()]), 0);
-assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&dangling)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).kind, FileKind::File));
+assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&dangling)) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }).kind, FileKind::File));
 }
 // Missing file identity fails closed for existing outputs and live symlinks, while missing
 // outputs (and a dangling symlink when the input is a regular file) still succeed.
 for &mode in [ZeroFileIdMode::All, ZeroFileIdMode::FdOnly, ZeroFileIdMode::LstatOnly].iter() {
 {
-let _layer_297 = ZeroFileIdFs::provide(mode);
+let _layer_317 = ZeroFileIdFs::provide(mode);
 
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), dot_alias.clone(), src.clone()]), 2);
-assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).contains("file identity unavailable"));
-assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }), AsRef::<str>::as_ref(&body));
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }).contains("file identity unavailable"));
+assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }), AsRef::<str>::as_ref(&body));
 }
 }
 {
 for &mode in [ZeroFileIdMode::All, ZeroFileIdMode::FdOnly, ZeroFileIdMode::FollowOnly].iter() {
 {
-let _layer_299 = ZeroFileIdFs::provide(mode);
+let _layer_319 = ZeroFileIdFs::provide(mode);
 
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), sym.clone(), src.clone()]), 2);
-assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).contains("file identity unavailable"));
-assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&sym)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).kind, FileKind::Symlink));
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }).contains("file identity unavailable"));
+assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&sym)) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }).kind, FileKind::Symlink));
 }
 }
 let dangling_zero = rt::text(&[&root, &"/dangling_zero.idx"]);
-match rt::sys::fs::symlink(&rt::text(&[&root, &"/missing_zero.idx"]), &dangling_zero) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) };
+match rt::sys::fs::symlink(&rt::text(&[&root, &"/missing_zero.idx"]), &dangling_zero) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) };
 {
-let _layer_300 = ZeroFileIdFs::provide(ZeroFileIdMode::All);
+let _layer_320 = ZeroFileIdFs::provide(ZeroFileIdMode::All);
 
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), dangling_zero.clone(), sym.clone()]), 2);
-assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).contains("file identity unavailable"));
-assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&dangling_zero)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).kind, FileKind::Symlink));
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }).contains("file identity unavailable"));
+assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&dangling_zero)) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }).kind, FileKind::Symlink));
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), dangling_zero.clone(), src.clone()]), 0);
-assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&dangling_zero)) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).kind, FileKind::File));
+assert!(matches!((match rt::sys::fs::stat_os(&rt::OsPath::from_str(&dangling_zero)) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }).kind, FileKind::File));
 }
 }
 let fresh_zero = rt::text(&[&root, &"/fresh_zero.idx"]);
 {
-let _layer_301 = ZeroFileIdFs::provide(ZeroFileIdMode::All);
+let _layer_321 = ZeroFileIdFs::provide(ZeroFileIdMode::All);
 
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), fresh_zero.clone(), src.clone()]), 0);
-assert!((match rt::sys::fs::exists(&fresh_zero) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }));
+assert!((match rt::sys::fs::exists(&fresh_zero) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }));
 rt::sys::stdio::Capture::clear_stderr();
 assert_eq!(exec_words(&vec![Str::lit("index"), Str::lit("-o"), fresh_zero.clone(), src.clone()]), 2);
-assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }).contains("file identity unavailable"));
+assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }).contains("file identity unavailable"));
 }
-assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_294 Err(e.into()) }), AsRef::<str>::as_ref(&body));
+assert_eq!(&*(match rt::sys::fs::read_text(&src) { Ok(v) => v, Err(e) => break 'defer_314 Err(e.into()) }), AsRef::<str>::as_ref(&body));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_294__
+end_314__
 }
+});
+}
+
+#[test]
+fn select_quotes_leading_utf_8_bom_in_first_output_field_so_downstream_keeps_it() {
+rt::testing::check(|| {
+let bom_col2: &[u8] = b"a,\xef\xbb\xbfb\n1,\xef\xbb\xbf2\n";
+let out = run_stream_text(&vec![Str::lit("select"), Str::lit("2"), Str::lit("-")], bom_col2)?;
+assert_eq!(&*out, &*bytes_to_str(b"\"\xef\xbb\xbfb\"\n\xef\xbb\xbf2\n")?);
+// Round-trip through a second default-BOM select preserves the header and row bytes.
+let rt = run_stream_text(&vec![Str::lit("select"), Str::lit("1"), Str::lit("-")], out.as_bytes())?;
+assert_eq!(&*rt, &*out);
+// Reordered and repeated projections quote only output column 0 of the first row.
+let reord = run_stream_text(&vec![Str::lit("select"), Str::lit("2,1"), Str::lit("-")], b"a,\xef\xbb\xbfb\n1,2\n")?;
+assert_eq!(&*reord, &*bytes_to_str(b"\"\xef\xbb\xbfb\",a\n2,1\n")?);
+let rep = run_stream_text(&vec![Str::lit("select"), Str::lit("2,2"), Str::lit("-")], b"a,\xef\xbb\xbfb\n")?;
+assert_eq!(&*rep, &*bytes_to_str(b"\"\xef\xbb\xbfb\",\xef\xbb\xbfb\n")?);
+// --no-headers, originally quoted column 1, double BOM, escaped quote, and custom quote.
+let nohdr = run_stream_text(&vec![Str::lit("--no-headers"), Str::lit("select"), Str::lit("2"), Str::lit("-")], b"a,\xef\xbb\xbfx\n")?;
+assert_eq!(&*nohdr, &*bytes_to_str(b"\"\xef\xbb\xbfx\"\n")?);
+let quoted = run_stream_text(&vec![Str::lit("select"), Str::lit("1,2"), Str::lit("-")], b"\"\xef\xbb\xbfa\",b\n1,2\n")?;
+assert_eq!(&*quoted, &*bytes_to_str(b"\"\xef\xbb\xbfa\",b\n1,2\n")?);
+let dbl = run_stream_text(&vec![Str::lit("select"), Str::lit("1"), Str::lit("-")], b"\xef\xbb\xbf\xef\xbb\xbfa,b\n")?;
+assert_eq!(&*dbl, &*bytes_to_str(b"\"\xef\xbb\xbfa\"\n")?);
+let esc = run_stream_text(&vec![Str::lit("select"), Str::lit("2"), Str::lit("-")], b"a,\"\xef\xbb\xbf\"\"x\"\n")?;
+assert_eq!(&*esc, &*bytes_to_str(b"\"\xef\xbb\xbf\"\"x\"\n")?);
+let bare = run_stream_text(&vec![Str::lit("select"), Str::lit("2"), Str::lit("-")], b"a,\xef\xbb\xbf\"x\n")?;
+assert_eq!(&*bare, &*bytes_to_str(b"\"\xef\xbb\xbf\"\"x\"\n")?);
+let sq = run_stream_text(&vec![Str::lit("-q"), Str::lit("'"), Str::lit("select"), Str::lit("2"), Str::lit("-")], b"a,\xef\xbb\xbfb\n")?;
+assert_eq!(&*sq, &*bytes_to_str(b"'\xef\xbb\xbfb'\n")?);
+let chunked = run_stream_chunked(&vec![Str::lit("select"), Str::lit("2"), Str::lit("-")], bom_col2, 1)?;
+assert_eq!(&*chunked, &*out);
+// --keep-bom keeps a raw byte-0 file BOM, while still quoting promoted/quoted/commented BOMs.
+let raw_bom: &[u8] = b"\xef\xbb\xbfa,b\n1,2\n";
+let kept = run_stream_text(&vec![Str::lit("--keep-bom"), Str::lit("select"), Str::lit("1,2"), Str::lit("-")], raw_bom)?;
+assert_eq!(&*kept, &*bytes_to_str(raw_bom)?);
+assert_eq!(&*run_stream_text(&vec![Str::lit("select"), Str::lit("a"), Str::lit("-")], kept.as_bytes())?, "a\n1\n");
+let kept_nh = run_stream_text(&vec![Str::lit("--keep-bom"), Str::lit("--no-headers"), Str::lit("select"), Str::lit("1,2"), Str::lit("-")], raw_bom)?;
+assert_eq!(&*kept_nh, &*kept);
+let prom_in: &[u8] = b"a,\xef\xbb\xbfb\n1,2\n";
+assert_eq!(&*run_stream_text(&vec![Str::lit("--keep-bom"), Str::lit("select"), Str::lit("2,1"), Str::lit("-")], prom_in)?, &*reord);
+let q_in: &[u8] = b"\"\xef\xbb\xbfa\",b\n1,2\n";
+assert_eq!(&*run_stream_text(&vec![Str::lit("--keep-bom"), Str::lit("select"), Str::lit("1,2"), Str::lit("-")], q_in)?, &*quoted);
+let after_cmt: &[u8] = b"# c\n\xef\xbb\xbfa,b\n1,2\n";
+let kept_c = run_stream_text(&vec![Str::lit("--keep-bom"), Str::lit("--comment"), Str::lit("#"), Str::lit("select"), Str::lit("1,2"), Str::lit("-")], after_cmt)?;
+assert_eq!(&*kept_c, &*quoted);
+Ok(())
+});
+}
+
+#[test]
+fn filter_preserves_exact_unsigned_64_bit_integer_ordering() {
+rt::testing::check(|| {
+let mut csv_in = Str::lit("id\n9223372036854775807\n9223372036854775808\n9223372036854775809\n");
+csv_in.push_str("18446744073709551614\n18446744073709551615\n18446744073709551616\n");
+let gt = run_stream_text(&vec![Str::lit("filter"), Str::lit("id"), Str::lit(">"), Str::lit("18446744073709551614"), Str::lit("-")], csv_in.as_bytes())?;
+assert_eq!(&*gt, "id\n18446744073709551615\n18446744073709551616\n");
+let lt = run_stream_text(&vec![Str::lit("filter"), Str::lit("id"), Str::lit("<"), Str::lit("18446744073709551615"), Str::lit("-")], csv_in.as_bytes())?;
+let mut want_lt = Str::lit("id\n9223372036854775807\n9223372036854775808\n");
+want_lt.push_str("9223372036854775809\n18446744073709551614\n");
+assert_eq!(&*lt, &*want_lt);
+let ge = run_stream_text(&vec![Str::lit("filter"), Str::lit("id"), Str::lit(">="), Str::lit("9223372036854775809"), Str::lit("-")], csv_in.as_bytes())?;
+let mut want_ge = Str::lit("id\n9223372036854775809\n18446744073709551614\n");
+want_ge.push_str("18446744073709551615\n18446744073709551616\n");
+assert_eq!(&*ge, &*want_ge);
+let le_max = run_stream_text(&vec![Str::lit("filter"), Str::lit("id"), Str::lit("<="), Str::lit("18446744073709551615"), Str::lit("-")], csv_in.as_bytes())?;
+let mut want_le = want_lt.clone();
+want_le.push_str("18446744073709551615\n");
+assert_eq!(&*le_max, &*want_le);
+// Leading '+', leading zeros, quoted cells, and chunked streaming.
+let q_in = "id\n\"+18446744073709551614\"\n\"0018446744073709551615\"\n";
+let q_gt = run_stream_chunked(&vec![Str::lit("filter"), Str::lit("id"), Str::lit(">"), Str::lit("18446744073709551614"), Str::lit("-")], q_in.as_bytes(), 3)?;
+assert_eq!(&*q_gt, "id\n0018446744073709551615\n");
+// Plain fast path (>= 128 B body) compares short scientific-notation floats exactly vs u64.
+let mut big = Str::lit("id,pad\n");
+for _ in 0u64..8 {
+big.push_str("1e19,xxxxxxxxxxxxxxxx\n");
+}
+big.push_str("10000000000000000001,ok\n");
+let sci_ge = run_stream_text(&vec![Str::lit("filter"), Str::lit("id"), Str::lit(">="), Str::lit("10000000000000000001"), Str::lit("-")], big.as_bytes())?;
+assert_eq!(&*sci_ge, "id,pad\n10000000000000000001,ok\n");
+let sci_gt = run_stream_text(&vec![Str::lit("filter"), Str::lit("id"), Str::lit(">"), Str::lit("1e19"), Str::lit("-")], big.as_bytes())?;
+assert_eq!(&*sci_gt, "id,pad\n10000000000000000001,ok\n");
+// num_of_str, parse_f64_slow, and cmp_num across the full u64/i64/f64 range.
+assert!(matches!(num_of_str("9223372036854775807"), Some(NumVal::Int(_))));
+let Some(NumVal::Uint(u_lo)) = num_of_str("9223372036854775808") else {
+assert!(false);
+return Ok(());
+};
+assert_eq!(u_lo, 9223372036854775808);
+let Some(NumVal::Uint(u_plus)) = num_of_str("+18446744073709551615") else {
+assert!(false);
+return Ok(());
+};
+assert_eq!(u_plus, u64::MAX);
+let Some(NumVal::Uint(u_pad)) = num_of_str("00018446744073709551615") else {
+assert!(false);
+return Ok(());
+};
+assert_eq!(u_pad, u64::MAX);
+assert!(matches!(num_of_str("18446744073709551616"), Some(NumVal::Float(_))));
+assert!(matches!(num_of_str("-9223372036854775809"), Some(NumVal::Float(_))));
+assert!(matches!(num_of_str("1234567890123456789+1"), None));
+let max_s = "18446744073709551615";
+assert!(parse_f64_slow(max_s.as_bytes(), 0, max_s.len() as u64) == 18446744073709551616.0);
+assert_eq!(cmp_num(NumVal::Uint(0), NumVal::Int(-1)), 1);
+assert_eq!(cmp_num(NumVal::Uint(0), NumVal::Int(0)), 0);
+assert_eq!(cmp_num(NumVal::Uint(0), NumVal::Int(1)), -1);
+assert_eq!(cmp_num(NumVal::Int(-1), NumVal::Uint(0)), -1);
+assert_eq!(cmp_num(NumVal::Uint(0), NumVal::Float(-0.0)), 0);
+assert_eq!(cmp_num(NumVal::Uint(0), NumVal::Float(-0.5)), 1);
+assert_eq!(cmp_num(NumVal::Uint(5), NumVal::Float(5.5)), -1);
+assert_eq!(cmp_num(NumVal::Uint(5), NumVal::Float(5.0)), 0);
+assert_eq!(cmp_num(NumVal::Uint(u64::MAX), NumVal::Float(18446744073709549568.0)), 1);
+assert_eq!(cmp_num(NumVal::Float(18446744073709549568.0), NumVal::Uint(18446744073709549568)), 0);
+assert_eq!(cmp_num(NumVal::Uint(u64::MAX), NumVal::Float(18446744073709551616.0)), -1);
+assert_eq!(cmp_num(NumVal::Uint(u64::MAX), NumVal::Float(f64::INFINITY)), -1);
+assert_eq!(cmp_num(NumVal::Uint(0), NumVal::Float(f64::NEG_INFINITY)), 1);
+Ok(())
 });
 }

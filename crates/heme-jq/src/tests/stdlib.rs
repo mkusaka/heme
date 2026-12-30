@@ -28,6 +28,8 @@ use crate::tests_read_origin::*;
 #[allow(unused_imports)]
 use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
+use crate::tests_strptime::*;
+#[allow(unused_imports)]
 use crate::tests_test_support::*;
 use crate::*;
 
@@ -269,6 +271,39 @@ fn recurse_and_recurse_down_walk_preorder_and_a_limit_stops_the_generator() {
         assert_eq!(
             &*run_filter("[limit(3; recurse(. + [0]))]", "null", true)?,
             "[null,[0],[0,0]]"
+        );
+        Ok(())
+    });
+}
+
+#[test]
+fn plain_recurse_and_exceed_max_loop_steps_while_custom_recurse_stays_capped() {
+    rt::testing::check(|| {
+        let mut items: Vec<Value> = Vec::new();
+        buf_reserve(&mut items, MAX_LOOP_STEPS);
+        for _ in 0..MAX_LOOP_STEPS {
+            items.push_grown(Value::Null);
+        }
+        let big = list_of(items);
+        let mut all_out: Vec<Value> = Vec::new();
+        let tree_count = {
+            let _layer_3 = NoWriteStdio::provide();
+            let _layer_4 = TestHost::provide();
+
+            let vars: Vec<Var> = Vec::new();
+            let mut ast = parse_query(Str::lit("."), vars)?;
+            recurse_all_into(&mut ast, None, None, &big, &mut all_out)?;
+            let mut sink = sink_buf(Vec::new());
+            let conts: Vec<Cont> = Vec::new();
+            recurse_tree_limited(&mut ast, &big, &conts, 0, None, &mut sink)?;
+            sink.items.len() as u64
+        };
+        assert_eq!(all_out.len() as u64, MAX_LOOP_STEPS + 1);
+        assert_eq!(tree_count, MAX_LOOP_STEPS + 1);
+        assert_eq!(&*r2_msg("recurse(.)", "null"), "recurse ran too long");
+        assert_eq!(
+            &*r2_msg("first(recurse(.) | empty)", "null"),
+            "recurse ran too long"
         );
         Ok(())
     });
@@ -646,9 +681,9 @@ fn add_1_folds_streamed_generators_in_place_across_all_jq_types_nan_stdin_inputs
             "[6,9]"
         );
         {
-            let _layer_2 = rt::sys::MemFs::provide();
-            let _layer_3 = rt::sys::stdio::Capture::provide();
-            let _layer_4 = StdioTestHost::provide();
+            let _layer_5 = rt::sys::MemFs::provide();
+            let _layer_6 = rt::sys::stdio::Capture::provide();
+            let _layer_7 = StdioTestHost::provide();
 
             let (code, out, err) = cli_stdio_text(
                 "10\n20\n30\n",
@@ -783,7 +818,7 @@ fn the_float_family_computes_jq_s_exact_doubles() {
         );
         assert_eq!(
             &*run_filter("[8,27,64] | map(cbrt)", "null", true)?,
-            "[2,3.0000000000000004,4]"
+            "[2,3,4]"
         );
         assert_eq!(
             &*run_filter("pow(2;10), pow(9;0.5)", "null", true)?,
@@ -805,6 +840,69 @@ fn the_float_family_computes_jq_s_exact_doubles() {
             "1\n-1\nnull"
         );
         assert!(refuses("\"x\" | fabs", "null"));
+        Ok(())
+    });
+}
+
+#[test]
+fn cbrt_handles_exact_cubes_signed_zeros_nan_infinities_subnormals_and_dbl_max() {
+    rt::testing::check(|| {
+        assert_eq!(
+            &*run_filter("[0,1,125,1000,1000000000] | map(cbrt)", "null", true)?,
+            "[0,1,5,10,1000]"
+        );
+        assert_eq!(
+            &*run_filter(
+                "[-1,-8,-27,-64,-125,-1000,-1000000000] | map(cbrt)",
+                "null",
+                true
+            )?,
+            "[-1,-2,-3,-4,-5,-10,-1000]"
+        );
+        assert_eq!(&*run_filter("map(cbrt)", "[0,-0]", true)?, "[0,-0]");
+        assert_eq!(
+            &*run_filter("[0, (-0.5 | trunc)] | map(cbrt)", "null", true)?,
+            "[0,-0]"
+        );
+        assert_eq!(&*run_filter("nan | cbrt", "null", true)?, "null");
+        assert_eq!(&*run_filter("nan | cbrt | isnan", "null", true)?, "true");
+        assert_eq!(
+            &*run_filter("infinite | cbrt | isinfinite", "null", true)?,
+            "true"
+        );
+        assert_eq!(
+            &*run_filter("(-infinite) | cbrt | isinfinite", "null", true)?,
+            "true"
+        );
+        assert_eq!(
+            &*run_filter("infinite | cbrt", "null", true)?,
+            "1.7976931348623157e+308"
+        );
+        assert_eq!(
+            &*run_filter("(-infinite) | cbrt", "null", true)?,
+            "-1.7976931348623157e+308"
+        );
+        assert_eq!(
+            &*run_filter("5e-324 | cbrt", "null", true)?,
+            "1.7031839360032603e-108"
+        );
+        assert_eq!(
+            &*run_filter("(-5e-324) | cbrt", "null", true)?,
+            "-1.7031839360032603e-108"
+        );
+        assert_eq!(
+            &*run_filter("2.225073858507201e-308 | cbrt", "null", true)?,
+            "2.812644285236262e-103"
+        );
+        assert_eq!(
+            &*run_filter("1.7976931348623157e+308 | cbrt", "null", true)?,
+            "5.643803094122362e+102"
+        );
+        assert_eq!(
+            &*run_filter("(-1.7976931348623157e+308) | cbrt", "null", true)?,
+            "-5.643803094122362e+102"
+        );
+        assert!(refuses(r#""x" | cbrt"#, "null"));
         Ok(())
     });
 }
@@ -972,6 +1070,66 @@ fn stream_and_count_helpers_drain_deeply_nested_buffers_iteratively_on_return_an
         assert!(refuses("nth(.; 1)", &deep));
         assert!(refuses("[[1]] | combinations(.)", &deep));
         assert!(refuses("[[1]] | combinations(1, error(\"stop\"))", "null"));
+        Ok(())
+    });
+}
+
+#[test]
+fn fromdate_and_fromdateiso8601_match_strptime_and_mktime() {
+    rt::testing::check(|| {
+        assert_eq!(
+            &*run_filter("fromdate", r#""2015-3-5T3:1:7Z""#, true)?,
+            "1425524467"
+        );
+        assert_eq!(
+            &*run_filter("fromdateiso8601", r#""2015-3-5T3:1:7Z""#, true)?,
+            "1425524467"
+        );
+        assert_eq!(
+            &*run_filter("fromdate", r#""1-1-1T0:0:0Z""#, true)?,
+            "-62135596800"
+        );
+        assert_eq!(
+            &*run_filter("fromdate", r#""0-1-1T0:0:0Z""#, true)?,
+            "-62167219200"
+        );
+        assert_eq!(&*run_filter("fromdate", r#""1970-1-1T0:0:0Z""#, true)?, "0");
+        assert_eq!(
+            &*run_filter("fromdate", r#""9999-12-31T23:59:59Z""#, true)?,
+            "253402300799"
+        );
+        assert_eq!(
+            &*run_filter("fromdate", r#"" 2015-03-05T03:01:07Z""#, true)?,
+            "1425524467"
+        );
+        assert_eq!(
+            &*run_filter("fromdate", r#""2015-03-05T03:01:07Z extra""#, true)?,
+            "1425524467"
+        );
+        assert_eq!(
+            &*run_filter("fromdate", r#""2015-02-30T00:00:00Z""#, true)?,
+            "1425254400"
+        );
+        assert_eq!(
+            &*run_filter("fromdate", r#""2015-03-05T03:01:61Z""#, true)?,
+            "1425524521"
+        );
+        assert_eq!(
+            &*r2_msg("fromdate", r#""1969-12-31T23:59:59Z""#),
+            "invalid gmtime representation"
+        );
+        assert_eq!(
+            &*r2_msg("fromdate", r#""abc""#),
+            r#"date "abc" does not match format "%Y-%m-%dT%H:%M:%SZ""#
+        );
+        assert_eq!(
+            &*r2_msg("fromdate", "123"),
+            "strptime/1 requires string inputs and arguments"
+        );
+        assert_eq!(
+            &*r2_msg("fromdateiso8601", "null"),
+            "strptime/1 requires string inputs and arguments"
+        );
         Ok(())
     });
 }

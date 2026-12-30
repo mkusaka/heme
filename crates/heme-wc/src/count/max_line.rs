@@ -45,6 +45,18 @@ pub(crate) fn eval_ws_pair(
     (c0, c1)
 }
 
+/// Encoded display width (`0` = 0, `1` = 1, `3` = 2) for a validated 4-byte UTF-8 sequence in `w`.
+#[inline(always)]
+pub(crate) fn lookup_width_nonbmp_enc(w: u32) -> u64 {
+    if (w & 0xffff) == 0x9ff0 {
+        let b2: u64 = ((w >> 16u32) & 0x3f) as u64;
+        let b3: u64 = ((w >> 24u32) & 0x3f) as u64;
+        let slot: u64 = WIDTH_DATA[WIDTH_F09F_OFF.wrapping_add(b2) as usize] as u64;
+        return WIDTH_DATA[((slot << 6u64) | b3) as usize] as u64;
+    }
+    lookup_width_nonbmp_cold(w)
+}
+
 /// Resolves remaining unclassified validated 2..=4-byte UTF-8 lead bits in `hard` inside
 /// `d[at..at + 64]` (reading up to 3 trailing bytes in `d[at + 64..at + 67]`). Runs the branchless
 /// Stage-2 `WS2`/`WS3`/`WS4` nibble-LUT pass first, then falls back to `WIDTH_DATA` only for the
@@ -67,13 +79,8 @@ pub(crate) fn resolve_hard_max_line64(d: &[u8], at: u64, hard: u64, w1: &mut u64
                 let w: u32 = load_u32_le(blk, p);
                 let enc: u64 = if (w & 0xff) < 0xf0 {
                     lookup_width_bmp_enc(w)
-                } else if (w & 0xffff) == 0x9ff0 {
-                    let b2: u64 = ((w >> 16u32) & 0x3f) as u64;
-                    let b3: u64 = ((w >> 24u32) & 0x3f) as u64;
-                    let slot: u64 = WIDTH_DATA[WIDTH_F09F_OFF.wrapping_add(b2) as usize] as u64;
-                    WIDTH_DATA[((slot << 6u64) | b3) as usize] as u64
                 } else {
-                    lookup_width_nonbmp_cold(w)
+                    lookup_width_nonbmp_enc(w)
                 };
                 r1 = r1 | (enc & 1).wrapping_shl(p as u32);
                 r2 = r2 | (enc >> 1u64).wrapping_shl(p as u32);
@@ -160,15 +167,7 @@ pub(crate) fn resolve_hard_max_line64(d: &[u8], at: u64, hard: u64, w1: &mut u64
             while m4 != 0 {
                 let p: u64 = m4.trailing_zeros() as u64;
                 m4 = m4 & m4.wrapping_sub(1);
-                let w: u32 = load_u32_le(blk, p);
-                let enc: u64 = if (w & 0xffff) == 0x9ff0 {
-                    let b2: u64 = ((w >> 16u32) & 0x3f) as u64;
-                    let b3: u64 = ((w >> 24u32) & 0x3f) as u64;
-                    let slot: u64 = WIDTH_DATA[WIDTH_F09F_OFF.wrapping_add(b2) as usize] as u64;
-                    WIDTH_DATA[((slot << 6u64) | b3) as usize] as u64
-                } else {
-                    lookup_width_nonbmp_cold(w)
-                };
+                let enc: u64 = lookup_width_nonbmp_enc(load_u32_le(blk, p));
                 r1 = r1 | (enc & 1).wrapping_shl(p as u32);
                 r2 = r2 | (enc >> 1u64).wrapping_shl(p as u32);
             }
@@ -204,12 +203,7 @@ pub(crate) fn scan_max_line_utf8_invalid(
     let s2 = &d[start.wrapping_add(2) as usize..start.wrapping_add(span).wrapping_add(2) as usize];
     let s3 = &d[start.wrapping_add(3) as usize..start.wrapping_add(span).wrapping_add(3) as usize];
     let sr = &d[start as usize..start.wrapping_add(span).wrapping_add(3) as usize];
-    let v_0f: U8x32 = U8x32::splat(0x0f);
     let v_80: U8x32 = U8x32::splat(0x80);
-    let v_40: U8x32 = U8x32::splat(0x40);
-    let v_ff: U8x32 = U8x32::splat(0xff);
-    let v_61: U8x32 = U8x32::splat(0x61);
-    let v_67: U8x32 = U8x32::splat(0x67);
     let v_7e: U8x32 = U8x32::splat(0x7e);
     let v_zero: U8x32 = U8x32::splat(0);
     let v_nl: U8x32 = U8x32::splat(10);
@@ -217,9 +211,7 @@ pub(crate) fn scan_max_line_utf8_invalid(
     let v_12: U8x32 = U8x32::splat(12);
     let v_32: U8x32 = U8x32::splat(32);
     let v_95: U8x32 = U8x32::splat(95);
-    let t_h0: U8x32 = U8x32::from_array(UTF8_START_H0);
     let t_l0: U8x32 = U8x32::from_array(UTF8_START_L0_RFC);
-    let t_h1: U8x32 = U8x32::from_array(UTF8_START_H1);
     let mut lp_cur: u64 = *linepos;
     let mut ml_cur: u64 = *max_line;
     let mut off: u64 = 0;
@@ -250,24 +242,20 @@ pub(crate) fn scan_max_line_utf8_invalid(
             let mut w1: u64 = mask64_of((v0 - v_32).lt(v_95), (v1 - v_32).lt(v_95));
             let mut w2: u64 = 0;
             let off1: u64 = off.wrapping_add(32);
-            let ok0: U8x32 = t_h0.swizzle(v0.shr::<4>())
-                & t_l0.swizzle(v0 & v_0f)
-                & t_h1.swizzle(U8x32::load(s1, off as usize).shr::<4>())
-                & (U8x32::load(s2, off as usize) - v_80)
-                    .lt(v_40)
-                    .select(v_ff, v_61)
-                & (U8x32::load(s3, off as usize) - v_80)
-                    .lt(v_40)
-                    .select(v_ff, v_67);
-            let ok1: U8x32 = t_h0.swizzle(v1.shr::<4>())
-                & t_l0.swizzle(v1 & v_0f)
-                & t_h1.swizzle(U8x32::load(s1, off1 as usize).shr::<4>())
-                & (U8x32::load(s2, off1 as usize) - v_80)
-                    .lt(v_40)
-                    .select(v_ff, v_61)
-                & (U8x32::load(s3, off1 as usize) - v_80)
-                    .lt(v_40)
-                    .select(v_ff, v_67);
+            let ok0: U8x32 = utf8_start_class32(
+                t_l0,
+                v0,
+                U8x32::load(s1, off as usize),
+                U8x32::load(s2, off as usize),
+                U8x32::load(s3, off as usize),
+            );
+            let ok1: U8x32 = utf8_start_class32(
+                t_l0,
+                v1,
+                U8x32::load(s1, off1 as usize),
+                U8x32::load(s2, off1 as usize),
+                U8x32::load(s3, off1 as usize),
+            );
             let mb: u64 = mask64_of(!(ok0 & v_7e).eq(v_zero), !(ok1 & v_7e).eq(v_zero));
             let hard: u64 = classify_utf8_leads_64(v0, v1, mb, &mut w1, &mut w2);
             if hard != 0 {
@@ -288,16 +276,8 @@ pub(crate) fn scan_max_line_utf8_invalid(
     }
     *linepos = lp_cur;
     *max_line = ml_cur;
-    let mut out_at: u64 = start.wrapping_add(off);
-    let skip_lim: u64 = if n.wrapping_sub(out_at) > 5 {
-        out_at.wrapping_add(5)
-    } else {
-        n
-    };
-    while out_at < skip_lim && (d[out_at as usize] & 192) == 128 {
-        out_at = out_at.wrapping_add(1);
-    }
-    out_at
+    let out_at: u64 = start.wrapping_add(off);
+    out_at.wrapping_add(leading_utf8_cont(&d[out_at as usize..n as usize]))
 }
 
 /// Cold wrapper around `scan_max_line_utf8_invalid` so `scan_max_line_utf8_only` keeps its
@@ -313,20 +293,25 @@ pub(crate) fn scan_max_line_utf8_invalid_cold(
     scan_max_line_utf8_invalid(d, start, stop, linepos, max_line)
 }
 
-/// Pre-validated 64-byte UTF-8 `-mL` scanner over `s[start..stop]`, returning the exact
-/// non-continuation (scalar-start) count into `chars` alongside `(linepos, max_line)`.
-pub(crate) fn scan_max_line_utf8_valid_span_chars(
+/// Pre-validated 64-byte UTF-8 `-L` (and optional `-m`) scanner over `s[start..stop]` (caller
+/// guarantees valid RFC 3629 UTF-8 starting and ending on scalar boundaries). Advances 64 bytes per
+/// step (keeping at least 3 trailing bytes in bounds for 4-byte reads), returns early on an
+/// all-ASCII 64-byte block, classifies uniform lead bytes via `classify_utf8_leads_64`, resolves
+/// remaining mixed leads via `resolve_hard_max_line64`, and skips up to 3 trailing continuation
+/// bytes on return so the offset lands on a scalar boundary. Returns `(new_at, added_chars)`.
+#[inline(always)]
+pub(crate) fn scan_max_line_utf8_valid_span_core(
     s: &[u8],
     start: u64,
     stop: u64,
     linepos: &mut u64,
     max_line: &mut u64,
-    chars: &mut u64,
-) -> u64 {
+    want_chars: bool,
+) -> (u64, u64) {
     let n: u64 = s.len() as u64;
     let end: u64 = if stop < n { stop } else { n };
     if start >= end || end.wrapping_sub(start) < 67 {
-        return start;
+        return (start, 0);
     }
     let span: u64 = end.wrapping_sub(start).wrapping_sub(3) & !63;
     let sv = &s[start as usize..start.wrapping_add(span) as usize];
@@ -359,45 +344,47 @@ pub(crate) fn scan_max_line_utf8_valid_span_chars(
             let mut w1: u64 = mask64_of((v0 - v_32).lt(v_95), (v1 - v_32).lt(v_95));
             let mut w2: u64 = 0;
             let leads: u64 = mask64_of(v0.ge(v_c0), v1.ge(v_c0));
-            ch_cur = ch_cur
-                .wrapping_add((leads | !mask64_of(v0.ge(v_80), v1.ge(v_80))).count_ones() as u64);
+            if want_chars {
+                ch_cur = ch_cur.wrapping_add(
+                    (leads | !mask64_of(v0.ge(v_80), v1.ge(v_80))).count_ones() as u64,
+                );
+            }
             let hard: u64 = classify_utf8_leads_64(v0, v1, leads, &mut w1, &mut w2);
             if hard != 0 {
                 resolve_hard_max_line64(sr, off, hard, &mut w1, &mut w2);
             }
-            if tab == 0 {
-                let (lp, ml): (u64, u64) = advance_linepos(ml_cur, lp_cur, w1, w2, ends);
-                lp_cur = lp;
-                ml_cur = ml;
+            let (lp, ml): (u64, u64) = if tab == 0 {
+                advance_linepos(ml_cur, lp_cur, w1, w2, ends)
             } else {
-                let (lp, ml): (u64, u64) = advance_tabs(ml_cur, lp_cur, w1, w2, ends, tab);
-                lp_cur = lp;
-                ml_cur = ml;
-            }
+                advance_tabs(ml_cur, lp_cur, w1, w2, ends, tab)
+            };
+            lp_cur = lp;
+            ml_cur = ml;
             off = off.wrapping_add(64);
         }
     }
     *linepos = lp_cur;
     *max_line = ml_cur;
-    *chars = ch_cur;
-    let mut out_at: u64 = start.wrapping_add(off);
-    let skip_lim: u64 = if end.wrapping_sub(out_at) > 3 {
-        out_at.wrapping_add(3)
-    } else {
-        end
-    };
-    while out_at < skip_lim && (s[out_at as usize] & 192) == 128 {
-        out_at = out_at.wrapping_add(1);
-    }
-    out_at
+    let out_at: u64 = start.wrapping_add(off);
+    let tail: u64 = end.wrapping_sub(out_at).min(3);
+    (
+        out_at.wrapping_add(leading_utf8_cont(
+            &s[out_at as usize..out_at.wrapping_add(tail) as usize],
+        )),
+        ch_cur,
+    )
 }
 
-/// Pre-validated 64-byte UTF-8 `-L` scanner over `s[start..stop]` (caller guarantees `s[start..stop]`
-/// is valid RFC 3629 UTF-8 starting and ending on scalar boundaries). Advances a full 64 bytes per
-/// step (stopping with at least 3 trailing bytes in bounds for 4-byte reads), returns early on an
-/// all-ASCII 64-byte block, classifies uniform lead bytes via `classify_utf8_leads_64`, resolves
-/// remaining mixed leads via `resolve_hard_max_line64`, and skips up to 3 trailing continuation
-/// bytes on return so the offset lands on a scalar boundary.
+pub(crate) fn scan_max_line_utf8_valid_span_chars(
+    s: &[u8],
+    start: u64,
+    stop: u64,
+    linepos: &mut u64,
+    max_line: &mut u64,
+) -> (u64, u64) {
+    scan_max_line_utf8_valid_span_core(s, start, stop, linepos, max_line, true)
+}
+
 pub(crate) fn scan_max_line_utf8_valid_span(
     s: &[u8],
     start: u64,
@@ -405,68 +392,8 @@ pub(crate) fn scan_max_line_utf8_valid_span(
     linepos: &mut u64,
     max_line: &mut u64,
 ) -> u64 {
-    let n: u64 = s.len() as u64;
-    let end: u64 = if stop < n { stop } else { n };
-    if start >= end || end.wrapping_sub(start) < 67 {
-        return start;
-    }
-    let span: u64 = end.wrapping_sub(start).wrapping_sub(3) & !63;
-    let sv = &s[start as usize..start.wrapping_add(span) as usize];
-    let sr = &s[start as usize..start.wrapping_add(span).wrapping_add(3) as usize];
-    let v_nl: U8x32 = U8x32::splat(10);
-    let v_fe: U8x32 = U8x32::splat(0xfe);
-    let v_12: U8x32 = U8x32::splat(12);
-    let v_32: U8x32 = U8x32::splat(32);
-    let v_95: U8x32 = U8x32::splat(95);
-    let v_80: U8x32 = U8x32::splat(128);
-    let v_c0: U8x32 = U8x32::splat(192);
-    let mut lp_cur: u64 = *linepos;
-    let mut ml_cur: u64 = *max_line;
-    let mut off: u64 = 0;
-    if sv.len() as u64 == span && sr.len() as u64 == span.wrapping_add(3) && span >= 64 {
-        let lim: u64 = span.wrapping_sub(64);
-        while off <= lim {
-            let w3_: &[_; 64] = rt::window(sv, off);
-            let v0: U8x32 = U8x32::load(w3_, 0);
-            let v1: U8x32 = U8x32::load(w3_, 32);
-            if !(v0 | v1).ge(v_80).any() {
-                break;
-            }
-            let ends: u64 = mask64_of(
-                v0.eq(v_nl) | (v0 & v_fe).eq(v_12),
-                v1.eq(v_nl) | (v1 & v_fe).eq(v_12),
-            );
-            let tab: u64 = mask64_of(v0.eq(U8x32::splat(9u8)), v1.eq(U8x32::splat(9u8)));
-            let mut w1: u64 = mask64_of((v0 - v_32).lt(v_95), (v1 - v_32).lt(v_95));
-            let mut w2: u64 = 0;
-            let leads: u64 = mask64_of(v0.ge(v_c0), v1.ge(v_c0));
-            let hard: u64 = classify_utf8_leads_64(v0, v1, leads, &mut w1, &mut w2);
-            if hard != 0 {
-                resolve_hard_max_line64(sr, off, hard, &mut w1, &mut w2);
-            }
-            if tab == 0 {
-                let (lp, ml): (u64, u64) = advance_linepos(ml_cur, lp_cur, w1, w2, ends);
-                lp_cur = lp;
-                ml_cur = ml;
-            } else {
-                let (lp, ml): (u64, u64) = advance_tabs(ml_cur, lp_cur, w1, w2, ends, tab);
-                lp_cur = lp;
-                ml_cur = ml;
-            }
-            off = off.wrapping_add(64);
-        }
-    }
-    *linepos = lp_cur;
-    *max_line = ml_cur;
-    let mut out_at: u64 = start.wrapping_add(off);
-    let skip_lim: u64 = if end.wrapping_sub(out_at) > 3 {
-        out_at.wrapping_add(3)
-    } else {
-        end
-    };
-    while out_at < skip_lim && (s[out_at as usize] & 192) == 128 {
-        out_at = out_at.wrapping_add(1);
-    }
+    let (out_at, _): (u64, u64) =
+        scan_max_line_utf8_valid_span_core(s, start, stop, linepos, max_line, false);
     out_at
 }
 
@@ -515,9 +442,9 @@ pub(crate) fn scan_max_line_utf8_nonascii_impl(
     };
     while at <= lim {
         if c.need == 0 {
-            let w4_: &[_; 64] = rt::window(s, at);
-            let v0: U8x32 = U8x32::load(w4_, 0);
-            let v1: U8x32 = U8x32::load(w4_, 32);
+            let w3_: &[_; 64] = rt::window(s, at);
+            let v0: U8x32 = U8x32::load(w3_, 0);
+            let v1: U8x32 = U8x32::load(w3_, 32);
             if !(v0 | v1).ge(U8x32::splat(128u8)).any() {
                 break;
             }
@@ -536,11 +463,13 @@ pub(crate) fn scan_max_line_utf8_nonascii_impl(
             continue;
         }
         if at < vu && vu.wrapping_sub(at) >= 67 {
-            let mut added_ch: u64 = 0;
-            let next_ok: u64 = if want_chars {
-                scan_max_line_utf8_valid_span_chars(s, at, vu, &mut lp, &mut ml, &mut added_ch)
+            let (next_ok, added_ch): (u64, u64) = if want_chars {
+                scan_max_line_utf8_valid_span_chars(s, at, vu, &mut lp, &mut ml)
             } else {
-                scan_max_line_utf8_valid_span(s, at, vu, &mut lp, &mut ml)
+                (
+                    scan_max_line_utf8_valid_span(s, at, vu, &mut lp, &mut ml),
+                    0,
+                )
             };
             if next_ok > at {
                 if want_chars {
@@ -563,18 +492,13 @@ pub(crate) fn scan_max_line_utf8_nonascii_impl(
                 let rw: u64 = rt::bytes::utf8_rewind_incomplete(s, at.wrapping_add(step_len));
                 if rw > at && rw.wrapping_sub(at) >= 67 {
                     vu = rw;
-                    let mut added_ch: u64 = 0;
-                    let next_ok: u64 = if want_chars {
-                        scan_max_line_utf8_valid_span_chars(
-                            s,
-                            at,
-                            rw,
-                            &mut lp,
-                            &mut ml,
-                            &mut added_ch,
-                        )
+                    let (next_ok, added_ch): (u64, u64) = if want_chars {
+                        scan_max_line_utf8_valid_span_chars(s, at, rw, &mut lp, &mut ml)
                     } else {
-                        scan_max_line_utf8_valid_span(s, at, rw, &mut lp, &mut ml)
+                        (
+                            scan_max_line_utf8_valid_span(s, at, rw, &mut lp, &mut ml),
+                            0,
+                        )
                     };
                     if next_ok > at {
                         if want_chars {
@@ -647,25 +571,6 @@ pub(crate) fn scan_max_line_utf8_nonascii_impl(
 /// `validate_count_utf8_span` + `scan_max_line_utf8_valid_span` runs with adaptive backoff to
 /// `scan_max_line_utf8_invalid` on invalid UTF-8 and scalar fallback for short tails. Returns the
 /// new offset once it lands on an all-ASCII 64-byte block (with `c.need == 0`) or `n - at < 64`.
-/// Shared non-ASCII UTF-8 `-L` (and optional `-m`) run scanner. When `want_chars` is true, reuses
-/// the exact non-continuation count already returned by `validate_count_utf8_span` on validated
-/// spans so `-mL` / `-lwcmL` avoid a redundant `scan_chars_only` pass.
-pub(crate) fn scan_max_line_utf8_nonascii_core(
-    s: &[u8],
-    start: u64,
-    c: &mut Counts,
-    linepos: &mut u64,
-    max_line: &mut u64,
-    span_cap: &mut u64,
-    bad_streak: &mut u64,
-    want_chars: bool,
-) -> u64 {
-    let mut vu: u64 = 0;
-    scan_max_line_utf8_nonascii_impl(
-        s, start, c, linepos, max_line, span_cap, bad_streak, &mut vu, want_chars,
-    )
-}
-
 pub(crate) fn scan_max_line_utf8_nonascii(
     s: &[u8],
     start: u64,
@@ -675,7 +580,10 @@ pub(crate) fn scan_max_line_utf8_nonascii(
     span_cap: &mut u64,
     bad_streak: &mut u64,
 ) -> u64 {
-    scan_max_line_utf8_nonascii_core(s, start, c, linepos, max_line, span_cap, bad_streak, false)
+    let mut vu: u64 = 0;
+    scan_max_line_utf8_nonascii_impl(
+        s, start, c, linepos, max_line, span_cap, bad_streak, &mut vu, false,
+    )
 }
 
 /// Cold wrapper around `scan_max_line_utf8_nonascii` so `scan_max_line_utf8_only` keeps its
@@ -691,20 +599,6 @@ pub(crate) fn scan_max_line_utf8_nonascii_cold(
     bad_streak: &mut u64,
 ) -> u64 {
     scan_max_line_utf8_nonascii(s, start, c, linepos, max_line, span_cap, bad_streak)
-}
-
-/// Cold wrapper with `-m` counting fused for `scan_max_line_utf8_all`.
-#[cold]
-pub(crate) fn scan_max_line_utf8_nonascii_chars_cold(
-    s: &[u8],
-    start: u64,
-    c: &mut Counts,
-    linepos: &mut u64,
-    max_line: &mut u64,
-    span_cap: &mut u64,
-    bad_streak: &mut u64,
-) -> u64 {
-    scan_max_line_utf8_nonascii_core(s, start, c, linepos, max_line, span_cap, bad_streak, true)
 }
 
 #[cold]
@@ -776,9 +670,9 @@ pub(crate) fn scan_max_line_single(c: &mut Counts, d: &[u8], w: Wants) {
         let lim: u64 = n.wrapping_sub(64);
         if !want_lines && !want_words {
             while at <= lim {
-                let w5_: &[_; 64] = rt::window(s, at);
-                let v0: U8x32 = U8x32::load(w5_, 0);
-                let v1: U8x32 = U8x32::load(w5_, 32);
+                let w4_: &[_; 64] = rt::window(s, at);
+                let v0: U8x32 = U8x32::load(w4_, 0);
+                let v1: U8x32 = U8x32::load(w4_, 32);
                 let e0: M8x32 = v0.eq(v_nl) | (v0 & v_fe).eq(v_12);
                 let e1: M8x32 = v1.eq(v_nl) | (v1 & v_fe).eq(v_12);
                 let p0: M8x32 = (v0 - v_32).lt(v_95);
@@ -809,9 +703,9 @@ pub(crate) fn scan_max_line_single(c: &mut Counts, d: &[u8], w: Wants) {
             }
         } else {
             while at <= lim {
-                let w6_: &[_; 64] = rt::window(s, at);
-                let v0: U8x32 = U8x32::load(w6_, 0);
-                let v1: U8x32 = U8x32::load(w6_, 32);
+                let w5_: &[_; 64] = rt::window(s, at);
+                let v0: U8x32 = U8x32::load(w5_, 0);
+                let v1: U8x32 = U8x32::load(w5_, 32);
                 let nl0: M8x32 = v0.eq(v_nl);
                 let nl1: M8x32 = v1.eq(v_nl);
                 let ends: u64 = mask64_of(nl0 | (v0 & v_fe).eq(v_12), nl1 | (v1 & v_fe).eq(v_12));
@@ -916,9 +810,9 @@ pub(crate) fn scan_max_line_utf8_only_core(c: &mut Counts, d: &[u8], want_chars:
         if n >= 96 {
             let lim: u64 = n.wrapping_sub(96);
             while at <= lim {
-                let w7_: &[_; 64] = rt::window(s, at);
-                let v0: U8x32 = U8x32::load(w7_, 0);
-                let v1: U8x32 = U8x32::load(w7_, 32);
+                let w6_: &[_; 64] = rt::window(s, at);
+                let v0: U8x32 = U8x32::load(w6_, 0);
+                let v1: U8x32 = U8x32::load(w6_, 32);
                 let e0: M8x32 = v0.eq(v_nl) | (v0 & v_fe).eq(v_12);
                 let e1: M8x32 = v1.eq(v_nl) | (v1 & v_fe).eq(v_12);
                 let p0: M8x32 = (v0 - v_32).lt(v_95);
@@ -991,8 +885,9 @@ pub(crate) fn scan_max_line_utf8_only_core(c: &mut Counts, d: &[u8], want_chars:
             let mut cap_c: u64 = span_cap;
             let mut bad_c: u64 = bad_streak;
             at = if want_chars {
-                scan_max_line_utf8_nonascii_chars_cold(
-                    s, at, c, &mut lp_c, &mut ml_c, &mut cap_c, &mut bad_c,
+                let mut vu_c: u64 = 0;
+                scan_max_line_utf8_nonascii_vc_cold(
+                    s, at, c, &mut lp_c, &mut ml_c, &mut cap_c, &mut bad_c, &mut vu_c,
                 )
             } else {
                 scan_max_line_utf8_nonascii_cold(

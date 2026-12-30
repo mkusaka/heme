@@ -238,23 +238,27 @@ pub(crate) fn try_fixed_member_into(
     pos0: u64,
     dst: &mut [u8],
 ) -> Result<Option<(u64, u64)>, Error> {
-    let mut bits: Bits = Bits {
+    let mut bits = crate::deflate::Bits {
         at: body_at + 1,
         buffer: (b0 >> 3u8) as u64,
         count: 5,
     };
-    let mut pos: u64 = pos0;
-    let st: u8 = step_compressed_fast(
+    let dlen = dst.len() as u64;
+    if pos0 >= dlen {
+        return Ok(None);
+    }
+    let mut rel_pos = 0u64;
+    let st = step_compressed_fast(
         input,
         &mut bits,
         &FIXED_LIT_TABLE,
         9,
         &FIXED_DIST_TABLE,
         5,
-        pos0,
-        &mut pos,
-        dst,
+        &mut rel_pos,
+        &mut dst[pos0 as usize..dlen as usize],
     );
+    let pos = pos0 + rel_pos;
     if st == 1 {
         align_byte(&mut bits);
         let trailer_at: u64 = bits.at - (bits.count >> 3u64);

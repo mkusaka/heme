@@ -40,8 +40,8 @@ pub const BIDI_BN: u8 = 11;
 
 /// The UAX #9 class of `cp` over Latin, Hebrew, Arabic, Syriac, Thaana, NKo, the general
 /// punctuation block, combining marks, variation selectors, presentation forms, common symbols,
-/// the supplementary RTL planes, and Unicode Tags (`U+E0001`, `U+E0020..=U+E007F`); anything else
-/// is `L`.
+/// the supplementary RTL planes, `U+180E`, and `U+E0000..=U+E00FF` (Unicode Tags and adjacent
+/// reserved default-ignorables); anything else is `L`.
 pub fn bidi_class(cp: u32) -> u8 {
 if cp < 0x80 {
 if (cp >= 0x41 && cp <= 0x5A) || (cp >= 0x61 && cp <= 0x7A) {
@@ -138,8 +138,11 @@ return BIDI_AL;
 }
 return BIDI_R;
 }
-// Mongolian free variation selectors (U+180E is BN in Unicode and excluded here) and
-// Combining Diacritical Marks Supplement.
+// Mongolian vowel separator (BN), Mongolian free variation selectors (NSM), and
+// Combining Diacritical Marks Supplement (NSM).
+if cp == 0x180E {
+return BIDI_BN;
+}
 if (cp >= 0x180B && cp <= 0x180D) || cp == 0x180F || (cp >= 0x1DC0 && cp <= 0x1DFF) {
 return BIDI_NSM;
 }
@@ -148,7 +151,7 @@ if cp >= 0x2000 && cp <= 0x20CF {
 if cp <= 0x200A || cp == 0x2028 || cp == 0x205F {
 return BIDI_WS;
 }
-if cp == 0x200B || cp == 0x200C || cp == 0x200D || cp == 0x2060 || (cp >= 0x202A && cp <= 0x202E) {
+if (cp >= 0x200B && cp <= 0x200D) || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2060 && cp <= 0x2065) || (cp >= 0x206A && cp <= 0x206F) {
 return BIDI_BN;
 }
 if cp == 0x200E {
@@ -191,6 +194,9 @@ return BIDI_NSM;
 if cp == 0xFB29 {
 return BIDI_ES;
 }
+if cp >= 0xFDD0 && cp <= 0xFDEF {
+return BIDI_BN;
+}
 if cp == 0xFD3E || cp == 0xFD3F || (cp >= 0xFBC0 && cp <= 0xFBC2) {
 return BIDI_ON;
 }
@@ -220,8 +226,8 @@ return BIDI_R;
 if (cp >= 0x2100 && cp <= 0x2BFF) || (cp >= 0x3001 && cp <= 0x303F) || (cp >= 0xFE10 && cp <= 0xFE6F) || (cp >= 0xFF01 && cp <= 0xFF0F) || (cp >= 0xFF1A && cp <= 0xFF20) || (cp >= 0xFF3B && cp <= 0xFF40) || (cp >= 0xFF5B && cp <= 0xFF65) || cp == 0xFFFD || (cp >= 0x1F000 && cp <= 0x1FAFF) {
 return BIDI_ON;
 }
-// Tags (U+E0001, U+E0020..=U+E007F) are default-ignorable format scalars (`BN`).
-if cp == 0xE0001 || (cp >= 0xE0020 && cp <= 0xE007F) {
+// Tags and adjacent reserved default-ignorable scalars (U+E0000..=U+E00FF) are `BN`.
+if cp >= 0xE0000 && cp <= 0xE00FF {
 return BIDI_BN;
 }
 // Variation Selectors Supplement.

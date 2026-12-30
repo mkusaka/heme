@@ -484,12 +484,11 @@ pub fn ordinal_of(p: &Parser<'_>, q: &Query, start: u64, e: ExprId) -> Ordinal {
     while steps < MAX_EXPR_DEPTH {
         match q.exprs[cur.raw as usize].kind {
             ExprKind::Lit(v) => {
-                if let Val::Int(n) = v {
-                    let ord: i64 = if sign < 0 {
-                        if n == i64::MIN { -1 } else { 0 - n }
-                    } else {
-                        n
-                    };
+                if let Val::Int(n) = v
+                    && n.unsigned_abs() <= i32::MAX as u64
+                    && tokens_no_neg_hex(p.b, &p.toks, start, p.pos)
+                {
+                    let ord = sign * n;
                     return Ordinal {
                         is_ord: true,
                         n: ord,
@@ -648,15 +647,7 @@ pub fn eval_limit_val(
         aggs: &[],
         wins: None,
         missing: false,
-        sql: SqlState {
-            changes: 0,
-            total_changes: 0,
-            last_insert_rowid: 0,
-            now_ns: 0,
-            now_set: false,
-            zone_offset_s: 0,
-            schema: false,
-        },
+        sql: lq.sql,
     };
     let val = eval_expr(lq, &row, e, tmp)?;
     if matches!(val, Val::Null) {
@@ -921,7 +912,15 @@ pub fn tokens_no_neg_hex(b: &[u8], toks: &[Token], start: u64, end: u64) -> bool
     true
 }
 
+pub fn limit_plan_has_random(plan: &LimitPlan) -> bool {
+    std::iter::once(&plan.first).chain(&plan.second).any(|term| {
+        term.exprs.iter().any(|node| matches!(node.kind, ExprKind::Call(c) if matches!(c.func, Scalar::Core(CoreFn::Random | CoreFn::RandomBlob))))
+    })
+}
+
 pub fn apply_limit_plan(q: &mut Query, plan: &LimitPlan, values: &[OwnedVal]) -> Result<(), Error> {
+    let limit_eval_val = |term, values| limit_eval_val(term, values, q.sql);
+    let limit_value = |term, values| limit_value(term, values, q.sql);
     if !plan.swap {
         match limit_eval_val(&plan.first, values)? {
             LimitVal::Int(count) => {
@@ -1047,7 +1046,7 @@ pub fn parse_limit(p: &mut Parser<'_>, q: &mut Query) -> Result<(), Error> {
         second,
         swap,
     };
-    if p.slots.is_some() {
+    if p.slots.is_some() || limit_plan_has_random(&plan) {
         q.bounds.push(plan);
         Ok(())
     } else {
@@ -1384,6 +1383,7 @@ pub fn empty_query() -> Query {
         blob_len_only: Vec::new(),
         has_ordered_agg: false,
         sql: SqlState {
+            rng: 0,
             changes: 0,
             total_changes: 0,
             last_insert_rowid: 0,

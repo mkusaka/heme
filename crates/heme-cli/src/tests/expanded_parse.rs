@@ -3,7 +3,7 @@
 use crate::tests_parse::*;
 use crate::*;
 
-// Defined in std/cli/parse_tests.blood:1220 as
+// Defined in std/cli/parse_tests.blood:1221 as
 //     @derive(cli.Command)
 //     priv struct AboutLineProbe {
 //         @cli.Command(short: "n", default: "1", help: "How many")
@@ -68,7 +68,7 @@ impl Command for AboutLineProbe {
     }
 }
 
-// Defined in std/cli/parse_tests.blood:1226 as
+// Defined in std/cli/parse_tests.blood:1227 as
 //     @derive(cli.Command)
 //     priv struct Fallback {
 //         @cli.Command(short: "v", help: "Verbose")

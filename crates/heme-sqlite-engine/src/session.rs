@@ -348,7 +348,7 @@ pub fn statement_work() -> StatementWork {
             },
             mark: None,
             saved: None,
-            batch: false,
+            batch: FtsBatchPhase::Off,
         },
     }
 }
@@ -803,6 +803,48 @@ pub fn dependent_indexes(cat: &Catalog, ti: u64, targets: &[Target]) -> Result<V
     Ok(out)
 }
 
+/// Return one expression per SET target. A row subquery fills its literal
+/// slots together when the deferred mutation resolves the child query.
+pub fn parse_assign_rhs(
+    p: &mut Parser<'_>,
+    q: &mut Query,
+    count: usize,
+) -> Result<Vec<ExprId>, Error> {
+    if count == 1 {
+        return Ok(vec![parse_expr(p, q, 0)?]);
+    }
+    let at = p.peek().off;
+    if p.punct(b'(') {
+        let info = paren_subquery_info(p.b, &p.toks, p.pos);
+        if info.multi != SUB_NONE {
+            let raw = parse_raw_sub(p, info.extra)?;
+            let first = q.args.len() as u32;
+            let mut out = Vec::with_capacity(count);
+            for _ in 0..count {
+                let slot = push_node(q, ExprKind::Lit(Val::Null));
+                q.args.push(slot);
+                out.push(slot);
+            }
+            let spec = RowSubSpec {
+                first,
+                count: count as u32,
+                op: ROW_OP_ASSIGN,
+                negated: false,
+                swapped: false,
+                pair: 0,
+                arms: 0,
+            };
+            push_row_sub(q, raw, out[0], spec);
+            return Ok(out);
+        }
+    }
+    let elems = parse_row_tuple(p, q)?;
+    if elems.len() != count {
+        return Err(Error::Sql(at));
+    }
+    Ok(elems)
+}
+
 pub fn assignments(
     p: &mut Parser<'_>,
     table: &Table,
@@ -812,38 +854,42 @@ pub fn assignments(
 ) -> Result<(), Error> {
     p.expect("SET")?;
     loop {
-        let column = p.ident()?;
-        if p.punct(b'.') {
-            return Err(Error::Sql(p.peek().off));
+        let cols = if p.punct(b'(') {
+            ident_list(p)?
+        } else {
+            let column = p.ident()?;
+            if p.punct(b'.') {
+                return Err(Error::Sql(p.peek().off));
+            }
+            vec![column]
+        };
+        let mut lhs = Vec::with_capacity(cols.len());
+        for column in cols {
+            let target = target_column(table, &column)?;
+            if let Target::Column(c) = target
+                && table.cols[c.raw as usize].generated
+            {
+                return Err(Error::Sql(0));
+            }
+            mentioned.push(column);
+            lhs.push(target);
         }
-        let target = target_column(table, &column)?;
-        if let Target::Column(c) = target
-            && table.cols[c.raw as usize].generated
-        {
-            return Err(Error::Sql(0));
-        }
-        mentioned.push(column);
         p.expect_punct(b'=')?;
-        let expr = parse_expr(p, q, 0)?;
+        let exprs = parse_assign_rhs(p, q, lhs.len())?;
         // Only the rightmost assignment to a target is evaluated,
         // including different spellings of the same rowid alias.
-        let mut slot = targets.len() as u64;
-        for j in 0..targets.len() as u64 {
-            if targets[j as usize] == target {
-                slot = j;
-                break;
+        for (target, expr) in lhs.into_iter().zip(exprs) {
+            if let Some(slot) = targets.iter().position(|&other| other == target) {
+                q.cols[slot].expr = expr;
+            } else {
+                targets.push(target);
+                q.cols.push(ProjCol {
+                    expr,
+                    alias: None,
+                    is_star: false,
+                    label: Str::new(),
+                });
             }
-        }
-        if slot == targets.len() as u64 {
-            targets.push(target);
-            q.cols.push(ProjCol {
-                expr,
-                alias: None,
-                is_star: false,
-                label: Str::new(),
-            });
-        } else {
-            q.cols[slot as usize].expr = expr;
         }
         if !p.punct(b',') {
             break;

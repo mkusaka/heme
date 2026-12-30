@@ -16,8 +16,8 @@ rt::testing::check(|| {
 // median = 14 ms; |x - 14| = [4, 2, 0, 1, 5] -> sorted [0, 1, 2, 4, 5] -> MAD = 2 ms
 // mean = 70 / 5 = 14 ms; sample variance = (16 + 4 + 0 + 1 + 25) / 4 = 46 / 4 = 11.5
 let odd: Vec<Sample> = vec![mk_sample(0, 19_000_000, 2_097_152, 8_000_000, 2_000_000), mk_sample(1, 10_000_000, 1_048_576, 5_000_000, 1_000_000), mk_sample(2, 15_000_000, 4_194_304, 7_000_000, 2_000_000), mk_sample(3, 12_000_000, 2_097_152, 6_000_000, 1_000_000), mk_sample(4, 14_000_000, 2_097_152, 6_500_000, 1_500_000)];
-let (ts1, rs1, _) = summarize_samples(&odd, 3);
-let (ts1_repeat, _, _) = summarize_samples(&odd, 3);
+let (ts1, rs1, _) = summarize_samples(&odd, 3, RunOrigin::Live);
+let (ts1_repeat, _, _) = summarize_samples(&odd, 3, RunOrigin::Live);
 assert!(ts1 == ts1_repeat);
 assert_eq!(ts1.runs, 5);
 assert!(approx_eq(ts1.min_s, 0.010, 1.0e-12));
@@ -40,7 +40,7 @@ assert!(rs1.minor_faults_median == Some(122) && rs1.page_faults_median == Some(1
 // Even sample count with half-integer median and MAD: [10, 13, 14, 21] ns
 // median = 13.5; |x - 13.5| = [3.5, 0.5, 0.5, 7.5] -> MAD = (0.5 + 3.5) / 2 = 2.0
 let even: Vec<Sample> = vec![mk_sample(0, 21, 1024, 0, 0), mk_sample(1, 10, 1024, 0, 0), mk_sample(2, 14, 1024, 0, 0), mk_sample(3, 13, 1024, 0, 0)];
-let (ts2, _, _) = summarize_samples(&even, 3);
+let (ts2, _, _) = summarize_samples(&even, 3, RunOrigin::Live);
 assert!(approx_eq(ts2.median_s, 13.5e-9, 1.0e-18));
 assert!(approx_eq(ts2.mad_s, 2.0e-9, 1.0e-18));
 assert!(approx_eq(ts2.mean_s, 14.5e-9, 1.0e-18));
@@ -106,18 +106,25 @@ Ok(())
 fn outlier_detection_flags_latency_spikes_cold_cache_first_runs_and_sub_5ms_spawn_noise() {
 rt::testing::check(|| {
 let spiked: Vec<Sample> = vec![mk_sample(0, 500_000_000, 1024, 0, 0), mk_sample(1, 20_000_000, 1024, 0, 0), mk_sample(2, 20_000_000, 1024, 0, 0), mk_sample(3, 20_000_000, 1024, 0, 0), mk_sample(4, 20_000_000, 1024, 0, 0), mk_sample(5, 20_000_000, 1024, 0, 0), mk_sample(6, 20_000_000, 1024, 0, 0), mk_sample(7, 20_000_000, 1024, 0, 0)];
-let (ts, _, warns_cold) = summarize_samples(&spiked, 0);
+let (ts, _, warns_cold) = summarize_samples(&spiked, 0, RunOrigin::Live);
 assert_eq!(ts.outliers_high, 1);
 assert_eq!(ts.outliers_low, 0);
 assert_eq!(warns_cold.len() as u64, 3);
 assert!(warns_cold[0].contains("outlier"));
 assert!(warns_cold[1].contains("NOISY"));
 assert!(warns_cold[2].contains("--warmup 0"));
-let (_, _, warns_warm) = summarize_samples(&spiked, 3);
+let (_, _, warns_warm) = summarize_samples(&spiked, 3, RunOrigin::Live);
 assert!(warns_warm.len() == 2 && warns_warm[1].contains("NOISY"));
 let tiny: Vec<Sample> = vec![mk_sample(0, 900_000, 1024, 0, 0), mk_sample(1, 910_000, 1024, 0, 0), mk_sample(2, 905_000, 1024, 0, 0)];
-let (_, _, warns_tiny) = summarize_samples(&tiny, 3);
+let (_, _, warns_tiny) = summarize_samples(&tiny, 3, RunOrigin::Live);
 assert!(warns_tiny.len() == 1 && warns_tiny[0].contains("under 5 ms"));
+// Ingested samples omit live-only --warmup and spawn/wait4 warnings, keeping outlier/NOISY.
+let (_, _, warns_ing_cold) = summarize_samples(&spiked, 0, RunOrigin::Ingested);
+assert_eq!(warns_ing_cold.len() as u64, 2);
+assert!(warns_ing_cold[0].contains("outlier"));
+assert!(warns_ing_cold[1].contains("NOISY"));
+let (_, _, warns_ing_tiny) = summarize_samples(&tiny, 0, RunOrigin::Ingested);
+assert!(warns_ing_tiny.is_empty());
 Ok(())
 });
 }
@@ -162,14 +169,14 @@ assert!(matches!(u.voluntary_csw, None) && matches!(u.involuntary_csw, None));
 assert!(matches!(win_reaped_usage(0, 0, 0, 0, None).page_faults, None));
 assert!(matches!(empty_reaped_usage().minor_faults, None) && matches!(empty_reaped_usage().page_faults, None));
 let samples: Vec<Sample> = vec![win_like_sample(0, Some(70)), win_like_sample(1, Some(90)), win_like_sample(2, Some(77))];
-let (ts, rs, _) = summarize_samples(&rt::clone_vec(&samples), 0);
+let (ts, rs, _) = summarize_samples(&samples, 0, RunOrigin::Live);
 assert!(rs.page_faults_median == Some(77));
 assert!(matches!(rs.minor_faults_median, None) && matches!(rs.major_faults_median, None));
 assert!(matches!(rs.voluntary_csw_median, None) && matches!(rs.involuntary_csw_median, None));
 // One sample without a total makes the median unavailable rather than skewing it.
-let (_, rs_mixed, _) = summarize_samples(&vec![win_like_sample(0, Some(70)), win_like_sample(1, None)], 0);
+let (_, rs_mixed, _) = summarize_samples(&vec![win_like_sample(0, Some(70)), win_like_sample(1, None)], 0, RunOrigin::Live);
 assert!(matches!(rs_mixed.page_faults_median, None));
-let (_, rs_empty, _) = summarize_samples(&Vec::new(), 0);
+let (_, rs_empty, _) = summarize_samples(&Vec::new(), 0, RunOrigin::Live);
 assert!(matches!(rs_empty.minor_faults_median, None) && matches!(rs_empty.page_faults_median, None));
 let par: ParityRecord = ParityRecord { checked: false, status: Str::lit("SKIPPED"), matches_baseline: true, exit_code: 0, stdout_bytes: 0, stdout_blake3: Str::new(), sorted: false, reason: Str::new(), parity_hash: None, digest: None };
 let rep: SuiteReport = SuiteReport { schema: Str::from(SCHEMA_V1), version: Str::from(VERSION), host: HostInfo { os: Str::lit("Windows"), kernel: Str::lit("10.0"), arch: Str::lit("x86_64"), cpu: Str::lit("Test"), cores: 4, load_1m: None, loadavg_before_1m: None, loadavg_peak_1m: None, loadavg_after_1m: None, steal_pct: None, cpu_governor: None, smt_active: None, thp: None, runner_policy_version: Str::from(RUNNER_POLICY_VERSION) }, config: ConfigSummary { warmup: 0, runs: 3, order: Str::lit("ABBA"), seed: None, shell: Str::lit("none"), verify: false, verify_sort: false, ignore_failure: false, cwd: None, stdin_file: None, hw: false, max_load: None, locked: false, pinned_cpu: None, parity_hash: None, isa_mode: None, isa_deps: None, tier: None, cpu_target: None, bytes: None, strict_hw_mux: None, ingested_jsonl: None }, parity_checked: false, parity_ok: true, results: vec![CommandReport { index: 0, name: Str::lit("w"), command: Str::lit("w"), is_baseline: true, disqualified: false, parity: par, binary: None, stats: ts, resources: rs.clone(), speedup: None, welch: None, warnings: Vec::new(), samples, samples_s: vec![0.01, 0.01, 0.01], hw: None, bytes: None, mib_per_sec: None, mb_per_sec: None, coded_bytes: None, ratio: None, size_delta_pct: None }], comparison: None, caveats: Vec::new(), hw_mux_min_pct: None, hw_mux_status: HwMuxStatus::Unavailable, publication_tier: Str::lit("exploratory"), tier_reasons: Vec::new(), notes: Vec::new() };
@@ -445,25 +452,26 @@ Ok(())
 #[test]
 fn sorted_line_blake3_canonicalizer_matches_raw_blake3_when_sorted_and_catches_newline_or_content_drift() {
 rt::testing::check(|| {
-assert_eq!(&*rt::enc::hex_32(hash_sorted_lines(b"")), &*rt::enc::hex_32(rt::hash::blake3(b"")));
-assert_eq!(&*rt::enc::hex_32(hash_sorted_lines(b"\n")), &*rt::enc::hex_32(rt::hash::blake3(b"\n")));
-assert_eq!(&*rt::enc::hex_32(hash_sorted_lines(b"\n\n")), &*rt::enc::hex_32(rt::hash::blake3(b"\n\n")));
-assert_eq!(&*rt::enc::hex_32(hash_sorted_lines(b"alpha\nbeta\ngamma\n")), &*rt::enc::hex_32(rt::hash::blake3(b"alpha\nbeta\ngamma\n")));
-assert_eq!(&*rt::enc::hex_32(hash_sorted_lines(b"gamma\nalpha\nbeta\n")), &*rt::enc::hex_32(hash_sorted_lines(b"beta\ngamma\nalpha\n")));
-assert_eq!(&*rt::enc::hex_32(hash_sorted_lines(b"b\na")), &*rt::enc::hex_32(hash_sorted_lines(b"a\nb")));
-assert!(rt::enc::hex_32(hash_sorted_lines(b"a\nb")) != rt::enc::hex_32(hash_sorted_lines(b"a\nb\n")));
+let hs = |raw| rt::enc::hex_32(hash_sorted_lines_with(raw, ParityHash::Blake3));
+assert_eq!(&*hs(b""), &*rt::enc::hex_32(rt::hash::blake3(b"")));
+assert_eq!(&*hs(b"\n"), &*rt::enc::hex_32(rt::hash::blake3(b"\n")));
+assert_eq!(&*hs(b"\n\n"), &*rt::enc::hex_32(rt::hash::blake3(b"\n\n")));
+assert_eq!(&*hs(b"alpha\nbeta\ngamma\n"), &*rt::enc::hex_32(rt::hash::blake3(b"alpha\nbeta\ngamma\n")));
+assert_eq!(&*hs(b"gamma\nalpha\nbeta\n"), &*hs(b"beta\ngamma\nalpha\n"));
+assert_eq!(&*hs(b"b\na"), &*hs(b"a\nb"));
+assert!(hs(b"a\nb") != hs(b"a\nb\n"));
 let base_cap: RawParityCapture = RawParityCapture { exit_code: 0, stdout_bytes: 6, digest: rt::hash::blake3(b"hello\n") };
 let same_cap: RawParityCapture = RawParityCapture { exit_code: 0, stdout_bytes: 6, digest: rt::hash::blake3(b"hello\n") };
 let diff_txt: RawParityCapture = RawParityCapture { exit_code: 0, stdout_bytes: 6, digest: rt::hash::blake3(b"world\n") };
 let diff_len: RawParityCapture = RawParityCapture { exit_code: 0, stdout_bytes: 5, digest: rt::hash::blake3(b"hello") };
 let diff_code: RawParityCapture = RawParityCapture { exit_code: 1, stdout_bytes: 6, digest: rt::hash::blake3(b"hello\n") };
-let p_ok: ParityRecord = judge_candidate_parity(base_cap, same_cap, false);
+let p_ok: ParityRecord = judge_candidate_parity_with(base_cap, same_cap, VerifyOrder::Raw, ParityHash::Blake3);
 assert!(p_ok.matches_baseline && p_ok.status == "PASS" && p_ok.reason == "");
-let p_txt: ParityRecord = judge_candidate_parity(base_cap, diff_txt, false);
+let p_txt: ParityRecord = judge_candidate_parity_with(base_cap, diff_txt, VerifyOrder::Raw, ParityHash::Blake3);
 assert!(!p_txt.matches_baseline && p_txt.status == "DIFFER" && p_txt.reason.contains("BLAKE3"));
-let p_len: ParityRecord = judge_candidate_parity(base_cap, diff_len, false);
+let p_len: ParityRecord = judge_candidate_parity_with(base_cap, diff_len, VerifyOrder::Raw, ParityHash::Blake3);
 assert!(!p_len.matches_baseline && p_len.status == "DIFFER" && p_len.reason.contains("5 B != baseline 6 B"));
-let p_code: ParityRecord = judge_candidate_parity(base_cap, diff_code, false);
+let p_code: ParityRecord = judge_candidate_parity_with(base_cap, diff_code, VerifyOrder::Raw, ParityHash::Blake3);
 assert!(!p_code.matches_baseline && p_code.status == "DIFFER" && p_code.reason.contains("exit 1 != baseline 0"));
 Ok(())
 });
@@ -616,14 +624,14 @@ Ok(())
 fn cli_parser_argv_splitter_and_env_merger_handle_flags_negations_quotes_and_errors() {
 rt::testing::check(|| {
 // POSIX flavor regression tests
-assert!(split_argv_for("./tool 'hello world' \"a\\\"b\" \"\" c\\ d", PathFlavor::Posix) == Ok(vec![Str::lit("./tool"), Str::lit("hello world"), Str::lit("a\"b"), Str::new(), Str::lit("c d")]));
-assert!(split_argv_for("   ", PathFlavor::Posix).is_err());
-assert!(split_argv_for("'unterminated", PathFlavor::Posix).is_err());
-assert!(split_argv_for("trailing\\", PathFlavor::Posix).is_err());
+assert!(split_argv("./tool 'hello world' \"a\\\"b\" \"\" c\\ d", PathFlavor::Posix) == Ok(vec![Str::lit("./tool"), Str::lit("hello world"), Str::lit("a\"b"), Str::new(), Str::lit("c d")]));
+assert!(split_argv("   ", PathFlavor::Posix).is_err());
+assert!(split_argv("'unterminated", PathFlavor::Posix).is_err());
+assert!(split_argv("trailing\\", PathFlavor::Posix).is_err());
 // Host-flavor delegation on flavor-neutral inputs
-assert!(split_argv("tool --flag \"hello world\"") == Ok(vec![Str::lit("tool"), Str::lit("--flag"), Str::lit("hello world")]));
-assert!(split_argv("   ").is_err());
-assert!(split_argv("\"unterminated").is_err());
+assert!(split_argv("tool --flag \"hello world\"", rt::path::host_flavor()) == Ok(vec![Str::lit("tool"), Str::lit("--flag"), Str::lit("hello world")]));
+assert!(split_argv("   ", rt::path::host_flavor()).is_err());
+assert!(split_argv("\"unterminated", rt::path::host_flavor()).is_err());
 assert!(has_unquoted_shell_meta("cat a | wc -l"));
 assert!(!has_unquoted_shell_meta("./tool 'a | b' \"c > d\""));
 // Default 2-command parse enables verify automatically + ABBA + direct shell
@@ -683,7 +691,7 @@ Ok(())
 fn markdown_and_pretty_json_renderers_include_parity_disqualification_badges_and_round_trip_suitereport() {
 rt::testing::check(|| {
 let s0: Sample = mk_sample(0, 10_000_000, 1_048_576, 4_000_000, 1_000_000);
-let (ts, rs, _) = summarize_samples(&vec![s0.clone()], 1);
+let (ts, rs, _) = summarize_samples(&vec![s0.clone()], 1, RunOrigin::Live);
 let rep: SuiteReport = SuiteReport { schema: Str::from(SCHEMA_V1), version: Str::from(VERSION), host: HostInfo { os: Str::lit("Linux"), kernel: Str::lit("6.12.0"), arch: Str::lit("x86_64"), cpu: Str::lit("Test Zen4"), cores: 16, load_1m: None, loadavg_before_1m: None, loadavg_peak_1m: None, loadavg_after_1m: None, steal_pct: None, cpu_governor: None, smt_active: None, thp: None, runner_policy_version: Str::from(RUNNER_POLICY_VERSION) }, config: ConfigSummary { warmup: 1, runs: 3, order: Str::lit("ABBA"), seed: None, shell: Str::lit("none"), verify: true, verify_sort: false, ignore_failure: false, cwd: None, stdin_file: None, hw: false, max_load: None, locked: false, pinned_cpu: None, parity_hash: None, isa_mode: None, isa_deps: None, tier: None, cpu_target: None, bytes: None, strict_hw_mux: None, ingested_jsonl: None }, parity_checked: true, parity_ok: false, results: vec![CommandReport { index: 0, name: Str::lit("baseline"), command: Str::lit("/bin/echo ok"), is_baseline: true, disqualified: false, parity: ParityRecord { checked: true, status: Str::lit("BASELINE"), matches_baseline: true, exit_code: 0, stdout_bytes: 3, stdout_blake3: Str::lit("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), sorted: false, reason: Str::new(), parity_hash: None, digest: None }, binary: None, stats: ts, resources: rs.clone(), speedup: None, welch: None, warnings: Vec::new(), samples: vec![s0.clone()], samples_s: vec![0.01], hw: None, bytes: None, mib_per_sec: None, mb_per_sec: None, coded_bytes: None, ratio: None, size_delta_pct: None }, CommandReport { index: 1, name: Str::lit("broken-fast"), command: Str::lit("/bin/true"), is_baseline: false, disqualified: true, parity: ParityRecord { checked: true, status: Str::lit("DIFFER"), matches_baseline: false, exit_code: 0, stdout_bytes: 0, stdout_blake3: Str::lit("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), sorted: false, reason: Str::lit("stdout 0 B != baseline 3 B"), parity_hash: None, digest: None }, binary: None, stats: ts, resources: rs, speedup: None, welch: None, warnings: vec![Str::lit("DISQUALIFIED from speedup ratios: stdout 0 B != baseline 3 B")], samples: vec![s0], samples_s: vec![0.01], hw: None, bytes: None, mib_per_sec: None, mb_per_sec: None, coded_bytes: None, ratio: None, size_delta_pct: None }], comparison: None, caveats: Vec::new(), hw_mux_min_pct: None, hw_mux_status: HwMuxStatus::Unavailable, publication_tier: Str::lit("exploratory"), tier_reasons: Vec::new(), notes: Vec::new() };
 let md: Str = render_markdown(&rep);
 assert!(md.contains("Test Zen4"));
@@ -1050,28 +1058,28 @@ Ok(())
 }
 
 #[test]
-fn windows_split_argv_for_preserves_backslashes_and_follows_commandlinetoargvw_quote_rules() {
+fn windows_split_argv_preserves_backslashes_and_follows_commandlinetoargvw_quote_rules() {
 rt::testing::check(|| {
 let win: PathFlavor = PathFlavor::Windows;
 // Relative and absolute Windows paths preserve every backslash verbatim
-assert!(split_argv_for(".\\bfzf.exe --help", win) == Ok(vec![Str::lit(".\\bfzf.exe"), Str::lit("--help")]));
-assert!(split_argv_for("C:\\blood-work\\sweep4\\bfzf.exe --help", win) == Ok(vec![Str::lit("C:\\blood-work\\sweep4\\bfzf.exe"), Str::lit("--help")]));
-assert!(split_argv_for("C:\\blood-work\\sweep4\\bfzf.exe", win) == Ok(vec![Str::lit("C:\\blood-work\\sweep4\\bfzf.exe")]));
-assert!(split_argv_for("C:\\Program\\Files\\App\\foo.exe", win) == Ok(vec![Str::lit("C:\\Program\\Files\\App\\foo.exe")]));
+assert!(split_argv(".\\bfzf.exe --help", win) == Ok(vec![Str::lit(".\\bfzf.exe"), Str::lit("--help")]));
+assert!(split_argv("C:\\blood-work\\sweep4\\bfzf.exe --help", win) == Ok(vec![Str::lit("C:\\blood-work\\sweep4\\bfzf.exe"), Str::lit("--help")]));
+assert!(split_argv("C:\\blood-work\\sweep4\\bfzf.exe", win) == Ok(vec![Str::lit("C:\\blood-work\\sweep4\\bfzf.exe")]));
+assert!(split_argv("C:\\Program\\Files\\App\\foo.exe", win) == Ok(vec![Str::lit("C:\\Program\\Files\\App\\foo.exe")]));
 // Quoted paths with spaces and 2n backslashes before closing quote
-assert!(split_argv_for("\"C:\\a b\\tool.exe\" --flag", win) == Ok(vec![Str::lit("C:\\a b\\tool.exe"), Str::lit("--flag")]));
-assert!(split_argv_for("\"C:\\Program Files\\bin\\\\\" --flag", win) == Ok(vec![Str::lit("C:\\Program Files\\bin\\"), Str::lit("--flag")]));
+assert!(split_argv("\"C:\\a b\\tool.exe\" --flag", win) == Ok(vec![Str::lit("C:\\a b\\tool.exe"), Str::lit("--flag")]));
+assert!(split_argv("\"C:\\Program Files\\bin\\\\\" --flag", win) == Ok(vec![Str::lit("C:\\Program Files\\bin\\"), Str::lit("--flag")]));
 // Single backslash immediately before `"` escapes the quote (2n+1 rule), leaving the quote open
-assert!(split_argv_for("\"C:\\Program Files\\bin\\\"", win).is_err());
+assert!(split_argv("\"C:\\Program Files\\bin\\\"", win).is_err());
 // Escaped quotes `\"`, odd/even backslash runs before `"`, and non-quote backslash runs
-assert!(split_argv_for("\"a\\\"b\" \"c\\\\\\\"d\" \"e\\\\\\\\\" f\\\\g", win) == Ok(vec![Str::lit("a\"b"), Str::lit("c\\\"d"), Str::lit("e\\\\"), Str::lit("f\\\\g")]));
+assert!(split_argv("\"a\\\"b\" \"c\\\\\\\"d\" \"e\\\\\\\\\" f\\\\g", win) == Ok(vec![Str::lit("a\"b"), Str::lit("c\\\"d"), Str::lit("e\\\\"), Str::lit("f\\\\g")]));
 // Empty quoted arg, unquoted trailing backslash, literal single quotes, and error cases
-assert!(split_argv_for("\"\" C:\\dir\\ C:\\Users\\O'Brien\\tool.exe", win) == Ok(vec![Str::new(), Str::lit("C:\\dir\\"), Str::lit("C:\\Users\\O'Brien\\tool.exe")]));
-assert!(split_argv_for("   ", win).is_err());
-assert!(split_argv_for("\"unterminated", win).is_err());
+assert!(split_argv("\"\" C:\\dir\\ C:\\Users\\O'Brien\\tool.exe", win) == Ok(vec![Str::new(), Str::lit("C:\\dir\\"), Str::lit("C:\\Users\\O'Brien\\tool.exe")]));
+assert!(split_argv("   ", win).is_err());
+assert!(split_argv("\"unterminated", win).is_err());
 // Round-trip parity with win_quote_arg
 let rt: Str = win_quote_arg("a\\\"b\\");
-assert!(split_argv_for(&rt, win) == Ok(vec![Str::lit("a\\\"b\\")]));
+assert!(split_argv(&rt, win) == Ok(vec![Str::lit("a\\\"b\\")]));
 Ok(())
 });
 }
@@ -1083,7 +1091,7 @@ rt::testing::check(|| {
 // p25 4, p75 5.5 (IQR 1.5), p95 8.3, CV 42.76%, one Tukey high outlier (9 > 7.75).
 let xs: Vec<Sample> = vec![mk_sample(0, 2_000_000_000, 1024, 0, 0), mk_sample(1, 4_000_000_000, 1024, 0, 0), mk_sample(2, 4_000_000_000, 1024, 0, 0), mk_sample(3, 4_000_000_000, 1024, 0, 0), mk_sample(4, 5_000_000_000, 1024, 0, 0), mk_sample(5, 5_000_000_000, 1024, 0, 0), mk_sample(6, 7_000_000_000, 1024, 0, 0), mk_sample(7, 9_000_000_000, 1024, 0, 0)];
 let expected_sigma: f64 = (32.0f64 / 7.0f64).sqrt();
-let (ts, _, warns) = summarize_samples(&xs, 3);
+let (ts, _, warns) = summarize_samples(&xs, 3, RunOrigin::Live);
 assert_eq!(ts.runs, 8);
 assert!(approx_eq(ts.min_s, 2.0, 1.0e-12));
 assert!(approx_eq(ts.max_s, 9.0, 1.0e-12));
@@ -1101,7 +1109,7 @@ assert!(warns[0].contains("outlier"));
 assert!(warns[1].contains("NOISY"));
 // A single sample beyond Q3 + 3*IQR is named as an extreme outlier, not just a Tukey flag.
 let extreme: Vec<Sample> = vec![mk_sample(0, 10_000_000, 1024, 0, 0), mk_sample(1, 10_000_000, 1024, 0, 0), mk_sample(2, 10_000_000, 1024, 0, 0), mk_sample(3, 11_000_000, 1024, 0, 0), mk_sample(4, 11_000_000, 1024, 0, 0), mk_sample(5, 11_000_000, 1024, 0, 0), mk_sample(6, 100_000_000, 1024, 0, 0)];
-let (ts_x, _, warns_x) = summarize_samples(&extreme, 3);
+let (ts_x, _, warns_x) = summarize_samples(&extreme, 3, RunOrigin::Live);
 assert_eq!(ts_x.outliers_high, 1);
 let mut extreme_warned: bool = false;
 for w in warns_x.iter() {
@@ -1121,10 +1129,9 @@ rt::testing::check(|| {
 let a: Vec<f64> = vec![27.5, 21.0, 19.0, 23.6, 17.0, 17.9, 16.9, 15.3, 13.1, 24.2];
 let b: Vec<f64> = vec![27.1, 22.0, 20.8, 23.4, 23.4, 23.5, 25.8, 22.0, 25.6, 25.3];
 let w: WelchTest = welch_test(&a, &b);
-let (t, df, p) = welch_summary(w);
-assert!(approx_eq(t, -2.803_184_520_392_178_6, 1.0e-8));
-assert!(approx_eq(df, 12.486_430_428_891_717, 1.0e-8));
-assert!(approx_eq(p, 0.015_434_438_771_259_04, 1.0e-9));
+assert!(approx_eq(w.t_stat, -2.803_184_520_392_178_6, 1.0e-8));
+assert!(approx_eq(w.df, 12.486_430_428_891_717, 1.0e-8));
+assert!(approx_eq(w.p_value, 0.015_434_438_771_259_04, 1.0e-9));
 assert!(w.significant && w.n_a == 10 && w.n_b == 10);
 // The Student-t tail itself: t=2, df=10 is the classic p = 0.073388; t=1, df=1 is 0.5.
 assert!(approx_eq(student_t_two_sided_p(2.0, 10.0), 0.073_388_034_770_739_36, 1.0e-12));
@@ -1133,15 +1140,13 @@ assert!(approx_eq(student_t_two_sided_p(1.0, 1.0), 0.5, 1.0e-12));
 let low: Vec<f64> = vec![10.0, 11.0, 12.0, 13.0, 14.0];
 let high: Vec<f64> = vec![20.0, 21.0, 22.0, 23.0, 24.0];
 let sep: WelchTest = welch_test(&low, &high);
-let (t_sep, df_sep, p_sep) = welch_summary(sep);
-assert!(approx_eq(t_sep, -10.0, 1.0e-12));
-assert!(approx_eq(df_sep, 8.0, 1.0e-12));
-assert!(p_sep < 1.0e-5 && sep.significant);
+assert!(approx_eq(sep.t_stat, -10.0, 1.0e-12));
+assert!(approx_eq(sep.df, 8.0, 1.0e-12));
+assert!(sep.p_value < 1.0e-5 && sep.significant);
 // Identical samples: t = 0 and p = 1 exactly, not NaN.
 let same: WelchTest = welch_test(&low, &low);
-let (t_same, _, p_same) = welch_summary(same);
-assert!(t_same == 0.0);
-assert!(p_same == 1.0);
+assert!(same.t_stat == 0.0);
+assert!(same.p_value == 1.0);
 assert!(!same.significant);
 // Zero variance, equal means: p = 1, finite, no division by zero.
 let flat_a: Vec<f64> = vec![5.0, 5.0, 5.0, 5.0];
@@ -1189,7 +1194,7 @@ let rows: Vec<BaselineRow> = vec![cmp_baseline_row("tool", 0.05, &base_s)];
 let base_rows = &rows[..];
 // 62 ms against a 50 ms baseline: significant slowdown, a regression, and a "slower" verdict.
 let slow_s: Vec<f64> = vec![0.060, 0.061, 0.062, 0.063, 0.064];
-let slow: ComparisonRow = compare_row(0, "tool", false, 0.062, &slow_s, base_rows);
+let slow = compare_row(0, "tool", false, 0.062, &slow_s, base_rows, Some(0));
 assert!(slow.status == ComparisonStatus::Compared && slow.direction == ComparisonDirection::Slower);
 assert!(slow.significant && slow.regression);
 assert!(slow.ratio < 1.0 && slow.delta_pct > 5.0);
@@ -1198,31 +1203,31 @@ let gate = finalize_comparison(vec![slow], Str::lit("base.json"), Some(5.0));
 assert!(gate.failed && gate.regressions == 1);
 // Noise only: same median, wide overlapping samples -> no significant difference, no regression.
 let noise_s: Vec<f64> = vec![0.048, 0.052, 0.050, 0.049, 0.051];
-let noise: ComparisonRow = compare_row(0, "tool", false, 0.05, &noise_s, base_rows);
+let noise = compare_row(0, "tool", false, 0.05, &noise_s, base_rows, Some(0));
 assert!(noise.direction == ComparisonDirection::None && !noise.significant && !noise.regression);
 assert!(noise.verdict.contains("no significant diff"));
 let noise_gate = finalize_comparison(vec![noise], Str::lit("base.json"), Some(5.0));
 assert!(!noise_gate.failed && noise_gate.regressions == 0);
 // An improvement clears even a zero-percent gate: only slowdowns can regress.
 let fast_s: Vec<f64> = vec![0.020, 0.021, 0.022, 0.023, 0.024];
-let fast: ComparisonRow = compare_row(0, "tool", false, 0.022, &fast_s, base_rows);
+let fast = compare_row(0, "tool", false, 0.022, &fast_s, base_rows, Some(0));
 assert!(fast.direction == ComparisonDirection::Faster && fast.significant && !fast.regression && fast.ratio > 1.0 && fast.delta_pct < 0.0);
 assert!(fast.verdict.contains("faster"));
 let fast_gate = finalize_comparison(vec![fast], Str::lit("base.json"), Some(0.0));
 assert!(!fast_gate.failed && fast_gate.regressions == 0);
 // A row with no baseline and a row disqualified on either side are named, never scored.
-let missing: ComparisonRow = compare_row(9, "absent", false, 0.05, &noise_s, base_rows);
+let missing = compare_row(9, "absent", false, 0.05, &noise_s, base_rows, None);
 assert!(missing.status == ComparisonStatus::MissingBaseline && missing.direction == ComparisonDirection::None);
-let dq: ComparisonRow = compare_row(0, "tool", true, 0.05, &noise_s, base_rows);
+let dq = compare_row(0, "tool", true, 0.05, &noise_s, base_rows, Some(0));
 assert!(dq.status == ComparisonStatus::Disqualified && dq.direction == ComparisonDirection::None && !dq.significant);
 assert!(!dq.regression && dq.verdict == "parity DIFFER: not scored");
 let dq_base_rows: Vec<BaselineRow> = vec![BaselineRow { index: 0, name: Str::lit("tool"), is_baseline: false, disqualified: true, stats: BaselineStats { median_s: 0.05, mean_s: 0.05, stddev_s: 0.0, iqr_s: 0.0, p95_s: 0.05, cv_pct: 0.0, runs: base_s.len() as u64 }, samples_s: rt::clone_vec(&base_s) }];
-let dq_base: ComparisonRow = compare_row(0, "tool", false, 0.062, &slow_s, &dq_base_rows);
+let dq_base = compare_row(0, "tool", false, 0.062, &slow_s, &dq_base_rows, Some(0));
 assert!(dq_base.status == ComparisonStatus::Disqualified && dq_base.direction == ComparisonDirection::None);
 assert!(!dq_base.significant && !dq_base.regression && dq_base.verdict == "baseline parity DIFFER: not scored");
 let dq_base_gate = finalize_comparison(vec![dq_base], Str::lit("base.json"), Some(0.0));
 assert!(!dq_base_gate.failed && dq_base_gate.regressions == 0);
-let dq_both: ComparisonRow = compare_row(0, "tool", true, 0.062, &slow_s, &dq_base_rows);
+let dq_both = compare_row(0, "tool", true, 0.062, &slow_s, &dq_base_rows, Some(0));
 assert!(dq_both.status == ComparisonStatus::Disqualified && !dq_both.significant && !dq_both.regression);
 assert_eq!(&*dq_both.verdict, "baseline and current parity DIFFER: not scored");
 Ok(())
@@ -1272,7 +1277,11 @@ None
 }));
 assert!(cmp.rows[0].regression && cmp.rows[0].delta_pct > 5.0);
 assert!(cmp.rows[0].verdict.contains("slower"));
-assert!(cmp.rows[0].p_value < 0.05);
+let Some(pv) = cmp.rows[0].p_value else {
+assert!(false);
+break 'defer_47 Ok(());
+};
+assert!(pv < 0.05);
 },
 None => { assert!(false); },
 }
@@ -1348,15 +1357,17 @@ BaselineDoc { results: Vec::new(), schema: Str::new() }
 };
 assert!(doc.results.len() == 2 && !doc.results[0].disqualified && doc.results[1].disqualified);
 let slow_cur: Vec<f64> = vec![100.0, 100.01, 100.02, 100.03, 100.04];
-let rej_row: ComparisonRow = compare_row(0, "cheater", false, 100.02, &slow_cur, &doc.results);
+let rej_row = compare_row(0, "cheater", false, 100.02, &slow_cur, &doc.results, Some(1));
 assert!(rej_row.status == ComparisonStatus::Disqualified);
 assert!(rej_row.direction == ComparisonDirection::None);
 assert!(!rej_row.significant && !rej_row.regression);
-assert!(rej_row.ratio == 1.0 && rej_row.delta_pct == 0.0 && rej_row.p_value == 1.0);
+assert!(rej_row.ratio == 1.0);
+assert!(rej_row.delta_pct == 0.0);
+assert!(matches!(rej_row.p_value, None));
 assert_eq!(&*rej_row.verdict, "baseline parity DIFFER: not scored");
 let rej_gate: ComparisonReport = finalize_comparison(vec![rej_row], diff_path.clone(), Some(0.0));
 assert!(!rej_gate.failed && rej_gate.regressions == 0);
-let ok_row: ComparisonRow = compare_row(0, "correct", false, 100.02, &slow_cur, &doc.results);
+let ok_row = compare_row(0, "correct", false, 100.02, &slow_cur, &doc.results, Some(0));
 assert!(ok_row.status == ComparisonStatus::Compared && ok_row.direction == ComparisonDirection::Slower);
 assert!(ok_row.significant && ok_row.regression);
 let ok_gate: ComparisonReport = finalize_comparison(vec![ok_row], diff_path.clone(), Some(5.0));
@@ -1431,10 +1442,14 @@ BaselineDoc { results: Vec::new(), schema: Str::new() }
 },
 };
 let cur_s: Vec<f64> = vec![0.019, 0.020, 0.021];
-let row: ComparisonRow = compare_row(0, "tool", false, 0.020, &cur_s, &doc.results);
+let row = compare_row(0, "tool", false, 0.020, &cur_s, &doc.results, Some(0));
 assert!(row.ratio != 1.0);
 assert!(row.status == ComparisonStatus::NoBaselineSamples);
-assert!(!row.significant && row.p_value == 1.0 && row.direction == ComparisonDirection::None);
+assert!(!row.significant);
+assert!(matches!(row.p_value, None));
+assert!(row.direction == ComparisonDirection::None);
+assert_eq!(&*row.verdict, "fewer than 2 baseline samples: not judged");
+assert!(!rt::json::encode::<ComparisonRow>(&row).contains("\"p_value\""));
 assert!(row.ci_lo == row.ratio && row.ci_hi == row.ratio);
 Ok(())
 };
@@ -1444,6 +1459,150 @@ Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 end_66__
 }
+});
+}
+
+pub(crate) fn comparison_arm(name: &str, wall_ns: u64, runs: u64) -> ArmCapture {
+let mut samples: Vec<Sample> = Vec::with_capacity(runs as usize);
+for i in 0..runs {
+samples.push(mk_sample(i, wall_ns, 1024, 0, 0));
+}
+let arm = mk_mux_arm(name, &mk_sample(0, wall_ns, 1024, 0, 0));
+ArmCapture { samples, ..arm }
+}
+
+pub(crate) fn comparison_report_for(arms: Vec<ArmCapture>, baseline_rows: Vec<BaselineRow>) -> Result<SuiteReport, heme_cli::Usage> {
+let opts = parse_cli(&vec![Str::lit("/bin/true")])?;
+let runs = if !arms.is_empty() {
+arms[0].samples.len() as u64
+} else {
+0
+};
+let meta = SuiteReportMeta { completed_runs: runs, arms, baseline_path: Some(Str::lit("base.json")), baseline_rows, ..mk_r2_meta(ParityHash::Blake3, "", false) };
+let (rep, _) = build_suite_report(&opts, &meta);
+Ok(rep)
+}
+
+pub(crate) fn assert_matched_baseline(row: &ComparisonRow, want_median_s: f64) {
+assert!(row.status == ComparisonStatus::Compared);
+assert!(row.baseline_median_s == want_median_s);
+assert!(row.ratio == 1.0);
+assert!(!row.regression);
+assert!(row.p_value == Some(1.0));
+}
+
+#[test]
+fn duplicate_baseline_labels_match_by_occurrence_without_stealing_or_double_matching() {
+rt::testing::check(|| {
+let fast_base = cmp_baseline_row("a", 0.001, &vec![0.001, 0.001, 0.001]);
+let slow_base = cmp_baseline_row("a", 0.014, &vec![0.014, 0.014, 0.014]);
+let mid_base = cmp_baseline_row("b", 0.005, &vec![0.005, 0.005, 0.005]);
+let pair: Vec<BaselineRow> = vec![fast_base.clone(), slow_base.clone()];
+// Unchanged duplicate-label suite must not compare the 14 ms row against the 1 ms row.
+let same = comparison_report_for(vec![comparison_arm("a", 1_000_000, 3), comparison_arm("a", 14_000_000, 3)], rt::clone_vec(&pair))?;
+let same_md = render_markdown(&same);
+let want_row = "| `a` | 1.00x | 1.00..1.00x | = 1.00 | 0.0% | no significant diff (p = 1.00) |";
+assert!(same_md.contains(&*rt::text(&[&want_row, &"\n", &want_row, &"\n"])));
+let Some(same_cmp) = &same.comparison else {
+assert!(false);
+return Ok(());
+};
+assert_eq!(same_cmp.regressions, 0);
+assert_matched_baseline(&same_cmp.rows[0], 0.001);
+assert_matched_baseline(&same_cmp.rows[1], 0.014);
+// Inserted row between or before duplicates stays unmatched and cannot steal a labeled slot.
+let inserted = comparison_report_for(vec![comparison_arm("a", 1_000_000, 3), comparison_arm("b", 5_000_000, 3), comparison_arm("a", 14_000_000, 3)], rt::clone_vec(&pair))?;
+let Some(ins_cmp) = &inserted.comparison else {
+assert!(false);
+return Ok(());
+};
+assert_matched_baseline(&ins_cmp.rows[0], 0.001);
+assert!(ins_cmp.rows[1].status == ComparisonStatus::MissingBaseline);
+assert!(matches!(ins_cmp.rows[1].p_value, None));
+assert_matched_baseline(&ins_cmp.rows[2], 0.014);
+let prepended = comparison_report_for(vec![comparison_arm("b", 5_000_000, 3), comparison_arm("a", 1_000_000, 3), comparison_arm("a", 14_000_000, 3)], rt::clone_vec(&pair))?;
+let Some(pre_cmp) = &prepended.comparison else {
+assert!(false);
+return Ok(());
+};
+assert!(pre_cmp.rows[0].status == ComparisonStatus::MissingBaseline);
+assert!(matches!(pre_cmp.rows[0].p_value, None));
+assert_matched_baseline(&pre_cmp.rows[1], 0.001);
+assert_matched_baseline(&pre_cmp.rows[2], 0.014);
+// Removed middle row still pairs [a, a] against the two "a" rows in [a, b, a].
+let removed = comparison_report_for(vec![comparison_arm("a", 1_000_000, 3), comparison_arm("a", 14_000_000, 3)], vec![fast_base.clone(), mid_base.clone(), slow_base.clone()])?;
+let Some(rem_cmp) = &removed.comparison else {
+assert!(false);
+return Ok(());
+};
+assert_matched_baseline(&rem_cmp.rows[0], 0.001);
+assert_matched_baseline(&rem_cmp.rows[1], 0.014);
+// Extra duplicate is missing; renamed row still falls back to an unused slot at its position.
+let extra = comparison_report_for(vec![comparison_arm("a", 1_000_000, 3), comparison_arm("a", 14_000_000, 3), comparison_arm("a", 20_000_000, 3)], pair)?;
+let Some(ext_cmp) = &extra.comparison else {
+assert!(false);
+return Ok(());
+};
+assert_matched_baseline(&ext_cmp.rows[0], 0.001);
+assert_matched_baseline(&ext_cmp.rows[1], 0.014);
+assert!(ext_cmp.rows[2].status == ComparisonStatus::MissingBaseline);
+assert!(matches!(ext_cmp.rows[2].p_value, None));
+let renamed = comparison_report_for(vec![comparison_arm("a", 1_000_000, 3), comparison_arm("renamed", 5_000_000, 3)], vec![fast_base, mid_base])?;
+let Some(ren_cmp) = &renamed.comparison else {
+assert!(false);
+return Ok(());
+};
+assert_matched_baseline(&ren_cmp.rows[0], 0.001);
+assert_matched_baseline(&ren_cmp.rows[1], 0.005);
+Ok(())
+});
+}
+
+#[test]
+fn a_one_run_candidate_reports_no_samples_and_omits_p_value_across_json_markdown_and_text() {
+rt::testing::check(|| {
+let base = cmp_baseline_row("tool", 0.01, &vec![0.009, 0.01, 0.01, 0.01, 0.011]);
+let rep = comparison_report_for(vec![comparison_arm("tool", 20_000_000, 1)], vec![base])?;
+let json = render_json(&rep);
+assert!(json.contains("\"status\": \"no samples\""));
+assert!(!json.contains("\"p_value\""));
+let decoded = rt::json::decode::<SuiteReport>(&json)?;
+let Some(dec_cmp) = &decoded.comparison else {
+assert!(false);
+return Ok(());
+};
+assert!(matches!(dec_cmp.rows[0].p_value, None));
+let md = render_markdown(&rep);
+let want_md = "| 0.50x | 0.50..0.50x | n/a | +100.0% | ";
+assert!(md.contains(&*rt::text(&[&want_md, &"fewer than 2 current samples: not judged |"])));
+assert!(!md.contains("= 1.00"));
+let term = render_terminal(&rep, false, false);
+assert!(term.contains("fewer than 2 current samples: not judged"));
+assert!(!term.contains("p ="));
+let Some(cmp) = &rep.comparison else {
+assert!(false);
+return Ok(());
+};
+let row = &cmp.rows[0];
+assert!(row.status == ComparisonStatus::NoSamples);
+assert!(matches!(row.p_value, None));
+assert!(!row.significant);
+assert!(!row.regression);
+assert!(row.direction == ComparisonDirection::None);
+assert!(row.ci_lo == row.ratio);
+assert!(row.ci_hi == row.ratio);
+assert_eq!(&*row.verdict, "fewer than 2 current samples: not judged");
+// Both sides with one sample report both in the verdict and still omit p_value.
+let one_base = cmp_baseline_row("tool", 0.01, &vec![0.01]);
+let both = comparison_report_for(vec![comparison_arm("tool", 20_000_000, 1)], vec![one_base])?;
+let Some(both_cmp) = &both.comparison else {
+assert!(false);
+return Ok(());
+};
+assert!(both_cmp.rows[0].status == ComparisonStatus::NoBaselineSamples);
+assert!(matches!(both_cmp.rows[0].p_value, None));
+assert_eq!(&*both_cmp.rows[0].verdict, "fewer than 2 baseline and current samples: not judged");
+Ok(())
 });
 }
 
@@ -1463,9 +1622,14 @@ cur_s.push(0.110);
 for _ in 0..9u64 {
 cur_s.push(0.005);
 }
-let row: ComparisonRow = compare_row(0, "tool", false, 0.110, &cur_s, base_rows);
+let row = compare_row(0, "tool", false, 0.110, &cur_s, base_rows, Some(0));
 assert!(row.status == ComparisonStatus::Compared && row.direction == ComparisonDirection::Mixed);
-assert!(row.significant && row.p_value < 0.05);
+assert!(row.significant);
+let Some(pv) = row.p_value else {
+assert!(false);
+return Ok(());
+};
+assert!(pv < 0.05);
 assert!(row.delta_pct > 0.0);
 assert!(!row.regression);
 assert!(row.verdict.contains("mixed"));
@@ -1479,12 +1643,12 @@ Ok(())
 fn compare_rejects_empty_hyperfine_json_wrong_schema_versions_and_malformed_result_rows_with_exit_2() {
 rt::testing::check(|| {
 {
-let _layer_72 = rt::sys::SystemFs::provide();
-let _layer_73 = rt::sys::SystemEnv::provide();
-let _layer_74 = rt::sys::stdio::Null::provide();
-let _layer_75 = rt::sys::SystemProcess::provide();
-let _layer_76 = rt::sys::clock::Live::provide();
-let _layer_77 = rt::sys::random::Fixed::provide();
+let _layer_73 = rt::sys::SystemFs::provide();
+let _layer_74 = rt::sys::SystemEnv::provide();
+let _layer_75 = rt::sys::stdio::Null::provide();
+let _layer_76 = rt::sys::SystemProcess::provide();
+let _layer_77 = rt::sys::clock::Live::provide();
+let _layer_78 = rt::sys::random::Fixed::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbench_bad_base")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1553,12 +1717,12 @@ Ok(())
 fn spawn_failures_report_real_os_errors_instead_of_bogus_wait4_echild() {
 rt::testing::check(|| {
 {
-let _layer_78 = rt::sys::SystemFs::provide();
-let _layer_79 = rt::sys::SystemEnv::provide();
-let _layer_80 = rt::sys::stdio::Null::provide();
-let _layer_81 = rt::sys::SystemProcess::provide();
-let _layer_82 = rt::sys::clock::Live::provide();
-let _layer_83 = rt::sys::random::Fixed::provide();
+let _layer_79 = rt::sys::SystemFs::provide();
+let _layer_80 = rt::sys::SystemEnv::provide();
+let _layer_81 = rt::sys::stdio::Null::provide();
+let _layer_82 = rt::sys::SystemProcess::provide();
+let _layer_83 = rt::sys::clock::Live::provide();
+let _layer_84 = rt::sys::random::Fixed::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbench_spawn_err")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1613,11 +1777,11 @@ other_samples.push(mk_sample(i, o_ns, 1024, 0, 0));
 }
 let v: PerfVerdict = compute_speedup(&other_samples, &win_samples);
 assert!(matches!(v, PerfVerdict::Slower { .. }));
-let (ts_w, rs_w, _) = summarize_samples(&win_samples, 0);
-let (ts_o, rs_o, _) = summarize_samples(&other_samples, 0);
+let (ts_w, rs_w, _) = summarize_samples(&win_samples, 0, RunOrigin::Live);
+let (ts_o, rs_o, _) = summarize_samples(&other_samples, 0, RunOrigin::Live);
 assert!(ts_w.median_s < ts_o.median_s);
 let par_ok: ParityRecord = ParityRecord { checked: false, status: Str::lit("SKIPPED"), matches_baseline: true, exit_code: 0, stdout_bytes: 0, stdout_blake3: Str::new(), sorted: false, reason: Str::new(), parity_hash: None, digest: None };
-let rep: SuiteReport = SuiteReport { schema: Str::from(SCHEMA_V1), version: Str::from(VERSION), host: HostInfo { os: Str::lit("Linux"), kernel: Str::lit("6.12.0"), arch: Str::lit("x86_64"), cpu: Str::lit("Test"), cores: 4, load_1m: None, loadavg_before_1m: None, loadavg_peak_1m: None, loadavg_after_1m: None, steal_pct: None, cpu_governor: None, smt_active: None, thp: None, runner_policy_version: Str::from(RUNNER_POLICY_VERSION) }, config: ConfigSummary { warmup: 0, runs: 15, order: Str::lit("ABBA"), seed: None, shell: Str::lit("none"), verify: false, verify_sort: false, ignore_failure: false, cwd: None, stdin_file: None, hw: false, max_load: None, locked: false, pinned_cpu: None, parity_hash: None, isa_mode: None, isa_deps: None, tier: None, cpu_target: None, bytes: None, strict_hw_mux: None, ingested_jsonl: None }, parity_checked: false, parity_ok: true, results: vec![{ let item_85__ = par_ok.clone(); let item_86__ = Vec::new(); let item_87__ = samples_seconds(&win_samples); CommandReport { index: 0, name: Str::lit("win"), command: Str::lit("win"), is_baseline: true, disqualified: false, parity: item_85__, binary: None, stats: ts_w, resources: rs_w, speedup: None, welch: None, warnings: item_86__, samples: win_samples, samples_s: item_87__, hw: None, bytes: None, mib_per_sec: None, mb_per_sec: None, coded_bytes: None, ratio: None, size_delta_pct: None } }, { let item_88__ = Vec::new(); let item_89__ = samples_seconds(&other_samples); CommandReport { index: 1, name: Str::lit("other"), command: Str::lit("other"), is_baseline: false, disqualified: false, parity: par_ok, binary: None, stats: ts_o, resources: rs_o, speedup: None, welch: None, warnings: item_88__, samples: other_samples, samples_s: item_89__, hw: None, bytes: None, mib_per_sec: None, mb_per_sec: None, coded_bytes: None, ratio: None, size_delta_pct: None } }], comparison: None, caveats: Vec::new(), hw_mux_min_pct: None, hw_mux_status: HwMuxStatus::Unavailable, publication_tier: Str::lit("exploratory"), tier_reasons: Vec::new(), notes: Vec::new() };
+let rep: SuiteReport = SuiteReport { schema: Str::from(SCHEMA_V1), version: Str::from(VERSION), host: HostInfo { os: Str::lit("Linux"), kernel: Str::lit("6.12.0"), arch: Str::lit("x86_64"), cpu: Str::lit("Test"), cores: 4, load_1m: None, loadavg_before_1m: None, loadavg_peak_1m: None, loadavg_after_1m: None, steal_pct: None, cpu_governor: None, smt_active: None, thp: None, runner_policy_version: Str::from(RUNNER_POLICY_VERSION) }, config: ConfigSummary { warmup: 0, runs: 15, order: Str::lit("ABBA"), seed: None, shell: Str::lit("none"), verify: false, verify_sort: false, ignore_failure: false, cwd: None, stdin_file: None, hw: false, max_load: None, locked: false, pinned_cpu: None, parity_hash: None, isa_mode: None, isa_deps: None, tier: None, cpu_target: None, bytes: None, strict_hw_mux: None, ingested_jsonl: None }, parity_checked: false, parity_ok: true, results: vec![{ let item_86__ = par_ok.clone(); let item_87__ = Vec::new(); let item_88__ = samples_seconds(&win_samples); CommandReport { index: 0, name: Str::lit("win"), command: Str::lit("win"), is_baseline: true, disqualified: false, parity: item_86__, binary: None, stats: ts_w, resources: rs_w, speedup: None, welch: None, warnings: item_87__, samples: win_samples, samples_s: item_88__, hw: None, bytes: None, mib_per_sec: None, mb_per_sec: None, coded_bytes: None, ratio: None, size_delta_pct: None } }, { let item_89__ = Vec::new(); let item_90__ = samples_seconds(&other_samples); CommandReport { index: 1, name: Str::lit("other"), command: Str::lit("other"), is_baseline: false, disqualified: false, parity: par_ok, binary: None, stats: ts_o, resources: rs_o, speedup: None, welch: None, warnings: item_89__, samples: other_samples, samples_s: item_90__, hw: None, bytes: None, mib_per_sec: None, mb_per_sec: None, coded_bytes: None, ratio: None, size_delta_pct: None } }], comparison: None, caveats: Vec::new(), hw_mux_min_pct: None, hw_mux_status: HwMuxStatus::Unavailable, publication_tier: Str::lit("exploratory"), tier_reasons: Vec::new(), notes: Vec::new() };
 let term: Str = render_terminal(&rep, false, false);
 assert!(term.contains("1.04x slower than other"));
 assert!(term.contains("95% CI: 1.04x .. 1.09x"));
@@ -1630,12 +1794,12 @@ Ok(())
 fn is_regular_file_rejects_special_files_while_following_symlinks_to_regular_files() {
 rt::testing::check(|| {
 {
-let _layer_90 = rt::sys::SystemFs::provide();
-let _layer_91 = rt::sys::SystemEnv::provide();
-let _layer_92 = rt::sys::stdio::Null::provide();
-let _layer_93 = rt::sys::SystemProcess::provide();
-let _layer_94 = rt::sys::clock::Live::provide();
-let _layer_95 = rt::sys::random::Fixed::provide();
+let _layer_91 = rt::sys::SystemFs::provide();
+let _layer_92 = rt::sys::SystemEnv::provide();
+let _layer_93 = rt::sys::stdio::Null::provide();
+let _layer_94 = rt::sys::SystemProcess::provide();
+let _layer_95 = rt::sys::clock::Live::provide();
+let _layer_96 = rt::sys::random::Fixed::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbench_reg_file")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1723,22 +1887,29 @@ for i in 0u64..10 {
 cur10_samples.push(mk_sample(i, 50_000_000, 1024, 0, 0));
 }
 let cur10_s: Vec<f64> = samples_seconds(&cur10_samples);
-let const_row: ComparisonRow = compare_row(0, "tool", false, 0.05, &cur10_s, &const_rows);
-assert!(const_row.p_value == 1.0 && !const_row.significant && const_row.direction == ComparisonDirection::None);
+let const_row = compare_row(0, "tool", false, 0.05, &cur10_s, &const_rows, Some(0));
+assert!(const_row.p_value == Some(1.0));
+assert!(!const_row.significant);
+assert!(const_row.direction == ComparisonDirection::None);
 let huge_rows: Vec<BaselineRow> = vec![cmp_baseline_row("tool", 0.05, &vec![1.0e300, 1.0e300])];
 let cur_s: Vec<f64> = vec![0.06, 0.06];
-let row: ComparisonRow = compare_row(0, "tool", false, 0.06, &cur_s, &huge_rows);
-assert!(!row.significant && row.p_value == 1.0 && row.direction == ComparisonDirection::None && !row.regression);
+let row = compare_row(0, "tool", false, 0.06, &cur_s, &huge_rows, Some(0));
+assert!(row.status == ComparisonStatus::NoBaselineSamples);
+assert!(!row.significant);
+assert!(matches!(row.p_value, None));
+assert!(row.direction == ComparisonDirection::None);
+assert!(!row.regression);
+assert_eq!(&*row.verdict, "invalid baseline samples: not judged");
 let tiny_rows: Vec<BaselineRow> = vec![cmp_baseline_row("tool", 1.0e-310, &vec![1.0e-310, 1.0e-310])];
-let tiny_row: ComparisonRow = compare_row(0, "tool", false, 0.05, &cur_s, &tiny_rows);
+let tiny_row = compare_row(0, "tool", false, 0.05, &cur_s, &tiny_rows, Some(0));
 assert!(tiny_row.ratio.is_finite() && tiny_row.delta_pct.is_finite() && !tiny_row.significant && !tiny_row.regression);
 {
-let _layer_97 = rt::sys::SystemFs::provide();
-let _layer_98 = rt::sys::SystemEnv::provide();
-let _layer_99 = rt::sys::stdio::Null::provide();
-let _layer_100 = rt::sys::SystemProcess::provide();
-let _layer_101 = rt::sys::clock::Live::provide();
-let _layer_102 = rt::sys::random::Fixed::provide();
+let _layer_98 = rt::sys::SystemFs::provide();
+let _layer_99 = rt::sys::SystemEnv::provide();
+let _layer_100 = rt::sys::stdio::Null::provide();
+let _layer_101 = rt::sys::SystemProcess::provide();
+let _layer_102 = rt::sys::clock::Live::provide();
+let _layer_103 = rt::sys::random::Fixed::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbench_huge_base")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1764,16 +1935,16 @@ let huge: u64 = 4_611_686_018_427_387_904;
 assert_eq!(build_schedule(4, huge, Order::Abba, 1).len() as u64, 0);
 assert_eq!(build_schedule(4, huge, Order::Sequential, 1).len() as u64, 0);
 assert_eq!(build_schedule(4, huge, Order::Random, 1).len() as u64, 0);
-assert!((match 'try_103: {
-let _ = match parse_cli(&vec![Str::lit("--runs"), Str::lit("4611686018427387904"), Str::lit("a"), Str::lit("b"), Str::lit("c"), Str::lit("d")]) { Ok(v) => v, Err(e) => break 'try_103 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_104: {
-let _ = match parse_cli(&vec![Str::lit("--min-runs"), Str::lit("4611686018427387904"), Str::lit("a"), Str::lit("b"), Str::lit("c"), Str::lit("d")]) { Ok(v) => v, Err(e) => break 'try_104 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--runs"), Str::lit("4611686018427387904"), Str::lit("a"), Str::lit("b"), Str::lit("c"), Str::lit("d")]) { Ok(v) => v, Err(e) => break 'try_104 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_105: {
-let _ = match parse_cli(&vec![Str::lit("--runs"), Str::lit("250001"), Str::lit("a"), Str::lit("b"), Str::lit("c"), Str::lit("d")]) { Ok(v) => v, Err(e) => break 'try_105 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--min-runs"), Str::lit("4611686018427387904"), Str::lit("a"), Str::lit("b"), Str::lit("c"), Str::lit("d")]) { Ok(v) => v, Err(e) => break 'try_105 Err(e) };
+Ok(false)
+} { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
+assert!((match 'try_106: {
+let _ = match parse_cli(&vec![Str::lit("--runs"), Str::lit("250001"), Str::lit("a"), Str::lit("b"), Str::lit("c"), Str::lit("d")]) { Ok(v) => v, Err(e) => break 'try_106 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 let _ = parse_cli(&vec![Str::lit("--runs"), Str::lit("250000"), Str::lit("a"), Str::lit("b"), Str::lit("c"), Str::lit("d")])?;
@@ -1789,16 +1960,16 @@ for (st, wire) in statuses.iter() {
 assert_eq!(&*rt::json::encode::<ComparisonStatus>(st), AsRef::<str>::as_ref(&wire));
 assert!(rt::json::decode::<ComparisonStatus>(wire)? == *st);
 }
-assert!((match 'try_107: {
-let _ = match rt::json::decode::<ComparisonStatus>("\"Compared\"") { Ok(v) => v, Err(e) => break 'try_107 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Bad { .. }) => true, }));
 assert!((match 'try_108: {
-let _ = match rt::json::decode::<ComparisonStatus>("\"unknown\"") { Ok(v) => v, Err(e) => break 'try_108 Err(e) };
+let _ = match rt::json::decode::<ComparisonStatus>("\"Compared\"") { Ok(v) => v, Err(e) => break 'try_108 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Bad { .. }) => true, }));
 assert!((match 'try_109: {
-let _ = match rt::json::decode::<ComparisonStatus>("42") { Ok(v) => v, Err(e) => break 'try_109 Err(e) };
+let _ = match rt::json::decode::<ComparisonStatus>("\"unknown\"") { Ok(v) => v, Err(e) => break 'try_109 Err(e) };
+Ok(false)
+} { Ok(v) => v, Err(Bad { .. }) => true, }));
+assert!((match 'try_110: {
+let _ = match rt::json::decode::<ComparisonStatus>("42") { Ok(v) => v, Err(e) => break 'try_110 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Bad { .. }) => true, }));
 let dirs: Vec<(ComparisonDirection, Str)> = vec![(ComparisonDirection::Slower, Str::lit("\"slower\"")), (ComparisonDirection::Faster, Str::lit("\"faster\"")), (ComparisonDirection::Mixed, Str::lit("\"mixed\"")), (ComparisonDirection::None, Str::lit("\"none\""))];
@@ -1806,22 +1977,22 @@ for (d, wire) in dirs.iter() {
 assert_eq!(&*rt::json::encode::<ComparisonDirection>(d), AsRef::<str>::as_ref(&wire));
 assert!(rt::json::decode::<ComparisonDirection>(wire)? == *d);
 }
-assert!((match 'try_111: {
-let _ = match rt::json::decode::<ComparisonDirection>("\"Slower\"") { Ok(v) => v, Err(e) => break 'try_111 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Bad { .. }) => true, }));
 assert!((match 'try_112: {
-let _ = match rt::json::decode::<ComparisonDirection>("\"sideways\"") { Ok(v) => v, Err(e) => break 'try_112 Err(e) };
+let _ = match rt::json::decode::<ComparisonDirection>("\"Slower\"") { Ok(v) => v, Err(e) => break 'try_112 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Bad { .. }) => true, }));
 assert!((match 'try_113: {
-let _ = match rt::json::decode::<ComparisonDirection>("null") { Ok(v) => v, Err(e) => break 'try_113 Err(e) };
+let _ = match rt::json::decode::<ComparisonDirection>("\"sideways\"") { Ok(v) => v, Err(e) => break 'try_113 Err(e) };
+Ok(false)
+} { Ok(v) => v, Err(Bad { .. }) => true, }));
+assert!((match 'try_114: {
+let _ = match rt::json::decode::<ComparisonDirection>("null") { Ok(v) => v, Err(e) => break 'try_114 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Bad { .. }) => true, }));
 // Zero-duration current median emits "no samples" and round-trips cleanly inside ComparisonRow.
 let base_rows: Vec<BaselineRow> = vec![cmp_baseline_row("tool", 0.05, &vec![0.049, 0.051])];
 let cur_zero: Vec<f64> = vec![0.0, 0.0];
-let row: ComparisonRow = compare_row(0, "tool", false, 0.0, &cur_zero, &base_rows);
+let row = compare_row(0, "tool", false, 0.0, &cur_zero, &base_rows, Some(0));
 assert!(row.status == ComparisonStatus::NoSamples && row.direction == ComparisonDirection::None);
 let encoded: Str = rt::json::encode::<ComparisonRow>(&row);
 assert!(encoded.contains("\"status\":\"no samples\""));
@@ -1845,12 +2016,12 @@ assert!(e_bin.exit_code() == 2 && e_bin.message() == "--bin '/nope': missing");
 assert!(e_proc.exit_code() == 1 && e_proc.message() == "failed to spawn 'x'");
 assert!(e_cmd.exit_code() == 1 && e_cmd.message() == "command 'x' failed");
 {
-let _layer_114 = rt::sys::SystemFs::provide();
-let _layer_115 = rt::sys::SystemEnv::provide();
-let _layer_116 = rt::sys::stdio::Null::provide();
-let _layer_117 = rt::sys::SystemProcess::provide();
-let _layer_118 = rt::sys::clock::Live::provide();
-let _layer_119 = rt::sys::random::Fixed::provide();
+let _layer_115 = rt::sys::SystemFs::provide();
+let _layer_116 = rt::sys::SystemEnv::provide();
+let _layer_117 = rt::sys::stdio::Null::provide();
+let _layer_118 = rt::sys::SystemProcess::provide();
+let _layer_119 = rt::sys::clock::Live::provide();
+let _layer_120 = rt::sys::random::Fixed::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbench_suite_err")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1877,12 +2048,12 @@ Ok(())
 fn cleanup_hook_still_runs_when_parity_or_timed_spawn_fails_and_stays_skipped_when_prepare_fails() {
 rt::testing::check(|| {
 {
-let _layer_120 = rt::sys::SystemFs::provide();
-let _layer_121 = rt::sys::SystemEnv::provide();
-let _layer_122 = rt::sys::stdio::Null::provide();
-let _layer_123 = rt::sys::SystemProcess::provide();
-let _layer_124 = rt::sys::clock::Live::provide();
-let _layer_125 = rt::sys::random::Fixed::provide();
+let _layer_121 = rt::sys::SystemFs::provide();
+let _layer_122 = rt::sys::SystemEnv::provide();
+let _layer_123 = rt::sys::stdio::Null::provide();
+let _layer_124 = rt::sys::SystemProcess::provide();
+let _layer_125 = rt::sys::clock::Live::provide();
+let _layer_126 = rt::sys::random::Fixed::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbench_cleanup_fail")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1910,8 +2081,8 @@ Ok(())
 fn resolve_unix_exec_path_finds_executable_in_path_skips_non_exec_dirs_and_preserves_slash_paths() {
 rt::testing::check(|| {
 {
-let _layer_128 = rt::sys::SystemFs::provide();
-let _layer_129 = rt::sys::SystemEnv::provide();
+let _layer_129 = rt::sys::SystemFs::provide();
+let _layer_130 = rt::sys::SystemEnv::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbench_path_res")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1927,8 +2098,8 @@ rt::sys::fs::create_dir(&rt::path::join(&d_subdir, "tool"))?;
 let noexec_tool: Str = rt::path::join(&d_noexec, "tool");
 rt::fs_ops::write_atomic(&noexec_tool.clone(), b"#!/bin/sh\n")?;
 let ne_fd: Fd = rt::sys::fs::open(&noexec_tool, OpenHow::Read)?;
-let ne_ok: bool = match 'try_126: {
-match rt::os::fchmod(ne_fd.raw, 420) { Ok(v) => v, Err(e) => break 'try_126 Err(e) };
+let ne_ok: bool = match 'try_127: {
+match rt::os::fchmod(ne_fd.raw, 420) { Ok(v) => v, Err(e) => break 'try_127 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 rt::sys::fs::close(ne_fd)?;
@@ -1936,8 +2107,8 @@ assert!(ne_ok);
 let exec_tool: Str = rt::path::join(&d_exec, "tool");
 rt::fs_ops::write_atomic(&exec_tool.clone(), b"#!/bin/sh\n")?;
 let ex_fd: Fd = rt::sys::fs::open(&exec_tool, OpenHow::Read)?;
-let ex_ok: bool = match 'try_127: {
-match rt::os::fchmod(ex_fd.raw, 493) { Ok(v) => v, Err(e) => break 'try_127 Err(e) };
+let ex_ok: bool = match 'try_128: {
+match rt::os::fchmod(ex_fd.raw, 493) { Ok(v) => v, Err(e) => break 'try_128 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 rt::sys::fs::close(ex_fd)?;
@@ -1967,36 +2138,36 @@ assert!(matches!(o_eq.output, OutputMode::Pipe) && o_eq.min_time_s == Some(0.25)
 let o_cap: BenchOptions = parse_cli(&vec![Str::lit("--max-runs"), Str::lit("4"), Str::lit("/bin/true")])?;
 assert!(o_cap.min_runs == 4 && o_cap.max_runs == Some(4));
 // Invalid flag values and conflicting combinations are rejected.
-assert!((match 'try_130: {
-let _ = match parse_cli(&vec![Str::lit("--output"), Str::lit("bogus"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_130 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_131: {
-let _ = match parse_cli(&vec![Str::lit("--min-time"), Str::lit("-0.1"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_131 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--output"), Str::lit("bogus"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_131 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_132: {
-let _ = match parse_cli(&vec![Str::lit("--min-time"), Str::lit("nan"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_132 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--min-time"), Str::lit("-0.1"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_132 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_133: {
-let _ = match parse_cli(&vec![Str::lit("--min-time"), Str::lit("inf"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_133 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--min-time"), Str::lit("nan"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_133 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_134: {
-let _ = match parse_cli(&vec![Str::lit("-r"), Str::lit("3"), Str::lit("--min-time"), Str::lit("1"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_134 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--min-time"), Str::lit("inf"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_134 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_135: {
-let _ = match parse_cli(&vec![Str::lit("--max-runs"), Str::lit("0"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_135 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("-r"), Str::lit("3"), Str::lit("--min-time"), Str::lit("1"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_135 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_136: {
-let _ = match parse_cli(&vec![Str::lit("--min-runs"), Str::lit("6"), Str::lit("--max-runs"), Str::lit("4"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_136 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--max-runs"), Str::lit("0"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_136 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_137: {
-let _ = match parse_cli(&vec![Str::lit("-r"), Str::lit("6"), Str::lit("--max-runs"), Str::lit("4"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_137 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--min-runs"), Str::lit("6"), Str::lit("--max-runs"), Str::lit("4"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_137 Err(e) };
+Ok(false)
+} { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
+assert!((match 'try_138: {
+let _ = match parse_cli(&vec![Str::lit("-r"), Str::lit("6"), Str::lit("--max-runs"), Str::lit("4"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_138 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 // Stopping condition respects min_runs floor, min_time budget, and max_runs cap.
@@ -2018,12 +2189,12 @@ Ok(())
 fn e2e_output_pipe_drains_64_kib_stdout_without_deadlock_and_min_time_respects_min_runs_and_max_runs() {
 rt::testing::check(|| {
 {
-let _layer_138 = rt::sys::SystemFs::provide();
-let _layer_139 = rt::sys::SystemEnv::provide();
-let _layer_140 = rt::sys::stdio::Null::provide();
-let _layer_141 = rt::sys::SystemProcess::provide();
-let _layer_142 = rt::sys::clock::Live::provide();
-let _layer_143 = rt::sys::random::Fixed::provide();
+let _layer_139 = rt::sys::SystemFs::provide();
+let _layer_140 = rt::sys::SystemEnv::provide();
+let _layer_141 = rt::sys::stdio::Null::provide();
+let _layer_142 = rt::sys::SystemProcess::provide();
+let _layer_143 = rt::sys::clock::Live::provide();
+let _layer_144 = rt::sys::random::Fixed::provide();
 
 let o_pipe: BenchOptions = parse_cli(&vec![Str::lit("-w"), Str::lit("1"), Str::lit("-r"), Str::lit("2"), Str::lit("-q"), Str::lit("--output"), Str::lit("pipe"), Str::lit("--shell"), Str::lit("sh"), Str::lit("dd if=/dev/zero bs=65536 count=4 2>/dev/null")])?;
 let Ok((rep_pipe, code_pipe)) = execute_suite(&o_pipe) else {
@@ -2059,8 +2230,8 @@ Ok(())
 #[test]
 fn order_sequential_stays_blocked_without_runs_and_rejects_explicit_min_time_0() {
 rt::testing::check(|| {
-assert!((match 'try_144: {
-let _ = match parse_cli(&vec![Str::lit("--order"), Str::lit("sequential"), Str::lit("--min-time"), Str::lit("1"), Str::lit("/usr/bin/true"), Str::lit("/usr/bin/true")]) { Ok(v) => v, Err(e) => break 'try_144 Err(e) };
+assert!((match 'try_145: {
+let _ = match parse_cli(&vec![Str::lit("--order"), Str::lit("sequential"), Str::lit("--min-time"), Str::lit("1"), Str::lit("/usr/bin/true"), Str::lit("/usr/bin/true")]) { Ok(v) => v, Err(e) => break 'try_145 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 let o_zero: BenchOptions = parse_cli(&vec![Str::lit("--order"), Str::lit("sequential"), Str::lit("--min-time"), Str::lit("0"), Str::lit("--min-runs"), Str::lit("2"), Str::lit("/usr/bin/true")])?;
@@ -2068,12 +2239,12 @@ assert!(o_zero.min_time_s == Some(0.0));
 let o_neg_zero: BenchOptions = parse_cli(&vec![Str::lit("--order"), Str::lit("sequential"), Str::lit("--min-time"), Str::lit("-0.0"), Str::lit("--min-runs"), Str::lit("2"), Str::lit("/usr/bin/true")])?;
 assert!(o_neg_zero.min_time_s == Some(0.0));
 {
-let _layer_145 = rt::sys::SystemFs::provide();
-let _layer_146 = rt::sys::SystemEnv::provide();
-let _layer_147 = rt::sys::stdio::Null::provide();
-let _layer_148 = rt::sys::SystemProcess::provide();
-let _layer_149 = rt::sys::clock::Live::provide();
-let _layer_150 = rt::sys::random::Fixed::provide();
+let _layer_146 = rt::sys::SystemFs::provide();
+let _layer_147 = rt::sys::SystemEnv::provide();
+let _layer_148 = rt::sys::stdio::Null::provide();
+let _layer_149 = rt::sys::SystemProcess::provide();
+let _layer_150 = rt::sys::clock::Live::provide();
+let _layer_151 = rt::sys::random::Fixed::provide();
 
 let o_seq: BenchOptions = parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-q"), Str::lit("--no-verify"), Str::lit("--order"), Str::lit("sequential"), Str::lit("--min-runs"), Str::lit("3"), Str::lit("/usr/bin/true"), Str::lit("/usr/bin/true")])?;
 assert!(o_seq.min_time_s == Some(0.0));
@@ -2106,36 +2277,36 @@ assert!(o_dir.max_load == Some(0.0) && o_dir.lock == LockMode::Dir(Str::lit("/tm
 let o_last: BenchOptions = parse_cli(&vec![Str::lit("--lock=/tmp/first"), Str::lit("--lock"), Str::lit("--max-load"), Str::lit("1.0"), Str::lit("--max-load"), Str::lit("2.5"), Str::lit("/bin/true")])?;
 assert!(matches!(o_last.lock, LockMode::Default) && o_last.max_load == Some(2.5));
 // Invalid --max-load and --lock inputs are rejected as usage errors.
-assert!((match 'try_151: {
-let _ = match parse_cli(&vec![Str::lit("--max-load"), Str::lit("-0.5"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_151 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_152: {
-let _ = match parse_cli(&vec![Str::lit("--max-load=-0.5"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_152 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--max-load"), Str::lit("-0.5"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_152 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_153: {
-let _ = match parse_cli(&vec![Str::lit("--max-load"), Str::lit("nan"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_153 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--max-load=-0.5"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_153 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_154: {
-let _ = match parse_cli(&vec![Str::lit("--max-load"), Str::lit("inf"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_154 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--max-load"), Str::lit("nan"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_154 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_155: {
-let _ = match parse_cli(&vec![Str::lit("--max-load"), Str::lit("-inf"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_155 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--max-load"), Str::lit("inf"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_155 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_156: {
-let _ = match parse_cli(&vec![Str::lit("--max-load"), Str::lit("nope"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_156 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--max-load"), Str::lit("-inf"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_156 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_157: {
-let _ = match parse_cli(&vec![Str::lit("--lock="), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_157 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--max-load"), Str::lit("nope"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_157 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert!((match 'try_158: {
-let _ = match parse_cli(&vec![Str::lit("--lock=bad\x00dir"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_158 Err(e) };
+let _ = match parse_cli(&vec![Str::lit("--lock="), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_158 Err(e) };
+Ok(false)
+} { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
+assert!((match 'try_159: {
+let _ = match parse_cli(&vec![Str::lit("--lock=bad\x00dir"), Str::lit("/bin/true")]) { Ok(v) => v, Err(e) => break 'try_159 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), }));
 assert_eq!(SuiteError::LoadTooHigh(Str::lit("busy")).exit_code(), 2);
@@ -2176,7 +2347,7 @@ assert!(matches!(compute_instructions_ratio(Some(0), Some(1_000_000)), Some(r0) 
 assert!(matches!(compute_instructions_ratio(None, Some(1_000_000)), None));
 assert!(matches!(compute_instructions_ratio(Some(2_000_000), None), None));
 let hs_cand: HwStats = HwStats { instructions_median: Some(1_000_000), cycles_median: Some(500_000), branch_misses_median: Some(600), ipc: Some(2.0), instructions_ratio: Some(2.0) };
-let (ts, rs, _) = summarize_samples(&vec![plain], 0);
+let (ts, rs, _) = summarize_samples(&vec![plain], 0, RunOrigin::Live);
 let par: ParityRecord = ParityRecord { checked: false, status: Str::lit("SKIPPED"), matches_baseline: true, exit_code: 0, stdout_bytes: 0, stdout_blake3: Str::new(), sorted: false, reason: Str::new(), parity_hash: None, digest: None };
 let rep: SuiteReport = SuiteReport { schema: Str::from(SCHEMA_V1), version: Str::from(VERSION), host: HostInfo { os: Str::lit("Linux"), kernel: Str::lit("6.12.0"), arch: Str::lit("x86_64"), cpu: Str::lit("Test Zen4"), cores: 8, load_1m: Some(2.35), loadavg_before_1m: None, loadavg_peak_1m: None, loadavg_after_1m: None, steal_pct: None, cpu_governor: None, smt_active: None, thp: None, runner_policy_version: Str::from(RUNNER_POLICY_VERSION) }, config: ConfigSummary { warmup: 0, runs: 1, order: Str::lit("ABBA"), seed: None, shell: Str::lit("none"), verify: false, verify_sort: false, ignore_failure: false, cwd: None, stdin_file: None, hw: true, max_load: Some(4.0), locked: true, pinned_cpu: None, parity_hash: None, isa_mode: None, isa_deps: None, tier: None, cpu_target: None, bytes: None, strict_hw_mux: None, ingested_jsonl: None }, parity_checked: false, parity_ok: true, results: vec![CommandReport { index: 0, name: Str::lit("base"), command: Str::lit("base"), is_baseline: true, disqualified: false, parity: par.clone(), binary: None, stats: ts, resources: rs.clone(), hw: Some(hs_base), speedup: None, welch: None, warnings: Vec::new(), samples: vec![s1], samples_s: vec![0.001], bytes: None, mib_per_sec: None, mb_per_sec: None, coded_bytes: None, ratio: None, size_delta_pct: None }, CommandReport { index: 1, name: Str::lit("cand"), command: Str::lit("cand"), is_baseline: false, disqualified: false, parity: par, binary: None, stats: ts, resources: rs, hw: Some(hs_cand), speedup: None, welch: None, warnings: Vec::new(), samples: vec![s3], samples_s: vec![0.001], bytes: None, mib_per_sec: None, mb_per_sec: None, coded_bytes: None, ratio: None, size_delta_pct: None }], comparison: None, notes: vec![Str::lit("high host load: 1-minute load average is 2.35 (> 1.0); timings may be noisy")], caveats: Vec::new(), hw_mux_min_pct: None, hw_mux_status: HwMuxStatus::Unavailable, publication_tier: Str::lit("exploratory"), tier_reasons: Vec::new() };
 let term: Str = render_terminal(&rep, false, false);
@@ -2193,50 +2364,50 @@ Ok(())
 fn e2e_max_load_lock_and_hw_integrate_with_std_perf() {
 rt::testing::check(|| {
 {
-let _layer_162 = rt::sys::SystemFs::provide();
-let _layer_163 = rt::sys::SystemEnv::provide();
-let _layer_164 = rt::sys::stdio::Null::provide();
-let _layer_165 = rt::sys::SystemProcess::provide();
-let _layer_166 = rt::sys::clock::Live::provide();
-let _layer_167 = rt::sys::random::Fixed::provide();
+let _layer_163 = rt::sys::SystemFs::provide();
+let _layer_164 = rt::sys::SystemEnv::provide();
+let _layer_165 = rt::sys::stdio::Null::provide();
+let _layer_166 = rt::sys::SystemProcess::provide();
+let _layer_167 = rt::sys::clock::Live::provide();
+let _layer_168 = rt::sys::random::Fixed::provide();
 
 let dir: Str = rt::os::temp_dir("/tmp", "bbench_perf_wire")?;
-let end_159__ = 'defer_159: {
+let end_160__ = 'defer_160: {
 let lock_dir: Str = rt::text(&[&dir, &"/epoch-lock"]);
 // High --max-load passes, acquires and releases --lock, and records host.load_1m.
-let o_ok: BenchOptions = match parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("2"), Str::lit("-q"), Str::lit("--max-load"), Str::lit("9999.0"), rt::text(&[&"--lock=", &lock_dir]), Str::lit("/usr/bin/true")]) { Ok(v) => v, Err(e) => break 'defer_159 Err(e.into()) };
+let o_ok: BenchOptions = match parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("2"), Str::lit("-q"), Str::lit("--max-load"), Str::lit("9999.0"), rt::text(&[&"--lock=", &lock_dir]), Str::lit("/usr/bin/true")]) { Ok(v) => v, Err(e) => break 'defer_160 Err(e.into()) };
 let Ok((rep_ok, code_ok)) = execute_suite(&o_ok) else {
 assert!(false);
-break 'defer_159 Ok(());
+break 'defer_160 Ok(());
 };
 assert!(code_ok == 0 && rep_ok.host.load_1m.is_some() && rep_ok.config.locked && rep_ok.config.max_load == Some(9999.0));
-assert!(matches!(match rt::EpochLock::peek(&lock_dir.clone()) { Ok(v) => v, Err(e) => break 'defer_159 Err(e.into()) }, Some(rec) if matches!(rec.state, EpochState::Released)));
+assert!(matches!(match rt::EpochLock::peek(&lock_dir.clone()) { Ok(v) => v, Err(e) => break 'defer_160 Err(e.into()) }, Some(rec) if matches!(rec.state, EpochState::Released)));
 // When host 1-minute load is positive, --max-load 0.0 refuses to run with exit 2 and releases --lock.
 if let Some(cur_load) = rep_ok.host.load_1m && cur_load > 0.0 {
-let o_busy: BenchOptions = match parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("1"), Str::lit("-q"), Str::lit("--max-load"), Str::lit("0.0"), rt::text(&[&"--lock=", &lock_dir]), Str::lit("/usr/bin/true")]) { Ok(v) => v, Err(e) => break 'defer_159 Err(e.into()) };
+let o_busy: BenchOptions = match parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("1"), Str::lit("-q"), Str::lit("--max-load"), Str::lit("0.0"), rt::text(&[&"--lock=", &lock_dir]), Str::lit("/usr/bin/true")]) { Ok(v) => v, Err(e) => break 'defer_160 Err(e.into()) };
 assert!(matches!(execute_suite(&o_busy), Err(SuiteError::LoadTooHigh(message)) if message.contains("exceeds --max-load")));
-assert!(matches!(match rt::EpochLock::peek(&lock_dir.clone()) { Ok(v) => v, Err(e) => break 'defer_159 Err(e.into()) }, Some(rec2) if matches!(rec2.state, EpochState::Released)));
+assert!(matches!(match rt::EpochLock::peek(&lock_dir.clone()) { Ok(v) => v, Err(e) => break 'defer_160 Err(e.into()) }, Some(rec2) if matches!(rec2.state, EpochState::Released)));
 }
 // Contended --lock fails cleanly with exit 2 naming the live holder.
 {
-let held: EpochLock = match rt::EpochLock::try_acquire(&lock_dir.clone(), "other-agent", EpochLockConfig { stale_after_ns: 600_000_000_000 }) { Ok(v) => v, Err(e) => break 'defer_159 Err(e.into()) };
+let held: EpochLock = match rt::EpochLock::try_acquire(&lock_dir.clone(), "other-agent", EpochLockConfig { stale_after_ns: 600_000_000_000 }) { Ok(v) => v, Err(e) => break 'defer_160 Err(e.into()) };
 let mut held_scope = Scoped::new(held, rt::EpochLock::release_quiet);
 let held = &mut *held_scope;
-let o_contend: BenchOptions = match parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("1"), Str::lit("-q"), rt::text(&[&"--lock=", &lock_dir]), Str::lit("/usr/bin/true")]) { Ok(v) => v, Err(e) => break 'defer_159 Err(e.into()) };
+let o_contend: BenchOptions = match parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("1"), Str::lit("-q"), rt::text(&[&"--lock=", &lock_dir]), Str::lit("/usr/bin/true")]) { Ok(v) => v, Err(e) => break 'defer_160 Err(e.into()) };
 assert!(matches!(execute_suite(&o_contend), Err(SuiteError::LockFailed(message)) if message.contains("other-agent")));
 }
 // A failing command still releases --lock without masking the command error.
-let o_fail: BenchOptions = match parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("1"), Str::lit("-q"), rt::text(&[&"--lock=", &lock_dir]), Str::lit("-S"), Str::lit("sh"), Str::lit("exit 3")]) { Ok(v) => v, Err(e) => break 'defer_159 Err(e.into()) };
+let o_fail: BenchOptions = match parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("1"), Str::lit("-q"), rt::text(&[&"--lock=", &lock_dir]), Str::lit("-S"), Str::lit("sh"), Str::lit("exit 3")]) { Ok(v) => v, Err(e) => break 'defer_160 Err(e.into()) };
 assert!(matches!(execute_suite(&o_fail), Err(SuiteError::CommandFailed(..))));
-assert!(matches!(match rt::EpochLock::peek(&lock_dir.clone()) { Ok(v) => v, Err(e) => break 'defer_159 Err(e.into()) }, Some(rec3) if matches!(rec3.state, EpochState::Released)));
+assert!(matches!(match rt::EpochLock::peek(&lock_dir.clone()) { Ok(v) => v, Err(e) => break 'defer_160 Err(e.into()) }, Some(rec3) if matches!(rec3.state, EpochState::Released)));
 // Losing the lock during a run is reported as LockFailed (exit 2) instead of returning locked=true.
-let o_lost: BenchOptions = match parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("1"), Str::lit("-q"), rt::text(&[&"--lock=", &lock_dir]), Str::lit("-S"), Str::lit("sh"), rt::text(&[&"rm -f '", &lock_dir, &"'/*.lock"])]) { Ok(v) => v, Err(e) => break 'defer_159 Err(e.into()) };
+let o_lost: BenchOptions = match parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("1"), Str::lit("-q"), rt::text(&[&"--lock=", &lock_dir]), Str::lit("-S"), Str::lit("sh"), rt::text(&[&"rm -f '", &lock_dir, &"'/*.lock"])]) { Ok(v) => v, Err(e) => break 'defer_160 Err(e.into()) };
 assert!(matches!(execute_suite(&o_lost), Err(SuiteError::LockFailed(message)) if message.contains("lock lost")));
 // --hw succeeds either with counter readings or a clear fallback note when PMU is refused/unsupported.
-let o_hw: BenchOptions = match parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("3"), Str::lit("-q"), Str::lit("--no-verify"), Str::lit("--hw"), Str::lit("/usr/bin/true"), Str::lit("/usr/bin/true")]) { Ok(v) => v, Err(e) => break 'defer_159 Err(e.into()) };
+let o_hw: BenchOptions = match parse_cli(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("3"), Str::lit("-q"), Str::lit("--no-verify"), Str::lit("--hw"), Str::lit("/usr/bin/true"), Str::lit("/usr/bin/true")]) { Ok(v) => v, Err(e) => break 'defer_160 Err(e.into()) };
 let Ok((rep_hw, code_hw)) = execute_suite(&o_hw) else {
 assert!(false);
-break 'defer_159 Ok(());
+break 'defer_160 Ok(());
 };
 assert!(code_hw == 0 && rep_hw.config.hw);
 match &rep_hw.results[0].hw {
@@ -2257,11 +2428,11 @@ Ok(())
 },
 }
 };
-let _ = match 'try_161: {
-match rt::os::remove_all(&dir) { Ok(v) => v, Err(e) => break 'try_161 Err(e) };
+let _ = match 'try_162: {
+match rt::os::remove_all(&dir) { Ok(v) => v, Err(e) => break 'try_162 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-end_159__
+end_160__
 }
 });
 }
@@ -2270,8 +2441,8 @@ end_159__
 fn suitelock_renews_at_stale_after_ns_4_and_reports_locklost_on_renew_and_release() {
 rt::testing::check(|| {
 {
-let _layer_169 = rt::sys::MemFs::provide();
-let _layer_170 = rt::sys::clock::Test::provide();
+let _layer_170 = rt::sys::MemFs::provide();
+let _layer_171 = rt::sys::clock::Test::provide();
 
 let cfg: EpochLockConfig = EpochLockConfig { stale_after_ns: 1_000 };
 {
@@ -2312,20 +2483,20 @@ return Ok(());
 },
 };
 let thief2: EpochLock = {
-let end_168__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_168: {
+let end_169__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_169: {
 rt::Flow::Value({
 rt::sys::clock::Test::advance(rt::time::nanos(1_000));
-match rt::EpochLock::try_acquire("/bench-lock-2", "thief-2", cfg) { Ok(v) => v, Err(e) => break 'defer_168 rt::Flow::Return(Err(e.into())) }
+match rt::EpochLock::try_acquire("/bench-lock-2", "thief-2", cfg) { Ok(v) => v, Err(e) => break 'defer_169 rt::Flow::Return(Err(e.into())) }
 })
 };
 
-match end_168__ {
+match end_169__ {
 rt::Flow::Value(v) => v,
-rt::Flow::Return(left_168__) => {
-if left_168__.is_err() {
+rt::Flow::Return(left_169__) => {
+if left_169__.is_err() {
 release_suite_lock_quiet(lease2);
 }
-return left_168__
+return left_169__
 },
 }
 };
@@ -2375,12 +2546,12 @@ Ok(())
 fn e2e_prepare_and_cleanup_interpret_shell_operators_in_parity_and_timed_runs_while_commands_stay_direct() {
 rt::testing::check(|| {
 {
-let _layer_171 = rt::sys::SystemFs::provide();
-let _layer_172 = rt::sys::SystemEnv::provide();
-let _layer_173 = rt::sys::stdio::Null::provide();
-let _layer_174 = rt::sys::SystemProcess::provide();
-let _layer_175 = rt::sys::clock::Live::provide();
-let _layer_176 = rt::sys::random::Fixed::provide();
+let _layer_172 = rt::sys::SystemFs::provide();
+let _layer_173 = rt::sys::SystemEnv::provide();
+let _layer_174 = rt::sys::stdio::Null::provide();
+let _layer_175 = rt::sys::SystemProcess::provide();
+let _layer_176 = rt::sys::clock::Live::provide();
+let _layer_177 = rt::sys::random::Fixed::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbench_hook_shell")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2459,11 +2630,11 @@ assert_eq!(&*fmt_rss_cell(0, None), "n/a");
 assert_eq!(&*fmt_rss_cell(0, Some(0)), "n/a");
 assert_eq!(&*fmt_rss_cell(0, Some(7_864_320)), "<= 7.50 MiB");
 // Even sample count spanning a 0 (floored/unavailable) sample keeps median 0 instead of halving.
-let (_, rs_even, _) = summarize_samples(&vec![mk_sample(0, 1_000_000, 0, 0, 0), mk_sample(1, 1_000_000, 20_971_520, 0, 0)], 0);
+let (_, rs_even, _) = summarize_samples(&vec![mk_sample(0, 1_000_000, 0, 0, 0), mk_sample(1, 1_000_000, 20_971_520, 0, 0)], 0, RunOrigin::Live);
 assert_eq!(rs_even.peak_rss_median_bytes, 0);
 assert_eq!(rs_even.peak_rss_max_bytes, 20_971_520);
 // Majority measured samples still yield the true median.
-let (_, rs_odd, _) = summarize_samples(&vec![mk_sample(0, 1_000_000, 0, 0, 0), mk_sample(1, 1_000_000, 20_971_520, 0, 0), mk_sample(2, 1_000_000, 23_068_672, 0, 0)], 0);
+let (_, rs_odd, _) = summarize_samples(&vec![mk_sample(0, 1_000_000, 0, 0, 0), mk_sample(1, 1_000_000, 20_971_520, 0, 0), mk_sample(2, 1_000_000, 23_068_672, 0, 0)], 0, RunOrigin::Live);
 assert_eq!(rs_odd.peak_rss_median_bytes, 20_971_520);
 // fill_floored_rss replaces only 0-byte samples and preserves above-floor measurements.
 let mut samples: Vec<Sample> = vec![mk_sample(0, 1_000_000, 0, 0, 0), mk_sample(1, 1_000_000, 20_971_520, 0, 0)];
@@ -2482,12 +2653,12 @@ Ok(())
 fn e2e_per_child_peak_rss_is_not_polluted_by_larger_prior_child_or_parent_rss() {
 rt::testing::check(|| {
 {
-let _layer_178 = rt::sys::SystemFs::provide();
-let _layer_179 = rt::sys::SystemEnv::provide();
-let _layer_180 = rt::sys::stdio::Null::provide();
-let _layer_181 = rt::sys::SystemProcess::provide();
-let _layer_182 = rt::sys::clock::Live::provide();
-let _layer_183 = rt::sys::random::Fixed::provide();
+let _layer_179 = rt::sys::SystemFs::provide();
+let _layer_180 = rt::sys::SystemEnv::provide();
+let _layer_181 = rt::sys::stdio::Null::provide();
+let _layer_182 = rt::sys::SystemProcess::provide();
+let _layer_183 = rt::sys::clock::Live::provide();
+let _layer_184 = rt::sys::random::Fixed::provide();
 
 // Touch a 12 MiB buffer in this process so its ru_maxrss sits far above /usr/bin/true's ~1.5 MiB.
 let bloat: Vec<u8> = vec![1; 12_582_912];
@@ -2563,8 +2734,8 @@ assert!(ing.tier == Some(BenchTier::Unchecked));
 assert!(ing.ingest_names.len() == 2 && ing.ingest_bins.len() == 1 && ing.commands.is_empty());
 let bad_cases: Vec<Vec<Str>> = vec![vec![Str::lit("--pin"), Str::lit("1024"), Str::lit("/bin/true")], vec![Str::lit("--pin"), Str::lit("9999"), Str::lit("/bin/true")], vec![Str::lit("--pin"), Str::lit("0"), Str::lit("--ingest-jsonl"), Str::lit("samples.jsonl")], vec![Str::lit("--verify-hash"), Str::lit("md5"), Str::lit("/bin/true")], vec![Str::lit("--tier"), Str::lit("unknown-tier"), Str::lit("/bin/true")], vec![Str::lit("--cpu-target"), Str::lit("   "), Str::lit("/bin/true")], vec![Str::lit("--caveat"), Str::new(), Str::lit("/bin/true")], vec![Str::lit("--bytes"), Str::lit("0"), Str::lit("/bin/true")], vec![Str::lit("--coded-bytes"), Str::lit("10"), Str::lit("--coded-bytes"), Str::lit("20"), Str::lit("/bin/true")], vec![Str::lit("--ingest-jsonl"), Str::lit("samples.jsonl"), Str::lit("/bin/true")], vec![Str::lit("--ingest-jsonl"), Str::new(), Str::lit("/bin/true")]];
 for args in bad_cases.iter() {
-let rejected: bool = match 'try_185: {
-let _ = match parse_cli(args) { Ok(v) => v, Err(e) => break 'try_185 Err(e) };
+let rejected: bool = match 'try_186: {
+let _ = match parse_cli(args) { Ok(v) => v, Err(e) => break 'try_186 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(u) => matches!(u.kind, heme_cli::UsageKind::Error(..)), };
 assert!(rejected);
@@ -2715,7 +2886,7 @@ let mut nan_tr: LoadTracker = LoadTracker { before: Some(nan_v), peak: Some(nan_
 load_tracker_record(&mut nan_tr, Some(0.35));
 assert!(nan_tr.before == Some(0.35) && nan_tr.peak == Some(0.35) && nan_tr.after == Some(0.35));
 let plain: Sample = Sample { round: 0, seq: 0, wall_ns: 1_000_000, peak_rss_bytes: 0, user_ns: 0, sys_ns: 0, minor_faults: Some(0), major_faults: Some(0), voluntary_csw: Some(0), involuntary_csw: Some(0), exit_code: 0, predecessor: None, hw: None, hw_time_enabled: None, hw_time_running: None, hw_mux_status: HwMuxStatus::Unavailable, page_faults: None };
-let (ts, rs, _) = summarize_samples(&vec![plain.clone()], 0);
+let (ts, rs, _) = summarize_samples(&vec![plain.clone()], 0, RunOrigin::Live);
 let par: ParityRecord = ParityRecord { checked: false, status: Str::lit("SKIPPED"), matches_baseline: true, exit_code: 0, stdout_bytes: 0, stdout_blake3: Str::new(), sorted: false, reason: Str::new(), parity_hash: None, digest: None };
 let rep: SuiteReport = SuiteReport { schema: Str::from(SCHEMA_V1), version: Str::from(VERSION), host: HostInfo { os: Str::lit("Linux"), kernel: Str::lit("6.12"), arch: Str::lit("x86_64"), cpu: Str::lit("Test"), cores: 4, load_1m: Some(0.4), loadavg_before_1m: Some(0.4), loadavg_peak_1m: Some(1.8), loadavg_after_1m: Some(0.7), steal_pct: None, cpu_governor: None, smt_active: None, thp: None, runner_policy_version: Str::from(RUNNER_POLICY_VERSION) }, config: ConfigSummary { warmup: 0, runs: 1, order: Str::lit("ABBA"), seed: None, shell: Str::lit("none"), verify: false, verify_sort: false, ignore_failure: false, cwd: None, stdin_file: None, pinned_cpu: Some(2), hw: false, max_load: None, locked: false, parity_hash: None, isa_mode: None, isa_deps: None, tier: None, cpu_target: None, bytes: None, strict_hw_mux: None, ingested_jsonl: None }, parity_checked: false, parity_ok: true, results: vec![CommandReport { index: 0, name: Str::lit("a"), command: Str::lit("a"), is_baseline: true, disqualified: false, parity: par, binary: None, stats: ts, resources: rs, speedup: None, welch: None, warnings: Vec::new(), samples: vec![plain], samples_s: vec![0.001], hw: None, bytes: None, mib_per_sec: None, mb_per_sec: None, coded_bytes: None, ratio: None, size_delta_pct: None }], comparison: None, caveats: Vec::new(), hw_mux_min_pct: None, hw_mux_status: HwMuxStatus::Unavailable, publication_tier: Str::lit("exploratory"), tier_reasons: Vec::new(), notes: Vec::new() };
 let term: Str = render_terminal(&rep, false, false);
@@ -2788,8 +2959,8 @@ assert!(fmt_bin_cell(&Some(bm_z)).contains("zmm=76"));
 let bm_arm: BinaryMeta = BinaryMeta { path: Str::lit("a"), format: Str::lit("Mach-O 64"), arch: Str::lit("aarch64"), file_bytes: 100, stripped_bytes: 100, text_bytes: 50, is_stripped: true, linkage: Str::lit("dynamic"), needed_libs: Vec::new(), isa_note: Some(Str::lit("not x86-64")), debug_bytes: 0, isa_tool: None, zmm_insns: None, ymm_insns: None, disasm_lines: None, dep_isa_scanned: None, dep_isa_findings: Vec::new() };
 assert!(fmt_bin_cell(&Some(bm_arm)).contains("not x86-64"));
 {
-let _layer_193 = rt::sys::SystemFs::provide();
-let _layer_194 = rt::sys::SystemProcess::provide();
+let _layer_194 = rt::sys::SystemFs::provide();
+let _layer_195 = rt::sys::SystemProcess::provide();
 
 let mut non_x64: Vec<Option<BinaryMeta>> = vec![Some(BinaryMeta { path: Str::lit("a"), format: Str::lit("Mach-O 64"), arch: Str::lit("aarch64"), file_bytes: 100, stripped_bytes: 100, text_bytes: 50, is_stripped: true, linkage: Str::lit("dynamic"), needed_libs: Vec::new(), debug_bytes: 0, isa_tool: None, zmm_insns: None, ymm_insns: None, disasm_lines: None, isa_note: None, dep_isa_scanned: None, dep_isa_findings: Vec::new() }), Some(BinaryMeta { path: Str::lit("r"), format: Str::lit("ELF64"), arch: Str::lit("riscv64"), file_bytes: 100, stripped_bytes: 100, text_bytes: 50, is_stripped: true, linkage: Str::lit("static"), needed_libs: Vec::new(), debug_bytes: 0, isa_tool: None, zmm_insns: None, ymm_insns: None, disasm_lines: None, isa_note: None, dep_isa_scanned: None, dep_isa_findings: Vec::new() })];
 let no_tgts: Vec<Option<BinaryTarget>> = Vec::new();
@@ -2814,42 +2985,42 @@ assert!(matches!(apply_isa_scan(&mut x64_missing, &no_tgts, IsaMode::Check, true
 // find_objdump_tool skips a non-executable regular file earlier in PATH on POSIX.
 {
 let tdir: Str = rt::os::temp_dir("/tmp", "bbench_isa_path")?;
-let end_189__ = 'defer_189: {
+let end_190__ = 'defer_190: {
 let d1: Str = rt::text(&[&tdir, &"/d1"]);
 let d2: Str = rt::text(&[&tdir, &"/d2"]);
-match rt::sys::fs::create_dir(&d1) { Ok(v) => v, Err(e) => break 'defer_189 Err(e.into()) };
-match rt::sys::fs::create_dir(&d2) { Ok(v) => v, Err(e) => break 'defer_189 Err(e.into()) };
+match rt::sys::fs::create_dir(&d1) { Ok(v) => v, Err(e) => break 'defer_190 Err(e.into()) };
+match rt::sys::fs::create_dir(&d2) { Ok(v) => v, Err(e) => break 'defer_190 Err(e.into()) };
 let fake_noexec: Str = rt::text(&[&d1, &"/llvm-objdump"]);
-match rt::fs_ops::write_atomic(&fake_noexec, &"#!/bin/sh\nexit 0\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_189 Err(e.into()) };
-let ne_fd: Fd = match rt::sys::fs::open(&fake_noexec, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_189 Err(e.into()) };
-let ne_ok: bool = match 'try_190: {
-match rt::os::fchmod(ne_fd.raw, 420) { Ok(v) => v, Err(e) => break 'try_190 Err(e) };
+match rt::fs_ops::write_atomic(&fake_noexec, &"#!/bin/sh\nexit 0\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_190 Err(e.into()) };
+let ne_fd: Fd = match rt::sys::fs::open(&fake_noexec, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_190 Err(e.into()) };
+let ne_ok: bool = match 'try_191: {
+match rt::os::fchmod(ne_fd.raw, 420) { Ok(v) => v, Err(e) => break 'try_191 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-match rt::sys::fs::close(ne_fd) { Ok(v) => v, Err(e) => break 'defer_189 Err(e.into()) };
+match rt::sys::fs::close(ne_fd) { Ok(v) => v, Err(e) => break 'defer_190 Err(e.into()) };
 assert!(ne_ok);
 let real_exec: Str = rt::text(&[&d2, &"/objdump"]);
-match rt::fs_ops::write_atomic(&real_exec, &"#!/bin/sh\nexit 0\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_189 Err(e.into()) };
-let ex_fd: Fd = match rt::sys::fs::open(&real_exec, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_189 Err(e.into()) };
-let ex_ok: bool = match 'try_191: {
-match rt::os::fchmod(ex_fd.raw, 493) { Ok(v) => v, Err(e) => break 'try_191 Err(e) };
+match rt::fs_ops::write_atomic(&real_exec, &"#!/bin/sh\nexit 0\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_190 Err(e.into()) };
+let ex_fd: Fd = match rt::sys::fs::open(&real_exec, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_190 Err(e.into()) };
+let ex_ok: bool = match 'try_192: {
+match rt::os::fchmod(ex_fd.raw, 493) { Ok(v) => v, Err(e) => break 'try_192 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-match rt::sys::fs::close(ex_fd) { Ok(v) => v, Err(e) => break 'defer_189 Err(e.into()) };
+match rt::sys::fs::close(ex_fd) { Ok(v) => v, Err(e) => break 'defer_190 Err(e.into()) };
 assert!(ex_ok);
 let penv: Str = rt::text(&[&d1, &":", &d2]);
 let Some((_, kind)) = find_objdump_tool(&penv) else {
 assert!(false);
-break 'defer_189 Ok(());
+break 'defer_190 Ok(());
 };
 assert!(kind == ObjdumpKind::Objdump);
 Ok(())
 };
-let _ = match 'try_192: {
-match rt::os::remove_all(&tdir) { Ok(v) => v, Err(e) => break 'try_192 Err(e) };
+let _ = match 'try_193: {
+match rt::os::remove_all(&tdir) { Ok(v) => v, Err(e) => break 'try_193 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-end_189__
+end_190__
 }
 }
 });
@@ -2911,27 +3082,27 @@ return Ok(());
 };
 assert!(disq[0] && pars[0].status == "DIFFER" && pars[0].reason.contains("inconsistent sample exit code"));
 {
-let _layer_197 = rt::sys::SystemFs::provide();
-let _layer_198 = rt::sys::SystemEnv::provide();
-let _layer_199 = rt::sys::stdio::Null::provide();
-let _layer_200 = rt::sys::SystemProcess::provide();
-let _layer_201 = rt::sys::clock::Live::provide();
-let _layer_202 = rt::sys::random::Fixed::provide();
+let _layer_198 = rt::sys::SystemFs::provide();
+let _layer_199 = rt::sys::SystemEnv::provide();
+let _layer_200 = rt::sys::stdio::Null::provide();
+let _layer_201 = rt::sys::SystemProcess::provide();
+let _layer_202 = rt::sys::clock::Live::provide();
+let _layer_203 = rt::sys::random::Fixed::provide();
 
 let dir: Str = rt::os::temp_dir("/tmp", "bbench_ingest_e2e")?;
-let end_195__ = 'defer_195: {
+let end_196__ = 'defer_196: {
 let jf: Str = rt::text(&[&dir, &"/in.jsonl"]);
 let d_a: Str = rt::text::repeat("a", 64);
 let d_b: Str = rt::text::repeat("b", 64);
 let lines: Str = rt::text(&[&"{\"name\":\"base\",\"wall_ns\":10000000,\"stdout_bytes\":4,\"digest\":\"", &dig, &"\",\"hw_time_enabled\":1000,\"hw_time_running\":1000}\n{\"name\":\"base\",\"wall_ns\":10000000,\"stdout_bytes\":4,\"digest\":\"", &dig, &"\",\"hw_time_enabled\":1000,\"hw_time_running\":1000}\n{\"name\":\"cand\",\"wall_ns\":5000000,\"stdout_bytes\":4,\"digest\":\"", &dig, &"\",\"hw_time_enabled\":1000,\"hw_time_running\":1000}\n{\"name\":\"cand\",\"wall_ns\":5000000,\"stdout_bytes\":4,\"digest\":\"", &dig, &"\",\"hw_time_enabled\":1000,\"hw_time_running\":1000}\n"]);
-match rt::fs_ops::write_atomic(&jf, &lines.as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_195 Err(e.into()) };
+match rt::fs_ops::write_atomic(&jf, &lines.as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_196 Err(e.into()) };
 let out_j: Str = rt::text(&[&dir, &"/out.json"]);
 let out_m: Str = rt::text(&[&dir, &"/out.md"]);
 // Offline ingestion ignores --max-load and omits live host loadavg fields.
 let code: u8 = exec_words(&vec![Str::lit("--ingest-jsonl"), jf.clone(), Str::lit("--max-load"), Str::lit("0.0001"), Str::lit("--tier"), Str::lit("idiomatic-safe"), Str::lit("--cpu-target"), Str::lit("x86-64-v3"), Str::lit("--caveat"), Str::lit("demo caveat"), Str::lit("--bytes"), Str::lit("1048576"), Str::lit("--coded-bytes"), Str::lit("500000"), Str::lit("--coded-bytes"), Str::lit("400000"), Str::lit("--strict-hw-mux"), Str::lit("--json"), out_j.clone(), Str::lit("--markdown"), out_m.clone()]);
 assert_eq!(code, 0);
 let jtxt: Str = rt::sys::fs::read_text(&out_j).unwrap_or_default();
-let rep: SuiteReport = match rt::json::decode::<SuiteReport>(&jtxt) { Ok(v) => v, Err(e) => break 'defer_195 Err(e.into()) };
+let rep: SuiteReport = match rt::json::decode::<SuiteReport>(&jtxt) { Ok(v) => v, Err(e) => break 'defer_196 Err(e.into()) };
 assert!(rep.config.tier == Some(Str::lit("idiomatic-safe")) && rep.config.cpu_target == Some(Str::lit("x86-64-v3")));
 assert!(!jtxt.contains("\"page_faults\"") && !jtxt.contains("\"page_faults_median\""));
 assert!(jtxt.contains("\"minor_faults_median\": null") && jtxt.contains("\"voluntary_csw_median\": null"));
@@ -2945,34 +3116,34 @@ let md: Str = rt::sys::fs::read_text(&out_m).unwrap_or_default();
 assert!(md.contains("Caveats:") && md.contains("demo caveat") && md.contains("Throughput & size") && !md.contains("NOISY"));
 // Mismatched 64-hex digest exits 1 unless --no-verify is passed; short hex exits 2.
 let jf_diff: Str = rt::text(&[&dir, &"/diff.jsonl"]);
-match rt::fs_ops::write_atomic(&jf_diff, &rt::text(&[&"{\"name\":\"a\",\"wall_ns\":100,\"digest\":\"", &d_a, &"\"}\n{\"name\":\"b\",\"wall_ns\":100,\"digest\":\"", &d_b, &"\"}\n"]).as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_195 Err(e.into()) };
+match rt::fs_ops::write_atomic(&jf_diff, &rt::text(&[&"{\"name\":\"a\",\"wall_ns\":100,\"digest\":\"", &d_a, &"\"}\n{\"name\":\"b\",\"wall_ns\":100,\"digest\":\"", &d_b, &"\"}\n"]).as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_196 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("--ingest-jsonl"), jf_diff.clone()]), 1);
 assert_eq!(exec_words(&vec![Str::lit("--ingest-jsonl"), jf_diff, Str::lit("--no-verify")]), 0);
 let jf_short: Str = rt::text(&[&dir, &"/short.jsonl"]);
-match rt::fs_ops::write_atomic(&jf_short, &"{\"name\":\"a\",\"wall_ns\":100,\"digest\":\"aa\"}\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_195 Err(e.into()) };
+match rt::fs_ops::write_atomic(&jf_short, &"{\"name\":\"a\",\"wall_ns\":100,\"digest\":\"aa\"}\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_196 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("--ingest-jsonl"), jf_short]), 2);
 // Live --pin smoke using the first allowed CPU from the current affinity mask.
 if cfg!(target_os = "linux") {
 let Ok(orig_m) = linux_current_affinity() else {
 assert!(false);
-break 'defer_195 Ok(());
+break 'defer_196 Ok(());
 };
 let Some(cpu_id) = first_set_cpu(&orig_m) else {
 assert!(false);
-break 'defer_195 Ok(());
+break 'defer_196 Ok(());
 };
 let pin_j: Str = rt::text(&[&dir, &"/pin.json"]);
 assert_eq!(exec_words(&vec![Str::lit("--pin"), rt::text(&[&cpu_id]), Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("1"), Str::lit("--json"), pin_j.clone(), Str::lit("/bin/true")]), 0);
-let prep: SuiteReport = match rt::json::decode::<SuiteReport>(&rt::sys::fs::read_text(&pin_j).unwrap_or_default()) { Ok(v) => v, Err(e) => break 'defer_195 Err(e.into()) };
+let prep: SuiteReport = match rt::json::decode::<SuiteReport>(&rt::sys::fs::read_text(&pin_j).unwrap_or_default()) { Ok(v) => v, Err(e) => break 'defer_196 Err(e.into()) };
 assert!(prep.config.pinned_cpu == Some(cpu_id));
 };
 Ok(())
 };
-let _ = match 'try_196: {
-match rt::os::remove_all(&dir) { Ok(v) => v, Err(e) => break 'try_196 Err(e) };
+let _ = match 'try_197: {
+match rt::os::remove_all(&dir) { Ok(v) => v, Err(e) => break 'try_197 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-end_195__
+end_196__
 }
 });
 }
@@ -2985,7 +3156,7 @@ assert_eq!(midpoint_u64_floor(u64::MAX, u64::MAX), u64::MAX);
 assert_eq!(midpoint_u64_floor(0, u64::MAX), 9_223_372_036_854_775_807);
 let max_hw: HwSample = HwSample { instructions: Some(u64::MAX), cycles: Some(u64::MAX), branch_misses: Some(u64::MAX), cache_misses: None, time_enabled: None, time_running: None };
 let s_max: Sample = Sample { round: 0, seq: 0, wall_ns: u64::MAX, peak_rss_bytes: u64::MAX, user_ns: u64::MAX, sys_ns: 0, minor_faults: Some(0), major_faults: Some(0), voluntary_csw: Some(0), involuntary_csw: Some(0), exit_code: 0, hw: Some(max_hw), predecessor: None, hw_time_enabled: None, hw_time_running: None, hw_mux_status: HwMuxStatus::Unavailable, page_faults: None };
-let (ts_max, rs_max, _) = summarize_samples(&vec![s_max.clone(), s_max.clone()], 0);
+let (ts_max, rs_max, _) = summarize_samples(&vec![s_max.clone(), s_max.clone()], 0, RunOrigin::Live);
 assert!(ts_max.median_s.is_finite() && ts_max.mad_s == 0.0);
 assert_eq!(rs_max.peak_rss_median_bytes, u64::MAX);
 let Some(hw_max) = summarize_hw(&[s_max.clone(), s_max.clone()]) else {
@@ -2994,11 +3165,11 @@ return Ok(());
 };
 assert!(hw_max.instructions_median == Some(u64::MAX) && hw_max.cycles_median == Some(u64::MAX));
 let s_zero: Sample = Sample { wall_ns: 0, ..s_max.clone() };
-let (ts_span, _, _) = summarize_samples(&vec![s_zero.clone(), s_max], 0);
+let (ts_span, _, _) = summarize_samples(&vec![s_zero.clone(), s_max], 0, RunOrigin::Live);
 assert!(ts_span.median_s.is_finite() && ts_span.mad_s.is_finite());
 // Exact half-unit MAD algebra: [0, 1, 2, 10] -> median 1.5, MAD 1.0 (in ns).
 let mk_ns: Vec<Sample> = vec![Sample { wall_ns: 0, ..s_zero.clone() }, Sample { wall_ns: 1, ..s_zero.clone() }, Sample { wall_ns: 2, ..s_zero.clone() }, Sample { wall_ns: 10, ..s_zero }];
-let (ts_half, _, _) = summarize_samples(&mk_ns, 0);
+let (ts_half, _, _) = summarize_samples(&mk_ns, 0, RunOrigin::Live);
 assert!((ts_half.median_s * 1_000_000_000.0 - 1.5).abs() < 1.0e-12);
 assert!((ts_half.mad_s * 1_000_000_000.0 - 1.0).abs() < 1.0e-12);
 // i32::MIN exit code widens to i64 before negation.
@@ -3068,6 +3239,8 @@ let nodig_term: Str = render_terminal(&nodig_rep, false, false);
 assert!(nodig_md.contains("exit only") && nodig_md.contains("no digest") && !nodig_md.contains("BLAKE3") && !nodig_md.contains("SHA-256 stdout + exit"));
 assert!(nodig_term.contains("PASS (exit only)") && !nodig_term.contains("SHA-256 stdout + exit"));
 let (short_rep, _) = build_suite_report(&opts, &mk_r2_meta(ParityHash::Blake3, "deadbeef", false));
+assert!(short_rep.results[0].warnings.is_empty());
+assert!(short_rep.results[1].warnings.is_empty());
 let short_md: Str = render_markdown(&short_rep);
 assert!(short_md.contains("BLAKE3 `deadbeef`") && !short_md.contains("deadbeef…"));
 let utf8_dig: Str = Str::lit("éééééééééé");
@@ -3137,41 +3310,41 @@ assert!(matches!(parse_ingest_jsonl(&mix_round, "mx.jsonl", HwMuxMode::Relaxed, 
 let uneq_imp: Str = Str::lit("{\"name\":\"a\",\"wall_ns\":100}\n{\"name\":\"a\",\"wall_ns\":100}\n{\"name\":\"b\",\"wall_ns\":50}\n");
 assert!(matches!(parse_ingest_jsonl(&uneq_imp, "ui.jsonl", HwMuxMode::Relaxed, &[]), Err(_)));
 {
-let _layer_208 = rt::sys::SystemFs::provide();
-let _layer_209 = rt::sys::SystemEnv::provide();
-let _layer_210 = rt::sys::stdio::Null::provide();
-let _layer_211 = rt::sys::SystemProcess::provide();
-let _layer_212 = rt::sys::clock::Live::provide();
-let _layer_213 = rt::sys::random::Fixed::provide();
+let _layer_209 = rt::sys::SystemFs::provide();
+let _layer_210 = rt::sys::SystemEnv::provide();
+let _layer_211 = rt::sys::stdio::Null::provide();
+let _layer_212 = rt::sys::SystemProcess::provide();
+let _layer_213 = rt::sys::clock::Live::provide();
+let _layer_214 = rt::sys::random::Fixed::provide();
 
 let tdir: Str = rt::os::temp_dir("/tmp", "bbench_r3_fixes")?;
-let end_203__ = 'defer_203: {
+let end_204__ = 'defer_204: {
 // Blocking #1: resolve_program_path_for skips non-executable file on PATH and matches resolve_unix_exec_path.
 let p1: Str = rt::text(&[&tdir, &"/p1"]);
 let p2: Str = rt::text(&[&tdir, &"/p2"]);
-match rt::sys::fs::create_dir(&p1) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
-match rt::sys::fs::create_dir(&p2) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
+match rt::sys::fs::create_dir(&p1) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
+match rt::sys::fs::create_dir(&p2) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
 let f_noexec: Str = rt::text(&[&p1, &"/mytool"]);
 let f_exec: Str = rt::text(&[&p2, &"/mytool"]);
-match rt::fs_ops::write_atomic(&f_noexec, &"#!/bin/sh\necho bad\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
-let fd1: Fd = match rt::sys::fs::open(&f_noexec, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
-assert!((match 'try_204: {
-match rt::os::fchmod(fd1.raw, 420) { Ok(v) => v, Err(e) => break 'try_204 Err(e) };
-Ok(true)
-} { Ok(v) => v, Err(Errno { .. }) => false, }));
-match rt::sys::fs::close(fd1) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
-match rt::fs_ops::write_atomic(&f_exec, &"#!/bin/sh\necho ok\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
-let fd2: Fd = match rt::sys::fs::open(&f_exec, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
+match rt::fs_ops::write_atomic(&f_noexec, &"#!/bin/sh\necho bad\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
+let fd1: Fd = match rt::sys::fs::open(&f_noexec, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
 assert!((match 'try_205: {
-match rt::os::fchmod(fd2.raw, 493) { Ok(v) => v, Err(e) => break 'try_205 Err(e) };
+match rt::os::fchmod(fd1.raw, 420) { Ok(v) => v, Err(e) => break 'try_205 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
-match rt::sys::fs::close(fd2) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
+match rt::sys::fs::close(fd1) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
+match rt::fs_ops::write_atomic(&f_exec, &"#!/bin/sh\necho ok\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
+let fd2: Fd = match rt::sys::fs::open(&f_exec, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
+assert!((match 'try_206: {
+match rt::os::fchmod(fd2.raw, 493) { Ok(v) => v, Err(e) => break 'try_206 Err(e) };
+Ok(true)
+} { Ok(v) => v, Err(Errno { .. }) => false, }));
+match rt::sys::fs::close(fd2) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
 let penv: Str = rt::text(&[&p1, &":", &p2]);
 let os_tag: u8 = target_os() as u8;
 let Some(prog_res) = resolve_program_path_for("mytool", &None, &penv, os_tag) else {
 assert!(false);
-break 'defer_203 Ok(());
+break 'defer_204 Ok(());
 };
 assert_eq!(&*prog_res, &*canonicalize_existing_path(&f_exec));
 assert!(matches!(resolve_program_path_for("mytool", &None, &p1, os_tag), None));
@@ -3189,21 +3362,21 @@ elf_hdr[5] = 1;
 elf_hdr[6] = 1;
 elf_hdr[18] = 62;
 let elf_path: Str = rt::text(&[&tdir, &"/empty.elf"]);
-match rt::fs_ops::write_atomic(&elf_path, &elf_hdr) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
+match rt::fs_ops::write_atomic(&elf_path, &elf_hdr) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
 let mock_dir: Str = rt::text(&[&tdir, &"/mock"]);
-match rt::sys::fs::create_dir(&mock_dir) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
+match rt::sys::fs::create_dir(&mock_dir) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
 let mock_od: Str = rt::text(&[&mock_dir, &"/objdump"]);
-match rt::fs_ops::write_atomic(&mock_od, &"#!/bin/sh\nexit 0\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
-let fd3: Fd = match rt::sys::fs::open(&mock_od, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
-assert!((match 'try_206: {
-match rt::os::fchmod(fd3.raw, 493) { Ok(v) => v, Err(e) => break 'try_206 Err(e) };
+match rt::fs_ops::write_atomic(&mock_od, &"#!/bin/sh\nexit 0\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
+let fd3: Fd = match rt::sys::fs::open(&mock_od, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
+assert!((match 'try_207: {
+match rt::os::fchmod(fd3.raw, 493) { Ok(v) => v, Err(e) => break 'try_207 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
-match rt::sys::fs::close(fd3) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
+match rt::sys::fs::close(fd3) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
 let spec_elf: CommandSpec = CommandSpec { label: Str::lit("e"), raw: Str::new(), argv: Vec::new(), bin_override: Some(elf_path.clone()), prepare: None, prepare_raw: None, cleanup: None, cleanup_raw: None };
 let Ok(Some(insp_elf)) = inspect_command_binary(&spec_elf, &None, &None, "") else {
 assert!(false);
-break 'defer_203 Ok(());
+break 'defer_204 Ok(());
 };
 assert!(insp_elf.meta.format == "ELF64" && insp_elf.meta.arch == "x86_64");
 let mut b_forbid: Vec<Option<BinaryMeta>> = vec![Some(insp_elf.meta.clone())];
@@ -3212,7 +3385,7 @@ assert!(matches!(apply_isa_scan(&mut b_forbid, &t_ok, IsaMode::ForbidAvx512, tru
 let mut b_adv: Vec<Option<BinaryMeta>> = vec![Some(insp_elf.meta.clone())];
 let Ok(adv_notes) = apply_isa_scan(&mut b_adv, &t_ok, IsaMode::Check, true, &mock_dir, &None, &None) else {
 assert!(false);
-break 'defer_203 Ok(());
+break 'defer_204 Ok(());
 };
 assert!(adv_notes.len() == 1 && adv_notes[0].contains("unverified"));
 assert!(matches!(&b_adv[0], Some(am) if am.isa_note == Some(Str::lit("unverified: no instructions disassembled")) && matches!(am.zmm_insns, None) && matches!(am.disasm_lines, None)));
@@ -3222,20 +3395,20 @@ let t_stale: Vec<Option<BinaryTarget>> = vec![Some(BinaryTarget { scan_path: ins
 assert!(matches!(apply_isa_scan(&mut b_stale, &t_stale, IsaMode::Check, true, &mock_dir, &None, &None), Err(SuiteError::IsaScanFailed(message)) if message.contains("changed")));
 // Blocking #4: failed single-command offline run fails without --ignore-failure (no --verify).
 let jf_fail: Str = rt::text(&[&tdir, &"/fail1.jsonl"]);
-match rt::fs_ops::write_atomic(&jf_fail, &"{\"name\":\"solo\",\"wall_ns\":1000,\"exit_code\":1}\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
+match rt::fs_ops::write_atomic(&jf_fail, &"{\"name\":\"solo\",\"wall_ns\":1000,\"exit_code\":1}\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("--ingest-jsonl"), jf_fail.clone()]), 1);
 assert_eq!(exec_words(&vec![Str::lit("--ingest-jsonl"), jf_fail, Str::lit("--ignore-failure")]), 0);
 let jf_fail2: Str = rt::text(&[&tdir, &"/fail2.jsonl"]);
-match rt::fs_ops::write_atomic(&jf_fail2, &"{\"name\":\"a\",\"wall_ns\":1000,\"exit_code\":0}\n{\"name\":\"b\",\"wall_ns\":1000,\"exit_code\":2}\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
+match rt::fs_ops::write_atomic(&jf_fail2, &"{\"name\":\"a\",\"wall_ns\":1000,\"exit_code\":0}\n{\"name\":\"b\",\"wall_ns\":1000,\"exit_code\":2}\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("--ingest-jsonl"), jf_fail2.clone(), Str::lit("--no-verify")]), 1);
 assert_eq!(exec_words(&vec![Str::lit("--ingest-jsonl"), jf_fail2, Str::lit("--no-verify"), Str::lit("--ignore-failure")]), 0);
 Ok(())
 };
-let _ = match 'try_207: {
-match rt::os::remove_all(&tdir) { Ok(v) => v, Err(e) => break 'try_207 Err(e) };
+let _ = match 'try_208: {
+match rt::os::remove_all(&tdir) { Ok(v) => v, Err(e) => break 'try_208 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-end_203__
+end_204__
 }
 });
 }
@@ -3301,48 +3474,48 @@ assert!(candidate_program_token(&sh_ok) == Some(Str::lit("mytool")));
 let cmd_dyn: CommandSpec = CommandSpec { label: Str::lit("c"), raw: Str::lit("%CMD%"), argv: vec![Str::lit("cmd.exe"), Str::lit("-c"), Str::lit("%CMD%")], bin_override: None, prepare: None, prepare_raw: None, cleanup: None, cleanup_raw: None };
 assert!(matches!(candidate_program_token(&cmd_dyn), None));
 {
-let _layer_221 = rt::sys::SystemFs::provide();
-let _layer_222 = rt::sys::SystemEnv::provide();
-let _layer_223 = rt::sys::stdio::Null::provide();
-let _layer_224 = rt::sys::SystemProcess::provide();
-let _layer_225 = rt::sys::clock::Live::provide();
-let _layer_226 = rt::sys::random::Fixed::provide();
+let _layer_222 = rt::sys::SystemFs::provide();
+let _layer_223 = rt::sys::SystemEnv::provide();
+let _layer_224 = rt::sys::stdio::Null::provide();
+let _layer_225 = rt::sys::SystemProcess::provide();
+let _layer_226 = rt::sys::clock::Live::provide();
+let _layer_227 = rt::sys::random::Fixed::provide();
 
 let tdir: Str = rt::os::temp_dir("/tmp", "bbench_r4_fixes")?;
-let end_214__ = 'defer_214: {
+let end_215__ = 'defer_215: {
 let os_tag: u8 = target_os() as u8;
 let sub_miss: Str = rt::text(&[&tdir, &"/sub_miss"]);
 let sub_noexec: Str = rt::text(&[&tdir, &"/sub_noexec"]);
 let sub_ok: Str = rt::text(&[&tdir, &"/sub_ok"]);
 let alt_dir: Str = rt::text(&[&tdir, &"/alt"]);
-match rt::sys::fs::create_dir(&sub_miss) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
-match rt::sys::fs::create_dir(&sub_noexec) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
-match rt::sys::fs::create_dir(&sub_ok) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
-match rt::sys::fs::create_dir(&alt_dir) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
+match rt::sys::fs::create_dir(&sub_miss) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
+match rt::sys::fs::create_dir(&sub_noexec) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
+match rt::sys::fs::create_dir(&sub_ok) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
+match rt::sys::fs::create_dir(&alt_dir) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
 let p_tool: Str = rt::text(&[&tdir, &"/tool"]);
 let ne_tool: Str = rt::text(&[&sub_noexec, &"/tool"]);
 let ok_tool: Str = rt::text(&[&sub_ok, &"/tool"]);
 let alt_tool: Str = rt::text(&[&alt_dir, &"/mytool"]);
 let ok_mytool: Str = rt::text(&[&sub_ok, &"/mytool"]);
-match rt::fs_ops::write_atomic(&p_tool, &"#!/bin/sh\necho parent\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
-match rt::fs_ops::write_atomic(&ne_tool, &"#!/bin/sh\necho noexec\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
-match rt::fs_ops::write_atomic(&ok_tool, &"#!/bin/sh\necho ok\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
-match rt::fs_ops::write_atomic(&alt_tool, &"#!/bin/sh\necho alt\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
-match rt::fs_ops::write_atomic(&ok_mytool, &"#!/bin/sh\necho ok_mytool\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
+match rt::fs_ops::write_atomic(&p_tool, &"#!/bin/sh\necho parent\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
+match rt::fs_ops::write_atomic(&ne_tool, &"#!/bin/sh\necho noexec\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
+match rt::fs_ops::write_atomic(&ok_tool, &"#!/bin/sh\necho ok\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
+match rt::fs_ops::write_atomic(&alt_tool, &"#!/bin/sh\necho alt\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
+match rt::fs_ops::write_atomic(&ok_mytool, &"#!/bin/sh\necho ok_mytool\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
 for ep in [p_tool.clone(), ok_tool.clone(), alt_tool.clone(), ok_mytool.clone()].iter() {
-let fd: Fd = match rt::sys::fs::open(ep, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
-assert!((match 'try_216: {
-match rt::os::fchmod(fd.raw, 493) { Ok(v) => v, Err(e) => break 'try_216 Err(e) };
-Ok(true)
-} { Ok(v) => v, Err(Errno { .. }) => false, }));
-match rt::sys::fs::close(fd) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
-}
-let fd_ne: Fd = match rt::sys::fs::open(&ne_tool, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
+let fd: Fd = match rt::sys::fs::open(ep, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
 assert!((match 'try_217: {
-match rt::os::fchmod(fd_ne.raw, 420) { Ok(v) => v, Err(e) => break 'try_217 Err(e) };
+match rt::os::fchmod(fd.raw, 493) { Ok(v) => v, Err(e) => break 'try_217 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
-match rt::sys::fs::close(fd_ne) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
+match rt::sys::fs::close(fd) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
+}
+let fd_ne: Fd = match rt::sys::fs::open(&ne_tool, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
+assert!((match 'try_218: {
+match rt::os::fchmod(fd_ne.raw, 420) { Ok(v) => v, Err(e) => break 'try_218 Err(e) };
+Ok(true)
+} { Ok(v) => v, Err(Errno { .. }) => false, }));
+match rt::sys::fs::close(fd_ne) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
 // Blocking #1: relative executable with --cwd does not fall back to parent dir when missing or non-executable.
 // Confirm `tdir/tool` itself is resolvable when `cwd` is `tdir`. Note `std.os` omits process-global
 // `chdir` so tests cannot mutate shared runner cwd; populated-parent process-cwd fallback is
@@ -3366,32 +3539,32 @@ assert!(matches!(inspect_command_binary(&sh_dyn, &None, &Some(tdir.clone()), &al
 // Blocking #3: verify_checked_target accepts unchanged file and rejects replacement, deletion, and shell PATH shadowing.
 let Ok(Some(insp_alt)) = inspect_command_binary(&sh_ok, &None, &None, &alt_dir) else {
 assert!(false);
-break 'defer_214 Ok(());
+break 'defer_215 Ok(());
 };
 let rc_ok: IsaRecheck = IsaRecheck { isa_mode: IsaMode::ForbidAvx512, target: BinaryTarget { scan_path: insp_alt.target.scan_path.clone(), ..insp_alt.target }, display_path: Str::lit("mytool"), resolved_exec: None, inspect_path: alt_dir.clone() };
 assert!(matches!(verify_checked_target(&sh_ok, &None, &rc_ok), Ok(())));
 let rc_shadow: IsaRecheck = IsaRecheck { isa_mode: IsaMode::ForbidAvx512, target: BinaryTarget { scan_path: insp_alt.target.scan_path.clone(), ..insp_alt.target }, display_path: Str::lit("mytool"), resolved_exec: None, inspect_path: rt::text(&[&sub_ok, &":", &alt_dir]) };
 assert!(matches!(verify_checked_target(&sh_ok, &None, &rc_shadow), Err(SuiteError::IsaScanFailed(..))));
-match rt::fs_ops::write_atomic(&alt_tool, &"#!/bin/sh\necho replaced-binary\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
-let fd_r: Fd = match rt::sys::fs::open(&alt_tool, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
-assert!((match 'try_218: {
-match rt::os::fchmod(fd_r.raw, 493) { Ok(v) => v, Err(e) => break 'try_218 Err(e) };
+match rt::fs_ops::write_atomic(&alt_tool, &"#!/bin/sh\necho replaced-binary\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
+let fd_r: Fd = match rt::sys::fs::open(&alt_tool, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
+assert!((match 'try_219: {
+match rt::os::fchmod(fd_r.raw, 493) { Ok(v) => v, Err(e) => break 'try_219 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
-match rt::sys::fs::close(fd_r) { Ok(v) => v, Err(e) => break 'defer_214 Err(e.into()) };
+match rt::sys::fs::close(fd_r) { Ok(v) => v, Err(e) => break 'defer_215 Err(e.into()) };
 assert!(matches!(verify_checked_target(&sh_ok, &None, &rc_ok), Err(SuiteError::IsaScanFailed(message)) if message.contains("before execution")));
-assert!((match 'try_219: {
-match rt::os::remove_all(&alt_tool) { Ok(v) => v, Err(e) => break 'try_219 Err(e) };
+assert!((match 'try_220: {
+match rt::os::remove_all(&alt_tool) { Ok(v) => v, Err(e) => break 'try_220 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
 assert!(matches!(verify_checked_target(&sh_ok, &None, &rc_ok), Err(SuiteError::IsaScanFailed(message)) if message.contains("before execution")));
 Ok(())
 };
-let _ = match 'try_220: {
-match rt::os::remove_all(&tdir) { Ok(v) => v, Err(e) => break 'try_220 Err(e) };
+let _ = match 'try_221: {
+match rt::os::remove_all(&tdir) { Ok(v) => v, Err(e) => break 'try_221 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-end_214__
+end_215__
 }
 });
 }
@@ -3422,8 +3595,8 @@ assert!(matches!(build_isa_recheck(IsaMode::Check, &None, &None, true, "./x", ""
 assert!(matches!(build_isa_recheck(IsaMode::Check, &None, &Some(BinaryTarget { scan_path: Str::lit("/x"), file_id: Some(fid_stub), file_len: 4, modified_ns: 1, changed_ns: 1 }), true, "./x", ""), Some(_)));
 assert!(matches!(build_isa_recheck(IsaMode::ForbidAvx512, &None, &Some(BinaryTarget { scan_path: Str::lit("/x"), file_id: Some(fid_stub), file_len: 4, modified_ns: 1, changed_ns: 1 }), false, "/bin/sh", ""), Some(_)));
 {
-let _layer_235 = rt::sys::SystemFs::provide();
-let _layer_236 = rt::sys::SystemEnv::provide();
+let _layer_236 = rt::sys::SystemFs::provide();
+let _layer_237 = rt::sys::SystemEnv::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbench_r5_fixes")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -3448,21 +3621,21 @@ rt::fs_ops::write_atomic(&f_700, b"#!/bin/sh\nexit 0\n")?;
 rt::fs_ops::write_atomic(&f_clean, b"#!/bin/sh\necho clean\n")?;
 rt::fs_ops::write_atomic(&f_repl, b"#!/bin/sh\necho repl\n")?;
 let fd_641: Fd = rt::sys::fs::open(&f_641, OpenHow::Read)?;
-assert!((match 'try_228: {
-match rt::os::fchmod(fd_641.raw, 417) { Ok(v) => v, Err(e) => break 'try_228 Err(e) };
+assert!((match 'try_229: {
+match rt::os::fchmod(fd_641.raw, 417) { Ok(v) => v, Err(e) => break 'try_229 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
 rt::sys::fs::close(fd_641)?;
 let fd_700: Fd = rt::sys::fs::open(&f_700, OpenHow::Read)?;
-assert!((match 'try_229: {
-match rt::os::fchmod(fd_700.raw, 448) { Ok(v) => v, Err(e) => break 'try_229 Err(e) };
+assert!((match 'try_230: {
+match rt::os::fchmod(fd_700.raw, 448) { Ok(v) => v, Err(e) => break 'try_230 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
 rt::sys::fs::close(fd_700)?;
 for ep in [f_755.clone(), f_clean.clone(), f_repl.clone()].iter() {
 let fd: Fd = rt::sys::fs::open(ep, OpenHow::Read)?;
-assert!((match 'try_231: {
-match rt::os::fchmod(fd.raw, 493) { Ok(v) => v, Err(e) => break 'try_231 Err(e) };
+assert!((match 'try_232: {
+match rt::os::fchmod(fd.raw, 493) { Ok(v) => v, Err(e) => break 'try_232 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
 rt::sys::fs::close(fd)?;
@@ -3471,9 +3644,9 @@ assert!(is_executable_file(&f_700));
 assert!(is_executable_file(&f_755));
 assert!(!is_executable_file(&d_755));
 let at_cwd: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-let end_232__ = 'defer_232: {
-let owner_uid: u32 = match 'try_233: {
-Ok(rt::sys::stat_uid(match at_cwd.fstatat_bytes(f_641.as_bytes(), 0) { Ok(v) => v, Err(e) => break 'try_233 Err(e) }))
+let end_233__ = 'defer_233: {
+let owner_uid: u32 = match 'try_234: {
+Ok(rt::sys::stat_uid(match at_cwd.fstatat_bytes(f_641.as_bytes(), 0) { Ok(v) => v, Err(e) => break 'try_234 Err(e) }))
 } { Ok(v) => v, Err(Errno { .. }) => 0, };
 if owner_uid != 0 {
 assert!(!is_executable_file(&f_641));
@@ -3482,35 +3655,35 @@ assert!(resolve_unix_exec_path("mytool", &penv) == Ok(f_755.clone()));
 assert!(resolve_program_path_for("mytool", &None, &penv, target_os() as u8) == Some(canonicalize_existing_path(&f_755)));
 }
 // Direct-mode symlink retargeting under --cwd and bare-name PATH shadowing are detected by verify_checked_target.
-let sub_dfd: DirFd = match rt::DirFd::open_dir(&d_sub) { Ok(v) => v, Err(e) => break 'defer_232 Err(e.into()) };
+let sub_dfd: DirFd = match rt::DirFd::open_dir(&d_sub) { Ok(v) => v, Err(e) => break 'defer_233 Err(e.into()) };
 let mut sub_dfd_scope = Scoped::new(sub_dfd, rt::DirFd::close_quiet);
 let sub_dfd = &mut *sub_dfd_scope;
-match rt::os::symlinkat(&f_clean, sub_dfd, "tool") { Ok(v) => v, Err(e) => break 'defer_232 Err(e.into()) };
+match rt::os::symlinkat(&f_clean, sub_dfd, "tool") { Ok(v) => v, Err(e) => break 'defer_233 Err(e.into()) };
 let spec_dir: CommandSpec = CommandSpec { label: Str::lit("t"), raw: Str::lit("./tool"), argv: vec![Str::lit("./tool")], bin_override: None, prepare: None, prepare_raw: None, cleanup: None, cleanup_raw: None };
 let Ok(Some(insp_dir)) = inspect_command_binary(&spec_dir, &Some(Str::lit("./tool")), &Some(d_sub.clone()), "") else {
 assert!(false);
-break 'defer_232 Ok(());
+break 'defer_233 Ok(());
 };
 let rc_dir: IsaRecheck = IsaRecheck { isa_mode: IsaMode::ForbidAvx512, target: insp_dir.target, display_path: Str::lit("./tool"), resolved_exec: Some(Str::lit("./tool")), inspect_path: Str::new() };
 assert!(matches!(verify_checked_target(&spec_dir, &Some(d_sub.clone()), &rc_dir), Ok(())));
 let sub_link: Str = rt::path::join(&d_sub, "tool");
-assert!((match 'try_234: {
-match rt::os::remove_all(&sub_link) { Ok(v) => v, Err(e) => break 'try_234 Err(e) };
+assert!((match 'try_235: {
+match rt::os::remove_all(&sub_link) { Ok(v) => v, Err(e) => break 'try_235 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
-match rt::os::symlinkat(&f_repl, sub_dfd, "tool") { Ok(v) => v, Err(e) => break 'defer_232 Err(e.into()) };
+match rt::os::symlinkat(&f_repl, sub_dfd, "tool") { Ok(v) => v, Err(e) => break 'defer_233 Err(e.into()) };
 assert!(matches!(verify_checked_target(&spec_dir, &Some(d_sub), &rc_dir), Err(SuiteError::IsaScanFailed(..))));
 let spec_bare: CommandSpec = CommandSpec { label: Str::lit("b"), raw: Str::lit("mytool"), argv: vec![Str::lit("mytool")], bin_override: None, prepare: None, prepare_raw: None, cleanup: None, cleanup_raw: None };
 let Ok(Some(insp_bare)) = inspect_command_binary(&spec_bare, &Some(f_755.clone()), &None, &d_755) else {
 assert!(false);
-break 'defer_232 Ok(());
+break 'defer_233 Ok(());
 };
 let rc_bare_shadow: IsaRecheck = IsaRecheck { isa_mode: IsaMode::ForbidAvx512, target: insp_bare.target, display_path: Str::lit("mytool"), resolved_exec: Some(f_755), inspect_path: rt::text(&[&d_700, &":", &d_755]) };
 assert!(matches!(verify_checked_target(&spec_bare, &None, &rc_bare_shadow), Err(SuiteError::IsaScanFailed(..))));
 Ok(())
 };
 let _ = rt::DirFd::into_raw(at_cwd);
-end_232__
+end_233__
 }
 });
 }
@@ -3547,12 +3720,12 @@ assert!(matches!(build_isa_recheck(IsaMode::Check, &Some(bm_u), &Some(BinaryTarg
 let bm_arm: BinaryMeta = BinaryMeta { path: Str::lit("/x"), format: Str::lit("ELF64"), arch: Str::lit("aarch64"), file_bytes: 64, stripped_bytes: 64, text_bytes: 16, is_stripped: true, linkage: Str::lit("static"), needed_libs: Vec::new(), isa_note: Some(Str::lit("not x86-64")), debug_bytes: 0, isa_tool: None, zmm_insns: None, ymm_insns: None, disasm_lines: None, dep_isa_scanned: None, dep_isa_findings: Vec::new() };
 assert!(matches!(build_isa_recheck(IsaMode::ForbidAvx512, &Some(bm_arm), &Some(tgt_ok), true, "/x", ""), Some(_)));
 {
-let _layer_245 = rt::sys::SystemFs::provide();
-let _layer_246 = rt::sys::SystemEnv::provide();
-let _layer_247 = rt::sys::stdio::Null::provide();
-let _layer_248 = rt::sys::SystemProcess::provide();
-let _layer_249 = rt::sys::clock::Live::provide();
-let _layer_250 = rt::sys::random::Fixed::provide();
+let _layer_246 = rt::sys::SystemFs::provide();
+let _layer_247 = rt::sys::SystemEnv::provide();
+let _layer_248 = rt::sys::stdio::Null::provide();
+let _layer_249 = rt::sys::SystemProcess::provide();
+let _layer_250 = rt::sys::clock::Live::provide();
+let _layer_251 = rt::sys::random::Fixed::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbench_r6_fixes")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -3600,8 +3773,8 @@ assert!(sym_unv);
 let clean_sh: Str = rt::path::join(&dir, "clean");
 rt::fs_ops::write_atomic(&clean_sh, b"#!/bin/sh\nexit 0\n")?;
 let cfd: Fd = rt::sys::fs::open(&clean_sh, OpenHow::Read)?;
-assert!((match 'try_241: {
-match rt::os::fchmod(cfd.raw, 493) { Ok(v) => v, Err(e) => break 'try_241 Err(e) };
+assert!((match 'try_242: {
+match rt::os::fchmod(cfd.raw, 493) { Ok(v) => v, Err(e) => break 'try_242 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
 rt::sys::fs::close(cfd)?;
@@ -3614,8 +3787,8 @@ return Ok(());
 let rc_rl: IsaRecheck = IsaRecheck { isa_mode: IsaMode::ForbidAvx512, target: insp_rl.target, display_path: Str::lit("relink"), resolved_exec: None, inspect_path: d_bin.clone() };
 assert!(matches!(verify_checked_target(&sp_rl, &None, &rc_rl), Ok(())));
 let rl_path: Str = rt::path::join(&d_bin, "relink");
-assert!((match 'try_242: {
-match rt::os::remove_all(&rl_path) { Ok(v) => v, Err(e) => break 'try_242 Err(e) };
+assert!((match 'try_243: {
+match rt::os::remove_all(&rl_path) { Ok(v) => v, Err(e) => break 'try_243 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
 rt::os::symlinkat("/bin/sh", bin_dfd, "relink")?;
@@ -3623,8 +3796,8 @@ assert!(matches!(verify_checked_target(&sp_rl, &None, &rc_rl), Err(SuiteError::I
 // Unchanged > 256 MiB sparse binary retains "unverified: > 256 MiB" with 0 drift warnings.
 let big_path: Str = rt::path::join(&dir, "big.bin");
 let big_fd: Fd = rt::sys::fs::open(&big_path, OpenHow::Truncate)?;
-assert!((match 'try_243: {
-match rt::sys::fs::truncate(big_fd, 283_115_520) { Ok(v) => v, Err(e) => break 'try_243 Err(e) };
+assert!((match 'try_244: {
+match rt::sys::fs::truncate(big_fd, 283_115_520) { Ok(v) => v, Err(e) => break 'try_244 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, }));
 rt::sys::fs::close(big_fd)?;
@@ -3677,8 +3850,8 @@ assert_eq!(&*rt::json::encode::<HwMuxStatus>(&HwMuxStatus::Unavailable), "\"unav
 assert_eq!(&*rt::json::encode::<HwMuxStatus>(&HwMuxStatus::Resident), "\"resident\"");
 assert_eq!(&*rt::json::encode::<HwMuxStatus>(&HwMuxStatus::Scaled), "\"scaled\"");
 assert!(rt::json::decode::<HwMuxStatus>("\"resident\"")? == HwMuxStatus::Resident);
-assert!((match 'try_251: {
-let _ = match rt::json::decode::<HwMuxStatus>("\"bogus\"") { Ok(v) => v, Err(e) => break 'try_251 Err(e) };
+assert!((match 'try_252: {
+let _ = match rt::json::decode::<HwMuxStatus>("\"bogus\"") { Ok(v) => v, Err(e) => break 'try_252 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Bad { .. }) => true, }));
 assert!(hw_mux_status_of(None, None) == HwMuxStatus::Unavailable);
@@ -3777,7 +3950,11 @@ let (t_pn, r_pn) = evaluate_publication_tier(Some(0.5), true, 10, None);
 assert!(t_pn == "exploratory" && r_pn.len() == 1);
 // ldd & readelf output parsing.
 let ldd_txt: Str = Str::lit("\tlinux-vdso.so.1 (0x00007fff)\n\tlibcrypto.so.3 => /lib/x86_64-linux-gnu/libcrypto.so.3 (0x00007f01)\n\tlibmiss.so.1 => not found\n\t/lib64/ld-linux-x86-64.so.2 (0x00007f02)\n");
-let lr: LddResult = parse_ldd_output(&ldd_txt);
+let lr: LddResult = {
+let _layer_255 = rt::sys::MemFs::provide();
+
+resolve_ldd_output(&ldd_txt, &None, &[])
+};
 assert!(lr.paths == vec![Str::lit("/lib/x86_64-linux-gnu/libcrypto.so.3")]);
 assert!(lr.unresolved == vec![Str::lit("libmiss.so.1")]);
 let re_txt: Str = Str::lit(" 0x0000000000000001 (NEEDED) Shared library: [libc.so.6]\n 0x0000000000000001 (NEEDED) Shared library: [libm.so.6]\n");
@@ -3790,33 +3967,33 @@ Ok(())
 fn pr3_ingest_missing_both_digests_predecessor_logging_and_non_utf_8_symlink_canonicalization() {
 rt::testing::check(|| {
 {
-let _layer_260 = rt::sys::SystemFs::provide();
-let _layer_261 = rt::sys::SystemEnv::provide();
-let _layer_262 = rt::sys::stdio::Null::provide();
-let _layer_263 = rt::sys::SystemProcess::provide();
-let _layer_264 = rt::sys::clock::Live::provide();
-let _layer_265 = rt::sys::random::Fixed::provide();
+let _layer_262 = rt::sys::SystemFs::provide();
+let _layer_263 = rt::sys::SystemEnv::provide();
+let _layer_264 = rt::sys::stdio::Null::provide();
+let _layer_265 = rt::sys::SystemProcess::provide();
+let _layer_266 = rt::sys::clock::Live::provide();
+let _layer_267 = rt::sys::random::Fixed::provide();
 
 let dir: Str = rt::os::temp_dir("/tmp", "bbench_pr3")?;
-let end_254__ = 'defer_254: {
+let end_256__ = 'defer_256: {
 // Missing digests on both sides must never yield parity_checked=true or PASS.
 let jf_nodig: Str = rt::text(&[&dir, &"/nodig.jsonl"]);
-match rt::fs_ops::write_atomic(&jf_nodig, b"{\"name\":\"a\",\"wall_ns\":1000}\n{\"name\":\"b\",\"wall_ns\":2000}\n") { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
+match rt::fs_ops::write_atomic(&jf_nodig, b"{\"name\":\"a\",\"wall_ns\":1000}\n{\"name\":\"b\",\"wall_ns\":2000}\n") { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) };
 let out_nd: Str = rt::text(&[&dir, &"/nodig.json"]);
 assert_eq!(exec_words(&vec![Str::lit("--ingest-jsonl"), jf_nodig.clone(), Str::lit("--json"), out_nd.clone()]), 1);
-let rep_nd: SuiteReport = match rt::json::decode::<SuiteReport>(&rt::sys::fs::read_text(&out_nd).unwrap_or_default()) { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
+let rep_nd: SuiteReport = match rt::json::decode::<SuiteReport>(&rt::sys::fs::read_text(&out_nd).unwrap_or_default()) { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) };
 assert!(!rep_nd.parity_checked && !rep_nd.parity_ok);
 assert!(rep_nd.results[0].parity.status == "UNVERIFIED" && !rep_nd.results[0].parity.checked);
 assert!(rep_nd.results[1].parity.status == "UNVERIFIED" && !rep_nd.results[1].parity.checked);
 assert_eq!(exec_words(&vec![Str::lit("--ingest-jsonl"), jf_nodig, Str::lit("--no-verify")]), 0);
 // Offline strict-hw-mux rejects HW counters with missing residency (exit 2).
 let jf_nores: Str = rt::text(&[&dir, &"/nores.jsonl"]);
-match rt::fs_ops::write_atomic(&jf_nores, b"{\"name\":\"a\",\"wall_ns\":1000,\"instructions\":500}\n") { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
+match rt::fs_ops::write_atomic(&jf_nores, b"{\"name\":\"a\",\"wall_ns\":1000,\"instructions\":500}\n") { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("--ingest-jsonl"), jf_nores, Str::lit("--strict-hw-mux"), Str::lit("--no-verify")]), 2);
 // 3-command live run uses random by default and logs predecessor indices across seq.
 let out_3: Str = rt::text(&[&dir, &"/three.json"]);
 assert_eq!(exec_words(&vec![Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("2"), Str::lit("--no-verify"), Str::lit("--json"), out_3.clone(), Str::lit("/usr/bin/true"), Str::lit("/usr/bin/true"), Str::lit("/usr/bin/true")]), 0);
-let rep3: SuiteReport = match rt::json::decode::<SuiteReport>(&rt::sys::fs::read_text(&out_3).unwrap_or_default()) { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
+let rep3: SuiteReport = match rt::json::decode::<SuiteReport>(&rt::sys::fs::read_text(&out_3).unwrap_or_default()) { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) };
 assert!(rep3.config.order == "random" && rep3.config.seed == Some(DEFAULT_RANDOM_SEED));
 assert_eq!(&*rep3.host.runner_policy_version, RUNNER_POLICY_VERSION);
 assert!(rep3.publication_tier == "exploratory" && rep3.tier_reasons.len() == 4);
@@ -3836,16 +4013,16 @@ assert!(by_seq_pred[sq as usize] == Some(by_seq_cmd[(sq - 1) as usize]));
 if cfg!(target_os = "linux") {
 let d1: Str = rt::text(&[&dir, &"/d_bad"]);
 let d2: Str = rt::text(&[&dir, &"/d_good"]);
-match rt::sys::fs::create_dir(&d1) { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
-match rt::sys::fs::create_dir(&d2) { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
+match rt::sys::fs::create_dir(&d1) { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) };
+match rt::sys::fs::create_dir(&d2) { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) };
 let good_bin: Str = rt::text(&[&d2, &"/mytool"]);
-match rt::fs_ops::write_atomic(&good_bin, b"#!/bin/sh\nexit 0\n") { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
-let gfd: Fd = match rt::sys::fs::open(&good_bin, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
-assert!((match 'try_258: {
-match rt::os::fchmod(gfd.raw, 493) { Ok(v) => v, Err(e) => break 'try_258 Err(e) };
+match rt::fs_ops::write_atomic(&good_bin, b"#!/bin/sh\nexit 0\n") { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) };
+let gfd: Fd = match rt::sys::fs::open(&good_bin, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) };
+assert!((match 'try_260: {
+match rt::os::fchmod(gfd.raw, 493) { Ok(v) => v, Err(e) => break 'try_260 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
-match rt::sys::fs::close(gfd) { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
+match rt::sys::fs::close(gfd) { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) };
 let mut bad_link: Bytes = bytes_str(&rt::text(&[&d1, &"/bad"]));
 rt::push_byte(&mut bad_link, 0xff);
 let ok1: bool = raw_run_ok(&vec![bytes_str("/bin/ln"), bytes_str("-s"), bytes_str("/bin/sh"), rt::clone_vec(&bad_link)]);
@@ -3858,26 +4035,30 @@ assert!(matches!(resolve_command_binary(&sp_path, &None, &None, ""), Ok(None)));
 assert_eq!(exec_words(&vec![Str::lit("--shell"), Str::lit("/bin/sh"), Str::lit("--env"), rt::text(&[&"PATH=", &d1, &":", &d2]), Str::lit("--forbid-avx512"), Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("1"), Str::lit("mytool -c true")]), 2);
 let j_adv: Str = rt::text(&[&dir, &"/adv.json"]);
 assert_eq!(exec_words(&vec![Str::lit("--shell"), Str::lit("/bin/sh"), Str::lit("--env"), rt::text(&[&"PATH=", &d1]), Str::lit("--check-isa"), Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("1"), Str::lit("--json"), j_adv.clone(), Str::lit("mytool -c true")]), 0);
-let rep_adv: SuiteReport = match rt::json::decode::<SuiteReport>(&rt::sys::fs::read_text(&j_adv).unwrap_or_default()) { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
+let rep_adv: SuiteReport = match rt::json::decode::<SuiteReport>(&rt::sys::fs::read_text(&j_adv).unwrap_or_default()) { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) };
 assert!(matches!(rep_adv.results[0].binary, None));
 let _ = raw_run_ok(&vec![bytes_str("/bin/rm"), bytes_str("-f"), bad_link]);
 };
 Ok(())
 };
-let _ = match 'try_259: {
-match rt::os::remove_all(&dir) { Ok(v) => v, Err(e) => break 'try_259 Err(e) };
+let _ = match 'try_261: {
+match rt::os::remove_all(&dir) { Ok(v) => v, Err(e) => break 'try_261 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-end_254__
+end_256__
 }
 });
 }
 
 #[test]
-fn pr3_r2_parse_ldd_output_pathname_relative_lines_dt_needed_reconcile_and_build_ldd_env() {
+fn resolve_ldd_output_pathname_relative_lines_dt_needed_reconcile_and_build_ldd_env() {
 rt::testing::check(|| {
 let txt: Str = Str::lit("\tlinux-vdso.so.1 =>  (0x00007fff)\n\tlinux-gate.so.1 (0x00007ffe)\n\tstatically linked\n\t/opt/libfoo.so (0x00007f01)\n\t/opt/linux-vdso-fake/libevil.so (0x00007f09)\n\t./libbar.so (0x00007f02)\n\t../libup.so (0x00007f03)\n\tlibbaz.so => ./libbaz.so (0x00007f04)\n\tlibweird.so => cannot load (0x0)\n\t/lib64/ld-linux-x86-64.so.2 (0x00007f05)\n\t/lib/ld-musl-x86_64.so.1 (0x00007f06)\n");
-let mut lr: LddResult = parse_ldd_output(&txt);
+let mut lr: LddResult = {
+let _layer_268 = rt::sys::MemFs::provide();
+
+resolve_ldd_output(&txt, &None, &[])
+};
 assert!(lr.paths == vec![Str::lit("/opt/libfoo.so"), Str::lit("/opt/linux-vdso-fake/libevil.so")]);
 assert!(lr.unresolved == vec![Str::lit("libweird.so"), Str::lit("./libbar.so"), Str::lit("../libup.so"), Str::lit("libbaz.so")]);
 // DT_NEEDED reconciliation catches missing deps, rejects wrong-dir absolute paths, and skips loaders.
@@ -3969,52 +4150,52 @@ return Ok(());
 };
 assert!(matches!(bno.groups[2].samples[1].predecessor, None));
 {
-let _layer_270 = rt::sys::SystemFs::provide();
-let _layer_271 = rt::sys::SystemEnv::provide();
-let _layer_272 = rt::sys::stdio::Null::provide();
-let _layer_273 = rt::sys::SystemProcess::provide();
-let _layer_274 = rt::sys::clock::Live::provide();
-let _layer_275 = rt::sys::random::Fixed::provide();
+let _layer_273 = rt::sys::SystemFs::provide();
+let _layer_274 = rt::sys::SystemEnv::provide();
+let _layer_275 = rt::sys::stdio::Null::provide();
+let _layer_276 = rt::sys::SystemProcess::provide();
+let _layer_277 = rt::sys::clock::Live::provide();
+let _layer_278 = rt::sys::random::Fixed::provide();
 
 let dir: Str = rt::os::temp_dir("/tmp", "bbench_r2_ing")?;
-let end_267__ = 'defer_267: {
+let end_270__ = 'defer_270: {
 let jf: Str = rt::text(&[&dir, &"/late.jsonl"]);
 let out_j: Str = rt::text(&[&dir, &"/late.json"]);
 let out_nv: Str = rt::text(&[&dir, &"/late_nv.json"]);
-match rt::fs_ops::write_atomic(&jf, &late_miss.as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
+match rt::fs_ops::write_atomic(&jf, &late_miss.as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
 assert_eq!(exec_words(&vec![Str::lit("--ingest-jsonl"), jf.clone(), Str::lit("--json"), out_j.clone()]), 1);
-let rep: SuiteReport = match rt::json::decode::<SuiteReport>(&rt::sys::fs::read_text(&out_j).unwrap_or_default()) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
+let rep: SuiteReport = match rt::json::decode::<SuiteReport>(&rt::sys::fs::read_text(&out_j).unwrap_or_default()) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
 assert!(!rep.parity_checked && !rep.parity_ok);
 assert_eq!(exec_words(&vec![Str::lit("--ingest-jsonl"), jf, Str::lit("--no-verify"), Str::lit("--json"), out_nv.clone()]), 0);
-let rep_nv: SuiteReport = match rt::json::decode::<SuiteReport>(&rt::sys::fs::read_text(&out_nv).unwrap_or_default()) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
+let rep_nv: SuiteReport = match rt::json::decode::<SuiteReport>(&rt::sys::fs::read_text(&out_nv).unwrap_or_default()) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
 assert!(!rep_nv.parity_checked && rep_nv.parity_ok);
 // Relative ldd resolution against cwd and fake ldd child env/cwd forwarding + fail-closed checks.
 let work: Str = rt::text(&[&dir, &"/work"]);
 let bin_d: Str = rt::text(&[&dir, &"/bin"]);
 let empty_d: Str = rt::text(&[&dir, &"/empty"]);
-match rt::sys::fs::create_dir(&work) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
-match rt::sys::fs::create_dir(&bin_d) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
-match rt::sys::fs::create_dir(&empty_d) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
+match rt::sys::fs::create_dir(&work) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
+match rt::sys::fs::create_dir(&bin_d) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
+match rt::sys::fs::create_dir(&empty_d) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
 let rel_so: Str = rt::text(&[&work, &"/librel.so"]);
 let target: Str = rt::text(&[&dir, &"/app"]);
-match rt::fs_ops::write_atomic(&rel_so, b"fake") { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
-match rt::fs_ops::write_atomic(&target, b"fake") { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
+match rt::fs_ops::write_atomic(&rel_so, b"fake") { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
+match rt::fs_ops::write_atomic(&target, b"fake") { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
 let resolved: LddResult = resolve_ldd_output("\t./librel.so (0x1)\n\tlibmiss.so => ./nope.so (0x2)\n", &Some(work.clone()), &[Str::lit("./librel.so"), Str::lit("libabsent.so")]);
 assert!(resolved.paths == vec![canonicalize_existing_path(&rel_so)]);
 assert!(resolved.unresolved == vec![Str::lit("libmiss.so"), Str::lit("libabsent.so")]);
 let mock_ldd: Str = rt::text(&[&bin_d, &"/ldd"]);
 let script: Str = rt::text(&[&"#!/bin/sh\necho \"\tlibenv.so => $LD_LIBRARY_PATH/libenv.so (0x1)\"\necho \"\t./librel.so (0x2)\"\necho \"\tlibaud.so => $LD_AUDIT (0x3)\"\nif [ \"$(pwd -P)\" != \"$(cd '", &work, &"' && pwd -P)\" ]; then exit 9; fi\n"]);
-match rt::fs_ops::write_atomic(&mock_ldd, &script.as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
-let fd: Fd = match rt::sys::fs::open(&mock_ldd, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
-assert!((match 'try_268: {
-match rt::os::fchmod(fd.raw, 493) { Ok(v) => v, Err(e) => break 'try_268 Err(e) };
+match rt::fs_ops::write_atomic(&mock_ldd, &script.as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
+let fd: Fd = match rt::sys::fs::open(&mock_ldd, OpenHow::Read) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
+assert!((match 'try_271: {
+match rt::os::fchmod(fd.raw, 493) { Ok(v) => v, Err(e) => break 'try_271 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, }));
-match rt::sys::fs::close(fd) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
+match rt::sys::fs::close(fd) { Ok(v) => v, Err(e) => break 'defer_270 Err(e.into()) };
 let cenv: Vec<Str> = vec![Str::lit("LD_LIBRARY_PATH=/opt/custom"), Str::lit("LD_PRELOAD=/opt/miss_pre.so"), Str::lit("LD_AUDIT=/opt/aud.so")];
 let Ok(deps) = resolve_elf_deps(&target, &[Str::lit("libenv.so"), Str::lit("./librel.so")], &bin_d, &Some(work), &Some(cenv)) else {
 assert!(false);
-break 'defer_267 Ok(());
+break 'defer_270 Ok(());
 };
 assert!(deps.paths == vec![Str::lit("/opt/custom/libenv.so"), canonicalize_existing_path(&rel_so)]);
 assert!(deps.unresolved == vec![Str::lit("libaud.so"), Str::lit("/opt/miss_pre.so"), Str::lit("LD_AUDIT:/opt/aud.so")]);
@@ -4024,11 +4205,11 @@ assert!(matches!(resolve_elf_deps(&target, &[Str::lit("libc.so.6")], &empty_d, &
 assert!(matches!(resolve_elf_deps(&target, &[], &bin_d, &Some(rt::text(&[&dir, &"/no_such_dir"])), &None), Err(_)));
 Ok(())
 };
-let _ = match 'try_269: {
-match rt::os::remove_all(&dir) { Ok(v) => v, Err(e) => break 'try_269 Err(e) };
+let _ = match 'try_272: {
+match rt::os::remove_all(&dir) { Ok(v) => v, Err(e) => break 'try_272 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
-end_267__
+end_270__
 }
 });
 }
@@ -4140,6 +4321,13 @@ rt::sys::fs::stat(path)
 fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
 rt::sys::fs::stat_fd(fd)
 }
+/// Initial byte reservation hint (at most `READ_BACKED_PREALLOC_CAP`) for
+/// [[std.sys.Fs.read_regular_bounded_fd]] on regular files larger than `READ_PREALLOC_CAP`.
+/// Defaults to `READ_PREALLOC_CAP` (and `priv` keeps it out of the public surface and implicit
+/// `..` forwarding); [[std.sys.SystemFs]] answers the block-backed `fstat` hint.
+fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+rt::sys::fs::read_prealloc_fd(_fd)
+}
 fn remove(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove(path)
 }
@@ -4198,11 +4386,14 @@ rt::sys::fs::sync(fd, how)
 /// request replaces the previous whole-file mode for the same open file description; repeating
 /// a held mode does not stack another lock. Conversion between shared and exclusive need not be
 /// atomic: on Linux and Windows the previous lock may be released before the new mode is
-/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. On
-/// Windows, byte-range modes (`Range*`, including `RangeTestExclusive`) overlapping the
-/// reserved sentinel byte `0x7FFF_FFFF_0000_0000` fail with `IoKind.Invalid` (`EINVAL`). To
-/// test a whole-file lock without waiting, open the file again and lock that descriptor with
-/// `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone holds it.
+/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. All
+/// byte-range modes (`Range*`, including `RangeTestExclusive` and `RangeUnlock`) require
+/// `len > 0` and `start + len <= std.sys.MAX_FILE_LEN`; `len == 0` or a range past
+/// `std.sys.MAX_FILE_LEN` fails with `IoKind.Invalid` (`EINVAL`). On Windows, byte-range modes
+/// overlapping the reserved sentinel byte `0x7FFF_FFFF_0000_0000` also fail with
+/// `IoKind.Invalid` (`EINVAL`). To test a whole-file lock without waiting, open the file again
+/// and lock that descriptor with `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone
+/// holds it.
 fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
 rt::sys::fs::lock(fd, how)
 }
@@ -4413,6 +4604,9 @@ rt::sys::fs::stat(path)
 fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
 rt::sys::fs::stat_fd(fd)
 }
+fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+rt::sys::fs::read_prealloc_fd(_fd)
+}
 fn remove(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove(path)
 }
@@ -4564,8 +4758,8 @@ rel
 fn resolve_unix_exec_path_absolutizes_relative_path_fallback_and_propagates_unresolvable_cwd() {
 rt::testing::check(|| {
 {
-let _layer_280 = rt::sys::SystemFs::provide();
-let _layer_281 = rt::sys::SystemEnv::provide();
+let _layer_283 = rt::sys::SystemFs::provide();
+let _layer_284 = rt::sys::SystemEnv::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("bbench_rel_res")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -4576,8 +4770,8 @@ rt::sys::fs::create_dir(&bin)?;
 let tool: Str = rt::path::join(&bin, "tool");
 rt::fs_ops::write_atomic(&tool, b"#!/bin/sh\n")?;
 let fd: Fd = rt::sys::fs::open(&tool, OpenHow::Read)?;
-let chmod_ok: bool = match 'try_277: {
-match rt::os::fchmod(fd.raw, 493) { Ok(v) => v, Err(e) => break 'try_277 Err(e) };
+let chmod_ok: bool = match 'try_280: {
+match rt::os::fchmod(fd.raw, 493) { Ok(v) => v, Err(e) => break 'try_280 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 rt::sys::fs::close(fd)?;
@@ -4591,7 +4785,7 @@ assert!(resolve_unix_exec_path("tool", &rel_bin) == Ok(abs_tool.clone()));
 // When Fs.resolve fails on the match itself (e.g. non-UTF-8 symlink target), fall back to
 // cwd-joined absolute path so the result never resolves against a different --cwd.
 {
-let _layer_278 = FailResolveSuffixFs::provide(Str::lit("/tool"));
+let _layer_281 = FailResolveSuffixFs::provide(Str::lit("/tool"));
 
 let want_abs: Str = join_cwd_for(&Some(cwd), &rt::text(&[&rel_bin, &"/tool"]), 0);
 assert!(want_abs.starts_with("/"));
@@ -4601,7 +4795,7 @@ assert!(is_executable_file(&want_abs));
 // When neither the match nor cwd resolves, propagate the IoError instead of returning a
 // relative path; absolute PATH entries and explicit slash paths stay unaffected.
 {
-let _layer_279 = FailResolveAllFs::provide();
+let _layer_282 = FailResolveAllFs::provide();
 
 match resolve_unix_exec_path("tool", &rel_bin) {
 Err(e) => { assert!(matches!(e.kind, IoKind::Denied)); },
@@ -4616,5 +4810,327 @@ assert!(matches!(verify_checked_target(&spec, &None, &rc), Err(SuiteError::IsaSc
 Ok(())
 }
 }
+});
+}
+
+pub struct ScopedSigpipeProbeStdio;
+impl ScopedSigpipeProbeStdio {
+pub fn provide() -> rt::service::Provided {
+rt::sys::STDIO.provide_fixed(&(&Self as &dyn rt::sys::Stdio))
+}
+}
+impl rt::sys::Stdio for ScopedSigpipeProbeStdio {
+fn read_in(&self, _into: &mut Bytes) -> Result<u64, IoError> {
+Ok(0)
+}
+fn write_out(&self, _b: &[u8]) -> Result<(), IoError> {
+let held: WatchedSpawn = rt::WatchedSpawn::hold();
+let pipe_bit: u64 = 1u64 << (rt::sys::SIGPIPE - 1) as u64;
+let owned: bool = (held.sigdef & pipe_bit) != 0;
+rt::WatchedSpawn::release(held);
+let code: i32 = if owned {
+libc::EPIPE
+} else {
+libc::EIO
+};
+Err(rt::sys::io_of(code, "<stdout>"))
+}
+fn write_err_bytes(&self, _b: &[u8]) -> Result<(), IoError> {
+Ok(())
+}
+fn eprintln(&self, _s: &str) {
+}
+fn is_tty(&self, _fd: i32) -> bool {
+false
+}
+}
+
+pub(crate) fn raw_args_from_words(words: &[Str]) -> Vec<Bytes> {
+let mut out: Vec<Bytes> = Vec::with_capacity(words.len());
+for w in words.iter() {
+let mut b: Bytes = Bytes::new();
+rt::push_bytes(&mut b, w.as_bytes());
+out.push(b);
+}
+out
+}
+
+/// Returns `true` when `linux_probe_peak_rss` returned `.Denied` (e.g. restricted `ptrace`) so the
+/// caller can invoke `std.r#test.skip` after all `defer` blocks unwind.
+pub(crate) fn assert_linux_probe_signal(dir: &str, tag: &str, sig_name: &str, expect_survive: bool, envp: &Vec<Str>) -> Result<bool, rt::OneOf2<IoError, Malformed>> {
+let started: Str = rt::path::join(dir, &rt::text(&[&tag, &".started"]));
+let survived: Str = rt::path::join(dir, &rt::text(&[&tag, &".survived"]));
+let script: Str = rt::text(&[&"printf 1 > \"$1\"; kill -", &sig_name, &" $$; printf 1 > \"$2\""]);
+let probe: RssProbeResult = linux_probe_peak_rss("/bin/sh", &vec![Str::lit("/bin/sh"), Str::lit("-c"), script, Str::lit("sh"), started.clone(), survived.clone()], envp, "/dev/null", &None);
+match probe {
+RssProbeResult::Measured(..) => {
+assert_eq!(&*rt::sys::fs::read_text(&started)?, "1");
+if expect_survive {
+assert_eq!(&*rt::sys::fs::read_text(&survived)?, "1");
+} else {
+assert!(matches!(rt::sys::fs::read(&survived), Err(IoError { kind: IoKind::NotFound, .. })));
+}
+Ok(false)
+},
+RssProbeResult::Denied => Ok(true),
+RssProbeResult::Unavailable => {
+assert!(false, "{}", rt::text(&[&"linux_probe_peak_rss unexpectedly returned Unavailable for ", &tag]));
+Ok(false)
+},
+}
+}
+
+#[derive(Debug)]
+pub(crate) struct SavedSigState {
+pub(crate) pipe: u64,
+pub(crate) usr1: u64,
+pub(crate) usr2: u64,
+pub(crate) mask: SigSet,
+}
+
+/// Resets `SIGPIPE`/`SIGUSR1`/`SIGUSR2` to `SIG_DFL`, unblocks `SIGPIPE`/`SIGUSR1`, and blocks
+/// `SIGUSR2`, returning the prior dispositions and mask for [[restore_sig_probe_state]].
+pub(crate) fn enter_sig_probe_state() -> SavedSigState {
+let usr1: i32 = rt::Signal::number(Signal::Usr1);
+let usr2: i32 = rt::Signal::number(Signal::Usr2);
+let pipe: u64 = rt::host::sys::proc_sys::signal(rt::sys::SIGPIPE, rt::os::SIG_DFL);
+let prev_usr1: u64 = rt::host::sys::proc_sys::signal(usr1, rt::os::SIG_DFL);
+let prev_usr2: u64 = rt::host::sys::proc_sys::signal(usr2, rt::os::SIG_DFL);
+let mut unblock_set: SigSet = SigSet { words: [0u64; 16] };
+unblock_set.words[0] = (1u64 << (rt::sys::SIGPIPE - 1) as u64) | (1u64 << (usr1 - 1) as u64);
+let mut mask: SigSet = SigSet { words: [0u64; 16] };
+assert_eq!(rt::host::sys::proc_sys::sigmask(rt::os::SIG_UNBLOCK, &mut unblock_set, &mut mask), 0);
+let mut block_usr2: SigSet = SigSet { words: [0u64; 16] };
+block_usr2.words[0] = 1u64 << (usr2 - 1) as u64;
+let mut ignored_mask: SigSet = SigSet { words: [0u64; 16] };
+assert_eq!(rt::host::sys::proc_sys::sigmask(rt::sys::SIG_BLOCK, &mut block_usr2, &mut ignored_mask), 0);
+SavedSigState { pipe, usr1: prev_usr1, usr2: prev_usr2, mask }
+}
+
+pub(crate) fn restore_sig_probe_state(saved: &SavedSigState) {
+let usr1: i32 = rt::Signal::number(Signal::Usr1);
+let usr2: i32 = rt::Signal::number(Signal::Usr2);
+let mut restore_mask: SigSet = saved.mask;
+let mut dummy: SigSet = SigSet { words: [0u64; 16] };
+let _ = rt::host::sys::proc_sys::sigmask(rt::sys::SIG_SETMASK, &mut restore_mask, &mut dummy);
+let _ = rt::host::sys::proc_sys::signal(usr2, saved.usr2);
+let _ = rt::host::sys::proc_sys::signal(usr1, saved.usr1);
+let _ = rt::host::sys::proc_sys::signal(rt::sys::SIGPIPE, saved.pipe);
+}
+
+#[test]
+fn unix_spawns_and_scoped_entry_restore_owned_sigpipe_and_watcher_signals_while_preserving_inherited_sig_ign() {
+rt::testing::check(|| {
+let usr1: i32 = rt::Signal::number(Signal::Usr1);
+let saved: SavedSigState = enter_sig_probe_state();
+let end_286__ = 'defer_286: {
+let kill_pipe_args: Vec<Bytes> = raw_args_from_words(&[Str::lit("-w"), Str::lit("0"), Str::lit("-r"), Str::lit("1"), Str::lit("-q"), Str::lit("--no-verify"), Str::lit("--shell"), Str::lit("/bin/sh"), Str::lit("kill -PIPE $$; exit 0")]);
+let help_args: Vec<Bytes> = raw_args_from_words(&[Str::lit("--help")]);
+// Entry seam holds an owning SigpipeGuard during stdout writes (returning 0 on EPIPE, 2 on EIO
+// if missing or permanent) and restores SIG_DFL afterward.
+{
+let _layer_287 = rt::sys::SystemFs::provide();
+let _layer_288 = rt::sys::SystemEnv::provide();
+let _layer_289 = ScopedSigpipeProbeStdio::provide();
+let _layer_290 = rt::sys::SystemProcess::provide();
+let _layer_291 = rt::sys::clock::Live::provide();
+
+assert_eq!(exec_raw_scoped(&help_args), 0);
+}
+let after_help: u64 = rt::host::sys::proc_sys::signal(rt::sys::SIGPIPE, rt::os::SIG_DFL);
+assert_eq!(after_help, rt::os::SIG_DFL);
+{
+let _layer_295 = rt::sys::SystemFs::provide();
+let _layer_296 = rt::sys::SystemEnv::provide();
+let _layer_297 = rt::sys::stdio::Null::provide();
+let _layer_298 = rt::sys::SystemProcess::provide();
+let _layer_299 = rt::sys::signals::Live::provide();
+let _layer_300 = rt::sys::clock::Live::provide();
+
+// Benchmarked child dies of SIGPIPE (exit 1 from bbench) instead of inheriting SIG_IGN.
+assert_eq!(exec_raw_scoped(&kill_pipe_args), 1);
+let after_run: u64 = rt::host::sys::proc_sys::signal(rt::sys::SIGPIPE, rt::os::SIG_DFL);
+assert_eq!(after_run, rt::os::SIG_DFL);
+let envp: Vec<Str> = rt::sys::inherited_env();
+{
+let guard: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() { Ok(v) => v, Err(e) => break 'defer_286 Err(e.into()) };
+let end_292__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_292: {
+rt::Flow::Value({
+assert!(guard.owned());
+let watcher: SignalWatcher = match rt::sys::signals::open(&vec![Signal::Usr1]) { Ok(v) => v, Err(e) => break 'defer_292 rt::Flow::Return(Err(e.into())) };
+let end_293__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_293: {
+rt::Flow::Value({
+let modes: [StdoutMode; 3] = [StdoutMode::DevNull, StdoutMode::Pipe, StdoutMode::Capture { order: VerifyOrder::Raw, hash: ParityHash::Blake3 }];
+for &mode in modes.iter() {
+let Ok(out) = unix_run_child_no_hw("/bin/sh", &vec![Str::lit("/bin/sh"), Str::lit("-c"), Str::lit("kill -PIPE $$; exit 0")], &envp, "/dev/null", mode, &None, false) else {
+assert!(false, "{}", "expected /bin/sh SIGPIPE spawn to succeed");
+break 'defer_293 rt::Flow::Return(Ok(()));
+};
+assert_eq!(out.usage.exit_code, -rt::sys::SIGPIPE);
+}
+// Watcher-held SIGUSR1 is restored/unblocked, while caller-blocked SIGUSR2 stays blocked.
+let Ok(usr1_out) = unix_run_child_no_hw("/bin/sh", &vec![Str::lit("/bin/sh"), Str::lit("-c"), Str::lit("kill -USR1 $$; exit 0")], &envp, "/dev/null", StdoutMode::DevNull, &None, false) else {
+assert!(false, "{}", "expected /bin/sh SIGUSR1 spawn to succeed");
+break 'defer_293 rt::Flow::Return(Ok(()));
+};
+assert_eq!(usr1_out.usage.exit_code, -usr1);
+let Ok(usr2_out) = unix_run_child_no_hw("/bin/sh", &vec![Str::lit("/bin/sh"), Str::lit("-c"), Str::lit("kill -USR2 $$; exit 0")], &envp, "/dev/null", StdoutMode::DevNull, &None, false) else {
+assert!(false, "{}", "expected /bin/sh SIGUSR2 spawn to succeed");
+break 'defer_293 rt::Flow::Return(Ok(()));
+};
+assert_eq!(usr2_out.usage.exit_code, 0);
+// Failed Pipe spawn still tears down initialized SpawnAttrs and SpawnActions cleanly.
+let missing = unix_run_child_no_hw("/nonexistent_bbench_sig_xyz", &vec![Str::lit("/nonexistent_bbench_sig_xyz")], &envp, "/dev/null", StdoutMode::Pipe, &None, false);
+assert!(matches!(missing, Err(UnixRunError::Spawn(..))));
+})
+};
+rt::sys::signals::close(watcher).unwrap_or_else(|_| ());
+match end_293__ {
+rt::Flow::Value(()) => {},
+rt::Flow::Return(v) => break 'defer_292 rt::Flow::Return(v),
+}
+})
+};
+guard.restore();
+match end_292__ {
+rt::Flow::Value(()) => {},
+rt::Flow::Return(v) => break 'defer_286 v,
+}
+}
+// An already-ignored SIGPIPE (e.g. `trap '' PIPE`) stays ignored in children and parent.
+let _ = rt::host::sys::proc_sys::signal(rt::sys::SIGPIPE, rt::os::SIG_IGN);
+assert_eq!(exec_raw_scoped(&kill_pipe_args), 0);
+let after_ign: u64 = rt::host::sys::proc_sys::signal(rt::sys::SIGPIPE, rt::os::SIG_IGN);
+assert_eq!(after_ign, rt::os::SIG_IGN);
+Ok(())
+}
+};
+restore_sig_probe_state(&saved);
+end_286__
+});
+}
+
+#[test]
+fn linux_ptrace_rss_probe_restores_owned_sigpipe_and_watcher_signals_while_preserving_inherited_sig_ign() {
+rt::testing::check(|| {
+if !cfg!(target_os = "linux") {
+return Ok(());
+}
+// Return `denied` out of the block so signal dispositions, mask, guards, watcher, and `TempDir`
+// all unwind before `std.r#test.skip` (which does not run `defer`).
+let denied: bool = {
+let saved: SavedSigState = enter_sig_probe_state();
+let end_301__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_301: {
+rt::Flow::Value({
+{
+let _layer_305 = rt::sys::SystemFs::provide();
+let _layer_306 = rt::sys::SystemEnv::provide();
+let _layer_307 = rt::sys::SystemProcess::provide();
+let _layer_308 = rt::sys::signals::Live::provide();
+
+let envp: Vec<Str> = rt::sys::inherited_env();
+let td: TempDir = match rt::TempDir::with_prefix("bbench_sigpipe_rss") { Ok(v) => v, Err(e) => break 'defer_301 rt::Flow::Return(Err(e.into())) };
+let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+let td = &mut *td_scope;
+let dir: Str = rt::TempDir::path(td);
+let mut any_denied: bool = false;
+{
+let guard: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() { Ok(v) => v, Err(e) => break 'defer_301 rt::Flow::Return(Err(e.into())) };
+let end_302__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_302: {
+rt::Flow::Value({
+assert!(guard.owned());
+let watcher: SignalWatcher = match rt::sys::signals::open(&vec![Signal::Usr1]) { Ok(v) => v, Err(e) => break 'defer_302 rt::Flow::Return(Err(e.into())) };
+let end_303__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_303: {
+rt::Flow::Value({
+if match assert_linux_probe_signal(&dir, "pipe", "PIPE", false, &envp) { Ok(v) => v, Err(e) => break 'defer_303 rt::Flow::Return(Err(e.into())) } {
+any_denied = true;
+}
+if match assert_linux_probe_signal(&dir, "usr1", "USR1", false, &envp) { Ok(v) => v, Err(e) => break 'defer_303 rt::Flow::Return(Err(e.into())) } {
+any_denied = true;
+}
+if match assert_linux_probe_signal(&dir, "usr2", "USR2", true, &envp) { Ok(v) => v, Err(e) => break 'defer_303 rt::Flow::Return(Err(e.into())) } {
+any_denied = true;
+}
+})
+};
+rt::sys::signals::close(watcher).unwrap_or_else(|_| ());
+match end_303__ {
+rt::Flow::Value(()) => {},
+rt::Flow::Return(v) => break 'defer_302 rt::Flow::Return(v),
+}
+})
+};
+guard.restore();
+match end_302__ {
+rt::Flow::Value(()) => {},
+rt::Flow::Return(v) => break 'defer_301 rt::Flow::Return(v),
+}
+}
+let _ = rt::host::sys::proc_sys::signal(rt::sys::SIGPIPE, rt::os::SIG_IGN);
+let ign_guard: SigpipeGuard = match rt::sys::ignore_sigpipe_scoped() { Ok(v) => v, Err(e) => break 'defer_301 rt::Flow::Return(Err(e.into())) };
+let end_304__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_304: {
+rt::Flow::Value({
+assert!(!ign_guard.owned());
+if match assert_linux_probe_signal(&dir, "pipe_ign", "PIPE", true, &envp) { Ok(v) => v, Err(e) => break 'defer_304 rt::Flow::Return(Err(e.into())) } {
+any_denied = true;
+}
+any_denied
+})
+};
+ign_guard.restore();
+match end_304__ {
+rt::Flow::Value(v) => v,
+rt::Flow::Return(v) => break 'defer_301 rt::Flow::Return(v),
+}
+}
+})
+};
+restore_sig_probe_state(&saved);
+match end_301__ {
+rt::Flow::Value(v) => v,
+rt::Flow::Return(v) => return v,
+}
+};
+if denied {
+eprintln!("skipped: linux_probe_peak_rss returned Denied (ptrace unavailable or restricted)");
+};
+Ok(())
+});
+}
+
+#[test]
+fn regression_gate_passes_at_exact_threshold_and_fails_strictly_above_it() {
+rt::testing::check(|| {
+let next_105: f64 = f64::from_bits(105.0f64.to_bits() + 1);
+let next_007: f64 = f64::from_bits(0.007f64.to_bits() + 1);
+let next_014: f64 = f64::from_bits(0.014f64.to_bits() + 1);
+// Exact decimal boundaries and below-threshold cases (must not fail).
+// Just below threshold (1e26 - 100%).
+// Strictly above threshold (must fail).
+let cases: [(f64, f64, f64, bool); 34] = [(100.0, 105.0, 5.0, false), (20.0, 21.0, 5.0, false), (1.0, 1.05, 5.0, false), (0.1, 0.105, 5.0, false), (0.001, 0.00105, 5.0, false), (0.18, 0.189, 5.0, false), (0.09, 0.0945, 5.0, false), (180.0 / 1.0e9, 189.0 / 1.0e9, 5.0, false), (0.018, 0.027, 50.0, false), (0.063, 0.0945, 50.0, false), (1.0e-6, 1.5e-6, 50.0, false), (7.0e-4, 1.4e-3, 100.0, false), (0.0039, 0.0078, 100.0, false), (0.013, 0.0156, 20.0, false), (0.022, 0.0264, 20.0, false), (0.01, 0.01025, 2.5, false), (0.01, 0.01001, 0.1, false), (1.0, 1.1, 10.0, false), (0.21, 0.231, 10.0, false), (1.0e-6, 1.1e-6, 10.0, false), (0.043, 0.04386, 2.0, false), (0.007, 0.007, 0.0, false), (1.0e-12, 1.0e12, 1.0e26, false), (100.0, 105.0, 1.0e300, false), (100.0, 105.0001, 5.0, true), (100.0, next_105, 5.0, true), (0.007, next_007, 0.0, true), (0.007, next_014, 100.0, true), (8.999999999999999e-7, 1.8e-6, 100.0, true), (0.0012999999999999997, 0.001365, 5.0, true), (0.9999999999999999, 1.0, 1.0e-14, true), (8.0e15 / 1.0e9, 8_000_000_000_000_001.0 / 1.0e9, 1.0e-14, true), (100.0, 105.0, 1.0e-300, true), (1.0e-12, 1.0e12, 1.0e-300, true)];
+for &(base, cur, pct, want_fail) in cases.iter() {
+let base_rows: Vec<BaselineRow> = vec![cmp_baseline_row("tool", base, &vec![base, base])];
+let cur_s: Vec<f64> = vec![cur, cur];
+let row = compare_row(0, "tool", false, cur, &cur_s, &base_rows, Some(0));
+if cur > base {
+assert!(row.regression);
+}
+if base == 100.0 && cur == 105.0 {
+assert!(row.delta_pct == 5.0);
+}
+if base == 7.0e-4 && cur == 1.4e-3 {
+assert!(row.delta_pct == 100.0);
+}
+let gate = finalize_comparison(vec![row], Str::lit("base.json"), Some(pct));
+assert!(gate.failed == want_fail);
+}
+let wide = ComparisonRow { delta_pct: 1.0e102, regression: true, ..unscored_comparison_row(0, "tool", ComparisonStatus::Compared, 1.0, 1.0e100, "slower") };
+assert!(finalize_comparison(vec![wide], Str::lit("base.json"), Some(5.0)).failed);
+let huge = ComparisonRow { delta_pct: 20.0, regression: true, ..unscored_comparison_row(0, "tool", ComparisonStatus::Compared, 1.0e308, 1.2e308, "slower") };
+assert!(finalize_comparison(vec![huge.clone()], Str::lit("base.json"), Some(5.0)).failed);
+assert!(!finalize_comparison(vec![huge.clone()], Str::lit("base.json"), Some(20.0)).failed);
+assert!(!finalize_comparison(vec![huge.clone()], Str::lit("base.json"), Some(f64::INFINITY)).failed);
+assert!(!finalize_comparison(vec![huge], Str::lit("base.json"), Some(f64::NAN)).failed);
+Ok(())
 });
 }

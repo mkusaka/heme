@@ -19,13 +19,67 @@ pub(crate) fn key_ev(ch: u32) -> heme_terminal::Event {
 heme_terminal::Event::Key { code: ch, mods: 0, kind: heme_terminal::KEY_PRESS, key: 0, us_key: None }
 }
 
+pub(crate) fn mod_key_ev(ch: u32, mods: u8) -> heme_terminal::Event {
+heme_terminal::Event::Key { code: ch, mods, kind: heme_terminal::KEY_PRESS, key: 0, us_key: None }
+}
+
+#[test]
+fn chord_modifiers_do_not_trigger_bdu_shortcuts_or_confirm_permanent_delete() {
+rt::testing::check(|| {
+let mut t: Tree = Tree::new("/Users/demo", "/Users/demo", 0, 4096, 4096, 0);
+let mut nb: Bytes = Bytes::new();
+let mut es: Vec<RawEntry> = Vec::new();
+es.push(mk_entry(&mut nb, "alpha", EntryKind::Dir, 4096, 4096, 0, 1, 1));
+es.push(mk_entry(&mut nb, "big.log", EntryKind::File, 16384, 15000, 0, 2, 1));
+es.push(mk_entry(&mut nb, "tiny.txt", EntryKind::File, 4096, 12, 0, 3, 1));
+let _ = apply_span_dirs(&mut t, zero_own(0), &es, &nb, ROOT_ID);
+let opts = BrowserOpts { apparent: false, si: false, read_only: false, imported: false };
+let mut st: BrowserState = BrowserState::new(opts);
+st.refresh(&t);
+st.status = Str::lit("keep");
+assert!(matches!(st.on_event(&t, mod_key_ev(b'q' as u32, heme_terminal::MOD_CTRL)), UiAction::None));
+assert!(matches!(st.on_event(&t, mod_key_ev(b'q' as u32, heme_terminal::MOD_ALT)), UiAction::None));
+assert!(matches!(st.on_event(&t, mod_key_ev(b'j' as u32, heme_terminal::MOD_CTRL)), UiAction::None));
+assert!(matches!(st.on_event(&t, mod_key_ev(b'k' as u32, heme_terminal::MOD_CTRL)), UiAction::None));
+assert!(matches!(st.on_event(&t, mod_key_ev(b'd' as u32, heme_terminal::MOD_ALT)), UiAction::None));
+assert!(matches!(st.on_event(&t, mod_key_ev(b'd' as u32, heme_terminal::MOD_SUPER)), UiAction::None));
+assert!(st.cursor == 1 && matches!(st.modal, Modal::None) && st.status == "keep");
+// Shift+G still jumps to the end; Ctrl-U pages up while Ctrl-Alt-U is ignored.
+let _ = st.on_event(&t, mod_key_ev(b'G' as u32, heme_terminal::MOD_SHIFT));
+assert!(st.cursor == 3 && st.status == "");
+let _ = st.on_event(&t, mod_key_ev(b'u' as u32, heme_terminal::MOD_CTRL | heme_terminal::MOD_ALT));
+assert_eq!(st.cursor, 3);
+let _ = st.on_event(&t, mod_key_ev(b'u' as u32, heme_terminal::MOD_CTRL));
+assert!(st.cursor < 3);
+// Filter ignores chorded keys (including Ctrl-Escape) and keeps Shift/lock-modified text.
+let _ = st.on_event(&t, key_ev(b'/' as u32));
+let _ = st.on_event(&t, mod_key_ev(b'a' as u32, heme_terminal::MOD_CTRL));
+let _ = st.on_event(&t, mod_key_ev(heme_terminal::KEY_ESCAPE, heme_terminal::MOD_CTRL));
+assert!(matches!(st.modal, Modal::Filter) && st.filter == "");
+let _ = st.on_event(&t, mod_key_ev(b'b' as u32, heme_terminal::MOD_NUM_LOCK));
+assert_eq!(&*st.filter, "b");
+let _ = st.on_event(&t, key_ev(heme_terminal::KEY_ESCAPE));
+// ConfirmDelete rejects Ctrl-Y and Alt-Y (cancelling) and accepts Shift+Y.
+st.cursor = 1;
+for &m in [heme_terminal::MOD_CTRL, heme_terminal::MOD_ALT, heme_terminal::MOD_SUPER].iter() {
+let _ = st.on_event(&t, key_ev(b'd' as u32));
+assert!(matches!(st.modal, Modal::ConfirmDelete(..)));
+assert!(matches!(st.on_event(&t, mod_key_ev(b'y' as u32, m)), UiAction::None));
+assert!(matches!(st.modal, Modal::None) && st.status == "delete cancelled");
+}
+let _ = st.on_event(&t, key_ev(b'd' as u32));
+assert!(matches!(st.on_event(&t, mod_key_ev(b'Y' as u32, heme_terminal::MOD_SHIFT)), UiAction::Delete(..)));
+Ok(())
+});
+}
+
 #[test]
 fn option_a_tui_view_reducer_climbparent_imported_rescan_guard_and_zero_attr_reverse_truecolor_grid_paint() {
 rt::testing::check(|| {
-assert_eq!(&*normalize_abs_path("/Users/demo", "code/./project/.."), "/Users/demo/code");
-assert!(climb_parent_path("/Users/demo/code", "/") == Some((Str::lit("/Users/demo"), Str::lit("code"))));
-assert!(climb_parent_path("/Users", "/") == Some((Str::lit("/"), Str::lit("Users"))));
-assert!(matches!(climb_parent_path("/", "/"), None));
+assert_eq!(&*normalize_abs_path("/Users/demo", "code/./project/..", rt::path::host_flavor()), "/Users/demo/code");
+assert!(climb_parent_path("/Users/demo/code", "/", rt::path::host_flavor()) == Some((Str::lit("/Users/demo"), Str::lit("code"))));
+assert!(climb_parent_path("/Users", "/", rt::path::host_flavor()) == Some((Str::lit("/"), Str::lit("Users"))));
+assert!(matches!(climb_parent_path("/", "/", rt::path::host_flavor()), None));
 let mut t: Tree = Tree::new("/Users/demo", "/Users/demo", 0, 4096, 4096, 0);
 let mut nb: Bytes = Bytes::new();
 let mut es: Vec<RawEntry> = Vec::new();
@@ -296,15 +350,15 @@ BrowserState::new(BrowserOpts { apparent: false, si: false, read_only: true, imp
 fn phase_2_tui_paints_its_first_frame_while_the_root_openat_is_stalled_then_lands_the_exact_tree() {
 rt::testing::check(|| {
 {
-let _layer_8 = rt::sys::SystemEnv::provide();
-let _layer_9 = rt::sys::SystemFs::provide();
+let _layer_9 = rt::sys::SystemEnv::provide();
+let _layer_10 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh_dir("p2-first-frame")?;
-let end_7__ = 'defer_7: {
-match rt::sys::fs::make_dir_all(&rt::text(&[&root, &"/sub"])) { Ok(v) => v, Err(e) => break 'defer_7 Err(e.into()) };
-match write_n(&rt::text(&[&root, &"/big.bin"]), 65536) { Ok(v) => v, Err(e) => break 'defer_7 Err(e.into()) };
-match write_n(&rt::text(&[&root, &"/small.bin"]), 100) { Ok(v) => v, Err(e) => break 'defer_7 Err(e.into()) };
-match write_n(&rt::text(&[&root, &"/sub/c.bin"]), 4096) { Ok(v) => v, Err(e) => break 'defer_7 Err(e.into()) };
+let end_8__ = 'defer_8: {
+match rt::sys::fs::make_dir_all(&rt::text(&[&root, &"/sub"])) { Ok(v) => v, Err(e) => break 'defer_8 Err(e.into()) };
+match write_n(&rt::text(&[&root, &"/big.bin"]), 65536) { Ok(v) => v, Err(e) => break 'defer_8 Err(e.into()) };
+match write_n(&rt::text(&[&root, &"/small.bin"]), 100) { Ok(v) => v, Err(e) => break 'defer_8 Err(e.into()) };
+match write_n(&rt::text(&[&root, &"/sub/c.bin"]), 4096) { Ok(v) => v, Err(e) => break 'defer_8 Err(e.into()) };
 let hook = DepthStallHook { needle: Str::lit("p2-first-frame"), stall_ns: 600_000_000, max_stalls: 1, entered: rt::Atomic::<u64>::new(0), release: rt::WaitFlag::new() };
 let log = fake_log();
 let mut st: BrowserState = tui_state();
@@ -326,7 +380,7 @@ assert!(matches!(rows_find(&seen.rows, "● scanning"), None));
 Ok(())
 };
 let _ = rt::os::remove_all(&root);
-end_7__
+end_8__
 }
 });
 }
@@ -335,14 +389,14 @@ end_7__
 fn phase_2_a_worker_stalled_2s_shows_its_live_path_in_the_status_bar_and_q_exits_in_20_ms() {
 rt::testing::check(|| {
 {
-let _layer_11 = rt::sys::SystemEnv::provide();
-let _layer_12 = rt::sys::SystemFs::provide();
+let _layer_12 = rt::sys::SystemEnv::provide();
+let _layer_13 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh_dir("p2-slow")?;
-let end_10__ = 'defer_10: {
-match rt::sys::fs::make_dir_all(&rt::text(&[&root, &"/w/l2/l3/deep_wedge"])) { Ok(v) => v, Err(e) => break 'defer_10 Err(e.into()) };
-match write_n(&rt::text(&[&root, &"/w/l2/l3/deep_wedge/f.bin"]), 64) { Ok(v) => v, Err(e) => break 'defer_10 Err(e.into()) };
-match write_n(&rt::text(&[&root, &"/top.bin"]), 64) { Ok(v) => v, Err(e) => break 'defer_10 Err(e.into()) };
+let end_11__ = 'defer_11: {
+match rt::sys::fs::make_dir_all(&rt::text(&[&root, &"/w/l2/l3/deep_wedge"])) { Ok(v) => v, Err(e) => break 'defer_11 Err(e.into()) };
+match write_n(&rt::text(&[&root, &"/w/l2/l3/deep_wedge/f.bin"]), 64) { Ok(v) => v, Err(e) => break 'defer_11 Err(e.into()) };
+match write_n(&rt::text(&[&root, &"/top.bin"]), 64) { Ok(v) => v, Err(e) => break 'defer_11 Err(e.into()) };
 let hook = DepthStallHook { needle: Str::lit("deep_wedge"), stall_ns: 2_900_000_000, max_stalls: 0, entered: rt::Atomic::<u64>::new(0), release: rt::WaitFlag::new() };
 let log = fake_log();
 let mut st: BrowserState = tui_state();
@@ -361,7 +415,7 @@ assert!(end.quit_ns - t0 < 2_900_000_000 && end.end_ns - end.quit_ns <= 20_000_0
 Ok(())
 };
 let _ = rt::os::remove_all(&root);
-end_10__
+end_11__
 }
 });
 }
@@ -370,12 +424,12 @@ end_10__
 fn phase_2_ctrl_c_during_a_wedged_root_openat_on_j_1_restores_the_terminal_and_exits_in_20_ms() {
 rt::testing::check(|| {
 {
-let _layer_14 = rt::sys::SystemEnv::provide();
-let _layer_15 = rt::sys::SystemFs::provide();
+let _layer_15 = rt::sys::SystemEnv::provide();
+let _layer_16 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh_dir("p2-ctrlc-root")?;
-let end_13__ = 'defer_13: {
-match write_n(&rt::text(&[&root, &"/a.bin"]), 64) { Ok(v) => v, Err(e) => break 'defer_13 Err(e.into()) };
+let end_14__ = 'defer_14: {
+match write_n(&rt::text(&[&root, &"/a.bin"]), 64) { Ok(v) => v, Err(e) => break 'defer_14 Err(e.into()) };
 let hook = DepthStallHook { needle: Str::lit("p2-ctrlc-root"), stall_ns: 1_500_000_000, max_stalls: 1, entered: rt::Atomic::<u64>::new(0), release: rt::WaitFlag::new() };
 let log = fake_log();
 let mut st: BrowserState = tui_state();
@@ -392,7 +446,7 @@ assert!(end.end_ns - end.quit_ns <= 20_000_000 && end.quit_ns - t0 < 1_500_000_0
 Ok(())
 };
 let _ = rt::os::remove_all(&root);
-end_13__
+end_14__
 }
 });
 }
@@ -401,16 +455,16 @@ end_13__
 fn phase_2_unstalled_scan_joins_cleanly_r_rescans_in_the_background_keeping_sort_q_closes() {
 rt::testing::check(|| {
 {
-let _layer_18 = rt::sys::SystemEnv::provide();
-let _layer_19 = rt::sys::SystemFs::provide();
+let _layer_19 = rt::sys::SystemEnv::provide();
+let _layer_20 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh_dir("p2-rescan")?;
-let end_16__ = 'defer_16: {
+let end_17__ = 'defer_17: {
 for i in 0..6u64 {
-match rt::sys::fs::make_dir_all(&rt::text(&[&root, &"/d", &i, &"/e"])) { Ok(v) => v, Err(e) => break 'defer_16 Err(e.into()) };
-match write_n(&rt::text(&[&root, &"/d", &i, &"/e/f.bin"]), 512 * (i + 1)) { Ok(v) => v, Err(e) => break 'defer_16 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::text(&[&root, &"/d", &i, &"/e"])) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
+match write_n(&rt::text(&[&root, &"/d", &i, &"/e/f.bin"]), 512 * (i + 1)) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
 }
-match write_n(&rt::text(&[&root, &"/zeta.bin"]), 9000) { Ok(v) => v, Err(e) => break 'defer_16 Err(e.into()) };
+match write_n(&rt::text(&[&root, &"/zeta.bin"]), 9000) { Ok(v) => v, Err(e) => break 'defer_17 Err(e.into()) };
 let log = fake_log();
 let mut st: BrowserState = tui_state();
 let t0: u64 = now_ns();
@@ -427,7 +481,7 @@ assert!(matches!(rows_find(&seen.rows, "zeta.bin"), Some(_)) && matches!(rows_fi
 Ok(())
 };
 let _ = rt::os::remove_all(&root);
-end_16__
+end_17__
 }
 });
 }
@@ -511,22 +565,22 @@ let auto_opts: AppOpts = parse_args(&vec![Str::lit(".")])?;
 let no_tui_opts: AppOpts = parse_args(&vec![Str::lit("--no-tui"), Str::lit(".")])?;
 let json_opts: AppOpts = parse_args(&vec![Str::lit("--json"), Str::lit(".")])?;
 {
-let _layer_23 = rt::sys::stdio::Capture::provide();
+let _layer_24 = rt::sys::stdio::Capture::provide();
 
 {
-let _layer_20 = BothTtyStdio::provide();
+let _layer_21 = BothTtyStdio::provide();
 
 assert!(should_use_tui(&auto_opts));
 assert!(!should_use_tui(&no_tui_opts));
 assert!(!should_use_tui(&json_opts));
 }
 {
-let _layer_21 = StdoutOnlyTtyStdio::provide();
+let _layer_22 = StdoutOnlyTtyStdio::provide();
 
 assert!(!should_use_tui(&auto_opts));
 }
 {
-let _layer_22 = StdinOnlyTtyStdio::provide();
+let _layer_23 = StdinOnlyTtyStdio::provide();
 
 assert!(!should_use_tui(&auto_opts));
 }
@@ -541,30 +595,30 @@ assert!(matches!(st.on_event(&tree, ev_eof), UiAction::Quit));
 let ev_nul: heme_terminal::Event = heme_terminal::decode(&mut ks, b"\x04\x00", 0);
 assert!(matches!(st.on_event(&tree, ev_nul), UiAction::Quit));
 {
-let _layer_27 = rt::tasks::deterministic();
-let _layer_28 = rt::sys::SystemFs::provide();
-let _layer_29 = rt::sys::SystemEnv::provide();
-let _layer_30 = rt::sys::clock::Live::provide();
-let _layer_31 = rt::sys::stdio::Capture::provide();
+let _layer_28 = rt::tasks::deterministic();
+let _layer_29 = rt::sys::SystemFs::provide();
+let _layer_30 = rt::sys::SystemEnv::provide();
+let _layer_31 = rt::sys::clock::Live::provide();
+let _layer_32 = rt::sys::stdio::Capture::provide();
 
 let root: Str = fresh_dir("tty-gate")?;
-let end_24__ = 'defer_24: {
-match write_n(&rt::text(&[&root, &"/alpha.bin"]), 4096) { Ok(v) => v, Err(e) => break 'defer_24 Err(e.into()) };
+let end_25__ = 'defer_25: {
+match write_n(&rt::text(&[&root, &"/alpha.bin"]), 4096) { Ok(v) => v, Err(e) => break 'defer_25 Err(e.into()) };
 {
-let _layer_25 = StdoutOnlyTtyStdio::provide();
+let _layer_26 = StdoutOnlyTtyStdio::provide();
 
-let rc: u8 = match run_words(&vec![root.clone()]) { Ok(v) => v, Err(e) => break 'defer_24 Err(e.into()) };
-let out: Str = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_24 Err(e.into()) };
+let rc: u8 = match run_words(&vec![root.clone()]) { Ok(v) => v, Err(e) => break 'defer_25 Err(e.into()) };
+let out: Str = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_25 Err(e.into()) };
 assert_eq!(rc, 0);
 assert!(out.contains("hdu:") && out.contains("alpha.bin"));
 assert!(!out.contains("\u{1b}[?1049h"));
 }
 rt::sys::stdio::Capture::clear_stdout();
 {
-let _layer_26 = StdinOnlyTtyStdio::provide();
+let _layer_27 = StdinOnlyTtyStdio::provide();
 
-let rc2: u8 = match run_words(&vec![root.clone()]) { Ok(v) => v, Err(e) => break 'defer_24 Err(e.into()) };
-let out2: Str = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_24 Err(e.into()) };
+let rc2: u8 = match run_words(&vec![root.clone()]) { Ok(v) => v, Err(e) => break 'defer_25 Err(e.into()) };
+let out2: Str = match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_25 Err(e.into()) };
 assert_eq!(rc2, 0);
 assert!(out2.contains("hdu:") && out2.contains("alpha.bin"));
 assert!(!out2.contains("\u{1b}[?1049h"));
@@ -572,7 +626,7 @@ Ok(())
 }
 };
 let _ = rt::os::remove_all(&root);
-end_24__
+end_25__
 }
 });
 }
@@ -592,9 +646,9 @@ bytes_to_str_lossy(&b, 0, b.len() as u64)
 fn audit_p0_control_bytes_stay_visible_in_the_tui_and_a_delete_nobody_can_see_is_refused() {
 rt::testing::check(|| {
 {
-let _layer_34 = rt::tasks::deterministic();
-let _layer_35 = rt::sys::SystemEnv::provide();
-let _layer_36 = rt::sys::SystemFs::provide();
+let _layer_35 = rt::tasks::deterministic();
+let _layer_36 = rt::sys::SystemEnv::provide();
+let _layer_37 = rt::sys::SystemFs::provide();
 
 let mut t: Tree = Tree::new("/var/tmp/very/long/path/that/leaves/room/for/one/badge", "root", 0, 0, 0, 0);
 let mut nb: Bytes = Bytes::new();
@@ -780,13 +834,13 @@ SessionPort::Pure(ScriptedScanPort { inputs, next_read: 0, finish_on_read, gate,
 fn tui_pump_returns_scandone_when_scan_finished_before_entry_stays_idle_after_and_handles_mid_pump_finish() {
 rt::testing::check(|| {
 {
-let _layer_40 = rt::sys::SystemEnv::provide();
-let _layer_41 = rt::sys::SystemFs::provide();
+let _layer_41 = rt::sys::SystemEnv::provide();
+let _layer_42 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh_dir("tui-pump-scan-done")?;
-let end_38__ = 'defer_38: {
+let end_39__ = 'defer_39: {
 let stale_path: Str = join_host_path(&root, "stale.bin");
-match write_n(&stale_path, 64) { Ok(v) => v, Err(e) => break 'defer_38 Err(e.into()) };
+match write_n(&stale_path, 64) { Ok(v) => v, Err(e) => break 'defer_39 Err(e.into()) };
 let (mut tree, mut sc) = scan_at(&root, ScanOpts::default());
 sc.scan_all(&mut tree);
 let target: NodeId = match find_child(&tree, ROOT_ID, "stale.bin") {
@@ -835,11 +889,11 @@ assert!(stop3 == UiStop::Closed && seen3.reads == 1);
 SlowProgress::restart(&mut prog, 200);
 let gate: std::sync::Arc<FinishGate> = rt::Shared::new::<FinishGate>(FinishGate { go: rt::WaitFlag::new(), done: rt::WaitFlag::new() });
 let log4 = pump_log();
-let stop4: UiStop = rt::tasks::scope(|scope_39__| {
+let stop4: UiStop = rt::tasks::scope(|scope_40__| {
 let t = {
 let gate = &gate;
 let prog = &prog;
-scope_39__.fork(move || -> Result<_, std::convert::Infallible> { { finish_on_gate(gate, prog); Ok(()) } })
+scope_40__.fork(move || -> Result<_, std::convert::Infallible> { { finish_on_gate(gate, prog); Ok(()) } })
 };
 let (p4, stop) = tui_pump::<ScriptedScanPort>(mk_scripted_port(vec![Str::new(), Str::lit("dy"), Str::new()], 2, Some(std::sync::Arc::clone(&gate)), &log4), &mut ui, &mut st, &mut tree, stats, &prog, &root, true);
 close_scripted_port(p4);
@@ -868,7 +922,7 @@ assert!(!seen5.saw_zero_deadline && seen5.saw_nonzero_deadline && seen5.saw_scan
 Ok(())
 };
 let _ = rt::os::remove_all(&root);
-end_38__
+end_39__
 }
 });
 }
@@ -877,12 +931,12 @@ end_38__
 fn run_tui_with_consumes_pre_finished_scans_surfaces_root_errno_and_handles_pre_finished_rescan() {
 rt::testing::check(|| {
 {
-let _layer_43 = rt::tasks::deterministic();
-let _layer_44 = rt::sys::SystemEnv::provide();
-let _layer_45 = rt::sys::SystemFs::provide();
+let _layer_44 = rt::tasks::deterministic();
+let _layer_45 = rt::sys::SystemEnv::provide();
+let _layer_46 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh_dir("tui-prefinished")?;
-let end_42__ = 'defer_42: {
+let end_43__ = 'defer_43: {
 // Missing root: inline `Tasks.Deterministic` scan finishes before `tui_pump` starts;
 // `run_tui_with` must consume `ScanDone` and surface `ENOENT` instead of hanging empty.
 let missing: Str = join_host_path(&root, "does-not-exist");
@@ -897,8 +951,8 @@ assert_eq!(seen_err.frames, 0);
 // starts. Consuming the rescan's `ScanDone` resets `cur_dir` back to `ROOT_ID` and paints
 // `/a_sub` instead of staying stuck inside `a_sub` or looping `ScanDone`.
 let sub: Str = join_host_path(&root, "a_sub");
-match rt::sys::fs::make_dir_all(&sub) { Ok(v) => v, Err(e) => break 'defer_42 Err(e.into()) };
-match write_n(&join_host_path(&sub, "inside.bin"), 1024) { Ok(v) => v, Err(e) => break 'defer_42 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&sub) { Ok(v) => v, Err(e) => break 'defer_43 Err(e.into()) };
+match write_n(&join_host_path(&sub, "inside.bin"), 1024) { Ok(v) => v, Err(e) => break 'defer_43 Err(e.into()) };
 let log_ok = fake_log();
 let mut st_ok: BrowserState = tui_state();
 let keys: Vec<FakeKey> = vec![FakeKey { after: Str::lit("/a_sub"), delay_ns: 0, bytes: Str::lit("\r") }, FakeKey { after: Str::lit("inside.bin"), delay_ns: 0, bytes: Str::lit("r") }, FakeKey { after: Str::new(), delay_ns: 0, bytes: Str::lit("q") }];
@@ -913,7 +967,7 @@ assert!(matches!(rows_find(&seen_ok.rows, "● scanning"), None));
 Ok(())
 };
 let _ = rt::os::remove_all(&root);
-end_42__
+end_43__
 }
 });
 }
@@ -1055,14 +1109,14 @@ run_tui_with::<ScriptedScanPort, NoOpenHook>(port, st, Tree::new(root, root, 0, 
 fn run_tui_with_clears_confirmdelete_on_tree_swap_and_preserves_help_and_filter_modals() {
 rt::testing::check(|| {
 {
-let _layer_47 = rt::tasks::deterministic();
-let _layer_48 = rt::sys::SystemEnv::provide();
-let _layer_49 = rt::sys::SystemFs::provide();
+let _layer_48 = rt::tasks::deterministic();
+let _layer_49 = rt::sys::SystemEnv::provide();
+let _layer_50 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh_dir("tui-modal-swap")?;
-let end_46__ = 'defer_46: {
+let end_47__ = 'defer_47: {
 let victim_path: Str = join_host_path(&root, "victim.bin");
-match write_n(&victim_path, 64) { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
+match write_n(&victim_path, 64) { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
 let (mut old_tree, mut old_sc) = scan_at(&root, ScanOpts::default());
 old_sc.scan_all(&mut old_tree);
 let old_id: NodeId = match find_child(&old_tree, ROOT_ID, "victim.bin") {
@@ -1071,9 +1125,9 @@ None => ROOT_ID,
 };
 assert!(old_id != ROOT_ID);
 // Replace `victim.bin` with `keep.bin` so the scanned tree reuses `old_id`.
-match rt::os::remove_all(&victim_path) { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
+match rt::os::remove_all(&victim_path) { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
 let keep_path: Str = join_host_path(&root, "keep.bin");
-match write_n(&keep_path, 128) { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
+match write_n(&keep_path, 128) { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
 // 1. Stale `ConfirmDelete` targeting `old_id` is cleared on swap, so `y` does not delete `keep.bin`.
 let mut st1: BrowserState = BrowserState::new(BrowserOpts { apparent: false, si: false, read_only: false, imported: false });
 st1.modal = Modal::ConfirmDelete(old_id);
@@ -1099,7 +1153,7 @@ let end_f: TuiEnd = run_scripted_scan(&root, vec![Str::lit("d"), Str::lit("y")],
 rt::Shared::release_mutex::<PumpLog>(log_f);
 assert!(end_f.code == FAKE_CLOSE_CODE && matches!(st_flt.modal, Modal::Filter) && st_flt.filter == "dy" && path_exists(&keep_path));
 // 3. Shrunk tree (only ROOT_ID): stale `ConfirmDelete { target: old_id }` must not index out of bounds on paint.
-match rt::os::remove_all(&keep_path) { Ok(v) => v, Err(e) => break 'defer_46 Err(e.into()) };
+match rt::os::remove_all(&keep_path) { Ok(v) => v, Err(e) => break 'defer_47 Err(e.into()) };
 let mut st_empty: BrowserState = BrowserState::new(BrowserOpts { apparent: false, si: false, read_only: false, imported: false });
 st_empty.modal = Modal::ConfirmDelete(old_id);
 let log_e = pump_log();
@@ -1110,7 +1164,7 @@ assert!(end_e.tree.file_count == 0 && matches!(st_empty.modal, Modal::None));
 Ok(())
 };
 let _ = rt::os::remove_all(&root);
-end_46__
+end_47__
 }
 });
 }
@@ -1119,13 +1173,13 @@ end_46__
 fn run_tui_with_clears_confirmdelete_opened_during_r_rescan_before_y_hits_reused_nodeid() {
 rt::testing::check(|| {
 {
-let _layer_51 = rt::sys::SystemEnv::provide();
-let _layer_52 = rt::sys::SystemFs::provide();
+let _layer_52 = rt::sys::SystemEnv::provide();
+let _layer_53 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh_dir("tui-rescan-modal")?;
-let end_50__ = 'defer_50: {
+let end_51__ = 'defer_51: {
 let victim_path: Str = join_host_path(&root, "victim.bin");
-match write_n(&victim_path, 64) { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) };
+match write_n(&victim_path, 64) { Ok(v) => v, Err(e) => break 'defer_51 Err(e.into()) };
 let (mut old_tree, mut old_sc) = scan_at(&root, ScanOpts::default());
 old_sc.scan_all(&mut old_tree);
 let old_id: NodeId = match find_child(&old_tree, ROOT_ID, "victim.bin") {
@@ -1133,9 +1187,9 @@ Some(id) => id,
 None => ROOT_ID,
 };
 assert!(old_id != ROOT_ID);
-match rt::os::remove_all(&victim_path) { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) };
+match rt::os::remove_all(&victim_path) { Ok(v) => v, Err(e) => break 'defer_51 Err(e.into()) };
 let keep_path: Str = join_host_path(&root, "keep.bin");
-match write_n(&keep_path, 128) { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) };
+match write_n(&keep_path, 128) { Ok(v) => v, Err(e) => break 'defer_51 Err(e.into()) };
 let gate: std::sync::Arc<FinishGate> = rt::Shared::new::<FinishGate>(FinishGate { go: rt::WaitFlag::new(), done: rt::WaitFlag::new() });
 let log = std::sync::Arc::new(rt::sync::Mutex::new(RescanModalLog { saw_confirm_scanning: false, saw_confirm_after_swap: false, sent_y: false }));
 let port = RescanModalPort { stage: 0, saw_confirm: false, abort_ns: now_ns() + 5_000_000_000, gate: std::sync::Arc::clone(&gate), log: std::sync::Arc::clone(&log) };
@@ -1158,7 +1212,7 @@ assert!(!end.tree.is_deleted(old_id) && path_exists(&keep_path));
 Ok(())
 };
 let _ = rt::os::remove_all(&root);
-end_50__
+end_51__
 }
 });
 }

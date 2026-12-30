@@ -19,6 +19,15 @@ pub fn drop_script(sql: &str) -> Result<Str, Error> {
     Ok(bytes_to_str(&bytes).unwrap_or_default())
 }
 
+pub fn drop_script_seeded(sql: &str) -> Result<Str, Error> {
+    let _capture = heme_rt::sys::stdio::Capture::provide();
+    let _clock = heme_rt::sys::clock::Fixed::provide();
+    let _random = heme_rt::sys::random::Fixed::provide();
+    stdout::clear_stdout();
+    execute_script_stdio("/db", sql, false, "")?;
+    bytes_to_str(&stdout::stdout_bytes()).map_err(|_| Error::Corrupt)
+}
+
 pub fn drop_sql(sql: &str) -> Result<Str, Error> {
     drop_script(sql)
 }
@@ -1293,11 +1302,11 @@ pub static DROPIN_CORE: std::sync::LazyLock<[(Str, Str, Str); 24]> = std::sync::
                 Str::lit("128\t312E30\ttext\t1.0\t1.5\t0.0\n"),
             ),
             (
-                Str::lit("dropin randomblob and zeroblob sizes"),
+                Str::lit("dropin zeroblob sizes"),
                 Str::lit(
-                    "SELECT length(randomblob(0)), length(randomblob(-1)), length(randomblob(NULL)), typeof(randomblob(0)), length(zeroblob(0)), length(zeroblob(-1)), hex(zeroblob(3)), quote(zeroblob(-1)), length(randomblob(4)), typeof(random())",
+                    "SELECT length(zeroblob(0)), length(zeroblob(-1)), hex(zeroblob(3)), quote(zeroblob(-1))",
                 ),
-                Str::lit("1\t1\t1\tblob\t0\t0\t000000\tX''\t4\tinteger\n"),
+                Str::lit("0\t0\t000000\tX''\n"),
             ),
             (
                 Str::lit("dropin glob bracket sets and like function"),
@@ -1329,6 +1338,13 @@ pub static DROPIN_CORE: std::sync::LazyLock<[(Str, Str, Str); 24]> = std::sync::
 #[test]
 fn dropin_core_and_trigger_scripts_match_sqlite_output() -> TestResult {
     check_dropin(&(*DROPIN_CORE))?;
+    let _fs = MemRoot::new();
+    assert_eq!(
+        &*drop_script_seeded(
+            "SELECT length(randomblob(0)), length(randomblob(-1)), length(randomblob(NULL)), typeof(randomblob(0)), length(randomblob(4)), typeof(random())"
+        )?,
+        "1\t1\t1\tblob\t4\tinteger\n"
+    );
     Ok(())
 }
 
@@ -2597,11 +2613,15 @@ fn dropin_join_pushdown_preserves_fallible_errors_nondeterminism_rtrim_and_witho
         ));
         // random() in ON/WHERE fails closed to the generic path.
         assert_eq!(
-            &*drop_script("SELECT fa.k FROM fa JOIN fb ON fa.k=fb.k AND random() IS NOT NULL")?,
+            &*drop_script_seeded(
+                "SELECT fa.k FROM fa JOIN fb ON fa.k=fb.k AND random() IS NOT NULL"
+            )?,
             "1\n"
         );
         assert_eq!(
-            &*drop_script("SELECT fa.k FROM fa, fb WHERE fa.k=fb.k AND random() IS NOT NULL")?,
+            &*drop_script_seeded(
+                "SELECT fa.k FROM fa, fb WHERE fa.k=fb.k AND random() IS NOT NULL"
+            )?,
             "1\n"
         );
         // LEFT JOIN with WHERE equality and no ON equi-key.

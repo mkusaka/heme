@@ -157,11 +157,12 @@ Err(Fault::UsageNamed(rt::text(&[&"hdu: invalid --sort value '", &human_sanitize
 }
 }
 
-/// `-B SIZE`'s multiplier, or the usage error that quotes the exact spec it refused. `SIZE` is
-/// GNU `du`'s: an optional positive count (default `1`, so `-BK` is 1024) times an optional unit.
-pub(crate) fn block_size_multiplier(spec: &str) -> Result<u64, Fault> {
-if let Some(size) = parse_block_size(spec) {
-return Ok(size);
+/// `-B SIZE`'s block unit, or the usage error that quotes the exact spec it refused. `SIZE` is
+/// GNU `du`'s: an optional positive count (default `1`, so `-BK` is 1024 and keeps `K`) times an
+/// optional unit.
+pub(crate) fn parse_block_size_arg(spec: &str) -> Result<BlockUnit, Fault> {
+if let Some(unit) = parse_block_unit(spec) {
+return Ok(unit);
 }
 Err(Fault::UsageNamed(rt::text(&[&"hdu: invalid --block-size '", &human_sanitize_str(spec), &"'; expected a positive SIZE (e.g. 1, 512, 4096, 1K, 1KB, 1KiB, 1M)"])))
 }
@@ -339,7 +340,8 @@ None => 0,
 let mut max_bytes: Option<u64> = None;
 let mut eff_min: u64 = min_bytes;
 if let Some(v) = &c.threshold {
-match parse_threshold(v, c.si).map_err(rt::OneOf2::A)? {
+// GNU du's --si only formats output; -t/--threshold always keeps K=1024 and KB=1000.
+match parse_threshold(v, false).map_err(rt::OneOf2::A)? {
 Threshold::Min(bytes) => {
 if bytes > eff_min {
 eff_min = bytes;
@@ -357,8 +359,7 @@ None => SortKey::Size,
 // `-B` scales whatever size the row carries and leaves disk allocation on, so it is not `-b`:
 // `-b` is apparent size at block size 1, while `-B1` is allocated bytes.
 let block: BlockUnit = if let Some(spec) = &c.block_size {
-let size: u64 = block_size_multiplier(spec).map_err(rt::OneOf2::B)?;
-BlockUnit::Blocks(size)
+parse_block_size_arg(spec).map_err(rt::OneOf2::B)?
 } else if c.block_bytes {
 BlockUnit::Bytes
 } else if c.block_m {

@@ -7,6 +7,8 @@ use crate::tests_harness::*;
 #[allow(unused_imports)]
 use crate::tests_input_widget::*;
 #[allow(unused_imports)]
+use crate::tests_link::*;
+#[allow(unused_imports)]
 use crate::tests_paint::*;
 #[allow(unused_imports)]
 use crate::tests_r11::*;
@@ -29,7 +31,7 @@ None => 0,
 }
 
 pub(crate) fn r10_pal() -> Theme {
-Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Truecolor)
+Theme::from(heme_ui_tokens::Theme::Dark, ColorDepth::Truecolor)
 }
 
 pub(crate) fn r10_cells(g: &heme_terminal::Grid, row: u64, col0: u64, n: u64) -> Str {
@@ -82,10 +84,10 @@ let mut sc: u64 = 0;
 let mut txt: u64 = 0;
 let mut row: u64 = 0;
 v.col_keyed("root", Box::fill(), |v| {
-v.row_keyed("row", Box { width: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
-v.scroll("sc", Scroll { height: Sizing::percent(50), focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcdef\nx\ny", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
+v.row_keyed("row", Box { width: Sizing::Fill, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.scroll("sc", Scroll { height: Sizing::percent(50), focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcdef\nx\ny", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 sc = r10_last(v);
-v.text("abcdefghijkl", TextOptions { width: Sizing::Fill, wrap: true, foreground: Color { raw: 0 }, background: Color { raw: 0 }, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
+v.text("abcdefghijkl", TextOptions { width: Sizing::Fill, wrap: true, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
 txt = r10_last(v);
 });
 row = r10_last(v);
@@ -109,10 +111,10 @@ let mut sc2: u64 = 0;
 let mut txt2: u64 = 0;
 let mut row2: u64 = 0;
 v2.col_keyed("root", Box::fill(), |v| {
-v.row_keyed("row", Box { width: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
-v.scroll("sc", Scroll { height: Sizing::percent(75), focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcdef\nx\ny", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
+v.row_keyed("row", Box { width: Sizing::Fill, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.scroll("sc", Scroll { height: Sizing::percent(75), focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcdef\nx\ny", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 sc2 = r10_last(v);
-v.text("abcdefghijkl", TextOptions { width: Sizing::Fill, wrap: true, foreground: Color { raw: 0 }, background: Color { raw: 0 }, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
+v.text("abcdefghijkl", TextOptions { width: Sizing::Fill, wrap: true, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
 txt2 = r10_last(v);
 });
 row2 = r10_last(v);
@@ -140,10 +142,10 @@ let mut txt: u64 = 0;
 let mut sc: u64 = 0;
 let mut col: u64 = 0;
 v.row_keyed("root", Box::fill(), |v| {
-v.col_keyed("col", Box { height: Sizing::fixed(4), align: Align::Start, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
-v.text("abcdef", TextOptions { width: Sizing::percent(86), wrap: true, foreground: Color { raw: 0 }, background: Color { raw: 0 }, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
+v.col_keyed("col", Box { height: Sizing::fixed(4), align: Align::Start, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.text("abcdef", TextOptions { width: Sizing::percent(86), wrap: true, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
 txt = r10_last(v);
-v.scroll("sc", Scroll { height: Sizing::Fill, focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcdef\nx\ny", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
+v.scroll("sc", Scroll { height: Sizing::Fill, focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcdef\nx\ny", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 sc = r10_last(v);
 });
 col = r10_last(v);
@@ -164,14 +166,14 @@ Ok(())
 }
 
 pub(crate) fn r10_build_untrusted(v: &mut View<u32>, raw: &str) -> (u64, u64, u64, u64) {
-v.text_untrusted(raw, TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.text_untrusted(raw, TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 let n0: u64 = r10_last(v);
 toast(v, "t", ToastKind::Info, raw);
 let trow: u64 = r10_last(v);
 let nt: u64 = v.decl.first_child[trow as usize] as u64;
-v.text_untrusted("\u{1b}[31m", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.text_untrusted("\u{1b}[31m", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 let ne: u64 = r10_last(v);
-v.text_untrusted("plain text", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.text_untrusted("plain text", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 let nc: u64 = r10_last(v);
 v.finish_build();
 (n0, nt, ne, nc)
@@ -244,12 +246,12 @@ Ok(())
 fn r10_harness_scroll_ancestor_stops_at_overlay_boundary() {
 rt::testing::check(|| {
 let mut app: TestApp<u32> = TestApp::<u32>::new(80, 24);
-let _ = app.draw(|v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), anchor: Anchor::Absolute, backdrop: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| {
-v.text("x", TextOptions { width: Sizing::fixed(0), height: Sizing::fixed(1), foreground: Color { raw: 0 }, background: Color { raw: 0 }, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+let _ = app.draw(|v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), anchor: Anchor::Absolute, backdrop: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| {
+v.text("x", TextOptions { width: Sizing::fixed(0), height: Sizing::fixed(1), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 v.on_click(1);
 })));
 assert!(r10_has_rule(&audit_frame(&app.rt.view.decl, &app.rt.laid, &app.rt.grid), "zero_size_interactive"));
-let _ = app.draw(|v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), anchor: Anchor::Absolute, backdrop: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.text("ok", TextOptions { width: Sizing::fixed(2), height: Sizing::fixed(1), foreground: Color { raw: 0 }, background: Color { raw: 0 }, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }))));
+let _ = app.draw(|v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), anchor: Anchor::Absolute, backdrop: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.text("ok", TextOptions { width: Sizing::fixed(2), height: Sizing::fixed(1), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }))));
 let ov_n: u64 = app.rt.view.decl.find(Id::root().child("sc").child("ov")) as u64;
 let ch_n: u64 = app.rt.view.decl.first_child[ov_n as usize] as u64;
 let a0: Vec<AuditIssue> = audit_frame(&app.rt.view.decl, &app.rt.laid, &app.rt.grid);
@@ -270,19 +272,19 @@ Ok(())
 fn r10_harness_flags_collapsed_focusable_scroll_canvas_and_box() {
 rt::testing::check(|| {
 let mut app: TestApp<u32> = TestApp::<u32>::new(80, 24);
-let _ = app.draw(|v| v.col_keyed("c", Box::fill(), |v| v.scroll("sc", Scroll { width: Sizing::fixed(0), height: Sizing::fixed(1), focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |_| {})));
+let _ = app.draw(|v| v.col_keyed("c", Box::fill(), |v| v.scroll("sc", Scroll { width: Sizing::fixed(0), height: Sizing::fixed(1), focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |_| {})));
 assert!(lint_layout(&app.rt.view.decl, &app.rt.laid).len() >= 1);
 assert!(r10_has_rule(&audit_frame(&app.rt.view.decl, &app.rt.laid, &app.rt.grid), "zero_size_interactive"));
-let _ = app.draw(|v| v.col_keyed("c", Box::fill(), |v| v.canvas("cv", CanvasOptions { width: Sizing::fixed(0), height: Sizing::fixed(1), focusable: true, background: Color { raw: 0 }, tag: 0 })));
+let _ = app.draw(|v| v.col_keyed("c", Box::fill(), |v| v.canvas("cv", CanvasOptions { width: Sizing::fixed(0), height: Sizing::fixed(1), focusable: true, background: heme_ui_tokens::PackedColor::default(), tag: 0 })));
 assert!(lint_layout(&app.rt.view.decl, &app.rt.laid).len() >= 1);
 assert!(r10_has_rule(&audit_frame(&app.rt.view.decl, &app.rt.laid, &app.rt.grid), "zero_size_interactive"));
-let _ = app.draw(|v| v.col_keyed("c", Box::fill(), |v| v.box_keyed("bx", Box { width: Sizing::fixed(0), height: Sizing::fixed(1), focusable: true, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, selected: false }, |_| {})));
+let _ = app.draw(|v| v.col_keyed("c", Box::fill(), |v| v.box_keyed("bx", Box { width: Sizing::fixed(0), height: Sizing::fixed(1), focusable: true, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, selected: false }, |_| {})));
 assert!(lint_layout(&app.rt.view.decl, &app.rt.laid).len() >= 1);
 assert!(r10_has_rule(&audit_frame(&app.rt.view.decl, &app.rt.laid, &app.rt.grid), "zero_size_interactive"));
 let _ = app.draw(|v| v.col_keyed("c", Box::fill(), |v| {
-v.scroll("sc", Scroll { width: Sizing::fixed(0), height: Sizing::fixed(1), background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, focusable: false, selected: false, scrollbar: true }, |_| {});
-v.canvas("cv", CanvasOptions { width: Sizing::fixed(0), height: Sizing::fixed(1), background: Color { raw: 0 }, tag: 0, focusable: false });
-v.box_keyed("bx", Box { width: Sizing::fixed(0), height: Sizing::fixed(1), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |_| {});
+v.scroll("sc", Scroll { width: Sizing::fixed(0), height: Sizing::fixed(1), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, focusable: false, selected: false, scrollbar: true }, |_| {});
+v.canvas("cv", CanvasOptions { width: Sizing::fixed(0), height: Sizing::fixed(1), background: heme_ui_tokens::PackedColor::default(), tag: 0, focusable: false });
+v.box_keyed("bx", Box { width: Sizing::fixed(0), height: Sizing::fixed(1), background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |_| {});
 }));
 assert_eq!(lint_layout(&app.rt.view.decl, &app.rt.laid).len() as u64, 0);
 assert!(!r10_has_rule(&audit_frame(&app.rt.view.decl, &app.rt.laid, &app.rt.grid), "zero_size_interactive"));
@@ -294,7 +296,7 @@ Ok(())
 fn r10_audit_frame_rejects_extra_continuation_after_width_2_and_allows_width_3() {
 rt::testing::check(|| {
 let mut app: TestApp<u32> = TestApp::<u32>::new(8, 1);
-let _ = app.draw(|v| v.text(" ", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
+let _ = app.draw(|v| v.text(" ", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 let w2: u64 = heme_terminal::pack_cell_a(0x58, heme_terminal::ATTR_NONE, 2);
 let w1: u64 = heme_terminal::pack_cell_a(0x59, heme_terminal::ATTR_NONE, 1);
 app.rt.grid.next_a[0] = w2;
@@ -306,7 +308,7 @@ assert!(!r10_has_rule(&ok2, "grid_orphan_cont") && !r10_has_rule(&ok2, "grid_spl
 app.rt.grid.next_a[2] = 0;
 assert!(r10_has_rule(&audit_frame(&app.rt.view.decl, &app.rt.laid, &app.rt.grid), "grid_orphan_cont"));
 // Valid width-3 Devanagari cluster (2 continuations) passes; truncating or adding a 3rd fails.
-let _ = app.draw(|v| v.text("\u{0915}\u{094D}\u{0924}\u{094D}\u{0924}X", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
+let _ = app.draw(|v| v.text("\u{0915}\u{094D}\u{0924}\u{094D}\u{0924}X", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 let ok3: Vec<AuditIssue> = audit_frame(&app.rt.view.decl, &app.rt.laid, &app.rt.grid);
 assert!(!r10_has_rule(&ok3, "grid_orphan_cont") && !r10_has_rule(&ok3, "grid_split_wide"));
 app.rt.grid.next_a[2] = w1;
@@ -318,7 +320,7 @@ Ok(())
 });
 }
 
-pub(crate) fn r10_paint_sel_row(depth: heme_terminal::ColorDepth, selected: bool, focus_inp: bool, with_overlay: bool) -> heme_terminal::Grid {
+pub(crate) fn r10_paint_sel_row(depth: ColorDepth, selected: bool, focus_inp: bool, with_overlay: bool) -> heme_terminal::Grid {
 let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, depth);
 let mut v: View<u32> = View::<u32>::new(32, 8, 4, &pal);
 let fid: Id = if focus_inp {
@@ -327,11 +329,11 @@ Id::root().child("c").child("r").child("inp")
 Id::none()
 };
 v.reset(8, 4, 0, fid, Id::none(), &pal);
-v.col_keyed("c", Box::fill(), |v| v.row_keyed("r", Box { width: Sizing::Fill, height: Sizing::fixed(3), selected, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false }, |v| {
-v.input_box("inp", "a", InputOptions { width: Sizing::fixed(4), height: Sizing::fixed(3), border: Border::Single, foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false });
-v.scroll("sc", Scroll { width: Sizing::fixed(4), height: Sizing::fixed(3), focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("1\n2\n3\n4", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
+v.col_keyed("c", Box::fill(), |v| v.row_keyed("r", Box { width: Sizing::Fill, height: Sizing::fixed(3), selected, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false }, |v| {
+v.input_box("inp", "a", InputOptions { width: Sizing::fixed(4), height: Sizing::fixed(3), border: Border::Single, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false });
+v.scroll("sc", Scroll { width: Sizing::fixed(4), height: Sizing::fixed(3), focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("1\n2\n3\n4", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 if with_overlay {
-v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), border: Border::TopThin, anchor: Anchor::Absolute, offset_y: 3, backdrop: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |_| {});
+v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), border: Border::TopThin, anchor: Anchor::Absolute, offset_y: 3, backdrop: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |_| {});
 }
 }));
 v.finish_build();
@@ -342,7 +344,7 @@ paint(&v.decl, &l, &pal, &mut g);
 g
 }
 
-pub(crate) fn r10_check_low_sel(depth: heme_terminal::ColorDepth) -> bool {
+pub(crate) fn r10_check_low_sel(depth: ColorDepth) -> bool {
 let rev: u16 = heme_ui_tokens::ATTR_REVERSE;
 let bold: u16 = heme_ui_tokens::ATTR_BOLD;
 let g: heme_terminal::Grid = r10_paint_sel_row(depth, true, false, true);
@@ -377,8 +379,8 @@ return false;
 #[test]
 fn r10_low_color_selection_propagates_to_borders_and_scrollbars() {
 rt::testing::check(|| {
-assert!(r10_check_low_sel(heme_terminal::ColorDepth::Mono));
-assert!(r10_check_low_sel(heme_terminal::ColorDepth::C16));
+assert!(r10_check_low_sel(ColorDepth::Mono));
+assert!(r10_check_low_sel(ColorDepth::C16));
 Ok(())
 });
 }
@@ -387,14 +389,14 @@ Ok(())
 fn r10_overlay_partial_top_border_preserves_underlying_and_dimmed_backdrop_bg() {
 rt::testing::check(|| {
 let pal: Theme = r10_pal();
-let base_bg: Color = Color::rgb(100, 200, 255);
-let bfg: Color = Color::rgb(200, 100, 0);
-let base_c: heme_terminal::Color = base_bg.to_term();
-let pal_base_c: heme_terminal::Color = pal.base.to_term();
-let bfg_c: heme_terminal::Color = bfg.to_term();
+let base_bg: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(100, 200, 255);
+let bfg: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(200, 100, 0);
+let base_c: heme_terminal::Color = heme_terminal::unpack_color(base_bg.raw());
+let pal_base_c: heme_terminal::Color = heme_terminal::unpack_color(pal.base.raw());
+let bfg_c: heme_terminal::Color = heme_terminal::unpack_color(bfg.raw());
 let mut l: Laid = Laid::new(16);
 let mut v1: View<u32> = View::<u32>::new(16, 10, 4, &pal);
-v1.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: base_bg, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, offset_x: 1, backdrop: false, background: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.text("hi", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
+v1.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: base_bg, hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, offset_x: 1, backdrop: false, background: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.text("hi", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
 v1.finish_build();
 layout(&v1.decl, 10, 4, &mut l);
 let mut g1: heme_terminal::Grid = heme_terminal::new_grid(10, 4);
@@ -408,7 +410,7 @@ top_ok = false;
 }
 assert!(!(base_c == pal_base_c) && top_ok);
 let mut v2: View<u32> = View::<u32>::new(16, 10, 4, &pal);
-v2.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: base_bg, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, offset_x: 1, backdrop_alpha: 128, background: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, focusable: false, selected: false, backdrop: true, trap_focus: true }, |_| {}));
+v2.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: base_bg, hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, offset_x: 1, backdrop_alpha: 128, background: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, focusable: false, selected: false, backdrop: true, trap_focus: true }, |_| {}));
 v2.finish_build();
 layout(&v2.decl, 10, 4, &mut l);
 let mut g2: heme_terminal::Grid = heme_terminal::new_grid(10, 4);
@@ -423,7 +425,7 @@ dim_ok = false;
 assert!(dim_ok);
 // Parity with Border.LeftThin overlay under the same backdrop alpha.
 let mut v3: View<u32> = View::<u32>::new(16, 10, 4, &pal);
-v3.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: base_bg, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(2), border: Border::LeftThin, border_color: bfg, anchor: Anchor::Absolute, offset_x: 1, backdrop_alpha: 128, background: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, focusable: false, selected: false, backdrop: true, trap_focus: true }, |_| {}));
+v3.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: base_bg, hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(2), border: Border::LeftThin, border_color: bfg, anchor: Anchor::Absolute, offset_x: 1, backdrop_alpha: 128, background: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, focusable: false, selected: false, backdrop: true, trap_focus: true }, |_| {}));
 v3.finish_build();
 layout(&v3.decl, 10, 4, &mut l);
 let mut g3: heme_terminal::Grid = heme_terminal::new_grid(10, 4);
@@ -444,51 +446,51 @@ paint(d, l, pal, g);
 fn r10_multiline_input_spans_stay_exact_across_newlines_overlap_and_scroll() {
 rt::testing::check(|| {
 let pal: Theme = r10_pal();
-let fg_a: Color = Color::rgb(20, 210, 40);
-let fg_b: Color = Color::rgb(220, 90, 30);
+let fg_a: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(20, 210, 40);
+let fg_b: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(220, 90, 30);
 let mut l: Laid = Laid::new(16);
 // Sorted disjoint spans across a newline and empty line: "ab\n\ncd\nef".
 let mut v: View<u32> = View::<u32>::new(8, 4, 4, &pal);
-v.input_box("ed", "ab\n\ncd\nef", InputOptions { width: Sizing::fixed(4), height: Sizing::fixed(4), multiline: true, foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, is_placeholder: false, disabled: false });
-v.input_span(0, 2, Style { foreground: fg_a, bold: true, background: Color { raw: 0 }, attributes: 0, dim: false, italic: false, underline: false, reverse: false, strike: false });
-v.input_span(2, 4, Style { foreground: fg_b, italic: true, background: Color { raw: 0 }, attributes: 0, bold: false, dim: false, underline: false, reverse: false, strike: false });
-v.input_span(7, 2, Style { foreground: fg_a, underline: true, background: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, reverse: false, strike: false });
+v.input_box("ed", "ab\n\ncd\nef", InputOptions { width: Sizing::fixed(4), height: Sizing::fixed(4), multiline: true, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, is_placeholder: false, disabled: false });
+v.input_span(0, 2, Style { foreground: fg_a, bold: true, background: heme_ui_tokens::PackedColor::default(), attributes: 0, dim: false, italic: false, underline: false, reverse: false, strike: false });
+v.input_span(2, 4, Style { foreground: fg_b, italic: true, background: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, underline: false, reverse: false, strike: false });
+v.input_span(7, 2, Style { foreground: fg_a, underline: true, background: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, reverse: false, strike: false });
 v.finish_build();
 layout(&v.decl, 4, 4, &mut l);
 let mut g: heme_terminal::Grid = heme_terminal::new_grid(4, 4);
 paint(&v.decl, &l, &pal, &mut g);
-assert!(heme_terminal::cell_style(&g, 0, 0).fg == fg_a.to_term());
+assert!(heme_terminal::cell_style(&g, 0, 0).fg == heme_terminal::unpack_color(fg_a.raw()));
 assert!((heme_terminal::cell_style(&g, 0, 0).attr.bits & heme_ui_tokens::ATTR_BOLD) != 0);
-assert!(heme_terminal::cell_style(&g, 0, 2).fg == fg_b.to_term());
-assert!(heme_terminal::cell_style(&g, 1, 2).fg == fg_b.to_term());
+assert!(heme_terminal::cell_style(&g, 0, 2).fg == heme_terminal::unpack_color(fg_b.raw()));
+assert!(heme_terminal::cell_style(&g, 1, 2).fg == heme_terminal::unpack_color(fg_b.raw()));
 assert!((heme_terminal::cell_style(&g, 0, 2).attr.bits & heme_ui_tokens::ATTR_ITALIC) != 0);
-assert!(heme_terminal::cell_style(&g, 0, 3).fg == fg_a.to_term());
+assert!(heme_terminal::cell_style(&g, 0, 3).fg == heme_terminal::unpack_color(fg_a.raw()));
 assert!((heme_terminal::cell_style(&g, 1, 3).attr.bits & heme_ui_tokens::ATTR_UNDERLINE) != 0);
 // Same text scrolled horizontally and vertically.
 let mut vs: View<u32> = View::<u32>::new(8, 4, 2, &pal);
-vs.input_box("ed", "ab\n\ncd\nef", InputOptions { width: Sizing::fixed(4), height: Sizing::fixed(2), multiline: true, scroll_x: 1, scroll_y: 2, foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, is_placeholder: false, disabled: false });
-vs.input_span(0, 2, Style { foreground: fg_a, bold: true, background: Color { raw: 0 }, attributes: 0, dim: false, italic: false, underline: false, reverse: false, strike: false });
-vs.input_span(2, 4, Style { foreground: fg_b, italic: true, background: Color { raw: 0 }, attributes: 0, bold: false, dim: false, underline: false, reverse: false, strike: false });
-vs.input_span(7, 2, Style { foreground: fg_a, underline: true, background: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, reverse: false, strike: false });
+vs.input_box("ed", "ab\n\ncd\nef", InputOptions { width: Sizing::fixed(4), height: Sizing::fixed(2), multiline: true, scroll_x: 1, scroll_y: 2, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, is_placeholder: false, disabled: false });
+vs.input_span(0, 2, Style { foreground: fg_a, bold: true, background: heme_ui_tokens::PackedColor::default(), attributes: 0, dim: false, italic: false, underline: false, reverse: false, strike: false });
+vs.input_span(2, 4, Style { foreground: fg_b, italic: true, background: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, underline: false, reverse: false, strike: false });
+vs.input_span(7, 2, Style { foreground: fg_a, underline: true, background: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, reverse: false, strike: false });
 vs.finish_build();
 layout(&vs.decl, 4, 2, &mut l);
 let mut gs: heme_terminal::Grid = heme_terminal::new_grid(4, 2);
 paint(&vs.decl, &l, &pal, &mut gs);
-assert!(heme_terminal::cell_text(&gs, 0, 0) == "d" && heme_terminal::cell_style(&gs, 0, 0).fg == fg_b.to_term());
-assert!(heme_terminal::cell_text(&gs, 0, 1) == "f" && heme_terminal::cell_style(&gs, 0, 1).fg == fg_a.to_term());
+assert!(heme_terminal::cell_text(&gs, 0, 0) == "d" && heme_terminal::cell_style(&gs, 0, 0).fg == heme_terminal::unpack_color(fg_b.raw()));
+assert!(heme_terminal::cell_text(&gs, 0, 1) == "f" && heme_terminal::cell_style(&gs, 0, 1).fg == heme_terminal::unpack_color(fg_a.raw()));
 // Unsorted and overlapping spans across lines keep fallback semantics.
 let mut vo: View<u32> = View::<u32>::new(8, 4, 2, &pal);
-vo.input_box("ed", "ab\ncd", InputOptions { width: Sizing::fixed(4), height: Sizing::fixed(2), multiline: true, foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, is_placeholder: false, disabled: false });
-vo.input_span(3, 2, Style { foreground: fg_b, italic: true, background: Color { raw: 0 }, attributes: 0, bold: false, dim: false, underline: false, reverse: false, strike: false });
-vo.input_span(0, 4, Style { foreground: fg_a, bold: true, background: Color { raw: 0 }, attributes: 0, dim: false, italic: false, underline: false, reverse: false, strike: false });
+vo.input_box("ed", "ab\ncd", InputOptions { width: Sizing::fixed(4), height: Sizing::fixed(2), multiline: true, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, is_placeholder: false, disabled: false });
+vo.input_span(3, 2, Style { foreground: fg_b, italic: true, background: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, underline: false, reverse: false, strike: false });
+vo.input_span(0, 4, Style { foreground: fg_a, bold: true, background: heme_ui_tokens::PackedColor::default(), attributes: 0, dim: false, italic: false, underline: false, reverse: false, strike: false });
 vo.finish_build();
 layout(&vo.decl, 4, 2, &mut l);
 let mut go: heme_terminal::Grid = heme_terminal::new_grid(4, 2);
 paint(&vo.decl, &l, &pal, &mut go);
-assert!(heme_terminal::cell_style(&go, 0, 0).fg == fg_a.to_term());
-assert!(heme_terminal::cell_style(&go, 0, 1).fg == fg_a.to_term());
+assert!(heme_terminal::cell_style(&go, 0, 0).fg == heme_terminal::unpack_color(fg_a.raw()));
+assert!(heme_terminal::cell_style(&go, 0, 1).fg == heme_terminal::unpack_color(fg_a.raw()));
 assert_eq!((heme_terminal::cell_style(&go, 0, 1).attr.bits & (heme_ui_tokens::ATTR_BOLD | heme_ui_tokens::ATTR_ITALIC)), (heme_ui_tokens::ATTR_BOLD | heme_ui_tokens::ATTR_ITALIC));
-assert!(heme_terminal::cell_style(&go, 1, 1).fg == fg_b.to_term());
+assert!(heme_terminal::cell_style(&go, 1, 1).fg == heme_terminal::unpack_color(fg_b.raw()));
 Ok(())
 });
 }
@@ -497,19 +499,19 @@ Ok(())
 fn r10_multiline_input_4000_sorted_spans_scrolled_near_end_paints_zero_alloc() {
 rt::testing::check(|| {
 let pal: Theme = r10_pal();
-let fg_a: Color = Color::rgb(20, 210, 40);
-let fg_b: Color = Color::rgb(220, 90, 30);
+let fg_a: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(20, 210, 40);
+let fg_b: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(220, 90, 30);
 let lines: u64 = 4000;
 let body: Str = r10_repeat_str("x\n", lines);
 let mut v: View<u32> = View::<u32>::new(8, 2, 50, &pal);
-v.input_box("ed", &body, InputOptions { width: Sizing::fixed(2), height: Sizing::fixed(50), multiline: true, scroll_y: 3950, foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, is_placeholder: false, disabled: false });
+v.input_box("ed", &body, InputOptions { width: Sizing::fixed(2), height: Sizing::fixed(50), multiline: true, scroll_y: 3950, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, is_placeholder: false, disabled: false });
 for k in 0u64..lines {
-let fg: Color = if (k & 1) == 0 {
+let fg: heme_ui_tokens::PackedColor = if (k & 1) == 0 {
 fg_a
 } else {
 fg_b
 };
-v.input_span((k * 2) as u32, 1, Style { foreground: fg, background: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
+v.input_span((k * 2) as u32, 1, Style { foreground: fg, background: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
 }
 v.finish_build();
 let mut l: Laid = Laid::new(8);
@@ -517,9 +519,9 @@ layout(&v.decl, 2, 50, &mut l);
 let mut g: heme_terminal::Grid = heme_terminal::new_grid(2, 50);
 paint(&v.decl, &l, &pal, &mut g);
 r10_paint_warm(&v.decl, &l, &pal, &mut g);
-assert!(heme_terminal::cell_style(&g, 0, 0).fg == fg_a.to_term());
-assert!(heme_terminal::cell_style(&g, 0, 1).fg == fg_b.to_term());
-assert!(heme_terminal::cell_style(&g, 0, 49).fg == fg_b.to_term());
+assert!(heme_terminal::cell_style(&g, 0, 0).fg == heme_terminal::unpack_color(fg_a.raw()));
+assert!(heme_terminal::cell_style(&g, 0, 1).fg == heme_terminal::unpack_color(fg_b.raw()));
+assert!(heme_terminal::cell_style(&g, 0, 49).fg == heme_terminal::unpack_color(fg_b.raw()));
 Ok(())
 });
 }
@@ -533,7 +535,7 @@ let wrapped: Str = r10_repeat_str("xy", 5000);
 let mut vw: View<u32> = View::<u32>::new(8, 1, 10, &pal);
 let mut scw: u64 = 0;
 vw.col_keyed("c", Box::fill(), |v| {
-v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::fixed(5), focusable: true, scrollbar: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false }, |v| v.text(&wrapped, TextOptions { width: Sizing::Fill, wrap: true, foreground: Color { raw: 0 }, background: Color { raw: 0 }, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }));
+v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::fixed(5), focusable: true, scrollbar: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false }, |v| v.text(&wrapped, TextOptions { width: Sizing::Fill, wrap: true, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }));
 scw = r10_last(v);
 });
 vw.finish_build();
@@ -549,7 +551,7 @@ assert!(heme_terminal::cell_text(&gw, 0, 0) == "y" && heme_terminal::cell_text(&
 assert!(r10_no_damage_from(&gw, 5));
 let unwrapped: Str = r10_repeat_str("a\nb\n", 1000);
 let mut vu: View<u32> = View::<u32>::new(8, 1, 10, &pal);
-vu.col_keyed("c", Box::fill(), |v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::fixed(5), focusable: true, scrollbar: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false }, |v| v.text(&unwrapped, TextOptions { width: Sizing::Fill, foreground: Color { raw: 0 }, background: Color { raw: 0 }, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
+vu.col_keyed("c", Box::fill(), |v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::fixed(5), focusable: true, scrollbar: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false }, |v| v.text(&unwrapped, TextOptions { width: Sizing::Fill, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
 vu.finish_build();
 layout(&vu.decl, 1, 10, &mut l);
 let mut gu: heme_terminal::Grid = heme_terminal::new_grid(1, 10);
@@ -571,7 +573,7 @@ let caps: heme_terminal::Caps = heme_terminal::caps_for_env("ghostty", "truecolo
 let mut rt: Runtime<u32> = Runtime::<u32>::new(64, 2, heme_ui_tokens::Theme::Dark, &caps, &RunConfig { probes: false, alt_screen: true, inline_rows: 0, mouse: true, kitty: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
 assert!(rt.caps.rep && rt.enc.rep);
 let run60: Str = Str::lit("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX");
-let _ = rt.render(0, |v| v.text(&run60, TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
+let _ = rt.render(0, |v| v.text(&run60, TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 assert!(rt::text::from_utf8_lossy(&rt.out).contains("\u{1b}[59b"));
 let dumb: heme_terminal::Caps = heme_terminal::caps_for_env("dumb", "", &None, &None, true);
 let rt2: Runtime<u32> = Runtime::<u32>::new(64, 2, heme_ui_tokens::Theme::Dark, &dumb, &RunConfig { probes: false, alt_screen: true, inline_rows: 0, mouse: true, kitty: true, tick_ms: 0, title: Str::new(), init_cap: 256 });
@@ -582,10 +584,10 @@ Ok(())
 
 pub(crate) fn r10_build_nested_rows(v: &mut View<u32>, scroll_text: &str, depth: u64, leaf_text: &str) -> (u64, u64) {
 let mut leaf: u64 = 0;
-v.row_keyed("r", Box { width: Sizing::Fill, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
-v.scroll("sc", Scroll { height: Sizing::percent(50), focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text(scroll_text, TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
+v.row_keyed("r", Box { width: Sizing::Fill, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.scroll("sc", Scroll { height: Sizing::percent(50), focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text(scroll_text, TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 leaf = if depth <= 1 {
-v.text(leaf_text, TextOptions { width: Sizing::Fill, wrap: true, foreground: Color { raw: 0 }, background: Color { raw: 0 }, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
+v.text(leaf_text, TextOptions { width: Sizing::Fill, wrap: true, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
 r10_last(v)
 } else {
 let (_inner_row, inner_leaf) = r10_build_nested_rows(v, scroll_text, depth - 1, leaf_text);
@@ -667,16 +669,16 @@ Ok(())
 fn r10_overlay_partial_top_border_over_wide_glyph_preserves_continuation_bg() {
 rt::testing::check(|| {
 let pal: Theme = r10_pal();
-let base_bg: Color = Color::rgb(100, 200, 255);
-let bfg: Color = Color::rgb(200, 100, 0);
-let base_c: heme_terminal::Color = base_bg.to_term();
-let bfg_c: heme_terminal::Color = bfg.to_term();
+let base_bg: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(100, 200, 255);
+let bfg: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(200, 100, 0);
+let base_c: heme_terminal::Color = heme_terminal::unpack_color(base_bg.raw());
+let bfg_c: heme_terminal::Color = heme_terminal::unpack_color(bfg.raw());
 let mut l: Laid = Laid::new(16);
 // Overlay starts at col 0 covering both the head (col 0) and continuation (col 1) of "界".
 let mut v1: View<u32> = View::<u32>::new(16, 10, 4, &pal);
-v1.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: base_bg, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
-v.text("界", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
-v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, backdrop: false, background: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |_| {});
+v1.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: base_bg, hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.text("界", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, backdrop: false, background: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |_| {});
 });
 v1.finish_build();
 layout(&v1.decl, 10, 4, &mut l);
@@ -688,9 +690,9 @@ assert!(heme_terminal::cell_text(&g1, 0, 0) == "─" && s1_0.fg == bfg_c && s1_0
 assert!(heme_terminal::cell_text(&g1, 1, 0) == "─" && s1_1.fg == bfg_c && s1_1.bg == base_c);
 // Overlay starts on col 1, the continuation cell of "界".
 let mut v2: View<u32> = View::<u32>::new(16, 10, 4, &pal);
-v2.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: base_bg, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
-v.text("界", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
-v.overlay("ov", Overlay { width: Sizing::fixed(3), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, offset_x: 1, backdrop: false, background: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |_| {});
+v2.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: base_bg, hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.text("界", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.overlay("ov", Overlay { width: Sizing::fixed(3), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, offset_x: 1, backdrop: false, background: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |_| {});
 });
 v2.finish_build();
 layout(&v2.decl, 10, 4, &mut l);
@@ -708,16 +710,16 @@ Ok(())
 fn r10_overlay_partial_top_border_preserves_split_wide_neighbor_bg() {
 rt::testing::check(|| {
 let pal: Theme = r10_pal();
-let bg: Color = Color::hex(0x112233);
-let bfg: Color = Color::rgb(200, 100, 0);
-let bg_c: heme_terminal::Color = bg.to_term();
-let bfg_c: heme_terminal::Color = bfg.to_term();
+let bg: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::hex(0x112233);
+let bfg: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(200, 100, 0);
+let bg_c: heme_terminal::Color = heme_terminal::unpack_color(bg.raw());
+let bfg_c: heme_terminal::Color = heme_terminal::unpack_color(bfg.raw());
 let mut l: Laid = Laid::new(16);
 // Overlay starts at x=1 (continuation cell of "界" on [0, 1]).
 let mut v1: View<u32> = View::<u32>::new(16, 8, 4, &pal);
-v1.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: bg, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
-v.text("界", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
-v.overlay("ov", Overlay { width: Sizing::fixed(3), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, offset_x: 1, backdrop: false, background: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |_| {});
+v1.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: bg, hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.text("界", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.overlay("ov", Overlay { width: Sizing::fixed(3), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, offset_x: 1, backdrop: false, background: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |_| {});
 });
 v1.finish_build();
 layout(&v1.decl, 8, 4, &mut l);
@@ -730,9 +732,9 @@ assert!(heme_terminal::cell_text(&g1, 0, 0) == " " && heme_terminal::cell_width(
 assert!(heme_terminal::cell_text(&g1, 1, 0) == "─" && s1_1.fg == bfg_c && s1_1.bg == bg_c);
 // Overlay covers [0, 1), ending on the head cell of "界" on [0, 1].
 let mut v2: View<u32> = View::<u32>::new(16, 8, 4, &pal);
-v2.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: bg, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
-v.text("界", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
-v.overlay("ov", Overlay { width: Sizing::fixed(1), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, backdrop: false, background: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |_| {});
+v2.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: bg, hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.text("界", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.overlay("ov", Overlay { width: Sizing::fixed(1), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, backdrop: false, background: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |_| {});
 });
 v2.finish_build();
 layout(&v2.decl, 8, 4, &mut l);
@@ -777,16 +779,16 @@ Ok(())
 pub(crate) fn r10_nest_boxes_overlay(v: &mut View<u32>, rem: u64) -> (u64, u64) {
 if rem == 0 {
 let mut bx: u64 = 0;
-v.overlay("ov", Overlay { max_height: 10, anchor: Anchor::Absolute, backdrop: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.row_keyed("r", Box { background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
-v.scroll("sc", Scroll { height: Sizing::fixed(1), focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |_| {});
-v.box_keyed("bx", Box { width: Sizing::fixed(4), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.text("abcdefgh", TextOptions { width: Sizing::Fill, wrap: true, foreground: Color { raw: 0 }, background: Color { raw: 0 }, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }));
+v.overlay("ov", Overlay { max_height: 10, anchor: Anchor::Absolute, backdrop: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.row_keyed("r", Box { background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.scroll("sc", Scroll { height: Sizing::fixed(1), focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |_| {});
+v.box_keyed("bx", Box { width: Sizing::fixed(4), background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.text("abcdefgh", TextOptions { width: Sizing::Fill, wrap: true, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }));
 bx = r10_last(v);
 }));
 let ov: u64 = r10_last(v);
 (ov, bx)
 } else {
 let mut res: (u64, u64) = (0, 0);
-v.box_keyed("w", Box { background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.box_keyed("w", Box { background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 res = r10_nest_boxes_overlay(v, rem - 1);
 });
 res
@@ -796,15 +798,15 @@ res
 pub(crate) fn r10_nest_boxes_row(v: &mut View<u32>, rem: u64) -> u64 {
 if rem == 0 {
 let mut bx: u64 = 0;
-v.row_keyed("r", Box { background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
-v.scroll("sc", Scroll { height: Sizing::fixed(1), focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |_| {});
-v.box_keyed("bx", Box { width: Sizing::fixed(4), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.text("abcdefgh", TextOptions { width: Sizing::Fill, wrap: true, foreground: Color { raw: 0 }, background: Color { raw: 0 }, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }));
+v.row_keyed("r", Box { background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.scroll("sc", Scroll { height: Sizing::fixed(1), focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |_| {});
+v.box_keyed("bx", Box { width: Sizing::fixed(4), background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.text("abcdefgh", TextOptions { width: Sizing::Fill, wrap: true, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }));
 bx = r10_last(v);
 });
 bx
 } else {
 let mut bx: u64 = 0;
-v.box_keyed("w", Box { background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.box_keyed("w", Box { background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 bx = r10_nest_boxes_row(v, rem - 1);
 });
 bx
@@ -894,9 +896,9 @@ let _budget = AllocBudget::new(0);
 paint_overlays(d, l, pal, g);
 }
 
-pub(crate) fn r10_paint_wide3_overlay(pal: &Theme, off_x: i16, width: u16, bfg: Color, bgs: [heme_terminal::Color; 3]) -> heme_terminal::Grid {
+pub(crate) fn r10_paint_wide3_overlay(pal: &Theme, off_x: i16, width: u16, bfg: heme_ui_tokens::PackedColor, bgs: [heme_terminal::Color; 3]) -> heme_terminal::Grid {
 let mut v: View<u32> = View::<u32>::new(16, 8, 4, pal);
-v.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: Color::rgb(1, 2, 3), hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(width), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, offset_x: off_x, backdrop: false, background: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |_| {}));
+v.col_keyed("c", Box { width: Sizing::Fill, height: Sizing::Fill, background: heme_ui_tokens::PackedColor::rgb(1, 2, 3), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.overlay("ov", Overlay { width: Sizing::fixed(width), height: Sizing::fixed(2), border: Border::TopThin, border_color: bfg, anchor: Anchor::Absolute, offset_x: off_x, backdrop: false, background: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |_| {}));
 v.finish_build();
 let mut l: Laid = Laid::new(16);
 layout(&v.decl, 8, 4, &mut l);
@@ -904,7 +906,7 @@ let mut g: heme_terminal::Grid = heme_terminal::new_grid(8, 4);
 paint_base(&v.decl, &l, pal, &mut g);
 let end_col: u64 = heme_terminal::put_str(&mut g, 1, 0, "\u{0915}\u{094D}\u{0924}\u{094D}\u{0924}", heme_terminal::default_style());
 assert_eq!(end_col, 4);
-let fg: heme_terminal::Color = Color::rgb(240, 240, 240).to_term();
+let fg: heme_terminal::Color = heme_terminal::unpack_color(heme_ui_tokens::PackedColor::rgb(240, 240, 240).raw());
 let la: [u64; 3] = [heme_terminal::cell(&g, 1, 0).a, heme_terminal::cell(&g, 2, 0).a, heme_terminal::cell(&g, 3, 0).a];
 let lb: [u64; 3] = [heme_terminal::pack_cell_b(fg, bgs[0]), heme_terminal::pack_cell_b(fg, bgs[1]), heme_terminal::pack_cell_b(fg, bgs[2])];
 assert!(heme_terminal::put_lanes(&mut g, 0, 1, &la, &lb) == 3 && heme_terminal::verify_invariants(&g));
@@ -916,12 +918,12 @@ g
 fn r10_overlay_partial_top_border_preserves_distinct_per_cell_bgs_across_wide_3_cluster() {
 rt::testing::check(|| {
 let pal: Theme = r10_pal();
-let bfg: Color = Color::rgb(200, 100, 0);
-let bfg_c: heme_terminal::Color = bfg.to_term();
-let bg_a: heme_terminal::Color = Color::rgb(10, 20, 30).to_term();
-let bg_b: heme_terminal::Color = Color::rgb(40, 50, 60).to_term();
-let bg_c: heme_terminal::Color = Color::rgb(70, 80, 90).to_term();
-let base_c: heme_terminal::Color = Color::rgb(1, 2, 3).to_term();
+let bfg: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(200, 100, 0);
+let bfg_c: heme_terminal::Color = heme_terminal::unpack_color(bfg.raw());
+let bg_a: heme_terminal::Color = heme_terminal::unpack_color(heme_ui_tokens::PackedColor::rgb(10, 20, 30).raw());
+let bg_b: heme_terminal::Color = heme_terminal::unpack_color(heme_ui_tokens::PackedColor::rgb(40, 50, 60).raw());
+let bg_c: heme_terminal::Color = heme_terminal::unpack_color(heme_ui_tokens::PackedColor::rgb(70, 80, 90).raw());
+let base_c: heme_terminal::Color = heme_terminal::unpack_color(heme_ui_tokens::PackedColor::rgb(1, 2, 3).raw());
 let bgs: [heme_terminal::Color; 3] = [bg_a, bg_b, bg_c];
 // Middle cell only [2, 3): uncovered head and tail keep A and C (not A/B/B).
 let gm: heme_terminal::Grid = r10_paint_wide3_overlay(&pal, 2, 1, bfg, bgs);

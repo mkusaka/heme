@@ -730,3 +730,31 @@ assert_eq!(&*ep_text(&rep), "ab");
 Ok(())
 });
 }
+
+pub(crate) fn write_explicit_width_no_alloc(out: &mut Bytes, width: u32, text: &str) {
+let _budget = AllocBudget::new(0);
+write_explicit_width(out, width, text);
+}
+
+#[test]
+fn write_explicit_width_skips_zero_width_and_paints_spaces_for_empty_sanitized_payloads() {
+rt::testing::check(|| {
+// LF maps to a single space in sanitize.blood, leaving a non-empty payload.
+let cases: [(u32, Str, Str); 14] = [(0, Str::new(), Str::new()), (0, Str::lit("漢"), Str::new()), (0, Str::lit("\u{1b}[31m"), Str::new()), (1, Str::new(), Str::lit(" ")), (2, Str::new(), Str::lit("  ")), (7, Str::new(), Str::lit("       ")), (9, Str::new(), Str::lit("         ")), (2, Str::lit("\u{1b}"), Str::lit("  ")), (2, Str::lit("\u{1b}[31m\r\u{07}\u{7f}\u{9c}\u{202e}"), Str::lit("  ")), (3, Str::lit("\u{1b}]52;c;YQ==\u{07}"), Str::lit("   ")), (9, Str::lit("\u{1b}[31m\r"), Str::lit("         ")), (2, Str::lit("\u{1b}[31m\n"), Str::lit("\u{1b}]66;w=2; \u{1b}\\")), (2, Str::lit("漢"), Str::lit("\u{1b}]66;w=2;漢\u{1b}\\")), (9, Str::lit("漢"), Str::lit("\u{1b}]66;w=7;漢\u{1b}\\  "))];
+let mut out = Bytes::with_capacity(64);
+for (width, text, want) in cases.iter() {
+out.clear();
+rt::push_bytes(&mut out, "p:".as_bytes());
+write_explicit_width_no_alloc(&mut out, *width, text);
+assert_eq!(&*ep_text(&out), &*rt::text(&[&"p:", &want]));
+}
+// Zero width returns before touching out, even with zero capacity and oversized text.
+let mut over = Bytes::with_capacity(4097);
+over.resize(4097, b'a');
+let over_text = ep_text(&over);
+let mut empty_buf = Bytes::new();
+write_explicit_width_no_alloc(&mut empty_buf, 0, &over_text);
+assert!(empty_buf.is_empty());
+Ok(())
+});
+}

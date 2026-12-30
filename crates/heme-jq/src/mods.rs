@@ -298,6 +298,10 @@ mod stream_reader;
 pub use stream_reader::*;
 #[cfg(test)]
 #[allow(non_snake_case)]
+#[path = "tests/strptime.rs"]
+mod tests_strptime;
+#[cfg(test)]
+#[allow(non_snake_case)]
 #[path = "tests/test_support.rs"]
 mod tests_test_support;
 #[path = "value.rs"]

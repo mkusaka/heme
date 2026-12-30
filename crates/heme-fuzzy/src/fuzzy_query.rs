@@ -175,6 +175,57 @@ pub(crate) fn classify_term(raw: &str, start: u64, end: u64, exact: bool) -> Opt
     })
 }
 
+/// Decodes every `\ ` inside `query[from..to]` to `' '` with zero heap allocations when the
+/// decoded text fits in the 23-byte inline `str` buffer and one allocation otherwise.
+/// Caller ensures `from <= to` and both offsets lie on UTF-8 char boundaries.
+pub(crate) fn decode_escaped_spaces(query: &str, from: u64, to: u64) -> Str {
+    let raw = query.as_bytes();
+    let span: u64 = to.wrapping_sub(from);
+    // Each `\ ` shrinks two bytes to one, so every `<= 23`-byte decoded result has `span <= 46`.
+    // Staging on the stack skips `str.push`'s out-of-line inline-SSO path and avoids reserving a
+    // heap block when a 24..=46-byte raw span decodes to 23 bytes or fewer.
+    if span <= 46 {
+        let mut scratch: [u8; 46] = [0u8; 46];
+        let mut written: u64 = 0;
+        let mut i: u64 = from;
+        while i < to {
+            let b: u8 = raw[i as usize];
+            if b == b'\\' && i.wrapping_add(1) < to && raw[i.wrapping_add(1) as usize] == b' ' {
+                scratch[written as usize] = b' ';
+                i = i.wrapping_add(2);
+            } else {
+                scratch[written as usize] = b;
+                i = i.wrapping_add(1);
+            }
+            written = written.wrapping_add(1);
+        }
+        return bytes_to_str(&scratch[..written as usize]).unwrap_or_default();
+    }
+    let mut out: Str = Str::with_capacity(span as usize);
+    let mut segment: u64 = from;
+    let mut i: u64 = from;
+    let limit: u64 = to.wrapping_sub(1);
+    while i < limit {
+        let hit: u64 = rt::bytes::find_byte(raw, i, limit, b'\\');
+        if hit >= limit {
+            break;
+        }
+        if raw[hit.wrapping_add(1) as usize] == b' ' {
+            if hit > segment {
+                out.push_str(&query[segment as usize..hit as usize]);
+            }
+            segment = hit.wrapping_add(1);
+            i = hit.wrapping_add(2);
+        } else {
+            i = hit.wrapping_add(1);
+        }
+    }
+    if segment < to {
+        out.push_str(&query[segment as usize..to as usize]);
+    }
+    out
+}
+
 /// Parses one token produced by [[fuzzy.next_query_token]] using `fzf` 0.75.0 extended syntax,
 /// decoding `\ ` to `' '` only when `tok.has_escape` is `true` (zero extra allocation when
 /// `false`). Returns `None` when `tok` is empty, inverted, out of bounds, or not on UTF-8 char
@@ -187,31 +238,20 @@ pub fn parse_query_token(query: &str, tok: QueryToken, mode: QueryMode) -> Optio
     {
         return None;
     }
-    if tok.has_escape {
-        // hand: clone until std.text.replace accepts view str
-        let raw: Str = Str::from(&query[tok.start as usize..tok.end as usize]);
-        let decoded: Str = rt::text::replace(&raw, "\\ ", " ");
-        let Some(s) = classify_term(&decoded, 0, decoded.len() as u64, exact) else {
-            return None;
-        };
-        let text: Str = if s.from == 0 && s.to == decoded.len() as u64 {
-            decoded
-        } else {
-            Str::from(&decoded[s.from as usize..s.to as usize])
-        };
-        return Some(Term {
-            kind: s.kind,
-            negate: s.negate,
-            text,
-        });
-    }
+    // `\ ` decodes to a single `' '`, which never matches `!`, `^`, `'`, or `$` and never
+    // empties a non-empty payload, so classifying the raw span matches classifying after decode.
     let Some(s) = classify_term(query, tok.start, tok.end, exact) else {
         return None;
+    };
+    let text: Str = if tok.has_escape {
+        decode_escaped_spaces(query, s.from, s.to)
+    } else {
+        Str::from(&query[s.from as usize..s.to as usize])
     };
     Some(Term {
         kind: s.kind,
         negate: s.negate,
-        text: Str::from(&query[s.from as usize..s.to as usize]),
+        text,
     })
 }
 
@@ -256,21 +296,21 @@ pub(crate) fn count_ascii_case_diff(needle: &[u8], line: &[u8], at: u64) -> u64 
 #[inline]
 pub(crate) fn region_eq(needle: &[u8], line: &[u8], at: u64, fold: bool) -> bool {
     if fold {
-        'find_5: {
+        'find_7: {
             for k in 0..needle.len() as u64 {
                 let a: u8 = needle[k as usize];
                 let b: u8 = line[at.wrapping_add(k) as usize];
                 if a != b && to_lower(a) != to_lower(b) {
-                    break 'find_5 false;
+                    break 'find_7 false;
                 }
             }
             true
         }
     } else {
-        'find_7: {
+        'find_9: {
             for k in 0..needle.len() as u64 {
                 if needle[k as usize] != line[at.wrapping_add(k) as usize] {
-                    break 'find_7 false;
+                    break 'find_9 false;
                 }
             }
             true
@@ -974,7 +1014,7 @@ pub(crate) fn find_exact_ascii_cached(
 /// [[Matcher]] instances without invalidation.
 #[derive(Clone, Debug)]
 pub struct AnchorSlot {
-    pub(crate) needle: Bytes,
+    pub(crate) needle: Vec<u8>,
     pub(crate) tp: TermPrep,
     pub(crate) lps: Vec<u64>,
     pub(crate) uni_nf: Vec<u32>,
@@ -985,7 +1025,7 @@ pub(crate) fn make_term_prep(needle: &[u8], fold: bool) -> TermPrep {
     let flags: u8 = scan_needle_flags(needle);
     let is_ascii: bool = (flags & 1) == 0;
     let need_hay_ascii: bool = fold && is_ascii && (flags & 4) != 0;
-    let invalid_utf8: bool = !fold && !is_ascii && has_invalid_utf8(needle);
+    let invalid_utf8: bool = !fold && !is_ascii && !rt::bytes::is_valid_utf8(needle);
     TermPrep {
         fold,
         is_ascii,
@@ -1009,14 +1049,14 @@ impl AnchorSlot {
         let mut tp: TermPrep = make_term_prep(needle, matches!(fold, CaseFold::Fold));
         if needle.is_empty() {
             return AnchorSlot {
-                needle: Bytes::new(),
+                needle: Vec::new(),
                 tp,
                 lps: Vec::new(),
                 uni_nf: Vec::new(),
             };
         }
-        let mut owned: Bytes = Bytes::with_capacity(needle.len());
-        rt::push_bytes(&mut owned, needle);
+        let mut owned: Vec<u8> = Vec::with_capacity(needle.len());
+        owned.extend_from_slice(needle);
         let mut lps: Vec<u64> = Vec::new();
         let mut uni_nf: Vec<u32> = Vec::new();
         if needle.len() as u64 > EXACT_KMP_CUT {

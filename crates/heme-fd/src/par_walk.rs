@@ -19,12 +19,9 @@ DepthCap(Str),
 /// `-L` found a symlinked directory that names one of its own ancestors: it is never printed
 /// and never entered, and `--show-errors` says why, as `fd` does.
 Loop(Str),
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct DevIno {
-pub dev: u64,
-pub ino: u64,
+/// `-L` could not obtain a file identity for a directory (all-zero file number), so it is not
+/// entered to avoid unchecked symlink cycles; `--show-errors` reports why.
+NoFileId(Str),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -70,7 +67,7 @@ pub shown_prefix: Bytes,
 /// trailing separator. Empty when no `-p` search asked.
 pub abs_prefix: Bytes,
 pub root_ig: heme_walk::RootIgnore,
-pub root_anc: Vec<DevIno>,
+pub root_anc: Vec<FileId>,
 }
 
 /// One worker's records before they reach the shared writer: a [[Sink]] holds the bytes and the
@@ -199,45 +196,27 @@ requested
 heme_walk::compute_fd_plan(req)
 }
 
+pub(crate) fn fmt_par_diag(d: &ParDiag) -> Str {
+match d {
+ParDiag::ReadErr(p) => rt::text(&[&"hfd: ", &rt::text::escape_term_hazards(p), &" could not be read"]),
+ParDiag::DepthCap(p) => rt::text(&[&"hfd: ", &rt::text::escape_term_hazards(p), &": maximum search depth (", &heme_walk::MAX_DEPTH, &") exceeded"]),
+ParDiag::Loop(p) => rt::text(&[&"hfd: File system loop found: ", &rt::text::escape_term_hazards(p), &" points to an ancestor"]),
+ParDiag::NoFileId(p) => rt::text(&[&"hfd: ", &rt::text::escape_term_hazards(p), &": skipping directory under -L because its file identity is unavailable"]),
+}
+}
+
 pub(crate) fn report_par_diags(diags: &Vec<ParDiag>) {
 for d in diags.iter() {
-match d {
-ParDiag::ReadErr(p) => rt::sys::stdio::eprintln(&rt::text(&[&"hfd: ", &p, &" could not be read"])),
-ParDiag::DepthCap(p) => rt::sys::stdio::eprintln(&rt::text(&[&"hfd: ", &p, &": maximum search depth (", &heme_walk::MAX_DEPTH, &") exceeded"])),
-ParDiag::Loop(p) => rt::sys::stdio::eprintln(&rt::text(&[&"hfd: File system loop found: ", &p, &" points to an ancestor"])),
-}
+rt::sys::stdio::eprintln(&fmt_par_diag(d));
 }
 }
 
 pub(crate) fn drain_str_diags(errs: &mut Vec<Str>, diags: &mut Vec<ParDiag>) {
-let mut rev: Vec<Str> = Vec::new();
-while !errs.is_empty() {
-match errs.pop().ok_or(NotFound {}) {
-Ok(e) => rev.push(e),
-Err(NotFound {  }) => break,
+if errs.is_empty() {
+return;
 }
-}
-while !rev.is_empty() {
-match rev.pop().ok_or(NotFound {}) {
-Ok(e) => diags.push(ParDiag::ReadErr(e)),
-Err(NotFound {  }) => break,
-}
-}
-}
-
-pub(crate) fn drain_diags(src: &mut Vec<ParDiag>, dst: &mut Vec<ParDiag>) {
-let mut rev: Vec<ParDiag> = Vec::new();
-while !src.is_empty() {
-match src.pop().ok_or(NotFound {}) {
-Ok(d) => rev.push(d),
-Err(NotFound {  }) => break,
-}
-}
-while !rev.is_empty() {
-match rev.pop().ok_or(NotFound {}) {
-Ok(d) => dst.push(d),
-Err(NotFound {  }) => break,
-}
+for e in std::mem::replace(errs, Vec::new()) {
+diags.push(ParDiag::ReadErr(e));
 }
 }
 
@@ -253,7 +232,7 @@ rt::push_byte(&mut out, sep_byte_in(flavor));
 out
 }
 
-pub(crate) fn compute_shown_prefix_in(flavor: PathFlavor, raw_root: &[u8], cwd: &str, keep_cwd_pfx: bool) -> (Bytes, Bytes) {
+pub(crate) fn compute_shown_prefix(raw_root: &[u8], cwd: &str, keep_cwd_pfx: bool, flavor: PathFlavor) -> (Bytes, Bytes) {
 let base_sep: Bytes = ensure_trailing_slash_in(flavor, raw_root);
 let bv = &base_sep[..];
 if !cwd.is_empty() {
@@ -261,15 +240,11 @@ let resolved: Bytes = resolve_abs_bytes_in(flavor, cwd, bv);
 let abs_pfx: Bytes = ensure_trailing_slash_in(flavor, &resolved);
 return (base_sep, abs_pfx);
 }
-if keep_cwd_pfx || !has_dotslash_in(flavor, bv) {
+if keep_cwd_pfx || !has_dotslash(bv, flavor) {
 return (rt::clone_vec(&base_sep), base_sep);
 }
 let stripped: Bytes = bytes_from_slice(strip_cwd_display(bv));
 (base_sep, stripped)
-}
-
-pub(crate) fn compute_shown_prefix(raw_root: &[u8], cwd: &str, keep_cwd_pfx: bool) -> (Bytes, Bytes) {
-compute_shown_prefix_in(rt::path::host_flavor(), raw_root, cwd, keep_cwd_pfx)
 }
 
 pub(crate) fn make_bfd_root_job(raw_root: &[u8], root_idx: u64) -> heme_walk::DirJob {
@@ -278,6 +253,11 @@ rt::push_bytes(&mut pc, raw_root);
 let end: u32 = pc.len() as u64 as u32;
 rt::push_byte(&mut pc, 0);
 heme_walk::DirJob { ticket: 0, parent_ticket: 0, entry_ord: 0, depth: 0, parent_pin: None, known_dev: root_idx, pre_own_dsize: 0, path_cstr: pc, leaf_off: end, rel_off: end, need_own_stat: false, follow_self: true, known_ino: 0, ancestors: Vec::new() }
+}
+
+/// Formats raw OS path bytes for `ParDiag` without collapsing ill-formed UTF-8 to `U+FFFD`.
+pub(crate) fn format_raw_path(raw: &[u8]) -> Str {
+rt::OsPath::from_bytes(raw).display_safe()
 }
 
 pub(crate) fn format_raw_child_path(base_dir_sep: &[u8], dir_rel: &[u8], leaf: &[u8]) -> Str {
@@ -294,7 +274,7 @@ rt::push_bytes(&mut b, dir_rel);
 rt::push_byte(&mut b, sep);
 }
 rt::push_bytes(&mut b, leaf);
-rt::text::from_utf8_lossy(&b)
+rt::OsPath::from_owned_bytes(b).display_safe()
 }
 
 #[inline]
@@ -302,31 +282,19 @@ pub(crate) fn fill_dir_disp(shown_prefix: &[u8], dir_rel: &[u8], dir_disp: &mut 
 dir_disp.clear();
 rt::push_bytes(dir_disp, shown_prefix);
 if !dir_rel.is_empty() {
+if shown_prefix.is_empty() && dir_rel[0] == b'-' {
+rt::push_bytes(dir_disp, "./".as_bytes());
+}
 rt::push_bytes(dir_disp, dir_rel);
 rt::push_byte(dir_disp, sep_byte_in(rt::path::host_flavor()));
 }
 }
 
-pub(crate) fn dir_self_dev_ino(dir: &DirFd) -> Option<DevIno> {
-match 'try_6: {
-let st: CStat = match dir.borrow().fstat() { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
-Ok(Some(DevIno { dev: rt::sys::stat_dev(st), ino: rt::sys::stat_ino(st) }))
+pub(crate) fn child_target_dev_ino(dir: &DirFd, buf: &Bytes, off: u64, len: u64, st: &mut CStat) -> Option<FileId> {
+match 'try_3: {
+match dir.fstatat_in(buf, off, len, st, 0) { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
+Ok(rt::sys::stat_meta(*st).file_id())
 } { Ok(v) => v, Err(Errno { .. }) => None, }
-}
-
-pub(crate) fn child_target_dev_ino(dir: &DirFd, buf: &Bytes, off: u64, len: u64, st: &mut CStat) -> Option<DevIno> {
-match 'try_7: {
-match dir.fstatat_in(buf, off, len, st, 0) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
-Ok(Some(DevIno { dev: rt::sys::stat_dev(*st), ino: rt::sys::stat_ino(*st) }))
-} { Ok(v) => v, Err(Errno { .. }) => None, }
-}
-
-/// The `st_dev` of the directory open as `dir`, `--one-file-system`'s reference point.
-pub(crate) fn dir_dev_of(dir: &DirFd) -> Option<u64> {
-match dir_self_dev_ino(dir) {
-Some(id) => Some(id.dev),
-None => None,
-}
 }
 
 /// Whether `--one-file-system` makes `names[off..off + len]` a mount boundary: a child directory
@@ -340,16 +308,16 @@ let flags: i32 = if follow {
 rt::os::AT_SYMLINK_NOFOLLOW
 };
 let mut st: CStat = rt::sys::zero_stat();
-match 'try_8: {
-match dir.fstatat_in(names, off, len, &mut st, flags) { Ok(v) => v, Err(e) => break 'try_8 Err(e) };
+match 'try_4: {
+match dir.fstatat_in(names, off, len, &mut st, flags) { Ok(v) => v, Err(e) => break 'try_4 Err(e) };
 Ok(rt::sys::stat_dev(st) != parent_dev)
 } { Ok(v) => v, Err(Errno { .. }) => false, }
 }
 
 #[inline]
-pub(crate) fn anc_contains(anc: &[DevIno], needle: DevIno) -> bool {
+pub(crate) fn anc_contains(anc: &[FileId], needle: FileId) -> bool {
 for &a in anc.iter() {
-if a.dev == needle.dev && a.ino == needle.ino {
+if a == needle {
 return true;
 }
 }
@@ -358,7 +326,7 @@ false
 
 /// Whether a directory whose own identity is known may descend: an unknown identity (a failed
 /// `fstatat`) and any strict ancestor are refused, so the check fails closed, never open.
-pub(crate) fn anc_may_descend(known: bool, id: DevIno, strict: &[DevIno]) -> bool {
+pub(crate) fn anc_may_descend(known: bool, id: FileId, strict: &[FileId]) -> bool {
 known && !anc_contains(strict, id)
 }
 
@@ -407,7 +375,17 @@ true
 }
 }
 
-pub(crate) fn check_and_extend_anc(anc_mx: &Mutex<Vec<Vec<DevIno>>>, root_anc: &[DevIno], anc_id: u32, cid: DevIno, want_child: bool) -> (bool, u32) {
+#[inline]
+pub(crate) fn extend_anc_chain(base: &[FileId], id: FileId) -> Vec<FileId> {
+let mut next: Vec<FileId> = Vec::with_capacity(base.len() + 1);
+for &a in base.iter() {
+next.push(a);
+}
+next.push(id);
+next
+}
+
+pub(crate) fn check_and_extend_anc(anc_mx: &Mutex<Vec<Vec<FileId>>>, root_anc: &[FileId], anc_id: u32, cid: FileId, want_child: bool) -> (bool, u32) {
 if anc_id == 0 {
 if anc_contains(root_anc, cid) {
 return (true, 0);
@@ -415,82 +393,79 @@ return (true, 0);
 if !want_child {
 return (false, 0);
 }
-let id: u32 = rt::sure(anc_mx.with(|tbl: &mut Vec<Vec<DevIno>>| -> Result<_, std::convert::Infallible> {
-let mut next: Vec<DevIno> = Vec::with_capacity(root_anc.len() + 1);
-for &a in root_anc.iter() {
-next.push(a);
-}
-next.push(cid);
-tbl.push(next);
+let id: u32 = rt::sure(anc_mx.with(|tbl: &mut Vec<Vec<FileId>>| -> Result<_, std::convert::Infallible> {
+tbl.push(extend_anc_chain(root_anc, cid));
 Ok(tbl.len() as u64 as u32)
 }));
 return (false, id);
 }
 let idx: u64 = anc_id as u64 - 1;
-rt::sure(anc_mx.with(|tbl: &mut Vec<Vec<DevIno>>| -> Result<_, std::convert::Infallible> {
+rt::sure(anc_mx.with(|tbl: &mut Vec<Vec<FileId>>| -> Result<_, std::convert::Infallible> {
 if anc_contains(&tbl[idx as usize], cid) {
 return Ok((true, 0));
 }
 if !want_child {
 return Ok((false, 0));
 }
-let mut next: Vec<DevIno> = Vec::with_capacity(tbl[idx as usize].len() + 1);
-for &a in tbl[idx as usize].iter() {
-next.push(a);
-}
-next.push(cid);
+let next: Vec<FileId> = extend_anc_chain(&tbl[idx as usize], cid);
 tbl.push(next);
 Ok((false, tbl.len() as u64 as u32))
 }))
 }
 
-/// The opened `dir`'s own `(dev, ino)` checked against its strict ancestors: a directory swapped
-/// for a symlink to an ancestor between the pre-open `fstatat` and the `openat` is caught here,
-/// because this reads the descriptor actually opened. Returns `.None` on a cycle (or a failed
-/// `fstatat`, failing closed), else the ancestor-chain id naming this directory, reusing
-/// `cur_anc_id` when its chain already ends in the opened identity.
-pub(crate) fn opened_dir_ancestor(anc_mx: &Mutex<Vec<Vec<DevIno>>>, root_anc: &[DevIno], cur_anc_id: u32, parent_anc_id: u32, dir: &DirFd) -> Option<u32> {
-let self_id: DevIno = match dir_self_dev_ino(dir) {
-Some(id) => id,
-None => return None,
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum OpenedAnc {
+Enter(u32),
+Loop,
+NoFileId,
+StatFailed,
+}
+
+/// Checks an opened directory's `FileId` against its strict ancestors. An unavailable (`None`)
+/// file number returns `.NoFileId` (failing closed with a diagnostic) rather than descending
+/// unchecked, because `walk.MAX_DEPTH` is 4096 and two self-symlinks would still branch
+/// exponentially. Reuses `cur_anc_id` when its chain already ends in the opened identity.
+pub(crate) fn opened_stat_ancestor(anc_mx: &Mutex<Vec<Vec<FileId>>>, root_anc: &[FileId], cur_anc_id: u32, parent_anc_id: u32, id: Option<FileId>) -> OpenedAnc {
+let Some(self_id) = id else {
+return OpenedAnc::NoFileId;
 };
 let strict_ok: bool = if parent_anc_id == 0 {
 anc_may_descend(true, self_id, root_anc)
 } else {
-rt::sure(anc_mx.with(|tbl: &mut Vec<Vec<DevIno>>| -> Result<_, std::convert::Infallible> { Ok(anc_may_descend(true, self_id, &tbl[(parent_anc_id as u64 - 1) as usize])) }))
+rt::sure(anc_mx.with(|tbl: &mut Vec<Vec<FileId>>| -> Result<_, std::convert::Infallible> { Ok(anc_may_descend(true, self_id, &tbl[(parent_anc_id as u64 - 1) as usize])) }))
 };
 if !strict_ok {
-return None;
+return OpenedAnc::Loop;
 }
 if cur_anc_id != 0 {
-let reuse: bool = rt::sure(anc_mx.with(|tbl: &mut Vec<Vec<DevIno>>| -> Result<_, std::convert::Infallible> {
+let reuse: bool = rt::sure(anc_mx.with(|tbl: &mut Vec<Vec<FileId>>| -> Result<_, std::convert::Infallible> {
 let chain = &tbl[(cur_anc_id as u64 - 1) as usize];
-Ok(!chain.is_empty() && chain[chain.len() - 1].dev == self_id.dev && chain[chain.len() - 1].ino == self_id.ino)
+Ok(!chain.is_empty() && chain[chain.len() - 1] == self_id)
 }));
 if reuse {
-return Some(cur_anc_id);
+return OpenedAnc::Enter(cur_anc_id);
 }
 }
-let next_id: u32 = rt::sure(anc_mx.with(|tbl: &mut Vec<Vec<DevIno>>| -> Result<_, std::convert::Infallible> {
-let mut next: Vec<DevIno> = if parent_anc_id == 0 {
-Vec::with_capacity(root_anc.len() + 1)
+let next_id: u32 = rt::sure(anc_mx.with(|tbl: &mut Vec<Vec<FileId>>| -> Result<_, std::convert::Infallible> {
+let base = if parent_anc_id == 0 {
+root_anc
 } else {
-Vec::with_capacity(tbl[(parent_anc_id as u64 - 1) as usize].len() + 1)
+&tbl[(parent_anc_id as u64 - 1) as usize]
 };
-if parent_anc_id == 0 {
-for &a in root_anc.iter() {
-next.push(a);
-}
-} else {
-for &a in tbl[(parent_anc_id as u64 - 1) as usize].iter() {
-next.push(a);
-}
-}
-next.push(self_id);
+let next: Vec<FileId> = extend_anc_chain(base, self_id);
 tbl.push(next);
 Ok(tbl.len() as u64 as u32)
 }));
-Some(next_id)
+OpenedAnc::Enter(next_id)
+}
+
+/// The opened `dir`'s own `FileId` checked against its strict ancestors: a directory swapped for a
+/// symlink to an ancestor between the pre-open `fstatat` and the `openat` is caught here because
+/// this reads the descriptor actually opened. Fails closed on `.Loop`, `.NoFileId`, or
+/// `.StatFailed`.
+pub(crate) fn opened_dir_ancestor(anc_mx: &Mutex<Vec<Vec<FileId>>>, root_anc: &[FileId], cur_anc_id: u32, parent_anc_id: u32, dir: &DirFd) -> OpenedAnc {
+let id: Option<FileId> = match heme_walk::dir_file_id(dir) { Ok(v) => v, Err(Errno { .. }) => return OpenedAnc::StatFailed, };
+opened_stat_ancestor(anc_mx, root_anc, cur_anc_id, parent_anc_id, id)
 }
 
 pub(crate) fn empty_entry_in_dir(dir: &DirFd, leaf: &[u8], kind: FileKind, follow: bool, buf: &mut Bytes) -> Result<bool, Errno> {
@@ -525,8 +500,8 @@ OutMode::Capture => {
 rt::push_bytes(&mut po.captured, view);
 true
 },
-OutMode::Stdout => match 'try_16: {
-let ok: bool = match rt::sys::stdio::write_out_or_broken_pipe(view) { Ok(v) => v, Err(e) => break 'try_16 Err(e) };
+OutMode::Stdout => match 'try_9: {
+let ok: bool = match rt::sys::stdio::write_out_or_broken_pipe(view) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
 if !ok {
 po.epipe = true;
 }
@@ -612,12 +587,7 @@ stop.store(1, rt::sync::Ordering::Release);
 return;
 }
 self.sink.record(prefix, body, lo, hi, dir);
-if last {
-stop.store(1, rt::sync::Ordering::Release);
-let _ = flush_par_buf(self, out_mx, stop);
-return;
-}
-if self.sink.stop {
+if last || self.sink.stop {
 stop.store(1, rt::sync::Ordering::Release);
 let _ = flush_par_buf(self, out_mx, stop);
 return;
@@ -645,7 +615,7 @@ let mut body = raw_root;
 if opts.absolute {
 owned = resolve_abs_bytes_in(flavor, cwd, raw_root);
 body = &owned;
-} else if !(keep_cwd_pfx || !has_dotslash(raw_root)) {
+} else if !(keep_cwd_pfx || !has_dotslash(raw_root, rt::path::host_flavor())) {
 body = strip_cwd_display(raw_root);
 }
 let mut span: Span = Span { lo: 0, hi: 0 };
@@ -667,7 +637,7 @@ match probe_entry_path(raw_root, needs, kind, true, opts) {
 ProbeOutcome::Pass => {},
 ProbeOutcome::Reject => return,
 ProbeOutcome::ReadErr => {
-wb.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(raw_root)));
+wb.diags.push(ParDiag::ReadErr(format_raw_path(raw_root)));
 return;
 },
 }
@@ -779,7 +749,7 @@ kept.push(it);
 }
 }
 
-pub(crate) fn emit_and_queue_slab_items(opts: &Options, pat: &Pattern, ext: &ExtFilter, want_mask: u16, use_kept: bool, files_pre_filtered: bool, dir: &DirFd, job: &heme_walk::DirJob, rmeta: &ParRoot, dir_rel: &[u8], child_dig_id: u64, anc_mx: &Mutex<Vec<Vec<DevIno>>>, ws: &mut ParWorkerScratch, wb: &mut ParWorkerBuf, out_mx: &Mutex<ParOut>, stop: &Atomic<u32>) {
+pub(crate) fn emit_and_queue_slab_items(opts: &Options, pat: &Pattern, ext: &ExtFilter, want_mask: u16, use_kept: bool, files_pre_filtered: bool, dir: &DirFd, job: &heme_walk::DirJob, rmeta: &ParRoot, dir_rel: &[u8], child_dig_id: u64, anc_mx: &Mutex<Vec<Vec<FileId>>>, ws: &mut ParWorkerScratch, wb: &mut ParWorkerBuf, out_mx: &Mutex<ParOut>, stop: &Atomic<u32>) {
 let entry_depth: u64 = job.depth as u64 + 1;
 let descend_depth_ok: bool = depth_lt(entry_depth, opts.max_depth);
 let emit_depth_ok: bool = entry_depth >= opts.min_depth && depth_le(entry_depth, opts.max_depth);
@@ -864,7 +834,7 @@ fill_dir_disp(&rmeta.shown_prefix, dir_rel, &mut ws.dir_disp);
 // `--one-file-system` compares every child directory with this one's own `st_dev`; without
 // the flag nothing is stat'ed, so the ordinary walk stays `lstat`-free.
 let parent_dev: Option<u64> = if opts.one_file_system {
-dir_dev_of(dir)
+heme_walk::dir_dev(dir)
 } else {
 None
 };
@@ -972,7 +942,7 @@ ok
 
 /// Fast zero-slab streaming `DirCursor` pass used when `opts.no_ignore` (`-I` / `-u`) and
 /// `!sort_entries`: streams directly from kernel `dent_buf` into `wb.out` and `ws.child_jobs`.
-pub(crate) fn scan_open_dir_fast_no_ignore(opts: &Options, pat: &Pattern, ext: &ExtFilter, excl: &ExcludeFilter, want_mask: u16, dir: &DirFd, job: &heme_walk::DirJob, rmeta: &ParRoot, anc_mx: &Mutex<Vec<Vec<DevIno>>>, ws: &mut ParWorkerScratch, wb: &mut ParWorkerBuf, out_mx: &Mutex<ParOut>, stop: &Atomic<u32>) {
+pub(crate) fn scan_open_dir_fast_no_ignore(opts: &Options, pat: &Pattern, ext: &ExtFilter, excl: &ExcludeFilter, want_mask: u16, dir: &DirFd, job: &heme_walk::DirJob, rmeta: &ParRoot, anc_mx: &Mutex<Vec<Vec<FileId>>>, ws: &mut ParWorkerScratch, wb: &mut ParWorkerBuf, out_mx: &Mutex<ParOut>, stop: &Atomic<u32>) {
 ws.child_jobs.clear();
 let flen: u64 = job.full_len();
 let ro: u64 = job.rel_off as u64;
@@ -994,23 +964,23 @@ fill_dir_disp(&rmeta.shown_prefix, dir_rel, &mut ws.dir_disp);
 }
 let fast_leaf: bool = !has_excl && opts.ignore_contain.is_empty() && !opts.one_file_system && !opts.follow && !opts.prune && !wants_bulk_meta(want_mask, opts) && !matches!(pat.reach, Reach::Path) && (wb.sink.plain || wb.sink.color_only) && !wb.sink.shared && entry_depth < heme_walk::MAX_DEPTH;
 let parent_dev: Option<u64> = if matches!(lcfg_opt, None) && opts.one_file_system {
-dir_dev_of(dir)
+heme_walk::dir_dev(dir)
 } else {
 None
 };
 let show_hidden: bool = opts.hidden;
 let mut cur: DirCursor = rt::DirCursor::new();
 let mut dent = if lcfg_opt.is_none() { std::mem::take(&mut ws.dent_buf) } else { Bytes::new() };
-let list_ok: bool = match 'try_24: {
+let list_ok: bool = match 'try_17: {
 if let Some((cfg, scfg)) = &lcfg_opt {
 let empty_dig: heme_walk::DirIgnore = heme_walk::DirIgnore::root(false);
 let excl_v = &opts.excludes[..];
-while match cur.read_chunk(dir, &mut ws.dent_buf, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
+while match cur.read_chunk(dir, &mut ws.dent_buf, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_17 Err(e) } {
 if stop.load(rt::sync::Ordering::Relaxed) != 0 {
 break;
 }
 if !drain_linux_par_chunk(dir, cur.chunk_bytes(), job, dir_rel, *cfg, scfg, ext, excl, excl_v, pat, &rmeta.root_ig, &empty_dig, ws, wb, out_mx, stop) {
-break 'try_24 Err(Errno { code: libc::EINVAL });
+break 'try_17 Err(Errno { code: libc::EINVAL });
 }
 if stop.load(rt::sync::Ordering::Relaxed) != 0 {
 break;
@@ -1018,7 +988,7 @@ break;
 }
 } else if fast_leaf {
 let disp_v = &ws.dir_disp[..];
-while match cur.read_chunk(dir, &mut dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
+while match cur.read_chunk(dir, &mut dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_17 Err(e) } {
 if stop.load(rt::sync::Ordering::Relaxed) != 0 {
 break;
 }
@@ -1035,7 +1005,7 @@ let (d, nb, ok) = write_cursor_dent_batch(dir, &mut cur, &dent, dent_v, disp_v, 
 done = d;
 need_big = nb;
 if !ok {
-break 'try_24 Err(Errno { code: libc::EINVAL });
+break 'try_17 Err(Errno { code: libc::EINVAL });
 }
 }
 for i in 0u64..ws.dir_spans.len() as u64 {
@@ -1052,9 +1022,9 @@ break;
 }
 } else {
 let shared_stop: bool = wb.sink.shared;
-while match cur.read_chunk(dir, &mut dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
+while match cur.read_chunk(dir, &mut dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_17 Err(e) } {
 let dent_v = &dent[..];
-while let Some(ent) = match cur.next_in_chunk(&dent) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
+while let Some(ent) = match cur.next_in_chunk(&dent) { Ok(v) => v, Err(e) => break 'try_17 Err(e) } {
 if shared_stop && stop.load(rt::sync::Ordering::Relaxed) != 0 {
 break;
 }
@@ -1063,8 +1033,8 @@ continue;
 }
 let mut kind: FileKind = heme_walk::resolve_dirent_kind(dir, &dent, ent, &mut ws.st);
 if opts.follow && matches!(kind, FileKind::Symlink) {
-let ok_f: bool = match 'try_31: {
-match dir.fstatat_in(&dent, ent.name_off, ent.name_len, &mut ws.st, 0) { Ok(v) => v, Err(e) => break 'try_31 Err(e) };
+let ok_f: bool = match 'try_24: {
+match dir.fstatat_in(&dent, ent.name_off, ent.name_len, &mut ws.st, 0) { Ok(v) => v, Err(e) => break 'try_24 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 if ok_f {
@@ -1134,7 +1104,7 @@ ws.dent_buf = dent;
 }
 if !list_ok {
 ws.child_jobs.clear();
-wb.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(&job.path_cstr[..flen as usize])));
+wb.diags.push(ParDiag::ReadErr(format_raw_path(&job.path_cstr[..flen as usize])));
 }
 shrink_par_scratch(ws);
 }
@@ -1154,13 +1124,19 @@ drain_str_diags(&mut ig_errs, &mut wb.diags);
 }
 
 /// Scans open non-root directory `dir` (`job.depth >= 1`) with full ignore-stack or sorted support.
-pub(crate) fn scan_open_subdir(opts: &Options, pat: &Pattern, ext: &ExtFilter, excl: &ExcludeFilter, want_mask: u16, sort_entries: bool, dir: &DirFd, job: &mut heme_walk::DirJob, rmeta: &ParRoot, dig_mx: &Mutex<heme_walk::DigBank>, anc_mx: &Mutex<Vec<Vec<DevIno>>>, ws: &mut ParWorkerScratch, wb: &mut ParWorkerBuf, out_mx: &Mutex<ParOut>, stop: &Atomic<u32>) {
+pub(crate) fn scan_open_subdir(opts: &Options, pat: &Pattern, ext: &ExtFilter, excl: &ExcludeFilter, want_mask: u16, sort_entries: bool, dir: &DirFd, job: &mut heme_walk::DirJob, rmeta: &ParRoot, dig_mx: &Mutex<heme_walk::DigBank>, anc_mx: &Mutex<Vec<Vec<FileId>>>, ws: &mut ParWorkerScratch, wb: &mut ParWorkerBuf, out_mx: &Mutex<ParOut>, stop: &Atomic<u32>) {
 if opts.follow {
 match opened_dir_ancestor(anc_mx, &rmeta.root_anc, job.ticket, job.parent_ticket, dir) {
-Some(id) => {
+OpenedAnc::Enter(id) => {
 job.ticket = id;
 },
-None => {
+reason => {
+let disp: Str = format_raw_path(&job.path_cstr[..job.full_len() as usize]);
+match reason {
+OpenedAnc::Loop => wb.diags.push(ParDiag::Loop(disp)),
+OpenedAnc::NoFileId => wb.diags.push(ParDiag::NoFileId(disp)),
+OpenedAnc::StatFailed | OpenedAnc::Enter(_) => wb.diags.push(ParDiag::ReadErr(disp)),
+}
 heme_walk::release_dig(dig_mx, job.pre_own_dsize);
 ws.child_jobs.clear();
 return;
@@ -1211,7 +1187,7 @@ if let Some((cfg, scfg)) = try_linux_cfg(opts, want_mask, pat, &wb.sink, entry_d
 let (rok, status, filled1) = linux_read_dir_or_slab(dir, PAR_DENT_CHUNK, !opts.no_ignore, drop_files || !cfg.emit_ok, ext, can_pre_pat, pat, &mut ws.dent_buf, &mut ws.dent_eof, &mut dm, &mut ws.st, &mut ws.names, &mut ws.items);
 if !rok {
 heme_walk::release_dig(dig_mx, dig_id);
-wb.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(disp_dir)));
+wb.diags.push(ParDiag::ReadErr(format_raw_path(disp_dir)));
 shrink_par_scratch(ws);
 return;
 }
@@ -1226,7 +1202,7 @@ l_scfg = scfg;
 }
 }
 if loaded_mode == 0 {
-let dm_res: Result<heme_walk::DirMeta, i32> = match 'try_32: {
+let dm_res: Result<heme_walk::DirMeta, i32> = match 'try_25: {
 Ok(Ok(match heme_walk::list_dir_raw(dir, lcfg, |leaf| {
 if drop_files {
 return false;
@@ -1238,13 +1214,13 @@ if can_pre_pat && !pat.matches_leaf(leaf) {
 return false;
 }
 true
-}, &mut ws.dent_buf, &mut ws.names, &mut ws.items) { Ok(v) => v, Err(e) => break 'try_32 Err(e) }))
+}, &mut ws.dent_buf, &mut ws.names, &mut ws.items) { Ok(v) => v, Err(e) => break 'try_25 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 dm = match dm_res {
 Ok(d) => d,
 Err(_) => {
 heme_walk::release_dig(dig_mx, dig_id);
-wb.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(disp_dir)));
+wb.diags.push(ParDiag::ReadErr(format_raw_path(disp_dir)));
 shrink_par_scratch(ws);
 return;
 },
@@ -1287,7 +1263,7 @@ ok = drain_linux_par_chunk(dir, single_filled, job, dir_rel, l_cfg, &l_scfg, ext
 }
 if !ok {
 ws.child_jobs.clear();
-wb.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(disp_dir)));
+wb.diags.push(ParDiag::ReadErr(format_raw_path(disp_dir)));
 }
 } else {
 let base_rules: bool = !opts.excludes.is_empty() || rmeta.root_ig.has_any_rules();
@@ -1361,11 +1337,11 @@ match parent_dir {
 Some(pdir) => {
 let loff: u64 = job.leaf_off as u64;
 let nlen: u64 = job.leaf_len();
-let res: Result<DirFd, i32> = match 'try_34: {
+let res: Result<DirFd, i32> = match 'try_27: {
 Ok(if follow {
-Ok(match pdir.open_dir_at_in(&job.path_cstr, loff, nlen) { Ok(v) => v, Err(e) => break 'try_34 Err(e) })
+Ok(match pdir.open_dir_at_in(&job.path_cstr, loff, nlen) { Ok(v) => v, Err(e) => break 'try_27 Err(e) })
 } else {
-Ok(match pdir.open_dir_at_nofollow_in(&job.path_cstr, loff, nlen) { Ok(v) => v, Err(e) => break 'try_34 Err(e) })
+Ok(match pdir.open_dir_at_nofollow_in(&job.path_cstr, loff, nlen) { Ok(v) => v, Err(e) => break 'try_27 Err(e) })
 })
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 rt::DirFd::close_quiet(pdir);
@@ -1387,8 +1363,8 @@ if let Some(pin) = job.parent_pin {
 job.parent_pin = None;
 let loff: u64 = job.leaf_off as u64;
 let nlen: u64 = job.leaf_len();
-let res: Result<DirFd, i32> = match 'try_35: {
-Ok(Ok(match pins.open_dir_at_nofollow_in(pin, &job.path_cstr, loff, nlen) { Ok(v) => v, Err(e) => break 'try_35 Err(e) }))
+let res: Result<DirFd, i32> = match 'try_28: {
+Ok(Ok(match pins.open_dir_at_nofollow_in(pin, &job.path_cstr, loff, nlen) { Ok(v) => v, Err(e) => break 'try_28 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 pins.release(pin);
 match res {
@@ -1402,8 +1378,8 @@ return (job, Err(code));
 heme_walk::detach_job_pin(&mut job, pins);
 }
 let flen: u64 = job.full_len();
-let res: Result<DirFd, i32> = match 'try_36: {
-Ok(Ok(match open_cstr_dir_fast(&job.path_cstr, flen, cwd, job.follow_self || follow) { Ok(v) => v, Err(e) => break 'try_36 Err(e) }))
+let res: Result<DirFd, i32> = match 'try_29: {
+Ok(Ok(match open_cstr_dir_fast(&job.path_cstr, flen, cwd, job.follow_self || follow) { Ok(v) => v, Err(e) => break 'try_29 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 (job, res)
 }
@@ -1419,21 +1395,21 @@ if !matches!(os, Os::Windows) && flen > 0 && flen < (if matches!(os, Os::Linux) 
 900
 }) {
 let at: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-let end_37__: rt::Flow<std::convert::Infallible, _, std::convert::Infallible, std::convert::Infallible> = 'defer_37: {
+let end_30__: rt::Flow<std::convert::Infallible, _, std::convert::Infallible, std::convert::Infallible> = 'defer_30: {
 if follow {
-break 'defer_37 rt::Flow::Return(at.open_dir_at_in(path_cstr, 0, flen));
+break 'defer_30 rt::Flow::Return(at.open_dir_at_in(path_cstr, 0, flen));
 }
-break 'defer_37 rt::Flow::Return(at.open_dir_at_nofollow_in(path_cstr, 0, flen));
+break 'defer_30 rt::Flow::Return(at.open_dir_at_nofollow_in(path_cstr, 0, flen));
 };
 let _ = rt::DirFd::into_raw(at);
-match end_37__ {
+match end_30__ {
 rt::Flow::Return(v) => return v,
 }
 }
 open_walk_dir_bytes(&path_cstr[..flen as usize], cwd, follow)
 }
 
-pub(crate) fn run_par_worker(opts: &Options, pat: &Pattern, ext: &ExtFilter, excl: &ExcludeFilter, want_mask: u16, pin_budget: u32, cwd: &str, roots: &[ParRoot], sh: &(Channel<heme_walk::DirJob>, Atomic<u64>, Atomic<u32>, Atomic<u32>, heme_walk::StealConfig), dig_mx: &Mutex<heme_walk::DigBank>, anc_mx: &Mutex<Vec<Vec<DevIno>>>, out_mx: &Mutex<ParOut>, stop: &Atomic<u32>, ws_in: ParWorkerScratch, wb_in: ParWorkerBuf) -> Vec<ParDiag> {
+pub(crate) fn run_par_worker(opts: &Options, pat: &Pattern, ext: &ExtFilter, excl: &ExcludeFilter, want_mask: u16, pin_budget: u32, cwd: &str, roots: &[ParRoot], sh: &(Channel<heme_walk::DirJob>, Atomic<u64>, Atomic<u32>, Atomic<u32>, heme_walk::StealConfig), dig_mx: &Mutex<heme_walk::DigBank>, anc_mx: &Mutex<Vec<Vec<FileId>>>, out_mx: &Mutex<ParOut>, stop: &Atomic<u32>, ws_in: ParWorkerScratch, wb_in: ParWorkerBuf) -> Vec<ParDiag> {
 let eff_pin_budget: u32 = if opts.follow {
 0
 } else {
@@ -1463,7 +1439,7 @@ match open_res {
 Err(_) => {
 heme_walk::release_dig(dig_mx, job.pre_own_dsize);
 let flen: u64 = job.full_len();
-wb.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(&job.path_cstr[..flen as usize])));
+wb.diags.push(ParDiag::ReadErr(format_raw_path(&job.path_cstr[..flen as usize])));
 if heme_walk::StealWorker::finish_failed_dir(sh) {
 break None;
 }
@@ -1502,34 +1478,18 @@ release_job_vec_digs(dig_mx, &leftover);
 wb.diags
 }
 
-pub(crate) fn append_jobs_in_order(src: &mut Vec<heme_walk::DirJob>, dst: &mut Vec<heme_walk::DirJob>) {
-let mut rev: Vec<heme_walk::DirJob> = Vec::new();
-while !src.is_empty() {
-match src.pop().ok_or(NotFound {}) {
-Ok(cj) => rev.push(cj),
-Err(NotFound {  }) => break,
-}
-}
-while !rev.is_empty() {
-match rev.pop().ok_or(NotFound {}) {
-Ok(cj) => dst.push(cj),
-Err(NotFound {  }) => break,
-}
-}
-}
-
-pub(crate) fn prepare_and_scan_root_dir(opts: &Options, pat: &Pattern, ext: &ExtFilter, excl: &ExcludeFilter, want_mask: u16, sort_entries: bool, cwd: &str, keep_cwd_pfx: bool, global_ignore: &Option<Str>, raw_root: &[u8], root_idx: u64, pre_fd: i32, anc_mx: &Mutex<Vec<Vec<DevIno>>>, par_roots: &mut Vec<ParRoot>, seeds: &mut Vec<heme_walk::DirJob>, ws: &mut ParWorkerScratch, wb: &mut ParWorkerBuf, out_mx: &Mutex<ParOut>, stop: &Atomic<u32>) {
+pub(crate) fn prepare_and_scan_root_dir(opts: &Options, pat: &Pattern, ext: &ExtFilter, excl: &ExcludeFilter, want_mask: u16, sort_entries: bool, cwd: &str, keep_cwd_pfx: bool, global_ignore: &Option<Str>, raw_root: &[u8], root_idx: u64, pre_fd: i32, anc_mx: &Mutex<Vec<Vec<FileId>>>, par_roots: &mut Vec<ParRoot>, seeds: &mut Vec<heme_walk::DirJob>, ws: &mut ParWorkerScratch, wb: &mut ParWorkerBuf, out_mx: &Mutex<ParOut>, stop: &Atomic<u32>) {
 let dir_res: Result<DirFd, i32> = if pre_fd >= 0 {
 Ok(rt::DirFd::from_raw(pre_fd))
 } else {
-match 'try_41: {
-Ok(Ok(match open_walk_dir_bytes(raw_root, cwd, true) { Ok(v) => v, Err(e) => break 'try_41 Err(e) }))
+match 'try_32: {
+Ok(Ok(match open_walk_dir_bytes(raw_root, cwd, true) { Ok(v) => v, Err(e) => break 'try_32 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), }
 };
 let root_dir: DirFd = match dir_res {
 Ok(d) => d,
 Err(_) => {
-wb.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(raw_root)));
+wb.diags.push(ParDiag::ReadErr(format_raw_path(raw_root)));
 return;
 },
 };
@@ -1557,8 +1517,9 @@ ensure_trailing_slash_in(rt::path::host_flavor(), &pre)
 } else {
 Bytes::new()
 };
-let root_anc: Vec<DevIno> = if opts.follow {
-match dir_self_dev_ino(root_dir) {
+let root_anc: Vec<FileId> = if opts.follow {
+let rid: Option<FileId> = match heme_walk::dir_file_id(root_dir) { Ok(v) => v, Err(Errno { .. }) => None, };
+match rid {
 Some(id) => vec![id],
 None => Vec::new(),
 }
@@ -1570,7 +1531,7 @@ if opts.no_ignore && !sort_entries && opts.custom_ignores.is_empty() {
 let rmeta_fast: ParRoot = ParRoot { base_dir_sep, shown_prefix, abs_prefix, root_ig: heme_walk::RootIgnore::empty(), root_anc };
 scan_open_dir_fast_no_ignore(opts, pat, ext, excl, want_mask, root_dir, &rjob, &rmeta_fast, anc_mx, ws, wb, out_mx, stop);
 par_roots.push(rmeta_fast);
-append_jobs_in_order(&mut ws.child_jobs, seeds);
+rt::append_move(seeds, std::mem::replace(&mut ws.child_jobs, Vec::new()));
 return;
 }
 let lcfg: heme_walk::RawListConfig = heme_walk::RawListConfig {
@@ -1586,13 +1547,13 @@ files_and_dirs_only: false,
 drop_hidden_dirs: false,
 filter_files: false
 };
-let dm_res: Result<heme_walk::DirMeta, i32> = match 'try_42: {
-Ok(Ok(match heme_walk::list_dir_raw(root_dir, lcfg, |_leaf| true, &mut ws.dent_buf, &mut ws.names, &mut ws.items) { Ok(v) => v, Err(e) => break 'try_42 Err(e) }))
+let dm_res: Result<heme_walk::DirMeta, i32> = match 'try_33: {
+Ok(Ok(match heme_walk::list_dir_raw(root_dir, lcfg, |_leaf| true, &mut ws.dent_buf, &mut ws.names, &mut ws.items) { Ok(v) => v, Err(e) => break 'try_33 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 let dm: heme_walk::DirMeta = match dm_res {
 Ok(d) => d,
 Err(_) => {
-wb.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(raw_root)));
+wb.diags.push(ParDiag::ReadErr(format_raw_path(raw_root)));
 return;
 },
 };
@@ -1613,7 +1574,7 @@ filter_ignored_items(&ws.items, &ws.names, b"", &opts.excludes, excl, &rmeta.roo
 ws.child_jobs.clear();
 emit_and_queue_slab_items(opts, pat, ext, want_mask, use_kept, false, root_dir, &rjob, &rmeta, b"", 0, anc_mx, ws, wb, out_mx, stop);
 par_roots.push(rmeta);
-append_jobs_in_order(&mut ws.child_jobs, seeds);
+rt::append_move(seeds, std::mem::replace(&mut ws.child_jobs, Vec::new()));
 shrink_par_scratch(ws);
 }
 
@@ -1621,8 +1582,8 @@ shrink_par_scratch(ws);
 /// they carry no parent pin: this is [[open_active_dir]]'s fallback with no pool to borrow.
 pub(crate) fn open_job_dir(job: &heme_walk::DirJob, cwd: &str, follow: bool) -> Result<DirFd, i32> {
 let flen: u64 = job.full_len();
-match 'try_43: {
-Ok(Ok(match open_cstr_dir_fast(&job.path_cstr, flen, cwd, job.follow_self || follow) { Ok(v) => v, Err(e) => break 'try_43 Err(e) }))
+match 'try_34: {
+Ok(Ok(match open_cstr_dir_fast(&job.path_cstr, flen, cwd, job.follow_self || follow) { Ok(v) => v, Err(e) => break 'try_34 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), }
 }
 
@@ -1630,36 +1591,33 @@ Ok(Ok(match open_cstr_dir_fast(&job.path_cstr, flen, cwd, job.follow_self || fol
 /// onto `dst`, deepest first (the scan's first child ends up on top, so `dst.pop()` visits `a -> z`);
 /// a failed open is reported into `wb`. This is the one traversal step behind the depth-first queue
 /// and the wrapper peel, so neither repeats open/scan/close.
-pub(crate) fn open_and_scan(opts: &Options, pat: &Pattern, ext: &ExtFilter, excl: &ExcludeFilter, want_mask: u16, sort_entries: bool, cwd: &str, next_job: heme_walk::DirJob, par_roots: &[ParRoot], dig_mx: &Mutex<heme_walk::DigBank>, anc_mx: &Mutex<Vec<Vec<DevIno>>>, ws: &mut ParWorkerScratch, wb: &mut ParWorkerBuf, out_mx: &Mutex<ParOut>, stop: &Atomic<u32>, dst: &mut Vec<heme_walk::DirJob>) {
+pub(crate) fn open_and_scan(opts: &Options, pat: &Pattern, ext: &ExtFilter, excl: &ExcludeFilter, want_mask: u16, sort_entries: bool, cwd: &str, next_job: heme_walk::DirJob, par_roots: &[ParRoot], dig_mx: &Mutex<heme_walk::DigBank>, anc_mx: &Mutex<Vec<Vec<FileId>>>, ws: &mut ParWorkerScratch, wb: &mut ParWorkerBuf, out_mx: &Mutex<ParOut>, stop: &Atomic<u32>, dst: &mut Vec<heme_walk::DirJob>) {
 let open_res: Result<DirFd, i32> = open_job_dir(&next_job, cwd, opts.follow);
 let mut job: heme_walk::DirJob = next_job;
 match open_res {
 Err(_) => {
 heme_walk::release_dig(dig_mx, job.pre_own_dsize);
 let flen: u64 = job.full_len();
-wb.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(&job.path_cstr[..flen as usize])));
+wb.diags.push(ParDiag::ReadErr(format_raw_path(&job.path_cstr[..flen as usize])));
 },
 Ok(dir) => {
 let rmeta = &par_roots[job.known_dev as usize];
 scan_open_subdir(opts, pat, ext, excl, want_mask, sort_entries, &dir, &mut job, rmeta, dig_mx, anc_mx, ws, wb, out_mx, stop);
 rt::DirFd::close_quiet(dir);
-while !ws.child_jobs.is_empty() {
-match ws.child_jobs.pop().ok_or(NotFound {}) {
-Ok(cj) => dst.push(cj),
-Err(NotFound {  }) => break,
-}
+while let Ok(cj) = ws.child_jobs.pop().ok_or(NotFound {}) {
+dst.push(cj);
 }
 },
 }
 }
 
 pub(crate) fn par_search_run_fds(opts: &Options, pat: &Pattern, plan: heme_walk::FdPlan, mode: OutMode, pre_fds: &mut Vec<i32>) -> Result<ParRunOutcome, IoError> {
-let end_45__ = 'defer_45: {
+let end_36__ = 'defer_36: {
 // `-a` prints, `-p` matches an absolute path, and Windows needs `cwd` to resolve relative
 // paths past `MAX_PATH`; one resolution of `.` serves all three.
 let cwd_own__;
 let cwd: &str = if opts.absolute || matches!(opts.reach, Reach::Path) {
-cwd_own__ = match rt::sys::fs::resolve(".") { Ok(v) => v, Err(e) => break 'defer_45 Err(e) };
+cwd_own__ = match rt::sys::fs::resolve(".") { Ok(v) => v, Err(e) => break 'defer_36 Err(e) };
 &*cwd_own__
 } else {
 ""
@@ -1683,7 +1641,7 @@ plan.workers
 let sort_entries: bool = eff_workers == 1;
 let out_mx: Mutex<ParOut> = rt::Mutex::new(ParOut { mode, captured: Bytes::new(), found: false, count: 0, limit: opts.max_results, remaining: opts.max_results, epipe: false, io_err: None });
 let dig_mx: Mutex<heme_walk::DigBank> = rt::Mutex::new(heme_walk::DigBank::new());
-let anc_mx: Mutex<Vec<Vec<DevIno>>> = rt::Mutex::new(Vec::new());
+let anc_mx: Mutex<Vec<Vec<FileId>>> = rt::Mutex::new(Vec::new());
 let stop: Atomic<u32> = rt::Atomic::<u32>::new(0);
 let mut raw_roots: Vec<Bytes> = Vec::new();
 if !opts.raw_roots.is_empty() {
@@ -1719,11 +1677,11 @@ prepare_and_scan_root_dir(opts, pat, &ext, &excl, want_mask, sort_entries, cwd, 
 }
 continue;
 }
-let st_res: Result<Stat, bool> = match 'try_49: {
-Ok(Ok(match stat_walk_root_bytes(rv, cwd) { Ok(v) => v, Err(e) => break 'try_49 Err(e) }))
+let st_res: Result<Stat, bool> = match 'try_40: {
+Ok(Ok(match stat_walk_root_bytes(rv, cwd) { Ok(v) => v, Err(e) => break 'try_40 Err(e) }))
 } { Ok(v) => v, Err(IoError { .. }) => Err(false), };
 match st_res {
-Err(_) => wb0.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(rv))),
+Err(_) => wb0.diags.push(ParDiag::ReadErr(format_raw_path(rv))),
 Ok(st) => {
 if matches!(st.kind, FileKind::Dir) {
 if !(opts.max_depth == Some(0)) {
@@ -1740,11 +1698,8 @@ let roots_view = &par_roots[..];
 let mut final_diags: Vec<ParDiag> = Vec::new();
 if eff_workers == 1 {
 let mut dfs_stack: Vec<heme_walk::DirJob> = Vec::new();
-while !seeds.is_empty() {
-match seeds.pop().ok_or(NotFound {}) {
-Ok(sj) => dfs_stack.push(sj),
-Err(NotFound {  }) => break,
-}
+while let Ok(sj) = seeds.pop().ok_or(NotFound {}) {
+dfs_stack.push(sj);
 }
 while !dfs_stack.is_empty() && stop.load(rt::sync::Ordering::Relaxed) == 0 {
 let next_job: heme_walk::DirJob = match dfs_stack.pop().ok_or(NotFound {}) {
@@ -1758,7 +1713,7 @@ open_and_scan(opts, pat, &ext, &excl, want_mask, sort_entries, cwd, next_job, ro
 release_job_vec_digs(&dig_mx, &dfs_stack);
 dfs_stack.clear();
 let _ = flush_par_buf(&mut wb0, &out_mx, &stop);
-drain_diags(&mut wb0.diags, &mut final_diags);
+rt::append_move(&mut final_diags, std::mem::replace(&mut wb0.diags, Vec::new()));
 } else {
 // Bounded breadth-first probe on Thread 0 before waking sibling workers: single-child
 // wrapper chains peel unconditionally, and small trees finish without spawning threads or
@@ -1791,18 +1746,15 @@ probed += 1;
 // Append remaining shallower q_front entries onto q_back in O(q_front.len()) so
 // StealShared.new (which pops from the back) hands shallow subtrees to workers first
 // without reallocating or copying a wide q_back frontier.
-while !q_front.is_empty() {
-match q_front.pop().ok_or(NotFound {}) {
-Ok(fj) => q_back.push(fj),
-Err(NotFound {  }) => break,
-}
+while let Ok(fj) = q_front.pop().ok_or(NotFound {}) {
+q_back.push(fj);
 }
 seeds = q_back;
 }
 if !seeds.is_empty() && stop.load(rt::sync::Ordering::Relaxed) == 0 {
-drain_diags(&mut wb0.diags, &mut final_diags);
+rt::append_move(&mut final_diags, std::mem::replace(&mut wb0.diags, Vec::new()));
 let sh = heme_walk::StealShared::new(&mut seeds, 0, eff_workers, 0);
-rt::tasks::scope(|scope_54__| {
+rt::tasks::scope(|scope_45__| {
 let rest_t: rt::tasks::Task<'_, Result<Vec<Vec<ParDiag>>, std::convert::Infallible>> = {
 let anc_mx = &anc_mx;
 let dig_mx = &dig_mx;
@@ -1811,13 +1763,12 @@ let ext = &ext;
 let out_mx = &out_mx;
 let sh = &sh;
 let stop = &stop;
-scope_54__.fork(move || -> Result<_, std::convert::Infallible> { Ok(rt::tasks::run_workers::<Vec<ParDiag>>(eff_workers - 1, |_k| run_par_worker(opts, pat, ext, excl, want_mask, plan.pin_budget, cwd, roots_view, sh, dig_mx, anc_mx, out_mx, stop, ParWorkerScratch::new(), ParWorkerBuf::new(opts)))) })
+scope_45__.fork(move || -> Result<_, std::convert::Infallible> { Ok(rt::tasks::run_workers::<Vec<ParDiag>>(eff_workers - 1, |_k| run_par_worker(opts, pat, ext, excl, want_mask, plan.pin_budget, cwd, roots_view, sh, dig_mx, anc_mx, out_mx, stop, ParWorkerScratch::new(), ParWorkerBuf::new(opts)))) })
 };
-let mut d0: Vec<ParDiag> = run_par_worker(opts, pat, &ext, &excl, want_mask, plan.pin_budget, cwd, roots_view, &sh, &dig_mx, &anc_mx, &out_mx, &stop, ws0, wb0);
-drain_diags(&mut d0, &mut final_diags);
-for wd_in in rt::sure(rest_t.join()) {
-let mut wd: Vec<ParDiag> = wd_in;
-drain_diags(&mut wd, &mut final_diags);
+let d0: Vec<ParDiag> = run_par_worker(opts, pat, &ext, &excl, want_mask, plan.pin_budget, cwd, roots_view, &sh, &dig_mx, &anc_mx, &out_mx, &stop, ws0, wb0);
+rt::append_move(&mut final_diags, d0);
+for wd in rt::sure(rest_t.join()) {
+rt::append_move(&mut final_diags, wd);
 }
 });
 let (_final_tk, rem) = heme_walk::StealShared::finish(sh);
@@ -1828,7 +1779,7 @@ release_job_vec_digs(&dig_mx, &rem);
 release_job_vec_digs(&dig_mx, &seeds);
 seeds.clear();
 let _ = flush_par_buf(&mut wb0, &out_mx, &stop);
-drain_diags(&mut wb0.diags, &mut final_diags);
+rt::append_move(&mut final_diags, std::mem::replace(&mut wb0.diags, Vec::new()));
 }
 }
 let _ = rt::Atomic::<u32>::into_inner(stop);
@@ -1836,15 +1787,15 @@ let dig_bank: heme_walk::DigBank = rt::Mutex::into_inner(dig_mx);
 // Snapshots still owned when the run ends: `0` after a complete walk and after a cancel, since
 // every abandoned queue is released above; a nonzero value is a leak.
 let dig_live: u64 = heme_walk::DigBank::live_slots(&dig_bank);
-let _anc_tbl: Vec<Vec<DevIno>> = rt::Mutex::into_inner(anc_mx);
+let _anc_tbl: Vec<Vec<FileId>> = rt::Mutex::into_inner(anc_mx);
 let final_out: ParOut = rt::Mutex::into_inner(out_mx);
 if let Some(err) = &final_out.io_err {
-break 'defer_45 Err(err.clone());
+break 'defer_36 Err(err.clone());
 }
 Ok(ParRunOutcome { captured: final_out.captured, diags: final_diags, found: final_out.found, count: final_out.count, epipe: final_out.epipe, workers: eff_workers, dig_live })
 };
 close_raw_fds(pre_fds);
-end_45__
+end_36__
 }
 
 pub(crate) fn par_search_run(opts: &Options, pat: &Pattern, plan: heme_walk::FdPlan, mode: OutMode) -> Result<ParRunOutcome, IoError> {

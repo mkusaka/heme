@@ -2,12 +2,13 @@
 use crate::*;
 
 /// Result of a bounded flat-DFA scan or forward extension: a matched byte offset, a definite
-/// miss, or a table/budget overflow instructing the caller to fall back to the general engine.
+/// miss, a table/budget overflow, or a bail offset at an ill-formed/mid-scalar left edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FwdStep {
 NoMatch,
 Overflow,
 Match(u64),
+Bail(u64),
 }
 
 #[inline(always)]
@@ -46,44 +47,23 @@ inv_allows(&m.inv, st)
 }
 
 /// Whether the scalar before byte `pos` in raw bytes `d` puts `m` into its word-preceded lane.
-/// A Unicode `\b`/`\B` reads the scalar `regex-automata`'s `decode_last` decides: walk back over
-/// up to three continuation bytes and decode from the lead byte there, so `abc\x80` still has
-/// `c` before it. An ASCII `\b` calls the stray byte non-word instead. `m.ill_prev_word` (`-w`
-/// and a Unicode `\b{start-half}`) refuses a start beside ill-formed UTF-8, so it answers
-/// word-preceded for every broken edge.
+/// Under lossy `raw_ill`, `pike_prev_dl` delegates to `pike_prev_cls`, so every stray byte is its
+/// own width-1 non-word scalar. Otherwise a Unicode `\b`/`\B` with `ill_prev_word` clear reads
+/// `pike_prev_dl` (`regex-automata`'s `decode_last`, so `abc\x80` still has `c` before it). An
+/// ASCII `\b` or `m.ill_prev_word` (`-w` and Unicode `\b{start-half}`) reads `pike_prev_cls`
+/// (requiring a scalar ending at `pos`) and returns `m.ill_prev_word` on a broken edge (non-word
+/// for ASCII `\b`, word-preceded when `m.ill_prev_word` is set).
 #[cold]
 pub(crate) fn match_prev_word_wide(m: &Matcher, d: &[u8], pos: u64) -> bool {
-let mut p: u64 = pos.wrapping_sub(1);
-let mut back: u64 = 0;
-while p > 0 && back < 3 && (d[p as usize] & 192) == 128 {
-p = p.wrapping_sub(1);
-back = back.wrapping_add(1);
-}
-let b: u8 = d[p as usize];
-if b < 128 {
-if p.wrapping_add(1) != pos {
-if m.ill_prev_word {
-return true;
-}
-if !m.word_uni {
-return false;
-}
-}
-((m.word_mask >> (m.alphabet.ascii[b as u64 as usize] as u64 & 63)) & 1) != 0
+let cls: u64 = if m.word_uni && !m.ill_prev_word {
+pike_prev_dl(&m.alphabet, d, pos)
 } else {
-let ws: WideStep = match_wide_step(m, d, p);
-if ws.width == 0 || p.wrapping_add(ws.width) > pos {
-return m.ill_prev_word;
-}
-if p.wrapping_add(ws.width) != pos {
-if m.ill_prev_word {
-return true;
-}
-if !m.word_uni {
-return false;
-}
-}
-((m.word_mask >> (ws.cls & 63)) & 1) != 0
+pike_prev_cls(&m.alphabet, d, pos)
+};
+if cls == PIKE_CLS_NONE {
+m.ill_prev_word
+} else {
+((m.word_mask >> (cls & 63)) & 1) != 0
 }
 }
 
@@ -97,6 +77,18 @@ if b < 128 {
 return ((m.word_mask >> (m.alphabet.ascii[b as u64 as usize] as u64 & 63)) & 1) != 0;
 }
 match_prev_word_wide(m, d, pos)
+}
+
+#[cold]
+pub(crate) fn match_prev_ill_wide(m: &Matcher, d: &[u8], pos: u64) -> bool {
+pike_prev_cls(&m.alphabet, d, pos) == PIKE_CLS_NONE
+}
+
+/// Whether `pos` sits right after an ill-formed UTF-8 byte or mid-scalar where `m`'s 2-lane DFA
+/// cannot distinguish a missing prior scalar (`PIKE_CLS_NONE`) from a valid word/non-word scalar.
+#[inline]
+pub(crate) fn match_prev_ill(m: &Matcher, d: &[u8], pos: u64) -> bool {
+pos > 0 && pos <= d.len() as u64 && d[pos.wrapping_sub(1) as usize] >= 128 && m.has_uni_nwb && match_prev_ill_wide(m, d, pos)
 }
 
 #[cold]
@@ -174,50 +166,41 @@ return 0;
 width
 }
 
-/// Decode and classify the non-ASCII UTF-8 scalar at `d[at..]`; `width == 0` when ill-formed.
-pub(crate) fn match_wide_step(m: &Matcher, d: &[u8], at: u64) -> WideStep {
-let b0: u8 = d[at as usize];
-if b0 >= 194 && b0 <= 223 && at.wrapping_add(1) < d.len() as u64 {
-let b1: u8 = d[at.wrapping_add(1) as usize];
-if (b1 & 192) == 128 {
-if m.alphabet.pages.is_empty() {
-return WideStep { width: 2, cls: m.alphabet.cells[0] as u64 };
+#[inline]
+pub(crate) fn match_wide_cls(pages: &[u16], cells: &[u8], sc: u64) -> u64 {
+if pages.is_empty() {
+return cells[0] as u64;
 }
-let sc: u64 = (((b0 & 31) as u64) << 6u64) | (b1 & 63) as u64;
-return WideStep { width: 2, cls: m.alphabet.cells[(((m.alphabet.pages[(sc >> 8u64) as usize] as u64) << 8u64) | (sc & 255)) as usize] as u64 };
+let page: u64 = pages[(sc >> 8u64) as usize] as u64;
+cells[((page << 8u64) | (sc & 255)) as usize] as u64
 }
-}
-let width: u64 = match_utf8(d, at);
-if width < 2 {
-if !m.alphabet.raw_ill {
-return WideStep { width: 0, cls: 0 };
-}
-if m.alphabet.pages.is_empty() {
-return WideStep { width: 1, cls: m.alphabet.cells[0] as u64 };
-}
-let sc: u64 = 0xdc00u64.wrapping_add(d[at as usize] as u64);
-return WideStep { width: 1, cls: m.alphabet.cells[(((m.alphabet.pages[(sc >> 8) as usize] as u64) << 8) | (sc & 255)) as usize] as u64 };
-}
-if m.alphabet.pages.is_empty() {
-return WideStep { width, cls: m.alphabet.cells[0] as u64 };
-}
-let b: u8 = d[at as usize];
-let c1: u64 = (d[at.wrapping_add(1) as usize] & 63) as u64;
-let sc: u64 = if width == 2 {
-(((b & 31) as u64) << 6) | c1
-} else if width == 3 {
-(((b & 15) as u64) << 12) | (c1 << 6) | (d[at.wrapping_add(2) as usize] & 63) as u64
+
+#[cold]
+pub(crate) fn match_wide_step_cold(m: &Matcher, d: &[u8], at: u64) -> WideStep {
+let ws: WideStep = pike_step(&m.alphabet, d, at);
+if ws.width == 0 {
+WideStep { width: 0, cls: 0 }
 } else {
-(((b & 7) as u64) << 18) | (c1 << 12) | (((d[at.wrapping_add(2) as usize] & 63) as u64) << 6) | (d[at.wrapping_add(3) as usize] & 63) as u64
-};
-WideStep { width, cls: m.alphabet.cells[(((m.alphabet.pages[(sc >> 8) as usize] as u64) << 8) | (sc & 255)) as usize] as u64 }
+ws
+}
+}
+
+/// Decode and classify the non-ASCII UTF-8 scalar at `d[at..]` (`d[at] >= 128`); `width == 0` when ill-formed.
+/// Kept out of line so ASCII callers such as `match_accept` do not add prologue spills.
+#[inline(never)]
+pub(crate) fn match_wide_step(m: &Matcher, d: &[u8], at: u64) -> WideStep {
+let dec: Decoded = match rt::bytes::decode_utf8_at(d, at) { Ok(v) => v, Err(_) => return match_wide_step_cold(m, d, at) };
+let pages = &m.alphabet.pages[..m.alphabet.pages.len()];
+let cells = &m.alphabet.cells[..m.alphabet.cells.len()];
+let cp: u32 = dec.c;
+WideStep { width: dec.len, cls: match_wide_cls(pages, cells, cp as u64) }
 }
 
 /// Direct-mapped stack checkpoint cache recording `(pos, fwd_state)` pairs verified to have no
 /// accepting transition at any offset `> pos`, bounding `find_all` on long speculative tails
 /// (e.g. `ab([ab]*Z)?` without `Z`) with zero heap allocations. Each non-zero slot packs
-/// `((pos >> ck_shift) + 1) << 24 | st` (`0` = empty; `st < 2^24`, `pos >> ck_shift < 2^40 - 1`),
-/// so 1024 slots occupy 8 KiB on `find_all_dfa_cached_tail`'s cold stack frame.
+/// `((((pos >> ck_shift) << 2) | (pos & 3)) + 1) << 24 | st` (`0` = empty; `st < 2^24`,
+/// `pos >> ck_shift < 2^38 - 1`), keeping 2-bit sub-stride remainders for wide UTF-8 crossings.
 pub(crate) const DEAD_CK_SLOTS: u64 = 1024;
 
 pub(crate) const DEAD_CK_MASK: u64 = 1023;
@@ -230,9 +213,20 @@ pub(crate) const DEAD_CK_ST_BITS: u64 = 24;
 
 pub(crate) const DEAD_CK_ST_LIMIT: u32 = 1u32 << 24u32;
 
-pub(crate) const DEAD_CK_POS_LIMIT: u64 = (1u64 << 40u64) - 1;
+pub(crate) const DEAD_CK_POS_LIMIT: u64 = (1u64 << 38u64) - 1;
 
 pub(crate) const DEAD_CK_TRIGGER: u64 = 512;
+
+#[inline]
+pub(crate) fn dead_ck_entry(p: u64, p_key: u64, st: u32) -> u64 {
+((p_key << 2u64) | (p & 3)).wrapping_add(1).wrapping_shl(DEAD_CK_ST_BITS as u32) | st as u64
+}
+
+#[inline]
+pub(crate) fn dead_ck_hit(dead_ck: &[u64], p: u64, stride_shift: u64, st: u32) -> bool {
+let p_key: u64 = p.wrapping_shr(stride_shift as u32);
+st < DEAD_CK_ST_LIMIT && p_key < DEAD_CK_POS_LIMIT && dead_ck[(p_key & DEAD_CK_MASK) as usize] == dead_ck_entry(p, p_key, st)
+}
 
 #[cold]
 pub(crate) fn dead_tail_record(m: &Matcher, d: &[u8], lo: u64, best: u64, ck_shift: u32, dead_ck: &mut [u64]) {
@@ -258,7 +252,7 @@ while p < d.len() as u64 {
 if p >= best && (p & stride_mask) == 0 {
 let p_key: u64 = p.wrapping_shr(stride_shift as u32);
 if st < DEAD_CK_ST_LIMIT && p_key < DEAD_CK_POS_LIMIT {
-dead_ck[(p_key & DEAD_CK_MASK) as usize] = p_key.wrapping_add(1).wrapping_shl(DEAD_CK_ST_BITS as u32) | st as u64;
+dead_ck[(p_key & DEAD_CK_MASK) as usize] = dead_ck_entry(p, p_key, st);
 }
 }
 let b: u8 = d[p as usize];
@@ -280,13 +274,20 @@ return;
 }
 st = e & STATE_MASK;
 p = p.wrapping_add(ws.width);
+let rem: u64 = p & stride_mask;
+if p >= best && rem != 0 && rem < ws.width {
+let p_key: u64 = p.wrapping_shr(stride_shift as u32);
+if st < DEAD_CK_ST_LIMIT && p_key < DEAD_CK_POS_LIMIT {
+dead_ck[(p_key & DEAD_CK_MASK) as usize] = dead_ck_entry(p, p_key, st);
+}
+}
 }
 }
 }
 
-/// Forward longest-match scan with stack dead-tail checkpoint pruning for `find_all`.
+/// Forward longest-match scan with optional stack dead-tail checkpoint pruning (`dead_ck.len() == DEAD_CK_SLOTS`).
 /// Sets `saw_dead = true` when a dead tail past `best` warrants recording into `dead_ck`.
-pub(crate) fn str_fwd_longest_cached(m: &Matcher, d: &[u8], lo: u64, dead_ck: &[u64], ck_shift: u32, saw_dead: &mut bool) -> FwdStep {
+pub(crate) fn str_fwd_longest_cached(m: &Matcher, d: &[u8], lo: u64, budget: u64, dead_ck: &[u64], ck_shift: u32, saw_dead: &mut bool) -> FwdStep {
 let trans = &m.fwd.trans[..m.fwd.trans.len()];
 let accepts = &m.fwd.accepts[..m.fwd.accepts.len()];
 let tmask: u64 = (trans.len() as u64).wrapping_sub(1);
@@ -305,7 +306,7 @@ Some(lo)
 } else {
 None
 };
-if dead_ck.len() as u64 != DEAD_CK_SLOTS {
+if dead_ck.len() as u64 != DEAD_CK_SLOTS && budget == u64::MAX {
 let dtrans = &m.fwd.direct[..m.fwd.direct.len()];
 let dmask: u64 = (dtrans.len() as u64).wrapping_sub(1);
 if dtrans.len() >= 512 && (dtrans.len() as u64) <= DIRECT_MAX_ENTRIES && (dtrans.len() as u64 & dmask) == 0 {
@@ -350,20 +351,19 @@ return FwdStep::NoMatch;
 }
 let mut st: u32 = (init as u32).wrapping_shl(shift) & STATE_MASK;
 let mut p: u64 = lo;
+let mut steps: u64 = 0;
 if dead_ck.len() as u64 == DEAD_CK_SLOTS {
 let stride_shift: u64 = ck_shift as u64 & 31;
 let stride: u64 = 1u64.wrapping_shl(stride_shift as u32);
 let stride_mask: u64 = stride.wrapping_sub(1);
 while p < d.len() as u64 {
-if (p & stride_mask) == 0 {
-let p_key: u64 = p.wrapping_shr(stride_shift as u32);
-if st < DEAD_CK_ST_LIMIT && p_key < DEAD_CK_POS_LIMIT {
-let want: u64 = p_key.wrapping_add(1).wrapping_shl(DEAD_CK_ST_BITS as u32) | st as u64;
-if dead_ck[(p_key & DEAD_CK_MASK) as usize] == want {
+if (p & stride_mask) == 0 && dead_ck_hit(dead_ck, p, stride_shift, st) {
 return fwd_step_of(best);
 }
+if matches!(best, None) && steps >= budget {
+return FwdStep::Overflow;
 }
-}
+steps = steps.wrapping_add(1);
 let b: u8 = d[p as usize];
 if b < 128 {
 let e: u32 = trans[((st as u64).wrapping_add(m.alphabet.ascii[b as u64 as usize] as u64) & tmask) as usize];
@@ -392,6 +392,10 @@ st = e & STATE_MASK;
 p = p.wrapping_add(ws.width);
 if e >= PURE_MATCH_BIT && ((e & PURE_MATCH_BIT) != 0 || match_accept(m, accepts[(st.wrapping_shr(shift) as u64 & amask) as usize], st.wrapping_shr(shift) as u64, false, d, p)) {
 best = Some(p);
+}
+let rem: u64 = p & stride_mask;
+if rem != 0 && rem < ws.width && dead_ck_hit(dead_ck, p, stride_shift, st) {
+return fwd_step_of(best);
 }
 }
 }
@@ -408,6 +412,7 @@ return FwdStep::Match(hi);
 }
 return FwdStep::NoMatch;
 }
+if budget == u64::MAX {
 while p < d.len() as u64 {
 let b: u8 = d[p as usize];
 if b < 128 {
@@ -437,6 +442,44 @@ st = e & STATE_MASK;
 p = p.wrapping_add(ws.width);
 if e >= PURE_MATCH_BIT && ((e & PURE_MATCH_BIT) != 0 || match_accept(m, accepts[(st.wrapping_shr(shift) as u64 & amask) as usize], st.wrapping_shr(shift) as u64, false, d, p)) {
 best = Some(p);
+}
+}
+}
+} else {
+while p < d.len() as u64 {
+if matches!(best, None) && steps >= budget {
+return FwdStep::Overflow;
+}
+steps = steps.wrapping_add(1);
+let b: u8 = d[p as usize];
+if b < 128 {
+let e: u32 = trans[((st as u64).wrapping_add(m.alphabet.ascii[b as u64 as usize] as u64) & tmask) as usize];
+if e == 0 {
+break;
+}
+p = p.wrapping_add(1);
+if e < PURE_MATCH_BIT {
+st = e;
+continue;
+}
+st = e & STATE_MASK;
+if (e & PURE_MATCH_BIT) != 0 || match_accept(m, accepts[(st.wrapping_shr(shift) as u64 & amask) as usize], st.wrapping_shr(shift) as u64, false, d, p) {
+best = Some(p);
+}
+} else {
+let ws: WideStep = match_wide_step(m, d, p);
+if ws.width == 0 {
+break;
+}
+let e: u32 = trans[((st as u64).wrapping_add(ws.cls) & tmask) as usize];
+if e == 0 {
+break;
+}
+st = e & STATE_MASK;
+p = p.wrapping_add(ws.width);
+if e >= PURE_MATCH_BIT && ((e & PURE_MATCH_BIT) != 0 || match_accept(m, accepts[(st.wrapping_shr(shift) as u64 & amask) as usize], st.wrapping_shr(shift) as u64, false, d, p)) {
+best = Some(p);
+}
 }
 }
 }
@@ -562,151 +605,22 @@ fwd_step_of(best)
 }
 
 /// Longest valid UTF-8 match end of `m.fwd` starting at `lo`, `.NoMatch` if none, or `.Overflow`.
+#[inline]
 pub(crate) fn str_fwd_longest(m: &Matcher, d: &[u8], lo: u64, budget: u64) -> FwdStep {
-let trans = &m.fwd.trans[..m.fwd.trans.len()];
-let accepts = &m.fwd.accepts[..m.fwd.accepts.len()];
-let tmask: u64 = (trans.len() as u64).wrapping_sub(1);
-let amask: u64 = (accepts.len() as u64).wrapping_sub(1);
-if trans.is_empty() || accepts.len() < 2 || (trans.len() as u64 & tmask) != 0 || (accepts.len() as u64 & amask) != 0 {
-return FwdStep::Overflow;
-}
-let shift: u32 = m.fwd.shift as u32 & 31;
-let init: u64 = if m.word_start != 1 && match_prev_word_bytes(m, d, lo) {
-m.word_start
-} else {
-1
-};
-let mut best: Option<u64> = if accepts[(init & amask) as usize] != 0 && match_accept(m, accepts[(init & amask) as usize], init, false, d, lo) {
-Some(lo)
-} else {
-None
-};
-if budget == u64::MAX {
-let dtrans = &m.fwd.direct[..m.fwd.direct.len()];
-let dmask: u64 = (dtrans.len() as u64).wrapping_sub(1);
-if dtrans.len() >= 512 && (dtrans.len() as u64) <= DIRECT_MAX_ENTRIES && (dtrans.len() as u64 & dmask) == 0 {
-let mut dst: u64 = init << 8u64;
-let mut dp: u64 = lo;
-while dp < d.len() as u64 {
-let e: u32 = dtrans[(dst.wrapping_add(d[dp as usize] as u64) & dmask) as usize] as u32;
-if e < DPURE_MATCH_BIT {
-dst = e as u64;
-dp = dp.wrapping_add(1);
-continue;
-}
-if e >= DDEAD_U32 {
-if e == DDEAD_U32 {
-break;
-}
-let wr: FwdWideRes = match_fwd_direct_wide(m, d, dp, dst >> 8u64);
-if wr.e == 0 {
-break;
-}
-dst = wr.st;
-dp = wr.i;
-if wr.e >= PURE_MATCH_BIT && ((wr.e & PURE_MATCH_BIT) != 0 || match_accept(m, accepts[((dst >> 8u64) & amask) as usize], dst >> 8u64, false, d, dp)) {
-best = Some(dp);
-}
-continue;
-}
-dst = (e & DSTATE_MASK) as u64;
-dp = dp.wrapping_add(1);
-if (e & DPURE_MATCH_BIT) != 0 || match_accept(m, accepts[((dst >> 8u64) & amask) as usize], dst >> 8u64, false, d, dp) {
-best = Some(dp);
-}
-}
-return fwd_step_of(best);
-}
-}
-let mut st: u32 = (init as u32).wrapping_shl(shift) & STATE_MASK;
-let mut p: u64 = lo;
-if budget == u64::MAX {
-while p < d.len() as u64 {
-let b: u8 = d[p as usize];
-if b < 128 {
-let e: u32 = trans[((st as u64).wrapping_add(m.alphabet.ascii[b as u64 as usize] as u64) & tmask) as usize];
-if e == 0 {
-break;
-}
-p = p.wrapping_add(1);
-if e < PURE_MATCH_BIT {
-st = e;
-continue;
-}
-st = e & STATE_MASK;
-if (e & PURE_MATCH_BIT) != 0 || match_accept(m, accepts[(st.wrapping_shr(shift) as u64 & amask) as usize], st.wrapping_shr(shift) as u64, false, d, p) {
-best = Some(p);
-}
-} else {
-let ws: WideStep = match_wide_step(m, d, p);
-if ws.width == 0 {
-break;
-}
-let e: u32 = trans[((st as u64).wrapping_add(ws.cls) & tmask) as usize];
-if e == 0 {
-break;
-}
-st = e & STATE_MASK;
-p = p.wrapping_add(ws.width);
-if e >= PURE_MATCH_BIT && ((e & PURE_MATCH_BIT) != 0 || match_accept(m, accepts[(st.wrapping_shr(shift) as u64 & amask) as usize], st.wrapping_shr(shift) as u64, false, d, p)) {
-best = Some(p);
-}
-}
-}
-return fwd_step_of(best);
-}
-let mut steps: u64 = 0;
-while p < d.len() as u64 {
-if matches!(best, None) && steps >= budget {
-return FwdStep::Overflow;
-}
-steps = steps.wrapping_add(1);
-let b: u8 = d[p as usize];
-if b < 128 {
-let e: u32 = trans[((st as u64).wrapping_add(m.alphabet.ascii[b as u64 as usize] as u64) & tmask) as usize];
-if e == 0 {
-break;
-}
-p = p.wrapping_add(1);
-if e < PURE_MATCH_BIT {
-st = e;
-continue;
-}
-st = e & STATE_MASK;
-if (e & PURE_MATCH_BIT) != 0 || match_accept(m, accepts[(st.wrapping_shr(shift) as u64 & amask) as usize], st.wrapping_shr(shift) as u64, false, d, p) {
-best = Some(p);
-}
-} else {
-let ws: WideStep = match_wide_step(m, d, p);
-if ws.width == 0 {
-break;
-}
-let e: u32 = trans[((st as u64).wrapping_add(ws.cls) & tmask) as usize];
-if e == 0 {
-break;
-}
-st = e & STATE_MASK;
-p = p.wrapping_add(ws.width);
-if e >= PURE_MATCH_BIT && ((e & PURE_MATCH_BIT) != 0 || match_accept(m, accepts[(st.wrapping_shr(shift) as u64 & amask) as usize], st.wrapping_shr(shift) as u64, false, d, p)) {
-best = Some(p);
-}
-}
-}
-fwd_step_of(best)
+let empty_ck: &[u64] = &[];
+let mut saw_dead: bool = false;
+str_fwd_longest_cached(m, d, lo, budget, empty_ck, DEAD_CK_MIN_SHIFT, &mut saw_dead)
 }
 
 /// Leftmost-longest valid UTF-8 match starting at or after byte `from`, moving `from` up to the
 /// next scalar boundary first (a `str` is addressed in scalars).
 #[inline]
 pub(crate) fn search(m: &Matcher, d: &[u8], from: u64) -> Option<Span> {
-if needs_unicode_pike(m, d) {
-return pike_search(m, d, from);
-}
 search_at(m, d, from, false)
 }
 
 /// First lazy match at or after `start`, gated by `m`'s flat membership DFA.
-/// Caller ensures `m.use_pike && has_match_dfa(m) && !needs_unicode_pike(m, d)` and
+/// Caller ensures `m.use_pike && has_match_dfa(m)` (which implies `!m.has_uni_nwb`) and
 /// `start <= d.len()` (scalar-aligned when `!raw && !m.prog.byte_mode`).
 pub(crate) fn lazy_pike_find(m: &Matcher, d: &[u8], start: u64, raw: bool, w: &mut PikeWork) -> Option<Span> {
 if d.len() as u64 - start < m.prog.min_bytes {
@@ -717,34 +631,30 @@ if m.anchored {
 if start > 0 {
 return None;
 }
-if d.len() <= 512 {
+if !m.longest && (d.len() as u64) <= PIKE_ACCEL_MIN_LEN {
 let mut slots: [u64; 16] = [PIKE_UNSET; 16];
 if pike_try_onepass_slots(&m.prog, &m.alphabet, d, 0, 2, &mut slots) {
 return Some(Span { lo: slots[0], hi: slots[1] });
 }
 }
-if !lazy_skip_anc_dfa(m, d.len() as u64) && !match_run_anchored(m, d) {
+if !lazy_skip_anc_dfa(m, d.len() as u64, 2, matcher_kind(m)) && !match_run_anchored(m, d) {
 return None;
 }
 } else if !raw || m.prog.byte_mode || align_utf8_ceil(d, start) == start {
 match str_un_window(m, d, start) {
 FwdStep::NoMatch => return None,
-FwdStep::Match(pos) => { floor = pos; },
+FwdStep::Match(pos) | FwdStep::Bail(pos) => { floor = pos; },
 FwdStep::Overflow => {},
 }
 }
-if raw {
-pike_find_first_raw_bytes(&m.prog, &m.alphabet, w, d, floor)
-} else {
-pike_find_first_bytes(&m.prog, &m.alphabet, w, d, floor)
-}
+pike_find_first(&m.prog, &m.alphabet, w, d, floor, raw, matcher_kind(m))
 }
 
 pub(crate) fn pike_search_with(m: &Matcher, d: &[u8], from: u64, w: &mut PikeWork) -> Option<Span> {
 if from > d.len() as u64 || (m.anchored && from > 0) || d.len() as u64 - from < m.prog.min_bytes {
 return None;
 }
-if m.use_pike && has_match_dfa(m) && !needs_unicode_pike(m, d) {
+if m.use_pike && has_match_dfa(m) {
 let s0: u64 = if m.prog.byte_mode {
 from
 } else {
@@ -752,19 +662,148 @@ align_utf8_ceil(d, from)
 };
 return lazy_pike_find(m, d, s0, false, w);
 }
-pike_find_first_bytes(&m.prog, &m.alphabet, w, d, from)
+pike_find_first(&m.prog, &m.alphabet, w, d, from, false, matcher_kind(m))
 }
 
-pub(crate) fn pike_search(m: &Matcher, d: &[u8], from: u64) -> Option<Span> {
+#[cold]
+pub(crate) fn pike_search_raw(m: &Matcher, d: &[u8], from: u64) -> Option<Span> {
 if from > d.len() as u64 || (m.anchored && from > 0) || d.len() as u64 - from < m.prog.min_bytes {
 return None;
 }
-let mut w = pike_work_for(&m.prog);
-pike_find_first_bytes(&m.prog, &m.alphabet, &mut w, d, from)
+let mut w: PikeWork = pike_work_empty();
+pike_find_first(&m.prog, &m.alphabet, &mut w, d, from, true, matcher_kind(m))
 }
 
-/// The caller has ruled out a Unicode `\B` on non-ASCII input. A raw search keeps `from`
-/// even on a continuation byte, so an empty match can land there (rg's bytes mode).
+/// Probe consecutive ill-formed or mid-scalar left edges from `pos` with the PikeVM. Returns
+/// `(.Some(sp), _)` on the first hit, or `(.None, next)` with `next > d.len` (done) or
+/// `!match_prev_ill(m, d, next)` so the flat DFA can resume.
+#[cold]
+pub(crate) fn uni_nwb_probe_ill(m: &Matcher, d: &[u8], pos: u64, nslots: u64, w: &mut PikeWork) -> (Option<Span>, u64) {
+let min_b: u64 = m.prog.min_bytes;
+let kind: MatchKind = if nslots == 2 {
+matcher_kind(m)
+} else {
+MatchKind::LeftmostFirst
+};
+let mut cur: u64 = pos;
+while cur <= d.len() as u64 {
+if d.len() as u64 - cur < min_b {
+return (None, d.len() as u64 + 1);
+}
+if !match_prev_ill(m, d, cur) {
+return (None, cur);
+}
+let cw: u64 = if cur < d.len() as u64 {
+match_utf8(d, cur)
+} else {
+0
+};
+if cur < d.len() as u64 && cw == 0 {
+if min_b == 0 && pike_exec_kind(&m.prog, &m.alphabet, w, d, cur, 0, None, true, true, MatchKind::LeftmostFirst) {
+return (Some(Span { lo: cur, hi: cur }), d.len() as u64 + 1);
+}
+cur = cur + 1;
+continue;
+}
+// Hand off unanchored once for inner anchors to avoid O(N^2) `inner_next_window` rescans.
+let anchored: bool = matches!(m.prog.inner, InnerSkip::None);
+if pike_exec_kind(&m.prog, &m.alphabet, w, d, cur, nslots, None, anchored, true, kind) {
+let sp: Span = if nslots == 2 {
+Span { lo: w.best_slots[0], hi: w.best_slots[1] }
+} else {
+Span { lo: cur, hi: cur }
+};
+return (Some(sp), d.len() as u64 + 1);
+}
+if !anchored || cur >= d.len() as u64 {
+return (None, d.len() as u64 + 1);
+}
+cur = cur + (if cw == 0 {
+1
+} else {
+cw
+});
+}
+(None, d.len() as u64 + 1)
+}
+
+/// Unanchored search for `m.has_uni_nwb && !m.anchored && !m.prog.teddy_full`, reusing `w` on cold
+/// ill-formed/mid-scalar left-edge bails and keeping `dead_ck` active on valid spans.
+pub(crate) fn search_uni_nwb_with(m: &Matcher, d: &[u8], start: u64, dead_ck: &[u64], ck_shift: u32, saw_dead: &mut bool, w: &mut PikeWork) -> Option<Span> {
+if !m.fwd.trans.is_empty() && !m.un.trans.is_empty() {
+let mut cur: u64 = start;
+while cur <= d.len() as u64 {
+if d.len() as u64 - cur < m.prog.min_bytes {
+return None;
+}
+match str_un_window(m, d, cur) {
+FwdStep::NoMatch => return None,
+FwdStep::Match(win_lo) => {
+let mut bail: Option<u64> = None;
+let res: Option<Span> = search_fast_extend(m, d, win_lo, dead_ck, ck_shift, saw_dead, &mut bail);
+if let Some(pos) = bail {
+return pike_find_first(&m.prog, &m.alphabet, w, d, pos, true, matcher_kind(m));
+}
+return res;
+},
+FwdStep::Overflow => return pike_find_first(&m.prog, &m.alphabet, w, d, cur, true, matcher_kind(m)),
+FwdStep::Bail(pos) => {
+let (hit, next) = uni_nwb_probe_ill(m, d, pos, 2, w);
+if matches!(hit, Some(_)) {
+return hit;
+}
+cur = next;
+},
+}
+}
+return None;
+}
+let mut bail: Option<u64> = None;
+let res: Option<Span> = search_fwd_no_un(m, d, start, &mut bail);
+if let Some(pos) = bail {
+return pike_find_first(&m.prog, &m.alphabet, w, d, pos, true, matcher_kind(m));
+}
+res
+}
+
+/// Forward-only search when `m.un` is absent; sets `bail` when `m.has_uni_nwb` must hand off to PikeVM.
+pub(crate) fn search_fwd_no_un(m: &Matcher, d: &[u8], start: u64, bail: &mut Option<u64>) -> Option<Span> {
+if m.fwd.trans.is_empty() {
+return fwd_slow_or_bail(m, d, start, None, bail);
+}
+if let Some(td) = &m.prog.teddy {
+return search_teddy_fwd(m, td, d, start, bail);
+}
+search_forward_only(m, d, start, bail)
+}
+
+#[cold]
+pub(crate) fn search_uni_nwb_cold(m: &Matcher, d: &[u8], pos: u64, dead_ck: &[u64], ck_shift: u32, saw_dead: &mut bool) -> Option<Span> {
+let mut w: PikeWork = pike_work_empty();
+search_uni_nwb_with(m, d, pos, dead_ck, ck_shift, saw_dead, &mut w)
+}
+
+#[inline]
+pub(crate) fn fwd_slow_or_bail(m: &Matcher, d: &[u8], pos: u64, inner_hit: Option<u64>, bail: &mut Option<u64>) -> Option<Span> {
+assert!(matches!(inner_hit, None) || (!m.anchored && m.prog.min_bytes > 0 && !matches!(m.prog.inner, InnerSkip::None)));
+if m.has_uni_nwb && !m.anchored {
+*bail = Some(pos);
+return None;
+}
+bytes_search_slow_inner(m, d, pos, inner_hit)
+}
+
+#[inline]
+pub(crate) fn fwd_fallback_or_bail(m: &Matcher, d: &[u8], pos: u64, bail: &mut Option<u64>) -> Option<Span> {
+if m.accepts.len() <= 64 {
+bytes_search_fwd64_bail(m, d, pos, bail)
+} else {
+fwd_slow_or_bail(m, d, pos, None, bail)
+}
+}
+
+/// A raw search keeps `from` even on a continuation byte, so an empty match can land there
+/// (rg's bytes mode). Matchers with `has_uni_nwb` bail to PikeVM only at broken left edges.
 pub(crate) fn search_at(m: &Matcher, d: &[u8], from: u64, raw: bool) -> Option<Span> {
 if let Some(run) = &m.prog.run {
 return run_find(run, &m.alphabet, d, from, if m.longest {
@@ -783,7 +822,7 @@ return None;
 if !m.use_pike && !m.fwd.trans.is_empty() {
 return match str_fwd_longest(m, d, 0, u64::MAX) {
 FwdStep::NoMatch => None,
-FwdStep::Overflow => bytes_search_slow(m, d, 0),
+FwdStep::Overflow | FwdStep::Bail(_) => bytes_search_slow(m, d, 0),
 FwdStep::Match(hi) => Some(Span { lo: 0, hi }),
 };
 }
@@ -801,8 +840,8 @@ if !m.anchored && let Some(ac) = &m.wide {
 return ac_find_pike(ac, m, d, start);
 }
 if !m.anchored && !m.use_pike {
-if let Some(td) = &m.teddy {
-if m.teddy_full {
+if let Some(td) = &m.prog.teddy {
+if m.prog.teddy_full {
 return match td.find_longest_at(d, start) {
 Some(mm) => Some(Span { lo: mm.lo, hi: mm.hi }),
 None => None,
@@ -810,9 +849,6 @@ None => None,
 }
 if !m.fwd.trans.is_empty() && !m.un.trans.is_empty() {
 return search_fast(m, d, start);
-}
-if !m.fwd.trans.is_empty() {
-return search_teddy_fwd(m, td, d, start);
 }
 }
 }
@@ -824,26 +860,25 @@ let mut w: PikeWork = pike_work_empty();
 if has_match_dfa(m) {
 return lazy_pike_find(m, d, start, raw, &mut w);
 }
-return if raw {
-pike_find_first_raw_bytes(&m.prog, &m.alphabet, &mut w, d, start)
+return pike_find_first(&m.prog, &m.alphabet, &mut w, d, start, raw, matcher_kind(m));
+}
+let mut bail: Option<u64> = None;
+let res: Option<Span> = search_fwd_no_un(m, d, start, &mut bail);
+if let Some(pos) = bail {
+pike_search_raw(m, d, pos)
 } else {
-pike_find_first_bytes(&m.prog, &m.alphabet, &mut w, d, start)
-};
+res
 }
-if !m.fwd.trans.is_empty() {
-return search_forward_only(m, d, start);
-}
-bytes_search_slow(m, d, start)
 }
 
 /// A forward DFA can outlive its unanchored table. Probe up to 32 prefiltered starts with a
-/// bounded retry budget before falling back to a single concurrent scan.
-pub(crate) fn search_forward_only(m: &Matcher, d: &[u8], from: u64) -> Option<Span> {
+/// bounded retry budget before falling back to a single concurrent scan (or setting `bail`).
+pub(crate) fn search_forward_only(m: &Matcher, d: &[u8], from: u64, bail: &mut Option<u64>) -> Option<Span> {
 if m.accepts.len() <= 64 {
-return bytes_search_fwd64(m, d, from);
+return bytes_search_fwd64_bail(m, d, from, bail);
 }
 if m.prog.min_bytes == 0 {
-return bytes_search_slow(m, d, from);
+return fwd_slow_or_bail(m, d, from, None, bail);
 }
 let use_inner: bool = inner_ready(m.prog.inner, d, from);
 let use_lead: bool = !use_inner && !matches!(m.prog.lead, LeadSkip::None);
@@ -852,7 +887,8 @@ inner_min_before(m.prog.inner)
 } else {
 0
 };
-let (mut has_hit, mut next_hit, mut cur): (bool, u64, u64) = (false, 0, from);
+let mut inner_hit: Option<u64> = None;
+let mut cur: u64 = from;
 let max_tries: u64 = if use_inner || use_lead {
 32
 } else {
@@ -864,13 +900,16 @@ return None;
 }
 let mut lo: u64 = cur;
 if use_inner {
-if !has_hit || next_hit < min_b || cur > next_hit - min_b {
-let (floor, hit) = inner_next_window(m.prog.inner, &m.prog, &m.alphabet, d, cur);
+let need: bool = match inner_hit {
+None => true,
+Some(nh) => nh < min_b || cur > nh - min_b,
+};
+if need {
+let (floor, hit) = inner_next_window(&m.prog, &m.alphabet, d, cur);
 if hit >= d.len() as u64 {
 return None;
 }
-has_hit = true;
-next_hit = hit;
+inner_hit = Some(hit);
 lo = floor;
 }
 } else if use_lead {
@@ -881,18 +920,22 @@ lo = skip_next(m.prog.skip, d, cur);
 if lo >= d.len() as u64 || d.len() as u64 - lo < m.prog.min_bytes {
 return None;
 }
+if match_prev_ill(m, d, lo) {
+*bail = Some(lo);
+return None;
+}
 match str_fwd_longest(m, d, lo, if tries == 0 {
 u64::MAX
 } else {
 256
 }) {
-FwdStep::Overflow => return bytes_search_slow(m, d, lo),
+FwdStep::Overflow | FwdStep::Bail(_) => return fwd_slow_or_bail(m, d, lo, inner_hit, bail),
 FwdStep::Match(hi) => return Some(Span { lo, hi }),
 FwdStep::NoMatch => {},
 }
 cur = lo + match_utf8(d, lo).max(1);
 }
-bytes_search_slow(m, d, cur)
+fwd_slow_or_bail(m, d, cur, inner_hit, bail)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -905,20 +948,68 @@ pub(crate) lo: u64,
 /// at most one successor, so the frontier compacts in place. `seen` is stamped with the
 /// exclusive byte end: a dead or sparse frontier never sweeps the rest of the table.
 pub(crate) fn bytes_search_slow(m: &Matcher, d: &[u8], from: u64) -> Option<Span> {
+bytes_search_slow_inner(m, d, from, None)
+}
+
+pub(crate) fn bytes_search_slow_inner(m: &Matcher, d: &[u8], from: u64, first_hit: Option<u64>) -> Option<Span> {
+assert!(matches!(first_hit, None) || (!m.anchored && m.prog.min_bytes > 0 && !matches!(m.prog.inner, InnerSkip::None)));
 if from > d.len() as u64 || (m.anchored && from > 0) {
 return None;
 }
 let states = m.accepts.len() as u64;
 let mut live = vec![LiveStart { state: 0, lo: 0 }; states as usize];
 let mut seen: Vec<u64> = vec![0; states as usize];
-bytes_search_slow_with(m, d, from, 1, &mut live, &mut seen, false, [0u8; 32], 0, &[])
+let mut inner_hit: Option<u64> = first_hit;
+bytes_search_slow_with(m, d, from, 1, &mut live, &mut seen, false, [0u8; 32], 0, &[], &mut inner_hit)
 }
 
-/// `first128` is ignored when `!use_ft` (len != 128); when `use_ft`, holds pre-shifted tagged state-1 transitions for ASCII `0..128`.
-pub(crate) fn bytes_search_slow_with(m: &Matcher, d: &[u8], from: u64, seen_base: u64, live: &mut Vec<LiveStart>, seen: &mut Vec<u64>, use_nib: bool, nib_lo: [u8; 32], wb: u8, first128: &[u32]) -> Option<Span> {
+/// Re-queries `inner_next_window` outside `bytes_search_slow_window` so hoisted `u8x32` nibble masks do not spill.
+pub(crate) fn bytes_search_slow_with(m: &Matcher, d: &[u8], from: u64, seen_base: u64, live: &mut Vec<LiveStart>, seen: &mut Vec<u64>, use_nib: bool, nib_lo: [u8; 32], wb: u8, first128: &[u32], inner_hit: &mut Option<u64>) -> Option<Span> {
+assert!(matches!(*inner_hit, None) || (!m.anchored && m.prog.min_bytes > 0 && !matches!(m.prog.inner, InnerSkip::None)));
 if from > d.len() as u64 || (m.anchored && from > 0) {
 return None;
 }
+let mut cur: u64 = from;
+if matches!(*inner_hit, None) {
+return bytes_search_slow_window(m, d, &mut cur, d.len() as u64, seen_base, live, seen, use_nib, nib_lo, wb, first128);
+}
+let min_b: u64 = inner_min_before(m.prog.inner);
+while cur <= d.len() as u64 {
+let mut inner_lim: u64 = if let Some(nh) = *inner_hit {
+inner_scan_lim(nh, min_b, d.len() as u64)
+} else {
+d.len() as u64
+};
+if cur >= inner_lim {
+if cur >= d.len() as u64 {
+return None;
+}
+let (floor, h2) = inner_next_window(&m.prog, &m.alphabet, d, cur);
+if h2 >= d.len() as u64 {
+return None;
+}
+*inner_hit = Some(h2);
+inner_lim = inner_scan_lim(h2, min_b, d.len() as u64);
+if floor > cur {
+cur = floor;
+if d.len() as u64 - cur < m.prog.min_bytes {
+return None;
+}
+}
+}
+let res: Option<Span> = bytes_search_slow_window(m, d, &mut cur, inner_lim, seen_base, live, seen, use_nib, nib_lo, wb, first128);
+if matches!(res, Some(_)) || cur >= d.len() as u64 {
+return res;
+}
+}
+None
+}
+
+/// `first128` is ignored when `!use_ft` (len != 128); when `use_ft`, holds pre-shifted tagged state-1 transitions for ASCII `0..128`.
+pub(crate) fn bytes_search_slow_window(m: &Matcher, d: &[u8], cur: &mut u64, inner_lim: u64, seen_base: u64, live: &mut Vec<LiveStart>, seen: &mut Vec<u64>, use_nib: bool, nib_lo: [u8; 32], wb: u8, first128: &[u32]) -> Option<Span> {
+assert!(*cur <= d.len() as u64 && inner_lim <= d.len() as u64);
+let from: u64 = *cur;
+*cur = d.len() as u64;
 let mut count: u64 = 0;
 let mut hit: Option<Span> = None;
 let mut prev_w = m.word_start != 1 && match_prev_word_bytes(m, d, from);
@@ -936,10 +1027,24 @@ let m0f: U8x32 = U8x32::splat(15);
 let sh4: U8x32 = U8x32::splat(4);
 let z: U8x32 = U8x32::splat(0);
 let wbv: U8x32 = U8x32::splat(wb);
+let stop: u64 = if from < d.len() as u64 {
+inner_lim.max(from.wrapping_add(1))
+} else {
+d.len() as u64
+};
+let nib_end: u64 = if use_nib && d.len() >= 32 {
+inner_lim.min((d.len() as u64).wrapping_sub(31))
+} else {
+0
+};
 let mut at = from;
 while at < d.len() as u64 {
+if !idle_ok && matches!(hit, None) && count == 0 && at >= stop {
+*cur = at;
+return None;
+}
 if idle_ok && matches!(hit, None) && count == 0 {
-while use_nib && (d.len() as u64).wrapping_sub(at) >= 32 {
+while at < nib_end {
 let v: U8x32 = U8x32::load(d, at as usize);
 let pm: u32 = (!((lv.swizzle(v & m0f) & hv.swizzle(v >> sh4)) | (v & wbv)).eq(z)).bitmask();
 if pm != 0 {
@@ -948,8 +1053,12 @@ break;
 }
 at = at.wrapping_add(32);
 }
+if at >= stop {
 if at >= d.len() as u64 {
 break;
+}
+*cur = at;
+return None;
 }
 let b0: u8 = d[at as usize];
 if use_ft && b0 < 128 {
@@ -1116,7 +1225,7 @@ return hit;
 }
 count = 0;
 at = at.wrapping_add(1);
-prev_w = m.ill_prev_word || (m.word_uni && match_prev_word_bytes(m, d, at));
+prev_w = m.word_uni && match_prev_word_bytes(m, d, at);
 continue;
 }
 if fresh {
@@ -1172,21 +1281,14 @@ hit
 /// Single-allocation `find_all` loop for oversized forward-only DFAs (`states > 64`).
 pub(crate) fn find_all_slow_into(m: &Matcher, d: &[u8], byte_step: bool, out: &mut Vec<Span>) {
 let use_inner: bool = !m.anchored && m.prog.min_bytes > 0 && inner_ready(m.prog.inner, d, 0);
-let min_b: u64 = if use_inner {
-inner_min_before(m.prog.inner)
-} else {
-0
-};
-let mut has_hit: bool = false;
-let mut next_hit: u64 = 0;
+let mut inner_hit: Option<u64> = None;
 let mut init_at: u64 = 0;
 if use_inner {
-let (floor, hit) = inner_next_window(m.prog.inner, &m.prog, &m.alphabet, d, 0);
+let (floor, hit) = inner_next_window(&m.prog, &m.alphabet, d, 0);
 if hit >= d.len() as u64 {
 return;
 }
-has_hit = true;
-next_hit = hit;
+inner_hit = Some(hit);
 init_at = floor;
 }
 let states: u64 = m.accepts.len() as u64;
@@ -1224,24 +1326,11 @@ let mut seen_base: u64 = 1;
 let mut last_end: Option<u64> = None;
 let span_w: u64 = (d.len() as u64).wrapping_add(1);
 while at <= d.len() as u64 {
-let mut start: u64 = if bs {
+let start: u64 = if bs {
 at
 } else {
 align_utf8_ceil(d, at)
 };
-if use_inner && (!has_hit || next_hit < min_b || start > next_hit.wrapping_sub(min_b)) {
-let (floor, hit) = inner_next_window(m.prog.inner, &m.prog, &m.alphabet, d, start);
-if hit >= d.len() as u64 {
-break;
-}
-has_hit = true;
-next_hit = hit;
-start = if bs {
-floor
-} else {
-align_utf8_ceil(d, floor)
-};
-}
 if (d.len() as u64).wrapping_sub(start) < m.prog.min_bytes {
 break;
 }
@@ -1250,7 +1339,7 @@ let fsl = if use_f128 {
 } else {
 &first128[..0]
 };
-let res = bytes_search_slow_with(m, d, start, seen_base, &mut live, &mut seen, use_nib, nib_lo, wb, fsl);
+let res = bytes_search_slow_with(m, d, start, seen_base, &mut live, &mut seen, use_nib, nib_lo, wb, fsl, &mut inner_hit);
 let rem_stamp: u64 = u64::MAX.wrapping_sub(seen_base);
 if rem_stamp < span_w || rem_stamp.wrapping_sub(span_w) < d.len() as u64 {
 for z in 0u64..seen.len() as u64 {

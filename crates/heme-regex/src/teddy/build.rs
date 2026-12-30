@@ -370,15 +370,19 @@ total = total + 1;
 }
 }
 }
-let mut first_off: [u32; 257] = [0u32; 257];
+// count <= TEDDY_MAX_LITERALS (64) and fold adds at most one entry per literal (total <= 128).
+if total > u8::MAX as u64 {
+return None;
+}
+let mut first_off: [u8; 257] = [0u8; 257];
 let mut cur: [u32; 256] = [0u32; 256];
 let mut sum: u32 = 0;
 for b in 0u64..256 {
-first_off[b as usize] = sum;
+first_off[b as usize] = sum as u8;
 cur[b as usize] = sum;
 sum = sum + counts[b as usize];
 }
-first_off[256] = sum;
+first_off[256] = sum as u8;
 let mut first_idx: Vec<u32> = vec![0; total as usize];
 for i in 0..count {
 let b0: u8 = bs[os[i as usize] as u64 as usize];

@@ -3,6 +3,7 @@
     python3 run.py            # everything; about 30 s once Blood's answers are kept, some minutes the first time
     python3 run.py defers     # translates and builds everything, compares one case
     ./check.sh                # only asks Blood whether it accepts the cases
+    python3 test_prop.py      # runs prop/ as Blood tests and as generated Rust #[test] functions
 
     python3 run.py --save     # also writes the Rust and Blood's answers to `golden/`
     python3 run.py --golden   # compares the Rust in `golden/` with those answers, without Blood and without its sources

@@ -347,6 +347,12 @@ pub fn stat_fd(fd: Fd) -> Result<Stat, IoError> {
         None => SystemFs.stat_fd(fd),
     }
 }
+pub fn read_prealloc_fd(fd: Fd) -> u64 {
+    match FS.active() {
+        Some(layer) => layer.read_prealloc_fd(fd),
+        None => SystemFs.read_prealloc_fd(fd),
+    }
+}
 pub fn remove(path: &str) -> Result<(), IoError> {
     match FS.active() {
         Some(layer) => layer.remove(path),
@@ -805,16 +811,14 @@ pub fn read_regular_bounded_fd(fd: Fd, max_bytes: u64) -> Result<Bytes, IoError>
     if st.len > max_bytes {
         return Err(rt::sys::io(IoKind::Invalid, ""));
     }
-    let cap_limit: u64 = 16_777_216;
-    let stream_chunk: u64 = 65_536;
-    let hint: u64 = if st.len > cap_limit {
-        cap_limit
+    let hint: u64 = if st.len > rt::READ_PREALLOC_CAP {
+        rt::sys::fs::read_prealloc_fd(fd).min(st.len)
     } else {
         st.len
     };
     let init_cap: u64 = if hint == 0 {
         0
-    } else if hint < max_bytes && hint < cap_limit {
+    } else if hint == st.len && hint < max_bytes {
         hint + 1
     } else {
         hint
@@ -852,10 +856,10 @@ pub fn read_regular_bounded_fd(fd: Fd, max_bytes: u64) -> Result<Bytes, IoError>
             } else {
                 rem_allow + 1
             }
-        } else if rem_allow < stream_chunk {
+        } else if rem_allow < rt::READ_STREAM_CHUNK {
             rem_allow + 1
         } else {
-            stream_chunk
+            rt::READ_STREAM_CHUNK
         };
         let rem_file: u64 = rt::sys::MAX_FILE_LEN - total;
         let step: u64 = if want > rem_file { rem_file } else { want };
@@ -1063,7 +1067,6 @@ pub fn write_durable_os(path: &OsPath, bytes: &[u8], mode: SyncMode) -> Result<(
 /// POSIX and Windows file symlinks, or `IoKind.Invalid` on `SimFs` and `MemFs`) without following
 /// the link, and rejects any non-regular descriptor returned by `Fs.stat_fd` (`IsDir` for a
 /// directory, `Invalid` otherwise, including `FileKind.Symlink`).
-#[cfg(test)]
 pub fn read_regular_bounded_nofollow(path: &str, max_bytes: u64) -> Result<Bytes, IoError> {
     rt::fs_read_regular_bounded(path, max_bytes, OpenHow::ReadNonBlockNoFollow)
 }

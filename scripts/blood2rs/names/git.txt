@@ -27,6 +27,7 @@ std.sys.Fs.write
 std.test.TempDir.close_quiet
 std.test.TempDir.path
 std.test.TempDir.with_prefix
+std.text.is_ascii_alnum
 type FileKind
 type IoError
 type IoKind

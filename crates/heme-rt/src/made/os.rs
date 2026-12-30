@@ -3029,7 +3029,6 @@ pub fn environ_bytes() -> Vec<Bytes> {
 // std/os.blood
 /// `x` quoted for `/bin/sh`: one single-quoted word with every `'` closed, escaped and
 /// reopened, so no byte of `x` can end the word or trigger shell expansion.
-#[cfg(test)]
 pub fn shell_quote(x: &str) -> Str {
     let bytes = x.as_bytes();
     let count = bytes.len() as u64;

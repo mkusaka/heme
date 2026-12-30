@@ -749,7 +749,7 @@ t.push_path_into(leaf, &mut out);
 let mut want: Bytes = Bytes::new();
 rt::push_bytes(&mut want, "/r".as_bytes());
 for j in 0..n {
-push_path_sep_if_needed(&mut want);
+push_path_sep_if_needed(&mut want, rt::path::host_flavor());
 rt::push_bytes(&mut want, rt::text(&[&"d", &j]).as_bytes());
 }
 assert!(&out == &want);
@@ -956,7 +956,7 @@ pub(crate) fn bdu_push_test_hl(t: &mut Tree, parent: NodeId, dev_idx: u32, ino: 
 let nid: NodeId = NodeId { raw: t.nodes.len() as u64 as u32 };
 let ri: u32 = t.hl.recs.len() as u64 as u32;
 t.nodes.push(Node { dsize: size, asize: size, parent, aux: ri, name_off: NameOff { raw: 0 }, name_len: 0, flags: pack_flags(EntryKind::File, ExcludeKind::None, FLAG_HARDLINK) });
-t.hl.recs.push(HardlinkRec { ino, dev_idx, nlink: 2, seen, first_node: nid, extra_head: LINK_END, dsize: size, asize: size, charged_dir: parent, charged: true });
+t.hl.recs.push(HardlinkRec { ino, dev_idx, nlink: 2, seen, first_node: nid, extra_head: LINK_END, dsize: size, asize: size, charged_dir: parent, charged: true, has_mtime: false, mtime: 0 });
 t.file_count += 1;
 let pi: u64 = parent.raw as u64;
 t.nodes[pi as usize].dsize += size;
@@ -968,7 +968,7 @@ nid
 #[test]
 fn dedupe_against_roots_handles_empty_singleton_intra_tree_duplicates_and_disjoint_tail_merge() {
 rt::testing::check(|| {
-let mut seen: Vec<HlKey> = Vec::new();
+let mut seen: Vec<FileId> = Vec::new();
 // Empty tree records: no-op.
 let mut t0: Tree = Tree::new("/a", "a", 1, 0, 0, 0);
 t0.dedupe_against_roots(&mut seen);
@@ -978,7 +978,7 @@ let mut t1: Tree = Tree::new("/b", "b", 1, 0, 0, 0);
 let _skip = bdu_push_test_hl(&mut t1, ROOT_ID, 0, 999, 100, 0);
 let f1 = bdu_push_test_hl(&mut t1, ROOT_ID, 0, 10, 50, 1);
 t1.dedupe_against_roots(&mut seen);
-assert!(seen.len() == 1 && seen[0].ino == 10 && !t1.is_deleted(f1));
+assert!(seen.len() == 1 && seen[0].low == 10 && !t1.is_deleted(f1));
 // Intra-tree duplicate (dev, ino): smallest rec_idx (f2a) survives, later (f2b) is revoked.
 // Also uses disjoint-tail append since all new keys > 10.
 let mut t2: Tree = Tree::new("/c", "c", 1, 0, 0, 0);
@@ -987,7 +987,7 @@ let f2b = bdu_push_test_hl(&mut t2, ROOT_ID, 0, 20, 40, 1);
 let f2c = bdu_push_test_hl(&mut t2, ROOT_ID, 0, 30, 60, 1);
 t2.dedupe_against_roots(&mut seen);
 assert!(!t2.is_deleted(f2a) && t2.is_deleted(f2b) && !t2.is_deleted(f2c));
-assert!(seen.len() == 3 && seen[0].ino == 10 && seen[1].ino == 20 && seen[2].ino == 30);
+assert!(seen.len() == 3 && seen[0].low == 10 && seen[1].low == 20 && seen[2].low == 30);
 // External duplicate revoked while fresh interleaved key merges sorted without duplicates.
 let mut t3: Tree = Tree::new("/d", "d", 1, 0, 0, 0);
 let f3_dup = bdu_push_test_hl(&mut t3, ROOT_ID, 0, 20, 40, 1);
@@ -995,7 +995,7 @@ let f3_new_a = bdu_push_test_hl(&mut t3, ROOT_ID, 0, 25, 25, 1);
 let f3_new_b = bdu_push_test_hl(&mut t3, ROOT_ID, 0, 15, 25, 1);
 t3.dedupe_against_roots(&mut seen);
 assert!(t3.is_deleted(f3_dup) && !t3.is_deleted(f3_new_a) && !t3.is_deleted(f3_new_b));
-assert!(seen.len() == 5 && seen[1].ino == 15 && seen[2].ino == 20 && seen[3].ino == 25);
+assert!(seen.len() == 5 && seen[1].low == 15 && seen[2].low == 20 && seen[3].low == 25);
 Ok(())
 });
 }
@@ -1009,12 +1009,12 @@ let p_zero: NodeId = bdu_push_test_dir(&mut t, ROOT_ID, 999_999, 0, 16);
 let child_hit: NodeId = bdu_push_test_dir(&mut t, p_zero, 0, 42, 32);
 let child_miss: NodeId = bdu_push_test_dir(&mut t, p_zero, 0, 43, 32);
 // Unsorted seen list with > 16 entries and duplicate (1, 42).
-let mut seen: Vec<HlKey> = Vec::new();
+let mut seen: Vec<FileId> = Vec::new();
 for k in 0u64..20 {
-seen.push(HlKey { dev: 1, ino: 100 - k * 2 });
+seen.push(FileId { dev: 1, low: 100 - k * 2, high: 0 });
 }
-seen.push(HlKey { dev: 1, ino: 42 });
-seen.push(HlKey { dev: 1, ino: 42 });
+seen.push(FileId { dev: 1, low: 42, high: 0 });
+seen.push(FileId { dev: 1, low: 42, high: 0 });
 let before_p: u64 = t.nodes[p_zero.raw as u64 as usize].dsize;
 let before_r: u64 = t.nodes[ROOT_ID.raw as u64 as usize].dsize;
 t.revoke_seen_dirs(&seen);
@@ -1022,7 +1022,7 @@ assert!(!t.is_deleted(p_zero) && t.is_deleted(child_hit) && !t.is_deleted(child_
 assert_eq!(t.nodes[p_zero.raw as u64 as usize].dsize, before_p - 32);
 assert_eq!(t.nodes[ROOT_ID.raw as u64 as usize].dsize, before_r - 32);
 // merge_dir_identities keeps seen sorted and deduplicated.
-let mut merged: Vec<HlKey> = Vec::new();
+let mut merged: Vec<FileId> = Vec::new();
 t.merge_dir_identities(&mut merged);
 assert!(seen_hl_is_sorted(&merged) && merged.len() == 2);
 Ok(())
@@ -1049,7 +1049,7 @@ let f0: NodeId = NodeId { raw: 5 };
 let keep: NodeId = NodeId { raw: 6 };
 t.finalize_hardlinks();
 assert!(t.hl.recs[0].first_node == f0 && t.file_count == 4 && t.nodes[0].dsize == 4596);
-let mut seen: Vec<HlKey> = vec![HlKey { dev: 1, ino: 77 }];
+let mut seen: Vec<FileId> = vec![FileId { dev: 1, low: 77, high: 0 }];
 t.dedupe_against_roots(&mut seen);
 assert!(t.is_deleted(f0) && t.is_deleted(f1) && t.is_deleted(f2) && !t.is_deleted(keep));
 assert!(t.nodes[f0.raw as u64 as usize].dsize == 0 && t.nodes[f1.raw as u64 as usize].dsize == 0 && t.nodes[f2.raw as u64 as usize].dsize == 0);
@@ -1242,7 +1242,7 @@ let mut dnb: Bytes = Bytes::new();
 let _ = apply_span_dirs(&mut t2, zero_own(1), &vec![mk_entry(&mut dnb, "f.bin", EntryKind::File, 4096, 50, 1, 31, 1), mk_entry(&mut dnb, "l.bin", EntryKind::Symlink, 0, 5, 1, 32, 1), mk_excl_entry(&mut dnb, "ef.bin", EntryKind::File, ExcludeKind::Pattern, 4096, 99), mk_excl_entry(&mut dnb, "el.bin", EntryKind::Symlink, ExcludeKind::Pattern, 0, 9), mk_excl_entry(&mut dnb, "ed", EntryKind::Dir, ExcludeKind::CacheTag, 4096, 64)], &dnb, dup);
 assert!(t2.file_count == 2 && t2.symlink_count == 1 && t2.dir_count == 2);
 assert!(t2.excluded_count == 3 && t2.dirs[0].items == 4);
-let seen: Vec<HlKey> = vec![HlKey { dev: 1, ino: 77 }];
+let seen: Vec<FileId> = vec![FileId { dev: 1, low: 77, high: 0 }];
 t2.revoke_seen_dirs(&seen);
 assert!(t2.is_deleted(dup) && t2.excluded_count == 0);
 assert!(t2.file_count == 1 && t2.symlink_count == 0 && t2.dir_count == 1);

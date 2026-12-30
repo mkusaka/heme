@@ -10,10 +10,11 @@ layer std.sys.SystemEnv
 layer std.sys.SystemFs
 layer std.sys.SystemProcess
 layer std.sys.SystemStdio
+std.Map.ensure
 std.Map.get_cloned
 std.Map.insert
+std.Map.into_entries
 std.Map.new
-std.Vec.index_of
 std.bytes.Bytes.into_str_lossy
 std.bytes.Bytes.push_u64
 std.bytes.Bytes.to_str_ascii
@@ -37,8 +38,10 @@ std.os.lstat
 std.os.open
 std.os.temp_name
 std.path.OsPath.display_safe
+std.path.OsPath.from_bytes
 std.path.OsPath.from_str
 std.path.OsPath.to_str_lossy
+std.path.OsPath.view_of
 std.path.file_name_in
 std.path.host_flavor
 std.path.is_sep_in
@@ -81,9 +84,11 @@ std.sys.Fs.read_at
 std.sys.Fs.read_into
 std.sys.Fs.read_into_os
 std.sys.Fs.read_link
+std.sys.Fs.read_prealloc_fd
 std.sys.Fs.read_some
 std.sys.Fs.read_some_max
 std.sys.Fs.read_text
+std.sys.Fs.read_text_os
 std.sys.Fs.remove
 std.sys.Fs.remove_os
 std.sys.Fs.remove_tree
@@ -118,6 +123,7 @@ std.sys.Stdio.Capture.stdout_text
 std.sys.Stdio.eprintln
 std.sys.Stdio.read_all_bytes
 std.sys.Stdio.read_in
+std.sys.Stdio.read_in_max
 std.sys.Stdio.write_err_bytes
 std.sys.Stdio.write_out
 std.sys.arg
@@ -160,4 +166,5 @@ type SpareWriter
 type Stat
 type SyncMode
 type Tape
+type TempDir
 type Vec

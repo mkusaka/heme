@@ -120,6 +120,7 @@ vm.local_slots[abs as usize] = LocalSlot::Scalar;
 Ok(abs)
 }
 
+#[inline]
 pub(crate) fn vm_local_slot_is_arr(vm: &Vm, slot: LocalSlot) -> bool {
 match slot {
 LocalSlot::Scalar | LocalSlot::Uninit => false,
@@ -201,44 +202,22 @@ let mut ibuf: [u8; 24] = [0u8; 24];
 let mut pre_h: u64 = 0;
 let mut cache_fk: u32 = 0;
 let key: &[u8] = if kv.is_rec_span() {
-let fk: u32 = kv.id;
-if fk == 0 {
-if let Some(rv) = vm.rec.rec0_val {
+match resolve_field(vm, kv.id) {
+ResolvedField::Absent => b"",
+ResolvedField::Value(rv) => {
 vm.scratch_a.clear();
 { let enc = vm.enc; write_val_str_into(rv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, &mut vm.scratch_a, &vm.convfmt, enc) };
 &vm.scratch_a[..]
-} else {
-vm_ensure_rec0_ready(vm);
-vm_rec0_slice(&vm.rec, &*vm.reader.buf)
-}
-} else {
-{ let enc = vm.enc; vm.rec.ensure_field(fk, &*vm.reader.buf, &mut vm.re_cache, enc) };
-let fidx: u64 = (fk - 1) as u64;
-if fidx >= vm.rec.fields.len() as u64 {
-b""
-} else {
-let fr: FieldRef = vm.rec.fields[fidx as usize];
-if fr.is_modified() {
-vm.scratch_a.clear();
-{ let v = vm.rec.mod_fields[fr.mod_idx() as u64 as usize]; let enc = vm.enc; write_val_str_into(v, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, &mut vm.scratch_a, &vm.convfmt, enc) };
-&vm.scratch_a[..]
-} else {
-if !matches!(op, ArrKeyOp::Unlink) {
-cache_fk = fk;
-if vm.rec.last_hash_val != 0 && vm.rec.last_hash_fk == fk {
+},
+ResolvedField::Raw { lo, hi } => {
+if kv.id != 0 && !matches!(op, ArrKeyOp::Unlink) {
+cache_fk = kv.id;
+if vm.rec.last_hash_val != 0 && vm.rec.last_hash_fk == kv.id {
 pre_h = vm.rec.last_hash_val;
 }
 }
-let lo: u64 = fr.lo;
-let hi: u64 = fr.hi();
-let r0 = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
-if lo < hi && hi <= r0.len() as u64 {
-&r0[lo as usize..hi as usize]
-} else {
-b""
-}
-}
-}
+&vm_rec0_slice(&vm.rec, &*vm.reader.buf)[lo as usize..hi as usize]
+},
 }
 } else if kv.has_str_id() {
 let sid: StrId = kv.str_id();
@@ -327,51 +306,6 @@ if tag == 0 {
 { let sip = vm.sip_key; vm.array_pool.arrays[id as usize].set(&mut vm.str_pool, key, owned_val, sip) }
 } else {
 { let sip = vm.sip_key; vm.argv_arr.set(&mut vm.str_pool, key, owned_val, sip) }
-}
-}
-
-pub(crate) fn vm_arr_add(vm: &mut Vm, tag: u8, id: u64, key: &[u8], delta: f64) {
-if tag == 3 {
-vm_ensure_environ_loaded(vm);
-{ let sip = vm.sip_key; vm.environ_deleted.delete_key(&mut vm.str_pool, key, sip) };
-let _ = { let sip = vm.sip_key; vm.environ_arr.add_num(&mut vm.str_pool, key, delta, &vm.prog.str_blob, &vm.prog.str_spans, sip) };
-return;
-}
-if tag == 0 {
-let _ = { let sip = vm.sip_key; vm.globals_arr[id as usize].add_num(&mut vm.str_pool, key, delta, &vm.prog.str_blob, &vm.prog.str_spans, sip) };
-} else if tag == 1 {
-let _ = { let sip = vm.sip_key; vm.array_pool.arrays[id as usize].add_num(&mut vm.str_pool, key, delta, &vm.prog.str_blob, &vm.prog.str_spans, sip) };
-} else {
-let _ = { let sip = vm.sip_key; vm.argv_arr.add_num(&mut vm.str_pool, key, delta, &vm.prog.str_blob, &vm.prog.str_spans, sip) };
-}
-}
-
-pub(crate) fn vm_arr_contains(vm: &mut Vm, tag: u8, id: u64, key: &[u8]) -> bool {
-if tag == 3 {
-vm_ensure_environ_loaded(vm);
-return { let sip = vm.sip_key; vm.environ_arr.contains(key, sip) };
-}
-if tag == 0 {
-{ let sip = vm.sip_key; vm.globals_arr[id as usize].contains(key, sip) }
-} else if tag == 1 {
-{ let sip = vm.sip_key; vm.array_pool.arrays[id as usize].contains(key, sip) }
-} else {
-{ let sip = vm.sip_key; vm.argv_arr.contains(key, sip) }
-}
-}
-
-pub(crate) fn vm_arr_delete(vm: &mut Vm, tag: u8, id: u64, key: &[u8]) {
-if tag == 3 {
-{ let new_val = Val::int(1); let sip = vm.sip_key; vm.environ_deleted.set(&mut vm.str_pool, key, new_val, sip) };
-{ let sip = vm.sip_key; vm.environ_arr.delete_key(&mut vm.str_pool, key, sip) };
-return;
-}
-if tag == 0 {
-{ let sip = vm.sip_key; vm.globals_arr[id as usize].delete_key(&mut vm.str_pool, key, sip) }
-} else if tag == 1 {
-{ let sip = vm.sip_key; vm.array_pool.arrays[id as usize].delete_key(&mut vm.str_pool, key, sip) }
-} else {
-{ let sip = vm.sip_key; vm.argv_arr.delete_key(&mut vm.str_pool, key, sip) }
 }
 }
 

@@ -1,3 +1,4 @@
+cli.ROOT_CMD
 const std.bytes.ByteSet.ascii_ctrl_or
 const std.bytes.ByteSet.of
 const std.bytes.ByteSet.union
@@ -5,7 +6,9 @@ impl std.Json Option
 impl std.Json str
 impl std.Json u64
 layer std.sys.Env.Test
+layer std.sys.Stdio.BrokenPipe
 layer std.sys.Stdio.Capture
+layer std.sys.Stdio.Full
 layer std.sys.SystemEnv
 layer std.sys.SystemFs
 layer std.sys.SystemProcess
@@ -20,6 +23,7 @@ std.Set.new
 std.Set.remove
 std.Set.reserve
 std.Set.with_capacity
+std.Vec.contains
 std.bytes.ByteSet.ascii_ctrl_or
 std.bytes.ByteSet.find_first
 std.bytes.ByteSet.of
@@ -67,7 +71,15 @@ std.sys.Process.self_path
 std.sys.Stdio.Capture.stderr_text
 std.sys.Stdio.Capture.stdout_text
 std.sys.Stdio.eprintln
+std.sys.Stdio.is_tty
+std.sys.Stdio.read_in
+std.sys.Stdio.read_in_max
+std.sys.Stdio.write_err_bytes
+std.sys.Stdio.write_err_bytes_no_sigpipe
 std.sys.Stdio.write_out
+std.sys.Stdio.write_out_no_sigpipe
+std.sys.Stdio.write_out_or_broken_pipe
+std.sys.Stdio.write_out_progress
 std.sys.arg
 std.sys.command
 std.sys.io

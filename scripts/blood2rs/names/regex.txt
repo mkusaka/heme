@@ -6,12 +6,16 @@ std.Set.contains
 std.Set.insert
 std.Set.len
 std.Set.new
+std.Vec.resize_u8
+std.Vec.sort_by
+std.Vec.sort_u64
 std.bytes.ByteSet.bitmap
 std.bytes.ByteSet.contains
 std.bytes.ByteSet.find_first
 std.bytes.ByteSet.find_first_not
 std.bytes.ByteSet.from_bitmap
 std.bytes.ByteSet.mode
+std.bytes.decode_utf8_at
 std.bytes.encode_utf8_at
 std.bytes.eq
 std.bytes.find
@@ -26,6 +30,7 @@ std.bytes.mask64
 std.bytes.mask64_2
 std.bytes.mask64_3
 std.bytes.utf8_step
+std.enc.hex_digit_lower
 std.enc.hex_digit_upper
 std.enc.hex_nibble
 std.hash.FNV_BASIS
@@ -39,7 +44,9 @@ std.text.from_scalar
 std.text.from_utf8_lossy
 std.text.is_ascii_alnum
 std.text.is_whitespace
+std.text.join
 std.text.lower_char
+std.text.matches_at
 std.text.push_byte
 std.text.push_scalar
 std.text.repeat
@@ -48,12 +55,13 @@ std.text.scalar_len
 std.u64.clear_lowest
 type ByteSet
 type ByteSetMode
+type Decoded
 type Malformed
 type Map
 type NotFound
 type Option
 type Ordering
+type Result
 type Rng
 type Set
-type Tape
 type Vec

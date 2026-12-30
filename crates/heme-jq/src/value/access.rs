@@ -37,37 +37,40 @@ pub(crate) fn object_get(v: &Value, key: &str) -> Value {
     }
 }
 
-/// jq formats operands in arithmetic errors into a 15-byte C buffer including
-/// the terminator. The resulting sentence is also the value a catch receives.
+/// jq 1.8.2 formats value previews in errors into a 30-byte C buffer (29 bytes plus NUL).
+pub(crate) const PREVIEW_LIMIT: u64 = 29;
+
+/// Formats `type (preview)` using [[PREVIEW_LIMIT]]; also the value a `catch` receives.
 pub(crate) fn describe(v: &Value) -> Str {
-    rt::text(&[&type_name(v), &" (", &preview_json(v, 14), &")"])
+    rt::text(&[&type_name(v), &" (", &preview_json(v), &")"])
 }
 
-/// Leave room for an ellipsis and the closing delimiter. `limit` excludes
-/// the NUL in jq's buffer. Don't split the last UTF-8 code point.
-pub(crate) fn clip_preview(text: Str, close: &str, limit: u64) -> Str {
-    if (text.len() as u64) <= limit {
+/// Leave room for an ellipsis and the closing delimiter within [[PREVIEW_LIMIT]] bytes without
+/// splitting the last UTF-8 code point.
+pub(crate) fn clip_preview(text: Str, close: &str) -> Str {
+    if (text.len() as u64) <= PREVIEW_LIMIT {
         return text;
     }
-    let mut n = limit - 3 - close.len() as u64;
+    let mut n = PREVIEW_LIMIT - 3 - close.len() as u64;
     while n > 0 && (text.as_bytes()[n as usize] & 192) == 128 {
         n -= 1;
     }
     rt::text(&[&&text[..n as usize], &"...", &close])
 }
 
-pub(crate) fn push_json_str_bounded(out: &mut Bytes, value: &str, limit: u64) {
-    let mut n = (value.len() as u64).min(limit + 1);
+pub(crate) fn push_json_str_bounded(out: &mut Bytes, value: &str) {
+    let mut n = (value.len() as u64).min(PREVIEW_LIMIT + 1);
     while n < value.len() as u64 && (value.as_bytes()[n as usize] & 192) == 128 {
         n += 1;
     }
     push_json_str(out, &value[..n as usize]);
 }
 
-/// Compact JSON prefix writer bounded by `limit + 1` bytes so error previews on deep or huge
-/// values finish in `O(limit)` time and stack while matching `to_json_text` byte-for-byte.
-pub(crate) fn render_preview(v: &Value, limit: u64, out: &mut Bytes) {
-    if out.len() as u64 > limit {
+/// Compact JSON prefix writer stopping once `out` exceeds [[PREVIEW_LIMIT]] bytes, matching
+/// `to_json_text` byte-for-byte in `O(PREVIEW_LIMIT)` stack and time (except `.Number`, which
+/// scans `value.text` via `needs_dec_reformat` and `push_number_text`).
+pub(crate) fn render_preview(v: &Value, out: &mut Bytes) {
+    if out.len() as u64 > PREVIEW_LIMIT {
         return;
     }
     match v {
@@ -77,17 +80,17 @@ pub(crate) fn render_preview(v: &Value, limit: u64, out: &mut Bytes) {
         }
         Value::Number(value) => {
             let t = &value.text;
-            if t.len() as u64 > limit + 1
+            if t.len() as u64 > PREVIEW_LIMIT + 1
                 && t.as_bytes()[0] != b'+'
                 && t != "NaN"
                 && !needs_dec_reformat(t.as_bytes(), 0, t.len() as u64)
             {
-                rt::push_bytes(out, (&t[..(limit + 1) as usize]).as_bytes());
+                rt::push_bytes(out, (&t[..(PREVIEW_LIMIT + 1) as usize]).as_bytes());
             } else {
                 push_number_text(out, t);
             }
         }
-        Value::Str(value) => push_json_str_bounded(out, value, limit),
+        Value::Str(value) => push_json_str_bounded(out, value),
         Value::List(items) => {
             if items.is_empty() {
                 rt::push_bytes(out, "[]".as_bytes());
@@ -95,13 +98,13 @@ pub(crate) fn render_preview(v: &Value, limit: u64, out: &mut Bytes) {
             }
             rt::push_byte(out, b'[');
             for i in 0..items.len() as u64 {
-                if out.len() as u64 > limit {
+                if out.len() as u64 > PREVIEW_LIMIT {
                     return;
                 }
                 if i > 0 {
                     rt::push_byte(out, b',');
                 }
-                render_preview(&items[i as usize], limit, out);
+                render_preview(&items[i as usize], out);
             }
             rt::push_byte(out, b']');
         }
@@ -112,30 +115,30 @@ pub(crate) fn render_preview(v: &Value, limit: u64, out: &mut Bytes) {
             }
             rt::push_byte(out, b'{');
             for i in 0..keys.len() as u64 {
-                if out.len() as u64 > limit {
+                if out.len() as u64 > PREVIEW_LIMIT {
                     return;
                 }
                 if i > 0 {
                     rt::push_byte(out, b',');
                 }
-                push_json_str_bounded(out, &keys[i as usize], limit);
+                push_json_str_bounded(out, &keys[i as usize]);
                 rt::push_byte(out, b':');
-                render_preview(&values[i as usize], limit, out);
+                render_preview(&values[i as usize], out);
             }
             rt::push_byte(out, b'}');
         }
     }
 }
 
-pub(crate) fn preview_string(value: &str, limit: u64) -> Str {
+pub(crate) fn preview_string(value: &str) -> Str {
     let mut out = Bytes::with_capacity(64);
-    push_json_str_bounded(&mut out, value, limit);
-    clip_preview(bytes_to_str(&out).unwrap_or_default(), "\"", limit)
+    push_json_str_bounded(&mut out, value);
+    clip_preview(bytes_to_str(&out).unwrap_or_default(), "\"")
 }
 
-pub(crate) fn preview_json(v: &Value, limit: u64) -> Str {
+pub(crate) fn preview_json(v: &Value) -> Str {
     if let Value::Str(value) = v {
-        return preview_string(value, limit);
+        return preview_string(value);
     }
     let close: &str = if matches!(v, Value::List(_)) {
         "]"
@@ -145,8 +148,8 @@ pub(crate) fn preview_json(v: &Value, limit: u64) -> Str {
         ""
     };
     let mut out = Bytes::with_capacity(64);
-    render_preview(v, limit, &mut out);
-    clip_preview(bytes_to_str(&out).unwrap_or_default(), close, limit)
+    render_preview(v, &mut out);
+    clip_preview(bytes_to_str(&out).unwrap_or_default(), close)
 }
 
 pub(crate) fn arithmetic_fault(a: &Value, b: &Value, how: &str) -> Fault {
@@ -164,10 +167,7 @@ pub(crate) fn bad_index_type_fault(owner_kind: &str, key: &Value) -> Fault {
         &"Cannot index ",
         &owner_kind,
         &" with ",
-        &type_name(key),
-        &" (",
-        &preview_json(key, 29),
-        &")",
+        &describe(key),
     ]))
 }
 
@@ -176,7 +176,7 @@ pub(crate) fn bad_index_fault(owner: &Value, key: &Value) -> Fault {
 }
 
 pub(crate) fn fail_field_type(kind: &str, name: &str) -> Result<(), Fault> {
-    let key = preview_string(name, 29);
+    let key = preview_string(name);
     Err(runtime(&rt::text(&[
         &"Cannot index ",
         &kind,

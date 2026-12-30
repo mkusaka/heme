@@ -17,6 +17,7 @@ std.Map.new
 std.Map.put
 std.Map.remove
 std.Map.with_capacity
+std.Vec.contains
 std.bytes.ByteSet.bitmap
 std.bytes.ByteSet.contains
 std.bytes.ByteSet.find_first
@@ -28,12 +29,14 @@ std.bytes.Bytes.push_u64
 std.bytes.Bytes.to_str_ascii
 std.bytes.SpareWriter.push_bytes
 std.bytes.cmp
+std.bytes.ends_with
 std.bytes.eq
 std.bytes.find_byte
 std.bytes.find_byte2
 std.bytes.find_pair_offsets
 std.bytes.is_ascii
 std.bytes.is_valid_utf8
+std.bytes.mask64
 std.bytes.mask64_2
 std.bytes.mask64_3
 std.bytes.utf8_step
@@ -42,6 +45,7 @@ std.crypto.SipKey.hash13
 std.crypto.SipKey.hash13_le
 std.crypto.SipKey.random
 std.crypto.siphash13
+std.enc.hex_digit_lower
 std.num.parse_f64_bytes
 std.os.args_bytes
 std.os.argv0_bytes
@@ -54,20 +58,24 @@ std.sys.Clock.wall
 std.sys.Env.Test.set
 std.sys.Env.var
 std.sys.Env.vars_bytes
+std.sys.Fs.allow_native_child_mutations
 std.sys.Fs.close
 std.sys.Fs.close_quiet
 std.sys.Fs.copy_file_with
 std.sys.Fs.create_dir_mode
 std.sys.Fs.create_dir_mode_os
+std.sys.Fs.exchange
 std.sys.Fs.exists
 std.sys.Fs.exists_os
 std.sys.Fs.link_os
 std.sys.Fs.list
+std.sys.Fs.list_lossless
 std.sys.Fs.lock
 std.sys.Fs.make_dir_all
 std.sys.Fs.mmap_ro_fd
 std.sys.Fs.mmap_ro_os
 std.sys.Fs.mmap_shm_ro_fd
+std.sys.Fs.native_watch_token
 std.sys.Fs.open
 std.sys.Fs.open_mode_os
 std.sys.Fs.open_os
@@ -76,7 +84,9 @@ std.sys.Fs.read_at
 std.sys.Fs.read_into
 std.sys.Fs.read_into_os
 std.sys.Fs.read_link
+std.sys.Fs.read_prealloc_fd
 std.sys.Fs.read_some
+std.sys.Fs.read_some_max
 std.sys.Fs.read_text
 std.sys.Fs.remove
 std.sys.Fs.remove_os
@@ -84,11 +94,15 @@ std.sys.Fs.remove_tree
 std.sys.Fs.rename
 std.sys.Fs.rename_os
 std.sys.Fs.resolve
+std.sys.Fs.set_times
+std.sys.Fs.set_times_fd
+std.sys.Fs.set_times_nofollow
 std.sys.Fs.size
 std.sys.Fs.stat
 std.sys.Fs.stat_fd
 std.sys.Fs.stat_follow_os
 std.sys.Fs.stat_os
+std.sys.Fs.symlink
 std.sys.Fs.sync
 std.sys.Fs.sync_dir_os
 std.sys.Fs.temp_seed
@@ -113,6 +127,7 @@ std.sys.Stdio.write_err_bytes
 std.sys.Stdio.write_out
 std.sys.Stdio.write_out_or_broken_pipe
 std.sys.ignore_sigpipe_scoped
+std.sys.io
 std.sys.io_of
 std.sys.raw_shell_command_for
 std.sys.run_raw_inherit
@@ -125,19 +140,23 @@ std.text.from_utf8_lossy
 std.text.lower_char
 std.text.replace
 std.text.upper_char
+type Box
 type ByteSet
 type CopyOptions
 type DirEntry
+type DirListing
 type Errno
 type Exit
 type Fd
 type FileKind
+type FileTime
 type FlockMode
 type IoError
 type IoKind
 type Malformed
 type Map
 type NativeFileFd
+type NativeWatchToken
 type OpenHow
 type Option
 type Ordering

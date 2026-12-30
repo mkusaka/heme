@@ -59,9 +59,10 @@ pub(crate) fn recurse_children(
     end_1__
 }
 
-/// `recurse(f)`, `recurse(f; cond)` and `recurse_down`: the input and every descendant in jq's
-/// preorder `., (f | r)`. The stack is explicit, so a deep document cannot overflow the native
-/// one; [[MAX_LOOP_STEPS]] turns a runaway generator into a typed fault.
+/// `recurse`, `recurse_down`, `recurse(f)`, and `recurse(f; cond)`: the input and every
+/// descendant in jq's preorder `., (f | r)`. The stack is explicit, so a deep document cannot
+/// overflow the native one; [[MAX_LOOP_STEPS]] bounds custom `f`/`cond` generators while plain
+/// document walks run to completion.
 pub(crate) fn recurse_all_into(
     ast: &mut Ast,
     f: Option<NodeId>,
@@ -70,17 +71,20 @@ pub(crate) fn recurse_all_into(
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
     let custom = matches!(f, Some(_));
+    let bounded = custom || matches!(cond, Some(_));
     let before = out.len() as u64;
     let mut stack: Vec<Value> = vec![clone_value(input)];
     let mut held: Option<HeldFault> = None;
     let end_6__ = 'defer_6: {
         let mut steps: u64 = 0;
         while !stack.is_empty() {
-            if steps >= MAX_LOOP_STEPS {
+            if bounded && steps >= MAX_LOOP_STEPS {
                 drain_buf_iter(&mut stack);
                 break 'defer_6 Err(runtime("recurse ran too long"));
             }
-            steps = steps + 1;
+            if bounded {
+                steps += 1;
+            }
             let node: Value = stack.pop().expect("pop of an empty buffer");
             let mut children: Vec<Value> = Vec::new();
             let failed = match recurse_children(ast, f, cond, &node, &mut children) {
@@ -112,8 +116,8 @@ pub(crate) fn recurse_all_into(
     end_6__
 }
 
-/// `recurse` under a limit: each node runs through the rest of the pipe the moment it is made, so
-/// `[limit(3; recurse(. + [0]))]` stops after three values.
+/// Plain `recurse` / `..` under a limit: each node runs through the rest of the pipe as it is
+/// visited. Document trees are finite, so this walk runs without a step cap.
 pub(crate) fn recurse_tree_limited(
     ast: &mut Ast,
     input: &Value,
@@ -139,18 +143,12 @@ pub(crate) fn recurse_tree_limited(
         return Ok(());
     };
     let mut cur = start;
-    let mut steps = 1u64;
     let res: Option<Fault> = match 'try_9: {
         loop {
             if sink_reached(sink, stop) {
                 drop_value_iter(cur);
                 break;
             }
-            if steps >= MAX_LOOP_STEPS {
-                drop_value_iter(cur);
-                break 'try_9 Err(runtime("recurse ran too long"));
-            }
-            steps += 1;
             match eval_pipe_limited(ast, conts, at, &cur, stop, sink) {
                 Ok(v) => v,
                 Err(e) => break 'try_9 Err(e),
@@ -293,41 +291,59 @@ pub(crate) fn paths_emit_node(
     sink: &mut EvalSink,
 ) -> Result<(), Fault> {
     let leaf = !matches!(node, Value::List(_)) && !matches!(node, Value::Object(_));
-    if steps.is_empty() || (leaves_only && !leaf) {
+    if leaves_only && !leaf {
         return Ok(());
     }
+    let at_root = steps.is_empty();
     if let Some(f) = filter {
         if let Node::Call { op, arg: None } = ast.nodes[f.raw as usize]
             && let Some(which) = type_pick_of_builtin(op)
         {
-            if !type_pick_holds(which, node) || !truthy(node) {
+            if at_root || !type_pick_holds(which, node) || !truthy(node) {
                 return Ok(());
             }
             let path = path_value_of(steps);
             eval_pipe_owned_limited(ast, conts, at, path, stop, sink)?;
             return Ok(());
         }
+        if at_root {
+            // jq defines `paths(f)` as `path(recurse | select(f)) | select(. != [])`, so `f`
+            // runs to completion on the root for errors and side effects without emitting `[]`.
+            let mut discard = sink_buf(Vec::new());
+            discard.mode = SinkMode::Discard;
+            eval_stage_limited(ast, f, &no_conts(), 0, node, None, &mut discard)?;
+            return Ok(());
+        }
         let path = path_value_of(steps);
         let slot = ast.binds.len() as u64;
         ast.binds.push_grown(path);
-        let end_15__ = {
-            let tail = conts_prefix(
-                Cont {
-                    id: f,
-                    env: ast.cur,
-                    kind: ContKind::KeepBound(slot),
-                },
-                conts,
-                at,
-            );
-            eval_stage_limited(ast, f, &tail, 0, node, stop, sink)
+        let end_15__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_15: {
+            rt::Flow::Value({
+                let tail = conts_prefix(
+                    Cont {
+                        id: f,
+                        env: ast.cur,
+                        kind: ContKind::KeepBound(slot),
+                    },
+                    conts,
+                    at,
+                );
+                match eval_stage_limited(ast, f, &tail, 0, node, stop, sink) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_15 rt::Flow::Return(Err(e)),
+                };
+            })
         };
         truncate_vec_values_iter(&mut ast.binds, slot);
-        end_15__
-    } else {
+        match end_15__ {
+            rt::Flow::Value(()) => {}
+            rt::Flow::Return(v) => return v,
+        }
+    } else if !at_root {
         let path = path_value_of(steps);
-        eval_pipe_owned_limited(ast, conts, at, path, stop, sink)
-    }
+        eval_pipe_owned_limited(ast, conts, at, path, stop, sink)?;
+    };
+    Ok(())
 }
 
 pub(crate) fn paths_deep(

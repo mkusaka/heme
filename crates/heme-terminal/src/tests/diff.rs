@@ -178,7 +178,7 @@ let raw: u64 = pack_color(c) as u64;
 m.pen_b = if bg {
 (m.pen_b & 0xffff_ffff) | (raw << 32)
 } else {
-(m.pen_b & 0xffff_ffff_0000_0000) | raw
+(m.pen_b & BACKGROUND_MASK) | raw
 };
 }
 
@@ -264,7 +264,7 @@ tdt_blank_to(m, row, from, cols);
 /// Blanks columns `from..to` of row `row` in the pen's background, as ECH does.
 pub(crate) fn tdt_blank_to(m: &mut TdtVt, row: u64, from: u64, to: u64) {
 let at: u64 = row * m.cols;
-let bg: u64 = m.pen_b & 0xffff_ffff_0000_0000;
+let bg: u64 = m.pen_b & BACKGROUND_MASK;
 for k in from..to.min(m.cols) {
 m.a[(at + k) as usize] = BLANK_A;
 m.b[(at + k) as usize] = bg;
@@ -1192,7 +1192,11 @@ Ok(())
 
 #[test]
 fn random_frames_replay_to_the_same_screen() {
-fn run(_seed: u64, ops: [u8; 24], sync: bool, rep: bool, bce: bool) -> TestResult {
+rt::testing::prop("terminal.random frames replay to the same screen", Some(0), 8, || {
+let sync: bool = rt::testing::Gen::argument("arg0");
+let rep: bool = rt::testing::Gen::argument("arg1");
+let bce: bool = rt::testing::Gen::argument("arg2");
+let ops: [u8; 24] = rt::testing::Gen::any::<[u8; 24]>();
 let mut g: Grid = new_grid(12, 4);
 let mut e: Encoder = new_encoder(sync);
 e.rep = rep;
@@ -1249,12 +1253,6 @@ break false;
 };
 assert!(ok);
 Ok(())
-}
-rt::testing::check(|| {
-(0..8).try_for_each(|seed| {
-let (w, _) = rt::testing::case_words(seed, &[u64::MAX, u64::MAX, u64::MAX, 2, 2, 2]);
-run(seed, rt::testing::case_bytes(&w[0..]), w[3] != 0, w[4] != 0, w[5] != 0)
-})
 });
 }
 
@@ -1519,6 +1517,32 @@ assert_eq!(tdt_count(&out, "\u{1b}]8;;https://example.com/]0;ownedok\u{1b}\\"), 
 assert_eq!(tdt_count(&out, "\u{7}"), 0);
 assert_eq!(tdt_count(&out, "\u{1b}]0;"), 0);
 assert!(tdt_count(&out, "\u{9b}") == 0 && tdt_count(&out, "\u{9c}") == 0);
+Ok(())
+});
+}
+
+#[test]
+fn osc_8_url_cleaning_matches_has_term_hazard() {
+rt::testing::check(|| {
+let mut g: Grid = new_grid(1, 1);
+let hazards: Str = Str::lit("\u{061c}\u{200e}\u{200f}\u{2028}\u{2029}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}\u{0080}\u{009f}");
+assert_eq!(link_slot(&mut g, &hazards), 0);
+assert!(g.links.is_empty());
+// Prefix exceeds 32 ASCII bytes to exercise the SIMD skip path before non-ASCII scalars.
+let prefix: Str = Str::lit("https://example.com/docs/reference/caf\u{e9}/");
+let suffix: Str = Str::lit("\u{754c}\u{202f}\u{2065}");
+let want: Str = rt::str_concat(&prefix, &suffix);
+let mixed: Str = rt::str_concat(&prefix, &rt::str_concat(&hazards, &suffix));
+let slot: u64 = link_slot(&mut g, &mixed);
+assert_eq!(slot, 1);
+assert_eq!(&*g.links[0], &*want);
+assert!(!has_term_hazard(&g.links[0]));
+assert_eq!(link_slot(&mut g, &want), 1);
+let mut out: Bytes = Bytes::with_capacity(128);
+write_link_open(&mut out, 7, &hazards);
+write_link_open(&mut out, 7, &mixed);
+let want_out: Str = rt::str_concat("\u{1b}]8;;\u{1b}\\\u{1b}]8;id=7;", &rt::str_concat(&want, "\u{1b}\\"));
+assert_eq!(&*rt::bytes::bytes_::into_str_lossy(out), &*want_out);
 Ok(())
 });
 }

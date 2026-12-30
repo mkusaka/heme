@@ -7,6 +7,8 @@ use crate::tests_harness::*;
 #[allow(unused_imports)]
 use crate::tests_input_widget::*;
 #[allow(unused_imports)]
+use crate::tests_link::*;
+#[allow(unused_imports)]
 use crate::tests_paint::*;
 #[allow(unused_imports)]
 use crate::tests_r10::*;
@@ -29,15 +31,15 @@ Quit,
 }
 
 pub(crate) fn widget_test_screen(v: &mut View<WidgetTestMsg>, heading: &str, body_copy: &str, left: &str, right: &str, toast_msg: &str, dialog_prompt: &str) {
-v.col_keyed("root", Box { width: Sizing::Fill, height: Sizing::Fill, gap: 1, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| rt::sure(panel(v, "panel", heading, Box { width: Sizing::Fill, border: Border::Rounded, padding: Insets::x(1), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, clip: false, focusable: false, selected: false }, |v| -> Result<_, std::convert::Infallible> {
-rt::sure(card(v, "card", Box { width: Sizing::Fill, height: Sizing::fixed(6), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| -> Result<_, std::convert::Infallible> { { v.text(body_copy, TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }); Ok(()) } }));
+v.col_keyed("root", Box { width: Sizing::Fill, height: Sizing::Fill, gap: 1, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| rt::sure(panel(v, "panel", heading, Box { width: Sizing::Fill, border: Border::Rounded, padding: Insets::x(1), background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, clip: false, focusable: false, selected: false }, |v| -> Result<_, std::convert::Infallible> {
+rt::sure(card(v, "card", Box { width: Sizing::Fill, height: Sizing::fixed(6), background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| -> Result<_, std::convert::Infallible> { { v.text(body_copy, TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }); Ok(()) } }));
 status_bar(v, "status", left, right);
 let hints: Vec<KeyHint> = vec![KeyHint { key: Str::lit("q"), label: Str::lit("quit") }, KeyHint { key: Str::lit("?"), label: Str::lit("help") }];
 key_hints(v, "hints", &hints);
 let items: Vec<TabItem> = vec![TabItem { label: Str::lit("One") }, TabItem { label: Str::lit("Two") }];
 tabs(v, "tabs", &items, 1);
 toast(v, "toast", ToastKind::Warn, toast_msg);
-rt::sure(modal(v, "modal", heading, Overlay { width: Sizing::fixed(40), height: Sizing::fixed(8), border: Border::Rounded, padding: Insets::x(1), background: Color { raw: 0 }, border_color: Color { raw: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, anchor: Anchor::Center, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |v| -> Result<_, std::convert::Infallible> { { v.text(body_copy, TextOptions { wrap: true, foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }); Ok(()) } }));
+rt::sure(modal(v, "modal", heading, Overlay { width: Sizing::fixed(40), height: Sizing::fixed(8), border: Border::Rounded, padding: Insets::x(1), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, anchor: Anchor::Center, backdrop_alpha: 0, focusable: false, selected: false, backdrop: true, trap_focus: true }, |v| -> Result<_, std::convert::Infallible> { { v.text(body_copy, TextOptions { wrap: true, foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false }); Ok(()) } }));
 confirm_dialog(v, "confirm", heading, dialog_prompt, WidgetTestMsg::Ok, WidgetTestMsg::Cancel, &ConfirmOptions { ok_label: Str::lit("OK"), cancel_label: Str::lit("Cancel"), width: Sizing::Fixed(44), height: Sizing::Hug });
 Ok(())
 })));
@@ -69,7 +71,7 @@ traps
 #[test]
 fn tui_widgets_nested_screen_captures_outer_strs() {
 rt::testing::check(|| {
-let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Truecolor);
+let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, ColorDepth::Truecolor);
 let mut v: View<WidgetTestMsg> = View::<WidgetTestMsg>::new(128, 100, 40, &pal);
 let heading: Str = Str::lit("Blood TUI Swarm Widgets Verification Heading");
 let body_copy: Str = Str::lit("Nested card body with captured outer string content for wrapping.");
@@ -124,7 +126,7 @@ Ok(())
 #[test]
 fn tui_widgets_confirm_dialog_records_two_messages_and_trap_overlay() {
 rt::testing::check(|| {
-let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Mono);
+let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, ColorDepth::Mono);
 let mut v: View<WidgetTestMsg> = View::<WidgetTestMsg>::new(32, 60, 20, &pal);
 confirm_dialog(&mut v, "confirm", "Delete Workspace", "This cannot be undone.", WidgetTestMsg::Ok, WidgetTestMsg::Cancel, &ConfirmOptions { ok_label: Str::lit("Delete"), cancel_label: Str::lit("Keep"), width: Sizing::Fixed(44), height: Sizing::Hug });
 v.finish_build();

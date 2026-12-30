@@ -820,3 +820,8 @@ return Some(BuiltinFn::Fflush);
 }
 None
 }
+
+/// Whether `b` opens a POSIX bracket inner element (`[:`, `[.`, or `[=`) after `[`.
+pub(crate) fn is_posix_bracket_kind(b: u8) -> bool {
+b == b':' || b == b'.' || b == b'='
+}

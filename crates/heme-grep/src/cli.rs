@@ -1004,10 +1004,14 @@ Ok(n * mult)
 /// Synthetic internal error code signalling `regex.MatchLimitExceeded` in `PcreMatcher`.
 pub const ERR_PCRE_MATCH_LIMIT: i32 = -7001;
 
+pub(crate) fn fmt_diag_path(path: &[u8]) -> Str {
+rt::text::escape_term_hazards(&rt::OsPath::from_bytes(path).display_safe())
+}
+
 /// Formats an OS or PCRE2 match-limit error (`bgrep: <path>: <message>`); the path is raw bytes
 /// and only this diagnostic decodes it, so output and file names stay lossless.
 pub fn fmt_errno_msg(path: &[u8], code: i32) -> Str {
-let p: Str = path_lossy(path);
+let p: Str = fmt_diag_path(path);
 if code == ERR_PCRE_MATCH_LIMIT {
 rt::text(&[&"hgrep: ", &p, &": PCRE2: error matching: match limit exceeded"])
 } else if is_zip_err(code) {

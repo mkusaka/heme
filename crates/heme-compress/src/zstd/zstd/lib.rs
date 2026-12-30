@@ -1,4 +1,4 @@
-//! `pkg/zstd/zstd.blood`.
+//! `pkg/zstd/zstd/lib.blood`.
 use super::*;
 
 pub const DEFAULT_MAX_OUT: u64 = 67_108_864;
@@ -67,8 +67,8 @@ pub fn is_skippable_magic(magic: u64) -> bool {
 /// crafted multi-gigabyte declaration with a large `max_out` cannot OOM before real blocks decode.
 pub(crate) const SAFE_PREALLOC_CAP: u64 = 16_777_216;
 
-/// Per-stream compression knobs. `Encoder.with_options` clamps `window_log` to `10..=23`, so any
-/// value here selects a valid RFC 8878 window.
+/// Per-frame compression knobs. `Encoder.with_options` and [[compress_options_with_scratch_into]]
+/// clamp `window_log` to `10..=23`, so any value here selects a valid RFC 8878 window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EncodeOptions {
     pub window_log: u64,
@@ -374,7 +374,7 @@ pub(crate) fn dict_copy(d: &Dict) -> Dict {
     if d.has_tables {
         let hlen: u64 = d.huff_rows.len() as u64;
         if hlen > 0 && hlen <= 2048 {
-            ensure_u16_zeros(&mut huff_rows, hlen);
+            ensure_zero_fill::<u16>(&mut huff_rows, hlen, &ZERO_U16_128);
             if huff_rows.len() as u64 >= hlen {
                 let hs = &d.huff_rows[..hlen as usize];
                 if hs.len() as u64 >= hlen {
@@ -481,8 +481,9 @@ impl DecompressScratch {
     }
 }
 
-/// Reusable compression tables and block workspace for [[compress_with_scratch_into]] and
-/// [[compress_with_scratch]]. Keeping one scratch across frames avoids reallocating the hash,
+/// Reusable compression tables and block workspace for [[compress_with_scratch_into]],
+/// [[compress_options_with_scratch_into]], and [[compress_with_scratch]]. Keeping one scratch
+/// across frames avoids reallocating the hash,
 /// literal, sequence and entropy buffers. Per-frame state is invalidated before every call so
 /// nothing leaks across frames.
 #[derive(Clone, Debug)]

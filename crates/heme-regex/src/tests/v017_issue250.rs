@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -103,9 +107,9 @@ assert_eq!(&*found("(?!a)a", "ba"), "none");
 assert_eq!(&*found("(?!a)a", "b"), "none");
 // The PCRE engine (bgrep -P) reads offset 0 the same way.
 let pm: PcreMatcher = compile_pcre("(?!a)")?;
-let a: Bytes = bytes_of("a");
+let a: Vec<u8> = bytes_of("a");
 assert!(matches!(pm.find(&a), Some(Span { lo: 1, hi: 1 })));
-let b: Bytes = bytes_of("ba");
+let b: Vec<u8> = bytes_of("ba");
 assert!(matches!(pm.find(&b), Some(Span { lo: 0, hi: 0 })));
 // `parse` records the assertion, so a caller can refuse lookaround like `fd`/`rg` do.
 assert!(parse("(?!a)", &ascii())?.info().has_lookaround);

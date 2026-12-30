@@ -1,0 +1,16 @@
+--- a/opt/num_loop.rs
++++ b/opt/num_loop.rs
+@@ -393,5 +393,5 @@
+ }
+ }
+-for afi in 0..ctx.funcs.len() as u64 {
++'functions: for afi in 0..ctx.funcs.len() as u64 {
+ if !ctx.funcs[afi as usize].active {
+ continue;
+@@ -404,5 +404,5 @@
+ }
+ }
+-continue;
++continue 'functions;
+  }
+ if afi == fi {

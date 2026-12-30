@@ -55,7 +55,8 @@ pub pcre_map: Vec<Option<u32>>,
 }
 
 /// One parsed bracket expression: the ERE text to splice into the pattern, its 256-byte
-/// membership table (already complemented for `^`), and the index just past the closing `]`.
+/// membership table (already complemented for `^`, not case-mirrored so valid for direct byte
+/// matching only when `!flags.icase`), and the index just past the closing `]`.
 #[derive(Debug)]
 pub(crate) struct BreBracket {
 pub(crate) text: Bytes,
@@ -181,69 +182,35 @@ rt::push_byte(out, rt::enc::hex_digit_lower((b >> 4u8) as u64));
 rt::push_byte(out, rt::enc::hex_digit_lower((b & 15) as u64));
 }
 
+/// Emits a non-metacharacter literal byte: `\n`/`\t`/`\r` named, other controls and high bytes as `\xNN`.
+pub(crate) fn push_escaped_byte(out: &mut Bytes, b: u8) {
+match b {
+b'\n' => rt::push_bytes(out, b"\\n"),
+b'\t' => rt::push_bytes(out, b"\\t"),
+b'\r' => rt::push_bytes(out, b"\\r"),
+_ if (b < 32 || b >= 127) => push_hex_byte(out, b),
+_ => rt::push_byte(out, b),
+}
+}
+
 /// One literal byte in ERE text: metacharacters escaped, controls and high bytes as `\xNN`.
 pub(crate) fn push_ere_byte(out: &mut Bytes, b: u8) {
 if b == b'.' || b == b'\\' || b == b'^' || b == b'$' || b == b'*' || b == b'+' || b == b'?' || b == b'(' || b == b')' || b == b'[' || b == b']' || b == b'{' || b == b'}' || b == b'|' {
 rt::push_byte(out, b'\\');
 rt::push_byte(out, b);
-} else if b == 10 {
-rt::push_byte(out, b'\\');
-rt::push_byte(out, b'n');
-} else if b == 9 {
-rt::push_byte(out, b'\\');
-rt::push_byte(out, b't');
-} else if b == 13 {
-rt::push_byte(out, b'\\');
-rt::push_byte(out, b'r');
-} else if b < 32 || b == 127 || b >= 128 {
-push_hex_byte(out, b);
 } else {
-rt::push_byte(out, b);
+push_escaped_byte(out, b);
 }
 }
 
 /// One literal byte inside a bracket expression. `&`, `~` and `[` are escaped too because
 /// `pkg/regex` reads `&&`, `~~` and `[` as class operators or a nested class.
 pub(crate) fn push_class_byte(out: &mut Bytes, b: u8) {
-if b == 10 {
-rt::push_byte(out, b'\\');
-rt::push_byte(out, b'n');
-} else if b == 9 {
-rt::push_byte(out, b'\\');
-rt::push_byte(out, b't');
-} else if b == 13 {
-rt::push_byte(out, b'\\');
-rt::push_byte(out, b'r');
-} else if b == 92 {
-rt::push_byte(out, b'\\');
-rt::push_byte(out, b'\\');
-} else if b < 32 || b == 127 || b >= 128 {
-push_hex_byte(out, b);
-} else if b == b']' || b == b'^' || b == b'-' || b == b'[' || b == b'&' || b == b'~' {
+if b == b'\\' || b == b']' || b == b'^' || b == b'-' || b == b'[' || b == b'&' || b == b'~' {
 rt::push_byte(out, b'\\');
 rt::push_byte(out, b);
 } else {
-rt::push_byte(out, b);
-}
-}
-
-pub(crate) fn push_dec(out: &mut Bytes, v: u64) {
-let mut digits: [u8; 20] = [0u8; 20];
-let mut n: u64 = 0;
-let mut x: u64 = v;
-if x == 0 {
-rt::push_byte(out, b'0');
-return;
-}
-while x > 0 {
-digits[n as usize] = (48 + (x % 10)) as u8;
-x = x / 10;
-n = n + 1;
-}
-let mut k: u64 = n;
-while k > 0 {
-k = k - 1;
-rt::push_byte(out, digits[k as usize]);
+push_escaped_byte(out, b);
 }
 }
 

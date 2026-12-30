@@ -55,7 +55,8 @@ BreakKind::Hard => f.write_str("BreakKind.Hard"),
 /// On `Autolink`, `safe` matches the HTML renderer's URL policy: always `true` for `Email` and
 /// `Www` (where callers prepend `mailto:` or `http://`), and checked via the safe-scheme
 /// allowlist for `Uri` and `Address`. Angle-bracket `Uri` autolinks have character references
-/// decoded without backslash unescaping; bare GFM autolinks are kept verbatim.
+/// decoded without backslash unescaping; bare GFM `Uri` and `Www` autolinks are kept verbatim,
+/// while bare GFM `Email` and `Address` autolinks are matched on decoded text.
 #[derive(Clone, Copy, Debug)]
 pub enum Inline<'a> {
 Text(&'a [u8]),
@@ -82,7 +83,9 @@ Html { st: u64, en: u64 },
 AutoUri { st: u64, en: u64 },
 AutoUriPool { st: u64, en: u64 },
 AutoEmail { st: u64, en: u64 },
+AutoEmailPool { st: u64, en: u64 },
 AutoAddr { st: u64, en: u64 },
+AutoAddrPool { st: u64, en: u64 },
 AutoWww { st: u64, en: u64 },
 Open(u64),
 Close(u64),
@@ -93,11 +96,10 @@ Delim(u64),
 #[inline(always)]
 pub(crate) fn tok_autolink(span: AutoHit) -> Tok {
 let en = auto_end(span);
-match span.en_kind & 3 {
-0 => Tok::AutoUri { st: span.st, en },
-1 => Tok::AutoEmail { st: span.st, en },
-2 => Tok::AutoAddr { st: span.st, en },
-_ => Tok::AutoWww { st: span.st, en },
+if matches!(auto_kind(span), AutoKind::Uri) {
+Tok::AutoUri { st: span.st, en }
+} else {
+Tok::AutoWww { st: span.st, en }
 }
 }
 
@@ -105,7 +107,7 @@ _ => Tok::AutoWww { st: span.st, en },
 /// `pool`, starting at `first`. Returns `.None` when no valid reference occurs so callers keep
 /// the source span.
 #[cold]
-pub(crate) fn decode_angle_uri(raw: &[u8], first: u64, pool: &mut Out) -> Option<Span> {
+pub(crate) fn decode_angle_uri(raw: &[u8], first: u64, pool: &mut Vec<u8>) -> Option<Span> {
 let n = raw.len() as u64;
 let mut start: Option<u64> = None;
 let mut seg: u64 = 0;
@@ -114,10 +116,10 @@ while amp < n {
 let (next, packed) = entity_lookup(raw, amp);
 if next != 0 {
 if matches!(start, None) {
-start = Some(out_len(pool));
+start = Some(pool.len() as u64);
 }
 if amp > seg {
-out_bytes(pool, &raw[seg as usize..amp as usize]);
+pool.extend_from_slice(&raw[seg as usize..amp as usize]);
 }
 entity_push(pool, packed);
 seg = next;
@@ -130,15 +132,15 @@ let Some(s0) = start else {
 return None;
 };
 if seg < n {
-out_bytes(pool, &raw[seg as usize..n as usize]);
+pool.extend_from_slice(&raw[seg as usize..n as usize]);
 }
-Some(Span { start: s0, end: out_len(pool) })
+Some(Span { start: s0, end: pool.len() as u64 })
 }
 
 /// Builds a token for a `<...>` autolink. Only `Uri` autolinks can contain `;` (so only they
 /// can hold character references); spans without a valid reference stay zero-copy.
 #[inline(always)]
-pub(crate) fn angle_autolink_token(sb: &[u8], span: AutoHit, pool: &mut Out) -> Tok {
+pub(crate) fn angle_autolink_token(sb: &[u8], span: AutoHit, pool: &mut Vec<u8>) -> Tok {
 let en = auto_end(span);
 if matches!(auto_kind(span), AutoKind::Uri) {
 let amp = rt::bytes::find_byte(sb, span.st, en, b'&');
@@ -147,7 +149,7 @@ return Tok::AutoUriPool { st: sp.start, en: sp.end };
 }
 return Tok::AutoUri { st: span.st, en };
 }
-tok_autolink(span)
+Tok::AutoEmail { st: span.st, en }
 }
 
 /// Intrusive linked-list node for opening/closing tags collected on a delimiter run.
@@ -231,8 +233,8 @@ pub(crate) target: Target,
 pub(crate) fn target_bytes<'a>(s: &'a [u8], sc: &'a InlScratch, origin: Origin) -> &'a [u8] {
 match origin {
 Origin::Source => s,
-Origin::Paragraph => sc.pool.view_of(),
-Origin::Document => sc.refs.bytes.view_of(),
+Origin::Paragraph => &sc.pool[..],
+Origin::Document => &sc.refs.bytes[..],
 }
 }
 
@@ -254,11 +256,11 @@ pub(crate) delims: Vec<Delim>,
 pub(crate) tags: Vec<TagNode>,
 pub(crate) dstack: DStack,
 pub(crate) html_tags: TagWriter,
-pub(crate) pool: Out,
+pub(crate) pool: Vec<u8>,
 }
 
 pub(crate) fn inl_scratch_new() -> InlScratch {
-InlScratch { flavor: Flavor::Document, refs: ref_book_new(), brackets: Vec::new(), links: Vec::new(), toks: Vec::new(), delims: Vec::new(), tags: Vec::new(), dstack: dstack_new(), html_tags: TagWriter { mode: RenderMode::Html, parents: Vec::new(), compact: false, bits: 0, depth: 0, floor: 0 }, pool: Out::new(0) }
+InlScratch { flavor: Flavor::Document, refs: ref_book_new(), brackets: Vec::new(), links: Vec::new(), toks: Vec::new(), delims: Vec::new(), tags: Vec::new(), dstack: dstack_new(), html_tags: TagWriter { mode: RenderMode::Html, parents: Vec::new(), compact: false, bits: 0, depth: 0, floor: 0 }, pool: Vec::with_capacity(0) }
 }
 
 /// The angle scanner stops at another '<', so a run of unmatched openers
@@ -285,6 +287,11 @@ auto_pack(kind, st, en)
 /// One lexical pass. Code, HTML and angle autolinks consume their whole spans
 /// before brackets get a chance to close. A second pass over tokens, not
 /// source bytes, resolves emphasis in each successful link's scope.
+#[inline(always)]
+pub(crate) fn has_raw_email(flavor: Flavor, bytes: &[u8]) -> bool {
+matches!(flavor, Flavor::Gfm) && auto_is_some(find_email_from(bytes, 0))
+}
+
 pub(crate) fn inl_parse_into(sb: &[u8], sc: &mut InlScratch) -> bool {
 let bare: AutoHit = if matches!(sc.flavor, Flavor::Gfm) {
 bare_next(sb, 0)
@@ -292,7 +299,7 @@ bare_next(sb, 0)
 AUTO_NONE
 };
 let first_hit = inl_special_at_b(sb, 0, auto_start(bare, sb.len() as u64));
-if first_hit == sb.len() as u64 {
+if first_hit == sb.len() as u64 && !has_raw_email(sc.flavor, sb) {
 return false;
 }
 inl_parse_rest(sb, 0, first_hit, bare, sc);
@@ -474,7 +481,7 @@ let (next, e) = entity_lookup(sb, i);
 if next != 0 {
 let pst: u64 = tr_open_pool(&mut tr, &mut sc.pool, sb);
 entity_push(&mut sc.pool, e);
-tr = TextRun::Pool { st: pst, en: out_len(&sc.pool) };
+tr = TextRun::Pool { st: pst, en: sc.pool.len() as u64 };
 i = next;
 } else {
 // Not a reference: the `&` and the plain run after it stay one text run.
@@ -511,9 +518,241 @@ inl_resolve_delims_flat(&mut sc.delims, &mut sc.tags, &mut sc.dstack);
 inl_resolve_delims(&sc.toks, &mut sc.delims, &mut sc.tags, &mut sc.dstack);
 }
 }
+if matches!(sc.flavor, Flavor::Gfm) {
+let plen = sc.pool.len() as u64;
+if rt::bytes::find_byte(sb, from, slen, b'@') < slen || (plen > 0 && rt::bytes::find_byte(&sc.pool, 0, plen, b'@') < plen) {
+inl_autolink_emails(sb, sc);
+}
+}
 }
 
-pub(crate) fn parse_inlines_with(inl: &mut InlScratch, scratch: &mut Out, text: &[u8], mut emit: impl FnMut(Inline<'_>)) {
+pub(crate) fn find_email_from(bytes: &[u8], from: u64) -> AutoHit {
+let n = bytes.len() as u64;
+let mut floor = from;
+let mut search = from;
+while search < n {
+let at = rt::bytes::find_byte(bytes, search, n, b'@');
+if at >= n {
+return AUTO_NONE;
+}
+let hit = auto_email_at(bytes, at, floor);
+if auto_is_some(hit) {
+return hit;
+}
+search = at.wrapping_add(1);
+floor = at.wrapping_add(1);
+}
+AUTO_NONE
+}
+
+pub(crate) fn push_email_text(out: &mut Vec<Tok>, st: u64, en: u64, in_pool: bool) {
+if en <= st {
+return;
+}
+out.push(if in_pool {
+Tok::TextPool { st, en }
+} else {
+Tok::TextSrc { st, en }
+});
+}
+
+pub(crate) fn emit_email_splits(bytes: &[u8], base: u64, in_pool: bool, first: AutoHit, out: &mut Vec<Tok>) {
+let mut cur: u64 = 0;
+let mut hit = first;
+while auto_is_some(hit) {
+let st = hit.st;
+let en = auto_end(hit);
+push_email_text(out, base.wrapping_add(cur), base.wrapping_add(st), in_pool);
+let is_addr = matches!(auto_kind(hit), AutoKind::Address);
+let tok: Tok = if in_pool {
+if is_addr {
+Tok::AutoAddrPool { st: base.wrapping_add(st), en: base.wrapping_add(en) }
+} else {
+Tok::AutoEmailPool { st: base.wrapping_add(st), en: base.wrapping_add(en) }
+}
+} else if is_addr {
+Tok::AutoAddr { st: base.wrapping_add(st), en: base.wrapping_add(en) }
+} else {
+Tok::AutoEmail { st: base.wrapping_add(st), en: base.wrapping_add(en) }
+};
+out.push(tok);
+cur = en;
+hit = find_email_from(bytes, cur);
+}
+push_email_text(out, base.wrapping_add(cur), base.wrapping_add(bytes.len() as u64), in_pool);
+}
+
+pub(crate) fn flush_email_run(sb: &[u8], run_st: u64, run_en: u64, has_at: bool, sc: &mut InlScratch, tmp: &mut Vec<u8>, out: &mut Vec<Tok>) {
+if run_st >= run_en {
+return;
+}
+if !has_at {
+for k in run_st..run_en {
+out.push(sc.toks[k as usize]);
+}
+return;
+}
+if run_en.wrapping_sub(run_st) == 1 {
+let t = sc.toks[run_st as usize];
+match t {
+Tok::TextSrc { st, en } => {
+let bytes = &sb[st as usize..en as usize];
+let hit = find_email_from(bytes, 0);
+if auto_is_some(hit) {
+emit_email_splits(bytes, st, false, hit, out);
+} else {
+out.push(t);
+}
+},
+Tok::TextPool { st, en } => {
+let bytes = &sc.pool[st as usize..en as usize];
+let hit = find_email_from(bytes, 0);
+if auto_is_some(hit) {
+emit_email_splits(bytes, st, true, hit, out);
+} else {
+out.push(t);
+}
+},
+_ => out.push(t),
+}
+return;
+}
+tmp.clear();
+for k in run_st..run_en {
+match sc.toks[k as usize] {
+Tok::TextSrc { st, en } => if en > st {
+tmp.extend_from_slice(&sb[st as usize..en as usize]);
+},
+Tok::TextPool { st, en } => {
+if en > st {
+tmp.extend_from_slice(&sc.pool[st as usize..en as usize]);
+}
+},
+Tok::Delim(slot) => out_repeat(tmp, b'_', sc.delims[slot as usize].literal),
+_ => {},
+}
+}
+let bytes = &*tmp;
+let hit = find_email_from(bytes, 0);
+if !auto_is_some(hit) {
+for k in run_st..run_en {
+out.push(sc.toks[k as usize]);
+}
+return;
+}
+let p0 = sc.pool.len() as u64;
+sc.pool.extend_from_slice(bytes);
+if let Tok::Delim(slot) = sc.toks[run_st as usize] && sc.delims[slot as usize].closes_head != INL_NONE {
+sc.delims[slot as usize].literal = 0;
+out.push(Tok::Delim(slot));
+}
+emit_email_splits(bytes, p0, true, hit, out);
+if let Tok::Delim(slot) = sc.toks[run_en.wrapping_sub(1) as usize] && sc.delims[slot as usize].opens_head != INL_NONE {
+sc.delims[slot as usize].literal = 0;
+out.push(Tok::Delim(slot));
+}
+}
+
+/// Matches GFM email and `mailto:`/`xmpp:` autolinks over decoded, consolidated text runs after
+/// delimiter resolution, skipping link subtrees to match cmark-gfm's postprocess pass.
+#[cold]
+pub(crate) fn inl_autolink_emails(sb: &[u8], sc: &mut InlScratch) {
+let n = sc.toks.len() as u64;
+let mut out: Vec<Tok> = Vec::new();
+buf_reserve(&mut out, n);
+let mut tmp: Vec<u8> = Vec::with_capacity(0);
+let mut link_depth: u64 = 0;
+let mut run_st: u64 = 0;
+let mut run_en: u64 = 0;
+let mut has_at = false;
+for i in 0u64..n {
+let t = sc.toks[i as usize];
+if link_depth > 0 {
+match t {
+Tok::Open(slot) => if matches!(sc.links[slot as usize].kind, BracketKind::Link) {
+link_depth = link_depth.wrapping_add(1);
+},
+Tok::Close(slot) => if matches!(sc.links[slot as usize].kind, BracketKind::Link) {
+link_depth = link_depth.wrapping_sub(1);
+},
+_ => {},
+}
+out.push(t);
+continue;
+}
+match t {
+Tok::TextSrc { st, en } => {
+if run_st == run_en {
+run_st = i;
+}
+run_en = i.wrapping_add(1);
+if !has_at && rt::bytes::find_byte(sb, st, en, b'@') < en {
+has_at = true;
+}
+},
+Tok::TextPool { st, en } => {
+if run_st == run_en {
+run_st = i;
+}
+run_en = i.wrapping_add(1);
+if !has_at && rt::bytes::find_byte(&sc.pool, st, en, b'@') < en {
+has_at = true;
+}
+},
+Tok::Delim(slot) => {
+let d = sc.delims[slot as usize];
+let has_close = d.closes_head != INL_NONE;
+let has_open = d.opens_head != INL_NONE;
+if d.ch == b'_' && d.literal > 0 && !(has_close && has_open) {
+if has_close {
+flush_email_run(sb, run_st, run_en, has_at, sc, &mut tmp, &mut out);
+run_st = i;
+run_en = i.wrapping_add(1);
+has_at = false;
+} else {
+if run_st == run_en {
+run_st = i;
+}
+run_en = i.wrapping_add(1);
+if has_open {
+flush_email_run(sb, run_st, run_en, has_at, sc, &mut tmp, &mut out);
+run_st = 0;
+run_en = 0;
+has_at = false;
+}
+}
+} else {
+flush_email_run(sb, run_st, run_en, has_at, sc, &mut tmp, &mut out);
+run_st = 0;
+run_en = 0;
+has_at = false;
+out.push(t);
+}
+},
+Tok::Open(slot) => {
+flush_email_run(sb, run_st, run_en, has_at, sc, &mut tmp, &mut out);
+run_st = 0;
+run_en = 0;
+has_at = false;
+if matches!(sc.links[slot as usize].kind, BracketKind::Link) {
+link_depth = link_depth.wrapping_add(1);
+}
+out.push(t);
+},
+_ => {
+flush_email_run(sb, run_st, run_en, has_at, sc, &mut tmp, &mut out);
+run_st = 0;
+run_en = 0;
+has_at = false;
+out.push(t);
+},
+}
+}
+flush_email_run(sb, run_st, run_en, has_at, sc, &mut tmp, &mut out);
+sc.toks = out;
+}
+
+pub(crate) fn parse_inlines_with(inl: &mut InlScratch, scratch: &mut Vec<u8>, text: &[u8], mut emit: impl FnMut(Inline<'_>)) {
 if text.is_empty() {
 return;
 }
@@ -531,7 +770,7 @@ Tok::TextSrc { st, en } => if en > st {
 emit(Inline::Text(&text[st as usize..en as usize]));
 },
 Tok::TextPool { st, en } => if en > st {
-emit(Inline::Text(out_view_range(&inl.pool, st, en)));
+emit(Inline::Text(&inl.pool[st as usize..en as usize]));
 },
 Tok::Code { st, en } => emit_inline_code(&text[st as usize..en as usize], scratch, &mut emit),
 Tok::Html { st, en } => emit(Inline::Html(&text[st as usize..en as usize])),
@@ -540,12 +779,19 @@ let url = &text[st as usize..en as usize];
 emit(Inline::Autolink { kind: AutoKind::Uri, text: url, safe: safe_url_bytes(url) });
 },
 Tok::AutoUriPool { st, en } => {
-let url = out_view_range(&inl.pool, st, en);
+let url = &inl.pool[st as usize..en as usize];
 emit(Inline::Autolink { kind: AutoKind::Uri, text: url, safe: safe_url_bytes(url) });
 },
 Tok::AutoEmail { st, en } => emit(Inline::Autolink { kind: AutoKind::Email, text: &text[st as usize..en as usize], safe: true }),
+Tok::AutoEmailPool { st, en } => {
+emit(Inline::Autolink { kind: AutoKind::Email, text: &inl.pool[st as usize..en as usize], safe: true });
+},
 Tok::AutoAddr { st, en } => {
 let url = &text[st as usize..en as usize];
+emit(Inline::Autolink { kind: AutoKind::Address, text: url, safe: safe_url_bytes(url) });
+},
+Tok::AutoAddrPool { st, en } => {
+let url = &inl.pool[st as usize..en as usize];
 emit(Inline::Autolink { kind: AutoKind::Address, text: url, safe: safe_url_bytes(url) });
 },
 Tok::AutoWww { st, en } => emit(Inline::Autolink { kind: AutoKind::Www, text: &text[st as usize..en as usize], safe: true }),
@@ -594,6 +840,6 @@ return;
 }
 self.cell_unesc.clear();
 unescape_pipes_into(&mut self.cell_unesc, cell, 0, cell.len() as u64);
-parse_inlines_with(&mut self.inl, &mut self.cell_buf, self.cell_unesc.view_of(), &mut emit);
+parse_inlines_with(&mut self.inl, &mut self.cell_buf, &self.cell_unesc, &mut emit);
 }
 }

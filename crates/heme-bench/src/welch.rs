@@ -184,11 +184,6 @@ let p: f64 = student_t_two_sided_p(t, df);
 WelchTest { t_stat: t, df, p_value: p, significant: p < ALPHA, n_a: a.len() as u64, n_b: b.len() as u64 }
 }
 
-/// `WelchTest` as `(t, df, p)`, so report code and tests read one tuple.
-pub(crate) fn welch_summary(w: WelchTest) -> (f64, f64, f64) {
-(w.t_stat, w.df, w.p_value)
-}
-
 /// Point estimate of `median(baseline) / median(candidate)`, so `> 1.0` means the candidate is
 /// faster — the same convention as the paired judge.
 pub(crate) fn median_ratio(cur_s: &[f64], base_s: &[f64]) -> f64 {

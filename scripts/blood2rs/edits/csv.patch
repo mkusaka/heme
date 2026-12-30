@@ -1,0 +1,32 @@
+--- a/tests/grammar.rs
++++ b/tests/grammar.rs
+@@ -12,12 +12,9 @@
+ use crate::tests_stream::*;
+ 
+-pub(crate) const SHIFTED: bool = {
++// Derived equality for Error is not const in Rust.
++fn shifted_cases() -> bool {
+ let cases: [(Error, Error); 5] = [(Error::BareQuote { line: 3, offset: 4 }, Error::BareQuote { line: 3, offset: 9 }), (Error::TrailingAfterQuote { line: 3, offset: 4 }, Error::TrailingAfterQuote { line: 3, offset: 9 }), (Error::UnclosedQuote { line: 3, offset: 4 }, Error::UnclosedQuote { line: 3, offset: 9 }), (Error::FieldTooLarge { line: 3, offset: 4 }, Error::FieldTooLarge { line: 3, offset: 9 }), (Error::TooManyFields { line: 3, offset: 4 }, Error::TooManyFields { line: 3, offset: 9 })];
+ let mut ok = true;
+-let mut (want)_at__ = 0;
+-while (want)_at__ < cases.len() {
+-let (e, want) = cases[(want)_at__];
+-(want)_at__ += 1;
+-
++for (e, want) in cases {
+ if e.shifted(0) != e || e.shifted(5) != want {
+ ok = false;
+@@ -25,5 +22,5 @@
+ }
+ ok
+-};
++}
+ 
+ pub(crate) fn shifted_case(err: Error, shifted: Error, name: &str, digits: &str) {
+@@ -38,5 +35,5 @@
+ fn shifting_changes_only_the_byte_offset_and_show_names_every_fault() {
+ rt::testing::check(|| {
+-assert!(SHIFTED);
++assert!(shifted_cases());
+ shifted_case(Error::UnclosedQuote { line: 2, offset: 91 }, Error::UnclosedQuote { line: 2, offset: 108 }, "UnclosedQuote", "91");
+ shifted_case(Error::BareQuote { line: 4, offset: 125 }, Error::BareQuote { line: 4, offset: 142 }, "BareQuote", "125");

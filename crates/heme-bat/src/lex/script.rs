@@ -58,7 +58,7 @@ j += 1;
 }
 return j;
 }
-i + 1
+utf8_scalar_end(line, i)
 }
 
 /// End of a make word (directive, variable name, target or path).

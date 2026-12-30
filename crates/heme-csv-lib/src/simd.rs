@@ -336,7 +336,7 @@ None => shifted,
 /// Complete one cold/tail row starting at `field_start`. At EOF, emits directly to `sink`.
 /// For `StreamState` (`eof = false`), buffers in `pending` and flushes only if complete.
 #[cold]
-pub(crate) fn finish_cold_step<S: FieldSink, P: Pending + FieldSink>(data: &[u8], row_start: u64, field_start: u64, row_fields: u64, line: u64, track_lines: bool, plan: ScanPlan, o: Options, unesc: Unescape, pending: &mut P, sink: &mut S, scratch: &mut [u8], overflow: &mut Bytes) -> Result<Option<Row>, Error> {
+pub(crate) fn finish_cold_step<S: FieldSink, P: Pending + FieldSink>(data: &[u8], row_start: u64, field_start: u64, row_fields: u64, line: u64, track_lines: bool, plan: &ScanPlan, o: Options, unesc: Unescape, pending: &mut P, sink: &mut S, scratch: &mut [u8], overflow: &mut Vec<u8>) -> Result<Option<Row>, Error> {
 let ex = if field_start > row_start {
 count_newlines(data, row_start, field_start)
 } else {
@@ -380,12 +380,12 @@ Ok(Some(r))
 
 /// Drain complete rows through the exact grammar from `start.consumed` until EOF or `batch_full`.
 #[cold]
-pub(crate) fn drain_cold_rows<S: FieldSink, L: LinePolicy, P: Pending + FieldSink>(data: &[u8], start: PrefixResult, batch_rows: u64, lines: &L, plan: &mut ScanPlan, o: Options, unesc: Unescape, pending: &mut P, sink: &mut S, scratch: &mut [u8], overflow: &mut Bytes) -> Result<PrefixResult, Error> {
+pub(crate) fn drain_cold_rows<S: FieldSink, L: LinePolicy, P: Pending + FieldSink>(data: &[u8], start: PrefixResult, batch_rows: u64, lines: &L, plan: &mut ScanPlan, o: Options, unesc: Unescape, pending: &mut P, sink: &mut S, scratch: &mut [u8], overflow: &mut Vec<u8>) -> Result<PrefixResult, Error> {
 let track_lines = LinePolicy::enabled(lines);
 let mut res = start;
 while res.consumed < data.len() as u64 {
 let at = res.consumed;
-match finish_cold_step(data, at, at, 0, res.line, track_lines, *plan, o, unesc, pending, sink, scratch, overflow)? {
+match finish_cold_step(data, at, at, 0, res.line, track_lines, plan, o, unesc, pending, sink, scratch, overflow)? {
 Some(r) => {
 res = PrefixResult { consumed: r.next, rows: res.rows + 1, fields: res.fields + r.fields, line: r.line };
 if batch_full(batch_rows, res.rows, res.fields) {
@@ -789,7 +789,7 @@ line.wrapping_sub(count_newlines(data, field_start, base))
 } else {
 line
 };
-match finish_cold_step(data, cold_rs, field_start, row_fields, cold_line, track_lines, *plan, o, unesc, pending, sink, scratch, &mut ubuf.overflow)? {
+match finish_cold_step(data, cold_rs, field_start, row_fields, cold_line, track_lines, plan, o, unesc, pending, sink, scratch, &mut ubuf.overflow)? {
 Some(r) => {
 rows = rows.wrapping_add(1);
 total_fields = total_fields.wrapping_add(r.fields);

@@ -1,12 +1,3 @@
---- a/builtins/dates.rs
-+++ b/builtins/dates.rs
-@@ -137,5 +137,5 @@
-     let mut val: i64 = 0;
-     let mut left: u64 = width;
--    loop {
-+    while true {
-         val = val * 10 + (s.as_bytes()[cur as usize] - 48) as i64;
-         cur += 1;
 --- a/eval/binary.rs
 +++ b/eval/binary.rs
 @@ -362,6 +362,6 @@
@@ -19,31 +10,31 @@
      {
 --- a/eval/owned.rs
 +++ b/eval/owned.rs
-@@ -487,5 +487,5 @@
+@@ -743,5 +743,5 @@
      ast: &mut Ast,
      start: NodeId,
 -    input: Value,
 +    mut input: Value,
      out: &mut Vec<Value>,
  ) -> Result<(), Fault> {
-@@ -500,9 +500,9 @@
+@@ -756,9 +756,9 @@
                      rt::Flow::Value({
                          if let Err(err) = eval_into(ast, cond, &input, &mut conds) {
 -                            drop_value_iter(input);
 +                            drop_value_iter(std::mem::replace(&mut input, Value::Null));
-                             break 'defer_21 rt::Flow::Return(Err(err.clone()));
+                             break 'defer_22 rt::Flow::Return(Err(err.clone()));
                          }
                          if conds.is_empty() {
 -                            drop_value_iter(input);
 +                            drop_value_iter(std::mem::replace(&mut input, Value::Null));
-                             break 'defer_21 rt::Flow::Return(Ok(()));
+                             break 'defer_22 rt::Flow::Return(Ok(()));
                          }
-@@ -519,5 +519,5 @@
+@@ -775,5 +775,5 @@
                              };
                              if let Err(err) = eval_into(ast, branch, &input, out) {
 -                                drop_value_iter(input);
 +                                drop_value_iter(std::mem::replace(&mut input, Value::Null));
-                                 break 'defer_21 rt::Flow::Return(Err(err));
+                                 break 'defer_22 rt::Flow::Return(Err(err));
                              }
 --- a/fast/stream/identity.rs
 +++ b/fast/stream/identity.rs
@@ -127,7 +118,7 @@
                          &mut frames,
 --- a/tests/cli.rs
 +++ b/tests/cli.rs
-@@ -1024,5 +1024,5 @@
+@@ -1026,5 +1026,5 @@
                  ],
              )?;
 -            assert!(bc_c == 0 && bc_o == "hjq: Blood native\n" && bc_e == "");
@@ -136,14 +127,14 @@
                  "",
 --- a/tests/language.rs
 +++ b/tests/language.rs
-@@ -64,4 +64,6 @@
+@@ -66,4 +66,6 @@
  }
  
 +// Blood has the statement that is never reached, too.
 +#[allow(unreachable_code)]
  pub(crate) fn expect_eval(filter: &str, input: &str, want: &str) -> Result<(), Fault> {
      let got = match run_filter(filter, input, true) {
-@@ -1703,21 +1705,35 @@
+@@ -1838,21 +1840,35 @@
  }
  
 +/// Runs a test whose calls go deep. Blood runs it on the main thread, whose stack `ensure_stack` lets grow; a thread of Rust's
@@ -194,7 +185,7 @@
 +        });
      });
  }
-@@ -1725,37 +1741,39 @@
+@@ -1860,37 +1876,39 @@
  #[test]
  fn recursion_reaches_jq_s_depths_then_stops_as_a_typed_fault() {
 -    rt::testing::check(|| {
@@ -267,13 +258,13 @@
  }
 --- a/value/tree.rs
 +++ b/value/tree.rs
-@@ -486,4 +486,5 @@
+@@ -237,4 +237,5 @@
  }
  
 +#[inline(always)]
  pub(crate) fn has_depth_at_least(v: &Value, rem: u64) -> bool {
      if rem == 0 {
-@@ -491,24 +492,15 @@
+@@ -242,24 +243,15 @@
      }
      match v {
 -        Value::List(items) => {

@@ -215,7 +215,7 @@ BinaryNotice::StoppedAfterMatch
 } else {
 BinaryNotice::Matches
 };
-let notice_path: Bytes = shown_path_bytes(path, opts.path_separator);
+let notice_path: Bytes = shown_path_bytes(path, opts.path_separator, rt::path::host_flavor());
 push_binary_notice(sink, &notice_path, fmt, notice, at);
 if opts.stats {
 hit.bytes_printed += stats_visible_len(&sink[nb0 as usize..sink.len()], color);

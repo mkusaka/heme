@@ -3,6 +3,8 @@
 use super::tests_zstd::*;
 #[allow(unused_imports)]
 use super::tests_zstd_decode_audit::*;
+#[allow(unused_imports)]
+use super::tests_zstd_options::*;
 use super::*;
 
 /// Oracle fixtures: ZD_FMT_DICT is `zstd --train --maxdict=1024 --dictID=305419896`; ZD_FMT_*
@@ -6681,7 +6683,7 @@ fn zstd_wave11_nowrap_proved_bounds_hoisted_lit_copy_huff_tail_and_rows2_min_l()
             rows2: Vec::new(),
             has_rows2: false,
         };
-        ensure_u16_zeros(&mut h_ok.rows, 2048);
+        huff_grow_rows(&mut h_ok);
         let hr_ok = &mut h_ok.rows[..2048];
         for idx in 0u64..1024 {
             hr_ok[idx as usize] = (1 | (0x41u64 << 8u64)) as u16;

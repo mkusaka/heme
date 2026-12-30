@@ -275,3 +275,27 @@ assert!(matches!(kitty_diacritic_index(cp), None));
 Ok(())
 });
 }
+
+#[test]
+fn packedcolor_tags_masking_non_canonical_default_and_tint() {
+rt::testing::check(|| {
+let d = PackedColor::default();
+assert!(d.raw() == 0 && d.tag() == COLOR_TAG_DEFAULT && d.is_default());
+let noncanon = PackedColor::from_raw(1);
+assert!(noncanon.raw() == 1 && noncanon.tag() == COLOR_TAG_DEFAULT && !noncanon.is_default());
+assert_eq!(PackedColor::from_raw(0xff00_0001).tag(), 0xff);
+// ansi masks to 0..=15; palette keeps 0..=15 distinct from ansi; indexed splits at 16.
+assert!(PackedColor::ansi(0x15) == PackedColor::ansi(5));
+assert_eq!(PackedColor::ansi(5).tag(), COLOR_TAG_ANSI);
+assert_eq!(PackedColor::palette(5).tag(), COLOR_TAG_PALETTE);
+assert!(PackedColor::palette(5) != PackedColor::ansi(5));
+assert!(PackedColor::indexed(15) == PackedColor::ansi(15));
+assert!(PackedColor::indexed(16) == PackedColor::palette(16));
+let c = PackedColor::hex(0xff12_3456);
+assert!(c == PackedColor::rgb(0x12, 0x34, 0x56) && c.tag() == COLOR_TAG_RGB);
+assert!(PackedColor::rgb(0, 0, 0).tint(PackedColor::rgb(255, 0, 0), 255) == PackedColor::rgb(255, 0, 0));
+assert!(PackedColor::ansi(1).tint(PackedColor::ansi(2), 127) == PackedColor::ansi(1));
+assert!(PackedColor::ansi(1).tint(PackedColor::ansi(2), 128) == PackedColor::ansi(2));
+Ok(())
+});
+}

@@ -20,7 +20,7 @@ workers
 if !matches!(sink_mode, SinkMode::Buffer) && !sink.is_empty() {
 flush(sink)?;
 }
-let shown_prefix: Bytes = make_shown_prefix_bytes(root_path, prefix_mode);
+let shown_prefix: Bytes = make_shown_prefix_bytes(root_path, prefix_mode, rt::path::host_flavor());
 let sort_entries: bool = opts.is_sorted() && !opts.stop_on_match();
 if !opts.is_sorted() && plan.workers > 1 && opts.no_ignore && opts.ignore_files.is_empty() && !opts.follow && matches!(opts.max_filesize, None) && excludes.is_empty() && opts.globs.is_empty() && matches!(opts.max_depth, None) && matches!(opts.fragments, None) && !opts.search_zip && !opts.null_data && !opts.one_file_system && !opts.types.has_inc && !opts.types.has_exc && is_direct_human(opts, color, file_shape(opts)) {
 let cap: u64 = if caps.flush_bytes < OUT_CHUNK {
@@ -220,7 +220,7 @@ return seq_search_dir_fd(root_path, &root_run.shown_prefix, root_dir, &root_ig, 
 for pe in part_errors.iter() {
 root_errors.push(rt::owned(&pe));
 }
-let root_anc: Vec<DevIno> = if opts.follow {
+let root_anc: Vec<FileId> = if opts.follow {
 follow_root_ancestors(&root_dir, root_path)
 } else {
 Vec::new()
@@ -788,7 +788,7 @@ if job.dig_id != 0 {
 heme_walk::release_dig(dig_mx, job.dig_id);
 }
 if !cfg.opts.no_messages {
-lean_note_err(pool, fmt_errno_msg(rt::text::from_utf8_lossy(&(&job.path_cstr)[..path_len as usize]).as_bytes(), code));
+lean_note_err(pool, fmt_errno_msg(&(&job.path_cstr)[..path_len as usize], code));
 }
 if pool.stop.load(rt::sync::Ordering::Relaxed) == 0 {
 lean_finish(pool);
@@ -811,7 +811,7 @@ if job.dig_id != 0 {
 heme_walk::release_dig(dig_mx, job.dig_id);
 }
 if !cfg.opts.no_messages {
-lean_note_err(pool, fmt_errno_msg(rt::text::from_utf8_lossy(&(&job.path_cstr)[..path_len as usize]).as_bytes(), code));
+lean_note_err(pool, fmt_errno_msg(&(&job.path_cstr)[..path_len as usize], code));
 }
 None
 },
@@ -924,7 +924,7 @@ match opened {
 Err(code) => {
 had_error = true;
 if !cfg.opts.no_messages {
-lean_note_err(pool, fmt_errno_msg(rt::text::from_utf8_lossy(&(&job.path_cstr)[..path_len as usize]).as_bytes(), code));
+lean_note_err(pool, fmt_errno_msg(&(&job.path_cstr)[..path_len as usize], code));
 }
 if pool.stop.load(rt::sync::Ordering::Relaxed) == 0 {
 lean_finish(pool);

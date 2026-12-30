@@ -785,6 +785,7 @@ fn sample_arena_compaction_bounds_dead_space_and_enforces_max_retained() -> Test
         aggs: &[],
         missing: false,
         sql: SqlState {
+            rng: 0,
             changes: 0,
             total_changes: 0,
             last_insert_rowid: 0,
@@ -806,6 +807,7 @@ fn sample_arena_compaction_bounds_dead_space_and_enforces_max_retained() -> Test
         aggs: &[],
         missing: false,
         sql: SqlState {
+            rng: 0,
             changes: 0,
             total_changes: 0,
             last_insert_rowid: 0,
@@ -835,6 +837,7 @@ fn sample_arena_compaction_bounds_dead_space_and_enforces_max_retained() -> Test
             aggs: &[],
             missing: false,
             sql: SqlState {
+                rng: 0,
                 changes: 0,
                 total_changes: 0,
                 last_insert_rowid: 0,
@@ -887,6 +890,7 @@ fn sample_arena_compaction_bounds_dead_space_and_enforces_max_retained() -> Test
         aggs: &[],
         missing: false,
         sql: SqlState {
+            rng: 0,
             changes: 0,
             total_changes: 0,
             last_insert_rowid: 0,

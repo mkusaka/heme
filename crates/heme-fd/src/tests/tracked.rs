@@ -586,9 +586,7 @@ fresh("b2_bfd_tracked_norepo")?
 };
 let end_75__ = 'defer_75: {
 match trk_write(&root.clone(), "a.txt", "a\n") { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--tracked"), Str::new(), root.clone()]), 1);
+assert_eq!(exec_words_clean(&vec![Str::lit("--tracked"), Str::new(), root.clone()]), 1);
 assert_eq!((match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) }).len() as u64, 0);
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) }).contains("not a git repository"));
 Ok(())
@@ -817,6 +815,40 @@ end_114__
 });
 }
 
+#[test]
+fn tracked_under_base_directory_keeps_on_dash_prefixed_paths_and_descendants() {
+rt::testing::check(|| {
+{
+let _layer_122 = rt::sys::SystemFs::provide();
+let _layer_123 = rt::sys::SystemProcess::provide();
+let _layer_124 = rt::sys::env::Test::provide();
+let _layer_125 = rt::sys::stdio::Capture::provide();
+let _layer_126 = rt::sys::clock::Live::provide();
+
+let root: Str = {
+let _layer_120 = rt::sys::SystemEnv::provide();
+
+fresh("bfd_tracked_dash")?
+};
+let end_121__ = 'defer_121: {
+let _ = match trk_ok(&root, &vec![Str::lit("init"), Str::lit("-q")]) { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
+match trk_write(&root, "-n", "") { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
+match trk_write(&root, "-rf/a", "") { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
+match trk_write(&root, "-rf/sub/b", "") { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
+match trk_write(&root, "ok/-x", "") { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
+let _ = match trk_ok(&root, &vec![Str::lit("add"), Str::lit("-A")]) { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
+let (rc, out, _) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("--tracked"), Str::lit("-c"), Str::lit("never"), Str::new()]);
+assert!(rc == 0 && same(&trk_lines(&(match bytes_to_str(&out) { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) })), &vec![Str::lit("./-n"), Str::lit("./-rf/a"), Str::lit("./-rf/sub/b"), Str::lit("ok/-x")]));
+let (rce, oute, _) = cli_test_capture(&vec![Str::lit("-C"), root.clone(), Str::lit("--tracked"), Str::lit("-c"), Str::lit("never"), Str::lit("--"), Str::new(), Str::lit("-rf")]);
+assert!(rce == 0 && same(&trk_lines(&(match bytes_to_str(&oute) { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) })), &vec![Str::lit("-rf/a"), Str::lit("-rf/sub/b")]));
+Ok(())
+};
+let _ = rt::sys::fs::remove_tree(&root);
+end_121__
+}
+});
+}
+
 /// Counts non-empty lines prefixed with `pfx` in `raw`, ensuring zero NUL bytes or unprefixed
 /// raw path dumps leaked into stdout.
 pub fn trk_count_prefixed_lines(raw: &[u8], pfx: &[u8]) -> Option<u64> {
@@ -846,18 +878,18 @@ Some(count)
 fn tracked_x_x_captures_64_kib_without_leaking_to_stdout_and_routes_stacked_x_via_run_many() {
 rt::testing::check(|| {
 {
-let _layer_125 = rt::sys::SystemFs::provide();
-let _layer_126 = rt::sys::SystemProcess::provide();
-let _layer_127 = rt::sys::env::Test::provide();
-let _layer_128 = rt::sys::stdio::Capture::provide();
-let _layer_129 = rt::sys::clock::Live::provide();
+let _layer_132 = rt::sys::SystemFs::provide();
+let _layer_133 = rt::sys::SystemProcess::provide();
+let _layer_134 = rt::sys::env::Test::provide();
+let _layer_135 = rt::sys::stdio::Capture::provide();
+let _layer_136 = rt::sys::clock::Live::provide();
 
 let root: Str = {
-let _layer_122 = rt::sys::SystemEnv::provide();
+let _layer_129 = rt::sys::SystemEnv::provide();
 
 fresh("b2_bfd_tracked_64k_exec")?
 };
-let end_123__ = 'defer_123: {
+let end_130__ = 'defer_130: {
 let seed: Str = Str::from(r#"set -e
 cd "$1"
 git init -q
@@ -891,7 +923,7 @@ let x_lines: Vec<Str> = trk_lines(&x_text);
 let mut x_total: u64 = 0;
 for i in 0..x_lines.len() as u64 {
 let ln = &x_lines[i as usize];
-x_total += match rt::num::parse_u64(&Str::from(&ln[2..ln.len()])) { Ok(v) => v, Err(e) => break 'defer_123 Err(e.into()) };
+x_total += match rt::num::parse_u64(&Str::from(&ln[2..ln.len()])) { Ok(v) => v, Err(e) => break 'defer_130 Err(e.into()) };
 }
 assert_eq!(x_total, 2100);
 // >= 64 KiB with -x: 400 entries x ~192 bytes (~76.8 KiB relative blob, over 64 KiB).
@@ -911,7 +943,7 @@ assert!(!f_text.contains("2-s_2.txt") && !f_text.contains("2-s_3.txt"));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root.clone());
-end_123__
+end_130__
 }
 });
 }

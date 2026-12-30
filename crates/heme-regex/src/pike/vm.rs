@@ -10,7 +10,7 @@ return WideStep { width: 1, cls: alpha.ascii[b as u64 as usize] as u64 };
 }
 let width: u64 = match_utf8(d, at);
 if width < 2 {
-if !alpha.raw_ill {
+if !alpha.raw_ill || align_utf8_ceil(d, at) != at {
 return WideStep { width: 0, cls: PIKE_CLS_NONE };
 }
 if alpha.pages.is_empty() {
@@ -33,7 +33,9 @@ let sc: u64 = if width == 2 {
 WideStep { width, cls: alpha.cells[(((alpha.pages[(sc >> 8) as usize] as u64) << 8) | (sc & 255)) as usize] as u64 }
 }
 
-/// Start offset and class of the valid UTF-8 scalar ending immediately at `pos`, or `(pos, PIKE_CLS_NONE)`.
+/// Start offset and class of the scalar ending at `pos`, stepping a stray byte as width 1 under
+/// lossy `raw_ill`, or `(pos, PIKE_CLS_NONE)` at `pos == 0`, mid-scalar, or (without `raw_ill`)
+/// ill-formed bytes.
 #[inline]
 pub(crate) fn pike_prev_step(alpha: &Alphabet, d: &[u8], pos: u64) -> (u64, u64) {
 if pos == 0 {
@@ -52,21 +54,28 @@ back = back + 1;
 let ws: WideStep = pike_step(alpha, d, p);
 if ws.width == pos - p {
 (p, ws.cls)
+} else if alpha.raw_ill && p + ws.width < pos {
+(pos - 1, pike_step(alpha, d, pos - 1).cls)
 } else {
 (pos, PIKE_CLS_NONE)
 }
 }
 
-/// Class of the valid UTF-8 scalar ending immediately at `pos`, or `PIKE_CLS_NONE`.
+/// Class of the valid UTF-8 scalar ending immediately at `pos`, or `PIKE_CLS_NONE`; under lossy
+/// `raw_ill` stray bytes step as width 1 (matching `pike_prev_step`).
 pub(crate) fn pike_prev_cls(alpha: &Alphabet, d: &[u8], pos: u64) -> u64 {
 let (_start, cls) = pike_prev_step(alpha, d, pos);
 cls
 }
 
 /// Class of the scalar `regex-automata`'s `decode_last` decides for the bytes ending at `pos`:
-/// the same walk back over at most three continuation bytes, but that scalar need not end exactly
-/// at `pos` (`abc\x80` still reads `c`), and `PIKE_CLS_NONE` when no scalar starts there.
+/// under lossy `raw_ill` the same width-1 stepping as `pike_prev_cls`; otherwise the same walk
+/// back over at most three continuation bytes, but that scalar need not end exactly at `pos`
+/// (`abc\x80` still reads `c`), and `PIKE_CLS_NONE` when no scalar starts there.
 pub(crate) fn pike_prev_dl(alpha: &Alphabet, d: &[u8], pos: u64) -> u64 {
+if alpha.raw_ill {
+return pike_prev_cls(alpha, d, pos);
+}
 if pos == 0 {
 return PIKE_CLS_NONE;
 }
@@ -86,6 +95,26 @@ PIKE_CLS_NONE
 } else {
 ws.cls
 }
+}
+
+/// Both `(pike_prev_cls, pike_prev_dl)` for `pos`, reusing the first walk whenever it matches.
+#[inline]
+pub(crate) fn pike_prev_pair(alpha: &Alphabet, d: &[u8], pos: u64) -> (u64, u64) {
+let cls: u64 = pike_prev_cls(alpha, d, pos);
+if pos == 0 || cls != PIKE_CLS_NONE || alpha.raw_ill {
+(cls, cls)
+} else {
+(cls, pike_prev_dl(alpha, d, pos))
+}
+}
+
+/// Haystack length above which anchored `accel_kind` skips the DFA/one-pass pre-scan.
+pub(crate) const PIKE_ACCEL_MIN_LEN: u64 = 512;
+
+/// Whether `pike_exec_kind`'s dotstar accelerator can fire on `len` bytes with `nslots` and `kind`.
+#[inline]
+pub(crate) fn pike_accel_active(prog: &PikeProg, len: u64, nslots: u64, kind: MatchKind) -> bool {
+!prog.longest && !matches!(kind, MatchKind::LeftmostLongest) && len > PIKE_ACCEL_MIN_LEN && (prog.accel_kind >= 4 || (prog.accel_kind != 0 && nslots <= 2))
 }
 
 /// Grow `w`'s reusable arrays only if smaller than required (no-op on warm reuse).
@@ -468,7 +497,7 @@ _ => None,
 
 /// Iterative DFS epsilon closure from `start_pc` at byte `at`, fused with `raw_nxt_*` stepping and
 /// lazy persistent `SaveNode` commits. Returns `true` if a `Match` was recorded.
-pub(crate) fn pike_add_thread(prog: &PikeProg, w: &mut PikeWork, ops: &[PikeOp], d: &[u8], start_pc: u32, at: u64, prev_cls: u64, prev_dl: u64, next_cls: u64, nslots: u64, end_at: Option<u64>, in_cap: u64, seed_start: bool, can_step: bool) -> bool {
+pub(crate) fn pike_add_thread(prog: &PikeProg, w: &mut PikeWork, ops: &[PikeOp], d: &[u8], start_pc: u32, at: u64, prev_cls: u64, prev_dl: u64, next_cls: u64, nslots: u64, end_at: Option<u64>, in_cap: u64, seed_start: bool, can_step: bool, kind: MatchKind) -> bool {
 w.stack_pc.truncate(0);
 let lo: u64 = if seed_start {
 at
@@ -487,19 +516,14 @@ if seed_start {
 w.undo_slot.push(0);
 }
 }
-let longest: bool = prog.longest && matches!(end_at, None) && nslots == 2;
+let longest: bool = (prog.longest || matches!(kind, MatchKind::LeftmostLongest)) && matches!(end_at, None) && nslots == 2;
 let mut found: bool = false;
 let gen_: u32 = w.gen_;
 let ngen: u32 = w.nxt_gen;
 let mut pc: u32 = start_pc;
 loop {
 let pcu: u64 = pc as u64;
-if w.seen[pcu as usize] == gen_ {
-if let PikeOp::Loop { exit, .. } = ops[pcu as usize] {
-pc = exit;
-continue;
-}
-} else {
+if w.seen[pcu as usize] != gen_ {
 w.seen[pcu as usize] = gen_;
 let op: PikeOp = ops[pcu as usize];
 match op {
@@ -579,16 +603,26 @@ let sc: u32 = if w == 2 {
 (sc, w)
 }
 
+/// How the raw-byte VM reads the scalar or byte adjacent to a word-boundary check.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RawWordMode {
+Ascii,
+Exact,
+DecodeLast,
+Lossy,
+}
+
 /// Evaluate `(valid, is_word)` for the scalar/byte ending at `at` in `d`.
-/// When `decode_last` is true (Unicode `\b`/`\B`), stray continuation bytes inherit the preceding
-/// scalar within `decode_last`'s 3-byte lookback (`p + w <= at`); when false (`-w`/`PrevNotWord`),
-/// the scalar must end strictly at `at`.
-pub(crate) fn pike_raw_prev_word(d: &[u8], at: u64, unicode: bool, decode_last: bool) -> (bool, bool) {
+/// `Ascii` reads the preceding raw byte; `DecodeLast` lets stray continuation bytes inherit the
+/// preceding scalar within the 3-byte lookback (`p + w <= at`); `Exact` requires the scalar to end
+/// at `at`; `Lossy` reads a stray byte as a valid width-1 non-word scalar. Mid-scalar offsets
+/// return `(false, false)`.
+pub(crate) fn pike_raw_prev_word(d: &[u8], at: u64, mode: RawWordMode) -> (bool, bool) {
 if at == 0 {
 return (true, false);
 }
 let lb: u8 = d[(at - 1) as usize];
-if !unicode || lb < 128 {
+if matches!(mode, RawWordMode::Ascii) || lb < 128 {
 return (true, pike_is_ascii_word(lb));
 }
 let mut p: u64 = at - 1;
@@ -598,31 +632,38 @@ p = p - 1;
 back = back + 1;
 }
 let (sc, w): (u32, u64) = pike_raw_decode_utf8(d, p);
-if w > 0 && (if decode_last {
-p + w <= at
-} else {
-p + w == at
-}) {
+if w > 0 && p + w == at {
+return (true, is_word_scalar(sc));
+}
+if w > 0 && p + w > at {
+return (false, false);
+}
+match mode {
+RawWordMode::DecodeLast => if w > 0 {
 (true, is_word_scalar(sc))
 } else {
 (false, false)
+},
+RawWordMode::Lossy => (true, false),
+RawWordMode::Exact | RawWordMode::Ascii => (false, false),
 }
 }
 
-/// Evaluate `(valid, is_word)` for the scalar/byte starting at `at` in `d`.
-pub(crate) fn pike_raw_next_word(d: &[u8], at: u64, unicode: bool) -> (bool, bool) {
+/// Evaluate `(valid, is_word)` for the scalar/byte starting at `at` in `d`; lossy `raw_ill`
+/// reads a width-1 stray byte at a scalar boundary as a non-word scalar.
+pub(crate) fn pike_raw_next_word(d: &[u8], at: u64, mode: RawWordMode) -> (bool, bool) {
 if at >= d.len() as u64 {
 return (true, false);
 }
 let rb: u8 = d[at as usize];
-if !unicode || rb < 128 {
+if matches!(mode, RawWordMode::Ascii) || rb < 128 {
 return (true, pike_is_ascii_word(rb));
 }
 let (sc, w): (u32, u64) = pike_raw_decode_utf8(d, at);
 if w > 0 {
 (true, is_word_scalar(sc))
 } else {
-(false, false)
+(matches!(mode, RawWordMode::Lossy) && align_utf8_ceil(d, at) == at, false)
 }
 }
 
@@ -644,7 +685,7 @@ return pat_holds(s, sc as u64);
 raw_ill && align_utf8_ceil(d, at) == at && pat_holds(s, 0xdc00 + b as u64)
 }
 
-pub(crate) fn pike_add_thread_raw(prog: &PikeProg, w: &mut PikeWork, ops: &[PikeOp], d: &[u8], start_pc: u32, at: u64, nslots: u64, end_at: Option<u64>, in_cap: u64, seed_start: bool, can_step: bool) -> bool {
+pub(crate) fn pike_add_thread_raw(prog: &PikeProg, w: &mut PikeWork, ops: &[PikeOp], d: &[u8], start_pc: u32, at: u64, nslots: u64, end_at: Option<u64>, in_cap: u64, seed_start: bool, can_step: bool, match_kind: MatchKind) -> bool {
 w.stack_pc.truncate(0);
 let lo: u64 = if seed_start {
 at
@@ -663,19 +704,14 @@ if seed_start {
 w.undo_slot.push(0);
 }
 }
-let longest: bool = prog.longest && matches!(end_at, None) && nslots == 2;
+let longest: bool = (prog.longest || matches!(match_kind, MatchKind::LeftmostLongest)) && matches!(end_at, None) && nslots == 2;
 let mut found: bool = false;
 let gen_: u32 = w.gen_;
 let ngen: u32 = w.nxt_gen;
 let mut pc: u32 = start_pc;
 loop {
 let pcu: u64 = pc as u64;
-if w.seen[pcu as usize] == gen_ {
-if let PikeOp::Loop { exit, .. } = ops[pcu as usize] {
-pc = exit;
-continue;
-}
-} else {
+if w.seen[pcu as usize] != gen_ {
 w.seen[pcu as usize] = gen_;
 match ops[pcu as usize] {
 PikeOp::Match => {
@@ -728,8 +764,15 @@ continue;
 }
 },
 PikeOp::RawWordBound { unicode, kind, to } => {
-let (pv, pw): (bool, bool) = pike_raw_prev_word(d, at, unicode, unicode);
-let (nv, nw): (bool, bool) = pike_raw_next_word(d, at, unicode);
+let mode: RawWordMode = if !unicode {
+RawWordMode::Ascii
+} else if prog.raw_ill {
+RawWordMode::Lossy
+} else {
+RawWordMode::DecodeLast
+};
+let (pv, pw): (bool, bool) = pike_raw_prev_word(d, at, mode);
+let (nv, nw): (bool, bool) = pike_raw_next_word(d, at, mode);
 let ok: bool = match kind {
 WordBoundKind::Boundary => pw != nw,
 WordBoundKind::NotBoundary => if unicode {
@@ -748,14 +791,28 @@ continue;
 }
 },
 PikeOp::RawPrevNotWord { unicode, to } => {
-let (pv, pw): (bool, bool) = pike_raw_prev_word(d, at, unicode, false);
+let mode: RawWordMode = if !unicode {
+RawWordMode::Ascii
+} else if prog.raw_ill {
+RawWordMode::Lossy
+} else {
+RawWordMode::Exact
+};
+let (pv, pw): (bool, bool) = pike_raw_prev_word(d, at, mode);
 if pv && !pw {
 pc = to;
 continue;
 }
 },
 PikeOp::RawNextNotWord { unicode, to } => {
-let (nv, nw): (bool, bool) = pike_raw_next_word(d, at, unicode);
+let mode: RawWordMode = if !unicode {
+RawWordMode::Ascii
+} else if prog.raw_ill {
+RawWordMode::Lossy
+} else {
+RawWordMode::Exact
+};
+let (nv, nw): (bool, bool) = pike_raw_next_word(d, at, mode);
 if nv && !nw {
 pc = to;
 continue;
@@ -772,7 +829,7 @@ break;
 found
 }
 
-pub(crate) fn pike_exec_raw(prog: &PikeProg, w: &mut PikeWork, d: &[u8], from: u64, nslots: u64, end_at: Option<u64>, start_only: bool, raw_from: bool) -> bool {
+pub(crate) fn pike_exec_raw(prog: &PikeProg, w: &mut PikeWork, d: &[u8], from: u64, nslots: u64, end_at: Option<u64>, start_only: bool, raw_from: bool, kind: MatchKind) -> bool {
 let limit: u64 = match end_at {
 None => d.len() as u64,
 Some(end) => {
@@ -849,7 +906,7 @@ w.raw_nxt_pc.truncate(0);
 w.raw_nxt_cap.truncate(0);
 w.nxt_gen = pike_bump_gen(&mut w.nxt_seen, &mut w.nxt_gen);
 }
-let longest: bool = prog.longest && matches!(end_at, None) && nslots == 2;
+let longest: bool = (prog.longest || matches!(kind, MatchKind::LeftmostLongest)) && matches!(end_at, None) && nslots == 2;
 let nraw: u64 = w.raw_cur_pc.len() as u64;
 for ti in 0..nraw {
 let in_cap: u64 = if nslots >= 2 {
@@ -860,7 +917,7 @@ w.raw_cur_cap[ti as usize]
 if longest && matched && in_cap > w.best_slots[0] {
 break;
 }
-if { let start_pc = w.raw_cur_pc[ti as usize]; pike_add_thread_raw(prog, w, ops, d, start_pc, at, nslots, end_at, in_cap, false, can_step) } {
+if { let start_pc = w.raw_cur_pc[ti as usize]; pike_add_thread_raw(prog, w, ops, d, start_pc, at, nslots, end_at, in_cap, false, can_step, kind) } {
 if !longest {
 matched = true;
 break;
@@ -874,7 +931,7 @@ matched = true;
 // UTF-8 lowering is an implementation detail. A scalar search must not seed
 // an empty match between continuation bytes, even on the byte machine.
 if !matched && (!anchored || at == from) && ((raw_from && !prog.raw_ill) || prog.byte_mode || align_utf8_ceil(d, at) == at) && w.seen[prog.start as u64 as usize] != w.gen_ {
-if pike_add_thread_raw(prog, w, ops, d, prog.start, at, nslots, end_at, at, true, can_step) {
+if pike_add_thread_raw(prog, w, ops, d, prog.start, at, nslots, end_at, at, true, can_step, kind) {
 if longest {
 pike_accept_longest(w, at, at, nslots);
 }
@@ -931,22 +988,71 @@ break;
 cur
 }
 
+/// Exit target and class-overlap relation of a greedy single-class `PikeOp.Loop` self-loop.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum GreedyLoopExit {
+Match,
+DisjointSym(u64),
+PartialSym(u64),
+SubsetSym(u64),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct GreedySelfLoop {
+pub(crate) loop_mask: u64,
+pub(crate) exit: GreedyLoopExit,
+}
+
+/// Classify a greedy single-class self-loop (`second == exit`, `ops[first]` is `Sym` back to `pc`)
+/// whose exit (past up to 6 `Save` ops) is `Match` or `Sym`. Shared by one-pass and bit-state.
+#[inline]
+pub(crate) fn pike_greedy_self_loop(ops: &[PikeOp], pc: u32, first: u32, second: u32, exit: u32) -> Option<GreedySelfLoop> {
+if second != exit {
+return None;
+}
+let PikeOp::Sym { mask: loop_mask, to } = ops[first as u64 as usize] else {
+return None;
+};
+if to != pc {
+return None;
+}
+let after: PikeOp = ops[pike_skip_saves(ops, second) as u64 as usize];
+if matches!(after, PikeOp::Match) {
+return Some(GreedySelfLoop { loop_mask, exit: GreedyLoopExit::Match });
+}
+if let PikeOp::Sym { mask: exit_mask, .. } = after {
+let overlap: u64 = exit_mask & loop_mask;
+let kind: GreedyLoopExit = if overlap == exit_mask {
+GreedyLoopExit::SubsetSym(exit_mask)
+} else if overlap == 0 {
+GreedyLoopExit::DisjointSym(exit_mask)
+} else {
+GreedyLoopExit::PartialSym(exit_mask)
+};
+return Some(GreedySelfLoop { loop_mask, exit: kind });
+}
+None
+}
+
 /// Sound liveness probe: returns `false` only when `pc` is proven dead at `at`.
-pub(crate) fn pike_onepass_can_live(ops: &[PikeOp], alpha: &Alphabet, eof: u64, d: &[u8], pc: u32, at: u64, prev_cls: u64, prev_dl: u64, next_cls: u64, next_w: u64, budget: &mut u64) -> bool {
+/// Uses an explicit fixed 24-slot stack matching the 24-op step budget (no recursion, no heap).
+pub(crate) fn pike_onepass_can_live(ops: &[PikeOp], alpha: &Alphabet, eof: u64, d: &[u8], pc: u32, at: u64, prev_cls: u64, prev_dl: u64, next_cls: u64, next_w: u64) -> bool {
+let mut stack: [u32; 24] = [0u32; 24];
+let mut budget: u64 = stack.len() as u64;
+let mut sp: u64 = 0;
 let mut cur: u32 = pc;
-while *budget > 0 {
-*budget = (*budget).wrapping_sub(1);
+while budget > 0 {
+budget = budget.wrapping_sub(1);
 let op: PikeOp = ops[cur as u64 as usize];
 match op {
 PikeOp::Match => return true,
 PikeOp::Sym { mask, to } => {
-if at >= d.len() as u64 || next_cls >= eof || (mask.wrapping_shr(next_cls as u32) & 1) == 0 {
-return false;
-}
+if at < d.len() as u64 && next_cls < eof && (mask.wrapping_shr(next_cls as u32) & 1) != 0 {
 let mut p: u64 = at.wrapping_add(next_w);
 let mut pk: u32 = to;
 let mut peeks: u64 = 0;
 let mut saves: u64 = 0;
+let mut dead: bool = false;
 while peeks < 3 && saves < 8 {
 match ops[pk as u64 as usize] {
 PikeOp::Save { to: nt, .. } => {
@@ -955,7 +1061,8 @@ saves = saves.wrapping_add(1);
 },
 PikeOp::Sym { mask: pm, to: nt } => {
 if p >= d.len() as u64 {
-return false;
+dead = true;
+break;
 }
 let pb: u8 = d[p as usize];
 if pb >= 128 {
@@ -963,7 +1070,8 @@ return true;
 }
 let pc2: u64 = alpha.ascii[pb as u64 as usize] as u64;
 if pc2 >= eof || (pm.wrapping_shr(pc2 as u32) & 1) == 0 {
-return false;
+dead = true;
+break;
 }
 p = p.wrapping_add(1);
 pk = nt;
@@ -972,27 +1080,38 @@ peeks = peeks.wrapping_add(1);
 _ => return true,
 }
 }
+if !dead {
 return true;
+}
+}
 },
 PikeOp::Save { to, .. } => {
 cur = to;
+continue;
 },
 PikeOp::Fork { first, second } | PikeOp::Loop { first, second, .. } => {
-if pike_onepass_can_live(ops, alpha, eof, d, first, at, prev_cls, prev_dl, next_cls, next_w, budget) {
+// Each push consumes one unit of `budget` (initially 24), so `sp < 24` holds.
+if sp >= stack.len() as u64 {
 return true;
 }
-cur = second;
+stack[sp as usize] = second;
+sp = sp.wrapping_add(1);
+cur = first;
+continue;
 },
 PikeOp::Assert { .. } | PikeOp::Ahead { .. } | PikeOp::WordBound { .. } | PikeOp::PrevNotWord { .. } | PikeOp::NextNotWord { .. } => {
-match pike_guard_next(op, eof, d, at, prev_cls, prev_dl, next_cls) {
-Some(nxt) => {
+if let Some(nxt) = pike_guard_next(op, eof, d, at, prev_cls, prev_dl, next_cls) {
 cur = nxt;
-},
-None => return false,
+continue;
 }
 },
 _ => return true,
 }
+if sp == 0 {
+return false;
+}
+sp = sp.wrapping_sub(1);
+cur = stack[sp as usize];
 }
 true
 }
@@ -1008,18 +1127,7 @@ if (prog.anchored && lo > 0) || (d.len() as u64).wrapping_sub(lo) < prog.min_byt
 return false;
 }
 let eof: u64 = prog.eof_cls;
-let mut prev_cls: u64 = PIKE_CLS_NONE;
-let mut prev_dl: u64 = PIKE_CLS_NONE;
-if lo > 0 {
-let pb: u8 = d[lo.wrapping_sub(1) as usize];
-if pb < 128 {
-prev_cls = alpha.ascii[pb as u64 as usize] as u64;
-prev_dl = prev_cls;
-} else {
-prev_cls = pike_prev_cls(alpha, d, lo);
-prev_dl = pike_prev_dl(alpha, d, lo);
-}
-}
+let (mut prev_cls, mut prev_dl) = pike_prev_pair(alpha, d, lo);
 let init: WideStep = pike_onepass_decode(alpha, d, lo, eof);
 if init.cls == PIKE_CLS_NONE {
 return false;
@@ -1070,21 +1178,16 @@ slots[1] = at;
 return true;
 },
 PikeOp::Fork { first, second } | PikeOp::Loop { first, second, .. } => {
-if matches!(op, PikeOp::Loop { .. }) {
+if let PikeOp::Loop { exit, .. } = op {
 // Greedy single-class self-loop exiting to `Match` or a disjoint `Sym`.
-if let PikeOp::Sym { mask: lm, to: lto } = ops[first as u64 as usize] {
-if lto == pc {
-let ex_ok: bool = match ops[pike_skip_saves(ops, second) as u64 as usize] {
-PikeOp::Match => true,
-PikeOp::Sym { mask: em, .. } => {
-if (em & lm) == em {
-return false;
-}
-(em & lm) == 0
-},
-_ => false,
+if let Some(gl) = pike_greedy_self_loop(ops, pc, first, second, exit) {
+let ex_ok: bool = match gl.exit {
+GreedyLoopExit::Match | GreedyLoopExit::DisjointSym(_) => true,
+GreedyLoopExit::SubsetSym(_) => return false,
+GreedyLoopExit::PartialSym(_) => false,
 };
 if ex_ok {
+let lm: u64 = gl.loop_mask;
 while next_cls < eof && (lm.wrapping_shr(next_cls as u32) & 1) != 0 {
 prev_cls = next_cls;
 prev_dl = next_cls;
@@ -1099,7 +1202,6 @@ next_w = ns.width;
 pc = second;
 eps = 0;
 continue;
-}
 }
 }
 // Lazy single-class self-loop skipping scalars that cannot enter `first`'s `Sym`.
@@ -1126,8 +1228,7 @@ eps = eps.wrapping_add(1);
 if eps > 64 {
 return false;
 }
-let mut budget: u64 = 24;
-if pike_onepass_can_live(ops, alpha, eof, d, first, at, prev_cls, prev_dl, next_cls, next_w, &mut budget) {
+if pike_onepass_can_live(ops, alpha, eof, d, first, at, prev_cls, prev_dl, next_cls, next_w) {
 pc = first;
 } else {
 pc = second;
@@ -1383,6 +1484,12 @@ rt::bytes::find(d, from, to, &lit[..llen as usize])
 /// When `start_only` is true, seeds `prog.start` only at `at == from` (DFA-prefiltered capture).
 /// `raw_from` keeps `from` even on a continuation byte (a `[u8]` haystack is addressed in bytes).
 pub(crate) fn pike_exec(prog: &PikeProg, alpha: &Alphabet, w: &mut PikeWork, d: &[u8], from: u64, nslots: u64, end_at: Option<u64>, start_only: bool, raw_from: bool) -> bool {
+pike_exec_kind(prog, alpha, w, d, from, nslots, end_at, start_only, raw_from, MatchKind::LeftmostFirst)
+}
+
+/// Like `pike_exec`, combining per-call `kind` with `prog.longest` for whole-match (`nslots == 2`) spans.
+pub(crate) fn pike_exec_kind(prog: &PikeProg, alpha: &Alphabet, w: &mut PikeWork, d: &[u8], from: u64, nslots: u64, end_at: Option<u64>, start_only: bool, raw_from: bool, kind: MatchKind) -> bool {
+let want_longest: bool = prog.longest || matches!(kind, MatchKind::LeftmostLongest);
 if let Some(run) = &prog.run {
 if let Some(end) = end_at {
 if end > d.len() as u64 || from > end {
@@ -1405,7 +1512,7 @@ return true;
 }
 let q: RunQuery = if nslots == 0 {
 RunQuery::Any
-} else if prog.longest && nslots == 2 {
+} else if want_longest && nslots == 2 {
 RunQuery::Longest
 } else {
 RunQuery::First
@@ -1424,7 +1531,7 @@ run_slots(run, d, sp, nslots, w);
 return true;
 }
 if prog.raw_bytes {
-return pike_exec_raw(prog, w, d, from, nslots, end_at, start_only, raw_from);
+return pike_exec_raw(prog, w, d, from, nslots, end_at, start_only, raw_from, kind);
 }
 let limit: u64 = match end_at {
 None => d.len() as u64,
@@ -1469,8 +1576,7 @@ let mut accel_nl_valid: bool = false;
 let mut matched: bool = false;
 let start_line: bool = matches!(ops[prog.start as u64 as usize], PikeOp::Assert { kind: AssertKind::StartLine(false), .. });
 let nl_cls: u64 = alpha.ascii[10] as u64;
-let mut prev_cls: u64 = pike_prev_cls(alpha, d, start);
-let mut prev_dl: u64 = pike_prev_dl(alpha, d, start);
+let (mut prev_cls, mut prev_dl) = pike_prev_pair(alpha, d, start);
 let mut at: u64 = start;
 loop {
 if !anchored && !matched && w.raw_cur_pc.is_empty() && at < d.len() as u64 {
@@ -1481,7 +1587,7 @@ if jump >= d.len() as u64 {
 break;
 }
 } else if use_inner && (!has_hit || at.wrapping_add(min_b) > next_hit) {
-let (floor, hit) = inner_next_window(prog.inner, prog, alpha, d, at);
+let (floor, hit) = inner_next_window(prog, alpha, d, at);
 if hit >= d.len() as u64 {
 break;
 }
@@ -1501,8 +1607,9 @@ break;
 }
 if jump > at {
 at = jump;
-prev_cls = pike_prev_cls(alpha, d, at);
-prev_dl = pike_prev_dl(alpha, d, at);
+let (pc, pd) = pike_prev_pair(alpha, d, at);
+prev_cls = pc;
+prev_dl = pd;
 }
 if start_line && at > 0 && at < d.len() as u64 && d[at.wrapping_sub(1) as usize] != 10 {
 let nl: u64 = rt::bytes::find_byte(d, at, d.len() as u64, 10);
@@ -1514,7 +1621,7 @@ prev_cls = nl_cls;
 prev_dl = nl_cls;
 continue;
 }
-} else if prog.accel_kind != 0 && w.raw_cur_pc.len() == 1 && w.raw_cur_pc[0] == prog.accel_pc && !matched && matches!(end_at, None) && !prog.longest && at >= accel_until && at < d.len() as u64 {
+} else if prog.accel_kind != 0 && w.raw_cur_pc.len() == 1 && w.raw_cur_pc[0] == prog.accel_pc && !matched && matches!(end_at, None) && !want_longest && at >= accel_until && at < d.len() as u64 {
 let ak: u8 = prog.accel_kind;
 if ak == 1 && nslots <= 2 {
 let nl: u64 = rt::bytes::find_byte(d, at, d.len() as u64, 10);
@@ -1533,18 +1640,25 @@ d.len() as u64
 } else if (ak == 2 || ak == 3) && nslots <= 2 {
 let llen: u64 = prog.accel_len as u64;
 let stop: u64 = pike_find_lit(d, at, d.len() as u64, prog.accel_lit, llen);
-if stop < d.len() as u64 && (stop == at || rt::bytes::is_ascii(&d[at as usize..stop as usize])) && (ak == 3 || rt::bytes::find_byte(d, at, stop, 10) == stop) {
-if nslots == 2 {
-w.best_slots[0] = w.raw_cur_cap[0];
-w.best_slots[1] = stop.wrapping_add(llen);
-}
-return true;
+let no_nl: bool = stop < d.len() as u64 && (ak == 3 || rt::bytes::find_byte(d, at, stop, 10) == stop);
+if !no_nl {
+if anchored {
+break;
 }
 accel_until = if stop < d.len() as u64 {
 stop.wrapping_add(1)
 } else {
 d.len() as u64
 };
+} else if stop == at || rt::bytes::is_ascii(&d[at as usize..stop as usize]) {
+if nslots == 2 {
+w.best_slots[0] = w.raw_cur_cap[0];
+w.best_slots[1] = stop.wrapping_add(llen);
+}
+return true;
+} else {
+accel_until = stop.wrapping_add(1);
+}
 } else if ((ak == 4 || ak == 6) && (anchored || prog.accel_sole_line || (start_line && at > 0 && d[at.wrapping_sub(1) as usize] != 10))) || ((ak == 5 || ak == 7) && anchored) {
 let lim: u64 = if ak == 4 || ak == 6 {
 if !accel_nl_valid || at > accel_nl_end {
@@ -1599,7 +1713,7 @@ w.raw_nxt_pc.truncate(0);
 w.raw_nxt_cap.truncate(0);
 w.nxt_gen = pike_bump_gen(&mut w.nxt_seen, &mut w.nxt_gen);
 }
-let longest: bool = prog.longest && matches!(end_at, None) && nslots == 2;
+let longest: bool = want_longest && matches!(end_at, None) && nslots == 2;
 let nraw: u64 = w.raw_cur_pc.len() as u64;
 for ti in 0..nraw {
 let in_cap: u64 = if nslots >= 2 {
@@ -1610,7 +1724,7 @@ w.raw_cur_cap[ti as usize]
 if longest && matched && in_cap > w.best_slots[0] {
 break;
 }
-if { let start_pc = w.raw_cur_pc[ti as usize]; pike_add_thread(prog, w, ops, d, start_pc, at, prev_cls, prev_dl, step.cls, nslots, end_at, in_cap, false, can_step) } {
+if { let start_pc = w.raw_cur_pc[ti as usize]; pike_add_thread(prog, w, ops, d, start_pc, at, prev_cls, prev_dl, step.cls, nslots, end_at, in_cap, false, can_step, kind) } {
 if !longest {
 matched = true;
 break;
@@ -1622,7 +1736,7 @@ matched = true;
 }
 }
 if !matched && (!anchored || at == start) && (!start_line || at == 0 || d[at.wrapping_sub(1) as usize] == 10) && w.seen[prog.start as u64 as usize] != w.gen_ {
-if pike_add_thread(prog, w, ops, d, prog.start, at, prev_cls, prev_dl, step.cls, nslots, end_at, at, true, can_step) {
+if pike_add_thread(prog, w, ops, d, prog.start, at, prev_cls, prev_dl, step.cls, nslots, end_at, at, true, can_step, kind) {
 if longest {
 pike_accept_longest(w, at, at, nslots);
 }
@@ -1641,8 +1755,9 @@ break;
 }
 pike_reset_exec(w, nslots);
 at = at.wrapping_add(1);
-prev_cls = pike_prev_cls(alpha, d, at);
-prev_dl = pike_prev_dl(alpha, d, at);
+let (pc2, pd2) = pike_prev_pair(alpha, d, at);
+prev_cls = pc2;
+prev_dl = pd2;
 continue;
 }
 if !matched && !anchored && prog.byte_empty_wb && step.width > 1 && !start_line {
@@ -1652,7 +1767,7 @@ if !matched && !anchored && prog.byte_empty_wb && step.width > 1 && !start_line 
 // Second w.seen generation in this step; keep PIKE_MAX_STEP_GENS in sync.
 let k = at.wrapping_add(1);
 w.gen_ = pike_bump_gen(&mut w.seen, &mut w.gen_);
-if pike_add_thread(prog, w, ops, d, prog.start, k, PIKE_CLS_NONE, PIKE_CLS_NONE, PIKE_CLS_NONE, nslots, None, k, true, false) {
+if pike_add_thread(prog, w, ops, d, prog.start, k, PIKE_CLS_NONE, PIKE_CLS_NONE, PIKE_CLS_NONE, nslots, None, k, true, false, kind) {
 if longest {
 pike_accept_longest(w, k, k, nslots);
 }

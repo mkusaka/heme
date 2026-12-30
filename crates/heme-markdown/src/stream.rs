@@ -172,11 +172,11 @@ b.last_content_end = 0;
 }
 }
 
-pub(crate) fn drain_blocks(d: &mut Document, o: &mut Out, on_batch: impl FnOnce(&Batch<'_>, &mut Inlines)) {
+pub(crate) fn drain_blocks(d: &mut Document, o: &mut Vec<u8>, on_batch: impl FnOnce(&Batch<'_>, &mut Inlines)) {
 if matches!(d.pass, Pass::Deferred) {
 return;
 }
-let s = d.blocks.text.view_of();
+let s = &d.blocks.text[..];
 let events = &d.blocks.events[..];
 if matches!(d.pass, Pass::Streaming) && maybe_reference(events, s) {
 d.pass = Pass::Deferred;
@@ -196,7 +196,7 @@ clear_blocks(&mut d.blocks);
 /// Bytes that cannot start an indent, container, block opener, setext underline, or table delimiter.
 pub(crate) const PLAIN_LINE_START: [u8; 256] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
 
-pub(crate) fn feed_ansi_line(d: &mut Document, s: &[u8], o: &mut Out) {
+pub(crate) fn feed_ansi_line(d: &mut Document, s: &[u8], o: &mut Vec<u8>) {
 // Strip before Markdown can split a control string at markup, a link
 // delimiter or a table boundary. HTML and event streams see the original source.
 if !matches!(d.pending, heme_ansi::Pending::None) || heme_ansi::find_control(s, 0, s.len() as u64) < s.len() as u64 {
@@ -209,7 +209,7 @@ parse_line(d, s, o, |_, _| {});
 }
 
 #[inline(always)]
-pub(crate) fn feed_line(d: &mut Document, s: &[u8], o: &mut Out, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
+pub(crate) fn feed_line(d: &mut Document, s: &[u8], o: &mut Vec<u8>, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
 if matches!(d.output, Output::Ansi(..)) {
 feed_ansi_line(d, s, o);
 } else {
@@ -217,7 +217,7 @@ parse_line(d, s, o, &mut on_batch);
 }
 }
 
-pub(crate) fn parse_line_slow(d: &mut Document, s: &[u8], o: &mut Out, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
+pub(crate) fn parse_line_slow(d: &mut Document, s: &[u8], o: &mut Vec<u8>, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
 if let Some(root) = scan_line(&mut d.blocks, s, &mut d.scratch.blk) {
 drain_blocks(d, o, &mut on_batch);
 let mut frontier = root.ruled_out;
@@ -228,7 +228,7 @@ drain_blocks(d, o, &mut on_batch);
 }
 }
 
-pub(crate) fn parse_line(d: &mut Document, s: &[u8], o: &mut Out, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
+pub(crate) fn parse_line(d: &mut Document, s: &[u8], o: &mut Vec<u8>, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
 if d.blocks.path.is_empty() {
 match d.blocks.leaf {
 Leaf::Idle => {
@@ -239,7 +239,7 @@ return;
 }
 let b0: u8 = s[0];
 if PLAIN_LINE_START[b0 as u64 as usize] != 0 {
-let st = out_len(&d.blocks.text);
+let st = d.blocks.text.len() as u64;
 d.blocks.start = st;
 append_full_line(&mut d.blocks, s);
 if d.blocks.track_offsets {
@@ -251,7 +251,7 @@ return;
 }
 if !d.blocks.track_offsets && (b0 == 96 || b0 == b'~') && let Some(f) = fence_open_b(s, 0) {
 let info = store_text_at(&mut d.blocks, &s[f.info.start as usize..f.info.end as usize], f.info.start);
-d.blocks.start = out_len(&d.blocks.text);
+d.blocks.start = d.blocks.text.len() as u64;
 d.blocks.leaf = Leaf::Fence { ch: f.ch, count: f.run, indent: 0, info };
 d.blocks.separated = false;
 return;
@@ -266,7 +266,7 @@ return;
 },
 Leaf::Para(..) => {
 if !s.is_empty() && PLAIN_LINE_START[s[0] as u64 as usize] != 0 {
-let last = out_len(&d.blocks.text);
+let last = d.blocks.text.len() as u64;
 append_full_line(&mut d.blocks, s);
 if d.blocks.track_offsets {
 d.blocks.last_content_end = d.blocks.line_end;
@@ -275,7 +275,7 @@ d.blocks.leaf = Leaf::Para(last);
 return;
 }
 if s.is_empty() && !d.blocks.track_offsets && matches!(d.pass, Pass::Deferred) {
-let _ = { let end = out_len(&d.blocks.text); finish_para(&mut d.blocks, end, 0, &mut d.scratch.blk.inl.refs) };
+let _ = { let end = d.blocks.text.len() as u64; finish_para(&mut d.blocks, end, 0, &mut d.scratch.blk.inl.refs) };
 d.blocks.separated = false;
 return;
 }
@@ -300,7 +300,7 @@ return;
 if !d.blocks.track_offsets {
 let n = run_len_b(s, k, s.len() as u64, ch);
 if n >= count && blank_between_b(s, k + n, s.len() as u64) {
-d.blocks.events.push(Block::Code { info, text: Span { start: d.blocks.start, end: out_len(&d.blocks.text) } });
+d.blocks.events.push(Block::Code { info, text: Span { start: d.blocks.start, end: d.blocks.text.len() as u64 } });
 d.blocks.leaf = Leaf::Idle;
 if !matches!(d.pass, Pass::Deferred) {
 drain_blocks(d, o, &mut on_batch);
@@ -374,19 +374,19 @@ j = j.wrapping_add(1);
 }
 
 pub(crate) fn flush_para_to_blocks(b: &mut Blocks, chunk: &[u8], para_st: u64, last_line_st: u64, last_hit: u64) {
-let st0: u64 = out_len(&b.text);
+let st0: u64 = b.text.len() as u64;
 b.start = st0;
-out_bytes(&mut b.text, &chunk[para_st as usize..last_hit.wrapping_add(1) as usize]);
+b.text.extend_from_slice(&chunk[para_st as usize..last_hit.wrapping_add(1) as usize]);
 b.leaf = Leaf::Para(st0.wrapping_add(last_line_st.wrapping_sub(para_st)));
 b.separated = false;
 }
 
-pub(crate) fn emit_top_para_markup(d: &mut Document, chunk: &[u8], para_st: u64, last_line_st: u64, last_hit: u64, para: &[u8], opts: Options, at_eof: bool, out: &mut Out) {
+pub(crate) fn emit_top_para_markup(d: &mut Document, chunk: &[u8], para_st: u64, last_line_st: u64, last_hit: u64, para: &[u8], opts: Options, at_eof: bool, out: &mut Vec<u8>) {
 if at_eof || !matches!(d.pass, Pass::Streaming) || !may_need_definition(para) {
-out_reserve(out, para.len() as u64 + 8);
-out_bytes(out, b"<p>");
+buf_reserve(out, para.len() as u64 + 8);
+out.extend_from_slice(b"<p>");
 htm_inline_b(out, para, opts, &mut d.scratch.blk.inl);
-out_bytes(out, b"</p>\n");
+out.extend_from_slice(b"</p>\n");
 d.blocks.separated = false;
 return;
 }
@@ -396,7 +396,7 @@ parse_line_slow(d, &chunk[..0], out, |_, _| {});
 
 /// Emit a complete top-level LF-terminated paragraph `chunk[para_st..last_hit]` directly into `out`
 /// when possible, or bulk-append it into `d.blocks.text` when deferred reference checking applies.
-pub(crate) fn emit_top_para_direct(d: &mut Document, chunk: &[u8], para_st: u64, last_line_st: u64, last_hit: u64, has_trailing_ws: bool, opts: Options, at_eof: bool, out: &mut Out) {
+pub(crate) fn emit_top_para_direct(d: &mut Document, chunk: &[u8], para_st: u64, last_line_st: u64, last_hit: u64, has_trailing_ws: bool, opts: Options, at_eof: bool, out: &mut Vec<u8>) {
 let mut en: u64 = last_hit;
 while en > para_st && md_is_ascii_space(chunk[en.wrapping_sub(1) as usize]) {
 en = en.wrapping_sub(1);
@@ -424,14 +424,14 @@ pub(crate) fn reserve_deferred_tail(b: &mut Blocks, remaining: u64) {
 if remaining == 0 {
 return;
 }
-out_reserve(&mut b.text, remaining);
+buf_reserve(&mut b.text, remaining);
 if remaining >= 256 {
 buf_reserve(&mut b.events, remaining >> 7u64);
 }
 }
 
 #[cold]
-pub(crate) fn replay_ansi_lines(d: &mut Document, chunk: &[u8], from: u64, end_incl: u64, out: &mut Out) {
+pub(crate) fn replay_ansi_lines(d: &mut Document, chunk: &[u8], from: u64, end_incl: u64, out: &mut Vec<u8>) {
 let mut at: u64 = from;
 while at < end_incl {
 let nl: u64 = rt::bytes::find_byte(chunk, at, end_incl, 10);
@@ -445,7 +445,7 @@ end_incl
 }
 
 #[inline(always)]
-pub(crate) fn flush_top_para(d: &mut Document, chunk: &[u8], ps: u64, ls: u64, lh: u64, is_ansi: bool, out: &mut Out) {
+pub(crate) fn flush_top_para(d: &mut Document, chunk: &[u8], ps: u64, ls: u64, lh: u64, is_ansi: bool, out: &mut Vec<u8>) {
 if !is_ansi || (lh < chunk.len() as u64 && heme_ansi::find_control(chunk, ps, lh) == lh) {
 flush_para_to_blocks(&mut d.blocks, chunk, ps, ls, lh);
 } else {
@@ -457,7 +457,7 @@ lh
 }
 }
 
-pub(crate) fn emit_top_para_ansi(d: &mut Document, chunk: &[u8], ps: u64, ls: u64, lh: u64, has_tws: bool, width: u64, at_eof: bool, has_blank: bool, out: &mut Out) {
+pub(crate) fn emit_top_para_ansi(d: &mut Document, chunk: &[u8], ps: u64, ls: u64, lh: u64, has_tws: bool, width: u64, at_eof: bool, has_blank: bool, out: &mut Vec<u8>) {
 let mut en: u64 = lh;
 while en > ps && md_is_ascii_space(chunk[en.wrapping_sub(1) as usize]) {
 en = en.wrapping_sub(1);
@@ -471,7 +471,7 @@ return;
 let para = &chunk[ps as usize..en as usize];
 if plain || at_eof || !matches!(d.pass, Pass::Streaming) || !may_need_definition(para) {
 if !d.first {
-out_byte(out, 10);
+out.push(10);
 }
 d.first = false;
 let v = if plain {
@@ -479,7 +479,7 @@ para
 } else {
 d.scratch.blk.cell_buf.clear();
 ans_inline_b(&mut d.scratch.blk.cell_buf, para, &mut d.scratch.blk.inl, AnsStyle { bold: 0, italic: 0, underline: 0, strike: 0 });
-d.scratch.blk.cell_buf.view_of()
+&d.scratch.blk.cell_buf[..]
 };
 if width == 0 || (v.len() as u64) <= width {
 out_line(out, v);
@@ -487,7 +487,7 @@ out_line(out, v);
 if !ans_wrap_ascii_into(out, v, width) {
 ans_wrap_bytes_into(out, v, width);
 }
-out_byte(out, 10);
+out.push(10);
 }
 d.blocks.separated = false;
 return;
@@ -551,7 +551,7 @@ break;
 end = nhit.wrapping_add(1);
 }
 if !matches!(r.doc.pass, Pass::Index) {
-out_bytes(&mut r.doc.blocks.text, &chunk[start as usize..end as usize]);
+r.doc.blocks.text.extend_from_slice(&chunk[start as usize..end as usize]);
 }
 if lim < chunk.len() as u64 {
 *lm = 0;
@@ -560,7 +560,7 @@ if lim < chunk.len() as u64 {
 end | flag
 }
 
-pub(crate) fn feed_crlf(r: &mut Renderer, chunk: &[u8], start: u64, base: u64, out: &mut Out, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
+pub(crate) fn feed_crlf(r: &mut Renderer, chunk: &[u8], start: u64, base: u64, out: &mut Vec<u8>, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
 let mut i: u64 = start;
 let mut deferred_reserved: bool = !matches!(r.doc.pass, Pass::Streaming);
 let track: bool = r.doc.blocks.track_offsets;
@@ -612,7 +612,7 @@ i = next;
 }
 }
 
-pub(crate) fn feed_lf_only(r: &mut Renderer, chunk: &[u8], start: u64, base: u64, eof: bool, out: &mut Out, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
+pub(crate) fn feed_lf_only(r: &mut Renderer, chunk: &[u8], start: u64, base: u64, eof: bool, out: &mut Vec<u8>, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
 let n: u64 = chunk.len() as u64;
 let mut i: u64 = start;
 let mut lbase: u64 = i;
@@ -896,7 +896,7 @@ impl Renderer {
 /// Append a UTF-8 byte chunk. A split line (even a split scalar) is joined
 /// before it reaches the parser. CR closes the line now; absorb a following LF
 /// even if it is the first byte of the next chunk.
-pub fn feed(&mut self, chunk: &[u8], out: &mut Out) {
+pub fn feed(&mut self, chunk: &[u8], out: &mut Vec<u8>) {
 if chunk.is_empty() {
 return;
 }
@@ -910,7 +910,7 @@ feed_lf_only(self, chunk, i, 0, false, out, |_, _| {});
 }
 }
 
-pub(crate) fn finish_scan(r: &mut Renderer, out: &mut Out, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
+pub(crate) fn finish_scan(r: &mut Renderer, out: &mut Vec<u8>, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
 if r.pending_cr || !r.partial.is_empty() {
 let was_cr: bool = r.pending_cr;
 r.pending_cr = false;
@@ -952,11 +952,8 @@ Bookmark { blocks: r.doc.blocks.clone(), pending: r.doc.pending, partial: rt::cl
 }
 
 /// Finish indexing. The next bytes fed should replay the bookmarked suffix.
-/// `point` must have been created by a `Renderer` (or `EventStream`) with matching offset tracking.
 pub fn rewind(r: &mut Renderer, point: Bookmark) {
-// Reject cross-rewinding between Renderer and EventStream so sources.len == events.len stays intact.
-assert!(point.blocks.track_offsets == r.doc.blocks.track_offsets);
-let mut sink = Out::new(0);
+let mut sink: Vec<u8> = Vec::with_capacity(0);
 finish_scan(r, &mut sink, |_, _| {});
 let Bookmark { blocks, pending, partial, after_cr, pending_cr, src_pos, partial_start } = point;
 r.doc.blocks = blocks;
@@ -986,7 +983,7 @@ self.doc.blocks.sources.len() as u64 * std::mem::size_of::<Span>() as u64 + self
 } else {
 0
 };
-out_len(&self.doc.blocks.text) + self.partial.len() as u64 + ref_book_bytes(&self.doc.scratch.blk.inl.refs) + self.doc.blocks.events.len() as u64 * std::mem::size_of::<Block>() as u64 + self.doc.blocks.columns.len() as u64 * std::mem::size_of::<TableColumn>() as u64 + self.doc.blocks.path.len() as u64 * std::mem::size_of::<Frame>() as u64 + extra
+self.doc.blocks.text.len() as u64 + self.partial.len() as u64 + ref_book_bytes(&self.doc.scratch.blk.inl.refs) + self.doc.blocks.events.len() as u64 * std::mem::size_of::<Block>() as u64 + self.doc.blocks.columns.len() as u64 * std::mem::size_of::<TableColumn>() as u64 + self.doc.blocks.path.len() as u64 * std::mem::size_of::<Frame>() as u64 + extra
 }
 }
 
@@ -1013,8 +1010,9 @@ b.last_content_end = 0;
 
 pub(crate) fn htm_scratch_reset(sc: &mut HtmScratch) {
 sc.blk.inl.refs.bytes.clear();
-if sc.blk.inl.refs.map.capacity() > 256 {
-sc.blk.inl.refs.map = rt::Map::new();
+// Neither map removes entries before reset, so len() tracks peak growth since the last reset.
+if sc.blk.inl.refs.map.len() > 256 {
+sc.blk.inl.refs.map = OrderedMap::new();
 } else {
 sc.blk.inl.refs.map.clear();
 }
@@ -1033,8 +1031,8 @@ sc.blk.cell_buf.clear();
 sc.blk.cell_unesc.clear();
 sc.blk.dspans.clear();
 sc.blk.rspans.clear();
-if sc.slugs.capacity() > 256 {
-sc.slugs = rt::Map::new();
+if sc.slugs.len() > 256 {
+sc.slugs = OrderedMap::new();
 } else {
 sc.slugs.clear();
 }
@@ -1064,7 +1062,7 @@ self.partial_start = 0;
 
 impl Renderer {
 /// Flush the final unterminated line and all open containers.
-pub fn finish_into(&mut self, out: &mut Out) {
+pub fn finish_into(&mut self, out: &mut Vec<u8>) {
 // The last partial line can itself define an earlier link.
 finish_scan(self, out, |_, _| {});
 self.doc.pass = Pass::Indexed;
@@ -1106,7 +1104,7 @@ return;
 }
 let base: u64 = self.inner.src_pos;
 self.inner.src_pos = base + chunk.len() as u64;
-let mut sink = Out::new(0);
+let mut sink: Vec<u8> = Vec::with_capacity(0);
 let mut i: u64 = 0;
 if self.inner.pending_cr {
 self.inner.pending_cr = false;
@@ -1132,7 +1130,7 @@ impl EventStream {
 /// Flush any final unterminated line, open containers, and deferred batches at EOF.
 /// Subsequent calls after the stream is drained emit nothing.
 pub fn finish(&mut self, mut on_batch: impl FnMut(&Batch<'_>, &mut Inlines)) {
-let mut sink = Out::new(0);
+let mut sink: Vec<u8> = Vec::with_capacity(0);
 finish_scan(&mut self.inner, &mut sink, &mut on_batch);
 self.inner.doc.pass = Pass::Indexed;
 drain_blocks(&mut self.inner.doc, &mut sink, &mut on_batch);
@@ -1146,18 +1144,24 @@ self.inner.deferred_bytes()
 }
 }
 
+/// Saved parser state from `EventStream.begin_index`, passed back to `EventStream.rewind`.
+#[derive(Clone, Debug)]
+pub struct EventStreamBookmark {
+pub(crate) inner: Bookmark,
+}
+
 impl EventStream {
 /// Begin indexing link definitions without invoking `on_batch`; pair with `EventStream.rewind`.
-pub fn begin_index(&mut self) -> Bookmark {
-begin_index(&mut self.inner)
+pub fn begin_index(&mut self) -> EventStreamBookmark {
+EventStreamBookmark { inner: begin_index(&mut self.inner) }
 }
 }
 
 impl EventStream {
 /// Finish indexing and restore `point` so the caller can replay the bookmarked suffix.
-/// `point` must come from an `EventStream.begin_index` call (not `md.begin_index` on a `Renderer`).
-pub fn rewind(&mut self, point: Bookmark) {
-rewind(&mut self.inner, point);
+pub fn rewind(&mut self, point: EventStreamBookmark) {
+let EventStreamBookmark { inner } = point;
+rewind(&mut self.inner, inner);
 }
 }
 
@@ -1182,17 +1186,17 @@ HtmlStream { inner: Renderer::html(opts) }
 
 impl HtmlStream {
 pub fn render(&mut self, src: &str) -> Str {
-let mut out = Out::new(src.len() as u64 + 64);
+let mut out: Vec<u8> = Vec::with_capacity(src.len() + 64);
 self.inner.feed(src.as_bytes(), &mut out);
-out.finish()
+rt::vec_::into_str_lossy(out)
 }
 }
 
 impl HtmlStream {
 pub fn finish(&mut self) -> Str {
-let mut out = Out::new(256);
+let mut out: Vec<u8> = Vec::with_capacity(256);
 self.inner.finish_into(&mut out);
-out.finish()
+rt::vec_::into_str_lossy(out)
 }
 }
 
@@ -1225,7 +1229,7 @@ i = hit + 1;
 false
 }
 
-pub(crate) fn feed_tail_eof(r: &mut Renderer, bs: &[u8], from: u64, out: &mut Out) {
+pub(crate) fn feed_tail_eof(r: &mut Renderer, bs: &[u8], from: u64, out: &mut Vec<u8>) {
 if from >= bs.len() as u64 {
 return;
 }
@@ -1240,7 +1244,7 @@ feed_lf_only(r, tail, i, 0, true, out, |_, _| {});
 }
 
 pub(crate) fn render_text(src: &str, mut r: Renderer) -> Str {
-let mut out = Out::new(src.len() as u64 + (src.len() as u64 >> 1) + 64);
+let mut out: Vec<u8> = Vec::with_capacity((src.len() as u64 + (src.len() as u64 >> 1) + 64) as usize);
 let bs = src.as_bytes();
 if !bs.is_empty() {
 if (bs.len() as u64) <= TEXT_CHUNK {
@@ -1277,7 +1281,7 @@ if is_html && r.partial.is_empty() && !has_ref_def_marker(bs, at) {
 r.doc.pass = Pass::Indexed;
 } else if bs.len() as u64 - at > TEXT_CHUNK {
 let point = begin_index(&mut r);
-let mut sink = Out::new(0);
+let mut sink: Vec<u8> = Vec::with_capacity(0);
 feed_tail_eof(&mut r, bs, at, &mut sink);
 rewind(&mut r, point);
 feed_tail_eof(&mut r, bs, at, &mut out);
@@ -1293,7 +1297,7 @@ break;
 if !r.partial.is_empty() || !r.doc.blocks.path.is_empty() || !r.doc.blocks.events.is_empty() || !matches!(r.doc.blocks.leaf, Leaf::Idle) {
 r.finish_into(&mut out);
 }
-out.finish()
+rt::vec_::into_str_lossy(out)
 }
 
 /// A safe HTML5 fragment with deduplicated heading ids.

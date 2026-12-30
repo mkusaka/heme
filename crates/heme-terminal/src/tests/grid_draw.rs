@@ -132,7 +132,7 @@ let c_def: Color = Color::Default;
 let c_ansi: Color = ansi(ANSI_BRIGHT_CYAN);
 let c_pal: Color = palette(208);
 let c_rgb: Color = rgb(0x12, 0xab, 0xef);
-let colors_ok: bool = pack_color(c_def) == 0 && unpack_color(pack_color(c_def)) == c_def && unpack_color(pack_color(c_ansi)) == c_ansi && unpack_color(pack_color(c_pal)) == c_pal && unpack_color(pack_color(c_rgb)) == c_rgb && hex_color(0x12abef) == c_rgb;
+let colors_ok: bool = pack_color(c_def) == 0 && unpack_color(pack_color(c_def)) == c_def && unpack_color(pack_color(c_ansi)) == c_ansi && unpack_color(pack_color(c_pal)) == c_pal && unpack_color(pack_color(c_rgb)) == c_rgb && hex_color(0x12abef) == c_rgb && heme_ui_tokens::PackedColor::from_raw(pack_color(ansi(15))).tag() == COLOR_TAG_ANSI && unpack_color(pack_color(ansi(15))) == ansi(15) && pack_color(ansi(16)) == pack_color(palette(16)) && heme_ui_tokens::PackedColor::from_raw(pack_color(ansi(16))).tag() == COLOR_TAG_PALETTE && unpack_color(pack_color(ansi(196))) == palette(196) && pack_color(palette(5)) != pack_color(ansi(5)) && unpack_color(pack_color(palette(5))) == palette(5) && unpack_color(0x0400_0001) == Color::Default && unpack_color(0xff00_0000) == Color::Default;
 let at: Attr = attr_without(attr_with(attr_with(ATTR_BOLD, ATTR_ITALIC), ATTR_STRIKE), ATTR_ITALIC);
 let attr_ok: bool = attr_has(at, ATTR_BOLD) && !attr_has(at, ATTR_ITALIC) && attr_has(at, ATTR_STRIKE);
 let a_max: u64 = pack_cell_a_flags(0x10ffff, Attr { bits: 0x00ff }, 2, 0x3fff);
@@ -283,6 +283,86 @@ assert!(bridge_ok);
 assert!(edge_ok);
 assert!(fill_ok);
 assert!(clip_str_ok);
+Ok(())
+});
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SplitOp {
+AsciiStr,
+Char,
+Grapheme,
+FillRect,
+}
+
+#[test]
+fn splitting_a_wide_glyph_preserves_the_orphaned_partner_background() {
+rt::testing::check(|| {
+let old_attr = attr_with(ATTR_BOLD, ATTR_UNDERLINE);
+let new_st = style_full(rgb(180, 220, 240), rgb(40, 50, 60), ATTR_ITALIC);
+let new_b = pack_cell_b(new_st.fg, new_st.bg);
+let bgs: [Color; 3] = [rgb(10, 20, 30), palette(208), ansi(ANSI_BLUE)];
+let ops: [SplitOp; 4] = [SplitOp::AsciiStr, SplitOp::Char, SplitOp::Grapheme, SplitOp::FillRect];
+let halves: [(u64, u64); 2] = [(2, 3), (3, 2)];
+for &bg in bgs.iter() {
+let old_st = style_full(rgb(200, 80, 40), bg, old_attr);
+let want = Cell { a: BLANK_A, b: pack_cell_b(Color::Default, bg) };
+for &half in halves.iter() {
+let (hit, orphan) = half;
+for &op in ops.iter() {
+let mut g = new_grid(6, 1);
+let mut expected = new_grid(6, 1);
+put_char(&mut g, 2, 0, rt::text::Char(0x6771), old_st);
+put_char(&mut expected, 2, 0, rt::text::Char(0x6771), old_st);
+let slot = link_slot(&mut g, "https://example.com");
+let expected_slot = link_slot(&mut expected, "https://example.com");
+set_link(&mut g, 2, 0, 2, slot);
+set_link(&mut expected, 2, 0, 2, expected_slot);
+commit(&mut g);
+commit(&mut expected);
+let mut glyph: u32 = b'X' as u32;
+match op {
+SplitOp::AsciiStr => {
+let _ = put_str(&mut g, hit, 0, "X", new_st);
+},
+SplitOp::Char => put_char(&mut g, hit, 0, rt::text::Char(b'X' as u32), new_st),
+SplitOp::Grapheme => {
+put_grapheme(&mut g, hit, 0, "e\u{0301}", new_st);
+glyph = pool_intern(&mut expected.pool, "e\u{0301}");
+},
+SplitOp::FillRect => fill_rect(&mut g, rect(hit, 0, 1, 1), rt::text::Char(b'X' as u32), new_st),
+}
+assert_eq!(put_lanes(&mut expected, 0, hit, &[pack_cell_a(glyph, new_st.attr, 1)], &[new_b]), 1);
+assert!(cell(&g, orphan, 0) == want);
+assert_eq!(&*cell_text(&g, orphan, 0), " ");
+assert!(cell_style(&g, orphan, 0) == style_fg_bg(Color::Default, bg));
+assert!(is_row_damaged(&g, 0));
+assert!(tgt_same_next(&g, &expected));
+assert!(verify_invariants(&g));
+}
+}
+}
+// ASCII run and wide-over-wide bridges across distinct backgrounds, plus a width-3 split.
+let st_l = style_full(rgb(250, 10, 10), rgb(12, 34, 56), old_attr);
+let st_r = style_full(rgb(10, 250, 10), palette(99), old_attr);
+let want_l = Cell { a: BLANK_A, b: pack_cell_b(Color::Default, st_l.bg) };
+let want_r = Cell { a: BLANK_A, b: pack_cell_b(Color::Default, st_r.bg) };
+let mut gb = new_grid(8, 3);
+for row in 0u64..2 {
+let _ = put_str(&mut gb, 1, row, "漢", st_l);
+let _ = put_str(&mut gb, 3, row, "字", st_r);
+}
+let _ = put_str(&mut gb, 2, 0, "XY", new_st);
+put_char(&mut gb, 2, 1, rt::text::Char(0x754c), new_st);
+for row in 0u64..2 {
+assert!(cell(&gb, 1, row) == want_l);
+assert!(cell(&gb, 4, row) == want_r);
+}
+let _ = put_str(&mut gb, 1, 2, "\u{0915}\u{094D}\u{0924}\u{094D}\u{0924}", st_l);
+let _ = put_str(&mut gb, 2, 2, "Z", new_st);
+assert!(cell(&gb, 1, 2) == want_l);
+assert!(cell(&gb, 3, 2) == want_l);
+assert!(verify_invariants(&gb));
 Ok(())
 });
 }
@@ -463,7 +543,10 @@ Ok(())
 
 #[test]
 fn random_wide_narrow_clipped_ops_preserve_invariants() {
-fn run(_seed: u64, ops: [u8; 24], clip_x: u8, clip_w: u8) -> TestResult {
+rt::testing::prop("terminal.random wide narrow clipped ops preserve invariants", Some(0), 8, || {
+let clip_x: u8 = rt::testing::Gen::argument("arg0");
+let clip_w: u8 = rt::testing::Gen::argument("arg1");
+let ops: [u8; 24] = rt::testing::Gen::any::<[u8; 24]>();
 let mut g: Grid = new_grid(12, 4);
 let st: Style = style_fg_bg(palette(45), ansi(ANSI_BLACK));
 let cx: u64 = clip_x as u64 % 13;
@@ -513,12 +596,6 @@ reset_clips(&mut g);
 assert!(ok);
 assert!(verify_invariants(&g));
 Ok(())
-}
-rt::testing::check(|| {
-(0..8).try_for_each(|seed| {
-let (w, _) = rt::testing::case_words(seed, &[u64::MAX, u64::MAX, u64::MAX, 256, 256]);
-run(seed, rt::testing::case_bytes(&w[0..]), w[3] as u8, w[4] as u8)
-})
 });
 }
 
@@ -568,7 +645,10 @@ cells && a.row_damage[0] == b.row_damage[0]
 /// leaves them.
 #[test]
 fn a_string_is_drawn_as_its_clusters_would_be_one_by_one() {
-fn run(_seed: u64, ops: [u8; 16], clip_x: u8, clip_w: u8) -> TestResult {
+rt::testing::prop("terminal.a string is drawn as its clusters would be one by one", Some(0), 8, || {
+let clip_x: u8 = rt::testing::Gen::argument("arg0");
+let clip_w: u8 = rt::testing::Gen::argument("arg1");
+let ops: [u8; 16] = rt::testing::Gen::any::<[u8; 16]>();
 let mut a: Grid = new_grid(12, 3);
 let mut b: Grid = new_grid(12, 3);
 let ok: bool = {
@@ -609,12 +689,6 @@ break false;
 };
 assert!(ok);
 Ok(())
-}
-rt::testing::check(|| {
-(0..8).try_for_each(|seed| {
-let (w, _) = rt::testing::case_words(seed, &[u64::MAX, u64::MAX, 256, 256]);
-run(seed, rt::testing::case_bytes(&w[0..]), w[2] as u8, w[3] as u8)
-})
 });
 }
 
@@ -636,6 +710,149 @@ assert_eq!(put_str_range(&mut g, 1, 0, 6, "aé東b", 1, 6, st), 4);
 assert_eq!(&*cell_text(&g, 1, 0), "é");
 assert_eq!(&*cell_text(&g, 2, 0), "東");
 assert_eq!(&*cell_text(&g, 4, 0), " ");
+assert!(verify_invariants(&g));
+Ok(())
+});
+}
+
+pub(crate) fn blend_rect_zero_alloc(g: &mut Grid, area: heme_ui_tokens::Area, rgb24: u32, alpha: u8) {
+let _budget = AllocBudget::new(0);
+blend_rect(g, area, rgb24, alpha, 0x202020);
+}
+
+#[test]
+fn blend_rect_preserves_kitty_placeholders_wide_glyph_clips_reverse_and_alpha_endpoints() {
+rt::testing::check(|| {
+let mut g = new_grid(10, 2);
+let img_fg = rgb(0x12, 0x34, 0x56);
+let bg = rgb(200, 100, 50);
+put_char(&mut g, 0, 0, rt::text::Char(heme_ui_tokens::KITTY_PLACEHOLDER), style_fg_bg(img_fg, bg));
+put_grapheme(&mut g, 1, 0, "\u{10EEEE}\u{0305}\u{0305}", style_fg_bg(palette(7), Color::Default));
+put_char(&mut g, 2, 0, rt::text::Char(b'A' as u32), default_style());
+put_char(&mut g, 3, 0, rt::text::Char(b'B' as u32), style_fg_bg(palette(196), ansi(4)));
+put_str(&mut g, 4, 0, "漢", default_style());
+put_str(&mut g, 6, 0, "字", style_fg_bg(rgb(10, 20, 30), bg));
+put_char(&mut g, 8, 0, rt::text::Char(b'R' as u32), style_full(Color::Default, Color::Default, ATTR_REVERSE));
+put_grapheme(&mut g, 9, 0, "\u{10EEEE}\u{0305}\u{0305}\u{0305}\u{0305}", style_fg_bg(img_fg, bg));
+commit(&mut g);
+// alpha == 0 is a no-op with zero damage.
+blend_rect_zero_alloc(&mut g, rect(0, 0, 10, 2), 0x000000, 0);
+assert!(!is_row_damaged(&g, 0));
+// Clip to cols 0..7: '漢' (4..6) is enclosed; '字' (6..8) straddles x1 and is skipped.
+let zi_before = cell(&g, 6, 0).b;
+push_clip(&mut g, rect(0, 0, 7, 1));
+blend_rect_zero_alloc(&mut g, rect(0, 0, 10, 2), 0x000000, 128);
+pop_clip(&mut g);
+assert!(is_row_damaged(&g, 0));
+assert!(!is_row_damaged(&g, 1));
+assert!(cell_style(&g, 0, 0).fg == img_fg);
+assert!(cell_style(&g, 0, 0).bg == rgb(100, 50, 25));
+assert!(cell_style(&g, 1, 0).fg == palette(7));
+assert!(!attr_has(cell_style(&g, 1, 0).attr, ATTR_DIM));
+assert!(cell_style(&g, 1, 0).bg == rgb(16, 16, 16));
+assert!(cell_style(&g, 2, 0).fg == Color::Default);
+assert!(attr_has(cell_style(&g, 2, 0).attr, ATTR_DIM));
+assert!(cell_style(&g, 3, 0).fg == rgb(127, 0, 0));
+assert!(cell_style(&g, 3, 0).bg == rgb(0, 0, 64));
+// Enclosed wide glyph keeps matching b and ATTR_DIM on both halves.
+assert_eq!(&*cell_text(&g, 4, 0), "漢");
+assert_eq!(cell(&g, 4, 0).b, cell(&g, 5, 0).b);
+assert!(attr_has(cell_style(&g, 4, 0).attr, ATTR_DIM));
+assert!(attr_has(cell_style(&g, 5, 0).attr, ATTR_DIM));
+// Straddling wide glyph is untouched on both halves (nothing written outside clip).
+assert_eq!(cell(&g, 6, 0).b, zi_before);
+assert_eq!(cell(&g, 7, 0).b, zi_before);
+// Starting on a wide continuation (col 7) leaves both halves untouched.
+blend_rect_zero_alloc(&mut g, rect(7, 0, 1, 1), 0xff0000, 200);
+assert_eq!(cell(&g, 6, 0).b, zi_before);
+assert_eq!(cell(&g, 7, 0).b, zi_before);
+// ATTR_REVERSE with default fg keeps default (not backdrop_rgb24) and adds ATTR_DIM.
+// A 4-diacritic U+10EEEE cluster is invalid and gets tinted like ordinary text.
+blend_rect_zero_alloc(&mut g, rect(8, 0, 2, 1), 0x000000, 128);
+assert!(cell_style(&g, 8, 0).fg == Color::Default);
+assert!(cell_style(&g, 8, 0).bg == Color::Default);
+assert!(attr_has(cell_style(&g, 8, 0).attr, ATTR_DIM));
+assert!(cell_style(&g, 9, 0).fg == rgb(9, 26, 43));
+// Default-fg placeholder skips ATTR_DIM; reversed mixed default/RGB cells.
+put_char(&mut g, 0, 1, rt::text::Char(heme_ui_tokens::KITTY_PLACEHOLDER), default_style());
+put_char(&mut g, 1, 1, rt::text::Char(b'S' as u32), style_full(Color::Default, rgb(200, 0, 0), ATTR_REVERSE));
+put_char(&mut g, 2, 1, rt::text::Char(b'T' as u32), style_full(rgb(200, 0, 0), Color::Default, ATTR_REVERSE));
+blend_rect_zero_alloc(&mut g, rect(0, 1, 3, 1), 0x000000, 128);
+assert!(cell_style(&g, 0, 1).fg == Color::Default);
+assert!(!attr_has(cell_style(&g, 0, 1).attr, ATTR_DIM));
+assert!(cell_style(&g, 0, 1).bg == rgb(16, 16, 16));
+assert!(cell_style(&g, 1, 1).fg == Color::Default);
+assert!(cell_style(&g, 1, 1).bg == rgb(100, 0, 0));
+assert!(attr_has(cell_style(&g, 1, 1).attr, ATTR_DIM));
+assert!(cell_style(&g, 2, 1).fg == rgb(100, 0, 0));
+assert!(cell_style(&g, 2, 1).bg == rgb(16, 16, 16));
+assert!(!attr_has(cell_style(&g, 2, 1).attr, ATTR_DIM));
+// alpha == 255 keeps placeholder fg and glyphs; oversized g.clip clamps to grid bounds.
+blend_rect_zero_alloc(&mut g, rect(0, 0, 3, 1), 0x112233, 255);
+assert!(cell_style(&g, 0, 0).fg == img_fg);
+assert!(cell_style(&g, 0, 0).bg == rgb(0x11, 0x22, 0x33));
+assert_eq!(&*cell_text(&g, 2, 0), "A");
+assert!(cell_style(&g, 2, 0).fg == rgb(0x11, 0x22, 0x33));
+assert!(cell_style(&g, 2, 0).bg == rgb(0x11, 0x22, 0x33));
+g.clip = rect(0, 0, 100, 100);
+blend_rect_zero_alloc(&mut g, rect(9, 1, 5, 5), 0x778899, 255);
+assert!(cell_style(&g, 9, 1).bg == rgb(0x77, 0x88, 0x99));
+assert!(verify_invariants(&g));
+Ok(())
+});
+}
+
+#[test]
+fn blend_rect_keeps_reverse_tag_and_wide_glyph_parity() {
+rt::testing::check(|| {
+let mut g = new_grid(10, 1);
+let st = style_fg_bg(rgb(200, 100, 50), rgb(40, 60, 80));
+put_char(&mut g, 0, 0, rt::text::Char(b'a' as u32), default_style());
+put_char(&mut g, 1, 0, rt::text::Char(b'b' as u32), style_full(Color::Default, Color::Default, ATTR_REVERSE));
+put_char(&mut g, 2, 0, rt::text::Char(b'c' as u32), default_style());
+put_char(&mut g, 3, 0, rt::text::Char(b'd' as u32), st);
+put_char(&mut g, 4, 0, rt::text::Char(heme_ui_tokens::KITTY_PLACEHOLDER), st);
+put_char(&mut g, 5, 0, rt::text::Char(0x10_eeef), st);
+put_str(&mut g, 6, 0, "漢", st);
+put_str(&mut g, 8, 0, "字", st);
+// Non-canonical tag-0 and unknown tag stay unchanged when alpha < 255.
+let mut g2 = new_grid(2, 1);
+g2.next_b[0] = 0x0000_0042 | (0x0700_0011u64 << 32);
+g2.next_b[1] = 0x0000_0042 | (0x0700_0011u64 << 32);
+commit(&mut g2);
+blend_rect_zero_alloc(&mut g2, rect(0, 0, 2, 1), 0xffffff, 128);
+assert_eq!(g2.next_b[0], (0x0000_0042 | (0x0700_0011u64 << 32)));
+assert!(!attr_has(cell_style(&g2, 0, 0).attr, ATTR_DIM));
+assert!(!is_row_damaged(&g2, 0));
+// Raw COLOR_TAG_ANSI indices above 15 read the full low byte, matching COLOR_TAG_PALETTE.
+assert!(cap_rgb(196) != cap_rgb(196 & 0x0f) && cap_rgb(21) != cap_rgb(21 & 0x0f));
+let mut g_idx = new_grid(2, 1);
+let ansi_hi = ((COLOR_TAG_ANSI << 24) | 196) as u64 | ((((COLOR_TAG_ANSI << 24) | 21) as u64) << 32);
+let pal_hi = ((COLOR_TAG_PALETTE << 24) | 196) as u64 | ((((COLOR_TAG_PALETTE << 24) | 21) as u64) << 32);
+g_idx.next_b[0] = ansi_hi;
+g_idx.next_b[1] = pal_hi;
+blend_rect_zero_alloc(&mut g_idx, rect(0, 0, 2, 1), 0xffffff, 128);
+assert_eq!(g_idx.next_b[0], g_idx.next_b[1]);
+assert!(g_idx.next_b[0] != ansi_hi);
+blend_rect_zero_alloc(&mut g, rect(0, 0, 6, 1), 0x000000, 128);
+assert!(cell_style(&g, 0, 0).bg == rgb(16, 16, 16));
+assert!(cell_style(&g, 1, 0).bg == Color::Default);
+assert!(attr_has(cell_style(&g, 1, 0).attr, ATTR_DIM));
+assert!(cell_style(&g, 2, 0).bg == rgb(16, 16, 16));
+assert!(cell_style(&g, 3, 0).fg == rgb(100, 50, 25));
+assert!(cell_style(&g, 4, 0).fg == rgb(200, 100, 50));
+assert!(cell_style(&g, 4, 0).bg == rgb(20, 30, 40));
+assert!(cell_style(&g, 5, 0).fg == rgb(100, 50, 25));
+// Opaque blend encloses 6..8, skips straddling 8..10, and is idempotent on re-blend.
+let zi = cell(&g, 8, 0).b;
+blend_rect_zero_alloc(&mut g, rect(6, 0, 3, 1), 0x224466, 255);
+assert!(cell_style(&g, 6, 0).fg == rgb(0x22, 0x44, 0x66));
+assert_eq!(cell(&g, 7, 0).b, cell(&g, 6, 0).b);
+assert_eq!(cell(&g, 8, 0).b, zi);
+assert_eq!(cell(&g, 9, 0).b, zi);
+commit(&mut g);
+blend_rect_zero_alloc(&mut g, rect(6, 0, 3, 1), 0x224466, 255);
+assert!(!is_row_damaged(&g, 0));
 assert!(verify_invariants(&g));
 Ok(())
 });

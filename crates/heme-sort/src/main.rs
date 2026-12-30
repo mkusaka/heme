@@ -97,14 +97,14 @@ false
 }
 
 pub trait DarwinHostMem: Send + Sync {
-fn memsize(&self) -> u64 {
+fn memsize(&self) -> Option<u64> {
 rt::service::undefined("DarwinHostMem.memsize")
 }
 }
 pub static DARWIN_HOST_MEM: rt::service::Service<dyn DarwinHostMem> = rt::service::Service::new();
 pub mod darwin_host_mem {
 use super::*;
-pub fn memsize() -> u64 {
+pub fn memsize() -> Option<u64> {
 match DARWIN_HOST_MEM.active() {
 Some(layer) => layer.memsize(),
 None => FallbackDarwinHostMem.memsize(),
@@ -119,8 +119,8 @@ DARWIN_HOST_MEM.provide_fixed(&(&Self as &dyn DarwinHostMem))
 }
 }
 impl DarwinHostMem for FallbackDarwinHostMem {
-fn memsize(&self) -> u64 {
-CLI_PHYS_BYTES
+fn memsize(&self) -> Option<u64> {
+None
 }
 }
 
@@ -131,15 +131,15 @@ DARWIN_HOST_MEM.provide_fixed(&(&Self as &dyn DarwinHostMem))
 }
 }
 impl DarwinHostMem for SystemDarwinHostMem {
-fn memsize(&self) -> u64 {
+fn memsize(&self) -> Option<u64> {
 main_darwin_physical_bytes()
 }
 }
 
-/// Read macOS physical memory via `sysctl(CTL_HW, HW_MEMSIZE)`, returning `CLI_PHYS_BYTES` on error.
-pub(crate) fn main_darwin_physical_bytes() -> u64 {
+/// Read macOS physical memory via `sysctl(CTL_HW, HW_MEMSIZE)`, returning `.None` on error.
+pub(crate) fn main_darwin_physical_bytes() -> Option<u64> {
 if target_os() != Os::MacOs {
-return CLI_PHYS_BYTES;
+return None;
 }
 let mut mib: [i32; 2] = [DARWIN_CTL_HW, DARWIN_HW_MEMSIZE];
 let mut buf: DarwinMemBuf = DarwinMemBuf { b: [0u8; 8] };
@@ -151,10 +151,36 @@ Ok(true)
 if ok && len == 8 {
 let bytes = load_u64_le(&buf.b, 0);
 if bytes > 0 {
-return bytes;
+return Some(bytes);
 }
 }
-CLI_PHYS_BYTES
+None
+}
+
+/// Parses a `Key: <kib> kB` line from Linux `/proc/meminfo` text, returning bytes on success
+/// (including `.Some(0)` so `MemAvailable: 0 kB` is not mistaken for a missing field).
+pub(crate) fn main_meminfo_bytes(text: &str, key: &str) -> Option<u64> {
+let mut pos: u64 = 0;
+while pos < text.len() as u64 {
+let nl = rt::bytes::find_byte(text.as_bytes(), pos, text.len() as u64, b'\n');
+let line = &text[pos as usize..nl as usize];
+if line.starts_with(key) {
+let mut i = key.len() as u64;
+if let Some(count) = cli_digits(line, &mut i) {
+let kib = count.value;
+if !count.overflow && kib <= u64::MAX / 1024 {
+return Some(kib * 1024);
+}
+}
+return None;
+}
+pos = if nl < text.len() as u64 {
+nl + 1
+} else {
+text.len() as u64
+};
+}
+None
 }
 
 /// Read actual physical memory only when a percentage argument could be present
@@ -164,45 +190,82 @@ if !main_has_percent_arg(raw) {
 return CLI_PHYS_BYTES;
 }
 if cfg!(target_os = "macos") {
-return darwin_host_mem::memsize();
+return match darwin_host_mem::memsize() {
+Some(b) if b > 0 => b,
+_ => CLI_PHYS_BYTES,
+};
 }
 if !cfg!(target_os = "linux") {
 return CLI_PHYS_BYTES;
 }
 let mem = match rt::sys::fs::read("/proc/meminfo") { Ok(v) => v, Err(IoError { .. }) => return CLI_PHYS_BYTES, };
 let text = bytes_to_str(&mem).unwrap_or_default();
-if text.starts_with("MemTotal:") {
-let mut i: u64 = 9;
-if let Some(count) = cli_digits(&text, &mut i) {
-let kib = count.value;
-if kib > 0 && kib <= u64::MAX / 1024 {
-return kib * 1024;
+match main_meminfo_bytes(&text, "MemTotal:") {
+Some(b) if b > 0 => b,
+_ => CLI_PHYS_BYTES,
 }
 }
+
+/// Probes host-reported memory to bound a single run below both reported RAM and its ceiling.
+/// Default runs stay capped at `EXT_BASE_CHUNK` (512 MiB) because host `/proc/meminfo` omits
+/// Linux cgroup limits, shrinking to half of `MemAvailable` (a quarter of total RAM) only on
+/// low-memory hosts. Explicit `-S` is honored up to three quarters of host-reported RAM within
+/// `EXT_MAX_CHUNK` to leave headroom for runtime and I/O buffers.
+pub(crate) fn main_probe_chunk_cap(opts: &Options) -> u64 {
+let explicit = opts.buffer_size != 0;
+let ceiling = if explicit {
+EXT_MAX_CHUNK
+} else {
+EXT_BASE_CHUNK
+};
+let (mem, is_avail): (u64, bool) = if cfg!(target_os = "macos") {
+match darwin_host_mem::memsize() {
+Some(b) if b > 0 => (b, false),
+_ => return ceiling,
 }
-CLI_PHYS_BYTES
+} else if cfg!(target_os = "linux") {
+let raw = match rt::sys::fs::read("/proc/meminfo") { Ok(v) => v, Err(IoError { .. }) => return ceiling, };
+let text = bytes_to_str(&raw).unwrap_or_default();
+match main_meminfo_bytes(&text, "MemAvailable:") {
+Some(b) => (b, true),
+None => match main_meminfo_bytes(&text, "MemTotal:") {
+Some(b) if b > 0 => (b, false),
+_ => return ceiling,
+},
+}
+} else {
+return ceiling;
+};
+let budget = if explicit {
+mem - mem / 4
+} else if is_avail {
+mem / 2
+} else {
+mem / 4
+};
+rt::clamp(budget, EXT_PAR_SPILL_MIN, ceiling)
 }
 
 /// The embedded status and, separately, a signal to re-raise at the
 /// process boundary. Every output, including help, uses the same writer.
 pub(crate) fn exec_raw_with_prog_status(prog: &str, raw: &[Bytes]) -> (u8, Option<i32>) {
 let (_, seed) = rt::sys::fs::temp_seed(CLI_PROG);
-match 'try_5: {
+match 'try_6: {
 let files = rt::os::nofile_soft_limit();
 let limits = CliContext { physical: main_physical_bytes_raw(raw), max_batch: cli_max_batch(files) };
-let opts = match cli_parse_raw_args(prog, raw, seed, limits) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
+let opts = match cli_parse_raw_args(prog, raw, seed, limits) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
 match opts.action {
 CliAction::Help => {
-match io_emit_stdout(cli_help_text().as_bytes()) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
+match io_emit_stdout(cli_help_text().as_bytes()) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
 return (0, None);
 },
 CliAction::Version => {
-match io_emit_stdout(cli_version_text().as_bytes()) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
+match io_emit_stdout(cli_version_text().as_bytes()) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
 return (0, None);
 },
 CliAction::Run => {},
 }
-Ok((match exec_opts(&opts) { Ok(v) => v, Err(e) => break 'try_5 Err(e) }, None))
+Ok((match exec_opts(&opts) { Ok(v) => v, Err(e) => break 'try_6 Err(e) }, None))
 } { Ok(v) => v, Err(fault) => main_report(prog, &fault), }
 }
 
@@ -221,8 +284,8 @@ rt::sys::signals::open(&vec![Signal::Int, Signal::Term, Signal::Hup]).ok()
 pub(crate) fn sig_close_quiet(watch: Option<SignalWatcher>) {
 match watch {
 Some(w) => {
-let _ = match 'try_6: {
-match rt::sys::signals::close(w) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
+let _ = match 'try_7: {
+match rt::sys::signals::close(w) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
 },
@@ -265,10 +328,18 @@ let overlaps = match &opts.output_path {
 Some(path) => io_output_overlaps_inputs_os(path, &opts.files),
 None => false,
 };
+let mut cap_hint: Option<u64> = None;
 if !opts.merge {
 let total = io_total_input_size(&opts.files);
 if total > 0 {
-let limits = ext_limits(opts);
+let mut limits = ext_limits(opts, EXT_BASE_CHUNK);
+// Probe once worst-case charged work (all 1-byte records plus per-file trailing
+// delimiters) can exceed `EXT_PAR_SPILL_MIN`, so tiny inputs skip `/proc/meminfo`.
+if limits.work > EXT_PAR_SPILL_MIN && total.saturating_add(opts.files.len() as u64) > EXT_PAR_SPILL_MIN / (limits.per_line + 1) {
+let c = main_probe_chunk_cap(opts);
+cap_hint = Some(c);
+limits = ext_limits(opts, c);
+}
 if opts.files.len() == 1 && total >= MAIN_MMAP_MIN && !overlaps {
 if main_mapped(opts, limits)? {
 return Ok(0);
@@ -276,7 +347,7 @@ return Ok(0);
 }
 let fits_lines = total <= limits.work / (limits.per_line + 1);
 if total <= limits.work && fits_lines && (opts.files.len() as u64) <= limits.work - total {
-main_memory(opts, total)?;
+main_memory(opts, total, ext_sort_work_cap(limits, matches!(cap_hint, Some(_))))?;
 return Ok(0);
 }
 }
@@ -289,25 +360,25 @@ let watch = &mut *watch_scope;
 if opts.merge && overlaps {
 if let Some(out) = &opts.output_path {
 let mut temps = ext_temp_set(opts);
-let end_7__: rt::Flow<std::convert::Infallible, _, std::convert::Infallible, std::convert::Infallible> = 'defer_7: {
+let end_8__: rt::Flow<std::convert::Infallible, _, std::convert::Infallible, std::convert::Infallible> = 'defer_8: {
 let tmp: OsPath = {
-let (path, mut sink) = match ext_temp(opts, &mut temps) { Ok(v) => v, Err(e) => break 'defer_7 rt::Flow::Return(Err(e)) };
+let (path, mut sink) = match ext_temp(opts, &mut temps) { Ok(v) => v, Err(e) => break 'defer_8 rt::Flow::Return(Err(e)) };
 {
 let mut sink_scope__ = Scoped::new(sink, io_sink_close_quiet);
 {
 let sink = &mut *sink_scope__;
-match ext_merge_files(opts, sink, watch) { Ok(v) => v, Err(e) => break 'defer_7 rt::Flow::Return(Err(e)) };
+match ext_merge_files(opts, sink, watch) { Ok(v) => v, Err(e) => break 'defer_8 rt::Flow::Return(Err(e)) };
 }
 sink = sink_scope__.release();
 }
-match io_sink_finish(sink) { Ok(v) => v, Err(e) => break 'defer_7 rt::Flow::Return(Err(e)) };
+match io_sink_finish(sink) { Ok(v) => v, Err(e) => break 'defer_8 rt::Flow::Return(Err(e)) };
 path
 };
-match main_copy_in_place_os(&tmp, out, watch) { Ok(v) => v, Err(e) => break 'defer_7 rt::Flow::Return(Err(e)) };
-break 'defer_7 rt::Flow::Return(Ok(0));
+match main_copy_in_place_os(&tmp, out, watch) { Ok(v) => v, Err(e) => break 'defer_8 rt::Flow::Return(Err(e)) };
+break 'defer_8 rt::Flow::Return(Ok(0));
 };
 ext_remove_files(&temps);
-match end_7__ {
+match end_8__ {
 rt::Flow::Return(v) => return v,
 }
 }
@@ -320,7 +391,7 @@ let sink = &mut *sink_scope__;
 if opts.merge {
 ext_merge_files(opts, sink, watch)?;
 } else {
-ext_sort_external(opts, sink, watch)?;
+ext_sort_external(opts, cap_hint, sink, watch)?;
 }
 }
 sink = sink_scope__.release();
@@ -336,46 +407,46 @@ let map_opt: Option<ReadMap> = rt::sys::fs::mmap_ro_os(&opts.files[0]).ok();
 match map_opt {
 Some(m) => {
 let map: ReadMap = m;
-let end_8__ = 'defer_8: {
+let end_9__ = 'defer_9: {
 let data = rt::ReadMap::view_of(&map);
 if data.len() as u64 > limits.work.saturating_sub(limits.per_line) {
 let workers = ext_run_workers(opts, limits, data.len() as u64);
 let end = rdx_find_byte_par(data, limits.delim, workers);
 if end < data.len() as u64 - 1 {
 if opts.buffer_size != 0 || data.len() as u64 > u32::MAX as u64 {
-break 'defer_8 Ok(false);
+break 'defer_9 Ok(false);
 }
-break 'defer_8 main_sparse(opts, data, end, limits);
+break 'defer_9 main_sparse(opts, data, end, limits);
 }
 let mut sink = io_stream_sink(&opts.output_path);
 {
 let mut sink_scope__ = Scoped::new(sink, io_sink_close_quiet);
 {
 let sink = &mut *sink_scope__;
-match io_sink_write_line(sink, data, 0, end, limits.delim) { Ok(v) => v, Err(e) => break 'defer_8 Err(e) };
+match io_sink_write_line(sink, data, 0, end, limits.delim) { Ok(v) => v, Err(e) => break 'defer_9 Err(e) };
 }
 sink = sink_scope__.release();
 }
-match io_sink_finish(sink) { Ok(v) => v, Err(e) => break 'defer_8 Err(e) };
-break 'defer_8 Ok(true);
+match io_sink_finish(sink) { Ok(v) => v, Err(e) => break 'defer_9 Err(e) };
+break 'defer_9 Ok(true);
 }
 let rows = (limits.work - data.len() as u64) / limits.per_line;
-match rdx_sort_bounded(data, opts, eng_sort_workers(opts, data.len() as u64), rows) {
+match rdx_sort_bounded(data, opts, eng_sort_workers(opts, data.len() as u64), rows, limits.work) {
 Some(run) => {
-match main_emit(opts, data, &run) { Ok(v) => v, Err(e) => break 'defer_8 Err(e) };
+match main_emit(opts, data, &run) { Ok(v) => v, Err(e) => break 'defer_9 Err(e) };
 Ok(true)
 },
 None => Ok(false),
 }
 };
 {
-let _closed: bool = match 'try_9: {
-match rt::ReadMap::close(map) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
+let _closed: bool = match 'try_10: {
+match rt::ReadMap::close(map) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 
 }
-end_8__
+end_9__
 },
 None => Ok(false),
 }
@@ -413,8 +484,8 @@ Ok(true)
 
 /// Indexes `data`'s records across the run's workers, sorts them in place, and writes them through
 /// the run's output.
-pub(crate) fn main_sort_emit(opts: &Options, data: &[u8]) -> Result<(), SortFault> {
-let run = rdx_sort(data, opts, eng_sort_workers(opts, data.len() as u64));
+pub(crate) fn main_sort_emit(opts: &Options, data: &[u8], work_cap: u64) -> Result<(), SortFault> {
+let run = rdx_sort(data, opts, eng_sort_workers(opts, data.len() as u64), work_cap);
 main_emit(opts, data, &run)
 }
 
@@ -443,10 +514,10 @@ io_sink_finish(sink)
 }
 
 /// Reads every input into one buffer and sorts it there.
-pub(crate) fn main_memory(opts: &Options, total: u64) -> Result<(), SortFault> {
+pub(crate) fn main_memory(opts: &Options, total: u64, work_cap: u64) -> Result<(), SortFault> {
 let buf: Bytes = io_read_files(&opts.files, types_delim(opts), total)?;
 let data = &buf[..];
-main_sort_emit(opts, data)
+main_sort_emit(opts, data, work_cap)
 }
 
 /// Copies the staged file `tmp` into `out` in place via `O_WRONLY | O_CREAT | O_TRUNC`,

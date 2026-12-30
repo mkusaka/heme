@@ -404,6 +404,46 @@ Ok(())
 });
 }
 
+pub(crate) fn mod_key(code: u32, mods: u8) -> heme_terminal::Event {
+heme_terminal::Event::Key { code, mods, kind: heme_terminal::KEY_PRESS, key: 0, us_key: None }
+}
+
+#[test]
+fn chord_modifiers_do_not_trigger_bpm_shortcuts_filter_text_or_signal_confirm() {
+rt::testing::check(|| {
+let mut u: Ui = ui_with(sample());
+let s400: StartTime = StartTime { secs: 400, usec: 0 };
+// List shortcuts ignore Ctrl/Alt/Super chords (including legacy LF decoded as Ctrl-J).
+assert!(u.on_event(mod_key(b'q' as u32, heme_terminal::MOD_CTRL)) == Act::Stay);
+assert!(u.on_event(mod_key(b'q' as u32, heme_terminal::MOD_ALT)) == Act::Stay);
+assert!(u.on_event(mod_key(b'j' as u32, heme_terminal::MOD_CTRL)) == Act::Stay);
+assert!(u.on_event(mod_key(b'x' as u32, heme_terminal::MOD_CTRL)) == Act::Stay);
+assert!(u.on_event(mod_key(b'x' as u32, heme_terminal::MOD_SUPER)) == Act::Stay);
+assert!(u.cursor == 0 && u.modal == Modal::None);
+// Shift and lock modifiers remain allowed for shifted bindings.
+assert!(u.on_event(mod_key(b'G' as u32, heme_terminal::MOD_SHIFT)) == Act::Stay);
+assert_eq!(u.cursor, u.lines.len() as u64 - 1);
+assert!(u.on_event(mod_key(b'g' as u32, heme_terminal::MOD_NUM_LOCK)) == Act::Stay);
+assert_eq!(u.cursor, 0);
+// Filter ignores Ctrl/Alt letters and keeps shifted letters.
+let _ = u.on_event(key(b'/' as u32));
+let _ = u.on_event(mod_key(b'a' as u32, heme_terminal::MOD_CTRL));
+let _ = u.on_event(mod_key(b'a' as u32, heme_terminal::MOD_ALT));
+assert_eq!(&*u.view.filter, "");
+let _ = u.on_event(mod_key(b'A' as u32, heme_terminal::MOD_SHIFT));
+assert_eq!(&*u.view.filter, "A");
+let _ = u.on_event(key(heme_terminal::KEY_ESCAPE));
+// Signal modal ignores Ctrl-Y, Alt-Y, and Ctrl-J; plain y (even with NumLock) confirms.
+let _ = u.on_event(key(b'x' as u32));
+assert!(u.on_event(mod_key(b'y' as u32, heme_terminal::MOD_CTRL)) == Act::Stay);
+assert!(u.on_event(mod_key(b'y' as u32, heme_terminal::MOD_ALT)) == Act::Stay);
+assert!(u.on_event(mod_key(b'j' as u32, heme_terminal::MOD_CTRL)) == Act::Stay);
+assert!(u.modal == (Modal::Signal { pid: 32, start: s400, choice: 0 }));
+assert!(u.on_event(mod_key(b'y' as u32, heme_terminal::MOD_NUM_LOCK)) == (Act::Send { pid: 32, start: s400, sig: Signal::Term }));
+Ok(())
+});
+}
+
 #[test]
 fn a_refused_signal_says_why_in_words() {
 rt::testing::check(|| {
@@ -411,6 +451,8 @@ let (text, tone) = send_report(5, "x\x1b[2J", Signal::Term, Some(libc::EPERM));
 assert!(tone == Tone::Error);
 assert!(text.contains("not permitted"));
 assert!(!text.contains("\x1b"));
+let (unsup, tu) = send_report(5, "sleep", Signal::Stop, Some(libc::ENOTSUP));
+assert!(tu == Tone::Error && unsup.contains("not supported") && unsup.contains("ENOTSUP"));
 let (ok, t2) = send_report(5, "sleep", Signal::Kill, None);
 assert!(ok == "sent KILL to 5 sleep" && t2 == Tone::Info);
 Ok(())
@@ -686,6 +728,9 @@ let app: Str = Str::lit("/System/Applications/Utilities/Activity Monitor.app/Con
 assert!(program_and_args(&vec![app.clone()]) == (app.clone(), Str::new()));
 assert!(split_program(&app) == (Str::lit("/System/Applications/Utilities/Activity Monitor.app/Contents/MacOS/"), Str::lit("Activity Monitor")));
 assert!(split_program("sshd: /usr/bin/sshd") == (Str::new(), Str::lit("sshd: /usr/bin/sshd")));
+assert!(split_program("C:\\Windows\\System32\\svchost.exe") == (Str::lit("C:\\\\Windows\\\\System32\\\\"), Str::lit("svchost.exe")));
+assert!(split_program("C:\\tmp\\x\x1b[2J\\evil.exe") == (Str::lit("C:\\\\tmp\\\\x\\e[2J\\\\"), Str::lit("evil.exe")));
+assert!(split_program("\\\\srv\\share\\app.exe") == (Str::lit("\\\\\\\\srv\\\\share\\\\"), Str::lit("app.exe")));
 assert!(program_and_args(&vec![Str::lit("sleep"), Str::lit("30\n")]) == (Str::lit("sleep"), Str::lit("30\\n")));
 assert_eq!(&*short_dir("/usr/bin/", 18), "/usr/bin/");
 assert_eq!(&*short_dir("/home/alice/.bun/install/global/node_modules/bin/", 18), "/home/…/bin/");
@@ -1049,12 +1094,12 @@ rt::sys::env::Test::set("NO_COLOR", "1");
 rt::sys::env::Test::set("COLORTERM", "truecolor");
 rt::sys::env::Test::set("HOME", "/home/alice");
 let mut s: TuiSession = init_tui(&plan, test_ws(80, 24));
-assert!(s.u.pal.mono && s.rt.caps.color == heme_terminal::ColorDepth::Mono);
+assert!(s.u.pal.mono && s.rt.caps.color == ColorDepth::Mono);
 assert_eq!(&*s.u.home, "/home/alice");
 let mut next_read: u64 = 1_000_000;
 assert!(!step_tui_event(&mut s, heme_terminal::Event::Truecolor, 100, &mut next_read));
 assert!(!step_tui_event(&mut s, heme_terminal::Event::Background { light: true, rgb: Some(0xFFFFFF) }, 100, &mut next_read));
-assert!(s.u.pal.mono && s.rt.caps.color == heme_terminal::ColorDepth::Mono);
+assert!(s.u.pal.mono && s.rt.caps.color == ColorDepth::Mono);
 }
 // Without NO_COLOR: DECRQM 2026 toggles rt.enc.sync, resize updates rt & u, keys/detail/send/quit work.
 {

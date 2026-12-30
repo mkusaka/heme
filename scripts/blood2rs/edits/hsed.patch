@@ -16,7 +16,7 @@
 -assert_eq!((|n: &mut u64| n)(&mut *opens.lock()), 0);
 +assert_eq!(*opens.lock(), 0);
  {
- let _layer_184 = CountOpenFs::provide(Str::lit("/missing.txt"), opens.clone());
+ let _layer_202 = CountOpenFs::provide(Str::lit("/missing.txt"), opens.clone());
 @@ -3809,5 +3809,5 @@
  assert_exec_in_fs_err(&[Str::lit("-n"), Str::lit("$p; $q"), Str::lit("/first.txt"), Str::lit("/missing.txt")], "", 2, "STOP\n", "can't read /missing.txt")?;
  }

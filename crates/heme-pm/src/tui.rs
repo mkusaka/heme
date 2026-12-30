@@ -324,6 +324,9 @@ let (code, mods) = key;
 if (mods & heme_terminal::MOD_CTRL) != 0 && (code == b'c' as u32 || code == 3) {
 return Act::Quit;
 }
+if (mods & (heme_tui::KEY_MOD_MASK & !heme_terminal::MOD_SHIFT)) != 0 {
+return Act::Stay;
+}
 match self.modal {
 Modal::Filter => {
 filter_key(self, code);
@@ -526,6 +529,8 @@ let why: &str = if code == libc::EPERM {
 "not permitted"
 } else if code == libc::ESRCH {
 "no such process"
+} else if code == libc::ENOTSUP || code == libc::ENOSYS {
+"not supported"
 } else {
 why_own__ = rt::text(&[&"errno ", &code]);
 &*why_own__
@@ -794,9 +799,32 @@ rest.push(visible(&args[i as usize]));
 (args[0].clone(), rt::text::join(&rest, " "))
 }
 
-/// A program path as (directory, name): `/usr/bin/` and `nvim`. Only a path (starting `/`, `.` or
-/// `~`) splits, so a title like `sshd: alice [priv]` is all name. Both are escaped.
+/// A program path as (directory, name): `/usr/bin/` and `nvim`, or `C:\\Windows\\` and
+/// `explorer.exe`. Only a path (starting `/`, `.` or `~`, or a fully qualified Windows path)
+/// splits, so a title like `sshd: alice [priv]` is all name. Both are escaped once.
 pub fn split_program(argv0: &str) -> (Str, Str) {
+if !argv0.is_empty() && argv0.as_bytes()[0] != b'/' && rt::path::is_fully_qualified_win(argv0) {
+let raw = argv0.as_bytes();
+let cut: u64 = {
+let mut i: u64 = raw.len() as u64;
+loop {
+if i == 0 {
+break 0;
+}
+if raw[(i - 1) as usize] == b'\\' || raw[(i - 1) as usize] == b'/' {
+break i;
+}
+{
+i = i - 1;
+continue;
+};
+}
+};
+if cut == 0 || cut == raw.len() as u64 {
+return (Str::new(), visible(argv0));
+}
+return (visible(&argv0[..cut as usize]), visible(&argv0[cut as usize..raw.len()]));
+}
 let v: Str = visible(argv0);
 let b = v.as_bytes();
 if b.is_empty() || !(b[0] == b'/' || b[0] == b'.' || b[0] == b'~') {
@@ -844,9 +872,9 @@ if rt::text::str_width(dir) <= w {
 return rt::owned(&dir);
 }
 let b = dir.as_bytes();
-let first: u64 = 'find_14: { for i in 1..b.len() as u64 {
+let first: u64 = 'find_15: { for i in 1..b.len() as u64 {
 if b[i as usize] == b'/' {
-break 'find_14 i + 1;
+break 'find_15 i + 1;
 }
 }
 b.len() as u64
@@ -1568,7 +1596,7 @@ let cfg: heme_tui::RunConfig = tui_config();
 let caps: heme_terminal::Caps = heme_terminal::caps_from_env();
 let mut rt: heme_tui::Runtime<u8> = heme_tui::Runtime::<u8>::new(ws.ws_col, ws.ws_row, heme_ui_tokens::Theme::Dark, &caps, &cfg);
 rt.note_host_size(ws);
-let mono: bool = caps.color == heme_terminal::ColorDepth::Mono;
+let mono: bool = caps.color == ColorDepth::Mono;
 let u: Ui = Ui { view: p.view.clone(), width: rt.cols as u64, height: rt.rows as u64, pal: if mono {
 palette_mono()
 } else {
@@ -1584,7 +1612,7 @@ u.detail = Some((pid, procs::detail(pid)));
 }
 
 pub(crate) fn render_tui(rt: &mut heme_tui::Runtime<u8>, u: &Ui, now_ns: u64) -> u64 {
-rt::sure(rt.render_with_canvas(now_ns, |v| v.col(heme_tui::Box::fill(), |v| v.canvas("hpm", heme_tui::CanvasOptions { background: heme_tui::Color { raw: 0 }, tag: 0, width: heme_tui::Sizing::Fill, height: heme_tui::Sizing::Fill, focusable: false })), |_d: &heme_tui::Decl, _l: &heme_tui::Laid, g: &mut heme_terminal::Grid| -> Result<_, std::convert::Infallible> {
+rt::sure(rt.render_with_canvas(now_ns, |v| v.col(heme_tui::Box::fill(), |v| v.canvas("hpm", heme_tui::CanvasOptions { background: heme_ui_tokens::PackedColor::default(), tag: 0, width: heme_tui::Sizing::Fill, height: heme_tui::Sizing::Fill, focusable: false })), |_d: &heme_tui::Decl, _l: &heme_tui::Laid, g: &mut heme_terminal::Grid| -> Result<_, std::convert::Infallible> {
 heme_terminal::clear(g);
 paint(g, u);
 Ok(())

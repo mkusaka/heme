@@ -171,7 +171,7 @@ Ok(())
 }
 
 pub(crate) fn proc_at(pid: u32, cpu_ns: u64, start: i64) -> Proc {
-Proc { pid, ppid: 1, uid: 1000, ruid: 1000, kind: Kind::User, state: State::Running, threads: 1, cpu_ns, rss_bytes: 1024 * 1024, start_unix: start, name: rt::text(&[&"p", &pid]), args: Vec::new(), start_usec: 0 }
+Proc { pid, ppid: 1, uid: 1000, ruid: 1000, kind: Kind::User, state: State::Running, threads: 1, cpu_ns, rss_bytes: 1024 * 1024, start_unix: start, name: rt::text(&[&"p", &pid]), args: Vec::new(), start_usec: 0, user: None }
 }
 
 pub(crate) fn reading(procs: Vec<Proc>, taken_ns: u64) -> Reading {
@@ -1233,5 +1233,322 @@ let m = parse_passwd(b"#root:x:0:0:root:/root:/bin/sh\nroot:x:0:0:root:/root:/bi
 assert!(m.get_cloned(&0) == Some(Str::lit("root")));
 assert!(matches!(m.get_cloned(&42), None));
 Ok(())
+});
+}
+
+// Windows pure decoders and live host checks
+pub(crate) fn write_utf16le_at(b: &mut Vec<u8>, off: u64, units: &[u16]) {
+for i in 0..units.len() as u64 {
+let u: u16 = units[i as usize];
+b[(off + i * 2) as usize] = (u & 0xFF) as u8;
+b[(off + i * 2 + 1) as usize] = (u >> 8) as u8;
+}
+}
+
+pub(crate) fn make_sid(auth: u64, subs: &[u32]) -> Vec<u8> {
+let mut out: Vec<u8> = Vec::with_capacity((8 + subs.len() as u64 * 4) as usize);
+out.push(1);
+out.push(subs.len() as u64 as u8);
+for i in 0..6u64 {
+let shift: u64 = (5 - i) * 8;
+out.push(((auth >> shift) & 0xFF) as u8);
+}
+for &s in subs.iter() {
+out.push((s & 0xFF) as u8);
+out.push(((s >> 8) & 0xFF) as u8);
+out.push(((s >> 16) & 0xFF) as u8);
+out.push(((s >> 24) & 0xFF) as u8);
+}
+out
+}
+
+#[test]
+fn windows_utf_16le_and_unicode_string_decoders_handle_surrogates_nuls_and_bounds() {
+rt::testing::check(|| {
+// "a", U+00E9, U+1F600 (D83D DE00), lone high D800, NUL, trailing "z", odd byte.
+let raw: [u8; 15] = [0x61, 0x00, 0xE9, 0x00, 0x3D, 0xD8, 0x00, 0xDE, 0x00, 0xD8, 0x00, 0x00, 0x7A, 0x00, 0x41];
+assert_eq!(&*windows_utf16le_lossy(&raw), "a\u{00e9}\u{1f600}\u{fffd}");
+let odd: [u8; 3] = [0x6F, 0x00, 0xFF];
+assert_eq!(&*windows_utf16le_lossy(&odd), "o");
+let base: u64 = 0x1000_0000;
+let mut buf: Vec<u8> = zero_vec(32);
+write_utf16le_at(&mut buf, 16, &[0x68, 0x69]);
+// Empty Length yields Some("").
+assert!(windows_unicode_string(&buf, 0, base) == Some(Str::new()));
+// Valid in-bounds pointer.
+put_le(&mut buf, 0, 4, 2);
+put_le(&mut buf, 8, base + 16, 8);
+assert!(windows_unicode_string(&buf, 0, base) == Some(Str::lit("hi")));
+// Odd byte length rejected.
+put_le(&mut buf, 0, 3, 2);
+assert!(matches!(windows_unicode_string(&buf, 0, base), None));
+// Pointer before base rejected.
+put_le(&mut buf, 0, 4, 2);
+put_le(&mut buf, 8, base - 2, 8);
+assert!(matches!(windows_unicode_string(&buf, 0, base), None));
+// Pointer + length past buffer end rejected.
+put_le(&mut buf, 8, base + 30, 8);
+assert!(matches!(windows_unicode_string(&buf, 0, base), None));
+// Overflow-safe when base_addr is u64.MAX and truncated header rejected.
+put_le(&mut buf, 8, u64::MAX, 8);
+assert!(matches!(windows_unicode_string(&buf, 0, u64::MAX), None));
+assert!(matches!(windows_unicode_string(&buf, 20, base), None));
+Ok(())
+});
+}
+
+#[test]
+fn windows_filetime_and_boot_time_conversions_stay_exact_and_never_underflow() {
+rt::testing::check(|| {
+let epoch: u64 = 116_444_736_000_000_000;
+assert!(windows_start_from_filetime(0, 1700000000) == (StartTime { secs: 1700000000, usec: 0 }));
+assert!(windows_start_from_filetime(epoch, 0) == (StartTime { secs: 0, usec: 0 }));
+let t: u64 = epoch + 1_700_000_000 * 10_000_000 + 250_123 * 10 + 9;
+assert!(windows_start_from_filetime(t, 0) == (StartTime { secs: 1_700_000_000, usec: 250_123 }));
+assert_eq!(windows_boot_unix(1000, 250_999), 750);
+assert_eq!(windows_boot_unix(100, 250_000), 0);
+assert_eq!(windows_boot_unix(1000, u64::MAX), 0);
+assert_eq!(windows_boot_unix(-5, 0), 0);
+Ok(())
+});
+}
+
+#[test]
+fn windows_thread_state_classifies_idle_unknown_running_stopped_dead_and_sleeping() {
+rt::testing::check(|| {
+assert!(windows_thread_state(0, 4, &[]) == State::Idle);
+assert!(windows_thread_state(100, 0, &[]) == State::Unknown);
+assert!(windows_thread_state(100, 2, &[]) == State::Unknown);
+let mut tb: Vec<u8> = zero_vec(WIN_STI_SIZE * 2);
+// Both waiting and suspended -> Stopped.
+put_le(&mut tb, WIN_STI_THREAD_STATE, WIN_THREAD_WAITING as u64, 4);
+put_le(&mut tb, WIN_STI_WAIT_REASON, WIN_WAIT_SUSPENDED as u64, 4);
+put_le(&mut tb, WIN_STI_SIZE + WIN_STI_THREAD_STATE, WIN_THREAD_WAITING as u64, 4);
+put_le(&mut tb, WIN_STI_SIZE + WIN_STI_WAIT_REASON, WIN_WAIT_SUSPENDED as u64, 4);
+assert!(windows_thread_state(100, 2, &tb) == State::Stopped);
+// Truncated array (1 of 2 visible) must not claim all threads are suspended.
+assert!(windows_thread_state(100, 2, &(&tb)[..WIN_STI_SIZE as usize]) == State::Sleeping);
+// One suspended, one waiting on UserRequest (6) -> Sleeping.
+put_le(&mut tb, WIN_STI_SIZE + WIN_STI_WAIT_REASON, 6, 4);
+assert!(windows_thread_state(100, 2, &tb) == State::Sleeping);
+// One running -> Running.
+put_le(&mut tb, WIN_STI_SIZE + WIN_STI_THREAD_STATE, WIN_THREAD_RUNNING as u64, 4);
+assert!(windows_thread_state(100, 2, &tb) == State::Running);
+// Both terminated -> Dead.
+put_le(&mut tb, WIN_STI_THREAD_STATE, WIN_THREAD_TERMINATED as u64, 4);
+put_le(&mut tb, WIN_STI_SIZE + WIN_STI_THREAD_STATE, WIN_THREAD_TERMINATED as u64, 4);
+assert!(windows_thread_state(100, 2, &tb) == State::Dead);
+Ok(())
+});
+}
+
+#[test]
+fn windows_processes_decodes_records_zeroes_idle_cpu_saturates_ticks_and_stops_on_bad_offsets() {
+rt::testing::check(|| {
+let base: u64 = 0x2000_0000;
+let epoch: u64 = 116_444_736_000_000_000;
+let e0_size: u64 = WIN_SPI_SIZE;
+let e1_size: u64 = WIN_SPI_SIZE + WIN_STI_SIZE + 16;
+let e2_size: u64 = WIN_SPI_SIZE + WIN_STI_SIZE + 32;
+let e3_size: u64 = WIN_SPI_SIZE;
+let mut buf: Vec<u8> = zero_vec(e0_size + e1_size + e2_size + e3_size);
+// Entry 0: PID 0 (System Idle Process) with huge KernelTime and zero CreateTime.
+put_le(&mut buf, WIN_SPI_NEXT, e0_size, 4);
+put_le(&mut buf, WIN_SPI_THREADS, 8, 4);
+put_le(&mut buf, WIN_SPI_KERNEL_TIME, 999_999_999, 8);
+put_le(&mut buf, WIN_SPI_PID, 0, 8);
+put_le(&mut buf, WIN_SPI_WORKING_SET, 8192, 8);
+// Entry 1: PID 4 (System), 1 waiting thread, empty ImageName -> "System".
+let o1: u64 = e0_size;
+put_le(&mut buf, o1 + WIN_SPI_NEXT, e1_size, 4);
+put_le(&mut buf, o1 + WIN_SPI_THREADS, 1, 4);
+put_le(&mut buf, o1 + WIN_SPI_CREATE_TIME, epoch + 1000 * 10_000_000, 8);
+put_le(&mut buf, o1 + WIN_SPI_USER_TIME, 10, 8);
+put_le(&mut buf, o1 + WIN_SPI_KERNEL_TIME, 20, 8);
+put_le(&mut buf, o1 + WIN_SPI_PID, 4, 8);
+put_le(&mut buf, o1 + WIN_SPI_PPID, 0, 8);
+put_le(&mut buf, o1 + WIN_SPI_WORKING_SET, 4096, 8);
+put_le(&mut buf, o1 + WIN_SPI_SIZE + WIN_STI_THREAD_STATE, WIN_THREAD_WAITING as u64, 4);
+put_le(&mut buf, o1 + WIN_SPI_SIZE + WIN_STI_WAIT_REASON, 6, 4);
+// Entry 2: PID 420, ppid > u32.MAX (clamped to 0), overflowing CPU ticks, UTF-16 name "app.exe".
+let o2: u64 = o1 + e1_size;
+let name_off: u64 = o2 + WIN_SPI_SIZE + WIN_STI_SIZE;
+let name_u16: [u16; 7] = [0x61, 0x70, 0x70, 0x2E, 0x65, 0x78, 0x65];
+write_utf16le_at(&mut buf, name_off, &name_u16);
+put_le(&mut buf, o2 + WIN_SPI_NEXT, e2_size, 4);
+put_le(&mut buf, o2 + WIN_SPI_THREADS, 1, 4);
+put_le(&mut buf, o2 + WIN_SPI_CREATE_TIME, epoch + 1500 * 10_000_000 + 500 * 10, 8);
+put_le(&mut buf, o2 + WIN_SPI_USER_TIME, u64::MAX, 8);
+put_le(&mut buf, o2 + WIN_SPI_KERNEL_TIME, u64::MAX, 8);
+put_le(&mut buf, o2 + WIN_SPI_IMAGE_NAME, 14, 2);
+put_le(&mut buf, o2 + WIN_SPI_IMAGE_NAME + WIN_USTR_BUF, base + name_off, 8);
+put_le(&mut buf, o2 + WIN_SPI_PID, 420, 8);
+put_le(&mut buf, o2 + WIN_SPI_PPID, u64::MAX, 8);
+put_le(&mut buf, o2 + WIN_SPI_WORKING_SET, 2_097_152, 8);
+put_le(&mut buf, o2 + WIN_SPI_SIZE + WIN_STI_THREAD_STATE, WIN_THREAD_RUNNING as u64, 4);
+// Entry 3: PID > u32.MAX is skipped; NextEntryOffset == 0 ends the walk.
+let o3: u64 = o2 + e2_size;
+put_le(&mut buf, o3 + WIN_SPI_PID, u32::MAX as u64 + 1, 8);
+let ps: Vec<Proc> = windows_processes(&buf, base, 999);
+assert_eq!(ps.len() as u64, 3);
+assert!(ps[0].pid == 0 && ps[0].kind == Kind::Kernel && ps[0].state == State::Idle);
+assert!(ps[0].cpu_ns == 0 && ps[0].rss_bytes == 0 && ps[0].start_unix == 999);
+assert!(ps[0].name == "System Idle Process" && ps[0].user == Some(Str::lit("SYSTEM")));
+assert!(ps[1].pid == 4 && ps[1].kind == Kind::Kernel && ps[1].state == State::Sleeping);
+assert!(ps[1].cpu_ns == 3000 && ps[1].rss_bytes == 4096 && ps[1].name == "System");
+assert!(ps[0].uid == 0 && ps[0].ruid == 0 && ps[1].uid == 0 && ps[1].ruid == 0);
+assert!(ps[2].pid == 420 && ps[2].ppid == 0 && ps[2].kind == Kind::User && ps[2].state == State::Running);
+assert!(ps[2].uid == WIN_UNKNOWN_UID && ps[2].ruid == WIN_UNKNOWN_UID);
+// SystemTimeOfDayInformation.BootTime gives a stable boot_unix for CreateTime == 0 (PID 4).
+let mut stodi: Vec<u8> = zero_vec(WIN_STODI_SIZE);
+assert!(matches!(win_boot_unix_from_stodi(&stodi), None));
+assert!(matches!(win_boot_unix_from_stodi(&(&stodi)[..7]), None));
+put_le(&mut stodi, 0, epoch - 10, 8);
+assert!(matches!(win_boot_unix_from_stodi(&stodi), None));
+put_le(&mut stodi, 0, u64::MAX, 8);
+assert!(matches!(win_boot_unix_from_stodi(&stodi), None));
+put_le(&mut stodi, 0, epoch + 1000 * 10_000_000 + 5_000_000, 8);
+let boot_a: i64 = win_boot_unix_from_stodi(&stodi).unwrap_or(0);
+put_le(&mut stodi, 8, epoch + 1001 * 10_000_000 + 2_000_000, 8);
+let boot_b: i64 = win_boot_unix_from_stodi(&stodi).unwrap_or(0);
+assert!(boot_a == 1000 && boot_b == 1000);
+put_le(&mut buf, o1 + WIN_SPI_CREATE_TIME, 0, 8);
+let s1: Vec<Proc> = windows_processes(&buf, base, boot_a);
+put_le(&mut buf, o1 + WIN_SPI_KERNEL_TIME, 5_000_020, 8);
+let s2: Vec<Proc> = windows_processes(&buf, base, boot_b);
+let r_rows: Vec<Row> = rows_of(&reading(s1, 0), &reading(s2, 1_000_000_000), &rt::Map::new());
+assert!(r_rows[1].pid == 4 && r_rows[1].start_unix == 1000 && r_rows[1].cpu_tenths == 500);
+assert!(ps[2].cpu_ns == u64::MAX && ps[2].rss_bytes == 2_097_152);
+assert!(ps[2].start() == (StartTime { secs: 1500, usec: 500 }));
+assert!(ps[2].name == "app.exe" && ps[2].user == Some(Str::lit("-")));
+// Short non-zero NextEntryOffset stops without looping or emitting the corrupt record.
+put_le(&mut buf, o1 + WIN_SPI_NEXT, 16, 4);
+assert_eq!(windows_processes(&buf, base, 999).len() as u64, 1);
+// Out-of-bounds NextEntryOffset stops cleanly.
+put_le(&mut buf, o1 + WIN_SPI_NEXT, 999_999, 4);
+assert_eq!(windows_processes(&buf, base, 999).len() as u64, 1);
+Ok(())
+});
+}
+
+#[test]
+fn windows_cmdline_splits_quoted_argv0_backslash_escapes_and_doubled_quotes() {
+rt::testing::check(|| {
+assert_eq!(windows_cmdline("").len() as u64, 0);
+assert_eq!(windows_cmdline("   \t  ").len() as u64, 0);
+assert!(windows_cmdline("C:\\Windows\\System32\\svchost.exe -k netsvcs -p") == vec![Str::lit("C:\\Windows\\System32\\svchost.exe"), Str::lit("-k"), Str::lit("netsvcs"), Str::lit("-p")]);
+assert!(windows_cmdline("  \"C:\\Program Files\\App\\app.exe\" --msg \"hello world\" \"a\"\"b\" \"c\\\\\" \\\"q\\\"") == vec![Str::lit("C:\\Program Files\\App\\app.exe"), Str::lit("--msg"), Str::lit("hello world"), Str::lit("a\"b"), Str::lit("c\\"), Str::lit("\"q\"")]);
+assert!(windows_cmdline("tool.exe C:\\dir\\") == vec![Str::lit("tool.exe"), Str::lit("C:\\dir\\")]);
+Ok(())
+});
+}
+
+#[test]
+fn windows_sid_decoding_validates_token_user_bounds_and_preserves_distinct_owners_in_rows_of() {
+rt::testing::check(|| {
+let sys_sid: Vec<u8> = make_sid(5, &[18]);
+let ls_sid: Vec<u8> = make_sid(5, &[19]);
+let ns_sid: Vec<u8> = make_sid(5, &[20]);
+let user_sid: Vec<u8> = make_sid(5, &[21, 100, 200, 300, 1001]);
+let dwm_sid: Vec<u8> = make_sid(5, &[90, 0, 1]);
+let umfd_sid: Vec<u8> = make_sid(5, &[96, 0, 1]);
+let big_sid: Vec<u8> = make_sid(0x1_0000_0002, &[7]);
+assert!(windows_well_known_sid_name(&sys_sid) == Some(Str::lit("SYSTEM")));
+assert!(windows_well_known_sid_name(&ls_sid) == Some(Str::lit("LOCAL SERVICE")));
+assert!(windows_well_known_sid_name(&ns_sid) == Some(Str::lit("NETWORK SERVICE")));
+assert!(matches!(windows_well_known_sid_name(&user_sid), None));
+assert_eq!(windows_sid_uid(&sys_sid), 0);
+assert_eq!(windows_sid_uid(&ls_sid), 19);
+assert_eq!(windows_sid_uid(&user_sid), 1001);
+let umfd0_sid: Vec<u8> = make_sid(5, &[96, 0, 0]);
+let empty_subs_sid: Vec<u8> = make_sid(5, &[]);
+let no_bytes: &[u8] = &[];
+assert_eq!(windows_sid_uid(&umfd0_sid), WIN_UNKNOWN_UID);
+assert_eq!(windows_sid_uid(&empty_subs_sid), WIN_UNKNOWN_UID);
+assert_eq!(windows_sid_uid(no_bytes), WIN_UNKNOWN_UID);
+assert_eq!(WIN_UNKNOWN_UID, u32::MAX);
+let static_users: Map<u64, Str> = windows_users();
+assert!(static_users.len() == 3 && static_users.get_cloned(&0) == Some(Str::lit("SYSTEM")));
+assert_eq!(&*windows_sid_key(&user_sid), "S-1-5-21-100-200-300-1001");
+assert!(windows_sid_key(&dwm_sid) != windows_sid_key(&umfd_sid));
+assert_eq!(&*windows_sid_key(&big_sid), "S-1-0x100000002-7");
+let base: u64 = 0x3000_0000;
+let mut tu: Vec<u8> = zero_vec(WIN_TOKEN_USER_HDR + user_sid.len() as u64);
+put_le(&mut tu, 0, base + WIN_TOKEN_USER_HDR, 8);
+for i in 0..user_sid.len() as u64 {
+tu[(WIN_TOKEN_USER_HDR + i) as usize] = user_sid[i as usize];
+}
+assert!(win_token_user_sid_span(&tu, base) == Some((WIN_TOKEN_USER_HDR, user_sid.len() as u64)));
+// Pointer inside TOKEN_USER header, before base, bad revision, too many subs, truncated.
+put_le(&mut tu, 0, base + 8, 8);
+assert!(matches!(win_token_user_sid_span(&tu, base), None));
+put_le(&mut tu, 0, base - 4, 8);
+assert!(matches!(win_token_user_sid_span(&tu, base), None));
+put_le(&mut tu, 0, base + WIN_TOKEN_USER_HDR, 8);
+tu[WIN_TOKEN_USER_HDR as usize] = 2;
+assert!(matches!(win_token_user_sid_span(&tu, base), None));
+tu[WIN_TOKEN_USER_HDR as usize] = 1;
+tu[(WIN_TOKEN_USER_HDR + 1) as usize] = 16;
+assert!(matches!(win_token_user_sid_span(&tu, base), None));
+tu[(WIN_TOKEN_USER_HDR + 1) as usize] = 5;
+assert!(matches!(win_token_user_sid_span(&(&tu)[..tu.len() - 1], base), None));
+// rows_of prefers Proc.user so colliding RIDs and unreadable tokens stay distinct.
+let mut p_dwm: Proc = proc_at(10, 0, 100);
+p_dwm.uid = 1;
+p_dwm.user = Some(Str::lit("DWM-1"));
+let mut p_umfd: Proc = proc_at(11, 0, 100);
+p_umfd.uid = 1;
+p_umfd.user = Some(Str::lit("UMFD-1"));
+let mut p_denied: Proc = proc_at(12, 0, 100);
+p_denied.uid = 0;
+p_denied.user = Some(Str::lit("-"));
+let mut users: Map<u64, Str> = rt::Map::new();
+users.insert(0, Str::lit("SYSTEM"));
+users.insert(1, Str::lit("DWM-1"));
+let r: Reading = reading(vec![p_dwm, p_umfd, p_denied], 0);
+let rows: Vec<Row> = rows_of(&r, &r, &users);
+assert_eq!(&*rows[0].user, "DWM-1");
+assert_eq!(&*rows[1].user, "UMFD-1");
+assert_eq!(&*rows[2].user, "-");
+Ok(())
+});
+}
+
+#[test]
+fn windows_signal_allows_only_term_and_kill_and_refuses_non_terminating_signals_with_enotsup() {
+rt::testing::check(|| {
+assert!(windows_signal_supported(Signal::Term));
+assert!(windows_signal_supported(Signal::Kill));
+assert!(!windows_signal_supported(Signal::Int));
+assert!(!windows_signal_supported(Signal::Hup));
+assert!(!windows_signal_supported(Signal::Stop));
+assert!(!windows_signal_supported(Signal::Cont));
+{
+let _layer_43 = rt::sys::SystemProcess::provide();
+
+let me: u32 = rt::os::current_pid();
+for &sig in [Signal::Int, Signal::Hup, Signal::Stop, Signal::Cont].iter() {
+let err: Option<i32> = match 'try_41: {
+match windows_signal(me, sig) { Ok(v) => v, Err(e) => break 'try_41 Err(e) };
+Ok(None)
+} { Ok(v) => v, Err(Errno { code }) => Some(code), };
+assert!(err == Some(libc::ENOTSUP));
+}
+let zero_err: Option<i32> = match 'try_42: {
+match windows_signal(0, Signal::Term) { Ok(v) => v, Err(e) => break 'try_42 Err(e) };
+Ok(None)
+} { Ok(v) => v, Err(Errno { code }) => Some(code), };
+assert!(zero_err == Some(libc::EINVAL));
+Ok(())
+}
+});
+}
+
+#[test]
+fn windows_live_backend_reads_system_and_self_matches_start_time_and_resolves_detail() {
+rt::testing::check(|| {
+{
+Ok(())
+}
 });
 }

@@ -143,29 +143,6 @@ pub(crate) fn is_pure_num_type(t: AwkType) -> bool {
 t.bits != AWK_TY_EMPTY && (t.bits & (AWK_TY_STR | AWK_TY_STRNUM | AWK_TY_RECSPAN)) == 0
 }
 
-pub(crate) fn opt_vec_contains_u32(v: &Vec<u32>, x: u32) -> bool {
-for i in 0..v.len() as u64 {
-if v[i as usize] == x {
-return true;
-}
-}
-false
-}
-
-pub(crate) fn opt_nl_rew_u32(r: u32, copy_of: &Vec<u32>) -> u32 {
-let mut cur: u32 = r;
-let mut steps: u32 = 0;
-while steps < 32 {
-let nxt: u32 = copy_of[cur as u64 as usize];
-if nxt == OPT_U32_SENTINEL {
-break;
-}
-cur = nxt;
-steps += 1;
-}
-cur
-}
-
 pub(crate) fn opt_nl_count_defs_uses(ops_k: &Vec<u8>, ops_d: &Vec<u32>, ops_a: &Vec<u32>, ops_b: &Vec<u32>, defs: &mut Vec<u32>, uses: &mut Vec<u32>) {
 for s in 0..defs.len() as u64 {
 defs[s as usize] = 0;
@@ -211,6 +188,36 @@ return Some(j);
 None
 }
 
+/// Computes a conservative fixed point of numeric-loop slots that may evaluate to `-0.0`
+/// in an `i64`-eligible loop (no `Div`/`Mod`; entry values and constants are non-`-0.0`).
+pub(crate) fn num_loop_may_neg_zero(n_slots: u64, ops_k: &[u8], ops_d: &[u32], ops_a: &[u32], ops_b: &[u32]) -> Vec<bool> {
+let mut may_nz = vec![false; n_slots as usize];
+let mut changed = true;
+while changed {
+changed = false;
+for i in 0..ops_k.len() as u64 {
+let k = ops_k[i as usize];
+let hit = if k == 3 || k == 6 {
+true
+} else if k == 1 {
+may_nz[ops_a[i as usize] as u64 as usize] && may_nz[ops_b[i as usize] as u64 as usize]
+} else if k == 2 || k == 7 {
+may_nz[ops_a[i as usize] as u64 as usize]
+} else {
+false
+};
+if hit {
+let d = ops_d[i as usize] as u64;
+if !may_nz[d as usize] {
+may_nz[d as usize] = true;
+changed = true;
+}
+}
+}
+}
+may_nz
+}
+
 pub(crate) fn opt_nl_try_extract_one(ctx: &mut OptCtx, fi: u64, skipped_hdr: &mut Vec<u32>) -> Result<bool, CompileError> {
 let n: u64 = ctx.funcs[fi as usize].insts.len() as u64;
 if n < 5 {
@@ -233,47 +240,38 @@ if !(matches!(ins.kind, IrKind::Jmp) || matches!(ins.kind, IrKind::JmpTrue) || m
 continue;
 }
 let hdr_lbl: u32 = ins.a;
-if opt_vec_contains_u32(skipped_hdr, hdr_lbl) {
+if rt::vec_::contains(skipped_hdr, &hdr_lbl) {
 continue;
 }
 let hp: u64 = lbl_pos[hdr_lbl as u64 as usize];
 if hp >= i || (i - hp) > OPT_NUMLOOP_MAX_OPS {
 continue;
 }
-let mut has_inner: bool = false;
-for j in (hp + 1)..i {
+'find_16: { for j in (hp + 1)..i {
 let ji: IrInst = ctx.funcs[fi as usize].insts[j as usize];
 if matches!(ji.kind, IrKind::EnterNumLoop) {
-has_inner = true;
-break;
+break 'find_16;
 }
-if (matches!(ji.kind, IrKind::Jmp) || matches!(ji.kind, IrKind::JmpTrue) || matches!(ji.kind, IrKind::JmpFalse)) && lbl_pos[ji.a as u64 as usize] < j {
-has_inner = true;
-break;
+if matches!(ji.kind, IrKind::Jmp | IrKind::JmpTrue | IrKind::JmpFalse) && lbl_pos[ji.a as u64 as usize] < j {
+break 'find_16;
 }
-}
-if has_inner {
-continue;
 }
 if !found || (i - hp) < (cand_l - cand_h) {
 cand_h = hp;
 cand_l = i;
 found = true;
 }
+ }
 }
 if !found {
 return Ok(false);
 }
 let hdr_lbl: u32 = ctx.funcs[fi as usize].insts[cand_h as usize].dst;
-if cand_l + 1 >= n {
+if cand_l + 1 >= n || !matches!(ctx.funcs[fi as usize].insts[(cand_l + 1) as usize].kind, IrKind::Label) {
 skipped_hdr.push(hdr_lbl);
 return Ok(true);
 }
 let exit_ins: IrInst = ctx.funcs[fi as usize].insts[(cand_l + 1) as usize];
-if !matches!(exit_ins.kind, IrKind::Label) {
-skipped_hdr.push(hdr_lbl);
-return Ok(true);
-}
 let exit_lbl: u32 = exit_ins.dst;
 // Validate all instructions in [cand_h, cand_l] are pure numeric/scalar-var ops.
 let fi_v_init: Vec<bool> = opt_nl_v_is_init(ctx, fi);
@@ -341,20 +339,15 @@ if i >= cand_h && i <= cand_l {
 continue;
 }
 let ins: IrInst = ctx.funcs[fi as usize].insts[i as usize];
-if matches!(ins.kind, IrKind::Jmp) || matches!(ins.kind, IrKind::JmpTrue) || matches!(ins.kind, IrKind::JmpFalse) {
+let is_jmp: bool = matches!(ins.kind, IrKind::Jmp | IrKind::JmpTrue | IrKind::JmpFalse);
+if is_jmp || matches!(ins.kind, IrKind::EnterNumLoop) {
 let tp: u64 = lbl_pos[ins.a as u64 as usize];
 if (tp >= cand_h && tp <= cand_l + 1) || ins.a == exit_lbl {
 skipped_hdr.push(hdr_lbl);
 return Ok(true);
 }
-if i > cand_l && tp <= cand_h {
+if is_jmp && i > cand_l && tp <= cand_h {
 has_outer_back_edge = true;
-}
-} else if matches!(ins.kind, IrKind::EnterNumLoop) {
-let tp: u64 = lbl_pos[ins.a as u64 as usize];
-if (tp >= cand_h && tp <= cand_l + 1) || ins.a == exit_lbl {
-skipped_hdr.push(hdr_lbl);
-return Ok(true);
 }
 }
 }
@@ -399,22 +392,19 @@ if opt_nl_stg_is_init(&fi_v_init, ins) {
 def_init[ins.dst as u64 as usize] = true;
 }
 }
-for afi in 0..ctx.funcs.len() as u64 {
+'functions: for afi in 0..ctx.funcs.len() as u64 {
 if !ctx.funcs[afi as usize].active {
 continue;
 }
-let mut touches_def: bool = false;
 let ainsts = &ctx.funcs[afi as usize].insts;
-for i in 0..ainsts.len() as u64 {
+'find_24: { for i in 0..ainsts.len() as u64 {
 let ins: IrInst = ainsts[i as usize];
 if matches!(ins.kind, IrKind::StG) && def_init[ins.dst as u64 as usize] {
-touches_def = true;
-break;
+break 'find_24;
 }
 }
-if !touches_def {
-continue;
-}
+continue 'functions;
+ }
 if afi == fi {
 for i in 0..ainsts.len() as u64 {
 let ins: IrInst = ainsts[i as usize];
@@ -1025,8 +1015,8 @@ copy_of[s as usize] = OPT_U32_SENTINEL;
 continue;
 }
 if (k >= 1 && k <= 5) || k == 8 || k == 12 {
-let na: u32 = opt_nl_rew_u32(ops_a[i as usize], &copy_of);
-let nb: u32 = opt_nl_rew_u32(ops_b[i as usize], &copy_of);
+let na: u32 = rewrite_reg(ops_a[i as usize], &copy_of);
+let nb: u32 = rewrite_reg(ops_b[i as usize], &copy_of);
 if na != ops_a[i as usize] {
 ops_a[i as usize] = na;
 changed = true;
@@ -1036,13 +1026,13 @@ ops_b[i as usize] = nb;
 changed = true;
 }
 } else if k == 6 || k == 7 {
-let na: u32 = opt_nl_rew_u32(ops_a[i as usize], &copy_of);
+let na: u32 = rewrite_reg(ops_a[i as usize], &copy_of);
 if na != ops_a[i as usize] {
 ops_a[i as usize] = na;
 changed = true;
 }
 } else if k == 10 || k == 11 {
-let nd: u32 = opt_nl_rew_u32(ops_d[i as usize], &copy_of);
+let nd: u32 = rewrite_reg(ops_d[i as usize], &copy_of);
 if nd != ops_d[i as usize] {
 ops_d[i as usize] = nd;
 changed = true;
@@ -1056,20 +1046,10 @@ ops_k[i as usize] = 255;
 changed = true;
 continue;
 }
-for s in 0..n_vslots {
-if copy_of[s as usize] == d {
-copy_of[s as usize] = OPT_U32_SENTINEL;
-}
-}
+kill_reg_in_tbl(&mut copy_of, d);
 copy_of[d as u64 as usize] = a;
 } else if (k >= 1 && k <= 6) || k == 8 {
-let d: u32 = ops_d[i as usize];
-copy_of[d as u64 as usize] = OPT_U32_SENTINEL;
-for s in 0..n_vslots {
-if copy_of[s as usize] == d {
-copy_of[s as usize] = OPT_U32_SENTINEL;
-}
-}
+kill_reg_in_tbl(&mut copy_of, ops_d[i as usize]);
 }
 }
 // Stage B: backward copy coalescing (`t = op(...); v = Mov(t)` for single-def/single-use temp `t`).
@@ -1124,27 +1104,18 @@ let nx: u64 = opt_nl_next_live(&ops_k, li_raw as u64 + 1);
 if nx >= ops_k.len() as u64 {
 continue;
 }
-// Jump-to-unconditional-jump threading.
-if ops_k[nx as usize] == 9 && ops_a[nx as usize] != tgt {
-lbl_refs[tgt as u64 as usize] = lbl_refs[tgt as u64 as usize] - 1;
-ops_a[i as usize] = ops_a[nx as usize];
-lbl_refs[ops_a[nx as usize] as u64 as usize] = lbl_refs[ops_a[nx as usize] as u64 as usize] + 1;
-changed = true;
-continue;
-}
-// Short-circuit `Mov res, cond; JF/JT cond, done; ... Lbl done; JF/JT res, out`.
-if (k == 10 || k == 11) && ops_k[nx as usize] == k {
+// Thread jump-to-jump and `Mov res, cond; JF/JT cond, done; ... Lbl done; JF/JT res`.
+let thread_jmp: bool = ops_k[nx as usize] == 9 && ops_a[nx as usize] != tgt;
+let thread_sc: bool = !thread_jmp && (k == 10 || k == 11) && ops_k[nx as usize] == k && {
 let res: u32 = ops_d[nx as usize];
-if res as u64 >= n_vars && !slot_is_const[res as u64 as usize] && uses[res as u64 as usize] == 1 {
-if let Some(pi) = opt_nl_prev_live(&ops_k, i) {
-if ops_k[pi as usize] == 7 && ops_d[pi as usize] == res && ops_a[pi as usize] == ops_d[i as usize] {
-lbl_refs[tgt as u64 as usize] = lbl_refs[tgt as u64 as usize] - 1;
+let ru: u64 = res as u64;
+ru >= n_vars && !slot_is_const[ru as usize] && uses[ru as usize] == 1 && matches!(opt_nl_prev_live(&ops_k, i), Some(pi) if ops_k[pi as usize] == 7 && ops_d[pi as usize] == res && ops_a[pi as usize] == ops_d[i as usize])
+};
+if thread_jmp || thread_sc {
+lbl_refs[tgt as u64 as usize] -= 1;
 ops_a[i as usize] = ops_a[nx as usize];
-lbl_refs[ops_a[nx as usize] as u64 as usize] = lbl_refs[ops_a[nx as usize] as u64 as usize] + 1;
+lbl_refs[ops_a[nx as usize] as u64 as usize] += 1;
 changed = true;
-}
-}
-}
 }
 }
 // Remove unreferenced interior labels (keep `hdr_lbl` only while referenced).
@@ -1170,28 +1141,24 @@ break;
 }
 }
 // Compact out dead (`255`) ops.
-let mut ck: Vec<u8> = Vec::new();
-let mut cfl: Vec<u8> = Vec::new();
-let mut cd: Vec<u32> = Vec::new();
-let mut ca: Vec<u32> = Vec::new();
-let mut cb: Vec<u32> = Vec::new();
-let mut cline: Vec<u32> = Vec::new();
+let mut w: u64 = 0;
 for i in 0..ops_k.len() as u64 {
 if ops_k[i as usize] != 255 {
-ck.push(ops_k[i as usize]);
-cfl.push(ops_fl[i as usize]);
-cd.push(ops_d[i as usize]);
-ca.push(ops_a[i as usize]);
-cb.push(ops_b[i as usize]);
-cline.push(ops_line[i as usize]);
+ops_k[w as usize] = ops_k[i as usize];
+ops_fl[w as usize] = ops_fl[i as usize];
+ops_d[w as usize] = ops_d[i as usize];
+ops_a[w as usize] = ops_a[i as usize];
+ops_b[w as usize] = ops_b[i as usize];
+ops_line[w as usize] = ops_line[i as usize];
+w += 1;
 }
 }
-ops_k = ck;
-ops_fl = cfl;
-ops_d = cd;
-ops_a = ca;
-ops_b = cb;
-ops_line = cline;
+ops_k.truncate(w as usize);
+ops_fl.truncate(w as usize);
+ops_d.truncate(w as usize);
+ops_a.truncate(w as usize);
+ops_b.truncate(w as usize);
+ops_line.truncate(w as usize);
 if ops_k.is_empty() {
 skipped_hdr.push(hdr_lbl);
 return Ok(true);
@@ -1358,8 +1325,7 @@ g += 1;
 }
 }
 if can_rotate && ops_k.len() as u64 + c_end + 1 <= OPT_NUMLOOP_MAX_OPS {
-let body_lbl: u32 = ctx.funcs[fi as usize].n_labels;
-ctx.funcs[fi as usize].n_labels += 1;
+let body_lbl: u32 = fresh_label(&mut ctx.funcs[fi as usize]);
 n_lbls = ctx.funcs[fi as usize].n_labels as u64;
 let last: u64 = ops_k.len() as u64 - 1;
 let mut rk: Vec<u8> = Vec::new();
@@ -1436,10 +1402,12 @@ ops_b = rb;
 ops_line = rline;
 }
 // Stage F: mark `MulI` with `flags = 1u8` when `-0.0` is strictly unobservable.
-// In `i64` mode, every existing register is non-`-0.0`, so `-0.0` can be ignored whenever the
-// destination is a non-written temp whose every consumer is `Add` (other != d), `Sub` RHS (lhs != d),
-// `Cmp`, `CmpJmp`, `JT`, or `JF`.
+// Entry registers and constants are non-`-0.0`, so track which slots may hold `-0.0`
+// (including via `Mul`/`Neg` after an `i64 -> f64` tier-down, or another suppressed `MulI`).
+// Under IEEE-754 round-to-nearest-even, `Add` and `Sub` RHS observe `-0.0` only when the
+// other operand may itself be `-0.0`; `Cmp`, `CmpJmp`, `JT`, and `JF` never observe it.
 if i64_ok {
+let may_nz = num_loop_may_neg_zero(n_slots, &ops_k, &ops_d, &ops_a, &ops_b);
 let mut n_used: Vec<u32> = vec![0; n_slots as usize];
 let mut nz_obs: Vec<bool> = vec![false; n_slots as usize];
 for s in 0..n_slots {
@@ -1454,8 +1422,11 @@ let a: u64 = ops_a[i as usize] as u64;
 let b: u64 = ops_b[i as usize] as u64;
 n_used[a as usize] = n_used[a as usize] + 1;
 n_used[b as usize] = n_used[b as usize] + 1;
-if a == b {
+if may_nz[b as usize] {
 nz_obs[a as usize] = true;
+}
+if may_nz[a as usize] {
+nz_obs[b as usize] = true;
 }
 } else if k == 2 {
 let a: u64 = ops_a[i as usize] as u64;
@@ -1463,7 +1434,7 @@ let b: u64 = ops_b[i as usize] as u64;
 n_used[a as usize] = n_used[a as usize] + 1;
 n_used[b as usize] = n_used[b as usize] + 1;
 nz_obs[a as usize] = true;
-if a == b {
+if may_nz[a as usize] {
 nz_obs[b as usize] = true;
 }
 } else if k == 3 || k == 4 || k == 5 {
@@ -1563,7 +1534,7 @@ deopt_lives.push(DeoptLive { is_int: true, src_reg: s as u8, dst_freg: slot_pare
 let len16: u16 = (deopt_lives.len() as u64 as u32 - off) as u16;
 let didx: u32 = deopt_entries.len() as u64 as u32;
 deopt_entries.push(DeoptPoint { loop_pc: lpc, target_main_pc: 0, live_map_off: off, live_map_len: len16 });
-if plan_idx < 65_534 && didx < 65_535 {
+if plan_idx < OPT_MAX_U16_INLINE && didx < 65_535 {
 deopt_tag = ((plan_idx + 1) << 16) | didx;
 }
 }
@@ -1715,9 +1686,7 @@ out.push(mk_ir(IrKind::ConstF, 0, slot_parent_f[s as usize], fc, 0, 0));
 }
 }
 out.push(mk_ir(IrKind::EnterNumLoop, 0, plan_idx, exit_lbl, 0, 0));
-for i in 0..mirror_insts.len() as u64 {
-out.push(mirror_insts[i as usize]);
-}
+out.extend_from_slice(&mirror_insts);
 out.push(exit_ins);
 for s in 0..n_slots {
 if new_is_written_var[s as usize] {
@@ -1726,8 +1695,7 @@ if !v.needs_wb {
 continue;
 }
 if v.wflag_idx != OPT_U32_SENTINEL {
-let skip_lbl: u32 = ctx.funcs[fi as usize].n_labels;
-ctx.funcs[fi as usize].n_labels += 1;
+let skip_lbl: u32 = fresh_label(&mut ctx.funcs[fi as usize]);
 let zc: u32 = add_f_const(ctx, 0.0, 0)?;
 let zf: u32 = fresh_f(&mut ctx.funcs[fi as usize], true);
 let ci: u32 = fresh_i(&mut ctx.funcs[fi as usize], true);

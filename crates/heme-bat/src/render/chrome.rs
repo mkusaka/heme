@@ -287,6 +287,34 @@ let cp: u32 = dec.c;
 (cp, dec.len)
 }
 
+/// Display width of one escaped invalid UTF-8 byte (`\xXX`) under `-A`.
+pub(crate) const SHOW_ALL_BYTE_WIDTH: u64 = 4;
+
+/// Display width of one escaped C1 control (`\u{xx}`) under `-A`.
+pub(crate) const SHOW_ALL_C1_WIDTH: u64 = 6;
+
+/// How `-A` renders one non-ASCII unit decoded by `render_decode_utf8`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ShowAllNonAscii {
+InvalidByte,
+C1,
+Scalar,
+}
+
+/// Classify a decoded non-ASCII `(cp, len)` pair (caller ensures the lead byte is `>= 0x80`).
+/// Every valid non-ASCII UTF-8 scalar has `len >= 2`, so `len == 1` distinguishes an invalid byte
+/// from a valid 3-byte `U+FFFD`.
+#[inline(always)]
+pub(crate) fn render_classify_non_ascii(cp: u32, len: u64) -> ShowAllNonAscii {
+if len == 1 {
+return ShowAllNonAscii::InvalidByte;
+}
+if cp >= 0x80 && cp <= 0x9F {
+return ShowAllNonAscii::C1;
+}
+ShowAllNonAscii::Scalar
+}
+
 /// Consume one display unit for both measurement and wrapping. Retained terminal
 /// escapes have zero width and cannot be split, except in explicit show-all mode.
 #[inline(always)]
@@ -312,6 +340,14 @@ return (i + 1, if show_all && caret {
 });
 }
 let (cp, len) = render_decode_utf8(line, i);
+if show_all {
+let w = match render_classify_non_ascii(cp, len) {
+ShowAllNonAscii::InvalidByte => SHOW_ALL_BYTE_WIDTH,
+ShowAllNonAscii::C1 => SHOW_ALL_C1_WIDTH,
+ShowAllNonAscii::Scalar => rt::text::char_width(rt::text::Char(cp)),
+};
+return (i + len, w);
+}
 (i + len, rt::text::char_width(rt::text::Char(cp)))
 }
 
@@ -453,7 +489,8 @@ render_push_show_all(out, src, from, to, opts, col);
 }
 
 /// `-A` notation: spaces become `·`, tabs become `↹` or a `├──┤` run, CR/LF/DEL and controls become
-/// their U+24xx pictures (caret mode uses `^X` instead).
+/// their U+24xx pictures (caret mode uses `^X` instead), C1 controls become `\u{xx}`, and invalid
+/// UTF-8 bytes become `\xXX` (matching `bat` in both notations).
 pub(crate) fn render_push_show_all(out: &mut Bytes, src: &[u8], from: u64, to: u64, opts: RenderOpts, col: &mut u64) {
 let tabw: u64 = render_tab_width(opts);
 let caret: bool = matches!(opts.show_all_notation, ShowAllNotation::Caret);
@@ -526,9 +563,24 @@ rt::push_byte(out, b);
 *col += 1;
 i += 1;
 } else {
-let (cp, len): (u32, u64) = render_decode_utf8(&src[..to as usize], i);
+let (cp, len) = render_decode_utf8(&src[..to as usize], i);
+match render_classify_non_ascii(cp, len) {
+ShowAllNonAscii::InvalidByte => {
+rt::push_bytes(out, b"\\x");
+rt::bytes::bytes_::push_hex(out, b as u64, 2, Case::Upper);
+*col += SHOW_ALL_BYTE_WIDTH;
+},
+ShowAllNonAscii::C1 => {
+rt::push_bytes(out, b"\\u{");
+rt::bytes::bytes_::push_hex(out, cp as u64, 2, Case::Lower);
+rt::push_byte(out, b'}');
+*col += SHOW_ALL_C1_WIDTH;
+},
+ShowAllNonAscii::Scalar => {
 rt::push_bytes(out, &src[i as usize..(i + len) as usize]);
 *col += rt::text::char_width(rt::text::Char(cp));
+},
+}
 i += len;
 }
 }

@@ -1436,8 +1436,8 @@ fn streaming_giant_256_kib_single_line_comments_and_chunk_boundary_delimiters_ma
         }
         // Real >256 KiB file streaming: line comment with fake `/*` and trailing `//` comment across 256 KiB.
         {
-            let _layer_50 = rt::sys::SystemEnv::provide();
-            let _layer_51 = rt::sys::SystemFs::provide();
+            let _layer_51 = rt::sys::SystemEnv::provide();
+            let _layer_52 = rt::sys::SystemFs::provide();
 
             let dir: Str = fresh_dir("giant_cmt")?;
             let end_46__ = 'defer_46: {
@@ -1502,6 +1502,75 @@ fn streaming_giant_256_kib_single_line_comments_and_chunk_boundary_delimiters_ma
                 })
                 .unwrap_or_else(|| Counts::zero());
                 assert!(c3.lines == 4 && c3.code == 3 && c3.comments == 1);
+                // Blood block-string closer (6-byte lookahead) and `r#"""#` opener across READ_CHUNK.
+                let blood_sp = spec_of("a.blood");
+                let p4 = rt::text(&[&dir, &"/split_block.blood"]);
+                let mut v4: Vec<u8> = Vec::<u8>::with_capacity((READ_CHUNK + 64) as usize);
+                v4.extend_from_slice(b"let s = \"\"\"\n\"\n");
+                for _i in 0..(READ_CHUNK - 19) {
+                    v4.push(b'a');
+                }
+                v4.extend_from_slice(b"\n\"\"\"\n// c1\n// c2\n");
+                match rt::sys::fs::write(&p4, &v4) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_46 Err(e.into()),
+                };
+                let c4 = match count_file(&rt::OsPath::from_str(&p4), blood_sp, &mut rbuf) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_46 Err(e.into()),
+                };
+                assert!(matches!(
+                    c4,
+                    Some(Counts {
+                        lines: 6,
+                        code: 4,
+                        comments: 2,
+                        blanks: 0,
+                        ..
+                    })
+                ));
+                let p5 = rt::text(&[&dir, &"/split_raw.blood"]);
+                let mut v5: Vec<u8> = vec![b' '; (READ_CHUNK - 2) as usize];
+                v5.extend_from_slice(b"r#\"\"\"#\n// c1\n");
+                match rt::sys::fs::write(&p5, &v5) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_46 Err(e.into()),
+                };
+                let c5 = match count_file(&rt::OsPath::from_str(&p5), blood_sp, &mut rbuf) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_46 Err(e.into()),
+                };
+                assert!(matches!(
+                    c5,
+                    Some(Counts {
+                        lines: 2,
+                        code: 1,
+                        comments: 1,
+                        blanks: 0,
+                        ..
+                    })
+                ));
+                let p6 = rt::text(&[&dir, &"/split_esc_tag.blood"]);
+                let mut v6: Vec<u8> = vec![b' '; (READ_CHUNK - 3) as usize];
+                v6.extend_from_slice(b"r#r\"\"\"\n\"\n\"\"\"\n// c1\n");
+                match rt::sys::fs::write(&p6, &v6) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_46 Err(e.into()),
+                };
+                let c6 = match count_file(&rt::OsPath::from_str(&p6), blood_sp, &mut rbuf) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_46 Err(e.into()),
+                };
+                assert!(matches!(
+                    c6,
+                    Some(Counts {
+                        lines: 4,
+                        code: 3,
+                        comments: 1,
+                        blanks: 0,
+                        ..
+                    })
+                ));
                 Ok(())
             };
             let _ = rt::sys::fs::remove_tree(&dir);
@@ -1522,15 +1591,15 @@ fn repeated_sort_uses_last_wins_and_multi_root_keeps_counting_valid_roots_when_o
         ])?;
         assert!(o_sort.sort == SortKey::Lines);
         {
-            let _layer_53 = rt::sys::SystemFs::provide();
-            let _layer_54 = rt::sys::SystemEnv::provide();
-            let _layer_55 = rt::sys::SystemStdio::provide();
+            let _layer_54 = rt::sys::SystemFs::provide();
+            let _layer_55 = rt::sys::SystemEnv::provide();
+            let _layer_56 = rt::sys::SystemStdio::provide();
 
             let dir: Str = fresh_dir("multi_miss")?;
-            let end_52__ = 'defer_52: {
+            let end_53__ = 'defer_53: {
                 match write_str(&rt::text(&[&dir, &"/ok.rs"]), "fn main() {}\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_52 Err(e.into()),
+                    Err(e) => break 'defer_53 Err(e.into()),
                 };
                 let o_mix: Options = match parse_args(&vec![
                     Str::lit("--json"),
@@ -1538,65 +1607,65 @@ fn repeated_sort_uses_last_wins_and_multi_root_keeps_counting_valid_roots_when_o
                     dir.clone(),
                 ]) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_52 Err(e.into()),
+                    Err(e) => break 'defer_53 Err(e.into()),
                 };
                 let mut out_mix: Bytes = Bytes::new();
                 assert_eq!(execute(&o_mix, &mut out_mix), 2);
                 let v_mix: Value = match rt::json::decode::<Value>(
                     &(match bytes_to_str(&out_mix) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_52 Err(e.into()),
+                        Err(e) => break 'defer_53 Err(e.into()),
                     }),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_52 Err(e.into()),
+                    Err(e) => break 'defer_53 Err(e.into()),
                 };
                 assert_eq!(
                     match json_u64(
                         &(match v_mix.get("total") {
                             Ok(v) => v,
-                            Err(e) => break 'defer_52 Err(e.into()),
+                            Err(e) => break 'defer_53 Err(e.into()),
                         }),
                         "files"
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_52 Err(e.into()),
+                        Err(e) => break 'defer_53 Err(e.into()),
                     },
                     1
                 );
                 let o_only: Options =
                     match parse_args(&vec![Str::lit("--json"), rt::text(&[&dir, &"/missing"])]) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_52 Err(e.into()),
+                        Err(e) => break 'defer_53 Err(e.into()),
                     };
                 let mut out_only: Bytes = Bytes::new();
                 assert_eq!(execute(&o_only, &mut out_only), 2);
                 let v_only: Value = match rt::json::decode::<Value>(
                     &(match bytes_to_str(&out_only) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_52 Err(e.into()),
+                        Err(e) => break 'defer_53 Err(e.into()),
                     }),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_52 Err(e.into()),
+                    Err(e) => break 'defer_53 Err(e.into()),
                 };
                 assert_eq!(
                     match json_u64(
                         &(match v_only.get("total") {
                             Ok(v) => v,
-                            Err(e) => break 'defer_52 Err(e.into()),
+                            Err(e) => break 'defer_53 Err(e.into()),
                         }),
                         "files"
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_52 Err(e.into()),
+                        Err(e) => break 'defer_53 Err(e.into()),
                     },
                     0
                 );
                 Ok(())
             };
             let _ = rt::sys::fs::remove_tree(&dir);
-            end_52__
+            end_53__
         }
     });
 }
@@ -1605,63 +1674,63 @@ fn repeated_sort_uses_last_wins_and_multi_root_keeps_counting_valid_roots_when_o
 fn execute_honors_userprofile_global_gitignore_via_walk_resolve_global_ignore_env_when_home_is_unset()
  {
     rt::testing::check(|| {
-        let _layer_58 = rt::sys::SystemEnv::provide();
-        let _layer_59 = rt::sys::SystemFs::provide();
-        let _layer_60 = rt::sys::stdio::Null::provide();
+        let _layer_59 = rt::sys::SystemEnv::provide();
+        let _layer_60 = rt::sys::SystemFs::provide();
+        let _layer_61 = rt::sys::stdio::Null::provide();
 
         let dir: Str = fresh_dir("userprofile_ig")?;
-        let end_56__ = 'defer_56: {
+        let end_57__ = 'defer_57: {
             let prof: Str = rt::path::join(&dir, "profile");
             let work: Str = rt::path::join(&dir, "work");
             match rt::sys::fs::make_dir_all(&rt::path::join(&prof, ".config/git")) {
                 Ok(v) => v,
-                Err(e) => break 'defer_56 Err(e.into()),
+                Err(e) => break 'defer_57 Err(e.into()),
             };
             match rt::sys::fs::make_dir_all(&rt::path::join(&work, ".git")) {
                 Ok(v) => v,
-                Err(e) => break 'defer_56 Err(e.into()),
+                Err(e) => break 'defer_57 Err(e.into()),
             };
             match write_str(&rt::path::join(&prof, ".config/git/ignore"), "*.skip.rs\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_56 Err(e.into()),
+                Err(e) => break 'defer_57 Err(e.into()),
             };
             match write_str(&rt::path::join(&work, "keep.rs"), "fn keep() {}\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_56 Err(e.into()),
+                Err(e) => break 'defer_57 Err(e.into()),
             };
             match write_str(&rt::path::join(&work, "drop.skip.rs"), "fn drop() {}\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_56 Err(e.into()),
+                Err(e) => break 'defer_57 Err(e.into()),
             };
             {
-                let _layer_57 = rt::sys::env::Test::provide();
+                let _layer_58 = rt::sys::env::Test::provide();
 
                 rt::sys::env::Test::set("USERPROFILE", &prof);
                 let mut out: Bytes = Bytes::new();
                 let o: Options = match parse_args(&vec![Str::lit("--json"), work.clone()]) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_56 Err(e.into()),
+                    Err(e) => break 'defer_57 Err(e.into()),
                 };
                 assert_eq!(execute(&o, &mut out), 0);
                 let v: Value = match rt::json::decode::<Value>(
                     &(match bytes_to_str(&out) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_56 Err(e.into()),
+                        Err(e) => break 'defer_57 Err(e.into()),
                     }),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_56 Err(e.into()),
+                    Err(e) => break 'defer_57 Err(e.into()),
                 };
                 assert_eq!(
                     match json_u64(
                         &(match v.get("total") {
                             Ok(v) => v,
-                            Err(e) => break 'defer_56 Err(e.into()),
+                            Err(e) => break 'defer_57 Err(e.into()),
                         }),
                         "files"
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_56 Err(e.into()),
+                        Err(e) => break 'defer_57 Err(e.into()),
                     },
                     1
                 );
@@ -1669,7 +1738,171 @@ fn execute_honors_userprofile_global_gitignore_via_walk_resolve_global_ignore_en
             }
         };
         let _ = rt::sys::fs::remove_tree(&dir);
-        end_56__
+        end_57__
+    });
+}
+
+#[test]
+fn walk_isolates_gitignore_at_git_boundaries_while_honoring_local_gitignore_outside_a_repo() {
+    rt::testing::check(|| {
+        let _layer_63 = rt::sys::SystemEnv::provide();
+        let _layer_64 = rt::sys::SystemFs::provide();
+
+        let dir: Str = fresh_dir("git_boundary")?;
+        let end_62__ = 'defer_62: {
+            let outer: Str = rt::path::join(&dir, "outer");
+            let repo: Str = rt::path::join(&outer, "repo");
+            let repo_sub: Str = rt::path::join(&repo, "sub");
+            let nested: Str = rt::path::join(&repo, "nested");
+            let plain: Str = rt::path::join(&dir, "plain");
+            let plain_sub: Str = rt::path::join(&plain, "sub");
+            match rt::sys::fs::make_dir_all(&rt::path::join(&repo, ".git")) {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match rt::sys::fs::make_dir_all(&repo_sub) {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match rt::sys::fs::make_dir_all(&rt::path::join(&nested, ".git")) {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match rt::sys::fs::make_dir_all(&plain_sub) {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(&rt::path::join(&outer, ".gitignore"), "*\n") {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(&rt::path::join(&repo, ".gitignore"), "*.gen.rs\n") {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(&rt::path::join(&repo, "keep.rs"), "fn keep() {}\n") {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(&rt::path::join(&repo, "drop1.gen.rs"), "fn d1() {}\n") {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(&rt::path::join(&repo, "drop2.gen.rs"), "fn d2() {}\n") {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(&rt::path::join(&repo_sub, "sub_keep.rs"), "fn sk() {}\n") {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(
+                &rt::path::join(&repo_sub, "sub_drop.gen.rs"),
+                "fn sd() {}\n",
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(&rt::path::join(&nested, "inner.gen.rs"), "fn inner() {}\n") {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(&rt::path::join(&plain, ".gitignore"), "*.gen.rs\n") {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(&rt::path::join(&plain, "keep.rs"), "fn keep() {}\n") {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(&rt::path::join(&plain, "drop.gen.rs"), "fn drop() {}\n") {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(&rt::path::join(&plain_sub, "sub_keep.rs"), "fn psk() {}\n") {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            match write_str(
+                &rt::path::join(&plain_sub, "sub_drop.gen.rs"),
+                "fn psd() {}\n",
+            ) {
+                Ok(v) => v,
+                Err(e) => break 'defer_62 Err(e.into()),
+            };
+            let sel = Selection {
+                mask: match build_type_mask(&Vec::new()) {
+                    Ok(v) => v,
+                    Err(e) => break 'defer_62 Err(e.into()),
+                },
+                hidden: false,
+                files: false,
+                relative: false,
+            };
+            let mut repo_res = Results::empty();
+            walk_root(
+                &rt::OsPath::from_str(&repo),
+                0,
+                sel,
+                false,
+                &[],
+                &None,
+                2,
+                &mut repo_res,
+            );
+            assert!(
+                repo_res.diagnostics.is_empty()
+                    && repo_res.totals[LangId::Rust.index() as usize].files == 3
+            );
+            let mut repo_sub_res = Results::empty();
+            walk_root(
+                &rt::OsPath::from_str(&repo_sub),
+                0,
+                sel,
+                false,
+                &[],
+                &None,
+                1,
+                &mut repo_sub_res,
+            );
+            assert!(
+                repo_sub_res.diagnostics.is_empty()
+                    && repo_sub_res.totals[LangId::Rust.index() as usize].files == 1
+            );
+            let mut plain_res = Results::empty();
+            walk_root(
+                &rt::OsPath::from_str(&plain),
+                0,
+                sel,
+                false,
+                &[],
+                &None,
+                1,
+                &mut plain_res,
+            );
+            assert!(
+                plain_res.diagnostics.is_empty()
+                    && plain_res.totals[LangId::Rust.index() as usize].files == 2
+            );
+            let mut plain_sub_res = Results::empty();
+            walk_root(
+                &rt::OsPath::from_str(&plain_sub),
+                0,
+                sel,
+                false,
+                &[],
+                &None,
+                1,
+                &mut plain_sub_res,
+            );
+            assert!(
+                plain_sub_res.diagnostics.is_empty()
+                    && plain_sub_res.totals[LangId::Rust.index() as usize].files == 1
+            );
+            Ok(())
+        };
+        rt::sys::fs::remove_tree(&dir).unwrap_or_else(|_| ());
+        end_62__
     });
 }
 
@@ -1706,33 +1939,33 @@ fn thread_budget_parses_auto_last_wins_and_malformed_counts() {
 #[test]
 fn parallel_subtrees_inherit_ignore_rules_and_produce_the_serial_file_report() {
     rt::testing::check(|| {
-        let _layer_65 = rt::sys::SystemFs::provide();
-        let _layer_66 = rt::sys::SystemEnv::provide();
-        let _layer_67 = rt::sys::SystemStdio::provide();
+        let _layer_69 = rt::sys::SystemFs::provide();
+        let _layer_70 = rt::sys::SystemEnv::provide();
+        let _layer_71 = rt::sys::SystemStdio::provide();
 
         let dir = fresh_dir("parallel")?;
-        let end_61__ = 'defer_61: {
+        let end_65__ = 'defer_65: {
             match write_str(&rt::text(&[&dir, &"/.gitignore"]), "src/*/generated.rs\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_61 Err(e.into()),
+                Err(e) => break 'defer_65 Err(e.into()),
             };
             for i in 0..12u64 {
                 let sub = rt::text(&[&dir, &"/src/d", &i]);
                 match rt::sys::fs::make_dir_all(&sub) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_61 Err(e.into()),
+                    Err(e) => break 'defer_65 Err(e.into()),
                 };
                 match write_str(&rt::text(&[&sub, &"/.ignore"]), "*.go\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_61 Err(e.into()),
+                    Err(e) => break 'defer_65 Err(e.into()),
                 };
                 match write_str(&rt::text(&[&sub, &"/generated.rs"]), "// generated\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_61 Err(e.into()),
+                    Err(e) => break 'defer_65 Err(e.into()),
                 };
                 match write_str(&rt::text(&[&sub, &"/skipped.go"]), "package skipped\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_61 Err(e.into()),
+                    Err(e) => break 'defer_65 Err(e.into()),
                 };
                 for j in 0..4u64 {
                     match write_str(
@@ -1740,7 +1973,7 @@ fn parallel_subtrees_inherit_ignore_rules_and_produce_the_serial_file_report() {
                         "// hi\nfn main() {}\n",
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_61 Err(e.into()),
+                        Err(e) => break 'defer_65 Err(e.into()),
                     };
                 }
             }
@@ -1763,12 +1996,12 @@ fn parallel_subtrees_inherit_ignore_rules_and_produce_the_serial_file_report() {
             for args in modes.iter() {
                 let mut serial = match parse_args(args) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_61 Err(e.into()),
+                    Err(e) => break 'defer_65 Err(e.into()),
                 };
                 serial.threads = 1;
                 let mut parallel = match parse_args(args) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_61 Err(e.into()),
+                    Err(e) => break 'defer_65 Err(e.into()),
                 };
                 parallel.threads = 4;
                 let mut a = Bytes::new();
@@ -1780,22 +2013,22 @@ fn parallel_subtrees_inherit_ignore_rules_and_produce_the_serial_file_report() {
                     let doc = match rt::json::decode::<Value>(
                         &(match bytes_to_str(&a) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_61 Err(e.into()),
+                            Err(e) => break 'defer_65 Err(e.into()),
                         }),
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_61 Err(e.into()),
+                        Err(e) => break 'defer_65 Err(e.into()),
                     };
                     assert_eq!(
                         match json_u64(
                             &(match doc.get("total") {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_61 Err(e.into()),
+                                Err(e) => break 'defer_65 Err(e.into()),
                             }),
                             "files"
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_61 Err(e.into()),
+                            Err(e) => break 'defer_65 Err(e.into()),
                         },
                         48
                     );
@@ -1804,71 +2037,71 @@ fn parallel_subtrees_inherit_ignore_rules_and_produce_the_serial_file_report() {
             Ok(())
         };
         let _ = rt::sys::fs::remove_tree(&dir);
-        end_61__
+        end_65__
     });
 }
 
 #[test]
 fn execute_skips_fifo_and_dev_zero_gitignore_without_hanging_or_oom_while_counting_sibling_files() {
     rt::testing::check(|| {
-        let _layer_69 = rt::sys::SystemFs::provide();
-        let _layer_70 = rt::sys::SystemEnv::provide();
-        let _layer_71 = rt::sys::SystemProcess::provide();
-        let _layer_72 = rt::sys::stdio::Null::provide();
+        let _layer_73 = rt::sys::SystemFs::provide();
+        let _layer_74 = rt::sys::SystemEnv::provide();
+        let _layer_75 = rt::sys::SystemProcess::provide();
+        let _layer_76 = rt::sys::stdio::Null::provide();
 
         let dir: Str = fresh_dir("hostile_ig")?;
-        let end_68__ = 'defer_68: {
+        let end_72__ = 'defer_72: {
             let fifo_dir: Str = rt::path::join(&dir, "fifo");
             match rt::sys::fs::make_dir_all(&fifo_dir.clone()) {
                 Ok(v) => v,
-                Err(e) => break 'defer_68 Err(e.into()),
+                Err(e) => break 'defer_72 Err(e.into()),
             };
             match write_str(&rt::path::join(&fifo_dir, "d.c"), "int d;\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_68 Err(e.into()),
+                Err(e) => break 'defer_72 Err(e.into()),
             };
             let mut mk = rt::sys::command("mkfifo");
             rt::sys::arg(&mut mk, &rt::path::join(&fifo_dir, ".gitignore"));
             let _ = match rt::sys::process::run(&mk) {
                 Ok(v) => v,
-                Err(e) => break 'defer_68 Err(e.into()),
+                Err(e) => break 'defer_72 Err(e.into()),
             };
             let mut out_f: Bytes = Bytes::new();
             let of: Options = match parse_args(&vec![Str::lit("--json"), fifo_dir]) {
                 Ok(v) => v,
-                Err(e) => break 'defer_68 Err(e.into()),
+                Err(e) => break 'defer_72 Err(e.into()),
             };
             assert_eq!(execute(&of, &mut out_f), 0);
             let vf: Value = match rt::json::decode::<Value>(
                 &(match bytes_to_str(&out_f) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_68 Err(e.into()),
+                    Err(e) => break 'defer_72 Err(e.into()),
                 }),
             ) {
                 Ok(v) => v,
-                Err(e) => break 'defer_68 Err(e.into()),
+                Err(e) => break 'defer_72 Err(e.into()),
             };
             assert_eq!(
                 match json_u64(
                     &(match vf.get("total") {
                         Ok(v) => v,
-                        Err(e) => break 'defer_68 Err(e.into()),
+                        Err(e) => break 'defer_72 Err(e.into()),
                     }),
                     "files"
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_68 Err(e.into()),
+                    Err(e) => break 'defer_72 Err(e.into()),
                 },
                 1
             );
             let zero_dir: Str = rt::path::join(&dir, "zero");
             match rt::sys::fs::make_dir_all(&zero_dir.clone()) {
                 Ok(v) => v,
-                Err(e) => break 'defer_68 Err(e.into()),
+                Err(e) => break 'defer_72 Err(e.into()),
             };
             match write_str(&rt::path::join(&zero_dir, "e.c"), "int e;\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_68 Err(e.into()),
+                Err(e) => break 'defer_72 Err(e.into()),
             };
             let mut ln = rt::sys::command("ln");
             rt::sys::arg(&mut ln, "-s");
@@ -1876,40 +2109,40 @@ fn execute_skips_fifo_and_dev_zero_gitignore_without_hanging_or_oom_while_counti
             rt::sys::arg(&mut ln, &rt::path::join(&zero_dir, ".gitignore"));
             let _ = match rt::sys::process::run(&ln) {
                 Ok(v) => v,
-                Err(e) => break 'defer_68 Err(e.into()),
+                Err(e) => break 'defer_72 Err(e.into()),
             };
             let mut out_z: Bytes = Bytes::new();
             let oz: Options = match parse_args(&vec![Str::lit("--json"), zero_dir]) {
                 Ok(v) => v,
-                Err(e) => break 'defer_68 Err(e.into()),
+                Err(e) => break 'defer_72 Err(e.into()),
             };
             assert_eq!(execute(&oz, &mut out_z), 0);
             let vz: Value = match rt::json::decode::<Value>(
                 &(match bytes_to_str(&out_z) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_68 Err(e.into()),
+                    Err(e) => break 'defer_72 Err(e.into()),
                 }),
             ) {
                 Ok(v) => v,
-                Err(e) => break 'defer_68 Err(e.into()),
+                Err(e) => break 'defer_72 Err(e.into()),
             };
             assert_eq!(
                 match json_u64(
                     &(match vz.get("total") {
                         Ok(v) => v,
-                        Err(e) => break 'defer_68 Err(e.into()),
+                        Err(e) => break 'defer_72 Err(e.into()),
                     }),
                     "files"
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_68 Err(e.into()),
+                    Err(e) => break 'defer_72 Err(e.into()),
                 },
                 1
             );
             Ok(())
         };
         let _ = rt::sys::fs::remove_tree(&dir);
-        end_68__
+        end_72__
     });
 }
 
@@ -1929,10 +2162,10 @@ pub(crate) fn run_chmod(mode: &str, path: &str) -> bool {
     let mut cmd: Command = rt::sys::command("chmod");
     rt::sys::arg(&mut cmd, mode);
     rt::sys::arg(&mut cmd, path);
-    match 'try_74: {
+    match 'try_78: {
         let out: Output = match rt::sys::process::run_status(&cmd) {
             Ok(v) => v,
-            Err(e) => break 'try_74 Err(e),
+            Err(e) => break 'try_78 Err(e),
         };
         Ok(matches!(out.status, Exit::Code(0)))
     } {
@@ -2200,23 +2433,56 @@ impl rt::sys::Fs for FaultFs {
     fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
         rt::sys::fs::read(path)
     }
+    /// Appends the whole file at `path` to `into`, so a caller reading many files reuses one
+    /// buffer. A failure leaves the bytes and length of `into` as they were; its capacity may
+    /// have grown.
     fn read_into(&self, path: &str, into: &mut Bytes) -> Result<(), IoError> {
         rt::sys::fs::read_into(path, into)
     }
     fn read_text(&self, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
         rt::sys::fs::read_text(path)
     }
+    /// Replaces `path` with `bytes`. Under [[std.sys.SystemFs]], delegates to
+    /// [[std.os.save_atomic]]: writes a sibling temporary file, flushes file data to stable
+    /// storage (`fsync` or its platform equivalent), atomically renames it over `path`, and syncs
+    /// the parent directory. On POSIX, replacing an existing regular file preserves its `0777`
+    /// mode bits; creating a new file uses mode `0600` masked by `umask`.
+    ///
+    /// [[std.sys.Fs.write_atomic]] also uses a sibling temporary file and atomic rename, but omits
+    /// `fsync`, so use it for fast atomic replacement when power-loss durability is not required.
+    /// [[std.sys.Fs.open]] (or [[std.sys.Fs.open_mode_os]]) with [[std.sys.Fs.write_all]] streams
+    /// directly without temporary files or `fsync`. Use [[std.sys.Fs.write_durable]] for explicit
+    /// [[std.os.SyncMode]] control.
     fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
         rt::sys::fs::write(path, bytes)
     }
+    /// What `dir` holds, without `.`, `..` or names that aren't UTF-8. [[std.sys.SystemFs]] sorts it
+    /// by name.
     fn list(&self, dir: &str) -> Result<Vec<DirEntry>, IoError> {
         rt::sys::fs::list(dir)
     }
+    /// Lists `dir` as [[std.sys.Fs.list]] does, plus the raw bytes of any entry name that is not
+    /// valid UTF-8 (`invalid`). UTF-8-only virtual layers inherit empty `invalid` via `list`.
+    fn list_lossless(&self, dir: &str) -> Result<DirListing, IoError> {
+        rt::sys::fs::list_lossless(dir)
+    }
+    /// Metadata for `path` itself, the entry a symbolic link is rather than its target (`lstat`):
+    /// a link answers `kind = FileKind.Symlink`, so a caller tells the two apart. [[std.sys.Fs.lstat]]
+    /// spells the same guarantee for code where the `lstat` answer is the point.
     fn stat(&self, path: &str) -> Result<Stat, IoError> {
         rt::sys::fs::stat(path)
     }
+    /// The metadata of the file open as `fd` (`fstat`), in the shape `stat` answers for a path.
+    /// A caller can compare its file_id with the path's without closing the descriptor.
     fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
         rt::sys::fs::stat_fd(fd)
+    }
+    /// Initial byte reservation hint (at most `READ_BACKED_PREALLOC_CAP`) for
+    /// [[std.sys.Fs.read_regular_bounded_fd]] on regular files larger than `READ_PREALLOC_CAP`.
+    /// Defaults to `READ_PREALLOC_CAP` (and `priv` keeps it out of the public surface and implicit
+    /// `..` forwarding); [[std.sys.SystemFs]] answers the block-backed `fstat` hint.
+    fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+        rt::sys::fs::read_prealloc_fd(_fd)
     }
     fn remove(&self, path: &str) -> Result<(), IoError> {
         rt::sys::fs::remove(path)
@@ -2224,24 +2490,41 @@ impl rt::sys::Fs for FaultFs {
     fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
         rt::sys::fs::rename(from, to)
     }
+    /// Creates `path` atomically with permission bits `mode` (masked by umask; e.g. `0o700` = `448`
+    /// for private scratch directories). In-memory/simulated layers ignore POSIX mode bits.
     fn create_dir_mode(&self, path: &str, mode: u32) -> Result<(), IoError> {
         rt::sys::fs::create_dir_mode(path, mode)
     }
     fn read_link(&self, path: &str) -> Result<Str, IoError> {
         rt::sys::fs::read_link(path)
     }
+    /// Resolves `path` against the working directory, expanding symbolic links and folding `.`
+    /// and `..`. Missing trailing components stay folded after their resolved prefix; an empty
+    /// path or a missing component before `..` fails `NotFound`, a non-directory parent
+    /// (including before `..`) fails `NotDir`, and a symlink cycle fails `ELOOP`. If the path
+    /// or a link in its final component ends in a separator or a `.` component, resolving
+    /// an existing non-directory fails `NotDir`.
     fn resolve(&self, path: &str) -> Result<Str, IoError> {
         rt::sys::fs::resolve(path)
     }
+    /// Whether anything stands at `path` (`lstat`, so a dangling symlink counts). A missing
+    /// entry, or a parent that is no directory, answers `false`; any other failure fails.
     fn exists(&self, path: &str) -> Result<bool, IoError> {
         rt::sys::fs::exists(path)
     }
+    /// Makes the directory `path` and every missing one above it, like `mkdir -p`. A directory
+    /// or symlink already standing at a step is fine; anything else in the way fails `Exists`.
     fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
         rt::sys::fs::make_dir_all(path)
     }
+    /// Removes the file, link or whole directory tree at `path`, like `rm -r`, unlinking a
+    /// symlink and never following it. A `path` that is already gone is done, not a failure.
+    /// When removing an entry inside a directory fails, `IoError.path` names that entry.
     fn remove_tree(&self, path: &str) -> Result<(), IoError> {
         rt::sys::fs::remove_tree(path)
     }
+    /// Opens `path` as `how` asks (permission bits `0644` when it creates the file). The
+    /// descriptor is close-on-exec, and `close` is the only way to give it back.
     fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
         rt::sys::fs::open(path, how)
     }
@@ -2257,35 +2540,78 @@ impl rt::sys::Fs for FaultFs {
             Err(k) => Err(rt::sys::io(fault_io_kind(k), "")),
         }
     }
+    /// Writes all of `bytes` to `fd`.
     fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
         rt::sys::fs::write_all(fd, bytes)
     }
+    /// Flushes `fd`'s written bytes as `how` asks (`std.os.sync_as`).
     fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
         rt::sys::fs::sync(fd, how)
     }
+    /// Takes the advisory lock `how` names on `fd`, or releases it (`Unlock`). A whole-file lock
+    /// request replaces the previous whole-file mode for the same open file description; repeating
+    /// a held mode does not stack another lock. Conversion between shared and exclusive need not be
+    /// atomic: on Linux and Windows the previous lock may be released before the new mode is
+    /// acquired, and if acquiring the new mode then fails, the previous lock is not restored. All
+    /// byte-range modes (`Range*`, including `RangeTestExclusive` and `RangeUnlock`) require
+    /// `len > 0` and `start + len <= std.sys.MAX_FILE_LEN`; `len == 0` or a range past
+    /// `std.sys.MAX_FILE_LEN` fails with `IoKind.Invalid` (`EINVAL`). On Windows, byte-range modes
+    /// overlapping the reserved sentinel byte `0x7FFF_FFFF_0000_0000` also fail with
+    /// `IoKind.Invalid` (`EINVAL`). To test a whole-file lock without waiting, open the file again
+    /// and lock that descriptor with `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone
+    /// holds it.
     fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
         rt::sys::fs::lock(fd, how)
     }
+    /// The size in bytes of the file open as `fd` (`fstat`).
     fn size(&self, fd: Fd) -> Result<u64, IoError> {
         rt::sys::fs::size(fd)
     }
+    /// Appends up to `len` bytes of the file open as `fd`, from file offset `at`, to `into`
+    /// (`pread`, so the descriptor's own offset is neither read nor moved): how many landed,
+    /// fewer than `len` only at end of file. A failure leaves `into` as it was.
     fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
         rt::sys::fs::read_at(fd, at, len, into)
     }
+    /// Writes all of `bytes` to the file open as `fd` starting at file offset `at` (`pwrite`, so
+    /// the descriptor's own offset is neither read nor moved), returning `bytes.len` once all bytes
+    /// have landed. Rejects `at > MAX_FILE_LEN`, `at + bytes.len > MAX_FILE_LEN`, `OpenHow.Append`
+    /// (`Invalid` / `EINVAL`), and read-only descriptors (`io_of(EBADF)`).
     fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
         rt::sys::fs::write_at(fd, at, bytes)
     }
+    /// Cuts or extends the file open as `fd` to exactly `len` bytes (`ftruncate`); an
+    /// extension reads back as zeros.
     fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
         rt::sys::fs::truncate(fd, len)
     }
+    /// Returns `(pid, nonce)` to seed exclusive sibling temp filenames beside `leaf` in
+    /// [[std.sys.Fs.write_atomic]]: real `(getpid, temp_nonce)` on host filesystems and
+    /// deterministic `(0, 0)` on virtual or simulated filesystems.
     fn temp_seed(&self, leaf: &str) -> (i32, u64) {
         rt::sys::fs::temp_seed(leaf)
     }
+    /// Copies the regular file at `from` to `to` under `opts`, answering the bytes copied.
+    /// Never follows symlinks at either end, rejects self-copy/hardlinks, and publishes atomically.
     fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
         rt::sys::fs::copy_file_with(from, to, opts)
     }
     fn native_fd(&self, _fd: Fd) -> Option<NativeFileFd> {
         None
+    }
+    /// Whether the caller may create, write, rename and remove entries directly beneath
+    /// this directory and its pinned subdirectories using native descriptor-relative calls.
+    /// A reopened directory must match the still-open `dir` by file identity. Forwarding
+    /// [[std.sys.Fs.native_fd]] alone leaves these mutations under layer control.
+    fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
+        rt::sys::fs::allow_native_child_mutations(_dir)
+    }
+    /// Sealed token gating the file-watcher helpers (`std.sys.pal_watch_*`), which call the system
+    /// directly with paths and descriptor numbers of the caller's choosing. Defaults to `None` (and
+    /// `priv` prevents external calls and implicit `..` forwarding), so a layer that narrows
+    /// `std.sys.Fs` turns them off; only [[std.sys.SystemFs]] returns `Some`.
+    fn native_watch_token(&self) -> Option<NativeWatchToken> {
+        rt::sys::fs::native_watch_token()
     }
     fn close(&self, fd: Fd) -> Result<(), IoError> {
         fault_fs_ctrl::note_close();
@@ -2299,44 +2625,110 @@ impl rt::sys::Fs for FaultFs {
         fault_fs_ctrl::note_open();
         Ok(fd)
     }
+    /// Appends the whole file at lossless `OsPath` `path` to `into`.
     fn read_into_os(&self, path: &OsPath, into: &mut Bytes) -> Result<(), IoError> {
         rt::sys::fs::read_into_os(path, into)
     }
+    /// Durably writes `bytes` to lossless `OsPath` `path` (`save_atomic`).
     fn write_os(&self, path: &OsPath, bytes: &Vec<u8>) -> Result<(), IoError> {
         rt::sys::fs::write_os(path, bytes)
     }
+    /// Metadata for lossless `OsPath` `path` itself without following a final symbolic link (`lstat`).
     fn stat_os(&self, path: &OsPath) -> Result<Stat, IoError> {
         rt::sys::fs::stat_os(path)
     }
+    /// Metadata for lossless `OsPath` `path` following symbolic links (`stat`).
     fn stat_follow_os(&self, path: &OsPath) -> Result<Stat, IoError> {
         rt::sys::fs::stat_follow_os(path)
     }
+    /// Whether anything stands at lossless `OsPath` `path` (`lstat`, so a dangling symlink counts).
     fn exists_os(&self, path: &OsPath) -> Result<bool, IoError> {
         rt::sys::fs::exists_os(path)
     }
+    /// Removes the file, symlink, or empty directory at lossless `OsPath` `path`.
     fn remove_os(&self, path: &OsPath) -> Result<(), IoError> {
         rt::sys::fs::remove_os(path)
     }
+    /// Atomically renames lossless `OsPath` `from` over `to`.
     fn rename_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
         rt::sys::fs::rename_os(from, to)
     }
+    /// Hard-links lossless `OsPath` `from` to `to`, failing `Exists` if `to` already exists.
     fn link_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
         rt::sys::fs::link_os(from, to)
     }
+    /// Creates a symbolic link at `link` pointing to `target` (`symlinkat(2)` on POSIX). Fails
+    /// `ENOSYS` on Windows, WASM, and virtual layers unless overridden (implemented by
+    /// [[std.sys.MemFs]] and [[std.sys.SimFs]]).
+    fn symlink(&self, _target: &str, link: &str) -> Result<(), IoError> {
+        rt::sys::fs::symlink(_target, link)
+    }
+    /// Creates directory at lossless `OsPath` `path` with permission bits `mode`.
     fn create_dir_mode_os(&self, path: &OsPath, mode: u32) -> Result<(), IoError> {
         rt::sys::fs::create_dir_mode_os(path, mode)
     }
+    /// Flushes directory metadata at lossless `OsPath` `dir` (`""` means working directory `"."`).
     fn sync_dir_os(&self, dir: &OsPath) -> Result<(), IoError> {
         rt::sys::fs::sync_dir_os(dir)
     }
+    /// Maps regular file at lossless `OsPath` `path` read-only as a linear `std.ReadMap`.
     fn mmap_ro_os(&self, path: &OsPath) -> Result<ReadMap, IoError> {
         rt::sys::fs::mmap_ro_os(path)
     }
+    /// Maps the regular file already open as `fd` read-only over that descriptor, without
+    /// re-resolving any path (no TOCTOU): `SystemFs` maps it directly with one `fstat`, while
+    /// `MemFs`/`SimFs` answer an owned point-in-time snapshot of the open descriptor's bytes.
     fn mmap_ro_fd(&self, fd: Fd) -> Result<ReadMap, IoError> {
         rt::sys::fs::mmap_ro_fd(fd)
     }
+    /// Maps the shared-memory regular file already open as `fd` read-only as an aliasing-safe
+    /// `std.SharedReadMap`: another process may write the pages concurrently, so reads go only
+    /// through bounds-checked atomic loads (`load_u32_le`, `load_u64_le`, `copy_out`).
     fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
         rt::sys::fs::mmap_shm_ro_fd(fd)
+    }
+    fn read_some_max(&self, _fd: Fd, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
+        Err(rt::sys::io_of(libc::ENOTSUP, ""))
+    }
+    /// Atomically exchanges the directory entries at `from` and `to` without following a trailing
+    /// symbolic link on either path (`renameat2(RENAME_EXCHANGE)` on Linux,
+    /// `renameatx_np(RENAME_SWAP)` on macOS). Both paths must already exist on the same filesystem
+    /// and may differ in kind (for example a regular file and a directory, or a file and a
+    /// symbolic link). Exchanging an existing path with itself is a no-op; a missing path leaves
+    /// the other untouched and fails `NotFound`. Never simulates exchange with a non-atomic
+    /// multi-step rename: [[std.sys.SystemFs]] fails `std.os.ENOTSUP` on Windows, `std.os.ENOSYS`
+    /// on WASM, and propagates unsupported-filesystem errors unchanged. Layers that do not
+    /// override this op fail `std.os.ENOTSUP`.
+    fn exchange(&self, _from: &str, _to: &str) -> Result<(), IoError> {
+        rt::sys::fs::exchange(_from, _to)
+    }
+    /// Sets access and modification timestamps on `path`, following a trailing symbolic link
+    /// (`utimensat(AT_FDCWD, path, times, 0)` on POSIX; `SetFileInformationByHandle(FileBasicInfo)`
+    /// on Windows). Because [[std.sys.Stat]] exposes only `modified`, [[std.sys.MemFs]] and
+    /// [[std.sys.SimFs]] accept `atime` and store only `mtime`. Both virtual layers use a
+    /// deterministic counter updated only by `set_times*`, not wall-clock writes or truncates.
+    /// Fails `ENOSYS` on WASM and on layers that do not override this op.
+    fn set_times(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+        rt::sys::fs::set_times(path, _atime, _mtime)
+    }
+    /// Sets access and modification timestamps on `path` without following a trailing symbolic link
+    /// (`utimensat(AT_FDCWD, path, times, AT_SYMLINK_NOFOLLOW)` on POSIX; `FILE_FLAG_OPEN_REPARSE_POINT`
+    /// on Windows), so dangling symbolic links succeed. Fails `ENOSYS` on WASM and on layers that
+    /// do not override this op.
+    fn set_times_nofollow(
+        &self,
+        path: &str,
+        _atime: FileTime,
+        _mtime: FileTime,
+    ) -> Result<(), IoError> {
+        rt::sys::fs::set_times_nofollow(path, _atime, _mtime)
+    }
+    /// Sets access and modification timestamps on open descriptor `fd` (`futimens(2)` on POSIX;
+    /// `SetFileInformationByHandle(FileBasicInfo)` with a `ReOpenFile` fallback on Windows). Works
+    /// on read-only and directory descriptors on POSIX, Windows, [[std.sys.MemFs]], and
+    /// [[std.sys.SimFs]]. Fails `ENOSYS` on WASM and on layers that do not override this op.
+    fn set_times_fd(&self, _fd: Fd, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+        rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
     }
 }
 
@@ -2344,102 +2736,102 @@ impl rt::sys::Fs for FaultFs {
 fn nested_ignore_dirs_publish_and_resolve_digbank_across_child_subtrees_without_leaking_to_siblings_or_parent()
  {
     rt::testing::check(|| {
-        let _layer_79 = rt::sys::SystemFs::provide();
-        let _layer_80 = rt::sys::SystemEnv::provide();
-        let _layer_81 = rt::sys::stdio::Capture::provide();
+        let _layer_83 = rt::sys::SystemFs::provide();
+        let _layer_84 = rt::sys::SystemEnv::provide();
+        let _layer_85 = rt::sys::stdio::Capture::provide();
 
         let dir: Str = fresh_dir("digbank")?;
-        let end_78__ = 'defer_78: {
+        let end_82__ = 'defer_82: {
             match rt::sys::fs::make_dir_all(&rt::text(&[&dir, &"/a/sub/deep"])) {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match rt::sys::fs::make_dir_all(&rt::text(&[&dir, &"/a/other/c1"])) {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match rt::sys::fs::make_dir_all(&rt::text(&[&dir, &"/a/other/c2"])) {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match rt::sys::fs::make_dir_all(&rt::text(&[&dir, &"/sibling/nested"])) {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/root.go"]), "package root\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/.gitignore"]), "*.go\n!keep.go\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/top.go"]), "package top\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/keep.go"]), "package keep\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/sub/.ignore"]), "*.py\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/sub/child.go"]), "package child\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/sub/keep.go"]), "package keep\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/sub/child.rs"]), "fn child() {}\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/sub/deep/leaf.go"]), "package leaf\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/sub/deep/drop.py"]), "x = 1\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/sub/deep/leaf.rs"]), "fn leaf() {}\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/other/skip.go"]), "package skip\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/other/stay.py"]), "y = 2\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/other/c1/drop1.go"]), "package d1\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/a/other/c2/drop2.go"]), "package d2\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/sibling/sib.go"]), "package sib\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(&rt::text(&[&dir, &"/sibling/sib.py"]), "z = 3\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             match write_str(
                 &rt::text(&[&dir, &"/sibling/nested/nest.go"]),
                 "package nest\n",
             ) {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             let serial: Options = match parse_args(&vec![
                 Str::lit("--json"),
@@ -2451,7 +2843,7 @@ fn nested_ignore_dirs_publish_and_resolve_digbank_across_child_subtrees_without_
                 dir.clone(),
             ]) {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             let parallel: Options = match parse_args(&vec![
                 Str::lit("--json"),
@@ -2463,7 +2855,7 @@ fn nested_ignore_dirs_publish_and_resolve_digbank_across_child_subtrees_without_
                 dir.clone(),
             ]) {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             let mut out_s: Bytes = Bytes::new();
             let mut out_p: Bytes = Bytes::new();
@@ -2473,35 +2865,35 @@ fn nested_ignore_dirs_publish_and_resolve_digbank_across_child_subtrees_without_
             assert_eq!(
                 &*(match rt::sys::stdio::Capture::stderr_text() {
                     Ok(v) => v,
-                    Err(e) => break 'defer_78 Err(e.into()),
+                    Err(e) => break 'defer_82 Err(e.into()),
                 }),
                 ""
             );
             let doc: Value = match rt::json::decode::<Value>(
                 &(match bytes_to_str(&out_p) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_78 Err(e.into()),
+                    Err(e) => break 'defer_82 Err(e.into()),
                 }),
             ) {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             assert_eq!(
                 match json_u64(
                     &(match doc.get("total") {
                         Ok(v) => v,
-                        Err(e) => break 'defer_78 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     }),
                     "files"
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_78 Err(e.into()),
+                    Err(e) => break 'defer_82 Err(e.into()),
                 },
                 9
             );
             let paths: Vec<Str> = match json_report_paths(&doc) {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             assert_eq!(paths.len() as u64, 9);
             assert!(has_path(&paths, "root.go"));
@@ -2526,36 +2918,36 @@ fn nested_ignore_dirs_publish_and_resolve_digbank_across_child_subtrees_without_
                 dir.clone(),
             ]) {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             let mut out_n: Bytes = Bytes::new();
             assert_eq!(execute(&no_ig, &mut out_n), 0);
             let doc_n: Value = match rt::json::decode::<Value>(
                 &(match bytes_to_str(&out_n) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_78 Err(e.into()),
+                    Err(e) => break 'defer_82 Err(e.into()),
                 }),
             ) {
                 Ok(v) => v,
-                Err(e) => break 'defer_78 Err(e.into()),
+                Err(e) => break 'defer_82 Err(e.into()),
             };
             assert_eq!(
                 match json_u64(
                     &(match doc_n.get("total") {
                         Ok(v) => v,
-                        Err(e) => break 'defer_78 Err(e.into()),
+                        Err(e) => break 'defer_82 Err(e.into()),
                     }),
                     "files"
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_78 Err(e.into()),
+                    Err(e) => break 'defer_82 Err(e.into()),
                 },
                 16
             );
             Ok(())
         };
         let _ = rt::sys::fs::remove_tree(&dir);
-        end_78__
+        end_82__
     });
 }
 
@@ -2564,11 +2956,11 @@ fn count_fd_grows_undersized_buffers_and_streams_256_kib_bom_crlf_block_comment_
  {
     rt::testing::check(|| {
         {
-            let _layer_85 = rt::sys::SystemEnv::provide();
-            let _layer_86 = rt::sys::SystemFs::provide();
+            let _layer_89 = rt::sys::SystemEnv::provide();
+            let _layer_90 = rt::sys::SystemFs::provide();
 
             let dir: Str = fresh_dir("count_fd")?;
-            let end_82__ = 'defer_82: {
+            let end_86__ = 'defer_86: {
                 let sp: LangSpec = spec_of("a.rs");
                 // 1. >300 KiB file with leading UTF-8 BOM, CRLF split across 256 KiB, comments, blanks, and code.
                 let p_crlf: Str = rt::text(&[&dir, &"/bom_crlf.blood"]);
@@ -2594,20 +2986,20 @@ fn count_fd_grows_undersized_buffers_and_streams_256_kib_bom_crlf_block_comment_
                 assert!(d_crlf.len() > 300000);
                 match write_bytes(&p_crlf, &d_crlf) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 let mut b_zero: Bytes = Bytes::new();
                 assert_eq!(b_zero.capacity() as u64, 0);
                 let got_zero: Option<Counts> = match count_fd_file(&p_crlf, sp, &mut b_zero) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 assert!(b_zero.capacity() as u64 >= READ_CHUNK);
                 let mut rbuf: Bytes = Bytes::with_capacity(READ_CHUNK as usize);
                 assert_eq!(rbuf.capacity() as u64, READ_CHUNK);
                 let got_crlf: Option<Counts> = match count_fd_file(&p_crlf, sp, &mut rbuf) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 assert!(got_zero == got_crlf);
                 assert!(got_crlf == count_bytes(&d_crlf, sp));
@@ -2637,21 +3029,21 @@ fn count_fd_grows_undersized_buffers_and_streams_256_kib_bom_crlf_block_comment_
                 assert_eq!(d_blk_bom[READ_CHUNK as usize], 47);
                 match write_bytes(&p_blk_bom, &d_blk_bom) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 let mut tiny: Bytes = Bytes::with_capacity(16);
                 rt::push_bytes(&mut tiny, "stale".as_bytes());
                 assert!((tiny.capacity() as u64) < READ_CHUNK);
                 let got_tiny: Option<Counts> = match count_fd_file(&p_blk_bom, sp, &mut tiny) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 assert!(tiny.capacity() as u64 >= READ_CHUNK);
                 rbuf = Bytes::with_capacity(READ_CHUNK as usize);
                 assert_eq!(rbuf.capacity() as u64, READ_CHUNK);
                 let got_bb: Option<Counts> = match count_fd_file(&p_blk_bom, sp, &mut rbuf) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 assert!(got_tiny == got_bb);
                 assert!(got_bb == count_bytes(&d_blk_bom, sp));
@@ -2679,14 +3071,14 @@ fn count_fd_grows_undersized_buffers_and_streams_256_kib_bom_crlf_block_comment_
                 assert_eq!(d_blk[READ_CHUNK as usize], 47);
                 match write_bytes(&p_blk, &d_blk) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 rbuf = Bytes::with_capacity(READ_CHUNK as usize);
                 rt::push_bytes(&mut rbuf, "// leftover\n".as_bytes());
                 assert_eq!(rbuf.capacity() as u64, READ_CHUNK);
                 let got_b: Option<Counts> = match count_fd_file(&p_blk, sp, &mut rbuf) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 assert!(got_b == count_bytes(&d_blk, sp));
                 match got_b {
@@ -2709,7 +3101,7 @@ fn count_fd_grows_undersized_buffers_and_streams_256_kib_bom_crlf_block_comment_
                 assert!(
                     (match count_fd_file(&p_blk, sp, &mut rbuf) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_82 Err(e.into()),
+                        Err(e) => break 'defer_86 Err(e.into()),
                     }) == got_b
                 );
                 // 4. BOM + 4-byte UTF-8 sequence split 2+2 across the 256 KiB chunk boundary.
@@ -2726,13 +3118,13 @@ fn count_fd_grows_undersized_buffers_and_streams_256_kib_bom_crlf_block_comment_
                 assert_eq!(d_utf8[READ_CHUNK as usize], 0x94);
                 match write_bytes(&p_utf8, &d_utf8) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 rbuf = Bytes::with_capacity(READ_CHUNK as usize);
                 assert_eq!(rbuf.capacity() as u64, READ_CHUNK);
                 let got_u: Option<Counts> = match count_fd_file(&p_utf8, sp, &mut rbuf) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 assert!(got_u == count_bytes(&d_utf8, sp));
                 match got_u {
@@ -2756,25 +3148,25 @@ fn count_fd_grows_undersized_buffers_and_streams_256_kib_bom_crlf_block_comment_
                 let p_nul: Str = rt::text(&[&dir, &"/late_nul.blood"]);
                 match write_bytes(&p_empty, b"") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 match write_bytes(&p_bom, &[0xef, 0xbb, 0xbf]) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 match write_bytes(&p_small, &[0xef, 0xbb, 0xbf, 47, 47, 32, 99, 10, 120, 10]) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 rt::push_byte(&mut d_utf8, 0);
                 match write_bytes(&p_nul, &d_utf8) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 assert!(
                     (match count_fd_file(&p_empty, sp, &mut rbuf) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_82 Err(e.into()),
+                        Err(e) => break 'defer_86 Err(e.into()),
                     }) == (Some(Counts {
                         files: 1,
                         lines: 0,
@@ -2787,7 +3179,7 @@ fn count_fd_grows_undersized_buffers_and_streams_256_kib_bom_crlf_block_comment_
                 assert!(
                     (match count_fd_file(&p_bom, sp, &mut rbuf) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_82 Err(e.into()),
+                        Err(e) => break 'defer_86 Err(e.into()),
                     }) == (Some(Counts {
                         files: 1,
                         lines: 0,
@@ -2800,7 +3192,7 @@ fn count_fd_grows_undersized_buffers_and_streams_256_kib_bom_crlf_block_comment_
                 assert!(
                     (match count_fd_file(&p_small, sp, &mut rbuf) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_82 Err(e.into()),
+                        Err(e) => break 'defer_86 Err(e.into()),
                     }) == (Some(Counts {
                         files: 1,
                         lines: 2,
@@ -2815,14 +3207,14 @@ fn count_fd_grows_undersized_buffers_and_streams_256_kib_bom_crlf_block_comment_
                 assert!(matches!(
                     match count_fd_file(&p_nul, sp, &mut rbuf) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_82 Err(e.into()),
+                        Err(e) => break 'defer_86 Err(e.into()),
                     },
                     None
                 ));
                 // 6. Unreadable descriptor errors propagate cleanly as Errno.
                 let wfd: Fd = match rt::os::open(&p_empty, rt::os::O_WRONLY, 0) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_82 Err(e.into()),
+                    Err(e) => break 'defer_86 Err(e.into()),
                 };
                 let _wfd_guard = Scoped::new(wfd, rt::os::close_quiet);
                 let wres: Result<Option<Counts>, Errno> = count_fd(wfd, sp, &mut rbuf);
@@ -2832,7 +3224,7 @@ fn count_fd_grows_undersized_buffers_and_streams_256_kib_bom_crlf_block_comment_
                 Ok(())
             };
             let _ = rt::sys::fs::remove_tree(&dir);
-            end_82__
+            end_86__
         }
     });
 }
@@ -2842,112 +3234,112 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
  {
     rt::testing::check(|| {
         {
-            let _layer_89 = rt::sys::SystemFs::provide();
-            let _layer_90 = rt::sys::SystemEnv::provide();
-            let _layer_91 = rt::sys::stdio::Capture::provide();
+            let _layer_93 = rt::sys::SystemFs::provide();
+            let _layer_94 = rt::sys::SystemEnv::provide();
+            let _layer_95 = rt::sys::stdio::Capture::provide();
 
             let dir: Str = fresh_dir("symlinks")?;
-            let end_87__ = 'defer_87: {
+            let end_91__ = 'defer_91: {
                 match rt::sys::fs::make_dir_all(&rt::text(&[&dir, &"/outside"])) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::make_dir_all(&rt::text(&[&dir, &"/outside_dir"])) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::make_dir_all(&rt::text(&[&dir, &"/tree/sub"])) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match write_str(&rt::text(&[&dir, &"/outside/ext.rs"]), "fn ext() {}\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match write_str(
                     &rt::text(&[&dir, &"/outside_dir/deep.rs"]),
                     "fn deep() {}\n",
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match write_str(&rt::text(&[&dir, &"/tree/real.rs"]), "fn real() {}\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match write_str(&rt::text(&[&dir, &"/tree/sub/in.rs"]), "fn inside() {}\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/tree/real.rs"]),
                     &rt::text(&[&dir, &"/tree/link_in.rs"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/outside/ext.rs"]),
                     &rt::text(&[&dir, &"/tree/link_out.rs"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/outside_dir"]),
                     &rt::text(&[&dir, &"/tree/link_dir"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/tree/missing.rs"]),
                     &rt::text(&[&dir, &"/tree/dangling.rs"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/outside/ext.rs"]),
                     &rt::text(&[&dir, &"/tree/.hidden_link.rs"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/tree/self_loop"]),
                     &rt::text(&[&dir, &"/tree/self_loop"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/tree"]),
                     &rt::text(&[&dir, &"/tree/sub/back"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/tree/cyc_b"]),
                     &rt::text(&[&dir, &"/tree/cyc_a"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/tree/cyc_a"]),
                     &rt::text(&[&dir, &"/tree/cyc_b"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/tree/.git"]),
                     &rt::text(&[&dir, &"/tree/.git"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 let tree_modes: [Vec<Str>; 2] = [
                     vec![
@@ -2973,41 +3365,41 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                     rt::sys::stdio::Capture::clear_stderr();
                     let opts: Options = match parse_args(&tree_modes[mi as usize]) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_87 Err(e.into()),
+                        Err(e) => break 'defer_91 Err(e.into()),
                     };
                     assert_eq!(execute(&opts, &mut out), 0);
                     assert_eq!(
                         &*(match rt::sys::stdio::Capture::stderr_text() {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         }),
                         ""
                     );
                     let doc: Value = match rt::json::decode::<Value>(
                         &(match bytes_to_str(&out) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         }),
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_87 Err(e.into()),
+                        Err(e) => break 'defer_91 Err(e.into()),
                     };
                     assert_eq!(
                         match json_u64(
                             &(match doc.get("total") {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_87 Err(e.into()),
+                                Err(e) => break 'defer_91 Err(e.into()),
                             }),
                             "files"
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         },
                         2
                     );
                     let paths: Vec<Str> = match json_report_paths(&doc) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_87 Err(e.into()),
+                        Err(e) => break 'defer_91 Err(e.into()),
                     };
                     assert!(has_path(&paths, "real.rs") && has_path(&paths, "sub/in.rs"));
                 }
@@ -3017,28 +3409,28 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                     &rt::text(&[&dir, &"/root_file.rs"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/tree"]),
                     &rt::text(&[&dir, &"/root_dir"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/root_loop"]),
                     &rt::text(&[&dir, &"/root_loop"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/no_target.rs"]),
                     &rt::text(&[&dir, &"/root_dead.rs"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_87 Err(e.into()),
+                    Err(e) => break 'defer_91 Err(e.into()),
                 };
                 out.clear();
                 rt::sys::stdio::Capture::clear_stderr();
@@ -3049,7 +3441,7 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                             rt::text(&[&dir, &"/root_file.rs"])
                         ]) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         }),
                         &mut out
                     ),
@@ -3058,7 +3450,7 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                 assert_eq!(
                     &*(match rt::sys::stdio::Capture::stderr_text() {
                         Ok(v) => v,
-                        Err(e) => break 'defer_87 Err(e.into()),
+                        Err(e) => break 'defer_91 Err(e.into()),
                     }),
                     ""
                 );
@@ -3067,21 +3459,21 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                         &(match (match rt::json::decode::<Value>(
                             &(match bytes_to_str(&out) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_87 Err(e.into()),
+                                Err(e) => break 'defer_91 Err(e.into()),
                             })
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         })
                         .get("total")
                         {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         }),
                         "files"
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_87 Err(e.into()),
+                        Err(e) => break 'defer_91 Err(e.into()),
                     },
                     1
                 );
@@ -3094,7 +3486,7 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                             rt::text(&[&dir, &"/root_dir"])
                         ]) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         }),
                         &mut out
                     ),
@@ -3103,7 +3495,7 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                 assert_eq!(
                     &*(match rt::sys::stdio::Capture::stderr_text() {
                         Ok(v) => v,
-                        Err(e) => break 'defer_87 Err(e.into()),
+                        Err(e) => break 'defer_91 Err(e.into()),
                     }),
                     ""
                 );
@@ -3112,21 +3504,21 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                         &(match (match rt::json::decode::<Value>(
                             &(match bytes_to_str(&out) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_87 Err(e.into()),
+                                Err(e) => break 'defer_91 Err(e.into()),
                             })
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         })
                         .get("total")
                         {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         }),
                         "files"
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_87 Err(e.into()),
+                        Err(e) => break 'defer_91 Err(e.into()),
                     },
                     2
                 );
@@ -3139,7 +3531,7 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                             rt::text(&[&dir, &"/root_loop"])
                         ]) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         }),
                         &mut out
                     ),
@@ -3148,7 +3540,7 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                 assert!(
                     (match rt::sys::stdio::Capture::stderr_text() {
                         Ok(v) => v,
-                        Err(e) => break 'defer_87 Err(e.into()),
+                        Err(e) => break 'defer_91 Err(e.into()),
                     })
                     .contains("root_loop")
                 );
@@ -3157,21 +3549,21 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                         &(match (match rt::json::decode::<Value>(
                             &(match bytes_to_str(&out) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_87 Err(e.into()),
+                                Err(e) => break 'defer_91 Err(e.into()),
                             })
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         })
                         .get("total")
                         {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         }),
                         "files"
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_87 Err(e.into()),
+                        Err(e) => break 'defer_91 Err(e.into()),
                     },
                     0
                 );
@@ -3184,7 +3576,7 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                             rt::text(&[&dir, &"/root_dead.rs"])
                         ]) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         }),
                         &mut out
                     ),
@@ -3193,7 +3585,7 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                 assert!(
                     (match rt::sys::stdio::Capture::stderr_text() {
                         Ok(v) => v,
-                        Err(e) => break 'defer_87 Err(e.into()),
+                        Err(e) => break 'defer_91 Err(e.into()),
                     })
                     .contains("root_dead.rs")
                 );
@@ -3202,28 +3594,28 @@ fn walk_skips_in_tree_source_directory_dangling_and_cyclic_symlinks_while_root_s
                         &(match (match rt::json::decode::<Value>(
                             &(match bytes_to_str(&out) {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_87 Err(e.into()),
+                                Err(e) => break 'defer_91 Err(e.into()),
                             })
                         ) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         })
                         .get("total")
                         {
                             Ok(v) => v,
-                            Err(e) => break 'defer_87 Err(e.into()),
+                            Err(e) => break 'defer_91 Err(e.into()),
                         }),
                         "files"
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_87 Err(e.into()),
+                        Err(e) => break 'defer_91 Err(e.into()),
                     },
                     0
                 );
                 Ok(())
             };
             let _ = rt::sys::fs::remove_tree(&dir);
-            end_87__
+            end_91__
         }
     });
 }
@@ -3233,14 +3625,14 @@ fn count_root_file_keeps_path_and_closes_fd_on_open_first_read_second_read_and_m
  {
     rt::testing::check(|| {
         {
-            let _layer_96 = rt::sys::MemFs::provide();
+            let _layer_100 = rt::sys::MemFs::provide();
 
             rt::sys::fs::write("/f.rs", &Vec::new())?;
             {
-                let _layer_92 = FaultFsCtrlMem::provide();
-                let _layer_93 = FaultFs::provide();
-                let _layer_94 = rt::sys::env::Test::provide();
-                let _layer_95 = rt::sys::stdio::Capture::provide();
+                let _layer_96 = FaultFsCtrlMem::provide();
+                let _layer_97 = FaultFs::provide();
+                let _layer_98 = rt::sys::env::Test::provide();
+                let _layer_99 = rt::sys::stdio::Capture::provide();
 
                 let p: OsPath = rt::OsPath::from_str("/f.rs");
                 let mut rbuf: Bytes = Bytes::new();
@@ -3360,55 +3752,55 @@ fn count_kept_open_list_and_digbank_release_handle_errors_cleanly_without_droppi
  {
     rt::testing::check(|| {
         {
-            let _layer_101 = rt::sys::SystemFs::provide();
-            let _layer_102 = rt::sys::SystemEnv::provide();
-            let _layer_103 = rt::sys::SystemProcess::provide();
-            let _layer_104 = rt::sys::stdio::Capture::provide();
+            let _layer_105 = rt::sys::SystemFs::provide();
+            let _layer_106 = rt::sys::SystemEnv::provide();
+            let _layer_107 = rt::sys::SystemProcess::provide();
+            let _layer_108 = rt::sys::stdio::Capture::provide();
 
             let dir: Str = fresh_dir("io_errs")?;
-            let end_97__ = 'defer_97: {
+            let end_101__ = 'defer_101: {
                 match rt::sys::fs::make_dir_all(&rt::text(&[&dir, &"/as_dir.rs"])) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
                 match rt::sys::fs::make_dir_all(&rt::text(&[&dir, &"/sub/keep"])) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
                 match write_str(&rt::text(&[&dir, &"/ok.rs"]), "fn ok() {}\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
                 match write_str(&rt::text(&[&dir, &"/sub/.gitignore"]), "*.go\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
                 match write_str(&rt::text(&[&dir, &"/sub/plain.txt"]), "hi\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
                 match write_str(&rt::text(&[&dir, &"/sub/keep/a.rs"]), "fn a() {}\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
                 match write_str(&rt::text(&[&dir, &"/sub/keep/skip.go"]), "package skip\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
                 match rt::sys::fs::symlink(
                     &rt::text(&[&dir, &"/sub/keep"]),
                     &rt::text(&[&dir, &"/sub/dir_link"]),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
                 let (root_cstr, cfg) = match test_walk_cfg(&dir.clone(), false) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
                 let root_dir: DirFd = match rt::DirFd::open_dir(&dir.clone()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
                 let mut root_dir_scope = Scoped::new(root_dir, rt::DirFd::close_quiet);
                 let root_dir = &mut *root_dir_scope;
@@ -3580,24 +3972,24 @@ fn count_kept_open_list_and_digbank_release_handle_errors_cleanly_without_droppi
                 let locked_file: Str = rt::text(&[&dir, &"/sub/locked.rs"]);
                 match rt::sys::fs::make_dir_all(&locked_dir) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
                 match write_str(&rt::text(&[&locked_dir, &"/secret.rs"]), "fn secret() {}\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
                 match write_str(&locked_file, "fn locked() {}\n") {
                     Ok(v) => v,
-                    Err(e) => break 'defer_97 Err(e.into()),
+                    Err(e) => break 'defer_101 Err(e.into()),
                 };
-                let end_98__ = {
+                let end_102__ = {
                     assert!(run_chmod("000", &locked_dir));
-                    let end_99__ = 'defer_99: {
+                    let end_103__ = 'defer_103: {
                         assert!(run_chmod("000", &locked_file));
-                        let can_open: bool = match 'try_100: {
+                        let can_open: bool = match 'try_104: {
                             let fd: Fd = match rt::os::open(&locked_file, rt::os::O_RDONLY, 0) {
                                 Ok(v) => v,
-                                Err(e) => break 'try_100 Err(e),
+                                Err(e) => break 'try_104 Err(e),
                             };
                             rt::os::close_quiet(fd);
                             Ok(true)
@@ -3617,7 +4009,7 @@ fn count_kept_open_list_and_digbank_release_handle_errors_cleanly_without_droppi
                                         dir.clone()
                                     ]) {
                                         Ok(v) => v,
-                                        Err(e) => break 'defer_99 Err(e.into()),
+                                        Err(e) => break 'defer_103 Err(e.into()),
                                     }),
                                     &mut out
                                 ),
@@ -3625,7 +4017,7 @@ fn count_kept_open_list_and_digbank_release_handle_errors_cleanly_without_droppi
                             );
                             let err: Str = match rt::sys::stdio::Capture::stderr_text() {
                                 Ok(v) => v,
-                                Err(e) => break 'defer_99 Err(e.into()),
+                                Err(e) => break 'defer_103 Err(e.into()),
                             };
                             assert!(
                                 err.contains(&*rt::text(&[&locked_file, &": Permission denied"]))
@@ -3638,21 +4030,21 @@ fn count_kept_open_list_and_digbank_release_handle_errors_cleanly_without_droppi
                                     &(match (match rt::json::decode::<Value>(
                                         &(match bytes_to_str(&out) {
                                             Ok(v) => v,
-                                            Err(e) => break 'defer_99 Err(e.into()),
+                                            Err(e) => break 'defer_103 Err(e.into()),
                                         })
                                     ) {
                                         Ok(v) => v,
-                                        Err(e) => break 'defer_99 Err(e.into()),
+                                        Err(e) => break 'defer_103 Err(e.into()),
                                     })
                                     .get("total")
                                     {
                                         Ok(v) => v,
-                                        Err(e) => break 'defer_99 Err(e.into()),
+                                        Err(e) => break 'defer_103 Err(e.into()),
                                     }),
                                     "files"
                                 ) {
                                     Ok(v) => v,
-                                    Err(e) => break 'defer_99 Err(e.into()),
+                                    Err(e) => break 'defer_103 Err(e.into()),
                                 },
                                 2
                             );
@@ -3660,13 +4052,13 @@ fn count_kept_open_list_and_digbank_release_handle_errors_cleanly_without_droppi
                         Ok(())
                     };
                     let _ = run_chmod("644", &locked_file);
-                    end_99__
+                    end_103__
                 };
                 let _ = run_chmod("755", &locked_dir);
-                end_98__
+                end_102__
             };
             let _ = rt::sys::fs::remove_tree(&dir);
-            end_97__
+            end_101__
         }
     });
 }
@@ -3757,6 +4149,119 @@ fn apostrophes_markup_raw_quotes_yaml_indicators_and_code_level_escapes_do_not_l
 }
 
 #[test]
+fn dockerfile_unquoted_backslash_escapes_quotes_across_chunks_and_long_lines() {
+    rt::testing::check(|| {
+        // `\\'` escapes the backslash, so `'` still opens a multi-line string under SH_LIT.
+        let cases: [(Str, u64, u64, u64); 12] = [
+            (
+                Str::lit("FROM scratch\nRUN echo it\\'s\n# one\n# two\n"),
+                4,
+                2,
+                2,
+            ),
+            (
+                Str::lit("FROM scratch\nRUN echo \\\"\n# one\n# two\n"),
+                4,
+                2,
+                2,
+            ),
+            (
+                Str::lit("FROM scratch\nRUN echo \"it's\"\n# one\n"),
+                3,
+                2,
+                1,
+            ),
+            (
+                Str::lit("FROM scratch\nRUN echo hi \\\n# comment\n&& echo bye\n"),
+                4,
+                3,
+                1,
+            ),
+            (
+                Str::lit("FROM scratch\r\nRUN echo hi \\\r\n# comment\r\n&& echo bye\r\n"),
+                4,
+                3,
+                1,
+            ),
+            (
+                Str::lit("FROM scratch\nRUN echo \\\\'hi\n# inside\n'\n# out\n"),
+                5,
+                4,
+                1,
+            ),
+            (Str::lit("FROM scratch\nRUN echo \\\\\\'x\n# c\n"), 3, 2, 1),
+            (
+                Str::lit("FROM scratch\nRUN echo 'it'\\''s'\n# c\n"),
+                3,
+                2,
+                1,
+            ),
+            (Str::lit("FROM scratch\nRUN echo 'foo\\'\n# c\n"), 3, 2, 1),
+            (Str::lit("FROM scratch\nRUN echo \\"), 2, 2, 0),
+            (Str::lit("FROM scratch\n\\"), 2, 2, 0),
+            (Str::lit("FROM scratch\n\\\n# c\n"), 3, 2, 1),
+        ];
+        let sp = spec_of("Dockerfile");
+        let sizes: [u64; 10] = [1, 2, 3, 5, 7, 13, 31, 32, 63, 64];
+        for (src, wl, wc, wcm) in cases.iter() {
+            let want = count_bytes(src.as_bytes(), sp);
+            let Some(got) = want else {
+                assert!(false);
+                continue;
+            };
+            assert_eq!(got.lines, *wl);
+            assert_eq!(got.code, *wc);
+            assert_eq!(got.comments, *wcm);
+            for &sz in sizes.iter() {
+                assert!(count_bytes_chunked(src.as_bytes(), sp, sz) == want);
+            }
+        }
+        // Exercise the 64-byte SIMD fast path (mid-block escapes at 95/99, trailing pad to 178 bytes).
+        let mut long = Bytes::new();
+        rt::push_bytes(&mut long, "FROM scratch\nRUN echo ".as_bytes());
+        push_repeat(&mut long, b'a', 70);
+        rt::push_bytes(&mut long, " it\\'s \\\" ".as_bytes());
+        push_repeat(&mut long, b'b', 70);
+        rt::push_bytes(&mut long, "\n# c\n".as_bytes());
+        let long_want = count_bytes(&long, sp);
+        assert!(matches!(
+            long_want,
+            Some(Counts {
+                lines: 3,
+                code: 2,
+                comments: 1,
+                ..
+            })
+        ));
+        for &sz in sizes.iter() {
+            assert!(count_bytes_chunked(&long, sp, sz) == long_want);
+        }
+        // Exercise the tz == 63 SIMD bailout (`\` at byte offset 63 of a >= 128-byte input).
+        let mut edge = Bytes::new();
+        rt::push_bytes(&mut edge, "FROM scratch\nRUN echo ".as_bytes());
+        push_repeat(&mut edge, b'a', 41);
+        rt::push_bytes(&mut edge, "\\'s ".as_bytes());
+        push_repeat(&mut edge, b'b', 70);
+        rt::push_bytes(&mut edge, "\n# c\n".as_bytes());
+        assert_eq!((&edge)[63], b'\\');
+        let edge_want = count_bytes(&edge, sp);
+        assert!(matches!(
+            edge_want,
+            Some(Counts {
+                lines: 3,
+                code: 2,
+                comments: 1,
+                ..
+            })
+        ));
+        for &sz in sizes.iter() {
+            assert!(count_bytes_chunked(&edge, sp, sz) == edge_want);
+        }
+        Ok(())
+    });
+}
+
+#[test]
 fn cli_completions_emits_script_and_t_validates_unknown_or_empty_tokens() {
     rt::testing::check(|| {
         let help: Str = usage_text();
@@ -3803,10 +4308,10 @@ fn cli_completions_emits_script_and_t_validates_unknown_or_empty_tokens() {
             Str::lit(",rust"),
         ];
         for e in empties.iter() {
-            let msg: Str = match 'try_108: {
+            let msg: Str = match 'try_116: {
                 let _ = match parse_args(&vec![Str::lit("-t"), rt::owned(&e)]) {
                     Ok(v) => v,
-                    Err(e) => break 'try_108 Err(e),
+                    Err(e) => break 'try_116 Err(e),
                 };
                 assert!(false);
                 Ok(Str::new())
@@ -3862,22 +4367,22 @@ fn non_utf_8_sibling_paths_stay_distinct_and_table_output_escapes_control_bytes(
             return Ok(());
         }
         {
-            let _layer_110 = rt::sys::SystemFs::provide();
-            let _layer_111 = rt::sys::SystemEnv::provide();
-            let _layer_112 = rt::sys::SystemStdio::provide();
+            let _layer_118 = rt::sys::SystemFs::provide();
+            let _layer_119 = rt::sys::SystemEnv::provide();
+            let _layer_120 = rt::sys::SystemStdio::provide();
 
             let dir: Str = fresh_dir("raw_sibs")?;
             let base: OsPath = rt::OsPath::from_str(&dir.clone());
             let f80: OsPath = base.clone().join(&[0x80, b'.', b'r', b's']);
             let f81: OsPath = base.join(&[0x81, b'.', b'r', b's']);
-            let end_109__ = 'defer_109: {
+            let end_117__ = 'defer_117: {
                 match rt::sys::fs::write_os(&f80.clone(), &"fn a() {}\n".as_bytes().to_vec()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_109 Err(e.into()),
+                    Err(e) => break 'defer_117 Err(e.into()),
                 };
                 match rt::sys::fs::write_os(&f81.clone(), &"fn b() {}\n".as_bytes().to_vec()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_109 Err(e.into()),
+                    Err(e) => break 'defer_117 Err(e.into()),
                 };
                 let mut out1: Bytes = Bytes::new();
                 let mut out4: Bytes = Bytes::new();
@@ -3891,7 +4396,7 @@ fn non_utf_8_sibling_paths_stay_distinct_and_table_output_escapes_control_bytes(
                             dir.clone()
                         ]) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_109 Err(e.into()),
+                            Err(e) => break 'defer_117 Err(e.into()),
                         }),
                         &mut out1
                     ),
@@ -3907,7 +4412,7 @@ fn non_utf_8_sibling_paths_stay_distinct_and_table_output_escapes_control_bytes(
                             dir.clone()
                         ]) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_109 Err(e.into()),
+                            Err(e) => break 'defer_117 Err(e.into()),
                         }),
                         &mut out4
                     ),
@@ -3917,15 +4422,15 @@ fn non_utf_8_sibling_paths_stay_distinct_and_table_output_escapes_control_bytes(
                 let doc: Value = match rt::json::decode::<Value>(
                     &(match bytes_to_str(&out1) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_109 Err(e.into()),
+                        Err(e) => break 'defer_117 Err(e.into()),
                     }),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_109 Err(e.into()),
+                    Err(e) => break 'defer_117 Err(e.into()),
                 };
                 let paths: Vec<Str> = match json_report_paths(&doc) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_109 Err(e.into()),
+                    Err(e) => break 'defer_117 Err(e.into()),
                 };
                 assert!(paths.len() == 2 && paths[0] == "\\x80.rs" && paths[1] == "\\x81.rs");
                 Ok(())
@@ -3935,7 +4440,7 @@ fn non_utf_8_sibling_paths_stay_distinct_and_table_output_escapes_control_bytes(
                 let _ = rt::sys::fs::remove_os(&f81);
                 let _ = rt::sys::fs::remove_tree(&dir);
             }
-            end_109__
+            end_117__
         }
     });
 }
@@ -3943,36 +4448,36 @@ fn non_utf_8_sibling_paths_stay_distinct_and_table_output_escapes_control_bytes(
 #[test]
 fn count_kept_rejects_replaced_symlinks_and_skips_fifos_without_blocking() {
     rt::testing::check(|| {
-        let _layer_114 = rt::sys::SystemFs::provide();
-        let _layer_115 = rt::sys::SystemEnv::provide();
-        let _layer_116 = rt::sys::SystemProcess::provide();
+        let _layer_122 = rt::sys::SystemFs::provide();
+        let _layer_123 = rt::sys::SystemEnv::provide();
+        let _layer_124 = rt::sys::SystemProcess::provide();
 
         let dir: Str = fresh_dir("kept_toctou")?;
-        let end_113__ = 'defer_113: {
+        let end_121__ = 'defer_121: {
             match write_str(&rt::text(&[&dir, &"/target.rs"]), "fn t() {}\n") {
                 Ok(v) => v,
-                Err(e) => break 'defer_113 Err(e.into()),
+                Err(e) => break 'defer_121 Err(e.into()),
             };
             match rt::sys::fs::symlink(
                 &rt::text(&[&dir, &"/target.rs"]),
                 &rt::text(&[&dir, &"/sym.rs"]),
             ) {
                 Ok(v) => v,
-                Err(e) => break 'defer_113 Err(e.into()),
+                Err(e) => break 'defer_121 Err(e.into()),
             };
             let mut mk = rt::sys::command("mkfifo");
             rt::sys::arg(&mut mk, &rt::text(&[&dir, &"/pipe.rs"]));
             let _ = match rt::sys::process::run(&mk) {
                 Ok(v) => v,
-                Err(e) => break 'defer_113 Err(e.into()),
+                Err(e) => break 'defer_121 Err(e.into()),
             };
             let (root_cstr, cfg) = match test_walk_cfg(&dir.clone(), true) {
                 Ok(v) => v,
-                Err(e) => break 'defer_113 Err(e.into()),
+                Err(e) => break 'defer_121 Err(e.into()),
             };
             let root_dir: DirFd = match rt::DirFd::open_dir(&dir) {
                 Ok(v) => v,
-                Err(e) => break 'defer_113 Err(e.into()),
+                Err(e) => break 'defer_121 Err(e.into()),
             };
             let mut root_dir_scope = Scoped::new(root_dir, rt::DirFd::close_quiet);
             let root_dir = &mut *root_dir_scope;
@@ -4021,7 +4526,7 @@ fn count_kept_rejects_replaced_symlinks_and_skips_fifos_without_blocking() {
             Ok(())
         };
         let _ = rt::sys::fs::remove_tree(&dir);
-        end_113__
+        end_121__
     });
 }
 
@@ -4219,9 +4724,9 @@ fn posix_path_display_is_injective_across_raw_bytes_literal_backslashes_and_esca
             return Ok(());
         }
         {
-            let _layer_131 = rt::sys::SystemFs::provide();
-            let _layer_132 = rt::sys::SystemEnv::provide();
-            let _layer_133 = rt::sys::SystemStdio::provide();
+            let _layer_139 = rt::sys::SystemFs::provide();
+            let _layer_140 = rt::sys::SystemEnv::provide();
+            let _layer_141 = rt::sys::SystemStdio::provide();
 
             let dir: Str = fresh_dir("posix_inj")?;
             let base: OsPath = rt::OsPath::from_str(&dir.clone());
@@ -4229,22 +4734,22 @@ fn posix_path_display_is_injective_across_raw_bytes_literal_backslashes_and_esca
             let f_raw81: OsPath = base.clone().join(&[0x81, b'.', b'r', b's']);
             let f_lit80: OsPath = base.clone().join(b"\\x80.rs");
             let f_lit2: OsPath = base.join(b"\\\\x80.rs");
-            let end_130__ = 'defer_130: {
+            let end_138__ = 'defer_138: {
                 match rt::sys::fs::write_os(&f_raw80.clone(), &"fn a() {}\n".as_bytes().to_vec()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_130 Err(e.into()),
+                    Err(e) => break 'defer_138 Err(e.into()),
                 };
                 match rt::sys::fs::write_os(&f_raw81.clone(), &"fn b() {}\n".as_bytes().to_vec()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_130 Err(e.into()),
+                    Err(e) => break 'defer_138 Err(e.into()),
                 };
                 match rt::sys::fs::write_os(&f_lit80.clone(), &"fn c() {}\n".as_bytes().to_vec()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_130 Err(e.into()),
+                    Err(e) => break 'defer_138 Err(e.into()),
                 };
                 match rt::sys::fs::write_os(&f_lit2.clone(), &"fn d() {}\n".as_bytes().to_vec()) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_130 Err(e.into()),
+                    Err(e) => break 'defer_138 Err(e.into()),
                 };
                 let mut out1: Bytes = Bytes::new();
                 let mut out4: Bytes = Bytes::new();
@@ -4258,7 +4763,7 @@ fn posix_path_display_is_injective_across_raw_bytes_literal_backslashes_and_esca
                             dir.clone()
                         ]) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_130 Err(e.into()),
+                            Err(e) => break 'defer_138 Err(e.into()),
                         }),
                         &mut out1
                     ),
@@ -4274,7 +4779,7 @@ fn posix_path_display_is_injective_across_raw_bytes_literal_backslashes_and_esca
                             dir.clone()
                         ]) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_130 Err(e.into()),
+                            Err(e) => break 'defer_138 Err(e.into()),
                         }),
                         &mut out4
                     ),
@@ -4285,15 +4790,15 @@ fn posix_path_display_is_injective_across_raw_bytes_literal_backslashes_and_esca
                     &(match rt::json::decode::<Value>(
                         &(match bytes_to_str(&out1) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_130 Err(e.into()),
+                            Err(e) => break 'defer_138 Err(e.into()),
                         }),
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_130 Err(e.into()),
+                        Err(e) => break 'defer_138 Err(e.into()),
                     }),
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_130 Err(e.into()),
+                    Err(e) => break 'defer_138 Err(e.into()),
                 };
                 assert_eq!(paths.len() as u64, 4);
                 assert_eq!(&*paths[0], "\\\\\\\\x80.rs");
@@ -4309,7 +4814,7 @@ fn posix_path_display_is_injective_across_raw_bytes_literal_backslashes_and_esca
                 let _ = rt::sys::fs::remove_os(&f_lit2);
                 let _ = rt::sys::fs::remove_tree(&dir);
             }
-            end_130__
+            end_138__
         }
     });
 }
@@ -5806,6 +6311,1234 @@ fn w2_simd_token_lut_risky_js_slash_yaml_html_64b_spans_inline_blocks_escapes_an
                 ..
             })
         ));
+        Ok(())
+    });
+}
+
+/// Asserts whole-buffer and chunked line/code/comment counts match `(wl, wc, wcm)`.
+pub(crate) fn assert_chunked_counts(src: &[u8], sp: LangSpec, want_lcc: (u64, u64, u64)) {
+    let (wl, wc, wcm) = want_lcc;
+    let want = count_bytes(src, sp);
+    let Some(got) = want else {
+        assert!(false);
+        return;
+    };
+    assert_eq!(got.lines, wl);
+    assert_eq!(got.code, wc);
+    assert_eq!(got.comments, wcm);
+    for &sz in [1u64, 2, 3, 5, 7, 13, 31].iter() {
+        assert!(count_bytes_chunked(src, sp, sz) == want);
+    }
+}
+
+#[test]
+fn js_and_ts_nested_template_literals_track_interpolations_across_chunks() {
+    rt::testing::check(|| {
+        let html =
+            *b"const s = `<ul>${xs.map(x => `<li>src/*.js</li>`)}</ul>`\n// a\nlet y = 1\n// b\n";
+        let jsx =
+            *b"const el = <div a={`${`/*`}`}>{`${<span>it's</span>}`}</div>\nlet y = 1\n// c\n";
+        let crlf_fast =
+            *b"const s = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\r\n// in\"\r\n// c\r\n";
+        let inner_tern =
+            *b"switch(x){case `${(()=>{switch(y){case p?q:r.v:{}/[/*]/}})()}`:{}/[/*]/}\ny=1\n";
+        let outer_tern =
+            *b"switch(x){case a?`${(()=>{switch(y){case 1:break}})()}`:b.v:{}/[/*]/}\nlet y=1\n";
+        let mut mid_tern: Vec<u8> = Vec::new();
+        mid_tern.extend_from_slice(b"switch(x){case `${(()=>{switch(y){case p?(()=>{switch(z){");
+        mid_tern.extend_from_slice(b"case 1:break}})():r.v:break}})()}`:{}/[/*]/}\nlet w=1\n");
+        let mut outer_tern3: Vec<u8> = Vec::new();
+        outer_tern3
+            .extend_from_slice(b"switch(x){case a?`${(()=>{switch(y){case p?(()=>{switch(z){");
+        outer_tern3
+            .extend_from_slice(b"case 1:break}})():r.v:break}})()}`:b.v:{}/[/*]/}\nlet w=1\n");
+        let cases: [(&[u8], u64, u64, u64); 21] = [
+            (
+                &b"const msg = `${ok ? `it's` : \"\"}`\n// one\n// two\n"[..],
+                3,
+                1,
+                2,
+            ),
+            (&html[..], 4, 2, 2),
+            (
+                &b"const s = `${fn({ a: 1 })} ${`in ${`deep /*`}`} /* str */`\nlet y = 1\n// c\n"[..],
+                3,
+                2,
+                1,
+            ),
+            (
+                &b"const s = `${/* } */ \"}\" /* } */} ${/}/} /* str */`\nlet y = 1\n// c\n"[..],
+                3,
+                2,
+                1,
+            ),
+            (&b"const s = `\\${` + \"it's\"\n// c\n"[..], 2, 1, 1),
+            (&b"const s = `\\\\${`/*`}`\nlet y = 1\n// c\n"[..], 3, 2, 1),
+            (&b"const s = `$${`/*`}`\nlet y = 1\n// c\n"[..], 3, 2, 1),
+            (&b"const s = `$a $\n// in tmpl\n`\n// c\n"[..], 4, 3, 1),
+            (
+                &b"const x = `${1}` / 2; const y = \"`\"\n// c\n"[..],
+                2,
+                1,
+                1,
+            ),
+            (
+                &b"const s = `${(() => { return 1 })()} /*`\nlet y = 1\n// c\n"[..],
+                3,
+                2,
+                1,
+            ),
+            (
+                &b"switch (x) { case `${a ? b : c}`: const r = /\"/; }\n// c\n"[..],
+                2,
+                1,
+                1,
+            ),
+            (
+                &b"switch(x){case `${(()=>{return 1;})()}`:{} /[/*]/.test(s);}\nlet y = 1\n"[..],
+                2,
+                2,
+                0,
+            ),
+            (
+                &b"switch(x){case a?`${(()=>{return 1})()}`:b.v:{} /[/*]/;}\nlet y = 1\n"[..],
+                2,
+                2,
+                0,
+            ),
+            (&inner_tern[..], 2, 2, 0),
+            (&outer_tern[..], 2, 2, 0),
+            (&mid_tern[..], 2, 2, 0),
+            (&outer_tern3[..], 2, 2, 0),
+            (
+                &b"const s = `${ok ? `it's` : \"\"}` // aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n// c\n"[..],
+                2,
+                1,
+                1,
+            ),
+            (&b"const s = 'a\\\r\n// inside'\r\n// out\r\n"[..], 3, 2, 1),
+            (
+                &b"const s = `${'a\\\r\n// inside'}`\r\n// out\r\n"[..],
+                3,
+                2,
+                1,
+            ),
+            (&crlf_fast[..], 3, 2, 1),
+        ];
+        for &name in ["a.js", "a.ts", "a.jsx", "a.tsx"].iter() {
+            let sp = spec_of(name);
+            for &(src, wl, wc, wcm) in cases.iter() {
+                assert_chunked_counts(src, sp, (wl, wc, wcm));
+            }
+        }
+        // JSX/TSX interpolations, top-level TSX generic, LF continuation, EOF `$`, and Go raw strings.
+        let extra: [(Str, &[u8], (u64, u64, u64)); 14] = [
+            (Str::lit("a.tsx"), &jsx[..], (3, 2, 1)),
+            (
+                Str::lit("a.tsx"),
+                &b"const c = `${a < b} /*`\nlet y = 1\n// c\n"[..],
+                (3, 2, 1),
+            ),
+            (
+                Str::lit("a.tsx"),
+                &b"const s = `${<span>/*</span>}`\nlet y = 1\n// c\n"[..],
+                (3, 2, 1),
+            ),
+            (
+                Str::lit("a.tsx"),
+                &b"const s = `${<span>//</span>}`\nlet y = 1\n// c\n"[..],
+                (3, 2, 1),
+            ),
+            (
+                Str::lit("a.tsx"),
+                &b"const s = `${<span>{/*\nc\n*/}</span>}`\nlet y = 1\n"[..],
+                (4, 3, 1),
+            ),
+            (
+                Str::lit("a.tsx"),
+                &b"const s = `${(<T = string>(x: T) => x)(\"hi\")}`\n// c1\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                Str::lit("a.tsx"),
+                &b"const s = `${fn((x: <T>(a: T) => T) => x(1))}`\n// c1\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                Str::lit("a.jsx"),
+                &b"const s = `${<span>(</span>}`\n// c1\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                Str::lit("a.tsx"),
+                &b"const s = `${<span>[</span>}`\n// c1\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                Str::lit("a.tsx"),
+                &b"type F = <T>(x: T) => T;\n// c\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                Str::lit("a.js"),
+                &b"const s = 'a\\\n// inside'\n// out\n"[..],
+                (3, 2, 1),
+            ),
+            (Str::lit("a.js"), &b"const s = `$"[..], (1, 1, 0)),
+            (Str::lit("a.js"), &b"const s = `\n$"[..], (2, 2, 0)),
+            (
+                Str::lit("a.go"),
+                &b"s := `a ${` + \"ok\"\n// c\n"[..],
+                (2, 1, 1),
+            ),
+        ];
+        for (name, src, lcc) in extra.iter() {
+            assert_chunked_counts(src, spec_of(name), *lcc);
+        }
+        // Depth 32 stays in backtick mode; depth 31 still pushes the 32nd slot for a nested template.
+        let js_sp = spec_of("a.js");
+        let mut deep: Vec<u8> = Vec::new();
+        let depths: [(u64, &[u8], Str, (u64, u64, u64)); 2] = [
+            (
+                32,
+                &b"const s = `${x}`"[..],
+                Str::lit("\n// c\n"),
+                (2, 1, 1),
+            ),
+            (
+                31,
+                &b"const s = `${`/*`}`"[..],
+                Str::lit("\nlet y = 1\n// c\n"),
+                (3, 2, 1),
+            ),
+        ];
+        for (n, body, tail, lcc) in depths.iter() {
+            deep.clear();
+            for _i in 0..*n {
+                deep.push(b'{');
+            }
+            deep.extend_from_slice(body);
+            for _i in 0..*n {
+                deep.push(b'}');
+            }
+            deep.extend_from_slice(tail.as_bytes());
+            assert_chunked_counts(&deep, js_sp, *lcc);
+        }
+        // NUL byte right after `$` inside a template literal still marks the file binary.
+        let nul = *b"const s = `$\x00`\n";
+        assert!(matches!(count_bytes(&nul, js_sp), None));
+        for &sz in [1u64, 2, 3, 5, 7, 13, 31].iter() {
+            assert!(matches!(count_bytes_chunked(&nul, js_sp, sz), None));
+        }
+        Ok(())
+    });
+}
+
+/// Asserts whole-buffer, fixed-chunk, and every two-way split offset match `(lines, code, cmt)`.
+pub(crate) fn assert_split_counts(src: &[u8], sp: LangSpec, want_lcc: (u64, u64, u64)) {
+    assert_chunked_counts(src, sp, want_lcc);
+    let want = count_bytes(src, sp);
+    let Some(got) = want else {
+        assert!(false);
+        return;
+    };
+    assert_eq!(got.lines, got.code + got.comments + got.blanks);
+    let n = src.len() as u64;
+    for cut in 0..(n + 1) {
+        let mut st = scan_state_init();
+        let mut c = Counts {
+            files: 1,
+            lines: 0,
+            blanks: 0,
+            comments: 0,
+            code: 0,
+            bytes: n,
+        };
+        let Some(used) = scan_chunk(
+            &src[..cut as usize],
+            0,
+            cut,
+            sp,
+            &mut st,
+            &mut c,
+            ChunkEnd::Partial,
+        ) else {
+            assert!(false);
+            return;
+        };
+        if used < n || !matches!(st.line, LineKind::Start) {
+            assert!(matches!(
+                scan_chunk(
+                    &src[used as usize..n as usize],
+                    0,
+                    n - used,
+                    sp,
+                    &mut st,
+                    &mut c,
+                    ChunkEnd::Eof
+                ),
+                Some(_)
+            ));
+        }
+        assert!(c == got);
+    }
+}
+
+#[test]
+fn xml_cdata_sections_ignore_comment_openers() {
+    rt::testing::check(|| {
+        assert_eq!(std::mem::size_of::<Cursor>() as u64, 64);
+        assert_eq!(std::mem::size_of::<ScanState>() as u64, 64);
+        // XML `<![CDATA[...]]>` sections (HTML stays unchanged).
+        let cases: [(Str, &[u8], (u64, u64, u64)); 18] = [
+            (
+                Str::lit("a.xml"),
+                &b"<![CDATA[ <!-- not comment ]]>\n<a/>\n<!-- real -->\n"[..],
+                (3, 2, 1),
+            ),
+            (
+                Str::lit("a.xml"),
+                &b"<![CDATA[\n<!-- open\n  \n]]>\n<a/>\n"[..],
+                (5, 4, 0),
+            ),
+            (
+                Str::lit("a.xml"),
+                &b"<![CDATA[<!--]]]>\n<!-- real -->\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                Str::lit("a.xml"),
+                &b"<![CDATA[]]>\n<!-- real -->\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                Str::lit("a.xml"),
+                &b"<![cdata[ <!--\ncmt -->\n"[..],
+                (2, 1, 1),
+            ),
+            (Str::lit("a.xml"), &b"<![X <!--\ncmt -->\n"[..], (2, 1, 1)),
+            (
+                Str::lit("a.xml"),
+                &b"<!-- <![CDATA[ -->\n<!-- real -->\n"[..],
+                (2, 0, 2),
+            ),
+            (
+                Str::lit("a.xml"),
+                &b"<a x=\"<![CDATA[\"/>\n<!-- real -->\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                Str::lit("a.xml"),
+                &b"<!-- c --><![CDATA[<!--]]>\n<a/>\n"[..],
+                (2, 2, 0),
+            ),
+            (Str::lit("a.xml"), &b"<![CDATA"[..], (1, 1, 0)),
+            (Str::lit("a.xml"), &b"<![CDATA[a]]"[..], (1, 1, 0)),
+            (
+                Str::lit("a.html"),
+                &b"<![CDATA[ <!--\ncmt -->\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                Str::lit("a.svg"),
+                &b"<svg><script><![CDATA[\"</script><!--\"]]></script>\n</svg>\n"[..],
+                (2, 2, 0),
+            ),
+            (
+                Str::lit("a.svg"),
+                &b"<svg><style><![CDATA[</style><!--]]></style>\n</svg>\n"[..],
+                (2, 2, 0),
+            ),
+            (
+                Str::lit("a.xml"),
+                &b"<script><!--<![CDATA[--></script>\n<!--x-->\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                Str::lit("a.xml"),
+                &b"<style><!--<![CDATA[--></style>\n<!--x-->\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                Str::lit("a.xml"),
+                &b"<script><!-- c --><![CDATA[\"</script><!--\"]]></script>\n<a/>\n"[..],
+                (2, 2, 0),
+            ),
+            (
+                Str::lit("a.xml"),
+                &b"<script><!-x<![CDATA[\"</script><!--\"]]></script>\n<a/>\n"[..],
+                (2, 2, 0),
+            ),
+        ];
+        for (name, src, lcc) in cases.iter() {
+            assert_split_counts(src, spec_of(name), *lcc);
+        }
+        // Exercise 64-byte SIMD fast paths, including openers crossing byte 63.
+        let mut buf: Vec<u8> = Vec::new();
+        let fast: [(Str, &[u8], (u64, u64, u64)); 2] = [
+            (
+                Str::lit("a.xml"),
+                &b"<![CDATA[<!--]]>\n<a/>\n<!-- c -->\n"[..],
+                (3, 2, 1),
+            ),
+            (
+                Str::lit("a.xml"),
+                &b"<script><!--<![CDATA[--></script>\n<!-- c -->\n"[..],
+                (2, 1, 1),
+            ),
+        ];
+        for (name, body, lcc) in fast.iter() {
+            let sp = spec_of(name);
+            for &pad in [60u64, 63, 64].iter() {
+                buf.clear();
+                for _i in 0..pad {
+                    buf.push(b' ');
+                }
+                buf.extend_from_slice(body);
+                assert_split_counts(&buf, sp, *lcc);
+            }
+        }
+        // NUL bytes inside openers, bodies, and raw-text comments still mark the file binary.
+        let nuls: [(Str, &[u8]); 3] = [
+            (Str::lit("a.xml"), &b"<![\x00CDATA[]]>\n"[..]),
+            (Str::lit("a.xml"), &b"<![CDATA[a\x00]]>\n"[..]),
+            (Str::lit("a.xml"), &b"<script><!--\x00--></script>\n"[..]),
+        ];
+        for (name, src) in nuls.iter() {
+            let sp = spec_of(name);
+            assert!(matches!(count_bytes(src, sp), None));
+            assert!(matches!(count_bytes_chunked(src, sp, 1), None));
+        }
+        Ok(())
+    });
+}
+
+/// Runs `assert_split_counts` plus chunk sizes 4 and 6 (flush with 3- and 6-byte triple lookahead).
+pub(crate) fn assert_flush_split_cases(cases: &[(&[u8], (u64, u64, u64))], sp: LangSpec) {
+    let flush_chunks: [u64; 2] = [4, 6];
+    for &(src, lcc) in cases.iter() {
+        assert_split_counts(src, sp, lcc);
+        let want = count_bytes(src, sp);
+        for &sz in flush_chunks.iter() {
+            assert!(count_bytes_chunked(src, sp, sz) == want);
+        }
+    }
+}
+
+/// Pads each newline-terminated fixture mid-block (8) and across byte 63 with a 64-space tail.
+pub(crate) fn assert_simd_padded_cases(cases: &[(&[u8], (u64, u64, u64))], sp: LangSpec) {
+    let mut buf: Vec<u8> = Vec::new();
+    let pads: [u64; 8] = [8, 58, 59, 60, 61, 62, 63, 64];
+    let extra_chunks: [u64; 6] = [4, 6, 32, 63, 64, 65];
+    for &(body, lcc) in cases.iter() {
+        let (wl, wc, wcm) = lcc;
+        for &pad in pads.iter() {
+            buf.clear();
+            for _i in 0..pad {
+                buf.push(b' ');
+            }
+            buf.extend_from_slice(body);
+            for _i in 0u64..64 {
+                buf.push(b' ');
+            }
+            assert_split_counts(&buf, sp, (wl + 1, wc, wcm));
+            let want = count_bytes(&buf, sp);
+            for &sz in extra_chunks.iter() {
+                assert!(count_bytes_chunked(&buf, sp, sz) == want);
+            }
+        }
+    }
+}
+
+#[test]
+fn blood_block_strings_keep_inner_quotes_from_turning_later_comments_into_code() {
+    rt::testing::check(|| {
+        let esc_quotes = *b"let s = \"\"\"\n  \\\" \\\"\"\" \"\"\\\" \\\\\\\"\"\"\n  // in\n\"\"\"\n// c1\n// c2\n";
+        let interp = *b"let s = \"\"\"\n  $x $$ ${\"a\"} ${'\"'} ${\"\\\"\\\"\\\"\"}\n  \"\n\"\"\"\n// out\n";
+        let blood_sp = spec_of("a.blood");
+        // Unpaired, doubled, and URL-wrapping quotes inside `"""..."""` stay inside the string.
+        // Escaped quotes (asymmetric comment counts catch disabled escaping) and backslashes.
+        // Empty, blank-line, trailing opener whitespace, indented closer, and CRLF forms.
+        // Interpolation holes inside block strings (nested `"""` and raw strings tested below).
+        // Tagged block strings, including dotted tags, `r`-suffixed tags, and escaped `r#b`.
+        // Raw strings (`F_RAW_H`) win over `"""`; Blood has no raw block-string form.
+        // Ordinary empty/byte/C strings, char literals, `'''`, and `"""` inside comments.
+        // Closer followed by a raw string on the same line, plus EOF boundaries.
+        let cases: [(&[u8], (u64, u64, u64)); 32] = [
+            (
+                &b"let s = \"\"\"\n  say \"hi\n\"\"\"\n// after\n/// doc\n"[..],
+                (5, 3, 2),
+            ),
+            (
+                &b"let s = \"\"\"\n\"\n// in\n/* in\n\"\"\"\n// c1\n// c2\n"[..],
+                (7, 5, 2),
+            ),
+            (
+                &b"let s = \"\"\"\nu = \"https://example.com\"\n\"\"\"\n// c\n"[..],
+                (4, 3, 1),
+            ),
+            (
+                &b"let s = \"\"\"\n  \"\" and \"\n\"\"\"\n// after\n"[..],
+                (4, 3, 1),
+            ),
+            (&esc_quotes[..], (6, 4, 2)),
+            (
+                &b"let s = \"\"\"\n  \\\"\"\"\n  // in 1\n  // in 2\n\"\"\"\n// out\n"[..],
+                (6, 5, 1),
+            ),
+            (
+                &b"let s = \"\"\"\n  \\\\\\\"\"\"\n  // in 1\n  // in 2\n\"\"\"\n// out\n"[..],
+                (6, 5, 1),
+            ),
+            (
+                &b"let s = \"\"\"\n  \" trail \\\\\n\"\"\"\n// after\n"[..],
+                (4, 3, 1),
+            ),
+            (
+                &b"let s = \"\"\"\n  \\\\ // in\n\"\"\"\n// after\n"[..],
+                (4, 3, 1),
+            ),
+            (&b"let s = \"\"\"\n\"\"\"\n// after\n"[..], (3, 2, 1)),
+            (
+                &b"let s = f(\"\"\" \t\n\t  \"\n\t\n\t\"\"\") // t\n// c\n"[..],
+                (5, 3, 1),
+            ),
+            (
+                &b"let s = \"\"\"\r\n  \"\r\n\r\n\"\"\"\r\n// after\r\n"[..],
+                (5, 3, 1),
+            ),
+            (&interp[..], (5, 4, 1)),
+            (
+                &b"let s = html.strict\"\"\"\n  <p>\"</p>\n\"\"\"\n// c\n"[..],
+                (4, 3, 1),
+            ),
+            (&b"let s = expr\"\"\"\n  \"\n\"\"\"\n// c\n"[..], (4, 3, 1)),
+            (&b"let s = xbr\"\"\"\n  \"\n\"\"\"\n// c\n"[..], (4, 3, 1)),
+            (&b"let s = r#b\"\"\"\n  \"\n\"\"\"\n// c\n"[..], (4, 3, 1)),
+            (&b"let s = r#\"\"\"\"#\n// after\n"[..], (2, 1, 1)),
+            (&b"let s = r#\"\"\"#\n// after\n"[..], (2, 1, 1)),
+            (
+                &b"let s = r#\"\"\"\n\"\"\"\n// in 1\n// in 2\n\"#\n// out\n"[..],
+                (6, 5, 1),
+            ),
+            (
+                &b"let s = r##\"\"\"\n\"# // in raw\n\"##\n// after\n"[..],
+                (4, 3, 1),
+            ),
+            (
+                &b"let s = r\"\"\nlet t = r\"\\\"\n// after\n"[..],
+                (3, 2, 1),
+            ),
+            (&b"let s = r\"\"\"x\"\n// after\n"[..], (2, 1, 1)),
+            (
+                &b"let a = \"\"\nlet b = b\"\"\nlet c = c\"\"\nlet d = '\"'\n// c\n"[..],
+                (5, 4, 1),
+            ),
+            (&b"let a = \"\\\"\\\"\\\"\"\n// after\n"[..], (2, 1, 1)),
+            (&b"'''\n// still comment\n"[..], (2, 1, 1)),
+            (&b"// \"\"\"\n/// \"\"\"\n// after\n"[..], (3, 0, 3)),
+            (
+                &b"let s = \"\"\"\n\"\n\"\"\"; let r = r\"\\\"\n// after\n"[..],
+                (4, 3, 1),
+            ),
+            (&b"let s = \"\"\"\n  \"\n\"\"\""[..], (3, 3, 0)),
+            (&b"let s = \"\"\"\n  \"\n// still inside"[..], (3, 3, 0)),
+            (&b"let s = \"\""[..], (1, 1, 0)),
+            (&b"let s = \""[..], (1, 1, 0)),
+        ];
+        assert_flush_split_cases(&cases, blood_sp);
+        // Sibling languages without `F_TRIPLE` stay unchanged.
+        assert_split_counts(
+            b"let s = \"\"\"\n\"\n\"\"\"\n// in str\n",
+            spec_of("a.rs"),
+            (4, 4, 0),
+        );
+        assert_split_counts(
+            b"const s = \"\"\"\n\"\n\"\"\"\n// in str\n",
+            spec_of("a.zig"),
+            (4, 4, 0),
+        );
+        // Leading UTF-8 BOM right before a block string (stripped by count_bytes, not scan_chunk).
+        assert_chunked_counts(
+            b"\xef\xbb\xbf\"\"\"\n\"\n\"\"\"\n// after\n",
+            blood_sp,
+            (4, 3, 1),
+        );
+        // Exercise 64-byte SIMD fast-path boundaries (including openers and `r#` crossing byte 63).
+        let fast: [(&[u8], (u64, u64, u64)); 10] = [
+            (&b"\"\"\"\n\"\n\"\"\"\n// after\n"[..], (4, 3, 1)),
+            (&b"\n\"\"\"\n\"\n\"\"\"\n// after\n"[..], (5, 3, 1)),
+            (&b"r#\"\"\"#\n// after\n"[..], (2, 1, 1)),
+            (&b"r#\"\"\"\"#\n// after\n"[..], (2, 1, 1)),
+            (
+                &b"r#\"\"\"\n\"\"\"\n// in 1\n// in 2\n\"#\n// out\n"[..],
+                (6, 5, 1),
+            ),
+            (&b"r##\"\"\"\n\"# // in\n\"##\n// after\n"[..], (4, 3, 1)),
+            (&b"r\"\"\"x\"\n// after\n"[..], (2, 1, 1)),
+            (&b"expr\"\"\"\n\"\n\"\"\"\n// after\n"[..], (4, 3, 1)),
+            (&b"\"\"r\"\\\"\n// after\n"[..], (2, 1, 1)),
+            (&b"'''\n// after\n"[..], (2, 1, 1)),
+        ];
+        assert_simd_padded_cases(&fast, blood_sp);
+        // NUL bytes inside openers, bodies, escapes, and right after closers stay binary.
+        let nuls: [&[u8]; 4] = [
+            &b"\"\"\x00\"\n"[..],
+            &b"\"\"\"\n\"\x00\n\"\"\"\n"[..],
+            &b"\"\"\"\n\\\x00\n\"\"\"\n"[..],
+            &b"\"\"\"\n\"\n\"\"\"\x00\n"[..],
+        ];
+        for &src in nuls.iter() {
+            assert!(matches!(count_bytes(src, blood_sp), None));
+            assert!(matches!(count_bytes_chunked(src, blood_sp, 1), None));
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn blood_string_interpolation_holes_and_prefix_rules_stay_balanced_across_chunks() {
+    rt::testing::check(|| {
+        let blood_sp = spec_of("a.blood");
+        let braces =
+            *b"let s = \"${f({ let a = 1; a }, '}', '{', '\\u{7d}', \"\\\"\")}\"\n// c1\n// c2\n";
+        // Raw strings and block strings inside ordinary-string `${...}` holes.
+        // Raw strings and nested block strings inside block-string `${...}` holes.
+        // Nested braces, chars, escaped quotes, multiline args, and `//` in ordinary-string holes.
+        // `$$` escapes `$`, while `$$${` and `\\${` open real holes; bare `$` stays text.
+        // `b"..."` and `c"..."` never open holes; `xb"`, `r#b"`, `r#c"` are tagged strings.
+        // Blood has no `br`/`cr` raw strings and skips `r#` escaped-identifier tags (one per row).
+        let cases: [(&[u8], (u64, u64, u64)); 36] = [
+            (&b"let s = \"${r#\"\"\"\"#}\"\n// after\n"[..], (2, 1, 1)),
+            (&b"let s = \"${r#\"\"\"#}\"\n// after\n"[..], (2, 1, 1)),
+            (
+                &b"let s = \"${r#\"\"\"\"\n\"\"#}\"\n// after\n"[..],
+                (3, 2, 1),
+            ),
+            (&b"let s = \"${r##\"a}\"#\"##}\"\n// after\n"[..], (2, 1, 1)),
+            (
+                &b"let s = \"${\"\"\"\n  x\n\"\"\"}\"\n// c\n"[..],
+                (4, 3, 1),
+            ),
+            (
+                &b"let s = \"${f(\"\"\"\n  text\n  \"\"\")}\"\n// c1\n// c2\nlet x = 1\n"[..],
+                (6, 4, 2),
+            ),
+            (
+                &b"let s = \"${f(\"\"\"\n  text\n  \"\"\"\n)}\"\n// c1\n// c2\n"[..],
+                (6, 4, 2),
+            ),
+            (
+                &b"let s = \"${f(\"\"\"\n  } \"\" // in\n  \"\"\")}\"\n// c\n"[..],
+                (4, 3, 1),
+            ),
+            (
+                &b"let s = \"\"\"\n  ${r#\"\"\"#}\n\"\"\"\n// after\n"[..],
+                (4, 3, 1),
+            ),
+            (
+                &b"let s = \"\"\"\n  ${r#\"\"\"\"#}\n\"\"\"\n// after\n"[..],
+                (4, 3, 1),
+            ),
+            (
+                &b"let s = \"\"\"\n  ${r#\"\n\"\"\"\n\"\"#}\n\"\"\"\n// after\n"[..],
+                (6, 5, 1),
+            ),
+            (
+                &b"let s = \"\"\"\n  ${\"\"\"\n    \"\n  \"\"\"}\n\"\"\"\n// after\n"[..],
+                (6, 5, 1),
+            ),
+            (
+                &b"let s = \"\"\"\n  ${1 +\n\n    2}\n\"\"\"\n// after\n"[..],
+                (6, 4, 1),
+            ),
+            (&b"let s = \"${f(\n  a,\n  b\n)}\"\n// c\n"[..], (5, 4, 1)),
+            (&braces[..], (3, 1, 2)),
+            (
+                &b"let s = \"${f(\"{\\\"a\\\":\\\"b\\\"}\")}\"\n// after\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                &b"let s = \"${f(\"https://example.com\")}\"\n// after\n"[..],
+                (2, 1, 1),
+            ),
+            (&b"let s = \"$${\"\n// after\n"[..], (2, 1, 1)),
+            (&b"let s = \"$$$${\"\n// after\n"[..], (2, 1, 1)),
+            (&b"let s = \"$$${r#\"\"\"\"#}\"\n// after\n"[..], (2, 1, 1)),
+            (
+                &b"let s = \"\\\\${r#\"\"\"\"#}\"\n// after\n"[..],
+                (2, 1, 1),
+            ),
+            (
+                &b"let s = \"$\"\nlet t = \"$5 $name\"\n// after\n"[..],
+                (3, 2, 1),
+            ),
+            (&b"let s = b\"${\"\n// after\n"[..], (2, 1, 1)),
+            (&b"let s = b\"${\n// in\n\"\n// c1\n// c2\n"[..], (5, 3, 2)),
+            (&b"let s = \"${b\"${\"}\"\n// after\n"[..], (2, 1, 1)),
+            (&b"let s = c\"${\"\n// after\n"[..], (2, 1, 1)),
+            (&b"let s = xb\"${r#\"\"\"\"#}\"\n// after\n"[..], (2, 1, 1)),
+            (&b"let s = r#b\"${r#\"\"\"\"#}\"\n// after\n"[..], (2, 1, 1)),
+            (&b"let s = r#c\"${r#\"\"\"\"#}\"\n// after\n"[..], (2, 1, 1)),
+            (
+                &b"let s = \"${r#b\"${\"}\"}\"}\"\n// after\n"[..],
+                (2, 1, 1),
+            ),
+            (&b"let s = br\"\"\"\n  \"\n\"\"\"\n// c\n"[..], (4, 3, 1)),
+            (&b"let s = cr\"\"\"\n  \"\n\"\"\"\n// c\n"[..], (4, 3, 1)),
+            (&b"let s = r#r\"\"\"\n  \"\n\"\"\"\n// c\n"[..], (4, 3, 1)),
+            (&b"let s = m.r#r\"\"\"\n  \"\n\"\"\"\n// c\n"[..], (4, 3, 1)),
+            (&b"let s = r#c\"\"\"\n  \"\n\"\"\"\n// c\n"[..], (4, 3, 1)),
+            (&b"let s = \"${r#r\"a\\\"}\"}\"\n// c\n"[..], (2, 1, 1)),
+        ];
+        assert_flush_split_cases(&cases, blood_sp);
+        // Additional EOF, `r#br`, and Rust `br`/`cr` non-regression checks.
+        let extra: [(Str, &[u8], (u64, u64, u64)); 6] = [
+            (
+                Str::lit("a.blood"),
+                &b"let s = r#br\"\"\"\n  \"\n\"\"\"\n// c\n"[..],
+                (4, 3, 1),
+            ),
+            (Str::lit("a.blood"), &b"let s = \"$"[..], (1, 1, 0)),
+            (Str::lit("a.blood"), &b"let s = \"${"[..], (1, 1, 0)),
+            (Str::lit("a.blood"), &b"let s = \"${\n  x"[..], (2, 2, 0)),
+            (
+                Str::lit("a.rs"),
+                &b"let s = br\"\\\"\nlet t = cr\"\\\"\n// c\n"[..],
+                (3, 2, 1),
+            ),
+            (Str::lit("a.rs"), &b"let s = \"${\"\n// c\n"[..], (2, 1, 1)),
+        ];
+        for (name, src, lcc) in extra.iter() {
+            assert_split_counts(src, spec_of(name), *lcc);
+        }
+        // Exercise 64-byte SIMD boundaries (including `$$`, `${`, `b"`, `r#b"`, `r#r"`, `br"`).
+        let fast: [(&[u8], (u64, u64, u64)); 15] = [
+            (&b"\"${x}\"\n// c\n"[..], (2, 1, 1)),
+            (&b"\"${f(\"}\")}\"\n// c\n"[..], (2, 1, 1)),
+            (&b"\"${a +\nb}\"\n// c\n"[..], (3, 2, 1)),
+            (&b"\"${abcdefgh}\"\n// c\n"[..], (2, 1, 1)),
+            (&b"\"${abcdefgh(r#\"\"\"#)}\"\n// c\n"[..], (2, 1, 1)),
+            (&b"\"${{ r#\"\"\"# }}\"\n// c\n"[..], (2, 1, 1)),
+            (&b"\"${'}'} ${r#\"\"\"#}\"\n// c\n"[..], (2, 1, 1)),
+            (&b"\"${r#\"\"\"\"#}\"\n// c\n"[..], (2, 1, 1)),
+            (&b"\"$${\"\n// c\n"[..], (2, 1, 1)),
+            (&b"\"$$${r#\"\"\"\"#}\"\n// c\n"[..], (2, 1, 1)),
+            (&b"\"\\\\${r#\"\"\"\"#}\"\n// c\n"[..], (2, 1, 1)),
+            (&b"b\"${\"\n// c\n"[..], (2, 1, 1)),
+            (&b"r#b\"${r#\"\"\"\"#}\"\n// c\n"[..], (2, 1, 1)),
+            (&b"r#r\"\"\"\n\"\n\"\"\"\n// c\n"[..], (4, 3, 1)),
+            (&b"br\"\"\"\n\"\n\"\"\"\n// c\n"[..], (4, 3, 1)),
+        ];
+        assert_simd_padded_cases(&fast, blood_sp);
+        // Exercise the >64-byte inline string tail loop in `scan_code_fast`.
+        let mut buf: Vec<u8> = Vec::new();
+        let tails: [&[u8]; 5] = [
+            &b"${r#\"\"\"\"#}\"\n// c\n"[..],
+            &b"$${\"\n// c\n"[..],
+            &b"$$${r#\"\"\"\"#}\"\n// c\n"[..],
+            &b"$x $5 $\"\n// c\n"[..],
+            &b"${x}\"\n// c\n"[..],
+        ];
+        for &tail in tails.iter() {
+            buf.clear();
+            buf.extend_from_slice(b"let s = \"");
+            for _i in 0u64..70 {
+                buf.push(b'a');
+            }
+            buf.extend_from_slice(tail);
+            assert_split_counts(&buf, blood_sp, (2, 1, 1));
+        }
+        // 128-slot stack boundary (127 used + 1 nested hole) and 16-bit brace overflow (>255).
+        buf.clear();
+        buf.extend_from_slice(b"let s = \"${");
+        for _i in 0u64..126 {
+            buf.push(b'{');
+        }
+        buf.extend_from_slice(b"\"${r#\"\"\"#}\"");
+        for _i in 0u64..126 {
+            buf.push(b'}');
+        }
+        buf.extend_from_slice(b"}\"\n// c1\n// c2\n");
+        assert_chunked_counts(&buf, blood_sp, (3, 1, 2));
+        buf.clear();
+        buf.extend_from_slice(b"let s = \"${");
+        for _i in 0u64..127 {
+            buf.push(b'{');
+        }
+        buf.extend_from_slice(b"\"${x}\"");
+        for _i in 0u64..127 {
+            buf.push(b'}');
+        }
+        buf.extend_from_slice(b"}\"\n// c1\n// c2\n");
+        assert_chunked_counts(&buf, blood_sp, (3, 1, 2));
+        buf.clear();
+        buf.extend_from_slice(b"let s = \"${");
+        for _i in 0u64..400 {
+            buf.push(b'{');
+        }
+        buf.push(b'1');
+        for _i in 0u64..390 {
+            buf.push(b'}');
+        }
+        buf.extend_from_slice(b" r#\"\"\"# ");
+        for _i in 0u64..10 {
+            buf.push(b'}');
+        }
+        buf.extend_from_slice(b"}\"\n// c1\n// c2\n");
+        assert_chunked_counts(&buf, blood_sp, (3, 1, 2));
+        // NUL bytes after `$` and inside interpolation holes still mark the file binary.
+        let nuls: [&[u8]; 3] = [
+            &b"\"$\x00\"\n"[..],
+            &b"\"${\x00}\"\n"[..],
+            &b"\"\"\"\n$\x00\n\"\"\"\n"[..],
+        ];
+        for &src in nuls.iter() {
+            assert!(matches!(count_bytes(src, blood_sp), None));
+            assert!(matches!(count_bytes_chunked(src, blood_sp, 1), None));
+        }
+        let nul_pads: [u64; 2] = [62, 70];
+        let nul_tails: [&[u8]; 2] = [&b"$\x00\"\n"[..], &b"${aaaa\x00}\"\n"[..]];
+        for &pad in nul_pads.iter() {
+            for &tail in nul_tails.iter() {
+                buf.clear();
+                buf.push(b'"');
+                for _i in 0..pad {
+                    buf.push(b'a');
+                }
+                buf.extend_from_slice(tail);
+                assert!(matches!(count_bytes(&buf, blood_sp), None));
+                assert!(matches!(count_bytes_chunked(&buf, blood_sp, 64), None));
+            }
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn ruby_begin_end_embedded_documentation_counts_as_comments_across_chunks() {
+    rt::testing::check(|| {
+        let rb = spec_of("a.rb");
+        // Basic block, blank lines inside (counted as blank), and trailing text on markers.
+        // All ASCII whitespace terminators (tab, VT, FF, CR) and CRLF endings.
+        // Non-nesting, non-closing suffixes, and indented =end stay inside the block.
+        // Indented, mid-line, and suffixed =begin do not open embedded docs.
+        // Column-zero =begin inside multiline strings stays code.
+        // EOF without trailing newline and unclosed =begin.
+        let cases: [(&[u8], (u64, u64, u64)); 19] = [
+            (
+                &b"x = 1\n=begin\ndoc line\n\n  \t\n=end\ny = 2\n"[..],
+                (7, 2, 3),
+            ),
+            (
+                &b"=begin rdoc\nhello \" ' #\n=end trailing \" '\np 1\n"[..],
+                (4, 1, 3),
+            ),
+            (&b"=begin\trdoc\na\n=end\tnote\np 1\n"[..], (4, 1, 3)),
+            (&b"=begin\x0brdoc\na\n=end\x0bnote\np 1\n"[..], (4, 1, 3)),
+            (&b"=begin\x0crdoc\na\n=end\x0cnote\np 1\n"[..], (4, 1, 3)),
+            (&b"=begin\r\ndoc\r\n\r\n=end\r\np 1\r\n"[..], (5, 1, 3)),
+            (&b"=begin\n=begin\n=end\np 1\n"[..], (4, 1, 3)),
+            (
+                &b"=begin\n=end_foo\n=end1\n  =end\n\t=end\n=end\np 1\n"[..],
+                (7, 1, 6),
+            ),
+            (&b"  =begin\nx = 1\n  =end\n"[..], (3, 3, 0)),
+            (&b"\t=begin\nx = 1\n"[..], (2, 2, 0)),
+            (&b"x =begin\ny = 1\n"[..], (2, 2, 0)),
+            (&b"=begin_foo\nx = 1\n=begin1\n"[..], (3, 3, 0)),
+            (&b"s = \"\n=begin\nstill str\n\"\nx = 1\n"[..], (5, 5, 0)),
+            (&b"s = '\n=begin\nstill str\n'\nx = 1\n"[..], (5, 5, 0)),
+            (&b"=begin\ndoc\n=end"[..], (3, 0, 3)),
+            (&b"=begin\ndoc\n=end note"[..], (3, 0, 3)),
+            (&b"=begin\ndoc\n\nmore"[..], (4, 0, 3)),
+            (&b"=begin"[..], (1, 0, 1)),
+            (&b"=begi"[..], (1, 1, 0)),
+        ];
+        assert_flush_split_cases(&cases, rb);
+        // Long (>64B) input and BOM right before column-zero =begin; sibling languages unaffected.
+        let mut buf: Vec<u8> = Vec::new();
+        for _i in 0u64..80 {
+            buf.push(b'a');
+        }
+        buf.extend_from_slice(b"\n=begin\ndoc\n=end\nx = 1\n");
+        assert_split_counts(&buf, rb, (5, 2, 3));
+        assert_chunked_counts(b"\xef\xbb\xbf=begin\ndoc\n=end\nx = 1\n", rb, (4, 1, 3));
+        assert_split_counts(b"=begin\nx = 1\n=end\n", spec_of("a.py"), (3, 3, 0));
+        // Custom `LangSpec` with no line/block leads still scans `=begin`..`=end` and quoted strings.
+        let plain_rb = LangSpec {
+            line: LineStyle::None,
+            block: BlockStyle::None,
+            flags: rb.flags,
+        };
+        buf.clear();
+        buf.extend_from_slice(b"=begin\n");
+        for _i in 0u64..51 {
+            buf.push(b'x');
+        }
+        buf.extend_from_slice(b"\n=end\n");
+        assert_split_counts(&buf, plain_rb, (3, 0, 3));
+        assert_split_counts(
+            b"s = \"\n=begin\nstill str\n\"\nx = 1\n",
+            plain_rb,
+            (5, 5, 0),
+        );
+        // NUL bytes on marker lines and inside embedded docs still mark the file binary.
+        let nuls: [&[u8]; 4] = [
+            &b"=begin\x00\n"[..],
+            &b"=begin \x00\n"[..],
+            &b"=begin\na\x00\n=end\n"[..],
+            &b"=begin\n=end \x00\n"[..],
+        ];
+        for &src in nuls.iter() {
+            assert!(matches!(count_bytes(src, rb), None));
+            assert!(matches!(count_bytes_chunked(src, rb, 1), None));
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn ruby_regexp_literals_keep_quotes_inside_and_leave_division_intact_across_chunks() {
+    rt::testing::check(|| {
+        assert_eq!(std::mem::size_of::<Cursor>() as u64, 64);
+        assert_eq!(std::mem::size_of::<ScanState>() as u64, 64);
+        let rb = spec_of("a.rb");
+        // Double and single quotes inside regexp literals across expression-start contexts.
+        // Escapes, character classes, `#`, empty `//`, `/*`, and trailing comments.
+        // Percent literals keep `/`, quotes, and `#` inert until their matching closer or newline.
+        // `yield`, floats, ranges, and trailing regexp flags stay division when spaced/numeric.
+        // Division, symbols, char/global literals, and `def /` stay non-regexp.
+        // Slashes inside comments, strings, and =begin..=end do not open a regexp.
+        let cases: [(&[u8], (u64, u64, u64)); 60] = [
+            (&b"x = /\"/\n# c\n"[..], (2, 1, 1)),
+            (&b"x = /'/\n# c\n"[..], (2, 1, 1)),
+            (&b"s =~ /\"foo/\n# c\n"[..], (2, 1, 1)),
+            (&b"s !~ /'bar/\n# c\n"[..], (2, 1, 1)),
+            (&b"s.gsub(/\"/, \"\")\n# c\n"[..], (2, 1, 1)),
+            (&b"s.match(/\"/)\n# c\n"[..], (2, 1, 1)),
+            (&b"a = [/\"/, /'/]\n# c\n"[..], (2, 1, 1)),
+            (&b"h = { k: /\"/, \"v\" => /'/ }\n# c\n"[..], (2, 1, 1)),
+            (&b"x = ok ? /\"/ : /'/\n# c\n"[..], (2, 1, 1)),
+            (&b"when /\"/\n# c\n"[..], (2, 1, 1)),
+            (&b"if /\"/\n# c\n"[..], (2, 1, 1)),
+            (&b"unless /\"/\n# c\n"[..], (2, 1, 1)),
+            (&b"return /\"/\n# c\n"[..], (2, 1, 1)),
+            (&b"x = 1 if /\"/\n# c\n"[..], (2, 1, 1)),
+            (&b"a && /\"/ || /'/\n# c\n"[..], (2, 1, 1)),
+            (&b"a and /\"/ or not /'/\n# c\n"[..], (2, 1, 1)),
+            (&b"puts /\"foo/\n# c\n"[..], (2, 1, 1)),
+            (&b"s.gsub! /\"/, \"\"\n# c\n"[..], (2, 1, 1)),
+            (&b"/\"/\n# c\n"[..], (2, 1, 1)),
+            (&b"f { /\"/ }; y = /'/\n# c\n"[..], (2, 1, 1)),
+            (&b"x = /\"a\\/b/\n# c\n"[..], (2, 1, 1)),
+            (&b"x = /\"a\\\\/\n# c\n"[..], (2, 1, 1)),
+            (&b"x = /[\"\\/]/\n# c\n"[..], (2, 1, 1)),
+            (&b"x = [/(?#[)/]; s = \"a/b\"\n# c\n"[..], (2, 1, 1)),
+            (&b"x = /#\"/\n# c\n"[..], (2, 1, 1)),
+            (&b"x = // # trailing\n# c\n"[..], (2, 1, 1)),
+            (&b"x = /\"foo/ # trailing\n# c\n"[..], (2, 1, 1)),
+            (&b"x = /*\"/\n# c\n"[..], (2, 1, 1)),
+            (&b"s.gsub(%r{/+}, \"/\")\n# c\n"[..], (2, 1, 1)),
+            (&b"s.gsub(%r{/+}, '/')\n# c\n"[..], (2, 1, 1)),
+            (&b"s.gsub(%r{\\}|/+}, \"/\")\n# c\n"[..], (2, 1, 1)),
+            (&b"s.gsub(%r{a{1}|/+}, \"/\")\n# c\n"[..], (2, 1, 1)),
+            (&b"[%r(/+), \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (&b"[%r[/+], \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (&b"[%r</+>, \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (&b"[%r|/+|, \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (&b"[%r//, \"a\n# in\n\"]\n# c1\n# c2\n"[..], (5, 3, 2)),
+            (&b"x = [%r{a}in / 2, \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (&b"s.gsub(%r{\"foo\"|/+}, \"/\")\n# c\n"[..], (2, 1, 1)),
+            (&b"s.gsub(%r{'foo'|/+}, '/')\n# c\n"[..], (2, 1, 1)),
+            (&b"x = %r{\"}\n# c\n"[..], (2, 1, 1)),
+            (&b"expect(%w[/a]).to eq([\"/a\"])\n# c\n"[..], (2, 1, 1)),
+            (&b"[%q{/}, \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (&b"[%Q{/}, \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (&b"[%{/foo}, \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (&b"[%i[/], \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (&b"[%s{/}, \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (&b"[%x{ls /tmp}, \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (
+                &b"a %= 2; puts \"a\n# in\n\"\nb = a % (\"x\n# in2\n\")\n# c1\n# c2\n# c3\n"[..],
+                (9, 6, 3),
+            ),
+            (
+                &b"def f\n  [yield / 2, \"a/b\"]\nend\n# c1\n# c2\n"[..],
+                (5, 3, 2),
+            ),
+            (&b"yield /\"foo/\n# c\n"[..], (2, 1, 1)),
+            (&b"x = [1.5 /2, \"a/b\"]\n# c1\n# c2\n"[..], (3, 1, 2)),
+            (&b"x = [1..2 /2, \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (&b"x = [/a/in / 2, \"a/b\"]\n# c\n"[..], (2, 1, 1)),
+            (
+                &b"x = a / b / c\na /= 2; s = \"a/b\"\ny = (a + b) / c # t\n# c\n"[..],
+                (4, 3, 1),
+            ),
+            (&b"x = a / \"b\n# in str\n\"\n# c\n"[..], (4, 3, 1)),
+            (
+                &b"x = a/\"b\n# in str\n\"\ny = (a + b) /\"c\n# in\n\"\n# c\n"[..],
+                (7, 6, 1),
+            ),
+            (&b"s = \"a\nb\" / \"c\n# in str\n\"\n# c\n"[..], (5, 4, 1)),
+            (
+                &b"[:/, \"a/b\"]\n[?/, \"a/b\"]\n[$/, \"a/b\"]\ndef /(o=\"a/b\")\n# c\nend\n"[..],
+                (6, 5, 1),
+            ),
+            (
+                &b"# /\"\ns = \"/\"\n=begin\n/\"\n=end\n# c\n"[..],
+                (6, 1, 5),
+            ),
+        ];
+        assert_flush_split_cases(&cases, rb);
+        assert!(matches!(count_bytes(b"x = /\"\x00/\n", rb), None));
+        assert!(matches!(
+            count_bytes_chunked(b"x = /\"\\\x00/\n", rb, 1),
+            None
+        ));
+        Ok(())
+    });
+}
+
+#[test]
+fn nix_indented_strings_keep_literal_comments_and_escapes_balanced_across_chunks() {
+    rt::testing::check(|| {
+        let nix = spec_of("a.nix");
+        // Literal /*, */, #, and " inside ''...'' do not start comments or strings.
+        // Empty string and `'''`, `''$`, `''\` escapes; bare `\` is literal.
+        // Identifiers with `'` or `-` do not open indented strings; comments/strings ignore `''`.
+        // Single-`/` path literals open `''`; `//`, spaced `/`, and `/* */` keep IDs as IDs.
+        // `${...}` interpolation with comments, braces, nested `''...''`, `"..."`, and `$$`.
+        // EOF and unclosed forms (plus `''\` before newline).
+        let cases: [(&[u8], (u64, u64, u64)); 47] = [
+            (
+                &b"{\n  a = ''\n    /* not a comment\n    # also not\n  '';\n  b = 1;\n}\n"[..],
+                (7, 7, 0),
+            ),
+            (&b"a = ''/* ''\n# real\nb = 1;\n"[..], (3, 2, 1)),
+            (&b"a = ''\" /* ''\n/* real */\nb = 1;\n"[..], (3, 2, 1)),
+            (&b"a = ''\r\n  /*\r\n\r\n'';\r\n# c\r\n"[..], (5, 3, 1)),
+            (&b"a = '''';\n# c\n"[..], (2, 1, 1)),
+            (&b"a = ''''''';\n# c\n"[..], (2, 1, 1)),
+            (&b"a = ''x'''/*\n# in\n'';\n# out\n"[..], (4, 3, 1)),
+            (&b"a = ''x''''/*\n'';\n# out\n"[..], (3, 2, 1)),
+            (&b"a = ''x''${/*} /* still\n'';\n# out\n"[..], (3, 2, 1)),
+            (&b"a = ''x''$y /* still\n'';\n# out\n"[..], (3, 2, 1)),
+            (&b"a = ''x''\\n/*\n'';\n# out\n"[..], (3, 2, 1)),
+            (&b"a = ''x''\\'''\n# out\n"[..], (2, 1, 1)),
+            (&b"a = ''x''\\\\''\n# out\n"[..], (2, 1, 1)),
+            (&b"a = ''x''\\${/*}\n# in\n'';\n# out\n"[..], (4, 3, 1)),
+            (&b"a = ''x\\''\n# out\n"[..], (2, 1, 1)),
+            (
+                &b"let foo'' = 1;\n# c\nfoo''' = 2;\n/* c2 */\nfoo-'' = 3;\n# c3\n"[..],
+                (6, 3, 3),
+            ),
+            (&b"let x1'' = 1;\n# c\n_'' = 2;\n# c2\n"[..], (4, 2, 2)),
+            (&b"[1''/*''\n2]\n"[..], (2, 2, 0)),
+            (&b"[-''/*''\n1-''/*''\n1.5''/*''\n2]\n"[..], (4, 4, 0)),
+            (&b"[.5E+2''/*''\n1.0e+''/*''\n2]\n"[..], (3, 3, 0)),
+            (&b"1.0e''\n# c\n1e3''\n# c2\n"[..], (4, 2, 2)),
+            (&b"[ ./foo''\n  x\n'' ]\n# real\n"[..], (4, 3, 1)),
+            (&b"[ ./foo''/*''\n2 ]\n"[..], (2, 2, 0)),
+            (
+                &b"/etc/hosts''/*''\n~/cfg''/*''\na/b''/*''\n2\n"[..],
+                (4, 4, 0),
+            ),
+            (
+                &b"[ a/b+c.d-e_1''/*''\na///b''/*''\na/''/*''\n2 ]\n"[..],
+                (4, 4, 0),
+            ),
+            (&b"a//b''\n# c\n"[..], (2, 1, 1)),
+            (&b"a / b''\n# c\n"[..], (2, 1, 1)),
+            (
+                &b"/*c*/foo''\n# c\na/*c*/b''\n# c2\na//*c*/b''\n# c3\n"[..],
+                (6, 3, 3),
+            ),
+            (&b"a/*c*/''/*''\n2\n"[..], (2, 2, 0)),
+            (&b"foo#c\n''/*''\n2\n"[..], (3, 3, 0)),
+            (&b"a/b'c''\n# c\n"[..], (2, 1, 1)),
+            (
+                &b"a = \"${./foo''/*''}\";\nb = ''${./foo''/*''}'';\n# out\n"[..],
+                (3, 2, 1),
+            ),
+            (&b"# ''\n/* '' */\na = \"''\";\n# c\n"[..], (4, 1, 3)),
+            (
+                &b"a = ''${x /* } */ + 1} /* still\n'';\n# out\n"[..],
+                (3, 2, 1),
+            ),
+            (
+                &b"a = ''${\n  # c }\n  { x = 1; }.x\n} /* in\n'';\n# out\n"[..],
+                (6, 4, 2),
+            ),
+            (
+                &b"a = ''${''nested /*''} ${\"${\"}\"}\"} /* in\n'';\n# out\n"[..],
+                (3, 2, 1),
+            ),
+            (&b"a = \"${\n# c\n\"x\"\n}\";\n"[..], (4, 3, 1)),
+            (&b"[ ''$${/*}''\n2 ]\n"[..], (2, 2, 0)),
+            (&b"[ ''$$${''/*''}''\n2 ]\n"[..], (2, 2, 0)),
+            (&b"a = \"$${/*}\";\nb = 1;\n"[..], (2, 2, 0)),
+            (&b"a = ''x''$${''/*''} /* in\n'';\n# out\n"[..], (3, 2, 1)),
+            (&b"a = ''\\${''/*''}''\nb = 1;\n# out\n"[..], (3, 2, 1)),
+            (&b"a = \"\\${/*}\";\nb = 1;\n# out\n"[..], (3, 2, 1)),
+            (&b"a = \"\\\\${\n# c\n1}\";\n"[..], (3, 2, 1)),
+            (&b"a = ''${foo''} /* in\n'';\n# out\n"[..], (3, 2, 1)),
+            (&b"foo\"${''/*''}\"\n# out\n"[..], (2, 1, 1)),
+            (&b"a = ''x''\\\n# in\n''"[..], (3, 3, 0)),
+        ];
+        assert_flush_split_cases(&cases, nix);
+        assert_chunked_counts(b"\xef\xbb\xbf''\n/* in\n''\n# c\n", nix, (4, 3, 1));
+        // Unclosed EOF tails and >64B lines (exercises 32-byte SIMD `find_nix_token` and long `'` run).
+        let tails: [&[u8]; 7] = [
+            &b"''"[..],
+            &b"''a"[..],
+            &b"''a'"[..],
+            &b"''a''\\"[..],
+            &b"''a$"[..],
+            &b"''a${"[..],
+            &b"'''''"[..],
+        ];
+        for &src in tails.iter() {
+            assert_split_counts(src, nix, (1, 1, 0));
+        }
+        let mut buf: Vec<u8> = Vec::new();
+        for _i in 0u64..80 {
+            buf.push(b'a');
+        }
+        buf.extend_from_slice(b" = ''/*''\n# c\n");
+        assert_split_counts(&buf, nix, (2, 1, 1));
+        buf.clear();
+        buf.extend_from_slice(b"''");
+        for _i in 0u64..200 {
+            buf.extend_from_slice(b"'''");
+        }
+        buf.extend_from_slice(b"''\n# c\n");
+        assert_chunked_counts(&buf, nix, (2, 1, 1));
+        // NUL bytes inside indented strings, escapes, and right after closers stay binary.
+        let nuls: [&[u8]; 5] = [
+            &b"''\x00''\n"[..],
+            &b"''$\x00''\n"[..],
+            &b"''a''\\\x00''\n"[..],
+            &b"''a''\x00\n"[..],
+            &b"'\x00\n"[..],
+        ];
+        for &src in nuls.iter() {
+            assert!(matches!(count_bytes(src, nix), None));
+            assert!(matches!(count_bytes_chunked(src, nix, 1), None));
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn kotlin_triple_quoted_raw_strings_ignore_backslash_escapes() {
+    rt::testing::check(|| {
+        let kt = spec_of("a.kt");
+        // Regular double-quoted Kotlin strings still honor backslash escapes.
+        let cases: [(&[u8], (u64, u64, u64)); 12] = [
+            (&b"\"\"\"a\\\"\"\"\n// comment\nval x = 1\n"[..], (3, 2, 1)),
+            (
+                &b"val s = \"\"\"a\\\"\"\"\n// comment\nval x = 1\n"[..],
+                (3, 2, 1),
+            ),
+            (&b"val s = \"\"\"a\\\\\"\"\"\n// comment\n"[..], (2, 1, 1)),
+            (
+                &b"val s = \"\"\"\nfoo\\\n\"\"\"\n// comment\n/* block */\n"[..],
+                (5, 3, 2),
+            ),
+            (&b"val s = \"\"\"\n\\\n\"\"\"\n/* block */\n"[..], (4, 3, 1)),
+            (
+                &b"val s = \"\"\"\nfoo\\\"\"\"\n/* block */\n"[..],
+                (3, 2, 1),
+            ),
+            (&b"val s = \"\"\"\"\"\"\n// comment\n"[..], (2, 1, 1)),
+            (&b"val s = \"\"\"a\\\"\"\"\"\n// comment\n"[..], (2, 1, 1)),
+            (&b"val s = \"\"\"a\\\"\"\"\"\"\n// comment\n"[..], (2, 1, 1)),
+            (
+                &b"val s = \"\"\"a\\\" // in\n// still in\n\"\"\"\n// out\n"[..],
+                (4, 3, 1),
+            ),
+            (&b"val s = \"a\\\"\" // comment\n// next\n"[..], (2, 1, 1)),
+            (&b"val s = \"a\\\\\\\"\n// in\n\"\n// out\n"[..], (4, 3, 1)),
+        ];
+        assert_flush_split_cases(&cases, kt);
+        assert_split_counts(
+            b"\"\"\"a\\\"\"\"\n// comment\n",
+            spec_of("a.kts"),
+            (2, 1, 1),
+        );
+        // Exercise the 64-byte SIMD fast path, including openers crossing byte 63.
+        let simd_cases: [(&[u8], (u64, u64, u64)); 2] = [
+            (&b"\"\"\"a\\\"\"\"\n// comment\nval x = 1\n"[..], (3, 2, 1)),
+            (&b"val s = \"a\\\"\"\n// comment\n"[..], (2, 1, 1)),
+        ];
+        assert_simd_padded_cases(&simd_cases, kt);
+        // Sibling triple-quoted languages with escapes stay unchanged.
+        let py = *b"s = \"\"\"a\\\"\"\"\n# in\n\"\"\"\n# out\n";
+        assert_split_counts(&py, spec_of("a.py"), (4, 3, 1));
+        Ok(())
+    });
+}
+
+#[test]
+fn c_and_c_line_comments_splice_across_trailing_backslash_newlines() {
+    rt::testing::check(|| {
+        assert_eq!(std::mem::size_of::<Cursor>() as u64, 64);
+        assert_eq!(std::mem::size_of::<ScanState>() as u64, 64);
+        let cases: [(&[u8], (u64, u64, u64)); 16] = [
+            (&b"// foo\\\nbar\nint x;\n"[..], (3, 1, 2)),
+            (&b"// foo\\\r\nbar\r\nint x;\r\n"[..], (3, 1, 2)),
+            (&b"// foo\\\\\nbar\nint x;\n"[..], (3, 1, 2)),
+            (&b"// foo\\\\\r\nbar\r\nint x;\r\n"[..], (3, 1, 2)),
+            (&b"//\\\nbar\nint x;\n"[..], (3, 1, 2)),
+            (&b"// foo\\ \nbar\nint x;\n"[..], (3, 2, 1)),
+            (&b"// a\\\nb\\\nc\nint x;\n"[..], (4, 1, 3)),
+            (&b"// a\\\n\nint x;\nint y;\n"[..], (4, 2, 1)),
+            (&b"// a\\\n   \t\nint x;\nint y;\n"[..], (4, 2, 1)),
+            (&b"int x; // a\\\nb\nint y;\n"[..], (3, 2, 1)),
+            (&b"// a\\\n\\\nb\nint x;\n"[..], (4, 1, 3)),
+            (&b"// a\\"[..], (1, 0, 1)),
+            (&b"// a\\\n"[..], (1, 0, 1)),
+            (&b"// a\\\n   "[..], (2, 0, 1)),
+            (&b"// a\\\rb\nint x;\nint y;\n"[..], (3, 2, 1)),
+            (&b"// a\\\r\r\nint x;\nint y;\n"[..], (3, 2, 1)),
+        ];
+        let c_sp = spec_of("a.c");
+        assert_flush_split_cases(&cases, c_sp);
+        for &name in ["a.h", "a.cpp"].iter() {
+            let sp = spec_of(name);
+            assert_split_counts(b"// a\\\nb\nint x;\n", sp, (3, 1, 2));
+            assert_split_counts(b"// a\\\r\nb\r\nint x;\r\n", sp, (3, 1, 2));
+            assert_split_counts(b"// a\\ \nb\nint x;\n", sp, (3, 2, 1));
+        }
+        // Exercise the 64-byte SIMD fast path (in-block, crossing byte 63, and >64-byte comments).
+        let simd_cases: [(&[u8], (u64, u64, u64)); 3] = [
+            (&b"// a\\\nb\nint x;\n"[..], (3, 1, 2)),
+            (&b"// a\\\r\nb\r\nint x;\r\n"[..], (3, 1, 2)),
+            (&b"// a\\x\nb\nint x;\n"[..], (3, 2, 1)),
+        ];
+        assert_simd_padded_cases(&simd_cases, c_sp);
+        let mut long: Vec<u8> = Vec::new();
+        long.extend_from_slice(b"// ");
+        for _i in 0u64..80 {
+            long.push(b'a');
+        }
+        long.extend_from_slice(b"\\\r\ncontinued\r\nint x;\r\n");
+        assert_split_counts(&long, c_sp, (3, 1, 2));
+        // NUL on a spliced continuation line still marks the input binary.
+        assert!(matches!(count_bytes(b"// a\\\n\x00\n", c_sp), None));
+        assert!(matches!(
+            count_bytes_chunked(b"// a\\\n\x00\n", c_sp, 1),
+            None
+        ));
+        // Non-C slash-comment languages do not splice `//` across `\<LF>`.
+        for &name in ["a.rs", "a.go", "a.blood", "a.java", "a.js"].iter() {
+            assert_split_counts(
+                b"// a\\\nlet x = 1;\nlet y = 2;\n",
+                spec_of(name),
+                (3, 2, 1),
+            );
+        }
         Ok(())
     });
 }

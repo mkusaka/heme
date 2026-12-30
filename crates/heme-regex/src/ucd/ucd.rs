@@ -204,12 +204,13 @@ if (z & 1) == 0 {
 }
 }
 
-/// Decode delta-encoded inclusive `(lo, hi)` ranges into half-open `regex.Chars`.
-pub(crate) fn ucd_decode_ranges(s: &str) -> Vec<Chars> {
+/// Decode delta-encoded inclusive `(lo, hi)` ranges in `s[start..end]` into half-open
+/// `regex.Chars` without slicing `s`.
+pub(crate) fn decode_ranges_span(s: &str, start: u64, end: u64) -> Vec<Chars> {
 let mut out: Vec<Chars> = Vec::new();
-let mut at: u64 = 0;
+let mut at: u64 = start;
 let mut prev: u64 = 0;
-while at < s.len() as u64 {
+while at < end {
 let gap: u64 = ucd_var_u(s, &mut at);
 let span: u64 = ucd_var_u(s, &mut at);
 let lo: u64 = prev + gap;
@@ -218,6 +219,56 @@ out.push(Chars { lo, hi: hi + 1 });
 prev = hi + 1;
 }
 out
+}
+
+/// Decode delta-encoded inclusive `(lo, hi)` ranges into half-open `regex.Chars`.
+pub(crate) fn ucd_decode_ranges(s: &str) -> Vec<Chars> {
+decode_ranges_span(s, 0, s.len() as u64)
+}
+
+/// Zero-allocation scalar membership check against `s[start_at..end_at]` with pre-range
+/// codepoint `start_prev`.
+#[inline]
+pub(crate) fn contains_span(s: &str, c: u32, start_at: u64, end_at: u64, start_prev: u64) -> bool {
+let target: u64 = c as u64;
+let mut at: u64 = start_at;
+let mut prev: u64 = start_prev;
+while at < end_at {
+let gap: u64 = ucd_var_u(s, &mut at);
+let span: u64 = ucd_var_u(s, &mut at);
+let lo: u64 = prev.wrapping_add(gap);
+if target < lo {
+return false;
+}
+let hi: u64 = lo.wrapping_add(span);
+if target <= hi {
+return true;
+}
+prev = hi.wrapping_add(1);
+}
+false
+}
+
+/// Zero-allocation scalar membership check against an encoded delta-varint table `s`,
+/// starting at byte offset `start_at` with pre-range codepoint `start_prev`.
+#[inline]
+pub(crate) fn contains_from(s: &str, c: u32, start_at: u64, start_prev: u64) -> bool {
+contains_span(s, c, start_at, s.len() as u64, start_prev)
+}
+
+/// 16-way checkpointed scalar membership check against an encoded delta-varint table `s`.
+/// Zero-allocation and BIR-VM compatible.
+#[inline]
+pub(crate) fn contains_checkpointed(s: &str, c: u32, chk_cp: [u32; 16], chk_off: [u16; 16]) -> bool {
+let mut k: u64 = 0;
+for j in 1u64..16 {
+if chk_cp[j as usize] <= c {
+k = j;
+} else {
+break;
+}
+}
+contains_from(s, c, chk_off[k as usize] as u64, chk_cp[k as usize] as u64)
 }
 
 /// UCD 16.0.0 UTS #18 Perl word (`L | M | Nd | Nl | Pc | Other_Alphabetic | Join_Control`, 796 ranges).
@@ -245,31 +296,7 @@ pub fn is_word(c: u32) -> bool {
 if c < 128 {
 return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
 }
-let mut k: u64 = 0;
-for j in 1u64..16 {
-if UCD_WORD_CHK_CP[j as usize] <= c {
-k = j;
-} else {
-break;
-}
-}
-let target: u64 = c as u64;
-let mut prev: u64 = UCD_WORD_CHK_CP[k as usize] as u64;
-let mut at: u64 = UCD_WORD_CHK_OFF[k as usize] as u64;
-while at < UCD_WORD.len() as u64 {
-let gap: u64 = ucd_var_u(UCD_WORD, &mut at);
-let span: u64 = ucd_var_u(UCD_WORD, &mut at);
-let lo: u64 = prev + gap;
-if target < lo {
-return false;
-}
-let hi: u64 = lo + span;
-if target <= hi {
-return true;
-}
-prev = hi + 1;
-}
-false
+contains_checkpointed(UCD_WORD, c, UCD_WORD_CHK_CP, UCD_WORD_CHK_OFF)
 }
 
 /// Half-open sorted ranges for UCD 16.0.0 Unicode `\w`.
@@ -541,6 +568,35 @@ pub(crate) mask: u64,
 
 pub(crate) const UCD_GC_LONG_ALIASES: [GcLongAlias; 74] = [GcLongAlias { alias: "l", mask: 0x0000_001F }, GcLongAlias { alias: "letter", mask: 0x0000_001F }, GcLongAlias { alias: "lc", mask: 0x0000_0007 }, GcLongAlias { alias: "l&", mask: 0x0000_0007 }, GcLongAlias { alias: "casedletter", mask: 0x0000_0007 }, GcLongAlias { alias: "lu", mask: 1u64 << 0 }, GcLongAlias { alias: "uppercaseletter", mask: 1u64 << 0 }, GcLongAlias { alias: "ll", mask: 1u64 << 1 }, GcLongAlias { alias: "lowercaseletter", mask: 1u64 << 1 }, GcLongAlias { alias: "lt", mask: 1u64 << 2 }, GcLongAlias { alias: "titlecaseletter", mask: 1u64 << 2 }, GcLongAlias { alias: "lm", mask: 1u64 << 3 }, GcLongAlias { alias: "modifierletter", mask: 1u64 << 3 }, GcLongAlias { alias: "lo", mask: 1u64 << 4 }, GcLongAlias { alias: "otherletter", mask: 1u64 << 4 }, GcLongAlias { alias: "m", mask: 0x0000_00E0 }, GcLongAlias { alias: "mark", mask: 0x0000_00E0 }, GcLongAlias { alias: "combiningmark", mask: 0x0000_00E0 }, GcLongAlias { alias: "mn", mask: 1u64 << 5 }, GcLongAlias { alias: "nonspacingmark", mask: 1u64 << 5 }, GcLongAlias { alias: "mc", mask: 1u64 << 6 }, GcLongAlias { alias: "spacingmark", mask: 1u64 << 6 }, GcLongAlias { alias: "me", mask: 1u64 << 7 }, GcLongAlias { alias: "enclosingmark", mask: 1u64 << 7 }, GcLongAlias { alias: "n", mask: 0x0000_0700 }, GcLongAlias { alias: "number", mask: 0x0000_0700 }, GcLongAlias { alias: "nd", mask: 1u64 << 8 }, GcLongAlias { alias: "decimalnumber", mask: 1u64 << 8 }, GcLongAlias { alias: "digit", mask: 1u64 << 8 }, GcLongAlias { alias: "nl", mask: 1u64 << 9 }, GcLongAlias { alias: "letternumber", mask: 1u64 << 9 }, GcLongAlias { alias: "no", mask: 1u64 << 10 }, GcLongAlias { alias: "othernumber", mask: 1u64 << 10 }, GcLongAlias { alias: "p", mask: 0x0003_F800 }, GcLongAlias { alias: "punctuation", mask: 0x0003_F800 }, GcLongAlias { alias: "punct", mask: 0x0003_F800 }, GcLongAlias { alias: "pc", mask: 1u64 << 11 }, GcLongAlias { alias: "connectorpunctuation", mask: 1u64 << 11 }, GcLongAlias { alias: "pd", mask: 1u64 << 12 }, GcLongAlias { alias: "dashpunctuation", mask: 1u64 << 12 }, GcLongAlias { alias: "ps", mask: 1u64 << 13 }, GcLongAlias { alias: "openpunctuation", mask: 1u64 << 13 }, GcLongAlias { alias: "pe", mask: 1u64 << 14 }, GcLongAlias { alias: "closepunctuation", mask: 1u64 << 14 }, GcLongAlias { alias: "pi", mask: 1u64 << 15 }, GcLongAlias { alias: "initialpunctuation", mask: 1u64 << 15 }, GcLongAlias { alias: "pf", mask: 1u64 << 16 }, GcLongAlias { alias: "finalpunctuation", mask: 1u64 << 16 }, GcLongAlias { alias: "po", mask: 1u64 << 17 }, GcLongAlias { alias: "otherpunctuation", mask: 1u64 << 17 }, GcLongAlias { alias: "s", mask: 0x003C_0000 }, GcLongAlias { alias: "symbol", mask: 0x003C_0000 }, GcLongAlias { alias: "sm", mask: 1u64 << 18 }, GcLongAlias { alias: "mathsymbol", mask: 1u64 << 18 }, GcLongAlias { alias: "sc", mask: 1u64 << 19 }, GcLongAlias { alias: "currencysymbol", mask: 1u64 << 19 }, GcLongAlias { alias: "sk", mask: 1u64 << 20 }, GcLongAlias { alias: "modifiersymbol", mask: 1u64 << 20 }, GcLongAlias { alias: "so", mask: 1u64 << 21 }, GcLongAlias { alias: "othersymbol", mask: 1u64 << 21 }, GcLongAlias { alias: "z", mask: 0x01C0_0000 }, GcLongAlias { alias: "separator", mask: 0x01C0_0000 }, GcLongAlias { alias: "zs", mask: 1u64 << 22 }, GcLongAlias { alias: "spaceseparator", mask: 1u64 << 22 }, GcLongAlias { alias: "zl", mask: 1u64 << 23 }, GcLongAlias { alias: "lineseparator", mask: 1u64 << 23 }, GcLongAlias { alias: "zp", mask: 1u64 << 24 }, GcLongAlias { alias: "paragraphseparator", mask: 1u64 << 24 }, GcLongAlias { alias: "c", mask: 0x3E00_0000 }, GcLongAlias { alias: "other", mask: 0x3E00_0000 }, GcLongAlias { alias: "cc", mask: 1u64 << 25 }, GcLongAlias { alias: "control", mask: 1u64 << 25 }, GcLongAlias { alias: "cntrl", mask: 1u64 << 25 }, GcLongAlias { alias: "cf", mask: 1u64 << 26 }];
 
+pub(crate) const GC_LONG_ALIAS_COUNT: u64 = 74;
+
+/// Compile-time-packed view of [[UCD_GC_LONG_ALIASES]] replacing 74 24-byte `str` headers and
+/// `u64` masks (all 30 General_Category bits fit in `u32`) with one flat string and `u16` offsets.
+#[derive(Clone, Debug)]
+pub(crate) struct PackedGcLongAliases {
+pub(crate) data: Str,
+pub(crate) offsets: [u16; 75],
+pub(crate) masks: [u32; 74],
+}
+
+pub(crate) fn pack_gc_long_aliases() -> PackedGcLongAliases {
+assert_eq!(UCD_GC_LONG_ALIASES.len() as u64, GC_LONG_ALIAS_COUNT);
+let mut data: Str = Str::new();
+let mut offsets: [u16; 75] = [0u16; 75];
+let mut masks: [u32; 74] = [0u32; 74];
+for i in 0u64..GC_LONG_ALIAS_COUNT {
+let entry = &UCD_GC_LONG_ALIASES[i as usize];
+data.push_str(entry.alias);
+assert!(data.len() <= 65_535);
+assert!(entry.mask <= 0xFFFF_FFFF);
+offsets[(i + 1) as usize] = data.len() as u64 as u16;
+masks[i as usize] = entry.mask as u32;
+}
+PackedGcLongAliases { data, offsets, masks }
+}
+
+pub(crate) static PACKED_GC_LONG_ALIASES: std::sync::LazyLock<PackedGcLongAliases> = std::sync::LazyLock::new(|| pack_gc_long_aliases());
+
 /// Resolve UAX #44 long or `gc=`/`General_Category=` General_Category names (used by default engine).
 pub fn gc_mask_long(raw: &str) -> u64 {
 let sep: u64 = ucd_sc_sep(raw);
@@ -551,9 +607,11 @@ return 0;
 }
 start = sep + 1;
 }
-for i in 0..UCD_GC_LONG_ALIASES.len() as u64 {
-if ucd_sc_eq_norm(raw, start, raw.len() as u64, UCD_GC_LONG_ALIASES[i as usize].alias) {
-return UCD_GC_LONG_ALIASES[i as usize].mask;
+for i in 0u64..GC_LONG_ALIAS_COUNT {
+let lo: u64 = PACKED_GC_LONG_ALIASES.offsets[i as usize] as u64;
+let hi: u64 = PACKED_GC_LONG_ALIASES.offsets[(i + 1) as usize] as u64;
+if eq_norm_span(raw, start, raw.len() as u64, &PACKED_GC_LONG_ALIASES.data, lo, hi) {
+return PACKED_GC_LONG_ALIASES.masks[i as usize] as u64;
 }
 }
 if ucd_sc_eq_norm(raw, start, raw.len() as u64, "format") {

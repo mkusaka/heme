@@ -318,6 +318,22 @@ pub(crate) fn write_stderr_path_err(path: &[u8], kind: IoKind) {
 
 pub(crate) const OUT_BUF_BYTES: u64 = 65_536;
 
+pub(crate) const BATCH_MIN_FILES: u64 = 16;
+
+pub(crate) const BATCH_MIN_BYTES: u64 = 524_288;
+
+pub(crate) const BATCH_MAX_FILES: u64 = 256;
+
+pub(crate) const BATCH_MAX_BYTES: u64 = 33_554_432;
+
+pub(crate) const PAR_STAT_MIN_FILES: u64 = 64;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum FlushMode {
+    Buffered,
+    Now,
+}
+
 pub(crate) fn flush_out(out: &mut Bytes) -> WriteRes {
     if out.is_empty() {
         return WriteRes::Ok;
@@ -327,7 +343,108 @@ pub(crate) fn flush_out(out: &mut Bytes) -> WriteRes {
     res
 }
 
-pub fn count_all(o: &Options) -> u8 {
+/// Whether raw OS `path` names a canonical POSIX descriptor alias kept as a batch barrier.
+/// Non-Linux targets are gated out by `supports_file_batch` because Darwin `/dev/fd/N` shares
+/// open file descriptions across alternate spellings (such as `/dev/./fd/0`) and symlinks.
+pub(crate) fn is_fd_alias(path: &[u8]) -> bool {
+    rt::bytes::eq(path, b"/dev/stdin")
+        || rt::bytes::eq(path, b"/dev/stdout")
+        || rt::bytes::eq(path, b"/dev/stderr")
+        || path.starts_with(b"/dev/fd/")
+        || path.starts_with(b"/proc/self/fd/")
+        || path.starts_with(b"/proc/thread-self/fd/")
+}
+
+pub(crate) fn stdin_sized(stdin_mode: StdinMode) -> Sized {
+    if matches!(stdin_mode, StdinMode::NativeFd) {
+        probe_stdin()
+    } else {
+        Sized {
+            statted: true,
+            regular: false,
+            len: 0,
+            rest: 0,
+        }
+    }
+}
+
+/// Extends a bounded run of consecutive non-stdin regular files smaller than `STRIPE_MIN`.
+/// Stdin, fd aliases, missing paths, directories, FIFOs/devices, and large files act as barriers
+/// so we never race shared descriptors, block on a FIFO open, or nest striping inside a batch.
+pub(crate) fn plan_file_batch(inputs: &[Input], sizeds: &[Sized], start: u64) -> (u64, u64) {
+    let mut j: u64 = start;
+    let mut bytes: u64 = 0;
+    while j < inputs.len() as u64 && j - start < BATCH_MAX_FILES {
+        if inputs[j as usize].stdin || is_fd_alias(inputs[j as usize].path.view_of()) {
+            break;
+        }
+        let s: Sized = sizeds[j as usize];
+        if !s.statted || !s.regular || s.len >= STRIPE_MIN {
+            break;
+        }
+        if j > start && sat_add(bytes, s.len) > BATCH_MAX_BYTES {
+            break;
+        }
+        bytes = sat_add(bytes, s.len);
+        j += 1;
+    }
+    (j, bytes)
+}
+
+/// Emits one operand's error (if any) and row in input order, returning `(write_res, pushed_row)`.
+pub(crate) fn emit_outcome(
+    out_buf: &mut Bytes,
+    total: &mut Counts,
+    bad: &mut bool,
+    inp: &Input,
+    outcome: Result<Counts, IoKind>,
+    err_path: &str,
+    want: Wants,
+    enc: Encoding,
+    width: u64,
+    flush_mode: FlushMode,
+) -> (WriteRes, bool) {
+    let pushed: bool = match outcome {
+        Ok(counts) => {
+            add(total, counts);
+            push_row(out_buf, want, counts, width, inp.path.view_of());
+            true
+        }
+        Err(kind) => {
+            let fr: WriteRes = flush_out(out_buf);
+            if !matches!(fr, WriteRes::Ok) {
+                return (fr, false);
+            }
+            if inp.stdin {
+                let label_own__;
+                let label: &str = if !err_path.is_empty() {
+                    err_path
+                } else {
+                    label_own__ = inp.path.to_str_lossy();
+                    &*label_own__
+                };
+                rt::sys::stdio::eprintln(&rt::text(&[&"hwc: ", &label, &": ", &kind]));
+            } else {
+                write_stderr_path_err(inp.path.view_of(), kind);
+            }
+            *bad = true;
+            // GNU prints a zero row when stdin or an opened directory fails at read time; a
+            // missing, unreadable, or unopened path (including mode-000 dirs) prints none.
+            if inp.stdin || matches!(kind, IoKind::IsDir) {
+                push_row(out_buf, want, Counts::new(enc), width, inp.path.view_of());
+                true
+            } else {
+                false
+            }
+        }
+    };
+    if pushed && (matches!(flush_mode, FlushMode::Now) || out_buf.len() as u64 >= OUT_BUF_BYTES) {
+        return (flush_out(out_buf), true);
+    }
+    (WriteRes::Ok, pushed)
+}
+
+pub(crate) fn count_all_with(o: &Options, stdin_mode: StdinMode) -> u8 {
     let enc: Encoding = encoding();
     let n_inputs: u64 = o.inputs.len() as u64;
     let operands: u64 = if n_inputs == 0 { 1 } else { n_inputs };
@@ -338,14 +455,24 @@ pub fn count_all(o: &Options) -> u8 {
     let mut bad: bool = false;
     if n_inputs == 0 {
         let stdin_size: Sized = if stat_files {
-            probe_stdin()
+            stdin_sized(stdin_mode)
         } else {
             Sized::missing()
         };
         let mut sizeds: Vec<Sized> = Vec::with_capacity(1);
         sizeds.push(stdin_size);
         let width: u64 = if want_stats { number_width(&sizeds) } else { 1 };
-        let counts: Counts = match count_source(&Source::Stdin, o.want, enc, stdin_size) {
+        let counts: Counts = match 'try_8: {
+            Ok(
+                match try_native_stdin(o.want, enc, stdin_size, stat_files, stdin_mode) {
+                    Some(done) => done,
+                    None => match count_source(&Source::Stdin, o.want, enc, stdin_size) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_8 Err(e),
+                    },
+                },
+            )
+        } {
             Ok(v) => v,
             Err(IoError { kind, .. }) => {
                 rt::sys::stdio::eprintln(&rt::text(&[&"hwc: <stdin>: ", &kind]));
@@ -356,58 +483,162 @@ pub fn count_all(o: &Options) -> u8 {
             }
         };
         return match write_stdout(&render(o.want, counts, width, "")) {
-            WriteRes::Ok => {
+            WriteRes::Ok | WriteRes::BrokenPipe => {
                 if bad {
                     1
                 } else {
                     0
                 }
             }
-            WriteRes::BrokenPipe => 0,
             WriteRes::Err => 1,
         };
     }
     // Pre-stat every operand upfront (like GNU `wc`) so column width is fixed once and rows stream
     // immediately without buffering all `Row`s or hanging on later inputs after `EPIPE`.
-    let mut sizeds: Vec<Sized> = Vec::with_capacity(n_inputs as usize);
-    for inp in o.inputs.iter() {
-        let sized: Sized = if !stat_files {
-            Sized::missing()
-        } else if inp.stdin {
-            probe_stdin()
+    let is_stat_sized: bool = stat_sized(o.want, enc);
+    let multi_cpu: bool = n_inputs > 2 && rt::os::cpu_count() > 1;
+    let sizeds: Vec<Sized> =
+        if stat_files && !is_stat_sized && multi_cpu && n_inputs >= PAR_STAT_MIN_FILES {
+            rt::tasks::par_map(&o.inputs, |inp: &Input| {
+                if inp.stdin {
+                    stdin_sized(stdin_mode)
+                } else {
+                    probe_path(inp.path.view_of())
+                }
+            })
         } else {
-            probe_path(inp.path.view_of())
+            let mut out: Vec<Sized> = Vec::with_capacity(n_inputs as usize);
+            for inp in o.inputs.iter() {
+                let sized: Sized = if !stat_files {
+                    Sized::missing()
+                } else if inp.stdin {
+                    stdin_sized(stdin_mode)
+                } else {
+                    probe_path(inp.path.view_of())
+                };
+                out.push(sized);
+            }
+            out
         };
-        sizeds.push(sized);
-    }
     let width: u64 = if want_stats { number_width(&sizeds) } else { 1 };
     let mut total: Counts = Counts::new(enc);
     let mut out_buf: Bytes =
         Bytes::with_capacity((if n_inputs > 1 { OUT_BUF_BYTES } else { 128 }) as usize);
     let mut read_buf: Bytes = Bytes::new();
-    for i in 0..n_inputs {
+    let mut can_par_files: bool =
+        stat_files && !is_stat_sized && multi_cpu && supports_file_batch(target_os());
+    let mut pool_w: u64 = 0;
+    let mut slots: Vec<FileWorkerSlot> = Vec::new();
+    let mut flushed_first: bool = false;
+    let mut i: u64 = 0;
+    while i < n_inputs {
+        if flushed_first && can_par_files {
+            let (end_i, batch_bytes): (u64, u64) = plan_file_batch(&o.inputs, &sizeds, i);
+            let batch_len: u64 = end_i - i;
+            let worth_par: bool =
+                batch_len >= 2 && (batch_len >= BATCH_MIN_FILES || batch_bytes >= BATCH_MIN_BYTES);
+            if worth_par {
+                if pool_w == 0 {
+                    pool_w = rt::tasks::width().min(MAX_STRIPES);
+                    if pool_w <= 1 {
+                        can_par_files = false;
+                    }
+                }
+                if pool_w > 1 {
+                    let results = count_file_batch(
+                        &(&o.inputs)[i as usize..end_i as usize],
+                        o.want,
+                        enc,
+                        pool_w,
+                        &mut slots,
+                    );
+                    let mut k: u64 = 0;
+                    for entry in results {
+                        let idx: u64 = i + k;
+                        let outcome: Result<Counts, IoKind> = match entry {
+                            Some(r) => r,
+                            None => {
+                                // Flush prior rows before a blocking retry (e.g. swapped FIFO).
+                                match flush_out(&mut out_buf) {
+                                    WriteRes::Ok => {}
+                                    WriteRes::BrokenPipe => return if bad { 1 } else { 0 },
+                                    WriteRes::Err => return 1,
+                                }
+                                match 'try_12: {
+                                    Ok(Ok(
+                                        match count_file_bytes(
+                                            o.inputs[idx as usize].path.view_of(),
+                                            o.want,
+                                            enc,
+                                            Sized::missing(),
+                                            false,
+                                            &mut read_buf,
+                                        ) {
+                                            Ok(v) => v,
+                                            Err(e) => break 'try_12 Err(e),
+                                        },
+                                    ))
+                                } {
+                                    Ok(v) => v,
+                                    Err(IoError { kind, .. }) => Err(kind),
+                                }
+                            }
+                        };
+                        let (wr, _pushed) = emit_outcome(
+                            &mut out_buf,
+                            &mut total,
+                            &mut bad,
+                            &o.inputs[idx as usize],
+                            outcome,
+                            "",
+                            o.want,
+                            enc,
+                            width,
+                            FlushMode::Buffered,
+                        );
+                        match wr {
+                            WriteRes::Ok => {}
+                            WriteRes::BrokenPipe => return if bad { 1 } else { 0 },
+                            WriteRes::Err => return 1,
+                        }
+                        k += 1;
+                    }
+                    // Flush each bounded batch so a closed stdout pipe halts before the next batch.
+                    match flush_out(&mut out_buf) {
+                        WriteRes::Ok => {}
+                        WriteRes::BrokenPipe => return if bad { 1 } else { 0 },
+                        WriteRes::Err => return 1,
+                    }
+                    i = end_i;
+                    continue;
+                }
+            }
+        }
         let inp = &o.inputs[i as usize];
         let sized: Sized = sizeds[i as usize];
         if inp.stdin {
             match flush_out(&mut out_buf) {
                 WriteRes::Ok => {}
-                WriteRes::BrokenPipe => return 0,
+                WriteRes::BrokenPipe => return if bad { 1 } else { 0 },
                 WriteRes::Err => return 1,
             }
         }
-        let mut emit_zero: bool = false;
-        let got: Option<Counts> = match 'try_9: {
+        let mut err_path: Str = Str::new();
+        let outcome: Result<Counts, IoKind> = match 'try_13: {
             let counts: Counts = if inp.stdin {
-                match count_source_buf(
-                    &Source::Stdin,
-                    o.want,
-                    enc,
-                    sized,
-                    stat_files,
-                    &mut read_buf,
-                ) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_9 Err(e),
+                match try_native_stdin(o.want, enc, sized, stat_files, stdin_mode) {
+                    Some(done) => done,
+                    None => match count_source_buf(
+                        &Source::Stdin,
+                        o.want,
+                        enc,
+                        sized,
+                        stat_files,
+                        &mut read_buf,
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_13 Err(e),
+                    },
                 }
             } else {
                 match count_file_bytes(
@@ -419,89 +650,67 @@ pub fn count_all(o: &Options) -> u8 {
                     &mut read_buf,
                 ) {
                     Ok(v) => v,
-                    Err(e) => break 'try_9 Err(e),
+                    Err(e) => break 'try_13 Err(e),
                 }
             };
-            Ok(Some(counts))
+            Ok(Ok(counts))
         } {
             Ok(v) => v,
             Err(IoError { kind, path }) => {
-                match flush_out(&mut out_buf) {
-                    WriteRes::Ok => {}
-                    WriteRes::BrokenPipe => return 0,
-                    WriteRes::Err => return 1,
-                }
-                if inp.stdin {
-                    let label_own__;
-                    let label: &str = if !path.is_empty() {
-                        &path
-                    } else {
-                        label_own__ = inp.path.to_str_lossy();
-                        &*label_own__
-                    };
-                    rt::sys::stdio::eprintln(&rt::text(&[&"hwc: ", &label, &": ", &kind]));
-                } else {
-                    write_stderr_path_err(inp.path.view_of(), kind);
-                }
-                // GNU prints a zero row when stdin or an opened directory fails at read time; a
-                // missing, unreadable, or unopened path (including an unreadable directory) prints none.
-                emit_zero = inp.stdin || matches!(kind, IoKind::IsDir);
-                None
+                err_path = path;
+                Err(kind)
             }
         };
-        let pushed: bool = match got {
-            Some(counts) => {
-                add(&mut total, counts);
-                push_row(&mut out_buf, o.want, counts, width, inp.path.view_of());
-                true
-            }
-            None => {
-                bad = true;
-                if emit_zero {
-                    push_row(
-                        &mut out_buf,
-                        o.want,
-                        Counts::new(enc),
-                        width,
-                        inp.path.view_of(),
-                    );
-                    true
-                } else {
-                    false
-                }
-            }
+        let large: bool = sized.regular && sized.len >= STRIPE_MIN;
+        let fm: FlushMode = if !flushed_first || large {
+            FlushMode::Now
+        } else {
+            FlushMode::Buffered
         };
-        if pushed && (i == 0 || out_buf.len() as u64 >= OUT_BUF_BYTES) {
-            match flush_out(&mut out_buf) {
-                WriteRes::Ok => {}
-                WriteRes::BrokenPipe => return 0,
-                WriteRes::Err => return 1,
-            }
+        let (wr, pushed) = emit_outcome(
+            &mut out_buf,
+            &mut total,
+            &mut bad,
+            inp,
+            outcome,
+            &err_path,
+            o.want,
+            enc,
+            width,
+            fm,
+        );
+        match wr {
+            WriteRes::Ok => {}
+            WriteRes::BrokenPipe => return if bad { 1 } else { 0 },
+            WriteRes::Err => return 1,
         }
+        if pushed {
+            flushed_first = true;
+        }
+        i += 1;
     }
     if n_inputs > 1 {
         push_row(&mut out_buf, o.want, total, width, b"total");
     }
     match flush_out(&mut out_buf) {
-        WriteRes::Ok => {
+        WriteRes::Ok | WriteRes::BrokenPipe => {
             if bad {
                 1
             } else {
                 0
             }
         }
-        WriteRes::BrokenPipe => 0,
         WriteRes::Err => 1,
     }
 }
 
-pub fn exec_raw_words(raw_words: &Vec<Bytes>) -> u8 {
-    match 'try_10: {
+pub(crate) fn exec_raw_words_with(raw_words: &Vec<Bytes>, stdin_mode: StdinMode) -> u8 {
+    match 'try_14: {
         let o: Options = match parse_raw_words(raw_words) {
             Ok(v) => v,
-            Err(e) => break 'try_10 Err(e),
+            Err(e) => break 'try_14 Err(e),
         };
-        Ok(count_all(&o))
+        Ok(count_all_with(&o, stdin_mode))
     } {
         Ok(v) => v,
         Err(Fault::Help) => write_info(HELP),
@@ -518,6 +727,6 @@ pub fn main() -> u8 {
     {
         rt::sys::process::ignore_sigpipe();
         let raw_args: Vec<Bytes> = rt::os::args_bytes();
-        exec_raw_words(&raw_args)
+        exec_raw_words_with(&raw_args, StdinMode::NativeFd)
     }
 }

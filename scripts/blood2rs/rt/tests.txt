@@ -124,7 +124,6 @@ rt/args_tests.blood
 rt/blocking_tests.blood
 rt/buf_realloc_tests.blood
 rt/buf_tests.blood
-rt/cont_tests.blood
 rt/cstr_tests.blood
 rt/det_tests.blood
 rt/det/runtime_tests.blood
@@ -154,7 +153,7 @@ sort_tests.blood
 sync/atomic_tests.blood
 sync/barrier_tests.blood
 sync/cache_padded_tests.blood
-sync/cell_tests.blood
+cell_tests.blood
 sync/channel_inline_tests.blood
 sync/channel_tests.blood
 sync/flight_tests.blood
@@ -168,7 +167,7 @@ sys_host_tests.blood
 sys_time_tests.blood
 sys/advise_tests.blood
 sys/caps_tests.blood
-sys/clotmon_tests.blood
+rt/clotmon_tests.blood
 sys/color_tests.blood
 sys/darwin_tls_roots_tests.blood
 sys/dns_tests.blood
@@ -210,7 +209,7 @@ sys/timer_heap_tests.blood
 sys/tls_roots_tests.blood
 sys/unix_tests.blood
 sys/uring_tests.blood
-sys/width_ctl_tests.blood
+rt/width_ctl_tests.blood
 tape_tests.blood
 tape/shrink_tests.blood
 tasks_combinators_tests.blood
@@ -249,3 +248,22 @@ vec/ops_tests.blood
 vec/try_push_tests.blood
 worklist_tests.blood
 ws/api_tests.blood
+compress/zstd_options_tests.blood
+hot/rt_tests.blood
+map/writes_tests.blood
+parse/float_tests.blood
+rt/inj_grow_tests.blood
+rt/task_box_tests.blood
+rt/term_exit/abi_tests.blood
+sim/net_edge_tests.blood
+sys/pal/win/fs/meta_tests.blood
+sys/pal/win/fs/paths_tests.blood
+sys/pal/win/fs_io_tests.blood
+sys/pal/win/fs_tests.blood
+sys/pal/win/host/console_read_tests.blood
+sys/win_process/argv_env_tests.blood
+sys/win_process/dup_std_handle_tests.blood
+sys/win_process/run_tests.blood
+sys/win_process/spawn_tests.blood
+text/norm_tests.blood
+vec/non_empty_tests.blood

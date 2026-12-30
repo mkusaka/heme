@@ -1322,17 +1322,31 @@ pub(crate) fn text_of(v: &Vec<u8>) -> Str {
 rt::text::from_utf8_lossy(v)
 }
 
-pub(crate) fn fault_code(e: DecompressError) -> u64 {
-match e {
-DecompressError::BadMagic => 1,
-DecompressError::Corrupt => 2,
-DecompressError::ChecksumMismatch => 3,
-DecompressError::Truncated => 4,
-DecompressError::OutputTooLarge => 5,
-DecompressError::ToolMissing => 6,
-DecompressError::ToolFailed => 7,
-DecompressError::ToolRequired => 8,
+pub(crate) fn stream_read_all(s: &mut DecompressStream, out: &mut Vec<u8>) -> Result<u64, rt::OneOf2<DecompressError, Errno>> {
+let mut total: u64 = 0;
+loop {
+match stream_next(s, out, STREAM_CHUNK)? {
+Some(n) => {
+total += n;
+},
+None => break,
 }
+}
+Ok(total)
+}
+
+pub(crate) fn decode_mem(raw: &[u8], path: &str, max_out: u64) -> Result<Vec<u8>, rt::OneOf2<DecompressError, Errno>> {
+if is_tool_kind(detect_compression(raw, path.as_bytes())) {
+return Err(rt::OneOf2::A(DecompressError::ToolRequired));
+}
+let mut s = stream_from_bytes(vec_of(raw), raw, path, max_out).map_err(rt::OneOf2::A)?;
+let end_122__ = 'defer_122: {
+let mut out: Vec<u8> = Vec::new();
+let _ = match stream_read_all(&mut s, &mut out) { Ok(v) => v, Err(e) => break 'defer_122 Err(e) };
+Ok(out)
+};
+zip_stream_close(&mut s);
+end_122__
 }
 
 #[test]
@@ -1365,31 +1379,45 @@ Ok(())
 #[test]
 fn bgrep_decompresses_gzip_and_zstd_in_process() {
 rt::testing::check(|| {
-let got = decompress_bytes(vec_of(&GZIP_HELLO), &GZIP_HELLO, "a.gz", 0)?;
+{
+let _layer_123 = rt::sys::fs::Empty::provide();
+let _layer_124 = rt::sys::process::Test::provide();
+
+let got = decode_mem(&GZIP_HELLO, "a.gz", 0)?;
 assert_eq!(&*text_of(&got), "hello gzip\n");
-let got2 = decompress_bytes(vec_of(&ZSTD_HELLO), &ZSTD_HELLO, "a.zst", 0)?;
+let got2 = decode_mem(&ZSTD_HELLO, "a.zst", 0)?;
 assert_eq!(&*text_of(&got2), "hello zstd\n");
 Ok(())
+}
 });
 }
 
 #[test]
 fn bgrep_decodes_concatenated_gzip_members_and_zstd_frames_with_a_skippable_frame() {
 rt::testing::check(|| {
-let got = decompress_bytes(vec_of(&GZIP_MULTI), &GZIP_MULTI, "a.gz", 0)?;
+{
+let _layer_125 = rt::sys::fs::Empty::provide();
+let _layer_126 = rt::sys::process::Test::provide();
+
+let got = decode_mem(&GZIP_MULTI, "a.gz", 0)?;
 assert_eq!(&*text_of(&got), "first gz\nsecond gz\n");
-let got2 = decompress_bytes(vec_of(&ZSTD_MULTI), &ZSTD_MULTI, "a.zst", 0)?;
+let got2 = decode_mem(&ZSTD_MULTI, "a.zst", 0)?;
 assert_eq!(&*text_of(&got2), "hello zstd\nsecond frame\n");
 Ok(())
+}
 });
 }
 
 #[test]
 fn bgrep_decompresses_a_large_gzip_and_zstd_payload_with_bounded_staging() {
 rt::testing::check(|| {
-let gz = decompress_bytes(vec_of(&GZIP_BIG), &GZIP_BIG, "big.gz", 0)?;
+{
+let _layer_128 = rt::sys::fs::Empty::provide();
+let _layer_129 = rt::sys::process::Test::provide();
+
+let gz = decode_mem(&GZIP_BIG, "big.gz", 0)?;
 assert_eq!(gz.len() as u64, BIG_LEN);
-let zs = decompress_bytes(vec_of(&ZSTD_BIG), &ZSTD_BIG, "big.zst", 0)?;
+let zs = decode_mem(&ZSTD_BIG, "big.zst", 0)?;
 assert_eq!(zs.len() as u64, BIG_LEN);
 for i in 0u64..64 {
 assert_eq!(gz[i as usize], zs[i as usize]);
@@ -1397,54 +1425,46 @@ assert_eq!(gz[i as usize], zs[i as usize]);
 assert_eq!(gz[0], b'b');
 assert_eq!(gz[(BIG_LEN - 1) as usize], b'\n');
 Ok(())
+}
 });
 }
 
 #[test]
 fn bgrep_passes_plain_bytes_through() {
 rt::testing::check(|| {
-let plain: Vec<u8> = b"plain text line\n".to_vec();
-let got = decompress_bytes(plain, b"plain text line\n", "notes.txt", 0)?;
+{
+let _layer_130 = rt::sys::fs::Empty::provide();
+let _layer_131 = rt::sys::process::Test::provide();
+
+let got = decode_mem(b"plain text line\n", "notes.txt", 0)?;
 assert_eq!(&*text_of(&got), "plain text line\n");
 Ok(())
+}
 });
 }
 
-/// Decodes an in-memory buffer and reports `(output, fault code)`, folding the unrelated errno
-/// arm into 9 so one code compares in every refusal case.
-pub(crate) fn decode_code(bytes: Vec<u8>, head: &[u8], path: &str, max_out: u64) -> (Vec<u8>, u64) {
-let mut out: Vec<u8> = Vec::new();
-let code: u64 = match 'try_122: {
-let got = match decompress_bytes(bytes, head, path, max_out) { Ok(v) => v, Err(e) => break 'try_122 Err(e) };
-out.extend_from_slice(&got);
-Ok(0)
-} { Ok(v) => v, Err(e) => fault_code(e), };
-(out, code)
+pub(crate) fn decode_fault(raw: &[u8], path: &str, max_out: u64) -> Result<Option<DecompressError>, Errno> {
+Ok(match 'try_132: {
+let _ = match decode_mem(raw, path, max_out) { Ok(v) => v, Err(e) => break 'try_132 Err(e) };
+Ok(None)
+} { Ok(v) => v, Err(rt::OneOf2::B(Errno { code })) => return Err(Errno { code }), Err(rt::OneOf2::A(DecompressError::BadMagic)) => Some(DecompressError::BadMagic), Err(rt::OneOf2::A(DecompressError::Corrupt)) => Some(DecompressError::Corrupt), Err(rt::OneOf2::A(DecompressError::Truncated)) => Some(DecompressError::Truncated), Err(rt::OneOf2::A(DecompressError::ChecksumMismatch)) => Some(DecompressError::ChecksumMismatch), Err(rt::OneOf2::A(DecompressError::OutputTooLarge)) => Some(DecompressError::OutputTooLarge), Err(rt::OneOf2::A(DecompressError::ToolMissing)) => Some(DecompressError::ToolMissing), Err(rt::OneOf2::A(DecompressError::ToolFailed)) => Some(DecompressError::ToolFailed), Err(rt::OneOf2::A(DecompressError::ToolRequired)) => Some(DecompressError::ToolRequired), })
 }
 
 #[test]
 fn bgrep_refuses_corrupt_truncated_and_oversized_compressed_input() {
 rt::testing::check(|| {
-let (_, c1) = decode_code(vec_of(&GZIP_CORRUPT), &GZIP_CORRUPT, "bad.gz", 0);
-assert_eq!(c1, 3);
-let (_, c2) = decode_code(vec_of(&ZSTD_CORRUPT), &ZSTD_CORRUPT, "bad.zst", 0);
-assert!((c2 == 2 || c2 == 3));
-let (_, c3) = decode_code(vec_of(&GZIP_HELLO[..14]), &GZIP_HELLO[..14], "cut.gz", 0);
-assert_eq!(c3, 4);
-let (_, c4) = decode_code(vec_of(&ZSTD_TRUNC), &ZSTD_TRUNC, "cut.zst", 0);
-assert_eq!(c4, 4);
-let (_, c5) = decode_code(vec_of(&GZIP_BIG), &GZIP_BIG, "bomb.gz", 1_000);
-assert_eq!(c5, 5);
-Ok(())
-});
-}
+{
+let _layer_133 = rt::sys::fs::Empty::provide();
+let _layer_134 = rt::sys::process::Test::provide();
 
-#[test]
-fn bgrep_refuses_tool_only_formats_held_in_memory() {
-rt::testing::check(|| {
-let (_, code) = decode_code(vec_of(&BZIP2_HELLO), &BZIP2_HELLO, "a.bz2", 0);
-assert_eq!(code, 8);
+assert!(matches!(decode_fault(&GZIP_CORRUPT, "bad.gz", 0)?, Some(DecompressError::ChecksumMismatch)));
+let zs = decode_fault(&ZSTD_CORRUPT, "bad.zst", 0)?;
+assert!((matches!(zs, Some(DecompressError::Corrupt)) || matches!(zs, Some(DecompressError::ChecksumMismatch))));
+assert!(matches!(decode_fault(&GZIP_HELLO[..14], "cut.gz", 0)?, Some(DecompressError::Truncated)));
+assert!(matches!(decode_fault(&ZSTD_TRUNC, "cut.zst", 0)?, Some(DecompressError::Truncated)));
+assert!(matches!(decode_fault(&GZIP_BIG, "bomb.gz", 1_000)?, Some(DecompressError::OutputTooLarge)));
 Ok(())
+}
 });
 }
 
@@ -1452,9 +1472,9 @@ Ok(())
 fn bgrep_streams_gzip_from_a_descriptor_in_bounded_chunks() {
 rt::testing::check(|| {
 {
-let _layer_125 = rt::sys::SystemFs::provide();
-let _layer_126 = rt::sys::SystemEnv::provide();
-let _layer_127 = rt::sys::SystemProcess::provide();
+let _layer_137 = rt::sys::SystemFs::provide();
+let _layer_138 = rt::sys::SystemEnv::provide();
+let _layer_139 = rt::sys::SystemProcess::provide();
 
 let dir = rt::TempDir::with_prefix("bgrep-zgz")?;
 let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -1463,14 +1483,14 @@ let base: Str = rt::TempDir::path(dir);
 let path: Str = rt::path::join(&base, "big.gz");
 rt::sys::fs::write(&path, &vec_of(&GZIP_BIG))?;
 let fd = rt::os::open(&path, 0, 0)?;
-let end_123__ = 'defer_123: {
+let end_135__ = 'defer_135: {
 let borrowed = fd;
-let mut s = match stream_from_fd(borrowed, &GZIP_BIG, &path, 0) { Ok(v) => v, Err(e) => break 'defer_123 Err(e.into()) };
+let mut s = match stream_from_fd(borrowed, &GZIP_BIG, &path, 0) { Ok(v) => v, Err(e) => break 'defer_135 Err(e.into()) };
 let mut out: Vec<u8> = Vec::new();
 let mut total: u64 = 0;
 loop {
 out.clear();
-match match stream_next(&mut s, &mut out, 4_096) { Ok(v) => v, Err(e) => break 'defer_123 Err(e.into()) } {
+match match stream_next(&mut s, &mut out, 4_096) { Ok(v) => v, Err(e) => break 'defer_135 Err(e.into()) } {
 Some(n) => {
 assert!(n > 0 && n <= 4_096);
 total += n;
@@ -1482,7 +1502,7 @@ assert_eq!(total, BIG_LEN);
 Ok(())
 };
 rt::os::close_quiet(fd);
-end_123__
+end_135__
 }
 });
 }
@@ -1491,9 +1511,9 @@ end_123__
 fn bgrep_streams_zstd_from_a_descriptor_in_bounded_chunks() {
 rt::testing::check(|| {
 {
-let _layer_130 = rt::sys::SystemFs::provide();
-let _layer_131 = rt::sys::SystemEnv::provide();
-let _layer_132 = rt::sys::SystemProcess::provide();
+let _layer_142 = rt::sys::SystemFs::provide();
+let _layer_143 = rt::sys::SystemEnv::provide();
+let _layer_144 = rt::sys::SystemProcess::provide();
 
 let dir = rt::TempDir::with_prefix("bgrep-zzs")?;
 let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -1502,14 +1522,14 @@ let base: Str = rt::TempDir::path(dir);
 let path: Str = rt::path::join(&base, "big.zst");
 rt::sys::fs::write(&path, &vec_of(&ZSTD_BIG))?;
 let fd = rt::os::open(&path, 0, 0)?;
-let end_128__ = 'defer_128: {
+let end_140__ = 'defer_140: {
 let borrowed = fd;
-let mut s = match stream_from_fd(borrowed, &ZSTD_BIG, &path, 0) { Ok(v) => v, Err(e) => break 'defer_128 Err(e.into()) };
+let mut s = match stream_from_fd(borrowed, &ZSTD_BIG, &path, 0) { Ok(v) => v, Err(e) => break 'defer_140 Err(e.into()) };
 let mut out: Vec<u8> = Vec::new();
 let mut total: u64 = 0;
 loop {
 out.clear();
-match match stream_next(&mut s, &mut out, 65_536) { Ok(v) => v, Err(e) => break 'defer_128 Err(e.into()) } {
+match match stream_next(&mut s, &mut out, 65_536) { Ok(v) => v, Err(e) => break 'defer_140 Err(e.into()) } {
 Some(n) => { total += n; },
 None => break,
 }
@@ -1518,7 +1538,7 @@ assert_eq!(total, BIG_LEN);
 Ok(())
 };
 rt::os::close_quiet(fd);
-end_128__
+end_140__
 }
 });
 }
@@ -1527,9 +1547,9 @@ end_128__
 fn bgrep_streams_a_plain_file_through_unchanged() {
 rt::testing::check(|| {
 {
-let _layer_134 = rt::sys::SystemFs::provide();
-let _layer_135 = rt::sys::SystemEnv::provide();
-let _layer_136 = rt::sys::SystemProcess::provide();
+let _layer_146 = rt::sys::SystemFs::provide();
+let _layer_147 = rt::sys::SystemEnv::provide();
+let _layer_148 = rt::sys::SystemProcess::provide();
 
 let dir = rt::TempDir::with_prefix("bgrep-plain")?;
 let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -1539,16 +1559,16 @@ let path: Str = rt::path::join(&base, "notes.txt");
 let plain: Vec<u8> = b"plain text line\n".to_vec();
 rt::sys::fs::write(&path, &plain)?;
 let fd = rt::os::open(&path, 0, 0)?;
-let end_133__ = 'defer_133: {
+let end_145__ = 'defer_145: {
 let borrowed = fd;
-let mut s = match stream_from_fd(borrowed, b"plain text line\n", &path, 0) { Ok(v) => v, Err(e) => break 'defer_133 Err(e.into()) };
+let mut s = match stream_from_fd(borrowed, b"plain text line\n", &path, 0) { Ok(v) => v, Err(e) => break 'defer_145 Err(e.into()) };
 let mut out: Vec<u8> = Vec::new();
-let _total: u64 = match stream_read_all(&mut s, &mut out) { Ok(v) => v, Err(e) => break 'defer_133 Err(e.into()) };
+let _total: u64 = match stream_read_all(&mut s, &mut out) { Ok(v) => v, Err(e) => break 'defer_145 Err(e.into()) };
 assert_eq!(&*text_of(&out), "plain text line\n");
 Ok(())
 };
 rt::os::close_quiet(fd);
-end_133__
+end_145__
 }
 });
 }
@@ -1558,26 +1578,26 @@ pub(crate) fn tool_text(fixture: &[u8], head: &[u8], path: &str) -> Result<Str, 
 let bytes = vec_of(fixture);
 rt::sys::fs::write(path, &bytes).map_err(rt::OneOf3::C)?;
 let fd = rt::os::open(path, 0, 0).map_err(rt::OneOf3::B)?;
-let end_137__ = 'defer_137: {
-let mut s = match stream_from_fd(fd, head, path, 0) { Ok(v) => v, Err(e) => break 'defer_137 Err(rt::OneOf3::A(e)) };
+let end_149__ = 'defer_149: {
+let mut s = match stream_from_fd(fd, head, path, 0) { Ok(v) => v, Err(e) => break 'defer_149 Err(rt::OneOf3::A(e)) };
 let mut out: Vec<u8> = Vec::new();
-let result: Str = match 'try_138: {
-let _total: u64 = match stream_read_all(&mut s, &mut out) { Ok(v) => v, Err(e) => break 'try_138 Err(e) };
+let result: Str = match 'try_150: {
+let _total: u64 = match stream_read_all(&mut s, &mut out) { Ok(v) => v, Err(e) => break 'try_150 Err(e) };
 Ok(text_of(&out))
 } { Ok(v) => v, Err(rt::OneOf2::A(DecompressError::ToolMissing)) => Str::lit("missing"), Err(rt::OneOf2::A(DecompressError::ToolFailed)) => Str::lit("failed"), Err(rt::OneOf2::A(DecompressError::ToolRequired)) => Str::lit("required"), Err(rt::OneOf2::A(DecompressError::BadMagic)) => Str::lit("bad"), Err(rt::OneOf2::A(DecompressError::Corrupt)) => Str::lit("corrupt"), Err(rt::OneOf2::A(DecompressError::ChecksumMismatch)) => Str::lit("checksum"), Err(rt::OneOf2::A(DecompressError::Truncated)) => Str::lit("truncated"), Err(rt::OneOf2::A(DecompressError::OutputTooLarge)) => Str::lit("large"), Err(rt::OneOf2::B(Errno { .. })) => Str::lit("errno"), };
 Ok(result)
 };
 rt::os::close_quiet(fd);
-end_137__
+end_149__
 }
 
 #[test]
 fn bgrep_runs_bzip2_and_xz_fallbacks_when_their_tools_exist() {
 rt::testing::check(|| {
 {
-let _layer_139 = rt::sys::SystemFs::provide();
-let _layer_140 = rt::sys::SystemEnv::provide();
-let _layer_141 = rt::sys::SystemProcess::provide();
+let _layer_151 = rt::sys::SystemFs::provide();
+let _layer_152 = rt::sys::SystemEnv::provide();
+let _layer_153 = rt::sys::SystemProcess::provide();
 
 let dir = rt::TempDir::with_prefix("bgrep-tools")?;
 let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -1652,9 +1672,9 @@ out
 fn bgrep_streams_small_gzip_members_under_a_tiny_step_cap_without_losing_a_byte() {
 rt::testing::check(|| {
 {
-let _layer_148 = rt::sys::SystemFs::provide();
-let _layer_149 = rt::sys::SystemEnv::provide();
-let _layer_150 = rt::sys::SystemProcess::provide();
+let _layer_160 = rt::sys::SystemFs::provide();
+let _layer_161 = rt::sys::SystemEnv::provide();
+let _layer_162 = rt::sys::SystemProcess::provide();
 
 let dir = rt::TempDir::with_prefix("bgrep-tiny")?;
 let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -1666,14 +1686,14 @@ encoded.extend_from_slice(&GZIP_HELLO);
 encoded.extend_from_slice(&GZIP_MULTI);
 rt::sys::fs::write(&path, &encoded)?;
 let fd = rt::os::open(&path, 0, 0)?;
-let end_145__ = 'defer_145: {
-let mut s = match stream_from_fd(fd, &GZIP_HELLO, &path, 0) { Ok(v) => v, Err(e) => break 'defer_145 Err(e.into()) };
+let end_157__ = 'defer_157: {
+let mut s = match stream_from_fd(fd, &GZIP_HELLO, &path, 0) { Ok(v) => v, Err(e) => break 'defer_157 Err(e.into()) };
 let want: Str = Str::lit("hello gzip\nfirst gz\nsecond gz\n");
 let mut got: Vec<u8> = Vec::new();
 let mut steps: u64 = 0;
 loop {
 let mut chunk: Vec<u8> = Vec::new();
-match match stream_next(&mut s, &mut chunk, 8) { Ok(v) => v, Err(e) => break 'defer_145 Err(e.into()) } {
+match match stream_next(&mut s, &mut chunk, 8) { Ok(v) => v, Err(e) => break 'defer_157 Err(e.into()) } {
 Some(n) => {
 assert!(n > 0 && n <= 8);
 got.extend_from_slice(&chunk);
@@ -1690,7 +1710,7 @@ assert_eq!(got[i as usize], want.as_bytes()[i as usize]);
 Ok(())
 };
 rt::os::close_quiet(fd);
-end_145__
+end_157__
 }
 });
 }
@@ -1699,9 +1719,9 @@ end_145__
 fn bgrep_keeps_the_gzip_decoder_s_staged_input_bounded_across_many_reads() {
 rt::testing::check(|| {
 {
-let _layer_153 = rt::sys::SystemFs::provide();
-let _layer_154 = rt::sys::SystemEnv::provide();
-let _layer_155 = rt::sys::SystemProcess::provide();
+let _layer_165 = rt::sys::SystemFs::provide();
+let _layer_166 = rt::sys::SystemEnv::provide();
+let _layer_167 = rt::sys::SystemProcess::provide();
 
 let dir = rt::TempDir::with_prefix("bgrep-staged")?;
 let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -1712,13 +1732,13 @@ let encoded: Vec<u8> = literal_gz(262_144);
 assert!(encoded.len() as u64 > 3 * STREAM_CHUNK);
 rt::sys::fs::write(&path, &encoded)?;
 let fd = rt::os::open(&path, 0, 0)?;
-let end_151__ = 'defer_151: {
-let mut s = match stream_from_fd(fd, &GZIP_HELLO, &path, 0) { Ok(v) => v, Err(e) => break 'defer_151 Err(e.into()) };
+let end_163__ = 'defer_163: {
+let mut s = match stream_from_fd(fd, &GZIP_HELLO, &path, 0) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) };
 let mut total: u64 = 0;
 let mut peak: u64 = 0;
 loop {
 let mut chunk: Vec<u8> = Vec::new();
-match match stream_next(&mut s, &mut chunk, 4_096) { Ok(v) => v, Err(e) => break 'defer_151 Err(e.into()) } {
+match match stream_next(&mut s, &mut chunk, 4_096) { Ok(v) => v, Err(e) => break 'defer_163 Err(e.into()) } {
 Some(n) => {
 assert!(n > 0 && n <= 4_096);
 total += n;
@@ -1735,7 +1755,7 @@ assert!(peak <= 2 * STREAM_CHUNK);
 Ok(())
 };
 rt::os::close_quiet(fd);
-end_151__
+end_163__
 }
 });
 }
@@ -1749,9 +1769,9 @@ compress_with("bzip2", &[Str::lit("-z"), Str::lit("-c")], raw, out_path)
 fn bgrep_fallback_tools_keep_non_utf_8_bytes_byte_exact_cap_output_and_take_a_path_with() {
 rt::testing::check(|| {
 {
-let _layer_161 = rt::sys::SystemFs::provide();
-let _layer_162 = rt::sys::SystemEnv::provide();
-let _layer_163 = rt::sys::SystemProcess::provide();
+let _layer_173 = rt::sys::SystemFs::provide();
+let _layer_174 = rt::sys::SystemEnv::provide();
+let _layer_175 = rt::sys::SystemProcess::provide();
 
 let dir = rt::TempDir::with_prefix("bgrep-bytes")?;
 let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -1770,36 +1790,36 @@ let have_dash: bool = bzip2_into(&raw_path, &dash_path);
 if have {
 // Exact bytes: a lossy UTF-8 decode would turn each of these into U+FFFD.
 let fd = rt::os::open(&bz_path, 0, 0)?;
-let end_156__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_156: {
+let end_168__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_168: {
 rt::Flow::Value({
-let mut s = match stream_from_fd(fd, &BZIP2_HELLO, &bz_path.clone(), 0) { Ok(v) => v, Err(e) => break 'defer_156 rt::Flow::Return(Err(e.into())) };
+let mut s = match stream_from_fd(fd, &BZIP2_HELLO, &bz_path.clone(), 0) { Ok(v) => v, Err(e) => break 'defer_168 rt::Flow::Return(Err(e.into())) };
 let mut out: Vec<u8> = Vec::new();
-let _total: u64 = match stream_read_all(&mut s, &mut out) { Ok(v) => v, Err(e) => break 'defer_156 rt::Flow::Return(Err(e.into())) };
+let _total: u64 = match stream_read_all(&mut s, &mut out) { Ok(v) => v, Err(e) => break 'defer_168 rt::Flow::Return(Err(e.into())) };
 assert_eq!(out.len() as u64, 4);
 for i in 0u64..4 {
 assert_eq!(out[i as usize], payload[i as usize]);
 }
-let fd_cap = match rt::os::open(&bz_path, 0, 0) { Ok(v) => v, Err(e) => break 'defer_156 rt::Flow::Return(Err(e.into())) };
-let end_158__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_158: {
+let fd_cap = match rt::os::open(&bz_path, 0, 0) { Ok(v) => v, Err(e) => break 'defer_168 rt::Flow::Return(Err(e.into())) };
+let end_170__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_170: {
 rt::Flow::Value({
-let capped = match 'try_159: {
-let mut s2 = match stream_from_fd(fd_cap, &BZIP2_HELLO, &bz_path.clone(), 2) { Ok(v) => v, Err(e) => break 'try_159 Err(rt::OneOf2::A(e)) };
+let capped = match 'try_171: {
+let mut s2 = match stream_from_fd(fd_cap, &BZIP2_HELLO, &bz_path.clone(), 2) { Ok(v) => v, Err(e) => break 'try_171 Err(rt::OneOf2::A(e)) };
 let mut out2: Vec<u8> = Vec::new();
-let _ = match stream_read_all(&mut s2, &mut out2) { Ok(v) => v, Err(e) => break 'try_159 Err(e) };
+let _ = match stream_read_all(&mut s2, &mut out2) { Ok(v) => v, Err(e) => break 'try_171 Err(e) };
 Ok(0u64)
-} { Ok(v) => v, Err(rt::OneOf2::A(DecompressError::OutputTooLarge)) => 5, Err(e) => break 'defer_158 rt::Flow::Return(Err(e.into())), };
+} { Ok(v) => v, Err(rt::OneOf2::A(DecompressError::OutputTooLarge)) => 5, Err(e) => break 'defer_170 rt::Flow::Return(Err(e.into())), };
 assert_eq!(capped, 5);
 })
 };
 rt::os::close_quiet(fd_cap);
-match end_158__ {
+match end_170__ {
 rt::Flow::Value(()) => {},
-rt::Flow::Return(v) => break 'defer_156 rt::Flow::Return(v),
+rt::Flow::Return(v) => break 'defer_168 rt::Flow::Return(v),
 }
 })
 };
 rt::os::close_quiet(fd);
-match end_156__ {
+match end_168__ {
 rt::Flow::Value(()) => {},
 rt::Flow::Return(v) => return v,
 }
@@ -1824,12 +1844,16 @@ Ok(())
 #[test]
 fn bgrep_pure_blood_gzip_and_zstd_throughput_stays_far_above_a_megabyte_per_second() {
 rt::testing::check(|| {
+{
+let _layer_177 = rt::sys::fs::Empty::provide();
+let _layer_178 = rt::sys::process::Test::provide();
+
 let start = now_ns();
 let mut total: u64 = 0;
 for _round in 0u64..8 {
-let gz = decompress_bytes(vec_of(&GZIP_BIG), &GZIP_BIG, "big.gz", 0)?;
+let gz = decode_mem(&GZIP_BIG, "big.gz", 0)?;
 total += gz.len() as u64;
-let zs = decompress_bytes(vec_of(&ZSTD_BIG), &ZSTD_BIG, "big.zst", 0)?;
+let zs = decode_mem(&ZSTD_BIG, "big.zst", 0)?;
 total += zs.len() as u64;
 }
 let elapsed = now_ns() - start;
@@ -1837,6 +1861,7 @@ assert_eq!(total, BIG_LEN * 16);
 assert!(elapsed > 0);
 assert!(elapsed < 8_000_000_000);
 Ok(())
+}
 });
 }
 
@@ -1844,9 +1869,9 @@ Ok(())
 fn z_with_null_data_and_u_caps_decompressed_output_at_zip_whole_max_bytes_with_outputtoolarge() {
 rt::testing::check(|| {
 {
-let _layer_168 = rt::sys::SystemFs::provide();
-let _layer_169 = rt::sys::SystemProcess::provide();
-let _layer_170 = rt::sys::SystemEnv::provide();
+let _layer_182 = rt::sys::SystemFs::provide();
+let _layer_183 = rt::sys::SystemProcess::provide();
+let _layer_184 = rt::sys::SystemEnv::provide();
 
 let dir = rt::TempDir::with_prefix("bgrep-zipcap")?;
 let mut dir_scope = Scoped::new(dir, rt::TempDir::close_quiet);
@@ -1867,8 +1892,8 @@ let opts: Options = t_opts(&[Str::lit("-z"), rt::owned(&flag), Str::lit("zz\\nqq
 let eng: Engine = Engine::new(&opts)?;
 let mut sink: Bytes = Bytes::new();
 let mut ctx: Ctx = Ctx::new(0, 0);
-let code: i32 = match 'try_167: {
-let _ = match search_compressed_path(zst.as_bytes(), &opts, &eng, false, file_shape(&opts), &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'try_167 Err(e) };
+let code: i32 = match 'try_181: {
+let _ = match search_compressed_path(zst.as_bytes(), &opts, &eng, false, file_shape(&opts), &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'try_181 Err(e) };
 Ok(0)
 } { Ok(v) => v, Err(rt::OneOf2::A(Errno { code })) => code, Err(rt::OneOf2::B(NotFound {  })) => -2, };
 assert_eq!(code, want_code);
@@ -1883,11 +1908,11 @@ Ok(())
 fn walked_z_q_uses_the_directory_entry_name_for_compression_suffix_detection() {
 rt::testing::check(|| {
 {
-let _layer_171 = rt::sys::SystemFs::provide();
-let _layer_172 = rt::sys::clock::Live::provide();
-let _layer_173 = rt::sys::SystemProcess::provide();
-let _layer_174 = rt::sys::SystemEnv::provide();
-let _layer_175 = rt::sys::SystemStdio::provide();
+let _layer_185 = rt::sys::SystemFs::provide();
+let _layer_186 = rt::sys::clock::Live::provide();
+let _layer_187 = rt::sys::SystemProcess::provide();
+let _layer_188 = rt::sys::SystemEnv::provide();
+let _layer_189 = rt::sys::SystemStdio::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("b2_bgrep_zq_bad")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);

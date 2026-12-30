@@ -23,3 +23,12 @@
 +        Ok(BytesValue(out))
      }
      fn choices() -> Vec<Str> {
+--- a/tests/fish.rs
++++ b/tests/fish.rs
+@@ -243,5 +243,5 @@
+             let built = root_with_default_chain(depth, NamedChild::Visible);
+             let run = built.child.unwrap_or(ROOT_CMD);
+-            assert!(run.id != rt::ROOT_CMD.id);
++            assert!(run.id != ROOT_CMD.id);
+             // Confirm the parser accepts root/default flags after the entering operand(s) and switches
+             // `--verbose` to `run` once the nested command or an alias is typed.

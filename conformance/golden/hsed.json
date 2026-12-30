@@ -6316,13 +6316,13 @@
     }
   },
   "print-flag-twice": {
-    "exit": 0,
+    "exit": 2,
     "signal": null,
     "stdout": {
-      "text": "0ne\ntw0\nf0ur\n"
+      "text": ""
     },
     "stderr": {
-      "text": ""
+      "text": "hsed: multiple `p' options to `s' command\n"
     }
   },
   "quit-at": {

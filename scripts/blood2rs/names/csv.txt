@@ -1,13 +1,17 @@
 const std.u64.to_u8
-std.bytes.Bytes.push_u64
+std.Vec.resize_u8
 std.bytes.SpareWriter.push_bytes
 std.bytes.find_byte
 std.bytes.find_byte2
 std.bytes.find_byte3
 std.bytes.mask64
+std.rand.Rng.below
+std.rand.seeded
+std.text.repeat
 std.u64.bit
 std.u64.clear_lowest
 std.u64.mask_below
 type Option
+type Rng
 type SpareWriter
 type Vec

@@ -1,13 +1,27 @@
 # hsqlite engine
 
-Port of Blood's `pkg/bsqlite` to Rust. Crate: `crates/heme-sqlite-engine`. It is meant to replace `rusqlite` in `crates/heme-sqlite`.
+Port of Blood's `pkg/bsqlite` to Rust. `crates/heme-sqlite` uses `crates/heme-sqlite-engine` for execution.
 
-## Status
+## Blood v0.0.28 update (partial)
 
-- Every file the CLI can reach is translated.
+- [CLI and connection changes](hsqlite.md#engine-update-toward-blood-v0028-partial) include per-connection random state and ordinal handling.
+- Row-value assignments flatten the targets and resolve subquery slots before mutation. `tests/write_subquery.rs` covers both new upstream tests, including swaps, subquery width, correlated reads, upserts and triggers.
+- `MAX` can seek the end of a rowid or index tree. `tests/query_max_seek.rs` covers the three upstream cases, including page request bounds, collations and damaged entries. The test reads the closed database rather than calling `export_bytes`; the prepared statement representation has no `Bound`/`Dynamic` distinction to assert.
+- `query/index/disjunctive.rs` plans bounded rowid and secondary probes for `IN` and `OR`. Six of the nine cases in `query/index/disjunctive_tests.blood` have counterparts in `tests/query_index_disjunctive.rs`. Internal `run_query` and forced-alias assertions are incomplete. The remaining cases are `BoundSelect restores folded negated operands and matches query_params and fast_paths = 0` (no `BoundSelect` representation here), `resolve_operands folds negated ints for prepared DML and skips annotated nodes` (prepared DML not yet updated), and `trigger INSERT SELECT rejects negated subquery window frame offsets alongside NEW` (trigger/window validation not yet updated).
+
+- FTS5 batches direct `INSERT SELECT` and normal-content `DELETE` in addition to `INSERT VALUES`. `Off`, `Eligible` and `Active` distinguish an open statement from a batch with a rollback mark. Reads spill earlier writes before collecting targets. Switching from deletes to inserts also spills, even on the same table. Triggers, commands, updates, contentless-delete tables and writes with parked readers stay eager. The 1 MiB spill threshold is unchanged.
+- All five additions to `pkg/bsqlite/fts5/batch_tests.blood` are in `src/tests/fts5_batch_dml.rs`, including spill rollback, self-reads, interleaved triggers, foreign-key cascades and integrity checks against stock SQLite. This covers batching, not all upstream changes to FTS5 query processing.
+
+### Regeneration scope
+
+`blood2rs/gen.py hsqlite` targets `apps/bsqlite` and maps the `bsqlite` import to `crate::engine`. `scripts/blood2rs/parseall.py` parses `pkg/bsqlite`, but the checked-in generator has no output target for `heme-sqlite-engine`. Regenerating the CLI does not update this engine. For the batching change, compare `pkg/bsqlite/fts5/{batch,dml_match}.blood`, `session/schema_exec.blood` and `write/trigger/events.blood` between pins, then run `cargo nextest run -p heme-sqlite-engine -E 'test(fts5_batch)'`.
+
+Most file and test maps below predate this update. A successful CLI comparison does not establish parity for all engine entry points.
+
+## Earlier status
 - 1,624 of the 1,685 upstream tests in scope are ported and pass. The Test map lists the other 61 with the reason for each; 59 of them need the C interface.
 - The ported tests include power loss, I/O errors, a full disk and lock races, on a simulated disk, and Blood's allocation budgets.
-- `hsqlite` still uses `rusqlite`. See Limits for databases that would stop working with this engine.
+- See Limits for database features outside the scope of the engine.
 
 ## Scope
 
@@ -170,7 +184,7 @@ The crate allows the style lints that ask for a different arithmetic or control 
 | `ffi/getters.blood` | 153 | - | | out of scope |
 | `ffi/registry.blood` | 322 | - | | out of scope |
 | `ffi/volume.blood` | 42 | - | | out of scope |
-| `fts5/batch.blood` | 118 | `src/fts5/batch.rs` | 273 | translated |
+| `fts5/batch.blood` | 174 | `src/fts5/batch.rs` | 287 | translated |
 | `fts5/bm25.blood` | 343 | `src/fts5/bm25.rs` | 490 | translated |
 | `fts5/dml_match.blood` | 1486 | `src/fts5/dml_match.rs` | 2364 | translated |
 | `fts5/fts5.blood` | 1110 | `src/fts5/fts5.rs` | 1853 | translated |
@@ -351,7 +365,7 @@ Each Blood `test` is one Rust test with the same inputs and assertions. Differen
 | `fk_actions_tests.blood` | 21 | T5 | `src/tests/fk_actions.rs` | 21 |  |
 | `fk_schema_tests.blood` | 9 | T5 | `src/tests/fk_schema.rs` | 9 |  |
 | `frozen_compat_tests.blood` | 0 | T1 | `src/tests/frozen_compat.rs` | 0 |  |
-| `fts5/batch_tests.blood` | 7 | T8 | `src/tests/fts5_batch.rs` | 7 |  |
+| `fts5/batch_tests.blood` | 12 | T8 | `src/tests/fts5_batch.rs`, `src/tests/fts5_batch_dml.rs` | 12 |  |
 | `fts5/bm25_tests.blood` | 6 | T8 | `src/tests/fts5_bm25.rs` | 6 |  |
 | `fts5/fts5_tests.blood` | 21 | T8 | `src/tests/fts5_fts5.rs` | 21 |  |
 | `fts5/match_empty_tests.blood` | 1 | T8 | `src/tests/fts5_match_empty.rs` | 1 |  |

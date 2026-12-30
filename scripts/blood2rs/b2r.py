@@ -1367,7 +1367,10 @@ class Emit:
         if not x and len(rs)>1 and all(r.t and r.t[0]=='tup' for r in rs) and len({len(r.t[1]) for r in rs})==1:
             # rows with slices or arrays of different lengths in one column: every row gets a slice
             cols=[next((q for q in c if q and q[0]=='slice'),None) or (('slice',c[0][1]) if all(q and q[0]=='arr' and q[1]==U8 for q in c) else None) for c in zip(*(r.t[1] for r in rs))]
-            if any(cols): h=('tup',cols);dn=set(s.done);rs=[s.ex(y,h) for y in e.es];el=next((r.t for r in rs if r.t),el);s.done=dn|s.done
+            if any(cols):
+                # Keep the enum hints from the first row when coercing another column to a slice.
+                h=('tup',[col or (t if t and t[0]=='path' and t[1] in s.w.enum else None) for col,t in zip(cols,rs[0].t[1])])
+                dn=set(s.done);rs=[s.ex(y,h) for y in e.es];el=next((r.t for r in rs if r.t),el);s.done=dn|s.done
         elif not x: el=next((r.t for r in rs if r.t and r.t[0]=='slice'),el)
         sv=s.sl;s.sl=True;cs=[s.own(r,el) if el else r.c for r in rs];s.sl=sv
         if cs and rs[0].lit and el and el[0]=='path' and el[1] in INTS and re.fullmatch(r'-?\d[\d_]*',cs[0]) and not x: cs[0]+=el[1]
@@ -1859,7 +1862,25 @@ class Emit:
         if std: s.needimpl(k,t)
         c=s.ty(t);c=f'{c}::' if t[0]=='path' and len(p)==2 and p[0]==t[1] else f'<{c} as {q}>::'
         return s.retkind(R(s.hoisted(f'{c}{rn(n)}({", ".join(cs)})'),rt,fal=fal),d)
+    def gen_call(s,n,e,x):
+        # Evaluate arguments before checking out the tape: a bound can itself contain draws.
+        pre='rt::testing::Gen::'
+        if n=='any':
+            t=s.w.norm(e.targs[0] if e.targs else x)
+            return R(f'{pre}any::<{s.ty(t)}>()',t)
+        if n=='show':
+            label=s.arg(e.args[0].e,'',STR);value=s.ex(e.args[1].e)
+            return R(f'{pre}show({label}, &{s.par(value,90)})',UNIT)
+        sig={'below':(U64,U64),'range':(U64,U64,U64),'range_i64':(P('i64'),)*3,
+             'bool':(BOOL,),'bytes':(P('Vec',U8),U64),'reject':(UNIT,),'is_rejected':(BOOL,),'cursor':(U64,)}
+        if n not in sig:
+            s.warn(f'unsupported Gen.{n}',e.line);return R('todo_gen!()',x)
+        ret,*params=sig[n]
+        args=', '.join(s.arg(a.e,'',t) for a,t in zip(e.args,params,strict=True))
+        return R(f'{pre}{n}({args})',ret)
     def pathcall(s,p,e,x):
+        if p[:-1]==['std','Gen'] or p[:-1]==['Gen'] and 'Gen' not in s.w.user:
+            return s.gen_call(p[-1],e,x)
         if CONF.std and p[0]!='std' and len(p)>1:  # _qualify
             for q in (s.ns or 'std','std.sys','std.os','std'):
                 if '.'.join([q]+p) in s.w.fn: p=q.split('.')+p;break
@@ -2028,6 +2049,10 @@ class Emit:
             return s.retkind(R(s.hoisted(f'{s.par(b,95)}.{rn(n)}{s.turbo(d,e)}({", ".join(cs[1:])})'),rt,fal=fal),d)
         if n in s.w.trait_m and (tn not in('u64','Vec','Bytes','str','slice','Option') ) and getattr(s.w.meth.get((tn,n)),'file','')!='std/heap/binary_heap.blood':
             d=s.w.trait_m[n];sv=s.w.selfty;s.w.selfty=t
+            # Different traits may use the same method name with different arities.
+            if len(d.params)!=len(e.args)+1:
+                matches=[m for (_,name),m in s.w.tstat.items() if name==n and len(m.params)==len(e.args)+1]
+                if len(matches)==1: d=matches[0]
             if d.params[0].mode=='mut': s.mark(b)
             cs,rt,fal,m=s.callsig(d,[N('arg',mode='',name=None,e=b)]+e.args,e,x);s.w.selfty=sv
             return R(s.hoisted(f'{s.par(b,95)}.{rn(n)}({", ".join(cs[1:])})'),rt,fal=fal)
@@ -2399,6 +2424,8 @@ class Emit:
         if p.k=='pvar':
             n=p.name[-1];fk=s.w.tkey(p.name) if len(p.name)>1 else ''
             sk=fk if fk in s.w.struct else t[1] if t and t[0]=='path' and t[1].split('.')[-1]==n and t[1] in s.w.struct else n
+            if len(p.name)==3 and p.name[0]=='std' and p.name[1] in INTS and n in('MIN','MAX'):
+                return p.name[1]+'::'+n
             if t==P('ParseError') and n in('Malformed','Overflow'): return 'ParseError::'+n
             if len(p.name)==1 and p.args is None and p.fields is None and n in s.w.const and not(t and t[0]=='path' and t[1] in s.w.enum): return n
             if sk in s.w.struct and not (t and t[0]=='path' and t[1] in s.w.enum and any(v.name==n for v in s.w.enum[t[1]].variants)) and not(len(p.name)>1 and p.name[-2] in s.w.enum):
@@ -3303,12 +3330,13 @@ class Emit:
         if r.fal not in(None,NOERR) and q.e.k=='call' and q.els is None: r=s.x_q(N('q',e=N('done',r=r,line=q.e.line),line=q.e.line),t)  # the error of a closure goes on through the call
         if (t==STR or t is None and r.t in(STR,('view',STR)) and re.search(r'\bStr::(from|new|lit)\(',r.c)) and q.e.k in('if','match','try') and r.t is not None and r.t[0]!='never': r=R(r.c,STR,'val',r.p,r.fal)
         if getattr(r,'reb',False): r=R('&*'+s.par(r,90),r.t,'val',90)
-        if q.els is not None:
+        if q.els is not None or getattr(q,'checked',False):
             mv=q.e.k=='mode' or (r.k=='place' and r.name and bool(pnames(q.pat)&moved(getattr(s,'rest',[]))))
             sc,bk=not mv and patbinds(q.pat,s.w) and s.lent(q.e,r,[q.pat],getattr(s,'rest',[])) or s.scrut(r,patbinds(q.pat,s.w),move=mv)
             sc,bk=s.apart(r,[q.pat],sc,bk);hold=''
             if bk=='taken' and r.k=='val': s.lab+=1;hold=f'let mut whole_{s.lab}__ = {sc[5:]};\n';sc=f'&mut whole_{s.lab}__'
-            b,_=s.block(q.els,UNIT)
+            if getattr(q,'checked',False): b='{ panic!("pattern assertion failed") }'
+            else: b,_=s.block(q.els,UNIT)
             if sc.endswith('}'): sc='('+sc+')'
             tk=s.took;s.took=[];p=s.pat(q.pat,r.t,bk);pre=''.join(s.took).rstrip();s.took=tk
             return f'{hold}let {p} = {sc} else {b};'+('\n'+pre if pre else '')
@@ -3322,6 +3350,14 @@ class Emit:
             plain=t and t[0]=='tup' and all(z[0]=='path' and (z[1] in INTS|{'bool','Bytes'} or z[1]=='Vec' and z[2][0][0]=='path' and z[2][0][1] in INTS) for z in t[1])
             return f'let {s.pat(q.pat,rt,"place" if own or s.cp(rt) else "ref")}{": "+s.ty(t) if plain else ""} = {c};'
         n=q.pat.name;ann='';c=r.c;k='place'
+        if not rt and q.e.k=='list' and not q.e.es:
+            # An unannotated empty vector may get its element type from a later push.
+            for m in walk(getattr(s,'rest',None) or []):
+                if m.k=='call' and m.f.k=='dot' and m.f.e.k=='name' and m.f.e.v==n and m.f.name=='push' and len(m.args)==1:
+                    a=m.args[0].e
+                    if a.k=='call' and a.f.k=='name' and (fn:=s.w.fn.get(a.f.v)) and fn.ret:
+                        rt=P('Vec',s.w.norm(fn.ret))
+                    break
         if t and t[0]=='view':
             c=s.borrow(r,t) if r.t else r.c;s.bind(n,t[1],'ref');return f'let {"mut " if n in s.mutn else ""}{rn(n)} = {c};' if n!='_' else f'let _ = {c};'
         if t and t[0]=='slice':
@@ -3837,6 +3873,7 @@ class Emit:
         if it.k in('struct','enum'): return s.typ(it)
         if it.k=='service': return s.svc(it)
         if it.k=='layer': return s.lay(it)
+        if it.k=='bundle': return ''  # expanded at each provide block
         if it.k in('trait','impl'):
             tr=s.w.norm(it.tr);n=tr[1]
             if it.k=='trait':
@@ -3872,9 +3909,22 @@ class Emit:
             if q=='std' and it.tr[1]=='std.Json': n='rt::'+it.tr[1][4:]
             return s.lead(it.com)+f'impl{g} {n}{"<"+", ".join(s.ty(q) for q in tr[2])+">" if tr[2] else ""} for {s.ty(ft)} {{\n'+''.join(s.fn(f,ft,vis='') for f in it.fns)+'}\n'
         if it.k=='test':
+            s.curfn=it  # A failing callback belongs to this test, not the preceding function.
             s.viewof={};s.env=[{}];fc=Ctx();fc.wrap=False;fc.trylab=None;fc.tryerr=None;fc.fails=('anyerr',);fc.ret=UNIT;s.fc=fc
             s.scoped=frozenset();body=it.body;s.mutn=mutnames([body])
             while len(body.stmts)==1 and body.stmts[0].k=='expr' and body.stmts[0].e.k=='provide' and all(n in NATIVE for n,_ in body.stmts[0].e.lays): body=body.stmts[0].e.b
+            if getattr(it,'prop',False):
+                opts={a[0]:s.arg(a.args[0].e,'',U64) for a in it.attrs if a[0] in('trials','seed')}
+                seed=f'Some({opts["seed"]})' if 'seed' in opts else 'None'
+                name=(it.ns+'.' if it.ns else '')+it.name
+                draws=''
+                for i,z in enumerate(it.params):
+                    t=s.w.norm(z.ty);s.bind(z.name,t,'place')
+                    draws+=f'let {rn(z.name)}: {s.ty(t)} = rt::testing::Gen::argument("arg{i}");\n'
+                if it.guard is not None:
+                    draws+=f'if !({s.arg(it.guard,"",BOOL)}) {{ rt::testing::Gen::reject(); return Ok(()); }}\n'
+                c,_=s.stmts(body.stmts,UNIT,True,None)
+                return s.lead(it.com)+f'#[test]\nfn {snake(it.name)}() {{\nrt::testing::prop("{name}", {seed}, {opts.get("trials","100")}, || {{\n{draws}{c}}});\n}}\n'
             if it.params:
                 q=it.params[0];n=snake(it.name);w=[];vs=[]
                 for z in it.params: s.bind(z.name,s.w.norm(z.ty),'mref' if z.mode=='mut' else 'place')

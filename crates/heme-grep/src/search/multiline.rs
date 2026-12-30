@@ -320,7 +320,15 @@ pub(crate) limit: Option<u64>,
 
 pub(crate) fn multi_emit(data: &[u8], cfg: MultiCfg, lo: u64, hi: u64, sum: &mut MultiSummary, out: &mut Vec<MSpan>) -> bool {
 if cfg.collect {
-out.push(MSpan { start: lo, end: hi, block_end: multiline_enclosing_end(data, lo, hi), opens_next: false });
+// Reuse the previous span's enclosing line end when `[lo, hi)` stays strictly before it:
+// `prev.end <= lo <= hi < prev.block_end` guarantees no `NL` lies in `prev.end..hi`, so
+// `multiline_enclosing_end` would scan the same suffix and return `prev.block_end`.
+let block_end: u64 = if !out.is_empty() && out[out.len() - 1].end <= lo && hi < out[out.len() - 1].block_end {
+out[out.len() - 1].block_end
+} else {
+multiline_enclosing_end(data, lo, hi)
+};
+out.push(MSpan { start: lo, end: hi, block_end, opens_next: false });
 return false;
 }
 if cfg.bool_only {
@@ -677,29 +685,33 @@ let mut at: u64 = 0;
 let mut number: u64 = 1;
 while at < data.len() as u64 {
 let end: u64 = rt::bytes::find_byte(data, at, data.len() as u64, 0);
-let full_end: u64 = if end < data.len() as u64 {
+let has_term = end < data.len() as u64;
+let full_end = if has_term {
 end + 1
 } else {
 end
 };
-let subs: Vec<Submatch> = record_spans(&data[at as usize..end as usize], opts, e, spans)?;
-let hit: bool = if do_invert {
+let subs = record_spans(&data[at as usize..end as usize], opts, e, spans)?;
+let hit = if do_invert {
 subs.is_empty()
 } else {
 !subs.is_empty()
 };
 if hit {
-let kept: Vec<Submatch> = if do_invert {
+let mut kept = if do_invert {
 Vec::new()
 } else {
 subs
 };
+if !do_invert && spans {
+trim_eof_empty_span(&mut kept, end - at, has_term);
+}
 lines.push(LineMatch { number, start: at, text_end: end, full_end, matches: kept });
 if reached_limit(lines.len() as u64, limit) {
 break;
 }
 }
-if full_end == end && end == data.len() as u64 {
+if !has_term {
 break;
 }
 at = full_end;

@@ -37,15 +37,10 @@ Ok(dup_ok)
 } { Ok(v) => v, Err(IoError { .. }) => false, }
 }
 
-pub(crate) fn pt_shell_escape(s: &str) -> Str {
-let escaped: Str = rt::text::replace(s, "'", "'\\''");
-rt::text(&[&"'", &escaped, &"'"])
-}
-
 /// POSIX shell snippet that writes the shell's own process-group ID (or empty when neither `ps`
 /// nor `/proc/$$/stat` is available) to `dest`.
 pub(crate) fn pt_pgid_probe(dest: &str) -> Str {
-let q: Str = pt_shell_escape(dest);
+let q: Str = rt::os::shell_quote(dest);
 let mut body: Str = Str::from(r#"if p=$(PATH=/usr/bin:/bin ps -o pgid= -p "$$" 2>/dev/null) && [ -n "$p" ]; then printf '%s\n' "$p" > "#);
 body.push_str(&q);
 body.push_str(r#"; elif [ -r /proc/$$/stat ] && IFS= read -r s < /proc/$$/stat; then s=${s##*) }; set -- $s; printf '%s\n' "$3" > "#);
@@ -286,7 +281,7 @@ let got_int: Str = rt::text(&[&root, &"/got_int"]);
 let pager_ready: Str = rt::text(&[&root, &"/pager_ready"]);
 let script: Str = rt::text(&[&root, &"/cat_sink.sh"]);
 let wrote: bool = match 'try_21: {
-let mut body: Str = rt::text(&[&"trap 'printf got > ", &pt_shell_escape(&got_int), &"' INT\nprintf 1 > ", &pt_shell_escape(&pager_ready), &"\nn=0; while [ ! -f ", &pt_shell_escape(&go), &" ] && "]);
+let mut body: Str = rt::text(&[&"trap 'printf got > ", &rt::os::shell_quote(&got_int), &"' INT\nprintf 1 > ", &rt::os::shell_quote(&pager_ready), &"\nn=0; while [ ! -f ", &rt::os::shell_quote(&go), &" ] && "]);
 body.push_str(r#"[ "$n" -lt 250 ]; do PATH=/usr/bin:/bin sleep 0.02; n=$((n+1)); done"#);
 body.push_str("\n");
 match rt::sys::write_text(&script, &body) { Ok(v) => v, Err(e) => break 'try_21 Err(e) };
@@ -513,7 +508,7 @@ match rt::sys::write_text(&exit_script, "exit 0\n") { Ok(v) => v, Err(e) => brea
 match rt::sys::write_text(&cat_script, "PATH=/usr/bin:/bin cat >/dev/null\n") { Ok(v) => v, Err(e) => break 'try_43 Err(rt::OneOf2::A(e)) };
 let mut mk: Command = rt::sys::command("/bin/sh");
 mk.args.push(Str::lit("-c"));
-mk.args.push(rt::text(&[&"PATH=/usr/bin:/bin mkfifo ", &pt_shell_escape(&fifo_path)]));
+mk.args.push(rt::text(&[&"PATH=/usr/bin:/bin mkfifo ", &rt::os::shell_quote(&fifo_path)]));
 let _ = match rt::sys::process::run(&mk) { Ok(v) => v, Err(e) => break 'try_43 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(rt::OneOf2::A(IoError { .. }) | rt::OneOf2::B(Nonzero { .. })) => false, };
@@ -730,7 +725,7 @@ rt::testing::check(|| {
 {
 let _layer_59 = rt::sys::env::Test::provide();
 
-let env: TermEnv = TermEnv { stdout_tty: true, width: 80, color_depth: ColorDepth::Ansi256 };
+let env: TermEnv = TermEnv { stdout_tty: true, width: 80, color_depth: ColorDepth::C256 };
 let cfg_stdin: Config = bt_parse_cfg(&vec![Str::lit("--paging=always"), Str::lit("-")])?;
 assert!(should_page(&cfg_stdin, env));
 assert!(!should_page_inputs(&cfg_stdin, env, true));
@@ -900,10 +895,10 @@ let quick_ok: Str = rt::text(&[&root, &"/ok.sh"]);
 let ran_marker: Str = rt::text(&[&root, &"/ok.ran"]);
 rt::sys::write_text(&first, "one\n")?;
 rt::sys::write_text(&sleeper, "PATH=/usr/bin:/bin sleep 0.08\n")?;
-rt::sys::write_text(&quick_ok, &rt::text(&[&"printf ran > ", &pt_shell_escape(&ran_marker), &"\nexit 0\n"]))?;
+rt::sys::write_text(&quick_ok, &rt::text(&[&"printf ran > ", &rt::os::shell_quote(&ran_marker), &"\nexit 0\n"]))?;
 let mut mk: Command = rt::sys::command("/bin/sh");
 mk.args.push(Str::lit("-c"));
-mk.args.push(rt::text(&[&"PATH=/usr/bin:/bin mkfifo ", &pt_shell_escape(&fifo)]));
+mk.args.push(rt::text(&[&"PATH=/usr/bin:/bin mkfifo ", &rt::os::shell_quote(&fifo)]));
 let _ = rt::sys::process::run(&mk)?;
 // 1. Writerless FIFO with SIGCHLD initially blocked: wakes on pager exit and restores both
 // SIGCHLD mask and SIG_DFL handler (plus SIGINT unblocked).
@@ -1002,10 +997,10 @@ let writer: Str = rt::text(&[&root, &"/writer.sh"]);
 rt::sys::write_text(&first, "one\n")?;
 let mut mk: Command = rt::sys::command("/bin/sh");
 mk.args.push(Str::lit("-c"));
-mk.args.push(rt::text(&[&"PATH=/usr/bin:/bin mkfifo ", &pt_shell_escape(&fifo)]));
+mk.args.push(rt::text(&[&"PATH=/usr/bin:/bin mkfifo ", &rt::os::shell_quote(&fifo)]));
 let _ = rt::sys::process::run(&mk)?;
-rt::sys::write_text(&pager, &rt::text(&[&"PATH=/usr/bin:/bin cat > ", &pt_shell_escape(&out_file), &"\n"]))?;
-rt::sys::write_text(&writer, &rt::text(&[&"PATH=/usr/bin:/bin sleep 0.15; printf 'two\\n' > ", &pt_shell_escape(&fifo), &"\n"]))?;
+rt::sys::write_text(&pager, &rt::text(&[&"PATH=/usr/bin:/bin cat > ", &rt::os::shell_quote(&out_file), &"\n"]))?;
+rt::sys::write_text(&writer, &rt::text(&[&"PATH=/usr/bin:/bin sleep 0.15; printf 'two\\n' > ", &rt::os::shell_quote(&fifo), &"\n"]))?;
 let mut wcmd: Command = rt::sys::command("/bin/sh");
 wcmd.args.push(writer);
 wcmd.stdout = Stream::Null;
@@ -1297,6 +1292,13 @@ let (dev, inode, inode_hi) = if raw == 10 {
 };
 Ok(Stat { kind: FileKind::Other, len: 0, modified: Timestamp { ns: 0 }, inode, inode_hi, dev, mode: 0, changed: Timestamp { ns: 0 }, nlink: 0 })
 }
+/// Initial byte reservation hint (at most `READ_BACKED_PREALLOC_CAP`) for
+/// [[std.sys.Fs.read_regular_bounded_fd]] on regular files larger than `READ_PREALLOC_CAP`.
+/// Defaults to `READ_PREALLOC_CAP` (and `priv` keeps it out of the public surface and implicit
+/// `..` forwarding); [[std.sys.SystemFs]] answers the block-backed `fstat` hint.
+fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+rt::sys::fs::read_prealloc_fd(_fd)
+}
 fn remove(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove(path)
 }
@@ -1358,11 +1360,14 @@ rt::sys::fs::sync(fd, how)
 /// request replaces the previous whole-file mode for the same open file description; repeating
 /// a held mode does not stack another lock. Conversion between shared and exclusive need not be
 /// atomic: on Linux and Windows the previous lock may be released before the new mode is
-/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. On
-/// Windows, byte-range modes (`Range*`, including `RangeTestExclusive`) overlapping the
-/// reserved sentinel byte `0x7FFF_FFFF_0000_0000` fail with `IoKind.Invalid` (`EINVAL`). To
-/// test a whole-file lock without waiting, open the file again and lock that descriptor with
-/// `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone holds it.
+/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. All
+/// byte-range modes (`Range*`, including `RangeTestExclusive` and `RangeUnlock`) require
+/// `len > 0` and `start + len <= std.sys.MAX_FILE_LEN`; `len == 0` or a range past
+/// `std.sys.MAX_FILE_LEN` fails with `IoKind.Invalid` (`EINVAL`). On Windows, byte-range modes
+/// overlapping the reserved sentinel byte `0x7FFF_FFFF_0000_0000` also fail with
+/// `IoKind.Invalid` (`EINVAL`). To test a whole-file lock without waiting, open the file again
+/// and lock that descriptor with `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone
+/// holds it.
 fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
 rt::sys::fs::lock(fd, how)
 }

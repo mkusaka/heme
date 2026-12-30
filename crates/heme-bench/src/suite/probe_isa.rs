@@ -82,9 +82,7 @@ pub(crate) fn run_timed_once(spec: &CommandSpec, exec_path: &str, round: u64, se
 if let Err(message) = run_prepare(spec, cwd, envp, path_env, shell) {
 return Err(SuiteError::Process(message));
 }
-if let Err(e) = check_checked_target(spec, cwd, envp, path_env, shell, recheck, drifted_note) {
-return Err(e);
-}
+check_checked_target(spec, cwd, envp, path_env, shell, recheck, drifted_note)?;
 let res: Result<TimedRun, SuiteError> = {
 match unix_run_timed_once(spec, exec_path, round, seq, stdin_path, stdout_mode, cwd, envp, shell, hw, measure_hw) {
 Ok(r) => Ok(r),
@@ -101,9 +99,7 @@ pub(crate) fn run_linux_rss_probe(spec: &CommandSpec, exec_path: &str, stdin_pat
 if let Err(message) = run_prepare(spec, cwd, envp, path_env, shell) {
 return Err(SuiteError::Process(message));
 }
-if let Err(e) = check_checked_target(spec, cwd, envp, path_env, shell, recheck, drifted_note) {
-return Err(e);
-}
+check_checked_target(spec, cwd, envp, path_env, shell, recheck, drifted_note)?;
 let res: RssProbeResult = linux_probe_peak_rss(exec_path, &spec.argv, envp, stdin_path, cwd);
 if let Err(message) = run_cleanup(spec, cwd, envp, path_env, shell, matches!(res, RssProbeResult::Measured(..))) {
 return Err(SuiteError::Process(message));
@@ -125,9 +121,7 @@ pub(crate) fn run_parity_capture(spec: &CommandSpec, exec_path: &str, verify_ord
 if let Err(message) = run_prepare(spec, cwd, envp, path_env, shell) {
 return Err(SuiteError::Process(message));
 }
-if let Err(e) = check_checked_target(spec, cwd, envp, path_env, shell, recheck, drifted_note) {
-return Err(e);
-}
+check_checked_target(spec, cwd, envp, path_env, shell, recheck, drifted_note)?;
 let res: Result<RawParityCapture, SuiteError> = {
 match unix_run_parity_capture(spec, exec_path, verify_order, verify_hash, stdin_path, cwd, envp, shell) {
 Ok(c) => Ok(c),
@@ -187,16 +181,6 @@ reasons.push(rt::text(&[&"stdout ", &parity_hash_label(hash), &" ", &shown_cand,
 ParityRecord { checked: true, status: Str::lit("DIFFER"), matches_baseline: false, exit_code: cand.exit_code, stdout_bytes: cand.stdout_bytes, stdout_blake3: parity_blake3_field(hash, &cand_hex), sorted, reason: rt::text::join(&reasons, "; "), parity_hash: Some(algo_name), digest: Some(cand_hex) }
 }
 
-/// Pure comparison of candidate parity capture against baseline capture using the default BLAKE3 hash (see `judge_candidate_parity_with` for configurable BLAKE3/SHA-256).
-pub(crate) fn judge_candidate_parity(base: RawParityCapture, cand: RawParityCapture, sorted: bool) -> ParityRecord {
-let order: VerifyOrder = if sorted {
-VerifyOrder::SortedLines
-} else {
-VerifyOrder::Raw
-};
-judge_candidate_parity_with(base, cand, order, ParityHash::Blake3)
-}
-
 pub(crate) fn validate_paths_up_front(opts: &BenchOptions) -> Result<(), Str> {
 if let Some(dir) = &opts.cwd {
 let ok: bool = match 'try_2: {
@@ -236,17 +220,48 @@ pub(crate) target: BinaryTarget,
 pub(crate) counts: IsaCounts,
 }
 
+pub(crate) fn isa_path_error<T>(path: &str, detail: &str) -> Result<T, SuiteError> {
+Err(SuiteError::IsaScanFailed(rt::text(&[&"--check-isa: '", &path, &"' ", &detail])))
+}
+
+pub(crate) fn stat_isa_target(display_path: &str, scan_path: &str, when: &str) -> Result<Stat, SuiteError> {
+match rt::sys::fs::stat_follow_os(&rt::OsPath::from_str(scan_path)) {
+Ok(st) => Ok(st),
+Err(_) => isa_path_error(display_path, &rt::text(&[&"could not be stat'd ", &when])),
+}
+}
+
+pub(crate) fn check_resolved_path(path: &str, actual: &str, expected: &str) -> Result<(), SuiteError> {
+if actual != expected {
+return isa_path_error(path, &rt::text(&[&"resolved to '", &actual, &"' before execution (expected '", &expected, &"')"]));
+}
+Ok(())
+}
+
+pub(crate) fn note_or_fail_isa(mode: IsaMode, notes: &mut Vec<Str>, forbid_msg: &str, note_msg: &str) -> Result<(), SuiteError> {
+if matches!(mode, IsaMode::ForbidAvx512) {
+return Err(SuiteError::IsaScanFailed(rt::text(&[&"--forbid-avx512: ", &forbid_msg])));
+}
+notes.push(rt::text(&[&"--check-isa: ", &note_msg]));
+Ok(())
+}
+
+pub(crate) fn is_known_native_binary(bm: &BinaryMeta) -> bool {
+let known_fmt: bool = bm.format == "ELF64" || bm.format == "Mach-O 64" || bm.format == "PE32+";
+known_fmt && bm.arch != "unknown" && bm.arch != "noarch" && !bm.arch.is_empty()
+}
+
 pub(crate) fn verify_target_identity(display_path: &str, tgt: &BinaryTarget, when: &str) -> Result<(), SuiteError> {
-let st: Stat = match rt::sys::fs::stat_follow_os(&rt::OsPath::from_str(&tgt.scan_path)) { Ok(v) => v, Err(IoError { .. }) => return Err(SuiteError::IsaScanFailed(rt::text(&[&"--check-isa: '", &display_path, &"' could not be stat'd ", &when]))), };
+let st: Stat = stat_isa_target(display_path, &tgt.scan_path, when)?;
 if !stat_matches_binary_target(st, tgt) {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--check-isa: '", &display_path, &"' changed ", &when])));
+return isa_path_error(display_path, &rt::text(&[&"changed ", &when]));
 }
 Ok(())
 }
 
 pub(crate) fn verify_scan_target(display_path: &str, tgt: &BinaryTarget, phase: &str) -> Result<(), SuiteError> {
 if tgt.file_len > MAX_BIN_INSPECT_BYTES {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--check-isa: '", &display_path, &"' exceeds 256 MiB inspection limit ", &phase, &" disassembly"])));
+return isa_path_error(display_path, &rt::text(&[&"exceeds 256 MiB inspection limit ", &phase, &" disassembly"]));
 }
 verify_target_identity(display_path, tgt, &rt::text(&[&phase, &" disassembly"]))
 }
@@ -256,29 +271,23 @@ verify_target_identity(display_path, tgt, &rt::text(&[&phase, &" disassembly"]))
 /// does not resolve to a disallowed shell/wrapper target when invoked via `--shell` without `--bin`,
 /// and still matches its captured stat identity before execution.
 pub(crate) fn verify_checked_target(spec: &CommandSpec, cwd: &Option<Str>, rc: &IsaRecheck) -> Result<(), SuiteError> {
-if matches!(spec.bin_override, None) && let Some(orig_exec) = &rc.resolved_exec {
-if !spec.argv.is_empty() {
+if matches!(spec.bin_override, None) && let Some(orig_exec) = &rc.resolved_exec && !spec.argv.is_empty() {
 let fresh: Str = match resolve_unix_exec_path(&spec.argv[0], &rc.inspect_path) {
 Ok(p) => p,
-Err(e) => return Err(SuiteError::IsaScanFailed(rt::text(&[&"--check-isa: '", &rc.display_path, &"' failed resolution before execution: ", &e]))),
+Err(e) => return isa_path_error(&rc.display_path, &rt::text(&[&"failed resolution before execution: ", &e])),
 };
-if fresh != *orig_exec {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--check-isa: '", &rc.display_path, &"' resolved to '", &fresh, &"' before execution (expected '", &orig_exec, &"')"])));
-}
-}
+check_resolved_path(&rc.display_path, &fresh, orig_exec)?;
 }
 let is_shell_cmd: bool = matches!(spec.bin_override, None) && matches!(rc.resolved_exec, None) && is_shell_invoked_spec(spec);
 match resolve_command_binary(spec, &rc.resolved_exec, cwd, &rc.inspect_path) {
 Ok(Some((_, cur_scan_path))) => {
 if is_shell_cmd && is_disallowed_shell_target(&cur_scan_path) {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--check-isa: '", &rc.display_path, &"' resolved to disallowed shell target '", &cur_scan_path, &"' before execution"])));
+return isa_path_error(&rc.display_path, &rt::text(&[&"resolved to disallowed shell target '", &cur_scan_path, &"' before execution"]));
 }
-if cur_scan_path != rc.target.scan_path {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--check-isa: '", &rc.display_path, &"' resolved to '", &cur_scan_path, &"' before execution (expected '", &rc.target.scan_path, &"')"])));
-}
+check_resolved_path(&rc.display_path, &cur_scan_path, &rc.target.scan_path)?;
 },
-Ok(None) => return Err(SuiteError::IsaScanFailed(rt::text(&[&"--check-isa: '", &rc.display_path, &"' could not be resolved before execution"]))),
-Err(e) => return Err(SuiteError::IsaScanFailed(rt::text(&[&"--check-isa: '", &rc.display_path, &"' failed resolution before execution: ", &e]))),
+Ok(None) => return isa_path_error(&rc.display_path, "could not be resolved before execution"),
+Err(e) => return isa_path_error(&rc.display_path, &rt::text(&[&"failed resolution before execution: ", &e])),
 }
 verify_target_identity(&rc.display_path, &rc.target, "before execution")
 }
@@ -297,9 +306,7 @@ return Ok(entry.counts);
 }
 match scan_binary_isa(tool_path, tool_kind, &tgt.scan_path) {
 Ok(c) => {
-if let Err(e) = verify_scan_target(display_path, tgt, "during") {
-return Err(e);
-}
+verify_scan_target(display_path, tgt, "during")?;
 cache.push(IsaCacheEntry { target: BinaryTarget { scan_path: tgt.scan_path.clone(), ..*tgt }, counts: c });
 Ok(c)
 },
@@ -308,61 +315,44 @@ Err(message) => Err(SuiteError::IsaScanFailed(message)),
 }
 
 pub(crate) fn scan_elf_dep_isa(bm: &BinaryMeta, tgt: &BinaryTarget, isa_mode: IsaMode, tool_path: &str, tool_kind: ObjdumpKind, path_env: &str, child_cwd: &Option<Str>, child_env: &Option<Vec<Str>>, cache: &mut Vec<IsaCacheEntry>, notes: &mut Vec<Str>) -> Result<(Option<u64>, Vec<Str>), SuiteError> {
-let forbid: bool = matches!(isa_mode, IsaMode::ForbidAvx512);
+let skip: Str = Str::lit("(pass --no-isa-deps to skip)");
 let tool_name: Str = objdump_kind_name(tool_kind);
 let mut findings: Vec<Str> = Vec::new();
 let deps: LddResult = match resolve_elf_deps(&tgt.scan_path, &bm.needed_libs, path_env, child_cwd, child_env) {
 Ok(d) => d,
 Err(reason) => {
-if forbid {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--forbid-avx512: failed resolving DT_NEEDED libraries for '", &bm.path, &"': ", &reason, &" (pass --no-isa-deps to skip)"])));
-}
-notes.push(rt::text(&[&"--check-isa: '", &bm.path, &"' skipped DT_NEEDED scan (", &reason, &"; unverified)"]));
+note_or_fail_isa(isa_mode, notes, &rt::text(&[&"failed resolving DT_NEEDED libraries for '", &bm.path, &"': ", &reason, &" ", &skip]), &rt::text(&[&"'", &bm.path, &"' skipped DT_NEEDED scan (", &reason, &"; unverified)"]))?;
 return Ok((None, findings));
 },
 };
 let mut scanned: u64 = 0;
 for dep_path in deps.paths.iter() {
 let base: Str = basename_of(dep_path);
-let st_res: Result<Stat, Str> = match 'try_6: {
-Ok(Ok(match rt::sys::fs::stat_follow_os(&rt::OsPath::from_str(dep_path)) { Ok(v) => v, Err(e) => break 'try_6 Err(e) }))
-} { Ok(v) => v, Err(IoError { kind, .. }) => Err(rt::text(&[&kind])), };
-let st: Stat = match st_res {
+let st = match rt::sys::fs::stat_follow_os(&rt::OsPath::from_str(dep_path)) {
 Ok(s) if matches!(s.kind, FileKind::File) => s,
 _ => {
 findings.push(rt::text(&[&base, &": unverified (unreadable)"]));
-if forbid {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--forbid-avx512: cannot stat DT_NEEDED library '", &dep_path, &"' for '", &bm.path, &"'"])));
-}
-notes.push(rt::text(&[&"--check-isa: '", &bm.path, &"' dependency '", &base, &"' unreadable (unverified)"]));
+note_or_fail_isa(isa_mode, notes, &rt::text(&[&"cannot stat DT_NEEDED library '", &dep_path, &"' for '", &bm.path, &"'"]), &rt::text(&[&"'", &bm.path, &"' dependency '", &base, &"' unreadable (unverified)"]))?;
 continue;
 },
 };
 if st.len > MAX_BIN_INSPECT_BYTES {
 findings.push(rt::text(&[&base, &": unverified (> 256 MiB)"]));
-if forbid {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--forbid-avx512: DT_NEEDED library '", &base, &"' for '", &bm.path, &"' exceeds 256 MiB limit (pass --no-isa-deps to skip)"])));
-}
-notes.push(rt::text(&[&"--check-isa: '", &bm.path, &"' dependency '", &base, &"' exceeds 256 MiB limit (unverified)"]));
+note_or_fail_isa(isa_mode, notes, &rt::text(&[&"DT_NEEDED library '", &base, &"' for '", &bm.path, &"' exceeds 256 MiB limit ", &skip]), &rt::text(&[&"'", &bm.path, &"' dependency '", &base, &"' exceeds 256 MiB limit (unverified)"]))?;
 continue;
 }
 let dep_tgt: BinaryTarget = binary_target_from_stat(dep_path, st);
-let dep_counts: IsaCounts = match scan_cached_isa(&base, &dep_tgt, tool_path, tool_kind, cache) {
-Ok(c) => c,
-Err(e) => return Err(e),
-};
+let dep_counts: IsaCounts = scan_cached_isa(&base, &dep_tgt, tool_path, tool_kind, cache)?;
 scanned += 1;
 if dep_counts.disasm_lines == 0 {
+let why: Str = Str::lit("produced no disassembled instructions");
 findings.push(rt::text(&[&base, &": unverified (no instructions disassembled)"]));
-if forbid {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--forbid-avx512: DT_NEEDED library '", &base, &"' for '", &bm.path, &"' produced no disassembled instructions"])));
-}
-notes.push(rt::text(&[&"--check-isa: '", &bm.path, &"' dependency '", &base, &"' produced no disassembled instructions (unverified)"]));
+note_or_fail_isa(isa_mode, notes, &rt::text(&[&"DT_NEEDED library '", &base, &"' for '", &bm.path, &"' ", &why]), &rt::text(&[&"'", &bm.path, &"' dependency '", &base, &"' ", &why, &" (unverified)"]))?;
 continue;
 }
 if dep_counts.zmm_insns > 0 {
 findings.push(rt::text(&[&base, &": ", &dep_counts.zmm_insns, &" %zmm (may include IFUNC/CPUID runtime dispatch)"]));
-if forbid {
+if matches!(isa_mode, IsaMode::ForbidAvx512) {
 return Err(SuiteError::IsaForbidden(rt::text(&[&"--forbid-avx512: '", &bm.path, &"' dependency '", &base, &"' contains ", &dep_counts.zmm_insns, &" %zmm instruction(s) (scanned with ", &tool_name, &"; may include IFUNC/CPUID runtime dispatch; pass --no-isa-deps to skip)"])));
 }
 notes.push(rt::text(&[&"--check-isa: '", &bm.path, &"' dependency '", &base, &"' contains ", &dep_counts.zmm_insns, &" %zmm instruction(s) (may include IFUNC/CPUID runtime dispatch)"]));
@@ -370,17 +360,11 @@ notes.push(rt::text(&[&"--check-isa: '", &bm.path, &"' dependency '", &base, &"'
 }
 for miss in deps.unresolved.iter() {
 findings.push(rt::text(&[&miss, &": unverified (not found)"]));
-if forbid {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--forbid-avx512: unresolved DT_NEEDED library '", &miss, &"' for '", &bm.path, &"' (pass --no-isa-deps to skip)"])));
-}
-notes.push(rt::text(&[&"--check-isa: '", &bm.path, &"' dependency '", &miss, &"' not found (unverified)"]));
+note_or_fail_isa(isa_mode, notes, &rt::text(&[&"unresolved DT_NEEDED library '", &miss, &"' for '", &bm.path, &"' ", &skip]), &rt::text(&[&"'", &bm.path, &"' dependency '", &miss, &"' not found (unverified)"]))?;
 }
 if deps.truncated {
 findings.push(rt::text(&[&"truncated at ", &MAX_ISA_DEPS, &" unique DT_NEEDED libraries"]));
-if forbid {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--forbid-avx512: '", &bm.path, &"' exceeds ", &MAX_ISA_DEPS, &" unique DT_NEEDED libraries (pass --no-isa-deps to skip)"])));
-}
-notes.push(rt::text(&[&"--check-isa: '", &bm.path, &"' DT_NEEDED scan truncated at ", &MAX_ISA_DEPS, &" libraries (unverified)"]));
+note_or_fail_isa(isa_mode, notes, &rt::text(&[&"'", &bm.path, &"' exceeds ", &MAX_ISA_DEPS, &" unique DT_NEEDED libraries ", &skip]), &rt::text(&[&"'", &bm.path, &"' DT_NEEDED scan truncated at ", &MAX_ISA_DEPS, &" libraries (unverified)"]))?;
 }
 Ok((Some(scanned), findings))
 }
@@ -390,39 +374,27 @@ let mut notes: Vec<Str> = Vec::new();
 if matches!(isa_mode, IsaMode::Off) {
 return Ok(notes);
 }
-let forbid: bool = matches!(isa_mode, IsaMode::ForbidAvx512);
 let mut need_tool: bool = false;
 for i in 0..binaries.len() as u64 {
 let Some(bm) = binaries[i as usize].clone() else {
-if forbid {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--forbid-avx512: command #", &(i + 1), &" has no resolved binary to scan (pass --bin <PATH>)"])));
-}
-notes.push(rt::text(&[&"--check-isa: command #", &(i + 1), &" skipped (unresolved binary; unverified)"]));
+note_or_fail_isa(isa_mode, &mut notes, &rt::text(&[&"command #", &(i + 1), &" has no resolved binary to scan (pass --bin <PATH>)"]), &rt::text(&[&"command #", &(i + 1), &" skipped (unresolved binary; unverified)"]))?;
 continue;
 };
-let known_fmt: bool = bm.format == "ELF64" || bm.format == "Mach-O 64" || bm.format == "PE32+";
 if bm.format == "script" {
-if forbid {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--forbid-avx512: cannot verify script '", &bm.path, &"' (pass --bin <PATH> for its native binary)"])));
-}
-notes.push(rt::text(&[&"--check-isa: skipped script '", &bm.path, &"' (unverified)"]));
+note_or_fail_isa(isa_mode, &mut notes, &rt::text(&[&"cannot verify script '", &bm.path, &"' (pass --bin <PATH> for its native binary)"]), &rt::text(&[&"skipped script '", &bm.path, &"' (unverified)"]))?;
 binaries[i as usize] = Some(BinaryMeta { isa_note: Some(Str::lit("unverified: script")), ..bm });
 continue;
 }
-if bm.format == "large-file" {
-if forbid {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--forbid-avx512: cannot verify '", &bm.path, &"' (exceeds 256 MiB inspection limit)"])));
-}
-notes.push(rt::text(&[&"--check-isa: skipped '", &bm.path, &"' (exceeds 256 MiB inspection limit; unverified)"]));
-binaries[i as usize] = Some(BinaryMeta { isa_note: Some(Str::lit("unverified: > 256 MiB")), ..bm });
-continue;
-}
-if !known_fmt || bm.arch == "unknown" || bm.arch == "noarch" || bm.arch.is_empty() {
-if forbid {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--forbid-avx512: cannot verify '", &bm.path, &"' (unrecognized format '", &bm.format, &"', arch '", &bm.arch, &"')"])));
-}
-notes.push(rt::text(&[&"--check-isa: skipped '", &bm.path, &"' (unrecognized format '", &bm.format, &"', arch '", &bm.arch, &"'; unverified)"]));
-binaries[i as usize] = Some(BinaryMeta { isa_note: Some(Str::lit("unverified: unknown format/arch")), ..bm });
+let skip_reason: Option<(Str, Str)> = if bm.format == "large-file" {
+Some((Str::lit("exceeds 256 MiB inspection limit"), Str::lit("> 256 MiB")))
+} else if !is_known_native_binary(&bm) {
+Some((rt::text(&[&"unrecognized format '", &bm.format, &"', arch '", &bm.arch, &"'"]), Str::lit("unknown format/arch")))
+} else {
+None
+};
+if let Some((why, tag)) = &skip_reason {
+note_or_fail_isa(isa_mode, &mut notes, &rt::text(&[&"cannot verify '", &bm.path, &"' (", &why, &")"]), &rt::text(&[&"skipped '", &bm.path, &"' (", &why, &"; unverified)"]))?;
+binaries[i as usize] = Some(BinaryMeta { isa_note: Some(rt::text(&[&"unverified: ", &tag])), ..bm });
 continue;
 }
 if bm.arch == "x86_64" {
@@ -443,8 +415,7 @@ for i in 0..binaries.len() as u64 {
 let Some(bm) = binaries[i as usize].clone() else {
 continue;
 };
-let known_fmt: bool = bm.format == "ELF64" || bm.format == "Mach-O 64" || bm.format == "PE32+";
-if !known_fmt || bm.arch == "unknown" || bm.arch == "noarch" || bm.arch.is_empty() {
+if !is_known_native_binary(&bm) {
 continue;
 }
 if bm.arch != "x86_64" {
@@ -455,37 +426,22 @@ let tgt: BinaryTarget = if i < targets.len() as u64 && let Some(t) = &targets[i 
 BinaryTarget { scan_path: t.scan_path.clone(), ..*t }
 } else {
 let resolved: Str = canonicalize_existing_path(&bm.path);
-let st_init: Stat = match rt::sys::fs::stat_follow_os(&rt::OsPath::from_str(&resolved)) { Ok(v) => v, Err(IoError { .. }) => return Err(SuiteError::IsaScanFailed(rt::text(&[&"--check-isa: '", &bm.path, &"' could not be stat'd before disassembly"]))), };
+let st_init: Stat = stat_isa_target(&bm.path, &resolved, "before disassembly")?;
 binary_target_from_stat(&resolved, st_init)
 };
-if let Err(e) = verify_scan_target(&bm.path, &tgt, "before") {
-return Err(e);
-}
-let counts: IsaCounts = match scan_cached_isa(&bm.path, &tgt, &tool_path, tool_kind, &mut cache) {
-Ok(c) => c,
-Err(e) => return Err(e),
-};
+verify_scan_target(&bm.path, &tgt, "before")?;
+let counts: IsaCounts = scan_cached_isa(&bm.path, &tgt, &tool_path, tool_kind, &mut cache)?;
 if counts.disasm_lines == 0 {
-if forbid {
-return Err(SuiteError::IsaScanFailed(rt::text(&[&"--forbid-avx512: '", &bm.path, &"' produced no disassembled instructions (scanned with ", &tool_name, &")"])));
-}
-notes.push(rt::text(&[&"--check-isa: '", &bm.path, &"' produced no disassembled instructions via ", &tool_name, &" (unverified)"]));
+note_or_fail_isa(isa_mode, &mut notes, &rt::text(&[&"'", &bm.path, &"' produced no disassembled instructions (scanned with ", &tool_name, &")"]), &rt::text(&[&"'", &bm.path, &"' produced no disassembled instructions via ", &tool_name, &" (unverified)"]))?;
 binaries[i as usize] = Some(BinaryMeta { isa_tool: Some(objdump_kind_name(tool_kind)), isa_note: Some(Str::lit("unverified: no instructions disassembled")), ..bm });
 continue;
 }
-if forbid && counts.zmm_insns > 0 {
+if matches!(isa_mode, IsaMode::ForbidAvx512) && counts.zmm_insns > 0 {
 return Err(SuiteError::IsaForbidden(rt::text(&[&"--forbid-avx512: '", &bm.path, &"' contains ", &counts.zmm_insns, &" %zmm instruction(s) (scanned with ", &tool_name, &")"])));
 }
 let scan_deps: bool = isa_deps && cfg!(target_os = "linux") && bm.format == "ELF64" && bm.arch == "x86_64" && (bm.linkage == "dynamic" || !bm.needed_libs.is_empty());
 let (dep_scanned, dep_findings) = if scan_deps {
-let env_copy: Option<Vec<Str>> = match child_env {
-Some(v) => Some(rt::clone_vec(v)),
-None => None,
-};
-match scan_elf_dep_isa(&bm, &tgt, isa_mode, &tool_path, tool_kind, path_env, child_cwd, &env_copy, &mut cache, &mut notes) {
-Ok(pair) => pair,
-Err(e) => return Err(e),
-}
+scan_elf_dep_isa(&bm, &tgt, isa_mode, &tool_path, tool_kind, path_env, child_cwd, child_env, &mut cache, &mut notes)?
 } else {
 (None, Vec::new())
 };

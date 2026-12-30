@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -290,6 +294,66 @@ let m_nwb: Matcher = Matcher::compile("\\B", CompileOptions { unicode: true, ucp
 let mut sc_nwb: Scratch = m_nwb.scratch();
 m_nwb.find_all_bytes_into_scratch("café".as_bytes(), &mut sc_nwb, &mut warm);
 assert_eq!(os_warm_find_all_into_scratch(&m_nwb, "café".as_bytes(), &mut sc_nwb, &mut warm), 3);
+Ok(())
+});
+}
+
+#[test]
+fn matcher_captures_bytes_span_scratch_preserves_full_haystack_anchors_and_reuses_scratch() {
+rt::testing::check(|| {
+let mut sc: Scratch = Scratch::new();
+// \A and \z are evaluated against the full haystack, not the span edges.
+let m_anc: Matcher = Matcher::compile(r"\A(a)|(a)\n|(b)", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let hay: Str = Str::lit("x\naa\nb\n");
+assert!(matches!(m_anc.captures_bytes_span_scratch(hay.as_bytes(), Span { lo: 2, hi: 3 }, &mut sc), None));
+let Some(c1) = m_anc.captures_bytes_span_scratch(hay.as_bytes(), Span { lo: 3, hi: 5 }, &mut sc) else {
+assert!(false);
+return Ok(());
+};
+assert!(matches!(c1.get(1), None) && os_span_eq(c1.get(2), 3, 4) && matches!(c1.get(3), None));
+let Some(c2) = m_anc.captures_bytes_span_scratch(hay.as_bytes(), Span { lo: 5, hi: 6 }, &mut sc) else {
+assert!(false);
+return Ok(());
+};
+assert!(matches!(c2.get(1), None) && matches!(c2.get(2), None) && os_span_eq(c2.get(3), 5, 6));
+let Some(c0) = m_anc.captures_bytes_span_scratch(b"a\n", Span { lo: 0, hi: 1 }, &mut sc) else {
+assert!(false);
+return Ok(());
+};
+assert!(os_span_eq(c0.get(1), 0, 1));
+let m_end: Matcher = Matcher::compile(r"(x\ny\n)\z|(x)|(y)", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(matches!(m_end.captures_bytes_span_scratch(b"x\ny\nqq\n", Span { lo: 0, hi: 4 }, &mut sc), None));
+let Some(ce) = m_end.captures_bytes_span_scratch(b"x\ny\n", Span { lo: 0, hi: 4 }, &mut sc) else {
+assert!(false);
+return Ok(());
+};
+assert!(os_span_eq(ce.get(1), 0, 4));
+// Whole-input anchored matcher rejects non-zero span.lo; multiline (?m)^ accepts after LF.
+let m_top: Matcher = Matcher::compile("^(foo)", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let mut sc_top: Scratch = m_top.scratch();
+assert!(matches!(m_top.captures_bytes_span_scratch(b"foo", Span { lo: 0, hi: 3 }, &mut sc_top), Some(_)));
+assert!(matches!(m_top.captures_bytes_span_scratch(b"x\nfoo", Span { lo: 2, hi: 5 }, &mut sc_top), None));
+let m_ml: Matcher = Matcher::compile("(?m)^(foo)", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+let Some(cm) = m_ml.captures_bytes_span_scratch(b"x\nfoo", Span { lo: 2, hi: 5 }, &mut sc) else {
+assert!(false);
+return Ok(());
+};
+assert!(os_span_eq(cm.get(1), 2, 5));
+// Word boundary, split UTF-8 scalar, byte mode, and invalid/out-of-bounds spans.
+let m_wb: Matcher = Matcher::compile(r"\b(foo)\b", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(matches!(m_wb.captures_bytes_span_scratch(b"xfoo", Span { lo: 1, hi: 4 }, &mut sc), None));
+assert!(matches!(m_wb.captures_bytes_span_scratch(b"x foo!", Span { lo: 2, hi: 5 }, &mut sc), Some(_)));
+let m_dot: Matcher = Matcher::compile("(.)", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
+assert!(matches!(m_dot.captures_bytes_span_scratch("café".as_bytes(), Span { lo: 3, hi: 4 }, &mut sc), None));
+assert!(matches!(m_dot.captures_bytes_span_scratch("café".as_bytes(), Span { lo: 3, hi: 5 }, &mut sc), Some(_)));
+assert!(matches!(m_dot.captures_bytes_span_scratch(b"abc", Span { lo: 2, hi: 1 }, &mut sc), None));
+assert!(matches!(m_dot.captures_bytes_span_scratch(b"abc", Span { lo: 0, hi: 4 }, &mut sc), None));
+let m_raw: Matcher = Matcher::compile("(.)", CompileOptions { unicode: false, budget: BudgetMode::Runtime, ucp: false, word: false, longest: false, dialect: Dialect::Default })?;
+let Some(cr) = m_raw.captures_bytes_span_scratch(b"\xc3\xa9", Span { lo: 1, hi: 2 }, &mut sc) else {
+assert!(false);
+return Ok(());
+};
+assert!(os_span_eq(cr.get(1), 1, 2));
 Ok(())
 });
 }

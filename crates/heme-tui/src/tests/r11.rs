@@ -7,6 +7,8 @@ use crate::tests_harness::*;
 #[allow(unused_imports)]
 use crate::tests_input_widget::*;
 #[allow(unused_imports)]
+use crate::tests_link::*;
+#[allow(unused_imports)]
 use crate::tests_paint::*;
 #[allow(unused_imports)]
 use crate::tests_r10::*;
@@ -29,7 +31,7 @@ None => 0,
 }
 
 pub(crate) fn r11_pal() -> Theme {
-Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Truecolor)
+Theme::from(heme_ui_tokens::Theme::Dark, ColorDepth::Truecolor)
 }
 
 pub(crate) fn r11_cells(g: &heme_terminal::Grid, row: u64, col0: u64, n: u64) -> Str {
@@ -48,7 +50,7 @@ out.push_str(unit);
 out
 }
 
-pub(crate) fn r11_ref_span_style(d: &Decl, span_off: u64, limit: u64, rel: u64, base_fg: Color, base_bg: Color, base_attr: u16) -> (Color, Color, u16) {
+pub(crate) fn r11_ref_span_style(d: &Decl, span_off: u64, limit: u64, rel: u64, base_fg: heme_ui_tokens::PackedColor, base_bg: heme_ui_tokens::PackedColor, base_attr: u16) -> (heme_ui_tokens::PackedColor, heme_ui_tokens::PackedColor, u16) {
 let mut fg: u32 = base_fg.raw();
 let mut bg: u32 = base_bg.raw();
 let mut attr: u16 = base_attr;
@@ -68,7 +70,7 @@ attr |= d.span_attr[k as usize];
 }
 }
 }
-(Color::from_raw(fg), Color::from_raw(bg), attr)
+(heme_ui_tokens::PackedColor::from_raw(fg), heme_ui_tokens::PackedColor::from_raw(bg), attr)
 }
 
 pub(crate) fn r11_decode_one(bytes: &[u8]) -> (bool, u32, u8, u8) {
@@ -98,8 +100,8 @@ let mut l: Laid = Laid::new(16);
 // two unwrapped 4-char lines -> width 5 (4 content cols + 1 scrollbar col).
 let mut v: View<u32> = View::<u32>::new(16, 80, 24, &pal);
 let mut sc: u64 = 0;
-v.overlay("ov", Overlay { height: Sizing::fixed(1), anchor: Anchor::Absolute, backdrop: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| {
-v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcd\nefgh", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
+v.overlay("ov", Overlay { height: Sizing::fixed(1), anchor: Anchor::Absolute, backdrop: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| {
+v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcd\nefgh", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 sc = r11_last(v);
 });
 let ov: u64 = r11_last(&v);
@@ -115,21 +117,21 @@ assert_eq!(&*r11_cells(&g, 0, 0, 4), "abcd");
 assert!(heme_terminal::cell_text(&g, 4, 0) != " ");
 // Fixed-width overlay Sizing.fixed(4) stays clamped to 4.
 let mut vf: View<u32> = View::<u32>::new(16, 80, 24, &pal);
-vf.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), anchor: Anchor::Absolute, backdrop: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcd\nefgh", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
+vf.overlay("ov", Overlay { width: Sizing::fixed(4), height: Sizing::fixed(1), anchor: Anchor::Absolute, backdrop: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcd\nefgh", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
 let ovf: u64 = r11_last(&vf);
 vf.finish_build();
 layout(&vf.decl, 80, 24, &mut l);
 assert_eq!(l.rect[ovf as usize].w, 4);
 // Auto-width overlay with max_w: 4 stays clamped to 4.
 let mut vm: View<u32> = View::<u32>::new(16, 80, 24, &pal);
-vm.overlay("ov", Overlay { height: Sizing::fixed(1), max_width: 4, anchor: Anchor::Absolute, backdrop: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, min_width: 0, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcd\nefgh", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
+vm.overlay("ov", Overlay { height: Sizing::fixed(1), max_width: 4, anchor: Anchor::Absolute, backdrop: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, min_width: 0, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcd\nefgh", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
 let ovm: u64 = r11_last(&vm);
 vm.finish_build();
 layout(&vm.decl, 80, 24, &mut l);
 assert_eq!(l.rect[ovm as usize].w, 4);
 // Scroll with scrollbar: false stays width 4.
 let mut vn: View<u32> = View::<u32>::new(16, 80, 24, &pal);
-vn.overlay("ov", Overlay { height: Sizing::fixed(1), anchor: Anchor::Absolute, backdrop: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, scrollbar: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false }, |v| v.text("abcd\nefgh", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
+vn.overlay("ov", Overlay { height: Sizing::fixed(1), anchor: Anchor::Absolute, backdrop: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, scrollbar: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false }, |v| v.text("abcd\nefgh", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
 let ovn: u64 = r11_last(&vn);
 vn.finish_build();
 layout(&vn.decl, 80, 24, &mut l);
@@ -137,8 +139,8 @@ assert_eq!(l.rect[ovn as usize].w, 4);
 // Non-overflowing 2-row overlay stays width 4 without adding an unneeded scrollbar column.
 let mut v2: View<u32> = View::<u32>::new(16, 80, 24, &pal);
 let mut sc2: u64 = 0;
-v2.overlay("ov", Overlay { height: Sizing::fixed(2), anchor: Anchor::Absolute, backdrop: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| {
-v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcd\nefgh", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
+v2.overlay("ov", Overlay { height: Sizing::fixed(2), anchor: Anchor::Absolute, backdrop: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| {
+v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcd\nefgh", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 sc2 = r11_last(v);
 });
 let ov2: u64 = r11_last(&v2);
@@ -147,7 +149,7 @@ layout(&v2.decl, 80, 24, &mut l);
 assert!(l.rect[ov2 as usize].w == 4 && !tui_scroll_has_bar(&v2.decl, &l, sc2, 4, 2));
 // Auto-height overlay clamped by an 80x1 viewport also re-probes width to 5.
 let mut va: View<u32> = View::<u32>::new(16, 80, 1, &pal);
-va.overlay("ov", Overlay { anchor: Anchor::Absolute, backdrop: false, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcd\nefgh", TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
+va.overlay("ov", Overlay { anchor: Anchor::Absolute, backdrop: false, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Hug, height: Sizing::Hug, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, offset_x: 0, offset_y: 0, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, backdrop_alpha: 0, focusable: false, selected: false, trap_focus: true }, |v| v.scroll("sc", Scroll { width: Sizing::Fill, height: Sizing::Fill, focusable: true, background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, offset_x: 0, offset_y: 0, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, selected: false, scrollbar: true }, |v| v.text("abcd\nefgh", TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false })));
 let ova: u64 = r11_last(&va);
 va.finish_build();
 layout(&va.decl, 80, 1, &mut l);
@@ -248,7 +250,7 @@ Ok(())
 });
 }
 
-pub(crate) fn r11_render_header(pal: &Theme, width: Sizing, total_w: u16, desc: bool, align: TextAlign) -> Str {
+pub(crate) fn r11_render_header(pal: &Theme, width: Sizing, total_w: u16, desc: bool, align: heme_ui_tokens::TextAlign) -> Str {
 let cols: Vec<TableCol> = vec![TableCol { title: Str::lit("Name"), width, align, sortable: true }];
 let st = TableState { selected: 0, offset: 0, sort: Some(TableSort { col: 0, desc }) };
 let mut v: View<u8> = View::<u8>::new(32, total_w, 1, pal);
@@ -266,26 +268,26 @@ fn r11_table_header_preserves_distinct_sort_arrow_at_narrow_widths_and_resolves_
 rt::testing::check(|| {
 let pal: Theme = r11_pal();
 // Fixed 4-cell column keeps arrow visible and distinct for desc vs asc.
-let d4: Str = r11_render_header(&pal, Sizing::fixed(4), 4, true, TextAlign::Start);
-let a4: Str = r11_render_header(&pal, Sizing::fixed(4), 4, false, TextAlign::Start);
+let d4: Str = r11_render_header(&pal, Sizing::fixed(4), 4, true, heme_ui_tokens::TextAlign::Start);
+let a4: Str = r11_render_header(&pal, Sizing::fixed(4), 4, false, heme_ui_tokens::TextAlign::Start);
 assert!(d4 != a4 && d4.contains("↓") && a4.contains("↑"));
 assert!(d4 == "N… ↓" && a4 == "N… ↑");
 // Fill column squeezed to 4 cells also keeps the sort arrow visible.
-let df4: Str = r11_render_header(&pal, Sizing::Fill, 4, true, TextAlign::End);
-let af4: Str = r11_render_header(&pal, Sizing::Fill, 4, false, TextAlign::End);
+let df4: Str = r11_render_header(&pal, Sizing::Fill, 4, true, heme_ui_tokens::TextAlign::End);
+let af4: Str = r11_render_header(&pal, Sizing::Fill, 4, false, heme_ui_tokens::TextAlign::End);
 assert!(df4 != af4 && df4.contains("↓") && af4.contains("↑"));
 // Width 2 and width 1 still show distinct arrows.
-let d2: Str = r11_render_header(&pal, Sizing::fixed(2), 2, true, TextAlign::Start);
-let a2: Str = r11_render_header(&pal, Sizing::fixed(2), 2, false, TextAlign::Start);
+let d2: Str = r11_render_header(&pal, Sizing::fixed(2), 2, true, heme_ui_tokens::TextAlign::Start);
+let a2: Str = r11_render_header(&pal, Sizing::fixed(2), 2, false, heme_ui_tokens::TextAlign::Start);
 assert!(d2 == "…↓" && a2 == "…↑");
-let d1: Str = r11_render_header(&pal, Sizing::fixed(1), 1, true, TextAlign::Start);
-let a1: Str = r11_render_header(&pal, Sizing::fixed(1), 1, false, TextAlign::Start);
+let d1: Str = r11_render_header(&pal, Sizing::fixed(1), 1, true, heme_ui_tokens::TextAlign::Start);
+let a1: Str = r11_render_header(&pal, Sizing::fixed(1), 1, false, heme_ui_tokens::TextAlign::Start);
 assert!(d1 == "↓" && a1 == "↑");
 // Wide column preserves full title and space before arrow.
-let d8: Str = r11_render_header(&pal, Sizing::fixed(8), 8, true, TextAlign::End);
+let d8: Str = r11_render_header(&pal, Sizing::fixed(8), 8, true, heme_ui_tokens::TextAlign::End);
 assert_eq!(&*d8, "  Name ↓");
 // table_resolve_widths converts Auto columns using max(header_with_sort, body) and keeps explicit widths.
-let raw: Vec<TableCol> = vec![TableCol { title: Str::lit("Name"), width: Sizing::Hug, align: TextAlign::Start, sortable: true }, TableCol { title: Str::lit("ID"), width: Sizing::Hug, align: TextAlign::Start, sortable: true }, TableCol { title: Str::lit("Fixed"), width: Sizing::fixed(3), align: TextAlign::Start, sortable: true }];
+let raw: Vec<TableCol> = vec![TableCol { title: Str::lit("Name"), width: Sizing::Hug, align: heme_ui_tokens::TextAlign::Start, sortable: true }, TableCol { title: Str::lit("ID"), width: Sizing::Hug, align: heme_ui_tokens::TextAlign::Start, sortable: true }, TableCol { title: Str::lit("Fixed"), width: Sizing::fixed(3), align: heme_ui_tokens::TextAlign::Start, sortable: true }];
 let rows: Vec<Vec<Str>> = vec![vec![Str::lit("Al"), Str::lit("12345"), Str::lit("abcdef")], vec![Str::lit("Bob"), Str::lit("7"), Str::lit("z")]];
 let st = TableState { selected: 0, offset: 0, sort: Some(TableSort { col: 0, desc: true }) };
 let resolved: Vec<TableCol> = table_resolve_widths(&raw, &rows, st);
@@ -364,26 +366,26 @@ Ok(())
 fn r11_overlapping_input_spans_use_sweep_line_precedence_across_4000_spans_and_scroll() {
 rt::testing::check(|| {
 let pal: Theme = r11_pal();
-let fg_a: Color = Color::rgb(20, 210, 40);
-let fg_b: Color = Color::rgb(220, 90, 30);
-let fg_c: Color = Color::rgb(80, 140, 250);
-let bg_sel: Color = Color::rgb(40, 55, 90);
-let bg_hi: Color = Color::rgb(90, 40, 40);
+let fg_a: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(20, 210, 40);
+let fg_b: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(220, 90, 30);
+let fg_c: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(80, 140, 250);
+let bg_sel: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(40, 55, 90);
+let bg_hi: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(90, 40, 40);
 let mut l: Laid = Laid::new(8);
 // (a) 4000 single-char syntax spans + 1 full-line selection span (bg + underline, fg=0 fallthrough).
 let n: u64 = 4000;
 let body: Str = r11_repeat("a", n);
 let mut v: View<u32> = View::<u32>::new(8, 4000, 1, &pal);
-v.input_box("ed", &body, InputOptions { width: Sizing::fixed(4000), height: Sizing::fixed(1), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false });
+v.input_box("ed", &body, InputOptions { width: Sizing::fixed(4000), height: Sizing::fixed(1), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false });
 for k in 0u64..n {
-let fg: Color = if (k & 1) == 0 {
+let fg: heme_ui_tokens::PackedColor = if (k & 1) == 0 {
 fg_a
 } else {
 fg_b
 };
-v.input_span(k as u32, 1, Style { foreground: fg, background: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
+v.input_span(k as u32, 1, Style { foreground: fg, background: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
 }
-v.input_span(0, n as u32, Style { background: bg_sel, underline: true, foreground: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, reverse: false, strike: false });
+v.input_span(0, n as u32, Style { background: bg_sel, underline: true, foreground: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, reverse: false, strike: false });
 v.finish_build();
 layout(&v.decl, 4000, 1, &mut l);
 let mut g: heme_terminal::Grid = heme_terminal::new_grid(4000, 1);
@@ -391,12 +393,12 @@ paint(&v.decl, &l, &pal, &mut g);
 let mut ok_4k: bool = true;
 for k in 0u64..n {
 let cs: heme_terminal::Style = heme_terminal::cell_style(&g, k, 0);
-let want_fg: Color = if (k & 1) == 0 {
+let want_fg: heme_ui_tokens::PackedColor = if (k & 1) == 0 {
 fg_a
 } else {
 fg_b
 };
-if !(cs.fg == want_fg.to_term()) || !(cs.bg == bg_sel.to_term()) || (cs.attr.bits & heme_ui_tokens::ATTR_UNDERLINE) != heme_ui_tokens::ATTR_UNDERLINE {
+if !(cs.fg == heme_terminal::unpack_color(want_fg.raw())) || !(cs.bg == heme_terminal::unpack_color(bg_sel.raw())) || (cs.attr.bits & heme_ui_tokens::ATTR_UNDERLINE) != heme_ui_tokens::ATTR_UNDERLINE {
 ok_4k = false;
 }
 }
@@ -404,14 +406,14 @@ assert!(ok_4k);
 // (b) & (c) Unsorted overlapping spans with partial fg/bg fallthrough, OR'd attrs,
 // plus raw zero-length and out-of-bounds spans verified against reference semantics.
 let txt: Str = Str::lit("0123456789ab");
-let base_fg: Color = Color::rgb(200, 200, 200);
-let base_bg: Color = Color::rgb(10, 12, 14);
+let base_fg: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(200, 200, 200);
+let base_bg: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(10, 12, 14);
 let mut vo: View<u32> = View::<u32>::new(8, 12, 1, &pal);
-vo.input_box("ed", &txt, InputOptions { width: Sizing::fixed(12), height: Sizing::fixed(1), foreground: base_fg, background: base_bg, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false });
+vo.input_box("ed", &txt, InputOptions { width: Sizing::fixed(12), height: Sizing::fixed(1), foreground: base_fg, background: base_bg, border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false });
 vo.input_span(4, 6, Style { foreground: fg_b, background: bg_hi, italic: true, attributes: 0, bold: false, dim: false, underline: false, reverse: false, strike: false });
-vo.input_span(1, 7, Style { foreground: fg_a, bold: true, background: Color { raw: 0 }, attributes: 0, dim: false, italic: false, underline: false, reverse: false, strike: false });
-vo.input_span(2, 4, Style { background: bg_sel, underline: true, foreground: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, reverse: false, strike: false });
-vo.input_span(5, 2, Style { foreground: fg_c, background: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
+vo.input_span(1, 7, Style { foreground: fg_a, bold: true, background: heme_ui_tokens::PackedColor::default(), attributes: 0, dim: false, italic: false, underline: false, reverse: false, strike: false });
+vo.input_span(2, 4, Style { background: bg_sel, underline: true, foreground: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, reverse: false, strike: false });
+vo.input_span(5, 2, Style { foreground: fg_c, background: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
 vo.finish_build();
 // Append a zero-length span and an out-of-bounds span directly to Decl to bypass input_span filtering.
 vo.decl.spans.push(RichSpan { off: 3, len: 0, fg: fg_c.raw(), bg: bg_hi.raw() });
@@ -444,18 +446,18 @@ let mut ok_ref: bool = true;
 for k in 0u64..12 {
 let (rfg, rbg, rat) = r11_ref_span_style(&raw_d, 0, 7, k, base_fg, base_bg, 0);
 let cs: heme_terminal::Style = heme_terminal::cell_style(&go, k, 0);
-if !(cs.fg == rfg.to_term()) || !(cs.bg == rbg.to_term()) || cs.attr.bits != rat {
+if !(cs.fg == heme_terminal::unpack_color(rfg.raw())) || !(cs.bg == heme_terminal::unpack_color(rbg.raw())) || cs.attr.bits != rat {
 ok_ref = false;
 }
 }
 assert!(ok_ref);
 // (d) Scrolled (skip_cols > 0) line with overlapping spans matches shifted reference cells.
 let mut vs: View<u32> = View::<u32>::new(8, 5, 1, &pal);
-vs.input_box("ed", &txt, InputOptions { width: Sizing::fixed(5), height: Sizing::fixed(1), foreground: base_fg, background: base_bg, scroll_x: 3, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false });
+vs.input_box("ed", &txt, InputOptions { width: Sizing::fixed(5), height: Sizing::fixed(1), foreground: base_fg, background: base_bg, scroll_x: 3, border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false });
 vs.input_span(4, 6, Style { foreground: fg_b, background: bg_hi, italic: true, attributes: 0, bold: false, dim: false, underline: false, reverse: false, strike: false });
-vs.input_span(1, 7, Style { foreground: fg_a, bold: true, background: Color { raw: 0 }, attributes: 0, dim: false, italic: false, underline: false, reverse: false, strike: false });
-vs.input_span(2, 4, Style { background: bg_sel, underline: true, foreground: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, reverse: false, strike: false });
-vs.input_span(5, 2, Style { foreground: fg_c, background: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
+vs.input_span(1, 7, Style { foreground: fg_a, bold: true, background: heme_ui_tokens::PackedColor::default(), attributes: 0, dim: false, italic: false, underline: false, reverse: false, strike: false });
+vs.input_span(2, 4, Style { background: bg_sel, underline: true, foreground: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, reverse: false, strike: false });
+vs.input_span(5, 2, Style { foreground: fg_c, background: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
 vs.finish_build();
 layout(&vs.decl, 5, 1, &mut l);
 let mut gs: heme_terminal::Grid = heme_terminal::new_grid(5, 1);
@@ -465,7 +467,7 @@ let mut ok_sc: bool = true;
 for k in 0u64..5 {
 let (rfg, rbg, rat) = r11_ref_span_style(&raw_d, 0, 4, k + 3, base_fg, base_bg, 0);
 let cs: heme_terminal::Style = heme_terminal::cell_style(&gs, k, 0);
-if !(cs.fg == rfg.to_term()) || !(cs.bg == rbg.to_term()) || cs.attr.bits != rat {
+if !(cs.fg == heme_terminal::unpack_color(rfg.raw())) || !(cs.bg == heme_terminal::unpack_color(rbg.raw())) || cs.attr.bits != rat {
 ok_sc = false;
 }
 }
@@ -474,8 +476,8 @@ Ok(())
 });
 }
 
-pub(crate) fn r11_build_overlap_view(v: &mut View<u32>, txt: &str, fg_a: Color, fg_b: Color, bg_sel: Color) {
-v.input_box("ed", txt, InputOptions { width: Sizing::fixed(128), height: Sizing::fixed(1), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false });
+pub(crate) fn r11_build_overlap_view(v: &mut View<u32>, txt: &str, fg_a: heme_ui_tokens::PackedColor, fg_b: heme_ui_tokens::PackedColor, bg_sel: heme_ui_tokens::PackedColor) {
+v.input_box("ed", txt, InputOptions { width: Sizing::fixed(128), height: Sizing::fixed(1), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false });
 for k in 0u64..128 {
 let off: u64 = 127 - k;
 let len: u64 = if k % 3 == 0 {
@@ -483,15 +485,15 @@ let len: u64 = if k % 3 == 0 {
 } else {
 2
 };
-let fg: Color = if (k & 1) == 0 {
+let fg: heme_ui_tokens::PackedColor = if (k & 1) == 0 {
 fg_a
 } else {
 fg_b
 };
-let bg: Color = if (k & 3) == 0 {
+let bg: heme_ui_tokens::PackedColor = if (k & 3) == 0 {
 bg_sel
 } else {
-Color::default()
+heme_ui_tokens::PackedColor::default()
 };
 let attr: u16 = if (k & 1) == 0 {
 heme_ui_tokens::ATTR_BOLD
@@ -500,11 +502,11 @@ heme_ui_tokens::ATTR_ITALIC
 };
 v.input_span(off as u32, len as u32, Style { foreground: fg, background: bg, attributes: attr, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false });
 }
-v.input_span(0, 128, Style { background: bg_sel, underline: true, foreground: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, reverse: false, strike: false });
+v.input_span(0, 128, Style { background: bg_sel, underline: true, foreground: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, reverse: false, strike: false });
 v.finish_build();
 }
 
-pub(crate) fn r11_warm_overlap_view(v: &mut View<u32>, l: &mut Laid, pal: &Theme, g: &mut heme_terminal::Grid, txt: &str, fg_a: Color, fg_b: Color, bg_sel: Color) {
+pub(crate) fn r11_warm_overlap_view(v: &mut View<u32>, l: &mut Laid, pal: &Theme, g: &mut heme_terminal::Grid, txt: &str, fg_a: heme_ui_tokens::PackedColor, fg_b: heme_ui_tokens::PackedColor, bg_sel: heme_ui_tokens::PackedColor) {
 let _budget = AllocBudget::new(0);
 for frame in 1u64..5 {
 v.reset(128, 1, frame, Id::none(), Id::none(), pal);
@@ -525,9 +527,9 @@ paint_with_scratch(d, l, pal, g, sc);
 fn r11_overlapping_input_spans_are_zero_alloc_warm_via_view_and_paint_with_scratch() {
 rt::testing::check(|| {
 let pal: Theme = r11_pal();
-let fg_a: Color = Color::rgb(20, 210, 40);
-let fg_b: Color = Color::rgb(220, 90, 30);
-let bg_sel: Color = Color::rgb(40, 55, 90);
+let fg_a: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(20, 210, 40);
+let fg_b: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(220, 90, 30);
+let bg_sel: heme_ui_tokens::PackedColor = heme_ui_tokens::PackedColor::rgb(40, 55, 90);
 let txt: Str = r11_repeat("a", 128);
 // (a) View reset + overlapping/unsorted input_span + finish_build + layout + paint is zero-alloc warm.
 let mut v: View<u32> = View::<u32>::new(8, 128, 1, &pal);
@@ -538,12 +540,12 @@ layout(&v.decl, 128, 1, &mut l);
 paint(&v.decl, &l, &pal, &mut g);
 r11_warm_overlap_view(&mut v, &mut l, &pal, &mut g, &txt, fg_a, fg_b, bg_sel);
 assert!(v.decl.span_len[0] > 0);
-assert!(heme_terminal::cell_style(&g, 0, 0).fg == fg_b.to_term());
-assert!(heme_terminal::cell_style(&g, 0, 0).bg == bg_sel.to_term());
+assert!(heme_terminal::cell_style(&g, 0, 0).fg == heme_terminal::unpack_color(fg_b.raw()));
+assert!(heme_terminal::cell_style(&g, 0, 0).bg == heme_terminal::unpack_color(bg_sel.raw()));
 assert!((heme_terminal::cell_style(&g, 0, 0).attr.bits & heme_ui_tokens::ATTR_UNDERLINE) != 0);
 // (b) Manually-mutated Decl with 128 overlapping/unsorted spans is zero-alloc warm via paint_with_scratch.
 let mut vd: View<u32> = View::<u32>::new(8, 128, 1, &pal);
-vd.input_box("ed", &txt, InputOptions { width: Sizing::fixed(128), height: Sizing::fixed(1), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false });
+vd.input_box("ed", &txt, InputOptions { width: Sizing::fixed(128), height: Sizing::fixed(1), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, cursor_col: 0, cursor_row: 0, scroll_x: 0, scroll_y: 0, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, multiline: false, is_placeholder: false, disabled: false });
 vd.finish_build();
 for k in 0u64..128 {
 let off: u64 = 127 - k;
@@ -552,15 +554,15 @@ let len: u64 = if k % 3 == 0 {
 } else {
 2
 };
-let fg: Color = if (k & 1) == 0 {
+let fg: heme_ui_tokens::PackedColor = if (k & 1) == 0 {
 fg_a
 } else {
 fg_b
 };
-let bg: Color = if (k & 3) == 0 {
+let bg: heme_ui_tokens::PackedColor = if (k & 3) == 0 {
 bg_sel
 } else {
-Color::default()
+heme_ui_tokens::PackedColor::default()
 };
 let attr: u16 = if (k & 1) == 0 {
 heme_ui_tokens::ATTR_BOLD
@@ -578,10 +580,10 @@ let mut sc: PaintScratch = PaintScratch::new();
 paint_with_scratch(&vd.decl, &l, &pal, &mut g2, &mut sc);
 r11_warm_paint_scratch(&vd.decl, &l, &pal, &mut g2, &mut sc);
 assert_eq!(vd.decl.span_len[0], 128);
-assert!(heme_terminal::cell_style(&g2, 0, 0).fg == fg_b.to_term());
+assert!(heme_terminal::cell_style(&g2, 0, 0).fg == heme_terminal::unpack_color(fg_b.raw()));
 assert!((heme_terminal::cell_style(&g2, 0, 0).attr.bits & heme_ui_tokens::ATTR_ITALIC) != 0);
-assert!(heme_terminal::cell_style(&g2, 127, 0).fg == fg_b.to_term());
-assert!(heme_terminal::cell_style(&g2, 127, 0).bg == bg_sel.to_term());
+assert!(heme_terminal::cell_style(&g2, 127, 0).fg == heme_terminal::unpack_color(fg_b.raw()));
+assert!(heme_terminal::cell_style(&g2, 127, 0).bg == heme_terminal::unpack_color(bg_sel.raw()));
 Ok(())
 });
 }
@@ -711,7 +713,7 @@ can5 = l.inner[i as usize].w;
 }
 assert!(can5 == 2 && ok5 == 1);
 // Narrow 4x8 with wide CJK labels ("否"/"是"): stacks vertically so both 2-cell glyphs render in Mono.
-let mono_pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Mono);
+let mono_pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, ColorDepth::Mono);
 let mut vm: View<u32> = View::<u32>::new(32, 4, 8, &mono_pal);
 confirm_dialog(&mut vm, "del6", "删?", "确认?", 1, 2, &ConfirmOptions { ok_label: Str::lit("是"), cancel_label: Str::lit("否"), width: Sizing::Fixed(44), height: Sizing::Hug });
 vm.finish_build();

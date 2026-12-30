@@ -418,6 +418,17 @@ pub fn partial_index_implied(s: &Schema, ix: &DbIndex, q: &Query, t: TableRef<'_
 /// explicit `INDEXED BY` when `WHERE` syntactically implies its predicate) or
 /// reject it.
 pub fn choose_index(s: &Schema, q: &Query, t: TableRef<'_>) -> Result<Option<IndexPlan>, Error> {
+    choose_index_with(s, q, t, None, None, &mut None)
+}
+
+pub fn choose_index_with(
+    s: &Schema,
+    q: &Query,
+    t: TableRef<'_>,
+    lim: Option<DisjunctiveLimit>,
+    existing: Option<IndexPlan>,
+    best_disj: &mut Option<DisjunctiveIndex>,
+) -> Result<Option<IndexPlan>, Error> {
     if t.root == 0 {
         for src in q.sources.iter() {
             if matches!(src.hint, IndexHint::Force(_)) {
@@ -428,10 +439,12 @@ pub fn choose_index(s: &Schema, q: &Query, t: TableRef<'_>) -> Result<Option<Ind
     }
     let src = &q.sources[0];
     let forced = matches!(src.hint, IndexHint::Force(_));
+    let max_only = !forced
+        && q.filter.is_none()
+        && matches!(single_max_target(q, t), Some(MaxTarget::Col(..)));
     let order_only = !forced
         && q.filter.is_none()
-        && !q.order.is_empty()
-        && q.limit.is_some()
+        && ((!q.order.is_empty() && q.limit.is_some()) || max_only)
         && !q.has_per_row_sub
         && !has_win_syntax(q);
     if matches!(src.hint, IndexHint::Table) || (!forced && q.filter.is_none() && !order_only) {
@@ -480,6 +493,22 @@ pub fn choose_index(s: &Schema, q: &Query, t: TableRef<'_>) -> Result<Option<Ind
             all_stripped: !is_partial && q.filter.is_none() && !ix.layout.keys.is_empty(),
             unique_eq: false,
         };
+        if let Some(lim) = lim {
+            consider_disjunctive(
+                q,
+                t,
+                plan,
+                ix.unique,
+                &ix.layout.keys,
+                lim,
+                existing,
+                best_disj,
+            );
+            if forced {
+                return Ok(None);
+            }
+            continue;
+        }
         if let Some(fe) = q.filter
             && !ix.layout.keys.is_empty()
         {
@@ -510,7 +539,12 @@ pub fn choose_index(s: &Schema, q: &Query, t: TableRef<'_>) -> Result<Option<Ind
                     }
                 }
             }
-        } else if order_only && !is_partial && wr_ordered && !ix.layout.keys.is_empty() {
+        } else if order_only
+            && !is_partial
+            && wr_ordered
+            && !ix.layout.keys.is_empty()
+            && (!max_only || ix.layout.keys.len() as u64 == ix.layout.arity)
+        {
             let cap_limit: u64 = if t.without_rowid {
                 MAX_INDEX_IDS
             } else {
@@ -519,7 +553,10 @@ pub fn choose_index(s: &Schema, q: &Query, t: TableRef<'_>) -> Result<Option<Ind
             if match_keys_order_limit(q, t, &ix.layout.keys, &IndexAccess::All, cap_limit).is_some()
             {
                 let sc: u64 = 8;
-                if sc > best_score {
+                let narrower = max_only
+                    && sc == best_score
+                    && best.is_some_and(|prev| ix.layout.arity < prev.arity);
+                if sc > best_score || narrower {
                     best_score = sc;
                     best = Some(plan);
                 }
@@ -561,6 +598,19 @@ pub fn choose_index(s: &Schema, q: &Query, t: TableRef<'_>) -> Result<Option<Ind
                         all_stripped: q.filter.is_none(),
                         unique_eq: false,
                     };
+                    if let Some(lim) = lim {
+                        consider_disjunctive(
+                            q,
+                            t,
+                            plan,
+                            true,
+                            &cluster.terms,
+                            lim,
+                            existing,
+                            best_disj,
+                        );
+                        return Ok(None);
+                    }
                     if let Some(fe) = q.filter {
                         let mut strip = ExprStripSet {
                             count: 0,
@@ -587,6 +637,18 @@ pub fn choose_index(s: &Schema, q: &Query, t: TableRef<'_>) -> Result<Option<Ind
                 count: 0,
                 ids: [0; 16],
             };
+            if let Some(lim) = lim {
+                let plan = IndexPlan {
+                    tail: IndexTail::Clustered(ti),
+                    root: t.root,
+                    arity: cluster.terms.len() as u64,
+                    access: IndexAccess::All,
+                    unique_eq: false,
+                    all_stripped: false,
+                };
+                consider_disjunctive(q, t, plan, true, &cluster.terms, lim, existing, best_disj);
+                return Ok(None);
+            }
             if let Some(access) = narrow_keys(q, t, &cluster.terms, fe, false, &mut strip) {
                 let stripped = expr_all_stripped(q, fe, &strip);
                 let cplan = IndexPlan {

@@ -29,7 +29,7 @@ StreamStep::Eof => f.write_str("StreamStep.Eof"),
 #[derive(Clone, Debug)]
 pub struct StreamReader {
 pub(crate) opts: Options,
-pub(crate) buf: std::rc::Rc<Bytes>,
+pub(crate) buf: std::rc::Rc<Vec<u8>>,
 pub(crate) cur: Cursor,
 pub(crate) base_offset: u64,
 pub(crate) eof: bool,
@@ -53,7 +53,7 @@ StreamReader::with_capacity(opts, 4096)
 impl StreamReader {
 /// Create a new streaming CSV/TSV reader with pre-reserved internal carry buffer capacity.
 pub fn with_capacity(opts: Options, cap: u64) -> StreamReader {
-StreamReader { opts, buf: std::rc::Rc::new(Bytes::with_capacity(cap as usize)), cur: Cursor::new(0, 1), base_offset: 0, eof: false, in_comment: false, probe_active: false, plain_dirty: false, probe_at: 0, plain_checked: 0, probe: record_start(0), state: stream_state_new(), ubuf: unesc_buf_new() }
+StreamReader { opts, buf: std::rc::Rc::new(Vec::with_capacity(cap as usize)), cur: Cursor::new(0, 1), base_offset: 0, eof: false, in_comment: false, probe_active: false, plain_dirty: false, probe_at: 0, plain_checked: 0, probe: record_start(0), state: stream_state_new(), ubuf: unesc_buf_new() }
 }
 }
 
@@ -159,7 +159,7 @@ impl StreamReader {
 pub fn feed(&mut self, chunk: &[u8]) {
 compact_reader_amortized(self, !chunk.is_empty());
 if !chunk.is_empty() {
-rt::push_bytes(rt::own_mut(&mut self.buf), chunk);
+rt::own_mut(&mut self.buf).extend_from_slice(chunk);
 }
 }
 }
@@ -292,13 +292,13 @@ if let Some(row) = { let o = self.opts; cursor_try_plain_row(&mut self.cur, &*se
 return Ok(StreamStep::Row(row));
 }
 }
-if matches!(unesc, Unescape::Decode) && self.ubuf.scratch.is_empty() {
-grow_scratch(&mut self.ubuf.scratch, SCRATCH_INIT);
-}
 let mut pending = stream_state_new();
 let step = pull_row(self, &mut pending)?;
 match step {
 StreamStep::Row(row) => {
+if matches!(unesc, Unescape::Decode) && !pending.all_plain && (self.ubuf.scratch.len() as u64) < SCRATCH_INIT {
+grow_scratch(&mut self.ubuf.scratch, SCRATCH_INIT);
+}
 let data = &self.buf[..];
 let sc = &mut self.ubuf.scratch[..];
 { let o = self.opts; flush_buf(&mut pending, sink, data, o, unesc, sc, &mut self.ubuf.overflow) };
@@ -391,7 +391,7 @@ let mut total_fields: u64 = 0;
 let mut chunk_off: u64 = 0;
 // Pathological options (delimiter/quote is newline): fall back to buffered drain.
 if !can_probe(r.opts) {
-rt::push_bytes(rt::own_mut(&mut r.buf), chunk);
+rt::own_mut(&mut r.buf).extend_from_slice(chunk);
 return drain_sink_with(r, sink, unesc);
 }
 // If a previous chunk left an incomplete row in `r.buf`, complete ONLY that straddling row
@@ -414,7 +414,7 @@ let stop = rt::bytes::find_byte3(chunk, 0, chunk.len() as u64, b'\n', qch, b'\r'
 if stop == chunk.len() as u64 {
 let next_len = blen + chunk.len() as u64;
 if next_len <= r.opts.max_field_bytes && next_len < r.opts.max_fields_per_row {
-rt::push_bytes(rt::own_mut(&mut r.buf), chunk);
+rt::own_mut(&mut r.buf).extend_from_slice(chunk);
 r.plain_checked = next_len;
 return Ok(ScanStats { rows: 0, fields: 0, line: r.cur.line });
 }
@@ -424,7 +424,7 @@ let row_len = blen + stop;
 if row_len <= r.opts.max_field_bytes && row_len < r.opts.max_fields_per_row {
 let adv = stop + 1;
 let fields = if matches!(delivery, Delivery::Fields) {
-rt::push_bytes(rt::own_mut(&mut r.buf), &chunk[..adv as usize]);
+rt::own_mut(&mut r.buf).extend_from_slice(&chunk[..adv as usize]);
 scan_plain(&*r.buf, r.opts, r.cur.line, sink, &EagerLinePolicy {  }, &NoCr {  }).fields
 } else {
 0
@@ -443,9 +443,6 @@ r.plain_dirty = true;
 }
 }
 }
-if matches!(unesc, Unescape::Decode) && r.ubuf.scratch.is_empty() {
-grow_scratch(&mut r.ubuf.scratch, SCRATCH_INIT);
-}
 // A pull may have left several complete rows, or appended bytes
 // since the probe last ran. Drain those before probing fresh input.
 if !r.probe_active || r.probe_at != r.buf.len() as u64 {
@@ -461,19 +458,22 @@ if !r.buf.is_empty() {
 }
 if !r.buf.is_empty() {
 let Some(take_end) = ({ let o = r.opts; probe_record(chunk, 0, o, &mut r.probe) }) else {
-rt::push_bytes(rt::own_mut(&mut r.buf), chunk);
+rt::own_mut(&mut r.buf).extend_from_slice(chunk);
 r.probe_at = r.buf.len() as u64;
 return Ok(ScanStats { rows: total_rows, fields: total_fields, line: r.cur.line });
 };
 r.probe_active = false;
 let carry_len = r.buf.len() as u64;
-rt::push_bytes(rt::own_mut(&mut r.buf), &chunk[..take_end as usize]);
+rt::own_mut(&mut r.buf).extend_from_slice(&chunk[..take_end as usize]);
 stream_state_clear(&mut r.state);
+if matches!(unesc, Unescape::Decode) && (r.ubuf.scratch.len() as u64) < SCRATCH_INIT {
+grow_scratch(&mut r.ubuf.scratch, SCRATCH_INIT);
+}
 let mut got: Option<Row> = None;
 {
 let data = &r.buf[..];
 let sc = &mut r.ubuf.scratch[..];
-got = { let line = r.cur.line; let plan = scan_plan(r.cur.line, r.base_offset); let o = r.opts; finish_cold_step(data, 0, 0, 0, line, true, plan, o, unesc, &mut r.state, sink, sc, &mut r.ubuf.overflow) }?;
+got = { let line = r.cur.line; let plan = &scan_plan(r.cur.line, r.base_offset); let o = r.opts; finish_cold_step(data, 0, 0, 0, line, true, plan, o, unesc, &mut r.state, sink, sc, &mut r.ubuf.overflow) }?;
 }
 match got {
 Some(row) => {
@@ -490,7 +490,7 @@ None => {
 // The exact grammar still wants more bytes after the probe's boundary, so
 // the rest of `chunk` belongs after this carry: buffer it and drain rather
 // than dropping `chunk[take_end..]`, and leave nothing for the direct pass.
-rt::push_bytes(rt::own_mut(&mut r.buf), &chunk[take_end as usize..chunk.len()]);
+rt::own_mut(&mut r.buf).extend_from_slice(&chunk[take_end as usize..chunk.len()]);
 r.plain_dirty = true;
 let d = drain_sink_with(r, sink, unesc)?;
 total_rows += d.rows;
@@ -591,7 +591,7 @@ r.cur.line = res.line;
 r.plain_checked = 0;
 r.plain_dirty = false;
 if res.consumed < rem.len() as u64 {
-rt::push_bytes(rt::own_mut(&mut r.buf), &rem[res.consumed as usize..rem.len()]);
+rt::own_mut(&mut r.buf).extend_from_slice(&rem[res.consumed as usize..rem.len()]);
 r.probe_active = false;
 }
 ScanStats { rows: head.rows + res.rows, fields: head.fields + res.fields, line: res.line }

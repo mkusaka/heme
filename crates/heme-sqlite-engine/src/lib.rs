@@ -63,6 +63,7 @@ pub mod functions;
 pub mod memory;
 pub mod output;
 pub mod query;
+mod random;
 pub mod real;
 pub mod schema;
 pub mod session;

@@ -1695,19 +1695,14 @@ Ok(())
 });
 }
 
-/// Seeded `blood sim` campaign across randomized worker schedules in both sort modes.
-/// Stride by `trials` (offset +1 so `options.seed` stays nonzero and runner seed `0` starts at the
-/// default `CampaignOptions.seed = 1`) because `Spec.campaign` derives
-/// `trial_seed = options.seed.wrapping_add(k)`, keeping consecutive runner seeds (`0..8`) disjoint.
+/// Seeded property walk across randomized worker schedules in both sort modes.
 #[test]
 fn bgrep_par_seeded_schedule_campaign_preserves_safety_and_dfs_order_on_every_seed() {
-fn run(seed: u64) -> TestResult {
+rt::testing::prop("bgrep.bgrep par seeded schedule campaign preserves safety and DFS order on every seed", Some(1), 128, || {
 let spec: BgrepParSpec = BgrepParSpec { sort_mode: None, fault: ParFault::None, allow_epipe: false };
-let trials: u64 = 16;
-crate::verify::spec::<BgrepParSpec, ParState, ParAct>(spec).campaign(&crate::verify::CampaignOptions { name: Str::lit("bgrep_par_sim"), seed: seed.wrapping_mul(trials).wrapping_add(1), trials, max_steps: 24, shrink_replays: 16 });
+crate::verify::spec::<BgrepParSpec, ParState, ParAct>(spec).walk(&crate::verify::WalkOptions { name: Str::lit("bgrep_par_sim"), max_steps: 24, deadlock: false });
 Ok(())
-}
-rt::testing::check(|| (0..8).try_for_each(run));
+});
 }
 
 #[test]
@@ -2940,7 +2935,7 @@ o_h_crlf.crlf = true;
 let empty_req: TrigramReq = TrigramReq { desc: 0, bit: 0, slot: 0 };
 let empty_plan: FragmentPlan = FragmentPlan { is_and: true, count: 0, reqs: [empty_req; 8] };
 let mut o_frag: Options = copy_options(&base_o);
-o_frag.fragments = Some(FragmentCache { path: Str::new(), root: DevIno { dev: 1, ino: 1 }, plan: empty_plan, before: 100, written: 0, header_before: 0, row_count: 0, table_len: 0, table_mask: 0, rows_off: 0, dir_section_off: 0, dir_snap_ok: false, dir_filter_sig: 0, dir_has_loaded: false, dir_count: 0, dir_table_len: 0, dir_table_mask: 0, dir_blob_off: 0, dir_blob_end: 0, active_slot_count: 0, active_descs: [0u32; 8], evicted_mask: 0, has_loaded: false });
+o_frag.fragments = Some(FragmentCache { path: Str::new(), root: FileId { dev: 1, low: 1, high: 0 }, plan: empty_plan, before: 100, written: 0, header_before: 0, row_count: 0, table_len: 0, table_mask: 0, rows_off: 0, dir_section_off: 0, dir_snap_ok: false, dir_filter_sig: 0, dir_has_loaded: false, dir_count: 0, dir_table_len: 0, dir_table_mask: 0, dir_blob_off: 0, dir_blob_end: 0, active_slot_count: 0, active_descs: [0u32; 8], evicted_mask: 0, has_loaded: false });
 let mut o_enc_utf8: Options = copy_options(&base_o);
 o_enc_utf8.encoding = Encoding::Utf8;
 let mut o_enc_u16: Options = copy_options(&base_o);
@@ -3358,7 +3353,7 @@ slot.batches = vec![None];
 slot.batch_done = vec![false];
 let init_st: WalkState = WalkState { dirs: vec![slot], dig_bank: heme_walk::DigBank::new(), work_heap: Vec::new(), frontier: vec![FrontierFrame { dir_id: 0, step_idx: 0 }], coalesce_out: Bytes::new(), spare_out: Bytes::new(), free_bufs: Vec::new(), coalesce_err: Vec::new(), in_flight_reserved: 64, pending_units: 1, buffered_bytes: 0, active_flush_bytes: 0, peak_buffered_bytes: 0, parked_waiters: 0, flushing: false, printed_any: false, totals: Totals { searches: 0, matched_files: 0, bytes: 0, lines: 0, matches: 0, bytes_printed: 0, elapsed_ns: 0 }, matched: false, had_error: false, epipe: false, write_errno: 0, flushes_done: 0, heap_scan_queue: Vec::new() };
 let cfg: WalkRunCfg = WalkRunCfg { color: false, sink_mode: SinkMode::Buffer, caps: ReorderCaps { soft_cap: 65536, hard_cap: 131072, flush_bytes: 65536 }, sub_batch_cap: 65536, unit_reserve: 64, max_free_bufs: 1 };
-let run = SortedRun { shown_prefix: make_shown_prefix_bytes(root_b, RootPrefix::Keep), glob_prefix: Bytes::new(), opts: &opts, engine: &engine };
+let run = SortedRun { shown_prefix: make_shown_prefix_bytes(root_b, RootPrefix::Keep, rt::path::host_flavor()), glob_prefix: Bytes::new(), opts: &opts, engine: &engine };
 let pool: SortedPool = SortedPool { mutex: rt::Mutex::new(init_st), wake: rt::Channel::<()>::unbounded(), captured: rt::Mutex::new(Bytes::new()), cfg };
 let mut worker: SortedWorker = SortedWorker { list: SortedListBufs { dent: Bytes::new(), names: Bytes::new(), spans: Vec::new() }, scratch: Bytes::new(), ctx: Ctx::new(0, 0), log: FragmentLog { rows: Bytes::new(), dir_rows: Bytes::new(), dirty: false } };
 let ft: FileTask = FileTask { dir_id: 0, dfs_key: 0, step_idx: 0, batch_idx: 0, at: 0, names, spans, reserved: 64, deferred_huge: false };
@@ -4597,7 +4592,7 @@ let cfd: Fd = match rt::os::open(&cap_path, rt::os::O_RDONLY, 0) { Ok(v) => v, E
 let _cfd_guard = Scoped::new(cfd, rt::os::close_quiet);
 let mut cbuf: Bytes = Bytes::with_capacity(262_144);
 rt::push_bytes(&mut cbuf, b"xxx");
-let cgot: u64 = match read_stream_step(cfd, &mut cbuf, READ_BLOCK) { Ok(v) => v, Err(e) => break 'defer_167 Err(e.into()) };
+let cgot: u64 = match read_stream_step(cfd, &mut cbuf, READ_BLOCK, None) { Ok(v) => v, Err(e) => break 'defer_167 Err(e.into()) };
 assert!(cgot > 0 && cgot <= READ_BLOCK && cbuf.len() as u64 == 3 + cgot);
 Ok(())
 };

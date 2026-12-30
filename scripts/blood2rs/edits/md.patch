@@ -1,0 +1,14 @@
+--- a/inline/delims_links.rs
++++ b/inline/delims_links.rs
+@@ -669,9 +669,9 @@
+ }
+ let len = end - i;
+-if let Some(found) = last.get_cloned(len) {
++if let Some(found) = last.get_cloned(&len) {
+ next[i as usize] = found;
+ }
+ if len > 1 && i > 0 && sb[(i - 1) as usize] == b'\\' {
+-if let Some(found) = last.get_cloned(len - 1) {
++if let Some(found) = last.get_cloned(&(len - 1)) {
+ next[(i + 1) as usize] = found;
+ }

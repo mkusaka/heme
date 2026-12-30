@@ -4383,6 +4383,7 @@ fn mutation_insert_value_fast_path_matches_value_expr_for_signed_numbers_boolean
         Target::Rowid,
         &mut row_nz,
         SqlState {
+            rng: 0,
             changes: 0,
             total_changes: 0,
             last_insert_rowid: 0,
@@ -4406,6 +4407,7 @@ fn mutation_insert_value_fast_path_matches_value_expr_for_signed_numbers_boolean
             Target::Rowid,
             &mut row_nz,
             SqlState {
+                rng: 0,
                 changes: 0,
                 total_changes: 0,
                 last_insert_rowid: 0,
@@ -5636,7 +5638,8 @@ fn expression_defaults_evaluate_per_row_with_affinity_strict_upsert_replace_trig
     {
         let _fs = MemRoot::new();
 
-        let db = Database::open_writer("/db-expr-dflt-all", "")?;
+        let mut db = Database::open_writer("/db-expr-dflt-all", "")?;
+        db.set_random_seed([0x21; 32])?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         db.set_clock_wall_ns(1700000000 * 1_000_000_000);
@@ -6081,7 +6084,8 @@ fn delete_and_update_seek_on_constant_computed_keys_and_keep_volatile_or_non_con
         }
         // Trusted writer seeks directly on TEXT PRIMARY KEY, WITHOUT ROWID PK, IPK, and INTEGER secondary index.
         {
-            let db = Database::open_writer_trusted("/computed_key.db", "")?;
+            let mut db = Database::open_writer_trusted("/computed_key.db", "")?;
+            db.set_random_seed([0x22; 32])?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             let _ = db.exec("BEGIN;")?;

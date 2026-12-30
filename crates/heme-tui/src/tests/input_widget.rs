@@ -5,6 +5,8 @@ use crate::tests_budget::*;
 #[allow(unused_imports)]
 use crate::tests_harness::*;
 #[allow(unused_imports)]
+use crate::tests_link::*;
+#[allow(unused_imports)]
 use crate::tests_paint::*;
 #[allow(unused_imports)]
 use crate::tests_r10::*;
@@ -238,6 +240,34 @@ Ok(())
 }
 
 #[test]
+fn tui_input_multiline_paste_normalizes_cr_line_breaks() {
+rt::testing::check(|| {
+let mut ml = TextInputState::multiline();
+let _ = ml.paste("one\rtwo");
+assert_eq!(&*ml.text(), "one\ntwo");
+assert_eq!(ml.line_count(), 2);
+let mut mixed = TextInputState::multiline();
+let _ = mixed.paste("\ra\r\nb\r\rc\u{1b}[31md\re\r");
+assert_eq!(&*mixed.text(), "\na\nb\n\ncd\ne\n");
+let mut wide = TextInputState::multiline();
+let _ = wide.paste("中\r文\r\n!");
+assert_eq!(&*wide.text(), "中\n文\n!");
+let mut osc = TextInputState::multiline();
+let _ = osc.paste("x\u{1b}]0;hi\r\nthere\u{07}y\rz");
+assert_eq!(&*osc.text(), "xy\nz");
+let mut only_cr = TextInputState::multiline();
+assert!(only_cr.paste("\r"));
+assert_eq!(&*only_cr.text(), "\n");
+assert_eq!(only_cr.line_count(), 2);
+// Single-line paste still drops bare CR instead of inserting a line break.
+let mut sl = TextInputState::single_line();
+assert!(sl.paste("one\rtwo"));
+assert_eq!(&*sl.text(), "onetwo");
+Ok(())
+});
+}
+
+#[test]
 fn tui_input_cursor_coords_and_vertical_motion() {
 rt::testing::check(|| {
 let mut s: TextInputState = TextInputState::single_line().with_text(Str::lit("ab中"));
@@ -361,12 +391,12 @@ let _ = st.handle_key(up);
 assert_eq!(st.caret(), 2);
 // Unchanged width_method (including per-frame rendering) preserves the goal column;
 // changing it via set_width_method or sync_scroll_with clears it.
-let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Mono);
+let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, ColorDepth::Mono);
 let mut wm: TextInputState = TextInputState::multiline().with_text(Str::lit("hello\nab\nworld"));
 let _ = wm.handle_key(up);
 wm.set_width_method(heme_ui_tokens::WidthMethod::Unicode);
 let mut vw: View<u64> = View::<u64>::new(8, 20, 4, &pal);
-text_input_themed(&mut vw, "wm", &mut wm, "", TextInputOptions { height: Sizing::fixed(3), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
+text_input_themed(&mut vw, "wm", &mut wm, "", TextInputOptions { height: Sizing::fixed(3), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
 let _ = wm.handle_key(down);
 assert_eq!(wm.caret(), 14);
 let _ = wm.handle_key(up);
@@ -421,10 +451,10 @@ Ok(())
 #[test]
 fn tui_input_text_input_builder_and_scroll() {
 rt::testing::check(|| {
-let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Truecolor);
+let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, ColorDepth::Truecolor);
 let mut v: View<u64> = View::<u64>::new(16, 40, 8, &pal);
 let mut s: TextInputState = TextInputState::single_line().with_text(Str::lit("hello"));
-text_input_themed(&mut v, "name", &mut s, "Type...", TextInputOptions { border: Border::Single, height: Sizing::fixed(1), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
+text_input_themed(&mut v, "name", &mut s, "Type...", TextInputOptions { border: Border::Single, height: Sizing::fixed(1), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
 let id: Id = v.last_id();
 v.finish_build();
 assert_eq!(v.decl.len(), 1);
@@ -438,7 +468,7 @@ assert!(!v.decl.inputs[0].is_placeholder);
 assert_eq!(&*v.decl.text, "hello");
 let mut v2: View<u64> = View::<u64>::new(16, 40, 8, &pal);
 let mut empty: TextInputState = TextInputState::single_line();
-text_input_themed(&mut v2, "search", &mut empty, "Search...", TextInputOptions { border: Border::Single, height: Sizing::fixed(1), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
+text_input_themed(&mut v2, "search", &mut empty, "Search...", TextInputOptions { border: Border::Single, height: Sizing::fixed(1), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
 let id2: Id = v2.last_id();
 v2.finish_build();
 assert!(matches!(v2.decl.kind[0], NodeKind::Input));
@@ -448,7 +478,7 @@ assert_eq!(&*v2.decl.text, "Search...");
 let mut sc: TextInputState = TextInputState::single_line().with_text(Str::lit("0123456789"));
 sc.sync_scroll(5, 1);
 let mut v3: View<u64> = View::<u64>::new(16, 40, 8, &pal);
-text_input_themed(&mut v3, "sc", &mut sc, "", TextInputOptions { height: Sizing::fixed(1), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
+text_input_themed(&mut v3, "sc", &mut sc, "", TextInputOptions { height: Sizing::fixed(1), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
 v3.finish_build();
 assert!(v3.decl.inputs[0].cursor_col == 10u16 as u32);
 assert_eq!(v3.decl.inputs[0].scroll_x, 6);
@@ -456,7 +486,7 @@ assert_eq!(v3.decl.inputs[0].scroll_y, 0);
 let mut ms: TextInputState = TextInputState::multiline().with_text(Str::lit("a\nb\nc\nd"));
 ms.sync_scroll(10, 2);
 let mut v4: View<u64> = View::<u64>::new(16, 40, 8, &pal);
-text_input_themed(&mut v4, "ms", &mut ms, "", TextInputOptions { border: Border::Rounded, height: Sizing::fixed(4), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
+text_input_themed(&mut v4, "ms", &mut ms, "", TextInputOptions { border: Border::Rounded, height: Sizing::fixed(4), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
 v4.finish_build();
 assert!(v4.decl.inputs[0].multiline);
 assert!(v4.decl.inputs[0].cursor_row == 3u16 as u32);
@@ -540,6 +570,7 @@ assert!(cr.handle_key(KeyEvent { code: b'k' as u32, mods: heme_terminal::MOD_CTR
 assert_eq!(&*cr.text(), "acd");
 assert!(cr.handle_key(KeyEvent { code: b'z' as u32, mods: heme_terminal::MOD_CTRL, kind: heme_terminal::KEY_PRESS }) == InputAction::Changed);
 assert_eq!(&*cr.text(), "a\r\ncd");
+assert_eq!(cr.caret(), 1);
 // Wide logical coordinates (> 65535) keep scroll and caret accurate instead of saturating at u16::MAX.
 let mut long_s: Str = Str::with_capacity(70000);
 for _i in 0u64..70000 {
@@ -549,9 +580,9 @@ let mut li: TextInputState = TextInputState::single_line().with_text(long_s);
 li.sync_scroll(10, 1);
 let (lx, ly) = li.cursor_coords();
 assert!(lx == 70000 && ly == 0);
-let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Mono);
+let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, ColorDepth::Mono);
 let mut vl: View<u64> = View::<u64>::new(8, 10, 2, &pal);
-text_input_themed(&mut vl, "li", &mut li, "", TextInputOptions { height: Sizing::fixed(1), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
+text_input_themed(&mut vl, "li", &mut li, "", TextInputOptions { height: Sizing::fixed(1), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
 assert_eq!(vl.decl.inputs[0].scroll_x, 69991);
 assert_eq!(vl.decl.inputs[0].cursor_col, 70000);
 // Narrow Wcwidth emoji input: sync_scroll under default Unicode followed by Wcwidth View recomputes scroll.
@@ -560,7 +591,7 @@ let mut ei: TextInputState = TextInputState::single_line().with_text(fam);
 ei.sync_scroll(3, 1);
 let mut vw: View<u64> = View::<u64>::new(8, 10, 2, &pal);
 vw.width_method = heme_ui_tokens::WidthMethod::Wcwidth;
-text_input_themed(&mut vw, "ei", &mut ei, "", TextInputOptions { height: Sizing::fixed(1), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
+text_input_themed(&mut vw, "ei", &mut ei, "", TextInputOptions { height: Sizing::fixed(1), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
 assert_eq!(vw.decl.inputs[0].cursor_col, 6);
 assert_eq!(vw.decl.inputs[0].scroll_x, 4);
 Ok(())
@@ -569,14 +600,14 @@ Ok(())
 
 pub(crate) fn test_scroll(s: &mut TextInputState, pal: &Theme) -> (u32, u32) {
 let mut v: View<u64> = View::<u64>::new(4, 40, 8, pal);
-text_input_themed(&mut v, "s", s, "", TextInputOptions { height: Sizing::fixed(1), foreground: Color { raw: 0 }, background: Color { raw: 0 }, border_color: Color { raw: 0 }, placeholder_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
+text_input_themed(&mut v, "s", s, "", TextInputOptions { height: Sizing::fixed(1), foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), placeholder_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, width: Sizing::Fill, attributes: 0, border: Border::None, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, disabled: false });
 (v.decl.inputs[0].scroll_x, v.decl.inputs[0].scroll_y)
 }
 
 #[test]
 fn r5_sync_scroll_clamps_stale_bounds_on_delete_and_viewport_growth_while_keeping_in_window_nav() {
 rt::testing::check(|| {
-let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Mono);
+let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, ColorDepth::Mono);
 let mut s: TextInputState = TextInputState::single_line().with_text(Str::lit("0123456789"));
 s.sync_scroll(5, 1);
 let (sx0, sy0) = test_scroll(&mut s, &pal);
@@ -789,6 +820,61 @@ assert!(ml1.text() == "hi\nthere" && ml1.caret() == 8 && ml1.line_count() == 2 &
 assert!(ml2.text() == "hi\nthere" && ml2.caret() == 8 && ml2.line_count() == 2 && ml2.rev() == 0);
 assert!(ml1.insert("1") && ml1.insert("2") && ml1.insert("3") && ml1.undo_len() == 2);
 assert!(ml2.insert("1") && ml2.insert("2") && ml2.insert("3") && ml2.undo_len() == 2);
+Ok(())
+});
+}
+
+#[test]
+fn undo_and_redo_restore_recorded_caret_across_edits_and_history_trimming() {
+rt::testing::check(|| {
+let undo = KeyEvent { code: b'z' as u32, mods: heme_terminal::MOD_CTRL, kind: heme_terminal::KEY_PRESS };
+let redo = KeyEvent { code: b'y' as u32, mods: heme_terminal::MOD_CTRL, kind: heme_terminal::KEY_PRESS };
+let del = KeyEvent { code: heme_terminal::KEY_DELETE, mods: 0, kind: heme_terminal::KEY_PRESS };
+let key_cases: [(Str, u64, KeyEvent, Str, u64, u64); 8] = [(Str::lit("中ab"), 3, del, Str::lit("ab"), 0, 0), (Str::lit("abcd"), 3, del, Str::lit("acd"), 1, 1), (Str::lit("\u{1F1FA}x\u{1F1F8}"), 2, del, Str::lit("\u{1F1FA}\u{1F1F8}"), 8, 4), (Str::lit("中ab"), 2, KeyEvent { code: heme_terminal::KEY_BACKSPACE, mods: 0, kind: heme_terminal::KEY_PRESS }, Str::lit("ab"), 0, 3), (Str::lit("abcd"), 2, KeyEvent { code: b'X' as u32, mods: 0, kind: heme_terminal::KEY_PRESS }, Str::lit("abXcd"), 3, 2), (Str::lit("ab cd"), 3, KeyEvent { code: b'k' as u32, mods: heme_terminal::MOD_CTRL, kind: heme_terminal::KEY_PRESS }, Str::lit("ab"), 2, 2), (Str::lit("ab cd"), 2, KeyEvent { code: b'u' as u32, mods: heme_terminal::MOD_CTRL, kind: heme_terminal::KEY_PRESS }, Str::lit("cd"), 0, 3), (Str::lit("ab cd"), 0, KeyEvent { code: b'w' as u32, mods: heme_terminal::MOD_CTRL, kind: heme_terminal::KEY_PRESS }, Str::lit("ab "), 3, 5)];
+for (seed, steps, key, want, after_c, undo_c) in key_cases.iter() {
+let mut s = TextInputState::single_line().with_text(rt::owned(&seed));
+for _ in 0..*steps {
+let _ = s.handle_key(KeyEvent { code: heme_terminal::KEY_LEFT, mods: 0, kind: heme_terminal::KEY_PRESS });
+}
+assert!(s.handle_key(*key) == InputAction::Changed);
+assert_eq!(&*s.text(), AsRef::<str>::as_ref(&want));
+assert_eq!(s.caret(), *after_c);
+let _ = s.handle_key(KeyEvent { code: heme_terminal::KEY_END, mods: 0, kind: heme_terminal::KEY_PRESS });
+assert!(s.handle_key(undo) == InputAction::Changed);
+assert_eq!(&*s.text(), AsRef::<str>::as_ref(&seed));
+assert_eq!(s.caret(), *undo_c);
+let _ = s.handle_key(KeyEvent { code: heme_terminal::KEY_HOME, mods: 0, kind: heme_terminal::KEY_PRESS });
+assert!(s.handle_key(redo) == InputAction::Changed);
+assert_eq!(&*s.text(), AsRef::<str>::as_ref(&want));
+assert_eq!(s.caret(), *after_c);
+}
+let ranges: [(Str, u64, u64, Str, Str, u64, u64); 3] = [(Str::lit("abcdef"), 1, 4, Str::lit("XY"), Str::lit("aXYef"), 3, 4), (Str::lit("abcdef"), 4, 1, Str::lit("XY"), Str::lit("aXYef"), 3, 1), (Str::lit("one two"), 4, 0, Str::new(), Str::lit("two"), 0, 0)];
+for (seed, from, to, repl, want, after_c, undo_c) in ranges.iter() {
+let mut s = TextInputState::single_line().with_text(rt::owned(&seed));
+assert!(s.replace_range(*from, *to, repl));
+assert_eq!(&*s.text(), AsRef::<str>::as_ref(&want));
+assert_eq!(s.caret(), *after_c);
+assert!(s.handle_key(undo) == InputAction::Changed);
+assert_eq!(&*s.text(), AsRef::<str>::as_ref(&seed));
+assert_eq!(s.caret(), *undo_c);
+assert!(s.handle_key(redo) == InputAction::Changed);
+assert_eq!(&*s.text(), AsRef::<str>::as_ref(&want));
+assert_eq!(s.caret(), *after_c);
+}
+let limit = heme_ui_doc::HistoryLimit { edits: 2, bytes: 16 };
+let mut t = TextInputState::single_line().with_history_limit(limit).with_text(Str::lit("abcd"));
+let seq: [u32; 6] = [heme_terminal::KEY_HOME, heme_terminal::KEY_DELETE, heme_terminal::KEY_END, heme_terminal::KEY_BACKSPACE, heme_terminal::KEY_HOME, heme_terminal::KEY_DELETE];
+for &code in seq.iter() {
+let _ = t.handle_key(KeyEvent { code, mods: 0, kind: heme_terminal::KEY_PRESS });
+}
+assert_eq!(&*t.text(), "c");
+assert_eq!(t.undo_len(), 2);
+let replay: [(KeyEvent, InputAction, Str, u64); 5] = [(undo, InputAction::Changed, Str::lit("bc"), 0), (undo, InputAction::Changed, Str::lit("bcd"), 3), (undo, InputAction::None, Str::lit("bcd"), 3), (redo, InputAction::Changed, Str::lit("bc"), 2), (redo, InputAction::Changed, Str::lit("c"), 0)];
+for (key, act, want, caret) in replay.iter() {
+assert!(t.handle_key(*key) == *act);
+assert_eq!(&*t.text(), AsRef::<str>::as_ref(&want));
+assert_eq!(t.caret(), *caret);
+}
 Ok(())
 });
 }

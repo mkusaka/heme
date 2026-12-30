@@ -14,37 +14,19 @@ pub(crate) nanos: i64,
 /// One term's unit: its kind (`0` years, `1` months, `2` days, `3` fixed nanoseconds) and the
 /// multiplier that kind applies (`1` for calendar units).
 pub(crate) fn span_unit_ns(unit: &str) -> Option<(u8, i64)> {
-if unit == "ns" {
-return Some((3, 1));
+match unit {
+"ns" => Some((3, 1)),
+"us" => Some((3, 1_000)),
+"ms" => Some((3, 1_000_000)),
+"s" | "sec" | "secs" | "second" | "seconds" => Some((3, 1_000_000_000)),
+"m" | "min" | "mins" | "minute" | "minutes" => Some((3, 60_000_000_000)),
+"h" | "hr" | "hrs" | "hour" | "hours" => Some((3, 3_600_000_000_000)),
+"d" | "day" | "days" => Some((2, 1)),
+"w" | "wk" | "wks" | "week" | "weeks" => Some((2, 7)),
+"mo" | "mos" | "month" | "months" => Some((1, 1)),
+"y" | "yr" | "yrs" | "year" | "years" => Some((0, 1)),
+_ => None,
 }
-if unit == "us" {
-return Some((3, 1_000));
-}
-if unit == "ms" {
-return Some((3, 1_000_000));
-}
-if unit == "s" || unit == "sec" || unit == "secs" || unit == "second" || unit == "seconds" {
-return Some((3, 1_000_000_000));
-}
-if unit == "m" || unit == "min" || unit == "mins" || unit == "minute" || unit == "minutes" {
-return Some((3, 60_000_000_000));
-}
-if unit == "h" || unit == "hr" || unit == "hrs" || unit == "hour" || unit == "hours" {
-return Some((3, 3_600_000_000_000));
-}
-if unit == "d" || unit == "day" || unit == "days" {
-return Some((2, 1));
-}
-if unit == "w" || unit == "wk" || unit == "wks" || unit == "week" || unit == "weeks" {
-return Some((2, 7));
-}
-if unit == "mo" || unit == "mos" || unit == "month" || unit == "months" {
-return Some((1, 1));
-}
-if unit == "y" || unit == "yr" || unit == "yrs" || unit == "year" || unit == "years" {
-return Some((0, 1));
-}
-None
 }
 
 /// The most decimal digits a fraction may carry: nanoseconds are the finest unit bfd keeps, so
@@ -75,6 +57,7 @@ let mut at: u64 = 0;
 let mut span: ChangeSpan = ChangeSpan { years: 0, months: 0, days: 0, nanos: 0 };
 let mut terms: u64 = 0;
 let mut frac_term: bool = false;
+match 'try_2: {
 while at < n {
 while at < n && s.as_bytes()[at as usize] == b' ' {
 at += 1;
@@ -89,10 +72,7 @@ return None;
 let digits_start: u64 = at;
 let mut value: i64 = 0;
 while at < n && s.as_bytes()[at as usize].is_ascii_digit() {
-let digit: i64 = (s.as_bytes()[at as usize] - b'0') as i64;
-value = match 'try_5: {
-Ok(match (match value.checked_mul(10).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_5 Err(e) }).checked_add(digit).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_5 Err(e) })
-} { Ok(v) => v, Err(Overflow {  }) => return None, };
+value = match (match value.checked_mul(10).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }).checked_add((s.as_bytes()[at as usize] - b'0') as i64).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
 at += 1;
 }
 if at == digits_start {
@@ -104,10 +84,7 @@ let frac_start: u64 = at + 1;
 at = frac_start;
 let mut frac: i64 = 0;
 while at < n && s.as_bytes()[at as usize].is_ascii_digit() {
-let digit: i64 = (s.as_bytes()[at as usize] - b'0') as i64;
-frac = match 'try_7: {
-Ok(match (match frac.checked_mul(10).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_7 Err(e) }).checked_add(digit).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_7 Err(e) })
-} { Ok(v) => v, Err(Overflow {  }) => return None, };
+frac = match (match frac.checked_mul(10).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }).checked_add((s.as_bytes()[at as usize] - b'0') as i64).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
 at += 1;
 }
 let digits: u64 = at - frac_start;
@@ -133,41 +110,36 @@ return None;
 terms += 1;
 match fraction {
 Some((frac, digits)) => {
-// A fraction is a fixed time unit's alone: `1.5d`/`1.5mo` name no exact instant.
+// A fraction is a fixed time unit's alone: `1.5d`/`1.5mo` name no exact
+// instant.
 if kind != 3 {
 return None;
 }
 let denom: i64 = span_pow10(digits);
-// The unit's own scale must split by the fraction's digits exactly, so no value is
-// ever rounded (nanoseconds are the finest unit, so `0.1ns` is refused).
+// The unit's own scale must split by the fraction's digits exactly, so no value
+// is ever rounded (nanoseconds are the finest unit, so `0.1ns` is refused).
 if rt::i64_::rem_floor(scale, denom) != 0 {
 return None;
 }
-let whole: i64 = match value.checked_mul(scale).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return None, };
-let part: i64 = match frac.checked_mul(scale / denom).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return None, };
-let scaled: i64 = match whole.checked_add(part).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return None, };
-span.nanos = match span.nanos.checked_add(scaled).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return None, };
+let whole: i64 = match value.checked_mul(scale).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
+let part: i64 = match frac.checked_mul(scale / denom).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
+span.nanos = match span.nanos.checked_add(match whole.checked_add(part).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
 frac_term = true;
 },
-None => {
-if kind == 0 {
-span.years = match span.years.checked_add(value).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return None, };
-} else if kind == 1 {
-span.months = match span.months.checked_add(value).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return None, };
-} else if kind == 2 {
-let scaled: i64 = match value.checked_mul(scale).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return None, };
-span.days = match span.days.checked_add(scaled).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return None, };
-} else {
-let scaled: i64 = match value.checked_mul(scale).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return None, };
-span.nanos = match span.nanos.checked_add(scaled).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return None, };
-}
+None => match kind {
+0 => { span.years = match span.years.checked_add(value).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }; },
+1 => { span.months = match span.months.checked_add(value).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }; },
+2 => { span.days = match span.days.checked_add(match value.checked_mul(scale).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }; },
+_ => { span.nanos = match span.nanos.checked_add(match value.checked_mul(scale).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_2 Err(e) }; },
 },
 }
 }
-if terms == 0 {
-return None;
-}
+Ok(if terms == 0 {
+None
+} else {
 Some(span)
+})
+} { Ok(v) => v, Err(Overflow {  }) => None, }
 }
 
 /// The `n` digits at `s[at..at + n]`, or `.None` when any is not a digit.
@@ -176,16 +148,16 @@ if n == 0 || at + n > s.len() as u64 {
 return None;
 }
 let mut value: i64 = 0;
+match 'try_9: {
 for i in 0..n {
 let b: u8 = s.as_bytes()[(at + i) as usize];
 if !b.is_ascii_digit() {
 return None;
 }
-value = match 'try_11: {
-Ok(match (match value.checked_mul(10).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_11 Err(e) }).checked_add((b - b'0') as i64).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_11 Err(e) })
-} { Ok(v) => v, Err(Overflow {  }) => return None, };
+value = match (match value.checked_mul(10).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_9 Err(e) }).checked_add((b - b'0') as i64).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
 }
-Some(value)
+Ok(Some(value))
+} { Ok(v) => v, Err(Overflow {  }) => None, }
 }
 
 /// `true` when `s` is shaped like a date rather than a duration: a compact `YYYYMMDD` or a
@@ -210,11 +182,11 @@ pub(crate) const NS_PER_SEC: i64 = 1_000_000_000;
 /// an `i64` of nanoseconds so instants on `1677-09-21` (whose midnight sits below `i64.MIN`) do not
 /// overflow before `nano` is added.
 pub(crate) fn secs_nano_to_ns(total_secs: i64, nano: i64) -> Option<i64> {
-match 'try_13: {
+match 'try_12: {
 Ok(if total_secs < 0 && nano > 0 {
-Some(match (match (total_secs + 1).checked_mul(NS_PER_SEC).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }).checked_sub(NS_PER_SEC - nano).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_13 Err(e) })
+Some(match (match (total_secs + 1).checked_mul(NS_PER_SEC).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_12 Err(e) }).checked_sub(NS_PER_SEC - nano).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_12 Err(e) })
 } else {
-Some(match (match total_secs.checked_mul(NS_PER_SEC).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }).checked_add(nano).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_13 Err(e) })
+Some(match (match total_secs.checked_mul(NS_PER_SEC).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_12 Err(e) }).checked_add(nano).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_12 Err(e) })
 })
 } { Ok(v) => v, Err(Overflow {  }) => None, }
 }
@@ -235,7 +207,7 @@ Timestamp { ns }
 
 /// Seconds east of UTC at `ts`, defaulting to `0` when the clock cannot answer for that instant.
 pub(crate) fn zone_offset_at(ts: Timestamp) -> i64 {
-match rt::sys::clock::zone_offset(ts) { Ok(v) => v, Err(IoError { .. }) => 0, }
+rt::sys::clock::zone_offset(ts).ok().unwrap_or(0)
 }
 
 /// How an ambiguous local civil time is resolved across a DST transition:
@@ -250,7 +222,9 @@ Later,
 }
 
 pub(crate) fn valid_civil_offset(local_secs: i64, nano: i64, offset: i64) -> bool {
-let utc_secs: i64 = match local_secs.checked_sub(offset).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return false, };
+let Ok(utc_secs) = local_secs.checked_sub(offset).ok_or(Overflow {}) else {
+return false;
+};
 zone_offset_at(clamp_timestamp(utc_secs, nano)) == offset
 }
 
@@ -260,8 +234,8 @@ zone_offset_at(clamp_timestamp(utc_secs, nano)) == offset
 /// (`CivilDisambiguation.Later`) and the earlier one for calendar subtraction
 /// (`CivilDisambiguation.Compatible`); both use the pre-transition offset in a spring-forward gap.
 pub(crate) fn local_offset_for_civil(local_secs: i64, nano: i64, mode: CivilDisambiguation) -> i64 {
-let lo_secs: i64 = match local_secs.checked_sub(SECS_PER_DAY).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => i64::MIN, };
-let hi_secs: i64 = match local_secs.checked_add(SECS_PER_DAY).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => i64::MAX, };
+let lo_secs: i64 = local_secs.checked_sub(SECS_PER_DAY).ok_or(Overflow {}).ok().unwrap_or(i64::MIN);
+let hi_secs: i64 = local_secs.checked_add(SECS_PER_DAY).ok_or(Overflow {}).ok().unwrap_or(i64::MAX);
 let off_lo: i64 = zone_offset_at(clamp_timestamp(lo_secs, nano));
 let off_hi: i64 = zone_offset_at(clamp_timestamp(hi_secs, nano));
 if off_lo == off_hi {
@@ -285,42 +259,22 @@ off_lo
 /// the clock.
 pub fn parse_date(s: &str) -> Option<i64> {
 let n: u64 = s.len() as u64;
-let mut at: u64 = 0;
-let mut year: i64 = 0;
-let mut month: i64 = 0;
-let mut day: i64 = 0;
-if n == 8 {
-let Some(y) = date_number(s, 0, 4) else {
-return None;
-};
-let Some(mo) = date_number(s, 4, 2) else {
-return None;
-};
-let Some(d) = date_number(s, 6, 2) else {
-return None;
-};
-year = y;
-month = mo;
-day = d;
-at = 8;
+let (mo_at, d_at, mut at): (u64, u64, u64) = if n == 8 {
+(4, 6, 8)
+} else if n >= 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-' {
+(5, 8, 10)
 } else {
-if n < 10 || s.as_bytes()[4] != b'-' || s.as_bytes()[7] != b'-' {
-return None;
-}
-let Some(y) = date_number(s, 0, 4) else {
 return None;
 };
-let Some(mo) = date_number(s, 5, 2) else {
+let Some(year) = date_number(s, 0, 4) else {
 return None;
 };
-let Some(d) = date_number(s, 8, 2) else {
+let Some(month) = date_number(s, mo_at, 2) else {
 return None;
 };
-year = y;
-month = mo;
-day = d;
-at = 10;
-}
+let Some(day) = date_number(s, d_at, 2) else {
+return None;
+};
 let mut hour: i64 = 0;
 let mut minute: i64 = 0;
 let mut second: i64 = 0;
@@ -370,13 +324,7 @@ return None;
 let Some(frac) = date_number(s, start, end - start) else {
 return None;
 };
-let mut scale: i64 = 1;
-let mut k: u64 = end - start;
-while k < 9 {
-scale *= 10;
-k += 1;
-}
-nano = frac * scale;
+nano = frac * span_pow10(9 - (end - start));
 at = end;
 }
 }
@@ -426,18 +374,16 @@ return None;
 if hour > 23 || minute > 59 || second > 59 {
 return None;
 }
-let d: Date = match rt::time::date(year as i32, month as u8, day as u8) { Ok(v) => v, Err(Malformed { .. }) => return None, };
-let days: i64 = rt::time::days_from_civil(d);
+match 'try_14: {
+let d: Date = match rt::time::date(year as i32, month as u8, day as u8) { Ok(v) => v, Err(e) => break 'try_14 Err(rt::OneOf2::A(e)) };
 let tod_secs: i64 = hour * 3600 + minute * 60 + second;
-let local_secs: i64 = match 'try_16: {
-Ok(match (match days.checked_mul(SECS_PER_DAY).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_16 Err(e) }).checked_add(tod_secs).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_16 Err(e) })
-} { Ok(v) => v, Err(Overflow {  }) => return None, };
+let local_secs: i64 = match (match rt::time::days_from_civil(d).checked_mul(SECS_PER_DAY).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_14 Err(rt::OneOf2::B(e)) }).checked_add(tod_secs).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_14 Err(rt::OneOf2::B(e)) };
 let off: i64 = match explicit_off {
 Some(v) => v,
 None => local_offset_for_civil(local_secs, nano, CivilDisambiguation::Later),
 };
-let utc_secs: i64 = match local_secs.checked_sub(off).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return None, };
-secs_nano_to_ns(utc_secs, nano)
+Ok(secs_nano_to_ns(match local_secs.checked_sub(off).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_14 Err(rt::OneOf2::B(e)) }, nano))
+} { Ok(v) => v, Err(rt::OneOf2::A(Malformed { .. }) | rt::OneOf2::B(Overflow {  })) => None, }
 }
 
 /// `now_ns` shifted back by `span`: calendar years, months and days move across the local civil
@@ -447,18 +393,13 @@ pub(crate) fn span_cutoff(span: ChangeSpan, now_ns: i64) -> Option<i64> {
 if span.years == 0 && span.months == 0 && span.days == 0 {
 // A fixed span this long lands before 1677, which an `i64` of nanoseconds cannot name:
 // the cutoff is that side's bound, so every file is newer than it, as in `fd`.
-return match 'try_17: {
-Ok(Some(match now_ns.checked_sub(span.nanos).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_17 Err(e) }))
-} { Ok(v) => v, Err(Overflow {  }) => Some(i64::MIN), };
+return Some(now_ns.checked_sub(span.nanos).ok_or(Overflow {}).ok().unwrap_or(i64::MIN));
 }
 let now_offset: i64 = zone_offset_at(Timestamp { ns: now_ns });
 let local: DateTime = rt::time::at_offset(Timestamp { ns: now_ns }, now_offset);
-let months_back: i64 = match 'try_18: {
-Ok(match (match span.years.checked_mul(12).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_18 Err(e) }).checked_add(span.months).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_18 Err(e) })
-} { Ok(v) => v, Err(Overflow {  }) => return None, };
-let total_months: i64 = match 'try_19: {
-Ok(match (match (match (local.date.year as i64).checked_mul(12).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_19 Err(e) }).checked_add(local.date.month as i64 - 1).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_19 Err(e) }).checked_sub(months_back).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_19 Err(e) })
-} { Ok(v) => v, Err(Overflow {  }) => return None, };
+let d0: Date = match 'try_15: {
+let months_back: i64 = match (match span.years.checked_mul(12).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_15 Err(rt::OneOf2::B(e)) }).checked_add(span.months).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_15 Err(rt::OneOf2::B(e)) };
+let total_months: i64 = match (match (match (local.date.year as i64).checked_mul(12).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_15 Err(rt::OneOf2::B(e)) }).checked_add(local.date.month as i64 - 1).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_15 Err(rt::OneOf2::B(e)) }).checked_sub(months_back).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_15 Err(rt::OneOf2::B(e)) };
 let year: i64 = rt::i64_::div_floor(total_months, 12);
 let month: i64 = rt::i64_::rem_floor(total_months, 12) + 1;
 if year < -9999 || year > 9999 {
@@ -469,12 +410,12 @@ let mut day: i64 = local.date.day as i64;
 if day > in_month {
 day = in_month;
 }
-let d0: Date = match rt::time::date(year as i32, month as u8, day as u8) { Ok(v) => v, Err(Malformed { .. }) => return None, };
+Ok(match rt::time::date(year as i32, month as u8, day as u8) { Ok(v) => v, Err(e) => break 'try_15 Err(rt::OneOf2::A(e)) })
+} { Ok(v) => v, Err(rt::OneOf2::A(Malformed { .. }) | rt::OneOf2::B(Overflow {  })) => return None, };
 // A span of days is a calendar shift, so it must land on a date the calendar names: a
 // million-year term is refused here, never handed to a conversion that contracts on it.
-let d1: Date = match rt::time::add_days_checked(d0, 0 - span.days) {
-Some(d) => d,
-None => return None,
+let Some(d1) = rt::time::add_days_checked(d0, 0 - span.days) else {
+return None;
 };
 // `jiff` (what `fd` reads) names years -9999..9999, and so does bfd: a shift past that is no
 // duration at all, while a date inside it that no `i64` of nanoseconds can hold (before 1677
@@ -488,13 +429,15 @@ let nano: i64 = local.time.nano as i64;
 // The cutoff the calendar named is a real instant, but a file time is an `i64` of
 // nanoseconds (1677..2262): one past either side becomes that bound, so `--changed-within
 // 400y` still matches every file instead of turning a valid duration into an error.
-let local_secs: i64 = match 'try_20: {
-Ok(match (match days_count.checked_mul(SECS_PER_DAY).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_20 Err(e) }).checked_add(tod_secs).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_20 Err(e) })
-} { Ok(v) => v, Err(Overflow {  }) => return Some(if days_count < 0 {
+let Ok(local_secs) = ('try_16: {
+Ok(match (match days_count.checked_mul(SECS_PER_DAY).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_16 Err(e) }).checked_add(tod_secs).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_16 Err(e) })
+}) else {
+return Some(if days_count < 0 {
 i64::MIN
 } else {
 i64::MAX
-}), };
+});
+};
 let target_offset: i64 = local_offset_for_civil(local_secs, nano, CivilDisambiguation::Compatible);
 let sub_secs: i64 = rt::i64_::div_floor(span.nanos, NS_PER_SEC);
 let sub_nano: i64 = rt::i64_::rem_floor(span.nanos, NS_PER_SEC);
@@ -509,18 +452,22 @@ rem_nano + NS_PER_SEC
 } else {
 rem_nano
 };
-let utc_secs: i64 = match local_secs.checked_sub(target_offset).ok_or(Overflow {}) { Ok(v) => v, Err(Overflow {  }) => return Some(if target_offset > 0 {
+let Ok(utc_secs) = local_secs.checked_sub(target_offset).ok_or(Overflow {}) else {
+return Some(if target_offset > 0 {
 i64::MIN
 } else {
 i64::MAX
-}), };
-let total_secs: i64 = match 'try_21: {
-Ok(match (match utc_secs.checked_sub(sub_secs).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_21 Err(e) }).checked_sub(borrow).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_21 Err(e) })
-} { Ok(v) => v, Err(Overflow {  }) => return Some(if sub_secs < 0 {
+});
+};
+let Ok(total_secs) = ('try_17: {
+Ok(match (match utc_secs.checked_sub(sub_secs).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_17 Err(e) }).checked_sub(borrow).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_17 Err(e) })
+}) else {
+return Some(if sub_secs < 0 {
 i64::MAX
 } else {
 i64::MIN
-}), };
+});
+};
 Some(clamp_timestamp(total_secs, norm_nano).ns)
 }
 
@@ -545,9 +492,7 @@ return None;
 };
 // An instant past what an `i64` of nanoseconds holds is still a real cutoff (fd reads
 // `@<secs>` the same way), so it saturates at the side it passed.
-return match 'try_22: {
-Ok(Some(match secs.checked_mul(NS_PER_SEC).ok_or(Overflow {}) { Ok(v) => v, Err(e) => break 'try_22 Err(e) }))
-} { Ok(v) => v, Err(Overflow {  }) => Some(i64::MAX), };
+return Some(secs.checked_mul(NS_PER_SEC).ok_or(Overflow {}).ok().unwrap_or(i64::MAX));
 }
 if looks_like_date(s) {
 return parse_date(s);

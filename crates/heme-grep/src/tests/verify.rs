@@ -301,30 +301,44 @@ where
     assert!(saved.iter().all(Option::is_some));
 }
 
-/// Runs `trials` random schedules of up to `max_steps` actions.
-fn run_campaign<S, A, M>(m: &M, options: &CampaignOptions)
+/// Draws one schedule of up to `max_steps` actions from the current property trial.
+fn walk_model<S, A, M>(m: &M, options: &WalkOptions)
 where
     S: Copy + Debug,
     A: Copy,
     M: Model<S, A> + Named<A>,
 {
-    for k in 0..options.trials {
-        let mut rng = rt::rand::seeded(options.seed.wrapping_add(k));
-        let mut pick = vec![];
-        m.init(&mut pick);
-        let mut s = pick[rng.below(pick.len() as u64) as usize];
-        let mut taken: Vec<Str> = vec![];
-        for _ in 0..options.max_steps {
-            let mut broken = vec![];
-            m.check(s, &mut broken);
-            assert!(broken.is_empty(), "{broken:?} after {taken:?} in {s:?}");
-            let mut actions = vec![];
-            m.actions(s, &mut actions);
-            assert!(!actions.is_empty(), "stuck after {taken:?} in {s:?}");
-            let a = actions[rng.below(actions.len() as u64) as usize];
-            taken.push(m.action_name(a));
-            s = m.step(s, a).expect("an offered action is possible");
+    use rt::testing::Gen;
+
+    let planned = Gen::range(0, options.max_steps);
+    let mut roots = vec![];
+    m.init(&mut roots);
+    assert!(!roots.is_empty(), "{}: no initial state", options.name);
+    // A unique root consumes no draw, unlike a single enabled action.
+    let root = if roots.len() == 1 {
+        0
+    } else {
+        Gen::below(roots.len() as u64) as usize
+    };
+    let mut s = roots.swap_remove(root);
+    let mut broken = vec![];
+    m.check(s, &mut broken);
+    assert!(broken.is_empty(), "{broken:?} at initial state {s:?}");
+    let mut actions = vec![];
+    let mut taken = vec![];
+    for _ in 0..planned {
+        actions.clear();
+        m.actions(s, &mut actions);
+        if actions.is_empty() {
+            assert!(!options.deadlock, "stuck after {taken:?} in {s:?}");
+            break;
         }
+        let a = actions[Gen::below(actions.len() as u64) as usize];
+        taken.push(m.action_name(a));
+        s = m.step(s, a).expect("an offered action is possible");
+        broken.clear();
+        m.check(s, &mut broken);
+        assert!(broken.is_empty(), "{broken:?} after {taken:?} in {s:?}");
     }
 }
 
@@ -346,12 +360,10 @@ pub struct RefineOptions {
     pub max_stutter: u64,
     pub mode: SweepMode,
 }
-pub struct CampaignOptions {
+pub struct WalkOptions {
     pub name: Str,
-    pub seed: u64,
-    pub trials: u64,
     pub max_steps: u64,
-    pub shrink_replays: u64,
+    pub deadlock: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -441,11 +453,11 @@ where
         assert!(space.states.iter().all(|s| project(*s) == *s));
         check_refinement(space, sut);
     }
-    pub fn campaign(&self, options: &CampaignOptions)
+    pub fn walk(&self, options: &WalkOptions)
     where
         M: Named<A>,
     {
-        run_campaign(&self.model, options);
+        walk_model(&self.model, options);
     }
     /// A Mermaid state diagram of what the search has seen, with the states folded onto the nodes of [`Statechart`].
     pub fn render_statechart(model: M, suite: &str, found: &Explored<S, A>) -> Str

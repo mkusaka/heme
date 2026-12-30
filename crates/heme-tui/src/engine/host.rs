@@ -266,7 +266,7 @@ apply_background(rt, light, rgb, false);
 
 /// Syncs runtime grid, layout, view, theme, and encoder after a capability update, triggering a
 /// full `terminal.redraw` whenever visible capabilities or encoder flags changed (matching `sc_apply_caps`).
-pub(crate) fn apply_caps<Msg>(rt: &mut Runtime<Msg>, old_color: heme_terminal::ColorDepth, changed: bool) {
+pub(crate) fn apply_caps<Msg>(rt: &mut Runtime<Msg>, old_color: ColorDepth, changed: bool) {
 let enc_changed = rt.enc.bce != rt.caps.bce || rt.enc.rep != rt.caps.rep || rt.enc.explicit_cursor_pos != rt.caps.explicit_cursor_pos;
 rt.enc.bce = rt.caps.bce;
 rt.enc.rep = rt.caps.rep;

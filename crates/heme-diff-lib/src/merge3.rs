@@ -75,27 +75,37 @@ pub(crate) fn changes_of(edits: &Vec<Edit>) -> Vec<Change> {
     out
 }
 
-/// The line ending a synthesized line takes: CRLF when the bytes hold one, else LF.
-pub(crate) fn eol_of(d: &[u8]) -> Str {
-    let mut at: u64 = 0;
-    while at < d.len() as u64 {
-        let cr = rt::bytes::find_byte(d, at, d.len() as u64, b'\r');
-        if cr >= d.len() as u64 {
-            break;
-        }
-        if cr + 1 < d.len() as u64 && d[(cr + 1) as usize] == b'\n' {
-            return Str::lit("\r\n");
-        }
-        at = cr + 1;
+/// The line ending `d` uses when it contains a newline: CRLF when any `\r\n` is present, LF
+/// when only bare `\n` is present, or `None` when `d` holds no line break.
+pub(crate) fn detect_eol(d: &[u8]) -> Option<Ending> {
+    if contains_crlf(d) {
+        return Some(Ending::Crlf);
     }
-    Str::lit("\n")
+    if rt::bytes::find_byte(d, 0, d.len() as u64, b'\n') < d.len() as u64 {
+        Some(Ending::Lf)
+    } else {
+        None
+    }
 }
 
-pub(crate) fn resolve_eol(opts: &Merge3Options, d: &[u8]) -> Str {
-    if !opts.eol.is_empty() {
-        opts.eol.clone()
-    } else {
-        eol_of(d)
+/// Selects the marker EOL: a non-empty `explicit` wins; otherwise the first of `ours`, `base`,
+/// and `theirs` (deliberately matching `Merge3Options.eol`) with a line break picks CRLF or LF,
+/// defaulting to LF.
+pub(crate) fn resolve_eol<'a>(
+    explicit: &'a str,
+    ours: &'a [u8],
+    base: &'a [u8],
+    theirs: &'a [u8],
+) -> &'a str {
+    if !explicit.is_empty() {
+        return explicit;
+    }
+    let found: Ending = detect_eol(ours).unwrap_or_else(|| {
+        detect_eol(base).unwrap_or_else(|| detect_eol(theirs).unwrap_or(Ending::Lf))
+    });
+    match found {
+        Ending::Crlf => "\r\n",
+        Ending::Lf => "\n",
     }
 }
 
@@ -154,31 +164,21 @@ pub(crate) fn marker_width(n: u64) -> u64 {
 
 /// Whether `d` is exactly one line (its only `\n`, if any, is its last byte).
 pub(crate) fn one_line(d: &[u8]) -> bool {
-    let mut i: u64 = 0;
-    while i < d.len() as u64 {
-        if d[i as usize] == b'\n' {
-            return i + 1 == d.len() as u64;
-        }
-        i += 1;
-    }
-    true
+    rt::bytes::find_byte(d, 0, d.len() as u64, b'\n') + 1 >= d.len() as u64
 }
 
 /// The order-preserving set union of one list line's elements over `(ours, base, theirs)`: start
 /// from ours' written order, drop what theirs deleted, append what theirs added. Elements are byte
 /// ranges of the line they came from, so nothing but the answer allocates.
 pub(crate) fn union_list_line(base: &str, ours: &str, theirs: &str) -> Option<Str> {
-    let ob: (u64, u64) = match union_bounds(base) {
-        Some(v) => v,
-        None => return None,
+    let Some(ob) = union_bounds(base) else {
+        return None;
     };
-    let oa: (u64, u64) = match union_bounds(ours) {
-        Some(v) => v,
-        None => return None,
+    let Some(oa) = union_bounds(ours) else {
+        return None;
     };
-    let ot: (u64, u64) = match union_bounds(theirs) {
-        Some(v) => v,
-        None => return None,
+    let Some(ot) = union_bounds(theirs) else {
+        return None;
     };
     // The prefix and the suffix are the same text on all three lines, or this is no list.
     if !rt::bytes::eq(
@@ -199,17 +199,14 @@ pub(crate) fn union_list_line(base: &str, ours: &str, theirs: &str) -> Option<St
     ) {
         return None;
     }
-    let eo = match atom_ranges(base, 2, ob.0, ob.1) {
-        Some(v) => v,
-        None => return None,
+    let Some(eo) = atom_ranges(base, 2, ob.0, ob.1) else {
+        return None;
     };
-    let ea = match atom_ranges(ours, 0, oa.0, oa.1) {
-        Some(v) => v,
-        None => return None,
+    let Some(ea) = atom_ranges(ours, 0, oa.0, oa.1) else {
+        return None;
     };
-    let et = match atom_ranges(theirs, 1, ot.0, ot.1) {
-        Some(v) => v,
-        None => return None,
+    let Some(et) = atom_ranges(theirs, 1, ot.0, ot.1) else {
+        return None;
     };
     let sorted_inputs: bool = atoms_sorted(ours, &ea) && atoms_sorted(base, &eo);
     let mut out: Vec<AtomRef> = Vec::with_capacity(ea.len() + et.len());
@@ -330,22 +327,13 @@ pub(crate) fn atom_ref_lt(ours: &str, theirs: &str, a: AtomRef, b: AtomRef) -> b
 
 /// Lexicographic byte order of element `a` of line `la` against element `b` of line `lb`.
 pub(crate) fn atom_lt(la: &str, a: AtomRef, lb: &str, b: AtomRef) -> bool {
-    let n = a.hi - a.lo;
-    let m = b.hi - b.lo;
-    let lim = if n < m { n } else { m };
-    let mut i: u64 = 0;
-    while i < lim {
-        let ba = la.as_bytes()[(a.lo + i) as usize];
-        let bb = lb.as_bytes()[(b.lo + i) as usize];
-        if ba < bb {
-            return true;
-        }
-        if ba > bb {
-            return false;
-        }
-        i += 1;
-    }
-    n < m
+    matches!(
+        rt::text::cmp(
+            &la[a.lo as usize..a.hi as usize],
+            &lb[b.lo as usize..b.hi as usize]
+        ),
+        Ordering::Less
+    )
 }
 
 pub(crate) fn atom_refs_hold(ours: &str, theirs: &str, rs: &Vec<AtomRef>, x: AtomRef) -> bool {
@@ -458,15 +446,12 @@ pub(crate) fn atoms_sorted(line: &str, rs: &Vec<AtomRef>) -> bool {
 pub(crate) fn union_bounds(line: &str) -> Option<(u64, u64)> {
     let lb = line.as_bytes();
     let end: u64 = rt::bytes::find_byte(lb, 0, lb.len() as u64, 10);
-    let mut i: u64 = 0;
-    while i < end && (line.as_bytes()[i as usize] == b' ' || line.as_bytes()[i as usize] == b'\t') {
-        i += 1;
-    }
-    let open: u64 = if clause_starts(line, i, end, "@derive(") {
+    let i = atom_lo(line, 0, end);
+    let open: u64 = if clause_starts(line.as_bytes(), i, end, b"@derive(") {
         i + 8
-    } else if clause_starts(line, i, end, "needs {") {
-        i + 7
-    } else if clause_starts(line, i, end, "fails {") {
+    } else if clause_starts(line.as_bytes(), i, end, b"needs {")
+        || clause_starts(line.as_bytes(), i, end, b"fails {")
+    {
         i + 7
     } else {
         return None;
@@ -487,39 +472,19 @@ pub(crate) fn union_bounds(line: &str) -> Option<(u64, u64)> {
     if line.as_bytes()[(hi - 1) as usize] != want {
         return None;
     }
-    let mut start: u64 = open;
-    let body_hi: u64 = hi - 1;
-    let mut stop: u64 = body_hi;
-    while start < body_hi
-        && (line.as_bytes()[start as usize] == b' ' || line.as_bytes()[start as usize] == b'\t')
-    {
-        start += 1;
-    }
-    while stop > start
-        && (line.as_bytes()[(stop - 1) as usize] == b' '
-            || line.as_bytes()[(stop - 1) as usize] == b'\t')
-    {
-        stop -= 1;
-    }
+    let start = atom_lo(line, open, hi - 1);
+    let stop = atom_hi(line, start, hi - 1);
     if start == stop {
         return None;
     }
     Some((start, stop))
 }
 
-/// Whether `line[at..end]` opens with `pat`.
-pub(crate) fn clause_starts(line: &str, at: u64, end: u64, pat: &str) -> bool {
-    if at + pat.len() as u64 > end {
-        return false;
-    }
-    let mut k: u64 = 0;
-    while k < pat.len() as u64 {
-        if line.as_bytes()[(at + k) as usize] != pat.as_bytes()[k as usize] {
-            return false;
-        }
-        k += 1;
-    }
-    true
+/// Whether `line[at..end]` opens with `pat` (byte-wise, safe across UTF-8 boundaries).
+pub(crate) fn clause_starts(line: &[u8], at: u64, end: u64, pat: &[u8]) -> bool {
+    at <= end
+        && end - at >= pat.len() as u64
+        && rt::bytes::eq(&line[at as usize..(at + pat.len() as u64) as usize], pat)
 }
 
 /// Render one side over a base region with `n` of its own changes consumed: unchanged base
@@ -694,14 +659,14 @@ pub fn merge_lines_3way(
     theirs: &[u8],
     opts: &Merge3Options,
 ) -> Merge3Out {
-    let p_bo = common_prefix_bytes(base, ours);
+    let p_bo = rt::bytes::common_prefix_len(base, ours);
     if p_bo == base.len() as u64 && p_bo == ours.len() as u64 {
         return Merge3Out {
             bytes: copy_bytes(theirs),
             conflicts: 0,
         };
     }
-    let p_bt = common_prefix_bytes(base, theirs);
+    let p_bt = rt::bytes::common_prefix_len(base, theirs);
     if p_bt == base.len() as u64 && p_bt == theirs.len() as u64 {
         return Merge3Out {
             bytes: copy_bytes(ours),
@@ -735,13 +700,8 @@ pub fn merge_lines_3way(
     let mut mb = &base[pref as usize..(base.len() as u64 - suf) as usize];
     let mut mo = &ours[pref as usize..(ours.len() as u64 - suf) as usize];
     let mut mt = &theirs[pref as usize..(theirs.len() as u64 - suf) as usize];
-    let eol_src = if !ours.is_empty() {
-        ours
-    } else {
-        if !base.is_empty() { base } else { theirs }
-    };
     let mut eol_set = false;
-    let mut eol: Str = Str::new();
+    let mut eol = "";
     let width = marker_width(opts.marker_size);
     let cap = (base.len() as u64).max((ours.len() as u64).max(theirs.len() as u64)) + 64;
     let mut out = Bytes::with_capacity(cap as usize);
@@ -908,7 +868,7 @@ pub fn merge_lines_3way(
                 Some(line) => rt::push_bytes(&mut out, line.as_bytes()),
                 None => {
                     if !eol_set {
-                        eol = resolve_eol(opts, eol_src);
+                        eol = resolve_eol(&opts.eol, ours, base, theirs);
                         eol_set = true;
                     }
                     conflicts += push_conflict(
@@ -917,7 +877,7 @@ pub fn merge_lines_3way(
                         &ours_slice,
                         &theirs_slice,
                         opts,
-                        &eol,
+                        eol,
                         width,
                     );
                 }
@@ -940,20 +900,23 @@ pub fn merge_lines_3way(
 /// A conflict block around three whole slices, the shape a caller uses when it must give up on a
 /// finer merge and keep every byte of both sides.
 pub fn conflict_block(base: &[u8], ours: &[u8], theirs: &[u8], opts: &Merge3Options) -> Merge3Out {
-    let eol: Str = resolve_eol(
-        opts,
-        if !ours.is_empty() {
-            ours
-        } else {
-            if !base.is_empty() { base } else { theirs }
-        },
-    );
+    let eol = resolve_eol(&opts.eol, ours, base, theirs);
     let width = marker_width(opts.marker_size);
     let mut out = Bytes::with_capacity(base.len() + ours.len() + theirs.len() + 64);
-    let count = push_conflict(&mut out, base, ours, theirs, opts, &eol, width);
+    let count = push_conflict(&mut out, base, ours, theirs, opts, eol, width);
     Merge3Out {
         bytes: out,
         conflicts: count,
+    }
+}
+
+/// Longest complete-line common prefix of `a` and `b`, keeping the full slice when identical.
+pub(crate) fn shared_prefix_end(a: &[u8], b: &[u8]) -> u64 {
+    let raw = rt::bytes::common_prefix_len(a, b);
+    if raw == a.len() as u64 && raw == b.len() as u64 {
+        raw
+    } else {
+        snap_prefix_line(a, raw)
     }
 }
 
@@ -968,54 +931,34 @@ pub(crate) fn push_conflict(
     eol: &str,
     width: u64,
 ) -> u64 {
-    if !matches!(opts.style, ConflictStyle::Zdiff3) {
-        push_marker(out, b'<', width, &opts.ours_label, eol);
-        push_section(out, ours, eol);
-        if matches!(opts.style, ConflictStyle::Diff3) {
-            push_marker(out, b'|', width, &opts.base_label, eol);
-            push_section(out, base, eol);
-        }
-        push_marker(out, b'=', width, "", eol);
-        push_section(out, theirs, eol);
-        push_marker(out, b'>', width, &opts.theirs_label, eol);
-        return 1;
-    }
-    let raw_p = common_prefix_bytes(ours, theirs);
-    let p_end = if raw_p == ours.len() as u64 && raw_p == theirs.len() as u64 {
-        raw_p
+    let (b, o, t, shared_suf) = if matches!(opts.style, ConflictStyle::Zdiff3) {
+        let p_end = shared_prefix_end(ours, theirs);
+        let s_len = common_suffix_lines(ours, theirs, p_end);
+        let shared_pref = &ours[..p_end as usize];
+        let suf = &ours[(ours.len() as u64 - s_len) as usize..ours.len()];
+        let bp_end = shared_prefix_end(base, shared_pref);
+        let bs_len = common_suffix_lines(&base[bp_end as usize..base.len()], suf, 0);
+        rt::push_bytes(out, shared_pref);
+        (
+            &base[bp_end as usize..(base.len() as u64 - bs_len) as usize],
+            &ours[p_end as usize..(ours.len() as u64 - s_len) as usize],
+            &theirs[p_end as usize..(theirs.len() as u64 - s_len) as usize],
+            suf,
+        )
     } else {
-        snap_prefix_line(ours, raw_p)
+        (base, ours, theirs, &ours[..0])
     };
-    let s_len = common_suffix_lines(ours, theirs, p_end);
-    let shared_pref = &ours[..p_end as usize];
-    let shared_suf = &ours[(ours.len() as u64 - s_len) as usize..ours.len()];
-    let raw_bp = common_prefix_bytes(base, shared_pref);
-    let bp_end = if raw_bp == base.len() as u64 && raw_bp == shared_pref.len() as u64 {
-        raw_bp
-    } else {
-        snap_prefix_line(base, raw_bp)
-    };
-    let bs_len = common_suffix_lines(&base[bp_end as usize..base.len()], shared_suf, 0);
-    rt::push_bytes(out, shared_pref);
     push_marker(out, b'<', width, &opts.ours_label, eol);
-    push_section(
-        out,
-        &ours[p_end as usize..(ours.len() as u64 - s_len) as usize],
-        eol,
-    );
-    push_marker(out, b'|', width, &opts.base_label, eol);
-    push_section(
-        out,
-        &base[bp_end as usize..(base.len() as u64 - bs_len) as usize],
-        eol,
-    );
+    push_section(out, o, eol);
+    if matches!(opts.style, ConflictStyle::Diff3 | ConflictStyle::Zdiff3) {
+        push_marker(out, b'|', width, &opts.base_label, eol);
+        push_section(out, b, eol);
+    }
     push_marker(out, b'=', width, "", eol);
-    push_section(
-        out,
-        &theirs[p_end as usize..(theirs.len() as u64 - s_len) as usize],
-        eol,
-    );
+    push_section(out, t, eol);
     push_marker(out, b'>', width, &opts.theirs_label, eol);
-    rt::push_bytes(out, shared_suf);
+    if !shared_suf.is_empty() {
+        rt::push_bytes(out, shared_suf);
+    }
     1
 }

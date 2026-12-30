@@ -10,6 +10,9 @@ std.Set.contains
 std.Set.contains_str
 std.Set.insert
 std.Set.new
+std.Set.with_capacity
+std.Vec.sort
+std.Vec.sort_by
 std.bytes.ByteSet.find_first_not
 std.bytes.ByteSet.from_bitmap
 std.bytes.Bytes.into_str_lossy
@@ -51,7 +54,6 @@ std.text.replace
 std.text.split
 std.text.strip_prefix
 std.text.write_i64
-type Bad
 type ByteSet
 type Malformed
 type Map

@@ -9,6 +9,10 @@ pub(crate) use std::cmp::Ordering;
 mod entity;
 #[allow(unused_imports)]
 pub use entity::*;
+#[path = "entity/syntax.rs"]
+mod entity_syntax;
+#[allow(unused_imports)]
+pub use entity_syntax::*;
 #[path = "entity/table.rs"]
 mod entity_table;
 #[allow(unused_imports)]

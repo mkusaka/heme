@@ -11,7 +11,7 @@ def same(a,b):
     return a.k=='dot' and a.name==b.name and same(a.e,b.e)
 def said(e,w,o):
     if isinstance(e,N):
-        if e.k=='call' and e.f.k=='dot' and len(e.args)==2 and e.f.name in('view_range','slice'):
+        if e.k=='call' and e.f.k=='dot' and len(e.args)==2 and e.f.name in('view_range','slice','slice_mut','slice_u8_mut'):
             # `x.view_range(a, x.len())` is `x[a..]`: the end is not written
             z=e.args[1];z=z.e if z.k=='arg' else z
             if isinstance(z,N) and z.k=='call' and z.f.k=='dot' and z.f.name=='len' and same(z.f.e,e.f.e):

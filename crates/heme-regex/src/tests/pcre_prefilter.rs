@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pike_perf::*;
 #[allow(unused_imports)]
@@ -89,7 +93,7 @@ let mut sc_lazy = pcre_scratch_new();
 assert!(matches!(unb.find_at_scratch(b"no marker here", 0, &mut sc_lazy), None));
 assert_eq!(sc_lazy.caps.len() as u64, 0);
 assert!(pcre_span_eq(unb.find_at_scratch(b"aa__MARK__1", 0, &mut sc_lazy), 0, 11));
-let lin = compile_pcre_with("(?<![0-9])[a-z]{2}ZZQQ[0-9]{2}", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let lin = compile_pcre_with("(?<![0-9])[a-z]{2}ZZQQ[0-9]{2}", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(lin.is_linear);
 assert!(pcre_span_eq(lin.find(b"9abZZQQ12 cdZZQQ34"), 10, 18));
 assert!(!lin.is_match(b"9abZZQQ12"));
@@ -216,7 +220,7 @@ assert!(!mc.is_linear);
 let mut scc = mc.scratch();
 assert_eq!(pcre_count(&mc, rt::text(&[&pcre_repeat_str("a", 500), &"ZZQQ"]).as_bytes(), false, &mut scc), 501);
 assert!(!scc.budget_hit && scc.total_insns < 200_000);
-let mc_lin = compile_pcre_with("(?<!#)[a-z]{2}ZZQQ", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let mc_lin = compile_pcre_with("(?<!#)[a-z]{2}ZZQQ", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(mc_lin.is_linear);
 assert_eq!(mc_lin.count_all(b"abZZQQ #cdZZQQ efZZQQ", false), 2);
 let mc_r2 = compile_pcre(&rt::text(&[&"(?<!#)([a-z])ZZQQ[0-9]", &e64]))?;
@@ -274,10 +278,9 @@ assert!(pcre_span_eq(dup.find(b"..9FOO_BAR=42"), 2, 13));
 assert!(pcre_span_eq(dup.find(b"..aFOO_BAR=42"), 2, 13));
 assert_eq!(dup.find_buf_candidate_fast(b"..aFOO_BAR=42", 0, false), 3);
 let dup_opt = compile_pcre("(?:[0-9]foo_bar|foo_bar)=[0-9]{2}")?;
-if let PcreBufPf::Lit1 { req, .. } = &dup_opt.plan.buf_pf {
-assert!(!req.pre_ne);
-}
+assert!(matches!(&dup_opt.plan.buf_pf, PcreBufPf::Lit1 { req, .. } if req.bytes.len() == 7 && !req.pre_ne));
 assert!(pcre_span_eq(dup_opt.find(b"foo_bar=42"), 0, 10));
+assert_eq!(dup_opt.find_buf_candidate_fast(b"foo_bar=42", 0, false), 0);
 // Nested alternation arm containing a 1-byte punctuation literal still expands the longer arms.
 let nested = compile_pcre("(?i:(?:northwind|southstar)=|(?:northwind|southstar)[a-z]{0,4}\\()[0-9]{4}")?;
 assert!(matches!(nested.plan.buf_pf, PcreBufPf::AltLits { .. }));

@@ -1,7 +1,9 @@
+const std.bytes.ByteSet.of
 const std.bytes.repeat_lut16_to_32
 const std.text.char_width
 const std.u64.to_u32
 const std.u64.to_u8
+layer std.sys.Clock.Live
 layer std.sys.Stdio.BrokenPipe
 layer std.sys.Stdio.Capture
 layer std.sys.Stdio.Full
@@ -10,6 +12,13 @@ layer std.sys.SystemEnv
 layer std.sys.SystemFs
 layer std.sys.SystemProcess
 raw std.os.Libc.fcntl
+raw std.sys.ProcSys._exit
+raw std.sys.ProcSys.kill
+raw std.test.TrapChild.alarm
+raw std.test.TrapChild.dup2
+raw std.test.TrapChild.fork
+raw std.test.TrapChild.pipe
+raw std.test.TrapChild.wait
 std.MmapTable.close
 std.MmapTable.lookup_u64
 std.MmapTable.open_file
@@ -17,11 +26,15 @@ std.MmapTable.open_map
 std.MmapTableBuilder.add_u64
 std.MmapTableBuilder.finish
 std.MmapTableBuilder.new
+std.bytes.ByteSet.find_first
+std.bytes.ByteSet.of
 std.bytes.Bytes.push_u64
 std.bytes.Bytes.read_at
+std.bytes.Bytes.read_from_fd
 std.bytes.count_byte
 std.bytes.eq
 std.bytes.find_byte
+std.bytes.find_byte3
 std.bytes.find_non_ascii
 std.bytes.is_ascii
 std.bytes.repeat_lut16_to_32
@@ -35,9 +48,11 @@ std.os.DirFd.is_linux_kernfs
 std.os.DirFd.open_at_bytes
 std.os.DirFd.open_dir
 std.os.DirFd.unlink_at_bytes
+std.os.F_GETFL
 std.os.Fd.fstat
 std.os.Fd.lseek
 std.os.O_CREAT
+std.os.O_NONBLOCK
 std.os.O_RDONLY
 std.os.O_TRUNC
 std.os.O_WRONLY
@@ -48,38 +63,55 @@ std.os.args_bytes
 std.os.close_quiet
 std.os.cpu_count
 std.os.fchmod
+std.os.fcntl_nonblocking
 std.os.from_raw
+std.os.ftruncate
 std.os.into_raw
 std.os.mmap_ro
+std.os.nofile_soft_limit
 std.os.open
 std.os.remove_all
 std.os.temp_dir
 std.os.write_all
+std.os.write_raw_all
 std.path.OsPath.eq_bytes
 std.path.OsPath.from_bytes
 std.path.OsPath.from_str
 std.path.OsPath.to_str_lossy
 std.path.OsPath.view_of
 std.path.join
+std.sync.Atomic.fetch_add
+std.sync.Atomic.load
+std.sync.Atomic.new
+std.sync.Atomic.store
+std.sync.Shared.release_mutex
 std.sys.Env.var
 std.sys.Fs.make_dir_all
 std.sys.Fs.open
 std.sys.Fs.read_some
 std.sys.Fs.stat_fd
+std.sys.Fs.symlink
 std.sys.Fs.truncate
 std.sys.Fs.write
 std.sys.MAX_FILE_LEN
 std.sys.Process.ignore_sigpipe
+std.sys.Process.pid
 std.sys.Process.run_status
+std.sys.READ_SPARE
+std.sys.SIGKILL
 std.sys.Stdio.Capture.clear_stdout
+std.sys.Stdio.Capture.feed_text
 std.sys.Stdio.Capture.stderr_bytes
+std.sys.Stdio.Capture.stdin_left
 std.sys.Stdio.Capture.stdout_bytes
 std.sys.Stdio.Capture.stdout_text
 std.sys.Stdio.eprintln
+std.sys.Stdio.is_tty
 std.sys.Stdio.read_in
 std.sys.Stdio.write_err_bytes
 std.sys.Stdio.write_out
 std.sys.Stdio.write_out_or_broken_pipe
+std.sys.WNOHANG
 std.sys.arg
 std.sys.close_quiet
 std.sys.command
@@ -88,22 +120,32 @@ std.sys.stat_blocks
 std.sys.stat_meta
 std.sys.stdin_stat
 std.sys.write_text
+std.tasks.par_for_chunks_mut
 std.tasks.par_map
+std.tasks.run_workers
 std.test.TempDir.close_quiet
 std.test.TempDir.path
 std.test.TempDir.with_prefix
+std.test.skip
+std.test.wait_status
 std.text.Char
 std.text.char_width
+std.text.count
 std.text.decimal_len
+std.text.find
 std.text.from_utf8_lossy
 std.text.push_byte
+std.time.sleep
 type ArgOptions
 type ArgRole
+type Atomic
 type Attrs
+type ByteSet
 type CStat
 type CmdId
 type Command
 type DirFd
+type Duration
 type Errno
 type Exit
 type Fd
@@ -117,14 +159,18 @@ type MmapTable
 type MmapTableBuilder
 type OpenHow
 type Option
+type Os
 type OsPath
 type Output
+type PipePair
 type ReadMap
 type Result
 type Shell
+type SpawnStatus
 type Spec
 type Stat
 type TempDir
 type Usage
 type UsageKind
 type Vec
+type std.sync.Ordering

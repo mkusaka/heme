@@ -427,17 +427,21 @@ pub(crate) fn parse_raw_args_from(raw: &[Bytes]) -> Result<Options, RawFault> {
     Ok(o)
 }
 
+pub(crate) fn effective_path(o: &Options) -> OsPath {
+    if o.raw_path.len() > 0 || o.path.is_empty() {
+        o.raw_path.clone()
+    } else {
+        rt::OsPath::from_str(&o.path)
+    }
+}
+
 /// Reads the named file (other than `-`) or standard input directly into one raw `Bytes` buffer
 /// (preserving arbitrary non-UTF-8 candidate bytes and raw `OsPath` filenames cleanly).
 pub(crate) fn read_all_bytes(o: &Options) -> Result<Bytes, IoError> {
     if o.has_file {
-        let eff_path: OsPath = if o.raw_path.len() > 0 || o.path.is_empty() {
-            o.raw_path.clone()
-        } else {
-            rt::OsPath::from_str(&o.path)
-        };
+        let eff_path: OsPath = effective_path(o);
         let hint: u64 = match 'try_8: {
-            let st: Stat = match rt::sys::fs::stat_follow_os(&eff_path.clone()) {
+            let st: Stat = match rt::sys::fs::stat_follow_os(&eff_path) {
                 Ok(v) => v,
                 Err(e) => break 'try_8 Err(e),
             };
@@ -618,6 +622,12 @@ pub(crate) fn parse_query_groups(
     (terms, groups)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum BufProbe {
+    Scan,
+    Defer,
+}
+
 pub(crate) fn compile_query(
     needle: &str,
     mode: heme_fuzzy::CaseMode,
@@ -625,16 +635,26 @@ pub(crate) fn compile_query(
     text: &[u8],
     exact: bool,
 ) -> QueryPlan {
-    let mut buf_state: u8 = 0;
+    compile_query_probe(needle, mode, sep, text, exact, BufProbe::Scan)
+}
+
+/// `Defer` skips scanning `text` (assuming `U+017F`/`U+212A` may exist) so workers probe chunks.
+pub(crate) fn compile_query_probe(
+    needle: &str,
+    mode: heme_fuzzy::CaseMode,
+    sep: u8,
+    text: &[u8],
+    exact: bool,
+    probe: BufProbe,
+) -> QueryPlan {
+    let mut buf_state: u8 = if matches!(probe, BufProbe::Defer) {
+        3
+    } else {
+        0
+    };
     let nb_all = needle.as_bytes();
     if !nb_all.is_empty() && !rt::bytes::is_ascii(nb_all) {
-        buf_state = if rt::bytes::is_ascii(text) {
-            1
-        } else if buffer_has_sk_unicode(text) {
-            3
-        } else {
-            2
-        };
+        buf_state = probe_buf_state(text, buf_state);
     }
     let buf_ascii: bool = buf_state == 1;
     let (terms, groups) = parse_query_groups(needle, exact);
@@ -862,6 +882,9 @@ pub(crate) fn compile_query(
             skip = Some(skc);
             best_rank = sk_rank;
         }
+    }
+    if buf_state == 1 && single_ascii {
+        specs[0].ascii_fast = true;
     }
     if single_ascii && best_rank > 23 {
         skip = None;
@@ -1709,7 +1732,7 @@ pub(crate) fn flush_if_full(out: &mut Bytes, stream: bool) -> Result<(), IoError
 
 /// Records one matched candidate `text[start..raw_end]` (with match end `match_end`) into `hits`
 /// (when sorting) or streams it to `out` (when `--no-sort`), returning `true` when `--no-sort`
-/// reached `o.limit`.
+/// reached `limit`.
 #[inline]
 pub(crate) fn record_hit(
     text: &[u8],
@@ -1718,7 +1741,7 @@ pub(crate) fn record_hit(
     match_end: u64,
     score: i64,
     o: &Options,
-    sep: u8,
+    limit: Option<u64>,
     do_sort: bool,
     use_heap: bool,
     plain_emit: bool,
@@ -1735,7 +1758,7 @@ pub(crate) fn record_hit(
     count: &mut u64,
 ) -> Result<bool, IoError> {
     *count += 1;
-    if matches!(o.limit, Some(0)) {
+    if matches!(limit, Some(0)) {
         return Ok(true);
     }
     if do_sort {
@@ -1745,7 +1768,7 @@ pub(crate) fn record_hit(
             score,
         };
         if use_heap {
-            if let Some(lim) = o.limit
+            if let Some(lim) = limit
                 && ((hits.len() as u64) < lim || score >= hits[0].score)
             {
                 push_top_k(hits, lim, h);
@@ -1774,8 +1797,8 @@ pub(crate) fn record_hit(
         );
     }
     flush_if_full(out, stream)?;
-    match o.limit {
-        Some(lim) => Ok(*count == lim),
+    match limit {
+        Some(lim) => Ok(*count >= lim),
         None => Ok(false),
     }
 }
@@ -2817,28 +2840,57 @@ pub fn collect_hits(
     hits
 }
 
-/// Split after separators, including when a single record spans several
-/// target cuts. Workers keep local heaps of size at most `cap` (when `cap > 0`):
-/// a hit outside a local top K cannot enter the global top K, and combined hits
-/// exceeding `cap` are merged into one bounded `cap` heap.
-pub fn parallel_hits(
+/// Runs `collect_hits` across whole-record spans, probing each chunk when `needs_probe` is set.
+pub(crate) fn parallel_collect_runs(
     text: &[u8],
+    parts: &[Records],
     plan: &QueryPlan,
+    needle: &str,
     mode: heme_fuzzy::CaseMode,
     sep: u8,
+    exact: bool,
+    needs_probe: bool,
     cap: u64,
-    jobs: u64,
-) -> Vec<heme_fuzzy::ScanHit> {
-    let width = jobs.min(rt::tasks::width());
-    let mut parts: Vec<Records> = Vec::new();
+) -> Vec<Vec<heme_fuzzy::ScanHit>> {
+    rt::tasks::par_map(parts, |&part| {
+        if needs_probe {
+            let wp = compile_query(
+                needle,
+                mode,
+                sep,
+                &text[part.pos as usize..part.stop as usize],
+                exact,
+            );
+            if wp.impossible {
+                Vec::new()
+            } else {
+                collect_hits(text, &wp, mode, sep, part, cap)
+            }
+        } else {
+            collect_hits(text, plan, mode, sep, part, cap)
+        }
+    })
+}
+
+/// Splits `text` after `sep` into at most `chunks` non-empty spans of whole records.
+pub(crate) fn split_records(text: &[u8], sep: u8, chunks: u64) -> Vec<Records> {
+    let n = text.len() as u64;
+    if n == 0 || chunks <= 1 {
+        return if n == 0 {
+            Vec::new()
+        } else {
+            vec![Records { pos: 0, stop: n }]
+        };
+    }
+    let mut parts: Vec<Records> = Vec::with_capacity(chunks as usize);
     let mut start: u64 = 0;
-    for i in 1..width {
-        let target = text.len() as u64 / width * i;
+    for i in 1..chunks {
+        let target = n / chunks * i;
         if target < start {
             continue;
         }
-        let at = rt::bytes::find_byte(text, target, text.len() as u64, sep);
-        if at == text.len() as u64 {
+        let at = rt::bytes::find_byte(text, target, n, sep);
+        if at == n {
             break;
         }
         parts.push(Records {
@@ -2846,21 +2898,27 @@ pub fn parallel_hits(
             stop: at + 1,
         });
         start = at + 1;
+        if start == n {
+            break;
+        }
     }
-    parts.push(Records {
-        pos: start,
-        stop: text.len() as u64,
-    });
-    let runs = rt::tasks::par_map(&parts, |&part| {
-        collect_hits(text, plan, mode, sep, part, cap)
-    });
-    let mut size: u64 = 0;
-    for run in runs.iter() {
-        size += run.len() as u64;
+    if start < n {
+        parts.push(Records {
+            pos: start,
+            stop: n,
+        });
     }
+    parts
+}
+
+/// Merges per-worker hit runs; when `cap > 0 && size > cap`, folds into one bounded `cap` heap.
+pub(crate) fn merge_runs(
+    runs: &[Vec<heme_fuzzy::ScanHit>],
+    size: u64,
+    cap: u64,
+) -> Vec<heme_fuzzy::ScanHit> {
     if cap > 0 && size > cap {
-        let mut hits: Vec<heme_fuzzy::ScanHit> =
-            Vec::with_capacity(cap.min(TOP_K_INIT_CAP) as usize);
+        let mut hits: Vec<heme_fuzzy::ScanHit> = Vec::with_capacity(cap as usize);
         for run in runs.iter() {
             fold_top_k(&mut hits, cap, run);
         }
@@ -2875,29 +2933,57 @@ pub fn parallel_hits(
 
 pub(crate) const STAGE_CAP: u64 = 262_144;
 
+pub(crate) const PAR_MIN_BYTES: u64 = 2_097_152;
+
+pub(crate) const PAR_MIN_RECORDS: u64 = 65_536;
+
+pub(crate) const STREAM_MAX_BYTES: u64 = 4_194_304;
+
+/// Returns `true` once `text` holds at least `need` copies of `needle`, in `STAGE_CAP` slices.
+pub(crate) fn has_at_least_bytes(text: &[u8], needle: u8, need: u64) -> bool {
+    let n = text.len() as u64;
+    if need == 0 {
+        return true;
+    }
+    let (mut seen, mut pos) = (0u64, 0u64);
+    while pos < n && n - pos >= need - seen {
+        let end = if n - pos > STAGE_CAP {
+            pos + STAGE_CAP
+        } else {
+            n
+        };
+        seen += rt::bytes::count_byte(&text[pos as usize..end as usize], needle);
+        if seen >= need {
+            return true;
+        }
+        pos = end;
+    }
+    false
+}
+
 /// `pack_mode`: `0` = hit index; `1` = `(start << 16) | raw_len`; `2` = `(delta << 51) | (start << 11) | raw_len`.
-pub(crate) fn bucket_order_mode(
-    hits: &[heme_fuzzy::ScanHit],
+pub(crate) fn bucket_order_slices(
+    runs: &[&[heme_fuzzy::ScanHit]],
+    n: u64,
     pack_mode: u8,
     high_out: &mut i64,
 ) -> Option<Vec<u64>> {
-    let n: u64 = hits.len() as u64;
     if n < 256 || n > 0xFFFF_FFFF {
         return None;
     }
-    let mut high: i64 = hits[0].score;
-    let mut low: i64 = high;
-    let mut longest: u64 = 0;
-    for &h in hits.iter() {
-        if h.score > high {
-            high = h.score;
-        }
-        if h.score < low {
-            low = h.score;
-        }
-        let ml: u64 = hit_mlen(h);
-        if ml > longest {
-            longest = ml;
+    let (mut high, mut low, mut longest) = (i64::MIN, i64::MAX, 0u64);
+    for &run in runs.iter() {
+        for &h in run.iter() {
+            if h.score > high {
+                high = h.score;
+            }
+            if h.score < low {
+                low = h.score;
+            }
+            let ml: u64 = hit_mlen(h);
+            if ml > longest {
+                longest = ml;
+            }
         }
     }
     if low < -65_536
@@ -2913,14 +2999,16 @@ pub(crate) fn bucket_order_mode(
         return None;
     }
     let mut slots: Vec<u32> = vec![0; size as usize];
-    for &h in hits.iter() {
-        slots[(high.wrapping_sub(h.score) as u64)
-            .wrapping_mul(stride)
-            .wrapping_add(hit_mlen(h)) as usize] = slots[(high.wrapping_sub(h.score) as u64)
-            .wrapping_mul(stride)
-            .wrapping_add(hit_mlen(h))
-            as usize]
-            .wrapping_add(1);
+    for &run in runs.iter() {
+        for &h in run.iter() {
+            slots[(high.wrapping_sub(h.score) as u64)
+                .wrapping_mul(stride)
+                .wrapping_add(hit_mlen(h)) as usize] = slots[(high.wrapping_sub(h.score) as u64)
+                .wrapping_mul(stride)
+                .wrapping_add(hit_mlen(h))
+                as usize]
+                .wrapping_add(1);
+        }
     }
     let mut next: u32 = 0;
     for i in 0u64..size {
@@ -2929,24 +3017,37 @@ pub(crate) fn bucket_order_mode(
         next = next.wrapping_add(c);
     }
     let mut order: Vec<u64> = vec![0; n as usize];
-    for i in 0u64..n {
-        let h: heme_fuzzy::ScanHit = hits[i as usize];
-        let ml: u64 = hit_mlen(h);
-        let delta: u64 = high.wrapping_sub(h.score) as u64;
-        let k: u64 = delta.wrapping_mul(stride).wrapping_add(ml);
-        let dst: u32 = slots[k as usize];
-        let rlen: u64 = ml.wrapping_add((h.len_cr & 1));
-        order[dst as u64 as usize] = if pack_mode == 1 {
-            (h.start << 16u64) | rlen
-        } else if pack_mode == 2 {
-            (delta << 51u64) | (h.start << 11u64) | rlen
-        } else {
-            i
-        };
-        slots[k as usize] = dst.wrapping_add(1);
+    let mut idx: u64 = 0;
+    for &run in runs.iter() {
+        for &h in run.iter() {
+            let ml: u64 = hit_mlen(h);
+            let delta: u64 = high.wrapping_sub(h.score) as u64;
+            let k: u64 = delta.wrapping_mul(stride).wrapping_add(ml);
+            let dst: u32 = slots[k as usize];
+            let rlen: u64 = ml.wrapping_add((h.len_cr & 1));
+            order[dst as u64 as usize] = if pack_mode == 1 {
+                (h.start << 16u64) | rlen
+            } else if pack_mode == 2 {
+                (delta << 51u64) | (h.start << 11u64) | rlen
+            } else {
+                idx
+            };
+            slots[k as usize] = dst.wrapping_add(1);
+            idx = idx.wrapping_add(1);
+        }
     }
     *high_out = high;
     Some(order)
+}
+
+#[inline]
+pub(crate) fn bucket_order_mode(
+    hits: &[heme_fuzzy::ScanHit],
+    pack_mode: u8,
+    high_out: &mut i64,
+) -> Option<Vec<u64>> {
+    let one: [&[heme_fuzzy::ScanHit]; 1] = [hits];
+    bucket_order_slices(&one, hits.len() as u64, pack_mode, high_out)
 }
 
 #[inline(always)]
@@ -3191,27 +3292,40 @@ pub(crate) fn nth_record_end(text: &[u8], sep: u8, lim: u64) -> u64 {
     n
 }
 
+/// Returns exact emitted record count for `Some(k)` (`k > 0`), `1` when non-empty otherwise.
 pub(crate) fn emit_empty_query(
     text: &[u8],
     o: &Options,
+    limit: Option<u64>,
     sep: u8,
     term_byte: u8,
     out: &mut Bytes,
+    stage: &mut Vec<u8>,
     stream: bool,
-) -> Result<bool, IoError> {
+) -> Result<u64, IoError> {
     let n: u64 = text.len() as u64;
     if n == 0 {
-        return Ok(false);
+        return Ok(0);
     }
-    if matches!(o.limit, Some(0)) {
-        return Ok(true);
+    if matches!(limit, Some(0)) {
+        return Ok(1);
     }
-    let cut: u64 = match o.limit {
+    let cut: u64 = match limit {
         Some(lim) => nth_record_end(text, sep, lim),
         None => n,
     };
     let needs_term: bool = text[(cut - 1) as usize] != sep;
     let sep_eq: bool = sep == term_byte;
+    let recs: u64 = match limit {
+        Some(lim) => {
+            if cut < n {
+                lim
+            } else {
+                rt::bytes::count_byte(text, sep) + (if needs_term { 1 } else { 0 })
+            }
+        }
+        None => 1,
+    };
     let tb: [u8; 1] = [term_byte];
     if !o.score && sep_eq {
         if stream {
@@ -3225,13 +3339,11 @@ pub(crate) fn emit_empty_query(
                 rt::push_byte(out, term_byte);
             }
         }
-        return Ok(true);
+        return Ok(recs);
     }
-    let mut stage: Vec<u8> = if stream {
-        vec![0; STAGE_CAP as usize]
-    } else {
-        Vec::new()
-    };
+    if stream && stage.is_empty() {
+        *stage = vec![0; STAGE_CAP as usize];
+    }
     let sv = &mut stage[..];
     if stream && !o.score {
         let mut off: u64 = 0;
@@ -3256,7 +3368,7 @@ pub(crate) fn emit_empty_query(
         if needs_term {
             write_stdout_checked(&tb)?;
         }
-        return Ok(true);
+        return Ok(recs);
     }
     let mut cursor: Hits = rt::bytes::hits(sep, 0);
     let mut start: u64 = 0;
@@ -3292,85 +3404,143 @@ pub(crate) fn emit_empty_query(
     if stream && opos > 0 {
         write_stdout_checked(&sv[..opos as usize])?;
     }
-    Ok(true)
+    Ok(recs)
 }
 
-pub(crate) fn filter_text(
+pub(crate) fn filter_chunk(
     text: &[u8],
     o: &Options,
+    limit: Option<u64>,
     out: &mut Bytes,
+    stage: &mut Vec<u8>,
     stream: bool,
-) -> Result<bool, IoError> {
+) -> Result<u64, IoError> {
     let needle: Str = o.query.clone();
-    let mut m: heme_fuzzy::Matcher = heme_fuzzy::Matcher::new(o.mode);
     let sep: u8 = if o.read0 { 0 } else { b'\n' };
     let term_byte: u8 = if o.print0 { 0 } else { b'\n' };
-    let plan: QueryPlan = compile_query(&needle, o.mode, sep, text, o.exact);
+    let n: u64 = text.len() as u64;
+    let may_par: bool = o.sort && o.threads > 1 && n >= PAR_MIN_BYTES && !matches!(limit, Some(0));
+    let mut plan = compile_query_probe(
+        &needle,
+        o.mode,
+        sep,
+        text,
+        o.exact,
+        if may_par {
+            BufProbe::Defer
+        } else {
+            BufProbe::Scan
+        },
+    );
     if plan.impossible {
-        return Ok(false);
+        return Ok(0);
     }
-    let slots: Vec<heme_fuzzy::AnchorSlot> = prepare_anchor_slots(&plan);
-    let slot_v = &slots[..];
-    let groups = &plan.groups[..];
-    let specs = &plan.specs[..];
-    let raw_n = &plan.raw[..];
-    // Empty / whitespace-only queries have no scoring terms: preserve original input order.
-    let do_sort: bool = o.sort && !groups.is_empty();
+    // A record is every span between separators, including an empty one (a blank line, or an
+    // empty NUL record): dropping those silently changed what `fzf --filter` keeps. A final
+    // separator closes the record before it, never opens a new one.
+    if plan.groups.is_empty() {
+        return emit_empty_query(text, o, limit, sep, term_byte, out, stage, stream);
+    }
+    let do_sort: bool = o.sort;
     let use_heap: bool = do_sort
-        && (match o.limit {
+        && (match limit {
             Some(lim) => lim > 0,
             None => false,
         });
-    let init_cap: u64 = match o.limit {
-        Some(lim) if use_heap => lim.min(TOP_K_INIT_CAP),
-        _ => {
-            if do_sort && !groups.is_empty() && !text.is_empty() {
-                (text.len() as u64 / 64).min(TOP_K_INIT_CAP)
-            } else {
-                0
-            }
-        }
-    };
-    let mut hits: Vec<heme_fuzzy::ScanHit> = Vec::with_capacity(init_cap as usize);
-    let mut pos_buf: Vec<u64> = Vec::new();
+    let cap: u64 = if use_heap { limit.unwrap_or(0) } else { 0 };
     let plain_emit: bool = !o.score && !matches!(o.color, ColorMode::Always);
+    let stage_emit: bool = stream && !matches!(o.color, ColorMode::Always);
     let goal: heme_fuzzy::MatchGoal = if do_sort || o.score {
         heme_fuzzy::MatchGoal::Score
     } else {
         heme_fuzzy::MatchGoal::Exists
     };
-    let n: u64 = text.len() as u64;
-    let mut count: u64 = 0;
-    // A record is every span between separators, including an empty one (a blank line, or an
-    // empty NUL record): dropping those silently changed what `fzf --filter` keeps. A final
-    // separator closes the record before it, never opens a new one.
-    if groups.is_empty() {
-        return emit_empty_query(text, o, sep, term_byte, out, stream);
+    let want_pack: u8 = if !stage_emit {
+        0
+    } else if !o.score && n < (1u64 << 47u64) {
+        1
+    } else if o.score && n < (1u64 << 40u64) {
+        2
+    } else {
+        0
+    };
+    let mut hits: Vec<heme_fuzzy::ScanHit> = Vec::new();
+    let mut ord_opt: Option<Vec<u64>> = None;
+    let (mut score_high, mut count, mut pos, mut par_done) = (0i64, 0u64, 0u64, false);
+    if may_par {
+        let needs_probe: bool = plan.has_any_sk || !rt::bytes::is_ascii(needle.as_bytes());
+        let width: u64 = if has_at_least_bytes(text, sep, PAR_MIN_RECORDS) {
+            o.threads.min(rt::tasks::width())
+        } else {
+            1
+        };
+        let parts = if width > 1 {
+            split_records(text, sep, width)
+        } else {
+            Vec::new()
+        };
+        if parts.len() >= 2 {
+            let runs = parallel_collect_runs(
+                text,
+                &parts,
+                &plan,
+                &needle,
+                o.mode,
+                sep,
+                o.exact,
+                needs_probe,
+                cap,
+            );
+            let mut total: u64 = 0;
+            for run in runs.iter() {
+                total += run.len() as u64;
+            }
+            if total == 0 {
+                return Ok(0);
+            }
+            if !use_heap && want_pack != 0 {
+                let mut views = Vec::with_capacity(runs.len());
+                for run in runs.iter() {
+                    views.push(run.as_slice());
+                }
+                ord_opt = bucket_order_slices(&views, total, want_pack, &mut score_high);
+            }
+            if matches!(ord_opt, None) {
+                hits = merge_runs(&runs, total, cap);
+            }
+            count = total;
+            pos = n;
+            par_done = true;
+        } else if needs_probe {
+            plan = compile_query(&needle, o.mode, sep, text, o.exact);
+            if plan.impossible {
+                return Ok(0);
+            }
+        }
     }
-    let mut ms: Vec<heme_fuzzy::Matcher> = prepare_matchers(specs, o.mode);
-    let lo_n = &plan.lo[..];
-    let alpha_n = &plan.alpha[..];
-    let stage_emit: bool = stream && !matches!(o.color, ColorMode::Always);
-    let mut pos: u64 = 0;
-    if do_sort
-        && o.threads > 1
-        && n >= 2_097_152
-        && rt::bytes::count_byte(text, sep) >= 65_536
-        && !matches!(o.limit, Some(0))
-    {
-        hits = parallel_hits(
-            text,
-            &plan,
-            o.mode,
-            sep,
-            if use_heap { o.limit.unwrap_or(0) } else { 0 },
-            o.threads,
-        );
-        count = hits.len() as u64;
-        pos = n;
-    } else if !matches!(o.limit, Some(0))
-        && (plan.single_ascii || plan.single_anchor_ascii || plan.driver_gi != u64::MAX)
-    {
+    let mut m: heme_fuzzy::Matcher = heme_fuzzy::Matcher::new(o.mode);
+    let slots = if par_done && stage_emit {
+        Vec::new()
+    } else {
+        prepare_anchor_slots(&plan)
+    };
+    let slot_v = &slots[..];
+    let groups = &plan.groups[..];
+    let specs = &plan.specs[..];
+    let raw_n = &plan.raw[..];
+    let mut pos_buf: Vec<u64> = Vec::new();
+    let mut ms: Vec<heme_fuzzy::Matcher> = if par_done {
+        Vec::new()
+    } else {
+        prepare_matchers(specs, o.mode)
+    };
+    let (lo_n, alpha_n) = (&plan.lo[..], &plan.alpha[..]);
+    if !par_done && do_sort && n > 0 {
+        let init_cap = (if use_heap { cap } else { n / 64 }).min(TOP_K_INIT_CAP);
+        hits = Vec::with_capacity(init_cap as usize);
+    }
+    let has_fast = plan.single_ascii || plan.single_anchor_ascii || plan.driver_gi != u64::MAX;
+    if !par_done && !matches!(limit, Some(0)) && has_fast {
         if do_sort {
             let (np, c) = collect_fast_sorted(
                 text,
@@ -3378,7 +3548,7 @@ pub(crate) fn filter_text(
                 o.mode,
                 sep,
                 Records { pos: 0, stop: n },
-                if use_heap { o.limit.unwrap_or(0) } else { 0 },
+                cap,
                 slot_v,
                 &mut m,
                 &mut ms,
@@ -3387,8 +3557,7 @@ pub(crate) fn filter_text(
             pos = np;
             count = c;
         } else {
-            let mut rem_lim: u64 = o.limit.unwrap_or(0);
-            let has_lim: bool = matches!(o.limit, Some(_));
+            let (mut rem_lim, has_lim) = (limit.unwrap_or(0), matches!(limit, Some(_)));
             let mut batch: Vec<heme_fuzzy::ScanHit> = Vec::with_capacity(
                 (if has_lim {
                     rem_lim.min(TOP_K_INIT_CAP)
@@ -3396,11 +3565,9 @@ pub(crate) fn filter_text(
                     TOP_K_INIT_CAP
                 }) as usize,
             );
-            let mut stage: Vec<u8> = if stage_emit {
-                vec![0; STAGE_CAP as usize]
-            } else {
-                Vec::new()
-            };
+            if stage_emit && stage.is_empty() {
+                *stage = vec![0; STAGE_CAP as usize];
+            }
             let sv = &mut stage[..];
             let is_drv: bool = plan.driver_gi != u64::MAX;
             let dti: u64 = if is_drv {
@@ -3577,7 +3744,7 @@ pub(crate) fn filter_text(
                 hit_match_end(h),
                 h.score,
                 o,
-                sep,
+                limit,
                 do_sort,
                 use_heap,
                 plain_emit,
@@ -3597,22 +3764,10 @@ pub(crate) fn filter_text(
             }
         }
     }
-    if do_sort && !hits.is_empty() {
-        let want_pack: u8 = if !stage_emit {
-            0
-        } else if !o.score && n < (1u64 << 47u64) {
-            1
-        } else if o.score && n < (1u64 << 40u64) {
-            2
-        } else {
-            0
-        };
-        let mut score_high: i64 = 0;
-        let ord_opt: Option<Vec<u64>> = if use_heap || (stage_emit && want_pack == 0) {
-            None
-        } else {
-            bucket_order_mode(&hits, want_pack, &mut score_high)
-        };
+    if do_sort && (!hits.is_empty() || matches!(ord_opt, Some(_))) {
+        if matches!(ord_opt, None) && !use_heap && (!stage_emit || (!par_done && want_pack != 0)) {
+            ord_opt = bucket_order_mode(&hits, want_pack, &mut score_high);
+        }
         let has_ord: bool = matches!(ord_opt, Some(_));
         if !has_ord {
             rt::sure(rt::vec_::sort_unstable_by(
@@ -3628,17 +3783,24 @@ pub(crate) fn filter_text(
                 },
             ));
         }
-        let emit_n: u64 = match o.limit {
-            Some(lim) if hits.len() as u64 > lim => lim,
-            _ => hits.len() as u64,
-        };
         let ord_v: Vec<u64> = match ord_opt {
             Some(v) => v,
             None => Vec::new(),
         };
         let ord_s = &ord_v[..];
+        let avail: u64 = if has_ord {
+            ord_s.len() as u64
+        } else {
+            hits.len() as u64
+        };
+        let emit_n = match limit {
+            Some(lim) if avail > lim => lim,
+            Some(_) | None => avail,
+        };
         if stage_emit {
-            let mut stage: Vec<u8> = vec![0; STAGE_CAP as usize];
+            if stage.is_empty() {
+                *stage = vec![0; STAGE_CAP as usize];
+            }
             let sv = &mut stage[..STAGE_CAP as usize];
             if !o.score {
                 emit_plain_stream(
@@ -3702,7 +3864,230 @@ pub(crate) fn filter_text(
         write_stdout_checked(out)?;
         out.clear();
     }
-    Ok(count > 0)
+    Ok(count)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum StdioMode {
+    Buffered,
+    NativeStream,
+    NativeFile(Option<FileId>),
+}
+
+/// Stats an inherited raw descriptor (stdin or stdout) without closing it.
+pub(crate) fn stat_raw_fd(raw: i32) -> Option<Stat> {
+    if raw < 0 {
+        return None;
+    }
+    let fd: Fd = rt::os::from_raw(raw);
+    let st: Option<Stat> = rt::sys::fs::stat_fd(fd).ok();
+    let _ = rt::os::into_raw(fd);
+    st
+}
+
+/// Whether input may alias a regular-file stdout. Fails closed when `stat_fd` failed or either
+/// regular file lacks a `FileId` (for example FAT32/exFAT).
+pub(crate) fn may_alias_regular(in_st: Option<Stat>, out_id: Option<FileId>) -> bool {
+    let Some(s) = in_st else {
+        return true;
+    };
+    if !matches!(s.kind, FileKind::File) {
+        return false;
+    }
+    match (s.file_id(), out_id) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum StreamInput {
+    Stdin,
+    File { fd: Fd, label: Str },
+}
+
+pub(crate) fn close_stream_input(src: StreamInput) {
+    match src {
+        StreamInput::Stdin => {}
+        StreamInput::File { fd, .. } => rt::sys::fs::close_quiet(fd),
+    }
+}
+
+pub(crate) fn read_stream_some(
+    src: &StreamInput,
+    buf: &mut Bytes,
+    max_bytes: u64,
+) -> Result<u64, IoError> {
+    match src {
+        StreamInput::Stdin => {
+            Ok(rt::sys::stdio::read_in_max(buf, max_bytes).map_err(|e| e.with_path("<stdin>"))?)
+        }
+        StreamInput::File { fd, label } => {
+            Ok(rt::sys::fs::read_some_max(*fd, buf, max_bytes).map_err(|e| e.with_path(label))?)
+        }
+    }
+}
+
+/// Next whole-record span end in `data[pos..]`, capped at `max_bytes` save one oversized record.
+pub(crate) fn next_stream_span(data: &[u8], pos: u64, sep: u8, max_bytes: u64) -> u64 {
+    let n = data.len() as u64;
+    if n - pos <= max_bytes {
+        return n;
+    }
+    let hi = pos + max_bytes;
+    if let Some(rel) = rt::bytes::rfind_byte(&data[pos as usize..hi as usize], sep) {
+        return pos + rel + 1;
+    }
+    let at = rt::bytes::find_byte(data, hi, n, sep);
+    if at < n { at + 1 } else { n }
+}
+
+/// Drops `buf[0..cut]`, shrinking back to `STREAM_MAX_BYTES` after an oversized record.
+pub(crate) fn consume_stream_buf(buf: &mut Bytes, cut: u64) {
+    let tail = buf.len() as u64 - cut;
+    if buf.capacity() as u64 > STREAM_MAX_BYTES * 2 && tail <= STREAM_MAX_BYTES {
+        let mut fresh = Bytes::with_capacity(STREAM_MAX_BYTES as usize);
+        if tail > 0 {
+            rt::push_bytes(&mut fresh, &buf[cut as usize..buf.len()]);
+        }
+        *buf = fresh;
+    } else {
+        buf.drain(..cut as usize);
+    }
+}
+
+pub(crate) fn run_filter_chunk(
+    text: &[u8],
+    o: &Options,
+    limit: Option<u64>,
+    out: &mut Bytes,
+    stage: &mut Vec<u8>,
+) -> Result<u64, OutFault> {
+    Ok(match filter_chunk(text, o, limit, out, stage, true) {
+        Ok(v) => v,
+        Err(IoError { kind, .. }) => {
+            if matches!(kind, IoKind::BrokenPipe) {
+                return Err(OutFault::BrokenPipe);
+            } else {
+                return Err(OutFault::Io(kind));
+            }
+        }
+    })
+}
+
+/// Streams `--no-sort` in reused whole-record chunks (256 KiB doubling to 4 MiB under `--limit`,
+/// jumping to 4 MiB otherwise), buffering to EOF first if input may alias native stdout.
+pub(crate) fn stream_nosort(
+    o: &Options,
+    stdio: StdioMode,
+) -> Result<bool, rt::OneOf2<IoError, OutFault>> {
+    let mut in_st: Option<Stat> = None;
+    let src: StreamInput = if o.has_file {
+        let eff_path = effective_path(o);
+        let label = eff_path.display_safe();
+        let fd = rt::sys::fs::open_os(&eff_path, OpenHow::Read).map_err(rt::OneOf2::A)?;
+        if matches!(stdio, StdioMode::NativeFile(..)) {
+            in_st = rt::sys::fs::stat_fd(fd).ok();
+        }
+        StreamInput::File { fd, label }
+    } else {
+        if matches!(stdio, StdioMode::NativeFile(..)) {
+            in_st = stat_raw_fd(0);
+        }
+        StreamInput::Stdin
+    };
+    let mut src_scope = Scoped::new(src, close_stream_input);
+    let src = &mut *src_scope;
+    let mut out = Bytes::with_capacity(rt::io::STDOUT_BUFFER_BYTES as usize);
+    let mut stage: Vec<u8> = Vec::new();
+    if let StdioMode::NativeFile(out_id) = stdio
+        && may_alias_regular(in_st, out_id)
+    {
+        let in_len = if let Some(s) = in_st
+            && s.len < 1_073_741_824
+        {
+            s.len
+        } else {
+            0
+        };
+        let mut all = Bytes::with_capacity((rt::io::STDOUT_BUFFER_BYTES + in_len) as usize);
+        while read_stream_some(src, &mut all, u64::MAX).map_err(rt::OneOf2::A)? > 0 {}
+        return Ok(run_filter_chunk(&all, o, o.limit, &mut out, &mut stage)
+            .map_err(rt::OneOf2::B)?
+            > 0);
+    }
+    let sep: u8 = if o.read0 { 0 } else { b'\n' };
+    let mut target: u64 = STAGE_CAP;
+    let mut buf = Bytes::with_capacity(target as usize);
+    let (mut scanned, mut rem, mut matched, mut eof) = (0u64, o.limit, false, false);
+    while !eof {
+        let want = if target > buf.len() as u64 {
+            (target - buf.len() as u64).max(rt::sys::READ_SPARE)
+        } else {
+            STAGE_CAP
+        };
+        if (buf.capacity() as u64 - buf.len() as u64) < want {
+            bytes_reserve(&mut buf, want);
+        }
+        let goal_len = target.max(scanned + rt::sys::READ_SPARE);
+        while (buf.len() as u64) < goal_len {
+            let room = (buf.capacity() as u64).min(goal_len) - buf.len() as u64;
+            if buf.len() as u64 > scanned && room < rt::sys::READ_SPARE {
+                break;
+            }
+            let max_read = if (buf.len() as u64) < target {
+                goal_len - buf.len() as u64
+            } else {
+                STREAM_MAX_BYTES
+            };
+            if read_stream_some(src, &mut buf, max_read).map_err(rt::OneOf2::A)? == 0 {
+                eof = true;
+                break;
+            }
+        }
+        let cut: u64 = if eof {
+            buf.len() as u64
+        } else if let Some(rel) = rt::bytes::rfind_byte(&(&buf)[scanned as usize..buf.len()], sep) {
+            scanned + rel + 1
+        } else {
+            0
+        };
+        if cut == 0 {
+            scanned = buf.len() as u64;
+        }
+        let mut pos: u64 = 0;
+        while pos < cut {
+            let end = next_stream_span(&(&buf)[..cut as usize], pos, sep, STREAM_MAX_BYTES);
+            let got = run_filter_chunk(
+                &(&buf)[pos as usize..end as usize],
+                o,
+                rem,
+                &mut out,
+                &mut stage,
+            )
+            .map_err(rt::OneOf2::B)?;
+            if got > 0 {
+                matched = true;
+                if let Some(left) = rem {
+                    if left == 0 || got >= left {
+                        return Ok(true);
+                    }
+                    rem = Some(left - got);
+                }
+            }
+            pos = end;
+        }
+        if cut > 0 && !eof {
+            consume_stream_buf(&mut buf, cut);
+            scanned = buf.len() as u64;
+        }
+        target = if matches!(rem, Some(_)) {
+            (target * 2).min(STREAM_MAX_BYTES)
+        } else {
+            STREAM_MAX_BYTES
+        };
+    }
+    Ok(matched)
 }
 
 pub(crate) fn write_help_or_version(text: &str) -> Result<(), OutFault> {
@@ -3716,7 +4101,10 @@ pub(crate) fn write_help_or_version(text: &str) -> Result<(), OutFault> {
     Ok(())
 }
 
-pub(crate) fn run_options(o: &Options) -> Result<u8, rt::OneOf2<IoError, OutFault>> {
+pub(crate) fn run_options(
+    o: &Options,
+    stdio: StdioMode,
+) -> Result<u8, rt::OneOf2<IoError, OutFault>> {
     if let Task::Help(text) = &o.task {
         write_help_or_version(text).map_err(rt::OneOf2::B)?;
         return Ok(0);
@@ -3729,56 +4117,63 @@ pub(crate) fn run_options(o: &Options) -> Result<u8, rt::OneOf2<IoError, OutFaul
         write_help_or_version(script).map_err(rt::OneOf2::B)?;
         return Ok(0);
     }
+    if !o.sort && !matches!(stdio, StdioMode::Buffered) {
+        return Ok(if stream_nosort(o, stdio)? { 0 } else { 1 });
+    }
     let buf: Bytes = read_all_bytes(o).map_err(rt::OneOf2::A)?;
     let mut out: Bytes = Bytes::with_capacity(rt::io::STDOUT_BUFFER_BYTES as usize);
-    let matched: bool = match filter_text(&buf, o, &mut out, true) {
-        Ok(v) => v,
-        Err(IoError { kind, .. }) => {
-            if matches!(kind, IoKind::BrokenPipe) {
-                return Err(rt::OneOf2::B(OutFault::BrokenPipe));
-            } else {
-                return Err(rt::OneOf2::B(OutFault::Io(kind)));
-            }
-        }
-    };
-    if matched { Ok(0) } else { Ok(1) }
+    let mut stage: Vec<u8> = Vec::new();
+    if run_filter_chunk(&buf, o, o.limit, &mut out, &mut stage).map_err(rt::OneOf2::B)? > 0 {
+        Ok(0)
+    } else {
+        Ok(1)
+    }
 }
 
-pub(crate) fn run_raw_words(raw: &[Bytes]) -> Result<u8, rt::OneOf3<IoError, OutFault, RawFault>> {
-    let o: Options = parse_raw_args_from(raw).map_err(rt::OneOf3::C)?;
-    Ok(run_options(&o).map_err(|e| match e {
-        rt::OneOf2::A(e) => rt::OneOf3::A(e),
-        rt::OneOf2::B(e) => rt::OneOf3::B(e),
-    })?)
+pub(crate) fn exec_raw_words_with(raw: &[Bytes], stdio: StdioMode) -> u8 {
+    let err: Str = match 'try_96: {
+        return match run_options(
+            &(match parse_raw_args_from(raw) {
+                Ok(v) => v,
+                Err(e) => break 'try_96 Err(rt::OneOf3::C(e)),
+            }),
+            stdio,
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                break 'try_96 Err(match e {
+                    rt::OneOf2::A(e) => rt::OneOf3::A(e),
+                    rt::OneOf2::B(e) => rt::OneOf3::B(e),
+                });
+            }
+        };
+    } {
+        Ok(v) => v,
+        Err(rt::OneOf3::B(OutFault::BrokenPipe)) => return 0,
+        Err(rt::OneOf3::B(OutFault::Io(kind))) => rt::text(&[&"hfzf: <stdout>: ", &kind]),
+        Err(rt::OneOf3::C(RawFault::Usage)) => Str::lit("hfzf: bad arguments; see hfzf --help"),
+        Err(rt::OneOf3::C(RawFault::BadUtf8(msg))) => rt::text(&[&"hfzf: ", &msg]),
+        Err(rt::OneOf3::A(IoError { kind, path })) => rt::text(&[&"hfzf: ", &path, &": ", &kind]),
+    };
+    rt::sys::stdio::eprintln(&err);
+    2
 }
 
 pub fn exec_raw_words(raw: &[Bytes]) -> u8 {
-    match run_raw_words(raw) {
-        Ok(v) => v,
-        Err(rt::OneOf3::B(OutFault::BrokenPipe)) => 0,
-        Err(rt::OneOf3::B(OutFault::Io(kind))) => {
-            rt::sys::stdio::eprintln(&rt::text(&[&"hfzf: <stdout>: ", &kind]));
-            2
-        }
-        Err(rt::OneOf3::C(RawFault::Usage)) => {
-            rt::sys::stdio::eprintln("hfzf: bad arguments; see hfzf --help");
-            2
-        }
-        Err(rt::OneOf3::C(RawFault::BadUtf8(msg))) => {
-            rt::sys::stdio::eprintln(&rt::text(&[&"hfzf: ", &msg]));
-            2
-        }
-        Err(rt::OneOf3::A(IoError { kind, path })) => {
-            rt::sys::stdio::eprintln(&rt::text(&[&"hfzf: ", &path, &": ", &kind]));
-            2
-        }
-    }
+    exec_raw_words_with(raw, StdioMode::Buffered)
 }
 
 pub fn main() -> u8 {
     {
         rt::sys::process::ignore_sigpipe();
         let raw_args: Vec<Bytes> = rt::os::args_bytes();
-        exec_raw_words(&raw_args)
+        let out_st: Option<Stat> = { stat_raw_fd(1) };
+        match out_st {
+            Some(s) if matches!(s.kind, FileKind::File) => {
+                exec_raw_words_with(&raw_args, StdioMode::NativeFile(s.file_id()))
+            }
+            Some(_) => exec_raw_words_with(&raw_args, StdioMode::NativeStream),
+            None => exec_raw_words(&raw_args),
+        }
     }
 }

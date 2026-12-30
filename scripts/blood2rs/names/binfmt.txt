@@ -8,9 +8,12 @@ std.Set.insert
 std.Set.is_empty
 std.Set.len
 std.Set.new
+std.Vec.into_str_lossy
+std.Vec.resize_u8
+std.Vec.sort_by
+std.Vec.sort_u64
 std.bind.put_u64_varint
 std.bind.read_uleb128
-std.bytes.Bytes.into_str_lossy
 std.bytes.Reader.is_empty
 std.bytes.Reader.new
 std.bytes.Reader.peek_u8
@@ -20,33 +23,10 @@ std.bytes.Reader.seek
 std.bytes.Reader.skip
 std.bytes.Reader.u16_be
 std.bytes.Reader.u16_le
-std.bytes.Reader.u32_be
 std.bytes.Reader.u32_le
-std.bytes.Reader.u64_be
 std.bytes.Reader.u64_le
 std.bytes.Reader.u8
 std.bytes.Reader.view_of
-std.bytes.Writer.into_vec
-std.bytes.Writer.len
-std.bytes.Writer.new
-std.bytes.Writer.push_bytes
-std.bytes.Writer.push_u16_be
-std.bytes.Writer.push_u16_le
-std.bytes.Writer.push_u32_be
-std.bytes.Writer.push_u32_le
-std.bytes.Writer.push_u64_be
-std.bytes.Writer.push_u64_le
-std.bytes.Writer.push_u8
-std.bytes.Writer.put_bytes
-std.bytes.Writer.put_u16_le
-std.bytes.Writer.put_u32_be
-std.bytes.Writer.put_u32_le
-std.bytes.Writer.put_u64_be
-std.bytes.Writer.put_u64_le
-std.bytes.Writer.put_u8
-std.bytes.Writer.resize
-std.bytes.Writer.view_of
-std.bytes.Writer.with_capacity
 std.bytes.eq
 std.bytes.find
 std.bytes.find_byte
@@ -66,7 +46,5 @@ type Reader
 type Result
 type Reverse
 type Set
-type Tape
 type VarintStatus
 type Vec
-type Writer

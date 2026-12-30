@@ -720,7 +720,8 @@ fn json_each_json_tree_trigger_correlation_hidden_columns_and_prepare_exec_parit
     {
         let _fs = MemRoot::new();
 
-        let db = Database::open_writer("/jtvf_r2.db", "/")?;
+        let mut db = Database::open_writer("/jtvf_r2.db", "/")?;
+        db.set_random_seed([0x42; 32])?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         jtvf_exec(db, "CREATE TABLE a1(k INT); INSERT INTO a1 VALUES (1);")?;
@@ -1359,7 +1360,8 @@ fn json_each_json_tree_outer_scope_tracking_and_scalar_subquery_edge_cases() -> 
     {
         let _fs = MemRoot::new();
 
-        let db = Database::open_writer("/jtvf_r5.db", "/")?;
+        let mut db = Database::open_writer("/jtvf_r5.db", "/")?;
+        db.set_random_seed([0x42; 32])?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         jtvf_exec_ok(db, "e1", "CREATE TABLE tr(id INTEGER PRIMARY KEY, x INT)");
@@ -1884,7 +1886,8 @@ fn json_each_json_tree_exists_projection_stripping_and_correlated_cte_caching() 
     {
         let _fs = MemRoot::new();
 
-        let db = Database::open_writer("/jtvf_r6.db", "/")?;
+        let mut db = Database::open_writer("/jtvf_r6.db", "/")?;
+        db.set_random_seed([0x42; 32])?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         // EXISTS(SELECT DISTINCT ...) with explicit zero/negative OFFSET does not skip execution,
@@ -2235,7 +2238,8 @@ fn json_each_json_tree_trailing_join_guards_alias_resolution_and_truth_keywords(
     {
         let _fs = MemRoot::new();
 
-        let db = Database::open_writer("/jtvf_r7.db", "/")?;
+        let mut db = Database::open_writer("/jtvf_r7.db", "/")?;
+        db.set_random_seed([0x42; 32])?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         // trailing INNER JOIN ON falsy guards skip i >= 1 TVFs even when sources[0] is not a TVF,
@@ -2649,7 +2653,8 @@ fn json_each_json_tree_nested_alias_depth_and_boolean_short_circuit_scheduling()
     {
         let _fs = MemRoot::new();
 
-        let db = Database::open_writer("/jtvf_r8.db", "/")?;
+        let mut db = Database::open_writer("/jtvf_r8.db", "/")?;
+        db.set_random_seed([0x42; 32])?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         // synthetic alias probe depth stays below u32.MAX across nested per-row subs.
@@ -3285,7 +3290,8 @@ fn json_each_json_tree_syntactic_zero_folding_absorbed_constants_and_order_by_pu
     {
         let _fs = MemRoot::new();
 
-        let db = Database::open_writer("/jtvf_r10.db", "/")?;
+        let mut db = Database::open_writer("/jtvf_r10.db", "/")?;
+        db.set_random_seed([0x42; 32])?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         // positive syntactic int-literal tracking excludes -?, -0, -1, +0, >i32::MAX, 0_0, and COLLATE.
@@ -3669,7 +3675,8 @@ fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restorati
     {
         let _fs = MemRoot::new();
 
-        let db = Database::open_writer("/jtvf_r11.db", "/")?;
+        let mut db = Database::open_writer("/jtvf_r11.db", "/")?;
+        db.set_random_seed([0x42; 32])?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         // 35-deep nested row comparison finishes immediately (no 2^35 duplicate probe walk).
@@ -5014,6 +5021,7 @@ fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restorati
         ];
         for (sql, desc, want) in nd_cases.iter() {
             let mut q = parse_select(sql)?;
+            q.sql = live_sql(&db.session.pager);
             let mut env = Scope {
                 tables: Vec::new(),
                 retained: 0,
@@ -5101,6 +5109,7 @@ fn json_each_json_tree_deep_row_comparisons_collate_provenance_and_cte_restorati
             let mut q_err = parse_select(
                 "SELECT rowid FROM nd_fts WHERE nd_fts MATCH substr('alpha beta', 1 + (random() & 1) * 6, 5) AND nd_fts MATCH NULL",
             )?;
+            q_err.sql = live_sql(&db.session.pager);
             let mut env_err = Scope {
                 tables: Vec::new(),
                 retained: 0,
@@ -5170,7 +5179,8 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
     {
         let _fs = MemRoot::new();
 
-        let db = Database::open_writer("/jtvf_subq_guards.db", "/")?;
+        let mut db = Database::open_writer("/jtvf_subq_guards.db", "/")?;
+        db.set_random_seed([0x42; 32])?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE t(x INT); INSERT INTO t VALUES(-9223372036854775808);")?;
@@ -6389,6 +6399,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
         // Projection shadowing reuses a single literal-one ExprId, keeps SetTest.probe synced with args[base],
         // and enforces the active retained-memory budget before allocating.
         let mut qs = parse_select("SELECT 1")?;
+        qs.sql = live_sql(&db.session.pager);
         let qf0 = qs.facts.len() as u64;
         for _ in qf0..qs.exprs.len() as u64 {
             qs.facts.push(ExprFacts {
@@ -7030,6 +7041,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
         assert!(g8_pin.q_cap_bytes == 32 && pin_remaining(&g8_pin) == 68);
         // Under BLOOD_RT_GUARD=1 (exact Vec.with_capacity(8)), exercise live 8 -> 16 q.args growth and remaining budget.
         let mut q8 = parse_select("SELECT 1")?;
+        q8.sql = live_sql(&db.session.pager);
         let q8f0 = q8.facts.len() as u64;
         for _ in q8f0..q8.exprs.len() as u64 {
             q8.facts.push(ExprFacts {
@@ -7205,6 +7217,7 @@ fn json_each_json_tree_correlated_budgets_outer_refs_skip_proj_rowscalar_and_pre
             return Err(Error::Corrupt.into());
         };
         let mut qg = parse_select("SELECT 1 FROM u1 CROSS JOIN um CROSS JOIN u0")?;
+        qg.sql = live_sql(&db.session.pager);
         let qgf0 = qg.facts.len() as u64;
         for _ in qgf0..qg.exprs.len() as u64 {
             qg.facts.push(ExprFacts {
@@ -7928,7 +7941,8 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
     {
         let _fs = MemRoot::new();
 
-        let db = Database::open_writer("/jtvf_retained_cap.db", "/")?;
+        let mut db = Database::open_writer("/jtvf_retained_cap.db", "/")?;
+        db.set_random_seed([0x42; 32])?;
         let mut db_scope = Scoped::new(db, Database::close);
         let db = &mut *db_scope;
         let _ = db.exec("CREATE TABLE p(k INT, v INT); INSERT INTO p VALUES(1, 2); CREATE TABLE kv(k INT); INSERT INTO kv VALUES(1);")?;
@@ -8822,6 +8836,7 @@ fn json_each_json_tree_describe_only_outer_refs_cleanup_and_join_next_result_bud
         acc.results.retained = u64::MAX;
         assert_eq!(join_probe_cap(u64::MAX, &acc, 0), 0);
         acc.tvf_retained = 0;
+        qg.sql = live_sql(&db.session.pager);
         let e_x = ExprId {
             raw: qg.exprs.len() as u64 as u32,
         };

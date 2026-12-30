@@ -329,13 +329,6 @@ pub fn write_cursor_color_reset(out: &mut Bytes) {
 rt::push_bytes(out, "\u{1b}]112\u{7}".as_bytes());
 }
 
-/// How `tenc_push_osc66_bytes` handles payloads whose sanitized text is empty.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Osc66Empty {
-AllowEmpty,
-PaintSpaces,
-}
-
 /// Appends the OSC 66 explicit-width header (`ESC ] 66 ; w=<width> ;`).
 pub(crate) fn tenc_push_osc66_open(out: &mut Bytes, width: u64) {
 rt::push_bytes(out, "\u{1b}]66;w=".as_bytes());
@@ -346,8 +339,9 @@ rt::push_byte(out, b';');
 /// Appends `b` wrapped in OSC 66 (`ESC ] 66 ; w=<width> ; <sanitized> ST`) via the shared bounded
 /// sanitizer in `sanitize.blood`, bounding the sanitized payload to `OSC66_MAX_TEXT_BYTES` without
 /// growing `out` past the cap. Replaces any payload exceeding the cap (or containing invalid UTF-8
-/// when `invalid is .Abort`) with `STALE_POOL_GLYPH`.
-pub(crate) fn tenc_push_osc66_bytes(out: &mut Bytes, width: u64, b: &[u8], empty: Osc66Empty, invalid: TsanInvalid) {
+/// when `invalid is .Abort`) with `STALE_POOL_GLYPH`, and paints `width` ASCII spaces when the
+/// sanitized payload is empty. Callers pass `width` in `1..=7`.
+pub(crate) fn tenc_push_osc66_bytes(out: &mut Bytes, width: u64, b: &[u8], invalid: TsanInvalid) {
 let frame_start = out.len() as u64;
 tenc_push_osc66_open(out, width);
 let payload_start = out.len() as u64;
@@ -357,7 +351,7 @@ out.truncate(frame_start as usize);
 tenc_push_osc66_scalar(out, width, STALE_POOL_GLYPH);
 return;
 }
-if out.len() as u64 == payload_start && matches!(empty, Osc66Empty::PaintSpaces) {
+if out.len() as u64 == payload_start {
 out.truncate(frame_start as usize);
 out.resize((out.len() as u64 + width) as usize, 32);
 return;
@@ -366,14 +360,18 @@ rt::push_bytes(out, "\u{1b}\\".as_bytes());
 }
 
 /// Appends OSC 66 explicit-width text (`ESC ] 66 ; w=N ; text ST`), clamping `w` to 7 and padding
-/// with trailing spaces when `width > 7` (kitty/foot contract). Payloads whose sanitized text
-/// exceeds 4096 bytes fall back to `'?'` without growing the appended payload past 4096 bytes
+/// with trailing spaces when `width > 7` (kitty/foot contract). Writes nothing when `width == 0`,
+/// and writes `width` ASCII spaces when the sanitized payload is empty. Payloads whose sanitized
+/// text exceeds 4096 bytes fall back to `'?'` without growing the appended payload past 4096 bytes
 /// (existing bytes in `out`, OSC 66 framing, and width padding are additional). Intended for
 /// direct terminal output (not multiplexer passthrough).
 pub fn write_explicit_width(out: &mut Bytes, width: u32, text: &str) {
+if width == 0 {
+return;
+}
 let clamped = (width as u64).min(7);
 let tb = text.as_bytes();
-tenc_push_osc66_bytes(out, clamped, tb, Osc66Empty::AllowEmpty, TsanInvalid::ReplaceChar);
+tenc_push_osc66_bytes(out, clamped, tb, TsanInvalid::ReplaceChar);
 if width > 7 {
 out.resize((out.len() as u64 + (width - 7) as u64) as usize, 32);
 }
@@ -1716,7 +1714,7 @@ if w == 1 && tenc_is_kitty_placeholder(raw) {
 rt::push_bytes(out, raw);
 false
 } else {
-tenc_push_osc66_bytes(out, w, raw, Osc66Empty::PaintSpaces, TsanInvalid::Abort);
+tenc_push_osc66_bytes(out, w, raw, TsanInvalid::Abort);
 true
 }
 }
@@ -2156,7 +2154,8 @@ e.cursor_known = true;
 
 /// Appends the bytes that bring the terminal from `front` to `next` (plus the cursor), then
 /// commits `next` into `front`. A frame that scrolls or writes a cell is bracketed in DEC mode
-/// 2026 when `e.sync`; one that only moves, shows or hides the cursor is not, and one that changes
+/// 2026 when `e.sync`; one that only closes a lingering OSC 8 link or updates the cursor is not,
+/// and one that changes
 /// nothing appends nothing. Returns the number of bytes appended.
 ///
 /// At `let changed: u64 = settle_damage(mut g);`: Rows cleared and painted again the same are
@@ -2172,7 +2171,8 @@ e.pal_dirty = false;
 e.depth_dirty = false;
 }
 let changed: u64 = settle_damage(g);
-if e.sync && (changed > 0 || erased) {
+let sync_open = e.sync && (changed > 0 || erased);
+if sync_open {
 write_private_mode(out, MODE_SYNC, true);
 }
 let body: u64 = out.len() as u64;
@@ -2192,9 +2192,10 @@ if !drew {
 out.truncate(start as usize);
 }
 td_finish_cursor(g, e, out);
-if drew && e.sync {
+if drew && sync_open {
+let esu_from = out.len() as u64;
 write_private_mode(out, MODE_SYNC, false);
-e.stats.sync_bytes = e.stats.sync_bytes + (body - start) + 8;
+e.stats.sync_bytes = e.stats.sync_bytes + (body - start) + (out.len() as u64 - esu_from);
 }
 if hashed {
 commit_hashed(g);

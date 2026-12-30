@@ -7,6 +7,38 @@ pub anchor: u64,
 pub caret: u64,
 }
 
+impl Selection {
+/// Lower UTF-8 byte offset of `s`; reversed selections (`anchor > caret`) are legal.
+#[inline]
+pub fn start(self) -> u64 {
+if self.anchor < self.caret {
+self.anchor
+} else {
+self.caret
+}
+}
+}
+
+impl Selection {
+/// Upper UTF-8 byte offset of `s`; reversed selections (`anchor > caret`) are legal.
+#[inline]
+pub fn end(self) -> u64 {
+if self.anchor > self.caret {
+self.anchor
+} else {
+self.caret
+}
+}
+}
+
+impl Selection {
+/// Returns `true` when `s` is a collapsed caret (`anchor == caret`).
+#[inline]
+pub fn is_empty(self) -> bool {
+self.anchor == self.caret
+}
+}
+
 /// Half-open UTF-8 byte span `[start, end)` in a `Document`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ByteSpan {
@@ -63,12 +95,13 @@ pub(crate) newlines: u64,
 pub(crate) rev: u64,
 pub(crate) history: History,
 pub(crate) last_delta: Option<EditDelta>,
+pub(crate) last_caret: Option<u64>,
 }
 
 impl Document {
 pub fn new(text: Str, limit: HistoryLimit) -> Document {
 let newlines: u64 = rt::bytes::count_byte(text.as_bytes(), 10);
-Document { text, newlines, rev: 0, history: History::new(limit), last_delta: None }
+Document { text, newlines, rev: 0, history: History::new(limit), last_delta: None, last_caret: None }
 }
 }
 
@@ -93,6 +126,19 @@ impl Document {
 #[inline]
 pub fn redo_len(&self) -> u64 {
 self.history.redo_len()
+}
+}
+
+impl Document {
+/// Caret UTF-8 byte offset for the latest committed edit. Returns `.None` after `Document.new`
+/// (revision 0), `.Some` of the post-edit caret (end of the inserted span, snapped to `.After`)
+/// after `Edit.Replace` or `Edit.Redo`, and `.Some` of the cluster-snapped pre-edit
+/// `Edit.Replace.selection.caret` after `Edit.Undo`. A rejected `Document.apply` (returning
+/// `.None`, such as a stale revision, out-of-bounds selection, no-op, or empty history) leaves
+/// it unchanged.
+#[inline]
+pub fn last_caret(&self) -> Option<u64> {
+self.last_caret
 }
 }
 

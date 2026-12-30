@@ -92,7 +92,8 @@ TiCprScan::NotCpr
 /// Parses the CSI whose parameters start at `from` with exclusive byte bound `limit`. `fin` is 0
 /// when the input ends first, 1 when a non-CSI byte interrupts the sequence, and 2 when `i >= limit`
 /// (the caller drains the remaining parameter/intermediate bytes through the final byte).
-/// For SGR mouse (`marker == '<'`), leading `'-'` on coordinate fields 1 and 2 clamps to 0.
+/// For SGR mouse (`marker == '<'`), leading `'-'` on coordinate fields 1 and 2 clamps to 0, and
+/// anything other than three non-empty `;`-separated fields (no `:`) sets `inter` to `0xff`.
 pub(crate) fn ti_parse_csi_bounded(input: &[u8], from: u64, limit: u64) -> TiCsi {
 let first: u8 = if from < input.len() as u64 {
 input[from as usize]
@@ -145,7 +146,9 @@ continue;
 continue;
 };
 } else if b == 0x3b || b == 0x3a || (b >= 0x40 && b <= 0x7e) {
-if neg && (!has_digit || b == 0x3a) {
+// SGR mouse requires three non-empty ';'-separated fields (no ':'); neg is only set
+// when marker == '<', so this also rejects bare '-' and '-n:' coordinates.
+if marker == b'<' && (!has_digit || b == 0x3a || (b == 0x3b && field >= 2) || (b >= 0x40 && field != 2)) {
 c.inter = 0xff;
 }
 let val: u64 = if neg {
@@ -304,16 +307,13 @@ return unknown;
 ti_typed(code as u32, mods)
 }
 
-/// Lowest pressed mouse button bit (0..2) in `held`, or 3 if none are held.
+/// Lowest pressed mouse button bit (0..2 or 4..7) in `held`, or 3 if none are held.
 pub(crate) fn ti_lowest_held(held: u8) -> u8 {
-if (held & 1) != 0 {
-0
-} else if (held & 2) != 0 {
-1
-} else if (held & 4) != 0 {
-2
-} else {
+let active = held & 0xf7;
+if active == 0 {
 3
+} else {
+active.trailing_zeros() as u8
 }
 }
 
@@ -487,7 +487,7 @@ kind = MOUSE_SCROLL_UP + low as u8;
 } else if !extra && low == 3 {
 // X10 and ConEmu encode release with button 3; resolve to the lowest held button.
 let held: u8 = ti_lowest_held(form.held_buttons);
-if release && held < 3 {
+if release && held != 3 {
 kind = MOUSE_RELEASE;
 button = held;
 } else {
@@ -531,6 +531,43 @@ Event::Mouse { kind, button, mods, col: if w == 0 {
 ((r % h) * 256 / h) as u8
 } }
 }
+}
+
+/// Decodes an X10 mouse report starting at `start` whose 3 raw payload bytes (`Cb Cx Cy`) begin at
+/// `payload`. Treats `0x00..=0x1f` in `Cb` and `0x01..=0x1f` in `Cx`/`Cy` as an interrupted report
+/// and aborts before that byte so a truncated report does not swallow a following keystroke (such
+/// as `Ctrl+Space`, `Ctrl+C`, or `ESC`); older terminals that wrap X10 coordinates past 223 into
+/// `0x01..=0x1f` instead of clamping or using SGR 1006 are not supported on this path. Keeps `0x00`
+/// in `Cx`/`Cy` (xterm's past-end coordinate marker for 223) and `0x7f` (94). X10 coordinates are
+/// always cells, and an unpaired release defaults to button 0 because X10 omits the released
+/// button number.
+pub(crate) fn decode_x10_mouse(input: &[u8], start: u64, payload: u64, final_: bool, form: InputForm) -> TiPiece {
+let have = input.len() as u64 - payload;
+let avail = payload + have.min(3);
+for k in payload..avail {
+let pb = input[k as usize];
+if pb <= 0x1f && (pb != 0 || k == payload) {
+return TiPiece { ev: Event::Unknown(ti_span(start, k)), n: k - start, proto: Some(RawProtocol::Csi), drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false };
+}
+}
+if have < 3 {
+if !final_ {
+return TiPiece { ev: Event::None, n: 0, proto: None, drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false };
+}
+return TiPiece { ev: Event::Unknown(ti_span(start, input.len() as u64)), n: input.len() as u64 - start, proto: Some(RawProtocol::Csi), drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false };
+}
+let cb: u64 = (input[payload as usize] as u64 + 256 - 32) & 0xff;
+let col: u64 = ((input[(payload + 1) as usize] as u64 + 256 - 33) & 0xff) + 1;
+let row: u64 = ((input[(payload + 2) as usize] as u64 + 256 - 33) & 0xff) + 1;
+// Exclude motion (32), wheel (64), and extra-button (128) bits so cb=131 stays a press.
+let release = (cb & 0xe3) == 3;
+let mut xf = form;
+xf.pixels = false;
+if release && ti_lowest_held(xf.held_buttons) == 3 {
+xf.held_buttons = 1;
+}
+let after = payload + 3;
+TiPiece { ev: ti_mouse(cb, col, row, release, xf, Event::Unknown(ti_span(start, after))), n: after - start, proto: Some(RawProtocol::Csi), drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false }
 }
 
 /// A size report's fields after its leading 48: rows, columns, then height and width in pixels.
@@ -603,7 +640,11 @@ ti_mods(c.p0, opts)
 };
 ti_key(KEY_TAB, MOD_SHIFT | lmods)
 } else if c.fin == b'I' || c.fin == b'O' {
+if c.end == esc + 3 {
 Event::Focus(c.fin == b'I')
+} else {
+unknown
+}
 } else if c.fin == b't' {
 if c.p0 == 48 {
 ti_resize(c, true)
@@ -613,7 +654,7 @@ unknown
 } else if c.fin == b'R' {
 // F3 shares CSI R / CSI 1;N R / CSI N R with cursor position reports; bound modifiers to <= 256
 // so wide-terminal row-1 CPRs (e.g. CSI 1;300 R) stay Unknown/CPR, and ignore under Kitty mode.
-if !form.kitty_active && !form.expect_cpr && ((c.p0 <= 256 && !c.has_semi) || (c.p0 == 1 && c.p1 >= 2 && c.p1 <= 256)) {
+if !form.kitty_active && ((c.p0 <= 256 && !c.has_semi) || (!form.expect_cpr && c.p0 == 1 && c.p1 >= 2 && c.p1 <= 256)) {
 let k = KEY_F1 + 2;
 let lmods = if c.has_semi {
 mods
@@ -731,9 +772,9 @@ avail
 };
 while k > 0 {
 let start: u64 = input.len() as u64 - k;
-let ok: bool = 'find_10: { for j in 0..k {
+let ok: bool = 'find_11: { for j in 0..k {
 if input[(start + j) as usize] != TI_PASTE_END[j as usize] {
-break 'find_10 false;
+break 'find_11 false;
 }
 }
 true
@@ -781,9 +822,9 @@ let held = (d.paste_seg_len as u64).min(5);
 let need = 6 - held;
 let avail = input.len() as u64 - cur_b;
 let check = avail.min(need);
-let matches = 'find_12: { for j in 0..check {
+let matches = 'find_13: { for j in 0..check {
 if input[(cur_b + j) as usize] != TI_PASTE_END[(held + j) as usize] {
-break 'find_12 false;
+break 'find_13 false;
 }
 }
 true
@@ -1154,24 +1195,7 @@ TiPiece { ev: Event::Unknown(ti_span(esc, c.end)), n: c.end - esc, proto: Some(R
 } else if c.marker == 0 && c.inter == 0 && c.fin == b'~' && c.p0 == 200 && !c.extra_nonzero && c.p1 == 0 && c.p2 == 0 && c.p3 == 0 && c.p4 == 0 && c.sub1 == 0 && c.shifted == 0 && c.base == 0 {
 TiPiece { ev: Event::Paste(ti_span(c.end, c.end)), n: c.end - esc, proto: Some(RawProtocol::Csi), drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false }
 } else if c.marker == 0 && c.inter == 0 && c.fin == b'M' && c.end == esc + 3 {
-// Legacy X10 mouse: ESC [ M Cb Cx Cy (3 raw bytes follow).
-if c.end + 3 > input.len() as u64 {
-if !final_ {
-TiPiece { ev: Event::None, n: 0, proto: None, drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false }
-} else {
-TiPiece { ev: Event::Unknown(ti_span(esc, input.len() as u64)), n: input.len() as u64 - esc, proto: Some(RawProtocol::Csi), drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false }
-}
-} else {
-let b0: u8 = input[c.end as usize];
-let b1: u8 = input[(c.end + 1) as usize];
-let b2: u8 = input[(c.end + 2) as usize];
-let cb: u64 = (b0 as u64 + 256 - 32) & 0xff;
-let col: u64 = ((b1 as u64 + 256 - 33) & 0xff) + 1;
-let row: u64 = ((b2 as u64 + 256 - 33) & 0xff) + 1;
-let release: bool = (cb & 3) == 3 && (cb & 96) == 0;
-let after = c.end + 3;
-TiPiece { ev: ti_mouse(cb, col, row, release, form, Event::Unknown(ti_span(esc, after))), n: after - esc, proto: Some(RawProtocol::Csi), drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false }
-}
+decode_x10_mouse(input, esc, c.end, final_, form)
 } else {
 let ev = ti_csi_event(c, esc, form, trusted_report, opts);
 let is_cpr = c.marker == 0 && c.inter == 0 && c.fin == b'R' && matches!(ev, Event::Unknown(_)) && (match ti_scan_cpr(input, esc) {
@@ -1278,6 +1302,17 @@ ti_key(k, mods)
 TiPiece { ev, n: after - esc, proto: Some(RawProtocol::Ss3), drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false }
 }
 }
+}
+} else if b == 27 && esc + 2 < input.len() as u64 && (input[(esc + 2) as usize] == b'[' || input[(esc + 2) as usize] == b'O') {
+// Split off the first ESC once a CSI or SS3 body byte follows, while keeping a bare
+// ESC ESC (or a 3-byte tail at timeout) as Alt+Escape. Control strings and recognized
+// CSI replies are already intercepted by ti_lead in ti_stream_key.
+if esc + 3 >= input.len() as u64 && !final_ {
+TiPiece { ev: Event::None, n: 0, proto: None, drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false }
+} else if esc + 3 < input.len() as u64 && input[(esc + 3) as usize] >= 0x20 && input[(esc + 3) as usize] <= 0x7e {
+TiPiece { ev: ti_key(KEY_ESCAPE, 0), n: 1, proto: None, drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false }
+} else {
+TiPiece { ev: ti_key(KEY_ESCAPE, MOD_ALT), n: 2, proto: None, drain_proto: None, is_cpr: false, kitty_text_off: 0, kitty_text_end: 0, kitty_more_text: false }
 }
 } else {
 let mut at: u64 = esc + 1;

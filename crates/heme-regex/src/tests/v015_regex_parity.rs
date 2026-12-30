@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -77,8 +81,8 @@ None => false,
 }
 
 /// The bytes of `s`, held so a `[u8]` view of them stays valid.
-pub(crate) fn v015_bytes(s: &str) -> Bytes {
-let mut b: Bytes = Bytes::with_capacity(s.len() + 1);
+pub(crate) fn v015_bytes(s: &str) -> Vec<u8> {
+let mut b: Vec<u8> = Vec::with_capacity(s.len() + 1);
 rt::push_bytes(&mut b, s.as_bytes());
 b
 }
@@ -91,16 +95,16 @@ Ok(Some(match Matcher::compile(pattern, CompileOptions { word: true, budget: Bud
 }
 
 /// `tag` followed by one raw byte `b`, held so a `[u8]` view of it stays valid.
-pub(crate) fn v015_raw(tag: &str, b: u8) -> Bytes {
-let mut out: Bytes = Bytes::with_capacity(tag.len() + 2);
+pub(crate) fn v015_raw(tag: &str, b: u8) -> Vec<u8> {
+let mut out: Vec<u8> = Vec::with_capacity(tag.len() + 2);
 rt::push_bytes(&mut out, tag.as_bytes());
 rt::push_byte(&mut out, b);
 out
 }
 
 /// One raw byte `b` followed by `tag`, held so a `[u8]` view of it stays valid.
-pub(crate) fn v015_raw_pre(b: u8, tag: &str) -> Bytes {
-let mut out: Bytes = Bytes::with_capacity(tag.len() + 2);
+pub(crate) fn v015_raw_pre(b: u8, tag: &str) -> Vec<u8> {
+let mut out: Vec<u8> = Vec::with_capacity(tag.len() + 2);
 rt::push_byte(&mut out, b);
 rt::push_bytes(&mut out, tag.as_bytes());
 out
@@ -189,7 +193,7 @@ out
 pub fn v015_first(pattern: &str, s: &str) -> Str {
 match v015_mat(pattern) {
 Some(m) => {
-let data: Bytes = v015_bytes(s);
+let data: Vec<u8> = v015_bytes(s);
 match find_bytes(&m, &data) {
 Some(sp) => rt::text(&[&sp.lo, &"-", &sp.hi]),
 None => Str::lit("none"),
@@ -203,7 +207,7 @@ None => Str::lit("refused"),
 pub fn v015_all(pattern: &str, s: &str) -> Str {
 match v015_mat(pattern) {
 Some(m) => {
-let data: Bytes = v015_bytes(s);
+let data: Vec<u8> = v015_bytes(s);
 let spans: Vec<Span> = find_all_bytes(&m, &data);
 let mut out: Str = Str::new();
 for k in 0..spans.len() as u64 {
@@ -526,7 +530,7 @@ assert!(false);
 return Ok(());
 };
 let line: Str = Str::lit("alpha bravo charlie delta echo foxtrot golf hotel\n");
-let mut arena: Bytes = Bytes::with_capacity((4 * 1024 * 1024 + 128) as usize);
+let mut arena: Vec<u8> = Vec::with_capacity((4 * 1024 * 1024 + 128) as usize);
 let mut i: u64 = 0;
 while i < 80000 {
 rt::push_bytes(&mut arena, line.as_bytes());
@@ -550,14 +554,14 @@ rt::testing::check(|| {
 // 64 arms stay with Teddy (its bucket ceiling), which is still leftmost-first.
 match v015_mat(&v015_alt("tok", 64)) {
 Some(m64) => {
-assert!(matches!(m64.teddy, Some(..)) && matches!(m64.wide, None));
+assert!(matches!(m64.prog.teddy, Some(..)) && matches!(m64.wide, None));
 },
 None => { assert!(false); },
 }
 // 65 arms switch to the automaton.
 match v015_mat(&v015_alt("tok", 65)) {
 Some(m65) => {
-assert!(matches!(m65.wide, Some(..)) && matches!(m65.teddy, None));
+assert!(matches!(m65.wide, Some(..)) && matches!(m65.prog.teddy, None));
 },
 None => { assert!(false); },
 }
@@ -607,8 +611,8 @@ assert_eq!(&*v015_word_first_raw(&pat.clone(), b"tok0000"), "0-7");
 assert_eq!(&*v015_word_first_raw(&pat.clone(), b"tok0000 "), "0-7");
 assert_eq!(&*v015_word_all_raw(&pat.clone(), b"tok0000 tok0001 tok0002"), "0-7,8-15,16-23");
 // Unicode `-w` finds nothing next to the stray byte, even around a scoped `(?-u)`.
-let mut trailing: Bytes = v015_raw("tok0000", 0xff);
-let leading: Bytes = v015_raw_pre(0xff, "tok0000");
+let mut trailing: Vec<u8> = v015_raw("tok0000", 0xff);
+let leading: Vec<u8> = v015_raw_pre(0xff, "tok0000");
 assert_eq!(&*v015_word_first_raw(&pat.clone(), &trailing), "none");
 assert_eq!(&*v015_word_first_raw(&pat.clone(), &leading), "none");
 assert_eq!(&*v015_word_first_raw(&rt::text(&[&"(?:(?-u)", &pat.clone(), &")"]), &trailing), "none");
@@ -645,7 +649,7 @@ assert_eq!(&*v015_word_first_raw(&pat.clone(), b"hello"), "none");
 assert_eq!(&*v015_word_first_raw(&pat.clone(), b"hello - h"), "6-7");
 assert_eq!(&*v015_word_first_raw(&pat.clone(), b"-"), "0-1");
 // The same classes beside a stray byte behave like every other `-w` pattern.
-let stray: Bytes = v015_raw("h", 0xff);
+let stray: Vec<u8> = v015_raw("h", 0xff);
 assert_eq!(&*v015_word_first_raw(&pat.clone(), &stray), "none");
 Ok(())
 });
@@ -655,8 +659,8 @@ Ok(())
 fn the_one_sided_halves_refuse_a_stray_ill_formed_byte_beside_them_on_both_engines() {
 rt::testing::check(|| {
 // The DFA: no scalar exists next to the stray byte, so a Unicode half cannot hold.
-let bad_pre: Bytes = v015_raw_pre(0xff, "foo ");
-let bad_post: Bytes = v015_raw(" foo", 0xff);
+let bad_pre: Vec<u8> = v015_raw_pre(0xff, "foo ");
+let bad_post: Vec<u8> = v015_raw(" foo", 0xff);
 assert_eq!(&*v015_first_raw("\\b{start-half}\\w+", &bad_pre), "none");
 assert_eq!(&*v015_first_raw("\\b{start-half}\\w+", &bad_post), "1-4");
 assert_eq!(&*v015_first_raw("\\w+\\b{end-half}", &bad_post), "none");
@@ -672,7 +676,7 @@ assert_eq!(&*v015_first_raw(&both, &bad_post), "none");
 assert_eq!(&*v015_first_raw(&both, &bad_pre), "none");
 assert_eq!(&*v015_first(&both, " foo "), "1-4");
 // Under `(?-u)` a raw byte is a non-word byte, so the pair matches between two strays.
-let mut strays: Bytes = v015_raw_pre(0xff, "foo");
+let mut strays: Vec<u8> = v015_raw_pre(0xff, "foo");
 rt::push_byte(&mut strays, 0xff);
 let ascii: Str = Str::lit("(?-u)\\b{start-half}\\w+?\\b{end-half}");
 assert_eq!(&*v015_first_raw(&ascii, &strays), "1-4");

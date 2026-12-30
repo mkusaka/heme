@@ -681,3 +681,88 @@ end_52__
 }
 });
 }
+
+#[test]
+fn ncdu_import_time_uses_recorded_hardlink_mtime_without_statting_live_paths() {
+rt::testing::check(|| {
+{
+let _layer_58 = rt::sys::SystemEnv::provide();
+let _layer_59 = rt::sys::SystemFs::provide();
+let _layer_60 = rt::sys::clock::Fixed::provide();
+
+let dir = fresh_dir("ncdu-hl-mtime")?;
+let end_57__ = 'defer_57: {
+// Live file on disk has a current (post-2023) mtime; import must ignore it.
+match rt::sys::fs::write(&join_host_path(&dir, "a"), &b"x".to_vec()) { Ok(v) => v, Err(e) => break 'defer_57 Err(e.into()) };
+let mut live_buf = Bytes::new();
+rt::push_bytes(&mut live_buf, "[1,0,{},[{\"name\":".as_bytes());
+push_json_raw_bytes(&mut live_buf, &dir.as_bytes().to_vec());
+rt::push_bytes(&mut live_buf, ",\"dev\":1,\"mtime\":1600000000},".as_bytes());
+rt::push_bytes(&mut live_buf, "{\"name\":\"a\",\"asize\":1,\"dsize\":4096,\"ino\":42,".as_bytes());
+rt::push_bytes(&mut live_buf, "\"hlnkc\":true,\"nlink\":2,\"mtime\":1700000000},".as_bytes());
+rt::push_bytes(&mut live_buf, "{\"name\":\"b\",\"asize\":1,\"dsize\":4096,\"ino\":42,".as_bytes());
+rt::push_bytes(&mut live_buf, "\"hlnkc\":true,\"nlink\":2,\"mtime\":1700000000}]]".as_bytes());
+let live_tree = match import_ncdu(&live_buf) { Ok(v) => v, Err(e) => break 'defer_57 Err(e.into()) };
+let mut opts = ReportOpts::default();
+opts.show_time = true;
+opts.summarize = true;
+let mut out = Bytes::new();
+let totals = render_du_tree_ext(&live_tree, opts, false, &mut out);
+assert!(totals.max_mtime == Some(1700000000));
+assert_eq!(&*(match bytes_str(&out) { Ok(v) => v, Err(e) => break 'defer_57 Err(e.into()) }), &*rt::text(&[&"4\t2023-11-14 22:13\t", &dir, &"\n"]));
+// Re-exporting and re-importing preserves the recorded hardlink mtime.
+let mut exp = Bytes::new();
+export_ncdu_mem(&live_tree, 1700000000, &mut exp);
+let rt_tree = match import_ncdu(&exp) { Ok(v) => v, Err(e) => break 'defer_57 Err(e.into()) };
+let mut rt_out = Bytes::new();
+let rt_totals = render_du_tree_ext(&rt_tree, opts, false, &mut rt_out);
+assert!(rt_totals.max_mtime == Some(1700000000));
+// Missing root path, same ino on distinct devs, and mtime only on the second link.
+let mut missing = Bytes::new();
+rt::push_bytes(&mut missing, "[1,0,{},[{\"name\":\"/nonexistent-bdu-ncdu-mtime\",\"dev\":1,".as_bytes());
+rt::push_bytes(&mut missing, "\"mtime\":1600000000},".as_bytes());
+rt::push_bytes(&mut missing, "[{\"name\":\"s1\",\"dev\":1,\"mtime\":1600000000},".as_bytes());
+rt::push_bytes(&mut missing, "{\"name\":\"a\",\"asize\":1,\"dsize\":4096,\"ino\":42,".as_bytes());
+rt::push_bytes(&mut missing, "\"hlnkc\":true,\"nlink\":2}],".as_bytes());
+rt::push_bytes(&mut missing, "[{\"name\":\"s2\",\"dev\":1,\"mtime\":1600000000},".as_bytes());
+rt::push_bytes(&mut missing, "{\"name\":\"b\",\"asize\":1,\"dsize\":4096,\"ino\":42,".as_bytes());
+rt::push_bytes(&mut missing, "\"hlnkc\":true,\"nlink\":2,\"mtime\":1700000000}],".as_bytes());
+rt::push_bytes(&mut missing, "[{\"name\":\"s3\",\"dev\":2,\"mtime\":1600000000},".as_bytes());
+rt::push_bytes(&mut missing, "{\"name\":\"c\",\"asize\":1,\"dsize\":4096,\"ino\":42,".as_bytes());
+rt::push_bytes(&mut missing, "\"hlnkc\":true,\"nlink\":2,\"mtime\":1750000000}]]]".as_bytes());
+let mt_tree = match import_ncdu(&missing) { Ok(v) => v, Err(e) => break 'defer_57 Err(e.into()) };
+let mut full_opts = ReportOpts::default();
+full_opts.show_time = true;
+let mut full_out = Bytes::new();
+let mt_totals = render_du_tree_ext(&mt_tree, full_opts, false, &mut full_out);
+assert!(mt_totals.max_mtime == Some(1750000000));
+let full_text = match bytes_str(&full_out) { Ok(v) => v, Err(e) => break 'defer_57 Err(e.into()) };
+// Canonical owner s1/a gets 1700000000; non-owner s2/b stays at s2's own mtime.
+let s1 = join_host_path("/nonexistent-bdu-ncdu-mtime", "s1");
+let s2 = join_host_path("/nonexistent-bdu-ncdu-mtime", "s2");
+let s3 = join_host_path("/nonexistent-bdu-ncdu-mtime", "s3");
+assert!(full_text.contains(&*rt::text(&[&"\t2023-11-14 22:13\t", &s1, &"\n"])));
+assert!(full_text.contains(&*rt::text(&[&"\t2020-09-13 12:26\t", &s2, &"\n"])));
+assert!(full_text.contains(&*rt::text(&[&"\t2025-06-15 15:06\t", &s3, &"\n"])));
+// Omitted mtime stays absent (does not clamp over a negative dir mtime); negative wins.
+let mut neg_buf = Bytes::new();
+rt::push_bytes(&mut neg_buf, "[1,0,{},[{\"name\":\"/nonexistent-bdu-neg\",\"mtime\":-86400},".as_bytes());
+rt::push_bytes(&mut neg_buf, "{\"name\":\"a\",\"asize\":1,\"dsize\":4096,\"ino\":7,".as_bytes());
+rt::push_bytes(&mut neg_buf, "\"hlnkc\":true,\"nlink\":2}]]".as_bytes());
+let mut neg_out = Bytes::new();
+let neg_t = render_du_tree_ext(&(match import_ncdu(&neg_buf) { Ok(v) => v, Err(e) => break 'defer_57 Err(e.into()) }), opts, false, &mut neg_out);
+assert!(neg_t.max_mtime == Some(-86400));
+let mut neg_hl = Bytes::new();
+rt::push_bytes(&mut neg_hl, "[1,0,{},[{\"name\":\"/nonexistent-bdu-neg2\",\"mtime\":-86400},".as_bytes());
+rt::push_bytes(&mut neg_hl, "{\"name\":\"a\",\"asize\":1,\"dsize\":4096,\"ino\":7,".as_bytes());
+rt::push_bytes(&mut neg_hl, "\"hlnkc\":true,\"nlink\":2,\"mtime\":-1}]]".as_bytes());
+let mut neg_hl_out = Bytes::new();
+let neg_hl_t = render_du_tree_ext(&(match import_ncdu(&neg_hl) { Ok(v) => v, Err(e) => break 'defer_57 Err(e.into()) }), opts, false, &mut neg_hl_out);
+assert!(neg_hl_t.max_mtime == Some(-1));
+Ok(())
+};
+let _ = rt::sys::fs::remove_tree(&dir);
+end_57__
+}
+});
+}

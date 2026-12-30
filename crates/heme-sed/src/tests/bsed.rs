@@ -1,7 +1,15 @@
 //! `apps/bsed/bsed_tests.blood`.
 use crate::*;
 #[allow(unused_imports)]
+use crate::tests_bracket_class::*;
+#[allow(unused_imports)]
+use crate::tests_gnu_compat::*;
+#[allow(unused_imports)]
+use crate::tests_parser::*;
+#[allow(unused_imports)]
 use crate::tests_posix::*;
+#[allow(unused_imports)]
+use crate::tests_raw_filename::*;
 
 // Helper types and zero-allocation budgets
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +86,8 @@ pub(crate) err_raw: Vec<u8>,
 #[derive(Debug)]
 pub(crate) struct LockstepState {
 pub(crate) chunks: Vec<Str>,
+pub(crate) chunk_index: u64,
+pub(crate) chunk_offset: u64,
 pub(crate) read_idx: u64,
 pub(crate) write_count: u64,
 pub(crate) max_write: u64,
@@ -367,6 +377,9 @@ rt::service::undefined("TestStdioTape.take_write_lens")
 fn take_err(&self) -> Bytes {
 rt::service::undefined("TestStdioTape.take_err")
 }
+fn take_unread(&self) -> Vec<u8> {
+rt::service::undefined("TestStdioTape.take_unread")
+}
 fn read_in(&self, into: &mut Bytes) -> Result<u64, IoError> {
 rt::service::undefined("TestStdioTape.read_in")
 }
@@ -414,6 +427,12 @@ pub fn take_err() -> Bytes {
 match TEST_STDIO_TAPE.active() {
 Some(layer) => layer.take_err(),
 None => TEST_STDIO_TAPE.required("TestStdioTape").take_err(),
+}
+}
+pub fn take_unread() -> Vec<u8> {
+match TEST_STDIO_TAPE.active() {
+Some(layer) => layer.take_unread(),
+None => TEST_STDIO_TAPE.required("TestStdioTape").take_unread(),
 }
 }
 pub fn read_in(into: &mut Bytes) -> Result<u64, IoError> {
@@ -499,6 +518,9 @@ fn take_write_lens(&self) -> Vec<u64> {
 fn take_err(&self) -> Bytes {
 let got = (|st: &mut TestStdioState| std::mem::take(&mut st.err_raw))(&mut *self.state.lock());
 got
+}
+fn take_unread(&self) -> Vec<u8> {
+(|st: &mut TestStdioState| st.stdin[st.pos as usize..st.stdin.len()].to_vec())(&mut *self.state.lock())
 }
 fn read_in(&self, into: &mut Bytes) -> Result<u64, IoError> {
 Ok(read_tape_max(&self.state, rt::sys::READ_SPARE, into))
@@ -623,7 +645,7 @@ rt::service::undefined("LockstepTape.note_write")
 fn note_close(&self, raw: i32) {
 rt::service::undefined("LockstepTape.note_close")
 }
-fn record_and_read(&self, into: &mut Bytes) -> u64 {
+fn record_and_read(&self, max_bytes: u64, into: &mut Bytes) -> u64 {
 rt::service::undefined("LockstepTape.record_and_read")
 }
 fn write_out(&self, data: &[u8]) -> Result<(), IoError> {
@@ -660,10 +682,10 @@ Some(layer) => layer.note_close(raw),
 None => LOCKSTEP_TAPE.required("LockstepTape").note_close(raw),
 }
 }
-pub fn record_and_read(into: &mut Bytes) -> u64 {
+pub fn record_and_read(max_bytes: u64, into: &mut Bytes) -> u64 {
 match LOCKSTEP_TAPE.active() {
-Some(layer) => layer.record_and_read(into),
-None => LOCKSTEP_TAPE.required("LockstepTape").record_and_read(into),
+Some(layer) => layer.record_and_read(max_bytes, into),
+None => LOCKSTEP_TAPE.required("LockstepTape").record_and_read(max_bytes, into),
 }
 }
 pub fn write_out(data: &[u8]) -> Result<(), IoError> {
@@ -685,7 +707,7 @@ state: std::sync::Arc<rt::sync::Mutex<LockstepState>>,
 }
 impl LockstepTapeMem {
 pub fn provide() -> rt::service::Provided {
-let state = std::sync::Arc::new(rt::sync::Mutex::new(LockstepState { chunks: Vec::new(), read_idx: 0, write_count: 0, max_write: 0, out_raw: Vec::new(), snapshots: Vec::new(), file_snapshots: Vec::new(), watch_path: Str::new(), watch_fds: Vec::new(), watch_file: Vec::new(), fault: WriteFault::None }));
+let state = std::sync::Arc::new(rt::sync::Mutex::new(LockstepState { chunks: Vec::new(), chunk_index: 0, chunk_offset: 0, read_idx: 0, write_count: 0, max_write: 0, out_raw: Vec::new(), snapshots: Vec::new(), file_snapshots: Vec::new(), watch_path: Str::new(), watch_fds: Vec::new(), watch_file: Vec::new(), fault: WriteFault::None }));
 let layer = std::sync::Arc::new(Self { state });
 LOCKSTEP_TAPE.provide(layer)
 }
@@ -724,22 +746,36 @@ kept.push(fd);
 st.watch_fds = kept;
 })(&mut *self.state.lock());
 }
-fn record_and_read(&self, into: &mut Bytes) -> u64 {
-let chunk: Str = (|st: &mut LockstepState| -> Str  {
+fn record_and_read(&self, max_bytes: u64, into: &mut Bytes) -> u64 {
+if max_bytes == 0 {
+return 0;
+}
+let piece: Vec<u8> = (|st: &mut LockstepState| {
+if st.chunk_offset == 0 {
 st.snapshots.push(rt::text::from_utf8_lossy(&st.out_raw));
 st.file_snapshots.push(rt::text::from_utf8_lossy(&st.watch_file));
-let piece = if st.read_idx < st.chunks.len() as u64 {
-st.chunks[st.read_idx as usize].clone()
-} else {
-Str::new()
-};
 st.read_idx += 1;
-piece
-})(&mut *self.state.lock());
-if !chunk.is_empty() {
-rt::push_bytes(into, chunk.as_bytes());
 }
-chunk.len() as u64
+if st.chunk_index >= st.chunks.len() as u64 {
+Vec::new()
+} else {
+let raw = st.chunks[st.chunk_index as usize].as_bytes();
+let start = st.chunk_offset;
+let stop = start + (raw.len() as u64 - start).min(max_bytes);
+let part = (&raw[start as usize..stop as usize]).to_vec();
+if stop >= raw.len() as u64 {
+st.chunk_index += 1;
+st.chunk_offset = 0;
+} else {
+st.chunk_offset = stop;
+}
+part
+}
+})(&mut *self.state.lock());
+if !piece.is_empty() {
+rt::push_bytes(into, &piece);
+}
+piece.len() as u64
 }
 fn write_out(&self, data: &[u8]) -> Result<(), IoError> {
 let hit: Option<IoError> = (|st: &mut LockstepState| {
@@ -780,7 +816,7 @@ rt::sys::STDIO.provide_fixed(&(&Self as &dyn rt::sys::Stdio))
 }
 impl rt::sys::Stdio for LockstepStdio {
 fn read_in(&self, into: &mut Bytes) -> Result<u64, IoError> {
-Ok(lockstep_tape::record_and_read(into))
+Ok(lockstep_tape::record_and_read(u64::MAX, into))
 }
 fn write_out(&self, data: &[u8]) -> Result<(), IoError> {
 lockstep_tape::write_out(data)
@@ -792,6 +828,9 @@ fn eprintln(&self, _s: &str) {
 }
 fn is_tty(&self, _fd: i32) -> bool {
 false
+}
+fn read_in_max(&self, into: &mut Bytes, max_bytes: u64) -> Result<u64, IoError> {
+Ok(lockstep_tape::record_and_read(max_bytes, into))
 }
 }
 
@@ -848,6 +887,13 @@ rt::sys::fs::stat(path)
 /// A caller can compare its file_id with the path's without closing the descriptor.
 fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
 rt::sys::fs::stat_fd(fd)
+}
+/// Initial byte reservation hint (at most `READ_BACKED_PREALLOC_CAP`) for
+/// [[std.sys.Fs.read_regular_bounded_fd]] on regular files larger than `READ_PREALLOC_CAP`.
+/// Defaults to `READ_PREALLOC_CAP` (and `priv` keeps it out of the public surface and implicit
+/// `..` forwarding); [[std.sys.SystemFs]] answers the block-backed `fstat` hint.
+fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+rt::sys::fs::read_prealloc_fd(_fd)
 }
 fn remove(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove(path)
@@ -913,11 +959,14 @@ rt::sys::fs::sync(fd, how)
 /// request replaces the previous whole-file mode for the same open file description; repeating
 /// a held mode does not stack another lock. Conversion between shared and exclusive need not be
 /// atomic: on Linux and Windows the previous lock may be released before the new mode is
-/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. On
-/// Windows, byte-range modes (`Range*`, including `RangeTestExclusive`) overlapping the
-/// reserved sentinel byte `0x7FFF_FFFF_0000_0000` fail with `IoKind.Invalid` (`EINVAL`). To
-/// test a whole-file lock without waiting, open the file again and lock that descriptor with
-/// `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone holds it.
+/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. All
+/// byte-range modes (`Range*`, including `RangeTestExclusive` and `RangeUnlock`) require
+/// `len > 0` and `start + len <= std.sys.MAX_FILE_LEN`; `len == 0` or a range past
+/// `std.sys.MAX_FILE_LEN` fails with `IoKind.Invalid` (`EINVAL`). On Windows, byte-range modes
+/// overlapping the reserved sentinel byte `0x7FFF_FFFF_0000_0000` also fail with
+/// `IoKind.Invalid` (`EINVAL`). To test a whole-file lock without waiting, open the file again
+/// and lock that descriptor with `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone
+/// holds it.
 fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
 rt::sys::fs::lock(fd, how)
 }
@@ -1133,6 +1182,9 @@ rt::sys::fs::stat(path)
 }
 fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
 rt::sys::fs::stat_fd(fd)
+}
+fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+rt::sys::fs::read_prealloc_fd(_fd)
 }
 fn remove(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove(path)
@@ -1384,6 +1436,9 @@ rt::sys::fs::stat(path)
 }
 fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
 rt::sys::fs::stat_fd(fd)
+}
+fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+rt::sys::fs::read_prealloc_fd(_fd)
 }
 fn remove(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove(path)
@@ -2897,6 +2952,30 @@ Ok(())
 }
 
 #[test]
+fn gnu_step_and_relative_addresses_allow_blanks_around_and_after() {
+rt::testing::check(|| {
+let quiet = CliConfig { quiet: true, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
+let posix = CliConfig { posix: true, quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
+for &bad in ["1\n~2p", "1~\n2p", "1,\n+2p", "1,+\n2p", "1,~\n2p", "1 ~ ", "1,+ ", "1,~ "].iter() {
+assert_parse_err(bad, &quiet);
+}
+for &bad in ["1 ~ 2p", "1,+ 2p", "1,~ 2p"].iter() {
+assert_parse_err(bad, &posix);
+}
+let cases: &[(Str, Str)] = &[(Str::lit("1 ~ 2p"), Str::lit("1\n3\n5\n")), (Str::lit("1~ 2p"), Str::lit("1\n3\n5\n")), (Str::lit("1 ~2p"), Str::lit("1\n3\n5\n")), (Str::lit("1\t~\t2p"), Str::lit("1\n3\n5\n")), (Str::lit("1, +2p"), Str::lit("1\n2\n3\n")), (Str::lit("1,+ 2p"), Str::lit("1\n2\n3\n")), (Str::lit("1, + 1p"), Str::lit("1\n2\n")), (Str::lit("1,\t+ 2p"), Str::lit("1\n2\n3\n")), (Str::lit("1, ~2p"), Str::lit("1\n2\n")), (Str::lit("1,~ 2p"), Str::lit("1\n2\n")), (Str::lit("1, ~ 2p"), Str::lit("1\n2\n")), (Str::lit("1,\t~\t2p"), Str::lit("1\n2\n"))];
+{
+let _layer_127 = rt::sys::MemFs::provide();
+let _layer_128 = rt::sys::stdio::Null::provide();
+
+for (script, want) in cases.iter() {
+assert_sed(script, "1\n2\n3\n4\n5\n", want, &quiet)?;
+}
+Ok(())
+}
+});
+}
+
+#[test]
 fn pattern_space_commands_quit_codes_n_and_chomped_final_lines_behave_as_specified() {
 rt::testing::check(|| {
 let bre = CliConfig { quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
@@ -2904,8 +2983,8 @@ let quiet = CliConfig { quiet: true, dialect: RegexDialect::Bre, in_place: None,
 let mut line80 = rt::text::repeat("a", 80);
 line80.push_str("\n");
 {
-let _layer_124 = rt::sys::MemFs::provide();
-let _layer_125 = rt::sys::stdio::Null::provide();
+let _layer_129 = rt::sys::MemFs::provide();
+let _layer_130 = rt::sys::stdio::Null::provide();
 
 assert_sed_mode_cases(&CMD_AND_CHOMP_CASES.map(|(x0, x1, x2, x3)| (x0, Str::from(x1), Str::from(x2), Str::from(x3))))?;
 let wrapped = run_vm_str("l", &line80, &quiet)?;
@@ -2919,8 +2998,8 @@ assert_sed_code("q", "a", "a\n", 0, &bre)?;
 assert_sed_code("Q", "a", "", 0, &bre)?;
 }
 {
-let _layer_127 = rt::sys::MemFs::provide();
-let _layer_128 = rt::sys::env::Test::provide();
+let _layer_132 = rt::sys::MemFs::provide();
+let _layer_133 = rt::sys::env::Test::provide();
 
 for (script, input, want) in RANGE_CHANGE_CASES.iter() {
 assert_exec_in_fs_ok(&[rt::owned(&script)], input, want)?;
@@ -2957,8 +3036,8 @@ rt::text::push_u64(&mut tail100, i);
 tail100.push_str("\n");
 }
 {
-let _layer_130 = rt::sys::MemFs::provide();
-let _layer_131 = rt::sys::stdio::Null::provide();
+let _layer_135 = rt::sys::MemFs::provide();
+let _layer_136 = rt::sys::stdio::Null::provide();
 
 assert_sed("1h;2G", "1\n2\n3\n", "1\n2\n1\n3\n", &bre)?;
 assert_sed("1h;2g", "1\n2\n", "1\n1\n", &bre)?;
@@ -3000,8 +3079,8 @@ assert_sed(":a;$q;N;101,$D;ba", &n200, &tail100, &bre)?;
 assert_sed_mode_cases(&PS_START_CASES.map(|(x0, x1, x2, x3)| (x0, Str::from(x1), Str::from(x2), Str::from(x3))))?;
 }
 {
-let _layer_132 = rt::sys::MemFs::provide();
-let _layer_133 = rt::sys::env::Test::provide();
+let _layer_137 = rt::sys::MemFs::provide();
+let _layer_138 = rt::sys::env::Test::provide();
 
 assert_exec_in_fs_ok(&[Str::lit("-n"), Str::lit("1{N;D};2{N;W /first.txt\nw /all.txt\n}")], "skip\nL1\nL2\n", "")?;
 assert_eq!(&*rt::sys::fs::read_text("/first.txt")?, "L1\n");
@@ -3024,8 +3103,8 @@ assert_parse_ok(ok_script, &bre);
 }
 assert_parse_ok(":lbl p", &CliConfig { posix: true, quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, line_wrap: 70, scripts: Vec::new(), files: Vec::new() });
 {
-let _layer_135 = rt::sys::MemFs::provide();
-let _layer_136 = rt::sys::stdio::Null::provide();
+let _layer_140 = rt::sys::MemFs::provide();
+let _layer_141 = rt::sys::stdio::Null::provide();
 
 assert_sed(":a;s/aa/a/;ta", "aaaa\n", "a\n", &bre)?;
 assert_sed("b end;s/a/b/;:end", "a\n", "a\n", &bre)?;
@@ -3048,8 +3127,8 @@ assert_sed("T a;b;:a s/x/1/;:a s/x/2/", "x\n", "2\n", &bre)?;
 assert_exit2(&[Str::lit("--posix"), Str::lit("T foo p;:foo;q")], "hi\n", "unknown command")?;
 let missing_jumps: [(Str, Str); 7] = [(Str::lit(":foo;q;b foo bar"), Str::lit("can't find label for jump to `ar'")), (Str::lit("b foo p"), Str::lit("can't find label for jump to `foo'")), (Str::lit("t foo p"), Str::lit("can't find label for jump to `foo'")), (Str::lit("T foo p"), Str::lit("can't find label for jump to `foo'")), (Str::lit("b p"), Str::lit("can't find label for jump to `p'")), (Str::lit("b foo bar"), Str::lit("can't find label for jump to `ar'")), (Str::lit("b foo bar;:ar s/h/H/"), Str::lit("can't find label for jump to `foo'"))];
 {
-let _layer_138 = rt::sys::MemFs::provide();
-let _layer_139 = rt::sys::env::Test::provide();
+let _layer_143 = rt::sys::MemFs::provide();
+let _layer_144 = rt::sys::env::Test::provide();
 
 for (script, needle) in missing_jumps.iter() {
 let (code, _, err_text) = exec_in_fs(&[rt::owned(&script)], "hi\n")?;
@@ -3088,8 +3167,8 @@ let nul_bre = CliConfig { sep: LineSep::Nul, quiet: false, dialect: RegexDialect
 let nul_ere = CliConfig { sep: LineSep::Nul, dialect: RegexDialect::Ere, quiet: false, in_place: None, mode: RunMode::Combined, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
 let inp = *b"a\nb\0c\nd\0";
 {
-let _layer_142 = rt::sys::MemFs::provide();
-let _layer_143 = rt::sys::stdio::Null::provide();
+let _layer_147 = rt::sys::MemFs::provide();
+let _layer_148 = rt::sys::stdio::Null::provide();
 
 let nul_aa = nul_records(&[Str::lit("a"), Str::lit("a")]);
 let nul_bb = nul_records(&[Str::lit("b"), Str::lit("b")]);
@@ -3135,6 +3214,39 @@ Ok(())
 }
 
 #[test]
+fn empty_append_settles_a_pending_separator_on_an_unterminated_record() {
+rt::testing::check(|| {
+let bre = CliConfig { quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
+let quiet = CliConfig { quiet: true, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
+let nul = CliConfig { sep: LineSep::Nul, quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
+{
+let _layer_149 = rt::sys::MemFs::provide();
+let _layer_150 = rt::sys::stdio::Null::provide();
+
+assert_sed_bytes("1a\\", b"ab", b"ab\n", &bre)?;
+assert_sed_bytes("1a\\", b"ab", b"ab\0", &nul)?;
+assert_sed_bytes("1a\\", b"ab\n", b"ab\n", &bre)?;
+assert_sed_bytes("1a\\", b"ab\0", b"ab\0", &nul)?;
+assert_sed_bytes("1a\\", b"ab", b"", &quiet)?;
+assert_sed_bytes("1a\\", b"", b"", &bre)?;
+assert_sed_bytes("1i\\", b"ab", b"ab", &bre)?;
+assert_sed_bytes("1c\\", b"ab", b"", &bre)?;
+assert_sed_bytes("1p\n1a\\", b"ab", b"ab\n", &quiet)?;
+assert_sed_bytes("1p\n1i\\", b"ab", b"ab", &quiet)?;
+assert_sed_bytes("1p\n1c\\", b"ab", b"ab", &quiet)?;
+assert_sed_bytes("1a\\x\n1a\\", b"ab", b"ab\nx\n", &bre)?;
+assert_sed_bytes("1a\\x\n1a\\", b"ab", b"ab\0x\n", &nul)?;
+assert_sed_bytes("1a\\", b"ab\ncd", b"ab\ncd", &bre)?;
+assert_sed_bytes("2a\\", b"ab\ncd", b"ab\ncd\n", &bre)?;
+assert_sed_bytes("1N\n1a\\", b"ab", b"ab", &bre)?;
+assert_sed_bytes("1N\n2a\\", b"ab\ncd", b"ab\ncd\n", &bre)?;
+assert_sed_bytes("1d\n1a\\", b"ab", b"", &bre)?;
+Ok(())
+}
+});
+}
+
+#[test]
 fn fast_paths_a_through_e2_match_the_vm_across_terminated_chomped_and_nul_inputs() {
 rt::testing::check(|| {
 let bre = CliConfig { quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
@@ -3150,8 +3262,8 @@ assert!(matches!(parse_prog("s/[0-9]/N/g", &bre)?.fast_plan, FastPlan::SingleReg
 assert!(matches!(parse_prog("s/a/b/;s/c/d/", &bre)?.fast_plan, FastPlan::LinearPipeline));
 assert!(matches!(parse_prog("s/,/\\n/;y/\\n/X/", &bre)?.fast_plan, FastPlan::LinearPipeline));
 {
-let _layer_145 = rt::sys::MemFs::provide();
-let _layer_146 = rt::sys::stdio::Null::provide();
+let _layer_152 = rt::sys::MemFs::provide();
+let _layer_153 = rt::sys::stdio::Null::provide();
 
 let pairs: [(Str, Str); 13] = [(Str::lit("s/a/A/g;s/b/B/g"), Str::lit("abab\n")), (Str::lit("s/a/A/g;s/b/B/g"), Str::lit("abab")), (Str::lit("s/a/A/g;s/b/B/g"), Str::lit("abab\ncd\n")), (Str::lit("y/abc/xyz/"), Str::lit("abcabc\n")), (Str::lit("y/abc/xyz/"), Str::lit("cab")), (Str::lit("/foo/d"), Str::lit("foo\nbar\nfood\n")), (Str::lit("/foo/d"), Str::lit("foo\nbar\n")), (Str::lit("#n\n/foo/p"), Str::lit("foo\nbar\nfood")), (Str::lit("#n\n2,3p"), Str::lit("1\n2\n3\n4\n")), (Str::lit("2,3d"), Str::lit("1\n2\n3\n4")), (Str::lit("s/[0-9]/N/g"), Str::lit("a1b2c3\n")), (Str::lit("s/[0-9]/N/g"), Str::lit("x9")), (Str::lit("s/a/b/;s/c/d/"), Str::lit("a c\nx\n"))];
 for (s, inp) in pairs.iter() {
@@ -3218,8 +3330,8 @@ let z60 = rt::text::repeat("Z", 60);
 let q60 = rt::text::repeat("q", 60);
 let z10 = rt::text::repeat("Z", 10);
 {
-let _layer_147 = rt::sys::MemFs::provide();
-let _layer_148 = rt::sys::stdio::Null::provide();
+let _layer_154 = rt::sys::MemFs::provide();
+let _layer_155 = rt::sys::stdio::Null::provide();
 
 assert_fast_eq(kv, b"foo=42 bar=7\n", b"42:foo 7:bar\n", &ere)?;
 assert_fast_matches_vm(kv, b"x=1 y=22 z=333", &ere)?;
@@ -3262,8 +3374,8 @@ assert!(matches!(parse_prog(join_sp, &bre)?.fast_plan, FastPlan::PairJoin(..)));
 assert!(matches!(parse_prog("N;s/\\n/,/g", &bre)?.fast_plan, FastPlan::PairJoin(..)));
 let e3_in = "foo aaa bar\nplain aaa bar\nFOO BAR\n123 abcdef\nf abcdef\nfoo tail";
 {
-let _layer_150 = rt::sys::MemFs::provide();
-let _layer_151 = rt::sys::stdio::Null::provide();
+let _layer_157 = rt::sys::MemFs::provide();
+let _layer_158 = rt::sys::stdio::Null::provide();
 
 assert_fast_eq(join_sp, b"1\n2\n3\n4\n", b"1 2\n3 4\n", &bre)?;
 assert_fast_eq("N;s/\\n/,/g", b"a\nb\nc\nd\n", b"a,b\nc,d\n", &bre)?;
@@ -3312,8 +3424,8 @@ assert!(matches!(parse_prog("/S/,/E/d", &bre)?.fast_plan, FastPlan::LineRangeFil
 assert!(matches!(parse_prog("/S/,/E/p", &quiet)?.fast_plan, FastPlan::LineRangeFilter { action: FilterAction::PrintMatch, .. }));
 assert!(matches!(parse_prog("/S/,/E/!p", &quiet)?.fast_plan, FastPlan::LineRangeFilter { action: FilterAction::DeleteMatch, .. }));
 {
-let _layer_164 = rt::sys::MemFs::provide();
-let _layer_165 = rt::sys::stdio::Null::provide();
+let _layer_171 = rt::sys::MemFs::provide();
+let _layer_172 = rt::sys::stdio::Null::provide();
 
 for s in FAST_NONGLOBAL_LITS.iter().copied() {
 assert!(matches!(parse_prog(s, &bre)?.fast_plan, FastPlan::SingleRegexSubst(..)));
@@ -3388,6 +3500,111 @@ Ok(())
 }
 
 #[test]
+fn quiet_n_s_p_stays_on_fast_path_e1_and_matches_the_vm_across_edge_cases() {
+rt::testing::check(|| {
+let bre = CliConfig { quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
+let quiet = CliConfig { quiet: true, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
+let q_ere = CliConfig { quiet: true, dialect: RegexDialect::Ere, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
+let q_nul = CliConfig { quiet: true, sep: LineSep::Nul, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
+let q_posix = CliConfig { quiet: true, posix: true, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
+let q_unbuf = CliConfig { quiet: true, buffering: Buffering::Unbuffered, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
+let fast_bre: [Str; 12] = [Str::lit("s/ERROR/FATAL/p"), Str::lit("s/ERROR/FATAL/gp"), Str::lit("s/ERROR/FATAL/2p"), Str::lit("s/ERROR/FATAL/2gp"), Str::lit("s/ERROR/ERROR/p"), Str::lit("s/ERROR//p"), Str::lit("s/ERROR/X\\n/p"), Str::lit("s/error/FATAL/Ip"), Str::lit("s/error/FATAL/gIp"), Str::lit("s/ERROR/[&]/p"), Str::lit("s/a*/X/gp"), Str::lit("s/^/>/p")];
+for s in fast_bre.iter() {
+assert!(matches!(parse_prog(s, &quiet)?.fast_plan, FastPlan::SingleRegexSubst(..)));
+}
+assert!(matches!(parse_prog("#n\ns/ERROR/FATAL/p", &bre)?.fast_plan, FastPlan::SingleRegexSubst(..)));
+assert!(matches!(parse_prog("s/$/!/p", &quiet)?.fast_plan, FastPlan::SingleRegexSubst(..)));
+assert!(matches!(parse_prog("s/ms=([0-9]+)/lat=\\1/p", &q_ere)?.fast_plan, FastPlan::SingleRegexSubst(..)));
+assert!(matches!(parse_prog("s/\\([a-z]\\)\\1/[\\1]/gp", &quiet)?.fast_plan, FastPlan::SingleRegexSubst(..)));
+assert!(matches!(parse_prog("s/ERROR/FATAL/p", &q_posix)?.fast_plan, FastPlan::SingleRegexSubst(..)));
+assert!(matches!(parse_prog("s/ERROR/FATAL/p", &q_nul)?.fast_plan, FastPlan::SingleRegexSubst(..)));
+// Excluded shapes stay on the VM (and `e` remains rejected by the parser).
+assert!(matches!(parse_prog("s/ERROR/FATAL/p", &bre)?.fast_plan, FastPlan::None));
+assert!(matches!(parse_prog("s/ERROR/FATAL/", &quiet)?.fast_plan, FastPlan::None));
+assert!(matches!(parse_prog("s/ERROR/FATAL/p", &q_unbuf)?.fast_plan, FastPlan::None));
+assert!(matches!(parse_prog("s/ERROR/FATAL/pw /out.txt", &quiet)?.fast_plan, FastPlan::None));
+assert!(matches!(parse_prog("s/a/b/p;s/c/d/p", &quiet)?.fast_plan, FastPlan::None));
+assert!(matches!(parse_prog("2s/a/b/p", &quiet)?.fast_plan, FastPlan::None));
+assert!(matches!(parse_prog("/x/s/a/b/p", &quiet)?.fast_plan, FastPlan::None));
+assert!(matches!(parse_prog("!s/a/b/p", &quiet)?.fast_plan, FastPlan::None));
+assert!(matches!(parse_prog("s//b/p", &quiet)?.fast_plan, FastPlan::None));
+assert_parse_err("s/a/b/ep", &quiet);
+let samples: [Str; 6] = [Str::new(), Str::lit("ok\nstill ok\n"), Str::lit("ok\nERROR one\nERROR a ERROR b ERROR\nerror ErRoR\n"), Str::lit("ok\r\nERROR one ERROR\r\nERROR\r\n"), Str::lit("ERROR"), Str::lit("ERROR\n\nno hit")];
+{
+let _layer_178 = rt::sys::MemFs::provide();
+let _layer_179 = rt::sys::stdio::Null::provide();
+
+for s in fast_bre.iter() {
+for inp in samples.iter() {
+assert_fast_matches_vm(s, inp.as_bytes(), &quiet)?;
+}
+}
+for &s in ["s/a/X/p", "s/a/X/gp", "s/a/X/Ip", "s/a/X/gIp", "s/a*/X/p", "s/$/!/p", "s/a\\nb/X/p"].iter() {
+assert_fast_matches_vm(s, b"a\r\nbaaA\n\nzzz\na", &quiet)?;
+}
+assert_fast_matches_vm("s/ms=([0-9]+)/lat=\\1/p", b"ok\nms=12 ms=34\nms=5", &q_ere)?;
+assert_fast_matches_vm("s/ms=([0-9]+)/lat=\\1/gp", b"ok\nms=12 ms=34\nms=5", &q_ere)?;
+assert_fast_matches_vm("s/\\([a-z]\\)\\1/[\\1]/gp", b"ab\naabcc\ndd", &quiet)?;
+assert_fast_matches_vm("s/ERROR/FATAL/p", b"ok\nERROR 1\nERROR 2", &q_posix)?;
+assert_fast_matches_vm("s/ERROR/FATAL/gp", b"\xff\xfeERROR\x80ERROR\nok\xc0\n\xe0ERROR", &quiet)?;
+assert_fast_matches_vm("s/error/FATAL/gIp", b"\xc0error\xe0\nERROR\xff", &quiet)?;
+assert_fast_matches_vm("s/ERROR/FATAL/gp", b"a\nERROR\nERROR\0ok\n\0ERROR", &q_nul)?;
+assert_fast_matches_vm("s/ERROR/FATAL/2p", b"ERROR\0ERROR x ERROR\0ERROR y ERROR", &q_nul)?;
+// Cross a FAST_CHUNK (256 KiB) boundary with a trailing unterminated match.
+let mut big = Bytes::with_capacity((FAST_CHUNK + 256) as usize);
+let pad = rt::text::repeat("x", 63);
+for _ in 0u64..4100 {
+rt::push_bytes(&mut big, pad.as_bytes());
+rt::push_byte(&mut big, b'\n');
+}
+rt::push_bytes(&mut big, "head ERROR mid ERROR\nskip\ntail ERROR".as_bytes());
+assert_fast_eq("s/ERROR/FATAL/p", &big, b"head FATAL mid ERROR\ntail FATAL", &quiet)?;
+assert_fast_eq("s/ERROR/FATAL/gp", &big, b"head FATAL mid FATAL\ntail FATAL", &quiet)?;
+}
+// Exercise `run_fast_plan` (including equal-length in-place bypass and cross-file `st.pend`).
+{
+let _layer_180 = rt::sys::MemFs::provide();
+let _layer_181 = rt::sys::env::Test::provide();
+
+rt::sys::write_text("/q1", "ERROR")?;
+rt::sys::write_text("/q2", "ok\n")?;
+rt::sys::write_text("/q3", "ok")?;
+rt::sys::write_text("/q4", "ERROR2")?;
+rt::sys::write_text("/q5", "ERROR\n")?;
+rt::sys::write_text("/q6", "keep\nERROR x ERROR\nmiss\n")?;
+assert_exec_in_fs_ok(&[Str::lit("-n"), Str::lit("s/ERROR/FATAL/p"), Str::lit("/q6")], "", "FATAL x ERROR\n")?;
+assert_exec_in_fs_ok(&[Str::lit("-n"), Str::lit("s/ERROR/FATAL/"), Str::lit("/q6")], "", "")?;
+assert_exec_in_fs_ok(&[Str::lit("s/ERROR/FATAL/p"), Str::lit("/q6")], "", "keep\nFATAL x ERROR\nFATAL x ERROR\nmiss\n")?;
+assert_exec_in_fs_ok(&[Str::lit("-n"), Str::lit("s/ERROR/FATAL/p"), Str::lit("/q1"), Str::lit("/q2")], "", "FATAL")?;
+assert_exec_in_fs_ok(&[Str::lit("-n"), Str::lit("s/ERROR/FATAL/p"), Str::lit("/q1"), Str::lit("/q3"), Str::lit("/q4")], "", "FATAL\nFATAL2")?;
+assert_exec_in_fs_ok(&[Str::lit("-n"), Str::lit("s/ERROR/FATAL/p"), Str::lit("/q3"), Str::lit("/q5")], "", "FATAL\n")?;
+assert_exec_in_fs_ok(&[Str::lit("-n"), Str::lit("s/ERROR//p"), Str::lit("/q1"), Str::lit("/q5")], "", "\n\n")?;
+assert_exec_in_fs_ok(&[Str::lit("-n"), Str::lit("s/ERROR/X\\n/p"), Str::lit("/q1"), Str::lit("/q5")], "", "X\n\nX\n\n")?;
+assert_exec_in_fs_ok(&[Str::lit("-n"), Str::lit("s/ERROR/[&]/p"), Str::lit("/q1"), Str::lit("/q2")], "", "[ERROR]")?;
+assert_exec_in_fs_ok(&[Str::lit("-n"), Str::lit("s/ERROR/[&]/p"), Str::lit("/q1"), Str::lit("/q4")], "", "[ERROR]\n[ERROR]2")?;
+}
+// Reusing `PcreScratch` in `regex_captures_at` preserves captures across hits and misses
+// and propagates step-limit exhaustion directly.
+let pcre_prog = parse_prog("s/\\(a\\|a\\)*\\(b\\|b\\)*\\(c\\)\\3/[\\3]/", &bre)?;
+assert!(matches!(pcre_prog.regexes[0].engine, RegexEngine::Pcre { .. }));
+let mut sc = RegexScratch::for_program(&pcre_prog);
+let c_miss = regex_captures_at(&pcre_prog.regexes[0], 0, b"xyz", 0, &mut sc)?;
+assert!(!c_miss.matched);
+let c_hit = regex_captures_at(&pcre_prog.regexes[0], 0, b"abcc", 0, &mut sc)?;
+assert!(c_hit.matched && c_hit.present[3] && c_hit.starts[3] == 2 && c_hit.ends[3] == 3);
+let lim_err = match 'try_183: {
+let _ = match regex_captures_at(&pcre_prog.regexes[0], 0, b"aaaaaaaaaaaaabbbbbbbbbbbbbxcc", 0, &mut sc) { Ok(v) => v, Err(e) => break 'try_183 Err(e) };
+Ok(Str::new())
+} { Ok(v) => v, Err(SedError { msg, .. }) => msg, };
+assert!(lim_err.contains("step limit"));
+// Scratch stays usable after a step-limit error.
+let c_after = regex_captures_at(&pcre_prog.regexes[0], 0, b"cc", 0, &mut sc)?;
+assert!(c_after.matched && c_after.present[3]);
+Ok(())
+});
+}
+
+#[test]
 fn find_literal_icase_folds_ascii_case_with_exact_edge_boundary_and_non_ascii_behavior() {
 rt::testing::check(|| {
 let hay = *b"Abc DEF ghi";
@@ -3418,8 +3635,8 @@ Ok(())
 fn file_routing_r_r_cursors_w_w_s_w_and_dev_std_work_hermetically() {
 rt::testing::check(|| {
 {
-let _layer_167 = rt::sys::MemFs::provide();
-let _layer_168 = rt::sys::stdio::Null::provide();
+let _layer_185 = rt::sys::MemFs::provide();
+let _layer_186 = rt::sys::stdio::Null::provide();
 
 rt::sys::write_text("/rn.txt", "R1\n")?;
 let bre = CliConfig { quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
@@ -3428,8 +3645,8 @@ assert_sed("r /rn.txt\nN", "a\nb\n", "R1\na\nb\n", &bre)?;
 assert_sed("r /rn.txt\nN;s/\\n/ /", "a\nb\nc\n", "R1\na b\nc\nR1\n", &bre)?;
 }
 {
-let _layer_169 = rt::sys::MemFs::provide();
-let _layer_170 = rt::sys::env::Test::provide();
+let _layer_187 = rt::sys::MemFs::provide();
+let _layer_188 = rt::sys::env::Test::provide();
 
 assert_exec_in_fs_ok(&[Str::lit("s/foo/bar/g")], "foo one\nfoo two", "bar one\nbar two")?;
 assert_exec_in_fs_ok(&[Str::lit("1!G;h;$!d")], "1\n2\n3\n", "3\n2\n1\n")?;
@@ -3491,10 +3708,10 @@ assert_exec_in_fs_ok(&[Str::lit("R /one.txt")], "hi", "hi\nx")?;
 assert_exec_in_fs_ok(&[Str::lit("r /empty.txt")], "hi", "hi\n")?;
 }
 {
-let _layer_171 = rt::sys::MemFs::provide();
-let _layer_172 = rt::sys::env::Test::provide();
-let _layer_173 = rt::sys::stdio::Null::provide();
-let _layer_174 = FailErrSedHost::provide();
+let _layer_189 = rt::sys::MemFs::provide();
+let _layer_190 = rt::sys::env::Test::provide();
+let _layer_191 = rt::sys::stdio::Null::provide();
+let _layer_192 = FailErrSedHost::provide();
 
 rt::sys::write_text("/in.txt", "hi\n")?;
 assert_eq!(exec_raw_words_hosted(&raw_words(&[Str::lit("-n"), Str::lit("w /dev/stderr"), Str::lit("/in.txt")])), 4);
@@ -3511,8 +3728,8 @@ assert!(matches!(parse_prog("1q", &sep_cfg)?.fast_plan, FastPlan::LineSlice { op
 assert!(matches!(parse_prog("1q 0", &sep_cfg)?.fast_plan, FastPlan::LineSlice { op: LineSliceOp::QuitAt, .. }));
 assert!(matches!(parse_prog("1q 5", &sep_cfg)?.fast_plan, FastPlan::LineSlice { op: LineSliceOp::QuitAt, .. }));
 {
-let _layer_177 = rt::sys::MemFs::provide();
-let _layer_178 = rt::sys::env::Test::provide();
+let _layer_195 = rt::sys::MemFs::provide();
+let _layer_196 = rt::sys::env::Test::provide();
 
 rt::sys::write_text("/f1.txt", "abc")?;
 rt::sys::write_text("/f2.txt", "def\n")?;
@@ -3606,6 +3823,9 @@ rt::sys::fs::stat(path)
 }
 fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
 rt::sys::fs::stat_fd(fd)
+}
+fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+rt::sys::fs::read_prealloc_fd(_fd)
 }
 fn remove(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove(path)
@@ -3747,8 +3967,8 @@ rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
 fn dollar_address_probes_eof_lazily_and_skips_later_files_on_early_quit() {
 rt::testing::check(|| {
 {
-let _layer_185 = rt::sys::MemFs::provide();
-let _layer_186 = rt::sys::env::Test::provide();
+let _layer_203 = rt::sys::MemFs::provide();
+let _layer_204 = rt::sys::env::Test::provide();
 
 for (p, body) in [(Str::lit("/first.txt"), Str::lit("STOP\n")), (Str::lit("/two.txt"), Str::lit("a\nSTOP\n")), (Str::lit("/second.txt"), Str::lit("b\n")), (Str::lit("/nonl.txt"), Str::lit("STOP")), (Str::lit("/empty.txt"), Str::new()), (Str::lit("/nul.txt"), Str::lit("STOP\x00")), (Str::lit("/ip.txt"), Str::lit("STOP\n"))].iter() {
 rt::sys::write_text(p, body)?;
@@ -3797,14 +4017,14 @@ let opens = std::sync::Arc::new(rt::sync::Mutex::new(0));
 let mut opens_scope = Scoped::new(opens, drop);
 let opens = &mut *opens_scope;
 {
-let _layer_183 = CountOpenFs::provide(Str::lit("/second.txt"), opens.clone());
+let _layer_201 = CountOpenFs::provide(Str::lit("/second.txt"), opens.clone());
 
 assert_exec_in_fs_ok(&[Str::lit("-n"), Str::lit("/STOP/q; $q 1"), Str::lit("/first.txt"), Str::lit("/second.txt")], "", "")?;
 assert_eq!(run_lockstep(&[Str::lit("-u"), Str::lit("-n"), Str::lit("p; $p"), Str::lit("/first.txt"), Str::lit("/second.txt")], &[], "", WriteFault::BrokenPipe).code, 0);
 }
 assert_eq!(*opens.lock(), 0);
 {
-let _layer_184 = CountOpenFs::provide(Str::lit("/missing.txt"), opens.clone());
+let _layer_202 = CountOpenFs::provide(Str::lit("/missing.txt"), opens.clone());
 
 assert_exec_in_fs_err(&[Str::lit("-n"), Str::lit("$p; $q"), Str::lit("/first.txt"), Str::lit("/missing.txt")], "", 2, "STOP\n", "can't read /missing.txt")?;
 }
@@ -3834,13 +4054,62 @@ Ok(())
 });
 }
 
+pub(crate) fn assert_stdin_unread(words: &[Str], stdin_bytes: &[u8], want_output: &[u8], want_unread: &[u8]) {
+{
+let _layer_205 = TestStdioTapeMem::provide();
+let _layer_206 = TestStdio::provide();
+let _layer_207 = TestSedHost::provide();
+
+test_stdio_tape::feed(stdin_bytes);
+let code = exec_raw_words_hosted(&raw_words(words));
+let output = test_stdio_tape::take_out();
+let unread = test_stdio_tape::take_unread();
+assert_eq!(code, 0);
+assert!(&output == want_output);
+assert!(&unread == want_unread);
+}
+}
+
+#[test]
+fn unbuffered_mode_stops_reading_at_the_quitting_record_delimiter() {
+rt::testing::check(|| {
+{
+let _layer_208 = rt::sys::MemFs::provide();
+let _layer_209 = rt::sys::env::Test::provide();
+
+assert_stdin_unread(&[Str::lit("-u"), Str::lit("1q")], b"a\nb\nc\n", b"a\n", b"b\nc\n");
+assert_stdin_unread(&[Str::lit("-u"), Str::lit("1Q")], b"a\nb\nc\n", b"", b"b\nc\n");
+assert_stdin_unread(&[Str::lit("-u"), Str::lit("2q")], b"a\nb\nc\n", b"a\nb\n", b"c\n");
+assert_stdin_unread(&[Str::lit("-u"), Str::lit("-z"), Str::lit("1q")], b"a\x00b\x00c\x00", b"a\x00", b"b\x00c\x00");
+assert_stdin_unread(&[Str::lit("-uz"), Str::lit("2q")], b"a\x00b\x00c\x00", b"a\x00b\x00", b"c\x00");
+assert_stdin_unread(&[Str::lit("-u"), Str::lit("1q")], b"a", b"a\n", b"");
+assert_stdin_unread(&[Str::lit("-u"), Str::lit("1q")], b"", b"", b"");
+assert_stdin_unread(&[Str::lit("-u"), Str::lit("-n"), Str::lit("p; $p; 1q")], b"a\nb\nc\n", b"a\n", b"\nc\n");
+assert_stdin_unread(&[Str::lit("1q")], b"a\nb\nc\n", b"a\n", b"");
+assert_stdin_unread(&[Str::lit("-z"), Str::lit("1q")], b"a\x00b\x00c\x00", b"a\x00", b"");
+rt::sys::write_text("/in.txt", "a\nb\nc\n")?;
+assert_exec_in_fs_ok(&[Str::lit("-u"), Str::lit("1q"), Str::lit("/in.txt")], "", "a\n")?;
+assert_exec_in_fs_ok(&[Str::lit("-u"), Str::lit("2q"), Str::lit("/in.txt")], "", "a\nb\n")?;
+}
+{
+let _layer_210 = rt::sys::MemFs::provide();
+let _layer_211 = rt::sys::env::Test::provide();
+let _layer_212 = FailReadStdio::provide();
+let _layer_213 = NullSedHost::provide();
+
+assert_eq!(exec_raw_words_hosted(&raw_words(&[Str::lit("-u"), Str::lit("1q")])), 4);
+Ok(())
+}
+});
+}
+
 #[test]
 fn unbuffered_streaming_lockstep_flushing_write_faults_and_chunked_long_lines_work_cleanly() {
 rt::testing::check(|| {
 {
-let _layer_187 = rt::sys::MemFs::provide();
-let _layer_188 = rt::sys::env::Test::provide();
-let _layer_189 = rt::sys::stdio::BrokenPipe::provide();
+let _layer_214 = rt::sys::MemFs::provide();
+let _layer_215 = rt::sys::env::Test::provide();
+let _layer_216 = rt::sys::stdio::BrokenPipe::provide();
 
 rt::sys::write_text("/in.txt", "alpha\nbeta\n")?;
 assert_eq!(exec_raw_words(&raw_words(&[Str::lit("--help")])), 0);
@@ -3853,9 +4122,9 @@ assert_eq!(exec_raw_words(&raw_words(&[Str::lit("-i"), Str::lit("w /dev/stdout\n
 assert_eq!(&*rt::sys::fs::read_text("/in.txt")?, "AlphA\nbetA\n");
 }
 {
-let _layer_190 = rt::sys::MemFs::provide();
-let _layer_191 = rt::sys::env::Test::provide();
-let _layer_192 = rt::sys::stdio::Full::provide();
+let _layer_217 = rt::sys::MemFs::provide();
+let _layer_218 = rt::sys::env::Test::provide();
+let _layer_219 = rt::sys::stdio::Full::provide();
 
 rt::sys::write_text("/in.txt", "alpha\nbeta\n")?;
 assert_eq!(exec_raw_words(&raw_words(&[Str::lit("--help")])), 4);
@@ -3865,10 +4134,10 @@ assert_eq!(exec_raw_words(&raw_words(&[Str::lit("G"), Str::lit("/in.txt")])), 4)
 assert_eq!(exec_raw_words(&raw_words(&[Str::lit("-n"), Str::lit("w /dev/stdout"), Str::lit("/in.txt")])), 4);
 }
 {
-let _layer_193 = rt::sys::MemFs::provide();
-let _layer_194 = rt::sys::env::Test::provide();
-let _layer_195 = FailReadStdio::provide();
-let _layer_196 = NullSedHost::provide();
+let _layer_220 = rt::sys::MemFs::provide();
+let _layer_221 = rt::sys::env::Test::provide();
+let _layer_222 = FailReadStdio::provide();
+let _layer_223 = NullSedHost::provide();
 
 assert_eq!(exec_raw_words_hosted(&raw_words(&[Str::lit("s/a/A/g")])), 4);
 assert_eq!(exec_raw_words_hosted(&raw_words(&[Str::lit("G")])), 4);
@@ -3881,8 +4150,8 @@ assert_counted(&[Str::lit("-u"), Str::lit("-n"), Str::lit("p")], "a\nb\nc\n", "a
 assert_counted(&[Str::lit("s/a/A/g")], "a\nb\na\n", "A\nb\nA\n", &one6)?;
 assert_counted(&[Str::lit("-u"), Str::lit("s/a/A/g")], "a\nb\na\n", "A\nb\nA\n", &two3)?;
 {
-let _layer_199 = rt::sys::MemFs::provide();
-let _layer_200 = rt::sys::env::Test::provide();
+let _layer_226 = rt::sys::MemFs::provide();
+let _layer_227 = rt::sys::env::Test::provide();
 
 assert_lockstep_snaps(&[Str::lit("-u"), Str::lit("1a\\X")], &[Str::lit("1\n"), Str::lit("2\n")], "1\nX\n2\n", &[Str::new(), Str::lit("1\nX\n"), Str::lit("1\nX\n2\n")]);
 rt::sys::write_text("/inc.txt", "R\n")?;
@@ -3928,7 +4197,7 @@ assert!(matches!(parse_prog("s/NEEDLE/X/g", &CliConfig { sep: LineSep::Nul, quie
 let pad = rt::text::repeat("a", 200_000);
 let total = rt::text(&[&pad, &pad, &pad, &"NEEDLE\ntailNEEDLE"]);
 let vm_out = {
-let _layer_197 = rt::sys::stdio::Null::provide();
+let _layer_224 = rt::sys::stdio::Null::provide();
 
 run_vm_str("s/NEEDLE/X/g", &total, &CliConfig { quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() })?
 };
@@ -3945,7 +4214,7 @@ assert_eq!(&*lz.out_text, "\x00Xa\na\x00tailX\x00end");
 assert_eq!(lz.writes, 1);
 let no_nl = rt::text(&[&pad, &pad, &pad, &"NEEDLE"]);
 let vm_no_nl = {
-let _layer_198 = rt::sys::stdio::Null::provide();
+let _layer_225 = rt::sys::stdio::Null::provide();
 
 run_vm_str("s/NEEDLE/X/g", &no_nl, &CliConfig { quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() })?
 };
@@ -3961,15 +4230,15 @@ Ok(())
 fn outwriter_writefiletable_and_systemsedhost_enforce_flush_close_and_id_bounds() {
 rt::testing::check(|| {
 {
-let _layer_203 = rt::sys::MemFs::provide();
-let _layer_204 = rt::sys::env::Test::provide();
-let _layer_205 = rt::sys::stdio::Null::provide();
-let _layer_206 = NullSedHost::provide();
+let _layer_230 = rt::sys::MemFs::provide();
+let _layer_231 = rt::sys::env::Test::provide();
+let _layer_232 = rt::sys::stdio::Null::provide();
+let _layer_233 = NullSedHost::provide();
 
 let mut table = WriteFileTable::open_all(&[], Buffering::Buffered)?;
 {
-let bad_code = match 'try_202: {
-match table.write_line(WriteFileId { raw: u32::MAX }, b"x", Some(b'\n')) { Ok(v) => v, Err(e) => break 'try_202 Err(e) };
+let bad_code = match 'try_229: {
+match table.write_line(WriteFileId { raw: u32::MAX }, b"x", Some(b'\n')) { Ok(v) => v, Err(e) => break 'try_229 Err(e) };
 Ok(0u8)
 } { Ok(v) => v, Err(SedError { code, msg }) => if code == 2 && msg.contains("write file index out of range") {
 2
@@ -3984,11 +4253,11 @@ out_w.close_quiet();
 table.close_quiet();
 }
 {
-let _layer_208 = rt::sys::MemFs::provide();
-let _layer_209 = rt::sys::stdio::Capture::provide();
+let _layer_235 = rt::sys::MemFs::provide();
+let _layer_236 = rt::sys::stdio::Capture::provide();
 
 {
-let _layer_207 = SystemSedHost::provide();
+let _layer_234 = SystemSedHost::provide();
 
 sed_host::write_err(b"")?;
 sed_host::write_err(b"err-line\n")?;
@@ -3996,13 +4265,13 @@ sed_host::write_err(b"err-line\n")?;
 assert_eq!(&*rt::sys::stdio::Capture::stderr_text()?, "err-line\n");
 }
 {
-let _layer_214 = rt::sys::MemFs::provide();
-let _layer_215 = rt::sys::stdio::Null::provide();
+let _layer_241 = rt::sys::MemFs::provide();
+let _layer_242 = rt::sys::stdio::Null::provide();
 
 let fd = rt::sys::fs::open("/buffered.txt", OpenHow::Truncate)?;
 let mut writer = OutWriter::for_fd(fd, Buffering::Buffered);
-let ok = match 'try_210: {
-Ok(matches!(match writer.write_bytes(b"hello\n") { Ok(v) => v, Err(e) => break 'try_210 Err(e) }, WriteStatus::Ok))
+let ok = match 'try_237: {
+Ok(matches!(match writer.write_bytes(b"hello\n") { Ok(v) => v, Err(e) => break 'try_237 Err(e) }, WriteStatus::Ok))
 } { Ok(v) => v, Err(SedError { .. }) => false, };
 assert!(ok);
 writer.close()?;
@@ -4011,12 +4280,12 @@ rt::sys::write_text("/ro.txt", "")?;
 let ro_fd = rt::sys::fs::open("/ro.txt", OpenHow::Read)?;
 let ro_raw = rt::os::into_raw(ro_fd);
 let mut w1 = OutWriter::for_fd(rt::os::from_raw(ro_raw), Buffering::Buffered);
-let s1 = match 'try_211: {
-Ok(matches!(match w1.write_bytes(b"hi\n") { Ok(v) => v, Err(e) => break 'try_211 Err(e) }, WriteStatus::Ok))
+let s1 = match 'try_238: {
+Ok(matches!(match w1.write_bytes(b"hi\n") { Ok(v) => v, Err(e) => break 'try_238 Err(e) }, WriteStatus::Ok))
 } { Ok(v) => v, Err(SedError { .. }) => false, };
 let (c1, m1) = close_writer_result(w1);
-let closed_after_err = match 'try_212: {
-match rt::sys::fs::close(rt::os::from_raw(ro_raw)) { Ok(v) => v, Err(e) => break 'try_212 Err(e) };
+let closed_after_err = match 'try_239: {
+match rt::sys::fs::close(rt::os::from_raw(ro_raw)) { Ok(v) => v, Err(e) => break 'try_239 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(IoError { .. }) => true, };
 assert!(s1);
@@ -4024,8 +4293,8 @@ assert_eq!(c1, 4);
 assert_eq!(&*m1, "write error");
 assert!(closed_after_err);
 let mut w2 = OutWriter::for_fd(rt::os::from_raw(9999), Buffering::Buffered);
-let s2 = match 'try_213: {
-Ok(matches!(match w2.write_bytes(b"hi\n") { Ok(v) => v, Err(e) => break 'try_213 Err(e) }, WriteStatus::Ok))
+let s2 = match 'try_240: {
+Ok(matches!(match w2.write_bytes(b"hi\n") { Ok(v) => v, Err(e) => break 'try_240 Err(e) }, WriteStatus::Ok))
 } { Ok(v) => v, Err(SedError { .. }) => false, };
 let (c2, m2) = close_writer_result(w2);
 assert!(s2);
@@ -4044,8 +4313,8 @@ Ok(())
 fn in_place_editing_handles_backups_stdin_rejection_shared_w_and_quit_stopping() {
 rt::testing::check(|| {
 {
-let _layer_216 = rt::sys::MemFs::provide();
-let _layer_217 = rt::sys::env::Test::provide();
+let _layer_243 = rt::sys::MemFs::provide();
+let _layer_244 = rt::sys::env::Test::provide();
 
 rt::sys::fs::make_dir_all("/work")?;
 rt::sys::write_text("/work/a.txt", "hello\nworld\n")?;
@@ -4129,8 +4398,8 @@ Ok(())
 fn multi_file_i_and_s_share_regex_state_across_files_while_isolating_per_file_vm_state() {
 rt::testing::check(|| {
 {
-let _layer_218 = rt::sys::MemFs::provide();
-let _layer_219 = rt::sys::env::Test::provide();
+let _layer_245 = rt::sys::MemFs::provide();
+let _layer_246 = rt::sys::env::Test::provide();
 
 rt::sys::fs::make_dir_all("/re")?;
 let warm = "/foo/{$!s//foo/;$s//\\1/;}";
@@ -4199,10 +4468,10 @@ rt::testing::check(|| {
 assert!(is_fast_script("1,2d")?);
 assert!(!is_fast_script("x;d")?);
 {
-let _layer_228 = rt::sys::MemFs::provide();
-let _layer_229 = rt::sys::env::Test::provide();
-let _layer_230 = rt::sys::stdio::Null::provide();
-let _layer_231 = NullSedHost::provide();
+let _layer_255 = rt::sys::MemFs::provide();
+let _layer_256 = rt::sys::env::Test::provide();
+let _layer_257 = rt::sys::stdio::Null::provide();
+let _layer_258 = NullSedHost::provide();
 
 rt::sys::fs::make_dir_all("/work")?;
 rt::sys::write_text("/work/seed.txt", "seed\n")?;
@@ -4211,10 +4480,10 @@ w_tmp.close()?;
 let w_fd = rt::sys::fs::open(&w_target.tmp_path, OpenHow::Truncate)?;
 let w_raw = rt::os::into_raw(w_fd);
 let mut w_out = OutWriter::for_fd(rt::os::from_raw(w_raw), Buffering::Buffered);
-let prep_ok = match 'try_220: {
-let wrote = matches!(match w_out.write_bytes(b"updated\n") { Ok(v) => v, Err(e) => break 'try_220 Err(rt::OneOf2::B(e)) }, WriteStatus::Ok);
-let flushed = matches!(match w_out.flush() { Ok(v) => v, Err(e) => break 'try_220 Err(rt::OneOf2::B(e)) }, WriteStatus::Ok);
-match rt::sys::fs::close(rt::os::from_raw(w_raw)) { Ok(v) => v, Err(e) => break 'try_220 Err(rt::OneOf2::A(e)) };
+let prep_ok = match 'try_247: {
+let wrote = matches!(match w_out.write_bytes(b"updated\n") { Ok(v) => v, Err(e) => break 'try_247 Err(rt::OneOf2::B(e)) }, WriteStatus::Ok);
+let flushed = matches!(match w_out.flush() { Ok(v) => v, Err(e) => break 'try_247 Err(rt::OneOf2::B(e)) }, WriteStatus::Ok);
+match rt::sys::fs::close(rt::os::from_raw(w_raw)) { Ok(v) => v, Err(e) => break 'try_247 Err(rt::OneOf2::A(e)) };
 Ok(wrote && flushed)
 } { Ok(v) => v, Err(rt::OneOf2::B(SedError { .. })) => false, Err(rt::OneOf2::A(IoError { .. })) => false, };
 let close_code = if prep_ok {
@@ -4244,8 +4513,8 @@ rt::sys::write_text("/work/orig.txt", "keep-original\n")?;
 let InPlaceOpen { target: c_target, out: c_out } = InPlaceTarget::begin("/work/orig.txt", ".bak", Buffering::Buffered)?;
 c_out.close()?;
 rt::sys::fs::remove(&c_target.tmp_path)?;
-let commit_code = match 'try_222: {
-match c_target.commit() { Ok(v) => v, Err(e) => break 'try_222 Err(e) };
+let commit_code = match 'try_249: {
+match c_target.commit() { Ok(v) => v, Err(e) => break 'try_249 Err(e) };
 Ok(0u8)
 } { Ok(v) => v, Err(SedError { code, .. }) => code, };
 assert_eq!(commit_code, 4);
@@ -4259,35 +4528,35 @@ let ro_fd = rt::sys::fs::open("/work/ro.txt", OpenHow::Read)?;
 let mut fds: Vec<Fd> = Vec::new();
 fds.push(ro_fd);
 let mut wfiles = WriteFileTable { sinks: vec![WriteSink::File(0)], fds, bufs: vec![Bytes::new()], stdout_broken_pipe: false, unbuffered: false };
-let end_223__ = 'defer_223: {
+let end_250__ = 'defer_250: {
 let mut shared = vm_shared_new(&prog);
-let InPlaceOpen { target: s_target, out: s_out } = match InPlaceTarget::begin("/work/file.txt", ".bak", cfg.buffering) { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) };
-let fail_code = match 'try_224: {
-let _ = match edit_in_place_target(&prog, &cfg, "/work/file.txt", &s_target, s_out, &mut wfiles, &mut shared) { Ok(v) => v, Err(e) => break 'try_224 Err(e) };
+let InPlaceOpen { target: s_target, out: s_out } = match InPlaceTarget::begin("/work/file.txt", ".bak", cfg.buffering) { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+let fail_code = match 'try_251: {
+let _ = match edit_in_place_target(&prog, &cfg, "/work/file.txt", &s_target, s_out, &mut wfiles, &mut shared) { Ok(v) => v, Err(e) => break 'try_251 Err(e) };
 Ok(0u8)
 } { Ok(v) => v, Err(SedError { code, .. }) => code, };
 assert_eq!(fail_code, 4);
-assert_eq!(&*(match rt::sys::fs::read_text("/work/file.txt") { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) }), "a\n");
-assert!(!(match rt::sys::fs::exists("/work/file.txt.bak") { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) }));
-assert!(!(match has_temp_files("/work") { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) }));
-match rt::sys::write_text("/work/first.txt", "a\n") { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) };
-match rt::sys::write_text("/work/second.txt", "b\nc\n") { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) };
-match assert_exec_in_fs_err(&[Str::lit("-i"), Str::lit("-e"), Str::lit("w /work/out.txt"), Str::lit("-e"), Str::lit("2s//x/"), Str::lit("/work/first.txt"), Str::lit("/work/second.txt")], "", 2, "", "no previous regular expression") { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) };
-assert_eq!(&*(match rt::sys::fs::read_text("/work/first.txt") { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) }), "a\n");
-assert_eq!(&*(match rt::sys::fs::read_text("/work/second.txt") { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) }), "b\nc\n");
-assert_eq!(&*(match rt::sys::fs::read_text("/work/out.txt") { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) }), "a\nb\nc\n");
-assert!(!(match has_temp_files("/work") { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) }));
+assert_eq!(&*(match rt::sys::fs::read_text("/work/file.txt") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }), "a\n");
+assert!(!(match rt::sys::fs::exists("/work/file.txt.bak") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }));
+assert!(!(match has_temp_files("/work") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }));
+match rt::sys::write_text("/work/first.txt", "a\n") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+match rt::sys::write_text("/work/second.txt", "b\nc\n") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+match assert_exec_in_fs_err(&[Str::lit("-i"), Str::lit("-e"), Str::lit("w /work/out.txt"), Str::lit("-e"), Str::lit("2s//x/"), Str::lit("/work/first.txt"), Str::lit("/work/second.txt")], "", 2, "", "no previous regular expression") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+assert_eq!(&*(match rt::sys::fs::read_text("/work/first.txt") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }), "a\n");
+assert_eq!(&*(match rt::sys::fs::read_text("/work/second.txt") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }), "b\nc\n");
+assert_eq!(&*(match rt::sys::fs::read_text("/work/out.txt") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }), "a\nb\nc\n");
+assert!(!(match has_temp_files("/work") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) }));
 let err_cfg = CliConfig { quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() };
-let err_prog = match parse_prog("/b/s//\\1/\nw /work/wp.txt", &err_cfg) { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) };
-let mut err_wf = match WriteFileTable::open_all(&err_prog.write_files, Buffering::Buffered) { Ok(v) => v, Err(e) => break 'defer_223 Err(e.into()) };
-let end_225__ = {
+let err_prog = match parse_prog("/b/s//\\1/\nw /work/wp.txt", &err_cfg) { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+let mut err_wf = match WriteFileTable::open_all(&err_prog.write_files, Buffering::Buffered) { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+let end_252__ = {
 let mut err_out = out_writer_buffer();
-let end_226__ = 'defer_226: {
+let end_253__ = 'defer_253: {
 let mut saved = vm_shared_new(&err_prog);
 assert!(saved.wpend.len() >= 1);
 saved.wpend[0] = true;
-let got_err = match 'try_227: {
-let _ = match run_vm_with(&err_prog, &err_cfg, &[Str::lit("/work/second.txt")], &mut err_out, &mut err_wf, &mut saved) { Ok(v) => v, Err(e) => break 'try_227 Err(e) };
+let got_err = match 'try_254: {
+let _ = match run_vm_with(&err_prog, &err_cfg, &[Str::lit("/work/second.txt")], &mut err_out, &mut err_wf, &mut saved) { Ok(v) => v, Err(e) => break 'try_254 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(SedError { code, .. }) => code == 2, };
 assert!(got_err);
@@ -4295,43 +4564,43 @@ assert_eq!(saved.wpend.len() as u64, 1);
 assert!(saved.wpend[0]);
 assert!(matches!(saved.last_regex, Some(_)));
 assert_eq!(saved.regex_has_sub.len() as u64, 1);
-match rt::sys::fs::make_dir_all("/begin/dir") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) };
-match rt::sys::write_text("/begin/a.txt", "a1\n") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) };
-match rt::sys::write_text("/begin/b.txt", "b1\n") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) };
-let (cb1, ob1, eb1) = match exec_in_fs(&[Str::lit("-i"), Str::lit("s/1/X/"), Str::lit("/begin/a.txt"), Str::lit("/begin/dir"), Str::lit("/begin/b.txt")], "") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) };
+match rt::sys::fs::make_dir_all("/begin/dir") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) };
+match rt::sys::write_text("/begin/a.txt", "a1\n") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) };
+match rt::sys::write_text("/begin/b.txt", "b1\n") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) };
+let (cb1, ob1, eb1) = match exec_in_fs(&[Str::lit("-i"), Str::lit("s/1/X/"), Str::lit("/begin/a.txt"), Str::lit("/begin/dir"), Str::lit("/begin/b.txt")], "") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) };
 assert_eq!(cb1, 4);
 assert_eq!(&*ob1, "");
 assert!(eb1.contains("couldn't edit /begin/dir"));
 assert!(eb1.contains("cannot edit a directory"));
-assert_eq!(&*(match rt::sys::fs::read_text("/begin/a.txt") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) }), "aX\n");
-assert_eq!(&*(match rt::sys::fs::read_text("/begin/b.txt") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) }), "b1\n");
-assert!(!(match has_temp_files("/begin") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) }));
-match assert_exec_in_fs_err(&[Str::lit("-i"), Str::lit("s/1/X/"), Str::lit("/begin/b.txt/"), Str::lit("/begin/b.txt")], "", 4, "", "couldn't edit /begin/b.txt/") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) };
-assert_eq!(&*(match rt::sys::fs::read_text("/begin/b.txt") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) }), "b1\n");
-let (cb3, ob3, eb3) = match exec_in_fs(&[Str::lit("-i"), Str::lit("s/1/X/"), Str::lit("/begin/missing.txt"), Str::lit("/begin/dir"), Str::lit("/begin/b.txt")], "") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) };
+assert_eq!(&*(match rt::sys::fs::read_text("/begin/a.txt") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }), "aX\n");
+assert_eq!(&*(match rt::sys::fs::read_text("/begin/b.txt") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }), "b1\n");
+assert!(!(match has_temp_files("/begin") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }));
+match assert_exec_in_fs_err(&[Str::lit("-i"), Str::lit("s/1/X/"), Str::lit("/begin/b.txt/"), Str::lit("/begin/b.txt")], "", 4, "", "couldn't edit /begin/b.txt/") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) };
+assert_eq!(&*(match rt::sys::fs::read_text("/begin/b.txt") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }), "b1\n");
+let (cb3, ob3, eb3) = match exec_in_fs(&[Str::lit("-i"), Str::lit("s/1/X/"), Str::lit("/begin/missing.txt"), Str::lit("/begin/dir"), Str::lit("/begin/b.txt")], "") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) };
 assert_eq!(cb3, 4);
 assert_eq!(&*ob3, "");
 assert!(eb3.contains("can't read /begin/missing.txt"));
 assert!(eb3.contains("couldn't edit /begin/dir"));
-assert_eq!(&*(match rt::sys::fs::read_text("/begin/b.txt") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) }), "b1\n");
-match rt::sys::write_text("/begin/c.txt", "c1\n") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) };
-match assert_exec_in_fs_err(&[Str::lit("-i"), Str::lit("-e"), Str::lit("w /begin/w.txt"), Str::lit("-e"), Str::lit("s/1/X/"), Str::lit("/begin/c.txt"), Str::lit("/begin/dir"), Str::lit("/begin/b.txt")], "", 4, "", "couldn't edit /begin/dir") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) };
-assert_eq!(&*(match rt::sys::fs::read_text("/begin/c.txt") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) }), "cX\n");
-assert_eq!(&*(match rt::sys::fs::read_text("/begin/w.txt") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) }), "c1\n");
-assert_eq!(&*(match rt::sys::fs::read_text("/begin/b.txt") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) }), "b1\n");
-assert!(!(match has_temp_files("/begin") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) }));
-match assert_exec_in_fs_err(&[Str::lit("-i"), Str::lit("s/1/X/"), Str::lit("/begin/missing.txt"), Str::lit("/begin/b.txt")], "", 2, "", "can't read /begin/missing.txt") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) };
-assert_eq!(&*(match rt::sys::fs::read_text("/begin/b.txt") { Ok(v) => v, Err(e) => break 'defer_226 Err(e.into()) }), "bX\n");
+assert_eq!(&*(match rt::sys::fs::read_text("/begin/b.txt") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }), "b1\n");
+match rt::sys::write_text("/begin/c.txt", "c1\n") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) };
+match assert_exec_in_fs_err(&[Str::lit("-i"), Str::lit("-e"), Str::lit("w /begin/w.txt"), Str::lit("-e"), Str::lit("s/1/X/"), Str::lit("/begin/c.txt"), Str::lit("/begin/dir"), Str::lit("/begin/b.txt")], "", 4, "", "couldn't edit /begin/dir") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) };
+assert_eq!(&*(match rt::sys::fs::read_text("/begin/c.txt") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }), "cX\n");
+assert_eq!(&*(match rt::sys::fs::read_text("/begin/w.txt") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }), "c1\n");
+assert_eq!(&*(match rt::sys::fs::read_text("/begin/b.txt") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }), "b1\n");
+assert!(!(match has_temp_files("/begin") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }));
+match assert_exec_in_fs_err(&[Str::lit("-i"), Str::lit("s/1/X/"), Str::lit("/begin/missing.txt"), Str::lit("/begin/b.txt")], "", 2, "", "can't read /begin/missing.txt") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) };
+assert_eq!(&*(match rt::sys::fs::read_text("/begin/b.txt") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }), "bX\n");
 Ok(())
 };
 err_out.close_quiet();
-end_226__
+end_253__
 };
 err_wf.close_quiet();
-end_225__
+end_252__
 };
 wfiles.close_quiet();
-end_223__
+end_250__
 }
 });
 }
@@ -4340,7 +4609,7 @@ end_223__
 fn in_place_mode_forwarding_and_host_chmod_temp_preserve_zero_and_masked_permission_bits() {
 rt::testing::check(|| {
 {
-let _layer_234 = rt::sys::MemFs::provide();
+let _layer_261 = rt::sys::MemFs::provide();
 
 let path = "/mode_in.txt";
 rt::sys::write_text(path, "hello\n")?;
@@ -4348,10 +4617,10 @@ assert_mode_forward(path, S_IFREG, Some(0))?;
 assert_mode_forward(path, S_IFREG | MODE_0640 as u16, Some(MODE_0640))?;
 assert_mode_forward(path, 0, None)?;
 {
-let _layer_233 = rt::sys::stdio::Capture::provide();
+let _layer_260 = rt::sys::stdio::Capture::provide();
 
 {
-let _layer_232 = SystemSedHost::provide();
+let _layer_259 = SystemSedHost::provide();
 
 let fd = rt::sys::fs::open(path, OpenHow::Read)?;
 let _fd_guard = Scoped::new(fd, rt::sys::fs::close_quiet);
@@ -4360,28 +4629,28 @@ sed_host::chmod_temp(fd, 0);
 }
 }
 {
-let _layer_237 = rt::sys::SystemFs::provide();
-let _layer_238 = rt::sys::SystemEnv::provide();
-let _layer_239 = rt::sys::stdio::Capture::provide();
+let _layer_264 = rt::sys::SystemFs::provide();
+let _layer_265 = rt::sys::SystemEnv::provide();
+let _layer_266 = rt::sys::stdio::Capture::provide();
 
 let td = rt::TempDir::with_prefix("bsed-chmod0")?;
-let end_235__ = 'defer_235: {
+let end_262__ = 'defer_262: {
 let path = rt::path::join(&td.path(), "tmp.txt");
-let fd = match rt::sys::fs::open_mode_os(&rt::OsPath::from_str(&path), OpenHow::CreateNew, MODE_0600) { Ok(v) => v, Err(e) => break 'defer_235 Err(e.into()) };
+let fd = match rt::sys::fs::open_mode_os(&rt::OsPath::from_str(&path), OpenHow::CreateNew, MODE_0600) { Ok(v) => v, Err(e) => break 'defer_262 Err(e.into()) };
 let _fd_guard = Scoped::new(fd, rt::sys::fs::close_quiet);
 {
-let _layer_236 = SystemSedHost::provide();
+let _layer_263 = SystemSedHost::provide();
 
-assert!(((match rt::sys::fs::stat_follow_os(&rt::OsPath::from_str(&path)) { Ok(v) => v, Err(e) => break 'defer_235 Err(e.into()) }).mode & PERM_BITS) != 0);
+assert!(((match rt::sys::fs::stat_follow_os(&rt::OsPath::from_str(&path)) { Ok(v) => v, Err(e) => break 'defer_262 Err(e.into()) }).mode & PERM_BITS) != 0);
 sed_host::chmod_temp(fd, 0);
-assert_eq!(((match rt::sys::fs::stat_follow_os(&rt::OsPath::from_str(&path)) { Ok(v) => v, Err(e) => break 'defer_235 Err(e.into()) }).mode & PERM_BITS), 0);
+assert_eq!(((match rt::sys::fs::stat_follow_os(&rt::OsPath::from_str(&path)) { Ok(v) => v, Err(e) => break 'defer_262 Err(e.into()) }).mode & PERM_BITS), 0);
 sed_host::chmod_temp(fd, MODE_0640);
-assert_eq!(((match rt::sys::fs::stat_follow_os(&rt::OsPath::from_str(&path)) { Ok(v) => v, Err(e) => break 'defer_235 Err(e.into()) }).mode & PERM_BITS), MODE_0640 as u16);
+assert_eq!(((match rt::sys::fs::stat_follow_os(&rt::OsPath::from_str(&path)) { Ok(v) => v, Err(e) => break 'defer_262 Err(e.into()) }).mode & PERM_BITS), MODE_0640 as u16);
 Ok(())
 }
 };
 td.close_quiet();
-end_235__
+end_262__
 }
 });
 }
@@ -4393,25 +4662,25 @@ assert!(is_fast_script("s/a/b/g")?);
 assert!(!is_fast_script("G")?);
 let texts: Vec<Str> = vec![Str::lit("a1\na2\n"), make_big_text()];
 {
-let _layer_245 = rt::sys::SystemFs::provide();
-let _layer_246 = rt::sys::SystemEnv::provide();
-let _layer_247 = rt::sys::SystemStdio::provide();
-let _layer_248 = rt::sys::SystemProcess::provide();
+let _layer_272 = rt::sys::SystemFs::provide();
+let _layer_273 = rt::sys::SystemEnv::provide();
+let _layer_274 = rt::sys::SystemStdio::provide();
+let _layer_275 = rt::sys::SystemProcess::provide();
 
 let td = rt::TempDir::with_prefix("bsed-write")?;
-let end_240__ = 'defer_240: {
+let end_267__ = 'defer_267: {
 let dir = td.path();
 let ro = rt::path::join(&dir, "read-only.txt");
-match rt::sys::write_text(&ro, "") { Ok(v) => v, Err(e) => break 'defer_240 Err(e.into()) };
+match rt::sys::write_text(&ro, "") { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
 let mut fail_idx: u64 = 0;
 for &script in ["s/a/b/g", "G"].iter() {
 for text in (&texts).iter() {
 let path = rt::path::join(&dir, &rt::text(&[&"fail_", &fail_idx, &".txt"]));
 fail_idx += 1;
-match rt::sys::write_text(&path, text) { Ok(v) => v, Err(e) => break 'defer_240 Err(e.into()) };
-assert_eq!(match edit_in_place_code(script, &path, &InPlaceSink::ReadOnly(ro.clone())) { Ok(v) => v, Err(e) => break 'defer_240 Err(e.into()) }, 4);
-assert_eq!(&*(match rt::sys::fs::read_text(&path) { Ok(v) => v, Err(e) => break 'defer_240 Err(e.into()) }), AsRef::<str>::as_ref(&text));
-assert!(!(match has_temp_files(&dir) { Ok(v) => v, Err(e) => break 'defer_240 Err(e.into()) }));
+match rt::sys::write_text(&path, text) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
+assert_eq!(match edit_in_place_code(script, &path, &InPlaceSink::ReadOnly(ro.clone())) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) }, 4);
+assert_eq!(&*(match rt::sys::fs::read_text(&path) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) }), AsRef::<str>::as_ref(&text));
+assert!(!(match has_temp_files(&dir) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) }));
 }
 }
 let mut ok_idx: u64 = 0;
@@ -4419,16 +4688,16 @@ for &script in ["s/a/b/g", "G"].iter() {
 for text in (&texts).iter() {
 let path = rt::path::join(&dir, &rt::text(&[&"ok_", &ok_idx, &".txt"]));
 ok_idx += 1;
-match rt::sys::write_text(&path, text) { Ok(v) => v, Err(e) => break 'defer_240 Err(e.into()) };
-assert_eq!(match edit_in_place_code(script, &path, &InPlaceSink::Temp) { Ok(v) => v, Err(e) => break 'defer_240 Err(e.into()) }, 0);
-assert_eq!(&*(match rt::sys::fs::read_text(&path) { Ok(v) => v, Err(e) => break 'defer_240 Err(e.into()) }), &*(match run_vm_str(script, text, &CliConfig { quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() }) { Ok(v) => v, Err(e) => break 'defer_240 Err(e.into()) }));
-assert!(!(match has_temp_files(&dir) { Ok(v) => v, Err(e) => break 'defer_240 Err(e.into()) }));
+match rt::sys::write_text(&path, text) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) };
+assert_eq!(match edit_in_place_code(script, &path, &InPlaceSink::Temp) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) }, 0);
+assert_eq!(&*(match rt::sys::fs::read_text(&path) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) }), &*(match run_vm_str(script, text, &CliConfig { quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() }) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) }));
+assert!(!(match has_temp_files(&dir) { Ok(v) => v, Err(e) => break 'defer_267 Err(e.into()) }));
 }
 }
 Ok(())
 };
 td.close_quiet();
-end_240__
+end_267__
 }
 });
 }
@@ -4437,106 +4706,106 @@ end_240__
 fn in_place_editing_respects_host_permissions_symlinks_read_only_dirs_and_quit_codes() {
 rt::testing::check(|| {
 {
-let _layer_258 = rt::sys::SystemFs::provide();
-let _layer_259 = rt::sys::SystemEnv::provide();
-let _layer_260 = rt::sys::SystemStdio::provide();
-let _layer_261 = rt::sys::SystemProcess::provide();
+let _layer_285 = rt::sys::SystemFs::provide();
+let _layer_286 = rt::sys::SystemEnv::provide();
+let _layer_287 = rt::sys::SystemStdio::provide();
+let _layer_288 = rt::sys::SystemProcess::provide();
 
 let td_q = rt::TempDir::with_prefix("bsed-q3")?;
-let end_249__ = 'defer_249: {
+let end_276__ = 'defer_276: {
 let q_path = rt::path::join(&td_q.path(), "lines.txt");
-match rt::sys::write_text(&q_path, "hello\nworld\n") { Ok(v) => v, Err(e) => break 'defer_249 Err(e.into()) };
+match rt::sys::write_text(&q_path, "hello\nworld\n") { Ok(v) => v, Err(e) => break 'defer_276 Err(e.into()) };
 assert_eq!(exec_raw_words(&raw_words(&[Str::lit("-i"), Str::lit("q 3"), q_path.clone()])), 3);
-assert_eq!(&*(match rt::sys::fs::read_text(&q_path) { Ok(v) => v, Err(e) => break 'defer_249 Err(e.into()) }), "hello\n");
-assert!(!(match has_temp_files(&td_q.path()) { Ok(v) => v, Err(e) => break 'defer_249 Err(e.into()) }));
-let td_ur = match rt::TempDir::with_prefix("bsed-unreadable") { Ok(v) => v, Err(e) => break 'defer_249 Err(e.into()) };
-let end_250__ = 'defer_250: {
+assert_eq!(&*(match rt::sys::fs::read_text(&q_path) { Ok(v) => v, Err(e) => break 'defer_276 Err(e.into()) }), "hello\n");
+assert!(!(match has_temp_files(&td_q.path()) { Ok(v) => v, Err(e) => break 'defer_276 Err(e.into()) }));
+let td_ur = match rt::TempDir::with_prefix("bsed-unreadable") { Ok(v) => v, Err(e) => break 'defer_276 Err(e.into()) };
+let end_277__ = 'defer_277: {
 let secret = rt::path::join(&td_ur.path(), "secret.txt");
-match rt::sys::write_text(&secret, "keep-me\n") { Ok(v) => v, Err(e) => break 'defer_250 Err(e.into()) };
+match rt::sys::write_text(&secret, "keep-me\n") { Ok(v) => v, Err(e) => break 'defer_277 Err(e.into()) };
 assert!(run_tool("chmod", &[Str::lit("000"), secret.clone()]));
-let end_251__ = 'defer_251: {
-let can_open = match 'try_252: {
-let fd = match rt::os::open(&secret, rt::os::O_RDONLY, 0) { Ok(v) => v, Err(e) => break 'try_252 Err(e) };
+let end_278__ = 'defer_278: {
+let can_open = match 'try_279: {
+let fd = match rt::os::open(&secret, rt::os::O_RDONLY, 0) { Ok(v) => v, Err(e) => break 'try_279 Err(e) };
 rt::os::close_quiet(fd);
 Ok(true)
 } { Ok(v) => v, Err(Errno { .. }) => false, };
 if !can_open {
 assert!(exec_raw_words(&raw_words(&[Str::lit("-i"), Str::lit("s/keep/gone/"), secret.clone()])) != 0);
-assert!(!(match has_temp_files(&td_ur.path()) { Ok(v) => v, Err(e) => break 'defer_251 Err(e.into()) }));
+assert!(!(match has_temp_files(&td_ur.path()) { Ok(v) => v, Err(e) => break 'defer_278 Err(e.into()) }));
 assert!(run_tool("chmod", &[Str::lit("600"), secret.clone()]));
-assert_eq!(&*(match rt::sys::fs::read_text(&secret) { Ok(v) => v, Err(e) => break 'defer_251 Err(e.into()) }), "keep-me\n");
+assert_eq!(&*(match rt::sys::fs::read_text(&secret) { Ok(v) => v, Err(e) => break 'defer_278 Err(e.into()) }), "keep-me\n");
 }
-let td_dl = match rt::TempDir::with_prefix("bsed-dangling") { Ok(v) => v, Err(e) => break 'defer_251 Err(e.into()) };
-let end_253__ = 'defer_253: {
+let td_dl = match rt::TempDir::with_prefix("bsed-dangling") { Ok(v) => v, Err(e) => break 'defer_278 Err(e.into()) };
+let end_280__ = 'defer_280: {
 let dl = rt::path::join(&td_dl.path(), "dangling");
 assert!(run_tool("/bin/ln", &[Str::lit("-s"), Str::lit("/nonexistent/bsed-target"), dl.clone()]));
 assert!(exec_raw_words(&raw_words(&[Str::lit("-i"), Str::lit("s/x/y/"), dl.clone()])) != 0);
-assert_eq!((rt::sys::stat_mode(match rt::os::lstat(&dl) { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }) & S_IFMT), S_IFLNK);
-assert!(!(match has_temp_files(&td_dl.path()) { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }));
+assert_eq!((rt::sys::stat_mode(match rt::os::lstat(&dl) { Ok(v) => v, Err(e) => break 'defer_280 Err(e.into()) }) & S_IFMT), S_IFLNK);
+assert!(!(match has_temp_files(&td_dl.path()) { Ok(v) => v, Err(e) => break 'defer_280 Err(e.into()) }));
 let sub = rt::path::join(&td_dl.path(), "subdir");
-match rt::sys::fs::create_dir(&sub) { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) };
+match rt::sys::fs::create_dir(&sub) { Ok(v) => v, Err(e) => break 'defer_280 Err(e.into()) };
 assert!(exec_raw_words(&raw_words(&[Str::lit("-i"), Str::lit("s/x/y/"), sub.clone()])) != 0);
-assert_eq!((rt::sys::stat_mode(match rt::os::lstat(&sub) { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }) & S_IFMT), S_IFDIR);
-assert!(!(match has_temp_files(&td_dl.path()) { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) }));
-let td_sl = match rt::TempDir::with_prefix("bsed-symmode") { Ok(v) => v, Err(e) => break 'defer_253 Err(e.into()) };
-let end_254__ = 'defer_254: {
+assert_eq!((rt::sys::stat_mode(match rt::os::lstat(&sub) { Ok(v) => v, Err(e) => break 'defer_280 Err(e.into()) }) & S_IFMT), S_IFDIR);
+assert!(!(match has_temp_files(&td_dl.path()) { Ok(v) => v, Err(e) => break 'defer_280 Err(e.into()) }));
+let td_sl = match rt::TempDir::with_prefix("bsed-symmode") { Ok(v) => v, Err(e) => break 'defer_280 Err(e.into()) };
+let end_281__ = 'defer_281: {
 let tgt = rt::path::join(&td_sl.path(), "target.txt");
 let sl = rt::path::join(&td_sl.path(), "link.txt");
-match rt::sys::write_text(&tgt, "x\n") { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
+match rt::sys::write_text(&tgt, "x\n") { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 assert!(run_tool("chmod", &[Str::lit("600"), tgt.clone()]));
 assert!(run_tool("/bin/ln", &[Str::lit("-s"), tgt.clone(), sl.clone()]));
 assert_eq!(exec_raw_words(&raw_words(&[Str::lit("-i"), Str::lit("s/x/y/"), sl.clone()])), 0);
-let st_sl = match rt::os::lstat(&sl) { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
+let st_sl = match rt::os::lstat(&sl) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
 assert_eq!((rt::sys::stat_mode(st_sl) & S_IFMT), S_IFREG);
 assert_eq!((rt::sys::stat_mode(st_sl) & PERM_BITS), MODE_0600 as u16);
-assert_eq!(&*(match rt::sys::fs::read_text(&sl) { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) }), "y\n");
-assert_eq!(&*(match rt::sys::fs::read_text(&tgt) { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) }), "x\n");
-let td_ro = match rt::TempDir::with_prefix("bsed-rodir") { Ok(v) => v, Err(e) => break 'defer_254 Err(e.into()) };
-let end_255__ = 'defer_255: {
+assert_eq!(&*(match rt::sys::fs::read_text(&sl) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) }), "y\n");
+assert_eq!(&*(match rt::sys::fs::read_text(&tgt) { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) }), "x\n");
+let td_ro = match rt::TempDir::with_prefix("bsed-rodir") { Ok(v) => v, Err(e) => break 'defer_281 Err(e.into()) };
+let end_282__ = 'defer_282: {
 let ro_dir = rt::path::join(&td_ro.path(), "ro");
-match rt::sys::fs::create_dir(&ro_dir) { Ok(v) => v, Err(e) => break 'defer_255 Err(e.into()) };
+match rt::sys::fs::create_dir(&ro_dir) { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
 let ro_file = rt::path::join(&ro_dir, "f.txt");
 let rw_file = rt::path::join(&td_ro.path(), "rw.txt");
-match rt::sys::write_text(&ro_file, "r1\n") { Ok(v) => v, Err(e) => break 'defer_255 Err(e.into()) };
-match rt::sys::write_text(&rw_file, "w1\n") { Ok(v) => v, Err(e) => break 'defer_255 Err(e.into()) };
+match rt::sys::write_text(&ro_file, "r1\n") { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
+match rt::sys::write_text(&rw_file, "w1\n") { Ok(v) => v, Err(e) => break 'defer_282 Err(e.into()) };
 assert!(run_tool("chmod", &[Str::lit("555"), ro_dir.clone()]));
-let end_256__ = 'defer_256: {
+let end_283__ = 'defer_283: {
 let probe = rt::path::join(&ro_dir, "probe.tmp");
-let can_create = match 'try_257: {
-let fd = match rt::sys::fs::open_mode_os(&rt::OsPath::from_str(&probe), OpenHow::CreateNew, MODE_0600) { Ok(v) => v, Err(e) => break 'try_257 Err(e) };
+let can_create = match 'try_284: {
+let fd = match rt::sys::fs::open_mode_os(&rt::OsPath::from_str(&probe), OpenHow::CreateNew, MODE_0600) { Ok(v) => v, Err(e) => break 'try_284 Err(e) };
 rt::sys::fs::close_quiet(fd);
 let _ = rt::sys::fs::remove(&probe);
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
 if !can_create {
 assert_eq!(exec_raw_words(&raw_words(&[Str::lit("-i"), Str::lit("s/1/X/"), ro_file.clone(), rw_file.clone()])), 4);
-assert_eq!(&*(match rt::sys::fs::read_text(&ro_file) { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) }), "r1\n");
-assert_eq!(&*(match rt::sys::fs::read_text(&rw_file) { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) }), "w1\n");
-assert!(!(match has_temp_files(&ro_dir) { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) }));
-assert!(!(match has_temp_files(&td_ro.path()) { Ok(v) => v, Err(e) => break 'defer_256 Err(e.into()) }));
+assert_eq!(&*(match rt::sys::fs::read_text(&ro_file) { Ok(v) => v, Err(e) => break 'defer_283 Err(e.into()) }), "r1\n");
+assert_eq!(&*(match rt::sys::fs::read_text(&rw_file) { Ok(v) => v, Err(e) => break 'defer_283 Err(e.into()) }), "w1\n");
+assert!(!(match has_temp_files(&ro_dir) { Ok(v) => v, Err(e) => break 'defer_283 Err(e.into()) }));
+assert!(!(match has_temp_files(&td_ro.path()) { Ok(v) => v, Err(e) => break 'defer_283 Err(e.into()) }));
 };
 Ok(())
 };
 let _ = run_tool("chmod", &[Str::lit("755"), ro_dir.clone()]);
-end_256__
+end_283__
 };
 td_ro.close_quiet();
-end_255__
+end_282__
 };
 td_sl.close_quiet();
-end_254__
+end_281__
 };
 td_dl.close_quiet();
-end_253__
+end_280__
 };
 let _ = run_tool("chmod", &[Str::lit("600"), secret.clone()]);
-end_251__
+end_278__
 };
 td_ur.close_quiet();
-end_250__
+end_277__
 };
 td_q.close_quiet();
-end_249__
+end_276__
 }
 });
 }
@@ -4549,9 +4818,9 @@ assert!(!is_fast_script("G")?);
 let cases: Vec<(Str, Str, Str, Str, Option<Str>)> = vec![(Str::lit("-i"), Str::lit("s/old/new/"), Str::lit("old\n"), Str::lit("new\n"), None), (Str::lit("-i"), Str::lit("G"), Str::lit("a1\na2\n"), Str::lit("a1\n\na2\n\n"), None), (Str::lit("-i.bak"), Str::lit("s/old/new/"), Str::lit("old\n"), Str::lit("new\n"), Some(Str::lit("/work/n.txt.bak"))), (Str::lit("-i/bak*"), Str::lit("s/old/new/"), Str::lit("old\n"), Str::lit("new\n"), Some(Str::lit("/bak/work/n.txt")))];
 for (flag, script, before, after, bak) in cases.iter() {
 let sweep = {
-let _layer_263 = rt::sim::SimDisk::provide();
-let _layer_264 = rt::sys::SimFs::provide();
-let _layer_265 = CutTarget::provide(flag.clone(), script.clone(), before.clone(), after.clone(), bak.clone());
+let _layer_290 = rt::sim::SimDisk::provide();
+let _layer_291 = rt::sys::SimFs::provide();
+let _layer_292 = CutTarget::provide(flag.clone(), script.clone(), before.clone(), after.clone(), bak.clone());
 
 rt::sim::sim_fs_cut_sweep()?
 };
@@ -4565,16 +4834,16 @@ assert!(!bad_before);
 let big = make_big_text();
 assert!(big.len() as u64 > IO_BUF_CAP);
 let want_big = {
-let _layer_266 = rt::sys::MemFs::provide();
-let _layer_267 = rt::sys::stdio::Null::provide();
+let _layer_293 = rt::sys::MemFs::provide();
+let _layer_294 = rt::sys::stdio::Null::provide();
 
 run_vm_str("s/a/b/g", &big, &CliConfig { quiet: false, dialect: RegexDialect::Bre, in_place: None, mode: RunMode::Combined, sep: LineSep::Newline, buffering: Buffering::Buffered, posix: false, line_wrap: 70, scripts: Vec::new(), files: Vec::new() })?
 };
 for seed in 0u64..8 {
 {
-let _layer_269 = rt::sim::SimDisk::provide();
-let _layer_270 = rt::sys::SimFs::provide();
-let _layer_271 = rt::sys::env::Test::provide();
+let _layer_296 = rt::sim::SimDisk::provide();
+let _layer_297 = rt::sys::SimFs::provide();
+let _layer_298 = rt::sys::env::Test::provide();
 
 rt::sys::fs::make_dir_all("/work")?;
 rt::sys::fs::write("/work/big.txt", &big.as_bytes().to_vec())?;
@@ -4592,8 +4861,8 @@ Ok(())
 fn in_place_editing_orders_sync_before_close_and_rename_and_handles_sync_faults() {
 rt::testing::check(|| {
 {
-let _layer_282 = rt::sys::MemFs::provide();
-let _layer_283 = rt::sys::env::Test::provide();
+let _layer_309 = rt::sys::MemFs::provide();
+let _layer_310 = rt::sys::env::Test::provide();
 
 rt::sys::fs::make_dir_all("/work")?;
 rt::sys::fs::make_dir_all("/bak/work")?;
@@ -4618,14 +4887,14 @@ let direct_log = new_sync_log();
 let mut direct_log_scope = Scoped::new(direct_log, drop);
 let direct_log = &mut *direct_log_scope;
 {
-let _layer_274 = SyncProbeFs::provide(direct_log.clone(), SyncProbeFault::None);
-let _layer_275 = rt::sys::stdio::Null::provide();
-let _layer_276 = NullSedHost::provide();
+let _layer_301 = SyncProbeFs::provide(direct_log.clone(), SyncProbeFault::None);
+let _layer_302 = rt::sys::stdio::Null::provide();
+let _layer_303 = NullSedHost::provide();
 
 let opened = InPlaceTarget::begin("/work/direct.txt", "", Buffering::Buffered)?;
 let InPlaceOpen { target, mut out } = opened;
-let wrote = match 'try_273: {
-Ok(match match out.write_bytes(b"new\n") { Ok(v) => v, Err(e) => break 'try_273 Err(e) } {
+let wrote = match 'try_300: {
+Ok(match match out.write_bytes(b"new\n") { Ok(v) => v, Err(e) => break 'try_300 Err(e) } {
 WriteStatus::Ok => true,
 WriteStatus::BrokenPipe => false,
 })
@@ -4641,14 +4910,14 @@ let flush_log = new_sync_log();
 let mut flush_log_scope = Scoped::new(flush_log, drop);
 let flush_log = &mut *flush_log_scope;
 {
-let _layer_278 = SyncProbeFs::provide(flush_log.clone(), SyncProbeFault::Write);
-let _layer_279 = rt::sys::stdio::Null::provide();
-let _layer_280 = NullSedHost::provide();
+let _layer_305 = SyncProbeFs::provide(flush_log.clone(), SyncProbeFault::Write);
+let _layer_306 = rt::sys::stdio::Null::provide();
+let _layer_307 = NullSedHost::provide();
 
 let opened = InPlaceTarget::begin("/work/direct.txt", "", Buffering::Buffered)?;
 let InPlaceOpen { target, mut out } = opened;
-let wrote = match 'try_277: {
-Ok(match match out.write_bytes(b"hi\n") { Ok(v) => v, Err(e) => break 'try_277 Err(e) } {
+let wrote = match 'try_304: {
+Ok(match match out.write_bytes(b"hi\n") { Ok(v) => v, Err(e) => break 'try_304 Err(e) } {
 WriteStatus::Ok => true,
 WriteStatus::BrokenPipe => false,
 })
@@ -4742,29 +5011,29 @@ assert_eq!(&*rt::sys::fs::read_text("/bak/work/rf.txt")?, "old\n");
 assert!(!has_temp_files("/work")?);
 }
 {
-let _layer_286 = rt::sys::SystemFs::provide();
-let _layer_287 = rt::sys::SystemEnv::provide();
-let _layer_288 = rt::sys::SystemStdio::provide();
-let _layer_289 = rt::sys::SystemProcess::provide();
+let _layer_313 = rt::sys::SystemFs::provide();
+let _layer_314 = rt::sys::SystemEnv::provide();
+let _layer_315 = rt::sys::SystemStdio::provide();
+let _layer_316 = rt::sys::SystemProcess::provide();
 
 let td = rt::TempDir::with_prefix("bsed-ro444")?;
-let end_284__ = 'defer_284: {
+let end_311__ = 'defer_311: {
 let path = rt::path::join(&td.path(), "ro.txt");
-match rt::sys::write_text(&path, "old\n") { Ok(v) => v, Err(e) => break 'defer_284 Err(e.into()) };
+match rt::sys::write_text(&path, "old\n") { Ok(v) => v, Err(e) => break 'defer_311 Err(e.into()) };
 assert!(run_tool("chmod", &[Str::lit("444"), path.clone()]));
-let end_285__ = 'defer_285: {
+let end_312__ = 'defer_312: {
 assert_eq!(exec_raw_words(&raw_words(&[Str::lit("-i"), Str::lit("s/old/new/"), path.clone()])), 0);
-assert_eq!(&*(match rt::sys::fs::read_text(&path) { Ok(v) => v, Err(e) => break 'defer_285 Err(e.into()) }), "new\n");
-let mode = rt::sys::stat_mode(match rt::os::lstat(&path) { Ok(v) => v, Err(e) => break 'defer_285 Err(e.into()) }) & PERM_BITS;
+assert_eq!(&*(match rt::sys::fs::read_text(&path) { Ok(v) => v, Err(e) => break 'defer_312 Err(e.into()) }), "new\n");
+let mode = rt::sys::stat_mode(match rt::os::lstat(&path) { Ok(v) => v, Err(e) => break 'defer_312 Err(e.into()) }) & PERM_BITS;
 assert_eq!(mode, 0o444);
-assert!(!(match has_temp_files(&td.path()) { Ok(v) => v, Err(e) => break 'defer_285 Err(e.into()) }));
+assert!(!(match has_temp_files(&td.path()) { Ok(v) => v, Err(e) => break 'defer_312 Err(e.into()) }));
 Ok(())
 };
 let _ = run_tool("chmod", &[Str::lit("600"), path.clone()]);
-end_285__
+end_312__
 };
 td.close_quiet();
-end_284__
+end_311__
 }
 });
 }
@@ -4905,8 +5174,8 @@ let y_srcs: [Str; 4] = [Str::lit("ab"), Str::lit("abc"), Str::lit("aA0"), Str::l
 let y_dsts: [Str; 4] = [Str::lit("ba"), Str::lit("XYZ"), Str::lit("Xx1"), Str::lit("ABCDEFGHIJKLMNOPQRSTUVWXYZ")];
 let mut handled_count: u64 = 0;
 {
-let _layer_300 = rt::sys::MemFs::provide();
-let _layer_301 = rt::sys::stdio::Null::provide();
+let _layer_327 = rt::sys::MemFs::provide();
+let _layer_328 = rt::sys::stdio::Null::provide();
 
 for _ in 0u64..36 {
 let quiet = t.pick(2) == 1;
@@ -4922,14 +5191,19 @@ fill_ascii_lines(6, 16, sep_byte(sep), &mut input, &mut t);
 let kind = t.pick(12);
 let pat = pick_str(&SEED_PATS.map(Str::from), &mut t);
 let repl = pick_str(&SEED_REPLS.map(Str::from), &mut t);
+let pf = if t.pick(2) == 0 {
+""
+} else {
+"p"
+};
 let script = if kind == 0 {
-rt::text(&[&"s/", &pat, &"/", &repl, &"/"])
+rt::text(&[&"s/", &pat, &"/", &repl, &"/", &pf])
 } else if kind == 1 {
-rt::text(&[&"s/", &pat, &"/", &repl, &"/g"])
+rt::text(&[&"s/", &pat, &"/", &repl, &"/g", &pf])
 } else if kind == 2 {
-rt::text(&[&"s/", &pat, &"/", &repl, &"/2"])
+rt::text(&[&"s/", &pat, &"/", &repl, &"/2", &pf])
 } else if kind == 3 && !posix {
-rt::text(&[&"s/", &pat, &"/", &repl, &"/gI"])
+rt::text(&[&"s/", &pat, &"/", &repl, &"/gI", &pf])
 } else if kind == 4 {
 let yi = t.pick(4);
 rt::text(&[&"y/", &y_srcs[yi as usize], &"/", &y_dsts[yi as usize], &"/"])
@@ -4988,8 +5262,8 @@ let quiet = CliConfig { quiet: true, dialect: RegexDialect::Bre, in_place: None,
 let seps: [LineSep; 2] = [LineSep::Newline, LineSep::Nul];
 let atoms: [Str; 5] = [Str::lit("a"), Str::lit("b"), Str::lit("x"), Str::lit("0"), Str::lit("foo")];
 {
-let _layer_306 = rt::sys::MemFs::provide();
-let _layer_307 = rt::sys::stdio::Null::provide();
+let _layer_333 = rt::sys::MemFs::provide();
+let _layer_334 = rt::sys::stdio::Null::provide();
 
 for _ in 0u64..32 {
 let sep = seps[t.pick(2) as usize];
@@ -5069,9 +5343,9 @@ let dialects: [RegexDialect; 2] = [RegexDialect::Bre, RegexDialect::Ere];
 let mut ere_diff: u64 = 0;
 let mut posix_diff: u64 = 0;
 {
-let _layer_310 = rt::sys::MemFs::provide();
-let _layer_311 = rt::sys::env::Test::provide();
-let _layer_312 = rt::sys::stdio::Null::provide();
+let _layer_337 = rt::sys::MemFs::provide();
+let _layer_338 = rt::sys::env::Test::provide();
+let _layer_339 = rt::sys::stdio::Null::provide();
 
 for step in 0u64..32 {
 let a = if step == 0 {
@@ -5128,7 +5402,7 @@ let re = compile_sed_regex(pat.as_bytes(), dialect, flags)?;
 assert!(re.icase == icase);
 let r_pf = exec_bytes_full(&raw_words(&[Str::lit("--posix"), combined.clone()]), iv, &no_chunks);
 let r_pe = {
-let _layer_309 = rt::sys::env::Test::provide();
+let _layer_336 = rt::sys::env::Test::provide();
 
 rt::sys::env::Test::set("POSIXLY_CORRECT", "1");
 exec_bytes_full(&raw_words(&[combined]), iv, &no_chunks)
@@ -5158,9 +5432,9 @@ let mut input = Bytes::with_capacity(200);
 let mut vm_out = Bytes::with_capacity(256);
 let mut lens: Vec<u64> = Vec::new();
 {
-let _layer_315 = rt::sys::MemFs::provide();
-let _layer_316 = rt::sys::env::Test::provide();
-let _layer_317 = rt::sys::stdio::Null::provide();
+let _layer_342 = rt::sys::MemFs::provide();
+let _layer_343 = rt::sys::env::Test::provide();
+let _layer_344 = rt::sys::stdio::Null::provide();
 
 for _ in 0u64..32 {
 let script = pick_str(&SEED_STREAM_SCRIPTS.map(Str::from), &mut t);

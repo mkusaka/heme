@@ -959,7 +959,7 @@ let mut label: Str = Str::new();
 let mut leaf: Str = Str::new();
 let mut raw: Bytes = Bytes::new();
 if climbing {
-match climb_parent_path(&cur_root, cwd) {
+match climb_parent_path(&cur_root, cwd, rt::path::host_flavor()) {
 Some(pair) => {
 let (pd, lf) = pair;
 label = pd;
@@ -1043,7 +1043,7 @@ Str::lit("/")
 let cur_root: Str = if st.imported {
 rt::owned(&initial_root)
 } else {
-normalize_abs_path(&cwd, initial_root)
+normalize_abs_path(&cwd, initial_root, rt::path::host_flavor())
 };
 let scan_first: bool = matches!(tree_opt, None);
 let tree: Tree = match tree_opt {

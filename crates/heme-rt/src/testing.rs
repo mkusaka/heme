@@ -2,6 +2,7 @@
 use heme_alloc::Heap;
 use std::alloc::{GlobalAlloc, Layout};
 use std::cell::Cell;
+use std::sync::{Arc, Mutex};
 
 /// Any error, with its text and where a test passed it on. It has no `Debug`, or `From` would not
 /// cover every type that has.
@@ -127,6 +128,11 @@ fn trial_seed(seed: u64, attempt: u64) -> u64 {
     crate::tape_rng::splitmix_mix(crate::tape_rng::splitmix_mix(seed).wrapping_add(step))
 }
 
+fn default_seed(name: &str) -> u64 {
+    let fnv1a = |h: u64, b: u8| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
+    name.bytes().fold(0xcbf2_9ce4_8422_2325, fnv1a).max(1)
+}
+
 /// `verify.property`: runs `body` with the choices that Blood draws for `trials` attempts. The seed 0
 /// stands for the hash of the name. A failure is not made smaller.
 #[track_caller]
@@ -140,9 +146,8 @@ pub fn property<R: Passed>(
         trials > 0,
         "{name}: 0 trials configured, so nothing was sampled"
     );
-    let fnv1a = |h: u64, b: u8| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
     let seed = match seed {
-        0 => name.bytes().fold(0xcbf2_9ce4_8422_2325, fnv1a).max(1),
+        0 => default_seed(name),
         _ => seed,
     };
     for trial in 0..trials {
@@ -153,6 +158,144 @@ pub fn property<R: Passed>(
             std::panic::resume_unwind(cause);
         }
     }
+}
+
+/// `std.Draw` for the types used in property parameters and `Gen.any`.
+pub trait Draw {
+    fn draw(tape: &mut crate::Tape) -> Self;
+}
+
+impl Draw for bool {
+    fn draw(tape: &mut crate::Tape) -> Self {
+        tape.bool()
+    }
+}
+
+macro_rules! draw_int {
+    ($unsigned:ty, $signed:ty) => {
+        impl Draw for $unsigned {
+            fn draw(tape: &mut crate::Tape) -> Self {
+                tape.uint_span(0, Self::MAX as u64) as Self
+            }
+        }
+        impl Draw for $signed {
+            fn draw(tape: &mut crate::Tape) -> Self {
+                let neg = tape.bool();
+                let mag = tape.uint_span(0, Self::MAX as u64) as Self;
+                if neg { -1 - mag } else { mag }
+            }
+        }
+    };
+}
+draw_int!(u8, i8);
+draw_int!(u16, i16);
+draw_int!(u32, i32);
+draw_int!(u64, i64);
+
+impl<T: Draw, const N: usize> Draw for [T; N] {
+    fn draw(tape: &mut crate::Tape) -> Self {
+        std::array::from_fn(|_| T::draw(tape))
+    }
+}
+
+/// The `std.Gen.Memory` layer shared by a property's parameters, body and helpers.
+pub struct Gen {
+    tape: crate::Tape,
+    rejected: bool,
+    notes: Vec<String>,
+}
+
+static GEN: crate::service::Service<Mutex<Gen>> = crate::service::Service::new();
+
+impl Gen {
+    fn with<R>(f: impl FnOnce(&mut Self) -> R) -> R {
+        let active = GEN.required("std.Gen");
+        f(&mut active.lock().unwrap())
+    }
+    pub fn any<T: Draw>() -> T {
+        Self::with(|g| T::draw(&mut g.tape))
+    }
+    pub fn argument<T: Draw + std::fmt::Debug>(label: &str) -> T {
+        let value = Self::any();
+        Self::show(label, &value);
+        value
+    }
+    pub fn below(n: u64) -> u64 {
+        Self::with(|g| g.tape.pick(n))
+    }
+    pub fn range(lo: u64, hi: u64) -> u64 {
+        Self::with(|g| g.tape.uint_span(lo, hi))
+    }
+    pub fn range_i64(lo: i64, hi: i64) -> i64 {
+        Self::with(|g| g.tape.int_span(lo, hi))
+    }
+    pub fn bool() -> bool {
+        Self::any()
+    }
+    pub fn bytes(max: u64) -> Vec<u8> {
+        Self::with(|g| {
+            let len = g.tape.uint_span(0, max);
+            (0..len).map(|_| u8::draw(&mut g.tape)).collect()
+        })
+    }
+    pub fn cursor() -> u64 {
+        Self::with(|g| g.tape.at as u64)
+    }
+    pub fn show(name: &str, value: &impl std::fmt::Debug) {
+        Self::with(|g| g.notes.push(format!("{name}={value:?}")));
+    }
+    pub fn reject() {
+        Self::with(|g| g.rejected = true);
+    }
+    pub fn is_rejected() -> bool {
+        Self::with(|g| g.rejected)
+    }
+}
+
+/// Blood's default `prop` run counts the all-zero probe, then uses consecutive biased
+/// tapes. Unlike `verify.property`, an explicit `@seed(0)` means seed zero.
+pub fn prop(name: &str, seed: Option<u64>, trials: u64, mut body: impl FnMut() -> TestResult) {
+    assert!((1..=1_000_000).contains(&trials));
+    let start = seed.unwrap_or_else(|| default_seed(name));
+    check(|| {
+        let mut accepted = 0;
+        for attempt in 0..(10 * trials).max(100) {
+            let seed = start.wrapping_add(attempt.wrapping_sub(1));
+            let tape = if attempt == 0 {
+                // A strict replay with no recorded choices always draws zero. No drift check here.
+                crate::Tape::replaying_strict(&[])
+            } else {
+                crate::Tape::fresh_biased(seed)
+            };
+            let state = Arc::new(Mutex::new(Gen {
+                tape,
+                rejected: false,
+                notes: Vec::new(),
+            }));
+            let _scope = GEN.provide(Arc::clone(&state));
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut body));
+            let state = state.lock().unwrap_or_else(|e| e.into_inner());
+            if !matches!(result, Ok(Ok(()))) {
+                let case = if attempt == 0 {
+                    "zero probe".into()
+                } else {
+                    format!("seed {seed}")
+                };
+                eprintln!(
+                    "{name}: trial {attempt}, {case}: {}",
+                    state.notes.join(", ")
+                );
+                return result.unwrap_or_else(|cause| std::panic::resume_unwind(cause));
+            }
+            if !state.rejected {
+                accepted += 1;
+                if accepted == trials {
+                    return Ok(());
+                }
+            }
+        }
+        panic!("{name}: accepted only {accepted} of {trials} trials")
+    });
 }
 
 /// Counts what each thread asks for. A test binary makes it the global allocator.

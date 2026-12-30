@@ -52,48 +52,30 @@ Some(FastShift { lo: b_lo, hi: hi as u8, delta })
 /// True when every instruction is an unaddressed global plain-literal `s/pat/repl/g` whose needle
 /// is a non-empty separator-free literal (path A).
 pub(crate) fn fast_all_literal_chain(prog: &Program, sep: u8) -> bool {
-let n: u64 = prog.instrs.len() as u64;
+let n = prog.instrs.len() as u64;
 if n == 0 {
 return false;
 }
-let mut i: u64 = 0;
-while i < n {
-let ins: Instr = prog.instrs[i as usize];
+for i in 0..n {
+let ins = prog.instrs[i as usize];
 if !ins.addr.is_unaddressed() {
 return false;
 }
-match ins.op {
-Op::Subst(subst_id) => {
-let sid: u64 = subst_id.raw as u64;
-if sid >= prog.substs.len() as u64 {
-return false;
-}
-if !prog.substs[sid as usize].global || prog.substs[sid as usize].nth > 1 {
-return false;
-}
-if prog.substs[sid as usize].print || matches!(prog.substs[sid as usize].write_file, Some(_)) || !prog.substs[sid as usize].is_plain_literal {
-return false;
-}
-let Some(re) = prog.substs[sid as usize].re else {
+let Op::Subst(subst_id) = ins.op else {
 return false;
 };
-let rid: u64 = re.raw as u64;
-if rid >= prog.regexes.len() as u64 {
+let Some((sid, rid)) = fast_subst_regex(prog, subst_id, true) else {
 return false;
-}
-let ok: bool = match &prog.regexes[rid as usize].engine {
-RegexEngine::Literal { needle, icase } => {
-!*icase && !needle.is_empty() && rt::bytes::find_byte(needle, 0, needle.len() as u64, sep) == needle.len() as u64
-},
-_ => false,
 };
-if !ok {
+if !prog.substs[sid as usize].global || !prog.substs[sid as usize].is_plain_literal {
 return false;
 }
-},
-_ => return false,
+let RegexEngine::Literal { needle, icase } = &prog.regexes[rid as usize].engine else {
+return false;
+};
+if *icase || needle.is_empty() || rt::bytes::find_byte(needle, 0, needle.len() as u64, sep) != needle.len() as u64 {
+return false;
 }
-i += 1;
 }
 true
 }
@@ -196,15 +178,10 @@ return None;
 Some(prog.instrs[0])
 }
 
-pub(crate) fn fast_subst_regex(prog: &Program, subst_id: SubstId, max_once: bool) -> Option<(u64, u64)> {
+#[inline]
+pub(crate) fn fast_subst_ids(prog: &Program, subst_id: SubstId) -> Option<(u64, u64)> {
 let sid: u64 = subst_id.raw as u64;
-if sid >= prog.substs.len() as u64 {
-return None;
-}
-if prog.substs[sid as usize].print || matches!(prog.substs[sid as usize].write_file, Some(_)) {
-return None;
-}
-if max_once && prog.substs[sid as usize].nth > 1 {
+if sid >= prog.substs.len() as u64 || matches!(prog.substs[sid as usize].write_file, Some(_)) {
 return None;
 }
 let Some(re) = prog.substs[sid as usize].re else {
@@ -215,6 +192,36 @@ if rid >= prog.regexes.len() as u64 {
 return None;
 }
 Some((sid, rid))
+}
+
+pub(crate) fn fast_subst_regex(prog: &Program, subst_id: SubstId, max_once: bool) -> Option<(u64, u64)> {
+let Some((sid, rid)) = fast_subst_ids(prog, subst_id) else {
+return None;
+};
+if prog.substs[sid as usize].print {
+return None;
+}
+if max_once && prog.substs[sid as usize].nth > 1 {
+return None;
+}
+Some((sid, rid))
+}
+
+/// Path E1 (quiet): one unaddressed `-n s///p` (any `g` or `nth` flag, no `w`).
+pub(crate) fn fast_quiet_subst_plan(prog: &Program) -> Option<FastPlan> {
+let Some(ins) = fast_sole_unaddressed(prog) else {
+return None;
+};
+let Op::Subst(subst_id) = ins.op else {
+return None;
+};
+let Some((sid, _)) = fast_subst_ids(prog, subst_id) else {
+return None;
+};
+if !prog.substs[sid as usize].print {
+return None;
+}
+Some(FastPlan::SingleRegexSubst(subst_id))
 }
 
 /// Path D: one whole-buffer line-number slice. Combined line numbers only hold for one stream, so a
@@ -419,6 +426,8 @@ return plan;
 if let Some(plan) = fast_pair_join_plan(prog, cfg, sep, quiet) {
 return plan;
 }
+} else if let Some(plan) = fast_quiet_subst_plan(prog) {
+return plan;
 }
 FastPlan::None
 }

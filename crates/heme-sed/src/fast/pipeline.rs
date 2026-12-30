@@ -32,20 +32,12 @@ if f(src, buf_a) {
 }
 }
 
-/// `head` then `src` into a fresh stage (an intermediate `s/^/head/`).
+/// `first` then `second` into a fresh stage (an intermediate `s/^/head/` or `s/$/tail/`).
 #[inline(always)]
-pub(crate) fn fast_prepend_into(head: &[u8], src: &[u8], dst: &mut Bytes) {
+pub(crate) fn fast_concat_into(first: &[u8], second: &[u8], dst: &mut Bytes) {
 dst.clear();
-rt::push_bytes(dst, head);
-rt::push_bytes(dst, src);
-}
-
-/// `src` then `tail` into a fresh stage (an intermediate `s/$/tail/`).
-#[inline(always)]
-pub(crate) fn fast_append_into(src: &[u8], tail: &[u8], dst: &mut Bytes) {
-dst.clear();
-rt::push_bytes(dst, src);
-rt::push_bytes(dst, tail);
+rt::push_bytes(dst, first);
+rt::push_bytes(dst, second);
 }
 
 /// Whole-chunk shortcut for 2-stage sep-free global `s/lit/repl/g` followed by `/re/d`.
@@ -59,17 +51,13 @@ return Ok(None);
 let Op::Subst(subst_id) = prog.instrs[0].op else {
 return Ok(None);
 };
-let sid: u64 = subst_id.raw as u64;
-if sid >= prog.substs.len() as u64 || !prog.substs[sid as usize].global || prog.substs[sid as usize].nth > 1 || !prog.substs[sid as usize].is_plain_literal {
-return Ok(None);
-}
-let Some(re) = prog.substs[sid as usize].re else {
+let Some((sid, rid)) = fast_subst_ids(prog, subst_id) else {
 return Ok(None);
 };
-if re.raw as u64 >= prog.regexes.len() as u64 {
+if !prog.substs[sid as usize].global || prog.substs[sid as usize].nth > 1 || !prog.substs[sid as usize].is_plain_literal {
 return Ok(None);
 }
-let RegexEngine::Literal { needle, icase } = &prog.regexes[re.raw as u64 as usize].engine else {
+let RegexEngine::Literal { needle, icase } = &prog.regexes[rid as usize].engine else {
 return Ok(None);
 };
 let nv = needle;
@@ -138,28 +126,14 @@ let mut needs_scratch: bool = false;
 let mut pk: u64 = 0;
 while pk < n {
 let ins: Instr = prog.instrs[pk as usize];
-let mut is_line_spec: bool = false;
-match ins.addr.spec {
-AddrSpec::One(AddrKind::Line(ln)) => {
-lo_l[pk as usize] = ln;
-hi_l[pk as usize] = ln;
+let mut is_line_spec = false;
+if let Some((lo, hi)) = fast_line_range(ins.addr.spec, true, false) {
+lo_l[pk as usize] = lo;
+hi_l[pk as usize] = hi;
 is_line_spec = true;
-},
-AddrSpec::Range { a1: AddrKind::Line(n1), a2: AddrKind::Line(n2), .. } => {
-lo_l[pk as usize] = n1;
-hi_l[pk as usize] = if n2 < n1 {
-n1
-} else {
-n2
-};
-is_line_spec = true;
-},
-_ => {},
-}
-if is_line_spec {
 has_line_addr = true;
 can_jump = false;
-if st.line_no >= hi_l[pk as usize] {
+if st.line_no >= hi {
 skip[pk as usize] = true;
 pk += 1;
 continue;
@@ -411,7 +385,7 @@ fast_emit_head(stage, st, rv, pipe_read(raw, buf_a, buf_b, slot), chomped);
 printed = true;
 } else {
 pipe_step(raw, buf_a, buf_b, &mut slot, |src, dst| {
-fast_prepend_into(rv, src, dst);
+fast_concat_into(rv, src, dst);
 true
 });
 }
@@ -426,7 +400,7 @@ fast_emit_tail(stage, st, pipe_read(raw, buf_a, buf_b, slot), rv, chomped);
 printed = true;
 } else {
 pipe_step(raw, buf_a, buf_b, &mut slot, |src, dst| {
-fast_append_into(src, rv, dst);
+fast_concat_into(src, rv, dst);
 true
 });
 }
@@ -539,47 +513,58 @@ Ok(FastChunkOut::Stage)
 // ---------------------------------------------------------------------------
 // Path F: pair joining (`N;s/\n/repl/`)
 // ---------------------------------------------------------------------------
-pub(crate) fn fast_pair_join_spare(repl: &[u8], data: &[u8], sep: u8, st: &mut FastRun, w: &mut SpareWriter, buf_a: &mut Bytes) {
-let n: u64 = data.len() as u64;
+/// Monomorphized byte sink so fast-path loops share one body across `SpareWriter` and `Bytes`.
+pub trait FastByteSink {
+fn push_chunk(&mut self, src: &[u8]);
+}
+
+impl FastByteSink for Bytes {
+#[inline(always)]
+fn push_chunk(&mut self, src: &[u8]) {
+rt::push_bytes(self, src);
+}
+}
+
+impl FastByteSink for SpareWriter {
+#[inline(always)]
+fn push_chunk(&mut self, src: &[u8]) {
+self.push_bytes(src);
+}
+}
+
+#[inline]
+pub(crate) fn fast_pair_join_into<W: FastByteSink>(repl: &[u8], data: &[u8], sep: u8, st: &mut FastRun, buf_a: &mut Bytes, out: &mut W) {
+let n = data.len() as u64;
 let mut pos: u64 = 0;
 while pos < n {
-let hit: u64 = rt::bytes::find_byte(data, pos, n, sep);
-if hit >= n {
-break;
-}
+let hit = rt::bytes::find_byte(data, pos, n, sep);
+let has_sep = hit < n;
+let end = if has_sep {
+hit.wrapping_add(1)
+} else {
+n
+};
 if st.pair_saved {
-w.push_bytes(buf_a);
-w.push_bytes(repl);
-w.push_bytes(&data[pos as usize..hit.wrapping_add(1) as usize]);
+out.push_chunk(buf_a);
+out.push_chunk(repl);
+out.push_chunk(&data[pos as usize..end as usize]);
 buf_a.clear();
 st.pair_saved = false;
 } else if st.pair_first {
-w.push_bytes(&data[pos as usize..hit.wrapping_add(1) as usize]);
+out.push_chunk(&data[pos as usize..end as usize]);
 st.pair_first = false;
-} else if hit.wrapping_add(1) < n {
-w.push_bytes(&data[pos as usize..hit as usize]);
-w.push_bytes(repl);
+} else if end < n {
+out.push_chunk(&data[pos as usize..hit as usize]);
+out.push_chunk(repl);
 st.pair_first = true;
-} else {
+} else if has_sep {
 buf_a.clear();
 rt::push_bytes(buf_a, &data[pos as usize..hit as usize]);
 st.pair_saved = true;
-}
-pos = hit.wrapping_add(1);
-}
-if pos < n {
-if st.pair_saved {
-w.push_bytes(buf_a);
-w.push_bytes(repl);
-w.push_bytes(&data[pos as usize..n as usize]);
-buf_a.clear();
-st.pair_saved = false;
-} else if st.pair_first {
-w.push_bytes(&data[pos as usize..n as usize]);
-st.pair_first = false;
 } else if !st.posix {
-w.push_bytes(&data[pos as usize..n as usize]);
+out.push_chunk(&data[pos as usize..n as usize]);
 }
+pos = end;
 }
 }
 
@@ -609,51 +594,12 @@ repl.len() as u64
 if n <= heme_regex::FAST_SPARE_LIMIT / 8 && repl.len() <= 8 && saved_len <= heme_regex::FAST_SPARE_LIMIT / 2 {
 let max_add: u64 = saved_len + repl.len() as u64 + n * mult;
 if max_add <= heme_regex::FAST_SPARE_LIMIT {
-let _ = write_spare(stage, max_add, |w: &mut SpareWriter| fast_pair_join_spare(repl, data, sep, st, w, buf_a));
+let _ = write_spare(stage, max_add, |w: &mut SpareWriter| fast_pair_join_into(repl, data, sep, st, buf_a, w));
 fast_end_all(st, data);
 return;
 }
 }
-let mut pos: u64 = 0;
-while pos < n {
-let hit: u64 = rt::bytes::find_byte(data, pos, n, sep);
-if hit >= n {
-break;
-}
-if st.pair_saved {
-rt::push_bytes(stage, buf_a);
-rt::push_bytes(stage, repl);
-rt::push_bytes(stage, &data[pos as usize..(hit + 1) as usize]);
-buf_a.clear();
-st.pair_saved = false;
-} else if st.pair_first {
-rt::push_bytes(stage, &data[pos as usize..(hit + 1) as usize]);
-st.pair_first = false;
-} else if hit + 1 < n {
-rt::push_bytes(stage, &data[pos as usize..hit as usize]);
-rt::push_bytes(stage, repl);
-st.pair_first = true;
-} else {
-buf_a.clear();
-rt::push_bytes(buf_a, &data[pos as usize..hit as usize]);
-st.pair_saved = true;
-}
-pos = hit + 1;
-}
-if pos < n {
-if st.pair_saved {
-rt::push_bytes(stage, buf_a);
-rt::push_bytes(stage, repl);
-rt::push_bytes(stage, &data[pos as usize..n as usize]);
-buf_a.clear();
-st.pair_saved = false;
-} else if st.pair_first {
-rt::push_bytes(stage, &data[pos as usize..n as usize]);
-st.pair_first = false;
-} else if !st.posix {
-rt::push_bytes(stage, &data[pos as usize..n as usize]);
-}
-}
+fast_pair_join_into(repl, data, sep, st, buf_a, stage);
 fast_end_all(st, data);
 }
 

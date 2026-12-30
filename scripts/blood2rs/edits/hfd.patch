@@ -9,13 +9,13 @@
  #[derive(Debug)]
 --- a/par_walk.rs
 +++ b/par_walk.rs
-@@ -874,4 +874,5 @@
+@@ -844,4 +844,5 @@
  ws.items.len() as u64
  };
 +let names = std::mem::take(&mut ws.names);
  for i in 0..n_kept {
  if stop.load(rt::sync::Ordering::Relaxed) != 0 {
-@@ -885,10 +886,10 @@
+@@ -855,10 +856,10 @@
  let off: u64 = it.off as u64;
  let len: u64 = it.len as u64;
 -if drop_hidden && (it.hidden || (len > 0 && ws.names[off as usize] == b'.')) {
@@ -28,7 +28,7 @@
 +let leaf_c = &names[off as usize..(off + len) as usize];
  if child_contains(dir, leaf_c, &opts.ignore_contain) {
  continue;
-@@ -897,9 +898,9 @@
+@@ -867,9 +868,9 @@
  let mut child_anc_id: u32 = job.ticket;
  if opts.follow && is_dir {
 -if let Some(cid) = child_target_dev_ino(dir, &ws.names, off, len, &mut ws.st) {
@@ -40,14 +40,14 @@
 +wb.diags.push(ParDiag::Loop(format_raw_child_path(&rmeta.base_dir_sep, dir_rel, &names[off as usize..(off + len) as usize])));
  continue;
  }
-@@ -909,5 +910,5 @@
+@@ -879,5 +880,5 @@
  let mut will_descend: bool = false;
  if is_dir && descend_depth_ok {
 -let leaf_d = &ws.names[off as usize..(off + len) as usize];
 +let leaf_d = &names[off as usize..(off + len) as usize];
  if entry_depth < heme_walk::MAX_DEPTH {
  will_descend = true;
-@@ -918,18 +919,19 @@
+@@ -888,18 +889,19 @@
  let mut emitted: bool = false;
  if emit_depth_ok {
 -let leaf_e = &ws.names[off as usize..(off + len) as usize];
@@ -70,17 +70,17 @@
 +ws.names = names;
  }
  
-@@ -999,4 +1001,5 @@
+@@ -969,4 +971,5 @@
  let show_hidden: bool = opts.hidden;
  let mut cur: DirCursor = rt::DirCursor::new();
 +let mut dent = if lcfg_opt.is_none() { std::mem::take(&mut ws.dent_buf) } else { Bytes::new() };
- let list_ok: bool = match 'try_24: {
+ let list_ok: bool = match 'try_17: {
  if let Some((cfg, scfg)) = &lcfg_opt {
-@@ -1016,9 +1019,9 @@
+@@ -986,9 +989,9 @@
  } else if fast_leaf {
  let disp_v = &ws.dir_disp[..];
--while match cur.read_chunk(dir, &mut ws.dent_buf, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
-+while match cur.read_chunk(dir, &mut dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
+-while match cur.read_chunk(dir, &mut ws.dent_buf, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_17 Err(e) } {
++while match cur.read_chunk(dir, &mut dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_17 Err(e) } {
  if stop.load(rt::sync::Ordering::Relaxed) != 0 {
  break;
  }
@@ -88,50 +88,50 @@
 +let dent_v = &dent[..];
  let mut pend: (bool, u64, u64, u16) = (false, 0, 0, 0);
  let mut need_big: u64 = 0;
-@@ -1029,5 +1032,5 @@
+@@ -999,5 +1002,5 @@
  break;
  }
 -let (d, nb, ok) = write_cursor_dent_batch(dir, &mut cur, &ws.dent_buf, dent_v, disp_v, show_hidden, emit_depth_ok, descend_depth_ok, want_mask, ext, pat, &mut ws.st, &mut wb.sink, &mut ws.dir_spans, &mut pend, need_big);
 +let (d, nb, ok) = write_cursor_dent_batch(dir, &mut cur, &dent, dent_v, disp_v, show_hidden, emit_depth_ok, descend_depth_ok, want_mask, ext, pat, &mut ws.st, &mut wb.sink, &mut ws.dir_spans, &mut pend, need_big);
  done = d;
  need_big = nb;
-@@ -1050,7 +1053,7 @@
+@@ -1020,7 +1023,7 @@
  } else {
  let shared_stop: bool = wb.sink.shared;
--while match cur.read_chunk(dir, &mut ws.dent_buf, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
+-while match cur.read_chunk(dir, &mut ws.dent_buf, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_17 Err(e) } {
 -let dent_v = &ws.dent_buf[..];
--while let Some(ent) = match cur.next_in_chunk(&ws.dent_buf) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
-+while match cur.read_chunk(dir, &mut dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
+-while let Some(ent) = match cur.next_in_chunk(&ws.dent_buf) { Ok(v) => v, Err(e) => break 'try_17 Err(e) } {
++while match cur.read_chunk(dir, &mut dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_17 Err(e) } {
 +let dent_v = &dent[..];
-+while let Some(ent) = match cur.next_in_chunk(&dent) { Ok(v) => v, Err(e) => break 'try_24 Err(e) } {
++while let Some(ent) = match cur.next_in_chunk(&dent) { Ok(v) => v, Err(e) => break 'try_17 Err(e) } {
  if shared_stop && stop.load(rt::sync::Ordering::Relaxed) != 0 {
  break;
-@@ -1059,8 +1062,8 @@
+@@ -1029,8 +1032,8 @@
  continue;
  }
 -let mut kind: FileKind = heme_walk::resolve_dirent_kind(dir, &ws.dent_buf, ent, &mut ws.st);
 +let mut kind: FileKind = heme_walk::resolve_dirent_kind(dir, &dent, ent, &mut ws.st);
  if opts.follow && matches!(kind, FileKind::Symlink) {
- let ok_f: bool = match 'try_31: {
--match dir.fstatat_in(&ws.dent_buf, ent.name_off, ent.name_len, &mut ws.st, 0) { Ok(v) => v, Err(e) => break 'try_31 Err(e) };
-+match dir.fstatat_in(&dent, ent.name_off, ent.name_len, &mut ws.st, 0) { Ok(v) => v, Err(e) => break 'try_31 Err(e) };
+ let ok_f: bool = match 'try_24: {
+-match dir.fstatat_in(&ws.dent_buf, ent.name_off, ent.name_len, &mut ws.st, 0) { Ok(v) => v, Err(e) => break 'try_24 Err(e) };
++match dir.fstatat_in(&dent, ent.name_off, ent.name_len, &mut ws.st, 0) { Ok(v) => v, Err(e) => break 'try_24 Err(e) };
  Ok(true)
  } { Ok(v) => v, Err(Errno { .. }) => false, };
-@@ -1088,5 +1091,5 @@
+@@ -1058,5 +1061,5 @@
  let mut child_anc_id: u32 = job.ticket;
  if opts.follow && is_dir {
 -if let Some(cid) = child_target_dev_ino(dir, &ws.dent_buf, ent.name_off, ent.name_len, &mut ws.st) {
 +if let Some(cid) = child_target_dev_ino(dir, &dent, ent.name_off, ent.name_len, &mut ws.st) {
  let want_child_anc: bool = descend_depth_ok && entry_depth < heme_walk::MAX_DEPTH;
  let (is_cyc, next_anc) = check_and_extend_anc(anc_mx, &rmeta.root_anc, job.ticket, cid, want_child_anc);
-@@ -1112,5 +1115,5 @@
+@@ -1082,5 +1085,5 @@
  if will_descend && !(opts.prune && emitted) {
  let crosses: bool = match parent_dev {
 -Some(pd) => child_crosses_mount(dir, &ws.dent_buf, ent.name_off, ent.name_len, opts.follow, pd),
 +Some(pd) => child_crosses_mount(dir, &dent, ent.name_off, ent.name_len, opts.follow, pd),
  None => false,
  };
-@@ -1127,4 +1130,7 @@
+@@ -1097,4 +1100,7 @@
  Ok(true)
  } { Ok(v) => v, Err(Errno { .. }) => false, };
 +if lcfg_opt.is_none() {
@@ -139,7 +139,7 @@
 +}
  if !list_ok {
  ws.child_jobs.clear();
-@@ -1272,11 +1278,10 @@
+@@ -1248,11 +1254,10 @@
  ok = drain_linux_par_chunk(dir, single_filled, job, dir_rel, l_cfg, &l_scfg, ext, excl, excl_v, pat, &rmeta.root_ig, &heme_walk::DirIgnore::root(!opts.no_ignore && rmeta.root_ig.in_repo), ws, wb, out_mx, stop);
  } else {
 -let cur_dig: heme_walk::DirIgnore = if ensure_cached_dig(dig_mx, dig_id, ws) {
@@ -175,7 +175,7 @@
 +self.sink.stage = stage;
  }
  self.sink.stage_len = 0;
-@@ -290,8 +292,9 @@
+@@ -286,8 +288,9 @@
  
  impl SerialWalk {
 -pub(crate) fn drain_linux_chunk(&mut self, dir: &DirFd, top: u64, filled: u64, disp_len: u64, cfg: DentBatchCfg, scfg: &DentStatCfg) -> bool {
@@ -186,7 +186,7 @@
 +let dent = std::mem::take(&mut self.dent);
  self.dir_spans.clear();
  while at < filled {
-@@ -302,8 +305,7 @@
+@@ -298,8 +301,7 @@
  break;
  }
 -let dent_v = &self.dent[..filled as usize];
@@ -197,20 +197,20 @@
 +let (next_at, next_need, batch_ok) = write_linux_dent_batch(dir, &dent, dent_v, at, filled, disp, dir_rel, cfg, scfg, &self.ext, &self.excl, &self.opts.excludes, &self.pat, &self.root_ig, &self.dig, &mut self.abs_buf, &mut self.ig_scratch, &mut self.st, &mut self.sink, &mut self.dir_spans, need_big);
  at = next_at;
  need_big = next_need;
-@@ -314,5 +316,5 @@
+@@ -310,5 +312,5 @@
  }
  if ok && !self.stopped && !self.sink.stop {
 -let dent_v = &self.dent[..];
 +let dent_v = &dent[..];
  for i in 0u64..self.dir_spans.len() as u64 {
  let sp: u64 = self.dir_spans[i as usize];
-@@ -325,4 +327,5 @@
+@@ -321,4 +323,5 @@
  }
  }
 +self.dent = dent;
  ok
  }
-@@ -332,8 +335,8 @@
+@@ -328,8 +331,8 @@
  /// Scans the open directory `dir` whose frame is `top`, streaming straight from the kernel's dirent
  /// chunks because `-I`/`-u` leave nothing to read before the entries may print.
 -pub fn stream_dir(&mut self, dir: &DirFd, top: u64) {
@@ -221,20 +221,20 @@
 +let disp = &disp_buf[..disp_len as usize];
  let dir_rel = SerialWalk::dir_rel(disp, self.sp_len);
  let entry_depth: u64 = depth + 1;
-@@ -349,4 +352,5 @@
+@@ -345,4 +348,5 @@
  None
  };
 +let mut dent = if lcfg_opt.is_none() { std::mem::take(&mut self.dent) } else { Bytes::new() };
  let list_ok: bool = match 'try_6: {
  let mut cur: DirCursor = rt::DirCursor::new();
-@@ -358,5 +362,5 @@
+@@ -354,5 +358,5 @@
  };
  while match cur.read_chunk(dir, &mut self.dent, chunk_sz) { Ok(v) => v, Err(e) => break 'try_6 Err(e) } {
 -if !self.drain_linux_chunk(dir, top, cur.chunk_bytes(), disp_len, *cfg, scfg) {
 +if !self.drain_linux_chunk(dir, top, cur.chunk_bytes(), disp, *cfg, scfg) {
  break 'try_6 Err(Errno { code: libc::EINVAL });
  }
-@@ -366,6 +370,6 @@
+@@ -362,6 +366,6 @@
  }
  } else if fast_leaf {
 -while match cur.read_chunk(dir, &mut self.dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_6 Err(e) } {
@@ -243,14 +243,14 @@
 +let dent_v = &dent[..];
  let mut pend: (bool, u64, u64, u16) = (false, 0, 0, 0);
  let mut need_big: u64 = 0;
-@@ -376,5 +380,5 @@
+@@ -372,5 +376,5 @@
  break;
  }
 -let (d, nb, ok) = { let kinds = self.want_mask; write_cursor_dent_batch(dir, &mut cur, &self.dent, dent_v, disp, show_hidden, emit_ok, descend_ok, kinds, &self.ext, &self.pat, &mut self.st, &mut self.sink, &mut self.dir_spans, &mut pend, need_big) };
 +let (d, nb, ok) = { let kinds = self.want_mask; write_cursor_dent_batch(dir, &mut cur, &dent, dent_v, disp, show_hidden, emit_ok, descend_ok, kinds, &self.ext, &self.pat, &mut self.st, &mut self.sink, &mut self.dir_spans, &mut pend, need_big) };
  done = d;
  need_big = nb;
-@@ -396,7 +400,7 @@
+@@ -392,7 +396,7 @@
  }
  } else {
 -while match cur.read_chunk(dir, &mut self.dent, PAR_DENT_CHUNK) { Ok(v) => v, Err(e) => break 'try_6 Err(e) } {
@@ -261,21 +261,21 @@
 +while let Some(ent) = match cur.next_in_chunk(&dent) { Ok(v) => v, Err(e) => break 'try_6 Err(e) } {
  if self.stopped || self.sink.stop {
  break;
-@@ -408,5 +412,5 @@
+@@ -404,5 +408,5 @@
  continue;
  }
 -let kind: FileKind = heme_walk::resolve_dirent_kind(dir, &self.dent, ent, &mut self.st);
 +let kind: FileKind = heme_walk::resolve_dirent_kind(dir, &dent, ent, &mut self.st);
  let is_dir: bool = matches!(kind, FileKind::Dir);
  let leaf = &dent_v[ent.name_off as usize..(ent.name_off + ent.name_len) as usize];
-@@ -441,5 +445,5 @@
+@@ -437,5 +441,5 @@
  if will_descend && !(self.opts.prune && emitted) {
  let crosses: bool = match parent_dev {
 -Some(pd) => child_crosses_mount(dir, &self.dent, ent.name_off, ent.name_len, false, pd),
 +Some(pd) => child_crosses_mount(dir, &dent, ent.name_off, ent.name_len, false, pd),
  None => false,
  };
-@@ -456,4 +460,7 @@
+@@ -452,4 +456,7 @@
  Ok(true)
  } { Ok(v) => v, Err(Errno { .. }) => false, };
 +if lcfg_opt.is_none() {
@@ -283,35 +283,35 @@
 +}
  if !list_ok {
  self.all_kids.truncate(self.frames[top as usize].kid_start as usize);
-@@ -503,5 +510,5 @@
+@@ -499,5 +506,5 @@
  /// is read once into a reused slab, its own ignore files extend the inherited stack, and only then
  /// are entries filtered and printed.
 -pub fn slab_dir(&mut self, dir: &DirFd, top: u64) {
 +pub fn slab_dir(&mut self, dir: &DirFd, top: u64, disp_buf: &[u8]) {
  let depth: u64 = self.frames[top as usize].depth;
  let disp_len: u64 = self.frames[top as usize].disp_len;
-@@ -516,5 +523,5 @@
+@@ -512,5 +519,5 @@
  let mut dm: heme_walk::DirMeta = heme_walk::DirMeta { local_git: None, has_gitignore: false, has_ignore: false, has_rgignore: false, has_fdignore: false };
  let mut loaded_slab: bool = false;
 -let dr0 = SerialWalk::dir_rel(&self.disp[..disp_len as usize], self.sp_len);
 +let dr0 = SerialWalk::dir_rel(&disp_buf[..disp_len as usize], self.sp_len);
  if let Some((cfg, scfg)) = { let want_mask = self.want_mask; let allow_hoist = matches!(self.opts.base, None); try_linux_cfg(&self.opts, want_mask, &self.pat, &self.sink, entry_depth, emit_ok, descend_ok, allow_hoist, &self.abs_prefix, dr0, &mut self.abs_buf) } {
  let first_sz: u64 = if depth == 0 {
-@@ -545,5 +552,5 @@
+@@ -541,5 +548,5 @@
  }
  cfg_ig.has_ig = self.root_ig.has_any_rules() || self.dig.has_rules();
 -if !self.drain_linux_chunk(dir, top, filled1, disp_len, cfg_ig, &scfg) {
 +if !self.drain_linux_chunk(dir, top, filled1, &disp_buf[..disp_len as usize], cfg_ig, &scfg) {
- self.diags.push(ParDiag::ReadErr(rt::text::from_utf8_lossy(&self.full[..full_len as usize])));
+ self.diags.push(ParDiag::ReadErr(format_raw_path(&self.full[..full_len as usize])));
  }
-@@ -569,5 +576,5 @@
+@@ -565,5 +572,5 @@
  let use_kept: bool = !self.opts.excludes.is_empty() || self.root_ig.has_any_rules() || self.dig.has_rules();
  if use_kept {
 -let disp = &self.disp[..disp_len as usize];
 +let disp = &disp_buf[..disp_len as usize];
  let dir_rel = SerialWalk::dir_rel(disp, self.sp_len);
  { let show_hidden = self.opts.hidden; filter_ignored_items(&self.items, &self.names, dir_rel, &self.opts.excludes, &self.excl, &self.root_ig, &self.dig, show_hidden, &mut self.ig_scratch, &mut self.kept) };
-@@ -576,5 +583,6 @@
+@@ -572,5 +579,6 @@
  let fast_leaf: bool = self.opts.ignore_contain.is_empty() && !self.opts.one_file_system && !self.opts.prune && !wants_bulk_meta(self.want_mask, &self.opts) && !matches!(self.pat.reach, Reach::Path) && entry_depth < heme_walk::MAX_DEPTH && (self.sink.plain || self.sink.color_only);
  if fast_leaf {
 -let names_v = &self.names[..];
@@ -319,7 +319,7 @@
 +let names_v = &names;
  let n_items: u64 = if use_kept {
  self.kept.len() as u64
-@@ -599,7 +607,8 @@
+@@ -595,7 +603,8 @@
  self.push_kid(top, &names_v[off as usize..(off + len) as usize]);
  }
 +self.names = names;
@@ -329,19 +329,19 @@
 +let disp_v = &disp_buf[..disp_len as usize];
  let mut idx: u64 = 0;
  let mut need_big: u64 = 0;
-@@ -642,4 +651,5 @@
+@@ -638,4 +647,5 @@
  let _ = self.flush();
  }
 +self.names = names;
  return;
  }
-@@ -654,4 +664,5 @@
+@@ -650,4 +660,5 @@
  self.items.len() as u64
  };
 +let names = std::mem::take(&mut self.names);
  for i in 0..n_kept {
  if self.stopped || self.sink.stop {
-@@ -668,10 +679,10 @@
+@@ -664,10 +675,10 @@
  let off: u64 = it.off as u64;
  let len: u64 = it.len as u64;
 -if drop_hidden && (it.hidden || (len > 0 && self.names[off as usize] == b'.')) {
@@ -354,14 +354,14 @@
 +let leaf_c = &names[off as usize..(off + len) as usize];
  if child_contains(dir, leaf_c, &self.opts.ignore_contain) {
  continue;
-@@ -683,5 +694,5 @@
+@@ -679,5 +690,5 @@
  will_descend = true;
  } else {
 -let leaf_d = &self.names[off as usize..(off + len) as usize];
 +let leaf_d = &names[off as usize..(off + len) as usize];
  let p: Str = join_child_display(&self.full[..full_len as usize], leaf_d);
  self.diags.push(ParDiag::DepthCap(p));
-@@ -690,19 +701,20 @@
+@@ -686,19 +697,20 @@
  let mut emitted: bool = false;
  if emit_ok {
 -let disp = &self.disp[..disp_len as usize];
@@ -386,7 +386,7 @@
 +self.names = names;
  }
  }
-@@ -753,9 +765,11 @@
+@@ -746,9 +758,11 @@
  let dir: DirFd = rt::DirFd::from_raw(raw);
  {
 +let disp = std::mem::take(&mut self.disp);
@@ -402,23 +402,69 @@
 +self.disp = disp;
  }
  let _ = rt::DirFd::into_raw(dir);
+--- a/tests/exec.rs
++++ b/tests/exec.rs
+@@ -413,6 +413,6 @@
+ #[derive(Debug)]
+ pub(crate) struct ExecSavedSigpipe {
+-pub(crate) linux: LinuxSigaction,
+-pub(crate) darwin: DarwinSigaction,
++linux: LinuxSigaction,
++darwin: DarwinSigaction,
+ }
+ 
+@@ -430,4 +430,5 @@
+ 
+ pub(crate) fn exec_sigpipe(handler: Option<u64>) -> Result<ExecSavedSigpipe, Errno> {
++assert!(matches!(handler, None | Some(rt::os::SIG_DFL | rt::os::SIG_IGN)));
+ let mut orig_linux = LinuxSigaction { handler: 0, mask: [0u64; 16], flags: 0, pad: 0, restorer: 0 };
+ let mut orig_darwin = DarwinSigaction { handler: 0, mask: 0, flags: 0 };
+@@ -437,5 +438,6 @@
+ None => None,
+ };
+-let _ = rt::host::sys::proc_sys::linux_sigaction(rt::sys::SIGPIPE, act, &mut orig_linux)?;
++// SAFETY: Only query the disposition or install SIG_DFL or SIG_IGN, checked above.
++let _ = unsafe { rt::host::sys::proc_sys::linux_sigaction(rt::sys::SIGPIPE, act, &mut orig_linux) }?;
+ } else if cfg!(target_os = "macos") {
+ let act: Option<DarwinSigaction> = match handler {
+@@ -443,5 +445,6 @@
+ None => None,
+ };
+-let _ = rt::host::sys::proc_sys::darwin_sigaction(rt::sys::SIGPIPE, act, &mut orig_darwin)?;
++// SAFETY: Only query the disposition or install SIG_DFL or SIG_IGN, checked above.
++let _ = unsafe { rt::host::sys::proc_sys::darwin_sigaction(rt::sys::SIGPIPE, act, &mut orig_darwin) }?;
+ }
+ Ok(ExecSavedSigpipe { linux: orig_linux, darwin: orig_darwin })
+@@ -451,8 +454,10 @@
+ if cfg!(target_os = "linux") {
+ let mut dummy = LinuxSigaction { handler: 0, mask: [0u64; 16], flags: 0, pad: 0, restorer: 0 };
+-let _ = rt::host::sys::proc_sys::linux_sigaction(rt::sys::SIGPIPE, Some(saved.linux), &mut dummy);
++// SAFETY: Restore the SIGPIPE action returned by linux_sigaction in exec_sigpipe.
++let _ = unsafe { rt::host::sys::proc_sys::linux_sigaction(rt::sys::SIGPIPE, Some(saved.linux), &mut dummy) };
+ } else if cfg!(target_os = "macos") {
+ let mut dummy = DarwinSigaction { handler: 0, mask: 0, flags: 0 };
+-let _ = rt::host::sys::proc_sys::darwin_sigaction(rt::sys::SIGPIPE, Some(saved.darwin), &mut dummy);
++// SAFETY: Restore the SIGPIPE action returned by darwin_sigaction in exec_sigpipe.
++let _ = unsafe { rt::host::sys::proc_sys::darwin_sigaction(rt::sys::SIGPIPE, Some(saved.darwin), &mut dummy) };
+ }
+ }
 --- a/tests/output.rs
 +++ b/tests/output.rs
-@@ -967,5 +967,5 @@
+@@ -1033,5 +1033,5 @@
  // `apps/bfd` is a relative root whose own prefix the record prints: a match inside that prefix
  // is visible in the record, so both engines must map the same span onto the same bytes.
 -let root: Str = Str::lit("apps/bfd");
 +let root: Str = Str::lit("src/tests");
  {
- let _layer_100 = rt::sys::SystemFs::provide();
-@@ -980,5 +980,5 @@
+ let _layer_108 = rt::sys::SystemFs::provide();
+@@ -1046,5 +1046,5 @@
  assert!(!out1.is_empty());
  assert_eq!(&*out1, &*out4);
 -assert!(out1.contains("walk.blood"));
 +assert!(out1.contains("walk.rs"));
  // The same records with colour: the match lies in the root prefix the record prints, so
  // it must be coloured there, and both engines must colour it identically.
-@@ -989,5 +989,5 @@
+@@ -1055,5 +1055,5 @@
  assert!(cout1 != out1);
  // A literal that spans the prefix and the leaf agrees byte for byte as well.
 -let leaf_pat: Str = Str::lit("apps/bfd/walk.blood");
@@ -467,7 +513,7 @@
 +done
  }
  
-@@ -3374,7 +3369,9 @@
+@@ -3389,7 +3384,9 @@
  let l4: Vec<Str> = trk_lines(&rt::text::from_utf8_lossy(&o4));
  assert!(same(&l1, &l4) && !trk_has(&l1, "big_dir/skip_me_late_entry.rs"));
 -let (rp1, op1, _) = cli_test_capture(&vec![Str::lit("-j"), Str::lit("1"), Str::lit("-c"), Str::lit("never"), Str::lit("-p"), Str::lit("big_dir/entry_padding_name_for_chunk_overflow_99"), root.clone()]);

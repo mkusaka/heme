@@ -231,6 +231,7 @@ fn set_index_entry_and_lookup_row_scalar_bounds_check_set_err_bit_across_eval_se
         wins: None,
         missing: false,
         sql: SqlState {
+            rng: 0,
             changes: 0,
             total_changes: 0,
             last_insert_rowid: 0,

@@ -198,7 +198,8 @@ pub struct Attrs {
     pub opts: ArgOptions,
     /// Section heading the argument is listed under (`""` = `Arguments` / `Options`).
     pub section: Str,
-    /// Omitted from `-h` and `--help`, shown by `--help-all` and `man`.
+    /// Omitted from `-h`, `--help`, offered shell completions, and typo suggestions (still
+    /// recognized when typed); shown by `--help-all` and `man`.
     pub hidden: bool,
     /// Whether `-h` lists the argument at all (`false` defers its row to `--help`).
     pub short_help: bool,

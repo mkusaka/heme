@@ -70,6 +70,62 @@ fn wait(mut child: Child) -> std::process::ExitStatus {
     }
 }
 
+// Process half of bsort's worker caps, RAM and regular stdin test. Use exec rather
+// than running the sorter after fork in a multithreaded Rust test process.
+#[test]
+fn regular_stdin_stays_buffered() -> std::io::Result<()> {
+    use std::fs::{File, OpenOptions};
+
+    let dir = tempfile::tempdir()?;
+    let input = dir.path().join("alias.txt");
+    let command = |path: &Path| -> std::io::Result<Command> {
+        let mut cmd = hsort(dir.path());
+        cmd.arg("--parallel=1").stdin(File::open(path)?);
+        // SAFETY: alarm is async-signal-safe and the timer survives exec.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::alarm(10);
+                Ok(())
+            });
+        }
+        Ok(cmd)
+    };
+
+    // Independent <f 1<>f descriptors must not clobber unread records.
+    let z = "z".repeat(524_287) + "\n";
+    let a = "a".repeat(524_287) + "\n";
+    std::fs::write(&input, format!("{z}{a}"))?;
+    let status = command(&input)?
+        .arg("-k1,1")
+        .stdout(OpenOptions::new().read(true).write(true).open(&input)?)
+        .status()?;
+    assert!(status.success());
+    assert!(std::fs::read_to_string(&input)? == format!("{a}{z}"));
+
+    // Two MiB exceeds both the mapping threshold and a 1 MiB pipe. Truncate
+    // after the first output arrives: a mapping could now fault with SIGBUS.
+    let input = dir.path().join("trunc.txt");
+    let mut desc = Vec::new();
+    let mut asc = Vec::new();
+    for i in 0..131_072 {
+        writeln!(desc, "{:015}", 131_071 - i)?;
+        writeln!(asc, "{i:015}")?;
+    }
+    std::fs::write(&input, desc)?;
+    let mut child = command(&input)?.stdout(Stdio::piped()).spawn()?;
+    let mut pipe = child.stdout.take().unwrap();
+    let mut out = vec![0; 4096];
+    let first = pipe.read(&mut out)?;
+    out.truncate(first);
+    File::create(&input)?;
+    pipe.read_to_end(&mut out)?;
+    let status = child.wait()?;
+    assert!(first > 0);
+    assert!(status.success());
+    assert!(out == asc);
+    Ok(())
+}
+
 #[test]
 fn threads_and_spilling_do_not_change_the_result() {
     let dir = tempfile::tempdir().unwrap();

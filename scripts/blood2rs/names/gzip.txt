@@ -23,4 +23,5 @@ type BorrowedFd
 type Errno
 type Option
 type Result
+type TempDir
 type Vec

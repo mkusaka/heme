@@ -119,11 +119,6 @@ false
 }
 }
 
-#[inline]
-pub(crate) fn is_digit(b: u8) -> bool {
-b >= b'0' && b <= b'9'
-}
-
 pub(crate) fn is_meta(b: u8) -> bool {
 b == b'\\' || b == b'.' || b == 94 || b == 36 || b == 42 || b == b'+' || b == 63 || b == 40 || b == 41 || b == b'[' || b == b']' || b == b'{' || b == b'}' || b == 124
 }
@@ -598,13 +593,8 @@ replace_captures_into(matcher, pike, parts, *tpl_len, lead, meta.span_local, *ca
 }
 }
 
-/// Non-overlapping left-to-right replace; allocates no output buffer when `count == 0` or `Preview`.
-pub(crate) fn replace_bytes(engine: &Engine, input: &[u8], max_repl: u64, mode: WorkMode) -> ReplaceOut {
-let mut sc: ReplaceScratch = ReplaceScratch::for_engine(engine);
-replace_bytes_scratch(engine, input, max_repl, mode, &mut sc)
-}
-
-/// Like [[replace_bytes]], reusing `sc`'s span and regex scratch buffers across calls.
+/// Non-overlapping left-to-right replace, reusing `sc`'s span and regex scratch buffers across
+/// calls; allocates no output buffer when `count == 0` or `Preview`.
 pub fn replace_bytes_scratch(engine: &Engine, input: &[u8], max_repl: u64, mode: WorkMode, sc: &mut ReplaceScratch) -> ReplaceOut {
 if let Engine::Fixed { needle, repl, .. } = engine && needle.is_empty() {
 return replace_empty_needle(input, repl, max_repl, matches!(mode, WorkMode::Apply));

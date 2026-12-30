@@ -1,4 +1,4 @@
-//! `pkg/gzip/gzip.blood`.
+//! `pkg/gzip/gzip/lib.blood`.
 use super::*;
 
 /// Aggregate output cap used when a caller names none (64 MiB, like zstd).
@@ -105,37 +105,6 @@ impl std::fmt::Display for Phase {
     }
 }
 
-/// LSB-first bit reader state. at is the cursor in the chunk handed to the current push; the
-/// 64-bit buffer keeps up to seven prefetched bytes alive across calls so a value split by a
-/// chunk boundary resumes without rewinding. Scalars may consume part of a value's bits when they
-/// run dry (the accumulator keeps them); composite units save and restore Bits instead.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Bits {
-    pub at: u64,
-    pub buffer: u64,
-    pub count: u64,
-}
-rt::shown_piece!(Bits);
-impl std::fmt::Display for Bits {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "Bits {{ at: {}, buffer: {}, count: {} }}",
-            self.at, self.buffer, self.count
-        )
-    }
-}
-
-impl Bits {
-    pub fn empty() -> Bits {
-        Bits {
-            at: 0,
-            buffer: 0,
-            count: 0,
-        }
-    }
-}
-
 // RFC 1951's length, distance and code-length tables live once in `deflate`, the one
 // DEFLATE codec the workspace shares; this module reads them there instead of keeping a second copy.
 /// Little-endian fixed prefix of a canonical 10-byte gzip header (`ID1=0x1f, ID2=0x8b, CM=8, FLG=0`).
@@ -147,7 +116,7 @@ pub(crate) const HEADER_MAGIC_PLAIN: u32 = 0x0008_8b1f;
 /// The accumulator itself is 64 bits wide, so one refill carries a literal, a match's length and
 /// its distance without another trip to memory.
 #[inline]
-pub(crate) fn refill(input: &[u8], bits: &mut Bits, need: u64) {
+pub(crate) fn refill(input: &[u8], bits: &mut crate::deflate::Bits, need: u64) {
     while bits.count < need {
         if bits.at + 4 <= input.len() as u64 {
             bits.buffer |= (load_u32_le(input, bits.at) as u64) << bits.count;
@@ -166,7 +135,7 @@ pub(crate) fn refill(input: &[u8], bits: &mut Bits, need: u64) {
 /// Reads n <= 32 bits (LSB-first), or .None when the chunk cannot supply them yet. Refill only
 /// ever appends whole bytes to bits, so the bytes it took stay available to the next attempt.
 #[inline]
-pub(crate) fn take_bits(input: &[u8], bits: &mut Bits, n: u64) -> Option<u64> {
+pub(crate) fn take_bits(input: &[u8], bits: &mut crate::deflate::Bits, n: u64) -> Option<u64> {
     if n > 32 {
         return None;
     }
@@ -185,14 +154,14 @@ pub(crate) fn take_bits(input: &[u8], bits: &mut Bits, n: u64) -> Option<u64> {
 }
 
 #[inline]
-pub(crate) fn drop_bits(bits: &mut Bits, n: u64) {
+pub(crate) fn drop_bits(bits: &mut crate::deflate::Bits, n: u64) {
     bits.buffer >>= n;
     bits.count -= n;
 }
 
 /// Drops the bits of the current partial byte (they are RFC 1951 padding).
 #[inline]
-pub(crate) fn align_byte(bits: &mut Bits) {
+pub(crate) fn align_byte(bits: &mut crate::deflate::Bits) {
     let drop: u64 = bits.count & 7;
     bits.buffer >>= drop;
     bits.count -= drop;
@@ -212,7 +181,7 @@ pub(crate) fn header_crc(crc: u32, byte: u8) -> u32 {
 pub struct Decoder {
     pub(crate) opts: Options,
     pub(crate) phase: Phase,
-    pub(crate) bits: Bits,
+    pub(crate) bits: crate::deflate::Bits,
     pub(crate) feed: Vec<u8>,
     pub(crate) have: u64,
     pub(crate) part: u64,
@@ -255,7 +224,7 @@ impl Decoder {
         Decoder {
             opts,
             phase: Phase::Magic,
-            bits: Bits::empty(),
+            bits: crate::deflate::Bits::empty(),
             feed: Vec::new(),
             have: 0,
             part: 0,
@@ -511,7 +480,7 @@ pub(crate) const FIXED_LIT_TABLE: [u32; 512] = build_fixed_lit_table();
 
 pub(crate) const FIXED_DIST_TABLE: [u32; 32] = build_fixed_dist_table();
 
-pub(crate) fn fixed_lit_slow(input: &[u8], bits: &mut Bits) -> Option<u16> {
+pub(crate) fn fixed_lit_slow(input: &[u8], bits: &mut crate::deflate::Bits) -> Option<u16> {
     let mut code: u64 = 0;
     for len in 1u64..10 {
         let bit: u64 = match take_bits(input, bits, 1) {
@@ -538,7 +507,7 @@ pub(crate) fn fixed_lit_slow(input: &[u8], bits: &mut Bits) -> Option<u16> {
     None
 }
 
-pub(crate) fn fixed_dist_slow(input: &[u8], bits: &mut Bits) -> Option<u16> {
+pub(crate) fn fixed_dist_slow(input: &[u8], bits: &mut crate::deflate::Bits) -> Option<u16> {
     let raw: u64 = match take_bits(input, bits, 5) {
         Some(v) => v,
         None => return None,

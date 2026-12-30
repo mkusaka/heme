@@ -74,11 +74,20 @@ return list < events.len() as u64 && matches!(events[list as usize], Block::Item
 false
 }
 
+/// Whether a list item has already consumed a stripped link reference definition, or holds a
+/// deferred blank-line gap waiting to see whether its open paragraph emits a real block.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ItemContent {
+Empty,
+Defined,
+PendingGap,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Frame {
 Quote { previous: u64, count: u64 },
 // At most three spaces, a ten-byte marker and four spaces of padding.
-Item { list: u64, item: u64, pad: u8, delim: u8 },
+Item { list: u64, item: u64, pad: u8, delim: u8, content: ItemContent },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -120,7 +129,7 @@ pub(crate) columns: Vec<TableColumn>,
 pub(crate) sources: Vec<Span>,
 pub(crate) runs: Vec<SourceRun>,
 pub(crate) open_events: Vec<u64>,
-pub(crate) text: Out,
+pub(crate) text: Vec<u8>,
 pub(crate) leaf: Leaf,
 pub(crate) start: u64,
 pub(crate) quote_depth: u64,
@@ -137,7 +146,7 @@ pub(crate) flavor: Flavor,
 }
 
 pub(crate) fn blocks_new(flavor: Flavor, track_offsets: bool) -> Blocks {
-Blocks { path: Vec::new(), events: Vec::new(), columns: Vec::new(), sources: Vec::new(), runs: Vec::new(), open_events: Vec::new(), text: Out::new(0), leaf: Leaf::Idle, start: 0, quote_depth: 0, separated: false, track_offsets, flavor, first_line: true, line_start: 0, line_end: 0, line_next: 0, leaf_src_start: 0, leaf_src_end: 0, last_content_end: 0 }
+Blocks { path: Vec::new(), events: Vec::new(), columns: Vec::new(), sources: Vec::new(), runs: Vec::new(), open_events: Vec::new(), text: Vec::with_capacity(0), leaf: Leaf::Idle, start: 0, quote_depth: 0, separated: false, track_offsets, flavor, first_line: true, line_start: 0, line_end: 0, line_next: 0, leaf_src_start: 0, leaf_src_end: 0, last_content_end: 0 }
 }
 
 #[inline(always)]
@@ -445,11 +454,12 @@ return (i, k);
 *pos = past_marker(s, q, 1);
 }
 },
-Frame::Item { pad: width, item, .. } => {
+Frame::Item { pad: width, item, content, .. } => {
 let pad = width as u64;
 // An empty item cannot absorb content after a blank line, but further blank
 // lines keep its list frame open until the next non-blank line (CommonMark §5.2-5.3).
-if p.separated && item.wrapping_add(1) == p.events.len() as u64 && matches!(p.leaf, Leaf::Idle) && !blank_between_b(s, pos.at, s.len() as u64) {
+// A stripped link reference definition leaves the item non-empty without an event.
+if p.separated && matches!(content, ItemContent::Empty) && item.wrapping_add(1) == p.events.len() as u64 && matches!(p.leaf, Leaf::Idle) && !blank_between_b(s, pos.at, s.len() as u64) {
 return (i, 0);
 }
 let c = indent(s, *pos, pad);
@@ -555,12 +565,12 @@ p.open_events.truncate(at as usize);
 #[cold]
 pub(crate) fn append_line_tracked(p: &mut Blocks, s: &[u8], pos: Column, off: u64) {
 if pos.spare > 0 {
-let ns: u64 = out_len(&p.text);
+let ns: u64 = p.text.len() as u64;
 out_repeat(&mut p.text, b' ', pos.spare);
 let tab: u64 = p.line_start + off + pos.at - 1;
 record_run(p, ns, ns + pos.spare, tab, tab + 1);
 }
-let ns: u64 = out_len(&p.text);
+let ns: u64 = p.text.len() as u64;
 if pos.at < s.len() as u64 {
 let n: u64 = s.len() as u64 - pos.at;
 let src_st: u64 = p.line_start + off + pos.at;
@@ -576,7 +586,7 @@ record_run(p, ns, ns + n, src_st, src_st + n);
 { let norm_start = ns + n; let norm_end = ns + n + 1; let orig_start = p.line_end; let orig_end = p.line_next; record_run(p, norm_start, norm_end, orig_start, orig_end) }
 }
 } else {
-out_byte(&mut p.text, b'\n');
+p.text.push(b'\n');
 { let norm_end = ns + 1; let orig_start = p.line_end; let orig_end = p.line_next; record_run(p, ns, norm_end, orig_start, orig_end) }
 }
 }
@@ -595,7 +605,7 @@ out_line(&mut p.text, s);
 } else if pos.at < s.len() as u64 {
 out_line(&mut p.text, &s[pos.at as usize..s.len()]);
 } else {
-out_byte(&mut p.text, b'\n');
+p.text.push(b'\n');
 }
 }
 
@@ -615,33 +625,58 @@ out_line(&mut b.text, s);
 
 #[inline(always)]
 pub(crate) fn store_text_at(p: &mut Blocks, s: &[u8], off: u64) -> Span {
-let start = out_len(&p.text);
-out_bytes(&mut p.text, s);
-let end = out_len(&p.text);
+let start = p.text.len() as u64;
+p.text.extend_from_slice(s);
+let end = p.text.len() as u64;
 if p.track_offsets && end > start {
 { let orig_start = p.line_start + off; let orig_end = p.line_start + off + s.len() as u64; record_run(p, start, end, orig_start, orig_end) };
 }
 Span { start, end }
 }
 
+/// Consume a deferred intra-item blank-line gap on the innermost list item, returning its list.
+pub(crate) fn take_pending_gap(p: &mut Blocks) -> Option<u64> {
+if !p.path.is_empty() {
+let top = p.path.len() as u64 - 1;
+if let Frame::Item { list, item, pad, delim, content: ItemContent::PendingGap } = p.path[top as usize] {
+p.path[top as usize] = Frame::Item { list, item, pad, delim, content: ItemContent::Defined };
+return Some(list);
+}
+}
+None
+}
+
 /// Reference definitions are legal only at the front of a paragraph, including
 /// paragraphs inside a quote/list. Strip them before deciding setext precedence.
 pub(crate) fn finish_para(p: &mut Blocks, end: u64, level: u64, refs: &mut RefBook) -> bool {
 let mut st = p.start;
-if st.wrapping_add(2) < end && out_byte_at(&p.text, st) == b'[' {
-let tv = out_view_range(&p.text, st, end);
+if st.wrapping_add(2) < end && p.text[st as usize] == b'[' {
+let tv = &p.text[st as usize..end as usize];
 let cb: u64 = rt::bytes::find_byte(tv, 1, tv.len() as u64, b']');
 if cb.wrapping_add(1) < tv.len() as u64 && (tv[cb.wrapping_add(1) as usize] == b':' || tv[cb.wrapping_sub(1) as usize] == b'\\') {
 st = st.wrapping_add(ref_prefix(tv, refs));
 }
 }
 let mut en = end;
-while en > st && md_is_ascii_space(out_byte_at(&p.text, en.wrapping_sub(1))) {
+while en > st && md_is_ascii_space(p.text[en.wrapping_sub(1) as usize]) {
 en = en.wrapping_sub(1);
 }
+let pending = take_pending_gap(p);
 p.leaf = Leaf::Idle;
 if en == st {
+if matches!(pending, Some(_)) {
+// Keep the blank line live for a following block or peer item (CommonMark ex. 317).
+p.separated = true;
+} else if st > p.start && !p.path.is_empty() {
+let top = (p.path.len() as u64).wrapping_sub(1);
+if let Frame::Item { list, item, pad, delim, .. } = p.path[top as usize] {
+p.path[top as usize] = Frame::Item { list, item, pad, delim, content: ItemContent::Defined };
+}
+}
 return false;
+}
+if let Some(list) = pending {
+loosen(p, list);
 }
 if level != 0 {
 p.events.push(Block::Heading { level, text: Span { start: st, end: en } });
@@ -652,10 +687,10 @@ p.sources.push(Span { start: src_st, end: src_st.max(p.line_end) });
 return true;
 }
 let parent = parent_list(p);
-if matches!(parent, Some(..)) && !matches!(p.flavor, Flavor::CommonMark) && out_byte_at(&p.text, st) == b'[' && !p.events.is_empty() {
+if matches!(parent, Some(..)) && !matches!(p.flavor, Flavor::CommonMark) && p.text[st as usize] == b'[' && !p.events.is_empty() {
 let last = (p.events.len() as u64).wrapping_sub(1);
 if let Block::Item { kind, position, .. } = p.events[last as usize] {
-let (task, start) = strip_task_b(p.text.view_of(), st, en);
+let (task, start) = strip_task_b(&p.text, st, en);
 p.events[last as usize] = Block::Item { kind, position, task };
 st = start;
 }
@@ -669,7 +704,7 @@ true
 }
 
 pub(crate) fn close_leaf(p: &mut Blocks, refs: &mut RefBook) {
-let text = Span { start: p.start, end: out_len(&p.text) };
+let text = Span { start: p.start, end: p.text.len() as u64 };
 match p.leaf {
 Leaf::Idle => {},
 Leaf::Para(..) => {
@@ -686,7 +721,7 @@ p.leaf = Leaf::Idle;
 #[inline]
 pub(crate) fn code_line(p: &mut Blocks, s: &[u8], pos: Column) {
 append_line(p, s, indent(s, pos, 4));
-p.leaf = Leaf::Indented(out_len(&p.text));
+p.leaf = Leaf::Indented(p.text.len() as u64);
 if p.track_offsets {
 p.leaf_src_end = p.line_end;
 }
@@ -735,7 +770,7 @@ ItemPosition::First(Fit::Tight)
 if p.track_offsets {
 p.open_events.push(item);
 }
-p.path.push(Frame::Item { list, item, pad: after.col.wrapping_sub(pos.col).wrapping_add(pad) as u8, delim: m.delim });
+p.path.push(Frame::Item { list, item, pad: after.col.wrapping_sub(pos.col).wrapping_add(pad) as u8, delim: m.delim, content: ItemContent::Empty });
 body
 }
 
@@ -758,7 +793,7 @@ buf_reserve(&mut p.events, count.wrapping_add(2));
 }
 }
 loop {
-p.start = out_len(&p.text);
+p.start = p.text.len() as u64;
 match which {
 Opening::Text => {
 append_line(p, s, first);
@@ -787,7 +822,7 @@ if p.track_offsets {
 p.leaf_src_start = p.line_start.wrapping_add(first.at);
 p.leaf_src_end = p.line_end;
 }
-p.start = out_len(&p.text);
+p.start = p.text.len() as u64;
 p.leaf = Leaf::Fence { ch: fence.ch, count: fence.run, indent: first.col.wrapping_sub(pos.col), info };
 break;
 },
@@ -799,7 +834,7 @@ col_src_start(p, pos)
 };
 append_line(p, s, pos);
 if raw_block_closes(kind, &s[first.at as usize..s.len()]) {
-{ let ev = Block::Raw(Span { start: p.start, end: out_len(&p.text) }); let end = p.line_end; push_event_src(p, ev, raw_st, end) };
+{ let ev = Block::Raw(Span { start: p.start, end: p.text.len() as u64 }); let end = p.line_end; push_event_src(p, ev, raw_st, end) };
 } else {
 if p.track_offsets {
 p.leaf_src_start = raw_st;
@@ -889,6 +924,7 @@ p.last_content_end = p.line_end;
 if raw_block_closes(kind, &s[pos.at as usize..s.len()]) {
 close_leaf(p, refs);
 }
+p.separated = blank;
 true
 },
 Leaf::Indented(..) => {
@@ -920,7 +956,7 @@ return false;
 if line[0] != b'|' && line[0] != b'-' && line[0] != b':' {
 return false;
 }
-let header = out_view_range(&p.text, last, out_len(&p.text) - 1);
+let header = &p.text[last as usize..p.text.len() - 1];
 if rt::bytes::find_byte(header, 0, header.len() as u64, b'|') == header.len() as u64 {
 return false;
 }
@@ -941,6 +977,9 @@ return false;
 };
 p.columns.push(TableColumn { cell: sc.rspans[i as usize], align });
 }
+if let Some(list) = take_pending_gap(p) {
+loosen(p, list);
+}
 if last != p.start {
 let _ = finish_para(p, last, 0, &mut sc.inl.refs);
 p.start = last;
@@ -951,7 +990,7 @@ p.leaf_src_start = runs_map_span(&p.runs, Span { start: last, end: last }, p.lin
 p.leaf_src_end = p.line_end;
 p.last_content_end = p.line_end;
 }
-let layout = TableLayout { start, end: p.columns.len() as u64, body: out_len(&p.text) - last };
+let layout = TableLayout { start, end: p.columns.len() as u64, body: p.text.len() as u64 - last };
 p.leaf = Leaf::Table(layout);
 true
 }
@@ -1006,9 +1045,13 @@ return None;
 if ch == b'=' || ch == b'-' {
 let level = setext_level_b(s, at);
 if level > 0 {
-let end = out_len(&p.text);
+let end = p.text.len() as u64;
 if !finish_para(p, end, level, &mut sc.inl.refs) {
-p.start = out_len(&p.text);
+if p.separated && let Some(list) = parent_list(p) {
+loosen(p, list);
+p.separated = false;
+}
+p.start = p.text.len() as u64;
 if level == 2 && run_len_b(s, at, s.len() as u64, b'-') >= 3 {
 { let start = p.line_start.wrapping_add(at); let item_17__ = p.line_end; push_event_src(p, Block::Rule, start, item_17__) };
 } else {
@@ -1041,7 +1084,7 @@ Position::Lazy
 opening(s, pos, first, context, &mut ruled_out)
 };
 if para && matches!(open, Opening::Text) {
-let last = out_len(&p.text);
+let last = p.text.len() as u64;
 append_line(p, s, first);
 if p.track_offsets {
 p.last_content_end = p.line_end;
@@ -1077,8 +1120,16 @@ close_path(p, target, keep);
 if p.path.is_empty() && !p.events.is_empty() {
 return Some(Root { first, open, ruled_out });
 }
-if !peer && p.separated && let Some(list) = parent_list(p) {
+if !peer && p.separated && !p.path.is_empty() {
+let top = (p.path.len() as u64).wrapping_sub(1);
+if let Frame::Item { list, item, pad, delim, .. } = p.path[top as usize] && item.wrapping_add(1) < p.events.len() as u64 {
+if matches!(open, Opening::Text) && s[at as usize] == b'[' {
+// Defer loosening until the paragraph finishes so a pure refdef stays tight.
+p.path[top as usize] = Frame::Item { list, item, pad, delim, content: ItemContent::PendingGap };
+} else {
 loosen(p, list);
+}
+}
 }
 begin_blocks(p, s, pos, first, open, peer, &mut ruled_out);
 None

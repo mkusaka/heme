@@ -512,8 +512,8 @@ Ok(())
 #[test]
 fn url_allowlist_blocks_del_0x7f_scheme_obfuscation() {
 rt::testing::check(|| {
-assert!(!safe_url("\x7fjavascript:alert(1)"));
-assert!(!safe_url("java\x7fscript:alert(1)"));
+assert!(!safe_url_bytes(b"\x7fjavascript:alert(1)"));
+assert!(!safe_url_bytes(b"java\x7fscript:alert(1)"));
 assert_eq!(&*to_html("[x](<\x7fjavascript:alert(1)>)"), "<p>x</p>\n");
 assert_eq!(&*to_html("[x](<java\x7fscript:alert(1)>)"), "<p>x</p>\n");
 assert_eq!(&*to_html("![x](<\x7fdata:text/html,1>)"), "<p>x</p>\n");
@@ -643,16 +643,16 @@ let expected = to_html_with(src, Options::gfm());
 assert!(has(&expected, "<h1>Test</h1>\n") && count(&expected, "href=\"/ok\"") == 2);
 for cut in 0..(input.len() as u64 + 1) {
 let mut r = Renderer::html(Options::gfm());
-let mut out = Out::new(512);
+let mut out: Vec<u8> = Vec::with_capacity(512);
 r.feed(&input[..cut as usize], &mut out);
-let written = out.view_of().len() as u64;
+let written = (&out).len() as u64;
 let point = begin_index(&mut r);
 r.feed(&input[cut as usize..input.len()], &mut out);
-assert_eq!(out.view_of().len() as u64, written);
+assert_eq!((&out).len() as u64, written);
 rewind(&mut r, point);
 r.feed(&input[cut as usize..input.len()], &mut out);
 r.finish_into(&mut out);
-assert_eq!(&*out.finish(), &*expected);
+assert_eq!(&*rt::vec_::into_str_lossy(out), &*expected);
 }
 Ok(())
 });
@@ -689,26 +689,30 @@ Ok(())
 #[test]
 fn a_reused_output_exposes_exactly_the_new_batch_after_a_large_expansion() {
 rt::testing::check(|| {
-let mut out = Out::new(0);
-out.raw(&rt::text::repeat("abc", 45000));
-assert_eq!(out.view_of().len() as u64, 135000);
+let mut r = Renderer::html(Options::commonmark());
+let mut out: Vec<u8> = Vec::with_capacity(0);
+let big = rt::text::repeat("abc", 45000);
+r.feed(big.as_bytes(), &mut out);
+r.feed(b"\n\n", &mut out);
+assert_eq!((&out).len() as u64, 135008);
 out.clear();
-assert_eq!(out.view_of().len() as u64, 0);
-out.num(1234);
-out.raw("!");
-assert_eq!(&*out.finish(), "1234!");
+assert_eq!((&out).len() as u64, 0);
+r.feed(b"1234. !\n", &mut out);
+r.finish_into(&mut out);
+assert_eq!(&*rt::vec_::into_str_lossy(out), "<ol start=\"1234\">\n<li>!</li>\n</ol>\n");
 Ok(())
 });
 }
 
 #[test]
-fn out_finish_replaces_malformed_utf_8_and_repeats_nested_tags_accurately() {
+fn renderer_html_leaves_malformed_utf_8_to_into_str_lossy_and_repeats_nested_tags_accurately() {
 rt::testing::check(|| {
 let mut r = Renderer::html(Options::commonmark());
-let mut out = Out::new(16);
+let mut out: Vec<u8> = Vec::with_capacity(16);
 r.feed(b"hi\xff!\n\n", &mut out);
 r.finish_into(&mut out);
-assert_eq!(&*out.finish(), "<p>hi\u{fffd}!</p>\n");
+assert!(&out == b"<p>hi\xff!</p>\n");
+assert_eq!(&*rt::vec_::into_str_lossy(out), "<p>hi\u{fffd}!</p>\n");
 let q = rt::text::repeat("> ", 40);
 let open_q = rt::text::repeat("<blockquote>\n", 40);
 let close_q = rt::text::repeat("</blockquote>\n", 40);
@@ -781,7 +785,7 @@ assert!(has(&rout, "href=\"/two\"") && has(&rout, "href=\"/three\"") && has(&rou
 let fdoc = "```\nplain\n one\n  two\n   three\n\ttab\n  `` not close\n   ```\n\n~~~\r\ncrlf\r\n~~~\r\n";
 let fout = to_html_with(fdoc, Options::gfm());
 assert_eq!(&*fout, &*render_indexed(fdoc, Renderer::html(Options::gfm())));
-let mut fs = Out::new(256);
+let mut fs: Vec<u8> = Vec::with_capacity(256);
 let mut fr = Renderer::html(Options::gfm());
 let fb = fdoc.as_bytes();
 let mut fi: u64 = 0;
@@ -795,21 +799,21 @@ fr.feed(&fb[fi as usize..fe as usize], &mut fs);
 fi = fe;
 }
 fr.finish_into(&mut fs);
-assert_eq!(&*fs.finish(), &*fout);
+assert_eq!(&*rt::vec_::into_str_lossy(fs), &*fout);
 // ANSI plain-ASCII gate (ww straddling lane 31/32, trailing space before newline) & narrow table truncation.
 let a30 = rt::text::repeat("a", 30);
 let ww32 = rt::text(&[&a30, &" www.example.com"]);
-let mut a_out = Out::new(128);
+let mut a_out: Vec<u8> = Vec::with_capacity(128);
 let mut ar = Renderer::ansi(80, Flavor::Gfm);
 ar.feed(ww32.as_bytes(), &mut a_out);
 ar.finish_into(&mut a_out);
-assert_eq!(&*a_out.finish(), &*render_indexed(&ww32, Renderer::ansi(80, Flavor::Gfm)));
+assert_eq!(&*rt::vec_::into_str_lossy(a_out), &*render_indexed(&ww32, Renderer::ansi(80, Flavor::Gfm)));
 let sp_nl = "hello \nworld";
-let mut a2 = Out::new(64);
+let mut a2: Vec<u8> = Vec::with_capacity(64);
 let mut ar2 = Renderer::ansi(80, Flavor::Gfm);
 ar2.feed(sp_nl.as_bytes(), &mut a2);
 ar2.finish_into(&mut a2);
-assert_eq!(&*a2.finish(), &*render_indexed(sp_nl, Renderer::ansi(80, Flavor::Gfm)));
+assert_eq!(&*rt::vec_::into_str_lossy(a2), &*render_indexed(sp_nl, Renderer::ansi(80, Flavor::Gfm)));
 let tw = to_ansi("| HeadOne | HeadTwo |\n| --- | ---: |\n| plain | **bold** |\n", 8);
 let tw_lines = rt::text::lines_views(&tw);
 assert_eq!(tw_lines.len() as u64, 3);
@@ -1247,7 +1251,7 @@ let mut s = EventStream::new(Flavor::Gfm);
 let mut out = Bytes::with_capacity(256);
 s.feed(&bytes[..cut as usize], |b, inl| record_batch(b, inl, &mut out));
 let before = out.len() as u64;
-let point = s.begin_index();
+let point: EventStreamBookmark = s.begin_index();
 s.feed(&bytes[cut as usize..bytes.len()], |b, inl| record_batch(b, inl, &mut out));
 assert_eq!(out.len() as u64, before);
 s.rewind(point);
@@ -1274,7 +1278,7 @@ Ok(())
 fn deferred_bytes_counts_partial_lines_and_stored_reference_definitions() {
 rt::testing::check(|| {
 let mut r = Renderer::html(Options::gfm());
-let mut out = Out::new(64);
+let mut out: Vec<u8> = Vec::with_capacity(64);
 let long_url: Str = rt::text::repeat("u", 2000);
 let long_key: Str = rt::text::repeat("k", 300);
 let def_block: Str = rt::text(&[&"[", &long_key, &"]: /", &long_url, &"\n\n"]);
@@ -1816,23 +1820,23 @@ let a1: u64 = heap_allocs();
 assert!(cnt > 0 && a1 == a0);
 // Renderer.reset isolates heading slugs in HTML mode and pending ANSI escapes in ANSI mode.
 let mut hr = Renderer::html(Options::plain());
-let mut o1 = Out::new(64);
+let mut o1: Vec<u8> = Vec::with_capacity(64);
 hr.feed(b"# Same\n\n# Same\n", &mut o1);
 hr.finish_into(&mut o1);
-let h1: Str = o1.finish();
+let h1: Str = rt::vec_::into_str_lossy(o1);
 hr.reset();
-let mut o2 = Out::new(64);
+let mut o2: Vec<u8> = Vec::with_capacity(64);
 hr.feed(b"# Same\n\n# Same\n", &mut o2);
 hr.finish_into(&mut o2);
-assert_eq!(&*o2.finish(), &*h1);
+assert_eq!(&*rt::vec_::into_str_lossy(o2), &*h1);
 let mut ar = Renderer::ansi(40, Flavor::Gfm);
-let mut ao1 = Out::new(64);
+let mut ao1: Vec<u8> = Vec::with_capacity(64);
 ar.feed(b"\x1b[31", &mut ao1);
 ar.reset();
-let mut ao2 = Out::new(64);
+let mut ao2: Vec<u8> = Vec::with_capacity(64);
 ar.feed(b"clean **text**\n", &mut ao2);
 ar.finish_into(&mut ao2);
-assert_eq!(&*ao2.finish(), &*to_ansi("clean **text**\n", 40));
+assert_eq!(&*rt::vec_::into_str_lossy(ao2), &*to_ansi("clean **text**\n", 40));
 Ok(())
 });
 }
@@ -1881,28 +1885,28 @@ let cm_bm: Bookmark = begin_index(&mut cm);
 let mut gfm: Renderer = Renderer::html(Options { flavor: Flavor::Gfm, unsafe_html: false, heading_ids: true });
 rewind(&mut gfm, cm_bm);
 gfm.reset();
-let mut out: Out = Out::new(64);
+let mut out: Vec<u8> = Vec::with_capacity(64);
 gfm.feed(b"| A | B |\n| - | - |\n| 1 | 2 |\n", &mut out);
 gfm.finish_into(&mut out);
-assert!(out.finish().contains("<table>"));
+assert!(rt::vec_::into_str_lossy(out).contains("<table>"));
 let mut big: Bytes = Bytes::with_capacity(8192);
 for i in 0u64..400 {
 rt::push_bytes(&mut big, rt::text(&[&"# Heading ", &i, &"\n[r", &i, &"]: https://e.test/", &i, &"\n"]).as_bytes());
 }
 rt::push_bytes(&mut big, "\n[r0] [r399]\n".as_bytes());
-let mut out2: Out = Out::new(256);
+let mut out2: Vec<u8> = Vec::with_capacity(256);
 gfm.reset();
 gfm.feed(&big, &mut out2);
 gfm.finish_into(&mut out2);
-assert!(gfm.doc.scratch.blk.inl.refs.map.capacity() > 256);
-assert!(gfm.doc.scratch.slugs.capacity() > 256);
+assert!(gfm.doc.scratch.blk.inl.refs.map.len() > 256);
+assert!(gfm.doc.scratch.slugs.len() > 256);
 gfm.reset();
-assert_eq!(gfm.doc.scratch.blk.inl.refs.map.capacity(), 0);
-assert_eq!(gfm.doc.scratch.slugs.capacity(), 0);
-let mut out3: Out = Out::new(64);
+assert!(gfm.doc.scratch.blk.inl.refs.map.is_empty());
+assert!(gfm.doc.scratch.slugs.is_empty());
+let mut out3: Vec<u8> = Vec::with_capacity(64);
 gfm.feed(b"[r0] [r399]\n", &mut out3);
 gfm.finish_into(&mut out3);
-let html3: Str = out3.finish();
+let html3: Str = rt::vec_::into_str_lossy(out3);
 assert!(!html3.contains("https://e.test/") && html3.contains("[r0]"));
 Ok(())
 });
@@ -1993,6 +1997,37 @@ assert_eq!(&*to_html_with("- a\n  + b\n  +\n\n\n      code\n", cm), "<ul>\n<li>\
 assert_eq!(&*to_html_with("- a\n  + b\n  +\n\n\npara\n", cm), "<ul>\n<li>a\n<ul>\n<li>b</li>\n<li></li>\n</ul>\n</li>\n</ul>\n<p>para</p>\n");
 assert_eq!(&*to_html_with("-\n  +\n\n\n\tfoo\n", cm), "<ul>\n<li>\n<ul>\n<li></li>\n</ul>\n<p>foo</p>\n</li>\n</ul>\n");
 assert_eq!(&*to_html_with("-\n  +\n\n\n\t  foo\n", cm), "<ul>\n<li>\n<ul>\n<li></li>\n</ul>\n<pre><code>foo\n</code></pre>\n</li>\n</ul>\n");
+Ok(())
+});
+}
+
+#[test]
+fn eventstream_bookmark_cross_flavor_rewind_keeps_source_offsets_and_reset_restores_flavor() {
+rt::testing::check(|| {
+let doc = "[go][r]\n\n| A | B |\n| - | - |\n| 1 | 2 |\n";
+let raw = doc.as_bytes();
+let mut cm = EventStream::new(Flavor::CommonMark);
+let mut early: u64 = 0;
+cm.feed(&raw[..9], |_, _| {
+early += 1;
+});
+assert_eq!(early, 0);
+let cm_bm: EventStreamBookmark = cm.begin_index();
+let mut gfm = EventStream::new(Flavor::Gfm);
+gfm.rewind(cm_bm);
+let mut out = Bytes::new();
+gfm.feed(&raw[9..raw.len()], |batch, _| record_source_batch(batch, raw, &mut out));
+gfm.finish(|batch, _| record_source_batch(batch, raw, &mut out));
+assert_eq!(&*rt::bytes::bytes_::into_str_lossy(out), "B{0@0..7:P[0..7];}B{0@9..38:P[9..38];}");
+let tbl = "| A | B |\n| - | - |\n| 1 | 2 |\n";
+let tbl_raw = tbl.as_bytes();
+gfm.reset();
+let mut after = Bytes::new();
+gfm.feed(tbl_raw, |batch, _| record_source_batch(batch, tbl_raw, &mut after));
+gfm.finish(|batch, _| record_source_batch(batch, tbl_raw, &mut after));
+let restored = rt::bytes::bytes_::into_str_lossy(after);
+assert_eq!(&*restored, &*source_trace(tbl, Flavor::Gfm, tbl_raw.len() as u64));
+assert!(has(&restored, ":T["));
 Ok(())
 });
 }

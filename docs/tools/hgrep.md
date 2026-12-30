@@ -1,6 +1,6 @@
 # hgrep
 
-Port of Blood `bgrep` 0.1.9 (`apps/bgrep`): a recursive line searcher with the command line and output of ripgrep 16, translated by
+Port of Blood v0.0.28's `bgrep` 0.1.9 (`apps/bgrep`): a recursive line searcher with the command line and output of ripgrep 16, translated by
 `blood2rs`. Only `Cargo.toml`, `src/bin.rs`, `src/own_tests.rs`, `src/tests/verify.rs`, the head and the end of `src/root.rs`, and the places under
 "Hand edits" are written by hand. Each file of Blood is the Rust file of the same name: `walk/par.blood` is `src/walk/par.rs`, and
 `walk_tests.blood` is `src/tests/walk.rs`. The regular expressions are [`heme-regex`](heme-regex.md), the walk is
@@ -69,29 +69,31 @@ What a file with a NUL prints depends on how ripgrep would have read it, and bgr
 
 ## Test map
 
-All of Blood's 451 tests are translated and run, each with the inputs and expectations of Blood.
+All of Blood's 468 tests are translated and run, each with the inputs and expectations of Blood.
 
 | Blood | Rust (`src`) | Tests |
 | --- | --- | ---: |
 | `alt_perf_tests.blood` | `tests/alt_perf.rs` | 5 |
-| `binary_tests.blood` | `tests/binary.rs` | 68 |
-| `cli_path_fidelity_tests.blood` | `tests/cli_path_fidelity.rs` | 5 |
-| `compression_tests.blood` | `tests/compression.rs` | 42 |
-| `count_simd_tests.blood` | `tests/count_simd.rs` | 13 |
-| `fragments_tests.blood` | `tests/fragments.rs` | 12 |
+| `binary_tests.blood` | `tests/binary.rs` | 71 |
+| `cli_path_fidelity_tests.blood` | `tests/cli_path_fidelity.rs` | 6 |
+| `compression_tests.blood` | `tests/compression.rs` | 41 |
+| `count_simd_tests.blood` | `tests/count_simd.rs` | 15 |
+| `fragments_tests.blood` | `tests/fragments.rs` | 13 |
 | `glob_not_tests.blood` | `tests/glob_not.rs` | 2 |
 | `l1_bgrep_fast_tests.blood` | `tests/l1_bgrep_fast.rs` | 14 |
-| `matching_tests.blood` | `tests/matching.rs` | 83 |
-| `output_tests.blood` | `tests/output.rs` | 88 |
+| `matching_tests.blood` | `tests/matching.rs` | 84 |
+| `output_tests.blood` | `tests/output.rs` | 93 |
 | `parallel_tests.blood` | `tests/parallel.rs` | 28 |
 | `test_helpers_tests.blood` | `tests/test_helpers.rs` | 0 |
 | `types_tests.blood` | `tests/types.rs` | 3 |
-| `walk_tests.blood` | `tests/walk.rs` | 91 |
+| `walk_tests.blood` | `tests/walk.rs` | 93 |
 
-Four tests of the parallel walk use Blood's model checker `pkg/verify`, which is not translated: 7,500 lines for four tests. `tests/verify.rs` has
+Four tests of the parallel walk use Blood's model checker `pkg/verify`, which is not translated. `tests/verify.rs` has
 the part that they need under the same names, by hand: search of the whole state space, liveness under weak fairness, refinement against the real
 `WalkState`, seeded runs, and the state diagram. It does not make a run that fails shorter, has no limits for a search, and does not keep the way to a
-broken state. The three tests that use `verify.property` run on that of `heme-rt`, which draws the same values and does not shrink either.
+broken state. `heme-rt` runs the `verify.property` check and three `prop` tests (two SIMD count oracles and a seeded parallel schedule).
+The schedule test uses `Spec.walk` instead of the old fixed-length campaign. Each of 128 trials draws a length from 0 to 24, then a root
+if there is more than one, then each action from the same tape. The walk checks the initial state and every resulting state.
 `blood2rs` therefore gives 12 messages about names of `verify` for this package; `tests/verify.rs` defines all of them. A 13th says that the name of
 the error `cli.Usage` is gone from `format_type_list_for_argv_bytes`: that function makes `None` of every error of this call, and `Usage` is the only one.
 
@@ -101,13 +103,13 @@ searches with bgrep.
 
 ## Verification
 
-- 1,425 conformance cases against the pinned binary, all equal: every option, the regex dialects, ignore rules, NUL bytes, encodings, compressed
+- All 1,425 conformance cases passed against both the v0.0.28 golden and the live `bgrep` binary: every option, the regex dialects, ignore rules, NUL bytes, encodings, compressed
   input, configuration and argument errors.
 - Random searches with random patterns, flags, ignore trees, data and damaged archives gave bgrep's result.
 
 ## Performance
 
-264 combinations of searches and inputs against `bgrep`, three runs each on a loaded Apple M-series Mac, with the release profile of this repository.
+Before the v0.0.28 update: 264 combinations of searches and inputs against `bgrep`, three runs each on a loaded Apple M-series Mac, with the release profile of this repository.
 Every output was the same. Times are left out, because the load changes them.
 
 | `hgrep` / `bgrep` | Geometric mean | Largest | Over 1.10 |

@@ -35,7 +35,10 @@ pub(crate) use rt::{
 };
 #[cfg(test)]
 #[allow(unused_imports)]
-pub(crate) use rt::{Command, Exit, Output, TempDir};
+pub(crate) use rt::{
+    Command, CopyOptions, DirEntry, DirListing, Exit, FileTime, FlockMode, NativeFileFd,
+    NativeWatchToken, Output, PipePair, ReadMap, SharedReadMap, SyncMode, TempDir,
+};
 #[allow(unused_imports)]
 pub(crate) use std::cmp::Ordering;
 #[path = "brief.rs"]
@@ -44,8 +47,13 @@ mod brief;
 #[allow(non_snake_case)]
 #[path = "tests/bdiff.rs"]
 mod tests_bdiff;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/side.rs"]
+mod tests_side;
 #[allow(unused_imports)]
 pub use brief::*;
+use rt::OpenHow;
 #[path = "directory.rs"]
 mod directory;
 #[allow(unused_imports)]

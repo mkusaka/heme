@@ -135,47 +135,11 @@ pub(crate) fn advance_tabs(
     )
 }
 
-/// Advances `pos` across `[start, end_excl)` (`start <= end_excl <= 64`) of width-1 printable
-/// ASCII and tabs in `lt`, summing consecutive tab gaps `<= 16` via prefix-OR reach masks.
-#[inline(always)]
-pub(crate) fn advance_tabs_ascii_span(pos: u64, start: u64, end_excl: u64, lt: u64) -> u64 {
-    if lt == 0 {
-        return sat_add(pos, end_excl.wrapping_sub(start));
-    }
-    let t0: u64 = lt.trailing_zeros() as u64;
-    let p0: u64 = sat_add(pos, t0.wrapping_sub(start));
-    let mut cur: u64 = sat_add(p0, 8u64.wrapping_sub((p0 & 7)));
-    let lt_rest: u64 = lt & lt.wrapping_sub(1);
-    if lt_rest == 0 {
-        return sat_add(cur, end_excl.wrapping_sub(t0).wrapping_sub(1));
-    }
-    let r2: u64 = lt | (lt << 1u64);
-    let r4: u64 = r2 | (r2 << 2u64);
-    let r8: u64 = r4 | (r4 << 4u64);
-    let long1: u64 = lt_rest & !(r8 << 1u64);
-    let r16: u64 = r8 | (r8 << 8u64);
-    if (long1 & !(r16 << 1u64)) == 0 {
-        cur = sat_add(
-            cur,
-            (lt_rest.count_ones() as u64).wrapping_add(long1.count_ones() as u64) << 3u64,
-        );
-        let last: u64 = 63u64.wrapping_sub(lt.leading_zeros() as u64);
-        return sat_add(cur, end_excl.wrapping_sub(last).wrapping_sub(1));
-    }
-    let mut prev: u64 = t0.wrapping_add(1);
-    let mut rem: u64 = lt_rest;
-    while rem != 0 {
-        let p: u64 = rem.trailing_zeros() as u64;
-        cur = sat_add(cur, p.wrapping_sub(prev));
-        cur = sat_add(cur, 8u64.wrapping_sub((cur & 7)));
-        prev = p.wrapping_add(1);
-        rem = rem & rem.wrapping_sub(1);
-    }
-    sat_add(cur, end_excl.wrapping_sub(prev))
-}
-
 /// Fast `advance_tabs` for 64-byte blocks where `(width | ends | tab) == u64.MAX`.
 pub(crate) fn advance_tabs_ascii(max_line: u64, linepos: u64, ends: u64, tab: u64) -> (u64, u64) {
+    if linepos > u64::MAX.wrapping_sub(512) {
+        return advance_tabs(max_line, linepos, !(ends | tab), 0, ends, tab & !ends);
+    }
     let mut best: u64 = max_line;
     let mut pos: u64 = linepos;
     let mut start: u64 = 0;
@@ -184,7 +148,7 @@ pub(crate) fn advance_tabs_ascii(max_line: u64, linepos: u64, ends: u64, tab: u6
         let e: u64 = rest.trailing_zeros() as u64;
         let line_mask: u64 = 1u64.wrapping_shl(e as u32).wrapping_sub(1)
             & !1u64.wrapping_shl(start as u32).wrapping_sub(1);
-        let end_pos: u64 = advance_tabs_ascii_span(pos, start, e, tab & line_mask);
+        let end_pos: u64 = advance_tabs_span_nowrap(pos, start, e, tab & line_mask);
         if end_pos > best {
             best = end_pos;
         }
@@ -196,7 +160,7 @@ pub(crate) fn advance_tabs_ascii(max_line: u64, linepos: u64, ends: u64, tab: u6
         return (0, best);
     }
     (
-        advance_tabs_ascii_span(
+        advance_tabs_span_nowrap(
             pos,
             start,
             64,
@@ -226,7 +190,8 @@ pub(crate) fn advance_nonprint_ascii(
     }
 }
 
-/// Non-saturating `advance_tabs_ascii_span` for callers that prove `pos <= u64.MAX - 8 * (n - start)`.
+/// Advances `pos` across `[start, end_excl)` (`start <= end_excl <= 64`) of width-1 printable
+/// ASCII and tabs in `lt` without saturation (`pos <= u64.MAX - 8 * (end_excl - start)`).
 #[inline(always)]
 pub(crate) fn advance_tabs_span_nowrap(pos: u64, start: u64, end_excl: u64, lt: u64) -> u64 {
     if lt == 0 {
@@ -833,6 +798,51 @@ pub(crate) const fn encode_width_bits(cw: u64) -> u8 {
     }
 }
 
+pub(crate) const fn put_width_row(
+    out: &mut [u8; 20544],
+    next_slot: &mut u64,
+    slot_off: u64,
+    base: u32,
+) {
+    let w0: u64 = fast_utf8_width(base);
+    let uniform: bool = 'find_14: {
+        let mut k_next__: u32 = 1u32;
+        while k_next__ < 64 {
+            let k = k_next__;
+            k_next__ += 1;
+
+            if fast_utf8_width(base.wrapping_add(k)) != w0 {
+                break 'find_14 false;
+            }
+        }
+        true
+    };
+    if uniform {
+        out[slot_off as usize] = if w0 == 2 {
+            2
+        } else if w0 == 1 {
+            1
+        } else {
+            0
+        };
+        return;
+    }
+    // `slot` is stored in a `u8` (0..=2 reserved for uniform rows; 3..=255 for mixed).
+    // Exceeding 253 mixed rows traps at const-eval instead of silently writing slot 0.
+    assert!(*next_slot < 256);
+    let row_off: u64 = *next_slot << 6u64;
+    let mut k_next__: u64 = 0u64;
+    while k_next__ < 64 {
+        let k = k_next__;
+        k_next__ += 1;
+
+        out[row_off.wrapping_add(k) as usize] =
+            encode_width_bits(fast_utf8_width(base.wrapping_add(k as u32)));
+    }
+    out[slot_off as usize] = *next_slot as u8;
+    *next_slot = (*next_slot).wrapping_add(1);
+}
+
 pub(crate) const fn build_width_data() -> [u8; 20544] {
     let mut out: [u8; 20544] = [0u8; 20544];
     let mut i_next__: u64 = 0u64;
@@ -884,42 +894,12 @@ pub(crate) const fn build_width_data() -> [u8; 20544] {
                 continue;
             }
             let base: u32 = (((b0 & 15) << 12u64) | (lo << 6u64)) as u32;
-            let w0: u64 = fast_utf8_width(base);
-            let mut uniform: bool = true;
-            let mut k_next__: u32 = 1u32;
-            while k_next__ < 64 {
-                let k = k_next__;
-                k_next__ += 1;
-
-                if fast_utf8_width(base.wrapping_add(k)) != w0 {
-                    uniform = false;
-                    break;
-                }
-            }
-            if uniform {
-                out[WIDTH_PAIR_OFF.wrapping_add(hi).wrapping_add(lo) as usize] = if w0 == 2 {
-                    2
-                } else if w0 == 1 {
-                    1
-                } else {
-                    0
-                };
-            } else {
-                // `slot` is stored in a `u8` (0..=2 reserved for uniform rows; 3..=255 for mixed).
-                // Exceeding 253 mixed rows traps at const-eval instead of silently writing slot 0.
-                assert!(next_slot < 256);
-                let row_off: u64 = next_slot << 6u64;
-                let mut k_next__: u64 = 0u64;
-                while k_next__ < 64 {
-                    let k = k_next__;
-                    k_next__ += 1;
-
-                    out[row_off.wrapping_add(k) as usize] =
-                        encode_width_bits(fast_utf8_width(base.wrapping_add(k as u32)));
-                }
-                out[WIDTH_PAIR_OFF.wrapping_add(hi).wrapping_add(lo) as usize] = next_slot as u8;
-                next_slot = next_slot.wrapping_add(1);
-            }
+            put_width_row(
+                &mut out,
+                &mut next_slot,
+                WIDTH_PAIR_OFF.wrapping_add(hi).wrapping_add(lo),
+                base,
+            );
         }
     }
     // 4-byte emoji block: 0xF0 0x9F b2 b3 -> U+1F000..=U+1FFFF.
@@ -929,40 +909,12 @@ pub(crate) const fn build_width_data() -> [u8; 20544] {
         lo_next__ += 1;
 
         let base: u32 = 0x1f000u32.wrapping_add(((lo as u32) << 6u32));
-        let w0: u64 = fast_utf8_width(base);
-        let mut uniform: bool = true;
-        let mut k_next__: u32 = 1u32;
-        while k_next__ < 64 {
-            let k = k_next__;
-            k_next__ += 1;
-
-            if fast_utf8_width(base.wrapping_add(k)) != w0 {
-                uniform = false;
-                break;
-            }
-        }
-        if uniform {
-            out[WIDTH_F09F_OFF.wrapping_add(lo) as usize] = if w0 == 2 {
-                2
-            } else if w0 == 1 {
-                1
-            } else {
-                0
-            };
-        } else {
-            assert!(next_slot < 256);
-            let row_off: u64 = next_slot << 6u64;
-            let mut k_next__: u64 = 0u64;
-            while k_next__ < 64 {
-                let k = k_next__;
-                k_next__ += 1;
-
-                out[row_off.wrapping_add(k) as usize] =
-                    encode_width_bits(fast_utf8_width(base.wrapping_add(k as u32)));
-            }
-            out[WIDTH_F09F_OFF.wrapping_add(lo) as usize] = next_slot as u8;
-            next_slot = next_slot.wrapping_add(1);
-        }
+        put_width_row(
+            &mut out,
+            &mut next_slot,
+            WIDTH_F09F_OFF.wrapping_add(lo),
+            base,
+        );
     }
     out
 }
@@ -997,8 +949,8 @@ pub(crate) fn lookup_width_nonbmp_cold(w: u32) -> u64 {
 /// - `WS2_*`: bits `0..=5` w1 (`C2 Ax/Bx`, `D2/D7/D8/DD Ax/Bx`, `D2/D7/DD/DE/DF 9x`, `D9 80..=8A`,
 ///   Devanagari `E0 A4 9x..=Bx` excl. `xA`/`xC`, `E2 8x 9x/Bx`), bits `6..=7` w0
 ///   (`E0 A5 81..=88`/`8D`, `E2 80 8B..=8E`/`AB..=AE`).
-/// - `WS3_*`: bits `0..=7` w2 (Hiragana/Katakana/CJK `E3 80..=83`/`85`/`89..=8F`/`Bx`, Hangul
-///   `EA Bx`/`ED 80..=8D`/`90..=9D`, fullwidth `EF BC 9x..=Bx`).
+/// - `WS3_*`: bits `0..=7` w2 (Hiragana/Katakana/CJK `E3 80..=83`/`85 8x..=9x`/`89..=8F`/`Bx`,
+///   Hangul `EA Bx`/`ED 80..=8D`/`90..=9D`, fullwidth `EF BC 9x..=Bx`).
 /// - `WS4_*`: bits `0..=4` w1 (`E2 80 80..=87`/`A0..=A7`, `E2 98 8x`/`Ax`/`Bx`, `E2 9D Ax`/`Bx`,
 ///   `E2 98 9x` excl. `94`/`95`, `E0 A4 83..=8F`), bits `5..=6` w2 (uniform emoji
 ///   `F0 9F {92,98,9A} xx`, fullwidth `EF BC/BD 81..=8F`), bit `7` w0 (`EF B8 80..=8F` VS1..16).
@@ -1039,7 +991,7 @@ pub(crate) const WS3_H1: [u8; 32] = rt::bytes::repeat_lut16_to_32([
 ]);
 
 pub(crate) const WS3_L1: [u8; 32] = rt::bytes::repeat_lut16_to_32([
-    0xc5, 0xce, 0xd3, 0xc7, 0xc0, 0xc7, 0xc0, 0xc0, 0xc0, 0xc7, 0xc7, 0xc7, 0xe7, 0xc7, 0x87, 0x87,
+    0xc5, 0xce, 0xd3, 0xc7, 0xc0, 0xc5, 0xc0, 0xc0, 0xc0, 0xc7, 0xc7, 0xc7, 0xe7, 0xc7, 0x87, 0x87,
 ]);
 
 pub(crate) const WS3_H2: [u8; 32] = rt::bytes::repeat_lut16_to_32([

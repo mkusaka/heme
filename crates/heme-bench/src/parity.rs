@@ -1,56 +1,6 @@
 //! `apps/bbench/parity.blood`.
 use crate::*;
 
-pub(crate) fn sift_down_spans(raw: &[u8], spans: &mut Vec<(u64, u64)>, start: u64, end: u64) {
-let mut root: u64 = start;
-loop {
-let left: u64 = root * 2 + 1;
-if left >= end {
-break;
-}
-let mut swap_idx: u64 = root;
-let s_swap: (u64, u64) = spans[swap_idx as usize];
-let s_left: (u64, u64) = spans[left as usize];
-if matches!(rt::bytes::cmp(&raw[s_swap.0 as usize..s_swap.1 as usize], &raw[s_left.0 as usize..s_left.1 as usize]), Ordering::Less) {
-swap_idx = left;
-}
-let right: u64 = left + 1;
-if right < end {
-let s_cur: (u64, u64) = spans[swap_idx as usize];
-let s_right: (u64, u64) = spans[right as usize];
-if matches!(rt::bytes::cmp(&raw[s_cur.0 as usize..s_cur.1 as usize], &raw[s_right.0 as usize..s_right.1 as usize]), Ordering::Less) {
-swap_idx = right;
-}
-}
-if swap_idx == root {
-break;
-}
-let tmp: (u64, u64) = spans[root as usize];
-spans[root as usize] = spans[swap_idx as usize];
-spans[swap_idx as usize] = tmp;
-root = swap_idx;
-}
-}
-
-pub(crate) fn heapsort_line_spans(raw: &[u8], spans: &mut Vec<(u64, u64)>) {
-let n: u64 = spans.len() as u64;
-if n <= 1 {
-return;
-}
-let half: u64 = n / 2;
-for step in 0..half {
-let start: u64 = half - 1 - step;
-sift_down_spans(raw, spans, start, n);
-}
-for step in 0..(n - 1) {
-let end: u64 = n - 1 - step;
-let tmp: (u64, u64) = spans[0];
-spans[0] = spans[end as usize];
-spans[end as usize] = tmp;
-sift_down_spans(raw, spans, 0, end);
-}
-}
-
 /// Streaming incremental digest state supporting both BLAKE3 and SHA-256.
 #[derive(Debug)]
 pub(crate) struct ParityHasher {
@@ -177,7 +127,7 @@ break;
 }
 cur = nl + 1;
 }
-heapsort_line_spans(raw, &mut spans);
+rt::sure(rt::vec_::sort_unstable_by(&mut spans, |&a, &b| -> Result<_, std::convert::Infallible> { Ok(rt::bytes::cmp(&raw[a.0 as usize..a.1 as usize], &raw[b.0 as usize..b.1 as usize])) }));
 let mut hasher: ParityHasher = parity_hasher_new(algo);
 let nl_byte: [u8; 1] = *b"\n";
 for idx in 0..spans.len() as u64 {
@@ -190,11 +140,4 @@ parity_hasher_update(&mut hasher, &nl_byte);
 }
 }
 parity_hasher_finish(&mut hasher)
-}
-
-/// Computes the BLAKE3 digest of `raw` after sorting `\n`-delimited lines byte-lexicographically,
-/// preserving exact trailing-newline presence so an already-sorted input hashes identically to
-/// `std.hash.blake3(raw)`.
-pub(crate) fn hash_sorted_lines(raw: &[u8]) -> [u8; 32] {
-hash_sorted_lines_with(raw, ParityHash::Blake3)
 }

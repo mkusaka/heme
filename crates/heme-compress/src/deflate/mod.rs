@@ -12,10 +12,10 @@ pub(crate) use rt::{
 };
 #[allow(unused_imports)]
 pub(crate) use std::cmp::Ordering;
-#[path = "deflate.rs"]
-mod deflate;
+#[path = "deflate/lib.rs"]
+mod deflate_lib;
 #[allow(unused_imports)]
-pub use deflate::*;
+pub use deflate_lib::*;
 #[path = "deflate/encode/dispatch.rs"]
 mod deflate_encode_dispatch;
 #[allow(unused_imports)]

@@ -216,7 +216,7 @@ pub fn control(s: &mut Session, op: Control, header: bool, out: &mut Output) -> 
                 },
                 mark: None,
                 saved: None,
-                batch: false,
+                batch: FtsBatchPhase::Off,
             };
             if !schema_changed && s.pager.schema_epoch != before_epoch {
                 advance_layout(s)?;

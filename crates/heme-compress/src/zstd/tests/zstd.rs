@@ -3,6 +3,8 @@
 use super::tests_zstd_decode_audit::*;
 #[allow(unused_imports)]
 use super::tests_zstd_dict::*;
+#[allow(unused_imports)]
+use super::tests_zstd_options::*;
 use super::*;
 
 /// External-judge adapter: zstd_judge <compress|decompress> <input> <output>.

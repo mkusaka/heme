@@ -229,20 +229,21 @@ fn repo_config_version_1_accepts_sha1_sha256_noop_and_leading_zeros() {
 fn repo_config_version_1_rejects_unsupported_extensions_and_objectformat_values() {
     rt::testing::check(|| {
         assert!(
-            cfg_error("[core]\nrepositoryformatversion = 1\n[extensions]\nworktreeConfig = true\n")
-                == Some(Error::UnsupportedFormat)
+            cfg_error(
+                "[core]\nrepositoryformatversion = 1\n[extensions]\npreciousObjects = true\n"
+            ) == Some(Error::UnsupportedFormat)
         );
         assert!(
             cfg_error("[core]\nrepositoryformatversion = 1\n[extensions]\nrefStorage = reftable\n")
                 == Some(Error::UnsupportedFormat)
         );
         assert!(
-            cfg_error("[core]\nrepositoryformatversion = 1\n[extensions]\nworktreeConfig\n")
+            cfg_error("[core]\nrepositoryformatversion = 1\n[extensions]\npreciousObjects\n")
                 == Some(Error::UnsupportedFormat)
         );
         assert!(
             cfg_error(
-                "[core]\nrepositoryformatversion = 1\n[extensions]\nworktreeConfig = true # cmt\n"
+                "[core]\nrepositoryformatversion = 1\n[extensions]\npreciousObjects = true # cmt\n"
             ) == Some(Error::UnsupportedFormat)
         );
         assert!(
@@ -263,8 +264,9 @@ fn repo_config_version_1_rejects_unsupported_extensions_and_objectformat_values(
             ) == Some(Error::UnsupportedFormat)
         );
         assert!(
-            cfg_error("[extensions]\nworktreeConfig = true\n[core]\nrepositoryformatversion = 1\n")
-                == Some(Error::UnsupportedFormat)
+            cfg_error(
+                "[extensions]\npreciousObjects = true\n[core]\nrepositoryformatversion = 1\n"
+            ) == Some(Error::UnsupportedFormat)
         );
         assert!(
             cfg_error("[core]\nrepositoryformatversion = 1\n[extensions \"x\"]\nbogus = 1\n")
@@ -699,12 +701,8 @@ fn repo_object_format_validates_on_disk_config_and_defaults_when_absent() {
                 Err(e) => return Err(e.clone().into()),
             })
         );
-        rt::sys::fs::write(
-            &cfg_path,
-            &"[core]\nrepositoryformatversion = 1\n[extensions]\nworktreeConfig = true\n"
-                .as_bytes()
-                .to_vec(),
-        )?;
+        let po_cfg = "[core]\nrepositoryformatversion = 1\n[extensions]\npreciousObjects = true\n";
+        rt::sys::fs::write(&cfg_path, &po_cfg.as_bytes().to_vec())?;
         assert!(
             (match 'try_8: {
                 let _ = match repo.object_format() {
@@ -1198,7 +1196,7 @@ fn repo_config_version_1_accepts_extensions_relativeworktrees_and_rejects_bad_va
             ),
             rt::text(&[
                 &v1_ext,
-                &"relativeWorktrees = bogus\nworktreeConfig = true\n",
+                &"relativeWorktrees = bogus\npreciousObjects = true\n",
             ]),
             rt::text(&[
                 &v1_ext,

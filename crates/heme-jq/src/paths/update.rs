@@ -208,7 +208,7 @@ pub(crate) fn updated_one_owned_rv(
                 return Err(err);
             }
         };
-        return Ok(Some(deep_merge_owned(v, checked_rv)));
+        return Ok(Some(value_mul_owned(v, checked_rv)?));
     }
     let res = match binary(assign_binop(op), &v, &rv) {
         Ok(v) => v,

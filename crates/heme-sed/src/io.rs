@@ -88,8 +88,11 @@ Ok(fd)
 
 /// Opens (creating and truncating) `path` for writing with POSIX mode `0666` before the umask,
 /// as GNU sed opens every `w` target at startup.
-pub(crate) fn io_open_write_fd(path: &str) -> Result<Fd, SedError> {
-Ok(match rt::sys::fs::open_mode_os(&rt::OsPath::from_str(path), OpenHow::Truncate, 438) { Ok(v) => v, Err(IoError { kind, .. }) => return Err(make_error_code(&rt::text(&[&"couldn't open file ", &path, &": ", &kind.message()]), 4)), })
+pub(crate) fn io_open_write_fd(path: &OsPath) -> Result<Fd, SedError> {
+Ok(match rt::sys::fs::open_mode_os(path, OpenHow::Truncate, 438) { Ok(v) => v, Err(IoError { kind, .. }) => {
+let shown = path.display_safe();
+return Err(make_error_code(&rt::text(&[&"couldn't open file ", &shown, &": ", &kind.message()]), 4));
+}, })
 }
 
 /// Writes all of `data` to `fd`, failing `SedError` (`code: 4`) on any error.
@@ -373,19 +376,19 @@ i < self.sinks.len() as u64 && matches!(self.sinks[i as usize], WriteSink::Stdou
 impl WriteFileTable {
 /// Opens every `path` (truncating it, as GNU sed does even for a write never executed) and
 /// maps `/dev/stdout` and `/dev/stderr` to standard-stream sinks so standard streams are never closed.
-pub fn open_all(paths: &[Str], buffering: Buffering) -> Result<WriteFileTable, SedError> {
+pub fn open_all(paths: &[OsPath], buffering: Buffering) -> Result<WriteFileTable, SedError> {
 let mut sinks: Vec<WriteSink> = Vec::with_capacity(paths.len());
 let mut fds: Vec<Fd> = Vec::new();
 let mut bufs: Vec<Bytes> = Vec::with_capacity(paths.len());
 for i in 0..paths.len() as u64 {
-let path = &paths[i as usize];
-if path == "/dev/stdout" {
+let raw = paths[i as usize].view_of();
+if rt::bytes::eq(raw, b"/dev/stdout") {
 sinks.push(WriteSink::Stdout);
-} else if path == "/dev/stderr" {
+} else if rt::bytes::eq(raw, b"/dev/stderr") {
 sinks.push(WriteSink::Stderr);
 } else {
 let opened: Result<Fd, SedError> = match 'try_11: {
-Ok(Ok(match io_open_write_fd(path) { Ok(v) => v, Err(e) => break 'try_11 Err(e) }))
+Ok(Ok(match io_open_write_fd(&paths[i as usize]) { Ok(v) => v, Err(e) => break 'try_11 Err(e) }))
 } { Ok(v) => v, Err(e) => Err(e), };
 match opened {
 Ok(fd) => {
@@ -646,8 +649,9 @@ pub file_idx: u64,
 }
 
 /// The multi-file line cursor behind `vm.blood`: combined (one stream over every file) or
-/// separate (`-s`) semantics. Records are read straight from the 256 KiB buffer without eager
-/// lookahead; end-of-stream and per-file EOF are probed lazily via `line_reader_at_end`.
+/// separate (`-s`) semantics. Records are read straight from the buffer (256 KiB reads, or one
+/// byte at a time when `unbuffered` is set) without eager lookahead; end-of-stream and per-file
+/// EOF are probed lazily via `line_reader_at_end`.
 #[derive(Debug)]
 pub struct LineReader {
 pub files: Vec<Str>,
@@ -660,6 +664,7 @@ pub fd_eof: bool,
 pub sep: u8,
 pub mode: RunMode,
 pub had_error: bool,
+pub(crate) unbuffered: bool,
 }
 
 impl LineReader {
@@ -671,7 +676,7 @@ vec![Str::lit("-")]
 } else {
 files.iter().map(|f| rt::owned(&f)).collect::<Vec<_>>()
 };
-LineReader { files: own, cur_file: 0, source: ReaderSource::Closed, fd_slot: Vec::new(), buf: Bytes::with_capacity(IO_BUF_CAP as usize), pos: 0, fd_eof: false, sep: sep_byte(sep), mode, had_error: false }
+LineReader { files: own, cur_file: 0, source: ReaderSource::Closed, fd_slot: Vec::new(), buf: Bytes::with_capacity(IO_BUF_CAP as usize), pos: 0, fd_eof: false, sep: sep_byte(sep), mode, had_error: false, unbuffered: false }
 }
 }
 
@@ -679,7 +684,7 @@ LineReader { files: own, cur_file: 0, source: ReaderSource::Closed, fd_slot: Vec
 pub(crate) fn line_reader_from_bytes(input: &[u8], sep: LineSep) -> LineReader {
 let mut buf: Bytes = Bytes::with_capacity(input.len() + 1);
 rt::push_bytes(&mut buf, input);
-LineReader { files: Vec::new(), cur_file: 0, source: ReaderSource::Memory, fd_slot: Vec::new(), buf, pos: 0, fd_eof: true, sep: sep_byte(sep), mode: RunMode::Combined, had_error: false }
+LineReader { files: Vec::new(), cur_file: 0, source: ReaderSource::Memory, fd_slot: Vec::new(), buf, pos: 0, fd_eof: true, sep: sep_byte(sep), mode: RunMode::Combined, had_error: false, unbuffered: false }
 }
 
 impl LineReader {
@@ -732,21 +737,33 @@ false
 }
 
 impl LineReader {
-/// Shifts any unread suffix to byte 0 and appends one read from the active stream, latching
-/// `fd_eof` when the stream returns 0 bytes.
+/// Shifts any unread suffix to byte 0 and appends one read from the active stream (at most one
+/// byte when `unbuffered` is set), latching `fd_eof` when the stream returns 0 bytes.
 pub(crate) fn refill(&mut self) -> Result<(), SedError> {
 let skip: u64 = self.pos;
 if skip > 0 {
 self.buf.drain(..skip as usize);
 self.pos = 0;
 }
-bytes_reserve(&mut self.buf, IO_BUF_CAP);
+bytes_reserve(&mut self.buf, if self.unbuffered {
+1
+} else {
+IO_BUF_CAP
+});
 let got_res: Result<u64, IoError> = match 'try_21: {
 let got: u64 = match self.source {
-ReaderSource::Stdin => match rt::sys::stdio::read_in(&mut self.buf) { Ok(v) => v, Err(e) => break 'try_21 Err(e) },
+ReaderSource::Stdin => if self.unbuffered {
+match rt::sys::stdio::read_in_max(&mut self.buf, 1) { Ok(v) => v, Err(e) => break 'try_21 Err(e) }
+} else {
+match rt::sys::stdio::read_in(&mut self.buf) { Ok(v) => v, Err(e) => break 'try_21 Err(e) }
+},
 ReaderSource::File => {
 let fds = &self.fd_slot[..];
+if self.unbuffered {
+match rt::sys::fs::read_some_max(fds[0], &mut self.buf, 1) { Ok(v) => v, Err(e) => break 'try_21 Err(e) }
+} else {
 match rt::sys::fs::read_some(fds[0], &mut self.buf) { Ok(v) => v, Err(e) => break 'try_21 Err(e) }
+}
 },
 ReaderSource::Closed | ReaderSource::Memory => 0,
 };
@@ -1046,13 +1063,13 @@ Ok(true)
 // ---------------------------------------------------------------------------
 // `r file` / `R file`
 // ---------------------------------------------------------------------------
-/// Reads all of `path` into `out` through `std.sys.Fs.read_into` (replacing what `out` held),
-/// answering `false` — and leaving `out` alone — when the file cannot be read, which is how GNU
-/// sed silently ignores a missing `r`/`R` file.
-pub fn read_file_bytes(path: &str, out: &mut Bytes) -> bool {
-let mut fresh: Bytes = Bytes::new();
-let ok: bool = match 'try_31: {
-match rt::sys::fs::read_into(path, &mut fresh) { Ok(v) => v, Err(e) => break 'try_31 Err(e) };
+/// Reads all of `path` into `out` through `std.sys.Fs.read_into_os` (replacing what `out` held),
+/// answering `false` (and leaving `out` alone) when the file cannot be read, matching GNU sed
+/// silently ignoring a missing `r`/`R` file.
+pub fn read_file_bytes(path: &OsPath, out: &mut Bytes) -> bool {
+let mut fresh = Bytes::new();
+let ok = match 'try_31: {
+match rt::sys::fs::read_into_os(path, &mut fresh) { Ok(v) => v, Err(e) => break 'try_31 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
 if ok {

@@ -7,6 +7,8 @@ use crate::tests_harness::*;
 #[allow(unused_imports)]
 use crate::tests_input_widget::*;
 #[allow(unused_imports)]
+use crate::tests_link::*;
+#[allow(unused_imports)]
 use crate::tests_paint::*;
 #[allow(unused_imports)]
 use crate::tests_r10::*;
@@ -32,9 +34,9 @@ heme_terminal::Event::Key { code, mods, kind, key, us_key: None }
 
 pub(crate) fn test_cols() -> Vec<TableCol> {
 let mut cols: Vec<TableCol> = Vec::with_capacity(4);
-cols.push(TableCol { title: Str::lit("PID"), width: Sizing::fixed(6), align: TextAlign::Start, sortable: true });
-cols.push(TableCol { title: Str::lit("Name"), width: Sizing::Fill, align: TextAlign::End, sortable: true });
-cols.push(TableCol { title: Str::lit("CPU"), width: Sizing::fixed(5), align: TextAlign::End, sortable: false });
+cols.push(TableCol { title: Str::lit("PID"), width: Sizing::fixed(6), align: heme_ui_tokens::TextAlign::Start, sortable: true });
+cols.push(TableCol { title: Str::lit("Name"), width: Sizing::Fill, align: heme_ui_tokens::TextAlign::End, sortable: true });
+cols.push(TableCol { title: Str::lit("CPU"), width: Sizing::fixed(5), align: heme_ui_tokens::TextAlign::End, sortable: false });
 cols
 }
 
@@ -56,8 +58,8 @@ v.col_keyed("root", Box::fill(), |v| {
 table_header(v, "hdr", cols, st, 1);
 for i in 0..3u64 {
 rt::sure(table_row(v, i, i == 1, 1, |row| -> Result<_, std::convert::Infallible> {
-let cell_fg: Color = row.theme().text.foreground;
-table_cell(row, "42", &TableCol { title: Str::lit("PID"), width: Sizing::fixed(6), align: TextAlign::Start, sortable: true }, cell_fg, 0);
+let cell_fg: heme_ui_tokens::PackedColor = row.theme().text.foreground;
+table_cell(row, "42", &TableCol { title: Str::lit("PID"), width: Sizing::fixed(6), align: heme_ui_tokens::TextAlign::Start, sortable: true }, cell_fg, 0);
 let c1 = &cols[1];
 table_cell(row, "blood", c1, cell_fg, 0);
 Ok(())
@@ -217,7 +219,7 @@ Ok(())
 #[test]
 fn tui_table_header_row_cell_build() {
 rt::testing::check(|| {
-let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Truecolor);
+let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, ColorDepth::Truecolor);
 let cols: Vec<TableCol> = test_cols();
 let mut st: TableState = TableState::new();
 assert!(st.toggle_sort(&cols, 1));
@@ -291,7 +293,7 @@ let fam: Str = Str::lit("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1
 let u_w: u64 = heme_ui_tokens::str_width_with(&fam, heme_ui_tokens::WidthMethod::Unicode);
 let wc_w: u64 = heme_ui_tokens::str_width_with(&fam, heme_ui_tokens::WidthMethod::Wcwidth);
 assert!(u_w == 2 && wc_w == 8);
-let cols: Vec<TableCol> = vec![TableCol { title: Str::lit("Icon"), width: Sizing::Hug, align: TextAlign::Start, sortable: true }, TableCol { title: fam.clone(), width: Sizing::Hug, align: TextAlign::Start, sortable: true }, TableCol { title: Str::lit("Fixed"), width: Sizing::fixed(3), align: TextAlign::Start, sortable: true }];
+let cols: Vec<TableCol> = vec![TableCol { title: Str::lit("Icon"), width: Sizing::Hug, align: heme_ui_tokens::TextAlign::Start, sortable: true }, TableCol { title: fam.clone(), width: Sizing::Hug, align: heme_ui_tokens::TextAlign::Start, sortable: true }, TableCol { title: Str::lit("Fixed"), width: Sizing::fixed(3), align: heme_ui_tokens::TextAlign::Start, sortable: true }];
 let rows: Vec<Vec<Str>> = vec![vec![fam.clone(), Str::lit("ok"), fam.clone()], vec![Str::lit("a"), Str::lit("b"), Str::lit("c")]];
 let st: TableState = TableState { selected: 0, offset: 0, sort: Some(TableSort { col: 1, desc: true }) };
 // Default Unicode: fam is 2 cols (col 0 keeps "Icon" = 4; sorted col 1 is 2 + 2 = 4).
@@ -300,7 +302,7 @@ assert!(res_u[0].width == Sizing::fixed(4));
 assert!(res_u[1].width == Sizing::fixed(4));
 assert!(res_u[2].width == Sizing::fixed(3));
 // Wcwidth (via View.width_method): widens Hug body cell to 8 and sorted Hug header to 10.
-let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, heme_terminal::ColorDepth::Truecolor);
+let pal: Theme = Theme::from(heme_ui_tokens::Theme::Dark, ColorDepth::Truecolor);
 let mut v: View<TableAction> = View::<TableAction>::new(32, 40, 4, &pal);
 v.width_method = heme_ui_tokens::WidthMethod::Wcwidth;
 let res_wc: Vec<TableCol> = table_resolve_widths_with(&cols, &rows, st, v.width_method);

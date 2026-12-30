@@ -569,7 +569,7 @@ Val::int(fnr_i)
 Val::float(fnr_i as f64)
 });
 }
-} else if a == VM_SPEC_SUBSEP && (ins.flags & 0x10) == 0 && vm.prog.default_subsep_const != 0 && vm.subsep.len() == 1 && (&vm.subsep)[0] == 0x1c {
+} else if a == VM_SPEC_SUBSEP && (ins.flags & 0x10) == 0 && vm.prog.default_subsep_const != 0 && vm.subsep.len() == 1 && (&vm.subsep)[0] == 0x1c && ((ins.flags & LD_SPEC_RAW_STR) != 0 || matches!(vm.str_spec_ov[STR_SPEC_SUBSEP as usize], None)) {
 { let abs = v_base.wrapping_add(d); let new_val = Val::str_val(StrId::from_const(vm.prog.default_subsep_const)); vm_set_vreg_non_rec(vm, abs, new_val) };
 } else if !vm_op_ldspec(vm, d, a, ins.flags, i_base, v_base) {
 return VmStep::Err;
@@ -917,42 +917,24 @@ return VmStep::Err;
 }
 },
 OP_PRINT_REC => {
-if ins.flags == 0 && !vm.rec.rec0_dirty && !vm.rec.is_owned && !vm.streams.stdout.epipe_hit {
+let st: u8 = if ins.flags == 0 && !vm.rec.rec0_dirty && !vm.rec.is_owned && !vm.streams.stdout.epipe_hit {
 let rbuf = &vm.reader.buf[..];
 let hi: u64 = vm.rec.borrow_hi;
 let ors_v = &vm.ors[..];
 if ors_v.len() == 1 && hi < rbuf.len() as u64 && rbuf[hi as usize] == ors_v[0] {
 let lo: u64 = vm.rec.borrow_lo;
-let rlen: u64 = hi.wrapping_sub(lo).wrapping_add(1);
-let plen: u64 = vm.streams.stdout.pending_len;
-if plen > 0 && vm.streams.stdout.pending_reader_id == vm.reader.id && vm.streams.stdout.pending_buf_gen == vm.reader.buf_gen && vm.streams.stdout.pending_lo.wrapping_add(plen) == lo && (vm.streams.stdout.buf.len() as u64).wrapping_add(plen).wrapping_add(rlen) < OUT_BUF_CAP {
-vm.streams.stdout.pending_len = plen.wrapping_add(rlen);
+queue_borrowed_rec(vm, lo, hi.wrapping_sub(lo).wrapping_add(1))
 } else {
-let st: u8 = vm_op_print_rec_queue(vm, lo, rlen);
+vm_op_print_rec_slow(vm, pc32, ins.dst, ins.flags, v_base)
+}
+} else {
+vm_op_print_rec_slow(vm, pc32, ins.dst, ins.flags, v_base)
+};
 if st == 1 {
 return VmStep::Exit;
 }
 if st == 2 {
 return VmStep::Err;
-}
-}
-} else {
-let st: u8 = vm_op_print_rec_slow(vm, pc32, ins.dst, ins.flags, v_base);
-if st == 1 {
-return VmStep::Exit;
-}
-if st == 2 {
-return VmStep::Err;
-}
-}
-} else {
-let st: u8 = vm_op_print_rec_slow(vm, pc32, ins.dst, ins.flags, v_base);
-if st == 1 {
-return VmStep::Exit;
-}
-if st == 2 {
-return VmStep::Err;
-}
 }
 },
 OP_PRINT_ARGS => {
@@ -997,7 +979,7 @@ vm_val_char_len(vm, rv)
 if vm.rec.rec0_dirty {
 vm_ensure_rec0_ready(vm);
 }
-utf_char_len(vm_rec0_slice(&vm.rec, &*vm.reader.buf), vm.enc)
+vm_rec0_char_len(vm)
 };
 vm_set_vreg_non_rec(vm, v_base.wrapping_add(d), Val::int(n as i64));
 } else if btag == VM_BUILTIN_LENGTH && b == 1 {
@@ -1008,7 +990,7 @@ if fk == 0 && matches!(vm.rec.rec0_val, None) {
 if vm.rec.rec0_dirty {
 vm_ensure_rec0_ready(vm);
 }
-let n: u64 = utf_char_len(vm_rec0_slice(&vm.rec, &*vm.reader.buf), vm.enc);
+let n: u64 = vm_rec0_char_len(vm);
 vm_set_vreg_non_rec(vm, v_base.wrapping_add(d), Val::int(n as i64));
 } else {
 let lv: Val = vm.v_regs[a_abs as usize];
@@ -1020,10 +1002,8 @@ let lv: Val = vm.v_regs[a_abs as usize];
 let sid: StrId = lv.str_id();
 let n: u64 = if matches!(vm.enc, Encoding::Single) {
 vm.str_pool.len_of(&vm.prog.str_spans, sid)
-} else if sid.is_const() {
-utf_char_len(const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, sid), vm.enc)
 } else {
-utf_char_len(vm.str_pool.dyn_slice(sid), vm.enc)
+utf_char_len(val_str_slice(lv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans), vm.enc)
 };
 if (ins.flags & 0x80) != 0 && d != a as u64 && sid.is_dyn() {
 let sidx: u64 = sid.index();

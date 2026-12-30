@@ -1,6 +1,6 @@
 --- a/tests/index.rs
 +++ b/tests/index.rs
-@@ -1244,7 +1244,27 @@
+@@ -1212,7 +1212,27 @@
  }
  
 +/// The environment for `git`, without the settings of the user and the machine: a commit must not ask for the key of whoever runs the
@@ -28,20 +28,20 @@
 +    cmd.env = Some(plain_git_env());
      rt::sys::arg(&mut cmd, "-C");
      rt::sys::arg(&mut cmd, dir);
-@@ -1277,4 +1297,5 @@
+@@ -1236,4 +1256,5 @@
  pub(crate) fn git_bytes_ok(dir: &str, words: &Vec<Str>) -> Result<BytesOutput, IoError> {
      let mut cmd: Command = rt::sys::command(&git_program());
 +    cmd.env = Some(plain_git_env());
      rt::sys::arg(&mut cmd, "-C");
      rt::sys::arg(&mut cmd, dir);
-@@ -1651,5 +1672,5 @@
+@@ -1610,5 +1631,5 @@
          write_file_in(&repo, "b.txt", "b")?;
          commit_all(&repo, "base")?;
 -        let base = git_ok(
 +        let head = git_ok(
              &repo,
              &vec![
-@@ -1658,7 +1679,6 @@
+@@ -1617,7 +1638,6 @@
                  Str::lit("HEAD"),
              ],
 -        )?
@@ -51,7 +51,7 @@
 +        let base = head.stdout.trim_ascii();
          let _ = git_ok(
              &repo,
-@@ -4517,6 +4537,6 @@
+@@ -4410,6 +4430,6 @@
          let ct7: Vec<CacheTreeEntry> = parse_cache_tree(&ext7, crate::git::ObjectFormat::Sha1);
          assert_eq!(ct7.len() as u64, 3);
 -        assert!(matches!(ct7[1].path.cmp("a"), Ordering::Equal));
@@ -60,7 +60,7 @@
 +        assert!(matches!(ct7[2].path.as_str().cmp("b"), Ordering::Equal));
          Ok(())
      });
-@@ -4903,9 +4923,21 @@
+@@ -4724,9 +4744,21 @@
          let entries: Vec<CacheTreeEntry> = parse_cache_tree(&valid, crate::git::ObjectFormat::Sha1);
          assert_eq!(entries.len() as u64, 5);
 -        assert!(matches!(entries[0].path.cmp(""), Ordering::Equal));

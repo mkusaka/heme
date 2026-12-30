@@ -1308,6 +1308,7 @@ fn local_scan_header_cache_tail_aligned_integer_reads_and_between_bounds() -> Te
                 generated: None,
             };
             let src = ScanSpec {
+                list_probe: RowidListProbe::Allow,
                 root: t_tc.root,
                 table: Some(ti),
                 index: None,

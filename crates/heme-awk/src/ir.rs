@@ -15,6 +15,10 @@ pub const BANK_V: u8 = 2;
 
 pub(crate) const LOAD_TAKE: u8 = 0x10;
 
+/// `LdSpec` flag honored for `SUBSEP` only: read assignment-time stringified bytes (used by
+/// `a[i, j]`); other string specials ignore it and fall through to `vm_get_special_val`.
+pub(crate) const LD_SPEC_RAW_STR: u8 = 0x20;
+
 pub const ARG_KIND_IREG: u8 = 0;
 
 pub const ARG_KIND_FREG: u8 = 1;

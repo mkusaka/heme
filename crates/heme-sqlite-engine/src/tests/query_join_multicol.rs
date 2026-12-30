@@ -636,6 +636,7 @@ fn multicol_join_composite_key_budget_enforces_max_retained_on_build_and_probe_s
         rows: Vec::new(),
         pull: None,
         rowids: Vec::new(),
+        rowids_presence: RowidsPresence::Required,
         storage: Vec::new(),
         outer: None,
         in_explicit: Vec::new(),
@@ -1458,6 +1459,7 @@ fn multi_column_join_late_nan_pre_scan_skips_key_1_allocation_and_budget() -> Te
             key_peak: 0,
             steps: 0,
             sql: SqlState {
+                rng: 0,
                 changes: 0,
                 total_changes: 0,
                 last_insert_rowid: 0,

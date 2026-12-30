@@ -791,6 +791,140 @@ pub(crate) fn drain_stage_work(work: &mut Vec<StageWork>) {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PipeEdge {
+    First,
+    Last,
+}
+
+/// Returns the first (or last) non-`Identity` step of an unflattened `Node.Pipe` subtree, matching
+/// [[flatten_pipe]]'s associativity and `Identity` stripping in O(1) call stack (allocating only
+/// when a nested `Pipe` sits on the chosen edge with a non-`Identity` fallback sibling).
+pub(crate) fn pipe_edge_step(ast: &Ast, start: NodeId, edge: PipeEdge) -> Option<NodeId> {
+    let mut cur = start;
+    let mut stack: Vec<NodeId> = Vec::new();
+    loop {
+        match &ast.nodes[cur.raw as usize] {
+            Node::Pipe { left, right } => {
+                let (primary, fallback) = match edge {
+                    PipeEdge::First => (*left, *right),
+                    PipeEdge::Last => (*right, *left),
+                };
+                if matches!(ast.nodes[primary.raw as usize], Node::Identity) {
+                    cur = fallback;
+                } else if matches!(ast.nodes[primary.raw as usize], Node::Pipe { .. }) {
+                    if !matches!(ast.nodes[fallback.raw as usize], Node::Identity) {
+                        stack.push_grown(fallback);
+                    }
+                    cur = primary;
+                } else {
+                    return Some(primary);
+                }
+            }
+            Node::Identity => {
+                cur = match stack.pop().ok_or(NotFound {}) {
+                    Ok(v) => v,
+                    Err(_) => return None,
+                };
+            }
+            _ => return Some(cur),
+        }
+    }
+}
+
+/// Whether an unflattened `Node.Pipe` subtree ends with a `.Var`/`.EnvVar` followed by zero or
+/// more `.Identity`/`.Field`/`.Index` steps in O(1) call stack (zero allocations on
+/// left-associated pipes).
+pub(crate) fn pipe_ends_var_chain(ast: &Ast, start: NodeId) -> bool {
+    let mut cur = start;
+    let mut stack: Vec<NodeId> = Vec::new();
+    loop {
+        match &ast.nodes[cur.raw as usize] {
+            Node::Var(_) | Node::EnvVar { .. } => return true,
+            Node::Identity | Node::Field { .. } | Node::Index { .. } => {
+                cur = match stack.pop().ok_or(NotFound {}) {
+                    Ok(v) => v,
+                    Err(_) => return false,
+                };
+            }
+            Node::Pipe { left, right } => match ast.nodes[right.raw as usize] {
+                Node::Var(_) | Node::EnvVar { .. } => return true,
+                Node::Identity | Node::Field { .. } | Node::Index { .. } => {
+                    cur = *left;
+                }
+                Node::Pipe { .. } => {
+                    if !matches!(ast.nodes[left.raw as usize], Node::Identity) {
+                        stack.push_grown(*left);
+                    }
+                    cur = *right;
+                }
+                _ => return false,
+            },
+            _ => return false,
+        }
+    }
+}
+
+/// Returns the index of the `.Var`/`.EnvVar` when `steps[1..]` (reverse execution order,
+/// `Identity`-stripped) ends with one followed by zero or more `.Field`/`.Index` projections.
+pub(crate) fn steps_end_var_chain(ast: &Ast, steps: &[NodeId]) -> Option<u64> {
+    for i in 1..steps.len() as u64 {
+        match ast.nodes[steps[i as usize].raw as usize] {
+            Node::Var(_) | Node::EnvVar { .. } => return Some(i),
+            Node::Field { .. } | Node::Index { .. } => {}
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Whether splitting an unflattened `left | right` pipe in [[eval_call_stage_iter]] would sever a
+/// fused `length`/`add` pair or a borrowed `.Var`/`.EnvVar` chain across the boundary (including
+/// when `right` is all-`Identity` and `conts[at]` is the next `.Step`).
+pub(crate) fn pipe_splits_fused_pair(
+    ast: &Ast,
+    left: NodeId,
+    right: NodeId,
+    conts: &Vec<Cont>,
+    at: u64,
+) -> bool {
+    if !matches!(
+        ast.nodes[right.raw as usize],
+        Node::Pipe { .. } | Node::Identity
+    ) && !is_add_call(ast, right)
+        && !is_var_chain_rhs(ast, right)
+    {
+        return false;
+    }
+    let Some(lhs) = pipe_edge_step(ast, left, PipeEdge::Last) else {
+        return false;
+    };
+    let lhs_count = is_fused_count_step(ast, lhs);
+    let lhs_var = matches!(
+        ast.nodes[lhs.raw as usize],
+        Node::Var(_) | Node::EnvVar { .. }
+    ) || (matches!(
+        ast.nodes[lhs.raw as usize],
+        Node::Field { .. } | Node::Index { .. }
+    ) && pipe_ends_var_chain(ast, left));
+    if !lhs_count && !lhs_var {
+        return false;
+    }
+    match pipe_edge_step(ast, right, PipeEdge::First) {
+        Some(rhs) => {
+            (lhs_count && is_fused_pipe_pair(ast, lhs, rhs))
+                || (lhs_var && is_var_chain_rhs(ast, rhs))
+        }
+        None => {
+            (lhs_count
+                && at < conts.len() as u64
+                && matches!(conts[at as usize].kind, ContKind::Step)
+                && is_fused_pipe_pair(ast, lhs, conts[at as usize].id))
+                || (lhs_var && cont_continues_var_chain(ast, conts, at))
+        }
+    }
+}
+
 /// Iterative heap-stack driver for streamed user calls whose value parameters are `Flow.Single`
 /// and whose entry input is cheap or unused (container-reading recursion stays borrowed above).
 /// Keeps `Comma`, `If`, scalar-LHS `Pipe`, scalar `Bind`, and nested `CallUser` steps in O(1)
@@ -827,7 +961,7 @@ pub(crate) fn eval_call_stage_iter(
     } else {
         0
     };
-    let failed: Option<Fault> = match 'try_16: {
+    let failed: Option<Fault> = match 'try_19: {
         loop {
             if sink_reached(sink, stop) {
                 break;
@@ -867,7 +1001,7 @@ pub(crate) fn eval_call_stage_iter(
                 let step_in = &mut *step_in_scope;
                 match product_stage(ast, cur_id, step_in, conts, at, stop, sink) {
                     Ok(v) => v,
-                    Err(e) => break 'try_16 Err(e),
+                    Err(e) => break 'try_19 Err(e),
                 };
                 continue;
             }
@@ -878,12 +1012,12 @@ pub(crate) fn eval_call_stage_iter(
                     if at >= conts.len() as u64 {
                         match sink_push(sink, step_in) {
                             Ok(v) => v,
-                            Err(e) => break 'try_16 Err(e),
+                            Err(e) => break 'try_19 Err(e),
                         };
                     } else {
                         match eval_pipe_owned_limited(ast, conts, at, step_in, stop, sink) {
                             Ok(v) => v,
-                            Err(e) => break 'try_16 Err(e),
+                            Err(e) => break 'try_19 Err(e),
                         };
                     }
                 }
@@ -896,12 +1030,12 @@ pub(crate) fn eval_call_stage_iter(
                     if matches!(ast.nodes[left.raw as usize], Node::Identity) {
                         match eval_pipe_limited(ast, conts, at, &cur_in, stop, sink) {
                             Ok(v) => v,
-                            Err(e) => break 'try_16 Err(e),
+                            Err(e) => break 'try_19 Err(e),
                         };
                         cur_id = right;
                     } else {
                         if work.len() as u64 >= MAX_HEAP_CALL_DEPTH {
-                            break 'try_16 Err(runtime("recursion limit exceeded"));
+                            break 'try_19 Err(runtime("recursion limit exceeded"));
                         }
                         let rhs_in: Value = if !reads_dot_at(ast, right) {
                             Value::Null
@@ -923,7 +1057,7 @@ pub(crate) fn eval_call_stage_iter(
                 Node::If { cond, then, els } => {
                     let Some(cv) = (match eval_single_scratch(ast, cond, &cur_in, &mut scratch) {
                         Ok(v) => v,
-                        Err(e) => break 'try_16 Err(e),
+                        Err(e) => break 'try_19 Err(e),
                     }) else {
                         drop_value_iter(std::mem::replace(&mut cur_in, Value::Null));
                         have_cur = false;
@@ -937,9 +1071,175 @@ pub(crate) fn eval_call_stage_iter(
                     if !ast.effects
                         && !multiple(&ast.flow, left)
                         && !(!ast.bind_memo.is_empty()
-                            && matches!(ast.nodes[left.raw as usize], Node::EnvVar { .. }))
-                        && !is_fused_pipe_pair(ast, left, right) =>
+                            && matches!(ast.nodes[left.raw as usize], Node::EnvVar { .. })) =>
                 {
+                    if pipe_splits_fused_pair(ast, left, right, conts, at) {
+                        // Flatten and run any all-single prefix iteratively so a trailing
+                        // recursive call in `right` (e.g. `[., -1] | (add | f)`) stays on the
+                        // heap trampoline instead of re-entering `eval_call_stage_iter`.
+                        let steps = flatten_pipe(ast, cur_id);
+                        if steps.len() == 1 {
+                            cur_id = steps[0];
+                            continue;
+                        }
+                        let prefix_single = 'find_22: {
+                            for i in 1..steps.len() as u64 {
+                                if multiple(&ast.flow, steps[i as usize]) {
+                                    break 'find_22 false;
+                                }
+                            }
+                            true
+                        };
+                        let prefix_plain = prefix_single
+                            && ('find_24: {
+                                for i in 1..steps.len() as u64 {
+                                    if !can_eval_one_stage(ast, steps[i as usize]) {
+                                        break 'find_24 false;
+                                    }
+                                }
+                                true
+                            });
+                        let tail_single = prefix_single && !multiple(&ast.flow, steps[0]);
+                        let var_root: Option<u64> =
+                            if tail_single && is_var_chain_rhs(ast, steps[0]) {
+                                steps_end_var_chain(ast, &steps)
+                            } else {
+                                None
+                            };
+                        let fuse_tail = matches!(var_root, Some(_))
+                            || (tail_single && is_fused_pipe_pair(ast, steps[1], steps[0]));
+                        let memo_tail = prefix_single
+                            && !fuse_tail
+                            && !ast.bind_memo.is_empty()
+                            && matches!(ast.nodes[steps[1].raw as usize], Node::EnvVar { .. })
+                            && matches!(&ast.nodes[steps[0].raw as usize], Node::Call { op, arg: None } if pure_memo_bit(*op) != 0);
+                        let step_in = std::mem::replace(&mut cur_in, Value::Null);
+                        if !prefix_single || memo_tail || (fuse_tail && !prefix_plain) {
+                            have_cur = false;
+                            match eval_stage_limited_at(
+                                ast, cur_id, conts, at, 0, &step_in, stop, sink,
+                            ) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_19 Err(e),
+                            };
+                            continue;
+                        }
+                        if fuse_tail {
+                            have_cur = false;
+                            if let Some(vi) = var_root
+                                && vi < MAX_BORROW_PIPE_DEPTH
+                                && matches!(
+                                    ast.nodes[steps[0].raw as usize],
+                                    Node::Field { .. } | Node::Index { .. }
+                                )
+                                && cont_continues_var_chain(ast, conts, at)
+                            {
+                                if vi + 1 < steps.len() as u64 {
+                                    let pre = &steps[(vi + 1) as usize..steps.len()];
+                                    match eval_pipe_steps_owned_into(
+                                        ast,
+                                        pre,
+                                        step_in,
+                                        &mut scratch,
+                                    ) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'try_19 Err(e),
+                                    };
+                                    if scratch.is_empty() {
+                                        continue;
+                                    }
+                                    let _ = scratch.pop().expect("pop of an empty buffer");
+                                } else {
+                                    let _ = step_in;
+                                }
+                                let proj = &steps[..vi as usize];
+                                let (next_at, got) = match eval_var_pipe_conts(
+                                    ast,
+                                    steps[vi as usize],
+                                    proj,
+                                    conts,
+                                    at,
+                                ) {
+                                    Ok(v) => v,
+                                    Err(e) => break 'try_19 Err(e),
+                                };
+                                if let Some(nv) = got {
+                                    if next_at >= conts.len() as u64 {
+                                        match sink_push(sink, nv) {
+                                            Ok(v) => v,
+                                            Err(e) => break 'try_19 Err(e),
+                                        };
+                                    } else {
+                                        match eval_pipe_owned_limited(
+                                            ast, conts, next_at, nv, stop, sink,
+                                        ) {
+                                            Ok(v) => v,
+                                            Err(e) => break 'try_19 Err(e),
+                                        };
+                                    }
+                                }
+                                continue;
+                            }
+                            match eval_pipe_steps_owned_into(ast, &steps, step_in, &mut scratch) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_19 Err(e),
+                            };
+                            if !scratch.is_empty() {
+                                let nv = scratch.pop().expect("pop of an empty buffer");
+                                if at >= conts.len() as u64 {
+                                    match sink_push(sink, nv) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'try_19 Err(e),
+                                    };
+                                } else {
+                                    match eval_pipe_owned_limited(ast, conts, at, nv, stop, sink) {
+                                        Ok(v) => v,
+                                        Err(e) => break 'try_19 Err(e),
+                                    };
+                                }
+                            }
+                            continue;
+                        }
+                        if prefix_plain {
+                            let prefix = &steps[1..steps.len()];
+                            match eval_pipe_steps_owned_into(ast, prefix, step_in, &mut scratch) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_19 Err(e),
+                            };
+                        } else {
+                            // Keep `Flow.Single` user calls/binds on the stage evaluator so
+                            // `eval_owned_into` cannot bypass `eval_call_stage_iter`.
+                            let mut fwd: Vec<NodeId> = Vec::with_capacity(steps.len() - 1);
+                            let mut i = steps.len() as u64;
+                            while i > 1 {
+                                i -= 1;
+                                fwd.push_grown(steps[i as usize]);
+                            }
+                            let inner = conts_of(ast, &fwd);
+                            let mut pre_sink =
+                                sink_buf(std::mem::replace(&mut scratch, Vec::new()));
+                            match eval_stage_limited(
+                                ast,
+                                fwd[0],
+                                &inner,
+                                1,
+                                &step_in,
+                                None,
+                                &mut pre_sink,
+                            ) {
+                                Ok(v) => v,
+                                Err(e) => break 'try_19 Err(e),
+                            };
+                            scratch = std::mem::replace(&mut pre_sink.items, Vec::new());
+                        }
+                        if scratch.is_empty() {
+                            have_cur = false;
+                            continue;
+                        }
+                        cur_in = scratch.pop().expect("pop of an empty buffer");
+                        cur_id = steps[0];
+                        continue;
+                    }
                     if matches!(ast.nodes[left.raw as usize], Node::Identity) {
                         cur_id = right;
                         continue;
@@ -948,12 +1248,12 @@ pub(crate) fn eval_call_stage_iter(
                         let owned_in = std::mem::replace(&mut cur_in, Value::Null);
                         match eval_pipe_lhs_owned(ast, left, owned_in, &mut scratch) {
                             Ok(v) => v,
-                            Err(e) => break 'try_16 Err(e),
+                            Err(e) => break 'try_19 Err(e),
                         }
                     } else {
                         let r = match eval_single_scratch(ast, left, &cur_in, &mut scratch) {
                             Ok(v) => v,
-                            Err(e) => break 'try_16 Err(e),
+                            Err(e) => break 'try_19 Err(e),
                         };
                         drop_value_iter(std::mem::replace(&mut cur_in, Value::Null));
                         r
@@ -974,7 +1274,7 @@ pub(crate) fn eval_call_stage_iter(
                 {
                     let Some(bv) = (match eval_single_scratch(ast, expr, &cur_in, &mut scratch) {
                         Ok(v) => v,
-                        Err(e) => break 'try_16 Err(e),
+                        Err(e) => break 'try_19 Err(e),
                     }) else {
                         drop_value_iter(std::mem::replace(&mut cur_in, Value::Null));
                         have_cur = false;
@@ -982,7 +1282,7 @@ pub(crate) fn eval_call_stage_iter(
                     };
                     if work.len() as u64 >= MAX_HEAP_CALL_DEPTH {
                         drop_value_iter(bv);
-                        break 'try_16 Err(runtime("recursion limit exceeded"));
+                        break 'try_19 Err(runtime("recursion limit exceeded"));
                     }
                     let frame =
                         push_frame(ast, cur_env, single_var_frame_owned(slot, bv), Vec::new());
@@ -1005,14 +1305,14 @@ pub(crate) fn eval_call_stage_iter(
                         }
                     }
                     if cur_depth >= MAX_LOOP_STEPS {
-                        break 'try_16 Err(runtime("recursion limit exceeded"));
+                        break 'try_19 Err(runtime("recursion limit exceeded"));
                     }
                     cur_depth += 1;
                     let need_funcs = ast.funcs[func as usize].has_call_param;
                     if ast.frames.len() as u64 - base_frames >= MAX_HEAP_CALL_DEPTH
                         || work.len() as u64 >= MAX_HEAP_CALL_DEPTH
                     {
-                        break 'try_16 Err(runtime("recursion limit exceeded"));
+                        break 'try_19 Err(runtime("recursion limit exceeded"));
                     }
                     let frame = open_call_heap(ast, holder, cur_id, need_funcs);
                     let Some(body) = (match fill_scalar_call_args(
@@ -1024,7 +1324,7 @@ pub(crate) fn eval_call_stage_iter(
                         &mut scratch,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'try_16 Err(e),
+                        Err(e) => break 'try_19 Err(e),
                     }) else {
                         pop_frame(ast, frame, cur_env);
                         drop_value_iter(std::mem::replace(&mut cur_in, Value::Null));
@@ -1058,7 +1358,7 @@ pub(crate) fn eval_call_stage_iter(
                     let step_in = &mut *step_in_scope;
                     match eval_stage_limited_at(ast, cur_id, conts, at, 0, step_in, stop, sink) {
                         Ok(v) => v,
-                        Err(e) => break 'try_16 Err(e),
+                        Err(e) => break 'try_19 Err(e),
                     };
                 }
             }

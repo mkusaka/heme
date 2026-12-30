@@ -194,7 +194,7 @@ Ok(out)
 }
 
 /// Splits a command line into `argv` tokens without invoking a shell using `flavor`'s quoting rules.
-pub(crate) fn split_argv_for(raw: &str, flavor: PathFlavor) -> Result<Vec<Str>, Str> {
+pub(crate) fn split_argv(raw: &str, flavor: PathFlavor) -> Result<Vec<Str>, Str> {
 if str_has_nul(raw) {
 return Err(Str::lit("command contains an embedded NUL byte"));
 }
@@ -202,11 +202,6 @@ match flavor {
 PathFlavor::Windows => split_argv_win(raw),
 PathFlavor::Posix => split_argv_posix(raw),
 }
-}
-
-/// Splits a command line into `argv` tokens without invoking a shell using the host OS quoting rules.
-pub(crate) fn split_argv(raw: &str) -> Result<Vec<Str>, Str> {
-split_argv_for(raw, rt::path::host_flavor())
 }
 
 /// Detects unquoted shell operators so direct-mode `ENOENT` failures can hint `--shell sh`.
@@ -240,7 +235,7 @@ if str_has_nul(raw) {
 return Err(Str::lit("command contains an embedded NUL byte"));
 }
 match shell {
-ShellMode::Direct => split_argv(raw),
+ShellMode::Direct => split_argv(raw, rt::path::host_flavor()),
 ShellMode::Shell(program) => {
 if raw.trim_ascii().is_empty() {
 Err(Str::lit("command cannot be empty"))

@@ -194,7 +194,7 @@ out
 /// Summarizes timed `samples` into wall-clock statistics, `rusage` resource medians, and warnings.
 /// The median interval comes from [[median_ci95]]; everything here describes the table, and any
 /// claim about whether a candidate actually won is the shared judge's.
-pub(crate) fn summarize_samples(samples: &Vec<Sample>, warmup: u64) -> (TimeStats, ResourceStats, Vec<Str>) {
+pub(crate) fn summarize_samples(samples: &Vec<Sample>, warmup: u64, origin: RunOrigin) -> (TimeStats, ResourceStats, Vec<Str>) {
 let n: u64 = samples.len() as u64;
 if n == 0 {
 let empty_t: TimeStats = TimeStats { runs: 0, median_s: 0.0, mad_s: 0.0, ci95_low_s: 0.0, ci95_high_s: 0.0, mean_s: 0.0, stddev_s: 0.0, min_s: 0.0, max_s: 0.0, iqr_s: 0.0, p25_s: 0.0, p75_s: 0.0, p95_s: 0.0, cv_pct: 0.0, outliers_low: 0, outliers_high: 0 };
@@ -318,11 +318,17 @@ warnings.push(rt::text(&[&"NOISY: ", &outliers_extreme, &" run(s) beyond Q3 + 3Ã
 } else if n >= 3 && cv_pct > 10.0 {
 warnings.push(rt::text(&[&"NOISY: coefficient of variation is ", &fmt_pct(cv_pct), &"% (> 10%); rerun on a quieter host or add --runs"]));
 }
+if matches!(origin, RunOrigin::Live) {
 if warmup == 0 && n >= 3 && first_wall_ns as f64 > median_ns * 1.5 {
-warnings.push(Str::lit("first run was >1.5x slower than median with --warmup 0 (cold cache likely; consider --warmup 3)"));
+let mut msg = Str::lit("first run was >1.5x slower than median with --warmup 0");
+msg.push_str(" (cold cache likely; consider --warmup 3)");
+warnings.push(msg);
 }
 if median_ns > 0.0 && median_ns < 5_000_000.0 {
-warnings.push(Str::lit("median runtime is under 5 ms; process spawn/wait4 overhead contributes to wall time"));
+let mut msg = Str::lit("median runtime is under 5 ms; ");
+msg.push_str("process spawn/wait4 overhead contributes to wall time");
+warnings.push(msg);
+}
 }
 rt::vec_::sort_u64(&mut rsss);
 let rss_min: u64 = rsss[0];

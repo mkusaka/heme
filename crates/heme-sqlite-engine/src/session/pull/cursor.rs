@@ -1514,7 +1514,8 @@ pub fn pull_next_live(
                     false
                 } else {
                     {
-                        let require_present = c.mutation == Some(p.mutation);
+                        let require_present = c.rowids_presence == RowidsPresence::Required
+                            && c.mutation == Some(p.mutation);
                         pull_point(p, q, args, t, key, c, cells, live, require_present)
                     }?
                 }

@@ -36,8 +36,8 @@ pub(crate) use rt::{
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use rt::{
-    Bad, Command, CopyOptions, DirEntry, Exit, FlockMode, NativeFileFd, Output, ReadMap,
-    SharedReadMap, Stat, SyncMode, TempDir, Value,
+    Bad, Command, CopyOptions, DirEntry, DirListing, Exit, FileTime, FlockMode, NativeFileFd,
+    NativeWatchToken, Output, ReadMap, SharedReadMap, Stat, SyncMode, TempDir, Value,
 };
 #[allow(unused_imports)]
 pub(crate) use std::cmp::Ordering;

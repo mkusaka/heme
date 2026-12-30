@@ -85,8 +85,20 @@ pub use help::*;
 mod hits;
 #[cfg(test)]
 #[allow(non_snake_case)]
+#[path = "tests/expanded_hits.rs"]
+mod tests_expanded_hits;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/fish.rs"]
+mod tests_fish;
+#[cfg(test)]
+#[allow(non_snake_case)]
 #[path = "tests/help.rs"]
 mod tests_help;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/hits.rs"]
+mod tests_hits;
 #[allow(unused_imports)]
 pub use hits::*;
 #[path = "internal/helpers.rs"]

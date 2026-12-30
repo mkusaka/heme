@@ -1465,3 +1465,43 @@ assert!(!d_rep.needs_compact());
 Ok(())
 });
 }
+
+pub(crate) fn decode_event_no_alloc(raw: &[u8], d: &mut Decoder) -> Event {
+let _budget = AllocBudget::new(0);
+next_event_at(raw, d, false, 1)
+}
+
+#[test]
+fn sgr_mouse_requires_three_non_empty_decimal_fields_and_clamps_negative_coordinates() {
+rt::testing::check(|| {
+let bad: [Str; 25] = [Str::lit("\u{1b}[<M"), Str::lit("\u{1b}[<m"), Str::lit("\u{1b}[<0M"), Str::lit("\u{1b}[<0m"), Str::lit("\u{1b}[<0;1M"), Str::lit("\u{1b}[<0;1m"), Str::lit("\u{1b}[<0;1;2;3M"), Str::lit("\u{1b}[<0;1;2;3m"), Str::lit("\u{1b}[<0;1;1;M"), Str::lit("\u{1b}[<;;M"), Str::lit("\u{1b}[<;1;1M"), Str::lit("\u{1b}[<;1;1m"), Str::lit("\u{1b}[<0;;1M"), Str::lit("\u{1b}[<0;1;M"), Str::lit("\u{1b}[<0:1;1;1M"), Str::lit("\u{1b}[<0:0;1;1M"), Str::lit("\u{1b}[<0;1:0;1M"), Str::lit("\u{1b}[<0;1;1:0M"), Str::lit("\u{1b}[<0;-1:0;1M"), Str::lit("\u{1b}[<-1;5;3M"), Str::lit("\u{1b}[<0;-;1M"), Str::lit("\u{1b}[<0;1;-M"), Str::lit("\u{1b}[<0;--1;1M"), Str::lit("\u{1b}[<0;1;2 M"), Str::lit("\u{1b}[<0;1;2x")];
+for raw in bad.iter() {
+let bytes = raw.as_bytes();
+let want: Event = Event::Unknown(span_of(0, bytes.len() as u64 as u32));
+let mut d = decoder();
+assert!(decode_event_no_alloc(bytes, &mut d) == want);
+assert!(d.last_raw_protocol == Some(RawProtocol::Csi) && d.at == bytes.len() as u64 && d.form.held_buttons == 0);
+assert!(next_event_at(bytes, &mut d, true, 1) == Event::None);
+let mut ds = decoder();
+for n in 1..bytes.len() as u64 {
+assert!(decode_event_no_alloc(&bytes[..n as usize], &mut ds) == Event::None);
+}
+assert!(decode_event_no_alloc(bytes, &mut ds) == want && ds.at == bytes.len() as u64);
+}
+let mut dt = decoder();
+dt.form.held_buttons = 1;
+assert!(decode_event_no_alloc(b"\x1b[<0;1mq", &mut dt) == Event::Unknown(span_of(0, 7)));
+assert!(dt.form.held_buttons == 1 && decode_event_no_alloc(b"\x1b[<0;1mq", &mut dt) == ti_typed(b'q' as u32, 0));
+let good: [(Str, Event); 8] = [(Str::lit("\u{1b}[<0;10;5M"), Event::Mouse { kind: MOUSE_PRESS, button: 0, col: 9, row: 4, mods: 0, sub_x: 128, sub_y: 128 }), (Str::lit("\u{1b}[<0;10;5m"), Event::Mouse { kind: MOUSE_RELEASE, button: 0, col: 9, row: 4, mods: 0, sub_x: 128, sub_y: 128 }), (Str::lit("\u{1b}[<35;7;2M"), Event::Mouse { kind: MOUSE_MOVE, button: 3, col: 6, row: 1, mods: 0, sub_x: 128, sub_y: 128 }), (Str::lit("\u{1b}[<64;3;4M"), Event::Mouse { kind: MOUSE_SCROLL_UP, button: 0, col: 2, row: 3, mods: 0, sub_x: 128, sub_y: 128 }), (Str::lit("\u{1b}[<0;0;0M"), Event::Mouse { kind: MOUSE_PRESS, button: 0, col: 0, row: 0, mods: 0, sub_x: 128, sub_y: 128 }), (Str::lit("\u{1b}[<32;-5;-2M"), Event::Mouse { kind: MOUSE_DRAG, button: 0, col: 0, row: 0, mods: 0, sub_x: 128, sub_y: 128 }), (Str::lit("\u{1b}[<0;-0;-0M"), Event::Mouse { kind: MOUSE_PRESS, button: 0, col: 0, row: 0, mods: 0, sub_x: 128, sub_y: 128 }), (Str::lit("\u{1b}[<0;-1;5m"), Event::Mouse { kind: MOUSE_RELEASE, button: 0, col: 0, row: 4, mods: 0, sub_x: 128, sub_y: 128 })];
+for (raw, want) in good.iter() {
+let mut d = decoder();
+assert!(decode_event_no_alloc(raw.as_bytes(), &mut d) == *want && d.at == raw.len() as u64);
+}
+let mut dp = decoder();
+dp.form = InputForm { pixels: true, w: 10, h: 20, us_keys: false, kitty_active: false, expect_cpr: false, held_buttons: 0 };
+let px: &[u8] = b"\x1b[<32;-5;-2M\x1b[<0;-1;5m";
+assert!(decode_event_no_alloc(px, &mut dp) == (Event::Mouse { kind: MOUSE_DRAG, button: 0, col: 0, row: 0, mods: 0, sub_x: 0, sub_y: 0 }));
+assert!(decode_event_no_alloc(px, &mut dp) == (Event::Mouse { kind: MOUSE_RELEASE, button: 0, col: 0, row: 0, mods: 0, sub_x: 0, sub_y: 51 }) && dp.at == px.len() as u64);
+Ok(())
+});
+}

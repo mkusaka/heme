@@ -37,6 +37,7 @@ use crate::*;
 pub struct Relation {
     pub pull: Option<ScanSpec>,
     pub rowids: Vec<i64>,
+    pub rowids_presence: RowidsPresence,
     pub storage: Vec<ColSpec>,
     pub outer: Option<u64>,
     pub cols: Vec<ColSpec>,
@@ -71,6 +72,7 @@ pub fn relation() -> Relation {
         rows: Vec::new(),
         pull: None,
         rowids: Vec::new(),
+        rowids_presence: RowidsPresence::Required,
         storage: Vec::new(),
         outer: None,
         in_explicit: Vec::new(),
@@ -737,7 +739,15 @@ pub fn run_bound(
     // if an unforced probe hits `probe_budget`), avoiding eager `MAX_RETAINED` buffering.
     let want_pull =
         mode.pull && mode.depth == 0 && q.stream && ids.is_empty() && !q.has_per_row_sub;
-    let can_pull = want_pull && !(q.row_order.is_some() && index.is_some());
+    let row_ord_ix = q.row_order.is_some() && index.is_some();
+    let disj_pull = !matches!(env.pass, ReadPass::Describe(_))
+        && want_pull
+        && !row_ord_ix
+        && t.root != 0
+        && !t.without_rowid
+        && q.filter
+            .is_some_and(|fe| has_disjunctive_conjunct(q, fe, 0));
+    let can_pull = want_pull && !row_ord_ix && !disj_pull;
     // A prepared read binds its cursor source once. Nested results still
     // need the execution scope, so they describe only.
     if matches!(env.pass, ReadPass::Describe(_))
@@ -783,6 +793,7 @@ pub fn run_bound(
             None
         };
         rel.pull = Some(ScanSpec {
+            list_probe: RowidListProbe::Allow,
             root: t.root,
             table,
             index,
@@ -854,7 +865,12 @@ pub fn run_bound(
         } else {
             None
         };
-        let probed = probe_physical_index(p, q, t, s, index)?;
+        let fb = if row_ord_ix {
+            ProbeFallback::ProbeIndex
+        } else {
+            ProbeFallback::StreamIndex
+        };
+        let probed = probe_physical_index(p, q, t, s, index, fb)?;
         match probed {
             IndexProbeResult::Empty(range) => {
                 return Ok(Outcome {
@@ -871,6 +887,7 @@ pub fn run_bound(
             }
             IndexProbeResult::Point(key) => {
                 rel.pull = Some(ScanSpec {
+                    list_probe: RowidListProbe::Allow,
                     root: t.root,
                     table,
                     index: None,
@@ -890,8 +907,10 @@ pub fn run_bound(
             IndexProbeResult::Rowids {
                 ids: probed_ids,
                 plan,
+                presence,
                 ..
             } => {
+                rel.rowids_presence = presence;
                 if probed_ids.is_empty() {
                     return Ok(Outcome {
                         rows: 0,
@@ -909,6 +928,7 @@ pub fn run_bound(
                     root: t.root,
                     table,
                     index: None,
+                    list_probe: RowidListProbe::Allow,
                 });
                 rel.rowids = probed_ids;
                 return Ok(Outcome {
@@ -927,7 +947,8 @@ pub fn run_bound(
                 rel.pull = Some(ScanSpec {
                     root: t.root,
                     table,
-                    index: None,
+                    list_probe: RowidListProbe::Skip,
+                    index: if row_ord_ix { None } else { index },
                 });
                 return Ok(Outcome {
                     rows: 0,
@@ -986,6 +1007,49 @@ pub fn run_plan(
     rel: &mut Relation,
     out: &mut Output,
 ) -> Result<Outcome, Error> {
+    // Both execution modes seek the rightmost rowid before trying fast aggregation.
+    if q.has_agg
+        && index.is_none()
+        && ids.is_empty()
+        && t.root != 0
+        && !t.without_rowid
+        && matches!(single_max_target(q, t), Some(MaxTarget::Rowid))
+        && !matches!(q.sources[0].hint, IndexHint::Force(_))
+    {
+        let mut acc = accumulator_with_key(q, mode.header, env.hash_key);
+        let spec = if t.root == 1 {
+            schema_tree()
+        } else {
+            TreeSpec {
+                id: TreeId { raw: 0 },
+                root: PageId { raw: t.root },
+                kind: TreeKind::Rowids(TableId { raw: 0 }),
+                slots: Vec::new(),
+                order: Vec::new(),
+                unique: UniquePrefix::None,
+                partial: None,
+            }
+        };
+        let plan = if let Some(rid) = tr_max_rowid(p, &spec)? {
+            let row = RowView {
+                table: t,
+                payload: b"",
+                types: &[],
+                offsets: &[],
+                values: &[],
+                aggs: &[],
+                rowid: rid,
+                sql: live_sql(p),
+                wins: None,
+                missing: false,
+            };
+            emit(p, q, &row, no_tail(), &mut acc, out)?;
+            Plan::RowidSeek(rid)
+        } else {
+            Plan::RowidRange(RowRange { lo: 1, hi: 0 })
+        };
+        return finish(q, t, plan, mode, acc, rel, out);
+    }
     // A plain numeric ORDER BY with a bounded LIMIT compares unboxed keys and
     // materializes only the winners; any shape it cannot prove falls through.
     if p.fast_paths && !q.defer_key_err && index.is_none() && t.root != 0 && !t.without_rowid {
@@ -1002,10 +1066,57 @@ pub fn run_plan(
         }
     }
     let mut acc = accumulator_with_key(q, mode.header, env.hash_key);
-    let plan = if t.without_rowid
+    let mut wr_disj = None;
+    if t.without_rowid && q.filter.is_some_and(|e| has_disjunctive_conjunct(q, e, 0)) {
+        let forced = q
+            .sources
+            .first()
+            .is_some_and(|s| matches!(s.hint, IndexHint::Force(_)));
+        let max_keys = if forced {
+            MAX_INDEX_IDS
+        } else {
+            probe_budget(p)
+        };
+        choose_index_with(
+            s,
+            q,
+            t,
+            Some(DisjunctiveLimit {
+                max_keys,
+                dedup: KeyDedup::UniqueLiteralClass,
+            }),
+            index,
+            &mut wr_disj,
+        )?;
+    }
+    let plan = if let Some(d) = wr_disj {
+        let mut reported = Plan::IndexEq;
+        for i in 0..d.values.len() {
+            if acc.stopped {
+                break;
+            }
+            let got = scan_secondary(p, q, t, s, &disjunctive_subplan(&d, i), &mut acc, out)?;
+            if i == 0 {
+                reported = got
+            }
+        }
+        reported
+    } else if t.without_rowid
         && let Some(ix) = index
     {
-        scan_secondary(p, q, t, s, &ix, &mut acc, out)?
+        match scan_secondary(p, q, t, s, &ix, &mut acc, out) {
+            Err(Error::Unsupported)
+                if !matches!(q.sources[0].hint, IndexHint::Force(_))
+                    && q.has_agg
+                    && matches!(ix.access, IndexAccess::All)
+                    && !matches!(ix.tail, IndexTail::Clustered(_))
+                    && acc.seen == 0 =>
+            {
+                scan_primary(p, q, t, &mut acc, out)?;
+                Plan::PrimaryIndex
+            }
+            result => result?,
+        }
     } else if t.without_rowid {
         let mut trimmed_primary = false;
         if t.root >= 2
@@ -1035,24 +1146,26 @@ pub fn run_plan(
         }
         Plan::PrimaryIndex
     } else if t.root != 0 {
-        if p.fast_paths && !q.defer_key_err && q.has_agg && index.is_some() {
-            match scan_physical_probe(p, q, t, s, index, &mut acc, out)? {
-                PhysicalIndex::Done(done) => done,
-                PhysicalIndex::Fallback(range) => {
-                    if range.lo == i64::MIN
-                        && range.hi == i64::MAX
-                        && q.group_by.is_empty()
-                        && !q.needs_sample
-                        && q.row_order.is_none()
-                        && let Some(done) = try_fast_agg(p, q, t, mode, env.hash_key, rel, out)?
-                    {
-                        return Ok(done);
-                    }
-                    scan_physical_table(p, q, t, range, &mut acc, out)?
-                }
+        let fast_agg_ok = p.fast_paths && !q.defer_key_err && q.has_agg && index.is_some();
+        match scan_physical_probe(p, q, t, s, index, &mut acc, out)? {
+            PhysicalIndex::Done(done) => done,
+            PhysicalIndex::ListDone(done) => {
+                rel.rowids_presence = RowidsPresence::Optional;
+                done
             }
-        } else {
-            scan_physical(p, q, t, s, index, &mut acc, out)?
+            PhysicalIndex::Fallback(range) => {
+                if fast_agg_ok
+                    && range.lo == i64::MIN
+                    && range.hi == i64::MAX
+                    && q.group_by.is_empty()
+                    && !q.needs_sample
+                    && q.row_order.is_none()
+                    && let Some(done) = try_fast_agg(p, q, t, mode, env.hash_key, rel, out)?
+                {
+                    return Ok(done);
+                }
+                scan_physical_table(p, q, t, range, &mut acc, out)?
+            }
         }
     } else if !ids.is_empty() {
         fts_guard_missing(q, &env.tables, ids)?;
@@ -1149,6 +1262,16 @@ pub fn run_query(
             stamp_sql_clock(p);
         }
         q.sql = live_sql(p);
+        // A describe pass must not consume a nonce. Execute the deferred
+        // bound only after the live SQL state and trust gates are in place.
+        if !env.describe_only
+            && !matches!(env.pass, ReadPass::Describe(_))
+            && q.bounds.first().is_some_and(limit_plan_has_random)
+        {
+            let bounds = std::mem::take(&mut q.bounds);
+            apply_limit_plan(q, &bounds[0], env.params)?;
+            env.used_nondet = true;
+        }
         let start = env.tables.len() as u64;
         let first_cte = env.bindings.len() as u64;
         let saved_vis = env.visible;

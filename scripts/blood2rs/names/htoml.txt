@@ -8,6 +8,7 @@ layer std.sys.SystemProcess
 std.ReadMap.close
 std.ReadMap.empty
 std.ReadMap.view_of
+std.Vec.sort_by
 std.bytes.Bytes.push_u64
 std.bytes.eq
 std.io.STDOUT_BUFFER_BYTES
@@ -45,6 +46,7 @@ std.sys.Fs.read_into
 std.sys.Fs.read_into_os
 std.sys.Fs.read_link
 std.sys.Fs.read_os
+std.sys.Fs.read_regular_bounded_fd
 std.sys.Fs.read_some
 std.sys.Fs.read_text
 std.sys.Fs.remove
@@ -67,6 +69,7 @@ std.sys.Fs.write
 std.sys.Fs.write_all
 std.sys.Fs.write_at
 std.sys.Fs.write_os
+std.sys.MAX_FILE_LEN
 std.sys.Process.ignore_sigpipe
 std.sys.Process.run
 std.sys.RawCommand.new
@@ -102,7 +105,6 @@ type Command
 type CopyOptions
 type DirEntry
 type DirListing
-type Errno
 type Exit
 type Fd
 type FileId
@@ -124,6 +126,7 @@ type PathFlavor
 type RawCommand
 type RawOperand
 type ReadMap
+type Result
 type SharedReadMap
 type Spec
 type Stat

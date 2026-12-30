@@ -538,7 +538,7 @@ Ok(res.rows)
 }
 }
 
-pub(crate) fn index_stripe_range(raw: i32, stripe: Stripe, len: u64, opts: heme_csv_lib::Options, stride: u64, row_base: u64) -> Option<Vec<u64>> {
+pub(crate) fn index_stripe_range(fd: Fd, stripe: Stripe, len: u64, opts: heme_csv_lib::Options, stride: u64, row_base: u64) -> Option<Vec<u64>> {
 let mut out: Vec<u64> = Vec::new();
 let mut buf = Bytes::with_capacity(IN_CHUNK as usize);
 let mut carry = Bytes::new();
@@ -554,7 +554,7 @@ left
 room
 };
 let prev_len = buf.len() as u64;
-let got = match rt::bytes::bytes_::read_at(&mut buf, raw, at, n) { Ok(v) => v, Err(_) => return None };
+let got = match rt::sys::fs::read_at(fd, at, n, &mut buf) { Ok(v) => v, Err(_) => return None };
 if got != n {
 return None;
 }
@@ -576,8 +576,8 @@ return None;
 Some(out)
 }
 
-pub(crate) fn index_stripes_pass1(raw: i32, stripes: &[Stripe], len: u64, opts: heme_csv_lib::Options, counts: &mut Vec<u64>) -> bool {
-let parts = rt::tasks::par_map(stripes, |&s| reduce_stripe(raw, s, len, opts, Cmd::Count, 0));
+pub(crate) fn index_stripes_pass1(fd: Fd, stripes: &[Stripe], len: u64, opts: heme_csv_lib::Options, counts: &mut Vec<u64>) -> bool {
+let parts = rt::tasks::par_map(stripes, |&s| reduce_stripe(fd, s, len, opts, Cmd::Count, 0));
 for &part in parts.iter() {
 let Some(value) = part else {
 return false;
@@ -587,12 +587,12 @@ counts.push(value.rows);
 true
 }
 
-pub(crate) fn index_stripes_pass2(raw: i32, stripes: &[Stripe], bases: &[u64], len: u64, opts: heme_csv_lib::Options, stride: u64, all_offsets: &mut Vec<u64>) -> bool {
+pub(crate) fn index_stripes_pass2(fd: Fd, stripes: &[Stripe], bases: &[u64], len: u64, opts: heme_csv_lib::Options, stride: u64, all_offsets: &mut Vec<u64>) -> bool {
 let mut ks: Vec<u64> = Vec::with_capacity(stripes.len());
 for k in 0..stripes.len() as u64 {
 ks.push(k);
 }
-let parts = rt::tasks::par_map(&ks, |&k| index_stripe_range(raw, stripes[k as usize], len, opts, stride, bases[k as usize]));
+let parts = rt::tasks::par_map(&ks, |&k| index_stripe_range(fd, stripes[k as usize], len, opts, stride, bases[k as usize]));
 for part in parts {
 let Some(offs) = &part else {
 return false;
@@ -619,9 +619,8 @@ if !matches!(meta.kind, FileKind::File) || meta.len <= data_start || meta.len - 
 return ParallelIndex::Fallback;
 }
 let slots = match sample_stripes(fd, data_start, meta.len, jobs, opts, cols_count) { Some(v) => v, None => return ParallelIndex::Fallback };
-let raw = fd.raw;
 let mut counts: Vec<u64> = Vec::with_capacity(jobs as usize);
-if !index_stripes_pass1(raw, &slots, meta.len, opts, &mut counts) {
+if !index_stripes_pass1(fd, &slots, meta.len, opts, &mut counts) {
 return ParallelIndex::Fallback;
 }
 let mut bases: Vec<u64> = Vec::with_capacity(jobs as usize);
@@ -639,7 +638,7 @@ return ParallelIndex::Fallback;
 return ParallelIndex::TooLarge;
 }
 let mut local_offs: Vec<u64> = Vec::with_capacity(ckpts as usize);
-if !index_stripes_pass2(raw, &slots, &bases, meta.len, opts, stride, &mut local_offs) {
+if !index_stripes_pass2(fd, &slots, &bases, meta.len, opts, stride, &mut local_offs) {
 return ParallelIndex::Fallback;
 }
 let after = match rt::sys::fs::stat_fd(fd) { Ok(v) => v, Err(_) => return ParallelIndex::Fallback };

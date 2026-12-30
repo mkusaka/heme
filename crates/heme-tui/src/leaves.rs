@@ -76,6 +76,23 @@ self.decl.span_attr.push(style.resolved_attributes());
 }
 
 impl<Msg> View<Msg> {
+/// Appends one styled span with an OSC 8 hyperlink `url` to the currently open `RichText` leaf.
+/// An empty `url` (or one stripped to empty by terminal sanitization) stays unlinked; empty `url`
+/// avoids touching the link arena.
+pub fn link_span(&mut self, s: &str, url: &str, style: Style) {
+let span_idx = self.decl.spans.len() as u64 as u32;
+self.span(s, style);
+if url.is_empty() {
+return;
+}
+let off = self.decl.link_text.len() as u64;
+self.decl.link_text.push_str(url);
+let len = (self.decl.link_text.len() as u64 - off) as u32;
+self.decl.span_links.push(SpanLink { span: span_idx, off: off as u32, len });
+}
+}
+
+impl<Msg> View<Msg> {
 /// Declares an empty flexible or fixed spacer.
 pub fn spacer(&mut self, width: Sizing, height: Sizing) {
 let _ = view_push_node(self, &NodeSpec { kind: NodeKind::Spacer, w: width, h: height, id: Id::none(), style: TuiStyle { fg: 0, bg: 0, attr: 0, border: 0, gap: 0, align: 0, flags: 0 }, min_w: 0, max_w: 65535, min_h: 0, max_h: 65535, text_off: 0, text_len: 0, span_off: 0, span_len: 0, aux_color: 0, slot: 0, pad_sides: 0, msg_idx: NO_MSG, ff0: 0 });
@@ -321,7 +338,6 @@ return;
 }
 let mi = self.msgs.len() as u64 as i32;
 self.msgs.push(msg);
-let sl = self.decl.overlays[target_slot as usize];
-self.decl.overlays[target_slot as usize] = OverlaySlot { node: sl.node, anchor: sl.anchor, backdrop_alpha: sl.backdrop_alpha, offset_x: sl.offset_x, offset_y: sl.offset_y, backdrop_msg_idx: mi };
+self.decl.overlays[target_slot as usize].backdrop_msg_idx = mi;
 }
 }

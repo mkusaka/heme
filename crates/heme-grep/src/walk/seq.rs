@@ -141,7 +141,8 @@ let late_nul: bool = at >= READ_BLOCK && late_nul_named(opts, PathOrigin::Walked
 let r: Result<FileHit, i32> = if late_nul {
 stream_64k_in_dir(dir, names, off, len, shown, opts, engine, fcfg, scratch, out, ctx)
 } else if opts.binary {
-if can_stream && !binary_scans_full(opts) {
+let peek_prefix: bool = has_binary_peek_prefix(opts, at, peek_len, scratch);
+if (can_stream || peek_prefix) && !binary_scans_full(opts) {
 stream_64k_in_dir(dir, names, off, len, shown, opts, engine, fcfg, scratch, out, ctx)
 } else {
 match 'try_4: {
@@ -325,8 +326,8 @@ rt::DirFd::open_path_bytes(&path_cstr[..flen as usize], follow_final)
 /// This is the half of `rg`'s `-L` loop detection that lives *above* the search root: without it
 /// `par/pear/up -> ..` (a symlink to `par`) is only caught one hop too late, after files outside
 /// `par/pear` have already been searched and printed.
-pub fn follow_ancestor_ids(root_path: &[u8]) -> Vec<DevIno> {
-let mut out: Vec<DevIno> = Vec::new();
+pub fn follow_ancestor_ids(root_path: &[u8]) -> Vec<FileId> {
+let mut out: Vec<FileId> = Vec::new();
 let flavor: PathFlavor = rt::path::host_flavor();
 let mut cur: Bytes = path_bytes(root_path);
 if rt::bytes::is_valid_utf8(root_path) {
@@ -379,8 +380,9 @@ out
 /// The `-L` loop-detection seed for a walk root: the open root directory's own `(dev, ino)` plus
 /// every canonical ancestor from [[follow_ancestor_ids]]. A symlinked directory whose target is
 /// any of these is an ancestor loop and is reported instead of descended into.
-pub fn follow_root_ancestors(root_dir: &DirFd, root_path: &[u8]) -> Vec<DevIno> {
-let mut out: Vec<DevIno> = if let Some(id) = dir_dev_ino(root_dir) {
+pub fn follow_root_ancestors(root_dir: &DirFd, root_path: &[u8]) -> Vec<FileId> {
+let root_id: Option<FileId> = match heme_walk::dir_file_id(root_dir) { Ok(v) => v, Err(Errno { .. }) => None, };
+let mut out: Vec<FileId> = if let Some(id) = root_id {
 vec![id]
 } else {
 Vec::new()
@@ -404,7 +406,7 @@ pub(crate) names: Bytes,
 pub(crate) spans: Vec<heme_walk::RawDirItem>,
 pub(crate) next_i: u64,
 pub(crate) ig: heme_walk::DirIgnore,
-pub(crate) ancestors: Vec<DevIno>,
+pub(crate) ancestors: Vec<FileId>,
 pub(crate) trust_short: Option<bool>,
 pub(crate) kept_fd: i32,
 }
@@ -470,7 +472,7 @@ let mut ig_scratch: heme_walk::EntryScratch = heme_walk::EntryScratch::new();
 let mut glob_scratch: heme_walk::EntryScratch = heme_walk::EntryScratch::new();
 let mut log = FragmentLog { rows: Bytes::new(), dir_rows: Bytes::new(), dirty: false };
 let mut scratch: Bytes = Bytes::with_capacity(READ_BLOCK as usize);
-let root_anc: Vec<DevIno> = if opts.follow {
+let root_anc: Vec<FileId> = if opts.follow {
 follow_root_ancestors(&root_dir, root_path)
 } else {
 Vec::new()
@@ -513,7 +515,8 @@ Ok(d) => d,
 Err(code) => {
 had_error = true;
 if !opts.no_messages {
-rt::sys::stdio::eprintln(&fmt_errno_msg(join_root_rel(root_path, &fr.rel).as_bytes(), code));
+let disp = join_rel_bytes(root_path, &fr.rel, rt::path::host_flavor());
+rt::sys::stdio::eprintln(&fmt_errno_msg(&disp, code));
 }
 {
 cur_pre = None;
@@ -557,7 +560,7 @@ continue;
 if is_broken_sym {
 had_error = true;
 if !opts.no_messages {
-let eshown: Bytes = format_shown_leaf(shown_prefix, &fr.rel, &(&fr.names)[off as usize..(off + len) as usize], true);
+let eshown: Bytes = format_shown_leaf(shown_prefix, &fr.rel, &(&fr.names)[off as usize..(off + len) as usize], true, rt::path::host_flavor());
 let code: i32 = broken_symlink_errno(&dir, &fr.names, off, len);
 rt::sys::stdio::eprintln(&fmt_errno_msg(&eshown, code));
 }
@@ -571,7 +574,7 @@ if one_fs_crosses(opts, &dir, &fr.names, off, len) {
 continue;
 }
 let lf = &(&fr.names)[off as usize..(off + len) as usize];
-let (crel, ccstr) = (join_rel_bytes(&fr.rel, lf), heme_walk::join_path_cstr(&fr.path_cstr, lf));
+let (crel, ccstr) = (join_rel_bytes(&fr.rel, lf, rt::path::host_flavor()), heme_walk::join_path_cstr(&fr.path_cstr, lf));
 let opened_c: Result<DirFd, i32> = match open_seq_child_dir(&dir, &fr.names, off, len, opts.follow) {
 Err(code) => if code == libc::EMFILE && open_dirs > 0 {
 close_kept_seq_dirs(&mut stack, &mut open_dirs);
@@ -585,25 +588,27 @@ match opened_c {
 Err(code) => {
 had_error = true;
 if !opts.no_messages {
-rt::sys::stdio::eprintln(&fmt_errno_msg(join_root_rel(root_path, &crel).as_bytes(), code));
+let disp = join_rel_bytes(root_path, &crel, rt::path::host_flavor());
+rt::sys::stdio::eprintln(&fmt_errno_msg(&disp, code));
 }
 },
 Ok(cdir) => {
-let mut canc: Vec<DevIno> = Vec::new();
+let mut canc: Vec<FileId> = Vec::new();
 if opts.follow {
-if let Some(cid) = dir_dev_ino(&cdir) {
-if ancestors_contain(&fr.ancestors, cid) {
+match follow_dir_check(&fr.ancestors, &cdir) {
+Ok(cid) => {
+canc = rt::clone_vec(&fr.ancestors);
+canc.push(cid);
+},
+Err(reason) => {
 rt::DirFd::close_quiet(cdir);
 had_error = true;
 if !opts.no_messages {
-rt::sys::stdio::eprintln(&fmt_loop_msg(join_root_rel(root_path, &crel).as_bytes()));
+let disp = join_rel_bytes(root_path, &crel, rt::path::host_flavor());
+rt::sys::stdio::eprintln(&fmt_follow_refusal(reason, &disp));
 }
 continue;
-}
-canc = rt::clone_vec(&fr.ancestors);
-canc.push(cid);
-} else {
-canc = rt::clone_vec(&fr.ancestors);
+},
 }
 }
 let mut cnames: Bytes = Bytes::new();
@@ -616,7 +621,8 @@ Err(code) => {
 rt::DirFd::close_quiet(cdir);
 had_error = true;
 if !opts.no_messages {
-rt::sys::stdio::eprintln(&fmt_errno_msg(join_root_rel(root_path, &crel).as_bytes(), code));
+let disp = join_rel_bytes(root_path, &crel, rt::path::host_flavor());
+rt::sys::stdio::eprintln(&fmt_errno_msg(&disp, code));
 }
 },
 Ok(cdots) => {
@@ -627,7 +633,7 @@ if may_open_ig && open_dirs > 0 {
 close_kept_seq_dirs(&mut stack, &mut open_dirs);
 }
 let mut werrs: Vec<Str> = Vec::new();
-let cdisp: Bytes = join_root_rel_bytes(root_path, &crel);
+let cdisp: Bytes = join_rel_bytes(root_path, &crel, rt::path::host_flavor());
 let _ = cig.extend_in_dir_options(&cdir, &cdisp, &crel, cdots, gitignore_policy(opts), ignore_opts(opts), &mut werrs);
 resolve_walk_errors(&mut werrs);
 for bad in werrs.iter() {
@@ -712,7 +718,7 @@ if !opts.no_messages {
 if need_path && !shown_buf.is_empty() {
 rt::sys::stdio::eprintln(&fmt_errno_msg(&shown_buf, code));
 } else {
-let eshown: Bytes = format_shown_leaf(shown_prefix, &fr.rel, &(&fr.names)[off as usize..(off + len) as usize], true);
+let eshown: Bytes = format_shown_leaf(shown_prefix, &fr.rel, &(&fr.names)[off as usize..(off + len) as usize], true, rt::path::host_flavor());
 rt::sys::stdio::eprintln(&fmt_errno_msg(&eshown, code));
 }
 }

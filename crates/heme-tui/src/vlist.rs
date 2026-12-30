@@ -56,16 +56,6 @@ c *= 2;
 c
 }
 
-pub(crate) fn clamp_i64(v: i64, lo: i64, hi: i64) -> i64 {
-if v < lo {
-lo
-} else if v > hi {
-hi
-} else {
-v
-}
-}
-
 pub(crate) fn clamp_viewport_h(viewport_h: i64) -> i64 {
 if viewport_h < 0 {
 0
@@ -177,7 +167,7 @@ let max_off = max_offset(l.total, vh);
 if l.follow_tail && l.total > vh {
 l.total - vh
 } else {
-clamp_i64(l.offset_y, 0, max_off)
+rt::clamp(l.offset_y, 0, max_off)
 }
 }
 
@@ -466,7 +456,7 @@ impl VList {
 pub fn scroll_to(&mut self, y: i64, viewport_h: i64) {
 let vh = clamp_viewport_h(viewport_h);
 let max_off = max_offset(self.total, vh);
-let clamped = clamp_i64(y, 0, max_off);
+let clamped = rt::clamp(y, 0i64, max_off);
 self.offset_y = clamped;
 self.follow_tail = clamped >= max_off;
 }

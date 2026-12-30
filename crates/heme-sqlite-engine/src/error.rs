@@ -20,6 +20,7 @@ pub enum Error {
     Constraint,
     Mismatch,
     Transaction,
+    UnseededRandom,
 }
 
 /// Sub-classification of [[Error.Constraint]] derived from the engine's last extended
@@ -120,5 +121,8 @@ pub fn error_text(e: Error) -> Str {
         Error::Mismatch => Str::lit("datatype mismatch"),
         Error::Transaction => Str::lit("invalid transaction state"),
         Error::BrokenPipe => Str::lit("broken pipe"),
+        Error::UnseededRandom => Str::lit(
+            "random generator is unseeded; call Database.seed_random, Database.set_random_seed, or bsqlite_set_random_seed",
+        ),
     }
 }

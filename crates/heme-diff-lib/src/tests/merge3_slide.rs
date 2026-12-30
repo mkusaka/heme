@@ -11,6 +11,8 @@ use crate::tests_ffi::*;
 use crate::tests_merge3::*;
 #[allow(unused_imports)]
 use crate::tests_patch::*;
+#[allow(unused_imports)]
+use crate::tests_patch_crlf::*;
 use crate::*;
 
 #[test]

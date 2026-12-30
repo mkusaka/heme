@@ -140,7 +140,7 @@ BarMode::Off => BarMode::BarAndPct,
 
 impl BrowserState {
 pub fn can_climb_above_root(&self, tree: &Tree) -> bool {
-!self.imported && !is_root_path(&tree.root_path)
+!self.imported && !is_root_path(&tree.root_path, rt::path::host_flavor())
 }
 }
 
@@ -343,8 +343,14 @@ k -= 1;
 Str::from(&s[..k as usize])
 }
 
+/// Non-shift, non-lock modifier bits (Ctrl/Alt/Super/Hyper/Meta) that turn a key into a chord.
+pub(crate) const CHORD_MODS: u8 = heme_terminal::MOD_ALT | heme_terminal::MOD_CTRL | heme_terminal::MOD_SUPER | heme_terminal::MOD_HYPER | heme_terminal::MOD_META;
+
 impl BrowserState {
 pub(crate) fn on_filter_key(&mut self, tree: &Tree, code: u32, mods: u8) -> UiAction {
+if (mods & CHORD_MODS) != 0 {
+return UiAction::None;
+}
 if code == heme_terminal::KEY_ESCAPE {
 self.filter = Str::new();
 self.modal = Modal::None;
@@ -355,7 +361,7 @@ self.modal = Modal::None;
 self.filter = pop_last_utf8_char(&self.filter);
 self.cursor = 0;
 self.refresh(tree);
-} else if (mods == 0 || mods == heme_terminal::MOD_SHIFT) && code >= 32 && code < 0x110000 && code != 127 {
+} else if code >= 32 && code < 0x110000 && code != 127 {
 let mut next: Str = self.filter.clone();
 next.push_str(&rt::text::from_scalar(code));
 self.filter = next;
@@ -402,6 +408,7 @@ return UiAction::None;
 if (mods & heme_terminal::MOD_CTRL) != 0 && (code == 99 || code == 67 || code == 100 || code == 68 || code == 32) {
 return UiAction::Quit;
 }
+let chord: u8 = mods & CHORD_MODS;
 match self.modal {
 Modal::Help => {
 self.modal = Modal::None;
@@ -409,7 +416,7 @@ return UiAction::None;
 },
 Modal::ConfirmDelete(target) => {
 self.modal = Modal::None;
-if ev.types(b'y' as u32) || ev.types(b'Y' as u32) {
+if chord == 0 && (ev.types(b'y' as u32) || ev.types(b'Y' as u32)) {
 // The modal is only painted when it fits; if a resize hid it between the key that
 // opened it and this one, `y` must not delete something nobody was shown.
 if !self.can_confirm_delete() {
@@ -424,12 +431,20 @@ return UiAction::None;
 Modal::Filter => return self.on_filter_key(tree, code, mods),
 Modal::None => {},
 }
-self.status = Str::new();
 let page: i64 = if self.viewport_rows > 1 {
 (self.viewport_rows - 1) as i64
 } else {
 1
 };
+if chord == heme_terminal::MOD_CTRL && code == 117 {
+self.status = Str::new();
+self.move_by(-page);
+return UiAction::None;
+}
+if chord != 0 {
+return UiAction::None;
+}
+self.status = Str::new();
 if ev.types(b'q' as u32) {
 return UiAction::Quit;
 }
@@ -445,7 +460,7 @@ if code == heme_terminal::KEY_PAGE_DOWN {
 self.move_by(page);
 return UiAction::None;
 }
-if code == heme_terminal::KEY_PAGE_UP || ((mods & heme_terminal::MOD_CTRL) != 0 && code == 117) {
+if code == heme_terminal::KEY_PAGE_UP {
 self.move_by(-page);
 return UiAction::None;
 }

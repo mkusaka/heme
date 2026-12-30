@@ -85,11 +85,7 @@ return n;
 let b: u8 = line[hit as usize];
 if b == b'\\' {
 // A raw backslash still protects the next quote from closing the string.
-let esc_end: u64 = if hit + 1 < n {
-hit + 2
-} else {
-n
-};
+let esc_end: u64 = utf8_scalar_end(line, hit + 1);
 emit_span(spans, hit, TokenKind::StringLit, emit);
 emit_span(spans, esc_end, if raw {
 TokenKind::StringLit
@@ -125,11 +121,7 @@ break;
 }
 if line[hit as usize] == b'\\' {
 // A raw backslash still protects the next byte from closing the string.
-let esc_end: u64 = if hit + 1 < n {
-hit + 2
-} else {
-n
-};
+let esc_end: u64 = utf8_scalar_end(line, hit + 1);
 emit_span(spans, hit, TokenKind::StringLit, emit);
 emit_span(spans, esc_end, if raw {
 TokenKind::StringLit

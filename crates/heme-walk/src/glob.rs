@@ -249,7 +249,7 @@ if !scratch.ready {
 fill_joined_rel_in(flavor, &mut scratch.buf, parent_rel, name);
 scratch.ready = true;
 }
-glob_at_plain(pat.as_bytes(), 0, &scratch.buf, 0, case_mode)
+glob_at_plain(pat.as_bytes(), 0, &scratch.buf, 0, case_mode, GlobstarMode::Double)
 }
 
 /// Zero-allocation raw-byte exclusion check over split `(parent_rel, leaf)` byte slices under
@@ -483,4 +483,38 @@ if options.cross_separator {
 return glob_at_flat(pat, 0, text, 0, case_mode);
 }
 glob_at_impl(pat, 0, text, 0, case_mode, false)
+}
+
+/// How whole-segment runs of `'*'` act as recursive globstars in [[glob_at_plain_bytes]].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlobstarMode {
+/// Only an exact `**` segment spans zero or more whole segments; `***` and longer runs stay
+/// single-segment, matching [[glob_at]], [[glob_at_bytes]], and [[Ignore]].
+Double,
+/// Any whole-segment run of two or more unescaped `'*'` bytes (`**`, `***`, ...) spans zero
+/// or more whole segments, or one or more segments when immediately followed by an escaped
+/// `\/` (which still requires a `'/'` in `text`), matching Git's `wildmatch`.
+MultiStar,
+}
+rt::shown_piece!(GlobstarMode);
+impl std::fmt::Display for GlobstarMode {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+match self {
+GlobstarMode::Double => f.write_str("GlobstarMode.Double"),
+GlobstarMode::MultiStar => f.write_str("GlobstarMode.MultiStar"),
+}
+}
+}
+
+/// Whether the raw bytes `text` match the whole of the raw-byte pattern `pat` without `{a,b,c}`
+/// brace expansion: `{`, `,`, and `}` are ordinary literal bytes, and both `pat` and `text` may
+/// contain arbitrary non-UTF-8 bytes.
+///
+/// Supports `*`, `?`, `[...]` classes (including `[!...]`, `[^...]`, and POSIX `[:name:]`), `\`
+/// escapes, and whole-segment globstars governed by `globstar` (`.Double` by default, or
+/// `.MultiStar` for any whole-segment run of two or more `'*'` bytes such as `***`). `*`, `?`, and
+/// `[...]` stay inside one `'/'`-separated path segment. Matching is forward-only and never
+/// allocates on the heap.
+pub fn glob_at_plain_bytes(pat: &[u8], text: &[u8], case_mode: CaseMode, globstar: GlobstarMode) -> bool {
+glob_at_plain(pat, 0, text, 0, case_mode, globstar)
 }

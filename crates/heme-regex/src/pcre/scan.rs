@@ -232,13 +232,9 @@ cls_first[(depth - 1) as usize] = false;
 if c == b'[' && i + 1 < pat.len() as u64 {
 let nb: u8 = pat.as_bytes()[(i + 1) as usize];
 if nb == b':' || nb == b'.' || nb == b'=' {
-let mut j: u64 = i + 2;
-while j + 1 < pat.len() as u64 && !(pat.as_bytes()[j as usize] == nb && pat.as_bytes()[(j + 1) as usize] == b']') {
-j += 1;
-}
-if j + 1 < pat.len() as u64 {
+if let Some(close) = pat_posix_find_bracket_end(pat, i + 2, nb) {
 cls_prev = None;
-i = j + 2;
+i = close + 2;
 continue;
 }
 }
@@ -355,20 +351,9 @@ i += 1;
 continue;
 }
 if x_mode {
-if c == b'#' {
-let mut k: u64 = i + 1;
-while k < pat.len() as u64 && pat.as_bytes()[k as usize] != b'\n' {
-k += 1;
-}
-i = if k < pat.len() as u64 {
-k + 1
-} else {
-pat.len() as u64
-};
-continue;
-}
-if c == b' ' || c == b'\t' || c == b'\n' || c == 11 || c == 12 || c == b'\r' {
-i += 1;
+let next: u64 = needs_pcre_skip_x(pat, i, true);
+if next > i {
+i = next;
 continue;
 }
 }
@@ -429,18 +414,7 @@ continue;
 }
 if c == b'(' {
 if i + 2 < pat.len() as u64 && pat.as_bytes()[(i + 1) as usize] == b'?' && pat.as_bytes()[(i + 2) as usize] == b'#' {
-i += 3;
-while i < pat.len() as u64 {
-let cb: u8 = pat.as_bytes()[i as usize];
-if cb == b'\\' && i + 1 < pat.len() as u64 {
-i += 2;
-} else if cb == b')' {
-i += 1;
-break;
-} else {
-i += 1;
-}
-}
+i = skip_inline_comment(pat, i + 3);
 continue;
 }
 if i + 1 < pat.len() as u64 && pat.as_bytes()[(i + 1) as usize] == b'?' {
@@ -481,38 +455,14 @@ pat.len() as u64
 continue;
 }
 }
-let mut k: u64 = i + 2;
-let mut next_x: bool = x_mode;
-let mut neg_f: bool = false;
-let mut valid_f: bool = true;
-let mut saw_f: bool = false;
-while k < pat.len() as u64 {
-let fc: u8 = pat.as_bytes()[k as usize];
-if fc == b':' || fc == b')' {
-break;
-}
-if fc == b'-' {
-neg_f = true;
-saw_f = true;
-} else if fc == b'x' {
-next_x = !neg_f;
-saw_f = true;
-} else if fc == b'i' || fc == b'm' || fc == b's' || fc == b'U' || fc == b'u' || fc == b'R' {
-saw_f = true;
-} else {
-valid_f = false;
-break;
-}
-k += 1;
-}
-if valid_f && saw_f && k < pat.len() as u64 && pat.as_bytes()[k as usize] == b')' {
-x_mode = next_x;
-i = k + 1;
-continue;
-}
-if valid_f && saw_f && k < pat.len() as u64 && pat.as_bytes()[k as usize] == b':' {
+let flags: InlineFlagScan = scan_inline_flags(pat, i + 2);
+if let Some((x_change, k, delim)) = flags.group {
+if delim == b':' {
 x_stack.push(PcreScanFrame { x_mode, is_branch_reset: false, base_caps: 0, max_caps: 0 });
-x_mode = next_x;
+}
+if let Some(nx) = x_change {
+x_mode = nx;
+}
 i = k + 1;
 continue;
 }
@@ -553,6 +503,66 @@ continue;
 i += 1;
 }
 PcreBreaks { nl, cr }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct InlineFlagScan {
+pub(crate) saw_r: bool,
+pub(crate) group: Option<(Option<bool>, u64, u8)>,
+}
+
+/// Advance past `(?#...)` starting at the first body byte `at`, stopping after `')'` or `pat.len`.
+pub(crate) fn skip_inline_comment(pat: &str, at: u64) -> u64 {
+let mut k: u64 = at;
+while k < pat.len() as u64 {
+let cb: u8 = pat.as_bytes()[k as usize];
+if cb == b'\\' && k + 1 < pat.len() as u64 {
+k += 2;
+} else if cb == b')' {
+return k + 1;
+} else {
+k += 1;
+}
+}
+k
+}
+
+/// Scan an inline flag list starting at `at` (just after `(?`).
+pub(crate) fn scan_inline_flags(pat: &str, at: u64) -> InlineFlagScan {
+let mut k: u64 = at;
+let mut x_change: Option<bool> = None;
+let mut neg: bool = false;
+let mut valid: bool = true;
+let mut saw: bool = false;
+let mut saw_r: bool = false;
+while k < pat.len() as u64 {
+let fc: u8 = pat.as_bytes()[k as usize];
+if fc == b':' || fc == b')' {
+break;
+}
+if fc == b'-' {
+neg = true;
+saw = true;
+} else if fc == b'x' {
+x_change = Some(!neg);
+saw = true;
+} else if fc == b'R' {
+saw_r = true;
+saw = true;
+} else if pat_is_flag(fc) {
+saw = true;
+} else {
+valid = false;
+break;
+}
+k += 1;
+}
+let group: Option<(Option<bool>, u64, u8)> = if valid && saw && k < pat.len() as u64 {
+Some((x_change, k, pat.as_bytes()[k as usize]))
+} else {
+None
+};
+InlineFlagScan { saw_r, group }
 }
 
 pub(crate) fn needs_pcre_skip_x(pattern: &str, at: u64, x_mode: bool) -> u64 {
@@ -616,7 +626,7 @@ false
 
 /// Whether `pattern` uses PCRE-only syntax: lookahead (`(?=...)`, `(?!...)`), lookbehind
 /// (`(?<=...)`, `(?<!...)`), atomic groups (`(?>...)`), backreferences (`\1`..`\99`, `\g<10>`,
-/// `\g{-1}`, `\g{name}`, `\k<name>`, `\k'name'`, `\k{name}`, `(?P=name)`), `\K`, `\Z`, `\e`,
+/// `\g{-1}`, `\g{name}`, `\k<name>`, `\k'name'`, `\k{name}`, `(?P=name)`), `\K`, `\N`, `\Z`, `\e`,
 /// `\cX`, `[\b]`, or group possessive quantifiers (`(?:ab)++`), ignoring escapes, nested `[...]`
 /// character classes, `(?#...)` comments, and `(?x)` `#` comments.
 pub fn needs_pcre(pattern: &str) -> bool {
@@ -625,9 +635,29 @@ needs_pcre_scan(pattern, false)
 
 /// Whether `pattern` requires `PcreMatcher` when `-P` is explicitly active (either because Rust
 /// `regex-syntax` refuses it or because PCRE2 assigns different semantics, e.g. UCP `[[:...:]]`,
-/// `\v`/`\V`, `\<`/`\>`, `\p{...}`, or `[...]` set operators).
+/// `\v`/`\V`, `\<`/`\>`, `\p{...}`, `[...]` set operators, or nullable unbounded repeats).
 pub fn pcre_only_semantics(pattern: &str) -> bool {
-needs_pcre_scan(pattern, true)
+needs_pcre_scan(pattern, true) || pcre_has_nullable_repeat(pattern)
+}
+
+/// Whether `pattern` parses with an unbounded repeat whose body can match empty, where PCRE2
+/// backtracking differs from Pike's RE2/Rust repeat semantics. Brace quantifiers are already
+/// routed by `needs_pcre_scan(pattern, true)`; parse errors return `false` for the caller.
+pub(crate) fn pcre_has_nullable_repeat(pattern: &str) -> bool {
+if rt::bytes::find_byte2(pattern.as_bytes(), 0, pattern.len() as u64, b'*', b'+') >= pattern.len() as u64 {
+return false;
+}
+let Ok(parsed) = parse_runtime(pattern) else {
+return false;
+};
+for i in 0..parsed.parts.len() as u64 {
+if let Part::Repeat { body, max, .. } = &parsed.parts[i as usize] {
+if *max == u64::MAX && pat_least(&parsed.parts, *body) == 0 {
+return true;
+}
+}
+}
+false
 }
 
 pub(crate) fn pcre_is_rust_brace_quant(text: &str, at: u64, x_mode: bool) -> bool {
@@ -675,6 +705,11 @@ let mut cls_first: Vec<bool> = Vec::new();
 let mut x_mode: bool = false;
 let mut x_stack: Vec<bool> = Vec::new();
 let mut saw_nested: bool = false;
+let max_depth: u64 = if explicit_pcre {
+PAT_DEPTH
+} else {
+PCRE_MAX_DEPTH
+};
 while i < n {
 let b: u8 = pattern.as_bytes()[i as usize];
 let depth: u64 = cls_first.len() as u64;
@@ -685,7 +720,7 @@ let esc: u8 = pattern.as_bytes()[(i + 1) as usize];
 if esc == b'Q' || esc == b'E' || esc == b'h' || esc == b'H' || esc == b'e' || esc == b'c' || esc == b'b' {
 return (true, saw_nested);
 }
-if explicit_pcre && (esc == b'v' || esc == b'V' || esc == b'<' || esc == b'>' || esc == b'p' || esc == b'P' || esc == b'w' || esc == b'W' || (esc >= b'0' && esc <= b'9')) {
+if explicit_pcre && (esc == b'v' || esc == b'V' || esc == b'<' || esc == b'>' || esc == b'p' || esc == b'P' || esc == b'w' || esc == b'W' || esc == b's' || esc == b'S' || (esc >= b'0' && esc <= b'9')) {
 return (true, saw_nested);
 }
 i += 2;
@@ -698,12 +733,8 @@ return (true, saw_nested);
 }
 let nb: u8 = pattern.as_bytes()[(i + 1) as usize];
 if nb == b':' || nb == b'.' || nb == b'=' {
-let mut j: u64 = i + 2;
-while j + 1 < n && !(pattern.as_bytes()[j as usize] == nb && pattern.as_bytes()[(j + 1) as usize] == b']') {
-j += 1;
-}
-if j + 1 < n {
-i = j + 2;
+if let Some(close) = pat_posix_find_bracket_end(pattern, i + 2, nb) {
+i = close + 2;
 cls_first[(depth - 1) as usize] = false;
 continue;
 }
@@ -732,15 +763,12 @@ cls_first[(depth - 1) as usize] = false;
 i += 1;
 continue;
 }
-if x_mode && b == b'#' {
-i += 1;
-while i < n && pattern.as_bytes()[i as usize] != b'\n' {
-i += 1;
-}
-if i < n {
-i += 1;
-}
+if x_mode {
+let next: u64 = needs_pcre_skip_x(pattern, i, true);
+if next > i {
+i = next;
 continue;
+}
 }
 if explicit_pcre && b == b'$' {
 // PCRE2's `$` matches before one final newline, unlike Rust's end-of-text anchor.
@@ -749,10 +777,10 @@ return (true, saw_nested);
 if b == b'\\' {
 if i + 1 < n {
 let nb: u8 = pattern.as_bytes()[(i + 1) as usize];
-if (nb >= b'1' && nb <= b'9') || nb == b'K' || nb == b'Z' || nb == b'Q' || nb == b'E' || nb == b'h' || nb == b'H' || nb == b'R' || nb == b'X' || nb == b'G' || nb == b'e' || nb == b'c' {
+if (nb >= b'1' && nb <= b'9') || nb == b'K' || nb == b'Z' || nb == b'Q' || nb == b'E' || nb == b'h' || nb == b'H' || nb == b'R' || nb == b'X' || nb == b'G' || nb == b'N' || nb == b'e' || nb == b'c' {
 return (true, saw_nested);
 }
-if explicit_pcre && (nb == b'v' || nb == b'V' || nb == b'<' || nb == b'>' || nb == b'p' || nb == b'P' || nb == b'w' || nb == b'W' || nb == b'b' || nb == b'B') {
+if explicit_pcre && (nb == b'v' || nb == b'V' || nb == b'<' || nb == b'>' || nb == b'p' || nb == b'P' || nb == b'w' || nb == b'W' || nb == b's' || nb == b'S' || nb == b'b' || nb == b'B') {
 return (true, saw_nested);
 }
 if nb == b'k' && i + 2 < n {
@@ -820,73 +848,30 @@ if c2 == b'P' && i + 3 < n && pattern.as_bytes()[(i + 3) as usize] == b'=' {
 return (true, saw_nested);
 }
 if c2 == b'#' {
-i += 3;
-while i < n {
-let cb: u8 = pattern.as_bytes()[i as usize];
-if cb == b'\\' && i + 1 < n {
-i += 2;
-} else if cb == b')' {
-i += 1;
-break;
-} else {
-i += 1;
-}
-}
+i = skip_inline_comment(pattern, i + 3);
 continue;
 }
-let mut k: u64 = i + 2;
-let mut next_x: bool = x_mode;
-let mut neg_f: bool = false;
-let mut valid_f: bool = true;
-let mut saw_f: bool = false;
-while k < n {
-let fc: u8 = pattern.as_bytes()[k as usize];
-if fc == b':' || fc == b')' {
-break;
-}
-if fc == b'-' {
-neg_f = true;
-saw_f = true;
-} else if fc == b'x' {
-next_x = !neg_f;
-saw_f = true;
-} else if fc == b'R' {
+let flags: InlineFlagScan = scan_inline_flags(pattern, i + 2);
 // `R` is the regular dialect's CRLF flag; under `-P` it is `(?R)` recursion,
 // which the PCRE compiler must see itself so it can refuse it.
-if explicit_pcre {
+if explicit_pcre && flags.saw_r {
 return (true, saw_nested);
 }
-saw_f = true;
-} else if fc == b'i' || fc == b'm' || fc == b's' || fc == b'U' || fc == b'u' {
-saw_f = true;
-} else {
-valid_f = false;
-break;
-}
-k += 1;
-}
-if valid_f && saw_f && k < n && pattern.as_bytes()[k as usize] == b')' {
-x_mode = next_x;
-i = k + 1;
-continue;
-}
-if valid_f && saw_f && k < n && pattern.as_bytes()[k as usize] == b':' {
-if explicit_pcre && x_stack.len() as u64 + 1 >= PAT_DEPTH {
-return (true, saw_nested);
-}
-if !explicit_pcre && x_stack.len() as u64 + 1 >= PCRE_MAX_DEPTH {
+if let Some((x_change, k, delim)) = flags.group {
+if delim == b':' {
+if x_stack.len() as u64 + 1 >= max_depth {
 return (true, saw_nested);
 }
 x_stack.push(x_mode);
-x_mode = next_x;
+}
+if let Some(nx) = x_change {
+x_mode = nx;
+}
 i = k + 1;
 continue;
 }
 }
-if explicit_pcre && x_stack.len() as u64 + 1 >= PAT_DEPTH {
-return (true, saw_nested);
-}
-if !explicit_pcre && x_stack.len() as u64 + 1 >= PCRE_MAX_DEPTH {
+if x_stack.len() as u64 + 1 >= max_depth {
 return (true, saw_nested);
 }
 x_stack.push(x_mode);

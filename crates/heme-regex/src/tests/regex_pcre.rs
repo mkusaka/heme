@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -54,10 +58,7 @@ use crate::tests_v018_regex_fix::*;
 use crate::tests_word_boundary::*;
 
 pub(crate) fn pcre_refused(pat: &str) -> bool {
-match 'try_1: {
-let _ = match compile_pcre(pat) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }
+matches!(compile_pcre(pat), Err(Refused { .. }))
 }
 
 pub(crate) fn pcre_span_eq(got: Option<Span>, lo: u64, hi: u64) -> bool {
@@ -134,16 +135,12 @@ assert!(pcre_span_eq(m.find(b"foo"), 0, 3));
 assert!(!m.is_match(b"foobar"));
 // Capture inside a failing negative lookahead must remain unset.
 let c: PcreMatcher = compile_pcre("(?!(ab)c)(a.)")?;
-match c.captures_at(b"abd", 0) {
-Some(groups) => {
+let Some(groups) = c.captures_at(b"abd", 0) else { panic!("pattern assertion failed") };
 assert_eq!(groups.len() as u64, 3);
 assert!(pcre_span_eq(groups[0], 0, 2));
 assert!(matches!(groups[1], None));
 assert!(pcre_span_eq(groups[2], 0, 2));
 Ok(())
-},
-None => { { assert!(false); }; Ok(()) },
-}
 });
 }
 
@@ -199,14 +196,10 @@ assert!(pcre_span_eq(rep_lb.find(b"aaaab"), 4, 5));
 assert!(!rep_lb.is_match(b"b"));
 // Capture inside bounded variable-width lookbehind takes longest available prefix.
 let cap_lb: PcreMatcher = compile_pcre("(?<=(\\d{1,3}))x")?;
-match cap_lb.captures_at(b"123x", 0) {
-Some(groups) => {
+let Some(groups) = cap_lb.captures_at(b"123x", 0) else { panic!("pattern assertion failed") };
 assert!(pcre_span_eq(groups[0], 3, 4));
 assert!(pcre_span_eq(groups[1], 0, 3));
 Ok(())
-},
-None => { { assert!(false); }; Ok(()) },
-}
 });
 }
 
@@ -285,7 +278,7 @@ Ok(())
 #[test]
 fn pcre_case_insensitive_backreferences_via_pcreoptions_and_inline_flags() {
 rt::testing::check(|| {
-let m: PcreMatcher = compile_pcre_with("\\b(\\w+)\\s+\\1\\b", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true })?;
+let m: PcreMatcher = compile_pcre_with("\\b(\\w+)\\s+\\1\\b", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })?;
 assert!(pcre_span_eq(m.find(b"Hello hElLo"), 0, 11));
 assert!(!m.is_match(b"Hello world"));
 let inline_on: PcreMatcher = compile_pcre("(?i)(\\w+)-\\1")?;
@@ -303,7 +296,7 @@ Ok(())
 #[test]
 fn pcre_unicode_case_insensitive_backreferences_including_cross_width_folds() {
 rt::testing::check(|| {
-let m: PcreMatcher = compile_pcre_with("(\\w+)=\\1", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true })?;
+let m: PcreMatcher = compile_pcre_with("(\\w+)=\\1", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })?;
 // Latin accented é (U+00E9) vs É (U+00C9).
 assert!(m.is_match("café=CAFÉ".as_bytes()));
 assert!(!m.is_match("café=cafe".as_bytes()));
@@ -388,7 +381,7 @@ Ok(())
 #[test]
 fn pcre_multiline_and_versus_a_z_z_anchors() {
 rt::testing::check(|| {
-let ml: PcreMatcher = compile_pcre_with("^bar$", PcreOptions { multi_line: true, case_insensitive: false, dot_all: false, crlf: false, need_captures: true })?;
+let ml: PcreMatcher = compile_pcre_with("^bar$", PcreOptions { multi_line: true, case_insensitive: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })?;
 assert!(pcre_span_eq(ml.find(b"foo\nbar\nbaz"), 4, 7));
 assert!(!ml.is_match(b"foo\nxbar\nbaz"));
 let single: PcreMatcher = compile_pcre("^bar$")?;
@@ -397,7 +390,7 @@ assert!(single.is_match(b"bar"));
 let inline_ml: PcreMatcher = compile_pcre("(?m)^\\w+(?=$)")?;
 assert!(pcre_span_eq(inline_ml.find(b"\nhello\nworld"), 1, 6));
 // `\A` and `\z` stay pinned to whole-buffer bounds even in multiline mode.
-let az: PcreMatcher = compile_pcre_with("\\Abar\\z", PcreOptions { multi_line: true, case_insensitive: false, dot_all: false, crlf: false, need_captures: true })?;
+let az: PcreMatcher = compile_pcre_with("\\Abar\\z", PcreOptions { multi_line: true, case_insensitive: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })?;
 assert!(!az.is_match(b"foo\nbar\nbaz"));
 assert!(az.is_match(b"bar"));
 let opt_nl: PcreMatcher = compile_pcre("bar\\Z")?;
@@ -413,7 +406,7 @@ fn pcre_dot_all_flag_via_pcreoptions_and_inline_s() {
 rt::testing::check(|| {
 let no_s: PcreMatcher = compile_pcre("a.b")?;
 assert!(!no_s.is_match(b"a\nb"));
-let opt_s: PcreMatcher = compile_pcre_with("a.b", PcreOptions { dot_all: true, case_insensitive: false, multi_line: false, crlf: false, need_captures: true })?;
+let opt_s: PcreMatcher = compile_pcre_with("a.b", PcreOptions { dot_all: true, case_insensitive: false, multi_line: false, crlf: false, need_captures: true, script_extensions: true })?;
 assert!(pcre_span_eq(opt_s.find(b"a\nb"), 0, 3));
 let inline_s: PcreMatcher = compile_pcre("(?s)a.*?b")?;
 assert!(pcre_span_eq(inline_s.find(b"a\n\nb\nb"), 0, 4));
@@ -549,38 +542,152 @@ Ok(())
 }
 
 #[test]
+fn pcre_unbounded_m_exits_on_a_zero_width_m_th_iteration() {
+rt::testing::check(|| {
+// Greedy, lazy, and possessive {2,} stop once the 2nd iteration matches zero width,
+// without entering a 3rd iteration (matching PCRE2).
+let greedy_two: PcreMatcher = compile_pcre("^(?:a|\\1b|()){2,}")?;
+assert!(pcre_span_eq(greedy_two.find(b"ab"), 0, 1));
+let greedy_two_backtrack: PcreMatcher = compile_pcre("^(?:a|\\1b|()){2,}$")?;
+assert!(pcre_span_eq(greedy_two_backtrack.find(b"ab"), 0, 2));
+let possessive_two: PcreMatcher = compile_pcre("^(?:a|\\1b|()){2,}+")?;
+assert!(pcre_span_eq(possessive_two.find(b"ab"), 0, 1));
+let possessive_two_end: PcreMatcher = compile_pcre("^(?:a|\\1b|()){2,}+$")?;
+assert!(!possessive_two_end.is_match(b"ab"));
+let possessive_two_tail: PcreMatcher = compile_pcre("^(?:a|\\1b|()){2,}+b$")?;
+assert!(pcre_span_eq(possessive_two_tail.find(b"ab"), 0, 2));
+// {3,} allows a zero-width 2nd iteration (below min) but exits on a zero-width 3rd iteration.
+let greedy_three: PcreMatcher = compile_pcre("^(?:a|\\1b|()){3,}")?;
+assert!(pcre_span_eq(greedy_three.find(b"ab"), 0, 2));
+assert!(pcre_span_eq(greedy_three.find(b"aab"), 0, 2));
+// Lookahead capture plus backreference: the 2nd iteration cannot feed a 3rd after zero width.
+let look_greedy: PcreMatcher = compile_pcre("^(?:a|(?=(b))|\\1){2,}$")?;
+assert!(!look_greedy.is_match(b"ab"));
+let look_lazy: PcreMatcher = compile_pcre("^(?:a|(?=(b))|\\1){2,}?$")?;
+assert!(!look_lazy.is_match(b"ab"));
+let look_three: PcreMatcher = compile_pcre("^(?:a|(?=(b))|\\1){3,}$")?;
+assert!(pcre_span_eq(look_three.find(b"ab"), 0, 2));
+assert!(!look_three.is_match(b"aab"));
+// Lazy {2,}? and {3,}? backtrack inside the m-th iteration instead of starting iteration m + 1.
+let lazy_two: PcreMatcher = compile_pcre("^(?:a|()|b){2,}?$")?;
+let Some(lazy_two_groups) = lazy_two.captures_at(b"ab", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(lazy_two_groups[0], 0, 2));
+assert!(matches!(lazy_two_groups[1], None));
+let lazy_three: PcreMatcher = compile_pcre("^(?:a|()|b){3,}?$")?;
+let Some(lazy_three_aab) = lazy_three.captures_at(b"aab", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(lazy_three_aab[0], 0, 3));
+assert!(matches!(lazy_three_aab[1], None));
+let Some(lazy_three_ab) = lazy_three.captures_at(b"ab", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(lazy_three_ab[0], 0, 2));
+assert!(pcre_span_eq(lazy_three_ab[1], 1, 1));
+// Greedy {2,} backtracks past a zero-width 2nd iteration, leaving group 1 unset.
+let look_choice: PcreMatcher = compile_pcre("^(?:a|(?=(b))|b){2,}$")?;
+let Some(look_choice_groups) = look_choice.captures_at(b"ab", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(look_choice_groups[0], 0, 2));
+assert!(matches!(look_choice_groups[1], None));
+// Bounded {2,4} stays unrolled and continues past a zero-width 2nd iteration (matching PCRE2).
+let bounded_look: PcreMatcher = compile_pcre("^(?:a|(?=(b))|\\1){2,4}$")?;
+let Some(bounded_look_groups) = bounded_look.captures_at(b"ab", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(bounded_look_groups[0], 0, 2));
+assert!(pcre_span_eq(bounded_look_groups[1], 1, 2));
+let bounded_lazy: PcreMatcher = compile_pcre("^(?:a|()|b){2,4}?$")?;
+let Some(bounded_lazy_groups) = bounded_lazy.captures_at(b"ab", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(bounded_lazy_groups[0], 0, 2));
+assert!(pcre_span_eq(bounded_lazy_groups[1], 1, 1));
+let bounded_possessive: PcreMatcher = compile_pcre("^(?:a|\\1b|()){2,4}+b$")?;
+assert!(!bounded_possessive.is_match(b"ab"));
+// Nullable and capture-group {2,} semantics on "", "a", and "aa".
+let optional_cap: PcreMatcher = compile_pcre("^(a?){2,}")?;
+let Some(optional_empty) = optional_cap.captures_at(b"", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(optional_empty[0], 0, 0));
+assert!(pcre_span_eq(optional_empty[1], 0, 0));
+let Some(optional_one) = optional_cap.captures_at(b"a", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(optional_one[0], 0, 1));
+assert!(pcre_span_eq(optional_one[1], 1, 1));
+let Some(optional_two) = optional_cap.captures_at(b"aa", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(optional_two[0], 0, 2));
+assert!(pcre_span_eq(optional_two[1], 2, 2));
+let noncap_first: PcreMatcher = compile_pcre("^(?:a|){2,}")?;
+assert!(pcre_span_eq(noncap_first.find(b""), 0, 0));
+assert!(pcre_span_eq(noncap_first.find(b"a"), 0, 1));
+assert!(pcre_span_eq(noncap_first.find(b"aa"), 0, 2));
+let noncap_empty_first: PcreMatcher = compile_pcre("^(?:|a){2,}")?;
+assert!(pcre_span_eq(noncap_empty_first.find(b""), 0, 0));
+assert!(pcre_span_eq(noncap_empty_first.find(b"a"), 0, 0));
+assert!(pcre_span_eq(noncap_empty_first.find(b"aa"), 0, 0));
+let cap_first: PcreMatcher = compile_pcre("^(a|){2,}")?;
+let Some(cap_first_one) = cap_first.captures_at(b"a", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(cap_first_one[0], 0, 1));
+assert!(pcre_span_eq(cap_first_one[1], 1, 1));
+let Some(cap_first_two) = cap_first.captures_at(b"aa", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(cap_first_two[0], 0, 2));
+assert!(pcre_span_eq(cap_first_two[1], 2, 2));
+let cap_empty_greedy: PcreMatcher = compile_pcre("^(|a){2,}$")?;
+let Some(empty_greedy_one) = cap_empty_greedy.captures_at(b"a", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(empty_greedy_one[0], 0, 1));
+assert!(pcre_span_eq(empty_greedy_one[1], 1, 1));
+let Some(empty_greedy_two) = cap_empty_greedy.captures_at(b"aa", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(empty_greedy_two[0], 0, 2));
+assert!(pcre_span_eq(empty_greedy_two[1], 2, 2));
+let cap_empty_lazy: PcreMatcher = compile_pcre("^(|a){2,}?$")?;
+let Some(empty_lazy_one) = cap_empty_lazy.captures_at(b"a", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(empty_lazy_one[0], 0, 1));
+assert!(pcre_span_eq(empty_lazy_one[1], 0, 1));
+let Some(empty_lazy_two) = cap_empty_lazy.captures_at(b"aa", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(empty_lazy_two[0], 0, 2));
+assert!(pcre_span_eq(empty_lazy_two[1], 1, 2));
+let cap_empty_possessive: PcreMatcher = compile_pcre("^(|a){2,}+$")?;
+assert!(pcre_span_eq(cap_empty_possessive.find(b""), 0, 0));
+assert!(!cap_empty_possessive.is_match(b"a"));
+assert!(!cap_empty_possessive.is_match(b"aa"));
+Ok(())
+});
+}
+
+#[test]
+fn pcre_unbounded_m_does_not_duplicate_zero_width_exit() {
+rt::testing::check(|| {
+let mut abc_22: Vec<u8> = Vec::with_capacity(66);
+for _i in 0u64..22 {
+abc_22.push(b'a');
+abc_22.push(b'b');
+abc_22.push(b'c');
+}
+let greedy_two: PcreMatcher = compile_pcre("^(?:(?:(?|(?:(?!\\1)a|(?!\\1)()){2,}b|(c)))+d|a)")?;
+assert!(pcre_span_eq(greedy_two.try_find(&abc_22)?, 0, 1));
+let lazy_two: PcreMatcher = compile_pcre("^(?:(?:(?|(?:(?!\\1)a|(?!\\1)()){2,}?b|(c)))+d|a)")?;
+assert!(pcre_span_eq(lazy_two.try_find(&abc_22)?, 0, 1));
+let greedy_plus: PcreMatcher = compile_pcre("^(?:(?:(?|(?:(?!\\1)())+ab|(c)))+d|a)")?;
+assert!(pcre_span_eq(greedy_plus.try_find(&abc_22)?, 0, 1));
+let lazy_plus: PcreMatcher = compile_pcre("^(?:(?:(?|(?:(?!\\1)())+?ab|(c)))+d|a)")?;
+assert!(pcre_span_eq(lazy_plus.try_find(&abc_22)?, 0, 1));
+let chained_empty: PcreMatcher = compile_pcre("^(?:(?:){2,}a)+d|^a")?;
+assert!(pcre_span_eq(chained_empty.try_find(b"aaaaaaaaaaaaaaaaaaaaaa")?, 0, 1));
+Ok(())
+});
+}
+
+#[test]
 fn pcre_captures_at_restores_failed_branches_and_supports_stepping() {
 rt::testing::check(|| {
 let m: PcreMatcher = compile_pcre("((a)c)?(a)(b)")?;
-match m.captures_at(b"zzab", 0) {
-Some(groups) => {
+let Some(groups) = m.captures_at(b"zzab", 0) else { panic!("pattern assertion failed") };
 assert_eq!(groups.len() as u64, 5);
 assert!(pcre_span_eq(groups[0], 2, 4));
 assert!(matches!(groups[1], None));
 assert!(matches!(groups[2], None));
 assert!(pcre_span_eq(groups[3], 2, 3));
 assert!(pcre_span_eq(groups[4], 3, 4));
-},
-None => { assert!(false); },
-}
 let m2: PcreMatcher = compile_pcre("(\\w+)=(\\d+)")?;
 let hay: Str = Str::lit("a=1 b=22");
-match m2.captures_at(hay.as_bytes(), 0) {
-Some(g1) => {
+let Some(g1) = m2.captures_at(hay.as_bytes(), 0) else { panic!("pattern assertion failed") };
 assert!(pcre_span_eq(g1[0], 0, 3));
 assert!(pcre_span_eq(g1[1], 0, 1));
 assert!(pcre_span_eq(g1[2], 2, 3));
-},
-None => { assert!(false); },
-}
-match m2.captures_at(hay.as_bytes(), 3) {
-Some(g2) => {
+let Some(g2) = m2.captures_at(hay.as_bytes(), 3) else { panic!("pattern assertion failed") };
 assert!(pcre_span_eq(g2[0], 4, 8));
 assert!(pcre_span_eq(g2[1], 4, 5));
 assert!(pcre_span_eq(g2[2], 6, 8));
-},
-None => { assert!(false); },
-}
 assert!(matches!(m2.captures_at(hay.as_bytes(), hay.len() as u64 + 1), None));
 Ok(())
 });
@@ -731,13 +838,13 @@ assert!(pcre_span_eq(k_bt.find(b"ac"), 0, 2));
 let k_zero: PcreMatcher = compile_pcre("abc\\K")?;
 assert!(pcre_span_eq(k_zero.find(b"abcdef"), 3, 3));
 // Multiline CRLF mode (`^`, `$`, and `.` excluding `\r` unless `dot_all`).
-let crlf_m: PcreMatcher = compile_pcre_with("^foo$", PcreOptions { multi_line: true, crlf: true, case_insensitive: false, dot_all: false, need_captures: true })?;
+let crlf_m: PcreMatcher = compile_pcre_with("^foo$", PcreOptions { multi_line: true, crlf: true, case_insensitive: false, dot_all: false, need_captures: true, script_extensions: true })?;
 assert!(pcre_span_eq(crlf_m.find(b"foo\r\nbar\r\n"), 0, 3));
-let crlf_two: PcreMatcher = compile_pcre_with("^foo$\\r?\\n^bar$", PcreOptions { multi_line: true, crlf: true, case_insensitive: false, dot_all: false, need_captures: true })?;
+let crlf_two: PcreMatcher = compile_pcre_with("^foo$\\r?\\n^bar$", PcreOptions { multi_line: true, crlf: true, case_insensitive: false, dot_all: false, need_captures: true, script_extensions: true })?;
 assert!(pcre_span_eq(crlf_two.find(b"foo\r\nbar\r\n"), 0, 8));
-let crlf_dot: PcreMatcher = compile_pcre_with("foo.", PcreOptions { multi_line: true, crlf: true, case_insensitive: false, dot_all: false, need_captures: true })?;
+let crlf_dot: PcreMatcher = compile_pcre_with("foo.", PcreOptions { multi_line: true, crlf: true, case_insensitive: false, dot_all: false, need_captures: true, script_extensions: true })?;
 assert!(!crlf_dot.is_match(b"foo\r\nbar\r\n"));
-let crlf_dotall: PcreMatcher = compile_pcre_with("foo..bar", PcreOptions { multi_line: true, dot_all: true, crlf: true, case_insensitive: false, need_captures: true })?;
+let crlf_dotall: PcreMatcher = compile_pcre_with("foo..bar", PcreOptions { multi_line: true, dot_all: true, crlf: true, case_insensitive: false, need_captures: true, script_extensions: true })?;
 assert!(pcre_span_eq(crlf_dotall.find(b"foo\r\nbar\r\n"), 0, 8));
 Ok(())
 });
@@ -783,17 +890,17 @@ Ok(())
 fn pcre_prefilter_soundness_01_i_unicode_long_s_and_kelvin_sign_in_lookbehind_and_literals() {
 rt::testing::check(|| {
 // `ſ` (U+017F) folds with `s`/`S`; `K` (U+212A) folds with `k`/`K`.
-let m1: PcreMatcher = compile_pcre_with("(?<=struct )pcre[a-z]+", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true })?;
+let m1: PcreMatcher = compile_pcre_with("(?<=struct )pcre[a-z]+", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })?;
 assert!(pcre_span_eq(m1.find("ſtruct PcrePlan".as_bytes()), 8, 16));
 assert!(pcre_span_eq(m1.find(b"STRUCT pcreFoo"), 7, 14));
 assert!(!m1.is_match(b"truct pcreFoo"));
 // Pattern whose only literal bytes are `s` and `k` under `-i` must never drop `ſ`/`K`.
-let m2: PcreMatcher = compile_pcre_with("(?<=s)k", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true })?;
+let m2: PcreMatcher = compile_pcre_with("(?<=s)k", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })?;
 assert!(pcre_span_eq(m2.find("ſK".as_bytes()), 2, 5));
 assert!(pcre_span_eq(m2.find("sK".as_bytes()), 1, 4));
 assert!(pcre_span_eq(m2.find("ſk".as_bytes()), 2, 3));
 assert!(pcre_span_eq(m2.find(b"SK"), 1, 2));
-let m3: PcreMatcher = compile_pcre_with("(?<=k)s", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true })?;
+let m3: PcreMatcher = compile_pcre_with("(?<=k)s", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })?;
 assert!(pcre_span_eq(m3.find("Kſ".as_bytes()), 3, 5));
 assert!(pcre_span_eq(m3.find("KS".as_bytes()), 3, 4));
 // Inline `(?i)` with standalone `s` / `k` must still match `ſ` / `K`.
@@ -934,11 +1041,11 @@ assert!(pcre_span_eq(m1.find("café café".as_bytes()), 0, 11));
 assert!(!m1.is_match(b"foobar foo"));
 // Cross-width Unicode case-insensitive backreference: `'ſ'` (2B) matches `'s'` (1B) -> total 3B!
 // Ensures `min_bytes` never overestimates backref width under `icase && unicode`.
-let m2: PcreMatcher = compile_pcre_with("([ſ])\\1", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true })?;
+let m2: PcreMatcher = compile_pcre_with("([ſ])\\1", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })?;
 assert!(pcre_span_eq(m2.find("ſs".as_bytes()), 0, 3));
 assert!(pcre_span_eq(m2.find("sſ".as_bytes()), 0, 3));
 // Kelvin sign `'K'` (3B) <-> `'k'` (1B) -> total 2B for `"kk"`!
-let m3: PcreMatcher = compile_pcre_with("([K])\\1", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true })?;
+let m3: PcreMatcher = compile_pcre_with("([K])\\1", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })?;
 assert!(pcre_span_eq(m3.find(b"kk"), 0, 2));
 assert!(pcre_span_eq(m3.find("Kk".as_bytes()), 0, 4));
 Ok(())
@@ -1042,7 +1149,7 @@ assert!(m_lb.has_buf_prefilter(false));
 let mut sc1: PcreScratch = m_lb.scratch();
 let p1: u64 = m_lb.find_buf_candidate(data.as_bytes(), 0, false, &mut sc1);
 assert_eq!(p1, 11);
-let m_ic: PcreMatcher = compile_pcre_with("(?<=struct )pcre[a-z]+", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true })?;
+let m_ic: PcreMatcher = compile_pcre_with("(?<=struct )pcre[a-z]+", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })?;
 assert!(m_ic.has_buf_prefilter(false));
 let mut sc2: PcreScratch = m_ic.scratch();
 let p2: u64 = m_ic.find_buf_candidate(data.as_bytes(), 0, false, &mut sc2);
@@ -1060,7 +1167,7 @@ rt::testing::check(|| {
 let m1: PcreMatcher = compile_pcre("(?<=fn )[a-z]+$")?;
 assert!(m1.has_buf_prefilter(true));
 assert!(pcre_span_eq(m1.find(b"fn ok"), 3, 5));
-let m2: PcreMatcher = compile_pcre_with("(?<=fn )[a-z]+$", PcreOptions { multi_line: true, crlf: true, case_insensitive: false, dot_all: false, need_captures: true })?;
+let m2: PcreMatcher = compile_pcre_with("(?<=fn )[a-z]+$", PcreOptions { multi_line: true, crlf: true, case_insensitive: false, dot_all: false, need_captures: true, script_extensions: true })?;
 assert!(pcre_span_eq(m2.find(b"fn alpha\r\nfn beta\r\n"), 3, 8));
 assert!(pcre_span_eq(m2.find_at(b"fn alpha\r\nfn beta\r\n", 8), 13, 17));
 Ok(())
@@ -1070,30 +1177,12 @@ Ok(())
 #[test]
 fn pcre_pass3_p3_p0_1_k_rejected_inside_all_lookarounds_and_nested_lookaround_groups() {
 rt::testing::check(|| {
-assert!((match 'try_7: {
-let _ = match compile_pcre("ab(?=cd\\K)c") { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
-assert!((match 'try_8: {
-let _ = match compile_pcre("(?=a\\K)") { Ok(v) => v, Err(e) => break 'try_8 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
-assert!((match 'try_9: {
-let _ = match compile_pcre("(?!a\\K)b") { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
-assert!((match 'try_10: {
-let _ = match compile_pcre("(?<=a\\K)b") { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
-assert!((match 'try_11: {
-let _ = match compile_pcre("(?<!a\\K)b") { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
-assert!((match 'try_12: {
-let _ = match compile_pcre("ab(?=(?:cd|(ef\\K)))c") { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, }));
+assert!(pcre_refused("ab(?=cd\\K)c"));
+assert!(pcre_refused("(?=a\\K)"));
+assert!(pcre_refused("(?!a\\K)b"));
+assert!(pcre_refused("(?<=a\\K)b"));
+assert!(pcre_refused("(?<!a\\K)b"));
+assert!(pcre_refused("ab(?=(?:cd|(ef\\K)))c"));
 // Non-lookaround \K inside plain/capture/atomic groups and followed by lookarounds still works.
 let m_ok: PcreMatcher = compile_pcre("(ab\\K)c(?=d)")?;
 assert!(m_ok.has_reset_start());
@@ -1198,48 +1287,28 @@ let m1: PcreMatcher = compile_pcre("(?<=(bc)|(abc))d\\1")?;
 assert!(pcre_span_eq(m1.find(b"abcdbc"), 3, 6));
 assert!(!m1.is_match(b"abcdabc"));
 let m2: PcreMatcher = compile_pcre("(?<=(bc)|(abc))d")?;
-match m2.captures_at(b"abcd", 0) {
-Some(caps) => {
-assert_eq!(caps.len() as u64, 3);
-assert!(pcre_span_eq(caps[0], 3, 4));
-assert!(pcre_span_eq(caps[1], 1, 3));
-assert!(matches!(caps[2], None));
-},
-None => { assert!(false); },
-}
+let Some(caps2) = m2.captures_at(b"abcd", 0) else { panic!("pattern assertion failed") };
+assert_eq!(caps2.len() as u64, 3);
+assert!(pcre_span_eq(caps2[0], 3, 4));
+assert!(pcre_span_eq(caps2[1], 1, 3));
+assert!(matches!(caps2[2], None));
 let m3: PcreMatcher = compile_pcre("(?<=(?i)(bc)|(abc))D")?;
-match m3.captures_at(b"ABCD", 0) {
-Some(caps) => {
-assert!(pcre_span_eq(caps[0], 3, 4));
-assert!(pcre_span_eq(caps[1], 1, 3));
-assert!(matches!(caps[2], None));
-},
-None => { assert!(false); },
-}
+let Some(caps3) = m3.captures_at(b"ABCD", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(caps3[0], 3, 4));
+assert!(pcre_span_eq(caps3[1], 1, 3));
+assert!(matches!(caps3[2], None));
 let m4: PcreMatcher = compile_pcre("(?<=(b{1,2})|(ab))d")?;
-match m4.captures_at(b"abd", 0) {
-Some(caps) => {
-assert!(pcre_span_eq(caps[1], 1, 2));
-assert!(matches!(caps[2], None));
-},
-None => { assert!(false); },
-}
-match m4.captures_at(b"abbd", 0) {
-Some(caps) => {
-assert!(pcre_span_eq(caps[1], 1, 3));
-assert!(matches!(caps[2], None));
-},
-None => { assert!(false); },
-}
+let Some(caps4a) = m4.captures_at(b"abd", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(caps4a[1], 1, 2));
+assert!(matches!(caps4a[2], None));
+let Some(caps4b) = m4.captures_at(b"abbd", 0) else { panic!("pattern assertion failed") };
+assert!(pcre_span_eq(caps4b[1], 1, 3));
+assert!(matches!(caps4b[2], None));
 // Non-top-level alternation inside `(?:...)` evaluates longest-first per libpcre2.
 let m5: PcreMatcher = compile_pcre("(?<=(?:(bc)|(abc)))d")?;
-match m5.captures_at(b"abcd", 0) {
-Some(caps) => {
-assert!(matches!(caps[1], None));
-assert!(pcre_span_eq(caps[2], 0, 3));
-},
-None => { assert!(false); },
-}
+let Some(caps5) = m5.captures_at(b"abcd", 0) else { panic!("pattern assertion failed") };
+assert!(matches!(caps5[1], None));
+assert!(pcre_span_eq(caps5[2], 0, 3));
 // Multi-byte UTF-8 scalar stepping and negative variable-width lookbehind.
 let m6: PcreMatcher = compile_pcre("(?<=(é)|(aé))d\\1")?;
 assert!(pcre_span_eq(m6.find("aédé".as_bytes()), 3, 6));
@@ -1265,11 +1334,11 @@ assert!(!parse_unicode("(?ms)a.b")?.allows_line_mode(false));
 assert!(!parse_unicode("(?m)[^a]+")?.allows_line_mode(false));
 assert!(parse_unicode("(?m)foo\\rbar")?.allows_line_mode(false));
 assert!(!parse_unicode("(?m)foo\\rbar")?.allows_line_mode(true));
-let pm_dot_crlf: PcreMatcher = compile_pcre_with(".+", PcreOptions { multi_line: true, crlf: true, case_insensitive: false, dot_all: false, need_captures: true })?;
+let pm_dot_crlf: PcreMatcher = compile_pcre_with(".+", PcreOptions { multi_line: true, crlf: true, case_insensitive: false, dot_all: false, need_captures: true, script_extensions: true })?;
 assert!(pm_dot_crlf.allows_line_mode(true));
-let pm_dot_s: PcreMatcher = compile_pcre_with(".+", PcreOptions { multi_line: true, dot_all: true, crlf: true, case_insensitive: false, need_captures: true })?;
+let pm_dot_s: PcreMatcher = compile_pcre_with(".+", PcreOptions { multi_line: true, dot_all: true, crlf: true, case_insensitive: false, need_captures: true, script_extensions: true })?;
 assert!(!pm_dot_s.allows_line_mode(true));
-let pm_cr: PcreMatcher = compile_pcre_with("[^\\n]+", PcreOptions { multi_line: true, crlf: true, case_insensitive: false, dot_all: false, need_captures: true })?;
+let pm_cr: PcreMatcher = compile_pcre_with("[^\\n]+", PcreOptions { multi_line: true, crlf: true, case_insensitive: false, dot_all: false, need_captures: true, script_extensions: true })?;
 assert!(!pm_cr.allows_line_mode(true));
 Ok(())
 });
@@ -1360,37 +1429,64 @@ Ok(())
 }
 
 #[test]
+fn pcre_unicode_space_classes_include_u_180e_while_ascii_and_default_stay_unchanged() {
+rt::testing::check(|| {
+let separator = "\u{180e}";
+assert!(compile_pcre("^\\s$")?.is_match(separator.as_bytes()));
+assert!(!compile_pcre("^\\S$")?.is_match(separator.as_bytes()));
+assert!(compile_pcre("^[[:space:]]$")?.is_match(separator.as_bytes()));
+assert!(!compile_pcre("^[[:^space:]]$")?.is_match(separator.as_bytes()));
+assert!(compile_pcre("^[\\s]$")?.is_match(separator.as_bytes()));
+assert!(!compile_pcre("^[^\\s]$")?.is_match(separator.as_bytes()));
+assert!(compile_pcre("(?i)^\\s$")?.is_match(separator.as_bytes()));
+assert!(compile_pcre("(?i)^[[:space:]]$")?.is_match(separator.as_bytes()));
+assert!(!compile_pcre("^\\p{White_Space}$")?.is_match(separator.as_bytes()));
+assert!(!compile_pcre("(?-u)\\s")?.is_match(separator.as_bytes()));
+assert!(!compile_pcre("(?-u)[[:space:]]")?.is_match(separator.as_bytes()));
+assert!(compile_pcre("(?-u)^\\S+$")?.is_match(separator.as_bytes()));
+assert!(!Matcher::compile("^\\s$", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?.matches(separator));
+assert!(!Matcher::compile("^[[:space:]]$", CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?.matches(separator));
+assert!(!Matcher::compile("^[[:space:]]$", CompileOptions { ucp: true, unicode: true, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?.matches(separator));
+assert!(pcre_only_semantics("\\s"));
+assert!(pcre_only_semantics("\\S"));
+assert!(pcre_only_semantics("[\\s]"));
+assert!(pcre_only_semantics("[^\\s]"));
+assert!(pcre_only_semantics("[\\S]"));
+assert!(!pcre_only_semantics("\\\\s"));
+assert!(!needs_pcre("\\s"));
+assert!(!needs_pcre("\\S"));
+assert!(!needs_pcre("[\\s]"));
+assert!(!needs_pcre("[^\\s]"));
+Ok(())
+});
+}
+
+#[test]
 fn pcre_linear_vm_need_captures_elision_repbytes_backtracking_inline_lookarounds_and_count_all() {
 rt::testing::check(|| {
 // 1. `need_captures: false` compiles linear superinstructions while reporting group 0 and None for elided groups.
-let m_lin: PcreMatcher = compile_pcre_with("(alpha)\\n  (detail)+: (?=beta)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_lin: PcreMatcher = compile_pcre_with("(alpha)\\n  (detail)+: (?=beta)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(!m_lin.allows_line_mode(false));
 let hay_ml: &[u8] = b"alpha\n  detaildetail: beta\nalpha\n  detail: gamma\nalpha\n  detail: beta\n";
 assert!(m_lin.is_match(hay_ml));
 assert!(m_lin.has_multiline_match(hay_ml, true));
 assert!(pcre_span_eq(m_lin.find(hay_ml), 0, 22));
 assert_eq!(m_lin.count_all(hay_ml, true), 2);
-match m_lin.captures_at(hay_ml, 0) {
-Some(caps) => {
+let Some(caps) = m_lin.captures_at(hay_ml, 0) else { panic!("pattern assertion failed") };
 assert_eq!(caps.len() as u64, 3);
 assert!(pcre_span_eq(caps[0], 0, 22));
 assert!(matches!(caps[1], None));
 assert!(matches!(caps[2], None));
-},
-None => {
-assert!(false);
-},
-}
 // 2. `need_captures: false` retains groups referenced by backreferences (named + branch-reset) and validates names.
-let m_bref: PcreMatcher = compile_pcre_with("(?<k>[a-z]+)=(unused|[0-9]+):\\k<k>", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_bref: PcreMatcher = compile_pcre_with("(?<k>[a-z]+)=(unused|[0-9]+):\\k<k>", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(pcre_span_eq(m_bref.find(b"xx foo=42:foo yy"), 3, 13));
 assert!(!m_bref.is_match(b"xx foo=42:bar yy"));
-let m_br_nc: PcreMatcher = compile_pcre_with("(?|(ab)|(cd)(ef))-\\1", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_br_nc: PcreMatcher = compile_pcre_with("(?|(ab)|(cd)(ef))-\\1", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(m_br_nc.is_match(b"ab-ab"));
 assert!(m_br_nc.is_match(b"cdef-cd"));
 assert!(!m_br_nc.is_match(b"cdef-ef"));
-assert!(compile_pcre_with("(?<dup>a)(?<dup>b)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false }).is_err());
-assert!(compile_pcre_with("(a)\\2", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false }).is_err());
+assert!(compile_pcre_with("(?<dup>a)(?<dup>b)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true }).is_err());
+assert!(compile_pcre_with("(a)\\2", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true }).is_err());
 // 3. `RepBytes` handles both disjoint auto-possessified follow and overlapping backtracking (ASCII + UTF-8).
 let m_rb1: PcreMatcher = compile_pcre("(?:ab)+ab")?;
 assert!(pcre_span_eq(m_rb1.find(b"ababab!"), 0, 6));
@@ -1403,26 +1499,26 @@ assert!(!m_rb3.is_match("é".as_bytes()));
 let m_fixed_rep: PcreMatcher = compile_pcre("(?:xyz){3}")?;
 assert!(pcre_span_eq(m_fixed_rep.find(b"--xyzxyzxyz--"), 2, 11));
 // 4. Inline `LookAheadLit`, `LookBehindLit`, `LookAheadSet`, and empty lookarounds.
-let m_la: PcreMatcher = compile_pcre_with("foo(?=bar)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_la: PcreMatcher = compile_pcre_with("foo(?=bar)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(pcre_span_eq(m_la.find(b"foobaz foobar"), 7, 10));
-let m_nla: PcreMatcher = compile_pcre_with("foo(?!bar)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_nla: PcreMatcher = compile_pcre_with("foo(?!bar)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(pcre_span_eq(m_nla.find(b"foobar foobaz"), 7, 10));
-let m_lb: PcreMatcher = compile_pcre_with("(?<=pre_)hit", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_lb: PcreMatcher = compile_pcre_with("(?<=pre_)hit", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(pcre_span_eq(m_lb.find(b" bad_hit pre_hit"), 13, 16));
-let m_nlb: PcreMatcher = compile_pcre_with("(?<!bad_)hit", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_nlb: PcreMatcher = compile_pcre_with("(?<!bad_)hit", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(pcre_span_eq(m_nlb.find(b"bad_hit ok_hit"), 11, 14));
-let m_las: PcreMatcher = compile_pcre_with("fn (?=\\w+)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_las: PcreMatcher = compile_pcre_with("fn (?=\\w+)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(pcre_span_eq(m_las.find(b"fn () fn main"), 6, 9));
-let m_nlas: PcreMatcher = compile_pcre_with("id(?!\\d+)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_nlas: PcreMatcher = compile_pcre_with("id(?!\\d+)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(pcre_span_eq(m_nlas.find(b"id42 id_ok"), 5, 7));
 assert!(compile_pcre("ok(?=)")?.is_match(b"ok"));
 assert!(!compile_pcre("ok(?!)")?.is_match(b"ok"));
 // 5. `count_all` handles zero-width assertions, trailing-NL EOF suppression, and `\K`.
-let m_bol: PcreMatcher = compile_pcre_with("^", PcreOptions { multi_line: true, need_captures: false, case_insensitive: false, dot_all: false, crlf: false })?;
+let m_bol: PcreMatcher = compile_pcre_with("^", PcreOptions { multi_line: true, need_captures: false, case_insensitive: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert_eq!(m_bol.count_all(b"a\nb\n", true), 2);
 assert_eq!(m_bol.count_all(b"a\nb\n", false), 3);
 assert!(!m_bol.has_multiline_match(b"\n", false) == false);
-let m_k: PcreMatcher = compile_pcre_with("ab\\Kcd", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_k: PcreMatcher = compile_pcre_with("ab\\Kcd", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert_eq!(m_k.count_all(b"abcd xx abcd", true), 2);
 Ok(())
 });
@@ -1461,7 +1557,7 @@ assert!(pcre_refused("x{65536}"));
 assert!(pcre_refused("x{2}{3}"));
 assert!(pcre_refused("x{1000}{1000}"));
 assert!(pcre_refused("x+{2}"));
-let m_grp_1m: PcreMatcher = compile_pcre_with("(x{1000}){1000}", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_grp_1m: PcreMatcher = compile_pcre_with("(x{1000}){1000}", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(!m_grp_1m.is_match(b"x"));
 // Fix 8 (A16-P2-2): distinct capture names sharing a branch-reset slot `(?|(?<a>x)|(?<b>y))`.
 let mbr_names: PcreMatcher = compile_pcre("(?|(?<a>x)|(?<b>y))")?;
@@ -1481,7 +1577,7 @@ hay_abc.push(b'a');
 hay_abc.push(b'b');
 }
 hay_abc.push(b'c');
-let m_atom_lin: PcreMatcher = compile_pcre_with("(?>ab)+c", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_atom_lin: PcreMatcher = compile_pcre_with("(?>ab)+c", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(m_atom_lin.try_is_match(&hay_abc)?);
 assert!(pcre_span_eq(m_atom_lin.try_find(&hay_abc)?, 0, 2_200_001));
 let m_atom_bt: PcreMatcher = compile_pcre("(?>ab|cd)+c")?;
@@ -1509,14 +1605,7 @@ let mut redos: Vec<u8> = vec![b'a'; 42];
 redos[40] = b'!';
 redos[41] = b'b';
 let m_evil: PcreMatcher = compile_pcre("(a+)+b")?;
-let mut hit_limit: bool = false;
-match 'try_17: {
-let _ = match m_evil.try_is_match(&redos) { Ok(v) => v, Err(e) => break 'try_17 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit_limit = true;
-}, };
-assert!(hit_limit);
+assert!(matches!(m_evil.try_is_match(&redos), Err(MatchLimitExceeded {  })));
 Ok(())
 });
 }
@@ -1557,14 +1646,10 @@ let lead = extract_lead(&parse_unicode(pat)?, false);
 assert_eq!(&*lead.lit, "ababZ");
 assert!(matches!(lead.lead, LeadSkip::Fold { full: false, fmask: 15, .. }));
 let pc = compile_pcre(pat)?;
-match &pc.plan.start_scan {
-PcreStartScan::Lit { lit, behind_shift } => {
+let PcreStartScan::Lit { lit, behind_shift } = &pc.plan.start_scan else { panic!("pattern assertion failed") };
 assert_eq!(*behind_shift, 0);
 assert_eq!(lit.fmask, 15);
 assert_eq!(&*rt::text::from_utf8_lossy(&lit.bytes), &*lead.lit);
-},
-_ => { assert!(false); },
-}
 let regular = Matcher::compile(pat, CompileOptions { unicode: true, ucp: false, word: false, budget: BudgetMode::ConstBounded, longest: false, dialect: Dialect::Default })?;
 let hay = "..AbAbz1..aBAbZ2";
 assert!(pcre_span_eq(find(&regular, hay), 10, 16));
@@ -1707,10 +1792,7 @@ let skip = compile_pcre("^[A-Z]")?;
 assert!(matches!(skip.plan.buf_pf, PcreBufPf::StartSkip(..)));
 assert_eq!(skip.find_buf_candidate_fast(b"xA\rB", 0, true), 3);
 let nl = compile_pcre("QZX[0-9]\\n")?;
-match &nl.plan.buf_pf {
-PcreBufPf::Lit2 { req2, .. } => { assert!(req2.has_nl); },
-_ => { assert!(false); },
-}
+assert!(matches!(&nl.plan.buf_pf, PcreBufPf::Lit2 { req2, .. } if req2.has_nl));
 assert!(!nl.has_buf_prefilter(false));
 assert!(!nl.line_passes_prefilter(b"QZX1a"));
 let cr = compile_pcre("QZX[0-9]\\r")?;
@@ -1823,11 +1905,8 @@ let y: &[u8] = b"\xc3\xbf";
 assert!(pcre_span_eq(m_377.find(ff), 0, 1));
 assert!(matches!(m_377.find(y), None));
 // `\400` is 0o400 = 256: past one byte, refused exactly as `\1`..`\9` refuse it.
-let refused: bool = match 'try_22: {
-let _ = match compile_pcre("(?-u)\\400") { Ok(v) => v, Err(e) => break 'try_22 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { why, .. }) => why == "octal escape value is greater than 0xFF", };
-assert!(refused);
+let Err(Refused { why, .. }) = compile_pcre("(?-u)\\400") else { panic!("pattern assertion failed") };
+assert_eq!(&*why, "octal escape value is greater than 0xFF");
 // Without `(?-u)` the same escape still names U+0100.
 assert!(pcre_span_eq(compile_pcre("\\400")?.find("\u{0100}".as_bytes()), 0, 2));
 // `\0` keeps PCRE2's two-digit tail, so `\0777` is `?` then `7`.
@@ -1965,11 +2044,7 @@ assert!(sc.budget_exceeded());
 // Neither work budget is spent, so `PCRE_MAX_TRAIL` is what refused this attempt.
 assert!(sc.insns < PCRE_INSN_BUDGET);
 assert!(sc.steps < PCRE_STEP_BUDGET);
-let refused: bool = match 'try_24: {
-let _ = match m.try_find(hay.as_bytes()) { Ok(v) => v, Err(e) => break 'try_24 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(MatchLimitExceeded {  }) => true, };
-assert!(refused);
+assert!(matches!(m.try_find(hay.as_bytes()), Err(MatchLimitExceeded {  })));
 // A short input still matches, and the same scratch starts a fresh budget.
 assert!(pcre_span_eq(m.find_at_scratch(b"aa", 0, &mut sc), 0, 2));
 assert!(!sc.budget_exceeded());
@@ -2006,11 +2081,8 @@ fn pcre_refuses_escaped_assertions_at_the_ast_node_limit() {
 rt::testing::check(|| {
 let mut pat = pcre_repeat_str("\\A", PCRE_MAX_NODES);
 pat.push_str("\\b");
-let refused = match 'try_25: {
-let _ = match compile_pcre(&pat) { Ok(v) => v, Err(e) => break 'try_25 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { from, why, .. }) => from == PCRE_MAX_NODES * 2 && why == "pattern exceeds the 16384 AST node budget", };
-assert!(refused);
+let Err(Refused { from, why, .. }) = compile_pcre(&pat) else { panic!("pattern assertion failed") };
+assert!(from == PCRE_MAX_NODES * 2 && why == "pattern exceeds the 16384 AST node budget");
 Ok(())
 });
 }
@@ -2031,11 +2103,7 @@ assert!(!m1.is_match(b"x"));
 // refusing the unbounded body instead of trapping on u64 overflow.
 let mut p2 = pre;
 p2.push_str("(?<=(?-u:\\xff)(?i:\\21){0})a");
-let refused = match 'try_27: {
-let _ = match compile_pcre(&p2) { Ok(v) => v, Err(e) => break 'try_27 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(Refused { .. }) => true, };
-assert!(refused);
+assert!(pcre_refused(&p2));
 Ok(())
 });
 }
@@ -2088,14 +2156,7 @@ rt::testing::check(|| {
 let hay: Str = pcre_repeat_str("a", 20_000);
 let m: PcreMatcher = compile_pcre("\\X+!")?;
 assert!(!m.is_linear && !m.plan.anchor.ok);
-let mut hit: bool = false;
-match 'try_28: {
-let _ = match m.try_is_match(hay.as_bytes()) { Ok(v) => v, Err(e) => break 'try_28 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit = true;
-}, };
-assert!(hit);
+assert!(matches!(m.try_is_match(hay.as_bytes()), Err(MatchLimitExceeded {  })));
 Ok(())
 });
 }
@@ -2112,14 +2173,7 @@ for _i in 0u64..1000 {
 hay.push_str(&block);
 }
 let m: PcreMatcher = compile_pcre("(?:a|aa)+$")?;
-let mut hit: bool = false;
-match 'try_30: {
-let _ = match m.try_is_match(hay.as_bytes()) { Ok(v) => v, Err(e) => break 'try_30 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit = true;
-}, };
-assert!(hit);
+assert!(matches!(m.try_is_match(hay.as_bytes()), Err(MatchLimitExceeded {  })));
 Ok(())
 });
 }
@@ -2132,14 +2186,7 @@ rt::testing::check(|| {
 let mut hay: Str = Str::lit("a");
 hay.push_str(&pcre_repeat_str("\u{0300}", 50_000));
 let m: PcreMatcher = compile_pcre("^(?:.(?=\\X))+z")?;
-let mut hit: bool = false;
-match 'try_31: {
-let _ = match m.try_is_match(hay.as_bytes()) { Ok(v) => v, Err(e) => break 'try_31 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit = true;
-}, };
-assert!(hit);
+assert!(matches!(m.try_is_match(hay.as_bytes()), Err(MatchLimitExceeded {  })));
 Ok(())
 });
 }
@@ -2151,14 +2198,7 @@ rt::testing::check(|| {
 // 2.7e9 byte compares that fit inside no single start offset's step budget.
 let hay: Str = pcre_repeat_str("a", 4000);
 let m: PcreMatcher = compile_pcre("^(a+)(?:(?=\\1)a)+z")?;
-let mut hit: bool = false;
-match 'try_32: {
-let _ = match m.try_is_match(hay.as_bytes()) { Ok(v) => v, Err(e) => break 'try_32 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit = true;
-}, };
-assert!(hit);
+assert!(matches!(m.try_is_match(hay.as_bytes()), Err(MatchLimitExceeded {  })));
 Ok(())
 });
 }
@@ -2169,14 +2209,7 @@ rt::testing::check(|| {
 // Inside a lookahead, `a{65535,}?` scans 65535 units before it gives one back, at every start.
 let hay: Str = pcre_repeat_str("a", 80_000);
 let m: PcreMatcher = compile_pcre("^(?:(?=a{65535,}?)a)+z")?;
-let mut hit: bool = false;
-match 'try_33: {
-let _ = match m.try_is_match(hay.as_bytes()) { Ok(v) => v, Err(e) => break 'try_33 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit = true;
-}, };
-assert!(hit);
+assert!(matches!(m.try_is_match(hay.as_bytes()), Err(MatchLimitExceeded {  })));
 Ok(())
 });
 }
@@ -2269,24 +2302,10 @@ rt::testing::check(|| {
 // instruction ceiling instead of rescanning the haystack for free.
 let lazy_reps: PcreMatcher = compile_pcre("\\w{65534,65535}?x")?;
 let hay: Str = pcre_repeat_str("a", 200_000);
-let mut hit_lazy: bool = false;
-match 'try_34: {
-let _ = match lazy_reps.try_is_match(hay.as_bytes()) { Ok(v) => v, Err(e) => break 'try_34 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit_lazy = true;
-}, };
-assert!(hit_lazy);
+assert!(matches!(lazy_reps.try_is_match(hay.as_bytes()), Err(MatchLimitExceeded {  })));
 // A possessive run gives nothing back, so every start rescans the whole run for no steps.
 let poss: PcreMatcher = compile_pcre("a++(?:b|c)")?;
-let mut hit_poss: bool = false;
-match 'try_35: {
-let _ = match poss.try_is_match(hay.as_bytes()) { Ok(v) => v, Err(e) => break 'try_35 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit_poss = true;
-}, };
-assert!(hit_poss);
+assert!(matches!(poss.try_is_match(hay.as_bytes()), Err(MatchLimitExceeded {  })));
 Ok(())
 });
 }
@@ -2300,27 +2319,13 @@ let end_anchor: PcreMatcher = compile_pcre("\\w+!$")?;
 assert!(end_anchor.is_linear);
 let mut hay_end: Str = pcre_repeat_str("a", 200_000);
 hay_end.push_str("!x");
-let mut hit_end: bool = false;
-match 'try_36: {
-let _ = match end_anchor.try_is_match(hay_end.as_bytes()) { Ok(v) => v, Err(e) => break 'try_36 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit_end = true;
-}, };
-assert!(hit_end);
+assert!(matches!(end_anchor.try_is_match(hay_end.as_bytes()), Err(MatchLimitExceeded {  })));
 // `a++b++c` is linear too, and every `b` sits inside `follow_mask`, so no run-end skip helps.
 let three: PcreMatcher = compile_pcre("a++b++c")?;
 assert!(three.is_linear);
 let mut hay_three: Str = pcre_repeat_str("a", 100_000);
 hay_three.push_str(&pcre_repeat_str("b", 100_000));
-let mut hit_three: bool = false;
-match 'try_37: {
-let _ = match three.try_is_match(hay_three.as_bytes()) { Ok(v) => v, Err(e) => break 'try_37 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit_three = true;
-}, };
-assert!(hit_three);
+assert!(matches!(three.try_is_match(hay_three.as_bytes()), Err(MatchLimitExceeded {  })));
 Ok(())
 });
 }
@@ -2424,10 +2429,7 @@ fn pcre_option_absence_sentinels_distinguish_some_0_from_none() {
 rt::testing::check(|| {
 // Empty capture at byte 0 (`Some(0)`) must match `\1`, while an unparticipating group (`None`) misses.
 let cap_zero: PcreMatcher = compile_pcre("(?:()|(z))a\\1")?;
-let Some(caps) = cap_zero.captures_at(b"a", 0) else {
-assert!(false);
-return Ok(());
-};
+let Some(caps) = cap_zero.captures_at(b"a", 0) else { panic!("pattern assertion failed") };
 assert!(pcre_span_eq(caps[0], 0, 1));
 assert!(pcre_span_eq(caps[1], 0, 0));
 assert!(matches!(caps[2], None));
@@ -2451,20 +2453,14 @@ assert!(pcre_span_eq(compile_pcre("\\K(?=a)")?.find(b"a"), 0, 0));
 // Loop-guard slots at byte 0 (`Some(0)`) break zero-width repetition without conflating with unset.
 assert!(pcre_span_eq(compile_pcre("(|a)*")?.find(b"a"), 0, 0));
 assert!(pcre_span_eq(compile_pcre("(?:a*)*b")?.find(b"b"), 0, 1));
-let Some(zw_caps) = compile_pcre("((?:))*")?.captures_at(b"a", 0) else {
-assert!(false);
-return Ok(());
-};
+let Some(zw_caps) = compile_pcre("((?:))*")?.captures_at(b"a", 0) else { panic!("pattern assertion failed") };
 assert!(pcre_span_eq(zw_caps[0], 0, 0));
 assert!(pcre_span_eq(zw_caps[1], 0, 0));
 // Lookbehind target offset `Some(0)` must stop at byte 0 rather than scanning forward into `"a"`.
 assert!(pcre_span_eq(compile_pcre("(?<=)a")?.find(b"a"), 0, 1));
 assert!(pcre_span_eq(compile_pcre("(?<=^)a")?.find(b"a"), 0, 1));
 assert!(matches!(compile_pcre("(?<!^)a")?.find(b"a"), None));
-let Some(lb_caps) = compile_pcre("(?<=(a?))a")?.captures_at(b"a", 0) else {
-assert!(false);
-return Ok(());
-};
+let Some(lb_caps) = compile_pcre("(?<=(a?))a")?.captures_at(b"a", 0) else { panic!("pattern assertion failed") };
 assert!(pcre_span_eq(lb_caps[0], 0, 1));
 assert!(pcre_span_eq(lb_caps[1], 0, 0));
 // Lazy `PcreChoice.back_min`: unbounded (`None`) and bounded spans pinned when exceeding `max`.
@@ -2628,14 +2624,7 @@ ok_hay.push_str("b");
 ok_hay.push_str(&long_lit);
 assert!(pcre_span_eq(m.try_find(ok_hay.as_bytes())?, 10_000, 14_097));
 let rep_hay: Str = pcre_repeat_str("a", 50_000);
-let mut hit_limit: bool = false;
-match 'try_45: {
-let _ = match m.try_is_match(rep_hay.as_bytes()) { Ok(v) => v, Err(e) => break 'try_45 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit_limit = true;
-}, };
-assert!(hit_limit);
+assert!(matches!(m.try_is_match(rep_hay.as_bytes()), Err(MatchLimitExceeded {  })));
 let mut work: u64 = 0;
 assert!(matches!(pcre_lit_find_budgeted(&m.plan.anchor.lit, rep_hay.as_bytes(), 0, &mut work, 1000), ScanStep::OverBudget));
 Ok(())
@@ -2651,28 +2640,7 @@ ScanStep::OverBudget => false,
 }
 
 pub(crate) fn pcre_hits_match_limit(m: &PcreMatcher, hay: &[u8]) -> bool {
-let mut hit_is: bool = false;
-match 'try_46: {
-let _ = match m.try_is_match(hay) { Ok(v) => v, Err(e) => break 'try_46 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit_is = true;
-}, };
-let mut hit_find: bool = false;
-match 'try_47: {
-let _ = match m.try_find(hay) { Ok(v) => v, Err(e) => break 'try_47 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit_find = true;
-}, };
-let mut hit_count: bool = false;
-match 'try_48: {
-let _ = match m.try_count_all(hay, false) { Ok(v) => v, Err(e) => break 'try_48 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-hit_count = true;
-}, };
-hit_is && hit_find && hit_count
+matches!(m.try_is_match(hay), Err(MatchLimitExceeded {  })) && matches!(m.try_find(hay), Err(MatchLimitExceeded {  })) && matches!(m.try_count_all(hay, false), Err(MatchLimitExceeded {  }))
 }
 
 #[test]
@@ -2792,7 +2760,7 @@ assert!(!pcre_search_with_budget(&m_start, scan_miss.as_bytes(), 0, &mut sc));
 assert!(sc.budget_exceeded());
 assert!(pcre_span_eq(m_start.find_at_scratch(b"xxaaaac", 0, &mut sc), 2, 7));
 assert!(!sc.budget_exceeded());
-let m_lin: PcreMatcher = compile_pcre_with("aaaa", PcreOptions { case_insensitive: true, need_captures: false, multi_line: false, dot_all: false, crlf: false })?;
+let m_lin: PcreMatcher = compile_pcre_with("aaaa", PcreOptions { case_insensitive: true, need_captures: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(m_lin.is_linear);
 assert!(matches!(m_lin.plan.start_scan, PcreStartScan::Lit { .. }));
 assert!(pcre_span_eq(m_lin.try_find(b"xxAaAay")?, 2, 6));
@@ -2891,64 +2859,27 @@ rt::testing::check(|| {
 let bt: PcreMatcher = compile_pcre("^(a+)(?:(?=\\1)a)+z")?;
 let bt_hay: Str = pcre_repeat_str("a", 4000);
 assert!(matches!(bt.captures_at(bt_hay.as_bytes(), 0), None));
-let mut bt_hit: bool = false;
-match 'try_55: {
-let _ = match bt.try_captures_at(bt_hay.as_bytes(), 0) { Ok(v) => v, Err(e) => break 'try_55 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-bt_hit = true;
-}, };
-assert!(bt_hit);
+assert!(matches!(bt.try_captures_at(bt_hay.as_bytes(), 0), Err(MatchLimitExceeded {  })));
 let mut sc: PcreScratch = bt.scratch();
 assert!(matches!(bt.captures_at_scratch(bt_hay.as_bytes(), 0, &mut sc), None) && sc.budget_exceeded());
-let mut bt_sc_hit: bool = false;
-match 'try_56: {
-let _ = match bt.try_captures_at_scratch(bt_hay.as_bytes(), 0, &mut sc) { Ok(v) => v, Err(e) => break 'try_56 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-bt_sc_hit = true;
-}, };
-assert!(bt_sc_hit);
+assert!(matches!(bt.try_captures_at_scratch(bt_hay.as_bytes(), 0, &mut sc), Err(MatchLimitExceeded {  })));
 assert!(matches!(bt.captures_at_scratch(b"a", 9, &mut sc), None) && !sc.budget_exceeded());
 let lin_ob: PcreMatcher = compile_pcre("\\w+!$")?;
 assert!(lin_ob.is_linear);
 let mut lin_hay: Str = pcre_repeat_str("a", 200_000);
 lin_hay.push_str("!x");
-let mut lin_hit: bool = false;
-match 'try_57: {
-let _ = match lin_ob.try_captures_at(lin_hay.as_bytes(), 0) { Ok(v) => v, Err(e) => break 'try_57 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-lin_hit = true;
-}, };
-assert!(lin_hit);
+assert!(matches!(lin_ob.try_captures_at(lin_hay.as_bytes(), 0), Err(MatchLimitExceeded {  })));
 assert!(matches!(lin_ob.captures_at_scratch(lin_hay.as_bytes(), 0, &mut sc), None) && sc.budget_exceeded());
-let mut lin_sc_hit: bool = false;
-match 'try_58: {
-let _ = match lin_ob.try_captures_at_scratch(lin_hay.as_bytes(), 0, &mut sc) { Ok(v) => v, Err(e) => break 'try_58 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(MatchLimitExceeded {  }) => {
-lin_sc_hit = true;
-}, };
-assert!(lin_sc_hit);
-let lin_nc: PcreMatcher = compile_pcre_with("(foo)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false })?;
+assert!(matches!(lin_ob.try_captures_at_scratch(lin_hay.as_bytes(), 0, &mut sc), Err(MatchLimitExceeded {  })));
+let lin_nc: PcreMatcher = compile_pcre_with("(foo)", PcreOptions { need_captures: false, case_insensitive: false, multi_line: false, dot_all: false, crlf: false, script_extensions: true })?;
 assert!(lin_nc.is_linear);
 let mut sc2: PcreScratch = lin_nc.scratch();
-let Some(c0) = lin_nc.try_captures_at_scratch(b"xxfooyy", 0, &mut sc2)? else {
-assert!(false);
-return Ok(());
-};
+let Some(c0) = lin_nc.try_captures_at_scratch(b"xxfooyy", 0, &mut sc2)? else { panic!("pattern assertion failed") };
 assert!(c0.len() == 2 && pcre_span_eq(c0[0], 2, 5) && matches!(c0[1], None));
 let cap_m: PcreMatcher = compile_pcre("([a-z]+)=([0-9]+)")?;
-let Some(c1) = cap_m.try_captures_at_scratch(b"k=12 m=34", 0, &mut sc2)? else {
-assert!(false);
-return Ok(());
-};
+let Some(c1) = cap_m.try_captures_at_scratch(b"k=12 m=34", 0, &mut sc2)? else { panic!("pattern assertion failed") };
 assert!(c1.len() == 3 && pcre_span_eq(c1[0], 0, 4) && pcre_span_eq(c1[1], 0, 1) && pcre_span_eq(c1[2], 2, 4));
-let Some(c2) = cap_m.captures_at_scratch(b"k=12 m=34", 4, &mut sc2) else {
-assert!(false);
-return Ok(());
-};
+let Some(c2) = cap_m.captures_at_scratch(b"k=12 m=34", 4, &mut sc2) else { panic!("pattern assertion failed") };
 assert!(c2.len() == 3 && pcre_span_eq(c2[0], 5, 9) && pcre_span_eq(c2[1], 5, 6) && pcre_span_eq(c2[2], 7, 9) && !sc2.budget_exceeded());
 assert!(matches!(cap_m.try_captures_at_scratch(b"none", 0, &mut sc2)?, None));
 Ok(())
@@ -2958,19 +2889,51 @@ Ok(())
 #[test]
 fn pcre_crlf_end_of_text_anchors_do_not_split_a_trailing_crlf_pair() {
 rt::testing::check(|| {
-let d_crlf: PcreMatcher = compile_pcre_with("\\r$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true })?;
-let z_crlf: PcreMatcher = compile_pcre_with("\\r\\Z", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true })?;
+let d_crlf: PcreMatcher = compile_pcre_with("\\r$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true, script_extensions: true })?;
+let z_crlf: PcreMatcher = compile_pcre_with("\\r\\Z", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true, script_extensions: true })?;
 assert!(!d_crlf.is_match(b"foo\r\n") && !z_crlf.is_match(b"foo\r\n"));
 assert!(!d_crlf.is_match(b"\r\n") && !z_crlf.is_match(b"\r\n"));
 assert!(pcre_span_eq(d_crlf.find(b"foo\r\r\n"), 3, 4));
 assert!(pcre_span_eq(z_crlf.find(b"foo\r\r\n"), 3, 4));
-assert!(pcre_span_eq(compile_pcre_with("foo$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true })?.find(b"foo\r\n"), 0, 3));
-assert!(pcre_span_eq(compile_pcre_with("foo$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true })?.find(b"foo\r"), 0, 3));
-assert!(pcre_span_eq(compile_pcre_with("foo$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true })?.find(b"foo\n"), 0, 3));
-assert!(pcre_span_eq(compile_pcre_with("^$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true })?.find(b"\n"), 0, 0));
-assert!(pcre_span_eq(compile_pcre_with("\\r\\n$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true })?.find(b"foo\r\n"), 3, 5));
+assert!(pcre_span_eq(compile_pcre_with("foo$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true, script_extensions: true })?.find(b"foo\r\n"), 0, 3));
+assert!(pcre_span_eq(compile_pcre_with("foo$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true, script_extensions: true })?.find(b"foo\r"), 0, 3));
+assert!(pcre_span_eq(compile_pcre_with("foo$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true, script_extensions: true })?.find(b"foo\n"), 0, 3));
+assert!(pcre_span_eq(compile_pcre_with("^$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true, script_extensions: true })?.find(b"\n"), 0, 0));
+assert!(pcre_span_eq(compile_pcre_with("\\r\\n$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true, script_extensions: true })?.find(b"foo\r\n"), 3, 5));
 assert!(pcre_span_eq(compile_pcre("\\r$")?.find(b"foo\r\n"), 3, 4));
 assert!(pcre_span_eq(compile_pcre("\\r\\Z")?.find(b"foo\r\n"), 3, 4));
+Ok(())
+});
+}
+
+#[test]
+fn pcrematcher_unicode_follows_leading_flags_rather_than_end_of_parse_flags() {
+rt::testing::check(|| {
+let cases: [(Str, bool); 24] = [(Str::lit("a(?-u)"), true), (Str::lit("(?-u)a(?u)"), false), (Str::lit("(?-u)(?u)a"), true), (Str::lit("(?u)(?-u)a"), false), (Str::lit("(?i)(?-u)a"), false), (Str::lit("(?-u:a)"), true), (Str::lit("(?-u:)"), true), (Str::lit("(?-u:)(?-u)a"), true), (Str::lit("(?#c)(?-u)a"), false), (Str::lit("(?#c\\)d)(?-u)a"), false), (Str::lit("\\Q\\E(?-u)a"), false), (Str::lit("\\E(?-u)a"), false), (Str::lit("\\Q\\Q\\E(?-u)a"), true), (Str::lit("(?x) # c\n (?-u)a"), false), (Str::lit("(?x) (?#c) \\Q\\E (?-u)a"), false), (Str::lit("(?x)\u{00a0}(?-u)a"), true), (Str::lit("(?x)(?-x) (?-u)a"), true), (Str::lit("(?-u)a|b"), false), (Str::lit("a|(?-u)b"), true), (Str::lit("|(?-u)"), true), (Str::lit("()"), true), (Str::lit("(?-u)"), false), (Str::lit("(?-u:\\xff)"), false), (Str::lit("(?-u:\\X)"), false)];
+for (pat, want_u) in cases.iter() {
+let m: PcreMatcher = compile_pcre(pat)?;
+assert!(m.unicode == *want_u);
+}
+let opts = PcreOptions { case_insensitive: true, multi_line: true, dot_all: true, crlf: true, need_captures: true, script_extensions: true };
+assert!(compile_pcre_with("a(?-u)", opts)?.unicode);
+assert!(!compile_pcre_with("(?-u)a(?u)", opts)?.unicode);
+assert!(!compile_pcre_with("(?x) # c\n (?-u)a", opts)?.unicode);
+let lead_wb: PcreMatcher = compile_pcre("(?-u)\\B(?u)")?;
+assert!(!lead_wb.unicode);
+assert!(pcre_span_eq(lead_wb.find("x\u{00df}y".as_bytes()), 2, 2));
+assert!(pcre_span_eq(compile_pcre("(?#c)\\Q\\E(?-u)\\B(?u)")?.find("x\u{00df}y".as_bytes()), 2, 2));
+let trail_a: PcreMatcher = compile_pcre("a(?-u)")?;
+assert!(trail_a.unicode);
+assert!(pcre_span_eq(trail_a.find("\u{00e9}a".as_bytes()), 2, 3));
+// Non-leading `a|(?-u)\B` stays consistent with scoped `(?-u:\B)`.
+let alt_wb: PcreMatcher = compile_pcre("a|(?-u)\\B")?;
+let scoped_wb: PcreMatcher = compile_pcre("(?-u:\\B)")?;
+assert!(alt_wb.unicode);
+assert!(scoped_wb.unicode);
+assert!(matches!(alt_wb.find("x\u{00df}y".as_bytes()), None));
+assert!(matches!(scoped_wb.find("x\u{00df}y".as_bytes()), None));
+assert!(pcre_span_eq(alt_wb.find_at("x\u{00df}y".as_bytes(), 2), 2, 2));
+assert!(pcre_span_eq(scoped_wb.find_at("x\u{00df}y".as_bytes(), 2), 2, 2));
 Ok(())
 });
 }

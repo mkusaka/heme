@@ -89,6 +89,9 @@ h.frame_buf.clear();
 pub(crate) fn r7_set_host_deadline(h: &mut Host, dl: u64) {
 h.frame_stream.deadline = dl;
 let mut d: Decoder = h.frame_stream.cursor;
+if d.key_hold_due != 0 {
+d.key_hold_due = dl;
+}
 d.mode = match d.mode {
 InputMode::Key => InputMode::Key,
 InputMode::Paste { body, deadline: _, seen } => InputMode::Paste { body, deadline: dl, seen },
@@ -228,10 +231,10 @@ assert!(e3a == ti_typed(b'a' as u32, 0));
 assert!(matches!(e3b, Event::None));
 assert!(matches!(s3.cursor.mode, InputMode::CsiDrain(_)));
 assert_eq!(s3.wait_deadline(0), 100 + REPLY_TIMEOUT_NS);
-// 4. Staying in Key mode with unchanged length and Event.None preserves the existing ESC timer.
+// 4. Staying in Key mode on a short prefix with unchanged length preserves the ESC timer.
 let mut s4: InputStream = input_stream();
 let mut b4: Bytes = Bytes::with_capacity(16);
-rt::push_bytes(&mut b4, "a\u{1b}[1;5".as_bytes());
+rt::push_bytes(&mut b4, "a\u{1b}[".as_bytes());
 let e4a: Event = r7_decode(&mut s4, &b4, 100);
 let e4b: Event = r7_decode(&mut s4, &b4, 10_000_100);
 assert!(e4a == ti_typed(b'a' as u32, 0));
@@ -452,7 +455,7 @@ for _i in 0u64..254 {
 rt::push_byte(&mut csi, b'9');
 }
 host_note_input_bytes_at(&mut h, &csi, 900, false);
-let csi_256_not_drain: bool = host_defer_report(&h) && matches!(h.frame_stream.cursor.mode, InputMode::Key) && host_frame_deadline(&h) == 900 + ESC_TIMEOUT_NS;
+let csi_256_not_drain: bool = host_defer_report(&h) && matches!(h.frame_stream.cursor.mode, InputMode::Key) && host_frame_deadline(&h) == 900 + REPLY_TIMEOUT_NS;
 host_note_input_bytes_at(&mut h, b"9", 900, false);
 let csi_257_drain: bool = host_defer_report(&h) && matches!(h.frame_stream.cursor.mode, InputMode::CsiDrain(_));
 host_note_input_bytes_at(&mut h, b"m", 901, false);
@@ -570,7 +573,7 @@ false
 let mut eh: Encoder = new_encoder(false);
 eh.depth = ColorDepth::C256;
 let _ = r7_define(&mut eh, &vec![0xff0000, 0x0000ff]);
-let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, win: win_console_empty() };
+let mut h = Host { guard: HostGuard {  }, in_fd: -1, out_fd: fds.write, active: true, status: 0, owns_cleanup: true, opts: HostOptions { mouse: true, kitty: true, probes: true, inline: 0 }, pending_resize: false, pending_resume: false, last_read_synthetic: false, frame_stream: input_stream(), frame_buf: Bytes::with_capacity(HOST_FRAME_CAP as usize), cursor_shape_set: false, cursor_color_set: false, progress_set: false, inline_rows: 0, entered: false, last_size: Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 }, size_probed: false, win: win_console_empty() };
 let s1: bool = h.set_palette(&mut eh);
 let _ = ot_read_avail(fds.read);
 palette_heard(&mut eh, Event::Palette { slot: 17, rgb: 0x0000ff });
@@ -861,17 +864,17 @@ let paste_exp_ok: bool = {
 let mut h: Host = host_from_fds(-1, -1);
 host_note_input_bytes_at(&mut h, b"\x1b[20", 1_000, false);
 let partial: bool = h.frame_buf.len() == 4 && !host_in_paste(&h) && host_defer_report(&h);
-host_expire_framing_at(&mut h, 1_000 + ESC_TIMEOUT_NS);
+host_expire_framing_at(&mut h, 1_000 + REPLY_TIMEOUT_NS);
 let cleared: bool = h.frame_buf.is_empty() && !host_defer_report(&h);
-host_note_input_bytes_at(&mut h, b"0~", 1_000 + ESC_TIMEOUT_NS, false);
+host_note_input_bytes_at(&mut h, b"0~", 1_000 + REPLY_TIMEOUT_NS, false);
 let no_paste: bool = !host_in_paste(&h) && !host_defer_report(&h) && host_frame_deadline(&h) == 0;
 // Empty timeout tick clears stale partial opener; without a tick, delayed bytes probe first and enter paste (matching decode).
 host_note_input_bytes_at(&mut h, b"\x1b[20", 20_000_000, false);
-host_note_input_bytes_at(&mut h, b"", 20_000_000 + ESC_TIMEOUT_NS, false);
+host_note_input_bytes_at(&mut h, b"", 20_000_000 + REPLY_TIMEOUT_NS, false);
 let empty_cleared: bool = h.frame_buf.is_empty() && !host_defer_report(&h);
-host_note_input_bytes_at(&mut h, b"0~", 20_000_000 + ESC_TIMEOUT_NS, false);
+host_note_input_bytes_at(&mut h, b"0~", 20_000_000 + REPLY_TIMEOUT_NS, false);
 let no_paste_after_empty: bool = !host_in_paste(&h) && host_frame_deadline(&h) == 0;
-let t_late: u64 = 50_000_000 + ESC_TIMEOUT_NS;
+let t_late: u64 = 50_000_000 + REPLY_TIMEOUT_NS;
 host_note_input_bytes_at(&mut h, b"\x1b[20", 50_000_000, false);
 host_note_input_bytes_at(&mut h, b"0~", t_late, false);
 let paste_direct: bool = host_in_paste(&h) && host_defer_report(&h) && host_frame_deadline(&h) == t_late + PASTE_TIMEOUT_NS;
@@ -1096,10 +1099,8 @@ let t20: u64 = 20_000_000;
 let t23: u64 = 23_000_000;
 let t25: u64 = ESC_TIMEOUT_NS;
 let t30: u64 = 30_000_000;
-let t35: u64 = 35_000_000;
 let t40: u64 = 40_000_000;
 let t45: u64 = 45_000_000;
-let t46: u64 = 46_000_000;
 let t50: u64 = 50_000_000;
 let t65: u64 = 65_000_000;
 let t275: u64 = ESC_TIMEOUT_NS + REPLY_TIMEOUT_NS;
@@ -1111,19 +1112,19 @@ let esc_key: Event = ti_key(KEY_ESCAPE, 0);
 {
 let mut h: Host = host_from_fds(-1, -1);
 let mut big: [u8; 64] = [0u8; 64];
-// 1. `ESC[20` at 0 ms, pending resize at 20 ms -> deferred until 25 ms; `0~` at 23 ms opens
+// 1. `ESC[20` at 0 ms, pending resize at 20 ms -> deferred to 250 ms; `0~` at 23 ms opens
 //    paste on Host, InputStream, and Screen and keeps deferring until `ESC[201~`.
 let mut s1: InputStream = input_stream();
 let mut b1: Bytes = Bytes::with_capacity(64);
 let mut u1: Screen = r7_screen();
 host_note_input_bytes_at(&mut h, b"\x1b[20", 0, false);
 rt::push_bytes(&mut b1, b"\x1b[20");
-let s1_p: bool = matches!(r7_decode(&mut s1, &b1, 0), Event::None) && s1.wait_deadline(0) == t25;
+let s1_p: bool = matches!(r7_decode(&mut s1, &b1, 0), Event::None) && s1.wait_deadline(0) == REPLY_TIMEOUT_NS;
 u1.keys_from_start();
-let u1_p: bool = matches!(u1.read_event_at(b"\x1b[20", 0), Event::None) && u1.wait_deadline(0) == t25;
+let u1_p: bool = matches!(u1.read_event_at(b"\x1b[20", 0), Event::None) && u1.wait_deadline(0) == REPLY_TIMEOUT_NS;
 h.pending_resize = true;
 host_expire_framing_at(&mut h, t20);
-let def_at_20: bool = host_defer_report(&h) && matches!(h.frame_stream.cursor.mode, InputMode::Key) && host_frame_deadline(&h) == t25 && host_effective_deadline(&h, 0) == t25 && !host_continue_after_timeout_at(&mut h, t20, true, t20) && h.pending_resize;
+let def_at_20: bool = host_defer_report(&h) && matches!(h.frame_stream.cursor.mode, InputMode::Key) && host_frame_deadline(&h) == REPLY_TIMEOUT_NS && host_effective_deadline(&h, 0) == REPLY_TIMEOUT_NS && !host_continue_after_timeout_at(&mut h, t20, true, t20) && h.pending_resize;
 host_expire_framing_at(&mut h, t25 - 1);
 let def_before_25: bool = host_defer_report(&h) && matches!(h.frame_stream.cursor.mode, InputMode::Key);
 host_note_input_bytes_at(&mut h, b"0~", t23, false);
@@ -1146,7 +1147,7 @@ rt::push_bytes(&mut b1, rep);
 let s1_res: bool = r7_decode_report(&mut s1, &b1, t40) == want_resize && s1.cursor.saved_len == 0;
 r7_keys_report(&mut u1, &mut h);
 let u1_res: bool = u1.read_event_at(rep, t40) == want_resize && u1.cols == 100 && u1.rows == 30;
-// 2. `ESC[20` at 0 ms, `0~` at 46 ms with NO intervening tick -> all three enter paste;
+// 2. `ESC[20` at 0 ms, `0~` at 275 ms with NO intervening tick -> all three enter paste;
 //    Windows `win_host_read_loop` polls with 0 ms and drains `0~` instead of emitting resize.
 let mut s2: InputStream = input_stream();
 let mut b2: Bytes = Bytes::with_capacity(64);
@@ -1161,31 +1162,31 @@ let mut st_w: WinConsoleState = win_console_empty();
 let mut pr_w: bool = h.pending_resize;
 let mut rep_w: bool = false;
 let mut w_ms: Vec<u32> = Vec::new();
-let rc_w: i64 = win_host_read_loop(&mut st_w, &mut pr_w, &mut rep_w, host_defer_report(&h), t46, host_effective_deadline(&h, 0), host_defer_cap_ns(&h), &mut big, |ms| {
+let rc_w: i64 = win_host_read_loop(&mut st_w, &mut pr_w, &mut rep_w, host_defer_report(&h), t275, host_effective_deadline(&h, 0), host_defer_cap_ns(&h), &mut big, |ms| {
 w_ms.push(ms);
-(WIN_WAIT_OBJECT_0, t46)
+(WIN_WAIT_OBJECT_0, t275)
 }, || 2, |batch, _want| {
 batch.items[0] = win_key_record(1, 1, 48);
 batch.items[1] = win_key_record(1, 1, 126);
 2
 }, || winsize_cells(100, 30));
 let win_late_ok: bool = rc_w == 2 && !rep_w && pr_w && w_ms.len() == 1 && w_ms[0] == 0 && &big[..2] == b"0~";
-host_note_input_bytes_at(&mut h, b"0~", t46, false);
-let h2_in: bool = host_in_paste(&h) && host_defer_report(&h) && h.pending_resize && host_frame_deadline(&h) == t46 + PASTE_TIMEOUT_NS;
+host_note_input_bytes_at(&mut h, b"0~", t275, false);
+let h2_in: bool = host_in_paste(&h) && host_defer_report(&h) && h.pending_resize && host_frame_deadline(&h) == t275 + PASTE_TIMEOUT_NS;
 rt::push_bytes(&mut b2, b"0~");
-let s2_in: bool = matches!(r7_decode(&mut s2, &b2, t46), Event::None) && matches!(s2.cursor.mode, InputMode::Paste { .. }) && s2.wait_deadline(0) == t46 + PASTE_TIMEOUT_NS;
+let s2_in: bool = matches!(r7_decode(&mut s2, &b2, t275), Event::None) && matches!(s2.cursor.mode, InputMode::Paste { .. }) && s2.wait_deadline(0) == t275 + PASTE_TIMEOUT_NS;
 u2.keys_from_start();
-let u2_in: bool = matches!(u2.read_event_at(b"0~", t46), Event::None) && matches!(u2.keys.mode, InputMode::Paste { .. }) && u2.wait_deadline(0) == t46 + PASTE_TIMEOUT_NS;
+let u2_in: bool = matches!(u2.read_event_at(b"0~", t275), Event::None) && matches!(u2.keys.mode, InputMode::Paste { .. }) && u2.wait_deadline(0) == t275 + PASTE_TIMEOUT_NS;
 // Committed paste still expires before scanning bytes arriving at/after its deadline (matching decoder_expire).
-let t_pexp: u64 = t46 + PASTE_TIMEOUT_NS;
+let t_pexp: u64 = t275 + PASTE_TIMEOUT_NS;
 host_note_input_bytes_at(&mut h, b"\x1b]11;rgb:aa/", t_pexp, false);
 rt::push_bytes(&mut b2, b"\x1b]11;rgb:aa/");
 let _ = r7_decode(&mut s2, &b2, t_pexp);
 let h2_comm_exp: bool = !host_in_paste(&h) && r7_host_is_osc(&h) && host_frame_deadline(&h) == t_pexp + REPLY_TIMEOUT_NS && matches!(s2.cursor.mode, InputMode::String { .. });
 host_note_input_bytes_at(&mut h, b"\x07", t_pexp + 1, false);
 h.pending_resize = false;
-// Contrast: when `ESC[20` times out at 25 ms and emits resize at 30 ms, decoder flushes Unknown
-// then Resize with `saved_len == 0`, so a later `0~` at 35 ms does not open paste.
+// Contrast: when `ESC[20` times out at 250 ms and emits resize at 275 ms, decoder flushes
+// Unknown then Resize with `saved_len == 0`, so a later `0~` at 280 ms does not open paste.
 let mut s2c: InputStream = input_stream();
 let mut b2c: Bytes = Bytes::with_capacity(64);
 let mut u2c: Screen = r7_screen();
@@ -1195,17 +1196,17 @@ let _ = r7_decode(&mut s2c, &b2c, 0);
 u2c.keys_from_start();
 let _ = u2c.read_event_at(b"\x1b[20", 0);
 h.pending_resize = true;
-let h2c_cont: bool = host_continue_after_timeout_at(&mut h, 0, true, t30) && !host_defer_report(&h) && r7_host_is_idle(&h);
+let h2c_cont: bool = host_continue_after_timeout_at(&mut h, 0, true, t275) && !host_defer_report(&h) && r7_host_is_idle(&h);
 h.pending_resize = false;
 rt::push_bytes(&mut b2c, rep);
-let s2c_u: bool = matches!(r7_decode_report(&mut s2c, &b2c, t30), Event::Unknown(_)) && s2c.cursor.saved_len == 0;
-let s2c_r: bool = r7_decode_report(&mut s2c, &b2c, t30) == want_resize && s2c.deadline == 0;
+let s2c_u: bool = matches!(r7_decode_report(&mut s2c, &b2c, t275), Event::Unknown(_)) && s2c.cursor.saved_len == 0;
+let s2c_r: bool = r7_decode_report(&mut s2c, &b2c, t275) == want_resize && s2c.deadline == 0;
 r7_keys_report(&mut u2c, &mut h);
-let u2c_u: bool = matches!(u2c.read_event_at(rep, t30), Event::Unknown(_)) && u2c.keys.saved_len == 0;
-let u2c_r: bool = u2c.read_event_at(b"", t30) == want_resize && u2c.esc_due == 0;
-host_note_input_bytes_at(&mut h, b"0~", t35, false);
+let u2c_u: bool = matches!(u2c.read_event_at(rep, t275), Event::Unknown(_)) && u2c.keys.saved_len == 0;
+let u2c_r: bool = u2c.read_event_at(b"", t275) == want_resize && u2c.esc_due == 0;
+host_note_input_bytes_at(&mut h, b"0~", t280, false);
 rt::push_bytes(&mut b2c, b"0~");
-let s2c_plain: bool = r7_decode(&mut s2c, &b2c, t35) == ti_typed(b'0' as u32, 0) && r7_decode(&mut s2c, &b2c, t35) == ti_typed(b'~' as u32, 0);
+let s2c_plain: bool = r7_decode(&mut s2c, &b2c, t280) == ti_typed(b'0' as u32, 0) && r7_decode(&mut s2c, &b2c, t280) == ti_typed(b'~' as u32, 0);
 let h2c_plain: bool = !host_in_paste(&h) && !host_defer_report(&h);
 // 3. `ESC` at 0 ms, pending resize at 20 ms, `]x\x1b[200~\x07` at 23 ms -> deferred until BEL,
 //    no Alt+], no nested paste on Host, InputStream, or Screen.
@@ -1961,12 +1962,12 @@ assert!(!win_should_continue_zero_byte_batch(34, 0, 0));
 assert!(!win_should_continue_zero_byte_batch(34, 32, WIN_EXPIRED_DRAIN_CAP));
 let t20: u64 = 20_000_000;
 let t25: u64 = ESC_TIMEOUT_NS;
-let t46: u64 = 46_000_000;
+let t_exp: u64 = REPLY_TIMEOUT_NS + 21_000_000;
 let focus_rec: WinInputRecord = WinInputRecord { event_type: rt::sys::WIN_FOCUS_EVENT, pad: 0, d0: 1, d1: 0, d2: 0, d3: 0 };
 let mut big: [u8; 64] = [0u8; 64];
 {
 let mut h: Host = host_from_fds(-1, -1);
-// 1. At 46 ms, 32 non-text records followed by `0~` (34 queued) past an expired 25 ms CSI
+// 1. At 271 ms, 32 non-text records followed by `0~` (34 queued) past an expired 250 ms CSI
 //    deadline drains both batches with 0 ms waits and enters paste without emitting resize.
 host_note_input_bytes_at(&mut h, b"\x1b[20", 0, false);
 h.pending_resize = true;
@@ -1976,9 +1977,9 @@ let mut rep1: bool = false;
 let mut w1_ms: Vec<u32> = Vec::new();
 let mut p1_step: u32 = 0;
 let mut r1_step: u32 = 0;
-let rc1: i64 = win_host_read_loop(&mut st1, &mut pr1, &mut rep1, host_defer_report(&h), t46, host_effective_deadline(&h, 0), host_defer_cap_ns(&h), &mut big, |ms| {
+let rc1: i64 = win_host_read_loop(&mut st1, &mut pr1, &mut rep1, host_defer_report(&h), t_exp, host_effective_deadline(&h, 0), host_defer_cap_ns(&h), &mut big, |ms| {
 w1_ms.push(ms);
-(WIN_WAIT_OBJECT_0, t46)
+(WIN_WAIT_OBJECT_0, t_exp)
 }, || {
 p1_step = p1_step + 1;
 if p1_step == 1 {
@@ -2000,7 +2001,7 @@ batch.items[1] = win_key_record(1, 1, 126);
 }
 }, || winsize_cells(100, 30));
 let drained_ok: bool = rc1 == 2 && !rep1 && pr1 && &big[..2] == b"0~" && w1_ms.len() == 2 && w1_ms[0] == 0 && w1_ms[1] == 0 && p1_step == 2 && r1_step == 2;
-host_note_input_bytes_at(&mut h, b"0~", t46, false);
+host_note_input_bytes_at(&mut h, b"0~", t_exp, false);
 let entered_paste: bool = host_in_paste(&h) && host_defer_report(&h) && h.pending_resize;
 r7_reset_host_frame(&mut h);
 // 2. Exactly 32 non-text records with nothing queued after probes once more at 0 ms and
@@ -2010,13 +2011,14 @@ let mut st2: WinConsoleState = win_console_empty();
 let mut pr2: bool = true;
 let mut rep2: bool = false;
 let mut w2_ms: Vec<u32> = Vec::new();
-let rc2: i64 = win_host_read_loop(&mut st2, &mut pr2, &mut rep2, host_defer_report(&h), t46, host_effective_deadline(&h, 0), host_defer_cap_ns(&h), &mut big, |ms| {
+let rc2: i64 = win_host_read_loop(&mut st2, &mut pr2, &mut rep2, host_defer_report(&h), t_exp, host_effective_deadline(&h, 0), host_defer_cap_ns(&h), &mut big, |ms| {
 w2_ms.push(ms);
-if w2_ms.len() == 1 {
-(WIN_WAIT_OBJECT_0, t46)
+let rc = if w2_ms.len() == 1 {
+WIN_WAIT_OBJECT_0
 } else {
-(WIN_WAIT_TIMEOUT, t46)
-}
+WIN_WAIT_TIMEOUT
+};
+(rc, t_exp)
 }, || 32, |batch, _want| {
 for i in 0u64..32 {
 batch.items[i as usize] = focus_rec;
@@ -2026,10 +2028,10 @@ batch.items[i as usize] = focus_rec;
 let empty_tail_ok: bool = rc2 == 0 && !rep2 && pr2 && w2_ms.len() == 2 && w2_ms[0] == 0 && w2_ms[1] == 0;
 r7_reset_host_frame(&mut h);
 h.pending_resize = false;
-// 3. `ESC`, CSI (`ESC[20`), and SS3 (`ESC O 1`) at 0 ms with pending resizes at 20 ms pass
-//    5 ms remaining (exact `ESC_TIMEOUT_NS` = 25 ms, NOT 10 ms / 30 ms) to both the POSIX
-//    nanosecond wait helper (`host_wait_timeout_ns`) and the Windows wait loop
-//    (`win_wait_timeout_ms` / `win_host_read_loop`), and unblock on timeout at 25 ms.
+// 3. `ESC` and SS3 (`ESC O 1`) at 0 ms with pending resizes at 20 ms pass 5 ms remaining
+//    (exact `ESC_TIMEOUT_NS` = 25 ms, NOT 10 ms / 30 ms) to both `host_wait_timeout_ns`
+//    and `win_wait_timeout_ms` / `win_host_read_loop` and unblock at 25 ms; `ESC[20` holds
+//    directly to `REPLY_TIMEOUT_NS` (250 ms; 230 ms left at 20 ms, 5 ms left at 245 ms).
 assert_eq!(host_wait_timeout_ns(t20, 0), -1);
 assert_eq!(host_wait_timeout_ns(t25, t25), 0);
 host_note_input_bytes_at(&mut h, b"\x1b", 0, false);
@@ -2043,7 +2045,8 @@ host_expire_framing_at(&mut h, t20);
 h.pending_resize = true;
 let csi_cap: u64 = host_defer_cap_ns(&h);
 let csi_eff: u64 = host_effective_deadline(&h, 0);
-let csi_wait_ok: bool = csi_cap == t25 && csi_eff == t25 && host_wait_timeout_ns(t20, csi_eff) == 5_000_000 && win_wait_timeout_ms(t20, csi_eff) == 5 && r7_win_wait_at_20(csi_eff, csi_cap, t20, t25) && host_continue_after_timeout_at(&mut h, 0, true, t25) && !host_defer_report(&h);
+let t245: u64 = REPLY_TIMEOUT_NS - 5_000_000;
+let csi_wait_ok: bool = csi_cap == REPLY_TIMEOUT_NS && csi_eff == REPLY_TIMEOUT_NS && host_wait_timeout_ns(t20, csi_eff) == 230_000_000 && win_wait_timeout_ms(t20, csi_eff) == 230 && r7_win_wait_at_20(csi_eff, csi_cap, t245, REPLY_TIMEOUT_NS) && !host_continue_after_timeout_at(&mut h, 0, true, t25) && host_defer_report(&h) && host_continue_after_timeout_at(&mut h, 0, true, REPLY_TIMEOUT_NS) && !host_defer_report(&h);
 host_note_input_bytes_at(&mut h, b"\x1bO1", 0, false);
 host_expire_framing_at(&mut h, t20);
 h.pending_resize = true;
@@ -2565,8 +2568,8 @@ let sp1: bool = host_defer_report(&h) && !host_in_paste(&h);
 host_note_input_bytes_at(&mut h, b"\x1b[?1u", t5, false);
 rt::push_bytes(&mut b3, b"\x1b[?1u");
 let s3_k: bool = r7_decode(&mut s3, &b3, t5) == kitty_ev;
-let s3_saved: bool = matches!(r7_decode(&mut s3, &b3, t5), Event::None) && s3.cursor.saved_len == 4 && s3.wait_deadline(0) == t5 + t25;
-let sp2: bool = host_defer_report(&h) && !host_in_paste(&h) && h.frame_stream.cursor.saved_len == 4 && h.frame_buf.is_empty() && host_frame_deadline(&h) == t5 + t25;
+let s3_saved: bool = matches!(r7_decode(&mut s3, &b3, t5), Event::None) && s3.cursor.saved_len == 4 && s3.wait_deadline(0) == REPLY_TIMEOUT_NS;
+let sp2: bool = host_defer_report(&h) && !host_in_paste(&h) && h.frame_stream.cursor.saved_len == 4 && h.frame_buf.is_empty() && host_frame_deadline(&h) == REPLY_TIMEOUT_NS;
 h.pending_resize = true;
 let sp_def_mid: bool = !host_continue_after_timeout_at(&mut h, t10, true, t10) && host_defer_report(&h);
 host_note_input_bytes_at(&mut h, b"0~abc", t15, false);
@@ -2582,14 +2585,14 @@ h.pending_resize = false;
 rt::push_bytes(&mut b3, rep);
 let s3_res: bool = r7_decode_report(&mut s3, &b3, t45) == want_resize;
 split_ok = sp1 && s3_k && s3_saved && sp2 && sp_def_mid && s3_p && sp3 && sp_def_paste && s3_done && sp_rel && s3_res;
-// 4. ESC[20 ESC[?1u alone keeps host_defer_report true until exact 25 ms expiry.
+// 4. ESC[20 ESC[?1u alone keeps host_defer_report true until exact 250 ms expiry.
 host_note_input_bytes_at(&mut h, b"\x1b[20\x1b[?1u", 0, false);
-let al_open: bool = host_defer_report(&h) && !host_in_paste(&h) && h.frame_stream.cursor.saved_len == 4 && h.frame_buf.is_empty() && host_frame_deadline(&h) == t25;
-host_expire_framing_at(&mut h, t25 - 1);
+let al_open: bool = host_defer_report(&h) && !host_in_paste(&h) && h.frame_stream.cursor.saved_len == 4 && h.frame_buf.is_empty() && host_frame_deadline(&h) == REPLY_TIMEOUT_NS;
+host_expire_framing_at(&mut h, REPLY_TIMEOUT_NS - 1);
 let al_before: bool = host_defer_report(&h) && h.frame_stream.cursor.saved_len == 4;
-host_expire_framing_at(&mut h, t25);
+host_expire_framing_at(&mut h, REPLY_TIMEOUT_NS);
 let al_after: bool = !host_defer_report(&h) && r7_host_is_idle(&h) && host_frame_deadline(&h) == 0;
-host_note_input_bytes_at(&mut h, b"0~", t25, false);
+host_note_input_bytes_at(&mut h, b"0~", REPLY_TIMEOUT_NS, false);
 let al_no_paste: bool = !host_in_paste(&h) && !host_defer_report(&h);
 alone_ok = al_open && al_before && al_after && al_no_paste;
 // 5. Large paste keeps Host.frame_buf bounded (0 bytes without tail prefix, <= 5 with split close).
@@ -2649,11 +2652,12 @@ Ok(())
 }
 
 #[test]
-fn r7_host_defers_partial_alt_utf_8_linux_f1_x10_mouse_and_utf_8_until_complete_or_25_ms() {
+fn r7_host_defers_partial_alt_utf_8_linux_f1_x10_mouse_and_utf_8_until_complete_or_timeout() {
 rt::testing::check(|| {
 let t10: u64 = 10_000_000;
 let t20: u64 = 20_000_000;
 let t25: u64 = ESC_TIMEOUT_NS;
+let t250: u64 = REPLY_TIMEOUT_NS;
 let alt_utf_head: [u8; 2] = [0x1b, 0xc3];
 let utf_head: [u8; 1] = [0xc3];
 let utf_tail: [u8; 1] = [0xa9];
@@ -2675,14 +2679,14 @@ let mut ba: Bytes = Bytes::with_capacity(16);
 host_note_input_bytes_at(&mut h, &alt_utf_head[..2], 0, false);
 rt::push_bytes(&mut ba, &alt_utf_head[..2]);
 h.pending_resize = true;
-let a_open: bool = host_defer_report(&h) && host_frame_deadline(&h) == t25 && host_effective_deadline(&h, 0) == t25 && matches!(r7_decode(&mut sa, &ba, 0), Event::None) && !host_continue_after_timeout_at(&mut h, 0, true, t20);
+let a_open: bool = host_defer_report(&h) && host_frame_deadline(&h) == t250 && host_effective_deadline(&h, 0) == t250 && matches!(r7_decode(&mut sa, &ba, 0), Event::None) && !host_continue_after_timeout_at(&mut h, 0, true, t20);
 host_note_input_bytes_at(&mut h, &utf_tail[..1], t20, false);
 rt::push_bytes(&mut ba, &utf_tail[..1]);
 let a_done: bool = !host_defer_report(&h) && r7_host_is_idle(&h) && host_frame_deadline(&h) == 0 && r7_decode(&mut sa, &ba, t20) == ti_typed(0xe9, MOD_ALT);
 host_note_input_bytes_at(&mut h, &alt_utf_head[..2], 0, false);
-host_expire_framing_at(&mut h, t25 - 1);
+host_expire_framing_at(&mut h, t250 - 1);
 let a_hold: bool = host_defer_report(&h);
-host_expire_framing_at(&mut h, t25);
+host_expire_framing_at(&mut h, t250);
 let a_exp: bool = !host_defer_report(&h) && r7_host_is_idle(&h);
 h.pending_resize = false;
 alt_utf_ok = a_open && a_done && a_hold && a_exp;
@@ -2733,18 +2737,24 @@ let mut bu: Bytes = Bytes::with_capacity(16);
 host_note_input_bytes_at(&mut h, &utf_head[..1], 0, false);
 rt::push_bytes(&mut bu, &utf_head[..1]);
 h.pending_resize = true;
-let u_open: bool = host_defer_report(&h) && host_frame_deadline(&h) == t25 && host_effective_deadline(&h, 0) == t25 && matches!(r7_decode(&mut su, &bu, 0), Event::None) && !host_continue_after_timeout_at(&mut h, 0, true, t20);
+let u_open: bool = host_defer_report(&h) && host_frame_deadline(&h) == t250 && host_effective_deadline(&h, 0) == t250 && matches!(r7_decode(&mut su, &bu, 0), Event::None) && !host_continue_after_timeout_at(&mut h, 0, true, t20);
 host_note_input_bytes_at(&mut h, &utf_tail[..1], t20, false);
 rt::push_bytes(&mut bu, &utf_tail[..1]);
 let u_done: bool = !host_defer_report(&h) && r7_host_is_idle(&h) && host_frame_deadline(&h) == 0 && r7_decode(&mut su, &bu, t20) == ti_typed(0xe9, 0);
 host_note_input_bytes_at(&mut h, &mix_utf[..2], 0, false);
-let u_mix: bool = host_defer_report(&h) && h.frame_buf.len() == 1 && host_frame_deadline(&h) == t25;
-host_expire_framing_at(&mut h, t25 - 1);
+let u_mix: bool = host_defer_report(&h) && h.frame_buf.len() == 1 && host_frame_deadline(&h) == t250;
+host_expire_framing_at(&mut h, t250 - 1);
 let u_hold: bool = host_defer_report(&h);
-host_expire_framing_at(&mut h, t25);
+host_expire_framing_at(&mut h, t250);
 let u_exp: bool = !host_defer_report(&h) && r7_host_is_idle(&h);
 h.pending_resize = false;
-utf8_ok = u_open && u_done && u_mix && u_hold && u_exp;
+host_note_input_bytes_at(&mut h, b"\xe2", 0, false);
+h.pending_resume = true;
+h.sync_input_deadline(t250 + t10);
+host_note_input_bytes_at(&mut h, b"\x9c", t20, false);
+let u_sync: bool = host_effective_deadline(&h, 0) == t250 + t10 && host_continue_after_timeout_at(&mut h, 0, true, t250 + t10) && r7_host_is_idle(&h);
+h.pending_resume = false;
+utf8_ok = u_open && u_done && u_mix && u_hold && u_exp && u_sync;
 host_disarm(&mut h);
 let _ = Host::close(h);
 }
@@ -2753,6 +2763,247 @@ assert!(alt_utf_ok);
 assert!(linux_f1_ok);
 assert!(x10_ok);
 assert!(utf8_ok);
+Ok(())
+});
+}
+
+pub(crate) fn decode_no_alloc(s: &mut InputStream, bytes: &[u8], now: u64) -> Event {
+let _budget = AllocBudget::new(0);
+decode(s, bytes, now)
+}
+
+#[test]
+fn split_utf_8_holds_to_an_anchored_reply_timeout_and_rejects_invalid_bytes_immediately() {
+rt::testing::check(|| {
+let ms: u64 = 1_000_000;
+let hold: u64 = REPLY_TIMEOUT_NS;
+let cases: [([u8; 5], u64, u32, u8); 7] = [([0xc3, 0xa9, 0, 0, 0], 2, 0xe9, 0), ([0xe2, 0x9c, 0x93, 0, 0], 3, 0x2713, 0), ([0xe6, 0x9d, 0xb1, 0, 0], 3, 0x6771, 0), ([0xf0, 0x9f, 0x91, 0x8d, 0], 4, 0x1f44d, 0), ([0x1b, 0xc3, 0xa9, 0, 0], 3, 0xe9, MOD_ALT), ([0x1b, 0xe2, 0x9c, 0x93, 0], 4, 0x2713, MOD_ALT), ([0x1b, 0xf0, 0x9f, 0x91, 0x8d], 5, 0x1f44d, MOD_ALT)];
+let bad: [([u8; 3], u64); 12] = [([0x80, 0, 0], 1), ([0xc0, 0, 0], 1), ([0xc1, 0, 0], 1), ([0xf5, 0, 0], 1), ([0xff, 0, 0], 1), ([0xe0, 0x80, 0], 2), ([0xed, 0xa0, 0], 2), ([0xf0, 0x80, 0], 2), ([0xf4, 0x90, 0], 2), ([0xf0, 0x9f, b'a'], 3), ([0xe1, b'a', 0], 2), ([0x1b, 0xe0, 0x80], 3)];
+for &ebm in [false, true].iter() {
+let opts = Options { eight_bit_meta: ebm, esc_timeout_ns: ESC_TIMEOUT_NS, max_string_bytes: 128, streaming_paste: false, preserve_kitty_code: false, keep_lock_mods: false, menu_on_29: false };
+for &(raw, n, cp, mods) in cases.iter() {
+let start: u64 = if mods == MOD_ALT {
+2
+} else {
+1
+};
+let want = ti_typed(cp, mods);
+for &gap in [0u64, 30 * ms, 200 * ms].iter() {
+for cut in start..n {
+let mut s = InputStream::with_options(opts);
+assert!(matches!(decode_no_alloc(&mut s, &raw[..cut as usize], 100), Event::None));
+assert_eq!(s.deadline, 100 + hold);
+assert!(decode_no_alloc(&mut s, &raw[..n as usize], 100 + gap) == want);
+assert_eq!(s.deadline, 0);
+}
+}
+let mut sb = InputStream::with_options(opts);
+for k in start..n {
+let t = 100 + (k - start) * 30 * ms;
+assert!(matches!(decode_no_alloc(&mut sb, &raw[..k as usize], t), Event::None));
+assert_eq!(sb.deadline, 100 + hold);
+}
+assert!(decode_no_alloc(&mut sb, &raw[..n as usize], 100 + (n - start) * 30 * ms) == want);
+assert_eq!(sb.deadline, 0);
+}
+let mut st = InputStream::with_options(opts);
+assert!(matches!(decode_no_alloc(&mut st, b"\xe1", 10), Event::None));
+assert!(matches!(decode_no_alloc(&mut st, b"\xe1", 10 + hold - 1), Event::None));
+let exp = decode_no_alloc(&mut st, b"\xe1", 10 + hold);
+let unk = Event::Unknown(ti_span(0, 1));
+assert!(exp == (if ebm {
+ti_typed(b'a' as u32, MOD_ALT)
+} else {
+unk
+}));
+assert_eq!(st.deadline, 0);
+for &(raw, n) in bad.iter() {
+let mut si = InputStream::with_options(opts);
+let last = {
+let mut prev: Event = Event::None;
+loop {
+let ev = decode_no_alloc(&mut si, &raw[..n as usize], 0);
+if matches!(ev, Event::None) {
+break prev;
+} else {
+{
+prev = ev;
+continue;
+};
+}
+}
+};
+assert_eq!(si.cursor.at, n);
+assert_eq!(si.deadline, 0);
+if raw[(n - 1) as usize] == b'a' {
+assert!(last == ti_typed(b'a' as u32, 0));
+}
+}
+}
+// Continuation bytes never slide the anchor; a still-incomplete prefix flushes once overdue.
+let mut s_slow = input_stream();
+assert!(matches!(decode_no_alloc(&mut s_slow, b"\xf0", 100), Event::None));
+assert!(matches!(decode_no_alloc(&mut s_slow, b"\xf0\x9f", 100 + 200 * ms), Event::None));
+assert_eq!(s_slow.deadline, 100 + hold);
+let slow_ev = decode_no_alloc(&mut s_slow, b"\xf0\x9f\x91", 100 + 400 * ms);
+assert!(slow_ev == Event::Unknown(ti_span(0, 3)));
+assert_eq!(s_slow.deadline, 0);
+// esc_timeout_ns floors at REPLY_TIMEOUT_NS and honors larger caller values.
+let mut s0 = InputStream::with_options(Options { esc_timeout_ns: 0, max_string_bytes: 128, streaming_paste: false, eight_bit_meta: false, preserve_kitty_code: false, keep_lock_mods: false, menu_on_29: false });
+assert!(matches!(decode_no_alloc(&mut s0, b"\xc3", 10), Event::None));
+assert_eq!(s0.deadline, 10 + hold);
+let mut s_hi = InputStream::with_options(Options { esc_timeout_ns: 400 * ms, max_string_bytes: 128, streaming_paste: false, eight_bit_meta: false, preserve_kitty_code: false, keep_lock_mods: false, menu_on_29: false });
+assert!(matches!(decode_no_alloc(&mut s_hi, b"\xc3", 10), Event::None));
+assert_eq!(s_hi.deadline, 10 + 400 * ms);
+assert!(matches!(decode_no_alloc(&mut s_hi, b"\xc3", 10 + hold), Event::None));
+assert!(decode_no_alloc(&mut s_hi, b"\xc3", 10 + 400 * ms) == Event::Unknown(ti_span(0, 1)));
+// Completion, reset, u64::MAX saturation, backwards clock, and single next_event rebase.
+let mut sc = input_stream();
+assert!(matches!(decode_no_alloc(&mut sc, b"\xc3", 0), Event::None));
+assert!(decode_no_alloc(&mut sc, b"\xc3\xa9\x1b", 30 * ms) == ti_typed(0xe9, 0));
+assert_eq!(sc.deadline, 30 * ms + ESC_TIMEOUT_NS);
+let mut sr = input_stream();
+assert!(matches!(decode_no_alloc(&mut sr, b"\xc3", 0), Event::None));
+sr.reset(ResetMode::ClearAll);
+assert_eq!(sr.deadline, 0);
+assert!(matches!(decode_no_alloc(&mut sr, b"\x1b", 50 * ms), Event::None));
+assert_eq!(sr.deadline, 50 * ms + ESC_TIMEOUT_NS);
+let mut sm = input_stream();
+assert!(matches!(decode_no_alloc(&mut sm, b"\xc3", u64::MAX - 5), Event::None));
+assert_eq!(sm.deadline, u64::MAX);
+assert!(matches!(decode_no_alloc(&mut sm, b"\xc3", u64::MAX), Event::Unknown(_)));
+assert_eq!(sm.deadline, 0);
+let mut sw = input_stream();
+assert!(matches!(decode_no_alloc(&mut sw, b"\xc3", 100 * ms), Event::None));
+assert!(matches!(decode_no_alloc(&mut sw, b"\xc3", 500), Event::None));
+assert_eq!(sw.deadline, 100 * ms + hold);
+assert!(decode_no_alloc(&mut sw, b"\xc3\xa9", 600) == ti_typed(0xe9, 0));
+assert_eq!(sw.deadline, 0);
+let mut dn = decoder();
+let t0 = now_ns();
+assert!(matches!(next_event(b"\xe2", &mut dn, false), Event::None));
+let dl1 = decoder_deadline(dn, 1, false, 0);
+assert!(dl1 >= ti_deadline_add(t0, hold));
+assert!(matches!(next_event(b"\xe2\x9c", &mut dn, false), Event::None));
+assert_eq!(decoder_deadline(dn, 2, false, 0), dl1);
+Ok(())
+});
+}
+
+#[test]
+fn split_utf_8_completes_on_late_continuations_and_keeps_reply_framing_and_anchor() {
+rt::testing::check(|| {
+let ms: u64 = 1_000_000;
+let t25: u64 = ESC_TIMEOUT_NS;
+let hold: u64 = REPLY_TIMEOUT_NS;
+let bg = Event::Background { light: false, rgb: Some(0) };
+// Late continuation bytes with no intervening timeout decode still complete the scalar.
+let mut s_late = input_stream();
+assert!(matches!(decode_no_alloc(&mut s_late, b"\xc3", 0), Event::None));
+assert!(decode_no_alloc(&mut s_late, b"\xc3\xa9", 300 * ms) == ti_typed(0xe9, 0));
+assert_eq!(s_late.deadline, 0);
+let mut s_one = input_stream();
+let one: &[u8] = b"\xc3\x1b[?1u\xa9";
+assert!(decode_no_alloc(&mut s_one, one, 0) == Event::KittyFlags(1));
+assert!(decode_no_alloc(&mut s_one, one, 300 * ms) == ti_typed(0xe9, 0));
+assert_eq!(s_one.deadline, 0);
+// Reply-split Alt+UTF-8 and 3-byte UTF-8 flush as one Unknown (no spurious KEY_ESCAPE).
+let split_seqs: [[u8; 7]; 2] = [[0x1b, 0x1b, b'[', b'?', b'1', b'u', 0xc3], [0xe2, 0x1b, b'[', b'?', b'1', b'u', 0x9c]];
+for &seq in split_seqs.iter() {
+let mut s = input_stream();
+assert!(decode_no_alloc(&mut s, &seq, 0) == Event::KittyFlags(1));
+assert!(matches!(decode_no_alloc(&mut s, &seq, 0), Event::None));
+assert_eq!(s.deadline, hold);
+assert!(decode_no_alloc(&mut s, &seq, hold) == Event::Unknown(ti_span(6, 7)));
+assert_eq!(s.cursor.saved_len, 0);
+assert_eq!(s.deadline, 0);
+}
+let mut s_hr = input_stream();
+assert!(decode_no_alloc(&mut s_hr, b"\x1b\x1b[?1u\xc3", 0) == Event::KittyFlags(1));
+assert!(matches!(decode_no_alloc(&mut s_hr, b"\x1b\x1b[?1u\xc3", 0), Event::None));
+let hr_buf: &[u8] = b"\x1b\x1b[?1u\xc3\x1b[=48;30;100;0;0t";
+assert!(decode_host_report(&mut s_hr, hr_buf, hold) == Event::Unknown(ti_span(6, 7)));
+let want_rz = Event::Resize { cols: 100, rows: 30, width: 0, height: 0, inband: false };
+assert!(decode_host_report(&mut s_hr, hr_buf, hold) == want_rz);
+// Isolate hold_expired in decode_host_report: no open string, no ESC prefix, and
+// s.deadline > hold (because trailing 0x9c leaves key_deferred false after the reply).
+let mut s_hr_utf = input_stream();
+assert!(matches!(decode_no_alloc(&mut s_hr_utf, b"\xe2", 0), Event::None));
+assert!(decode_no_alloc(&mut s_hr_utf, b"\xe2\x1b[?1u\x9c", hold - 10 * ms) == Event::KittyFlags(1));
+assert!(matches!(s_hr_utf.cursor.mode, InputMode::Key));
+assert!(s_hr_utf.cursor.saved_len == 1 && s_hr_utf.cursor.saved[0] == 0xe2);
+assert!(s_hr_utf.cursor.key_hold_due == hold && s_hr_utf.deadline > hold);
+let hr_utf: &[u8] = b"\xe2\x1b[?1u\x9c\x1b[=48;30;100;0;0t";
+assert!(decode_host_report(&mut s_hr_utf, hr_utf, hold) == Event::Unknown(ti_span(6, 7)));
+assert!(decode_host_report(&mut s_hr_utf, hr_utf, hold) == want_rz);
+// Trailing ESC wakeups stay unclamped at now + esc_timeout_ns; delayed a + UTF-8 stays held.
+let mut s_osc11 = input_stream();
+let osc11: &[u8] = b"\xc3\x1b]11;rgb:0000/0000/0000\x07";
+assert!(matches!(decode_no_alloc(&mut s_osc11, b"\xc3", 0), Event::None));
+assert!(matches!(decode_no_alloc(&mut s_osc11, b"\xc3\x1b]1", 249 * ms), Event::None));
+assert_eq!(s_osc11.deadline, 249 * ms + t25);
+assert!(matches!(decode_no_alloc(&mut s_osc11, b"\xc3\x1b]1", hold), Event::None));
+assert!(decode_no_alloc(&mut s_osc11, osc11, 251 * ms) == bg);
+let tail_span = ti_span(osc11.len() as u64, osc11.len() as u64);
+assert!(decode_no_alloc(&mut s_osc11, osc11, 251 * ms) == Event::Unknown(tail_span));
+assert_eq!(s_osc11.deadline, 0);
+// Under eight_bit_meta, ESC ] 1 at 249 ms promotes at 274 ms and expires before 'x' at 600 ms.
+let mut s_ebm = InputStream::with_options(Options { eight_bit_meta: true, esc_timeout_ns: ESC_TIMEOUT_NS, max_string_bytes: 128, streaming_paste: false, preserve_kitty_code: false, keep_lock_mods: false, menu_on_29: false });
+assert!(matches!(decode_no_alloc(&mut s_ebm, b"\xe2\x9c", 0), Event::None));
+assert!(matches!(decode_no_alloc(&mut s_ebm, b"\xe2\x9c\x1b]1", 249 * ms), Event::None));
+assert_eq!(s_ebm.deadline, 249 * ms + t25);
+assert!(decode_no_alloc(&mut s_ebm, b"\xe2\x9c\x1b]1x", 600 * ms) == ti_typed(b'b' as u32, MOD_ALT));
+assert!(decode_no_alloc(&mut s_ebm, b"\xe2\x9c\x1b]1x", 600 * ms) == ti_alt_ascii(0x9c, 0));
+assert!(decode_no_alloc(&mut s_ebm, b"\xe2\x9c\x1b]1x", 600 * ms) == ti_typed(b'x' as u32, 0));
+assert_eq!(s_ebm.deadline, 0);
+let mut sa = input_stream();
+assert!(decode_no_alloc(&mut sa, b"a\xc3", 0) == ti_typed(b'a' as u32, 0));
+assert!(matches!(decode_no_alloc(&mut sa, b"a\xc3", t25), Event::None));
+assert_eq!(sa.deadline, t25 + hold);
+let mut sae = input_stream();
+assert!(decode_no_alloc(&mut sae, b"a\xc3\x1b", 0) == ti_typed(b'a' as u32, 0));
+assert!(decode_no_alloc(&mut sae, b"a\xc3\x1b", t25) == Event::Unknown(ti_span(1, 2)));
+assert_eq!(sae.deadline, 2 * t25);
+// Interrupting OSC 0 and unterminated OSC 11 never slide key_hold_due or stall Host.
+let mut s_osc = input_stream();
+assert!(matches!(decode_no_alloc(&mut s_osc, b"\xc3", 0), Event::None));
+assert!(matches!(decode_no_alloc(&mut s_osc, b"\xc3\x1b]0;x\x07", 200 * ms), Event::Unknown(_)));
+assert!(matches!(decode_no_alloc(&mut s_osc, b"\xc3\x1b]0;x\x07", 200 * ms), Event::None));
+assert_eq!(s_osc.deadline, hold);
+assert!(decode_no_alloc(&mut s_osc, b"\xc3\x1b]0;x\x07", hold) == Event::Unknown(ti_span(7, 7)));
+assert_eq!(s_osc.deadline, 0);
+let mut s_open = input_stream();
+assert!(matches!(decode_no_alloc(&mut s_open, b"\xc3", 0), Event::None));
+assert!(matches!(decode_no_alloc(&mut s_open, b"\xc3\x1b]11;", 200 * ms), Event::None));
+assert_eq!(s_open.deadline, 200 * ms + hold);
+let open_ev = decode_no_alloc(&mut s_open, b"\xc3\x1b]11;", 200 * ms + hold);
+assert!(open_ev == Event::Unknown(ti_span(6, 6)));
+assert_eq!(s_open.deadline, 0);
+let mut h_rep_dl: u64 = 0;
+let mut h_rep_cont = false;
+let mut h_rep_idle = false;
+let mut h_open_cont = false;
+let mut h_open_idle = false;
+{
+let mut h = host_from_fds(-1, -1);
+h.pending_resize = true;
+host_note_input_bytes_at(&mut h, b"\xc3", 0, false);
+host_note_input_bytes_at(&mut h, b"\x1b]0;x\x07", 200 * ms, false);
+h_rep_dl = host_effective_deadline(&h, 0);
+h_rep_cont = host_continue_after_timeout_at(&mut h, 0, true, hold);
+h_rep_idle = r7_host_is_idle(&h);
+host_note_input_bytes_at(&mut h, b"\xc3", 0, false);
+host_note_input_bytes_at(&mut h, b"\x1b]11;", 200 * ms, false);
+h_open_cont = host_continue_after_timeout_at(&mut h, 0, true, 200 * ms + hold);
+h_open_idle = r7_host_is_idle(&h);
+host_disarm(&mut h);
+let _ = Host::close(h);
+}
+assert_eq!(h_rep_dl, hold);
+assert!(h_rep_cont);
+assert!(h_rep_idle);
+assert!(h_open_cont);
+assert!(h_open_idle);
 Ok(())
 });
 }

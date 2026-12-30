@@ -30,10 +30,23 @@ extern crate self as rt;
 pub use heme_alloc;
 
 mod block;
+mod btree;
+pub use btree::BTreeMap;
+
+/// The ordered terminal capability tiers of Blood's `std.sys.ColorDepth`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ColorDepth {
+    Mono,
+    C16,
+    C256,
+    Truecolor,
+}
 pub mod bytes;
 pub mod bytes_;
 mod bytes_more;
 pub mod intrinsics;
+#[cfg(test)]
+mod legacy_tests;
 #[allow(
     clippy::style,
     clippy::complexity,

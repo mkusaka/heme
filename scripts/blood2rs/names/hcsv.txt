@@ -15,8 +15,10 @@ std.Map.insert_str_view
 std.Map.lookup_str
 std.Map.new
 std.Vec.dedup
+std.Vec.sort
+std.Vec.sort_by
+std.bytes.Bytes.into_str_lossy
 std.bytes.Bytes.push_u64
-std.bytes.Bytes.read_at
 std.bytes.cmp
 std.bytes.eq
 std.bytes.find
@@ -68,6 +70,7 @@ std.sys.Fs.read_at
 std.sys.Fs.read_into
 std.sys.Fs.read_into_os
 std.sys.Fs.read_link
+std.sys.Fs.read_prealloc_fd
 std.sys.Fs.read_some
 std.sys.Fs.read_some_max
 std.sys.Fs.read_text
@@ -152,6 +155,7 @@ type OpenHow
 type Option
 type Ordering
 type OsPath
+type Overflow
 type RawOperand
 type ReadMap
 type Result

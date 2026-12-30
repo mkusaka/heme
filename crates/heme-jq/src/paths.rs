@@ -159,9 +159,9 @@ pub(crate) fn path_target_emit(
 
 /// jq 1.8.2 raises `Invalid path expression ...` only at `INDEX`/`INDEX_OPT`,
 /// `EACH`/`EACH_OPT`, or `PATH_END` (`src/execute.c:646,685,732`), formatting both
-/// key and target previews through `char[30]` (`limit = 29`).
+/// key and target previews through `char[30]` ([[PREVIEW_LIMIT]]).
 pub(crate) fn fail_invalid_path_result(v: &Value) -> Result<(), Fault> {
-    let text = preview_json(v, 29);
+    let text = preview_json(v);
     Err(runtime(&rt::text(&[
         &"Invalid path expression with result ",
         &text,
@@ -169,7 +169,7 @@ pub(crate) fn fail_invalid_path_result(v: &Value) -> Result<(), Fault> {
 }
 
 pub(crate) fn fail_invalid_path_iterate(v: &Value) -> Result<(), Fault> {
-    let text = preview_json(v, 29);
+    let text = preview_json(v);
     Err(runtime(&rt::text(&[
         &"Invalid path expression near attempt to iterate through ",
         &text,
@@ -177,8 +177,8 @@ pub(crate) fn fail_invalid_path_iterate(v: &Value) -> Result<(), Fault> {
 }
 
 pub(crate) fn fail_invalid_path_access(step: &PathStep, v: &Value) -> Result<(), Fault> {
-    let key = preview_json(&path_step_value(step), 29);
-    let text = preview_json(v, 29);
+    let key = preview_json(&path_step_value(step));
+    let text = preview_json(v);
     Err(runtime(&rt::text(&[
         &"Invalid path expression near attempt to access element ",
         &key,

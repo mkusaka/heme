@@ -47,8 +47,50 @@ RowFilter::All => true,
 }
 }
 
+/// Scale prefix for a `K`..`E` unit, shared by unit parsing and bare `-B UNIT` formatting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UnitPrefix {
+K,
+M,
+G,
+T,
+P,
+E,
+}
+rt::shown_piece!(UnitPrefix);
+impl std::fmt::Display for UnitPrefix {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+match self {
+UnitPrefix::K => f.write_str("UnitPrefix.K"),
+UnitPrefix::M => f.write_str("UnitPrefix.M"),
+UnitPrefix::G => f.write_str("UnitPrefix.G"),
+UnitPrefix::T => f.write_str("UnitPrefix.T"),
+UnitPrefix::P => f.write_str("UnitPrefix.P"),
+UnitPrefix::E => f.write_str("UnitPrefix.E"),
+}
+}
+}
+
+/// Canonical output suffix for a bare `-B UNIT` scale prefix (for example `K`, `kB`, or `KiB`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BlockSuffix {
+Short(UnitPrefix),
+Decimal(UnitPrefix),
+Binary(UnitPrefix),
+}
+rt::shown_piece!(BlockSuffix);
+impl std::fmt::Display for BlockSuffix {
+fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+match self {
+BlockSuffix::Short(v0) => write!(f, "BlockSuffix.Short {{ 0: {} }}", v0),
+BlockSuffix::Decimal(v0) => write!(f, "BlockSuffix.Decimal {{ 0: {} }}", v0),
+BlockSuffix::Binary(v0) => write!(f, "BlockSuffix.Binary {{ 0: {} }}", v0),
+}
+}
+}
+
 /// How a `du`-style size field is counted: a fixed unit for `-b`/`-k`/`-m`, `Human` for `-h`,
-/// and `Blocks` for `-B SIZE`, which carries the multiplier the command line named.
+/// `Blocks` for a counted `-B SIZE`, and `Suffixed` for a bare `-B UNIT` that keeps its suffix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockUnit {
 Bytes,
@@ -56,6 +98,7 @@ KiB,
 MiB,
 Human,
 Blocks(u64),
+Suffixed(BlockSuffix),
 }
 rt::shown_piece!(BlockUnit);
 impl std::fmt::Display for BlockUnit {
@@ -66,6 +109,7 @@ BlockUnit::KiB => f.write_str("BlockUnit.KiB"),
 BlockUnit::MiB => f.write_str("BlockUnit.MiB"),
 BlockUnit::Human => f.write_str("BlockUnit.Human"),
 BlockUnit::Blocks(v0) => write!(f, "BlockUnit.Blocks {{ size: {} }}", v0),
+BlockUnit::Suffixed(v0) => write!(f, "BlockUnit.Suffixed {{ 0: {} }}", v0),
 }
 }
 }
@@ -153,26 +197,6 @@ cur = t.nodes[cur.raw as u64 as usize].parent;
 d
 }
 
-pub(crate) fn hash_bytes_fnv(raw: &[u8]) -> u64 {
-let mut h: u64 = 0xCBF2_9CE4_8422_2325;
-for i in 0..raw.len() as u64 {
-h = (h ^ raw[i as usize] as u64).wrapping_mul(0x0000_0100_0000_01B3);
-}
-h ^ (h >> 33u64)
-}
-
-pub(crate) fn str_eq_bytes(s: &str, raw: &[u8]) -> bool {
-if s.len() != raw.len() {
-return false;
-}
-for i in 0..raw.len() as u64 {
-if s.as_bytes()[i as usize] != raw[i as usize] {
-return false;
-}
-}
-true
-}
-
 pub(crate) fn grow_ext_slots(stats: &Vec<ExtStat>, slots: &mut Vec<u32>) {
 let new_cap: u64 = if slots.is_empty() {
 64
@@ -181,11 +205,8 @@ slots.len() as u64 * 2
 };
 let mut ns: Vec<u32> = vec![0; new_cap as usize];
 let mask: u64 = new_cap - 1;
-let mut scratch: Bytes = Bytes::new();
 for i in 0..stats.len() as u64 {
-scratch.clear();
-rt::push_bytes(&mut scratch, stats[i as usize].ext.as_bytes());
-let mut p: u64 = hash_bytes_fnv(&scratch) & mask;
+let mut p: u64 = rt::hash::fnv1a(stats[i as usize].ext.as_bytes()) & mask;
 while ns[p as usize] != 0 {
 p = (p + 1) & mask;
 }
@@ -197,7 +218,7 @@ ns[p as usize] = (i + 1) as u32;
 pub fn fill_ext_from_slice(raw: &[u8], scratch: &mut Bytes) {
 scratch.clear();
 let mut end: u64 = raw.len() as u64;
-loop {
+let dot: u64 = loop {
 let mut d: u64 = end;
 let mut i: u64 = end;
 while i > 0 {
@@ -208,34 +229,21 @@ break;
 }
 }
 if d == 0 || d + 1 >= end {
-break;
-}
-let mut all_digits: bool = true;
-for k in (d + 1)..end {
-if !raw[k as usize].is_ascii_digit() {
-all_digits = false;
-break;
-}
-}
-if all_digits {
-end = d;
-} else {
-break;
-}
-}
-let mut dot: u64 = end;
-let mut j: u64 = end;
-while j > 0 {
-j -= 1;
-if raw[j as usize] == b'.' {
-dot = j;
-break;
-}
-}
-if dot == 0 || dot + 1 >= end {
 rt::push_bytes(scratch, "(no ext)".as_bytes());
 return;
 }
+let all_digits: bool = 'find_6: { for k in (d + 1)..end {
+if !raw[k as usize].is_ascii_digit() {
+break 'find_6 false;
+}
+}
+true
+ };
+if !all_digits {
+break d;
+}
+end = d;
+};
 let ext_slice = &raw[dot as usize..end as usize];
 if rt::bytes::is_valid_utf8(ext_slice) {
 let take: u64 = clamp_utf8_prefix(ext_slice, 256);
@@ -243,10 +251,9 @@ for k in 0..take {
 rt::push_byte(scratch, ext_slice[k as usize].to_ascii_lowercase());
 }
 } else {
-let mut tmp: Bytes = Bytes::with_capacity(ext_slice.len() + 4);
-let _ = push_sanitized_utf8(ext_slice, 256, &mut tmp);
-for k in 0..tmp.len() as u64 {
-rt::push_byte(scratch, tmp[k as usize].to_ascii_lowercase());
+let _ = push_sanitized_utf8(ext_slice, 256, scratch);
+for k in 0..scratch.len() as u64 {
+scratch[k as usize] = scratch[k as usize].to_ascii_lowercase();
 }
 }
 }
@@ -256,7 +263,7 @@ if slots.is_empty() || (stats.len() as u64 + 1) * 10 >= slots.len() as u64 * 7 {
 grow_ext_slots(stats, slots);
 }
 let mask: u64 = slots.len() as u64 - 1;
-let mut p: u64 = hash_bytes_fnv(ext_raw) & mask;
+let mut p: u64 = rt::hash::fnv1a(ext_raw) & mask;
 loop {
 let v: u32 = slots[p as usize];
 if v == 0 {
@@ -265,7 +272,7 @@ slots[p as usize] = stats.len() as u64 as u32;
 return;
 }
 let idx: u64 = (v - 1) as u64;
-if str_eq_bytes(&stats[idx as usize].ext, ext_raw) {
+if rt::bytes::eq(stats[idx as usize].ext.as_bytes(), ext_raw) {
 stats[idx as usize].bytes = add_sat(stats[idx as usize].bytes, sz);
 stats[idx as usize].count = add_sat(stats[idx as usize].count, count);
 return;
@@ -331,9 +338,7 @@ record_ext_bytes(tab, &raw_path[start as usize..end as usize], sz);
 pub fn merge_ext_table(dst: &mut ExtTable, src: &ExtTable) {
 for i in 0..src.stats.len() as u64 {
 let e = &src.stats[i as usize];
-dst.scratch.clear();
-rt::push_bytes(&mut dst.scratch, e.ext.as_bytes());
-record_ext_key_bytes(&mut dst.stats, &mut dst.slots, &dst.scratch, e.bytes, e.count);
+record_ext_key_bytes(&mut dst.stats, &mut dst.slots, e.ext.as_bytes(), e.bytes, e.count);
 }
 }
 
@@ -873,7 +878,7 @@ push_sum_root_raw(rep, out);
 if dir_tk == 0 || dir_tk as u64 >= rep.dirs.len() as u64 {
 return;
 }
-push_path_sep_if_needed(out);
+push_path_sep_if_needed(out, rt::path::host_flavor());
 push_sum_rel_path(&rep.dirs, &rep.names, dir_tk, out);
 }
 
@@ -937,7 +942,7 @@ return;
 }
 let f: SumTopFile = sum_file_at(self, raw as u64);
 push_sum_dir_path(self, f.parent_ticket, out);
-push_path_sep_if_needed(out);
+push_path_sep_if_needed(out, rt::path::host_flavor());
 self.names.push_into(f.name_off, f.name_len, out);
 },
 }
@@ -1072,7 +1077,6 @@ return if ok {
 };
 }
 let mut d_n: u64 = 0;
-if self.root_is_dir {
 for tk in 1..self.dirs.len() as u64 {
 let d: SumDir = self.dirs[tk as usize];
 if !d.present {
@@ -1087,7 +1091,6 @@ if !size_ok(sz, opts) || !depth_ok(d.depth as u64, opts.max_depth) {
 continue;
 }
 d_n += 1;
-}
 }
 d_n + self.file_rows
 }
@@ -1114,11 +1117,6 @@ push_bar(out, if sz == 0 {
 scale_ratio(sz, total, 1000, false)
 }, 12);
 rt::push_bytes(out, b"]  ");
-}
-
-pub(crate) fn push_row_prefix(out: &mut Bytes, sz: u64, total: u64, si: bool) {
-let mut sbuf: Bytes = Bytes::with_capacity(16);
-push_row_prefix_with(out, sz, total, si, &mut sbuf);
 }
 
 pub(crate) fn push_human_header<S: ReportSource>(src: &S, opts: ReportOpts, out: &mut Bytes) {
@@ -1161,7 +1159,7 @@ limit
 let mut pbuf: Bytes = Bytes::with_capacity(128);
 for i in 0..n {
 let r: ReportRow = rows[i as usize];
-push_row_prefix(out, row_sz(r, opts.apparent), total, opts.si);
+push_row_prefix_with(out, row_sz(r, opts.apparent), total, opts.si, &mut pbuf);
 pbuf.clear();
 src.push_row_path(r, &mut pbuf);
 push_human_sanitized(&pbuf, u64::MAX, out);
@@ -1442,14 +1440,7 @@ push_hex_quoted(out, raw);
 pub(crate) fn push_json_src_rows<S: ReportSource>(src: &S, rows: &Vec<ReportRow>, limit: Option<u64>, total: u64, apparent: bool, path_buf: &mut Bytes, name_buf: &mut Bytes, out: &mut Bytes) {
 rt::push_byte(out, b'[');
 // .None is the whole list (`--tree` without a `--top`), so no row is dropped silently.
-let n_emit: u64 = match limit {
-Some(k) => if (rows.len() as u64) < k {
-rows.len() as u64
-} else {
-k
-},
-None => rows.len() as u64,
-};
+let n_emit: u64 = opt_min(limit, rows.len() as u64);
 for i in 0..n_emit {
 if i > 0 {
 rt::push_byte(out, b',');
@@ -1507,11 +1498,10 @@ let entries: Vec<ReportRow> = merge_top_rows::<S>(src, &top_dirs, &top_files, li
 let rp: Str = src.root_path();
 let mut path_buf: Bytes = Bytes::with_capacity(rp.len() + 64);
 let mut name_buf: Bytes = Bytes::with_capacity(96);
-let mut root_buf: Bytes = Bytes::with_capacity(rp.len() + 8);
-src.push_root_raw(&mut root_buf);
+src.push_root_raw(&mut path_buf);
 rt::push_bytes(out, "{\"root\":".as_bytes());
 rt::json::push_str(out, &rp);
-push_raw_hex_field(out, "root_raw_hex", &root_buf);
+push_raw_hex_field(out, "root_raw_hex", &path_buf);
 push_kv_u64(out, "total_bytes", total);
 push_kv_u64(out, "disk_bytes", src.root_dsize());
 push_kv_u64(out, "apparent_bytes", src.root_asize());
@@ -1633,14 +1623,8 @@ pub(crate) id: u32,
 
 #[inline(always)]
 pub(crate) fn cmp_path_key_tail(nb: &[u8], a: PathSortKey, b: PathSortKey) -> Ordering {
-if a.name_len <= 8 && b.name_len <= 8 {
+if a.name_len <= 8 || b.name_len <= 8 {
 return a.name_len.cmp(&b.name_len);
-}
-if a.name_len <= 8 {
-return Ordering::Less;
-}
-if b.name_len <= 8 {
-return Ordering::Greater;
 }
 let ao: u64 = a.name_off as u64 + 8;
 let bo: u64 = b.name_off as u64 + 8;
@@ -2010,7 +1994,7 @@ let sep: u8 = if opts.nul_delim {
 };
 let mut pfx: Bytes = Bytes::with_capacity(t.root_path.len() + 2);
 t.push_root_raw_into(&mut pfx);
-push_path_sep_if_needed(&mut pfx);
+push_path_sep_if_needed(&mut pfx, rt::path::host_flavor());
 let pv = &pfx[..];
 let nodes = &t.nodes[..];
 let nb = &t.names.bytes[..];
@@ -2108,10 +2092,10 @@ rt::push_byte(out, 10);
 
 /// Best available `mtime` (seconds since epoch) for `id`: full signed `i64` `DirMeta.mtime` for
 /// directories and single-file roots (kept in `dirs[0]`), `u32`-clamped seconds (1970..2106) in
-/// `n.aux` for ordinary files, and a fallback `lstat`/`stat` for the canonical credited name of a
-/// hardlinked file (whose `aux` stores its `HardlinkId`). Non-owner hardlink names return `.None`
-/// to match GNU `du --time`.
-pub(crate) fn node_du_mtime(t: &Tree, id: NodeId, n: Node, pbuf: &mut Bytes) -> Option<i64> {
+/// `n.aux` for ordinary files, and the recorded `HardlinkRec.mtime` for the canonical credited
+/// name of a hardlinked file (whose `aux` stores its `HardlinkId`). Non-owner hardlink names
+/// return `.None` to match GNU `du --time`.
+pub(crate) fn node_du_mtime(t: &Tree, id: NodeId, n: Node) -> Option<i64> {
 if matches!(n.flags.kind(), EntryKind::Dir) {
 return Some(t.dirs[n.aux as u64 as usize].mtime);
 }
@@ -2119,14 +2103,14 @@ if id == ROOT_ID && !t.dirs.is_empty() {
 return Some(t.dirs[0].mtime);
 }
 if n.flags.has(FLAG_HARDLINK) {
-if t.hl.recs[n.aux as u64 as usize].first_node != id {
+let rec = t.hl.recs[n.aux as u64 as usize];
+if rec.first_node != id {
 return None;
 }
-pbuf.clear();
-t.push_path_into(id, pbuf);
-return match lstat_via_parent_bytes_follow(pbuf, t.deref) {
-Ok(st) => Some(rt::sys::stat_mtime(st).sec),
-Err(_) => None,
+return if rec.has_mtime {
+Some(rec.mtime)
+} else {
+None
 };
 }
 Some(n.aux as i64)
@@ -2137,10 +2121,12 @@ Some(n.aux as i64)
 /// directories from each row's value and mtime, while `total` always reports the full subtree.
 pub fn render_du_tree_ext(t: &Tree, opts: ReportOpts, with_total: bool, out: &mut Bytes) -> DuTreeTotals {
 let mut pbuf: Bytes = Bytes::with_capacity(t.root_path.len() + 64);
-if !t.is_dir(ROOT_ID) {
+let root_is_dir: bool = t.is_dir(ROOT_ID);
+if !root_is_dir || t.dirs.is_empty() || !is_du_live_node(t.nodes[0]) {
+let (val, mt) = if !root_is_dir {
 let rn: Node = t.nodes[0];
 let live: bool = is_du_live_node(rn);
-let val: u64 = if opts.inodes {
+let v: u64 = if opts.inodes {
 if live {
 1
 } else {
@@ -2149,10 +2135,19 @@ if live {
 } else {
 t.du_bytes(opts.apparent)
 };
-let mt: Option<i64> = if opts.show_time && live {
-node_du_mtime(t, ROOT_ID, rn, &mut pbuf)
+let m: Option<i64> = if opts.show_time && live {
+node_du_mtime(t, ROOT_ID, rn)
 } else {
 None
+};
+(v, m)
+} else {
+let m: Option<i64> = if opts.show_time && !t.dirs.is_empty() {
+Some(t.dirs[0].mtime)
+} else {
+None
+};
+(0, m)
 };
 if size_ok(val, opts) {
 pbuf.clear();
@@ -2163,22 +2158,6 @@ if with_total {
 push_du_ext_line(out, val, mt.unwrap_or(0), b"total", opts);
 }
 return DuTreeTotals { total: val, max_mtime: mt };
-}
-if t.dirs.is_empty() || !is_du_live_node(t.nodes[0]) {
-let mt: Option<i64> = if opts.show_time && !t.dirs.is_empty() {
-Some(t.dirs[0].mtime)
-} else {
-None
-};
-if size_ok(0, opts) {
-pbuf.clear();
-t.push_path_into(ROOT_ID, &mut pbuf);
-push_du_ext_line(out, 0, mt.unwrap_or(0), &pbuf, opts);
-}
-if with_total {
-push_du_ext_line(out, 0, mt.unwrap_or(0), b"total", opts);
-}
-return DuTreeTotals { total: 0, max_mtime: mt };
 }
 let nd: u64 = t.dirs.len() as u64;
 let mut sub_inodes: Vec<u64> = if opts.inodes {
@@ -2260,7 +2239,7 @@ cn.dsize
 });
 }
 if opts.show_time {
-if let Some(cmt) = node_du_mtime(t, cid, cn, &mut pbuf) {
+if let Some(cmt) = node_du_mtime(t, cid, cn) {
 if cmt > own_mt {
 own_mt = cmt;
 }
@@ -2288,14 +2267,10 @@ if !emit {
 continue;
 }
 let n: Node = t.nodes[ni as usize];
-let shown_val: u64 = if opts.inodes {
-if opts.separate_dirs {
+let shown_val: u64 = if opts.separate_dirs {
 own_val
-} else {
+} else if opts.inodes {
 tot_inodes
-}
-} else if opts.separate_dirs {
-own_val
 } else if opts.apparent {
 n.asize
 } else {

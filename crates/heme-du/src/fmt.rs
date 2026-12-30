@@ -314,20 +314,7 @@ let n: u64 = raw.len() as u64 - from;
 if n == 0 || (n == 1 && raw.as_bytes()[from as usize].to_ascii_lowercase() == b'b') {
 return Some(1);
 }
-let p: u8 = raw.as_bytes()[from as usize].to_ascii_lowercase();
-let exp: u64 = if p == b'k' {
-1
-} else if p == b'm' {
-2
-} else if p == b'g' {
-3
-} else if p == b't' {
-4
-} else if p == b'p' {
-5
-} else if p == b'e' {
-6
-} else {
+let Some(prefix) = UnitPrefix::from_byte(raw.as_bytes()[from as usize]) else {
 return None;
 };
 let base: u64 = if n == 1 {
@@ -343,11 +330,7 @@ if si {
 } else {
 return None;
 };
-let mut m: u64 = 1;
-for _k in 0..exp {
-m *= base;
-}
-Some(m)
+Some(UnitPrefix::scale(prefix, base))
 }
 
 /// Parses GNU `du -t/--threshold SIZE`: a non-negative `SIZE` (or `+SIZE`) sets a lower bound
@@ -412,6 +395,83 @@ if scalar > u64::MAX / mult {
 return None;
 }
 Some(scalar * mult)
+}
+
+impl UnitPrefix {
+/// Maps an ASCII unit-prefix byte (`K`..`E`, either case) to its `UnitPrefix`.
+pub(crate) fn from_byte(b: u8) -> Option<UnitPrefix> {
+match b.to_ascii_lowercase() {
+b'k' => Some(UnitPrefix::K),
+b'm' => Some(UnitPrefix::M),
+b'g' => Some(UnitPrefix::G),
+b't' => Some(UnitPrefix::T),
+b'p' => Some(UnitPrefix::P),
+b'e' => Some(UnitPrefix::E),
+_ => None,
+}
+}
+}
+
+impl UnitPrefix {
+/// Raises `base` (1000 or 1024) to this prefix's exponent (`1` for `K` through `6` for `E`).
+pub(crate) fn scale(self, base: u64) -> u64 {
+let exp: u64 = match self {
+UnitPrefix::K => 1,
+UnitPrefix::M => 2,
+UnitPrefix::G => 3,
+UnitPrefix::T => 4,
+UnitPrefix::P => 5,
+UnitPrefix::E => 6,
+};
+let mut m: u64 = 1;
+for _k in 0..exp {
+m *= base;
+}
+m
+}
+}
+
+/// Uppercase ASCII letter for this prefix (`K`..`E`).
+pub(crate) fn unit_prefix_letter(p: UnitPrefix) -> u8 {
+match p {
+UnitPrefix::K => b'K',
+UnitPrefix::M => b'M',
+UnitPrefix::G => b'G',
+UnitPrefix::T => b'T',
+UnitPrefix::P => b'P',
+UnitPrefix::E => b'E',
+}
+}
+
+/// Byte multiplier represented by a bare `-B UNIT` suffix.
+pub(crate) fn block_suffix_bytes(s: BlockSuffix) -> u64 {
+match s {
+BlockSuffix::Short(p) | BlockSuffix::Binary(p) => UnitPrefix::scale(p, 1024),
+BlockSuffix::Decimal(p) => UnitPrefix::scale(p, 1000),
+}
+}
+
+/// Parses GNU `du -B SIZE` into its `BlockUnit`, keeping the canonical output suffix when no
+/// leading count is given (`-BK` -> `K`, `-BKB` -> `kB`, `-BKiB` -> `KiB`, `-B1K` -> plain).
+pub(crate) fn parse_block_unit(text: &str) -> Option<BlockUnit> {
+let Some(size) = parse_block_size(text) else {
+return None;
+};
+let s = text.trim_ascii();
+if size == 1 || s.as_bytes()[0].is_ascii_digit() {
+return Some(BlockUnit::Blocks(size));
+}
+let Some(prefix) = UnitPrefix::from_byte(s.as_bytes()[0]) else {
+return Some(BlockUnit::Blocks(size));
+};
+let suffix: BlockSuffix = if s.len() == 1 {
+BlockSuffix::Short(prefix)
+} else if s.len() == 2 {
+BlockSuffix::Decimal(prefix)
+} else {
+BlockSuffix::Binary(prefix)
+};
+Some(BlockUnit::Suffixed(suffix))
 }
 
 pub fn push_bytes_human(out: &mut Bytes, bytes: u64, si: bool) {
@@ -631,7 +691,7 @@ PathFlavor::Posix => b'/',
 }
 }
 
-pub fn push_path_sep_if_needed_in(flavor: PathFlavor, out: &mut Bytes) {
+pub fn push_path_sep_if_needed(out: &mut Bytes, flavor: PathFlavor) {
 let n: u64 = out.len() as u64;
 if n == 0 {
 return;
@@ -644,19 +704,11 @@ rt::push_byte(out, path_sep_in(flavor));
 }
 }
 
-pub fn push_path_sep_if_needed(out: &mut Bytes) {
-push_path_sep_if_needed_in(rt::path::host_flavor(), out);
-}
-
-pub fn is_root_path_in(flavor: PathFlavor, path: &str) -> bool {
+pub fn is_root_path(path: &str, flavor: PathFlavor) -> bool {
 rt::path::is_root_in(flavor, path)
 }
 
-pub fn is_root_path(path: &str) -> bool {
-is_root_path_in(rt::path::host_flavor(), path)
-}
-
-pub fn normalize_abs_path_in(flavor: PathFlavor, cwd: &str, path: &str) -> Str {
+pub fn normalize_abs_path(cwd: &str, path: &str, flavor: PathFlavor) -> Str {
 let joined: Str = if path.is_empty() {
 rt::owned(&cwd)
 } else {
@@ -665,12 +717,8 @@ rt::path::join_in(flavor, cwd, path)
 rt::path::normalize_in(flavor, &joined)
 }
 
-pub fn normalize_abs_path(cwd: &str, path: &str) -> Str {
-normalize_abs_path_in(rt::path::host_flavor(), cwd, path)
-}
-
-pub fn climb_parent_path_in(flavor: PathFlavor, path: &str, cwd: &str) -> Option<(Str, Str)> {
-let abs: Str = normalize_abs_path_in(flavor, cwd, path);
+pub fn climb_parent_path(path: &str, cwd: &str, flavor: PathFlavor) -> Option<(Str, Str)> {
+let abs: Str = normalize_abs_path(cwd, path, flavor);
 if rt::path::is_root_in(flavor, &abs) {
 return None;
 }
@@ -681,8 +729,4 @@ None
 } else {
 Some((parent, leaf))
 }
-}
-
-pub fn climb_parent_path(path: &str, cwd: &str) -> Option<(Str, Str)> {
-climb_parent_path_in(rt::path::host_flavor(), path, cwd)
 }

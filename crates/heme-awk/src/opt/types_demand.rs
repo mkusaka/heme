@@ -215,7 +215,7 @@ ctx.global_ty[g as usize] = AwkType { bits: AWK_TY_ANY };
 }
 }
 }
-// Recompute direct + transitive effects after inlining & DCE (accurate field demand).
+// Compute direct + transitive effects after inlining & DCE (sole owner; widens fail-closed).
 let nf: u64 = ctx.funcs.len() as u64;
 for fi in 0..nf {
 if ctx.funcs[fi as usize].active {

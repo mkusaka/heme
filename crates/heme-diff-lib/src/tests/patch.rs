@@ -11,6 +11,8 @@ use crate::tests_ffi::*;
 use crate::tests_merge3::*;
 #[allow(unused_imports)]
 use crate::tests_merge3_slide::*;
+#[allow(unused_imports)]
+use crate::tests_patch_crlf::*;
 use crate::*;
 
 /// Collects every row from `patch_rows(patch)` and verifies the lossless partition invariant:
@@ -57,158 +59,49 @@ fn patch_rows_single_file_and_multi_file_git_diffs_track_lines_and_spans() {
         let rows = collect_rows(patch.as_bytes());
         assert_eq!(rows.len() as u64, 15);
         assert!(
-            (match rows[0] {
-                PatchRow::Meta { text, raw } =>
-                    span_eq(patch.as_bytes(), text, "diff --git a/one.txt b/one.txt")
-                        && span_eq(patch.as_bytes(), raw, "diff --git a/one.txt b/one.txt\n"),
-                _ => false,
-            })
+            matches!(rows[0], PatchRow::Meta { text, raw } if span_eq(patch.as_bytes(), text, "diff --git a/one.txt b/one.txt") && span_eq(patch.as_bytes(), raw, "diff --git a/one.txt b/one.txt\n"))
         );
         assert!(
-            (match rows[1] {
-                PatchRow::Meta { text, .. } =>
-                    span_eq(patch.as_bytes(), text, "index 111..222 100644"),
-                _ => false,
-            })
+            matches!(rows[1], PatchRow::Meta { text, .. } if span_eq(patch.as_bytes(), text, "index 111..222 100644"))
         );
         assert!(
-            (match rows[2] {
-                PatchRow::OldFile { label, raw } =>
-                    span_eq(patch.as_bytes(), label, "a/one.txt")
-                        && span_eq(patch.as_bytes(), raw, "--- a/one.txt\n"),
-                _ => false,
-            })
+            matches!(rows[2], PatchRow::OldFile { label, raw } if span_eq(patch.as_bytes(), label, "a/one.txt") && span_eq(patch.as_bytes(), raw, "--- a/one.txt\n"))
         );
         assert!(
-            (match rows[3] {
-                PatchRow::NewFile { label, raw } =>
-                    span_eq(patch.as_bytes(), label, "b/one.txt")
-                        && span_eq(patch.as_bytes(), raw, "+++ b/one.txt\n"),
-                _ => false,
-            })
+            matches!(rows[3], PatchRow::NewFile { label, raw } if span_eq(patch.as_bytes(), label, "b/one.txt") && span_eq(patch.as_bytes(), raw, "+++ b/one.txt\n"))
         );
         assert!(
-            (match rows[4] {
-                PatchRow::HunkHeader {
-                    header,
-                    section,
-                    raw,
-                } => {
-                    header
-                        == (HunkHeader {
-                            a_start: 10,
-                            a_count: 3,
-                            b_start: 10,
-                            b_count: 3,
-                        })
-                        && span_eq(patch.as_bytes(), section, "fn demo()")
-                        && span_eq(patch.as_bytes(), raw, "@@ -10,3 +10,3 @@ fn demo()\n")
-                }
-                _ => false,
-            })
+            matches!(rows[4], PatchRow::HunkHeader { header, section, raw } if header == (HunkHeader { a_start: 10, a_count: 3, b_start: 10, b_count: 3 }) && span_eq(patch.as_bytes(), section, "fn demo()") && span_eq(patch.as_bytes(), raw, "@@ -10,3 +10,3 @@ fn demo()\n"))
         );
         assert!(
-            (match rows[5] {
-                PatchRow::Context {
-                    old_line,
-                    new_line,
-                    text,
-                    raw,
-                } => {
-                    old_line == 10
-                        && new_line == 10
-                        && span_eq(patch.as_bytes(), text, "keep")
-                        && span_eq(patch.as_bytes(), raw, " keep\n")
-                }
-                _ => false,
-            })
+            matches!(rows[5], PatchRow::Context { old_line, new_line, text, raw } if old_line == 10 && new_line == 10 && span_eq(patch.as_bytes(), text, "keep") && span_eq(patch.as_bytes(), raw, " keep\n"))
         );
         assert!(
-            (match rows[6] {
-                PatchRow::Delete {
-                    old_line,
-                    text,
-                    raw,
-                } =>
-                    old_line == 11
-                        && span_eq(patch.as_bytes(), text, "old")
-                        && span_eq(patch.as_bytes(), raw, "-old\n"),
-                _ => false,
-            })
+            matches!(rows[6], PatchRow::Delete { old_line, text, raw } if old_line == 11 && span_eq(patch.as_bytes(), text, "old") && span_eq(patch.as_bytes(), raw, "-old\n"))
         );
         assert!(
-            (match rows[7] {
-                PatchRow::Add {
-                    new_line,
-                    text,
-                    raw,
-                } =>
-                    new_line == 11
-                        && span_eq(patch.as_bytes(), text, "new")
-                        && span_eq(patch.as_bytes(), raw, "+new\n"),
-                _ => false,
-            })
+            matches!(rows[7], PatchRow::Add { new_line, text, raw } if new_line == 11 && span_eq(patch.as_bytes(), text, "new") && span_eq(patch.as_bytes(), raw, "+new\n"))
         );
         assert!(
-            (match rows[8] {
-                PatchRow::Context {
-                    old_line,
-                    new_line,
-                    text,
-                    ..
-                } => old_line == 12 && new_line == 12 && span_eq(patch.as_bytes(), text, "end"),
-                _ => false,
-            })
+            matches!(rows[8], PatchRow::Context { old_line, new_line, text, .. } if old_line == 12 && new_line == 12 && span_eq(patch.as_bytes(), text, "end"))
         );
         assert!(
-            (match rows[9] {
-                PatchRow::Meta { text, .. } =>
-                    span_eq(patch.as_bytes(), text, "diff --git a/two.txt b/two.txt"),
-                _ => false,
-            })
+            matches!(rows[9], PatchRow::Meta { text, .. } if span_eq(patch.as_bytes(), text, "diff --git a/two.txt b/two.txt"))
         );
         assert!(
-            (match rows[10] {
-                PatchRow::OldFile { label, .. } => span_eq(patch.as_bytes(), label, "a/two.txt"),
-                _ => false,
-            })
+            matches!(rows[10], PatchRow::OldFile { label, .. } if span_eq(patch.as_bytes(), label, "a/two.txt"))
         );
         assert!(
-            (match rows[11] {
-                PatchRow::NewFile { label, .. } => span_eq(patch.as_bytes(), label, "b/two.txt"),
-                _ => false,
-            })
+            matches!(rows[11], PatchRow::NewFile { label, .. } if span_eq(patch.as_bytes(), label, "b/two.txt"))
         );
         assert!(
-            (match rows[12] {
-                PatchRow::HunkHeader {
-                    header, section, ..
-                } => {
-                    header
-                        == (HunkHeader {
-                            a_start: 1,
-                            a_count: 1,
-                            b_start: 1,
-                            b_count: 1,
-                        })
-                        && section.is_empty()
-                }
-                _ => false,
-            })
+            matches!(rows[12], PatchRow::HunkHeader { header, section, .. } if header == (HunkHeader { a_start: 1, a_count: 1, b_start: 1, b_count: 1 }) && section.is_empty())
         );
         assert!(
-            (match rows[13] {
-                PatchRow::Delete { old_line, text, .. } =>
-                    old_line == 1 && span_eq(patch.as_bytes(), text, "x"),
-                _ => false,
-            })
+            matches!(rows[13], PatchRow::Delete { old_line, text, .. } if old_line == 1 && span_eq(patch.as_bytes(), text, "x"))
         );
         assert!(
-            (match rows[14] {
-                PatchRow::Add { new_line, text, .. } =>
-                    new_line == 1 && span_eq(patch.as_bytes(), text, "y"),
-                _ => false,
-            })
+            matches!(rows[14], PatchRow::Add { new_line, text, .. } if new_line == 1 && span_eq(patch.as_bytes(), text, "y"))
         );
         Ok(())
     });
@@ -221,62 +114,31 @@ fn patch_rows_triple_dash_and_triple_plus_stay_body_lines_inside_an_active_hunk(
         let rows = collect_rows(patch.as_bytes());
         assert_eq!(rows.len() as u64, 11);
         assert!(
-            (match rows[3] {
-                PatchRow::Delete { old_line, text, .. } =>
-                    old_line == 1 && span_eq(patch.as_bytes(), text, "-- foo"),
-                _ => false,
-            })
+            matches!(rows[3], PatchRow::Delete { old_line, text, .. } if old_line == 1 && span_eq(patch.as_bytes(), text, "-- foo"))
         );
         assert!(
-            (match rows[4] {
-                PatchRow::Context {
-                    old_line,
-                    new_line,
-                    text,
-                    ..
-                } => old_line == 2 && new_line == 1 && span_eq(patch.as_bytes(), text, "keep"),
-                _ => false,
-            })
+            matches!(rows[4], PatchRow::Context { old_line, new_line, text, .. } if old_line == 2 && new_line == 1 && span_eq(patch.as_bytes(), text, "keep"))
         );
         assert!(
-            (match rows[5] {
-                PatchRow::Add { new_line, text, .. } =>
-                    new_line == 2 && span_eq(patch.as_bytes(), text, "++ bar"),
-                _ => false,
-            })
+            matches!(rows[5], PatchRow::Add { new_line, text, .. } if new_line == 2 && span_eq(patch.as_bytes(), text, "++ bar"))
         );
         // Hunk is now exhausted (a_rem == 0 && b_rem == 0), so the next file header starts a new file.
         assert!(
-            (match rows[6] {
-                PatchRow::OldFile { label, .. } => span_eq(patch.as_bytes(), label, "a/other"),
-                _ => false,
-            })
+            matches!(rows[6], PatchRow::OldFile { label, .. } if span_eq(patch.as_bytes(), label, "a/other"))
         );
         assert!(
-            (match rows[7] {
-                PatchRow::NewFile { label, .. } => span_eq(patch.as_bytes(), label, "b/other"),
-                _ => false,
-            })
+            matches!(rows[7], PatchRow::NewFile { label, .. } if span_eq(patch.as_bytes(), label, "b/other"))
         );
         // Bare "---" (without space/tab) is metadata, not a file header.
         assert!(
-            (match rows[8] {
-                PatchRow::Meta { text, .. } => span_eq(patch.as_bytes(), text, "---"),
-                _ => false,
-            })
+            matches!(rows[8], PatchRow::Meta { text, .. } if span_eq(patch.as_bytes(), text, "---"))
         );
         // Tab-separated headers match is_file_header / is_plus_header.
         assert!(
-            (match rows[9] {
-                PatchRow::OldFile { label, .. } => span_eq(patch.as_bytes(), label, "a/tab\t2026"),
-                _ => false,
-            })
+            matches!(rows[9], PatchRow::OldFile { label, .. } if span_eq(patch.as_bytes(), label, "a/tab\t2026"))
         );
         assert!(
-            (match rows[10] {
-                PatchRow::NewFile { label, .. } => span_eq(patch.as_bytes(), label, "b/tab\t2026"),
-                _ => false,
-            })
+            matches!(rows[10], PatchRow::NewFile { label, .. } if span_eq(patch.as_bytes(), label, "b/tab\t2026"))
         );
         Ok(())
     });
@@ -291,34 +153,20 @@ fn patch_rows_no_newline_markers_preserve_counts_and_target_context_add_delete_a
         assert!(matches!(rows[0], PatchRow::Meta { .. }));
         assert!(matches!(rows[2], PatchRow::Delete { old_line: 1, .. }));
         assert!(
-            (match rows[3] {
-                PatchRow::NoNewline { target, raw } =>
-                    target == NoNewlineTarget::Delete
-                        && span_eq(patch.as_bytes(), raw, "\\ No newline at end of file\n"),
-                _ => false,
-            })
+            matches!(rows[3], PatchRow::NoNewline { target, raw } if target == NoNewlineTarget::Delete && span_eq(patch.as_bytes(), raw, "\\ No newline at end of file\n"))
         );
         assert!(matches!(rows[4], PatchRow::Add { new_line: 1, .. }));
         assert!(
-            (match rows[5] {
-                PatchRow::NoNewline { target, .. } => target == NoNewlineTarget::Add,
-                _ => false,
-            })
+            matches!(rows[5], PatchRow::NoNewline { target, .. } if target == NoNewlineTarget::Add)
         );
         // A second marker after the completed hunk already consumed its target is Meta.
         assert!(matches!(rows[6], PatchRow::Meta { .. }));
         assert!(
-            (match rows[11] {
-                PatchRow::NoNewline { target, .. } => target == NoNewlineTarget::Context,
-                _ => false,
-            })
+            matches!(rows[11], PatchRow::NoNewline { target, .. } if target == NoNewlineTarget::Context)
         );
         // A marker inside a hunk with no preceding body row has target Unknown and does not consume counts.
         assert!(
-            (match rows[13] {
-                PatchRow::NoNewline { target, .. } => target == NoNewlineTarget::Unknown,
-                _ => false,
-            })
+            matches!(rows[13], PatchRow::NoNewline { target, .. } if target == NoNewlineTarget::Unknown)
         );
         assert!(matches!(rows[14], PatchRow::Delete { old_line: 1, .. }));
         assert!(matches!(rows[15], PatchRow::Add { new_line: 1, .. }));
@@ -333,65 +181,23 @@ fn patch_rows_shorthand_creation_deletion_and_section_heading_whitespace() {
         let rows = collect_rows(patch.as_bytes());
         assert_eq!(rows.len() as u64, 15);
         assert!(
-            (match rows[0] {
-                PatchRow::HunkHeader {
-                    header, section, ..
-                } => {
-                    header
-                        == (HunkHeader {
-                            a_start: 1,
-                            a_count: 1,
-                            b_start: 1,
-                            b_count: 1,
-                        })
-                        && section.is_empty()
-                }
-                _ => false,
-            })
+            matches!(rows[0], PatchRow::HunkHeader { header, section, .. } if header == (HunkHeader { a_start: 1, a_count: 1, b_start: 1, b_count: 1 }) && section.is_empty())
         );
         assert!(
-            (match rows[3] {
-                PatchRow::HunkHeader { header, .. } =>
-                    header
-                        == (HunkHeader {
-                            a_start: 0,
-                            a_count: 0,
-                            b_start: 1,
-                            b_count: 2
-                        }),
-                _ => false,
-            })
+            matches!(rows[3], PatchRow::HunkHeader { header, .. } if header == (HunkHeader { a_start: 0, a_count: 0, b_start: 1, b_count: 2 }))
         );
         assert!(matches!(rows[4], PatchRow::Add { new_line: 1, .. }));
         assert!(matches!(rows[5], PatchRow::Add { new_line: 2, .. }));
         assert!(
-            (match rows[6] {
-                PatchRow::HunkHeader { header, .. } =>
-                    header
-                        == (HunkHeader {
-                            a_start: 1,
-                            a_count: 2,
-                            b_start: 0,
-                            b_count: 0
-                        }),
-                _ => false,
-            })
+            matches!(rows[6], PatchRow::HunkHeader { header, .. } if header == (HunkHeader { a_start: 1, a_count: 2, b_start: 0, b_count: 0 }))
         );
         assert!(matches!(rows[7], PatchRow::Delete { old_line: 1, .. }));
         assert!(matches!(rows[8], PatchRow::Delete { old_line: 2, .. }));
         assert!(
-            (match rows[9] {
-                PatchRow::HunkHeader { section, .. } =>
-                    span_eq(patch.as_bytes(), section, "fn tab()"),
-                _ => false,
-            })
+            matches!(rows[9], PatchRow::HunkHeader { section, .. } if span_eq(patch.as_bytes(), section, "fn tab()"))
         );
         assert!(
-            (match rows[12] {
-                PatchRow::HunkHeader { section, .. } =>
-                    span_eq(patch.as_bytes(), section, "  indented"),
-                _ => false,
-            })
+            matches!(rows[12], PatchRow::HunkHeader { section, .. } if span_eq(patch.as_bytes(), section, "  indented"))
         );
         Ok(())
     });
@@ -419,17 +225,7 @@ fn patch_rows_empty_preamble_binary_rename_malformed_header_truncation_and_no_tr
         assert_eq!(trows.len() as u64, 3);
         assert!(matches!(trows[1], PatchRow::Delete { old_line: 1, .. }));
         assert!(
-            (match trows[2] {
-                PatchRow::Add {
-                    new_line,
-                    text,
-                    raw,
-                } =>
-                    new_line == 1
-                        && span_eq(trunc_eof.as_bytes(), text, "b")
-                        && span_eq(trunc_eof.as_bytes(), raw, "+b"),
-                _ => false,
-            })
+            matches!(trows[2], PatchRow::Add { new_line, text, raw } if new_line == 1 && span_eq(trunc_eof.as_bytes(), text, "b") && span_eq(trunc_eof.as_bytes(), raw, "+b"))
         );
         // Truncated hunk interrupted when the remaining side cannot consume the line's tag.
         let trunc_mid = "@@ -1,1 +1,2 @@\n-a\n--- a/next\n+++ b/next\n@@ -1,2 +1,1 @@\n+b\n+++ b/after\n@@ -1,1 +1,1 @@\n-x\n+y\n+extra\n";
@@ -455,49 +251,19 @@ fn patch_rows_empty_preamble_binary_rename_malformed_header_truncation_and_no_tr
         let empty_hdr = "--- \r\n+++ \n@@ -1 +1 @@ \n-a\n+b\n--- ";
         let ehrows = collect_rows(empty_hdr.as_bytes());
         assert_eq!(ehrows.len() as u64, 6);
-        assert!(
-            (match ehrows[0] {
-                PatchRow::OldFile { label, .. } => label.is_empty(),
-                _ => false,
-            })
-        );
-        assert!(
-            (match ehrows[1] {
-                PatchRow::NewFile { label, .. } => label.is_empty(),
-                _ => false,
-            })
-        );
-        assert!(
-            (match ehrows[2] {
-                PatchRow::HunkHeader { section, .. } => section.is_empty(),
-                _ => false,
-            })
-        );
-        assert!(
-            (match ehrows[5] {
-                PatchRow::OldFile { label, .. } => label.is_empty(),
-                _ => false,
-            })
-        );
+        assert!(matches!(ehrows[0], PatchRow::OldFile { label, .. } if label.is_empty()));
+        assert!(matches!(ehrows[1], PatchRow::NewFile { label, .. } if label.is_empty()));
+        assert!(matches!(ehrows[2], PatchRow::HunkHeader { section, .. } if section.is_empty()));
+        assert!(matches!(ehrows[5], PatchRow::OldFile { label, .. } if label.is_empty()));
         // Bare CR without LF at EOF is kept in text.
         let bare_cr = "@@ -1 +1 @@\n-a\r\n+b\r";
         let brows = collect_rows(bare_cr.as_bytes());
         assert_eq!(brows.len() as u64, 3);
         assert!(
-            (match brows[1] {
-                PatchRow::Delete { text, raw, .. } =>
-                    span_eq(bare_cr.as_bytes(), text, "a")
-                        && span_eq(bare_cr.as_bytes(), raw, "-a\r\n"),
-                _ => false,
-            })
+            matches!(brows[1], PatchRow::Delete { text, raw, .. } if span_eq(bare_cr.as_bytes(), text, "a") && span_eq(bare_cr.as_bytes(), raw, "-a\r\n"))
         );
         assert!(
-            (match brows[2] {
-                PatchRow::Add { text, raw, .. } =>
-                    span_eq(bare_cr.as_bytes(), text, "b\r")
-                        && span_eq(bare_cr.as_bytes(), raw, "+b\r"),
-                _ => false,
-            })
+            matches!(brows[2], PatchRow::Add { text, raw, .. } if span_eq(bare_cr.as_bytes(), text, "b\r") && span_eq(bare_cr.as_bytes(), raw, "+b\r"))
         );
         Ok(())
     });
@@ -509,110 +275,40 @@ fn patch_rows_crlf_endings_empty_lines_and_bare_empty_context_lines_never_underf
         let lf = collect_rows(b"\n");
         assert_eq!(lf.len() as u64, 1);
         assert!(
-            (match lf[0] {
-                PatchRow::Meta { text, raw } => text.is_empty() && raw.start == 0 && raw.end == 1,
-                _ => false,
-            })
+            matches!(lf[0], PatchRow::Meta { text, raw } if text.is_empty() && raw.start == 0 && raw.end == 1)
         );
         let crlf = collect_rows(b"\r\n");
         assert_eq!(crlf.len() as u64, 1);
         assert!(
-            (match crlf[0] {
-                PatchRow::Meta { text, raw } => text.is_empty() && raw.start == 0 && raw.end == 2,
-                _ => false,
-            })
+            matches!(crlf[0], PatchRow::Meta { text, raw } if text.is_empty() && raw.start == 0 && raw.end == 2)
         );
         let patch = "--- a/f\r\n+++ b/f\r\n@@ -1,4 +1,4 @@ sec\r\n\r\n \r\n-\r\n+\r\n\n\r\n";
         let rows = collect_rows(patch.as_bytes());
         assert_eq!(rows.len() as u64, 9);
         assert!(
-            (match rows[0] {
-                PatchRow::OldFile { label, raw } =>
-                    span_eq(patch.as_bytes(), label, "a/f")
-                        && span_eq(patch.as_bytes(), raw, "--- a/f\r\n"),
-                _ => false,
-            })
+            matches!(rows[0], PatchRow::OldFile { label, raw } if span_eq(patch.as_bytes(), label, "a/f") && span_eq(patch.as_bytes(), raw, "--- a/f\r\n"))
         );
         assert!(
-            (match rows[2] {
-                PatchRow::HunkHeader { section, raw, .. } =>
-                    span_eq(patch.as_bytes(), section, "sec")
-                        && span_eq(patch.as_bytes(), raw, "@@ -1,4 +1,4 @@ sec\r\n"),
-                _ => false,
-            })
+            matches!(rows[2], PatchRow::HunkHeader { section, raw, .. } if span_eq(patch.as_bytes(), section, "sec") && span_eq(patch.as_bytes(), raw, "@@ -1,4 +1,4 @@ sec\r\n"))
         );
         assert!(
-            (match rows[3] {
-                PatchRow::Context {
-                    old_line,
-                    new_line,
-                    text,
-                    raw,
-                } =>
-                    old_line == 1
-                        && new_line == 1
-                        && text.is_empty()
-                        && span_eq(patch.as_bytes(), raw, "\r\n"),
-                _ => false,
-            })
+            matches!(rows[3], PatchRow::Context { old_line, new_line, text, raw } if old_line == 1 && new_line == 1 && text.is_empty() && span_eq(patch.as_bytes(), raw, "\r\n"))
         );
         assert!(
-            (match rows[4] {
-                PatchRow::Context {
-                    old_line,
-                    new_line,
-                    text,
-                    raw,
-                } =>
-                    old_line == 2
-                        && new_line == 2
-                        && text.is_empty()
-                        && span_eq(patch.as_bytes(), raw, " \r\n"),
-                _ => false,
-            })
+            matches!(rows[4], PatchRow::Context { old_line, new_line, text, raw } if old_line == 2 && new_line == 2 && text.is_empty() && span_eq(patch.as_bytes(), raw, " \r\n"))
         );
         assert!(
-            (match rows[5] {
-                PatchRow::Delete {
-                    old_line,
-                    text,
-                    raw,
-                } => old_line == 3 && text.is_empty() && span_eq(patch.as_bytes(), raw, "-\r\n"),
-                _ => false,
-            })
+            matches!(rows[5], PatchRow::Delete { old_line, text, raw } if old_line == 3 && text.is_empty() && span_eq(patch.as_bytes(), raw, "-\r\n"))
         );
         assert!(
-            (match rows[6] {
-                PatchRow::Add {
-                    new_line,
-                    text,
-                    raw,
-                } => new_line == 3 && text.is_empty() && span_eq(patch.as_bytes(), raw, "+\r\n"),
-                _ => false,
-            })
+            matches!(rows[6], PatchRow::Add { new_line, text, raw } if new_line == 3 && text.is_empty() && span_eq(patch.as_bytes(), raw, "+\r\n"))
         );
         assert!(
-            (match rows[7] {
-                PatchRow::Context {
-                    old_line,
-                    new_line,
-                    text,
-                    raw,
-                } =>
-                    old_line == 4
-                        && new_line == 4
-                        && text.is_empty()
-                        && span_eq(patch.as_bytes(), raw, "\n"),
-                _ => false,
-            })
+            matches!(rows[7], PatchRow::Context { old_line, new_line, text, raw } if old_line == 4 && new_line == 4 && text.is_empty() && span_eq(patch.as_bytes(), raw, "\n"))
         );
         // Trailing blank line outside the finished hunk is Meta.
         assert!(
-            (match rows[8] {
-                PatchRow::Meta { text, raw } =>
-                    text.is_empty() && span_eq(patch.as_bytes(), raw, "\r\n"),
-                _ => false,
-            })
+            matches!(rows[8], PatchRow::Meta { text, raw } if text.is_empty() && span_eq(patch.as_bytes(), raw, "\r\n"))
         );
         Ok(())
     });
@@ -887,6 +583,65 @@ fn apply_unified_lazy_base_scanner_counts_unterminated_eof_line_on_exact_mod_64_
             }
         };
         assert!(bad128);
+        Ok(())
+    });
+}
+
+#[test]
+fn apply_unified_accepts_git_format_patch_email_signatures_after_a_completed_hunk() {
+    rt::testing::check(|| {
+        let base = "old\n";
+        let want = "new\n";
+        let hdr = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-old\n+new\n";
+        let sig_lf = rt::text(&[&hdr, &"-- \n2.54.0\n\n"]);
+        let cases = [
+            (Str::lit("lf"), sig_lf.clone()),
+            (Str::lit("crlf"), rt::text(&[&hdr, &"-- \r\n2.54.0\r\n"])),
+            (Str::lit("eof"), rt::text(&[&hdr, &"-- "])),
+            (
+                Str::lit("bare"),
+                Str::lit("@@ -1 +1 @@\n-old\n+new\n-- \n2.54.0\n"),
+            ),
+        ];
+        for (tag, patch) in cases.iter() {
+            check_ok_limits(tag, base.as_bytes(), patch.as_bytes(), want.as_bytes())?;
+        }
+        // A deleted `- ` line inside an active hunk is still consumed before the trailing signature.
+        let del_dash = "@@ -1,2 +1,1 @@\n-- \n keep\n-- \n2.54.0\n";
+        check_ok_limits("active del", b"- \nkeep\n", del_dash.as_bytes(), b"keep\n")?;
+        // Hunk headers after `-- ` are rejected instead of being applied from the signature trailer.
+        let sig_hunk = "@@ -1 +1 @@\n-old\n+new\n-- \n2.54.0\n@@ -1,0 +2 @@\n+extra\n";
+        check_err_limits(
+            "sig hunk",
+            base.as_bytes(),
+            sig_hunk.as_bytes(),
+            PatchError::BadHunk(5),
+        );
+        let blank_sig_hunk = "@@ -1 +1 @@\n-old\n+new\n\n-- \n2.54.0\n@@ -1,0 +2 @@\n+extra\n";
+        check_err_limits(
+            "blank sig hunk",
+            base.as_bytes(),
+            blank_sig_hunk.as_bytes(),
+            PatchError::BadHunk(6),
+        );
+        let sig_bad_at = "@@ -1 +1 @@\n-old\n+new\n-- \n@@not-a-hunk\n";
+        check_err_limits(
+            "sig bad at",
+            base.as_bytes(),
+            sig_bad_at.as_bytes(),
+            PatchError::BadHunk(4),
+        );
+        // A second file section after the signature (concatenated mbox) still fails MultiFile.
+        let mbox = rt::text(&[
+            &sig_lf,
+            &"diff --git a/g b/g\n--- a/g\n+++ b/g\n@@ -1 +1 @@\n-x\n+y\n",
+        ]);
+        check_err_limits(
+            "mbox",
+            base.as_bytes(),
+            mbox.as_bytes(),
+            PatchError::MultiFile(9),
+        );
         Ok(())
     });
 }

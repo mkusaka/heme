@@ -86,11 +86,7 @@ fast_icase_find_from(data, 0, needle, ip)
 fast_lit_find_from(data, 0, needle, lp)
 };
 if cur >= n {
-if stage.is_empty() {
-return FastChunkOut::Passthrough;
-}
-rt::push_bytes(stage, data);
-return FastChunkOut::Stage;
+return fast_emit_unchanged(stage, data);
 }
 bytes_reserve(stage, n);
 let mut emit: u64 = 0;
@@ -122,67 +118,49 @@ FastChunkOut::Stage
 /// Runs one `GlobalLiteralChain` stage into `dst` only if it matches; returns `true` when matched.
 /// When `needle` and `repl` are both 1 byte, returns `false` if `pat == rep` or `pat` is absent.
 pub(crate) fn fast_literal_stage_if_match(src: &[u8], prog: &Program, subst_id: SubstId, dst: &mut Bytes) -> bool {
-let sid: u64 = subst_id.raw as u64;
-if sid >= prog.substs.len() as u64 {
-return false;
-}
-let Some(re) = prog.substs[sid as usize].re else {
+let Some((sid, rid)) = fast_subst_ids(prog, subst_id) else {
 return false;
 };
-let rid: u64 = re.raw as u64;
-if rid >= prog.regexes.len() as u64 {
+let RegexEngine::Literal { needle, .. } = &prog.regexes[rid as usize].engine else {
 return false;
-}
-match &prog.regexes[rid as usize].engine {
-RegexEngine::Literal { needle, .. } => {
+};
 let nv = needle;
 let rv = &prog.substs[sid as usize].plain_repl;
 if nv.len() == 1 && rv.len() == 1 {
-let pat: u8 = nv[0];
-let rep: u8 = rv[0];
+let pat = nv[0];
+let rep = rv[0];
 if pat == rep || rt::bytes::find_byte(src, 0, src.len() as u64, pat) >= src.len() as u64 {
 return false;
 }
 fast_replace_byte(src, pat, rep, dst);
-true
-} else {
+return true;
+}
 fast_literal_into_if_match(src, nv, rv, dst)
-}
-},
-_ => false,
-}
 }
 
 /// Applies an equal-length literal stage in place on `buf` when eligible, returning `true` if handled.
 pub(crate) fn fast_literal_stage_try_inplace(buf: &mut Bytes, prog: &Program, subst_id: SubstId) -> bool {
-let sid: u64 = subst_id.raw as u64;
-if sid >= prog.substs.len() as u64 {
-return false;
-}
-let Some(re) = prog.substs[sid as usize].re else {
+let Some((sid, rid)) = fast_subst_ids(prog, subst_id) else {
 return false;
 };
-let rid: u64 = re.raw as u64;
-if rid >= prog.regexes.len() as u64 {
+let RegexEngine::Literal { needle, .. } = &prog.regexes[rid as usize].engine else {
 return false;
-}
-match &prog.regexes[rid as usize].engine {
-RegexEngine::Literal { needle, .. } => {
+};
 let nv = needle;
 let rv = &prog.substs[sid as usize].plain_repl;
 if nv.is_empty() || nv.len() != rv.len() {
 return false;
 }
-let n: u64 = buf.len() as u64;
+let n = buf.len() as u64;
 if nv.len() == 1 {
-let pat: u8 = nv[0];
-let rep: u8 = rv[0];
+let pat = nv[0];
+let rep = rv[0];
 if pat != rep {
 let s = &mut buf[..n as usize];
 fast_replace_byte_inplace(s, pat, rep);
 }
 } else if !rt::bytes::eq(nv, rv) {
-let hit: u64 = rt::bytes::find(buf, 0, n, nv);
+let hit = rt::bytes::find(buf, 0, n, nv);
 if hit < n {
 let lp = heme_regex::fast_lit_pair_new(nv);
 let s = &mut buf[..n as usize];
@@ -190,121 +168,61 @@ fast_lit_replace_inplace(s, hit, nv, rv, lp);
 }
 }
 true
-},
-_ => false,
-}
 }
 
 /// Path A: applies every literal stage in order, skipping unchanged stages and writing the last
-/// stage directly into `stage`. Returns `true` when `data` itself can be emitted unchanged.
+/// stage directly into `stage`. Returns `.Passthrough` when `data` itself can be emitted unchanged.
 pub(crate) fn fast_chunk_literal_chain(prog: &Program, data: &[u8], st: &mut FastRun, stage: &mut Bytes, buf_a: &mut Bytes, buf_b: &mut Bytes, slab: &mut Bytes) -> FastChunkOut {
 fast_begin_all(stage, st, data);
 let n: u64 = prog.instrs.len() as u64;
-if n == 1 {
-if stage.is_empty() {
-if let Op::Subst(subst_id) = prog.instrs[0].op {
-let sid: u64 = subst_id.raw as u64;
-if sid < prog.substs.len() as u64 && let Some(re) = prog.substs[sid as usize].re && (re.raw as u64) < prog.regexes.len() as u64 {
-if let RegexEngine::Literal { needle, .. } = &prog.regexes[re.raw as u64 as usize].engine {
+if n == 1 && stage.is_empty() && let Op::Subst(subst_id) = prog.instrs[0].op {
+if let Some((sid, rid)) = fast_subst_ids(prog, subst_id) && let RegexEngine::Literal { needle, .. } = &prog.regexes[rid as usize].engine {
 let nv = needle;
 let rv = &prog.substs[sid as usize].plain_repl;
 if !nv.is_empty() && !(nv.len() == 1 && rv.len() == 1) {
-let hit: u64 = if nv.len() == 1 {
-rt::bytes::find_byte(data, 0, data.len() as u64, nv[0])
+let dlen = data.len() as u64;
+let hit = if nv.len() == 1 {
+rt::bytes::find_byte(data, 0, dlen, nv[0])
 } else {
-rt::bytes::find(data, 0, data.len() as u64, nv)
+rt::bytes::find(data, 0, dlen, nv)
 };
-if hit >= data.len() as u64 {
+if hit >= dlen {
 fast_end_all(st, data);
 return FastChunkOut::Passthrough;
 }
 let lp = heme_regex::fast_lit_pair_new(nv);
-if let Some(max_add) = fast_lit_spare_max(data.len() as u64, hit, lp.m, rv.len() as u64) {
+if let Some(max_add) = fast_lit_spare_max(dlen, hit, lp.m, rv.len() as u64) {
 fast_end_all(st, data);
 return FastChunkOut::Slab(fast_lit_replace_slab(data, hit, nv, rv, lp, slab, max_add));
 }
 }
 }
 }
-}
-}
-let matched: bool = match prog.instrs[0].op {
-Op::Subst(subst_id) => fast_literal_stage_if_match(data, prog, subst_id, stage),
-_ => false,
-};
-fast_end_all(st, data);
-if !matched {
-if stage.is_empty() {
-return FastChunkOut::Passthrough;
-}
-rt::push_bytes(stage, data);
-}
-return FastChunkOut::Stage;
-}
-let mut src_is_buf: bool = false;
-let mut buf_i: u64 = 0;
-let mut wrote_stage: bool = false;
-let mut k: u64 = 0;
-while k < n {
-let ins: Instr = prog.instrs[k as usize];
-let is_last: bool = k + 1 == n;
-match ins.op {
-Op::Subst(subst_id) => {
-if !src_is_buf {
-if is_last {
-if fast_literal_stage_if_match(data, prog, subst_id, stage) {
-wrote_stage = true;
-}
+let mut slot: u8 = 0;
+let mut wrote_stage = false;
+for k in 0..n {
+if let Op::Subst(subst_id) = prog.instrs[k as usize].op {
+if k + 1 == n {
+wrote_stage = fast_literal_stage_if_match(pipe_read(data, buf_a, buf_b, slot), prog, subst_id, stage);
 } else {
-buf_a.clear();
-if fast_literal_stage_if_match(data, prog, subst_id, buf_a) {
-src_is_buf = true;
-buf_i = 0;
-}
-}
-} else if is_last {
-let cur_matched: bool = if buf_i == 0 {
-fast_literal_stage_if_match(buf_a, prog, subst_id, stage)
-} else {
-fast_literal_stage_if_match(buf_b, prog, subst_id, stage)
-};
-if cur_matched {
-wrote_stage = true;
-}
-} else if buf_i == 0 {
-if !fast_literal_stage_try_inplace(buf_a, prog, subst_id) {
-buf_b.clear();
-if fast_literal_stage_if_match(buf_a, prog, subst_id, buf_b) {
-buf_i = 1;
-}
-}
-} else {
-if !fast_literal_stage_try_inplace(buf_b, prog, subst_id) {
-buf_a.clear();
-if fast_literal_stage_if_match(buf_b, prog, subst_id, buf_a) {
-buf_i = 0;
+let inplace = (slot == 1 && fast_literal_stage_try_inplace(buf_a, prog, subst_id)) || (slot == 2 && fast_literal_stage_try_inplace(buf_b, prog, subst_id));
+if !inplace {
+pipe_step(data, buf_a, buf_b, &mut slot, |src, dst| {
+dst.clear();
+fast_literal_stage_if_match(src, prog, subst_id, dst)
+});
 }
 }
 }
-},
-_ => {},
-}
-k += 1;
 }
 fast_end_all(st, data);
 if wrote_stage {
 return FastChunkOut::Stage;
 }
-if !src_is_buf {
-if stage.is_empty() {
-return FastChunkOut::Passthrough;
+if slot == 0 {
+return fast_emit_unchanged(stage, data);
 }
-rt::push_bytes(stage, data);
-} else if buf_i == 0 {
-rt::push_bytes(stage, buf_a);
-} else {
-rt::push_bytes(stage, buf_b);
-}
+rt::push_bytes(stage, pipe_read(data, buf_a, buf_b, slot));
 FastChunkOut::Stage
 }
 

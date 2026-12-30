@@ -9,7 +9,7 @@ use crate::*;
 pub struct TableCol {
 pub title: Str,
 pub width: Sizing,
-pub align: TextAlign,
+pub align: heme_ui_tokens::TextAlign,
 pub sortable: bool,
 }
 
@@ -90,17 +90,7 @@ self.offset = max_off;
 impl TableState {
 /// Selects `idx` (clamped) and scrolls the viewport so the selected row stays visible.
 pub fn select(&mut self, idx: u64, row_count: u64, view_rows: u64) {
-if row_count == 0 {
-self.selected = 0;
-self.offset = 0;
-return;
-}
-let max_row = row_count - 1;
-self.selected = if idx > max_row {
-max_row
-} else {
-idx
-};
+self.selected = idx;
 self.clamp(row_count, view_rows);
 }
 }
@@ -109,36 +99,15 @@ impl TableState {
 /// Moves the selection by `delta` rows (clamped to `0..row_count-1`), keeps it visible, and
 /// returns whether selection or offset changed.
 pub fn move_by(&mut self, delta: i64, row_count: u64, view_rows: u64) -> bool {
-let old_sel = self.selected;
-let old_off = self.offset;
-if row_count == 0 {
-self.selected = 0;
-self.offset = 0;
-return self.selected != old_sel || self.offset != old_off;
-}
-let max_row = row_count - 1;
-let cur = if self.selected > max_row {
-max_row
+let (old_sel, old_off) = (self.selected, self.offset);
+if row_count > 0 {
+let cur = self.selected.min(row_count - 1);
+self.selected = if delta >= 0 {
+cur.saturating_add(delta as u64)
 } else {
-self.selected
+cur.saturating_sub(rt::i64_::unsigned_abs(delta))
 };
-let target = if delta >= 0 {
-let d = delta as u64;
-let rem = max_row - cur;
-if d >= rem {
-max_row
-} else {
-cur + d
 }
-} else {
-let mag = rt::i64_::unsigned_abs(delta);
-if mag >= cur {
-0
-} else {
-cur - mag
-}
-};
-self.selected = target;
 self.clamp(row_count, view_rows);
 self.selected != old_sel || self.offset != old_off
 }
@@ -244,11 +213,11 @@ None => None,
 }
 }
 
-pub(crate) fn header_justify(align: TextAlign) -> Justify {
+pub(crate) fn header_justify(align: heme_ui_tokens::TextAlign) -> Justify {
 match align {
-TextAlign::Start => Justify::Start,
-TextAlign::Center => Justify::Center,
-TextAlign::End => Justify::End,
+heme_ui_tokens::TextAlign::Start => Justify::Start,
+heme_ui_tokens::TextAlign::Center => Justify::Center,
+heme_ui_tokens::TextAlign::End => Justify::End,
 }
 }
 
@@ -312,7 +281,7 @@ table_resolve_widths_with(cols, rows, st, heme_ui_tokens::WidthMethod::Unicode)
 /// cells.
 pub fn table_header<Msg>(v: &mut View<Msg>, key: &str, cols: &Vec<TableCol>, st: TableState, gap: u8) {
 let th = v.theme();
-v.row_keyed(key, Box { width: Sizing::Fill, height: Sizing::fixed(1), gap, background: th.raised, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.row_keyed(key, Box { width: Sizing::Fill, height: Sizing::fixed(1), gap, background: th.raised, hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 let n = cols.len() as u64;
 for i in 0..n {
 let col = &cols[i as usize];
@@ -323,16 +292,16 @@ let arrow: &str = if desc {
 } else {
 "↑"
 };
-v.indexed(i, |v| v.row_keyed("th", Box { width: col.width, height: Sizing::fixed(1), justify: header_justify(col.align), clip: true, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, border: Border::None, focusable: false, selected: false }, |v| {
+v.indexed(i, |v| v.row_keyed("th", Box { width: col.width, height: Sizing::fixed(1), justify: header_justify(col.align), clip: true, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, border: Border::None, focusable: false, selected: false }, |v| {
 if !col.title.is_empty() {
-v.text(&col.title, TextOptions { height: Sizing::fixed(1), foreground: th.accent.foreground, bold: true, align: col.align, background: Color { raw: 0 }, width: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
-v.text(" ", TextOptions { height: Sizing::fixed(1), foreground: th.accent.foreground, bold: true, background: Color { raw: 0 }, width: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.text(&col.title, TextOptions { height: Sizing::fixed(1), foreground: th.accent.foreground, bold: true, align: col.align, background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.text(" ", TextOptions { height: Sizing::fixed(1), foreground: th.accent.foreground, bold: true, background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 }
-v.box_keyed("arrow", Box { width: Sizing::fixed(1), height: Sizing::fixed(1), min_width: 1, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.text(arrow, TextOptions { width: Sizing::fixed(1), height: Sizing::fixed(1), foreground: th.accent.foreground, bold: true, background: Color { raw: 0 }, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
+v.box_keyed("arrow", Box { width: Sizing::fixed(1), height: Sizing::fixed(1), min_width: 1, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, max_width: 65535, min_height: 0, max_height: 65535, gap: 0, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| v.text(arrow, TextOptions { width: Sizing::fixed(1), height: Sizing::fixed(1), foreground: th.accent.foreground, bold: true, background: heme_ui_tokens::PackedColor::default(), attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }));
 }));
 },
 None => {
-v.text(&col.title, TextOptions { width: col.width, height: Sizing::fixed(1), foreground: th.quiet.foreground, bold: true, align: col.align, background: Color { raw: 0 }, attributes: 0, cut: heme_ui_tokens::Cut::Right, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.text(&col.title, TextOptions { width: col.width, height: Sizing::fixed(1), foreground: th.quiet.foreground, bold: true, align: col.align, background: heme_ui_tokens::PackedColor::default(), attributes: 0, cut: heme_ui_tokens::Cut::Right, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 },
 }
 }
@@ -344,7 +313,7 @@ v.text(&col.title, TextOptions { width: col.width, height: Sizing::fixed(1), for
 pub fn table_row<E9, Msg>(v: &mut View<Msg>, row_idx: u64, selected: bool, gap: u8, body: impl FnOnce(&mut View<Msg>) -> Result<(), E9>) -> Result<(), E9> {
 let sc = v.push_index(row_idx);
 let end_4__ = {
-let g = v.open_row_keyed("tr", Box { width: Sizing::Fill, height: Sizing::fixed(1), gap, selected, focusable: true, background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false });
+let g = v.open_row_keyed("tr", Box { width: Sizing::Fill, height: Sizing::fixed(1), gap, selected, focusable: true, background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), padding: Insets { top: 0, right: 0, bottom: 0, left: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false });
 let end_5__ = {
 body(v)
 };
@@ -358,6 +327,6 @@ end_4__
 /// Emits one aligned table cell sized to `col.width`. `Sizing.Hug` is sized per row; call
 /// `table_resolve_widths` (or `table_resolve_widths_with`) first to align `Hug` body cells with
 /// the header and sibling rows.
-pub fn table_cell<Msg>(v: &mut View<Msg>, text: &str, col: &TableCol, foreground: Color, attributes: u16) {
-v.text(text, TextOptions { width: col.width, height: Sizing::fixed(1), foreground, attributes, align: col.align, background: Color { raw: 0 }, cut: heme_ui_tokens::Cut::Right, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+pub fn table_cell<Msg>(v: &mut View<Msg>, text: &str, col: &TableCol, foreground: heme_ui_tokens::PackedColor, attributes: u16) {
+v.text(text, TextOptions { width: col.width, height: Sizing::fixed(1), foreground, attributes, align: col.align, background: heme_ui_tokens::PackedColor::default(), cut: heme_ui_tokens::Cut::Right, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 }

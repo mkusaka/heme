@@ -30,68 +30,50 @@ TestError::Bad => f.write_str("TestError.Bad"),
 }
 
 /// Appends `text` to a sink.
-pub fn push_text(s: &mut ByteSink, text: &str) {
+pub fn push_text(s: &mut Vec<u8>, text: &str) {
 let bytes: Vec<u8> = text.as_bytes().to_vec();
-s.push_bytes(&bytes);
+s.extend_from_slice(&bytes);
 }
 
-/// Overwrites `len` bytes at `at` with `text`.
-pub fn patch_text(s: &mut ByteSink, at: u64, text: &str) {
+/// Overwrites `text.len()` bytes at `at` with `text`, asserting the write fits.
+pub fn patch_text(s: &mut Vec<u8>, at: u64, text: &str) {
 let bytes: Vec<u8> = text.as_bytes().to_vec();
-let _ = s.patch_bytes(at, &bytes);
+assert!(patch_bytes(s, at, &bytes));
 }
 
 /// Appends `n` copies of `b`.
-pub fn repeat_byte(s: &mut ByteSink, b: u8, n: u64) {
+pub fn repeat_byte(s: &mut Vec<u8>, b: u8, n: u64) {
 let mut i: u64 = 0;
 while i < n {
-s.push_u8(b);
+s.push(b);
 i += 1;
 }
 }
 
-/// Overwrites one byte of an owned fixture.
+/// Overwrites one byte of an owned fixture, asserting the write fits.
 pub fn set_u8(v: &mut Vec<u8>, at: u64, x: u8) {
-set_at(v, at, x).unwrap_or_else(|_| ());
+assert!(patch_u8(v, at, x));
 }
 
-/// Overwrites a little-endian `u16` of an owned fixture.
+/// Overwrites a little-endian `u16` of an owned fixture, asserting the write fits.
 pub fn set_u16_le(v: &mut Vec<u8>, at: u64, x: u16) {
-set_u8(v, at, x as u8);
-set_u8(v, at + 1, (x >> 8) as u8);
+assert!(patch_u16_le(v, at, x));
 }
 
-/// Overwrites a little-endian `u32` of an owned fixture.
+/// Overwrites a little-endian `u32` of an owned fixture, asserting the write fits.
 pub fn set_u32_le(v: &mut Vec<u8>, at: u64, x: u32) {
-set_u16_le(v, at, x as u16);
-set_u16_le(v, at + 2, (x >> 16) as u16);
+assert!(patch_u32_le(v, at, x));
 }
 
-/// Overwrites a big-endian `u32` of an owned fixture, the on-disk order a universal header's
-/// magic word uses.
+/// Overwrites a big-endian `u32` of an owned fixture (the on-disk order a universal header's
+/// magic word uses), asserting the write fits.
 pub fn set_u32_be(v: &mut Vec<u8>, at: u64, x: u32) {
-set_u8(v, at, (x >> 24) as u8);
-set_u8(v, at + 1, (x >> 16) as u8);
-set_u8(v, at + 2, (x >> 8) as u8);
-set_u8(v, at + 3, x as u8);
+assert!(patch_u32_be(v, at, x));
 }
 
-/// Overwrites `text` into an owned fixture at `at`.
-pub fn set_text(v: &mut Vec<u8>, at: u64, text: &str) {
-let bytes: Vec<u8> = text.as_bytes().to_vec();
-let mut i: u64 = 0;
-while i < bytes.len() as u64 {
-set_u8(v, at + i, (&bytes)[i as usize]);
-i += 1;
-}
-}
-
-/// Overwrites a little-endian `u64` of an owned fixture.
+/// Overwrites a little-endian `u64` of an owned fixture, asserting the write fits.
 pub fn set_u64_le(v: &mut Vec<u8>, at: u64, x: u64) {
-set_u16_le(v, at, x as u16);
-set_u16_le(v, at + 2, (x >> 16) as u16);
-set_u16_le(v, at + 4, (x >> 32) as u16);
-set_u16_le(v, at + 6, (x >> 48) as u16);
+assert!(patch_u64_le(v, at, x));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -126,28 +108,28 @@ Ok(())
 #[test]
 fn cursor_advances_only_on_success_and_answers_cstr_with_a_bound() {
 rt::testing::check(|| {
-let mut c = SpanCursor::new(b"\x34\x12\x78\x56\x34\x12hi\0tail");
-assert_eq!(c.offset(), 0);
-assert!(c.read_u16_le() == Some(0x1234));
-assert!(c.read_u32_le() == Some(0x12345678));
-assert_eq!(c.offset(), 6);
-assert!(c.read_cstr(4) == Some(Str::lit("hi")));
-assert_eq!(c.offset(), 9);
-assert!(matches!(c.read_u64_le(), None));
-assert_eq!(c.offset(), 9);
-assert!(!c.at_end());
-match c.view_at(9, 4) {
+let mut c = rt::Reader::new(b"\x34\x12\x78\x56\x34\x12hi\0tail");
+assert_eq!(c.pos(), 0);
+assert!(c.u16_le() == Some(0x1234));
+assert!(c.u32_le() == Some(0x12345678));
+assert_eq!(c.pos(), 6);
+assert!(read_cstr(&mut c, 4) == Some(Str::lit("hi")));
+assert_eq!(c.pos(), 9);
+assert!(matches!(c.u64_le(), None));
+assert_eq!(c.pos(), 9);
+assert!(!c.is_empty());
+match span(c.view_of(), 9, 4) {
 Some(v) => { assert!(v == b"tail"); },
 None => { assert!(false); },
 }
-assert!(c.skip(4));
-assert!(c.at_end());
-let mut short = SpanCursor::new(b"\x01");
-assert!(matches!(short.read_u16_be(), None));
-assert_eq!(short.offset(), 0);
-assert!(!short.skip(2));
-assert!(short.seek(1));
-assert!(short.at_end());
+assert!(matches!(c.skip(4), Some(())));
+assert!(c.is_empty());
+let mut short = rt::Reader::new(b"\x01");
+assert!(matches!(short.u16_be(), None));
+assert_eq!(short.pos(), 0);
+assert!(matches!(short.skip(2), None));
+assert!(matches!(short.seek(1), Some(())));
+assert!(short.is_empty());
 Ok(())
 });
 }
@@ -159,26 +141,26 @@ rt::testing::check(|| {
 let values: [u64; 7] = [0, 1, 127, 128, 624485, 0xFFFF_FFFF, 0xFFFF_FFFF_FFFF_FFFF];
 let mut i: u64 = 0;
 while i < 7 {
-let mut sink: ByteSink = ByteSink::new();
+let mut sink: Vec<u8> = Vec::new();
 push_uleb128(&mut sink, values[i as usize]);
-let mut c = SpanCursor::new(sink.view());
+let mut c = rt::Reader::new(&sink);
 assert!(read_uleb128(&mut c) == Some(values[i as usize]));
 i += 1;
 }
 let signed: [i64; 7] = [0, -1, 63, -64, 64, -65, -9_223_372_036_854_775_808];
 let mut k: u64 = 0;
 while k < 7 {
-let mut sink: ByteSink = ByteSink::new();
+let mut sink: Vec<u8> = Vec::new();
 push_sleb128(&mut sink, signed[k as usize]);
-let mut rc = SpanCursor::new(sink.view());
+let mut rc = rt::Reader::new(&sink);
 assert!(read_sleb128(&mut rc) == Some(signed[k as usize]));
 k += 1;
 }
-let mut one = SpanCursor::new(b"\x80");
+let mut one = rt::Reader::new(b"\x80");
 assert!(matches!(read_uleb128(&mut one), None));
-let mut ten = SpanCursor::new(b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01");
+let mut ten = rt::Reader::new(b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01");
 assert!(matches!(read_uleb128(&mut ten), None));
-let mut sten = SpanCursor::new(b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01");
+let mut sten = rt::Reader::new(b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01");
 assert!(matches!(read_sleb128(&mut sten), None));
 Ok(())
 });
@@ -189,15 +171,15 @@ Ok(())
 #[test]
 fn sleb128_refuses_a_tenth_byte_that_leaves_64_bits() {
 rt::testing::check(|| {
-let mut over = SpanCursor::new(b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x02");
+let mut over = rt::Reader::new(b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x02");
 assert!(matches!(read_sleb128(&mut over), None));
-let mut neg = SpanCursor::new(b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x03");
+let mut neg = rt::Reader::new(b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x03");
 assert!(matches!(read_sleb128(&mut neg), None));
-let mut five = SpanCursor::new(b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x05");
+let mut five = rt::Reader::new(b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x05");
 assert!(matches!(read_sleb128(&mut five), None));
-let mut top = SpanCursor::new(b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x00");
+let mut top = rt::Reader::new(b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x00");
 assert!(read_sleb128(&mut top) == Some(9_223_372_036_854_775_807));
-let mut bottom = SpanCursor::new(b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x7f");
+let mut bottom = rt::Reader::new(b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x7f");
 assert!(read_sleb128(&mut bottom) == Some(-9_223_372_036_854_775_808));
 Ok(())
 });
@@ -208,18 +190,18 @@ Ok(())
 #[test]
 fn byte_sink_patches_reservations_and_aligns_with_a_fill_byte() {
 rt::testing::check(|| {
-let mut s: ByteSink = ByteSink::new();
-let at: u64 = s.reserve(4);
-s.push_u8(0xAA);
-assert!(s.patch_u32_le(at, 0x0102_0304));
-assert_eq!(s.len(), 5);
-assert!(s.view() == b"\x04\x03\x02\x01\xaa");
-assert!(!s.patch_u32_le(2, 0));
-assert_eq!(s.align(8, 0xEE), 8);
-assert_eq!(s.view()[5], 0xEE);
-assert!(s.patch_u16_le(0, 0xBEEF));
-assert_eq!(s.view()[0], 0xEF);
-assert_eq!(s.into_vec().len() as u64, 8);
+let mut s: Vec<u8> = Vec::new();
+let at: u64 = reserve_zeros(&mut s, 4);
+s.push(0xAA);
+assert!(patch_u32_le(&mut s, at, 0x0102_0304));
+assert_eq!(s.len() as u64, 5);
+assert!(&s == b"\x04\x03\x02\x01\xaa");
+assert!(!patch_u32_le(&mut s, 2, 0));
+assert_eq!(align(&mut s, 8, 0xEE), 8);
+assert_eq!((&s)[5], 0xEE);
+assert!(patch_u16_le(&mut s, 0, 0xBEEF));
+assert_eq!((&s)[0], 0xEF);
+assert_eq!(s.len() as u64, 8);
 Ok(())
 });
 }
@@ -228,35 +210,35 @@ Ok(())
 // An ELF64 fixture that carries every gate fact
 // ---------------------------------------------------------------------------------------------
 /// Writes one `Elf64_Phdr`.
-pub fn put_phdr(s: &mut ByteSink, at: u64, kind: u32, flags: u32, offset: u64, vaddr: u64, filesz: u64, memsz: u64, align: u64) {
-let _ = s.patch_u32_le(at, kind);
-let _ = s.patch_u32_le(at + 4, flags);
-let _ = s.patch_u64_le(at + 8, offset);
-let _ = s.patch_u64_le(at + 16, vaddr);
-let _ = s.patch_u64_le(at + 24, vaddr);
-let _ = s.patch_u64_le(at + 32, filesz);
-let _ = s.patch_u64_le(at + 40, memsz);
-let _ = s.patch_u64_le(at + 48, align);
+pub fn put_phdr(s: &mut Vec<u8>, at: u64, kind: u32, flags: u32, offset: u64, vaddr: u64, filesz: u64, memsz: u64, align: u64) {
+let _ = patch_u32_le(s, at, kind);
+let _ = patch_u32_le(s, at + 4, flags);
+let _ = patch_u64_le(s, at + 8, offset);
+let _ = patch_u64_le(s, at + 16, vaddr);
+let _ = patch_u64_le(s, at + 24, vaddr);
+let _ = patch_u64_le(s, at + 32, filesz);
+let _ = patch_u64_le(s, at + 40, memsz);
+let _ = patch_u64_le(s, at + 48, align);
 }
 
 /// Writes one `Elf64_Shdr`.
-pub fn put_shdr(s: &mut ByteSink, at: u64, sh: Shdr) {
-let _ = s.patch_u32_le(at, sh.sh_name);
-let _ = s.patch_u32_le(at + 4, sh.sh_type);
-let _ = s.patch_u64_le(at + 8, sh.sh_flags);
-let _ = s.patch_u64_le(at + 16, sh.sh_addr);
-let _ = s.patch_u64_le(at + 24, sh.sh_offset);
-let _ = s.patch_u64_le(at + 32, sh.sh_size);
-let _ = s.patch_u32_le(at + 40, sh.sh_link);
-let _ = s.patch_u32_le(at + 44, sh.sh_info);
-let _ = s.patch_u64_le(at + 48, sh.sh_addralign);
-let _ = s.patch_u64_le(at + 56, sh.sh_entsize);
+pub fn put_shdr(s: &mut Vec<u8>, at: u64, sh: Shdr) {
+let _ = patch_u32_le(s, at, sh.sh_name);
+let _ = patch_u32_le(s, at + 4, sh.sh_type);
+let _ = patch_u64_le(s, at + 8, sh.sh_flags);
+let _ = patch_u64_le(s, at + 16, sh.sh_addr);
+let _ = patch_u64_le(s, at + 24, sh.sh_offset);
+let _ = patch_u64_le(s, at + 32, sh.sh_size);
+let _ = patch_u32_le(s, at + 40, sh.sh_link);
+let _ = patch_u32_le(s, at + 44, sh.sh_info);
+let _ = patch_u64_le(s, at + 48, sh.sh_addralign);
+let _ = patch_u64_le(s, at + 56, sh.sh_entsize);
 }
 
 /// Writes one `Elf64_Dyn`.
-pub fn put_dyn(s: &mut ByteSink, at: u64, tag: i64, val: u64) {
-let _ = s.patch_u64_le(at, tag as u64);
-let _ = s.patch_u64_le(at + 8, val);
+pub fn put_dyn(s: &mut Vec<u8>, at: u64, tag: i64, val: u64) {
+let _ = patch_u64_le(s, at, tag as u64);
+let _ = patch_u64_le(s, at + 8, val);
 }
 
 /// A 0x600-byte ELF64 image: four program headers, a dynamic table naming `libc.so.6`, a
@@ -264,32 +246,32 @@ let _ = s.patch_u64_le(at + 8, val);
 /// two dependent libraries, and eight section headers. With `extended`, the section count and the
 /// string-table index move into section 0 the way `SHN_XINDEX` requires.
 pub fn elf_fixture(extended: bool) -> Vec<u8> {
-let mut s: ByteSink = ByteSink::with_capacity(0x600);
-s.zeros(0x600);
+let mut s: Vec<u8> = Vec::with_capacity(0x600);
+push_zeros(&mut s, 0x600);
 // e_ident
-let _ = s.patch_u8(0, 0x7F);
-let _ = s.patch_u8(1, b'E');
-let _ = s.patch_u8(2, b'L');
-let _ = s.patch_u8(3, b'F');
-let _ = s.patch_u8(4, ELF_CLASS64);
-let _ = s.patch_u8(5, ELF_DATA_2LSB);
-let _ = s.patch_u8(6, ELF_VERSION_CURRENT);
-let _ = s.patch_u16_le(16, ET_DYN);
-let _ = s.patch_u16_le(18, EM_X86_64);
-let _ = s.patch_u32_le(20, 1);
-let _ = s.patch_u64_le(24, 0x400140);
-let _ = s.patch_u64_le(32, 64);
-let _ = s.patch_u64_le(40, 0x400);
-let _ = s.patch_u16_le(52, 64);
-let _ = s.patch_u16_le(54, 56);
-let _ = s.patch_u16_le(56, 4);
-let _ = s.patch_u16_le(58, 64);
-let _ = s.patch_u16_le(60, if extended {
+let _ = patch_u8(&mut s, 0, 0x7F);
+let _ = patch_u8(&mut s, 1, b'E');
+let _ = patch_u8(&mut s, 2, b'L');
+let _ = patch_u8(&mut s, 3, b'F');
+let _ = patch_u8(&mut s, 4, ELF_CLASS64);
+let _ = patch_u8(&mut s, 5, ELF_DATA_2LSB);
+let _ = patch_u8(&mut s, 6, ELF_VERSION_CURRENT);
+let _ = patch_u16_le(&mut s, 16, ET_DYN);
+let _ = patch_u16_le(&mut s, 18, EM_X86_64);
+let _ = patch_u32_le(&mut s, 20, 1);
+let _ = patch_u64_le(&mut s, 24, 0x400140);
+let _ = patch_u64_le(&mut s, 32, 64);
+let _ = patch_u64_le(&mut s, 40, 0x400);
+let _ = patch_u16_le(&mut s, 52, 64);
+let _ = patch_u16_le(&mut s, 54, 56);
+let _ = patch_u16_le(&mut s, 56, 4);
+let _ = patch_u16_le(&mut s, 58, 64);
+let _ = patch_u16_le(&mut s, 60, if extended {
 0
 } else {
 8
 });
-let _ = s.patch_u16_le(62, if extended {
+let _ = patch_u16_le(&mut s, 62, if extended {
 0xFFFF
 } else {
 7
@@ -311,52 +293,52 @@ put_dyn(&mut s, 0x1D0, 0, 0);
 // Dynamic string table: libc.so.6 at 1, GLIBC_2.34 at 11, GLIBC_2.2.5 at 22.
 patch_text(&mut s, 0x200, "\0libc.so.6\0GLIBC_2.34\0GLIBC_2.2.5\0");
 // version_r: one Verneed, two Vernaux.
-let _ = s.patch_u16_le(0x280, 1);
-let _ = s.patch_u16_le(0x282, 2);
-let _ = s.patch_u32_le(0x284, 1);
-let _ = s.patch_u32_le(0x288, 16);
-let _ = s.patch_u32_le(0x28C, 0);
-let _ = s.patch_u32_le(0x290, 0);
-let _ = s.patch_u16_le(0x294, 0);
-let _ = s.patch_u16_le(0x296, 2);
-let _ = s.patch_u32_le(0x298, 11);
-let _ = s.patch_u32_le(0x29C, 16);
-let _ = s.patch_u32_le(0x2A0, 0);
-let _ = s.patch_u16_le(0x2A4, 0);
-let _ = s.patch_u16_le(0x2A6, 3);
-let _ = s.patch_u32_le(0x2A8, 22);
-let _ = s.patch_u32_le(0x2AC, 0);
+let _ = patch_u16_le(&mut s, 0x280, 1);
+let _ = patch_u16_le(&mut s, 0x282, 2);
+let _ = patch_u32_le(&mut s, 0x284, 1);
+let _ = patch_u32_le(&mut s, 0x288, 16);
+let _ = patch_u32_le(&mut s, 0x28C, 0);
+let _ = patch_u32_le(&mut s, 0x290, 0);
+let _ = patch_u16_le(&mut s, 0x294, 0);
+let _ = patch_u16_le(&mut s, 0x296, 2);
+let _ = patch_u32_le(&mut s, 0x298, 11);
+let _ = patch_u32_le(&mut s, 0x29C, 16);
+let _ = patch_u32_le(&mut s, 0x2A0, 0);
+let _ = patch_u16_le(&mut s, 0x2A4, 0);
+let _ = patch_u16_le(&mut s, 0x2A6, 3);
+let _ = patch_u32_le(&mut s, 0x2A8, 22);
+let _ = patch_u32_le(&mut s, 0x2AC, 0);
 // GNU property note: namesz, descsz, type, "GNU\0", then X86_ISA_1_NEEDED = v3.
-let _ = s.patch_u32_le(0x2C0, 4);
-let _ = s.patch_u32_le(0x2C4, 16);
-let _ = s.patch_u32_le(0x2C8, NT_GNU_PROPERTY_TYPE_0);
+let _ = patch_u32_le(&mut s, 0x2C0, 4);
+let _ = patch_u32_le(&mut s, 0x2C4, 16);
+let _ = patch_u32_le(&mut s, 0x2C8, NT_GNU_PROPERTY_TYPE_0);
 patch_text(&mut s, 0x2CC, "GNU\0");
-let _ = s.patch_u32_le(0x2D0, GNU_PROPERTY_X86_ISA_1_NEEDED);
-let _ = s.patch_u32_le(0x2D4, 4);
-let _ = s.patch_u32_le(0x2D8, X86_ISA_1_V3);
+let _ = patch_u32_le(&mut s, 0x2D0, GNU_PROPERTY_X86_ISA_1_NEEDED);
+let _ = patch_u32_le(&mut s, 0x2D4, 4);
+let _ = patch_u32_le(&mut s, 0x2D8, X86_ISA_1_V3);
 // Dependent libraries.
 patch_text(&mut s, 0x300, "libfoo.so\0libbar.so\0");
 // A packed relative relocation (the gate only checks presence and size).
-let _ = s.patch_u64_le(0x340, 0x10);
+let _ = patch_u64_le(&mut s, 0x340, 0x10);
 // Section-name string table.
-let mut names: ByteSink = ByteSink::new();
-names.push_u8(0);
-let n_text: u64 = names.len();
+let mut names: Vec<u8> = Vec::new();
+names.push(0);
+let n_text: u64 = names.len() as u64;
 push_text(&mut names, ".text\0");
-let n_dynstr: u64 = names.len();
+let n_dynstr: u64 = names.len() as u64;
 push_text(&mut names, ".dynstr\0");
-let n_verneed: u64 = names.len();
+let n_verneed: u64 = names.len() as u64;
 push_text(&mut names, ".gnu.version_r\0");
-let n_note: u64 = names.len();
+let n_note: u64 = names.len() as u64;
 push_text(&mut names, ".note.gnu.property\0");
-let n_dep: u64 = names.len();
+let n_dep: u64 = names.len() as u64;
 push_text(&mut names, ".llvm.dependent_libraries\0");
-let n_dynamic: u64 = names.len();
+let n_dynamic: u64 = names.len() as u64;
 push_text(&mut names, ".dynamic\0");
-let n_shstr: u64 = names.len();
+let n_shstr: u64 = names.len() as u64;
 push_text(&mut names, ".shstrtab\0");
-let names_len: u64 = names.len();
-let _ = s.patch_bytes(0x380, names.view());
+let names_len: u64 = names.len() as u64;
+let _ = patch_bytes(&mut s, 0x380, &names);
 // Section headers.
 put_shdr(&mut s, 0x400, Shdr { sh_name: 0, sh_type: 0, sh_flags: 0, sh_addr: 0, sh_offset: 0, sh_size: if extended {
 8
@@ -378,7 +360,7 @@ put_shdr(&mut s, 0x500, Shdr { sh_name: n_note as u32, sh_type: SHT_NOTE, sh_fla
 put_shdr(&mut s, 0x540, Shdr { sh_name: n_dep as u32, sh_type: SHT_LLVM_DEPENDENT_LIBRARIES, sh_flags: 0, sh_addr: 0, sh_offset: 0x300, sh_size: 20, sh_link: 0, sh_info: 0, sh_addralign: 1, sh_entsize: 0 });
 put_shdr(&mut s, 0x580, Shdr { sh_name: n_dynamic as u32, sh_type: 6, sh_flags: 2, sh_addr: 0x400180, sh_offset: 0x180, sh_size: 0x60, sh_link: 2, sh_info: 0, sh_addralign: 8, sh_entsize: 16 });
 put_shdr(&mut s, 0x5C0, Shdr { sh_name: n_shstr as u32, sh_type: 3, sh_flags: 0, sh_addr: 0, sh_offset: 0x380, sh_size: names_len, sh_link: 0, sh_info: 0, sh_addralign: 1, sh_entsize: 0 });
-s.into_vec()
+s
 }
 
 /// Parses the fixture or fails the test.
@@ -390,26 +372,26 @@ Ok(match parse_elf64(bytes) { Some(v) => v, None => (return Err(TestError::Bad))
 /// extended `e_shnum == 0` form keeps a count wider than 16 bits.
 pub fn elf_wide_section_fixture(count: u64) -> Vec<u8> {
 let total: u64 = 64 + count * 64;
-let mut s: ByteSink = ByteSink::with_capacity(total);
-s.zeros(total);
-let _ = s.patch_u8(0, 0x7F);
-let _ = s.patch_u8(1, b'E');
-let _ = s.patch_u8(2, b'L');
-let _ = s.patch_u8(3, b'F');
-let _ = s.patch_u8(4, ELF_CLASS64);
-let _ = s.patch_u8(5, ELF_DATA_2LSB);
-let _ = s.patch_u8(6, ELF_VERSION_CURRENT);
-let _ = s.patch_u16_le(16, ET_DYN);
-let _ = s.patch_u16_le(18, EM_X86_64);
-let _ = s.patch_u32_le(20, 1);
-let _ = s.patch_u64_le(40, 64);
-let _ = s.patch_u16_le(52, 64);
-let _ = s.patch_u16_le(54, 56);
-let _ = s.patch_u16_le(58, 64);
-let _ = s.patch_u16_le(60, 0);
-let _ = s.patch_u16_le(62, 0);
-let _ = s.patch_u64_le(64 + 32, count);
-s.into_vec()
+let mut s: Vec<u8> = Vec::with_capacity(total as usize);
+push_zeros(&mut s, total);
+let _ = patch_u8(&mut s, 0, 0x7F);
+let _ = patch_u8(&mut s, 1, b'E');
+let _ = patch_u8(&mut s, 2, b'L');
+let _ = patch_u8(&mut s, 3, b'F');
+let _ = patch_u8(&mut s, 4, ELF_CLASS64);
+let _ = patch_u8(&mut s, 5, ELF_DATA_2LSB);
+let _ = patch_u8(&mut s, 6, ELF_VERSION_CURRENT);
+let _ = patch_u16_le(&mut s, 16, ET_DYN);
+let _ = patch_u16_le(&mut s, 18, EM_X86_64);
+let _ = patch_u32_le(&mut s, 20, 1);
+let _ = patch_u64_le(&mut s, 40, 64);
+let _ = patch_u16_le(&mut s, 52, 64);
+let _ = patch_u16_le(&mut s, 54, 56);
+let _ = patch_u16_le(&mut s, 58, 64);
+let _ = patch_u16_le(&mut s, 60, 0);
+let _ = patch_u16_le(&mut s, 62, 0);
+let _ = patch_u64_le(&mut s, 64 + 32, count);
+s
 }
 
 /// The fixture with a second `Verneed` naming GLIBC 2.38, whose `vn_aux` is relative to its own
@@ -439,7 +421,7 @@ set_u16_le(&mut s, 0x2B4, 0);
 set_u16_le(&mut s, 0x2B6, 3);
 set_u32_le(&mut s, 0x2B8, 33);
 set_u32_le(&mut s, 0x2BC, 0);
-set_text(&mut s, 0x221, "GLIBC_2.38\0");
+patch_text(&mut s, 0x221, "GLIBC_2.38\0");
 s
 }
 
@@ -608,7 +590,7 @@ set_u64_le(&mut after, 0x540 + 32, 0x20);
 set_u32_le(&mut after, 0x360, 4);
 set_u32_le(&mut after, 0x364, 8);
 set_u32_le(&mut after, 0x368, 3);
-set_text(&mut after, 0x36C, "GNU\0");
+patch_text(&mut after, 0x36C, "GNU\0");
 let after_file: Elf64File = elf_ok(&after)?;
 let found: X86IsaNote = match x86_isa_needed(&after, &after_file) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
 assert!(found.present);
@@ -701,7 +683,7 @@ Ok(())
 // ---------------------------------------------------------------------------------------------
 /// A 60-byte archive member header with a decimal size and the `\x60\x0a` trailer.
 pub fn ar_header(name: &str, size: u64) -> Vec<u8> {
-let mut s: ByteSink = ByteSink::new();
+let mut s: Vec<u8> = Vec::new();
 let mut field: Str = Str::new();
 field.push_str(name);
 let mut i: u64 = field.len() as u64;
@@ -722,39 +704,39 @@ dec.push_str(" ");
 k += 1;
 }
 push_text(&mut s, &dec);
-s.push_u8(0x60);
-s.push_u8(10);
-s.into_vec()
+s.push(0x60);
+s.push(10);
+s
 }
 
 /// Appends one archive header built in a local, so its bytes never borrow a temporary.
-pub fn push_ar_header(a: &mut ByteSink, name: &str, size: u64) {
+pub fn push_ar_header(a: &mut Vec<u8>, name: &str, size: u64) {
 let header: Vec<u8> = ar_header(name, size);
-a.push_bytes(&header);
+a.extend_from_slice(&header);
 }
 
 /// GNU long names through the `//` table, short names with a trailing slash, and a thin archive.
 #[test]
 fn ar_walks_short_long_and_thin_members() {
 rt::testing::check(|| {
-let mut a: ByteSink = ByteSink::new();
+let mut a: Vec<u8> = Vec::new();
 push_text(&mut a, "!<arch>");
-a.push_u8(10);
-let mut table: ByteSink = ByteSink::new();
-let long_at: u64 = table.len();
+a.push(10);
+let mut table: Vec<u8> = Vec::new();
+let long_at: u64 = table.len() as u64;
 push_text(&mut table, "a-very-long-member-name.o/");
-table.push_u8(10);
-push_ar_header(&mut a, "//", table.len());
-a.push_bytes(table.view());
-a.push_u8(0);
+table.push(10);
+push_ar_header(&mut a, "//", table.len() as u64);
+a.extend_from_slice(&table);
+a.push(0);
 push_ar_header(&mut a, "first.o/", 3);
-a.push_bytes(b"abc");
-a.push_u8(0);
+a.extend_from_slice(b"abc");
+a.push(0);
 let mut long_name: Str = Str::lit("/");
 rt::text::push_u64(&mut long_name, long_at);
 push_ar_header(&mut a, &long_name, 2);
-a.push_bytes(b"xy");
-let archive: Vec<u8> = a.into_vec();
+a.extend_from_slice(b"xy");
+let archive: Vec<u8> = a;
 match parse_ar(&archive) {
 Some(_) => {},
 None => { assert!(false); },
@@ -768,12 +750,12 @@ let m2: ArMember = match parsed.members.get(2).cloned().ok_or(NotFound {}) { Ok(
 assert_eq!(&*m0.name, "//");
 assert_eq!(&*m1.name, "first.o");
 assert_eq!(&*m2.name, "a-very-long-member-name.o");
-let mut thin: ByteSink = ByteSink::new();
+let mut thin: Vec<u8> = Vec::new();
 push_text(&mut thin, "!<thin>");
-thin.push_u8(10);
+thin.push(10);
 push_ar_header(&mut thin, "one.o/", 0);
 push_ar_header(&mut thin, "two.o/", 0);
-let t: Vec<u8> = thin.into_vec();
+let t: Vec<u8> = thin;
 match parse_ar(&t) {
 Some(_) => {},
 None => { assert!(false); },
@@ -784,14 +766,14 @@ assert_eq!(tp.members.len() as u64, 2);
 let t1: ArMember = match tp.members.get(1).cloned().ok_or(NotFound {}) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
 assert_eq!(&*t1.name, "two.o");
 // BSD #1/N inline names: ten name bytes, then three data bytes.
-let mut bsd: ByteSink = ByteSink::new();
+let mut bsd: Vec<u8> = Vec::new();
 push_text(&mut bsd, "!<arch>");
-bsd.push_u8(10);
+bsd.push(10);
 push_ar_header(&mut bsd, "#1/10", 13);
-bsd.push_bytes(b"bsdname.o\0");
-bsd.push_bytes(b"xyz");
-bsd.push_u8(0);
-let b: Vec<u8> = bsd.into_vec();
+bsd.extend_from_slice(b"bsdname.o\0");
+bsd.extend_from_slice(b"xyz");
+bsd.push(0);
+let b: Vec<u8> = bsd;
 match parse_ar(&b) {
 Some(_) => {},
 None => { assert!(false); },
@@ -809,21 +791,21 @@ Ok(())
 #[test]
 fn ar_walks_thin_external_sizes_and_the_thin_string_table() {
 rt::testing::check(|| {
-let mut a: ByteSink = ByteSink::new();
+let mut a: Vec<u8> = Vec::new();
 push_text(&mut a, "!<thin>");
-a.push_u8(10);
-let mut table: ByteSink = ByteSink::new();
+a.push(10);
+let mut table: Vec<u8> = Vec::new();
 push_text(&mut table, "a-very-long-member-name0.o/");
-table.push_u8(10);
-push_ar_header(&mut a, "//", table.len());
-a.push_bytes(table.view());
+table.push(10);
+push_ar_header(&mut a, "//", table.len() as u64);
+a.extend_from_slice(&table);
 push_ar_header(&mut a, "/", 4);
-a.push_bytes(b"\0\0\0\0");
+a.extend_from_slice(b"\0\0\0\0");
 // An external member with no payload at all, sized far past the archive's own bytes.
 push_ar_header(&mut a, "big.o/", 4_294_967_296);
 push_ar_header(&mut a, "next.o/", 42);
 push_ar_header(&mut a, "/0", 1);
-let archive: Vec<u8> = a.into_vec();
+let archive: Vec<u8> = a;
 let parsed: ArArchive = match parse_ar(&archive) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
 assert!(parsed.thin);
 assert_eq!(parsed.members.len() as u64, 5);
@@ -850,15 +832,15 @@ Ok(())
 #[test]
 fn ar_parses_gnu_sym64_symbol_table_members() {
 rt::testing::check(|| {
-let mut a: ByteSink = ByteSink::new();
+let mut a: Vec<u8> = Vec::new();
 push_text(&mut a, "!<arch>");
-a.push_u8(10);
+a.push(10);
 push_ar_header(&mut a, "/SYM64/", 8);
-a.push_bytes(b"\0\0\0\0\0\0\0\0");
+a.extend_from_slice(b"\0\0\0\0\0\0\0\0");
 push_ar_header(&mut a, "first.o/", 3);
-a.push_bytes(b"abc");
-a.push_u8(0);
-let archive: Vec<u8> = a.into_vec();
+a.extend_from_slice(b"abc");
+a.push(0);
+let archive: Vec<u8> = a;
 let parsed: ArArchive = match parse_ar(&archive) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
 assert!(!parsed.thin);
 assert_eq!(parsed.members.len() as u64, 2);
@@ -871,18 +853,18 @@ assert!(!m1.is_symbol_table);
 assert_eq!(&*m1.name, "first.o");
 assert_eq!(m1.size, 3);
 // Thin archive with /SYM64/ symbol table + // string table + external long-named member.
-let mut thin: ByteSink = ByteSink::new();
+let mut thin: Vec<u8> = Vec::new();
 push_text(&mut thin, "!<thin>");
-thin.push_u8(10);
+thin.push(10);
 push_ar_header(&mut thin, "/SYM64/", 8);
-thin.push_bytes(b"\0\0\0\0\0\0\0\0");
-let mut table: ByteSink = ByteSink::new();
+thin.extend_from_slice(b"\0\0\0\0\0\0\0\0");
+let mut table: Vec<u8> = Vec::new();
 push_text(&mut table, "very-long-sym64-member.o/");
-table.push_u8(10);
-push_ar_header(&mut thin, "//", table.len());
-thin.push_bytes(table.view());
+table.push(10);
+push_ar_header(&mut thin, "//", table.len() as u64);
+thin.extend_from_slice(&table);
 push_ar_header(&mut thin, "/0", 128);
-let tbuf: Vec<u8> = thin.into_vec();
+let tbuf: Vec<u8> = thin;
 let tp: ArArchive = match parse_ar(&tbuf) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
 assert!(tp.thin);
 assert_eq!(tp.members.len() as u64, 3);
@@ -900,12 +882,12 @@ fn ar_refuses_a_wrong_magic_and_truncated_headers() {
 rt::testing::check(|| {
 assert!(matches!(parse_ar(b"!<arch>"), None));
 assert!(matches!(parse_ar(b"notar!!!"), None));
-let mut a: ByteSink = ByteSink::new();
+let mut a: Vec<u8> = Vec::new();
 push_text(&mut a, "!<arch>");
-a.push_u8(10);
+a.push(10);
 push_ar_header(&mut a, "x.o/", 100);
-a.push_bytes(b"short");
-assert!(matches!(parse_ar(a.view()), None));
+a.extend_from_slice(b"short");
+assert!(matches!(parse_ar(&a), None));
 Ok(())
 });
 }
@@ -914,36 +896,36 @@ Ok(())
 // macho64.blood
 // ---------------------------------------------------------------------------------------------
 /// Writes a load-command header.
-pub fn put_cmd(s: &mut ByteSink, at: u64, cmd: u32, size: u32) {
-let _ = s.patch_u32_le(at, cmd);
-let _ = s.patch_u32_le(at + 4, size);
+pub fn put_cmd(s: &mut Vec<u8>, at: u64, cmd: u32, size: u32) {
+let _ = patch_u32_le(s, at, cmd);
+let _ = patch_u32_le(s, at + 4, size);
 }
 
 /// Writes one `segment_command_64` (72 bytes).
-pub fn put_segment(s: &mut ByteSink, at: u64, name: &str, vmaddr: u64, vmsize: u64, fileoff: u64, filesize: u64, nsects: u32, flags: u32) {
+pub fn put_segment(s: &mut Vec<u8>, at: u64, name: &str, vmaddr: u64, vmsize: u64, fileoff: u64, filesize: u64, nsects: u32, flags: u32) {
 put_cmd(s, at, LC_SEGMENT_64, (72 + nsects as u64 * 80) as u32);
 patch_text(s, at + 8, name);
-let _ = s.patch_u64_le(at + 24, vmaddr);
-let _ = s.patch_u64_le(at + 32, vmsize);
-let _ = s.patch_u64_le(at + 40, fileoff);
-let _ = s.patch_u64_le(at + 48, filesize);
-let _ = s.patch_u32_le(at + 56, 7);
-let _ = s.patch_u32_le(at + 60, 5);
-let _ = s.patch_u32_le(at + 64, nsects);
-let _ = s.patch_u32_le(at + 68, flags);
+let _ = patch_u64_le(s, at + 24, vmaddr);
+let _ = patch_u64_le(s, at + 32, vmsize);
+let _ = patch_u64_le(s, at + 40, fileoff);
+let _ = patch_u64_le(s, at + 48, filesize);
+let _ = patch_u32_le(s, at + 56, 7);
+let _ = patch_u32_le(s, at + 60, 5);
+let _ = patch_u32_le(s, at + 64, nsects);
+let _ = patch_u32_le(s, at + 68, flags);
 }
 
 /// Writes one `section_64` (80 bytes).
-pub fn put_section(s: &mut ByteSink, at: u64, sectname: &str, segname: &str, addr: u64, size: u64, offset: u32, flags: u32) {
+pub fn put_section(s: &mut Vec<u8>, at: u64, sectname: &str, segname: &str, addr: u64, size: u64, offset: u32, flags: u32) {
 patch_text(s, at, sectname);
 patch_text(s, at + 16, segname);
-let _ = s.patch_u64_le(at + 32, addr);
-let _ = s.patch_u64_le(at + 40, size);
-let _ = s.patch_u32_le(at + 48, offset);
-let _ = s.patch_u32_le(at + 52, 4);
-let _ = s.patch_u32_le(at + 56, 0);
-let _ = s.patch_u32_le(at + 60, 0);
-let _ = s.patch_u32_le(at + 64, flags);
+let _ = patch_u64_le(s, at + 32, addr);
+let _ = patch_u64_le(s, at + 40, size);
+let _ = patch_u32_le(s, at + 48, offset);
+let _ = patch_u32_le(s, at + 52, 4);
+let _ = patch_u32_le(s, at + 56, 0);
+let _ = patch_u32_le(s, at + 60, 0);
+let _ = patch_u32_le(s, at + 64, flags);
 }
 
 /// A 0x500-byte Mach-O 64 executable: `__TEXT` and `__LINKEDIT` segments, one `__text` section,
@@ -959,21 +941,21 @@ let sig_cmd_size: u64 = if with_signature {
 0
 };
 let cmds: u64 = text_cmd_size + 72 + dylib_size + 24 + 24 + 24 + 24 + 80 + sig_cmd_size;
-let mut s: ByteSink = ByteSink::with_capacity(0x500);
-s.zeros(0x500);
-let _ = s.patch_u32_le(0, MH_MAGIC_64);
-let _ = s.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = s.patch_u32_le(8, 0);
-let _ = s.patch_u32_le(12, MH_EXECUTE);
+let mut s: Vec<u8> = Vec::with_capacity(0x500);
+push_zeros(&mut s, 0x500);
+let _ = patch_u32_le(&mut s, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s, 8, 0);
+let _ = patch_u32_le(&mut s, 12, MH_EXECUTE);
 let ncmds: u32 = if with_signature {
 9
 } else {
 8
 };
-let _ = s.patch_u32_le(16, ncmds);
-let _ = s.patch_u32_le(20, cmds as u32);
-let _ = s.patch_u32_le(24, 0x0020_0085);
-let _ = s.patch_u32_le(28, 0);
+let _ = patch_u32_le(&mut s, 16, ncmds);
+let _ = patch_u32_le(&mut s, 20, cmds as u32);
+let _ = patch_u32_le(&mut s, 24, 0x0020_0085);
+let _ = patch_u32_le(&mut s, 28, 0);
 let mut at: u64 = 32;
 put_segment(&mut s, at, "__TEXT", 0x1_0000_0000, 0x4000, 0, 0x400, 1, 0);
 put_section(&mut s, at + 72, "__text", "__TEXT", 0x1_0000_0300, 0x40, 0x300, 0x8000_0400);
@@ -981,48 +963,48 @@ at += text_cmd_size;
 put_segment(&mut s, at, "__LINKEDIT", 0x1_0000_4000, 0x4000, 0x400, 0x100, 0, 0);
 at += 72;
 put_cmd(&mut s, at, LC_LOAD_DYLIB, dylib_size as u32);
-let _ = s.patch_u32_le(at + 8, 24);
-let _ = s.patch_u32_le(at + 12, 0x0102_0304);
-let _ = s.patch_u32_le(at + 16, 0x0001_0000);
-let _ = s.patch_u32_le(at + 20, 0x0001_0000);
+let _ = patch_u32_le(&mut s, at + 8, 24);
+let _ = patch_u32_le(&mut s, at + 12, 0x0102_0304);
+let _ = patch_u32_le(&mut s, at + 16, 0x0001_0000);
+let _ = patch_u32_le(&mut s, at + 20, 0x0001_0000);
 patch_text(&mut s, at + 24, "/usr/lib/libSystem.B.dylib");
 at += dylib_size;
 put_cmd(&mut s, at, LC_BUILD_VERSION, 24);
-let _ = s.patch_u32_le(at + 8, PLATFORM_MACOS);
-let _ = s.patch_u32_le(at + 12, 0x000F_0000);
-let _ = s.patch_u32_le(at + 16, 0x000F_0000);
-let _ = s.patch_u32_le(at + 20, 0);
+let _ = patch_u32_le(&mut s, at + 8, PLATFORM_MACOS);
+let _ = patch_u32_le(&mut s, at + 12, 0x000F_0000);
+let _ = patch_u32_le(&mut s, at + 16, 0x000F_0000);
+let _ = patch_u32_le(&mut s, at + 20, 0);
 at += 24;
 put_cmd(&mut s, at, LC_UUID, 24);
 let mut k: u64 = 0;
 while k < 16 {
-let _ = s.patch_u8(at + 8 + k, uuid_byte);
+let _ = patch_u8(&mut s, at + 8 + k, uuid_byte);
 k += 1;
 }
 at += 24;
 put_cmd(&mut s, at, LC_MAIN, 24);
-let _ = s.patch_u64_le(at + 8, 0x300);
-let _ = s.patch_u64_le(at + 16, 0);
+let _ = patch_u64_le(&mut s, at + 8, 0x300);
+let _ = patch_u64_le(&mut s, at + 16, 0);
 at += 24;
 put_cmd(&mut s, at, LC_SYMTAB, 24);
-let _ = s.patch_u32_le(at + 8, 0x400);
-let _ = s.patch_u32_le(at + 12, 2);
-let _ = s.patch_u32_le(at + 16, 0x420);
-let _ = s.patch_u32_le(at + 20, 0x20);
+let _ = patch_u32_le(&mut s, at + 8, 0x400);
+let _ = patch_u32_le(&mut s, at + 12, 2);
+let _ = patch_u32_le(&mut s, at + 16, 0x420);
+let _ = patch_u32_le(&mut s, at + 20, 0x20);
 at += 24;
 put_cmd(&mut s, at, LC_DYSYMTAB, 80);
-let _ = s.patch_u32_le(at + 8, 0);
-let _ = s.patch_u32_le(at + 12, 1);
+let _ = patch_u32_le(&mut s, at + 8, 0);
+let _ = patch_u32_le(&mut s, at + 12, 1);
 at += 80;
 if with_signature {
 put_cmd(&mut s, at, LC_CODE_SIGNATURE, 16);
-let _ = s.patch_u32_le(at + 8, 0x480);
-let _ = s.patch_u32_le(at + 12, 0x80);
-let _ = s.patch_u32_be(0x480, CS_SUPERBLOB_MAGIC);
+let _ = patch_u32_le(&mut s, at + 8, 0x480);
+let _ = patch_u32_le(&mut s, at + 12, 0x80);
+let _ = patch_u32_be(&mut s, 0x480, CS_SUPERBLOB_MAGIC);
 at += 16;
 }
 let _ = at;
-s.into_vec()
+s
 }
 
 /// Parses the fixture or fails the test.
@@ -1033,18 +1015,18 @@ Ok(match parse_macho64(bytes) { Some(v) => v, None => (return Err(TestError::Bad
 /// A Mach-O whose `LC_BUILD_VERSION` is only 16 bytes: its `sdk` and `ntools` fields are not
 /// there, so the command must be ignored rather than read from the command that follows it.
 pub fn macho_short_build_fixture() -> Vec<u8> {
-let mut s: ByteSink = ByteSink::with_capacity(0x80);
-s.zeros(0x80);
-let _ = s.patch_u32_le(0, MH_MAGIC_64);
-let _ = s.patch_u32_le(4, CPU_TYPE_X86_64);
-let _ = s.patch_u32_le(12, MH_EXECUTE);
-let _ = s.patch_u32_le(16, 2);
-let _ = s.patch_u32_le(20, 40);
+let mut s: Vec<u8> = Vec::with_capacity(0x80);
+push_zeros(&mut s, 0x80);
+let _ = patch_u32_le(&mut s, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s, 4, CPU_TYPE_X86_64);
+let _ = patch_u32_le(&mut s, 12, MH_EXECUTE);
+let _ = patch_u32_le(&mut s, 16, 2);
+let _ = patch_u32_le(&mut s, 20, 40);
 put_cmd(&mut s, 32, LC_BUILD_VERSION, 16);
-let _ = s.patch_u32_le(40, PLATFORM_MACOS);
-let _ = s.patch_u32_le(44, 0x000F_0000);
+let _ = patch_u32_le(&mut s, 40, PLATFORM_MACOS);
+let _ = patch_u32_le(&mut s, 44, 0x000F_0000);
 put_cmd(&mut s, 48, LC_UUID, 24);
-s.into_vec()
+s
 }
 
 /// The header, segments, section, dylib, build version, UUID, entry point and linkedit ranges.
@@ -1106,21 +1088,21 @@ Ok(())
 #[test]
 fn macho64_reads_fat_magic_slices_and_picks_by_cputype() {
 rt::testing::check(|| {
-let mut s: ByteSink = ByteSink::with_capacity(0x2100);
-s.zeros(0x2100);
-let _ = s.patch_u32_be(0, FAT_MAGIC);
-let _ = s.patch_u32_be(4, 2);
-let _ = s.patch_u32_be(8, CPU_TYPE_X86_64);
-let _ = s.patch_u32_be(12, 3);
-let _ = s.patch_u32_be(16, 0x1000);
-let _ = s.patch_u32_be(20, 0x100);
-let _ = s.patch_u32_be(24, 12);
-let _ = s.patch_u32_be(28, CPU_TYPE_ARM64);
-let _ = s.patch_u32_be(32, 0);
-let _ = s.patch_u32_be(36, 0x2000);
-let _ = s.patch_u32_be(40, 0x100);
-let _ = s.patch_u32_be(44, 12);
-let fat: Vec<u8> = s.into_vec();
+let mut s: Vec<u8> = Vec::with_capacity(0x2100);
+push_zeros(&mut s, 0x2100);
+let _ = patch_u32_be(&mut s, 0, FAT_MAGIC);
+let _ = patch_u32_be(&mut s, 4, 2);
+let _ = patch_u32_be(&mut s, 8, CPU_TYPE_X86_64);
+let _ = patch_u32_be(&mut s, 12, 3);
+let _ = patch_u32_be(&mut s, 16, 0x1000);
+let _ = patch_u32_be(&mut s, 20, 0x100);
+let _ = patch_u32_be(&mut s, 24, 12);
+let _ = patch_u32_be(&mut s, 28, CPU_TYPE_ARM64);
+let _ = patch_u32_be(&mut s, 32, 0);
+let _ = patch_u32_be(&mut s, 36, 0x2000);
+let _ = patch_u32_be(&mut s, 40, 0x100);
+let _ = patch_u32_be(&mut s, 44, 12);
+let fat: Vec<u8> = s;
 let slices: Vec<FatSlice> = fat_slices(&fat);
 assert_eq!(slices.len() as u64, 2);
 let first: FatSlice = match slices.get(0).copied().ok_or(NotFound {}) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
@@ -1140,18 +1122,18 @@ Ok(())
 #[test]
 fn macho64_reads_a_byte_swapped_fat_cigam_slice_table() {
 rt::testing::check(|| {
-let mut s: ByteSink = ByteSink::with_capacity(0x40);
-s.zeros(0x40);
+let mut s: Vec<u8> = Vec::with_capacity(0x40);
+push_zeros(&mut s, 0x40);
 // `FAT_CIGAM` on disk is `be ba fe ca`, the byte-swapped `FAT_MAGIC`, and its fields follow
 // that same little-endian order.
-let _ = s.patch_u32_be(0, FAT_CIGAM);
-let _ = s.patch_u32_le(4, 1);
-let _ = s.patch_u32_le(8, CPU_TYPE_ARM64);
-let _ = s.patch_u32_le(12, 0);
-let _ = s.patch_u32_le(16, 0x1000);
-let _ = s.patch_u32_le(20, 0x100);
-let _ = s.patch_u32_le(24, 12);
-let bytes: Vec<u8> = s.into_vec();
+let _ = patch_u32_be(&mut s, 0, FAT_CIGAM);
+let _ = patch_u32_le(&mut s, 4, 1);
+let _ = patch_u32_le(&mut s, 8, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s, 12, 0);
+let _ = patch_u32_le(&mut s, 16, 0x1000);
+let _ = patch_u32_le(&mut s, 20, 0x100);
+let _ = patch_u32_le(&mut s, 24, 12);
+let bytes: Vec<u8> = s;
 assert!(matches!(mach_magic(&bytes), MachMagic::Universal));
 let header: FatHeader = match fat_header(&bytes) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
 assert_eq!(header.slots, 1);
@@ -1173,16 +1155,16 @@ Ok(())
 #[test]
 fn macho64_reads_fat_magic_64_wide_slice_entries() {
 rt::testing::check(|| {
-let mut s: ByteSink = ByteSink::with_capacity(0x40);
-s.zeros(0x40);
-let _ = s.patch_u32_be(0, FAT_MAGIC_64);
-let _ = s.patch_u32_be(4, 1);
-let _ = s.patch_u32_be(8, CPU_TYPE_X86_64);
-let _ = s.patch_u32_be(12, 3);
-let _ = s.patch_u64_be(16, 0x1_0000);
-let _ = s.patch_u64_be(24, 0x200);
-let _ = s.patch_u32_be(32, 14);
-let fat: Vec<u8> = s.into_vec();
+let mut s: Vec<u8> = Vec::with_capacity(0x40);
+push_zeros(&mut s, 0x40);
+let _ = patch_u32_be(&mut s, 0, FAT_MAGIC_64);
+let _ = patch_u32_be(&mut s, 4, 1);
+let _ = patch_u32_be(&mut s, 8, CPU_TYPE_X86_64);
+let _ = patch_u32_be(&mut s, 12, 3);
+let _ = patch_u64_be(&mut s, 16, 0x1_0000);
+let _ = patch_u64_be(&mut s, 24, 0x200);
+let _ = patch_u32_be(&mut s, 32, 14);
+let fat: Vec<u8> = s;
 let header: FatHeader = match fat_header(&fat) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
 assert_eq!(header.slots, 1);
 assert!(header.wide);
@@ -1240,15 +1222,15 @@ Ok(())
 #[test]
 fn macho64_refuses_a_load_command_whose_cmdsize_is_not_a_multiple_of_four() {
 rt::testing::check(|| {
-let mut s: ByteSink = ByteSink::with_capacity(0x80);
-s.zeros(0x80);
-let _ = s.patch_u32_le(0, MH_MAGIC_64);
-let _ = s.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = s.patch_u32_le(12, MH_EXECUTE);
-let _ = s.patch_u32_le(16, 1);
-let _ = s.patch_u32_le(20, 24);
+let mut s: Vec<u8> = Vec::with_capacity(0x80);
+push_zeros(&mut s, 0x80);
+let _ = patch_u32_le(&mut s, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s, 12, MH_EXECUTE);
+let _ = patch_u32_le(&mut s, 16, 1);
+let _ = patch_u32_le(&mut s, 20, 24);
 put_cmd(&mut s, 32, 0x60, 24);
-let even: Vec<u8> = s.into_vec();
+let even: Vec<u8> = s;
 assert!(matches!(parse_macho64(&even), Some(_)));
 let mut odd: Vec<u8> = rt::clone_vec(&even);
 set_u32_le(&mut odd, 20, 26);
@@ -1276,17 +1258,17 @@ fn macho64_moves_a_fat_slice_s_signature_noise_range_by_its_slice_offset() {
 rt::testing::check(|| {
 let inner: Vec<u8> = macho_fixture(0x99, true);
 let slice_at: u64 = 0x1000;
-let mut s: ByteSink = ByteSink::with_capacity(slice_at + inner.len() as u64);
-s.zeros(slice_at);
-let _ = s.patch_u32_be(0, FAT_MAGIC);
-let _ = s.patch_u32_be(4, 1);
-let _ = s.patch_u32_be(8, CPU_TYPE_ARM64);
-let _ = s.patch_u32_be(12, 0);
-let _ = s.patch_u32_be(16, slice_at as u32);
-let _ = s.patch_u32_be(20, inner.len() as u64 as u32);
-let _ = s.patch_u32_be(24, 12);
-s.push_bytes(&inner);
-let fat: Vec<u8> = s.into_vec();
+let mut s: Vec<u8> = Vec::with_capacity((slice_at + inner.len() as u64) as usize);
+push_zeros(&mut s, slice_at);
+let _ = patch_u32_be(&mut s, 0, FAT_MAGIC);
+let _ = patch_u32_be(&mut s, 4, 1);
+let _ = patch_u32_be(&mut s, 8, CPU_TYPE_ARM64);
+let _ = patch_u32_be(&mut s, 12, 0);
+let _ = patch_u32_be(&mut s, 16, slice_at as u32);
+let _ = patch_u32_be(&mut s, 20, inner.len() as u64 as u32);
+let _ = patch_u32_be(&mut s, 24, 12);
+s.extend_from_slice(&inner);
+let fat: Vec<u8> = s;
 let file: Mach64File = macho_ok(&fat)?;
 assert_eq!(file.slice_offset, slice_at);
 let ranges: Vec<NoiseRange> = noise_ranges(&fat, &file);
@@ -1363,24 +1345,24 @@ Ok(())
 // ---------------------------------------------------------------------------------------------
 /// The verifier's refusal for `bytes`, so a test asserts one error without repeating try/catch.
 pub fn verify_refusal(bytes: &[u8]) -> Option<VerifyError> {
-match 'try_11: {
-let _ = match verify_adhoc(bytes) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
+match 'try_10: {
+let _ = match verify_adhoc(bytes) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), }
 }
 
 /// The signer's refusal for `image`, so a test asserts one error without repeating try/catch.
 pub fn sign_refusal(image: Vec<u8>, identifier: &str) -> Option<CodeSignError> {
-match 'try_12: {
-let _ = match sign_adhoc(image, identifier) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+match 'try_11: {
+let _ = match sign_adhoc(image, identifier) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), }
 }
 
 /// The directory reader's refusal for `bytes`, so a test asserts one error without repeating try/catch.
 pub(crate) fn read_dir_refusal(bytes: &[u8], parts: SignatureParts) -> Option<CodeDirectoryError> {
-match 'try_13: {
-let _ = match read_code_directory(bytes, parts) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
+match 'try_12: {
+let _ = match read_code_directory(bytes, parts) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), }
 }
@@ -1440,15 +1422,15 @@ let image: Vec<u8> = macho_fixture(0x33, true);
 let signed: SignedImage = match sign_adhoc(image, "com.example.tool") { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
 let mut bad: Vec<u8> = rt::clone_vec(&signed.image);
 set_u8(&mut bad, 0x300, 0xFF);
-let outcome: Option<VerifyError> = match 'try_14: {
-let _ = match verify_adhoc(&bad) { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
+let outcome: Option<VerifyError> = match 'try_13: {
+let _ = match verify_adhoc(&bad) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), };
 assert!(outcome == Some(VerifyError::BadHash(0)));
 let unsignable: Vec<u8> = macho_fixture(0x44, false);
 assert!(!is_signed(&unsignable));
-let refused: Option<CodeSignError> = match 'try_15: {
-let _ = match sign_adhoc(unsignable, "com.example.tool") { Ok(v) => v, Err(e) => break 'try_15 Err(e) };
+let refused: Option<CodeSignError> = match 'try_14: {
+let _ = match sign_adhoc(unsignable, "com.example.tool") { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), };
 assert!(refused == Some(CodeSignError::NoCodeSignature));
@@ -1461,14 +1443,14 @@ Ok(())
 fn codesign_refuses_truncated_images() {
 rt::testing::check(|| {
 let image: Vec<u8> = macho_fixture(0x55, true);
-let outcome: Option<VerifyError> = match 'try_16: {
-let _ = match verify_adhoc(&(&image)[..16]) { Ok(v) => v, Err(e) => break 'try_16 Err(e) };
+let outcome: Option<VerifyError> = match 'try_15: {
+let _ = match verify_adhoc(&(&image)[..16]) { Ok(v) => v, Err(e) => break 'try_15 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), };
 assert!(outcome == Some(VerifyError::Truncated));
 let small: Vec<u8> = (&(&image)[..16]).to_vec();
-let refused: Option<CodeSignError> = match 'try_17: {
-let _ = match sign_adhoc(small, "x") { Ok(v) => v, Err(e) => break 'try_17 Err(e) };
+let refused: Option<CodeSignError> = match 'try_16: {
+let _ = match sign_adhoc(small, "x") { Ok(v) => v, Err(e) => break 'try_16 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), };
 assert!(refused == Some(CodeSignError::TooShort));
@@ -1486,15 +1468,15 @@ let signed: SignedImage = match sign_adhoc(image, "com.example.tool") { Ok(v) =>
 let cd: u64 = 0x480 + 20;
 let mut zero_pages: Vec<u8> = rt::clone_vec(&signed.image);
 set_u32_le(&mut zero_pages, cd + 28, 0);
-let no_pages: Option<VerifyError> = match 'try_18: {
-let _ = match verify_adhoc(&zero_pages) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
+let no_pages: Option<VerifyError> = match 'try_17: {
+let _ = match verify_adhoc(&zero_pages) { Ok(v) => v, Err(e) => break 'try_17 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), };
 assert!(no_pages == Some(VerifyError::BadCodeLimit));
 let mut short_limit: Vec<u8> = rt::clone_vec(&signed.image);
 set_u32_be(&mut short_limit, cd + 32, 0x100);
-let uncovered: Option<VerifyError> = match 'try_19: {
-let _ = match verify_adhoc(&short_limit) { Ok(v) => v, Err(e) => break 'try_19 Err(e) };
+let uncovered: Option<VerifyError> = match 'try_18: {
+let _ = match verify_adhoc(&short_limit) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), };
 assert!(uncovered == Some(VerifyError::BadCodeLimit));
@@ -1515,8 +1497,8 @@ let mut image: Vec<u8> = macho_fixture(0x77, true);
 // load-command bound stands between `dataoff` and the truncation.
 set_u64_le(&mut image, 32 + 152 + 40, 0);
 set_u32_le(&mut image, sig_cmd + 8, 0x40);
-let refused: Option<CodeSignError> = match 'try_20: {
-let _ = match sign_adhoc(image, "com.example.tool") { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
+let refused: Option<CodeSignError> = match 'try_19: {
+let _ = match sign_adhoc(image, "com.example.tool") { Ok(v) => v, Err(e) => break 'try_19 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), };
 assert!(refused == Some(CodeSignError::BadSignature));
@@ -1605,14 +1587,14 @@ assert_eq!(code_page_count(CS_PAGE_BYTES), 1);
 assert_eq!(code_page_count(CS_PAGE_BYTES + 1), 2);
 assert_eq!(code_page_count(0xFFFF_FFFF_FFFF_FFFF), 0x0010_0000_0000_0000);
 let base: Vec<u8> = macho_fixture(0xBD, true);
-let mut sink: ByteSink = ByteSink::with_capacity(0x2500);
-sink.push_bytes(&base);
+let mut sink: Vec<u8> = Vec::with_capacity(0x2500);
+sink.extend_from_slice(&base);
 let mut i: u64 = base.len() as u64;
 while i < 0x2500 {
-sink.push_u8(((i * 31) ^ 0x5A) as u8);
+sink.push(((i * 31) ^ 0x5A) as u8);
 i += 1;
 }
-let mut image: Vec<u8> = sink.into_vec();
+let mut image: Vec<u8> = sink;
 let linkedit_cmd: u64 = 32 + 152;
 let sig_cmd: u64 = 32 + 152 + 72 + 56 + 24 + 24 + 24 + 24 + 80;
 let header_end: u64 = sig_cmd + 16;
@@ -1632,26 +1614,26 @@ assert_eq!(plan.linkedit_filesize, plan.final_size - 0x400);
 assert_eq!(plan.linkedit_vmsize, align_up(plan.linkedit_filesize, CS_LINKEDIT_VM_ALIGN));
 let mut page0: Bytes = (&(&image)[..CS_PAGE_BYTES as usize]).to_vec();
 plan.patch_header(&mut page0);
-let mut cd: ByteSink = plan.start_code_directory();
+let mut cd: Vec<u8> = plan.start_code_directory();
 push_page_hashes(&mut cd, &page0);
 push_page_hashes(&mut cd, &(&image)[CS_PAGE_BYTES as usize..(2 * CS_PAGE_BYTES) as usize]);
 push_page_hashes(&mut cd, &(&image)[(2 * CS_PAGE_BYTES) as usize..plan.sig_off as usize]);
-assert_eq!(cd.len(), plan.cd_len);
-let sb: ByteSink = encode_superblob_header(plan.blob_len);
-assert_eq!(sb.len(), CS_SUPERBLOB_HEADER_LEN);
-let mut streamed: ByteSink = ByteSink::with_capacity(plan.final_size);
-streamed.push_bytes(&page0);
-streamed.push_bytes(&(&image)[CS_PAGE_BYTES as usize..plan.sig_off as usize]);
-streamed.push_bytes(sb.view());
-streamed.push_bytes(cd.view());
-assert!(streamed.view() == &expected.image);
+assert_eq!(cd.len() as u64, plan.cd_len);
+let sb: Vec<u8> = encode_superblob_header(plan.blob_len);
+assert_eq!(sb.len() as u64, CS_SUPERBLOB_HEADER_LEN);
+let mut streamed: Vec<u8> = Vec::with_capacity(plan.final_size as usize);
+streamed.extend_from_slice(&page0);
+streamed.extend_from_slice(&(&image)[CS_PAGE_BYTES as usize..plan.sig_off as usize]);
+streamed.extend_from_slice(&sb);
+streamed.extend_from_slice(&cd);
+assert!(&streamed == &expected.image);
 // Non-executable Mach-O images clear `CS_EXECSEG_MAIN_BINARY`, and a truncated file_size fails.
 let mut dylib: Vec<u8> = rt::clone_vec(&image);
 set_u32_le(&mut dylib, MH_FILETYPE_OFF, MH_DYLIB);
 let dylib_plan: AdhocSignPlan = match plan_adhoc(&(&dylib)[..header_end as usize], dylib.len() as u64, &ident) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
 assert_eq!(dylib_plan.exec_flags, 0);
-let short_err: Option<CodeSignError> = match 'try_23: {
-let _ = match plan_adhoc(&(&image)[..header_end as usize], 0x2000, &ident) { Ok(v) => v, Err(e) => break 'try_23 Err(e) };
+let short_err: Option<CodeSignError> = match 'try_22: {
+let _ = match plan_adhoc(&(&image)[..header_end as usize], 0x2000, &ident) { Ok(v) => v, Err(e) => break 'try_22 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), };
 assert!(short_err == Some(CodeSignError::BadSignature));
@@ -1669,8 +1651,8 @@ let base: Vec<u8> = macho_fixture(0xBE, true);
 let header_end: u64 = 32 + 152 + 72 + 56 + 24 + 24 + 24 + 24 + 80 + 16;
 let bad_idents: [Str; 5] = [Str::lit("\0"), Str::lit("\0lead"), Str::lit("mid\0dle"), Str::lit("trail\0"), Str::lit("a\0\0b")];
 for ident in bad_idents.iter() {
-let plan_err: Option<CodeSignError> = match 'try_25: {
-let _ = match plan_adhoc(&(&base)[..header_end as usize], base.len() as u64, ident) { Ok(v) => v, Err(e) => break 'try_25 Err(e) };
+let plan_err: Option<CodeSignError> = match 'try_24: {
+let _ = match plan_adhoc(&(&base)[..header_end as usize], base.len() as u64, ident) { Ok(v) => v, Err(e) => break 'try_24 Err(e) };
 Ok(None)
 } { Ok(v) => v, Err(e) => Some(e), };
 assert!(plan_err == Some(CodeSignError::BadSignature));
@@ -1704,12 +1686,12 @@ assert_eq!(&*plan.identifier, AsRef::<str>::as_ref(&want));
 let mut bytes: Bytes = image;
 bytes.truncate(plan.sig_off as usize);
 plan.patch_header(&mut bytes);
-let mut cd: ByteSink = plan.start_code_directory();
+let mut cd: Vec<u8> = plan.start_code_directory();
 push_page_hashes(&mut cd, &bytes);
-assert_eq!(cd.len(), plan.cd_len);
-let sb: ByteSink = encode_superblob_header(plan.blob_len);
-rt::push_bytes(&mut bytes, sb.view());
-rt::push_bytes(&mut bytes, cd.view());
+assert_eq!(cd.len() as u64, plan.cd_len);
+let sb: Vec<u8> = encode_superblob_header(plan.blob_len);
+rt::push_bytes(&mut bytes, &sb);
+rt::push_bytes(&mut bytes, &cd);
 let verified: VerifiedSignature = match verify_adhoc(&bytes) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
 assert_eq!(&*verified.identifier, AsRef::<str>::as_ref(&want));
 let parts: SignatureParts = match signature_parts(&macho_ok(&bytes)?) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
@@ -1728,60 +1710,60 @@ Ok(())
 /// A PE32+ fixture whose only imports are `KERNEL32.dll!ExitProcess` and ordinal 5 from the same
 /// DLL, with a real optional-header checksum.
 pub fn pe_fixture(dll: &str) -> Vec<u8> {
-let mut s: ByteSink = ByteSink::with_capacity(0x600);
-s.zeros(0x600);
-let _ = s.patch_u16_le(0, PE_DOS_MAGIC);
-let _ = s.patch_u32_le(0x3C, 0x40);
-let _ = s.patch_u32_le(0x40, PE_SIGNATURE);
+let mut s: Vec<u8> = Vec::with_capacity(0x600);
+push_zeros(&mut s, 0x600);
+let _ = patch_u16_le(&mut s, 0, PE_DOS_MAGIC);
+let _ = patch_u32_le(&mut s, 0x3C, 0x40);
+let _ = patch_u32_le(&mut s, 0x40, PE_SIGNATURE);
 let coff: u64 = 0x44;
-let _ = s.patch_u16_le(coff, PE_MACHINE_AMD64);
-let _ = s.patch_u16_le(coff + 2, 2);
-let _ = s.patch_u32_le(coff + 4, 0x5F00_0000);
-let _ = s.patch_u16_le(coff + 16, 240);
-let _ = s.patch_u16_le(coff + 18, 0x22);
+let _ = patch_u16_le(&mut s, coff, PE_MACHINE_AMD64);
+let _ = patch_u16_le(&mut s, coff + 2, 2);
+let _ = patch_u32_le(&mut s, coff + 4, 0x5F00_0000);
+let _ = patch_u16_le(&mut s, coff + 16, 240);
+let _ = patch_u16_le(&mut s, coff + 18, 0x22);
 let opt: u64 = coff + 20;
-let _ = s.patch_u16_le(opt, PE32_PLUS_MAGIC);
-let _ = s.patch_u32_le(opt + 4, 0x200);
-let _ = s.patch_u32_le(opt + 8, 0x200);
-let _ = s.patch_u32_le(opt + 16, 0x1000);
-let _ = s.patch_u64_le(opt + 24, 0x1_4000_0000);
-let _ = s.patch_u32_le(opt + 32, 0x1000);
-let _ = s.patch_u32_le(opt + 36, 0x200);
-let _ = s.patch_u32_le(opt + 56, 0x3000);
-let _ = s.patch_u32_le(opt + 60, 0x200);
-let _ = s.patch_u32_le(opt + 64, 0);
-let _ = s.patch_u16_le(opt + 68, 3);
-let _ = s.patch_u16_le(opt + 70, 0x8160);
-let _ = s.patch_u32_le(opt + 108, 16);
+let _ = patch_u16_le(&mut s, opt, PE32_PLUS_MAGIC);
+let _ = patch_u32_le(&mut s, opt + 4, 0x200);
+let _ = patch_u32_le(&mut s, opt + 8, 0x200);
+let _ = patch_u32_le(&mut s, opt + 16, 0x1000);
+let _ = patch_u64_le(&mut s, opt + 24, 0x1_4000_0000);
+let _ = patch_u32_le(&mut s, opt + 32, 0x1000);
+let _ = patch_u32_le(&mut s, opt + 36, 0x200);
+let _ = patch_u32_le(&mut s, opt + 56, 0x3000);
+let _ = patch_u32_le(&mut s, opt + 60, 0x200);
+let _ = patch_u32_le(&mut s, opt + 64, 0);
+let _ = patch_u16_le(&mut s, opt + 68, 3);
+let _ = patch_u16_le(&mut s, opt + 70, 0x8160);
+let _ = patch_u32_le(&mut s, opt + 108, 16);
 let dirs: u64 = opt + 112;
-let _ = s.patch_u32_le(dirs + 8, 0x2000);
-let _ = s.patch_u32_le(dirs + 12, 40);
+let _ = patch_u32_le(&mut s, dirs + 8, 0x2000);
+let _ = patch_u32_le(&mut s, dirs + 12, 40);
 let table: u64 = opt + 240;
 patch_text(&mut s, table, ".text");
-let _ = s.patch_u32_le(table + 8, 0x10);
-let _ = s.patch_u32_le(table + 12, 0x1000);
-let _ = s.patch_u32_le(table + 16, 0x200);
-let _ = s.patch_u32_le(table + 20, 0x200);
-let _ = s.patch_u32_le(table + 36, 0x6000_0020);
+let _ = patch_u32_le(&mut s, table + 8, 0x10);
+let _ = patch_u32_le(&mut s, table + 12, 0x1000);
+let _ = patch_u32_le(&mut s, table + 16, 0x200);
+let _ = patch_u32_le(&mut s, table + 20, 0x200);
+let _ = patch_u32_le(&mut s, table + 36, 0x6000_0020);
 patch_text(&mut s, table + 40, ".idata");
-let _ = s.patch_u32_le(table + 48, 0x200);
-let _ = s.patch_u32_le(table + 52, 0x2000);
-let _ = s.patch_u32_le(table + 56, 0x200);
-let _ = s.patch_u32_le(table + 60, 0x400);
-let _ = s.patch_u32_le(table + 76, 0x4000_0040);
+let _ = patch_u32_le(&mut s, table + 48, 0x200);
+let _ = patch_u32_le(&mut s, table + 52, 0x2000);
+let _ = patch_u32_le(&mut s, table + 56, 0x200);
+let _ = patch_u32_le(&mut s, table + 60, 0x400);
+let _ = patch_u32_le(&mut s, table + 76, 0x4000_0040);
 // Import descriptor at .idata+0 and its null terminator.
-let _ = s.patch_u32_le(0x400, 0x2030);
-let _ = s.patch_u32_le(0x40C, 0x2060);
-let _ = s.patch_u32_le(0x410, 0x2048);
+let _ = patch_u32_le(&mut s, 0x400, 0x2030);
+let _ = patch_u32_le(&mut s, 0x40C, 0x2060);
+let _ = patch_u32_le(&mut s, 0x410, 0x2048);
 // ILT and IAT: one hint/name RVA, one ordinal, then zero.
-let _ = s.patch_u64_le(0x430, 0x2080);
-let _ = s.patch_u64_le(0x438, 0x8000_0000_0000_0005);
-let _ = s.patch_u64_le(0x448, 0x2080);
-let _ = s.patch_u64_le(0x450, 0x8000_0000_0000_0005);
+let _ = patch_u64_le(&mut s, 0x430, 0x2080);
+let _ = patch_u64_le(&mut s, 0x438, 0x8000_0000_0000_0005);
+let _ = patch_u64_le(&mut s, 0x448, 0x2080);
+let _ = patch_u64_le(&mut s, 0x450, 0x8000_0000_0000_0005);
 patch_text(&mut s, 0x460, dll);
-let _ = s.patch_u16_le(0x480, 0);
+let _ = patch_u16_le(&mut s, 0x480, 0);
 patch_text(&mut s, 0x482, "ExitProcess");
-let mut bytes: Vec<u8> = s.into_vec();
+let mut bytes: Vec<u8> = s;
 let sum: u32 = pe_checksum(&bytes, 0x98);
 set_u32_le(&mut bytes, 0x98, sum);
 bytes
@@ -1795,52 +1777,52 @@ Ok(match parse_pe(bytes) { Some(v) => v, None => (return Err(TestError::Bad)) })
 /// A PE32 (`0x010B`) image whose ILT/IAT entries are four bytes with bit 31 as the ordinal flag,
 /// the width PE32+ replaces with eight bytes and bit 63.
 pub fn pe32_fixture(dll: &str) -> Vec<u8> {
-let mut s: ByteSink = ByteSink::with_capacity(0x600);
-s.zeros(0x600);
-let _ = s.patch_u16_le(0, PE_DOS_MAGIC);
-let _ = s.patch_u32_le(0x3C, 0x40);
-let _ = s.patch_u32_le(0x40, PE_SIGNATURE);
+let mut s: Vec<u8> = Vec::with_capacity(0x600);
+push_zeros(&mut s, 0x600);
+let _ = patch_u16_le(&mut s, 0, PE_DOS_MAGIC);
+let _ = patch_u32_le(&mut s, 0x3C, 0x40);
+let _ = patch_u32_le(&mut s, 0x40, PE_SIGNATURE);
 let coff: u64 = 0x44;
-let _ = s.patch_u16_le(coff, PE_MACHINE_AMD64);
-let _ = s.patch_u16_le(coff + 2, 1);
-let _ = s.patch_u32_le(coff + 4, 0x5F00_0000);
-let _ = s.patch_u16_le(coff + 16, 224);
-let _ = s.patch_u16_le(coff + 18, 0x102);
+let _ = patch_u16_le(&mut s, coff, PE_MACHINE_AMD64);
+let _ = patch_u16_le(&mut s, coff + 2, 1);
+let _ = patch_u32_le(&mut s, coff + 4, 0x5F00_0000);
+let _ = patch_u16_le(&mut s, coff + 16, 224);
+let _ = patch_u16_le(&mut s, coff + 18, 0x102);
 let opt: u64 = coff + 20;
-let _ = s.patch_u16_le(opt, PE32_MAGIC);
-let _ = s.patch_u32_le(opt + 4, 0x200);
-let _ = s.patch_u32_le(opt + 8, 0x200);
-let _ = s.patch_u32_le(opt + 16, 0x1000);
-let _ = s.patch_u32_le(opt + 28, 0x0040_0000);
-let _ = s.patch_u32_le(opt + 32, 0x1000);
-let _ = s.patch_u32_le(opt + 36, 0x200);
-let _ = s.patch_u32_le(opt + 56, 0x3000);
-let _ = s.patch_u32_le(opt + 60, 0x200);
-let _ = s.patch_u16_le(opt + 68, 3);
-let _ = s.patch_u16_le(opt + 70, 0x8160);
-let _ = s.patch_u32_le(opt + 92, 16);
+let _ = patch_u16_le(&mut s, opt, PE32_MAGIC);
+let _ = patch_u32_le(&mut s, opt + 4, 0x200);
+let _ = patch_u32_le(&mut s, opt + 8, 0x200);
+let _ = patch_u32_le(&mut s, opt + 16, 0x1000);
+let _ = patch_u32_le(&mut s, opt + 28, 0x0040_0000);
+let _ = patch_u32_le(&mut s, opt + 32, 0x1000);
+let _ = patch_u32_le(&mut s, opt + 36, 0x200);
+let _ = patch_u32_le(&mut s, opt + 56, 0x3000);
+let _ = patch_u32_le(&mut s, opt + 60, 0x200);
+let _ = patch_u16_le(&mut s, opt + 68, 3);
+let _ = patch_u16_le(&mut s, opt + 70, 0x8160);
+let _ = patch_u32_le(&mut s, opt + 92, 16);
 let dirs: u64 = opt + 96;
-let _ = s.patch_u32_le(dirs + 8, 0x2000);
-let _ = s.patch_u32_le(dirs + 12, 40);
+let _ = patch_u32_le(&mut s, dirs + 8, 0x2000);
+let _ = patch_u32_le(&mut s, dirs + 12, 40);
 let table: u64 = opt + 224;
 patch_text(&mut s, table, ".idata");
-let _ = s.patch_u32_le(table + 8, 0x200);
-let _ = s.patch_u32_le(table + 12, 0x2000);
-let _ = s.patch_u32_le(table + 16, 0x200);
-let _ = s.patch_u32_le(table + 20, 0x400);
-let _ = s.patch_u32_le(table + 36, 0x4000_0040);
+let _ = patch_u32_le(&mut s, table + 8, 0x200);
+let _ = patch_u32_le(&mut s, table + 12, 0x2000);
+let _ = patch_u32_le(&mut s, table + 16, 0x200);
+let _ = patch_u32_le(&mut s, table + 20, 0x400);
+let _ = patch_u32_le(&mut s, table + 36, 0x4000_0040);
 // Import descriptor, four-byte ILT/IAT thunks, the DLL name and one hint/name.
-let _ = s.patch_u32_le(0x400, 0x2030);
-let _ = s.patch_u32_le(0x40C, 0x2060);
-let _ = s.patch_u32_le(0x410, 0x2048);
-let _ = s.patch_u32_le(0x430, 0x2080);
-let _ = s.patch_u32_le(0x434, 0x8000_0005);
-let _ = s.patch_u32_le(0x448, 0x2080);
-let _ = s.patch_u32_le(0x44C, 0x8000_0005);
+let _ = patch_u32_le(&mut s, 0x400, 0x2030);
+let _ = patch_u32_le(&mut s, 0x40C, 0x2060);
+let _ = patch_u32_le(&mut s, 0x410, 0x2048);
+let _ = patch_u32_le(&mut s, 0x430, 0x2080);
+let _ = patch_u32_le(&mut s, 0x434, 0x8000_0005);
+let _ = patch_u32_le(&mut s, 0x448, 0x2080);
+let _ = patch_u32_le(&mut s, 0x44C, 0x8000_0005);
 patch_text(&mut s, 0x460, dll);
-let _ = s.patch_u16_le(0x480, 0);
+let _ = patch_u16_le(&mut s, 0x480, 0);
 patch_text(&mut s, 0x482, "ExitProcess");
-let mut bytes: Vec<u8> = s.into_vec();
+let mut bytes: Vec<u8> = s;
 let sum: u32 = pe_checksum(&bytes, 0x98);
 set_u32_le(&mut bytes, 0x98, sum);
 bytes
@@ -2303,20 +2285,20 @@ Ok(())
 #[test]
 fn x86_string_scanner_finds_ascii_utf_16_and_release_leaks() {
 rt::testing::check(|| {
-let mut blob: ByteSink = ByteSink::new();
+let mut blob: Vec<u8> = Vec::new();
 push_text(&mut blob, "build: /Users/alice/blood/tool");
-blob.push_u8(0);
-blob.push_u8(0);
+blob.push(0);
+blob.push(0);
 let wide: Str = Str::lit("/home/alice");
 let mut i: u64 = 0;
 while i < wide.len() as u64 {
-blob.push_u8(wide.as_bytes()[i as usize]);
-blob.push_u8(0);
+blob.push(wide.as_bytes()[i as usize]);
+blob.push(0);
 i += 1;
 }
-blob.push_u8(0);
-blob.push_u8(0);
-let bytes: Vec<u8> = blob.into_vec();
+blob.push(0);
+blob.push(0);
+let bytes: Vec<u8> = blob;
 let strings: Vec<FoundString> = find_strings(&bytes, 4);
 assert_eq!(strings.len() as u64, 2);
 let narrow: FoundString = match strings.get(0).cloned().ok_or(NotFound {}) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
@@ -2483,40 +2465,40 @@ Ok(())
 fn macho64_rejects_undersized_known_load_commands_and_ncmds_sizeofcmds_mismatch() {
 rt::testing::check(|| {
 // ncmds == 0 with sizeofcmds == 72 (unconsumed command bytes)
-let mut s0: ByteSink = ByteSink::with_capacity(0x80);
-s0.zeros(0x80);
-let _ = s0.patch_u32_le(0, MH_MAGIC_64);
-let _ = s0.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = s0.patch_u32_le(12, MH_EXECUTE);
-let _ = s0.patch_u32_le(16, 0);
-let _ = s0.patch_u32_le(20, 72);
-let v0: Vec<u8> = s0.into_vec();
+let mut s0: Vec<u8> = Vec::with_capacity(0x80);
+push_zeros(&mut s0, 0x80);
+let _ = patch_u32_le(&mut s0, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s0, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s0, 12, MH_EXECUTE);
+let _ = patch_u32_le(&mut s0, 16, 0);
+let _ = patch_u32_le(&mut s0, 20, 72);
+let v0: Vec<u8> = s0;
 assert!(matches!(parse_macho64(&v0), None));
 // ncmds == 1 with LC_UUID (24 B) but sizeofcmds == 40 (16 trailing bytes unconsumed)
-let mut s1: ByteSink = ByteSink::with_capacity(0x80);
-s1.zeros(0x80);
-let _ = s1.patch_u32_le(0, MH_MAGIC_64);
-let _ = s1.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = s1.patch_u32_le(12, MH_EXECUTE);
-let _ = s1.patch_u32_le(16, 1);
-let _ = s1.patch_u32_le(20, 40);
+let mut s1: Vec<u8> = Vec::with_capacity(0x80);
+push_zeros(&mut s1, 0x80);
+let _ = patch_u32_le(&mut s1, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s1, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s1, 12, MH_EXECUTE);
+let _ = patch_u32_le(&mut s1, 16, 1);
+let _ = patch_u32_le(&mut s1, 20, 40);
 put_cmd(&mut s1, 32, LC_UUID, 24);
-let v1: Vec<u8> = s1.into_vec();
+let v1: Vec<u8> = s1;
 assert!(matches!(parse_macho64(&v1), None));
 // Undersized known load commands: LC_SEGMENT_64 (64 < 72), LC_SYMTAB (16 < 24),
 // LC_DYSYMTAB (40 < 80), LC_LOAD_DYLIB (16 < 24), LC_UUID (16 < 24), LC_MAIN (16 < 24),
 // LC_CODE_SIGNATURE (12 < 16), LC_DYLD_CHAINED_FIXUPS (12 < 16).
 let cases: Vec<(u32, u32)> = vec![(LC_SEGMENT_64, 64), (LC_SYMTAB, 16), (LC_DYSYMTAB, 40), (LC_LOAD_DYLIB, 16), (LC_UUID, 16), (LC_MAIN, 16), (LC_CODE_SIGNATURE, 12), (LC_DYLD_CHAINED_FIXUPS, 12)];
 for &pair in cases.iter() {
-let mut sc: ByteSink = ByteSink::with_capacity(0x100);
-sc.zeros(0x100);
-let _ = sc.patch_u32_le(0, MH_MAGIC_64);
-let _ = sc.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = sc.patch_u32_le(12, MH_EXECUTE);
-let _ = sc.patch_u32_le(16, 1);
-let _ = sc.patch_u32_le(20, pair.1);
+let mut sc: Vec<u8> = Vec::with_capacity(0x100);
+push_zeros(&mut sc, 0x100);
+let _ = patch_u32_le(&mut sc, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut sc, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut sc, 12, MH_EXECUTE);
+let _ = patch_u32_le(&mut sc, 16, 1);
+let _ = patch_u32_le(&mut sc, 20, pair.1);
 put_cmd(&mut sc, 32, pair.0, pair.1);
-let vc: Vec<u8> = sc.into_vec();
+let vc: Vec<u8> = sc;
 assert!(matches!(parse_macho64(&vc), None));
 }
 Ok(())
@@ -2659,10 +2641,10 @@ let popcnt: IsaScan = scan_x86_64(b"\xf3\x0f\xb8\xc0");
 assert!(popcnt.instructions == 1 && popcnt.undecodable == 0);
 let hp: IsaHit = match popcnt.hits.get(0).copied().ok_or(NotFound {}) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
 assert!(matches!(hp.kind, IsaKind::Popcnt));
-let movbe: IsaScan = scan_x86_64(b"\x0f\x38\xf0\xc0");
+let movbe: IsaScan = scan_x86_64(b"\x0f\x38\xf0\x00");
 let hm: IsaHit = match movbe.hits.get(0).copied().ok_or(NotFound {}) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
 assert!(matches!(hm.kind, IsaKind::Movbe));
-let movbe16: IsaScan = scan_x86_64(b"\x66\x0f\x38\xf1\xc0");
+let movbe16: IsaScan = scan_x86_64(b"\x66\x0f\x38\xf1\x00");
 let hm16: IsaHit = match movbe16.hits.get(0).copied().ok_or(NotFound {}) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
 assert!(matches!(hm16.kind, IsaKind::Movbe));
 let crc32: IsaScan = scan_x86_64(b"\xf2\x0f\x38\xf0\xc0");
@@ -2778,8 +2760,8 @@ Ok(())
 }
 
 /// SSE4a `EXTRQ`/`INSERTQ` on `66`/`F2 0F 78` carry two `imm8` operands, `66`/`F2 0F 79` are
-/// register-only without immediates, and both report `LegacyExt` while `NP`/`F3` and memory
-/// ModRM forms stay 0-immediate.
+/// register-only without immediates, and both report `LegacyExt` while `NP` (`VMREAD`/`VMWRITE`)
+/// stays 0-immediate and `F3` or prefixed memory ModRM forms are undecodable.
 #[test]
 fn x86_scanner_decodes_sse4a_extrq_and_insertq_lengths_and_flags_legacyext() {
 rt::testing::check(|| {
@@ -2822,7 +2804,7 @@ assert!(!is_baseline_compatible(&truncated_extrq));
 let truncated_insertq = scan_x86_64(b"\xf2\x0f\x78\xc1\x04");
 assert_eq!(truncated_insertq.undecodable, 2);
 assert!(!is_baseline_compatible(&truncated_insertq));
-// NP (VMREAD/VMWRITE), F3 (including F3 overriding 66), and memory ModRM stay 0-immediate.
+// NP (VMREAD/VMWRITE) stays 0-immediate; F3 and prefixed memory ModRM forms are undecodable.
 let vmread = decode_instruction(b"\x0f\x78\xc0", 0);
 assert_eq!(vmread.len, 3);
 assert!(matches!(vmread.kind, None));
@@ -2830,13 +2812,13 @@ let vmwrite = decode_instruction(b"\x0f\x79\xc0", 0);
 assert_eq!(vmwrite.len, 3);
 assert!(matches!(vmwrite.kind, None));
 let f3_override = decode_instruction(b"\x66\xf3\x0f\x78\xc0", 0);
-assert_eq!(f3_override.len, 5);
+assert_eq!(f3_override.len, 0);
 assert!(matches!(f3_override.kind, None));
 let memory_form = decode_instruction(b"\x66\x0f\x78\x00\x04\x02", 0);
-assert_eq!(memory_form.len, 4);
+assert_eq!(memory_form.len, 0);
 assert!(matches!(memory_form.kind, None));
 let memory_form_79 = decode_instruction(b"\x66\x0f\x79\x00", 0);
-assert_eq!(memory_form_79.len, 4);
+assert_eq!(memory_form_79.len, 0);
 assert!(matches!(memory_form_79.kind, None));
 Ok(())
 });
@@ -2941,23 +2923,23 @@ Ok(())
 #[test]
 fn cursor_cstr_consumes_the_terminator_and_refuses_an_unterminated_name() {
 rt::testing::check(|| {
-let mut c = SpanCursor::new(b"ab\0cd");
-assert!(c.read_cstr(4) == Some(Str::lit("ab")));
-assert_eq!(c.offset(), 3);
-assert!(c.read_u8() == Some(99));
-let mut full = SpanCursor::new(b"abc\0");
-assert!(full.read_cstr(4) == Some(Str::lit("abc")));
-assert_eq!(full.offset(), 4);
-assert!(full.at_end());
-let mut unterminated = SpanCursor::new(b"abcdef");
-assert!(matches!(unterminated.read_cstr(3), None));
-assert_eq!(unterminated.offset(), 0);
-let mut missing = SpanCursor::new(b"abc");
-assert!(matches!(missing.read_cstr(3), None));
-assert_eq!(missing.offset(), 0);
-let mut terminated = SpanCursor::new(b"abc\0tail");
-assert!(terminated.read_cstr(10) == Some(Str::lit("abc")));
-assert_eq!(terminated.offset(), 4);
+let mut c = rt::Reader::new(b"ab\0cd");
+assert!(read_cstr(&mut c, 4) == Some(Str::lit("ab")));
+assert_eq!(c.pos(), 3);
+assert!(c.u8() == Some(99));
+let mut full = rt::Reader::new(b"abc\0");
+assert!(read_cstr(&mut full, 4) == Some(Str::lit("abc")));
+assert_eq!(full.pos(), 4);
+assert!(full.is_empty());
+let mut unterminated = rt::Reader::new(b"abcdef");
+assert!(matches!(read_cstr(&mut unterminated, 3), None));
+assert_eq!(unterminated.pos(), 0);
+let mut missing = rt::Reader::new(b"abc");
+assert!(matches!(read_cstr(&mut missing, 3), None));
+assert_eq!(missing.pos(), 0);
+let mut terminated = rt::Reader::new(b"abc\0tail");
+assert!(read_cstr(&mut terminated, 10) == Some(Str::lit("abc")));
+assert_eq!(terminated.pos(), 4);
 Ok(())
 });
 }
@@ -2967,28 +2949,28 @@ Ok(())
 #[test]
 fn cursor_cstr_refuses_a_nul_terminator_at_the_max_boundary() {
 rt::testing::check(|| {
-let mut exact = SpanCursor::new(b"abc\0");
-assert!(matches!(exact.read_cstr(3), None));
-assert_eq!(exact.offset(), 0);
-assert!(exact.read_cstr(4) == Some(Str::lit("abc")));
-assert_eq!(exact.offset(), 4);
-let mut zero = SpanCursor::new(b"\0");
-assert!(matches!(zero.read_cstr(0), None));
-assert_eq!(zero.offset(), 0);
-assert!(zero.read_cstr(1) == Some(Str::new()));
-assert_eq!(zero.offset(), 1);
-let mut shifted = SpanCursor::new(b"xyabc\0z");
-assert!(shifted.seek(2));
-assert!(matches!(shifted.read_cstr(3), None));
-assert_eq!(shifted.offset(), 2);
-assert!(shifted.read_cstr(4) == Some(Str::lit("abc")));
-assert_eq!(shifted.offset(), 6);
-let mut huge = SpanCursor::new(b"ab\0c");
-assert!(huge.read_cstr(u64::MAX) == Some(Str::lit("ab")));
-assert_eq!(huge.offset(), 3);
-let mut huge_missing = SpanCursor::new(b"ab");
-assert!(matches!(huge_missing.read_cstr(u64::MAX), None));
-assert_eq!(huge_missing.offset(), 0);
+let mut exact = rt::Reader::new(b"abc\0");
+assert!(matches!(read_cstr(&mut exact, 3), None));
+assert_eq!(exact.pos(), 0);
+assert!(read_cstr(&mut exact, 4) == Some(Str::lit("abc")));
+assert_eq!(exact.pos(), 4);
+let mut zero = rt::Reader::new(b"\0");
+assert!(matches!(read_cstr(&mut zero, 0), None));
+assert_eq!(zero.pos(), 0);
+assert!(read_cstr(&mut zero, 1) == Some(Str::new()));
+assert_eq!(zero.pos(), 1);
+let mut shifted = rt::Reader::new(b"xyabc\0z");
+assert!(matches!(shifted.seek(2), Some(())));
+assert!(matches!(read_cstr(&mut shifted, 3), None));
+assert_eq!(shifted.pos(), 2);
+assert!(read_cstr(&mut shifted, 4) == Some(Str::lit("abc")));
+assert_eq!(shifted.pos(), 6);
+let mut huge = rt::Reader::new(b"ab\0c");
+assert!(read_cstr(&mut huge, u64::MAX) == Some(Str::lit("ab")));
+assert_eq!(huge.pos(), 3);
+let mut huge_missing = rt::Reader::new(b"ab");
+assert!(matches!(read_cstr(&mut huge_missing, u64::MAX), None));
+assert_eq!(huge_missing.pos(), 0);
 Ok(())
 });
 }
@@ -3013,7 +2995,7 @@ assert!(matches!(compare_versions("2.34", "2.34.0.1"), Some(Ordering::Less)));
 assert!(matches!(compare_versions("2.34", "2.34.0"), Some(Ordering::Equal)));
 assert!(matches!(compare_versions("GLIBC_PRIVATE", "2.34"), None));
 let mut named: Vec<u8> = elf_fixture(false);
-set_text(&mut named, 0x220, "GLIBC_ABI_DT_RELR\0");
+patch_text(&mut named, 0x220, "GLIBC_ABI_DT_RELR\0");
 set_u32_le(&mut named, 0x2A8, 0x20);
 let named_file: Elf64File = elf_ok(&named)?;
 let needs: GlibcNeeds = match glibc_needs(&named, &named_file) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
@@ -3057,14 +3039,14 @@ Ok(())
 #[test]
 fn ar_enforces_thin_bsd_name_stride_long_offsets_and_strict_trailing_bytes() {
 rt::testing::check(|| {
-let mut bsd: ByteSink = ByteSink::new();
+let mut bsd: Vec<u8> = Vec::new();
 push_text(&mut bsd, "!<thin>");
-bsd.push_u8(10);
+bsd.push(10);
 push_ar_header(&mut bsd, "#1/9", 9);
-bsd.push_bytes(b"odd.o\0xxx");
-bsd.push_u8(0);
+bsd.extend_from_slice(b"odd.o\0xxx");
+bsd.push(0);
 push_ar_header(&mut bsd, "next.o/", 0);
-let bsd_bytes: Vec<u8> = bsd.into_vec();
+let bsd_bytes: Vec<u8> = bsd;
 let parsed: ArArchive = match parse_ar(&bsd_bytes) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
 assert!(parsed.thin);
 assert_eq!(parsed.members.len() as u64, 2);
@@ -3072,52 +3054,52 @@ let m0: ArMember = match parsed.members.get(0).cloned().ok_or(NotFound {}) { Ok(
 let m1: ArMember = match parsed.members.get(1).cloned().ok_or(NotFound {}) { Ok(v) => v, Err(_) => (return Err(TestError::Bad.into())) };
 assert_eq!(&*m0.name, "odd.o");
 assert_eq!(&*m1.name, "next.o");
-let mut bad: ByteSink = ByteSink::new();
+let mut bad: Vec<u8> = Vec::new();
 push_text(&mut bad, "!<arch>");
-bad.push_u8(10);
+bad.push(10);
 push_ar_header(&mut bad, "//", 4);
-bad.push_bytes(b"a.o\0");
+bad.extend_from_slice(b"a.o\0");
 push_ar_header(&mut bad, "/9999", 0);
-assert!(matches!(parse_ar(bad.view()), None));
-let mut no_table: ByteSink = ByteSink::new();
+assert!(matches!(parse_ar(&bad), None));
+let mut no_table: Vec<u8> = Vec::new();
 push_text(&mut no_table, "!<arch>");
-no_table.push_u8(10);
+no_table.push(10);
 push_ar_header(&mut no_table, "/5", 0);
-assert!(matches!(parse_ar(no_table.view()), None));
-let mut ok: ByteSink = ByteSink::new();
+assert!(matches!(parse_ar(&no_table), None));
+let mut ok: Vec<u8> = Vec::new();
 push_text(&mut ok, "!<arch>");
-ok.push_u8(10);
+ok.push(10);
 push_ar_header(&mut ok, "x.o/", 0);
-ok.push_u8(10);
-assert!(matches!(parse_ar(ok.view()), Some(_)));
-let mut garbage: ByteSink = ByteSink::new();
+ok.push(10);
+assert!(matches!(parse_ar(&ok), Some(_)));
+let mut garbage: Vec<u8> = Vec::new();
 push_text(&mut garbage, "!<arch>");
-garbage.push_u8(10);
+garbage.push(10);
 push_ar_header(&mut garbage, "x.o/", 0);
-garbage.push_u8(120);
-assert!(matches!(parse_ar(garbage.view()), None));
-let mut partial: ByteSink = ByteSink::new();
+garbage.push(120);
+assert!(matches!(parse_ar(&garbage), None));
+let mut partial: Vec<u8> = Vec::new();
 push_text(&mut partial, "!<arch>");
-partial.push_u8(10);
+partial.push(10);
 push_ar_header(&mut partial, "x.o/", 0);
-partial.push_bytes(b"0123456789");
-assert!(matches!(parse_ar(partial.view()), None));
-let mut overrun: ByteSink = ByteSink::new();
+partial.extend_from_slice(b"0123456789");
+assert!(matches!(parse_ar(&partial), None));
+let mut overrun: Vec<u8> = Vec::new();
 push_text(&mut overrun, "!<arch>");
-overrun.push_u8(10);
+overrun.push(10);
 push_ar_header(&mut overrun, "x.o/", 1);
-overrun.push_bytes(b"z");
-assert!(matches!(parse_ar(overrun.view()), None));
-let mut many: ByteSink = ByteSink::with_capacity(8 + 60 * 100_001);
+overrun.extend_from_slice(b"z");
+assert!(matches!(parse_ar(&overrun), None));
+let mut many: Vec<u8> = Vec::with_capacity((8 + 60 * 100_001) as usize);
 push_text(&mut many, "!<arch>");
-many.push_u8(10);
+many.push(10);
 let empty_header: Vec<u8> = ar_header("x.o/", 0);
 let mut i: u64 = 0;
 while i < 100_001 {
-many.push_bytes(&empty_header);
+many.extend_from_slice(&empty_header);
 i += 1;
 }
-assert!(matches!(parse_ar(many.view()), None));
+assert!(matches!(parse_ar(&many), None));
 Ok(())
 });
 }
@@ -3129,24 +3111,24 @@ fn macho64_refuses_truncated_fat_headers_and_slices_inside_the_table() {
 rt::testing::check(|| {
 assert!(matches!(fat_header(b"\xca\xfe\xba\xbe"), None));
 assert!(matches!(fat_header(b"\xca\xfe\xba\xbe\x00\x00\x00"), None));
-let mut s: ByteSink = ByteSink::with_capacity(8);
-s.zeros(8);
-let _ = s.patch_u32_be(0, FAT_MAGIC);
-let _ = s.patch_u32_be(4, 2);
-let eight: Vec<u8> = s.into_vec();
+let mut s: Vec<u8> = Vec::with_capacity(8);
+push_zeros(&mut s, 8);
+let _ = patch_u32_be(&mut s, 0, FAT_MAGIC);
+let _ = patch_u32_be(&mut s, 4, 2);
+let eight: Vec<u8> = s;
 assert!(matches!(fat_header(&eight), Some(_)));
 assert_eq!(fat_slices(&eight).len() as u64, 0);
 assert!(matches!(pick_slice(&eight, 0), None));
-let mut t: ByteSink = ByteSink::with_capacity(0x80);
-t.zeros(0x80);
-let _ = t.patch_u32_be(0, FAT_MAGIC);
-let _ = t.patch_u32_be(4, 1);
-let _ = t.patch_u32_be(8, CPU_TYPE_X86_64);
-let _ = t.patch_u32_be(12, 0);
-let _ = t.patch_u32_be(16, 8);
-let _ = t.patch_u32_be(20, 4);
-let _ = t.patch_u32_be(24, 12);
-let inside: Vec<u8> = t.into_vec();
+let mut t: Vec<u8> = Vec::with_capacity(0x80);
+push_zeros(&mut t, 0x80);
+let _ = patch_u32_be(&mut t, 0, FAT_MAGIC);
+let _ = patch_u32_be(&mut t, 4, 1);
+let _ = patch_u32_be(&mut t, 8, CPU_TYPE_X86_64);
+let _ = patch_u32_be(&mut t, 12, 0);
+let _ = patch_u32_be(&mut t, 16, 8);
+let _ = patch_u32_be(&mut t, 20, 4);
+let _ = patch_u32_be(&mut t, 24, 12);
+let inside: Vec<u8> = t;
 assert_eq!(fat_slices(&inside).len() as u64, 1);
 assert!(matches!(pick_slice(&inside, 0), None));
 let mut past: Vec<u8> = rt::clone_vec(&inside);
@@ -3261,20 +3243,20 @@ Ok(())
 }
 
 /// Writes one 16-byte `nlist_64` entry into `s` at `at`.
-pub(crate) fn put_nlist64(s: &mut ByteSink, at: u64, strx: u32, n_type: u8, n_sect: u8, n_value: u64) {
-let _ = s.patch_u32_le(at + NLIST64_STRX_OFF, strx);
-let _ = s.patch_u8(at + NLIST64_TYPE_OFF, n_type);
-let _ = s.patch_u8(at + 5, n_sect);
-let _ = s.patch_u64_le(at + 8, n_value);
+pub(crate) fn put_nlist64(s: &mut Vec<u8>, at: u64, strx: u32, n_type: u8, n_sect: u8, n_value: u64) {
+let _ = patch_u32_le(s, at + NLIST64_STRX_OFF, strx);
+let _ = patch_u8(s, at + NLIST64_TYPE_OFF, n_type);
+let _ = patch_u8(s, at + 5, n_sect);
+let _ = patch_u64_le(s, at + 8, n_value);
 }
 
 /// Writes one `dylib_command` (24-byte header plus NUL-terminated `name`, padded to `size`).
-pub(crate) fn put_dylib(s: &mut ByteSink, at: u64, cmd: u32, size: u32, name: &str) {
+pub(crate) fn put_dylib(s: &mut Vec<u8>, at: u64, cmd: u32, size: u32, name: &str) {
 put_cmd(s, at, cmd, size);
-let _ = s.patch_u32_le(at + 8, 24);
-let _ = s.patch_u32_le(at + 12, 2);
-let _ = s.patch_u32_le(at + 16, 0x0001_0000);
-let _ = s.patch_u32_le(at + 20, 0x0001_0000);
+let _ = patch_u32_le(s, at + 8, 24);
+let _ = patch_u32_le(s, at + 12, 2);
+let _ = patch_u32_le(s, at + 16, 0x0001_0000);
+let _ = patch_u32_le(s, at + 20, 0x0001_0000);
 patch_text(s, at + 24, name);
 }
 
@@ -3283,13 +3265,13 @@ pub(crate) fn dylib_id_fixture(n_id: u32, id_name: &str) -> Vec<u8> {
 let cmd_size: u64 = 56;
 let ncmds: u32 = n_id + 1;
 let cmds: u64 = ncmds as u64 * cmd_size;
-let mut s: ByteSink = ByteSink::with_capacity(0x200);
-s.zeros(0x200);
-let _ = s.patch_u32_le(0, MH_MAGIC_64);
-let _ = s.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = s.patch_u32_le(MH_FILETYPE_OFF, MH_DYLIB);
-let _ = s.patch_u32_le(MH_NCMDS_OFF, ncmds);
-let _ = s.patch_u32_le(MH_SIZEOFCMDS_OFF, cmds as u32);
+let mut s: Vec<u8> = Vec::with_capacity(0x200);
+push_zeros(&mut s, 0x200);
+let _ = patch_u32_le(&mut s, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s, MH_FILETYPE_OFF, MH_DYLIB);
+let _ = patch_u32_le(&mut s, MH_NCMDS_OFF, ncmds);
+let _ = patch_u32_le(&mut s, MH_SIZEOFCMDS_OFF, cmds as u32);
 let mut at: u64 = MACH_HEADER_LEN;
 let mut i: u32 = 0;
 while i < n_id {
@@ -3298,7 +3280,7 @@ at += cmd_size;
 i += 1;
 }
 put_dylib(&mut s, at, LC_LOAD_DYLIB, cmd_size as u32, "/usr/lib/libSystem.B.dylib");
-s.into_vec()
+s
 }
 
 /// Minimal Mach-O 64 image with a single `LC_SYMTAB` holding mixed symbol-table entries.
@@ -3307,18 +3289,18 @@ let symoff: u64 = 0x100;
 let nsyms: u32 = 7;
 let stroff: u64 = 0x180;
 let strsize: u32 = 0x40;
-let mut s: ByteSink = ByteSink::with_capacity(0x1C0);
-s.zeros(0x1C0);
-let _ = s.patch_u32_le(0, MH_MAGIC_64);
-let _ = s.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = s.patch_u32_le(MH_FILETYPE_OFF, MH_DYLIB);
-let _ = s.patch_u32_le(MH_NCMDS_OFF, 1);
-let _ = s.patch_u32_le(MH_SIZEOFCMDS_OFF, 24);
+let mut s: Vec<u8> = Vec::with_capacity(0x1C0);
+push_zeros(&mut s, 0x1C0);
+let _ = patch_u32_le(&mut s, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s, MH_FILETYPE_OFF, MH_DYLIB);
+let _ = patch_u32_le(&mut s, MH_NCMDS_OFF, 1);
+let _ = patch_u32_le(&mut s, MH_SIZEOFCMDS_OFF, 24);
 put_cmd(&mut s, MACH_HEADER_LEN, LC_SYMTAB, 24);
-let _ = s.patch_u32_le(MACH_HEADER_LEN + 8, symoff as u32);
-let _ = s.patch_u32_le(MACH_HEADER_LEN + 12, nsyms);
-let _ = s.patch_u32_le(MACH_HEADER_LEN + 16, stroff as u32);
-let _ = s.patch_u32_le(MACH_HEADER_LEN + 20, strsize);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + 8, symoff as u32);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + 12, nsyms);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + 16, stroff as u32);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + 20, strsize);
 // String table begins with a leading NUL at offset 0.
 patch_text(&mut s, stroff + 1, "_alpha");
 patch_text(&mut s, stroff + 8, "_abs_sym");
@@ -3334,7 +3316,7 @@ put_nlist64(&mut s, symoff + 3 * NLIST64_LEN, 24, 0x0E, 1, 0x1010);
 put_nlist64(&mut s, symoff + 4 * NLIST64_LEN, 31, 0x1E, 1, 0x1020);
 put_nlist64(&mut s, symoff + 5 * NLIST64_LEN, 39, 0x65, 0, 0);
 put_nlist64(&mut s, symoff + 6 * NLIST64_LEN, 45, 0x0F, 1, 0x1030);
-s.into_vec()
+s
 }
 
 /// Refreshes page 0's SHA-256 digest in a 1-page signed `macho_fixture` after editing its header.
@@ -3446,10 +3428,10 @@ set_u8(&mut pext_ext, 0x100 + NLIST64_TYPE_OFF, 0x1F);
 let pext_file: Mach64File = macho_ok(&pext_ext)?;
 assert!(defined_external_symbols(&pext_ext, &pext_file) == Some(vec![Str::lit("_abs_sym"), Str::lit("_beta")]));
 // Non-zero slice offset (e.g. a FAT slice) reads relative to `slice_offset`.
-let mut wrapped: ByteSink = ByteSink::with_capacity(0x20 + base.len() as u64);
-wrapped.zeros(0x20);
-wrapped.push_bytes(&base);
-let wrapped_vec: Vec<u8> = wrapped.into_vec();
+let mut wrapped: Vec<u8> = Vec::with_capacity(0x20 + base.len());
+push_zeros(&mut wrapped, 0x20);
+wrapped.extend_from_slice(&base);
+let wrapped_vec: Vec<u8> = wrapped;
 let slice_file: Mach64File = match parse_macho64_at(&wrapped_vec, 0x20, base.len() as u64) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
 assert!(defined_external_symbols(&wrapped_vec, &slice_file) == Some(vec![Str::lit("_alpha"), Str::lit("_abs_sym"), Str::lit("_beta")]));
 // Passing a buffer shorter than `file.slice_size` fails safely.
@@ -3509,18 +3491,18 @@ fn macho64_defined_external_symbols_keeps_only_n_abs_n_indr_n_sect() {
 rt::testing::check(|| {
 let symoff: u64 = 0x100;
 let stroff: u64 = 0x200;
-let mut s: ByteSink = ByteSink::with_capacity(0x300);
-s.zeros(0x300);
-let _ = s.patch_u32_le(0, MH_MAGIC_64);
-let _ = s.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = s.patch_u32_le(MH_FILETYPE_OFF, MH_DYLIB);
-let _ = s.patch_u32_le(MH_NCMDS_OFF, 1);
-let _ = s.patch_u32_le(MH_SIZEOFCMDS_OFF, 24);
+let mut s: Vec<u8> = Vec::with_capacity(0x300);
+push_zeros(&mut s, 0x300);
+let _ = patch_u32_le(&mut s, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s, MH_FILETYPE_OFF, MH_DYLIB);
+let _ = patch_u32_le(&mut s, MH_NCMDS_OFF, 1);
+let _ = patch_u32_le(&mut s, MH_SIZEOFCMDS_OFF, 24);
 put_cmd(&mut s, MACH_HEADER_LEN, LC_SYMTAB, 24);
-let _ = s.patch_u32_le(MACH_HEADER_LEN + 8, symoff as u32);
-let _ = s.patch_u32_le(MACH_HEADER_LEN + 12, 10);
-let _ = s.patch_u32_le(MACH_HEADER_LEN + 16, stroff as u32);
-let _ = s.patch_u32_le(MACH_HEADER_LEN + 20, 0x100);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + 8, symoff as u32);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + 12, 10);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + 16, stroff as u32);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + 20, 0x100);
 let names: [Str; 10] = [Str::lit("_abs"), Str::lit("_indr"), Str::lit("_sect"), Str::lit("_common"), Str::lit("_pbud"), Str::lit("_r04"), Str::lit("_r06"), Str::lit("_r08"), Str::lit("_pext"), Str::lit("_stab")];
 let tags: [u8; 10] = [N_ABS | N_EXT, N_INDR | N_EXT, N_SECT | N_EXT, N_UNDF | N_EXT, N_PBUD | N_EXT, 0x04 | N_EXT, 0x06 | N_EXT, 0x08 | N_EXT, N_PEXT | N_SECT | N_EXT, 0x20 | N_SECT | N_EXT];
 let vals: [u64; 10] = [1, 1, 0x1000, 16, 0, 0, 0, 0, 0x1000, 0];
@@ -3532,7 +3514,7 @@ put_nlist64(&mut s, symoff + i * NLIST64_LEN, str_cur as u32, tags[i as usize], 
 str_cur += names[i as usize].len() as u64 + 1;
 i += 1;
 }
-let img: Vec<u8> = s.into_vec();
+let img: Vec<u8> = s;
 let file: Mach64File = macho_ok(&img)?;
 assert!(defined_external_symbols(&img, &file) == Some(vec![Str::lit("_abs"), Str::lit("_indr"), Str::lit("_sect")]));
 Ok(())
@@ -3541,55 +3523,55 @@ Ok(())
 
 pub(crate) fn export_trie_fixture(cmd: u32, cmd_size: u32, trie: &[u8], declared_size: u32) -> Vec<u8> {
 let total: u64 = 0x100 + trie.len() as u64 + 0x20;
-let mut s: ByteSink = ByteSink::with_capacity(total);
-s.zeros(total);
-let _ = s.patch_u32_le(0, MH_MAGIC_64);
-let _ = s.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = s.patch_u32_le(MH_FILETYPE_OFF, MH_DYLIB);
-let _ = s.patch_u32_le(MH_NCMDS_OFF, 1);
-let _ = s.patch_u32_le(MH_SIZEOFCMDS_OFF, cmd_size);
+let mut s: Vec<u8> = Vec::with_capacity(total as usize);
+push_zeros(&mut s, total);
+let _ = patch_u32_le(&mut s, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s, MH_FILETYPE_OFF, MH_DYLIB);
+let _ = patch_u32_le(&mut s, MH_NCMDS_OFF, 1);
+let _ = patch_u32_le(&mut s, MH_SIZEOFCMDS_OFF, cmd_size);
 put_cmd(&mut s, MACH_HEADER_LEN, cmd, cmd_size);
 if cmd == LC_DYLD_EXPORTS_TRIE {
-let _ = s.patch_u32_le(MACH_HEADER_LEN + LINKEDIT_DATA_DATAOFF_OFF, 0x100);
-let _ = s.patch_u32_le(MACH_HEADER_LEN + LINKEDIT_DATA_DATASIZE_OFF, declared_size);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + LINKEDIT_DATA_DATAOFF_OFF, 0x100);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + LINKEDIT_DATA_DATASIZE_OFF, declared_size);
 } else {
-let _ = s.patch_u32_le(MACH_HEADER_LEN + DYLD_INFO_EXPORT_OFF, 0x100);
-let _ = s.patch_u32_le(MACH_HEADER_LEN + DYLD_INFO_EXPORT_SIZE_OFF, declared_size);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + DYLD_INFO_EXPORT_OFF, 0x100);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + DYLD_INFO_EXPORT_SIZE_OFF, declared_size);
 }
-let _ = s.patch_bytes(0x100, trie);
-s.into_vec()
+let _ = patch_bytes(&mut s, 0x100, trie);
+s
 }
 
 pub(crate) fn sample_export_trie() -> Vec<u8> {
-let mut t: ByteSink = ByteSink::new();
-t.push_u8(0);
-t.push_u8(1);
-t.push_bytes(b"_\0");
-t.push_u8(5);
-t.push_u8(0);
-t.push_u8(3);
-t.push_bytes(b"a\0");
-t.push_u8(16);
-t.push_bytes(b"b\0");
-t.push_u8(20);
-t.push_bytes(b"c\0");
-t.push_u8(25);
-t.push_u8(2);
-t.push_u8(0x00);
-t.push_u8(0x40);
-t.push_u8(0);
-t.push_u8(3);
-t.push_u8(0x08);
-t.push_u8(0x01);
-t.push_u8(0x00);
-t.push_u8(0);
-t.push_u8(3);
-t.push_u8(0x10);
-t.push_u8(0x10);
-t.push_u8(0x20);
-t.push_u8(0);
-t.zeros(6);
-t.into_vec()
+let mut t: Vec<u8> = Vec::new();
+t.push(0);
+t.push(1);
+t.extend_from_slice(b"_\0");
+t.push(5);
+t.push(0);
+t.push(3);
+t.extend_from_slice(b"a\0");
+t.push(16);
+t.extend_from_slice(b"b\0");
+t.push(20);
+t.extend_from_slice(b"c\0");
+t.push(25);
+t.push(2);
+t.push(0x00);
+t.push(0x40);
+t.push(0);
+t.push(3);
+t.push(0x08);
+t.push(0x01);
+t.push(0x00);
+t.push(0);
+t.push(3);
+t.push(0x10);
+t.push(0x10);
+t.push(0x20);
+t.push(0);
+push_zeros(&mut t, 6);
+t
 }
 
 /// `dyld_exported_symbols` decodes `LC_DYLD_EXPORTS_TRIE`, `LC_DYLD_INFO`, and
@@ -3606,10 +3588,10 @@ let i_img: Vec<u8> = export_trie_fixture(LC_DYLD_INFO, 48, &trie, trie.len() as 
 assert!(dyld_exported_symbols(&i_img, &macho_ok(&i_img)?) == Some(rt::clone_vec(&want)));
 let io_img: Vec<u8> = export_trie_fixture(LC_DYLD_INFO_ONLY, 48, &trie, trie.len() as u64 as u32);
 assert!(dyld_exported_symbols(&io_img, &macho_ok(&io_img)?) == Some(rt::clone_vec(&want)));
-let mut wrapped: ByteSink = ByteSink::new();
-wrapped.zeros(0x20);
-wrapped.push_bytes(&t_img);
-let wv: Vec<u8> = wrapped.into_vec();
+let mut wrapped: Vec<u8> = Vec::new();
+push_zeros(&mut wrapped, 0x20);
+wrapped.extend_from_slice(&t_img);
+let wv: Vec<u8> = wrapped;
 let wf: Mach64File = match parse_macho64_at(&wv, 0x20, t_img.len() as u64) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
 assert!(dyld_exported_symbols(&wv, &wf) == Some(rt::clone_vec(&want)));
 let plain: Vec<u8> = symtab_fixture();
@@ -3619,19 +3601,19 @@ assert!(dyld_exported_symbols(&empty, &macho_ok(&empty)?) == Some(Vec::new()));
 let mut oob_empty: Vec<u8> = rt::clone_vec(&empty);
 set_u32_le(&mut oob_empty, MACH_HEADER_LEN + LINKEDIT_DATA_DATAOFF_OFF, (empty.len() as u64 + 1) as u32);
 assert!(matches!(dyld_exported_symbols(&oob_empty, &macho_ok(&oob_empty)?), None));
-let mut both_ok: ByteSink = ByteSink::with_capacity(0x180);
-both_ok.zeros(0x180);
-let _ = both_ok.patch_u32_le(0, MH_MAGIC_64);
-let _ = both_ok.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = both_ok.patch_u32_le(MH_FILETYPE_OFF, MH_DYLIB);
-let _ = both_ok.patch_u32_le(MH_NCMDS_OFF, 2);
-let _ = both_ok.patch_u32_le(MH_SIZEOFCMDS_OFF, 64);
+let mut both_ok: Vec<u8> = Vec::with_capacity(0x180);
+push_zeros(&mut both_ok, 0x180);
+let _ = patch_u32_le(&mut both_ok, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut both_ok, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut both_ok, MH_FILETYPE_OFF, MH_DYLIB);
+let _ = patch_u32_le(&mut both_ok, MH_NCMDS_OFF, 2);
+let _ = patch_u32_le(&mut both_ok, MH_SIZEOFCMDS_OFF, 64);
 put_cmd(&mut both_ok, MACH_HEADER_LEN, LC_DYLD_INFO_ONLY, 48);
 put_cmd(&mut both_ok, MACH_HEADER_LEN + 48, LC_DYLD_EXPORTS_TRIE, 16);
-let _ = both_ok.patch_u32_le(MACH_HEADER_LEN + 48 + LINKEDIT_DATA_DATAOFF_OFF, 0x100);
-let _ = both_ok.patch_u32_le(MACH_HEADER_LEN + 48 + LINKEDIT_DATA_DATASIZE_OFF, trie.len() as u64 as u32);
-let _ = both_ok.patch_bytes(0x100, &trie);
-let both_ok_v: Vec<u8> = both_ok.into_vec();
+let _ = patch_u32_le(&mut both_ok, MACH_HEADER_LEN + 48 + LINKEDIT_DATA_DATAOFF_OFF, 0x100);
+let _ = patch_u32_le(&mut both_ok, MACH_HEADER_LEN + 48 + LINKEDIT_DATA_DATASIZE_OFF, trie.len() as u64 as u32);
+let _ = patch_bytes(&mut both_ok, 0x100, &trie);
+let both_ok_v: Vec<u8> = both_ok;
 assert!(dyld_exported_symbols(&both_ok_v, &macho_ok(&both_ok_v)?) == Some(want));
 let mut both_bad: Vec<u8> = rt::clone_vec(&both_ok_v);
 set_u32_le(&mut both_bad, MACH_HEADER_LEN + DYLD_INFO_EXPORT_OFF, 0x100);
@@ -3642,25 +3624,25 @@ for bt in bad_tries.iter() {
 let img: Vec<u8> = export_trie_fixture(LC_DYLD_EXPORTS_TRIE, 16, bt, bt.len() as u64 as u32);
 assert!(matches!(dyld_exported_symbols(&img, &macho_ok(&img)?), None));
 }
-let mut deep: ByteSink = ByteSink::new();
+let mut deep: Vec<u8> = Vec::new();
 let mut d: u64 = 0;
 while d < 130 {
-deep.push_u8(0);
-deep.push_u8(1);
-deep.push_u8(97);
-deep.push_u8(0);
-{ let v = deep.len() + (if deep.len() + 1 < 128 {
+deep.push(0);
+deep.push(1);
+deep.push(97);
+deep.push(0);
+{ let v = deep.len() as u64 + (if deep.len() as u64 + 1 < 128 {
 1
 } else {
 2
 }); push_uleb128(&mut deep, v) };
 d += 1;
 }
-deep.push_u8(2);
-deep.push_u8(0);
-deep.push_u8(0x10);
-deep.push_u8(0);
-let deep_v = deep.into_vec();
+deep.push(2);
+deep.push(0);
+deep.push(0x10);
+deep.push(0);
+let deep_v = deep;
 let deep_img = export_trie_fixture(LC_DYLD_EXPORTS_TRIE, 16, &deep_v, deep_v.len() as u64 as u32);
 let deep_syms = match dyld_exported_symbols(&deep_img, &macho_ok(&deep_img)?) { Some(v) => v, None => return Err(TestError::Bad.into()) };
 assert_eq!(deep_syms.len() as u64, 1);
@@ -3677,39 +3659,39 @@ fn macho64_parse_rejects_duplicate_singleton_commands_and_linkedit() {
 rt::testing::check(|| {
 let dup_pairs: Vec<(u32, u32, u32, u32)> = vec![(LC_SYMTAB, 24, LC_SYMTAB, 24), (LC_CODE_SIGNATURE, 16, LC_CODE_SIGNATURE, 16), (LC_DYLD_EXPORTS_TRIE, 16, LC_DYLD_EXPORTS_TRIE, 16), (LC_DYLD_INFO, 48, LC_DYLD_INFO, 48), (LC_DYLD_INFO_ONLY, 48, LC_DYLD_INFO_ONLY, 48), (LC_DYLD_INFO, 48, LC_DYLD_INFO_ONLY, 48)];
 for &p in dup_pairs.iter() {
-let mut s: ByteSink = ByteSink::with_capacity(0x100);
-s.zeros(0x100);
-let _ = s.patch_u32_le(0, MH_MAGIC_64);
-let _ = s.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = s.patch_u32_le(MH_FILETYPE_OFF, MH_DYLIB);
-let _ = s.patch_u32_le(MH_NCMDS_OFF, 2);
-let _ = s.patch_u32_le(MH_SIZEOFCMDS_OFF, p.1 + p.3);
+let mut s: Vec<u8> = Vec::with_capacity(0x100);
+push_zeros(&mut s, 0x100);
+let _ = patch_u32_le(&mut s, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s, MH_FILETYPE_OFF, MH_DYLIB);
+let _ = patch_u32_le(&mut s, MH_NCMDS_OFF, 2);
+let _ = patch_u32_le(&mut s, MH_SIZEOFCMDS_OFF, p.1 + p.3);
 put_cmd(&mut s, MACH_HEADER_LEN, p.0, p.1);
 put_cmd(&mut s, MACH_HEADER_LEN + p.1 as u64, p.2, p.3);
-let img: Vec<u8> = s.into_vec();
+let img: Vec<u8> = s;
 assert!(matches!(parse_macho64(&img), None));
 }
-let mut le: ByteSink = ByteSink::with_capacity(0x180);
-le.zeros(0x180);
-let _ = le.patch_u32_le(0, MH_MAGIC_64);
-let _ = le.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = le.patch_u32_le(MH_FILETYPE_OFF, MH_DYLIB);
-let _ = le.patch_u32_le(MH_NCMDS_OFF, 2);
-let _ = le.patch_u32_le(MH_SIZEOFCMDS_OFF, 144);
+let mut le: Vec<u8> = Vec::with_capacity(0x180);
+push_zeros(&mut le, 0x180);
+let _ = patch_u32_le(&mut le, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut le, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut le, MH_FILETYPE_OFF, MH_DYLIB);
+let _ = patch_u32_le(&mut le, MH_NCMDS_OFF, 2);
+let _ = patch_u32_le(&mut le, MH_SIZEOFCMDS_OFF, 144);
 put_segment(&mut le, MACH_HEADER_LEN, "__LINKEDIT", 0x4000, 0x4000, 0x100, 0x40, 0, 0);
 put_segment(&mut le, MACH_HEADER_LEN + 72, "__LINKEDIT", 0x8000, 0x4000, 0x140, 0x40, 0, 0);
-assert!(matches!(parse_macho64(le.view()), None));
+assert!(matches!(parse_macho64(&le), None));
 let short_cases: Vec<(u32, u32)> = vec![(LC_DYLD_EXPORTS_TRIE, 12), (LC_DYLD_INFO, 44), (LC_DYLD_INFO_ONLY, 44)];
 for &sc in short_cases.iter() {
-let mut s: ByteSink = ByteSink::with_capacity(0x80);
-s.zeros(0x80);
-let _ = s.patch_u32_le(0, MH_MAGIC_64);
-let _ = s.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = s.patch_u32_le(MH_FILETYPE_OFF, MH_DYLIB);
-let _ = s.patch_u32_le(MH_NCMDS_OFF, 1);
-let _ = s.patch_u32_le(MH_SIZEOFCMDS_OFF, sc.1);
+let mut s: Vec<u8> = Vec::with_capacity(0x80);
+push_zeros(&mut s, 0x80);
+let _ = patch_u32_le(&mut s, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s, MH_FILETYPE_OFF, MH_DYLIB);
+let _ = patch_u32_le(&mut s, MH_NCMDS_OFF, 1);
+let _ = patch_u32_le(&mut s, MH_SIZEOFCMDS_OFF, sc.1);
 put_cmd(&mut s, MACH_HEADER_LEN, sc.0, sc.1);
-assert!(matches!(parse_macho64(s.view()), None));
+assert!(matches!(parse_macho64(&s), None));
 }
 Ok(())
 });
@@ -3725,44 +3707,44 @@ let cd_len: u64 = hash_offset + n_code * CS_HASH_SIZE as u64 + post_hash_pad;
 let sb_len: u64 = cd_off + cd_len + post_cd_pad;
 let cmds: u64 = 72 + 72 + 16;
 let linkedit_off: u64 = 0x200;
-let mut img: ByteSink = ByteSink::with_capacity(dataoff + sb_len);
-img.zeros(dataoff + sb_len);
-let _ = img.patch_u32_le(0, MH_MAGIC_64);
-let _ = img.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = img.patch_u32_le(MH_FILETYPE_OFF, filetype);
-let _ = img.patch_u32_le(MH_NCMDS_OFF, 3);
-let _ = img.patch_u32_le(MH_SIZEOFCMDS_OFF, cmds as u32);
+let mut img: Vec<u8> = Vec::with_capacity((dataoff + sb_len) as usize);
+push_zeros(&mut img, dataoff + sb_len);
+let _ = patch_u32_le(&mut img, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut img, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut img, MH_FILETYPE_OFF, filetype);
+let _ = patch_u32_le(&mut img, MH_NCMDS_OFF, 3);
+let _ = patch_u32_le(&mut img, MH_SIZEOFCMDS_OFF, cmds as u32);
 put_segment(&mut img, MACH_HEADER_LEN, "__TEXT", 0, 0x4000, 0, linkedit_off, 0, 0);
 put_segment(&mut img, MACH_HEADER_LEN + 72, "__LINKEDIT", 0x4000, 0x4000, linkedit_off, dataoff + sb_len - linkedit_off, 0, 0);
 let sig_cmd: u64 = MACH_HEADER_LEN + 144;
 put_cmd(&mut img, sig_cmd, LC_CODE_SIGNATURE, 16);
-let _ = img.patch_u32_le(sig_cmd + LINKEDIT_DATA_DATAOFF_OFF, dataoff as u32);
-let _ = img.patch_u32_le(sig_cmd + LINKEDIT_DATA_DATASIZE_OFF, sb_len as u32);
-let _ = img.patch_u32_be(dataoff + CS_SB_MAGIC_OFF, CS_SUPERBLOB_MAGIC);
-let _ = img.patch_u32_be(dataoff + CS_SB_LENGTH_OFF, sb_len as u32);
-let _ = img.patch_u32_be(dataoff + CS_SB_COUNT_OFF, 1);
-let _ = img.patch_u32_be(dataoff + CS_SB_INDEX_TYPE_OFF, CS_SLOT_CODEDIRECTORY);
-let _ = img.patch_u32_be(dataoff + CS_SB_INDEX_OFFSET_OFF, cd_off as u32);
+let _ = patch_u32_le(&mut img, sig_cmd + LINKEDIT_DATA_DATAOFF_OFF, dataoff as u32);
+let _ = patch_u32_le(&mut img, sig_cmd + LINKEDIT_DATA_DATASIZE_OFF, sb_len as u32);
+let _ = patch_u32_be(&mut img, dataoff + CS_SB_MAGIC_OFF, CS_SUPERBLOB_MAGIC);
+let _ = patch_u32_be(&mut img, dataoff + CS_SB_LENGTH_OFF, sb_len as u32);
+let _ = patch_u32_be(&mut img, dataoff + CS_SB_COUNT_OFF, 1);
+let _ = patch_u32_be(&mut img, dataoff + CS_SB_INDEX_TYPE_OFF, CS_SLOT_CODEDIRECTORY);
+let _ = patch_u32_be(&mut img, dataoff + CS_SB_INDEX_OFFSET_OFF, cd_off as u32);
 let cd: u64 = dataoff + cd_off;
-let _ = img.patch_u32_be(cd + CS_CD_MAGIC_OFF, CS_CODEDIRECTORY_MAGIC);
-let _ = img.patch_u32_be(cd + CS_CD_LENGTH_OFF, cd_len as u32);
-let _ = img.patch_u32_be(cd + CS_CD_VERSION_OFF, version);
-let _ = img.patch_u32_be(cd + CS_CD_FLAGS_OFF, CS_ADHOC);
-let _ = img.patch_u32_be(cd + CS_CD_HASH_OFFSET_OFF, hash_offset as u32);
-let _ = img.patch_u32_be(cd + CS_CD_IDENT_OFFSET_OFF, ident_offset as u32);
-let _ = img.patch_u32_be(cd + CS_CD_N_CODE_SLOTS_OFF, n_code as u32);
-let _ = img.patch_u32_be(cd + CS_CD_CODE_LIMIT_OFF, dataoff as u32);
-let _ = img.patch_u8(cd + CS_CD_HASH_SIZE_OFF, CS_HASH_SIZE);
-let _ = img.patch_u8(cd + CS_CD_HASH_TYPE_OFF, CS_HASHTYPE_SHA256);
-let _ = img.patch_u8(cd + CS_CD_PAGE_SIZE_OFF, page_shift);
-let _ = img.patch_u32_be(cd + CS_CD_TEAM_OFFSET_OFF, team_off);
-let _ = img.patch_u64_be(cd + CS_CD_EXEC_SEG_FLAGS_OFF, exec_flags);
+let _ = patch_u32_be(&mut img, cd + CS_CD_MAGIC_OFF, CS_CODEDIRECTORY_MAGIC);
+let _ = patch_u32_be(&mut img, cd + CS_CD_LENGTH_OFF, cd_len as u32);
+let _ = patch_u32_be(&mut img, cd + CS_CD_VERSION_OFF, version);
+let _ = patch_u32_be(&mut img, cd + CS_CD_FLAGS_OFF, CS_ADHOC);
+let _ = patch_u32_be(&mut img, cd + CS_CD_HASH_OFFSET_OFF, hash_offset as u32);
+let _ = patch_u32_be(&mut img, cd + CS_CD_IDENT_OFFSET_OFF, ident_offset as u32);
+let _ = patch_u32_be(&mut img, cd + CS_CD_N_CODE_SLOTS_OFF, n_code as u32);
+let _ = patch_u32_be(&mut img, cd + CS_CD_CODE_LIMIT_OFF, dataoff as u32);
+let _ = patch_u8(&mut img, cd + CS_CD_HASH_SIZE_OFF, CS_HASH_SIZE);
+let _ = patch_u8(&mut img, cd + CS_CD_HASH_TYPE_OFF, CS_HASHTYPE_SHA256);
+let _ = patch_u8(&mut img, cd + CS_CD_PAGE_SIZE_OFF, page_shift);
+let _ = patch_u32_be(&mut img, cd + CS_CD_TEAM_OFFSET_OFF, team_off);
+let _ = patch_u64_be(&mut img, cd + CS_CD_EXEC_SEG_FLAGS_OFF, exec_flags);
 if hdr_len >= CS_CD_HEADER_LEN_RUNTIME {
-let _ = img.patch_u32_be(cd + 88, 0x000F_0000);
-let _ = img.patch_u32_be(cd + CS_CD_PRE_ENCRYPT_OFFSET_OFF, pre_encrypt_off);
+let _ = patch_u32_be(&mut img, cd + 88, 0x000F_0000);
+let _ = patch_u32_be(&mut img, cd + CS_CD_PRE_ENCRYPT_OFFSET_OFF, pre_encrypt_off);
 }
-let _ = img.patch_bytes(cd + ident_offset, ident);
-let mut out: Vec<u8> = img.into_vec();
+let _ = patch_bytes(&mut img, cd + ident_offset, ident);
+let mut out: Vec<u8> = img;
 let mut p: u64 = 0;
 while p < n_code {
 let start: u64 = p * page_bytes;
@@ -3862,42 +3844,42 @@ let mut hub: u64 = 3 + prefix_len + uleb_len(h_est);
 if hub != 3 + prefix_len + uleb_len(hub) {
 hub = 3 + prefix_len + uleb_len(hub);
 }
-let mut t: ByteSink = ByteSink::new();
-t.push_u8(0);
-t.push_u8(1);
+let mut t: Vec<u8> = Vec::new();
+t.push(0);
+t.push(1);
 let mut p: u64 = 0;
 while p < prefix_len {
-t.push_u8(97);
+t.push(97);
 p += 1;
 }
-t.push_u8(0);
+t.push(0);
 push_uleb128(&mut t, hub);
 // Pad with zeros if hub_off shifted (should already match exact offset).
-while t.len() < hub {
-t.push_u8(0);
+while (t.len() as u64) < hub {
+t.push(0);
 }
 // Hub has `branches` children, each edge is 1 byte + NUL + 3-byte padded ULEB128 offset (fixed width).
 let leaf_node_len: u64 = 4;
 let branch_hdr_len: u64 = 2 + leaves_per_branch * 5;
 let branches_start: u64 = hub + 2 + branches * 5;
 let leaves_start: u64 = branches_start + branches * branch_hdr_len;
-t.push_u8(0);
-t.push_u8(branches as u8);
+t.push(0);
+t.push(branches as u8);
 let mut b: u64 = 0;
 while b < branches {
-t.push_u8((65 + b) as u8);
-t.push_u8(0);
+t.push((65 + b) as u8);
+t.push(0);
 push_uleb128_3(&mut t, branches_start + b * branch_hdr_len);
 b += 1;
 }
 let mut b2: u64 = 0;
 while b2 < branches {
-t.push_u8(0);
-t.push_u8(leaves_per_branch as u8);
+t.push(0);
+t.push(leaves_per_branch as u8);
 let mut l: u64 = 0;
 while l < leaves_per_branch {
-t.push_u8((1 + l) as u8);
-t.push_u8(0);
+t.push((1 + l) as u8);
+t.push(0);
 push_uleb128_3(&mut t, leaves_start + (b2 * leaves_per_branch + l) * leaf_node_len);
 l += 1;
 }
@@ -3906,13 +3888,13 @@ b2 += 1;
 let total_leaves: u64 = branches * leaves_per_branch;
 let mut li: u64 = 0;
 while li < total_leaves {
-t.push_u8(2);
-t.push_u8(0x00);
-t.push_u8(0x10);
-t.push_u8(0);
+t.push(2);
+t.push(0x00);
+t.push(0x10);
+t.push(0);
 li += 1;
 }
-t.into_vec()
+t
 }
 
 pub(crate) fn uleb_len(v: u64) -> u64 {
@@ -3925,10 +3907,10 @@ n += 1;
 n
 }
 
-pub(crate) fn push_uleb128_3(s: &mut ByteSink, v: u64) {
-s.push_u8(((v & 0x7F) | 0x80) as u8);
-s.push_u8((((v >> 7) & 0x7F) | 0x80) as u8);
-s.push_u8(((v >> 14) & 0x7F) as u8);
+pub(crate) fn push_uleb128_3(s: &mut Vec<u8>, v: u64) {
+s.push(((v & 0x7F) | 0x80) as u8);
+s.push((((v >> 7) & 0x7F) | 0x80) as u8);
+s.push(((v >> 14) & 0x7F) as u8);
 }
 
 pub(crate) fn export_pair_fixture(cmd1: u32, off1: u32, sz1: u32, cmd2: u32, off2: u32, sz2: u32, trie: &[u8]) -> Vec<u8> {
@@ -3942,13 +3924,13 @@ let len2: u32 = if cmd2 == LC_DYLD_EXPORTS_TRIE {
 } else {
 48
 };
-let mut s: ByteSink = ByteSink::with_capacity(0x180);
-s.zeros(0x180);
-let _ = s.patch_u32_le(0, MH_MAGIC_64);
-let _ = s.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = s.patch_u32_le(MH_FILETYPE_OFF, MH_DYLIB);
-let _ = s.patch_u32_le(MH_NCMDS_OFF, 2);
-let _ = s.patch_u32_le(MH_SIZEOFCMDS_OFF, len1 + len2);
+let mut s: Vec<u8> = Vec::with_capacity(0x180);
+push_zeros(&mut s, 0x180);
+let _ = patch_u32_le(&mut s, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s, MH_FILETYPE_OFF, MH_DYLIB);
+let _ = patch_u32_le(&mut s, MH_NCMDS_OFF, 2);
+let _ = patch_u32_le(&mut s, MH_SIZEOFCMDS_OFF, len1 + len2);
 let at1: u64 = MACH_HEADER_LEN;
 let at2: u64 = MACH_HEADER_LEN + len1 as u64;
 put_cmd(&mut s, at1, cmd1, len1);
@@ -3973,30 +3955,30 @@ LINKEDIT_DATA_DATASIZE_OFF
 } else {
 DYLD_INFO_EXPORT_SIZE_OFF
 };
-let _ = s.patch_u32_le(at1 + o1, off1);
-let _ = s.patch_u32_le(at1 + s1, sz1);
-let _ = s.patch_u32_le(at2 + o2, off2);
-let _ = s.patch_u32_le(at2 + s2, sz2);
-let _ = s.patch_bytes(0x100, trie);
-s.into_vec()
+let _ = patch_u32_le(&mut s, at1 + o1, off1);
+let _ = patch_u32_le(&mut s, at1 + s1, sz1);
+let _ = patch_u32_le(&mut s, at2 + o2, off2);
+let _ = patch_u32_le(&mut s, at2 + s2, sz2);
+let _ = patch_bytes(&mut s, 0x100, trie);
+s
 }
 
 pub(crate) fn sub_cmd_fixture(cmd: u32, cmdsize: u32, name_off: u32, payload: &[u8]) -> Vec<u8> {
-let mut s: ByteSink = ByteSink::with_capacity(0x100);
-s.zeros(0x100);
-let _ = s.patch_u32_le(0, MH_MAGIC_64);
-let _ = s.patch_u32_le(4, CPU_TYPE_ARM64);
-let _ = s.patch_u32_le(MH_FILETYPE_OFF, MH_DYLIB);
-let _ = s.patch_u32_le(MH_NCMDS_OFF, 1);
-let _ = s.patch_u32_le(MH_SIZEOFCMDS_OFF, cmdsize);
+let mut s: Vec<u8> = Vec::with_capacity(0x100);
+push_zeros(&mut s, 0x100);
+let _ = patch_u32_le(&mut s, 0, MH_MAGIC_64);
+let _ = patch_u32_le(&mut s, 4, CPU_TYPE_ARM64);
+let _ = patch_u32_le(&mut s, MH_FILETYPE_OFF, MH_DYLIB);
+let _ = patch_u32_le(&mut s, MH_NCMDS_OFF, 1);
+let _ = patch_u32_le(&mut s, MH_SIZEOFCMDS_OFF, cmdsize);
 put_cmd(&mut s, MACH_HEADER_LEN, cmd, cmdsize);
 if cmdsize >= 12 {
-let _ = s.patch_u32_le(MACH_HEADER_LEN + 8, name_off);
+let _ = patch_u32_le(&mut s, MACH_HEADER_LEN + 8, name_off);
 }
 if !payload.is_empty() && (name_off as u64 + payload.len() as u64) <= cmdsize as u64 {
-let _ = s.patch_bytes(MACH_HEADER_LEN + name_off as u64, payload);
+let _ = patch_bytes(&mut s, MACH_HEADER_LEN + name_off as u64, payload);
 }
-s.into_vec()
+s
 }
 
 /// `dyld_exported_symbols` rejects shared DAG nodes (preventing exponential re-walks), enforces
@@ -4010,28 +3992,28 @@ let diamond: [u8; 12] = [0, 2, 97, 0, 8, 98, 0, 8, 2, 0, 0x10, 0];
 let d_img: Vec<u8> = export_trie_fixture(LC_DYLD_EXPORTS_TRIE, 16, &diamond, 12);
 assert!(matches!(dyld_exported_symbols(&d_img, &macho_ok(&d_img)?), None));
 // 2. 20-level diamond DAG (would revisit 2^20 paths without global visited tracking).
-let mut dag2: ByteSink = ByteSink::new();
+let mut dag2: Vec<u8> = Vec::new();
 let mut lv: u64 = 0;
 while lv < 20 {
 let base: u64 = lv * 10;
 let next: u64 = base + 10;
-dag2.push_u8(0);
-dag2.push_u8(2);
-dag2.push_u8(97);
-dag2.push_u8(0);
-dag2.push_u8(((next & 0x7F) | 0x80) as u8);
-dag2.push_u8(((next >> 7) & 0x7F) as u8);
-dag2.push_u8(98);
-dag2.push_u8(0);
-dag2.push_u8(((next & 0x7F) | 0x80) as u8);
-dag2.push_u8(((next >> 7) & 0x7F) as u8);
+dag2.push(0);
+dag2.push(2);
+dag2.push(97);
+dag2.push(0);
+dag2.push(((next & 0x7F) | 0x80) as u8);
+dag2.push(((next >> 7) & 0x7F) as u8);
+dag2.push(98);
+dag2.push(0);
+dag2.push(((next & 0x7F) | 0x80) as u8);
+dag2.push(((next >> 7) & 0x7F) as u8);
 lv += 1;
 }
-dag2.push_u8(2);
-dag2.push_u8(0);
-dag2.push_u8(0x10);
-dag2.push_u8(0);
-let dag_v: Vec<u8> = dag2.into_vec();
+dag2.push(2);
+dag2.push(0);
+dag2.push(0x10);
+dag2.push(0);
+let dag_v: Vec<u8> = dag2;
 let dag_img: Vec<u8> = export_trie_fixture(LC_DYLD_EXPORTS_TRIE, 16, &dag_v, dag_v.len() as u64 as u32);
 assert!(matches!(dyld_exported_symbols(&dag_img, &macho_ok(&dag_img)?), None));
 // 3. Cumulative output-byte cap (4 MiB): 5 * 204 = 1020 leaves * 4098 B = 4,179,960 B passes;
@@ -4273,7 +4255,7 @@ Ok(())
 });
 }
 
-pub(crate) fn push_ar_hdr(out: &mut Bytes, name: &str, size: u64) {
+pub(crate) fn push_ar_hdr(out: &mut Vec<u8>, name: &str, size: u64) {
 let start = out.len() as u64;
 rt::push_bytes(out, name.as_bytes());
 while out.len() as u64 - start < 48 {
@@ -4291,7 +4273,7 @@ rt::push_byte(out, 10);
 #[test]
 fn parse_ar_rejects_oversized_gnu_long_name_and_cumulative_aliased_long_name_overflow() {
 rt::testing::check(|| {
-let mut over = Bytes::with_capacity(4300);
+let mut over: Vec<u8> = Vec::with_capacity(4300);
 rt::push_bytes(&mut over, "!<arch>\n".as_bytes());
 push_ar_hdr(&mut over, "//", 4098);
 for _ in 0u64..4097 {
@@ -4300,7 +4282,7 @@ rt::push_byte(&mut over, b'a');
 rt::push_byte(&mut over, b'\n');
 push_ar_hdr(&mut over, "/0", 0);
 assert!(matches!(parse_ar(&over), None));
-let mut alias = Bytes::with_capacity(70_000);
+let mut alias: Vec<u8> = Vec::with_capacity(70_000);
 rt::push_bytes(&mut alias, "!<arch>\n".as_bytes());
 push_ar_hdr(&mut alias, "//", 4097);
 for _ in 0u64..4096 {
@@ -4319,23 +4301,23 @@ Ok(())
 #[test]
 fn dynamic_info_enforces_dt_strsz_name_length_and_dt_needed_entry_cap() {
 rt::testing::check(|| {
-let mut s = ByteSink::with_capacity(4300);
+let mut s: Vec<u8> = Vec::with_capacity(4300);
 // 64-byte dummy space, PT_DYNAMIC at 64 (4 entries = 64 bytes), strtab at 128
-s.zeros(128);
-s.push_bytes(b"libc.so.6");
-s.push_u8(0);
+push_zeros(&mut s, 128);
+s.extend_from_slice(b"libc.so.6");
+s.push(0);
 for _ in 0u64..4100 {
-s.push_u8(b'z');
+s.push(b'z');
 }
-s.push_u8(0);
-let _ = s.patch_u64_le(64, 5); // DT_STRTAB
-let _ = s.patch_u64_le(72, 128);
-let _ = s.patch_u64_le(80, 10); // DT_STRSZ
-let _ = s.patch_u64_le(88, 10); // only covers "libc.so.6\0"
-let _ = s.patch_u64_le(96, 1); // DT_NEEDED
-let _ = s.patch_u64_le(104, 10); // offset past DT_STRSZ
-let _ = s.patch_u64_le(112, 0); // DT_NULL
-let raw = s.into_vec();
+s.push(0);
+let _ = patch_u64_le(&mut s, 64, 5); // DT_STRTAB
+let _ = patch_u64_le(&mut s, 72, 128);
+let _ = patch_u64_le(&mut s, 80, 10); // DT_STRSZ
+let _ = patch_u64_le(&mut s, 88, 10); // only covers "libc.so.6\0"
+let _ = patch_u64_le(&mut s, 96, 1); // DT_NEEDED
+let _ = patch_u64_le(&mut s, 104, 10); // offset past DT_STRSZ
+let _ = patch_u64_le(&mut s, 112, 0); // DT_NULL
+let raw = s;
 let ph_load = Phdr { p_type: 1, p_flags: 4, p_offset: 0, p_vaddr: 0, p_paddr: 0, p_filesz: raw.len() as u64, p_memsz: raw.len() as u64, p_align: 8 };
 let ph_dyn = Phdr { p_type: 2, p_flags: 4, p_offset: 64, p_vaddr: 64, p_paddr: 64, p_filesz: 64, p_memsz: 64, p_align: 8 };
 let eh = Ehdr { e_type: 2, e_machine: 62, e_version: 1, e_entry: 0, e_phoff: 0, e_shoff: 0, e_flags: 0, e_ehsize: 64, e_phentsize: 56, e_phnum: 2, e_shentsize: 64, e_shnum: 0, e_shstrndx: 0 };
@@ -4349,7 +4331,7 @@ Ok(())
 fn defined_external_symbols_accepts_long_names_and_rejects_cumulative_alias_overflow() {
 rt::testing::check(|| {
 // 1 nlist_64 (16B) at offset 0 + 4099B strtab (NUL + 4097 's' + NUL) at offset 16
-let mut b = Bytes::with_capacity(4200);
+let mut b: Vec<u8> = Vec::with_capacity(4200);
 rt::push_bytes(&mut b, &1u32.to_le_bytes()); // n_strx = 1
 rt::push_byte(&mut b, 0x0F); // N_EXT | N_SECT
 rt::push_byte(&mut b, 1);
@@ -4369,7 +4351,7 @@ let long_syms = match defined_external_symbols(&b, &f) { Some(v) => v, None => r
 assert_eq!(long_syms.len() as u64, 1);
 assert_eq!(long_syms[0].len() as u64, 4097);
 // 1025 aliased entries pointing to a 4096-byte symbol (> 4 MiB total)
-let mut a = Bytes::with_capacity(21_000);
+let mut a: Vec<u8> = Vec::with_capacity(21_000);
 for _ in 0u64..1025 {
 rt::push_bytes(&mut a, &1u32.to_le_bytes());
 rt::push_byte(&mut a, 0x0F);
@@ -4402,77 +4384,77 @@ rt::testing::check(|| {
 let mut f = macho_ok(&macho_fixture(0, false))?;
 f.slice_offset = 0;
 // 500 distinct 9,000-byte names (4.5 MB > 4 MiB floor) in LC_SYMTAB.
-let mut s = ByteSink::with_capacity(4_510_000);
+let mut s: Vec<u8> = Vec::with_capacity(4_510_000);
 for i in 0..500u64 {
-{ let at = s.reserve(16); put_nlist64(&mut s, at, (1 + i * 9001) as u32, 0x0F, 1, 0) };
+{ let at = reserve_zeros(&mut s, 16); put_nlist64(&mut s, at, (1 + i * 9001) as u32, 0x0F, 1, 0) };
 }
 let pad: Vec<u8> = vec![b's'; 8998];
-s.push_u8(0);
+s.push(0);
 for i in 0..500u64 {
-s.push_bytes(&pad);
-s.push_u8((97 + i / 26) as u8);
-s.push_u8((97 + i % 26) as u8);
-s.push_u8(0);
+s.extend_from_slice(&pad);
+s.push((97 + i / 26) as u8);
+s.push((97 + i % 26) as u8);
+s.push(0);
 }
-f.slice_size = s.len();
+f.slice_size = s.len() as u64;
 f.symtab = Some(Symtab { symoff: 0, nsyms: 500, stroff: 8000, strsize: 4_500_501 });
-let syms = match defined_external_symbols(s.view(), &f) { Some(v) => v, None => return Err(TestError::Bad.into()) };
+let syms = match defined_external_symbols(&s, &f) { Some(v) => v, None => return Err(TestError::Bad.into()) };
 assert_eq!(syms.len() as u64, 500);
 assert_eq!(syms[0].len() as u64, 9000);
 assert!(syms[0] != syms[499]);
 // Scaled symtab cap: 4 aliases of 1.5 MiB (6 MiB) pass; 5 (7.5 MiB > 4 * 1.5 MiB) fail.
 let one_len: u64 = 1_572_864;
-let mut al = ByteSink::with_capacity(one_len + 128);
+let mut al: Vec<u8> = Vec::with_capacity((one_len + 128) as usize);
 for _ in 0..5u64 {
-{ let at = al.reserve(16); put_nlist64(&mut al, at, 1, 0x0F, 1, 0) };
+{ let at = reserve_zeros(&mut al, 16); put_nlist64(&mut al, at, 1, 0x0F, 1, 0) };
 }
-al.push_u8(0);
-al.push_bytes(&vec![b'x'; one_len as usize]);
-al.push_u8(0);
-f.slice_size = al.len();
+al.push(0);
+al.extend_from_slice(&vec![b'x'; one_len as usize]);
+al.push(0);
+f.slice_size = al.len() as u64;
 f.symtab = Some(Symtab { symoff: 0, nsyms: 4, stroff: 80, strsize: (one_len + 2) as u32 });
-assert_eq!(defined_external_symbols(al.view(), &f).unwrap_or_else(|| Vec::new()).len() as u64, 4);
+assert_eq!(defined_external_symbols(&al, &f).unwrap_or_else(|| Vec::new()).len() as u64, 4);
 f.symtab = Some(Symtab { symoff: 0, nsyms: 5, stroff: 80, strsize: (one_len + 2) as u32 });
-assert!(matches!(defined_external_symbols(al.view(), &f), None));
+assert!(matches!(defined_external_symbols(&al, &f), None));
 // Strict export trie: 66,608 nodes (> 65,536) and 66,000 * 67 = 4,422,000 B (> 4 MiB).
-let mut t = ByteSink::with_capacity(600_000);
-t.push_u8(0);
-t.push_u8(1);
-t.push_bytes(&vec![b'p'; 64]);
-t.push_u8(0);
+let mut t: Vec<u8> = Vec::with_capacity(600_000);
+t.push(0);
+t.push(1);
+t.extend_from_slice(&vec![b'p'; 64]);
+t.push(0);
 push_uleb128_3(&mut t, 70);
-t.push_u8(0);
-t.push_u8(6);
+t.push(0);
+t.push(6);
 for g in 0..6u64 {
-t.push_u8((1 + g) as u8);
-t.push_u8(0);
+t.push((1 + g) as u8);
+t.push(0);
 push_uleb128_3(&mut t, 102 + g * 502);
 }
 for g in 0..6u64 {
-t.push_u8(0);
-t.push_u8(100);
+t.push(0);
+t.push(100);
 for b in 0..100u64 {
-t.push_u8((1 + b) as u8);
-t.push_u8(0);
+t.push((1 + b) as u8);
+t.push(0);
 push_uleb128_3(&mut t, 3_114 + (g * 100 + b) * 552);
 }
 }
 for br in 0..600u64 {
-t.push_u8(0);
-t.push_u8(110);
+t.push(0);
+t.push(110);
 for l in 0..110u64 {
-t.push_u8((1 + l) as u8);
-t.push_u8(0);
+t.push((1 + l) as u8);
+t.push(0);
 push_uleb128_3(&mut t, 334_314 + (br * 110 + l) * 4);
 }
 }
 for _ in 0..66_000u64 {
-t.push_u8(2);
-t.push_u8(0);
-t.push_u8(0x10);
-t.push_u8(0);
+t.push(2);
+t.push(0);
+t.push(0x10);
+t.push(0);
 }
-let tsyms = match trie_exports(&t.into_vec()) { Some(v) => v, None => return Err(TestError::Bad.into()) };
+let tsyms = match trie_exports(&t) { Some(v) => v, None => return Err(TestError::Bad.into()) };
 assert_eq!(tsyms.len() as u64, 66_000);
 assert_eq!(tsyms[0].len() as u64, 67);
 // Scaled trie cap (~300 KB * 16 = ~4.8 MB): 15 leaves (4.5 MB) pass, 17 (5.1 MB) fail.

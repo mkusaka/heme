@@ -250,16 +250,7 @@ raw_end
 /// Nodes built via `View.open_rich`/`View.span` are always contiguous.
 pub fn tui_rich_text_span(d: &Decl, i: u64) -> (bool, u64, u64) {
 let total_t = d.text.len() as u64;
-let sp0 = d.span_off[i as usize] as u64;
-let spn = d.span_len[i as usize] as u64;
-let total_sp = d.spans.len() as u64;
-let sp_end = if sp0 > total_sp {
-total_sp
-} else if spn > total_sp - sp0 {
-total_sp
-} else {
-sp0 + spn
-};
+let (sp0, sp_end) = span_range(d, i);
 let mut has_any = false;
 let mut first = 0u64;
 let mut prev = 0u64;

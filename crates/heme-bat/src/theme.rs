@@ -43,354 +43,49 @@ pub aliases: &'static str,
 
 pub const THEMES: [ThemeSpec; 12] = [ThemeSpec { theme: Theme::MonokaiExtended, name: "Monokai Extended", aliases: "default,dark,monokai,monokai-extended,monokaiextended" }, ThemeSpec { theme: Theme::OneHalfDark, name: "OneHalfDark", aliases: "onehalf-dark,one-half-dark,one half dark" }, ThemeSpec { theme: Theme::OneHalfLight, name: "OneHalfLight", aliases: "onehalf-light,one-half-light,one half light" }, ThemeSpec { theme: Theme::GitHub, name: "GitHub", aliases: "light,github-light,github light" }, ThemeSpec { theme: Theme::Nord, name: "Nord", aliases: "nord-dark" }, ThemeSpec { theme: Theme::Dracula, name: "Dracula", aliases: "dracula-dark" }, ThemeSpec { theme: Theme::SolarizedDark, name: "Solarized (dark)", aliases: "solarized-dark,solarized dark,solarizeddark,solarized" }, ThemeSpec { theme: Theme::SolarizedLight, name: "Solarized (light)", aliases: "solarized-light,solarized light,solarizedlight" }, ThemeSpec { theme: Theme::GruvboxDark, name: "Gruvbox Dark", aliases: "gruvbox-dark,gruvboxdark,gruvbox" }, ThemeSpec { theme: Theme::TokyoNight, name: "TokyoNight", aliases: "tokyo-night,tokyo night" }, ThemeSpec { theme: Theme::Ansi, name: "ansi", aliases: "ansi16,ansi-16" }, ThemeSpec { theme: Theme::Leet, name: "1337", aliases: "leet" }];
 
-/// An RGB color with its nearest ANSI-256 code and its style bitflags.
+#[derive(Debug)]
+pub(crate) struct PaletteRow {
+pub(crate) colors: [u64; 25],
+pub(crate) ansi_only: bool,
+}
+
+// Packed `ThemeColor` table, one `0xRRGGBB_AA_FF` word per slot (`r`, `g`, `b`, `ansi256`,
+// `flags`: 01 bold, 02 italic, 04 underline, 08 ansi-only, matching `COLOR_*` in `types.blood`).
+// Slots 0..20 are `tokens` (order above); 21 gutter, 22 header_label, 23 highlight_bg, 24 git_mod.
+pub(crate) const PALETTES: [PaletteRow; 12] = [PaletteRow { colors: [0xF8F8F2_FF_00, 0x75715E_F2_02, 0xF92672_C5_00, 0xF92672_C5_01, 0x66D9EF_51_02, 0xA6E22E_94_00, 0xE6DB74_BA_00, 0xAE81FF_8D_00, 0xAE81FF_8D_00, 0xAE81FF_8D_00, 0xF92672_C5_00, 0xF8F8F2_FF_00, 0xA6E22E_94_00, 0xF92672_C5_00, 0x66D9EF_51_00, 0xFD971F_D0_02, 0xA6E22E_94_00, 0xF92672_C5_00, 0x75715E_F2_00, 0xA6E22E_94_01, 0x66D9EF_51_04, 0x949494_F6_00, 0x949494_F6_01, 0x303030_EC_00, 0xE6DB74_BA_00], ansi_only: false }, PaletteRow { colors: [0xDCDFE4_FD_00, 0x5C6370_F1_02, 0xC678DD_AA_00, 0xC678DD_AA_01, 0xE5C07B_B4_00, 0x61AFEF_4B_00, 0x98C379_72_00, 0x56B6C2_50_00, 0xD19A66_AD_00, 0xD19A66_AD_00, 0x56B6C2_50_00, 0xABB2BF_91_00, 0xD19A66_AD_00, 0xE06C75_A8_00, 0xE06C75_A8_00, 0xE06C75_A8_02, 0x98C379_72_00, 0xE06C75_A8_00, 0x5C6370_F1_00, 0xE5C07B_B4_01, 0x61AFEF_4B_04, 0x5C6370_F1_00, 0x5C6370_F1_01, 0x2C313C_EC_00, 0xE5C07B_B4_00], ansi_only: false }, PaletteRow { colors: [0x383A42_EE_00, 0xA0A1A7_F7_02, 0xA626A4_7F_00, 0xA626A4_7F_01, 0xC18401_88_00, 0x4078F2_45_00, 0x50A14F_47_00, 0x0184BC_1F_00, 0x986801_5E_00, 0x986801_5E_00, 0x0184BC_1F_00, 0x383A42_EE_00, 0x986801_5E_00, 0xE45649_A7_00, 0xE45649_A7_00, 0xE45649_A7_02, 0x50A14F_47_00, 0xE45649_A7_00, 0xA0A1A7_F7_00, 0xC18401_88_01, 0x4078F2_45_04, 0xA0A1A7_F7_00, 0xA0A1A7_F7_01, 0xE5E5E6_FE_00, 0xC18401_88_00], ansi_only: false }, PaletteRow { colors: [0x24292E_EE_00, 0x6A737D_F4_02, 0xD73A49_A7_00, 0xD73A49_A7_01, 0x6F42C1_61_00, 0x6F42C1_61_00, 0x032F62_18_00, 0x005CC5_1A_00, 0x005CC5_1A_00, 0x005CC5_1A_00, 0xD73A49_A7_00, 0x24292E_EE_00, 0x6F42C1_61_00, 0x22863A_23_00, 0x005CC5_1A_00, 0xE36209_A6_02, 0x22863A_23_00, 0xB31D28_7C_00, 0x6A737D_F4_00, 0x005CC5_1A_01, 0x0366D6_20_04, 0x6A737D_F4_00, 0x6A737D_F4_01, 0xFFFBCC_E6_00, 0xE36209_A6_00], ansi_only: false }, PaletteRow { colors: [0xD8DEE9_FD_00, 0x616E88_F2_02, 0x81A1C1_6E_00, 0x81A1C1_6E_01, 0x8FBCBB_6D_00, 0x88C0D0_74_00, 0xA3BE8C_90_00, 0xEBCB8B_BA_00, 0xB48EAD_8B_00, 0xB48EAD_8B_00, 0x81A1C1_6E_00, 0xECEFF4_FF_00, 0x8FBCBB_6D_00, 0x81A1C1_6E_00, 0x88C0D0_74_00, 0xD8DEE9_FD_02, 0xA3BE8C_90_00, 0xBF616A_A7_00, 0x616E88_F2_00, 0x88C0D0_74_01, 0x88C0D0_74_04, 0x4C566A_F0_00, 0x616E88_F2_01, 0x3B4252_ED_00, 0xEBCB8B_DE_00], ansi_only: false }, PaletteRow { colors: [0xF8F8F2_FF_00, 0x6272A4_3D_02, 0xFF79C6_D4_00, 0xFF79C6_D4_01, 0x8BE9FD_75_02, 0x50FA7B_54_00, 0xF1FA8C_E4_00, 0xFF79C6_D4_00, 0xBD93F9_8D_00, 0xBD93F9_8D_00, 0xFF79C6_D4_00, 0xF8F8F2_FF_00, 0x50FA7B_54_00, 0xFF79C6_D4_00, 0x8BE9FD_75_00, 0xFFB86C_D7_02, 0x50FA7B_54_00, 0xFF5555_CB_00, 0x6272A4_3D_00, 0xBD93F9_8D_01, 0x8BE9FD_75_04, 0x6272A4_3D_00, 0x6272A4_3D_01, 0x44475A_EE_00, 0xF1FA8C_E4_00], ansi_only: false }, PaletteRow { colors: [0x839496_F6_00, 0x586E75_F0_02, 0x859900_64_00, 0x859900_64_01, 0xB58900_88_00, 0x268BD2_20_00, 0x2AA198_25_00, 0xCB4B16_A6_00, 0xD33682_A9_00, 0xCB4B16_A6_00, 0x859900_64_00, 0x93A1A1_F7_00, 0xB58900_88_00, 0x268BD2_20_00, 0x268BD2_20_00, 0xB58900_88_02, 0x859900_64_00, 0xDC322F_A0_00, 0x586E75_F0_00, 0x268BD2_20_01, 0x2AA198_25_04, 0x586E75_F0_00, 0x586E75_F0_01, 0x073642_EC_00, 0xB58900_88_00], ansi_only: false }, PaletteRow { colors: [0x657B83_F3_00, 0x93A1A1_F7_02, 0x859900_64_00, 0x859900_64_01, 0xB58900_88_00, 0x268BD2_20_00, 0x2AA198_25_00, 0xCB4B16_A6_00, 0xD33682_A9_00, 0xCB4B16_A6_00, 0x859900_64_00, 0x586E75_F0_00, 0xB58900_88_00, 0x268BD2_20_00, 0x268BD2_20_00, 0xB58900_88_02, 0x859900_64_00, 0xDC322F_A0_00, 0x93A1A1_F7_00, 0x268BD2_20_01, 0x2AA198_25_04, 0x93A1A1_F7_00, 0x93A1A1_F7_01, 0xEEE8D5_FE_00, 0xB58900_88_00], ansi_only: false }, PaletteRow { colors: [0xEBDBB2_DF_00, 0x928374_F5_02, 0xFB4934_CB_00, 0xFB4934_CB_01, 0xFABD2F_D6_00, 0xB8BB26_8E_00, 0xB8BB26_8E_00, 0xFE8019_D0_00, 0xD3869B_AF_00, 0xD3869B_AF_00, 0xFE8019_D0_00, 0xEBDBB2_DF_00, 0xFABD2F_D6_00, 0x8EC07C_6C_00, 0x83A598_6D_00, 0x83A598_6D_02, 0xB8BB26_8E_00, 0xFB4934_CB_00, 0x928374_F5_00, 0xFABD2F_D6_01, 0x83A598_6D_04, 0x928374_F5_00, 0x928374_F5_01, 0x3C3836_ED_00, 0xFABD2F_D6_00], ansi_only: false }, PaletteRow { colors: [0xA9B1D6_92_00, 0x565F89_3C_02, 0xBB9AF7_8D_00, 0xBB9AF7_8D_01, 0x2AC3DE_2C_00, 0x7AA2F7_6F_00, 0x9ECE6A_95_00, 0x89DDFF_75_00, 0xFF9E64_D7_00, 0xFF9E64_D7_00, 0x89DDFF_75_00, 0xA9B1D6_92_00, 0xBB9AF7_8D_00, 0xF7768E_CC_00, 0x7AA2F7_6F_00, 0xC0CAF5_BD_02, 0x9ECE6A_95_00, 0xF7768E_CC_00, 0x565F89_3C_00, 0x7AA2F7_6F_01, 0x73DACA_4F_04, 0x565F89_3C_00, 0x565F89_3C_01, 0x292E42_ED_00, 0xFF9E64_D7_00], ansi_only: false }, PaletteRow { ansi_only: true, colors: [0x000000_25_08, 0x000000_5A_0A, 0x000000_5E_08, 0x000000_5E_09, 0x000000_60_08, 0x000000_5C_08, 0x000000_21_08, 0x000000_5F_08, 0x000000_5F_08, 0x000000_5F_08, 0x000000_25_08, 0x000000_25_08, 0x000000_60_08, 0x000000_5E_08, 0x000000_60_08, 0x000000_5D_0A, 0x000000_20_08, 0x000000_1F_08, 0x000000_5A_08, 0x000000_61_09, 0x000000_60_0C, 0x000000_5A_08, 0x000000_5A_09, 0x000000_00_04, 0x000000_21_08] }, PaletteRow { colors: [0x00FF00_2E_00, 0x00CC00_28_02, 0x00FF00_2E_01, 0x00FF00_2E_01, 0x00FFCC_33_00, 0x00FF99_30_00, 0x00FF00_2E_00, 0x00FFCC_33_00, 0x00FFCC_33_00, 0x00FF99_30_00, 0x00FF00_2E_00, 0x00FF00_2E_00, 0x00FF99_30_00, 0x00FF00_2E_01, 0x00FFCC_33_00, 0x00FF00_2E_00, 0x00FF00_2E_00, 0xFF0000_C4_00, 0x00CC00_28_00, 0x00FF00_2E_01, 0x00FFCC_33_04, 0x00CC00_28_00, 0x00CC00_28_01, 0x003300_16_00, 0x00FFCC_33_00], ansi_only: false }];
+
 #[inline]
-pub(crate) fn rgb(r: u8, g: u8, b: u8, ansi256: u8, flags: u8) -> ThemeColor {
-ThemeColor { r, g, b, ansi256, flags }
+pub(crate) fn decode_color(packed: u64) -> ThemeColor {
+ThemeColor { r: ((packed >> 32) & 0xFF) as u8, g: ((packed >> 24) & 0xFF) as u8, b: ((packed >> 16) & 0xFF) as u8, ansi256: ((packed >> 8) & 0xFF) as u8, flags: (packed & 0xFF) as u8 }
 }
 
-/// A color that only ever renders as an ANSI-16/ANSI-256 SGR code: `bat`'s `ansi` theme.
-#[inline]
-pub(crate) fn ansi(code: u8, flags: u8) -> ThemeColor {
-ThemeColor { r: 0, g: 0, b: 0, ansi256: code, flags: flags | COLOR_ANSI_ONLY }
+pub(crate) fn decode_palette(row: &PaletteRow) -> ThemePalette {
+let mut tokens: [ThemeColor; 21] = [decode_color(0); 21];
+for i in 0..tokens.len() as u64 {
+tokens[i as usize] = decode_color(row.colors[i as usize]);
 }
-
-pub(crate) fn make_palette(tokens: [ThemeColor; 21], gutter: ThemeColor, highlight_bg: ThemeColor, git_mod: ThemeColor, ansi_only: bool) -> ThemePalette {
-ThemePalette { tokens, gutter, line_number: gutter, header_label: ThemeColor { r: gutter.r, g: gutter.g, b: gutter.b, ansi256: gutter.ansi256, flags: gutter.flags | COLOR_BOLD }, header_value: tokens[0], highlight_bg, git_add: tokens[16], git_mod, git_del: tokens[17], ansi_only }
-}
-
-/// Monokai Extended: `bat`'s default. Vibrant pink keywords, green functions, warm grey comments.
-pub(crate) fn monokai_extended_palette() -> ThemePalette {
-// 0  Plain
-// 1  Comment
-// 2  Keyword
-// 3  Control
-// 4  TypeName
-// 5  Function
-// 6  StringLit
-// 7  Escape
-// 8  Number
-// 9  Constant
-// 10 Operator
-// 11 Punctuation
-// 12 Attribute
-// 13 Tag
-// 14 Property
-// 15 Variable
-// 16 DiffAdd
-// 17 DiffDel
-// 18 DiffHunk
-// 19 Heading
-// 20 Link
-make_palette([rgb(248, 248, 242, 255, 0), rgb(117, 113, 94, 242, COLOR_ITALIC), rgb(249, 38, 114, 197, 0), rgb(249, 38, 114, 197, COLOR_BOLD), rgb(102, 217, 239, 81, COLOR_ITALIC), rgb(166, 226, 46, 148, 0), rgb(230, 219, 116, 186, 0), rgb(174, 129, 255, 141, 0), rgb(174, 129, 255, 141, 0), rgb(174, 129, 255, 141, 0), rgb(249, 38, 114, 197, 0), rgb(248, 248, 242, 255, 0), rgb(166, 226, 46, 148, 0), rgb(249, 38, 114, 197, 0), rgb(102, 217, 239, 81, 0), rgb(253, 151, 31, 208, COLOR_ITALIC), rgb(166, 226, 46, 148, 0), rgb(249, 38, 114, 197, 0), rgb(117, 113, 94, 242, 0), rgb(166, 226, 46, 148, COLOR_BOLD), rgb(102, 217, 239, 81, COLOR_UNDERLINE)], rgb(148, 148, 148, 246, 0), rgb(48, 48, 48, 236, 0), rgb(230, 219, 116, 186, 0), false)
-}
-
-/// OneHalfDark: Atom One Dark in `bat`'s naming.
-pub(crate) fn one_half_dark_palette() -> ThemePalette {
-// 0  Plain
-// 1  Comment
-// 2  Keyword
-// 3  Control
-// 4  TypeName
-// 5  Function
-// 6  StringLit
-// 7  Escape
-// 8  Number
-// 9  Constant
-// 10 Operator
-// 11 Punctuation
-// 12 Attribute
-// 13 Tag
-// 14 Property
-// 15 Variable
-// 16 DiffAdd
-// 17 DiffDel
-// 18 DiffHunk
-// 19 Heading
-// 20 Link
-make_palette([rgb(220, 223, 228, 253, 0), rgb(92, 99, 112, 241, COLOR_ITALIC), rgb(198, 120, 221, 170, 0), rgb(198, 120, 221, 170, COLOR_BOLD), rgb(229, 192, 123, 180, 0), rgb(97, 175, 239, 75, 0), rgb(152, 195, 121, 114, 0), rgb(86, 182, 194, 80, 0), rgb(209, 154, 102, 173, 0), rgb(209, 154, 102, 173, 0), rgb(86, 182, 194, 80, 0), rgb(171, 178, 191, 145, 0), rgb(209, 154, 102, 173, 0), rgb(224, 108, 117, 168, 0), rgb(224, 108, 117, 168, 0), rgb(224, 108, 117, 168, COLOR_ITALIC), rgb(152, 195, 121, 114, 0), rgb(224, 108, 117, 168, 0), rgb(92, 99, 112, 241, 0), rgb(229, 192, 123, 180, COLOR_BOLD), rgb(97, 175, 239, 75, COLOR_UNDERLINE)], rgb(92, 99, 112, 241, 0), rgb(44, 49, 60, 236, 0), rgb(229, 192, 123, 180, 0), false)
-}
-
-/// OneHalfLight: Atom One Light, the light sibling of OneHalfDark.
-pub(crate) fn one_half_light_palette() -> ThemePalette {
-// 0  Plain
-// 1  Comment
-// 2  Keyword
-// 3  Control
-// 4  TypeName
-// 5  Function
-// 6  StringLit
-// 7  Escape
-// 8  Number
-// 9  Constant
-// 10 Operator
-// 11 Punctuation
-// 12 Attribute
-// 13 Tag
-// 14 Property
-// 15 Variable
-// 16 DiffAdd
-// 17 DiffDel
-// 18 DiffHunk
-// 19 Heading
-// 20 Link
-make_palette([rgb(56, 58, 66, 238, 0), rgb(160, 161, 167, 247, COLOR_ITALIC), rgb(166, 38, 164, 127, 0), rgb(166, 38, 164, 127, COLOR_BOLD), rgb(193, 132, 1, 136, 0), rgb(64, 120, 242, 69, 0), rgb(80, 161, 79, 71, 0), rgb(1, 132, 188, 31, 0), rgb(152, 104, 1, 94, 0), rgb(152, 104, 1, 94, 0), rgb(1, 132, 188, 31, 0), rgb(56, 58, 66, 238, 0), rgb(152, 104, 1, 94, 0), rgb(228, 86, 73, 167, 0), rgb(228, 86, 73, 167, 0), rgb(228, 86, 73, 167, COLOR_ITALIC), rgb(80, 161, 79, 71, 0), rgb(228, 86, 73, 167, 0), rgb(160, 161, 167, 247, 0), rgb(193, 132, 1, 136, COLOR_BOLD), rgb(64, 120, 242, 69, COLOR_UNDERLINE)], rgb(160, 161, 167, 247, 0), rgb(229, 229, 230, 254, 0), rgb(193, 132, 1, 136, 0), false)
-}
-
-/// GitHub: the github.com light code palette.
-pub(crate) fn github_palette() -> ThemePalette {
-// 0  Plain
-// 1  Comment
-// 2  Keyword
-// 3  Control
-// 4  TypeName
-// 5  Function
-// 6  StringLit
-// 7  Escape
-// 8  Number
-// 9  Constant
-// 10 Operator
-// 11 Punctuation
-// 12 Attribute
-// 13 Tag
-// 14 Property
-// 15 Variable
-// 16 DiffAdd
-// 17 DiffDel
-// 18 DiffHunk
-// 19 Heading
-// 20 Link
-make_palette([rgb(36, 41, 46, 238, 0), rgb(106, 115, 125, 244, COLOR_ITALIC), rgb(215, 58, 73, 167, 0), rgb(215, 58, 73, 167, COLOR_BOLD), rgb(111, 66, 193, 97, 0), rgb(111, 66, 193, 97, 0), rgb(3, 47, 98, 24, 0), rgb(0, 92, 197, 26, 0), rgb(0, 92, 197, 26, 0), rgb(0, 92, 197, 26, 0), rgb(215, 58, 73, 167, 0), rgb(36, 41, 46, 238, 0), rgb(111, 66, 193, 97, 0), rgb(34, 134, 58, 35, 0), rgb(0, 92, 197, 26, 0), rgb(227, 98, 9, 166, COLOR_ITALIC), rgb(34, 134, 58, 35, 0), rgb(179, 29, 40, 124, 0), rgb(106, 115, 125, 244, 0), rgb(0, 92, 197, 26, COLOR_BOLD), rgb(3, 102, 214, 32, COLOR_UNDERLINE)], rgb(106, 115, 125, 244, 0), rgb(255, 251, 204, 230, 0), rgb(227, 98, 9, 166, 0), false)
-}
-
-/// Nord: arctic blues and frost on a polar-night background.
-pub(crate) fn nord_palette() -> ThemePalette {
-// 0  Plain
-// 1  Comment
-// 2  Keyword
-// 3  Control
-// 4  TypeName
-// 5  Function
-// 6  StringLit
-// 7  Escape
-// 8  Number
-// 9  Constant
-// 10 Operator
-// 11 Punctuation
-// 12 Attribute
-// 13 Tag
-// 14 Property
-// 15 Variable
-// 16 DiffAdd
-// 17 DiffDel
-// 18 DiffHunk
-// 19 Heading
-// 20 Link
-let mut p: ThemePalette = make_palette([rgb(216, 222, 233, 253, 0), rgb(97, 110, 136, 242, COLOR_ITALIC), rgb(129, 161, 193, 110, 0), rgb(129, 161, 193, 110, COLOR_BOLD), rgb(143, 188, 187, 109, 0), rgb(136, 192, 208, 116, 0), rgb(163, 190, 140, 144, 0), rgb(235, 203, 139, 186, 0), rgb(180, 142, 173, 139, 0), rgb(180, 142, 173, 139, 0), rgb(129, 161, 193, 110, 0), rgb(236, 239, 244, 255, 0), rgb(143, 188, 187, 109, 0), rgb(129, 161, 193, 110, 0), rgb(136, 192, 208, 116, 0), rgb(216, 222, 233, 253, COLOR_ITALIC), rgb(163, 190, 140, 144, 0), rgb(191, 97, 106, 167, 0), rgb(97, 110, 136, 242, 0), rgb(136, 192, 208, 116, COLOR_BOLD), rgb(136, 192, 208, 116, COLOR_UNDERLINE)], rgb(76, 86, 106, 240, 0), rgb(59, 66, 82, 237, 0), rgb(235, 203, 139, 222, 0), false);
-p.header_label = rgb(97, 110, 136, 242, COLOR_BOLD);
-p
-}
-
-/// Dracula: the classic night palette, pink keywords and lavender numbers.
-pub(crate) fn dracula_palette() -> ThemePalette {
-// 0  Plain
-// 1  Comment
-// 2  Keyword
-// 3  Control
-// 4  TypeName
-// 5  Function
-// 6  StringLit
-// 7  Escape
-// 8  Number
-// 9  Constant
-// 10 Operator
-// 11 Punctuation
-// 12 Attribute
-// 13 Tag
-// 14 Property
-// 15 Variable
-// 16 DiffAdd
-// 17 DiffDel
-// 18 DiffHunk
-// 19 Heading
-// 20 Link
-make_palette([rgb(248, 248, 242, 255, 0), rgb(98, 114, 164, 61, COLOR_ITALIC), rgb(255, 121, 198, 212, 0), rgb(255, 121, 198, 212, COLOR_BOLD), rgb(139, 233, 253, 117, COLOR_ITALIC), rgb(80, 250, 123, 84, 0), rgb(241, 250, 140, 228, 0), rgb(255, 121, 198, 212, 0), rgb(189, 147, 249, 141, 0), rgb(189, 147, 249, 141, 0), rgb(255, 121, 198, 212, 0), rgb(248, 248, 242, 255, 0), rgb(80, 250, 123, 84, 0), rgb(255, 121, 198, 212, 0), rgb(139, 233, 253, 117, 0), rgb(255, 184, 108, 215, COLOR_ITALIC), rgb(80, 250, 123, 84, 0), rgb(255, 85, 85, 203, 0), rgb(98, 114, 164, 61, 0), rgb(189, 147, 249, 141, COLOR_BOLD), rgb(139, 233, 253, 117, COLOR_UNDERLINE)], rgb(98, 114, 164, 61, 0), rgb(68, 71, 90, 238, 0), rgb(241, 250, 140, 228, 0), false)
-}
-
-/// Solarized (dark): Ethan Schoonover's dark solarized base.
-pub(crate) fn solarized_dark_palette() -> ThemePalette {
-// 0  Plain
-// 1  Comment
-// 2  Keyword
-// 3  Control
-// 4  TypeName
-// 5  Function
-// 6  StringLit
-// 7  Escape
-// 8  Number
-// 9  Constant
-// 10 Operator
-// 11 Punctuation
-// 12 Attribute
-// 13 Tag
-// 14 Property
-// 15 Variable
-// 16 DiffAdd
-// 17 DiffDel
-// 18 DiffHunk
-// 19 Heading
-// 20 Link
-make_palette([rgb(131, 148, 150, 246, 0), rgb(88, 110, 117, 240, COLOR_ITALIC), rgb(133, 153, 0, 100, 0), rgb(133, 153, 0, 100, COLOR_BOLD), rgb(181, 137, 0, 136, 0), rgb(38, 139, 210, 32, 0), rgb(42, 161, 152, 37, 0), rgb(203, 75, 22, 166, 0), rgb(211, 54, 130, 169, 0), rgb(203, 75, 22, 166, 0), rgb(133, 153, 0, 100, 0), rgb(147, 161, 161, 247, 0), rgb(181, 137, 0, 136, 0), rgb(38, 139, 210, 32, 0), rgb(38, 139, 210, 32, 0), rgb(181, 137, 0, 136, COLOR_ITALIC), rgb(133, 153, 0, 100, 0), rgb(220, 50, 47, 160, 0), rgb(88, 110, 117, 240, 0), rgb(38, 139, 210, 32, COLOR_BOLD), rgb(42, 161, 152, 37, COLOR_UNDERLINE)], rgb(88, 110, 117, 240, 0), rgb(7, 54, 66, 236, 0), rgb(181, 137, 0, 136, 0), false)
-}
-
-/// Solarized (light): the same accents on the light solarized base.
-pub(crate) fn solarized_light_palette() -> ThemePalette {
-// 0  Plain
-// 1  Comment
-// 2  Keyword
-// 3  Control
-// 4  TypeName
-// 5  Function
-// 6  StringLit
-// 7  Escape
-// 8  Number
-// 9  Constant
-// 10 Operator
-// 11 Punctuation
-// 12 Attribute
-// 13 Tag
-// 14 Property
-// 15 Variable
-// 16 DiffAdd
-// 17 DiffDel
-// 18 DiffHunk
-// 19 Heading
-// 20 Link
-make_palette([rgb(101, 123, 131, 243, 0), rgb(147, 161, 161, 247, COLOR_ITALIC), rgb(133, 153, 0, 100, 0), rgb(133, 153, 0, 100, COLOR_BOLD), rgb(181, 137, 0, 136, 0), rgb(38, 139, 210, 32, 0), rgb(42, 161, 152, 37, 0), rgb(203, 75, 22, 166, 0), rgb(211, 54, 130, 169, 0), rgb(203, 75, 22, 166, 0), rgb(133, 153, 0, 100, 0), rgb(88, 110, 117, 240, 0), rgb(181, 137, 0, 136, 0), rgb(38, 139, 210, 32, 0), rgb(38, 139, 210, 32, 0), rgb(181, 137, 0, 136, COLOR_ITALIC), rgb(133, 153, 0, 100, 0), rgb(220, 50, 47, 160, 0), rgb(147, 161, 161, 247, 0), rgb(38, 139, 210, 32, COLOR_BOLD), rgb(42, 161, 152, 37, COLOR_UNDERLINE)], rgb(147, 161, 161, 247, 0), rgb(238, 232, 213, 254, 0), rgb(181, 137, 0, 136, 0), false)
-}
-
-/// Gruvbox Dark: retro groove, warm background and saturated accents.
-pub(crate) fn gruvbox_dark_palette() -> ThemePalette {
-// 0  Plain
-// 1  Comment
-// 2  Keyword
-// 3  Control
-// 4  TypeName
-// 5  Function
-// 6  StringLit
-// 7  Escape
-// 8  Number
-// 9  Constant
-// 10 Operator
-// 11 Punctuation
-// 12 Attribute
-// 13 Tag
-// 14 Property
-// 15 Variable
-// 16 DiffAdd
-// 17 DiffDel
-// 18 DiffHunk
-// 19 Heading
-// 20 Link
-make_palette([rgb(235, 219, 178, 223, 0), rgb(146, 131, 116, 245, COLOR_ITALIC), rgb(251, 73, 52, 203, 0), rgb(251, 73, 52, 203, COLOR_BOLD), rgb(250, 189, 47, 214, 0), rgb(184, 187, 38, 142, 0), rgb(184, 187, 38, 142, 0), rgb(254, 128, 25, 208, 0), rgb(211, 134, 155, 175, 0), rgb(211, 134, 155, 175, 0), rgb(254, 128, 25, 208, 0), rgb(235, 219, 178, 223, 0), rgb(250, 189, 47, 214, 0), rgb(142, 192, 124, 108, 0), rgb(131, 165, 152, 109, 0), rgb(131, 165, 152, 109, COLOR_ITALIC), rgb(184, 187, 38, 142, 0), rgb(251, 73, 52, 203, 0), rgb(146, 131, 116, 245, 0), rgb(250, 189, 47, 214, COLOR_BOLD), rgb(131, 165, 152, 109, COLOR_UNDERLINE)], rgb(146, 131, 116, 245, 0), rgb(60, 56, 54, 237, 0), rgb(250, 189, 47, 214, 0), false)
-}
-
-/// TokyoNight: neon on a deep indigo night.
-pub(crate) fn tokyonight_palette() -> ThemePalette {
-// 0  Plain
-// 1  Comment
-// 2  Keyword
-// 3  Control
-// 4  TypeName
-// 5  Function
-// 6  StringLit
-// 7  Escape
-// 8  Number
-// 9  Constant
-// 10 Operator
-// 11 Punctuation
-// 12 Attribute
-// 13 Tag
-// 14 Property
-// 15 Variable
-// 16 DiffAdd
-// 17 DiffDel
-// 18 DiffHunk
-// 19 Heading
-// 20 Link
-make_palette([rgb(169, 177, 214, 146, 0), rgb(86, 95, 137, 60, COLOR_ITALIC), rgb(187, 154, 247, 141, 0), rgb(187, 154, 247, 141, COLOR_BOLD), rgb(42, 195, 222, 44, 0), rgb(122, 162, 247, 111, 0), rgb(158, 206, 106, 149, 0), rgb(137, 221, 255, 117, 0), rgb(255, 158, 100, 215, 0), rgb(255, 158, 100, 215, 0), rgb(137, 221, 255, 117, 0), rgb(169, 177, 214, 146, 0), rgb(187, 154, 247, 141, 0), rgb(247, 118, 142, 204, 0), rgb(122, 162, 247, 111, 0), rgb(192, 202, 245, 189, COLOR_ITALIC), rgb(158, 206, 106, 149, 0), rgb(247, 118, 142, 204, 0), rgb(86, 95, 137, 60, 0), rgb(122, 162, 247, 111, COLOR_BOLD), rgb(115, 218, 202, 79, COLOR_UNDERLINE)], rgb(86, 95, 137, 60, 0), rgb(41, 46, 66, 237, 0), rgb(255, 158, 100, 215, 0), false)
-}
-
-/// `ansi`: sixteen-color terminals get pure SGR codes, and `-H` paints with underline instead of a
-/// background, exactly like `bat`'s own `ansi` theme.
-pub(crate) fn ansi_palette() -> ThemePalette {
-// 0  Plain
-// 1  Comment
-// 2  Keyword
-// 3  Control
-// 4  TypeName
-// 5  Function
-// 6  StringLit
-// 7  Escape
-// 8  Number
-// 9  Constant
-// 10 Operator
-// 11 Punctuation
-// 12 Attribute
-// 13 Tag
-// 14 Property
-// 15 Variable
-// 16 DiffAdd
-// 17 DiffDel
-// 18 DiffHunk
-// 19 Heading
-// 20 Link
-make_palette([ansi(37, 0), ansi(90, COLOR_ITALIC), ansi(94, 0), ansi(94, COLOR_BOLD), ansi(96, 0), ansi(92, 0), ansi(33, 0), ansi(95, 0), ansi(95, 0), ansi(95, 0), ansi(37, 0), ansi(37, 0), ansi(96, 0), ansi(94, 0), ansi(96, 0), ansi(93, COLOR_ITALIC), ansi(32, 0), ansi(31, 0), ansi(90, 0), ansi(97, COLOR_BOLD), ansi(96, COLOR_UNDERLINE)], ansi(90, 0), ThemeColor { r: 0, g: 0, b: 0, ansi256: 0, flags: COLOR_UNDERLINE }, ansi(33, 0), true)
-}
-
-/// `1337`: green-on-black terminal hacker.
-pub(crate) fn leet_palette() -> ThemePalette {
-// 0  Plain
-// 1  Comment
-// 2  Keyword
-// 3  Control
-// 4  TypeName
-// 5  Function
-// 6  StringLit
-// 7  Escape
-// 8  Number
-// 9  Constant
-// 10 Operator
-// 11 Punctuation
-// 12 Attribute
-// 13 Tag
-// 14 Property
-// 15 Variable
-// 16 DiffAdd
-// 17 DiffDel
-// 18 DiffHunk
-// 19 Heading
-// 20 Link
-make_palette([rgb(0, 255, 0, 46, 0), rgb(0, 204, 0, 40, COLOR_ITALIC), rgb(0, 255, 0, 46, COLOR_BOLD), rgb(0, 255, 0, 46, COLOR_BOLD), rgb(0, 255, 204, 51, 0), rgb(0, 255, 153, 48, 0), rgb(0, 255, 0, 46, 0), rgb(0, 255, 204, 51, 0), rgb(0, 255, 204, 51, 0), rgb(0, 255, 153, 48, 0), rgb(0, 255, 0, 46, 0), rgb(0, 255, 0, 46, 0), rgb(0, 255, 153, 48, 0), rgb(0, 255, 0, 46, COLOR_BOLD), rgb(0, 255, 204, 51, 0), rgb(0, 255, 0, 46, 0), rgb(0, 255, 0, 46, 0), rgb(255, 0, 0, 196, 0), rgb(0, 204, 0, 40, 0), rgb(0, 255, 0, 46, COLOR_BOLD), rgb(0, 255, 204, 51, COLOR_UNDERLINE)], rgb(0, 204, 0, 40, 0), rgb(0, 51, 0, 22, 0), rgb(0, 255, 204, 51, 0), false)
+let gutter = decode_color(row.colors[21]);
+ThemePalette { tokens, gutter, line_number: gutter, header_label: decode_color(row.colors[22]), header_value: tokens[0], highlight_bg: decode_color(row.colors[23]), git_add: tokens[16], git_mod: decode_color(row.colors[24]), git_del: tokens[17], ansi_only: row.ansi_only }
 }
 
 /// The palette for `theme`, the one dispatch point: [[THEMES]] names and aliases a theme, this
 /// match paints it. Exhaustive, so a new theme cannot silently fall back to another palette.
 pub fn theme_palette(theme: Theme) -> ThemePalette {
-match theme {
-Theme::MonokaiExtended => monokai_extended_palette(),
-Theme::OneHalfDark => one_half_dark_palette(),
-Theme::OneHalfLight => one_half_light_palette(),
-Theme::GitHub => github_palette(),
-Theme::Nord => nord_palette(),
-Theme::Dracula => dracula_palette(),
-Theme::SolarizedDark => solarized_dark_palette(),
-Theme::SolarizedLight => solarized_light_palette(),
-Theme::GruvboxDark => gruvbox_dark_palette(),
-Theme::TokyoNight => tokyonight_palette(),
-Theme::Ansi => ansi_palette(),
-Theme::Leet => leet_palette(),
-}
+let idx: u64 = match theme {
+Theme::MonokaiExtended => 0,
+Theme::OneHalfDark => 1,
+Theme::OneHalfLight => 2,
+Theme::GitHub => 3,
+Theme::Nord => 4,
+Theme::Dracula => 5,
+Theme::SolarizedDark => 6,
+Theme::SolarizedLight => 7,
+Theme::GruvboxDark => 8,
+Theme::TokyoNight => 9,
+Theme::Ansi => 10,
+Theme::Leet => 11,
+};
+decode_palette(&PALETTES[idx as usize])
 }
 
 /// The built-in theme `key` names, by display name or `bat`-style alias. `.None` when nothing
@@ -473,7 +168,10 @@ Background,
 
 /// Background SGR codes in both 16-color banks are ten above their foreground.
 pub(crate) fn push_color_params(out: &mut Bytes, c: ThemeColor, depth: ColorDepth, plane: SgrPlane) {
-if (c.flags & COLOR_ANSI_ONLY) != 0 || matches!(depth, ColorDepth::Ansi16) {
+if matches!(depth, ColorDepth::Mono) {
+return;
+}
+if (c.flags & COLOR_ANSI_ONLY) != 0 || matches!(depth, ColorDepth::C16) {
 let fg = ansi16_fg(c);
 rt::bytes::bytes_::push_u64(out, if plane == SgrPlane::Background {
 fg + 10
@@ -487,21 +185,29 @@ rt::push_bytes(out, b"48;");
 } else {
 rt::push_bytes(out, b"38;");
 }
-if matches!(depth, ColorDepth::TrueColor) {
+match depth {
+ColorDepth::Truecolor => {
 rt::push_bytes(out, b"2;");
 rt::bytes::bytes_::push_u64(out, c.r as u64);
 rt::push_byte(out, b';');
 rt::bytes::bytes_::push_u64(out, c.g as u64);
 rt::push_byte(out, b';');
 rt::bytes::bytes_::push_u64(out, c.b as u64);
-} else {
+},
+ColorDepth::C256 => {
 rt::push_bytes(out, b"5;");
 rt::bytes::bytes_::push_u64(out, c.ansi256 as u64);
+},
+ColorDepth::Mono | ColorDepth::C16 => {},
 }
 }
 
 /// One escape that selects foreground color `c`, with its bold/italic/underline bits.
+/// Emits nothing for `std.sys.ColorDepth.Mono`.
 pub fn push_sgr_color(out: &mut Bytes, c: ThemeColor, depth: ColorDepth) {
+if matches!(depth, ColorDepth::Mono) {
+return;
+}
 rt::push_bytes(out, b"\x1b[");
 let mut sep: bool = false;
 if (c.flags & COLOR_BOLD) != 0 {
@@ -532,6 +238,9 @@ rt::push_byte(out, b'm');
 /// One escape that selects background color `c`: `ESC[4m` when the color is underline-based
 /// (the `ansi` theme's highlight), else `48;…`.
 pub fn push_sgr_bg(out: &mut Bytes, c: ThemeColor, depth: ColorDepth) {
+if matches!(depth, ColorDepth::Mono) {
+return;
+}
 if (c.flags & COLOR_UNDERLINE) != 0 {
 rt::push_bytes(out, b"\x1b[4m");
 return;
@@ -544,6 +253,9 @@ rt::push_byte(out, b'm');
 /// One escape for token color `c` as plain foreground text. It starts at `0` so a bold or italic
 /// token never bleeds into the plain token after it.
 pub fn push_sgr_token(out: &mut Bytes, c: ThemeColor, depth: ColorDepth) {
+if matches!(depth, ColorDepth::Mono) {
+return;
+}
 rt::push_bytes(out, b"\x1b[0;");
 if (c.flags & COLOR_BOLD) != 0 {
 rt::push_bytes(out, b"1;");
@@ -561,6 +273,9 @@ rt::push_byte(out, b'm');
 /// One escape for token color `c` on a highlighted line: the highlight background and the token
 /// foreground in a single sequence, or underline plus foreground for the `ansi` theme.
 pub(crate) fn push_sgr_token_hl(out: &mut Bytes, palette: ThemePalette, c: ThemeColor, depth: ColorDepth) {
+if matches!(depth, ColorDepth::Mono) {
+return;
+}
 rt::push_bytes(out, b"\x1b[0;");
 if palette.ansi_only || (palette.highlight_bg.flags & COLOR_UNDERLINE) != 0 {
 rt::push_bytes(out, b"4");

@@ -18,8 +18,8 @@ pub label: Str,
 pub fn emit_title<Msg>(v: &mut View<Msg>, title: &str) {
 if !title.is_empty() {
 let th = v.theme();
-v.text(title, TextOptions { foreground: th.title.foreground, attributes: th.title.attributes, bold: true, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
-v.divider(DividerOptions { foreground: th.border, border: Border::Single, background: Color { raw: 0 }, attributes: 0, axis: Axis::Horizontal });
+v.text(title, TextOptions { foreground: th.title.foreground, attributes: th.title.attributes, bold: true, background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.divider(DividerOptions { foreground: th.border, border: Border::Single, background: heme_ui_tokens::PackedColor::default(), attributes: 0, axis: Axis::Horizontal });
 }
 }
 
@@ -100,23 +100,23 @@ end_2__
 /// Single-row status bar with bold left text and quiet right text.
 pub fn status_bar<Msg>(v: &mut View<Msg>, key: &str, left: &str, right: &str) {
 let th = v.theme();
-v.row_keyed(key, Box { width: Sizing::Fill, height: Sizing::fixed(1), gap: 1, background: th.raised, padding: Insets::x(1), hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
-v.text(left, TextOptions { foreground: th.text.foreground, attributes: th.text.attributes, bold: true, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.row_keyed(key, Box { width: Sizing::Fill, height: Sizing::fixed(1), gap: 1, background: th.raised, padding: Insets::x(1), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+v.text(left, TextOptions { foreground: th.text.foreground, attributes: th.text.attributes, bold: true, background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 v.spacer(Sizing::Fill, Sizing::fixed(1));
-v.text(right, TextOptions { foreground: th.quiet.foreground, attributes: th.quiet.attributes, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
+v.text(right, TextOptions { foreground: th.quiet.foreground, attributes: th.quiet.attributes, background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false });
 });
 }
 
 /// Single-row keybinding hints: bold accent key plus quiet label per hint.
 pub fn key_hints<Msg>(v: &mut View<Msg>, key: &str, hints: &Vec<KeyHint>) {
 let th = v.theme();
-let key_st: Style = Style { foreground: th.accent.foreground, attributes: th.accent.attributes, bold: true, background: Color { raw: 0 }, dim: false, italic: false, underline: false, reverse: false, strike: false };
-let sep_st: Style = Style { foreground: th.quiet.foreground, background: Color { raw: 0 }, attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false };
-let lbl_st: Style = Style { foreground: th.quiet.foreground, attributes: th.quiet.attributes, background: Color { raw: 0 }, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false };
-v.row_keyed(key, Box { width: Sizing::Fill, height: Sizing::fixed(1), gap: 2, padding: Insets::x(1), background: Color { raw: 0 }, hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+let key_st: Style = Style { foreground: th.accent.foreground, attributes: th.accent.attributes, bold: true, background: heme_ui_tokens::PackedColor::default(), dim: false, italic: false, underline: false, reverse: false, strike: false };
+let sep_st: Style = Style { foreground: th.quiet.foreground, background: heme_ui_tokens::PackedColor::default(), attributes: 0, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false };
+let lbl_st: Style = Style { foreground: th.quiet.foreground, attributes: th.quiet.attributes, background: heme_ui_tokens::PackedColor::default(), bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false };
+v.row_keyed(key, Box { width: Sizing::Fill, height: Sizing::fixed(1), gap: 2, padding: Insets::x(1), background: heme_ui_tokens::PackedColor::default(), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 let n = hints.len() as u64;
 for i in 0..n {
-v.rich(TextOptions { foreground: Color { raw: 0 }, background: Color { raw: 0 }, width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }, |v| {
+v.rich(TextOptions { foreground: heme_ui_tokens::PackedColor::default(), background: heme_ui_tokens::PackedColor::default(), width: Sizing::Hug, height: Sizing::Hug, attributes: 0, cut: heme_ui_tokens::Cut::Right, align: heme_ui_tokens::TextAlign::Start, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false, wrap: false }, |v| {
 v.span(&hints[i as usize].key, key_st);
 v.span(" ", sep_st);
 v.span(&hints[i as usize].label, lbl_st);
@@ -129,8 +129,8 @@ v.span(&hints[i as usize].label, lbl_st);
 pub fn tabs<Msg>(v: &mut View<Msg>, key: &str, items: &Vec<TabItem>, active: u64) {
 let th = v.theme();
 let active_st: Style = Style { foreground: th.accent.foreground, background: th.selected, attributes: th.accent.attributes, bold: true, underline: true, dim: false, italic: false, reverse: false, strike: false };
-let idle_st: Style = Style { foreground: th.quiet.foreground, attributes: th.quiet.attributes, background: Color { raw: 0 }, bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false };
-v.row_keyed(key, Box { width: Sizing::Fill, height: Sizing::fixed(1), gap: 1, background: th.sunken, padding: Insets::x(1), hover_background: Color { raw: 0 }, border_color: Color { raw: 0 }, min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
+let idle_st: Style = Style { foreground: th.quiet.foreground, attributes: th.quiet.attributes, background: heme_ui_tokens::PackedColor::default(), bold: false, dim: false, italic: false, underline: false, reverse: false, strike: false };
+v.row_keyed(key, Box { width: Sizing::Fill, height: Sizing::fixed(1), gap: 1, background: th.sunken, padding: Insets::x(1), hover_background: heme_ui_tokens::PackedColor::default(), border_color: heme_ui_tokens::PackedColor::default(), min_width: 0, max_width: 65535, min_height: 0, max_height: 65535, align: Align::Stretch, justify: Justify::Start, border: Border::None, clip: false, focusable: false, selected: false }, |v| {
 let n = items.len() as u64;
 for i in 0..n {
 if i == active {

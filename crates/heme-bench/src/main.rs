@@ -79,10 +79,22 @@ rt::sys::stdio::eprintln(&rt::text(&[&"hbench: <stdout>: ", &msg]));
 }
 }
 
+/// Runs [[exec_raw]] under a scoped `SIGPIPE` guard so `bbench` still turns closed-pipe writes into
+/// `EPIPE` while [[std.sys.WatchedSpawn]] resets `SIGPIPE` to `SIG_DFL` in spawned children (unless
+/// the caller already started `bbench` with `SIG_IGN`).
+pub(crate) fn exec_raw_scoped(raw: &[Bytes]) -> u8 {
+let sigpipe: Option<SigpipeGuard> = rt::sys::ignore_sigpipe_scoped().ok();
+let code: u8 = exec_raw(raw);
+match sigpipe {
+Some(g) => g.restore(),
+None => {},
+}
+code
+}
+
 pub fn main() -> u8 {
 {
-rt::sys::process::ignore_sigpipe();
 let raw_args: Vec<Bytes> = rt::os::args_bytes();
-exec_raw(&raw_args)
+exec_raw_scoped(&raw_args)
 }
 }

@@ -35,17 +35,8 @@ return None;
 if c == 96 || c == 39 || c == b'w' || c == b'W' || c == b's' || c == b'S' || c == b'b' || c == b'B' || c == b'<' || c == b'>' {
 return None;
 }
-let esc: SedEscape = match gnu_escape(raw, i + 1, EscapedLf::Allow) { Ok(v) => v, Err(SedError { .. }) => return None, };
-if esc.found {
-if c == b'x' || c == b'o' || c == b'd' {
-return None;
-}
-rt::push_byte(&mut out, esc.val);
-i = esc.next;
-} else {
 rt::push_byte(&mut out, c);
 i += 2;
-}
 at_start = false;
 continue;
 }
@@ -232,37 +223,22 @@ st = BreScanFlags { branch_start: false, after_anchor: false, prev_quant: false,
 continue;
 }
 atom_start = out.len() as u64;
-let esc: SedEscape = gnu_escape(raw, i + 1, EscapedLf::Allow)?;
-if esc.found {
-push_ere_byte(&mut out, esc.val);
-i = esc.next;
-} else {
-if c == b'w' || c == b'W' || c == b's' || c == b'S' || c == b'b' || c == b'B' {
-rt::push_byte(&mut out, b'\\');
-rt::push_byte(&mut out, c);
-} else if c == 96 {
-rt::push_byte(&mut out, b'\\');
-rt::push_byte(&mut out, b'A');
-} else if c == 39 {
-rt::push_byte(&mut out, b'\\');
-rt::push_byte(&mut out, b'z');
-} else if c == b'<' || c == b'>' {
-if pcre_mode {
-rt::push_bytes(&mut out, (if c == b'<' {
-"(?<!\\w)(?=\\w)"
-} else {
-"(?<=\\w)(?!\\w)"
-}).as_bytes());
-} else {
-rt::push_byte(&mut out, b'\\');
-rt::push_byte(&mut out, c);
+let is_anchor = !flags.posix && (c == b'b' || c == b'B' || c == b'<' || c == b'>' || c == b'`' || c == b'\'');
+if is_anchor {
+match c {
+b'`' => rt::push_bytes(&mut out, b"\\A"),
+b'\'' => rt::push_bytes(&mut out, b"\\z"),
+b'<' if pcre_mode => rt::push_bytes(&mut out, r"(?<!\w)(?=\w)".as_bytes()),
+b'>' if pcre_mode => rt::push_bytes(&mut out, r"(?<=\w)(?!\w)".as_bytes()),
+_ => rt::push_bytes(&mut out, &raw[i as usize..(i + 2) as usize]),
 }
+} else if c == b'w' || c == b'W' || c == b's' || c == b'S' {
+rt::push_bytes(&mut out, &raw[i as usize..(i + 2) as usize]);
 } else {
 push_ere_byte(&mut out, c);
 }
 i += 2;
-}
-st = BreScanFlags { branch_start: false, after_anchor: false, prev_quant: false, last_end_anchor: false };
+st = BreScanFlags { after_anchor: is_anchor, branch_start: false, prev_quant: false, last_end_anchor: false };
 continue;
 }
 if !bre && b == b'(' {

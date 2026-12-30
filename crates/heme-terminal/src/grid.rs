@@ -123,7 +123,7 @@ let empty_hash: u64 = if r == 0 {
 } else {
 blank_hash(c)
 };
-Grid { cols: c, rows: r, front_a: tg_make_u64_buf(total, BLANK_A), front_b: tg_make_u64_buf(total, BLANK_B), next_a: tg_make_u64_buf(total, BLANK_A), next_b: tg_make_u64_buf(total, BLANK_B), cell_cap: total, generation: 1, painted: tg_make_u64_buf(r, 0), anchors: ts_scratch(r), front_hashes: tg_make_u64_buf(r, empty_hash), row_damage: tg_make_u64_buf(damage_words(r), 0), clip: rect(0, 0, c, r), clips: vec![rect(0, 0, 0, 0); 32], clip_depth: 0, pool: new_pool(), cursor_col: 0, cursor_row: 0, cursor_visible: false, glyphs: Glyphs::Octant, links: Vec::new(), width_method: heme_ui_tokens::WidthMethod::Unicode, link_idx: rt::Map::<Str, u64>::new(), link_idx_len: 0 }
+Grid { cols: c, rows: r, front_a: tg_make_u64_buf(total, BLANK_A), front_b: tg_make_u64_buf(total, BLANK_B), next_a: tg_make_u64_buf(total, BLANK_A), next_b: tg_make_u64_buf(total, BLANK_B), cell_cap: total, generation: 1, painted: tg_make_u64_buf(r, 0), anchors: ts_scratch(r), front_hashes: tg_make_u64_buf(r, empty_hash), row_damage: tg_make_u64_buf(damage_words(r), 0), clip: rect(0, 0, c, r), clips: vec![rect(0, 0, 0, 0); 32], clip_depth: 0, pool: new_pool(), cursor_col: 0, cursor_row: 0, cursor_visible: false, glyphs: Glyphs::Octant, links: Vec::new(), width_method: heme_ui_tokens::WidthMethod::Unicode, link_idx: rt::Map::<Str, u64>::new(), link_idx_len: 0, link_scratch: Str::new(), link_generation: 0 }
 }
 
 pub fn is_row_damaged(g: &Grid, row: u64) -> bool {
@@ -695,63 +695,84 @@ let _ = rt::bytes::bytes_::push_scalar(out, gl);
 }
 }
 
+/// Reports whether packed cell lane `a` is a valid width-1 Kitty Unicode placeholder (`U+10EEEE`
+/// optionally followed by at most 3 official Kitty row/column/MSB diacritics, with the 3rd index
+/// at most 255), resolved against `pool` without allocating. Continuation cells (`width == 0`),
+/// any other cell with `width != 1`, and stale pool indices return `false`.
+#[inline]
+pub fn is_kitty_placeholder(pool: &GraphemePool, a: u64) -> bool {
+let gl = unpack_glyph(a);
+// `CELL_POOLED` (bit 31) sits above `KITTY_PLACEHOLDER`, so one compare rejects ordinary scalars.
+if gl < heme_ui_tokens::KITTY_PLACEHOLDER || unpack_width(a) != 1 {
+return false;
+}
+if gl == heme_ui_tokens::KITTY_PLACEHOLDER {
+return true;
+}
+is_pooled_glyph(gl) && is_pooled_kitty_placeholder(pool, gl)
+}
+
+#[inline(never)]
+pub(crate) fn is_pooled_kitty_placeholder(pool: &GraphemePool, gl: u32) -> bool {
+let idx = pooled_glyph_index(gl);
+(idx as u64) < pool_len(pool) && tenc_is_kitty_placeholder(pool_slice(pool, idx))
+}
+
 /// The link of cell lane `a`: its slot in `Grid.links`, or 0.
 pub fn cell_link(a: u64) -> u64 {
 (a >> FLAGS_SHIFT) & LINK_MASK
 }
 
-/// Length of the well-formed UTF-8 scalar starting at `src[i]` including its lead byte, or 0
-/// for an invalid lead, a truncated sequence, a bad continuation, an overlong form or a surrogate.
-pub(crate) fn osc8_seq_len(src: &str, i: u64) -> u64 {
-let bytes = src.as_bytes();
-if i >= bytes.len() as u64 {
-return 0;
+/// Writes a well-formed UTF-8 copy of `src` into `out`, clearing `out` while keeping its capacity
+/// and dropping invalid UTF-8 bytes and every `is_term_hazard` scalar so the result matches
+/// `has_term_hazard`.
+pub(crate) fn osc8_url_clean_into(out: &mut Str, src: &str) {
+out.clear();
+let b = src.as_bytes();
+let mut at: u64 = 0;
+let mut run: u64 = 0;
+while at < b.len() as u64 {
+at = tsan_skip_ascii(b, at);
+if at >= b.len() as u64 {
+break;
 }
-match 'try_22: {
-let n: u64 = match rt::bytes::utf8_step(bytes, i) { Ok(v) => v, Err(e) => break 'try_22 Err(e) };
-Ok(if n >= 2 && i + n <= bytes.len() as u64 {
-n
+let (c, n, ok) = tsan_decode(b, at);
+if !ok || is_term_hazard(c) {
+if at > run {
+if ok || (b[at as usize] & 0xC0) != 0x80 {
+out.push_str(&src[run as usize..at as usize]);
 } else {
-0
-})
-} { Ok(v) => v, Err(Malformed { .. }) => 0, }
+// `src[run..at]` traps when `b[at]` is a stray continuation byte; slice up to
+// the final valid scalar's lead byte and append that scalar directly.
+let mut p: u64 = at - 1;
+while p > run && (b[p as usize] & 0xC0) == 0x80 {
+p -= 1;
+}
+if p > run {
+out.push_str(&src[run as usize..p as usize]);
+}
+let (lc, _, _) = tsan_decode(b, p);
+rt::text::push_scalar(out, lc);
+}
+}
+run = at + n;
+}
+at += n;
+}
+if run < b.len() as u64 {
+out.push_str(&src[run as usize..b.len()]);
+}
 }
 
-/// A printable, well-formed UTF-8 copy of `src`: C0 controls, DEL, raw 8-bit C1 bytes
-/// and encoded C1 code points are dropped, so a URL cannot inject an OSC terminator or a CSI.
-/// Bytes that are not valid UTF-8 are dropped whole.
+/// A well-formed UTF-8 copy of `src` without `is_term_hazard` scalars; see `osc8_url_clean_into`.
 pub(crate) fn osc8_url_clean(src: &str) -> Str {
 let mut out: Str = Str::new();
-let mut i: u64 = 0;
-while i < src.len() as u64 {
-let b: u8 = src.as_bytes()[i as usize];
-if b < 0x20 || b == 0x7f {
-i += 1;
-} else if b < 0x80 {
-rt::text::push_byte(&mut out, b);
-i += 1;
-} else {
-let n: u64 = osc8_seq_len(src, i);
-if n == 0 {
-i += 1;
-} else {
-let encoded_c1: bool = b == 0xc2 && src.as_bytes()[(i + 1) as usize] >= 0x80 && src.as_bytes()[(i + 1) as usize] <= 0x9f;
-if !encoded_c1 {
-out.push_str(&src[i as usize..(i + n) as usize]);
-}
-i += n;
-}
-}
-}
+osc8_url_clean_into(&mut out, src);
 out
 }
 
-/// The slot of `url` in `g.links`, added when new. When every slot is taken the table starts
-/// over and every cell is rewritten, so no cell keeps a slot that now names another URL.
-/// `url` is sanitized when stored: an OSC 8 payload can neither close its opener (`ESC`, `BEL`,
-/// 8-bit C1 `0x9B`/`0x9C`) nor carry any other C0/C1 control into the terminal.
-pub fn link_slot(g: &mut Grid, url: &str) -> u64 {
-let clean: Str = osc8_url_clean(url);
+/// Probes `g.links` for an already-sanitized, non-empty `clean` URL, copying only on a miss.
+pub(crate) fn link_slot_clean(g: &mut Grid, clean: &str) -> u64 {
 let n: u64 = g.links.len() as u64;
 let found: u64 = if n > 16 {
 if g.link_idx_len != n {
@@ -764,7 +785,7 @@ g.link_idx.insert(rt::owned(&u), i + 1);
 }
 g.link_idx_len = n;
 }
-g.link_idx.lookup_str(&clean).unwrap_or(0)
+g.link_idx.lookup_str(clean).unwrap_or(0)
 } else {
 if g.link_idx_len != 0 {
 g.link_idx.clear();
@@ -776,7 +797,7 @@ loop {
 if i == n {
 break 0;
 }
-if g.links[i as usize] == clean {
+if g.links[i as usize] == *clean {
 break i + 1;
 } else {
 {
@@ -788,12 +809,13 @@ continue;
 }
 };
 if found != 0 {
-found
-} else {
+return found;
+}
 if n == LINK_MASK {
 g.links.clear();
 g.link_idx.clear();
 g.link_idx_len = 0;
+g.link_generation = g.link_generation.wrapping_add(1);
 let keep: u64 = !(LINK_MASK << FLAGS_SHIFT);
 let total: u64 = g.cols * g.rows;
 if total > 0 {
@@ -808,13 +830,93 @@ na[i as usize] &= keep;
 }
 invalidate(g);
 }
+// Copy via `std.text.push` rather than `clean.clone()` so `clean` stays transient and callers
+// can pass borrowed `str` sub-slices (SSO for <= 23 B, one allocation above).
+let mut owned: Str = Str::new();
+owned.push_str(clean);
 let slot: u64 = g.links.len() as u64 + 1;
 if g.link_idx_len == slot - 1 && slot > 16 {
-g.link_idx.insert(clean.clone(), slot);
+g.link_idx.insert(owned.clone(), slot);
 g.link_idx_len = slot;
 }
-g.links.push(clean);
+g.links.push(owned);
 slot
+}
+
+/// The slot of `url` in `g.links`, added when new. When every slot is taken the table starts
+/// over, `link_generation` advances, and every cell is rewritten, so no cell keeps a slot that
+/// now names another URL.
+/// `url` is sanitized when stored by dropping invalid UTF-8 bytes and every `is_term_hazard`
+/// scalar, matching `has_term_hazard`. Returns 0 when `url` is empty after sanitization.
+pub fn link_slot(g: &mut Grid, url: &str) -> u64 {
+if url.is_empty() {
+return 0;
+}
+if !has_term_hazard(url) {
+return link_slot_clean(g, url);
+}
+let mut scratch: Str = std::mem::replace(&mut g.link_scratch, Str::new());
+osc8_url_clean_into(&mut scratch, url);
+let slot: u64 = if scratch.is_empty() {
+0
+} else {
+link_slot_clean(g, &scratch)
+};
+g.link_scratch = scratch;
+slot
+}
+
+/// Rollover counter for `g.links`. Wrapping-increments each time `link_slot` fills the table
+/// and clears the table; does not track direct external mutation of `Grid.links`.
+#[inline]
+pub fn link_generation(g: &Grid) -> u64 {
+g.link_generation
+}
+
+/// Stamps hyperlink `slot` (from `link_slot`, or 0 to clear) onto `width` cells starting at
+/// `(col, row)`, clipped to the active scissor rectangle and grid bounds. Out-of-range slots
+/// clear the link bits; marks `row` damaged when any cell changes.
+pub fn set_link(g: &mut Grid, col: u64, row: u64, width: u64, slot: u64) {
+if width == 0 {
+return;
+}
+let cy0: u64 = g.clip.y as u64;
+let cy1: u64 = (cy0 + g.clip.h as u64).min(g.rows);
+if row < cy0 || row >= cy1 {
+return;
+}
+let cx0: u64 = g.clip.x as u64;
+let cx1: u64 = (cx0 + g.clip.w as u64).min(g.cols);
+let end: u64 = tg_sat_add(col, width);
+let lo: u64 = if col > cx0 {
+col
+} else {
+cx0
+};
+let hi: u64 = end.min(cx1);
+if lo >= hi {
+return;
+}
+let keep: u64 = !(LINK_MASK << FLAGS_SHIFT);
+let eff: u64 = if slot <= LINK_MASK && slot <= g.links.len() as u64 {
+slot
+} else {
+0
+};
+let bits: u64 = eff << FLAGS_SHIFT;
+let base: u64 = row * g.cols;
+let mut dirty: bool = false;
+for c in lo..hi {
+let idx: u64 = base + c;
+let oa: u64 = g.next_a[idx as usize];
+let na: u64 = (oa & keep) | bits;
+if na != oa {
+g.next_a[idx as usize] = na;
+dirty = true;
+}
+}
+if dirty {
+mark_row_damaged(g, row);
 }
 }
 
@@ -1064,7 +1166,7 @@ let prev: u64 = i - 1;
 if unpack_width(lane_a[prev as usize]) == 2 {
 lane_a[prev as usize] = BLANK_A;
 if prev < lane_b.len() as u64 {
-lane_b[prev as usize] = lane_b[prev as usize] & 0xffff_ffff_0000_0000;
+lane_b[prev as usize] = lane_b[prev as usize] & BACKGROUND_MASK;
 }
 }
 }
@@ -1073,7 +1175,7 @@ let lim: u64 = row_end.min((lane_a.len() as u64).min(lane_b.len() as u64));
 let mut k: u64 = i + 1;
 while k < lim && unpack_width(lane_a[k as usize]) == 0 {
 lane_a[k as usize] = BLANK_A;
-lane_b[k as usize] = lane_b[k as usize] & 0xffff_ffff_0000_0000;
+lane_b[k as usize] = lane_b[k as usize] & BACKGROUND_MASK;
 k = k + 1;
 }
 }

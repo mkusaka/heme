@@ -312,7 +312,7 @@ pub(crate) fn render_chunked(doc: &str, words: &Vec<Str>) -> Result<Str, rt::One
 let _layer_28 = rt::sys::stdio::Capture::provide();
 
 let mut r = renderer(&parse_words(words).map_err(rt::OneOf4::D)?);
-let mut out = heme_md_lib::Out::new(256);
+let mut out: Vec<u8> = Vec::with_capacity(256);
 let mut raw = Bytes::new();
 let bytes = doc.as_bytes();
 let mut at: u64 = 0;

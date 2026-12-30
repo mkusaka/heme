@@ -260,18 +260,18 @@ SortedRun::Indexed(vec![single])
 
 /// Returns `true` when `rdx_sort_bounded` may replace exact pre-counting with
 /// `rdx_estimate_lines`: only under the default buffer budget (`opts.buffer_size == 0`)
-/// when `data_len` itself fits both `max_rows` and `EXT_MAX_CHUNK / 33`, so worst-case
-/// row count cannot exceed `max_rows` and index allocation stays inside the 512 MiB window.
+/// when `data_len` itself fits both `max_rows` and `work_cap / 33`, so worst-case
+/// row count cannot exceed `max_rows` and index allocation stays inside the active run window.
 #[inline]
-pub(crate) fn rdx_can_skip_count(data_len: u64, opts: &Options, max_rows: u64) -> bool {
-opts.buffer_size == 0 && data_len <= max_rows && data_len <= EXT_MAX_CHUNK / 33
+pub(crate) fn rdx_can_skip_count(data_len: u64, opts: &Options, max_rows: u64, work_cap: u64) -> bool {
+opts.buffer_size == 0 && data_len <= max_rows && data_len <= work_cap / 33
 }
 
 /// Sorts `data` unless indexing would exceed `max_rows`, returning `None` before
 /// allocating the index. Exact pre-counting is skipped only when `rdx_can_skip_count`
 /// holds. Plain byte runs already in target or opposite order skip indexing and radix
 /// sorting completely.
-pub(crate) fn rdx_sort_bounded(data: &[u8], opts: &Options, workers: u64, max_rows: u64) -> Option<SortedRun> {
+pub(crate) fn rdx_sort_bounded(data: &[u8], opts: &Options, workers: u64, max_rows: u64, work_cap: u64) -> Option<SortedRun> {
 if data.is_empty() {
 return Some(SortedRun::Input);
 }
@@ -294,7 +294,7 @@ Some(SortedRun::Input)
 };
 }
 let rev = opts.global.reverse;
-let skip_count: bool = rdx_can_skip_count(data.len() as u64, opts, max_rows);
+let skip_count: bool = rdx_can_skip_count(data.len() as u64, opts, max_rows, work_cap);
 if w <= 1 {
 if plan.plain {
 let one: [u64; 2] = [0, data.len() as u64];
@@ -399,8 +399,8 @@ tile[0].all_le8 = keep_le8;
 Some(SortedRun::Indexed(stripes))
 }
 
-pub(crate) fn rdx_sort(data: &[u8], opts: &Options, workers: u64) -> SortedRun {
-match rdx_sort_bounded(data, opts, workers, u64::MAX) {
+pub(crate) fn rdx_sort(data: &[u8], opts: &Options, workers: u64, work_cap: u64) -> SortedRun {
+match rdx_sort_bounded(data, opts, workers, u64::MAX, work_cap) {
 Some(run) => run,
 None => SortedRun::Indexed(Vec::new()),
 }

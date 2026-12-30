@@ -289,7 +289,7 @@ let Some(nr) = linux_sched_affinity_nr_for(linux_affinity_arch(), AffinityOp::Ge
 return Err(libc::ENOSYS);
 };
 match 'try_1: {
-let _ = match bench_wait_sys::linux_sched_affinity_sys(nr, pid, LINUX_CPU_SET_BYTES, mask) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
+let _ = match crate::bench_wait_sys::linux_sched_affinity_sys(nr, pid, LINUX_CPU_SET_BYTES, mask) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
 Ok(Ok(()))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), }
 } else {
@@ -310,7 +310,7 @@ let Some(nr) = linux_sched_affinity_nr_for(linux_affinity_arch(), AffinityOp::Se
 return Err(libc::ENOSYS);
 };
 match 'try_2: {
-let _ = match bench_wait_sys::linux_sched_affinity_sys(nr, pid, LINUX_CPU_SET_BYTES, mask) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
+let _ = match crate::bench_wait_sys::linux_sched_affinity_sys(nr, pid, LINUX_CPU_SET_BYTES, mask) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
 Ok(Ok(()))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), }
 } else {

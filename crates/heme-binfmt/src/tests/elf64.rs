@@ -118,7 +118,7 @@ set_u64_le(&mut bad_sec, 232 + 32, 24);
 set_u32_le(&mut bad_sec, 0x360, 4);
 set_u32_le(&mut bad_sec, 0x364, 8);
 set_u32_le(&mut bad_sec, 0x368, 3);
-set_text(&mut bad_sec, 0x36C, "GNU\0");
+patch_text(&mut bad_sec, 0x36C, "GNU\0");
 set_u32_le(&mut bad_sec, 0x2C4, 0xFFFF);
 let bad_sec_file: Elf64File = elf_ok(&bad_sec)?;
 assert!(matches!(x86_isa_needed(&bad_sec, &bad_sec_file), None));
@@ -337,7 +337,7 @@ set_u64_le(&mut with_soname, 0x1D8, 0x20);
 set_u64_le(&mut with_soname, 0x1E0, 0);
 set_u64_le(&mut with_soname, 176 + 32, 112);
 set_u64_le(&mut with_soname, 176 + 40, 112);
-set_text(&mut with_soname, 0x220, "libfixture.so\0");
+patch_text(&mut with_soname, 0x220, "libfixture.so\0");
 let with_soname_file: Elf64File = elf_ok(&with_soname)?;
 let info: DynamicInfo = match dynamic_info(&with_soname, &with_soname_file) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
 match &info.soname {
@@ -435,7 +435,7 @@ fn elf64_glibc_needs_fails_closed_on_truncated_or_out_of_bounds_string_tables() 
 rt::testing::check(|| {
 let mut ok: Vec<u8> = elf_fixture(false);
 set_u16_le(&mut ok, 0x282, 1);
-set_text(&mut ok, 0x20B, "GLIBC_2.39\0");
+patch_text(&mut ok, 0x20B, "GLIBC_2.39\0");
 let ok_file: Elf64File = elf_ok(&ok)?;
 let needs: GlibcNeeds = match glibc_needs(&ok, &ok_file) { Some(v) => v, None => (return Err(TestError::Bad.into())) };
 assert_eq!(&*needs.max, "2.39");
@@ -443,12 +443,12 @@ let base: Vec<u8> = elf_fixture(false);
 // `sh_size` cut mid-`GLIBC_2.39` would decode as truncated "GLIBC_2.3".
 let mut cut: Vec<u8> = rt::clone_vec(&base);
 set_u16_le(&mut cut, 0x282, 1);
-set_text(&mut cut, 0x20B, "GLIBC_2.39\0");
+patch_text(&mut cut, 0x20B, "GLIBC_2.39\0");
 set_u64_le(&mut cut, 0x480 + 32, 20);
 assert!(matches!(glibc_needs(&cut, &elf_ok(&cut)?), None));
 // `GLIBC_ABI_DT_RELR` running to `sh_size` without a trailing NUL.
 let mut abi: Vec<u8> = rt::clone_vec(&base);
-set_text(&mut abi, 0x220, "GLIBC_ABI_DT_RELR\0");
+patch_text(&mut abi, 0x220, "GLIBC_ABI_DT_RELR\0");
 set_u32_le(&mut abi, 0x2A8, 32);
 set_u64_le(&mut abi, 0x480 + 32, 49);
 assert!(matches!(glibc_needs(&abi, &elf_ok(&abi)?), None));
@@ -520,6 +520,61 @@ let mut at_size: Vec<u8> = rt::clone_vec(&base);
 set_u32_le(&mut at_size, 0x440, shstr_sz as u32);
 assert!(matches!(section_name(&at_size, &elf_ok(&at_size)?, 1), None));
 assert!(matches!(find_section(&at_size, &elf_ok(&at_size)?, ".text"), None));
+Ok(())
+});
+}
+
+#[test]
+fn elf64_exports_dynamic_symbols_checks_bloom_binding_visibility_shndx_versym_and_dup_tags() {
+rt::testing::check(|| {
+// Minimal 512-byte single-PT_LOAD image: strtab@0x00, symtab@0x20 (2 syms), versym@0x50,
+// gnu_hash@0x60 (1 bucket, symoffset=1, bloom_size=1, shift=6), dynamic@0x100 (7 entries).
+let mut buf: Vec<u8> = vec![0; 512];
+buf[1] = b'f';
+buf[2] = b'o';
+buf[3] = b'o'; // "\0foo\0"
+let h: u32 = 193491849; // gnu_hash("foo") = ((5381*33+'f')*33+'o')*33+'o'
+// sym[1] at 0x38: st_name=1, STB_GLOBAL|STT_FUNC (0x12), STV_DEFAULT (0), st_shndx=1
+set_u32_le(&mut buf, 0x38, 1);
+buf[0x3c] = 0x12;
+buf[0x3d] = 0;
+buf[0x3e] = 1;
+buf[0x52] = 2; // versym[1] = 2 (default named version)
+set_u32_le(&mut buf, 0x60, 1);
+set_u32_le(&mut buf, 0x64, 1);
+set_u32_le(&mut buf, 0x68, 1);
+set_u32_le(&mut buf, 0x6c, 6);
+let mask = (1u64 << (h as u64 & 63)) | (1u64 << ((h >> 6u32) as u64 & 63));
+set_u64_le(&mut buf, 0x70, mask);
+set_u32_le(&mut buf, 0x78, 1);
+set_u32_le(&mut buf, 0x7c, h | 1);
+let entries: Vec<(i64, u64)> = vec![(DT_STRTAB, 0x00), (DT_STRSZ, 5), (DT_SYMTAB, 0x20), (DT_SYMENT, 24), (DT_GNU_HASH, 0x60), (DT_VERSYM, 0x50), (0, 0)];
+for i in 0u64..entries.len() as u64 {
+set_u64_le(&mut buf, 0x100 + i * 16, entries[i as usize].0 as u64);
+set_u64_le(&mut buf, 0x108 + i * 16, entries[i as usize].1);
+}
+let base_img = elf_fixture(false);
+let mut f = elf_ok(&base_img)?;
+f.shdrs.clear();
+f.phdrs = vec![Phdr { p_type: PT_LOAD, p_flags: 4, p_offset: 0, p_vaddr: 0, p_paddr: 0, p_filesz: 512, p_memsz: 512, p_align: 0x1000 }, Phdr { p_type: PT_DYNAMIC, p_flags: 4, p_offset: 0x100, p_vaddr: 0x100, p_paddr: 0x100, p_filesz: 128, p_memsz: 128, p_align: 8 }];
+assert!(exports_dynamic_symbols(&buf, &f, &[]) == Some(true));
+assert!(exports_dynamic_symbols(&buf, &f, &[Str::lit("foo")]) == Some(true));
+assert!(exports_dynamic_symbols(&buf, &f, &[Str::lit("foo"), Str::lit("bar")]) == Some(false));
+// Bloom miss, STB_LOCAL, STV_HIDDEN, SHN_UNDEF, VERSYM_HIDDEN -> Some(false); bad shift -> None.
+set_u64_le(&mut buf, 0x70, 0);
+assert!(exports_dynamic_symbols(&buf, &f, &[Str::lit("foo")]) == Some(false));
+set_u64_le(&mut buf, 0x70, mask);
+for &(off, val, want) in [(0x6cu64, 32u8, None), (0x64, 2, None), (0x140, 4, None), (0x3c, 0x02, Some(false)), (0x3d, 2, Some(false)), (0x3e, 0, Some(false)), (0x53, 0x80, Some(false))].iter() {
+let prev = buf[off as usize];
+buf[off as usize] = val;
+assert!(exports_dynamic_symbols(&buf, &f, &[Str::lit("foo")]) == want);
+buf[off as usize] = prev;
+}
+// Duplicate DT_SYMTAB returns None (even for []) while preserving dynamic_info's contract.
+set_u64_le(&mut buf, 0x160, DT_SYMTAB as u64);
+set_u64_le(&mut buf, 0x168, 0x20);
+assert!(matches!(exports_dynamic_symbols(&buf, &f, &[]), None));
+assert!(matches!(dynamic_info(&buf, &f), Some(_)));
 Ok(())
 });
 }

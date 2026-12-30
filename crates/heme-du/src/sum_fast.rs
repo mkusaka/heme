@@ -120,7 +120,6 @@ self.slots.len() as u64 * 2
 };
 // SAFETY: `FastInoSlot` has only numbers and `bool`s, and all of them are zero.
 let mut ns: Vec<FastInoSlot> = unsafe { rt::zeroed(FastInoSlot { ino: 0, dev: 0 }, new_cap as usize) };
-if !self.slots.is_empty() {
 let mask: u64 = new_cap - 1;
 for k in 0..self.slots.len() as u64 {
 let sl: FastInoSlot = self.slots[k as usize];
@@ -133,7 +132,6 @@ p = (p + 1) & mask;
 }
 ns[p as usize] = sl;
 }
-}
 self.slots = ns;
 }
 }
@@ -144,7 +142,7 @@ pub(crate) fn take(&mut self, dev: u64, ino: u64) -> bool {
 if ino == 0 {
 return false;
 }
-if self.slots.is_empty() || (self.len + 1) * 10 >= self.slots.len() as u64 * 7 {
+if (self.len + 1) * 10 >= self.slots.len() as u64 * 7 {
 self.grow();
 }
 let mask: u64 = self.slots.len() as u64 - 1;
@@ -275,7 +273,7 @@ sc.errors += 1;
 if code != 0 {
 let saved: u64 = sc.path_buf.len() as u64;
 if !leaf.is_empty() {
-push_path_sep_if_needed(&mut sc.path_buf);
+push_path_sep_if_needed(&mut sc.path_buf, rt::path::host_flavor());
 rt::push_bytes(&mut sc.path_buf, leaf);
 }
 sc.diags.push(ScanErrDiag { path: bytes_to_str_lossy(&sc.path_buf, 0, sc.path_buf.len() as u64), code });
@@ -322,54 +320,45 @@ Ok(s) => Some(s),
 Err(_) => None,
 }
 };
-match st_ok {
-Some(st) => {
+let mut rec_d: u64 = 0;
+if let Some(st) = st_ok {
 let d: u64 = rt::sys::stat_dev(st);
 let ino: u64 = rt::sys::stat_ino(st);
 let other_fs: bool = is_other_fs(cfg.one_file_system, d, cfg.root_dev);
 if matches!(mode_to_kind(rt::sys::stat_mode(st)), EntryKind::Dir) {
-let is_cyc: bool = ino != 0 && fast_anc_has(&sc.anc, d, ino);
-if other_fs || is_cyc {
+if other_fs || (ino != 0 && fast_anc_has(&sc.anc, d, ino)) {
 if sm == 2 {
 sc.overflow = true;
 }
 return;
 }
-let od: u64 = stat_disk_bytes(st);
-if sm > 0 {
-fast_push_sum_dir_rec(sc, 0, od, 0, 0);
-} else if !cfg.apparent {
-sc.total = add_sat(sc.total, od);
+rec_d = stat_disk_bytes(st);
+if sm == 0 && !cfg.apparent {
+sc.total = add_sat(sc.total, rec_d);
 }
-fast_diag_dir(sc, code);
 } else if code == libc::ENOTDIR || code == libc::ELOOP {
 if sm > 0 {
 sc.overflow = true;
-return;
-}
-if other_fs {
-return;
-}
-let sz: u64 = if cfg.apparent {
+} else if !other_fs {
+let sz = if cfg.apparent {
 stat_apparent_bytes(st)
 } else {
 stat_disk_bytes(st)
 };
-fast_account_nondir(cfg, d, ino, clamp_nlink_u32(rt::sys::stat_nlink(st)), sz, sc);
+let nl: u32 = clamp_nlink_u32(rt::sys::stat_nlink(st));
+if should_dedupe_hardlink(cfg.count_links, false, nl, ino) {
+fast_record_hardlink(cfg, d, ino, sz, sc);
 } else {
+sc.total = add_sat(sc.total, sz);
+}
+}
+return;
+}
+}
 if sm > 0 {
-fast_push_sum_dir_rec(sc, 0, 0, 0, 0);
+fast_push_sum_dir_rec(sc, 0, rec_d, 0, 0);
 }
 fast_diag_dir(sc, code);
-}
-},
-None => {
-if sm > 0 {
-fast_push_sum_dir_rec(sc, 0, 0, 0, 0);
-}
-fast_diag_dir(sc, code);
-},
-}
 }
 
 #[inline]
@@ -380,15 +369,6 @@ sc.hl_hits.push(FastHl { dev, ino, size: sz });
 } else {
 sc.total = add_sat(sc.total, sz);
 }
-}
-}
-
-#[inline]
-pub(crate) fn fast_account_nondir(cfg: FastSumCfg, dev: u64, ino: u64, nlink: u32, sz: u64, sc: &mut FastScratch) {
-if should_dedupe_hardlink(cfg.count_links, false, nlink, ino) {
-fast_record_hardlink(cfg, dev, ino, sz, sc);
-} else {
-sc.total = add_sat(sc.total, sz);
 }
 }
 
@@ -858,7 +838,7 @@ let mut p: Bytes = Bytes::with_capacity((f_path_len + nlen + 1) as usize);
 if f_path_len > 0 {
 rt::push_bytes(&mut p, &sc.path_buf[..f_path_len as usize]);
 }
-push_path_sep_if_needed(&mut p);
+push_path_sep_if_needed(&mut p, rt::path::host_flavor());
 rt::push_bytes(&mut p, &sc.sub_names[noff as usize..(noff + nlen) as usize]);
 let mut anc: Vec<u64> = Vec::with_capacity(f_anc_len as usize);
 for k in 0..f_anc_len {
@@ -890,9 +870,6 @@ if rem < min_rem {
 continue;
 }
 let give: u64 = (rem + 1) / 2;
-if fi == top && give >= rem {
-continue;
-}
 let _ = out_cnt.fetch_add(give, rt::sync::Ordering::AcqRel);
 let f_plen: u64 = frames[fi as usize].path_len as u64;
 let f_alen: u64 = frames[fi as usize].anc_len as u64;
@@ -901,13 +878,11 @@ let mut sent: u64 = 0;
 for _g in 0..give {
 let slot: u32 = new_end - 1;
 let job: FastJob = fast_make_job(sc, f_plen, f_alen, sc.subs[slot as u64 as usize], frames[fi as usize].ticket);
-match ch.send(job) {
-Ok(_) => {
+if matches!(ch.send(job), Err(_)) {
+break;
+}
 new_end = slot;
 sent += 1;
-},
-Err(_) => break,
-}
 }
 if sent < give {
 let _ = out_cnt.fetch_sub(give - sent, rt::sync::Ordering::AcqRel);
@@ -961,7 +936,15 @@ Ok(Ok(match rt::DirFd::open_path_bytes(&sc.path_buf, false) { Ok(v) => v, Err(e)
 }
 
 pub(crate) fn fast_frame_fits_u32(sub_base: u64, sub_end: u64, path_len: u64, anc_len: u64) -> bool {
-sub_base <= u32::MAX as u64 && sub_end <= u32::MAX as u64 && path_len <= u32::MAX as u64 && anc_len <= u32::MAX as u64
+(sub_base | sub_end | path_len | anc_len) <= u32::MAX as u64
+}
+
+#[inline]
+pub(crate) fn fast_unwind_frame(sc: &mut FastScratch, sub_base: u64, name_base: u64, parent_path_len: u32, anc_base: u64) {
+sc.subs.truncate(sub_base as usize);
+sc.sub_names.truncate(name_base as usize);
+sc.path_buf.truncate(parent_path_len as u64 as usize);
+sc.anc.truncate(anc_base as usize);
 }
 
 pub(crate) fn fast_alloc_tk_1t(sc: &mut FastScratch, nsub: u64) -> u32 {
@@ -979,6 +962,7 @@ base
 
 pub(crate) fn fast_push_frame_inner(cfg: FastSumCfg, dir: DirFd, parent_path_len: u32, dev: u64, ino: u64, frames: &mut Vec<FastFrame>, open_fds: &mut u32, sc: &mut FastScratch, alloc_tk: impl FnOnce(u64, &mut FastScratch) -> u32) {
 let has_anc: bool = ino != 0;
+let anc_base: u64 = sc.anc.len() as u64;
 if has_anc {
 sc.anc.push(dev);
 sc.anc.push(ino);
@@ -1001,29 +985,14 @@ if !sc.overflow {
 fast_finish_sum_dir(sc, sub_base, sub_end, base_tk);
 }
 }
-if sub_end == sub_base || sc.overflow {
-rt::DirFd::close_quiet(dir);
-sc.subs.truncate(sub_base as usize);
-sc.sub_names.truncate(name_base as usize);
-sc.path_buf.truncate(parent_path_len as u64 as usize);
-if has_anc {
-let _ = sc.anc.pop().ok_or(NotFound {});
-let _ = sc.anc.pop().ok_or(NotFound {});
-}
-return;
-}
 let path_len: u64 = sc.path_buf.len() as u64;
 let anc_len: u64 = sc.anc.len() as u64;
-if !fast_frame_fits_u32(sub_base, sub_end, path_len, anc_len) {
-rt::DirFd::close_quiet(dir);
-sc.subs.truncate(sub_base as usize);
-sc.sub_names.truncate(name_base as usize);
-sc.path_buf.truncate(parent_path_len as u64 as usize);
-if has_anc {
-let _ = sc.anc.pop().ok_or(NotFound {});
-let _ = sc.anc.pop().ok_or(NotFound {});
-}
+if sub_end > sub_base && !fast_frame_fits_u32(sub_base, sub_end, path_len, anc_len) {
 sc.overflow = true;
+}
+if sub_end == sub_base || sc.overflow {
+rt::DirFd::close_quiet(dir);
+fast_unwind_frame(sc, sub_base, name_base, parent_path_len, anc_base);
 return;
 }
 let keep_fd: i32 = if *open_fds < cfg.open_cap || (cfg.open_cap > 0 && { let skip_idx = frames.len() as u64; fast_evict_oldest_fd(frames, skip_idx, open_fds) }) || (!cfg.defer_hl && *open_fds == 0 && sub_end == sub_base + 1) {
@@ -1058,13 +1027,12 @@ if idx >= frames[fi as usize].sub_end {
 let mut raw: i32 = fast_take_frame_fd(frames, fi, open_fds);
 fast_close_raw_if_open(&mut raw);
 let f: FastFrame = match frames.pop().ok_or(NotFound {}) { Ok(v) => v, Err(NotFound {  }) => return false, };
-sc.subs.truncate(f.sub_base as u64 as usize);
-sc.sub_names.truncate(f.name_base as usize);
-sc.path_buf.truncate(f.parent_path_len as u64 as usize);
-if f.has_anc {
-let _ = sc.anc.pop().ok_or(NotFound {});
-let _ = sc.anc.pop().ok_or(NotFound {});
-}
+let anc_base: u64 = if f.has_anc {
+sc.anc.len() as u64 - 2
+} else {
+sc.anc.len() as u64
+};
+fast_unwind_frame(sc, f.sub_base as u64, f.name_base, f.parent_path_len, anc_base);
 return false;
 }
 let next_idx: u32 = idx + 1;
@@ -1080,7 +1048,7 @@ fast_take_frame_fd(frames, fi, open_fds)
 let end_26__ = {
 let sub: FastSub = sc.subs[idx as u64 as usize];
 sc.path_buf.truncate(parent_plen as u64 as usize);
-push_path_sep_if_needed(&mut sc.path_buf);
+push_path_sep_if_needed(&mut sc.path_buf, rt::path::host_flavor());
 let noff: u64 = sub.name_off;
 rt::push_bytes(&mut sc.path_buf, &sc.sub_names[noff as usize..(noff + sub.name_len as u64) as usize]);
 let opened: Result<DirFd, i32> = fast_open_child(frames, fi, parent_raw, sub, open_fds, sc);
@@ -1178,29 +1146,22 @@ pub(crate) fn fast_mt_worker(cfg: FastSumCfg, ch: &Channel<FastJob>, out_cnt: &A
 let mut wcfg: FastSumCfg = cfg;
 let mut sc: FastScratch = sc_in;
 let mut frames: Vec<FastFrame> = Vec::new();
-let mut job_box: Vec<FastJob> = Vec::with_capacity(1);
 loop {
-let mut is_closed: bool = false;
-job_box.clear();
-match ch.try_recv() {
-Ok(value) => job_box.push(value),
-Err(error) => if error == TryRecvError::Closed {
-is_closed = true;
-},
-}
-if is_closed {
+let job: FastJob = match ch.try_recv() {
+Ok(value) => value,
+Err(error) => {
+if error == TryRecvError::Closed {
 break;
 }
-if job_box.is_empty() {
 let _ = idle.fetch_add(1, rt::sync::Ordering::AcqRel);
 let got: Option<FastJob> = ch.recv().ok();
 let _ = idle.fetch_sub(1, rt::sync::Ordering::AcqRel);
 match got {
-Some(j) => job_box.push(j),
+Some(j) => j,
 None => break,
 }
-}
-let job: FastJob = match job_box.pop().ok_or(NotFound {}) { Ok(v) => v, Err(NotFound {  }) => break, };
+},
+};
 let FastJob { path, anc, need_stat, dev, ino, ticket, parent_ticket, entry_ord, depth, pre_dsize, leaf_len } = job;
 let opened: Result<DirFd, i32> = match 'try_33: {
 Ok(Ok(match rt::DirFd::open_path_bytes(&path, false) { Ok(v) => v, Err(e) => break 'try_33 Err(e) }))
@@ -1297,7 +1258,6 @@ pub(crate) fn fast_merge_and_replay_mt(cfg: FastSumCfg, outs: Vec<FastScratch>) 
 let mut total: u64 = 0;
 let mut errors: u64 = 0;
 let mut total_hl: u64 = 0;
-let mut total_def: u64 = 0;
 for w in 0..outs.len() as u64 {
 if outs[w as usize].overflow {
 return None;
@@ -1305,24 +1265,19 @@ return None;
 total = add_sat(total, outs[w as usize].total);
 errors += outs[w as usize].errors;
 total_hl += outs[w as usize].hl_hits.len() as u64;
-total_def += outs[w as usize].deferred_jobs.len() as u64;
 }
 let mut seen: FastInoSet = FastInoSet::with_capacity(total_hl);
-if total_hl > 0 {
-for w in 0..outs.len() as u64 {
-for k in 0..outs[w as usize].hl_hits.len() as u64 {
-let h: FastHl = outs[w as usize].hl_hits[k as usize];
+let mut diags: Vec<ScanErrDiag> = Vec::new();
+let mut deferred: Vec<FastJob> = Vec::new();
+let mut saved_excl: Vec<FastExcl> = Vec::new();
+for ws in outs {
+let FastScratch { hl_hits: whl, diags: wd, deferred_jobs: wdef, fast_excl: wfx, .. } = ws;
+for k in 0..whl.len() as u64 {
+let h: FastHl = whl[k as usize];
 if !seen.take(h.dev, h.ino) {
 total = add_sat(total, h.size);
 }
 }
-}
-}
-let mut diags: Vec<ScanErrDiag> = Vec::new();
-let mut deferred: Vec<FastJob> = Vec::with_capacity(total_def as usize);
-let mut saved_excl: Vec<FastExcl> = Vec::new();
-for ws in outs {
-let FastScratch { diags: wd, deferred_jobs: wdef, fast_excl: wfx, .. } = ws;
 if saved_excl.is_empty() && !wfx.is_empty() {
 saved_excl = wfx;
 }
@@ -1334,7 +1289,9 @@ deferred.push(dj);
 }
 }
 if !deferred.is_empty() {
-let rcfg: FastSumCfg = FastSumCfg { apparent: cfg.apparent, count_links: cfg.count_links, one_file_system: cfg.one_file_system, root_dev: cfg.root_dev, open_cap: 0, defer_hl: false, has_excl: cfg.has_excl };
+let mut rcfg: FastSumCfg = cfg;
+rcfg.open_cap = 0;
+rcfg.defer_hl = false;
 let mut rsc: FastScratch = FastScratch::new();
 rsc.fast_excl = saved_excl;
 rsc.total = total;
@@ -1349,8 +1306,8 @@ rsc.anc = anc;
 rsc.subs.clear();
 rsc.sub_names.clear();
 let mut open_fds: u32 = 0;
-let opened: Result<DirFd, i32> = match 'try_44: {
-Ok(Ok(match rt::DirFd::open_path_bytes(&rsc.path_buf, false) { Ok(v) => v, Err(e) => break 'try_44 Err(e) }))
+let opened: Result<DirFd, i32> = match 'try_43: {
+Ok(Ok(match rt::DirFd::open_path_bytes(&rsc.path_buf, false) { Ok(v) => v, Err(e) => break 'try_43 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 match opened {
 Err(code) => {
@@ -1387,7 +1344,7 @@ pub(crate) fn fast_flat_worker(raw_fd: i32, cfg: FastSumCfg, state: &Mutex<FarmP
 let mut sc: FastScratch = sc_in;
 let mut fdiags: Vec<FlatDiag> = Vec::new();
 let dir: DirFd = rt::DirFd::from_raw(raw_fd);
-let end_45__ = {
+let end_44__ = {
 loop {
 let req: FarmReq = match farm_pull_next(state, &dir) {
 Some(r) => r,
@@ -1413,7 +1370,7 @@ ord += 1;
 (sc, fdiags)
 };
 let _ = rt::DirFd::into_raw(dir);
-end_45__
+end_44__
 }
 
 pub(crate) fn fast_fork_flat(wi: u64, producer_tid: u64, raw_fd: i32, cfg: FastSumCfg, state: &Mutex<FarmPullState>, sc0: FastScratch, outs: &mut Vec<(FastScratch, Vec<FlatDiag>)>) {
@@ -1432,12 +1389,12 @@ let wsm: u8 = sc0.sum_mode;
 let wtk: u32 = sc0.cur_tk;
 let wdp: u32 = sc0.cur_depth;
 let wrep: ReportOpts = sc0.sink.rep_opts;
-rt::tasks::scope(|scope_48__| {
+rt::tasks::scope(|scope_47__| {
 let rest_t: rt::tasks::Task<'_, Result<Vec<(FastScratch, Vec<FlatDiag>)>, std::convert::Infallible>> = {
 let wa = &wa;
 let wfx = &wfx;
 let wp = &wp;
-scope_48__.fork(move || -> Result<_, std::convert::Infallible> { Ok(rt::tasks::run_workers::<(FastScratch, Vec<FlatDiag>)>(wi, |_k| if rt::perf::thread_id() == producer_tid {
+scope_47__.fork(move || -> Result<_, std::convert::Infallible> { Ok(rt::tasks::run_workers::<(FastScratch, Vec<FlatDiag>)>(wi, |_k| if rt::perf::thread_id() == producer_tid {
 let empty_d: Vec<FlatDiag> = Vec::new();
 (FastScratch::new(), empty_d)
 } else {
@@ -1603,18 +1560,18 @@ Some(r) => r,
 None => return None,
 }
 };
-let follow_root: bool = has_trailing_slash_bytes(raw_root);
-let clean_raw: Bytes = clean_root_bytes(raw_root);
-let root_dir: DirFd = match 'try_56: {
+let follow_root: bool = has_trailing_sep_bytes(raw_root, rt::path::host_flavor());
+let clean_raw: Bytes = clean_root_bytes(raw_root, rt::path::host_flavor());
+let root_dir: DirFd = match 'try_55: {
 Ok(if follow_root {
-match rt::DirFd::open_dir_bytes(raw_root) { Ok(v) => v, Err(e) => break 'try_56 Err(e) }
+match rt::DirFd::open_dir_bytes(raw_root) { Ok(v) => v, Err(e) => break 'try_55 Err(e) }
 } else {
-match rt::DirFd::open_dir_nofollow_bytes(&clean_raw) { Ok(v) => v, Err(e) => break 'try_56 Err(e) }
+match rt::DirFd::open_dir_nofollow_bytes(&clean_raw) { Ok(v) => v, Err(e) => break 'try_55 Err(e) }
 })
 } { Ok(v) => v, Err(Errno { .. }) => return None, };
 let mut sc: FastScratch = FastScratch::new();
-let st_code: i32 = match 'try_57: {
-match root_dir.statx_self(rt::os::STATX_BLOCKS | rt::os::STATX_INO, &mut sc.stx) { Ok(v) => v, Err(e) => break 'try_57 Err(e) };
+let st_code: i32 = match 'try_56: {
+match root_dir.statx_self(rt::os::STATX_BLOCKS | rt::os::STATX_INO, &mut sc.stx) { Ok(v) => v, Err(e) => break 'try_56 Err(e) };
 Ok(0)
 } { Ok(v) => v, Err(Errno { code }) => code, };
 if st_code != 0 {
@@ -1680,8 +1637,8 @@ fast_reset_sum_dir(&mut sc);
 }
 let mut cur: DirCursor = rt::DirCursor::new();
 let mut req_cap: u64 = DENT_BUF_BYTES;
-let more_r: Result<bool, i32> = match 'try_59: {
-Ok(Ok(match cur.read_chunk(&cur_dir, &mut sc.buf, req_cap) { Ok(v) => v, Err(e) => break 'try_59 Err(e) }))
+let more_r: Result<bool, i32> = match 'try_58: {
+Ok(Ok(match cur.read_chunk(&cur_dir, &mut sc.buf, req_cap) { Ok(v) => v, Err(e) => break 'try_58 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 match more_r {
 Err(code) => fast_diag_dir(&mut sc, code),
@@ -1708,8 +1665,8 @@ if filled + 1024 >= req_cap && req_cap < FARM_BYTES {
 req_cap *= 2;
 }
 loop {
-let mr: Result<bool, i32> = match 'try_61: {
-Ok(Ok(match cur.read_chunk(&cur_dir, &mut sc.buf, req_cap) { Ok(v) => v, Err(e) => break 'try_61 Err(e) }))
+let mr: Result<bool, i32> = match 'try_60: {
+Ok(Ok(match cur.read_chunk(&cur_dir, &mut sc.buf, req_cap) { Ok(v) => v, Err(e) => break 'try_60 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 match mr {
 Err(code) => {
@@ -1750,12 +1707,12 @@ break;
 if nsub == 1 && depth < FAST_PEEL_MAX_DEPTH {
 let sub: FastSub = sc.subs[0];
 let ptk: u32 = sc.cur_tk;
-push_path_sep_if_needed(&mut sc.path_buf);
+push_path_sep_if_needed(&mut sc.path_buf, rt::path::host_flavor());
 let noff: u64 = sub.name_off;
 rt::push_bytes(&mut sc.path_buf, &sc.sub_names[noff as usize..(noff + sub.name_len as u64) as usize]);
 fast_set_cur_sub(&mut sc, sub, ptk);
-let opened: Result<DirFd, i32> = match 'try_62: {
-Ok(Ok(match cur_dir.open_dir_at_nofollow_in(&sc.sub_names, noff, sub.name_len as u64) { Ok(v) => v, Err(e) => break 'try_62 Err(e) }))
+let opened: Result<DirFd, i32> = match 'try_61: {
+Ok(Ok(match cur_dir.open_dir_at_nofollow_in(&sc.sub_names, noff, sub.name_len as u64) { Ok(v) => v, Err(e) => break 'try_61 Err(e) }))
 } { Ok(v) => v, Err(Errno { code }) => Err(code), };
 let resolved: Result<DirFd, i32> = match opened {
 Ok(d) => {
@@ -1764,8 +1721,8 @@ Ok(d)
 },
 Err(code) => if code == libc::EMFILE {
 rt::DirFd::close_quiet(cur_dir);
-match 'try_63: {
-Ok(Ok(match rt::DirFd::open_path_bytes(&sc.path_buf, false) { Ok(v) => v, Err(e) => break 'try_63 Err(e) }))
+match 'try_62: {
+Ok(Ok(match rt::DirFd::open_path_bytes(&sc.path_buf, false) { Ok(v) => v, Err(e) => break 'try_62 Err(e) }))
 } { Ok(v) => v, Err(Errno { code: rc }) => Err(rc), }
 } else {
 let praw: i32 = rt::DirFd::into_raw(cur_dir);

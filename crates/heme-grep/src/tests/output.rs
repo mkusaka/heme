@@ -1458,11 +1458,11 @@ let mut o_vcrlf: Options = argv_opts(&[Str::lit("--crlf"), Str::lit("--vimgrep")
 apply_output_defaults(&mut o_vcrlf, OutputEnv { stdout_tty: false, single_file: false, sole_stdin: false });
 assert_eq!(&*whole_out(&d, &o_vcrlf)?, "a.txt:2:1:XX\r\n");
 // P1-3: glob_prefix_with_cwd strips $PWD/ and repeated ./ prefixes without dropping absolute roots.
-assert_eq!(&*glob_prefix_with_cwd("/work/repo/apps/bgrep/", "/work/repo"), "apps/bgrep");
-assert_eq!(&*glob_prefix_with_cwd("/work/repo/", "/work/repo"), "");
-assert_eq!(&*glob_prefix_with_cwd("/other/dir/apps/bgrep/", "/work/repo"), "/other/dir/apps/bgrep");
-assert_eq!(&*glob_prefix_with_cwd("././apps/bgrep/", ""), "apps/bgrep");
-let gp_under: Str = make_glob_parent(&glob_prefix_with_cwd("/work/repo/apps/bgrep/", "/work/repo"), b"");
+assert_eq!(&*glob_prefix_with_cwd("/work/repo/apps/bgrep/", "/work/repo", rt::path::host_flavor()), "apps/bgrep");
+assert_eq!(&*glob_prefix_with_cwd("/work/repo/", "/work/repo", rt::path::host_flavor()), "");
+assert_eq!(&*glob_prefix_with_cwd("/other/dir/apps/bgrep/", "/work/repo", rt::path::host_flavor()), "/other/dir/apps/bgrep");
+assert_eq!(&*glob_prefix_with_cwd("././apps/bgrep/", "", rt::path::host_flavor()), "apps/bgrep");
+let gp_under: Str = make_glob_parent(&glob_prefix_with_cwd("/work/repo/apps/bgrep/", "/work/repo", rt::path::host_flavor()), b"");
 let mut gs1: heme_walk::EntryScratch = heme_walk::EntryScratch::new();
 let o_g1: Options = argv_opts(&[Str::lit("-g"), Str::lit("apps/bgrep/cli.blood"), Str::lit("x")])?;
 assert!(heme_walk::allowed_entry(&o_g1.globs, gp_under.as_bytes(), b"cli.blood", heme_walk::EntryKind::File, &mut gs1));
@@ -1584,6 +1584,58 @@ Ok(())
 }
 
 #[test]
+fn vimgrep_v_emits_one_row_per_match_on_context_lines() {
+rt::testing::check(|| {
+assert_eq!(&*whole_out("b\naa\n", &t_opts(&[Str::lit("--vimgrep"), Str::lit("-v"), Str::lit("-A1"), Str::lit("a")])?)?, "a.txt:1:b\na.txt-2-1-aa\na.txt-2-2-aa\n");
+assert_eq!(&*whole_out("aa\nb\naa\n", &t_opts(&[Str::lit("--vimgrep"), Str::lit("-v"), Str::lit("-B1"), Str::lit("a")])?)?, "a.txt-1-1-aa\na.txt-1-2-aa\na.txt:2:b\n");
+assert_eq!(&*whole_out("aa\nb\naa\n", &t_opts(&[Str::lit("--vimgrep"), Str::lit("-v"), Str::lit("-C1"), Str::lit("a")])?)?, "a.txt-1-1-aa\na.txt-1-2-aa\na.txt:2:b\na.txt-3-1-aa\na.txt-3-2-aa\n");
+assert_eq!(&*whole_out("b\naa\n", &t_opts(&[Str::lit("--vimgrep"), Str::lit("--no-column"), Str::lit("-v"), Str::lit("-A1"), Str::lit("a")])?)?, "a.txt:1:b\na.txt-2-aa\na.txt-2-aa\n");
+assert_eq!(&*whole_out("b\naa\n", &t_opts(&[Str::lit("--vimgrep"), Str::lit("-o"), Str::lit("-v"), Str::lit("-A1"), Str::lit("a")])?)?, "a.txt:1:b\na.txt-2-1-a\na.txt-2-2-a\n");
+assert_eq!(&*whole_out("b\naa\n", &t_opts(&[Str::lit("--vimgrep"), Str::lit("-v"), Str::lit("-A1"), Str::lit("-r"), Str::lit("XX"), Str::lit("a")])?)?, "a.txt:1:b\na.txt-2-1-XXXX\na.txt-2-3-XXXX\n");
+assert_eq!(&*whole_out("b\naa\n", &t_opts(&[Str::lit("--vimgrep"), Str::lit("-v"), Str::lit("-A1"), Str::lit("--field-context-separator"), Str::lit("|"), Str::lit("a")])?)?, "a.txt:1:b\na.txt|2|1|aa\na.txt|2|2|aa\n");
+assert_eq!(&*whole_out("b\naa\n", &t_opts(&[Str::lit("--vimgrep"), Str::lit("-v"), Str::lit("-A1"), Str::lit("-b"), Str::lit("a")])?)?, "a.txt:1:0:b\na.txt-2-1-2-aa\na.txt-2-2-3-aa\n");
+assert_eq!(&*whole_out("b\naa\nc\n", &t_opts(&[Str::lit("--vimgrep"), Str::lit("-C1"), Str::lit("a")])?)?, "a.txt-1-b\na.txt:2:1:aa\na.txt:2:2:aa\na.txt-3-c\n");
+Ok(())
+});
+}
+
+#[test]
+fn null_data_v_context_probes_full_nul_delimited_records() {
+rt::testing::check(|| {
+let two = "b\x00a\na\x00";
+let lead_nl = "b\x00x\na\x00";
+let one = "b\x00a\x00";
+assert_eq!(&*whole_out(two, &t_opts(&[Str::lit("--null-data"), Str::lit("--vimgrep"), Str::lit("-v"), Str::lit("-A1"), Str::lit("a")])?)?, "a.txt:1:b\x00a.txt-2-1-a\na\x00a.txt-2-3-a\na\x00");
+assert_eq!(&*whole_out(lead_nl, &t_opts(&[Str::lit("--null-data"), Str::lit("--vimgrep"), Str::lit("-v"), Str::lit("-A1"), Str::lit("a")])?)?, "a.txt:1:b\x00a.txt-2-3-x\na\x00");
+assert_eq!(&*whole_out(lead_nl, &t_opts(&[Str::lit("--null-data"), Str::lit("--vimgrep"), Str::lit("-b"), Str::lit("-v"), Str::lit("-A1"), Str::lit("a")])?)?, "a.txt:1:0:b\x00a.txt-2-3-4-x\na\x00");
+assert_eq!(&*whole_out(two, &argv_opts(&[Str::lit("-I"), Str::lit("-n"), Str::lit("--null-data"), Str::lit("-o"), Str::lit("-v"), Str::lit("-A1"), Str::lit("a")])?)?, "1:b\x002-a\x002-a\x00");
+assert_eq!(&*whole_out(two, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("--null-data"), Str::lit("-v"), Str::lit("-A1"), Str::lit("-r"), Str::lit("X"), Str::lit("a")])?)?, "b\x00X\nX\x00");
+assert_eq!(&*whole_out(one, &t_opts(&[Str::lit("--null-data"), Str::lit("--vimgrep"), Str::lit("-v"), Str::lit("-A1"), Str::lit("a$")])?)?, "a.txt:1:b\x00a.txt-2-1-a\x00");
+let col_opts = argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("--null-data"), Str::lit("--color=always"), Str::lit("-v"), Str::lit("-A1"), Str::lit("[^b]")])?;
+assert_eq!(&*whole_out_color(one, &col_opts, true)?, "b\x00\x1b[0m\x1b[1m\x1b[31ma\x1b[0m\x00");
+let js = whole_out(lead_nl, &t_opts(&[Str::lit("--null-data"), Str::lit("--json"), Str::lit("-v"), Str::lit("-A1"), Str::lit("a")])?)?;
+assert!(js.contains("\"submatches\":[{\"match\":{\"text\":\"a\"},\"start\":2,\"end\":3}]"));
+// Dense PCRE2 matches in a single trailing context record after `-m1` stay linear and exact.
+let mut dense = Bytes::with_capacity(4104);
+rt::push_bytes(&mut dense, b"b\x00a\n");
+for _ in 0u64..4096 {
+rt::push_byte(&mut dense, b'a');
+}
+rt::push_byte(&mut dense, 0);
+let pcre_opts = argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("--null-data"), Str::lit("-P"), Str::lit("-v"), Str::lit("-m1"), Str::lit("-A1"), Str::lit("-o"), Str::lit("a")])?;
+let dense_out = whole_out(&bytes_to_str(&dense)?, &pcre_opts)?;
+assert_eq!(dense_out.len() as u64, 2 + 4097 * 2);
+// Reusing `block_end` keeps exact enclosing line ends across same-line and cross-line hits.
+let ml_opts = argv_opts(&[Str::lit("-U"), Str::lit("a")])?;
+let ml_e = Engine::new(&ml_opts)?;
+let ml_spans = collect_multiline_spans(b"aa\na", &ml_opts, &ml_e)?;
+assert_eq!(ml_spans.len() as u64, 3);
+assert!(ml_spans[0].block_end == 3 && ml_spans[1].block_end == 3 && ml_spans[2].block_end == 4);
+Ok(())
+});
+}
+
+#[test]
 fn u_o_trim_trims_each_multi_line_segment_before_max_columns() {
 rt::testing::check(|| {
 let o: Options = argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-U"), Str::lit("-o"), Str::lit("--trim"), Str::lit("alpha\n +beta")])?;
@@ -1653,34 +1705,34 @@ Ok(())
 fn regression_crlf_terminates_c_count_matches_and_l_records_with_crlf() {
 rt::testing::check(|| {
 {
-let _layer_76 = rt::tasks::deterministic();
-let _layer_77 = rt::sys::SystemFs::provide();
-let _layer_78 = rt::sys::SystemStdio::provide();
-let _layer_79 = EmptyEnv::provide();
+let _layer_77 = rt::tasks::deterministic();
+let _layer_78 = rt::sys::SystemFs::provide();
+let _layer_79 = rt::sys::SystemStdio::provide();
+let _layer_80 = EmptyEnv::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_crlf")?;
-let end_75__ = 'defer_75: {
+let end_76__ = 'defer_76: {
 let f: Str = t_host_join(&root, "c.txt");
-match rt::sys::fs::write(&f, &text("x\r\nneedle\r\n")) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) };
+match rt::sys::fs::write(&f, &text("x\r\nneedle\r\n")) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) };
 let mut scratch: Bytes = Bytes::with_capacity(READ_BLOCK as usize);
 let mut sink: Bytes = Bytes::new();
 let mut ctx: Ctx = Ctx::new(0, 0);
-let o_c: Options = match argv_opts(&[Str::lit("--crlf"), Str::lit("-c"), Str::lit("--no-filename"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) };
-let _hc: FileHit = match search_file(f.clone().as_bytes(), &o_c, &(match Engine::new(&o_c) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) };
-assert_eq!(&*(match bytes_to_str(&sink) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) }), "1\r\n");
+let o_c: Options = match argv_opts(&[Str::lit("--crlf"), Str::lit("-c"), Str::lit("--no-filename"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) };
+let _hc: FileHit = match search_file(f.clone().as_bytes(), &o_c, &(match Engine::new(&o_c) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) };
+assert_eq!(&*(match bytes_to_str(&sink) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) }), "1\r\n");
 sink.clear();
-let o_m: Options = match argv_opts(&[Str::lit("--crlf"), Str::lit("--count-matches"), Str::lit("--no-filename"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) };
-let _hm: FileHit = match search_file(f.clone().as_bytes(), &o_m, &(match Engine::new(&o_m) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) };
-assert_eq!(&*(match bytes_to_str(&sink) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) }), "1\r\n");
-let (m_l, err_l, _t, out_l) = match run_par_dir(&root.clone(), &(match argv_opts(&[Str::lit("--crlf"), Str::lit("-l"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) }), false, 1) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) };
+let o_m: Options = match argv_opts(&[Str::lit("--crlf"), Str::lit("--count-matches"), Str::lit("--no-filename"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) };
+let _hm: FileHit = match search_file(f.clone().as_bytes(), &o_m, &(match Engine::new(&o_m) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) };
+assert_eq!(&*(match bytes_to_str(&sink) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) }), "1\r\n");
+let (m_l, err_l, _t, out_l) = match run_par_dir(&root.clone(), &(match argv_opts(&[Str::lit("--crlf"), Str::lit("-l"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) }), false, 1) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) };
 assert!(m_l && !err_l && out_l == rt::text(&[&f, &"\r\n"]));
 // --files keeps its plain '\n' under --crlf, matching ripgrep.
-let (m_f, err_f, _tf, out_f) = match run_par_dir(&root, &(match argv_opts(&[Str::lit("--crlf"), Str::lit("--files")]) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) }), false, 1) { Ok(v) => v, Err(e) => break 'defer_75 Err(e.into()) };
+let (m_f, err_f, _tf, out_f) = match run_par_dir(&root, &(match argv_opts(&[Str::lit("--crlf"), Str::lit("--files")]) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) }), false, 1) { Ok(v) => v, Err(e) => break 'defer_76 Err(e.into()) };
 assert!(m_f && !err_f && out_f == rt::text(&[&f, &"\n"]));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_75__
+end_76__
 }
 });
 }
@@ -1999,8 +2051,8 @@ let (h_nc, o_nc) = cli_run_slice(&[Str::lit("--no-config"), Str::lit("--auto-hyb
 assert!(h_nc.matched && o_nc == "foo\n");
 let (h_ea, o_ea) = cli_run_slice(&[Str::lit("--engine"), Str::lit("auto"), Str::lit("-o"), Str::lit("(?<=foo)\\d+")], "foo99\n", "f.txt", true)?;
 assert!(h_ea.matched && o_ea == "99\n");
-let bad_eng: bool = match 'try_81: {
-let _ = match argv_opts(&[Str::lit("--engine"), Str::lit("bogus"), Str::lit("foo")]) { Ok(v) => v, Err(e) => break 'try_81 Err(e) };
+let bad_eng: bool = match 'try_82: {
+let _ = match argv_opts(&[Str::lit("--engine"), Str::lit("bogus"), Str::lit("foo")]) { Ok(v) => v, Err(e) => break 'try_82 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Fault::Usage(..)) => true, Err(Fault::Help | Fault::Version | Fault::TypeList) => false, };
 assert!(bad_eng);
@@ -2027,29 +2079,29 @@ let (hu0, ou0) = cli_run_slice(&[Str::lit("-U"), Str::lit("-c"), Str::lit("--inc
 assert!(!hu0.matched && ou0 == "a.txt:0\n");
 // Walked directory: emits path:0 for text misses, skips binary files.
 {
-let _layer_83 = rt::tasks::deterministic();
-let _layer_84 = rt::sys::SystemFs::provide();
-let _layer_85 = FakePipe::provide();
+let _layer_84 = rt::tasks::deterministic();
+let _layer_85 = rt::sys::SystemFs::provide();
+let _layer_86 = FakePipe::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_top8_iz")?;
-let end_82__ = 'defer_82: {
-match rt::sys::fs::write(&rt::path::join(&root, "a.txt"), &"hello\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_82 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "b.txt"), &"world\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_82 Err(e.into()) };
+let end_83__ = 'defer_83: {
+match rt::sys::fs::write(&rt::path::join(&root, "a.txt"), &"hello\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "b.txt"), &"world\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
 let bin: Vec<u8> = vec![97, 0, 98, 10];
-match rt::sys::fs::write(&rt::path::join(&root, "bin.dat"), &bin) { Ok(v) => v, Err(e) => break 'defer_82 Err(e.into()) };
-let mut opts: Options = match argv_opts(&[Str::lit("-c"), Str::lit("--include-zero"), Str::lit("hello"), root.clone()]) { Ok(v) => v, Err(e) => break 'defer_82 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "bin.dat"), &bin) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+let mut opts: Options = match argv_opts(&[Str::lit("-c"), Str::lit("--include-zero"), Str::lit("hello"), root.clone()]) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
 apply_output_defaults(&mut opts, OutputEnv { stdout_tty: false, single_file: false, sole_stdin: false });
 let mut tot: Totals = Totals { searches: 0, matched_files: 0, bytes: 0, lines: 0, matches: 0, bytes_printed: 0, elapsed_ns: 0 };
 let mut sink: Bytes = Bytes::new();
 let mut ctx: Ctx = Ctx::new(0, 0);
-let res: ParDirOutcome = match par_search_dir(root.as_bytes(), RootPrefix::Keep, &None, &[], &opts, &(match Engine::new(&opts) { Ok(v) => v, Err(e) => break 'defer_82 Err(e.into()) }), false, 1, SinkMode::Buffer, &mut tot, &mut sink, &mut ctx) { Ok(v) => v, Err(e) => break 'defer_82 Err(e.into()) };
+let res: ParDirOutcome = match par_search_dir(root.as_bytes(), RootPrefix::Keep, &None, &[], &opts, &(match Engine::new(&opts) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) }), false, 1, SinkMode::Buffer, &mut tot, &mut sink, &mut ctx) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
 let out: Str = rt::text::from_utf8_lossy(&sink);
 assert!(res.matched);
 assert!(out.contains("a.txt:1\n") && out.contains("b.txt:0\n") && !out.contains("bin.dat"));
 Ok(())
 };
 t_cleanup(&root);
-end_82__
+end_83__
 }
 });
 }
@@ -2200,12 +2252,12 @@ assert!(matches!(heme_regex::pcre_literal_nl_at("[^a[b\n]"), None));
 assert!(matches!(heme_regex::pcre_literal_nl_at("(?x) foo # comment\n bar"), None));
 // File-backed tests: P1-3 (`-U --json` binary), P2-1 (`include:html,css` & `-t all`), P2-4 (`-E` edge cases).
 {
-let _layer_88 = rt::tasks::deterministic();
-let _layer_89 = rt::sys::SystemFs::provide();
-let _layer_90 = FakePipe::provide();
+let _layer_89 = rt::tasks::deterministic();
+let _layer_90 = rt::sys::SystemFs::provide();
+let _layer_91 = FakePipe::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_pass2")?;
-let end_86__ = 'defer_86: {
+let end_87__ = 'defer_87: {
 // P1-3: `-U --json` on explicit binary file preserves real line numbers, binary_offset, and bytes_searched.
 let p_bin: Str = rt::path::join(&root, "ml_bin.bin");
 let mut bin_bytes: Vec<u8> = "pre1\npre2\nfoo\nbar\n".as_bytes().to_vec();
@@ -2213,13 +2265,13 @@ bin_bytes.push(0);
 for &b in "after_nul\nfoo\nbar\n".as_bytes().to_vec().iter() {
 bin_bytes.push(b);
 }
-match rt::sys::fs::write(&p_bin, &bin_bytes) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
-let mut o_bj: Options = match argv_opts(&[Str::lit("-U"), Str::lit("--json"), Str::lit("foo\\nbar"), p_bin.clone()]) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+match rt::sys::fs::write(&p_bin, &bin_bytes) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
+let mut o_bj: Options = match argv_opts(&[Str::lit("-U"), Str::lit("--json"), Str::lit("foo\\nbar"), p_bin.clone()]) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 apply_output_defaults(&mut o_bj, OutputEnv { stdout_tty: false, single_file: true, sole_stdin: false });
 let mut scratch: Bytes = Bytes::new();
 let mut sink: Bytes = Bytes::new();
 let mut ctx: Ctx = Ctx::new(0, 0);
-let h_bj: FileHit = match search_file(p_bin.as_bytes(), &o_bj, &(match Engine::new(&o_bj) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+let h_bj: FileHit = match search_file(p_bin.as_bytes(), &o_bj, &(match Engine::new(&o_bj) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 let js_out: Str = rt::text::from_utf8_lossy(&sink);
 assert!(h_bj.matched && h_bj.searched == 18);
 assert!(js_out.contains("\"line_number\":3"));
@@ -2228,58 +2280,58 @@ assert!(js_out.contains("\"binary_offset\":18"));
 assert!(js_out.contains("\"bytes_searched\":18"));
 // P2-1: `--type-add web2:include:html,css` and `-t all` / `-T all`.
 let tdir: Str = rt::path::join(&root, "tdir");
-match rt::sys::fs::create_dir(&tdir) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&tdir, "a.html"), &"needle\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&tdir, "b.css"), &"needle\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&tdir, "c.rs"), &"needle\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&tdir, "d.unknownext"), &"needle\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
-let o_web2: Options = match argv_opts(&[Str::lit("--type-add"), Str::lit("web2:include:html,css"), Str::lit("-t"), Str::lit("web2"), Str::lit("needle"), tdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+match rt::sys::fs::create_dir(&tdir) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&tdir, "a.html"), &"needle\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&tdir, "b.css"), &"needle\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&tdir, "c.rs"), &"needle\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&tdir, "d.unknownext"), &"needle\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
+let o_web2: Options = match argv_opts(&[Str::lit("--type-add"), Str::lit("web2:include:html,css"), Str::lit("-t"), Str::lit("web2"), Str::lit("needle"), tdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 assert!(type_filter_allows_bytes(&o_web2.types, b"a.html"));
 assert!(type_filter_allows_bytes(&o_web2.types, b"b.css"));
 assert!(!type_filter_allows_bytes(&o_web2.types, b"c.rs"));
-let o_tall: Options = match argv_opts(&[Str::lit("-t"), Str::lit("all"), Str::lit("--files"), tdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+let o_tall: Options = match argv_opts(&[Str::lit("-t"), Str::lit("all"), Str::lit("--files"), tdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 assert!(type_filter_allows_bytes(&o_tall.types, b"a.html"));
 assert!(type_filter_allows_bytes(&o_tall.types, b"b.css"));
 assert!(type_filter_allows_bytes(&o_tall.types, b"c.rs"));
 assert!(!type_filter_allows_bytes(&o_tall.types, b"d.unknownext"));
-let o_notall: Options = match argv_opts(&[Str::lit("-T"), Str::lit("all"), Str::lit("--files"), tdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+let o_notall: Options = match argv_opts(&[Str::lit("-T"), Str::lit("all"), Str::lit("--files"), tdir.clone()]) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 assert!(!type_filter_allows_bytes(&o_notall.types, b"a.html"));
 assert!(type_filter_allows_bytes(&o_notall.types, b"d.unknownext"));
 // P2-4: `-E latin1` (`0x80 -> €`), `-E ascii`, `-E utf-8` invalid -> U+FFFD, UTF-16 BOM precedence.
 let p_l1: Str = rt::path::join(&root, "l1.txt");
 let l1_raw: Vec<u8> = vec![0x80, 10];
-match rt::sys::fs::write(&p_l1, &l1_raw) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+match rt::sys::fs::write(&p_l1, &l1_raw) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 sink.clear();
-let mut o_l1: Options = match argv_opts(&[Str::lit("-E"), Str::lit("latin1"), Str::lit("€"), p_l1.clone()]) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+let mut o_l1: Options = match argv_opts(&[Str::lit("-E"), Str::lit("latin1"), Str::lit("€"), p_l1.clone()]) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 apply_output_defaults(&mut o_l1, OutputEnv { stdout_tty: false, single_file: true, sole_stdin: false });
-let h_l1: FileHit = match search_file(p_l1.clone().as_bytes(), &o_l1, &(match Engine::new(&o_l1) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+let h_l1: FileHit = match search_file(p_l1.clone().as_bytes(), &o_l1, &(match Engine::new(&o_l1) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 assert!(h_l1.matched && rt::text::from_utf8_lossy(&sink) == "€\n");
 sink.clear();
-let mut o_asc: Options = match argv_opts(&[Str::lit("-E"), Str::lit("ascii"), Str::lit("€"), p_l1.clone()]) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+let mut o_asc: Options = match argv_opts(&[Str::lit("-E"), Str::lit("ascii"), Str::lit("€"), p_l1.clone()]) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 apply_output_defaults(&mut o_asc, OutputEnv { stdout_tty: false, single_file: true, sole_stdin: false });
-let h_asc: FileHit = match search_file(p_l1.as_bytes(), &o_asc, &(match Engine::new(&o_asc) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+let h_asc: FileHit = match search_file(p_l1.as_bytes(), &o_asc, &(match Engine::new(&o_asc) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 assert!(h_asc.matched && rt::text::from_utf8_lossy(&sink) == "€\n");
 let p_badu8: Str = rt::path::join(&root, "bad_u8.txt");
 let bad_raw: Vec<u8> = vec![111, 107, 0xFF, 0x80, 104, 105, 116, 10];
-match rt::sys::fs::write(&p_badu8, &bad_raw) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+match rt::sys::fs::write(&p_badu8, &bad_raw) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 sink.clear();
-let mut o_u8: Options = match argv_opts(&[Str::lit("-E"), Str::lit("utf-8"), Str::lit("hit"), p_badu8.clone()]) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+let mut o_u8: Options = match argv_opts(&[Str::lit("-E"), Str::lit("utf-8"), Str::lit("hit"), p_badu8.clone()]) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 apply_output_defaults(&mut o_u8, OutputEnv { stdout_tty: false, single_file: true, sole_stdin: false });
-let h_u8: FileHit = match search_file(p_badu8.as_bytes(), &o_u8, &(match Engine::new(&o_u8) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+let h_u8: FileHit = match search_file(p_badu8.as_bytes(), &o_u8, &(match Engine::new(&o_u8) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 assert!(h_u8.matched && rt::text::from_utf8_lossy(&sink) == "ok\u{FFFD}\u{FFFD}hit\n");
 // UTF-16BE BOM overrides explicit `-E utf-16le` and `-E utf-8`.
 let p_be: Str = rt::path::join(&root, "bom_be.txt");
 let be_raw: Vec<u8> = vec![0xFE, 0xFF, 0, 104, 0, 105, 0, 10];
-match rt::sys::fs::write(&p_be, &be_raw) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+match rt::sys::fs::write(&p_be, &be_raw) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 sink.clear();
-let mut o_be: Options = match argv_opts(&[Str::lit("-E"), Str::lit("utf-16le"), Str::lit("hi"), p_be.clone()]) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+let mut o_be: Options = match argv_opts(&[Str::lit("-E"), Str::lit("utf-16le"), Str::lit("hi"), p_be.clone()]) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 apply_output_defaults(&mut o_be, OutputEnv { stdout_tty: false, single_file: true, sole_stdin: false });
-let h_be: FileHit = match search_file(p_be.as_bytes(), &o_be, &(match Engine::new(&o_be) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_86 Err(e.into()) };
+let h_be: FileHit = match search_file(p_be.as_bytes(), &o_be, &(match Engine::new(&o_be) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_87 Err(e.into()) };
 assert!(h_be.matched && rt::text::from_utf8_lossy(&sink) == "hi\n");
 Ok(())
 };
 t_cleanup(&root);
-end_86__
+end_87__
 }
 });
 }
@@ -2324,13 +2376,13 @@ fn top8_10_skeptical_pass_3_all_8_regressions_p3_p0_1_5_p3_p2_1_3() {
 rt::testing::check(|| {
 // P3-P0-1: \K inside lookarounds is rejected cleanly (Refused -> exit 2).
 let o_k1: Options = argv_opts(&[Str::lit("-P"), Str::lit("-o"), Str::lit("ab(?=cd\\K)c")])?;
-assert!((match 'try_91: {
-let _ = match Engine::new(&o_k1) { Ok(v) => v, Err(e) => break 'try_91 Err(e) };
+assert!((match 'try_92: {
+let _ = match Engine::new(&o_k1) { Ok(v) => v, Err(e) => break 'try_92 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(heme_regex::Refused { .. }) => true, }));
 let o_k2: Options = argv_opts(&[Str::lit("-P"), Str::lit("-o"), Str::lit("(?=a\\K)")])?;
-assert!((match 'try_92: {
-let _ = match Engine::new(&o_k2) { Ok(v) => v, Err(e) => break 'try_92 Err(e) };
+assert!((match 'try_93: {
+let _ = match Engine::new(&o_k2) { Ok(v) => v, Err(e) => break 'try_93 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(heme_regex::Refused { .. }) => true, }));
 // P3-P0-2: exact repeat {20} >= 17 followed by literal + lookahead.
@@ -2368,53 +2420,53 @@ assert!(h_p22b.matched && o_p22b == "ab[a]a\n");
 // P3-P2-3: raw-NUL multiline slice behavior matching rg (-U '^bar\nbaz' misses on "foo\0bar\nbaz\n",
 // while preserving -a/--text and binary file matches notice semantics).
 {
-let _layer_95 = rt::tasks::deterministic();
-let _layer_96 = rt::sys::SystemFs::provide();
-let _layer_97 = FakePipe::provide();
+let _layer_96 = rt::tasks::deterministic();
+let _layer_97 = rt::sys::SystemFs::provide();
+let _layer_98 = FakePipe::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_pass3")?;
-let end_93__ = 'defer_93: {
+let end_94__ = 'defer_94: {
 let p_nul: Str = rt::path::join(&root, "nul_ml.dat");
 let mut raw_nul: Vec<u8> = "foo".as_bytes().to_vec();
 raw_nul.push(0);
 for &b in "bar\nbaz\n".as_bytes().to_vec().iter() {
 raw_nul.push(b);
 }
-match rt::sys::fs::write(&p_nul, &raw_nul) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+match rt::sys::fs::write(&p_nul, &raw_nul) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) };
 let mut scratch: Bytes = Bytes::new();
 let mut sink: Bytes = Bytes::new();
 let mut ctx: Ctx = Ctx::new(0, 0);
 // 1. -U '^bar\nbaz' must NOT match after mid-line NUL (human, -c, and -a).
-let mut o_miss: Options = match argv_opts(&[Str::lit("-U"), Str::lit("^bar\\nbaz"), p_nul.clone()]) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+let mut o_miss: Options = match argv_opts(&[Str::lit("-U"), Str::lit("^bar\\nbaz"), p_nul.clone()]) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) };
 apply_output_defaults(&mut o_miss, OutputEnv { stdout_tty: false, single_file: true, sole_stdin: false });
-let h_miss: FileHit = match search_file(p_nul.clone().as_bytes(), &o_miss, &(match Engine::new(&o_miss) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+let h_miss: FileHit = match search_file(p_nul.clone().as_bytes(), &o_miss, &(match Engine::new(&o_miss) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) };
 assert!(!h_miss.matched && sink.is_empty());
 sink.clear();
-let mut o_mc: Options = match argv_opts(&[Str::lit("-U"), Str::lit("-c"), Str::lit("^bar\\nbaz"), p_nul.clone()]) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+let mut o_mc: Options = match argv_opts(&[Str::lit("-U"), Str::lit("-c"), Str::lit("^bar\\nbaz"), p_nul.clone()]) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) };
 apply_output_defaults(&mut o_mc, OutputEnv { stdout_tty: false, single_file: true, sole_stdin: false });
-let h_mc: FileHit = match search_file(p_nul.clone().as_bytes(), &o_mc, &(match Engine::new(&o_mc) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+let h_mc: FileHit = match search_file(p_nul.clone().as_bytes(), &o_mc, &(match Engine::new(&o_mc) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) };
 assert!(!h_mc.matched && sink.is_empty());
 sink.clear();
-let mut o_ma: Options = match argv_opts(&[Str::lit("-U"), Str::lit("-a"), Str::lit("^bar\\nbaz"), p_nul.clone()]) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+let mut o_ma: Options = match argv_opts(&[Str::lit("-U"), Str::lit("-a"), Str::lit("^bar\\nbaz"), p_nul.clone()]) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) };
 apply_output_defaults(&mut o_ma, OutputEnv { stdout_tty: false, single_file: true, sole_stdin: false });
-let h_ma: FileHit = match search_file(p_nul.clone().as_bytes(), &o_ma, &(match Engine::new(&o_ma) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+let h_ma: FileHit = match search_file(p_nul.clone().as_bytes(), &o_ma, &(match Engine::new(&o_ma) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) };
 assert!(!h_ma.matched && sink.is_empty());
 // 2. -U 'bar\nbaz' DOES match and emits the binary file matches notice (without raw NULs), and -a prints raw text.
 sink.clear();
-let mut o_hit: Options = match argv_opts(&[Str::lit("-U"), Str::lit("bar\\nbaz"), p_nul.clone()]) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+let mut o_hit: Options = match argv_opts(&[Str::lit("-U"), Str::lit("bar\\nbaz"), p_nul.clone()]) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) };
 apply_output_defaults(&mut o_hit, OutputEnv { stdout_tty: false, single_file: true, sole_stdin: false });
-let h_hit: FileHit = match search_file(p_nul.clone().as_bytes(), &o_hit, &(match Engine::new(&o_hit) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+let h_hit: FileHit = match search_file(p_nul.clone().as_bytes(), &o_hit, &(match Engine::new(&o_hit) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) };
 assert!(h_hit.matched);
 assert!(rt::text::contains(&rt::text::from_utf8_lossy(&sink), "binary file matches"));
 sink.clear();
-let mut o_ha: Options = match argv_opts(&[Str::lit("-U"), Str::lit("-a"), Str::lit("bar\\nbaz"), p_nul.clone()]) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+let mut o_ha: Options = match argv_opts(&[Str::lit("-U"), Str::lit("-a"), Str::lit("bar\\nbaz"), p_nul.clone()]) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) };
 apply_output_defaults(&mut o_ha, OutputEnv { stdout_tty: false, single_file: true, sole_stdin: false });
-let h_ha: FileHit = match search_file(p_nul.as_bytes(), &o_ha, &(match Engine::new(&o_ha) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_93 Err(e.into()) };
+let h_ha: FileHit = match search_file(p_nul.as_bytes(), &o_ha, &(match Engine::new(&o_ha) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) }), false, PathOrigin::Explicit, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer) { Ok(v) => v, Err(e) => break 'defer_94 Err(e.into()) };
 assert!(h_ha.matched && sink.len() == 12);
 Ok(())
 };
 t_cleanup(&root);
-end_93__
+end_94__
 }
 });
 }
@@ -2537,13 +2589,13 @@ rt::testing::check(|| {
 // `flush` writes through `std.os.write_raw_all`, so a reader that closes the pipe surfaces as
 // the kernel's EPIPE and every write path -- values, -c lines, --version, help -- lands here.
 {
-let _layer_100 = rt::sys::stdio::BrokenPipe::provide();
+let _layer_101 = rt::sys::stdio::BrokenPipe::provide();
 
 assert_eq!(errno_exit(libc::EPIPE), 2);
 }
 // The full-disk errno takes the same status: a write that did not happen is an I/O error.
 {
-let _layer_101 = rt::sys::stdio::Full::provide();
+let _layer_102 = rt::sys::stdio::Full::provide();
 
 assert_eq!(errno_exit(libc::ENOSPC), 2);
 Ok(())
@@ -2622,42 +2674,42 @@ Ok(())
 fn v0_1_5_r1_no_unicode_makes_w_ascii_only() {
 rt::testing::check(|| {
 {
-let _layer_104 = rt::tasks::deterministic();
-let _layer_105 = rt::sys::SystemFs::provide();
-let _layer_106 = rt::sys::SystemStdio::provide();
+let _layer_105 = rt::tasks::deterministic();
+let _layer_106 = rt::sys::SystemFs::provide();
+let _layer_107 = rt::sys::SystemStdio::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_v015_uni")?;
-let end_103__ = 'defer_103: {
-let p: Str = match t_text(&root, "u.txt", "café word\n") { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
-let (h_def, out_def) = match t_search(&p, &[Str::lit("-I"), Str::lit("-o"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
+let end_104__ = 'defer_104: {
+let p: Str = match t_text(&root, "u.txt", "café word\n") { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
+let (h_def, out_def) = match t_search(&p, &[Str::lit("-I"), Str::lit("-o"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
 assert!(h_def.matched && out_def == "café\nword\n");
-let (h_asc, out_asc) = match t_search(&p, &[Str::lit("-I"), Str::lit("-o"), Str::lit("--no-unicode"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
+let (h_asc, out_asc) = match t_search(&p, &[Str::lit("-I"), Str::lit("-o"), Str::lit("--no-unicode"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
 assert!(h_asc.matched && out_asc == "caf\nword\n");
 // `--no-pcre2-unicode` scopes PCRE2's `\w` to ASCII (`(?-u)`), and `--no-unicode` makes
 // `-w`'s boundary ASCII and `-i` fold ASCII-only.
-let o_np: Options = match t_opts(&[Str::lit("--no-pcre2-unicode"), Str::lit("x")]) { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
+let o_np: Options = match t_opts(&[Str::lit("--no-pcre2-unicode"), Str::lit("x")]) { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
 assert!(o_np.no_unicode);
-let p_pw: Str = match t_text(&root, "p.txt", "café\n") { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
-let (h_p, out_p) = match t_search(&p_pw, &[Str::lit("-I"), Str::lit("-P"), Str::lit("-o"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
+let p_pw: Str = match t_text(&root, "p.txt", "café\n") { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
+let (h_p, out_p) = match t_search(&p_pw, &[Str::lit("-I"), Str::lit("-P"), Str::lit("-o"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
 assert!(h_p.matched && out_p == "café\n");
-let (h_pn, out_pn) = match t_search(&p_pw, &[Str::lit("-I"), Str::lit("-P"), Str::lit("--no-pcre2-unicode"), Str::lit("-o"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
+let (h_pn, out_pn) = match t_search(&p_pw, &[Str::lit("-I"), Str::lit("-P"), Str::lit("--no-pcre2-unicode"), Str::lit("-o"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
 assert!(h_pn.matched && out_pn == "caf\n");
-let p_w2: Str = match t_text(&root, "w2.txt", "aé\n") { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
-let (h_wu, out_wu) = match t_search(&p_w2, &[Str::lit("-I"), Str::lit("-w"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
+let p_w2: Str = match t_text(&root, "w2.txt", "aé\n") { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
+let (h_wu, out_wu) = match t_search(&p_w2, &[Str::lit("-I"), Str::lit("-w"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
 assert!(!h_wu.matched && out_wu.is_empty());
-let (h_wa, out_wa) = match t_search(&p_w2, &[Str::lit("-I"), Str::lit("--no-unicode"), Str::lit("-w"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
+let (h_wa, out_wa) = match t_search(&p_w2, &[Str::lit("-I"), Str::lit("--no-unicode"), Str::lit("-w"), Str::lit("a")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
 assert!(h_wa.matched && out_wa == "aé\n");
-let p_sk: Str = match t_text(&root, "sk.txt", "ſſ\nss\n") { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
-let (h_sk, out_sk) = match t_search(&p_sk, &[Str::lit("-I"), Str::lit("-i"), Str::lit("ss")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
+let p_sk: Str = match t_text(&root, "sk.txt", "ſſ\nss\n") { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
+let (h_sk, out_sk) = match t_search(&p_sk, &[Str::lit("-I"), Str::lit("-i"), Str::lit("ss")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
 assert!(h_sk.matched && out_sk == "ſſ\nss\n");
-let (h_skn, out_skn) = match t_search(&p_sk, &[Str::lit("-I"), Str::lit("--no-unicode"), Str::lit("-i"), Str::lit("ss")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
+let (h_skn, out_skn) = match t_search(&p_sk, &[Str::lit("-I"), Str::lit("--no-unicode"), Str::lit("-i"), Str::lit("ss")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
 assert!(h_skn.matched && out_skn == "ss\n");
-let (h_fix, out_fix) = match t_search(&p, &[Str::lit("-I"), Str::lit("-F"), Str::lit("--no-unicode"), Str::lit("café")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_103 Err(e.into()) };
+let (h_fix, out_fix) = match t_search(&p, &[Str::lit("-I"), Str::lit("-F"), Str::lit("--no-unicode"), Str::lit("café")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
 assert!(h_fix.matched && out_fix.contains("café"));
 Ok(())
 };
 t_cleanup(&root);
-end_103__
+end_104__
 }
 });
 }
@@ -2707,26 +2759,26 @@ Ok((res.matched, rt::text::from_utf8_lossy(&sink)))
 fn v0_1_5_r1_r4_p_no_pcre2_unicode_folds_ascii_only_never_rebuilding_a_unicode_needle() {
 rt::testing::check(|| {
 {
-let _layer_109 = rt::tasks::deterministic();
-let _layer_110 = rt::sys::SystemFs::provide();
-let _layer_111 = rt::sys::SystemStdio::provide();
+let _layer_110 = rt::tasks::deterministic();
+let _layer_111 = rt::sys::SystemFs::provide();
+let _layer_112 = rt::sys::SystemStdio::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_v015_pcrefold")?;
-let end_108__ = 'defer_108: {
-let p: Str = match t_text(&root, "sk.txt", "ſſ\n") { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
+let end_109__ = 'defer_109: {
+let p: Str = match t_text(&root, "sk.txt", "ſſ\n") { Ok(v) => v, Err(e) => break 'defer_109 Err(e.into()) };
 // `MatchFlags.ascii_fold` has to read [[query_no_unicode]]: the literal engine is already
 // built ASCII-only, so a false flag here would rebuild a Unicode fold needle and match
 // `ſſ`. `--no-pcre2-unicode` is the PCRE2-scoped alias, and the Unicode default still folds.
-let (h_np, out_np) = match t_search(&p, &[Str::lit("-I"), Str::lit("-P"), Str::lit("--no-pcre2-unicode"), Str::lit("-i"), Str::lit("ss")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
+let (h_np, out_np) = match t_search(&p, &[Str::lit("-I"), Str::lit("-P"), Str::lit("--no-pcre2-unicode"), Str::lit("-i"), Str::lit("ss")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_109 Err(e.into()) };
 assert!(!h_np.matched && out_np.is_empty());
-let (h_nu, out_nu) = match t_search(&p, &[Str::lit("-I"), Str::lit("-P"), Str::lit("--no-unicode"), Str::lit("-i"), Str::lit("ss")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
+let (h_nu, out_nu) = match t_search(&p, &[Str::lit("-I"), Str::lit("-P"), Str::lit("--no-unicode"), Str::lit("-i"), Str::lit("ss")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_109 Err(e.into()) };
 assert!(!h_nu.matched && out_nu.is_empty());
-let (h_u, out_u) = match t_search(&p, &[Str::lit("-I"), Str::lit("-P"), Str::lit("-i"), Str::lit("ss")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
+let (h_u, out_u) = match t_search(&p, &[Str::lit("-I"), Str::lit("-P"), Str::lit("-i"), Str::lit("ss")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_109 Err(e.into()) };
 assert!(h_u.matched && out_u == "ſſ\n");
 Ok(())
 };
 t_cleanup(&root);
-end_108__
+end_109__
 }
 });
 }
@@ -2924,9 +2976,9 @@ true
 
 /// Whether `Engine.new` refuses `argv`'s query with `regex.Refused` (the exit-2 pattern errors).
 pub(crate) fn stream_engine_refuses(argv: &Vec<Str>) -> Result<bool, Fault> {
-Ok(match 'try_116: {
-let o: Options = match t_opts(argv) { Ok(v) => v, Err(e) => break 'try_116 Err(rt::OneOf2::A(e)) };
-let _e: Engine = match Engine::new(&o) { Ok(v) => v, Err(e) => break 'try_116 Err(rt::OneOf2::B(e)) };
+Ok(match 'try_117: {
+let o: Options = match t_opts(argv) { Ok(v) => v, Err(e) => break 'try_117 Err(rt::OneOf2::A(e)) };
+let _e: Engine = match Engine::new(&o) { Ok(v) => v, Err(e) => break 'try_117 Err(rt::OneOf2::B(e)) };
 Ok(false)
 } { Ok(v) => v, Err(rt::OneOf2::B(heme_regex::Refused { .. })) => true, Err(rt::OneOf2::A(Fault::Usage(..))) => false, Err(rt::OneOf2::A(Fault::Help) | rt::OneOf2::A(Fault::Version) | rt::OneOf2::A(Fault::TypeList)) => false, })
 }
@@ -2944,43 +2996,43 @@ None => Str::new(),
 fn v0_1_6_no_unicode_matches_raw_bytes_and_u_restores_unicode() {
 rt::testing::check(|| {
 {
-let _layer_118 = rt::tasks::deterministic();
-let _layer_119 = rt::sys::SystemFs::provide();
-let _layer_120 = rt::sys::SystemStdio::provide();
+let _layer_119 = rt::tasks::deterministic();
+let _layer_120 = rt::sys::SystemFs::provide();
+let _layer_121 = rt::sys::SystemStdio::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_v016_nouni")?;
-let end_117__ = 'defer_117: {
-let ff: Str = match stream_raw(&root, "ff", b"\xff\n") { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
-let cafe: Str = match t_text(&root, "cafe", "café\n") { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
-let eacute: Str = match t_text(&root, "eacute", "é\n") { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+let end_118__ = 'defer_118: {
+let ff: Str = match stream_raw(&root, "ff", b"\xff\n") { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
+let cafe: Str = match t_text(&root, "cafe", "café\n") { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
+let eacute: Str = match t_text(&root, "eacute", "é\n") { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
 // `\xff` matches the raw byte in byte mode only (rg writes 377, not U+00FF's UTF-8).
-let (h_ff, out_ff) = match t_search(&ff, &[Str::lit("--no-unicode"), Str::lit("-a"), Str::lit("-I"), Str::lit("--count-matches"), Str::lit("\\xff")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+let (h_ff, out_ff) = match t_search(&ff, &[Str::lit("--no-unicode"), Str::lit("-a"), Str::lit("-I"), Str::lit("--count-matches"), Str::lit("\\xff")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
 assert!(h_ff.matched && out_ff == "1\n");
-let (h_ffu, out_ffu) = match t_search(&ff, &[Str::lit("-a"), Str::lit("-I"), Str::lit("\\xff")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+let (h_ffu, out_ffu) = match t_search(&ff, &[Str::lit("-a"), Str::lit("-I"), Str::lit("\\xff")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
 assert!(!h_ffu.matched && out_ffu.is_empty());
 // Dot and a negated class step single bytes: `é` is two matches, not one.
-let (h_d, out_d) = match t_search(&eacute, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("--count-matches"), Str::lit(".")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+let (h_d, out_d) = match t_search(&eacute, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("--count-matches"), Str::lit(".")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
 assert!(h_d.matched && out_d == "2\n");
-let (h_du, out_du) = match t_search(&eacute, &[Str::lit("-I"), Str::lit("--count-matches"), Str::lit(".")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+let (h_du, out_du) = match t_search(&eacute, &[Str::lit("-I"), Str::lit("--count-matches"), Str::lit(".")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
 assert!(h_du.matched && out_du == "1\n");
-let (h_n, out_n) = match t_search(&eacute, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("--count-matches"), Str::lit("[^a]")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+let (h_n, out_n) = match t_search(&eacute, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("--count-matches"), Str::lit("[^a]")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
 assert!(h_n.matched && out_n == "2\n");
 // `\w+` is ASCII-only until an inline `(?u)` widens it back over `café`.
-let (h_w, out_w) = match t_search(&cafe, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-o"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+let (h_w, out_w) = match t_search(&cafe, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-o"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
 assert!(h_w.matched && out_w == "caf\n");
-let (h_u, out_u) = match t_search(&cafe, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-o"), Str::lit("(?u)\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+let (h_u, out_u) = match t_search(&cafe, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-o"), Str::lit("(?u)\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
 assert!(h_u.matched && out_u == "café\n");
-let (h_us, out_us) = match t_search(&cafe, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-o"), Str::lit("(?u:\\w+)")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+let (h_us, out_us) = match t_search(&cafe, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-o"), Str::lit("(?u:\\w+)")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
 assert!(h_us.matched && out_us == "café\n");
 // `--pcre2-unicode` and `--unicode` re-enable the Unicode fold/classes, last-flag-wins.
-let (h_p, out_p) = match t_search(&eacute, &[Str::lit("--no-unicode"), Str::lit("--pcre2-unicode"), Str::lit("-I"), Str::lit("-o"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+let (h_p, out_p) = match t_search(&eacute, &[Str::lit("--no-unicode"), Str::lit("--pcre2-unicode"), Str::lit("-I"), Str::lit("-o"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
 assert!(h_p.matched && out_p == "é\n");
-let (h_r, out_r) = match t_search(&eacute, &[Str::lit("--pcre2-unicode"), Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-o"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+let (h_r, out_r) = match t_search(&eacute, &[Str::lit("--pcre2-unicode"), Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-o"), Str::lit("\\w+")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_118 Err(e.into()) };
 assert!(!h_r.matched && out_r.is_empty());
 Ok(())
 };
 t_cleanup(&root);
-end_117__
+end_118__
 }
 });
 }
@@ -2989,33 +3041,33 @@ end_117__
 fn v0_1_6_r3a_f_stays_literal_under_byte_mode_w() {
 rt::testing::check(|| {
 {
-let _layer_122 = rt::tasks::deterministic();
-let _layer_123 = rt::sys::SystemFs::provide();
-let _layer_124 = rt::sys::SystemStdio::provide();
+let _layer_123 = rt::tasks::deterministic();
+let _layer_124 = rt::sys::SystemFs::provide();
+let _layer_125 = rt::sys::SystemStdio::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_v016_r3a")?;
-let end_121__ = 'defer_121: {
-let axb: Str = match t_text(&root, "axb", "axb\n") { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
-let adotb: Str = match t_text(&root, "adotb", "a.b\n") { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
-let abr: Str = match t_text(&root, "abr", "a[0\n") { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
-let iflag: Str = match t_text(&root, "iflag", "(?i)ABC\n(?i)abc\n") { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
+let end_122__ = 'defer_122: {
+let axb: Str = match t_text(&root, "axb", "axb\n") { Ok(v) => v, Err(e) => break 'defer_122 Err(e.into()) };
+let adotb: Str = match t_text(&root, "adotb", "a.b\n") { Ok(v) => v, Err(e) => break 'defer_122 Err(e.into()) };
+let abr: Str = match t_text(&root, "abr", "a[0\n") { Ok(v) => v, Err(e) => break 'defer_122 Err(e.into()) };
+let iflag: Str = match t_text(&root, "iflag", "(?i)ABC\n(?i)abc\n") { Ok(v) => v, Err(e) => break 'defer_122 Err(e.into()) };
 // \`-F\` under byte-mode \`-w\` escapes the literal before the regex engine sees it, so \`a.b\`
 // is three bytes (not "any byte") and \`a[0\` compiles instead of exiting 2.
-let (h_bad, out_bad) = match t_search(&axb, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-w"), Str::lit("-F"), Str::lit("--count-matches"), Str::lit("a.b")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
+let (h_bad, out_bad) = match t_search(&axb, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-w"), Str::lit("-F"), Str::lit("--count-matches"), Str::lit("a.b")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_122 Err(e.into()) };
 assert!(h_bad.matched == false);
 assert_eq!(out_bad.len() as u64, 0);
-let (h_dot, out_dot) = match t_search(&adotb, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-w"), Str::lit("-F"), Str::lit("--count-matches"), Str::lit("a.b")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
+let (h_dot, out_dot) = match t_search(&adotb, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-w"), Str::lit("-F"), Str::lit("--count-matches"), Str::lit("a.b")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_122 Err(e.into()) };
 assert!(h_dot.matched && out_dot == "1\n");
-let (h_br, out_br) = match t_search(&abr, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-w"), Str::lit("-F"), Str::lit("--count-matches"), Str::lit("a[0")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
+let (h_br, out_br) = match t_search(&abr, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-w"), Str::lit("-F"), Str::lit("--count-matches"), Str::lit("a[0")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_122 Err(e.into()) };
 assert!(h_br.matched && out_br == "1\n");
-let (h_cs, out_cs) = match t_search(&iflag, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-w"), Str::lit("-F"), Str::lit("-s"), Str::lit("--count-matches"), Str::lit("(?i)ABC")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
+let (h_cs, out_cs) = match t_search(&iflag, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-w"), Str::lit("-F"), Str::lit("-s"), Str::lit("--count-matches"), Str::lit("(?i)ABC")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_122 Err(e.into()) };
 assert!(h_cs.matched && out_cs == "1\n");
-let (h_ci, out_ci) = match t_search(&iflag, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-w"), Str::lit("-F"), Str::lit("-i"), Str::lit("--count-matches"), Str::lit("(?i)ABC")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_121 Err(e.into()) };
+let (h_ci, out_ci) = match t_search(&iflag, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-w"), Str::lit("-F"), Str::lit("-i"), Str::lit("--count-matches"), Str::lit("(?i)ABC")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_122 Err(e.into()) };
 assert!(h_ci.matched && out_ci == "2\n");
 Ok(())
 };
 t_cleanup(&root);
-end_121__
+end_122__
 }
 });
 }
@@ -3024,24 +3076,24 @@ end_121__
 fn v0_1_6_r3b_byte_mode_w_accepts_an_ill_formed_byte_as_a_non_word_neighbour() {
 rt::testing::check(|| {
 {
-let _layer_126 = rt::tasks::deterministic();
-let _layer_127 = rt::sys::SystemFs::provide();
-let _layer_128 = rt::sys::SystemStdio::provide();
+let _layer_127 = rt::tasks::deterministic();
+let _layer_128 = rt::sys::SystemFs::provide();
+let _layer_129 = rt::sys::SystemStdio::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_v016_r3b")?;
-let end_125__ = 'defer_125: {
-let ff1: Str = match stream_raw(&root, "ff1", b"\xfffoo\n") { Ok(v) => v, Err(e) => break 'defer_125 Err(e.into()) };
-let ff2: Str = match stream_raw(&root, "ff2", b"foo\xff\n") { Ok(v) => v, Err(e) => break 'defer_125 Err(e.into()) };
+let end_126__ = 'defer_126: {
+let ff1: Str = match stream_raw(&root, "ff1", b"\xfffoo\n") { Ok(v) => v, Err(e) => break 'defer_126 Err(e.into()) };
+let ff2: Str = match stream_raw(&root, "ff2", b"foo\xff\n") { Ok(v) => v, Err(e) => break 'defer_126 Err(e.into()) };
 // An ill-formed byte next to the match is a non-word byte in byte mode, so \`-w\` matches
 // (rg counts one for each).
-let (h_ff1, out_ff1) = match t_search(&ff1, &[Str::lit("--no-unicode"), Str::lit("-a"), Str::lit("-I"), Str::lit("-w"), Str::lit("--count-matches"), Str::lit("foo")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_125 Err(e.into()) };
+let (h_ff1, out_ff1) = match t_search(&ff1, &[Str::lit("--no-unicode"), Str::lit("-a"), Str::lit("-I"), Str::lit("-w"), Str::lit("--count-matches"), Str::lit("foo")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_126 Err(e.into()) };
 assert!(h_ff1.matched && out_ff1 == "1\n");
-let (h_ff2, out_ff2) = match t_search(&ff2, &[Str::lit("--no-unicode"), Str::lit("-a"), Str::lit("-I"), Str::lit("-w"), Str::lit("--count-matches"), Str::lit("foo")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_125 Err(e.into()) };
+let (h_ff2, out_ff2) = match t_search(&ff2, &[Str::lit("--no-unicode"), Str::lit("-a"), Str::lit("-I"), Str::lit("-w"), Str::lit("--count-matches"), Str::lit("foo")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_126 Err(e.into()) };
 assert!(h_ff2.matched && out_ff2 == "1\n");
 Ok(())
 };
 t_cleanup(&root);
-end_125__
+end_126__
 }
 });
 }
@@ -3050,9 +3102,9 @@ end_125__
 fn v0_1_6_r3c_crlf_pcre2_fallback_validates_the_byte_dialect() {
 rt::testing::check(|| {
 {
-let _layer_129 = rt::tasks::deterministic();
-let _layer_130 = rt::sys::SystemFs::provide();
-let _layer_131 = rt::sys::SystemStdio::provide();
+let _layer_130 = rt::tasks::deterministic();
+let _layer_131 = rt::sys::SystemFs::provide();
+let _layer_132 = rt::sys::SystemStdio::provide();
 
 // A non-ASCII class is refused under \`--no-unicode\` (rg exits 2) instead of silently
 // compiling in PCRE2, which is where the \`--crlf\` multiline shortcut sends the pattern.
@@ -3066,23 +3118,23 @@ Ok(())
 fn v0_1_6_r3d_byte_mode_empty_matches_step_one_byte_lazy_or_replaced() {
 rt::testing::check(|| {
 {
-let _layer_133 = rt::tasks::deterministic();
-let _layer_134 = rt::sys::SystemFs::provide();
-let _layer_135 = rt::sys::SystemStdio::provide();
+let _layer_134 = rt::tasks::deterministic();
+let _layer_135 = rt::sys::SystemFs::provide();
+let _layer_136 = rt::sys::SystemStdio::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_v016_r3d")?;
-let end_132__ = 'defer_132: {
-let eacute: Str = match t_text(&root, "eacute", "é\n") { Ok(v) => v, Err(e) => break 'defer_132 Err(e.into()) };
+let end_133__ = 'defer_133: {
+let eacute: Str = match t_text(&root, "eacute", "é\n") { Ok(v) => v, Err(e) => break 'defer_133 Err(e.into()) };
 // \`a*?\` takes the PikeVM, whose scan must not round the start up to a scalar boundary in
 // byte mode: \`é\n\` holds three empty matches, and the replacement prints each byte.
-let (h_lazy, out_lazy) = match t_search(&eacute, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("--count-matches"), Str::lit("a*?")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_132 Err(e.into()) };
+let (h_lazy, out_lazy) = match t_search(&eacute, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("--count-matches"), Str::lit("a*?")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_133 Err(e.into()) };
 assert!(h_lazy.matched && out_lazy == "3\n");
-let (h_rep, out_rep) = match t_search(&eacute, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-r"), Str::lit("X"), Str::lit("a*")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_132 Err(e.into()) };
+let (h_rep, out_rep) = match t_search(&eacute, &[Str::lit("--no-unicode"), Str::lit("-I"), Str::lit("-r"), Str::lit("X"), Str::lit("a*")], PathOrigin::Explicit) { Ok(v) => v, Err(e) => break 'defer_133 Err(e.into()) };
 assert!(h_rep.matched && out_rep == rt::text::from_utf8_lossy(b"X\xc3X\xa9X\n"));
 Ok(())
 };
 t_cleanup(&root);
-end_132__
+end_133__
 }
 });
 }
@@ -3382,15 +3434,15 @@ Ok(())
 fn homebrew_tap_36_mmap_no_mmap_parse_last_wins_and_the_run_settles_ripgrep_s_map_choice() {
 rt::testing::check(|| {
 {
-let _layer_137 = rt::sys::SystemFs::provide();
+let _layer_138 = rt::sys::SystemFs::provide();
 
 assert!(matches!(parse_argv(&[Str::lit("x")])?.mmap, MmapMode::Auto));
 assert!(matches!(parse_argv(&[Str::lit("--mmap"), Str::lit("x")])?.mmap, MmapMode::Always));
 assert!(matches!(parse_argv(&[Str::lit("--mmap"), Str::lit("--no-mmap"), Str::lit("x")])?.mmap, MmapMode::Never));
 assert!(matches!(parse_argv(&[Str::lit("--no-mmap"), Str::lit("--mmap"), Str::lit("x")])?.mmap, MmapMode::Always));
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_n36_run")?;
-let end_136__ = 'defer_136: {
-let file: Bytes = match named_put(&root, b"a.txt", b"needle\n") { Ok(v) => v, Err(e) => break 'defer_136 Err(e.into()) };
+let end_137__ = 'defer_137: {
+let file: Bytes = match named_put(&root, b"a.txt", b"needle\n") { Ok(v) => v, Err(e) => break 'defer_137 Err(e.into()) };
 let mut o: Options = named_opts(MmapMode::Auto);
 o.roots = vec![rt::clone_vec(&file)];
 // Linux (0) and Windows (2) map up to 10 named regular files; macOS (1) never maps.
@@ -3417,7 +3469,7 @@ assert!(matches!(mmap_for_run(&o, 0), MmapMode::Never));
 Ok(())
 };
 t_cleanup(&root);
-end_136__
+end_137__
 }
 });
 }
@@ -3426,11 +3478,11 @@ end_136__
 fn homebrew_tap_36_a_mapped_stop_prints_owed_b_lines_and_counts_its_match_like_rg_stats() {
 rt::testing::check(|| {
 {
-let _layer_141 = rt::tasks::deterministic();
-let _layer_142 = rt::sys::SystemFs::provide();
+let _layer_142 = rt::tasks::deterministic();
+let _layer_143 = rt::sys::SystemFs::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_n36_stop")?;
-let end_138__ = 'defer_138: {
+let end_139__ = 'defer_139: {
 // 6000 `filler NNNNNN` lines (84000 bytes), then the lines under test.
 let mut fill: Bytes = Bytes::new();
 for i in 1u64..6001 {
@@ -3445,15 +3497,15 @@ rt::push_byte(&mut fill, NL);
 }
 let mut bm: Bytes = rt::clone_vec(&fill);
 rt::push_bytes(&mut bm, b"ctx_before_1\nctx_before_2\nneedle \x00 match\nneedle after\n");
-let bm_path: Bytes = match named_put(&root, b"bm.txt", &bm) { Ok(v) => v, Err(e) => break 'defer_138 Err(e.into()) };
+let bm_path: Bytes = match named_put(&root, b"bm.txt", &bm) { Ok(v) => v, Err(e) => break 'defer_139 Err(e.into()) };
 let mut b2: Bytes = rt::clone_vec(&fill);
 rt::push_bytes(&mut b2, b"pre line\nctx \x00 line\nneedle x\n");
-let b2_path: Bytes = match named_put(&root, b"b2.txt", &b2) { Ok(v) => v, Err(e) => break 'defer_138 Err(e.into()) };
+let b2_path: Bytes = match named_put(&root, b"b2.txt", &b2) { Ok(v) => v, Err(e) => break 'defer_139 Err(e.into()) };
 let mut o: Options = named_opts(MmapMode::Always);
 o.line_number = true;
 o.before = 2;
 // The NUL line matches: its two `-B` lines print, then the notice.
-let got_bm: Bytes = match named_search(&bm_path, &o) { Ok(v) => v, Err(e) => break 'defer_138 Err(e.into()) };
+let got_bm: Bytes = match named_search(&bm_path, &o) { Ok(v) => v, Err(e) => break 'defer_139 Err(e.into()) };
 let mut want_bm: Bytes = Bytes::new();
 rt::push_bytes(&mut want_bm, b"6001-ctx_before_1\n6002-ctx_before_2\n");
 let notice_bm: Bytes = named_notice(84033);
@@ -3461,25 +3513,25 @@ rt::push_bytes(&mut want_bm, &notice_bm);
 assert!(&got_bm == &want_bm);
 // The NUL line is `-B` context of the next match: the owed line before it prints, no
 // match ever did, so no notice and no match.
-let (hit_b2, got_b2) = match named_hit(&b2_path, &o) { Ok(v) => v, Err(e) => break 'defer_138 Err(e.into()) };
+let (hit_b2, got_b2) = match named_hit(&b2_path, &o) { Ok(v) => v, Err(e) => break 'defer_139 Err(e.into()) };
 assert!(!hit_b2.matched);
 assert!(&got_b2 == b"6001-pre line\n");
 // `--stats`: a mapped stop counts the NUL match line and searches up to its NUL; the
 // read buffer counts its first match too and searches up to the buffer's start.
 let body: Bytes = named_late2();
-let late2: Bytes = match named_put(&root, b"late2.txt", &body) { Ok(v) => v, Err(e) => break 'defer_138 Err(e.into()) };
+let late2: Bytes = match named_put(&root, b"late2.txt", &body) { Ok(v) => v, Err(e) => break 'defer_139 Err(e.into()) };
 let mut st_map: Options = named_opts(MmapMode::Always);
 st_map.stats = true;
-let (hit_map, _out_map) = match named_hit(&late2, &st_map) { Ok(v) => v, Err(e) => break 'defer_138 Err(e.into()) };
+let (hit_map, _out_map) = match named_hit(&late2, &st_map) { Ok(v) => v, Err(e) => break 'defer_139 Err(e.into()) };
 assert!(hit_map.matched_lines == 10001 && hit_map.searched == 118901);
 let mut st_read: Options = named_opts(MmapMode::Never);
 st_read.stats = true;
-let (hit_read, _out_read) = match named_hit(&late2, &st_read) { Ok(v) => v, Err(e) => break 'defer_138 Err(e.into()) };
+let (hit_read, _out_read) = match named_hit(&late2, &st_read) { Ok(v) => v, Err(e) => break 'defer_139 Err(e.into()) };
 assert!(hit_read.matched_lines == 5554 && hit_read.searched == 65529);
 Ok(())
 };
 t_cleanup(&root);
-end_138__
+end_139__
 }
 });
 }
@@ -3529,38 +3581,38 @@ for &fmt in ["default", "file", "grep+", "kitty", "vscode", "vscode-insiders", "
 assert!(matches!(hyperlink_value(fmt)?, HyperlinkFormat::Default));
 }
 for &bad in ["", "unknown", "always", "vscode://file/{path}:{line}", "http://example.com"].iter() {
-let bad_ok: bool = match 'try_147: {
-let _fmt: HyperlinkFormat = match hyperlink_value(bad) { Ok(v) => v, Err(e) => break 'try_147 Err(e) };
+let bad_ok: bool = match 'try_148: {
+let _fmt: HyperlinkFormat = match hyperlink_value(bad) { Ok(v) => v, Err(e) => break 'try_148 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Fault::Usage(..)) => true, Err(other) => return Err(other.into()), };
 assert!(bad_ok);
 }
 {
-let _layer_149 = rt::tasks::deterministic();
-let _layer_150 = rt::sys::SystemFs::provide();
-let _layer_151 = FakePipe::provide();
+let _layer_150 = rt::tasks::deterministic();
+let _layer_151 = rt::sys::SystemFs::provide();
+let _layer_152 = FakePipe::provide();
 
 let root: Str = rt::os::temp_dir("/tmp", "b2_bgrep_quiet_sum")?;
-let end_148__ = 'defer_148: {
-match rt::sys::fs::write(&t_host_join(&root, "a.txt"), &"needle one\nneedle two\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
-match rt::sys::fs::write(&t_host_join(&root, "b.txt"), &"plain\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&t_host_join(&root, "sub")) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
-match rt::sys::fs::write(&t_host_join(&t_host_join(&root, "sub"), "c.txt"), &"needle three\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
-let o_q: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("--sort=path"), Str::lit("-q"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
-let (mq, eq, tq, out_q) = match run_par_dir(&root, &o_q, false, 1) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
+let end_149__ = 'defer_149: {
+match rt::sys::fs::write(&t_host_join(&root, "a.txt"), &"needle one\nneedle two\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
+match rt::sys::fs::write(&t_host_join(&root, "b.txt"), &"plain\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&t_host_join(&root, "sub")) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
+match rt::sys::fs::write(&t_host_join(&t_host_join(&root, "sub"), "c.txt"), &"needle three\n".as_bytes().to_vec()) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
+let o_q: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("--sort=path"), Str::lit("-q"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
+let (mq, eq, tq, out_q) = match run_par_dir(&root, &o_q, false, 1) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
 // stop_on_match() skips sorting and 2 of 3 files match, so stopping on first match searches at most 2 files.
 assert!(mq && !eq && out_q == "" && tq.matched_files == 1 && tq.searches <= 2);
-let o_q2: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("-q"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
-let (mq2, eq2, _, out_q2) = match run_par_dir(&root, &o_q2, false, 2) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
+let o_q2: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("-q"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
+let (mq2, eq2, _, out_q2) = match run_par_dir(&root, &o_q2, false, 2) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
 assert!(mq2 && !eq2 && out_q2 == "");
 let mut s_q: Bytes = Bytes::new();
 push_run_summary(&mut s_q, &o_q, tq, 1000);
 assert_eq!(s_q.len() as u64, 0);
-let o_qs: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("--sort=path"), Str::lit("-q"), Str::lit("--stats"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
-let (mqs, eqs, tqs, out_qs) = match run_par_dir(&root, &o_qs, false, 1) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
+let o_qs: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("--sort=path"), Str::lit("-q"), Str::lit("--stats"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
+let (mqs, eqs, tqs, out_qs) = match run_par_dir(&root, &o_qs, false, 1) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
 assert!(mqs && !eqs && out_qs == "" && tqs.searches == 3 && tqs.matched_files == 2 && tqs.lines == 3 && tqs.matches == 3);
-let o_qs2: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("-q"), Str::lit("--stats"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
-let (mqp, eqp, tqp, out_qp) = match run_par_dir(&root, &o_qs2, false, 2) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
+let o_qs2: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("-q"), Str::lit("--stats"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
+let (mqp, eqp, tqp, out_qp) = match run_par_dir(&root, &o_qs2, false, 2) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
 assert!(mqp && !eqp && out_qp == "" && tqp.searches == 3 && tqp.matched_files == 2 && tqp.lines == 3 && tqp.matches == 3);
 let mut s_stats: Bytes = Bytes::new();
 push_run_summary(&mut s_stats, &o_qs, tqs, 1000);
@@ -3569,11 +3621,11 @@ assert!(stats_txt.contains("2 files contained matches"));
 assert!(stats_txt.contains("3 files searched"));
 assert!(stats_txt.contains("3 matched lines"));
 assert!(stats_txt.contains("3 matches"));
-let o_qj: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("--sort=path"), Str::lit("-q"), Str::lit("--json"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
-let (mqj1, eqj1, tqj, out_qj1) = match run_par_dir(&root, &o_qj, false, 1) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
+let o_qj: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("--sort=path"), Str::lit("-q"), Str::lit("--json"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
+let (mqj1, eqj1, tqj, out_qj1) = match run_par_dir(&root, &o_qj, false, 1) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
 assert!(mqj1 && !eqj1 && out_qj1 == "" && tqj.searches == 3 && tqj.matched_files == 2 && tqj.lines == 3 && tqj.matches == 3);
-let o_qj2: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("-q"), Str::lit("--json"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
-let (mqj2, eqj2, tqj2, out_qj2) = match run_par_dir(&root, &o_qj2, false, 2) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
+let o_qj2: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("-q"), Str::lit("--json"), Str::lit("needle")]) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
+let (mqj2, eqj2, tqj2, out_qj2) = match run_par_dir(&root, &o_qj2, false, 2) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
 assert!(mqj2 && !eqj2 && out_qj2 == "" && tqj2.searches == 3 && tqj2.matched_files == 2 && tqj2.lines == 3 && tqj2.matches == 3);
 let mut s_json: Bytes = Bytes::new();
 push_run_summary(&mut s_json, &o_qj, tqj, 1000);
@@ -3583,9 +3635,9 @@ assert!(json_txt.contains("\"searches\":3"));
 assert!(json_txt.contains("\"searches_with_match\":2"));
 assert!(json_txt.contains("\"matched_lines\":3"));
 assert!(json_txt.contains("\"matches\":3"));
-let o_qfs: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("-q"), Str::lit("--files"), Str::lit("--stats"), root.clone()]) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
+let o_qfs: Options = match argv_opts(&[Str::lit("--no-ignore"), Str::lit("-q"), Str::lit("--files"), Str::lit("--stats"), root.clone()]) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
 assert!(!o_qfs.stop_on_match());
-let (mqfs, eqfs, _, out_qfs) = match run_par_dir(&root, &o_qfs, false, 1) { Ok(v) => v, Err(e) => break 'defer_148 Err(e.into()) };
+let (mqfs, eqfs, _, out_qfs) = match run_par_dir(&root, &o_qfs, false, 1) { Ok(v) => v, Err(e) => break 'defer_149 Err(e.into()) };
 assert!(mqfs && !eqfs && out_qfs == "");
 let mut s_qfs: Bytes = Bytes::new();
 push_run_summary(&mut s_qfs, &o_qfs, Totals { searches: 0, matched_files: 0, bytes: 0, lines: 0, matches: 0, bytes_printed: 0, elapsed_ns: 0 }, 1000);
@@ -3593,7 +3645,7 @@ assert_eq!(s_qfs.len() as u64, 0);
 Ok(())
 };
 t_cleanup(&root);
-end_148__
+end_149__
 }
 });
 }
@@ -3643,6 +3695,134 @@ assert_eq!(&*whole_out_color(&crlf_data, &o_vcr, true)?, "\x1b[0m\x1b[32m1\x1b[0
 let mut o_vlf: Options = argv_opts(&[Str::lit("-I"), Str::lit("-U"), Str::lit("--crlf"), Str::lit("--vimgrep"), Str::lit("--color"), Str::lit("always"), Str::from(r"\n")])?;
 apply_output_defaults(&mut o_vlf, env);
 assert_eq!(&*whole_out_color(&crlf_data, &o_vlf, true)?, "\x1b[0m\x1b[32m1\x1b[0m:\x1b[0m5\x1b[0m:foo\r\n\x1b[0m\x1b[32m2\x1b[0m:\x1b[0m5\x1b[0m:bar\r\n");
+Ok(())
+});
+}
+
+#[test]
+fn null_data_drops_trailing_empty_span_on_unterminated_last_record() {
+rt::testing::check(|| {
+let body = "a\nb\na\n";
+let (_, cm_unterm) = cli_run_slice(&[Str::lit("--null-data"), Str::lit("--count-matches"), Str::lit("a?")], body, "f", true)?;
+assert!(t_record(&cm_unterm, "4"));
+let term_body = rt::text::from_utf8_lossy(b"a\nb\na\n\x00");
+let (_, cm_term) = cli_run_slice(&[Str::lit("--null-data"), Str::lit("--count-matches"), Str::lit("a?")], &term_body, "f", true)?;
+assert!(t_record(&cm_term, "5"));
+let (h_end, o_end) = cli_run_slice(&[Str::lit("--null-data"), Str::lit("-o"), Str::lit("-b"), Str::from(r"$")], "abc", "f", true)?;
+assert!(h_end.matched);
+assert_eq!(&*o_end, &*rt::text::from_utf8_lossy(b"0:abc\x00"));
+let (_, cm_end) = cli_run_slice(&[Str::lit("--null-data"), Str::lit("--count-matches"), Str::from(r"$")], "abc", "f", true)?;
+assert!(t_record(&cm_end, "1"));
+let (_, c_end) = cli_run_slice(&[Str::lit("--null-data"), Str::lit("-c"), Str::from(r"$")], "abc", "f", true)?;
+assert!(t_record(&c_end, "1"));
+let (h_inv, o_inv) = cli_run_slice(&[Str::lit("--null-data"), Str::lit("-v"), Str::from(r"$")], "abc", "f", true)?;
+assert!(!h_inv.matched);
+assert_eq!(&*o_inv, "");
+let (_, j_end) = cli_run_slice(&[Str::lit("--null-data"), Str::lit("--json"), Str::from(r"$")], "abc", "f", true)?;
+assert!(j_end.contains(r#""submatches":[]"#));
+assert!(j_end.contains(r#""matched_lines":1,"matches":0"#));
+let term_abc = rt::text::from_utf8_lossy(b"abc\x00");
+let (_, o_term) = cli_run_slice(&[Str::lit("--null-data"), Str::lit("-o"), Str::lit("-b"), Str::from(r"$")], &term_abc, "f", true)?;
+assert_eq!(&*o_term, &*rt::text::from_utf8_lossy(b"3:\x00"));
+let two = rt::text::from_utf8_lossy(b"a\x00b");
+let (_, o_two) = cli_run_slice(&[Str::lit("--null-data"), Str::lit("-o"), Str::lit("-b"), Str::lit("a?")], &two, "f", true)?;
+assert_eq!(&*o_two, &*rt::text::from_utf8_lossy(b"0:a\x002:\x00"));
+let (_, o_pcre) = cli_run_slice(&[Str::lit("--null-data"), Str::lit("-P"), Str::lit("-o"), Str::lit("-b"), Str::from(r"$")], "abc", "f", true)?;
+assert_eq!(&*o_pcre, &*rt::text::from_utf8_lossy(b"0:abc\x00"));
+let (_, cm_lit) = cli_run_slice(&[Str::lit("--null-data"), Str::lit("-F"), Str::lit("--count-matches"), Str::new()], "abc", "f", true)?;
+assert!(t_record(&cm_lit, "3"));
+let (_, cm_lterm) = cli_run_slice(&[Str::lit("--null-data"), Str::lit("-F"), Str::lit("--count-matches"), Str::new()], &term_abc, "f", true)?;
+assert!(t_record(&cm_lterm, "4"));
+Ok(())
+});
+}
+
+#[test]
+fn multiline_only_matching_skips_empty_segments_including_replacements() {
+rt::testing::check(|| {
+let (h1, o1) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::lit("-n"), Str::from(r"foo\nbar|$")], "foo\nbar\nother\n", "f", true)?;
+assert!(h1.matched);
+assert_eq!(&*o1, "1:foo\n2:bar\n");
+let (h2, o2) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::lit("-n"), Str::lit("^")], "foo\nbar\nother\n", "f", true)?;
+assert!(h2.matched);
+assert_eq!(&*o2, "");
+let doc = "ab\ncd\n";
+let (_, o_w) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::from(r"\W*")], doc, "f", true)?;
+assert_eq!(&*o_w, "");
+let (_, o_s) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::from(r"\s*")], doc, "f", true)?;
+assert_eq!(&*o_s, "");
+let (_, o_d) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::from(r"$")], doc, "f", true)?;
+assert_eq!(&*o_d, "");
+let (_, o_ab) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::lit("[^ab]*")], doc, "f", true)?;
+assert_eq!(&*o_ab, "cd\n");
+let (_, o_ncd) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::from(r"\ncd|")], doc, "f", true)?;
+assert_eq!(&*o_ncd, "cd\n");
+let (_, o_bnl) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::from(r"b\n|")], doc, "f", true)?;
+assert_eq!(&*o_bnl, "b\n");
+let (_, o_cd) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::lit("[^cd]*")], doc, "f", true)?;
+assert_eq!(&*o_cd, "ab\n");
+let (_, o_pcre) = cli_run_slice(&[Str::lit("-U"), Str::lit("-P"), Str::lit("-o"), Str::lit("a?")], doc, "f", true)?;
+assert_eq!(&*o_pcre, "a\n");
+let (_, o_rep) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::lit("-n"), Str::lit("-r"), Str::lit("X"), Str::from(r"foo|$")], "foo\nbar\n", "f", true)?;
+assert_eq!(&*o_rep, "1:X\n2:X\n");
+let (h_empty, o_empty) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::lit("-n"), Str::lit("-r"), Str::new(), Str::from(r"foo|$")], "foo\nbar\n", "f", true)?;
+assert!(h_empty.matched);
+assert_eq!(&*o_empty, "");
+let (_, o_cap) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::lit("-n"), Str::lit("-r"), Str::lit("$1"), Str::from(r"(foo)\nbar|$")], "foo\nbar\nx\n", "f", true)?;
+assert_eq!(&*o_cap, "1:foo\n");
+let (_, o_gap) = cli_run_slice(&[Str::lit("-U"), Str::lit("-o"), Str::lit("-n"), Str::lit("-r"), Str::lit("X\n\nY"), Str::from(r"a\nb")], "a\nb\n", "f", true)?;
+assert_eq!(&*o_gap, "1:X\n3:Y\n");
+let (_, o_crlf) = cli_run_slice(&[Str::lit("-U"), Str::lit("--crlf"), Str::lit("-o"), Str::lit("-n"), Str::lit("-r"), Str::lit("\r\n"), Str::from(r"a\r\nb")], "a\r\nb\r\n", "f", true)?;
+assert_eq!(&*o_crlf, "");
+Ok(())
+});
+}
+
+#[test]
+fn multiline_vimgrep_skips_zero_width_matches_at_column_1() {
+rt::testing::check(|| {
+let doc = "ab\ncd\n";
+let (_, o_w) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::from(r"\W*")], doc, "f", true)?;
+assert_eq!(&*o_w, "f:1:2:ab\nf:1:3:ab\nf:2:2:cd\nf:2:3:cd\n");
+let (_, o_s) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::from(r"\s*")], doc, "f", true)?;
+assert_eq!(&*o_s, "f:1:2:ab\nf:1:3:ab\nf:2:2:cd\nf:2:3:cd\n");
+let (_, o_bnl) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::from(r"b\n|")], doc, "f", true)?;
+assert_eq!(&*o_bnl, "f:1:2:ab\nf:2:2:cd\nf:2:3:cd\n");
+let (h_hat, o_hat) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::lit("^")], doc, "f", true)?;
+assert!(h_hat.matched);
+assert_eq!(&*o_hat, "");
+let (_, o_end) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::from(r"$")], doc, "f", true)?;
+assert_eq!(&*o_end, "f:1:3:ab\nf:2:3:cd\n");
+let (_, o_pcre) = cli_run_slice(&[Str::lit("-U"), Str::lit("-P"), Str::lit("--vimgrep"), Str::lit("a?")], doc, "f", true)?;
+assert_eq!(&*o_pcre, "f:1:1:ab\nf:1:3:ab\nf:2:2:cd\nf:2:3:cd\n");
+let (_, o_ne) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::from(r"^\w*")], doc, "f", true)?;
+assert_eq!(&*o_ne, "f:1:1:ab\nf:2:1:cd\n");
+let (_, o_fb) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::from(r"$")], "abc", "f", true)?;
+assert_eq!(&*o_fb, "f:1:abc\n");
+let (_, o_bo) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::lit("-b"), Str::from(r"o\nb|a")], "foo\nbar\n", "f", true)?;
+assert_eq!(&*o_bo, "f:1:3:0:foo\nf:2:2:4:bar\n");
+let (_, o_bw) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::lit("-b"), Str::from(r"\W*")], doc, "f", true)?;
+assert_eq!(&*o_bw, "f:1:2:0:ab\nf:1:3:0:ab\nf:2:2:3:cd\nf:2:3:3:cd\n");
+let (_, o_bp) = cli_run_slice(&[Str::lit("-U"), Str::lit("-P"), Str::lit("--vimgrep"), Str::lit("-b"), Str::lit("a?")], doc, "f", true)?;
+assert_eq!(&*o_bp, "f:1:1:0:ab\nf:1:3:0:ab\nf:2:2:3:cd\nf:2:3:3:cd\n");
+let (_, o_rx) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::lit("-r"), Str::lit("X"), Str::lit("^")], "ab\n", "f", true)?;
+assert_eq!(&*o_rx, "f:1:1:ab\n");
+let (_, o_rm) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::lit("-r"), Str::lit("X"), Str::lit("^|b")], "\nab\n", "f", true)?;
+assert_eq!(&*o_rm, "f:1:1:\nf:2:1:ab\nf:2:2:ab\n");
+let (_, o_re) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::lit("-r"), Str::new(), Str::lit("^")], "ab\n", "f", true)?;
+assert_eq!(&*o_re, "");
+let (_, o_r0) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::lit("-r"), Str::from(r"$0"), Str::lit("^")], "ab\n", "f", true)?;
+assert_eq!(&*o_r0, "");
+let (_, o_r1) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::lit("-r"), Str::from(r"$1"), Str::lit("^(z?)")], "ab\n", "f", true)?;
+assert_eq!(&*o_r1, "");
+let (_, o_rd) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::lit("-r"), Str::from(r"$$"), Str::lit("^")], "ab\n", "f", true)?;
+assert_eq!(&*o_rd, "f:1:1:ab\n");
+let (_, o_rn) = cli_run_slice(&[Str::lit("-U"), Str::lit("--vimgrep"), Str::lit("-r"), Str::lit("\n"), Str::lit("^")], "ab\n", "f", true)?;
+assert_eq!(&*o_rn, "f:1:1:ab\n");
+let (_, o_rp) = cli_run_slice(&[Str::lit("-U"), Str::lit("-P"), Str::lit("--vimgrep"), Str::lit("-r"), Str::from(r"$1"), Str::lit("(?=(a))")], "ab\n", "f", true)?;
+assert_eq!(&*o_rp, "f:1:1:ab\n");
+let (_, o_ru) = cli_run_slice(&[Str::lit("-U"), Str::lit("-P"), Str::lit("--vimgrep"), Str::lit("-r"), Str::from(r"$1"), Str::lit("(?=a)(b)?")], "ab\n", "f", true)?;
+assert_eq!(&*o_ru, "");
 Ok(())
 });
 }

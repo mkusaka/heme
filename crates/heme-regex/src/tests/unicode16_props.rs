@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -56,10 +60,10 @@ use crate::tests_word_boundary::*;
 /// FNV-1a over a table's flat inclusive `[lo0, hi0, ...]` pairs, so a table cannot drift
 /// while its range and scalar count stay equal.
 pub(crate) fn u16_hash(rs: &[u32]) -> u64 {
-let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+let mut h: u64 = rt::hash::FNV_BASIS;
 for i in 0..rs.len() as u64 {
 h = h ^ rs[i as usize] as u64;
-h = h.wrapping_mul(1_099_511_628_211);
+h = h.wrapping_mul(rt::hash::FNV_PRIME);
 }
 h
 }

@@ -541,7 +541,11 @@ i = i + 1;
 /// The scanner for a compiled pattern, ready for `end` and `end_open`: the table plus the class
 /// map its atoms named. Bind it once outside the piece loop.
 pub fn scanner(c: &Compiled) -> Scanner {
-reader(&c.table, &c.alphabet)
+assert!(reader_tables_valid(&c.table, &c.alphabet));
+let s = build_reader(&c.table, &c.alphabet);
+// A compiler-produced table must satisfy the same invariants as a decoded one.
+assert!(scanner_tables_valid(&s));
+s
 }
 
 /// `a + b`, or `std.u64.MAX` where the sum would trap: a hostile nest of `{64}`s must refuse
@@ -587,15 +591,19 @@ least = n;
 }
 least
 },
-Part::Repeat { body, min, max: _, possessive: _, lazy: _ } => pat_saturating_mul(*min, pat_least(parts, *body)),
+Part::Repeat { body, min, max: _, possessive: _, lazy: _ } => {
+if *min == 0 {
+0
+} else {
+pat_saturating_mul(*min, pat_least(parts, *body))
+}
+},
 }
 }
 
-/// The NFA for part `i` whose continuation is `to`: the same ordered Thompson program `compile`
-/// takes, built backwards through the tree. A repeat is greedy, so its loop prefers the body and
-/// falls back to the exit; `{m,}` is `m` copies then a star (`a{2,}` is `a a a*`) and `{m,n}` is
-/// `m` copies then `n - m` optionals, innermost first.
+/// Tie a lazy repeat back edge so the loop prefers its exit and falls back to the body.
 pub(crate) fn close_repeat_lazy(n: &mut Nfa, r: Repeat, body: u64) -> u64 {
+drop_open_repeat(n, r.head);
 if n.over || r.head >= n.nodes.len() as u64 {
 return r.head;
 }
@@ -608,7 +616,7 @@ r.head
 /// lossy (`parsed.raw_ill`).
 ///
 /// Callers combine this with each node's `Part.Not.unicode` flag so scoped or re-toggled
-/// `(?-u)` / `(?u)` groups apply locally rather than reading end-of-parse `parsed.byte_mode`.
+/// `(?-u)` / `(?u)` groups apply locally rather than reading whole-pattern `parsed.byte_mode`.
 /// A non-empty strict Unicode `(?!X)` rejects an ill-formed UTF-8 byte at the lookahead site;
 /// an impossible empty class is always allowed, and `parsed.raw_bytes` or `parsed.raw_ill`
 /// patterns inspect raw bytes instead.
@@ -616,6 +624,11 @@ pub(crate) fn pat_strict_not(parsed: &Parsed) -> bool {
 !parsed.raw_bytes && !parsed.raw_ill
 }
 
+/// The NFA for part `i` whose continuation is `to`: the same ordered Thompson program `compile`
+/// takes, built backwards through the tree. A repeat is greedy unless marked lazy, so its loop
+/// prefers the body and falls back to the exit; non-symbol `{m,}` reuses the loop body as the
+/// last required copy, nullable `*` enters through its own `Fork`, and `{m,n}` is `m` copies then
+/// `n - m` optionals, innermost first.
 pub(crate) fn pat_lower(n: &mut Nfa, parts: &Vec<Part>, i: u64, masks: &Vec<u64>, eof: u64, all: u64, strict_not: bool, to: u64) -> u64 {
 if n.over {
 return to;
@@ -658,6 +671,9 @@ p = alt(n, first, p);
 p
 },
 Part::Repeat { body, min, max, possessive: is_possessive, lazy } => {
+if *max == 0 {
+return to;
+}
 let mut mask: u64 = 0;
 if *is_possessive {
 match &parts[*body as usize] {
@@ -668,24 +684,43 @@ _ => { mask = 0; },
 if mask != 0 {
 possessive(n, mask, *min, *max, to)
 } else if *max == u64::MAX {
-let mut q: u64 = match &parts[*body as usize] {
-Part::Sym(set) => star_shared(n, masks[*set as usize], to, *lazy),
-_ => {
-let r: Repeat = open_repeat(n, to);
-let inner: u64 = pat_lower(n, parts, *body, masks, eof, all, strict_not, r.head);
-if *lazy {
-close_repeat_lazy(n, r, inner)
-} else {
-close_repeat(n, r, inner)
-}
-},
-};
+// `star_shared` keeps lazy heads distinct when `to` may epsilon-reach an open
+// repeat head or exceeds its bounded epsilon-frontier check.
+if let Part::Sym(set) = &parts[*body as usize] {
+let mut q = star_shared(n, masks[*set as usize], to, *lazy);
 for _k in 0..*min {
 q = pat_lower(n, parts, *body, masks, eof, all, strict_not, q);
 }
 q
-} else if *max == 0 {
-to
+} else {
+let r = open_repeat(n, to);
+let inner = pat_lower(n, parts, *body, masks, eof, all, strict_not, r.head);
+let head = if *lazy {
+close_repeat_lazy(n, r, inner)
+} else {
+close_repeat(n, r, inner)
+};
+// Match `pike_lower` (RE2 / Rust regex): the last required copy is the loop
+// body, and a nullable star enters through its own `Fork` so the first empty
+// pass exits at `head` while later empty passes at the same byte are pruned.
+let mut q = if *min == 0 {
+if pat_least(parts, *body) == 0 {
+if *lazy {
+alt(n, to, inner)
+} else {
+alt(n, inner, to)
+}
+} else {
+head
+}
+} else {
+inner
+};
+for _k in 1..*min {
+q = pat_lower(n, parts, *body, masks, eof, all, strict_not, q);
+}
+q
+}
 } else {
 let mut p: u64 = to;
 for _k in 0..*max - *min {

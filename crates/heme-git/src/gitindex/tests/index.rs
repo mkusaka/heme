@@ -4,59 +4,32 @@ use super::*;
 // ---------------------------------------------------------------------------------------------
 // Building index buffers
 // ---------------------------------------------------------------------------------------------
-/// Appends a big-endian 32-bit word.
-pub(crate) fn push_be32(out: &mut Vec<u8>, v: u32) {
-    out.push(((v >> 24) & 0xFF) as u8);
-    out.push(((v >> 16) & 0xFF) as u8);
-    out.push(((v >> 8) & 0xFF) as u8);
-    out.push((v & 0xFF) as u8);
-}
-
 /// A `DIRC` header declaring `count` entries at `version`.
 pub(crate) fn index_header(count: u32, version: u32) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
-    out.push(b'D');
-    out.push(b'I');
-    out.push(b'R');
-    out.push(b'C');
-    push_be32(&mut out, version);
-    push_be32(&mut out, count);
+    out.extend_from_slice(b"DIRC");
+    rt::push_bytes(&mut out, &version.to_be_bytes());
+    rt::push_bytes(&mut out, &count.to_be_bytes());
     out
 }
 
-/// The ten stat words and a zeroed object name of `oid_len` bytes (`20` for SHA-1, `32` for
-/// SHA-256) that every version starts with.
-pub(crate) fn push_stat_words_oid(
+/// The ten stat words and `oid_len` zeroed object-name bytes (`20` for SHA-1, `32` for SHA-256,
+/// `0` when the caller appends an explicit OID) that every version starts with.
+pub(crate) fn push_stat_words(
     out: &mut Vec<u8>,
     mtime_s: u32,
     mode: u32,
     size: u32,
     oid_len: u64,
+    mtime_ns: u32,
 ) {
-    push_be32(out, 0);
-    push_be32(out, 0);
-    push_be32(out, mtime_s);
-    push_be32(out, 0);
-    push_be32(out, 0);
-    push_be32(out, 0);
-    push_be32(out, mode);
-    push_be32(out, 0);
-    push_be32(out, 0);
-    push_be32(out, size);
+    let words: [u32; 10] = [0, 0, mtime_s, mtime_ns, 0, 0, mode, 0, 0, size];
+    for &w in words.iter() {
+        rt::push_bytes(out, &w.to_be_bytes());
+    }
     for _ in 0..oid_len {
         out.push(0);
     }
-}
-
-/// The ten stat words and the zeroed 20-byte SHA-1 object name.
-pub(crate) fn push_stat_words(out: &mut Vec<u8>, mtime_s: u32, mode: u32, size: u32) {
-    push_stat_words_oid(
-        out,
-        mtime_s,
-        mode,
-        size,
-        crate::git::ObjectFormat::Sha1.checksum(),
-    );
 }
 
 /// `flags` with the given name length, stage and extended bit.
@@ -84,12 +57,10 @@ pub(crate) fn record_oid_bytes(
     has_extended: bool,
 ) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
-    push_stat_words_oid(&mut out, mtime_s, mode, size, oid_len);
-    out.push((flags >> 8) as u8);
-    out.push((flags & 0xFF) as u8);
+    push_stat_words(&mut out, mtime_s, mode, size, oid_len, 0);
+    rt::push_bytes(&mut out, &flags.to_be_bytes());
     if has_extended {
-        out.push((extended >> 8) as u8);
-        out.push((extended & 0xFF) as u8);
+        rt::push_bytes(&mut out, &extended.to_be_bytes());
     }
     out.extend_from_slice(path);
     out.push(0);
@@ -170,58 +141,25 @@ pub(crate) fn push_varint(out: &mut Vec<u8>, value: u64) {
     }
 }
 
-/// One v4 record whose compressed suffix is arbitrary bytes, not required to be valid UTF-8.
-pub(crate) fn record_v4_bytes(
+/// One v4 record with an arbitrary-byte suffix (not required to be valid UTF-8), optional extended
+/// 16-bit flags word, prefix strip varint, and trailing NUL (no padding).
+pub(crate) fn record_v4(
     strip: u64,
     suffix: &[u8],
     mtime_s: u32,
     mode: u32,
     size: u32,
     flags: u16,
+    extended: Option<u16>,
 ) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
-    push_stat_words(&mut out, mtime_s, mode, size);
-    out.push((flags >> 8) as u8);
-    out.push((flags & 0xFF) as u8);
-    push_varint(&mut out, strip);
-    out.extend_from_slice(suffix);
-    out.push(0);
-    out
-}
-
-/// One v4 record: the same header, then the prefix strip and the NUL-terminated suffix, no padding.
-pub(crate) fn record_v4(
-    strip: u64,
-    suffix: &str,
-    mtime_s: u32,
-    mode: u32,
-    size: u32,
-    flags: u16,
-) -> Vec<u8> {
-    let suffix_bytes: Vec<u8> = suffix.as_bytes().to_vec();
-    record_v4_bytes(strip, &suffix_bytes, mtime_s, mode, size, flags)
-}
-
-/// One v4 record with explicit flags and, when `FLAG_EXTENDED` is set, a second flags word.
-pub(crate) fn record_v4_flags_ext(
-    strip: u64,
-    suffix: &str,
-    mtime_s: u32,
-    mode: u32,
-    size: u32,
-    flags: u16,
-    extended: u16,
-) -> Vec<u8> {
-    let mut out: Vec<u8> = Vec::new();
-    push_stat_words(&mut out, mtime_s, mode, size);
-    out.push((flags >> 8) as u8);
-    out.push((flags & 0xFF) as u8);
-    if (flags & FLAG_EXTENDED) != 0 {
-        out.push((extended >> 8) as u8);
-        out.push((extended & 0xFF) as u8);
+    push_stat_words(&mut out, mtime_s, mode, size, 20, 0);
+    rt::push_bytes(&mut out, &flags.to_be_bytes());
+    if let Some(ext) = extended {
+        rt::push_bytes(&mut out, &ext.to_be_bytes());
     }
     push_varint(&mut out, strip);
-    out.extend_from_slice(&suffix.as_bytes().to_vec());
+    out.extend_from_slice(suffix);
     out.push(0);
     out
 }
@@ -239,27 +177,24 @@ pub(crate) fn push_checksum(out: &mut Vec<u8>, width: u64) {
 
 /// The 4-byte signature as the big-endian code [[Error.UnsupportedExtension]] reports.
 pub(crate) fn signature(text: &str) -> u32 {
-    ((text.as_bytes()[0] as u32) << 24)
-        | ((text.as_bytes()[1] as u32) << 16)
-        | ((text.as_bytes()[2] as u32) << 8)
-        | text.as_bytes()[3] as u32
+    load_u32_be(text.as_bytes(), 0)
 }
 
 /// One optional extension block: signature, big-endian body length, body.
 pub(crate) fn extension(sig: &str, body: &[u8]) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
     out.extend_from_slice(sig.as_bytes());
-    push_be32(&mut out, body.len() as u64 as u32);
+    rt::push_bytes(&mut out, &(body.len() as u64 as u32).to_be_bytes());
     out.extend_from_slice(body);
     out
 }
 
 /// `parse`'s failure as a value, so a test can compare it.
 pub(crate) fn parse_err(bytes: &[u8]) -> Option<Error> {
-    match 'try_5: {
+    match 'try_6: {
         let _ = match parse(bytes) {
             Ok(v) => v,
-            Err(e) => break 'try_5 Err(e),
+            Err(e) => break 'try_6 Err(e),
         };
         Ok(None)
     } {
@@ -443,21 +378,31 @@ fn a_v4_index_rebuilds_prefix_compressed_paths_including_a_two_byte_strip_varint
         let mut buf: Vec<u8> = index_header(3, 4);
         buf.extend_from_slice(&record_v4(
             0,
-            &long_a.clone(),
+            long_a.as_bytes(),
             10,
             0x81A4,
             1,
             flags_for(long_a.len() as u64, 0, false),
+            None,
         ));
         buf.extend_from_slice(&record_v4(
             long_a.len() as u64,
-            "z",
+            b"z",
             11,
             0x81A4,
             2,
             flags_for(1, 0, false),
+            None,
         ));
-        buf.extend_from_slice(&record_v4(0, "zz", 12, 0x81A4, 3, flags_for(3, 0, false)));
+        buf.extend_from_slice(&record_v4(
+            0,
+            b"zz",
+            12,
+            0x81A4,
+            3,
+            flags_for(3, 0, false),
+            None,
+        ));
         push_checksum(&mut buf, 20);
         let ix: Index = parse(&buf)?;
         assert_eq!(ix.version, 4);
@@ -479,13 +424,14 @@ fn v2_and_v4_paths_preserve_arbitrary_bytes_and_long_prefix_compression() {
             i += 1;
         }
         let mut buf: Vec<u8> = index_header(3, 4);
-        buf.extend_from_slice(&record_v4_bytes(
+        buf.extend_from_slice(&record_v4(
             0,
             &first,
             1,
             0x81A4,
             1,
             flags_for(first.len() as u64, 0, false),
+            None,
         ));
         let keep: u64 = 50;
         let mut suffix: Vec<u8> = Vec::new();
@@ -497,13 +443,14 @@ fn v2_and_v4_paths_preserve_arbitrary_bytes_and_long_prefix_compression() {
         let mut second: Vec<u8> = Vec::new();
         second.extend_from_slice(&(&first)[..keep as usize]);
         second.extend_from_slice(&suffix);
-        buf.extend_from_slice(&record_v4_bytes(
+        buf.extend_from_slice(&record_v4(
             first.len() as u64 - keep,
             &suffix,
             2,
             0x81A4,
             2,
             flags_for(second.len() as u64, 0, false),
+            None,
         ));
         let mut seg: Vec<u8> = Vec::new();
         i = 0;
@@ -515,13 +462,14 @@ fn v2_and_v4_paths_preserve_arbitrary_bytes_and_long_prefix_compression() {
         third.extend_from_slice(&seg);
         third.push(b'/');
         third.extend_from_slice(&seg);
-        buf.extend_from_slice(&record_v4_bytes(
+        buf.extend_from_slice(&record_v4(
             second.len() as u64,
             &third,
             3,
             0x81A4,
             3,
             flags_for(third.len() as u64, 0, false),
+            None,
         ));
         push_checksum(&mut buf, 20);
         let ix: Index = parse(&buf)?;
@@ -728,16 +676,24 @@ fn every_malformed_buffer_becomes_a_typed_error_and_no_input_traps() {
             false,
         ));
         overrun.extend_from_slice(b"TREE");
-        push_be32(&mut overrun, 1000);
+        rt::push_bytes(&mut overrun, &1000u32.to_be_bytes());
         push_checksum(&mut overrun, 20);
         assert!(parse_err(&overrun) == Some(Error::BadExtension(12 + 72)));
         let mut strip: Vec<u8> = index_header(1, 4);
-        strip.extend_from_slice(&record_v4(5, "x", 1, 0x81A4, 1, flags_for(1, 0, false)));
+        strip.extend_from_slice(&record_v4(
+            5,
+            b"x",
+            1,
+            0x81A4,
+            1,
+            flags_for(1, 0, false),
+            None,
+        ));
         push_checksum(&mut strip, 20);
         assert!(parse_err(&strip) == Some(Error::BadPath(74)));
         let mut cut_varint: Vec<u8> = index_header(1, 4);
         let mut header_only: Vec<u8> = Vec::new();
-        push_stat_words(&mut header_only, 1, 0x81A4, 1);
+        push_stat_words(&mut header_only, 1, 0x81A4, 1, 20, 0);
         header_only.push(0);
         header_only.push(0);
         cut_varint.extend_from_slice(&header_only);
@@ -747,11 +703,27 @@ fn every_malformed_buffer_becomes_a_typed_error_and_no_input_traps() {
         // Version 4 refuses an empty reconstructed path and a name hint that disagrees with it, exactly
         // as versions 2 and 3 do.
         let mut v4_empty: Vec<u8> = index_header(1, 4);
-        v4_empty.extend_from_slice(&record_v4(0, "", 1, 0x81A4, 1, flags_for(0, 0, false)));
+        v4_empty.extend_from_slice(&record_v4(
+            0,
+            b"",
+            1,
+            0x81A4,
+            1,
+            flags_for(0, 0, false),
+            None,
+        ));
         push_checksum(&mut v4_empty, 20);
         assert!(parse_err(&v4_empty) == Some(Error::BadPath(12)));
         let mut v4_hint: Vec<u8> = index_header(1, 4);
-        v4_hint.extend_from_slice(&record_v4(0, "a.txt", 1, 0x81A4, 1, flags_for(4, 0, false)));
+        v4_hint.extend_from_slice(&record_v4(
+            0,
+            b"a.txt",
+            1,
+            0x81A4,
+            1,
+            flags_for(4, 0, false),
+            None,
+        ));
         push_checksum(&mut v4_hint, 20);
         assert!(parse_err(&v4_hint) == Some(Error::BadPath(12)));
         // A signature whose first byte is not an uppercase letter is no optional extension: it is
@@ -770,7 +742,7 @@ fn every_malformed_buffer_becomes_a_typed_error_and_no_input_traps() {
         nul_ext.push(0);
         nul_ext.push(0);
         nul_ext.push(0);
-        push_be32(&mut nul_ext, 0);
+        rt::push_bytes(&mut nul_ext, &0u32.to_be_bytes());
         push_checksum(&mut nul_ext, 20);
         assert!(parse_err(&nul_ext) == Some(Error::UnsupportedExtension(0)));
         // An optional block ahead of a mandatory one does not end the scan: the mandatory one is found.
@@ -907,7 +879,7 @@ fn every_malformed_buffer_becomes_a_typed_error_and_no_input_traps() {
             true,
         ));
         sparse_trunc.extend_from_slice(b"sdir");
-        push_be32(&mut sparse_trunc, 100);
+        rt::push_bytes(&mut sparse_trunc, &100u32.to_be_bytes());
         push_checksum(&mut sparse_trunc, 20);
         assert!(parse_err(&sparse_trunc) == Some(Error::BadExtension(12 + 72)));
         // An empty split-index replacement name (with zero length hint) is likewise deferred until
@@ -980,11 +952,12 @@ fn every_malformed_buffer_becomes_a_typed_error_and_no_input_traps() {
         let mut split_v4_with_link: Vec<u8> = index_header(1, 4);
         split_v4_with_link.extend_from_slice(&record_v4(
             0,
-            "",
+            b"",
             1,
             0x81A4,
             1,
             flags_for(0, 0, false),
+            None,
         ));
         split_v4_with_link.extend_from_slice(&extension("link", b""));
         push_checksum(&mut split_v4_with_link, 20);
@@ -1066,7 +1039,7 @@ fn every_malformed_buffer_becomes_a_typed_error_and_no_input_traps() {
         ));
         trunc_after.extend_from_slice(&extension("link", b""));
         trunc_after.extend_from_slice(b"TREE");
-        push_be32(&mut trunc_after, 100);
+        rt::push_bytes(&mut trunc_after, &100u32.to_be_bytes());
         push_checksum(&mut trunc_after, 20);
         assert!(parse_err(&trunc_after) == Some(Error::BadExtension(12 + 72)));
         // Every truncation of a valid buffer is a refusal, never a trap.
@@ -1157,10 +1130,10 @@ fn a_one_bit_change_to_the_trailing_checksum_is_refused() {
         ));
         push_checksum(&mut body, 20);
         body[12] = body[12] ^ 1;
-        let payload_refused: bool = match 'try_14: {
+        let payload_refused: bool = match 'try_15: {
             let _ = match parse(&body) {
                 Ok(v) => v,
-                Err(e) => break 'try_14 Err(e),
+                Err(e) => break 'try_15 Err(e),
             };
             Ok(false)
         } {
@@ -1178,7 +1151,7 @@ fn a_one_bit_change_to_the_trailing_checksum_is_refused() {
 
 /// [[parse_with]] with only the hash layout forced, so a test can see the other layout's refusal.
 pub(crate) fn parse_err_sized(bytes: &[u8], object: crate::git::ObjectFormat) -> Option<Error> {
-    match 'try_15: {
+    match 'try_16: {
         let _ = match parse_with(
             bytes,
             Options {
@@ -1190,7 +1163,7 @@ pub(crate) fn parse_err_sized(bytes: &[u8], object: crate::git::ObjectFormat) ->
             },
         ) {
             Ok(v) => v,
-            Err(e) => break 'try_15 Err(e),
+            Err(e) => break 'try_16 Err(e),
         };
         Ok(None)
     } {
@@ -1214,7 +1187,7 @@ fn path_helpers_climb_join_and_compare_through_drive_letters_and_both_separators
         assert!(matches!(parent_dir_in(win, "C:\\a\\b"), Some(up) if up == "C:\\a"));
         assert!(matches!(parent_dir_in(win, "C:\\a"), Some(root_drive) if root_drive == "C:\\"));
         assert!(matches!(parent_dir_in(win, "C:\\"), None));
-        assert!(relative_path_is(win, "C:\\a", "C:\\a\\b", "b"));
+        assert_eq!(&*rt::path::relative_in(win, "C:\\a", "C:\\a\\b"), "b");
         assert_eq!(&*prefix_below_in(win, "C:\\a", "C:\\a\\b"), "b/");
         assert_eq!(&*prefix_below_in(win, "C:\\a", "C:\\a"), "");
         assert_eq!(
@@ -1228,11 +1201,6 @@ fn path_helpers_climb_join_and_compare_through_drive_letters_and_both_separators
         assert_eq!(&*anchored_path_in(posix, "/repo/.git", "../wt"), "/repo/wt");
         Ok(())
     });
-}
-
-/// [[std.path.relative_in]]'s answer for one pair, compared by a test without an `Option` compare.
-pub(crate) fn relative_path_is(flavor: PathFlavor, base: &str, path: &str, want: &str) -> bool {
-    rt::path::relative_in(flavor, base, path) == *want
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1274,22 +1242,13 @@ pub(crate) fn git_run(dir: &str, words: &Vec<Str>) -> Result<Output, IoError> {
     rt::sys::process::run_status(&cmd)
 }
 
-/// The exit code of an output's status, `None` for a signal or an unknown status.
-pub(crate) fn exit_code(status: Exit) -> Option<u8> {
-    match status {
-        Exit::Code(code) => Some(code),
-        Exit::Signal(..) => None,
-        Exit::Unknown => None,
-    }
-}
-
 /// Runs git and asserts a zero exit, printing stderr when it did not.
 pub(crate) fn git_ok(dir: &str, words: &Vec<Str>) -> Result<Output, IoError> {
     let out: Output = git_run(dir, words)?;
-    if exit_code(out.status) != Some(0) {
+    if out.status != Exit::Code(0) {
         rt::sys::stdio::eprintln(&rt::text(&[&"git failed: ", &out.stderr]));
     }
-    assert!(exit_code(out.status) == Some(0));
+    assert!(out.status == Exit::Code(0));
     Ok(out)
 }
 
@@ -1303,7 +1262,7 @@ pub(crate) fn git_bytes_ok(dir: &str, words: &Vec<Str>) -> Result<BytesOutput, I
         rt::sys::arg(&mut cmd, w);
     }
     let out: BytesOutput = rt::sys::run_bytes(&cmd, 0)?;
-    assert!(exit_code(out.status) == Some(0));
+    assert!(out.status == Exit::Code(0));
     Ok(out)
 }
 
@@ -1426,10 +1385,10 @@ pub(crate) fn seed_repo(repo: &str, files: u64) -> Result<(), IoError> {
 #[test]
 fn a_v2_index_lists_exactly_what_git_ls_files_prints() {
     rt::testing::check(|| {
-        let _layer_22 = rt::sys::SystemFs::provide();
-        let _layer_23 = rt::sys::SystemProcess::provide();
-        let _layer_24 = rt::sys::SystemEnv::provide();
-        let _layer_25 = rt::sys::SystemStdio::provide();
+        let _layer_23 = rt::sys::SystemFs::provide();
+        let _layer_24 = rt::sys::SystemProcess::provide();
+        let _layer_25 = rt::sys::SystemEnv::provide();
+        let _layer_26 = rt::sys::SystemStdio::provide();
 
         let td: TempDir = rt::TempDir::with_prefix("gi-v2")?;
         let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1455,10 +1414,10 @@ fn a_v2_index_lists_exactly_what_git_ls_files_prints() {
 #[test]
 fn a_v3_index_matches_git_ls_files_with_an_intent_to_add_and_a_skip_worktree_entry() {
     rt::testing::check(|| {
-        let _layer_26 = rt::sys::SystemFs::provide();
-        let _layer_27 = rt::sys::SystemProcess::provide();
-        let _layer_28 = rt::sys::SystemEnv::provide();
-        let _layer_29 = rt::sys::SystemStdio::provide();
+        let _layer_27 = rt::sys::SystemFs::provide();
+        let _layer_28 = rt::sys::SystemProcess::provide();
+        let _layer_29 = rt::sys::SystemEnv::provide();
+        let _layer_30 = rt::sys::SystemStdio::provide();
 
         let td: TempDir = rt::TempDir::with_prefix("gi-v3")?;
         let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1520,10 +1479,10 @@ fn a_v3_index_matches_git_ls_files_with_an_intent_to_add_and_a_skip_worktree_ent
 #[test]
 fn a_v4_prefix_compressed_index_lists_exactly_what_git_ls_files_prints() {
     rt::testing::check(|| {
-        let _layer_30 = rt::sys::SystemFs::provide();
-        let _layer_31 = rt::sys::SystemProcess::provide();
-        let _layer_32 = rt::sys::SystemEnv::provide();
-        let _layer_33 = rt::sys::SystemStdio::provide();
+        let _layer_31 = rt::sys::SystemFs::provide();
+        let _layer_32 = rt::sys::SystemProcess::provide();
+        let _layer_33 = rt::sys::SystemEnv::provide();
+        let _layer_34 = rt::sys::SystemStdio::provide();
 
         let td: TempDir = rt::TempDir::with_prefix("gi-v4")?;
         let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1552,10 +1511,10 @@ fn a_v4_prefix_compressed_index_lists_exactly_what_git_ls_files_prints() {
 #[test]
 fn path_edge_cases_match_git_ls_files_z_in_v2_v3_and_v4_at_the_root_and_a_subdirectory() {
     rt::testing::check(|| {
-        let _layer_34 = rt::sys::SystemFs::provide();
-        let _layer_35 = rt::sys::SystemProcess::provide();
-        let _layer_36 = rt::sys::SystemEnv::provide();
-        let _layer_37 = rt::sys::SystemStdio::provide();
+        let _layer_35 = rt::sys::SystemFs::provide();
+        let _layer_36 = rt::sys::SystemProcess::provide();
+        let _layer_37 = rt::sys::SystemEnv::provide();
+        let _layer_38 = rt::sys::SystemStdio::provide();
 
         let td: TempDir = rt::TempDir::with_prefix("gi-z")?;
         let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1599,10 +1558,10 @@ fn path_edge_cases_match_git_ls_files_z_in_v2_v3_and_v4_at_the_root_and_a_subdir
 #[test]
 fn a_linked_worktree_reads_its_own_index_and_a_subdirectory_filters_to_its_prefix() {
     rt::testing::check(|| {
-        let _layer_38 = rt::sys::SystemFs::provide();
-        let _layer_39 = rt::sys::SystemProcess::provide();
-        let _layer_40 = rt::sys::SystemEnv::provide();
-        let _layer_41 = rt::sys::SystemStdio::provide();
+        let _layer_39 = rt::sys::SystemFs::provide();
+        let _layer_40 = rt::sys::SystemProcess::provide();
+        let _layer_41 = rt::sys::SystemEnv::provide();
+        let _layer_42 = rt::sys::SystemStdio::provide();
 
         let td: TempDir = rt::TempDir::with_prefix("gi-wt")?;
         let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1658,10 +1617,10 @@ fn a_linked_worktree_reads_its_own_index_and_a_subdirectory_filters_to_its_prefi
 #[test]
 fn an_unmerged_path_keeps_every_stage_under_all_and_none_under_stage0() {
     rt::testing::check(|| {
-        let _layer_42 = rt::sys::SystemFs::provide();
-        let _layer_43 = rt::sys::SystemProcess::provide();
-        let _layer_44 = rt::sys::SystemEnv::provide();
-        let _layer_45 = rt::sys::SystemStdio::provide();
+        let _layer_43 = rt::sys::SystemFs::provide();
+        let _layer_44 = rt::sys::SystemProcess::provide();
+        let _layer_45 = rt::sys::SystemEnv::provide();
+        let _layer_46 = rt::sys::SystemStdio::provide();
 
         let td: TempDir = rt::TempDir::with_prefix("gi-conflict")?;
         let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1730,7 +1689,7 @@ fn an_unmerged_path_keeps_every_stage_under_all_and_none_under_stage0() {
                 Str::lit("side"),
             ],
         )?;
-        assert!(exit_code(merge.status) == Some(1));
+        assert!(merge.status == Exit::Code(1));
         let all: (crate::git::Repo, Index) = open_with(&repo, Options::all())?;
         assert_eq!(stage_count(&all.1, "a.txt"), 3);
         assert_eq!(
@@ -1748,10 +1707,10 @@ fn an_unmerged_path_keeps_every_stage_under_all_and_none_under_stage0() {
 #[test]
 fn a_repository_that_never_staged_anything_lists_no_files() {
     rt::testing::check(|| {
-        let _layer_46 = rt::sys::SystemFs::provide();
-        let _layer_47 = rt::sys::SystemProcess::provide();
-        let _layer_48 = rt::sys::SystemEnv::provide();
-        let _layer_49 = rt::sys::SystemStdio::provide();
+        let _layer_47 = rt::sys::SystemFs::provide();
+        let _layer_48 = rt::sys::SystemProcess::provide();
+        let _layer_49 = rt::sys::SystemEnv::provide();
+        let _layer_50 = rt::sys::SystemStdio::provide();
 
         let td: TempDir = rt::TempDir::with_prefix("gi-empty")?;
         let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1772,17 +1731,17 @@ pub(crate) fn make_symlink(target: &str, link: &str) -> Result<bool, IoError> {
     rt::sys::arg(&mut cmd, target);
     rt::sys::arg(&mut cmd, link);
     let out: Output = rt::sys::process::run_status(&cmd)?;
-    Ok(exit_code(out.status) == Some(0))
+    Ok(out.status == Exit::Code(0))
 }
 
 #[test]
 fn a_git_symlink_to_a_directory_resolves_like_a_git_directory() {
     rt::testing::check(|| {
         {
-            let _layer_50 = rt::sys::SystemFs::provide();
-            let _layer_51 = rt::sys::SystemProcess::provide();
-            let _layer_52 = rt::sys::SystemEnv::provide();
-            let _layer_53 = rt::sys::SystemStdio::provide();
+            let _layer_51 = rt::sys::SystemFs::provide();
+            let _layer_52 = rt::sys::SystemProcess::provide();
+            let _layer_53 = rt::sys::SystemEnv::provide();
+            let _layer_54 = rt::sys::SystemStdio::provide();
 
             // No ln on Windows; assert the skip itself so the test never passes silently.
             {
@@ -1812,28 +1771,21 @@ fn a_git_symlink_to_a_directory_resolves_like_a_git_directory() {
 }
 
 /// Whether resolving `start` fails with `Error.BadGitFile`; any other failure, including a leaked
-/// `std.sys.IoError`, answers `false`.
+/// `std.sys.IoError`, fails the assertion.
 pub(crate) fn resolve_is_bad_gitfile(start: &str) -> bool {
-    match 'try_54: {
+    match 'try_55: {
         let _ = match resolve(start) {
             Ok(v) => v,
-            Err(e) => break 'try_54 Err(e),
+            Err(e) => break 'try_55 Err(e),
         };
         Ok(false)
     } {
         Ok(v) => v,
         Err(rt::OneOf2::A(Error::BadGitFile)) => true,
-        Err(rt::OneOf2::A(Error::NotARepo)) => false,
-        Err(rt::OneOf2::A(Error::TooShort(..))) => false,
-        Err(rt::OneOf2::A(Error::BadMagic)) => false,
-        Err(rt::OneOf2::A(Error::UnsupportedVersion(..))) => false,
-        Err(rt::OneOf2::A(Error::Truncated(..))) => false,
-        Err(rt::OneOf2::A(Error::BadEntry(..))) => false,
-        Err(rt::OneOf2::A(Error::BadPath(..))) => false,
-        Err(rt::OneOf2::A(Error::BadExtension(..))) => false,
-        Err(rt::OneOf2::A(Error::BadChecksum(..))) => false,
-        Err(rt::OneOf2::A(Error::UnsupportedExtension(..))) => false,
-        Err(rt::OneOf2::B(IoError { .. })) => false,
+        Err(_) => {
+            assert!(false);
+            false
+        }
     }
 }
 
@@ -1841,10 +1793,10 @@ pub(crate) fn resolve_is_bad_gitfile(start: &str) -> bool {
 fn a_dangling_git_symlink_and_one_to_a_file_are_badgitfile_never_a_leaked_ioerror() {
     rt::testing::check(|| {
         {
-            let _layer_55 = rt::sys::SystemFs::provide();
-            let _layer_56 = rt::sys::SystemProcess::provide();
-            let _layer_57 = rt::sys::SystemEnv::provide();
-            let _layer_58 = rt::sys::SystemStdio::provide();
+            let _layer_56 = rt::sys::SystemFs::provide();
+            let _layer_57 = rt::sys::SystemProcess::provide();
+            let _layer_58 = rt::sys::SystemEnv::provide();
+            let _layer_59 = rt::sys::SystemStdio::provide();
 
             // No ln on Windows; assert the skip itself so the test never passes silently.
             {
@@ -1876,10 +1828,10 @@ fn a_dangling_git_symlink_and_one_to_a_file_are_badgitfile_never_a_leaked_ioerro
 fn a_relative_commondir_behind_a_git_symlink_anchors_to_the_resolved_target() {
     rt::testing::check(|| {
         {
-            let _layer_59 = rt::sys::SystemFs::provide();
-            let _layer_60 = rt::sys::SystemProcess::provide();
-            let _layer_61 = rt::sys::SystemEnv::provide();
-            let _layer_62 = rt::sys::SystemStdio::provide();
+            let _layer_60 = rt::sys::SystemFs::provide();
+            let _layer_61 = rt::sys::SystemProcess::provide();
+            let _layer_62 = rt::sys::SystemEnv::provide();
+            let _layer_63 = rt::sys::SystemStdio::provide();
 
             // No ln on Windows; assert the skip itself so the test never passes silently.
             {
@@ -1918,10 +1870,10 @@ fn a_relative_commondir_behind_a_git_symlink_anchors_to_the_resolved_target() {
 fn a_sha_256_repository_lists_exactly_what_git_ls_files_prints_in_v2_and_v4() {
     rt::testing::check(|| {
         {
-            let _layer_63 = rt::sys::SystemFs::provide();
-            let _layer_64 = rt::sys::SystemProcess::provide();
-            let _layer_65 = rt::sys::SystemEnv::provide();
-            let _layer_66 = rt::sys::SystemStdio::provide();
+            let _layer_64 = rt::sys::SystemFs::provide();
+            let _layer_65 = rt::sys::SystemProcess::provide();
+            let _layer_66 = rt::sys::SystemEnv::provide();
+            let _layer_67 = rt::sys::SystemStdio::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("gi-sha256")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -1936,7 +1888,7 @@ fn a_sha_256_repository_lists_exactly_what_git_ls_files_prints_in_v2_and_v4() {
                     Str::lit("--object-format=sha256"),
                 ],
             )?;
-            if exit_code(init.status) == Some(0) {
+            if init.status == Exit::Code(0) {
                 write_file_in(&repo, "dir/a.txt", "a")?;
                 write_file_in(&repo, "b.txt", "b")?;
                 commit_all(&repo, "seed")?;
@@ -1983,35 +1935,25 @@ fn a_sha_256_repository_lists_exactly_what_git_ls_files_prints_in_v2_and_v4() {
 #[test]
 fn a_directory_with_no_repository_above_it_fails_notarepo() {
     rt::testing::check(|| {
-        let _layer_68 = rt::sys::SystemFs::provide();
-        let _layer_69 = rt::sys::SystemProcess::provide();
-        let _layer_70 = rt::sys::SystemEnv::provide();
-        let _layer_71 = rt::sys::SystemStdio::provide();
+        let _layer_69 = rt::sys::SystemFs::provide();
+        let _layer_70 = rt::sys::SystemProcess::provide();
+        let _layer_71 = rt::sys::SystemEnv::provide();
+        let _layer_72 = rt::sys::SystemStdio::provide();
 
         let td: TempDir = rt::TempDir::with_prefix("gi-norepo")?;
         let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
         let td = &mut *td_scope;
         let start: Str = rt::TempDir::path(td);
-        let not_repo: bool = match 'try_67: {
+        let not_repo: bool = match 'try_68: {
             let _ = match resolve(&start) {
                 Ok(v) => v,
-                Err(e) => break 'try_67 Err(e),
+                Err(e) => break 'try_68 Err(e),
             };
             Ok(false)
         } {
             Ok(v) => v,
             Err(rt::OneOf2::A(Error::NotARepo)) => true,
-            Err(rt::OneOf2::A(Error::TooShort(..))) => false,
-            Err(rt::OneOf2::A(Error::BadMagic)) => false,
-            Err(rt::OneOf2::A(Error::UnsupportedVersion(..))) => false,
-            Err(rt::OneOf2::A(Error::Truncated(..))) => false,
-            Err(rt::OneOf2::A(Error::BadEntry(..))) => false,
-            Err(rt::OneOf2::A(Error::BadPath(..))) => false,
-            Err(rt::OneOf2::A(Error::BadExtension(..))) => false,
-            Err(rt::OneOf2::A(Error::BadChecksum(..))) => false,
-            Err(rt::OneOf2::A(Error::UnsupportedExtension(..))) => false,
-            Err(rt::OneOf2::A(Error::BadGitFile)) => false,
-            Err(rt::OneOf2::B(IoError { .. })) => false,
+            Err(e) => return Err(e.into()),
         };
         assert!(not_repo);
         Ok(())
@@ -2025,10 +1967,10 @@ fn darwin_apfs_case_and_nfc_nfd_directory_spellings_match_git_ls_files() {
             return Ok(());
         }
         {
-            let _layer_72 = rt::sys::SystemFs::provide();
-            let _layer_73 = rt::sys::SystemProcess::provide();
-            let _layer_74 = rt::sys::SystemEnv::provide();
-            let _layer_75 = rt::sys::SystemStdio::provide();
+            let _layer_73 = rt::sys::SystemFs::provide();
+            let _layer_74 = rt::sys::SystemProcess::provide();
+            let _layer_75 = rt::sys::SystemEnv::provide();
+            let _layer_76 = rt::sys::SystemStdio::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("gi-apfs")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2109,63 +2051,22 @@ fn darwin_apfs_case_and_nfc_nfd_directory_spellings_match_git_ls_files() {
     });
 }
 
-/// One v4 record carrying an extended 16-bit flags word.
-pub(crate) fn record_v4_ext(strip: u64, suffix: &str, flags: u16, extended: u16) -> Vec<u8> {
-    let mut out: Vec<u8> = Vec::new();
-    push_stat_words(&mut out, 1, 0x81A4, 1);
-    out.push((flags >> 8) as u8);
-    out.push((flags & 0xFF) as u8);
-    out.push((extended >> 8) as u8);
-    out.push((extended & 0xFF) as u8);
-    push_varint(&mut out, strip);
-    out.extend_from_slice(&suffix.as_bytes().to_vec());
-    out.push(0);
-    out
-}
-
-/// One v2/v3 SHA-256 record with optional extended flags.
-pub(crate) fn record_sha256_ext(
-    path: &str,
-    flags: u16,
-    extended: u16,
-    has_extended: bool,
-) -> Vec<u8> {
-    let path_bytes: Vec<u8> = path.as_bytes().to_vec();
-    record_oid_bytes(
-        &path_bytes,
-        crate::git::ObjectFormat::Sha256.checksum(),
-        1,
-        0x81A4,
-        1,
-        flags,
-        extended,
-        has_extended,
-    )
-}
-
 /// Whether opening `start` fails with `Error.BadGitFile` rather than succeeding (e.g. `Index.empty`)
 /// or leaking another error.
 pub(crate) fn open_is_bad_gitfile(start: &str) -> bool {
-    match 'try_76: {
+    match 'try_77: {
         let _ = match open_with(start, Options::all()) {
             Ok(v) => v,
-            Err(e) => break 'try_76 Err(e),
+            Err(e) => break 'try_77 Err(e),
         };
         Ok(false)
     } {
         Ok(v) => v,
         Err(rt::OneOf2::A(Error::BadGitFile)) => true,
-        Err(rt::OneOf2::A(Error::NotARepo)) => false,
-        Err(rt::OneOf2::A(Error::TooShort(..))) => false,
-        Err(rt::OneOf2::A(Error::BadMagic)) => false,
-        Err(rt::OneOf2::A(Error::UnsupportedVersion(..))) => false,
-        Err(rt::OneOf2::A(Error::Truncated(..))) => false,
-        Err(rt::OneOf2::A(Error::BadEntry(..))) => false,
-        Err(rt::OneOf2::A(Error::BadPath(..))) => false,
-        Err(rt::OneOf2::A(Error::BadExtension(..))) => false,
-        Err(rt::OneOf2::A(Error::BadChecksum(..))) => false,
-        Err(rt::OneOf2::A(Error::UnsupportedExtension(..))) => false,
-        Err(rt::OneOf2::B(IoError { .. })) => false,
+        Err(_) => {
+            assert!(false);
+            false
+        }
     }
 }
 
@@ -2264,14 +2165,14 @@ fn sha_256_checksum_and_extension_refusals_surface_under_auto_and_verify_checksu
             flags_for(5, 0, false),
         ));
         s256_overrun.extend_from_slice(b"TREE");
-        push_be32(&mut s256_overrun, 1000);
+        rt::push_bytes(&mut s256_overrun, &1000u32.to_be_bytes());
         push_checksum(&mut s256_overrun, 32);
         assert!(parse_err(&s256_overrun) == Some(Error::BadExtension(12 + 80)));
         // A 44-byte 0-entry SHA-1 index with a malformed 12-byte extension and valid SHA-1 checksum
         // keeps `BadExtension` instead of being misreported as a SHA-256 `BadChecksum`.
         let mut s1_empty_bad_ext: Vec<u8> = index_header(0, 2);
         s1_empty_bad_ext.extend_from_slice(b"TREE");
-        push_be32(&mut s1_empty_bad_ext, 1000);
+        rt::push_bytes(&mut s1_empty_bad_ext, &1000u32.to_be_bytes());
         s1_empty_bad_ext.extend_from_slice(b"ABCD");
         push_checksum(&mut s1_empty_bad_ext, 20);
         assert!(parse_err(&s1_empty_bad_ext) == Some(Error::BadExtension(12)));
@@ -2322,14 +2223,26 @@ fn reserved_extended_flag_bits_are_refused_while_valid_v3_and_v4_flags_are_accep
             push_checksum(&mut v3, 20);
             assert!(parse_err(&v3) == Some(Error::BadEntry(12)));
             let mut v4: Vec<u8> = index_header(1, 4);
-            v4.extend_from_slice(&record_v4_ext(0, "a.txt", flags_for(5, 0, true), bad_ext));
+            v4.extend_from_slice(&record_v4(
+                0,
+                b"a.txt",
+                1,
+                0x81A4,
+                1,
+                flags_for(5, 0, true),
+                Some(bad_ext),
+            ));
             push_checksum(&mut v4, 20);
             assert!(parse_err(&v4) == Some(Error::BadEntry(12)));
         }
         // A SHA-256 v3 index with a reserved extended bit and valid checksum surfaces `BadEntry` under Auto.
         let mut s256_v3: Vec<u8> = index_header(1, 3);
-        s256_v3.extend_from_slice(&record_sha256_ext(
-            "a.txt",
+        s256_v3.extend_from_slice(&record_oid_bytes(
+            b"a.txt",
+            32,
+            1,
+            0x81A4,
+            1,
             flags_for(5, 0, true),
             0x0001,
             true,
@@ -2357,7 +2270,15 @@ fn reserved_extended_flag_bits_are_refused_while_valid_v3_and_v4_flags_are_accep
             push_checksum(&mut v3, 20);
             assert_eq!(entry_at(&parse(&v3)?, 0).extended, good_ext);
             let mut v4: Vec<u8> = index_header(1, 4);
-            v4.extend_from_slice(&record_v4_ext(0, "a.txt", flags_for(5, 0, true), good_ext));
+            v4.extend_from_slice(&record_v4(
+                0,
+                b"a.txt",
+                1,
+                0x81A4,
+                1,
+                flags_for(5, 0, true),
+                Some(good_ext),
+            ));
             push_checksum(&mut v4, 20);
             assert_eq!(entry_at(&parse(&v4)?, 0).extended, good_ext);
         }
@@ -2369,10 +2290,10 @@ fn reserved_extended_flag_bits_are_refused_while_valid_v3_and_v4_flags_are_accep
 fn path_slab_rejects_reconstructed_bytes_beyond_256_mib() {
     rt::testing::check(|| {
         check_path(MAX_PATH_SLAB_BYTES - 1, 1, flags_for(1, 0, false), 77)?;
-        let over: Option<Error> = match 'try_79: {
+        let over: Option<Error> = match 'try_80: {
             match check_path(MAX_PATH_SLAB_BYTES - 1, 2, flags_for(2, 0, false), 88) {
                 Ok(v) => v,
-                Err(e) => break 'try_79 Err(e),
+                Err(e) => break 'try_80 Err(e),
             };
             Ok(None)
         } {
@@ -2380,10 +2301,10 @@ fn path_slab_rejects_reconstructed_bytes_beyond_256_mib() {
             Err(e) => Some(e),
         };
         assert!(over == Some(Error::BadPath(88)));
-        let past: Option<Error> = match 'try_80: {
+        let past: Option<Error> = match 'try_81: {
             match check_path(MAX_PATH_SLAB_BYTES + 1, 0, flags_for(0, 0, false), 99) {
                 Ok(v) => v,
-                Err(e) => break 'try_80 Err(e),
+                Err(e) => break 'try_81 Err(e),
             };
             Ok(None)
         } {
@@ -2419,7 +2340,15 @@ fn saturated_0xfff_name_length_hint_rejects_short_paths_and_accepts_4095_and_409
             push_checksum(&mut v3, 20);
             assert!(parse_err(&v3) == Some(Error::BadPath(12)));
             let mut v4: Vec<u8> = index_header(1, 4);
-            v4.extend_from_slice(&record_v4(0, short_p, 1, 0x81A4, 1, FLAG_NAME_MASK));
+            v4.extend_from_slice(&record_v4(
+                0,
+                short_p.as_bytes(),
+                1,
+                0x81A4,
+                1,
+                FLAG_NAME_MASK,
+                None,
+            ));
             push_checksum(&mut v4, 20);
             assert!(parse_err(&v4) == Some(Error::BadPath(12)));
         }
@@ -2443,7 +2372,15 @@ fn saturated_0xfff_name_length_hint_rejects_short_paths_and_accepts_4095_and_409
                 AsRef::<str>::as_ref(&long_p)
             );
             let mut v4: Vec<u8> = index_header(1, 4);
-            v4.extend_from_slice(&record_v4(0, long_p, 1, 0x81A4, 1, FLAG_NAME_MASK));
+            v4.extend_from_slice(&record_v4(
+                0,
+                long_p.as_bytes(),
+                1,
+                0x81A4,
+                1,
+                FLAG_NAME_MASK,
+                None,
+            ));
             push_checksum(&mut v4, 20);
             let ix_v4: Index = parse(&v4)?;
             assert_eq!(
@@ -2459,10 +2396,10 @@ fn saturated_0xfff_name_length_hint_rejects_short_paths_and_accepts_4095_and_409
 fn a_git_file_validates_its_target_as_a_directory_handles_crlf_spaces_and_rejects_bad_pointers() {
     rt::testing::check(|| {
         {
-            let _layer_85 = rt::sys::SystemFs::provide();
-            let _layer_86 = rt::sys::SystemProcess::provide();
-            let _layer_87 = rt::sys::SystemEnv::provide();
-            let _layer_88 = rt::sys::SystemStdio::provide();
+            let _layer_86 = rt::sys::SystemFs::provide();
+            let _layer_87 = rt::sys::SystemProcess::provide();
+            let _layer_88 = rt::sys::SystemEnv::provide();
+            let _layer_89 = rt::sys::SystemStdio::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("gi-gitfile")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2633,7 +2570,7 @@ fn a_git_file_validates_its_target_as_a_directory_handles_crlf_spaces_and_reject
 #[test]
 fn resolve_works_on_virtual_memfs_without_bypassing_to_host_paths() {
     rt::testing::check(|| {
-        let _layer_89 = rt::sys::MemFs::provide();
+        let _layer_90 = rt::sys::MemFs::provide();
 
         {
             rt::sys::fs::make_dir_all("/tmp/.git")?;
@@ -2661,7 +2598,7 @@ pub(crate) fn make_fifo(path: &str) -> Result<bool, IoError> {
     let mut cmd: Command = rt::sys::command("mkfifo");
     rt::sys::arg(&mut cmd, path);
     let out: Output = rt::sys::process::run_status(&cmd)?;
-    Ok(exit_code(out.status) == Some(0))
+    Ok(out.status == Exit::Code(0))
 }
 
 /// Runs `chmod <mode> <path>` on POSIX, answering whether it succeeded.
@@ -2670,7 +2607,7 @@ pub(crate) fn run_chmod(mode: &str, path: &str) -> Result<bool, IoError> {
     rt::sys::arg(&mut cmd, mode);
     rt::sys::arg(&mut cmd, path);
     let out: Output = rt::sys::process::run_status(&cmd)?;
-    Ok(exit_code(out.status) == Some(0))
+    Ok(out.status == Exit::Code(0))
 }
 
 /// Whether the current POSIX process runs as root (uid 0), where `chmod 000` still permits `stat`.
@@ -2678,40 +2615,14 @@ pub(crate) fn is_root_user() -> Result<bool, IoError> {
     let mut cmd: Command = rt::sys::command("id");
     rt::sys::arg(&mut cmd, "-u");
     let out: Output = rt::sys::process::run_status(&cmd)?;
-    Ok(exit_code(out.status) == Some(0) && out.stdout.trim_ascii() == "0")
+    Ok(out.status == Exit::Code(0) && out.stdout.trim_ascii() == "0")
 }
 
-/// Returns the `IoKind` produced by `read_with(git_dir, opts)`, or `None` if it succeeded or failed
-/// with a `gitindex.Error`.
+/// Returns the `IoKind` produced by `read_with(git_dir, opts)`, or `None` if it succeeded; a
+/// `gitindex.Error` fails the assertion.
 pub(crate) fn read_io_kind(git_dir: &str, opts: Options) -> Option<IoKind> {
-    match 'try_90: {
-        let _ = match read_with(git_dir, opts) {
-            Ok(v) => v,
-            Err(e) => break 'try_90 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(rt::OneOf2::B(IoError { kind, .. })) => Some(kind),
-        Err(rt::OneOf2::A(Error::NotARepo)) => None,
-        Err(rt::OneOf2::A(Error::TooShort(..))) => None,
-        Err(rt::OneOf2::A(Error::BadMagic)) => None,
-        Err(rt::OneOf2::A(Error::UnsupportedVersion(..))) => None,
-        Err(rt::OneOf2::A(Error::Truncated(..))) => None,
-        Err(rt::OneOf2::A(Error::BadEntry(..))) => None,
-        Err(rt::OneOf2::A(Error::BadPath(..))) => None,
-        Err(rt::OneOf2::A(Error::BadExtension(..))) => None,
-        Err(rt::OneOf2::A(Error::BadChecksum(..))) => None,
-        Err(rt::OneOf2::A(Error::UnsupportedExtension(..))) => None,
-        Err(rt::OneOf2::A(Error::BadGitFile)) => None,
-    }
-}
-
-/// Returns the `IoKind` produced by `resolve(start)`, or `None` if it succeeded or failed with a
-/// `gitindex.Error`.
-pub(crate) fn resolve_io_kind(start: &str) -> Option<IoKind> {
     match 'try_91: {
-        let _ = match resolve(start) {
+        let _ = match read_with(git_dir, opts) {
             Ok(v) => v,
             Err(e) => break 'try_91 Err(e),
         };
@@ -2719,17 +2630,38 @@ pub(crate) fn resolve_io_kind(start: &str) -> Option<IoKind> {
     } {
         Ok(v) => v,
         Err(rt::OneOf2::B(IoError { kind, .. })) => Some(kind),
-        Err(rt::OneOf2::A(Error::NotARepo)) => None,
-        Err(rt::OneOf2::A(Error::TooShort(..))) => None,
-        Err(rt::OneOf2::A(Error::BadMagic)) => None,
-        Err(rt::OneOf2::A(Error::UnsupportedVersion(..))) => None,
-        Err(rt::OneOf2::A(Error::Truncated(..))) => None,
-        Err(rt::OneOf2::A(Error::BadEntry(..))) => None,
-        Err(rt::OneOf2::A(Error::BadPath(..))) => None,
-        Err(rt::OneOf2::A(Error::BadExtension(..))) => None,
-        Err(rt::OneOf2::A(Error::BadChecksum(..))) => None,
-        Err(rt::OneOf2::A(Error::UnsupportedExtension(..))) => None,
-        Err(rt::OneOf2::A(Error::BadGitFile)) => None,
+        Err(_) => {
+            assert!(false);
+            None
+        }
+    }
+}
+
+/// Returns the `IoKind` produced by `resolve(start)`, or `None` if it succeeded or failed with a
+/// `gitindex.Error`.
+pub(crate) fn resolve_io_kind(start: &str) -> Option<IoKind> {
+    match 'try_92: {
+        let _ = match resolve(start) {
+            Ok(v) => v,
+            Err(e) => break 'try_92 Err(e),
+        };
+        Ok(None)
+    } {
+        Ok(v) => v,
+        Err(rt::OneOf2::B(IoError { kind, .. })) => Some(kind),
+        Err(
+            rt::OneOf2::A(Error::NotARepo)
+            | rt::OneOf2::A(Error::TooShort(_))
+            | rt::OneOf2::A(Error::BadMagic)
+            | rt::OneOf2::A(Error::UnsupportedVersion(_))
+            | rt::OneOf2::A(Error::Truncated(_))
+            | rt::OneOf2::A(Error::BadEntry(_))
+            | rt::OneOf2::A(Error::BadPath(_))
+            | rt::OneOf2::A(Error::BadExtension(_))
+            | rt::OneOf2::A(Error::BadChecksum(_))
+            | rt::OneOf2::A(Error::UnsupportedExtension(_))
+            | rt::OneOf2::A(Error::BadGitFile),
+        ) => None,
     }
 }
 
@@ -2791,27 +2723,32 @@ fn filtered_out_v2_and_v4_entries_do_not_leak_into_paths_and_v4_keeps_prefix_rec
         // Entry 0 (stage 1, dropped): "dir/hidden-stage1.txt" (21 bytes).
         v4.extend_from_slice(&record_v4(
             0,
-            "dir/hidden-stage1.txt",
+            b"dir/hidden-stage1.txt",
             1,
             0x81A4,
             1,
             flags_for(21, 1, false),
+            None,
         ));
         // Entry 1 (stage 0, kept): strips 17 bytes -> "dir/", appends "visible.txt" -> "dir/visible.txt" (15 bytes).
         v4.extend_from_slice(&record_v4(
             17,
-            "visible.txt",
+            b"visible.txt",
             2,
             0x81A4,
             2,
             flags_for(15, 0, false),
+            None,
         ));
         // Entry 2 (intent-to-add, dropped): strips 11 bytes -> "dir/", appends "ita.txt" -> "dir/ita.txt" (11 bytes).
-        v4.extend_from_slice(&record_v4_ext(
+        v4.extend_from_slice(&record_v4(
             11,
-            "ita.txt",
+            b"ita.txt",
+            1,
+            0x81A4,
+            1,
             flags_for(11, 0, true),
-            EXT_INTENT_TO_ADD,
+            Some(EXT_INTENT_TO_ADD),
         ));
         push_checksum(&mut v4, 20);
         let ix4: Index = parse_with(
@@ -2871,10 +2808,10 @@ fn bounded_reads_reject_writerless_fifos_and_oversized_index_or_pointer_files_wi
             return Ok(());
         }
         {
-            let _layer_93 = rt::sys::SystemFs::provide();
-            let _layer_94 = rt::sys::SystemProcess::provide();
-            let _layer_95 = rt::sys::SystemEnv::provide();
-            let _layer_96 = rt::sys::SystemStdio::provide();
+            let _layer_94 = rt::sys::SystemFs::provide();
+            let _layer_95 = rt::sys::SystemProcess::provide();
+            let _layer_96 = rt::sys::SystemEnv::provide();
+            let _layer_97 = rt::sys::SystemStdio::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("gi-bound")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -2886,10 +2823,10 @@ fn bounded_reads_reject_writerless_fifos_and_oversized_index_or_pointer_files_wi
             let dot_fifo: Str = rt::path::join(&r_fifo.clone(), ".git");
             assert!(make_fifo(&dot_fifo.clone())?);
             assert!(resolve_is_bad_gitfile(&r_fifo.clone()));
-            let direct_bad: bool = match 'try_92: {
+            let direct_bad: bool = match 'try_93: {
                 let _ = match read_gitfile(&r_fifo.clone(), &dot_fifo.clone()) {
                     Ok(v) => v,
-                    Err(e) => break 'try_92 Err(e),
+                    Err(e) => break 'try_93 Err(e),
                 };
                 Ok(false)
             } {
@@ -3004,10 +2941,10 @@ fn resolve_reads_commondir_on_a_git_directory_validates_targets_and_rejects_syml
             return Ok(());
         }
         {
-            let _layer_97 = rt::sys::SystemFs::provide();
-            let _layer_98 = rt::sys::SystemProcess::provide();
-            let _layer_99 = rt::sys::SystemEnv::provide();
-            let _layer_100 = rt::sys::SystemStdio::provide();
+            let _layer_98 = rt::sys::SystemFs::provide();
+            let _layer_99 = rt::sys::SystemProcess::provide();
+            let _layer_100 = rt::sys::SystemEnv::provide();
+            let _layer_101 = rt::sys::SystemStdio::provide();
 
             let td: TempDir = rt::TempDir::with_prefix("gi-dir-cd")?;
             let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -3066,10 +3003,10 @@ fn resolve_propagates_stat_i_o_errors_instead_of_climbing_into_an_ancestor_repo(
             return Ok(());
         }
         {
-            let _layer_102 = rt::sim::SimDisk::provide();
+            let _layer_103 = rt::sim::SimDisk::provide();
 
             {
-                let _layer_101 = rt::sys::SimFs::provide();
+                let _layer_102 = rt::sys::SimFs::provide();
 
                 rt::sys::fs::make_dir_all("/outer/.git")?;
                 rt::sys::fs::make_dir_all("/outer/inner")?;
@@ -3096,30 +3033,17 @@ fn resolve_propagates_stat_i_o_errors_instead_of_climbing_into_an_ancestor_repo(
     });
 }
 
-/// One v4 record carrying an explicit `mode` and extended 16-bit flags word.
-pub(crate) fn record_v4_mode_ext(
-    strip: u64,
-    suffix: &str,
-    path_len: u64,
-    mode: u32,
-    extended: u16,
-) -> Vec<u8> {
-    let mut out: Vec<u8> = Vec::new();
-    let flags: u16 = flags_for(path_len, 0, true);
-    push_stat_words(&mut out, 1, mode, 0);
-    out.push((flags >> 8) as u8);
-    out.push((flags & 0xFF) as u8);
-    out.push((extended >> 8) as u8);
-    out.push((extended & 0xFF) as u8);
-    push_varint(&mut out, strip);
-    out.extend_from_slice(&suffix.as_bytes().to_vec());
-    out.push(0);
-    out
-}
-
 /// One v4 sparse-directory record (`MODE_DIR` + `EXT_SKIP_WORKTREE`).
 pub(crate) fn record_v4_sparse(strip: u64, suffix: &str, path_len: u64) -> Vec<u8> {
-    record_v4_mode_ext(strip, suffix, path_len, MODE_DIR, EXT_SKIP_WORKTREE)
+    record_v4(
+        strip,
+        suffix.as_bytes(),
+        1,
+        MODE_DIR,
+        0,
+        flags_for(path_len, 0, true),
+        Some(EXT_SKIP_WORKTREE),
+    )
 }
 
 /// Builds a two-entry v4 index with optional `sdir` and `link` extensions and a valid SHA-1
@@ -3151,12 +3075,12 @@ fn v4_prefix_compression_following_a_sparse_directory_validates_boundary_segment
         let after_docs: u64 = 12 + docs.len() as u64;
         let sdir: Option<Error> = Some(Error::UnsupportedExtension(signature("sdir")));
         // Normal entries extending or trimming the trailing `/` of `docs/` stay deferred for `sdir`.
-        let child: Vec<u8> = record_v4(0, "a.txt", 1, 0x81A4, 1, flags_for(10, 0, false));
+        let child: Vec<u8> = record_v4(0, b"a.txt", 1, 0x81A4, 1, flags_for(10, 0, false), None);
         assert!(v4_pair_err(&docs, &child, true, false) == sdir);
         assert!(v4_pair_err(&docs, &child, false, false) == Some(Error::BadPath(12)));
-        let reslash: Vec<u8> = record_v4(1, "/a.txt", 1, 0x81A4, 1, flags_for(10, 0, false));
+        let reslash: Vec<u8> = record_v4(1, b"/a.txt", 1, 0x81A4, 1, flags_for(10, 0, false), None);
         assert!(v4_pair_err(&docs, &reslash, true, false) == sdir);
-        let trimmed_file: Vec<u8> = record_v4(1, "", 1, 0x81A4, 1, flags_for(4, 0, false));
+        let trimmed_file: Vec<u8> = record_v4(1, b"", 1, 0x81A4, 1, flags_for(4, 0, false), None);
         assert!(v4_pair_err(&docs, &trimmed_file, true, false) == sdir);
         // Nested sparse dir and an identical sparse dir (`keep == p.len()`, clamped to `trimmed`).
         let nested_sparse: Vec<u8> = record_v4_sparse(0, "sub/", 9);
@@ -3165,7 +3089,7 @@ fn v4_prefix_compression_following_a_sparse_directory_validates_boundary_segment
         let same_sparse: Vec<u8> = record_v4_sparse(0, "", 5);
         assert!(v4_pair_err(&docs, &same_sparse, true, false) == sdir);
         // Stripping a file's basename down to its parent directory (`keep == p.len()` with `strip > 0`).
-        let deep_file: Vec<u8> = record_v4(0, "a/b/c", 1, 0x81A4, 1, flags_for(5, 0, false));
+        let deep_file: Vec<u8> = record_v4(0, b"a/b/c", 1, 0x81A4, 1, flags_for(5, 0, false), None);
         let parent_sparse: Vec<u8> = record_v4_sparse(1, "", 4);
         assert!(v4_pair_err(&deep_file, &parent_sparse, true, false) == sdir);
         assert!(
@@ -3173,7 +3097,7 @@ fn v4_prefix_compression_following_a_sparse_directory_validates_boundary_segment
                 == Some(Error::BadPath(12 + deep_file.len() as u64))
         );
         // A normal entry inheriting `docs/` keeps its trailing `/` and is rejected immediately.
-        let same_normal: Vec<u8> = record_v4(0, "", 1, 0x81A4, 1, flags_for(5, 0, false));
+        let same_normal: Vec<u8> = record_v4(0, b"", 1, 0x81A4, 1, flags_for(5, 0, false), None);
         assert!(v4_pair_err(&docs, &same_normal, true, false) == Some(Error::BadPath(after_docs)));
         // Double slash, dot, and dot-dot segments after `docs/` are rejected immediately even with `sdir`.
         let double_slash_sparse: Vec<u8> = record_v4_sparse(0, "/", 6);
@@ -3192,7 +3116,8 @@ fn v4_prefix_compression_following_a_sparse_directory_validates_boundary_segment
             parse_err_sized(&bad_csum, crate::git::ObjectFormat::Sha1)
                 == Some(Error::BadPath(after_docs))
         );
-        let double_slash_file: Vec<u8> = record_v4(0, "/a", 1, 0x81A4, 1, flags_for(7, 0, false));
+        let double_slash_file: Vec<u8> =
+            record_v4(0, b"/a", 1, 0x81A4, 1, flags_for(7, 0, false), None);
         assert!(
             v4_pair_err(&docs, &double_slash_file, true, false) == Some(Error::BadPath(after_docs))
         );
@@ -3202,16 +3127,18 @@ fn v4_prefix_compression_following_a_sparse_directory_validates_boundary_segment
         );
         let dot_sparse: Vec<u8> = record_v4_sparse(0, "./", 7);
         assert!(v4_pair_err(&docs, &dot_sparse, true, false) == Some(Error::BadPath(after_docs)));
-        let dotdot_file: Vec<u8> = record_v4(0, "../a", 1, 0x81A4, 1, flags_for(9, 0, false));
+        let dotdot_file: Vec<u8> =
+            record_v4(0, b"../a", 1, 0x81A4, 1, flags_for(9, 0, false), None);
         assert!(v4_pair_err(&docs, &dotdot_file, true, false) == Some(Error::BadPath(after_docs)));
         // Stripping into `..` or `.` right before appending `/` is rejected immediately.
-        let near_dotdot: Vec<u8> = record_v4(0, "a/..b", 1, 0x81A4, 1, flags_for(5, 0, false));
+        let near_dotdot: Vec<u8> =
+            record_v4(0, b"a/..b", 1, 0x81A4, 1, flags_for(5, 0, false), None);
         let slash_after_dotdot: Vec<u8> = record_v4_sparse(1, "/", 5);
         assert!(
             v4_pair_err(&near_dotdot, &slash_after_dotdot, true, false)
                 == Some(Error::BadPath(12 + near_dotdot.len() as u64))
         );
-        let near_dot: Vec<u8> = record_v4(0, "a/.b", 1, 0x81A4, 1, flags_for(4, 0, false));
+        let near_dot: Vec<u8> = record_v4(0, b"a/.b", 1, 0x81A4, 1, flags_for(4, 0, false), None);
         let slash_after_dot: Vec<u8> = record_v4_sparse(1, "/", 4);
         assert!(
             v4_pair_err(&near_dot, &slash_after_dot, true, false)
@@ -3219,7 +3146,7 @@ fn v4_prefix_compression_following_a_sparse_directory_validates_boundary_segment
         );
         // Stripping into exact `.git` right before appending `/` is rejected immediately (even with
         // `sdir` and before checksum verification), never deferred as a sparse directory.
-        let near_git: Vec<u8> = record_v4(0, ".gitx", 1, 0x81A4, 1, flags_for(5, 0, false));
+        let near_git: Vec<u8> = record_v4(0, b".gitx", 1, 0x81A4, 1, flags_for(5, 0, false), None);
         let after_git: u64 = 12 + near_git.len() as u64;
         let slash_after_git: Vec<u8> = record_v4_sparse(1, "/", 5);
         assert!(
@@ -3238,13 +3165,14 @@ fn v4_prefix_compression_following_a_sparse_directory_validates_boundary_segment
                 == Some(Error::BadPath(after_git))
         );
         let nested_near_git: Vec<u8> =
-            record_v4(0, "a/.gitx", 1, 0x81A4, 1, flags_for(7, 0, false));
+            record_v4(0, b"a/.gitx", 1, 0x81A4, 1, flags_for(7, 0, false), None);
         let slash_after_nested_git: Vec<u8> = record_v4_sparse(1, "/", 7);
         assert!(
             v4_pair_err(&nested_near_git, &slash_after_nested_git, true, false)
                 == Some(Error::BadPath(12 + nested_near_git.len() as u64))
         );
-        let trimmed_git_file: Vec<u8> = record_v4(1, "", 1, 0x81A4, 1, flags_for(4, 0, false));
+        let trimmed_git_file: Vec<u8> =
+            record_v4(1, b"", 1, 0x81A4, 1, flags_for(4, 0, false), None);
         assert!(
             v4_pair_err(&near_git, &trimmed_git_file, true, false)
                 == Some(Error::BadPath(after_git))
@@ -3252,7 +3180,7 @@ fn v4_prefix_compression_following_a_sparse_directory_validates_boundary_segment
         // Stripping a one-letter sparse directory to `keep == 1` still rejects Windows drive prefixes.
         let drive_dir: Vec<u8> = record_v4_sparse(0, "C/", 2);
         let after_drive: u64 = 12 + drive_dir.len() as u64;
-        let drive_file: Vec<u8> = record_v4(1, ":a", 1, 0x81A4, 1, flags_for(3, 0, false));
+        let drive_file: Vec<u8> = record_v4(1, b":a", 1, 0x81A4, 1, flags_for(3, 0, false), None);
         assert!(
             v4_pair_err(&drive_dir, &drive_file, true, false) == Some(Error::BadPath(after_drive))
         );
@@ -3262,7 +3190,7 @@ fn v4_prefix_compression_following_a_sparse_directory_validates_boundary_segment
                 == Some(Error::BadPath(after_drive))
         );
         // An empty split-index replacement after a sparse directory requires both `sdir` and `link`.
-        let split_empty: Vec<u8> = record_v4(5, "", 1, 0x81A4, 1, flags_for(0, 0, false));
+        let split_empty: Vec<u8> = record_v4(5, b"", 1, 0x81A4, 1, flags_for(0, 0, false), None);
         assert!(v4_pair_err(&docs, &split_empty, true, false) == Some(Error::BadPath(after_docs)));
         assert!(v4_pair_err(&docs, &split_empty, true, true) == sdir);
         Ok(())
@@ -3403,9 +3331,19 @@ fn directory_mode_entries_require_trailing_slash_skip_worktree_and_sdir() {
         assert!(single_entry_err(4, &v4_no_slash, false, false) == bad0);
         assert!(single_entry_err(4, &v4_no_slash, true, false) == bad0);
         assert!(single_entry_bad_csum_err(4, &v4_no_slash) == bad0);
-        let v4_no_skip: Vec<u8> = record_v4_mode_ext(0, "docs", 4, MODE_DIR, 0);
-        let v4_slash_no_skip: Vec<u8> = record_v4_mode_ext(0, "docs/", 5, MODE_DIR, 0);
-        let v4_perm_no_slash: Vec<u8> = record_v4_mode_ext(0, "docs", 4, 0x41ED, EXT_SKIP_WORKTREE);
+        let v4_no_skip: Vec<u8> =
+            record_v4(0, b"docs", 1, MODE_DIR, 0, flags_for(4, 0, true), Some(0));
+        let v4_slash_no_skip: Vec<u8> =
+            record_v4(0, b"docs/", 1, MODE_DIR, 0, flags_for(5, 0, true), Some(0));
+        let v4_perm_no_slash: Vec<u8> = record_v4(
+            0,
+            b"docs",
+            1,
+            0x41ED,
+            0,
+            flags_for(4, 0, true),
+            Some(EXT_SKIP_WORKTREE),
+        );
         assert!(single_entry_err(4, &v4_no_skip, false, false) == bad0);
         assert!(single_entry_err(4, &v4_no_skip, true, false) == bad0);
         assert!(single_entry_err(4, &v4_slash_no_skip, true, false) == bad0);
@@ -3419,7 +3357,8 @@ fn directory_mode_entries_require_trailing_slash_skip_worktree_and_sdir() {
             v4_pair_err(&v4_valid_dir, &v4_trimmed_dir, true, false)
                 == Some(Error::BadPath(after_v4_dir))
         );
-        let v4_file_docs: Vec<u8> = record_v4(0, "docs", 1, 0x81A4, 1, flags_for(4, 0, false));
+        let v4_file_docs: Vec<u8> =
+            record_v4(0, b"docs", 1, 0x81A4, 1, flags_for(4, 0, false), None);
         let after_v4_file: u64 = 12 + v4_file_docs.len() as u64;
         let v4_same_as_dir: Vec<u8> = record_v4_sparse(0, "", 4);
         assert!(
@@ -3436,15 +3375,12 @@ fn directory_mode_entries_require_trailing_slash_skip_worktree_and_sdir() {
             v4_pair_err(&v4_file_docs, &v4_add_slash_dir, false, false)
                 == Some(Error::BadPath(after_v4_file))
         );
-        let v4_child: Vec<u8> = record_v4(0, "/a.txt", 1, 0x81A4, 1, flags_for(10, 0, false));
+        let v4_child: Vec<u8> =
+            record_v4(0, b"/a.txt", 1, 0x81A4, 1, flags_for(10, 0, false), None);
         assert!(v4_pair_err(&v4_no_slash, &v4_child, false, false) == bad0);
         assert!(v4_pair_err(&v4_no_slash, &v4_child, true, false) == bad0);
         Ok(())
     });
-}
-
-pub(crate) fn repeat_byte_str(ch: u8, n: u64) -> Vec<u8> {
-    vec![ch; n as usize]
 }
 
 pub(crate) fn make_v4_triple(r0: &[u8], r1: &[u8], r2: &[u8]) -> Vec<u8> {
@@ -3460,37 +3396,69 @@ pub(crate) fn make_v4_triple(r0: &[u8], r1: &[u8], r2: &[u8]) -> Vec<u8> {
 fn v4_fast_path_dot_tail_tracking_preserves_dot_state_across_long_segments_and_filters() {
     rt::testing::check(|| {
         // `a/.gitignore` -> `a/.gitignore2` (len > 4 stays dot-leading!) -> `a/.git` / `a/..` / `a/.`.
-        let r0: Vec<u8> = record_v4(0, "a/.gitignore", 1, 0x81A4, 1, flags_for(12, 0, false));
-        let r1: Vec<u8> = record_v4(0, "2", 2, 0x81A4, 1, flags_for(13, 0, false));
+        let r0: Vec<u8> = record_v4(
+            0,
+            b"a/.gitignore",
+            1,
+            0x81A4,
+            1,
+            flags_for(12, 0, false),
+            None,
+        );
+        let r1: Vec<u8> = record_v4(0, b"2", 2, 0x81A4, 1, flags_for(13, 0, false), None);
         let off2: u64 = 12 + r0.len() as u64 + r1.len() as u64;
-        let r2_git: Vec<u8> = record_v4(7, "", 3, 0x81A4, 1, flags_for(6, 0, false));
-        let r2_dd: Vec<u8> = record_v4(10, ".", 3, 0x81A4, 1, flags_for(4, 0, false));
-        let r2_d: Vec<u8> = record_v4(10, "", 3, 0x81A4, 1, flags_for(3, 0, false));
+        let r2_git: Vec<u8> = record_v4(7, b"", 3, 0x81A4, 1, flags_for(6, 0, false), None);
+        let r2_dd: Vec<u8> = record_v4(10, b".", 3, 0x81A4, 1, flags_for(4, 0, false), None);
+        let r2_d: Vec<u8> = record_v4(10, b"", 3, 0x81A4, 1, flags_for(3, 0, false), None);
         assert!(parse_err(&make_v4_triple(&r0, &r1, &r2_git)) == Some(Error::BadPath(off2)));
         assert!(parse_err(&make_v4_triple(&r0, &r1, &r2_dd)) == Some(Error::BadPath(off2)));
         assert!(parse_err(&make_v4_triple(&r0, &r1, &r2_d)) == Some(Error::BadPath(off2)));
         // Valid sibling after `a/.gitignore2` and strip back into a dot-segment crossing `/`.
-        let r2_ok: Vec<u8> = record_v4(7, "x", 3, 0x81A4, 1, flags_for(7, 0, false));
+        let r2_ok: Vec<u8> = record_v4(7, b"x", 3, 0x81A4, 1, flags_for(7, 0, false), None);
         assert!(matches!(parse_err(&make_v4_triple(&r0, &r1, &r2_ok)), None));
-        let d0: Vec<u8> = record_v4(0, "a/.hidden/sub/f", 1, 0x81A4, 1, flags_for(15, 0, false));
-        let d1: Vec<u8> = record_v4(11, "git", 2, 0x81A4, 1, flags_for(7, 0, false));
+        let d0: Vec<u8> = record_v4(
+            0,
+            b"a/.hidden/sub/f",
+            1,
+            0x81A4,
+            1,
+            flags_for(15, 0, false),
+            None,
+        );
+        let d1: Vec<u8> = record_v4(11, b"git", 2, 0x81A4, 1, flags_for(7, 0, false), None);
         assert!(matches!(v4_pair_err(&d0, &d1, false, false), None));
-        let d0_g: Vec<u8> = record_v4(0, "a/.gxxx/sub/f", 1, 0x81A4, 1, flags_for(13, 0, false));
-        let d1_git: Vec<u8> = record_v4(9, "it", 2, 0x81A4, 1, flags_for(6, 0, false));
+        let d0_g: Vec<u8> = record_v4(
+            0,
+            b"a/.gxxx/sub/f",
+            1,
+            0x81A4,
+            1,
+            flags_for(13, 0, false),
+            None,
+        );
+        let d1_git: Vec<u8> = record_v4(9, b"it", 2, 0x81A4, 1, flags_for(6, 0, false), None);
         assert!(
             v4_pair_err(&d0_g, &d1_git, false, false)
                 == Some(Error::BadPath(12 + d0_g.len() as u64))
         );
         // Filtered-out dot-leading entry followed by kept invalid `a/.git` and valid sibling.
-        let f0: Vec<u8> = record_v4(0, "a/.gitignore", 1, 0x81A4, 1, flags_for(12, 1, false));
-        let f1: Vec<u8> = record_v4(0, "2", 2, 0x81A4, 1, flags_for(13, 2, false));
+        let f0: Vec<u8> = record_v4(
+            0,
+            b"a/.gitignore",
+            1,
+            0x81A4,
+            1,
+            flags_for(12, 1, false),
+            None,
+        );
+        let f1: Vec<u8> = record_v4(0, b"2", 2, 0x81A4, 1, flags_for(13, 2, false), None);
         let f_bad_off: u64 = 12 + f0.len() as u64 + f1.len() as u64;
         assert!(parse_err(&make_v4_triple(&f0, &f1, &r2_git)) == Some(Error::BadPath(f_bad_off)));
         let f_ok_buf: Vec<u8> = make_v4_triple(&f0, &f1, &r2_ok);
-        let f_res: Result<(u64, u64), Error> = match 'try_103: {
+        let f_res: Result<(u64, u64), Error> = match 'try_104: {
             let f_ix: Index = match parse(&f_ok_buf) {
                 Ok(v) => v,
-                Err(e) => break 'try_103 Err(e),
+                Err(e) => break 'try_104 Err(e),
             };
             Ok(Ok((f_ix.len(), f_ix.paths.len() as u64)))
         } {
@@ -3523,34 +3491,34 @@ fn v4_strip_boundaries_empty_indices_simd_chunk_edges_and_embedded_nul_hints() {
             None
         ));
         // v4 strip == 0, strip == prev_len, empty suffix, and strip > prev_len.
-        let s0: Vec<u8> = record_v4(0, "a/bc", 1, 0x81A4, 1, flags_for(4, 0, false));
-        let s1_append: Vec<u8> = record_v4(0, "d", 2, 0x81A4, 1, flags_for(5, 0, false));
-        let s2_empty_suf: Vec<u8> = record_v4(2, "", 3, 0x81A4, 1, flags_for(3, 0, false));
+        let s0: Vec<u8> = record_v4(0, b"a/bc", 1, 0x81A4, 1, flags_for(4, 0, false), None);
+        let s1_append: Vec<u8> = record_v4(0, b"d", 2, 0x81A4, 1, flags_for(5, 0, false), None);
+        let s2_empty_suf: Vec<u8> = record_v4(2, b"", 3, 0x81A4, 1, flags_for(3, 0, false), None);
         assert!(matches!(
             parse_err(&make_v4_triple(&s0, &s1_append, &s2_empty_suf)),
             None
         ));
-        let s_full: Vec<u8> = record_v4(4, "z", 2, 0x81A4, 1, flags_for(1, 0, false));
+        let s_full: Vec<u8> = record_v4(4, b"z", 2, 0x81A4, 1, flags_for(1, 0, false), None);
         assert!(matches!(v4_pair_err(&s0, &s_full, false, false), None));
-        let s_ovr: Vec<u8> = record_v4(5, "z", 2, 0x81A4, 1, flags_for(1, 0, false));
+        let s_ovr: Vec<u8> = record_v4(5, b"z", 2, 0x81A4, 1, flags_for(1, 0, false), None);
         assert!(
             v4_pair_err(&s0, &s_ovr, false, false)
                 == Some(Error::BadPath(12 + s0.len() as u64 + 62))
         );
-        let s_trail: Vec<u8> = record_v4(2, "", 2, 0x81A4, 1, flags_for(2, 0, false));
+        let s_trail: Vec<u8> = record_v4(2, b"", 2, 0x81A4, 1, flags_for(2, 0, false), None);
         assert!(
             v4_pair_err(&s0, &s_trail, false, false) == Some(Error::BadPath(12 + s0.len() as u64))
         );
         // v4 keep == 1 Windows drive-letter boundary.
-        let c0: Vec<u8> = record_v4(0, "c/x", 1, 0x81A4, 1, flags_for(3, 0, false));
-        let c1: Vec<u8> = record_v4(2, ":y", 2, 0x81A4, 1, flags_for(3, 0, false));
+        let c0: Vec<u8> = record_v4(0, b"c/x", 1, 0x81A4, 1, flags_for(3, 0, false), None);
+        let c1: Vec<u8> = record_v4(2, b":y", 2, 0x81A4, 1, flags_for(3, 0, false), None);
         assert!(v4_pair_err(&c0, &c1, false, false) == Some(Error::BadPath(12 + c0.len() as u64)));
         // Embedded NUL inside hinted path length reports BadPath (not Truncated).
         let nul_p: [u8; 5] = [97, 98, 0, 99, 100];
         let rn: Vec<u8> = record_bytes(&nul_p, 1, 0x81A4, 1, flags_for(5, 0, false));
         assert!(single_entry_err(2, &rn, false, false) == Some(Error::BadPath(12)));
         // SIMD 16/32/64-byte chunk boundary paths (valid and invalid at exact seam).
-        let mut p31: Vec<u8> = repeat_byte_str(97, 31);
+        let mut p31: Vec<u8> = vec![b'a'; 31];
         p31.extend_from_slice(b"/x");
         assert!(matches!(
             single_entry_err(
@@ -3561,7 +3529,7 @@ fn v4_strip_boundaries_empty_indices_simd_chunk_edges_and_embedded_nul_hints() {
             ),
             None
         ));
-        let mut p31_dot: Vec<u8> = repeat_byte_str(97, 31);
+        let mut p31_dot: Vec<u8> = vec![b'a'; 31];
         p31_dot.extend_from_slice(b"/.");
         assert!(
             single_entry_err(
@@ -3571,7 +3539,7 @@ fn v4_strip_boundaries_empty_indices_simd_chunk_edges_and_embedded_nul_hints() {
                 false
             ) == Some(Error::BadPath(12))
         );
-        let mut p63: Vec<u8> = repeat_byte_str(97, 63);
+        let mut p63: Vec<u8> = vec![b'a'; 63];
         p63.extend_from_slice(b"//b");
         assert!(
             single_entry_err(
@@ -3620,10 +3588,10 @@ fn v4_strip_boundaries_empty_indices_simd_chunk_edges_and_embedded_nul_hints() {
             false,
         ));
         push_checksum(&mut lbuf, 20);
-        let l_res: Result<u64, Error> = match 'try_104: {
+        let l_res: Result<u64, Error> = match 'try_105: {
             let ix: Index = match parse_with(&lbuf, Options::all()) {
                 Ok(v) => v,
-                Err(e) => break 'try_104 Err(e),
+                Err(e) => break 'try_105 Err(e),
             };
             let no_skip: Options = Options {
                 stages: StagePolicy::Stage0,
@@ -4037,8 +4005,24 @@ fn index_list_binary_search_matches_linear_scan_on_sorted_unsorted_duplicate_non
         assert!(!parse_with(&rev2, Options::all())?.sorted);
         // Non-canonical v4 strip (prev[keep] == bytes[after]) degrades conservatively to sorted = false.
         let mut nc4: Vec<u8> = index_header(2, 4);
-        nc4.extend_from_slice(&record_v4(0, "src/b", 1, 0x81A4, 1, flags_for(5, 0, false)));
-        nc4.extend_from_slice(&record_v4(3, "c/a", 1, 0x81A4, 1, flags_for(5, 0, false)));
+        nc4.extend_from_slice(&record_v4(
+            0,
+            b"src/b",
+            1,
+            0x81A4,
+            1,
+            flags_for(5, 0, false),
+            None,
+        ));
+        nc4.extend_from_slice(&record_v4(
+            3,
+            b"c/a",
+            1,
+            0x81A4,
+            1,
+            flags_for(5, 0, false),
+            None,
+        ));
         push_checksum(&mut nc4, 20);
         let ix_nc4: Index = parse_with(&nc4, Options::all())?;
         assert!(!ix_nc4.sorted);
@@ -4054,7 +4038,7 @@ fn v2_sha_256_64_byte_padding_truncation_eof_prev_path_seam_and_v4_long_keep_sla
         // before the 32-byte checksum must still fail Truncated at entry start (12), not BadExtension.
         let p64: Str = Str::lit("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
         let mut bad: Vec<u8> = index_header(1, 2);
-        push_stat_words_oid(&mut bad, 1, 0x81A4, 1, 32);
+        push_stat_words(&mut bad, 1, 0x81A4, 1, 32, 0);
         bad.push(0);
         bad.push(64);
         bad.extend_from_slice(p64.as_bytes());
@@ -4062,25 +4046,7 @@ fn v2_sha_256_64_byte_padding_truncation_eof_prev_path_seam_and_v4_long_keep_sla
         bad.push(0);
         bad.push(0);
         push_checksum(&mut bad, 32);
-        let bad_err: Option<Error> = match 'try_105: {
-            let _ = match parse_with(
-                &bad,
-                Options {
-                    object: crate::git::ObjectFormat::Sha256,
-                    stages: StagePolicy::Stage0,
-                    include_intent_to_add: true,
-                    include_skip_worktree: true,
-                    include_oids: false,
-                },
-            ) {
-                Ok(v) => v,
-                Err(e) => break 'try_105 Err(e),
-            };
-            Ok(None)
-        } {
-            Ok(v) => v,
-            Err(e) => Some(e),
-        };
+        let bad_err: Option<Error> = parse_err_sized(&bad, crate::git::ObjectFormat::Sha256);
         assert!(bad_err == Some(Error::Truncated(12)));
         // Last two short v2 entries where entry 0 runs slow ('.git' suffix-safe '.gitignore') and entry 1
         // starts within 64 bytes of EOF (guards prev_w slice in parse_v23_run_h).
@@ -4122,27 +4088,30 @@ fn v2_sha_256_64_byte_padding_truncation_eof_prev_path_seam_and_v4_long_keep_sla
         let mut v4: Vec<u8> = index_header(3, 4);
         v4.extend_from_slice(&record_v4(
             0,
-            &d_a,
+            d_a.as_bytes(),
             1,
             0x81A4,
             1,
             flags_for(d_a.len() as u64, 0, false),
+            None,
         ));
         v4.extend_from_slice(&record_v4(
             11,
-            "beta.blood",
+            b"beta.blood",
             1,
             0x81A4,
             2,
             flags_for(deep.len() as u64 + 10, 1, false),
+            None,
         ));
         v4.extend_from_slice(&record_v4(
             10,
-            "gamma.blood",
+            b"gamma.blood",
             1,
             0x81A4,
             3,
             flags_for(deep.len() as u64 + 11, 0, false),
+            None,
         ));
         push_checksum(&mut v4, 20);
         let ix_v4: Index = parse_with(&v4, Options::default())?;
@@ -4184,22 +4153,9 @@ fn include_oids_extracts_sha_1_and_sha_256_entry_oids_mtime_ns_find_and_has_dir_
             0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC,
         ];
         let mut rec: Vec<u8> = Vec::new();
-        push_be32(&mut rec, 0); // ctime_s
-        push_be32(&mut rec, 0); // ctime_ns
-        push_be32(&mut rec, 1700000001); // mtime_s
-        push_be32(&mut rec, 123456789); // mtime_ns
-        push_be32(&mut rec, 0); // dev
-        push_be32(&mut rec, 0); // ino
-        push_be32(&mut rec, 0x81A4); // mode 100644
-        push_be32(&mut rec, 0); // uid
-        push_be32(&mut rec, 0); // gid
-        push_be32(&mut rec, 42); // size
-        for &b in raw_oid.iter() {
-            rec.push(b);
-        }
-        let flags: u16 = flags_for(9, 0, false);
-        rec.push((flags >> 8u16) as u8);
-        rec.push((flags & 0xFF) as u8);
+        push_stat_words(&mut rec, 1700000001, 0x81A4, 42, 0, 123456789);
+        rec.extend_from_slice(&raw_oid);
+        rt::push_bytes(&mut rec, &flags_for(9, 0, false).to_be_bytes());
         rec.extend_from_slice(b"src/a.txt");
         rec.push(0);
         while rec.len() as u64 % 8 != 0 {
@@ -4207,10 +4163,7 @@ fn include_oids_extracts_sha_1_and_sha_256_entry_oids_mtime_ns_find_and_has_dir_
         }
         let mut buf: Vec<u8> = index_header(1, 2);
         buf.extend_from_slice(&rec);
-        let sum: [u8; 20] = rt::crypto::sha1(&buf);
-        for &b in sum.iter() {
-            buf.push(b);
-        }
+        push_checksum(&mut buf, 20);
         // Default parse skips OID slab
         let ix_light: Index = parse(&buf)?;
         assert_eq!(ix_light.len(), 1);
@@ -4237,22 +4190,9 @@ fn include_oids_extracts_sha_1_and_sha_256_entry_oids_mtime_ns_find_and_has_dir_
             0x77, 0x88, 0x99, 0x00,
         ];
         let mut rec256: Vec<u8> = Vec::new();
-        push_be32(&mut rec256, 0); // ctime_s
-        push_be32(&mut rec256, 0); // ctime_ns
-        push_be32(&mut rec256, 1700000002); // mtime_s
-        push_be32(&mut rec256, 987654321); // mtime_ns
-        push_be32(&mut rec256, 0); // dev
-        push_be32(&mut rec256, 0); // ino
-        push_be32(&mut rec256, 0x81A4); // mode 100644
-        push_be32(&mut rec256, 0); // uid
-        push_be32(&mut rec256, 0); // gid
-        push_be32(&mut rec256, 77); // size
-        for &b in raw_oid32.iter() {
-            rec256.push(b);
-        }
-        let flags256: u16 = flags_for(13, 0, false);
-        rec256.push((flags256 >> 8u16) as u8);
-        rec256.push((flags256 & 0xFF) as u8);
+        push_stat_words(&mut rec256, 1700000002, 0x81A4, 77, 0, 987654321);
+        rec256.extend_from_slice(&raw_oid32);
+        rt::push_bytes(&mut rec256, &flags_for(13, 0, false).to_be_bytes());
         rec256.extend_from_slice(b"src/sub/c.txt");
         rec256.push(0);
         while rec256.len() as u64 % 8 != 0 {
@@ -4260,10 +4200,7 @@ fn include_oids_extracts_sha_1_and_sha_256_entry_oids_mtime_ns_find_and_has_dir_
         }
         let mut buf256: Vec<u8> = index_header(1, 2);
         buf256.extend_from_slice(&rec256);
-        let sum256: [u8; 32] = rt::crypto::sha256(&buf256);
-        for &b in sum256.iter() {
-            buf256.push(b);
-        }
+        push_checksum(&mut buf256, 32);
         // SHA-256 default parse skips the OID and mtime slabs
         let ix256_light: Index = parse_with(
             &buf256,
@@ -4307,16 +4244,21 @@ fn include_oids_extracts_sha_1_and_sha_256_entry_oids_mtime_ns_find_and_has_dir_
     });
 }
 
+/// Appends one `TREE` cache-tree record (`name`, NUL, `counts` line, and optional raw `oid`).
+pub(crate) fn push_tree_node(out: &mut Vec<u8>, name: &[u8], counts: &[u8], oid: &[u8]) {
+    out.extend_from_slice(name);
+    out.push(0);
+    out.extend_from_slice(counts);
+    out.extend_from_slice(oid);
+}
+
 #[test]
 fn tree_cache_tree_extension_parses_valid_and_invalidated_nodes_when_include_oids_is_true_ignores_malformed_tree_safely()
  {
     rt::testing::check(|| {
         // Build a v2 SHA-1 index with 2 entries: a/x.txt and b/y.txt
-        let raw_oid_a: [u8; 20] = [0x11; 20];
-        let raw_oid_b: [u8; 20] = [0x22; 20];
         let root_tree: [u8; 20] = [0xAA; 20];
         let sub_a_tree: [u8; 20] = [0xBB; 20];
-        let sub_b_tree: [u8; 20] = [0xCC; 20];
         let mut buf: Vec<u8> = index_header(2, 2);
         buf.extend_from_slice(&record(
             "a/x.txt",
@@ -4338,29 +4280,13 @@ fn tree_cache_tree_extension_parses_valid_and_invalidated_nodes_when_include_oid
         ));
         // Valid TREE extension: root "" (2 entries, 2 subtrees, root_tree), "a" (1, 0, sub_a_tree), "b" (-1 invalidated, 0)
         let mut tree_ext: Vec<u8> = Vec::new();
-        tree_ext.push(0);
-        tree_ext.extend_from_slice(b"2 2\n");
-        for &b in root_tree.iter() {
-            tree_ext.push(b);
-        }
-        tree_ext.extend_from_slice(b"a");
-        tree_ext.push(0);
-        tree_ext.extend_from_slice(b"1 0\n");
-        for &b in sub_a_tree.iter() {
-            tree_ext.push(b);
-        }
-        tree_ext.extend_from_slice(b"b");
-        tree_ext.push(0);
-        tree_ext.extend_from_slice(b"-1 0\n");
+        push_tree_node(&mut tree_ext, b"", b"2 2\n", &root_tree);
+        push_tree_node(&mut tree_ext, b"a", b"1 0\n", &sub_a_tree);
+        push_tree_node(&mut tree_ext, b"b", b"-1 0\n", b"");
         let mut full: Vec<u8> = Vec::new();
         full.extend_from_slice(&buf);
-        full.extend_from_slice(b"TREE");
-        push_be32(&mut full, tree_ext.len() as u64 as u32);
-        full.extend_from_slice(&tree_ext);
-        let sum: [u8; 20] = rt::crypto::sha1(&full);
-        for &b in sum.iter() {
-            full.push(b);
-        }
+        full.extend_from_slice(&extension("TREE", &tree_ext));
+        push_checksum(&mut full, 20);
         // Default (include_oids=false) skips cache_tree completely
         let ix_light: Index = parse(&full)?;
         assert!(matches!(ix_light.cache_tree().root(), None));
@@ -4374,20 +4300,11 @@ fn tree_cache_tree_extension_parses_valid_and_invalidated_nodes_when_include_oid
         // Truncated/malformed optional TREE extension must NOT fail index parsing; falls back to empty cache_tree
         let mut bad_full: Vec<u8> = Vec::new();
         bad_full.extend_from_slice(&buf);
-        bad_full.extend_from_slice(b"TREE");
-        push_be32(&mut bad_full, 5);
-        bad_full.extend_from_slice(b"\0");
-        bad_full.extend_from_slice(b"2 2\n"); // missing 20-byte OID
-        let sum2: [u8; 20] = rt::crypto::sha1(&bad_full);
-        for &b in sum2.iter() {
-            bad_full.push(b);
-        }
+        bad_full.extend_from_slice(&extension("TREE", b"\x002 2\n")); // missing 20-byte OID
+        push_checksum(&mut bad_full, 20);
         let ix_bad: Index = parse_with(&bad_full, Options::with_oids())?;
         assert_eq!(ix_bad.len(), 2);
         assert!(matches!(ix_bad.cache_tree().root(), None));
-        let _ = raw_oid_a;
-        let _ = raw_oid_b;
-        let _ = sub_b_tree;
         Ok(())
     });
 }
@@ -4479,61 +4396,37 @@ fn cache_tree_rejects_oversized_paths_cumulative_byte_bombs_and_duplicate_siblin
         );
         // 6a. Exact duplicate siblings are rejected.
         let mut ext6a: Vec<u8> = Vec::new();
-        ext6a.push(0);
-        ext6a.extend_from_slice(b"-1 2\n");
-        ext6a.push(b'a');
-        ext6a.push(0);
-        ext6a.extend_from_slice(b"-1 0\n");
-        ext6a.push(b'a');
-        ext6a.push(0);
-        ext6a.extend_from_slice(b"-1 0\n");
+        push_tree_node(&mut ext6a, b"", b"-1 2\n", b"");
+        push_tree_node(&mut ext6a, b"a", b"-1 0\n", b"");
+        push_tree_node(&mut ext6a, b"a", b"-1 0\n", b"");
         assert_eq!(
             parse_cache_tree(&ext6a, crate::git::ObjectFormat::Sha1).len() as u64,
             0
         );
         // 6b. Invalid UTF-8 siblings are rejected before decoding.
         let mut ext6b: Vec<u8> = Vec::new();
-        ext6b.push(0);
-        ext6b.extend_from_slice(b"-1 2\n");
-        ext6b.push(b'a');
-        ext6b.push(0x80);
-        ext6b.push(0);
-        ext6b.extend_from_slice(b"-1 0\n");
-        ext6b.push(b'a');
-        ext6b.push(0x81);
-        ext6b.push(0);
-        ext6b.extend_from_slice(b"-1 0\n");
+        push_tree_node(&mut ext6b, b"", b"-1 2\n", b"");
+        push_tree_node(&mut ext6b, b"a\x80", b"-1 0\n", b"");
+        push_tree_node(&mut ext6b, b"a\x81", b"-1 0\n", b"");
         assert_eq!(
             parse_cache_tree(&ext6b, crate::git::ObjectFormat::Sha1).len() as u64,
             0
         );
         // 6c. Out-of-order duplicate siblings are caught after sorting.
         let mut ext6c: Vec<u8> = Vec::new();
-        ext6c.push(0);
-        ext6c.extend_from_slice(b"-1 3\n");
-        ext6c.push(b'b');
-        ext6c.push(0);
-        ext6c.extend_from_slice(b"-1 0\n");
-        ext6c.push(b'a');
-        ext6c.push(0);
-        ext6c.extend_from_slice(b"-1 0\n");
-        ext6c.push(b'a');
-        ext6c.push(0);
-        ext6c.extend_from_slice(b"-1 0\n");
+        push_tree_node(&mut ext6c, b"", b"-1 3\n", b"");
+        push_tree_node(&mut ext6c, b"b", b"-1 0\n", b"");
+        push_tree_node(&mut ext6c, b"a", b"-1 0\n", b"");
+        push_tree_node(&mut ext6c, b"a", b"-1 0\n", b"");
         assert_eq!(
             parse_cache_tree(&ext6c, crate::git::ObjectFormat::Sha1).len() as u64,
             0
         );
         // 7. Valid unsorted siblings still sort and are accepted.
         let mut ext7: Vec<u8> = Vec::new();
-        ext7.push(0);
-        ext7.extend_from_slice(b"-1 2\n");
-        ext7.push(b'b');
-        ext7.push(0);
-        ext7.extend_from_slice(b"-1 0\n");
-        ext7.push(b'a');
-        ext7.push(0);
-        ext7.extend_from_slice(b"-1 0\n");
+        push_tree_node(&mut ext7, b"", b"-1 2\n", b"");
+        push_tree_node(&mut ext7, b"b", b"-1 0\n", b"");
+        push_tree_node(&mut ext7, b"a", b"-1 0\n", b"");
         let ct7: Vec<CacheTreeEntry> = parse_cache_tree(&ext7, crate::git::ObjectFormat::Sha1);
         assert_eq!(ct7.len() as u64, 3);
         assert!(matches!(ct7[1].path.as_str().cmp("a"), Ordering::Equal));
@@ -4700,30 +4593,39 @@ fn summary_flags_populate_without_include_oids_across_v2_v3_and_v4() {
         let mut v4: Vec<u8> = index_header(4, 4);
         v4.extend_from_slice(&record_v4(
             0,
-            "dir/a.txt",
+            b"dir/a.txt",
             1,
             0x81A4,
             1,
             flags_for(9, 0, false),
+            None,
         ));
-        v4.extend_from_slice(&record_v4(5, "b.txt", 1, 0x81A4, 1, flags_for(9, 2, false)));
-        v4.extend_from_slice(&record_v4_flags_ext(
+        v4.extend_from_slice(&record_v4(
             5,
-            "c.txt",
+            b"b.txt",
+            1,
+            0x81A4,
+            1,
+            flags_for(9, 2, false),
+            None,
+        ));
+        v4.extend_from_slice(&record_v4(
+            5,
+            b"c.txt",
             1,
             0x81A4,
             1,
             flags_for(9, 0, true),
-            EXT_INTENT_TO_ADD,
+            Some(EXT_INTENT_TO_ADD),
         ));
-        v4.extend_from_slice(&record_v4_flags_ext(
+        v4.extend_from_slice(&record_v4(
             5,
-            "d.git",
+            b"d.git",
             1,
             MODE_GITLINK,
             0,
             flags_for(9, 0, false),
-            0,
+            None,
         ));
         push_checksum(&mut v4, 20);
         let ix4_stage0: Index = parse(&v4)?;
@@ -4779,114 +4681,49 @@ fn summary_flags_populate_without_include_oids_across_v2_v3_and_v4() {
 #[test]
 fn cache_tree_rejects_dot_segments_and_invalid_utf_8_while_keeping_valid_utf_8() {
     rt::testing::check(|| {
-        // Single short invalid UTF-8 segment.
-        let mut bad_short: Vec<u8> = Vec::new();
-        bad_short.push(0);
-        bad_short.extend_from_slice(b"-1 1\n");
-        bad_short.extend_from_slice(b"a\x80");
-        bad_short.push(0);
-        bad_short.extend_from_slice(b"-1 0\n");
-        assert_eq!(
-            parse_cache_tree(&bad_short, crate::git::ObjectFormat::Sha1).len() as u64,
-            0
-        );
-        // Overlong UTF-8 and truncated multi-byte sequence.
-        let mut overlong: Vec<u8> = Vec::new();
-        overlong.push(0);
-        overlong.extend_from_slice(b"-1 1\n");
-        overlong.extend_from_slice(b"\xC0\xAF");
-        overlong.push(0);
-        overlong.extend_from_slice(b"-1 0\n");
-        assert_eq!(
-            parse_cache_tree(&overlong, crate::git::ObjectFormat::Sha1).len() as u64,
-            0
-        );
-        let mut truncated: Vec<u8> = Vec::new();
-        truncated.push(0);
-        truncated.extend_from_slice(b"-1 1\n");
-        truncated.extend_from_slice(b"\xC3");
-        truncated.push(0);
-        truncated.extend_from_slice(b"-1 0\n");
-        assert_eq!(
-            parse_cache_tree(&truncated, crate::git::ObjectFormat::Sha1).len() as u64,
-            0
-        );
+        // Short invalid, overlong, and truncated UTF-8, plus "." and ".." at depth 1.
+        let bad_d1: [&[u8]; 5] = [
+            &b"a\x80"[..],
+            &b"\xC0\xAF"[..],
+            &b"\xC3"[..],
+            &b"."[..],
+            &b".."[..],
+        ];
+        for &seg in bad_d1.iter() {
+            let mut ext: Vec<u8> = Vec::new();
+            push_tree_node(&mut ext, b"", b"-1 1\n", b"");
+            push_tree_node(&mut ext, seg, b"-1 0\n", b"");
+            assert_eq!(
+                parse_cache_tree(&ext, crate::git::ObjectFormat::Sha1).len() as u64,
+                0
+            );
+        }
         // Invalid UTF-8 sibling cannot collide with a literal U+FFFD name.
         let mut collide: Vec<u8> = Vec::new();
-        collide.push(0);
-        collide.extend_from_slice(b"-1 2\n");
-        collide.extend_from_slice(b"a\x80");
-        collide.push(0);
-        collide.extend_from_slice(b"-1 0\n");
-        collide.extend_from_slice("a\u{FFFD}".as_bytes());
-        collide.push(0);
-        collide.extend_from_slice(b"-1 0\n");
+        push_tree_node(&mut collide, b"", b"-1 2\n", b"");
+        push_tree_node(&mut collide, b"a\x80", b"-1 0\n", b"");
+        push_tree_node(&mut collide, "a\u{FFFD}".as_bytes(), b"-1 0\n", b"");
         assert_eq!(
             parse_cache_tree(&collide, crate::git::ObjectFormat::Sha1).len() as u64,
             0
         );
-        // "." at depth 1 and depth 2.
-        let mut dot1: Vec<u8> = Vec::new();
-        dot1.push(0);
-        dot1.extend_from_slice(b"-1 1\n");
-        dot1.extend_from_slice(b".");
-        dot1.push(0);
-        dot1.extend_from_slice(b"-1 0\n");
-        assert_eq!(
-            parse_cache_tree(&dot1, crate::git::ObjectFormat::Sha1).len() as u64,
-            0
-        );
-        let mut dot2: Vec<u8> = Vec::new();
-        dot2.push(0);
-        dot2.extend_from_slice(b"-1 1\n");
-        dot2.extend_from_slice(b"a");
-        dot2.push(0);
-        dot2.extend_from_slice(b"-1 1\n");
-        dot2.extend_from_slice(b".");
-        dot2.push(0);
-        dot2.extend_from_slice(b"-1 0\n");
-        assert_eq!(
-            parse_cache_tree(&dot2, crate::git::ObjectFormat::Sha1).len() as u64,
-            0
-        );
-        // ".." at depth 1 and depth 2.
-        let mut dotdot1: Vec<u8> = Vec::new();
-        dotdot1.push(0);
-        dotdot1.extend_from_slice(b"-1 1\n");
-        dotdot1.extend_from_slice(b"..");
-        dotdot1.push(0);
-        dotdot1.extend_from_slice(b"-1 0\n");
-        assert_eq!(
-            parse_cache_tree(&dotdot1, crate::git::ObjectFormat::Sha1).len() as u64,
-            0
-        );
-        let mut dotdot2: Vec<u8> = Vec::new();
-        dotdot2.push(0);
-        dotdot2.extend_from_slice(b"-1 1\n");
-        dotdot2.extend_from_slice(b"a");
-        dotdot2.push(0);
-        dotdot2.extend_from_slice(b"-1 1\n");
-        dotdot2.extend_from_slice(b"..");
-        dotdot2.push(0);
-        dotdot2.extend_from_slice(b"-1 0\n");
-        assert_eq!(
-            parse_cache_tree(&dotdot2, crate::git::ObjectFormat::Sha1).len() as u64,
-            0
-        );
+        // "." and ".." at depth 2.
+        let bad_d2: [&[u8]; 2] = [&b"."[..], &b".."[..]];
+        for &seg in bad_d2.iter() {
+            let mut ext: Vec<u8> = Vec::new();
+            push_tree_node(&mut ext, b"", b"-1 1\n", b"");
+            push_tree_node(&mut ext, b"a", b"-1 1\n", b"");
+            push_tree_node(&mut ext, seg, b"-1 0\n", b"");
+            assert_eq!(
+                parse_cache_tree(&ext, crate::git::ObjectFormat::Sha1).len() as u64,
+                0
+            );
+        }
         // ".." on an invalidated or valid node is rejected too.
         let valid_oid: [u8; 20] = [0x33; 20];
         let mut dotdot_valid: Vec<u8> = Vec::new();
-        dotdot_valid.push(0);
-        dotdot_valid.extend_from_slice(b"1 1\n");
-        for &b in valid_oid.iter() {
-            dotdot_valid.push(b);
-        }
-        dotdot_valid.extend_from_slice(b"..");
-        dotdot_valid.push(0);
-        dotdot_valid.extend_from_slice(b"1 0\n");
-        for &b in valid_oid.iter() {
-            dotdot_valid.push(b);
-        }
+        push_tree_node(&mut dotdot_valid, b"", b"1 1\n", &valid_oid);
+        push_tree_node(&mut dotdot_valid, b"..", b"1 0\n", &valid_oid);
         assert_eq!(
             parse_cache_tree(&dotdot_valid, crate::git::ObjectFormat::Sha1).len() as u64,
             0
@@ -4894,31 +4731,15 @@ fn cache_tree_rejects_dot_segments_and_invalid_utf_8_while_keeping_valid_utf_8()
         // Valid dot-bearing names and multi-byte UTF-8 survive with exact paths.
         let ok_oid: [u8; 20] = [0x44; 20];
         let mut valid: Vec<u8> = Vec::new();
-        valid.push(0);
-        valid.extend_from_slice(b"-1 4\n");
-        valid.extend_from_slice(b".hidden");
-        valid.push(0);
-        valid.extend_from_slice(b"1 0\n");
-        for &b in ok_oid.iter() {
-            valid.push(b);
-        }
-        valid.extend_from_slice(b"..a");
-        valid.push(0);
-        valid.extend_from_slice(b"1 0\n");
-        for &b in ok_oid.iter() {
-            valid.push(b);
-        }
-        valid.extend_from_slice(b"a.");
-        valid.push(0);
-        valid.extend_from_slice(b"1 0\n");
-        for &b in ok_oid.iter() {
-            valid.push(b);
-        }
-        valid.extend_from_slice(b"caf\xC3\xA9");
-        valid.push(0);
-        valid.extend_from_slice(b"1 0\n");
-        for &b in ok_oid.iter() {
-            valid.push(b);
+        push_tree_node(&mut valid, b"", b"-1 4\n", b"");
+        let ok_names: [&[u8]; 4] = [
+            &b".hidden"[..],
+            &b"..a"[..],
+            &b"a."[..],
+            &b"caf\xC3\xA9"[..],
+        ];
+        for &name in ok_names.iter() {
+            push_tree_node(&mut valid, name, b"1 0\n", &ok_oid);
         }
         let entries: Vec<CacheTreeEntry> = parse_cache_tree(&valid, crate::git::ObjectFormat::Sha1);
         assert_eq!(entries.len() as u64, 5);
@@ -4956,48 +4777,21 @@ fn cache_tree_rejects_dot_segments_and_invalid_utf_8_while_keeping_valid_utf_8()
             0,
             false,
         ));
-        let mut bad_tree_dot: Vec<u8> = Vec::new();
-        bad_tree_dot.push(0);
-        bad_tree_dot.extend_from_slice(b"1 1\n");
-        for &b in ok_oid.iter() {
-            bad_tree_dot.push(b);
+        let bad_segs: [&[u8]; 2] = [&b".."[..], &b"a\x80"[..]];
+        for &seg in bad_segs.iter() {
+            let mut bad_tree: Vec<u8> = Vec::new();
+            push_tree_node(&mut bad_tree, b"", b"1 1\n", &ok_oid);
+            push_tree_node(&mut bad_tree, seg, b"1 0\n", &ok_oid);
+            let mut full: Vec<u8> = Vec::new();
+            full.extend_from_slice(&base_ix);
+            full.extend_from_slice(&extension("TREE", &bad_tree));
+            push_checksum(&mut full, 20);
+            let ix_bad: Index = parse_with(&full, Options::with_oids())?;
+            assert_eq!(ix_bad.len(), 1);
+            let ct_bad: CacheTree = ix_bad.cache_tree();
+            assert!(matches!(ct_bad.root(), None));
+            assert!(matches!(ct_bad.find(seg), None));
         }
-        bad_tree_dot.extend_from_slice(b"..");
-        bad_tree_dot.push(0);
-        bad_tree_dot.extend_from_slice(b"1 0\n");
-        for &b in ok_oid.iter() {
-            bad_tree_dot.push(b);
-        }
-        let mut full_dot: Vec<u8> = Vec::new();
-        full_dot.extend_from_slice(&base_ix);
-        full_dot.extend_from_slice(&extension("TREE", &bad_tree_dot));
-        push_checksum(&mut full_dot, 20);
-        let ix_dot: Index = parse_with(&full_dot, Options::with_oids())?;
-        assert_eq!(ix_dot.len(), 1);
-        let ct_dot: CacheTree = ix_dot.cache_tree();
-        assert!(matches!(ct_dot.root(), None));
-        assert!(matches!(ct_dot.find(b".."), None));
-        let mut bad_tree_utf8: Vec<u8> = Vec::new();
-        bad_tree_utf8.push(0);
-        bad_tree_utf8.extend_from_slice(b"1 1\n");
-        for &b in ok_oid.iter() {
-            bad_tree_utf8.push(b);
-        }
-        bad_tree_utf8.extend_from_slice(b"a\x80");
-        bad_tree_utf8.push(0);
-        bad_tree_utf8.extend_from_slice(b"1 0\n");
-        for &b in ok_oid.iter() {
-            bad_tree_utf8.push(b);
-        }
-        let mut full_utf8: Vec<u8> = Vec::new();
-        full_utf8.extend_from_slice(&base_ix);
-        full_utf8.extend_from_slice(&extension("TREE", &bad_tree_utf8));
-        push_checksum(&mut full_utf8, 20);
-        let ix_utf8: Index = parse_with(&full_utf8, Options::with_oids())?;
-        assert_eq!(ix_utf8.len(), 1);
-        let ct_utf8: CacheTree = ix_utf8.cache_tree();
-        assert!(matches!(ct_utf8.root(), None));
-        assert!(matches!(ct_utf8.find(b"a\x80"), None));
         Ok(())
     });
 }

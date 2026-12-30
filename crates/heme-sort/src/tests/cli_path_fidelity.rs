@@ -2,6 +2,8 @@
 use crate::*;
 #[allow(unused_imports)]
 use crate::tests_bsort::*;
+#[allow(unused_imports)]
+use crate::tests_version_sort::*;
 
 /// Runs `exec_raw_with_prog_status` with `CLI_PROG` for tests without re-raising a caught
 /// signal against the host process.
@@ -61,7 +63,8 @@ let _layer_7 = rt::sys::MemFs::provide();
 match rt::sys::fs::make_dir_all(&hdir.clone()) { Ok(v) => v, Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())) };
 match rt::sys::fs::write(&ha.clone(), &vec![1]) { Ok(v) => v, Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())) };
 match rt::sys::fs::write(&hb.clone(), &vec![2]) { Ok(v) => v, Err(e) => break 'defer_5 rt::Flow::Return(Err(e.into())) };
-assert!(!io_is_same_file_os(&rt::OsPath::from_str(&ha), &rt::OsPath::from_str(&hb)));
+let pa = rt::OsPath::from_str(&ha);
+assert!(!io_output_overlaps_inputs_os(&pa, &vec![rt::OsPath::from_str(&hb)]));
 }
 })
 };

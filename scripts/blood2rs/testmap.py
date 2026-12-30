@@ -24,6 +24,7 @@ for d,_,fs in sorted(os.walk(P+up)):
         if n: rows.append((os.path.relpath(p,P+up),', '.join(sorted(to)),n))
 print('| Upstream | Rust | Tests |\n| --- | --- | --- |')
 for a,b,n in rows: print(f'| `{a}` | `{b}` | {n} |')
-print(f'\n{sum(r[2] for r in rows)} upstream tests, {len(lost)} without a passing Rust test, {len(set(have)-seen)} Rust tests without an upstream test')
+status = 'passing' if log is not None else 'matching'
+print(f'\n{sum(r[2] for r in rows)} upstream tests, {len(lost)} without a {status} Rust test, {len(set(have)-seen)} Rust tests without an upstream test')
 for l in lost: print('LOST',*l)
 for x in sorted(set(have)-seen): print('EXTRA',x,have[x])

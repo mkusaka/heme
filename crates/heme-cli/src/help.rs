@@ -221,7 +221,7 @@ pub(crate) fn push_owned_flag_name(
 /// `path`, or `.None` when every spelling is shadowed or claimed by a built-in/subcommand.
 pub(crate) fn effective_row_left(s: &Spec, path: &Vec<u64>, ai: u64) -> Option<Str> {
     let a = &s.args[ai as usize];
-    let (short, longs, suffix) = match &a.form {
+    let (short, longs, short_suffix, suffix) = match &a.form {
         ArgForm::Positional => return Some(display(a)),
         ArgForm::Flag {
             short,
@@ -244,7 +244,7 @@ pub(crate) fn effective_row_left(s: &Spec, path: &Vec<u64>, ai: u64) -> Option<S
                     push_owned_flag_name(&mut ls, s, path, ai, al, *negatable);
                 }
             }
-            (short.clone(), ls, Str::new())
+            (short.clone(), ls, Str::new(), Str::new())
         }
         ArgForm::Option {
             short,
@@ -254,27 +254,47 @@ pub(crate) fn effective_row_left(s: &Spec, path: &Vec<u64>, ai: u64) -> Option<S
             ..
         } => {
             let mut ls: Vec<Str> = Vec::new();
+            let mut last_long: Option<u64> = None;
             if !long.is_empty() && arg_owns_token(s, path, ai, &rt::text(&[&"--", &long])) {
+                last_long = Some(ls.len() as u64);
                 ls.push(rt::text(&[&"--", &long]));
             }
             for al in aliases.iter() {
                 if al.is_empty() {
                     continue;
                 }
-                let tok: Str = if is_exact_alias(al) {
+                let exact = is_exact_alias(al);
+                let tok: Str = if exact {
                     rt::owned(&al)
                 } else {
                     rt::text(&[&"--", &al])
                 };
                 if arg_owns_token(s, path, ai, &tok) {
+                    if !exact {
+                        last_long = Some(ls.len() as u64);
+                    }
                     ls.push(tok);
                 }
             }
-            (
-                short.clone(),
-                ls,
-                rt::text(&[&" ", &option_metavars(a, *arity)]),
-            )
+            let is_fallback = matches!(take_of(a, false), OptTake::Fallback);
+            if is_fallback && let Some(i) = last_long {
+                ls[i as usize].push_str(&option_value_suffix(a, *arity, OptionSyntax::Long));
+                (short.clone(), ls, Str::new(), Str::new())
+            } else if is_fallback || ls.is_empty() {
+                (
+                    short.clone(),
+                    ls,
+                    option_value_suffix(a, *arity, OptionSyntax::Short),
+                    Str::new(),
+                )
+            } else {
+                (
+                    short.clone(),
+                    ls,
+                    Str::new(),
+                    option_value_suffix(a, *arity, OptionSyntax::Long),
+                )
+            }
         }
     };
     let short_kept: &str = match &short {
@@ -291,12 +311,13 @@ pub(crate) fn effective_row_left(s: &Spec, path: &Vec<u64>, ai: u64) -> Option<S
         Some(rt::text(&[
             &"-",
             &short_kept,
+            &short_suffix,
             &", ",
             &rt::text::join(&longs, ", "),
             &suffix,
         ]))
     } else if !short_kept.is_empty() {
-        Some(rt::text(&[&"-", &short_kept, &suffix]))
+        Some(rt::text(&[&"-", &short_kept, &short_suffix]))
     } else if !longs.is_empty() {
         Some(rt::text(&[&"    ", &rt::text::join(&longs, ", "), &suffix]))
     } else {

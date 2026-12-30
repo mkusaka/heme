@@ -1,7 +1,9 @@
 const std.u64.to_i16
 const std.u64.to_i32
 const std.u64.to_u8
-std.bytes.Bytes.push_scalar
+std.Vec.push_scalar
+std.Vec.resize_u8
+std.Vec.sort_by
 std.bytes.decode_utf8_at
 std.bytes.find
 std.bytes.find_byte
@@ -9,21 +11,25 @@ std.bytes.find_byte2
 std.bytes.find_non_ascii
 std.bytes.is_ascii
 std.bytes.is_space
+std.bytes.is_valid_utf8
 std.bytes.mask64
+std.hash.fnv1a
+std.rand.Rng.below
+std.rand.seeded
 std.text.Char
-std.text.char_start_before
-std.text.decode_char
 std.text.fold_char
-std.text.from_utf8_lossy
+std.text.from_scalar
 std.text.is_ascii_alnum
 std.text.is_ascii_space
 std.text.is_char_boundary
 std.text.is_whitespace
 std.text.lower_char
+std.text.push_scalar
+std.text.repeat
 std.text.replace
 std.text.unicode_version
 std.text.upper_char
 type Decoded
 type Option
-type Tape
+type Rng
 type Vec

@@ -2,7 +2,7 @@
 use crate::*;
 
 // ─── Pass 3: Small-Function Inlining ─────────────────────────────────────────
-pub(crate) fn count_non_label_ops(insts: &Vec<IrInst>) -> u64 {
+pub(crate) fn count_non_label_ops(insts: &[IrInst]) -> u64 {
 let mut c: u64 = 0;
 for i in 0..insts.len() as u64 {
 if !matches!(insts[i as usize].kind, IrKind::Label) && !matches!(insts[i as usize].kind, IrKind::Nop) {
@@ -508,7 +508,8 @@ let ins: IrInst = ctx.funcs[fi as usize].insts[i as usize];
 if matches!(ins.kind, IrKind::CallFn) && can_inline_callee(ctx, fi, ins.a as u64, ops) {
 let save_len: u64 = out.len() as u64;
 if inline_call_site(ctx, fi, ins, &mut out)? {
-ops = count_non_label_ops(&out);
+// Replace the single `CallFn` op while keeping the unvisited suffix in `ops`.
+ops = ops - 1 + count_non_label_ops(&(&out)[save_len as usize..out.len()]);
 did = true;
 continue;
 }

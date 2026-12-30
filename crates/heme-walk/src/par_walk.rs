@@ -513,13 +513,14 @@ leftover
 
 /// Builds the immutable `RootIgnore` for `root_path` honoring `tool` and `iopts`.
 pub fn build_root_ignore_with_tool_options(root_path: &[u8], root_dir: &DirFd, dots: DirMeta, policy: GitIgnorePolicy, global_ignore: &Option<Str>, tool: ToolIgnore, iopts: IgnoreOptions, errors: &mut Vec<Str>) -> RootIgnore {
-let report_non_utf8: bool = iopts.report_non_utf8 || matches!(tool, ToolIgnore::FdIgnore);
+let report_non_utf8: bool = tool_reports_non_utf8(tool, iopts);
 let mut root: Ignore = Ignore::empty();
 let mut global: Ignore = Ignore::empty();
 let mut global_loaded: bool = false;
 let mut in_repo: bool = false;
 let mut bad: Option<Str> = None;
-raw_load_root_ignores_into(&mut root, &mut global, &mut global_loaded, &mut in_repo, root_path, dots.local_git, policy, global_ignore, true, report_non_utf8, tool, iopts, &mut bad, errors);
+let mut cache = new_ancestor_cache();
+raw_load_root_ignores_into(&mut root, &mut global, &mut global_loaded, &mut in_repo, &mut cache, CacheMode::Bypass, root_path, dots.local_git, policy, global_ignore, true, tool, iopts, &mut bad, errors);
 load_open_dir_ignores_into(&mut root, root_dir, root_path, b"", dots, policy, in_repo, false, report_non_utf8, tool, iopts, &mut bad, errors);
 RootIgnore { root, global, custom: Ignore::empty(), in_repo, custom_on: !iopts.no_ignore_files, custom_fold: iopts.ignore_file_case_insensitive }
 }
@@ -534,31 +535,31 @@ extend_dir_ignore_with_tool_options(dig, dir, display_dir, dir_rel, dots, policy
 /// `dig` changed.
 pub fn extend_dir_ignore_with_tool_options(dig: &mut DirIgnore, dir: &DirFd, display_dir: &[u8], dir_rel: &[u8], dots: DirMeta, policy: GitIgnorePolicy, tool: ToolIgnore, iopts: IgnoreOptions, errors: &mut Vec<Str>) -> bool {
 let dot_on: bool = !iopts.no_ignore_dot;
-let has_tool: bool = dot_on && (match tool {
-ToolIgnore::Rgignore => dots.has_rgignore,
-ToolIgnore::FdIgnore => dots.has_fdignore,
-});
+let has_tool: bool = dot_on && matches!(tool_present_in(tool, dots), Some(_));
 if matches!(dots.local_git, None) && !dots.has_gitignore && !(dot_on && dots.has_ignore) && !has_tool {
 return false;
 }
 let prev_repo: bool = dig.in_repo;
 let prev_hide: bool = dig.hide_root_git;
 let enter_nested_git: bool = matches!(dots.local_git, Some(_)) && !matches!(policy, GitIgnorePolicy::Never);
+let isolate_nested_git: bool = enter_nested_git && isolates_nested_git(policy);
 if enter_nested_git {
 dig.in_repo = true;
+if isolate_nested_git {
 dig.hide_root_git = true;
+}
 }
 let want_gi: bool = dots.has_gitignore && !matches!(policy, GitIgnorePolicy::Never) && (dig.in_repo || matches!(policy, GitIgnorePolicy::Always));
 if !enter_nested_git && !want_gi && !(dot_on && dots.has_ignore) && !has_tool {
 return dig.in_repo != prev_repo || dig.hide_root_git != prev_hide;
 }
-let report_non_utf8: bool = iopts.report_non_utf8 || matches!(tool, ToolIgnore::FdIgnore);
+let report_non_utf8: bool = tool_reports_non_utf8(tool, iopts);
 let mut bad: Option<Str> = None;
 if !dig.ig_slot.is_empty() {
 let prev_rules: u64 = dig.ig_slot[0].rules.len() as u64;
 let prev_raw: u64 = dig.ig_slot[0].raw_rules.len() as u64;
 let prev_floor: u64 = dig.ig_slot[0].peek_repo();
-if enter_nested_git {
+if isolate_nested_git {
 let _ = dig.ig_slot[0].enter_repo();
 }
 { let in_repo = dig.in_repo; load_open_dir_ignores_into(&mut dig.ig_slot[0], dir, display_dir, dir_rel, dots, policy, in_repo, enter_nested_git, report_non_utf8, tool, iopts, &mut bad, errors) };
@@ -570,7 +571,7 @@ CaseMode::Insensitive
 } else {
 CaseMode::Sensitive
 });
-if enter_nested_git {
+if isolate_nested_git {
 let _ = sub.enter_repo();
 }
 load_open_dir_ignores_into(&mut sub, dir, display_dir, dir_rel, dots, policy, dig.in_repo, enter_nested_git, report_non_utf8, tool, iopts, &mut bad, errors);

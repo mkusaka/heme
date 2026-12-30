@@ -61,22 +61,12 @@ pub(crate) fn bytes_eq_inline(a: &[u8], b: &[u8]) -> bool {
     rt::bytes::common_prefix_len(a, b) == n
 }
 
-/// Byte-level equality for two lines whose hashes already match.
-#[inline(always)]
-pub(crate) fn same_bytes(l: &Lines, a: &[u8], i: u64, other: &Lines, b: &[u8], j: u64) -> bool {
-    let sa = l.starts[i as usize];
-    let ea = l.starts[(i + 1) as usize];
-    let sb = other.starts[j as usize];
-    let eb = other.starts[(j + 1) as usize];
-    ea - sa == eb - sb
-        && bytes_eq_inline(&a[sa as usize..ea as usize], &b[sb as usize..eb as usize])
-}
-
 impl Lines {
     /// Whether line `i` of `l` is byte-identical to line `j` of `other`.
     #[inline]
     pub fn same(&self, a: &[u8], i: u64, other: &Lines, b: &[u8], j: u64) -> bool {
-        self.hashes[i as usize] == other.hashes[j as usize] && same_bytes(self, a, i, other, b, j)
+        self.hashes[i as usize] == other.hashes[j as usize]
+            && line_eq_at(a, &self.starts, i, b, &other.starts, j)
     }
 }
 
@@ -248,27 +238,18 @@ pub(crate) fn index_into(d: &[u8], starts: &mut Vec<u64>) {
         }
     }
     if (d.len() as u64).wrapping_sub(base) >= 32 {
-        let mut mask = U8x32::load(d, base as usize).eq(nl).bitmask();
-        while mask != 0 {
-            starts.push(
-                base.wrapping_add(mask.trailing_zeros() as u32 as u64)
-                    .wrapping_add(1),
-            );
-            mask &= mask.wrapping_sub(1);
-        }
+        push_mask64(
+            starts,
+            base,
+            U8x32::load(d, base as usize).eq(nl).bitmask() as u64,
+        );
         base = base.wrapping_add(32);
     }
     if (d.len() as u64).wrapping_sub(base) >= 16 {
-        let mut mask = U8x16::load(d, base as usize)
+        let mask = U8x16::load(d, base as usize)
             .eq(U8x16::splat(b'\n'))
             .bitmask();
-        while mask != 0 {
-            starts.push(
-                base.wrapping_add(mask.trailing_zeros() as u32 as u64)
-                    .wrapping_add(1),
-            );
-            mask &= mask.wrapping_sub(1);
-        }
+        push_mask64(starts, base, mask as u64);
         base = base.wrapping_add(16);
     }
     for i in base..d.len() as u64 {
@@ -311,12 +292,6 @@ pub(crate) fn push_lines(
         },
         u64::MAX,
     );
-}
-
-/// Length of the longest byte-identical prefix of `a` and `b`.
-#[inline(always)]
-pub(crate) fn common_prefix_bytes(a: &[u8], b: &[u8]) -> u64 {
-    rt::bytes::common_prefix_len(a, b)
 }
 
 /// Snaps a raw byte prefix length `p` back to the end of the last complete line (`\n`),
@@ -416,64 +391,17 @@ pub(crate) fn common_prefix_with_lines(a: &[u8], b: &[u8]) -> (u64, u64) {
     (at, lines)
 }
 
-/// Length of the longest complete-line common suffix in bytes strictly after `pref_end`, using
-/// 4x32-byte SIMD chunks without `u8x64`.
-pub(crate) fn common_suffix_lines(a: &[u8], b: &[u8], pref_end: u64) -> u64 {
-    let limit = (a.len() as u64)
-        .wrapping_sub(pref_end)
-        .min((b.len() as u64).wrapping_sub(pref_end));
-    let sa = &a[(a.len() as u64).wrapping_sub(limit) as usize..a.len()];
-    let sb = &b[(b.len() as u64).wrapping_sub(limit) as usize..b.len()];
-    let mut pos = limit;
-    if sa.len() as u64 == limit && sb.len() as u64 == limit {
-        while pos >= 128 {
-            let p = pos.wrapping_sub(128);
-            let w4_: &[_; 128] = rt::window(sa, p);
-            let w5_: &[_; 128] = rt::window(sb, p);
-            let e0 = U8x32::load(w4_, 0).eq(U8x32::load(w5_, 0))
-                & U8x32::load(w4_, 32).eq(U8x32::load(w5_, 32));
-            let e1 = U8x32::load(w4_, 64).eq(U8x32::load(w5_, 64))
-                & U8x32::load(w4_, 96).eq(U8x32::load(w5_, 96));
-            if !(e0 & e1).all() {
-                break;
-            }
-            pos = p;
-        }
-        while pos >= 32 {
-            let p = pos.wrapping_sub(32);
-            let diff = (!U8x32::load(sa, p as usize).eq(U8x32::load(sb, p as usize))).bitmask();
-            if diff != 0 {
-                pos = p.wrapping_add(32u64.wrapping_sub(diff.leading_zeros() as u32 as u64));
-                break;
-            }
-            pos = p;
-        }
-        while pos > 0 && sa[pos.wrapping_sub(1) as usize] == sb[pos.wrapping_sub(1) as usize] {
-            pos = pos.wrapping_sub(1);
-        }
-    }
-    let s = limit.wrapping_sub(pos);
-    if s == 0 {
-        return 0;
-    }
-    let a_s = (a.len() as u64).wrapping_sub(s);
-    let b_s = (b.len() as u64).wrapping_sub(s);
-    if (a_s == 0 || a[a_s.wrapping_sub(1) as usize] == b'\n')
-        && (b_s == 0 || b[b_s.wrapping_sub(1) as usize] == b'\n')
-    {
-        return s;
-    }
-    let nl = rt::bytes::find_byte(a, a_s, a.len() as u64, b'\n');
-    if nl < a.len() as u64 {
-        (a.len() as u64).wrapping_sub(nl.wrapping_add(1))
-    } else {
-        0
-    }
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum LineCount {
+    Skip,
+    Count,
 }
 
-/// Returns `(suf, nl)` where `suf` is the longest complete-line common suffix strictly after
-/// `pref_end` and `nl` is the number of `\n` bytes inside `a[a.len - suf..a.len]`.
-pub(crate) fn common_suffix_lines_counted(a: &[u8], b: &[u8], pref_end: u64) -> (u64, u64) {
+/// Shared 4x32-byte SIMD common-suffix scan strictly after `pref_end`. Always inlined so
+/// `.Skip` folds away newline counting for `common_suffix_lines`.
+#[inline(always)]
+pub(crate) fn common_suffix_with(a: &[u8], b: &[u8], pref_end: u64, mode: LineCount) -> (u64, u64) {
+    let count = matches!(mode, LineCount::Count);
     let limit = (a.len() as u64)
         .wrapping_sub(pref_end)
         .min((b.len() as u64).wrapping_sub(pref_end));
@@ -489,28 +417,30 @@ pub(crate) fn common_suffix_lines_counted(a: &[u8], b: &[u8], pref_end: u64) -> 
         let mut batch: u64 = 0;
         while pos >= 128 {
             let p = pos.wrapping_sub(128);
-            let w6_: &[_; 128] = rt::window(sa, p);
-            let a0 = U8x32::load(w6_, 0);
-            let a1 = U8x32::load(w6_, 32);
-            let a2 = U8x32::load(w6_, 64);
-            let a3 = U8x32::load(w6_, 96);
-            let w7_: &[_; 128] = rt::window(sb, p);
-            let e0 = a0.eq(U8x32::load(w7_, 0)) & a1.eq(U8x32::load(w7_, 32));
-            let e1 = a2.eq(U8x32::load(w7_, 64)) & a3.eq(U8x32::load(w7_, 96));
+            let w4_: &[_; 128] = rt::window(sa, p);
+            let a0 = U8x32::load(w4_, 0);
+            let a1 = U8x32::load(w4_, 32);
+            let a2 = U8x32::load(w4_, 64);
+            let a3 = U8x32::load(w4_, 96);
+            let w5_: &[_; 128] = rt::window(sb, p);
+            let e0 = a0.eq(U8x32::load(w5_, 0)) & a1.eq(U8x32::load(w5_, 32));
+            let e1 = a2.eq(U8x32::load(w5_, 64)) & a3.eq(U8x32::load(w5_, 96));
             if !(e0 & e1).all() {
                 break;
             }
-            acc = acc + a0.eq(nl).select(one, zero) + a1.eq(nl).select(one, zero);
-            acc = acc + a2.eq(nl).select(one, zero) + a3.eq(nl).select(one, zero);
-            batch = batch.wrapping_add(1);
-            if batch == 63 {
-                lines = lines.wrapping_add(sum_u8x32(acc));
-                acc = zero;
-                batch = 0;
+            if count {
+                acc = acc + a0.eq(nl).select(one, zero) + a1.eq(nl).select(one, zero);
+                acc = acc + a2.eq(nl).select(one, zero) + a3.eq(nl).select(one, zero);
+                batch = batch.wrapping_add(1);
+                if batch == 63 {
+                    lines = lines.wrapping_add(sum_u8x32(acc));
+                    acc = zero;
+                    batch = 0;
+                }
             }
             pos = p;
         }
-        if batch > 0 {
+        if count && batch > 0 {
             lines = lines.wrapping_add(sum_u8x32(acc));
         }
         let mut stopped = false;
@@ -520,7 +450,7 @@ pub(crate) fn common_suffix_lines_counted(a: &[u8], b: &[u8], pref_end: u64) -> 
             let diff = (!va.eq(U8x32::load(sb, p as usize))).bitmask();
             if diff != 0 {
                 let lz = diff.leading_zeros() as u32 as u64;
-                if lz > 0 {
+                if count && lz > 0 {
                     let keep = 0xffff_ffffu32.wrapping_shl(32u64.wrapping_sub(lz) as u32);
                     lines =
                         lines.wrapping_add((va.eq(nl).bitmask() & keep).count_ones() as u32 as u64);
@@ -529,13 +459,15 @@ pub(crate) fn common_suffix_lines_counted(a: &[u8], b: &[u8], pref_end: u64) -> 
                 stopped = true;
                 break;
             }
-            lines = lines.wrapping_add(va.eq(nl).bitmask().count_ones() as u32 as u64);
+            if count {
+                lines = lines.wrapping_add(va.eq(nl).bitmask().count_ones() as u32 as u64);
+            }
             pos = p;
         }
         if !stopped {
             while pos > 0 && sa[pos.wrapping_sub(1) as usize] == sb[pos.wrapping_sub(1) as usize] {
                 pos = pos.wrapping_sub(1);
-                if sa[pos as usize] == b'\n' {
+                if count && sa[pos as usize] == b'\n' {
                     lines = lines.wrapping_add(1);
                 }
             }
@@ -556,11 +488,23 @@ pub(crate) fn common_suffix_lines_counted(a: &[u8], b: &[u8], pref_end: u64) -> 
     if found < a.len() as u64 {
         (
             (a.len() as u64).wrapping_sub(found.wrapping_add(1)),
-            lines.wrapping_sub(1),
+            if count { lines.wrapping_sub(1) } else { 0 },
         )
     } else {
         (0, 0)
     }
+}
+
+/// Length of the longest complete-line common suffix in bytes strictly after `pref_end`, using
+/// 4x32-byte SIMD chunks without `u8x64`.
+pub(crate) fn common_suffix_lines(a: &[u8], b: &[u8], pref_end: u64) -> u64 {
+    common_suffix_with(a, b, pref_end, LineCount::Skip).0
+}
+
+/// Returns `(suf, nl)` where `suf` is the longest complete-line common suffix strictly after
+/// `pref_end` and `nl` is the number of `\n` bytes inside `a[a.len - suf..a.len]`.
+pub(crate) fn common_suffix_lines_counted(a: &[u8], b: &[u8], pref_end: u64) -> (u64, u64) {
+    common_suffix_with(a, b, pref_end, LineCount::Count)
 }
 
 /// Walks back up to `context` complete lines before `pos` (where `pos == 0 || d[pos - 1] == '\n'`).
@@ -585,9 +529,9 @@ pub(crate) fn advance_lines_lazy(d: &[u8], pos: u64, want: u64) -> (u64, u64) {
         let nl = U8x32::splat(b'\n');
         let limit = (d.len() as u64).wrapping_sub(64);
         while at <= limit {
-            let w8_: &[_; 64] = rt::window(d, at);
-            let m0 = U8x32::load(w8_, 0).eq(nl).bitmask() as u64;
-            let m1 = U8x32::load(w8_, 32).eq(nl).bitmask() as u64;
+            let w6_: &[_; 64] = rt::window(d, at);
+            let m0 = U8x32::load(w6_, 0).eq(nl).bitmask() as u64;
+            let m1 = U8x32::load(w6_, 32).eq(nl).bitmask() as u64;
             let mask = m0 | (m1 << 32);
             let cnt = mask.count_ones() as u64;
             if cnt < left {

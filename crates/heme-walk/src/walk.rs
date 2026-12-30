@@ -8,7 +8,9 @@ use crate::*;
 pub const MAX_DEPTH: u64 = 4096;
 
 /// How `.gitignore`, `.git/info/exclude`, and global gitignore rules apply during a walk.
-/// (`.ignore` and `.rgignore` are always loaded unless `no_ignore` is set.)
+/// (`.ignore` and `.rgignore` are always loaded unless `no_ignore` is set.) `ForceRepo` enables
+/// `.gitignore` (including ancestor `.gitignore` files when no `.git` exists) while still isolating
+/// at real `.git` boundaries; `Always` also keeps outer git rules across nested `.git` boundaries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GitIgnorePolicy {
 RepoOnly,
@@ -28,9 +30,42 @@ GitIgnorePolicy::Never => f.write_str("GitIgnorePolicy.Never"),
 }
 }
 
-/// Which tool's private ignore file a walk reads: ripgrep's `.rgignore` (`bgrep`, `Walk`) or
-/// `fd`'s `.fdignore` (`bfd`). Each tool reads only its own: `fd 10.5.2` never reads `.rgignore`,
-/// and ripgrep never reads `.fdignore`.
+/// Whether a `.git` boundary masks outer `Tier.Gitignore` and `Tier.Exclude` rules, both when
+/// planning ancestor ignores and when descending into a nested repository. `Always`
+/// (`--no-require-git`) keeps outer git ignore rules active across nested repositories.
+pub(crate) fn isolates_nested_git(policy: GitIgnorePolicy) -> bool {
+match policy {
+GitIgnorePolicy::RepoOnly | GitIgnorePolicy::ForceRepo => true,
+GitIgnorePolicy::Always | GitIgnorePolicy::Never => false,
+}
+}
+
+/// Whether root-ignore discovery needs to probe ancestor directories for `.git`. Isolating policies
+/// only probe when the root has no local `.git` (stopping at the innermost hit, even under
+/// `no_ignore_parent`, to preserve repository detection). `Always` is unconditionally in-repo and
+/// probes every ancestor only when ancestor `.git/info/exclude` files will be read.
+pub(crate) fn should_probe_ancestor_git(local_git: Option<FileKind>, policy: GitIgnorePolicy, iopts: IgnoreOptions) -> bool {
+if matches!(policy, GitIgnorePolicy::Never) {
+return false;
+}
+if isolates_nested_git(policy) {
+return matches!(local_git, None);
+}
+!iopts.no_ignore_parent && !iopts.no_ignore_exclude
+}
+
+pub(crate) fn ancestor_git_kind(anc_gits: &[(u64, FileKind)], idx: u64) -> Option<FileKind> {
+for &(i, kind) in anc_gits.iter() {
+if i == idx {
+return Some(kind);
+}
+}
+None
+}
+
+/// Which tool's private ignore file a walk reads: ripgrep's `.rgignore` (`bgrep`, default for
+/// `Walk`) or `fd`'s `.fdignore` (`bfd`). Each tool reads only its own: `fd 10.5.2` never reads
+/// `.rgignore`, and ripgrep never reads `.fdignore`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolIgnore {
 Rgignore,
@@ -44,6 +79,33 @@ ToolIgnore::Rgignore => f.write_str("ToolIgnore.Rgignore"),
 ToolIgnore::FdIgnore => f.write_str("ToolIgnore.FdIgnore"),
 }
 }
+}
+
+pub(crate) fn tool_file_spec(tool: ToolIgnore) -> (&'static [u8], Tier) {
+match tool {
+ToolIgnore::Rgignore => (&b".rgignore"[..], Tier::Rgignore),
+ToolIgnore::FdIgnore => (&b".fdignore"[..], Tier::FdIgnore),
+}
+}
+
+pub(crate) fn tool_present_in(tool: ToolIgnore, dots: DirMeta) -> Option<(&'static [u8], Tier)> {
+let has: bool = match tool {
+ToolIgnore::Rgignore => dots.has_rgignore,
+ToolIgnore::FdIgnore => dots.has_fdignore,
+};
+if has {
+Some(tool_file_spec(tool))
+} else {
+None
+}
+}
+
+pub(crate) fn tool_reports_non_utf8(tool: ToolIgnore, iopts: IgnoreOptions) -> bool {
+iopts.report_non_utf8 || matches!(tool, ToolIgnore::FdIgnore)
+}
+
+pub(crate) fn tool_quiet_dir(tool: ToolIgnore) -> bool {
+matches!(tool, ToolIgnore::Rgignore)
 }
 
 /// Whether a matched path is a directory or a non-directory entry (regular file, symlink, FIFO,
@@ -169,7 +231,7 @@ i = i.wrapping_add(1);
 }
 
 /// Compact directory-entry descriptor indexing into a raw-byte `names` slab (shared by `Walk`,
-/// `RawWalk`, and `bgrep`). `meta` carries what a Darwin bulk listing already knows about the entry
+/// `Walk.next_raw`, and `bgrep`). `meta` carries what a Darwin bulk listing already knows
 /// (size, mtime, mode); it is empty on every other backend.
 #[derive(Clone, Copy, Debug)]
 pub struct RawDirItem {
@@ -182,7 +244,7 @@ pub meta: BulkMeta,
 }
 
 /// Dot-entries discovered in a single pass over one directory listing (shared by `Walk`,
-/// `RawWalk`, and `bgrep`).
+/// `Walk.next_raw`, and `bgrep`).
 #[derive(Clone, Copy, Debug)]
 pub struct DirMeta {
 pub local_git: Option<FileKind>,
@@ -192,39 +254,66 @@ pub has_rgignore: bool,
 pub has_fdignore: bool,
 }
 
-/// What `Walk` yields: one entry of one root, ready to open or print.
+/// One entry yielded by `Walk`. `Walk.next_raw` preserves raw OS path bytes without lossy UTF-8
+/// conversion; `Walk.next` yields only the UTF-8 names returned by `std.sys.Fs.list`.
+/// `rel` always uses `/` separators (so on Windows it may differ from `path`'s `\`), and `name`
+/// strips trailing separators on explicit root operands.
 #[derive(Clone, Debug)]
 pub struct Entry {
-pub path: Str,
-pub rel: Str,
-pub name: Str,
+pub path: OsPath,
+pub rel: OsPath,
+pub name: OsPath,
 pub kind: FileKind,
 pub depth: u64,
 }
 
-/// A `Walk`'s settings.
+/// Settings shared by `Walk.next` and `Walk.next_raw`.
 #[derive(Clone, Debug)]
 pub struct Options {
-pub roots: Vec<Str>,
+pub roots: Vec<OsPath>,
 pub hidden: bool,
 pub no_ignore: bool,
 pub gitignore: GitIgnorePolicy,
-/// How deep below a root to descend; 0 is every level up to `MAX_DEPTH`.
-pub max_depth: u64,
+/// How deep below a root to descend; `None` is every level up to `MAX_DEPTH`, `Some(0)` skips
+/// descending into directory roots.
+pub max_depth: Option<u64>,
 pub excludes: Vec<Glob>,
 /// Enter `.git` like any other directory (`bfd -H`); when false it is skipped unless an ignore
 /// `!` rule explicitly re-includes it (ripgrep parity).
 pub enter_git: bool,
 pub sorted: bool,
 pub global_ignore: Option<Str>,
+/// Which tool's private ignore file this walk reads: `.rgignore` for `bgrep`, `.fdignore`
+/// for `bfd`. Neither tool reads the other's file, matching `ripgrep` and `fd 10.5.2`.
+pub tool: ToolIgnore,
 /// Which ignore sources this walk reads (`--no-ignore-dot`, `--no-ignore-global`, ...).
 pub ignore: IgnoreOptions,
+/// Do not descend into a directory whose device ID differs from the walk root's.
+/// `Walk.next_raw` reads `st_dev` from the opened descriptor; `Walk.next` reads
+/// `std.sys.Stat.dev` and records an error (skipping descent) when `dev == 0` or `stat` fails.
+pub one_file_system: bool,
 }
 
 impl Options {
-pub fn new(roots: &Vec<Str>) -> Options {
-Options { roots: rt::clone_vec(roots), hidden: false, no_ignore: false, gitignore: GitIgnorePolicy::RepoOnly, max_depth: 0, excludes: Vec::new(), enter_git: false, sorted: true, global_ignore: None, ignore: IgnoreOptions::default() }
+/// Builds default `Options` taking ownership of `roots`.
+pub fn new(roots: Vec<OsPath>) -> Options {
+Options { roots, hidden: false, no_ignore: false, gitignore: GitIgnorePolicy::RepoOnly, max_depth: None, excludes: Vec::new(), enter_git: false, sorted: true, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false }
 }
+}
+
+impl Options {
+/// Builds default `Options` from UTF-8 root strings.
+pub fn from_strs(roots: &[Str]) -> Options {
+let mut out: Vec<OsPath> = Vec::with_capacity(roots.len());
+for i in 0..roots.len() as u64 {
+out.push(rt::OsPath::from_str(&roots[i as usize]));
+}
+Options { roots: out, hidden: false, no_ignore: false, gitignore: GitIgnorePolicy::RepoOnly, max_depth: None, excludes: Vec::new(), enter_git: false, sorted: true, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false }
+}
+}
+
+pub(crate) fn walk_cfg(opts: &Options) -> WalkCfg {
+WalkCfg { hidden: opts.hidden, no_ignore: opts.no_ignore, max_depth: opts.max_depth, enter_git: opts.enter_git, tool: opts.tool }
 }
 
 #[derive(Clone, Debug)]
@@ -258,6 +347,7 @@ pub(crate) prev_git_floor: u64,
 pub(crate) struct WalkCore {
 pub(crate) global_ig: Ignore,
 pub(crate) global_loaded: bool,
+pub(crate) anc: AncestorCache,
 /// `st_dev` of the root currently being walked (`0` = unknown), for `one_file_system`.
 pub(crate) root_dev: u64,
 pub(crate) one_fs: bool,
@@ -270,17 +360,17 @@ pub(crate) free_entries: Vec<Vec<RawDirItem>>,
 }
 
 pub(crate) fn new_walk_core() -> WalkCore {
-WalkCore { global_ig: Ignore::empty(), global_loaded: false, root_dev: 0, one_fs: false, stack: Vec::new(), pending: Vec::new(), scratch: EntryScratch::new(), dent_buf: Bytes::new(), free_slabs: Vec::new(), free_entries: Vec::new() }
+WalkCore { global_ig: Ignore::empty(), global_loaded: false, anc: new_ancestor_cache(), root_dev: 0, one_fs: false, stack: Vec::new(), pending: Vec::new(), scratch: EntryScratch::new(), dent_buf: Bytes::new(), free_slabs: Vec::new(), free_entries: Vec::new() }
 }
 
 pub(crate) fn take_frame_bufs(core: &mut WalkCore, slab_cap: u64) -> (Bytes, Vec<RawDirItem>) {
-let slab: Bytes = match 'try_3: {
-let mut b: Bytes = match core.free_slabs.pop().ok_or(NotFound {}) { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
+let slab: Bytes = match 'try_5: {
+let mut b: Bytes = match core.free_slabs.pop().ok_or(NotFound {}) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
 b.clear();
 Ok(b)
 } { Ok(v) => v, Err(NotFound {  }) => Bytes::with_capacity(slab_cap as usize), };
-let entries: Vec<RawDirItem> = match 'try_4: {
-let mut v: Vec<RawDirItem> = match core.free_entries.pop().ok_or(NotFound {}) { Ok(v) => v, Err(e) => break 'try_4 Err(e) };
+let entries: Vec<RawDirItem> = match 'try_6: {
+let mut v: Vec<RawDirItem> = match core.free_entries.pop().ok_or(NotFound {}) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
 v.clear();
 Ok(v)
 } { Ok(v) => v, Err(NotFound {  }) => Vec::new(), };
@@ -305,14 +395,14 @@ Err,
 
 #[derive(Clone, Debug)]
 pub(crate) enum NextStep {
-Yield(RawEntry),
+Yield(Entry),
 NeedRoot,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) enum RootAction {
 PushDir(Bytes),
-Yield(RawEntry),
+Yield(Entry),
 Skip,
 }
 
@@ -334,8 +424,8 @@ pub repo: bool,
 }
 
 impl Walk {
-pub fn new(opts: &Options) -> Walk {
-Walk { opts: opts.clone(), ig: Ignore::empty(), core: new_walk_core(), root_at: 0, bad: None, errors: Vec::new(), repo: false }
+pub fn new(opts: Options) -> Walk {
+Walk { opts, ig: Ignore::empty(), core: new_walk_core(), root_at: 0, bad: None, errors: Vec::new(), repo: false }
 }
 }
 
@@ -353,18 +443,14 @@ if matches!(bad, None) {
 errors.push(path);
 }
 
-pub(crate) fn resolve_rel_dir_bytes_in(base: &[u8], raw: &str, flavor: PathFlavor) -> Bytes {
+pub(crate) fn resolve_rel_dir_bytes(base: &[u8], raw: &str, flavor: PathFlavor) -> Bytes {
 let wr: WinRoot = win_root_prefix(raw.as_bytes(), flavor);
 if !raw.is_empty() && (rt::path::is_sep_in(flavor, raw.as_bytes()[0]) || !matches!(wr.kind, WinRootKind::None)) {
-normalize_raw_path_in(raw.as_bytes(), flavor)
+normalize_raw_path(raw.as_bytes(), flavor)
 } else {
 let joined: Bytes = join_path_bytes_in(base, raw.as_bytes(), flavor);
-normalize_raw_path_in(&joined, flavor)
+normalize_raw_path(&joined, flavor)
 }
-}
-
-pub(crate) fn resolve_rel_dir_bytes(base: &[u8], raw: &str) -> Bytes {
-resolve_rel_dir_bytes_in(base, raw, rt::path::host_flavor())
 }
 
 pub(crate) fn first_line(text: &str) -> Str {
@@ -404,7 +490,7 @@ let target: Str = trim_ws(&line[7..line.len()]);
 if target.is_empty() {
 return None;
 }
-let gitdir: Bytes = resolve_rel_dir_bytes(repo_dir, &target);
+let gitdir: Bytes = resolve_rel_dir_bytes(repo_dir, &target, rt::path::host_flavor());
 let common_path: Bytes = join_path_bytes(&gitdir, b"commondir");
 Some((gitdir, common_path))
 }
@@ -415,7 +501,7 @@ let excl_root: Bytes = match commondir_text {
 Some(cd_text) => {
 let cd: Str = trim_ws(&first_line(cd_text));
 if !cd.is_empty() {
-resolve_rel_dir_bytes(gitdir, &cd)
+resolve_rel_dir_bytes(gitdir, &cd, rt::path::host_flavor())
 } else {
 raw_bytes_from_slice(gitdir)
 }
@@ -428,72 +514,70 @@ join_path_bytes(&excl_root, b"info/exclude")
 /// Pure planner for root & ancestor ignore discovery: resolves `repo` status and emits every
 /// ancestor `.git/info/exclude`, `.gitignore`, `.ignore`, `.rgignore`, optional `.fdignore`, and
 /// root `.git/info/exclude` in outer-to-inner precedence order (fd's `.fdignore` last, on top).
-pub(crate) fn plan_root_ignores(dir: &[u8], ancestors: &Vec<RawAncestor>, local_git: Option<FileKind>, anc_git: Option<(u64, FileKind)>, policy: GitIgnorePolicy, tool: ToolIgnore, iopts: IgnoreOptions) -> (bool, Vec<RootIgnoreJob>) {
+/// `anc_gits` lists discovered ancestor `.git` entries as `(index, kind)` in ascending
+/// (innermost-to-outermost) order.
+pub(crate) fn plan_root_ignores(dir: &[u8], ancestors: &Vec<RawAncestor>, local_git: Option<FileKind>, anc_gits: &[(u64, FileKind)], policy: GitIgnorePolicy, tool: ToolIgnore, iopts: IgnoreOptions) -> (bool, Vec<RootIgnoreJob>) {
 let has_local: bool = matches!(local_git, Some(_));
+let nearest_git: Option<(u64, FileKind)> = if !anc_gits.is_empty() {
+Some(anc_gits[0])
+} else {
+None
+};
 let mut git_root: Option<(u64, FileKind)> = None;
-let mut all_anc_gitignore: bool = false;
 let repo: bool = match policy {
 GitIgnorePolicy::Never => false,
 GitIgnorePolicy::ForceRepo => {
 if !has_local {
-git_root = anc_git;
+git_root = nearest_git;
 }
 true
 },
 GitIgnorePolicy::RepoOnly => {
 if has_local {
 true
-} else if matches!(anc_git, Some(_)) {
-git_root = anc_git;
+} else if matches!(nearest_git, Some(_)) {
+git_root = nearest_git;
 true
 } else {
 false
 }
 },
-// `--no-require-git`: git ignore rules apply everywhere, so the walk is "in a repository"
-// for rule purposes even when no `.git` exists. A local or ancestor repository still bounds
-// ancestor `.gitignore` loading (and contributes its exclude file) as under `RepoOnly`;
-// when neither exists, every ancestor `.gitignore` is enqueued in outer-to-inner order.
-GitIgnorePolicy::Always => {
-if !has_local {
-if matches!(anc_git, Some(_)) {
-git_root = anc_git;
-} else {
-all_anc_gitignore = true;
-}
-}
-true
-},
+// `--no-require-git`: git ignore rules apply everywhere, and a local or ancestor `.git`
+// does not mask outer `.gitignore` or `.git/info/exclude` rules (matching descent via
+// `isolates_nested_git`). Every ancestor exclude and `.gitignore` is enqueued
+// outer-to-inner.
+GitIgnorePolicy::Always => true,
 };
+// `ForceRepo` isolates at any real `.git` boundary, but when neither the root nor any ancestor
+// has `.git` it still loads ancestor `.gitignore` files outer-to-inner (like walking the parent).
+let all_anc_git: bool = repo && (!isolates_nested_git(policy) || (!has_local && matches!(git_root, None)));
 let mut jobs: Vec<RootIgnoreJob> = Vec::new();
 let mut k: u64 = ancestors.len() as u64;
 while k > 0 {
 k = k - 1;
-let ad = &ancestors[k as usize].dir;
-let ap = &ancestors[k as usize].prefix;
 if iopts.no_ignore_parent {
 continue;
 }
-let want_gitignore: bool = match git_root {
-Some(gr) => {
-if k == gr.0 && !iopts.no_ignore_exclude {
-jobs.push(RootIgnoreJob::GitExclude { dir: raw_bytes_from_slice(ad), base: raw_bytes_from_slice(ap), bkind: BaseKind::Ancestor, kind: gr.1 });
-}
-k <= gr.0
-},
-None => all_anc_gitignore,
+let ad = &ancestors[k as usize].dir;
+let ap = &ancestors[k as usize].prefix;
+let excl_kind: Option<FileKind> = if all_anc_git {
+ancestor_git_kind(anc_gits, k)
+} else if let Some(gr) = git_root && k == gr.0 {
+Some(gr.1)
+} else {
+None
 };
+if !iopts.no_ignore_exclude && let Some(gk) = excl_kind {
+jobs.push(RootIgnoreJob::GitExclude { dir: raw_bytes_from_slice(ad), base: raw_bytes_from_slice(ap), bkind: BaseKind::Ancestor, kind: gk });
+}
+let want_gitignore: bool = all_anc_git || matches!(git_root, Some(gr) if k <= gr.0);
 if want_gitignore {
 jobs.push(RootIgnoreJob::File { path: join_path_bytes(ad, b".gitignore"), base: raw_bytes_from_slice(ap), bkind: BaseKind::Ancestor, tier: Tier::Gitignore });
 }
 if !iopts.no_ignore_dot {
 jobs.push(RootIgnoreJob::File { path: join_path_bytes(ad, b".ignore"), base: raw_bytes_from_slice(ap), bkind: BaseKind::Ancestor, tier: Tier::Ignore });
-if matches!(tool, ToolIgnore::Rgignore) {
-jobs.push(RootIgnoreJob::File { path: join_path_bytes(ad, b".rgignore"), base: raw_bytes_from_slice(ap), bkind: BaseKind::Ancestor, tier: Tier::Rgignore });
-}
-if matches!(tool, ToolIgnore::FdIgnore) {
-jobs.push(RootIgnoreJob::File { path: join_path_bytes(ad, b".fdignore"), base: raw_bytes_from_slice(ap), bkind: BaseKind::Ancestor, tier: Tier::FdIgnore });
-}
+let (tname, ttier) = tool_file_spec(tool);
+jobs.push(RootIgnoreJob::File { path: join_path_bytes(ad, tname), base: raw_bytes_from_slice(ap), bkind: BaseKind::Ancestor, tier: ttier });
 }
 }
 if repo && let Some(gk) = local_git && !iopts.no_ignore_exclude {
@@ -502,29 +586,12 @@ jobs.push(RootIgnoreJob::GitExclude { dir: raw_bytes_from_slice(dir), base: Byte
 (repo, jobs)
 }
 
-pub(crate) fn decode_utf8_lines(data: &[u8]) -> Str {
-let mut out: Str = Str::with_capacity(data.len());
-let mut lo: u64 = 0;
-while lo < data.len() as u64 {
-let hi: u64 = rt::bytes::find_byte(data, lo, data.len() as u64, 10);
-if hi > lo && let Some(s) = decode_utf8_line(&data[lo as usize..hi as usize]) {
-out.push_str(&s);
-out.push_str("\n");
-}
-if hi >= data.len() as u64 {
-break;
-}
-lo = hi + 1;
-}
-out
-}
-
 pub(crate) fn apply_read_res_opt(ig: &mut Ignore, base: &[u8], bkind: BaseKind, res: &ReadFileRes, tier: Tier, diag_path: &[u8], report_non_utf8: bool, bad: &mut Option<Str>, errors: &mut Vec<Str>) {
 match res {
 ReadFileRes::Ok(data) => {
 let v = data;
-let valid: bool = match 'try_10: {
-ig.add_tiered_bytes(base, bkind, &(match bytes_to_str(v) { Ok(v) => v, Err(e) => break 'try_10 Err(e) }), tier);
+let valid: bool = match 'try_11: {
+ig.add_tiered_bytes(base, bkind, &(match bytes_to_str(v) { Ok(v) => v, Err(e) => break 'try_11 Err(e) }), tier);
 Ok(true)
 } { Ok(v) => v, Err(Malformed { .. }) => false, };
 if !valid {
@@ -565,12 +632,12 @@ RootAction::Skip
 // An explicit non-regular operand is a file to search or print, never a directory to skip:
 // `rg --files /dev/null` answers `/dev/null`, and a FIFO operand is the caller's business.
 let name: Bytes = raw_bytes_from_slice(leaf_of_bytes(&root));
-RootAction::Yield(RawEntry { path: root, rel: Bytes::new(), name, kind: st.kind, depth: 0 })
+RootAction::Yield(Entry { path: rt::OsPath::from_owned_bytes(root), rel: rt::OsPath::new(), name: rt::OsPath::from_owned_bytes(name), kind: st.kind, depth: 0 })
 }
 
 /// Whether a dot-entry the hidden filter would otherwise drop survives: a caller whitelist
 /// (`-g`, `-t`) or an ignore rule's `!` re-inclusion (`verdict == Some(false)`) beats the hidden
-/// filter. This is the single policy shared by `Walk`/`RawWalk` and `bgrep`'s raw walkers.
+/// filter. This is the single policy shared by `Walk` and `bgrep`'s raw walkers.
 #[inline]
 pub fn hidden_allowed(whitelisted: bool, verdict: Option<bool>) -> bool {
 if whitelisted {
@@ -584,17 +651,17 @@ matches!(verdict, Some(false))
 #[inline]
 pub(crate) fn core_entry_verdict(ig: &Ignore, global_ig: &Ignore, repo: bool, parent_rel: &[u8], name: &[u8], kind: EntryKind, scratch: &mut EntryScratch) -> Option<bool> {
 if ig.has_any_rules() {
-if let Some(value) = ignore_verdict_entry(ig, parent_rel, name, kind, scratch) {
+if let Some(value) = ignore_verdict_entry(ig, parent_rel, name, kind, scratch, rt::path::host_flavor()) {
 return Some(value);
 }
 }
 if !repo || !global_ig.has_any_rules() {
 return None;
 }
-ignore_verdict_entry(global_ig, parent_rel, name, kind, scratch)
+ignore_verdict_entry(global_ig, parent_rel, name, kind, scratch, rt::path::host_flavor())
 }
 
-/// Pure byte-oriented DFS step shared by `Walk.next` and `RawWalk.next`.
+/// Pure byte-oriented DFS step shared by `Walk.next` and `Walk.next_raw`.
 pub(crate) fn walk_step_pure(cfg: WalkCfg, excludes: &[Glob], core: &mut WalkCore, ig: &mut Ignore, repo: &mut bool, bad: &mut Option<Str>, errors: &mut Vec<Str>) -> NextStep {
 loop {
 if core.stack.is_empty() {
@@ -683,7 +750,7 @@ let capped: Str = lossy_path_bytes(&path);
 note_walk_err(bad, errors, capped);
 }
 }
-return NextStep::Yield(RawEntry { path, rel: child, name, kind: item.kind, depth });
+return NextStep::Yield(Entry { path: rt::OsPath::from_owned_bytes(path), rel: rt::OsPath::from_owned_bytes(child), name: rt::OsPath::from_owned_bytes(name), kind: item.kind, depth });
 }
 }
 
@@ -706,18 +773,18 @@ Io(IoKind),
 /// `read_text` / `read_into` on descriptorless test layers (where `open` returns `Invalid`)
 /// without adding any extra `stat` probes.
 pub fn read_ignore_file_fs(path: &str) -> IgnoreRead {
-let opened: Result<Fd, IoKind> = match 'try_12: {
-Ok(Ok(match rt::sys::fs::open(path, OpenHow::ReadNonBlock) { Ok(v) => v, Err(e) => break 'try_12 Err(e) }))
+let opened: Result<Fd, IoKind> = match 'try_13: {
+Ok(Ok(match rt::sys::fs::open(path, OpenHow::ReadNonBlock) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }))
 } { Ok(v) => v, Err(IoError { kind, .. }) => Err(kind), };
 match opened {
 Ok(fd) => {
-let end_13__ = 'defer_13: {
-let fst: Stat = match rt::sys::fs::stat_fd(fd) { Ok(v) => v, Err(IoError { kind, .. }) => break 'defer_13 IgnoreRead::Io(kind), };
+let end_14__ = 'defer_14: {
+let fst: Stat = match rt::sys::fs::stat_fd(fd) { Ok(v) => v, Err(IoError { kind, .. }) => break 'defer_14 IgnoreRead::Io(kind), };
 if matches!(fst.kind, FileKind::Dir) {
-break 'defer_13 IgnoreRead::Io(IoKind::IsDir);
+break 'defer_14 IgnoreRead::Io(IoKind::IsDir);
 }
 if !matches!(fst.kind, FileKind::File) || fst.len > MAX_IGNORE_FILE_BYTES {
-break 'defer_13 IgnoreRead::Skipped;
+break 'defer_14 IgnoreRead::Skipped;
 }
 let cap: u64 = if fst.len > 0 && fst.len < MAX_IGNORE_FILE_BYTES {
 fst.len
@@ -726,25 +793,25 @@ fst.len
 };
 let mut buf: Bytes = Bytes::with_capacity(cap as usize);
 loop {
-let got: u64 = match rt::sys::fs::read_some(fd, &mut buf) { Ok(v) => v, Err(IoError { kind, .. }) => break 'defer_13 IgnoreRead::Io(kind), };
+let got: u64 = match rt::sys::fs::read_some(fd, &mut buf) { Ok(v) => v, Err(IoError { kind, .. }) => break 'defer_14 IgnoreRead::Io(kind), };
 if got == 0 {
 break;
 }
 if buf.len() as u64 > MAX_IGNORE_FILE_BYTES {
-break 'defer_13 IgnoreRead::Skipped;
+break 'defer_14 IgnoreRead::Skipped;
 }
 }
 IgnoreRead::Ok(buf)
 };
 let _ = rt::sys::fs::close(fd);
-end_13__
+end_14__
 },
 Err(kind) => {
 if !matches!(kind, IoKind::Invalid) {
 return IgnoreRead::Io(kind);
 }
-let text_res: Result<Str, Option<IoKind>> = match 'try_15: {
-Ok(Ok(match rt::sys::fs::read_text(path) { Ok(v) => v, Err(e) => break 'try_15 Err(e) }))
+let text_res: Result<Str, Option<IoKind>> = match 'try_16: {
+Ok(Ok(match rt::sys::fs::read_text(path) { Ok(v) => v, Err(e) => break 'try_16 Err(e) }))
 } { Ok(v) => v, Err(rt::OneOf2::A(IoError { kind: rk, .. })) => Err(Some(rk)), Err(rt::OneOf2::B(Malformed { .. })) => Err(None), };
 match text_res {
 Ok(s) => {
@@ -769,32 +836,36 @@ IgnoreRead::Ok(buf)
 
 /// Whether an optional ignore file read failure should be skipped silently.
 pub(crate) fn ignore_io_skippable(kind: IoKind) -> bool {
-matches!(kind, IoKind::NotFound | IoKind::NotDir | IoKind::Denied | IoKind::NotPermitted)
+matches!(kind, IoKind::NotFound | IoKind::NotDir | IoKind::Denied | IoKind::NotPermitted) || matches!(kind, IoKind::Other(code) if code == libc::ELOOP)
 }
 
-/// Reads one ignore file at `tier`. `quiet_dir` is the tool's `EISDIR` policy: `ripgrep` walks a
-/// *directory* named `.ignore`/`.gitignore`/`.rgignore` without a word, while `fd` reports it.
-pub(crate) fn fs_load_file_tier(ig: &mut Ignore, base: &[u8], bkind: BaseKind, path: &[u8], tier: Tier, optional: bool, report_non_utf8: bool, quiet_dir: bool, bad: &mut Option<Str>, errors: &mut Vec<Str>) {
-let s: Str = match decode_utf8_line(path) {
-Some(value) => value,
-None => {
-if !optional {
-note_walk_err(bad, errors, lossy_path_bytes(path));
-}
-return;
-},
+/// Reads one optional ignore file according to `dir_policy` for `EISDIR`.
+pub(crate) fn fs_read_file_res(path: &[u8], dir_policy: DirIgnorePolicy) -> ReadFileRes {
+let Some(s) = decode_utf8_line(path) else {
+return ReadFileRes::Skip;
 };
-let res: ReadFileRes = match read_ignore_file_fs(&s) {
+match read_ignore_file_fs(&s) {
 IgnoreRead::Ok(data) => ReadFileRes::Ok(data),
 IgnoreRead::Skipped => ReadFileRes::Skip,
 IgnoreRead::Io(kind) => {
-if (quiet_dir && matches!(kind, IoKind::IsDir)) || (optional && ignore_io_skippable(kind)) {
+if (matches!(dir_policy, DirIgnorePolicy::Quiet) && matches!(kind, IoKind::IsDir)) || ignore_io_skippable(kind) {
 ReadFileRes::Skip
 } else {
 ReadFileRes::Err
 }
 },
+}
+}
+
+/// Reads one ignore file at `tier`. `quiet_dir` is the tool's `EISDIR` policy: `ripgrep` walks a
+/// *directory* named `.ignore`/`.gitignore`/`.rgignore` without a word, while `fd` reports it.
+pub(crate) fn fs_load_file_tier(ig: &mut Ignore, base: &[u8], bkind: BaseKind, path: &[u8], tier: Tier, report_non_utf8: bool, quiet_dir: bool, bad: &mut Option<Str>, errors: &mut Vec<Str>) {
+let dir_policy: DirIgnorePolicy = if quiet_dir {
+DirIgnorePolicy::Quiet
+} else {
+DirIgnorePolicy::Report
 };
+let res = fs_read_file_res(path, dir_policy);
 apply_read_res_opt(ig, base, bkind, &res, tier, path, report_non_utf8, bad, errors);
 }
 
@@ -804,8 +875,8 @@ Some(value) => value,
 None => return None,
 };
 match read_ignore_file_fs(&s) {
-IgnoreRead::Ok(data) => match 'try_16: {
-Ok(Some(match bytes_to_str(&data) { Ok(v) => v, Err(e) => break 'try_16 Err(e) }))
+IgnoreRead::Ok(data) => match 'try_17: {
+Ok(Some(match bytes_to_str(&data) { Ok(v) => v, Err(e) => break 'try_17 Err(e) }))
 } { Ok(v) => v, Err(Malformed { .. }) => None, },
 _ => None,
 }
@@ -824,9 +895,9 @@ let s: Str = match decode_utf8_line(&git_path) {
 Some(value) => value,
 None => return None,
 };
-let resolved: Option<(Str, FileKind)> = match 'try_17: {
-let target: Str = match rt::sys::fs::resolve(&s) { Ok(v) => v, Err(e) => break 'try_17 Err(e) };
-Ok(Some({ let item_18__ = (match rt::sys::fs::stat(&target) { Ok(v) => v, Err(e) => break 'try_17 Err(e) }).kind; (target, item_18__) }))
+let resolved: Option<(Str, FileKind)> = match 'try_18: {
+let target: Str = match rt::sys::fs::resolve(&s) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
+Ok(Some({ let item_19__ = (match rt::sys::fs::stat(&target) { Ok(v) => v, Err(e) => break 'try_18 Err(e) }).kind; (target, item_19__) }))
 } { Ok(v) => v, Err(IoError { .. }) => None, };
 match &resolved {
 Some(pair) => {
@@ -859,7 +930,7 @@ Some(gitfile_exclude_path(&gitdir, &fs_read_text_quiet(&common_path)))
 
 pub(crate) fn fs_load_git_exclude(ig: &mut Ignore, dir: &[u8], base: &[u8], bkind: BaseKind, git_kind: FileKind, report_non_utf8: bool, quiet_dir: bool, bad: &mut Option<Str>, errors: &mut Vec<Str>) {
 if let Some(excl) = git_exclude_path(dir, git_kind) {
-fs_load_file_tier(ig, base, bkind, &excl, Tier::Exclude, true, report_non_utf8, quiet_dir, bad, errors);
+fs_load_file_tier(ig, base, bkind, &excl, Tier::Exclude, report_non_utf8, quiet_dir, bad, errors);
 }
 }
 
@@ -876,29 +947,28 @@ core.global_ig.add_bytes_tiered_raw(b"", BaseKind::UnderRoot, &raw, Tier::Global
 }
 
 pub(crate) fn fs_push_root_ignores(w: &mut Walk, dir: &[u8], local_git: Option<FileKind>) {
+let mode: CacheMode = if w.opts.roots.len() > 1 {
+CacheMode::Reuse
+} else {
+CacheMode::Bypass
+};
+let dir_policy = dir_ignore_policy(w.opts.tool);
+{ let tool = w.opts.tool; prepare_ancestor_cache(&mut w.core.anc, mode, tool) };
 let canon: Bytes = match decode_utf8_line(dir) {
 Some(s) => raw_bytes_from_str(&(match rt::sys::fs::resolve(&s) { Ok(v) => v, Err(IoError { .. }) => rt::path::normalize(&s), })),
-None => normalize_raw_path(dir),
+None => normalize_raw_path(dir, rt::path::host_flavor()),
 };
-let ancestors: Vec<RawAncestor> = collect_ancestors_bytes(&canon);
-let mut anc_git: Option<(u64, FileKind)> = None;
-if matches!(local_git, None) && !matches!(w.opts.gitignore, GitIgnorePolicy::Never) {
-for i in 0u64..ancestors.len() as u64 {
-let probe: Bytes = join_path_bytes(&ancestors[i as usize].dir, b".git");
-if let Some(ps) = decode_utf8_line(&probe) {
-let res: Option<FileKind> = match 'try_20: {
+let ancestors: Vec<RawAncestor> = collect_ancestors_bytes(&canon, rt::path::host_flavor());
+let anc_gits: Vec<(u64, FileKind)> = { let policy = w.opts.gitignore; let iopts = w.opts.ignore; find_ancestor_git(&mut w.core.anc, mode, &ancestors, local_git, policy, iopts, |ad| {
+let probe = join_path_bytes(ad, b".git");
+match decode_utf8_line(&probe) {
+Some(ps) => match 'try_20: {
 Ok(Some((match rt::sys::fs::stat(&ps) { Ok(v) => v, Err(e) => break 'try_20 Err(e) }).kind))
-} { Ok(v) => v, Err(IoError { .. }) => None, };
-if let Some(kind) = res {
-anc_git = Some((i, kind));
-break;
+} { Ok(v) => v, Err(IoError { .. }) => None, },
+None => None,
 }
-}
-}
-}
-let (is_repo, jobs) = plan_root_ignores(dir, &ancestors, local_git, anc_git, w.opts.gitignore, ToolIgnore::Rgignore, w.opts.ignore);
-let report_non_utf8: bool = w.opts.ignore.report_non_utf8;
-let quiet_dir: bool = true;
+}) };
+let (is_repo, jobs) = plan_root_ignores(dir, &ancestors, local_git, &anc_gits, w.opts.gitignore, w.opts.tool, w.opts.ignore);
 w.repo = is_repo;
 let case_mode: CaseMode = if w.opts.ignore.ignore_file_case_insensitive {
 CaseMode::Insensitive
@@ -910,30 +980,39 @@ w.core.global_ig.set_fold(case_mode);
 if w.repo && !w.opts.ignore.no_ignore_global {
 fs_ensure_global_ignore(&mut w.core, &w.opts.global_ignore);
 }
-for job in jobs.iter() {
-match job {
-RootIgnoreJob::GitExclude { dir: gd, base, bkind, kind } => fs_load_git_exclude(&mut w.ig, gd, base, *bkind, *kind, report_non_utf8, quiet_dir, &mut w.bad, &mut w.errors),
-RootIgnoreJob::File { path, base, bkind, tier } => fs_load_file_tier(&mut w.ig, base, *bkind, path, *tier, true, report_non_utf8, quiet_dir, &mut w.bad, &mut w.errors),
-}
-}
+{ let tool = w.opts.tool; let iopts = w.opts.ignore; apply_root_ignore_jobs(&mut w.core.anc, mode, &mut w.ig, jobs, tool, iopts, &mut w.bad, &mut w.errors, |gd, kind| match git_exclude_path(gd, kind) {
+Some(p) => Some(rt::OsPath::from_owned_bytes(p)),
+None => None,
+}, |path| fs_read_file_res(path, dir_policy)) }
 }
 
 pub(crate) fn fs_walk_push(w: &mut Walk, dir: Bytes, rel: Bytes, depth: u64) {
-let list: Vec<DirEntry> = match decode_utf8_line(&dir) {
-Some(ds) => match rt::sys::fs::list(&ds) { Ok(v) => v, Err(IoError { .. }) => {
+let Some(ds) = decode_utf8_line(&dir) else {
 note_walk_err(&mut w.bad, &mut w.errors, lossy_path_bytes(&dir));
 return;
-}, },
-None => {
-note_walk_err(&mut w.bad, &mut w.errors, lossy_path_bytes(&dir));
-return;
-},
 };
+if depth > 0 && w.opts.one_file_system && w.core.one_fs {
+let cst: Stat = match rt::sys::fs::stat(&ds) { Ok(v) => v, Err(IoError { .. }) => {
+note_walk_err(&mut w.bad, &mut w.errors, ds.clone());
+return;
+}, };
+if !matches!(cst.kind, FileKind::Dir) || cst.dev == 0 {
+note_walk_err(&mut w.bad, &mut w.errors, ds.clone());
+return;
+}
+if cst.dev != w.core.root_dev {
+return;
+}
+}
+let list: Vec<DirEntry> = match rt::sys::fs::list(&ds) { Ok(v) => v, Err(IoError { .. }) => {
+note_walk_err(&mut w.bad, &mut w.errors, ds.clone());
+return;
+}, };
 let (mut slab, mut entries) = take_frame_bufs(&mut w.core, 256);
 buf_reserve(&mut entries, list.len() as u64);
 let mut dm: DirMeta = DirMeta { local_git: None, has_gitignore: false, has_ignore: false, has_rgignore: false, has_fdignore: false };
 let scan_ig: bool = !w.opts.no_ignore;
-let quiet_dir: bool = true;
+let quiet_dir: bool = tool_quiet_dir(w.opts.tool);
 for i in 0u64..list.len() as u64 {
 let name = &list[i as usize].name;
 let kind: FileKind = list[i as usize].kind;
@@ -958,7 +1037,7 @@ let mut prev_git_floor: u64 = w.ig.peek_repo();
 if scan_ig {
 let dv = &dir[..];
 let rv = &rel[..];
-let report_non_utf8: bool = w.opts.ignore.report_non_utf8;
+let report_non_utf8: bool = tool_reports_non_utf8(w.opts.tool, w.opts.ignore);
 // Both stacks must know their case policy before their first rule lands: the root stack
 // and the shared global gitignore are folded bucket-keyed, and a nested repo can load the
 // global file (or `.git/info/exclude`) before `fs_push_root_ignores` ever runs.
@@ -973,7 +1052,9 @@ if rv.is_empty() {
 fs_push_root_ignores(w, dv, dm.local_git);
 } else if let Some(gk) = dm.local_git && !matches!(w.opts.gitignore, GitIgnorePolicy::Never) {
 w.repo = true;
+if isolates_nested_git(w.opts.gitignore) {
 prev_git_floor = w.ig.enter_repo();
+}
 if !w.opts.ignore.no_ignore_global {
 fs_ensure_global_ignore(&mut w.core, &w.opts.global_ignore);
 }
@@ -983,48 +1064,66 @@ fs_load_git_exclude(&mut w.ig, dv, rv, BaseKind::UnderRoot, gk, report_non_utf8,
 }
 if dm.has_gitignore && (w.repo || matches!(w.opts.gitignore, GitIgnorePolicy::Always)) {
 let p: Bytes = join_path_bytes(dv, b".gitignore");
-fs_load_file_tier(&mut w.ig, rv, BaseKind::UnderRoot, &p, Tier::Gitignore, false, report_non_utf8, quiet_dir, &mut w.bad, &mut w.errors);
+fs_load_file_tier(&mut w.ig, rv, BaseKind::UnderRoot, &p, Tier::Gitignore, report_non_utf8, quiet_dir, &mut w.bad, &mut w.errors);
 }
 if dm.has_ignore && !w.opts.ignore.no_ignore_dot {
 let p: Bytes = join_path_bytes(dv, b".ignore");
-fs_load_file_tier(&mut w.ig, rv, BaseKind::UnderRoot, &p, Tier::Ignore, false, report_non_utf8, quiet_dir, &mut w.bad, &mut w.errors);
+fs_load_file_tier(&mut w.ig, rv, BaseKind::UnderRoot, &p, Tier::Ignore, report_non_utf8, quiet_dir, &mut w.bad, &mut w.errors);
 }
-if dm.has_rgignore && !w.opts.ignore.no_ignore_dot {
-let p: Bytes = join_path_bytes(dv, b".rgignore");
-fs_load_file_tier(&mut w.ig, rv, BaseKind::UnderRoot, &p, Tier::Rgignore, false, report_non_utf8, quiet_dir, &mut w.bad, &mut w.errors);
+if !w.opts.ignore.no_ignore_dot && let Some((tname, ttier)) = tool_present_in(w.opts.tool, dm) {
+let p: Bytes = join_path_bytes(dv, tname);
+fs_load_file_tier(&mut w.ig, rv, BaseKind::UnderRoot, &p, ttier, report_non_utf8, quiet_dir, &mut w.bad, &mut w.errors);
 }
 }
 push_walk_frame(&mut w.core, dir, rel, slab, entries, mark, depth, prev_repo, prev_git_floor);
 }
 
 impl Walk {
-/// The next entry in depth-first listing order, or `None` when every root is done.
+/// The next entry in depth-first listing order over `std.sys.Fs`, or `None` when every root is
+/// done. Non-UTF-8 roots are recorded in `errors` and skipped, while `std.sys.Fs.list` omits
+/// non-UTF-8 child names without recording an error; use `Walk.next_raw` for raw POSIX bytes.
+/// Under `one_file_system`, directories whose `stat` fails, reports `Stat.dev == 0`, or is no
+/// longer a directory (for example, replaced by a symlink between calls) are recorded in `errors`
+/// and not entered.
+/// Do not interleave `next` and `next_raw` on the same `Walk`.
 pub fn next(&mut self) -> Option<Entry> {
-let cfg: WalkCfg = WalkCfg { hidden: self.opts.hidden, no_ignore: self.opts.no_ignore, max_depth: if self.opts.max_depth == 0 {
-None
-} else {
-Some(self.opts.max_depth)
-}, enter_git: self.opts.enter_git, tool: ToolIgnore::Rgignore };
+let cfg: WalkCfg = walk_cfg(&self.opts);
 if !self.core.pending.is_empty() {
 let p: PendingRawDir = self.core.pending.pop().expect("pop of an empty buffer");
 fs_walk_push(self, p.dir, p.rel, p.depth);
 }
 loop {
 match walk_step_pure(cfg, &self.opts.excludes, &mut self.core, &mut self.ig, &mut self.repo, &mut self.bad, &mut self.errors) {
-NextStep::Yield(entry) => return Some(raw_to_entry(entry)),
+NextStep::Yield(entry) => return Some(entry),
 NextStep::NeedRoot => {
 if self.root_at >= self.opts.roots.len() as u64 {
 return None;
 }
-let root = &self.opts.roots[self.root_at as usize];
+let root_os: OsPath = self.opts.roots[self.root_at as usize].clone();
 self.root_at = self.root_at.wrapping_add(1);
-let st: Stat = match root_stat(root) { Ok(v) => v, Err(IoError { .. }) => {
-note_walk_err(&mut self.bad, &mut self.errors, rt::owned(&root));
+let root: Str = match root_os.to_str() { Ok(v) => v, Err(Malformed { .. }) => {
+note_walk_err(&mut self.bad, &mut self.errors, root_os.to_str_lossy());
 continue;
 }, };
-match classify_root_stat(raw_bytes_from_str(root), st, cfg.max_depth) {
-RootAction::PushDir(dir) => fs_walk_push(self, dir, Bytes::new(), 0),
-RootAction::Yield(entry) => return Some(raw_to_entry(entry)),
+let st: Stat = match root_stat(&root) { Ok(v) => v, Err(IoError { .. }) => {
+note_walk_err(&mut self.bad, &mut self.errors, root.clone());
+continue;
+}, };
+self.core.one_fs = self.opts.one_file_system;
+self.core.root_dev = if self.core.one_fs {
+st.dev
+} else {
+0
+};
+match classify_root_stat(root_os.into_bytes(), st, cfg.max_depth) {
+RootAction::PushDir(dir) => {
+if self.core.one_fs && st.dev == 0 {
+note_walk_err(&mut self.bad, &mut self.errors, root.clone());
+continue;
+}
+fs_walk_push(self, dir, Bytes::new(), 0);
+},
+RootAction::Yield(entry) => return Some(entry),
 RootAction::Skip => {},
 }
 },
@@ -1041,23 +1140,34 @@ _ => None,
 }
 
 /// Resolves the global gitignore file given caller-supplied `HOME` and `XDG_CONFIG_HOME`
-/// (`~/.gitconfig` `[core] excludesFile` -> `$XDG_CONFIG_HOME/git/ignore` -> `$HOME/.config/git/ignore`).
+/// (`~/.gitconfig` `[core] excludesFile` -> XDG `git/config` `[core] excludesFile` -> XDG `git/ignore`,
+/// where XDG is `$XDG_CONFIG_HOME` when non-empty, else `$HOME/.config`).
+/// An explicit empty or unexpandable `excludesFile` (such as `~other/...`) returns `.None`
+/// without falling back to lower-precedence XDG config or the default ignore path.
 pub fn resolve_global_ignore(home: &str, xdg_config_home: &str) -> Option<Str> {
 if !home.is_empty() {
-if let Some(cfg_raw) = read_bytes_quiet(&rt::path::join(home, ".gitconfig")) {
-let cfg: Str = match bytes_to_str(&cfg_raw) { Ok(v) => v, Err(Malformed { .. }) => decode_utf8_lines(&cfg_raw), };
-if let Some(excl) = parse_gitconfig_excludes(&cfg, home) {
-return Some(excl);
+if let ExcludesFile::Set(excl) = read_gitconfig_excludes(&rt::path::join(home, ".gitconfig"), home) {
+return excl;
 }
 }
+let xdg_dir = if !xdg_config_home.is_empty() {
+rt::owned(&xdg_config_home)
+} else if !home.is_empty() {
+rt::path::join(home, ".config")
+} else {
+return None;
+};
+if let ExcludesFile::Set(excl) = read_gitconfig_excludes(&rt::path::join(&xdg_dir, "git/config"), home) {
+return excl;
 }
-if !xdg_config_home.is_empty() {
-return Some(rt::path::join(xdg_config_home, "git/ignore"));
+Some(rt::path::join(&xdg_dir, "git/ignore"))
 }
-if !home.is_empty() {
-return Some(rt::path::join(home, ".config/git/ignore"));
-}
-None
+
+pub(crate) fn read_gitconfig_excludes(path: &str, home: &str) -> ExcludesFile {
+let Some(cfg_raw) = read_bytes_quiet(path) else {
+return ExcludesFile::Unset;
+};
+parse_gitconfig_excludes(&cfg_raw, home)
 }
 
 /// Resolves the global gitignore file from the environment, falling back from `HOME` to
@@ -1075,104 +1185,51 @@ let xdg: Str = rt::sys::env::var("XDG_CONFIG_HOME").unwrap_or_default();
 resolve_global_ignore(&home, &xdg)
 }
 
-pub(crate) fn parse_gitconfig_excludes(text: &str, home: &str) -> Option<Str> {
-let mut in_core: bool = false;
-let mut found: Option<Str> = None;
-for raw in rt::text::split(text, "\n").iter() {
-let mut line: Str = trim_ws(raw);
-if line.is_empty() || line.as_bytes()[0] == 35 || line.as_bytes()[0] == 59 {
-continue;
+/// Last `[core] excludesFile` assignment in a gitconfig: `.Unset` when absent, `.Set(.None)` when
+/// explicitly empty or unexpandable, or `.Set(.Some(path))` when resolved.
+#[derive(Clone, Debug)]
+pub(crate) enum ExcludesFile {
+Unset,
+Set(Option<Str>),
 }
-if line.as_bytes()[0] == 91 {
-let mut rb: u64 = 1;
-while rb < line.len() as u64 && line.as_bytes()[rb as usize] != 93 {
-rb = rb + 1;
-}
-if rb >= line.len() as u64 {
-continue;
-}
-in_core = trim_ws(&line[1..rb as usize]).eq_ignore_ascii_case("core");
-line = trim_ws(&line[(rb + 1) as usize..line.len()]);
-if line.is_empty() || line.as_bytes()[0] == 35 || line.as_bytes()[0] == 59 {
-continue;
-}
-}
-if !in_core {
-continue;
-}
-let mut eq: u64 = 0;
-while eq < line.len() as u64 && line.as_bytes()[eq as usize] != 61 {
-eq = eq + 1;
-}
-if eq >= line.len() as u64 || !trim_ws(&line[..eq as usize]).eq_ignore_ascii_case("excludesfile") {
-continue;
-}
-if let Some(val) = parse_gitconfig_value(&line[(eq + 1) as usize..line.len()]) {
-found = if val.is_empty() {
-None
-} else {
-expand_tilde(&val, home)
+
+/// Scans raw gitconfig bytes for the last `[core] excludesFile` assignment, stripping a leading
+/// UTF-8 BOM before decoding so non-UTF-8 bytes in unrelated lines or comments do not drop it.
+/// Stops and returns the last valid assignment on `std.Malformed`, ignores bare `excludesFile`
+/// keys, and skips matched values that are not valid UTF-8.
+pub(crate) fn parse_gitconfig_excludes(data: &[u8], home: &str) -> ExcludesFile {
+let mut in_core = false;
+let mut found: ExcludesFile = ExcludesFile::Unset;
+let mut at: u64 = 0;
+let mut val_buf: Vec<u8> = Vec::new();
+match 'try_23: {
+loop {
+let Some(item) = (match heme_git::git::next_item(data, &mut at) { Ok(v) => v, Err(e) => break 'try_23 Err(e) }) else {
+break;
 };
+match item {
+heme_git::git::Item::Section(sec) => {
+in_core = !sec.has_subsection && rt::bytes::eq_ignore_ascii_case(data, sec.from, sec.to, "core");
+},
+heme_git::git::Item::BareKey { .. } => {},
+heme_git::git::Item::Key { from, to } => {
+if in_core && rt::bytes::eq_ignore_ascii_case(data, from, to, "excludesfile") {
+match heme_git::git::scan_value_into(data, &mut at, &mut val_buf) { Ok(v) => v, Err(e) => break 'try_23 Err(e) };
+if let Some(val) = decode_utf8_line(&val_buf) {
+found = ExcludesFile::Set(expand_tilde(&val, home, rt::path::host_flavor()));
+}
+} else {
+match heme_git::git::skip_value(data, &mut at) { Ok(v) => v, Err(e) => break 'try_23 Err(e) };
+}
+},
 }
 }
+Ok(())
+} { Ok(()) => {}, Err(Malformed { .. }) => return found, };
 found
 }
 
-pub(crate) fn parse_gitconfig_value(raw: &str) -> Option<Str> {
-let mut i: u64 = 0;
-while i < raw.len() as u64 && is_space_or_tab(raw.as_bytes()[i as usize]) {
-i = i + 1;
-}
-let mut buf: Bytes = Bytes::with_capacity((raw.len() as u64 - i) as usize);
-let mut in_quote: bool = false;
-let mut last_non_ws: u64 = 0;
-while i < raw.len() as u64 {
-let b: u8 = raw.as_bytes()[i as usize];
-if in_quote {
-if b == 34 {
-in_quote = false;
-last_non_ws = buf.len() as u64;
-i = i + 1;
-} else if b == 92 && i + 1 < raw.len() as u64 {
-let n: u8 = raw.as_bytes()[(i + 1) as usize];
-rt::push_byte(&mut buf, if n == 116 {
-9
-} else if n == 110 {
-10
-} else {
-n
-});
-last_non_ws = buf.len() as u64;
-i = i + 2;
-} else {
-rt::push_byte(&mut buf, b);
-last_non_ws = buf.len() as u64;
-i = i + 1;
-}
-} else if b == 35 || b == 59 || b == 13 {
-break;
-} else if b == 34 {
-in_quote = true;
-i = i + 1;
-} else if b == 92 && i + 1 < raw.len() as u64 {
-rt::push_byte(&mut buf, raw.as_bytes()[(i + 1) as usize]);
-last_non_ws = buf.len() as u64;
-i = i + 2;
-} else {
-rt::push_byte(&mut buf, b);
-if !is_space_or_tab(b) {
-last_non_ws = buf.len() as u64;
-}
-i = i + 1;
-}
-}
-buf.truncate(last_non_ws as usize);
-match 'try_29: {
-Ok(Some(match bytes_to_str(&buf) { Ok(v) => v, Err(e) => break 'try_29 Err(e) }))
-} { Ok(v) => v, Err(Malformed { .. }) => None, }
-}
-
-pub(crate) fn expand_tilde_in(path: &str, home: &str, flavor: PathFlavor) -> Option<Str> {
+pub(crate) fn expand_tilde(path: &str, home: &str, flavor: PathFlavor) -> Option<Str> {
 if path.is_empty() {
 return None;
 }
@@ -1188,14 +1245,14 @@ return Some(rt::owned(&home));
 if !rt::path::is_sep_in(flavor, path.as_bytes()[1]) {
 return None;
 }
-if path.len() == 2 {
+let mut k: u64 = 2;
+while k < path.len() as u64 && rt::path::is_sep_in(flavor, path.as_bytes()[k as usize]) {
+k += 1;
+}
+if k == path.len() as u64 {
 return Some(rt::owned(&home));
 }
-Some(rt::path::join(home, &Str::from(&path[2..path.len()])))
-}
-
-pub(crate) fn expand_tilde(path: &str, home: &str) -> Option<Str> {
-expand_tilde_in(path, home, rt::path::host_flavor())
+Some(rt::path::join(home, &Str::from(&path[k as usize..path.len()])))
 }
 
 /// The metadata of an explicit root, following one symlink (macOS `/tmp` is a link).

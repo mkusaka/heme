@@ -3,7 +3,7 @@
     rt.py make            writes src/made of the crate again
     rt.py patch           after a change of the crate by hand: writes edits/heme-rt.patch
     rt.py lists           after a change of `names/` or of a rule: finds out again which tests have to be left out, and writes rt/skip.txt
-    rt.py check           translates, applies the patch, and compares with the crate: nothing may differ
+    rt.py check [DIR]     translates, applies the patch, and compares with the crate; optionally saves the candidate and notes in a new DIR
 
 What it takes besides Blood and the translator, all of it in this directory:
 - `names/`: what the tools use of std, and what the rest of heme-rt uses (`rt-*.txt`). `only.txt`: what may join heme-rt because a test needs it.
@@ -68,5 +68,6 @@ def main():
             o=diff(m,c,2);open(PATCH,'w').write(''.join(o));print(sum(l[0] in '+-' and l[:3] not in('+++','---') for l in o),'lines are changed by hand');return
         if os.path.exists(PATCH) and os.path.getsize(PATCH): subprocess.run(['patch','-s','-p1','--fuzz=0','-d',m,'-i',PATCH],check=True)
         if what=='make': shutil.rmtree(c);shutil.copytree(m,c,ignore=shutil.ignore_patterns(*NOTES));print(len(files(c)),'files');return
+        if what=='check' and len(sys.argv)>2: shutil.copytree(m,sys.argv[2])
         o=diff(m,c,0);sys.stdout.writelines(o[:60]);n=sum(l[0] in '+-' and l[:3] not in('+++','---') for l in o);print(f'{len(files(c))} files, {n} lines differ');sys.exit(n>0)
 if __name__=='__main__': main()

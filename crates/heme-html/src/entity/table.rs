@@ -3,6 +3,17 @@ use crate::*;
 
 pub(crate) const ENTITY_COUNT: u64 = 2125;
 
+// str::starts_with is not const.
+const fn name_starts_with(name: &str, prefix: &str) -> bool {
+    if prefix.len() > name.len() { return false; }
+    let mut i = 0;
+    while i < prefix.len() {
+        if name.as_bytes()[i] != prefix.as_bytes()[i] { return false; }
+        i += 1;
+    }
+    true
+}
+
 pub(crate) const NO_SEMI_COUNT: u64 = 106;
 
 pub(crate) const NO_SEMI_MAX_LEN: u64 = 6;
@@ -27,11 +38,9 @@ pub(crate) hash: [u16; 4096],
 pub(crate) no_semi_bits: [u64; 34],
 }
 
-pub(crate) const ENTITY_HASH_INIT: u32 = 2166136261;
-
 #[inline(always)]
 pub(crate) const fn entity_hash_step(h: u32, b: u8) -> u32 {
-(h ^ b as u32).wrapping_mul(16777619)
+(h ^ b as u32).wrapping_mul(rt::hash::FNV32_PRIME)
 }
 
 pub(crate) const ENTITY_HASH_SHIFT: u32 = 12;
@@ -46,52 +55,84 @@ pub(crate) const fn entity_hash_next(slot: u64, mask: u64) -> u64 {
 slot.wrapping_add(1) & mask
 }
 
-pub(crate) const fn pack_entities() -> Entities {
-let mut table = Entities { bytes: [0u8; 20220], offsets: [0u16; 4251], hash: [0u16; 4096], no_semi_bits: [0u64; 34] };
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum EntitySubset {
+All,
+Syntax,
+}
+
+/// Packs `ENT_NAMES`/`ENT_VALUES` and `NO_SEMI_NAMES` into caller-owned slices in one pass so the
+/// const-eval VM borrows each `mut` slice once rather than once per entry. Returns `(count, at)`.
+pub(crate) const fn pack_entities_into(bytes: &mut [u8], offsets: &mut [u16], no_semi_bits: &mut [u64], hash: &mut [u16], hash_shift: u32, hash_mask: u64, subset: EntitySubset) -> (u64, u64) {
 let mut at: u64 = 0;
-let mut li: u64 = 0;
+let mut count: u64 = 0;
+let mut no_semi_at: u64 = 0;
 let mut i_next__: u64 = 0;
 while i_next__ < ENT_NAMES.len() as u64 {
 let i = i_next__;
 i_next__ += 1;
 
 let name = ENT_NAMES[i as usize];
-let mut h = ENTITY_HASH_INIT;
+let is_no_semi = no_semi_at < NO_SEMI_NAMES.len() as u64 && rt::const_str_eq(name, NO_SEMI_NAMES[no_semi_at as usize]);
+if is_no_semi {
+// `ENT_NAMES` and `NO_SEMI_NAMES` are sorted; checking only the immediately preceding
+// semicolon-less name for shadowing requires that no two `NO_SEMI_NAMES` nest.
+assert!(!(no_semi_at > 0 && name_starts_with(name, NO_SEMI_NAMES[no_semi_at.wrapping_sub(1) as usize])));
+no_semi_at = no_semi_at.wrapping_add(1);
+}
+let value = ENT_VALUES[i as usize];
+if matches!(subset, EntitySubset::Syntax) {
+assert!(name.as_bytes()[0].is_ascii_alphabetic());
+let shadows_no_semi = !is_no_semi && no_semi_at > 0 && name_starts_with(name, NO_SEMI_NAMES[no_semi_at.wrapping_sub(1) as usize]);
+if !is_no_semi && !shadows_no_semi && !has_syntax_scalar(value) {
+continue;
+}
+}
+let mut h = rt::hash::FNV32_BASIS;
 let mut j_next__: u64 = 0;
 while j_next__ < name.len() as u64 {
 let j = j_next__;
 j_next__ += 1;
 
 let b = name.as_bytes()[j as usize];
-table.bytes[at as usize] = b;
+bytes[at as usize] = b;
 h = entity_hash_step(h, b);
 at = at.wrapping_add(1);
 }
-table.offsets[i.wrapping_mul(2).wrapping_add(1) as usize] = at as u16;
-if li < NO_SEMI_NAMES.len() as u64 && rt::const_str_eq(name, NO_SEMI_NAMES[li as usize]) {
-let word = i >> 6;
-table.no_semi_bits[word as usize] = table.no_semi_bits[word as usize] | (1u64 << (i & 63));
-li = li.wrapping_add(1);
+offsets[count.wrapping_mul(2).wrapping_add(1) as usize] = at as u16;
+if is_no_semi {
+let word = count >> 6;
+no_semi_bits[word as usize] = no_semi_bits[word as usize] | (1u64 << (count & 63));
 }
-let val = ENT_VALUES[i as usize];
 let mut j_next__: u64 = 0;
-while j_next__ < val.len() as u64 {
+while j_next__ < value.len() as u64 {
 let j = j_next__;
 j_next__ += 1;
 
-table.bytes[at as usize] = val.as_bytes()[j as usize];
+bytes[at as usize] = value.as_bytes()[j as usize];
 at = at.wrapping_add(1);
 }
-table.offsets[i.wrapping_mul(2).wrapping_add(2) as usize] = at as u16;
-let mut slot = entity_hash_slot(h, ENTITY_HASH_SHIFT, ENTITY_HASH_MASK);
-while table.hash[slot as usize] != 0 {
-slot = entity_hash_next(slot, ENTITY_HASH_MASK);
+offsets[count.wrapping_mul(2).wrapping_add(2) as usize] = at as u16;
+let mut slot = entity_hash_slot(h, hash_shift, hash_mask);
+while hash[slot as usize] != 0 {
+slot = entity_hash_next(slot, hash_mask);
 }
-table.hash[slot as usize] = i.wrapping_add(1) as u16;
+hash[slot as usize] = count.wrapping_add(1) as u16;
+count = count.wrapping_add(1);
 }
-assert!(li == NO_SEMI_COUNT);
+assert!(no_semi_at == NO_SEMI_COUNT);
+(count, at)
+}
+
+pub(crate) const fn pack_entities() -> Entities {
+let mut bytes: [u8; 20220] = [0u8; 20220];
+let mut offsets: [u16; 4251] = [0u16; 4251];
+let mut hash: [u16; 4096] = [0u16; 4096];
+let mut no_semi_bits: [u64; 34] = [0u64; 34];
+let (count, at) = pack_entities_into(&mut bytes, &mut offsets, &mut no_semi_bits, &mut hash, ENTITY_HASH_SHIFT, ENTITY_HASH_MASK, EntitySubset::All);
+assert!(count == ENTITY_COUNT);
 assert!(at == 20220);
-table
+Entities { bytes, offsets, hash, no_semi_bits }
 }
 
 pub(crate) const ENTITIES: Entities = pack_entities();

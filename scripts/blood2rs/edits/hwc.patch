@@ -1,0 +1,80 @@
+--- a/tests/parallel.rs
++++ b/tests/parallel.rs
+@@ -565,4 +565,9 @@
+ }
+ 
++fn fork_child() -> Result<i32, Errno> {
++    // SAFETY: nextest runs one test per process; the harness thread only waits.
++    unsafe { rt::host::test::trap_child::fork() }
++}
++
+ #[test]
+ fn count_source_and_count_all_with_read_injected_stdio_instead_of_large_regular_fd_0() {
+@@ -578,8 +583,8 @@
+             let path: Str = rt::path::join(&rt::TempDir::path(td), "big.bin");
+             {
+-                let mut wf: Fd = rt::sys::fs::open(&path, OpenHow::ReadWriteCreate)?;
++                let wf: Fd = rt::sys::fs::open(&path, OpenHow::ReadWriteCreate)?;
+                 let end_25__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_25: {
+                     rt::Flow::Value({
+-                        match rt::os::ftruncate(&mut wf, total_len - 1) {
++                        match rt::sys::fs::truncate(wf, total_len - 1) {
+                             Ok(v) => v,
+                             Err(e) => break 'defer_25 rt::Flow::Return(Err(e.into())),
+@@ -604,5 +609,5 @@
+             let end_26__ = 'defer_26: {
+                 let raw: i32 = fd.raw;
+-                let pid: i32 = match rt::host::test::trap_child::fork() {
++                let pid: i32 = match fork_child() {
+                     Ok(v) => v,
+                     Err(e) => break 'defer_26 Err(e.into()),
+@@ -814,5 +819,5 @@
+             let body: Str = Str::lit("alpha beta\n");
+             rt::sys::write_text(&path, &body)?;
+-            let pid: i32 = rt::host::test::trap_child::fork()?;
++            let pid: i32 = fork_child()?;
+             if pid == 0 {
+                 let _ = rt::host::test::trap_child::alarm(10);
+@@ -824,5 +829,6 @@
+         let code: i32 = (status >> 8) & 255;
+         if code == EMFILE_SKIP_EXIT {
+-            rt::test::skip("RLIMIT_NOFILE > 65536 and prlimit could not lower it");
++            eprintln!("Skipped: RLIMIT_NOFILE > 65536 and prlimit could not lower it");
++            return Ok(());
+         }
+         assert_eq!(code, 0);
+@@ -1031,5 +1037,5 @@
+             return false;
+         }
+-        rt::time::sleep(rt::Duration { ns: 2 * 1_000_000 });
++        rt::sys::clock::sleep(rt::Duration { ns: 2 * 1_000_000 });
+     }
+     false
+@@ -1116,5 +1122,5 @@
+             let end_62__ = 'defer_62: {
+                 let raw: i32 = fd.raw;
+-                let pid: i32 = match rt::host::test::trap_child::fork() {
++                let pid: i32 = match fork_child() {
+                     Ok(v) => v,
+                     Err(e) => break 'defer_62 Err(e.into()),
+@@ -1159,5 +1165,5 @@
+             let fifo: Str = rt::path::join(&rt::TempDir::path(td), "pipe");
+             assert!(run_sh_arg("PATH=/usr/bin:/bin mkfifo \"$1\"", &fifo));
+-            let pid: i32 = rt::host::test::trap_child::fork()?;
++            let pid: i32 = fork_child()?;
+             if pid == 0 {
+                 let _ = rt::host::test::trap_child::alarm(10);
+@@ -1243,5 +1249,5 @@
+             break;
+         }
+-        rt::time::sleep(rt::Duration { ns: 1 * 1_000_000 });
++        rt::sys::clock::sleep(rt::Duration { ns: 1 * 1_000_000 });
+     }
+     rt::os::close_quiet(rt::os::from_raw(write_fd));
+@@ -1290,5 +1296,5 @@
+                     Err(e) => break 'defer_72 Err(e.into()),
+                 };
+-                let pid: i32 = match rt::host::test::trap_child::fork() {
++                let pid: i32 = match fork_child() {
+                     Ok(v) => v,
+                     Err(e) => break 'defer_72 Err(e.into()),

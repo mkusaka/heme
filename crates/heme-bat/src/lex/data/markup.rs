@@ -278,8 +278,8 @@ i = i.wrapping_add(1);
 }
 } else if b == b'\\' && i.wrapping_add(1) < n {
 lx_gap(spans, i);
-push_span(spans, i.wrapping_add(2), TokenKind::Escape);
-i = i.wrapping_add(2);
+i = utf8_scalar_end(line, i.wrapping_add(1));
+push_span(spans, i, TokenKind::Escape);
 } else {
 i = i.wrapping_add(1);
 }
@@ -338,7 +338,7 @@ i += 1;
 i
 }
 
-pub(crate) fn lex_dockerfile_line(line: &[u8], state: &mut LexState, spans: &mut Vec<TokenSpan>) {
+pub(crate) fn lex_dockerfile_line(line: &[u8], spans: &mut Vec<TokenSpan>) {
 let n: u64 = line.len() as u64;
 let ind: u64 = scan_hspace(line, 0);
 if ind < n && line[ind as usize] == b'#' {
@@ -415,7 +415,7 @@ push_span(spans, n, TokenKind::Plain);
 // ---------------------------------------------------------------------------
 // Diff
 // ---------------------------------------------------------------------------
-pub(crate) fn lex_diff_line(line: &[u8], state: &mut LexState, spans: &mut Vec<TokenSpan>) {
+pub(crate) fn lex_diff_line(line: &[u8], spans: &mut Vec<TokenSpan>) {
 let n: u64 = line.len() as u64;
 if n == 0 {
 return;
@@ -490,7 +490,7 @@ return true;
 false
 }
 
-pub(crate) fn lex_ini_line(line: &[u8], state: &mut LexState, spans: &mut Vec<TokenSpan>) {
+pub(crate) fn lex_ini_line(line: &[u8], spans: &mut Vec<TokenSpan>) {
 let n: u64 = line.len() as u64;
 let ind: u64 = scan_hspace(line, 0);
 if ind < n && (line[ind as usize] == b'#' || line[ind as usize] == b';') {

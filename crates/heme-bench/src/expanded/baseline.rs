@@ -20,21 +20,17 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<BaselineStats, Bad> {
 <BaselineStats as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<BaselineStats, Bad> {
-let v3: u64 = *v1;
-{
-let v4: u64 = v0.len() as u64;
-let v5: u64 = {
-if *v1 < v4 && v0[*v1 as usize] > 32 {
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
 *v1
 } else {
 rt::json::skip_ws(v0, *v1)
 }
 };
-if v5 < v4 && v0[v5 as usize] == 123 && v2 < 128 {
-*v1 = v5 + 1;
+if v3 < v0.len() as u64 && v0[v3 as usize] == 123 && v2 < 128 {
+*v1 = v3 + 1;
 } else {
 rt::json_derive_open_object(v0, v1, v2, "BaselineStats")?;
-}
 }
 let v4: u64 = v2 + 1;
 let mut v5: f64 = 0.0;
@@ -287,7 +283,13 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<BaselineRow, Bad> {
 <BaselineRow as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<BaselineRow, Bad> {
-let v3: u64 = *v1;
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+*v1
+} else {
+rt::json::skip_ws(v0, *v1)
+}
+};
 let mut v4: Option<u64> = None;
 let mut v5: Option<u64> = None;
 let mut v6: Option<u64> = None;
@@ -427,7 +429,13 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<BaselineDoc, Bad> {
 <BaselineDoc as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<BaselineDoc, Bad> {
-let v3: u64 = *v1;
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+*v1
+} else {
+rt::json::skip_ws(v0, *v1)
+}
+};
 let mut v4: Option<u64> = None;
 let mut v5: Option<u64> = None;
 {
@@ -493,7 +501,7 @@ rt::json::put(v1, v2, "}");
 }
 }
 
-// Defined in apps/bbench/baseline.blood:239 as
+// Defined in apps/bbench/baseline.blood:317 as
 //     @derive(std.Json)
 //     pub struct IngestLine {
 //         name: str = "",
@@ -521,7 +529,13 @@ fn from_json(v0: &[u8], v1: &mut u64) -> Result<IngestLine, Bad> {
 <IngestLine as rt::Json>::from_json_at(v0, v1, 0)
 }
 fn from_json_at(v0: &[u8], v1: &mut u64, v2: u64) -> Result<IngestLine, Bad> {
-let v3: u64 = *v1;
+let v3: u64 = {
+if *v1 < v0.len() as u64 && v0[*v1 as usize] > 32 {
+*v1
+} else {
+rt::json::skip_ws(v0, *v1)
+}
+};
 let mut v4: Option<u64> = None;
 let mut v5: Option<u64> = None;
 let mut v6: Option<u64> = None;

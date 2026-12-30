@@ -59,38 +59,25 @@ let inn = l.inner[i as usize];
 let cw = tui_scroll_content_w(d, l, i, inn.w as u64, inn.h as u64) as u16;
 if !box_contains(l.in_x[i as usize], l.in_y[i as usize], cw, inn.h, qcol, qrow) {
 can_descend = false;
-} else if i < d.slot.len() as u64 {
-let slot_i = d.slot[i as usize] as u64;
-if slot_i < d.scrolls.len() as u64 {
-let sl = d.scrolls[slot_i as usize];
+} else if let Some(sl) = scroll_slot(d, i) {
 cq_col = qcol + sl.offset_x as i64;
 cq_row = qrow + sl.offset_y as i64;
 }
 }
-}
 let mut result: Option<Hit> = None;
 if can_descend {
-let first = d.first_child[i as usize];
-if first != NO_NODE {
-let mut c = first;
-loop {
+let mut c = d.first_child[i as usize];
+while c != NO_NODE {
 let cu = c as u64;
 if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
 let cr = l.rect[cu as usize];
 if box_contains(l.pos_x[cu as usize], l.pos_y[cu as usize], cr.w, cr.h, cq_col, cq_row) {
-let got = hit_node(d, l, cu, cq_col, cq_row, depth + 1);
-if let Some(hv) = got {
+if let Some(hv) = hit_node(d, l, cu, cq_col, cq_row, depth + 1) {
 result = Some(hv);
 }
 }
 }
-let nx = d.next_sibling[cu as usize];
-if nx == NO_NODE {
-break;
-} else {
-c = nx;
-}
-}
+c = d.next_sibling[cu as usize];
 }
 }
 if let Some(found) = result {
@@ -114,19 +101,12 @@ return None;
 }
 let qcol = col as i64;
 let qrow = row as i64;
-let ov_count = l.overlays.len() as u64;
-{
-let mut k: u64 = ov_count;
-loop {
-if k == 0 {
-break;
-} else {
-let idx = l.overlays[(k - 1) as usize] as u64;
+let mut k = l.overlays.len() as u64;
+while k > 0 {
+k -= 1;
+let idx = l.overlays[k as usize] as u64;
 if idx >= n {
-{
-k = k - 1;
 continue;
-};
 }
 let r = l.rect[idx as usize];
 if box_contains(l.pos_x[idx as usize], l.pos_y[idx as usize], r.w, r.h, qcol, qrow) {
@@ -135,33 +115,16 @@ return hit_node(d, l, idx, qcol, qrow, 0);
 if (d.style[idx as usize].flags & SFLAG_BACKDROP) != 0 {
 return None;
 }
-{
-k = k - 1;
-continue;
-};
 }
-}
-}
-{
-let mut k: u64 = n;
-loop {
-if k == 0 {
-break;
-} else {
-let idx = k - 1;
-if d.parent[idx as usize] == NO_NODE && !matches!(d.kind[idx as usize], NodeKind::Overlay) {
-let r = l.rect[idx as usize];
-if box_contains(l.pos_x[idx as usize], l.pos_y[idx as usize], r.w, r.h, qcol, qrow) {
-let got = hit_node(d, l, idx, qcol, qrow, 0);
-if let Some(hv) = got {
+let mut k = n;
+while k > 0 {
+k -= 1;
+if d.parent[k as usize] == NO_NODE && !matches!(d.kind[k as usize], NodeKind::Overlay) {
+let r = l.rect[k as usize];
+if box_contains(l.pos_x[k as usize], l.pos_y[k as usize], r.w, r.h, qcol, qrow) {
+if let Some(hv) = hit_node(d, l, k, qcol, qrow, 0) {
 return Some(hv);
 }
-}
-}
-{
-k = idx;
-continue;
-};
 }
 }
 }

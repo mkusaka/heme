@@ -337,7 +337,8 @@ impl Suggest {
     }
 }
 
-/// The closest reachable long spelling, including bare aliases and their generated negations.
+/// The closest visible reachable long spelling, including bare aliases, their negations, and
+/// active built-in `--help`, `--help-all`, and `--version` flags.
 /// `allow_exact` offers the query itself when only its dashes were wrong.
 pub(crate) fn suggest_long_in(s: &Spec, cmd: CmdId, name: &str, allow_exact: bool) -> Option<Str> {
     if name.is_empty() || name.len() as u64 > MAX_SUGGEST_LEN {
@@ -351,10 +352,12 @@ pub(crate) fn suggest_long_in(s: &Spec, cmd: CmdId, name: &str, allow_exact: boo
     let path = cmd_path_ids(s, target);
     let mut scoped: Set<u64> = rt::Set::new();
     for &scope in cmd_option_scopes(s, target).iter() {
-        let _ = scoped.insert(scope);
+        if !default_hidden(s, scope) {
+            let _ = scoped.insert(scope);
+        }
     }
     for i in 0..s.args.len() as u64 {
-        if !scoped.contains(&s.args[i as usize].cmd) {
+        if s.args[i as usize].hidden || !scoped.contains(&s.args[i as usize].cmd) {
             continue;
         }
         for neg in s.args[i as usize].opts.negate.iter() {
@@ -382,14 +385,25 @@ pub(crate) fn suggest_long_in(s: &Spec, cmd: CmdId, name: &str, allow_exact: boo
             }
         }
     }
+    // Offer built-ins after declared args so user spellings win distance ties; argv_token mirrors
+    // the scanner's exact version, shadowing, and exact-alias rules.
+    for &builtin in ["help", "help-all", "version"].iter() {
+        near.offer(builtin, || {
+            let tok = rt::text(&[&"--", &builtin]);
+            matches!(
+                argv_token(s, &path, tok.as_bytes(), true, true, &tok),
+                ArgvToken::Builtin(_)
+            )
+        });
+    }
     match near.answer() {
         Some(hit) => Some(rt::text(&[&"--", &hit])),
         None => None,
     }
 }
 
-/// The closest subcommand name of `cmd` (or one of its aliases) to `name`; a default action
-/// has no name to suggest.
+/// The closest visible subcommand name of `cmd` (or one of its aliases) to `name`; default
+/// actions, hidden subcommands, and children of a hidden default action are never suggested.
 pub(crate) fn suggest_subcommand(s: &Spec, cmd: CmdId, name: &str) -> Option<Str> {
     if name.is_empty() || name.len() as u64 > MAX_SUGGEST_LEN {
         return None;
@@ -399,8 +413,14 @@ pub(crate) fn suggest_subcommand(s: &Spec, cmd: CmdId, name: &str) -> Option<Str
         return None;
     }
     let target: u64 = cmd.id as u64;
+    if default_hidden(s, target) {
+        return None;
+    }
     for i in 1..s.cmds.len() as u64 {
-        if s.cmds[i as usize].parent != target || s.cmds[i as usize].is_default {
+        if s.cmds[i as usize].parent != target
+            || s.cmds[i as usize].is_default
+            || s.cmds[i as usize].hidden
+        {
             continue;
         }
         near.offer(&s.cmds[i as usize].name, || true);

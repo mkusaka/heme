@@ -223,15 +223,10 @@ pub(crate) fn lossy_path_bytes(raw: &[u8]) -> Str {
 rt::text::from_utf8_lossy(raw)
 }
 
-pub(crate) fn raw_to_entry(e: RawEntry) -> Entry {
-let RawEntry { path, rel, name, kind, depth } = e;
-Entry { path: rt::bytes::bytes_::into_str_lossy(path), rel: rt::bytes::bytes_::into_str_lossy(rel), name: rt::bytes::bytes_::into_str_lossy(name), kind, depth }
-}
-
 /// Collapses duplicate separators, `.`, and `..` segments on raw OS path bytes under `flavor`.
 /// On Windows, preserves drive prefixes (`C:/...`, `C:`), UNC share roots (`//server/share`),
 /// and `\\?\` / `\\.\` verbatim paths (without rewriting `\` to `/`).
-pub(crate) fn normalize_raw_path_in(raw: &[u8], flavor: PathFlavor) -> Bytes {
+pub(crate) fn normalize_raw_path(raw: &[u8], flavor: PathFlavor) -> Bytes {
 let wr: WinRoot = win_root_prefix(raw, flavor);
 if matches!(wr.kind, WinRootKind::Verbatim) {
 return raw_bytes_from_slice(raw);
@@ -321,14 +316,10 @@ rt::push_byte(&mut out, if abs {
 out
 }
 
-pub(crate) fn normalize_raw_path(raw: &[u8]) -> Bytes {
-normalize_raw_path_in(raw, rt::path::host_flavor())
-}
-
 /// Collects ancestor directories strictly above `canon` and bounded by the filesystem/share root
 /// (`"/"` on Unix; `"C:/"`, `"\\server\share"`, `"//server/share"`, or `"\\?\C:\"` on Windows),
 /// inner-to-outer, never emitting bare `"C:"` or `"\\server"`.
-pub(crate) fn collect_ancestors_bytes_in(canon: &[u8], flavor: PathFlavor) -> Vec<RawAncestor> {
+pub(crate) fn collect_ancestors_bytes(canon: &[u8], flavor: PathFlavor) -> Vec<RawAncestor> {
 let mut out: Vec<RawAncestor> = Vec::new();
 let wr: WinRoot = win_root_prefix(canon, flavor);
 let floor: u64 = match wr.kind {
@@ -380,10 +371,6 @@ prefix = next_pfx;
 end = pend;
 }
 out
-}
-
-pub(crate) fn collect_ancestors_bytes(canon: &[u8]) -> Vec<RawAncestor> {
-collect_ancestors_bytes_in(canon, rt::path::host_flavor())
 }
 
 /// Records `.git`, `.gitignore`, `.ignore`, or `.rgignore` from one leading-dot entry name.

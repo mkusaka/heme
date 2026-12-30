@@ -97,9 +97,9 @@ RawPrevNotWord { unicode: bool, to: u32 },
 RawNextNotWord { unicode: bool, to: u32 },
 /// Ordered epsilon split: `first` has strictly higher priority than `second`.
 Fork { first: u32, second: u32 },
-/// A repetition head, split like `Fork`. Re-entering it at the same byte is a zero-width
-/// iteration (Perl/Rust leftmost-first semantics), so the thread leaves through `exit`
-/// instead of looping again: `(|a)*` matches empty, not `a`.
+/// A repetition back-edge, split like `Fork`, carrying `exit` for single-class self-loop
+/// fast paths. Nullable `min == 0` repeats enter through a separate `Fork` so the first
+/// zero-width pass can exit while later zero-width passes at the same byte are pruned.
 Loop { first: u32, second: u32, exit: u32 },
 /// Record current byte offset in capture `slot`, jumping to `to`.
 Save { slot: u16, to: u32 },
@@ -237,7 +237,6 @@ pike_from_parsed(&parse_unicode(text)?)
 /// Compile an already-parsed `Parsed` tree into a standalone linear-time `Pike` engine.
 pub fn pike_from_parsed(parsed: &Parsed) -> Result<Pike, Refused> {
 let plan: PrefilterPlan = extract_prefilter_plan(parsed);
-let tex: TeddyExtract = extract_teddy(parsed, false, !matches!(plan.inner, InnerSkip::None));
 if !parsed.raw_bytes {
 let words = pat_sig_words(parsed.sets.len() as u64);
 let mut sig: Vec<u64> = vec![0; words as usize];
@@ -250,11 +249,11 @@ pat_coalesce_surrogates(split)
 let count = sig.len() as u64 / words;
 if count + 1 <= PAT_CLASSES {
 let masks = pat_masks(&sig, words, parsed.sets.len() as u64);
+let alphabet: Alphabet = pat_alphabet_mode(&pieces, parsed.raw_ill);
 let mut prog = match counted_program(parsed, &masks) {
 Some(run) => run,
-None => pike_compile_prog_with_cap(parsed, &masks, count, 0, false, false, plan.inner, tex.teddy, tex.full, PIKE_RUNTIME_MAX_OPS)?,
+None => pike_compile_prog_with_cap(parsed, &masks, count, 0, false, false, plan.inner, &alphabet.ascii[..128], PIKE_RUNTIME_MAX_OPS)?,
 };
-let alphabet: Alphabet = pat_alphabet_mode(&pieces, parsed.raw_ill);
 if matches!(prog.run, None) {
 pike_init_accel(&mut prog, &alphabet);
 }
@@ -264,7 +263,7 @@ if !parsed.builtin {
 return Err(Refused { from: 0, to: parsed.text_len, why: Str::lit("the pattern names more classes than one mask holds") });
 }
 }
-let prog = pike_compile_raw_prog(parsed, false, false, plan.inner, tex.teddy, tex.full, PIKE_RUNTIME_MAX_OPS)?;
+let prog = pike_compile_raw_prog(parsed, false, false, plan.inner, PIKE_RUNTIME_MAX_OPS)?;
 let pieces = vec![Piece { lo: 0, hi: PAT_SCALARS, class: 0 }];
 Ok(Pike { prog, alphabet: pat_alphabet_mode(&pieces, parsed.raw_ill) })
 }
@@ -278,7 +277,11 @@ PikeWork { raw_cur_pc: Vec::new(), raw_cur_cap: Vec::new(), raw_nxt_pc: Vec::new
 pub(crate) fn pike_work_for(prog: &PikeProg) -> PikeWork {
 let nops: u64 = prog.ops.len() as u64;
 let nslots: u64 = (prog.captures + 1) * 2;
-PikeWork { raw_cur_pc: Vec::new(), raw_cur_cap: Vec::new(), raw_nxt_pc: Vec::new(), raw_nxt_cap: Vec::new(), saves: Vec::new(), gc_mark: Vec::new(), gc_remap: Vec::new(), save_limit: PIKE_SAVE_INIT_LIMIT, best_cap: PIKE_CAP_NONE, best_end: PIKE_UNSET, seen: vec![0; nops as usize], nxt_seen: vec![0; nops as usize], gen_: 0, nxt_gen: 0, stack_pc: Vec::new(), undo_slot: Vec::new(), scratch: Vec::new(), best_slots: vec![PIKE_UNSET; nslots as usize] }
+let mut w: PikeWork = pike_work_empty();
+w.seen = vec![0; nops as usize];
+w.nxt_seen = vec![0; nops as usize];
+w.best_slots = vec![PIKE_UNSET; nslots as usize];
+w
 }
 
 impl Pike {

@@ -51,12 +51,12 @@ The walk of directories is [`heme-walk`](heme-walk.md), translated from `pkg/wal
 
 | Blood test file | Tests | Rust | Translated |
 |---|---|---|---|
-| `apps/blood-loc/loc_tests.blood` | 45 | `tests/loc.rs` | 45 |
-| Total | 45 | | 45 |
+| `apps/blood-loc/loc_tests.blood` | 56 | `tests/loc.rs` | 56 |
+| Total | 56 | | 56 |
 
 `tests/process.rs` starts the program itself and is not from Blood.
 
-## Verification
+## Earlier verification (Blood v0.0.25)
 
 Checked on Linux x86-64, Linux ARM64 and macOS ARM64:
 

@@ -24,7 +24,7 @@ Commands run one at a time by design. Memory is proportional to the number of sa
 - `wait4` reports CPU time, page faults, context switches and peak RSS for exactly one child.
 - Linux folds the parent's own RSS into a child's `ru_maxrss`. When a child reads at or below our own peak, one extra untimed run under `ptrace` measures it from `/proc/<pid>/status`. Without permission the row shows `<= floor`.
 - Linux only: `--hw` (inherited `perf_event_open` counters), `--pin`, `DT_NEEDED` scanning through `ldd`, steal time, CPU governor, SMT and THP facts.
-- Children inherit our signal state. As in Blood, `SIGPIPE` is therefore ignored in them.
+- On Unix, the scoped `SIGPIPE` guard and active signal watchers are accounted for at spawn and in the Linux RSS probe. The child drops dispositions and blocks owned by the tool but keeps an inherited `SIG_IGN`.
 
 ## File map
 
@@ -47,26 +47,33 @@ Written by hand:
 | File | Why |
 |---|---|
 | `src/bench_wait_sys.rs` | The Linux functions of `extern service BenchWaitSys` (`fork`, `dup2`, `chdir`, `getpid`, `execvpe`, `ptrace`, and the system call for `--pin`). Blood declares them for its own linker; here they call `libc` with the same names, parameters and answers |
+| `src/rational.rs` | The positive decimal subset of `pkg/rational` needed by `baseline.blood` (see below) |
 
-In `exec_unix.rs`, ten of the calls that prepare and start a child (`actions_*` and `spawn_attrs`) stand in `unsafe` with the reason: they work on memory of the C library, which has to be set up first and given up once. The other generated files are not edited.
+`exec_unix.rs` uses `unsafe` around operations on initialized spawn actions and attributes. The two signal attribute setters call the same libc functions as `heme-rt` because its raw wrappers are private. Some Linux calls use the local `bench_wait_sys` path. The test patch removes an unnecessary `mut` and prints a skip reason when Linux denies ptrace: Rust's test runner counts this as a pass rather than a runtime skip.
+
+### Exact regression threshold (Blood v0.0.28)
+
+`baseline.rs` keeps Blood's finite-value checks, fast exits, shortest compact decimal formatter and fallback to `delta_pct > pct`. The patch connects the unsupported `rational.Rational.parse` call to the local implementation. The eight generator diagnostics in `messages.txt` concern this missing package and its methods; the generated arithmetic expression itself is unchanged.
+
+The gate compares `current * 100 > baseline * (100 + pct)` using exact fractions, not the rounded percentage. Small values use reduced unsigned 64-bit fractions, cross-cancellation before multiplication and 128-bit cross products. Overflow or a large decimal exponent promotes to Blood's `BigInt` in `heme-rt`, without a new dependency. Unlike the general package, this subset does not parse arbitrary fractions, handle signed arithmetic, or cross-cancel and reduce large fractions. This can change allocation and promotion, not the comparison for positive finite shortest decimals. The standalone `pkg/rational` API and its tests are outside this port.
 
 One element is copied where Blood only looks at it: a row in `baseline.blood`.
 
 ## Test map
 
-All tests of Blood are translated and pass; none is left out.
+All 74 `bbench` tests are translated. The binary format tests live in the separate `heme-binfmt` crate.
 
 | Blood | Tests | Heme |
 |---|---:|---|
-| `apps/bbench/bbench_tests.blood` | 69 | `src/tests/bbench.rs` |
+| `apps/bbench/bbench_tests.blood` | 74 | `src/tests/bbench.rs` |
 | `pkg/binfmt/binfmt_tests.blood` | 101 | `heme-binfmt`, `src/tests/binfmt.rs` |
 | `pkg/binfmt/binfmt_audit_tests.blood` | 28 | `src/tests/binfmt_audit.rs` |
 | `pkg/binfmt/dwarf_line_tests.blood` | 16 | `src/tests/dwarf_line.rs` |
 | `pkg/binfmt/patch_tests.blood` | 14 | `src/tests/patch.rs` |
 | `pkg/binfmt/patch_miss_tests.blood` | 11 | `src/tests/patch_miss.rs` |
-| `pkg/binfmt/pe_rva_tests.blood` | 7 | `src/tests/pe_rva.rs` |
-| `pkg/binfmt/elf64_tests.blood` | 10 | `src/tests/elf64.rs` |
-| `pkg/binfmt/x86_isa_scan_tests.blood` | 2 | `src/tests/x86_isa_scan.rs` |
+| `pkg/binfmt/pe_rva_tests.blood` | 6 | `src/tests/pe_rva.rs` |
+| `pkg/binfmt/elf64_tests.blood` | 11 | `src/tests/elf64.rs` |
+| `pkg/binfmt/x86_isa_scan_tests.blood` | 4 | `src/tests/x86_isa_scan.rs` |
 
 ## Differences from Blood
 
@@ -85,7 +92,11 @@ The version before this one was written by hand and differed from Blood in two m
 
 ## Verification
 
-Against the pinned Blood binary, with the release profile of the repository:
+For v0.0.28 on macOS ARM64, `cargo test -p heme-bench -- --test-threads=1` passed 74 translated tests and 19 CLI tests. The regression gate test covers 34 threshold cases plus wide and non-finite inputs. The Linux-only probe path was not exercised. `edits.py check hbench` reported zero differing lines across 22 generated files.
+
+### Earlier release verification
+
+The following measurements and comparisons predate the v0.0.28 update:
 
 | Compared | Linux x86-64 | Linux ARM64 | macOS ARM64 | Differences |
 |---|---:|---:|---:|---|
@@ -100,7 +111,7 @@ On Linux the tests of Blood include the run under `ptrace` that measures the mem
 
 Not verified: `--hw`, whose counters need a machine that allows them.
 
-## Benchmark
+## Benchmark (before v0.0.28)
 
 Over 215 cases on macOS ARM64, relative to Blood (minimum of 7 runs, geometric mean): instructions 0.73, at most 0.97; peak RSS 0.96. Three small cases took 2 to 3 MiB more in this series and other ones in earlier series; repeated 11 times, they need at most 1.05 times the memory of Blood.
 

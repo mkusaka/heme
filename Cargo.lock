@@ -180,6 +180,9 @@ version = "0.1.0"
 dependencies = [
  "heme-ansi",
  "heme-cli",
+ "heme-compress",
+ "heme-diff-lib",
+ "heme-git",
  "heme-rt",
  "libc",
  "rustix",
@@ -553,6 +556,7 @@ dependencies = [
 name = "heme-walk"
 version = "0.1.0"
 dependencies = [
+ "heme-git",
  "heme-rt",
  "libc",
  "tempfile",

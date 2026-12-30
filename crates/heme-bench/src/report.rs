@@ -963,7 +963,14 @@ let flag: &str = if row.regression {
 } else {
 ""
 };
-out.push_str(&rt::text(&[&"| `", &escape_md_cell(&row.name), &"` | ", &fmt_f64(row.ratio, 2), &"x | ", &fmt_f64(row.ci_lo, 2), &"..", &fmt_f64(row.ci_hi, 2), &"x | ", &fmt_p_value(row.p_value), &" | ", &fmt_signed_pct(row.delta_pct), &" | ", &flag, &escape_md_cell(&row.verdict), &" |\n"]));
+out.push_str(&rt::text(&[&"| `", &escape_md_cell(&row.name), &"` | ", &fmt_f64(row.ratio, 2), &"x"]));
+out.push_str(&rt::text(&[&" | ", &fmt_f64(row.ci_lo, 2), &"..", &fmt_f64(row.ci_hi, 2), &"x | "]));
+match row.p_value {
+Some(pv) => out.push_str(&fmt_p_value(pv)),
+None => out.push_str("n/a"),
+}
+out.push_str(&rt::text(&[&" | ", &fmt_signed_pct(row.delta_pct)]));
+out.push_str(&rt::text(&[&" | ", &flag, &escape_md_cell(&row.verdict), &" |\n"]));
 }
 match cmp.fail_on_regression_pct {
 Some(pct) => {

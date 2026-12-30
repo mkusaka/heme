@@ -360,7 +360,6 @@ impl OsPath {
 }
 
 // std/path/os_path.blood
-#[cfg(test)]
 impl OsPath {
     /// Wraps an owned `std.bytes.Bytes` buffer as an `OsPath` without copying.
     #[inline]

@@ -54,25 +54,12 @@ rt::sys::fs::write(&rt::path::join(root, "src/nested/keep.log"), &bytes("x"))
 
 /// Every file a walk yields, as a root-relative path, sorted so a test can name them.
 pub fn files(opts: &Options) -> Vec<Str> {
-let mut w: Walk = Walk::new(opts);
-let mut out: Vec<Str> = Vec::new();
-loop {
-match w.next() {
-Some(e) => {
-if matches!(e.kind, FileKind::File) {
-out.push(e.rel);
-}
-},
-None => break,
-}
-}
-rt::sure(rt::vec_::sort_by(&mut out, |a: &Str, b: &Str| -> Result<_, std::convert::Infallible> { Ok(a.cmp(b)) }));
-out
+let mut w: Walk = Walk::new(opts.clone());
+collect_walk_files(&mut w)
 }
 
 pub fn one_root(root: &str) -> Options {
-let roots: Vec<Str> = vec![rt::owned(&root)];
-Options::new(&roots)
+Options::from_strs(&[rt::owned(&root)])
 }
 
 pub fn same(got: &Vec<Str>, want: &Vec<Str>) -> bool {
@@ -396,7 +383,7 @@ Ok(())
 fn a_walk_applies_nested_negated_ignore_and_git_info_exclude_rules() {
 rt::testing::check(|| {
 {
-let _layer_7 = rt::sys::SystemFs::provide();
+let _layer_6 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("nested")?;
 fixture(&root)?;
@@ -411,7 +398,7 @@ Ok(())
 fn walking_a_subdir_inherits_parent_git_gitignore_info_exclude_ignore_and_rgignore() {
 rt::testing::check(|| {
 {
-let _layer_10 = rt::sys::SystemFs::provide();
+let _layer_9 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("ancestors")?;
 let repo: Str = rt::path::join(&root, "repo");
@@ -445,7 +432,7 @@ Ok(())
 fn rgignore_overrides_ignore_overrides_gitignore_overrides_info_exclude_across_directories() {
 rt::testing::check(|| {
 {
-let _layer_12 = rt::sys::SystemFs::provide();
+let _layer_11 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("precedence")?;
 let sub: Str = rt::path::join(&root, "sub");
@@ -473,7 +460,7 @@ Ok(())
 fn git_worktree_pointer_files_gitdir_commondir_and_nested_submodules_isolate_properly() {
 rt::testing::check(|| {
 {
-let _layer_16 = rt::sys::SystemFs::provide();
+let _layer_14 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("worktree")?;
 let main_git: Str = rt::path::join(&root, "main/.git");
@@ -491,17 +478,8 @@ for &f in ["a.commexcl", "b.wtexcl", "ok.txt"].iter() {
 rt::sys::fs::write(&rt::path::join(&wt_sub, f), &bytes("x"))?;
 }
 // Walking worktree root
-let mut w1: Walk = Walk::new(&one_root(&wt_dir));
-let mut g1: Vec<Str> = Vec::new();
-loop {
-match w1.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-g1.push(e.rel);
-},
-None => break,
-}
-}
-rt::sure(rt::vec_::sort_by(&mut g1, |a: &Str, b: &Str| -> Result<_, std::convert::Infallible> { Ok(a.cmp(b)) }));
+let mut w1: Walk = Walk::new(one_root(&wt_dir));
+let g1: Vec<Str> = collect_walk_files(&mut w1);
 assert!(same(&g1, &vec![Str::lit("sub/b.wtexcl"), Str::lit("sub/ok.txt")]));
 assert!(matches!(w1.bad, None));
 // Walking worktree subdir
@@ -533,13 +511,13 @@ Ok(())
 fn resolve_global_ignore_and_global_gitignore_apply_inside_repos_with_gitconfig_xdg_and_home_precedence() {
 rt::testing::check(|| {
 let cfg: Str = Str::lit("# top comment\n[user]\n\texcludesFile = /wrong\n[core \"sub\"]\n\texcludesFile = /also_wrong\n[CORE]\n\tEXCLUDESFILE = ~/.first\n\texcludesFile = \"~/my dir/gi;1\" # inline comment\n");
-assert!(matches!(parse_gitconfig_excludes(&cfg, "/home/user"), Some(p) if p == "/home/user/my dir/gi;1"));
-assert!(matches!(parse_gitconfig_excludes("[core]\n\texcludesfile = ~other/gi\n", "/home/user"), None));
-assert!(matches!(parse_gitconfig_excludes("[core]\n\texcludesfile = ~/gi\n", ""), None));
-assert!(matches!(parse_gitconfig_excludes("[core]\n\texcludesfile = /a\n\texcludesfile = \n", "/home/user"), None));
-assert!(matches!(parse_gitconfig_excludes("[core] excludesfile = /abs/ignore ; note\r\n", "/home/user"), Some(p2) if p2 == "/abs/ignore"));
+assert!(matches!(parse_gitconfig_excludes(cfg.as_bytes(), "/home/user"), ExcludesFile::Set(Some(p)) if p == "/home/user/my dir/gi;1"));
+assert!(matches!(parse_gitconfig_excludes(b"[core]\n\texcludesfile = ~other/gi\n", "/home/user"), ExcludesFile::Set(None)));
+assert!(matches!(parse_gitconfig_excludes(b"[core]\n\texcludesfile = ~/gi\n", ""), ExcludesFile::Set(None)));
+assert!(matches!(parse_gitconfig_excludes(b"[core]\n\texcludesfile = /a\n\texcludesfile = \n", "/home/user"), ExcludesFile::Set(None)));
+assert!(matches!(parse_gitconfig_excludes(b"[core] excludesfile = /abs/ignore ; note\r\n", "/home/user"), ExcludesFile::Set(Some(p2)) if p2 == "/abs/ignore"));
 {
-let _layer_20 = rt::sys::SystemFs::provide();
+let _layer_18 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("globalig")?;
 let home: Str = rt::path::join(&root, "home");
@@ -574,19 +552,19 @@ rt::sys::fs::write(&rt::path::join(&repo, f), &bytes("x"))?;
 rt::sys::fs::write(&rt::path::join(&plain, f), &bytes("x"))?;
 }
 // Default Options.global_ignore is None -> no implicit global gitignore loaded.
-assert!(same(&files(&Options::new(&vec![repo.clone()])), &vec![Str::lit("drop.bak"), Str::lit("drop.swp"), Str::lit("keep.swp"), Str::lit("local.swp"), Str::lit("ok.txt")]));
+assert!(same(&files(&Options::from_strs(&[repo.clone()])), &vec![Str::lit("drop.bak"), Str::lit("drop.swp"), Str::lit("keep.swp"), Str::lit("local.swp"), Str::lit("ok.txt")]));
 // Wired via resolve_global_ignore(home, xdg) -> applies inside repos, overridden by .gitignore.
-let mut in_repo: Options = Options::new(&vec![repo.clone()]);
+let mut in_repo: Options = Options::from_strs(&[repo.clone()]);
 in_repo.global_ignore = resolve_global_ignore(&home, &xdg);
 assert!(same(&files(&in_repo), &vec![Str::lit("keep.swp"), Str::lit("local.swp"), Str::lit("ok.txt")]));
 // Outside a git repo, global gitignore must NOT apply.
-let mut out_repo: Options = Options::new(&vec![plain]);
+let mut out_repo: Options = Options::from_strs(&[plain]);
 out_repo.global_ignore = resolve_global_ignore(&home, &xdg);
 assert!(same(&files(&out_repo), &vec![Str::lit("drop.bak"), Str::lit("drop.swp"), Str::lit("keep.swp"), Str::lit("local.swp"), Str::lit("ok.txt")]));
 // Missing global gitignore does not set w.bad.
-let mut missing: Options = Options::new(&vec![repo]);
+let mut missing: Options = Options::from_strs(&[repo]);
 missing.global_ignore = Some(rt::path::join(&root, "does_not_exist"));
-let mut wm: Walk = Walk::new(&missing);
+let mut wm: Walk = Walk::new(missing);
 loop {
 if matches!(wm.next(), None) {
 break;
@@ -600,10 +578,149 @@ Ok(())
 }
 
 #[test]
+fn resolve_global_ignore_disables_default_fallback_on_explicit_empty_core_excludesfile() {
+rt::testing::check(|| {
+{
+let _layer_23 = rt::sys::SystemEnv::provide();
+let _layer_24 = rt::sys::SystemFs::provide();
+
+let td = rt::TempDir::with_prefix("walk_globalig_empty")?;
+let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+let td = &mut *td_scope;
+let root = rt::TempDir::path(td);
+let home: Str = rt::path::join(&root, "home");
+let xdg: Str = rt::path::join(&root, "xdg");
+let repo: Str = rt::path::join(&root, "repo");
+let gitconfig: Str = rt::path::join(&home, ".gitconfig");
+let want_home: Str = rt::path::join(&home, ".config/git/ignore");
+let want_xdg: Str = rt::path::join(&xdg, "git/ignore");
+let custom_ignore: Str = rt::path::join(&home, "custom_ignore");
+rt::sys::fs::make_dir_all(&rt::path::join(&home, ".config/git"))?;
+rt::sys::fs::make_dir_all(&rt::path::join(&xdg, "git"))?;
+rt::sys::fs::make_dir_all(&rt::path::join(&repo, ".git"))?;
+rt::sys::fs::write(&want_home, &bytes("*.secret\n"))?;
+rt::sys::fs::write(&want_xdg, &bytes("*.xdg\n"))?;
+rt::sys::fs::write(&custom_ignore, &bytes("*.custom\n"))?;
+for &name in ["a.secret", "b.xdg", "c.custom", "keep.txt"].iter() {
+rt::sys::fs::write(&rt::path::join(&repo, name), &bytes("x"))?;
+}
+let disabled_configs = ["[core]\n\texcludesFile = \"\"\n", "[core]\n\texcludesFile =\n", "[core]\n\texcludesFile =   \t  \n", "[core]\n\texcludesFile = # comment\n", "[core]\n\texcludesFile = ; comment\n", "[core]\n\texcludesFile = \"\" # comment\n", "[core]\n\texcludesFile = \"\" \"\"\n", "[core]\n\texcludesFile = \"\"\t\"\" # comment\n", "\u{feff}[core]\n\texcludesFile = \"\"\n", "\u{feff}[core]\n\texcludesFile =\n", "[core]\r\n\texcludesFile =\r\n", "[core] excludesFile = \"\"", "[core]\n\texcludesFile = ~/custom_ignore\n\texcludesFile = \"\"\n", "[core]\n\texcludesFile = ~/custom_ignore\n[user]\n\tname = x\n[core]\n\texcludesFile =\n", "[core]\n\texcludesFile = \"\"\n[core \"sub\"]\n\texcludesFile = ~/custom_ignore\n", "[core]\n\texcludesFile = ~other/gi\n", "[core]\n\texcludesFile = \"\"\n\texcludesFile = ~other/gi\n"];
+for &config in disabled_configs.iter() {
+rt::sys::fs::write(&gitconfig, &bytes(config))?;
+assert!(matches!(resolve_global_ignore(&home, ""), None));
+assert!(matches!(resolve_global_ignore(&home, &xdg), None));
+}
+// Absent, unrelated-section, bare (missing `=`), unclosed-quote, and double-BOM configs keep the default.
+let fallback_configs = ["", "[core]\n\tautocrlf = false\n", "[user]\n\texcludesFile = \"\"\n", "[core \"sub\"]\n\texcludesFile = \"\"\n", "[core]\n\texcludesFile\n", "[core]\n\texcludesFile = \"\n", "\u{feff}\u{feff}[core]\n\texcludesFile = \"\"\n"];
+for &config in fallback_configs.iter() {
+rt::sys::fs::write(&gitconfig, &bytes(config))?;
+assert!(matches!(resolve_global_ignore(&home, ""), Some(rh) if rh == want_home));
+assert!(matches!(resolve_global_ignore(&home, &xdg), Some(rx) if rx == want_xdg));
+}
+let custom_configs = ["[core]\n\texcludesFile = \"\"\n\texcludesFile = ~/custom_ignore\n", "[core]\n\texcludesFile =\n\texcludesFile = ~/custom_ignore\n", "[core]\n\texcludesFile = ~/custom_ignore\n\texcludesFile = \"\n", "[core]\n\texcludesFile = \"\" ~/custom_ignore\n"];
+for &config in custom_configs.iter() {
+rt::sys::fs::write(&gitconfig, &bytes(config))?;
+assert!(matches!(resolve_global_ignore(&home, ""), Some(rc1) if rc1 == custom_ignore));
+assert!(matches!(resolve_global_ignore(&home, &xdg), Some(rc2) if rc2 == custom_ignore));
+}
+// Quoted whitespace is a literal path in git, not an empty value.
+rt::sys::fs::write(&gitconfig, &bytes("[core]\n\texcludesFile = \"   \"\n"))?;
+assert!(matches!(resolve_global_ignore(&home, &xdg), Some(spaces) if spaces == "   "));
+rt::sys::fs::write(&gitconfig, &bytes("[core]\n\texcludesFile = \" \" \"\"\n"))?;
+assert!(matches!(resolve_global_ignore(&home, &xdg), Some(kept_space) if kept_space == "  "));
+// End-to-end Walk: explicit empty disables both HOME and XDG default ignores.
+rt::sys::fs::write(&gitconfig, &bytes("[core]\n\texcludesFile = \"\"\n"))?;
+let mut cleared_xdg: Options = Options::from_strs(&[repo.clone()]);
+cleared_xdg.global_ignore = resolve_global_ignore(&home, &xdg);
+assert!(same(&files(&cleared_xdg), &vec![Str::lit("a.secret"), Str::lit("b.xdg"), Str::lit("c.custom"), Str::lit("keep.txt")]));
+let mut cleared_home: Options = Options::from_strs(&[repo.clone()]);
+cleared_home.global_ignore = resolve_global_ignore(&home, "");
+assert!(same(&files(&cleared_home), &vec![Str::lit("a.secret"), Str::lit("b.xdg"), Str::lit("c.custom"), Str::lit("keep.txt")]));
+rt::sys::fs::write(&gitconfig, &bytes("[core]\n\texcludesFile = \"\"\n\texcludesFile = ~/custom_ignore\n"))?;
+let mut overridden: Options = Options::from_strs(&[repo.clone()]);
+overridden.global_ignore = resolve_global_ignore(&home, &xdg);
+assert!(same(&files(&overridden), &vec![Str::lit("a.secret"), Str::lit("b.xdg"), Str::lit("keep.txt")]));
+rt::sys::fs::write(&gitconfig, &bytes("[core]\n\tautocrlf = false\n"))?;
+let mut default_xdg: Options = Options::from_strs(&[repo.clone()]);
+default_xdg.global_ignore = resolve_global_ignore(&home, &xdg);
+assert!(same(&files(&default_xdg), &vec![Str::lit("a.secret"), Str::lit("c.custom"), Str::lit("keep.txt")]));
+let mut default_home: Options = Options::from_strs(&[repo]);
+default_home.global_ignore = resolve_global_ignore(&home, "");
+assert!(same(&files(&default_home), &vec![Str::lit("b.xdg"), Str::lit("c.custom"), Str::lit("keep.txt")]));
+Ok(())
+}
+});
+}
+
+#[test]
+fn resolve_global_ignore_reads_xdg_git_config_with_gitconfig_precedence() {
+rt::testing::check(|| {
+{
+let _layer_25 = rt::sys::SystemEnv::provide();
+let _layer_26 = rt::sys::SystemFs::provide();
+
+let td = rt::TempDir::with_prefix("walk_globalig_xdg")?;
+let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+let td = &mut *td_scope;
+// Use forward slashes on Windows so unquoted gitconfig values do not strip `\`.
+let root = rt::TempDir::path(td);
+let home = rt::path::join(&root, "home");
+let xdg = rt::path::join(&root, "xdg");
+let xdg_empty = rt::path::join(&root, "xdg_empty");
+let repo = rt::path::join(&root, "repo");
+rt::sys::fs::make_dir_all(&rt::path::join(&home, ".config/git"))?;
+rt::sys::fs::make_dir_all(&rt::path::join(&xdg, "git"))?;
+rt::sys::fs::make_dir_all(&xdg_empty)?;
+rt::sys::fs::make_dir_all(&rt::path::join(&repo, ".git"))?;
+let home_xdg_ig = rt::path::join(&root, "home_xdg.ignore");
+let xdg_ig = rt::path::join(&root, "xdg.ignore");
+let dot_ig = rt::path::join(&root, "dot.ignore");
+let home_xdg_cfg = rt::path::join(&home, ".config/git/config");
+let xdg_cfg = rt::path::join(&xdg, "git/config");
+let dot_cfg = rt::path::join(&home, ".gitconfig");
+rt::sys::fs::write(&home_xdg_cfg, &bytes(&rt::text(&[&"[core]\n\texcludesFile = ", &home_xdg_ig, &"\n"])))?;
+rt::sys::fs::write(&xdg_cfg, &bytes(&rt::text(&[&"[core]\n\texcludesFile = ", &xdg_ig, &"\n"])))?;
+rt::sys::fs::write(&xdg_ig, &bytes("*.secret\n"))?;
+// Empty XDG_CONFIG_HOME reads ~/.config/git/config; non-empty reads $XDG_CONFIG_HOME/git/config only.
+assert!(matches!(resolve_global_ignore(&home, ""), Some(p1) if p1 == home_xdg_ig));
+assert!(matches!(resolve_global_ignore(&home, &xdg), Some(p2) if p2 == xdg_ig));
+assert!(matches!(resolve_global_ignore("", &xdg), Some(p3) if p3 == xdg_ig));
+let want_empty_xdg = rt::path::join(&xdg_empty, "git/ignore");
+assert!(matches!(resolve_global_ignore(&home, &xdg_empty), Some(p4) if p4 == want_empty_xdg));
+// ~/.gitconfig without excludesFile still falls back to XDG git/config.
+rt::sys::fs::write(&dot_cfg, &bytes("[user]\n\tname = Test\n"))?;
+assert!(matches!(resolve_global_ignore(&home, ""), Some(p5) if p5 == home_xdg_ig));
+assert!(matches!(resolve_global_ignore(&home, &xdg), Some(p6) if p6 == xdg_ig));
+// Walk applies the XDG git/config excludesFile inside a repo.
+rt::sys::fs::write(&rt::path::join(&repo, "keep.txt"), &bytes("k\n"))?;
+rt::sys::fs::write(&rt::path::join(&repo, "hide.secret"), &bytes("s\n"))?;
+let mut opts = Options::from_strs(&[repo]);
+opts.global_ignore = resolve_global_ignore(&home, &xdg);
+assert!(same(&files(&opts), &vec![Str::lit("keep.txt")]));
+// ~/.gitconfig with excludesFile overrides both XDG git/config files.
+rt::sys::fs::write(&dot_cfg, &bytes(&rt::text(&[&"[core]\n\texcludesFile = ", &dot_ig, &"\n"])))?;
+assert!(matches!(resolve_global_ignore(&home, ""), Some(p7) if p7 == dot_ig));
+assert!(matches!(resolve_global_ignore(&home, &xdg), Some(p8) if p8 == dot_ig));
+// Explicit empty excludesFile in ~/.gitconfig (including BOM-prefixed) stops before XDG git/config.
+rt::sys::fs::write(&dot_cfg, &bytes("[core]\n\texcludesFile =\n"))?;
+assert!(matches!(resolve_global_ignore(&home, ""), None) && matches!(resolve_global_ignore(&home, &xdg), None));
+rt::sys::fs::write(&dot_cfg, &bytes("\u{feff}[core]\n\texcludesFile =\n"))?;
+assert!(matches!(resolve_global_ignore(&home, ""), None) && matches!(resolve_global_ignore(&home, &xdg), None));
+// Explicit empty excludesFile in XDG git/config stops before XDG git/ignore.
+rt::sys::fs::write(&dot_cfg, &bytes("[user]\n\tname = Test\n"))?;
+rt::sys::fs::write(&home_xdg_cfg, &bytes("[core]\n\texcludesFile =\n"))?;
+rt::sys::fs::write(&xdg_cfg, &bytes("[core]\n\texcludesFile =\n"))?;
+assert!(matches!(resolve_global_ignore(&home, ""), None) && matches!(resolve_global_ignore(&home, &xdg), None));
+Ok(())
+}
+});
+}
+
+#[test]
 fn hidden_entries_git_and_ignore_files_are_the_caller_s_choice() {
 rt::testing::check(|| {
 {
-let _layer_21 = rt::sys::SystemFs::provide();
+let _layer_27 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("hidden")?;
 fixture(&root)?;
@@ -635,7 +752,7 @@ Ok(())
 fn non_utf_8_ignore_bytes_record_w_bad_when_report_non_utf8_is_set_and_a_directory_named_gitignore_is_walked_quietly() {
 rt::testing::check(|| {
 {
-let _layer_27 = rt::sys::SystemFs::provide();
+let _layer_30 = rt::sys::SystemFs::provide();
 
 // A *directory* wearing the ignore file's name is not a rule source: `ripgrep` walks it
 // without a word, so nothing is recorded and the walk still yields every real file.
@@ -645,16 +762,8 @@ rt::sys::fs::make_dir_all(&gi)?;
 rt::sys::fs::write(&rt::path::join(&root, "kept.txt"), &bytes("x"))?;
 let mut opts: Options = one_root(&root);
 opts.gitignore = GitIgnorePolicy::ForceRepo;
-let mut w: Walk = Walk::new(&opts);
-let mut got: Vec<Str> = Vec::new();
-loop {
-match w.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-got.push(e.rel);
-},
-None => break,
-}
-}
+let mut w: Walk = Walk::new(opts);
+let got: Vec<Str> = collect_walk_files(&mut w);
 assert!(same(&got, &vec![Str::lit("kept.txt")]));
 assert!(matches!(w.bad, None) && w.errors.is_empty());
 rt::sys::fs::remove_tree(&root)?;
@@ -673,30 +782,14 @@ rt::sys::fs::write(&ig, &raw)?;
 rt::sys::fs::write(&rt::path::join(&bad_utf8, "x.before"), &bytes("x"))?;
 rt::sys::fs::write(&rt::path::join(&bad_utf8, "x.after"), &bytes("x"))?;
 rt::sys::fs::write(&rt::path::join(&bad_utf8, "ok.txt"), &bytes("x"))?;
-let mut w2_quiet: Walk = Walk::new(&one_root(&bad_utf8));
-let mut got2_quiet: Vec<Str> = Vec::new();
-loop {
-match w2_quiet.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-got2_quiet.push(e.rel);
-},
-None => break,
-}
-}
+let mut w2_quiet: Walk = Walk::new(one_root(&bad_utf8));
+let got2_quiet: Vec<Str> = collect_walk_files(&mut w2_quiet);
 assert!(same(&got2_quiet, &vec![Str::lit("ok.txt")]));
 assert!(matches!(w2_quiet.bad, None) && w2_quiet.errors.is_empty());
 let mut opts2: Options = one_root(&bad_utf8);
 opts2.ignore.report_non_utf8 = true;
-let mut w2: Walk = Walk::new(&opts2);
-let mut got2: Vec<Str> = Vec::new();
-loop {
-match w2.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-got2.push(e.rel);
-},
-None => break,
-}
-}
+let mut w2: Walk = Walk::new(opts2);
+let got2: Vec<Str> = collect_walk_files(&mut w2);
 assert!(same(&got2, &vec![Str::lit("ok.txt")]));
 assert!(matches!(&w2.bad, Some(p) if *p == ig));
 rt::sys::fs::remove_tree(&bad_utf8)?;
@@ -704,7 +797,7 @@ rt::sys::fs::remove_tree(&bad_utf8)?;
 let clean: Str = fresh("cleanrepo")?;
 rt::sys::fs::make_dir_all(&rt::path::join(&clean, ".git"))?;
 rt::sys::fs::write(&rt::path::join(&clean, "ok.txt"), &bytes("x"))?;
-let mut w3: Walk = Walk::new(&one_root(&clean));
+let mut w3: Walk = Walk::new(one_root(&clean));
 loop {
 if matches!(w3.next(), None) {
 break;
@@ -721,13 +814,16 @@ Ok(())
 fn an_explicit_file_root_is_one_entry_at_depth_zero() {
 rt::testing::check(|| {
 {
-let _layer_29 = rt::sys::SystemFs::provide();
+let _layer_31 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("fileroot")?;
 rt::sys::fs::write(&rt::path::join(&root, "one.txt"), &bytes("x"))?;
-let mut w: Walk = Walk::new(&one_root(&rt::path::join(&root, "one.txt")));
+let mut w: Walk = Walk::new(one_root(&rt::path::join(&root, "one.txt")));
 let first: Option<Entry> = w.next();
-assert!(matches!(first, Some(Entry { depth: 0, name: text_28, kind: FileKind::File, .. }) if text_28 == "one.txt"));
+match first {
+Some(e) => { assert!(e.depth == 0 && e.name.eq_bytes(b"one.txt") && matches!(e.kind, FileKind::File)); },
+None => { assert!(false); },
+}
 assert!(matches!(w.next(), None));
 rt::sys::fs::remove_tree(&root)?;
 Ok(())
@@ -749,17 +845,8 @@ d70 = rt::text(&[&d70, &"/d"]);
 rt::sys::fs::create_dir(&d70)?;
 rt::sys::fs::write(&rt::text(&[&d70, &"/f", &i, &".txt"]), &bytes("x"))?;
 }
-let mut w70: Walk = Walk::new(&one_root(&root70));
-let mut count70: u64 = 0;
-loop {
-match w70.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-count70 = count70 + 1;
-},
-None => break,
-}
-}
-assert_eq!(count70, 70);
+let mut w70: Walk = Walk::new(one_root(&root70));
+assert_eq!(collect_walk_files(&mut w70).len() as u64, 70);
 assert!(matches!(w70.bad, None));
 rt::sys::fs::remove_tree(&root70)?;
 // Past the old 256 cap and inside MAX_DEPTH: every level is walked, and nothing is
@@ -771,22 +858,13 @@ dir = rt::text(&[&dir, &"/d"]);
 rt::sys::fs::create_dir(&dir)?;
 rt::sys::fs::write(&rt::text(&[&dir, &"/f"]), &bytes("x"))?;
 }
-let mut wmax: Walk = Walk::new(&one_root(&root));
-let mut count: u64 = 0;
-loop {
-match wmax.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-count = count + 1;
-},
-None => break,
-}
-}
-assert_eq!(count, 300);
+let mut wmax: Walk = Walk::new(one_root(&root));
+assert_eq!(collect_walk_files(&mut wmax).len() as u64, 300);
 assert!(matches!(wmax.bad, None));
 // An explicit opts.max_depth cap must NOT record w.bad.
 let mut bounded: Options = one_root(&root);
-bounded.max_depth = 3;
-let mut wb: Walk = Walk::new(&bounded);
+bounded.max_depth = Some(3);
+let mut wb: Walk = Walk::new(bounded);
 loop {
 if matches!(wb.next(), None) {
 break;
@@ -873,7 +951,7 @@ Ok(())
 fn yielding_a_directory_defers_listing_its_children_until_the_next_pull() {
 rt::testing::check(|| {
 {
-let _layer_41 = rt::sys::SystemFs::provide();
+let _layer_39 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("lazy")?;
 // `sub/.ignore` holds a non-UTF-8 byte, so with `report_non_utf8 = true` *reading* it
@@ -886,13 +964,19 @@ rt::sys::fs::write(&rt::path::join(&root, "sub/a.txt"), &bytes("x"))?;
 let mut opts: Options = one_root(&root);
 opts.gitignore = GitIgnorePolicy::Always;
 opts.ignore.report_non_utf8 = true;
-let mut w: Walk = Walk::new(&opts);
+let mut w: Walk = Walk::new(opts);
 let first: Option<Entry> = w.next();
-assert!(matches!(first, Some(Entry { name: text_39, kind: FileKind::Dir, .. }) if text_39 == "sub"));
+match first {
+Some(e) => { assert!(e.name.eq_bytes(b"sub") && matches!(e.kind, FileKind::Dir)); },
+None => { assert!(false); },
+}
 // `sub` has not been listed yet, so its unreadable `.ignore` is untouched.
 assert!(matches!(w.bad, None));
 let second: Option<Entry> = w.next();
-assert!(matches!(second, Some(Entry { rel: text_40, .. }) if text_40 == "sub/a.txt"));
+match second {
+Some(e) => { assert!(e.rel.eq_bytes(b"sub/a.txt")); },
+None => { assert!(false); },
+}
 assert!(matches!(w.bad, Some(_)));
 rt::sys::fs::remove_tree(&root)?;
 Ok(())
@@ -904,7 +988,7 @@ Ok(())
 fn nested_git_inside_a_non_repo_root_enables_gitignore_only_for_that_subtree_and_handles_bad_git_files() {
 rt::testing::check(|| {
 {
-let _layer_44 = rt::sys::SystemFs::provide();
+let _layer_41 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("nested_nonrepo")?;
 let proj: Str = rt::path::join(&root, "proj");
@@ -921,17 +1005,8 @@ for d in [proj, sib, badg].iter() {
 rt::sys::fs::write(&rt::path::join(d, "drop.tmp"), &bytes("x"))?;
 rt::sys::fs::write(&rt::path::join(d, "keep.txt"), &bytes("x"))?;
 }
-let mut w: Walk = Walk::new(&one_root(&root));
-let mut got: Vec<Str> = Vec::new();
-loop {
-match w.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-got.push(e.rel);
-},
-None => break,
-}
-}
-rt::sure(rt::vec_::sort_by(&mut got, |a: &Str, b: &Str| -> Result<_, std::convert::Infallible> { Ok(a.cmp(b)) }));
+let mut w: Walk = Walk::new(one_root(&root));
+let got: Vec<Str> = collect_walk_files(&mut w);
 assert!(same(&got, &vec![Str::lit("badg/keep.txt"), Str::lit("proj/keep.txt"), Str::lit("sib/drop.tmp"), Str::lit("sib/keep.txt")]));
 assert!(matches!(w.bad, None));
 rt::sys::fs::remove_tree(&root)?;
@@ -944,7 +1019,7 @@ Ok(())
 fn multi_root_walk_rewinds_repo_status_and_ancestor_ignore_rules_between_roots() {
 rt::testing::check(|| {
 {
-let _layer_45 = rt::sys::SystemFs::provide();
+let _layer_42 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("multiroot")?;
 let repo_sub: Str = rt::path::join(&root, "repo/sub");
@@ -958,7 +1033,7 @@ rt::sys::fs::write(&rt::path::join(&repo_sub, "a.log"), &bytes("x"))?;
 rt::sys::fs::write(&rt::path::join(&repo_sub, "ok.txt"), &bytes("x"))?;
 rt::sys::fs::write(&rt::path::join(&plain, "b.log"), &bytes("x"))?;
 rt::sys::fs::write(&rt::path::join(&plain, "ok2.txt"), &bytes("x"))?;
-assert!(same(&files(&Options::new(&vec![repo_sub, plain])), &vec![Str::lit("b.log"), Str::lit("ok.txt"), Str::lit("ok2.txt")]));
+assert!(same(&files(&Options::from_strs(&[repo_sub, plain])), &vec![Str::lit("b.log"), Str::lit("ok.txt"), Str::lit("ok2.txt")]));
 rt::sys::fs::remove_tree(&root)?;
 Ok(())
 }
@@ -1020,7 +1095,7 @@ let hit: bool = if ig.is_ancestor[r.base as usize] {
 if r.anchored {
 match_ancestor_anchored(r.pattern.as_bytes(), base, rel.as_bytes(), case_mode)
 } else {
-glob_at_plain(r.pattern.as_bytes(), 0, rel.as_bytes(), leaf_start(rel, 0), case_mode)
+glob_at_plain(r.pattern.as_bytes(), 0, rel.as_bytes(), leaf_start(rel, 0), case_mode, GlobstarMode::Double)
 }
 } else {
 let sub: u64 = ref_base_sub(base, rel.as_bytes(), fold);
@@ -1032,7 +1107,7 @@ sub
 } else {
 leaf_start(rel, sub)
 };
-glob_at_plain(r.pattern.as_bytes(), 0, rel.as_bytes(), start, case_mode)
+glob_at_plain(r.pattern.as_bytes(), 0, rel.as_bytes(), start, case_mode, GlobstarMode::Double)
 };
 if hit {
 best_tier = r.tier;
@@ -1116,7 +1191,7 @@ Ok(())
 fn non_utf_8_byte_in_gitignore_ignore_rgignore_gitconfig_skips_only_the_bad_line() {
 rt::testing::check(|| {
 {
-let _layer_54 = rt::sys::SystemFs::provide();
+let _layer_50 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("latin1_ignore")?;
 let repo: Str = rt::path::join(&root, "repo");
@@ -1157,17 +1232,8 @@ rt::sys::fs::write(&rt::path::join(&repo, f), &bytes("x"))?;
 let mut opts: Options = one_root(&repo);
 opts.global_ignore = resolve_global_ignore(&home, "");
 opts.ignore.report_non_utf8 = true;
-let mut w: Walk = Walk::new(&opts);
-let mut got: Vec<Str> = Vec::new();
-loop {
-match w.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-got.push(e.rel);
-},
-None => break,
-}
-}
-rt::sure(rt::vec_::sort_by(&mut got, |a: &Str, b: &Str| -> Result<_, std::convert::Infallible> { Ok(a.cmp(b)) }));
+let mut w: Walk = Walk::new(opts);
+let got: Vec<Str> = collect_walk_files(&mut w);
 assert!(same(&got, &vec![Str::lit("keep.log"), Str::lit("ok.txt")]));
 // All 3 malformed ignore files are recorded in `errors`, with `bad` matching the first!
 assert_eq!(w.errors.len() as u64, 3);
@@ -1186,7 +1252,7 @@ Ok(())
 fn walk_errors_and_walk_all_errors_preserve_every_unreadable_path_in_encounter_order_while_keeping_walk_bad_as_first() {
 rt::testing::check(|| {
 {
-let _layer_56 = rt::sys::SystemFs::provide();
+let _layer_51 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("multi_errors")?;
 let miss1: Str = rt::path::join(&root, "missing_one");
@@ -1205,20 +1271,11 @@ rt::sys::fs::write(&rt::path::join(&sub_a, ".gitignore"), &bad_gi)?;
 rt::sys::fs::write(&rt::path::join(&sub_b, ".ignore"), &bad_ig)?;
 rt::sys::fs::write(&rt::path::join(&sub_a, "ok_a.txt"), &bytes("x"))?;
 rt::sys::fs::write(&rt::path::join(&sub_b, "ok_b.txt"), &bytes("x"))?;
-let mut opts: Options = Options::new(&vec![miss1.clone(), good.clone(), miss2.clone()]);
+let mut opts: Options = Options::from_strs(&[miss1.clone(), good.clone(), miss2.clone()]);
 opts.gitignore = GitIgnorePolicy::Always;
 opts.ignore.report_non_utf8 = true;
-let mut w: Walk = Walk::new(&opts);
-let mut got: Vec<Str> = Vec::new();
-loop {
-match w.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-got.push(e.rel);
-},
-None => break,
-}
-}
-rt::sure(rt::vec_::sort_by(&mut got, |a: &Str, b: &Str| -> Result<_, std::convert::Infallible> { Ok(a.cmp(b)) }));
+let mut w: Walk = Walk::new(opts);
+let got: Vec<Str> = collect_walk_files(&mut w);
 assert!(same(&got, &vec![Str::lit("a/ok_a.txt"), Str::lit("b/ok_b.txt")]));
 assert!(matches!(&w.bad, Some(first) if *first == miss1));
 let errs = w.all_errors();
@@ -1247,11 +1304,11 @@ return false;
 let leaf: u64 = leaf_start(rel, 0);
 let mut scratch: EntryScratch = EntryScratch::new();
 if leaf == 0 {
-same_verdict(ignore_verdict_entry(ig, b"", rel.as_bytes(), kind, &mut scratch), want)
+same_verdict(ignore_verdict_entry(ig, b"", rel.as_bytes(), kind, &mut scratch, rt::path::host_flavor()), want)
 } else if leaf <= rel.len() as u64 {
 let parent = &rel[..(leaf - 1) as usize];
 let name = &rel[leaf as usize..rel.len()];
-same_verdict(ignore_verdict_entry(ig, parent.as_bytes(), name.as_bytes(), kind, &mut scratch), want)
+same_verdict(ignore_verdict_entry(ig, parent.as_bytes(), name.as_bytes(), kind, &mut scratch, rt::path::host_flavor()), want)
 } else {
 true
 }
@@ -1358,7 +1415,7 @@ assert!(split_parity_ok(&ig_star, "top.txt", false));
 assert!(split_parity_ok(&ig_star, "sub/nested.txt", false));
 // End-to-end Walk.next with /** allowlist .gitignore.
 {
-let _layer_63 = rt::sys::SystemFs::provide();
+let _layer_57 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("anchored_globstar")?;
 rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git"))?;
@@ -1368,17 +1425,7 @@ rt::sys::fs::write(&rt::path::join(&root, "drop.txt"), &bytes("x"))?;
 rt::sys::fs::write(&rt::path::join(&root, "keep.txt"), &bytes("x"))?;
 rt::sys::fs::write(&rt::path::join(&root, "sub/drop2.txt"), &bytes("x"))?;
 rt::sys::fs::write(&rt::path::join(&root, "sub/deep/keep.txt"), &bytes("x"))?;
-let mut w: Walk = Walk::new(&one_root(&root));
-let mut got: Vec<Str> = Vec::new();
-loop {
-match w.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-got.push(e.rel);
-},
-None => break,
-}
-}
-rt::sure(rt::vec_::sort_by(&mut got, |a: &Str, b: &Str| -> Result<_, std::convert::Infallible> { Ok(a.cmp(b)) }));
+let got: Vec<Str> = files(&one_root(&root));
 rt::sys::fs::remove_tree(&root)?;
 assert!(same(&got, &vec![Str::lit("keep.txt"), Str::lit("sub/deep/keep.txt")]));
 Ok(())
@@ -1405,7 +1452,7 @@ Ok(())
 fn negated_excludes_positive_g_override_hidden_and_ignore_rules_while_honoring_rule_order() {
 rt::testing::check(|| {
 {
-let _layer_64 = rt::sys::SystemFs::provide();
+let _layer_58 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("posglob")?;
 rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git"))?;
@@ -1468,28 +1515,28 @@ Ok(())
 fn opts_sorted_false_respects_virtual_memfs_and_never_reads_host_filesystem() {
 rt::testing::check(|| {
 let host_root: Str = {
-let _layer_65 = rt::sys::SystemFs::provide();
+let _layer_59 = rt::sys::SystemFs::provide();
 
 let r: Str = fresh("memfs-isolation")?;
 rt::sys::fs::write(&rt::path::join(&r, "host-secret.txt"), &bytes("host"))?;
 r
 };
-let end_66__ = 'defer_66: {
+let end_60__ = 'defer_60: {
 {
-let _layer_67 = rt::sys::MemFs::provide();
+let _layer_61 = rt::sys::MemFs::provide();
 
 let vroot: Str = Str::lit("/virtual-unsorted");
-match rt::sys::fs::make_dir_all(&rt::path::join(&vroot, "sub")) { Ok(v) => v, Err(e) => break 'defer_66 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&vroot, "z.txt"), &bytes("v")) { Ok(v) => v, Err(e) => break 'defer_66 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&vroot, "a.txt"), &bytes("v")) { Ok(v) => v, Err(e) => break 'defer_66 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&vroot, "sub/m.txt"), &bytes("v")) { Ok(v) => v, Err(e) => break 'defer_66 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&vroot, ".ignore"), &bytes("drop.txt\n")) { Ok(v) => v, Err(e) => break 'defer_66 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&vroot, "drop.txt"), &bytes("v")) { Ok(v) => v, Err(e) => break 'defer_66 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&vroot, "sub")) { Ok(v) => v, Err(e) => break 'defer_60 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&vroot, "z.txt"), &bytes("v")) { Ok(v) => v, Err(e) => break 'defer_60 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&vroot, "a.txt"), &bytes("v")) { Ok(v) => v, Err(e) => break 'defer_60 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&vroot, "sub/m.txt"), &bytes("v")) { Ok(v) => v, Err(e) => break 'defer_60 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&vroot, ".ignore"), &bytes("drop.txt\n")) { Ok(v) => v, Err(e) => break 'defer_60 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&vroot, "drop.txt"), &bytes("v")) { Ok(v) => v, Err(e) => break 'defer_60 Err(e.into()) };
 let mut vu: Options = one_root(&vroot);
 vu.sorted = false;
 assert!(same(&files(&vu), &vec![Str::lit("a.txt"), Str::lit("sub/m.txt"), Str::lit("z.txt")]));
 // Same path as a real host dir containing host-secret.txt stays isolated inside MemFs.
-match rt::sys::fs::make_dir_all(&host_root) { Ok(v) => v, Err(e) => break 'defer_66 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&host_root) { Ok(v) => v, Err(e) => break 'defer_60 Err(e.into()) };
 let mut hu: Options = one_root(&host_root);
 hu.sorted = false;
 assert_eq!(files(&hu).len() as u64, 0);
@@ -1497,11 +1544,11 @@ Ok(())
 }
 };
 {
-let _layer_68 = rt::sys::SystemFs::provide();
+let _layer_62 = rt::sys::SystemFs::provide();
 
 let _ = rt::sys::fs::remove_tree(&host_root);
 }
-end_66__
+end_60__
 });
 }
 
@@ -1509,7 +1556,7 @@ end_66__
 fn opts_sorted_true_sorts_memfs_listings_before_dot_file_scan_and_yields_sorted_order() {
 rt::testing::check(|| {
 {
-let _layer_71 = rt::sys::MemFs::provide();
+let _layer_65 = rt::sys::MemFs::provide();
 
 let vroot: Str = Str::lit("/virtual-sorted-dots");
 rt::sys::fs::make_dir_all(&rt::path::join(&vroot, "zzz"))?;
@@ -1541,11 +1588,11 @@ gi_idx = i;
 assert!(aaa_idx < gi_idx);
 let opts: Options = one_root(&vroot);
 assert!(opts.sorted);
-let mut w: Walk = Walk::new(&opts);
+let mut w: Walk = Walk::new(opts);
 let mut got: Vec<Str> = Vec::new();
 loop {
 match w.next() {
-Some(e) => got.push(e.rel),
+Some(e) => got.push(e.rel.to_str_lossy()),
 None => break,
 }
 }
@@ -1652,22 +1699,22 @@ ig_short.add_bytes_tiered("", BaseKind::UnderRoot, &short_bom, Tier::Gitignore);
 assert_eq!(ig_short.rules.len() as u64, 0);
 // End-to-end walk over .gitignore, .ignore, .rgignore with leading UTF-8 BOM.
 {
-let _layer_76 = rt::sys::SystemFs::provide();
+let _layer_70 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("b2_walk_bom")?;
-let end_74__ = 'defer_74: {
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git")) { Ok(v) => v, Err(e) => break 'defer_74 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &vec![0xEF, 0xBB, 0xBF, b'*', b'.', b'l', b'o', b'g', b'\n']) { Ok(v) => v, Err(e) => break 'defer_74 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".ignore"), &vec![0xEF, 0xBB, 0xBF, b'*', b'.', b'i', b'g', b'n', b'\n']) { Ok(v) => v, Err(e) => break 'defer_74 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".rgignore"), &vec![0xEF, 0xBB, 0xBF, b'*', b'.', b'r', b'g', b'\n']) { Ok(v) => v, Err(e) => break 'defer_74 Err(e.into()) };
+let end_68__ = 'defer_68: {
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git")) { Ok(v) => v, Err(e) => break 'defer_68 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &vec![0xEF, 0xBB, 0xBF, b'*', b'.', b'l', b'o', b'g', b'\n']) { Ok(v) => v, Err(e) => break 'defer_68 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".ignore"), &vec![0xEF, 0xBB, 0xBF, b'*', b'.', b'i', b'g', b'n', b'\n']) { Ok(v) => v, Err(e) => break 'defer_68 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".rgignore"), &vec![0xEF, 0xBB, 0xBF, b'*', b'.', b'r', b'g', b'\n']) { Ok(v) => v, Err(e) => break 'defer_68 Err(e.into()) };
 for &f in ["a.log", "b.ign", "c.rg", "keep.txt"].iter() {
-match rt::sys::fs::write(&rt::path::join(&root, f), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_74 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, f), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_68 Err(e.into()) };
 }
 assert!(same(&files(&one_root(&root)), &vec![Str::lit("keep.txt")]));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_74__
+end_68__
 }
 });
 }
@@ -1888,9 +1935,9 @@ let mut bad_leaf_o: Bytes = Bytes::new();
 rt::push_bytes(&mut bad_leaf_o, "bad_".as_bytes());
 rt::push_byte(&mut bad_leaf_o, 0xfd);
 rt::push_bytes(&mut bad_leaf_o, ".o".as_bytes());
-assert!(matches!(ignore_verdict_entry(&ig, &bad_base, &bad_leaf_o, EntryKind::File, &mut scratch), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, &bad_base, &bad_leaf_o, EntryKind::File, &mut scratch, rt::path::host_flavor()), Some(true)));
 scratch.reset();
-assert!(matches!(ignore_verdict_entry(&ig, &bad_base, b"keep.o", EntryKind::File, &mut scratch), Some(false)));
+assert!(matches!(ignore_verdict_entry(&ig, &bad_base, b"keep.o", EntryKind::File, &mut scratch, rt::path::host_flavor()), Some(false)));
 // `-E` excludes (including `!G` re-inclusion) apply inside non-UTF-8 subtrees.
 let globs: Vec<Glob> = vec![Glob::parse("*.o"), Glob::parse("!keep.o")];
 scratch.reset();
@@ -1948,37 +1995,37 @@ ig.add_tiered("REPO/Sub", BaseKind::Ancestor, "REPO/Sub/**/Drop*\n**/Sub/**/Anc*
 let mut es: EntryScratch = EntryScratch::new();
 // Warm both reusable buffers across fold, globstar, zero-segment `**`, and first-segment rejects,
 // using the longest paths measured below so the first call's growth is not counted.
-assert!(matches!(ignore_verdict_entry(&ig, b"deep/nested", b"drop.txt", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"deep/nested", b"drop.txt", EntryKind::File, &mut es, rt::path::host_flavor()), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"", b"drop.txt", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"", b"drop.txt", EntryKind::File, &mut es, rt::path::host_flavor()), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"x/y/z", b"anc.log", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"x/y/z", b"anc.log", EntryKind::File, &mut es, rt::path::host_flavor()), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"deep", b"gone.txt", EntryKind::File, &mut es), None));
+assert!(matches!(ignore_verdict_entry(&ig, b"deep", b"gone.txt", EntryKind::File, &mut es, rt::path::host_flavor()), None));
 es.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"deep", b"keep.txt", EntryKind::File, &mut es), None));
+assert!(matches!(ignore_verdict_entry(&ig, b"deep", b"keep.txt", EntryKind::File, &mut es, rt::path::host_flavor()), None));
 es.reset();
 let before_allocs: u64 = heap_allocs();
-assert!(matches!(ignore_verdict_entry(&ig, b"deep/nested", b"drop.txt", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"deep/nested", b"drop.txt", EntryKind::File, &mut es, rt::path::host_flavor()), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"", b"drop.txt", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"", b"drop.txt", EntryKind::File, &mut es, rt::path::host_flavor()), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"x/y/z", b"anc.log", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"x/y/z", b"anc.log", EntryKind::File, &mut es, rt::path::host_flavor()), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"deep", b"gone.txt", EntryKind::File, &mut es), None));
+assert!(matches!(ignore_verdict_entry(&ig, b"deep", b"gone.txt", EntryKind::File, &mut es, rt::path::host_flavor()), None));
 es.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"deep", b"keep.txt", EntryKind::File, &mut es), None));
+assert!(matches!(ignore_verdict_entry(&ig, b"deep", b"keep.txt", EntryKind::File, &mut es, rt::path::host_flavor()), None));
 let after_allocs: u64 = heap_allocs();
 assert_eq!(after_allocs, before_allocs);
 // Without fold the same ancestor patterns only match exact case.
 let mut plain: Ignore = Ignore::empty();
 plain.add_tiered("repo", BaseKind::Ancestor, "repo/**/drop*\n", Tier::Gitignore);
 es.reset();
-assert!(matches!(ignore_verdict_entry(&plain, b"sub", b"drop.txt", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&plain, b"sub", b"drop.txt", EntryKind::File, &mut es, rt::path::host_flavor()), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry(&plain, b"sub", b"DROP.txt", EntryKind::File, &mut es), None));
+assert!(matches!(ignore_verdict_entry(&plain, b"sub", b"DROP.txt", EntryKind::File, &mut es, rt::path::host_flavor()), None));
 es.reset();
-assert!(matches!(ignore_verdict_entry(&plain, b"sub", b"drop.txt", EntryKind::Dir, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&plain, b"sub", b"drop.txt", EntryKind::Dir, &mut es, rt::path::host_flavor()), Some(true)));
 Ok(())
 });
 }
@@ -2056,19 +2103,19 @@ Ok(())
 }
 
 #[test]
-fn rawwalk_path_helpers_preserve_non_utf_8_bytes_through_normalization_ancestor_discovery_lossy_diagnostics_and_sorting() {
+fn walk_path_helpers_preserve_non_utf_8_bytes_through_normalization_ancestor_discovery_lossy_diagnostics_and_sorting() {
 rt::testing::check(|| {
 let mut raw: Bytes = Bytes::new();
 rt::push_bytes(&mut raw, "/tmp/repo/a/../dir_".as_bytes());
 rt::push_byte(&mut raw, 0xff);
 rt::push_bytes(&mut raw, "/./sub/".as_bytes());
-let norm: Bytes = normalize_raw_path(&raw);
+let norm: Bytes = normalize_raw_path(&raw, rt::path::host_flavor());
 let mut want_norm: Bytes = Bytes::new();
 rt::push_bytes(&mut want_norm, "/tmp/repo/dir_".as_bytes());
 rt::push_byte(&mut want_norm, 0xff);
 rt::push_bytes(&mut want_norm, "/sub".as_bytes());
 assert!(&norm == &want_norm);
-let ancs: Vec<RawAncestor> = collect_ancestors_bytes(&norm);
+let ancs: Vec<RawAncestor> = collect_ancestors_bytes(&norm, rt::path::host_flavor());
 assert_eq!(ancs.len() as u64, 3);
 let mut want_a0: Bytes = Bytes::new();
 rt::push_bytes(&mut want_a0, "/tmp/repo/dir_".as_bytes());
@@ -2084,27 +2131,27 @@ assert!(&ancs[1].prefix == &want_p1);
 assert!(&ancs[2].dir == b"/tmp");
 assert_eq!(&*lossy_path_bytes(&want_p1), "dir_\u{fffd}/sub");
 assert!(leaf_of_bytes(&want_a0) == &(&want_p1)[..5]);
-// RawOptions defaults use GitIgnorePolicy.RepoOnly and preserve all raw roots.
-let ro: RawOptions = RawOptions::new(&vec![rt::clone_vec(&want_a0)]);
+// Options defaults use GitIgnorePolicy.RepoOnly and preserve all raw roots.
+let ro: Options = Options::new(vec![rt::OsPath::from_owned_bytes(rt::clone_vec(&want_a0))]);
 assert!(ro.gitignore == GitIgnorePolicy::RepoOnly && ro.sorted && matches!(ro.max_depth, None));
-assert!(ro.roots.len() == 1 && &ro.roots[0] == &want_a0);
+assert!(ro.roots.len() == 1 && ro.roots[0].view_of() == &want_a0);
 Ok(())
 });
 }
 
 pub(crate) fn build_symlink_loop_memfs() -> MemFs {
 let mut fs: MemFs = rt::MemFs::new();
-match 'try_79: {
-match rt::MemFs::make_dir_all(&mut fs, "/repo/sub") { Ok(v) => v, Err(e) => break 'try_79 Err(e) };
-match rt::MemFs::write(&mut fs, "/repo/real.txt", &vec![111, 107]) { Ok(v) => v, Err(e) => break 'try_79 Err(e) };
-match rt::MemFs::write(&mut fs, "/repo/sub/leaf.txt", &vec![120]) { Ok(v) => v, Err(e) => break 'try_79 Err(e) };
+match 'try_73: {
+match rt::MemFs::make_dir_all(&mut fs, "/repo/sub") { Ok(v) => v, Err(e) => break 'try_73 Err(e) };
+match rt::MemFs::write(&mut fs, "/repo/real.txt", &vec![111, 107]) { Ok(v) => v, Err(e) => break 'try_73 Err(e) };
+match rt::MemFs::write(&mut fs, "/repo/sub/leaf.txt", &vec![120]) { Ok(v) => v, Err(e) => break 'try_73 Err(e) };
 // Parent cycle, self cycle, mutual cycle, .git symlink cycle, and explicit root cycle.
-match rt::MemFs::symlink(&mut fs, "/repo/sub/back", "/repo") { Ok(v) => v, Err(e) => break 'try_79 Err(e) };
-match rt::MemFs::symlink(&mut fs, "/repo/self", "/repo/self") { Ok(v) => v, Err(e) => break 'try_79 Err(e) };
-match rt::MemFs::symlink(&mut fs, "/repo/a", "/repo/b") { Ok(v) => v, Err(e) => break 'try_79 Err(e) };
-match rt::MemFs::symlink(&mut fs, "/repo/b", "/repo/a") { Ok(v) => v, Err(e) => break 'try_79 Err(e) };
-match rt::MemFs::symlink(&mut fs, "/repo/.git", "/repo/.git") { Ok(v) => v, Err(e) => break 'try_79 Err(e) };
-match rt::MemFs::symlink(&mut fs, "/loop_root", "/loop_root") { Ok(v) => v, Err(e) => break 'try_79 Err(e) };
+match rt::MemFs::symlink(&mut fs, "/repo/sub/back", "/repo") { Ok(v) => v, Err(e) => break 'try_73 Err(e) };
+match rt::MemFs::symlink(&mut fs, "/repo/self", "/repo/self") { Ok(v) => v, Err(e) => break 'try_73 Err(e) };
+match rt::MemFs::symlink(&mut fs, "/repo/a", "/repo/b") { Ok(v) => v, Err(e) => break 'try_73 Err(e) };
+match rt::MemFs::symlink(&mut fs, "/repo/b", "/repo/a") { Ok(v) => v, Err(e) => break 'try_73 Err(e) };
+match rt::MemFs::symlink(&mut fs, "/repo/.git", "/repo/.git") { Ok(v) => v, Err(e) => break 'try_73 Err(e) };
+match rt::MemFs::symlink(&mut fs, "/loop_root", "/loop_root") { Ok(v) => v, Err(e) => break 'try_73 Err(e) };
 Ok(fs)
 } { Ok(v) => v, Err(IoError { .. }) => rt::MemFs::new(), }
 }
@@ -2255,13 +2302,13 @@ Err(rt::sys::io(IoKind::Invalid, ""))
 fn hostile_symlink_loops_in_tree_git_and_explicit_root_terminate_cleanly_without_looping() {
 rt::testing::check(|| {
 {
-let _layer_82 = SymlinkLoopFs::provide();
+let _layer_76 = SymlinkLoopFs::provide();
 
-let mut w: Walk = Walk::new(&Options::new(&vec![Str::lit("/repo"), Str::lit("/loop_root")]));
+let mut w: Walk = Walk::new(Options::from_strs(&[Str::lit("/repo"), Str::lit("/loop_root")]));
 let mut seen: Vec<Str> = Vec::new();
 let mut symlinks: u64 = 0;
 while let Some(e) = w.next() {
-seen.push(e.rel.clone());
+seen.push(e.rel.to_str_lossy());
 if matches!(e.kind, FileKind::Symlink) {
 symlinks = symlinks + 1;
 }
@@ -2270,7 +2317,7 @@ assert!(seen.len() < 32);
 assert!(seen.iter().any(|item__| item__ == "real.txt") && seen.iter().any(|item__| item__ == "sub") && seen.iter().any(|item__| item__ == "sub/leaf.txt"));
 assert!(seen.iter().any(|item__| item__ == "sub/back") && seen.iter().any(|item__| item__ == "self") && seen.iter().any(|item__| item__ == "a") && seen.iter().any(|item__| item__ == "b"));
 assert_eq!(symlinks, 4);
-assert!(matches!(w.bad, Some(text_81) if text_81 == "/loop_root"));
+assert!(matches!(w.bad, Some(text_75) if text_75 == "/loop_root"));
 Ok(())
 }
 });
@@ -2300,30 +2347,25 @@ assert!(!ig.ignored("m", EntryKind::File)); // inverted [z-a] matches nothing
 // 2. NUL in root path fails cleanly without trapping; a directory named `.gitignore` is
 // walked quietly as a directory (ripgrep never opens it as a rule source).
 {
-let _layer_84 = rt::sys::MemFs::provide();
+let _layer_77 = rt::sys::MemFs::provide();
 
 rt::sys::fs::make_dir_all("/hroot/.gitignore")?;
 rt::sys::fs::write("/hroot/good.txt", &vec![49])?;
-let mut opts: Options = Options::new(&vec![Str::lit("/bad\0root"), Str::lit("/hroot")]);
+let mut opts: Options = Options::from_strs(&[Str::lit("/bad\0root"), Str::lit("/hroot")]);
 opts.gitignore = GitIgnorePolicy::Always;
-let mut w: Walk = Walk::new(&opts);
-let mut files: Vec<Str> = Vec::new();
-while let Some(e) = w.next() {
-if matches!(e.kind, FileKind::File) {
-files.push(e.rel.clone());
-}
-}
+let mut w: Walk = Walk::new(opts);
+let files: Vec<Str> = collect_walk_files(&mut w);
 assert!(files.len() == 1 && files[0] == "good.txt");
 assert_eq!(w.errors.len() as u64, 1);
 assert_eq!(&*w.errors[0], "/bad\0root");
 }
 // 3. SystemFs rejects NUL root paths cleanly, and lossy_path_bytes handles edge UTF-8.
 {
-let _layer_86 = rt::sys::SystemFs::provide();
+let _layer_79 = rt::sys::SystemFs::provide();
 
-let mut w_sys: Walk = Walk::new(&Options::new(&vec![Str::lit("/tmp/walk-bad\0root")]));
+let mut w_sys: Walk = Walk::new(Options::from_strs(&[Str::lit("/tmp/walk-bad\0root")]));
 assert!(matches!(w_sys.next(), None));
-assert!(matches!(w_sys.bad, Some(text_85) if text_85 == "/tmp/walk-bad\0root"));
+assert!(matches!(w_sys.bad, Some(text_78) if text_78 == "/tmp/walk-bad\0root"));
 }
 assert_eq!(&*lossy_path_bytes(b"plain/utf8"), "plain/utf8");
 let mut bad_seq: Bytes = Bytes::new();
@@ -2389,13 +2431,13 @@ sc.reset();
 assert!(!rig.is_ignored_entry(&dig, b"", b"other.txt", EntryKind::File, &mut sc));
 // 4. Case-insensitive excludes work end-to-end inside Walk.
 {
-let _layer_87 = rt::sys::MemFs::provide();
+let _layer_80 = rt::sys::MemFs::provide();
 
 rt::sys::fs::make_dir_all("/ci/sub")?;
 rt::sys::fs::write("/ci/TOP.TXT", &vec![49])?;
 rt::sys::fs::write("/ci/sub/mid.txt", &vec![49])?;
 rt::sys::fs::write("/ci/sub/other.dat", &vec![49])?;
-let mut wo: Options = Options::new(&vec![Str::lit("/ci")]);
+let mut wo: Options = Options::from_strs(&[Str::lit("/ci")]);
 wo.excludes = vec![Glob::parse_case_insensitive("*.DAT")];
 let found: Vec<Str> = files(&wo);
 assert!(same(&found, &vec![Str::lit("TOP.TXT"), Str::lit("sub/mid.txt")]));
@@ -2523,34 +2565,34 @@ sc.reset();
 assert!(!allowed_entry(&allow_list, b"sub", b"bar", EntryKind::File, &mut sc));
 // 5. End-to-end Walk over `.gitignore`, `.ignore`, and `-g` excludes with `{dir/,file}`.
 {
-let _layer_91 = rt::sys::SystemFs::provide();
+let _layer_84 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("brace_dir_only")?;
-let end_90__ = 'defer_90: {
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, "foo")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, "sub")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, "target")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, "skipd")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("{foo/,bar}\n")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".ignore"), &bytes("{target/,dist/}\n")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "foo/inside.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "sub/foo"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "bar"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "sub/bar"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "target/bin.o"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "sub/target"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "skipd/drop.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "sub/skipd"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "skipf"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "keep.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
+let end_83__ = 'defer_83: {
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, "foo")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, "sub")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, "target")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, "skipd")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("{foo/,bar}\n")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".ignore"), &bytes("{target/,dist/}\n")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "foo/inside.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "sub/foo"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "bar"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "sub/bar"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "target/bin.o"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "sub/target"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "skipd/drop.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "sub/skipd"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "skipf"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "keep.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_83 Err(e.into()) };
 let mut wo: Options = one_root(&root);
 wo.excludes = vec![Glob::parse("{skipd/,skipf}")];
 assert!(same(&files(&wo), &vec![Str::lit("keep.txt"), Str::lit("sub/foo"), Str::lit("sub/skipd"), Str::lit("sub/target")]));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_90__
+end_83__
 }
 });
 }
@@ -2558,16 +2600,16 @@ end_90__
 #[test]
 fn expand_tilde_expands_bare_and_to_home_and_rejects_empty_home_or_user() {
 rt::testing::check(|| {
-assert!(matches!(expand_tilde("~", "/home/alice"), Some(text_92) if text_92 == "/home/alice"));
-assert!(matches!(expand_tilde("~/", "/home/alice"), Some(text_93) if text_93 == "/home/alice"));
-assert!(matches!(expand_tilde("~/.gitignore", "/home/alice"), Some(text_94) if text_94 == "/home/alice/.gitignore"));
-assert!(matches!(expand_tilde("~", ""), None));
-assert!(matches!(expand_tilde("~/", ""), None));
-assert!(matches!(expand_tilde("~/.gitignore", ""), None));
-assert!(matches!(expand_tilde("~bob/.gitignore", "/home/alice"), None));
-assert!(matches!(expand_tilde("/abs/ignore", ""), Some(text_95) if text_95 == "/abs/ignore"));
-assert!(matches!(expand_tilde("", "/home/alice"), None));
-assert!(matches!(parse_gitconfig_excludes("[core]\n\texcludesFile = ~\n", "/home/alice"), Some(text_96) if text_96 == "/home/alice"));
+assert!(matches!(expand_tilde("~", "/home/alice", rt::path::host_flavor()), Some(text_85) if text_85 == "/home/alice"));
+assert!(matches!(expand_tilde("~/", "/home/alice", rt::path::host_flavor()), Some(text_86) if text_86 == "/home/alice"));
+assert!(matches!(expand_tilde("~/.gitignore", "/home/alice", rt::path::host_flavor()), Some(text_87) if text_87 == "/home/alice/.gitignore"));
+assert!(matches!(expand_tilde("~", "", rt::path::host_flavor()), None));
+assert!(matches!(expand_tilde("~/", "", rt::path::host_flavor()), None));
+assert!(matches!(expand_tilde("~/.gitignore", "", rt::path::host_flavor()), None));
+assert!(matches!(expand_tilde("~bob/.gitignore", "/home/alice", rt::path::host_flavor()), None));
+assert!(matches!(expand_tilde("/abs/ignore", "", rt::path::host_flavor()), Some(text_88) if text_88 == "/abs/ignore"));
+assert!(matches!(expand_tilde("", "/home/alice", rt::path::host_flavor()), None));
+assert!(matches!(parse_gitconfig_excludes(b"[core]\n\texcludesFile = ~\n", "/home/alice"), ExcludesFile::Set(Some(home_path)) if home_path == "/home/alice"));
 Ok(())
 });
 }
@@ -2576,35 +2618,35 @@ Ok(())
 fn ignore_negations_re_include_hidden_dot_entries_exactly_like_ripgrep_hidden_filter_vs_whitelist() {
 rt::testing::check(|| {
 {
-let _layer_99 = rt::sys::SystemFs::provide();
+let _layer_91 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("hidden_neg")?;
-let end_97__ = 'defer_97: {
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".hdir")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "visible.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".env"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".env.example"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".other_hidden"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".hdir/inside.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
+let end_89__ = 'defer_89: {
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".hdir")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "visible.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".env"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".env.example"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".other_hidden"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".hdir/inside.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
 // `*.env` ignores `.env` while `!.env.example` beats the hidden filter for exactly that
 // name; `.other_hidden` and the un-whitelisted hidden directory stay out.
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("*.env\n!.env.example\n")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("*.env\n!.env.example\n")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
 assert!(same(&files(&one_root(&root)), &vec![Str::lit(".env.example"), Str::lit("visible.txt")]));
 // A bare `!` rule whitelists `!.gitignore` itself and `!.hdir/` reaches the directory's
 // children; a rule naming a child (`!.hdir/inside.txt`) cannot bypass the hidden parent.
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("!.gitignore\n!.hdir/\n")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("!.gitignore\n!.hdir/\n")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
 assert!(same(&files(&one_root(&root)), &vec![Str::lit(".gitignore"), Str::lit(".hdir/inside.txt"), Str::lit("visible.txt")]));
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("!.hdir/inside.txt\n")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("!.hdir/inside.txt\n")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
 assert!(same(&files(&one_root(&root)), &vec![Str::lit("visible.txt")]));
 // `.git` stays out of the walk unless it is explicitly whitelisted (or `--hidden` is set).
-match rt::sys::fs::write(&rt::path::join(&root, ".git/KEYFILE"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("# key\n")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".git/KEYFILE"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("# key\n")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
 assert!(same(&files(&one_root(&root)), &vec![Str::lit("visible.txt")]));
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("!.git/\n")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("!.git/\n")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
 assert!(same(&files(&one_root(&root)), &vec![Str::lit(".git/KEYFILE"), Str::lit("visible.txt")]));
 // `--no-ignore` removes the whitelist source, so the hidden filter wins again.
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("*.env\n!.env.example\n")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("*.env\n!.env.example\n")) { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
 let mut ni: Options = one_root(&root);
 ni.no_ignore = true;
 assert!(same(&files(&ni), &vec![Str::lit("visible.txt")]));
@@ -2613,22 +2655,22 @@ let mut hid: Options = one_root(&root);
 hid.hidden = true;
 assert!(same(&files(&hid), &vec![Str::lit(".env.example"), Str::lit(".gitignore"), Str::lit(".hdir/inside.txt"), Str::lit(".other_hidden"), Str::lit("visible.txt")]));
 // `.ignore` and `.rgignore` negations whitelist hidden files outside a repository too.
-let plain: Str = match fresh("hidden_neg_ignore") { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
-let end_98__ = 'defer_98: {
-match rt::sys::fs::write(&rt::path::join(&plain, "visible.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_98 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&plain, ".env.example"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_98 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&plain, ".ignore"), &bytes("!.env.example\n")) { Ok(v) => v, Err(e) => break 'defer_98 Err(e.into()) };
+let plain: Str = match fresh("hidden_neg_ignore") { Ok(v) => v, Err(e) => break 'defer_89 Err(e.into()) };
+let end_90__ = 'defer_90: {
+match rt::sys::fs::write(&rt::path::join(&plain, "visible.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&plain, ".env.example"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&plain, ".ignore"), &bytes("!.env.example\n")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
 assert!(same(&files(&one_root(&plain)), &vec![Str::lit(".env.example"), Str::lit("visible.txt")]));
-match rt::sys::fs::write(&rt::path::join(&plain, ".ignore"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_98 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&plain, ".rgignore"), &bytes("!.env.example\n")) { Ok(v) => v, Err(e) => break 'defer_98 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&plain, ".ignore"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&plain, ".rgignore"), &bytes("!.env.example\n")) { Ok(v) => v, Err(e) => break 'defer_90 Err(e.into()) };
 assert!(same(&files(&one_root(&plain)), &vec![Str::lit(".env.example"), Str::lit("visible.txt")]));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&plain);
-end_98__
+end_90__
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_97__
+end_89__
 }
 });
 }
@@ -2637,16 +2679,16 @@ end_97__
 fn a14_p1_4_git_whitelisted_by_both_options_excludes_and_gitignore_git_stays_monotonically_included() {
 rt::testing::check(|| {
 {
-let _layer_101 = rt::sys::SystemFs::provide();
+let _layer_93 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("a14_p1_4_git_mono")?;
-let end_100__ = 'defer_100: {
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git/refs")) { Ok(v) => v, Err(e) => break 'defer_100 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".git/HEAD"), &bytes("ref: refs/heads/main\n")) { Ok(v) => v, Err(e) => break 'defer_100 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".git/refs/main"), &bytes("deadbeef\n")) { Ok(v) => v, Err(e) => break 'defer_100 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "src.txt"), &bytes("ok\n")) { Ok(v) => v, Err(e) => break 'defer_100 Err(e.into()) };
+let end_92__ = 'defer_92: {
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git/refs")) { Ok(v) => v, Err(e) => break 'defer_92 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".git/HEAD"), &bytes("ref: refs/heads/main\n")) { Ok(v) => v, Err(e) => break 'defer_92 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".git/refs/main"), &bytes("deadbeef\n")) { Ok(v) => v, Err(e) => break 'defer_92 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "src.txt"), &bytes("ok\n")) { Ok(v) => v, Err(e) => break 'defer_92 Err(e.into()) };
 // Baseline (`enter_git == false`): `.gitignore` has `!.git/`, so `.git` is entered.
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("!.git/\n")) { Ok(v) => v, Err(e) => break 'defer_100 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("!.git/\n")) { Ok(v) => v, Err(e) => break 'defer_92 Err(e.into()) };
 let o1: Options = one_root(&root);
 assert!(same(&files(&o1), &vec![Str::lit(".git/HEAD"), Str::lit(".git/refs/main"), Str::lit("src.txt")]));
 // Adding `Glob.parse("!.git/")` / `Glob.parse("!.git/**")` to `Options.excludes` must be monotonic
@@ -2657,7 +2699,7 @@ assert!(same(&files(&o2), &vec![Str::lit(".git/HEAD"), Str::lit(".git/refs/main"
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_100__
+end_92__
 }
 });
 }
@@ -2755,7 +2797,7 @@ rt::testing::check(|| {
 assert!(leaf_of_bytes_in(b"a\\b", PathFlavor::Posix) == b"a\\b");
 assert!(leaf_of_bytes_in(b"/dir/a\\b", PathFlavor::Posix) == b"a\\b");
 assert!(leaf_of_bytes_in(b"C:foo", PathFlavor::Posix) == b"C:foo");
-let px_norm: Bytes = normalize_raw_path_in(b"/tmp/a\\b/./c", PathFlavor::Posix);
+let px_norm: Bytes = normalize_raw_path(b"/tmp/a\\b/./c", PathFlavor::Posix);
 assert!(&px_norm == b"/tmp/a\\b/c");
 let px_join: Bytes = join_path_bytes_in(b"/dir", b"C:foo", PathFlavor::Posix);
 assert!(&px_join == b"/dir/C:foo");
@@ -2789,64 +2831,64 @@ assert!(leaf_of_bytes_in(b"a\\b\\c", PathFlavor::Windows) == b"c");
 assert!(leaf_of_bytes_in(b"\\\\?\\C:\\Users\\Alice\\file.txt", PathFlavor::Windows) == b"file.txt");
 assert!(leaf_of_bytes_in(b"\\\\server\\share", PathFlavor::Windows) == b"\\\\server\\share");
 // Windows flavor: normalize_raw_path preserves drive prefixes, UNC shares (`\\` and `//`), and verbatim `\\?\`.
-let n1: Bytes = normalize_raw_path_in(b"C:\\Users\\Alice\\..\\Bob\\.\\repo\\", PathFlavor::Windows);
+let n1: Bytes = normalize_raw_path(b"C:\\Users\\Alice\\..\\Bob\\.\\repo\\", PathFlavor::Windows);
 assert!(&n1 == b"C:/Users/Bob/repo");
-let n2: Bytes = normalize_raw_path_in(b"C:\\..\\..\\foo", PathFlavor::Windows);
+let n2: Bytes = normalize_raw_path(b"C:\\..\\..\\foo", PathFlavor::Windows);
 assert!(&n2 == b"C:/foo");
-let n3: Bytes = normalize_raw_path_in(b"C:\\", PathFlavor::Windows);
+let n3: Bytes = normalize_raw_path(b"C:\\", PathFlavor::Windows);
 assert!(&n3 == b"C:/");
-let n4: Bytes = normalize_raw_path_in(b"a\\b\\..\\c", PathFlavor::Windows);
+let n4: Bytes = normalize_raw_path(b"a\\b\\..\\c", PathFlavor::Windows);
 assert!(&n4 == b"a/c");
-let n5: Bytes = normalize_raw_path_in(b"\\\\server\\share\\a\\..\\b", PathFlavor::Windows);
+let n5: Bytes = normalize_raw_path(b"\\\\server\\share\\a\\..\\b", PathFlavor::Windows);
 assert!(&n5 == b"//server/share/b");
-let n6: Bytes = normalize_raw_path_in(b"//server/share/../../b", PathFlavor::Windows);
+let n6: Bytes = normalize_raw_path(b"//server/share/../../b", PathFlavor::Windows);
 assert!(&n6 == b"//server/share/b");
-let n7: Bytes = normalize_raw_path_in(b"\\\\?\\C:\\Users\\Alice\\repo", PathFlavor::Windows);
+let n7: Bytes = normalize_raw_path(b"\\\\?\\C:\\Users\\Alice\\repo", PathFlavor::Windows);
 assert!(&n7 == b"\\\\?\\C:\\Users\\Alice\\repo");
 // collect_ancestors_bytes preserves C:/... prefixes and never emits bare "C:".
-let ancs_fwd: Vec<RawAncestor> = collect_ancestors_bytes_in(b"C:/Users/Alice/repo", PathFlavor::Windows);
+let ancs_fwd: Vec<RawAncestor> = collect_ancestors_bytes(b"C:/Users/Alice/repo", PathFlavor::Windows);
 assert_eq!(ancs_fwd.len() as u64, 2);
 assert!(&ancs_fwd[0].dir == b"C:/Users/Alice");
 assert!(&ancs_fwd[0].prefix == b"repo");
 assert!(&ancs_fwd[1].dir == b"C:/Users");
 assert!(&ancs_fwd[1].prefix == b"Alice/repo");
-let ancs_bs: Vec<RawAncestor> = collect_ancestors_bytes_in(b"C:\\Users\\Alice\\repo", PathFlavor::Windows);
+let ancs_bs: Vec<RawAncestor> = collect_ancestors_bytes(b"C:\\Users\\Alice\\repo", PathFlavor::Windows);
 assert_eq!(ancs_bs.len() as u64, 2);
 assert!(&ancs_bs[0].dir == b"C:\\Users\\Alice");
 assert!(&ancs_bs[1].dir == b"C:\\Users");
-assert_eq!(collect_ancestors_bytes_in(b"C:/repo", PathFlavor::Windows).len() as u64, 0);
-assert_eq!(collect_ancestors_bytes_in(b"C:/", PathFlavor::Windows).len() as u64, 0);
+assert_eq!(collect_ancestors_bytes(b"C:/repo", PathFlavor::Windows).len() as u64, 0);
+assert_eq!(collect_ancestors_bytes(b"C:/", PathFlavor::Windows).len() as u64, 0);
 // UNC ancestors stop at \\server\share (or //server/share) and NEVER emit \\server or //server!
-let ancs_unc: Vec<RawAncestor> = collect_ancestors_bytes_in(b"\\\\server\\share\\repo\\sub", PathFlavor::Windows);
+let ancs_unc: Vec<RawAncestor> = collect_ancestors_bytes(b"\\\\server\\share\\repo\\sub", PathFlavor::Windows);
 assert_eq!(ancs_unc.len() as u64, 2);
 assert!(&ancs_unc[0].dir == b"\\\\server\\share\\repo");
 assert!(&ancs_unc[1].dir == b"\\\\server\\share");
-assert_eq!(collect_ancestors_bytes_in(b"\\\\server\\share", PathFlavor::Windows).len() as u64, 0);
-let ancs_unc_fwd: Vec<RawAncestor> = collect_ancestors_bytes_in(b"//server/share/repo/sub", PathFlavor::Windows);
+assert_eq!(collect_ancestors_bytes(b"\\\\server\\share", PathFlavor::Windows).len() as u64, 0);
+let ancs_unc_fwd: Vec<RawAncestor> = collect_ancestors_bytes(b"//server/share/repo/sub", PathFlavor::Windows);
 assert_eq!(ancs_unc_fwd.len() as u64, 2);
 assert!(&ancs_unc_fwd[0].dir == b"//server/share/repo");
 assert!(&ancs_unc_fwd[1].dir == b"//server/share");
 // Verbatim \\?\C:\... ancestors preserve verbatim prefix and never emit \\?\C: or \\?\.
-let ancs_verb: Vec<RawAncestor> = collect_ancestors_bytes_in(b"\\\\?\\C:\\Users\\Alice\\repo", PathFlavor::Windows);
+let ancs_verb: Vec<RawAncestor> = collect_ancestors_bytes(b"\\\\?\\C:\\Users\\Alice\\repo", PathFlavor::Windows);
 assert_eq!(ancs_verb.len() as u64, 2);
 assert!(&ancs_verb[0].dir == b"\\\\?\\C:\\Users\\Alice");
 assert!(&ancs_verb[1].dir == b"\\\\?\\C:\\Users");
 // Absolute Windows gitdir worktree pointer resolves cleanly instead of joining onto base.
-let gd: Bytes = resolve_rel_dir_bytes_in(b"D:\\wt", "D:\\repo\\.git\\worktrees\\wt", PathFlavor::Windows);
+let gd: Bytes = resolve_rel_dir_bytes(b"D:\\wt", "D:\\repo\\.git\\worktrees\\wt", PathFlavor::Windows);
 assert!(&gd == b"D:/repo/.git/worktrees/wt");
-assert!(matches!(expand_tilde_in("~\\.gitignore", "C:/Users/Alice", PathFlavor::Windows), Some(ex) if ex == "C:/Users/Alice/.gitignore"));
-assert!(matches!(expand_tilde_in("~\\.gitignore", "/home/alice", PathFlavor::Posix), None));
+assert!(matches!(expand_tilde("~\\.gitignore", "C:/Users/Alice", PathFlavor::Windows), Some(ex) if ex == "C:/Users/Alice/.gitignore"));
+assert!(matches!(expand_tilde("~\\.gitignore", "/home/alice", PathFlavor::Posix), None));
 // resolve_global_ignore_env falls back HOME -> USERPROFILE while preferring HOME when set.
 {
-let _layer_104 = rt::sys::SystemFs::provide();
+let _layer_96 = rt::sys::SystemFs::provide();
 
 {
-let _layer_102 = WalkUserProfileEnv::provide();
+let _layer_94 = WalkUserProfileEnv::provide();
 
 assert!(matches!(resolve_global_ignore_env(), Some(p1) if p1 == "C:/Users/Alice/.config/git/ignore"));
 }
 {
-let _layer_103 = WalkHomeBeatsProfileEnv::provide();
+let _layer_95 = WalkHomeBeatsProfileEnv::provide();
 
 assert!(matches!(resolve_global_ignore_env(), Some(p2) if p2 == "/home/alice/.config/git/ignore"));
 Ok(())
@@ -2926,32 +2968,32 @@ ig.add("src\\mod", "*.tmp\n");
 let mut es: EntryScratch = EntryScratch::new();
 // Windows: src/.gitignore applies to src\nested\deep.rs, negation !keep.rs revives, MK_PATH_PREFIX matches.
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(win, &ig, b"src\\nested", b"deep.rs", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"src\\nested", b"deep.rs", EntryKind::File, &mut es, win), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(win, &ig, b"src\\nested", b"keep.rs", EntryKind::File, &mut es), Some(false)));
+assert!(matches!(ignore_verdict_entry(&ig, b"src\\nested", b"keep.rs", EntryKind::File, &mut es, win), Some(false)));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(win, &ig, b"src\\nested\\deep", b"file.txt", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"src\\nested\\deep", b"file.txt", EntryKind::File, &mut es, win), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(win, &ig, b"src\\nested\\deep\\inner", b"file.txt", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"src\\nested\\deep\\inner", b"file.txt", EntryKind::File, &mut es, win), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(win, &ig, b"build\\out", b"a.bin", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"build\\out", b"a.bin", EntryKind::File, &mut es, win), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(win, &ig, b"build\\out\\x", b"a.bin", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"build\\out\\x", b"a.bin", EntryKind::File, &mut es, win), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(win, &ig, b"src\\sub", b"app.log", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"src\\sub", b"app.log", EntryKind::File, &mut es, win), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(win, &ig, b"src\\mod\\leaf", b"x.tmp", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"src\\mod\\leaf", b"x.tmp", EntryKind::File, &mut es, win), Some(true)));
 // POSIX: literal backslash in parent_rel does NOT act as a directory separator.
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(posix, &ig, b"src\\nested", b"deep.rs", EntryKind::File, &mut es), None));
+assert!(matches!(ignore_verdict_entry(&ig, b"src\\nested", b"deep.rs", EntryKind::File, &mut es, posix), None));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(posix, &ig, b"src\\nested\\deep", b"file.txt", EntryKind::File, &mut es), None));
+assert!(matches!(ignore_verdict_entry(&ig, b"src\\nested\\deep", b"file.txt", EntryKind::File, &mut es, posix), None));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(posix, &ig, b"build\\out", b"a.bin", EntryKind::File, &mut es), None));
+assert!(matches!(ignore_verdict_entry(&ig, b"build\\out", b"a.bin", EntryKind::File, &mut es, posix), None));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(posix, &ig, b"src/nested", b"deep.rs", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"src/nested", b"deep.rs", EntryKind::File, &mut es, posix), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(posix, &ig, b"src/nested/deep", b"file.txt", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"src/nested/deep", b"file.txt", EntryKind::File, &mut es, posix), Some(true)));
 // MK_PATH_CONTAINS (**/seg/**), degenerate **///**, ancestor base, and CI fast opcodes.
 let mut igm: Ignore = Ignore::empty();
 igm.add("", "**/cache/**\n**/a/b/**\n**///**\n!**/cache/keep\n*~\npre*suf\n*q*\n");
@@ -2968,9 +3010,9 @@ assert!(matches!(igm.verdict("foo~", EntryKind::File), Some(true)));
 assert!(matches!(igm.verdict("pre_1_suf", EntryKind::File), Some(true)));
 assert!(matches!(igm.verdict("aqb", EntryKind::File), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(win, &igm, b"p\\a\\b", b"c", EntryKind::File, &mut es), Some(true)));
+assert!(matches!(ignore_verdict_entry(&igm, b"p\\a\\b", b"c", EntryKind::File, &mut es, win), Some(true)));
 es.reset();
-assert!(matches!(ignore_verdict_entry_in(posix, &igm, b"p\\a\\b", b"c", EntryKind::File, &mut es), None));
+assert!(matches!(ignore_verdict_entry(&igm, b"p\\a\\b", b"c", EntryKind::File, &mut es, posix), None));
 let mut ig_anc: Ignore = Ignore::empty();
 ig_anc.add_tiered("anc/cache", BaseKind::Ancestor, "**/cache/**\n", Tier::Gitignore);
 assert!(matches!(ig_anc.verdict("leaf.txt", EntryKind::File), Some(true)));
@@ -3068,7 +3110,7 @@ Ok(())
 fn a_directory_named_ignore_gitignore_or_rgignore_is_walked_quietly_as_plain_directories() {
 rt::testing::check(|| {
 {
-let _layer_106 = rt::sys::SystemFs::provide();
+let _layer_97 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("ignoredirs")?;
 rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git"))?;
@@ -3079,16 +3121,8 @@ rt::sys::fs::write(&rt::path::join(&root, ".ignore/kept.txt"), &bytes("x"))?;
 rt::sys::fs::write(&rt::path::join(&root, "ok.txt"), &bytes("x"))?;
 let mut opts: Options = one_root(&root);
 opts.hidden = true;
-let mut w: Walk = Walk::new(&opts);
-let mut got: Vec<Str> = Vec::new();
-loop {
-match w.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-got.push(e.rel);
-},
-None => break,
-}
-}
+let mut w: Walk = Walk::new(opts);
+let got: Vec<Str> = collect_walk_files(&mut w);
 // The three directories are walked (so their contents appear), never opened as rules.
 assert!(got.iter().any(|item__| item__ == ".ignore/kept.txt"));
 assert!(got.iter().any(|item__| item__ == "ok.txt"));
@@ -3114,21 +3148,21 @@ n
 fn granular_ignore_options_drop_exactly_one_source_each_dot_files_global_git_info_exclude() {
 rt::testing::check(|| {
 {
-let _layer_113 = rt::sys::SystemFs::provide();
+let _layer_104 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("granular_ignore")?;
-let end_108__ = 'defer_108: {
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git/info")) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("git.txt\n")) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".git/info/exclude"), &bytes("excluded.txt\n")) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".ignore"), &bytes("dotignore.txt\n")) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".rgignore"), &bytes("rgignore.txt\n")) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
+let end_99__ = 'defer_99: {
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git/info")) { Ok(v) => v, Err(e) => break 'defer_99 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("git.txt\n")) { Ok(v) => v, Err(e) => break 'defer_99 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".git/info/exclude"), &bytes("excluded.txt\n")) { Ok(v) => v, Err(e) => break 'defer_99 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".ignore"), &bytes("dotignore.txt\n")) { Ok(v) => v, Err(e) => break 'defer_99 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".rgignore"), &bytes("rgignore.txt\n")) { Ok(v) => v, Err(e) => break 'defer_99 Err(e.into()) };
 // The global ignore file lives outside the root (as a real global ignore does).
 let global: Str = rt::text(&[&root, &"-global"]);
-let end_109__ = 'defer_109: {
-match rt::sys::fs::write(&global, &bytes("global.txt\n")) { Ok(v) => v, Err(e) => break 'defer_109 Err(e.into()) };
+let end_100__ = 'defer_100: {
+match rt::sys::fs::write(&global, &bytes("global.txt\n")) { Ok(v) => v, Err(e) => break 'defer_100 Err(e.into()) };
 for &n in ["git.txt", "excluded.txt", "dotignore.txt", "rgignore.txt", "global.txt", "keep.txt"].iter() {
-match rt::sys::fs::write(&rt::path::join(&root, n), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_109 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, n), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_100 Err(e.into()) };
 }
 let mut base: Options = one_root(&root);
 base.global_ignore = Some(global.clone());
@@ -3149,11 +3183,11 @@ no_dot_all.ignore.no_ignore_global = true;
 assert!(same(&files(&no_dot_all), &vec![Str::lit("dotignore.txt"), Str::lit("excluded.txt"), Str::lit("global.txt"), Str::lit("keep.txt"), Str::lit("rgignore.txt")]));
 // --require-git restores the default after --no-require-git: `Always` applies a
 // .gitignore outside a repository, and `RepoOnly` (passed again) stops applying it.
-let loose: Str = match fresh("granular_require_git") { Ok(v) => v, Err(e) => break 'defer_109 Err(e.into()) };
-let end_111__ = 'defer_111: {
-match rt::sys::fs::write(&rt::path::join(&loose, ".gitignore"), &bytes("loose.txt\n")) { Ok(v) => v, Err(e) => break 'defer_111 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&loose, "loose.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_111 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&loose, "keep.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_111 Err(e.into()) };
+let loose: Str = match fresh("granular_require_git") { Ok(v) => v, Err(e) => break 'defer_100 Err(e.into()) };
+let end_102__ = 'defer_102: {
+match rt::sys::fs::write(&rt::path::join(&loose, ".gitignore"), &bytes("loose.txt\n")) { Ok(v) => v, Err(e) => break 'defer_102 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&loose, "loose.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_102 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&loose, "keep.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_102 Err(e.into()) };
 let mut no_git: Options = one_root(&loose);
 no_git.gitignore = GitIgnorePolicy::Always;
 assert!(same(&files(&no_git), &vec![Str::lit("keep.txt")]));
@@ -3162,19 +3196,19 @@ assert!(same(&files(&require_git), &vec![Str::lit("keep.txt"), Str::lit("loose.t
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&loose);
-end_111__
+end_102__
 };
 {
-let _ = match 'try_112: {
-match rt::sys::fs::remove(&global) { Ok(v) => v, Err(e) => break 'try_112 Err(e) };
+let _ = match 'try_103: {
+match rt::sys::fs::remove(&global) { Ok(v) => v, Err(e) => break 'try_103 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(IoError { .. }) => false, };
 
 }
-end_109__
+end_100__
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_108__
+end_99__
 }
 });
 }
@@ -3183,15 +3217,15 @@ end_108__
 fn ignore_file_case_insensitive_folds_every_ignore_rule_while_the_default_stays_case_sensitive() {
 rt::testing::check(|| {
 {
-let _layer_116 = rt::sys::SystemFs::provide();
+let _layer_107 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("fold_ignore")?;
-let end_114__ = 'defer_114: {
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git")) { Ok(v) => v, Err(e) => break 'defer_114 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, "sub")) { Ok(v) => v, Err(e) => break 'defer_114 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("*.TXT\nSub/*.LOG\n")) { Ok(v) => v, Err(e) => break 'defer_114 Err(e.into()) };
+let end_105__ = 'defer_105: {
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git")) { Ok(v) => v, Err(e) => break 'defer_105 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, "sub")) { Ok(v) => v, Err(e) => break 'defer_105 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("*.TXT\nSub/*.LOG\n")) { Ok(v) => v, Err(e) => break 'defer_105 Err(e.into()) };
 for &n in ["lower.txt", "upper.TXT", "keep.md", "sub/a.log", "sub/B.LOG"].iter() {
-match rt::sys::fs::write(&rt::path::join(&root, n), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_114 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, n), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_105 Err(e.into()) };
 }
 // Case-sensitive: `*.TXT` hides exactly `upper.TXT`; the anchored `Sub/*.LOG` matches no
 // directory named `sub`.
@@ -3202,7 +3236,7 @@ assert!(same(&files(&folded), &vec![Str::lit("keep.md")]));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_114__
+end_105__
 }
 });
 }
@@ -3211,17 +3245,17 @@ end_114__
 fn ignore_file_case_insensitive_never_rewrites_entry_paths_case_survives_a_folded_rule_scan() {
 rt::testing::check(|| {
 {
-let _layer_118 = rt::sys::SystemFs::provide();
+let _layer_109 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("fold_rel_case")?;
-let end_117__ = 'defer_117: {
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git")) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, "Sub")) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+let end_108__ = 'defer_108: {
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git")) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, "Sub")) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
 // A multi-segment rule forces the walk to materialize the joined relative path; it does
 // not match, so the emitted path must still be the caller's exact bytes.
-match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("other/foo.txt\n")) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "Sub/Keep.MD"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "Sub/other.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_117 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".gitignore"), &bytes("other/foo.txt\n")) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "Sub/Keep.MD"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "Sub/other.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_108 Err(e.into()) };
 let mut folded: Options = one_root(&root);
 folded.ignore.ignore_file_case_insensitive = true;
 // `files` records `Entry.rel`, so the exact-case list is the scratch-leak pin: a folded
@@ -3230,7 +3264,7 @@ assert!(same(&files(&folded), &vec![Str::lit("Sub/Keep.MD"), Str::lit("Sub/other
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_117__
+end_108__
 }
 });
 }
@@ -3309,9 +3343,9 @@ assert!(base_ig.ignored("Sub/A.TXT", EntryKind::File));
 assert!(!base_ig.ignored("sub/a.md", EntryKind::File));
 assert!(!base_ig.ignored("other/c.txt", EntryKind::File));
 let mut es: EntryScratch = EntryScratch::new();
-assert!(matches!(ignore_verdict_entry(&base_ig, b"sub", b"a.txt", EntryKind::File, &mut es), Some(true)));
-assert!(matches!(ignore_verdict_entry(&base_ig, b"sub/deep", b"b.txt", EntryKind::File, &mut es), Some(true)));
-assert!(matches!(ignore_verdict_entry(&base_ig, b"sub", b"a.md", EntryKind::File, &mut es), None));
+assert!(matches!(ignore_verdict_entry(&base_ig, b"sub", b"a.txt", EntryKind::File, &mut es, rt::path::host_flavor()), Some(true)));
+assert!(matches!(ignore_verdict_entry(&base_ig, b"sub/deep", b"b.txt", EntryKind::File, &mut es, rt::path::host_flavor()), Some(true)));
+assert!(matches!(ignore_verdict_entry(&base_ig, b"sub", b"a.md", EntryKind::File, &mut es, rt::path::host_flavor()), None));
 // Default stays case-sensitive on both axes.
 let mut plain: Ignore = Ignore::empty();
 plain.add("Sub", "*.txt\n");
@@ -3330,18 +3364,18 @@ Ok(())
 fn ignore_file_case_insensitive_folds_git_info_exclude_and_the_global_gitignore_through_walk() {
 rt::testing::check(|| {
 {
-let _layer_121 = rt::sys::SystemFs::provide();
+let _layer_112 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("fold_exclude")?;
-let end_119__ = 'defer_119: {
-let global: Str = match fresh("fold_global_ignore") { Ok(v) => v, Err(e) => break 'defer_119 Err(e.into()) };
-let end_120__ = 'defer_120: {
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git/info")) { Ok(v) => v, Err(e) => break 'defer_120 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, ".git/info/exclude"), &bytes("BUILD.LOG\n")) { Ok(v) => v, Err(e) => break 'defer_120 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&global, "ignore"), &bytes("GLOBAL.TMP\n")) { Ok(v) => v, Err(e) => break 'defer_120 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "build.log"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_120 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "global.tmp"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_120 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "keep.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_120 Err(e.into()) };
+let end_110__ = 'defer_110: {
+let global: Str = match fresh("fold_global_ignore") { Ok(v) => v, Err(e) => break 'defer_110 Err(e.into()) };
+let end_111__ = 'defer_111: {
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git/info")) { Ok(v) => v, Err(e) => break 'defer_111 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, ".git/info/exclude"), &bytes("BUILD.LOG\n")) { Ok(v) => v, Err(e) => break 'defer_111 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&global, "ignore"), &bytes("GLOBAL.TMP\n")) { Ok(v) => v, Err(e) => break 'defer_111 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "build.log"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_111 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "global.tmp"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_111 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "keep.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_111 Err(e.into()) };
 let mut plain: Options = one_root(&root);
 plain.global_ignore = Some(rt::path::join(&global, "ignore"));
 assert!(same(&files(&plain), &vec![Str::lit("build.log"), Str::lit("global.tmp"), Str::lit("keep.txt")]));
@@ -3353,10 +3387,10 @@ assert!(same(&files(&folded), &vec![Str::lit("keep.txt")]));
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&global);
-end_120__
+end_111__
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_119__
+end_110__
 }
 });
 }
@@ -3365,20 +3399,20 @@ end_119__
 fn an_explicit_non_regular_root_operand_is_yielded_matching_rg_files_dev_null() {
 rt::testing::check(|| {
 {
-let _layer_123 = rt::sys::SystemFs::provide();
+let _layer_114 = rt::sys::SystemFs::provide();
 
 let present: bool = rt::sys::fs::exists("/dev/null")?;
 if !present {
 return Ok(());
 }
 // Walk yields the operand once, relative path empty, and never as a directory.
-let mut w: Walk = Walk::new(&one_root("/dev/null"));
+let mut w: Walk = Walk::new(one_root("/dev/null"));
 let mut seen: u64 = 0;
 loop {
 match w.next() {
 Some(e) => {
 seen += 1;
-assert!(!matches!(e.kind, FileKind::Dir) && e.rel.is_empty() && e.name == "null");
+assert!(!matches!(e.kind, FileKind::Dir) && e.rel.len() == 0 && e.name.eq_bytes(b"null"));
 },
 None => break,
 }
@@ -3393,21 +3427,21 @@ Ok(())
 fn darwin_s_bulk_listing_names_every_entry_from_the_kernel_record_and_keeps_s_ifmt_whole() {
 rt::testing::check(|| {
 {
-let _layer_126 = rt::sys::SystemFs::provide();
+let _layer_117 = rt::sys::SystemFs::provide();
 
 let root: Str = fresh("bulk-meta")?;
-let end_124__ = 'defer_124: {
-match rt::sys::fs::write(&rt::path::join(&root, "a.bin"), &bytes("12345")) { Ok(v) => v, Err(e) => break 'defer_124 Err(e.into()) };
-match rt::sys::fs::make_dir_all(&rt::path::join(&root, "sub")) { Ok(v) => v, Err(e) => break 'defer_124 Err(e.into()) };
-match rt::sys::fs::write(&rt::path::join(&root, "sub/inner.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_124 Err(e.into()) };
-let dir: DirFd = match rt::DirFd::open_dir(&root) { Ok(v) => v, Err(e) => break 'defer_124 Err(e.into()) };
+let end_115__ = 'defer_115: {
+match rt::sys::fs::write(&rt::path::join(&root, "a.bin"), &bytes("12345")) { Ok(v) => v, Err(e) => break 'defer_115 Err(e.into()) };
+match rt::sys::fs::make_dir_all(&rt::path::join(&root, "sub")) { Ok(v) => v, Err(e) => break 'defer_115 Err(e.into()) };
+match rt::sys::fs::write(&rt::path::join(&root, "sub/inner.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_115 Err(e.into()) };
+let dir: DirFd = match rt::DirFd::open_dir(&root) { Ok(v) => v, Err(e) => break 'defer_115 Err(e.into()) };
 let mut dir_scope = Scoped::new(dir, rt::DirFd::close_quiet);
 let dir = &mut *dir_scope;
 let cfg: RawListConfig = RawListConfig { sort_entries: true, want_meta: true, scan_ignore_dots: true, files_and_dirs_only: false, drop_hidden: false, drop_hidden_dirs: false, nul_terminate: false, filter_files: false, follow: false };
 let mut names: Bytes = Bytes::new();
 let mut items: Vec<RawDirItem> = Vec::new();
 let mut dent: Bytes = vec![0; RAW_BULK_CHUNK as usize];
-let _ = match list_dir_raw(dir, cfg, |_leaf| true, &mut dent, &mut names, &mut items) { Ok(v) => v, Err(e) => break 'defer_124 Err(e.into()) };
+let _ = match list_dir_raw(dir, cfg, |_leaf| true, &mut dent, &mut names, &mut items) { Ok(v) => v, Err(e) => break 'defer_115 Err(e.into()) };
 let mut saw_file: bool = false;
 let mut saw_dir: bool = false;
 for i in 0..items.len() as u64 {
@@ -3433,7 +3467,7 @@ assert!(saw_file && saw_dir);
 Ok(())
 };
 let _ = rt::sys::fs::remove_tree(&root);
-end_124__
+end_115__
 }
 });
 }
@@ -3466,15 +3500,15 @@ Ok(())
 }
 
 pub(crate) fn build_hidden_tag_memfs() -> MemFs {
-match 'try_127: {
+match 'try_118: {
 let mut fs: MemFs = rt::MemFs::new();
-match rt::MemFs::make_dir_all(&mut fs, "/repo/.git") { Ok(v) => v, Err(e) => break 'try_127 Err(e) };
-match rt::MemFs::make_dir_all(&mut fs, "/repo/hdir") { Ok(v) => v, Err(e) => break 'try_127 Err(e) };
-match rt::MemFs::write(&mut fs, "/repo/.gitignore", &bytes("*.log\n")) { Ok(v) => v, Err(e) => break 'try_127 Err(e) };
-match rt::MemFs::write(&mut fs, "/repo/plain.txt", &bytes("x")) { Ok(v) => v, Err(e) => break 'try_127 Err(e) };
-match rt::MemFs::write(&mut fs, "/repo/secret.txt", &bytes("x")) { Ok(v) => v, Err(e) => break 'try_127 Err(e) };
-match rt::MemFs::write(&mut fs, "/repo/ign_secret.log", &bytes("x")) { Ok(v) => v, Err(e) => break 'try_127 Err(e) };
-match rt::MemFs::write(&mut fs, "/repo/hdir/inside.txt", &bytes("x")) { Ok(v) => v, Err(e) => break 'try_127 Err(e) };
+match rt::MemFs::make_dir_all(&mut fs, "/repo/.git") { Ok(v) => v, Err(e) => break 'try_118 Err(e) };
+match rt::MemFs::make_dir_all(&mut fs, "/repo/hdir") { Ok(v) => v, Err(e) => break 'try_118 Err(e) };
+match rt::MemFs::write(&mut fs, "/repo/.gitignore", &bytes("*.log\n")) { Ok(v) => v, Err(e) => break 'try_118 Err(e) };
+match rt::MemFs::write(&mut fs, "/repo/plain.txt", &bytes("x")) { Ok(v) => v, Err(e) => break 'try_118 Err(e) };
+match rt::MemFs::write(&mut fs, "/repo/secret.txt", &bytes("x")) { Ok(v) => v, Err(e) => break 'try_118 Err(e) };
+match rt::MemFs::write(&mut fs, "/repo/ign_secret.log", &bytes("x")) { Ok(v) => v, Err(e) => break 'try_118 Err(e) };
+match rt::MemFs::write(&mut fs, "/repo/hdir/inside.txt", &bytes("x")) { Ok(v) => v, Err(e) => break 'try_118 Err(e) };
 Ok(fs)
 } { Ok(v) => v, Err(IoError { .. }) => rt::MemFs::new(), }
 }
@@ -3636,7 +3670,7 @@ Err(rt::sys::io(IoKind::Invalid, ""))
 fn walk_honors_direntry_hidden_hides_by_default_shows_with_hidden_true_while_respecting_gitignore_keeps_explicit_root() {
 rt::testing::check(|| {
 {
-let _layer_129 = HiddenTagFs::provide();
+let _layer_120 = HiddenTagFs::provide();
 
 assert!(same(&files(&one_root("/repo")), &vec![Str::lit("plain.txt")]));
 let mut no_ig: Options = one_root("/repo");
@@ -3685,15 +3719,15 @@ Ok(())
 fn ignore_files_skip_fifos_dev_zero_symlinks_and_oversized_files_without_hanging_or_oom_while_still_following_valid_symlink() {
 rt::testing::check(|| {
 {
-let _layer_135 = rt::sys::SystemFs::provide();
-let _layer_136 = rt::sys::SystemEnv::provide();
-let _layer_137 = rt::sys::SystemProcess::provide();
+let _layer_123 = rt::sys::SystemFs::provide();
+let _layer_124 = rt::sys::SystemEnv::provide();
+let _layer_125 = rt::sys::SystemProcess::provide();
 
 let td: TempDir = rt::TempDir::with_prefix("walk-ignore-hostile")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
 let td = &mut *td_scope;
 let root: Str = rt::TempDir::path(td);
-// 1. FIFO named .gitignore / .ignore / .rgignore must never hang Walk or RawWalk.
+// 1. FIFO named .gitignore / .ignore / .rgignore must never hang Walk.next or Walk.next_raw.
 let fifo_dir: Str = rt::path::join(&root, "fifo_case");
 rt::sys::fs::make_dir_all(&fifo_dir.clone())?;
 rt::sys::write_text(&rt::path::join(&fifo_dir, "keep.c"), "int a;\n")?;
@@ -3705,20 +3739,11 @@ let _ = rt::sys::process::run(&cmd)?;
 let mut wo_fifo: Options = one_root(&fifo_dir.clone());
 wo_fifo.gitignore = GitIgnorePolicy::Always;
 assert!(same(&files(&wo_fifo), &vec![Str::lit("keep.c")]));
-let mut rw_fifo: RawWalk = RawWalk::new(&RawOptions { roots: vec![raw_bytes_from_str(&fifo_dir.clone())], gitignore: GitIgnorePolicy::Always, tool: ToolIgnore::Rgignore, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, ignore: IgnoreOptions::default(), one_file_system: false });
-let mut got_fifo: Vec<Str> = Vec::new();
-loop {
-match rw_fifo.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-got_fifo.push(lossy_path_bytes(&e.rel));
-},
-None => break,
-}
-}
-assert!(same(&got_fifo, &vec![Str::lit("keep.c")]));
+let mut rw_fifo: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_owned_bytes(raw_bytes_from_str(&fifo_dir.clone()))], gitignore: GitIgnorePolicy::Always, tool: ToolIgnore::Rgignore, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, ignore: IgnoreOptions::default(), one_file_system: false });
+assert!(same(&collect_raw_files(&mut rw_fifo), &vec![Str::lit("keep.c")]));
 assert!(matches!(read_ignore_file_fs(&rt::path::join(&fifo_dir, ".gitignore")), IgnoreRead::Skipped));
 assert!(matches!(read_ignore_path_bytes(rt::path::join(&fifo_dir, ".gitignore").as_bytes())?, None));
-// 2. Symlink to /dev/zero as .gitignore must never OOM or trap Walk or RawWalk.
+// 2. Symlink to /dev/zero as .gitignore must never OOM or trap Walk.next or Walk.next_raw.
 let zero_dir: Str = rt::path::join(&root, "zero_case");
 rt::sys::fs::make_dir_all(&zero_dir.clone())?;
 rt::sys::write_text(&rt::path::join(&zero_dir, "keep.c"), "int b;\n")?;
@@ -3730,17 +3755,8 @@ let _ = rt::sys::process::run(&ln_zero)?;
 let mut wo_zero: Options = one_root(&zero_dir.clone());
 wo_zero.gitignore = GitIgnorePolicy::Always;
 assert!(same(&files(&wo_zero), &vec![Str::lit("keep.c")]));
-let mut rw_zero: RawWalk = RawWalk::new(&RawOptions { roots: vec![raw_bytes_from_str(&zero_dir.clone())], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
-let mut got_zero: Vec<Str> = Vec::new();
-loop {
-match rw_zero.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-got_zero.push(lossy_path_bytes(&e.rel));
-},
-None => break,
-}
-}
-assert!(same(&got_zero, &vec![Str::lit("keep.c")]));
+let mut rw_zero: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_owned_bytes(raw_bytes_from_str(&zero_dir.clone()))], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
+assert!(same(&collect_raw_files(&mut rw_zero), &vec![Str::lit("keep.c")]));
 assert!(matches!(read_ignore_file_fs(&rt::path::join(&zero_dir, ".gitignore")), IgnoreRead::Skipped));
 assert!(matches!(read_ignore_path_bytes(rt::path::join(&zero_dir, ".gitignore").as_bytes())?, None));
 // 3. Oversized sparse regular .gitignore (> MAX_IGNORE_FILE_BYTES) is skipped cleanly.
@@ -3750,13 +3766,13 @@ rt::sys::write_text(&rt::path::join(&big_dir, "keep.c"), "int c;\n")?;
 let big_ig: Str = rt::path::join(&big_dir, ".gitignore");
 {
 let bfd: Fd = rt::sys::fs::open(&big_ig.clone(), OpenHow::Truncate)?;
-let end_133__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_133: {
+let end_122__: rt::Flow<_, _, std::convert::Infallible, std::convert::Infallible> = 'defer_122: {
 rt::Flow::Value({
-match rt::sys::fs::truncate(bfd, MAX_IGNORE_FILE_BYTES + 4096) { Ok(v) => v, Err(e) => break 'defer_133 rt::Flow::Return(Err(e.into())) };
+match rt::sys::fs::truncate(bfd, MAX_IGNORE_FILE_BYTES + 4096) { Ok(v) => v, Err(e) => break 'defer_122 rt::Flow::Return(Err(e.into())) };
 })
 };
 let _ = rt::sys::fs::close(bfd);
-match end_133__ {
+match end_122__ {
 rt::Flow::Value(()) => {},
 rt::Flow::Return(v) => return v,
 }
@@ -3781,17 +3797,8 @@ let _ = rt::sys::process::run(&ln_ok)?;
 let mut wo_sym: Options = one_root(&sym_dir.clone());
 wo_sym.gitignore = GitIgnorePolicy::Always;
 assert!(same(&files(&wo_sym), &vec![Str::lit("keep.c")]));
-let mut rw_sym: RawWalk = RawWalk::new(&RawOptions { roots: vec![raw_bytes_from_str(&sym_dir)], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
-let mut got_sym: Vec<Str> = Vec::new();
-loop {
-match rw_sym.next() {
-Some(e) => if matches!(e.kind, FileKind::File) {
-got_sym.push(lossy_path_bytes(&e.rel));
-},
-None => break,
-}
-}
-assert!(same(&got_sym, &vec![Str::lit("keep.c")]));
+let mut rw_sym: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_owned_bytes(raw_bytes_from_str(&sym_dir))], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
+assert!(same(&collect_raw_files(&mut rw_sym), &vec![Str::lit("keep.c")]));
 Ok(())
 }
 });
@@ -3816,7 +3823,7 @@ rt::push_byte(&mut cafe, 0xe9);
 rt::push_bytes(&mut cafe, ".txt".as_bytes());
 assert!(matches!(ig.verdict_bytes(&cafe, EntryKind::File), Some(false)));
 let mut sc: EntryScratch = EntryScratch::new();
-assert!(matches!(ignore_verdict_entry(&ig, b"", &cafe, EntryKind::File, &mut sc), Some(false)));
+assert!(matches!(ignore_verdict_entry(&ig, b"", &cafe, EntryKind::File, &mut sc, rt::path::host_flavor()), Some(false)));
 // A later raw rule overrides the UTF-8 negation again, a subsequent child UTF-8 rule overrides
 // that raw rule, and rewind restores the prior verdict and sequence state.
 let mark: (u64, u64) = ig.mark();
@@ -3833,31 +3840,31 @@ rt::push_byte(&mut sub_cafe, 0xe9);
 rt::push_bytes(&mut sub_cafe, ".txt".as_bytes());
 assert!(matches!(ig.verdict_bytes(&sub_cafe, EntryKind::File), Some(false)));
 sc.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"sub", &cafe, EntryKind::File, &mut sc), Some(false)));
+assert!(matches!(ignore_verdict_entry(&ig, b"sub", &cafe, EntryKind::File, &mut sc, rt::path::host_flavor()), Some(false)));
 ig.rewind(mark);
 assert!(matches!(ig.verdict_bytes(&cafe, EntryKind::File), Some(false)));
 Ok(())
 });
 }
 
-pub(crate) fn collect_raw_files(w: &mut RawWalk) -> Vec<Str> {
+pub(crate) fn collect_raw_files(w: &mut Walk) -> Vec<Str> {
 let mut out: Vec<Str> = Vec::new();
-while let Some(e) = w.next() {
+while let Some(e) = w.next_raw() {
 if matches!(e.kind, FileKind::File) {
-out.push(lossy_path_bytes(&e.rel));
+out.push(lossy_path_bytes(e.rel.view_of()));
 }
 }
 out
 }
 
 #[test]
-fn walkcfg_defaults_tool_to_rgignore_and_rawwalk_honors_rawoptions_tool_without_sync_tool() {
+fn walkcfg_defaults_tool_to_rgignore_and_walk_honors_options_tool_without_sync_tool() {
 rt::testing::check(|| {
 let default_cfg = WalkCfg { hidden: false, no_ignore: false, max_depth: None, enter_git: false, tool: ToolIgnore::Rgignore };
 assert!(matches!(default_cfg.tool, ToolIgnore::Rgignore));
 {
-let _layer_139 = rt::sys::SystemFs::provide();
-let _layer_140 = rt::sys::SystemEnv::provide();
+let _layer_127 = rt::sys::SystemFs::provide();
+let _layer_128 = rt::sys::SystemEnv::provide();
 
 let td = rt::TempDir::with_prefix("walk-tool-cfg")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -3867,13 +3874,13 @@ rt::sys::write_text(&rt::path::join(&root, ".gitignore"), "*.log\n")?;
 rt::sys::write_text(&rt::path::join(&root, "a.log"), "x")?;
 rt::sys::write_text(&rt::path::join(&root, ".hidden.log"), "x")?;
 rt::sys::write_text(&rt::path::join(&root, "keep.txt"), "x")?;
-let rg_opts = RawOptions { roots: vec![raw_bytes_from_str(&root)], gitignore: GitIgnorePolicy::Always, excludes: vec![Glob::parse("!*.log")], sorted: true, hidden: false, no_ignore: false, max_depth: None, enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false };
-let mut rw_rg = RawWalk::new(&rg_opts);
+let rg_opts = Options { roots: vec![rt::OsPath::from_owned_bytes(raw_bytes_from_str(&root))], gitignore: GitIgnorePolicy::Always, excludes: vec![Glob::parse("!*.log")], sorted: true, hidden: false, no_ignore: false, max_depth: None, enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false };
+let mut rw_rg = Walk::new(rg_opts);
 assert!(same(&collect_raw_files(&mut rw_rg), &vec![Str::lit(".hidden.log"), Str::lit("a.log"), Str::lit("keep.txt")]));
-let fd_opts = RawOptions { roots: vec![raw_bytes_from_str(&root)], gitignore: GitIgnorePolicy::Always, excludes: vec![Glob::parse("!*.log")], tool: ToolIgnore::FdIgnore, sorted: true, hidden: false, no_ignore: false, max_depth: None, enter_git: false, global_ignore: None, ignore: IgnoreOptions::default(), one_file_system: false };
-let mut rw_fd = RawWalk::new(&fd_opts);
+let fd_opts = Options { roots: vec![rt::OsPath::from_owned_bytes(raw_bytes_from_str(&root))], gitignore: GitIgnorePolicy::Always, excludes: vec![Glob::parse("!*.log")], tool: ToolIgnore::FdIgnore, sorted: true, hidden: false, no_ignore: false, max_depth: None, enter_git: false, global_ignore: None, ignore: IgnoreOptions::default(), one_file_system: false };
+let mut rw_fd = Walk::new(fd_opts);
 assert!(same(&collect_raw_files(&mut rw_fd), &vec![Str::lit("keep.txt")]));
-let mut rw_mut = RawWalk::new(&RawOptions { roots: vec![raw_bytes_from_str(&root)], gitignore: GitIgnorePolicy::Always, excludes: vec![Glob::parse("!*.log")], sorted: true, hidden: false, no_ignore: false, max_depth: None, enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
+let mut rw_mut = Walk::new(Options { roots: vec![rt::OsPath::from_owned_bytes(raw_bytes_from_str(&root))], gitignore: GitIgnorePolicy::Always, excludes: vec![Glob::parse("!*.log")], sorted: true, hidden: false, no_ignore: false, max_depth: None, enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
 rw_mut.opts.tool = ToolIgnore::FdIgnore;
 assert!(same(&collect_raw_files(&mut rw_mut), &vec![Str::lit("keep.txt")]));
 Ok(())
@@ -3953,18 +3960,18 @@ let outer_raw_only: Bytes = raw_byte_name("caf", 0xe9, ".tmp\n");
 ig_only.add_bytes_tiered_raw(b"", BaseKind::UnderRoot, &outer_raw_only, Tier::Gitignore);
 assert!(ig_only.rules.is_empty() && ig_only.raw_rules.len() == 1);
 assert!(matches!(ig_only.verdict_bytes(&cafe, EntryKind::File), Some(true)));
-assert!(matches!(ignore_verdict_entry(&ig_only, b"sub", &cafe, EntryKind::File, &mut sc), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig_only, b"sub", &cafe, EntryKind::File, &mut sc, rt::path::host_flavor()), Some(true)));
 let m_only: (u64, u64) = ig_only.mark();
 let prev_only: u64 = ig_only.enter_repo();
 assert!(prev_only == 0 && ig_only.peek_repo() == 1);
 assert!(matches!(ig_only.verdict_bytes(&sub_cafe, EntryKind::File), None));
 sc.reset();
-assert!(matches!(ignore_verdict_entry(&ig_only, b"sub", &cafe, EntryKind::File, &mut sc), None));
+assert!(matches!(ignore_verdict_entry(&ig_only, b"sub", &cafe, EntryKind::File, &mut sc, rt::path::host_flavor()), None));
 let inner_raw: Bytes = raw_byte_name("in", 0xe9, ".tmp\n");
 ig_only.add_bytes_tiered_raw(b"sub", BaseKind::UnderRoot, &inner_raw, Tier::Gitignore);
 assert!(matches!(ig_only.verdict_bytes(&sub_inner, EntryKind::File), Some(true)));
 sc.reset();
-assert!(matches!(ignore_verdict_entry(&ig_only, b"sub", &inner_leaf, EntryKind::File, &mut sc), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig_only, b"sub", &inner_leaf, EntryKind::File, &mut sc, rt::path::host_flavor()), Some(true)));
 assert!(matches!(ig_only.verdict_bytes(&sub_cafe, EntryKind::File), None));
 ig_only.rewind(m_only);
 ig_only.restore_repo(prev_only);
@@ -4001,28 +4008,28 @@ ig.add_bytes_tiered_raw(b"", BaseKind::UnderRoot, &rg_raw, Tier::Rgignore);
 ig.add_bytes_tiered_raw(b"", BaseKind::UnderRoot, &fd_raw, Tier::FdIgnore);
 // skip_git masks Gitignore and Exclude raw rules even at git_floor == 0, keeping non-git tiers.
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry(&ig, b"", &trail, EntryKind::File, true, &mut sc), None));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"", &trail, EntryKind::File, true, &mut sc, rt::path::host_flavor()), None));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry(&ig, b"", &excl_leaf, EntryKind::File, true, &mut sc), None));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"", &excl_leaf, EntryKind::File, true, &mut sc, rt::path::host_flavor()), None));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry(&ig, b"", &dot_leaf, EntryKind::File, true, &mut sc), Some((3, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"", &dot_leaf, EntryKind::File, true, &mut sc, rt::path::host_flavor()), Some((3, true))));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry(&ig, b"", &glob_leaf, EntryKind::File, true, &mut sc), Some((0, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"", &glob_leaf, EntryKind::File, true, &mut sc, rt::path::host_flavor()), Some((0, true))));
 let m_outer: (u64, u64) = ig.mark();
 let prev_mid: u64 = ig.enter_repo();
 assert!(prev_mid == 0 && ig.peek_repo() == 7);
 assert!(matches!(ig.verdict_bytes(b"mid/a.outer", EntryKind::File), None));
 assert!(matches!(ig.verdict_bytes(&mid_trail, EntryKind::File), None));
 sc.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"mid", &excl_leaf, EntryKind::File, &mut sc), None));
+assert!(matches!(ignore_verdict_entry(&ig, b"mid", &excl_leaf, EntryKind::File, &mut sc, rt::path::host_flavor()), None));
 sc.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"mid", &glob_leaf, EntryKind::File, &mut sc), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"mid", &glob_leaf, EntryKind::File, &mut sc, rt::path::host_flavor()), Some(true)));
 sc.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"mid", &dot_leaf, EntryKind::File, &mut sc), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"mid", &dot_leaf, EntryKind::File, &mut sc, rt::path::host_flavor()), Some(true)));
 sc.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"mid", &rg_leaf, EntryKind::File, &mut sc), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"mid", &rg_leaf, EntryKind::File, &mut sc, rt::path::host_flavor()), Some(true)));
 sc.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"mid", &fd_leaf, EntryKind::File, &mut sc), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"mid", &fd_leaf, EntryKind::File, &mut sc, rt::path::host_flavor()), Some(true)));
 let mut mid_mix: Bytes = Bytes::new();
 rt::push_bytes(&mut mid_mix, "*.mid\nmid".as_bytes());
 rt::push_byte(&mut mid_mix, 0xe9);
@@ -4039,7 +4046,7 @@ let deep_raw: Bytes = raw_byte_name("deep", 0xe9, ".tmp\n");
 ig.add_bytes_tiered_raw(b"mid/deep", BaseKind::UnderRoot, &deep_raw, Tier::Gitignore);
 assert!(matches!(ig.verdict_bytes(&deep_path, EntryKind::File), Some(true)));
 sc.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"mid/deep", &mid_leaf, EntryKind::File, &mut sc), None));
+assert!(matches!(ignore_verdict_entry(&ig, b"mid/deep", &mid_leaf, EntryKind::File, &mut sc, rt::path::host_flavor()), None));
 // Rewind + restore back to mid: mid rules return, outer git rules remain masked.
 ig.rewind(m_mid);
 ig.restore_repo(prev_deep);
@@ -4056,7 +4063,7 @@ assert_eq!(ig.peek_repo(), 0);
 assert!(matches!(ig.verdict_bytes(b"a.outer", EntryKind::File), Some(true)));
 assert!(matches!(ig.verdict_bytes(&trail, EntryKind::File), Some(true)));
 sc.reset();
-assert!(matches!(ignore_verdict_entry(&ig, b"", &excl_leaf, EntryKind::File, &mut sc), Some(true)));
+assert!(matches!(ignore_verdict_entry(&ig, b"", &excl_leaf, EntryKind::File, &mut sc, rt::path::host_flavor()), Some(true)));
 // Rewinding past an active floor clamps git_floor to the remaining combined count.
 let _ = ig.enter_repo();
 ig.rewind((0, 0));
@@ -4071,8 +4078,8 @@ Ok(())
 fn extend_dir_ignore_with_tool_options_reports_change_and_isolates_raw_only_outer_git_rules_across_rollback() {
 rt::testing::check(|| {
 {
-let _layer_142 = rt::sys::SystemFs::provide();
-let _layer_143 = rt::sys::SystemEnv::provide();
+let _layer_130 = rt::sys::SystemFs::provide();
+let _layer_131 = rt::sys::SystemEnv::provide();
 
 let td = rt::TempDir::with_prefix("walk-raw-floor-dig")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -4204,8 +4211,8 @@ None => None,
 fn stealworker_handles_pin_budget_detach_on_donation_broadcast_and_finish_failed_dir() {
 rt::testing::check(|| {
 {
-let _layer_147 = rt::sys::SystemFs::provide();
-let _layer_148 = rt::sys::SystemEnv::provide();
+let _layer_135 = rt::sys::SystemFs::provide();
+let _layer_136 = rt::sys::SystemEnv::provide();
 
 let td = rt::TempDir::with_prefix("walk-steal-unit")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -4327,8 +4334,8 @@ Ok(())
 fn stealworker_deadline_drains_active_and_local_pinned_jobs_and_closes_shared_channel() {
 rt::testing::check(|| {
 {
-let _layer_150 = rt::sys::SystemFs::provide();
-let _layer_151 = rt::sys::SystemEnv::provide();
+let _layer_138 = rt::sys::SystemFs::provide();
+let _layer_139 = rt::sys::SystemEnv::provide();
 
 let td = rt::TempDir::with_prefix("walk-steal-deadline")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -4430,8 +4437,8 @@ local_n
 fn stealworker_concurrent_two_worker_steal_visits_every_ticket_once() {
 rt::testing::check(|| {
 {
-let _layer_155 = rt::sys::SystemFs::provide();
-let _layer_156 = rt::sys::SystemEnv::provide();
+let _layer_143 = rt::sys::SystemFs::provide();
+let _layer_144 = rt::sys::SystemEnv::provide();
 
 let td = rt::TempDir::with_prefix("walk-steal-par")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -4442,14 +4449,14 @@ let sh = StealShared::new(&mut seeds, 1, 2, 0);
 let mask = rt::Atomic::<u64>::new(0);
 let visits = rt::Atomic::<u64>::new(0);
 let waits = rt::Atomic::<u64>::new(0);
-let counts: (u64, u64) = rt::tasks::scope(|scope_154__| {
+let counts: (u64, u64) = rt::tasks::scope(|scope_142__| {
 let t1 = {
 let mask = &mask;
 let root = &root;
 let sh = &sh;
 let visits = &visits;
 let waits = &waits;
-scope_154__.fork(move || -> Result<_, std::convert::Infallible> { Ok(run_steal_test_worker(root, sh, mask, visits, waits)) })
+scope_142__.fork(move || -> Result<_, std::convert::Infallible> { Ok(run_steal_test_worker(root, sh, mask, visits, waits)) })
 };
 let c0: u64 = run_steal_test_worker(&root, &sh, &mask, &visits, &waits);
 let c1: u64 = match t1.join() {
@@ -4563,12 +4570,23 @@ rt::sys::write_text(&rt::path::join(&sub, "x.tmp"), "x")?;
 rt::sys::write_text(&rt::path::join(&sub, "keep.log"), "x")?;
 rt::sys::write_text(&rt::path::join(&sub, "drop.outer"), "x")?;
 rt::sys::write_text(&rt::path::join(&sub, "ok.txt"), "x")?;
-let repo_dir: Str = rt::path::join(root, "repo");
+let outer: Str = rt::path::join(root, "outer");
+let repo_dir: Str = rt::path::join(&outer, "repo");
 let repo_sub: Str = rt::path::join(&repo_dir, "sub");
-rt::sys::fs::make_dir_all(&rt::path::join(&repo_dir, ".git"))?;
+rt::sys::fs::make_dir_all(&rt::path::join(&outer, ".git/info"))?;
+rt::sys::fs::make_dir_all(&rt::path::join(&repo_dir, ".git/info"))?;
 rt::sys::fs::make_dir_all(&repo_sub)?;
-rt::sys::write_text(&rt::path::join(&repo_dir, "top.outer"), "x")?;
-rt::sys::write_text(&rt::path::join(&repo_sub, "sub.outer"), "x")
+rt::sys::write_text(&rt::path::join(&outer, ".git/info/exclude"), "*.ex\n")?;
+rt::sys::write_text(&rt::path::join(&outer, ".gitignore"), "*.gi_ex\n")?;
+rt::sys::write_text(&rt::path::join(&repo_dir, ".git/info/exclude"), "*.iex\n!keep.ex\n!keep.gi_ex\n")?;
+rt::sys::write_text(&rt::path::join(&repo_dir, ".gitignore"), "!keep.outer\n")?;
+for &f in ["top.outer", "top.ex", "top.ok"].iter() {
+rt::sys::write_text(&rt::path::join(&repo_dir, f), "x")?;
+}
+for &f in ["sub.outer", "keep.outer", "sub.ex", "keep.ex", "keep.gi_ex", "sub.iex", "ok.txt"].iter() {
+rt::sys::write_text(&rt::path::join(&repo_sub, f), "x")?;
+}
+Ok(())
 }
 
 pub(crate) fn root_ignore_job_tags(jobs: &Vec<RootIgnoreJob>) -> Vec<Str> {
@@ -4584,7 +4602,11 @@ out.push(rt::text(&[&p, &"|", &b]));
 out.push(Str::lit("other-file"));
 }
 },
-RootIgnoreJob::GitExclude { .. } => out.push(Str::lit("git-exclude")),
+RootIgnoreJob::GitExclude { dir, base, .. } => {
+let d: Str = lossy_path_bytes(dir);
+let b: Str = lossy_path_bytes(base);
+out.push(rt::text(&[&"excl:", &d, &"|", &b]));
+},
 }
 }
 out
@@ -4597,31 +4619,52 @@ let all_files: Vec<Str> = vec![Str::lit("drop.outer"), Str::lit("keep.log"), Str
 let kept_files: Vec<Str> = vec![Str::lit("keep.log"), Str::lit("ok.txt")];
 // Pure planner coverage: independent of host filesystem and TMPDIR.
 let empty_ancs: Vec<RawAncestor> = Vec::new();
-let (root_repo, root_jobs) = plan_root_ignores(b"/", &empty_ancs, None, None, GitIgnorePolicy::Always, ToolIgnore::Rgignore, IgnoreOptions::default());
+let no_gits: Vec<(u64, FileKind)> = Vec::new();
+let (root_repo, root_jobs) = plan_root_ignores(b"/", &empty_ancs, None, &no_gits, GitIgnorePolicy::Always, ToolIgnore::Rgignore, IgnoreOptions::default());
 assert!(root_repo && root_jobs.is_empty());
 let git_only: IgnoreOptions = IgnoreOptions { no_ignore_dot: true, no_ignore_exclude: true, no_ignore_global: false, no_ignore_files: false, ignore_file_case_insensitive: false, no_ignore_parent: false, report_non_utf8: false };
-let sub_ancs: Vec<RawAncestor> = collect_ancestors_bytes_in(b"/outer/parent/sub", PathFlavor::Posix);
+let no_dot: IgnoreOptions = IgnoreOptions { no_ignore_dot: true, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, no_ignore_parent: false, report_non_utf8: false };
+let sub_ancs: Vec<RawAncestor> = collect_ancestors_bytes(b"/outer/parent/sub", PathFlavor::Posix);
 assert_eq!(sub_ancs.len() as u64, 2);
-let (always_repo, always_jobs) = plan_root_ignores(b"/outer/parent/sub", &sub_ancs, None, None, GitIgnorePolicy::Always, ToolIgnore::Rgignore, IgnoreOptions { no_ignore_dot: true, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, no_ignore_parent: false, report_non_utf8: false });
-assert!(always_repo);
-assert!(same(&root_ignore_job_tags(&always_jobs), &vec![Str::lit("/outer/.gitignore|parent/sub"), Str::lit("/outer/parent/.gitignore|sub")]));
-let (ro_repo, ro_jobs) = plan_root_ignores(b"/outer/parent/sub", &sub_ancs, None, None, GitIgnorePolicy::RepoOnly, ToolIgnore::Rgignore, git_only);
-assert!(!ro_repo && ro_jobs.is_empty());
-let (np_repo, np_jobs) = plan_root_ignores(b"/outer/parent/sub", &sub_ancs, None, None, GitIgnorePolicy::Always, ToolIgnore::Rgignore, IgnoreOptions { no_ignore_parent: true, no_ignore_dot: false, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, report_non_utf8: false });
+for &pol in [GitIgnorePolicy::Always, GitIgnorePolicy::ForceRepo].iter() {
+let (no_git_repo, no_git_jobs) = plan_root_ignores(b"/outer/parent/sub", &sub_ancs, None, &no_gits, pol, ToolIgnore::Rgignore, no_dot);
+assert!(no_git_repo);
+assert!(same(&root_ignore_job_tags(&no_git_jobs), &vec![Str::lit("/outer/.gitignore|parent/sub"), Str::lit("/outer/parent/.gitignore|sub")]));
+let (np_repo, np_jobs) = plan_root_ignores(b"/outer/parent/sub", &sub_ancs, None, &no_gits, pol, ToolIgnore::Rgignore, IgnoreOptions { no_ignore_parent: true, no_ignore_dot: false, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, report_non_utf8: false });
 assert!(np_repo && np_jobs.is_empty());
-let (anc_repo, anc_jobs) = plan_root_ignores(b"/outer/parent/sub", &sub_ancs, None, Some((0, FileKind::Dir)), GitIgnorePolicy::Always, ToolIgnore::Rgignore, git_only);
-assert!(anc_repo && same(&root_ignore_job_tags(&anc_jobs), &vec![Str::lit("/outer/parent/.gitignore|sub")]));
-let ancs: Vec<RawAncestor> = collect_ancestors_bytes_in(b"/outer/repo", PathFlavor::Posix);
-let (local_repo, local_jobs) = plan_root_ignores(b"/outer/repo", &ancs, Some(FileKind::Dir), Some((0, FileKind::Dir)), GitIgnorePolicy::Always, ToolIgnore::Rgignore, git_only);
-assert!(local_repo && local_jobs.is_empty());
+}
+let (ro_repo, ro_jobs) = plan_root_ignores(b"/outer/parent/sub", &sub_ancs, None, &no_gits, GitIgnorePolicy::RepoOnly, ToolIgnore::Rgignore, git_only);
+assert!(!ro_repo && ro_jobs.is_empty());
+let two_gits: Vec<(u64, FileKind)> = vec![(0, FileKind::Dir), (1, FileKind::Dir)];
+let (anc_repo, anc_jobs) = plan_root_ignores(b"/outer/parent/sub", &sub_ancs, None, &two_gits, GitIgnorePolicy::Always, ToolIgnore::Rgignore, no_dot);
+assert!(anc_repo && same(&root_ignore_job_tags(&anc_jobs), &vec![Str::lit("excl:/outer|parent/sub"), Str::lit("/outer/.gitignore|parent/sub"), Str::lit("excl:/outer/parent|sub"), Str::lit("/outer/parent/.gitignore|sub")]));
+for &pol in [GitIgnorePolicy::RepoOnly, GitIgnorePolicy::ForceRepo].iter() {
+let (iso_repo, iso_jobs) = plan_root_ignores(b"/outer/parent/sub", &sub_ancs, None, &two_gits, pol, ToolIgnore::Rgignore, no_dot);
+assert!(iso_repo && same(&root_ignore_job_tags(&iso_jobs), &vec![Str::lit("excl:/outer/parent|sub"), Str::lit("/outer/parent/.gitignore|sub")]));
+}
+let ancs: Vec<RawAncestor> = collect_ancestors_bytes(b"/outer/repo", PathFlavor::Posix);
+let one_git: Vec<(u64, FileKind)> = vec![(0, FileKind::Dir)];
+let (local_repo, local_jobs) = plan_root_ignores(b"/outer/repo", &ancs, Some(FileKind::Dir), &one_git, GitIgnorePolicy::Always, ToolIgnore::Rgignore, no_dot);
+assert!(local_repo && same(&root_ignore_job_tags(&local_jobs), &vec![Str::lit("excl:/outer|repo"), Str::lit("/outer/.gitignore|repo"), Str::lit("excl:/outer/repo|")]));
+for &pol in [GitIgnorePolicy::RepoOnly, GitIgnorePolicy::ForceRepo].iter() {
+let (local_iso, local_iso_jobs) = plan_root_ignores(b"/outer/repo", &ancs, Some(FileKind::Dir), &one_git, pol, ToolIgnore::Rgignore, no_dot);
+assert!(local_iso && same(&root_ignore_job_tags(&local_iso_jobs), &vec![Str::lit("excl:/outer/repo|")]));
+}
+let (local_np, local_np_jobs) = plan_root_ignores(b"/outer/repo", &ancs, Some(FileKind::Dir), &one_git, GitIgnorePolicy::Always, ToolIgnore::Rgignore, IgnoreOptions { no_ignore_dot: true, no_ignore_parent: true, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, report_non_utf8: false });
+assert!(local_np && same(&root_ignore_job_tags(&local_np_jobs), &vec![Str::lit("excl:/outer/repo|")]));
+let repo_kept: Vec<Str> = vec![Str::lit("sub/keep.ex"), Str::lit("sub/keep.outer"), Str::lit("sub/ok.txt"), Str::lit("top.ok")];
+let repo_iso: Vec<Str> = vec![Str::lit("sub/keep.ex"), Str::lit("sub/keep.gi_ex"), Str::lit("sub/keep.outer"), Str::lit("sub/ok.txt"), Str::lit("sub/sub.ex"), Str::lit("sub/sub.outer"), Str::lit("top.ex"), Str::lit("top.ok"), Str::lit("top.outer")];
+let repo_sub_kept: Vec<Str> = vec![Str::lit("keep.ex"), Str::lit("keep.outer"), Str::lit("ok.txt")];
+let repo_sub_iso: Vec<Str> = vec![Str::lit("keep.ex"), Str::lit("keep.gi_ex"), Str::lit("keep.outer"), Str::lit("ok.txt"), Str::lit("sub.ex"), Str::lit("sub.outer")];
+let repo_sub_all: Vec<Str> = vec![Str::lit("keep.ex"), Str::lit("keep.gi_ex"), Str::lit("keep.outer"), Str::lit("ok.txt"), Str::lit("sub.ex"), Str::lit("sub.iex"), Str::lit("sub.outer")];
 // Isolate Walk in MemFs so host .git/.gitignore and TMPDIR can never affect ancestor discovery.
 {
-let _layer_160 = rt::sys::MemFs::provide();
+let _layer_153 = rt::sys::MemFs::provide();
 
 let root: Str = Str::lit("/walk-always-anc");
 write_always_anc_fixture(&root)?;
 let sub: Str = rt::path::join(&rt::path::join(&root, "parent"), "sub");
-let repo_dir: Str = rt::path::join(&root, "repo");
+let repo_dir: Str = rt::path::join(&rt::path::join(&root, "outer"), "repo");
 let repo_sub: Str = rt::path::join(&repo_dir, "sub");
 // Always applies ancestor .gitignore outer-to-inner when no .git exists (parent's !keep.log wins).
 let mut w_always: Options = one_root(&sub);
@@ -4634,17 +4677,18 @@ let mut w_np: Options = one_root(&sub);
 w_np.gitignore = GitIgnorePolicy::Always;
 w_np.ignore.no_ignore_parent = true;
 assert!(same(&files(&w_np), &all_files));
-// A local or ancestor .git still bounds ancestor .gitignore loading under Always.
-let mut w_local: Options = one_root(&repo_dir);
-w_local.gitignore = GitIgnorePolicy::Always;
-assert!(same(&files(&w_local), &vec![Str::lit("sub/sub.outer"), Str::lit("top.outer")]));
-let mut w_anc_git: Options = one_root(&repo_sub);
-w_anc_git.gitignore = GitIgnorePolicy::Always;
-assert!(same(&files(&w_anc_git), &vec![Str::lit("sub.outer")]));
+// Under Always, a local or ancestor .git does not mask outer .gitignore or .git/info/exclude;
+// RepoOnly and no_ignore_parent still stop at the repo / root boundary.
+assert!(same(&files(&Options { roots: vec![rt::OsPath::from_str(&repo_dir)], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false }), &repo_kept));
+assert!(same(&files(&Options { roots: vec![rt::OsPath::from_str(&repo_dir)], gitignore: GitIgnorePolicy::RepoOnly, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false }), &repo_iso));
+assert!(same(&files(&Options { roots: vec![rt::OsPath::from_str(&repo_dir)], gitignore: GitIgnorePolicy::Always, ignore: IgnoreOptions { no_ignore_parent: true, no_ignore_dot: false, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, report_non_utf8: false }, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, one_file_system: false }), &repo_iso));
+assert!(same(&files(&Options { roots: vec![rt::OsPath::from_str(&repo_sub)], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false }), &repo_sub_kept));
+assert!(same(&files(&Options { roots: vec![rt::OsPath::from_str(&repo_sub)], gitignore: GitIgnorePolicy::RepoOnly, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false }), &repo_sub_iso));
+assert!(same(&files(&Options { roots: vec![rt::OsPath::from_str(&repo_sub)], gitignore: GitIgnorePolicy::Always, ignore: IgnoreOptions { no_ignore_parent: true, no_ignore_dot: false, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, report_non_utf8: false }, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, one_file_system: false }), &repo_sub_all));
 }
-// Exercise RawWalk under a fixed /tmp base without SystemEnv so TMPDIR inside a checkout is ignored.
+// Exercise Walk.next_raw under a fixed /tmp base without SystemEnv so TMPDIR inside a checkout is ignored.
 {
-let _layer_161 = rt::sys::SystemFs::provide();
+let _layer_155 = rt::sys::SystemFs::provide();
 
 let tmp_base: Str = {
 Str::lit("/tmp")
@@ -4655,18 +4699,115 @@ let td = &mut *td_scope;
 let root: Str = rt::TempDir::path(td);
 write_always_anc_fixture(&root)?;
 let sub: Str = rt::path::join(&rt::path::join(&root, "parent"), "sub");
-let repo_dir: Str = rt::path::join(&root, "repo");
+let repo_dir: Str = rt::path::join(&rt::path::join(&root, "outer"), "repo");
 let repo_sub: Str = rt::path::join(&repo_dir, "sub");
-let mut rw_always: RawWalk = RawWalk::new(&RawOptions { roots: vec![raw_bytes_from_str(&sub)], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
+let mut rw_always: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_owned_bytes(raw_bytes_from_str(&sub))], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
 assert!(same(&collect_raw_files(&mut rw_always), &kept_files));
-let mut rw_repo: RawWalk = RawWalk::new(&RawOptions { roots: vec![raw_bytes_from_str(&sub)], gitignore: GitIgnorePolicy::RepoOnly, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
+let mut rw_repo: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_owned_bytes(raw_bytes_from_str(&sub))], gitignore: GitIgnorePolicy::RepoOnly, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
 assert!(same(&collect_raw_files(&mut rw_repo), &all_files));
-let mut rw_np: RawWalk = RawWalk::new(&RawOptions { roots: vec![raw_bytes_from_str(&sub)], gitignore: GitIgnorePolicy::Always, ignore: IgnoreOptions { no_ignore_parent: true, no_ignore_dot: false, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, report_non_utf8: false }, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, one_file_system: false });
+let mut rw_np: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_owned_bytes(raw_bytes_from_str(&sub))], gitignore: GitIgnorePolicy::Always, ignore: IgnoreOptions { no_ignore_parent: true, no_ignore_dot: false, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, report_non_utf8: false }, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, one_file_system: false });
 assert!(same(&collect_raw_files(&mut rw_np), &all_files));
-let mut rw_local: RawWalk = RawWalk::new(&RawOptions { roots: vec![raw_bytes_from_str(&repo_dir)], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
-assert!(same(&collect_raw_files(&mut rw_local), &vec![Str::lit("sub/sub.outer"), Str::lit("top.outer")]));
-let mut rw_anc_git: RawWalk = RawWalk::new(&RawOptions { roots: vec![raw_bytes_from_str(&repo_sub)], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
-assert!(same(&collect_raw_files(&mut rw_anc_git), &vec![Str::lit("sub.outer")]));
+let mut rw_local: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_str(&repo_dir)], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
+assert!(same(&collect_raw_files(&mut rw_local), &repo_kept));
+let mut rw_local_ro: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_str(&repo_dir)], gitignore: GitIgnorePolicy::RepoOnly, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
+assert!(same(&collect_raw_files(&mut rw_local_ro), &repo_iso));
+let mut rw_anc_git: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_str(&repo_sub)], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
+assert!(same(&collect_raw_files(&mut rw_anc_git), &repo_sub_kept));
+// Multi-root Always walk reuses AncestorCache across nested .git boundaries.
+let mut rw_multi: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_str(&repo_dir), rt::OsPath::from_str(&repo_sub)], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
+assert!(same(&collect_raw_files(&mut rw_multi), &vec![Str::lit("sub/keep.ex"), Str::lit("sub/keep.outer"), Str::lit("sub/ok.txt"), Str::lit("top.ok"), Str::lit("keep.ex"), Str::lit("keep.outer"), Str::lit("ok.txt")]));
+assert!(rw_multi.core.anc.git_excludes.len() >= 2);
+let mut rw_anc_np: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_str(&repo_sub)], gitignore: GitIgnorePolicy::Always, ignore: IgnoreOptions { no_ignore_parent: true, no_ignore_dot: false, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, report_non_utf8: false }, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, one_file_system: false });
+assert!(same(&collect_raw_files(&mut rw_anc_np), &repo_sub_all));
+// Also check par_walk's shared RootIgnore builder when rooted at repo_sub.
+let fd_sub: DirFd = rt::DirFd::open_dir(&repo_sub)?;
+let mut fd_sub_scope = Scoped::new(fd_sub, rt::DirFd::close_quiet);
+let fd_sub = &mut *fd_sub_scope;
+let dots_none: DirMeta = DirMeta { local_git: None, has_gitignore: false, has_ignore: false, has_rgignore: false, has_fdignore: false };
+let mut errs: Vec<Str> = Vec::new();
+let rig: RootIgnore = build_root_ignore_with_tool_options(repo_sub.as_bytes(), fd_sub, dots_none, GitIgnorePolicy::Always, &None, ToolIgnore::Rgignore, IgnoreOptions::default(), &mut errs);
+let dig: DirIgnore = DirIgnore::root(rig.in_repo);
+let mut sc: EntryScratch = EntryScratch::new();
+assert!(errs.is_empty() && rig.in_repo);
+for (name, expect) in [(Str::lit("sub.outer"), true), (Str::lit("sub.ex"), true), (Str::lit("keep.gi_ex"), true), (Str::lit("sub.iex"), true), (Str::lit("keep.ex"), false), (Str::lit("keep.outer"), false), (Str::lit("ok.txt"), false)].iter() {
+sc.reset();
+assert!(rig.is_ignored_entry(&dig, b"", name.as_bytes(), EntryKind::File, &mut sc) == *expect);
+}
+Ok(())
+}
+});
+}
+
+#[test]
+fn always_keeps_outer_gitignore_and_exclude_rules_across_nested_git_repos() {
+rt::testing::check(|| {
+{
+let _layer_160 = rt::sys::SystemFs::provide();
+
+let tmp_base: Str = {
+Str::lit("/tmp")
+};
+let td: TempDir = rt::TempDir::new_in(&tmp_base, "walk-always-nested")?;
+let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+let td = &mut *td_scope;
+let root: Str = rt::TempDir::path(td);
+let dir_a: Str = rt::path::join(&root, "a");
+let sub: Str = rt::path::join(&dir_a, "sub");
+rt::sys::fs::make_dir_all(&rt::path::join(&sub, ".git/info"))?;
+rt::sys::write_text(&rt::path::join(&root, ".gitignore"), "*.log\n")?;
+rt::sys::write_text(&rt::path::join(&dir_a, ".gitignore"), "*.mid\n")?;
+rt::sys::write_text(&rt::path::join(&sub, ".gitignore"), "!keep.log\n!keep.ex\n*.sub\n")?;
+rt::sys::write_text(&rt::path::join(&sub, ".git/info/exclude"), "*.subex\n")?;
+for &rel in ["x.log", "ok.txt", "a/sub/x.log", "a/sub/keep.log", "a/sub/x.mid", "a/sub/x.sub", "a/sub/x.subex", "a/sub/ok.txt"].iter() {
+rt::sys::write_text(&rt::path::join(&root, rel), "x")?;
+}
+// Without a root .git, Always still applies outer and intermediate .gitignore inside a/sub.
+let want_plain: Vec<Str> = vec![Str::lit("a/sub/keep.log"), Str::lit("a/sub/ok.txt"), Str::lit("ok.txt")];
+assert!(same(&files(&Options { roots: vec![rt::OsPath::from_str(&root)], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false }), &want_plain));
+let mut rw_plain: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_str(&root)], gitignore: GitIgnorePolicy::Always, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
+assert!(same(&collect_raw_files(&mut rw_plain), &want_plain));
+// With a root .git/info/exclude, Always keeps outer git rules while RepoOnly/ForceRepo isolate a/sub.
+rt::sys::fs::make_dir_all(&rt::path::join(&root, ".git/info"))?;
+rt::sys::write_text(&rt::path::join(&root, ".git/info/exclude"), "*.ex\n")?;
+for &rel in ["x.ex", "a/sub/x.ex", "a/sub/keep.ex"].iter() {
+rt::sys::write_text(&rt::path::join(&root, rel), "x")?;
+}
+let want_always: Vec<Str> = vec![Str::lit("a/sub/keep.ex"), Str::lit("a/sub/keep.log"), Str::lit("a/sub/ok.txt"), Str::lit("ok.txt")];
+let want_iso: Vec<Str> = vec![Str::lit("a/sub/keep.ex"), Str::lit("a/sub/keep.log"), Str::lit("a/sub/ok.txt"), Str::lit("a/sub/x.ex"), Str::lit("a/sub/x.log"), Str::lit("a/sub/x.mid"), Str::lit("ok.txt")];
+let fd_root: DirFd = rt::DirFd::open_dir(&root)?;
+let mut fd_root_scope = Scoped::new(fd_root, rt::DirFd::close_quiet);
+let fd_root = &mut *fd_root_scope;
+let fd_a: DirFd = rt::DirFd::open_dir(&dir_a)?;
+let mut fd_a_scope = Scoped::new(fd_a, rt::DirFd::close_quiet);
+let fd_a = &mut *fd_a_scope;
+let fd_sub: DirFd = rt::DirFd::open_dir(&sub)?;
+let mut fd_sub_scope = Scoped::new(fd_sub, rt::DirFd::close_quiet);
+let fd_sub = &mut *fd_sub_scope;
+let dots_git: DirMeta = DirMeta { local_git: Some(FileKind::Dir), has_gitignore: true, has_ignore: false, has_rgignore: false, has_fdignore: false };
+let dots_a: DirMeta = DirMeta { local_git: None, has_gitignore: true, has_ignore: false, has_rgignore: false, has_fdignore: false };
+let mut sc: EntryScratch = EntryScratch::new();
+for &policy in [GitIgnorePolicy::Always, GitIgnorePolicy::RepoOnly, GitIgnorePolicy::ForceRepo].iter() {
+let iso: bool = !matches!(policy, GitIgnorePolicy::Always);
+let got_fs: Vec<Str> = files(&Options { roots: vec![rt::OsPath::from_str(&root)], gitignore: policy, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
+let mut rw: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_str(&root)], gitignore: policy, sorted: true, hidden: false, no_ignore: false, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, tool: ToolIgnore::Rgignore, ignore: IgnoreOptions::default(), one_file_system: false });
+let got_raw: Vec<Str> = collect_raw_files(&mut rw);
+assert!((if iso {
+same(&got_fs, &want_iso) && same(&got_raw, &want_iso)
+} else {
+same(&got_fs, &want_always) && same(&got_raw, &want_always)
+}));
+let mut errs: Vec<Str> = Vec::new();
+let rig: RootIgnore = build_root_ignore_with_tool_options(root.as_bytes(), fd_root, dots_git, policy, &None, ToolIgnore::Rgignore, IgnoreOptions::default(), &mut errs);
+let mut dig: DirIgnore = DirIgnore::root(rig.in_repo);
+let _ = extend_dir_ignore_with_tool_options(&mut dig, fd_a, dir_a.as_bytes(), b"a", dots_a, policy, ToolIgnore::Rgignore, IgnoreOptions::default(), &mut errs);
+let _ = extend_dir_ignore_with_tool_options(&mut dig, fd_sub, sub.as_bytes(), b"a/sub", dots_git, policy, ToolIgnore::Rgignore, IgnoreOptions::default(), &mut errs);
+assert!(errs.is_empty() && dig.in_repo && dig.hide_root_git == iso);
+let cases: Vec<(Str, bool)> = vec![(Str::lit("x.log"), !iso), (Str::lit("x.ex"), !iso), (Str::lit("x.mid"), !iso), (Str::lit("x.sub"), true), (Str::lit("x.subex"), true), (Str::lit("keep.log"), false), (Str::lit("keep.ex"), false), (Str::lit("ok.txt"), false)];
+for (name, expect) in cases.iter() {
+sc.reset();
+assert!(rig.is_ignored_entry(&dig, b"a/sub", name.as_bytes(), EntryKind::File, &mut sc) == *expect);
+}
+}
 Ok(())
 }
 });
@@ -4734,7 +4875,7 @@ pub(crate) fn collect_walk_files(w: &mut Walk) -> Vec<Str> {
 let mut out: Vec<Str> = Vec::new();
 while let Some(e) = w.next() {
 if matches!(e.kind, FileKind::File) {
-out.push(e.rel);
+out.push(e.rel.to_str_lossy());
 }
 }
 rt::sure(rt::vec_::sort_by(&mut out, |a: &Str, b: &Str| -> Result<_, std::convert::Infallible> { Ok(a.cmp(b)) }));
@@ -4753,12 +4894,12 @@ out
 }
 
 #[test]
-fn walk_and_rawwalk_honor_ignoreoptions_report_non_utf8_and_toolignore_fdignore_matching_parwalk() {
+fn walk_next_and_walk_next_raw_honor_ignoreoptions_report_non_utf8_and_toolignore_fdignore_matching_parwalk() {
 rt::testing::check(|| {
 // 1. Walk over isolated MemFs covers ancestor .ignore, root & nested .git/info/exclude,
 //    .gitignore, .ignore, and .rgignore.
 {
-let _layer_166 = rt::sys::MemFs::provide();
+let _layer_165 = rt::sys::MemFs::provide();
 
 let root: Str = Str::lit("/walk-report-utf8");
 write_report_utf8_fixture(&root, false)?;
@@ -4768,22 +4909,22 @@ let want_rg: Vec<Str> = want_report_utf8_paths(&root, ".rgignore", true);
 // keeps `fs_walk_push` from stopping its dotfile scan at `nested`.
 let mut opts_q: Options = one_root(&repo);
 opts_q.sorted = false;
-let mut quiet: Walk = Walk::new(&opts_q);
+let mut quiet: Walk = Walk::new(opts_q);
 assert!(same(&collect_walk_files(&mut quiet), &vec![Str::lit("keep.txt")]));
 assert!(matches!(quiet.bad, None) && quiet.errors.is_empty() && quiet.all_errors().is_empty());
 let mut opts_on: Options = one_root(&repo);
 opts_on.sorted = false;
 opts_on.ignore.report_non_utf8 = true;
-let mut loud: Walk = Walk::new(&opts_on);
+let mut loud: Walk = Walk::new(opts_on);
 assert!(same(&collect_walk_files(&mut loud), &vec![Str::lit("keep.txt")]));
 let mut le: Vec<Str> = norm_errs(loud.all_errors());
 rt::sure(rt::vec_::sort_by(&mut le, |a: &Str, b: &Str| -> Result<_, std::convert::Infallible> { Ok(a.cmp(b)) }));
 assert!(same(&le, &want_rg));
 assert!(matches!(&loud.bad, Some(first) if *first == loud.errors[0]));
 }
-// 2. RawWalk + ParWalk root/dir helpers over real TempDir (no SystemEnv).
+// 2. Walk + ParWalk root/dir helpers over real TempDir (no SystemEnv).
 {
-let _layer_167 = rt::sys::SystemFs::provide();
+let _layer_166 = rt::sys::SystemFs::provide();
 
 let tmp_base: Str = match rt::sys::fs::resolve("/tmp") { Ok(v) => v, Err(IoError { .. }) => Str::lit("/tmp"), };
 let td: TempDir = rt::TempDir::new_in(&tmp_base, "walk-report-utf8")?;
@@ -4796,16 +4937,16 @@ let sub: Str = rt::path::join(&repo, "sub");
 let want_rg: Vec<Str> = want_report_utf8_paths(&root, ".rgignore", true);
 let want_fd: Vec<Str> = want_report_utf8_paths(&root, ".fdignore", true);
 // Default Rgignore + report_non_utf8 = false: silent, valid rules still apply.
-let mut rw_quiet: RawWalk = RawWalk::new(&RawOptions { roots: vec![raw_bytes_from_str(&repo)], tool: ToolIgnore::Rgignore, sorted: true, hidden: false, no_ignore: false, gitignore: GitIgnorePolicy::RepoOnly, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, ignore: IgnoreOptions::default(), one_file_system: false });
+let mut rw_quiet: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_owned_bytes(raw_bytes_from_str(&repo))], tool: ToolIgnore::Rgignore, sorted: true, hidden: false, no_ignore: false, gitignore: GitIgnorePolicy::RepoOnly, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, ignore: IgnoreOptions::default(), one_file_system: false });
 assert!(same(&collect_raw_files(&mut rw_quiet), &vec![Str::lit("keep.txt"), Str::lit("sub/a.fd")]));
 assert!(matches!(rw_quiet.bad, None) && rw_quiet.errors.is_empty() && rw_quiet.all_errors().is_empty());
 // Rgignore + report_non_utf8 = true: all 6 non-UTF-8 ignore files reported.
-let mut rw_loud: RawWalk = RawWalk::new(&RawOptions { roots: vec![raw_bytes_from_str(&repo)], tool: ToolIgnore::Rgignore, ignore: IgnoreOptions { report_non_utf8: true, no_ignore_dot: false, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, no_ignore_parent: false }, sorted: true, hidden: false, no_ignore: false, gitignore: GitIgnorePolicy::RepoOnly, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, one_file_system: false });
+let mut rw_loud: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_owned_bytes(raw_bytes_from_str(&repo))], tool: ToolIgnore::Rgignore, ignore: IgnoreOptions { report_non_utf8: true, no_ignore_dot: false, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, no_ignore_parent: false }, sorted: true, hidden: false, no_ignore: false, gitignore: GitIgnorePolicy::RepoOnly, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, one_file_system: false });
 assert!(same(&collect_raw_files(&mut rw_loud), &vec![Str::lit("keep.txt"), Str::lit("sub/a.fd")]));
 assert!(same(&norm_errs(rw_loud.all_errors()), &want_rg));
 assert!(matches!(&rw_loud.bad, Some(first_rg) if *first_rg == rw_loud.errors[0]));
 // FdIgnore + report_non_utf8 = false: reported automatically (matches ParWalk).
-let mut rw_fd: RawWalk = RawWalk::new(&RawOptions { roots: vec![raw_bytes_from_str(&repo)], tool: ToolIgnore::FdIgnore, sorted: true, hidden: false, no_ignore: false, gitignore: GitIgnorePolicy::RepoOnly, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, ignore: IgnoreOptions::default(), one_file_system: false });
+let mut rw_fd: Walk = Walk::new(Options { roots: vec![rt::OsPath::from_owned_bytes(raw_bytes_from_str(&repo))], tool: ToolIgnore::FdIgnore, sorted: true, hidden: false, no_ignore: false, gitignore: GitIgnorePolicy::RepoOnly, max_depth: None, excludes: Vec::new(), enter_git: false, global_ignore: None, ignore: IgnoreOptions::default(), one_file_system: false });
 assert!(same(&collect_raw_files(&mut rw_fd), &vec![Str::lit("keep.txt"), Str::lit("sub/a.rg")]));
 assert!(same(&norm_errs(rw_fd.all_errors()), &want_fd));
 assert!(matches!(&rw_fd.bad, Some(first_fd) if *first_fd == rw_fd.errors[0]));
@@ -5056,6 +5197,95 @@ Ok(())
 });
 }
 
+pub(crate) fn walk_glob_plain_bytes_zero_alloc(pat: &[u8], text: &[u8], case_mode: CaseMode, globstar: GlobstarMode) -> bool {
+let _budget = AllocBudget::new(0);
+glob_at_plain_bytes(pat, text, case_mode, globstar)
+}
+
+#[test]
+fn glob_at_plain_bytes_matches_literal_braces_raw_non_utf_8_bytes_and_opt_in_multi_star_globstar() {
+rt::testing::check(|| {
+// Literal braces never expand and never allocate on the heap.
+assert!(walk_glob_plain_bytes_zero_alloc(b"{a,b}", b"{a,b}", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"{a,b}", b"a", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"{a,b}", b"b", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(walk_glob_plain_bytes_zero_alloc(b"*.{x,y}", b"t.{x,y}", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"*.{x,y}", b"t.x", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a\\{b,c\\}d", b"a{b,c}d", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(walk_glob_plain_bytes_zero_alloc(b"dir/{a,b}/*.bin", b"dir/{a,b}/k.bin", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"dir/{a,b}/*.bin", b"dir/a/k.bin", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(walk_glob_plain_bytes_zero_alloc(b"*.{X,Y}", b"t.{x,y}", CaseMode::Insensitive, GlobstarMode::Double));
+assert!(walk_glob_plain_bytes_zero_alloc(b"[{a}]", b"{", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"[{a}]", b"b", CaseMode::Sensitive, GlobstarMode::Double));
+// Default globstar parameter is .Double (exact ** only; *** stays single-segment).
+assert!(glob_at_plain_bytes(b"{a,b}", b"{a,b}", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(glob_at_plain_bytes(b"***", b"top.txt", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!glob_at_plain_bytes(b"***", b"sub/nested.txt", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!glob_at_plain_bytes(b"***/*.bin", b"x.bin", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(glob_at_plain_bytes(b"***/*.bin", b"a/x.bin", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!glob_at_plain_bytes(b"***/*.bin", b"a/b/x.bin", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!glob_at_plain_bytes(b"a/***/b", b"a/b", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(glob_at_plain_bytes(b"a/***/b", b"a/x/b", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!glob_at_plain_bytes(b"a/***/b", b"a/x/y/b", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(glob_at_plain_bytes(b"a/**/b", b"a/b", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(glob_at_plain_bytes(b"a/**/b", b"a/x/y/b", CaseMode::Sensitive, GlobstarMode::Double));
+// Opt-in .MultiStar treats whole-segment runs of 2+ unescaped '*' as recursive globstars.
+assert!(walk_glob_plain_bytes_zero_alloc(b"***", b"top.txt", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"***", b"sub/nested.txt", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"***/*.bin", b"x.bin", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"***/*.bin", b"a/b/x.bin", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a/***/b", b"a/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a/***/b", b"a/x/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a/***/b", b"a/x/y/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"a/***/b", b"ab", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a/****/b", b"a/x/y/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a/***", b"a/b/c", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"a/***", b"a", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"**/a/***", b"x/a/y/z", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"**/a/***", b"x/a", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"**/***/x", b"x", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"**/***/x", b"a/b/x", CaseMode::Sensitive, GlobstarMode::MultiStar));
+// Partial-segment and escaped-star runs stay single-segment even under .MultiStar.
+assert!(!walk_glob_plain_bytes_zero_alloc(b"a***", b"a/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a***", b"ax", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"a/**\\*/b", b"a/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a/**\\*/b", b"a/x*/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"a/**\\*/b", b"a/x/*/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+// Under .MultiStar, a globstar before an escaped '\/' stays recursive but consumes >= 1 segment;
+// under .Double it stays single-segment.
+assert!(!walk_glob_plain_bytes_zero_alloc(b"pkg/***\\/lfs.blood", b"pkg/lfs.blood", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"pkg/***\\/lfs.blood", b"pkg/a/lfs.blood", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"pkg/***\\/lfs.blood", b"pkg/git/diff/lfs.blood", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"a/**\\/b", b"a/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a/**\\/b", b"a/x/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a/**\\/b", b"a/x/y/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"***\\/b", b"b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"***\\/b", b"x/y/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"**/a/**\\/b", b"x/a/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"**/a/**\\/b", b"x/a/y/z/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a/**\\\\/b", b"a/x\\/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"a/**\\\\/b", b"a/x/y\\/b", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"a/***\\/", b"a/", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a/***\\/", b"a/x/y/", CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(b"a/**\\/b", b"a/x/b", CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!walk_glob_plain_bytes_zero_alloc(b"a/**\\/b", b"a/x/y/b", CaseMode::Sensitive, GlobstarMode::Double));
+// Arbitrary non-UTF-8 bytes in both pattern and text match verbatim with zero allocation.
+let raw_pat: [u8; 5] = [0xFF, b'.', b'b', b'i', b'n'];
+let raw_hit: [u8; 5] = [0xFF, b'.', b'b', b'i', b'n'];
+let raw_miss: [u8; 5] = [0xFE, b'.', b'b', b'i', b'n'];
+let raw_upper: [u8; 5] = [0xFF, b'.', b'B', b'I', b'N'];
+let raw_range: [u8; 5] = [b'[', 0x80, b'-', 0xFE, b']'];
+let b_80: [u8; 1] = [0x80];
+let b_ff: [u8; 1] = [0xFF];
+assert!(walk_glob_plain_bytes_zero_alloc(&raw_pat, &raw_hit, CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(!walk_glob_plain_bytes_zero_alloc(&raw_pat, &raw_miss, CaseMode::Sensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(&raw_pat, &raw_upper, CaseMode::Insensitive, GlobstarMode::MultiStar));
+assert!(walk_glob_plain_bytes_zero_alloc(&raw_range, &b_80, CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!walk_glob_plain_bytes_zero_alloc(&raw_range, &b_ff, CaseMode::Sensitive, GlobstarMode::Double));
+Ok(())
+});
+}
+
 pub(crate) fn lower_ascii_str_sso_budget(s: &str) -> Str {
 let _budget = AllocBudget::new(0);
 lower_ascii_str(s)
@@ -5141,10 +5371,10 @@ assert!(!has_seg_seq_in(PathFlavor::Posix, b"p\\a\\b", 0, 5, b"a/b", 0, 3, b'b',
 assert!(has_seg_seq_in(PathFlavor::Posix, b"X/CACHE", 0, 7, b"Cache", 0, 5, b'e', CaseMode::Insensitive));
 assert_eq!(classify_rule("**/cache/**", true).match_kind, MK_PATH_CONTAINS);
 assert_eq!(classify_rule("**///**", true).match_kind, MK_GLOB);
-assert!(!glob_at_plain(b"**///**", 0, b"a//b", 0, CaseMode::Sensitive));
-assert!(glob_at_plain(b"**///**", 0, b"a///b", 0, CaseMode::Sensitive));
-assert!(!glob_at_plain(b"**/a/**", 0, b"a", 0, CaseMode::Sensitive));
-assert!(glob_at_plain(b"**/a/**", 0, b"x/a/y", 0, CaseMode::Sensitive));
+assert!(!glob_at_plain(b"**///**", 0, b"a//b", 0, CaseMode::Sensitive, GlobstarMode::Double));
+assert!(glob_at_plain(b"**///**", 0, b"a///b", 0, CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!glob_at_plain(b"**/a/**", 0, b"a", 0, CaseMode::Sensitive, GlobstarMode::Double));
+assert!(glob_at_plain(b"**/a/**", 0, b"x/a/y", 0, CaseMode::Sensitive, GlobstarMode::Double));
 assert!(matches!(try_ext_brace_match("*.min.{js,css}", 0, b"app.min.js", 0, CaseMode::Sensitive, true), Some(true)));
 assert!(matches!(try_ext_brace_match("*.min.{js,css}", 0, b"x/app.min.js", 0, CaseMode::Sensitive, false), Some(false)));
 assert!(matches!(try_ext_brace_match("*.min.{js,css}", 0, b"x/app.min.js", 0, CaseMode::Sensitive, true), Some(true)));
@@ -5228,19 +5458,19 @@ assert_eq!((POSIX_LUT[0x0a] & posix_class_mask(b"blank", CaseMode::Sensitive)), 
 assert!((POSIX_LUT[0x7f] & posix_class_mask(b"cntrl", CaseMode::Sensitive)) != 0);
 assert!((POSIX_LUT[0x66] & posix_class_mask(b"xdigit", CaseMode::Sensitive)) != 0);
 assert_eq!((POSIX_LUT[0x67] & posix_class_mask(b"xdigit", CaseMode::Sensitive)), 0);
-assert!(!glob_at_plain(b"[[:ascii:]]", 0, &[0x80], 0, CaseMode::Sensitive));
-assert!(!glob_at_plain(b"[[:print:]]", 0, &[0xff], 0, CaseMode::Sensitive));
-assert!(glob_at_plain(b"[![:ascii:]]", 0, &[0x80], 0, CaseMode::Sensitive));
-assert!(glob_at_plain(b"[[:lower:]]", 0, b"A", 0, CaseMode::Insensitive));
-assert!(glob_at_plain(b"[[:upper:]]", 0, b"z", 0, CaseMode::Insensitive));
-assert!(glob_at_plain(b"[0-[:alpha:]/x]", 0, b"5/x]", 0, CaseMode::Sensitive));
-assert!(!glob_at_plain(b"[0-[:alpha:]/x]", 0, b"5", 0, CaseMode::Sensitive));
+assert!(!glob_at_plain(b"[[:ascii:]]", 0, &[0x80], 0, CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!glob_at_plain(b"[[:print:]]", 0, &[0xff], 0, CaseMode::Sensitive, GlobstarMode::Double));
+assert!(glob_at_plain(b"[![:ascii:]]", 0, &[0x80], 0, CaseMode::Sensitive, GlobstarMode::Double));
+assert!(glob_at_plain(b"[[:lower:]]", 0, b"A", 0, CaseMode::Insensitive, GlobstarMode::Double));
+assert!(glob_at_plain(b"[[:upper:]]", 0, b"z", 0, CaseMode::Insensitive, GlobstarMode::Double));
+assert!(glob_at_plain(b"[0-[:alpha:]/x]", 0, b"5/x]", 0, CaseMode::Sensitive, GlobstarMode::Double));
+assert!(!glob_at_plain(b"[0-[:alpha:]/x]", 0, b"5", 0, CaseMode::Sensitive, GlobstarMode::Double));
 assert!(glob_at_bytes("a{b,[0-[:alpha:]/x]}c", b"abc", CaseMode::Sensitive));
 assert!(glob_at_bytes("a{b,[0-[:alpha:]/x]}c", b"a5/x]c", CaseMode::Sensitive));
 assert!(glob_at_bytes("a{b,[0-[:alpha:]]}c", b"a5]c", CaseMode::Sensitive));
-assert!(glob_at_plain(b"[[:alpha:]-0]", 0, b"Z", 0, CaseMode::Sensitive));
-assert!(glob_at_plain(b"[[:alpha:]-0]", 0, b"-", 0, CaseMode::Sensitive));
-assert!(glob_at_plain(b"[[:alpha:]-0]", 0, b"0", 0, CaseMode::Sensitive));
+assert!(glob_at_plain(b"[[:alpha:]-0]", 0, b"Z", 0, CaseMode::Sensitive, GlobstarMode::Double));
+assert!(glob_at_plain(b"[[:alpha:]-0]", 0, b"-", 0, CaseMode::Sensitive, GlobstarMode::Double));
+assert!(glob_at_plain(b"[[:alpha:]-0]", 0, b"0", 0, CaseMode::Sensitive, GlobstarMode::Double));
 // bytes_eq_ci SIMD u8x16 window boundaries (15/16/17/31/32/33), tail mismatch, non-ASCII
 let lens: &[u64] = &[0, 1, 15, 16, 17, 31, 32, 33, 48];
 for &n in lens.iter() {
@@ -5339,46 +5569,46 @@ assert_eq!(ig.gen_rest.len() as u64, 1);
 let mut sc: EntryScratch = EntryScratch::new();
 for &i in [0u64, 15u64, 16u64, 31u64, 32u64, 34u64].iter() {
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &ig, b"src", rt::text(&[&"p", &i, &"_hit"]).as_bytes(), EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"src", rt::text(&[&"p", &i, &"_hit"]).as_bytes(), EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &ig, b"src", rt::text(&[&"hit_s", &i]).as_bytes(), EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"src", rt::text(&[&"hit_s", &i]).as_bytes(), EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 }
 for &i in [0u64, 3u64, 4u64, 7u64, 8u64, 9u64].iter() {
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &ig, b"src", rt::text(&[&"x_mid", &i, &"_y"]).as_bytes(), EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"src", rt::text(&[&"x_mid", &i, &"_y"]).as_bytes(), EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &ig, rt::text(&[&"a/dir", &i, &"/b"]).as_bytes(), b"f.txt", EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, rt::text(&[&"a/dir", &i, &"/b"]).as_bytes(), b"f.txt", EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 }
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &ig, b"src", b"7rest", EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"src", b"7rest", EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 // parent_rel == "" with embedded slash hits MK_PATH_PREFIX; MK_PATH_CONTAINS checks parent_rel
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &ig, b"", b"build/out/a.o", EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"", b"build/out/a.o", EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &ig, b"", b"x/dir5/a.o", EntryKind::File, false, &mut sc), None));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"", b"x/dir5/a.o", EntryKind::File, false, &mut sc, PathFlavor::Posix), None));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &ig, b"x/dir5", b"a.o", EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"x/dir5", b"a.o", EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 // Case-insensitive partition hit
 let mut igi: Ignore = Ignore::empty();
 igi.set_fold(CaseMode::Insensitive);
 igi.add("", "p16_*\n*_s16\n*_mid4_*\n**/dir4/**\nbuild/out/**\n");
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &igi, b"src", b"P16_X", EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&igi, b"src", b"P16_X", EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &igi, b"src", b"X_S16", EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&igi, b"src", b"X_S16", EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &igi, b"src", b"X_MID4_Y", EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&igi, b"src", b"X_MID4_Y", EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &igi, b"A/DIR4", b"f", EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&igi, b"A/DIR4", b"f", EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &igi, b"BUILD/OUT", b"f", EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&igi, b"BUILD/OUT", b"f", EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 // Partial rewind and full rewind truncate all 6 partitioned buckets
 let m1: (u64, u64) = ig.mark();
 ig.add("sub", "extra_*\n*_end\n*_z_*\n**/q/**\n!p0_hit\n");
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &ig, b"sub", b"p0_hit", EntryKind::File, false, &mut sc), Some((_, false))));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"sub", b"p0_hit", EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, false))));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &ig, b"sub", b"extra_1", EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&ig, b"sub", b"extra_1", EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 ig.rewind(m1);
 assert_eq!(ig.gen_fb.idxs.len() as u64, 35);
 assert_eq!(ig.gen_lb.idxs.len() as u64, 35);
@@ -5401,9 +5631,9 @@ rt::push_bytes(&mut raw_bytes, &[98, 97, 100, 0xff, 10]);
 raw_ig.add_bytes_tiered_raw(b"", BaseKind::UnderRoot, &raw_bytes, Tier::FdIgnore);
 assert_eq!(raw_ig.max_tier, 5);
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &raw_ig, b"", b"ok.tmp", EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&raw_ig, b"", b"ok.tmp", EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 sc.reset();
-assert!(matches!(ignore_verdict_ranked_entry_in(PathFlavor::Posix, &raw_ig, b"", &[98, 97, 100, 0xff], EntryKind::File, false, &mut sc), Some((_, true))));
+assert!(matches!(ignore_verdict_ranked_entry(&raw_ig, b"", &[98, 97, 100, 0xff], EntryKind::File, false, &mut sc, PathFlavor::Posix), Some((_, true))));
 raw_ig.rewind((0, 0));
 assert_eq!(raw_ig.max_tier, 0);
 Ok(())
@@ -5481,8 +5711,8 @@ let mut st: CStat = rt::sys::zero_stat();
 let mut dm: DirMeta = DirMeta { local_git: None, has_gitignore: false, has_ignore: false, has_rgignore: false, has_fdignore: false };
 let mut names: Bytes = Bytes::new();
 let mut items: Vec<RawDirItem> = Vec::new();
-match 'try_190: {
-match list_dir_linux_chunk(dir, cfg, |_leaf| true, buf, filled, &mut st, &mut dm, &mut names, &mut items) { Ok(v) => v, Err(e) => break 'try_190 Err(e) };
+match 'try_189: {
+match list_dir_linux_chunk(dir, cfg, |_leaf| true, buf, filled, &mut st, &mut dm, &mut names, &mut items) { Ok(v) => v, Err(e) => break 'try_189 Err(e) };
 Ok(0)
 } { Ok(v) => v, Err(Errno { code }) => code, }
 }
@@ -5767,7 +5997,7 @@ Ok(())
 fn perf_w2_r2_list_dir_linux_chunk_malformed_framing_and_boundary_records() {
 rt::testing::check(|| {
 let dir: DirFd = rt::DirFd::from_raw(rt::os::AT_FDCWD);
-let end_204__ = 'defer_204: {
+let end_203__ = 'defer_203: {
 let cfg: RawListConfig = RawListConfig { scan_ignore_dots: true, sort_entries: false, drop_hidden: false, files_and_dirs_only: false, drop_hidden_dirs: false, nul_terminate: false, filter_files: false, follow: false, want_meta: false };
 let mut st: CStat = rt::sys::zero_stat();
 // Malformed inputs that must fail with EINVAL (d_type != 0 avoids fstatat on dir).
@@ -5793,7 +6023,7 @@ let mut dm1: DirMeta = DirMeta { local_git: None, has_gitignore: false, has_igno
 let mut names1: Bytes = Bytes::new();
 let mut items1: Vec<RawDirItem> = Vec::new();
 let cfg_hide: RawListConfig = RawListConfig { scan_ignore_dots: true, sort_entries: false, drop_hidden: true, files_and_dirs_only: false, drop_hidden_dirs: false, nul_terminate: false, filter_files: false, follow: false, want_meta: false };
-match list_dir_linux_chunk(&dir, cfg_hide, |_leaf| true, &chunk, chunk.len() as u64, &mut st, &mut dm1, &mut names1, &mut items1) { Ok(v) => v, Err(e) => break 'defer_204 Err(e.into()) };
+match list_dir_linux_chunk(&dir, cfg_hide, |_leaf| true, &chunk, chunk.len() as u64, &mut st, &mut dm1, &mut names1, &mut items1) { Ok(v) => v, Err(e) => break 'defer_203 Err(e.into()) };
 assert!(dm1.has_ignore);
 assert_eq!(items1.len() as u64, 1);
 assert_eq!(items1[0].ino, 42);
@@ -5804,7 +6034,7 @@ assert!(&names1[s0 as usize..e0 as usize] == b"a");
 Ok(())
 };
 let _ = rt::DirFd::into_raw(dir);
-end_204__
+end_203__
 });
 }
 
@@ -5865,6 +6095,13 @@ rt::sys::fs::stat(path)
 /// A caller can compare its file_id with the path's without closing the descriptor.
 fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
 rt::sys::fs::stat_fd(fd)
+}
+/// Initial byte reservation hint (at most `READ_BACKED_PREALLOC_CAP`) for
+/// [[std.sys.Fs.read_regular_bounded_fd]] on regular files larger than `READ_PREALLOC_CAP`.
+/// Defaults to `READ_PREALLOC_CAP` (and `priv` keeps it out of the public surface and implicit
+/// `..` forwarding); [[std.sys.SystemFs]] answers the block-backed `fstat` hint.
+fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+rt::sys::fs::read_prealloc_fd(_fd)
 }
 fn remove(&self, path: &str) -> Result<(), IoError> {
 rt::sys::fs::remove(path)
@@ -5928,11 +6165,14 @@ rt::sys::fs::sync(fd, how)
 /// request replaces the previous whole-file mode for the same open file description; repeating
 /// a held mode does not stack another lock. Conversion between shared and exclusive need not be
 /// atomic: on Linux and Windows the previous lock may be released before the new mode is
-/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. On
-/// Windows, byte-range modes (`Range*`, including `RangeTestExclusive`) overlapping the
-/// reserved sentinel byte `0x7FFF_FFFF_0000_0000` fail with `IoKind.Invalid` (`EINVAL`). To
-/// test a whole-file lock without waiting, open the file again and lock that descriptor with
-/// `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone holds it.
+/// acquired, and if acquiring the new mode then fails, the previous lock is not restored. All
+/// byte-range modes (`Range*`, including `RangeTestExclusive` and `RangeUnlock`) require
+/// `len > 0` and `start + len <= std.sys.MAX_FILE_LEN`; `len == 0` or a range past
+/// `std.sys.MAX_FILE_LEN` fails with `IoKind.Invalid` (`EINVAL`). On Windows, byte-range modes
+/// overlapping the reserved sentinel byte `0x7FFF_FFFF_0000_0000` also fail with
+/// `IoKind.Invalid` (`EINVAL`). To test a whole-file lock without waiting, open the file again
+/// and lock that descriptor with `.ExclusiveNonBlocking`: `IoKind.WouldBlock` means someone
+/// holds it.
 fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
 rt::sys::fs::lock(fd, how)
 }
@@ -6119,8 +6359,8 @@ assert!(matches!(errno_to_read_res(libc::EPERM, true, false), ReadFileRes::Skip)
 assert!(matches!(errno_to_read_res(libc::EPERM, false, false), ReadFileRes::Err));
 assert!(matches!(errno_to_read_res(libc::EIO, true, false), ReadFileRes::Err));
 {
-let _layer_209 = rt::sys::SystemEnv::provide();
-let _layer_210 = rt::sys::SystemFs::provide();
+let _layer_207 = rt::sys::SystemEnv::provide();
+let _layer_208 = rt::sys::SystemFs::provide();
 
 let td = rt::TempDir::with_prefix("walk_ignore_eperm")?;
 let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
@@ -6131,28 +6371,1034 @@ rt::sys::fs::write(&rt::path::join(&root, ".git/info/exclude"), &bytes("*.tmp\n"
 rt::sys::fs::write(&rt::path::join(&root, "keep.txt"), &bytes("ok\n"))?;
 let opts_eperm = one_root(&root);
 {
-let _layer_206 = IgnoreOpenFaultFs::provide(Str::lit("exclude"), libc::EPERM);
+let _layer_204 = IgnoreOpenFaultFs::provide(Str::lit("exclude"), libc::EPERM);
 
-let mut w = Walk::new(&opts_eperm);
-let mut seen: Vec<Str> = Vec::new();
-while let Some(e) = w.next() {
-if matches!(e.kind, FileKind::File) {
-seen.push(e.rel);
-}
-}
-assert!(same(&seen, &vec![Str::lit("keep.txt")]));
+let mut w = Walk::new(opts_eperm);
+assert!(same(&collect_walk_files(&mut w), &vec![Str::lit("keep.txt")]));
 assert!(matches!(w.bad, None));
 assert_eq!(w.all_errors().len() as u64, 0);
 }
 let opts_eio = one_root(&root);
 {
-let _layer_208 = IgnoreOpenFaultFs::provide(Str::lit("exclude"), libc::EIO);
+let _layer_206 = IgnoreOpenFaultFs::provide(Str::lit("exclude"), libc::EIO);
 
-let mut w = Walk::new(&opts_eio);
+let mut w = Walk::new(opts_eio);
 while matches!(w.next(), Some(_)) {}
 assert_eq!(w.all_errors().len() as u64, 1);
 Ok(())
 }
 }
+});
+}
+
+#[test]
+fn walk_skips_unreadable_and_dangling_in_tree_ignore_files_silently() {
+rt::testing::check(|| {
+assert!(matches!(errno_to_read_res(libc::ELOOP, true, false), ReadFileRes::Skip));
+assert!(matches!(errno_to_read_res(libc::ELOOP, false, false), ReadFileRes::Err));
+{
+let _layer_217 = rt::sys::SystemEnv::provide();
+let _layer_218 = rt::sys::SystemFs::provide();
+
+let td = rt::TempDir::with_prefix("walk_intree_ignore_opt")?;
+let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+let td = &mut *td_scope;
+let root = rt::TempDir::path(td);
+let repo = rt::path::join(&root, "repo");
+rt::sys::fs::make_dir_all(&rt::path::join(&repo, ".git"))?;
+rt::sys::fs::write(&rt::path::join(&repo, "keep.txt"), &bytes("ok\n"))?;
+let names = [".gitignore", ".ignore", ".rgignore"];
+for &name in names.iter() {
+rt::sys::fs::write(&rt::path::join(&repo, name), &bytes("*.tmp\n"))?;
+}
+let skippable = [libc::EACCES, libc::EPERM, libc::ENOENT, libc::ENOTDIR, libc::ELOOP];
+for &name in names.iter() {
+for &code in skippable.iter() {
+let mut opts = one_root(&repo);
+opts.ignore.no_ignore_parent = true;
+{
+let _layer_212 = IgnoreOpenFaultFs::provide(rt::owned(name), code);
+
+let mut w = Walk::new(opts);
+assert!(same(&collect_walk_files(&mut w), &vec![Str::lit("keep.txt")]));
+assert!(matches!(w.bad, None));
+assert_eq!(w.all_errors().len() as u64, 0);
+}
+}
+let mut opts_eio = one_root(&repo);
+opts_eio.ignore.no_ignore_parent = true;
+{
+let _layer_214 = IgnoreOpenFaultFs::provide(rt::owned(name), libc::EIO);
+
+let mut w = Walk::new(opts_eio);
+while matches!(w.next(), Some(_)) {}
+assert_eq!(w.all_errors().len() as u64, 1);
+}
+}
+{
+let dangling = rt::path::join(&root, "dangling");
+rt::sys::fs::make_dir_all(&rt::path::join(&dangling, ".git"))?;
+rt::sys::fs::write(&rt::path::join(&dangling, "keep.txt"), &bytes("ok\n"))?;
+for &name in names.iter() {
+rt::sys::fs::symlink("nonexistent_target", &rt::path::join(&dangling, name))?;
+}
+let mut opts = one_root(&dangling);
+opts.ignore.no_ignore_parent = true;
+let mut w = Walk::new(opts);
+assert!(same(&collect_walk_files(&mut w), &vec![Str::lit("keep.txt")]));
+assert!(matches!(w.bad, None));
+assert_eq!(w.all_errors().len() as u64, 0);
+let looping = rt::path::join(&root, "looping");
+rt::sys::fs::make_dir_all(&rt::path::join(&looping, ".git"))?;
+rt::sys::fs::write(&rt::path::join(&looping, "keep.txt"), &bytes("ok\n"))?;
+for &name in names.iter() {
+rt::sys::fs::symlink(name, &rt::path::join(&looping, name))?;
+}
+let mut loop_opts = one_root(&looping);
+loop_opts.ignore.no_ignore_parent = true;
+let mut lw = Walk::new(loop_opts);
+assert!(same(&collect_walk_files(&mut lw), &vec![Str::lit("keep.txt")]));
+assert!(matches!(lw.bad, None));
+assert_eq!(lw.all_errors().len() as u64, 0);
+Ok(())
+}
+}
+});
+}
+
+#[test]
+fn gitconfig_excludesfile_handles_continuations_inline_sections_bare_cr_bom_and_errors() {
+rt::testing::check(|| {
+let cont = "[core]\n\texcludesFile = ~/dir/\\\ngi\n";
+assert!(matches!(parse_gitconfig_excludes(cont.as_bytes(), "/home/user"), ExcludesFile::Set(Some(p1)) if p1 == "/home/user/dir/gi"));
+let crlf_cont = "[core]\r\n\texcludesFile = /a/\\\r\nb\r\n";
+assert!(matches!(parse_gitconfig_excludes(crlf_cont.as_bytes(), "/home/user"), ExcludesFile::Set(Some(p2)) if p2 == "/a/b"));
+let swallowed = "[alias]\n\tx = a\\\n[core]\n\texcludesFile = /wrong\n";
+assert!(matches!(parse_gitconfig_excludes(swallowed.as_bytes(), "/home/user"), ExcludesFile::Unset));
+let inline_sec = "[user][core] excludesFile = ~/gi\n[core.sub]\n\texcludesFile = /no1\n";
+assert!(matches!(parse_gitconfig_excludes(inline_sec.as_bytes(), "/home/user"), ExcludesFile::Set(Some(p3)) if p3 == "/home/user/gi"));
+let sub_bracket = "[core \"a]b\"]\n\texcludesFile = /no2\n";
+assert!(matches!(parse_gitconfig_excludes(sub_bracket.as_bytes(), "/home/user"), ExcludesFile::Unset));
+let bare_cr = "\r[core]\r\n\texcludesFile = \r/abs/gi\r \n";
+assert!(matches!(parse_gitconfig_excludes(bare_cr.as_bytes(), "/home/user"), ExcludesFile::Set(Some(p4)) if p4 == "/abs/gi"));
+let bad_after = "[core]\n\texcludesFile = /a\n\texcludesFile = a\\q\n\texcludesFile = /b\n";
+assert!(matches!(parse_gitconfig_excludes(bad_after.as_bytes(), "/home/user"), ExcludesFile::Set(Some(p5)) if p5 == "/a"));
+let bad_first = "[core]\n\texcludesFile = a\\q\n\texcludesFile = /last\n";
+assert!(matches!(parse_gitconfig_excludes(bad_first.as_bytes(), "/home/user"), ExcludesFile::Unset));
+// Non-UTF-8 excludesFile value is skipped while keeping valid prior/later assignments.
+let mut bad_val = "[core]\n\texcludesFile = /ok\n\texcludesFile = /caf".as_bytes().to_vec();
+bad_val.push(0xE9);
+bad_val.push(b'\n');
+assert!(matches!(parse_gitconfig_excludes(&bad_val, "/home/user"), ExcludesFile::Set(Some(p6)) if p6 == "/ok"));
+for &b in "\texcludesFile = /next\n".as_bytes().to_vec().iter() {
+bad_val.push(b);
+}
+assert!(matches!(parse_gitconfig_excludes(&bad_val, "/home/user"), ExcludesFile::Set(Some(p7)) if p7 == "/next"));
+// Leading BOM is stripped on raw bytes before UTF-8 decode; a later BOM is rejected.
+{
+let _layer_225 = rt::sys::SystemEnv::provide();
+let _layer_226 = rt::sys::SystemFs::provide();
+
+let td = rt::TempDir::with_prefix("walk_gitconfig_bom")?;
+let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+let td = &mut *td_scope;
+let cfg_path = rt::path::join(&rt::TempDir::path(td), "config");
+let mut bom_raw: Vec<u8> = vec![0xEF, 0xBB, 0xBF];
+for &b in "[core] # caf".as_bytes().to_vec().iter() {
+bom_raw.push(b);
+}
+bom_raw.push(0xE9);
+for &b in "\n\texcludesFile = ~/gi\n".as_bytes().to_vec().iter() {
+bom_raw.push(b);
+}
+rt::sys::fs::write(&cfg_path, &bom_raw)?;
+assert!(matches!(read_gitconfig_excludes(&cfg_path, "/home/user"), ExcludesFile::Set(Some(p8)) if p8 == "/home/user/gi"));
+let mut late_bom: Vec<u8> = vec![0xEF, 0xBB, 0xBF];
+for &b in "# caf".as_bytes().to_vec().iter() {
+late_bom.push(b);
+}
+late_bom.push(0xE9);
+late_bom.push(b'\n');
+for &b in [0xEFu8, 0xBBu8, 0xBFu8].iter() {
+late_bom.push(b);
+}
+for &b in "[core]\n\texcludesFile = ~/gi\n".as_bytes().to_vec().iter() {
+late_bom.push(b);
+}
+rt::sys::fs::write(&cfg_path, &late_bom)?;
+assert!(matches!(read_gitconfig_excludes(&cfg_path, "/home/user"), ExcludesFile::Unset));
+Ok(())
+}
+});
+}
+
+#[test]
+fn expand_tilde_collapses_repeated_leading_separators_per_path_flavor() {
+rt::testing::check(|| {
+assert!(expand_tilde("~//gi", "/home/alice", PathFlavor::Posix) == Some(Str::lit("/home/alice/gi")));
+assert!(expand_tilde("~//", "/home/alice", PathFlavor::Posix) == Some(Str::lit("/home/alice")));
+assert!(expand_tilde("~///", "/home/alice", PathFlavor::Posix) == Some(Str::lit("/home/alice")));
+assert!(expand_tilde("~\\\\gi", "C:/Users/Alice", PathFlavor::Windows) == Some(Str::lit("C:/Users/Alice/gi")));
+assert!(expand_tilde("~/\\gi", "C:/Users/Alice", PathFlavor::Windows) == Some(Str::lit("C:/Users/Alice/gi")));
+assert!(expand_tilde("~\\\\", "C:/Users/Alice", PathFlavor::Windows) == Some(Str::lit("C:/Users/Alice")));
+assert!(matches!(expand_tilde("~\\gi", "/home/alice", PathFlavor::Posix), None));
+assert!(expand_tilde("~/\\gi", "/home/alice", PathFlavor::Posix) == Some(Str::lit("/home/alice/\\gi")));
+assert!(matches!(parse_gitconfig_excludes(b"[core]\n\texcludesFile = ~//gi\n", "/home/alice"), ExcludesFile::Set(Some(p)) if p == "/home/alice/gi"));
+Ok(())
+});
+}
+
+pub struct OneFsStatLayer;
+impl OneFsStatLayer {
+pub fn provide() -> rt::service::Provided {
+rt::sys::FS.provide_fixed(&(&Self as &dyn rt::sys::Fs))
+}
+}
+impl rt::sys::Fs for OneFsStatLayer {
+fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+rt::sys::fs::read(path)
+}
+fn read_into(&self, path: &str, into: &mut Bytes) -> Result<(), IoError> {
+rt::sys::fs::read_into(path, into)
+}
+fn read_text(&self, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+rt::sys::fs::read_text(path)
+}
+fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
+rt::sys::fs::write(path, bytes)
+}
+fn list(&self, dir: &str) -> Result<Vec<DirEntry>, IoError> {
+rt::sys::fs::list(dir)
+}
+fn list_lossless(&self, dir: &str) -> Result<DirListing, IoError> {
+rt::sys::fs::list_lossless(dir)
+}
+fn stat(&self, path: &str) -> Result<Stat, IoError> {
+if path == "/r/err" {
+return Err(rt::sys::io_of(libc::EIO, path));
+}
+let mut st: Stat = rt::sys::fs::stat(path)?;
+if path == "/r/other" {
+st.dev = 2;
+} else if path == "/r/zero" {
+st.dev = 0;
+} else {
+st.dev = 1;
+}
+if path == "/r/swap" && (match 'try_227: {
+let _ = match rt::sys::fs::stat("/swapped") { Ok(v) => v, Err(e) => break 'try_227 Err(e) };
+Ok(true)
+} { Ok(v) => v, Err(IoError { .. }) => false, }) {
+st.kind = FileKind::Symlink;
+}
+Ok(st)
+}
+fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+rt::sys::fs::stat_fd(fd)
+}
+fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+rt::sys::fs::read_prealloc_fd(_fd)
+}
+fn remove(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::remove(path)
+}
+fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+rt::sys::fs::rename(from, to)
+}
+fn create_dir_mode(&self, path: &str, mode: u32) -> Result<(), IoError> {
+rt::sys::fs::create_dir_mode(path, mode)
+}
+fn read_link(&self, path: &str) -> Result<Str, IoError> {
+rt::sys::fs::read_link(path)
+}
+fn resolve(&self, path: &str) -> Result<Str, IoError> {
+rt::sys::fs::resolve(path)
+}
+fn exists(&self, path: &str) -> Result<bool, IoError> {
+rt::sys::fs::exists(path)
+}
+fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::make_dir_all(path)
+}
+fn remove_tree(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::remove_tree(path)
+}
+/// Opens `path` as `how` asks (permission bits `0644` when it creates the file). The
+/// descriptor is close-on-exec, and `close` is the only way to give it back.
+fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+rt::sys::fs::open(path, how)
+}
+fn read_some(&self, fd: Fd, into: &mut Bytes) -> Result<u64, IoError> {
+rt::sys::fs::read_some(fd, into)
+}
+fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+rt::sys::fs::write_all(fd, bytes)
+}
+fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+rt::sys::fs::sync(fd, how)
+}
+fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+rt::sys::fs::lock(fd, how)
+}
+fn size(&self, fd: Fd) -> Result<u64, IoError> {
+rt::sys::fs::size(fd)
+}
+fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+rt::sys::fs::read_at(fd, at, len, into)
+}
+fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+rt::sys::fs::write_at(fd, at, bytes)
+}
+fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+rt::sys::fs::truncate(fd, len)
+}
+fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+rt::sys::fs::temp_seed(leaf)
+}
+fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
+rt::sys::fs::copy_file_with(from, to, opts)
+}
+fn native_fd(&self, fd: Fd) -> Option<NativeFileFd> {
+rt::sys::fs::native_fd(fd)
+}
+fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
+rt::sys::fs::allow_native_child_mutations(_dir)
+}
+fn native_watch_token(&self) -> Option<NativeWatchToken> {
+rt::sys::fs::native_watch_token()
+}
+fn close(&self, fd: Fd) -> Result<(), IoError> {
+rt::sys::fs::close(fd)
+}
+fn open_mode_os(&self, path: &OsPath, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+rt::sys::fs::open_mode_os(path, how, mode)
+}
+fn read_into_os(&self, path: &OsPath, into: &mut Bytes) -> Result<(), IoError> {
+rt::sys::fs::read_into_os(path, into)
+}
+fn write_os(&self, path: &OsPath, bytes: &Vec<u8>) -> Result<(), IoError> {
+rt::sys::fs::write_os(path, bytes)
+}
+fn stat_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+rt::sys::fs::stat_os(path)
+}
+fn stat_follow_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+rt::sys::fs::stat_follow_os(path)
+}
+fn exists_os(&self, path: &OsPath) -> Result<bool, IoError> {
+rt::sys::fs::exists_os(path)
+}
+fn remove_os(&self, path: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::remove_os(path)
+}
+fn rename_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::rename_os(from, to)
+}
+fn link_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::link_os(from, to)
+}
+fn symlink(&self, _target: &str, link: &str) -> Result<(), IoError> {
+rt::sys::fs::symlink(_target, link)
+}
+fn create_dir_mode_os(&self, path: &OsPath, mode: u32) -> Result<(), IoError> {
+rt::sys::fs::create_dir_mode_os(path, mode)
+}
+fn sync_dir_os(&self, dir: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::sync_dir_os(dir)
+}
+fn mmap_ro_os(&self, path: &OsPath) -> Result<ReadMap, IoError> {
+rt::sys::fs::mmap_ro_os(path)
+}
+fn mmap_ro_fd(&self, fd: Fd) -> Result<ReadMap, IoError> {
+rt::sys::fs::mmap_ro_fd(fd)
+}
+fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+rt::sys::fs::mmap_shm_ro_fd(fd)
+}
+fn read_some_max(&self, _fd: Fd, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
+rt::sys::fs::read_some_max(_fd, _into, _max_bytes)
+}
+fn exchange(&self, _from: &str, _to: &str) -> Result<(), IoError> {
+rt::sys::fs::exchange(_from, _to)
+}
+fn set_times(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times(path, _atime, _mtime)
+}
+fn set_times_nofollow(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times_nofollow(path, _atime, _mtime)
+}
+fn set_times_fd(&self, _fd: Fd, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
+}
+}
+
+#[test]
+fn unified_walk_next_handles_non_utf_8_roots_max_depth_zero_fdignore_and_one_file_system() {
+rt::testing::check(|| {
+// 1. A non-UTF-8 root fails closed even when its U+FFFD lossy spelling exists.
+{
+let _layer_228 = rt::sys::MemFs::provide();
+
+rt::sys::fs::make_dir_all("/tmp")?;
+rt::sys::fs::write("/tmp/bad\u{fffd}", &bytes("decoy"))?;
+let opts: Options = Options::new(vec![rt::OsPath::from_bytes(b"/tmp/bad\xff")]);
+let mut w: Walk = Walk::new(opts);
+assert!(matches!(w.next(), None));
+let errs = w.all_errors();
+assert!(errs.len() == 1 && errs[0] == "/tmp/bad\u{fffd}");
+}
+// 2. max_depth Some(0) on a directory root yields None.
+{
+let _layer_229 = rt::sys::MemFs::provide();
+
+rt::sys::fs::make_dir_all("/depth0")?;
+rt::sys::fs::write("/depth0/a.txt", &bytes("x"))?;
+let mut opts: Options = Options::from_strs(&[Str::lit("/depth0")]);
+opts.max_depth = Some(0);
+let mut w: Walk = Walk::new(opts);
+assert!(matches!(w.next(), None));
+}
+// 3. ToolIgnore.FdIgnore honors .fdignore and ignores .rgignore.
+{
+let _layer_230 = rt::sys::MemFs::provide();
+
+rt::sys::fs::make_dir_all("/fdroot")?;
+rt::sys::fs::write("/fdroot/.fdignore", &bytes("*.fd\n"))?;
+rt::sys::fs::write("/fdroot/.rgignore", &bytes("*.rg\n"))?;
+rt::sys::fs::write("/fdroot/a.fd", &bytes("x"))?;
+rt::sys::fs::write("/fdroot/a.rg", &bytes("x"))?;
+rt::sys::fs::write("/fdroot/keep.txt", &bytes("x"))?;
+let mut opts: Options = Options::from_strs(&[Str::lit("/fdroot")]);
+opts.tool = ToolIgnore::FdIgnore;
+assert!(same(&files(&opts), &vec![Str::lit("a.rg"), Str::lit("keep.txt")]));
+}
+// 4. one_file_system fails closed when root Stat.dev is 0, except when max_depth Some(0) skips descent.
+{
+let _layer_231 = rt::sys::MemFs::provide();
+
+rt::sys::fs::make_dir_all("/fsdev")?;
+rt::sys::fs::write("/fsdev/keep.txt", &bytes("x"))?;
+let mut opts: Options = Options::from_strs(&[Str::lit("/fsdev")]);
+opts.one_file_system = true;
+let mut w: Walk = Walk::new(opts);
+assert!(matches!(w.next(), None));
+assert_eq!(w.all_errors().len() as u64, 1);
+let mut opts0: Options = Options::from_strs(&[Str::lit("/fsdev")]);
+opts0.one_file_system = true;
+opts0.max_depth = Some(0);
+let mut w0: Walk = Walk::new(opts0);
+assert!(matches!(w0.next(), None));
+assert_eq!(w0.all_errors().len() as u64, 0);
+}
+// 5. one_file_system child dirs: same dev descends, other dev skips quietly, dev 0 / stat error /
+//    dir-replaced-by-symlink between next() calls record an error and do not descend.
+{
+let _layer_236 = rt::sys::MemFs::provide();
+
+for &sub in ["same", "other", "zero", "err", "swap"].iter() {
+rt::sys::fs::make_dir_all(&rt::path::join("/r", sub))?;
+rt::sys::fs::write(&rt::path::join(&rt::path::join("/r", sub), "f.txt"), &bytes("x"))?;
+}
+{
+let _layer_235 = OneFsStatLayer::provide();
+
+let mut opts: Options = Options::from_strs(&[Str::lit("/r")]);
+opts.one_file_system = true;
+let mut w: Walk = Walk::new(opts);
+let mut got: Vec<Str> = Vec::new();
+while let Some(e) = w.next() {
+if e.rel.eq_bytes(b"swap") && matches!(e.kind, FileKind::Dir) {
+rt::sys::fs::write("/swapped", &bytes("1"))?;
+}
+if matches!(e.kind, FileKind::File) {
+got.push(e.rel.to_str_lossy());
+}
+}
+assert!(same(&got, &vec![Str::lit("same/f.txt")]));
+let mut errs: Vec<Str> = Vec::new();
+for er in w.all_errors().iter() {
+errs.push(rt::owned(&er));
+}
+assert!(same(&errs, &vec![Str::lit("/r/err"), Str::lit("/r/swap"), Str::lit("/r/zero")]));
+Ok(())
+}
+}
+});
+}
+
+pub(crate) fn bump_probe_count(counts: &std::sync::Arc<rt::sync::Mutex<AncestorMap<Str, u32>>>, path: &str) {
+(|m: &mut AncestorMap<Str, u32>| -> ()  {
+let prev = m.get_cloned(path).unwrap_or(0);
+m.insert(rt::owned(&path), prev + 1);
+})(&mut *counts.lock());
+}
+
+pub struct AncestorProbeCountFs {
+counts: std::sync::Arc<rt::sync::Mutex<AncestorMap<Str, u32>>>,
+}
+impl AncestorProbeCountFs {
+pub fn provide(counts: std::sync::Arc<rt::sync::Mutex<AncestorMap<Str, u32>>>) -> rt::service::Provided {
+let layer = std::sync::Arc::new(Self { counts });
+rt::sys::FS.provide(layer)
+}
+}
+impl rt::sys::Fs for AncestorProbeCountFs {
+fn read(&self, path: &str) -> Result<Vec<u8>, IoError> {
+rt::sys::fs::read(path)
+}
+fn read_into(&self, path: &str, into: &mut Bytes) -> Result<(), IoError> {
+rt::sys::fs::read_into(path, into)
+}
+fn read_text(&self, path: &str) -> Result<Str, rt::OneOf2<IoError, Malformed>> {
+rt::sys::fs::read_text(path)
+}
+fn write(&self, path: &str, bytes: &Vec<u8>) -> Result<(), IoError> {
+rt::sys::fs::write(path, bytes)
+}
+fn list(&self, dir: &str) -> Result<Vec<DirEntry>, IoError> {
+rt::sys::fs::list(dir)
+}
+fn list_lossless(&self, dir: &str) -> Result<DirListing, IoError> {
+rt::sys::fs::list_lossless(dir)
+}
+fn stat(&self, path: &str) -> Result<Stat, IoError> {
+if path.ends_with("/.git") {
+bump_probe_count(&self.counts, path);
+}
+rt::sys::fs::stat(path)
+}
+fn stat_fd(&self, fd: Fd) -> Result<Stat, IoError> {
+rt::sys::fs::stat_fd(fd)
+}
+fn read_prealloc_fd(&self, _fd: Fd) -> u64 {
+rt::sys::fs::read_prealloc_fd(_fd)
+}
+fn remove(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::remove(path)
+}
+fn rename(&self, from: &str, to: &str) -> Result<(), IoError> {
+rt::sys::fs::rename(from, to)
+}
+fn create_dir_mode(&self, path: &str, mode: u32) -> Result<(), IoError> {
+rt::sys::fs::create_dir_mode(path, mode)
+}
+fn read_link(&self, path: &str) -> Result<Str, IoError> {
+rt::sys::fs::read_link(path)
+}
+fn resolve(&self, path: &str) -> Result<Str, IoError> {
+rt::sys::fs::resolve(path)
+}
+fn exists(&self, path: &str) -> Result<bool, IoError> {
+rt::sys::fs::exists(path)
+}
+fn make_dir_all(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::make_dir_all(path)
+}
+fn remove_tree(&self, path: &str) -> Result<(), IoError> {
+rt::sys::fs::remove_tree(path)
+}
+fn open(&self, path: &str, how: OpenHow) -> Result<Fd, IoError> {
+if path.ends_with("ignore") || path.ends_with("/exclude") || path.ends_with("/commondir") {
+bump_probe_count(&self.counts, path);
+} else if path.ends_with("/.git") {
+bump_probe_count(&self.counts, &rt::text(&[&"open:", &path]));
+}
+rt::sys::fs::open(path, how)
+}
+fn read_some(&self, fd: Fd, into: &mut Bytes) -> Result<u64, IoError> {
+rt::sys::fs::read_some(fd, into)
+}
+fn write_all(&self, fd: Fd, bytes: &[u8]) -> Result<(), IoError> {
+rt::sys::fs::write_all(fd, bytes)
+}
+fn sync(&self, fd: Fd, how: SyncMode) -> Result<(), IoError> {
+rt::sys::fs::sync(fd, how)
+}
+fn lock(&self, fd: Fd, how: FlockMode) -> Result<(), IoError> {
+rt::sys::fs::lock(fd, how)
+}
+fn size(&self, fd: Fd) -> Result<u64, IoError> {
+rt::sys::fs::size(fd)
+}
+fn read_at(&self, fd: Fd, at: u64, len: u64, into: &mut Bytes) -> Result<u64, IoError> {
+rt::sys::fs::read_at(fd, at, len, into)
+}
+fn write_at(&self, fd: Fd, at: u64, bytes: &[u8]) -> Result<u64, IoError> {
+rt::sys::fs::write_at(fd, at, bytes)
+}
+fn truncate(&self, fd: Fd, len: u64) -> Result<(), IoError> {
+rt::sys::fs::truncate(fd, len)
+}
+fn temp_seed(&self, leaf: &str) -> (i32, u64) {
+rt::sys::fs::temp_seed(leaf)
+}
+fn copy_file_with(&self, from: &str, to: &str, opts: CopyOptions) -> Result<u64, IoError> {
+rt::sys::fs::copy_file_with(from, to, opts)
+}
+fn native_fd(&self, fd: Fd) -> Option<NativeFileFd> {
+rt::sys::fs::native_fd(fd)
+}
+fn allow_native_child_mutations(&self, _dir: Fd) -> bool {
+rt::sys::fs::allow_native_child_mutations(_dir)
+}
+fn native_watch_token(&self) -> Option<NativeWatchToken> {
+rt::sys::fs::native_watch_token()
+}
+fn close(&self, fd: Fd) -> Result<(), IoError> {
+rt::sys::fs::close(fd)
+}
+fn open_mode_os(&self, path: &OsPath, how: OpenHow, mode: u32) -> Result<Fd, IoError> {
+rt::sys::fs::open_mode_os(path, how, mode)
+}
+fn read_into_os(&self, path: &OsPath, into: &mut Bytes) -> Result<(), IoError> {
+rt::sys::fs::read_into_os(path, into)
+}
+fn write_os(&self, path: &OsPath, bytes: &Vec<u8>) -> Result<(), IoError> {
+rt::sys::fs::write_os(path, bytes)
+}
+fn stat_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+rt::sys::fs::stat_os(path)
+}
+fn stat_follow_os(&self, path: &OsPath) -> Result<Stat, IoError> {
+rt::sys::fs::stat_follow_os(path)
+}
+fn exists_os(&self, path: &OsPath) -> Result<bool, IoError> {
+rt::sys::fs::exists_os(path)
+}
+fn remove_os(&self, path: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::remove_os(path)
+}
+fn rename_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::rename_os(from, to)
+}
+fn link_os(&self, from: &OsPath, to: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::link_os(from, to)
+}
+fn symlink(&self, _target: &str, link: &str) -> Result<(), IoError> {
+rt::sys::fs::symlink(_target, link)
+}
+fn create_dir_mode_os(&self, path: &OsPath, mode: u32) -> Result<(), IoError> {
+rt::sys::fs::create_dir_mode_os(path, mode)
+}
+fn sync_dir_os(&self, dir: &OsPath) -> Result<(), IoError> {
+rt::sys::fs::sync_dir_os(dir)
+}
+fn mmap_ro_os(&self, path: &OsPath) -> Result<ReadMap, IoError> {
+rt::sys::fs::mmap_ro_os(path)
+}
+fn mmap_ro_fd(&self, fd: Fd) -> Result<ReadMap, IoError> {
+rt::sys::fs::mmap_ro_fd(fd)
+}
+fn mmap_shm_ro_fd(&self, fd: Fd) -> Result<SharedReadMap, IoError> {
+rt::sys::fs::mmap_shm_ro_fd(fd)
+}
+fn read_some_max(&self, _fd: Fd, _into: &mut Bytes, _max_bytes: u64) -> Result<u64, IoError> {
+rt::sys::fs::read_some_max(_fd, _into, _max_bytes)
+}
+fn exchange(&self, _from: &str, _to: &str) -> Result<(), IoError> {
+rt::sys::fs::exchange(_from, _to)
+}
+fn set_times(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times(path, _atime, _mtime)
+}
+fn set_times_nofollow(&self, path: &str, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times_nofollow(path, _atime, _mtime)
+}
+fn set_times_fd(&self, _fd: Fd, _atime: FileTime, _mtime: FileTime) -> Result<(), IoError> {
+rt::sys::fs::set_times_fd(_fd, _atime, _mtime)
+}
+}
+
+pub(crate) fn write_multi_root_leaf(dir: &str, names: &[Str]) -> Result<(), IoError> {
+rt::sys::fs::make_dir_all(dir)?;
+for name in names.iter() {
+rt::sys::fs::write(&rt::path::join(dir, name), &bytes("x"))?;
+}
+Ok(())
+}
+
+pub(crate) fn collect_entry_pairs_fs(w: &mut Walk) -> Vec<Str> {
+let mut out: Vec<Str> = Vec::new();
+while let Some(e) = w.next() {
+if matches!(e.kind, FileKind::File) {
+out.push(rt::text(&[&e.path.to_str_lossy(), &"|", &e.rel.to_str_lossy()]));
+}
+}
+out
+}
+
+pub(crate) fn collect_entry_pairs_raw(w: &mut Walk) -> Vec<Str> {
+let mut out: Vec<Str> = Vec::new();
+while let Some(e) = w.next_raw() {
+if matches!(e.kind, FileKind::File) {
+out.push(rt::text(&[&e.path.to_str_lossy(), &"|", &e.rel.to_str_lossy()]));
+}
+}
+out
+}
+
+#[test]
+fn multi_root_walk_next_probes_and_reads_each_ancestor_ignore_path_once() {
+rt::testing::check(|| {
+{
+let _layer_246 = rt::sys::MemFs::provide();
+
+rt::sys::fs::make_dir_all("/repo/.git/info")?;
+rt::sys::fs::write("/repo/.git/info/exclude", &bytes("*.excl\n"))?;
+rt::sys::fs::write("/repo/.gitignore", &bytes("*.log\n!keep.log\n"))?;
+rt::sys::fs::write("/repo/.ignore", &bytes("*.bak\n"))?;
+rt::sys::fs::make_dir_all("/repo/a")?;
+rt::sys::fs::write("/repo/a/.gitignore", &bytes("*.mid\n"))?;
+let mut roots: Vec<Str> = Vec::new();
+for i in 0u64..6 {
+let grp = if i < 4 {
+"b"
+} else {
+"c"
+};
+let d = rt::text(&[&"/repo/a/", &grp, &"/leaf_", &i]);
+write_multi_root_leaf(&d, &[Str::lit("ok.txt"), Str::lit("drop.log"), Str::lit("drop.excl"), Str::lit("drop.bak"), Str::lit("drop.mid")])?;
+roots.push(d);
+}
+let mut single = Walk::new(one_root("/repo/a/b/leaf_0"));
+assert_eq!(collect_entry_pairs_fs(&mut single).len() as u64, 1);
+assert_eq!(single.core.anc.git_kinds.len(), 0);
+assert_eq!(single.core.anc.files.len(), 0);
+let counts = std::sync::Arc::new(rt::sync::Mutex::new(AncestorMap::new()));
+let mut counts_scope = Scoped::new(counts, drop);
+let counts = &mut *counts_scope;
+{
+let _layer_241 = AncestorProbeCountFs::provide(counts.clone());
+
+let mut w = Walk::new(Options::from_strs(&roots));
+assert_eq!(collect_entry_pairs_fs(&mut w).len() as u64, 6);
+assert!(!w.ig.has_any_rules());
+}
+let snap = (|m: &mut AncestorMap<Str, u32>| m.clone())(&mut *counts.lock());
+let once = ["/repo/.git", "/repo/a/.git", "/repo/a/b/.git", "/repo/a/c/.git", "/repo/.gitignore", "/repo/.ignore", "/repo/.rgignore", "/repo/.git/info/exclude", "/repo/a/.gitignore", "/repo/a/b/.gitignore", "/repo/a/c/.gitignore"];
+for &p in once.iter() {
+assert_eq!(snap.get_cloned(p).unwrap_or(0), 1);
+}
+// Linked-worktree `gitdir:` + `commondir` pointer resolution is reused across roots.
+rt::sys::fs::make_dir_all("/main.git/info")?;
+rt::sys::fs::write("/main.git/info/exclude", &bytes("*.wexcl\n"))?;
+rt::sys::fs::make_dir_all("/main.git/worktrees/wt")?;
+rt::sys::fs::write("/main.git/worktrees/wt/commondir", &bytes("../..\n"))?;
+rt::sys::fs::make_dir_all("/wt")?;
+rt::sys::fs::write("/wt/.git", &bytes("gitdir: /main.git/worktrees/wt\n"))?;
+let wt_roots = ["/wt/a/l0", "/wt/a/l1", "/wt/b/l2"];
+for &d in wt_roots.iter() {
+write_multi_root_leaf(d, &[Str::lit("ok.txt"), Str::lit("drop.wexcl")])?;
+}
+let wt_counts = std::sync::Arc::new(rt::sync::Mutex::new(AncestorMap::new()));
+let mut wt_counts_scope = Scoped::new(wt_counts, drop);
+let wt_counts = &mut *wt_counts_scope;
+{
+let _layer_244 = AncestorProbeCountFs::provide(wt_counts.clone());
+
+let mut ww = Walk::new(Options::from_strs(&wt_roots.map(Str::from)));
+assert_eq!(collect_entry_pairs_fs(&mut ww).len() as u64, 3);
+}
+let wt_snap = (|m: &mut AncestorMap<Str, u32>| m.clone())(&mut *wt_counts.lock());
+let wt_once = ["/wt/.git", "open:/wt/.git", "/main.git/worktrees/wt/commondir", "/main.git/info/exclude"];
+for &p in wt_once.iter() {
+assert_eq!(wt_snap.get_cloned(p).unwrap_or(0), 1);
+}
+Ok(())
+}
+});
+}
+
+#[test]
+fn multi_root_walk_next_and_walk_next_raw_match_independent_single_root_walks() {
+rt::testing::check(|| {
+{
+let _layer_250 = rt::sys::SystemFs::provide();
+
+let tmp_base = match rt::sys::fs::resolve("/tmp") { Ok(v) => v, Err(IoError { .. }) => Str::lit("/tmp"), };
+let td = rt::TempDir::new_in(&tmp_base, "walk-multi-root-anc")?;
+let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+let td = &mut *td_scope;
+let repo = rt::TempDir::path(td);
+rt::sys::fs::make_dir_all(&rt::path::join(&repo, ".git/info"))?;
+rt::sys::fs::write(&rt::path::join(&repo, ".git/info/exclude"), &bytes("*.excl\n"))?;
+rt::sys::fs::write(&rt::path::join(&repo, ".gitignore"), &bytes("*.log\n!keep.log\n/a/x/only_x.txt\n/a/y/only_y.txt\n/b/only_b.txt\n"))?;
+rt::sys::fs::write(&rt::path::join(&repo, ".ignore"), &bytes("*.bak\n!keep.bak\n"))?;
+let dir_a = rt::path::join(&repo, "a");
+rt::sys::fs::make_dir_all(&dir_a)?;
+rt::sys::fs::write(&rt::path::join(&dir_a, ".gitignore"), &bytes("*.mid\n"))?;
+let sample = ["ok.txt", "drop.log", "keep.log", "drop.bak", "keep.bak", "drop.excl", "drop.mid", "only_x.txt", "only_y.txt", "local_x.txt"];
+let dir_x = rt::path::join(&dir_a, "x");
+let dir_y = rt::path::join(&dir_a, "y");
+write_multi_root_leaf(&dir_x, &sample.map(Str::from))?;
+rt::sys::fs::write(&rt::path::join(&dir_x, ".gitignore"), &bytes("local_x.txt\n"))?;
+write_multi_root_leaf(&rt::path::join(&dir_x, "inner"), &[Str::lit("ok.txt"), Str::lit("drop.log"), Str::lit("local_x.txt")])?;
+write_multi_root_leaf(&dir_y, &sample.map(Str::from))?;
+let nested = rt::path::join(&dir_a, "nested_repo");
+rt::sys::fs::make_dir_all(&rt::path::join(&nested, ".git/info"))?;
+rt::sys::fs::write(&rt::path::join(&nested, ".git/info/exclude"), &bytes("*.nexcl\n"))?;
+write_multi_root_leaf(&nested, &[Str::lit("ok.txt"), Str::lit("drop.log"), Str::lit("drop.bak"), Str::lit("drop.nexcl")])?;
+let sub = rt::path::join(&repo, "sub");
+rt::sys::fs::make_dir_all(&rt::path::join(&sub, ".git/info"))?;
+rt::sys::fs::write(&rt::path::join(&sub, ".git/info/exclude"), &bytes("*.sexcl\n"))?;
+let dir_z = rt::path::join(&sub, "z");
+write_multi_root_leaf(&dir_z, &[Str::lit("ok.txt"), Str::lit("drop.log"), Str::lit("drop.bak"), Str::lit("drop.sexcl")])?;
+let dir_b = rt::path::join(&repo, "b");
+write_multi_root_leaf(&dir_b, &[Str::lit("ok.txt"), Str::lit("only_b.txt"), Str::lit("drop.log")])?;
+let mut roots: Vec<Str> = vec![dir_x.clone(), dir_y.clone(), rt::path::join(&dir_x, "ok.txt"), nested.clone(), dir_z.clone(), dir_b.clone(), rt::path::join(&dir_x, "inner"), rt::text(&[&dir_x, &"/"]), rt::text(&[&dir_y, &"/../x"])];
+{
+let link_z = rt::path::join(&dir_a, "link_to_z");
+rt::sys::fs::symlink(&dir_z, &link_z)?;
+roots.push(link_z);
+}
+let mut want_fs: Vec<Str> = Vec::new();
+let mut want_raw: Vec<Str> = Vec::new();
+for r in roots.iter() {
+let mut wf = Walk::new(one_root(r));
+for item in collect_entry_pairs_fs(&mut wf).iter() {
+want_fs.push(rt::owned(&item));
+}
+let mut wr = Walk::new(one_root(r));
+for item in collect_entry_pairs_raw(&mut wr).iter() {
+want_raw.push(rt::owned(&item));
+}
+}
+let mut multi_fs = Walk::new(Options::from_strs(&roots));
+assert!(same(&collect_entry_pairs_fs(&mut multi_fs), &want_fs));
+assert_eq!(multi_fs.all_errors().len() as u64, 0);
+assert!(!multi_fs.ig.has_any_rules());
+let mut multi_raw = Walk::new(Options::from_strs(&roots));
+assert!(same(&collect_entry_pairs_raw(&mut multi_raw), &want_raw));
+assert_eq!(multi_raw.all_errors().len() as u64, 0);
+assert!(!multi_raw.ig.has_any_rules());
+assert!(multi_raw.core.anc.git_kinds.len() > 0);
+assert!(multi_raw.core.anc.git_excludes.len() > 0);
+assert!(multi_raw.core.anc.files.len() > 0);
+Ok(())
+}
+});
+}
+
+#[test]
+fn multi_root_walk_replays_cached_ancestor_errors_and_evicts_past_byte_cap() {
+rt::testing::check(|| {
+{
+let _layer_257 = rt::sys::MemFs::provide();
+
+rt::sys::fs::make_dir_all("/er/.git")?;
+rt::sys::fs::write("/er/.gitignore", &bad_utf8_ignore("*.log", 0xfe))?;
+rt::sys::fs::make_dir_all("/er/a")?;
+rt::sys::fs::write("/er/a/.gitignore", &bad_utf8_ignore("*.mid", 0xfd))?;
+for &sub in ["a/x", "a/y", "b/z"].iter() {
+write_multi_root_leaf(&rt::path::join("/er", sub), &[Str::lit("ok.txt"), Str::lit("drop.log"), Str::lit("drop.mid")])?;
+}
+let roots = ["/er/a/x", "/er/a/y", "/er/b/z"];
+{
+let _layer_256 = IgnoreOpenFaultFs::provide(Str::lit("/er/.ignore"), libc::EIO);
+
+let mut want_errs: Vec<Str> = Vec::new();
+for &r in roots.iter() {
+let mut o = one_root(r);
+o.ignore = IgnoreOptions { report_non_utf8: true, no_ignore_dot: false, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, no_ignore_parent: false };
+let mut w = Walk::new(o);
+let _ = collect_entry_pairs_fs(&mut w);
+for er in w.all_errors().iter() {
+want_errs.push(rt::owned(&er));
+}
+}
+let eio_counts = std::sync::Arc::new(rt::sync::Mutex::new(AncestorMap::new()));
+let mut eio_counts_scope = Scoped::new(eio_counts, drop);
+let eio_counts = &mut *eio_counts_scope;
+let mut mo = Options::from_strs(&roots.map(Str::from));
+mo.ignore = IgnoreOptions { report_non_utf8: true, no_ignore_dot: false, no_ignore_global: false, no_ignore_exclude: false, no_ignore_files: false, ignore_file_case_insensitive: false, no_ignore_parent: false };
+let mut mw = Walk::new(mo);
+{
+let _layer_254 = AncestorProbeCountFs::provide(eio_counts.clone());
+
+assert_eq!(collect_entry_pairs_fs(&mut mw).len() as u64, 4);
+}
+let eio_opens = (|m: &mut AncestorMap<Str, u32>| m.get_cloned("/er/.ignore").unwrap_or(0))(&mut *eio_counts.lock());
+assert_eq!(eio_opens, 1);
+let mut got_errs: Vec<Str> = Vec::new();
+for er in mw.all_errors().iter() {
+got_errs.push(rt::owned(&er));
+}
+assert_eq!(want_errs.len() as u64, 8);
+assert!(same(&got_errs, &want_errs));
+}
+}
+let mut cache = new_ancestor_cache();
+let chunk: Vec<u8> = vec![b'#'; MAX_IGNORE_FILE_BYTES as usize];
+let one_charge = cached_entry_charge(15, MAX_IGNORE_FILE_BYTES);
+for i in 0u64..3 {
+let key = rt::OsPath::from_str(&rt::text(&[&"/c/", &i, &"/.gitignore"]));
+let data = raw_bytes_from_slice(&chunk);
+insert_cached_ignore_file(&mut cache, &key, &ReadFileRes::Ok(data));
+}
+assert_eq!(cache.files.len(), 3);
+assert_eq!(cache.file_bytes, 3 * one_charge);
+// Fourth 4 MiB file crosses 16 MiB once keys and per-entry overhead are charged.
+let fourth = rt::OsPath::from_str("/c/3/.gitignore");
+let fourth_data = raw_bytes_from_slice(&chunk);
+insert_cached_ignore_file(&mut cache, &fourth, &ReadFileRes::Ok(fourth_data));
+assert_eq!(cache.files.len(), 1);
+assert_eq!(cache.file_bytes, one_charge);
+let mut padded = raw_bytes_from_slice_p1(b"*.tmp\n");
+bytes_reserve(&mut padded, 4096);
+let orig_cap = padded.capacity() as u64;
+let extra = rt::OsPath::from_str("/c/4/.gitignore");
+insert_cached_ignore_file(&mut cache, &extra, &ReadFileRes::Ok(padded));
+assert_eq!(cache.files.len(), 2);
+assert_eq!(cache.file_bytes, one_charge + cached_entry_charge(15, 6));
+let Some(res) = cache.files.get_view(&rt::OsPath::from_str("/c/4/.gitignore")) else {
+assert!(false);
+return Ok(());
+};
+let ReadFileRes::Ok(data) = res else {
+assert!(false);
+return Ok(());
+};
+assert!((data.capacity() as u64) < orig_cap);
+// Round-tripping through `OsPath` wraps a truncated `Vec` via `Bytes.from_vec`, so
+// `Bytes.cap()` equals `len()` while the backing `Vec` still holds spare capacity.
+let mut hidden_buf = raw_bytes_from_slice_p1(b"*.tmp\n");
+bytes_reserve(&mut hidden_buf, 4096);
+let hidden_cap = hidden_buf.capacity() as u64;
+let hidden = rt::OsPath::from_owned_bytes(hidden_buf).into_bytes();
+// Rust Bytes is the backing Vec itself; check both the visible bytes and retained spare capacity.
+assert_eq!(hidden.as_slice(), b"*.tmp\n");
+assert_eq!(hidden.capacity() as u64, hidden_cap);
+let hidden_key = rt::OsPath::from_str("/c/5/.gitignore");
+insert_cached_ignore_file(&mut cache, &hidden_key, &ReadFileRes::Ok(hidden));
+let Some(hidden_res) = cache.files.remove(&hidden_key) else {
+assert!(false);
+return Ok(());
+};
+let ReadFileRes::Ok(hidden_stored) = hidden_res else {
+assert!(false);
+return Ok(());
+};
+assert!((hidden_stored.capacity() as u64) < hidden_cap);
+prepare_ancestor_cache(&mut cache, CacheMode::Reuse, ToolIgnore::FdIgnore);
+assert_eq!(cache.files.len(), 0);
+assert_eq!(cache.file_bytes, 0);
+Ok(())
+});
+}
+
+pub(crate) fn make_sized_os_path(len: u64, tag: u8) -> OsPath {
+let mut raw: Vec<u8> = vec![b'a'; len as usize];
+if len > 0 {
+raw[0] = b'/';
+}
+if len > 1 {
+raw[1] = tag;
+}
+rt::OsPath::from_bytes(&raw)
+}
+
+#[test]
+fn ancestor_cache_bounds_keys_metadata_and_non_payload_entries() {
+rt::testing::check(|| {
+assert!((std::mem::size_of::<OsPath>() as u64 + std::mem::size_of::<ReadFileRes>() as u64) <= CACHED_ENTRY_OVERHEAD);
+assert_eq!(cached_entry_charge(u64::MAX, u64::MAX), u64::MAX);
+// Zero-payload `.Skip`/`.Err` entries charge key length + overhead and evict past 16 MiB.
+let mut cache = new_ancestor_cache();
+let key_charge = cached_entry_charge(MAX_IGNORE_FILE_BYTES, 0);
+for i in 0u64..3 {
+let k = make_sized_os_path(MAX_IGNORE_FILE_BYTES, b'0' + i as u8);
+let res: ReadFileRes = if i == 0 {
+ReadFileRes::Skip
+} else {
+ReadFileRes::Err
+};
+insert_cached_ignore_file(&mut cache, &k, &res);
+}
+assert_eq!(cache.files.len(), 3);
+assert_eq!(cache.file_bytes, 3 * key_charge);
+insert_cached_ignore_file(&mut cache, &make_sized_os_path(MAX_IGNORE_FILE_BYTES, b'3'), &ReadFileRes::Err);
+assert_eq!(cache.files.len(), 1);
+assert_eq!(cache.file_bytes, key_charge);
+// Negative `git_kinds` entries share the combined budget and evict metadata before files.
+for i in 0u64..2 {
+let k = make_sized_os_path(MAX_IGNORE_FILE_BYTES, b'a' + i as u8);
+insert_cached_git_kind(&mut cache, &k, None);
+}
+assert_eq!(cache.git_kinds.len(), 2);
+assert_eq!(cache.meta_bytes, 2 * key_charge);
+assert!(cache.meta_bytes + cache.file_bytes <= MAX_CACHED_ANCESTOR_BYTES);
+insert_cached_git_kind(&mut cache, &make_sized_os_path(MAX_IGNORE_FILE_BYTES, b'c'), None);
+assert_eq!(cache.git_kinds.len(), 1);
+assert_eq!(cache.files.len(), 1);
+assert_eq!(cache.meta_bytes, key_charge);
+assert_eq!(cache.file_bytes, key_charge);
+// Switching `EISDIR` policy clears only `files` and preserves `meta_bytes`.
+prepare_ancestor_cache(&mut cache, CacheMode::Reuse, ToolIgnore::FdIgnore);
+assert_eq!(cache.files.len(), 0);
+assert_eq!(cache.file_bytes, 0);
+assert_eq!(cache.git_kinds.len(), 1);
+assert_eq!(cache.meta_bytes, key_charge);
+// Cross-bucket eviction: when clearing `files` alone cannot fit a new entry, `meta` clears too.
+insert_cached_git_kind(&mut cache, &make_sized_os_path(MAX_IGNORE_FILE_BYTES, b'd'), None);
+insert_cached_git_kind(&mut cache, &make_sized_os_path(MAX_IGNORE_FILE_BYTES, b'e'), None);
+assert_eq!(cache.git_kinds.len(), 3);
+let half_plus = 2 * MAX_IGNORE_FILE_BYTES;
+insert_cached_ignore_file(&mut cache, &make_sized_os_path(half_plus, b'f'), &ReadFileRes::Skip);
+assert_eq!(cache.git_kinds.len(), 0);
+assert_eq!(cache.meta_bytes, 0);
+assert_eq!(cache.files.len(), 1);
+assert_eq!(cache.file_bytes, cached_entry_charge(half_plus, 0));
+// Symmetric cross-bucket eviction from `meta` into `files`, plus `git_excludes` value bounds.
+insert_cached_ignore_file(&mut cache, &make_sized_os_path(MAX_IGNORE_FILE_BYTES, b'g'), &ReadFileRes::Skip);
+let big_excl = make_sized_os_path(half_plus, b'x');
+insert_cached_git_exclude(&mut cache, &rt::OsPath::from_str("/r/big"), &Some(big_excl));
+assert_eq!(cache.files.len(), 0);
+assert_eq!(cache.file_bytes, 0);
+assert_eq!(cache.git_excludes.len(), 1);
+assert_eq!(cache.meta_bytes, cached_entry_charge(6, half_plus));
+// Multiple ~4 MiB resolved `git_excludes` values evict cleanly; oversized values are skipped.
+let val_charge = cached_entry_charge(4, MAX_IGNORE_FILE_BYTES);
+clear_cached_meta(&mut cache);
+for i in 0u64..4 {
+let rk = rt::OsPath::from_str(&rt::text(&[&"/r/", &i]));
+let rv = make_sized_os_path(MAX_IGNORE_FILE_BYTES, b'0' + i as u8);
+insert_cached_git_exclude(&mut cache, &rk, &Some(rv));
+assert!(cache.meta_bytes + cache.file_bytes <= MAX_CACHED_ANCESTOR_BYTES);
+}
+assert_eq!(cache.git_excludes.len(), 1);
+assert_eq!(cache.meta_bytes, val_charge);
+let huge_opt: Option<OsPath> = Some(make_sized_os_path(MAX_CACHED_ANCESTOR_BYTES, b'h'));
+insert_cached_git_exclude(&mut cache, &rt::OsPath::from_str("/r/huge"), &huge_opt);
+assert_eq!(cache.git_excludes.len(), 1);
+assert_eq!(cache.meta_bytes, val_charge);
+// Replacing an existing key subtracts the prior charge; replacing with oversized removes it.
+let r3 = rt::OsPath::from_str("/r/3");
+let mut pad_buf = raw_bytes_from_slice_p1(b"/g/info/exclude");
+bytes_reserve(&mut pad_buf, 4096);
+let pad_cap = pad_buf.capacity() as u64;
+let pad_path = rt::OsPath::from_owned_bytes(pad_buf);
+insert_cached_git_exclude(&mut cache, &r3, &Some(pad_path));
+assert_eq!(cache.git_excludes.len(), 1);
+assert_eq!(cache.meta_bytes, cached_entry_charge(4, 15));
+let Some(stored_opt) = cache.git_excludes.remove(&r3) else {
+assert!(false);
+return Ok(());
+};
+let Some(stored) = stored_opt else {
+assert!(false);
+return Ok(());
+};
+assert!((stored.into_bytes().capacity() as u64) < pad_cap);
+clear_cached_meta(&mut cache);
+insert_cached_git_exclude(&mut cache, &r3, &Some(rt::OsPath::from_str("/g/info/exclude")));
+insert_cached_git_exclude(&mut cache, &r3, &huge_opt);
+assert_eq!(cache.git_excludes.len(), 0);
+assert_eq!(cache.meta_bytes, 0);
+let fk = rt::OsPath::from_str("/r/.gitignore");
+insert_cached_ignore_file(&mut cache, &fk, &ReadFileRes::Ok(raw_bytes_from_slice(b"*.log\n")));
+insert_cached_ignore_file(&mut cache, &fk, &ReadFileRes::Skip);
+assert_eq!(cache.files.len(), 1);
+assert_eq!(cache.file_bytes, cached_entry_charge(13, 0));
+Ok(())
 });
 }

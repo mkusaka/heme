@@ -156,33 +156,7 @@ pub(crate) fn node_flow(node: &Node, nodes: &Vec<Node>, flow: &Vec<Flow>) -> Flo
             if !generated_arg(flow, *arg) {
                 return Flow::Single;
             }
-            if matches!(
-                *op,
-                Builtin::Select
-                    | Builtin::Getpath
-                    | Builtin::Delpaths
-                    | Builtin::Join
-                    | Builtin::Strptime
-                    | Builtin::Strftime
-                    | Builtin::Strflocaltime
-                    | Builtin::Format
-                    | Builtin::Has
-                    | Builtin::In
-                    | Builtin::Contains
-                    | Builtin::Inside
-                    | Builtin::Startswith
-                    | Builtin::Endswith
-                    | Builtin::Split
-                    | Builtin::Ltrimstr
-                    | Builtin::Rtrimstr
-                    | Builtin::Trimstr
-                    | Builtin::Nth
-                    | Builtin::Bsearch
-                    | Builtin::Indices
-                    | Builtin::Index
-                    | Builtin::Rindex
-                    | Builtin::Flatten
-            ) {
+            if matches!(*op, Builtin::Select) || is_value_arg_builtin(*op) {
                 return Flow::Product;
             }
             !matches!(

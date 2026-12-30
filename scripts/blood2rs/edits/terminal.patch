@@ -1,6 +1,6 @@
 --- a/color_caps.rs
 +++ b/color_caps.rs
-@@ -792,5 +792,6 @@
+@@ -779,5 +779,6 @@
  /// Applies version-based explicit-width inference from `term_name` / `term_version`.
  pub fn infer_explicit_width(&mut self) -> bool {
 -self.apply_term_width(&self.term_name, &self.term_version)
@@ -18,16 +18,16 @@
  rt::testing::check(|| {
 --- a/tests/exit_signal_r7.rs
 +++ b/tests/exit_signal_r7.rs
-@@ -777,5 +777,7 @@
+@@ -781,5 +781,7 @@
  let go_w: i32 = go.write;
- let end_30__ = 'defer_30: {
--let pid: i32 = match rt::host::test::trap_child::fork() { Ok(v) => v, Err(e) => break 'defer_30 Err(e) };
+ let end_31__ = 'defer_31: {
+-let pid: i32 = match rt::host::test::trap_child::fork() { Ok(v) => v, Err(e) => break 'defer_31 Err(e) };
 +// SAFETY: a child of Blood's test, which does more than a handler may. nextest runs each test in a process of its own, whose only other
 +// thread waits for this one and holds no lock that the child could need.
-+let pid: i32 = match unsafe { rt::host::test::trap_child::fork() } { Ok(v) => v, Err(e) => break 'defer_30 Err(e) };
++let pid: i32 = match unsafe { rt::host::test::trap_child::fork() } { Ok(v) => v, Err(e) => break 'defer_31 Err(e) };
  if pid == 0 {
  r7_pty_child(master, slave, ready_r, ready_w, go_r, go_w);
-@@ -833,5 +835,7 @@
+@@ -837,5 +839,7 @@
  let fd: Fd = rt::os::from_raw(raw_fd);
  let _fd_guard = Scoped::new(fd, rt::os::close_quiet);
 -let pid: i32 = rt::host::test::trap_child::fork()?;
@@ -36,18 +36,18 @@
 +let pid: i32 = unsafe { rt::host::test::trap_child::fork() }?;
  if pid == 0 {
  let _ = rt::host::test::trap_child::alarm(5);
-@@ -1124,5 +1128,7 @@
+@@ -1132,5 +1136,7 @@
  let ready_w: i32 = ready.write;
- let end_40__ = 'defer_40: {
--let pid: i32 = match rt::host::test::trap_child::fork() { Ok(v) => v, Err(e) => break 'defer_40 Err(e) };
+ let end_42__ = 'defer_42: {
+-let pid: i32 = match rt::host::test::trap_child::fork() { Ok(v) => v, Err(e) => break 'defer_42 Err(e) };
 +// SAFETY: a child of Blood's test, which does more than a handler may. nextest runs each test in a process of its own, whose only other
 +// thread waits for this one and holds no lock that the child could need.
-+let pid: i32 = match unsafe { rt::host::test::trap_child::fork() } { Ok(v) => v, Err(e) => break 'defer_40 Err(e) };
++let pid: i32 = match unsafe { rt::host::test::trap_child::fork() } { Ok(v) => v, Err(e) => break 'defer_42 Err(e) };
  if pid == 0 {
  r11_pty_resume_child(master, slave, ready_r, ready_w);
 --- a/tests/r11.rs
 +++ b/tests/r11.rs
-@@ -929,5 +929,7 @@
+@@ -933,5 +933,7 @@
  2
  } else {
 -let pid: i32 = match rt::host::test::trap_child::fork() { Ok(v) => v, Err(Errno { .. }) => -1, };

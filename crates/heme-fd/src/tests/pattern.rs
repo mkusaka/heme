@@ -160,7 +160,7 @@ Ok(filter_test_finish(&par_search_capture(&opts, &pat, plan).map_err(rt::OneOf4:
 /// Whether `p` compiles as a regex leaf pattern, the acceptance `fd` gives it.
 pub fn pattern_test_regex_ok(p: &str) -> bool {
 match 'try_3: {
-let _ = match Pattern::compile(p, Kind::Regex, Case::Exact, Reach::Leaf) { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
+let _ = match Pattern::compile(p, Kind::Regex, Case::Exact, Reach::Leaf, rt::path::host_flavor()) { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(heme_regex::Refused { .. }) => false, }
 }
@@ -313,9 +313,9 @@ assert!(dash.pattern == "-weird" && dash.roots.len() == 1 && dash.roots[0] == "-
 let help_lit: Options = parse(&vec![Str::lit("--"), Str::lit("--help")])?;
 assert_eq!(&*help_lit.pattern, "--help");
 // Non-letter leading byte (`.` and `_`) under folded search scans once and finds exact span.
-let dot_pat: Pattern = Pattern::compile(".md", Kind::Literal, Case::Folded, Reach::Leaf)?;
+let dot_pat: Pattern = Pattern::compile(".md", Kind::Literal, Case::Folded, Reach::Leaf, rt::path::host_flavor())?;
 assert!(matches!(dot_pat.span_one_bytes(b"README.MD"), Some(Span { lo: 6, hi: 9 })));
-let under_pat: Pattern = Pattern::compile("_x", Kind::Literal, Case::Folded, Reach::Leaf)?;
+let under_pat: Pattern = Pattern::compile("_x", Kind::Literal, Case::Folded, Reach::Leaf, rt::path::host_flavor())?;
 assert!(matches!(under_pat.span_one_bytes(b"abc"), None));
 Ok(())
 });
@@ -392,7 +392,7 @@ end_13__
 fn regex_error_spans_compensate_for_smart_case_i_prefix_and_a_file_path_is_refused_at_every_depth() {
 rt::testing::check(|| {
 let span_ok: bool = match 'try_19: {
-let _ = match Pattern::compile("[unclosed", Kind::Regex, Case::Folded, Reach::Leaf) { Ok(v) => v, Err(e) => break 'try_19 Err(e) };
+let _ = match Pattern::compile("[unclosed", Kind::Regex, Case::Folded, Reach::Leaf, rt::path::host_flavor()) { Ok(v) => v, Err(e) => break 'try_19 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(heme_regex::Refused { from, to, .. }) => from == 0 && to == 9, };
 assert!(span_ok);
@@ -416,25 +416,19 @@ match rt::sys::fs::write(&file.clone(), &bytes("x")) { Ok(v) => v, Err(e) => bre
 // 1 for every depth spelling and both engines, since the check runs before any walk.
 let cases: Vec<Vec<Str>> = vec![vec![Str::new(), file.clone()], vec![Str::lit("-j"), Str::lit("1"), Str::new(), file.clone()], vec![Str::lit("-d"), Str::lit("0"), Str::new(), file.clone()], vec![Str::lit("-j"), Str::lit("1"), Str::lit("-d"), Str::lit("0"), Str::new(), file.clone()], vec![Str::lit("--min-depth"), Str::lit("1"), Str::new(), file.clone()], vec![Str::lit("-q"), Str::new(), file.clone()]];
 for args in cases.iter() {
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&rt::clone_vec(args)), 1);
+assert_eq!(exec_words_clean(&rt::clone_vec(args)), 1);
 assert_eq!(rt::sys::stdio::Capture::stdout_bytes().len() as u64, 0);
 let err: Str = match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) };
 assert!(err.contains("is not a directory"));
 }
 // One bad file root beside a good directory still searches, as `fd` does: the refusal is
 // a warning when another root could run, and only "no root at all" is the exit 1 above.
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::new(), root.clone(), file.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::new(), root.clone(), file.clone()]), 0);
 assert!((match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) }).contains("one.txt"));
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) }).contains("is not a directory"));
 // A root that does not exist reports its own reason, never a placeholder message.
 let missing: Str = rt::path::join(&root, "missing.txt");
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::new(), missing.clone()]), 1);
+assert_eq!(exec_words_clean(&vec![Str::new(), missing.clone()]), 1);
 let miss: Str = match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_21 Err(e.into()) };
 assert!(miss.contains("missing.txt") && !miss.contains("undefined"));
 Ok(())
@@ -478,9 +472,7 @@ match rt::sys::fs::make_dir_all(&rt::path::join(&root, "src")) { Ok(v) => v, Err
 match rt::sys::fs::write(&rt::path::join(&root, "src/main.rs"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_29 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root, "alpha.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_29 Err(e.into()) };
 // A leaf-only pattern with a separator can never match, so fd refuses it and exits 1.
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("src/main"), root.clone()]), 1);
+assert_eq!(exec_words_clean(&vec![Str::lit("src/main"), root.clone()]), 1);
 assert_eq!(rt::sys::stdio::Capture::stdout_bytes().len() as u64, 0);
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_29 Err(e.into()) }).contains("holds a path separator"));
 // `-p` accepts the same pattern, and a search that finds nothing exits 0 like fd (1 only
@@ -559,7 +551,7 @@ let body: Str = Str::lit("日本語\\café.rs");
 let leaf: Str = Str::lit("café.rs");
 let mut scratch: Bytes = Bytes::new();
 // Literal with '/' highlights across native '\' after multibyte UTF-8 with exact byte offsets.
-let pat_lit_slash: Pattern = Pattern::compile_in(win, "語/caf", Kind::Literal, Case::Exact, Reach::Path)?;
+let pat_lit_slash: Pattern = Pattern::compile("語/caf", Kind::Literal, Case::Exact, Reach::Path, win)?;
 let sp1: Option<Span> = pattern_span_in(win, &pat_lit_slash, body.as_bytes(), leaf.as_bytes(), &mut scratch);
 assert!(matches!(sp1, Some(_)));
 let Some(s1) = sp1 else {
@@ -572,7 +564,7 @@ let mut sink: Sink = Sink::new(&opts);
 sink.record(b"", body.as_bytes(), s1.lo, s1.hi, false);
 assert_eq!(&*bytes_to_str(&sink.buf)?, "日本\x1b[1;32m語\\caf\x1b[0mé.rs\n");
 // Literal with '\' (Exact & Folded) normalizes to '/' under Windows and hits the same span.
-let pat_lit_bs: Pattern = Pattern::compile_in(win, "語\\CAF", Kind::Literal, Case::Folded, Reach::Path)?;
+let pat_lit_bs: Pattern = Pattern::compile("語\\CAF", Kind::Literal, Case::Folded, Reach::Path, win)?;
 let sp2: Option<Span> = pattern_span_in(win, &pat_lit_bs, body.as_bytes(), leaf.as_bytes(), &mut scratch);
 assert!(matches!(sp2, Some(_)));
 let Some(s2) = sp2 else {
@@ -581,7 +573,7 @@ return Ok(());
 };
 assert!(s2.lo == s1.lo && s2.hi == s1.hi);
 // Raw literal with '\' also normalizes under Windows.
-let pat_raw_bs: Pattern = Pattern::compile_raw_literal_in(win, b"\xe8\xaa\x9e\\caf", Case::Exact, Reach::Path);
+let pat_raw_bs: Pattern = Pattern::compile_raw_literal(b"\xe8\xaa\x9e\\caf", Case::Exact, Reach::Path, win);
 let sp_raw: Option<Span> = pattern_span_in(win, &pat_raw_bs, body.as_bytes(), leaf.as_bytes(), &mut scratch);
 assert!(matches!(sp_raw, Some(_)));
 let Some(sr) = sp_raw else {
@@ -590,12 +582,12 @@ return Ok(());
 };
 assert!(sr.lo == s1.lo && sr.hi == s1.hi);
 // Glob with '/' and '\' both match native '\' paths under Windows.
-let pat_glob_slash: Pattern = Pattern::compile_in(win, "*本語/*é.rs", Kind::Glob, Case::Exact, Reach::Path)?;
+let pat_glob_slash: Pattern = Pattern::compile("*本語/*é.rs", Kind::Glob, Case::Exact, Reach::Path, win)?;
 assert!(matches!(pattern_span_in(win, &pat_glob_slash, body.as_bytes(), leaf.as_bytes(), &mut scratch), Some(_)));
-let pat_glob_bs: Pattern = Pattern::compile_in(win, "*本語\\*é.RS", Kind::Glob, Case::Folded, Reach::Path)?;
+let pat_glob_bs: Pattern = Pattern::compile("*本語\\*é.RS", Kind::Glob, Case::Folded, Reach::Path, win)?;
 assert!(matches!(pattern_span_in(win, &pat_glob_bs, body.as_bytes(), leaf.as_bytes(), &mut scratch), Some(_)));
 // Regex with '/' matches normalized view and preserves native '\' in ANSI output.
-let pat_re_slash: Pattern = Pattern::compile_in(win, "本語/café\\.rs$", Kind::Regex, Case::Exact, Reach::Path)?;
+let pat_re_slash: Pattern = Pattern::compile("本語/café\\.rs$", Kind::Regex, Case::Exact, Reach::Path, win)?;
 let sp_re: Option<Span> = pattern_span_in(win, &pat_re_slash, body.as_bytes(), leaf.as_bytes(), &mut scratch);
 assert!(matches!(sp_re, Some(_)));
 let Some(sre) = sp_re else {
@@ -606,11 +598,11 @@ let mut sink2: Sink = Sink::new(&opts);
 sink2.record(b"", body.as_bytes(), sre.lo, sre.hi, false);
 assert_eq!(&*bytes_to_str(&sink2.buf)?, "日\x1b[1;32m本語\\café.rs\x1b[0m\n");
 // Regex matching literal backslash MUST NOT fall back to un-normalized raw body on .None!
-let pat_re_bs: Pattern = Pattern::compile_in(win, "\\\\", Kind::Regex, Case::Exact, Reach::Path)?;
+let pat_re_bs: Pattern = Pattern::compile("\\\\", Kind::Regex, Case::Exact, Reach::Path, win)?;
 assert!(matches!(pattern_span_in(win, &pat_re_bs, body.as_bytes(), leaf.as_bytes(), &mut scratch), None));
 // POSIX flavor never translates '\' in body or literal/glob patterns.
 let posix: PathFlavor = PathFlavor::Posix;
-let pat_posix_lit: Pattern = Pattern::compile_in(posix, "語\\caf", Kind::Literal, Case::Exact, Reach::Path)?;
+let pat_posix_lit: Pattern = Pattern::compile("語\\caf", Kind::Literal, Case::Exact, Reach::Path, posix)?;
 assert!(matches!(pattern_span_in(posix, &pat_posix_lit, body.as_bytes(), leaf.as_bytes(), &mut scratch), Some(_)));
 assert!(matches!(pattern_span_in(posix, &pat_lit_slash, body.as_bytes(), leaf.as_bytes(), &mut scratch), None));
 Ok(())
@@ -620,7 +612,7 @@ Ok(())
 #[test]
 fn a_windows_full_path_glob_matches_backslash_paths_the_p_g_separator_fold() {
 rt::testing::check(|| {
-let p: Pattern = Pattern::compile("src/**/foo.rs", Kind::Glob, Case::Exact, Reach::Path)?;
+let p: Pattern = Pattern::compile("src/**/foo.rs", Kind::Glob, Case::Exact, Reach::Path, rt::path::host_flavor())?;
 // Before the fold this was `src\\sub\\foo.rs` against a matcher that only knows `/`.
 assert!(matches!(span_as(PathFlavor::Windows, &p, "src\\sub\\foo.rs"), Some(_)));
 assert!(matches!(span_as(PathFlavor::Windows, &p, "src\\sub\\deep\\foo.rs"), Some(_)));
@@ -629,11 +621,11 @@ assert!(matches!(span_as(PathFlavor::Windows, &p, "other\\foo.rs"), None));
 // A POSIX name keeps every byte: `\\` is an ordinary filename byte there.
 assert!(matches!(span_as(PathFlavor::Posix, &p, "src\\sub\\foo.rs"), None));
 // A leaf glob never sees a separator, so the fold cannot widen it.
-let leaf: Pattern = Pattern::compile("foo.rs", Kind::Glob, Case::Exact, Reach::Leaf)?;
+let leaf: Pattern = Pattern::compile("foo.rs", Kind::Glob, Case::Exact, Reach::Leaf, rt::path::host_flavor())?;
 assert!(matches!(span_as(PathFlavor::Windows, &leaf, "foo.rs"), Some(_)));
 assert!(matches!(span_as(PathFlavor::Windows, &leaf, "sub\\foo.rs"), None));
 // Under Windows `-p`, a full-path literal pattern normalizes `\` to `/` and matches through `pattern_span_in`.
-let lit: Pattern = Pattern::compile_in(PathFlavor::Windows, "src\\sub", Kind::Literal, Case::Exact, Reach::Path)?;
+let lit: Pattern = Pattern::compile("src\\sub", Kind::Literal, Case::Exact, Reach::Path, PathFlavor::Windows)?;
 let mut scratch: Bytes = Bytes::new();
 assert!(matches!(pattern_span_in(PathFlavor::Windows, &lit, b"src\\sub\\foo.rs", b"foo.rs", &mut scratch), Some(_)));
 Ok(())
@@ -752,14 +744,10 @@ fresh("b2_bfd_quiet_cap")?
 };
 let end_50__ = 'defer_50: {
 match rt::sys::fs::write(&rt::path::join(&root, "hit.txt"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-q"), Str::lit("--max-results"), Str::lit("1"), Str::lit("."), root.clone()]), 2);
+assert_eq!(exec_words_clean(&vec![Str::lit("-q"), Str::lit("--max-results"), Str::lit("1"), Str::lit("."), root.clone()]), 2);
 assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) }), "");
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) }).contains("the argument '--quiet' cannot be used with '--max-results'"));
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-q"), Str::lit("-1"), Str::lit("hit"), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-q"), Str::lit("-1"), Str::lit("hit"), root.clone()]), 0);
 assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_50 Err(e.into()) }), "");
 assert_eq!(exec_words(&vec![Str::lit("-q"), Str::lit("-1"), Str::lit("no_such_match"), root.clone()]), 1);
 Ok(())
@@ -1272,9 +1260,7 @@ if raw_write_file(&bare, b"") && raw_write_file(&prefixed, b"") {
 // (fd prints nothing for `-p -g '*.txt'`, and bfd agrees).
 let cases: Vec<Vec<Str>> = vec![vec![Str::lit("."), t.clone()], vec![Str::lit("^"), t.clone()], vec![Str::lit("-g"), Str::lit("*.txt"), t.clone()], vec![Str::lit("-p"), Str::lit("."), t.clone()], vec![Str::lit("-p"), Str::lit("-g"), Str::lit("**/*.txt"), t.clone()], vec![Str::lit("-g"), Str::lit("*"), t.clone()]];
 for args in cases.iter() {
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&rt::clone_vec(args)), 0);
+assert_eq!(exec_words_clean(&rt::clone_vec(args)), 0);
 let out: Bytes = tape_out();
 assert_eq!(line_count_in(&out), 3);
 assert_eq!(count_byte_in(&out, 0xff), 2);
@@ -1318,8 +1304,7 @@ let _layer_89 = rt::sys::SystemFs::provide();
 
 match rt::sys::fs::resolve(".") { Ok(v) => v, Err(e) => break 'defer_88 Err(e.into()) }
 };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+cli_test_clear();
 // No PATH: the search runs in the base directory, and its records are relative to it.
 assert_eq!(exec_words(&vec![Str::lit("--base-directory"), sub.clone(), Str::lit("one")]), 0);
 let out: Bytes = tape_out();
@@ -1364,16 +1349,12 @@ let end_97__ = 'defer_97: {
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "one.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "two.md"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "two.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_97 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--and"), Str::lit("two"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("--and"), Str::lit("two"), Str::new(), root.clone()]), 0);
 let one: Bytes = tape_out();
 assert_eq!(line_count_in(&one), 2);
 assert!(holds_bytes(&one, b"two.md"));
 assert!(holds_bytes(&one, b"two.txt"));
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--and"), Str::lit("two"), Str::lit("--and"), Str::lit("md"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("--and"), Str::lit("two"), Str::lit("--and"), Str::lit("md"), Str::new(), root.clone()]), 0);
 let two: Bytes = tape_out();
 assert_eq!(line_count_in(&two), 1);
 assert!(holds_bytes(&two, b"two.md"));
@@ -1402,9 +1383,7 @@ fresh("b2_bfd_v012_fold")?
 };
 let end_104__ = 'defer_104: {
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "café.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_104 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-i"), Str::lit("CAFÉ"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-i"), Str::lit("CAFÉ"), Str::new(), root.clone()]), 0);
 let out: Bytes = tape_out();
 assert_eq!(line_count_in(&out), 1);
 assert!(holds_bytes(&out, "café.txt".as_bytes()));
@@ -1432,9 +1411,7 @@ let _layer_110 = rt::sys::SystemEnv::provide();
 fresh("b2_bfd_v012_badarg")?
 };
 let end_111__ = {
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-S"), Str::lit("10x"), Str::new(), root.clone()]), 2);
+assert_eq!(exec_words_clean(&vec![Str::lit("-S"), Str::lit("10x"), Str::new(), root.clone()]), 2);
 let size_err: Bytes = tape_err();
 assert!(holds_bytes(&size_err, b"invalid value '10x'"));
 assert!(holds_bytes(&size_err, b"--size"));
@@ -1478,16 +1455,12 @@ match rt::sys::fs::write(&rt::path::join(&root.clone(), "top.txt"), &bytes("")) 
 // The root's own name appears in the absolute subject and in no relative path, so only the
 // absolute read can match it: an empty primary pattern narrows nothing on its own.
 let leaf: Str = rt::path::file_name(&root.clone()).unwrap_or_else(|_| root.clone());
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-p"), Str::lit("-F"), Str::lit("--and"), leaf.clone(), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-p"), Str::lit("-F"), Str::lit("--and"), leaf.clone(), Str::new(), root.clone()]), 0);
 let out: Bytes = tape_out();
 assert_eq!(line_count_in(&out), 3);
 assert!(holds_bytes(&out, b"top.txt") && holds_bytes(&out, b"one.txt"));
 // A leaf that only the relative path holds still finds it: --and reads one subject.
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-p"), Str::lit("-F"), Str::lit("--and"), Str::lit("sub"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-p"), Str::lit("-F"), Str::lit("--and"), Str::lit("sub"), Str::new(), root.clone()]), 0);
 let sub_out: Bytes = tape_out();
 assert_eq!(line_count_in(&sub_out), 2);
 Ok(())
@@ -1518,9 +1491,7 @@ let end_125__ = 'defer_125: {
 // that starts with an ASCII letter must still find them.
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "\u{212A}\u{e9}.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_125 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "\u{17F}\u{e9}.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_125 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-i"), Str::lit("K\u{e9}"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-i"), Str::lit("K\u{e9}"), Str::new(), root.clone()]), 0);
 let kelvin: Bytes = tape_out();
 assert_eq!(line_count_in(&kelvin), 1);
 assert!(holds_bytes(&kelvin, "\u{212A}\u{e9}.txt".as_bytes()));
@@ -1558,8 +1529,7 @@ match rt::sys::fs::write(&rt::path::join(&root.clone(), "plain/a.txt"), &bytes("
 let raw_dir: Bytes = mk_raw_path(&root, "raw", 0xff, "");
 if raw_mkdir(&raw_dir) {
 {
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+cli_test_clear();
 // A text PATH beside a PATH whose own bytes are not UTF-8: the root set holds each
 // one once, so the text PATH is searched once and its record printed once.
 assert_eq!(exec_words(&vec![Str::lit("-C"), root.clone(), Str::lit("-t"), Str::lit("f"), Str::new(), Str::lit("plain")]), 0);
@@ -1593,9 +1563,7 @@ let _layer_139 = rt::sys::SystemEnv::provide();
 fresh("b2_bfd_v012_dangling")?
 };
 let end_140__ = {
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-S")]), 2);
+assert_eq!(exec_words_clean(&vec![Str::lit("-S")]), 2);
 let size_err: Bytes = tape_err();
 assert!(holds_bytes(&size_err, b"a value is required for '--size <size>'"));
 rt::sys::stdio::Capture::clear_stderr();
@@ -1873,18 +1841,12 @@ fresh("b2_bfd_v013_span")?
 };
 let end_169__ = 'defer_169: {
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "a.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_169 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--changed-within"), Str::lit("999999999999d"), Str::new(), root.clone()]), 1);
+assert_eq!(exec_words_clean(&vec![Str::lit("--changed-within"), Str::lit("999999999999d"), Str::new(), root.clone()]), 1);
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_169 Err(e.into()) }).contains("'999999999999d' is not a valid date or duration"));
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--changed-before"), Str::lit("999999999999d"), Str::new(), root.clone()]), 1);
+assert_eq!(exec_words_clean(&vec![Str::lit("--changed-before"), Str::lit("999999999999d"), Str::new(), root.clone()]), 1);
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_169 Err(e.into()) }).contains("'999999999999d' is not a valid date or duration"));
 // The fractional form fd accepts searches the tree it names.
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--changed-within"), Str::lit("1.5h"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("--changed-within"), Str::lit("1.5h"), Str::new(), root.clone()]), 0);
 assert!((match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_169 Err(e.into()) }).contains("a.txt"));
 Ok(())
 };
@@ -1900,7 +1862,7 @@ rt::testing::check(|| {
 // `fd 10.5.2`: "[fd error]: regex parse error ... look-around ... is not supported". This
 // dialect can parse `(?!X)`, and as a bare pattern it matched every entry at offset 0.
 let leaf_ok: bool = match 'try_175: {
-let _ = match Pattern::compile("(?!a)", Kind::Regex, Case::Exact, Reach::Leaf) { Ok(v) => v, Err(e) => break 'try_175 Err(e) };
+let _ = match Pattern::compile("(?!a)", Kind::Regex, Case::Exact, Reach::Leaf, rt::path::host_flavor()) { Ok(v) => v, Err(e) => break 'try_175 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(heme_regex::Refused { from, .. }) => from == 0, };
 assert!(leaf_ok);
@@ -1927,24 +1889,16 @@ fresh("b2_bfd_v013_look")?
 let end_177__ = 'defer_177: {
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "a.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_177 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "ba.txt"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_177 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("(?!a)"), root.clone()]), 2);
+assert_eq!(exec_words_clean(&vec![Str::lit("(?!a)"), root.clone()]), 2);
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_177 Err(e.into()) }).contains("lookaround is not supported"));
 // `--and` reads the same compilers, so it refuses the same text.
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--and"), Str::lit("(?!a)"), Str::lit("a"), root.clone()]), 2);
+assert_eq!(exec_words_clean(&vec![Str::lit("--and"), Str::lit("(?!a)"), Str::lit("a"), root.clone()]), 2);
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_177 Err(e.into()) }).contains("lookaround is not supported"));
 // A glob and a fixed string are literal text, where `(?!a)` is just the four bytes it
 // spells: the search runs (exit 0) and matches nothing, as fd's `-g`/`-F` do.
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-g"), Str::lit("(?!a)"), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-g"), Str::lit("(?!a)"), root.clone()]), 0);
 assert_eq!(rt::sys::stdio::Capture::stdout_bytes().len() as u64, 0);
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-F"), Str::lit("(?!a)"), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-F"), Str::lit("(?!a)"), root.clone()]), 0);
 assert_eq!(rt::sys::stdio::Capture::stdout_bytes().len() as u64, 0);
 Ok(())
 };
@@ -2035,24 +1989,16 @@ fresh("b2_bfd_v013_glob")?
 let end_192__ = 'defer_192: {
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "["), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_192 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root.clone(), "a"), &bytes("")) { Ok(v) => v, Err(e) => break 'defer_192 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-g"), Str::lit("["), Str::new(), root.clone()]), 1);
+assert_eq!(exec_words_clean(&vec![Str::lit("-g"), Str::lit("["), Str::new(), root.clone()]), 1);
 let err: Str = match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_192 Err(e.into()) };
 assert!(err.contains("unclosed character class") && err.contains("'['"));
 assert_eq!(rt::sys::stdio::Capture::stdout_bytes().len() as u64, 0);
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-g"), Str::lit("[z-a]"), Str::new(), root.clone()]), 1);
+assert_eq!(exec_words_clean(&vec![Str::lit("-g"), Str::lit("[z-a]"), Str::new(), root.clone()]), 1);
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_192 Err(e.into()) }).contains("invalid range"));
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-g"), Str::lit("{"), Str::new(), root.clone()]), 1);
+assert_eq!(exec_words_clean(&vec![Str::lit("-g"), Str::lit("{"), Str::new(), root.clone()]), 1);
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_192 Err(e.into()) }).contains("unclosed alternate group"));
 // A valid class still runs; `[[]` matches the literal `[` name.
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("-g"), Str::lit("[[]"), Str::new(), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("-g"), Str::lit("[[]"), Str::new(), root.clone()]), 0);
 let got: Bytes = tape_out();
 assert!(holds_bytes(&got, b"["));
 Ok(())
@@ -2302,8 +2248,8 @@ rt::testing::check(|| {
 let needles: Vec<Str> = vec![Str::lit("x"), Str::lit("aa"), Str::lit(".h"), Str::lit("abc"), Str::lit("test"), Str::lit("hello"), Str::lit("12345678"), Str::lit("123456789"), Str::lit("CMakeLists.txt")];
 let hays: Vec<Str> = vec![Str::new(), Str::lit("x"), Str::lit("a"), Str::lit("aa"), Str::lit("baa"), Str::lit("foo.h"), Str::lit("foo.c"), Str::lit("mod_test_1.c"), Str::lit("12345678"), Str::lit("0123456789z"), Str::lit("CMakeLists.txt"), Str::lit("prefix_CMakeLists.txt_suffix"), Str::lit("abc"), Str::lit("zabc"), Str::lit("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaCMakeLists.txt"), Str::lit("0123456789012345678901234567890123456789012345678901234567890123456789_test_end.h")];
 for nd in needles.iter() {
-let p_ex: Pattern = Pattern::compile(nd, Kind::Literal, Case::Exact, Reach::Leaf)?;
-let p_fo: Pattern = Pattern::compile(nd, Kind::Literal, Case::Folded, Reach::Leaf)?;
+let p_ex: Pattern = Pattern::compile(nd, Kind::Literal, Case::Exact, Reach::Leaf, rt::path::host_flavor())?;
+let p_fo: Pattern = Pattern::compile(nd, Kind::Literal, Case::Folded, Reach::Leaf, rt::path::host_flavor())?;
 for hy in hays.iter() {
 let want_pos: u64 = rt::bytes::find(hy.as_bytes(), 0, hy.len() as u64, nd.as_bytes());
 let want_hit: bool = want_pos < hy.len() as u64;
@@ -2317,7 +2263,7 @@ assert!(p_fo.matches_leaf(hy.as_bytes()));
 }
 }
 }
-let p_case: Pattern = Pattern::compile("TeSt", Kind::Literal, Case::Folded, Reach::Leaf)?;
+let p_case: Pattern = Pattern::compile("TeSt", Kind::Literal, Case::Folded, Reach::Leaf, rt::path::host_flavor())?;
 assert!(p_case.matches_leaf(b"mod_test_1.c"));
 assert!(p_case.matches_leaf(b"MOD_TEST_1.C"));
 assert!(!p_case.matches_leaf(b"mod_tes_1.c"));
@@ -2584,38 +2530,25 @@ let end_257__ = 'defer_257: {
 match rt::sys::fs::make_dir_all(&rt::path::join(&root, "a/b")) { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root, "a/file"), &bytes("abc")) { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) };
 match rt::sys::fs::write(&rt::path::join(&root, "a/b/deep"), &bytes("x")) { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) };
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--prune"), Str::lit("-S"), Str::lit("+1b"), Str::lit("."), root.clone()]), 2);
+assert_eq!(exec_words_clean(&vec![Str::lit("--prune"), Str::lit("-S"), Str::lit("+1b"), Str::lit("."), root.clone()]), 2);
 assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) }), "");
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) }).contains("the argument '--prune' cannot be used with '--size'"));
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--size=+1b"), Str::lit("--prune"), Str::lit("."), root.clone()]), 2);
+assert_eq!(exec_words_clean(&vec![Str::lit("--size=+1b"), Str::lit("--prune"), Str::lit("."), root.clone()]), 2);
 assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) }), "");
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) }).contains("the argument '--prune' cannot be used with '--size'"));
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--prune"), Str::lit("--exact-depth"), Str::lit("2"), Str::lit("."), root.clone()]), 2);
+assert_eq!(exec_words_clean(&vec![Str::lit("--prune"), Str::lit("--exact-depth"), Str::lit("2"), Str::lit("."), root.clone()]), 2);
 assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) }), "");
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) }).contains("the argument '--prune' cannot be used with '--exact-depth'"));
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--exact-depth=1"), Str::lit("--prune"), Str::lit("."), root.clone()]), 2);
+assert_eq!(exec_words_clean(&vec![Str::lit("--exact-depth=1"), Str::lit("--prune"), Str::lit("."), root.clone()]), 2);
 assert_eq!(&*(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) }), "");
 assert!((match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) }).contains("the argument '--prune' cannot be used with '--exact-depth'"));
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--prune"), Str::lit("-t"), Str::lit("d"), Str::lit("."), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("--prune"), Str::lit("-t"), Str::lit("d"), Str::lit("."), root.clone()]), 0);
 assert_eq!(&*(match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) }), "");
 assert_eq!(walk_test_lines(&(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) })), 1);
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
-assert_eq!(exec_words(&vec![Str::lit("--prune"), Str::lit("--max-depth"), Str::lit("2"), Str::lit("."), root.clone()]), 0);
+assert_eq!(exec_words_clean(&vec![Str::lit("--prune"), Str::lit("--max-depth"), Str::lit("2"), Str::lit("."), root.clone()]), 0);
 assert_eq!(&*(match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) }), "");
 assert_eq!(walk_test_lines(&(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) })), 1);
-rt::sys::stdio::Capture::clear_stdout();
-rt::sys::stdio::Capture::clear_stderr();
+cli_test_clear();
 assert_eq!(exec_words(&vec![Str::lit("--prune"), Str::lit("--min-depth"), Str::lit("1"), Str::lit("--max-depth"), Str::lit("1"), Str::lit("."), root.clone()]), 0);
 assert_eq!(&*(match rt::sys::stdio::Capture::stderr_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) }), "");
 assert_eq!(walk_test_lines(&(match rt::sys::stdio::Capture::stdout_text() { Ok(v) => v, Err(e) => break 'defer_257 Err(e.into()) })), 1);

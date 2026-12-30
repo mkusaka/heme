@@ -1,3 +1,12 @@
+--- a/baseline.rs
++++ b/baseline.rs
+@@ -206,5 +206,5 @@
+ let mut s: Str = Str::new();
+ rt::text::push_f64_shortest_compact(&mut s, x);
+-Ok(rational.Rational.parse(s)?)
++Rational::parse(&s)
+ }
+ 
 --- a/exec_unix.rs
 +++ b/exec_unix.rs
 @@ -302,5 +302,5 @@
@@ -18,52 +27,28 @@
 +if out_fd != 2 && bench_wait_sys::linux_dup2(out_fd, 2) < 0 {
  rt::host::sys::proc_sys::_exit(PROBE_EXIT_SETUP);
  }
-@@ -320,12 +320,12 @@
- rt::sys::close_raw(out_fd);
- }
--if let Some(dir) = cwd_c && crate::bench_wait_sys::linux_chdir(dir) != 0 {
-+if let Some(dir) = cwd_c && bench_wait_sys::linux_chdir(dir) != 0 {
- rt::host::sys::proc_sys::_exit(PROBE_EXIT_SETUP);
- }
--if crate::bench_wait_sys::linux_ptrace(PTRACE_TRACEME, 0, 0, 0) < 0 {
-+if bench_wait_sys::linux_ptrace(PTRACE_TRACEME, 0, 0, 0) < 0 {
- rt::host::sys::proc_sys::_exit(PROBE_EXIT_DENIED);
- }
--let _ = rt::host::sys::proc_sys::kill(crate::bench_wait_sys::linux_getpid(), rt::os::SIGSTOP);
--let _ = crate::bench_wait_sys::linux_execvpe(path_c, argv_ptrs, envp_ptrs);
-+let _ = rt::host::sys::proc_sys::kill(bench_wait_sys::linux_getpid(), rt::os::SIGSTOP);
-+let _ = bench_wait_sys::linux_execvpe(path_c, argv_ptrs, envp_ptrs);
- rt::host::sys::proc_sys::_exit(PROBE_EXIT_EXEC);
- }
-@@ -354,5 +354,5 @@
- return RssProbeResult::Unavailable;
- };
--let pid: i32 = crate::bench_wait_sys::linux_fork();
-+let pid: i32 = bench_wait_sys::linux_fork();
- if pid == 0 {
- linux_probe_child_exec(path_c, &argv_ptrs, &envp_ptrs, stdin_c, cwd_c);
-@@ -378,5 +378,5 @@
+@@ -405,5 +405,5 @@
  }
  let opts: u64 = PTRACE_O_TRACEEXIT | PTRACE_O_TRACEEXEC | PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK | PTRACE_O_TRACECLONE | PTRACE_O_EXITKILL;
 -if crate::bench_wait_sys::linux_ptrace(PTRACE_SETOPTIONS, root, 0, opts) < 0 {
 +if bench_wait_sys::linux_ptrace(PTRACE_SETOPTIONS, root, 0, opts) < 0 {
  let _ = rt::host::sys::proc_sys::kill(root, LINUX_SIGKILL);
  let _ = linux_wait_pid_retry(root, 0, &mut st);
-@@ -386,5 +386,5 @@
+@@ -413,5 +413,5 @@
  let mut root_execed: bool = false;
  let mut max_bytes: u64 = 0;
 -let _ = crate::bench_wait_sys::linux_ptrace(PTRACE_CONT, root, 0, 0);
 +let _ = bench_wait_sys::linux_ptrace(PTRACE_CONT, root, 0, 0);
  let mut root_alive: bool = true;
  while root_alive {
-@@ -408,5 +408,5 @@
+@@ -435,5 +435,5 @@
  root_execed = true;
  }
 -let _ = crate::bench_wait_sys::linux_ptrace(PTRACE_CONT, wp, 0, 0);
 +let _ = bench_wait_sys::linux_ptrace(PTRACE_CONT, wp, 0, 0);
  } else if ev == PTRACE_EVENT_EXIT {
  if wp != root || root_execed {
-@@ -416,7 +416,7 @@
+@@ -443,7 +443,7 @@
  }
  }
 -let _ = crate::bench_wait_sys::linux_ptrace(PTRACE_CONT, wp, 0, 0);
@@ -73,21 +58,21 @@
 +let _ = bench_wait_sys::linux_ptrace(PTRACE_CONT, wp, 0, 0);
  } else {
  let mut deliver: u64 = sig as u64;
-@@ -425,5 +425,5 @@
+@@ -452,5 +452,5 @@
  deliver = 0;
  }
 -let _ = crate::bench_wait_sys::linux_ptrace(PTRACE_CONT, wp, 0, deliver);
 +let _ = bench_wait_sys::linux_ptrace(PTRACE_CONT, wp, 0, deliver);
  }
  }
-@@ -442,5 +442,5 @@
+@@ -469,5 +469,5 @@
  if (st.value & 0xff) == 0x7f {
  let _ = rt::host::sys::proc_sys::kill(wp, LINUX_SIGKILL);
 -let _ = crate::bench_wait_sys::linux_ptrace(PTRACE_CONT, wp, 0, 0);
 +let _ = bench_wait_sys::linux_ptrace(PTRACE_CONT, wp, 0, 0);
  }
  }
-@@ -722,19 +722,29 @@
+@@ -749,19 +749,29 @@
  return r0;
  }
 -let mut r: i32 = rt::host::sys::proc_sys::actions_open(act, 0, stdin_path, rt::os::O_RDONLY, 0);
@@ -123,51 +108,69 @@
 +let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(act) };
  }
  r
-@@ -861,5 +871,6 @@
+@@ -791,5 +801,6 @@
+ return Err(r0);
+ }
+-let mut r: i32 = rt::host::sys::proc_sys::attrs_flags(attrs, flags);
++// SAFETY: attrs_init succeeded and attrs is live until attrs_destroy.
++let mut r: i32 = unsafe { rt::host::sys::proc_sys::attrs_flags(attrs, flags) };
+ if r == 0 && unblock != 0 {
+ let mut empty: SigSet = SigSet { words: [0u64; 16] };
+@@ -799,5 +810,6 @@
+ } else {
+ mask.words[0] = mask.words[0] & (!unblock);
+-r = rt::host::sys::proc_sys::attrs_sigmask(attrs, &mut mask);
++// SAFETY: attrs_init succeeded and mask is a live sigset_t from sigmask.
++r = unsafe { libc::posix_spawnattr_setsigmask(std::ptr::from_mut(attrs).cast(), std::ptr::from_ref(&mask).cast()) };
+ }
+ }
+@@ -805,8 +817,10 @@
+ let mut defaults: SigSet = SigSet { words: [0u64; 16] };
+ defaults.words[0] = sigdef;
+-r = rt::host::sys::proc_sys::attrs_sigdefault(attrs, &mut defaults);
++// SAFETY: attrs is live and defaults uses the same SigSet storage as sigmask.
++r = unsafe { libc::posix_spawnattr_setsigdefault(std::ptr::from_mut(attrs).cast(), std::ptr::from_ref(&defaults).cast()) };
+ }
+ if r != 0 {
+-let _ = rt::host::sys::proc_sys::attrs_destroy(attrs);
++// SAFETY: attrs_init succeeded; the error path destroys attrs exactly once.
++let _ = unsafe { rt::host::sys::proc_sys::attrs_destroy(attrs) };
+ return Err(r);
+ }
+@@ -816,7 +830,9 @@
+ pub(crate) fn unix_destroy_spawn(act: &mut SpawnActions, attrs: &mut SpawnAttrs, has_attrs: bool) {
+ if has_attrs {
+-let _ = rt::host::sys::proc_sys::attrs_destroy(attrs);
+-}
+-let _ = rt::host::sys::proc_sys::actions_destroy(act);
++// SAFETY: has_attrs records successful initialization; this is the last use.
++let _ = unsafe { rt::host::sys::proc_sys::attrs_destroy(attrs) };
++}
++// SAFETY: unix_init_actions succeeded; each exit path destroys act once.
++let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(act) };
+ }
+ 
+@@ -963,5 +979,6 @@
  0
  };
--let spawn_rc: i32 = match rt::host::sys::proc_sys::spawn_attrs(&mut pid, exec_path, Some(act), None, argv, envp) { Ok(v) => v, Err(Errno { code }) => code, };
-+// SAFETY: `unix_init_actions` filled `act`, and it is destroyed only after this call.
-+let spawn_rc: i32 = match unsafe { rt::host::sys::proc_sys::spawn_attrs(&mut pid, exec_path, Some(act), None, argv, envp) } { Ok(v) => v, Err(Errno { code }) => code, };
+-let spawn_rc: i32 = match rt::host::sys::proc_sys::spawn_attrs(&mut pid, exec_path, Some(act), attrs_opt, argv, envp) { Ok(v) => v, Err(Errno { code }) => code, };
++// SAFETY: act and any supplied attrs were initialized and remain live until after spawn.
++let spawn_rc: i32 = match unsafe { rt::host::sys::proc_sys::spawn_attrs(&mut pid, exec_path, Some(act), attrs_opt, argv, envp) } { Ok(v) => v, Err(Errno { code }) => code, };
+ rt::WatchedSpawn::release(held);
  let mut read_err: Option<i32> = None;
- let mut stdout_bytes: u64 = 0;
-@@ -868,5 +879,6 @@
- if is_capture {
- {
--let _ = rt::host::sys::proc_sys::actions_destroy(&mut act);
-+// SAFETY: `actions_init` filled `act`. Each way through this function destroys it once, and nothing uses it or a copy after that.
-+let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut act) };
- }
- }
-@@ -877,5 +889,6 @@
- if !is_capture {
- {
--let _ = rt::host::sys::proc_sys::actions_destroy(&mut act);
-+// SAFETY: `actions_init` filled `act`. Each way through this function destroys it once, and nothing uses it or a copy after that.
-+let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut act) };
- }
- }
-@@ -916,5 +929,6 @@
- if !is_capture {
- {
--let _ = rt::host::sys::proc_sys::actions_destroy(&mut act);
-+// SAFETY: `actions_init` filled `act`. Each way through this function destroys it once, and nothing uses it or a copy after that.
-+let _ = unsafe { rt::host::sys::proc_sys::actions_destroy(&mut act) };
- }
- }
---- a/exec_win.rs
-+++ b/exec_win.rs
-@@ -290,5 +290,5 @@
+--- a/tests/bbench.rs
++++ b/tests/bbench.rs
+@@ -453,5 +453,5 @@
+ fn sorted_line_blake3_canonicalizer_matches_raw_blake3_when_sorted_and_catches_newline_or_content_drift() {
+ rt::testing::check(|| {
+-let mut hs = |raw| rt::enc::hex_32(hash_sorted_lines_with(raw, ParityHash::Blake3));
++let hs = |raw| rt::enc::hex_32(hash_sorted_lines_with(raw, ParityHash::Blake3));
+ assert_eq!(&*hs(b""), &*rt::enc::hex_32(rt::hash::blake3(b"")));
+ assert_eq!(&*hs(b"\n"), &*rt::enc::hex_32(rt::hash::blake3(b"\n")));
+@@ -5093,5 +5093,5 @@
  };
- match 'try_1: {
--let _ = match crate::bench_wait_sys::linux_sched_affinity_sys(nr, pid, LINUX_CPU_SET_BYTES, mask) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
-+let _ = match bench_wait_sys::linux_sched_affinity_sys(nr, pid, LINUX_CPU_SET_BYTES, mask) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
- Ok(Ok(()))
- } { Ok(v) => v, Err(Errno { code }) => Err(code), }
-@@ -311,5 +311,5 @@
+ if denied {
+-rt::test::skip("linux_probe_peak_rss returned Denied (ptrace unavailable or restricted)");
++eprintln!("skipped: linux_probe_peak_rss returned Denied (ptrace unavailable or restricted)");
  };
- match 'try_2: {
--let _ = match crate::bench_wait_sys::linux_sched_affinity_sys(nr, pid, LINUX_CPU_SET_BYTES, mask) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
-+let _ = match bench_wait_sys::linux_sched_affinity_sys(nr, pid, LINUX_CPU_SET_BYTES, mask) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
- Ok(Ok(()))
- } { Ok(v) => v, Err(Errno { code }) => Err(code), }
+ Ok(())

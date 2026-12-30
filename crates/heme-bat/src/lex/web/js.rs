@@ -193,6 +193,60 @@ return false;
 true
 }
 
+/// Scan a template body from `at`, emitting text, escapes, and any closing `` ` `` or `${`.
+/// Returns the delimiter offset (`line[hit]` is `` ` `` or `$`), or `line.len()`.
+#[inline]
+pub(crate) fn webjs_template_chunk(line: &[u8], at: u64, spans: &mut Vec<TokenSpan>, emit: bool) -> u64 {
+let n = line.len() as u64;
+let mut i = at;
+while i < n {
+let hit = rt::bytes::find_byte3(line, i, n, WEB_TICK, WEB_BSLASH, WEB_DOLLAR);
+if hit >= n {
+break;
+}
+let b = line[hit as usize];
+if b == WEB_TICK {
+emit_span(spans, hit + 1, TokenKind::StringLit, emit);
+return hit;
+}
+if b == WEB_BSLASH {
+emit_span(spans, hit, TokenKind::StringLit, emit);
+i = utf8_scalar_end(line, hit + 1);
+emit_span(spans, i, TokenKind::Escape, emit);
+} else if hit + 1 < n && line[(hit + 1) as usize] == b'{' {
+emit_span(spans, hit, TokenKind::StringLit, emit);
+emit_span(spans, hit + 2, TokenKind::Punctuation, emit);
+return hit;
+} else {
+i = hit + 1;
+emit_span(spans, i, TokenKind::StringLit, emit);
+}
+}
+emit_span(spans, n, TokenKind::StringLit, emit);
+n
+}
+
+/// Emit one whitespace, quoted-string, identifier, number, or punctuation token inside JSX.
+#[inline]
+pub(crate) fn webjs_jsx_atom(line: &[u8], at: u64, spans: &mut Vec<TokenSpan>, emit: bool) -> u64 {
+let c = line[at as usize];
+if c == b'"' || c == b'\'' {
+emit_span(spans, at + 1, TokenKind::StringLit, emit);
+return lex_quoted_string(line, at, c, spans, emit);
+}
+let (end, kind) = if c == b' ' || c == b'\t' || c == b'\r' {
+(web_space_end(line, at), TokenKind::Plain)
+} else if is_ident_start(c) {
+(scan_ident(line, at), TokenKind::Property)
+} else if is_digit(c) {
+(scan_number(line, at), TokenKind::Number)
+} else {
+(at + 1, TokenKind::Punctuation)
+};
+emit_span(spans, end, kind, emit);
+end
+}
+
 /// Lex a braced expression island inside a JSX tag without touching the multi-line state: a
 /// template literal written in the island, and a `${...}` island written in that template, nest
 /// alternately, so a brace inside a template never closes the attribute (`<div x={`a}b`}>` stays
@@ -215,60 +269,30 @@ let mut in_template: bool = false;
 let mut saved: Vec<u64> = Vec::new();
 while i < n {
 if in_template {
-let hit: u64 = rt::bytes::find_byte3(line, i, n, WEB_TICK, WEB_BSLASH, WEB_DOLLAR);
+let hit = webjs_template_chunk(line, i, spans, emit);
 if hit >= n {
-emit_span(spans, n, TokenKind::StringLit, emit);
 return n;
 }
-let b: u8 = line[hit as usize];
-if b == WEB_TICK {
-emit_span(spans, hit + 1, TokenKind::StringLit, emit);
-i = hit + 1;
 in_template = false;
+if line[hit as usize] == WEB_TICK {
+i = hit + 1;
 level = match saved.pop().ok_or(NotFound {}) { Ok(v) => v, Err(_) => return i };
-continue;
-}
-if b == WEB_BSLASH {
-emit_span(spans, hit, TokenKind::StringLit, emit);
-let esc_end: u64 = if hit + 1 < n {
-hit + 2
 } else {
-n
-};
-emit_span(spans, esc_end, TokenKind::Escape, emit);
-i = esc_end;
-continue;
-}
-if hit + 1 < n && line[(hit + 1) as usize] == b'{' {
-emit_span(spans, hit, TokenKind::StringLit, emit);
-emit_span(spans, hit + 2, TokenKind::Punctuation, emit);
 i = hit + 2;
 level = 1;
-in_template = false;
-continue;
 }
-emit_span(spans, hit + 1, TokenKind::StringLit, emit);
-i = hit + 1;
 continue;
 }
 // Not in a template: lex the expression island itself.
 let c: u8 = line[i as usize];
-if c == b' ' || c == b'\t' || c == b'\r' {
-let ws: u64 = web_space_end(line, i);
-emit_span(spans, ws, TokenKind::Plain, emit);
-i = ws;
-continue;
-}
 if c == b'{' {
 level += 1;
-emit_span(spans, i + 1, TokenKind::Punctuation, emit);
 i += 1;
-continue;
-}
-if c == b'}' {
+emit_span(spans, i, TokenKind::Punctuation, emit);
+} else if c == b'}' {
 level -= 1;
-emit_span(spans, i + 1, TokenKind::Punctuation, emit);
 i += 1;
+emit_span(spans, i, TokenKind::Punctuation, emit);
 // An island that closes inside a template hands the scanner back to that template: only
 // the template's own closing backtick pops the frame it saved.
 if level == 0 {
@@ -277,34 +301,14 @@ return i;
 }
 in_template = true;
 }
-continue;
-}
-if c == b'"' || c == b'\'' {
-emit_span(spans, i + 1, TokenKind::StringLit, emit);
-i = lex_quoted_string(line, i, c, spans, emit);
-continue;
-}
-if c == WEB_TICK {
-emit_span(spans, i + 1, TokenKind::StringLit, emit);
+} else if c == WEB_TICK {
+i += 1;
+emit_span(spans, i, TokenKind::StringLit, emit);
 saved.push(level);
-i += 1;
 in_template = true;
-continue;
+} else {
+i = webjs_jsx_atom(line, i, spans, emit);
 }
-if is_ident_start(c) {
-let end: u64 = scan_ident(line, i);
-emit_span(spans, end, TokenKind::Property, emit);
-i = end;
-continue;
-}
-if is_digit(c) {
-let end: u64 = scan_number(line, i);
-emit_span(spans, end, TokenKind::Number, emit);
-i = end;
-continue;
-}
-emit_span(spans, i + 1, TokenKind::Punctuation, emit);
-i += 1;
 }
 n
 }
@@ -468,17 +472,13 @@ state.resume = state.mode;
 state.mode = LexMode::JsxTag;
 return name_end;
 }
-if c == b'@' && i + 1 < n && is_ident_start(line[(i + 1) as usize]) {
-let end: u64 = scan_ident(line, i + 1);
-emit_span(spans, end, TokenKind::Attribute, emit);
-i = end;
-*position = JsPosition::AfterValue;
-continue;
-}
-if c == b'#' && i + 1 < n && is_ident_start(line[(i + 1) as usize]) {
-let end: u64 = scan_ident(line, i + 1);
-emit_span(spans, end, TokenKind::Property, emit);
-i = end;
+if (c == b'@' || c == b'#') && i + 1 < n && is_ident_start(line[(i + 1) as usize]) {
+i = scan_ident(line, i + 1);
+emit_span(spans, i, if c == b'@' {
+TokenKind::Attribute
+} else {
+TokenKind::Property
+}, emit);
 *position = JsPosition::AfterValue;
 continue;
 }
@@ -547,58 +547,32 @@ n
 /// Lex the body of a multi-line template literal. SIMD scans for the closing tick, an
 /// escape or a dollar sign; a dollar sign opening an interpolation switches back to code.
 pub(crate) fn webjs_template(line: &[u8], at: u64, state: &mut LexState, spans: &mut Vec<TokenSpan>, position: &mut JsPosition, emit: bool) -> u64 {
-let n: u64 = line.len() as u64;
-let mut i: u64 = at;
-while i < n {
-let hit: u64 = rt::bytes::find_byte3(line, i, n, WEB_TICK, WEB_BSLASH, WEB_DOLLAR);
-if hit >= n {
-emit_span(spans, n, TokenKind::StringLit, emit);
-return n;
+let hit = webjs_template_chunk(line, at, spans, emit);
+if hit >= line.len() as u64 {
+return hit;
 }
-let b: u8 = line[hit as usize];
-if b == WEB_TICK {
+if line[hit as usize] != WEB_TICK {
+state.mode = LexMode::Interpolation;
+*position = JsPosition::ExpectValue;
+state.depth = 1;
+return hit + 2;
+}
 *position = JsPosition::AfterValue;
-emit_span(spans, hit + 1, TokenKind::StringLit, emit);
 if state.template_nesting > 0 {
 state.template_nesting -= 1;
-if state.template_nesting < WEB_NEST_MAX {
-state.depth = web_nest_unpack(state.extra, state.template_nesting);
-} else {
 // An unsaved parent depth cannot be restored safely; keep the sticky sentinel.
-state.depth = WEB_BRACE_OVERFLOW;
-}
+state.depth = if state.template_nesting < WEB_NEST_MAX {
+web_nest_unpack(state.extra, state.template_nesting)
+} else {
+WEB_BRACE_OVERFLOW
+};
 state.mode = LexMode::Interpolation;
 } else {
 state.mode = LexMode::Normal;
 state.depth = 0;
 state.extra = 0;
 }
-return hit + 1;
-}
-if b == WEB_BSLASH {
-emit_span(spans, hit, TokenKind::StringLit, emit);
-let esc_end: u64 = if hit + 1 < n {
-hit + 2
-} else {
-n
-};
-emit_span(spans, esc_end, TokenKind::Escape, emit);
-i = esc_end;
-continue;
-}
-if hit + 1 < n && line[(hit + 1) as usize] == b'{' {
-emit_span(spans, hit, TokenKind::StringLit, emit);
-emit_span(spans, hit + 2, TokenKind::Punctuation, emit);
-state.mode = LexMode::Interpolation;
-*position = JsPosition::ExpectValue;
-state.depth = 1;
-return hit + 2;
-}
-emit_span(spans, hit + 1, TokenKind::StringLit, emit);
-i = hit + 1;
-}
-emit_span(spans, n, TokenKind::StringLit, emit);
-n
+hit + 1
 }
 
 /// Lex the remainder of a JSX open or close tag.
@@ -607,55 +581,27 @@ let n: u64 = line.len() as u64;
 let mut i: u64 = at;
 while i < n {
 let c: u8 = line[i as usize];
-if c == b' ' || c == b'\t' || c == b'\r' {
-let ws: u64 = web_space_end(line, i);
-emit_span(spans, ws, TokenKind::Plain, emit);
-i = ws;
-continue;
-}
-if c == b'>' {
-emit_span(spans, i + 1, TokenKind::Punctuation, emit);
+if c == b'>' || (c == b'/' && i + 1 < n && line[(i + 1) as usize] == b'>') {
+let end = if c == b'>' {
+i + 1
+} else {
+i + 2
+};
+emit_span(spans, end, TokenKind::Punctuation, emit);
 *position = JsPosition::AfterTag;
 state.mode = state.resume;
 state.resume = LexMode::Normal;
-return i + 1;
-}
-if c == b'/' && i + 1 < n && line[(i + 1) as usize] == b'>' {
-emit_span(spans, i + 2, TokenKind::Punctuation, emit);
-*position = JsPosition::AfterTag;
-state.mode = state.resume;
-state.resume = LexMode::Normal;
-return i + 2;
+return end;
 }
 if c == b'=' {
-emit_span(spans, i + 1, TokenKind::Operator, emit);
 i += 1;
-continue;
-}
-if c == b'"' || c == b'\'' {
-emit_span(spans, i + 1, TokenKind::StringLit, emit);
-i = lex_quoted_string(line, i, c, spans, emit);
-continue;
-}
-if c == b'{' {
+emit_span(spans, i, TokenKind::Operator, emit);
+} else if c == b'{' {
 emit_span(spans, i + 1, TokenKind::Punctuation, emit);
 i = webjs_jsx_expr(line, i, spans, emit);
-continue;
+} else {
+i = webjs_jsx_atom(line, i, spans, emit);
 }
-if is_ident_start(c) {
-let end: u64 = scan_ident(line, i);
-emit_span(spans, end, TokenKind::Property, emit);
-i = end;
-continue;
-}
-if is_digit(c) {
-let end: u64 = scan_number(line, i);
-emit_span(spans, end, TokenKind::Number, emit);
-i = end;
-continue;
-}
-emit_span(spans, i + 1, TokenKind::Punctuation, emit);
-i += 1;
 }
 n
 }

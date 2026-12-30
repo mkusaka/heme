@@ -70,14 +70,14 @@ write!(f, "Options {{ delimiter: {}, quote: {}, strict_quotes: {}, max_field_byt
 
 impl Options {
 /// RFC 4180: comma, `"`, 16 MiB fields, 65,536 fields a row.
-pub fn rfc4180() -> Options {
+pub const fn rfc4180() -> Options {
 Options { delimiter: b',', quote: b'"', strict_quotes: false, max_field_bytes: 16_777_216, max_fields_per_row: 65_536, track_lines: true }
 }
 }
 
 impl Options {
 /// Tab-separated: tab, `"`, the same caps.
-pub fn tsv() -> Options {
+pub const fn tsv() -> Options {
 Options { delimiter: b'\t', quote: b'"', strict_quotes: false, max_field_bytes: 16_777_216, max_fields_per_row: 65_536, track_lines: true }
 }
 }
@@ -149,8 +149,10 @@ write!(f, "CountResult {{ consumed: {}, rows: {}, line: {} }}", self.consumed, s
 /// Zero-allocation field and record consumer monomorphized into [[Cursor.scan_row]] and [[scan_all]].
 /// When `unescape` returns `true`, `Quoting.Escaped` fields arrive in `field` already collapsed
 /// (`""` -> `"`) from a hoisted scratch slice; span-only sinks return `false` for zero unescape work.
-/// `unescape` is sampled once at entry to each scan, feed, or finish call; toggling it in
-/// `on_field` or `on_row` takes effect on the next call, not mid-pass.
+/// `unescape` is sampled once at entry to each scan, [[fold_all]], [[StreamReader.drain_sink]],
+/// feed (including [[StreamReader.feed_projected]]), or finish call; toggling it in `on_field`,
+/// `on_row`, or [[PlainSink]] / [[QuotedSink]] callbacks takes effect on the next call, not
+/// mid-pass.
 pub trait FieldSink {
 fn unescape(&self) -> bool;
 fn on_field(&mut self, field: &[u8], opts: Options, span: FieldSpan);
@@ -205,7 +207,7 @@ fn on_row(&mut self, _row: Row) {
 /// into this record's tail. Bounds pairs are plain stores into a fixed-length table.
 #[derive(Clone, Debug)]
 pub struct OwnedRecord {
-pub(crate) buf: Bytes,
+pub(crate) buf: Vec<u8>,
 pub(crate) offs: Vec<u64>,
 pub(crate) raw_len: u64,
 pub(crate) total: u64,
@@ -219,7 +221,7 @@ pub(crate) spans: std::rc::Rc<Vec<FieldSpan>>,
 impl OwnedRecord {
 /// An empty record; the first [[for_each_record]] or [[Cursor.next_record]] sizes it to the row.
 pub fn new() -> OwnedRecord {
-OwnedRecord { buf: Bytes::new(), offs: Vec::new(), raw_len: 0, total: 0, nfields: 0, clean: false, clean_delim: 0, clean_quote: 0, spans: std::rc::Rc::new(Vec::new()) }
+OwnedRecord { buf: Vec::new(), offs: Vec::new(), raw_len: 0, total: 0, nfields: 0, clean: false, clean_delim: 0, clean_quote: 0, spans: std::rc::Rc::new(Vec::new()) }
 }
 }
 
@@ -227,11 +229,11 @@ impl OwnedRecord {
 /// An empty record with room for one record of roughly `bytes` field bytes.
 pub fn with_capacity(bytes: u64) -> OwnedRecord {
 let mut r = OwnedRecord::new();
-r.buf.resize((if bytes > 64 {
+rt::vec_::resize_u8(&mut r.buf, if bytes > 64 {
 bytes + 64
 } else {
 128
-}) as usize, 0);
+}, 0);
 r.offs = vec![0; 128];
 r
 }
@@ -304,7 +306,7 @@ r.buf.len() as u64 * 2
 if next < want {
 next = want;
 }
-r.buf.resize(next as usize, 0);
+rt::vec_::resize_u8(&mut r.buf, next, 0);
 }
 
 #[cold]
@@ -328,7 +330,7 @@ record_reserve_slow(r, fields);
 }
 
 #[cold]
-pub(crate) fn record_fill_escaped(buf: &mut Bytes, raw: &[u8], qch: u8, tail: u64) -> (u64, u64, u64) {
+pub(crate) fn record_fill_escaped(buf: &mut Vec<u8>, raw: &[u8], qch: u8, tail: u64) -> (u64, u64, u64) {
 let t_want = tail.wrapping_add(raw.len() as u64).wrapping_add(64);
 if (buf.len() as u64) < t_want {
 let next = if (buf.len() as u64).wrapping_mul(2) > t_want {
@@ -336,7 +338,7 @@ let next = if (buf.len() as u64).wrapping_mul(2) > t_want {
 } else {
 t_want
 };
-buf.resize(next as usize, 0);
+rt::vec_::resize_u8(buf, next, 0);
 }
 let dst = &mut buf[tail as usize..];
 let w = unescape_to_slice(raw, qch, dst);

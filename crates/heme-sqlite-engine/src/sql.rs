@@ -49,6 +49,8 @@ pub const ROW_OP_BETWEEN: u8 = 240;
 
 pub const ROW_OP_CASE: u8 = 241;
 
+pub const ROW_OP_ASSIGN: u8 = 242;
+
 pub const OP_CONCAT: u8 = 6;
 
 pub const OP_SHL: u8 = 7;

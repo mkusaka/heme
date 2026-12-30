@@ -1,4 +1,5 @@
 layer std.sys.Clock.Live
+layer std.sys.Env.Empty
 raw std.os.Libc.ioctl
 raw std.os.Libc.open
 raw std.os.Libc.read
@@ -24,6 +25,8 @@ std.os.SockValue.load_u32_le
 std.os.close
 std.os.from_raw
 std.os.term_poll
+std.rand.SPLITMIX_GAMMA
+std.rand.splitmix_mix
 std.sync.Channel.close
 std.sync.Channel.into_vec
 std.sync.Channel.new
@@ -50,6 +53,7 @@ std.text.scalar_at
 std.text.split
 type Channel
 type ChannelClosed
+type ColorDepth
 type Duration
 type Errno
 type Malformed

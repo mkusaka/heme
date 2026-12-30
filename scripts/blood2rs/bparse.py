@@ -118,7 +118,7 @@ class N:
     def __init__(self,k,**kw): self.k=k;self.__dict__.update(kw)
     def __repr__(s): return 'N('+', '.join(f'{a}={b!r}' for a,b in s.__dict__.items() if a not in('t0','t1'))+')'
 
-KNOWN={'cli.Value','Value','Command','repr','inline','cold','derive','overflow','budget','timeout','cli.Command','std.Name','std.Json','target','align','interpolator','export','verify.Statechart','link','thread_local','interior_mut','prelude','deriver','lang','indirect','c_fn','c_symbol','target_feature','tag','skip','ptr','std.Eq','std.Hash','std.Show','std.Default','std.Ord','std.Clone','std.Soa','intrinsic','std.Bits','std.meta','std.Pack','std.bind.Pack'}
+KNOWN={'cli.Value','Value','Command','repr','inline','cold','derive','overflow','budget','timeout','cli.Command','std.Name','std.Json','target','align','interpolator','export','verify.Statechart','link','thread_local','interior_mut','prelude','deriver','lang','indirect','c_fn','c_symbol','target_feature','tag','skip','ptr','std.Eq','std.Hash','std.Show','std.Default','std.Ord','std.Clone','std.Soa','intrinsic','std.Bits','std.meta','std.Pack','std.bind.Pack','trials','seed'}
 UNKNOWN={}
 class Attr(tuple):
     """(name, text of the arguments); `args` holds them parsed, as [N('arg', name, e)], or None."""
@@ -228,6 +228,12 @@ class Parser:
             if s.isid('linear'): s.adv();lin=True
             ext=s.isid('extern')
             if ext: s.adv()
+            seen=set()
+            for a in attrs:
+                if a[0] not in ('seed','trials'): continue
+                if not s.isid('prop') or a[0] in seen: s.err(f'@{a[0]} allowed once on a prop')
+                if not a[1] or not a.args or len(a.args)!=1 or a.args[0].e.k!='int': s.err(f'@{a[0]} requires an unsigned integer')
+                seen.add(a[0])
             it=s.item()
             if it is None: continue
             if ext: it.ext=True
@@ -408,13 +414,12 @@ class Parser:
             if s.isid('where'): s.adv();w=(s.skipexpr(),True)[1] if s.sig else s.expr()
             s.tryeat(';')
             return N('alias',name=n,ty=t,where=w)
-        if c=='test':
+        if c in('test','prop'):
             s.adv();t=s.adv();name=''.join(p[1] for p in t.v) if t.k=='str' else t.v
-            if s.isp('('): 
-                ps=s.params()
-            else: ps=[]
+            ps=s.params() if s.isp('(') else []
+            guard=s.hexpr() if c=='prop' and s.tryeat('where') else None
             if s.sig: s.skip('{','}');return None
-            return N('test',name=name,params=ps,body=s.block())
+            return N('test',name=name,params=ps,body=s.block(),prop=c=='prop',guard=guard)
         if c in('service','shareable'):
             ext=False
             while s.c.v in('shareable','extern'): ext|=s.adv().v=='extern'
@@ -493,11 +498,13 @@ class Parser:
     def stmt1(s):
         v=s.c.v if s.c.k=='id' else None
         if v=='let':
-            s.adv();pat=s.pat(let=True);t=None
+            s.adv();checked=s.isid('assert') and s.pk().v!='='
+            if checked: s.adv()
+            pat=s.pat(let=True);t=None
             if s.tryeat(':'): t=s.ty()
             s.eat('=');e=s.expr();els=None
             if s.isid('else'): s.adv();els=s.block()
-            return N('let',pat=pat,ty=t,e=e,els=els)
+            return N('let',pat=pat,ty=t,e=e,els=els,checked=checked)
         if v in('defer','errdefer') and not (s.pk().k=='p' and s.pk().v in('.','=')):
             s.adv();b=s.block() if s.isp('{') else s.expr()
             return N(v,e=b)
@@ -646,7 +653,9 @@ class Parser:
                     s.closeangle()
                     if s.isp('('): e=N('call',f=e,targs=ta,args=s.args(),line=t.line);continue
                     if s.isp('.'): e.targs=ta;continue
-                    if s.isp('{') : e.targs=ta;continue
+                    if s.isp('{') or (s.isp('}') and e.k=='dot' and s.structname(e)):
+                        # A unit variant can carry type arguments without a call: Option.None<u64>.
+                        e.targs=ta;continue
                 except SyntaxErr: pass
                 s.t=svt;s.p=sv;return e
             if t.v=='[':

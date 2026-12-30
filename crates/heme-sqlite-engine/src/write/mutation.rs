@@ -218,6 +218,7 @@ pub fn mu_decode(
         &mut row,
         &mut gtmp,
         SqlState {
+            rng: 0,
             changes: 0,
             total_changes: 0,
             last_insert_rowid: 0,
@@ -371,6 +372,7 @@ pub fn mu_tuple(t: &Table, row: &WriteRow) -> Result<Tuple, Error> {
         key_peak: 0,
         steps: 0,
         sql: SqlState {
+            rng: 0,
             changes: 0,
             total_changes: 0,
             last_insert_rowid: 0,
@@ -461,6 +463,7 @@ pub fn partial_match(
         row.id,
         &[],
         SqlState {
+            rng: 0,
             changes: 0,
             total_changes: 0,
             last_insert_rowid: 0,
@@ -855,6 +858,7 @@ pub fn mu_pk_scan_affinity(
                 &mut row,
                 &mut gtmp,
                 SqlState {
+                    rng: 0,
                     changes: 0,
                     total_changes: 0,
                     last_insert_rowid: 0,

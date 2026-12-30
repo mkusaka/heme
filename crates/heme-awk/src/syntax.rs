@@ -708,6 +708,12 @@ i += 2;
 continue;
 }
 rt::push_byte(&mut body, b'\\');
+if inner_delim != 0 {
+// Inside [:, [., or [=, backslash is literal (matching find_bracket_close),
+// so leave `nxt` for the closing `:]` / `.]` / `=]` check below.
+i += 1;
+continue;
+}
 rt::push_byte(&mut body, nxt);
 i += 2;
 continue;
@@ -742,7 +748,7 @@ continue;
 }
 if ch == b'[' && i + 1 < n {
 let nxt: u8 = self.src[(i + 1) as usize];
-if nxt == b':' || nxt == b'.' || nxt == b'=' {
+if is_posix_bracket_kind(nxt) {
 inner_delim = nxt;
 rt::push_byte(&mut body, b'[');
 rt::push_byte(&mut body, nxt);

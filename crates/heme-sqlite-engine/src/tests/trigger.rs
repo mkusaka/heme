@@ -2195,7 +2195,8 @@ fn trigger_direct_insert_excludes_volatile_calls_from_kind_2() -> TestResult {
     for run in 0u64..2 {
         let path = Str::from(format!("{tdir}/db-trig-vol-run-{run}"));
         {
-            let db = Database::open_writer(&path, "")?;
+            let mut db = Database::open_writer(&path, "")?;
+            db.set_random_seed([0x11; 32])?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             db.session.pager.fast_paths = run == 0;
@@ -2214,7 +2215,8 @@ fn trigger_direct_insert_excludes_volatile_calls_from_kind_2() -> TestResult {
         assert_eq!(&*trig_integrity_ok(&path)?, "ok\n");
         let rpath = Str::from(format!("{tdir}/db-trig-rblob-run-{run}"));
         {
-            let db = Database::open_writer(&rpath, "")?;
+            let mut db = Database::open_writer(&rpath, "")?;
+            db.set_random_seed([0x12; 32])?;
             let mut db_scope = Scoped::new(db, Database::close);
             let db = &mut *db_scope;
             db.session.pager.fast_paths = run == 0;

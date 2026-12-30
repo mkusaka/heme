@@ -3,69 +3,41 @@ use crate::*;
 
 #[inline(never)]
 pub(crate) fn vm_op_ldl(vm: &mut Vm, d_abs: u64, abs: u64, flags: u8) -> bool {
-match vm.local_slots[abs as usize] {
-LocalSlot::OwnedArr(..) | LocalSlot::AliasArr(..) => vm_fail_msg_bool(vm, "attempt to use array in a scalar context"),
-LocalSlot::Uninit => {
-vm.local_slots[abs as usize] = LocalSlot::Scalar;
-vm_set_vreg(vm, d_abs, Val::uninit());
-true
-},
-LocalSlot::Scalar => {
-let v = if (flags & LOAD_TAKE) != 0 {
-move_slot(&mut vm.local_vals[abs as usize])
-} else {
-{ let src = vm.local_vals[abs as usize]; copy_slot(&mut vm.str_pool, src) }
-};
-vm_set_vreg(vm, d_abs, v);
-true
-},
-LocalSlot::UnresolvedArg(root) => {
-if vm_local_root_is_arr(vm, root) {
+let slot = vm.local_slots[abs as usize];
+if vm_local_slot_is_arr(vm, slot) {
 return vm_fail_msg_bool(vm, "attempt to use array in a scalar context");
 }
+if !matches!(slot, LocalSlot::Scalar) {
 vm.local_slots[abs as usize] = LocalSlot::Scalar;
-let v = if (flags & LOAD_TAKE) != 0 {
+}
+let v = if matches!(slot, LocalSlot::Uninit) {
+Val::uninit()
+} else if (flags & LOAD_TAKE) != 0 {
 move_slot(&mut vm.local_vals[abs as usize])
 } else {
 { let src = vm.local_vals[abs as usize]; copy_slot(&mut vm.str_pool, src) }
 };
 vm_set_vreg(vm, d_abs, v);
 true
-},
-}
 }
 
 /// Reads a local slot's current scalar value without committing `Uninit` / `UnresolvedArg`
 /// or trapping on arrays; paired with `ARG_KIND_LOCAL` snapshot binding in `vm_op_call`.
 #[cold]
 pub(crate) fn vm_op_ldl_peek(vm: &mut Vm, d_abs: u64, abs: u64) {
-match vm.local_slots[abs as usize] {
-LocalSlot::Scalar => {
-let v: Val = { let src = vm.local_vals[abs as usize]; copy_slot(&mut vm.str_pool, src) };
-vm_set_vreg(vm, d_abs, v);
-},
-LocalSlot::UnresolvedArg(root) => {
-let v: Val = if vm_local_root_is_arr(vm, root) {
+let slot = vm.local_slots[abs as usize];
+let v = if matches!(slot, LocalSlot::Uninit) || vm_local_slot_is_arr(vm, slot) {
 Val::uninit()
 } else {
 { let src = vm.local_vals[abs as usize]; copy_slot(&mut vm.str_pool, src) }
 };
 vm_set_vreg(vm, d_abs, v);
-},
-LocalSlot::Uninit | LocalSlot::OwnedArr(..) | LocalSlot::AliasArr(..) => {
-vm_set_vreg(vm, d_abs, Val::uninit());
-},
-}
 }
 
 #[inline(never)]
 pub(crate) fn vm_op_stl(vm: &mut Vm, abs: u64, a_abs: u64, flags: u8) -> bool {
-match vm.local_slots[abs as usize] {
-LocalSlot::Scalar | LocalSlot::Uninit => {},
-LocalSlot::OwnedArr(..) | LocalSlot::AliasArr(..) => return vm_fail_msg_bool(vm, "attempt to use array in a scalar context"),
-LocalSlot::UnresolvedArg(root) => if vm_local_root_is_arr(vm, root) {
+if { let slot = vm.local_slots[abs as usize]; vm_local_slot_is_arr(vm, slot) } {
 return vm_fail_msg_bool(vm, "attempt to use array in a scalar context");
-},
 }
 if vm.v_regs[a_abs as usize].is_rec_span() && !vm_op_pin_vreg(vm, a_abs) {
 return false;
@@ -83,12 +55,12 @@ true
 #[cold]
 pub(crate) fn vm_op_ldspec(vm: &mut Vm, d: u64, a: u32, flags: u8, i_base: u64, v_base: u64) -> bool {
 match 'try_1: {
-let sv: SpecialVar = match SpecialVar::from_u8_tag(a as u8) {
-Some(s) => s,
-None => break 'try_1 Err(RuntimeError { msg: Str::lit("invalid special variable tag"), safe: false }),
-};
+let sv: SpecialVar = match require_special_var(a) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
 if (flags & 0x10) != 0 {
 vm.i_regs[(i_base + d) as usize] = match vm_get_special_i64(vm, sv) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
+} else if (flags & LD_SPEC_RAW_STR) != 0 && matches!(sv, SpecialVar::Subsep) {
+let v: Val = Val::str_val(match vm.str_pool.alloc_bytes(&vm.subsep) { Ok(v) => v, Err(e) => break 'try_1 Err(e) });
+vm_set_vreg(vm, v_base + d, v);
 } else {
 let v: Val = match vm_get_special_val(vm, sv) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
 vm_set_vreg(vm, v_base + d, v);
@@ -100,10 +72,7 @@ Ok(true)
 #[inline(never)]
 pub(crate) fn vm_op_stspec(vm: &mut Vm, d: u32, a_abs: u64) -> bool {
 match 'try_2: {
-let sv: SpecialVar = match SpecialVar::from_u8_tag(d as u8) {
-Some(s) => s,
-None => break 'try_2 Err(RuntimeError { msg: Str::lit("invalid special variable tag"), safe: false }),
-};
+let sv: SpecialVar = match require_special_var(d) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
 match vm_pin_vreg(vm, a_abs) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
 let v: Val = vm.v_regs[a_abs as usize];
 match vm_set_special_val(vm, sv, v) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
@@ -270,14 +239,30 @@ vm_drop_dyn_vreg_slow(vm, k_abs, kv.str_id());
 }
 }
 
+#[inline]
+pub(crate) fn finish_arr_unlink(arr: &mut AwkArray, pool: &mut StrPool, removed: Val) {
+let mut slot = removed;
+drop_slot(pool, &mut slot);
+if arr.live_count == 0 && arr.active_iters == 0 {
+arr.clear(pool);
+}
+}
+
+#[inline]
+pub(crate) fn resolve_arr_storage(vm: &mut Vm, ak: u8, slot: u32, slot_base: u64) -> Option<(u8, u64)> {
+match 'try_5: {
+let root = match vm_resolve_arr_root(vm, ak, slot, slot_base) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
+Ok(Some(match vm_root_to_storage(vm, root) { Ok(v) => v, Err(e) => break 'try_5 Err(e) }))
+} { Ok(v) => v, Err(e) => {
+let _ = vm_set_err(vm, e);
+None
+}, }
+}
+
 pub(crate) fn vm_garr_del(vm: &mut Vm, id: u64, k_abs: u64, drop_k: bool) {
 let kv: Val = vm.v_regs[k_abs as usize];
 if let Some(v) = vm_arr_key_unlink(vm, 0, id, kv) {
-let mut slot: Val = v;
-drop_slot(&mut vm.str_pool, &mut slot);
-if vm.globals_arr[id as usize].live_count == 0 && vm.globals_arr[id as usize].active_iters == 0 {
-vm.globals_arr[id as usize].clear(&mut vm.str_pool);
-}
+finish_arr_unlink(&mut vm.globals_arr[id as usize], &mut vm.str_pool, v);
 }
 if drop_k && kv.has_str_id() && kv.str_id().is_dyn() {
 vm_drop_dyn_vreg_slow(vm, k_abs, kv.str_id());
@@ -286,169 +271,146 @@ vm_drop_dyn_vreg_slow(vm, k_abs, kv.str_id());
 
 #[inline(never)]
 pub(crate) fn vm_op_arr_ld_slow(vm: &mut Vm, ak: u8, d_abs: u64, a: u32, kv: Val, slot_base: u64) -> bool {
-match 'try_5: {
-let root: VarRoot = match vm_resolve_arr_root(vm, ak, a, slot_base) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
-let (tag, id) = match vm_root_to_storage(vm, root) { Ok(v) => v, Err(e) => break 'try_5 Err(e) };
-let v: Val = if tag == 0 {
-let eidx: u64 = vm_arr_key_ensure(vm, 0, id, kv);
-{ let src = vm.globals_arr[id as usize].read_entry_at(eidx); copy_slot(&mut vm.str_pool, src) }
-} else if tag == 1 {
-let eidx: u64 = vm_arr_key_ensure(vm, 1, id, kv);
-{ let src = vm.array_pool.arrays[id as usize].read_entry_at(eidx); copy_slot(&mut vm.str_pool, src) }
-} else if tag == 2 {
-let eidx: u64 = vm_arr_key_ensure(vm, 2, 0, kv);
-{ let src = vm.argv_arr.read_entry_at(eidx); copy_slot(&mut vm.str_pool, src) }
-} else {
-let mut kb: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
+let Some((tag, id)) = resolve_arr_storage(vm, ak, a, slot_base) else {
+return false;
+};
+let v = if tag == 3 {
+let mut kb = std::mem::take(&mut vm.scratch_a);
 vm_val_to_bytes_into(vm, kv, &mut kb);
-let rv: Val = vm_arr_get_vivify(vm, tag, id, &kb);
+let rv = vm_arr_get_vivify(vm, tag, id, &kb);
 let _ = std::mem::replace(&mut vm.scratch_a, kb);
 rv
+} else {
+let eidx = vm_arr_key_ensure(vm, tag, id, kv);
+let raw = if tag == 0 {
+vm.globals_arr[id as usize].read_entry_at(eidx)
+} else if tag == 1 {
+vm.array_pool.arrays[id as usize].read_entry_at(eidx)
+} else {
+vm.argv_arr.read_entry_at(eidx)
+};
+copy_slot(&mut vm.str_pool, raw)
 };
 vm_set_vreg(vm, d_abs, v);
-Ok(true)
-} { Ok(v) => v, Err(e) => vm_set_err(vm, e), }
+true
 }
 
 #[inline(never)]
 pub(crate) fn vm_op_arr_st_slow(vm: &mut Vm, ak: u8, d: u32, kv: Val, copied: Val, slot_base: u64) -> bool {
-let r: Result<(), RuntimeError> = match 'try_6: {
-let root: VarRoot = match vm_resolve_arr_root(vm, ak, d, slot_base) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
-let (tag, id) = match vm_root_to_storage(vm, root) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
-if tag == 0 {
-let eidx: u64 = vm_arr_key_ensure(vm, 0, id, kv);
-vm.globals_arr[id as usize].write_entry_at(&mut vm.str_pool, eidx, copied);
-} else if tag == 1 {
-let eidx: u64 = vm_arr_key_ensure(vm, 1, id, kv);
-vm.array_pool.arrays[id as usize].write_entry_at(&mut vm.str_pool, eidx, copied);
-} else if tag == 2 {
-let eidx: u64 = vm_arr_key_ensure(vm, 2, 0, kv);
-vm.argv_arr.write_entry_at(&mut vm.str_pool, eidx, copied);
-} else {
-let mut kb: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
+let Some((tag, id)) = resolve_arr_storage(vm, ak, d, slot_base) else {
+vm_clear_val_slot(&mut vm.str_pool, copied);
+return false;
+};
+if tag == 3 {
+let mut kb = std::mem::take(&mut vm.scratch_a);
 vm_val_to_bytes_into(vm, kv, &mut kb);
 vm_arr_set(vm, tag, id, &kb, copied);
 let _ = std::mem::replace(&mut vm.scratch_a, kb);
+} else {
+let eidx = vm_arr_key_ensure(vm, tag, id, kv);
+if tag == 0 {
+vm.globals_arr[id as usize].write_entry_at(&mut vm.str_pool, eidx, copied);
+} else if tag == 1 {
+vm.array_pool.arrays[id as usize].write_entry_at(&mut vm.str_pool, eidx, copied);
+} else {
+vm.argv_arr.write_entry_at(&mut vm.str_pool, eidx, copied);
 }
-Ok(Ok(()))
-} { Ok(v) => v, Err(e) => {
-vm_clear_val_slot(&mut vm.str_pool, copied);
-Err(e)
-}, };
-match r {
-Ok(_) => true,
-Err(e) => vm_set_err(vm, e),
 }
+true
 }
 
 #[inline(never)]
 pub(crate) fn vm_op_arr_add_slow(vm: &mut Vm, ak: u8, d: u32, kv: Val, delta: f64, slot_base: u64) -> bool {
-match 'try_7: {
-let root: VarRoot = match vm_resolve_arr_root(vm, ak, d, slot_base) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
-let (tag, id) = match vm_root_to_storage(vm, root) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
-if tag == 0 {
-let eidx: u64 = vm_arr_key_ensure(vm, 0, id, kv);
-let _ = vm.globals_arr[id as usize].add_num_at(&mut vm.str_pool, eidx, delta, &vm.prog.str_blob, &vm.prog.str_spans);
-} else if tag == 1 {
-let eidx: u64 = vm_arr_key_ensure(vm, 1, id, kv);
-let _ = vm.array_pool.arrays[id as usize].add_num_at(&mut vm.str_pool, eidx, delta, &vm.prog.str_blob, &vm.prog.str_spans);
-} else if tag == 2 {
-let eidx: u64 = vm_arr_key_ensure(vm, 2, 0, kv);
-let _ = vm.argv_arr.add_num_at(&mut vm.str_pool, eidx, delta, &vm.prog.str_blob, &vm.prog.str_spans);
-} else {
-let mut kb: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
+let Some((tag, id)) = resolve_arr_storage(vm, ak, d, slot_base) else {
+return false;
+};
+if tag == 3 {
+let mut kb = std::mem::take(&mut vm.scratch_a);
 vm_val_to_bytes_into(vm, kv, &mut kb);
-vm_arr_add(vm, tag, id, &kb, delta);
+vm_ensure_environ_loaded(vm);
+let key = &kb[..];
+{ let sip = vm.sip_key; vm.environ_deleted.delete_key(&mut vm.str_pool, key, sip) };
+let _ = { let sip = vm.sip_key; vm.environ_arr.add_num(&mut vm.str_pool, key, delta, &vm.prog.str_blob, &vm.prog.str_spans, sip) };
 let _ = std::mem::replace(&mut vm.scratch_a, kb);
+} else {
+let eidx = vm_arr_key_ensure(vm, tag, id, kv);
+let blob = &vm.prog.str_blob[..];
+let spans = &vm.prog.str_spans[..];
+if tag == 0 {
+let _ = vm.globals_arr[id as usize].add_num_at(&mut vm.str_pool, eidx, delta, blob, spans);
+} else if tag == 1 {
+let _ = vm.array_pool.arrays[id as usize].add_num_at(&mut vm.str_pool, eidx, delta, blob, spans);
+} else {
+let _ = vm.argv_arr.add_num_at(&mut vm.str_pool, eidx, delta, blob, spans);
 }
-Ok(true)
-} { Ok(v) => v, Err(e) => vm_set_err(vm, e), }
+}
+true
 }
 
 #[inline(never)]
 pub(crate) fn vm_op_arr_in_slow(vm: &mut Vm, ak: u8, d_abs: u64, a: u32, kv: Val, slot_base: u64) -> bool {
-match 'try_8: {
-let root: VarRoot = match vm_resolve_arr_root(vm, ak, a, slot_base) { Ok(v) => v, Err(e) => break 'try_8 Err(e) };
-let (tag, id) = match vm_root_to_storage(vm, root) { Ok(v) => v, Err(e) => break 'try_8 Err(e) };
-let has: bool = if tag == 0 {
-vm_arr_key_contains(vm, 0, id, kv)
-} else if tag == 1 {
-vm_arr_key_contains(vm, 1, id, kv)
-} else if tag == 2 {
-vm_arr_key_contains(vm, 2, 0, kv)
-} else {
-let mut kb: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
+let Some((tag, id)) = resolve_arr_storage(vm, ak, a, slot_base) else {
+return false;
+};
+let has = if tag == 3 {
+let mut kb = std::mem::take(&mut vm.scratch_a);
 vm_val_to_bytes_into(vm, kv, &mut kb);
-let h: bool = vm_arr_contains(vm, tag, id, &kb);
+vm_ensure_environ_loaded(vm);
+let h = { let sip = vm.sip_key; vm.environ_arr.contains(&kb, sip) };
 let _ = std::mem::replace(&mut vm.scratch_a, kb);
 h
+} else {
+vm_arr_key_contains(vm, tag, id, kv)
 };
 vm.i_regs[d_abs as usize] = if has {
 1
 } else {
 0
 };
-Ok(true)
-} { Ok(v) => v, Err(e) => vm_set_err(vm, e), }
+true
 }
 
 #[inline(never)]
 pub(crate) fn vm_op_arr_del_slow(vm: &mut Vm, ak: u8, d: u32, kv: Val, slot_base: u64) -> bool {
-match 'try_9: {
-let root: VarRoot = match vm_resolve_arr_root(vm, ak, d, slot_base) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
-let (tag, id) = match vm_root_to_storage(vm, root) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
-if tag == 0 {
-if let Some(v) = vm_arr_key_unlink(vm, 0, id, kv) {
-let mut slot: Val = v;
-drop_slot(&mut vm.str_pool, &mut slot);
-if vm.globals_arr[id as usize].live_count == 0 && vm.globals_arr[id as usize].active_iters == 0 {
-vm.globals_arr[id as usize].clear(&mut vm.str_pool);
-}
-}
-} else if tag == 1 {
-if let Some(v) = vm_arr_key_unlink(vm, 1, id, kv) {
-let mut slot: Val = v;
-drop_slot(&mut vm.str_pool, &mut slot);
-if vm.array_pool.arrays[id as usize].live_count == 0 && vm.array_pool.arrays[id as usize].active_iters == 0 {
-vm.array_pool.arrays[id as usize].clear(&mut vm.str_pool);
-}
-}
-} else if tag == 2 {
-if let Some(v) = vm_arr_key_unlink(vm, 2, 0, kv) {
-let mut slot: Val = v;
-drop_slot(&mut vm.str_pool, &mut slot);
-if vm.argv_arr.live_count == 0 && vm.argv_arr.active_iters == 0 {
-vm.argv_arr.clear(&mut vm.str_pool);
-}
-}
-} else {
-let mut kb: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
+let Some((tag, id)) = resolve_arr_storage(vm, ak, d, slot_base) else {
+return false;
+};
+if tag == 3 {
+let mut kb = std::mem::take(&mut vm.scratch_a);
 vm_val_to_bytes_into(vm, kv, &mut kb);
-vm_arr_delete(vm, tag, id, &kb);
+let key = &kb[..];
+{ let new_val = Val::int(1); let sip = vm.sip_key; vm.environ_deleted.set(&mut vm.str_pool, key, new_val, sip) };
+{ let sip = vm.sip_key; vm.environ_arr.delete_key(&mut vm.str_pool, key, sip) };
 let _ = std::mem::replace(&mut vm.scratch_a, kb);
+} else if let Some(v) = vm_arr_key_unlink(vm, tag, id, kv) {
+if tag == 0 {
+finish_arr_unlink(&mut vm.globals_arr[id as usize], &mut vm.str_pool, v);
+} else if tag == 1 {
+finish_arr_unlink(&mut vm.array_pool.arrays[id as usize], &mut vm.str_pool, v);
+} else {
+finish_arr_unlink(&mut vm.argv_arr, &mut vm.str_pool, v);
 }
-Ok(true)
-} { Ok(v) => v, Err(e) => vm_set_err(vm, e), }
+}
+true
 }
 
 #[inline(never)]
 pub(crate) fn vm_op_arr_del_all(vm: &mut Vm, ak: u8, d: u32, slot_base: u64) -> bool {
-match 'try_10: {
-let root: VarRoot = match vm_resolve_arr_root(vm, ak, d, slot_base) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
-let (tag, id) = match vm_root_to_storage(vm, root) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
+let Some((tag, id)) = resolve_arr_storage(vm, ak, d, slot_base) else {
+return false;
+};
 vm_arr_clear(vm, tag, id);
-Ok(true)
-} { Ok(v) => v, Err(e) => vm_set_err(vm, e), }
+true
 }
 
 #[inline(never)]
 pub(crate) fn vm_op_arr_len(vm: &mut Vm, ak: u8, flags: u8, d_abs: u64, a: u32, slot_base: u64) -> bool {
-match 'try_11: {
+match 'try_6: {
 let len: u64 = if (flags & 4) != 0 {
-match vm_uncertain_len(vm, ak, a, slot_base) { Ok(v) => v, Err(e) => break 'try_11 Err(e) }
+match vm_uncertain_len(vm, ak, a, slot_base) { Ok(v) => v, Err(e) => break 'try_6 Err(e) }
 } else {
-let root: VarRoot = match vm_resolve_arr_root(vm, ak, a, slot_base) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
-let (tag, id) = match vm_root_to_storage(vm, root) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
+let root: VarRoot = match vm_resolve_arr_root(vm, ak, a, slot_base) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
+let (tag, id) = match vm_root_to_storage(vm, root) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
 vm_arr_len(vm, tag, id)
 };
 vm.i_regs[d_abs as usize] = len as i64;
@@ -458,9 +420,9 @@ Ok(true)
 
 #[inline(never)]
 pub(crate) fn vm_op_forin_beg(vm: &mut Vm, ak: u8, a: u32, slot_base: u64) -> bool {
-match 'try_12: {
-let root: VarRoot = match vm_resolve_arr_root(vm, ak, a, slot_base) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
-let (tag, id) = match vm_root_to_storage(vm, root) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+match 'try_7: {
+let root: VarRoot = match vm_resolve_arr_root(vm, ak, a, slot_base) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
+let (tag, id) = match vm_root_to_storage(vm, root) { Ok(v) => v, Err(e) => break 'try_7 Err(e) };
 if tag == 3 {
 vm_ensure_environ_loaded(vm);
 }
@@ -480,10 +442,10 @@ Ok(true)
 
 #[inline(never)]
 pub(crate) fn vm_op_forin_next(vm: &mut Vm, d_abs: u64, a_abs: u64) -> bool {
-match 'try_13: {
+match 'try_8: {
 let top: u64 = vm.iters.len() as u64 - 1;
 let it: ForInIter = vm.iters[top as usize];
-let (tag, id) = match vm_root_to_storage(vm, it.arr) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
+let (tag, id) = match vm_root_to_storage(vm, it.arr) { Ok(v) => v, Err(e) => break 'try_8 Err(e) };
 let mut cur: u64 = it.cursor;
 let next_idx: Option<u64> = if tag == 0 {
 vm.globals_arr[id as usize].iter_next_idx(&mut cur, it.limit, it.clear_epoch)
@@ -499,16 +461,16 @@ match next_idx {
 Some(eidx) => {
 let kid: StrId = if tag == 0 {
 vm.globals_arr[id as usize].set_last_idx(eidx);
-match vm.globals_arr[id as usize].alloc_key_str(eidx, &mut vm.str_pool) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
+match vm.globals_arr[id as usize].alloc_key_str(eidx, &mut vm.str_pool) { Ok(v) => v, Err(e) => break 'try_8 Err(e) }
 } else if tag == 1 {
 vm.array_pool.arrays[id as usize].set_last_idx(eidx);
-match vm.array_pool.arrays[id as usize].alloc_key_str(eidx, &mut vm.str_pool) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
+match vm.array_pool.arrays[id as usize].alloc_key_str(eidx, &mut vm.str_pool) { Ok(v) => v, Err(e) => break 'try_8 Err(e) }
 } else if tag == 2 {
 vm.argv_arr.set_last_idx(eidx);
-match vm.argv_arr.alloc_key_str(eidx, &mut vm.str_pool) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
+match vm.argv_arr.alloc_key_str(eidx, &mut vm.str_pool) { Ok(v) => v, Err(e) => break 'try_8 Err(e) }
 } else {
 vm.environ_arr.set_last_idx(eidx);
-match vm.environ_arr.alloc_key_str(eidx, &mut vm.str_pool) { Ok(v) => v, Err(e) => break 'try_13 Err(e) }
+match vm.environ_arr.alloc_key_str(eidx, &mut vm.str_pool) { Ok(v) => v, Err(e) => break 'try_8 Err(e) }
 };
 vm_set_vreg(vm, a_abs, Val::str_val(kid));
 vm.i_regs[d_abs as usize] = 1;
@@ -521,9 +483,7 @@ Ok(true)
 } { Ok(v) => v, Err(e) => vm_set_err(vm, e), }
 }
 
-#[inline(never)]
-pub(crate) fn vm_op_match_const_slow(vm: &mut Vm, d_abs: u64, hv: Val, b: u64, neg: bool) {
-let h: RegexHandle = vm.prog.regex_handles[b as usize];
+pub(crate) fn vm_match_handle(vm: &mut Vm, d_abs: u64, hv: Val, h: RegexHandle, neg: bool) {
 let hit: bool = if let Some((lo, hi)) = vm_unmod_rec_range(vm, hv, true) {
 vm.re_cache.is_match(h, &vm.reader.buf[lo as usize..hi as usize])
 } else if hv.is_rec_span() && hv.id == 0 && hv.rec_gen() == vm.rec.gen_ && matches!(vm.rec.rec0_val, None) {
@@ -532,12 +492,7 @@ vm_ensure_rec0_ready(vm);
 }
 vm.re_cache.is_match(h, vm_rec0_slice(&vm.rec, &*vm.reader.buf))
 } else if hv.has_str_id() {
-let sid: StrId = hv.str_id();
-if sid.is_const() {
-vm.re_cache.is_match(h, const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, sid))
-} else {
-vm.re_cache.is_match(h, vm.str_pool.dyn_slice(sid))
-}
+vm.re_cache.is_match(h, val_str_slice(hv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans))
 } else {
 let mut sa: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
 vm_val_to_bytes_into(vm, hv, &mut sa);
@@ -553,57 +508,77 @@ vm.i_regs[d_abs as usize] = if hit != neg {
 }
 
 #[inline(never)]
-pub(crate) fn vm_op_match_dyn(vm: &mut Vm, d_abs: u64, a_abs: u64, b_abs: u64, neg: bool) -> bool {
+pub(crate) fn vm_op_match_const_slow(vm: &mut Vm, d_abs: u64, hv: Val, b: u64, neg: bool) {
+let h: RegexHandle = vm.prog.regex_handles[b as usize];
+vm_match_handle(vm, d_abs, hv, h, neg);
+}
+
+#[inline]
+pub(crate) fn vm_compile_dyn_pat(vm: &mut Vm, pv: Val) -> Result<RegexHandle, RegexError> {
+let enc: Encoding = vm.enc;
+let posix: bool = vm.posix_mode;
+if pv.has_str_id() {
+let pat = val_str_slice(pv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
+return vm.re_cache.get_or_compile(pat, enc, posix, false);
+}
+if pv.is_uninit() {
+return vm.re_cache.get_or_compile(b"", enc, posix, false);
+}
+if let Some((lo, hi)) = vm_unmod_rec_range(vm, pv, true) {
+return vm.re_cache.get_or_compile(&vm.reader.buf[lo as usize..hi as usize], enc, posix, false);
+}
 let mut sb: Bytes = std::mem::replace(&mut vm.scratch_b, Bytes::new());
-{ let v = vm.v_regs[b_abs as usize]; vm_val_to_bytes_into(vm, v, &mut sb) };
-let hr: Result<RegexHandle, RuntimeError> = match 'try_14: {
-Ok(Ok(match { let enc = vm.enc; let posix_mode = vm.posix_mode; vm.re_cache.get_or_compile(&sb, enc, posix_mode, false) } { Ok(v) => v, Err(e) => break 'try_14 Err(e) }))
-} { Ok(v) => v, Err(e) => Err(vm_regex_err(&e)), };
+vm_val_to_bytes_into(vm, pv, &mut sb);
+let hr: Result<RegexHandle, RegexError> = vm.re_cache.get_or_compile(&sb, enc, posix, false);
 let _ = std::mem::replace(&mut vm.scratch_b, sb);
+match hr {
+Ok(h) => Ok(h),
+Err(e) => Err(e),
+}
+}
+
+#[inline(never)]
+pub(crate) fn vm_op_match_dyn(vm: &mut Vm, d_abs: u64, a_abs: u64, b_abs: u64, neg: bool) -> bool {
+let hr: Result<RegexHandle, RegexError> = { let pv = vm.v_regs[b_abs as usize]; vm_compile_dyn_pat(vm, pv) };
 let h: RegexHandle = match hr {
 Ok(x) => x,
-Err(e) => return vm_set_err(vm, e),
+Err(e) => return vm_set_err(vm, vm_regex_err(&e)),
 };
-let mut sa: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
-{ let v = vm.v_regs[a_abs as usize]; vm_val_to_bytes_into(vm, v, &mut sa) };
-let hit: bool = vm.re_cache.is_match(h, &sa);
-let _ = std::mem::replace(&mut vm.scratch_a, sa);
-vm.i_regs[d_abs as usize] = if hit != neg {
-1
-} else {
-0
-};
+{ let hv = vm.v_regs[a_abs as usize]; vm_match_handle(vm, d_abs, hv, h, neg) };
 true
 }
 
-pub(crate) fn vm_sub_commit_rec0(vm: &mut Vm) -> bool {
-match 'try_15: {
-if vm.scratch_d.len() as u64 > MAX_STR_BYTES {
-break 'try_15 Err(RuntimeError { msg: Str::lit("string length limit exceeded"), safe: false });
-}
-match vm.before_record_clobber(false) { Ok(v) => v, Err(e) => break 'try_15 Err(e) };
-match vm_sync_fs_snap(vm) { Ok(v) => v, Err(e) => break 'try_15 Err(e) };
+/// Swaps `vm.scratch_d` into `vm.rec.owned_rec` as the new `$0`, clearing and capping the displaced buffer.
+pub(crate) fn commit_scratch_rec0(vm: &mut Vm) -> Result<(), RuntimeError> {
+vm.before_record_clobber(false)?;
+vm_sync_fs_snap(vm)?;
 let old_fs: FsSnap = vm.rec.saved_fs;
 vm.rec.reset(&mut vm.str_pool);
-let new_rec: Bytes = std::mem::replace(&mut vm.scratch_d, Bytes::new());
-let new_len: u64 = new_rec.len() as u64;
-let old_rec: Bytes = std::mem::replace(rt::own_mut(&mut vm.rec.owned_rec), new_rec);
-if (old_rec.capacity() as u64) <= STR_POOL_MAX_REUSE_CAP {
-let _ = std::mem::replace(&mut vm.scratch_d, old_rec);
-}
+let new_len: u64 = vm.scratch_d.len() as u64;
+std::mem::swap(rt::own_mut(&mut vm.rec.owned_rec), &mut vm.scratch_d);
+reset_scratch_buf(&mut vm.scratch_d);
 vm_finish_owned_rec(vm, old_fs, new_len == 0, false);
+Ok(())
+}
+
+pub(crate) fn vm_sub_commit_rec0(vm: &mut Vm) -> bool {
+match 'try_9: {
+if vm.scratch_d.len() as u64 > MAX_STR_BYTES {
+break 'try_9 Err(RuntimeError { msg: Str::lit("string length limit exceeded"), safe: false });
+}
+match commit_scratch_rec0(vm) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(e) => vm_set_err(vm, e), }
 }
 
 pub(crate) fn vm_op_sub_op_slow(vm: &mut Vm, d_abs: u64, aux_off: u64, arr_kind: u8, flags: u8, i_base: u64, v_base: u64, slot_base: u64) -> bool {
-match 'try_16: {
+match 'try_10: {
 let mode: SubMode = if flags == 1 {
 SubMode::Gsub
 } else {
 SubMode::Sub
 };
-vm.i_regs[d_abs as usize] = match vm_exec_sub_op(vm, mode, aux_off, arr_kind, i_base, v_base, slot_base) { Ok(v) => v, Err(e) => break 'try_16 Err(e) };
+vm.i_regs[d_abs as usize] = match vm_exec_sub_op(vm, mode, aux_off, arr_kind, i_base, v_base, slot_base) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(e) => vm_set_err(vm, e), }
 }
@@ -615,32 +590,37 @@ Failed,
 Fallback,
 }
 
-impl Vm {
 #[cold]
-pub(crate) fn drop_scratch_d(&mut self) {
-let _ = std::mem::replace(&mut self.scratch_d, Bytes::new());
+pub(crate) fn drop_scratch_buf(buf: &mut Bytes) {
+let _ = std::mem::replace(buf, Bytes::new());
+}
+
+#[inline]
+pub(crate) fn reset_scratch_buf(buf: &mut Bytes) {
+buf.clear();
+if buf.capacity() as u64 > STR_POOL_MAX_REUSE_CAP {
+drop_scratch_buf(buf);
 }
 }
 
-impl Vm {
+/// Runs `ere_subst_into` capped at `MAX_STR_BYTES`, resetting `out` (and dropping oversized capacity) on failure.
 #[inline]
-pub(crate) fn reset_scratch_d(&mut self) {
-self.scratch_d.clear();
-if self.scratch_d.capacity() as u64 > STR_POOL_MAX_REUSE_CAP {
-self.drop_scratch_d();
-}
-}
+pub(crate) fn subst_into_scratch(re_cache: &mut RegexCache, h: RegexHandle, mode: SubMode, repl: &[u8], src: &[u8], out: &mut Bytes) -> Result<u64, RuntimeError> {
+Ok(match ere_subst_into(re_cache, h, mode, repl, src, out, MAX_STR_BYTES) { Ok(v) => v, Err(e) => {
+reset_scratch_buf(out);
+return Err(e);
+}, })
 }
 
 impl Vm {
 #[cold]
 pub(crate) fn commit_sub_field_slow(&mut self, k: u32) -> bool {
-let ok: bool = match 'try_17: {
-let nid: StrId = match self.str_pool.alloc_bytes(&self.scratch_d) { Ok(v) => v, Err(e) => break 'try_17 Err(e) };
-match commit_field_owned(self, k, Val::str_val(nid)) { Ok(v) => v, Err(e) => break 'try_17 Err(e) };
+let ok: bool = match 'try_11: {
+let nid: StrId = match self.str_pool.alloc_bytes(&self.scratch_d) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
+match commit_field_owned(self, k, Val::str_val(nid)) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(e) => vm_set_err(self, e), };
-self.reset_scratch_d();
+reset_scratch_buf(&mut self.scratch_d);
 ok
 }
 }
@@ -687,8 +667,7 @@ b""
 } else {
 val_str_slice(repl_v, &self.str_pool, consts, spans)
 };
-let count: u64 = match ere_subst_into(&mut self.re_cache, h, mode, repl_s, src_s, &mut self.scratch_d, MAX_STR_BYTES) { Ok(v) => v, Err(e) => {
-self.reset_scratch_d();
+let count: u64 = match subst_into_scratch(&mut self.re_cache, h, mode, repl_s, src_s, &mut self.scratch_d) { Ok(v) => v, Err(e) => {
 let _ = vm_set_err(self, e);
 return SubFieldOutcome::Failed;
 }, };
@@ -699,7 +678,7 @@ return SubFieldOutcome::Done;
 let out_len: u64 = self.scratch_d.len() as u64;
 if in_bounds && field_clobber_ready(self) && (self.ov_mask & 4) == 0 {
 if out_len == 0 {
-self.reset_scratch_d();
+reset_scratch_buf(&mut self.scratch_d);
 store_field_owned(self, fidx, Val::str_val(STR_EMPTY));
 self.i_regs[d_abs as usize] = count as i64;
 return SubFieldOutcome::Done;
@@ -712,7 +691,7 @@ let oid: StrId = mv.str_id();
 let oidx: u64 = oid.index();
 if self.str_pool.refs[oidx as usize] == 1 {
 std::mem::swap(&mut self.str_pool.bufs[oidx as usize].bytes, &mut self.scratch_d);
-self.reset_scratch_d();
+reset_scratch_buf(&mut self.scratch_d);
 self.str_pool.hashes[oidx as usize] = 0;
 let _ = move_slot(&mut self.rec.mod_fields[midx as usize]);
 store_field_owned(self, fidx, Val::str_val(oid));
@@ -785,10 +764,7 @@ vm.i_regs[d_abs as usize] = count as i64;
 return true;
 }
 let src_s = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
-let count: u64 = match ere_subst_into(&mut vm.re_cache, h, mode, repl_s, src_s, &mut vm.scratch_d, MAX_STR_BYTES) { Ok(v) => v, Err(e) => {
-vm.reset_scratch_d();
-return vm_set_err(vm, e);
-}, };
+let count: u64 = match subst_into_scratch(&mut vm.re_cache, h, mode, repl_s, src_s, &mut vm.scratch_d) { Ok(v) => v, Err(e) => return vm_set_err(vm, e), };
 if count == 0 {
 vm.i_regs[d_abs as usize] = 0;
 return true;

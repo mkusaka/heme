@@ -27,4 +27,6 @@ pub use heme_rt as rt;
 #[global_allocator]
 static COUNTING: heme_rt::testing::Counting = heme_rt::testing::Counting;
 
+pub use rt::ColorDepth;
+
 include!("mods.rs");

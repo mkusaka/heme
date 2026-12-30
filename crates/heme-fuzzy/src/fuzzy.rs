@@ -301,24 +301,6 @@ pub(crate) fn decode_utf8_unit(s: &[u8], at: u64) -> Unit {
     }
 }
 
-/// True when `s` contains any ill-formed UTF-8 byte (tagged with `RAW_BYTE_TAG` by
-/// `decode_utf8_unit`). Pure-ASCII slices exit immediately on the SIMD/SWAR path.
-#[inline]
-pub(crate) fn has_invalid_utf8(s: &[u8]) -> bool {
-    if rt::bytes::is_ascii(s) {
-        return false;
-    }
-    let mut i: u64 = 0;
-    while i < s.len() as u64 {
-        let u: Unit = decode_utf8_unit(s, i);
-        if (u.code & RAW_BYTE_TAG) != 0 {
-            return true;
-        }
-        i = i.wrapping_add(u.len);
-    }
-    false
-}
-
 /// Simple Unicode case fold for a decoded `Unit.code` (raw invalid bytes never fold).
 #[inline(always)]
 pub(crate) fn fold_unit(u: u32) -> u32 {
@@ -1320,8 +1302,8 @@ pub(crate) fn scan_16_31(
 
 /// Forward scan of `needle[1..n]` starting at `first + 1` (after `needle[0]` matched at `first`).
 /// Returns `hi` (`>= 2`) on hit, or `0` on miss (avoids 24-byte `Option<PreSpan>` sret).
-#[inline]
-pub(crate) fn forward_rest_fold_hi(needle: &[u8], hay: &[u8], first: u64) -> u64 {
+#[inline(always)]
+pub(crate) fn forward_rest_hi(needle: &[u8], hay: &[u8], first: u64, fold: bool) -> u64 {
     let n: u64 = needle.len() as u64;
     let h: u64 = hay.len() as u64;
     let base_lim: u64 = h.wrapping_sub(n).wrapping_add(1);
@@ -1331,7 +1313,7 @@ pub(crate) fn forward_rest_fold_hi(needle: &[u8], hay: &[u8], first: u64) -> u64
         let lim: u64 = base_lim.wrapping_add(k);
         let raw: u8 = needle[k as usize];
         let lo: u8 = raw | 32;
-        let p: u64 = if is_lower(lo) {
+        let p: u64 = if fold && is_lower(lo) {
             if lim.wrapping_sub(at) >= 16 {
                 find_byte_fast(hay, at, lim, lo, true)
             } else {
@@ -1359,80 +1341,31 @@ pub(crate) fn forward_rest_fold_hi(needle: &[u8], hay: &[u8], first: u64) -> u64
     at
 }
 
-#[inline]
-pub(crate) fn forward_rest_exact_hi(needle: &[u8], hay: &[u8], first: u64) -> u64 {
-    let n: u64 = needle.len() as u64;
-    let h: u64 = hay.len() as u64;
-    let base_lim: u64 = h.wrapping_sub(n).wrapping_add(1);
-    let mut at: u64 = first.wrapping_add(1);
-    let mut k: u64 = 1;
-    while k < n {
-        let lim: u64 = base_lim.wrapping_add(k);
-        let w: u8 = needle[k as usize];
-        let p: u64 = if lim.wrapping_sub(at) >= 16 {
-            find_byte_fast(hay, at, lim, w, false)
-        } else {
-            let mut j: u64 = at;
-            while j < lim && j < h && hay[j as usize] != w {
-                j = j.wrapping_add(1);
-            }
-            j
-        };
-        if p >= lim {
-            return 0;
-        }
-        at = p.wrapping_add(1);
-        k = k.wrapping_add(1);
-    }
-    at
-}
-
 pub(crate) fn forward_scan_slow(needle: &[u8], hay: &[u8], fold: bool) -> Option<PreSpan> {
     let n: u64 = needle.len() as u64;
-    let h: u64 = hay.len() as u64;
-    let lim0: u64 = h.wrapping_sub(n).wrapping_add(1);
-    if fold {
-        let raw0: u8 = needle[0];
-        let lo0: u8 = raw0 | 32;
-        let p0: u64 = find_byte_fast(
-            hay,
-            0,
-            lim0,
-            if is_lower(lo0) { lo0 } else { raw0 },
-            is_lower(lo0),
-        );
-        if p0 >= lim0 {
-            return None;
-        }
-        if n == 1 {
-            return Some(PreSpan {
-                first: p0,
-                hi: p0.wrapping_add(1),
-            });
-        }
-        let hi: u64 = forward_rest_fold_hi(needle, hay, p0);
-        if hi == 0 {
-            None
-        } else {
-            Some(PreSpan { first: p0, hi })
-        }
+    let lim0: u64 = (hay.len() as u64).wrapping_sub(n).wrapping_add(1);
+    let raw0: u8 = needle[0];
+    let lo0: u8 = raw0 | 32;
+    let ci0: bool = fold && is_lower(lo0);
+    let p0: u64 = find_byte_fast(hay, 0, lim0, if ci0 { lo0 } else { raw0 }, ci0);
+    if p0 >= lim0 {
+        return None;
+    }
+    if n == 1 {
+        return Some(PreSpan {
+            first: p0,
+            hi: p0.wrapping_add(1),
+        });
+    }
+    let hi: u64 = if fold {
+        forward_rest_hi(needle, hay, p0, true)
     } else {
-        let p0: u64 = find_byte_fast(hay, 0, lim0, needle[0], false);
-        if p0 >= lim0 {
-            return None;
-        }
-        if n == 1 {
-            return Some(PreSpan {
-                first: p0,
-                hi: p0.wrapping_add(1),
-            });
-        }
-        let hi: u64 = forward_rest_exact_hi(needle, hay, p0);
-        if hi == 0 {
-            None
-        } else {
-            Some(PreSpan { first: p0, hi })
-        }
+        forward_rest_hi(needle, hay, p0, false)
+    };
+    if hi == 0 {
+        None
+    } else {
+        Some(PreSpan { first: p0, hi })
     }
 }
 
@@ -1874,22 +1807,20 @@ impl Matcher {
     }
 }
 
+pub(crate) fn next_row_cap(cur: u64, w: u64, min_cap: u64) -> u64 {
+    let grown: u64 = if cur == 0 { min_cap } else { cur * 2 };
+    let cap: u64 = if grown >= w { grown } else { w };
+    if cap > MAX_DP_HAYSTACK {
+        MAX_DP_HAYSTACK
+    } else {
+        cap
+    }
+}
+
 impl Matcher {
     #[cold]
     pub(crate) fn grow_score(&mut self, w: u64) {
-        let cur: u64 = self.row_a.len() as u64;
-        let cap: u64 = if cur == 0 {
-            if w < 64 { 64 } else { w }
-        } else if cur * 2 >= w {
-            cur * 2
-        } else {
-            w
-        };
-        let capped: u64 = if cap > MAX_DP_HAYSTACK {
-            MAX_DP_HAYSTACK
-        } else {
-            cap
-        };
+        let capped: u64 = next_row_cap(self.row_a.len() as u64, w, 64);
         self.row_a = vec![0; capped as usize];
         self.row_b = vec![0; capped as usize];
         self.bonus = vec![0; capped as usize];
@@ -1909,19 +1840,7 @@ impl Matcher {
 impl Matcher {
     #[cold]
     pub(crate) fn grow_d16(&mut self, w: u64) {
-        let cur: u64 = self.d16_a.len() as u64;
-        let cap: u64 = if cur == 0 {
-            if w < 128 { 128 } else { w }
-        } else if cur * 2 >= w {
-            cur * 2
-        } else {
-            w
-        };
-        let capped: u64 = if cap > MAX_DP_HAYSTACK {
-            MAX_DP_HAYSTACK
-        } else {
-            cap
-        };
+        let capped: u64 = next_row_cap(self.d16_a.len() as u64, w, 128);
         self.d16_a = vec![0; capped as usize];
         self.d16_b = vec![0; capped as usize];
     }
@@ -2539,6 +2458,29 @@ pub(crate) fn init_row0_slices(
     }
 }
 
+#[inline(always)]
+pub(crate) fn exact_boundary_score(
+    needle: &[u8],
+    hay: &[u8],
+    first: u64,
+    base0: u64,
+) -> Option<i64> {
+    if first == 0 && base0 == 1 {
+        return None;
+    }
+    let bon0: i64 = boundary_bonus(hay, base0);
+    if bon0 < BONUS_PATH || !region_eq(needle, hay, base0, false) {
+        return None;
+    }
+    let n: i64 = needle.len() as u64 as i64;
+    Some(
+        SCORE_MATCH
+            .wrapping_mul(n)
+            .wrapping_add(BONUS_CONSECUTIVE.wrapping_mul(n.wrapping_sub(1)))
+            .wrapping_add(bon0),
+    )
+}
+
 impl Matcher {
     /// Cold scoring path after `forward_scan` already succeeded (keeps `score_only` miss frame tiny).
     /// Uses the tight candidate window width `w` against `MAX_DP_HAYSTACK`, so long (e.g. 100 KB) lines
@@ -2558,17 +2500,8 @@ impl Matcher {
         // strictly beaten unless an embedding starts at byte 0 with exactly 1 skipped byte (`base0 == 1`).
         // Restricted to DP-cap inputs so lines hitting the greedy fallback stay identical to `match_indices`.
         if n <= MAX_DP_NEEDLE && (hay.len() as u64).wrapping_sub(pre.first) <= MAX_DP_HAYSTACK {
-            let base0: u64 = pre.hi.wrapping_sub(n);
-            if pre.first > 0 || base0 >= 2 || base0 == 0 {
-                let bon0: i64 = boundary_bonus(hay, base0);
-                if bon0 >= BONUS_PATH && region_eq(needle, hay, base0, false) {
-                    return Some(
-                        SCORE_MATCH
-                            .wrapping_mul(n as i64)
-                            .wrapping_add(BONUS_CONSECUTIVE.wrapping_mul(n.wrapping_sub(1) as i64))
-                            .wrapping_add(bon0),
-                    );
-                }
+            if let Some(sc) = exact_boundary_score(needle, hay, pre.first, pre.hi.wrapping_sub(n)) {
+                return Some(sc);
             }
         }
         if n == 2 && (hay.len() as u64) <= MAX_DP_HAYSTACK {
@@ -3236,12 +3169,7 @@ pub(crate) fn sparse_row_mask(
         };
         let cb: u8 = hw[c as usize];
         if best_gap > REACH_CUT_DP {
-            let pb: u8 = hw[c.wrapping_sub(1) as usize];
-            let bv: i32 = if (pb | cb) < 128 {
-                boundary_after_u8(pb, cb) as i32
-            } else {
-                boundary_bonus_utf8(hay, base.wrapping_add(c)) as i32
-            };
+            let bv: i32 = bon_inner_i32(hay, hw, base, c);
             let gap: i32 = best_gap
                 .wrapping_sub((c as i32).wrapping_mul(PENALTY_GAP_EXT_DP))
                 .wrapping_add(STEP_GAP_DP)
@@ -3469,20 +3397,12 @@ pub(crate) fn dp_score_sparse_64(
             };
         }
     }
+    let fin = if (n.wrapping_sub(1) & 1) == 0 { ra } else { rb };
     let mut top: i32 = UNREACHABLE_DP;
-    if (n.wrapping_sub(1) & 1) == 0 {
-        for k in 0u64..plen {
-            let s: i32 = unpack_score(ra[k as usize]);
-            if s > top {
-                top = s;
-            }
-        }
-    } else {
-        for k in 0u64..plen {
-            let s: i32 = unpack_score(rb[k as usize]);
-            if s > top {
-                top = s;
-            }
+    for k in 0u64..plen {
+        let s: i32 = unpack_score(fin[k as usize]);
+        if s > top {
+            top = s;
         }
     }
     if top <= REACH_CUT_DP {
@@ -3564,20 +3484,12 @@ impl Matcher {
                     dp_score_row_i16(db, da, bon, hw, i, last_rel, raw_nb, nb, nb_alpha);
                 }
             }
+            let fin16 = if (n.wrapping_sub(1) & 1) == 0 { da } else { db };
             let mut top16: i16 = UNREACH_I16;
-            if (n.wrapping_sub(1) & 1) == 0 {
-                for c in min_end..w {
-                    let s: i16 = da[c as usize];
-                    if s > top16 {
-                        top16 = s;
-                    }
-                }
-            } else {
-                for c in min_end..w {
-                    let s: i16 = db[c as usize];
-                    if s > top16 {
-                        top16 = s;
-                    }
+            for c in min_end..w {
+                let s: i16 = fin16[c as usize];
+                if s > top16 {
+                    top16 = s;
                 }
             }
             return if top16 <= REACH_CUT_I16 {
@@ -3612,20 +3524,12 @@ impl Matcher {
                 dp_score_row(rb, ra, bon, hw, i, last_rel, raw_nb, nb, nb_alpha);
             }
         }
+        let fin = if (n.wrapping_sub(1) & 1) == 0 { ra } else { rb };
         let mut top: i32 = UNREACHABLE_DP;
-        if (n.wrapping_sub(1) & 1) == 0 {
-            for c in min_end..w {
-                let s: i32 = ra[c as usize];
-                if s > top {
-                    top = s;
-                }
-            }
-        } else {
-            for c in min_end..w {
-                let s: i32 = rb[c as usize];
-                if s > top {
-                    top = s;
-                }
+        for c in min_end..w {
+            let s: i32 = fin[c as usize];
+            if s > top {
+                top = s;
             }
         }
         if top <= REACH_CUT_DP {
@@ -4071,12 +3975,12 @@ impl Matcher {
         let min_end: u64 = span.hi.wrapping_sub(1).wrapping_sub(base);
         let mut end: u64 = min_end;
         let mut top: i32 = UNREACHABLE_DP;
+        let mut plen: u64 = 0;
+        let mut prev_in_a: bool = true;
+        let mut run_dense: bool = false;
+        let mut start_dense: u64 = 1;
         if w >= 16 {
             let lo_rel: u64 = span.lo.wrapping_sub(base);
-            let mut plen: u64 = 0;
-            let mut prev_in_a: bool = true;
-            let mut switched: bool = false;
-            let mut start_dense: u64 = 1;
             if w <= 64 {
                 let hi_mask0: u64 = hi_mask_64(lo_rel);
                 let r0: u8 = needle[0];
@@ -4236,7 +4140,7 @@ impl Matcher {
                         }
                         fill_bonus_simd(bon, hay, hw, base, w, 0);
                         start_dense = i;
-                        switched = true;
+                        run_dense = true;
                         break;
                     }
                     let first_prev: u64 = unpack_pos(if prev_in_a { ra[0] } else { rb[0] });
@@ -4293,83 +4197,6 @@ impl Matcher {
                     i = i.wrapping_add(1);
                 }
             }
-            if !switched {
-                if prev_in_a {
-                    for k in 0u64..plen {
-                        let pk: i32 = ra[k as usize];
-                        let s: i32 = unpack_score(pk);
-                        if s > top {
-                            top = s;
-                            end = unpack_pos(pk);
-                        }
-                    }
-                } else {
-                    for k in 0u64..plen {
-                        let pk: i32 = rb[k as usize];
-                        let s: i32 = unpack_score(pk);
-                        if s > top {
-                            top = s;
-                            end = unpack_pos(pk);
-                        }
-                    }
-                }
-            } else {
-                for i in start_dense..n {
-                    let last_rel: u64 = w.wrapping_sub(n.wrapping_sub(i));
-                    let raw_nb: u8 = needle[i as usize];
-                    let lo_nb: u8 = raw_nb | 32;
-                    let nb_alpha: bool = fold && is_lower(lo_nb);
-                    let nb: u8 = if nb_alpha { lo_nb } else { raw_nb };
-                    if prev_in_a {
-                        dp_pos_row(
-                            ra,
-                            rb,
-                            bon,
-                            par,
-                            hw,
-                            i,
-                            last_rel,
-                            i.wrapping_mul(w),
-                            raw_nb,
-                            nb,
-                            nb_alpha,
-                        );
-                        prev_in_a = false;
-                    } else {
-                        dp_pos_row(
-                            rb,
-                            ra,
-                            bon,
-                            par,
-                            hw,
-                            i,
-                            last_rel,
-                            i.wrapping_mul(w),
-                            raw_nb,
-                            nb,
-                            nb_alpha,
-                        );
-                        prev_in_a = true;
-                    }
-                }
-                if prev_in_a {
-                    for c in min_end..w {
-                        let s: i32 = ra[c as usize];
-                        if s > top {
-                            top = s;
-                            end = c;
-                        }
-                    }
-                } else {
-                    for c in min_end..w {
-                        let s: i32 = rb[c as usize];
-                        if s > top {
-                            top = s;
-                            end = c;
-                        }
-                    }
-                }
-            }
         } else {
             init_row0_slices(
                 ra,
@@ -4382,13 +4209,26 @@ impl Matcher {
                 fold,
                 0,
             );
-            for i in 1u64..n {
+            run_dense = true;
+        }
+        if !run_dense {
+            let fin = if prev_in_a { ra } else { rb };
+            for k in 0u64..plen {
+                let pk: i32 = fin[k as usize];
+                let s: i32 = unpack_score(pk);
+                if s > top {
+                    top = s;
+                    end = unpack_pos(pk);
+                }
+            }
+        } else {
+            for i in start_dense..n {
                 let last_rel: u64 = w.wrapping_sub(n.wrapping_sub(i));
                 let raw_nb: u8 = needle[i as usize];
                 let lo_nb: u8 = raw_nb | 32;
                 let nb_alpha: bool = fold && is_lower(lo_nb);
                 let nb: u8 = if nb_alpha { lo_nb } else { raw_nb };
-                if (i & 1) == 1 {
+                if prev_in_a {
                     dp_pos_row(
                         ra,
                         rb,
@@ -4417,22 +4257,14 @@ impl Matcher {
                         nb_alpha,
                     );
                 }
+                prev_in_a = !prev_in_a;
             }
-            if (n.wrapping_sub(1) & 1) == 0 {
-                for c in min_end..w {
-                    let s: i32 = ra[c as usize];
-                    if s > top {
-                        top = s;
-                        end = c;
-                    }
-                }
-            } else {
-                for c in min_end..w {
-                    let s: i32 = rb[c as usize];
-                    if s > top {
-                        top = s;
-                        end = c;
-                    }
+            let fin = if prev_in_a { ra } else { rb };
+            for c in min_end..w {
+                let s: i32 = fin[c as usize];
+                if s > top {
+                    top = s;
+                    end = c;
                 }
             }
         }
@@ -4989,25 +4821,14 @@ impl Matcher {
         }
         let min_end_u: u64 = hi_s - 1;
         let mut end_s: u64 = min_end_u;
+        let fin_s = if ((nn - 1) & 1) == 0 { ra_s } else { rb_s };
         let mut top_i32: i32 = UNREACHABLE_DP;
-        if ((nn - 1) & 1) == 0 {
-            for c in min_end_u..wlim {
-                let s: i32 = ra_s[c as usize];
-                if s > top_i32 {
-                    top_i32 = s;
-                    if trace {
-                        end_s = c;
-                    }
-                }
-            }
-        } else {
-            for c in min_end_u..wlim {
-                let s: i32 = rb_s[c as usize];
-                if s > top_i32 {
-                    top_i32 = s;
-                    if trace {
-                        end_s = c;
-                    }
+        for c in min_end_u..wlim {
+            let s: i32 = fin_s[c as usize];
+            if s > top_i32 {
+                top_i32 = s;
+                if trace {
+                    end_s = c;
                 }
             }
         }
@@ -5213,21 +5034,13 @@ impl Matcher {
             return None;
         }
         let base0: u64 = hi.wrapping_sub(n);
-        if first > 0 || base0 >= 2 || base0 == 0 {
-            let bon0: i64 = boundary_bonus(hay, base0);
-            if bon0 >= BONUS_PATH && region_eq(needle, hay, base0, false) {
-                if trace {
-                    for c in 0u64..n {
-                        self.nc_masks[c as usize] = base0.wrapping_add(c);
-                    }
+        if let Some(sc) = exact_boundary_score(needle, hay, first, base0) {
+            if trace {
+                for c in 0u64..n {
+                    self.nc_masks[c as usize] = base0.wrapping_add(c);
                 }
-                return Some(
-                    SCORE_MATCH
-                        .wrapping_mul(n as i64)
-                        .wrapping_add(BONUS_CONSECUTIVE.wrapping_mul(n.wrapping_sub(1) as i64))
-                        .wrapping_add(bon0),
-                );
             }
+            return Some(sc);
         }
         let mut rem: u64 = u64::MAX;
         let mut left: u64 = n;
@@ -5345,15 +5158,9 @@ impl Matcher {
             let nb_a: bool = (ab & 1u32.wrapping_shl(i as u32)) != 0;
             let mi: u64 = self.nc_masks[i as usize].wrapping_shr(first as u32);
             plen = if (i & 1) == 1 {
-                if nb_a {
-                    sparse_row_mask(ra, plen, rb, hay, hw, first, raw_nb, true, mi)
-                } else {
-                    sparse_row_mask(ra, plen, rb, hay, hw, first, 0, false, mi)
-                }
-            } else if nb_a {
-                sparse_row_mask(rb, plen, ra, hay, hw, first, raw_nb, true, mi)
+                sparse_row_step(ra, plen, rb, hay, hw, first, raw_nb, nb_a, mi)
             } else {
-                sparse_row_mask(rb, plen, ra, hay, hw, first, 0, false, mi)
+                sparse_row_step(rb, plen, ra, hay, hw, first, raw_nb, nb_a, mi)
             };
             if plen == 0 {
                 return None;
@@ -5666,21 +5473,13 @@ impl Matcher {
             return None;
         }
         let base0: u64 = hi.wrapping_sub(n);
-        if first > 0 || base0 >= 2 || base0 == 0 {
-            let bon0: i64 = boundary_bonus(hay, base0);
-            if bon0 >= BONUS_PATH && region_eq(needle, hay, base0, false) {
-                if trace {
-                    for c in 0u64..n {
-                        self.nc_masks[c as usize] = base0.wrapping_add(c);
-                    }
+        if let Some(sc) = exact_boundary_score(needle, hay, first, base0) {
+            if trace {
+                for c in 0u64..n {
+                    self.nc_masks[c as usize] = base0.wrapping_add(c);
                 }
-                return Some(
-                    SCORE_MATCH
-                        .wrapping_mul(n as i64)
-                        .wrapping_add(BONUS_CONSECUTIVE.wrapping_mul(n.wrapping_sub(1) as i64))
-                        .wrapping_add(bon0),
-                );
             }
+            return Some(sc);
         }
         let mut reml: u64 = u64::MAX;
         let mut remh: u64 = u64::MAX;
@@ -5814,15 +5613,9 @@ impl Matcher {
                         )
                     }
                 } else if odd {
-                    if nb_a {
-                        sparse_row_mask(ra, plen, rb, hay, hw, first, raw_nb, true, mi)
-                    } else {
-                        sparse_row_mask(ra, plen, rb, hay, hw, first, 0, false, mi)
-                    }
-                } else if nb_a {
-                    sparse_row_mask(rb, plen, ra, hay, hw, first, raw_nb, true, mi)
+                    sparse_row_step(ra, plen, rb, hay, hw, first, raw_nb, nb_a, mi)
                 } else {
-                    sparse_row_mask(rb, plen, ra, hay, hw, first, 0, false, mi)
+                    sparse_row_step(rb, plen, ra, hay, hw, first, raw_nb, nb_a, mi)
                 };
                 if plen == 0 {
                     return None;
@@ -6624,9 +6417,9 @@ pub(crate) fn score_cached_ascii(
     }
     let pre: PreSpan = if p == 0 && ok_p {
         let hi: u64 = if fold {
-            forward_rest_fold_hi(needle, hay, p_pos)
+            forward_rest_hi(needle, hay, p_pos, true)
         } else {
-            forward_rest_exact_hi(needle, hay, p_pos)
+            forward_rest_hi(needle, hay, p_pos, false)
         };
         if hi == 0 {
             return None;
@@ -7211,9 +7004,9 @@ impl Matcher {
             return None;
         }
         let hi: u64 = if folding {
-            forward_rest_fold_hi(needle, hay, first)
+            forward_rest_hi(needle, hay, first, true)
         } else {
-            forward_rest_exact_hi(needle, hay, first)
+            forward_rest_hi(needle, hay, first, false)
         };
         if hi == 0 {
             return None;
@@ -7384,8 +7177,9 @@ impl Matcher {
                 return None;
             }
         }
+        let mut packed: u64 = u64::MAX;
         if n <= h && h >= 16 && h <= 64 {
-            let packed: u64 = if folding {
+            packed = if folding {
                 if h >= 32 {
                     scan_32_64(needle, hay, true, true, true)
                 } else {
@@ -7399,39 +7193,23 @@ impl Matcher {
             if packed == 0 {
                 return None;
             }
-            if packed != u64::MAX {
-                let first: u64 = packed >> 8u64;
-                let hi: u64 = packed & 0xFF;
-                if n == 1 {
-                    let r0: u8 = needle[0];
-                    let hit: SingleHit = score_single(hay, r0, folding, first);
-                    self.found.clear();
-                    self.found.push(hit.pos);
-                    out.push(hit.pos);
-                    return Some(hit.score);
-                }
-                let span: Span = backward_span(needle, hay, folding, first, hi);
-                let w: u64 = span.last.wrapping_sub(span.first).wrapping_add(1);
-                let sc: i64 = if w == n || (n <= MAX_DP_NEEDLE && w <= MAX_DP_HAYSTACK) {
-                    self.dp_positions(needle, hay, folding, span)?
-                } else {
-                    self.greedy(needle, hay, folding, span, MatchTrace::Positions)?
-                };
-                let flen: u64 = self.found.len() as u64;
-                buf_reserve(out, flen);
-                for p in 0u64..flen {
-                    out.push(self.found[p as usize]);
-                }
-                return Some(sc);
-            }
         }
-        let score: i64 = if !cached_ascii && needs_unicode(needle, hay, folding) {
+        let use_unicode: bool =
+            packed == u64::MAX && !cached_ascii && needs_unicode(needle, hay, folding);
+        let score: i64 = if use_unicode {
             self.score_unicode(needle, hay, folding, MatchTrace::Positions)?
         } else {
-            if n > h {
-                return None;
-            }
-            let pre: PreSpan = forward_scan_slow(needle, hay, folding)?;
+            let pre: PreSpan = if packed != u64::MAX {
+                PreSpan {
+                    first: packed >> 8u64,
+                    hi: packed & 0xFF,
+                }
+            } else {
+                if n > h {
+                    return None;
+                }
+                forward_scan_slow(needle, hay, folding)?
+            };
             if n == 1 {
                 let hit: SingleHit = score_single(hay, needle[0], folding, pre.first);
                 self.found.clear();

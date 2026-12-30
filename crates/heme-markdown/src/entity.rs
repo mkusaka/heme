@@ -137,16 +137,16 @@ len
 }
 
 /// Appends `packed`'s UTF-8 bytes to `dst` via a 6-byte stack buffer.
-pub(crate) fn entity_push_slow(dst: &mut Out, packed: u64) {
+pub(crate) fn entity_push_slow(dst: &mut Vec<u8>, packed: u64) {
 let mut tmp: [u8; 6] = [0u8; 6];
 let len = entity_put(&mut tmp, packed);
-out_bytes(dst, &tmp[..len as usize]);
+dst.extend_from_slice(&tmp[..len as usize]);
 }
 
 #[inline(always)]
-pub(crate) fn entity_push(dst: &mut Out, packed: u64) {
+pub(crate) fn entity_push(dst: &mut Vec<u8>, packed: u64) {
 if packed.wrapping_shr(ENTITY_LEN_SHIFT as u32) == 1 {
-out_byte(dst, packed as u8);
+dst.push(packed as u8);
 return;
 }
 entity_push_slow(dst, packed);

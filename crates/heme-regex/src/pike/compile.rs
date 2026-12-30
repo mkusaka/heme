@@ -279,13 +279,13 @@ pike_add(b, PikeOp::RawNot { set_id: nid, reject_ill, to })
 }
 
 /// Compile literal bytes or a large scalar alphabet into a byte-stepping `PikeProg`.
-pub(crate) fn pike_compile_raw_prog(parsed: &Parsed, wrap_word: bool, wrap_unicode: bool, raw_inner: InnerSkip, teddy_opt: Option<Teddy>, teddy_full: bool, max_ops: u64) -> Result<PikeProg, Refused> {
+pub(crate) fn pike_compile_raw_prog(parsed: &Parsed, wrap_word: bool, wrap_unicode: bool, raw_inner: InnerSkip, max_ops: u64) -> Result<PikeProg, Refused> {
 if parsed.raw_bytes && !wrap_word {
 if let Some(prog) = counted_program(parsed, &Vec::new()) {
 return Ok(prog);
 }
 }
-pike_compile_prog(parsed, PikeMode::Raw, &Vec::new(), wrap_word, wrap_unicode, raw_inner, teddy_opt, teddy_full, max_ops)
+pike_compile_prog(parsed, PikeMode::Raw, &Vec::new(), wrap_word, wrap_unicode, raw_inner, &[], max_ops)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -506,8 +506,20 @@ b.ops[head as u64 as usize] = op;
 // The last required copy IS the loop body. A separate copy would let a
 // nullable body run fresh Save instructions at the same byte and overwrite
 // the last consuming capture: (a*)+ on "aa" must capture "aa".
+// A nullable star enters through its own Fork (lowering e* as (e+)?, matching
+// RE2 and Rust regex): the first empty pass reaches the unvisited back-edge
+// and can exit, while a repeat empty pass at the same byte is pruned at head.
 let mut q = if *min == 0 {
+if pat_least(parts, *body) == 0 {
+let entry: PikeOp = if *lazy {
+PikeOp::Fork { first: exit, second: inner }
+} else {
+PikeOp::Fork { first: inner, second: exit }
+};
+pike_add(b, entry)
+} else {
 head
+}
 } else {
 inner
 };
@@ -536,7 +548,7 @@ q
 }
 }
 
-pub(crate) fn pike_compile_prog(parsed: &Parsed, mode: PikeMode, masks: &Vec<u64>, wrap_word: bool, wrap_uni: bool, raw_inner: InnerSkip, teddy_opt: Option<Teddy>, teddy_full: bool, max_ops: u64) -> Result<PikeProg, Refused> {
+pub(crate) fn pike_compile_prog(parsed: &Parsed, mode: PikeMode, masks: &Vec<u64>, wrap_word: bool, wrap_uni: bool, raw_inner: InnerSkip, ascii: &[u8], max_ops: u64) -> Result<PikeProg, Refused> {
 let (is_raw, eof_cls, all_mask): (bool, u64, u64) = match mode {
 PikeMode::Raw => (true, 0, 0),
 PikeMode::Class { count, all, .. } => (false, count, all),
@@ -577,7 +589,10 @@ extract_ast_skip(parsed)
 } else {
 SkipKind::None
 };
-let (inner, rev_inner) = resolve_inner(parsed, is_raw, masks, eof_cls, lex.lead, raw_inner);
+let (inner, rev_inner) = resolve_inner(parsed, is_raw, masks, eof_cls, ascii, lex.lead, raw_inner);
+// Keep raw_inner so a stronger LeadSkip that dropped it stays preferred over twin-only Teddy.
+let suppress_twin: bool = !matches!(inner, InnerSkip::None) || !matches!(raw_inner, InnerSkip::None);
+let tex: TeddyExtract = extract_teddy(parsed, wrap_word, suppress_twin);
 let min_b: u64 = pf_bounds_mode(&parsed.parts, &parsed.sets, parsed.root, 0, parsed.raw_ill).min;
 // ASCII `word: true` wraps nullable bodies in byte-level half-word boundaries; Unicode wrap blocks it.
 let byte_empty_wb = !(wrap_word && wrap_uni) && parsed.builtin && !parsed.raw_ill && !parsed.anchored && (match pat_empty_wb(&parsed.parts, &parsed.sets, b.strict_not, parsed.root) {
@@ -585,15 +600,15 @@ EmptyWb::ByteWb => true,
 EmptyWb::Empty => wrap_word,
 EmptyWb::Blocked => false,
 });
-Ok(PikeProg { ops: b.ops, byte_sets: b.byte_sets, raw_not_sets: b.raw_not_sets, raw_bytes: is_raw, byte_mode: parsed.byte_mode || (is_raw && parsed.raw_bytes) || byte_empty_wb, byte_empty_wb, min_bytes: min_b, start, eof_cls, all_mask, anchored: parsed.anchored, captures: parsed.captures, names: pike_clone_names(&parsed.capture_names), has_names, lead: lex.lead, lead_lit: lex.lit, skip, inner, rev_inner, teddy: teddy_opt, teddy_full, raw_ill, run: None, longest: false, accel_pc: 0xffff_ffff, accel_kind: 0, accel_len: 0, accel_sole_line: false, accel_lit: [0u8; 16] })
+Ok(PikeProg { ops: b.ops, byte_sets: b.byte_sets, raw_not_sets: b.raw_not_sets, raw_bytes: is_raw, byte_mode: parsed.byte_mode || (is_raw && parsed.raw_bytes) || byte_empty_wb, byte_empty_wb, min_bytes: min_b, start, eof_cls, all_mask, anchored: parsed.anchored, captures: parsed.captures, names: pike_clone_names(&parsed.capture_names), has_names, lead: lex.lead, lead_lit: lex.lit, skip, inner, rev_inner, teddy: tex.teddy, teddy_full: tex.full, raw_ill, run: None, longest: false, accel_pc: 0xffff_ffff, accel_kind: 0, accel_len: 0, accel_sole_line: false, accel_lit: [0u8; 16] })
 }
 
 /// Compile `parsed` into a `PikeProg` reusing an already-computed alphabet partition.
-pub(crate) fn pike_compile_prog_with_cap(parsed: &Parsed, masks: &Vec<u64>, count: u64, word_mask: u64, wrap_word: bool, wrap_uni: bool, raw_inner: InnerSkip, teddy_opt: Option<Teddy>, teddy_full: bool, max_ops: u64) -> Result<PikeProg, Refused> {
+pub(crate) fn pike_compile_prog_with_cap(parsed: &Parsed, masks: &Vec<u64>, count: u64, word_mask: u64, wrap_word: bool, wrap_uni: bool, raw_inner: InnerSkip, ascii: &[u8], max_ops: u64) -> Result<PikeProg, Refused> {
 let all: u64 = if count + 1 >= 64 {
 u64::MAX
 } else {
 (1u64 << (count + 1)) - 1
 };
-pike_compile_prog(parsed, PikeMode::Class { count, all, word_mask }, masks, wrap_word, wrap_uni, raw_inner, teddy_opt, teddy_full, max_ops)
+pike_compile_prog(parsed, PikeMode::Class { count, all, word_mask }, masks, wrap_word, wrap_uni, raw_inner, ascii, max_ops)
 }

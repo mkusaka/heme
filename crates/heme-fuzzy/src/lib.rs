@@ -47,3 +47,25 @@ pub use fuzzy_query::*;
 #[allow(non_snake_case)]
 #[path = "tests/fuzzy.rs"]
 mod tests_fuzzy;
+#[cfg(test)]
+use rt::Rng;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/fuzzy_anchor.rs"]
+mod tests_fuzzy_anchor;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/fuzzy_match.rs"]
+mod tests_fuzzy_match;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/fuzzy_query.rs"]
+mod tests_fuzzy_query;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/fuzzy_rank.rs"]
+mod tests_fuzzy_rank;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/fuzzy_score.rs"]
+mod tests_fuzzy_score;

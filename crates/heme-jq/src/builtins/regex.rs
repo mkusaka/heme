@@ -827,10 +827,22 @@ pub(crate) fn compile_re(pattern: &str) -> Result<CompiledRe, Fault> {
     Ok(
         match 'try_16: {
             if has_named_word_bound(pattern) || heme_regex::needs_pcre(pattern) {
-                return Ok(CompiledRe::Pcre(match heme_regex::compile_pcre(pattern) {
-                    Ok(v) => v,
-                    Err(e) => break 'try_16 Err(e),
-                }));
+                return Ok(CompiledRe::Pcre(
+                    match heme_regex::compile_pcre_with(
+                        pattern,
+                        heme_regex::PcreOptions {
+                            script_extensions: false,
+                            case_insensitive: false,
+                            multi_line: false,
+                            dot_all: false,
+                            crlf: false,
+                            need_captures: true,
+                        },
+                    ) {
+                        Ok(v) => v,
+                        Err(e) => break 'try_16 Err(e),
+                    },
+                ));
             }
             Ok(CompiledRe::Fast(
                 match heme_regex::Matcher::compile(
@@ -1030,28 +1042,6 @@ pub(crate) struct RegexPlan {
     pub(crate) nonempty: Option<CompiledRe>,
 }
 
-/// With `n`, a zero-width first alternative must not hide a non-empty
-/// match starting at the same position. Force the alternative to have
-/// consumed a scalar, then convert its relative spans back to byte offsets.
-pub(crate) fn retry_nonempty(
-    fallback: &CompiledRe,
-    hay: &str,
-    start: u64,
-) -> Result<Option<ReMatch>, Fault> {
-    let Some(mut hit) = captures_at(fallback, &hay[start as usize..hay.len()], 0)? else {
-        return Ok(None);
-    };
-    for slot in hit.slots.iter_mut() {
-        if let Some(sp) = *slot {
-            *slot = Some(heme_regex::Span {
-                lo: start + sp.lo,
-                hi: start + sp.hi,
-            });
-        }
-    }
-    Ok(Some(hit))
-}
-
 /// FIND_LONGEST searches the remaining string, not just the first
 /// position that matches. For ambiguous branches `find_at` can select
 /// a wider span than leftmost-first capture extraction. Pin the end to
@@ -1077,7 +1067,7 @@ pub(crate) fn match_from(
             && lo < hay.len() as u64
             && let Some(alt) = &plan.nonempty
         {
-            if let Some(found) = retry_nonempty(alt, hay, lo)? {
+            if let Some(found) = captures_at(alt, hay, lo)? {
                 cap = found;
             }
         }
@@ -1278,11 +1268,13 @@ pub(crate) fn regex_plan(
     } else {
         None
     };
+    // With `n`, retry at the empty match's offset in the full haystack so `^`, `\A`, `\b`, and
+    // lookbehinds keep real left context; `(?!\G)` rejects matches that do not advance.
     let nonempty: Option<CompiledRe> = if form.skip_empty {
         Some(compile_re(&rt::text(&[
-            &"\\A(?:",
+            &"\\G(?:",
             &form.pattern,
-            &")(?<=[\\s\\S])",
+            &")(?!\\G)",
         ]))?)
     } else {
         None
@@ -1438,10 +1430,10 @@ pub(crate) fn regex_run(
             plan: regex_plan(call.op, input, pattern, flags)?,
         }],
     };
-    let failed: Option<Fault> = match 'try_31: {
+    let failed: Option<Fault> = match 'try_30: {
         match regex_run_with_plan(ast, call, hay, &slot[0].plan, conts, at, stop, sink) {
             Ok(v) => v,
-            Err(e) => break 'try_31 Err(e),
+            Err(e) => break 'try_30 Err(e),
         };
         Ok(None)
     } {

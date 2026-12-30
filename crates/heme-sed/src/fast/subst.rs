@@ -1,6 +1,16 @@
 //! `apps/bsed/fast/subst.blood`.
 use crate::*;
 
+/// Returns `.Passthrough` when `stage` is empty, otherwise appends unchanged `data` and returns `.Stage`.
+#[inline(always)]
+pub(crate) fn fast_emit_unchanged(stage: &mut Bytes, data: &[u8]) -> FastChunkOut {
+if stage.is_empty() {
+return FastChunkOut::Passthrough;
+}
+rt::push_bytes(stage, data);
+FastChunkOut::Stage
+}
+
 // ---------------------------------------------------------------------------
 // Path E1: one unaddressed global substitution
 // ---------------------------------------------------------------------------
@@ -12,8 +22,23 @@ return Ok(FastChunkOut::Stage);
 let Some(re) = prog.substs[sid as usize].re else {
 return Ok(FastChunkOut::Stage);
 };
-fast_begin_all(stage, st, data);
 let rid: u64 = re.raw as u64;
+if prog.substs[sid as usize].print {
+// `analyze_fast_plan` selects `SingleRegexSubst` with `print` only under `-n` / `#n`,
+// so emit only matched lines and settle `st.pend` per emitted line (never per chunk).
+if rid < prog.regexes.len() as u64 && prog.substs[sid as usize].is_plain_literal && prog.substs[sid as usize].nth <= 1 {
+if let RegexEngine::Literal { needle, icase } = &prog.regexes[rid as usize].engine {
+let nv = needle;
+if !nv.is_empty() && rt::bytes::find_byte(nv, 0, nv.len() as u64, st.sep) == nv.len() as u64 {
+fast_quiet_lit_chunk(data, nv, &prog.substs[sid as usize].plain_repl, *icase, prog.substs[sid as usize].global, st, stage);
+return Ok(FastChunkOut::Stage);
+}
+}
+}
+let _ = fast_single_subst_general(prog, sid, rid, data, st, stage, line_out, scratch)?;
+return Ok(FastChunkOut::Stage);
+}
+fast_begin_all(stage, st, data);
 if rid < prog.regexes.len() as u64 {
 if prog.substs[sid as usize].is_plain_literal && prog.substs[sid as usize].nth <= 1 {
 match &prog.regexes[rid as usize].engine {
@@ -21,20 +46,13 @@ RegexEngine::Literal { needle, icase } => {
 let nv = needle;
 if !nv.is_empty() && rt::bytes::find_byte(nv, 0, nv.len() as u64, st.sep) == nv.len() as u64 {
 let rv = &prog.substs[sid as usize].plain_repl;
-if !*icase && !prog.substs[sid as usize].global {
-if rt::bytes::eq(nv, rv) {
-fast_end_all(st, data);
-if stage.is_empty() {
-return Ok(FastChunkOut::Passthrough);
-}
-rt::push_bytes(stage, data);
-return Ok(FastChunkOut::Stage);
-}
-let res: FastChunkOut = fast_single_lit_chunk(data, nv, rv, false, false, st.sep, stage);
-fast_end_all(st, data);
-return Ok(res);
-} else if *icase {
-let res: FastChunkOut = fast_single_lit_chunk(data, nv, rv, true, prog.substs[sid as usize].global, st.sep, stage);
+let is_global = prog.substs[sid as usize].global;
+if *icase || !is_global {
+let res = if !*icase && rt::bytes::eq(nv, rv) {
+fast_emit_unchanged(stage, data)
+} else {
+fast_single_lit_chunk(data, nv, rv, *icase, is_global, st.sep, stage)
+};
 fast_end_all(st, data);
 return Ok(res);
 }
@@ -212,11 +230,7 @@ pub(crate) fn fast_anchor_chunk(data: &[u8], tbl: &[u8], repl: &[u8], mode: u8, 
 let rlen: u64 = repl.len() as u64;
 let n: u64 = data.len() as u64;
 if mode <= 1 && rlen == 0 {
-if stage.is_empty() {
-return Some(FastChunkOut::Passthrough);
-}
-rt::push_bytes(stage, data);
-return Some(FastChunkOut::Stage);
+return Some(fast_emit_unchanged(stage, data));
 }
 let lines: u64 = if mode <= 1 {
 fast_count_lines(data, sep)
@@ -505,11 +519,7 @@ in_run = ni;
 pub(crate) fn fast_class_range_replace(data: &[u8], lo: u8, hi: u8, repl: &[u8], suf: &[u8], keep: bool, stage: &mut Bytes, slab: &mut Bytes) -> FastChunkOut {
 let n: u64 = data.len() as u64;
 if lo > hi {
-if stage.is_empty() {
-return FastChunkOut::Passthrough;
-}
-rt::push_bytes(stage, data);
-return FastChunkOut::Stage;
+return fast_emit_unchanged(stage, data);
 }
 let lo_v: U8x32 = U8x32::splat(lo);
 let span: u8 = hi - lo;
@@ -533,11 +543,7 @@ at += 1;
 }
 }
 if !found {
-if stage.is_empty() {
-return FastChunkOut::Passthrough;
-}
-rt::push_bytes(stage, data);
-return FastChunkOut::Stage;
+return fast_emit_unchanged(stage, data);
 }
 if stage.is_empty() {
 if let Some(max_add) = fast_class_spare_max(n, repl.len() as u64 + suf.len() as u64, keep) {
@@ -641,8 +647,9 @@ emit_pos = n;
 w.push_bytes(&data[emit_pos as usize..n as usize]);
 }
 
-pub(crate) fn fast_class_scalar_replace_spare(data: &[u8], table: [u8; 256], repl: &[u8], w: &mut SpareWriter) {
-let n: u64 = data.len() as u64;
+#[inline]
+pub(crate) fn fast_class_scalar_replace_into<W: FastByteSink>(data: &[u8], table: [u8; 256], repl: &[u8], out: &mut W) {
+let n = data.len() as u64;
 let mut pos: u64 = 0;
 let mut emit_from: u64 = 0;
 while pos < n {
@@ -650,15 +657,15 @@ if table[data[pos as usize] as u64 as usize] == 0 {
 pos = pos.wrapping_add(1);
 continue;
 }
-let run_start: u64 = pos;
+let run_start = pos;
 while pos < n && table[data[pos as usize] as u64 as usize] != 0 {
 pos = pos.wrapping_add(1);
 }
-w.push_bytes(&data[emit_from as usize..run_start as usize]);
-w.push_bytes(repl);
+out.push_chunk(&data[emit_from as usize..run_start as usize]);
+out.push_chunk(repl);
 emit_from = pos;
 }
-w.push_bytes(&data[emit_from as usize..n as usize]);
+out.push_chunk(&data[emit_from as usize..n as usize]);
 }
 
 /// `s/[class]+/repl/g` for a non-contiguous class: ASCII-only classes use an exact 128-bit
@@ -710,11 +717,7 @@ at += 1;
 }
 }
 if !found {
-if stage.is_empty() {
-return true;
-}
-rt::push_bytes(stage, data);
-return false;
+return matches!(fast_emit_unchanged(stage, data), FastChunkOut::Passthrough);
 }
 if let Some(max_add) = fast_class_spare_max(n, repl.len() as u64, false) {
 let _ = write_spare(stage, max_add, |w: &mut SpareWriter| fast_class_ascii_replace_spare(data, at, table, lo_v, hi_v, repl, w));
@@ -722,25 +725,10 @@ return false;
 }
 }
 if let Some(max_add) = fast_class_spare_max(n, repl.len() as u64, false) {
-let _ = write_spare(stage, max_add, |w: &mut SpareWriter| fast_class_scalar_replace_spare(data, table, repl, w));
+let _ = write_spare(stage, max_add, |w: &mut SpareWriter| fast_class_scalar_replace_into(data, table, repl, w));
 return false;
 }
-let mut pos: u64 = 0;
-let mut emit_from: u64 = 0;
-while pos < n {
-if table[data[pos as usize] as u64 as usize] == 0 {
-pos += 1;
-continue;
-}
-let run_start: u64 = pos;
-while pos < n && table[data[pos as usize] as u64 as usize] != 0 {
-pos += 1;
-}
-rt::push_bytes(stage, &data[emit_from as usize..run_start as usize]);
-rt::push_bytes(stage, repl);
-emit_from = pos;
-}
-rt::push_bytes(stage, &data[emit_from as usize..n as usize]);
+fast_class_scalar_replace_into(data, table, repl, stage);
 false
 }
 
@@ -1027,11 +1015,7 @@ pub(crate) fn fast_pivot_pair_replace(prog: &Program, sid: u64, data: &[u8], piv
 let n: u64 = data.len() as u64;
 let first_p: u64 = rt::bytes::find_byte(data, 0, n, pivot);
 if first_p >= n {
-if stage.is_empty() {
-return FastChunkOut::Passthrough;
-}
-rt::push_bytes(stage, data);
-return FastChunkOut::Stage;
+return fast_emit_unchanged(stage, data);
 }
 if stage.is_empty() {
 if let Some(max_add) = fast_pivot_spare_max(&prog.substs[sid as usize], n, left_group, right_group) {
@@ -1093,15 +1077,71 @@ rt::push_bytes(stage, &data[emit_pos as usize..n as usize]);
 FastChunkOut::Stage
 }
 
-/// DFA/Pike substitution: hoisted scratch and line buffer, jumping between candidate lines when
-/// the regex has a required literal.
-pub(crate) fn fast_single_subst_general(prog: &Program, sid: u64, rid: u64, data: &[u8], st: &mut FastRun, stage: &mut Bytes, line_out: &mut Bytes, scratch: &mut RegexScratch) -> Result<bool, SedError> {
-if rid >= prog.regexes.len() as u64 {
-if stage.is_empty() {
-return Ok(true);
+/// Whole-chunk `-n s/lit/repl/[g][I]p` for a non-empty, separator-free literal and plain
+/// replacement (`nth <= 1`). Jumps straight between hits and sets `st.pend` from whether the
+/// last emitted input line ended with `st.sep` (not the replacement bytes), matching `vm_emit_ps`.
+pub(crate) fn fast_quiet_lit_chunk(data: &[u8], needle: &[u8], repl: &[u8], icase: bool, global: bool, st: &mut FastRun, stage: &mut Bytes) {
+let sep: u8 = st.sep;
+let n: u64 = data.len() as u64;
+let m: u64 = needle.len() as u64;
+let lp = if icase {
+heme_regex::FastLitPair { k1: 0, k2: 0, q0: 0, q1: 0, m: 0, k3: 0, tail: 0, c1: 0, c2: 0, c3: 0 }
+} else {
+heme_regex::fast_lit_pair_new(needle)
+};
+let ip = if icase {
+heme_regex::fast_icase_pair_new(needle)
+} else {
+heme_regex::FastIcasePair { k1: 0, k2: 0, q0: 0, q1: 0, fm0: 0, fm1: 0, m: 0, k3: 0, tail: 0, c1: 0, m1: 0, c2: 0, m2: 0, c3: 0, m3: 0 }
+};
+let mut pos: u64 = 0;
+let mut hit: u64 = fast_find_lit_or_icase(data, 0, needle, icase, lp, ip);
+while hit < n {
+let ls: u64 = fast_rfind_sep_after(data, pos, hit, sep);
+let nl: u64 = rt::bytes::find_byte(data, hit + m, n, sep);
+if st.pend {
+rt::push_byte(stage, sep);
+st.pend = false;
 }
-rt::push_bytes(stage, data);
-return Ok(false);
+rt::push_bytes(stage, &data[ls as usize..hit as usize]);
+rt::push_bytes(stage, repl);
+let mut emit: u64 = hit + m;
+let mut next_hit: u64 = n;
+if global {
+// `needle` holds no `sep` (and `sep` is never an ASCII letter), so no hit straddles
+// or starts at `nl`; the first hit `>= nl` is already the next matching line's hit.
+next_hit = fast_find_lit_or_icase(data, emit, needle, icase, lp, ip);
+while next_hit < nl {
+rt::push_bytes(stage, &data[emit as usize..next_hit as usize]);
+rt::push_bytes(stage, repl);
+emit = next_hit + m;
+next_hit = fast_find_lit_or_icase(data, emit, needle, icase, lp, ip);
+}
+}
+if nl >= n {
+rt::push_bytes(stage, &data[emit as usize..n as usize]);
+st.pend = true;
+break;
+}
+rt::push_bytes(stage, &data[emit as usize..(nl + 1) as usize]);
+pos = nl + 1;
+if global {
+hit = next_hit;
+} else if n - pos < m {
+break;
+} else {
+hit = fast_find_lit_or_icase(data, pos, needle, icase, lp, ip);
+}
+}
+}
+
+/// DFA/Pike substitution: hoisted scratch and line buffer, jumping between candidate lines when
+/// the regex has a required literal. When `subst.print` is set (quiet `-n s///p`), emits only
+/// lines where the substitution matched and never returns passthrough.
+pub(crate) fn fast_single_subst_general(prog: &Program, sid: u64, rid: u64, data: &[u8], st: &mut FastRun, stage: &mut Bytes, line_out: &mut Bytes, scratch: &mut RegexScratch) -> Result<bool, SedError> {
+let print_only: bool = prog.substs[sid as usize].print;
+if rid >= prog.regexes.len() as u64 {
+return Ok(!print_only && matches!(fast_emit_unchanged(stage, data), FastChunkOut::Passthrough));
 }
 let sep: u8 = st.sep;
 let n: u64 = data.len() as u64;
@@ -1115,18 +1155,16 @@ let mut first_hit: u64 = 0;
 if jump {
 first_hit = fast_lit_find_from(data, 0, &prog.regexes[rid as usize].prefilter_lit, jump_lp);
 if first_hit >= n {
-if stage.is_empty() {
-return Ok(true);
-}
-rt::push_bytes(stage, data);
-return Ok(false);
+return Ok(!print_only && matches!(fast_emit_unchanged(stage, data), FastChunkOut::Passthrough));
 }
 }
 fast_ensure_scratch(prog, st, scratch);
 let mut emit: u64 = 0;
 let mut pos: u64 = 0;
 while pos < n {
-let ls: u64 = if jump {
+let mut ls: u64 = pos;
+let mut scan_from: u64 = pos;
+if jump {
 let hit: u64 = if pos == 0 {
 first_hit
 } else {
@@ -1135,11 +1173,10 @@ fast_lit_find_from(data, pos, &prog.regexes[rid as usize].prefilter_lit, jump_lp
 if hit >= n {
 break;
 }
-fast_line_begin_simd(data, hit, sep)
-} else {
-pos
-};
-let nl: u64 = rt::bytes::find_byte(data, ls, n, sep);
+ls = fast_rfind_sep_after(data, pos, hit, sep);
+scan_from = hit;
+}
+let nl: u64 = rt::bytes::find_byte(data, scan_from, n, sep);
 let chomped: bool = nl < n;
 let le: u64 = if chomped {
 nl + 1
@@ -1149,13 +1186,20 @@ n
 line_out.clear();
 let changed: bool = fast_subst_line(&prog.substs[sid as usize], &prog.regexes[rid as usize], rid, scratch, &data[ls as usize..nl as usize], line_out)?;
 if changed {
+if print_only {
+fast_emit_pattern(stage, st, line_out, chomped);
+} else {
 if ls > emit {
 rt::push_bytes(stage, &data[emit as usize..ls as usize]);
 }
 rt::push_bytes(stage, line_out);
 emit = nl;
 }
+}
 pos = le;
+}
+if print_only {
+return Ok(false);
 }
 if emit == 0 && stage.is_empty() {
 return Ok(true);
@@ -1166,22 +1210,28 @@ rt::push_bytes(stage, &data[emit as usize..n as usize]);
 Ok(false)
 }
 
+#[inline]
+pub(crate) fn fast_exact_lit_pair(prog: &Program, rid: u64) -> Option<heme_regex::FastLitPair> {
+let RegexEngine::Literal { needle, icase } = &prog.regexes[rid as usize].engine else {
+return None;
+};
+if *icase || needle.is_empty() {
+return None;
+}
+Some(heme_regex::fast_lit_pair_new(needle))
+}
+
 /// Path E3: one regex-addressed substitution (`/re/s/.../` or `/re/!s/.../`).
 /// Jumps between candidate lines using the longer usable required literal (address or subst when
 /// positive; subst only when negated) and copies unmodified runs straight from `data`.
 pub(crate) fn fast_chunk_addressed_subst(prog: &Program, subst_id: SubstId, addr_re: RegexId, negated: bool, data: &[u8], st: &mut FastRun, stage: &mut Bytes, line_out: &mut Bytes, scratch: &mut RegexScratch) -> Result<bool, SedError> {
-let sid: u64 = subst_id.raw as u64;
-let arid: u64 = addr_re.raw as u64;
-if sid >= prog.substs.len() as u64 || arid >= prog.regexes.len() as u64 {
+let arid = addr_re.raw as u64;
+if arid >= prog.regexes.len() as u64 {
 return Ok(false);
 }
-let Some(sre) = prog.substs[sid as usize].re else {
+let Some((sid, srid)) = fast_subst_ids(prog, subst_id) else {
 return Ok(false);
 };
-let srid: u64 = sre.raw as u64;
-if srid >= prog.regexes.len() as u64 {
-return Ok(false);
-}
 fast_begin_all(stage, st, data);
 let sep: u8 = st.sep;
 let n: u64 = data.len() as u64;
@@ -1206,39 +1256,20 @@ if use_jump {
 first_hit = fast_lit_find_from(data, 0, &prog.regexes[jump_rid as usize].prefilter_lit, jump_lp);
 if first_hit >= n {
 fast_end_all(st, data);
-if stage.is_empty() {
-return Ok(true);
-}
-rt::push_bytes(stage, data);
-return Ok(false);
+return Ok(matches!(fast_emit_unchanged(stage, data), FastChunkOut::Passthrough));
 }
 }
-let mut sub_is_lit: bool = false;
-let mut sub_lp = heme_regex::FastLitPair { k1: 0, k2: 0, q0: 0, q1: 0, m: 0, k3: 0, tail: 0, c1: 0, c2: 0, c3: 0 };
-match &prog.regexes[srid as usize].engine {
-RegexEngine::Literal { needle, icase } => {
-if !*icase && !needle.is_empty() {
-sub_is_lit = true;
-sub_lp = heme_regex::fast_lit_pair_new(needle);
-}
-},
-_ => {},
-}
-let plain_lit: bool = prog.substs[sid as usize].is_plain_literal && prog.substs[sid as usize].global && prog.substs[sid as usize].nth <= 1 && sub_is_lit;
-let mut addr_is_lit: bool = addr_exact_jump;
-let mut addr_lp = heme_regex::FastLitPair { k1: 0, k2: 0, q0: 0, q1: 0, m: 0, k3: 0, tail: 0, c1: 0, c2: 0, c3: 0 };
-if !addr_is_lit {
-match &prog.regexes[arid as usize].engine {
-RegexEngine::Literal { needle, icase } => {
-if !*icase && !needle.is_empty() {
-addr_is_lit = true;
-addr_lp = heme_regex::fast_lit_pair_new(needle);
-}
-},
-_ => {},
-}
-}
-if !addr_is_lit || !plain_lit {
+let sub_lp_opt: Option<heme_regex::FastLitPair> = if prog.substs[sid as usize].is_plain_literal && prog.substs[sid as usize].global && prog.substs[sid as usize].nth <= 1 {
+fast_exact_lit_pair(prog, srid)
+} else {
+None
+};
+let addr_lp_opt: Option<heme_regex::FastLitPair> = if addr_exact_jump {
+None
+} else {
+fast_exact_lit_pair(prog, arid)
+};
+if (!addr_exact_jump && matches!(addr_lp_opt, None)) || matches!(sub_lp_opt, None) {
 fast_ensure_scratch(prog, st, scratch);
 }
 let mut emit: u64 = 0;
@@ -1261,7 +1292,7 @@ scan_from = hit;
 let nl: u64 = rt::bytes::find_byte(data, scan_from, n, sep);
 let addr_hit: bool = if addr_exact_jump {
 true
-} else if addr_is_lit {
+} else if let Some(addr_lp) = addr_lp_opt {
 match &prog.regexes[arid as usize].engine {
 RegexEngine::Literal { needle, .. } => fast_lit_find_from(&data[ls as usize..nl as usize], 0, needle, addr_lp) < nl - ls,
 _ => false,
@@ -1271,7 +1302,7 @@ fast_line_match(prog, arid, &data[ls as usize..nl as usize], scratch)?
 };
 if addr_hit != negated {
 line_out.clear();
-let changed: bool = if plain_lit {
+let changed: bool = if let Some(sub_lp) = sub_lp_opt {
 match &prog.regexes[srid as usize].engine {
 RegexEngine::Literal { needle, .. } => fast_literal_into_if_match_pre(&data[ls as usize..nl as usize], needle, &prog.substs[sid as usize].plain_repl, sub_lp, line_out),
 _ => false,

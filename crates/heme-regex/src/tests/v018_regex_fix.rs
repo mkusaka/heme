@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -96,9 +100,9 @@ assert!(matches!(m.find(b"xfoo\n"), Some(Span { lo: 1, hi: 4 })));
 let z: PcreMatcher = compile_pcre("foo\\Z")?;
 assert!(z.is_match(b"foo\n"));
 assert!(!z.is_match(b"foo\r\n"));
-let z_crlf: PcreMatcher = compile_pcre_with("foo\\Z", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true })?;
+let z_crlf: PcreMatcher = compile_pcre_with("foo\\Z", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true, script_extensions: true })?;
 assert!(z_crlf.is_match(b"foo\r\n"));
-let d_crlf: PcreMatcher = compile_pcre_with("foo$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true })?;
+let d_crlf: PcreMatcher = compile_pcre_with("foo$", PcreOptions { crlf: true, case_insensitive: false, multi_line: false, dot_all: false, need_captures: true, script_extensions: true })?;
 assert!(d_crlf.is_match(b"foo\r\n"));
 // A PCRE `$` states PCRE2 semantics, so `-P` must use the PCRE engine; the fast path is unchanged.
 assert!(pcre_only_semantics("foo$"));
@@ -338,7 +342,7 @@ let uncased = [ypog.clone(), acute.clone(), rt::text::from_scalar(0x2160), rt::t
 for &prop in ["Lu", "Ll", "Lt", "lu", "l_u", "L-t"].iter() {
 let m_inline = compile_pcre(&rt::text(&[&"(?i)^\\p{", &prop, &"}$"]))?;
 let m_cls = compile_pcre(&rt::text(&[&"(?i)^[\\p{", &prop, &"}]$"]))?;
-let m_opt = compile_pcre_with(&rt::text(&[&"^\\p{", &prop, &"}$"]), PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true })?;
+let m_opt = compile_pcre_with(&rt::text(&[&"^\\p{", &prop, &"}$"]), PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })?;
 let m_neg = compile_pcre(&rt::text(&[&"(?i)^\\P{", &prop, &"}$"]))?;
 let m_inner_neg = compile_pcre(&rt::text(&[&"(?i)^\\p{^", &prop, &"}$"]))?;
 for sample in cased.iter() {
@@ -357,7 +361,7 @@ assert!(compile_pcre("(?i)^\\P{^Lu}$")?.is_match(b"a"));
 assert!(!compile_pcre("(?i)^\\P{^Lu}$")?.is_match(ypog.as_bytes()));
 assert!(pcre_only_semantics("(?i)\\p{Lu}"));
 assert!(pcre_only_semantics("(?i)\\p{Mn}"));
-let mn_ci = compile_pcre_with("^\\p{Mn}$", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true })?;
+let mn_ci = compile_pcre_with("^\\p{Mn}$", PcreOptions { case_insensitive: true, multi_line: false, dot_all: false, crlf: false, need_captures: true, script_extensions: true })?;
 assert!(!mn_ci.is_match(iota.as_bytes()));
 assert!(mn_ci.is_match(ypog.as_bytes()));
 assert!(mn_ci.is_match(acute.as_bytes()));

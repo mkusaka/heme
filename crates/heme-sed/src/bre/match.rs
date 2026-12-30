@@ -399,14 +399,9 @@ fill_pike_caps(&mut caps, &cap);
 RegexEngine::Pcre { matcher, .. } => {
 if re_idx < sc.pcre_map.len() as u64 {
 if let Some(slot) = sc.pcre_map[re_idx as usize] {
-match matcher.captures_at(hay, from) {
-Some(groups) => fill_pcre_caps(&mut caps, &groups),
-None => {
-match 'try_19: {
-let _ = match matcher.try_find_at_scratch(hay, from, &mut sc.pcre_scratch[slot as u64 as usize]) { Ok(v) => v, Err(e) => break 'try_19 Err(e) };
-Ok(())
-} { Ok(()) => {}, Err(heme_regex::MatchLimitExceeded {  }) => return Err(make_error("regex match step limit exceeded")), };
-},
+let hit = match matcher.try_captures_at_scratch(hay, from, &mut sc.pcre_scratch[slot as u64 as usize]) { Ok(v) => v, Err(heme_regex::MatchLimitExceeded {  }) => return Err(make_error("regex match step limit exceeded")), };
+if let Some(groups) = &hit {
+fill_pcre_caps(&mut caps, groups);
 }
 }
 }
@@ -502,46 +497,85 @@ i = i + 1;
 }
 }
 
+/// Pending `\u`/`\l` state: carried across one empty or unmatched reference, dropped on a second.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NextCase {
+Plain,
+Upper,
+UpperCarried,
+Lower,
+LowerCarried,
+}
+
+impl NextCase {
+pub(crate) fn code(self) -> u8 {
+match self {
+NextCase::Plain => 0,
+NextCase::Upper | NextCase::UpperCarried => 1,
+NextCase::Lower | NextCase::LowerCarried => 2,
+}
+}
+}
+
+impl NextCase {
+pub(crate) fn after_empty_ref(self) -> NextCase {
+match self {
+NextCase::Upper => NextCase::UpperCarried,
+NextCase::Lower => NextCase::LowerCarried,
+NextCase::Plain | NextCase::UpperCarried | NextCase::LowerCarried => NextCase::Plain,
+}
+}
+}
+
 /// Expand `sub.repl` for one match, replaying `\U`, `\L`, `\u`, `\l`, `\E` exactly as GNU sed.
 /// `\u\LFOO` is `foo` (a permanent mode clears a pending one); `\1`..`\9` are the capture groups.
 pub(crate) fn expand_replacement(sub: &SubstCmd, hay: &[u8], caps: MatchCaps, out: &mut Bytes) {
 let mut perm: u8 = 0;
-let mut next: u8 = 0;
+let mut next = NextCase::Plain;
 let mut p: u64 = 0;
 let total: u64 = sub.repl.len() as u64;
 while p < total {
 match &sub.repl[p as usize] {
-ReplPart::Literal(bytes) => emit_case_run(out, bytes, &mut perm, &mut next),
-ReplPart::WholeMatch => {
-if caps.present[0] {
-emit_caps_run(out, hay, caps, 0, &mut perm, &mut next);
+ReplPart::Literal(bytes) => {
+let mut nc = next.code();
+emit_case_run(out, bytes, &mut perm, &mut nc);
+if !bytes.is_empty() {
+next = NextCase::Plain;
 }
 },
-ReplPart::Group(idx) => {
-let g: u64 = *idx as u64;
-if g < CAP_SLOTS && caps.present[g as usize] {
-emit_caps_run(out, hay, caps, g, &mut perm, &mut next);
-}
+ReplPart::WholeMatch | ReplPart::Group(_) => {
+let g: u64 = match &sub.repl[p as usize] {
+ReplPart::Group(idx) => *idx as u64,
+_ => 0,
+};
+let before = out.len() as u64;
+let mut nc = next.code();
+emit_caps_run(out, hay, caps, g, &mut perm, &mut nc);
+next = if out.len() as u64 > before {
+NextCase::Plain
+} else {
+next.after_empty_ref()
+};
 },
 ReplPart::Case(kind) => {
 match *kind {
 CaseMod::UpperNext => {
-next = 1;
+next = NextCase::Upper;
 },
 CaseMod::LowerNext => {
-next = 2;
+next = NextCase::Lower;
 },
 CaseMod::UpperAll => {
 perm = 1;
-next = 0;
+next = NextCase::Plain;
 },
 CaseMod::LowerAll => {
 perm = 2;
-next = 0;
+next = NextCase::Plain;
 },
 CaseMod::EndCase => {
 perm = 0;
-next = 0;
+next = NextCase::Plain;
 },
 }
 },

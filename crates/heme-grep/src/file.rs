@@ -441,6 +441,7 @@ flush(sink).map_err(rt::OneOf2::A)?;
 return Ok(miss);
 }
 let mut tc: Transcoder = Transcoder::passthrough();
+tc.peek_len = 0;
 finish_stream_binary(path, opts, e, origin, p.at, &mut tc, st, carry, sink, ctx, paint, shape, fd, sink_mode)
 }
 
@@ -485,6 +486,7 @@ st.matched_lines += 1;
 st.matches += 1;
 }
 }
+tc.peek_len = 0;
 finish_stream_binary(path, opts, e, PathOrigin::Explicit, nul, &mut tc, st, carry, sink, ctx, paint, shape, fd, sink_mode)
 }
 
@@ -811,7 +813,7 @@ sink.len() as u64
 };
 let mut fmt: Format = fmt_for(opts, color);
 fmt.show_path = opts.with_filename;
-let shown: Bytes = shown_path_bytes(path, opts.path_separator);
+let shown: Bytes = shown_path_bytes(path, opts.path_separator, rt::path::host_flavor());
 push_binary_notice(sink, &shown, fmt, BinaryNotice::Matches, at);
 if opts.stats {
 bp = stats_visible_len(&sink[b0 as usize..sink.len()], color);
@@ -1015,7 +1017,21 @@ Ok(emit_explicit_binary_miss(path, opts, color, shape, searched, sink))
 /// stay skipped.
 #[inline]
 pub fn reports_walked_binary_prefix(opts: &Options, at: u64, peek_len: u64) -> bool {
-peek_len > 0 && at >= peek_len && at < READ_BLOCK && !matches!(opts.mmap, MmapMode::Always) && !opts.multiline && !opts.passthru && !is_count_mode(opts) && !matches!(opts.mode, Mode::FilesWithoutMatch)
+!matches!(opts.mmap, MmapMode::Always) && allows_binary_peek_prefix(opts, at, peek_len)
+}
+
+/// Mmap-independent half of [[reports_walked_binary_prefix]], so callers holding a non-regular fd
+/// can check `BOM_PEEK` eligibility without cloning `Options`.
+#[inline]
+pub(crate) fn allows_binary_peek_prefix(opts: &Options, at: u64, peek_len: u64) -> bool {
+peek_len > 0 && at >= peek_len && at < READ_BLOCK && !opts.multiline && !opts.passthru && !is_count_mode(opts) && !matches!(opts.mode, Mode::FilesWithoutMatch)
+}
+
+/// Whether a `Load.Binary` buffer `head` holds at least one complete line inside an eligible
+/// `BOM_PEEK` window.
+#[inline]
+pub(crate) fn has_binary_peek_prefix(opts: &Options, at: u64, peek_len: u64, head: &[u8]) -> bool {
+reports_walked_binary_prefix(opts, at, peek_len) && line_begin(head, peek_len) > 0
 }
 
 /// Searches the complete lines in a walked file's decoded BOM probe before stopping on
@@ -1289,7 +1305,8 @@ return Ok(hit);
 }
 }
 if treat_as_binary(opts, origin) {
-if can_stream && (!binary_scans_full(opts) || opts.multiline) {
+let peek_prefix: bool = has_binary_peek_prefix(opts, at, peek_len, scratch);
+if (can_stream || peek_prefix) && (!binary_scans_full(opts) || opts.multiline) {
 stream_file_64k(path, opts, e, color, origin, shape, scratch, sink, ctx, sink_mode)
 } else {
 search_binary_explicit(path, opts, e, color, shape, at, scratch, sink, ctx, sink_mode)
@@ -1340,6 +1357,18 @@ search_huge_bom(path, opts, e, tc, fd, size, origin, scratch, sink, ctx, &paint,
 
 /// Streams standard input (fd 0, never closed) as `<stdin>` with full-buffer NUL checking.
 pub fn search_stdin(opts: &Options, e: &Engine, color: bool, scratch: &mut Bytes, sink: &mut Bytes, ctx: &mut Ctx, sink_mode: SinkMode) -> Result<FileHit, rt::OneOf2<Errno, NotFound>> {
+let fd0: Fd = rt::os::from_raw(0);
+let end_17__ = {
+search_stdin_fd(fd0, opts, e, color, scratch, sink, ctx, sink_mode)
+};
+{
+let _raw: i32 = rt::os::into_raw(fd0);
+
+}
+end_17__
+}
+
+pub(crate) fn search_stdin_fd(fd0: Fd, opts: &Options, e: &Engine, color: bool, scratch: &mut Bytes, sink: &mut Bytes, ctx: &mut Ctx, sink_mode: SinkMode) -> Result<FileHit, rt::OneOf2<Errno, NotFound>> {
 let path: &[u8] = b"<stdin>";
 let shape: Shape = file_shape(opts);
 let paint: Paint = make_paint(path, opts, color, shape);
@@ -1347,21 +1376,19 @@ if matches!(shape, Shape::Context) {
 Ctx::begin_file(ctx);
 }
 scratch.clear();
-let fd0: Fd = rt::os::from_raw(0);
-let end_17__ = 'defer_17: {
 if opts.null_data && !opts.search_zip {
 // `--null-data` on stdin streams through the record-aware serial loop: stdin may be
 // `/dev/zero` or a pipe, so reading it whole would grow memory without bound.
 let mut o: Options = copy_options(opts);
 o.crlf = false;
 o.text = true;
-break 'defer_17 huge_search_serial(path, &o, e, scratch, sink, ctx, &paint, shape, fd0, 0, PathOrigin::Explicit, READ_BLOCK, sink_mode);
+return huge_search_serial(path, &o, e, scratch, sink, ctx, &paint, shape, fd0, 0, PathOrigin::Explicit, READ_BLOCK, sink_mode);
 }
 if opts.search_zip {
 // `-z` on stdin: stdin is not seekable, so it is read once and classified by magic alone.
 // gzip and zstd stream from that in-memory cursor and a tool-only format decodes through a
 // private temporary file, so the decoded output never has to fit in memory as one buffer.
-match read_to_eof(fd0, scratch) { Ok(v) => v, Err(e) => break 'defer_17 Err(rt::OneOf2::A(e)) };
+read_to_eof(fd0, scratch).map_err(rt::OneOf2::A)?;
 let mut head: Vec<u8> = Vec::with_capacity(16);
 let probe: u64 = (scratch.len() as u64).min(16);
 for i in 0..probe {
@@ -1372,23 +1399,23 @@ if matches!(kind, Compression::None) {
 // `-z` stdin is binary-skipped, not noticed: that is what `rg -z` answers for a pipe.
 // Under `--null-data` a NUL is a record terminator, never a binary marker.
 if !opts.text && !opts.null_data && is_binary(scratch) {
-break 'defer_17 Ok(skipped_binary_hit(opts));
+return Ok(skipped_binary_hit(opts));
 }
-let hit: FileHit = match search_slice_live(path, opts, e, color, scratch, BinaryCheck::Needed, sink, ctx, &paint, shape, sink_mode) { Ok(v) => v, Err(e) => break 'defer_17 Err(e) };
+let hit: FileHit = search_slice_live(path, opts, e, color, scratch, BinaryCheck::Needed, sink, ctx, &paint, shape, sink_mode)?;
 if should_flush(sink_mode, sink.len() as u64) {
-match flush(sink) { Ok(v) => v, Err(e) => break 'defer_17 Err(rt::OneOf2::A(e)) };
+flush(sink).map_err(rt::OneOf2::A)?;
 }
-break 'defer_17 Ok(hit);
+return Ok(hit);
 }
 let bytes: Bytes = std::mem::take(scratch);
 *scratch = Bytes::new();
-break 'defer_17 search_compressed_stdin(path, opts, e, color, shape, bytes, &head, sink, ctx, sink_mode);
+return search_compressed_stdin(path, opts, e, color, shape, bytes, &head, sink, ctx, sink_mode);
+}
+if matches!(opts.mmap, MmapMode::Always) {
+// ripgrep never memory-maps stdin, even when fd 0 is redirected from a regular file.
+let mut o: Options = copy_options(opts);
+o.mmap = MmapMode::Never;
+return huge_search_serial(path, &o, e, scratch, sink, ctx, &paint, shape, fd0, 0, PathOrigin::Explicit, READ_BLOCK, sink_mode);
 }
 huge_search_serial(path, opts, e, scratch, sink, ctx, &paint, shape, fd0, 0, PathOrigin::Explicit, 65536, sink_mode)
-};
-{
-let _raw: i32 = rt::os::into_raw(fd0);
-
-}
-end_17__
 }

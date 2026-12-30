@@ -15,6 +15,10 @@ pub(crate) use rt::{
 };
 #[allow(unused_imports)]
 pub(crate) use std::cmp::Ordering;
+#[path = "config/lex.rs"]
+mod config_lex;
+#[allow(unused_imports)]
+pub use config_lex::*;
 #[path = "oid.rs"]
 mod oid;
 #[allow(unused_imports)]
@@ -23,6 +27,10 @@ pub use oid::*;
 mod repo;
 #[allow(unused_imports)]
 pub use repo::*;
+#[cfg(test)]
+#[allow(non_snake_case)]
+#[path = "tests/lex.rs"]
+mod tests_lex;
 #[cfg(test)]
 #[allow(non_snake_case)]
 #[path = "tests/repo.rs"]

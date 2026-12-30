@@ -343,7 +343,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "3\td\n"
+      "text": "3kB\td\n"
     },
     "stderr": {
       "text": ""
@@ -363,7 +363,7 @@
     "exit": 0,
     "signal": null,
     "stdout": {
-      "text": "2\td\n"
+      "text": "2K\td\n"
     },
     "stderr": {
       "text": ""

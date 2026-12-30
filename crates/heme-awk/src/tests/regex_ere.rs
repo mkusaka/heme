@@ -5,13 +5,21 @@ use crate::tests_array::*;
 #[allow(unused_imports)]
 use crate::tests_compound_assign::*;
 #[allow(unused_imports)]
+use crate::tests_eval_parity::*;
+#[allow(unused_imports)]
 use crate::tests_fmt::*;
+#[allow(unused_imports)]
+use crate::tests_inline_budget::*;
 #[allow(unused_imports)]
 use crate::tests_num::*;
 #[allow(unused_imports)]
 use crate::tests_opt::*;
 #[allow(unused_imports)]
 use crate::tests_parser::*;
+#[allow(unused_imports)]
+use crate::tests_pinv::*;
+#[allow(unused_imports)]
+use crate::tests_prefilter_arr_len::*;
 #[allow(unused_imports)]
 use crate::tests_record::*;
 #[allow(unused_imports)]
@@ -34,27 +42,28 @@ Ok(cache.find_from(h, hay, 0, 0))
 }
 
 pub(crate) fn is_regex_err(pat: &[u8], enc: Encoding, posix_mode: bool, wrap: bool) -> bool {
-match 'try_1: {
-let _ = match compile_ere(pat, enc, posix_mode, wrap) { Ok(v) => v, Err(e) => break 'try_1 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(RegexError::Invalid(..)) => true, Err(RegexError::TooDeep) => true, Err(RegexError::BudgetExceeded) => true, }
+matches!(compile_ere(pat, enc, posix_mode, wrap), Err(_))
 }
 
 pub(crate) fn is_too_deep(pat: &[u8], enc: Encoding, wrap: bool) -> bool {
-match 'try_2: {
-let _ = match translate_ere(pat, enc, false, wrap) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(RegexError::TooDeep) => true, Err(RegexError::Invalid(..)) => false, Err(RegexError::BudgetExceeded) => false, }
+matches!(translate_ere(pat, enc, false, wrap), Err(RegexError::TooDeep))
 }
 
-pub(crate) fn subst_one(pat: &[u8], repl: &[u8], src: &[u8], mode: SubMode, enc: Encoding, posix_mode: bool) -> Result<(u64, Str), RegexError> {
-let mut cache: RegexCache = RegexCache::new();
-let h: RegexHandle = cache.get_or_compile(pat, enc, posix_mode, false)?;
-let mut out: Bytes = Bytes::new();
-let n: u64 = match ere_subst_into(&mut cache, h, mode, repl, src, &mut out, MAX_STR_BYTES) { Ok(v) => v, Err(RuntimeError { .. }) => {
+pub(crate) fn assert_prefilter_lit(pat: &[u8], want: &[u8], want_exact: bool) {
+let pf = extract_regex_prefilter(pat, Encoding::Utf8, false);
+let Prefilter::ReqLit { needle, exact } = &pf else {
 assert!(false);
-0
-}, };
+return;
+};
+assert!(*exact == want_exact);
+assert!(needle == want);
+}
+
+pub(crate) fn subst_one(pat: &[u8], repl: &[u8], src: &[u8], mode: SubMode, enc: Encoding, posix_mode: bool) -> Result<(u64, Str), rt::OneOf2<RegexError, RuntimeError>> {
+let mut cache: RegexCache = RegexCache::new();
+let h: RegexHandle = cache.get_or_compile(pat, enc, posix_mode, false).map_err(rt::OneOf2::A)?;
+let mut out: Bytes = Bytes::new();
+let n = ere_subst_into(&mut cache, h, mode, repl, src, &mut out, MAX_STR_BYTES).map_err(rt::OneOf2::B)?;
 Ok((n, bytes_str(&out)))
 }
 
@@ -209,6 +218,91 @@ Ok(())
 }
 
 #[test]
+fn unclosed_posix_inner_bracket_constructs_are_rejected_while_valid_ones_match() {
+rt::testing::check(|| {
+let invalid: &[Str] = &[Str::lit("[[:]"), Str::lit("[[.]"), Str::lit("[[=]"), Str::lit("[^[:]"), Str::lit("[^[.]"), Str::lit("[^[=]"), Str::lit("[[:alpha]"), Str::lit("[[.a]"), Str::lit("[[=a]"), Str::lit("[[:a]b:]]"), Str::lit("[[:]:]]"), Str::lit("[[:]]"), Str::lit("[[.]]"), Str::lit("[[=]]"), Str::lit("[[:"), Str::lit("[[."), Str::lit("[[="), Str::lit("[[::]]"), Str::lit("[[..]]"), Str::lit("[[==]]"), Str::lit("[[:alpha:]"), Str::lit("[[.a.]"), Str::lit("[[=a=]"), Str::lit("[A-[:]"), Str::lit("[A-[.]"), Str::lit("[A-[=]"), Str::lit("[a-[:]"), Str::lit("[a-[.]"), Str::lit("[a-[=]"), Str::lit("([[:])"), Str::lit("^ab[[:]"), Str::lit("[[:]+"), Str::lit("a[[:]*"), Str::lit("[[.\\].]]"), Str::lit("[[:\\]:]]"), Str::lit("[[.a\\.]]")];
+let one: MatchSpan = MatchSpan { lo: 1, hi: 2 };
+for &enc in [Encoding::Utf8, Encoding::Single].iter() {
+for &posix in [false, true].iter() {
+for pat in invalid.iter() {
+assert!(matches!(compile_ere(pat.as_bytes(), enc, posix, false), Err(RegexError::Invalid(_))));
+}
+assert!(matches!(compile_ere(b"[[:]", enc, posix, true), Err(RegexError::Invalid(_))));
+assert!(matches!(extract_regex_prefilter(b"foo[[:]bar", enc, posix), Prefilter::Any));
+assert!(matches!(extract_regex_prefilter(b"foo[[.]bar", enc, posix), Prefilter::Any));
+assert!(matches!(extract_regex_prefilter(b"foo[[=]bar", enc, posix), Prefilter::Any));
+assert!(matches!(extract_regex_prefilter(b"foo[A-[:]bar", enc, posix), Prefilter::Any));
+assert!(matches!(extract_regex_prefilter(b"(foo[[:]bar)", enc, posix), Prefilter::Any));
+assert!(matches!(extract_regex_prefilter(b"foo.bar[[:alpha:]", enc, posix), Prefilter::Any));
+assert!(matches!(extract_regex_prefilter(b"foo.bar[a\\", enc, posix), Prefilter::Any));
+assert!(find_one(b"[[.].]]", b"a]b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[[=]=]]", b"a]b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[[...]]", b"a.b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[[===]]", b"a=b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[[./.]]", b"a/b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[[:alpha:]]", b"1a2", enc, posix, false)? == Some(one));
+assert!(find_one(b"[A-[.Z.]]", b"1M2", enc, posix, false)? == Some(one));
+assert!(find_one(b"[[.].]-z]", b"1a2", enc, posix, false)? == Some(one));
+assert!(find_one(b"[\\[:]", b"a[b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[\\[:]", b"a:b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[\\[.]", b"a[b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[\\[.]", b"a.b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[[.\\.]]", b"a\\b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[[]", b"a[b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[[a]", b"1a2", enc, posix, false)? == Some(one));
+assert!(find_one(b"[:]", b"a:b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[.]", b"a.b", enc, posix, false)? == Some(one));
+assert!(find_one(b"[=]", b"a=b", enc, posix, false)? == Some(one));
+}
+assert!(matches!(parse_one_bracket_at(b"[[:]", 0, enc), None));
+assert!(matches!(parse_one_bracket_at(b"[[.]", 0, enc), None));
+assert!(matches!(parse_one_bracket_at(b"[[=]", 0, enc), None));
+assert!(matches!(parse_one_bracket_at(b"[A-[:]", 0, enc), None));
+}
+assert!(strip_outer_parens(b"([[:])") == b"([[:])");
+assert!(strip_outer_parens(b"([[.])") == b"([[.])");
+assert!(strip_outer_parens(b"([[=])") == b"([[=])");
+assert!(strip_outer_parens(b"([[:alpha:]])") == b"[[:alpha:]]");
+Ok(())
+});
+}
+
+#[test]
+fn utf_8_alpha_keeps_alnum_alpha_digit_for_non_ascii_nd() {
+rt::testing::check(|| {
+// Non-ASCII Nd: Arabic-Indic U+0660, Devanagari U+0966, fullwidth U+FF10.
+for &d in ["٠", "०", "０"].iter() {
+let full = MatchSpan { lo: 0, hi: d.len() as u64 };
+assert!(find_one(b"[[:alpha:]]", d.as_bytes(), Encoding::Utf8, false, false)? == Some(full));
+assert!(find_one(b"[[:alpha:]_]", d.as_bytes(), Encoding::Utf8, false, false)? == Some(full));
+assert!(matches!(find_one(b"[^[:alpha:]]", d.as_bytes(), Encoding::Utf8, false, false)?, None));
+assert!(find_one(b"[[:alnum:]]", d.as_bytes(), Encoding::Utf8, false, false)? == Some(full));
+assert!(matches!(find_one(b"[[:digit:]]", d.as_bytes(), Encoding::Utf8, false, false)?, None));
+assert!(matches!(find_one(b"[^[:alpha:][:digit:]]", d.as_bytes(), Encoding::Utf8, false, false)?, None));
+}
+for &d in ["0", "5", "9"].iter() {
+let one = MatchSpan { lo: 0, hi: 1 };
+assert!(matches!(find_one(b"[[:alpha:]]", d.as_bytes(), Encoding::Utf8, false, false)?, None));
+assert!(find_one(b"[[:alnum:]]", d.as_bytes(), Encoding::Utf8, false, false)? == Some(one));
+assert!(find_one(b"[[:digit:]]", d.as_bytes(), Encoding::Utf8, false, false)? == Some(one));
+}
+for &ch in ["a", "Z", "é", "α"].iter() {
+let full = MatchSpan { lo: 0, hi: ch.len() as u64 };
+assert!(find_one(b"[[:alpha:]]", ch.as_bytes(), Encoding::Utf8, false, false)? == Some(full));
+assert!(matches!(find_one(b"[^[:alpha:]]", ch.as_bytes(), Encoding::Utf8, false, false)?, None));
+}
+let span = find_one(b"[[:alpha:]_]+", "٠_éα0".as_bytes(), Encoding::Utf8, false, false)?;
+assert!(span == (Some(MatchSpan { lo: 0, hi: 7 })));
+// Single-byte (C/POSIX) mode stays ASCII-only.
+assert!(matches!(find_one(b"[[:alpha:]]", "٠".as_bytes(), Encoding::Single, false, false)?, None));
+assert!(matches!(find_one(b"[[:alpha:]]", "é".as_bytes(), Encoding::Single, false, false)?, None));
+assert!(find_one(b"[[:alpha:]]", b"a", Encoding::Single, false, false)? == (Some(MatchSpan { lo: 0, hi: 1 })));
+assert!(matches!(find_one(b"[[:alpha:]]", b"0", Encoding::Single, false, false)?, None));
+Ok(())
+});
+}
+
+#[test]
 fn ere_subst_into_matches_gawk_in_default_and_posix_modes_plus_zero_length_matches() {
 rt::testing::check(|| {
 // 2 raw backslashes: default keeps 2, posix collapses to 1
@@ -306,11 +400,8 @@ assert!(!bcache.is_live(hb1) && bcache.is_live(hb2));
 assert!(bcache.total_bytes <= REGEX_CACHE_MAX_BYTES);
 // Pinned big entry causes BudgetExceeded without evicting it
 bcache.pin(hb2);
-let failed_budget: bool = match 'try_18: {
-let _ = match bcache.get_or_compile(&big1, Encoding::Single, false, false) { Ok(v) => v, Err(e) => break 'try_18 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(RegexError::BudgetExceeded) => true, Err(RegexError::Invalid(..)) => false, Err(RegexError::TooDeep) => false, };
-assert!(failed_budget && bcache.is_live(hb2));
+assert!(matches!(bcache.get_or_compile(&big1, Encoding::Single, false, false), Err(RegexError::BudgetExceeded)));
+assert!(bcache.is_live(hb2));
 bcache.unpin(hb2);
 Ok(())
 });
@@ -319,22 +410,13 @@ Ok(())
 #[test]
 fn extract_regex_prefilter_and_anchor_zero_semantics() {
 rt::testing::check(|| {
-match extract_regex_prefilter(b"hello", Encoding::Utf8, false) {
-Prefilter::ReqLit { needle, exact } => { assert!(exact && &needle == b"hello"); },
-_ => { assert!(false); },
-}
-match extract_regex_prefilter(b"(((hello)))", Encoding::Utf8, false) {
-Prefilter::ReqLit { needle, exact } => { assert!(exact && &needle == b"hello"); },
-_ => { assert!(false); },
-}
+assert_prefilter_lit(b"hello", b"hello", true);
+assert_prefilter_lit(b"(((hello)))", b"hello", true);
 match extract_regex_prefilter(b"foo|bar|baz", Encoding::Utf8, false) {
 Prefilter::AnyOf { needles, exact } => { assert!(exact && needles.len() == 3); },
 _ => { assert!(false); },
 }
-match extract_regex_prefilter(b"^hello", Encoding::Utf8, false) {
-Prefilter::ReqLit { needle, exact } => { assert!(!exact && &needle == b"hello"); },
-_ => { assert!(false); },
-}
+assert_prefilter_lit(b"^hello", b"hello", false);
 assert!(matches!(extract_regex_prefilter(b"", Encoding::Utf8, false), Prefilter::Any));
 assert!(matches!(extract_regex_prefilter(b"a|", Encoding::Utf8, false), Prefilter::Any));
 // 17 distinct literal arms exceeds the 16-arm AnyOf cap -> Prefilter.Any
@@ -389,18 +471,12 @@ first_h = h;
 pc.pin(h);
 }
 }
-let full_err: bool = match 'try_22: {
-let _ = match pc.get_or_compile(b"overflow", Encoding::Utf8, false, false) { Ok(v) => v, Err(e) => break 'try_22 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(RegexError::BudgetExceeded) => true, Err(RegexError::Invalid(..)) => false, Err(RegexError::TooDeep) => false, };
-assert!(full_err && pc.is_live(first_h));
+assert!(matches!(pc.get_or_compile(b"overflow", Encoding::Utf8, false, false), Err(RegexError::BudgetExceeded)));
+assert!(pc.is_live(first_h));
 // Double-pin requires two unpins before becoming evictable
 pc.unpin(first_h);
-let still_full: bool = match 'try_23: {
-let _ = match pc.get_or_compile(b"overflow", Encoding::Utf8, false, false) { Ok(v) => v, Err(e) => break 'try_23 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(RegexError::BudgetExceeded) => true, Err(RegexError::Invalid(..)) => false, Err(RegexError::TooDeep) => false, };
-assert!(still_full && pc.is_live(first_h));
+assert!(matches!(pc.get_or_compile(b"overflow", Encoding::Utf8, false, false), Err(RegexError::BudgetExceeded)));
+assert!(pc.is_live(first_h));
 pc.unpin(first_h);
 let h_ov: RegexHandle = pc.get_or_compile(b"overflow", Encoding::Utf8, false, false)?;
 assert!(pc.is_live(h_ov) && !pc.is_live(first_h));
@@ -457,18 +533,9 @@ match extract_regex_prefilter(&alt16, Encoding::Utf8, false) {
 Prefilter::AnyOf { needles, exact } => { assert!(exact && needles.len() == 16); },
 _ => { assert!(false); },
 }
-match extract_regex_prefilter(b"dup|dup", Encoding::Utf8, false) {
-Prefilter::ReqLit { needle, exact } => { assert!(exact && &needle == b"dup"); },
-_ => { assert!(false); },
-}
-match extract_regex_prefilter(b"foo\\.bar", Encoding::Utf8, false) {
-Prefilter::ReqLit { needle, exact } => { assert!(exact && &needle == b"foo.bar"); },
-_ => { assert!(false); },
-}
-match extract_regex_prefilter(b"[0-9]+ERROR[0-9]+", Encoding::Utf8, false) {
-Prefilter::ReqLit { needle, exact } => { assert!(!exact && &needle == b"ERROR"); },
-_ => { assert!(false); },
-}
+assert_prefilter_lit(b"dup|dup", b"dup", true);
+assert_prefilter_lit(b"foo\\.bar", b"foo.bar", true);
+assert_prefilter_lit(b"[0-9]+ERROR[0-9]+", b"ERROR", false);
 assert!(matches!(extract_regex_prefilter(b"\\xc3", Encoding::Utf8, false), Prefilter::Any));
 assert!(matches!(extract_regex_prefilter(b"[z-a]", Encoding::Utf8, false), Prefilter::Any));
 // Disjunctive required_literals must never collapse to a single unrequired arm
@@ -566,41 +633,21 @@ assert!(&out == b"keep");
 // Literal plain gsub exact boundary succeeds; one byte over fails RuntimeError.
 assert_eq!(ere_subst_into(&mut rc, h_sp, SubMode::Gsub, b"12", b"   ", &mut out, 6)?, 3);
 assert!(&out == b"121212");
-let lit_over: bool = match 'try_27: {
-let _ = match ere_subst_into(&mut rc, h_sp, SubMode::Gsub, b"12", b"   ", &mut out, 5) { Ok(v) => v, Err(e) => break 'try_27 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(RuntimeError { .. }) => true, };
-assert!(lit_over);
+assert!(matches!(ere_subst_into(&mut rc, h_sp, SubMode::Gsub, b"12", b"   ", &mut out, 5), Err(_)));
 // Literal plain sub enforces cap on replacement and tail.
-let sub_over: bool = match 'try_28: {
-let _ = match ere_subst_into(&mut rc, h_sp, SubMode::Sub, b"1234", b"a b", &mut out, 5) { Ok(v) => v, Err(e) => break 'try_28 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(RuntimeError { .. }) => true, };
-assert!(sub_over);
+assert!(matches!(ere_subst_into(&mut rc, h_sp, SubMode::Sub, b"1234", b"a b", &mut out, 5), Err(_)));
 // General regex gsub enforces cap.
 let h_re: RegexHandle = rc.get_or_compile(b"[ab]", Encoding::Utf8, false, false)?;
 assert_eq!(ere_subst_into(&mut rc, h_re, SubMode::Gsub, b"xy", b"ab", &mut out, 4)?, 2);
-let re_over: bool = match 'try_29: {
-let _ = match ere_subst_into(&mut rc, h_re, SubMode::Gsub, b"xy", b"ab", &mut out, 3) { Ok(v) => v, Err(e) => break 'try_29 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(RuntimeError { .. }) => true, };
-assert!(re_over);
+assert!(matches!(ere_subst_into(&mut rc, h_re, SubMode::Gsub, b"xy", b"ab", &mut out, 3), Err(_)));
 // & expansion enforces cap (and exact boundary succeeds).
 let h_w: RegexHandle = rc.get_or_compile(b"word", Encoding::Utf8, false, false)?;
 assert_eq!(ere_subst_into(&mut rc, h_w, SubMode::Sub, b"&&", b"word", &mut out, 8)?, 1);
 assert!(&out == b"wordword");
-let amp_over: bool = match 'try_30: {
-let _ = match ere_subst_into(&mut rc, h_w, SubMode::Sub, b"&&&", b"word", &mut out, 8) { Ok(v) => v, Err(e) => break 'try_30 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(RuntimeError { .. }) => true, };
-assert!(amp_over);
+assert!(matches!(ere_subst_into(&mut rc, h_w, SubMode::Sub, b"&&&", b"word", &mut out, 8), Err(_)));
 // Zero-length match expansion enforces cap including stepped byte.
 let h_emp: RegexHandle = rc.get_or_compile(b"", Encoding::Utf8, false, false)?;
-let emp_over: bool = match 'try_31: {
-let _ = match ere_subst_into(&mut rc, h_emp, SubMode::Gsub, b"xx", b"ab", &mut out, 7) { Ok(v) => v, Err(e) => break 'try_31 Err(e) };
-Ok(false)
-} { Ok(v) => v, Err(RuntimeError { .. }) => true, };
-assert!(emp_over);
+assert!(matches!(ere_subst_into(&mut rc, h_emp, SubMode::Gsub, b"xx", b"ab", &mut out, 7), Err(_)));
 assert_eq!(ere_subst_into(&mut rc, h_emp, SubMode::Gsub, b"xx", b"ab", &mut out, 8)?, 3);
 Ok(())
 });
@@ -1166,11 +1213,7 @@ let n_max: u64 = ere_subst_into(&mut cache, h_a, SubMode::Gsub, b"b", src9.as_by
 assert_eq!(n_max, 1);
 assert!(&out == b"b12345678");
 out.clear();
-let max_fail: Result<u64, RuntimeError> = match 'try_59: {
-let v: u64 = match ere_subst_into(&mut cache, h_a, SubMode::Gsub, b"b", src9.as_bytes(), &mut out, 8) { Ok(v) => v, Err(e) => break 'try_59 Err(e) };
-Ok(Ok(v))
-} { Ok(v) => v, Err(e) => Err(e), };
-assert!(matches!(max_fail, Err(_)));
+assert!(matches!(ere_subst_into(&mut cache, h_a, SubMode::Gsub, b"b", src9.as_bytes(), &mut out, 8), Err(_)));
 Ok(())
 });
 }

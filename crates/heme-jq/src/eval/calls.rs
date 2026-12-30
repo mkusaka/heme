@@ -184,13 +184,7 @@ pub(crate) fn push_frame(ast: &mut Ast, parent: u64, vars: Vec<Value>, funcs: Ve
 
 pub(crate) fn pop_frame(ast: &mut Ast, id: u64, prev: u64) {
     ast.cur = prev;
-    while ast.frames.len() as u64 > id {
-        let f = ast.frames.pop().expect("pop of an empty buffer");
-        let mut vs = f.vars;
-        while !vs.is_empty() {
-            drop_value_iter(vs.pop().expect("pop of an empty buffer"));
-        }
-    }
+    ast.frames.truncate(id as usize);
 }
 
 /// A definition is resolved at parse time. Only an invocation needs a
@@ -213,29 +207,26 @@ pub(crate) fn push_call_frame(ast: &mut Ast, holder: u64, funcs: Vec<FuncVal>) -
     frame
 }
 
+#[inline]
+pub(crate) fn capture_call_funcs(args: &Vec<NodeId>, env: u64) -> Vec<FuncVal> {
+    if args.is_empty() {
+        return Vec::new();
+    }
+    let mut fs = Vec::with_capacity(args.len());
+    for &arg in args.iter() {
+        fs.push_grown(FuncVal { body: arg, env });
+    }
+    fs
+}
+
 pub(crate) fn open_call_heap(ast: &mut Ast, holder: u64, call_id: NodeId, need_funcs: bool) -> u64 {
-    let funcs: Vec<FuncVal> = if need_funcs {
-        let n = call_arg_len(ast, call_id);
-        let mut fs = Vec::with_capacity(n as usize);
-        for i in 0..n {
-            fs.push_grown(FuncVal {
-                body: call_arg_at(ast, call_id, i),
-                env: ast.cur,
-            });
-        }
-        fs
+    let funcs = if need_funcs && let Node::CallUser { args, .. } = &ast.nodes[call_id.raw as usize]
+    {
+        capture_call_funcs(args, ast.cur)
     } else {
         Vec::new()
     };
     push_call_frame(ast, holder, funcs)
-}
-
-#[inline]
-pub(crate) fn call_arg_len(ast: &Ast, call_id: NodeId) -> u64 {
-    match &ast.nodes[call_id.raw as usize] {
-        Node::CallUser { args, .. } => args.len() as u64,
-        _ => 0,
-    }
 }
 
 #[inline]
@@ -323,11 +314,7 @@ pub(crate) fn fill_scalar_call_args(
 /// captures no closures and whose lexical parent strictly precedes `dst`.
 pub(crate) fn replace_tail_frame(ast: &mut Ast, dst: u64) {
     let next = ast.frames.pop().expect("pop of an empty buffer");
-    let old = std::mem::replace(&mut ast.frames[dst as usize], next);
-    let mut vs = old.vars;
-    while !vs.is_empty() {
-        drop_value_iter(vs.pop().expect("pop of an empty buffer"));
-    }
+    ast.frames[dst as usize] = next;
 }
 
 pub(crate) fn open_call_for(
@@ -339,15 +326,8 @@ pub(crate) fn open_call_for(
     if ast.depth >= ast.max_depth {
         return Err(runtime("recursion limit exceeded"));
     }
-    let funcs = if need_funcs && !args.is_empty() {
-        let mut fs = Vec::with_capacity(args.len());
-        for &arg in args.iter() {
-            fs.push_grown(FuncVal {
-                body: arg,
-                env: ast.cur,
-            });
-        }
-        fs
+    let funcs = if need_funcs {
+        capture_call_funcs(args, ast.cur)
     } else {
         Vec::new()
     };
@@ -451,16 +431,16 @@ pub(crate) fn eval_user_call_one(
         open_call_heap(ast, holder, call_id, need_funcs)
     };
     ast.depth += 1;
-    let end_12__ = {
+    let end_8__ = {
         let mut scratch = Vec::new();
-        let end_13__ = 'defer_13: {
+        let end_9__ = 'defer_9: {
             let Some(first_body) =
                 (match fill_scalar_call_args(ast, func, frame, call_id, input, &mut scratch) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_13 Err(e),
+                    Err(e) => break 'defer_9 Err(e),
                 })
             else {
-                break 'defer_13 Ok(None);
+                break 'defer_9 Ok(None);
             };
             let mut cur_body = first_body;
             let mut tail_steps: u64 = 0;
@@ -469,9 +449,9 @@ pub(crate) fn eval_user_call_one(
                 while let Node::If { cond, then, els } = ast.nodes[cur_body.raw as usize] {
                     let Some(cv) = (match eval_single_scratch(ast, cond, input, &mut scratch) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_13 Err(e),
+                        Err(e) => break 'defer_9 Err(e),
                     }) else {
-                        break 'defer_13 Ok(None);
+                        break 'defer_9 Ok(None);
                     };
                     let ok = truthy(&cv);
                     drop_value_iter(cv);
@@ -488,7 +468,7 @@ pub(crate) fn eval_user_call_one(
                     && !has_bind_memo_from(ast, frame)
                 {
                     if tail_steps >= MAX_LOOP_STEPS {
-                        break 'defer_13 Err(runtime("recursion limit exceeded"));
+                        break 'defer_9 Err(runtime("recursion limit exceeded"));
                     }
                     tail_steps += 1;
                     let next_f = open_call_heap(ast, nh, cur_body, false);
@@ -501,9 +481,9 @@ pub(crate) fn eval_user_call_one(
                         &mut scratch,
                     ) {
                         Ok(v) => v,
-                        Err(e) => break 'defer_13 Err(e),
+                        Err(e) => break 'defer_9 Err(e),
                     }) else {
-                        break 'defer_13 Ok(None);
+                        break 'defer_9 Ok(None);
                     };
                     replace_tail_frame(ast, frame);
                     cur_body = nb;
@@ -511,32 +491,32 @@ pub(crate) fn eval_user_call_one(
                 }
                 break match eval_single_scratch(ast, cur_body, input, &mut scratch) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_13 Err(e),
+                    Err(e) => break 'defer_9 Err(e),
                 };
             };
             if ast.max_depth_ub >= MAX_TREE_DEPTH {
                 let Some(v) = res else {
-                    break 'defer_13 Ok(None);
+                    break 'defer_9 Ok(None);
                 };
                 if top_call || has_depth_at_least(&v, FAST_WALK_DEPTH) {
-                    break 'defer_13 Ok(Some(
+                    break 'defer_9 Ok(Some(
                         match check_owned_depth_tracked(ast, v, MAX_TREE_DEPTH) {
                             Ok(v) => v,
-                            Err(e) => break 'defer_13 Err(e),
+                            Err(e) => break 'defer_9 Err(e),
                         },
                     ));
                 }
-                break 'defer_13 Ok(Some(v));
+                break 'defer_9 Ok(Some(v));
             }
             Ok(res)
         };
         if !scratch.is_empty() {
             drain_buf_iter(&mut scratch);
         }
-        end_13__
+        end_9__
     };
     close_call(ast, frame, caller);
-    end_12__
+    end_8__
 }
 
 pub(crate) fn eval_user_call(
@@ -592,12 +572,12 @@ pub(crate) fn eval_user_call_owned_into(
             return Err(err.clone());
         }
     };
-    let end_16__ = 'defer_16: {
+    let end_12__ = 'defer_12: {
         let step = match call_step_args(ast, func, frame, 0, args, &input) {
             Ok(v) => v,
             Err(err) => {
                 drop_value_iter(input);
-                break 'defer_16 Err(err);
+                break 'defer_12 Err(err);
             }
         };
         match step {
@@ -606,31 +586,31 @@ pub(crate) fn eval_user_call_owned_into(
                 ast.cur = frame;
                 match eval_owned_into(ast, body, input, out) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_16 Err(e),
+                    Err(e) => break 'defer_12 Err(e),
                 };
             }
             CallStep::Branch { .. } => {
                 drop_value_iter(input);
-                break 'defer_16 Err(runtime("internal: generator argument in a scalar call"));
+                break 'defer_12 Err(runtime("internal: generator argument in a scalar call"));
             }
         }
         if ast.max_depth_ub >= MAX_TREE_DEPTH {
             if top_call {
                 match check_buf_depths_tracked(ast, out, before, MAX_TREE_DEPTH) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_16 Err(e),
+                    Err(e) => break 'defer_12 Err(e),
                 };
             } else {
                 match guard_buf_depths(ast, out, before) {
                     Ok(v) => v,
-                    Err(e) => break 'defer_16 Err(e),
+                    Err(e) => break 'defer_12 Err(e),
                 };
             }
         };
         Ok(())
     };
     close_call(ast, frame, caller);
-    end_16__
+    end_12__
 }
 
 pub(crate) fn call_arguments(
@@ -646,10 +626,10 @@ pub(crate) fn call_arguments(
 ) -> Result<(), Fault> {
     let caller = ast.cur;
     let saved = ast.frames[frame as usize].vars.len() as u64;
-    let end_17__ = 'defer_17: {
+    let end_13__ = 'defer_13: {
         match match call_step(ast, func, frame, start, input) {
             Ok(v) => v,
-            Err(e) => break 'defer_17 Err(e),
+            Err(e) => break 'defer_13 Err(e),
         } {
             CallStep::Empty => Ok(()),
             CallStep::Ready(body) => {
@@ -658,12 +638,12 @@ pub(crate) fn call_arguments(
             }
             CallStep::Branch { expr, next } => {
                 if ast.products >= ast.max_depth {
-                    break 'defer_17 Err(runtime("recursion limit exceeded"));
+                    break 'defer_13 Err(runtime("recursion limit exceeded"));
                 }
                 ast.products += 1;
                 let slot = ast.binds.len() as u64;
                 ast.binds.push_grown(clone_value(input));
-                let end_18__ = {
+                let end_14__ = {
                     let kind = ContKind::Parameter {
                         slot,
                         func,
@@ -685,7 +665,7 @@ pub(crate) fn call_arguments(
                     truncate_vec_values_iter(&mut ast.binds, slot);
                     ast.products -= 1;
                 }
-                end_18__
+                end_14__
             }
         }
     };
@@ -693,7 +673,27 @@ pub(crate) fn call_arguments(
         ast.cur = caller;
         truncate_vec_values_iter(&mut ast.frames[frame as usize].vars, saved);
     }
-    end_17__
+    end_13__
+}
+
+#[inline]
+pub(crate) fn lookup_param_closure(ast: &Ast, holder: u64, slot: u64) -> Result<FuncVal, Fault> {
+    let hf = frame_at(ast, holder);
+    if slot >= ast.frames[hf as usize].funcs.len() as u64 {
+        return Err(runtime("internal: unknown filter parameter"));
+    }
+    Ok(ast.frames[hf as usize].funcs[slot as usize])
+}
+
+#[inline]
+pub(crate) fn enter_closure_frame(ast: &mut Ast, env: u64) -> Result<(u64, u64), Fault> {
+    if ast.depth >= ast.max_depth {
+        return Err(runtime("recursion limit exceeded"));
+    }
+    let saved = (ast.cur, ast.depth);
+    ast.depth += 1;
+    ast.cur = env;
+    Ok(saved)
 }
 
 /// A bare reference to a filter parameter: the argument it closed over runs in the frame it was
@@ -705,38 +705,14 @@ pub(crate) fn eval_call_param(
     input: &Value,
     out: &mut Vec<Value>,
 ) -> Result<(), Fault> {
-    let hf = frame_at(ast, holder);
-    if slot >= ast.frames[hf as usize].funcs.len() as u64 {
-        return Err(runtime("internal: unknown filter parameter"));
+    let closure = lookup_param_closure(ast, holder, slot)?;
+    let (prev_cur, prev_depth) = enter_closure_frame(ast, closure.env)?;
+    let end_15__ = { eval_into(ast, closure.body, input, out) };
+    {
+        ast.cur = prev_cur;
+        ast.depth = prev_depth;
     }
-    let closure: FuncVal = ast.frames[hf as usize].funcs[slot as usize];
-    if ast.depth >= ast.max_depth {
-        return Err(runtime("recursion limit exceeded"));
-    }
-    let prev_depth: u64 = ast.depth;
-    let prev_cur: u64 = ast.cur;
-    ast.depth = prev_depth + 1;
-    ast.cur = closure.env;
-    let failed: Option<Fault> = match 'try_19: {
-        match eval_into(ast, closure.body, input, out) {
-            Ok(v) => v,
-            Err(e) => break 'try_19 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(Fault { kind, msg, path }) => Some(Fault {
-            kind,
-            msg: msg.clone(),
-            path: path.clone(),
-        }),
-    };
-    ast.cur = prev_cur;
-    ast.depth = prev_depth;
-    if let Some(err) = &failed {
-        return Err(err.clone());
-    };
-    Ok(())
+    end_15__
 }
 
 pub(crate) fn eval_call_param_owned_into(
@@ -751,44 +727,18 @@ pub(crate) fn eval_call_param_owned_into(
         eval_limited_drop_owned(ast, id, input, out)?;
         return Ok(());
     }
-    let hf = frame_at(ast, holder);
-    if slot >= ast.frames[hf as usize].funcs.len() as u64 {
-        drop_value_iter(input);
-        return Err(runtime("internal: unknown filter parameter"));
-    }
-    let closure: FuncVal = ast.frames[hf as usize].funcs[slot as usize];
+    let closure = lookup_param_closure(ast, holder, slot)?;
     if multiple(&ast.flow, closure.body) {
         eval_borrowed_drop_owned(ast, id, input, out)?;
         return Ok(());
     }
-    if ast.depth >= ast.max_depth {
-        drop_value_iter(input);
-        return Err(runtime("recursion limit exceeded"));
+    let (prev_cur, prev_depth) = enter_closure_frame(ast, closure.env)?;
+    let end_16__ = { eval_owned_into(ast, closure.body, input, out) };
+    {
+        ast.cur = prev_cur;
+        ast.depth = prev_depth;
     }
-    let prev_depth: u64 = ast.depth;
-    let prev_cur: u64 = ast.cur;
-    ast.depth = prev_depth + 1;
-    ast.cur = closure.env;
-    let failed: Option<Fault> = match 'try_20: {
-        match eval_owned_into(ast, closure.body, input, out) {
-            Ok(v) => v,
-            Err(e) => break 'try_20 Err(e),
-        };
-        Ok(None)
-    } {
-        Ok(v) => v,
-        Err(Fault { kind, msg, path }) => Some(Fault {
-            kind,
-            msg: msg.clone(),
-            path: path.clone(),
-        }),
-    };
-    ast.cur = prev_cur;
-    ast.depth = prev_depth;
-    if let Some(err) = &failed {
-        return Err(err.clone());
-    };
-    Ok(())
+    end_16__
 }
 
 pub(crate) fn eval_reduce_one(
@@ -800,7 +750,7 @@ pub(crate) fn eval_reduce_one(
     input: &Value,
 ) -> Result<Value, Fault> {
     let slot = begin_fold(ast, initial)?;
-    let end_21__ = 'defer_21: {
+    let end_17__ = 'defer_17: {
         let conts: Vec<Cont> = vec![Cont {
             id,
             env,
@@ -808,12 +758,12 @@ pub(crate) fn eval_reduce_one(
         }];
         let mut sink = sink_buf(Vec::new());
         let failed: Option<Fault> = {
-            let _layer_23 = DiscardStdio::provide();
+            let _layer_19 = DiscardStdio::provide();
 
-            match 'try_22: {
+            match 'try_18: {
                 match eval_stage_limited(ast, expr, &conts, 0, input, None, &mut sink) {
                     Ok(v) => v,
-                    Err(e) => break 'try_22 Err(e),
+                    Err(e) => break 'try_18 Err(e),
                 };
                 Ok(None)
             } {
@@ -823,12 +773,12 @@ pub(crate) fn eval_reduce_one(
         };
         if let Some(err) = &failed {
             Fold::drain_iter(&mut ast.folds[slot as usize]);
-            break 'defer_21 Err(err.clone());
+            break 'defer_17 Err(err.clone());
         }
         end_fold(ast, slot)
     };
     ast.folds.truncate(slot as usize);
-    end_21__
+    end_17__
 }
 
 /// `reduce` consumes its generator once per initial value. Only the carried state
@@ -847,9 +797,9 @@ pub(crate) fn eval_reduce_into(
         return Ok(());
     }
     let mut inits = Vec::new();
-    let end_24__ = {
+    let end_20__ = {
         let mut held = eval_held(ast, init, input, &mut inits);
-        let end_25__ = 'defer_25: {
+        let end_21__ = 'defer_21: {
             for i in 0..inits.len() as u64 {
                 out.push_grown(
                     match {
@@ -857,17 +807,17 @@ pub(crate) fn eval_reduce_into(
                         eval_reduce_one(ast, id, env, expr, clone_value(&inits[i as usize]), input)
                     } {
                         Ok(v) => v,
-                        Err(e) => break 'defer_25 Err(e),
+                        Err(e) => break 'defer_21 Err(e),
                     },
                 );
             }
             raise_held(ast, &mut held)
         };
         drop_held_fault(&mut held);
-        end_25__
+        end_21__
     };
     drain_buf_iter(&mut inits);
-    end_24__
+    end_20__
 }
 
 pub(crate) fn begin_fold(ast: &mut Ast, initial: Value) -> Result<u64, Fault> {
@@ -890,7 +840,7 @@ pub(crate) fn end_fold(ast: &mut Ast, slot: u64) -> Result<Value, Fault> {
 
 pub(crate) fn reduce_fold_step(ast: &mut Ast, slot: u64, update: NodeId) -> Result<(), Fault> {
     let (mut made, ext_ub, updates_ub, mut held) = fold_updates(ast, slot, update)?;
-    let end_27__ = 'defer_27: {
+    let end_23__ = 'defer_23: {
         let next = if made.is_empty() {
             Value::Null
         } else {
@@ -903,14 +853,14 @@ pub(crate) fn reduce_fold_step(ast: &mut Ast, slot: u64, update: NodeId) -> Resu
         if matches!(held, Some(_)) {
             match raise_held(ast, &mut held) {
                 Ok(v) => v,
-                Err(e) => break 'defer_27 Err(e),
+                Err(e) => break 'defer_23 Err(e),
             };
         }
         ast.max_depth_ub = ext_ub;
         Ok(())
     };
     drop_held_fault(&mut held);
-    end_27__
+    end_23__
 }
 
 /// The same transition handles a generated row and a decoded input document.
@@ -930,30 +880,30 @@ pub(crate) fn reduce_row(ast: &mut Ast, id: NodeId, slot: u64, row: Value) -> Re
             single_var_frame_owned(*var_slot, row),
             Vec::new(),
         );
-        let end_28__: rt::Flow<
+        let end_24__: rt::Flow<
             std::convert::Infallible,
             _,
             std::convert::Infallible,
             std::convert::Infallible,
-        > = 'defer_28: {
+        > = 'defer_24: {
             match reduce_fold_step(ast, slot, *update) {
                 Ok(v) => v,
-                Err(e) => break 'defer_28 rt::Flow::Return(Err(e)),
+                Err(e) => break 'defer_24 rt::Flow::Return(Err(e)),
             };
-            break 'defer_28 rt::Flow::Return(Ok(()));
+            break 'defer_24 rt::Flow::Return(Ok(()));
         };
         pop_frame(ast, frame, prev);
-        match end_28__ {
+        match end_24__ {
             rt::Flow::Return(v) => return v,
         }
     }
     let mut holder = vec![row];
-    let end_29__ = {
+    let end_25__ = {
         {
-            let _layer_31 = DiscardStdio::provide();
+            let _layer_27 = DiscardStdio::provide();
 
             let mut sink = sink_buf(Vec::new());
-            let end_30__ = {
+            let end_26__ = {
                 {
                     let env = ast.cur;
                     run_pattern_arms(
@@ -974,9 +924,9 @@ pub(crate) fn reduce_row(ast: &mut Ast, id: NodeId, slot: u64, row: Value) -> Re
                 }
             };
             drain_buf_iter(&mut sink.items);
-            end_30__
+            end_26__
         }
     };
     drain_buf_iter(&mut holder);
-    end_29__
+    end_25__
 }

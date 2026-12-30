@@ -1308,7 +1308,77 @@ pub fn plan_index_keys<'a>(s: &'a Schema, q: &Query, ix: &IndexPlan) -> Option<&
     }
 }
 
-/// Returns `(limit_plus_offset, reverse)` when `keys` starting at
+/// A single unfiltered MAX can be reduced to one entry in key order.
+#[derive(Clone, Copy, Debug)]
+pub enum MaxTarget {
+    Rowid,
+    Col(u32, Collation),
+}
+
+pub fn single_max_target(q: &Query, t: TableRef<'_>) -> Option<MaxTarget> {
+    // Tied maxima may differ in storage class, so HAVING can change cardinality.
+    if !q.has_agg
+        || q.agg_args.len() != 1
+        || !q.group_by.is_empty()
+        || q.filter.is_some()
+        || q.having.is_some()
+        || q.defer_filter.is_some()
+        || q.defer_key_err
+        || q.bad_limit.is_some()
+        || q.has_per_row_sub
+        || has_win_syntax(q)
+        || q.has_ordered_agg
+        || q.needs_sample
+        || q.stream
+        || q.row_order.is_some()
+        || !q.arms.is_empty()
+        || q.sources.len() != 1
+        || !q.value_rows.is_empty()
+        || t.root == 0
+        || (t.without_rowid && t.root < 2)
+    {
+        return None;
+    }
+    let spec = &q.agg_args[0];
+    if !matches!(spec.func, Aggregate::Max) || spec.filter.is_some() || spec.separator.is_some() {
+        return None;
+    }
+    let arg = spec.arg?;
+    let coll = expr_coll(q, arg);
+    let node = &q.exprs[gs_target(q, arg).raw as usize];
+    if matches!(coll, Collation::Unknown) || q.exprs[arg.raw as usize].from_outer || node.from_outer
+    {
+        return None;
+    }
+    // Zero-slot rowid references can escape needs_sample.
+    if q.cols
+        .iter()
+        .any(|c| !expr_only_cols(q, c.expr, [0; 8], 0, 0))
+        || q.order
+            .iter()
+            .any(|o| !expr_only_cols(q, o.expr, [0; 8], 0, 0))
+        || has_clock_defaults(q, t)
+    {
+        return None;
+    }
+    if !t.without_rowid
+        && (matches!(node.kind, ExprKind::Rowid)
+            || matches!(node.kind, ExprKind::Col(rc) if is_rowid_col(t, rc)))
+    {
+        return Some(MaxTarget::Rowid);
+    }
+    let ExprKind::Col(ci) = node.kind else {
+        return None;
+    };
+    let col = t.cols.get(ci as usize)?;
+    if !fast_col_safe(t, ci) || col.slot < 0 || col.generated_virtual {
+        return None;
+    }
+    Some(MaxTarget::Col(ci, coll))
+}
+
+/// Returns `(1, !desc)` for an eligible MAX on the leading key, or
+/// `(limit_plus_offset, reverse)` when `keys` starting at
 /// `plan_ord_start(access)` orders `q`'s `ORDER BY` terms within `base_cap`
 /// and every projection is infallible.
 pub fn match_keys_order_limit(
@@ -1318,13 +1388,18 @@ pub fn match_keys_order_limit(
     access: &IndexAccess,
     base_cap: u64,
 ) -> Option<(u64, bool)> {
-    if q.row_order.is_some()
-        || !q.group_by.is_empty()
-        || q.distinct
-        || q.has_agg
-        || has_win(q)
-        || q.stream
-    {
+    if q.has_agg {
+        if !matches!(access, IndexAccess::All) || base_cap == 0 || q.limit == Some(0) {
+            return None;
+        }
+        let k = keys.first()?;
+        let MaxTarget::Col(ci, coll) = single_max_target(q, t)? else {
+            return None;
+        };
+        // ASC puts NULL first and the maximum last; DESC reverses both.
+        return (k.column == ci && k.coll == coll).then_some((1, !k.desc));
+    }
+    if q.row_order.is_some() || !q.group_by.is_empty() || q.distinct || has_win(q) || q.stream {
         return None;
     }
     if q.having.is_some() || q.bad_limit.is_some() || q.defer_key_err || q.defer_filter.is_some() {
@@ -1399,13 +1474,76 @@ pub fn trim_index_order(
     let Some(keys) = plan_index_keys(s, q, ix) else {
         return None;
     };
+    if q.has_agg && keys.len() as u64 != ix.arity {
+        return None;
+    }
     match_keys_order_limit(q, t, keys, &ix.access, base_cap)
 }
 
 #[derive(Clone, Copy, Debug)]
 pub enum PhysicalIndex {
     Done(Plan),
+    ListDone(Plan),
     Fallback(RowRange),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RowidsPresence {
+    #[default]
+    Required,
+    Optional,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeFallback {
+    ProbeIndex,
+    StreamIndex,
+}
+
+fn sort_unique_index_rowids(ids: &mut [i64]) -> Result<(), Error> {
+    sort_i64(ids);
+    if ids.windows(2).any(|w| w[0] == w[1]) {
+        return Err(Error::Corrupt);
+    }
+    Ok(())
+}
+
+/// Charge misses too. Duplicates within a probe indicate corruption; across probes
+/// they are normal when distinct literals compare equal under the index affinity.
+fn probe_disjunctive_rowids(
+    p: &mut Pager,
+    d: &DisjunctiveIndex,
+    lits: &[u8],
+    range: RowRange,
+    cap: u64,
+) -> Result<Option<(Vec<i64>, Plan)>, Error> {
+    let mut all = Vec::new();
+    let mut ids = Vec::new();
+    let mut remaining = cap;
+    let mut reported = Plan::IndexEq;
+    for i in 0..d.values.len() {
+        if remaining == 0 {
+            return Ok(None);
+        }
+        let plan = disjunctive_subplan(d, i);
+        if i == 0 {
+            reported = index_plan(&plan)
+        }
+        ids.clear();
+        index_rowids(p, &plan, lits, remaining, &mut ids)?;
+        if ids.len() as u64 >= remaining {
+            return Ok(None);
+        }
+        remaining -= (ids.len() as u64).max(1);
+        sort_unique_index_rowids(&mut ids)?;
+        all.extend(
+            ids.iter()
+                .copied()
+                .filter(|&id| id >= range.lo && id <= range.hi),
+        );
+    }
+    sort_i64(&mut all);
+    all.dedup();
+    Ok(Some((all, reported)))
 }
 
 #[derive(Debug)]
@@ -1416,6 +1554,7 @@ pub enum IndexProbeResult {
         ids: Vec<i64>,
         plan: Plan,
         trimmed: bool,
+        presence: RowidsPresence,
         cap: u64,
     },
     Fallback(RowRange),
@@ -1431,6 +1570,7 @@ pub fn probe_physical_index(
     t: TableRef<'_>,
     s: &Schema,
     index: Option<IndexPlan>,
+    fallback: ProbeFallback,
 ) -> Result<IndexProbeResult, Error> {
     let mut range = RowRange {
         lo: i64::MIN,
@@ -1446,7 +1586,52 @@ pub fn probe_physical_index(
     if !forced && range.lo == range.hi {
         return Ok(IndexProbeResult::Point(range.lo));
     }
-    if let Some(ix) = index {
+    let auto_cap = probe_budget(p);
+    if let Some(fe) = q.filter {
+        let empty = Plan::RowidRange(RowRange { lo: 1, hi: 0 });
+        if !forced && let Some(ids) = select_rowid_in_or(q, t, fe, range, auto_cap, index.as_ref())
+        {
+            let plan = ids.first().copied().map(Plan::RowidSeek).unwrap_or(empty);
+            return Ok(IndexProbeResult::Rowids {
+                ids,
+                plan,
+                trimmed: false,
+                presence: RowidsPresence::Optional,
+                cap: auto_cap,
+            });
+        }
+        let cap = if forced && fallback == ProbeFallback::ProbeIndex {
+            MAX_INDEX_IDS
+        } else {
+            auto_cap
+        };
+        if let Some(d) = select_secondary_disjunction(s, q, t, index, cap)? {
+            if d.values.is_empty() {
+                return Ok(IndexProbeResult::Rowids {
+                    ids: Vec::new(),
+                    plan: empty,
+                    trimmed: false,
+                    presence: RowidsPresence::Optional,
+                    cap,
+                });
+            }
+            if let Some((mut ids, plan)) = probe_disjunctive_rowids(p, &d, &q.lits, range, cap)? {
+                if q.row_order.unwrap_or(false) {
+                    ids.reverse()
+                }
+                return Ok(IndexProbeResult::Rowids {
+                    ids,
+                    plan,
+                    trimmed: false,
+                    presence: RowidsPresence::Required,
+                    cap,
+                });
+            }
+        }
+    }
+    if fallback == ProbeFallback::ProbeIndex
+        && let Some(ix) = index
+    {
         let base_cap: u64 = if forced {
             MAX_INDEX_IDS
         } else {
@@ -1457,11 +1642,16 @@ pub fn probe_physical_index(
             None => (false, false, base_cap),
         };
         let mut ids: Vec<i64> = Vec::new();
-        if rev_scan {
-            index_rowids_rev(p, &ix, &q.lits, cap, &mut ids)?;
+        let probed = if rev_scan {
+            index_rowids_rev(p, &ix, &q.lits, cap, &mut ids)
         } else {
-            index_rowids(p, &ix, &q.lits, cap, &mut ids)?;
+            index_rowids(p, &ix, &q.lits, cap, &mut ids)
+        };
+        // An unsupported index entry is recoverable only before fetching rows.
+        if !forced && trimmed && q.has_agg && matches!(probed, Err(Error::Unsupported)) {
+            return Ok(IndexProbeResult::Fallback(range));
         }
+        probed?;
         if trimmed || (ids.len() as u64) < cap {
             // Preserve the old table walk's order once past the disk budget,
             // and honor `q.row_order` or trimmed scans. Reject duplicate rowids
@@ -1470,13 +1660,7 @@ pub fn probe_physical_index(
             if trimmed || expanded || q.row_order.is_some() {
                 let n = ids.len() as u64;
                 if n > 1 {
-                    let sorted = &mut ids[..n as usize];
-                    sort_i64(sorted);
-                    for i in 1..n {
-                        if sorted[i as usize] == sorted[(i - 1) as usize] {
-                            return Err(Error::Corrupt);
-                        }
-                    }
+                    sort_unique_index_rowids(&mut ids)?;
                     if !trimmed && q.row_order.unwrap_or(false) {
                         ids.reverse();
                     }
@@ -1485,6 +1669,7 @@ pub fn probe_physical_index(
             return Ok(IndexProbeResult::Rowids {
                 ids,
                 plan: index_plan(&ix),
+                presence: RowidsPresence::Required,
                 trimmed,
                 cap,
             });
@@ -1509,7 +1694,7 @@ pub fn scan_physical_probe(
     acc: &mut Acc,
     out: &mut Output,
 ) -> Result<PhysicalIndex, Error> {
-    let probed = probe_physical_index(p, q, t, s, index)?;
+    let probed = probe_physical_index(p, q, t, s, index, ProbeFallback::ProbeIndex)?;
     match probed {
         IndexProbeResult::Empty(range) => Ok(PhysicalIndex::Done(Plan::RowidRange(range))),
         IndexProbeResult::Point(key) => {
@@ -1523,9 +1708,22 @@ pub fn scan_physical_probe(
             plan,
             trimmed,
             cap,
+            presence,
         } => {
             let mut b = scan_buffers(p);
-            scan_rowids(p, &ids, q, t, true, &mut b, acc, out)?;
+            scan_rowids(
+                p,
+                &ids,
+                q,
+                t,
+                presence == RowidsPresence::Required,
+                &mut b,
+                acc,
+                out,
+            )?;
+            if presence == RowidsPresence::Optional {
+                return Ok(PhysicalIndex::ListDone(plan));
+            }
             if trimmed && ids.len() as u64 == cap && acc.seen < ids.len() as u64 {
                 return Err(Error::Corrupt);
             }
@@ -1560,7 +1758,7 @@ pub fn scan_physical(
     out: &mut Output,
 ) -> Result<Plan, Error> {
     match scan_physical_probe(p, q, t, s, index, acc, out)? {
-        PhysicalIndex::Done(plan) => Ok(plan),
+        PhysicalIndex::Done(plan) | PhysicalIndex::ListDone(plan) => Ok(plan),
         PhysicalIndex::Fallback(range) => scan_physical_table(p, q, t, range, acc, out),
     }
 }

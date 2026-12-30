@@ -17,12 +17,50 @@ return 1;
 0
 }
 
+/// Extends an adjacent pending borrowed stdout slice in place, or delegates to `vm_op_print_rec_queue`.
+#[inline(always)]
+pub(crate) fn queue_borrowed_rec(vm: &mut Vm, lo: u64, rlen: u64) -> u8 {
+if { let reader_id = vm.reader.id; let buf_gen = vm.reader.buf_gen; extend_pending_borrow(&mut vm.streams.stdout, reader_id, buf_gen, lo, rlen) } {
+return 0;
+}
+vm_op_print_rec_queue(vm, lo, rlen)
+}
+
+#[cold]
+pub(crate) fn fail_safe_redir(vm: &mut Vm) -> u8 {
+let _ = vm_set_err(vm, RuntimeError { msg: Str::lit("output redirection is forbidden in safe mode"), safe: true });
+2
+}
+
+/// Flushes any pending borrowed stdout slice and writes `vm.scratch_b` to the target in `vm.scratch_a`.
+#[cold]
+pub(crate) fn finish_redir_scratch(vm: &mut Vm, redir_tag: u8) -> u8 {
+let redir: RedirKind = match RedirKind::from_u8_tag(redir_tag) {
+Some(r) => r,
+None => RedirKind::None,
+};
+if vm.streams.stdout.pending_len > 0 {
+vm.streams.stdout.flush_pending_borrow(&*vm.reader.buf);
+}
+let ok: bool = match 'try_2: {
+match vm.streams.write_redir(redir, &vm.scratch_a, &vm.scratch_b) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
+Ok(true)
+} { Ok(v) => v, Err(e) => vm_set_err(vm, e), };
+if !ok {
+return 2;
+}
+if vm.streams.stdout.epipe_hit {
+vm_unwind_if_needed(vm);
+return 1;
+}
+0
+}
+
 #[inline(never)]
 pub(crate) fn vm_op_print_rec_slow(vm: &mut Vm, pc32: u32, dst_raw: u16, flags: u8, v_base: u64) -> u8 {
 let redir_tag: u8 = flags & 0x0f;
 if redir_tag != 0 && vm.safe_mode {
-let _ = vm_set_err(vm, RuntimeError { msg: Str::lit("output redirection is forbidden in safe mode"), safe: true });
-return 2;
+return fail_safe_redir(vm);
 }
 let use_rv: bool = matches!(vm.rec.rec0_val, Some(_));
 if let Some(rv) = vm.rec.rec0_val {
@@ -33,11 +71,11 @@ vm_ensure_rec0_ready(vm);
 }
 if redir_tag == 0 {
 if !vm.streams.stdout.epipe_hit {
-let ok: bool = match 'try_2: {
+let ok: bool = match 'try_3: {
 let rbuf = &vm.reader.buf[..];
 let ors_v = &vm.ors[..];
 if !use_rv && !vm.rec.is_owned && ors_v.len() == 1 && vm.rec.borrow_hi < rbuf.len() as u64 && rbuf[vm.rec.borrow_hi as usize] == ors_v[0] {
-match { let reader_id = vm.reader.id; let buf_gen = vm.reader.buf_gen; let lo = vm.rec.borrow_lo; let len = (vm.rec.borrow_hi - vm.rec.borrow_lo) + 1; vm.streams.queue_borrowed_stdout(reader_id, buf_gen, lo, len, rbuf) } { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
+match { let reader_id = vm.reader.id; let buf_gen = vm.reader.buf_gen; let lo = vm.rec.borrow_lo; let len = (vm.rec.borrow_hi - vm.rec.borrow_lo) + 1; vm.streams.queue_borrowed_stdout(reader_id, buf_gen, lo, len, rbuf) } { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
 } else {
 if vm.streams.stdout.pending_len > 0 {
 vm.streams.stdout.flush_pending_borrow(rbuf);
@@ -59,11 +97,11 @@ rt::push_byte(&mut vm.streams.stdout.buf, ors_v[0]);
 rt::push_bytes(&mut vm.streams.stdout.buf, ors_v);
 }
 if vm.streams.stdout.buf.len() as u64 >= OUT_BUF_CAP {
-match vm.streams.flush_stdout() { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
+match vm.streams.flush_stdout() { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
 }
 } else {
-match vm.streams.write_stdout_bytes(piece, rbuf) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
-match vm.streams.write_stdout_bytes(ors_v, rbuf) { Ok(v) => v, Err(e) => break 'try_2 Err(e) };
+match vm.streams.write_stdout_bytes(piece, rbuf) { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
+match vm.streams.write_stdout_bytes(ors_v, rbuf) { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
 }
 }
 Ok(true)
@@ -78,34 +116,16 @@ return 1;
 }
 return 0;
 }
-let redir: RedirKind = match RedirKind::from_u8_tag(redir_tag) {
-Some(r) => r,
-None => RedirKind::None,
-};
 let d: u64 = vm_rw(&vm.prog, pc32, 0, dst_raw) as u64;
 let mut tb: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
 { let v = vm.v_regs[(v_base + d) as usize]; vm_val_to_bytes_into(vm, v, &mut tb) };
+let _ = std::mem::replace(&mut vm.scratch_a, tb);
 if !use_rv {
 vm.scratch_b.clear();
 rt::push_bytes(&mut vm.scratch_b, vm_rec0_slice(&vm.rec, &*vm.reader.buf));
 }
 rt::push_bytes(&mut vm.scratch_b, &vm.ors);
-if vm.streams.stdout.pending_len > 0 {
-vm.streams.stdout.flush_pending_borrow(&*vm.reader.buf);
-}
-let ok: bool = match 'try_3: {
-match vm.streams.write_redir(redir, &tb, &vm.scratch_b) { Ok(v) => v, Err(e) => break 'try_3 Err(e) };
-Ok(true)
-} { Ok(v) => v, Err(e) => vm_set_err(vm, e), };
-let _ = std::mem::replace(&mut vm.scratch_a, tb);
-if !ok {
-return 2;
-}
-if vm.streams.stdout.epipe_hit {
-vm_unwind_if_needed(vm);
-return 1;
-}
-0
+finish_redir_scratch(vm, redir_tag)
 }
 
 #[cold]
@@ -127,13 +147,8 @@ return 1;
 #[cold]
 pub(crate) fn vm_op_print_args_redir(vm: &mut Vm, pc32: u32, dst_raw: u16, base_rel: u64, argc: u64, redir_tag: u8, v_base: u64) -> u8 {
 if vm.safe_mode {
-let _ = vm_set_err(vm, RuntimeError { msg: Str::lit("output redirection is forbidden in safe mode"), safe: true });
-return 2;
+return fail_safe_redir(vm);
 }
-let redir: RedirKind = match RedirKind::from_u8_tag(redir_tag) {
-Some(r) => r,
-None => RedirKind::None,
-};
 let d: u64 = vm_rw(&vm.prog, pc32, 0, dst_raw) as u64;
 let mut tb: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
 { let v = vm.v_regs[(v_base + d) as usize]; vm_val_to_bytes_into(vm, v, &mut tb) };
@@ -144,28 +159,14 @@ if k > 0 && !vm.ofs.is_empty() {
 rt::push_bytes(&mut ob, &vm.ofs);
 }
 let v: Val = vm.v_regs[(v_base + base_rel + k) as usize];
-vm_append_val_into(vm, v, true, &mut ob);
+vm_append_val_into(vm, v, NumberFormat::Ofmt, &mut ob);
 }
 if !vm.ors.is_empty() {
 rt::push_bytes(&mut ob, &vm.ors);
 }
-if vm.streams.stdout.pending_len > 0 {
-vm.streams.stdout.flush_pending_borrow(&*vm.reader.buf);
-}
-let ok: bool = match 'try_6: {
-match vm.streams.write_redir(redir, &tb, &ob) { Ok(v) => v, Err(e) => break 'try_6 Err(e) };
-Ok(true)
-} { Ok(v) => v, Err(e) => vm_set_err(vm, e), };
 let _ = std::mem::replace(&mut vm.scratch_a, tb);
 let _ = std::mem::replace(&mut vm.scratch_b, ob);
-if !ok {
-return 2;
-}
-if vm.streams.stdout.epipe_hit {
-vm_unwind_if_needed(vm);
-return 1;
-}
-0
+finish_redir_scratch(vm, redir_tag)
 }
 
 #[inline(always)]
@@ -188,12 +189,7 @@ if mv.is_uninit() {
 return (true, &r0[..0]);
 }
 if mv.has_str_id() {
-let sid: StrId = mv.str_id();
-let s = if sid.is_const() {
-const_str_slice(cs, sp, sid)
-} else {
-pool.dyn_slice(sid)
-};
+let s = val_str_slice(mv, pool, cs, sp);
 return (s.len() <= 32, s);
 }
 (false, &r0[..0])
@@ -350,13 +346,7 @@ if k0 == 0 && !vm.rec.rec0_dirty && !vm.rec.is_owned && ors_v.len() == 1 {
 let hi: u64 = vm.rec.borrow_hi;
 if hi < rbuf.len() as u64 && rbuf[hi as usize] == ors_v[0] {
 let lo: u64 = vm.rec.borrow_lo;
-let rlen: u64 = (hi - lo) + 1;
-let plen: u64 = vm.streams.stdout.pending_len;
-if plen > 0 && vm.streams.stdout.pending_reader_id == vm.reader.id && vm.streams.stdout.pending_buf_gen == vm.reader.buf_gen && vm.streams.stdout.pending_lo + plen == lo && vm.streams.stdout.buf.len() as u64 + plen + rlen < OUT_BUF_CAP {
-vm.streams.stdout.pending_len = plen + rlen;
-return 0;
-}
-return vm_op_print_rec_queue(vm, lo, rlen);
+return queue_borrowed_rec(vm, lo, (hi - lo) + 1);
 }
 }
 if k0 > 0 && ors_v.len() == 1 {
@@ -419,11 +409,7 @@ let ors_b: u8 = (&vm.ors)[0];
 let slen: u64 = vm.str_pool.len_of(&vm.prog.str_spans, sid);
 if slen <= 32 {
 if vm.streams.stdout.pending_len == 0 {
-let sl = if sid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, sid)
-} else {
-vm.str_pool.dyn_slice(sid)
-};
+let sl = val_str_slice(v0, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
 if vm.streams.stdout.try_slab_1(sl, 0, slen, ors_b) {
 return 0;
 }
@@ -432,11 +418,7 @@ let st: u8 = vm_slab_prepare(vm, rbuf, 64);
 if st != 0 {
 return st;
 }
-let sl2 = if sid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, sid)
-} else {
-vm.str_pool.dyn_slice(sid)
-};
+let sl2 = val_str_slice(v0, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
 if vm.streams.stdout.try_slab_1(sl2, 0, slen, ors_b) {
 return 0;
 }
@@ -538,7 +520,7 @@ if k > 0 && !vm.ofs.is_empty() {
 rt::push_bytes(&mut ob, &vm.ofs);
 }
 let v: Val = vm.v_regs[(base + k) as usize];
-vm_append_val_into(vm, v, true, &mut ob);
+vm_append_val_into(vm, v, NumberFormat::Ofmt, &mut ob);
 }
 if !vm.ors.is_empty() {
 rt::push_bytes(&mut ob, &vm.ors);
@@ -557,45 +539,25 @@ return 1;
 #[cold]
 pub(crate) fn vm_op_print_fmt_redir(vm: &mut Vm, d: u32, base_rel: u32, argc: u64, redir_tag: u8, emit_ors: bool, is_const: bool, v_base: u64) -> u8 {
 if vm.safe_mode {
-let _ = vm_set_err(vm, RuntimeError { msg: Str::lit("output redirection is forbidden in safe mode"), safe: true });
-return 2;
+return fail_safe_redir(vm);
 }
-let redir: RedirKind = match RedirKind::from_u8_tag(redir_tag) {
-Some(r) => r,
-None => RedirKind::None,
-};
 let mut ob: Bytes = std::mem::replace(&mut vm.scratch_b, Bytes::new());
 ob.clear();
-let ok: bool = match 'try_10: {
-match vm_render_fmt_into(vm, is_const, d, v_base, base_rel, argc, &mut ob) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
+let ok: bool = match 'try_9: {
+match vm_render_fmt_into(vm, is_const, d, v_base, base_rel, argc, &mut ob) { Ok(v) => v, Err(e) => break 'try_9 Err(e) };
 if emit_ors && !vm.ors.is_empty() {
 rt::push_bytes(&mut ob, &vm.ors);
 }
 Ok(true)
 } { Ok(v) => v, Err(e) => vm_set_err(vm, e), };
-if !ok {
 let _ = std::mem::replace(&mut vm.scratch_b, ob);
+if !ok {
 return 2;
 }
 let mut tb: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
 { let v = vm.v_regs[(v_base + base_rel as u64 + argc) as usize]; vm_val_to_bytes_into(vm, v, &mut tb) };
-if vm.streams.stdout.pending_len > 0 {
-vm.streams.stdout.flush_pending_borrow(&*vm.reader.buf);
-}
-let wok: bool = match 'try_11: {
-match vm.streams.write_redir(redir, &tb, &ob) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
-Ok(true)
-} { Ok(v) => v, Err(e) => vm_set_err(vm, e), };
 let _ = std::mem::replace(&mut vm.scratch_a, tb);
-let _ = std::mem::replace(&mut vm.scratch_b, ob);
-if !wok {
-return 2;
-}
-if vm.streams.stdout.epipe_hit {
-vm_unwind_if_needed(vm);
-return 1;
-}
-0
+finish_redir_scratch(vm, redir_tag)
 }
 
 #[inline(never)]
@@ -625,8 +587,8 @@ vm.streams.stdout.flush_pending_borrow(&*vm.reader.buf);
 vm.streams.stdout.drain_slab();
 }
 let mut ob: Bytes = std::mem::replace(&mut vm.streams.stdout.buf, Bytes::new());
-let ok: bool = match 'try_12: {
-match vm_render_fmt_into(vm, is_const, d, v_base, base_rel, argc, &mut ob) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
+let ok: bool = match 'try_10: {
+match vm_render_fmt_into(vm, is_const, d, v_base, base_rel, argc, &mut ob) { Ok(v) => v, Err(e) => break 'try_10 Err(e) };
 if emit_ors && !vm.ors.is_empty() {
 rt::push_bytes(&mut ob, &vm.ors);
 }
@@ -680,23 +642,23 @@ false
 }
 
 pub(crate) fn vm_store_gl_global_slow(vm: &mut Vm, gidx: u64, in_idx: u64, lo: u64, hi: u64) -> bool {
-match 'try_13: {
+match 'try_11: {
 if in_idx == u64::MAX {
-match vm_store_strnum_bytes_into_slot(&mut vm.str_pool, &mut vm.g_v[gidx as usize], &vm.reader.buf[lo as usize..hi as usize]) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
+match vm_store_strnum_bytes_into_slot(&mut vm.str_pool, &mut vm.g_v[gidx as usize], &vm.reader.buf[lo as usize..hi as usize]) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
 } else {
-match vm_store_strnum_bytes_into_slot(&mut vm.str_pool, &mut vm.g_v[gidx as usize], &vm.streams.in_streams[in_idx as usize].reader.buf[lo as usize..hi as usize]) { Ok(v) => v, Err(e) => break 'try_13 Err(e) };
+match vm_store_strnum_bytes_into_slot(&mut vm.str_pool, &mut vm.g_v[gidx as usize], &vm.streams.in_streams[in_idx as usize].reader.buf[lo as usize..hi as usize]) { Ok(v) => v, Err(e) => break 'try_11 Err(e) };
 }
 Ok(true)
 } { Ok(v) => v, Err(e) => vm_set_err(vm, e), }
 }
 
 pub(crate) fn vm_op_getline_slow(vm: &mut Vm, d_abs: u64, aux_off: u64, flags: u8, i_base: u64, v_base: u64, slot_base: u64) -> bool {
-match 'try_14: {
+match 'try_12: {
 let mode: GetlineMode = match GetlineMode::from_u8_tag(flags) {
 Some(m) => m,
 None => GetlineMode::Plain,
 };
-vm.i_regs[d_abs as usize] = match vm_exec_getline(vm, mode, aux_off, i_base, v_base, slot_base) { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
+vm.i_regs[d_abs as usize] = match vm_exec_getline(vm, mode, aux_off, i_base, v_base, slot_base) { Ok(v) => v, Err(e) => break 'try_12 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(e) => vm_set_err(vm, e), }
 }
@@ -713,25 +675,14 @@ if !vm_store_gl_global_slow(vm, gidx, u64::MAX, lo, hi) {
 return false;
 }
 }
-vm.nr = vm_wrap_add(vm.nr, 1);
-vm.fnr = vm_wrap_add(vm.fnr, 1);
-if (vm.ov_mask & 3) != 0 {
-vm_drop_opt_val(&mut vm.str_pool, &mut vm.nr_ov);
-vm_drop_opt_val(&mut vm.str_pool, &mut vm.fnr_ov);
-vm.ov_mask = vm.ov_mask & 0xfc;
-}
+vm_advance_nr_fnr(vm);
 vm.i_regs[d_abs as usize] = 1;
 return true;
 }
 } else if flags == VM_GL_INTO_VAR_FILE && !vm.safe_mode && vm.prog.aux[aux_off as usize] == VM_TGT_GLOBAL_V {
 let sv: Val = vm.v_regs[(v_base + vm.prog.aux[(aux_off + 4) as usize] as u64) as usize];
 if sv.has_str_id() {
-let sid: StrId = sv.str_id();
-let ts = if sid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, sid)
-} else {
-vm.str_pool.dyn_slice(sid)
-};
+let ts = val_str_slice(sv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
 if let Some(ci) = vm.streams.find_cached_in_file(ts) {
 if !matches!(vm.streams.in_streams[ci as usize].reader.src, ReaderSource::Closed) {
 if let Some((lo, hi)) = take_delimited_for(&mut vm.streams.in_streams[ci as usize].reader, sep, false) {
@@ -777,8 +728,8 @@ return true;
 }
 return arr.shrink_split_tail(pool, count, sip);
 }
-match 'try_16: {
-match vm_split_fill_arr(arr, pool, src, fields, sip) { Ok(v) => v, Err(e) => break 'try_16 Err(e) };
+match 'try_14: {
+match vm_split_fill_arr(arr, pool, src, fields, sip) { Ok(v) => v, Err(e) => break 'try_14 Err(e) };
 Ok(true)
 } { Ok(v) => v, Err(RuntimeError { .. }) => false, }
 }
@@ -838,12 +789,7 @@ let sep_v: Val = vm.v_regs[(sbase + 1) as usize];
 if !sep_v.has_str_id() {
 return false;
 }
-let ssid: StrId = sep_v.str_id();
-let ssl = if ssid.is_const() {
-const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, ssid)
-} else {
-vm.str_pool.dyn_slice(ssid)
-};
+let ssl = val_str_slice(sep_v, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
 if ssl.len() != 1 {
 return false;
 }

@@ -170,16 +170,16 @@ Lang::Html => webmk_core(line, state, spans, MarkupDialect::Html, emit),
 Lang::Xml => webmk_core(line, state, spans, MarkupDialect::Xml, emit),
 Lang::Css => webcss_core(line, state, spans, emit),
 Lang::Json => if emit {
-lex_json_line(line, state, spans);
+lex_json_line(line, spans);
 },
 Lang::Dockerfile => if emit {
-lex_dockerfile_line(line, state, spans);
+lex_dockerfile_line(line, spans);
 },
 Lang::Diff => if emit {
-lex_diff_line(line, state, spans);
+lex_diff_line(line, spans);
 },
 Lang::Ini => if emit {
-lex_ini_line(line, state, spans);
+lex_ini_line(line, spans);
 },
 Lang::Markdown => if emit {
 lex_markdown_line(line, state, spans);

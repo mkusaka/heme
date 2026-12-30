@@ -48,27 +48,6 @@ pub(crate) fn trimmed(d: &[u8]) -> &[u8] {
     &d[..end as usize]
 }
 
-/// One unit of the comparison key. On a trimmed line a run of whitespace
-/// always has a following byte. -b keeps the run but forgets its length.
-#[inline]
-pub(crate) fn unit(line: &[u8], at: &mut u64, o: Options) -> u8 {
-    if matches!(o.space, Space::All | Space::Change) && white(line[*at as usize]) {
-        while *at < line.len() as u64 && white(line[*at as usize]) {
-            *at += 1;
-        }
-        if matches!(o.space, Space::Change) {
-            return b' ';
-        }
-    }
-    let c = line[*at as usize];
-    *at += 1;
-    if o.ignore_case {
-        c.to_ascii_lowercase()
-    } else {
-        c
-    }
-}
-
 pub(crate) fn bytes_eq_icase(a: &[u8], b: &[u8]) -> bool {
     let n = a.len() as u64;
     if n != b.len() as u64 {
@@ -621,11 +600,11 @@ pub(crate) fn compare_indexed(
                 let fb = find_ascii_upper_bytes(mb);
                 if fa == ma.len() as u64 && fb == mb.len() as u64 {
                     return {
-                        let item_25__ = aligned(a, &left, b, &right, h, t, opts.algorithm);
+                        let item_24__ = aligned(a, &left, b, &right, h, t, opts.algorithm);
                         Comparison {
                             left,
                             right,
-                            edits: item_25__,
+                            edits: item_24__,
                             opts,
                         }
                     };

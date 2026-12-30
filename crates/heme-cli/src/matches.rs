@@ -89,8 +89,10 @@ pub fn texts(m: &Matches, cmd: CmdId, field: &str) -> Vec<Str> {
     )
 }
 
-/// 1-based `argv[1..]` indices for each active occurrence of `field` on `cmd` (`0` for
-/// `expand`-injected tokens or default fallbacks), clearing on `--no-<option>` resets.
+/// 1-based `argv[1..]` indices for each value contributed by active occurrences of `field` on
+/// `cmd` (repeating the occurrence's index for multi-arity or delimiter-split hits, and `0` for
+/// `expand`-injected tokens), clearing on `--no-<option>` resets. `env` and declared default
+/// fallbacks have no entry, so an unset or reset field returns `[]`.
 pub fn hit_arg_nos(m: &Matches, cmd: CmdId, field: &str) -> Vec<u64> {
     collect_active::<u64>(
         m,

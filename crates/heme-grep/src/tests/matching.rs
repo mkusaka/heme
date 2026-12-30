@@ -34,16 +34,16 @@ pub fn entry_allowed(e: &heme_walk::Entry, globs: &Vec<heme_walk::Glob>) -> bool
 if !matches!(e.kind, FileKind::File) {
 return false;
 }
-e.depth == 0 || globs.is_empty() || heme_walk::allowed(globs, &e.rel, heme_walk::EntryKind::File)
+e.depth == 0 || globs.is_empty() || heme_walk::allowed(globs, &e.rel.to_str_lossy(), heme_walk::EntryKind::File)
 }
 
 /// Collects every allowed file under `root` via `pkg/walk`, returning the first unreadable path.
 pub fn collect_files(root: &str, opts: &Options, gitignore: heme_walk::GitIgnorePolicy, out: &mut Vec<Str>) -> Option<Str> {
-let mut w: heme_walk::Walk = heme_walk::Walk::new(&walk_opts(&vec![rt::owned(&root)], opts, gitignore));
+let mut w: heme_walk::Walk = heme_walk::Walk::new(walk_opts(&vec![rt::owned(&root)], opts, gitignore));
 loop {
 match w.next() {
 Some(e) => if entry_allowed(&e, &opts.globs) {
-out.push(e.path.clone());
+out.push(e.path.to_str_lossy());
 },
 None => break,
 }
@@ -1672,7 +1672,7 @@ let _layer_37 = EmptyEnv::provide();
 
 walk_opts(&vec![rt::owned(&root)], opts, heme_walk::GitIgnorePolicy::RepoOnly)
 };
-let mut w: heme_walk::Walk = heme_walk::Walk::new(&wo);
+let mut w: heme_walk::Walk = heme_walk::Walk::new(wo);
 loop {
 let next_ev: Option<heme_walk::Entry> = w.next();
 if matches!(w.bad, Some(_)) {
@@ -1686,7 +1686,7 @@ None => break,
 if !entry_allowed(&ev, &opts.globs) {
 continue;
 }
-if search_one_seq(ev.path.as_bytes(), opts, &e, color, PathOrigin::Walked, &mut totals, &mut st_run, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer).map_err(|e| match e { rt::OneOf2::A(e) => rt::OneOf4::A(e), rt::OneOf2::B(e) => rt::OneOf4::C(e) })? {
+if search_one_seq(ev.path.to_str_lossy().as_bytes(), opts, &e, color, PathOrigin::Walked, &mut totals, &mut st_run, &mut scratch, &mut sink, &mut ctx, SinkMode::Buffer).map_err(|e| match e { rt::OneOf2::A(e) => rt::OneOf4::A(e), rt::OneOf2::B(e) => rt::OneOf4::C(e) })? {
 st_run.matched = true;
 if opts.stop_on_match() {
 break;
@@ -4305,5 +4305,59 @@ Ok(())
 t_cleanup(&root);
 end_148__
 }
+});
+}
+
+#[test]
+fn case_folded_character_class_set_ops_and_nested_negations_keep_all_matches() {
+rt::testing::check(|| {
+let ab = "a\nA\nb\nB\n";
+for &pat in ["[ab&&Ab]", "[ab--[^Ab]]", "[[a-b]&&[Ab]]", "[^[^ab][^Ab]]", "[^[^aB]\\P{Lu}]", "[^[^aB][:^upper:]]", "([ab&&Ab])", "[ab&&Ab]+"].iter() {
+assert_eq!(&*whole_out(ab, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), rt::owned(&pat)])?)?, AsRef::<str>::as_ref(&ab));
+assert_eq!(&*whole_out(ab, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), rt::text(&[&"(?i)", &pat])])?)?, AsRef::<str>::as_ref(&ab));
+}
+assert_eq!(&*whole_out("a\n", &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("[ab&&Ab]")])?)?, "a\n");
+assert_eq!(&*whole_out(ab, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("--no-unicode"), Str::lit("[ab&&Ab]")])?)?, AsRef::<str>::as_ref(&ab));
+assert_eq!(&*whole_out(ab, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("-x"), Str::lit("[ab&&Ab]")])?)?, AsRef::<str>::as_ref(&ab));
+assert_eq!(&*whole_out(ab, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("-w"), Str::lit("[ab&&Ab]")])?)?, AsRef::<str>::as_ref(&ab));
+assert_eq!(&*whole_out(ab, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("-c"), Str::lit("[ab&&Ab]")])?)?, "4\n");
+assert_eq!(&*whole_out(ab, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("-v"), Str::lit("[ab&&Ab]")])?)?, "");
+assert_eq!(&*whole_out(ab, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("(?-i)[ab&&Ab]")])?)?, "b\n");
+assert_eq!(&*whole_out(ab, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("(?i:[ab&&Ab])")])?)?, AsRef::<str>::as_ref(&ab));
+assert_eq!(&*whole_out(ab, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("[ab~~Ab]")])?)?, "");
+assert_eq!(&*whole_out(ab, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("[^a&&A]")])?)?, "b\nB\n");
+assert_eq!(&*whole_out(ab, &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("[a-z--A]")])?)?, "b\nB\n");
+assert_eq!(&*whole_out("a\nA\nb\nB\nc\nC\n", &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("-e"), Str::lit("[ab&&Ab]"), Str::lit("-e"), Str::lit("c")])?)?, "a\nA\nb\nB\nc\nC\n");
+assert_eq!(&*whole_out("fooa\nfoob\n", &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("foo[ab&&Ab]")])?)?, "fooa\nfoob\n");
+assert_eq!(&*whole_out("123a\n123b\n", &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("123[ab&&Ab]")])?)?, "123a\n123b\n");
+assert_eq!(&*whole_out("aa\nab\nbb\n", &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("[ab&&Ab]{2}")])?)?, "aa\nab\nbb\n");
+assert_eq!(&*whole_out("a\nb\n", &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("[^[^a\\n][^A\\n]]")])?)?, "a\n");
+// Unicode simple case-fold twins (Kelvin sign U+212A, long s U+017F) on ASCII and Unicode input.
+let kelvin = rt::text::from_scalar(0x212a);
+let long_s = rt::text::from_scalar(0x017f);
+assert_eq!(&*whole_out("k\n", &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), rt::text(&[&"[kb&&", &kelvin, &"b]"])])?)?, "k\n");
+assert_eq!(&*whole_out("s\n", &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), rt::text(&[&"[sb&&", &long_s, &"b]"])])?)?, "s\n");
+assert_eq!(&*whole_out(&rt::text(&[&"k\nK\n", &kelvin, &"\nb\n"]), &argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), rt::text(&[&"[kb&&", &kelvin, &"b]"])])?)?, &*rt::text(&[&"k\nK\n", &kelvin, &"\nb\n"]));
+// --null-data must check NUL-only classes under the effective -i flag.
+let o_nul = argv_opts(&[Str::lit("-i"), Str::lit("--null-data"), Str::lit("[a\\x00&&A\\x00]")])?;
+let _ = Engine::new(&o_nul)?;
+// Under --no-unicode, -i folds ASCII only so 0xE9 and 0xC9 stay distinct raw bytes.
+let o_nu_ok = argv_opts(&[Str::lit("-I"), Str::lit("-N"), Str::lit("-i"), Str::lit("--null-data"), Str::lit("--no-unicode"), Str::lit("[\\x00\\xe9--\\xc9]")])?;
+let e_nu_ok = Engine::new(&o_nu_ok)?;
+let mut raw = Bytes::with_capacity(4);
+rt::push_bytes(&mut raw, &[0xe9, 0, 0xc9, 0]);
+let mut sink = Bytes::with_capacity(16);
+let mut ctx = Ctx::new(0, 0);
+let shape = file_shape(&o_nu_ok);
+let hit = search_whole("a.bin", &o_nu_ok, &e_nu_ok, false, &raw, &mut sink, &mut ctx, &make_paint(b"a.bin", &o_nu_ok, false, shape), shape)?;
+assert!(hit.matched && sink.len() == 2 && (&sink)[0] == 0xe9 && (&sink)[1] == 0);
+for (bad_pat, want_from) in [(Str::lit("[\\x00\\xe9&&\\x00\\xc9]"), 1u64), (Str::lit("[a\\x00--A]"), 2u64), (Str::lit("z|[a\\x00--A]"), 4u64)].iter() {
+let o_bad = argv_opts(&[Str::lit("-i"), Str::lit("--null-data"), Str::lit("--no-unicode"), rt::owned(&bad_pat)])?;
+assert!((match 'try_155: {
+let _ = match Engine::new(&o_bad) { Ok(v) => v, Err(e) => break 'try_155 Err(e) };
+Ok(false)
+} { Ok(v) => v, Err(heme_regex::Refused { from, .. }) => from == *want_from, }));
+}
+Ok(())
 });
 }

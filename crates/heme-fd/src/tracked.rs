@@ -42,7 +42,7 @@ n += 1;
 n + 1
 }
 
-/// Whether any component of `rel` begins with `.`. `RawWalk` never descends into a hidden
+/// Whether any component of `rel` begins with `.`. `Walk.next_raw` never descends into a hidden
 /// directory without `-H` and never yields a hidden entry, so a tracked list hides the same
 /// paths (the root named on the command line is not one of them).
 pub(crate) fn tracked_hidden(rel: &[u8]) -> bool {
@@ -187,11 +187,14 @@ body = &owned;
 let root_raw: Bytes = bytes_from_slice(root.as_bytes());
 let (_base_sep, shown): (Bytes, Bytes) = shown_prefix_for(opts, &root_raw, "", keeps_cwd_prefix(opts));
 let mut printed: Bytes = Bytes::with_capacity(shown.len() + rel.len());
+if shown.is_empty() && !rel.is_empty() && rel[0] == b'-' {
+rt::push_bytes(&mut printed, "./".as_bytes());
+}
 rt::push_bytes(&mut printed, &shown);
 rt::push_bytes(&mut printed, rel);
 owned = printed;
 body = &owned;
-} else if !(keeps_cwd_prefix(opts) || !has_dotslash(joined)) {
+} else if !(keeps_cwd_prefix(opts) || !has_dotslash(joined, rt::path::host_flavor())) {
 body = strip_cwd_display(joined);
 }
 let mut span: Span = Span { lo: 0, hi: 0 };
@@ -302,7 +305,7 @@ if !searched {
 return Ok(1);
 }
 if !opts.exec.is_empty() {
-return Ok(Exec::run_many(&opts.exec, &sink.buf, opts.threads, &opts.base, opts.batch_size));
+return Ok(Exec::run_many(&opts.exec, &sink.buf, opts.threads, &opts.base, opts.batch_size, &opts.path_separator));
 }
 if closed {
 return Ok(0);

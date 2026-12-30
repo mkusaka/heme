@@ -1,6 +1,57 @@
 //! `pkg/tui/engine/place.blood`.
 use crate::*;
 
+/// Leading offset for `extra` free cells under `JUSTIFY_CENTER` or `JUSTIFY_END`.
+#[inline]
+pub(crate) fn justify_start(justify: u8, extra: u64) -> u64 {
+if justify == JUSTIFY_CENTER {
+extra / 2
+} else if justify == JUSTIFY_END {
+extra
+} else {
+0
+}
+}
+
+/// Returns `(start_off, extra_gap, extra_gap_rem)` for distributing `extra_space` across `count`.
+#[inline]
+pub(crate) fn justify_metrics(justify: u8, extra_space: u64, count: u64) -> (u64, u64, u64) {
+let start_off = justify_start(justify, extra_space);
+if justify == JUSTIFY_BETWEEN && count > 1 {
+let slots = count - 1;
+(start_off, extra_space / slots, extra_space % slots)
+} else {
+(start_off, 0, 0)
+}
+}
+
+/// Rounded `JUSTIFY_AROUND` offset for child `child_idx` of `count` (caller ensures `count > 0`).
+#[inline]
+pub(crate) fn justify_around_offset(extra_space: u64, count: u64, child_idx: u64) -> u64 {
+let raw_off = (extra_space * (2 * child_idx + 1) + count) / (2 * count);
+raw_off.min(extra_space)
+}
+
+/// Resolves `(w, h)` of a `Box` child or `Overlay` inside `avail_w x avail_h`.
+#[inline]
+pub(crate) fn resolve_fitted_size(d: &Decl, l: &mut Laid, c: u64, avail_w: u64, avail_h: u64, depth: u64) -> (u64, u64) {
+let ow = resolve_node_w(d, c, l.pref_w[c as usize] as u64, avail_w);
+let pref_h = pref_height_for_width(d, l, c, ow, depth);
+(ow, resolve_node_h(d, c, pref_h, avail_h))
+}
+
+/// Like `resolve_fitted_size`, then re-probes auto width when `c` depends on its resolved height.
+#[inline]
+pub(crate) fn resolve_fitted_size_reprobed(d: &Decl, l: &mut Laid, c: u64, avail_w: u64, avail_h: u64, depth: u64) -> (u64, u64) {
+let (ow0, oh) = resolve_fitted_size(d, l, c, avail_w, avail_h, depth);
+let ow = if matches!(d.w[c as usize], Sizing::Hug) && has_w_dep_h(l, c) {
+resolve_node_w(d, c, width_for_height(d, l, c, oh, depth), avail_w)
+} else {
+ow0
+};
+(ow, oh)
+}
+
 pub(crate) fn place_stack(d: &Decl, l: &mut Laid, i: u64, in_x: i64, in_y: i64, in_w: u64, in_h: u64, horizontal: bool, depth: u64) {
 let st = d.style[i as usize];
 let align = st.cross_align();
@@ -30,23 +81,7 @@ let first = d.first_child[i as usize];
 let (count, gap_eff, gaps_eff, total_main) = solve_main_axis(d, l, first, inner_main, inner_cross, gap, align, horizontal, depth + 1);
 let extra_space = inner_main.saturating_sub(total_main);
 let is_around = justify == JUSTIFY_AROUND && count > 0;
-let start_off = if justify == JUSTIFY_CENTER {
-extra_space / 2
-} else if justify == JUSTIFY_END {
-extra_space
-} else {
-0
-};
-let extra_gap = if justify == JUSTIFY_BETWEEN && count > 1 {
-extra_space / (count - 1)
-} else {
-0
-};
-let extra_gap_rem = if justify == JUSTIFY_BETWEEN && count > 1 {
-extra_space % (count - 1)
-} else {
-0
-};
+let (start_off, extra_gap, extra_gap_rem) = justify_metrics(justify, extra_space, count);
 let mut pos = origin_main + start_off as i64;
 let mut max_cross = 0u64;
 let mut sum_main = 0u64;
@@ -57,7 +92,7 @@ loop {
 let cu = c as u64;
 if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
 let ms = l.main_sz[cu as usize];
-let pref_cross = if horizontal && matches!(d.h[cu as usize], Sizing::Hug) && !(align == ALIGN_STRETCH && is_container(d.kind[cu as usize])) {
+let pref_cross = if horizontal && row_child_uses_wrapped_h(d, cu, align) {
 height_for_width(d, l, cu, ms, depth + 1)
 } else if horizontal {
 l.pref_h[cu as usize] as u64
@@ -68,13 +103,7 @@ l.pref_w[cu as usize] as u64
 };
 let (cross_pos, cross_size) = cross_span_with_pref(d, cu, pref_cross, inner_cross, origin_cross, align, horizontal, true);
 let child_pos = if is_around {
-let raw_off = (extra_space * (2 * child_idx + 1) + count) / (2 * count);
-let around_off = if raw_off > extra_space {
-extra_space
-} else {
-raw_off
-};
-pos + around_off as i64
+pos + justify_around_offset(extra_space, count, child_idx) as i64
 } else {
 pos
 };
@@ -148,15 +177,12 @@ let align = st.cross_align();
 let gap = st.gap as u64;
 let mut sum_h = 0u64;
 let mut count = 0u64;
-let first = d.first_child[i as usize];
-if first != NO_NODE {
-let mut c = first;
-loop {
+let mut c = d.first_child[i as usize];
+while c != NO_NODE {
 let cu = c as u64;
 if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
 let (_cx, cross_w) = cross_span_opt(d, l, cu, avail_w, 0, align, false, false);
-let h_sz = scroll_child_h(d, l, cu, cross_w, inner_h, definite_h, depth);
-sum_h += h_sz;
+sum_h += scroll_child_h(d, l, cu, cross_w, inner_h, definite_h, depth);
 count += 1;
 if stop_on_overflow {
 let gaps_so_far = if count > 1 {
@@ -169,13 +195,7 @@ return sum_h + gaps_so_far;
 }
 }
 }
-let nx = d.next_sibling[cu as usize];
-if nx == NO_NODE {
-break;
-} else {
-c = nx;
-}
-}
+c = d.next_sibling[cu as usize];
 }
 let gaps = if count > 1 {
 gap * (count - 1)
@@ -239,20 +259,17 @@ l.pref_w[i as usize] as u64
 }
 }
 
-/// Returns `(has_cap, cap_h)` when node `i` declares an explicit `Cells` height or `max_h < 65535`.
-pub(crate) fn height_cap(d: &Decl, i: u64) -> (bool, u64) {
-let has_cap = match d.h[i as usize] {
-Sizing::Fixed(_) => true,
-_ => d.max_h[i as usize] < 65535,
-};
-if !has_cap {
-return (false, 0);
-}
+/// Returns the clamped height cap when node `i` declares a fixed height or `max_h < 65535`.
+pub(crate) fn height_cap(d: &Decl, i: u64) -> Option<u64> {
 let cap_raw = match d.h[i as usize] {
 Sizing::Fixed(cells) => cells as u64,
-_ => d.max_h[i as usize] as u64,
+_ => if d.max_h[i as usize] < 65535 {
+d.max_h[i as usize] as u64
+} else {
+return None;
+},
 };
-(true, clamp_axis(cap_raw, d.min_h[i as usize] as u64, d.max_h[i as usize] as u64))
+Some(clamp_axis(cap_raw, d.min_h[i as usize] as u64, d.max_h[i as usize] as u64))
 }
 
 pub(crate) fn child_width_for_height(d: &Decl, l: &mut Laid, cu: u64, alloc_h: u64, depth: u64) -> u64 {
@@ -293,14 +310,13 @@ let res = match kind {
 NodeKind::Scroll => {
 let definite_h = scroll_has_definite_h(d, c);
 let mut maxw = 0u64;
-let first = d.first_child[c as usize];
-if first != NO_NODE {
-let mut ch_i = first;
-loop {
+let mut ch_i = d.first_child[c as usize];
+while ch_i != NO_NODE {
 let cu = ch_i as u64;
 if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
 let h_sz = if !matches!(d.w[cu as usize], Sizing::Fixed(_)) && has_w_dep_h(l, cu) {
-{ let cross_w = l.pref_w[cu as usize] as u64; scroll_child_h(d, l, cu, cross_w, inner_h, definite_h, depth) }
+let pw0 = l.pref_w[cu as usize] as u64;
+scroll_child_h(d, l, cu, pw0, inner_h, definite_h, depth)
 } else {
 0
 };
@@ -309,13 +325,7 @@ if pw > maxw {
 maxw = pw;
 }
 }
-let nx = d.next_sibling[cu as usize];
-if nx == NO_NODE {
-break;
-} else {
-ch_i = nx;
-}
-}
+ch_i = d.next_sibling[cu as usize];
 }
 let extra = if scroll_w_expands(d, c) {
 scroll_bar_extra_w(d, l, c, maxw, alloc_h, ch, depth)
@@ -328,30 +338,13 @@ NodeKind::Box => {
 let bp = layout_base_pref_w(l, c);
 let base_w = bp.saturating_sub(cw);
 let mut maxw = 0u64;
-let first = d.first_child[c as usize];
-if first != NO_NODE {
-let mut ch_i = first;
-loop {
+let mut ch_i = d.first_child[c as usize];
+while ch_i != NO_NODE {
 let cu = ch_i as u64;
 if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
 let oh_c = if !matches!(d.w[cu as usize], Sizing::Fixed(_)) && has_w_dep_h(l, cu) {
-let ow = resolve_child_axis(d.w[cu as usize], l.pref_w[cu as usize] as u64, base_w, d.min_w[cu as usize] as u64, d.max_w[cu as usize] as u64);
-let ow_c = if ow > base_w {
-base_w
-} else {
-ow
-};
-let pref_h = if matches!(d.h[cu as usize], Sizing::Hug) {
-height_for_width(d, l, cu, ow_c, depth + 1)
-} else {
-l.pref_h[cu as usize] as u64
-};
-let oh = resolve_child_axis(d.h[cu as usize], pref_h, inner_h, d.min_h[cu as usize] as u64, d.max_h[cu as usize] as u64);
-if oh > inner_h {
-inner_h
-} else {
+let (_ow, oh) = resolve_fitted_size(d, l, cu, base_w, inner_h, depth + 1);
 oh
-}
 } else {
 0
 };
@@ -360,13 +353,7 @@ if pw > maxw {
 maxw = pw;
 }
 }
-let nx = d.next_sibling[cu as usize];
-if nx == NO_NODE {
-break;
-} else {
-ch_i = nx;
-}
-}
+ch_i = d.next_sibling[cu as usize];
 }
 maxw + cw
 },
@@ -393,9 +380,8 @@ let _ = solve_main_axis(d, l, first, base_w, 0, gap, align, true, depth + 1);
 }
 let mut sumw = 0u64;
 let mut cnt = 0u64;
-if first != NO_NODE {
 let mut ch_i = first;
-loop {
+while ch_i != NO_NODE {
 let cu = ch_i as u64;
 if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
 let child_h = if inner_h > 0 && !matches!(d.w[cu as usize], Sizing::Fixed(_)) && has_w_dep_h(l, cu) {
@@ -408,17 +394,10 @@ row_child_height(d, l, cu, probe_w, inner_h, align, depth + 1)
 } else {
 0
 };
-let pw = child_width_for_height(d, l, cu, child_h, depth);
-sumw += pw;
+sumw += child_width_for_height(d, l, cu, child_h, depth);
 cnt += 1;
 }
-let nx = d.next_sibling[cu as usize];
-if nx == NO_NODE {
-break;
-} else {
-ch_i = nx;
-}
-}
+ch_i = d.next_sibling[cu as usize];
 }
 let gaps = if cnt > 1 {
 gap * (cnt - 1)
@@ -453,14 +432,7 @@ maxw + cw
 },
 _ => l.pref_w[c as usize] as u64,
 };
-let truncated = l.probe_truncated;
-if l.probe_on && !truncated {
-if let Some(mk) = memo_key {
-probe_put(l, mk, res);
-}
-}
-l.probe_truncated = was_trunc || truncated;
-res
+probe_finish(l, memo_key, was_trunc, res)
 }
 
 /// Places a `Scroll` node's children like a vertical stack, unshifted and never shrunk to fit;
@@ -515,23 +487,7 @@ let justify = st.justify();
 if justify != JUSTIFY_START && count > 0 && inner_h > content_h {
 let extra_space = inner_h - content_h;
 let is_around = justify == JUSTIFY_AROUND;
-let start_off = if justify == JUSTIFY_CENTER {
-extra_space / 2
-} else if justify == JUSTIFY_END {
-extra_space
-} else {
-0
-};
-let extra_gap = if justify == JUSTIFY_BETWEEN && count > 1 {
-extra_space / (count - 1)
-} else {
-0
-};
-let extra_gap_rem = if justify == JUSTIFY_BETWEEN && count > 1 {
-extra_space % (count - 1)
-} else {
-0
-};
+let (start_off, extra_gap, extra_gap_rem) = justify_metrics(justify, extra_space, count);
 let mut accum = start_off;
 let mut child_idx = 0u64;
 let mut c = first;
@@ -539,12 +495,7 @@ while c != NO_NODE {
 let cu = c as u64;
 if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
 let shift = if is_around {
-let raw_off = (extra_space * (2 * child_idx + 1) + count) / (2 * count);
-if raw_off > extra_space {
-extra_space
-} else {
-raw_off
-}
+justify_around_offset(extra_space, count, child_idx)
 } else {
 accum
 };
@@ -615,61 +566,14 @@ let align = st.cross_align();
 let justify = st.justify();
 let mut max_w = 0u64;
 let mut max_h = 0u64;
-let first = d.first_child[i as usize];
-if first != NO_NODE {
-let mut c = first;
-loop {
+let mut c = d.first_child[i as usize];
+while c != NO_NODE {
 let cu = c as u64;
 if !matches!(d.kind[cu as usize], NodeKind::Overlay) {
-let ow = resolve_child_axis(d.w[cu as usize], l.pref_w[cu as usize] as u64, inner_w, d.min_w[cu as usize] as u64, d.max_w[cu as usize] as u64);
-let mut ow_c = if ow > inner_w {
-inner_w
-} else {
-ow
-};
-let pref_h = if matches!(d.h[cu as usize], Sizing::Hug) {
-height_for_width(d, l, cu, ow_c, depth + 1)
-} else {
-l.pref_h[cu as usize] as u64
-};
-let oh = resolve_child_axis(d.h[cu as usize], pref_h, inner_h, d.min_h[cu as usize] as u64, d.max_h[cu as usize] as u64);
-let oh_c = if oh > inner_h {
-inner_h
-} else {
-oh
-};
-if matches!(d.w[cu as usize], Sizing::Hug) && has_w_dep_h(l, cu) {
-let pref_w = width_for_height(d, l, cu, oh_c, depth + 1);
-let ow2 = resolve_child_axis(d.w[cu as usize], pref_w, inner_w, d.min_w[cu as usize] as u64, d.max_w[cu as usize] as u64);
-ow_c = if ow2 > inner_w {
-inner_w
-} else {
-ow2
-};
-}
-let h_off = if justify == JUSTIFY_CENTER {
-if inner_w > ow_c {
-(inner_w - ow_c) / 2
-} else {
-0
-}
-} else if justify == JUSTIFY_END {
-inner_w.saturating_sub(ow_c)
-} else {
-0
-};
-let v_off = if align == ALIGN_CENTER {
-if inner_h > oh_c {
-(inner_h - oh_c) / 2
-} else {
-0
-}
-} else if align == ALIGN_END {
-inner_h.saturating_sub(oh_c)
-} else {
-0
-};
-layout_place(d, l, cu, in_x + h_off as i64, in_y + v_off as i64, ow_c, oh_c, depth + 1);
+let (ow_c, oh_c) = resolve_fitted_size_reprobed(d, l, cu, inner_w, inner_h, depth + 1);
+let cx = in_x + justify_start(justify, inner_w.saturating_sub(ow_c)) as i64;
+let cy = in_y + cross_align_offset(inner_h, oh_c, align) as i64;
+layout_place(d, l, cu, cx, cy, ow_c, oh_c, depth + 1);
 if ow_c > max_w {
 max_w = ow_c;
 }
@@ -677,13 +581,7 @@ if oh_c > max_h {
 max_h = oh_c;
 }
 }
-let nx = d.next_sibling[cu as usize];
-if nx == NO_NODE {
-break;
-} else {
-c = nx;
-}
-}
+c = d.next_sibling[cu as usize];
 }
 l.content_w[i as usize] = max_w;
 l.content_h[i as usize] = max_h;
@@ -732,8 +630,7 @@ l.content_h[i as usize] = ih;
 let kind = d.kind[i as usize];
 match kind {
 NodeKind::Row => place_stack(d, l, i, ix, iy, iw, ih, true, depth),
-NodeKind::Col => place_stack(d, l, i, ix, iy, iw, ih, false, depth),
-NodeKind::Overlay => place_stack(d, l, i, ix, iy, iw, ih, false, depth),
+NodeKind::Col | NodeKind::Overlay => place_stack(d, l, i, ix, iy, iw, ih, false, depth),
 NodeKind::Scroll => place_scroll(d, l, i, ix, iy, iw, ih, depth),
 NodeKind::Box => place_box(d, l, i, ix, iy, iw, ih, depth),
 _ => {},
@@ -780,17 +677,7 @@ let ov_count = l.overlays.len() as u64;
 if ov_count > 0 {
 for k in 0..ov_count {
 let ov = l.overlays[k as usize] as u64;
-let mut ow = resolve_overlay_axis(d.w[ov as usize], l.pref_w[ov as usize] as u64, view_w, d.min_w[ov as usize] as u64, d.max_w[ov as usize] as u64);
-let pref_oh = if matches!(d.h[ov as usize], Sizing::Hug) {
-height_for_width(d, l, ov, ow, 0)
-} else {
-l.pref_h[ov as usize] as u64
-};
-let oh = resolve_overlay_axis(d.h[ov as usize], pref_oh, view_h, d.min_h[ov as usize] as u64, d.max_h[ov as usize] as u64);
-if matches!(d.w[ov as usize], Sizing::Hug) && has_w_dep_h(l, ov) {
-let pref_ow = width_for_height(d, l, ov, oh, 0);
-ow = resolve_overlay_axis(d.w[ov as usize], pref_ow, view_w, d.min_w[ov as usize] as u64, d.max_w[ov as usize] as u64);
-}
+let (ow, oh) = resolve_fitted_size_reprobed(d, l, ov, view_w, view_h, 0);
 let max_ox = if view_w > ow {
 (view_w - ow) as i64
 } else {

@@ -1,6 +1,8 @@
 //! `apps/bfzf/cli_path_fidelity_tests.blood`.
 #[allow(unused_imports)]
 use crate::tests_bfzf::*;
+#[allow(unused_imports)]
+use crate::tests_parallel::*;
 use crate::*;
 
 #[test]

@@ -26,11 +26,13 @@ pub(crate) const COMPILE_WORK_BUDGET: u64 = 32768;
 pub(crate) struct Nfa {
 pub(crate) nodes: Vec<Node>,
 pub(crate) star_slots: Vec<u64>,
+pub(crate) open_heads: Vec<u64>,
+pub(crate) eps_visits: u64,
 pub(crate) over: bool,
 }
 
 pub(crate) fn nfa() -> Nfa {
-Nfa { nodes: Vec::new(), star_slots: Vec::new(), over: false }
+Nfa { nodes: Vec::new(), star_slots: Vec::new(), open_heads: Vec::new(), eps_visits: 0, over: false }
 }
 
 /// Append `v`, or record that the budget is spent: `over` keeps every builder to `MAX_NODES`
@@ -78,10 +80,27 @@ pub(crate) exit: u64,
 }
 
 pub(crate) fn open_repeat(n: &mut Nfa, exit: u64) -> Repeat {
-Repeat { head: alt(n, exit, exit), exit }
+let head = alt(n, exit, exit);
+n.open_heads.push(head);
+Repeat { head, exit }
+}
+
+pub(crate) fn drop_open_repeat(n: &mut Nfa, head: u64) {
+let len = n.open_heads.len() as u64;
+for k in 0..len {
+let i = len - 1 - k;
+if n.open_heads[i as usize] == head {
+let last = n.open_heads.pop().expect("pop of an empty buffer");
+if i + 1 < len {
+n.open_heads[i as usize] = last;
+}
+return;
+}
+}
 }
 
 pub(crate) fn close_repeat(n: &mut Nfa, r: Repeat, body: u64) -> u64 {
+drop_open_repeat(n, r.head);
 if n.over || r.head >= n.nodes.len() as u64 {
 return r.head;
 }
@@ -89,21 +108,90 @@ n.nodes[r.head as usize] = Node::Fork { first: body, second: r.exit };
 r.head
 }
 
-/// Reuse an existing single-symbol `mask*` loop with the same `lazy` priority and `to` exit
-/// when one already exists in `n.nodes`. Two copies of `mask* · L(to)` are bisimilar in the
-/// capture-free Thompson NFA, so sharing collapses redundant trailing `.*` tails across branches.
-/// One direct-mapped cache slot per `(mask, to, lazy)` makes the lookup O(1); verifying the
-/// candidate loop means a collision only misses the cache, never shares a different loop.
-pub(crate) fn star_shared(n: &mut Nfa, mask: u64, to: u64, lazy: bool) -> u64 {
-if n.star_slots.is_empty() {
-n.star_slots = vec![0; 256];
+pub(crate) fn eps_enqueue(n: &Nfa, queue: &mut [u64; 64], tail: &mut u64, pc: u64) -> bool {
+if pc >= n.nodes.len() as u64 {
+return false;
 }
+if matches!(n.nodes[pc as usize], Node::Match | Node::Take { .. }) {
+return true;
+}
+for i in 0..*tail {
+if queue[i as usize] == pc {
+return true;
+}
+}
+if *tail >= 64 {
+return false;
+}
+queue[*tail as usize] = pc;
+*tail += 1;
+true
+}
+
+/// Whether `to`'s epsilon frontier is finalized and cannot reach any open repeat head (always a
+/// `Fork { first: exit, second: exit }` in `n.open_heads`). Caps at 64 distinct epsilon nodes per
+/// call and `COMPILE_WORK_BUDGET` cumulative epsilon-node visits per `Nfa`, failing closed.
+pub(crate) fn eps_closed(n: &mut Nfa, to: u64) -> bool {
+if n.over {
+return false;
+}
+if n.open_heads.is_empty() {
+return true;
+}
+let mut queue: [u64; 64] = [0u64; 64];
+let mut tail: u64 = 0;
+if !eps_enqueue(n, &mut queue, &mut tail, to) {
+return false;
+}
+let mut head: u64 = 0;
+while head < tail {
+if n.eps_visits >= COMPILE_WORK_BUDGET {
+return false;
+}
+n.eps_visits += 1;
+let pc = queue[head as usize];
+head += 1;
+match n.nodes[pc as usize] {
+Node::Match | Node::Take { .. } => {},
+Node::Ahead { to: nx, .. } => if !eps_enqueue(n, &mut queue, &mut tail, nx) {
+return false;
+},
+Node::Fork { first, second } => {
+if first == second {
+for i in 0..n.open_heads.len() as u64 {
+if n.open_heads[i as usize] == pc {
+return false;
+}
+}
+}
+if !eps_enqueue(n, &mut queue, &mut tail, first) {
+return false;
+}
+if second != first && !eps_enqueue(n, &mut queue, &mut tail, second) {
+return false;
+}
+},
+}
+}
+true
+}
+
+/// Reuse an existing single-symbol `mask*` loop with the same `lazy` priority and `to` exit when
+/// safe. Greedy heads queue `Take` before `to`, so copies are always bisimilar; lazy heads visit
+/// `to` first, so sharing across an epsilon cycle can prune a second lazy head and is allowed only
+/// when `eps_closed(mut n, to)` holds (no open repeat, or <= 64 epsilon nodes all ending at `Match`
+/// or `Take`). One direct-mapped cache slot per `(mask, to, lazy)` gives O(1) lookup, verified on
+/// hit before running `eps_closed` (lazy entries are only inserted once closed, and only open repeat
+/// heads are ever patched during lowering; a greedy entry's exit precedes `id` so it cannot be a
+/// `Take` looping back to `id`).
+pub(crate) fn star_shared(n: &mut Nfa, mask: u64, to: u64, lazy: bool) -> u64 {
 let h: u64 = mask.wrapping_mul(rt::hash::FNV_PRIME) ^ to.wrapping_mul(rt::hash::FNV_BASIS) ^ (if lazy {
 1
 } else {
 0
 });
 let slot: u64 = (h ^ (h >> 32)) & 255;
+if !n.over && !n.star_slots.is_empty() {
 let entry: u64 = n.star_slots[slot as usize];
 if entry != 0 && entry <= n.nodes.len() as u64 {
 let id: u64 = entry - 1;
@@ -120,6 +208,12 @@ return id;
 }
 }
 }
+}
+if lazy && !eps_closed(n, to) {
+let r = open_repeat(n, to);
+let body = take(n, mask, r.head);
+return close_repeat_lazy(n, r, body);
+}
 let r: Repeat = open_repeat(n, to);
 let body: u64 = take(n, mask, r.head);
 let id: u64 = if lazy {
@@ -127,7 +221,10 @@ close_repeat_lazy(n, r, body)
 } else {
 close_repeat(n, r, body)
 };
-if id < n.nodes.len() as u64 {
+if !n.over && id < n.nodes.len() as u64 {
+if n.star_slots.is_empty() {
+n.star_slots = vec![0; 256];
+}
 n.star_slots[slot as usize] = id + 1;
 }
 id
@@ -467,11 +564,11 @@ finish(&Table { states: states.len() as u64, stride: classes, columns, edges }, 
 /// Equivalence for a partition of Mealy states: the immediate output bit and
 /// the successor partition agree for each input. Keep the stopping state separate.
 pub(crate) fn equivalent(t: &Table, a: u64, b: u64, groups: &Vec<u64>) -> bool {
-let ok: bool = 'find_17: { for k in 0..t.stride {
+let ok: bool = 'find_21: { for k in 0..t.stride {
 let x: u64 = edge(t, a, k);
 let y: u64 = edge(t, b, k);
 if (x & 1) != (y & 1) || groups[(x >> 1) as usize] != groups[(y >> 1) as usize] {
-break 'find_17 false;
+break 'find_21 false;
 }
 }
 true
@@ -480,12 +577,12 @@ ok
 }
 
 pub(crate) fn same_column(t: &Table, groups: &Vec<u64>, reps: &Vec<u64>, a: u64, b: u64) -> bool {
-let ok: bool = 'find_19: { for i in 0..reps.len() as u64 {
+let ok: bool = 'find_23: { for i in 0..reps.len() as u64 {
 let s: u64 = reps[i as usize];
 let x: u64 = edge(t, s, a);
 let y: u64 = edge(t, s, b);
 if (x & 1) != (y & 1) || groups[(x >> 1) as usize] != groups[(y >> 1) as usize] {
-break 'find_19 false;
+break 'find_23 false;
 }
 }
 true
@@ -971,7 +1068,7 @@ true
 /// column name per input class (the last is EOF), one nonempty `stride`-wide edge row per state
 /// (two to 256 states, so a row index fits an `Edge`), and a class map naming only columns the
 /// table holds. Reading the map before checking it is what would trap on a malformed table, so
-/// `reader` asserts this first and a decoder can refuse a hostile table without building one.
+/// `reader` returns `.None` when this is false, and a decoder can check before building a scanner.
 /// A minimized table may merge every class into one column, so `stride` counts from one.
 pub fn reader_tables_valid(t: &Table, alphabet: &Alphabet) -> bool {
 let col_cnt: u64 = t.columns.len() as u64;
@@ -1025,10 +1122,24 @@ true
 /// Map raw classes to compact columns once. For each state, record its longest
 /// contiguous ASCII interval that loops with the same save bit. Mark only edges
 /// with that action. Other self-loops still use the ordinary table walk.
-pub fn reader(t: &Table, alphabet: &Alphabet) -> Scanner {
+/// Returns `.None` when `t` and `alphabet` disagree (failing `reader_tables_valid`)
+/// or the built scanner fails table validation.
+pub fn reader(t: &Table, alphabet: &Alphabet) -> Option<Scanner> {
 // A table and class map that disagree describe no scanner: refuse before the first index
-// (below reads `columns[columns.len() - 1]` and every class) instead of trapping on one.
-assert!(reader_tables_valid(t, alphabet));
+// (build_reader reads `columns[columns.len() - 1]` and every class) instead of trapping.
+if !reader_tables_valid(t, alphabet) {
+return None;
+}
+let s = build_reader(t, alphabet);
+if scanner_tables_valid(&s) {
+Some(s)
+} else {
+None
+}
+}
+
+/// Build a `Scanner` from tables that already satisfy `reader_tables_valid`.
+pub(crate) fn build_reader(t: &Table, alphabet: &Alphabet) -> Scanner {
 let mut a: Alphabet = alphabet.clone();
 for i in 0u64..128 {
 a.ascii[i as usize] = t.columns[alphabet.ascii[i as usize] as u64 as usize];
@@ -1089,10 +1200,7 @@ first[b as usize] = edges[(256 + b) as usize].next() as u16;
 }
 let eof: u64 = 128 + t.columns[t.columns.len() - 1] as u64;
 let Alphabet { ascii: _, pages, cells, .. } = a;
-let s = Scanner { first, eof, edges, pages, cells, runs };
-// A compiler-produced table must satisfy the same invariants as a decoded one.
-assert!(scanner_tables_valid(&s));
-s
+Scanner { first, eof, edges, pages, cells, runs }
 }
 
 /// No scalar: the bytes at a position are not one well-formed UTF-8 scalar, so no class matches.
@@ -1156,8 +1264,8 @@ pub(crate) fn utf8_can_complete(d: &[u8], at: u64) -> bool {
 if at >= d.len() as u64 {
 return false;
 }
-match 'try_66: {
-let _ = match rt::bytes::utf8_step(d, at) { Ok(v) => v, Err(e) => break 'try_66 Err(e) };
+match 'try_70: {
+let _ = match rt::bytes::utf8_step(d, at) { Ok(v) => v, Err(e) => break 'try_70 Err(e) };
 Ok(false)
 } { Ok(v) => v, Err(Malformed { at: bad }) => bad == d.len() as u64, }
 }

@@ -76,6 +76,22 @@ pub const DT_RELRSZ: i64 = 35;
 /// `DT_RELR`: the packed relative relocation table's virtual address.
 pub const DT_RELR: i64 = 36;
 
+pub(crate) const DT_SYMTAB: i64 = 6;
+
+pub(crate) const DT_SYMENT: i64 = 11;
+
+pub(crate) const DT_GNU_HASH: i64 = 0x6FFF_FEF5;
+
+pub(crate) const DT_VERSYM: i64 = 0x6FFF_FFF0;
+
+pub(crate) const ELF64_SYM_BYTES: u64 = 24;
+
+pub(crate) const MAX_ELF_DYN_BYTES: u64 = 65_536;
+
+pub(crate) const MAX_ELF_GNU_CHAIN: u64 = 4_096;
+
+pub(crate) const ELF_VERSYM_HIDDEN: u16 = 0x8000;
+
 /// `SHT_NOTE`: an ELF note section.
 pub const SHT_NOTE: u32 = 7;
 
@@ -597,10 +613,32 @@ pub(crate) fn elf64_vaddr_range_offset(bytes: &[u8], file: &Elf64File, vaddr: u6
 elf64_vaddr_range_offset_mem(bytes, file, vaddr, size, size)
 }
 
-/// The dynamic linking facts: `DT_NEEDED` names, `DT_SONAME`, and the `DT_RELR` presence gate, or
-/// `None` when a `PT_LOAD` or the single `PT_DYNAMIC` table fails validation, lacks `DT_NULL`,
-/// repeats `DT_STRTAB`/`DT_STRSZ`/`DT_SONAME`, or any name cannot be resolved.
-pub fn dynamic_info(bytes: &[u8], file: &Elf64File) -> Option<DynamicInfo> {
+#[derive(Clone, Debug)]
+pub(crate) struct Elf64DynTags {
+pub(crate) strtab_vaddr: Option<u64>,
+pub(crate) strtab_sz: Option<u64>,
+pub(crate) soname_off: Option<u64>,
+pub(crate) needed_offsets: Vec<u64>,
+pub(crate) has_relr: bool,
+pub(crate) relr_size: u64,
+pub(crate) symtab_vaddr: Option<u64>,
+pub(crate) syment: Option<u64>,
+pub(crate) gnu_hash_vaddr: Option<u64>,
+pub(crate) versym_vaddr: Option<u64>,
+pub(crate) dup_sym_tag: bool,
+}
+
+pub(crate) fn elf64_set_sym_tag(slot: &mut Option<u64>, val: u64, dup: &mut bool) {
+if matches!(*slot, Some(_)) {
+*dup = true;
+}
+*slot = Some(val);
+}
+
+/// Shared `PT_LOAD` and single-`PT_DYNAMIC` validator and tag decoder for [[dynamic_info]] and
+/// [[exports_dynamic_symbols]]. Duplicate symbol-table tags set `dup_sym_tag` so `dynamic_info`
+/// keeps its existing contract while export lookup fails closed.
+pub(crate) fn elf64_dynamic_tags(bytes: &[u8], file: &Elf64File, max_bytes: u64) -> Option<Elf64DynTags> {
 if !elf64_load_segments_ok(bytes.len() as u64, file) {
 return None;
 }
@@ -616,7 +654,7 @@ if dyn_count != 1 {
 return None;
 }
 let ph: Phdr = dyn_ph?;
-if ph.p_filesz == 0 || ph.p_filesz % 16 != 0 || ph.p_memsz < ph.p_filesz {
+if ph.p_filesz == 0 || ph.p_filesz > max_bytes || ph.p_filesz % 16 != 0 || ph.p_memsz < ph.p_filesz {
 return None;
 }
 if ph.p_offset > bytes.len() as u64 || ph.p_filesz > bytes.len() as u64 - ph.p_offset {
@@ -635,6 +673,8 @@ let mut soname_off: Option<u64> = None;
 let mut needed_offsets: Vec<u64> = Vec::new();
 let mut has_relr: bool = false;
 let mut relr_size: u64 = 0;
+let (mut symtab_vaddr, mut syment, mut gnu_hash_vaddr, mut versym_vaddr) = (None, None, None, None);
+let mut dup_sym_tag: bool = false;
 let mut saw_null: bool = false;
 let mut i: u64 = 0;
 while i + 16 <= table.len() as u64 {
@@ -668,12 +708,28 @@ needed_offsets.push(val);
 has_relr = true;
 } else if tag == DT_RELRSZ {
 relr_size = val;
+} else if tag == DT_SYMTAB {
+elf64_set_sym_tag(&mut symtab_vaddr, val, &mut dup_sym_tag);
+} else if tag == DT_SYMENT {
+elf64_set_sym_tag(&mut syment, val, &mut dup_sym_tag);
+} else if tag == DT_GNU_HASH {
+elf64_set_sym_tag(&mut gnu_hash_vaddr, val, &mut dup_sym_tag);
+} else if tag == DT_VERSYM {
+elf64_set_sym_tag(&mut versym_vaddr, val, &mut dup_sym_tag);
 }
 i += 16;
 }
 if !saw_null {
 return None;
 }
+Some(Elf64DynTags { strtab_vaddr, strtab_sz, soname_off, needed_offsets, has_relr, relr_size, symtab_vaddr, syment, gnu_hash_vaddr, versym_vaddr, dup_sym_tag })
+}
+
+/// The dynamic linking facts: `DT_NEEDED` names, `DT_SONAME`, and the `DT_RELR` presence gate, or
+/// `None` when a `PT_LOAD` or the single `PT_DYNAMIC` table fails validation, lacks `DT_NULL`,
+/// repeats `DT_STRTAB`/`DT_STRSZ`/`DT_SONAME`, or any name cannot be resolved.
+pub fn dynamic_info(bytes: &[u8], file: &Elf64File) -> Option<DynamicInfo> {
+let Elf64DynTags { strtab_vaddr, strtab_sz, soname_off, needed_offsets, has_relr, relr_size, .. } = elf64_dynamic_tags(bytes, file, u64::MAX)?;
 if matches!(soname_off, None) && needed_offsets.is_empty() {
 return Some(DynamicInfo { needed: Vec::new(), soname: None, has_relr, relr_size });
 }
@@ -706,6 +762,102 @@ total_bytes += s.len() as u64;
 needed.push(s);
 }
 Some(DynamicInfo { needed, soname, has_relr, relr_size })
+}
+
+pub(crate) fn elf64_gnu_sym_matches(bytes: &[u8], file: &Elf64File, symtab_va: u64, versym_va: Option<u64>, strtab_off: u64, strtab_limit: u64, idx: u64, name: &str) -> Option<bool> {
+let sym_off = elf64_vaddr_range_offset(bytes, file, symtab_va, (idx + 1) * ELF64_SYM_BYTES)? + idx * ELF64_SYM_BYTES;
+let bind = bytes[(sym_off + 4) as usize] >> 4u8;
+let vis = bytes[(sym_off + 5) as usize] & 3;
+if (bind != 1 && bind != 2) || (vis != 0 && vis != 3) || u16_le(bytes, sym_off + 6)? == 0 {
+return Some(false);
+}
+if let Some(vva) = versym_va {
+let ver_off = elf64_vaddr_range_offset(bytes, file, vva, (idx + 1) * 2)? + idx * 2;
+let ver = u16_le(bytes, ver_off)?;
+if ver == 0 || (ver & ELF_VERSYM_HIDDEN) != 0 {
+return Some(false);
+}
+}
+let got = elf64_cstr_checked(bytes, strtab_off, strtab_limit, u32_le(bytes, sym_off)? as u64)?;
+Some(got == *name)
+}
+
+/// Whether `file`'s `DT_GNU_HASH` table directly exports every name in `names` as a defined,
+/// default-version, `GLOBAL`/`WEAK`, `DEFAULT`/`PROTECTED` symbol (only `DT_GNU_HASH` is read;
+/// `DT_HASH`-only images answer `.None`). Shares `PT_LOAD`/`PT_DYNAMIC` validation with
+/// [[dynamic_info]] and answers `.None` when required headers, tags, or a probed chain, symbol,
+/// version, or string entry are absent, duplicated, malformed, or over bounds (`PT_DYNAMIC` >
+/// 64 KiB, chain > 4,096). Validates the table before returning `.Some(true)` on empty `names`,
+/// and returns `.Some(false)` on the first missing or non-exported name.
+pub fn exports_dynamic_symbols(bytes: &[u8], file: &Elf64File, names: &[Str]) -> Option<bool> {
+let tags = elf64_dynamic_tags(bytes, file, MAX_ELF_DYN_BYTES)?;
+if tags.dup_sym_tag || tags.syment != Some(ELF64_SYM_BYTES) {
+return None;
+}
+let (symtab_va, gnu_va, str_sz) = (tags.symtab_vaddr?, tags.gnu_hash_vaddr?, tags.strtab_sz?);
+let strtab_off = elf64_vaddr_range_offset(bytes, file, tags.strtab_vaddr?, str_sz)?;
+let _ = elf64_vaddr_range_offset(bytes, file, symtab_va, ELF64_SYM_BYTES)?;
+if let Some(vva) = tags.versym_vaddr {
+let _ = elf64_vaddr_range_offset(bytes, file, vva, 2)?;
+}
+let gh_off = elf64_vaddr_range_offset(bytes, file, gnu_va, 16)?;
+let nbuckets = u32_le(bytes, gh_off)? as u64;
+let symoffset = u32_le(bytes, gh_off + 4)? as u64;
+let bloom_size = u32_le(bytes, gh_off + 8)? as u64;
+let bloom_shift = u32_le(bytes, gh_off + 12)?;
+if nbuckets == 0 || bloom_size == 0 || (bloom_size & (bloom_size - 1)) != 0 || bloom_shift >= 32 {
+return None;
+}
+let buckets_rel = 16 + bloom_size * 8;
+let chains_rel = buckets_rel + nbuckets * 4;
+if elf64_vaddr_range_offset(bytes, file, gnu_va, chains_rel)? != gh_off {
+return None;
+}
+for name in names.iter() {
+let mut h64: u64 = 5381;
+for i in 0u64..name.len() as u64 {
+h64 = (h64 * 33 + name.as_bytes()[i as usize] as u64) & 0xFFFF_FFFF;
+}
+let h = h64 as u32;
+let word = u64_le(bytes, gh_off + 16 + ((h64 >> 6u64) & (bloom_size - 1)) * 8)?;
+let mask = (1u64 << (h64 & 63)) | (1u64 << ((h >> bloom_shift) as u64 & 63));
+if (word & mask) != mask {
+return Some(false);
+}
+let mut idx = u32_le(bytes, gh_off + buckets_rel + (h64 % nbuckets) * 4)? as u64;
+if idx == 0 {
+return Some(false);
+}
+if idx < symoffset {
+return None;
+}
+let (mut found, mut ended, mut steps) = (false, false, 0u64);
+while steps < MAX_ELF_GNU_CHAIN {
+let delta = idx - symoffset;
+if elf64_vaddr_range_offset(bytes, file, gnu_va, chains_rel + (delta + 1) * 4)? != gh_off {
+return None;
+}
+let ch = u32_le(bytes, gh_off + chains_rel + delta * 4)?;
+if (ch | 1) == (h | 1) && elf64_gnu_sym_matches(bytes, file, symtab_va, tags.versym_vaddr, strtab_off, strtab_off + str_sz, idx, name)? {
+found = true;
+break;
+}
+if (ch & 1) != 0 {
+ended = true;
+break;
+}
+idx += 1;
+steps += 1;
+}
+if !found {
+return if ended {
+Some(false)
+} else {
+None
+};
+}
+}
+Some(true)
 }
 
 /// Strips a leading `GLIBC_` from `name`.

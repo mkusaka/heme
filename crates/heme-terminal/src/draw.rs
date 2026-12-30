@@ -1,18 +1,6 @@
 //! `pkg/terminal/draw.blood`.
 use crate::*;
 
-pub(crate) fn tg_blank_at(g: &mut Grid, idx: u64) -> bool {
-let oa: u64 = g.next_a[idx as usize];
-let ob: u64 = g.next_b[idx as usize];
-if oa != BLANK_A || ob != BLANK_B {
-g.next_a[idx as usize] = BLANK_A;
-g.next_b[idx as usize] = BLANK_B;
-true
-} else {
-false
-}
-}
-
 #[inline]
 pub(crate) fn tg_blank_wide_left(g: &mut Grid, base: u64, col: u64) -> bool {
 if col == 0 || unpack_width(g.next_a[(base + col) as usize]) != 0 {
@@ -23,7 +11,7 @@ let mut k: u64 = col;
 while k > 0 {
 k = k - 1;
 let kw: u8 = unpack_width(g.next_a[(base + k) as usize]);
-if tg_blank_at(g, base + k) {
+if tb_blank_keep_bg(g, base + k) {
 dirty = true;
 }
 if kw != 0 {
@@ -41,7 +29,7 @@ return false;
 }
 let mut dirty: bool = false;
 while k < cols && unpack_width(g.next_a[(base + k) as usize]) == 0 {
-if tg_blank_at(g, base + k) {
+if tb_blank_keep_bg(g, base + k) {
 dirty = true;
 }
 k += 1;
@@ -380,7 +368,8 @@ j
 
 /// Writes the ASCII bytes `s[from..to]` as width-1 cells from column `x` of `row`, clipped to
 /// columns `cx0..cx1`, as `tg_put_w1_in_clip` would one by one: a wide glyph split by a cell
-/// has its other half blanked, and the row is marked damaged when a cell changed.
+/// has its other half blanked while preserving its background, and the row is marked damaged
+/// when a cell changed.
 ///
 /// At `let dirty: bool = {`: The row is borrowed once and written in place; a cell a call
 /// (four `buf` reads and writes and the damage mark) cost about 75 instructions a cell.
@@ -413,9 +402,10 @@ let mut k: u64 = lo;
 while k > 0 {
 k = k - 1;
 let kw: u8 = unpack_width(na[k as usize]);
-d = d | (na[k as usize] ^ BLANK_A) | (nb[k as usize] ^ BLANK_B);
+let keep_b: u64 = nb[k as usize] & BACKGROUND_MASK;
+d = d | (na[k as usize] ^ BLANK_A) | (nb[k as usize] ^ keep_b);
 na[k as usize] = BLANK_A;
-nb[k as usize] = BLANK_B;
+nb[k as usize] = keep_b;
 if kw != 0 {
 break;
 }
@@ -424,9 +414,10 @@ break;
 if hi < cols && unpack_width(na[hi as usize]) == 0 {
 let mut k: u64 = hi;
 while k < cols && unpack_width(na[k as usize]) == 0 {
-d = d | (na[k as usize] ^ BLANK_A) | (nb[k as usize] ^ BLANK_B);
+let keep_b: u64 = nb[k as usize] & BACKGROUND_MASK;
+d = d | (na[k as usize] ^ BLANK_A) | (nb[k as usize] ^ keep_b);
 na[k as usize] = BLANK_A;
-nb[k as usize] = BLANK_B;
+nb[k as usize] = keep_b;
 k += 1;
 }
 }
@@ -912,7 +903,7 @@ fill_rect(g, rect(col, r.y as u64 + 1, 1, r.h as u64 - 2), rt::text::Char(gl.ver
 pub(crate) fn tb_blank_keep_bg(g: &mut Grid, idx: u64) -> bool {
 let oa: u64 = g.next_a[idx as usize];
 let ob: u64 = g.next_b[idx as usize];
-let nb: u64 = ob & 0xffff_ffff_0000_0000;
+let nb: u64 = ob & BACKGROUND_MASK;
 if oa != BLANK_A || ob != nb {
 g.next_a[idx as usize] = BLANK_A;
 g.next_b[idx as usize] = nb;
@@ -1014,10 +1005,11 @@ let w: u64 = if skip >= src || x >= right {
 if w == 0 || row < g.clip.y as u64 || row >= g.clip.y as u64 + g.clip.h as u64 || row >= g.rows {
 0
 } else {
-let base: u64 = row * g.cols + x;
+let row_start: u64 = row * g.cols;
+let base: u64 = row_start + x;
 let end: u64 = base + w;
-let cut_head: bool = x > 0 && unpack_width(g.next_a[base as usize]) == 0;
-let cut_tail: bool = x + w < g.cols && unpack_width(g.next_a[end as usize]) == 0;
+let head: bool = tg_blank_wide_left(g, row_start, x);
+let tail: bool = { let col = x + w - 1; let cols = g.cols; tg_blank_wide_right(g, row_start, col, cols) };
 let (raw_changed, has_w3, has_pool) = {
 let na = slice_u64(&g.next_a, base, end);
 let nb = slice_u64(&g.next_b, base, end);
@@ -1074,32 +1066,6 @@ false
 } else {
 false
 };
-let mut head: bool = false;
-if cut_head {
-let row_start: u64 = row * g.cols;
-let mut k: u64 = base;
-while k > row_start {
-k = k - 1;
-let kw: u8 = unpack_width(g.next_a[k as usize]);
-if tb_blank_keep_bg(g, k) {
-head = true;
-}
-if kw != 0 {
-break;
-}
-}
-}
-let mut tail: bool = false;
-if cut_tail {
-let row_end: u64 = (row + 1) * g.cols;
-let mut k: u64 = end;
-while k < row_end && unpack_width(g.next_a[k as usize]) == 0 {
-if tb_blank_keep_bg(g, k) {
-tail = true;
-}
-k += 1;
-}
-}
 let cut_right = skip + w < a.len() as u64 && unpack_width(a[(skip + w) as usize]) == 0;
 let lw: u8 = unpack_width(a[skip as usize]);
 let rw: u8 = unpack_width(a[(skip + w - 1) as usize]);
@@ -1134,5 +1100,145 @@ if span_changed || head || tail {
 mark_row_damaged(g, row);
 }
 w
+}
+}
+
+#[inline]
+pub(crate) fn blend_known_color(raw: u32, overlay: heme_ui_tokens::PackedColor, alpha: u8) -> Option<u32> {
+let tag = raw >> 24;
+let base = if tag == COLOR_TAG_RGB {
+heme_ui_tokens::PackedColor::from_raw(raw)
+} else if tag == COLOR_TAG_ANSI || tag == COLOR_TAG_PALETTE {
+heme_ui_tokens::PackedColor::hex(cap_rgb(raw & 0xff))
+} else {
+return None;
+};
+Some(base.tint(overlay, alpha).raw())
+}
+
+#[inline]
+pub(crate) fn blend_bg(raw_bg: u32, overlay: heme_ui_tokens::PackedColor, alpha: u8, blended_backdrop: u32) -> u32 {
+if raw_bg == 0 {
+blended_backdrop
+} else {
+blend_known_color(raw_bg, overlay, alpha).unwrap_or(raw_bg)
+}
+}
+
+#[inline]
+pub(crate) fn blend_cell_lanes(oa: u64, ob: u64, placeholder: bool, overlay: heme_ui_tokens::PackedColor, alpha: u8, blended_backdrop: u32) -> (u64, bool) {
+if alpha == 255 {
+let ov = overlay.raw() as u64;
+let fg = if placeholder {
+ob & 0xffff_ffff
+} else {
+ov
+};
+return (fg | (ov << 32), false);
+}
+if placeholder {
+let nbg = blend_bg(unpack_bg_raw(ob), overlay, alpha, blended_backdrop);
+return ((ob & 0xffff_ffff) | ((nbg as u64) << 32), false);
+}
+let rev_bit = (heme_ui_tokens::ATTR_REVERSE as u64) << ATTR_SHIFT;
+if ob == 0 && (oa & rev_bit) != 0 {
+return (0, true);
+}
+let raw_fg = unpack_fg_raw(ob);
+let nfg = if raw_fg == 0 {
+0
+} else {
+blend_known_color(raw_fg, overlay, alpha).unwrap_or(raw_fg)
+};
+let nbg = blend_bg(unpack_bg_raw(ob), overlay, alpha, blended_backdrop);
+(nfg as u64 | ((nbg as u64) << 32), raw_fg == 0)
+}
+
+#[inline]
+pub(crate) fn wide_span_end(g: &Grid, base: u64, c: u64, w: u8) -> u64 {
+let mut span_end = c + 1;
+if w == 2 {
+while span_end < g.cols && unpack_width(g.next_a[(base + span_end) as usize]) == 0 {
+span_end += 1;
+}
+}
+span_end
+}
+
+/// Source-over alpha-blends `rgb24` (`0x00RRGGBB`) at `alpha` (`0..=255`) over `area`, clipped to
+/// `g.clip` and the grid bounds, keeping existing glyphs intact (use `clear_rect` for an opaque
+/// space fill). Both `rgb24` and `backdrop_rgb24` are packed `0x00RRGGBB` values (upper 8 bits are
+/// masked off). `alpha == 0` is a no-op. For non-RGB cells with `alpha < 255`, ANSI and 256-color
+/// palette entries resolve their low byte through the standard 256-color table (matching
+/// `unpack_color` and the encoder) and blend to RGB; a canonical default foreground (`raw == 0`)
+/// stays default and gains `ATTR_DIM` because the terminal's default foreground RGB is unknown,
+/// including under `ATTR_REVERSE` where a default foreground renders as the background (when both
+/// lanes are default under `ATTR_REVERSE`, both stay default with `ATTR_DIM`); otherwise a
+/// canonical default background blends against `backdrop_rgb24`; any other non-RGB color tag stays
+/// unchanged. At `alpha == 255`, both lanes become `rgb24` (as RGB) except placeholder
+/// foregrounds. Wide glyphs straddling either clipped horizontal edge are skipped without mutating
+/// cells outside the clipped region; enclosed wide glyphs share their blended color lane and
+/// `ATTR_DIM` with trailing continuations. Valid width-1 Kitty Unicode placeholder cells
+/// (`is_kitty_placeholder`) keep their foreground image ID and never gain `ATTR_DIM`.
+pub fn blend_rect(g: &mut Grid, area: heme_ui_tokens::Area, rgb24: u32, alpha: u8, backdrop_rgb24: u32) {
+if alpha == 0 || g.cols == 0 || g.rows == 0 {
+return;
+}
+let vis = rect_intersect(rect_intersect(area, g.clip), rect(0, 0, g.cols, g.rows));
+if rect_empty(vis) {
+return;
+}
+let x0 = vis.x as u64;
+let x1 = x0 + vis.w as u64;
+let y0 = vis.y as u64;
+let y1 = y0 + vis.h as u64;
+let overlay = heme_ui_tokens::PackedColor::hex(rgb24);
+let blended_backdrop = if alpha == 255 {
+overlay.raw()
+} else {
+heme_ui_tokens::PackedColor::hex(backdrop_rgb24).tint(overlay, alpha).raw()
+};
+let dim_bit = (heme_ui_tokens::ATTR_DIM as u64) << ATTR_SHIFT;
+let cols = g.cols;
+for r in y0..y1 {
+let base = r * cols;
+let mut changed = false;
+let mut c = x0;
+while c < x1 {
+let idx = base + c;
+let oa = g.next_a[idx as usize];
+let w = unpack_width(oa);
+if w == 0 {
+c += 1;
+continue;
+}
+let span_end = wide_span_end(g, base, c, w);
+if span_end > x1 {
+c = span_end;
+continue;
+}
+let ob = g.next_b[idx as usize];
+let placeholder = is_kitty_placeholder(&g.pool, oa);
+let (nb, add_dim) = blend_cell_lanes(oa, ob, placeholder, overlay, alpha, blended_backdrop);
+for k in c..span_end {
+let ki = base + k;
+if g.next_b[ki as usize] != nb {
+g.next_b[ki as usize] = nb;
+changed = true;
+}
+if add_dim {
+let ka = g.next_a[ki as usize];
+let na = ka | dim_bit;
+if na != ka {
+g.next_a[ki as usize] = na;
+changed = true;
+}
+}
+}
+c = span_end;
+}
+if changed {
+mark_row_damaged(g, r);
+}
 }
 }

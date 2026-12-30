@@ -77,8 +77,8 @@ pub(crate) fn env_program() -> Option<Str> {
 }
 
 /// Matches the process's own raw OS-byte command line (`std.os.args_bytes()`) and environment
-/// fallbacks against `spec`, sampling `env` before checking required arguments. Needs only
-/// `std.sys.Env` (zero `.Ffi`).
+/// fallbacks against `spec`, sampling `env` before checking relations and required arguments.
+/// Needs only `std.sys.Env` (zero `.Ffi`).
 pub fn match_env_bytes(spec: Spec) -> Result<Matches, Usage> {
     let raw: Vec<Bytes> = rt::os::args_bytes();
     let vals: Vec<EnvVal> = env_snapshot(&spec);
@@ -189,33 +189,31 @@ pub(crate) fn completion_usage(s: &Spec, cmd: u64, shell: &str) -> Usage {
     }
 }
 
-/// Prints `u` (help to standard output, an error to standard error) and returns the exit code
-/// to end with: `catch { u => cli.report(u) }` in `main`. Needs only `std.sys.Stdio`, so a CLI
-/// reports usage without `std.os.Libc` and the FFI capability cliff.
+/// Prints `u` (help, version, or completions when `code == 0` to standard output; non-zero errors
+/// to standard error) and returns the exit code to end with: `catch { u => cli.report(u) }` in
+/// `main`. Needs only `std.sys.Stdio`, so a CLI reports usage without `std.os.Libc` and the FFI
+/// capability cliff.
+///
+/// When `code == 0`, writes via [[std.sys.Stdio.write_out_or_broken_pipe]]: returns `0` on
+/// success or `std.sys.IoKind.BrokenPipe`, and returns `1` without writing to standard error on
+/// any other `std.sys.IoError`. Callers that want a program-prefixed diagnostic or another exit
+/// code can handle `u.code == 0` with `write_out_or_broken_pipe` directly. Inherited `SIGPIPE`
+/// disposition is unchanged; see [[std.sys.Stdio.write_out_or_broken_pipe]] for ignoring
+/// `SIGPIPE` on POSIX so a closed reader yields `BrokenPipe` instead of ending the process.
 pub fn report(u: Usage) -> u8 {
     let code: u8 = u.code;
     let text: Str = show(u);
     if code == 0 {
-        let _ = write_out(&text);
+        // Both `true` (written) and `false` (`BrokenPipe`) keep exit code `0`.
+        let _ = match rt::sys::stdio::write_out_or_broken_pipe(text.as_bytes()) {
+            Ok(v) => v,
+            Err(IoError { .. }) => return 1,
+        };
     } else {
         // `show` ends an error with one newline; `eprintln` writes that newline itself.
         rt::sys::stdio::eprintln(&rt::text::trim_end(&text));
     }
     code
-}
-
-/// Writes `text` to standard output, returning `false` on any I/O failure.
-pub(crate) fn write_out(text: &str) -> bool {
-    match 'try_2: {
-        match rt::sys::stdio::write_out(text.as_bytes()) {
-            Ok(v) => v,
-            Err(e) => break 'try_2 Err(e),
-        };
-        Ok(true)
-    } {
-        Ok(v) => v,
-        Err(IoError { .. }) => false,
-    }
 }
 
 /// The complete text `u` prints: the page, version line, completion script, or the
@@ -226,7 +224,7 @@ pub fn show(u: Usage) -> Str {
 
 /// A pre-scanned negation of `arg`: a reset with `.None` text for a value option, a reset with
 /// `"false"` text for a count flag, or `"false"` for a boolean flag, matching [[push_negation]].
-pub(crate) fn prescan_negation(s: &Spec, arg: u64, shown: &str) -> Hit {
+pub(crate) fn prescan_negation(s: &Spec, arg: u64, shown: &str, arg_no: u64) -> Hit {
     let a = &s.args[arg as usize];
     let reset = arg_negates_as_reset(a);
     Hit {
@@ -234,9 +232,9 @@ pub(crate) fn prescan_negation(s: &Spec, arg: u64, shown: &str) -> Hit {
         text: negation_text(a),
         shown: rt::owned(&shown),
         reset,
+        arg_no,
         after_double_dash: false,
         extra: Vec::new(),
-        arg_no: 0,
         raw: None,
         raw_extra: Vec::new(),
     }
@@ -251,6 +249,7 @@ pub(crate) struct HeldHit {
     pub(crate) need: u64,
     pub(crate) text: Option<Str>,
     pub(crate) extra: Vec<Str>,
+    pub(crate) arg_no: u64,
 }
 
 /// The hit a held argument records, keeping every value word collected so far.
@@ -260,9 +259,9 @@ pub(crate) fn held_hit(h: HeldHit) -> Hit {
         text: h.text,
         shown: h.shown,
         extra: h.extra,
+        arg_no: h.arg_no,
         after_double_dash: false,
         reset: false,
-        arg_no: 0,
         raw: None,
         raw_extra: Vec::new(),
     }
@@ -273,6 +272,7 @@ pub(crate) fn held_hit(h: HeldHit) -> Hit {
 pub(crate) struct PrescanState {
     pub(crate) out: Vec<Hit>,
     pub(crate) held: Option<HeldHit>,
+    pub(crate) arg_no: u64,
 }
 
 pub(crate) fn record_prescan_take(
@@ -284,18 +284,20 @@ pub(crate) fn record_prescan_take(
     tok_str: &str,
     inline_at: u64,
 ) {
+    let arg_no = ps.arg_no;
     match take {
         OptTake::Inline(more) => {
             let first: Str = Str::from(&tok_str[inline_at as usize..tok_str.len()]);
             if more == 0 {
+                let text: Option<Str> = Some(first);
                 ps.out.push(Hit {
                     arg: at_arg(arg),
-                    text: Some(first),
+                    text,
                     shown: rt::owned(&shown),
+                    arg_no,
                     after_double_dash: false,
                     extra: Vec::new(),
                     reset: false,
-                    arg_no: 0,
                     raw: None,
                     raw_extra: Vec::new(),
                 });
@@ -306,18 +308,20 @@ pub(crate) fn record_prescan_take(
                     need: more,
                     text: Some(first),
                     extra: Vec::with_capacity(more as usize),
+                    arg_no,
                 });
             }
         }
         OptTake::Fallback => {
+            let text: Option<Str> = Some(s.args[arg as usize].opts.default_missing.clone());
             ps.out.push(Hit {
                 arg: at_arg(arg),
-                text: Some(s.args[arg as usize].opts.default_missing.clone()),
+                text,
                 shown: rt::owned(&shown),
+                arg_no,
                 after_double_dash: false,
                 extra: Vec::new(),
                 reset: false,
-                arg_no: 0,
                 raw: None,
                 raw_extra: Vec::new(),
             });
@@ -328,10 +332,10 @@ pub(crate) fn record_prescan_take(
                     arg: at_arg(arg),
                     text: None,
                     shown: rt::owned(&shown),
+                    arg_no,
                     after_double_dash: false,
                     extra: Vec::new(),
                     reset: false,
-                    arg_no: 0,
                     raw: None,
                     raw_extra: Vec::new(),
                 });
@@ -347,6 +351,7 @@ pub(crate) fn record_prescan_take(
                     need,
                     text: None,
                     extra: extra_buf,
+                    arg_no,
                 });
             }
         }
@@ -361,9 +366,11 @@ pub(crate) fn handle_prescan_step(
     tok_str: &str,
 ) -> bool {
     let raw = tok_str.as_bytes();
+    let arg_no = ps.arg_no;
     match step_argv(s, st, raw, true, tok_str) {
         StepEvent::ValueWord => {
             if let Some(mut h) = std::mem::replace(&mut ps.held, None) {
+                h.arg_no = arg_no;
                 if matches!(h.text, None) {
                     h.text = Some(rt::owned(&tok_str));
                 } else {
@@ -381,14 +388,15 @@ pub(crate) fn handle_prescan_step(
         StepEvent::EndOfOpts => false,
         StepEvent::ExactFlag { arg, budget_ok } => {
             if s.args[arg as usize].opts.prescan {
+                let shown = rt::owned(&tok_str);
                 ps.out.push(Hit {
                     arg: at_arg(arg),
                     text: None,
-                    shown: rt::owned(&tok_str),
+                    shown,
+                    arg_no,
                     after_double_dash: false,
                     extra: Vec::new(),
                     reset: false,
-                    arg_no: 0,
                     raw: None,
                     raw_extra: Vec::new(),
                 });
@@ -420,10 +428,10 @@ pub(crate) fn handle_prescan_step(
                     arg: at_arg(arg),
                     text,
                     shown,
+                    arg_no,
                     after_double_dash: false,
                     extra: Vec::new(),
                     reset: false,
-                    arg_no: 0,
                     raw: None,
                     raw_extra: Vec::new(),
                 });
@@ -449,14 +457,11 @@ pub(crate) fn handle_prescan_step(
         }
         StepEvent::LongNegated { arg, parts } => {
             if s.args[arg as usize].opts.prescan {
-                ps.out.push(prescan_negation(
-                    s,
-                    arg,
-                    &rt::text(&[
-                        &"--",
-                        &&tok_str[parts.name_at as usize..parts.name_end as usize],
-                    ]),
-                ));
+                let shown = rt::text(&[
+                    &"--",
+                    &&tok_str[parts.name_at as usize..parts.name_end as usize],
+                ]);
+                ps.out.push(prescan_negation(s, arg, &shown, arg_no));
             }
             true
         }
@@ -467,14 +472,15 @@ pub(crate) fn handle_prescan_step(
             budget_ok,
         } => {
             if s.args[arg as usize].opts.prescan {
+                let shown = rt::text(&[&"-", &&tok_str[at as usize..next as usize]]);
                 ps.out.push(Hit {
                     arg: at_arg(arg),
                     text: None,
-                    shown: rt::text(&[&"-", &&tok_str[at as usize..next as usize]]),
+                    shown,
+                    arg_no,
                     after_double_dash: false,
                     extra: Vec::new(),
                     reset: false,
-                    arg_no: 0,
                     raw: None,
                     raw_extra: Vec::new(),
                 });
@@ -506,6 +512,7 @@ pub(crate) fn handle_prescan_step(
                     s,
                     arg,
                     &rt::text(&[&"-", &&tok_str[at as usize..next as usize]]),
+                    arg_no,
                 ));
             }
             true
@@ -532,12 +539,15 @@ pub(crate) fn handle_prescan_step(
 /// counts as that argument's off state; a flag in a short cluster records no value;
 /// `--completions` spends its shell word; a hyphen operand (`-7`) fills its positional; a
 /// `trailing_var_arg` positional stops the scan at its first operand; and scanning stops at
-/// `--`, or where an `expand` cycle spends the expansion budget.
+/// `--`, or where an `expand` cycle spends the expansion budget. Each hit sets `arg_no` to the
+/// 1-based index in `args` of its last consumed token (`0` when `expand`-injected), matching
+/// [[cli.matches]].
 pub fn prescan(s: &Spec, args: &[Str]) -> Vec<Hit> {
     let mut st: StepState = step_state_new(s);
     let mut ps: PrescanState = PrescanState {
         out: Vec::new(),
         held: None,
+        arg_no: 0,
     };
     let mut cur_injected: Str = Str::new();
     let mut cur_arg_idx: u64 = 0;
@@ -555,6 +565,7 @@ pub fn prescan(s: &Spec, args: &[Str]) -> Vec<Hit> {
                 cur_is_injected = false;
             }
         }
+        ps.arg_no = if cur_is_injected { 0 } else { cur_arg_idx + 1 };
         let keep: bool = if cur_is_injected {
             handle_prescan_step(s, &mut ps, &mut st, &cur_injected)
         } else {
@@ -1060,7 +1071,7 @@ pub(crate) fn matches_core(
         st.cmd = def;
         st.path.push(st.cmd);
     }
-    relations(&spec, &ms.hits, st.cmd)?;
+    relations(&spec, &ms.hits, &env_vals, &st.path, st.cmd)?;
     if !early_exit_hit(&spec, &ms.hits) {
         let n_args: u64 = spec.args.len() as u64;
         let mut hit_counts: Vec<u64> = Vec::new();

@@ -896,7 +896,7 @@ pub fn abort_session(s: &mut Session) -> Result<(), Error> {
             },
             mark: None,
             saved: None,
-            batch: false,
+            batch: FtsBatchPhase::Off,
         };
         {
             let hash_key = s.hash_key;

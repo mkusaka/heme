@@ -351,10 +351,6 @@ pub fn eval_unicode(
     Ok(Val::Int(sqlite_utf8_read(s, 0).0 as i64))
 }
 
-pub fn random_word(seed: u64) -> u64 {
-    splitmix_mix(seed.wrapping_add(SPLITMIX_GAMMA))
-}
-
 pub fn eval_core(
     q: &Query,
     row: &RowView<'_>,
@@ -390,11 +386,7 @@ pub fn eval_core(
         CoreFn::TotalChanges => Ok(Val::Int(row.sql.total_changes)),
         CoreFn::LastInsertRowid => Ok(Val::Int(row.sql.last_insert_rowid)),
         CoreFn::SqliteVersion => computed(b"3.55.0", true, tmp),
-        CoreFn::Random => {
-            let seed: u64 =
-                clock_mono_ns() ^ (clock_wall_ns() as u64).wrapping_mul(0x9e3779b97f4a7c15);
-            Ok(Val::Int(random_word(seed) as i64))
-        }
+        CoreFn::Random => Ok(Val::Int(crate::random::rng_next_i64(row.sql.rng)?)),
         CoreFn::RandomBlob => {
             let nval = arg_at(q, row, args, 0, tmp)?;
             let nbuf = row.buf(q, tmp);
@@ -409,32 +401,7 @@ pub fn eval_core(
             let count = mut_n as u64;
             let at = tmp.len() as u64;
             check_tmp_fit(at, count)?;
-            let mut seed: u64 =
-                clock_mono_ns() ^ (clock_wall_ns() as u64).wrapping_mul(0x9e3779b97f4a7c15);
-            let _ = write_spare(tmp, count, |sw: &mut SpareWriter| {
-                let mut k: u64 = 0;
-                while k + 8 <= count {
-                    seed = seed.wrapping_add(SPLITMIX_GAMMA);
-                    let w = splitmix_mix(seed);
-                    sw.push((w >> 56u64) as u8);
-                    sw.push((w >> 48u64) as u8);
-                    sw.push((w >> 40u64) as u8);
-                    sw.push((w >> 32u64) as u8);
-                    sw.push((w >> 24u64) as u8);
-                    sw.push((w >> 16u64) as u8);
-                    sw.push((w >> 8u64) as u8);
-                    sw.push(w as u8);
-                    k += 8;
-                }
-                if k < count {
-                    seed = seed.wrapping_add(SPLITMIX_GAMMA);
-                    let w = splitmix_mix(seed);
-                    let rem: u64 = count - k;
-                    for j in 0u64..rem {
-                        sw.push((w >> ((7 - j) * 8)) as u8);
-                    }
-                }
-            });
+            crate::random::rng_append_bytes(row.sql.rng, count, tmp)?;
             Ok(byte_value(
                 false,
                 at as u32,

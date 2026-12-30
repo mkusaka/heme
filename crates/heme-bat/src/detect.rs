@@ -1,8 +1,9 @@
 //! `apps/bbat/detect.blood`.
 use crate::*;
 
-/// Ceiling on the bytes captured from `git diff`; a larger reply is dropped whole rather than
-/// half-parsed, so a gutter never shows a hunk list the diff did not have.
+/// Ceiling on the bytes read per side (working-tree file and uncompressed indexed blob, including
+/// packed delta bases and intermediates) for git change detection; a larger input is skipped whole
+/// rather than half-diffed.
 pub const GIT_DIFF_LIMIT: u64 = 4_194_304;
 
 /// Bound the dense gutter independently of diff size: even a tiny hunk can name a distant line.
@@ -290,7 +291,7 @@ BINARY_PROBE_LEN
 rt::bytes::find_byte(chunk, 0, probe_len, 0) < probe_len
 }
 
-/// One parsed `@@ -old[,count] +new[,count] @@` header.
+/// One resolved zero-context diff hunk span (1-based `new_start`, matching unified diff headers).
 #[derive(Clone, Copy, Debug)]
 pub struct HunkSpan {
 pub old_count: u64,
@@ -298,146 +299,137 @@ pub new_start: u64,
 pub new_count: u64,
 }
 
-/// Walk parent directories of `start_dir` looking for `.git`, avoiding spawning `git` on files
-/// outside any repository.
-pub(crate) fn dir_in_git_repo(start_dir: &str) -> bool {
-let mut cur: Str = match rt::sys::fs::resolve(start_dir) { Ok(v) => v, Err(IoError { .. }) => return false, };
-let mut steps: u64 = 0;
-while steps < 64 {
-let probe: Str = rt::path::join(&cur, ".git");
-let found: bool = match rt::sys::fs::exists(&probe) { Ok(v) => v, Err(IoError { .. }) => false, };
-if found {
-return true;
-}
-let parent: Str = match rt::path::parent(&cur) { Ok(v) => v, Err(NotFound {  }) => return false, };
-if parent == cur {
-return false;
-}
-cur = parent;
-steps += 1;
-}
-false
-}
+pub(crate) const GIT_MODE_TYPE_MASK: u32 = 0xF000;
 
-/// Git global pathspec variables incompatible with `--literal-pathspecs`.
-pub const GIT_CONFLICT_PATHSPEC_VARS: [&str; 3] = ["GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"];
+pub(crate) const GIT_MODE_REGULAR: u32 = 0x8000;
 
-pub fn is_git_conflict_pathspec_key(key: &str, is_win: bool) -> bool {
-for name in GIT_CONFLICT_PATHSPEC_VARS.iter().copied() {
-let matched: bool = if is_win {
-key.eq_ignore_ascii_case(name)
-} else {
-key == name
-};
-if matched {
-return true;
-}
-}
-false
-}
+pub(crate) const GIT_FLAG_ASSUME_VALID: u16 = 0x8000;
 
-pub fn has_git_conflict_pathspec_env() -> bool {
-for name in GIT_CONFLICT_PATHSPEC_VARS.iter().copied() {
-if matches!(rt::sys::env::var_bytes(name), Some(_)) {
-return true;
-}
-}
-false
-}
-
-/// Drop conflicting `GIT_*_PATHSPECS` entries from `envp`, returning `None` when none were present
-/// so the child retains default inherited-environment handling.
-pub fn git_diff_child_env(envp: &Vec<Str>, is_win: bool) -> Option<Vec<Str>> {
-let mut out: Vec<Str> = Vec::with_capacity(envp.len());
-let mut stripped: bool = false;
-for entry in envp.iter() {
-let eq: u64 = rt::text::find_byte_in(entry, 0, entry.len() as u64, b'=');
-if eq == 0 || eq >= entry.len() as u64 {
-continue;
-}
-if is_git_conflict_pathspec_key(&entry[..eq as usize], is_win) {
-stripped = true;
-continue;
-}
-out.push(rt::owned(&entry));
-}
-if stripped {
-Some(out)
-} else {
-None
-}
-}
-
-/// Run `git --literal-pathspecs diff --no-color --no-ext-diff -U0` in the file's own directory,
-/// stripping inherited `GIT_{GLOB,NOGLOB,ICASE}_PATHSPECS` variables so Git does not abort on
-/// incompatible global pathspec settings. A missing `git`, a path outside a repository, or an
-/// unreadable index all yield an empty list.
-pub fn compute_git_changes(path: &str) -> Vec<ChangeKind> {
-let leaf: u64 = basename_start(path);
-let check_dir_own__;
-let check_dir: &str = if leaf > 0 {
-check_dir_own__ = Str::from(&path[..leaf as usize]);
-&*check_dir_own__
-} else {
-"."
-};
-if !dir_in_git_repo(check_dir) {
-return Vec::new();
-}
-let name: Str = Str::from(&path[leaf as usize..path.len()]);
-let mut cmd: Command = rt::sys::command("git");
-cmd.stderr = Stream::Null;
-if has_git_conflict_pathspec_env() {
-let inherited: Vec<Str> = rt::sys::inherited_env();
-cmd.env = git_diff_child_env(&inherited, false);
-}
-if leaf > 0 {
-let dir: Str = Str::from(&path[..leaf as usize]);
-rt::sys::in_dir(&mut cmd, &dir);
-}
-rt::sys::arg(&mut cmd, "--literal-pathspecs");
-rt::sys::arg(&mut cmd, "diff");
-rt::sys::arg(&mut cmd, "--no-color");
-rt::sys::arg(&mut cmd, "--no-ext-diff");
-rt::sys::arg(&mut cmd, "-U0");
-rt::sys::arg(&mut cmd, "--");
-rt::sys::arg(&mut cmd, &name);
-let out: BytesOutput = match rt::sys::run_bytes(&cmd, GIT_DIFF_LIMIT) { Ok(v) => v, Err(IoError { .. }) => return Vec::new(), };
-if out.truncated || !matches!(out.status, Exit::Code(0)) {
-return Vec::new();
-}
-parse_git_changes(&out.stdout)
-}
-
-/// Build a one-based gutter from unified-diff headers. Drop the whole diff if a hunk won't fit.
-pub fn parse_git_changes(diff: &[u8]) -> Vec<ChangeKind> {
-let mut changes: Vec<ChangeKind> = Vec::new();
-let n: u64 = diff.len() as u64;
+/// `true` when `data` contains a `\r` byte not immediately followed by `\n`.
+pub(crate) fn has_bare_cr(data: &[u8]) -> bool {
+let n: u64 = data.len() as u64;
 let mut at: u64 = 0;
 while at < n {
-let eol: u64 = rt::bytes::find_byte(diff, at, n, b'\n');
-if eol - at >= 3 && diff[at as usize] == b'@' && diff[(at + 1) as usize] == b'@' && diff[(at + 2) as usize] == b' ' {
-let end = if diff[(eol - 1) as usize] == b'\r' {
-eol - 1
-} else {
-eol
-};
-if !apply_hunk(&diff[(at + 3) as usize..end as usize], &mut changes) {
+let cr: u64 = rt::bytes::find_byte(data, at, n, b'\r');
+if cr >= n {
+return false;
+}
+if cr + 1 >= n || data[(cr + 1) as usize] != b'\n' {
+return true;
+}
+at = cr + 2;
+}
+false
+}
+
+pub(crate) fn diff_gutter(old_bytes: &[u8], work_bytes: &[u8], is_new: bool) -> Vec<ChangeKind> {
+if !is_new && rt::bytes::eq(old_bytes, work_bytes) {
 return Vec::new();
 }
+if heme_diff_lib::is_binary(old_bytes) || heme_diff_lib::is_binary(work_bytes) {
+return Vec::new();
 }
-at = if eol < n {
-eol + 1
-} else {
-n
-};
+let mut changes: Vec<ChangeKind> = Vec::new();
+let edits = heme_diff_lib::diff_lines(old_bytes, work_bytes);
+for h in heme_diff_lib::group_hunks(&edits, 0) {
+let span: HunkSpan = HunkSpan { old_count: h.a_count, new_start: h.b_start, new_count: h.b_count };
+if !apply_hunk_span(span, &mut changes) {
+return Vec::new();
+}
 }
 changes
 }
 
-/// Fold a hunk into the gutter. Ignore malformed headers, but reject the diff on overflow.
-pub(crate) fn apply_hunk(header: &[u8], changes: &mut Vec<ChangeKind>) -> bool {
-let h: HunkSpan = match parse_hunk_span(header) { Ok(v) => v, Err(rt::OneOf2::A(Malformed { .. })) => return true, Err(rt::OneOf2::B(Overflow {  })) => return false, };
+pub(crate) fn compute_git_changes_inner(path: &str) -> Result<Vec<ChangeKind>, rt::OneOf2<GitReadError, IoError>> {
+let flavor: PathFlavor = rt::path::host_flavor();
+if path.is_empty() || rt::path::is_sep_in(flavor, path.as_bytes()[path.len() - 1]) {
+return Ok(Vec::new());
+}
+let name: Str = match rt::path::file_name_in(flavor, path) { Ok(v) => v, Err(NotFound {  }) => return Ok(Vec::new()), };
+let st: Stat = rt::sys::fs::lstat(path).map_err(rt::OneOf2::B)?;
+if !matches!(st.kind, FileKind::File) || st.len > GIT_DIFF_LIMIT {
+return Ok(Vec::new());
+}
+let parent: Str = match rt::path::parent_in(flavor, path) { Ok(v) => v, Err(NotFound {  }) => Str::lit("."), };
+let check_dir: &str = if !parent.is_empty() {
+&parent
+} else {
+"."
+};
+let (repo, ix) = heme_git::gitindex::open_with(check_dir, heme_git::gitindex::Options::with_oids())
+.map_err(|e| match e {
+rt::OneOf2::A(_) => rt::OneOf2::A(GitReadError::Index),
+rt::OneOf2::B(io) => rt::OneOf2::B(io),
+})?;
+if repo.bare {
+return Ok(Vec::new());
+}
+let rel: Str = if repo.prefix.len() == 0 {
+name.clone()
+} else {
+rt::text(&[&repo.prefix, &name])
+};
+let Some(pos) = ix.find(rel.as_bytes()) else {
+return Ok(Vec::new());
+};
+let Some(entry) = ix.entry(pos) else {
+return Ok(Vec::new());
+};
+if !entry.stage0() || entry.skip_worktree() || (entry.flags & GIT_FLAG_ASSUME_VALID) != 0 {
+return Ok(Vec::new());
+}
+if (entry.mode & GIT_MODE_TYPE_MASK) != GIT_MODE_REGULAR {
+return Ok(Vec::new());
+}
+let index_mtime_s = rt::sys::fs::stat(&repo.index_path()).map_or(0, |s| s.modified.ns / 1_000_000_000);
+let st_s = st.modified.ns / 1_000_000_000;
+if !entry.intent_to_add() && st.modified.ns >= 0 && st.len == entry.size as u64
+    && (st.mode as u32 & 0o100) == (entry.mode & 0o100)
+    && st_s == entry.mtime_s as i64 && st_s < index_mtime_s
+    && heme_git::gitindex::index_stat_matches(&ix, pos, st) {
+return Ok(Vec::new());
+}
+let work = rt::sys::fs::read_regular_bounded_nofollow(path, GIT_DIFF_LIMIT).map_err(rt::OneOf2::B)?;
+let old: Vec<u8> = if entry.intent_to_add() {
+Vec::new()
+} else {
+let Some(oid) = ix.entry_oid(pos) else {
+return Ok(Vec::new());
+};
+let data = git_blob::read(&repo, oid).map_err(rt::OneOf2::A)?;
+if git_blob::is_lfs(&repo, &rel, &data) {
+return Ok(Vec::new());
+}
+data
+};
+let old_bytes = &old[..];
+let work_raw = &work[..];
+let use_norm: bool = !entry.intent_to_add() && !is_binary_chunk(old_bytes) && !is_binary_chunk(work_raw) && rt::bytes::find_byte(old_bytes, 0, old_bytes.len() as u64, b'\r') == old_bytes.len() as u64 && heme_diff_lib::contains_crlf(work_raw) && !has_bare_cr(work_raw);
+if use_norm {
+let norm = heme_diff_lib::lf_view(work_raw);
+return Ok(diff_gutter(old_bytes, &norm, false));
+}
+Ok(diff_gutter(old_bytes, work_raw, entry.intent_to_add()))
+}
+
+/// Diff the working-tree file at `path` against its staged index blob in process via `pkg/git`,
+/// without requiring a `git` executable.
+///
+/// For non-binary, LF-only indexed text (no `\r` byte) whose working-tree copy contains `\r\n` and
+/// no bare `\r`, CRLF is normalized to LF before diffing so CRLF checkouts (via repo/global config
+/// or `.gitattributes`) show only real edits; a pure LF-to-CRLF-only conversion on such a file is
+/// not marked, while files with bare CR or CRLF in the index are compared byte-for-byte.
+///
+/// A path outside a working-tree repository, a clean or untracked or non-regular entry, a Git LFS
+/// entry, an unreadable or unsupported index/object, a binary blob, or a side exceeding
+/// `GIT_DIFF_LIMIT` yields an empty list.
+pub fn compute_git_changes(path: &str) -> Vec<ChangeKind> {
+compute_git_changes_inner(path).unwrap_or_default()
+}
+
+/// Fold one resolved hunk span into the one-based gutter, rejecting out-of-bounds or overflowing
+/// intervals before growing `changes`.
+pub(crate) fn apply_hunk_span(h: HunkSpan, changes: &mut Vec<ChangeKind>) -> bool {
 if h.new_count > 0 {
 let kind: ChangeKind = if h.old_count == 0 {
 ChangeKind::Added
@@ -474,36 +466,4 @@ for line in start..end {
 changes[line as usize] = kind;
 }
 true
-}
-
-/// After `@@ `, require `-old[,count] +new[,count] @@` before any optional context.
-pub(crate) fn parse_hunk_span(d: &[u8]) -> Result<HunkSpan, rt::OneOf2<Malformed, Overflow>> {
-let n = d.len() as u64;
-if n == 0 || d[0] != b'-' {
-return Err(rt::OneOf2::A(Malformed { at: 0 }));
-}
-let mut at: u64 = 1;
-let _ = rt::bytes::parse_u64(d, 10, &mut at)?;
-let mut old_count: u64 = 1;
-if at < n && d[at as usize] == b',' {
-at += 1;
-old_count = rt::bytes::parse_u64(d, 10, &mut at)?;
-}
-if at + 1 >= n || d[at as usize] != b' ' || d[(at + 1) as usize] != b'+' {
-return Err(rt::OneOf2::A(Malformed { at }));
-}
-at += 2;
-let new_start = rt::bytes::parse_u64(d, 10, &mut at)?;
-let mut new_count: u64 = 1;
-if at < n && d[at as usize] == b',' {
-at += 1;
-new_count = rt::bytes::parse_u64(d, 10, &mut at)?;
-}
-if n - at < 3 || d[at as usize] != b' ' || d[(at + 1) as usize] != b'@' || d[(at + 2) as usize] != b'@' {
-return Err(rt::OneOf2::A(Malformed { at }));
-}
-if at + 3 < n && d[(at + 3) as usize] != b' ' {
-return Err(rt::OneOf2::A(Malformed { at: at + 3 }));
-}
-Ok(HunkSpan { old_count, new_start, new_count })
 }

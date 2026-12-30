@@ -10,9 +10,16 @@ use crate::*;
 /// are distinct. Neither invents an initial row.
 #[derive(Clone, Copy, Debug)]
 pub struct ScanSpec {
+    pub list_probe: RowidListProbe,
     pub table: Option<u64>,
     pub index: Option<IndexPlan>,
     pub root: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowidListProbe {
+    Allow,
+    Skip,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -86,6 +93,7 @@ pub struct ReadCursor {
     pub tmp: Bytes,
     pub rows: Vec<OutRow>,
     pub rowids: Vec<i64>,
+    pub rowids_presence: RowidsPresence,
     pub order_rows: OrderRows,
     pub skip: u64,
     pub remaining: u64,
@@ -129,6 +137,7 @@ pub fn empty_cursor(source: &ScanSpec) -> ReadCursor {
         tmp: Bytes::new(),
         rows: Vec::new(),
         rowids: Vec::new(),
+        rowids_presence: RowidsPresence::Required,
         order_rows: OrderRows {
             vals: Vec::new(),
             arena: Vec::new(),
@@ -338,6 +347,7 @@ pub fn read_cursor(
     rel: Relation,
 ) -> Result<PendingRead, Error> {
     let src = rel.pull.unwrap_or_else(|| ScanSpec {
+        list_probe: RowidListProbe::Allow,
         root: 0,
         index: None,
         table: None,
@@ -360,6 +370,7 @@ pub fn read_cursor(
     }
     if !rel.rowids.is_empty() {
         c.rowids = rel.rowids;
+        c.rowids_presence = rel.rowids_presence;
     }
     start_cursor(p, schema, &rel.storage, &q, q.filter, &[], &mut c)?;
     if matches!(c.resume, ScanResume::Index)
@@ -381,6 +392,7 @@ pub fn read_cursor(
 /// or moving a `Query` or `Relation`.
 pub fn read_stored_rows(mut rows: Vec<OutRow>) -> PendingRead {
     let mut c = empty_cursor(&ScanSpec {
+        list_probe: RowidListProbe::Allow,
         root: 0,
         index: None,
         table: None,
@@ -446,6 +458,17 @@ pub fn open_scan(
         c.resume = ScanResume::Point(range.lo);
         Ok(())
     } else if !c.rowids.is_empty() {
+        c.at = 0;
+        c.resume = ScanResume::Rowids;
+        Ok(())
+    } else if !forced
+        && !t.without_rowid
+        && src.list_probe == RowidListProbe::Allow
+        && let Some(e) = narrow
+        && let Some(ids) = select_rowid_in_or(q, t, e, range, probe_budget(p), src.index.as_ref())
+    {
+        c.rowids = ids;
+        c.rowids_presence = RowidsPresence::Optional;
         c.at = 0;
         c.resume = ScanResume::Rowids;
         Ok(())
@@ -652,9 +675,14 @@ pub fn start_join(
     }
     let result: Result<_, Error> = (|| {
         if !jp.query.operands.is_empty() || !jp.query.bounds.is_empty() {
-            resolve_operands(&mut jp.query, values)?;
+            resolve_operands_unfolded(&mut jp.query, values)?;
         }
         stamp_sql_clock(&mut s.pager);
+        jp.query.sql = live_sql(&s.pager);
+        if jp.query.bounds.first().is_some_and(limit_plan_has_random) {
+            let plan = jp.query.bounds[0].clone();
+            apply_limit_plan(&mut jp.query, &plan, values)?;
+        }
         if let Some(at) = jp.query.bad_limit {
             return Err(Error::Sql(at));
         }
@@ -1087,13 +1115,31 @@ pub fn select_plan(
         PlanAccess::Walk
     };
     let mut param_indexed = false;
+    let mut next_filter = q.filter;
     if !q.operands.is_empty() {
         let shape = operand_shape(q, schema, &source, storage)?;
         if shape.served {
+            if source.root != 0
+                && source.index.is_none()
+                && matches!(shape.access, PlanAccess::Walk)
+                && !(q.sources.len() == 1 && matches!(q.sources[0].hint, IndexHint::Table))
+                && let Some(nf) = narrow
+                && mentions_operand(q, nf)
+                && has_disjunctive_conjunct(q, nf, 0)
+                && let Some(table) = source.table.and_then(|i| schema.tables.get(i as usize))
+                && !table.without_rowid
+                && table.rowid_alias.is_some()
+                && schema.indexes.iter().any(|ix| {
+                    usable_table_index(ix, table)
+                        && is_rowid_col(table_ref_of(table), ix.layout.keys[0].column)
+                })
+            {
+                return Ok(None);
+            }
             if source.root != 0 {
                 access = shape.access;
             }
-            q.filter = shape.residual;
+            next_filter = shape.residual;
         } else {
             if source.root == 0
                 || q.row_order.is_some()
@@ -1138,6 +1184,19 @@ pub fn select_plan(
             let Some((ix, strip)) = plan_param_index(schema, q, t, nf) else {
                 return Ok(None);
             };
+            if has_rowid_disjunction(
+                q,
+                t,
+                nf,
+                RowRange {
+                    lo: i64::MIN,
+                    hi: i64::MAX,
+                },
+                &ix,
+            ) || param_index_has_disjunction(schema, q, t, &ix, nf)
+            {
+                return Ok(None);
+            }
             let rem = strip_expr_set(q, &strip, nf);
             if let Some(r) = rem
                 && mentions_operand(q, r)
@@ -1145,11 +1204,27 @@ pub fn select_plan(
                 return Ok(None);
             }
             source.index = Some(ix);
-            q.filter = rem;
+            source.list_probe = RowidListProbe::Skip;
+            next_filter = rem;
             access = PlanAccess::Walk;
             param_indexed = true;
         }
-    } else if source.root != 0
+    }
+    if !param_indexed
+        && source.root != 0
+        && !matches!(access, PlanAccess::RowidEq)
+        && q.value_rows.is_empty()
+        && q.sources.len() == 1
+        && narrow.is_some_and(|e| has_disjunctive_conjunct(q, e, 0))
+    {
+        let t = cursor_table(schema, &source, storage)?;
+        if select_secondary_disjunction(schema, q, t, source.index, MAX_INDEX_IDS)?.is_some() {
+            return Ok(None);
+        }
+    }
+    q.filter = next_filter;
+    if q.operands.is_empty()
+        && source.root != 0
         && let Some(f) = q.filter
         && q.value_rows.is_empty()
         && !(q.sources.len() == 1
@@ -1184,7 +1259,7 @@ pub fn select_plan(
                 if let Some(nf) = narrow {
                     narrow_bound(q, t, nf, &[], &mut r);
                 }
-                r.lo != r.hi
+                r.lo != r.hi && !narrow.is_some_and(|nf| has_rowid_disjunction(q, t, nf, r, &ix))
             };
             if always_index && !has_clock_defaults(q, t) {
                 q.filter = strip_index_eq(q, t, &ix, fe);
@@ -1272,6 +1347,8 @@ pub fn start_frame(
 ) -> Result<(), Error> {
     operand_budget(&plan.query, values)?;
     c.source.table = plan.source.table;
+    c.source.list_probe = plan.source.list_probe;
+    c.rowids_presence = RowidsPresence::Required;
     c.source.root = plan.source.root;
     if plan.source.index.is_some() {
         c.source.index = plan.source.index;

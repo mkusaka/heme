@@ -5,13 +5,7 @@ use crate::*;
 /// paragraph separators, and the BiDi controls.
 #[inline]
 pub fn is_term_hazard(c: u32) -> bool {
-if c.wrapping_sub(0x20) < 0x5F {
-return false;
-}
-if c > 0x2069 {
-return false;
-}
-c <= 0x9F || c == 0x061C || c.wrapping_sub(0x200E) <= 1 || c.wrapping_sub(0x2028) <= 6 || c.wrapping_sub(0x2066) <= 3
+rt::text::is_term_hazard(c)
 }
 
 /// Decodes one scalar at byte offset at as (scalar, byte length, valid). An invalid, truncated,

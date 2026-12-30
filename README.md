@@ -41,6 +41,12 @@ Add `--force` to update a tool. From a clone of this repository, use Cargo alone
 cargo install --path crates/heme-wc --locked
 ```
 
+## Updating Blood
+
+Run `./scripts/update-blood.sh v0.0.28` with the desired release tag. It prepares a separate candidate under `target/blood-update/`, not an in-place rewrite. Review `report.json` and `update.patch` before applying anything. A nonzero exit can mean that a port needs human review even when CLI results match.
+
+`blood2rs` translates syntax trees with local type inference, not just text substitutions. It does not handle all ownership choices, runtime functions or platform bindings. In particular, generating `hsqlite` updates the CLI, **not** the SQLite engine. See [the update procedure, limitations and recovery steps](scripts/blood2rs/README.md#updating-a-release).
+
 ## Performance
 
 <!-- benchmarks: written by benchmarks/summary.py -->

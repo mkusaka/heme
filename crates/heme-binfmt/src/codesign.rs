@@ -748,7 +748,7 @@ patch_segment64_sizes(bytes, self.parts.linkedit_cmd, self.linkedit_filesize, se
 impl AdhocSignPlan {
 /// Allocates and encodes the `CS_CodeDirectory` header and NUL-terminated identifier stored in
 /// `plan`, ready for [[push_page_hashes]] to append all `plan.pages` SHA-256 digests.
-pub fn start_code_directory(&self) -> ByteSink {
+pub fn start_code_directory(&self) -> Vec<u8> {
 let (exec_base, exec_limit): (u64, u64) = self.parts.exec_range();
 let header: DirHeader = DirHeader { hash_offset: self.hash_offset, ident_offset: CS_CD_HEADER_LEN, ident: self.identifier.clone(), n_code: self.pages, code_limit: self.sig_off, exec_base, exec_limit, exec_flags: self.exec_flags };
 encode_code_directory(&header, self.cd_len)
@@ -758,7 +758,7 @@ encode_code_directory(&header, self.cd_len)
 /// Appends one SHA-256 digest per `CS_PAGE_BYTES` slice of `bytes` to `cd`. Streaming callers may
 /// invoke this across consecutive chunks as long as every chunk before the final one has a length
 /// divisible by `CS_PAGE_BYTES`.
-pub fn push_page_hashes(cd: &mut ByteSink, bytes: &[u8]) {
+pub fn push_page_hashes(cd: &mut Vec<u8>, bytes: &[u8]) {
 let mut pos: u64 = 0;
 while pos < bytes.len() as u64 {
 let stop: u64 = if bytes.len() as u64 - pos > CS_PAGE_BYTES {
@@ -767,21 +767,21 @@ pos + CS_PAGE_BYTES
 bytes.len() as u64
 };
 let digest: [u8; 32] = rt::crypto::sha256(&bytes[pos as usize..stop as usize]);
-cd.push_bytes(&digest);
+cd.extend_from_slice(&digest);
 pos = stop;
 }
 }
 
 /// Encodes the `CS_SuperBlob` header and single `CSSLOT_CODEDIRECTORY` index entry for a blob of
 /// `blob_len` bytes, patching every field at its [[CS_SB_MAGIC_OFF]] layout-table offset.
-pub fn encode_superblob_header(blob_len: u64) -> ByteSink {
-let mut sb: ByteSink = ByteSink::with_capacity(CS_SUPERBLOB_HEADER_LEN);
-let at: u64 = sb.reserve(CS_SUPERBLOB_HEADER_LEN);
-let _ = sb.patch_u32_be(at + CS_SB_MAGIC_OFF, CS_SUPERBLOB_MAGIC);
-let _ = sb.patch_u32_be(at + CS_SB_LENGTH_OFF, blob_len as u32);
-let _ = sb.patch_u32_be(at + CS_SB_COUNT_OFF, 1);
-let _ = sb.patch_u32_be(at + CS_SB_INDEX_TYPE_OFF, CS_SLOT_CODEDIRECTORY);
-let _ = sb.patch_u32_be(at + CS_SB_INDEX_OFFSET_OFF, CS_SUPERBLOB_HEADER_LEN as u32);
+pub fn encode_superblob_header(blob_len: u64) -> Vec<u8> {
+let mut sb: Vec<u8> = Vec::with_capacity(CS_SUPERBLOB_HEADER_LEN as usize);
+let at: u64 = reserve_zeros(&mut sb, CS_SUPERBLOB_HEADER_LEN);
+let _ = patch_u32_be(&mut sb, at + CS_SB_MAGIC_OFF, CS_SUPERBLOB_MAGIC);
+let _ = patch_u32_be(&mut sb, at + CS_SB_LENGTH_OFF, blob_len as u32);
+let _ = patch_u32_be(&mut sb, at + CS_SB_COUNT_OFF, 1);
+let _ = patch_u32_be(&mut sb, at + CS_SB_INDEX_TYPE_OFF, CS_SLOT_CODEDIRECTORY);
+let _ = patch_u32_be(&mut sb, at + CS_SB_INDEX_OFFSET_OFF, CS_SUPERBLOB_HEADER_LEN as u32);
 sb
 }
 
@@ -793,14 +793,14 @@ let plan: AdhocSignPlan = plan_adhoc(&bytes, bytes.len() as u64, identifier)?;
 // The directory must describe the final file, so every field the hashes cover is written first.
 bytes.truncate(plan.sig_off as usize);
 plan.patch_header(&mut bytes);
-let mut cd: ByteSink = plan.start_code_directory();
+let mut cd: Vec<u8> = plan.start_code_directory();
 push_page_hashes(&mut cd, &bytes);
-if cd.len() != plan.cd_len {
+if cd.len() as u64 != plan.cd_len {
 return Err(CodeSignError::BadSignature);
 }
-let sb: ByteSink = encode_superblob_header(plan.blob_len);
-rt::push_bytes(&mut bytes, sb.view());
-rt::push_bytes(&mut bytes, cd.view());
+let sb: Vec<u8> = encode_superblob_header(plan.blob_len);
+rt::push_bytes(&mut bytes, &sb);
+rt::push_bytes(&mut bytes, &cd);
 Ok(SignedImage { image: bytes, signature: CodeSignature { dataoff: plan.sig_off, datasize: plan.blob_len, pages: plan.pages, identifier: rt::owned(&identifier) } })
 }
 
@@ -808,32 +808,32 @@ Ok(SignedImage { image: bytes, signature: CodeSignature { dataoff: plan.sig_off,
 /// identifier; page hashes follow it. Every field is patched at its [[CS_CD_MAGIC_OFF]] offset,
 /// the same table [[read_code_directory]] decodes, so the encoder's push order is not a second,
 /// silently drifting statement of the layout.
-pub fn encode_code_directory(header: &DirHeader, cd_len: u64) -> ByteSink {
-let mut cd: ByteSink = ByteSink::with_capacity(cd_len);
-let at: u64 = cd.reserve(CS_CD_HEADER_LEN);
-let _ = cd.patch_u32_be(at + CS_CD_MAGIC_OFF, CS_CODEDIRECTORY_MAGIC);
-let _ = cd.patch_u32_be(at + CS_CD_LENGTH_OFF, cd_len as u32);
-let _ = cd.patch_u32_be(at + CS_CD_VERSION_OFF, CS_CODEDIRECTORY_VERSION);
-let _ = cd.patch_u32_be(at + CS_CD_FLAGS_OFF, CS_ADHOC | CS_LINKER_SIGNED);
-let _ = cd.patch_u32_be(at + CS_CD_HASH_OFFSET_OFF, header.hash_offset as u32);
-let _ = cd.patch_u32_be(at + CS_CD_IDENT_OFFSET_OFF, header.ident_offset as u32);
-let _ = cd.patch_u32_be(at + CS_CD_N_SPECIAL_SLOTS_OFF, 0);
-let _ = cd.patch_u32_be(at + CS_CD_N_CODE_SLOTS_OFF, header.n_code as u32);
-let _ = cd.patch_u32_be(at + CS_CD_CODE_LIMIT_OFF, header.code_limit as u32);
-let _ = cd.patch_u8(at + CS_CD_HASH_SIZE_OFF, CS_HASH_SIZE);
-let _ = cd.patch_u8(at + CS_CD_HASH_TYPE_OFF, CS_HASHTYPE_SHA256);
-let _ = cd.patch_u8(at + CS_CD_PLATFORM_OFF, 0);
-let _ = cd.patch_u8(at + CS_CD_PAGE_SIZE_OFF, CS_PAGE_SHIFT);
-let _ = cd.patch_u32_be(at + CS_CD_SPARE2_OFF, 0);
-let _ = cd.patch_u32_be(at + CS_CD_SCATTER_OFFSET_OFF, 0);
-let _ = cd.patch_u32_be(at + CS_CD_TEAM_OFFSET_OFF, 0);
-let _ = cd.patch_u32_be(at + CS_CD_SPARE3_OFF, 0);
-let _ = cd.patch_u64_be(at + CS_CD_CODE_LIMIT64_OFF, 0);
-let _ = cd.patch_u64_be(at + CS_CD_EXEC_SEG_BASE_OFF, header.exec_base);
-let _ = cd.patch_u64_be(at + CS_CD_EXEC_SEG_LIMIT_OFF, header.exec_limit);
-let _ = cd.patch_u64_be(at + CS_CD_EXEC_SEG_FLAGS_OFF, header.exec_flags);
-cd.push_bytes(&identifier_bytes(&header.ident));
-cd.push_u8(0);
+pub fn encode_code_directory(header: &DirHeader, cd_len: u64) -> Vec<u8> {
+let mut cd: Vec<u8> = Vec::with_capacity(cd_len as usize);
+let at: u64 = reserve_zeros(&mut cd, CS_CD_HEADER_LEN);
+let _ = patch_u32_be(&mut cd, at + CS_CD_MAGIC_OFF, CS_CODEDIRECTORY_MAGIC);
+let _ = patch_u32_be(&mut cd, at + CS_CD_LENGTH_OFF, cd_len as u32);
+let _ = patch_u32_be(&mut cd, at + CS_CD_VERSION_OFF, CS_CODEDIRECTORY_VERSION);
+let _ = patch_u32_be(&mut cd, at + CS_CD_FLAGS_OFF, CS_ADHOC | CS_LINKER_SIGNED);
+let _ = patch_u32_be(&mut cd, at + CS_CD_HASH_OFFSET_OFF, header.hash_offset as u32);
+let _ = patch_u32_be(&mut cd, at + CS_CD_IDENT_OFFSET_OFF, header.ident_offset as u32);
+let _ = patch_u32_be(&mut cd, at + CS_CD_N_SPECIAL_SLOTS_OFF, 0);
+let _ = patch_u32_be(&mut cd, at + CS_CD_N_CODE_SLOTS_OFF, header.n_code as u32);
+let _ = patch_u32_be(&mut cd, at + CS_CD_CODE_LIMIT_OFF, header.code_limit as u32);
+let _ = patch_u8(&mut cd, at + CS_CD_HASH_SIZE_OFF, CS_HASH_SIZE);
+let _ = patch_u8(&mut cd, at + CS_CD_HASH_TYPE_OFF, CS_HASHTYPE_SHA256);
+let _ = patch_u8(&mut cd, at + CS_CD_PLATFORM_OFF, 0);
+let _ = patch_u8(&mut cd, at + CS_CD_PAGE_SIZE_OFF, CS_PAGE_SHIFT);
+let _ = patch_u32_be(&mut cd, at + CS_CD_SPARE2_OFF, 0);
+let _ = patch_u32_be(&mut cd, at + CS_CD_SCATTER_OFFSET_OFF, 0);
+let _ = patch_u32_be(&mut cd, at + CS_CD_TEAM_OFFSET_OFF, 0);
+let _ = patch_u32_be(&mut cd, at + CS_CD_SPARE3_OFF, 0);
+let _ = patch_u64_be(&mut cd, at + CS_CD_CODE_LIMIT64_OFF, 0);
+let _ = patch_u64_be(&mut cd, at + CS_CD_EXEC_SEG_BASE_OFF, header.exec_base);
+let _ = patch_u64_be(&mut cd, at + CS_CD_EXEC_SEG_LIMIT_OFF, header.exec_limit);
+let _ = patch_u64_be(&mut cd, at + CS_CD_EXEC_SEG_FLAGS_OFF, header.exec_flags);
+cd.extend_from_slice(&identifier_bytes(&header.ident));
+cd.push(0);
 cd
 }
 

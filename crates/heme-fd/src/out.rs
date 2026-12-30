@@ -44,8 +44,8 @@ pub stop: bool,
 impl Sink {
 pub fn new(opts: &Options) -> Sink {
 let exec: bool = !opts.exec.is_empty();
-// A command owns its results: `--format` and `--hyperlink` print nothing when `-x`/`-X`
-// runs, so the capture walk always receives the entry's own path bytes.
+// A command owns its results: `--format` and `--hyperlink` are skipped and `--path-separator`
+// is deferred until after placeholder expansion, so capture always gets raw path bytes.
 let fmt: Option<FmtTemplate> = match &opts.format {
 Some(f) => if exec {
 None
@@ -54,9 +54,13 @@ Some(FmtTemplate::parse(f))
 },
 None => None,
 };
-let repl_on: bool = matches!(opts.path_separator, Some(_));
+let repl_on: bool = !exec && matches!(opts.path_separator, Some(_));
 let repl: Bytes = match &opts.path_separator {
-Some(s) => bytes_from_slice(s.as_bytes()),
+Some(s) => if repl_on {
+bytes_from_slice(s.as_bytes())
+} else {
+Bytes::new()
+},
 None => Bytes::new(),
 };
 let color: bool = matches!(opts.color, ColorMode::Always);
@@ -597,7 +601,12 @@ if matches!(pat.reach, Reach::Path) && eff_emit {
 if !allow_hoist {
 return None;
 }
-fill_dir_disp(abs_prefix, dir_rel, abs_buf);
+abs_buf.clear();
+rt::push_bytes(abs_buf, abs_prefix);
+if !dir_rel.is_empty() {
+rt::push_bytes(abs_buf, dir_rel);
+rt::push_byte(abs_buf, sep_byte_in(rt::path::host_flavor()));
+}
 let av = &*abs_buf;
 match pattern_path_dir_mode(pat, av) {
 PathDirMode::All => {

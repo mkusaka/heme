@@ -20,9 +20,20 @@ pub(crate) fn is_known_shell_name(base: &str) -> bool {
 base == "sh" || base == "bash" || base == "zsh" || base == "dash" || base == "ksh" || base == "ash" || base == "mksh" || base.eq_ignore_ascii_case("cmd") || base.eq_ignore_ascii_case("cmd.exe")
 }
 
+pub(crate) fn eq_any_ascii_ci(name: &str, list: &[Str]) -> bool {
+for i in 0u64..list.len() as u64 {
+if name.eq_ignore_ascii_case(&list[i as usize]) {
+return true;
+}
+}
+false
+}
+
+pub(crate) const NESTED_SHELLS_CI: [&str; 6] = ["pwsh", "pwsh.exe", "powershell", "powershell.exe", "sh.exe", "bash.exe"];
+
 /// Whether `base` is a shell executable that can dispatch an unchecked inner command.
 pub(crate) fn is_nested_shell_name(base: &str) -> bool {
-is_known_shell_name(base) || base == "fish" || base == "csh" || base == "tcsh" || base == "pdksh" || base == "yash" || base == "oksh" || base == "busybox" || base == "toybox" || base == "rbash" || base.eq_ignore_ascii_case("pwsh") || base.eq_ignore_ascii_case("pwsh.exe") || base.eq_ignore_ascii_case("powershell") || base.eq_ignore_ascii_case("powershell.exe") || base.eq_ignore_ascii_case("sh.exe") || base.eq_ignore_ascii_case("bash.exe")
+is_known_shell_name(base) || base == "fish" || base == "csh" || base == "tcsh" || base == "pdksh" || base == "yash" || base == "oksh" || base == "busybox" || base == "toybox" || base == "rbash" || eq_any_ascii_ci(base, &NESTED_SHELLS_CI.map(Str::from))
 }
 
 /// Whether `tok` is a shell keyword, builtin, or wrapper command that delegates execution to a
@@ -39,10 +50,12 @@ pub(crate) fn is_shell_bare_builtin(name: &str) -> bool {
 name == ":" || name == "[" || name == "echo" || name == "printf" || name == "true" || name == "false" || name == "pwd" || name == "test" || name == "kill" || name == "read" || name == "wait" || name == "umask" || name == "ulimit" || name == "getopts" || name == "hash" || name == "jobs" || name == "fg" || name == "bg" || name == "disown" || name == "times" || name == "type" || name == "which" || name == "print" || name == "let" || name == "fc" || name == "history" || name == "help" || name == "enable" || name == "mapfile" || name == "readarray" || name == "compgen" || name == "complete" || name == "compopt" || name == "bind" || name == "caller" || name == "dirs" || name == "logout" || name == "suspend" || name == "emulate" || name == "autoload" || name == "unfunction" || name == "rehash" || name == "whence" || name == "limit" || name == "unlimit" || name == "sched" || name == "vared" || name == "zmodload" || name == "noglob" || name == "nocorrect" || name == "repeat" || name == "foreach" || name == "break" || name == "continue" || name == "exit" || name == "return" || name == "shift" || name == "chdir" || name == "elif" || name == "else" || name == "fi" || name == "done" || name == "esac" || name == "in" || name == "setopt" || name == "unsetopt" || name == "where" || name == "unhash" || name == "disable" || name == "functions" || name == "integer" || name == "float" || name == "bye" || name == "stop" || name == "newgrp"
 }
 
+pub(crate) const CMD_BARE_BUILTINS: [&str; 48] = ["cls", "dir", "copy", "del", "erase", "move", "ren", "rename", "md", "mkdir", "rd", "rmdir", "ver", "vol", "path", "prompt", "title", "color", "assoc", "ftype", "mklink", "call", "goto", "start", "pause", "rem", "setlocal", "endlocal", "verify", "date", "time", "chdir", "pushd", "popd", "echo", "type", "set", "cd", "exit", "if", "for", "break", "shift", "else", "in", "do", "dpath", "keys"];
+
 /// Whether `name` is on the list of common `cmd.exe` builtins (matched case-insensitively) when
 /// invoked as a bare word under `--shell cmd` or `--shell cmd.exe`.
 pub(crate) fn is_cmd_bare_builtin(name: &str) -> bool {
-name.eq_ignore_ascii_case("cls") || name.eq_ignore_ascii_case("dir") || name.eq_ignore_ascii_case("copy") || name.eq_ignore_ascii_case("del") || name.eq_ignore_ascii_case("erase") || name.eq_ignore_ascii_case("move") || name.eq_ignore_ascii_case("ren") || name.eq_ignore_ascii_case("rename") || name.eq_ignore_ascii_case("md") || name.eq_ignore_ascii_case("mkdir") || name.eq_ignore_ascii_case("rd") || name.eq_ignore_ascii_case("rmdir") || name.eq_ignore_ascii_case("ver") || name.eq_ignore_ascii_case("vol") || name.eq_ignore_ascii_case("path") || name.eq_ignore_ascii_case("prompt") || name.eq_ignore_ascii_case("title") || name.eq_ignore_ascii_case("color") || name.eq_ignore_ascii_case("assoc") || name.eq_ignore_ascii_case("ftype") || name.eq_ignore_ascii_case("mklink") || name.eq_ignore_ascii_case("call") || name.eq_ignore_ascii_case("goto") || name.eq_ignore_ascii_case("start") || name.eq_ignore_ascii_case("pause") || name.eq_ignore_ascii_case("rem") || name.eq_ignore_ascii_case("setlocal") || name.eq_ignore_ascii_case("endlocal") || name.eq_ignore_ascii_case("verify") || name.eq_ignore_ascii_case("date") || name.eq_ignore_ascii_case("time") || name.eq_ignore_ascii_case("chdir") || name.eq_ignore_ascii_case("pushd") || name.eq_ignore_ascii_case("popd") || name.eq_ignore_ascii_case("echo") || name.eq_ignore_ascii_case("type") || name.eq_ignore_ascii_case("set") || name.eq_ignore_ascii_case("cd") || name.eq_ignore_ascii_case("exit") || name.eq_ignore_ascii_case("if") || name.eq_ignore_ascii_case("for") || name.eq_ignore_ascii_case("break") || name.eq_ignore_ascii_case("shift") || name.eq_ignore_ascii_case("else") || name.eq_ignore_ascii_case("in") || name.eq_ignore_ascii_case("do") || name.eq_ignore_ascii_case("dpath") || name.eq_ignore_ascii_case("keys")
+eq_any_ascii_ci(name, &CMD_BARE_BUILTINS.map(Str::from))
 }
 
 /// Whether `tok` carries neither `/` nor `\`, so a shell can dispatch it as a builtin before
@@ -116,32 +129,14 @@ let b: u8 = expr.as_bytes()[i as usize];
 if b == b' ' || b == b'\t' {
 break;
 }
-if b == b'\'' {
+if b == b'\'' || b == b'"' {
 if !allow_quotes {
 return None;
 }
 i += 1;
-while i < n && expr.as_bytes()[i as usize] != b'\'' {
+while i < n && expr.as_bytes()[i as usize] != b {
 let qb: u8 = expr.as_bytes()[i as usize];
-if qb < 0x20 && qb != b'\t' {
-return None;
-}
-i += 1;
-}
-if i >= n {
-return None;
-}
-i += 1;
-continue;
-}
-if b == b'"' {
-if !allow_quotes {
-return None;
-}
-i += 1;
-while i < n && expr.as_bytes()[i as usize] != b'"' {
-let qb: u8 = expr.as_bytes()[i as usize];
-if (qb < 0x20 && qb != b'\t') || qb == b'$' || qb == b'`' || qb == b'\\' {
+if (qb < 0x20 && qb != b'\t') || (b == b'"' && (qb == b'$' || qb == b'`' || qb == b'\\')) {
 return None;
 }
 i += 1;

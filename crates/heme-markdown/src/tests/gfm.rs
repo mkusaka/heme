@@ -198,10 +198,10 @@ pub(crate) fn feed_gfm_bytes(bs: &[u8]) -> Str {
 let mut opts = Options::gfm();
 opts.unsafe_html = true;
 let mut r = Renderer::html(opts);
-let mut o = Out::new(bs.len() as u64 + 16);
+let mut o: Vec<u8> = Vec::with_capacity(bs.len() + 16);
 r.feed(bs, &mut o);
 r.finish_into(&mut o);
-o.finish()
+rt::vec_::into_str_lossy(o)
 }
 
 #[test]
@@ -232,12 +232,12 @@ fn wave_2_html_escaping_code_info_bare_links_autolink_colons_refs_and_deferred_f
 rt::testing::check(|| {
 // rh_escape_slow / stage_html_entity across all 6 bytes, HTML vs XHTML, prefix/flush/tail boundaries.
 let all6: [u8; 6] = [60, 62, 38, 34, 39, 0];
-let mut out_h = Out::new(64);
+let mut out_h: Vec<u8> = Vec::with_capacity(64);
 rh_escape_html(&mut out_h, &all6);
-assert_eq!(&*out_h.finish(), "&lt;&gt;&amp;&quot;&#39;\u{fffd}");
-let mut out_x = Out::new(64);
+assert_eq!(&*rt::vec_::into_str_lossy(out_h), "&lt;&gt;&amp;&quot;&#39;\u{fffd}");
+let mut out_x: Vec<u8> = Vec::with_capacity(64);
 rh_escape_xhtml(&mut out_x, &all6);
-assert_eq!(&*out_x.finish(), "&lt;&gt;&amp;&quot;'\u{fffd}");
+assert_eq!(&*rt::vec_::into_str_lossy(out_x), "&lt;&gt;&amp;&quot;'\u{fffd}");
 for &pfx in [0u64, 1u64, 31u64, 32u64, 33u64, 255u64, 256u64, 257u64].iter() {
 let p = rt::text::repeat("a", pfx);
 assert_eq!(&*to_html(&rt::text(&[&"\x60\x60\x60\n", &p, &"<'\n\x60\x60\x60"])), &*rt::text(&[&"<pre><code>", &p, &"&lt;&#39;</code></pre>\n"]));
@@ -357,6 +357,41 @@ assert_eq!(&*github("- [#1](https://e.co/1)\n\n[a\\]b]: https://e.co/2\n[a\\\\]:
 // parse_line .Deferred transitions: heading, blank lines, fences (``` and ~~~, 3 vs 4 spaces, backtick info).
 let def_doc = "[later]\n\n## Title\n\n\x60\x60\x60\n   \x60\x60\n\x60\x60\x60 trail\n    \x60\x60\x60\n   \x60\x60\x60\n\n~~~\nbody\n~~~~\n\n\x60\x60\x60bad \x60tick\x60\n\n[later]: https://e.co/l\n";
 assert_eq!(&*github(def_doc), "<p><a href=\"https://e.co/l\">later</a></p>\n<h2>Title</h2>\n<pre><code>   \x60\x60\n\x60\x60\x60 trail\n    \x60\x60\x60\n</code></pre>\n<pre><code>body\n</code></pre>\n<p>\x60\x60\x60bad <code>tick</code></p>\n");
+Ok(())
+});
+}
+
+#[test]
+fn gfm_matches_email_autolinks_on_decoded_text_and_urls_after_literal() {
+rt::testing::check(|| {
+assert_eq!(std::mem::size_of::<Tok>() as u64, 24);
+let m = "<a href=\"mailto:a@b.de\">a@b.de</a>";
+let mc = "<a href=\"mailto:a@b.c\">a@b.c</a>";
+let u = "<a href=\"https://x.y/z\">https://x.y/z</a>";
+let cases: &[(Str, Str)] = &[(Str::lit("a\\_b@c.de"), Str::lit("<a href=\"mailto:a_b@c.de\">a_b@c.de</a>")), (Str::lit("foo\\+@bar.example.com"), Str::lit("<a href=\"mailto:foo+@bar.example.com\">foo+@bar.example.com</a>")), (Str::lit("<foo\\+@bar.example.com>"), Str::lit("&lt;<a href=\"mailto:foo+@bar.example.com\">foo+@bar.example.com</a>&gt;")), (Str::lit("<https://foo.bar/baz bim>"), Str::lit("&lt;<a href=\"https://foo.bar/baz\">https://foo.bar/baz</a> bim&gt;")), (Str::lit("foo <https://x.y"), Str::lit("foo &lt;<a href=\"https://x.y\">https://x.y</a>")), (Str::lit("a\\.b@c.de"), Str::lit("<a href=\"mailto:a.b@c.de\">a.b@c.de</a>")), (Str::lit("a\\-b@c.de"), Str::lit("<a href=\"mailto:a-b@c.de\">a-b@c.de</a>")), (Str::lit("a\\@b.de"), rt::text(&[&m])), (Str::lit("a@b\\.de"), rt::text(&[&m])), (Str::lit("a&#64;b.de"), rt::text(&[&m])), (Str::lit("a@b.de"), rt::text(&[&m])), (Str::lit("foo a@b.de bar"), rt::text(&[&"foo ", &m, &" bar"])), (Str::lit("foo @ bar"), Str::lit("foo @ bar")), (Str::lit("*a@b.de*"), rt::text(&[&"<em>", &m, &"</em>"])), (Str::lit("_a@b.de_"), rt::text(&[&"<em>", &m, &"</em>"])), (Str::lit("_a_@b.de"), Str::lit("<em>a</em>@b.de")), (Str::lit("[a@b.de]"), rt::text(&[&"[", &m, &"]"])), (Str::lit("`x` a@b.de"), rt::text(&[&"<code>x</code> ", &m])), (Str::lit("a@b.de `x`"), rt::text(&[&m, &" <code>x</code>"])), (Str::lit("a@b\\-c.de"), Str::lit("<a href=\"mailto:a@b-c.de\">a@b-c.de</a>")), (Str::lit("mailto:a@b.de"), Str::lit("<a href=\"mailto:a@b.de\">mailto:a@b.de</a>")), (Str::lit("mailto:a\\_b@c.de"), Str::lit("<a href=\"mailto:a_b@c.de\">mailto:a_b@c.de</a>")), (Str::lit("mailto\\:a@b.de"), Str::lit("<a href=\"mailto:a@b.de\">mailto:a@b.de</a>")), (Str::lit("xmpp:a\\_b@c.de/r"), Str::lit("<a href=\"xmpp:a_b@c.de/r\">xmpp:a_b@c.de/r</a>")), (Str::lit("a&#95;b@c.de"), Str::lit("<a href=\"mailto:a_b@c.de\">a_b@c.de</a>")), (Str::lit("a\\\\_b@c.de"), Str::lit("a\\<a href=\"mailto:_b@c.de\">_b@c.de</a>")), (Str::lit("a@b.c_"), Str::lit("a@b.c_")), (Str::lit("a@b.de\\_"), Str::lit("a@b.de_")), (Str::lit("[a\\_b@c.de](https://u.test)"), Str::lit("<a href=\"https://u.test\">a_b@c.de</a>")), (Str::lit("![a\\_b@c.de](https://u.test)"), Str::lit("<img src=\"https://u.test\" alt=\"a_b@c.de\" />")), (Str::lit("a@b.de\\.fg"), Str::lit("<a href=\"mailto:a@b.de.fg\">a@b.de.fg</a>")), (Str::lit("_x__.a@b.de!__y_"), Str::lit("<em>x</em><a href=\"mailto:_.a@b.de\">_.a@b.de</a>!_<em>y</em>")), (Str::lit("[![a\\_b@c.de](https://i.test)](https://u.test)"), Str::lit("<a href=\"https://u.test\"><img src=\"https://i.test\" alt=\"a_b@c.de\" /></a>")), (Str::lit("`x` a&#46;b@c.de"), Str::lit("<code>x</code> <a href=\"mailto:a.b@c.de\">a.b@c.de</a>")), (Str::lit("`a`b@c.de"), Str::lit("<code>a</code><a href=\"mailto:b@c.de\">b@c.de</a>")), (Str::lit("<http://foo.bar/baz bim>"), Str::lit("&lt;<a href=\"http://foo.bar/baz\">http://foo.bar/baz</a> bim&gt;")), (Str::lit("<ftp://foo.bar/baz bim>"), Str::lit("&lt;<a href=\"ftp://foo.bar/baz\">ftp://foo.bar/baz</a> bim&gt;")), (Str::lit("\\<https://x.y"), Str::lit("&lt;<a href=\"https://x.y\">https://x.y</a>")), (Str::lit("<www.example.com foo>"), Str::lit("&lt;www.example.com foo&gt;")), (Str::lit("<https://foo.bar/baz>"), Str::lit("<a href=\"https://foo.bar/baz\">https://foo.bar/baz</a>")), (Str::lit("[<https://x.y z>](u)"), Str::lit("<a href=\"u\">&lt;https://x.y z&gt;</a>")), (Str::lit("a@b.c._https://x.y/z_"), rt::text(&[&mc, &".<em>", &u, &"</em>"])), (Str::lit("a@b._https://x.y/z_"), rt::text(&[&"a@b.<em>", &u, &"</em>"])), (Str::lit("a@_www.x.y/z_"), Str::lit("a@<em><a href=\"http://www.x.y/z\">www.x.y/z</a></em>"))];
+for (src, want) in cases.iter() {
+assert_eq!(&*github(src), &*rt::text(&[&"<p>", &want, &"</p>\n"]));
+}
+assert_eq!(&*to_html_with("a@b.c._https://x.y/z_", Options::gfm()), &*rt::text(&[&"<p>", &mc, &".<em>", &u, &"</em></p>\n"]));
+let tbl_want = rt::str_concat(&rt::text(&[&"<h1>", &m, &"</h1>\n<table>\n<thead>\n<tr>\n<th>", &m, &"</th>\n</tr>\n</thead>\n"]), "<tbody>\n<tr>\n<td>foo @ bar</td>\n</tr>\n</tbody>\n</table>\n");
+assert_eq!(&*to_html_with("# a@b.de\n\n| a@b.de |\n|---|\n| foo @ bar |\n", Options::gfm()), &*tbl_want);
+assert_eq!(&*to_html_with("xmpp:a\\_b@c.de/r", Options::gfm()), "<p>xmpp:a_b@c.de/r</p>\n");
+for &src in ["a\\_b@c.de", "foo\\+@bar.example.com", "<foo\\+@bar.example.com>", "<https://foo.bar/baz bim>", "foo <https://x.y"].iter() {
+assert!(!has(&common(src), "<a "));
+}
+let pool_in = "a@b.de\n\na\\_b@c.de mailto:a\\_b@c.de a@b.c._https://x.y/z_";
+let ansi_want = rt::str_concat(&rt::str_concat("\x1b[4ma@b.de\x1b[24m\n\n\x1b[4ma_b@c.de\x1b[24m ", "\x1b[4mmailto:a_b@c.de\x1b[24m "), "\x1b[4ma@b.c\x1b[24m.\x1b[3m\x1b[4mhttps://x.y/z\x1b[24m\x1b[23m\n");
+assert_eq!(&*render_text(pool_in, Renderer::ansi(80, Flavor::Gfm)), &*ansi_want);
+let mut ev_out = Bytes::new();
+parse_events(pool_in, Flavor::Gfm, |batch, inlines| {
+for &ev in batch.events.iter() {
+if let Block::Para { text, .. } = ev {
+record_inlines(text.slice(batch.text), inlines, &mut ev_out);
+}
+}
+});
+let ev_want = rt::str_concat("[A(e,1):\"a@b.de\"][A(e,1):\"a_b@c.de\",T:\" \",A(a,1):\"mailto:a_b@c.de\",", "T:\" \",A(e,1):\"a@b.c\",T:\".\",<em>,A(u,1):\"https://x.y/z\",</em>]");
+assert_eq!(&*rt::text::from_utf8_lossy(&ev_out), &*ev_want);
 Ok(())
 });
 }

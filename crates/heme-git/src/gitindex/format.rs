@@ -348,7 +348,7 @@ pub struct Index {
     pub(crate) entries: Vec<Entry>,
     pub(crate) paths: Vec<u8>,
     pub(crate) oids: Vec<u8>,
-    pub(crate) mtime_ns: Vec<u32>,
+    pub(crate) stat_meta: Vec<StatMeta>,
     pub(crate) tree_ext: Vec<u8>,
 }
 
@@ -366,7 +366,7 @@ impl Index {
             entries: Vec::new(),
             paths: Vec::new(),
             oids: Vec::new(),
-            mtime_ns: Vec::new(),
+            stat_meta: Vec::new(),
             tree_ext: Vec::new(),
         }
     }
@@ -460,11 +460,64 @@ impl Index {
 impl Index {
     /// The nanosecond fraction of `mtime` for entry `i`, or `None` when unavailable.
     pub fn entry_mtime_ns(&self, i: u64) -> Option<u32> {
-        if i >= self.mtime_ns.len() as u64 {
+        if i >= self.stat_meta.len() as u64 {
             return None;
         }
-        Some(self.mtime_ns[i as usize])
+        Some(self.stat_meta[i as usize].mtime_ns)
     }
+}
+
+/// Extra per-entry stat fields retained alongside OIDs when `include_oids` is enabled.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StatMeta {
+    pub(crate) mtime_ns: u32,
+    pub(crate) ctime_s: u32,
+    pub(crate) ctime_ns: u32,
+    pub(crate) ino: u32,
+}
+
+/// Whether entry `i`'s cached `mtime_ns`, `ino`, and (on POSIX) `ctime` match `st`.
+/// Returns `false` when `i` is out of bounds. Missing metadata (parsed without `include_oids`)
+/// and unavailable zero sentinels (`ino == 0`, `ctime == (0, 0)`, or `st.changed.ns == 0`) are
+/// skipped so callers fall back to hashing only on an observed mismatch; negative or
+/// `> u32.MAX`-second `st.changed` returns `false` conservatively.
+/// Package-internal; not public API.
+pub fn index_stat_matches(ix: &Index, i: u64, st: Stat) -> bool {
+    if i >= ix.entries.len() as u64 {
+        return false;
+    }
+    if i >= ix.stat_meta.len() as u64 {
+        return true;
+    }
+    let m: StatMeta = ix.stat_meta[i as usize];
+    if st.modified.ns < 0 {
+        return false;
+    }
+    let st_ns: i64 = st.modified.ns % 1_000_000_000;
+    if m.mtime_ns as i64 != st_ns {
+        return false;
+    }
+    if m.ino != 0 && st.inode != 0 {
+        let st_ino: u32 = (st.inode & 0xFFFF_FFFF) as u32;
+        if st_ino != m.ino {
+            return false;
+        }
+    }
+    let has_cached_ctime: bool = m.ctime_s != 0 || m.ctime_ns != 0;
+    if has_cached_ctime && st.changed.ns != 0 {
+        if st.changed.ns < 0 {
+            return false;
+        }
+        let st_cs: i64 = st.changed.ns / 1_000_000_000;
+        if st_cs > u32::MAX as i64 {
+            return false;
+        }
+        let st_cns: i64 = st.changed.ns % 1_000_000_000;
+        if st_cs != m.ctime_s as i64 || st_cns != m.ctime_ns as i64 {
+            return false;
+        }
+    }
+    true
 }
 
 impl Index {

@@ -95,7 +95,7 @@ push_context_sep(out, &opts.context_separator, fmt);
 #[inline]
 pub(crate) fn shown_prefix_path(path: &[u8], opts: &Options, fmt: Format) -> Bytes {
 if fmt.show_path {
-shown_path_bytes(path, opts.path_separator)
+shown_path_bytes(path, opts.path_separator, rt::path::host_flavor())
 } else {
 Bytes::new()
 }
@@ -193,7 +193,7 @@ ltrim_ascii_ws(&span_bytes[at as usize..seg_end as usize])
 } else {
 &span_bytes[at as usize..seg_end as usize]
 };
-if matches!(opts.replace, None) && sm.end > sm.start && seg_end == at {
+if seg_end == at {
 if nl >= span_bytes.len() as u64 {
 break;
 }
@@ -258,6 +258,9 @@ emit_multi_whole_fallback_lines(out, &shown, chunk, blk.start, blk.first_line, o
 }
 return;
 }
+let no_caps = Vec::new();
+let mut tmp = Bytes::new();
+let mut pcre_cur = PcreReplayCursor { pos: 0, has_last_ne: false, last_ne_end: 0 };
 let mut prev_off: u64 = 0;
 let mut cur_ln: u64 = blk.first_line;
 for k in 0..blk.subs.len() as u64 {
@@ -270,6 +273,16 @@ cur_ln = blk.first_line + count_byte_avx2(&chunk[..sm.start as usize], NL);
 prev_off = sm.start;
 let ln: u64 = cur_ln;
 let ls: u64 = line_begin(chunk, sm.start);
+if sm.end <= ls {
+let Some(tpl) = &opts.replace else {
+continue;
+};
+tmp.clear();
+push_expanded_match_cur(&mut tmp, chunk, sm, 0, &no_caps, tpl, e, &mut pcre_cur);
+if tmp.is_empty() {
+continue;
+}
+}
 let nl: u64 = rt::bytes::find_byte(chunk, ls, chunk.len() as u64, NL);
 let full_le: u64 = if nl < chunk.len() as u64 {
 nl + 1
@@ -290,7 +303,7 @@ raw_hi
 rel_lo
 };
 let row_sub: Vec<Submatch> = vec![Submatch { start: rel_lo, end: rel_hi }];
-emit_multi_physical_line(out, &shown, ln, Some(rel_lo + 1), blk.start + sm.start, line_slice, &row_sub, LineKind::Match, opts, fmt, e, true);
+emit_multi_physical_line(out, &shown, ln, Some(rel_lo + 1), blk.start + ls, line_slice, &row_sub, LineKind::Match, opts, fmt, e, true);
 }
 }
 

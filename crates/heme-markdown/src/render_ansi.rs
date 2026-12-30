@@ -29,36 +29,36 @@ pub(crate) strike: u64,
 }
 
 #[inline(always)]
-pub(crate) fn ans_enter(o: &mut Out, depth: &mut u64, seq: &[u8]) {
+pub(crate) fn ans_enter(o: &mut Vec<u8>, depth: &mut u64, seq: &[u8]) {
 if *depth == 0 {
-out_bytes(o, seq);
+o.extend_from_slice(seq);
 }
 *depth = (*depth).wrapping_add(1);
 }
 
 #[inline(always)]
-pub(crate) fn ans_leave(o: &mut Out, depth: &mut u64, seq: &[u8]) {
+pub(crate) fn ans_leave(o: &mut Vec<u8>, depth: &mut u64, seq: &[u8]) {
 if *depth == 0 {
 return;
 }
 *depth = (*depth).wrapping_sub(1);
 if *depth == 0 {
-out_bytes(o, seq);
+o.extend_from_slice(seq);
 }
 }
 
 #[inline(always)]
-pub(crate) fn ans_leave_dim(o: &mut Out, attrs: AnsStyle) {
+pub(crate) fn ans_leave_dim(o: &mut Vec<u8>, attrs: AnsStyle) {
 if attrs.bold > 0 {
-out_bytes(o, b"\x1b[22m\x1b[1m");
+o.extend_from_slice(b"\x1b[22m\x1b[1m");
 } else {
-out_bytes(o, b"\x1b[22m");
+o.extend_from_slice(b"\x1b[22m");
 }
 }
 
 /// Opens one emphasis tag's SGR attribute only when transitioning from inactive to active.
 #[inline(always)]
-pub(crate) fn ans_open(o: &mut Out, tag: Tag, attrs: &mut AnsStyle) {
+pub(crate) fn ans_open(o: &mut Vec<u8>, tag: Tag, attrs: &mut AnsStyle) {
 match tag {
 Tag::Em => ans_enter(o, &mut attrs.italic, b"\x1b[3m"),
 Tag::Strong => ans_enter(o, &mut attrs.bold, b"\x1b[1m"),
@@ -67,7 +67,7 @@ Tag::Del => ans_enter(o, &mut attrs.strike, b"\x1b[9m"),
 }
 
 #[inline(always)]
-pub(crate) fn ans_stage_open(o: &mut Out, buf: &mut [u8], bp: &mut u64, tag: Tag, a: &mut AnsStyle) {
+pub(crate) fn ans_stage_open(o: &mut Vec<u8>, buf: &mut [u8], bp: &mut u64, tag: Tag, a: &mut AnsStyle) {
 match tag {
 Tag::Em => {
 if a.italic == 0 {
@@ -91,7 +91,7 @@ a.strike = a.strike.wrapping_add(1);
 }
 
 #[inline(always)]
-pub(crate) fn ans_stage_close(o: &mut Out, buf: &mut [u8], bp: &mut u64, tag: Tag, a: &mut AnsStyle) {
+pub(crate) fn ans_stage_close(o: &mut Vec<u8>, buf: &mut [u8], bp: &mut u64, tag: Tag, a: &mut AnsStyle) {
 match tag {
 Tag::Em => if a.italic > 0 {
 a.italic = a.italic.wrapping_sub(1);
@@ -116,7 +116,7 @@ stage_put(o, buf, bp, b"\x1b[29m");
 
 /// Closes one emphasis tag's SGR attribute only when no outer span still holds it.
 #[inline(always)]
-pub(crate) fn ans_close(o: &mut Out, tag: Tag, attrs: &mut AnsStyle) {
+pub(crate) fn ans_close(o: &mut Vec<u8>, tag: Tag, attrs: &mut AnsStyle) {
 match tag {
 Tag::Em => ans_leave(o, &mut attrs.italic, b"\x1b[23m"),
 Tag::Strong => ans_leave(o, &mut attrs.bold, b"\x1b[22m"),
@@ -350,20 +350,20 @@ rt::text::cluster_at(s, at)
 /// Flushes `bs[seg..i]` before a stripped control or end of slice, replacing a trailing incomplete
 /// UTF-8 lead prefix (`0xC2`, `0xD8`, `0xE2`, or `0xE2 0x80`/`0xE2 0x81`) with U+FFFD so adjacent
 /// bytes cannot join into a control sequence.
-pub(crate) fn ans_flush_clean_seg(o: &mut Out, bs: &[u8], seg: u64, i: u64) {
+pub(crate) fn ans_flush_clean_seg(o: &mut Vec<u8>, bs: &[u8], seg: u64, i: u64) {
 let b1: u8 = bs[(i - 1) as usize];
 if b1 == 0xC2 || b1 == 0xD8 || b1 == 0xE2 {
 if i - seg > 1 {
-out_bytes(o, &bs[seg as usize..(i - 1) as usize]);
+o.extend_from_slice(&bs[seg as usize..(i - 1) as usize]);
 }
-out_bytes(o, b"\xef\xbf\xbd");
+o.extend_from_slice(b"\xef\xbf\xbd");
 } else if i - seg >= 2 && bs[(i - 2) as usize] == 0xE2 && (b1 == 0x80 || b1 == 0x81) {
 if i - seg > 2 {
-out_bytes(o, &bs[seg as usize..(i - 2) as usize]);
+o.extend_from_slice(&bs[seg as usize..(i - 2) as usize]);
 }
-out_bytes(o, b"\xef\xbf\xbd");
+o.extend_from_slice(b"\xef\xbf\xbd");
 } else {
-out_bytes(o, &bs[seg as usize..i as usize]);
+o.extend_from_slice(&bs[seg as usize..i as usize]);
 }
 }
 
@@ -373,7 +373,7 @@ out_bytes(o, &bs[seg as usize..i as usize]);
 /// override/isolate/mark controls (`U+061C`, `U+200E..U+200F`, `U+202A..U+202E`,
 /// `U+2066..U+2069`). A document cannot move the cursor, inject escape sequences or line breaks,
 /// or spoof text order.
-pub(crate) fn ans_push_clean(o: &mut Out, bs: &[u8]) {
+pub(crate) fn ans_push_clean(o: &mut Vec<u8>, bs: &[u8]) {
 let n: u64 = bs.len() as u64;
 let mut seg: u64 = 0;
 let mut i: u64 = 0;
@@ -431,9 +431,9 @@ ans_flush_clean_seg(o, bs, seg, n);
 }
 
 pub(crate) fn ans_clean_str(bs: &[u8]) -> Str {
-let mut o: Out = Out::new(bs.len() as u64);
+let mut o: Vec<u8> = Vec::with_capacity(bs.len());
 ans_push_clean(&mut o, bs);
-o.finish()
+rt::vec_::into_str_lossy(o)
 }
 
 /// One grapheme cluster and its terminal cell width (UAX #29 + UAX #11 + UTS #51), with a fast
@@ -574,19 +574,6 @@ i = c.end;
 (i, n)
 }
 
-/// `s` cut to at most `width` visible columns on a grapheme cluster boundary, with a reset when
-/// truncated so an open style never leaks across cells.
-pub(crate) fn ans_fit(s: &str, width: u64) -> Str {
-if ans_width(s) <= width {
-return rt::owned(&s);
-}
-let (i, _) = ans_fit_prefix(s, width);
-let mut out: Out = Out::new(i + 4);
-out.raw(&s[..i as usize]);
-out.raw("\x1b[0m");
-out.finish()
-}
-
 #[inline(always)]
 pub(crate) fn ans_wrap_vec(bs: &[u8], bad: u64, sp: u64, step: u64, i: &mut u64, col: &mut u64, space_at: &mut u64, space_col: &mut u64, have_space: &mut bool) -> u64 {
 if bad == 0 {
@@ -632,9 +619,9 @@ return 1;
 /// embedded `\n` or empty wrapped segments so the caller falls back cleanly without mutating `ctx`).
 /// All indices stay within `0..=bs.len`; `space_col < col` whenever `have_space && space_col > 0`.
 #[inline(always)]
-pub(crate) fn ans_wrap_ascii_core(out: &mut Out, bs: &[u8], width: u64, lead: &[u8], cont: &[u8], at_first_in: bool, has_pfx: bool) -> bool {
+pub(crate) fn ans_wrap_ascii_core(out: &mut Vec<u8>, bs: &[u8], width: u64, lead: &[u8], cont: &[u8], at_first_in: bool, has_pfx: bool) -> bool {
 let n: u64 = bs.len() as u64;
-let mark: u64 = out_len(out);
+let mark: u64 = out.len() as u64;
 let mut seg: u64 = 0;
 let mut col: u64 = 0;
 let mut space_at: u64 = 0;
@@ -642,7 +629,7 @@ let mut space_col: u64 = 0;
 let mut have_space: bool = false;
 let mut i: u64 = 0;
 let mut at_first: bool = at_first_in;
-out_reserve(out, if has_pfx {
+buf_reserve(out, if has_pfx {
 n.wrapping_add(lead.len() as u64).wrapping_add((cont.len() as u64).wrapping_mul(4)).wrapping_add(8)
 } else {
 n
@@ -654,7 +641,7 @@ let bad: u64 = (v.lt(U8x32::splat(32u8)) | v.ge(U8x32::splat(127u8))).bitmask() 
 if !(has_pfx && bad != 0 && bs[i.wrapping_add(bad.trailing_zeros() as u64) as usize] == 10) && ans_wrap_vec(bs, bad, v.eq(U8x32::splat(32u8)).bitmask() as u64, 32, &mut i, &mut col, &mut space_at, &mut space_col, &mut have_space) != 0 {
 continue;
 }
-out_truncate(out, mark);
+out.truncate(mark as usize);
 return false;
 }
 if col.wrapping_add(16) <= width && n.wrapping_sub(i) >= 16 {
@@ -663,34 +650,34 @@ let bad: u64 = (v.lt(U8x16::splat(32u8)) | v.ge(U8x16::splat(127u8))).bitmask() 
 if !(has_pfx && bad != 0 && bs[i.wrapping_add(bad.trailing_zeros() as u64) as usize] == 10) && ans_wrap_vec(bs, bad, v.eq(U8x16::splat(32u8)).bitmask() as u64, 16, &mut i, &mut col, &mut space_at, &mut space_col, &mut have_space) != 0 {
 continue;
 }
-out_truncate(out, mark);
+out.truncate(mark as usize);
 return false;
 }
 let b: u8 = bs[i as usize];
 if b >= 33 && b < 127 {
 let j: u64 = ans_ascii_end(bs, i, 33);
 if j < n && bs[j as usize] >= 128 {
-out_truncate(out, mark);
+out.truncate(mark as usize);
 return false;
 }
 let cw: u64 = j.wrapping_sub(i);
 if col.wrapping_add(cw) > width && have_space && space_col > 0 {
 if has_pfx {
 if space_at == seg {
-out_truncate(out, mark);
+out.truncate(mark as usize);
 return false;
 }
 if at_first {
 if !lead.is_empty() {
-out_bytes(out, lead);
+out.extend_from_slice(lead);
 }
 at_first = false;
 } else if !cont.is_empty() {
-out_bytes(out, cont);
+out.extend_from_slice(cont);
 }
 }
-out_bytes(out, &bs[seg as usize..space_at as usize]);
-out_byte(out, 10);
+out.extend_from_slice(&bs[seg as usize..space_at as usize]);
+out.push(10);
 seg = space_at.wrapping_add(1);
 col = col.wrapping_sub(space_col).wrapping_sub(1);
 have_space = false;
@@ -712,39 +699,39 @@ let end = ans_esc_end(bs, i);
 if end > i {
 i = end;
 } else {
-out_truncate(out, mark);
+out.truncate(mark as usize);
 return false;
 }
 } else {
-out_truncate(out, mark);
+out.truncate(mark as usize);
 return false;
 }
 }
 if has_pfx {
 if seg >= n {
-out_truncate(out, mark);
+out.truncate(mark as usize);
 return false;
 }
 if at_first {
 if !lead.is_empty() {
-out_bytes(out, lead);
+out.extend_from_slice(lead);
 }
 } else if !cont.is_empty() {
-out_bytes(out, cont);
+out.extend_from_slice(cont);
 }
-out_bytes(out, &bs[seg as usize..n as usize]);
-out_byte(out, 10);
+out.extend_from_slice(&bs[seg as usize..n as usize]);
+out.push(10);
 } else if seg < n {
-out_bytes(out, &bs[seg as usize..n as usize]);
+out.extend_from_slice(&bs[seg as usize..n as usize]);
 }
 true
 }
 
-pub(crate) fn ans_wrap_ascii_into(out: &mut Out, bs: &[u8], width: u64) -> bool {
+pub(crate) fn ans_wrap_ascii_into(out: &mut Vec<u8>, bs: &[u8], width: u64) -> bool {
 ans_wrap_ascii_core(out, bs, width, b"", b"", false, false)
 }
 
-pub(crate) fn ans_wrap_ascii_pfx(out: &mut Out, bs: &[u8], width: u64, ctx: &mut AnsCtx) -> bool {
+pub(crate) fn ans_wrap_ascii_pfx(out: &mut Vec<u8>, bs: &[u8], width: u64, ctx: &mut AnsCtx) -> bool {
 if !ans_wrap_ascii_core(out, bs, width, &ctx.lead, &ctx.cont, ctx.at_first, true) {
 return false;
 }
@@ -756,11 +743,92 @@ ctx.at_first = false;
 true
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum WrapKind {
+Narrow,
+Wide,
+}
+
+/// Line-wrapping cursor shared by the fast UTF-8 loop and the grapheme-cluster tail.
+/// When `wide_col > 0`, `wide_at` is the retained break right after the last wide grapheme.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AnsWrapState {
+pub(crate) seg: u64,
+pub(crate) col: u64,
+pub(crate) space_at: u64,
+pub(crate) space_col: u64,
+pub(crate) have_space: bool,
+pub(crate) wide_at: u64,
+pub(crate) wide_col: u64,
+}
+
+/// Break before `bs[tok.start..tok.end]` when adding `cw` visible cells would exceed `width`.
+/// Prefers the last ASCII space, then breaks before a wide grapheme or after the last wide one.
+#[inline(always)]
+pub(crate) fn ans_wrap_break(out: &mut Vec<u8>, bs: &[u8], width: u64, tok: Span, cw: u64, kind: WrapKind, st: &mut AnsWrapState) {
+if cw == 0 {
+return;
+}
+if st.wide_col > 0 && st.wide_col == st.col {
+st.wide_at = tok.start;
+}
+if st.col + cw > width && st.have_space && st.space_col > 0 {
+out.extend_from_slice(&bs[st.seg as usize..st.space_at as usize]);
+out.push(b'\n');
+let shift = st.space_col + 1;
+st.seg = st.space_at + 1;
+st.col -= shift;
+st.have_space = false;
+st.wide_col = if st.wide_col > shift {
+st.wide_col - shift
+} else {
+0
+};
+}
+if st.col + cw > width && st.col > 0 {
+if matches!(kind, WrapKind::Wide) {
+out.extend_from_slice(&bs[st.seg as usize..tok.start as usize]);
+out.push(b'\n');
+st.seg = tok.start;
+st.col = 0;
+st.have_space = false;
+st.wide_col = 0;
+} else if st.wide_col > 0 {
+out.extend_from_slice(&bs[st.seg as usize..st.wide_at as usize]);
+out.push(b'\n');
+st.seg = st.wide_at;
+st.col -= st.wide_col;
+st.have_space = false;
+st.wide_col = 0;
+}
+}
+st.col += cw;
+if matches!(kind, WrapKind::Wide) {
+st.wide_at = tok.end;
+st.wide_col = st.col;
+}
+}
+
+/// Record an ASCII space or newline on the wrapping cursor.
+#[inline(always)]
+pub(crate) fn ans_wrap_sep(st: &mut AnsWrapState, b: u8, i: u64) {
+if b == 32 {
+st.space_at = i;
+st.space_col = st.col;
+st.have_space = true;
+st.col = st.col.wrapping_add(1);
+} else {
+st.col = 0;
+st.have_space = false;
+}
+st.wide_col = 0;
+}
+
 #[cold]
-pub(crate) fn ans_wrap_slow_tail(out: &mut Out, s: &str, width: u64, seg: &mut u64, col: &mut u64, space_at: &mut u64, space_col: &mut u64, have_space: &mut bool, i: &mut u64) {
+pub(crate) fn ans_wrap_slow_tail(out: &mut Vec<u8>, s: &str, width: u64, st: &mut AnsWrapState, i: &mut u64) {
 let bs = s.as_bytes();
 while *i < s.len() as u64 {
-let b: u8 = s.as_bytes()[*i as usize];
+let b = s.as_bytes()[*i as usize];
 if b == 27 || b == 0xC2 {
 let end = heme_ansi::sequence_end(s.as_bytes(), *i);
 if end > *i {
@@ -768,44 +836,29 @@ if end > *i {
 continue;
 }
 }
-if b == 32 {
-*space_at = *i;
-*space_col = *col;
-*have_space = true;
-*col += 1;
-*i += 1;
-continue;
-}
-if b == 10 {
-*col = 0;
-*have_space = false;
+if b == 32 || b == 10 {
+ans_wrap_sep(st, b, *i);
 *i += 1;
 continue;
 }
 let c = ans_advance(s, *i, 33);
-if c.width > 0 && *col + c.width > width && *have_space && *space_col > 0 {
-out_bytes(out, &bs[*seg as usize..*space_at as usize]);
-out_byte(out, 10);
-*seg = *space_at + 1;
-*col = *col - *space_col - 1;
-*have_space = false;
-}
-*col += c.width;
+let kind: WrapKind = if c.width >= 2 && (b >= 128 || c.end - *i != c.width) {
+WrapKind::Wide
+} else {
+WrapKind::Narrow
+};
+ans_wrap_break(out, bs, width, Span { start: *i, end: c.end }, c.width, kind, st);
 *i = c.end;
 }
-if *seg < bs.len() as u64 {
-out_bytes(out, &bs[*seg as usize..bs.len()]);
+if st.seg < bs.len() as u64 {
+out.extend_from_slice(&bs[st.seg as usize..bs.len()]);
 }
 }
 
-pub(crate) fn ans_wrap_bytes_into(out: &mut Out, bs: &[u8], width: u64) {
+pub(crate) fn ans_wrap_bytes_into(out: &mut Vec<u8>, bs: &[u8], width: u64) {
 let n: u64 = bs.len() as u64;
-out_reserve(out, n);
-let mut seg: u64 = 0;
-let mut col: u64 = 0;
-let mut space_at: u64 = 0;
-let mut space_col: u64 = 0;
-let mut have_space: bool = false;
+buf_reserve(out, n);
+let mut st = AnsWrapState { seg: 0, col: 0, space_at: 0, space_col: 0, have_space: false, wide_at: 0, wide_col: 0 };
 let mut i: u64 = 0;
 let mut pk_at: u64 = INL_NONE;
 let mut pk_end: u64 = 0;
@@ -854,16 +907,8 @@ pk_w = w2;
 }
 }
 cw = nx.wrapping_sub(i);
-} else if b == 32 {
-space_at = i;
-space_col = col;
-have_space = true;
-col = col.wrapping_add(1);
-i = i.wrapping_add(1);
-continue;
-} else if b == 10 {
-col = 0;
-have_space = false;
+} else if b == 32 || b == 10 {
+ans_wrap_sep(&mut st, b, i);
 i = i.wrapping_add(1);
 continue;
 } else if b == 27 {
@@ -882,53 +927,38 @@ break;
 } else {
 break;
 }
-if col.wrapping_add(cw) > width && have_space && space_col > 0 {
-out_bytes(out, &bs[seg as usize..space_at as usize]);
-out_byte(out, 10);
-seg = space_at.wrapping_add(1);
-col = col.wrapping_sub(space_col).wrapping_sub(1);
-have_space = false;
-}
-col = col.wrapping_add(cw);
+let kind: WrapKind = if b >= 128 && cw >= 2 {
+WrapKind::Wide
+} else {
+WrapKind::Narrow
+};
+ans_wrap_break(out, bs, width, Span { start: i, end: nx }, cw, kind, &mut st);
 i = nx;
 }
 if i < n {
-ans_wrap_slow_tail(out, &rt::text::from_utf8_lossy(bs), width, &mut seg, &mut col, &mut space_at, &mut space_col, &mut have_space, &mut i);
+ans_wrap_slow_tail(out, &rt::text::from_utf8_lossy(bs), width, &mut st, &mut i);
 return;
 }
-if seg < n {
-out_bytes(out, &bs[seg as usize..n as usize]);
+if st.seg < n {
+out.extend_from_slice(&bs[st.seg as usize..n as usize]);
 }
-}
-
-/// A word-wrapped copy of `s` (already styled): breaks at the last space before exceeding `width`
-/// visible terminal columns, keeping escapes and grapheme clusters intact.
-pub(crate) fn ans_wrap(s: &str, width: u64) -> Str {
-if width == 0 {
-return rt::owned(&s);
-}
-let mut out: Out = Out::new(s.len() as u64);
-if !ans_wrap_ascii_into(&mut out, s.as_bytes(), width) {
-ans_wrap_bytes_into(&mut out, s.as_bytes(), width);
-}
-out.finish()
 }
 
 #[inline(always)]
-pub(crate) fn ans_emit_rendered(o: &mut Out, bs: &[u8], width: u64, open_sgr: &str, close_sgr: &str, ctx: &mut AnsCtx, wrap_buf: &mut Out) {
+pub(crate) fn ans_emit_rendered(o: &mut Vec<u8>, bs: &[u8], width: u64, open_sgr: &str, close_sgr: &str, ctx: &mut AnsCtx, wrap_buf: &mut Vec<u8>) {
 if !ans_has_prefix(ctx) {
 if !open_sgr.is_empty() {
-o.raw(open_sgr);
+rt::push_bytes(o, open_sgr.as_bytes());
 }
 if width == 0 || (bs.len() as u64) <= width {
-out_bytes(o, bs);
+o.extend_from_slice(bs);
 } else if !ans_wrap_ascii_into(o, bs, width) {
 ans_wrap_bytes_into(o, bs, width);
 }
 if !close_sgr.is_empty() {
-o.raw(close_sgr);
+rt::push_bytes(o, close_sgr.as_bytes());
 }
-out_byte(o, 10);
+o.push(10);
 ctx.at_first = false;
 } else if width == 0 || (bs.len() as u64) <= width {
 ans_emit_block_text(o, bs, open_sgr, close_sgr, ctx);
@@ -937,21 +967,21 @@ wrap_buf.clear();
 if !ans_wrap_ascii_into(wrap_buf, bs, width) {
 ans_wrap_bytes_into(wrap_buf, bs, width);
 }
-ans_emit_block_text(o, wrap_buf.view_of(), open_sgr, close_sgr, ctx);
+ans_emit_block_text(o, wrap_buf, open_sgr, close_sgr, ctx);
 }
 }
 
-pub(crate) fn ans_emit_inline(o: &mut Out, sb: &[u8], width: u64, open_sgr: &str, close_sgr: &str, outer: AnsStyle, ctx: &mut AnsCtx, sc: &mut Inlines) {
+pub(crate) fn ans_emit_inline(o: &mut Vec<u8>, sb: &[u8], width: u64, open_sgr: &str, close_sgr: &str, outer: AnsStyle, ctx: &mut AnsCtx, sc: &mut Inlines) {
 if ans_is_plain_ascii(sb, matches!(sc.inl.flavor, Flavor::Gfm), true) {
 ans_emit_rendered(o, sb, width, open_sgr, close_sgr, ctx, &mut sc.cell_unesc);
 return;
 }
 sc.cell_buf.clear();
 ans_inline_b(&mut sc.cell_buf, sb, &mut sc.inl, outer);
-ans_emit_rendered(o, sc.cell_buf.view_of(), width, open_sgr, close_sgr, ctx, &mut sc.cell_unesc);
+ans_emit_rendered(o, &sc.cell_buf, width, open_sgr, close_sgr, ctx, &mut sc.cell_unesc);
 }
 
-pub(crate) fn ans_inline_b(o: &mut Out, sb: &[u8], sc: &mut InlScratch, outer: AnsStyle) {
+pub(crate) fn ans_inline_b(o: &mut Vec<u8>, sb: &[u8], sc: &mut InlScratch, outer: AnsStyle) {
 if sb.is_empty() {
 return;
 }
@@ -971,7 +1001,7 @@ for &t in sc.toks.iter() {
 if let Some(id) = image {
 stage_flush(o, &buf, &mut bp);
 if let Tok::Close(slot) = t && slot == id {
-out_byte(o, b']');
+o.push(b']');
 ans_leave_dim(o, attrs);
 image = None;
 } else {
@@ -993,7 +1023,7 @@ ans_push_clean(o, &sb[st as usize..en as usize]);
 },
 Tok::TextPool { st, en } => {
 stage_flush(o, &buf, &mut bp);
-ans_push_clean(o, out_view_range(&sc.pool, st, en));
+ans_push_clean(o, &sc.pool[st as usize..en as usize]);
 },
 Tok::Code { st, en } => {
 if st >= cfront {
@@ -1012,24 +1042,24 @@ stage_copy32(&mut buf, bp + 5 + blen, b"\x1b[39m");
 bp += 10 + blen;
 } else {
 stage_flush(o, &buf, &mut bp);
-out_bytes(o, b"\x1b[36m");
-out_bytes(o, &sb[(st + a) as usize..(st + b) as usize]);
-out_bytes(o, b"\x1b[39m");
+o.extend_from_slice(b"\x1b[36m");
+o.extend_from_slice(&sb[(st + a) as usize..(st + b) as usize]);
+o.extend_from_slice(b"\x1b[39m");
 }
 } else {
 stage_flush(o, &buf, &mut bp);
-o.raw("\x1b[36m");
+rt::push_bytes(o, "\x1b[36m".as_bytes());
 emit_code_span(o, &sb[st as usize..en as usize], RenderMode::Ansi);
-o.raw("\x1b[39m");
+rt::push_bytes(o, "\x1b[39m".as_bytes());
 }
 },
 Tok::Html { st, en } => {
 stage_flush(o, &buf, &mut bp);
 ans_push_clean(o, &sb[st as usize..en as usize]);
 },
-Tok::AutoUri { st, en } | Tok::AutoUriPool { st, en } | Tok::AutoEmail { st, en } | Tok::AutoAddr { st, en } | Tok::AutoWww { st, en } => {
-let url = if matches!(t, Tok::AutoUriPool { .. }) {
-out_view_range(&sc.pool, st, en)
+Tok::AutoUri { st, en } | Tok::AutoUriPool { st, en } | Tok::AutoEmail { st, en } | Tok::AutoEmailPool { st, en } | Tok::AutoAddr { st, en } | Tok::AutoAddrPool { st, en } | Tok::AutoWww { st, en } => {
+let url = if matches!(t, Tok::AutoUriPool { .. } | Tok::AutoEmailPool { .. } | Tok::AutoAddrPool { .. }) {
+&sc.pool[st as usize..en as usize]
 } else {
 &sb[st as usize..en as usize]
 };
@@ -1043,13 +1073,13 @@ let link = sc.links[slot as usize];
 if matches!(link.kind, BracketKind::Image) {
 stage_flush(o, &buf, &mut bp);
 image = Some(slot);
-o.raw("\x1b[2m[image: ");
+rt::push_bytes(o, "\x1b[2m[image: ".as_bytes());
 } else if link.target.safe {
 if attrs.underline == 0 {
 stage_put(o, &mut buf, &mut bp, b"\x1b[4m");
 }
 attrs.underline += 1;
-anchor = Some(out_len(o) + bp);
+anchor = Some(o.len() as u64 + bp);
 }
 },
 Tok::Close(slot) => {
@@ -1067,12 +1097,12 @@ raw_url
 } else {
 clean_owned.as_bytes()
 };
-let olen = out_len(o);
+let olen = o.len() as u64;
 let show: bool = !url.is_empty() && url[0] != b'#' && (if start >= olen {
 !rt::bytes::eq(&buf[(start - olen) as usize..bp as usize], url)
 } else {
 stage_flush(o, &buf, &mut bp);
-!rt::bytes::eq({ let to = out_len(o); out_view_range(o, start, to) }, url)
+!rt::bytes::eq(&o[start as usize..], url)
 });
 let close_ul: bool = attrs.underline == 1;
 if attrs.underline > 0 {
@@ -1112,8 +1142,8 @@ stage_put(o, &mut buf, &mut bp, b"\x1b[24m");
 }
 if show {
 stage_flush(o, &buf, &mut bp);
-out_bytes(o, b" \x1b[2m");
-out_bytes(o, url);
+o.extend_from_slice(b" \x1b[2m");
+o.extend_from_slice(url);
 ans_leave_dim(o, attrs);
 }
 }
@@ -1126,7 +1156,7 @@ buf[bp as usize] = 10;
 bp += 1;
 } else {
 stage_flush(o, &buf, &mut bp);
-out_byte(o, b'\n');
+o.push(b'\n');
 }
 },
 Tok::Delim(slot) => {
@@ -1149,9 +1179,9 @@ stage_flush(o, &buf, &mut bp);
 }
 
 /// Streaming line-prefix state threaded through nested blockquotes and lists so output is written
-/// directly into the final `Out` in one pass (no per-depth scratch buffer copies) and consecutive
-/// quote bars share one `\x1b[2m...\x1b[22m` dim span. `lead` is valid only while `at_first` is
-/// `true` and is cleared on first consumption.
+/// directly into the final `Vec<u8>` in one pass (no per-depth scratch buffer copies) and
+/// consecutive quote bars share one `\x1b[2m...\x1b[22m` dim span. `lead` is valid only while
+/// `at_first` is `true` and is cleared on first consumption.
 #[derive(Clone, Debug)]
 pub(crate) struct AnsCtx {
 pub(crate) lead: Bytes,
@@ -1173,16 +1203,16 @@ pub(crate) fn ans_has_prefix(ctx: &AnsCtx) -> bool {
 }
 
 #[inline]
-pub(crate) fn ans_write_line_pfx(o: &mut Out, ctx: &mut AnsCtx) {
+pub(crate) fn ans_write_line_pfx(o: &mut Vec<u8>, ctx: &mut AnsCtx) {
 if ctx.at_first {
 if !ctx.lead.is_empty() {
-out_bytes(o, &ctx.lead);
+o.extend_from_slice(&ctx.lead);
 ctx.lead.clear();
 }
 ctx.lead_qdim = false;
 ctx.at_first = false;
 } else if !ctx.cont.is_empty() {
-out_bytes(o, &ctx.cont);
+o.extend_from_slice(&ctx.cont);
 }
 }
 
@@ -1260,28 +1290,28 @@ i = esc.wrapping_add(1);
 }
 
 #[inline(always)]
-pub(crate) fn ans_restore_intensity(o: &mut Out, st: AnsIntensity) {
+pub(crate) fn ans_restore_intensity(o: &mut Vec<u8>, st: AnsIntensity) {
 if st.bold {
-out_bytes(o, b"\x1b[1m");
+o.extend_from_slice(b"\x1b[1m");
 }
 if st.dim {
-out_bytes(o, b"\x1b[2m");
+o.extend_from_slice(b"\x1b[2m");
 }
 }
 
 /// Emits lines in `s` (without trailing newline unless ended by an inline break) using `ctx`'s
 /// active first/continuation prefixes, restoring active bold/dim intensity after any continuation
 /// prefix that emits SGR 22 (tracked by `ctx.quote_bars`), and terminated by a single newline.
-pub(crate) fn ans_emit_block_text(o: &mut Out, bs: &[u8], open_sgr: &str, close_sgr: &str, ctx: &mut AnsCtx) {
+pub(crate) fn ans_emit_block_text(o: &mut Vec<u8>, bs: &[u8], open_sgr: &str, close_sgr: &str, ctx: &mut AnsCtx) {
 if !ans_has_prefix(ctx) {
 if !open_sgr.is_empty() {
-o.raw(open_sgr);
+rt::push_bytes(o, open_sgr.as_bytes());
 }
-out_bytes(o, bs);
+o.extend_from_slice(bs);
 if !close_sgr.is_empty() {
-o.raw(close_sgr);
+rt::push_bytes(o, close_sgr.as_bytes());
 }
-out_byte(o, 10);
+o.push(10);
 ctx.at_first = false;
 return;
 }
@@ -1306,7 +1336,7 @@ close_sgr.len() as u64
 if line_len > 0 {
 ans_write_line_pfx(o, ctx);
 if first_ln && !open_bs.is_empty() {
-out_bytes(o, open_bs);
+o.extend_from_slice(open_bs);
 if cont_resets && !is_last {
 ans_scan_intensity(open_bs, &mut intensity);
 }
@@ -1314,22 +1344,22 @@ ans_scan_intensity(open_bs, &mut intensity);
 ans_restore_intensity(o, intensity);
 }
 if nl > at {
-out_bytes(o, &bs[at as usize..nl as usize]);
+o.extend_from_slice(&bs[at as usize..nl as usize]);
 if cont_resets && !is_last {
 ans_scan_intensity(&bs[at as usize..nl as usize], &mut intensity);
 }
 }
 if is_last && !close_sgr.is_empty() {
-o.raw(close_sgr);
+rt::push_bytes(o, close_sgr.as_bytes());
 }
-out_byte(o, 10);
+o.push(10);
 } else if !is_last {
 if ctx.at_first && ctx.in_list {
 ans_write_line_pfx(o, ctx);
 }
-out_byte(o, 10);
+o.push(10);
 } else if !ctx.in_list {
-out_byte(o, 10);
+o.push(10);
 }
 first_ln = false;
 if is_last {
@@ -1397,7 +1427,7 @@ pub(crate) pooled: bool,
 }
 
 #[inline]
-pub(crate) fn ans_record_cell(sb: &[u8], sp: Span, pool: &mut Out, sc: &mut Inlines, outer: AnsStyle, gfm: bool) -> AnsCell {
+pub(crate) fn ans_record_cell(sb: &[u8], sp: Span, pool: &mut Vec<u8>, sc: &mut Inlines, outer: AnsStyle, gfm: bool) -> AnsCell {
 if sp.start == sp.end {
 return AnsCell { st: 0, en: 0, vis: 0, pooled: false };
 }
@@ -1405,30 +1435,30 @@ let raw = &sb[sp.start as usize..sp.end as usize];
 if ans_is_plain_ascii(raw, gfm, false) {
 return AnsCell { st: sp.start, en: sp.end, vis: sp.end.wrapping_sub(sp.start), pooled: false };
 }
-let pst: u64 = out_len(pool);
+let pst: u64 = pool.len() as u64;
 if rt::bytes::find_byte(sb, sp.start, sp.end, 92) >= sp.end {
 ans_inline_b(pool, raw, &mut sc.inl, outer);
 } else {
 sc.cell_buf.clear();
 unescape_pipes_into(&mut sc.cell_buf, sb, sp.start, sp.end);
-ans_inline_b(pool, sc.cell_buf.view_of(), &mut sc.inl, outer);
+ans_inline_b(pool, &sc.cell_buf, &mut sc.inl, outer);
 }
-let pen: u64 = out_len(pool);
+let pen: u64 = pool.len() as u64;
 let mut k: u64 = pst;
 while k < pen {
-let hit: u64 = rt::bytes::find_byte2(pool.view_of(), k, pen, 10, 9);
+let hit: u64 = rt::bytes::find_byte2(pool, k, pen, 10, 9);
 if hit >= pen {
 break;
 }
-out_set_byte(pool, hit, 32);
+pool[hit as usize] = 32;
 k = hit.wrapping_add(1);
 }
-let vis: u64 = ans_width_bytes(out_view_range(pool, pst, pen));
+let vis: u64 = ans_width_bytes(&pool[pst as usize..pen as usize]);
 AnsCell { st: pst, en: pen, vis, pooled: true }
 }
 
 #[inline]
-pub(crate) fn ans_pad_cell(o: &mut Out, c: AnsCell, sb: &[u8], pool: &[u8], w: u64, align: Align) {
+pub(crate) fn ans_pad_cell(o: &mut Vec<u8>, c: AnsCell, sb: &[u8], pool: &[u8], w: u64, align: Align) {
 let bs = if c.pooled {
 &pool[c.st as usize..c.en as usize]
 } else {
@@ -1445,16 +1475,16 @@ if left > 0 {
 out_repeat(o, 32, left);
 }
 if !bs.is_empty() {
-out_bytes(o, bs);
+o.extend_from_slice(bs);
 }
 if pad > left {
 out_repeat(o, 32, pad.wrapping_sub(left));
 }
 } else if !c.pooled {
 if w > 0 {
-out_bytes(o, &bs[..w as usize]);
+o.extend_from_slice(&bs[..w as usize]);
 }
-out_bytes(o, b"\x1b[0m");
+o.extend_from_slice(b"\x1b[0m");
 } else {
 let (end, used) = ans_fit_bytes(bs, w);
 if end == INL_NONE {
@@ -1471,19 +1501,19 @@ if left > 0 {
 out_repeat(o, 32, left);
 }
 if end > 0 {
-out_bytes(o, &bs[..end as usize]);
+o.extend_from_slice(&bs[..end as usize]);
 }
-out_bytes(o, b"\x1b[0m");
+o.extend_from_slice(b"\x1b[0m");
 if pad > left {
 out_repeat(o, 32, pad.wrapping_sub(left));
 }
 }
 }
 
-pub(crate) fn ans_render_table(o: &mut Out, sb: &[u8], body_at: u64, heads: &[TableColumn], width: u64, sc: &mut Inlines, ctx: &mut AnsCtx) {
+pub(crate) fn ans_render_table(o: &mut Vec<u8>, sb: &[u8], body_at: u64, heads: &[TableColumn], width: u64, sc: &mut Inlines, ctx: &mut AnsCtx) {
 let cols = heads.len() as u64;
 let gfm: bool = matches!(sc.inl.flavor, Flavor::Gfm);
-let mut pool: Out = Out::new(0);
+let mut pool: Vec<u8> = Vec::with_capacity(0);
 let mut headc: Vec<AnsCell> = Vec::with_capacity(cols as usize);
 let mut colw: Vec<u64> = Vec::with_capacity(cols as usize);
 for i in 0..cols {
@@ -1524,25 +1554,25 @@ width.wrapping_sub(gap)
 0
 });
 }
-let pview = pool.view_of();
+let pview = &pool[..];
 ans_write_line_pfx(o, ctx);
 for i in 0..cols {
 if i > 0 {
-out_bytes(o, b" \xe2\x94\x82 ");
+o.extend_from_slice(b" \xe2\x94\x82 ");
 }
-out_bytes(o, b"\x1b[1m");
+o.extend_from_slice(b"\x1b[1m");
 ans_pad_cell(o, headc[i as usize], sb, pview, colw[i as usize], heads[i as usize].align);
-out_bytes(o, b"\x1b[22m");
+o.extend_from_slice(b"\x1b[22m");
 }
-out_byte(o, 10);
+o.push(10);
 ans_write_line_pfx(o, ctx);
 for k in 0..cols {
 if k > 0 {
-out_bytes(o, b"\xe2\x94\x80\xe2\x94\xbc\xe2\x94\x80");
+o.extend_from_slice(b"\xe2\x94\x80\xe2\x94\xbc\xe2\x94\x80");
 }
 ans_dashes(o, colw[k as usize]);
 }
-out_byte(o, 10);
+o.push(10);
 let mut cell_idx: u64 = 0;
 let empty_cell: AnsCell = AnsCell { st: 0, en: 0, vis: 0, pooled: false };
 for r in 0..presents.len() as u64 {
@@ -1553,7 +1583,7 @@ cell_idx = cell_idx.wrapping_add(present);
 ans_write_line_pfx(o, ctx);
 for c in 0..emit_cols {
 if c > 0 {
-out_bytes(o, b" \xe2\x94\x82 ");
+o.extend_from_slice(b" \xe2\x94\x82 ");
 }
 ans_pad_cell(o, if c < present {
 cells[row_base.wrapping_add(c) as usize]
@@ -1561,7 +1591,7 @@ cells[row_base.wrapping_add(c) as usize]
 empty_cell
 }, sb, pview, colw[c as usize], heads[c as usize].align);
 }
-out_byte(o, 10);
+o.push(10);
 }
 }
 
@@ -1569,19 +1599,19 @@ pub(crate) const DASH_CHUNK: u64 = 60;
 
 pub(crate) const DASHES_60: &str = "────────────────────────────────────────────────────────────";
 
-pub(crate) fn ans_dashes(o: &mut Out, count: u64) {
+pub(crate) fn ans_dashes(o: &mut Vec<u8>, count: u64) {
 let mut rem = count;
 let bytes: &[u8] = DASHES_60.as_bytes();
 while rem >= DASH_CHUNK {
-out_bytes(o, bytes);
+o.extend_from_slice(bytes);
 rem -= DASH_CHUNK;
 }
 if rem > 0 {
-out_bytes(o, &bytes[..(rem * 3) as usize]);
+o.extend_from_slice(&bytes[..(rem * 3) as usize]);
 }
 }
 
-pub(crate) fn ans_pad(o: &mut Out, cell: &str, vis: u64, w: u64, align: Align) {
+pub(crate) fn ans_pad(o: &mut Vec<u8>, cell: &str, vis: u64, w: u64, align: Align) {
 let (end, used, reset) = if vis <= w {
 (cell.len() as u64, vis, false)
 } else {
@@ -1599,10 +1629,10 @@ out_repeat(o, 32, left);
 }
 let bs = cell.as_bytes();
 if end > 0 {
-out_bytes(o, &bs[..end as usize]);
+o.extend_from_slice(&bs[..end as usize]);
 }
 if reset {
-o.raw("\x1b[0m");
+rt::push_bytes(o, "\x1b[0m".as_bytes());
 }
 if pad > left {
 out_repeat(o, 32, pad - left);
@@ -1624,7 +1654,7 @@ pub(crate) lead_dim: bool,
 pub(crate) cont_dim: bool,
 }
 
-pub(crate) fn ans_code(o: &mut Out, text: &[u8], ctx: &mut AnsCtx) {
+pub(crate) fn ans_code(o: &mut Vec<u8>, text: &[u8], ctx: &mut AnsCtx) {
 let prefix = ans_has_prefix(ctx);
 if !prefix && ans_ctrl_at(text, 0, true) == text.len() as u64 {
 let n: u64 = text.len() as u64;
@@ -1671,7 +1701,7 @@ buf[bp as usize] = 10;
 bp = bp.wrapping_add(1);
 } else {
 stage_flush(o, &buf, &mut bp);
-out_bytes(o, b"  ");
+o.extend_from_slice(b"  ");
 out_line(o, &text[at as usize..nl as usize]);
 }
 at = if nl < n {
@@ -1686,25 +1716,25 @@ ctx.at_first = false;
 return;
 }
 if !prefix {
-o.raw("\x1b[2m");
+rt::push_bytes(o, "\x1b[2m".as_bytes());
 }
 let mut at: u64 = 0;
 while at < text.len() as u64 {
 let line = line_at_b(text, at);
 if prefix {
 ans_write_line_pfx(o, ctx);
-o.raw("\x1b[2m");
+rt::push_bytes(o, "\x1b[2m".as_bytes());
 }
-o.raw("  ");
+rt::push_bytes(o, "  ".as_bytes());
 ans_push_clean(o, &text[at as usize..line.end as usize]);
 if prefix {
-o.raw("\x1b[22m");
+rt::push_bytes(o, "\x1b[22m".as_bytes());
 }
-out_byte(o, b'\n');
+o.push(b'\n');
 at = line.next;
 }
 if !prefix {
-o.raw("\x1b[22m");
+rt::push_bytes(o, "\x1b[22m".as_bytes());
 ctx.at_first = false;
 }
 }
@@ -1746,7 +1776,7 @@ ctx.in_list = true;
 marker_width
 }
 
-pub(crate) fn ans_leaf(o: &mut Out, event: Block, s: &[u8], heads: &[TableColumn], width: u64, ctx: &mut AnsCtx, sc: &mut Inlines) {
+pub(crate) fn ans_leaf(o: &mut Vec<u8>, event: Block, s: &[u8], heads: &[TableColumn], width: u64, ctx: &mut AnsCtx, sc: &mut Inlines) {
 match event {
 Block::Heading { level, text } => {
 let (style, outer) = if level <= 2 {
@@ -1759,9 +1789,9 @@ ans_emit_inline(o, &s[text.start as usize..text.end as usize], width, &style, "\
 Block::Para { text, .. } => ans_emit_inline(o, &s[text.start as usize..text.end as usize], width, "", "", AnsStyle { bold: 0, italic: 0, underline: 0, strike: 0 }, ctx, sc),
 Block::Rule => {
 ans_write_line_pfx(o, ctx);
-o.raw("\x1b[2m");
+rt::push_bytes(o, "\x1b[2m".as_bytes());
 ans_dashes(o, width.min(DASH_CHUNK));
-o.raw("\x1b[22m\n");
+rt::push_bytes(o, "\x1b[22m\n".as_bytes());
 },
 Block::Code { text, .. } | Block::Raw(text) => ans_code(o, &s[text.start as usize..text.end as usize], ctx),
 Block::Table { text, layout } => {
@@ -1774,7 +1804,7 @@ Block::Quote(..) | Block::EndQuote(..) | Block::EndList { .. } | Block::Item { .
 /// Restore prefix lengths on container exit instead of rendering nested
 /// blocks into temporary strings. A single bit carries inter-block spacing
 /// across the batches a streaming caller writes.
-pub(crate) fn ans_blocks(o: &mut Out, events: &[Block], s: &[u8], heads: &[TableColumn], columns: u64, first: &mut bool, sc: &mut Inlines) {
+pub(crate) fn ans_blocks(o: &mut Vec<u8>, events: &[Block], s: &[u8], heads: &[TableColumn], columns: u64, first: &mut bool, sc: &mut Inlines) {
 let mut ctx = ans_ctx_new();
 let mut stack: Vec<Prefix> = Vec::new();
 let mut width = columns;
@@ -1791,7 +1821,7 @@ if (stack.len() as u64) < PREFIX_LIMIT {
 if !matches!(event, Block::EndQuote(..)) {
 if ctx.at_first {
 ans_write_line_pfx(o, &mut ctx);
-out_byte(o, b'\n');
+o.push(b'\n');
 }
 ctx.cont.truncate(saved.cont as usize);
 } else {
@@ -1811,7 +1841,7 @@ continue;
 }
 if !matches!(event, Block::Item { position: ItemPosition::Next, .. }) {
 if !*first && !ctx.in_list {
-out_byte(o, b'\n');
+o.push(b'\n');
 }
 *first = false;
 }

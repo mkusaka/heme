@@ -5,11 +5,19 @@ use crate::tests_array::*;
 #[allow(unused_imports)]
 use crate::tests_compound_assign::*;
 #[allow(unused_imports)]
+use crate::tests_eval_parity::*;
+#[allow(unused_imports)]
 use crate::tests_fmt::*;
+#[allow(unused_imports)]
+use crate::tests_inline_budget::*;
 #[allow(unused_imports)]
 use crate::tests_num::*;
 #[allow(unused_imports)]
 use crate::tests_opt::*;
+#[allow(unused_imports)]
+use crate::tests_pinv::*;
+#[allow(unused_imports)]
+use crate::tests_prefilter_arr_len::*;
 #[allow(unused_imports)]
 use crate::tests_record::*;
 #[allow(unused_imports)]
@@ -66,89 +74,71 @@ Ok(true)
 
 /// Returns the sole expression in `BEGIN { <expr>; }`.
 pub(crate) fn first_begin_expr(ast: &ProgramAst) -> ExprId {
-assert_eq!(ast.begins.len() as u64, 1);
-match &ast.stmts[ast.begins[0].raw as u64 as usize] {
-StmtNode::Block(stmts) => {
-assert_eq!(stmts.len() as u64, 1);
-match &ast.stmts[stmts[0].raw as u64 as usize] {
-StmtNode::Expr(expr) => *expr,
-_ => {
+let s = first_begin_stmt(ast);
+let StmtNode::Expr(expr) = &ast.stmts[s.raw as u64 as usize] else {
 assert!(false);
-ExprId { raw: 0 }
-},
-}
-},
-_ => {
-assert!(false);
-ExprId { raw: 0 }
-},
-}
+return ExprId { raw: 0 };
+};
+*expr
 }
 
 pub(crate) fn first_begin_stmt(ast: &ProgramAst) -> StmtId {
 assert_eq!(ast.begins.len() as u64, 1);
-match &ast.stmts[ast.begins[0].raw as u64 as usize] {
-StmtNode::Block(stmts) => {
+let b = ast.begins[0].raw as u64;
+let StmtNode::Block(stmts) = &ast.stmts[b as usize] else {
+assert!(false);
+return StmtId { raw: 0 };
+};
 assert_eq!(stmts.len() as u64, 1);
 stmts[0]
-},
-_ => {
-assert!(false);
-StmtId { raw: 0 }
-},
 }
+
+pub(crate) fn expect_binary(ast: &ProgramAst, id: ExprId, want: BinOp) -> (ExprId, ExprId) {
+let z = ExprId { raw: 0 };
+let ExprNode::Binary { op, lhs, rhs } = &ast.exprs[id.raw as u64 as usize] else {
+assert!(false);
+return (z, z);
+};
+assert!(*op == want);
+(*lhs, *rhs)
+}
+
+pub(crate) fn expect_rel(ast: &ProgramAst, id: ExprId, want: RelOp) -> (ExprId, ExprId) {
+let z = ExprId { raw: 0 };
+let ExprNode::Rel { op, lhs, rhs } = &ast.exprs[id.raw as u64 as usize] else {
+assert!(false);
+return (z, z);
+};
+assert!(*op == want);
+(*lhs, *rhs)
 }
 
 /// Checks whether `id` is a `Binary { op: Match, lhs: Field(NumLit(0.0)), rhs: RegexLit(pat) }`.
 pub(crate) fn is_rec0_match(ast: &ProgramAst, id: ExprId, pat: &str) -> bool {
-match &ast.exprs[id.raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Match, lhs, rhs } => {
-let lhs_ok: bool = match &ast.exprs[lhs.raw as u64 as usize] {
-ExprNode::Field(expr) => match &ast.exprs[expr.raw as u64 as usize] {
-ExprNode::NumLit(val) => *val == 0.0,
-_ => false,
-},
-_ => false,
+let ExprNode::Binary { op: BinOp::Match, lhs, rhs } = &ast.exprs[id.raw as u64 as usize] else {
+return false;
 };
-lhs_ok && is_raw_re(ast, *rhs, pat)
-},
-_ => false,
-}
+is_field_num(ast, *lhs, 0.0) && is_raw_re(ast, *rhs, pat)
 }
 
 pub(crate) fn is_raw_re(ast: &ProgramAst, id: ExprId, pat: &str) -> bool {
-match &ast.exprs[id.raw as u64 as usize] {
-ExprNode::RegexLit(b) => b == pat.as_bytes(),
-_ => false,
-}
+matches!(&ast.exprs[id.raw as u64 as usize], ExprNode::RegexLit(b) if b == pat.as_bytes())
 }
 
 pub(crate) fn is_num(ast: &ProgramAst, id: ExprId, want: f64) -> bool {
-match &ast.exprs[id.raw as u64 as usize] {
-ExprNode::NumLit(val) => *val == want,
-_ => false,
-}
+matches!(&ast.exprs[id.raw as u64 as usize], ExprNode::NumLit(val) if *val == want)
 }
 
 pub(crate) fn is_str(ast: &ProgramAst, id: ExprId, want: &str) -> bool {
-match &ast.exprs[id.raw as u64 as usize] {
-ExprNode::StrLit(bytes) => bytes == want.as_bytes(),
-_ => false,
-}
+matches!(&ast.exprs[id.raw as u64 as usize], ExprNode::StrLit(bytes) if bytes == want.as_bytes())
 }
 
 pub(crate) fn is_var(ast: &ProgramAst, id: ExprId, want: &str) -> bool {
-match &ast.exprs[id.raw as u64 as usize] {
-ExprNode::Var(name) => name == want,
-_ => false,
-}
+matches!(&ast.exprs[id.raw as u64 as usize], ExprNode::Var(name) if name == want)
 }
 
 pub(crate) fn is_field_num(ast: &ProgramAst, id: ExprId, want: f64) -> bool {
-match &ast.exprs[id.raw as u64 as usize] {
-ExprNode::Field(expr) => is_num(ast, *expr, want),
-_ => false,
-}
+matches!(&ast.exprs[id.raw as u64 as usize], ExprNode::Field(expr) if is_num(ast, *expr, want))
 }
 
 pub(crate) fn push_repeat(out: &mut Bytes, s: &str, count: u64) {
@@ -193,34 +183,18 @@ fn parser_posix_1_2024_cat_relop_match_notmatch_and_regex_rhs_promotion() {
 rt::testing::check(|| {
 // `0 == "x" ~ /y/` -> `(0 == "x") ~ /y/` (raw RegexLit RHS).
 let a1: ProgramAst = parse_ok("BEGIN { 0 == \"x\" ~ /y/ }", false, Encoding::Utf8);
-let e1: ExprId = first_begin_expr(&a1);
-match &a1.exprs[e1.raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Match, lhs, rhs } => {
-assert!(is_raw_re(&a1, *rhs, "y"));
-match &a1.exprs[lhs.raw as u64 as usize] {
-ExprNode::Rel { op: RelOp::Eq, lhs: l2, rhs: r2 } => {
-assert!(is_num(&a1, *l2, 0.0) && is_str(&a1, *r2, "x"));
-},
-_ => { assert!(false); },
-}
-},
-_ => { assert!(false); },
-}
+let (l1, r1) = expect_binary(&a1, first_begin_expr(&a1), BinOp::Match);
+assert!(is_raw_re(&a1, r1, "y"));
+let (l1a, r1a) = expect_rel(&a1, l1, RelOp::Eq);
+assert!(is_num(&a1, l1a, 0.0));
+assert!(is_str(&a1, r1a, "x"));
 // `"a" ~ /a/ == 1` -> `"a" ~ (($0 ~ /a/) == 1)`.
 let a2: ProgramAst = parse_ok("BEGIN { \"a\" ~ /a/ == 1 }", true, Encoding::Utf8);
-let e2: ExprId = first_begin_expr(&a2);
-match &a2.exprs[e2.raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Match, lhs, rhs } => {
-assert!(is_str(&a2, *lhs, "a"));
-match &a2.exprs[rhs.raw as u64 as usize] {
-ExprNode::Rel { op: RelOp::Eq, lhs: rl, rhs: rr } => {
-assert!(is_rec0_match(&a2, *rl, "a") && is_num(&a2, *rr, 1.0));
-},
-_ => { assert!(false); },
-}
-},
-_ => { assert!(false); },
-}
+let (l2, r2) = expect_binary(&a2, first_begin_expr(&a2), BinOp::Match);
+assert!(is_str(&a2, l2, "a"));
+let (l2a, r2a) = expect_rel(&a2, r2, RelOp::Eq);
+assert!(is_rec0_match(&a2, l2a, "a"));
+assert!(is_num(&a2, r2a, 1.0));
 // `"a" ~ /a/` keeps raw `RegexLit`; `"a" ~ (/a/)` promotes inner to `$0 ~ /a/`.
 let a3: ProgramAst = parse_ok("BEGIN { \"a\" ~ /a/ }", false, Encoding::Utf8);
 match &a3.exprs[first_begin_expr(&a3).raw as u64 as usize] {
@@ -228,36 +202,26 @@ ExprNode::Binary { op: BinOp::Match, lhs, rhs } => { assert!(is_str(&a3, *lhs, "
 _ => { assert!(false); },
 }
 let a4: ProgramAst = parse_ok("BEGIN { \"a\" ~ (/a/) }", false, Encoding::Utf8);
-match &a4.exprs[first_begin_expr(&a4).raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Match, lhs, rhs } => {
-assert!(is_str(&a4, *lhs, "a"));
-match &a4.exprs[rhs.raw as u64 as usize] {
-ExprNode::Group(expr) => { assert!(is_rec0_match(&a4, *expr, "a")); },
-_ => { assert!(false); },
-}
-},
-_ => { assert!(false); },
-}
+let (l4, r4) = expect_binary(&a4, first_begin_expr(&a4), BinOp::Match);
+assert!(is_str(&a4, l4, "a"));
+let ExprNode::Group(g4) = &a4.exprs[r4.raw as u64 as usize] else {
+assert!(false);
+return Ok(());
+};
+assert!(is_rec0_match(&a4, *g4, "a"));
 // Locked rule 4 (`T.expr:122`): `$1~/abc/ !$2` -> `$1 ~ (($0 ~ /abc/) (!$2))` in both modes.
 for pi in 0u64..2 {
 let posix: bool = pi == 1;
 let a5: ProgramAst = parse_ok("BEGIN { $1~/abc/ !$2 }", posix, Encoding::Utf8);
-match &a5.exprs[first_begin_expr(&a5).raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Match, lhs, rhs } => {
-assert!(is_field_num(&a5, *lhs, 1.0));
-match &a5.exprs[rhs.raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Concat, lhs: cl, rhs: cr } => {
-assert!(is_rec0_match(&a5, *cl, "abc"));
-match &a5.exprs[cr.raw as u64 as usize] {
-ExprNode::Unary { op: UnOp::Not, expr } => { assert!(is_field_num(&a5, *expr, 2.0)); },
-_ => { assert!(false); },
-}
-},
-_ => { assert!(false); },
-}
-},
-_ => { assert!(false); },
-}
+let (l5, r5) = expect_binary(&a5, first_begin_expr(&a5), BinOp::Match);
+assert!(is_field_num(&a5, l5, 1.0));
+let (cl, cr) = expect_binary(&a5, r5, BinOp::Concat);
+assert!(is_rec0_match(&a5, cl, "abc"));
+let ExprNode::Unary { op: UnOp::Not, expr: u5 } = &a5.exprs[cr.raw as u64 as usize] else {
+assert!(false);
+return Ok(());
+};
+assert!(is_field_num(&a5, *u5, 2.0));
 }
 // CAT tighter than relop: `"a" "b" == "ab"` -> `("a" "b") == "ab"`.
 let a6: ProgramAst = parse_ok("BEGIN { \"a\" \"b\" == \"ab\" }", false, Encoding::Utf8);
@@ -283,35 +247,24 @@ assert!(!parse_err("BEGIN { x = (1 < (2 < 3)) }", posix));
 for pi in 0u64..2 {
 let posix: bool = pi == 1;
 let am: ProgramAst = parse_ok("BEGIN { \"a\" ~ /a/ ~ /1/ }", posix, Encoding::Utf8);
-match &am.exprs[first_begin_expr(&am).raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Match, lhs, rhs } => {
-assert!(is_raw_re(&am, *rhs, "1"));
-match &am.exprs[lhs.raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Match, lhs: l2, rhs: r2 } => {
-assert!(is_str(&am, *l2, "a") && is_raw_re(&am, *r2, "a"));
-},
-_ => { assert!(false); },
-}
-},
-_ => { assert!(false); },
-}
+let (lhs, rhs) = expect_binary(&am, first_begin_expr(&am), BinOp::Match);
+assert!(is_raw_re(&am, rhs, "1"));
+let (l2, r2) = expect_binary(&am, lhs, BinOp::Match);
+assert!(is_str(&am, l2, "a"));
+assert!(is_raw_re(&am, r2, "a"));
 }
 // Rule 3: RHS assignment allowed in both modes; arithmetic LHS assignment rejected.
 for pi in 0u64..2 {
 let posix: bool = pi == 1;
 let ar: ProgramAst = parse_ok("BEGIN { a == b = 1 }", posix, Encoding::Utf8);
-match &ar.exprs[first_begin_expr(&ar).raw as u64 as usize] {
-ExprNode::Rel { op: RelOp::Eq, lhs, rhs } => {
-assert!(is_var(&ar, *lhs, "a"));
-match &ar.exprs[rhs.raw as u64 as usize] {
-ExprNode::Assign { op: AssignOp::Set, target, rhs: rv } => {
-assert!(is_var(&ar, *target, "b") && is_num(&ar, *rv, 1.0));
-},
-_ => { assert!(false); },
-}
-},
-_ => { assert!(false); },
-}
+let (lhs, rhs) = expect_rel(&ar, first_begin_expr(&ar), RelOp::Eq);
+assert!(is_var(&ar, lhs, "a"));
+let ExprNode::Assign { op: AssignOp::Set, target, rhs: rv } = &ar.exprs[rhs.raw as u64 as usize] else {
+assert!(false);
+return Ok(());
+};
+assert!(is_var(&ar, *target, "b"));
+assert!(is_num(&ar, *rv, 1.0));
 assert!(!parse_err("BEGIN { a < b += 2 }", posix));
 assert!(!parse_err("BEGIN { a ~ b = \"x\" }", posix));
 assert!(!parse_err("BEGIN { a || b = 1 }", posix));
@@ -332,16 +285,24 @@ assert!(parse_err("BEGIN { x = (a ? 10 :\n 20) }", true));
 for pi in 0u64..2 {
 let posix: bool = pi == 1;
 let rb: ProgramAst = parse_ok("BEGIN { x ~ /[/]/ }", posix, Encoding::Utf8);
-match &rb.exprs[first_begin_expr(&rb).raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Match, rhs, .. } => { assert!(is_raw_re(&rb, *rhs, "[/]")); },
-_ => { assert!(false); },
-}
+let (_, rb_rhs) = expect_binary(&rb, first_begin_expr(&rb), BinOp::Match);
+assert!(is_raw_re(&rb, rb_rhs, "[/]"));
 let req: ProgramAst = parse_ok("BEGIN { x ~ /=foo/ }", posix, Encoding::Utf8);
-match &req.exprs[first_begin_expr(&req).raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Match, rhs, .. } => { assert!(is_raw_re(&req, *rhs, "=foo")); },
-_ => { assert!(false); },
-}
+let (_, req_rhs) = expect_binary(&req, first_begin_expr(&req), BinOp::Match);
+assert!(is_raw_re(&req, req_rhs, "=foo"));
 assert!(parse_err("BEGIN { /unterminated }", posix));
+assert!(parse_err("BEGIN { x ~ /[[:]/ }", posix));
+assert!(parse_err("BEGIN { x ~ /[[.]/ }", posix));
+assert!(parse_err("BEGIN { x ~ /[[=]/ }", posix));
+assert!(parse_err("BEGIN { x ~ /[^[:]/ }", posix));
+assert!(parse_err("BEGIN { x ~ /[[:a]b:]]/ }", posix));
+assert!(parse_err("BEGIN { x ~ /[[:]:]]/ }", posix));
+assert!(!parse_err("BEGIN { x ~ /[[.].]]/ }", posix));
+assert!(!parse_err("BEGIN { x ~ /[[=]=]]/ }", posix));
+assert!(!parse_err("BEGIN { x ~ /[[...]]/ }", posix));
+assert!(!parse_err("BEGIN { x ~ /[[===]]/ }", posix));
+assert!(!parse_err("BEGIN { x ~ /[[./.]]/ }", posix));
+assert!(!parse_err("BEGIN { x ~ /[[:alpha:]]/ }", posix));
 }
 Ok(())
 });
@@ -352,27 +313,20 @@ fn parser_precedence_pow_unary_field_incr_index_in_getline() {
 rt::testing::check(|| {
 // `-2^2` -> `-(2^2)`
 let an: ProgramAst = parse_ok("BEGIN { -2^2 }", false, Encoding::Utf8);
-match &an.exprs[first_begin_expr(&an).raw as u64 as usize] {
-ExprNode::Unary { op: UnOp::Neg, expr } => {
-match &an.exprs[expr.raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Pow, lhs, rhs } => { assert!(is_num(&an, *lhs, 2.0) && is_num(&an, *rhs, 2.0)); },
-_ => { assert!(false); },
-}
-},
-_ => { assert!(false); },
-}
+let ExprNode::Unary { op: UnOp::Neg, expr: neg } = &an.exprs[first_begin_expr(&an).raw as u64 as usize] else {
+assert!(false);
+return Ok(());
+};
+let (nl, nr) = expect_binary(&an, *neg, BinOp::Pow);
+assert!(is_num(&an, nl, 2.0));
+assert!(is_num(&an, nr, 2.0));
 // `2^3^2` -> `2^(3^2)`
 let ap: ProgramAst = parse_ok("BEGIN { 2^3^2 }", false, Encoding::Utf8);
-match &ap.exprs[first_begin_expr(&ap).raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Pow, lhs, rhs } => {
-assert!(is_num(&ap, *lhs, 2.0));
-match &ap.exprs[rhs.raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Pow, lhs: l2, rhs: r2 } => { assert!(is_num(&ap, *l2, 3.0) && is_num(&ap, *r2, 2.0)); },
-_ => { assert!(false); },
-}
-},
-_ => { assert!(false); },
-}
+let (pl, pr) = expect_binary(&ap, first_begin_expr(&ap), BinOp::Pow);
+assert!(is_num(&ap, pl, 2.0));
+let (pl2, pr2) = expect_binary(&ap, pr, BinOp::Pow);
+assert!(is_num(&ap, pl2, 3.0));
+assert!(is_num(&ap, pr2, 2.0));
 // `$1++` -> `($1)++`
 let af: ProgramAst = parse_ok("BEGIN { $1++ }", false, Encoding::Utf8);
 match &af.exprs[first_begin_expr(&af).raw as u64 as usize] {
@@ -389,16 +343,14 @@ assert!(parse_err("BEGIN { ++1 }", false));
 // `++b ++c` -> `(++b) (++c)`: a prefix operand never takes a postfix operator.
 for (src, want) in [(Str::lit("BEGIN { ++b ++c }"), IncrKind::PreInc), (Str::lit("BEGIN { --b --c }"), IncrKind::PreDec)].iter() {
 let ai = parse_ok(src, true, Encoding::Utf8);
-match &ai.exprs[first_begin_expr(&ai).raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Concat, lhs, rhs } => {
-for (side, name) in [(*lhs, Str::lit("b")), (*rhs, Str::lit("c"))].iter() {
-match &ai.exprs[side.raw as u64 as usize] {
-ExprNode::Incr { kind, target } => { assert!(*kind == *want && is_var(&ai, *target, name)); },
-_ => { assert!(false); },
-}
-}
-},
-_ => { assert!(false); },
+let (il, ir) = expect_binary(&ai, first_begin_expr(&ai), BinOp::Concat);
+for (side, name) in [(il, Str::lit("b")), (ir, Str::lit("c"))].iter() {
+let ExprNode::Incr { kind, target } = &ai.exprs[side.raw as u64 as usize] else {
+assert!(false);
+return Ok(());
+};
+assert!(*kind == *want);
+assert!(is_var(&ai, *target, name));
 }
 }
 assert!(!parse_err("BEGIN { ++a[1] ++c; ++$1 --c; ++$i ++c; $++i++; ++b^2; -++b --c }", true));
@@ -416,13 +368,9 @@ assert!(parse_err("BEGIN { (a, b) + 1 }", false));
 assert!(parse_err("BEGIN { () }", false));
 // `getline` forms and `getline / 2` division
 let agd: ProgramAst = parse_ok("BEGIN { getline / 2 }", false, Encoding::Utf8);
-match &agd.exprs[first_begin_expr(&agd).raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Div, lhs, rhs } => {
-assert!(matches!(agd.exprs[lhs.raw as u64 as usize], ExprNode::Getline { target: None, source: None, is_pipe: false }));
-assert!(is_num(&agd, *rhs, 2.0));
-},
-_ => { assert!(false); },
-}
+let (dl, dr) = expect_binary(&agd, first_begin_expr(&agd), BinOp::Div);
+assert!(matches!(agd.exprs[dl.raw as u64 as usize], ExprNode::Getline { target: None, source: None, is_pipe: false }));
+assert!(is_num(&agd, dr, 2.0));
 let agf: ProgramAst = parse_ok("BEGIN { getline x < \"a\" \"b\" }", false, Encoding::Utf8);
 match &agf.exprs[first_begin_expr(&agf).raw as u64 as usize] {
 ExprNode::Getline { target: Some(t), source: Some(s), is_pipe: false } => {
@@ -442,13 +390,9 @@ _ => { assert!(false); },
 // `"cmd" | getline [lvalue] > 0` compares the getline result.
 for &src in ["BEGIN { \"c\" | getline > 0 }", "BEGIN { \"c\" | getline x > 0 }", "BEGIN { \"c\" | getline a[1] > 0 }", "BEGIN { \"c\" | getline $1 > 0 }"].iter() {
 let agr = parse_ok(src, true, Encoding::Utf8);
-match &agr.exprs[first_begin_expr(&agr).raw as u64 as usize] {
-ExprNode::Rel { op: RelOp::Gt, lhs, rhs } => {
-assert!(matches!(agr.exprs[lhs.raw as u64 as usize], ExprNode::Getline { is_pipe: true, .. }));
-assert!(is_num(&agr, *rhs, 0.0));
-},
-_ => { assert!(false); },
-}
+let (gl, gr) = expect_rel(&agr, first_begin_expr(&agr), RelOp::Gt);
+assert!(matches!(agr.exprs[gl.raw as u64 as usize], ExprNode::Getline { is_pipe: true, .. }));
+assert!(is_num(&agr, gr, 0.0));
 }
 assert!(!parse_err("BEGIN { while (\"c\" | getline > 0) n++; for (; \"c\" | getline x > 0;) n++ }", true));
 assert!(!parse_err("BEGIN { getline; getline $1; getline a[1, 2]; \"c\" | getline }", false));
@@ -473,16 +417,16 @@ _ => { assert!(false); },
 }
 // `print (1 > 2)` -> single arg `Group(Rel(Gt, 1, 2))`, no redirect
 let p2: ProgramAst = parse_ok("BEGIN { print (1 > 2) }", true, Encoding::Utf8);
-match &p2.stmts[first_begin_stmt(&p2).raw as u64 as usize] {
-StmtNode::Print { is_printf: false, args, redir: RedirKind::None, target: None } => {
-assert_eq!(args.len() as u64, 1);
-match &p2.exprs[args[0].raw as u64 as usize] {
-ExprNode::Group(expr) => { assert!(matches!(p2.exprs[expr.raw as u64 as usize], ExprNode::Rel { op: RelOp::Gt, .. })); },
-_ => { assert!(false); },
-}
-},
-_ => { assert!(false); },
-}
+let StmtNode::Print { is_printf: false, args: p2_args, redir: RedirKind::None, target: None } = &p2.stmts[first_begin_stmt(&p2).raw as u64 as usize] else {
+assert!(false);
+return Ok(());
+};
+assert_eq!(p2_args.len() as u64, 1);
+let ExprNode::Group(p2_g) = &p2.exprs[p2_args[0].raw as u64 as usize] else {
+assert!(false);
+return Ok(());
+};
+assert!(matches!(p2.exprs[p2_g.raw as u64 as usize], ExprNode::Rel { op: RelOp::Gt, .. }));
 // Locked rule 7: `print "x" | getline` -> output pipe redirect whose target is `getline`
 for pi in 0u64..2 {
 let posix: bool = pi == 1;
@@ -695,20 +639,18 @@ push_repeat(&mut s_over, "(", over);
 rt::push_byte(&mut s_over, b'1');
 push_repeat(&mut s_over, ")", over);
 rt::push_bytes(&mut s_over, " }".as_bytes());
-let expr_failed: bool = match 'try_19: {
+assert!((match 'try_19: {
 let _ = match parse_program_safe(s_over, false, Encoding::Utf8, false) { Ok(v) => v, Err(e) => break 'try_19 Err(e) };
 Ok(false)
-} { Ok(v) => v, Err(ParseError { .. }) => true, };
-assert!(expr_failed);
+} { Ok(v) => v, Err(ParseError { .. }) => true, }));
 let mut b_over: Bytes = p_bytes("BEGIN ");
 push_repeat(&mut b_over, "{", over);
 rt::push_bytes(&mut b_over, "print 1".as_bytes());
 push_repeat(&mut b_over, "}", over);
-let stmt_failed: bool = match 'try_20: {
+assert!((match 'try_20: {
 let _ = match parse_program_safe(b_over, false, Encoding::Utf8, false) { Ok(v) => v, Err(e) => break 'try_20 Err(e) };
 Ok(false)
-} { Ok(v) => v, Err(ParseError { .. }) => true, };
-assert!(stmt_failed);
+} { Ok(v) => v, Err(ParseError { .. }) => true, }));
 Ok(())
 });
 }
@@ -725,15 +667,38 @@ assert!(!parse_err("BEGIN { int(int(\")\" ~ /\\)/) + 1) }", true));
 assert!(!parse_err("BEGIN { if (getline x < f > 0) print x }", true));
 // `sub(/a/ "c", "b")` promotes `/a/` to `$0 ~ /a/` because CAT consumes it as LHS.
 let sp: ProgramAst = parse_ok("BEGIN { sub(/a/ \"c\", \"b\") }", true, Encoding::Utf8);
-match &sp.exprs[first_begin_expr(&sp).raw as u64 as usize] {
-ExprNode::Builtin { func: BuiltinFn::Sub, args } => {
+let ExprNode::Builtin { func: BuiltinFn::Sub, args } = &sp.exprs[first_begin_expr(&sp).raw as u64 as usize] else {
+assert!(false);
+return Ok(());
+};
 assert_eq!(args.len() as u64, 2);
-match &sp.exprs[args[0].raw as u64 as usize] {
-ExprNode::Binary { op: BinOp::Concat, lhs, rhs } => { { assert!(is_rec0_match(&sp, *lhs, "a") && is_str(&sp, *rhs, "c")); }; Ok(()) },
-_ => { { assert!(false); }; Ok(()) },
+let (sl, sr) = expect_binary(&sp, args[0], BinOp::Concat);
+assert!(is_rec0_match(&sp, sl, "a"));
+assert!(is_str(&sp, sr, "c"));
+Ok(())
+});
 }
-},
-_ => { { assert!(false); }; Ok(()) },
+
+#[test]
+fn parser_regex_literal_keeps_backslash_literal_inside_posix_inner_brackets() {
+rt::testing::check(|| {
+for &posix in [false, true].iter() {
+assert!(!parse_err("BEGIN { x ~ /[[.\\.]]/ }", posix));
+assert!(!parse_err("BEGIN { x ~ /[[=\\=]]/ }", posix));
+assert!(!parse_err("BEGIN { x ~ /[[.\\/.]]/ }", posix));
+// Two backslashes form a multi-character collating element and must be rejected.
+assert!(parse_err("BEGIN { x ~ /[[.\\\\.]]/ }", posix));
+// Trailing EOF and backslash-newline inside an inner bracket stay unterminated.
+assert!(parse_err("BEGIN { x ~ /[[.\\", posix));
+assert!(parse_err("BEGIN { x ~ /[[.\\\n.]]/ }", posix));
+// A same-line pair must not merge across `&&` into one regex literal.
+let ast: ProgramAst = parse_ok("BEGIN { x ~ /[[.\\.]]/ && y ~ /[[.a.]]/ }", posix, Encoding::Utf8);
+let (lhs, rhs) = expect_binary(&ast, first_begin_expr(&ast), BinOp::And);
+let (_, lp) = expect_binary(&ast, lhs, BinOp::Match);
+let (_, rp) = expect_binary(&ast, rhs, BinOp::Match);
+assert!(matches!(&ast.exprs[lp.raw as u64 as usize], ExprNode::RegexLit(pat) if pat == b"[[.\\.]]"));
+assert!(matches!(&ast.exprs[rp.raw as u64 as usize], ExprNode::RegexLit(pat) if pat == b"[[.a.]]"));
 }
+Ok(())
 });
 }

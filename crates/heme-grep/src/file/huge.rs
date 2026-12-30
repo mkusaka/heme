@@ -161,6 +161,39 @@ size
 }
 }
 
+/// Whether a `read_step > READ_BLOCK` regular-file stream must keep reads and pre-EOF commits on
+/// `READ_BLOCK` boundaries so a later NUL in the same 64 KiB block matches [[finish_huge_nul]].
+#[inline]
+pub(crate) fn chunk_aligns_nul(opts: &Options, origin: PathOrigin, skip_nul: bool, read_step: u64, size: u64) -> bool {
+size > 0 && read_step > READ_BLOCK && !skip_nul && !(treat_as_binary(opts, origin) && binary_scans_full(opts))
+}
+
+/// Largest `n <= len` such that `base + n` is a `READ_BLOCK` multiple (or `0` when none fits),
+/// computed modulo `READ_BLOCK` to avoid overflow.
+#[inline]
+pub(crate) fn aligned_read_block_len(base: u64, len: u64) -> u64 {
+let rem: u64 = ((base % READ_BLOCK) + (len % READ_BLOCK)) % READ_BLOCK;
+if len > rem {
+len - rem
+} else {
+0
+}
+}
+
+/// Reads once from `fd` into `buf`'s spare tail without zero-filling, capping the request so a full
+/// read ends on a `READ_BLOCK` boundary relative to `stream_pos`.
+pub(crate) fn read_chunk_aligned(fd: Fd, buf: &mut Bytes, stream_pos: u64, min_spare: u64) -> Result<u64, Errno> {
+let need: u64 = if min_spare < READ_BLOCK {
+READ_BLOCK
+} else {
+min_spare
+};
+bytes_reserve(buf, need);
+let free: u64 = rt::os::io_end(0, buf.capacity() as u64 - buf.len() as u64);
+let want: u64 = aligned_read_block_len(stream_pos, free);
+rt::bytes::bytes_::read_from_fd_upto(buf, fd, want)
+}
+
 /// Zero-copy `std.os.mmap_ro_fd` scanner for a walked BOM-less regular file (`HUGE..=WALK_MMAP_MAX`)
 /// on Linux when `--no-mmap` is unset, including non-`-a` runs via `READ_BLOCK`-aligned NUL checks.
 pub(crate) fn try_search_walked_huge_mapped(path: &[u8], opts: &Options, e: &Engine, fd: Fd, size: u64, carry: &mut Bytes, sink: &mut Bytes, ctx: &mut Ctx, paint: &Paint, shape: Shape, sink_mode: SinkMode) -> Result<Option<FileHit>, rt::OneOf2<Errno, NotFound>> {
@@ -448,7 +481,7 @@ now_ns()
 0
 };
 let init_st: StreamState = StreamState { base: 0, line_no: 1, remaining: limit, matched_lines: 0, matches: 0, started: false, stopped: None, stop_line: 0, done: false, binary_offset: None, bytes_printed: 0, start_ns, last_match_end: 0, keep_summary_after: false };
-huge_search_serial_from_core(path, opts, e, init_st, carry, sink, ctx, paint, shape, fd, size, origin, read_step, sink_mode, size == 0, acc)
+huge_search_serial_from_core(path, opts, e, init_st, carry, sink, ctx, paint, shape, fd, size, origin, read_step, sink_mode, size == 0, false, acc)
 }
 
 /// Streams a BOM-prefixed or `-E`-transcoded file (`carry` holds any already-decoded prefix, and
@@ -469,7 +502,9 @@ READ_BLOCK
 } else {
 CHUNK
 };
-return huge_search_serial_from(path, opts, e, init_st, carry, sink, ctx, paint, shape, fd, size, origin, step, sink_mode);
+let mut acc: FragmentAccum = FragmentAccum { active: false, valid: 0, need_mask: 0, bits: [0u32; 8] };
+let (hit, _) = huge_search_serial_from_core(path, opts, e, init_st, carry, sink, ctx, paint, shape, fd, size, origin, step, sink_mode, false, matches!(tc.bom, BomKind::Utf8), &mut acc)?;
+return Ok(hit);
 }
 // Text and full binary-scanning modes read in `CHUNK` steps; every other transcoded stream
 // keeps the 8 KiB step so a late NUL preserves its chunk cutoff.
@@ -653,17 +688,17 @@ huge_search_transcoded_from(path, opts, e, st, tc, &mut carry, sink, ctx, paint,
 
 pub fn huge_search_serial_from(path: &[u8], opts: &Options, e: &Engine, init_st: StreamState, carry: &mut Bytes, sink: &mut Bytes, ctx: &mut Ctx, paint: &Paint, shape: Shape, fd: Fd, size: u64, origin: PathOrigin, read_step: u64, sink_mode: SinkMode) -> Result<FileHit, rt::OneOf2<Errno, NotFound>> {
 let mut acc: FragmentAccum = FragmentAccum { active: false, valid: 0, need_mask: 0, bits: [0u32; 8] };
-let (hit, _) = huge_search_serial_from_core(path, opts, e, init_st, carry, sink, ctx, paint, shape, fd, size, origin, read_step, sink_mode, false, &mut acc)?;
+let (hit, _) = huge_search_serial_from_core(path, opts, e, init_st, carry, sink, ctx, paint, shape, fd, size, origin, read_step, sink_mode, false, false, &mut acc)?;
 Ok(hit)
 }
 
-pub(crate) fn huge_search_serial_from_core(path: &[u8], opts: &Options, e: &Engine, init_st: StreamState, carry: &mut Bytes, sink: &mut Bytes, ctx: &mut Ctx, paint: &Paint, shape: Shape, fd: Fd, size: u64, origin: PathOrigin, read_step: u64, sink_mode: SinkMode, sniff_carry: bool, acc: &mut FragmentAccum) -> Result<(FileHit, bool), rt::OneOf2<Errno, NotFound>> {
+pub(crate) fn huge_search_serial_from_core(path: &[u8], opts: &Options, e: &Engine, init_st: StreamState, carry: &mut Bytes, sink: &mut Bytes, ctx: &mut Ctx, paint: &Paint, shape: Shape, fd: Fd, size: u64, origin: PathOrigin, read_step: u64, sink_mode: SinkMode, sniff_carry: bool, init_utf8_bom: bool, acc: &mut FragmentAccum) -> Result<(FileHit, bool), rt::OneOf2<Errno, NotFound>> {
 let mut st: StreamState = init_st;
 let mut reached_eof: bool = false;
 let mut from: u64 = 0;
 let term: u8 = record_term(opts);
-let mut check_first_bom: bool = !matches!(opts.encoding, Encoding::None) && st.base == 0 && carry.is_empty();
-let mut utf8_bom: bool = false;
+let mut check_first_bom: bool = !matches!(opts.encoding, Encoding::None) && st.base == 0 && carry.is_empty() && !init_utf8_bom;
+let mut utf8_bom: bool = init_utf8_bom;
 let nul_skip: NulSkip = if read_step > READ_BLOCK {
 huge_nul_skip(opts, origin, e)
 } else {
@@ -678,6 +713,7 @@ late_nul_hold(opts, origin, shape)
 } else {
 0
 };
+let align_nul: bool = hold == 0 && chunk_aligns_nul(opts, origin, skip_nul, read_step, size);
 // For hold > 0 the searched prefix ends at len - hold; remember how far the prefix is known
 // to contain no terminator so an unbroken huge line never rescans its whole body per read.
 let mut no_term_before: u64 = 0;
@@ -726,11 +762,15 @@ if treat_as_binary(opts, origin) && binary_scans_full(opts) {
 if matches!(st.binary_offset, None) {
 st.binary_offset = Some(nul_abs);
 }
-} else if read_step > READ_BLOCK || carry.len() as u64 > READ_BLOCK {
+} else if nul_abs >= READ_BLOCK && (read_step > READ_BLOCK || carry.len() as u64 > READ_BLOCK) {
 return Ok((finish_huge_nul(path, opts, e, origin, nul_abs, from, &mut st, carry, sink, ctx, paint, shape, fd, size, sink_mode)?, false));
 } else {
 st.binary_offset = Some(nul_abs);
-let mut raw_tc: Transcoder = Transcoder::passthrough();
+let mut raw_tc: Transcoder = if utf8_bom {
+Transcoder::from_bom(BomKind::Utf8)
+} else {
+Transcoder::passthrough()
+};
 return Ok((finish_stream_binary(path, opts, e, origin, nul_abs, &mut raw_tc, &mut st, carry, sink, ctx, paint, shape, fd, sink_mode)?, false));
 }
 }
@@ -746,8 +786,13 @@ if st.done {
 break;
 }
 let avail: u64 = carry.len() as u64 - head;
+let scan_len: u64 = if align_nul {
+aligned_read_block_len(st.base, avail)
+} else {
+avail
+};
 let cut: u64 = if hold == 0 {
-last_term_end(carry, from, term)
+last_term_end(&carry[..scan_len as usize], from, term)
 } else if avail > hold {
 let limit: u64 = avail - hold;
 if limit <= no_term_before {
@@ -807,7 +852,7 @@ carry.drain(..cut as usize);
 }
 }
 from = if hold == 0 {
-carry.len() as u64
+scan_len - cut
 } else {
 0
 };
@@ -849,7 +894,11 @@ g
 } else {
 read_step
 };
+if align_nul {
+read_chunk_aligned(fd, carry, st.base + avail_pre, spare).map_err(rt::OneOf2::A)?
+} else {
 rt::bytes::bytes_::read_from_fd(carry, fd, spare).map_err(rt::OneOf2::A)?
+}
 } else {
 read_append(fd, carry, read_step, read_step).map_err(rt::OneOf2::A)?
 };
@@ -931,7 +980,7 @@ if treat_as_binary(opts, origin) && binary_scans_full(opts) {
 if matches!(st.binary_offset, None) {
 st.binary_offset = Some(nul_abs);
 }
-} else if read_step > READ_BLOCK || (hold > 0 && nul_abs >= READ_BLOCK) {
+} else if nul_abs >= READ_BLOCK && (read_step > READ_BLOCK || hold > 0) {
 return Ok((finish_huge_nul(path, opts, e, origin, nul_abs, from, &mut st, carry, sink, ctx, paint, shape, fd, size, sink_mode)?, false));
 } else {
 st.binary_offset = Some(nul_abs);

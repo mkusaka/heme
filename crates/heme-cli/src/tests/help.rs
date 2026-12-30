@@ -4028,3 +4028,252 @@ fn entered_default_action_help_required_default_usage_spelling_deep_about_error_
         Ok(())
     });
 }
+
+#[test]
+fn default_missing_options_render_inline_only_syntax_in_help_usage_and_errors() {
+    rt::testing::check(|| {
+        let mut s = root(Str::lit("backup"), Str::new());
+        let comp = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("compress"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::lit("c"),
+                    long: Str::lit("compress"),
+                    aliases: vec![Str::lit("+c")],
+                    last_wins: false,
+                    arity: 1,
+                    value_name: Str::new(),
+                    default: None,
+                },
+                opts: ArgOptions {
+                    default_missing: Str::lit("6"),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::lit("Compress output."),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let _ = arg(
+            &mut s,
+            ROOT_CMD,
+            Str::lit("paths"),
+            Kind::Many,
+            Attrs {
+                role: ArgRole::Positional {
+                    value_name: Str::new(),
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let h = help(&s, ROOT_CMD, HelpLevel::Long);
+        assert!(h.contains("Usage: backup [OPTIONS] --compress[=<COMPRESS>] [PATHS]...\n"));
+        assert!(h.contains("  -c, --compress[=<COMPRESS>], +c  Compress output.\n"));
+        assert!(!h.contains("--compress <COMPRESS>"));
+        let inv = ParseError::InvalidValue {
+            cmd: ROOT_CMD,
+            arg: comp,
+            flag: Str::lit("--compress"),
+            raw: Str::lit("fast"),
+            expected: Str::lit("u8"),
+            detail: Str::new(),
+        };
+        assert!(
+            render_error(&s, &inv, &ErrorStyle::Clap).contains("for '--compress[=<COMPRESS>]':")
+        );
+        assert!(
+            render_error(&s, &inv, &ErrorStyle::Json)
+                .contains("\"display\":\"--compress[=<COMPRESS>]\"")
+        );
+        let dup = ParseError::Duplicate {
+            cmd: ROOT_CMD,
+            arg: comp,
+            flag: Str::lit("--compress"),
+        };
+        assert!(
+            render_error(&s, &dup, &ErrorStyle::Clap)
+                .contains("'--compress[=<COMPRESS>]' cannot be used")
+        );
+        let miss = ParseError::MissingRequired {
+            cmd: ROOT_CMD,
+            args: vec![comp],
+        };
+        assert_eq!(
+            &*render_error(&s, &miss, &ErrorStyle::Compact(Str::new())),
+            "missing required arguments: --compress[=<COMPRESS>]\n"
+        );
+        // Shadowing the long name falls back to short (no `=`) or bare exact alias syntax.
+        let sub = sub(&mut s, ROOT_CMD, Str::lit("run"), Str::new());
+        let _ = arg(
+            &mut s,
+            sub,
+            Str::lit("compress"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("compress"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let sub_h = help(&s, sub, HelpLevel::Long);
+        assert!(sub_h.contains("  -c[<COMPRESS>], +c  Compress output.\n"));
+        let sub_miss = ParseError::MissingRequired {
+            cmd: sub,
+            args: vec![comp],
+        };
+        assert_eq!(
+            &*render_error(&s, &sub_miss, &ErrorStyle::Compact(Str::new())),
+            "missing required arguments: +c\n"
+        );
+        let mut short_only = root(Str::lit("app"), Str::new());
+        let _ = arg(
+            &mut short_only,
+            ROOT_CMD,
+            Str::lit("mode"),
+            Kind::Flag,
+            Attrs {
+                role: ArgRole::Flag {
+                    long: Str::lit("mode"),
+                    short: Str::new(),
+                    aliases: Vec::new(),
+                    negatable: false,
+                    default: None,
+                },
+                help: Str::new(),
+                opts: ArgOptions {
+                    default_missing: Str::new(),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        let def = default_sub(&mut short_only, ROOT_CMD, Str::new());
+        let _ = arg(
+            &mut short_only,
+            def,
+            Str::lit("mode"),
+            Kind::One,
+            Attrs {
+                role: ArgRole::Option {
+                    short: Str::lit("m"),
+                    long: Str::lit("mode"),
+                    value_name: Str::lit("LVL"),
+                    aliases: Vec::new(),
+                    last_wins: false,
+                    arity: 1,
+                    default: None,
+                },
+                opts: ArgOptions {
+                    default_missing: Str::lit("1"),
+                    delimiter: Str::new(),
+                    negate: Vec::new(),
+                    expand: Vec::new(),
+                    allow_hyphen_values: false,
+                    allow_non_letter_hyphens: false,
+                    trailing_var_arg: false,
+                    prescan: false,
+                    early_exit: false,
+                    require: Vec::new(),
+                    conflicts: Vec::new(),
+                    env: Str::new(),
+                    raw_bytes: false,
+                    raw_pair_value: false,
+                },
+                help: Str::new(),
+                section: Str::new(),
+                hidden: false,
+                short_help: true,
+                complete: Str::new(),
+                choices: Vec::new(),
+            },
+        );
+        assert_eq!(
+            &*usage(&short_only, ROOT_CMD),
+            "Usage: app [OPTIONS] -m[<LVL>]"
+        );
+        assert!(help(&short_only, ROOT_CMD, HelpLevel::Long).contains("  -m[<LVL>]\n"));
+        Ok(())
+    });
+}

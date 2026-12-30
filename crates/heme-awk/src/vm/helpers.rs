@@ -269,35 +269,12 @@ Ok(())
 }
 
 #[cold]
-pub(crate) fn vm_discard_dead_rec_spans_slow(vm: &mut Vm) {
-let limit: u64 = vm.prog.main_n_v as u64;
-let n: u64 = if (vm.v_regs.len() as u64) < limit {
-vm.v_regs.len() as u64
-} else {
-limit
-};
-if n <= 64 {
-let mut m: u64 = vm.rec_span_mask;
-while m != 0 {
-let bit: u64 = m.trailing_zeros() as u64;
-if bit < n && vm.v_regs[bit as usize].is_rec_span() {
-vm.v_regs[bit as usize] = Val::uninit();
-if vm.live_rec_spans > 0 {
-vm.live_rec_spans = vm.live_rec_spans.wrapping_sub(1);
-}
-}
-m = m & m.wrapping_sub(1);
-}
-vm.rec_span_mask = 0;
-if vm.live_rec_spans == 0 {
-return;
-}
-}
+pub(crate) fn vm_discard_dead_rec_spans_slow(vm: &mut Vm, n: u64) {
 for i in 0..n {
 if vm.v_regs[i as usize].is_rec_span() {
 vm.v_regs[i as usize] = Val::uninit();
 if vm.live_rec_spans > 0 {
-vm.live_rec_spans = vm.live_rec_spans.wrapping_sub(1);
+vm.live_rec_spans -= 1;
 }
 }
 }
@@ -341,7 +318,7 @@ return;
 }
 }
 }
-vm_discard_dead_rec_spans_slow(vm);
+vm_discard_dead_rec_spans_slow(vm, n);
 }
 
 #[inline(always)]
@@ -517,113 +494,92 @@ let fidx: u64 = (v.id - 1) as u64;
 fidx < rec.fields.len() as u64 && !rec.fields[fidx as usize].is_modified()
 }
 
-/// Appends the string representation of a field `k` (`0` = `$0`, `1..`) into `out`.
-pub(crate) fn vm_append_field_into(vm: &mut Vm, k: u32, fmt: &[u8], out: &mut Bytes) {
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NumberFormat {
+Convfmt,
+Ofmt,
+}
+
+#[inline]
+pub(crate) fn append_materialized_val_into(vm: &Vm, v: Val, fmt: NumberFormat, out: &mut Bytes) {
+let spec = match fmt {
+NumberFormat::Convfmt => &vm.convfmt[..],
+NumberFormat::Ofmt => &vm.ofmt[..],
+};
+write_val_str_into(v, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, out, spec, vm.enc);
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ResolvedField {
+Absent,
+Raw { lo: u64, hi: u64 },
+Value(Val),
+}
+
+/// Ensures field `k` (`0` = `$0`, `1..`) is ready and classifies it without borrowing `vm`.
+/// `Raw` holds a valid slice range into `vm_rec0_slice` (`0..0` for an empty unmodified field).
+#[inline]
+pub(crate) fn resolve_field(vm: &mut Vm, k: u32) -> ResolvedField {
 if k == 0 {
 if let Some(rv) = vm.rec.rec0_val {
-write_val_str_into(rv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, out, fmt, vm.enc);
-return;
+return ResolvedField::Value(rv);
 }
 vm_ensure_rec0_ready(vm);
-rt::push_bytes(out, vm_rec0_slice(&vm.rec, &*vm.reader.buf));
-return;
+return ResolvedField::Raw { lo: 0, hi: vm_rec0_slice(&vm.rec, &*vm.reader.buf).len() as u64 };
 }
 { let enc = vm.enc; vm.rec.ensure_field(k, &*vm.reader.buf, &mut vm.re_cache, enc) };
-let fidx: u64 = (k - 1) as u64;
+let fidx = (k - 1) as u64;
 if fidx >= vm.rec.fields.len() as u64 {
-return;
+return ResolvedField::Absent;
 }
-let fr: FieldRef = vm.rec.fields[fidx as usize];
+let fr = vm.rec.fields[fidx as usize];
 if fr.is_modified() {
-write_val_str_into(vm.rec.mod_fields[fr.mod_idx() as u64 as usize], &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, out, fmt, vm.enc);
-} else {
-let lo: u64 = fr.lo;
-let hi: u64 = fr.hi();
-let r0 = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
-if lo < hi && hi <= r0.len() as u64 {
-rt::push_bytes(out, &r0[lo as usize..hi as usize]);
+return ResolvedField::Value(vm.rec.mod_fields[fr.mod_idx() as u64 as usize]);
 }
+let lo = fr.lo;
+let hi = fr.hi();
+let rlen = vm_rec0_slice(&vm.rec, &*vm.reader.buf).len() as u64;
+if lo < hi && hi <= rlen {
+ResolvedField::Raw { lo, hi }
+} else {
+ResolvedField::Raw { lo: 0, hi: 0 }
 }
 }
 
-/// Appends a `Val` (including `RecSpan`) into `out` under `convfmt` (`use_ofmt == false`) or `ofmt`.
-/// Avoids swapping `vm.ofmt`/`vm.convfmt` on unmodified record spans.
-pub(crate) fn vm_append_val_into(vm: &mut Vm, v: Val, use_ofmt: bool, out: &mut Bytes) {
+/// Appends the string representation of field `k` (`0` = `$0`, `1..`) into `out`.
+pub(crate) fn append_field_into(vm: &mut Vm, k: u32, fmt: NumberFormat, out: &mut Bytes) {
+match resolve_field(vm, k) {
+ResolvedField::Absent => {},
+ResolvedField::Raw { lo, hi } => if lo < hi {
+rt::push_bytes(out, &vm_rec0_slice(&vm.rec, &*vm.reader.buf)[lo as usize..hi as usize]);
+},
+ResolvedField::Value(val) => append_materialized_val_into(vm, val, fmt, out),
+}
+}
+
+/// Appends a `Val` (including `RecSpan`) into `out` under `fmt` without swapping `vm.ofmt`/`vm.convfmt`.
+pub(crate) fn vm_append_val_into(vm: &mut Vm, v: Val, fmt: NumberFormat, out: &mut Bytes) {
 if v.is_rec_span() {
-let k: u32 = v.id;
-if k == 0 {
-if let Some(rv) = vm.rec.rec0_val {
-if use_ofmt {
-write_val_str_into(rv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, out, &vm.ofmt, vm.enc);
+append_field_into(vm, v.id, fmt, out);
 } else {
-write_val_str_into(rv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, out, &vm.convfmt, vm.enc);
-}
-return;
-}
-vm_ensure_rec0_ready(vm);
-rt::push_bytes(out, vm_rec0_slice(&vm.rec, &*vm.reader.buf));
-return;
-}
-{ let enc = vm.enc; vm.rec.ensure_field(k, &*vm.reader.buf, &mut vm.re_cache, enc) };
-let fidx: u64 = (k - 1) as u64;
-if fidx >= vm.rec.fields.len() as u64 {
-return;
-}
-let fr: FieldRef = vm.rec.fields[fidx as usize];
-if !fr.is_modified() {
-let lo: u64 = fr.lo;
-let hi: u64 = fr.hi();
-let r0 = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
-if lo < hi && hi <= r0.len() as u64 {
-rt::push_bytes(out, &r0[lo as usize..hi as usize]);
-}
-return;
-}
-let mv: Val = vm.rec.mod_fields[fr.mod_idx() as u64 as usize];
-if use_ofmt {
-write_val_str_into(mv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, out, &vm.ofmt, vm.enc);
-} else {
-write_val_str_into(mv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, out, &vm.convfmt, vm.enc);
-}
-return;
-}
-if use_ofmt {
-write_val_str_into(v, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, out, &vm.ofmt, vm.enc);
-} else {
-write_val_str_into(v, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans, out, &vm.convfmt, vm.enc);
+append_materialized_val_into(vm, v, fmt, out);
 }
 }
 
 pub(crate) fn vm_val_to_bytes_into(vm: &mut Vm, v: Val, out: &mut Bytes) {
 out.clear();
-vm_append_val_into(vm, v, false, out);
+vm_append_val_into(vm, v, NumberFormat::Convfmt, out);
 }
 
 pub(crate) fn vm_field_to_num(vm: &mut Vm, k: u32) -> f64 {
-if k == 0 {
-if let Some(rv) = vm.rec.rec0_val {
-return val_to_num(rv, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans);
-}
-vm_ensure_rec0_ready(vm);
-return parse_field_f64_fast(vm_rec0_slice(&vm.rec, &*vm.reader.buf));
-}
-{ let enc = vm.enc; vm.rec.ensure_field(k, &*vm.reader.buf, &mut vm.re_cache, enc) };
-let fidx: u64 = (k - 1) as u64;
-if fidx >= vm.rec.fields.len() as u64 {
-return 0.0;
-}
-let fr: FieldRef = vm.rec.fields[fidx as usize];
-if fr.is_modified() {
-val_to_num(vm.rec.mod_fields[fr.mod_idx() as u64 as usize], &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans)
-} else {
-let lo: u64 = fr.lo;
-let hi: u64 = fr.hi();
-let r0 = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
-if lo < hi && hi <= r0.len() as u64 {
-parse_field_f64_fast(&r0[lo as usize..hi as usize])
+match resolve_field(vm, k) {
+ResolvedField::Absent => 0.0,
+ResolvedField::Raw { lo, hi } => if lo < hi {
+parse_field_f64_fast(&vm_rec0_slice(&vm.rec, &*vm.reader.buf)[lo as usize..hi as usize])
 } else {
 0.0
-}
+},
+ResolvedField::Value(v) => val_to_num(v, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans),
 }
 }
 
@@ -643,39 +599,18 @@ if v.is_uninit() {
 return 0;
 }
 if v.is_rec_span() {
-let k: u32 = v.id;
-if k == 0 {
-if matches!(vm.rec.rec0_val, None) {
-if vm.rec.rec0_dirty {
-vm_ensure_rec0_ready(vm);
-}
-return utf_char_len(vm_rec0_slice(&vm.rec, &*vm.reader.buf), vm.enc);
-}
-} else {
-{ let enc = vm.enc; vm.rec.ensure_field(k, &*vm.reader.buf, &mut vm.re_cache, enc) };
-let fidx: u64 = (k - 1) as u64;
-if fidx >= vm.rec.fields.len() as u64 {
-return 0;
-}
-let fr: FieldRef = vm.rec.fields[fidx as usize];
-if !fr.is_modified() {
-let lo: u64 = fr.lo;
-let hi: u64 = fr.hi();
-let r0 = vm_rec0_slice(&vm.rec, &*vm.reader.buf);
-return if lo < hi && hi <= r0.len() as u64 {
-utf_char_len(&r0[lo as usize..hi as usize], vm.enc)
+match resolve_field(vm, v.id) {
+ResolvedField::Absent => return 0,
+ResolvedField::Raw { lo, hi } => return if lo < hi {
+utf_char_len(&vm_rec0_slice(&vm.rec, &*vm.reader.buf)[lo as usize..hi as usize], vm.enc)
 } else {
 0
-};
-}
+},
+ResolvedField::Value(_) => {},
 }
 }
 if v.has_str_id() {
-let id: StrId = v.str_id();
-if id.is_const() {
-return utf_char_len(const_str_slice(&vm.prog.str_blob, &vm.prog.str_spans, id), vm.enc);
-}
-return utf_char_len(vm.str_pool.dyn_slice(id), vm.enc);
+return utf_char_len(val_str_slice(v, &vm.str_pool, &vm.prog.str_blob, &vm.prog.str_spans), vm.enc);
 }
 let mut tmp: Bytes = std::mem::replace(&mut vm.scratch_a, Bytes::new());
 vm_val_to_bytes_into(vm, v, &mut tmp);

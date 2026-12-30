@@ -5,6 +5,8 @@ use crate::tests_aho::*;
 #[allow(unused_imports)]
 use crate::tests_aho_word_list::*;
 #[allow(unused_imports)]
+use crate::tests_bitstate::*;
+#[allow(unused_imports)]
 use crate::tests_compile_options::*;
 #[allow(unused_imports)]
 use crate::tests_fast_lit::*;
@@ -12,6 +14,8 @@ use crate::tests_fast_lit::*;
 use crate::tests_l2_regex_fast::*;
 #[allow(unused_imports)]
 use crate::tests_parse_bounds::*;
+#[allow(unused_imports)]
+use crate::tests_pcre_parse::*;
 #[allow(unused_imports)]
 use crate::tests_pcre_prefilter::*;
 #[allow(unused_imports)]
@@ -525,6 +529,46 @@ assert!(false);
 return Ok(());
 };
 assert_eq!(latin_scx.len() as u64, 65);
+Ok(())
+});
+}
+
+pub(crate) fn packed_ucd_lookups_zero_alloc() -> bool {
+let _budget = AllocBudget::new(0);
+let sc_ok: bool = matches!(script_table("greek"), Some(_)) && matches!(script_table("xidstart"), Some(_)) && script_table("qaac") == script_table("coptic") && matches!(script_table("nosuch"), None);
+let has_ok: bool = has_script("Script=Zanabazar_Square") && has_script("XID_Start") && has_script("Other_Default_Ignorable_Code_Point") && matches!(script_table("otherdefaultignorablecodepoint"), Some(_)) && has_script_ext("scx=Qaai") && !has_script("sc=XID_Start") && !has_script("no_such_property");
+let mem_ok: bool = in_script("Greek", 0x03B1) && !in_script("Greek", 0x0041) && in_script("XID_Start", 0x03B1) && !in_script("Default_Ignorable_Code_Point", 0x0041);
+let gc_ok: bool = gc_mask_long("l") == 0x1F && gc_mask_long("General_Category=Cf") == (1u64 << 26) && gc_mask_long("gc=Other") == 0x3E00_0000 && gc_mask_long("format") == (1u64 << 26) && gc_mask_long("unassigned") == (1u64 << 29) && gc_mask_long("nope") == 0;
+let age_miss: bool = matches!(lookup_age_chars("age=17.0"), None);
+sc_ok && has_ok && mem_ok && gc_ok && age_miss
+}
+
+#[test]
+fn packed_ucd_lookups_stay_zero_alloc_and_preserve_age_and_deferred_has_upper_literal() {
+rt::testing::check(|| {
+// Blood packs these at compile time. Measure only the lookups, not Rust's one-time packing.
+std::sync::LazyLock::force(&PACKED_PROPS);
+std::sync::LazyLock::force(&PACKED_GC_LONG_ALIASES);
+std::sync::LazyLock::force(&PACKED_AGE_ALIASES);
+assert!(packed_ucd_lookups_zero_alloc());
+assert!(matches!(lookup_age_chars("age=1.1"), Some(_)));
+assert!(matches!(lookup_age_chars("age=V1_1"), Some(_)));
+assert!(matches!(lookup_age_chars("age=16.0"), Some(_)));
+assert!(matches!(lookup_age_chars("age=V16_0"), Some(_)));
+assert!(matches!(lookup_age_chars("age=17.0"), None));
+// Deferred non-ASCII uppercase check leaves Parsed.has_upper false until Parsed.info runs.
+let p_upper: Parsed = parse_runtime("éΩ")?;
+assert!(!p_upper.has_upper && p_upper.upper_candidates.len() == 2);
+assert!(Parsed::info(&p_upper).has_upper_literal);
+let p_scoped: Parsed = parse_runtime("(?i:É)ǅ")?;
+assert!(!p_scoped.has_upper && p_scoped.upper_candidates.len() == 1);
+assert!(Parsed::info(&p_scoped).has_upper_literal);
+let p_lower: Parsed = parse_runtime("éſ(?i:ÉΩ)")?;
+assert!(!p_lower.has_upper && p_lower.upper_candidates.len() == 2);
+assert!(!Parsed::info(&p_lower).has_upper_literal);
+let p_ascii: Parsed = parse_runtime("aBé")?;
+assert!(p_ascii.has_upper && p_ascii.upper_candidates.is_empty());
+assert!(Parsed::info(&p_ascii).has_upper_literal);
 Ok(())
 });
 }

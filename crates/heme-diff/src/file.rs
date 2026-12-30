@@ -29,30 +29,35 @@ pub struct File {
     pub allocated: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NameStyle {
+    Raw,
+    Command,
+    Shell,
+}
+
 /// hand: consume the borrowed option payload in place; returning its
 /// byte slice through the pattern binder is rejected as view_escapes.
-pub(crate) fn push_file_in(
+pub(crate) fn push_file(
     out: &mut Bytes,
     f: &File,
     label: &Option<OsPath>,
-    command: bool,
+    style: NameStyle,
     flavor: PathFlavor,
 ) {
     if let Some(value) = label {
-        if command {
+        if matches!(style, NameStyle::Command) {
             push_name_in(out, value.view_of(), PathFlavor::Posix);
         } else {
             rt::push_bytes(out, value.view_of());
         }
-    } else if command {
-        push_name_in(out, f.path.view_of(), flavor);
     } else {
-        rt::push_bytes(out, f.path.view_of());
+        match style {
+            NameStyle::Raw => rt::push_bytes(out, f.path.view_of()),
+            NameStyle::Command => push_name_in(out, f.path.view_of(), flavor),
+            NameStyle::Shell => push_shell_quoted(out, f.path.view_of(), flavor),
+        }
     }
-}
-
-pub(crate) fn push_file(out: &mut Bytes, f: &File, label: &Option<OsPath>, command: bool) {
-    push_file_in(out, f, label, command, rt::path::host_flavor());
 }
 
 #[derive(Debug)]
@@ -143,31 +148,46 @@ pub(crate) fn message(
     prefix: &str,
     middle: &str,
     suffix: &str,
+    style: NameStyle,
 ) -> Result<(), IoError> {
     let mut out = Bytes::with_capacity(96);
     rt::push_bytes(&mut out, prefix.as_bytes());
-    push_file(&mut out, &pair.a, &o.label_a, false);
+    push_file(
+        &mut out,
+        &pair.a,
+        &o.label_a,
+        style,
+        rt::path::host_flavor(),
+    );
     rt::push_bytes(&mut out, middle.as_bytes());
-    push_file(&mut out, &pair.b, &o.label_b, false);
+    push_file(
+        &mut out,
+        &pair.b,
+        &o.label_b,
+        style,
+        rt::path::host_flavor(),
+    );
     rt::push_bytes(&mut out, suffix.as_bytes());
     emit_bytes(&out)
 }
 
 pub(crate) fn identical(o: &Options, pair: &Pair) -> Result<u8, IoError> {
     if o.report_identical {
-        message(o, pair, "Files ", " and ", " are identical\n")?;
+        message(
+            o,
+            pair,
+            "Files ",
+            " and ",
+            " are identical\n",
+            NameStyle::Shell,
+        )?;
     }
     Ok(0)
 }
 
 pub(crate) fn differ(o: &Options, pair: &Pair) -> Result<u8, IoError> {
-    message(
-        o,
-        pair,
-        if o.brief { "Files " } else { "Binary files " },
-        " and ",
-        " differ\n",
-    )?;
+    let prefix: &str = if o.brief { "Files " } else { "Binary files " };
+    message(o, pair, prefix, " and ", " differ\n", NameStyle::Shell)?;
     Ok(1)
 }
 

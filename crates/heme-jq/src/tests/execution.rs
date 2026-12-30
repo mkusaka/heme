@@ -28,6 +28,8 @@ use crate::tests_scalar_eval::*;
 #[allow(unused_imports)]
 use crate::tests_stdlib::*;
 #[allow(unused_imports)]
+use crate::tests_strptime::*;
+#[allow(unused_imports)]
 use crate::tests_test_support::*;
 use crate::*;
 
@@ -1354,15 +1356,133 @@ fn stream_input_filename_and_line_stay_consistent_across_chunk_splits() {
 }
 
 #[test]
+fn stream_errors_advances_input_line_number_past_skipped_rejected_lines() {
+    rt::testing::check(|| {
+        let q = "[input_line_number,.]";
+        let err1 = "[\"Invalid numeric literal at line 1, column 6\",[null]]";
+        let err2 = "[\"Invalid numeric literal at line 1, column 11\",[null]]";
+        let ok = "[[\"ok\"],1]";
+        let ok_end = "[[\"ok\"]]";
+        {
+            let _layer_47 = rt::sys::SystemEnv::provide();
+            let _layer_48 = rt::sys::SystemFs::provide();
+
+            let want_one = rt::text(&[&"[1,", &err1, &"]\n[2,", &ok, &"]\n[2,", &ok_end, &"]\n"]);
+            expect_sandbox_ok(
+                "{oops}\n{\"ok\":1}\n",
+                &[Str::lit("-c"), Str::lit("--stream-errors"), rt::owned(&q)],
+                &want_one,
+            )?;
+            expect_sandbox_ok(
+                "{oops}\n{\"ok\":1}\n",
+                &[
+                    Str::lit("-cs"),
+                    Str::lit("--stream-errors"),
+                    Str::lit("input_line_number"),
+                ],
+                "2\n",
+            )?;
+            expect_sandbox_ok(
+                "{oops}\n",
+                &[
+                    Str::lit("-cs"),
+                    Str::lit("--stream-errors"),
+                    Str::lit("input_line_number"),
+                ],
+                "1\n",
+            )?;
+            // Multiple rejected lines and CRLF keep parser error coordinates unadvanced (jq 1.8.2).
+            let want_two = rt::text(&[
+                &"[1,", &err1, &"]\n[2,", &err2, &"]\n[3,", &ok, &"]\n[3,", &ok_end, &"]\n",
+            ]);
+            expect_sandbox_ok(
+                "{oops}\n{bad}\n{\"ok\":1}\n",
+                &[Str::lit("-c"), Str::lit("--stream-errors"), rt::owned(&q)],
+                &want_two,
+            )?;
+            expect_sandbox_ok(
+                "{oops}\r\n{bad}\r\n{\"ok\":1}\r\n",
+                &[Str::lit("-c"), Str::lit("--stream-errors"), rt::owned(&q)],
+                &want_two,
+            )?;
+            // Trailing lines without a newline keep the previous terminated-line count.
+            let want_tail_bad = "[1,[[\"a\"],1]]\n[1,[[\"a\"]]]\n[1,[\"Invalid numeric literal at line 2, column 6\",[null]]]\n";
+            expect_sandbox_ok(
+                "{\"a\":1}\n{oops}",
+                &[Str::lit("-c"), Str::lit("--stream-errors"), rt::owned(&q)],
+                want_tail_bad,
+            )?;
+            let want_tail_ok =
+                rt::text(&[&"[1,", &err1, &"]\n[1,", &ok, &"]\n[1,", &ok_end, &"]\n"]);
+            expect_sandbox_ok(
+                "{oops}\n{\"ok\":1}",
+                &[Str::lit("-c"), Str::lit("--stream-errors"), rt::owned(&q)],
+                &want_tail_ok,
+            )?;
+            // A bare token rejected on '\n' already advanced reader.line and must not double-count.
+            let want_bare = rt::text(&[
+                &"[1,[\"Invalid numeric literal at line 2, column 0\",[]]]\n[2,",
+                &ok,
+                &"]\n[2,",
+                &ok_end,
+                &"]\n",
+            ]);
+            expect_sandbox_ok(
+                "oops\n{\"ok\":1}\n",
+                &[Str::lit("-c"), Str::lit("--stream-errors"), rt::owned(&q)],
+                &want_bare,
+            )?;
+            // Explicit `input` recovery shares SkipLine.
+            let in_q = "[try input catch [input_line_number, .], [input_line_number, input, input_line_number]]";
+            let want_in =
+                "[[1,\"Invalid numeric literal at line 1, column 6\"],[1,{\"ok\":1},2]]\n";
+            expect_sandbox_ok(
+                "{oops}\n{\"ok\":1}\n",
+                &[Str::lit("-nc"), rt::owned(&in_q)],
+                want_in,
+            )?;
+            // Skipped-line count resets on the next input file.
+            let td = rt::TempDir::with_prefix("bjq-stream-err-lines")?;
+            let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+            let td = &mut *td_scope;
+            let dir = rt::TempDir::path(td);
+            let f1 = rt::text(&[&dir, &"/a.json"]);
+            let f2 = rt::text(&[&dir, &"/b.json"]);
+            let f1_json = to_json_text(&Value::Str(f1.clone()));
+            let f2_json = to_json_text(&Value::Str(f2.clone()));
+            rt::sys::fs::write(&f1, &b"{oops}\n{\"ok\":1}\n".to_vec())?;
+            rt::sys::fs::write(&f2, &b"{\"b\":2}\n{bad}\n{\"c\":3}\n".to_vec())?;
+            let want_files = rt::text(&[
+                &"[", &f1_json, &",1]\n[", &f1_json, &",2]\n[", &f1_json, &",2]\n[", &f2_json,
+                &",1]\n[", &f2_json, &",1]\n[", &f2_json, &",2]\n[", &f2_json, &",3]\n[", &f2_json,
+                &",3]\n",
+            ]);
+            expect_sandbox_ok(
+                "",
+                &[
+                    Str::lit("-c"),
+                    Str::lit("--stream-errors"),
+                    Str::lit("[input_filename,input_line_number]"),
+                    f1,
+                    f2,
+                ],
+                &want_files,
+            )?;
+            Ok(())
+        }
+    });
+}
+
+#[test]
 fn streaming_output_reformats_decimal_literals_with_exponents_and_tiny_fractions() {
     rt::testing::check(|| {
         let input = "1e-7\n1.10e2\n0.0000001\n-0.0000000\n1e309\n1e-1000000000\n1.23456789012345678901234567890e20\n";
         let want =
             "1E-7\n110\n1E-7\n-0E-7\n1E+309\n1E-1000000000\n123456789012345678901.234567890\n";
         {
-            let _layer_47 = rt::sys::MemFs::provide();
-            let _layer_48 = rt::sys::stdio::Capture::provide();
-            let _layer_49 = StdioTestHost::provide();
+            let _layer_49 = rt::sys::MemFs::provide();
+            let _layer_50 = rt::sys::stdio::Capture::provide();
+            let _layer_51 = StdioTestHost::provide();
 
             let (rc, out, err) = cli_stdio_text(input, &[Str::lit("-c"), Str::lit(".")])?;
             assert!(rc == 0 && out == *want && err == "");
@@ -1900,6 +2020,287 @@ fn a_fault_right_after_the_last_value_a_cutoff_wants_is_never_raised() {
                 Str::lit("{\"a\":[1,2]}"),
             ),
         ])?;
+        Ok(())
+    });
+}
+
+pub(crate) fn expect_exit_status_case(
+    stdin: &str,
+    words: &[Str],
+    want_rc: u8,
+    want_out: &str,
+) -> Result<(), rt::OneOf2<Fault, Malformed>> {
+    let (rc, out, err) = cli_stdio_text(stdin, words)?;
+    assert_eq!(rc, want_rc);
+    assert_eq!(&*out, AsRef::<str>::as_ref(&want_out));
+    assert!(err.contains("x"));
+    Ok(())
+}
+
+#[test]
+fn exit_status_e_keeps_last_completed_input_result_across_a_failing_input() {
+    rt::testing::check(|| {
+        let f_sel = "if . == 2 then error(\"x\") else select(. == 1) end";
+        let f_false = "if . == 1 then false elif . == 2 then error(\"x\") else empty end";
+        let f_null = "if . == 1 then null elif . == 2 then error(\"x\") else empty end";
+        let f_empty = "if . == 2 then error(\"x\") else empty end";
+        let f_part_f = "if . == 1 then true elif . == 2 then (false, error(\"x\")) else empty end";
+        let f_part_t = "if . == 1 then false elif . == 2 then (true, error(\"x\")) else empty end";
+        let f_part_e = "if . == 1 then empty elif . == 2 then (true, error(\"x\")) else empty end";
+        let f_two_err = "if . == 1 then true elif . == 4 then empty else error(\"x\") end";
+        let f_over = "if . == 1 then true elif . == 2 then error(\"x\") else false end";
+        let f_raw =
+            "if . == \"1\" then true elif . == \"2\" then (false, error(\"x\")) else empty end";
+        let s_head = "if length != 2 then empty elif .[0] == [0] then true ";
+        let f_stream = rt::str_concat(
+            s_head,
+            "elif .[0] == [1] then (false, error(\"x\")) else empty end",
+        );
+        let m_head = "map(.) | if .[0] == 1 then true ";
+        let f_map = rt::str_concat(
+            m_head,
+            "elif .[0] == 2 then (false, error(\"x\")) else empty end",
+        );
+        {
+            let _layer_52 = rt::sys::MemFs::provide();
+            let _layer_53 = rt::sys::stdio::Capture::provide();
+            let _layer_54 = StdioTestHost::provide();
+
+            expect_exit_status_case("1 2 3", &[Str::lit("-e"), rt::owned(&f_sel)], 0, "1\n")?;
+            expect_exit_status_case(
+                "1 2 3",
+                &[Str::lit("-e"), rt::owned(&f_false)],
+                1,
+                "false\n",
+            )?;
+            expect_exit_status_case("1 2 3", &[Str::lit("-e"), rt::owned(&f_null)], 1, "null\n")?;
+            expect_exit_status_case("1 2 3", &[Str::lit("-e"), rt::owned(&f_empty)], 4, "")?;
+            expect_exit_status_case(
+                "1 2 3",
+                &[Str::lit("-e"), rt::owned(&f_part_f)],
+                0,
+                "true\nfalse\n",
+            )?;
+            expect_exit_status_case(
+                "1 2",
+                &[Str::lit("-e"), rt::owned(&f_part_f)],
+                5,
+                "true\nfalse\n",
+            )?;
+            expect_exit_status_case(
+                "1 2 3",
+                &[Str::lit("-e"), rt::owned(&f_part_t)],
+                1,
+                "false\ntrue\n",
+            )?;
+            expect_exit_status_case(
+                "1 2 3",
+                &[Str::lit("-e"), rt::owned(&f_part_e)],
+                4,
+                "true\n",
+            )?;
+            expect_exit_status_case(
+                "1 2 3 4",
+                &[Str::lit("-e"), rt::owned(&f_two_err)],
+                0,
+                "true\n",
+            )?;
+            expect_exit_status_case("1 2", &[Str::lit("-e"), rt::owned(&f_sel)], 5, "1\n")?;
+            expect_exit_status_case(
+                "1 2 3",
+                &[Str::lit("-e"), rt::owned(&f_over)],
+                1,
+                "true\nfalse\n",
+            )?;
+            expect_exit_status_case("[1] [2] [3]", &[Str::lit("-e"), f_map], 0, "true\nfalse\n")?;
+            expect_exit_status_case(
+                "1\n2\n3\n",
+                &[Str::lit("-eR"), rt::owned(&f_raw)],
+                0,
+                "true\nfalse\n",
+            )?;
+            expect_exit_status_case(
+                "[1,2,3]",
+                &[Str::lit("-e"), Str::lit("--stream"), f_stream],
+                0,
+                "true\nfalse\n",
+            )?;
+            Ok(())
+        }
+    });
+}
+
+pub(crate) fn run_sandbox_cli(stdin: &str, words: &[Str]) -> Result<(u8, Str, Str), Malformed> {
+    {
+        let _layer_55 = rt::sys::stdio::Capture::provide();
+
+        rt::sys::stdio::Capture::feed_text(stdin);
+        let code = exec_words_sandboxed(words, DEFAULT_STACK_BYTES);
+        Ok((
+            code,
+            rt::sys::stdio::Capture::stdout_text()?,
+            rt::sys::stdio::Capture::stderr_text()?,
+        ))
+    }
+}
+
+pub(crate) fn expect_sandbox_ok(
+    stdin: &str,
+    words: &[Str],
+    want_out: &str,
+) -> Result<(), Malformed> {
+    let (rc, out, err) = run_sandbox_cli(stdin, words)?;
+    assert_eq!(rc, 0);
+    assert_eq!(&*out, AsRef::<str>::as_ref(&want_out));
+    assert_eq!(&*err, "");
+    Ok(())
+}
+
+#[test]
+fn input_filename_and_input_line_number_keep_last_source_after_inputs_end() {
+    rt::testing::check(|| {
+        let _layer_56 = rt::sys::SystemEnv::provide();
+        let _layer_57 = rt::sys::SystemFs::provide();
+
+        let td = rt::TempDir::with_prefix("bjq-input-eof")?;
+        let mut td_scope = Scoped::new(td, rt::TempDir::close_quiet);
+        let td = &mut *td_scope;
+        let dir = rt::TempDir::path(td);
+        let bare = rt::text(&[&dir, &"/bare.json"]);
+        let ended = rt::text(&[&dir, &"/ended.json"]);
+        let blank = rt::text(&[&dir, &"/empty.json"]);
+        let raw_bare = rt::text(&[&dir, &"/raw.txt"]);
+        let raw_nl = rt::text(&[&dir, &"/raw_nl.txt"]);
+        let missing = rt::text(&[&dir, &"/missing.json"]);
+        let bare_json = to_json_text(&Value::Str(bare.clone()));
+        let ended_json = to_json_text(&Value::Str(ended.clone()));
+        let blank_json = to_json_text(&Value::Str(blank.clone()));
+        let raw_bare_json = to_json_text(&Value::Str(raw_bare.clone()));
+        let raw_nl_json = to_json_text(&Value::Str(raw_nl.clone()));
+        let missing_json = to_json_text(&Value::Str(missing.clone()));
+        rt::sys::fs::write(&bare, &b"[1,2]".to_vec())?;
+        rt::sys::fs::write(&ended, &b"[1,2]\n".to_vec())?;
+        rt::sys::fs::write(&blank, &Vec::new())?;
+        rt::sys::fs::write(&raw_bare, &b"a\nb".to_vec())?;
+        rt::sys::fs::write(&raw_nl, &b"a\nb\n".to_vec())?;
+        let pair = "[inputs] | [input_filename, input_line_number]";
+        let twice = "[inputs], [inputs], [input_filename, input_line_number]";
+        let slurp_q = "., (try input catch .), [input_filename, input_line_number]";
+        let after_q = "try input catch [., input_filename, input_line_number]";
+        expect_sandbox_ok(
+            "",
+            &[Str::lit("-nc"), rt::owned(&pair), bare.clone()],
+            &rt::text(&[&"[", &bare_json, &",0]\n"]),
+        )?;
+        expect_sandbox_ok(
+            "",
+            &[Str::lit("-nc"), rt::owned(&pair), ended.clone()],
+            &rt::text(&[&"[", &ended_json, &",1]\n"]),
+        )?;
+        expect_sandbox_ok(
+            "",
+            &[Str::lit("-nc"), rt::owned(&twice), ended.clone()],
+            &rt::text(&[&"[[1,2]]\n[]\n[", &ended_json, &",1]\n"]),
+        )?;
+        expect_sandbox_ok(
+            "",
+            &[Str::lit("-nc"), rt::owned(&pair), blank.clone()],
+            &rt::text(&[&"[", &blank_json, &",0]\n"]),
+        )?;
+        expect_sandbox_ok(
+            "",
+            &[
+                Str::lit("-nc"),
+                rt::owned(&pair),
+                ended.clone(),
+                blank.clone(),
+            ],
+            &rt::text(&[&"[", &blank_json, &",0]\n"]),
+        )?;
+        expect_sandbox_ok(
+            "",
+            &[
+                Str::lit("-nc"),
+                Str::lit("[input_filename, input_line_number]"),
+                bare.clone(),
+            ],
+            "[null,0]\n",
+        )?;
+        expect_sandbox_ok(
+            "",
+            &[Str::lit("-nRc"), rt::owned(&pair), raw_bare.clone()],
+            &rt::text(&[&"[", &raw_bare_json, &",1]\n"]),
+        )?;
+        expect_sandbox_ok(
+            "",
+            &[Str::lit("-nRc"), rt::owned(&twice), raw_nl.clone()],
+            &rt::text(&[&"[\"a\",\"b\"]\n[]\n[", &raw_nl_json, &",2]\n"]),
+        )?;
+        let want_s = rt::text(&[&"[[1,2]]\n\"break\"\n[", &ended_json, &",1]\n"]);
+        expect_sandbox_ok(
+            "",
+            &[Str::lit("-sc"), rt::owned(&slurp_q), ended.clone()],
+            &want_s,
+        )?;
+        let want_sr = rt::text(&[&"\"a\\nb\\n\"\n\"break\"\n[", &raw_nl_json, &",2]\n"]);
+        expect_sandbox_ok(
+            "",
+            &[Str::lit("-sRc"), rt::owned(&slurp_q), raw_nl.clone()],
+            &want_sr,
+        )?;
+        expect_sandbox_ok(
+            "",
+            &[
+                Str::lit("-nc"),
+                Str::lit("--stream"),
+                rt::owned(&pair),
+                bare.clone(),
+            ],
+            &rt::text(&[&"[", &bare_json, &",0]\n"]),
+        )?;
+        expect_sandbox_ok(
+            "",
+            &[Str::lit("-nc"), rt::owned(&pair)],
+            "[\"<stdin>\",0]\n",
+        )?;
+        expect_sandbox_ok(
+            "[1,2]",
+            &[Str::lit("-nc"), rt::owned(&pair)],
+            "[\"<stdin>\",0]\n",
+        )?;
+        expect_sandbox_ok(
+            "[1,2]\n",
+            &[Str::lit("-nc"), rt::owned(&pair)],
+            "[\"<stdin>\",1]\n",
+        )?;
+        expect_sandbox_ok(
+            "",
+            &[Str::lit("-c"), rt::owned(&after_q), bare.clone()],
+            &rt::text(&[&"[\"break\",", &bare_json, &",0]\n"]),
+        )?;
+        expect_sandbox_ok(
+            "",
+            &[Str::lit("-c"), rt::owned(&after_q), ended.clone()],
+            &rt::text(&[&"[\"break\",", &ended_json, &",1]\n"]),
+        )?;
+        let (erc, eout, eerr) = run_sandbox_cli(
+            "",
+            &[
+                Str::lit("-nc"),
+                Str::lit("[inputs] | error(\"boom\")"),
+                bare.clone(),
+            ],
+        )?;
+        assert_eq!(erc, 5);
+        assert_eq!(&*eout, "");
+        assert!(eerr.contains(&*rt::text(&[&"at ", &bare, &":0"])));
+        let (mrc, mout, merr) = run_sandbox_cli(
+            "",
+            &[Str::lit("-nc"), rt::owned(&pair), ended, missing.clone()],
+        )?;
+        assert_eq!(mrc, 2);
+        assert_eq!(&*mout, &*rt::text(&[&"[", &missing_json, &",0]\n"]));
+        assert!(merr.contains(&*missing));
         Ok(())
     });
 }

@@ -54,20 +54,7 @@ if c < 64 {
 } else if c < 128 {
 ((s.ascii_hi >> (c - 64)) & 1) != 0
 } else {
-let mut lo: u64 = 0;
-let mut hi: u64 = s.wide.len() as u64;
-while lo < hi {
-let mid: u64 = (lo + hi) >> 1;
-let r: Chars = s.wide[mid as usize];
-if c < r.lo {
-hi = mid;
-} else if c >= r.hi {
-lo = mid + 1;
-} else {
-return true;
-}
-}
-false
+slice_holds(&s.wide, c)
 }
 }
 
