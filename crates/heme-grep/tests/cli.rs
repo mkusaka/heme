@@ -49,6 +49,27 @@ fn ok(out: &str) -> (Option<i32>, String, String) {
     (Some(0), out.into(), String::new())
 }
 
+#[test]
+fn named_binary_default_mapping_at_first_read_boundary() {
+    let t = tree(&[("bin/p.bmp", "BM\n\0xyz\n")]);
+    // The three-byte BOM probe can emit a complete line before the next
+    // read finds NUL. A mapping sees the NUL before printing anything.
+    let prefix = if cfg!(target_os = "macos") {
+        "BM\n"
+    } else {
+        ""
+    };
+    let expected = format!("{prefix}binary file matches (found \"\\0\" byte around offset 3)\n");
+    for args in [
+        &["BM", "bin/p.bmp"][..],
+        &["--binary", "BM", "bin/p.bmp"],
+        &["-v", "needle", "bin/p.bmp"],
+        &["--binary", "-v", "needle", "bin/p.bmp"],
+    ] {
+        assert_eq!(run(t.path(), args), ok(&expected), "{args:?}");
+    }
+}
+
 fn links() -> TempDir {
     let t = tree(&[
         ("d/keep.txt", "needle keep\n"),

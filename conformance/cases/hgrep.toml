@@ -6853,9 +6853,11 @@ args = ["--sort", "path", "-C2", "MARK", "ctxdir"]
 files = { "ctxdir/a.txt" = "row 01 plain\nrow 02 plain\nrow 03 plain\nrow 04 plain\nrow 05 MARK\nrow 06 plain\nrow 07 plain\nrow 08 plain\nrow 09 plain\nrow 10 plain\nrow 11 plain\nrow 12 plain\nrow 13 plain\nrow 14 plain\nrow 15 plain\nrow 16 plain\nrow 17 plain\nrow 18 plain\nrow 19 plain\nrow 20 plain\nrow 21 plain\nrow 22 plain\nrow 23 plain\nrow 24 plain\nrow 25 plain\nrow 26 plain\nrow 27 plain\nrow 28 plain\nrow 29 plain\nrow 30 plain\nrow 31 plain\nrow 32 plain\nrow 33 plain\nrow 34 plain\nrow 35 plain\nrow 36 plain\nrow 37 plain\nrow 38 plain\nrow 39 plain\nrow 40 plain\nrow 41 plain\nrow 42 plain\nrow 43 plain\nrow 44 plain\nrow 45 plain\nrow 46 plain\nrow 47 plain\nrow 48 plain\nrow 49 plain\nrow 50 MARK\nrow 51 plain\nrow 52 plain\nrow 53 plain\nrow 54 plain\nrow 55 plain\nrow 56 plain\nrow 57 plain\nrow 58 plain\nrow 59 plain\nrow 60 plain\n", "ctxdir/b.txt" = "row 01 plain\nrow 02 plain\nrow 03 MARK\nrow 04 plain\nrow 05 plain\nrow 06 plain\nrow 07 plain\nrow 08 plain\nrow 09 plain\nrow 10 plain\nrow 11 plain\nrow 12 plain\nrow 13 plain\nrow 14 plain\nrow 15 plain\nrow 16 plain\nrow 17 plain\nrow 18 plain\nrow 19 plain\nrow 20 plain\nrow 21 plain\nrow 22 plain\nrow 23 plain\nrow 24 plain\nrow 25 plain\nrow 26 plain\nrow 27 plain\nrow 28 plain\nrow 29 plain\nrow 30 plain\nrow 31 plain\nrow 32 plain\nrow 33 plain\nrow 34 plain\nrow 35 plain\nrow 36 plain\nrow 37 plain\nrow 38 plain\nrow 39 plain\nrow 40 plain\nrow 41 plain\nrow 42 plain\nrow 43 plain\nrow 44 plain\nrow 45 plain\nrow 46 plain\nrow 47 plain\nrow 48 plain\nrow 49 plain\nrow 50 plain\nrow 51 plain\nrow 52 plain\nrow 53 plain\nrow 54 plain\nrow 55 MARK\nrow 56 plain\nrow 57 plain\nrow 58 plain\nrow 59 plain\nrow 60 plain\n", "ctxdir/sub/c.txt" = "row 01 plain\nrow 02 plain\nrow 03 plain\nrow 04 plain\nrow 05 plain\nrow 06 plain\nrow 07 MARK\nrow 08 plain\nrow 09 plain\nrow 10 plain\nrow 11 plain\nrow 12 plain\nrow 13 plain\nrow 14 plain\nrow 15 plain\nrow 16 plain\nrow 17 plain\nrow 18 plain\nrow 19 plain\nrow 20 plain\nrow 21 plain\nrow 22 plain\nrow 23 plain\nrow 24 plain\nrow 25 plain\nrow 26 plain\nrow 27 plain\nrow 28 plain\nrow 29 plain\nrow 30 plain\nrow 31 plain\nrow 32 plain\nrow 33 plain\nrow 34 plain\nrow 35 plain\nrow 36 plain\nrow 37 plain\nrow 38 plain\nrow 39 plain\nrow 40 MARK\nrow 41 plain\nrow 42 plain\nrow 43 plain\nrow 44 plain\nrow 45 plain\nrow 46 plain\nrow 47 plain\nrow 48 plain\nrow 49 plain\nrow 50 plain\nrow 51 plain\nrow 52 plain\nrow 53 plain\nrow 54 plain\nrow 55 plain\nrow 56 plain\nrow 57 plain\nrow 58 plain\nrow 59 plain\nrow 60 plain\n" }
 escape = true
 
+# Pin buffered reads for the four named-file goldens. The default mmap
+# decision and its OS-specific output are covered in heme-grep/tests/cli.rs.
 [[case]]
 name = "bconform-bin-explicit"
-args = ["BM", "bin/p.bmp"]
+args = ["--no-mmap", "BM", "bin/p.bmp"]
 files = { "bin/p.bmp" = "BM\n\\x00xyz\n" }
 escape = true
 
@@ -6867,13 +6869,13 @@ escape = true
 
 [[case]]
 name = "bconform-bin-binary-flag"
-args = ["--binary", "BM", "bin/p.bmp"]
+args = ["--no-mmap", "--binary", "BM", "bin/p.bmp"]
 files = { "bin/p.bmp" = "BM\n\\x00xyz\n" }
 escape = true
 
 [[case]]
 name = "bconform-bin-invert-explicit"
-args = ["-v", "needle", "bin/p.bmp"]
+args = ["--no-mmap", "-v", "needle", "bin/p.bmp"]
 files = { "bin/p.bmp" = "BM\n\\x00xyz\n" }
 escape = true
 
@@ -6885,7 +6887,7 @@ escape = true
 
 [[case]]
 name = "bconform-bin-invert-flag"
-args = ["--binary", "-v", "needle", "bin/p.bmp"]
+args = ["--no-mmap", "--binary", "-v", "needle", "bin/p.bmp"]
 files = { "bin/p.bmp" = "BM\n\\x00xyz\n" }
 escape = true
 

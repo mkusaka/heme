@@ -103,7 +103,8 @@ searches with bgrep.
 
 ## Verification
 
-- All 1,425 conformance cases passed against both the v0.0.28 golden and the live `bgrep` binary: every option, the regex dialects, ignore rules, NUL bytes, encodings, compressed
+- Four `bconform-bin-*` cases use `--no-mmap` for portable goldens. With the original arguments, Blood and Heme both print `BM` before the binary notice on macOS but only the notice on Linux: the initial three-byte read ends just before NUL, whereas a mapping sees it immediately. `named_binary_default_mapping_at_first_read_boundary` checks the original arguments on each OS.
+- All 1,425 conformance cases passed on macOS ARM64 and Linux ARM64 against both the v0.0.28 golden and the live `bgrep` binary: every option, the regex dialects, ignore rules, NUL bytes, encodings, compressed
   input, configuration and argument errors.
 - Random searches with random patterns, flags, ignore trees, data and damaged archives gave bgrep's result.
 
