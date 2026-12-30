@@ -25,7 +25,8 @@ On macOS the instructions of `hfd` jump between two levels, 2,000 and 2,900 mill
 `--save` keeps the measured values in `data/`, one file for each machine. The published tables and charts can be made again from them, for example after a change of [charts.py](charts.py):
 
 ```sh
-python3 benchmarks/summary.py benchmarks/data/macos-*.json --times benchmarks/data/linux-*.json
+# The saved Linux times are from v0.0.25, not the v0.0.28 macOS run.
+python3 benchmarks/summary.py benchmarks/data/macos-*.json
 benchmarks/png.sh DIR             # the charts as PNG, with rsvg-convert
 ```
 

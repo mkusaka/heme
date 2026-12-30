@@ -32,7 +32,7 @@ Every `~` and `-` is explained here:
 - macOS ARM64: `cargo nextest run --workspace --no-fail-fast` passed 9,103 tests in the staged update (5 skipped; nextest flagged 1 as leaky). Formatting, workspace Clippy with warnings denied, and `cargo shear` passed. `rt.py check` still differs from the checked-in runtime.
 - [SQLite FTS5 batching](tools/hsqlite-engine.md#blood-v0028-update-partial): ported direct `INSERT SELECT` and normal-content `DELETE`. All 12 batch tests and 471 live cases passed. See the [30-run comparison](blood-28-performance.md#fts5-after-porting-the-batch-path) for the insert workload.
 - [hbat](tools/hbat.md) implements a subset of the Git reader. The [SQL engine](tools/hsqlite.md) and [runtime](tools/heme-rt.md) still have upstream changes and tests to port.
-- Benchmark: [local v0.0.25 to v0.0.28 comparison](blood-28-performance.md) on macOS ARM64. The [README](../README.md#performance) and [Grace comparison](blood-rust-grace.md) still report v0.0.25 measurements; the local comparison is not a publication run.
+- Benchmark: the [published results](../benchmarks/RESULTS.md) cover 93 workloads on macOS ARM64 at `6682277` against Blood v0.0.28. Linux CPU times and the [Grace comparison](blood-rust-grace.md) have not been updated from v0.0.25. The [local before-and-after comparison](blood-28-performance.md) is a separate experiment.
 - Tests of the standard library: 1,989 of 5,654 matched in `heme-rt` and `heme-cli`. [The test map](tools/heme-rt.md) counts the others by reason.
 - Release: none is planned. The tools are installed from source with `cargo install-git`. The release workflow exists but has never run.
 
