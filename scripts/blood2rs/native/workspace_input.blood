@@ -1,0 +1,158 @@
+/// Merge independently verified per-file syntax arenas. IDs are rebased; source
+/// coordinates occupy disjoint virtual ranges and are translated in diagnostics.
+namespace heme_b2r_native
+
+@derive(std.Json)
+pub struct WorkspaceInput {
+    pub relative:str
+    pub source:str
+    pub syntax:str
+    pub facts:str
+    pub syntax_sha256:str
+    pub facts_sha256:str
+}
+@derive(std.Json)
+pub struct InputManifest {
+    pub version:u64
+    pub workspace_root:str
+    pub workspace_sha256:str
+    /// Legacy combined-reader digest, retained as semantic reader identity.
+    pub exporter_sha256:str
+    pub semantic_exporter_sha256:str = ""
+    pub syntax_exporter_sha256:str = ""
+    pub files:Vec<WorkspaceInput>
+}
+pub struct SourceOrigin {pub file:str,pub start:u64,pub size:u64}
+priv struct FileDigest {rel:str,sha256:str}
+
+pub fn sha_text(text:str) -> str {
+    std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(text).view_of()))
+}
+pub fn digest_hex(s:str) -> bool {
+    if s.len()!=64 {return false}
+    for i in 0..s.len() {let b=s.byte(i);if !std.text.is_ascii_digit(b) && !(b>='a' && b<='f') {return false}}
+    true
+}
+priv fn safe_path_fragment(name:str) -> bool {
+    if name=="" || name=="." || name==".." {return false}
+    for i in 0..name.len() {
+        let b=name.byte(i)
+        // Canonical digest v1 mirrors Python ensure_ascii for printable ASCII paths.
+        // Non-ASCII/escaped path spellings require an explicitly tested encoding.
+        if b<32 || b>=127 || b==34 || b==92 || b==47 {return false}
+    }
+    true
+}
+pub fn valid_relative(path:str) -> bool {
+    if path=="" || path.starts_with("/") {return false}
+    for p in std.text.split(path,"/") {if !safe_path_fragment(p) {return false}}
+    true
+}
+priv fn collect(root:str, rel:str, depth:u64, mut rows:Vec<FileDigest>) -> bool needs {std.sys.Fs} {
+    if depth>96 {return false}
+    let dir=if rel=="" {root.clone()} else {std.path.join(root,rel)}
+    let entries=std.sys.Fs.list(dir) ?? return false
+    for e in entries {
+        if e.name=="." || e.name==".." {continue}
+        if e.name==".git" || e.name==".blood" || e.name=="__pycache__" {continue}
+        if !safe_path_fragment(e.name) {return false}
+        let path=if rel=="" {e.name.clone()} else {"$rel/${e.name}"}
+        let abs=std.path.join(root,path)
+        let st=std.sys.Fs.lstat(abs) ?? return false
+        if st.kind is .Dir {
+            if !collect(root,path,depth+1,mut rows) {return false}
+        } else if st.kind is .Symlink {
+            // Refuse symlinks rather than allow a mutable dependency to escape the stage.
+            return false
+        } else if e.name.ends_with(".blood") || e.name=="package.lock" {
+            if !(st.kind is .File) {return false}
+            let bytes=std.sys.Fs.read(abs) ?? return false
+            if bytes.len()!=st.len {return false}
+            let after=std.sys.Fs.lstat(abs) ?? return false
+            if !(after.kind is .File) || after.len!=st.len || after.modified!=st.modified || after.file_id()!=st.file_id() {return false}
+            let digest=std.enc.hex_32(std.crypto.sha256(bytes.view_of()))
+            rows.push(FileDigest{rel:path,sha256:digest})
+        }
+    }
+    true
+}
+/// Compatible with checked_facts.workspace_digest: sorted compact JSON object
+/// mapping every staged .blood and package.lock path to its SHA-256.
+pub fn workspace_digest(root:str) -> Option<str> needs {std.sys.Fs} {
+    let st=std.sys.Fs.lstat(root) ?? return .None
+    if !(st.kind is .Dir) {return .None}
+    let rows:Vec<FileDigest>=[]
+    if !collect(root,"",0,mut rows) || rows.len()==0 {return .None}
+    rows.sort_by(|a:FileDigest,b:FileDigest| -> Ordering {a.rel.cmp(b.rel)})
+    let json="{"
+    for i in 0..rows.len() {
+        if i>0 {json.push(",")}
+        json.push(std.json.encode(rows[i].rel));json.push(":");json.push(std.json.encode(rows[i].sha256))
+    }
+    json.push("}")
+    .Some(sha_text(json))
+}
+priv fn plus(v:Option<u64>, n:u64) -> Option<u64> {
+    if v is .Some(a) {.Some(a+n)} else {.None}
+}
+priv fn shift_field(f:heme_b2r_wire.Field,t:u64,e:u64) -> heme_b2r_wire.Field {
+    let row=f.clone()
+    row.ty+=t;row.default_value=plus(row.default_value,e)
+    row
+}
+pub fn merge_surface(mut dst:heme_b2r_wire.SurfaceReport, src:heme_b2r_wire.SurfaceReport) {
+    let d=dst.declarations.len()
+    let e=dst.expressions.len()
+    let t=dst.types.len()
+    let p=dst.patterns.len()
+    let b=dst.source_bytes
+    for x in src.declarations {
+        let row=x.clone()
+        row.id+=d;row.start+=b;row.end+=b
+        row.root=plus(row.root,e);row.ret=plus(row.ret,t)
+        for i in 0..row.budget_args.len() {row.budget_args[i].value+=e}
+        row.fails_types=[v+t for v in x.fails_types]
+        for i in 0..row.params.len() {
+            row.params[i].ty+=t;row.params[i].start+=b;row.params[i].end+=b
+            row.params[i].default_value=plus(row.params[i].default_value,e)
+        }
+        row.fields=[shift_field(f,t,e) for f in x.fields]
+        for i in 0..row.variants.len() {
+            row.variants[i].fields=[shift_field(f,t,e) for f in x.variants[i].fields]
+        }
+        dst.declarations.push(row)
+    }
+    for x in src.expressions {
+        let row=x.clone()
+        row.id+=e;row.start+=b;row.end+=b
+        row.children=[v+e for v in x.children]
+        row.ty=plus(row.ty,t);row.tail=plus(row.tail,e);row.extra=plus(row.extra,e);row.pat=plus(row.pat,p)
+        row.types=[v+t for v in x.types]
+        for i in 0..row.fields.len() {row.fields[i].value+=e}
+        for i in 0..row.arms.len() {row.arms[i].pat+=p;row.arms[i].body+=e;row.arms[i].guard=plus(row.arms[i].guard,e)}
+        for i in 0..row.pieces.len() {row.pieces[i].value=plus(row.pieces[i].value,e)}
+        for i in 0..row.inits.len() {row.inits[i].value+=e;row.inits[i].ty=plus(row.inits[i].ty,t)}
+        for i in 0..row.closure_params.len() {
+            row.closure_params[i].ty=plus(row.closure_params[i].ty,t)
+            row.closure_params[i].start+=b;row.closure_params[i].end+=b
+        }
+        dst.expressions.push(row)
+    }
+    for x in src.types {
+        let row=x.clone()
+        row.id+=t;row.start+=b;row.end+=b
+        row.children=[v+t for v in x.children]
+        row.ret=plus(row.ret,t)
+        for i in 0..row.callable_params.len() {row.callable_params[i].ty+=t}
+        dst.types.push(row)
+    }
+    for x in src.patterns {
+        let row=x.clone()
+        row.id+=p;row.start+=b;row.end+=b
+        row.children=[v+p for v in x.children]
+        for i in 0..row.fields.len() {row.fields[i].pat+=p}
+        dst.patterns.push(row)
+    }
+    // Gap between files avoids repeated zero-width coordinates.
+    dst.source_bytes+=src.source_bytes+1
+}

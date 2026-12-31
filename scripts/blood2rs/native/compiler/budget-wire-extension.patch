@@ -1,0 +1,21 @@
+--- a/compiler/drive/native_surface_wire.blood
++++ b/compiler/drive/native_surface_wire.blood
+@@ -42,3 +42,10 @@
++/// Actual parser attribute key and source expression arena ID.
++@derive(std.Json)
++pub struct BudgetArgument {
++    pub key: str
++    pub value: u64
++}
++
+ @derive(std.Json)
+ pub struct Decl {
+     pub id: u64
+@@ -58,6 +65,7 @@
+     pub fields: Vec<Field> = []
+     pub variants: Vec<Variant> = []
+     pub attrs: Vec<str> = []
++    pub budget_args: Vec<BudgetArgument> = []
+     pub derives: Vec<str> = []
+     pub generic_count: u64 = 0
+     pub has_needs: bool = false

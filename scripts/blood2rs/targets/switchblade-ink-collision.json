@@ -1,0 +1,7 @@
+{
+  "name": "switchblade-ink-collision",
+  "revision": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "package": "libs/ui",
+  "namespace": "ui",
+  "roots": ["theme.blood::ui.Ink", "slab.blood::ui.slab.Ink"]
+}

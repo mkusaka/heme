@@ -1,0 +1,13 @@
+{
+  "name": "switchblade-calc",
+  "revision": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "namespace": "switchblade",
+  "package": "src",
+  "roots": [
+    "calc/calc.blood",
+    "calc/calc_math.blood",
+    "calc/calc_tests.blood",
+    "input/text.blood",
+    "input/text_tests.blood"
+  ]
+}

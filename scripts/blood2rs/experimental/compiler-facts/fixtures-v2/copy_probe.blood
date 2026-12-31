@@ -1,0 +1,22 @@
+namespace probe
+
+@derive(Copy)
+pub struct CopyMeter { pub value: f32 }
+pub trait Score { fn score(x: Self) -> f32; }
+impl Score for CopyMeter {
+    fn score(x: Self) -> f32 { x.value }
+}
+pub fn score_check(x: f32) -> f32 {
+    let m = CopyMeter { value: x }
+    m.score()
+}
+pub fn adjust(mut x: f32, y: f32) { x = x + y }
+pub fn owned(move text: str) -> str { text }
+pub fn apply_value(fun: fn(f32) -> f32, x: f32) -> f32 { fun(x) }
+pub fn use_values(x: f32, move s: str) -> (f32, str) {
+    let y = score_check(x)
+    let f: fn(f32) -> f32 = identity
+    let v = apply_value(f, y)
+    adjust(mut v, x)
+    (v, owned(move s))
+}

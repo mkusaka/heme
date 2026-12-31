@@ -1,0 +1,13 @@
+{
+  "name": "switchblade-spring",
+  "revision": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "namespace": "ui",
+  "package": "libs/ui",
+  "roots": [
+    "motion.blood",
+    "motion_tokens.blood",
+    "spring.blood",
+    "motion_tests.blood",
+    "spring_tests.blood"
+  ]
+}

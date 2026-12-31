@@ -1,0 +1,14 @@
+{
+  "name": "switchblade-datetime",
+  "revision": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "namespace": "switchblade",
+  "package": "src",
+  "roots": [
+    "calc/datetime.blood",
+    "calc/datetime_calc.blood",
+    "calc/datetime_zones.blood",
+    "calc/datetime_tests.blood",
+    "calc/locale.blood",
+    "input/text.blood"
+  ]
+}

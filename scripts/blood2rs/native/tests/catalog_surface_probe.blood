@@ -1,0 +1,41 @@
+/// snow 雪 🌱: leading doc belongs to the namespace, not the mask
+namespace cat.alpha;
+@derive(Copy)
+pub struct S { x: u64 }
+pub enum E { A, B(u64) }
+pub type Alias = u64;
+pub trait T { fn tick(x: Self) -> u64; }
+pub service Service { fn read() -> u64; }
+pub layer Local: Service { let count: u64 = 2; fn read() -> u64 { helper(count) } }
+pub bundle Bundle = { Local }
+impl T for S { fn tick(x: Self) -> u64 { x.x } }
+@derive impl Eq for S;
+priv const C: u64 = 1;
+priv fn helper(x: u64) -> u64 { x }
+/// docs before attribute are not the item range
+@budget(max_heap_allocs: 0)
+pub fn S.new() -> S { S { x: 0 } }
+
+namespace cat.
+ beta; // multiline directive; original marked bytes kept
+pub fn direct_call() {
+    helper(1)
+    a.b.c(2)
+    a.b.c<u64>(3)
+    (a.b).c(4)
+    a.r#match()
+    (helper)(5)
+    (|x: u64| x)(6)
+    a.call().inner(7)
+    d() { x: u64 => helper(x) }
+    a.map<u64>() { x: u64 => helper(x) }
+    ((a.b.c(8)))
+    a.b<u64>.c(9)
+    a.r#fn(10)
+    ()
+}
+pub fn r#match() { () }
+test "a name. with 雪" { assert true }
+prop "binding prop"(x: u64) { assert x == x }
+namespace cat.beta; fn after() { direct_call() }
+namespace tail.end;

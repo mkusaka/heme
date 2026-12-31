@@ -1,0 +1,53 @@
+namespace projection_probe
+
+// Unicode byte-offset guard before every control node: 雪π🌱
+@derive(Copy)
+pub struct Trouble { code: u64 }
+@derive(Copy)
+pub struct Other { code: u64 }
+@budget(max_heap_allocs: 0)
+pub fn ordinary(a: u64) -> u64 { a + 1 }
+pub fn checked(a: u64) -> u64 fails { Trouble, Other } {
+    if a == 0 { fail Trouble { code: 1 } }
+    if a == 1 { fail Other { code: 2 } }
+    a
+}
+pub fn pass_through(a: u64) -> u64 fails { Trouble, Other } {
+    checked(a)?
+}
+pub fn catches(a: u64) -> u64 {
+    try { checked(a)? } catch {
+        Trouble { code } if code == 1 => 33,
+        Trouble { .. } => 66,
+        Other { .. } => 77,
+    }
+}
+pub fn partial(a: u64) -> u64 fails { Other, Trouble } {
+    try { checked(a)? } catch {
+        Trouble { code } => code,
+        _ => ?,
+    }
+}
+pub fn as_result(a: u64) {
+    let plain = try checked(a)
+    let braced = try { checked(a)? }
+    let grouped = (try checked(a))
+    ()
+}
+// The remaining declarations intentionally test parser syntax, not checker acceptance.
+pub fn typed_callable(fn_value: fn(u64, mut u8, move str) -> bool, cb: |u64, mut u8| -> u64 from {} fails E, cb2: |u64| -> u64, cb3: || -> ()) -> u64 fails { E, Trouble } {
+    let pipe = |a: u64, mut b, move c: str, _: u32, r#_| -> u64 { a }
+    let brace = { (x: u64, mut y, move z: str) -> u64 => x }
+    let bare = { value: u64 => value }
+    let noop = { => () }
+    let nested = || { (|x: u64| x)(ordinary(0)) }
+    let pass = f<u64>(1, mut n, move x, |_: u64| 1)
+    let dot = a.map<u64>() { x: u64 => x }
+    let typed = |a: Option<Vec<str>>, b: (u64, u8)| -> (u64, u8) { b }
+    0
+}
+pub fn callback_ceiling(a: str, callback: |u64| -> view str from { a }) -> u64 { 0 }
+test "existing test projection remains" { assert ordinary(1) == 2 }
+pub fn forward_only(cb: |u64| -> u64 fails E, a: u64) -> u64 fails E { cb(a)? }
+pub fn explicit_empty(cb: fn(), cb2: ||) fails {} { () }
+pub fn grouped() -> u64 { let f = ({ x => x }); f(1) }

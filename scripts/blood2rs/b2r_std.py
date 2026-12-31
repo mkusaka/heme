@@ -1,4 +1,6 @@
 """How each Blood std function and method is spelled in Rust."""
+import os
+
 R=P=None
 # Blood computes these itself (std/math); IEEE 754 does not fix their last digit
 MATH={'exp','exp2','expm1','tanh','sinh','cosh','ln','log1p','log2','log10','pow','cbrt','sin','cos','tan','atan','asin','acos','hypot','atan2','erf','erfc'}
@@ -223,7 +225,13 @@ def init():
     METHOD[('SharedReadMap','is_live')]=lambda s,b,e,x:R('true',BOOL)
     for ty in('str',):
         for n in('display_safe','to_str_lossy'): METHOD[(ty,n)]=lambda s,b,e,x:b
-    STDFN['std.text.ends_with']=lambda s,e,x:R(f'{s.par(a(s,e,0,STR),95)}.ends_with({s.borrow(a(s,e,1,STR),STR)})',BOOL)
+    # Rust's generic Pattern argument does not coerce &Str to &str, e.g.
+    # when binding a tuple field by reference. Normalize without cloning.
+    def pattern(s,r):
+        c=s.borrow(r,STR)
+        if r.lit or os.environ.get('B2R_STRICT_SOURCE')!='1': return c
+        return f'::core::convert::AsRef::<str>::as_ref({c})'
+    STDFN['std.text.ends_with']=lambda s,e,x:R(f'{s.par(a(s,e,0,STR),95)}.ends_with({pattern(s,a(s,e,1,STR))})',BOOL)
     STDFN['std.text.show']=lambda s,e,x:(lambda q:R(f'rt::shown_text({q.c if q.k in("ref","mref") or q.t and q.t[0]=="view" else "&"+s.par(q,90)})',STR))(s.ex(e.args[0].e))
     STDFN['std.tape.fresh_biased']=simple('Tape::fresh_biased',[U64],P('Tape'))
     STDFN['std.tape.fresh']=simple('Tape::fresh',[U64],P('Tape'))
@@ -457,7 +465,10 @@ def init():
     @m(('slice','Vec','Bytes'),'starts_with','ends_with')
     def _(s,b,e,x): return R(f'{s.par(b,95)}.{e.f.name}({s.borrow(s.ex(e.args[0].e,("slice",U8)),("slice",U8))})',BOOL)
     @m('str','starts_with','ends_with','contains')
-    def _(s,b,e,x): return R(f'{s.par(b,95)}.{e.f.name}({s.plain(e.args[0].e)})',BOOL)
+    def _(s,b,e,x):
+        pat=(pattern(s,s.strarg(e.args[0].e)) if os.environ.get('B2R_STRICT_SOURCE')=='1'
+             else s.plain(e.args[0].e))
+        return R(f'{s.par(b,95)}.{e.f.name}({pat})',BOOL)
     @m('str','push','push_str')
     def _(s,b,e,x): return R(f'{s.par(b,95)}.push_str({s.borrow(s.strarg(e.args[0].e),STR)})',UNIT)
     @m(('slice','Vec'),'contains')

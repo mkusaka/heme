@@ -95,6 +95,9 @@ def main():
     else: expand(b2r.CONF)
     if t in stage.NEEDS: b2r.ROOT=stage.make(paths.WORK+'/stage')
     w=b2r.World();msgs=[];gone=compile_time(w)
+    import checked_facts
+    w.checked=(w.canonical_routes.facts if w.canonical_routes is not None else
+               checked_facts.configured(w,b2r.CONF,b2r.ROOT))
     os.makedirs(out,exist_ok=True);open(os.path.join(out,'omitted.txt'),'w').write('\n'.join(gone)+'\n')
     if any('for C)' in g for g in gone): print(sum(g.endswith('(for C)') for g in gone),'functions for C and',sum('needs functions for C' in g for g in gone),'tests of them left out, see omitted.txt')
     if gone: print(sum(' test ' in g and ' (kept ' not in g and 'for C' not in g for g in gone),'tests of compile-time derivers left out, see omitted.txt')
@@ -117,9 +120,11 @@ def main():
     for f in w.pkg: e=b2r.Emit(w,f);e.msgs=[];e.file_out()
     b2r.WINDOWS.clear()
     b2r.STATS.clear();w.used=set()
-    prog=set();every=set()
+    if w.checked is not None: w.checked.reset_usage()
+    if w.canonical_routes is not None:w.canonical_routes.reset_usage()
+    prog=set();every=set();rewrites=[]
     for f in w.pkg:
-        w.used=set();e=b2r.Emit(w,f);e.watch=True;e.msgs=[];c=e.file_out();p=os.path.join(out,out_name(f));os.makedirs(os.path.dirname(p),exist_ok=True)
+        w.used=set();e=b2r.Emit(w,f);e.watch=True;e.msgs=[];c=e.file_out();rewrites.extend(e.rewrite_records);p=os.path.join(out,out_name(f));os.makedirs(os.path.dirname(p),exist_ok=True)
         for z in set(re.findall(r'(?<![\w:.])[A-Z]\w+',c)):  # a type that only a pattern names
             if z not in w.user and not hasattr(b2r,'_'+z) and (z in w.struct or z in w.enum) and 'type '+z not in w.used and re.search(r'\bErr\('+z+r' \{',c): w.used.add('type '+z)
         if t in ('walk','md'):
@@ -148,14 +153,45 @@ def main():
     ours=lambda u:u.split(' ')[-1].split('.')[0] not in w.ext  # what other packages define is not for heme-rt
     every={u for u in every if ours(u)};prog={u for u in prog if ours(u)}
     open(os.path.join(out,'used.txt'),'w').write('\n'.join(sorted(every)));open(os.path.join(out,'used_program.txt'),'w').write('\n'.join(sorted(prog)))  # without the tests
+    if getattr(w,"namespace_lowering",None) is not None:
+        from dataclasses import asdict
+        import hashlib,json
+        lowered=w.namespace_lowering
+        aliases=[]
+        for key,alias in sorted(lowered.aliases.items()):
+            decl=lowered.plan.symbols[key].declaration
+            file=w.namespace_source_files[decl.anchor.file]
+            rust_file=out_name(file)
+            with open(os.path.join(out,rust_file),'rb') as raw: data=raw.read()
+            text=data.decode()
+            kind=decl.kind
+            # The mapping is a declaration identity witness, not just a
+            # changed word count. Refuse an alias that the emitter omitted,
+            # duplicated or allocated to a different declaration.
+            count=len(re.findall(r'\b'+re.escape(kind)+r'\s+'+re.escape(b2r.rn(alias))+r'\b',text))
+            aliases.append({'binding':asdict(key),'alias':alias,'definition':asdict(decl.anchor),
+                            'rust_file':rust_file,'rust_file_sha256':hashlib.sha256(data).hexdigest(),
+                            'declaration_count':count})
+            if count!=1:msgs.append(f'{file}: namespace alias {alias} declaration count {count}, expected one')
+        audit={'schema':1,'scope':'bounded source-proven canonical alias emission, not arbitrary dynamic dispatch',
+               'aliases':aliases,'events':[asdict(e) for e in lowered.events]}
+        with open(os.path.join(out,'namespace-rewrites.json'),'w',encoding='utf-8') as f:
+            json.dump(audit,f,sort_keys=True,indent=2);f.write('\n')
     import rustfns;msgs+=rustfns.wrong(out)
     k=collections.Counter(re.sub(r"^[^:]*:\d+: ",'',m)[:110] for m in msgs)
     msgs+=[f'shared field without a use: {k}' for k in b2r.CONF.shared if k not in b2r.CONF.sharedseen]
     if b2r.WINDOWS: print('one range check for several loads:',len(b2r.WINDOWS));[print('  ',f'{f}: {t}') for f,l,t in b2r.WINDOWS]
     print(len(msgs),'messages');[print(n,m) for m,n in k.most_common(int(os.environ.get('N','70')))]
     open(out+'/messages.txt','w').write('\n'.join(msgs))
+    if w.checked is not None: w.checked.finish(os.path.join(out,'checked-facts.json'))
+    if w.canonical_routes is not None:w.canonical_routes.finish(os.path.join(out,'canonical-bindings.json'))
+    if rewrites:
+        import json
+        with open(os.path.join(out,'rewrite-proofs.json'),'w') as log: json.dump(rewrites,log,indent=2,sort_keys=True);log.write('\n')
     n={m[7:]:n for m,n in b2r.STATS.items() if m.startswith('order: ')}
     print('lists worked out in part before they are made:',sum(n.values()),dict(sorted(n.items())))
     k=[m[16:] for m in b2r.STATS if m.startswith('element copied: ')];print('elements of lists copied into a value of their own:',len(k));[print('  ',m) for m in sorted(k)]
+    folded={k.split(': ',1)[1]:v for k,v in b2r.STATS.items() if k.startswith('field move/restore folded: ')}
+    if folded: print('field move/restore folded:',sum(folded.values()),dict(sorted(folded.items())))
     print('--- std used');[print(n,m[4:]) for m,n in b2r.STATS.most_common() if m.startswith(('std:','method:'))][:0]
 if __name__=='__main__': main()

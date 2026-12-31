@@ -1,0 +1,28 @@
+namespace probe
+
+pub struct Meter { value: f32 }
+pub trait IntoMeter { fn measure(x: Self) -> f32 }
+impl IntoMeter for Meter {
+    fn measure(x: Meter) -> f32 { x.value }
+}
+pub const OFFSET: f32 = 0.125
+pub fn identity(x: f32) -> f32 { x }
+pub fn root(x: f32) -> f32 {
+    let y: f32 = 1.0 - x * x
+    std.f32.sqrt(y)
+}
+pub fn measured(x: f32) -> f32 {
+    let m = Meter { value: x }
+    IntoMeter.measure(m) + OFFSET
+}
+pub fn mutate(mut x: f32, y: f32) { x = x + y }
+pub fn formatted(x: u64) -> str {
+    let y: u64 = (x + 1) * 2
+    "値:$y"
+}
+test "typed intrinsic and local mutation" {
+    let x: f32 = 0.25
+    let z: f32 = measured(x)
+    let t: f32 = root(x)
+    assert t > z
+}

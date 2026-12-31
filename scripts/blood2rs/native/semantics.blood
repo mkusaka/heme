@@ -1,0 +1,1078 @@
+/// Native reader of compiler facts. Exact source hash and byte spans bind semantic facts to syntax.
+namespace heme_b2r_native
+
+pub struct Semantic {
+    pub caller: str
+    pub start: u64
+    pub end: u64
+    pub phase: str
+    pub body: str
+    pub kind: str
+    pub ty: str
+    pub callee: str
+    pub callee_kind: str = ""
+    pub slot: Option<u64> = .None
+    pub expr_id: Option<u64> = .None
+    pub value_id: Option<u64> = .None
+    pub value_body: Option<u64> = .None
+    pub expected_ty: str = ""
+    pub operator: str = ""
+    pub arg_types: Vec<str> = []
+    pub arg_locals: Vec<Option<u64>> = []
+    pub arg_temps: Vec<Option<u64>> = []
+    pub arg_places: Vec<Option<u64>> = []
+    pub result_temp: Option<u64> = .None
+    pub target_local: Option<u64> = .None
+    /// Actual compiler call failure set. None means absent/unresolved, not no failures.
+    pub fail_types: Option<Vec<str>> = .None
+    pub intrinsic: str
+    pub status: str
+    pub modes: Vec<str> = []
+    pub arg_count: Option<u64> = .None
+    pub releases: Vec<str> = []
+    pub literal_bits: Option<u64> = .None
+    pub literal_text: Option<str> = .None
+}
+/// Actual compiler-resolved slot target; the display label alone is not
+/// sufficient to choose among file-private bindings.
+pub struct TargetAnchor {
+    pub name: str
+    pub kind: str
+    pub file: str
+    pub start: u64
+    pub end: u64
+    pub slot: u64
+}
+pub struct TargetResolution {
+    pub anchor: Option<TargetAnchor> = .None
+    pub conflict: bool = false
+}
+pub struct LocalFact {
+    pub local:u64
+    pub name:str
+    pub ty:str
+    pub mode:str
+}
+pub struct SemanticIndex {
+    pub rows: Map<u64, Vec<Semantic>> = Map.new<u64, Vec<Semantic>>()
+    pub callers: Set<str> = Set.new<str>()
+    pub count: u64 = 0
+    pub targets: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
+    pub contract_types: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
+    pub closure_locals: Map<str,Vec<LocalFact>> = Map.new<str,Vec<LocalFact>>()
+}
+pub fn jstr(v: std.json.Value, key: str) -> str {
+    let item = (try v.get(key)).ok() ?? return ""
+    item.as_str() ?? ""
+}
+priv fn jtext(v:std.json.Value,key:str) -> Option<str> {
+    let item=(try v.get(key)).ok() ?? return .None
+    item.as_str()
+}
+pub fn jnum(v: std.json.Value, key: str) -> Option<u64> {
+    let item = (try v.get(key)).ok() ?? return .None
+    item.as_u64()
+}
+pub fn valid_boundary(src:str, at:u64) -> bool {
+    at==src.len() || at<src.len() && (src.byte(at) & 0xc0u8)!=0x80u8
+}
+priv fn valid_body(caller:str, body:str) -> bool {
+    if body=="$caller#cfg" {return true}
+    let prefix="$caller#op:"
+    if !body.starts_with(prefix) || body.len()==prefix.len() {return false}
+    for i in prefix.len()..body.len() {if !std.text.is_ascii_digit(body.byte(i)) {return false}}
+    true
+}
+priv fn exact_failures(item:std.json.Value) -> Option<Vec<str>> {
+    let raw=(try item.get("fails")).ok() ?? return .None
+    let .List {items}=raw else {return .None}
+    let out:Vec<str>=[]
+    for entry in items.view_of() {
+        let name=entry.as_str() ?? return .None
+        if name=="" || out.any(|x| x==name) {return .None}
+        out.push(name)
+    }
+    .Some(out)
+}
+priv fn load_rows(doc: std.json.Value, key: str, file: str, src:str, bias:u64, mut ix: SemanticIndex) -> bool {
+    let v = (try doc.get(key)).ok() ?? return false
+    let .List { items } = v else { return false }
+    for item in items.view_of() {
+        let a = jnum(item, "start") ?? return false
+        let b = jnum(item, "end") ?? return false
+        if jstr(item,"file") != file || a>=b || b>src.len() || !valid_boundary(src,a) || !valid_boundary(src,b) { return false }
+        let who = jstr(item,"caller")
+        if who=="" {return false}
+        let phase = if key=="calls" {"checked"} else {jstr(item,"phase")}
+        let kind = if key=="calls" {"legacy_call"} else {jstr(item,"kind")}
+        let ty = if key=="calls" {jstr(item,"result")} else {jstr(item,"ty")}
+        let status=if key=="calls" {"exact"} else {jstr(item,"status")}
+        let body=if key=="calls" {"legacy"} else {jstr(item,"body")}
+        if phase!="typed" && phase!="checked" || kind=="" || status!="exact" && status!="no_graph_op" && status!="non_value" && status!="type_unavailable" {return false}
+        if key!="calls" && !valid_body(who,body) {return false}
+        if key=="calls" && (jstr(item,"callee")=="" || ty=="") {return false}
+        let modes:Vec<str>=[]
+        let releases:Vec<str>=[]
+        let arg_types:Vec<str>=[]
+        let arg_locals:Vec<Option<u64>>=[]
+        let arg_temps:Vec<Option<u64>>=[]
+        let arg_places:Vec<Option<u64>>=[]
+        let count:Option<u64>=.None
+        if (try item.get("args")).ok() is .Some(args) && args is .List{items:actual} {
+            count=.Some(actual.len())
+            for arg in actual.view_of() {
+                modes.push(jstr(arg,"mode"));releases.push(jstr(arg,"release"));arg_types.push(jstr(arg,"ty"))
+                arg_locals.push(jnum(arg,"local"));arg_temps.push(jnum(arg,"temp"));arg_places.push(jnum(arg,"place"))
+            }
+        }
+        ix.rows.push_entry(a+bias, Semantic {
+            caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
+            callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), status, modes, releases, arg_count:count,
+            literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
+        })
+        ix.count+=1
+    }
+    true
+}
+/// Never infer workspace identity from file bytes alone. The caller verifies
+/// each file/report digest and (for a workspace manifest) its provenance.
+/// Old v1 Surface reports do not carry the compiler's canonical binding.
+/// For an ambiguous dotted declaration use only an exactly matching checked
+/// declaration anchor, never a guessed namespace or suffix.
+pub fn canonicalize_surface(mut source:heme_b2r_wire.SurfaceReport,doc:std.json.Value) {
+    let v=(try doc.get("declarations")).ok() ?? return
+    let .List{items}=v else {return}
+    for i in 0..source.declarations.len() {
+        let d=source.declarations[i].clone()
+        if !needs_canonical(d) {continue}
+        let seen=""
+        let conflict=false
+        for x in items.view_of() {
+            let phase=jstr(x,"phase")
+            if phase!="typed" && phase!="checked" || jstr(x,"kind")!=d.kind ||
+               jstr(x,"file")!=source.file || jnum(x,"start")!=.Some(d.start) || jnum(x,"end")!=.Some(d.end) {continue}
+            let who=jstr(x,"caller")
+            if who!=d.name && who!="${d.ns}.${d.name}" {continue}
+            if seen!="" && seen!=who {conflict=true}
+            seen=who.clone()
+        }
+        if seen!="" && !conflict {source.declarations[i].canonical=seen}
+    }
+}
+/// File-private items may share canonical spelling in distinct verified
+/// source files. A sibling body cannot authorize another file's claim.
+priv fn caller_identity(file:str,who:str) -> str {"${file.len()}:$file$who"}
+/// The reference table is optional for old checked readers. Only actual
+/// typed-slot item anchors can authorize a different physical source file.
+priv fn load_targets(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
+    let v=(try doc.get("references")).ok() ?? return true
+    let .List{items}=v else {return false}
+    for item in items.view_of() {
+        let provenance=jstr(item,"provenance")
+        if (provenance!="typed_slot" && provenance!="contract_slot") || jstr(item,"status")!="item_anchor" {continue}
+        if provenance=="contract_slot" && jstr(item,"kind")!="struct" && jstr(item,"kind")!="enum" {continue}
+        let who=jstr(item,"caller")
+        let name=jstr(item,"name")
+        let kind=jstr(item,"kind")
+        let owner=jstr(item,"file")
+        let a=jnum(item,"start") ?? return false
+        let b=jnum(item,"end") ?? return false
+        let slot=jnum(item,"slot") ?? return false
+        if who=="" || name=="" || kind=="" || owner=="" || a>=b {return false}
+        let key=caller_identity(file,who)
+        let anchor=TargetAnchor{name,kind,file:owner,start:a,end:b,slot}
+        if anchor.kind=="struct" || anchor.kind=="enum" {
+            ix.contract_types.push_entry(key.clone(),anchor.clone())
+        }
+        if provenance=="typed_slot" {ix.targets.push_entry(key,anchor)}
+    }
+    true
+}
+/// Join the exact checked operation's slot to the exact compiler item anchor.
+/// A contradictory checked slot/target is never repaired by a name lookup.
+/// The pinned compiler's cfg_passes/min_max lowers only exact Std-backed
+/// primitive integer Ord min/max into branch diamonds before export.
+/// Recover this one adapter only when BOTH actual typed slot identity and
+/// exact checked comparison at the source occurrence attest the rewrite.
+pub fn folded_integer_order(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,symbol:str,result:str) -> bool {
+    if !(result=="u8" || result=="u16" || result=="u32" || result=="u64" ||
+         result=="i8" || result=="i16" || result=="i32" || result=="i64") {return false}
+    let op=if symbol=="std.num.min" {"Lt"}else if symbol=="std.num.max" {"Gt"}else{return false}
+    // Exact pinned std/core.blood declaration anchors, not similarly named
+    // user code or a guessed method spelling.
+    let source_start=if symbol=="std.num.min" {2177u64}else{2812u64}
+    let source_end=if symbol=="std.num.min" {2810u64}else{3408u64}
+    let anchors=ix.targets.get_view(caller_identity(file,who)) ?? return false
+    let found:Option<u64>=.None
+    for a in anchors {
+        if a.name!=symbol {continue}
+        if a.kind!="fn" || a.file!="std/core.blood" || a.start!=source_start || a.end!=source_end {return false}
+        if found is .Some(old) && old!=a.slot {return false}
+        found=.Some(a.slot)
+    }
+    if found is .None {return false}
+    let rows=ix.rows.get_view(start) ?? return false
+    let values=0u64
+    let comparisons=0u64
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.status!="exact" {continue}
+        if r.phase=="typed" && r.kind=="expression_value" {
+            if r.ty!=result {return false}
+            values+=1
+        }
+        if r.phase=="checked" && r.kind=="binary" {
+            if r.operator!=op || r.ty!="bool" || r.arg_types.len()!=2 ||
+               r.arg_types[0]!=result || r.arg_types[1]!=result {return false}
+            comparisons+=1
+        }
+        if r.phase=="checked" && (r.kind=="call" || r.kind=="legacy_call" || r.kind=="intrinsic") {return false}
+    }
+    values>0 && comparisons==1
+}
+pub fn target_anchor(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,symbol:str,kind:str) -> TargetResolution {
+    let out=TargetResolution{}
+    let rows=ix.rows.get_view(start) ?? return out
+    let chosen:Option<u64>=.None
+    for row in rows {
+        if row.end!=end || row.caller!=who || row.phase!="checked" || row.status!="exact" ||
+           row.kind!=kind || row.callee!=symbol || row.callee_kind!="slot" {continue}
+        if row.slot is .Some(slot) {
+            if chosen is .Some(old) && old!=slot {out.conflict=true}
+            chosen=.Some(slot)
+        }
+    }
+    let slot=chosen ?? return out
+    let anchors=ix.targets.get_view(caller_identity(file,who)) ?? return out
+    for a in anchors {
+        if a.slot!=slot {continue}
+        if a.name!=symbol {out.conflict=true;continue}
+        if out.anchor is .Some(previous) && (previous.file!=a.file || previous.start!=a.start ||
+           previous.end!=a.end || previous.kind!=a.kind || previous.name!=a.name) {out.conflict=true}
+        out.anchor=.Some(a.clone())
+    }
+    out
+}
+/// v2.3 experimental readers preserve actual complete Access facts for
+/// ValueBody (layout-erased before instance planning). The additive marker
+/// must never independently grant body access. Require the matching actual
+/// complete Access observation, common ownership row, and typed/checked
+/// graph declaration anchors. Both tables absent is the prior v2.2 format,
+/// not permission to promote typed-only rows. This validates the receipt
+/// under the trusted producer boundary.
+priv fn valid_value_checked_bodies(doc:std.json.Value,file:str,src:str) -> bool {
+    let marker_option=(try doc.get("value_checked_bodies")).ok()
+    let access_option=(try doc.get("access_body_kinds")).ok()
+    if marker_option is .None && access_option is .None {return true}
+    let listed=marker_option ?? return false
+    let access=access_option ?? return false
+    let .List {items:markers}=listed else {return false}
+    let .List {items:observations}=access else {return false}
+    let complete=Map.new<str,str>()
+    let identities=Map.new<str,str>()
+    for item in observations.view_of() {
+        let .Object {keys,values}=item else {return false}
+        if keys.len()!=8 || values.len()!=8 {return false}
+        let who=jstr(item,"caller")
+        let kind=jstr(item,"kind")
+        let hi=jnum(item,"id_hi") ?? return false
+        let lo=jnum(item,"id_lo") ?? return false
+        if who=="" || jstr(item,"file")!=file || jstr(item,"body")!="$who#cfg" {return false}
+        let unavailable=kind=="access_unavailable" || kind=="decode_unavailable"
+        if !unavailable && kind!="value" && kind!="solved_header" && kind!="solved_intrinsic" &&
+           kind!="solved_impl_ops" && kind!="solved_template" && kind!="solved_deferred" && kind!="solved_concrete" {return false}
+        let identity_raw=(try item.get("identity_match")).ok() ?? return false
+        let complete_raw=(try item.get("facts_complete")).ok() ?? return false
+        let identity=identity_raw.as_bool()
+        let done=complete_raw.as_bool()
+        if unavailable {
+            if !(identity_raw is .Null) || !(complete_raw is .Null) {return false}
+        } else {
+            if identity is .None || done is .None && !(complete_raw is .Null) {return false}
+        }
+        let key="$hi:$lo"
+        let identity_text=if identity==.Some(true) {"true"}else if identity==.Some(false) {"false"}else{"null"}
+        let done_text=if done==.Some(true) {"true"}else if done==.Some(false) {"false"}else{"null"}
+        let fp="${who.len()}:$who:$kind:$identity_text:$done_text"
+        if identities.get_view(key) is .Some(old) && old!=fp {return false}
+        let _=identities.insert(key.clone(),fp)
+        if kind=="value" && identity==.Some(true) && done==.Some(true) {
+            if complete.get_view(who) is .Some(old) && old!=key {return false}
+            let _=complete.insert(who.clone(),key)
+        }
+    }
+    if complete.len()!=markers.len() {return false}
+    if markers.len()==0 {return true}
+    let body_table=(try doc.get("checked_bodies")).ok() ?? return false
+    let .List {items:bodies}=body_table else {return false}
+    let decl_table=(try doc.get("declarations")).ok() ?? return false
+    let .List {items:decls}=decl_table else {return false}
+    let seen=Set.new<str>()
+    for marker in markers.view_of() {
+        let who=marker.as_str() ?? return false
+        if who=="" || seen.contains(who) || !complete.contains(who) {return false}
+        let _=seen.insert(who.clone())
+        let n=0u64
+        for b in bodies.view_of() {
+            if jstr(b,"caller")!=who {continue}
+            let loans=(try b.get("loans")).ok() ?? return false
+            let drops=(try b.get("drops")).ok() ?? return false
+            if !(loans is .List) || !(drops is .List) {return false}
+            n+=1
+        }
+        if n!=1 {return false}
+        let typed=0u64
+        let checked=0u64
+        let typed_lo=0u64
+        let typed_hi=0u64
+        let typed_kind=""
+        let checked_lo=0u64
+        let checked_hi=0u64
+        let checked_kind=""
+        for d in decls.view_of() {
+            if jstr(d,"caller")!=who || jstr(d,"body")!="$who#cfg" {continue}
+            let a=jnum(d,"start") ?? return false
+            let b=jnum(d,"end") ?? return false
+            if jstr(d,"file")!=file || a>=b || b>src.len() || !valid_boundary(src,a) || !valid_boundary(src,b) {return false}
+            let kind=jstr(d,"kind")
+            if kind=="" {return false}
+            let phase=jstr(d,"phase")
+            if phase=="typed" {typed+=1;typed_lo=a;typed_hi=b;typed_kind=kind.clone()}
+            else if phase=="checked" {checked+=1;checked_lo=a;checked_hi=b;checked_kind=kind.clone()}
+            else {return false}
+        }
+        if typed!=1 || checked!=1 || typed_lo!=checked_lo || typed_hi!=checked_hi || typed_kind!=checked_kind {return false}
+    }
+    true
+}
+pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+    if jnum(doc,"version")!=.Some(1u64) || jnum(doc,"schema")!=.Some(2u64) {return false}
+    if jstr(doc,"compiler_sha")!="c3b7430d145ebedb7248e0b92a86780d14c8c211" {return false}
+    if jstr(doc,"source_sha256")!=source.source_sha256 || jstr(doc,"source_file")!=source.file || src.len()!=source.source_bytes {return false}
+    if !valid_value_checked_bodies(doc,source.file,src) {return false}
+    if !load_rows(doc,"expressions",source.file,src,bias,mut ix) || !load_rows(doc,"calls",source.file,src,bias,mut ix) {return false}
+    if !load_targets(doc,source.file,mut ix) || !load_closure_locals(doc,source.file,mut ix) {return false}
+    let checked=(try doc.get("checked_bodies")).ok() ?? return false
+    let .List { items }=checked else {return false}
+    for item in items.view_of() {
+        let who=jstr(item,"caller")
+        if who=="" {return false}
+        // A compiler-generated derive/member may have its own checked body.
+        // It does not authorize an unrelated source declaration. Bind only
+        // exact parsed function identities in this verified source file.
+        let present=false
+        for d in source.declarations {
+            let name=full_name(d)
+            if (d.kind=="fn" || d.kind=="test") && !needs_canonical(d) && name==who {present=true;break}
+        }
+        if present {let _=ix.callers.insert(caller_identity(source.file,who))}
+    }
+    true
+}
+pub fn read_semantics(doc:std.json.Value, source:heme_b2r_wire.SurfaceReport,src:str) -> Option<SemanticIndex> {
+    let ix=SemanticIndex {}
+    if !append_semantics(doc,source,src,0,mut ix) || ix.count==0 || ix.callers.len()==0 {return .None}
+    .Some(ix)
+}
+pub fn matches_decl(caller:str,full:str) -> bool {
+    // Pinned query_def_display_name preserves the complete declared binding
+    // spelling. Do not suffix-match other namespaces or private owners.
+    caller==full
+}
+/// More than one authoritative settled source value or checked dispatch at
+/// precisely the same source occurrence is not permission to pick one.
+pub fn type_conflict(ix:SemanticIndex,full:str,start:u64,end:u64) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let value=""
+    for r in rows {
+        if r.end!=end || r.caller!=full || r.phase!="typed" || r.kind!="expression_value" || r.status!="exact" || r.ty=="" {continue}
+        if value!="" && value!=r.ty {return true}
+        value=r.ty.clone()
+    }
+    false
+}
+/// The pinned compiler resolver control_while constructs a TailLoop, a
+/// synthetic If and Break, and a unit literal at the same Surface span.
+/// Require all four actual settled source-value rows with the exact id
+/// layout plus the checked unit literal and break fill. Do not generalize
+/// this to arbitrary source expressions, Never conflicts, or missing rows.
+pub fn lowered_while_unit(ix:SemanticIndex,full:str,start:u64,end:u64) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let vals:Vec<Semantic>=[]
+    for r in rows {
+        if r.end!=end || r.caller!=full || r.phase!="typed" || r.kind!="expression_value" || r.status!="exact" {continue}
+        if r.ty!="()" && r.ty!="!" || r.expected_ty!="" && r.expected_ty!="()" {return false}
+        if r.expr_id is .None || r.value_id is .None || r.value_body is .None {return false}
+        if vals.any(|v| v.expr_id==r.expr_id || v.value_id==r.value_id || v.value_body!=r.value_body) {return false}
+        vals.push(r.clone())
+    }
+    if vals.len()!=4 {return false}
+    let root=vals[0].expr_id ?? return false
+    let literal=root
+    for v in vals {
+        let id=v.expr_id ?? return false
+        if id<root {root=id}
+        if id>literal {literal=id}
+    }
+    if literal-root<3 {return false}
+    for v in vals {
+        let id=v.expr_id ?? return false
+        if id==root || id==literal {
+            if v.ty!="()" {return false}
+        } else if id==root+1 || id==literal-1 {
+            if v.ty!="!" {return false}
+        } else {return false}
+    }
+    let has_literal=false
+    let has_break_fill=false
+    for r in rows {
+        if r.end!=end || r.caller!=full || r.phase!="checked" {continue}
+        if r.kind=="literal" && r.status=="exact" && r.ty=="()" && r.expr_id==.Some(literal) {has_literal=true}
+        if r.kind=="fill" && r.status=="non_value" && r.expr_id==.Some(literal-1) {has_break_fill=true}
+        if r.status=="exact" && r.ty!="()" {return false}
+    }
+    has_literal && has_break_fill
+}
+/// A bare, no-else If at the end of a While body is wrapped by the
+/// pinned control_while_body resolver in a synthetic Block/Recur. Only the
+/// caller may establish that exact Surface ancestry; here validate the
+/// paired Never value (same ValueId) and independently checked unit If.
+pub fn lowered_while_tail_if_unit(ix:SemanticIndex,full:str,start:u64,end:u64) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let vals:Vec<Semantic>=[]
+    for r in rows {
+        if r.end!=end || r.caller!=full || r.phase!="typed" || r.kind!="expression_value" || r.status!="exact" {continue}
+        if r.ty!="()" && r.ty!="!" || r.expected_ty!="" && (r.ty!="()" || r.expected_ty!="()") {return false}
+        if r.expr_id is .None || r.value_id is .None || r.value_body is .None {return false}
+        if vals.any(|v| v.expr_id==r.expr_id || v.value_body!=r.value_body) {return false}
+        vals.push(r.clone())
+    }
+    if vals.len()!=4 {return false}
+    let first=vals[0].expr_id ?? return false
+    let last=first
+    for v in vals {
+        let id=v.expr_id ?? return false
+        if id<first {first=id}
+        if id>last {last=id}
+    }
+    if last-first<3 {return false}
+    let never:Option<u64>=.None
+    let source:Option<u64>=.None
+    let literal:Option<u64>=.None
+    for v in vals {
+        let id=v.expr_id ?? return false
+        if id==first || id==last {
+            if v.ty!="!" {return false}
+            if never is .Some(old) && v.value_id!=.Some(old) {return false}
+            never=v.value_id
+        } else if id==first+1 {
+            if v.ty!="()" {return false}
+            source=v.value_id
+        } else if id==last-1 {
+            if v.ty!="()" {return false}
+            literal=v.value_id
+        } else {return false}
+    }
+    if never is .None || source is .None || literal is .None || never==source || never==literal || source==literal {return false}
+    let checked_literal=false
+    let checked_fill=false
+    let checked_read=false
+    for r in rows {
+        if r.end!=end || r.caller!=full || r.phase!="checked" {continue}
+        if r.kind=="literal" && r.status=="exact" && r.ty=="()" && r.expr_id==.Some(last-1) {checked_literal=true}
+        if r.kind=="fill" && r.status=="non_value" && r.expr_id==.Some(last-1) {checked_fill=true}
+        if r.kind=="read" && r.status=="exact" && r.ty=="()" && r.expr_id==.Some(last) {checked_read=true}
+        if r.status=="exact" && r.ty!="()" {return false}
+    }
+    checked_literal && checked_fill && checked_read
+}
+priv fn excluded_parent(r:Semantic,skip:str) -> bool {
+    skip!="" && (r.callee==skip && (r.kind=="call" || r.kind=="legacy_call") || r.intrinsic==skip && r.kind=="intrinsic")
+}
+pub fn call_conflict(ix:SemanticIndex,full:str,start:u64,end:u64,skip:str="") -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let callee=""
+    let intr=""
+    let arity:Option<u64>=.None
+    for r in rows {
+        if r.end!=end || r.caller!=full || r.phase!="checked" || r.status!="exact" || excluded_parent(r,skip) {continue}
+        if (r.kind=="call" || r.kind=="legacy_call") && r.callee!="" {
+            if callee!="" && callee!=r.callee {return true}
+            callee=r.callee.clone()
+        }
+        if r.kind=="intrinsic" && r.intrinsic!="" {
+            if intr!="" && intr!=r.intrinsic {return true}
+            intr=r.intrinsic.clone()
+        }
+        if r.kind=="call" || r.kind=="legacy_call" || r.kind=="intrinsic" {
+            if r.arg_count is .Some(n) {
+                if arity is .Some(old) && old!=n {return true}
+                arity=.Some(n)
+            }
+        }
+    }
+    false
+}
+/// Compare exact canonical failure-set identities, never a display type or
+/// the order of a serialized slot list (the runtime sum order may differ).
+pub fn same_failure_set(a:Vec<str>, b:Vec<str>) -> bool {
+    a.len()==b.len() && a.all(|x| b.any(|y| y==x)) && b.all(|x| a.any(|y| y==x))
+}
+pub fn call_failures(ix:SemanticIndex,full:str,start:u64,end:u64,symbol:str) -> Option<Vec<str>> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let out:Option<Vec<str>>=.None
+    for r in rows {
+        if r.end!=end || r.caller!=full || r.phase!="checked" || r.status!="exact" ||
+           (r.kind!="call" && r.kind!="legacy_call" && r.kind!="intrinsic") || r.callee!=symbol {continue}
+        if r.fail_types is .Some(fs) {
+            if out is .Some(old) && !same_failure_set(old,fs) {return .None}
+            out=.Some(fs.clone())
+        }
+    }
+    out
+}
+pub fn call_arg_type(ix:SemanticIndex,full:str,start:u64,end:u64,index:u64,skip:str="") -> Option<str> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let out=""
+    for r in rows {
+        if excluded_parent(r,skip) {continue}
+        if r.end!=end || r.caller!=full || r.phase!="checked" || r.status!="exact" ||
+           r.kind!="call" && r.kind!="legacy_call" && r.kind!="intrinsic" || index>=r.arg_types.len() || r.arg_types[index]=="" {continue}
+        let ty=r.arg_types[index]
+        if out!="" && out!=ty {return .None}
+        out=ty.clone()
+    }
+    if out=="" {.None}else{.Some(out)}
+}
+pub fn call_arity(ix:SemanticIndex,full:str,start:u64,end:u64,skip:str="") -> Option<u64> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let out:Option<u64>=.None
+    for r in rows {
+        if excluded_parent(r,skip) {continue}
+        if r.end!=end || r.caller!=full || r.phase!="checked" || r.status!="exact" ||
+           r.kind!="call" && r.kind!="legacy_call" && r.kind!="intrinsic" {continue}
+        if r.arg_count is .Some(n) {
+            if out is .Some(old) && old!=n {return .None}
+            out=.Some(n)
+        }
+    }
+    out
+}
+pub fn find_type(ix: SemanticIndex, full: str, start: u64, end: u64) -> Option<str> {
+    let rows = ix.rows.get_view(start) ?? return .None
+    // Value inference is authoritative over CFG operations sharing a source span.
+    let out = ""
+    for row in rows {
+        if row.end != end || !matches_decl(row.caller,full) || row.ty == "" || row.phase != "typed" || row.kind!="expression_value" || row.status!="exact" { continue }
+        if out != "" && out != row.ty { return .None }
+        out = row.ty.clone()
+    }
+    if out != "" { return .Some(out) }
+    for row in rows {
+        if row.end != end || !matches_decl(row.caller,full) || row.ty == "" || row.phase != "typed" || row.status!="exact" { continue }
+        if out != "" && out != row.ty { return .None }
+        out = row.ty.clone()
+    }
+    if out == "" { .None } else { .Some(out) }
+}
+pub fn find_callee(ix: SemanticIndex, full: str, start: u64, end: u64,skip:str="") -> Option<str> {
+    let rows = ix.rows.get_view(start) ?? return .None
+    let out = ""
+    for row in rows {
+        if excluded_parent(row,skip) {continue}
+        if row.end != end || !matches_decl(row.caller,full) || row.callee == "" || row.phase!="checked" || row.status!="exact" || row.kind!="call" && row.kind!="legacy_call" { continue }
+        if out != "" && out != row.callee { return .None }
+        out = row.callee.clone()
+    }
+    if out == "" { .None } else { .Some(out) }
+}
+/// A checked constant may have a qualified Surface Field chain. Its
+/// exact resolved slot, not namespace spelling or suffix, selects the value.
+pub fn const_conflict(ix:SemanticIndex,full:str,start:u64,end:u64) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let out=""
+    for r in rows {
+        if r.end!=end || r.caller!=full || r.phase!="checked" || r.kind!="const" || r.status!="exact" || r.callee=="" {continue}
+        if out!="" && out!=r.callee {return true}
+        out=r.callee.clone()
+    }
+    false
+}
+pub fn find_constant(ix:SemanticIndex,full:str,start:u64,end:u64) -> Option<str> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let out=""
+    for r in rows {
+        if r.end!=end || r.caller!=full || r.phase!="checked" || r.kind!="const" || r.status!="exact" || r.callee=="" {continue}
+        if out!="" && out!=r.callee {return .None}
+        out=r.callee.clone()
+    }
+    if out=="" {.None}else{.Some(out)}
+}
+pub fn find_intrinsic(ix: SemanticIndex, full: str, start: u64, end: u64,skip:str="") -> Option<str> {
+    let rows = ix.rows.get_view(start) ?? return .None
+    let out = ""
+    for row in rows {
+        if excluded_parent(row,skip) {continue}
+        if row.end != end || !matches_decl(row.caller,full) || row.intrinsic == "" || row.phase != "checked" || row.kind!="intrinsic" || row.status!="exact" { continue }
+        if out != "" && out != row.intrinsic { return .None }
+        out = row.intrinsic.clone()
+    }
+    if out == "" { .None } else { .Some(out) }
+}
+/// Argument positions are taken from the checked operation, not inferred from
+/// a method spelling. A non-Copy Rust borrow needs actual convention evidence.
+pub fn call_mode(ix:SemanticIndex,full:str,start:u64,end:u64,index:u64,skip:str="") -> Option<str> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let out=""
+    for r in rows {
+        if excluded_parent(r,skip) {continue}
+        if r.end!=end || r.caller!=full || r.phase!="checked" || r.status!="exact" ||
+           r.kind!="call" && r.kind!="legacy_call" && r.kind!="intrinsic" || index>=r.modes.len() {continue}
+        let m=r.modes[index]
+        if m!="view" && m!="mut" && m!="move" {continue}
+        if out!="" && out!=m {return .None}
+        out=m.clone()
+    }
+    if out=="" {.None}else{.Some(out)}
+}
+pub fn call_release(ix:SemanticIndex,full:str,start:u64,end:u64,index:u64,skip:str="") -> Option<str> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let out=""
+    for r in rows {
+        if excluded_parent(r,skip) {continue}
+        if r.end!=end || r.caller!=full || r.phase!="checked" || r.status!="exact" ||
+           r.kind!="call" && r.kind!="legacy_call" && r.kind!="intrinsic" || index>=r.releases.len() {continue}
+        let release=r.releases[index]
+        if release=="" {continue}
+        if out!="" && out!=release {return .None}
+        out=release.clone()
+    }
+    if out=="" {.None}else{.Some(out)}
+}
+pub struct TextLiteral {pub value:Option<str>=.None,pub conflict:bool=false}
+pub struct BitsLiteral {pub value:Option<u64>=.None,pub conflict:bool=false}
+pub fn literal_text(ix:SemanticIndex,full:str,start:u64,end:u64) -> TextLiteral {
+    let result=TextLiteral{}
+    let rows=ix.rows.get_view(start) ?? return result
+    for r in rows {
+        if r.end!=end || r.caller!=full || r.phase!="typed" || r.kind!="text" || r.status!="exact" {continue}
+        if r.literal_text is .Some(v) {
+            if result.value is .Some(old) && old!=v {result.conflict=true}
+            result.value=.Some(v.clone())
+        }
+    }
+    result
+}
+pub fn literal_bits(ix:SemanticIndex,full:str,start:u64,end:u64,ty:str) -> BitsLiteral {
+    let result=BitsLiteral{}
+    let rows=ix.rows.get_view(start) ?? return result
+    for r in rows {
+        if r.end!=end || r.caller!=full || r.phase!="typed" || r.kind!="literal" || r.status!="exact" || r.ty!=ty {continue}
+        if r.literal_bits is .Some(v) {
+            if result.value is .Some(old) && old!=v {result.conflict=true}
+            result.value=.Some(v)
+        }
+    }
+    result
+}
+pub fn has_checked_body(ix: SemanticIndex, full: str, file:str) -> bool {
+    ix.callers.contains(caller_identity(file,full))
+}
+
+/// Constructed Result variant is at the source try boundary in both checker
+/// phases even when no standalone expression_value row survived lowering.
+pub fn typed_checked_enum(ix:SemanticIndex,full:str,start:u64,end:u64,ty:str) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let typed=false
+    let checked=false
+    for r in rows {
+        if r.end!=end || r.caller!=full || r.kind!="make_enum" || r.status!="exact" {continue}
+        if r.ty!=ty {return false}
+        if r.phase=="typed" {typed=true}
+        if r.phase=="checked" {checked=true}
+    }
+    typed && checked
+}
+
+/// Scope-specific type contract anchors; contract-slot numbering belongs to
+/// a different table than checked body slots. Do not mix those namespaces.
+pub fn type_anchor(ix:SemanticIndex,file:str,who:str,symbol:str) -> TargetResolution {
+    let out=TargetResolution{}
+    let anchors=ix.contract_types.get_view(caller_identity(file,who)) ?? return out
+    for a in anchors {
+        if a.name!=symbol {continue}
+        if out.anchor is .Some(old) && (old.name!=a.name || old.kind!=a.kind || old.file!=a.file || old.start!=a.start || old.end!=a.end) {out.conflict=true}
+        out.anchor=.Some(a.clone())
+    }
+    out
+}
+priv fn closure_identity(file:str,who:str,body:str) -> str {"${caller_identity(file,who).len()}:${caller_identity(file,who)}$body"}
+priv fn load_closure_locals(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
+    let value=(try doc.get("declarations")).ok() ?? return false
+    let .List{items}=value else {return false}
+    for d in items.view_of() {
+        if jstr(d,"phase")!="checked" {continue}
+        let who=jstr(d,"caller")
+        let body=jstr(d,"body")
+        if jstr(d,"file")!=file || !valid_body(who,body) {return false}
+        let raw=(try d.get("locals")).ok() ?? return false
+        let .List{items:locals}=raw else {return false}
+        let key=closure_identity(file,who,body)
+        let rows:Vec<LocalFact>=[]
+        for l in locals.view_of() {
+            let n=jnum(l,"local") ?? return false
+            let row=LocalFact{local:n,name:jstr(l,"name"),ty:jstr(l,"ty"),mode:jstr(l,"mode")}
+            if rows.any(|x| x.local==n) {return false}
+            rows.push(row)
+        }
+        if ix.closure_locals.get_view(key) is .Some(old) {
+            if old.len()!=rows.len() {return false}
+            for i in 0..rows.len() {if old[i].local!=rows[i].local || old[i].name!=rows[i].name || old[i].ty!=rows[i].ty || old[i].mode!=rows[i].mode {return false}}
+        } else {let _=ix.closure_locals.put(key,rows)}
+    }
+    true
+}
+/// A source callback must be connected by the compiler's checked temp to
+/// the *same body* and the exact parent Call argument, not just nearby spans.
+pub struct ClosureProof {
+    pub body:str
+    pub captures:Vec<LocalFact>
+}
+pub fn checked_callback(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,parent_start:u64,parent_end:u64,symbol:str,index:u64) -> Option<ClosureProof> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let typed:Option<Semantic>=.None
+    let checked:Option<Semantic>=.None
+    for row in rows {
+        if row.end!=end || row.caller!=who || row.status!="exact" || row.kind!="closure" {continue}
+        if row.ty!="u8 -> bool" || row.expr_id is .None || row.result_temp is .None {return .None}
+        if row.phase=="typed" {
+            if typed is .Some(_) {return .None}
+            typed=.Some(row.clone())
+        } else if row.phase=="checked" {
+            if checked is .Some(_) {return .None}
+            checked=.Some(row.clone())
+        }
+    }
+    let t=typed ?? return .None
+    let c=checked ?? return .None
+    if t.body!=c.body || t.expr_id!=c.expr_id || t.result_temp!=c.result_temp || t.arg_types.len()!=c.arg_types.len() || t.arg_locals.len()!=c.arg_locals.len() {return .None}
+    let parents=ix.rows.get_view(parent_start) ?? return .None
+    let linked=0u64
+    for row in parents {
+        if row.end!=parent_end || row.caller!=who || row.body!=c.body || row.phase!="checked" || row.status!="exact" || row.kind!="call" || row.callee!=symbol {continue}
+        if index>=row.arg_temps.len() || row.arg_temps[index]!=c.result_temp || index>=row.arg_types.len() || row.arg_types[index]!="u8 -> bool" || row.modes[index]!="view" {return .None}
+        linked+=1
+    }
+    if linked!=1 {return .None}
+    let localfacts=ix.closure_locals.get_view(closure_identity(file,who,c.body)) ?? return .None
+    let captures:Vec<LocalFact>=[]
+    for i in 0..c.arg_types.len() {
+        // Only primitive Copy read captures are supported here, not
+        // mutable/moved/non-Copy values or lifetime escape.
+        if c.arg_types[i]!="u8" || t.arg_types[i]!=c.arg_types[i] || c.modes[i]!="view" || t.modes[i]!="view" || c.releases[i]!="read" || t.arg_locals[i]!=c.arg_locals[i] {return .None}
+        let n=c.arg_locals[i] ?? return .None
+        let hits:Vec<LocalFact>=[x.clone() for x in localfacts if x.local==n]
+        if hits.len()!=1 || hits[0].ty!="u8" || hits[0].name=="" || hits[0].mode=="mut" || captures.any(|x| x.local==n || x.name==hits[0].name) {return .None}
+        captures.push(hits[0].clone())
+    }
+    .Some(ClosureProof{body:c.body,captures})
+}
+pub fn nested_value(ix:SemanticIndex,who:str,body:str,start:u64,end:u64,ty:str) -> Option<u64> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let out:Option<u64>=.None
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.body!=body || r.phase!="typed" || r.kind!="expression_value" || r.status!="exact" {continue}
+        if r.ty!=ty {return .None}
+        let b=r.value_body ?? return .None
+        if b==0 || out is .Some(old) && old!=b {return .None}
+        out=.Some(b)
+    }
+    out
+}
+pub fn exact_named_callback(ix:SemanticIndex,file:str,who:str,name:str,lib_file:str,start:u64,end:u64) -> bool {
+    let rows=ix.targets.get_view(caller_identity(file,who)) ?? return false
+    let found=false
+    for a in rows {
+        if a.name!=name {continue}
+        if a.kind!="fn" || a.file!=lib_file || a.start!=start || a.end!=end {return false}
+        found=true
+    }
+    found
+}
+
+/// Source ownership evidence: Access release must be recorded at the
+/// exact occurrence. Require matching typed read identity, not syntax alone.
+pub fn exact_read_release(ix:SemanticIndex,who:str,start:u64,end:u64,ty:str,release:str) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let found=false
+    for c in rows {
+        if c.end!=end || c.caller!=who || c.phase!="checked" || c.kind!="read" || c.status!="exact" || c.ty!=ty || c.arg_types.len()!=1 || c.arg_types[0]!=ty || c.releases[0]!=release || c.expr_id is .None {continue}
+        let matching=false
+        for t in rows {
+            if t.end==end && t.caller==who && t.phase=="typed" && t.kind=="read" && t.status=="exact" && t.ty==ty && t.body==c.body && t.expr_id==c.expr_id && t.arg_types.len()==1 && t.arg_types[0]==ty && t.arg_locals==c.arg_locals && t.arg_temps==c.arg_temps {matching=true}
+        }
+        if !matching {return false}
+        found=true
+    }
+    found
+}
+/// Surface Format lowers to a string buffer plus synthetic unit push
+/// operations at its outer span. Only the actual str/unit pair, with
+/// independently checked str_push and text, authorizes choosing str.
+pub fn format_result(ix:SemanticIndex,who:str,start:u64,end:u64) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let value=false
+    let unit=false
+    let text=false
+    let push=false
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.status!="exact" {continue}
+        if r.phase=="typed" && r.kind=="expression_value" {
+            if r.ty=="str" {value=true}
+            else if r.ty=="()" {unit=true}
+            else {return false}
+        }
+        if r.phase=="checked" && r.kind=="text" && r.ty=="str" {text=true}
+        if r.phase=="checked" && r.kind=="intrinsic" && r.intrinsic=="str_push" && r.ty=="()" && r.arg_types.len()==2 && r.arg_types[0]=="str" && r.modes[0]=="mut" && r.modes[1]=="view" {push=true}
+    }
+    value && unit && text && push
+}
+/// format_show reserves its synthetic Show.show call at the real hole
+/// span; only that exact parent syntax context may ask for this recovery.
+pub fn format_hole_type(ix:SemanticIndex,who:str,start:u64,end:u64) -> Option<str> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let value=""
+    let unit=false
+    let show=false
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.status!="exact" {continue}
+        if r.phase=="typed" && r.kind=="expression_value" {
+            if r.ty=="()" {unit=true}
+            else if value!="" && value!=r.ty {return .None}
+            else {value=r.ty.clone()}
+        }
+    }
+    if !unit || value=="" {return .None}
+    for r in rows {
+        if r.end==end && r.caller==who && r.phase=="checked" && r.kind=="call" && r.status=="exact" && r.callee=="std.Show.show" && r.ty=="()" &&
+           r.arg_types.len()==2 && r.arg_types[0]==value && r.arg_types[1]=="str" && r.modes[0]=="view" && r.modes[1]=="mut" {show=true}
+    }
+    if show {.Some(value)}else{.None}
+}
+/// expr_collection_loop reserves its synthetic For at the source start
+/// expression's span. That For owns the unit row and loop compare/increment;
+/// the following expression ID owns the actual literal's typed result.
+pub fn comprehension_seed_type(ix:SemanticIndex,who:str,start:u64,end:u64) -> Option<str> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let seed:Option<Semantic>=.None
+    let loop_row:Option<Semantic>=.None
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.phase!="typed" || r.kind!="expression_value" || r.status!="exact" {continue}
+        if r.ty=="()" && r.expected_ty=="" {
+            if loop_row is .Some(_) {return .None}
+            loop_row=.Some(r.clone())
+        } else if r.ty=="u64" || r.ty=="i64" || r.ty=="u32" || r.ty=="i32" {
+            if seed is .Some(_) || r.expected_ty!=r.ty {return .None}
+            seed=.Some(r.clone())
+        } else {return .None}
+    }
+    let a=seed ?? return .None
+    let b=loop_row ?? return .None
+    let id=b.expr_id ?? return .None
+    if a.expr_id!=.Some(id+1) || a.value_body!=b.value_body || a.value_id==b.value_id {return .None}
+    let lt=false
+    let add=false
+    let actual=false
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.phase!="checked" || r.status!="exact" {continue}
+        if r.expr_id==a.expr_id && r.kind=="literal" && r.ty==a.ty {actual=true}
+        if r.expr_id==b.expr_id && r.kind=="binary" && r.arg_types.len()==2 && r.arg_types[0]==a.ty && r.arg_types[1]==a.ty {
+            if r.operator=="Lt" && r.ty=="bool" {lt=true}
+            if r.operator=="Add" && r.ty==a.ty {add=true}
+        }
+    }
+    if lt && add && actual {.Some(a.ty)}else{.None}
+}
+/// Same compiler's bare While body wrapper around a source If *with* an
+/// explicit else. Unlike no-else (four rows with synthesized unit tail),
+/// three rows: source unit, synthetic Block and Recur sharing Never value.
+pub fn lowered_while_tail_if_else_unit(ix:SemanticIndex,who:str,start:u64,end:u64) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let vals:Vec<Semantic>=[]
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.phase!="typed" || r.kind!="expression_value" || r.status!="exact" {continue}
+        if r.ty!="()" && r.ty!="!" || r.expected_ty!="" || r.expr_id is .None || r.value_id is .None || r.value_body is .None {return false}
+        if vals.any(|v| v.expr_id==r.expr_id || v.value_body!=r.value_body) {return false}
+        vals.push(r.clone())
+    }
+    if vals.len()!=3 {return false}
+    let first=vals[0].expr_id ?? return false
+    let last=first
+    for v in vals {
+        let id=v.expr_id ?? return false
+        if id<first {first=id}
+        if id>last {last=id}
+    }
+    if last-first<3 {return false}
+    let diverge:Option<u64>=.None
+    let source:Option<u64>=.None
+    for v in vals {
+        if v.expr_id==.Some(first) || v.expr_id==.Some(last) {
+            if v.ty!="!" || diverge is .Some(old) && v.value_id!=.Some(old) {return false}
+            diverge=v.value_id
+        } else if v.expr_id==.Some(first+1) && v.ty=="()" {source=v.value_id}
+        else {return false}
+    }
+    if source is .None || diverge is .None || source==diverge {return false}
+    let checked=false
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.phase!="checked" || r.status!="exact" {continue}
+        if r.kind!="read" || r.ty!="()" || r.expr_id!=.Some(last) {return false}
+        checked=true
+    }
+    checked
+}
+
+/// Vec comprehension reserves its synthetic push at the actual item span.
+/// Recover the item type only with actual typed item+unit values and exact
+/// checked buf_push/Vec.push element identity and ownership.
+pub fn comprehension_item_type(ix:SemanticIndex,who:str,start:u64,end:u64) -> Option<str> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let item:Option<Semantic>=.None
+    let push:Option<Semantic>=.None
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.phase!="typed" || r.kind!="expression_value" || r.status!="exact" {continue}
+        if r.ty=="()" && r.expected_ty=="" {
+            if push is .Some(_) {return .None}
+            push=.Some(r.clone())
+        } else {
+            if item is .Some(_) || r.ty=="" || r.expected_ty!="" && r.expected_ty!=r.ty {return .None}
+            item=.Some(r.clone())
+        }
+    }
+    let a=item ?? return .None
+    let b=push ?? return .None
+    let ai=a.expr_id ?? return .None
+    let bi=b.expr_id ?? return .None
+    if ai<=bi || a.value_body!=b.value_body || a.value_id==b.value_id {return .None}
+    let found=false
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.phase!="checked" || r.status!="exact" || r.expr_id!=b.expr_id {continue}
+        if r.kind=="intrinsic" && r.intrinsic=="buf_push" && r.ty=="()" && r.arg_types.len()==2 && r.arg_types[0]=="buf<${a.ty}>" && r.arg_types[1]==a.ty && r.modes[0]=="mut" && r.modes[1]=="move" && r.releases[0]=="read" {found=true}
+    }
+    if found {.Some(a.ty)}else{.None}
+}
+pub fn tuple_without_materialized_value(ix:SemanticIndex,who:str,start:u64,end:u64) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let found=false
+    for r in rows {
+        if r.end!=end || r.caller!=who {continue}
+        if r.kind=="expression_value" && r.phase=="typed" && r.status=="exact" {return false}
+        if r.kind=="source_expression" && r.phase=="typed" && r.status=="no_graph_op" && r.expr_id is .Some(_) {found=true}
+    }
+    found
+}
+
+/// A parser pattern binder at an Is condition may flow into the right-hand
+/// side of && and then the true arm. Verify its actual checked bind and
+/// compiler-local identity before exposing it in a Rust let chain.
+pub fn condition_binds(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,name:str) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let found=false
+    for c in rows {
+        if c.end!=end || c.caller!=who || c.phase!="checked" || c.kind!="bind" || c.status!="non_value" || c.arg_types.len()!=1 || c.expr_id is .None {continue}
+        let local=c.target_local ?? continue
+        let locals=ix.closure_locals.get_view(closure_identity(file,who,c.body)) ?? return false
+        if !locals.any(|l| l.local==local && l.name==name && l.ty==c.arg_types[0]) {continue}
+        let typed=false
+        for t in rows {
+            if t.end==end && t.caller==who && t.body==c.body && t.phase=="typed" && t.kind=="bind" && t.status=="non_value" && t.expr_id==c.expr_id && t.target_local==c.target_local && t.arg_types==c.arg_types {typed=true}
+        }
+        if !typed {return false}
+        found=true
+    }
+    found
+}
+
+/// Because the compiler inlines the exact pinned Vec.with_capacity
+/// construction, recover it only from the actual typed binding and the
+/// checked new-buffer/zero-used/grow/Vec-struct operations. The capacity
+/// temporary must be the actual source child, not a guessed number.
+pub fn folded_vec_capacity(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,child_start:u64,child_end:u64,raw:str) -> bool {
+    if !raw.starts_with("std.Vec<") || !raw.ends_with(">") || !exact_named_callback(ix,file,who,"std.Vec.with_capacity","std/vec.blood",8954u64,9219u64) {return false}
+    let elem=raw[8..raw.len()-1].clone()
+    let buffer="buf<$elem>"
+    let child=ix.rows.get_view(child_start) ?? return false
+    let cap:Option<u64>=.None
+    let cap_body=""
+    for q in child {
+        if q.end!=child_end || q.caller!=who || q.phase!="checked" || q.status!="exact" || q.ty!="u64" || q.result_temp is .None {continue}
+        if cap is .Some(old) && q.result_temp!=.Some(old) || cap_body!="" && cap_body!=q.body {return false}
+        cap=q.result_temp;cap_body=q.body.clone()
+    }
+    if cap is .None || cap_body=="" {return false}
+    let rows=ix.rows.get_view(start) ?? return false
+    let zero:Option<u64>=.None
+    let constructor:Option<u64>=.None
+    let grew=false
+    let done=false
+    for q in rows {
+        if q.end!=end || q.caller!=who || q.phase!="checked" || q.status!="exact" || q.body!=cap_body {continue}
+        if q.kind=="intrinsic" && q.intrinsic=="buf_new" && q.ty==buffer && q.arg_types.len()==0 {
+            if constructor is .Some(_) {return false}
+            constructor=q.expr_id
+        }
+        if q.kind=="literal" && q.ty=="u64" && q.literal_bits==.Some(0u64) {
+            if zero is .Some(_) {return false}
+            zero=q.result_temp
+        }
+    }
+    if constructor is .None || zero is .None {return false}
+    for q in rows {
+        if q.end!=end || q.caller!=who || q.phase!="checked" || q.status!="exact" || q.body!=cap_body || q.expr_id!=constructor {continue}
+        if q.kind=="intrinsic" && q.intrinsic=="buf_grow_u8" && q.ty=="()" && q.arg_types.len()==3 && q.arg_types[0]==buffer && q.arg_types[1]=="u64" && q.arg_types[2]=="u64" && q.modes[0]=="mut" && q.releases[0]=="read" && q.arg_temps[1]==zero && q.arg_temps[2]==cap {grew=true}
+        if q.kind=="make_struct" && q.ty==raw && q.arg_types.len()==1 && q.arg_types[0]==buffer {done=true}
+    }
+    grew && done
+}
+/// Compiler-erased direct place projection is admissible only as an actual
+/// parent checked view argument whose place access remains a read.
+pub fn checked_view_place_arg(ix:SemanticIndex,who:str,start:u64,end:u64,index:u64,ty:str,skip:str) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let found=false
+    for c in rows {
+        if c.end!=end || c.caller!=who || c.phase!="checked" || c.status!="exact" || excluded_parent(c,skip) || c.kind!="call" && c.kind!="intrinsic" || index>=c.arg_types.len() {continue}
+        if c.arg_types[index]!=ty || c.modes[index]!="view" || c.releases[index]!="read" || index>=c.arg_places.len() || c.arg_places[index] is .None {return false}
+        found=true
+    }
+    found
+}
+/// A non-Copy borrowed text element read from a Vec buffer is separately
+/// represented as buf_get; do not mistake it for owning extraction.
+pub fn checked_text_index(ix:SemanticIndex,who:str,start:u64,end:u64) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let checked=false
+    let typed=false
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.status!="exact" || r.kind!="intrinsic" || r.intrinsic!="buf_get" {continue}
+        if r.ty!="str" || r.arg_types.len()!=2 || r.arg_types[0]!="buf<str>" || r.arg_types[1]!="u64" {return false}
+        if r.phase=="checked" {
+            if r.releases[0]!="read" {return false}
+            checked=true
+        } else if r.phase=="typed" {typed=true}
+    }
+    checked && typed
+}
+
+/// A nested literal text pattern is represented by checked text and Eq,
+/// at the parent Is span, not by owning the matched String.
+pub fn checked_text_pattern(ix:SemanticIndex,who:str,start:u64,end:u64,text:str) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let literal=false
+    let equal=false
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.phase!="checked" || r.status!="exact" {continue}
+        if r.kind=="text" && r.ty=="str" && r.literal_text==.Some(text.clone()) {literal=true}
+        if r.kind=="binary" && r.operator=="Eq" && r.ty=="bool" && r.arg_types.len()==2 && r.arg_types[0]=="str" && r.arg_types[1]=="str" {equal=true}
+    }
+    literal && equal
+}

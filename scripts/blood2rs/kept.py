@@ -37,7 +37,30 @@ def said(e,w,o):
     elif isinstance(e,(list,tuple)):
         for x in e: said(x,w,o)
     return o
-def lost(w,nodes,code,rn):
+def field_rewrite_credit(text,proofs):
+    """Account only for the exact field restore removed by emitted folds.
+
+    A proof comes from the checked shape gate in mutate_moved_field, not
+    from a target-specific name exemption. The resulting code must still
+    contain the replacement call and field path, with one occurrence per
+    proof. Missing replacement text yields a diagnostic, not credit.
+    """
+    credit=collections.Counter()
+    failed=[]
+    counts=collections.Counter()
+    for p in proofs:
+        code=p.get('emitted','');field=p.get('field','')
+        counts[code]+=1
+        if (p.get('rule')!='mutate-moved-field' or not code or field not in code or
+                text.count(code)<counts[code]):
+            failed.append(f'unverified move/restore rewrite: {field}')
+            continue
+        # Source reads and restores the same field; the call writes it
+        # once. Credit a field name only, never an unrelated fn/variant.
+        credit.update(field.split('.')[1:])
+    return credit,failed
+
+def lost(w,nodes,code,rn,*,field_rewrites=()):
     """What the source says more often than the Rust `code`."""
     if not hasattr(w,'ownfns'):
         import b2r_std,b2r;w.roots={'std',b2r.CONF.ns};w.rulenames={k[1] for k in b2r_std.METHOD}
@@ -50,12 +73,13 @@ def lost(w,nodes,code,rn):
     text=re.sub(r'(?m)^\s*//[^\n]*$','',code).replace(share.M,'').replace('.blood-tmp-','.heme-tmp-')
     # an exchange names both places once, and the source names them twice
     text+='\n'.join(m[1] for m in re.finditer(r'mem::(?:swap|replace)\(([^;]*)\)',text))
-    words=collections.Counter(re.findall(r"(?:r#)?[A-Za-z_]\w*",text));out=[]
+    words=collections.Counter(re.findall(r"(?:r#)?[A-Za-z_]\w*",text))
+    credit,out=field_rewrite_credit(text,field_rewrites)
     S=said(nodes,w,collections.Counter());S.pop('end',None)
     for (k,n),c in S.items():
         if k=='text': have=text.count(n)
         elif k=='cond': continue
-        else: have=words[rn(n)]
+        else: have=words[rn(n)]+(credit[n] if k=='field' else 0)
         if have<c: out.append(f'{k} {n[:50]} {have} of {c}')
     o=S
     # A condition may become a `match` or `loop`, so these are only compared as a whole.

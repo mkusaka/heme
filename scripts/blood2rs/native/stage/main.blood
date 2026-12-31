@@ -1,0 +1,93 @@
+namespace heme_b2r_stage
+
+priv fn run(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} {
+    if args.len()==6 && args[0]=="--retarget" {
+        return try {
+            let text=read_pinned(args[1],args[2])?
+            let c=(try std.json.decode<Catalog>(text)).ok() ?? fail refuse("invalid catalog JSON/schema")
+            let spec_text=read_pinned(args[3],args[4])?
+            let spec=(try std.json.decode<Spec>(spec_text)).ok() ?? fail refuse("invalid target spec")
+            validate_catalog(c)?
+            if c.spec.revision!=spec.revision || c.spec.package!=spec.package {
+                fail refuse("cannot retarget across revision or package")
+            }
+            for f in c.files {
+                if f.test_indexed!=requested_test_file(spec,f.path) {fail refuse("retarget requires identical test index scope")}
+            }
+            c.spec=spec
+            validate_catalog(c)?
+            let _=initial(c)?
+            new_text(args[5],"${std.json.encode(c)}\n")?
+            std.sys.Stdio.eprintln("retargeted same pinned source index; no closure decided")
+            0u8
+        } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+    }
+    if args.len()==11 && args[0]=="--prepare" {
+        return try {
+            let text=read_pinned(args[1],args[2])?
+            let spec=(try std.json.decode<Spec>(text)).ok() ?? fail refuse("invalid target spec JSON/schema")
+            let git=Executable{path:args[4].clone(),sha256:args[5].clone()}
+            let reader=Executable{path:args[6].clone(),sha256:args[7].clone()}
+            let compiler=Executable{path:args[8].clone(),sha256:args[9].clone()}
+            let out=args[10]
+            new_private_dir(out)?
+            let catalog=native_catalog(spec,args[3],git,reader,"$out/index")?
+            let raw="${std.json.encode(catalog)}\n"
+            let csha=sha(raw)
+            new_text("$out/index/catalog.json",raw)?
+            let result=live_stage(catalog,csha,args[3],git,compiler,"$out/stage")?
+            let _=verified_file_bytes("$out/index/catalog.json",csha,268435456u64)?
+            new_text("$out/stage/receipt.json","${std.json.encode(result)}\n")?
+            std.sys.Stdio.eprintln("native prepared and live checked ${result.files.len()} files in ${result.checks.len()} compiler checks")
+            0u8
+        } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+    }
+    if args.len()==9 && args[0]=="--index" {
+        return try {
+            let spec_text=read_pinned(args[1],args[2])?
+            let spec=(try std.json.decode<Spec>(spec_text)).ok() ?? fail refuse("invalid target spec JSON/schema")
+            let git=Executable{path:args[4].clone(),sha256:args[5].clone()}
+            let reader=Executable{path:args[6].clone(),sha256:args[7].clone()}
+            let result=native_catalog(spec,args[3],git,reader,args[8])?
+            new_text("${args[8]}/catalog.json","${std.json.encode(result)}\n")?
+            std.sys.Stdio.eprintln("indexed ${result.files.len()} pinned Blood files via compiler syntax-only reader")
+            0u8
+        } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+    }
+    if args.len()==9 && args[0]=="--stage" {
+        return try {
+            let catalog_text=read_pinned(args[1],args[2])?
+            let catalog=(try std.json.decode<Catalog>(catalog_text)).ok() ?? fail refuse("invalid catalog JSON/schema")
+            let git=Executable{path:args[4].clone(),sha256:args[5].clone()}
+            let compiler=Executable{path:args[6].clone(),sha256:args[7].clone()}
+            let result=live_stage(catalog,args[2],args[3],git,compiler,args[8])?
+            new_text("${args[8]}/receipt.json","${std.json.encode(result)}\n")?
+            std.sys.Stdio.eprintln("live checked ${result.files.len()} files in ${result.checks.len()} compiler checks")
+            0u8
+        } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+    }
+    if args.len()!=6 || args[0]!="--replay" {
+        std.sys.Stdio.eprintln("usage: blood2rs-stage --replay <catalog.json> <catalog-sha256> <transcript.json> <transcript-sha256> <new-result.json>")
+        std.sys.Stdio.eprintln("or --stage <catalog.json> <catalog-sha256> <repo> <git> <git-sha256> <blood> <blood-sha256> <new-out>")
+        std.sys.Stdio.eprintln("or --index <target.json> <target-sha256> <repo> <git> <git-sha256> <syntax-only-reader> <reader-sha256> <new-out>")
+        std.sys.Stdio.eprintln("or --prepare <target.json> <target-sha256> <repo> <git> <git-sha256> <syntax-only-reader> <reader-sha256> <blood> <blood-sha256> <new-out>")
+        std.sys.Stdio.eprintln("or --retarget <catalog.json> <catalog-sha256> <target.json> <target-sha256> <new-catalog.json>")
+        return 2u8
+    }
+    try {
+        let catalog_text=read_pinned(args[1],args[2])?
+        let transcript_text=read_pinned(args[3],args[4])?
+        let catalog=(try std.json.decode<Catalog>(catalog_text)).ok() ?? fail refuse("invalid catalog JSON/schema")
+        let transcript=(try std.json.decode<Transcript>(transcript_text)).ok() ?? fail refuse("invalid transcript JSON/schema")
+        let result=replay(catalog,transcript)?
+        new_text(args[5],"${std.json.encode(result)}\n")?
+        std.sys.Stdio.eprintln("replayed ${result.rounds.len()} dependency-addition rounds, ${result.files.len()} files; no live compiler check")
+        0u8
+    } catch {
+        ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8},
+    }
+}
+pub fn main() -> u8 {
+    provide {std.sys.Host} {run(std.os.args())}
+}
+

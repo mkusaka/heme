@@ -61,6 +61,59 @@ The full macOS job in the [upstream comparison workflow](../../.github/workflows
 
 A [pinned compiler-facts prototype](experimental/compiler-facts/README.md) exports typed call and ownership evidence from an isolated Blood v0.0.28 compiler. The optional [emitter experiment](experimental/compiler-facts/emitter.md) applies the reviewed patch only in a historical scratch Heme checkout and compares hbench generation against the original. The previous experiment reduced eight Rational call diagnostics to zero without changing the patched crate; it did not establish general ownership translation. It is not integrated into normal generation, release updates, or builds, and the limits above still apply.
 
+## Checked external targets and the native translator
+
+The original Python generator above remains the default for Heme. The
+following opt-in workflow is for other pinned Blood projects, with
+Switchblade v0.1.25 as the current acceptance target. It does **not** edit
+generated Rust or silently fall back to a pre-existing port.
+
+- [External targets and dependency closure](targets/README.md): stage
+  the exact source blobs, repeatedly check with Blood to discover missing
+  declarations, generate Rust, then check and execute the source tests in
+  both languages. The whole-workspace inventory is distinct from a
+  successful translation.
+- [Checked compiler facts, schema 2](checked-facts.md) and [the pinned v2.1 reader](experimental/compiler-facts/schema-v2.1.md): consume source
+  expression types, resolved calls and intrinsic/trait evidence only where
+  the source span and reviewed Rust lowering agree. A coverage receipt
+  records things the emitter has not yet consumed.
+- [Blood-native generator](native/README.md): an independent native CLI
+  that consumes compiler projections and emits Rust itself. Keep the
+  Python path for comparison until the native path covers the same
+  language and runtime contracts. The new
+  [target_native.py workflow](targets/README.md#complete-native-blood-to-rust-workflow)
+  drives that native emitter, Cargo and both original named test suites.
+  It is not a second Python code generator.
+
+For sequential regression runs, use the acceptance driver, which
+preserves every target's receipt and continues after a failed slice:
+
+    python3 scripts/blood2rs/acceptance.py --source "$SWITCHBLADE" --blood "$BLOOD_SRC" --compiler "$BLOOD_BIN" --out /new/result
+
+The target documentation explains the required pinned inputs, and the
+optional --exporter, --stage-only, and --workspace-check arguments.
+
+The app entry and host symbols are separately inventoried from the exact
+source revision by host_inventory.py. abi_layout.py compares concrete ABI
+data layouts to tracked headers without linking or executing host code.
+abi_contract.py additionally checks reviewed C prototypes and generates
+raw Rust FFI declarations for metadata-only typechecking; these are not
+safe host call adapters. package_graph.py stages a pure
+declared multi-package graph, preserves its package manifests, checks it
+with Blood, and attempts to generate dependency Rust crates in order.
+A dependency's failed generation/Cargo check blocks the dependent crate;
+this driver deliberately refuses entry-bearing, capability, FFI, native
+or locked external package boundaries. It is not a desktop application
+runner. See [the external-target instructions](targets/README.md).
+
+The finish line for Switchblade is a reproducible checkout-to-Rust build
+and its applicable tests without editing either the input Blood or the
+generated Rust. A successful slice, static parser inventory, successful
+compiler check, or declaration count does not establish that result.
+In particular, the multi-package resolver, expansion of compile-time
+derivers, foreign ABI/host implementations, and unhandled stdlib and
+ownership semantics must be treated as explicit remaining boundaries.
+
 ## Use
 
 `paths.py` names the places: `BLOOD_DIR` (the pinned sources in `pinned` or `src`, the compiler in `toolchain`), `B2R_WORK`, `B2R_CACHE`, and `B2R_EXPANDED`, where `derive.py` keeps what the

@@ -1,0 +1,9 @@
+{
+  "name": "switchblade-render-plan",
+  "revision": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "namespace": "ui_render_plan",
+  "package": "libs/ui_render_plan",
+  "roots": [
+    "@package"
+  ]
+}

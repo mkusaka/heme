@@ -1,0 +1,155 @@
+namespace heme_b2r_stage
+
+/// Execute only an explicit, digest-pinned local program. All commands below
+/// are fixed argv, never shell text. The environments are allowlisted:
+/// in particular Git cannot fetch promisor objects or contact remotes.
+pub struct Executable {pub path:str,pub sha256:str}
+pub fn safe_directory(path:str) -> bool needs {std.sys.Fs} {
+    if !safe_parent(path) {return false}
+    let st=(try std.sys.Fs.lstat(path)).ok() ?? return false
+    st.kind is .Dir
+}
+pub fn verified_file_bytes(path:str,expected:str,limit:u64) -> Vec<u8> needs {std.sys.Fs} fails {ClosureFault} {
+    if !safe_parent(path) || !lower_hex(expected,64u64) {fail refuse("unsafe or unpinned file $path")}
+    let st=(try std.sys.Fs.lstat(path)).ok() ?? fail refuse("file not found $path")
+    if !(st.kind is .File) || st.len>limit {fail refuse("file not a bounded regular file $path")}
+    let data=(try std.sys.Fs.read(path)).ok() ?? fail refuse("file read refused $path")
+    let post=(try std.sys.Fs.lstat(path)).ok() ?? fail refuse("file changed $path")
+    if !(post.kind is .File) || post.len!=st.len || data.len()!=st.len || post.modified!=st.modified ||
+       post.file_id()!=st.file_id() || std.enc.hex_32(std.crypto.sha256(data.view_of()))!=expected {
+        fail refuse("file identity differs $path")
+    }
+    data
+}
+pub fn verify_executable(x:Executable) needs {std.sys.Fs} fails {ClosureFault} {
+    let _=verified_file_bytes(x.path,x.sha256,268435456u64)?
+}
+pub fn invoke(x:Executable,args:Vec<str>,cwd:str,env:Vec<str>,limit:u64) -> std.sys.BytesOutput needs {std.sys.Process} fails {ClosureFault} {
+    let cmd=std.sys.command(x.path)
+    cmd.args=args.clone()
+    cmd.cwd=cwd.clone()
+    cmd.env=.Some(env.clone())
+    // Child inherits this validation process's group. The caller may set
+    // runtime/memory limits on the whole worker without orphaning children.
+    let result=(try std.sys.run_bytes(cmd,limit)).ok() ?? fail refuse("local process failed: ${x.path}")
+    if result.truncated || result.timed_out || result.spawn is .Some(_) {fail refuse("local process capture refused: ${x.path}")}
+    result
+}
+pub fn exit_code(out:std.sys.BytesOutput) -> u8 fails {ClosureFault} {
+    if out.status is .Code {code} {return code}
+    fail refuse("child did not exit normally")
+}
+pub fn require_zero(out:std.sys.BytesOutput,operation:str) fails {ClosureFault} {
+    if exit_code(out)?!=0u8 {fail refuse("$operation exited nonzero")}
+}
+pub fn text_stdout(out:std.sys.BytesOutput) -> str fails {ClosureFault} {
+    std.bytes.to_str(out.stdout.view_of()) ?? fail refuse("child stdout is not valid UTF-8")
+}
+pub fn git_environment(home:str) -> Vec<str> {
+    ["PATH=/usr/bin:/bin","LC_ALL=C","HOME=$home",
+     "GIT_CONFIG_NOSYSTEM=1","GIT_CONFIG_SYSTEM=/dev/null","GIT_CONFIG_GLOBAL=/dev/null",
+     "GIT_CONFIG_COUNT=0","GIT_NO_LAZY_FETCH=1","GIT_ALLOW_PROTOCOL=",
+     "GIT_PROTOCOL_FROM_USER=0","GIT_TERMINAL_PROMPT=0","GIT_OPTIONAL_LOCKS=0","GIT_PAGER=cat"]
+}
+priv fn git_command(git:Executable,repo:str,args:Vec<str>,home:str,limit:u64) -> std.sys.BytesOutput needs {std.sys.Process} fails {ClosureFault} {
+    let whole:Vec<str>=["--no-replace-objects","--no-pager","-C",repo.clone()]
+    for a in args {whole.push(a.clone())}
+    let out=invoke(git,whole,repo,git_environment(home),limit)?
+    require_zero(out,"local Git read")?
+    out
+}
+pub fn snapshot(git:Executable,repo:str,spec:Spec,home:str) -> Vec<ManifestFile> needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    if !safe_directory(repo) || !safe_directory(home) || !safe_relative(spec.package) ||
+       !(lower_hex(spec.revision,40u64) || lower_hex(spec.revision,64u64)) {
+        fail refuse("invalid pinned Git snapshot location")
+    }
+    verify_executable(git)?
+    let head=text_stdout(git_command(git,repo,["rev-parse","--verify","HEAD"],home,4096u64)?)?
+    if std.text.trim(head)!=spec.revision {fail refuse("Git HEAD differs from requested revision")}
+    let tree=text_stdout(git_command(git,repo,["ls-tree","-rz",spec.revision.clone(),"--","${spec.package}/"],home,33554432u64)?)?
+    if tree.len()==0 || tree.byte(tree.len()-1u64)!=0u8 {fail refuse("Git tree is empty or malformed")}
+    let rows=Vec.new<ManifestFile>()
+    let seen=Set.new<str>()
+    let pos=0u64
+    let total_bytes=0u64
+    while pos<tree.len() {
+        let end=std.text.find_byte_in(tree,pos,tree.len(),0u8)
+        if end==pos || end>=tree.len() {fail refuse("malformed NUL Git tree record")}
+        let raw=tree[pos..end].clone()
+        pos=end+1u64
+        let tab=std.text.find_sub_in(raw,0,raw.len(),"\t") ?? fail refuse("malformed Git tree metadata")
+        let path=raw[tab+1..raw.len()].clone()
+        if !path.ends_with(".blood") {continue}
+        if !safe_relative(path) || !path.starts_with("${spec.package}/") || seen.contains(path) {
+            fail refuse("unsafe or duplicate Git source $path")
+        }
+        let bits=std.text.split(raw[0..tab].clone()," ")
+        if bits.len()!=3 || (bits[0]!="100644" && bits[0]!="100755") || bits[1]!="blob" ||
+           !lower_hex(bits[2],spec.revision.len()) {fail refuse("non-regular Git Blood source $path")}
+        let obj=git_command(git,repo,["cat-file","blob",bits[2].clone()],home,16777216u64)?
+        let source=text_stdout(obj)?
+        total_bytes+=source.len()
+        if total_bytes>134217728u64 || rows.len()>=100000u64 {fail refuse("bounded source catalog limit exceeded")}
+        rows.push(ManifestFile{path:path.clone(),source,original_sha256:std.enc.hex_32(std.crypto.sha256(obj.stdout.view_of()))})
+        let _=seen.insert(path.clone())
+    }
+    rows.sort_by(|a:ManifestFile,b:ManifestFile|->Ordering{a.path.cmp(b.path)})
+    if !seen.contains("${spec.package}/package.blood") {fail refuse("pinned package manifest absent")}
+    let after=text_stdout(git_command(git,repo,["rev-parse","--verify","HEAD"],home,4096u64)?)?
+    if std.text.trim(after)!=spec.revision {fail refuse("Git HEAD changed during snapshot")}
+    verify_executable(git)?
+    rows
+}
+pub fn verify_catalog_repo(c:Catalog,blobs:Vec<ManifestFile>) fails {ClosureFault} {
+    if blobs.len()!=c.files.len()+c.manifests.len() {fail refuse("catalog committed path set differs")}
+    let sources=Map.new<str,ManifestFile>()
+    for b in blobs {let _=sources.insert(b.path.clone(),b.clone())}
+    for f in c.files {
+        let b=sources.get_view(f.path) ?? fail refuse("catalog source missing in pinned Git: ${f.path}")
+        if f.original_sha256!=b.original_sha256 || f.source!=b.source {fail refuse("catalog committed bytes differ: ${f.path}")}
+    }
+    for f in c.manifests {
+        let b=sources.get_view(f.path) ?? fail refuse("catalog manifest missing in pinned Git: ${f.path}")
+        if f.original_sha256!=b.original_sha256 || f.source!=b.source {fail refuse("catalog committed manifest differs: ${f.path}")}
+    }
+}
+pub fn new_private_dir(path:str) needs {std.sys.Fs} fails {ClosureFault} {
+    if !safe_parent(path) || !(try std.sys.Fs.create_dir_mode(path,448u32)).is_ok() {
+        fail refuse("choose a new private output directory: $path")
+    }
+}
+pub fn ensure_relative_dir(base:str,rel:str) needs {std.sys.Fs} fails {ClosureFault} {
+    if !safe_relative(rel) || !safe_directory(base) {fail refuse("invalid stage directory")}
+    let path=base.clone()
+    for part in std.text.split(rel,"/") {
+        path.push("/");path.push(part)
+        let status=try std.sys.Fs.lstat(path)
+        match status {
+            .Ok(st) => {if !(st.kind is .Dir) {fail refuse("non-directory/symlink stage path $path")}},
+            .Err(e) => {if !(e.kind is .NotFound) {fail refuse("cannot inspect stage path $path")};new_private_dir(path)?},
+        }
+    }
+}
+pub fn parent_of(path:str) -> str fails {ClosureFault} {
+    let i=(try std.text.rfind(path,"/")).ok() ?? fail refuse("path has no parent")
+    if i==0 {fail refuse("root parent refused")}
+    path[0..i].clone()
+}
+pub fn ensure_file_parent(base:str,rel:str) needs {std.sys.Fs} fails {ClosureFault} {
+    let p=parent_of(rel)?
+    ensure_relative_dir(base,p)?
+}
+pub fn new_bytes(path:str,bytes:Vec<u8>) needs {std.sys.Fs} fails {ClosureFault} {
+    if !safe_parent(path) {fail refuse("unsafe output parent $path")}
+    let st=try std.sys.Fs.lstat(path)
+    if st is .Ok(_) {fail refuse("output exists $path")}
+    if st is .Err(e) && !(e.kind is .NotFound) {fail refuse("cannot inspect output $path")}
+    if !(try std.sys.Fs.write_atomic(path,bytes.view_of())).is_ok() {fail refuse("output write refused $path")}
+}
+pub fn compiler_environment(out:str,compiler:Executable) -> Vec<str> fails {ClosureFault} {
+    let parent=parent_of(compiler.path)?
+    ["PATH=/usr/bin:/bin","LC_ALL=C","HOME=$out/home","XDG_CACHE_HOME=$out/cache","TMPDIR=$out/tmp",
+     "BLOOD_DIR=$out","BLOOD_CACHE_DIR=$out/cache","BLOOD_STD_STORE=$parent/std-store",
+     "BLOOD_TOOLCHAIN=local","BLOOD_TOOLCHAIN_AUTO=0","BLOOD_JOBS=1","BLOOD_THREADS=1","BLOOD_QUERY_CACHE_MB=128"]
+}
+

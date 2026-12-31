@@ -1,0 +1,194 @@
+namespace heme_b2r_stage
+
+/// Parse only the first, exact line of known diagnostics. Unknown messages
+/// never authorize inclusion of source. Excerpts and suggestions are not
+/// scanned for arbitrary candidate names.
+pub fn first_line(text:str) -> str {
+    if std.text.find_sub_in(text,0,text.len(),"\n") is .Some(i) {text[0..i].clone()}else{text.clone()}
+}
+priv fn number(text:str) -> Option<u64> {
+    if text=="" {return .None}
+    for i in 0..text.len() {if !std.text.is_ascii_digit(text.byte(i)) {return .None}}
+    (try std.text.parse_u64(text)).ok()
+}
+priv struct Location {file:str,line:u64,column:u64}
+priv fn location(s:str) -> Option<Location> {
+    let bits=std.text.split(s,":")
+    if bits.len()!=3 || !safe_relative(bits[0]) {return .None}
+    let line=number(bits[1]) ?? return .None
+    let column=number(bits[2]) ?? return .None
+    .Some(Location{file:bits[0].clone(),line,column})
+}
+priv fn staged_index(files:Vec<StagedFile>,path:str) -> Option<u64> {
+    for i in 0..files.len() {if files[i].path==path {return .Some(i)}}
+    .None
+}
+priv fn unbound(text:str) -> Option<Requested> {
+    let prefix="[load] rejected unbound_name: "
+    if !text.starts_with(prefix) {return .None}
+    let body=text[prefix.len()..text.len()].clone()
+    let space=std.text.find_sub_in(body,0,body.len()," ") ?? return .None
+    let symbol=body[0..space].clone()
+    if !dotted(symbol) {return .None}
+    let tail=body[space+1..body.len()].clone()
+    let suggest="is not bound; did you mean "
+    if tail.starts_with(suggest) {
+        let stop=std.text.find_sub_in(tail,suggest.len(),tail.len(),"? ") ?? return .None
+        if stop==suggest.len() || std.text.contains(tail[suggest.len()..stop],"?") {return .None}
+        tail=tail[stop+2..tail.len()].clone()
+    }
+    if !tail.starts_with("(") {return .None}
+    let sep=std.text.find_sub_in(tail,1,tail.len(),") at ") ?? return .None
+    let file=tail[1..sep].clone()
+    if !safe_relative(file) {return .None}
+    let pos=location(tail[sep+5..tail.len()].clone()) ?? return .None
+    if pos.file!=file {return .None}
+    .Some(Requested{symbol,site:UseSite{file,line:pos.line,column:pos.column}})
+}
+priv fn associated(c:Catalog,live:Vec<StagedFile>,text:str) -> Option<Requested> {
+    let prefix="[check] rejected trait_impl: no trait impl providing `"
+    if !text.starts_with(prefix) {return .None}
+    let method_end=std.text.find_sub_in(text,prefix.len(),text.len(),"` for `") ?? return .None
+    let name=text[prefix.len()..method_end].clone()
+    if !ident(name) {return .None}
+    let owner_start=method_end+7u64
+    let owner_end=std.text.find_sub_in(text,owner_start,text.len(),"` (") ?? return .None
+    let owner=text[owner_start..owner_end].clone()
+    let ns="${c.spec.ns}."
+    if !dotted(owner) || !owner.starts_with(ns) || owner.len()==ns.len() {return .None}
+    let detail_start=owner_end+3u64
+    let detail_end=(try std.text.rfind(text,") at ")).ok() ?? return .None
+    if detail_end<=detail_start || !text.ends_with(")") {return .None}
+    let expr_start=std.text.find_sub_in(text,detail_end+5u64,text.len()," (expr ") ?? return .None
+    let pos=location(text[detail_end+5..expr_start].clone()) ?? return .None
+    let expr=number(text[expr_start+7..text.len()-1]) ?? return .None
+    if pos.line==0 || pos.column==0 {return .None}
+    let li=staged_index(live,pos.file) ?? return .None
+    let ci=file_index(c,pos.file) ?? return .None
+    let f=c.files[ci]
+    if f.call_error!="" {return .None}
+    let symbol="$owner.$name"
+    let hits=Set.new<str>()
+    let spellings=Vec.new<str>()
+    for x in f.call_sites {
+        if x.line!=pos.line || x.column!=pos.column {continue}
+        // Only a call indexed in the original AST and retained verbatim in
+        // the current byte mask can be an associated constructor candidate.
+        if x.end>live[li].source.len() || live[li].source[x.start..x.end]!=f.source[x.start..x.end] {continue}
+        if !hits.contains(x.spelling) {
+            let _=hits.insert(x.spelling.clone())
+            spellings.push(x.spelling.clone())
+        }
+    }
+    if spellings.len()!=1 || (spellings[0]!=symbol && spellings[0]!=symbol[ns.len()..symbol.len()]) {return .None}
+    .Some(Requested{symbol,site:UseSite{file:pos.file.clone(),line:pos.line,column:pos.column,
+                       associated_call:.Some(spellings[0].clone()),expr:.Some(expr)}})
+}
+/// The only two eligible diagnostic forms. Even a recognized name must be in
+/// a currently live source and positioned at the exact source line.
+pub fn requested(c:Catalog,live:Vec<StagedFile>,text:str) -> Option<Requested> {
+    let first=first_line(text)
+    if unbound(first) is .Some(r) {
+        let i=staged_index(live,r.site.file) ?? return .None
+        if !within_line(live[i].source,r.site.line,r.site.column) {return .None}
+        return .Some(r)
+    }
+    associated(c,live,first)
+}
+pub fn include_requested(c:Catalog,mut selected:Selection,diagnostics:Vec<str>) -> Round fails {ClosureFault} {
+    let live=materialize(c,selected)?
+    let report=Round{}
+    let uses=Vec.new<Requested>()
+    let names=Set.new<str>()
+    let ordered=Vec.new<str>()
+    for text in diagnostics {
+        if requested(c,live,text) is .Some(r) {
+            uses.push(r.clone())
+            if !names.contains(r.symbol) {let _=names.insert(r.symbol.clone());ordered.push(r.symbol.clone())}
+        } else {
+            report.other.push(first_line(text))
+        }
+    }
+    ordered.sort_by(|a:str,b:str|->Ordering{a.cmp(b)})
+    for symbol in ordered {
+        let sites=[r.site.clone() for r in uses if r.symbol==symbol]
+        let assoc=sites.any(|r|r.associated_call is .Some(_))
+        let found=choices(c,selected,symbol,assoc)
+        if found.parse_errors.len()!=0 || found.declarations.len()!=1 || contains_decl(selected.selected,found.declarations[0]) {
+            report.unresolved.push(Unresolved{symbol:symbol.clone(),uses:sites,
+                candidates:found.declarations.clone(),parse_errors:found.parse_errors.clone()})
+        } else {
+            let d=found.declarations[0].clone()
+            selected.selected.push(d.clone())
+            report.added.push(Added{symbol:symbol.clone(),uses:sites,definition:d})
+        }
+    }
+    selected.selected.sort_by(|a:Decl,b:Decl|->Ordering{compare_decl(a,b)})
+    report
+}
+/// Dynamic compiler JSON retains unknown fields; do not permit any duplicate
+/// key in a check status (the std.json.Value DOM otherwise keeps duplicates).
+pub fn unique_json(v:std.json.Value,depth:u64) -> bool {
+    if depth>64u64 {return false}
+    match v {
+        .Object {keys,values} => {
+            let seen=Set.new<str>()
+            if keys.len()!=values.len() {return false}
+            for i in 0..keys.len() {
+                if seen.contains(keys[i]) || !unique_json(values[i],depth+1u64) {return false}
+                let _=seen.insert(keys[i].clone())
+            }
+            true
+        },
+        .List {items} => {
+            for i in 0..items.len() {if !unique_json(items[i],depth+1u64) {return false}}
+            true
+        },
+        _ => true,
+    }
+}
+pub fn read_check(raw:str) -> CheckResult fails {ClosureFault} {
+    let dom=(try std.json.decode<std.json.Value>(raw)).ok() ?? fail refuse("invalid compiler check JSON")
+    if !unique_json(dom,0u64) {fail refuse("duplicate/invalid compiler JSON fields")}
+    let status=(try std.json.decode<CheckResult>(raw)).ok() ?? fail refuse("invalid compiler result shape")
+    if (status.stage!="load" && status.stage!="check") ||
+       (status.ok && (status.stage!="check" || status.diagnostics.len()!=0)) ||
+       (!status.ok && status.diagnostics.len()==0) {fail refuse("contradictory compiler status")}
+    status
+}
+pub fn final_check(c:Catalog,s:Selection,status:CheckResult) -> bool fails {ClosureFault} {
+    if !status.ok {return false}
+    let expected=if s.full_package {c.spec.ns.clone()}else{std.text.split(c.spec.ns,".")[0].clone()}
+    if status.packages.len()!=1 || status.packages[0]!=expected {fail refuse("compiler did not check exactly $expected")}
+    true
+}
+pub fn replay(c:Catalog,t:Transcript) -> ReplayReport fails {ClosureFault} {
+    validate_catalog(c)?
+    if t.version!=1 || t.origin!="archived-official-check" || t.rounds.len()==0 || t.rounds.len()>64u64 {
+        fail refuse("invalid archived transcript")
+    }
+    let selected=initial(c)?
+    let history=Vec.new<Round>()
+    for i in 0..t.rounds.len() {
+        let round=t.rounds[i]
+        let live=materialize(c,selected)?
+        if live.len()!=round.stage_files.len() || sha(round.check_json)!=round.check_sha256 {
+            fail refuse("recorded round provenance differs at $i")
+        }
+        for j in 0..live.len() {
+            if live[j].path!=round.stage_files[j].path || live[j].staged_sha256!=round.stage_files[j].sha256 {
+                fail refuse("recorded input stage differs at round $i, ${live[j].path}")
+            }
+        }
+        let status=read_check(round.check_json)?
+        if final_check(c,selected,status)? {
+            if i+1u64!=t.rounds.len() {fail refuse("extra transcript rounds after checked fixpoint")}
+            return ReplayReport{rounds:history,files:live,test_selection:test_selection(c,selected)}
+        }
+        let decision=include_requested(c,mut selected,status.diagnostics)?
+        if decision.added.len()==0 {fail refuse("dependency closure made no progress in round $i: ${std.json.encode(decision)}")}
+        history.push(decision)
+    }
+    fail refuse("transcript ended without checked fixpoint")
+}
+

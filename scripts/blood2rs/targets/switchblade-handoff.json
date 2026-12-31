@@ -1,0 +1,9 @@
+{
+  "name": "switchblade-handoff",
+  "revision": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "namespace": "ui_handoff",
+  "package": "libs/ui_handoff",
+  "roots": [
+    "@package"
+  ]
+}

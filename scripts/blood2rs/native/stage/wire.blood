@@ -1,0 +1,171 @@
+namespace heme_b2r_stage
+
+/// Closed input schemas. Duplicate recognized fields and unknown fields are
+/// rejected by the std.Json derive. A catalog is a source-verified index, never
+/// a claimed closure: the Blood core supplies all selection decisions.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Spec {
+    pub name:str
+    pub revision:str
+    pub package:str
+    @std.Json(rename: "namespace")
+    pub ns:str
+    pub roots:Vec<str>
+}
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Span {pub start:u64,pub end:u64}
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Decl {
+    pub path:str
+    pub start:u64
+    pub end:u64
+    pub kind:str
+    pub name:str
+    @std.Json(rename: "namespace")
+    pub ns:str
+}
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct CallSite {
+    pub line:u64
+    pub column:u64
+    pub start:u64
+    pub end:u64
+    pub spelling:str
+}
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct SourceFile {
+    pub path:str
+    pub source:str
+    pub original_sha256:str
+    pub namespaces:Vec<Span>
+    pub declarations:Vec<Decl>
+    pub parse_error:str
+    pub call_sites:Vec<CallSite>
+    pub call_error:str
+    pub test_indexed:bool
+    pub index_report_sha256:str=""
+    pub unpositioned_calls:u64=0
+}
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct ManifestFile {
+    pub path:str
+    pub source:str
+    pub original_sha256:str
+}
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Catalog {
+    pub version:u64
+    pub producer:str
+    pub spec:Spec
+    pub files:Vec<SourceFile>
+    pub manifests:Vec<ManifestFile>
+    pub package_manifest_sha256:str
+    pub indexer_sha256:str=""
+}
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct FileHash {pub path:str,pub sha256:str}
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct ReplayRound {
+    pub stage_files:Vec<FileHash>
+    pub check_sha256:str
+    pub check_json:str
+}
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Transcript {pub version:u64,pub origin:str,pub rounds:Vec<ReplayRound>}
+
+/// More fields are intentionally accepted in the compiler's versioned query
+/// output, but every nested JSON object is checked for duplicate keys first.
+@derive(std.Json)
+pub struct CheckResult {
+    pub ok:bool
+    pub stage:str
+    pub packages:Vec<str>
+    pub diagnostics:Vec<str>
+}
+@derive(std.Json)
+pub struct UseSite {
+    pub file:str
+    pub line:u64
+    pub column:u64
+    @std.Json(omit_empty)
+    pub associated_call:Option<str>=.None
+    @std.Json(omit_empty)
+    pub expr:Option<u64>=.None
+}
+pub struct Requested {
+    pub symbol:str
+    pub site:UseSite
+}
+@derive(std.Json)
+pub struct Added {
+    pub symbol:str
+    pub uses:Vec<UseSite>
+    pub definition:Decl
+}
+@derive(std.Json)
+pub struct Unresolved {
+    pub symbol:str
+    pub uses:Vec<UseSite>
+    pub candidates:Vec<Decl>
+    pub parse_errors:Vec<str>
+}
+@derive(std.Json)
+pub struct Round {
+    pub added:Vec<Added>=[]
+    pub unresolved:Vec<Unresolved>=[]
+    pub other:Vec<str>=[]
+}
+@derive(std.Json)
+pub struct StagedFile {
+    pub path:str
+    pub source:str
+    pub root:bool
+    pub original_sha256:str
+    pub staged_sha256:str
+    pub bytes:u64
+    pub declarations:Vec<Decl>
+}
+@derive(std.Json)
+pub struct TestSelection {
+    pub original_sha256:str
+    pub whole_file:bool=false
+    pub selected:Vec<Decl>
+    pub unselected:Vec<Decl>
+}
+@derive(std.Json)
+pub struct ReplayReport {
+    pub version:u64=1
+    pub origin:str="archived-official-check"
+    pub checked_live:bool=false
+    pub reproduced_final_check:bool=true
+    pub rounds:Vec<Round>
+    pub files:Vec<StagedFile>
+    pub test_selection:Map<str,TestSelection>
+}
+pub struct Selection {
+    pub whole:Vec<str>=[]
+    pub entries:Vec<Decl>=[]
+    pub selected:Vec<Decl>=[]
+    pub test_files:Vec<str>=[]
+    pub full_package:bool=false
+    pub test_helpers:bool=false
+}
+pub struct Choices {
+    pub declarations:Vec<Decl>=[]
+    pub parse_errors:Vec<str>=[]
+}
+pub struct ClosureFault {
+    pub detail:str
+}
+pub fn refuse(detail:str) -> ClosureFault {ClosureFault{detail:detail.clone()}}
+

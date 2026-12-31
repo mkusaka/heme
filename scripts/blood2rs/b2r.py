@@ -66,12 +66,13 @@ def snake(s):
 
 JOBS=int(os.environ.get('B2R_JOBS','2'))
 def _parse1(a):
-    f,sig,p=a[:3]
+    f,sig,p,*rest=a
+    strict=bool(rest and rest[0])
     if os.path.exists(p): return None
     import signal
     def late(*_): raise SyntaxErr('time limit')
     signal.signal(signal.SIGALRM,late);signal.alarm(120);sys.setrecursionlimit(20000)
-    try: r=parse_file(f,sig)
+    try: r=parse_file(f,sig,strict=strict)
     except Exception as x: r=str(x)[:120] or type(x).__name__
     signal.alarm(0)
     if r=='time limit': print('parsing took too long:',f,file=sys.stderr)
@@ -80,7 +81,7 @@ def _parse1(a):
     os.replace(t,p)
 def digest(f):
     import hashlib
-    return hashlib.sha1(open(f,'rb').read()).hexdigest()[:12]
+    with open(f,'rb') as source: return hashlib.sha1(source.read()).hexdigest()[:12]
 def own_break(pre,b):
     """Whether the text `b` of a loop with the label in `pre` has a `break` of that loop. Without one, what stands behind a `loop` cannot be reached."""
     at=[];last=0;own=re.search(r"('\w+): $",pre)
@@ -91,20 +92,22 @@ def own_break(pre,b):
         elif t==';': last=m.end()
         elif t.startswith('break') and (m[1]==own[1] if m[1] and own else not m[1] and not any(at)): return True
     return False
-def cached(key,files,sig=False):
+def cached(key,files,sig=False,strict=False):
     """The syntax trees of `files`. Every copy of the converter shares them: a tree is named after the contents of
     the parser and of the source. `B2R_CACHE` moves the directory, `B2R_JOBS` sets the number of workers."""
     from multiprocessing import Pool
     c=os.path.join(paths.CACHE,digest(os.path.join(HERE,'bparse.py')));os.makedirs(c,exist_ok=True)
-    jobs=[(f,sig,os.path.join(c,('sig_' if sig else '')+os.path.relpath(f,ROOT).replace('/','+')+'.'+digest(f))) for f in files]
+    jobs=[(f,sig,os.path.join(c,('strict_' if strict else '')+('sig_' if sig else '')+os.path.relpath(f,ROOT).replace('/','+')+'.'+digest(f)),strict) for f in files]
     old=[a for a in jobs if not os.path.exists(a[2])]
     if len(old)>4 and JOBS>1:
         with Pool(JOBS) as p: p.map(_parse1,old,chunksize=1)
     else: [_parse1(a) for a in old]
     r=[]
-    for f,_,p in jobs:
-        v=pickle.load(open(p,'rb'));n=os.path.relpath(f,ROOT)
+    for f,_,p,_ in jobs:
+        with open(p,'rb') as cache: v=pickle.load(cache)
+        n=os.path.relpath(f,ROOT)
         if isinstance(v,str):
+            if strict: raise SyntaxErr(f'{n}: {v}')
             if not sig and not(n.startswith(('std/','pkg/verify/')) and 'quote' in open(f).read()): raise SyntaxErr(f'{n}: {v}')
             print('file without signatures:' if not n.startswith('std/') else 'std file without signatures:',n,v,file=sys.stderr);continue
         r.append((n,v))
@@ -121,14 +124,15 @@ def load():
         if CONF.std: STDTOKS[n]=v[1]
     pkg={}
     if CONF.std: return std,{},{}
+    strict=os.environ.get('B2R_STRICT_SOURCE')=='1'
     for d in CONF.src:
-        for f,x in cached(d.replace('/','_'),sources(d,True,CONF.skip)): pkg[os.path.relpath(f,d)]=x
+        for f,x in cached(d.replace('/','_'),sources(d,True,CONF.skip),strict=strict): pkg[os.path.relpath(f,d)]=x
     for d in CONF.src:
         x=os.path.join(EXPANDED,d)
         if os.path.isdir(x):
             fs=sorted(glob.glob(x+'/**/*.blood',recursive=True))
-            for f,v in cached('exp_'+d.replace('/','_'),fs): pkg['expanded/'+os.path.relpath(os.path.join(ROOT,f),x)]=v
-    ext={n:cached('ext_'+n,sources(*EXTDIR.get(n,('pkg/'+n,False)))) for n in CONF.ext}
+            for f,v in cached('exp_'+d.replace('/','_'),fs,strict=strict): pkg['expanded/'+os.path.relpath(os.path.join(ROOT,f),x)]=v
+    ext={n:cached('ext_'+n,sources(*EXTDIR.get(n,('pkg/'+n,False))),strict=strict) for n in CONF.ext}
     return std,pkg,ext
 def qual(t,ns,names):
     """The types of package `ns` get its name in front, so that they differ from the program's own."""
@@ -166,7 +170,18 @@ def localize(it,ns,names):
         if isinstance(v,tuple): return type(v)(go(x) for x in v) if type(v) is tuple else v
         return v
     go(it)
-def ROOTNS(): return {'std','bind',CONF.ns,*CONF.ext}
+def package_prefix(parts):
+    # Blood package namespaces may themselves contain dots. Match the
+    # longest declared package, not just its first namespace component
+    # (plugin.host must not be mistaken for the plugin dependency).
+    names=(CONF.ns,*CONF.ext)
+    hits=[n for n in names if list(parts[:len(n.split('.'))])==n.split('.')]
+    return max(hits,key=lambda n:len(n.split('.'))) if hits else None
+def own_path(parts): return package_prefix(parts)==CONF.ns
+def external_package(parts):
+    n=package_prefix(parts)
+    return n if n in CONF.ext else None
+def ROOTNS(): return {'std','bind',*(n.split('.')[0] for n in (CONF.ns,*CONF.ext))}
 # names of heme-rt that rules use without a path
 RTNAMES='Str Tape buf_reserve bytes_reserve NotFound Malformed Overflow bytes_to_str copy_bytes copy_into copy_within insert_at load_u16_be load_u16_le load_u32_be load_u32_le load_u64_be load_u64_le mul_hi remove_at set_at store_u16_be store_u16_le store_u32_be store_u32_le store_u64_be store_u64_le swap_remove_at Bytes Os target_os now_ns Scoped AllocBudget AnyError TestResult heap_allocs I16x16 I16x8 U16x16 I32x8 I8x16 I8x32 M16x16 M16x8 M32x4 M32x8 M8x16 M8x32 M8x64 U32x4 U32x8 U8x16 U8x32 U8x64 write_spare DenseId'.split()
 OWNTYPES={'Ordering','Vec','Bytes','Option','Result','VecDeque'}
@@ -239,13 +254,78 @@ def _escapes(n):
         if n.k in('closure','try','catch'): return n.k=='catch' and any(_escapes(a) for a in getattr(n,'arms',None) or [])
         return any(_escapes(v) for k,v in n.__dict__.items() if k not in('com','tail','trail','ty','targs'))
     return isinstance(n,(list,tuple)) and any(_escapes(x) for x in n)
+def namespace_collision_needed(pkg):
+    """Detect source collisions that the legacy flat index cannot preserve.
+
+    The bounded canonical bridge runs only for a collision requiring it.
+    Keep existing test-helper namespace dispatch and ordinary Heme generation
+    unchanged; private bindings in different production files must not be
+    silently merged even when their canonical path is the same.
+    """
+    groups=collections.defaultdict(list)
+    for file,(items,_) in pkg.items():
+        for it in items:
+            if it.k not in ('struct','enum','alias','const','fn'):continue
+            parts=it.name.split('.')
+            if it.k=='fn' and len(parts)>1 and parts[-2][:1].isupper():continue
+            short=parts[-1]
+            # Types/aliases have one spelling even across test namespaces;
+            # old test-only free functions are dispatched by World.enter.
+            production=not file.endswith('_tests.blood')
+            space='value' if it.k in ('fn','const') else 'type'
+            full=it.name if it.name.startswith(it.ns+'.') else '.'.join(x for x in (it.ns,it.name) if x)
+            private_file=file if getattr(it,'vis','')=='priv' else ''
+            groups[(space,rn(short))].append((full,private_file,production))
+    for (space,_),rows in groups.items():
+        if space=='value':rows=[r for r in rows if r[2]]
+        if len({r[:2] for r in rows})>1:return True
+    return False
+
+
+def lower_strict_namespace(pkg,conf,root):
+    """Apply the bounded, checked-source namespace bridge, before indexing."""
+    from pathlib import Path
+    from namespace_lower import SourceInput,lower_package,LoweringError
+    if conf.ext or conf.shared:
+        raise LoweringError('cross-package/shared namespace rename requires checked dependency alias propagation')
+    if any(f.startswith('expanded/') for f in pkg):
+        raise LoweringError('namespace rename of compiler-expanded source is not available')
+    data=[];files={}
+    for file,(items,_) in pkg.items():
+        found=[(Path(src)/file).as_posix() for src in conf.src if (Path(root)/src/file).is_file()]
+        if len(found)!=1:raise LoweringError('ambiguous original byte source: '+file)
+        rel=found[0]
+        files[rel]=file
+        data.append(SourceInput(rel,(Path(root)/rel).read_bytes(),items,conf.ns))
+    lowered=lower_package(data,preserve_show_names=True)
+    if not lowered.aliases:raise LoweringError('source collision has no reviewed alias allocation')
+    if set(lowered.aliases.values()) & (set(RTNAMES)|PRIM|KW):
+        raise LoweringError('namespace alias conflicts with reserved runtime identifier')
+    for path,items in lowered.items.items():
+        file=files[path]
+        pkg[file]=(list(items),pkg[file][1])
+    return lowered,files
+
+
 class World:
     def through(s):
         """A callback without `fails` in its type may still fail, and then the failure passes through the function that calls it. Such a
         function gets the error as a parameter, and the calls on the way a `?`. All other calls of it stay as they are."""
         ix=collections.defaultdict(list);s.passes=set();E=('path','E9',[])
         # A crate that uses the package has to know its signatures: they are kept beside the converter.
-        import json;at=os.path.join(os.path.dirname(os.path.abspath(__file__)),'passes.json');kept=json.load(open(at)) if os.path.exists(at) else {}
+        import json
+        if os.environ.get('B2R_STRICT_SOURCE')=='1':
+            # External target staging must never update tracked generator
+            # metadata. A shared staged file keeps package-graph callback
+            # discoveries local to this new exact-input workspace.
+            made=os.environ.get('B2R_MADE')
+            at=os.path.join(made,'callback-passes.json') if made else None
+        else:
+            at=os.path.join(os.path.dirname(os.path.abspath(__file__)),'passes.json')
+        kept={}
+        if at and os.path.exists(at):
+            with open(at,encoding='utf-8') as file:
+                kept=json.load(file)
         for fs in s.ext.values():
             for _,v in fs:
                 for i in v[0]:
@@ -288,10 +368,24 @@ class World:
         if s.passes:
             for i in its:
                 if i.k=='fn' and i.name in s.passes: kept[f'{i.ns}|{i.name}']=[p.name for p in i.params if p.ty and p.ty[0]=='fn' and p.ty[3]==E]
-            json.dump(kept,open(at,'w'),indent=1,sort_keys=True)
+            if at:
+                with open(at,'w',encoding='utf-8') as file: json.dump(kept,file,indent=1,sort_keys=True)
     def __init__(s):
         s.grown=CONF.grown
-        s.std,s.pkg,s.ext=load();s.testtraits();s.through()
+        s.std,s.pkg,s.ext=load()
+        if os.environ.get('B2R_CHECKED_FACTS'):
+            from checked_facts import snapshot_source_nodes
+            s.original_source_nodes={f:snapshot_source_nodes(v[0],walk) for f,v in s.pkg.items()}
+        s.canonical_routes=None
+        if os.environ.get('B2R_CANONICAL_CATALOG'):
+            from canonical_routes import configured
+            s.canonical_routes=configured(s,CONF,ROOT)
+        s.namespace_lowering=None
+        if not CONF.std and os.environ.get('B2R_STRICT_SOURCE')=='1' and namespace_collision_needed(s.pkg):
+            from namespace_lower import LoweringError
+            try:s.namespace_lowering,s.namespace_source_files=lower_strict_namespace(s.pkg,CONF,ROOT)
+            except LoweringError as exc:raise SystemExit('canonical namespace lowering refused: '+str(exc)) from exc
+        s.testtraits();s.through()
         for f,its in s.std:
             for it in its:
                 if it.ns=='bind' and not f.endswith('_tests.blood'): it.ns='std.bind'
@@ -321,6 +415,7 @@ class World:
             if not f.endswith('_tests.blood'): s.index(s.pkg[f][0],f,True)
         for f in s.pkg:
             if f.endswith('_tests.blood'): s.index(s.pkg[f][0],f,True)
+        s.bind_service_helpers()
         own=collections.defaultdict(set)
         for q in s.stdt:
             a,n=q.rsplit('.',1)
@@ -383,7 +478,7 @@ class World:
                 if any(s.borrows(t) for t in ts): s.lt.add(n);ch=True
     def testtraits(s):
         ty=[it for f in s.pkg for it in s.pkg[f][0] if it.k in('struct','enum')];short=collections.Counter(it.name.split('.')[-1] for it in ty)
-        long={it.name:it.name.replace('.','') for it in ty if '.' in it.name and it.name.split('.')[0]!=CONF.ns and short[it.name.split('.')[-1]]>1}
+        long={it.name:it.name.replace('.','') for it in ty if '.' in it.name and not own_path(it.name.split('.')) and short[it.name.split('.')[-1]]>1}
         def chain(x):
             if x.k=='name': return x.v
             if x.k=='dot' and isinstance(x.e,N): c=chain(x.e);return c and c+'.'+x.name
@@ -469,7 +564,7 @@ class World:
         return s.deepset
     def callee(s,p,ns):
         """the function that the path `p` names in the namespace `ns`"""
-        return s.fn.get('.'.join(p)) or s.fn.get(ns+'.'+p[-1]) or (s.fn.get(p[-1]) if len(p)==1 or p[0]==CONF.ns else None) or (s.meth.get((p[-2],p[-1])) if len(p)>1 else None)
+        return s.fn.get('.'.join(p)) or s.fn.get(ns+'.'+p[-1]) or (s.fn.get(p[-1]) if len(p)==1 or own_path(p) else None) or (s.meth.get((p[-2],p[-1])) if len(p)>1 else None)
     def writes(s,f,i):
         """The fields of its parameter `i` that `f` may change, `*` for all of them."""
         if not hasattr(s,'wrote'): s.wrote={}
@@ -528,7 +623,7 @@ class World:
                     f=s.fn.get('std.u64.'+n.f.name)
                     if f is not None and f.body is not None and id(f) not in seen: seen.add(id(f));f.constfn=True;q.append((f,getattr(f,'ns','')))
                 if e.k!='name': continue
-                p.insert(0,e.v);f=s.fn.get('.'.join(p)) or s.fn.get(ns+'.'+p[-1]) or (s.fn.get(p[-1]) if len(p)==1 or p[0]==CONF.ns else None) or (s.meth.get((p[-2],p[-1])) if len(p)>1 and p[-2] in s.user else None)
+                p.insert(0,e.v);f=s.fn.get('.'.join(p)) or s.fn.get(ns+'.'+p[-1]) or (s.fn.get(p[-1]) if len(p)==1 or own_path(p) else None) or (s.meth.get((p[-2],p[-1])) if len(p)>1 and p[-2] in s.user else None)
                 if f is None or id(f) in seen or f.body is None: continue
                 seen.add(id(f));f.constfn=True;q.append((f,getattr(f,'ns','')))
         s.lazy=set()
@@ -612,6 +707,19 @@ class World:
                     if len(ps)>=2 and ps[-2][:1].isupper(): s.meth[(ns+'.'+ps[-2],ps[-1])]=it;it.full=ns+'.'+ps[-2]+'.'+ps[-1]
                     else: it.full=ns+'.'+n
                     s.fn[it.full]=it
+                elif it.k=='service' and not it.ext and not CONF.std and os.environ.get('B2R_STRICT_SOURCE')=='1':
+                    # Generated dependencies expose both direct dispatch and
+                    # helper functions through the same lower-case module.
+                    owner=ns+'.'+n
+                    s.svcs.add(owner)
+                    for fn in it.fns:
+                        fn.file=f;fn.user=False;fn.internal=False
+                        fn.full=owner+'.'+fn.name.split('.')[-1]
+                        for p in fn.params:
+                            p.ty=q(p.ty)
+                            if getattr(p,'default',None) is not None: p.default=qualdef(p.default,ns,names)
+                        fn.ret=q(fn.ret);fn.fails=[q(t) for t in fn.fails]
+                        s.fn[fn.full]=fn
                 elif it.k=='const': it.ty=q(it.ty);s.const[ns+'.'+n]=it
                 elif it.k=='alias': s.alias[ns+'.'+n]=q(it.ty)
                 elif it.k=='trait':
@@ -639,7 +747,8 @@ class World:
     def derived(s,n): return any(it.k=='impl' and s.norm(it.forty)[:2]==('path',n) for f in s.pkg if f.startswith('expanded/') for it in s.pkg[f][0])
     def tkey(s,p):
         """The table key of the type that the names `p` spell."""
-        if p and p[0] in s.ext: return p[0]+'.'+p[-1]
+        ext=external_package(p)
+        if ext: return ext+'.'+p[-1]
         if p and p[0]=='std' and p[-1] in s.user and len(p)>1 and (len(p)==2 or '.'.join(p) not in s.stdt): return 'std.'+p[-1]
         if p and p[0]=='std' and len(p)>2:
             q='.'.join(p);it=s.stdt.get(q);n=p[-1]
@@ -649,12 +758,42 @@ class World:
                 return q
         return p[-1] if p else ''
     refrule={};used=set();stdtrait={};stdimpl={}
+    def bind_service_helpers(s):
+        """A function on a service is a helper, not an overridable layer method.
+
+        Keep each body with its own source file (comments, facts, test cfg).
+        Its crate-private module allows the service module to re-export the
+        normal function without leaking an extra public top-level API.
+        """
+        if CONF.std or os.environ.get('B2R_STRICT_SOURCE')!='1': return
+        owners={}
+        for its,_ in s.pkg.values():
+            for it in its:
+                if it.k!='service' or it.ext: continue
+                name=it.name.split('.')[-1]
+                full=it.name if '.' in it.name or not it.ns else it.ns+'.'+name
+                if full in owners or (name in s.service and s.service[name].user and s.service[name] is not it):
+                    raise ValueError('ambiguous service owner: '+full)
+                owners[full]=s.svcfull[full]=s.service[name]=it
+                it.helpers={}
+        if not owners: return
+        for its,_ in s.pkg.values():
+            for it in its:
+                if it.k!='fn' or '.' not in it.name: continue
+                owner,_,name=it.full.rpartition('.')
+                sv=owners.get(owner)
+                if sv is None: continue
+                if name in sv.helpers or any(f.name.split('.')[-1]==name for f in sv.fns):
+                    raise ValueError('ambiguous service function: '+it.full)
+                short=owner.split('.')[-1]
+                it.service_module=f'__b2r_extension_{len(short)}_{short}_{name}'
+                sv.helpers[name]=it
     def svc_of(s,p,ns=''):
         """The service that the names `p` spell, if they spell one."""
         q='.'.join(p)
         for k in (q,ns+'.'+q if ns else q):
             if k in s.svcfull: return s.svcfull[k]
-        v=s.service.get(p[-1]);return v if v and v.user and (len(p)==1 or p[0]==CONF.ns) else None
+        v=s.service.get(p[-1]);return v if v and v.user and (len(p)==1 or own_path(p)) else None
     def foreign(s,p,ns=''):
         """The `extern service` that the names `p` spell: functions of the C library, in `rt::raw`."""
         v=s.svc_of(p,ns);return v if v and getattr(v,'foreign',False) and not getattr(v,'user',False) else None
@@ -678,7 +817,8 @@ class World:
         if q[0]=='std' and len(q)>=3 and q[-2] not in OWNTYPES and q[-2][:1].isupper() and '.'.join(q[:-1]) in s.stdt:
             k=s.tkey(q[:-1]);return ('rt::'+k if '.' not in k else 'rt::'+k.split('.',1)[1].replace('.','::'))+'::'+rn(q[-1])
         p=[modname(x) if '.'.join(full.split('.')[:i+1]) in s.svcs else x for i,x in enumerate(full.split('.'))]
-        if p[0] in s.ext: return s.ext_crate(p[0])+'::'+'::'.join(rn(x) for x in p[1:])
+        ext=external_package(q)
+        if ext:return s.ext_crate(ext)+'::'+'::'.join(rn(x) for x in p[len(ext.split('.')):])
         return 'rt::'+'::'.join(x+'_' if x in PRIM or x=='str' else x.lower()+'_' if x in OWNTYPES else rn(x) for x in p[1:])
     def ext_crate(s,n): return CONF.ext[n]
     def index(s,its,f,user):
@@ -903,7 +1043,7 @@ def apart(b,root):
 class Emit:
     def __init__(s,w,file):
         s.w=w;s.file=file;s.items,s.toks=w.pkg[file];s.done=set();s.env=[{}];s.fc=None;s.lab=0;s.used_labels=set();s.pre=[];s.muts=set()
-        s.tests=file.endswith('_tests.blood');s.litstr=file in('fts5/fts5_tests.blood','sql_dropin_tests.blood')
+        s.field_fold_proofs=[];s.rewrite_records=[];s.tests=file.endswith('_tests.blood');s.litstr=file in('fts5/fts5_tests.blood','sql_dropin_tests.blood')
     # ------- comments
     def com(s,coms):
         out=[]
@@ -975,6 +1115,8 @@ class Emit:
             return n
         if n.startswith('std.') and n.split('.')[1] in PRIM: s.w.used.add('type '+n);return 'rt::'+n.split('.')[1]+'_::'+n.split('.')[-1]
         if n in s.w.stdt: s.w.used.add('type '+(n if n.count('.')>1 else n.split('.')[1]))
+        ext=external_package(n.split('.'))
+        if ext:return CONF.ext[ext]+'::'+n[len(ext)+1:].replace('.','::')
         a,b=n.split('.',1);return ('rt' if a=='std' else CONF.ext[a])+'::'+b.replace('.','::')
     def constn(s,e):
         if e.k=='int': return e.v
@@ -1183,12 +1325,209 @@ class Emit:
     def ex(s,e,exp=None):
         if isinstance(e,R): return e  # already written
         exp=s.w.norm(exp) if exp and not isinstance(exp,Hold) else exp
+        # Checked facts are loaded only on explicit request. The ordinary
+        # source path is still the baseline when no exact site is available.
+        checked=getattr(s.w,'checked',None);choice=None;hint=None;ground=None;caller=None
+        if checked is not None:
+            from checked_facts import item_name,ground_type
+            item=getattr(s,'current_item',None)
+            caller=item_name(s.curfn if item is None or item.k in ('fn','test') else item) or item_name(item)
+            choice=checked.choose(s.file,e,caller)
+            if choice and choice.ty is not None and e.k in ('int','float','char','bool','bin','un','paren','call','name','dot'):
+                hint=P(choice.ty);exp=hint
+            elif (choice and choice.raw_ty and exp is None
+                    and e.k in ('list','tuple','lit','var','compr')
+                    and any(r.get('kind')=='expression_value' for r in choice.rows)):
+                # These constructors have explicit contextual-type slots in
+                # the old emitter; carry concrete compiler types only when
+                # all nominal identities/arity are known in this World.
+                namespace=getattr(s.curfn,'ns',None) or getattr(item,'ns',None) or s.ns
+                ground=ground_type(choice.raw_ty,s.w,namespace)
+                if ground is not None:
+                    exp=ground
         if exp and exp[0]=='view' and e.k not in('name',): exp2=exp
         m=getattr(s,'x_'+e.k,None)
         if not m: s.warn(f'expr {e.k}',getattr(e,'line',0));return R(f'todo_{e.k}!()',exp)
-        r=m(e,exp)
+        r=s.checked_call(e,exp,choice,caller) if choice and e.k=='call' else None
+        if r is None: r=m(e,exp)
+        if hint is not None:
+            from checked_facts import require
+            actual=r.t[1] if r.t and r.t[0]=='view' else r.t
+            require(actual==hint or actual==NEVER,
+                    f'{choice.key}: emitted scalar {actual!r} disagrees with checked {choice.ty}')
+            checked.use_scalar(choice)
+        if ground is not None:
+            from checked_facts import require
+            require(r.t==ground or r.t==NEVER,
+                    f'{choice.key}: emitted constructor type disagrees with checked {choice.raw_ty}')
+            checked.use_type(choice)
         if getattr(e,'mv',None) is True: r.moved=True
         return r
+    def checked_call(s,e,x,choice,caller):
+        """Conservative compiler-resolved lowering, never invent a move or clone.
+
+        Review one intrinsic contract at a time. A resolved ordinary function
+        is only routed when the existing declaration and compiler binders
+        agree and the Rust emission is a plain direct function call.
+        """
+        from checked_facts import require,FactsError,SYMBOL,scalar_name
+        c=s.w.checked
+        f=e.f
+        intrinsics={
+            'f32_sqrt':('f32','sqrt'), 'f64_sqrt':('f64','sqrt'),
+            'F32Sqrt':('f32','sqrt'), 'F64Sqrt':('f64','sqrt'),
+        }
+        if choice.intrinsic in intrinsics:
+            ty,method=intrinsics[choice.intrinsic]
+            require(choice.ty==ty,f'{choice.key}: intrinsic result type disagrees with {ty}')
+            p=s.path(f)
+            if p in (['std',ty,method],[ty,method]) and len(e.args)==1 and not e.args[0].name and not e.args[0].mode:
+                arg=e.args[0].e
+            elif f.k=='dot' and f.name==method and p is None and not e.args:
+                arg=f.e
+            else:
+                raise FactsError(f'{choice.key}: unsupported reviewed intrinsic shape')
+            # Checked operand data, when present, must agree with the
+            # intrinsic's fixed scalar contract.
+            for row in choice.rows:
+                if row.get('kind')=='intrinsic':
+                    args=row.get('args')
+                    require(isinstance(args,list) and len(args)==1 and isinstance(args[0],dict)
+                            and scalar_name(args[0].get('ty'))==ty and args[0].get('mode')=='view',
+                            f'{choice.key}: intrinsic argument contract mismatch')
+                    require(row.get('intrinsic_total',True) is True and row.get('intrinsic_deterministic',True) is True,
+                            f'{choice.key}: intrinsic totality/determinism contradiction')
+            value=s.rv(s.ex(arg,P(ty)))
+            require(value.t==P(ty) and value.fal is None,
+                    f'{choice.key}: intrinsic operand does not have checked {ty}')
+            c.use_route(choice)
+            return R(f'{ty}::{method}({value.c})',P(ty))
+        trait=s.checked_trait(e,x,choice)
+        if trait is not None:
+            return trait
+        name=choice.callee
+        # Ordinary free function: only the actual existing source symbol and
+        # v1 checked direct-call binder proof may influence code generation.
+        if name is None or not SYMBOL.fullmatch(name) or f.k!='name' or s.find(f.v) is not None:
+            return None
+        if name.split('.')[-1]!=f.v:
+            return None
+        matches={id(d):d for d in s.w.fn.values() if getattr(d,'full',None)==name}
+        if len(matches)!=1:
+            return None  # ambiguous or external adapter; keep ordinary diagnostics
+        d=next(iter(matches.values()))
+        if not d.user or s.w.fn.get(f.v) is not d or getattr(d,'internal',False):
+            return None
+        if e.targs or d.gen or len(e.args)!=len(d.params) or any(a.name for a in e.args):
+            return None
+        row=c.direct_call(choice,caller)
+        if row is None:
+            return None
+        require(len(row['args'])==len(d.params),f'{choice.key}: checked arity mismatch')
+        for a,p,v in zip(e.args,d.params,row['args']):
+            mode=p.mode or 'view'
+            require(isinstance(v,dict) and v.get('mode')==mode,
+                    f'{choice.key}: compiler binder disagrees with source declaration')
+            if a.mode:
+                require(a.mode==p.mode,f'{choice.key}: explicit source access disagrees with binder')
+            pt=s.w.norm(p.ty)
+            if pt and pt[0]=='path' and pt[1] in PRIM:
+                require(scalar_name(v.get('ty'))==pt[1],f'{choice.key}: checked argument type mismatch')
+        c.ownership_guards.add(choice.key)
+        expected=s.w.norm(d.ret)
+        if expected and expected[0]=='path' and expected[1] in PRIM:
+            require(scalar_name(row.get('result'))==expected[1],f'{choice.key}: checked return type mismatch')
+        # Error union translation is not a by-value or scalar adjustment.
+        # Keep failing-call emission on the existing path until supported.
+        require(bool(d.fails)==bool(row['fails']),f'{choice.key}: disagreement about call failures')
+        if d.fails:
+            return None
+        canonical=getattr(s.w,'canonical_routes',None)
+        if canonical is not None: canonical.direct(s.file,e,caller,name,choice,d)
+        cs,rt,fal,_=s.callsig(d,e.args,e,x,targs=e.targs)
+        c.use_route(choice)
+        return s.retkind(R(s.hoisted(f'{rn(f.v)}({", ".join(cs)})'),rt,fal=fal),d)
+    def checked_trait(s,e,x,choice):
+        """A concrete, non-generic user trait on a Copy receiver.
+
+        Select the compiler's exact trait/member, not the last method name
+        encountered by the source heuristic. Non-Copy receivers, arbitrary
+        trait bounds and error/ownership translation remain unlowered.
+        """
+        from checked_facts import require,ground_type,scalar_name
+        f=e.f
+        rows=[r for r in choice.rows if r.get('phase')=='checked' and r.get('callee_kind')=='trait_op']
+        if len(rows)!=1 or f.k!='dot' or f.e.k!='name' or s.path(f) is not None or e.targs or any(a.name or a.mode for a in e.args):
+            return None
+        row=rows[0];full=row.get('trait_name');member=row.get('member');args=row.get('args')
+        if not isinstance(full,str) or type(member) is not int or not isinstance(args,list) or len(args)!=len(e.args)+1:
+            return None
+        if row.get('callee')!=full+'.'+f.name or choice.callee!=row.get('callee'):
+            return None
+        if any(not isinstance(a,dict) or a.get('mode')!='view' for a in args):
+            return None
+        evidence=row.get('evidence')
+        if not isinstance(evidence,list) or not evidence or any(not isinstance(r,dict) or r.get('kind')!='impl' or not r.get('definition') or r.get('inner') for r in evidence):
+            return None
+        def fullname(it):
+            n=it.tr[1]
+            return n if n.startswith(it.ns+'.') else '.'.join(z for z in (it.ns,n) if z)
+        traits=[it for items,_ in s.w.pkg.values() for it in items if it.k=='trait' and fullname(it)==full]
+        if len(traits)!=1:
+            return None
+        tr=traits[0];name=tr.tr[1].split('.')[-1]
+        require(0<=member<len(tr.fns),f'{choice.key}: checked trait member outside declaration')
+        d=tr.fns[member]
+        require(d.name==f.name,f'{choice.key}: checked trait member disagrees with source method')
+        if tr.tr[2] or getattr(tr,'gen',[]) or name not in s.w.traits or name in ('Eq','Ord','Hash','Show','Name','Json','Iter','Ordinal','Copy','Clone','Default'):
+            return None
+        if d.gen or d.fails or len(d.params)!=len(args) or d.params[0].ty!=P('Self') or any(p.mode for p in d.params):
+            return None
+        # The exact checked receiver and ordinary local binding must agree.
+        # We only use UFCS when the actual generated user impl is unique.
+        local=s.find(f.e.v)
+        if local is None:
+            return None
+        ns=getattr(getattr(s,'current_item',None),'ns','')
+        t=ground_type(args[0].get('ty'),s.w,ns)
+        if not t or t[0]!='path' or t[2] or t[1] not in s.w.user or not s.cp(t) or local[0]!=t:
+            return None
+        impls=[it for it in s.w.impls.get(t[1],[]) if not it.gen and
+               s.w.norm(it.forty)==t and fullname(it)==full and
+               any(m.name==d.name for m in it.fns)]
+        if len(impls)!=1:
+            return None
+        # The compiler identifies the selected concrete impl, not just the
+        # trait/member name. A forged or stale impl identity must not
+        # authorize dispatch to a different Rust implementation.
+        selected=impl_caller(impls[0])
+        if selected is None or len(evidence)!=1 or evidence[0].get('type_args') not in (None,[]):
+            return None
+        require(evidence[0]['definition']==selected,
+                f'{choice.key}: checked concrete trait implementation mismatch')
+        # Avoid callbacks/complex argument/result coercions here. The checked
+        # modes are all views; the existing source signature uses Copy
+        # scalars by value except the generated trait receiver (&self).
+        for p,a in zip(d.params[1:],args[1:]):
+            pt=s.w.norm(p.ty)
+            if not pt or pt[0]!='path' or pt[1] not in PRIM or scalar_name(a.get('ty'))!=pt[1]:
+                return None
+        rt=s.w.norm(d.ret)
+        if not rt or rt[0]!='path' or rt[1] not in PRIM or choice.ty!=rt[1]:
+            return None
+        canonical=getattr(s.w,'canonical_routes',None)
+        if canonical is not None: canonical.trait(s.file,e,row["caller"],choice.callee,choice,tr,d,member)
+        b=s.ex(f.e,t);require(b.t==t,f'{choice.key}: checked trait receiver mismatch')
+        old=s.w.selfty;s.w.selfty=t
+        try:
+            params,rt,fal,_=s.callsig(d,[N('arg',mode='',name=None,e=b)]+list(e.args),e,x)
+        finally:
+            s.w.selfty=old
+        require(len(params)==len(args) and fal is None,f'{choice.key}: checked trait arity/failure mismatch')
+        params[0]='&'+s.par(R(params[0],t),90)
+        s.w.checked.ownership_guards.add(choice.key)
+        s.w.checked.use_route(choice)
+        return R(s.hoisted(f'<{s.ty(t)} as {rn(name)}>::{rn(d.name)}({", ".join(params)})'),rt)
     def x_paren(s,e,x):
         r=s.ex(e.e,x)
         if r.p>=95: return r
@@ -1210,6 +1549,61 @@ class Emit:
         if v and v[1]=='mref' and r.k=='place' and '.' in r.c and not s.cp(r.t): return R(s.emptied(r),r.t)
         if r.k=='mref' and r.name and r.t and r.t[0]=='path' and r.t[1] in('str','Bytes','Vec','Map'): return R(f'std::mem::take({r.c})',r.t)
         return r
+    def mutate_moved_field(s,st,rest):
+        """Fold a move-out/mutate/restore of a borrowed plain field.
+
+        Blood's checked source temporarily owns the field. If the only
+        intervening operation is one non-failing local mut call, the same
+        field may instead be lent mutably in Rust. Do not require a
+        fabricated Default value, introduce an allocation, or permit a
+        callback, fail/try, additional argument, index, alias, or defer.
+        """
+        if os.environ.get('B2R_STRICT_SOURCE')!='1' or len(st)!=3 or CONF.shared:
+            return None
+        let,mid,put=st
+        if let.k!='let' or let.pat.k!='pbind' or mid.k!='expr' or mid.e.k!='call' or put.k!='assign' or put.op!='=':
+            return None
+        temp=let.pat.name
+        moved=lambda e:e.e if e.k=='mode' and e.m=='move' else None
+        place=moved(let.e);last=moved(put.r);call=mid.e
+        if (place is None or last is None or last.k!='name' or last.v!=temp or
+                call.f.k!='name' or call.targs or len(call.args)!=1 or s.find(temp) is not None or
+                s.find(call.f.v) is not None or call.f.v in getattr(s.w,'shared',())):
+            return None
+        path=dotted(place)
+        if not path or '.' not in path or dotted(put.l)!=path:
+            return None
+        b=s.find(path.split('.')[0])
+        if b is None or b[1]!='mref':
+            return None
+        a=call.args[0]
+        if a.name or a.mode!='mut' or a.e.k!='name' or a.e.v!=temp:
+            return None
+        if any(n.k=='name' and n.v==temp for n in walk(rest)):
+            return None
+        current=s.curfn
+        if current is None or getattr(current,'fails',[]) or any(n.k in('defer','errdefer') for n in walk(current.body)):
+            return None
+        d=s.w.fn.get(call.f.v)
+        if (d is None or not d.user or d.body is None or d.gen or d.fails or d.needs or d.pre or d.post
+                or s.w.norm(d.ret)!=UNIT or len(d.params)!=1 or d.params[0].mode!='mut'):
+            return None
+        r=s.ex(place)
+        if (r.k!='place' or not r.t or r.t[0]!='path' or s.cp(r.t) or s.linear(r.t[1])
+                or s.w.borrows(r.t) or r.t[1] in s.w.deep() or
+                s.w.norm(d.params[0].ty)!=r.t or (let.ty and s.w.norm(let.ty)!=r.t)):
+            return None
+        if not isinstance(let.start,int) or not isinstance(put.end,int):
+            return None
+        code=f'{rn(call.f.v)}({s.coerce_arg(r,"mut",r.t)});'
+        # Evidence for the existing source-preservation audit. Exactly
+        # one restore occurrence of this one field chain is collapsed.
+        proof={'rule':'mutate-moved-field','file':s.file,'start':let.start,'end':put.end,
+               'callee':getattr(d,'full',d.name),'field':path,'emitted':code}
+        s.field_fold_proofs.append(proof)
+        s.rewrite_records.append(proof)
+        STATS['field move/restore folded: '+s.file]+=1
+        return code
     def swap3(s,st):
         """`let t = move a; a = move b; b = move t` exchanges `a` and `b`"""
         if len(st)<3 or st[0].k!='let' or st[0].pat.k!='pbind' or any(q.k!='assign' or q.op!='=' for q in st[1:]): return None
@@ -1235,7 +1629,11 @@ class Emit:
         return R(v,('int',),lit=True,us=v)
     def x_float(s,e,x):
         v=e.v
-        return R(v+(e.suf or ''),P(e.suf or 'f64'),lit=True)
+        # An unsuffixed literal in a typed f32 expression is f32, not f64.
+        # Keep the source spelling: a call/receiver may add a suffix when
+        # Rust needs one. Explicit suffixes are never overwritten.
+        hint=x[1] if x and x[0]=='path' and x[1] in ('f32','f64') else None
+        return R(v+(e.suf or ''),P(e.suf or hint or 'f64'),lit=True)
     def x_bool(s,e,x): return R(e.v,BOOL)
     def x_char(s,e,x):
         v=e.v
@@ -1308,6 +1706,74 @@ class Emit:
             if js and n.v in mutnames([x for x in ns[i+1:max(js)+1] if isinstance(x,N)]): s.warn(f'{n.v} is moved and then changed in one list',getattr(n,'line',0));continue
             o|=js
         return o
+    def disjoint_field_args(s,args,codes,need):
+        """Pass separate fields directly, so bounds checks remain in argument order.
+
+        Only explicit mutable projections followed by one scalar projection are
+        accepted.  No references through aliases, shared fields, general calls,
+        user indexing, or computed roots.  Rust can split the first field of each
+        struct even if a later built-in vector operation projects that field.
+        """
+        if (CONF.std or CONF.shared or os.environ.get('B2R_STRICT_SOURCE')!='1'
+                or len(args)<2 or len(codes)!=len(args) or need!={len(args)-1}):
+            return False
+        def integer(t):
+            return bool(t and t[0]=='path' and t[1] in INTS)
+        def bound(e):
+            if e.k=='int': return True
+            if e.k=='name':
+                v=s.find(e.v)
+                return bool(v and v[1]=='place' and integer(v[0]) and e.v not in s.viewof)
+            return e.k=='bin' and e.op in ('+','-') and bound(e.a) and bound(e.b)
+        def vector(t):
+            return (t==BYTES and 'Bytes' not in s.w.user
+                    or t and t[0]=='path' and t[1]=='Vec' and 'Vec' not in s.w.user)
+        def field(e):
+            # A mutable parameter or self, then a direct field, then ordinary
+            # field/index projections.  Preserve a root's emitted spelling.
+            steps=[]
+            while e.k in ('dot','index'):
+                steps.append(e);e=e.e
+            if e.k!='name' or not steps or steps[-1].k!='dot' or e.v in s.viewof: return None
+            v=s.find(e.v)
+            if not v or v[1]!='mref': return None
+            t=v[0]
+            for step in reversed(steps):
+                if step.k=='dot':
+                    if not t or t[0]!='path' or t[1] not in s.w.user: return None
+                    t=s.fieldt(t,step.name)
+                else:
+                    if not vector(t) or not bound(step.i): return None
+                    t=s.elem(t)
+                if not t: return None
+            return (v[2],rn(steps[-1].name)),t
+        seen=set()
+        for i,(arg,code) in enumerate(zip(args,codes)):
+            mut=i<len(args)-1
+            if arg is None or arg.mode!=('mut' if mut else '') or arg.name: return False
+            e=arg.e
+            if mut and e.k=='range':
+                if not all(q is None or bound(q) for q in (e.a,e.b)): return False
+                loc=field(e.e)
+                if not loc or not vector(loc[1]): return False
+            elif mut and e.k=='call':
+                if (e.f.k!='dot' or e.f.name!='slice_mut' or e.targs or len(e.args)!=2
+                        or any(a.mode or a.name or not bound(a.e) for a in e.args)): return False
+                loc=field(e.f.e)
+                if not loc or not vector(loc[1]): return False
+            else:
+                if not mut and e.k=='call':
+                    if e.f.k!='dot' or e.f.name!='to_u64' or e.args or e.targs: return False
+                    e=e.f.e
+                loc=field(e)
+                if not loc or not mut and not integer(loc[1]): return False
+            key,_=loc
+            if key in seen: return False
+            root,name=key
+            if not re.match(re.escape(('&mut ' if mut else '')+root+'.'+name)+r'(?=[.\[ ]|$)',code): return False
+            if not mut and not any(k[0]==root for k in seen): return False
+            seen.add(key)
+        return True
     def first(s,ns,cs,need,names=(),roots=()):
         """Works out the places `need` before the list, as `let`s, and changes their codes in `cs` to the names. What stands
         before them goes along, in its order, unless it is pure and nothing of what goes along changes it."""
@@ -1386,13 +1852,34 @@ class Emit:
         return R(f'{v}[{s.own(r,el) if el else r.c}; {n}]',x if v else ('arr',el or r.t,e.n))
     def x_compr(s,e,x):
         s.push()
-        if e.src.k=='rng': it,_=s.rng(e.src);pt=e.pat.name;s.bind(pt,U64,'place');it='('+it+')'
+        vt=s.w.norm(e.vty) if getattr(e,'vty',None) else None
+        mode=getattr(e,'mode','')
+        if e.src.k=='rng':
+            if mode: s.warn('explicit ownership mode on comprehension range',e.line)
+            if vt is None:
+                it,_=s.rng(e.src);pt=e.pat.name;s.bind(pt,U64,'place')
+            elif vt[0]=='path' and vt[1] in INTS:
+                it,t=s.rng(e.src,vt);pt=s.pat(e.pat,t,'place')
+            else:
+                s.warn(f'unsupported comprehension range type: {vt}',e.line)
+                it,t=s.rng(e.src);pt=s.pat(e.pat,t,'place')
+            it='('+it+')'
         else:
-            r=s.ex(e.src);et=s.elem(r.t);pt,_=s.forpat(e.pat,et);it=s.par(r,95)+'.iter()'
+            r=s.ex(e.src);et=s.elem(r.t)
+            if vt is not None and et!=vt and et!=('view',vt): s.warn(f'the items of a comprehension are {et}, not {vt}',e.line)
+            if mode=='move':
+                if r.k in ('ref','mref') or r.t and r.t[0] in ('slice','view'):
+                    s.warn('moving a borrowed comprehension source',e.line)
+                pt=s.pat(e.pat,et,'place');it=s.par(r,95)+'.into_iter()'
+            else:
+                if mode: s.warn(f'unsupported comprehension ownership mode: {mode}',e.line)
+                pt,_=s.forpat(e.pat,et);it=s.par(r,95)+'.iter()'
         el=x[2][0] if x and x[0]=='path' and x[2] else None
-        g=''
-        if e.g: g=f'.filter(|&{pt}| {s.ex(e.g).c})'
+        gate=s.ex(e.g).c if e.g else None
         r=s.ex(e.e,el);c=s.own(r,el or r.t);s.pop()
+        if gate is not None and (vt is not None or mode=='move'):
+            return R(f'{it}.filter_map(|{pt}| if {gate} {{ Some({c}) }} else {{ None }}).collect::<Vec<_>>()',P('Vec',el or r.t))
+        g=f'.filter(|&{pt}| {gate})' if gate is not None else ''
         return R(f'{it}{g}.map(|{pt}| {c}).collect::<Vec<_>>()',P('Vec',el or r.t))
     def constpath(s,n):
         """A constant by its path. One that is worked out at first use is behind a `LazyLock`."""
@@ -1582,7 +2069,7 @@ class Emit:
             v=next((v for v in s.w.enum[en].variants if v.name==n),None)
             if v: return s.mkvar(en,v,None,None,x,e.line)
         full='.'.join(p)
-        if p[0]==CONF.ns and n in s.w.const: return s.x_name(N('name',v=n,line=e.line),x)
+        if own_path(p) and n in s.w.const: return s.x_name(N('name',v=n,line=e.line),x)
         if p[0]=='std' and len(p)==3 and p[1] in PRIM and n in('MAX','MIN','INFINITY','NAN','EPSILON','NEG_INFINITY'): return R(f'{p[1]}::{n}',P(p[1]))
         if p[0]=='std' and p[1] in PRIM and n=='MAX_U64': return R(f'{p[1]}::MAX as u64',U64,'val',80)
         if p[0]=='std' and p[1]=='os' and len(p)==3 and re.match(r'E(?!POLL)[A-Z0-9]+$',n): return R('libc::'+n,P('i32'))
@@ -1590,6 +2077,9 @@ class Emit:
         if c: return R(c[0],c[1],'val',c[2] if len(c)>2 else 100)
         if full in s.w.const:
             return s.constpath(full)
+        if len(p)>=2 and os.environ.get('B2R_STRICT_SOURCE')=='1' and not CONF.std:
+            sv=s.w.svc_of(p[:-1],s.ns)
+            if n in getattr(sv,'helpers',{}): return R(f'{s.svcpath(sv)}::{rn(n)}',x)
         if full in s.w.fn: return R(s.w.rpath(full),None)
         # a field of a constant or value under an uppercase name
         if p[0] in s.w.const:
@@ -1597,7 +2087,7 @@ class Emit:
             for q in p[1:]: r=R(r.c+'.'+rn(q),s.fieldt(r.t,q),'place')
             return r
         for i in range(len(p)-1,1,-1):
-            q='.'.join(p[:i]);k=q if q in s.w.const else p[i-1] if p[0]==CONF.ns and p[i-1] in s.w.const else None
+            q='.'.join(p[:i]);k=q if q in s.w.const else p[i-1] if own_path(p) and p[i-1] in s.w.const else None
             if k:
                 r=R(rn(k.split('.')[-1]) if k==p[i-1] else s.w.rpath(q),s.w.norm(s.w.const[k].ty),'place')
                 for f in p[i:]: r=s.lenof(r) if f=='len' and s.fieldt(r.t,'len') is None else R(r.c+'.'+rn(f),s.fieldt(r.t,f),'place')
@@ -1727,6 +2217,9 @@ class Emit:
         now={i for i in hoistable if any(re.search(r'\b'+x+r'\b',codes[i]) for x in seen) and not re.match(r'^\w+$',codes[i])}
         if len(codes)==len(al):
             ns=[a.e if a is not None else None for a in al]
+            if now and s.disjoint_field_args(al,codes,now):
+                STATS['disjoint field arguments: '+s.file]+=1
+                now.clear()
             pre=s.first(ns,codes,now|s.movedread(ns,codes),[rn(p.name) for p in ps],roots)
             if pre: s.hoists.append(pre.rstrip())
         elif now: s.warn(f'arguments of {f.name} in an unknown order',e.line)
@@ -1816,7 +2309,7 @@ class Emit:
     caught=();ns='';beside='';lazy=set();litstr=False;patdepth=0;guards=None;hoists=[];constmode=False;scoped=frozenset()
     def bound(s,t):
         if t[1] in('std.Json','Json') and 'Json' not in s.w.traits: return 'rt::Json'
-        q=t[1].split('.');return s.w.ext_crate(q[0])+'::'+q[-1] if q[0] in s.w.ext else q[-1]+'<'+', '.join(s.ty(a) for a in t[2])+'>' if len(t)>2 and t[2] else {'Eq':'PartialEq','Show':'std::fmt::Display','Hash':'rt::Hash','Storable':'Sized','Discard':'Sized','Portable':'Send','Shareable':'Sync'}.get(q[-1],q[-1])
+        q=t[1].split('.');ext=external_package(q);return s.w.ext_crate(ext)+'::'+q[-1] if ext else q[-1]+'<'+', '.join(s.ty(a) for a in t[2])+'>' if len(t)>2 and t[2] else {'Eq':'PartialEq','Show':'std::fmt::Display','Hash':'rt::Hash','Storable':'Sized','Discard':'Sized','Portable':'Send','Shareable':'Sync'}.get(q[-1],q[-1])
     def turbo(s,d,e):
         q=d.name.split('.');o=s.w.struct.get(q[-2]) or s.w.enum.get(q[-2]) if (CONF.std or getattr(d,'file','')=='std/heap/binary_heap.blood') and len(q)>1 and q[-2][:1].isupper() and q[-2] not in OWNTYPES|{'Ptr','MutPtr'} else None
         if o is not None and o.gen and len(e.targs)==len(o.gen): return ''
@@ -1842,7 +2335,7 @@ class Emit:
         w=s.w;n=p[-1];k='.'.join(p[:-1]);std=k in w.stdtrait and k=='std.Json';m=None;t=None
         if not std and k in w.stdt and '.'.join(p) not in w.fn and 'std.Json' in w.stdtrait and any(q.name==n for q in w.stdtrait['std.Json'].fns) and any(i.forty[0]=='path' and i.forty[1].split('.')[-1]==p[-2] for i in w.stdimpl.get('std.Json',[])): t=P(k);k='std.Json';std=True
         if std: m=next((f for f in w.stdtrait[k].fns if f.name==n),None)
-        else: k=k if p[0] in w.ext else p[-2];m=w.tstat.get((k,n))
+        else: k=k if external_package(p) else p[-2];m=w.tstat.get((k,n))
         if std and m is not None and any(q.ty==P('Self') for q in m.params):
             b=s.ex(e.args[0].e);sv=w.selfty;w.selfty=b.t[1] if b.t and b.t[0]=='view' else b.t;s.needimpl(k,w.selfty)
             cs,rt,fal,_=s.callsig(m,e.args,e,x);w.selfty=sv
@@ -1858,7 +2351,7 @@ class Emit:
         me={'Self':t};d=N(m.k,**{a:v for a,v in m.__dict__.items() if a!='k'});d.params=[N(q.k,**{a:v for a,v in q.__dict__.items() if a!='k'}) for q in m.params]
         for q in d.params: q.ty=sub(q.ty,me)
         d.ret=sub(m.ret,me);d.user=True;cs,rt,fal,_=s.callsig(d,e.args,e,x)
-        q=w.ext_crate(p[0])+'::'+k.split('.')[-1] if p[0] in w.ext else 'rt::'+k[4:] if std else k
+        ext=external_package(p);q=w.ext_crate(ext)+'::'+k.split('.')[-1] if ext else 'rt::'+k[4:] if std else k
         if std: s.needimpl(k,t)
         c=s.ty(t);c=f'{c}::' if t[0]=='path' and len(p)==2 and p[0]==t[1] else f'<{c} as {q}>::'
         return s.retkind(R(s.hoisted(f'{c}{rn(n)}({", ".join(cs)})'),rt,fal=fal),d)
@@ -1884,7 +2377,7 @@ class Emit:
         if CONF.std and p[0]!='std' and len(p)>1:  # _qualify
             for q in (s.ns or 'std','std.sys','std.os','std'):
                 if '.'.join([q]+p) in s.w.fn: p=q.split('.')+p;break
-        if p[0]==CONF.ns and any(q in s.w.const for q in p[1:-1]) and e.f.k=='dot':
+        if own_path(p) and any(q in s.w.const for q in p[1:-1]) and e.f.k=='dot':
             k=next(i for i,q in enumerate(p) if i and q in s.w.const);b=N('name',v=p[k],line=e.line)
             for q in p[k+1:-1]: b=N('dot',e=b,name=q,line=e.line)
             return s.method(s.ex(b),p[-1],e,x)
@@ -1900,12 +2393,15 @@ class Emit:
         if en in s.w.enum:
             v=next((v for v in s.w.enum[en].variants if v.name==n),None)
             if v: return s.mkvar(en,v,e.args,None,x,e.line)
-        if len(p)>=4 and p[0] in s.w.ext:
+        ext=external_package(p)
+        if ext and len(p)>=len(ext.split('.'))+3:
             # a method of a variant: `git.ObjectFormat.Sha1.checksum()`
             en2=s.w.tkey(p[:-2])
             if en2 in s.w.enum and any(v.name==p[-2] for v in s.w.enum[en2].variants) and (en2,n) in s.w.meth: return s.method(s.pathval(p[:-1],None,e),n,e,x)
-        if p[0] in s.w.ext:
-            full=en+'.'+n if en in s.w.struct or en in s.w.enum else p[0]+'.'+n
+        if ext:
+            full=en+'.'+n if en in s.w.struct or en in s.w.enum else ext+'.'+n
+            if not CONF.std and os.environ.get('B2R_STRICT_SOURCE')=='1' and '.'.join(p[:-1]) in s.w.svcs:
+                full='.'.join(p)
             d=s.w.fn.get(full)
             if d: cs,rt,fal,m=s.callsig(d,e.args,e,x,targs=e.targs);return s.retkind(R(s.hoisted(f'{s.w.rpath(full)}{s.turbo(d,e)}({", ".join(cs)})'),rt,fal=fal),d)
         if p[:-1]==['std','tasks','Tasks'] and n in('width','carrier_limit','yield_now') and not e.args: return R(f'rt::tasks::{n}()',UNIT if n=='yield_now' else U64)
@@ -1918,14 +2414,18 @@ class Emit:
                 if getattr(sv,'foreign',False) and not sv.user: s.w.used.add('raw '+sv.name+'.'+n)
                 elif not sv.user: s.w.used.add(sv.name+'.'+n)
                 return s.retkind(R(s.hoisted(c),rt,fal=fal),d)
+            d=getattr(sv,'helpers',{}).get(n)
+            if d:
+                cs,rt,fal,m=s.callsig(d,e.args,e,x,targs=e.targs)
+                return s.retkind(R(s.hoisted(f'{s.svcpath(sv)}::{rn(n)}{s.turbo(d,e)}({", ".join(cs)})'),rt,fal=fal),d)
             full=(sv.name if sv.name.startswith('std.') else sv.ns+'.'+sv.name)+'.'+n;d=s.w.fn.get(full)
             if d:
                 cs,rt,fal,m=s.callsig(d,e.args,e,x,targs=e.targs)
                 return s.retkind(R(s.hoisted(f'{s.w.rpath(full)}{s.turbo(d,e)}({", ".join(cs)})'),rt,fal=fal),d)
             if sv.name+'.'+n not in s.w.fn: s.warn(f'service fn: {".".join(p)}',e.line)
-        if p[0]==CONF.ns and n in s.w.fn: return s.x_call(N('call',f=N('name',v=n,line=e.line),targs=e.targs,args=e.args,line=e.line),x)
+        if own_path(p) and n in s.w.fn: return s.x_call(N('call',f=N('name',v=n,line=e.line),targs=e.targs,args=e.args,line=e.line),x)
         if CONF.std and p[0]=='std' and '.'.join(p) in STDFN: return STDFN['.'.join(p)](s,e,x)
-        if len(p)==2 and p[0]!='std' or p[0]==CONF.ns or (len(p)>=2 and p[0]!='std' and p[-2] in s.w.user):
+        if len(p)==2 and p[0]!='std' or own_path(p) or (len(p)>=2 and p[0]!='std' and p[-2] in s.w.user):
             k=(p[-2],n)
             if k in s.w.meth and (s.w.meth[k].user or p[-2] not in ('Vec','Bytes','Option','Result','Map')):
                 d=s.w.meth[k];cs,rt,fal,m=s.callsig(d,e.args,e,x,targs=e.targs)
@@ -1934,13 +2434,13 @@ class Emit:
         full='.'.join(p)
         if p[:2]==['std','simd'] and len(p)==4: return SIMDCALL(s,p[2],n,e,x)
         # `RowSink.on_row(mut s, row)`: the trait says which `on_row`, when another crate holds it, two traits have one, or a type has one of its own
-        d=s.w.tstat.get(('.'.join(p[:-1]),n)) if e.args and (len(p)==3 and p[0] in s.w.ext or len(p)==2 and p[0] in s.w.traits and (sum(m==n for _,m in s.w.tstat)>1 or any(m==n and s.w.meth[q,m].user for q,m in s.w.meth))) else None
+        d=s.w.tstat.get(('.'.join(p[:-1]),n)) if e.args and (external_package(p) is not None and len(p)==len(external_package(p).split('.'))+2 or len(p)==2 and p[0] in s.w.traits and (sum(m==n for _,m in s.w.tstat)>1 or any(m==n and s.w.meth[q,m].user for q,m in s.w.meth))) else None
         if d and d.params and d.params[0].ty==P('Self'):
             b=s.ex(e.args[0].e);sv=s.w.selfty;s.w.selfty=b.t
             if d.params[0].mode=='mut': s.mark(b)
             cs,rt,fal,m=s.callsig(d,[N('arg',mode=e.args[0].mode,name=None,e=b)]+e.args[1:],e,x);s.w.selfty=sv
             if d.params[0].mode!='mut' and b.k not in('ref','mref') and not cs[0].startswith('&'): cs[0]='&'+cs[0]
-            return R(s.hoisted(f'{s.w.rpath(".".join(p[:-1])) if len(p)==3 else p[0]}::{rn(n)}({", ".join(cs)})'),rt,fal=fal)
+            return R(s.hoisted(f'{s.w.rpath(".".join(p[:-1])) if external_package(p) else p[0]}::{rn(n)}({", ".join(cs)})'),rt,fal=fal)
         if len(p)==2 and p[0] in s.w.traits and e.args:
             b=s.ex(e.args[0].e);m=s.w.tstat.get((p[0],n));t=b.t[1] if b.t and b.t[0]=='view' else b.t
             if m is not None and t and t[0]=='path' and t[1] not in s.w.user and t[1] in('Vec','Bytes'):
@@ -1997,7 +2497,7 @@ class Emit:
                 return R(s.hoisted(f'{s.w.rpath(tq)}::{rn(n)}({", ".join(cs)})'),rt,fal=fal)
         # `Op.Nop.tag()`: a method of a variant without fields
         if len(p)>=3 and p[-3] in s.w.enum and any(v.name==p[-2] for v in s.w.enum[p[-3]].variants): return s.method(s.pathval(p[:-1],None,e),n,e,x)
-        if len(p)>=4 and p[0] in s.w.ext and any(v.name==p[-2] for v in getattr(s.w.enum.get(s.w.tkey(p[:-2])),'variants',[])): return s.method(s.pathval(p[:-1],None,e),n,e,x)
+        if external_package(p) and len(p)>=len(external_package(p).split('.'))+3 and any(v.name==p[-2] for v in getattr(s.w.enum.get(s.w.tkey(p[:-2])),'variants',[])): return s.method(s.pathval(p[:-1],None,e),n,e,x)
         # `Op.from_tag(t)`: a function of a trait of the program without `Self` among its parameters
         if len(p)>=2 and n in s.w.trait_m and (ty in s.w.enum or ty in s.w.struct) and (ty,n) not in s.w.meth:
             d=s.w.trait_m[n];sv=s.w.selfty;s.w.selfty=P(ty);cs,rt,fal,m=s.callsig(d,e.args,e,x);s.w.selfty=sv
@@ -2150,9 +2650,20 @@ class Emit:
             c=s.w.const.get(v) or s.w.const.get((f.ns+'.' if getattr(f,'ns','') else '')+v)
             return s.lanes_of(getattr(c,'e',None) or getattr(c,'val',None),f,vec,deep+1) if c is not None and re.match(r'[A-Z]',v) else None
         return None
+    def guard_checked_condition(s,e):
+        checked=getattr(s.w,'checked',None)
+        if checked is None or not checked.condition_rows:return
+        kind=('and' if e.op=='&&' else 'or' if e.op=='||' else None) if e.k=='bin' else 'is' if e.k=='is' else None
+        if kind is None:return
+        from checked_facts import item_name
+        item=getattr(s,'current_item',None)
+        caller=item_name(s.curfn if item is None or item.k in ('fn','test') else item) or item_name(item)
+        checked.guard_condition(s.file,e,caller,kind)
+
     def x_bin(s,e,x):
         op=e.op
         if op in('&&','||'):
+            s.guard_checked_condition(e)
             if op=='&&' :
                 c=s.conj(e)
                 if any(q[1] for q in c): return s.conjval(c)
@@ -2252,9 +2763,11 @@ class Emit:
     def wrapor(s,r): return '('+r.c+')' if r.p<35 else r.c
     def conj(s,e):
         """flatten && into [(R, binds, scrut, pat)]"""
-        if e.k=='bin' and e.op=='&&': return s.conj(e.a)+s.conj(e.b)
+        if e.k=='bin' and e.op=='&&':
+            s.guard_checked_condition(e);return s.conj(e.a)+s.conj(e.b)
         if e.k=='paren' and e.e.k=='is' and patbinds(e.e.pat,s.w): return s.conj(e.e)
         if e.k=='is':
+            s.guard_checked_condition(e)
             sc,pat,b=s.isparts(e)
             if b: return [(R(f'let {pat} = {sc}',BOOL,'val',36),True,sc,pat)]
             return [(R(f'matches!({sc}, {pat})',BOOL),False,None,None)]
@@ -2287,6 +2800,7 @@ class Emit:
         if r.k=='place': return ('&'+s.par(r,90) if binds else r.c),'ref'
         return r.c,r.k
     def x_is(s,e,x):
+        s.guard_checked_condition(e)
         s.push()
         sc,pat,b=s.isparts(e)
         d=s.env.pop();s.env[-1].update(d)
@@ -2876,7 +3390,8 @@ class Emit:
             if sv and getattr(sv,'ext',False): continue  # the system itself
             if n in('std.tasks.Tasks.Deterministic','Tasks.Deterministic'): s.lab+=1;o+=f'let _layer_{s.lab} = rt::tasks::deterministic();\n';continue
             q=n.split('.')
-            if q[0] in s.w.ext and any(i.k=='service' and getattr(i,'ext',False) and i.name.split('.')[-1]==q[-1] for f in s.w.ext[q[0]] for i in f[1][0]): continue  # as above, declared by a package
+            ext=external_package(q)
+            if ext and any(i.k=='service' and getattr(i,'ext',False) and i.name.split('.')[-1]==q[-1] for f in s.w.ext[ext] for i in f[1][0]): continue  # as above, declared by a package
             l=s.w.layer_of(n,s.ns)
             if l is None: s.warn(f'layer: {n}',e.line);o+=f'todo_layer!("{n}");\n';continue
             if l.k=='bundle': ls+=[(s.w.layer_of(m if '.' in m else l.name.rsplit('.',1)[0]+'.'+m,l.ns),[]) for m in l.layers if m not in NATIVE]
@@ -3125,7 +3640,15 @@ class Emit:
             if getattr(q,'eaten',False) or i<skip: continue
             c=s.swap3(st[i:i+3])
             if c: skip=i+3;ld+=s.lead(st[i+1].com)+s.lead(st[i+2].com)
-            else: c=s.stmt(q)
+            else:
+                c=s.mutate_moved_field(st[i:i+3],st[i+3:])
+                if c:
+                    skip=i+3
+                    for folded in st[i+1:i+3]:
+                        ld+=s.lead(folded.com)+s.hoist(folded)
+                        tr=s.trail(folded)
+                        if tr:ld+=tr.strip()+'\n'
+                else:c=s.stmt(q)
             out+=ld+s.hoist(q)+c+s.trail(q)+'\n'
             if last:
                 t=UNIT
@@ -3597,10 +4120,18 @@ class Emit:
                 # a closure only where the body leaves early: LLVM keeps it as a function of its own, with its captures in memory
                 early=re.search(r'\breturn\b|\?',re.sub(r'(?m)//.*$','',c))
                 c=(f'let result__ = (|| -> {rt0} {{\n{c}}})();\n' if early else f'let result__: {rt0} = {{\n{c}}};\n')+(f'let {rn(v)} = {"" if s.cp(fc.ret) else "&"}result__;\n' if not fl else '')+chk+'\nresult__\n'
-        if bg and s.tests and 'max_heap_allocs' in bg: pc=f'let _budget = AllocBudget::new({re.search(r"max_heap_allocs\D*([0-9_]+)",bg).group(1)});\n'+pc
-        steps=re.search(r'max_steps\D*([0-9_]+)',bg or '') if s.tests and not fc.const else None
-        if steps: pc=f'let _steps = rt::steps::StepBudget::new({steps[1]});\n'+pc
-        if bg and s.tests and 'max_heap_allocs' not in bg and not steps: s.warn(f'budget without a check: {f.name}: {bg}',getattr(f,'line',0))
+        if os.environ.get('B2R_VERIFY_ALLOC_BUDGETS')=='1':
+            from budget_policy import guard_record,BudgetError
+            proof=guard_record(f,s.file,walk)
+            if proof is not None:
+                if fc.const: raise BudgetError('allocation budget cannot wrap a const Rust function')
+                s.rewrite_records.append(proof)
+                pc=proof['guard_code']+pc
+        else:
+            if bg and s.tests and 'max_heap_allocs' in bg: pc=f'let _budget = AllocBudget::new({re.search(r"max_heap_allocs\D*([0-9_]+)",bg).group(1)});\n'+pc
+            steps=re.search(r'max_steps\D*([0-9_]+)',bg or '') if s.tests and not fc.const else None
+            if steps: pc=f'let _steps = rt::steps::StepBudget::new({steps[1]});\n'+pc
+            if bg and s.tests and 'max_heap_allocs' not in bg and not steps: s.warn(f'budget without a check: {f.name}: {bg}',getattr(f,'line',0))
         return head+' {\n'+pc+c+'}\n'
     def vis(s,it):
         """`priv` is open to the package. A name with neither word is public. std stays open: rules call what it keeps for itself."""
@@ -3625,7 +4156,9 @@ class Emit:
             d.append('PartialEq')
             if not s.hasf(P(n)): d.append('Eq')
         if 'Ord' in txt: d+=['PartialOrd','Ord']
-        if 'Hash' in txt: d.append('Hash')
+        # Rust std Hash does not exist for floats. The field-wise Blood
+        # rt::Hash implementation below remains present.
+        if 'Hash' in txt and not s.hasf(P(n)): d.append('Hash')
         if 'Default' in txt:
             df=[getattr(f,'default',None) is not None for f in it.fields] if it.k=='struct' else [True,False]
             if it.k=='struct' and df and all(df) and not it.gen: s.defaults=n   # Default of the values that the fields are written with
@@ -3769,6 +4302,14 @@ class Emit:
         return f'impl{q} rt::Hash for {n}{w} {{\nfn hash(&self) -> u64 {{\n{b}}}\n}}\n'
     def shown(s,it,n,gs):
         """`@derive(Show)`: `Type.Variant { field: value }`; the fields of a tuple are numbered."""
+        # Canonical Rust identifier allocation must not change the Blood
+        # derive's observable label or substitute Rust float formatting.
+        required_label=getattr(it,'required_show_label',None)
+        if required_label is not None and (not isinstance(required_label,str)
+                or required_label!=getattr(it,'original_name','').split('.')[-1]
+                or not required_label.isidentifier()):
+            raise ValueError('namespace Show label does not match original declaration')
+        shown_name=required_label if required_label is not None else n
         def ok(t):
             t=s.w.norm(t)
             if t[0]!='path': return False
@@ -3776,18 +4317,18 @@ class Emit:
             if t[1] in PRIM or t==STR: return True
             q=s.w.struct.get(t[1]) or s.w.enum.get(t[1])
             return q is not None and any(a=='derive' and 'Show' in v for a,v in q.attrs) or t[1] in s.w.shows
-        def raw(t): t=s.w.norm(t);return t[1] in PRIM and t!=P('f64') or t==STR or t[1] in s.w.user
+        def raw(t): t=s.w.norm(t);return t[1] in PRIM and t!=P('f64') and not(required_label is not None and t==P('f32')) or t==STR or t[1] in s.w.user
         piece=lambda c,t: c if raw(t) else f'rt::Shown({c})'
         fs=it.fields if it.k=='struct' else [N('field',name=a,ty=t) for v in it.variants for a,t in v.fields]
         if it.gen or not all(ok(f.ty) for f in fs): s.warn(f'show without a rule: {n}',it.line);return ''
         fl=lambda t:''
-        if it.k=='struct': b='write!(f, "'+n+' {{ '+', '.join(f'{f.name}: {{{fl(f.ty)}}}' for f in it.fields)+' }}"'+''.join(', '+piece(('' if raw(f.ty) else '&')+f'self.{rn(f.name)}',f.ty) for f in it.fields)+')\n' if it.fields else f'f.write_str("{n} {{}}")\n'
+        if it.k=='struct': b='write!(f, "'+shown_name+' {{ '+', '.join(f'{f.name}: {{{fl(f.ty)}}}' for f in it.fields)+' }}"'+''.join(', '+piece(('' if raw(f.ty) else '&')+f'self.{rn(f.name)}',f.ty) for f in it.fields)+')\n' if it.fields else f'f.write_str("{shown_name} {{}}")\n'
         else:
             b='match self {\n'
             for v in it.variants:
-                if v.kind=='unit': b+=f'{n}::{v.name} => f.write_str("{n}.{v.name}"),\n';continue
+                if v.kind=='unit': b+=f'{n}::{v.name} => f.write_str("{shown_name}.{v.name}"),\n';continue
                 ns=[f'v{i}' for i in range(len(v.fields))];p=('{ '+', '.join(f'{rn(a)}: {x}' for (a,_),x in zip(v.fields,ns))+' }') if v.kind=='rec' else '('+', '.join(ns)+')'
-                b+=f'{n}::{v.name}{" " if v.kind=="rec" else ""}{p} => write!(f, "{n}.{v.name} {{{{ '+', '.join(f'{a if a is not None else i}: {{{fl(t)}}}' for i,(a,t) in enumerate(v.fields))+f' }}}}", {", ".join(piece(x,t) for x,(_,t) in zip(ns,v.fields))}),\n'
+                b+=f'{n}::{v.name}{" " if v.kind=="rec" else ""}{p} => write!(f, "{shown_name}.{v.name} {{{{ '+', '.join(f'{a if a is not None else i}: {{{fl(t)}}}' for i,(a,t) in enumerate(v.fields))+f' }}}}", {", ".join(piece(x,t) for x,(_,t) in zip(ns,v.fields))}),\n'
             b+='}\n'
         return (f'rt::shown_piece!({n});\n' if not gs else '')+f'impl std::fmt::Display for {n}{gs} {{\nfn fmt(&self, f: &mut std::fmt::Formatter<\'_>) -> std::fmt::Result {{\n{b}}}\n}}\n'
     def hasf(s,t,seen=None):
@@ -3814,6 +4355,7 @@ class Emit:
                 n=it.name.split('.')[-1]
                 if it.k=='fn' and s.w.fn.get(n) is not it: s.lead(it.com);continue
             elif it.k=='fn' and '.' not in it.name and s.w.fn.get(it.name) is not it: s.lead(it.com);continue
+            s.current_item=it
             s.w.selfty=None;s.loopx=[];s.loopt=[];s.ns=it.ns if CONF.std else ''
             try: c=s.one(it)
             except Exception as ex:
@@ -3835,6 +4377,8 @@ class Emit:
         if it.k=='fn':
             parts=it.name.split('.')
             if parts[0] in SKIPFN: return ''
+            if getattr(it,'service_module',None):
+                return f'#[allow(non_snake_case)]\npub(crate) mod {it.service_module} {{\nuse super::*;\n{s.fn(it)}}}\n'
             if len(parts)>=2 and parts[-2][:1].isupper() and not(CONF.std and parts[-2] in OWNTYPES):
                 d=s.w.struct.get(parts[-2]) or s.w.enum.get(parts[-2]);ty=P(parts[-2],*[P(q[0]) for q in (d.gen if d else [])])
                 l="<'_>" if parts[-2] in s.w.lt else ''
@@ -3905,7 +4449,8 @@ class Emit:
                 s.w.selfty=ft;return s.lead(it.com)+f'impl {s.ty(ft)} {{\n'+''.join(s.fn(f,ft) for f in it.fns).replace(') -> &str {',") -> &'static str {")+'}\n'
             g='<'+', '.join(a+(': '+' + '.join(s.bound(z) for z in ([b] if isinstance(b,tuple) else b)) if b else '') for a,b,*_ in it.gen)+'>' if it.gen else ''
             q=it.tr[1].split('.')[0]
-            if q in s.w.ext: n=s.w.ext_crate(q)+'::'+n.split('.')[-1]
+            ext=external_package(it.tr[1].split('.'))
+            if ext: n=s.w.ext_crate(ext)+'::'+n.split('.')[-1]
             if q=='std' and it.tr[1]=='std.Json': n='rt::'+it.tr[1][4:]
             return s.lead(it.com)+f'impl{g} {n}{"<"+", ".join(s.ty(q) for q in tr[2])+">" if tr[2] else ""} for {s.ty(ft)} {{\n'+''.join(s.fn(f,ft,vis='') for f in it.fns)+'}\n'
         if it.k=='test':
@@ -3980,6 +4525,9 @@ def _svc(s,it):
             if own: i=c.index(' {\n',re.search(r'\bfn \w+',c).end())+3;c=c[:i]+'let _own__ = rt::service::own();\n'+c[i:]
             o+=ds+c
         else: o+=ds+re.sub(r'(fn \w+)\(',r'\1(&self, ',sig[4:],count=1).replace('(&self, )','(&self)')+f' {{\nrt::service::undefined("{full}.{f.name}")\n}}\n'
+    for name,f in getattr(it,'helpers',{}).items():
+        if f.file.endswith('_tests.blood'): m+='#[cfg(test)]\n'
+        m+=f'{s.vis(f)}use super::{f.service_module}::{rn(name)};\n'
     return o+f'}}\npub static {K}: rt::service::Service<dyn {n}> = rt::service::Service::new();\npub mod {modname(n)} {{\nuse super::*;\n{m}}}\n'
 def _sfn(s,f,binds=()):
     f.name=f.name.split('.')[-1];c=s.fn(f,None,vis='',pre=binds)
@@ -4088,7 +4636,7 @@ def forwards(f):
     if not f.body or len(f.body.stmts)!=1 or f.body.stmts[0].k!='expr': return False
     e=f.body.stmts[0].e
     while e.k=='q': e=e.e
-    return e.k=='call' and e.f.k=='dot' and e.f.name==f.name.split('.')[-1] and rootname(e.f)==CONF.ns
+    return e.k=='call' and e.f.k=='dot' and e.f.name==f.name.split('.')[-1] and own_path(dotted(e.f).split('.'))
 def has_var(t,gen):
     if t is None: return False
     if t[0]=='path': return (t[1] in gen and not t[2]) or any(has_var(a,gen) for a in t[2])
@@ -4290,8 +4838,9 @@ def _onep(s,it):
 Emit.one=_onep
 _one2=Emit.one
 def _onek(s,it):
+    s.field_fold_proofs=[]
     c=_one2(s,it)
     if getattr(s,'watch',False) and c and it.k in('fn','test','layer','impl'):
-        for m in kept.lost(s.w,[getattr(it,x,None) for x in('body','fns')],c,rn): s.warn(f'not in the output of {it.name if it.k!="impl" else "impl"}: {m}',getattr(it,'line',0))
+        for m in kept.lost(s.w,[getattr(it,x,None) for x in('body','fns')],c,rn,field_rewrites=s.field_fold_proofs): s.warn(f'not in the output of {it.name if it.k!="impl" else "impl"}: {m}',getattr(it,'line',0))
     return c
 Emit.one=_onek

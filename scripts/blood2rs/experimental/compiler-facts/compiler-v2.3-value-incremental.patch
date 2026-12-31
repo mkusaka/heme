@@ -1,0 +1,187 @@
+diff --git a/compiler/drive/facts_report.blood b/compiler/drive/facts_report.blood
+--- a/compiler/drive/facts_report.blood
++++ b/compiler/drive/facts_report.blood
+@@ -42,6 +42,19 @@
+     priv caller: str
+     priv loans: Vec<FactLoan>
+     priv drops: Vec<FactDrop>
++}
++
++/// Actual Access answer shape; unavailable is not a checked-body proof.
++@derive(std.Json)
++priv struct FactAccessBody {
++    priv file: str
++    priv caller: str
++    priv body: str
++    priv id_hi: u64
++    priv id_lo: u64
++    priv kind: str
++    priv identity_match: Option<bool> = .None
++    priv facts_complete: Option<bool> = .None
+ }
+ 
+ @derive(std.Json)
+@@ -57,6 +70,10 @@
+     priv declarations: Vec<SemanticDeclaration> = []
+     priv references: Vec<SemanticReference> = []
+     priv checked_bodies: Vec<FactBody> = []
++    /// Names whose complete Access analysis came from the ValueBody
++    /// (layout-erased for planning) branch rather than Solved.Concrete.
++    priv value_checked_bodies: Vec<str> = []
++    priv access_body_kinds: Vec<FactAccessBody> = []
+     priv calls: Vec<FactCall> = []
+     priv bodies: Vec<FactBody> = []
+ }
+@@ -293,6 +310,13 @@
+             let _ = paths.insert(file.clone())
+             let _ = paths.insert(source_path)
+         }
++        // The private ValueBody packing layout differs from older readers.
++        // Never inspect a pre-existing runtime DB with this reader.
++        let db_exists = std.sys.Fs.exists(args[1]) ?? return 2u8
++        if db_exists {
++            std.sys.Stdio.eprintln("ValueBody analysis reader requires a new database path")
++            return 2u8
++        }
+         let inv = CliInvocation {
+             db: args[1].clone(), branch: "main", format: .Compact, offline: true
+             cmd: .Check { names: [] }
+diff --git a/compiler/drive/semantic_facts.blood b/compiler/drive/semantic_facts.blood
+--- a/compiler/drive/semantic_facts.blood
++++ b/compiler/drive/semantic_facts.blood
+@@ -420,6 +420,15 @@
+     report.references.push(move r)
+ }
+ 
++priv fn semantic_access_observation(file: str, caller: str, body: str, id: blood_core.DefId,
++                                    kind: str, mut report: FactReport,
++                                    identity_match: Option<bool> = .None, facts_complete: Option<bool> = .None) {
++    report.access_body_kinds.push(FactAccessBody {
++        file: file.clone(), caller: caller.clone(), body: body.clone()
++        id_hi: id.hi, id_lo: id.lo, kind: kind.clone(), identity_match, facts_complete
++    })
++}
++
+ priv fn semantic_project(mut cs: blood.query.QuerySession, mut cache: QueryDiagNameCache,
+                         sites: ImportSites, id: blood_core.DefId, ctx: blood.diag.StoreSpanContext,
+                         file: str, mut report: FactReport) needs { std.sys.Fs } {
+@@ -447,9 +456,39 @@
+     for lin in walk.calls { semantic_reference(mut cs, mut cache, sites, lin, caller, "types_walk", .None, mut report) }
+     for lin in witness_impls { semantic_reference(mut cs, mut cache, sites, lin, caller, "witness_impl", .None, mut report) }
+     for lin in folded { semantic_reference(mut cs, mut cache, sites, lin, caller, "folded", .None, mut report) }
+-    let raw_access = query_output_opt(mut cs, blood.query.member_product(id, .Access), .CheckedUnit) ?? return
+-    let unit = blood.query.decode_answer<blood.query.AccessUnit>(raw_access) ?? return
++    let raw_access = query_output_opt(mut cs, blood.query.member_product(id, .Access), .CheckedUnit) ?? {
++        semantic_access_observation(file, caller, body, id, "access_unavailable", mut report)
++        return
++    }
++    let unit = blood.query.decode_answer<blood.query.AccessUnit>(raw_access) ?? {
++        semantic_access_observation(file, caller, body, id, "decode_unavailable", mut report)
++        return
++    }
++    if unit is .Value(value) {
++        let complete: Option<bool> = if value.analysis is .Some((_, f)) { .Some(f.complete) } else { .None }
++        let matched = value.lin == blood.query.as_lineage(id)
++        semantic_access_observation(file, caller, body, id, "value", mut report, .Some(matched), complete)
++        if !matched { return }
++        let .Some((checked, facts)) = value.analysis else { return }
++        if !facts.complete { return }
++        report.checked_bodies.push(facts_body(caller, facts))
++        report.value_checked_bodies.push(caller.clone())
++        semantic_graph(mut cs, mut cache, value.slot_lineages, ctx, file, caller, body, "checked", kind, checked, .Some(facts.clone()), mut report)
++        return
++    }
+     let .Solved(sealed) = unit else { return }
++    let access_kind = match sealed.kind {
++        .Header { .. } => "solved_header"
++        .Intrinsic { .. } => "solved_intrinsic"
++        .ImplOps { .. } => "solved_impl_ops"
++        .Template { .. } => "solved_template"
++        .Deferred { .. } => "solved_deferred"
++        .Concrete { .. } => "solved_concrete"
++    }
++    let complete: Option<bool> = if sealed.analysis is .Some((_, f)) { .Some(f.complete) } else { .None }
++    let matched = sealed.lin == blood.query.as_lineage(id)
++    semantic_access_observation(file, caller, body, id, access_kind, mut report, .Some(matched), complete)
++    if !matched { return }
+     let .Concrete { slot_lineages: access_slots, .. } = sealed.kind else { return }
+     let .Some((checked, facts)) = sealed.analysis else { return }
+     if !facts.complete { return }
+diff --git a/compiler/query/session.blood b/compiler/query/session.blood
+--- a/compiler/query/session.blood
++++ b/compiler/query/session.blood
+@@ -32,6 +32,9 @@
+     slot_hashes: Vec<blood.Hash>
+     /// Sorted, deduplicated non-self owners folded into `cfg` during `Check`.
+     spliced: Vec<blood_core.DefId>
++    /// Experimental isolated exporter only: the actual Access solver result.
++    /// `cfg` above remains the original instance input, not the checked graph.
++    pub analysis: Option<(blood.cfg.Cfg, blood.Facts)> = .None
+ }
+ 
+ @derive(bind.Pack)
+diff --git a/compiler/query/stage/body.blood b/compiler/query/stage/body.blood
+--- a/compiler/query/stage/body.blood
++++ b/compiler/query/stage/body.blood
+@@ -1014,8 +1014,13 @@
+     // plan only when Instance has loaded the real declarations. `spliced` still
+     // carries any `Check`-time folded owners (such as literal `const` patterns).
+     if plan_env.shells.len() != 0 {
+-        let loan = blood_core.packed(BodyFactsSig { sig: Option.Some { value: checked.facts.sig } })
+-        let unit = AccessUnit.Value(ValueBody { lin, def_hash, cfg, slot_lineages, slot_hashes, spliced })
++        let loan = blood_core.packed(BodyFactsSig { sig: Option.Some { value: checked.facts.sig.clone() } })
++        let unit = AccessUnit.Value(ValueBody {
++            lin, def_hash, cfg, slot_lineages, slot_hashes, spliced
++            // Preserve exactly the result already proved by the Access solver,
++            // before Fields are needed for concrete planning. No re-solve here.
++            analysis: .Some((move checked.cfg, move checked.facts)),
++        })
+         return .Ok(body_publish_access(move loan, move unit))
+     }
+     let keep_cfg = has_closures || blood.own.cfg_has_elided_nonplain_layer_state(cfg, plan_env)
+diff --git a/compiler/query/stage/body_tests.blood b/compiler/query/stage/body_tests.blood
+--- a/compiler/query/stage/body_tests.blood
++++ b/compiler/query/stage/body_tests.blood
+@@ -45,6 +45,7 @@
+     let want_loan = blood_core.packed(BodyFactsSig { sig: .Some(checked.facts.sig.clone()) })
+     let want_unit = blood_core.packed(AccessUnit.Value(ValueBody {
+         lin, def_hash, cfg: cfg.clone(), slot_lineages: slot_lineages.clone(), slot_hashes: slot_hashes.clone(), spliced: [slot_id]
++        analysis: .Some((checked.cfg.clone(), checked.facts.clone())),
+     }))
+ 
+     let pub_outs = body_publish(
+@@ -74,6 +75,10 @@
+     assert vb.lin == lin
+     assert vb.def_hash.eq(def_hash)
+     assert vb.spliced == [slot_id]
++    // The existing exact-byte assertion above checks the actual solver graph
++    // and complete facts as well as the unchanged original instance input.
++    let .Some((_, proof)) = vb.analysis else { assert false; return }
++    assert proof.complete
+     assert blood_core.packed(vb.cfg) == blood_core.packed(cfg)
+     assert blood_core.packed(vb.slot_lineages) == blood_core.packed(slot_lineages)
+     assert blood_core.packed(vb.slot_hashes) == blood_core.packed(slot_hashes)
+diff --git a/compiler/query/stage/derive_helper_reach_tests.blood b/compiler/query/stage/derive_helper_reach_tests.blood
+--- a/compiler/query/stage/derive_helper_reach_tests.blood
++++ b/compiler/query/stage/derive_helper_reach_tests.blood
+@@ -864,7 +864,7 @@
+     }
+     let vbody = ValueBody {
+         lin: vrow.lin, def_hash: vrow.def_hash, cfg: sb_unit_cfg(),
+-        slot_lineages: [], slot_hashes: [], spliced: [sid],
++        slot_lineages: [], slot_hashes: [], spliced: [sid], analysis: .None,
+     }
+     let vout = inst_access(mut rec, vrow, move vreq, .Some(.Value(move vbody)))?
+     assert vout.spliced == [sid]
+diff --git a/compiler/query/stage_inst.blood b/compiler/query/stage_inst.blood
+--- a/compiler/query/stage_inst.blood
++++ b/compiler/query/stage_inst.blood
+@@ -1486,7 +1486,7 @@
+             inst_apply(mut ctx, row, move req_key, move member)?
+         }
+         .Some(.Value(body)) => {
+-            let ValueBody { lin, def_hash, cfg, slot_lineages, slot_hashes, spliced } = move body
++            let ValueBody { lin, def_hash, cfg, slot_lineages, slot_hashes, spliced, .. } = move body
+             let own_sub: blood.DefSubject = .Definition { hi: id.hi, lo: id.lo }
+             if lin != row.lin || def_hash != row.def_hash || !req_key.is_plain() ||
+                 req_key.def != own_sub { fail .Inconsistent }

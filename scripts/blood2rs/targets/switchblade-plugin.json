@@ -1,0 +1,9 @@
+{
+  "name": "switchblade-plugin",
+  "revision": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "namespace": "plugin",
+  "package": "libs/plugin",
+  "roots": [
+    "@package"
+  ]
+}

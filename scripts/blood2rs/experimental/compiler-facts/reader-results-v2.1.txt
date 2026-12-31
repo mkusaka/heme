@@ -1,0 +1,88 @@
+Compiler facts v2.1 (schema 2 revision 1) — actual verification 2026-12-31 UTC
+Blood source c3b7430d145ebedb7248e0b92a86780d14c8c211, bootstrap Blood 0.0.28.
+Switchblade v0.1.25 source 2398cb866bc79787ecbebb255540b96c3591e1c4.
+Experimental full compiler patch SHA256 af6b5631772afd3eab4e0b30c2b41bc02d7093c0d7815d94d262d0952b02af56
+Incremental patch atop verified v2 SHA256 c13716c58b2f7ecfdb2867978b2d8b09363f6d6a12d44681fcaa2a8c4cec1349
+v2.1 ELF Linux x86_64 SHA256 37151d24debd1df410379b9fbc1de25b2652504b76d559bcaae4a024969b2884
+Verified previous v2 ELF SHA256 3c18f1cc4682e37c1e71b53a4150578c3b96b2f885be7820395ac6ba6ca54130
+Native warm build completed 16:01:29–16:28:57 UTC, exit0, 27m28s.
+Real libLLVM trace: 270 tiles, 431141 ms wall (parse 76975 ms, passes 14399 ms, codegen 318520 ms).
+These measured timings are environment-specific; not an application performance comparison.
+
+Actual old-reader negative gate: refused the known old v2 reports (exit1), 30 branch condition locations and 66 unprojected expression IDs unresolved.
+Actual v2.1 real comparison gate: exit0, SHA256 e42aa04645ea93309de69e5328bae5197a624b89ccdfaa993e2ad6936bdfc1e9
+All prior calls/bodies/checked_bodies/expressions/references/declarations canonical row multisets
+are identical for the prior two source files, including ownership and expected-type observations.
+
+libs/ui/spring_tests.blood
+  source SHA256 45638ac364a19a201870436c19efbc9ae91624c987faef58c574a172f568ea17
+  workspace SHA256 3ed4e3912b2d8524093dae68b8f081746bf8707fa68db06f05c1fe45b82f903e
+  facts SHA256 1dc045885c052ec0c1355543e1ef7cff48c0ce16cf2981c45a4a2a6c05d9ed15
+  syntax SHA256 4ed87b7f0d0fbe2e6496401e67adfd224cd2f4657c0b883326a73c35e44fb70c
+  actual branch-only checked receipts 11/11: {'is': 4, 'and': 7}
+  old unsupported expression IDs projected 61/61; now unsupported expressions 0
+  existing v2 semantic tables identical (canonical row equality)
+
+libs/ui/spring.blood
+  source SHA256 68b1d1753397424ed65da95dce4e4d1cadc6ef4000666d2b9b38f88d42ed7b10
+  workspace SHA256 3ed4e3912b2d8524093dae68b8f081746bf8707fa68db06f05c1fe45b82f903e
+  facts SHA256 861c012816c9dd83c57019d953bdf29bfdce52bd621f6d41cf785ecaa2d499ee
+  syntax SHA256 b548a92ef6eb06699b2c3e0e9bbea6758808e281048c88bdf5282ec703ee6d3b
+  actual branch-only checked receipts 19/19: {'and': 12, 'or': 6, 'is': 1}
+  old unsupported expression IDs projected 5/5; now unsupported expressions 0
+  existing v2 semantic tables identical (canonical row equality)
+
+Total: 30/30 previously missing condition locations (&&19 ||6 is5) with the compiler's
+shared checked bool-materialization rule, nonmaterialized, no invented value ID.
+66/66 old unsupported source expression IDs projected (assert40 continue14 loop12).
+Actual expression_value groups remain 2415/2445 observed caller/span groups;
+the other 30 are explicitly branch-only conditions, not falsely materialized values.
+Independent parser comparison verified all 30 matching caller/expr IDs and UTF-8 byte ranges,
+with no unmatched or ambiguous condition coordinates.
+
+Boundary: test declarations, other constructs, generic/closure/FFI/platform behavior and
+complete Switchblade translation are not implied by the above. The real fixture is the pure
+UI spring/motion source subset; these two gate files are original unchanged source.
+Run the opt-in reproducibility entrypoint; ordinary v2 and v1 remain separate.
+Underlying Blood MIT license remains the pinned LICENSE-BLOOD.txt.
+
+Extended actual five-source Spring report coverage (same exact workspace):
+Old independent export workspace SHA256 3ed4e3912b2d8524093dae68b8f081746bf8707fa68db06f05c1fe45b82f903e.
+5/5 real native reader + syntax + standalone verification success,
+all prior six semantic field multisets exactly equal across all five source files.
+11065 previous expression rows, 227 legacy direct calls, 551 reference rows preserved.
+39 actual branch condition receipts, no fabricated materialized value.
+99 previously unsupported syntax expressions (Spring66 plus motion_tests33) are now projected.
+All five selected source files contain zero remaining unsupported expression rows.
+Test declaration lowering remains separate; this is not entire Switchblade conversion.
+
+Source | expressions | conditions | old unsupported -> projected | new unsupported
+libs/ui/motion.blood | 498 | 2 | 0->0 | 0
+libs/ui/motion_tests.blood | 1640 | 7 | 33->33 | 0
+libs/ui/motion_tokens.blood | 252 | 0 | 0->0 | 0
+libs/ui/spring.blood | 3675 | 19 | 5->5 | 0
+libs/ui/spring_tests.blood | 5000 | 11 | 61->61 | 0
+
+Exact trusted five-file import bundle reports.json SHA256 99796aeaff2914fbc20cd47a416fbdcb5829485f0218a5c6ac594c2d49d4a54c
+Five-file comparison SHA256 87132e78f2e484975a59ad79134e60269cd13421ce8902f21340958501e99897
+Native manifest SHA256 7e874931836ad30bcec4a7c81bc6cf112d17b082733fbb88313b39ebdd504964
+The portable reports.json contains only normalized relative report paths and
+actual report hashes; acceptance requires rechecking source/workspace/reader/patch identities.
+Native manifest contains local absolute paths; after restoration rebase via verified relative reports.json.
+
+Five file source/facts/syntax hashes:
+libs/ui/motion.blood source_sha256 2436de03ddeead78550bbf05f5db56dfac573fc5194b34a0084166cc2aff5c46
+libs/ui/motion.blood facts_sha256 3844c4c4c44bec2b6dadbaed72fad604c65ec264931800c65842bd44ab54cc86
+libs/ui/motion.blood syntax_sha256 098c7ec5c7d82fffd7894054e03cc522fb9626e2ba93f95219c691b64a9a4fb3
+libs/ui/motion_tests.blood source_sha256 7c8d8c1c7aff0804ed6d4362d229bc9c3204c5eadb1715e4bf531a6ea29f320e
+libs/ui/motion_tests.blood facts_sha256 97e1e6c19fa984245d1d55b056b9e5afd3b48843548d862dc46f48e942fb5dd7
+libs/ui/motion_tests.blood syntax_sha256 a2149e3d1c45d41f13a668472653c994d8e49a18a28545604aec6bfb82d2c048
+libs/ui/motion_tokens.blood source_sha256 4cab21c7e04741ca53242776e70e736ad830a1aacbc15e8533165aa95b9d28eb
+libs/ui/motion_tokens.blood facts_sha256 e53b97f46c77886d5a51b8df7375d172aefd2494c4a335a308e7aed069c9f12f
+libs/ui/motion_tokens.blood syntax_sha256 6d2976f61cea31e4db2840e68c079da55360a0096265f9c691b6be3507e2e6ed
+libs/ui/spring.blood source_sha256 68b1d1753397424ed65da95dce4e4d1cadc6ef4000666d2b9b38f88d42ed7b10
+libs/ui/spring.blood facts_sha256 861c012816c9dd83c57019d953bdf29bfdce52bd621f6d41cf785ecaa2d499ee
+libs/ui/spring.blood syntax_sha256 b548a92ef6eb06699b2c3e0e9bbea6758808e281048c88bdf5282ec703ee6d3b
+libs/ui/spring_tests.blood source_sha256 45638ac364a19a201870436c19efbc9ae91624c987faef58c574a172f568ea17
+libs/ui/spring_tests.blood facts_sha256 1dc045885c052ec0c1355543e1ef7cff48c0ce16cf2981c45a4a2a6c05d9ed15
+libs/ui/spring_tests.blood syntax_sha256 4ed87b7f0d0fbe2e6496401e67adfd224cd2f4657c0b883326a73c35e44fb70c

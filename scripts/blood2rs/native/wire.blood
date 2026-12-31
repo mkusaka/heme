@@ -1,0 +1,193 @@
+/// Versioned source syntax projection shared by the pinned compiler exporter and native emitter.
+/// All ids index the corresponding arena; spans are UTF-8 byte offsets, half-open.
+namespace heme_b2r_wire
+
+/// A written callable input: binder and type arena ID, not a resolved signature.
+@derive(std.Json)
+pub struct CallableParam {
+    pub ty: u64
+    pub mode: str
+}
+
+@derive(std.Json)
+pub struct TypeRow {
+    pub id: u64
+    pub kind: str
+    pub start: u64
+    pub end: u64
+    pub name: str = ""
+    pub children: Vec<u64> = []
+    pub size: Option<u64> = .None
+    /// Only present meaningfully for `fn` and `closure` types.
+    pub callable_params: Vec<CallableParam> = []
+    pub ret: Option<u64> = .None
+    pub forwards_fails: bool = false
+    /// Omitted (unknown) differs from explicit empty.
+    pub from_clause: Option<Vec<str>> = .None
+}
+
+@derive(std.Json)
+pub struct Param {
+    pub name: str
+    pub ty: u64
+    pub mode: str
+    pub start: u64
+    pub end: u64
+    pub default_value: Option<u64> = .None
+}
+
+@derive(std.Json)
+pub struct Field {
+    pub name: str
+    pub ty: u64
+    pub default_value: Option<u64> = .None
+    pub private_field: bool = false
+    pub doc_lines: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct Variant {
+    pub name: str
+    pub fields: Vec<Field>
+    pub doc_lines: Vec<str> = []
+}
+
+/// Actual parser attribute key and source expression arena ID.
+@derive(std.Json)
+pub struct BudgetArgument {
+    pub key: str
+    pub value: u64
+}
+
+@derive(std.Json)
+pub struct Decl {
+    pub id: u64
+    pub kind: str
+    pub name: str
+    pub ns: str
+    /// The compiler's declared binding, including absolute/dotted companion rules.
+    pub canonical: str = ""
+    /// Consumer replaces this from the verified per-file Surface identity.
+    pub origin_file: str = ""
+    pub origin_start: u64 = 0
+    pub origin_end: u64 = 0
+    pub doc_lines: Vec<str> = []
+    pub overflow_mode: str = "unknown"
+    pub start: u64
+    pub end: u64
+    pub private_item: bool
+    pub root: Option<u64> = .None
+    pub ret: Option<u64> = .None
+    pub params: Vec<Param> = []
+    pub fields: Vec<Field> = []
+    pub variants: Vec<Variant> = []
+    pub attrs: Vec<str> = []
+    pub budget_args: Vec<BudgetArgument> = []
+    pub derives: Vec<str> = []
+    pub generic_count: u64 = 0
+    pub has_needs: bool = false
+    pub has_fails: bool = false
+    /// Empty in legacy reports and non-Fn declarations; otherwise none, declared or forwarded.
+    pub fails_kind: str = ""
+    pub fails_types: Vec<u64> = []
+    pub has_contracts: bool = false
+    pub linear: bool = false
+}
+
+@derive(std.Json)
+pub struct NamedExpr {
+    pub name: str
+    pub value: u64
+}
+
+/// Tail-loop state initialization, one written name and its optional type.
+@derive(std.Json)
+pub struct LoopInit {
+    pub name: str
+    pub ty: Option<u64> = .None
+    pub value: u64
+}
+
+@derive(std.Json)
+pub struct Arm {
+    pub pat: u64
+    pub guard: Option<u64> = .None
+    pub body: u64
+}
+
+@derive(std.Json)
+pub struct StringPart {
+    pub kind: str
+    pub text: str = ""
+    pub value: Option<u64> = .None
+}
+
+/// Surface closure parameter. Empty name denotes ignored `_`; absent ty is unannotated.
+/// The original compiler's parse spans identify the written parameter, not a guessed type.
+@derive(std.Json)
+pub struct ClosureParam {
+    pub name: str
+    pub ty: Option<u64> = .None
+    pub mode: str
+    pub start: u64
+    pub end: u64
+}
+
+/// This table is deliberately structural, never Rust text. The emitter decides the translation.
+@derive(std.Json)
+pub struct ExprRow {
+    pub id: u64
+    pub kind: str
+    pub start: u64
+    pub end: u64
+    pub name: str = ""
+    pub text: str = ""
+    pub children: Vec<u64> = []
+    pub ty: Option<u64> = .None
+    pub tail: Option<u64> = .None
+    pub extra: Option<u64> = .None
+    pub pat: Option<u64> = .None
+    pub types: Vec<u64> = []
+    pub modes: Vec<str> = []
+    pub fields: Vec<NamedExpr> = []
+    pub arms: Vec<Arm> = []
+    pub pieces: Vec<StringPart> = []
+    pub inits: Vec<LoopInit> = []
+    /// True only for the parser-recognized final `_ => ?` catch pass-on form.
+    pub pass_on: bool = false
+    pub closure_params: Vec<ClosureParam> = []
+    /// Empty for nonclosures; exact resolver spelling classification, not capture semantics.
+    pub closure_spelling: str = ""
+}
+
+@derive(std.Json)
+pub struct PatField {
+    pub name: str
+    pub pat: u64
+}
+
+@derive(std.Json)
+pub struct PatRow {
+    pub id: u64
+    pub kind: str
+    pub start: u64
+    pub end: u64
+    pub name: str = ""
+    pub text: str = ""
+    pub children: Vec<u64> = []
+    pub fields: Vec<PatField> = []
+    pub rest: bool = false
+    pub braced: bool = false
+}
+
+@derive(std.Json)
+pub struct SurfaceReport {
+    pub version: u64 = 1
+    pub file: str
+    pub source_sha256: str
+    pub source_bytes: u64
+    pub declarations: Vec<Decl>
+    pub expressions: Vec<ExprRow>
+    pub types: Vec<TypeRow>
+    pub patterns: Vec<PatRow>
+}

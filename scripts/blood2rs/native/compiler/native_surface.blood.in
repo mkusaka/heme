@@ -1,0 +1,223 @@
+/// Projection of the real pinned Blood Surface parser. No second parser or Rust emission in compiler.
+namespace blood.drive
+
+priv fn ns_e(id: blood.SurfaceExprId) -> u64 { blood.Ordinal.index(id) }
+priv fn ns_t(id: blood.SurfaceTyId) -> u64 { blood.Ordinal.index(id) }
+priv fn ns_p(id: blood.SurfacePatId) -> u64 { blood.Ordinal.index(id) }
+priv fn ns_e_opt(id: Option<blood.SurfaceExprId>) -> Option<u64> {
+    match id { .Some(v) => .Some(ns_e(v)), .None => .None }
+}
+priv fn ns_t_opt(id: Option<blood.SurfaceTyId>) -> Option<u64> {
+    match id { .Some(v) => .Some(ns_t(v)), .None => .None }
+}
+priv fn ns_binder(b: blood.Binder) -> str {
+    match b { .View => "view", .Mut => "mut", .Move => "move" }
+}
+priv fn ns_un(op: std.meta.UnOp) -> str {
+    match op { .Neg => "-", .Not => "!", .BitNot => "~" }
+}
+priv fn ns_bin(op: std.meta.BinOp) -> str {
+    match op {
+        .Add => "+", .Sub => "-", .Mul => "*", .Div => "/", .Rem => "%",
+        .Lt => "<", .Le => "<=", .Gt => ">", .Ge => ">=", .Eq => "==", .Ne => "!=",
+        .And => "&&", .Or => "||", .BitAnd => "&", .BitOr => "|", .BitXor => "^",
+        .Shl => "<<", .Shr => ">>"
+    }
+}
+
+priv fn ns_type(i: u64, t: blood.SurfaceType) -> heme_b2r_wire.TypeRow {
+    let row = heme_b2r_wire.TypeRow { id: i, kind: "unsupported", start: t.span.lo.to_u64(), end: t.span.hi.to_u64() }
+    match t.kind {
+        .Unit => { row.kind = "unit" }
+        .Path { name, args } => {
+            row.kind = "path"
+            row.name = name.clone()
+            row.children = [ns_t(a) for a in args]
+        }
+        .Slice { elem } => { row.kind = "slice"; row.children = [ns_t(elem)] }
+        .Buf { elem } => { row.kind = "buf"; row.children = [ns_t(elem)] }
+        .Array { elem, len } => { row.kind = "array"; row.children = [ns_t(elem)]; row.size = .Some(len.to_u64()) }
+        .Tuple { items } => { row.kind = "tuple"; row.children = [ns_t(a) for a in items] }
+        .View { elem } => { row.kind = "view"; row.children = [ns_t(elem)] }
+        _ => ()
+    }
+    row
+}
+
+priv fn ns_expr(i: u64, e: blood.SurfaceExpr) -> heme_b2r_wire.ExprRow {
+    let row = heme_b2r_wire.ExprRow { id: i, kind: "unsupported", start: e.span.lo.to_u64(), end: e.span.hi.to_u64() }
+    match e.kind {
+        .Lit { spelling } => { row.kind = "lit"; row.text = spelling.clone() }
+        .Path { name } => { row.kind = "path"; row.name = name.clone() }
+        .Unary { op, operand } => { row.kind = "unary"; row.text = ns_un(op); row.children = [ns_e(operand)] }
+        .Binary { op, lhs, rhs } => { row.kind = "binary"; row.text = ns_bin(op); row.children = [ns_e(lhs), ns_e(rhs)] }
+        .Field { base, name } => { row.kind = "field"; row.name = name.clone(); row.children = [ns_e(base)] }
+        .Call { callee, type_args, args } => {
+            row.kind = "call"; row.children = [ns_e(callee)]
+            for a in args { row.children.push(ns_e(a.value)); row.modes.push(ns_binder(a.binder)) }
+            row.types = [ns_t(a) for a in type_args]
+        }
+        .DotCall { recv, member, type_args, args, .. } => {
+            row.kind = "dotcall"; row.name = member.clone(); row.children = [ns_e(recv)]
+            for a in args { row.children.push(ns_e(a.value)); row.modes.push(ns_binder(a.binder)) }
+            row.types = [ns_t(a) for a in type_args]
+        }
+        .Index { base, index } => { row.kind = "index"; row.children = [ns_e(base), ns_e(index)] }
+        .ByteSlice { base, lo, hi } => {
+            row.kind = "slice"; row.children = [ns_e(base)]; row.tail = ns_e_opt(lo); row.extra = ns_e_opt(hi)
+        }
+        .Is { value, pat } => { row.kind = "is"; row.children = [ns_e(value)]; row.pat = .Some(ns_p(pat)) }
+        .Return { value } => { row.kind = "return"; row.tail = ns_e_opt(value) }
+        .Break { value } => { row.kind = "break"; row.tail = ns_e_opt(value) }
+        .ImplicitVariant { name } => { row.kind = "variant"; row.name = name.clone() }
+        .Applied { base, type_args } => { row.kind = "applied"; row.children = [ns_e(base)]; row.types = [ns_t(a) for a in type_args] }
+        .Construct { head, fields, update } => {
+            row.kind = "construct"; row.children = [ns_e(head)]; row.tail = ns_e_opt(update)
+            row.fields = [heme_b2r_wire.NamedExpr { name: f.name.clone(), value: ns_e(f.value) } for f in fields]
+        }
+        .Default { operand, fallback } => { row.kind = "default"; row.children = [ns_e(operand), ns_e(fallback)] }
+        .Assign { place, value } => { row.kind = "assign"; row.children = [ns_e(place), ns_e(value)] }
+        .List { items } => { row.kind = "list"; row.children = [ns_e(a) for a in items] }
+        .Comprehension { item, pat, ty, access, source, end, filter } => {
+            row.kind = "comprehension"; row.children = [ns_e(source), ns_e(item)]
+            row.pat = .Some(ns_p(pat)); row.ty = ns_t_opt(ty); row.modes = [ns_binder(access)]
+            row.tail = ns_e_opt(end); row.extra = ns_e_opt(filter)
+        }
+        .Assert { cond } => { row.kind = "assert"; row.children = [ns_e(cond)] }
+        .Tuple { items } => { row.kind = "tuple"; row.children = [ns_e(a) for a in items] }
+        .Repeat { value, len } => { row.kind = "repeat"; row.children = [ns_e(value)]; row.text = "$len" }
+        .Let { name, ty, value, body } => {
+            row.kind = "let"; row.name = name.clone(); row.ty = ns_t_opt(ty); row.children = [ns_e(value), ns_e(body)]
+        }
+        .LetPat { pat, ty, value, otherwise, body } => {
+            row.kind = "letpat"; row.pat = .Some(ns_p(pat)); row.ty = ns_t_opt(ty); row.children = [ns_e(value), ns_e(body)]; row.tail = ns_e_opt(otherwise)
+        }
+        .Block { stmts, tail } => { row.kind = "block"; row.children = [ns_e(a) for a in stmts]; row.tail = ns_e_opt(tail) }
+        .If { cond, then_branch, else_branch } => { row.kind = "if"; row.children = [ns_e(cond), ns_e(then_branch)]; row.tail = ns_e_opt(else_branch) }
+        .Match { scrutinee, arms } => {
+            row.kind = "match"; row.children = [ns_e(scrutinee)]
+            row.arms = [heme_b2r_wire.Arm { pat: ns_p(a.pat), guard: ns_e_opt(a.guard), body: ns_e(a.body) } for a in arms]
+        }
+        .TailLoop { init, body } => {
+            row.kind = "loop"; row.children = [ns_e(body)]
+            row.inits = [heme_b2r_wire.LoopInit { name: i.name.clone(), ty: ns_t_opt(i.ty), value: ns_e(i.value) } for i in init]
+        }
+        .Recur { args } => { row.kind = "continue"; row.children = [ns_e(a) for a in args] }
+        .While { cond, body } => { row.kind = "while"; row.children = [ns_e(cond), ns_e(body)] }
+        .For { pat, ty, access, start, end, body, otherwise } => {
+            row.kind = "for"; row.pat = .Some(ns_p(pat)); row.ty = ns_t_opt(ty)
+            row.modes = [ns_binder(access)]; row.children = [ns_e(start), ns_e(body)]; row.tail = ns_e_opt(end); row.extra = ns_e_opt(otherwise)
+        }
+        .Move { value } => { row.kind = "move"; row.children = [ns_e(value)] }
+        .Propagate { operand } => { row.kind = "propagate"; row.children = [ns_e(operand)] }
+        .Format { parts, .. } => {
+            row.kind = "format"
+            row.pieces = [match p {
+                .Text { decoded } => heme_b2r_wire.StringPart { kind: "text", text: decoded.clone() }
+                .Hole { expr } => heme_b2r_wire.StringPart { kind: "hole", value: .Some(ns_e(expr)) }
+            } for p in parts]
+        }
+        _ => ()
+    }
+    row
+}
+priv fn ns_pat(i: u64, p: blood.SurfacePat) -> heme_b2r_wire.PatRow {
+    let row = heme_b2r_wire.PatRow { id: i, kind: "unsupported", start: p.span.lo.to_u64(), end: p.span.hi.to_u64() }
+    match p.kind {
+        .Wildcard => { row.kind = "wildcard" }
+        .Name { path } => { row.kind = "name"; row.name = path.clone() }
+        .Lit { spelling } => { row.kind = "lit"; row.text = spelling.clone() }
+        .Variant { path, fields, rest, braced } => {
+            row.kind = "variant"; row.name = path.clone(); row.rest = rest; row.braced = braced
+            row.fields = [heme_b2r_wire.PatField { name: f.name.clone(), pat: ns_p(f.pat) } for f in fields]
+        }
+        .Tuple { items } => { row.kind = "tuple"; row.children = [ns_p(a) for a in items] }
+        .Or { alts } => { row.kind = "or"; row.children = [ns_p(a) for a in alts] }
+        _ => ()
+    }
+    row
+}
+
+priv fn ns_docs(s:blood.Surface,lo:u32,hi:u32) -> Vec<str> {
+    let out:Vec<str>=[]
+    let left=0u64
+    let right=s.docs.len()
+    while left<right {
+        let mid=left+(right-left)/2
+        if s.docs[mid].target<lo {left=mid+1}else{right=mid}
+    }
+    while left<s.docs.len() && s.docs[left].target<=hi {out.push(s.docs[left].text.clone());left+=1}
+    out
+}
+priv fn ns_field(f: blood.SurfaceField,s:blood.Surface) -> heme_b2r_wire.Field {
+    heme_b2r_wire.Field { name: f.name.clone(), ty: ns_t(f.ty), default_value: ns_e_opt(f.default), private_field: f.private, doc_lines:ns_docs(s,f.span.lo,f.span.lo) }
+}
+priv fn ns_decl(i: u64, d: blood.SurfaceItem, s: blood.Surface) -> heme_b2r_wire.Decl {
+    let row = heme_b2r_wire.Decl {
+        id: i, kind: "unsupported", name: d.name.clone(), ns: d.ns.clone(), canonical:blood.surface_binding(s,d),
+        doc_lines:ns_docs(s,d.span.lo,if d.head>d.span.lo {d.head}else{d.span.lo}),
+        start: d.span.lo.to_u64(), end: d.span.hi.to_u64()
+        private_item: d.private_item, generic_count: d.generics.len(), has_contracts: d.contracts.len() != 0
+        linear: d.ownership is .Linear
+    }
+    row.overflow_mode="trap"
+    for attr in d.attrs {
+        row.attrs.push(attr.path.clone())
+        if attr.path=="overflow" {
+            row.overflow_mode="unknown"
+            if attr.args.len()==1 && s.exprs[ns_e(attr.args[0].value)].kind is .Path{name} {
+                if name=="wrap" || name=="trap" {row.overflow_mode=name.clone()}
+            }
+        }
+        if attr.path == "budget" {
+            for a in attr.args {
+                row.budget_args.push(heme_b2r_wire.BudgetArgument { key:a.key.clone(), value:ns_e(a.value) })
+            }
+        }
+        if attr.path == "derive" {
+            for a in attr.args {
+                if s.exprs[ns_e(a.value)].kind is .Path { name } { row.derives.push(name.clone()) }
+            }
+        }
+    }
+    match d.kind {
+        .Fn { generics, params, ret, needs_row, fails_row, body } => {
+            row.kind = "fn"; row.root = .Some(ns_e(body)); row.ret = ns_t_opt(ret); row.generic_count = generics.len()
+            row.has_needs = match needs_row { .Some(v) => v.len() != 0, .None => false }
+            row.has_fails = !(fails_row is .None)
+            row.params = [heme_b2r_wire.Param {
+                name: p.name.clone(), ty: ns_t(p.ty), mode: ns_binder(p.binder)
+                start: p.span.lo.to_u64(), end: p.span.hi.to_u64(), default_value: ns_e_opt(p.default)
+            } for p in params]
+        }
+        .Test { params, body, is_prop, guard } => {
+            row.kind = "test"; row.root = .Some(ns_e(body))
+            // Property tests, generators and guarded tests require distinct
+            // execution semantics; mark them explicitly rather than treating
+            // them as ordinary zero-argument test functions.
+            row.has_contracts = row.has_contracts || is_prop || !(guard is .None)
+            row.params = [heme_b2r_wire.Param {
+                name: p.name.clone(), ty: ns_t(p.ty), mode: ns_binder(p.binder)
+                start: p.span.lo.to_u64(), end: p.span.hi.to_u64(), default_value: ns_e_opt(p.default)
+            } for p in params]
+        }
+        .Struct { fields } => { row.kind = "struct"; row.fields = [ns_field(f,s) for f in fields] }
+        .Enum { variants } => {
+            row.kind = "enum"; row.variants = [heme_b2r_wire.Variant { name: v.name.clone(), fields: [ns_field(f,s) for f in v.fields], doc_lines:ns_docs(s,v.span.lo,v.span.lo) } for v in variants]
+        }
+        .Const { ty, value } => { row.kind = "const"; row.ret = .Some(ns_t(ty)); row.root = .Some(ns_e(value)) }
+        _ => ()
+    }
+    row
+}
+
+pub fn native_surface_report(src: str, file: str) -> Option<heme_b2r_wire.SurfaceReport> {
+    let s = (try blood.parse(src)).ok() ?? return .None
+    .Some(heme_b2r_wire.SurfaceReport {
+        file: file.clone(), source_sha256: std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(src).view_of())), source_bytes: src.len()
+        declarations: [ns_decl(i,s.items[i],s) for i in 0..s.items.len()]
+        expressions: [ns_expr(i,s.exprs[i]) for i in 0..s.exprs.len()]
+        types: [ns_type(i,s.types[i]) for i in 0..s.types.len()]
+        patterns: [ns_pat(i,s.pats[i]) for i in 0..s.pats.len()]
+    })
+}

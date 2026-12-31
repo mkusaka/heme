@@ -1,0 +1,116 @@
+namespace heme_b2r_stage
+
+/// A deliberately restricted literal package-manifest reader. Only fields
+/// supported by the legacy leaf scope are admitted; no deps, capabilities,
+/// entry, FFI, native archives, platform or other configuration.
+priv struct Token {kind:str,text:str}
+priv fn leaf_tokens(src:str) -> Vec<Token> fails {ClosureFault} {
+    if src.len()>1048576u64 {fail refuse("large @package manifest refused")}
+    let rows=Vec.new<Token>()
+    let i=0u64
+    while i<src.len() {
+        let b=src.byte(i)
+        if std.text.is_ascii_space(b) {i+=1;continue}
+        if i+1u64<src.len() && b=='/' && src.byte(i+1u64)=='/' {
+            while i<src.len() && src.byte(i)!=10u8 {i+=1}
+            continue
+        }
+        if b=='"' {
+            let start=i
+            i+=1
+            let closed=false
+            while i<src.len() {
+                if src.byte(i)==92u8 {i+=2;continue}
+                if src.byte(i)=='"' {i+=1;closed=true;break}
+                i+=1
+            }
+            if !closed || i>src.len() {fail refuse("unterminated package string")}
+            let raw=src[start..i].clone()
+            let value=(try std.json.decode<str>(raw)).ok() ?? fail refuse("unsupported package string")
+            rows.push(Token{kind:"string",text:value})
+        } else if std.text.is_ascii_alpha(b) || b=='_' || b=='.' {
+            let start=i
+            i+=1
+            while i<src.len() && (std.text.is_ascii_alnum(src.byte(i)) || src.byte(i)=='_' || src.byte(i)=='.') {i+=1}
+            rows.push(Token{kind:"word",text:src[start..i].clone()})
+        } else if b=='{' || b=='}' || b=='[' || b==']' || b==':' || b==',' {
+            rows.push(Token{kind:"symbol",text:src[i..i+1u64].clone()})
+            i+=1
+        } else {
+            fail refuse("unsupported literal package manifest token")
+        }
+        if rows.len()>16384u64 {fail refuse("package token limit")}
+    }
+    rows
+}
+priv fn at_token(ts:Vec<Token>,i:u64,k:str,v:str) -> bool {
+    i<ts.len() && ts[i].kind==k && ts[i].text==v
+}
+priv fn expect(ts:Vec<Token>,mut i:u64,k:str,v:str) fails {ClosureFault} {
+    if !at_token(ts,i,k,v) {fail refuse("expected literal manifest token $v")}
+    i+=1
+}
+priv fn take_text(ts:Vec<Token>,mut i:u64,k:str) -> str fails {ClosureFault} {
+    if i>=ts.len() || ts[i].kind!=k {fail refuse("expected literal manifest $k")}
+    let value=ts[i].text.clone()
+    i+=1
+    value
+}
+priv fn comma(ts:Vec<Token>,mut i:u64) {
+    if at_token(ts,i,"symbol",",") {i+=1}
+}
+priv fn list_literal(ts:Vec<Token>,mut i:u64,k:str) fails {ClosureFault} {
+    expect(ts,mut i,"symbol","[")?
+    while !at_token(ts,i,"symbol","]") {
+        let value=take_text(ts,mut i,k)?
+        if k=="word" && (!value.starts_with(".") || !ident(value[1..value.len()])) {fail refuse("unsupported batch mark")}
+        // Optional separators match Blood's manifest literal list grammar.
+        comma(ts,mut i)
+    }
+    expect(ts,mut i,"symbol","]")?
+}
+priv fn batches(ts:Vec<Token>,mut i:u64) fails {ClosureFault} {
+    expect(ts,mut i,"symbol","[")?
+    while !at_token(ts,i,"symbol","]") {
+        expect(ts,mut i,"word","Batch")?
+        expect(ts,mut i,"symbol","{")?
+        let seen=Set.new<str>()
+        while !at_token(ts,i,"symbol","}") {
+            let key=take_text(ts,mut i,"word")?
+            if seen.contains(key) {fail refuse("duplicate batch field $key")}
+            let _=seen.insert(key.clone())
+            expect(ts,mut i,"symbol",":")?
+            if key=="name" {let _=take_text(ts,mut i,"string")?}
+            else if key=="include" || key=="exclude" {list_literal(ts,mut i,"string")?}
+            else if key=="marks" {list_literal(ts,mut i,"word")?}
+            else {fail refuse("unsupported batch field $key")}
+            comma(ts,mut i)
+        }
+        if !seen.contains("name") {fail refuse("batch missing name")}
+        expect(ts,mut i,"symbol","}")?
+        comma(ts,mut i)
+    }
+    expect(ts,mut i,"symbol","]")?
+}
+pub fn leaf_manifest(source:str,ns:str) fails {ClosureFault} {
+    let ts=leaf_tokens(source)?
+    let i=0u64
+    expect(ts,mut i,"word","Package")?
+    expect(ts,mut i,"symbol","{")?
+    let seen=Set.new<str>()
+    while !at_token(ts,i,"symbol","}") {
+        let key=take_text(ts,mut i,"word")?
+        if seen.contains(key) {fail refuse("duplicate package field $key")}
+        let _=seen.insert(key.clone())
+        expect(ts,mut i,"symbol",":")?
+        if key=="name" {if take_text(ts,mut i,"string")?!=ns {fail refuse("package must match namespace")}}
+        else if key=="version" {let _=take_text(ts,mut i,"string")?}
+        else if key=="caps" {expect(ts,mut i,"symbol","[")?;expect(ts,mut i,"symbol","]")?}
+        else if key=="batches" {batches(ts,mut i)?}
+        else {fail refuse("unsupported or capability-bearing @package field $key")}
+        comma(ts,mut i)
+    }
+    expect(ts,mut i,"symbol","}")?
+    if i!=ts.len() || !seen.contains("name") || !seen.contains("caps") {fail refuse("literal package missing name/caps")}
+}
+

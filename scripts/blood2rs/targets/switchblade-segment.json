@@ -1,0 +1,11 @@
+{
+  "name": "switchblade-segment",
+  "revision": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "namespace": "ui.motion",
+  "package": "libs/ui",
+  "roots": [
+    "spring.blood::rest_segment",
+    "spring.blood::hypot_f32",
+    "spring.blood::taper_pose"
+  ]
+}

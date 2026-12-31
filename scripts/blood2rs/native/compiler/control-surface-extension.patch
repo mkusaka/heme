@@ -1,0 +1,146 @@
+--- a/compiler/drive/native_surface.blood
++++ b/compiler/drive/native_surface.blood
+@@ -39,12 +39,25 @@
+         .Array { elem, len } => { row.kind = "array"; row.children = [ns_t(elem)]; row.size = .Some(len.to_u64()) }
+         .Tuple { items } => { row.kind = "tuple"; row.children = [ns_t(a) for a in items] }
+         .View { elem } => { row.kind = "view"; row.children = [ns_t(elem)] }
++        .Fn { params, ret } => {
++            row.kind = "fn"; row.ret = ns_t_opt(ret)
++            row.callable_params = [heme_b2r_wire.CallableParam { ty: ns_t(p.ty), mode: ns_binder(p.binder) } for p in params]
++        }
++        .Closure { params, ret, forwards_fails, from_clause } => {
++            row.kind = "closure"; row.ret = ns_t_opt(ret)
++            row.callable_params = [heme_b2r_wire.CallableParam { ty: ns_t(p.ty), mode: ns_binder(p.binder) } for p in params]
++            row.forwards_fails = forwards_fails
++            row.from_clause = match from_clause {
++                .Some(v) => .Some(v.clone())
++                .None => .None
++            }
++        }
+         _ => ()
+     }
+     row
+ }
+ 
+-priv fn ns_expr(i: u64, e: blood.SurfaceExpr) -> heme_b2r_wire.ExprRow {
++priv fn ns_expr(i: u64, e: blood.SurfaceExpr, s: blood.Surface) -> heme_b2r_wire.ExprRow {
+     let row = heme_b2r_wire.ExprRow { id: i, kind: "unsupported", start: e.span.lo.to_u64(), end: e.span.hi.to_u64() }
+     match e.kind {
+         .Lit { spelling } => { row.kind = "lit"; row.text = spelling.clone() }
+@@ -110,6 +123,22 @@
+         }
+         .Move { value } => { row.kind = "move"; row.children = [ns_e(value)] }
+         .Propagate { operand } => { row.kind = "propagate"; row.children = [ns_e(operand)] }
++        .TryResult { operand } => { row.kind = "tryresult"; row.children = [ns_e(operand)] }
++        .Fail { value } => { row.kind = "fail"; row.children = [ns_e(value)] }
++        .Try { body, arms, pass_on } => {
++            row.kind = "try"; row.children = [ns_e(body)]; row.pass_on = pass_on
++            row.arms = [heme_b2r_wire.Arm { pat: ns_p(a.pat), guard: ns_e_opt(a.guard), body: ns_e(a.body) } for a in arms]
++        }
++        .Closure { params, ret, body } => {
++            row.kind = "closure"; row.children = [ns_e(body)]; row.ty = ns_t_opt(ret)
++            row.closure_params = [heme_b2r_wire.ClosureParam {
++                name: p.name.clone(), ty: ns_t_opt(p.ty), mode: ns_binder(p.binder)
++                start: p.span.lo.to_u64(), end: p.span.hi.to_u64()
++            } for p in params]
++            // The pinned resolver's control_closure_parts distinguishes brace blocks this
++            // way. Do not infer captures, closure dispatch or types from source spelling.
++            row.closure_spelling = if s.exprs[ns_e(body)].span.lo == e.span.lo { "block" } else { "pipe" }
++        }
+         .Format { parts, .. } => {
+             row.kind = "format"
+             row.pieces = [match p {
+@@ -185,6 +214,15 @@
+             row.kind = "fn"; row.root = .Some(ns_e(body)); row.ret = ns_t_opt(ret); row.generic_count = generics.len()
+             row.has_needs = match needs_row { .Some(v) => v.len() != 0, .None => false }
+             row.has_fails = !(fails_row is .None)
++            match fails_row {
++                .None => { row.fails_kind = "none" }
++                .Declared { errors } => {
++                    row.fails_kind = "declared"; row.fails_types = [ns_t(t) for t in errors]
++                }
++                .Forwarded { errors } => {
++                    row.fails_kind = "forwarded"; row.fails_types = [ns_t(t) for t in errors]
++                }
++            }
+             row.params = [heme_b2r_wire.Param {
+                 name: p.name.clone(), ty: ns_t(p.ty), mode: ns_binder(p.binder)
+                 start: p.span.lo.to_u64(), end: p.span.hi.to_u64(), default_value: ns_e_opt(p.default)
+@@ -216,7 +254,7 @@
+     .Some(heme_b2r_wire.SurfaceReport {
+         file: file.clone(), source_sha256: std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(src).view_of())), source_bytes: src.len()
+         declarations: [ns_decl(i,s.items[i],s) for i in 0..s.items.len()]
+-        expressions: [ns_expr(i,s.exprs[i]) for i in 0..s.exprs.len()]
++        expressions: [ns_expr(i,s.exprs[i],s) for i in 0..s.exprs.len()]
+         types: [ns_type(i,s.types[i]) for i in 0..s.types.len()]
+         patterns: [ns_pat(i,s.pats[i]) for i in 0..s.pats.len()]
+     })
+--- a/compiler/drive/native_surface_wire.blood
++++ b/compiler/drive/native_surface_wire.blood
+@@ -2,6 +2,13 @@
+ /// All ids index the corresponding arena; spans are UTF-8 byte offsets, half-open.
+ namespace heme_b2r_wire
+ 
++/// A written callable input: binder and type arena ID, not a resolved signature.
++@derive(std.Json)
++pub struct CallableParam {
++    pub ty: u64
++    pub mode: str
++}
++
+ @derive(std.Json)
+ pub struct TypeRow {
+     pub id: u64
+@@ -11,6 +18,12 @@
+     pub name: str = ""
+     pub children: Vec<u64> = []
+     pub size: Option<u64> = .None
++    /// Only present meaningfully for `fn` and `closure` types.
++    pub callable_params: Vec<CallableParam> = []
++    pub ret: Option<u64> = .None
++    pub forwards_fails: bool = false
++    /// Omitted (unknown) differs from explicit empty.
++    pub from_clause: Option<Vec<str>> = .None
+ }
+ 
+ @derive(std.Json)
+@@ -70,6 +83,9 @@
+     pub generic_count: u64 = 0
+     pub has_needs: bool = false
+     pub has_fails: bool = false
++    /// Empty in legacy reports and non-Fn declarations; otherwise none, declared or forwarded.
++    pub fails_kind: str = ""
++    pub fails_types: Vec<u64> = []
+     pub has_contracts: bool = false
+     pub linear: bool = false
+ }
+@@ -102,6 +118,17 @@
+     pub value: Option<u64> = .None
+ }
+ 
++/// Surface closure parameter. Empty name denotes ignored `_`; absent ty is unannotated.
++/// The original compiler's parse spans identify the written parameter, not a guessed type.
++@derive(std.Json)
++pub struct ClosureParam {
++    pub name: str
++    pub ty: Option<u64> = .None
++    pub mode: str
++    pub start: u64
++    pub end: u64
++}
++
+ /// This table is deliberately structural, never Rust text. The emitter decides the translation.
+ @derive(std.Json)
+ pub struct ExprRow {
+@@ -122,6 +149,11 @@
+     pub arms: Vec<Arm> = []
+     pub pieces: Vec<StringPart> = []
+     pub inits: Vec<LoopInit> = []
++    /// True only for the parser-recognized final `_ => ?` catch pass-on form.
++    pub pass_on: bool = false
++    pub closure_params: Vec<ClosureParam> = []
++    /// Empty for nonclosures; exact resolver spelling classification, not capture semantics.
++    pub closure_spelling: str = ""
+ }
+ 
+ @derive(std.Json)

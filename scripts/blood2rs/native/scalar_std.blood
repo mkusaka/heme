@@ -1,0 +1,57 @@
+/// Pinned scalar standard-library adapters. Match exact checked symbol/intrinsic,
+/// operand/result widths and arity; never a similarly named method in user code.
+/// These operations correspond to the reviewed Heme rustfns.tsv scalar rules.
+namespace heme_b2r_native
+
+priv struct ScalarRule {
+    blood_name:str
+    intrinsic:str=""
+    rust_method:str
+    style:str
+    arity:u64
+}
+priv fn scalar_integer(t:str) -> bool {
+    t=="u8" || t=="u16" || t=="u32" || t=="u64" || t=="i8" || t=="i16" || t=="i32" || t=="i64"
+}
+pub fn scalar_std(symbol:str,intr:str,input:str,result:str,args:Vec<str>) -> Option<str> {
+    let float=input=="f32" || input=="f64"
+    let int=scalar_integer(input)
+    if !float && !int || result!=input || args.len()==0 {return .None}
+    let rules:[ScalarRule;18]=[
+        ScalarRule{blood_name:"wrapping_add",intrinsic:"wrapping_add",rust_method:"wrapping_add",style:"integer2",arity:2},
+        ScalarRule{blood_name:"wrapping_sub",intrinsic:"wrapping_sub",rust_method:"wrapping_sub",style:"integer2",arity:2},
+        ScalarRule{blood_name:"wrapping_mul",intrinsic:"wrapping_mul",rust_method:"wrapping_mul",style:"integer2",arity:2},
+        ScalarRule{blood_name:"wrapping_neg",rust_method:"wrapping_neg",style:"integer1",arity:1},
+        ScalarRule{blood_name:"saturating_add",rust_method:"saturating_add",style:"integer2",arity:2},
+        ScalarRule{blood_name:"saturating_sub",rust_method:"saturating_sub",style:"integer2",arity:2},
+        ScalarRule{blood_name:"saturating_mul",rust_method:"saturating_mul",style:"integer2",arity:2},
+        ScalarRule{blood_name:"rotate_left",intrinsic:"rotate_left",rust_method:"rotate_left",style:"rotate",arity:2},
+        ScalarRule{blood_name:"rotate_right",intrinsic:"rotate_right",rust_method:"rotate_right",style:"rotate",arity:2},
+        ScalarRule{blood_name:"swap_bytes",intrinsic:"swap_bytes",rust_method:"swap_bytes",style:"integer1",arity:1},
+        ScalarRule{blood_name:"reverse_bits",rust_method:"reverse_bits",style:"integer1",arity:1},
+        ScalarRule{blood_name:"popcount",intrinsic:"popcount",rust_method:"count_ones",style:"count",arity:1},
+        ScalarRule{blood_name:"leading_zeros",intrinsic:"leading_zeros",rust_method:"leading_zeros",style:"count",arity:1},
+        ScalarRule{blood_name:"trailing_zeros",intrinsic:"trailing_zeros",rust_method:"trailing_zeros",style:"count",arity:1},
+        ScalarRule{blood_name:"abs",rust_method:"checked_abs",style:"signed_abs",arity:1},
+        ScalarRule{blood_name:"round",rust_method:"round",style:"float1",arity:1},
+        ScalarRule{blood_name:"copysign",rust_method:"copysign",style:"float2",arity:2},
+        ScalarRule{blood_name:"fma",rust_method:"mul_add",style:"float3",arity:3}
+    ]
+    for r in rules {
+        if r.arity!=args.len() || (symbol!="std.$input.${r.blood_name}" && (r.intrinsic=="" || intr!=r.intrinsic)) {continue}
+        let method=r.rust_method
+        match r.style {
+            "integer1" if int => return .Some("(${args[0]}).$method()")
+            "integer2" if int => return .Some("(${args[0]}).$method(${args[1]})")
+            "rotate" if int => return .Some("(${args[0]}).$method((${args[1]}) as u32)")
+            // The Blood count intrinsics return the operand width, Rust returns u32.
+            "count" if int => return .Some("((${args[0]}).$method() as $result)")
+            "signed_abs" if int && input.starts_with("i") => return .Some("(${args[0]}).checked_abs().expect(\"Blood integer overflow\")")
+            "float1" if float => return .Some("(${args[0]}).$method()")
+            "float2" if float => return .Some("(${args[0]}).$method(${args[1]})")
+            "float3" if float => return .Some("(${args[0]}).$method(${args[1]}, ${args[2]})")
+            _ => return .None
+        }
+    }
+    .None
+}

@@ -94,6 +94,7 @@ pub mod text_more;
 pub use text_more::*;
 mod arena;
 pub mod deep;
+pub mod enc;
 pub mod entry;
 mod errno;
 mod errors;

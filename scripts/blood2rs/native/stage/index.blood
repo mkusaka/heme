@@ -1,0 +1,233 @@
+namespace heme_b2r_stage
+
+/// The compiler's additive stage projection, separate from the emitter arena.
+@derive(std.Json)
+priv struct SyntaxNamespace {ns:str,start:u64,end:u64}
+@derive(std.Json)
+priv struct SyntaxDecl {
+    id:u64
+    kind:str
+    name:str
+    ns:str
+    canonical:str
+    start:u64
+    end:u64
+    head:u64
+    name_start:Option<u64>=.None
+    name_end:Option<u64>=.None
+    private_item:bool
+    is_prop:bool=false
+}
+@derive(std.Json)
+priv struct SyntaxExpr {
+    id:u64
+    kind:str
+    name:str=""
+    start:u64
+    end:u64
+    children:Vec<u64>=[]
+}
+@derive(std.Json)
+priv struct SyntaxCall {
+    id:u64
+    kind:str
+    head:u64
+    start:u64
+    end:u64
+    callee_start:u64
+    callee_end:Option<u64>=.None
+}
+@derive(std.Json)
+priv struct SyntaxStage {
+    version:u64
+    file:str
+    source_bytes:u64
+    source_sha256:str
+    namespace_spans:Vec<SyntaxNamespace>
+    stage_declarations:Vec<SyntaxDecl>
+    stage_calls:Vec<SyntaxCall>
+    expressions:Vec<SyntaxExpr>
+}
+priv fn name_path(rows:Vec<SyntaxExpr>,id:u64,depth:u64) -> Option<str> {
+    if depth>128u64 || id>=rows.len() {return .None}
+    let e=rows[id]
+    if e.kind=="path" {
+        if valid_callee(e.name) {return .Some(e.name.clone())}
+        return .None
+    }
+    if (e.kind!="field" && e.kind!="applied") || e.children.len()!=1 {return .None}
+    let base=name_path(rows,e.children[0],depth+1u64) ?? return .None
+    if e.kind=="applied" {return .Some(base)}
+    let name="${base}.${e.name}"
+    if !valid_callee(name) {return .None}
+    .Some(name)
+}
+priv fn full_callee(report:SyntaxStage,call:SyntaxCall) -> Option<str> {
+    let base=name_path(report.expressions,call.head,0u64) ?? return .None
+    let result=if call.kind=="dotcall" {"${base}.${report.expressions[call.id].name}"}else{base}
+    if !std.text.contains(result,".") || !valid_callee(result) {return .None}
+    .Some(result)
+}
+pub fn requested_test_file(spec:Spec,path:str) -> bool {
+    for r in spec.roots {
+        if std.text.find_sub_in(r,0,r.len(),"::test:") is .Some(i) {
+            if "${spec.package}/${r[0..i]}"==path {return true}
+        }
+    }
+    false
+}
+priv fn source_position(lines:Vec<u64>,offset:u64) -> (u64,u64) {
+    let lo=0u64
+    let hi=lines.len()
+    // Number of line starts at or before offset.
+    while lo<hi {
+        let mid=lo+(hi-lo)/2u64
+        if lines[mid]<=offset {lo=mid+1u64}else{hi=mid}
+    }
+    if lo==0 {return (0u64,0u64)}
+    (lo,offset-lines[lo-1u64]+1u64)
+}
+priv fn decl_kind(kind:str) -> Option<str> {
+    if kind=="sig" {return .Some("fn")}
+    if allowed_decl(kind) {return .Some(kind.clone())}
+    .None
+}
+priv fn checked_report(blob:ManifestFile,report:SyntaxStage) fails {ClosureFault} {
+    if report.version!=1 || report.file!=blob.path || report.source_bytes!=blob.source.len() ||
+       report.source_sha256!=blob.original_sha256 {fail refuse("syntax/source identity differs ${blob.path}")}
+    let bytes=blob.source
+    for i in 0..report.stage_declarations.len() {
+        let d=report.stage_declarations[i]
+        if d.id!=i || !valid_span(bytes,d.start,d.end) || d.head<d.start || d.head>=d.end {
+            fail refuse("invalid compiler stage declaration span ${blob.path}")
+        }
+        if d.name_start is .Some(a) {
+            let b=d.name_end ?? fail refuse("incomplete compiler name span")
+            if a<d.start || b>d.end || !valid_span(bytes,a,b) {fail refuse("invalid compiler name range ${blob.path}")}
+        } else if d.name_end is .Some(_) {fail refuse("incomplete compiler name span")}
+    }
+    for i in 0..report.expressions.len() {
+        let row=report.expressions[i]
+        if row.id!=i || row.start>row.end || row.end>bytes.len() ||
+           !boundary(bytes,row.start) || !boundary(bytes,row.end) {fail refuse("invalid syntax expression arena ${blob.path}")}
+        for j in row.children {if j>=report.expressions.len() {fail refuse("invalid expression child ID")}}
+    }
+    let seen=Set.new<u64>()
+    for call in report.stage_calls {
+        if call.id>=report.expressions.len() || call.head>=report.expressions.len() || seen.contains(call.id) {
+            fail refuse("invalid/duplicate compiler call ID")
+        }
+        let _=seen.insert(call.id)
+        let row=report.expressions[call.id]
+        let head=report.expressions[call.head]
+        if (call.kind!="call" && call.kind!="dotcall") || row.kind!=call.kind ||
+           row.children.len()==0 || row.children[0]!=call.head ||
+           call.start!=row.start || call.end!=row.end || call.callee_start!=head.start ||
+           call.callee_start<call.start || call.callee_start>call.end {
+            fail refuse("invalid compiler call structure ${blob.path}")
+        }
+        if call.callee_end is .Some(end) {
+            // Some compiler-desugared calls have a synthetic zero-width
+            // head (e.g. range-bound lowering). Keep this observation as
+            // unpositioned, never authorize a source declaration with it.
+            let synthetic=call.kind=="call" && head.start==head.end && end==head.start
+            if !synthetic && (end>call.end || !valid_span(bytes,call.callee_start,end)) {
+                fail refuse("invalid compiler callee range ${blob.path}")
+            }
+            if call.kind=="call" && end!=head.end {fail refuse("compiler call head range differs")}
+        }
+    }
+}
+pub fn project_catalog(blob:ManifestFile,raw:str,test_indexed:bool) -> SourceFile fails {ClosureFault} {
+    let dom=(try std.json.decode<std.json.Value>(raw)).ok() ?? fail refuse("invalid compiler syntax JSON")
+    if !unique_json(dom,0u64) {fail refuse("duplicate/invalid compiler syntax fields")}
+    for key in ["namespace_spans","stage_declarations","stage_calls","expressions"] {
+        let rows=dom.get_view(key) ?? fail refuse("stage-enabled compiler syntax field absent: $key")
+        if !rows.is_array() {fail refuse("invalid compiler syntax array $key")}
+    }
+    let report=(try std.json.decode<SyntaxStage>(raw)).ok() ?? fail refuse("invalid stage-enabled compiler syntax report ${blob.path}")
+    checked_report(blob,report)?
+    let namespaces=Vec.new<Span>()
+    for n in report.namespace_spans {
+        if !dotted(n.ns) || !valid_span(blob.source,n.start,n.end) {fail refuse("invalid compiler namespace span")}
+        namespaces.push(Span{start:n.start,end:n.end})
+    }
+    let declarations=Vec.new<Decl>()
+    for d in report.stage_declarations {
+        let kind=decl_kind(d.kind) ?? continue
+        if kind=="test" && !test_indexed {continue}
+        if d.name=="" {fail refuse("unnamed eligible compiler declaration")}
+        declarations.push(Decl{path:blob.path.clone(),start:d.start,end:d.end,kind,name:d.name.clone(),ns:d.ns.clone()})
+    }
+    let call_sites=Vec.new<CallSite>()
+    let lines=line_offsets(blob.source)
+    let error=""
+    let unpositioned=0u64
+    for call in report.stage_calls {
+        let head=report.expressions[call.head]
+        if head.start==head.end {unpositioned+=1;continue}
+        let spelling=full_callee(report,call) ?? continue
+        if call.callee_end is .None {unpositioned+=1;error="compiler omitted exact direct callee range";continue}
+        let end=call.callee_end ?? continue
+        let (line,column)=source_position(lines,call.callee_start)
+        if line==0 || column==0 {fail refuse("invalid direct call source position")}
+        call_sites.push(CallSite{line,column,start:call.callee_start,end,spelling})
+    }
+    if error!="" {call_sites.clear()}
+    SourceFile{path:blob.path.clone(),source:blob.source.clone(),original_sha256:blob.original_sha256.clone(),
+        namespaces,declarations,parse_error:"",call_sites,call_error:error,test_indexed,
+        index_report_sha256:sha(raw),unpositioned_calls:unpositioned}
+}
+pub fn native_catalog(spec:Spec,repo:str,git:Executable,reader:Executable,out:str) -> Catalog needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    if !safe_relative(spec.package) || !dotted(spec.ns) || !target_name(spec.name) ||
+       !(lower_hex(spec.revision,40u64) || lower_hex(spec.revision,64u64)) || spec.roots.len()==0 {
+        fail refuse("invalid native catalog target")
+    }
+    new_private_dir(out)?
+    for dir in ["home","tmp","blobs","syntax-status"] {new_private_dir("$out/$dir")?}
+    let blobs=snapshot(git,repo,spec,"$out/home")?
+    verify_executable(reader)?
+    let files=Vec.new<SourceFile>()
+    let manifests=Vec.new<ManifestFile>()
+    let manifest_sha=""
+    let env:Vec<str>=["PATH=/usr/bin:/bin","LC_ALL=C","HOME=$out/home","TMPDIR=$out/tmp"]
+    for i in 0..blobs.len() {
+        let blob=blobs[i]
+        if has_manifest(blob.path) {
+            manifests.push(blob.clone())
+            if blob.path=="${spec.package}/package.blood" {manifest_sha=blob.original_sha256.clone()}
+            continue
+        }
+        let parent="$out/blobs"
+        ensure_file_parent(parent,blob.path)?
+        let absolute="$parent/${blob.path}"
+        new_text(absolute,blob.source)?
+        let test_indexed=requested_test_file(spec,blob.path)
+        let result=invoke(reader,[absolute.clone(),blob.path.clone()],out,env,134217728u64)?
+        let code=exit_code(result)?
+        let _=verified_file_bytes(absolute,blob.original_sha256,16777216u64)?
+        if code!=0u8 {
+            let stderr=std.bytes.to_str(result.stderr.view_of()) ?? fail refuse("non-UTF8 syntax refusal")
+            let stdout=std.bytes.to_str(result.stdout.view_of()) ?? fail refuse("non-UTF8 syntax refusal")
+            // An explicit parser refusal is recorded, never quietly dropped.
+            // Process crash/signal/capture errors abort the catalog earlier.
+            let reason="compiler syntax-only reader exited $code: ${std.text.trim_end(stderr)} ${std.text.trim_end(stdout)}"
+            if reason.len()>1048576u64 {fail refuse("syntax refusal exceeds bounded output")}
+            new_text("$out/syntax-status/$i.txt",reason)?
+            files.push(SourceFile{path:blob.path.clone(),source:blob.source.clone(),original_sha256:blob.original_sha256.clone(),
+                namespaces:[],declarations:[],parse_error:reason.clone(),call_sites:[],call_error:reason,test_indexed,
+                index_report_sha256:std.enc.hex_32(std.crypto.sha256(result.stdout.view_of()))})
+        } else {
+            let raw=text_stdout(result)?
+            let record=project_catalog(blob,raw,test_indexed)?
+            files.push(record)
+        }
+    }
+    verify_executable(reader)?
+    let catalog=Catalog{version:1,producer:"compiler-syntax-index-v1",spec:spec.clone(),files,manifests,
+        indexer_sha256:reader.sha256.clone(),package_manifest_sha256:manifest_sha}
+    validate_catalog(catalog)?
+    let _=initial(catalog)?
+    catalog
+}
+

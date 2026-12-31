@@ -1,0 +1,91 @@
+Compiler facts schema 2 — actual verification, 2026-12-31 UTC
+
+Official bootstrap: Blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a).
+Blood source c3b7430d145ebedb7248e0b92a86780d14c8c211.
+Switchblade v0.1.25 source 2398cb866bc79787ecbebb255540b96c3591e1c4.
+Compiler patch SHA256 0d590a45a75af1c63933bcac994d1b370504966b6b7bcec60828453ebd523d17
+Native ELF x86_64 binary SHA256 3c18f1cc4682e37c1e71b53a4150578c3b96b2f885be7820395ac6ba6ca54130
+First build refused a real option type annotation; after the explicit correction,
+the second native entry build completed successfully (15:03:49–15:40:27 UTC, 36m38s).
+No diagnostic was suppressed. The exact tested patch is compiler-v2.patch.
+
+Actual reader + syntax + standalone verification: 4/4 exit 0.
+Official stock compiler separately accepted both synthetic probe sources (exit 0);
+wrapper unit tests: 4/4 pass. The original project program was not executed.
+
+Report | expression rows | exact / non_value / no_graph_op | expression_value exact | unique caller/span | legacy calls/bodies | complete Access bodies | refs
+spring-tests | 5000 | 4059/934/7 | 1447/1447 | 1409 | 99/20 | 27 | 224
+spring-prod | 3675 | 2909/748/18 | 1043/1043 | 1006 | 78/16 | 19 | 131
+probe | 165 | 129/32/4 | 52/52 | 43 | 2/3 | 7 | 19
+copy-probe | 101 | 80/18/3 | 33/33 | 31 | 4/3 | 5 | 18
+
+Raw report identity:
+spring-tests: libs/ui/spring_tests.blood
+  source SHA256 45638ac364a19a201870436c19efbc9ae91624c987faef58c574a172f568ea17
+  workspace SHA256 3ed4e3912b2d8524093dae68b8f081746bf8707fa68db06f05c1fe45b82f903e
+  facts SHA256 ba4f898fb442d7e2668306b06ad2698b0036c4b9da71253552bac49a9a5e1d6a
+  syntax SHA256 a71061d1a95468b19b27e127fbfb77e7cd4245bc293b1c8ffaf2a149bfbd3985
+spring-prod: libs/ui/spring.blood
+  source SHA256 68b1d1753397424ed65da95dce4e4d1cadc6ef4000666d2b9b38f88d42ed7b10
+  workspace SHA256 3ed4e3912b2d8524093dae68b8f081746bf8707fa68db06f05c1fe45b82f903e
+  facts SHA256 4cf9423c57223697068421ae1dd29d478a7df312ca20709d6eec15041dcafeb3
+  syntax SHA256 c93a0bbdeb7c4ccb6e99ded18e4dbffa0ac5115e0aa5e823f41a0cfc89a30326
+probe: src/probe.blood
+  source SHA256 3d3f0da746ed405ffef5beb94ae7f8744004ae7cb9da3ea5c6a545ab6b6ef5cd
+  workspace SHA256 35bbb15d0a6bdf175464be72750863e09d201c0a8fa811b1eb22d51428df25e5
+  facts SHA256 63947b0b10afc1c1093f1f0056050d830c0a7913f69f682c993266de4f2cec6c
+  syntax SHA256 32f211e35a37a7b92c4a57ecbf18325f93e6e272392d75dff9444d7febb83be3
+copy-probe: src/copy_probe.blood
+  source SHA256 c78d8919da2f17327332f3e2880103248c1da883bf9adafd60f8bfdcae41813d
+  workspace SHA256 35bbb15d0a6bdf175464be72750863e09d201c0a8fa811b1eb22d51428df25e5
+  facts SHA256 b730228abfc60e2c0b44b99e776d1b3218d5280dbd5c94030e9937de0c511170
+  syntax SHA256 f160b529e39c1e256c1f777af76cacdf978d7f1aae4ce1190fa5c67d8b91e413
+
+Confirmed real compiler result for Spring tests:
+`std.f32.sqrt(1.0 - 0.85 * 0.85)` at UTF-8 bytes 1224..1255;
+TypedCore and complete Access both: intrinsic f32_sqrt, argument f32/view, result f32.
+Checked intrinsic argument: changes 0, transient true, lent false.
+The literals 1.0 (1237..1240), 0.85 (1243..1247), 0.85 (1250..1254),
+product (1243..1254), subtraction (1237..1254), and call (1224..1255)
+all have actual and expected f32 in the compiler's expression_value records.
+
+Legacy call/body counts for the two original Spring files match the previously observed
+v1 counts 99/20 and 78/16. No claim of byte-wise equality with the older raw report:
+that raw report is no longer available. New complete Access coverage is 27 + 19 bodies.
+Independent parser comparison passed on all four actual reports, including exact
+Spring caller+span groups 1420 and 1025, direct calls 99/99 and 78/78,
+native syntax expression groups 1817 and 1263, with no unmatched source coordinates.
+
+Concrete synthetic compiler probes (not Switchblade conversion claims):
+- IntoMeter.measure(m): typed and checked callee probe.IntoMeter.measure;
+  trait probe.IntoMeter, member 0; exact Impl evidence probe.IntoMeter_for_Meter;
+  receiver probe.Meter/view, checked read, transient true, lent false, changes 0.
+- m.score(): typed and checked callee probe.Score.score, trait probe.Score, member 0,
+  exact Impl evidence probe.Score_for_CopyMeter; receiver probe.CopyMeter/view;
+  checked read, transient true, lent false, changes 0.
+- adjust(mut v, x): checked f32/mut, changes 1, read release; owned(move s): str/move.
+- OFFSET: const reference probe.OFFSET and actual f32 in both phases.
+- UTF-8 interpolation $y: actual std.Show.show with std.Show_for_u64 evidence,
+  u64/view and str/mut, checked mutable argument changes 1.
+- identity stored as fn(f32) -> f32: actual closure and expression_value type;
+  compiler references probe.identity (typed_slot/types_walk), local fun(x) call.
+  The nested named-function-adapter target is not projected as a direct function-value call.
+
+Boundaries observed in the actual reports:
+- Exact duplicate expression_value rows occur (Spring tests 38, prod 30). Keep raw data;
+  deduplicate only identical identities and payloads, reject conflicting facts.
+- Synthetic interpolation can share the exact same caller/source span for distinct
+  source expression IDs and types (u64 and () for $y). Never choose by span alone.
+- Spring typed expression_value lacks 30 condition locations: test && 7, is 4;
+  production && 12, || 6, is 1. Nonmaterialized condition paths are a known gap.
+  No boolean value/type is fabricated to fill the absence.
+- Native Surface projection explicitly marks unsupported Spring expressions:
+  tests 61 (assert 40, continue 11, loop 10); production 5 (continue 3, loop 2).
+  This projection is not full grammar/emitter coverage.
+- Derived item anchors can refer to the parent source start and synthetic stored text;
+  never take an exact source slice solely from such an anchor.
+- Generic/closure/platform/FFI behavior and whole Switchblade conversion are not verified here.
+
+Reproduce using build-reader-v2.sh, reproduce-v2.sh and verify-v2.py.
+The existing v1 pipeline is unchanged; this is explicitly opt-in.
+Underlying Blood source license: MIT, existing LICENSE-BLOOD.txt matches pinned source.

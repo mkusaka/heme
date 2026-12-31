@@ -1,0 +1,33 @@
+{
+  "state": "verified_native_batch_and_legacy_cli",
+  "compiler_sha": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "adapter_patch_sha256": "b36a2f6be208d9b9b8583d19b78f441045488e010c6b33218e0d4e30459bf749",
+  "exporter_sha256": "3b87be7d6ba8234893a9d0f23e3fcff842780a671a3c66e592e561913608c44e",
+  "workspace_sha256": "3ed4e3912b2d8524093dae68b8f081746bf8707fa68db06f05c1fe45b82f903e",
+  "switchblade_sha": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "build_exit": 0,
+  "batch_exit": 0,
+  "batch_invocations": 1,
+  "old_independent_invocations": 10,
+  "timing": {
+    "reader_invocations": 1,
+    "wall_seconds": 122.67026510299911,
+    "file_count": 5
+  },
+  "comparison_gate_sha256": "24365415217d69b000f8884291ab5b9100a75cd91a3c110b41c8ea1d6618d310",
+  "raw_jsonl_sha256": "bed276810ff4e7f9dc7c23ef6ab8cc25b34b6eedce22062017e83e60f56c0c87",
+  "reports_manifest_sha256": "7eed62c04618136ec58a7f9726e0206f454b11fe6a22fd92c9909f004ab5334e",
+  "actual_legacy_single_raw_equality": true,
+  "negative_native_status": {
+    "duplicate": 2,
+    "path": 2
+  },
+  "scope": "five pure Spring/Motion original sources; no full app build",
+  "source_files": {
+    "libs/ui/motion.blood": "2436de03ddeead78550bbf05f5db56dfac573fc5194b34a0084166cc2aff5c46",
+    "libs/ui/motion_tests.blood": "7c8d8c1c7aff0804ed6d4362d229bc9c3204c5eadb1715e4bf531a6ea29f320e",
+    "libs/ui/motion_tokens.blood": "4cab21c7e04741ca53242776e70e736ad830a1aacbc15e8533165aa95b9d28eb",
+    "libs/ui/spring.blood": "68b1d1753397424ed65da95dce4e4d1cadc6ef4000666d2b9b38f88d42ed7b10",
+    "libs/ui/spring_tests.blood": "45638ac364a19a201870436c19efbc9ae91624c987faef58c574a172f568ea17"
+  }
+}

@@ -18,7 +18,6 @@ pub use crate::made::crypto;
 pub use crate::made::derive_array_ord_hash_tests;
 #[cfg(test)]
 pub use crate::made::derive_generic_tests;
-pub use crate::made::enc;
 #[cfg(test)]
 pub use crate::made::enc_tests;
 pub use crate::made::f32_;

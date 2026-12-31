@@ -1,0 +1,1483 @@
+diff --git a/compiler/cfg/cfg.blood b/compiler/cfg/cfg.blood
+index 3024ab2..ece21ed 100644
+--- a/compiler/cfg/cfg.blood
++++ b/compiler/cfg/cfg.blood
+@@ -351,8 +351,40 @@ pub struct CfgClosure {
+     adapter: CallbackAdapter = CallbackAdapter.None
+ }
+ 
++/// Exporter-only settled source expression result; not an executable operation.
++@derive(bind.Pack, Copy, Eq)
++pub struct ExporterSourceValue {
++    expr: u32
++    value: u32
++    value_body: u32
++    ty: Option<blood.TyId> = .None
++    expected: Option<blood.TyId> = .None
++}
++
++/// The checked branch rule taken by a refutable/short-circuit condition.
++@derive(bind.Pack, Copy, Eq)
++pub enum ExporterConditionKind { Is, And, Or, NegatedIs }
++
++/// Compiler checker's observation of a source condition that did not materialize its result.
++/// The result choice is shared with ref_boolean_as; first_value is an actual first
++/// checked operand, not a value ID for the whole condition. No executable op is added.
++@derive(bind.Pack, Copy, Eq)
++pub struct ExporterCondition {
++    expr: u32
++    value_body: u32
++    kind: ExporterConditionKind
++    continues_on_true: bool
++    dead_first: bool
++    first_value: Option<u32> = .None
++    first_body: Option<u32> = .None
++    first_ty: Option<blood.TyId> = .None
++    dead_result_ty: Option<blood.TyId> = .None
++}
++
+ /// A self-contained body. spans carries pre-seal ExprIds for source diagnostics.
+ pub struct Cfg {
++    pub exporter_source_values: Vec<ExporterSourceValue> = []
++    pub exporter_conditions: Vec<ExporterCondition> = []
+     header: FnHeader = FnHeader.new()
+     types: blood.Types = blood.Types { nodes: [] }
+     locals: blood.Column<blood.LocalId, CfgLocal> = blood.Column.new<blood.LocalId, CfgLocal>()
+diff --git a/compiler/check/check.blood b/compiler/check/check.blood
+index b64af66..34f0446 100644
+--- a/compiler/check/check.blood
++++ b/compiler/check/check.blood
+@@ -105,6 +105,9 @@ pub struct State {
+     /// The graph this body is written into, and the checked value of each expression (vals.blood).
+     b: CfgBuilder
+     vals: Vec<Val> = []
++    /// Exporter-only expression result observations, taken at the checker's result boundary.
++    exporter_source_results: Vec<ExporterSourceResult> = []
++    exporter_condition_results: Vec<ExporterConditionResult> = []
+     /// The bodies being written (OpenBody): the definition's own at 0, then each closure literal's.
+     /// `b` is body `cur`'s builder.
+     bodies: Vec<OpenBody>
+diff --git a/compiler/check/check/expr.blood b/compiler/check/check/expr.blood
+index f3a7806..1f38204 100644
+--- a/compiler/check/check/expr.blood
++++ b/compiler/check/check/expr.blood
+@@ -1,5 +1,28 @@
+ namespace blood.check;
+ 
++@derive(Copy)
++pub struct ExporterSourceResult {
++    expr: u32
++    value: u32
++    expected: Option<blood.TyId> = .None
++}
++
++/// Successful branch-only checking, with the compiler's actual materialization rule choice.
++@derive(Copy)
++pub struct ExporterConditionResult {
++    expr: u32
++    value_body: u32
++    kind: blood.cfg.ExporterConditionKind
++    continues_on_true: bool
++    first: Option<u32>
++    dead_first: Option<u32>
++}
++
++pub fn exporter_record_expr(mut s: State, origin: std.meta.Expr, mode: Mode, value: u32) {
++    let expected: Option<blood.TyId> = match mode { .Check { expected, .. } => .Some(expected), _ => .None }
++    s.exporter_source_results.push(ExporterSourceResult { expr: origin.id.to_u32(), value, expected })
++}
++
+ pub fn expr(env: Env, mut s: State, r: Request) -> u32 fails { blood.Rejected, blood.Unsupported } {
+     let top = s.elab.depth == 0 && !s.elab.managed
+     s.elab.depth = s.elab.depth + 1
+@@ -29,6 +52,7 @@ pub fn expr(env: Env, mut s: State, r: Request) -> u32 fails { blood.Rejected, b
+         if s.recovered_diags.len() != 0 { fail reject_recovered(mut s, []) }
+         s.elab.lit_blames = []
+     }
++    exporter_record_expr(mut s, r.expr, r.ctx.elab, out)
+     out
+ }
+ 
+@@ -238,6 +262,8 @@ priv fn move_expr(env: Env, mut s: State, r: Request, value: std.meta.Expr) -> u
+ /// open try handlers, control-flow frames, or half-built pending elaboration items.
+ @derive(Copy)
+ priv struct RejectCheckpoint {
++    exporter_source_results: u64
++    exporter_condition_results: u64
+     cur: u32
+     bodies: u64
+     at: Option<blood.cfg.BlockId>
+@@ -319,6 +345,8 @@ priv fn reject_checkpoint(mut s: State) -> RejectCheckpoint {
+     RejectCheckpoint {
+         cur: s.cur,
+         bodies: s.bodies.len(),
++        exporter_source_results: s.exporter_source_results.len(),
++        exporter_condition_results: s.exporter_condition_results.len(),
+         at: s.b.at,
+         held: s.b.held_scopes.len(),
+         unwinds: s.b.unwinds.len(),
+@@ -447,6 +475,8 @@ priv fn recover_after_reject(mut s: State, cp: RejectCheckpoint) fails { blood.U
+         if s.tries[k].raised.len() > cp.top_try_raised { s.tries[k].raised.truncate(cp.top_try_raised) }
+         s.tries[k].raises = cp.top_try_raises
+     }
++    if s.exporter_source_results.len() > cp.exporter_source_results { s.exporter_source_results.truncate(cp.exporter_source_results) }
++    if s.exporter_condition_results.len() > cp.exporter_condition_results { s.exporter_condition_results.truncate(cp.exporter_condition_results) }
+     if s.scopes.len() > cp.scopes { s.scopes.truncate(cp.scopes) }
+     if s.caught.len() > cp.caught { s.caught.truncate(cp.caught) }
+     if s.passed.len() > cp.passed { s.passed.truncate(cp.passed) }
+diff --git a/compiler/check/check/flow.blood b/compiler/check/check/flow.blood
+index 7bd3ca6..9d49110 100644
+--- a/compiler/check/check/flow.blood
++++ b/compiler/check/check/flow.blood
+@@ -456,13 +456,16 @@ pub fn flow_let_finish(env: Env, mut s: State, ctx: Context, fr: LetFrame, b: u3
+     if fr.dead {
+         let t = match fr.value_ty { Option.Some(value) => value, Option.None => ty(mut s, blood.TyNode.Never, site(fr.expr))? }
+         s.b.unwinds.truncate(fr.scope)
+-        return v_dead(mut s, t, fr.expr)
++        let out = v_dead(mut s, t, fr.expr)
++        exporter_record_expr(mut s, fr.expr, ctx.elab, out)
++        return out
+     }
+     let out_ty = node_ty(mut s, b)?
+     let out = flow_tail_value(env, mut s, ctx, b, out_ty, fr.expr)?
+     // An open-typed tail stays a place until its type closes: the local it reads must outlive
+     // that read, so the scope's end waits for the statement around this let (`hold_scope`).
+     if s.vals[out.to_u64()].shape is VShape.Temp | VShape.Dead { s.b.close_scope(fr.scope)? } else { s.b.hold_scope(fr.scope) }
++    exporter_record_expr(mut s, fr.expr, ctx.elab, out)
+     out
+ }
+ 
+diff --git a/compiler/check/emit/types.blood b/compiler/check/emit/types.blood
+index 9289f1e..eb279c0 100644
+--- a/compiler/check/emit/types.blood
++++ b/compiler/check/emit/types.blood
+@@ -277,6 +277,27 @@ priv fn emit_retype_graph_in(mut g: blood.cfg.Cfg, map: Vec<blood.TyId>) {
+     let any_changed = for i in 0..map.len() { if blood.Ordinal.index(map[i]) != i { break true } } else { false }
+     if !any_changed { return }
+     g.header.ret = emit_ty_at(map, g.header.ret)
++    // Companion source values use the same closed type table as executable temps.
++    for row in mut g.exporter_source_values {
++        if row.ty is .Some(t) {
++            let closed = emit_ty_at(map, t)
++            row.ty = if blood.Ordinal.index(closed) == std.u32.MAX.to_u64() { .None } else { .Some(closed) }
++        }
++        if row.expected is .Some(t) {
++            let closed = emit_ty_at(map, t)
++            row.expected = if blood.Ordinal.index(closed) == std.u32.MAX.to_u64() { .None } else { .Some(closed) }
++        }
++    }
++    for row in mut g.exporter_conditions {
++        if row.first_ty is .Some(t) {
++            let closed = emit_ty_at(map, t)
++            row.first_ty = if blood.Ordinal.index(closed) == std.u32.MAX.to_u64() { .None } else { .Some(closed) }
++        }
++        if row.dead_result_ty is .Some(t) {
++            let closed = emit_ty_at(map, t)
++            row.dead_result_ty = if blood.Ordinal.index(closed) == std.u32.MAX.to_u64() { .None } else { .Some(closed) }
++        }
++    }
+     if g.header.fork_role.payload_ty() is .Some(p) {
+         g.header.fork_role = g.header.fork_role.with_payload(emit_ty_at(map, p))
+     }
+diff --git a/compiler/check/pattern/refutable.blood b/compiler/check/pattern/refutable.blood
+index bbbdaae..cb17c24 100644
+--- a/compiler/check/pattern/refutable.blood
++++ b/compiler/check/pattern/refutable.blood
+@@ -373,6 +373,21 @@ priv fn ref_narrow_read(
+     }
+ }
+ 
++/// The exact rule ref_boolean_as uses: a diverging first checked operand
++/// determines the result type; otherwise a materialized condition is bool.
++priv fn ref_condition_dead_first(s: State, c: Condition) -> Option<u32> {
++    match c.first { .Some(node) if flow_dead(s, node) => .Some(node), _ => .None }
++}
++
++/// Record the successfully checked branch rule, not a fabricated boolean
++/// value or a temporary. The ordinary materialization path shares this choice.
++priv fn exporter_branch_condition(mut s: State, e: std.meta.Expr, c: Condition, kind: blood.cfg.ExporterConditionKind, continues_on_true: bool) {
++    let dead = ref_condition_dead_first(s, c)
++    s.exporter_condition_results.push(ExporterConditionResult {
++        expr: e.id.to_u32(), value_body: s.cur, kind, continues_on_true, first: c.first, dead_first: dead
++    })
++}
++
+ /// A condition written up to its success side, which the builder is left in; every failing test
+ /// jumps to `no`. Its steps run in order, each after the ones before it passed and bound.
+ priv fn condition(env: Env, mut s: State, r: Request, no: blood.cfg.BlockId, mut live: Vec<std.meta.Expr>) -> Condition fails { blood.Rejected, blood.Unsupported } {
+@@ -380,11 +395,15 @@ priv fn condition(env: Env, mut s: State, r: Request, no: blood.cfg.BlockId, mut
+     match env.d.exprs[r.expr.id] {
+         std.meta.ExprNode.Is { base, pattern } => {
+             visit_expr(mut s, r.expr)?
+-            ref_is(env, mut s, r, base, pattern, RefBind.Bind, no, live)?
++            let c = ref_is(env, mut s, r, base, pattern, RefBind.Bind, no, live)?
++            exporter_branch_condition(mut s, r.expr, c, .Is, true)
++            c
+         }
+         std.meta.ExprNode.Binary { op: std.meta.BinOp.And, lhs, rhs } => {
+             visit_expr(mut s, r.expr)?
+-            ref_combine(env, mut s, r, lhs, rhs, no, CondSense.True, mut live)?
++            let c = ref_combine(env, mut s, r, lhs, rhs, no, CondSense.True, mut live)?
++            exporter_branch_condition(mut s, r.expr, c, .And, true)
++            c
+         }
+         _ => {
+             let node = flow_bool_operand(env, mut s, r, r.expr)?
+@@ -423,11 +442,16 @@ priv fn condition_false(env: Env, mut s: State, r: Request, yes: blood.cfg.Block
+     if ref_negated_is(env.d, r.expr) is .Some((inner, base, pattern)) {
+         visit_expr(mut s, r.expr)?
+         visit_expr(mut s, inner)?
+-        return ref_is(env, mut s, child(r, inner, Option.None), base, pattern, RefBind.Bind, yes, live)?
++        let c = ref_is(env, mut s, child(r, inner, Option.None), base, pattern, RefBind.Bind, yes, live)?
++        exporter_branch_condition(mut s, inner, c, .Is, true)
++        exporter_branch_condition(mut s, r.expr, c, .NegatedIs, false)
++        return c
+     }
+     if env.d.exprs[r.expr.id] is std.meta.ExprNode.Binary { op: std.meta.BinOp.Or, lhs, rhs } {
+         visit_expr(mut s, r.expr)?
+-        return ref_combine(env, mut s, r, lhs, rhs, yes, CondSense.False, mut live)?
++        let c = ref_combine(env, mut s, r, lhs, rhs, yes, CondSense.False, mut live)?
++        exporter_branch_condition(mut s, r.expr, c, .Or, false)
++        return c
+     }
+     let node = flow_bool_operand(env, mut s, r, r.expr)?
+     if v_branch(env, mut s, node, r.expr)? is .Some((other, no)) {
+@@ -484,7 +508,7 @@ pub fn ref_rows(plan: PatPlan, bindings: Vec<PatBind>, to: blood.cfg.BlockId, at
+ 
+ priv fn ref_boolean_as(env: Env, mut s: State, r: Request, move c: Condition, other: blood.cfg.BlockId, sense: CondSense, defers_from: u64) -> u32 fails { blood.Rejected, blood.Unsupported } {
+     let boolean = ty(mut s, blood.TyNode.Bool, site(r.expr))?
+-    let result = match c.first { .Some(node) if flow_dead(s, node) => known_ty(mut s, node, site(r.expr))?, _ => boolean }
++    let result = match ref_condition_dead_first(s, c) { .Some(node) => known_ty(mut s, node, site(r.expr))?, .None => boolean }
+     let (here_bits, other_bits): (u64, u64) = match sense {
+         CondSense.True => (1u64, 0u64)
+         CondSense.False => (0u64, 1u64)
+diff --git a/compiler/check/stage/body.blood b/compiler/check/stage/body.blood
+index 4e9ef75..1c70caa 100644
+--- a/compiler/check/stage/body.blood
++++ b/compiler/check/stage/body.blood
+@@ -154,6 +154,35 @@ priv fn state_settle(env: Env, mut s: State) -> Option<ZonkPlan> fails { blood.R
+ 
+ pub fn state_finish(env: Env, move s: State) -> (blood.cfg.Cfg, Vec<blood.cfg.OpId>) fails { blood.Rejected, blood.Unsupported } {
+     let plan = state_settle(env, mut s)?
++    // The checker has settled elaboration. Preserve the exact returned value IDs,
++    // then let the existing type-table remapper close/reindex their types.
++    for rec in s.exporter_source_results {
++        if rec.value.to_u64() >= s.vals.len() { continue }
++        let value = s.vals[rec.value.to_u64()]
++        let known: Option<blood.TyId> = if blood.Ordinal.index(value.ty) < s.b.g.types.nodes.len() { .Some(value.ty) } else { .None }
++        s.b.g.exporter_source_values.push(blood.cfg.ExporterSourceValue {
++            expr: rec.expr, value: rec.value, value_body: value.body, ty: known, expected: rec.expected
++        })
++    }
++    for rec in s.exporter_condition_results {
++        let first_ty: Option<blood.TyId> = .None
++        let first_body: Option<u32> = .None
++        let dead_ty: Option<blood.TyId> = .None
++        if rec.first is .Some(n) && n.to_u64() < s.vals.len() {
++            let v = s.vals[n.to_u64()]
++            first_body = .Some(v.body)
++            if blood.Ordinal.index(v.ty) < s.b.g.types.nodes.len() { first_ty = .Some(v.ty) }
++        }
++        if rec.dead_first is .Some(n) && n.to_u64() < s.vals.len() {
++            let v = s.vals[n.to_u64()]
++            if blood.Ordinal.index(v.ty) < s.b.g.types.nodes.len() { dead_ty = .Some(v.ty) }
++        }
++        s.b.g.exporter_conditions.push(blood.cfg.ExporterCondition {
++            expr: rec.expr, value_body: rec.value_body, kind: rec.kind, continues_on_true: rec.continues_on_true
++            dead_first: rec.dead_first is .Some, first_value: rec.first, first_body
++            first_ty, dead_result_ty: dead_ty
++        })
++    }
+     defer_late_check(s.b)?
+     let (g, marked) = s.b.finish_marked(env.sigs)?
+     zonk_and_finish(mut g, plan)?
+diff --git a/compiler/drive/facts_report.blood b/compiler/drive/facts_report.blood
+new file mode 100644
+index 0000000..af4d2cb
+--- /dev/null
++++ b/compiler/drive/facts_report.blood
+@@ -0,0 +1,310 @@
++/// Source-level analysis of concrete, checked direct calls.
++namespace blood.drive
++
++@derive(std.Json)
++priv struct FactArg {
++    priv ty: str
++    priv mode: str
++    priv release: Option<str> = .None
++    priv place: Option<u64> = .None
++    priv changes: Option<u64> = .None
++    priv transient: bool
++    priv lent: bool
++}
++
++@derive(std.Json)
++priv struct FactCall {
++    priv file: str
++    priv caller: str
++    priv start: u64
++    priv end: u64
++    priv op: u64
++    priv callee: str
++    priv args: Vec<FactArg>
++    priv result: str
++    priv fails: Vec<str>
++}
++
++@derive(std.Json)
++priv struct FactDrop { priv place: u64, priv at: str }
++
++@derive(std.Json)
++priv struct FactLoan {
++    priv kind: str
++    priv holder: Option<u64>
++    priv lenders: Vec<u64>
++    priv starts: str
++    priv ends: Vec<str>
++}
++
++@derive(std.Json)
++priv struct FactBody {
++    priv caller: str
++    priv loans: Vec<FactLoan>
++    priv drops: Vec<FactDrop>
++}
++
++@derive(std.Json)
++priv struct FactReport {
++    priv version: u32 = 1
++    priv schema: u32 = 2
++    priv schema_revision: u32 = 1
++    priv compiler_sha: str = "c3b7430d145ebedb7248e0b92a86780d14c8c211"
++    priv source_file: str
++    priv source_sha256: str
++    priv expressions: Vec<SemanticExpr> = []
++    priv conditions: Vec<SemanticCondition> = []
++    priv declarations: Vec<SemanticDeclaration> = []
++    priv references: Vec<SemanticReference> = []
++    priv checked_bodies: Vec<FactBody> = []
++    priv calls: Vec<FactCall> = []
++    priv bodies: Vec<FactBody> = []
++}
++
++priv fn facts_point(p: blood.cfg.Point) -> str {
++    match p {
++        .BlockEntry { block } => "entry:${blood.Ordinal.index(block)}"
++        .BeforeOp { op } => "before:${blood.Ordinal.index(op)}"
++        .AfterOp { op } => "after:${blood.Ordinal.index(op)}"
++        .BeforeTerm { block } => "term:${blood.Ordinal.index(block)}"
++    }
++}
++
++priv fn facts_body(caller: str, facts: blood.Facts) -> FactBody {
++    let loans: Vec<FactLoan> = []
++    for loan in facts.loans.rows {
++        let holder: Option<u64> = match loan.holder {
++            .Some(place) => .Some(blood.Ordinal.index(place))
++            .None => .None
++        }
++        loans.push(FactLoan {
++            kind: if loan.kind is .Mut { "mut" } else { "view" }
++            holder
++            lenders: [blood.Ordinal.index(place) for place in loan.lenders]
++            starts: facts_point(loan.starts)
++            ends: [facts_point(p) for p in loan.ends]
++        })
++    }
++    let drops = [FactDrop { place: blood.Ordinal.index(d.place), at: facts_point(d.at) } for d in facts.drops]
++    FactBody { caller: caller.clone(), loans, drops }
++}
++
++priv fn facts_names(
++    mut cs: blood.query.QuerySession,
++    mut cache: QueryDiagNameCache,
++    slots: Vec<Option<blood.ingest.Lineage>>,
++    owner: str,
++    types: blood.Types,
++    type_params: Vec<str> = [],
++) -> blood.drive_core.SlotNames needs { std.sys.Fs } {
++    let own: Vec<QuerySlotTarget> = [match target {
++        .Some(lin) => QuerySlotTarget.Follow(blood.query.as_id(lin))
++        .None => QuerySlotTarget.Missing
++    } for target in slots]
++    let names = query_slot_names(mut cs, mut cache, own.view_of())
++    let pres = blood.Presentation { name: owner.clone(), docs: "", locals: [], slots: names, type_params: type_params.clone() }
++    let deep = Map.new<u64, str>()
++    let tried = Set.new<u64>()
++    for node in types.nodes {
++        if node is .Named { slot, .. } {
++            query_record_deep_slot(mut cs, mut cache, own.view_of(), [], slot, mut tried, mut deep)
++        }
++    }
++    blood.drive_core.SlotNames { pres: .Some(pres), deep }
++}
++
++priv fn facts_arg(
++    cfg: blood.cfg.Cfg,
++    facts: blood.Facts,
++    names: blood.drive_core.SlotNames,
++    arg: blood.cfg.Arg,
++    convention: blood.Binder,
++    op: u64,
++    index: u64,
++) -> Option<FactArg> {
++    let id = cfg.arg_ty(arg) ?? return .None
++    let ty = blood.drive_core.spell_ty(blood.detach_ty(cfg.types, id), names) ?? return .None
++    let mode = match convention { .View => "view", .Mut => "mut", .Move => "move" }
++    let at = blood.cfg.ArgAt { op: blood.Ordinal.of(op), arg: index.to_u32() }
++    let data = FactArg {
++        ty, mode
++        transient: facts.transient_args.contains(at)
++        lent: facts.lent_args.contains(at)
++    }
++    if arg is .Site { site } {
++        let i = blood.Ordinal.index(site)
++        if i >= facts.release.rows.len() || i >= cfg.uses.rows.len() { return .None }
++        data.place = .Some(blood.Ordinal.index(cfg.uses.rows[i].place))
++        data.release = .Some(match facts.release.rows[i] {
++            .Read => "read"
++            .Copy => "copy"
++            .Take => "take"
++            .DropAfter => "drop_after"
++        })
++    }
++    for row in facts.arg_changes {
++        if row.op == at.op && row.arg == at.arg { data.changes = .Some(row.changes.len()) }
++    }
++    .Some(data)
++}
++
++/// Join on the same source expression and definition in both graphs, never
++/// by the unqualified method name or an assumed pre-splice operation number.
++priv fn facts_calls(
++    mut cs: blood.query.QuerySession,
++    mut cache: QueryDiagNameCache,
++    id: blood_core.DefId,
++    ctx: blood.diag.StoreSpanContext,
++    file: str,
++    mut report: FactReport,
++) needs { std.sys.Fs } {
++    let anchor = ctx.anchor ?? return
++    let raw = query_output_opt(mut cs, blood.query.member_product(id, .Access), .CheckedUnit) ?? return
++    let unit = blood.query.decode_answer<blood.query.AccessUnit>(raw) ?? return
++    let .Solved(sealed) = unit else { return }
++    let .Concrete { slot_lineages, .. } = sealed.kind else { return }
++    let .Some((cfg, facts)) = sealed.analysis else { return }
++    if !facts.complete || !cfg.ops.rows.any(|op| op is .Call) { return }
++    let core_raw = query_output_opt(mut cs, blood.query.member_product(id, .Check), .TypedCore) ?? return
++    let core = blood.query.decode_answer<blood.query.CheckCore>(core_raw) ?? return
++    let .Checked { cfg: typed, slot_lineages: typed_slots, .. } = core.types else { return }
++    let caller = query_binding_name(mut cs, mut cache, id)
++    let names = facts_names(mut cs, mut cache, slot_lineages, caller, cfg.types)
++    report.bodies.push(facts_body(caller, facts))
++    for i in 0..cfg.ops.rows.len() {
++        if i >= cfg.spans.rows.len() { break }
++        let .Call { dst, callee: .Slot { slot }, args, conventions, .. } = cfg.ops.rows[i] else { continue }
++        if slot.to_u64() >= slot_lineages.len() || args.len() != conventions.len() { continue }
++        let .Some(dep) = slot_lineages[slot.to_u64()] else { continue }
++        let .Some(expr) = cfg.spans.rows[i] else { continue }
++        let present = for j in 0..typed.ops.rows.len() {
++            if j < typed.spans.rows.len() && typed.spans.rows[j] == .Some(expr)
++                && typed.ops.rows[j] is .Call { callee: .Slot { slot: old }, .. }
++                && old.to_u64() < typed_slots.len() && typed_slots[old.to_u64()] == .Some(dep) {
++                break true
++            }
++        } else { false }
++        if !present { continue }
++        let location = blood.diag.resolve_store_site(ctx, .Expr { id: expr }) ?? continue
++        let callee_id = blood.query.as_id(dep)
++        let callee = query_binding_name(mut cs, mut cache, callee_id)
++        if callee == "" { continue }
++        let row = query_contract_row_opt(mut cs, callee_id) ?? continue
++        let .Fn { fails: raised, .. } = row.sig.node else { continue }
++        let errors: Vec<str> = []
++        if raised.len() != 0 {
++            let decls = facts_names(mut cs, mut cache, row.edges, callee, row.sig.types)
++            for error in raised {
++                if blood.drive_core.spell_slot(error, decls) is .Some(name) { errors.push(name) }
++            }
++        }
++        if errors.len() != raised.len() { continue }
++        let inputs: Vec<FactArg> = []
++        for j in 0..args.len() {
++            let input = facts_arg(cfg, facts, names, args[j], conventions[j], i, j) ?? break
++            inputs.push(input)
++        }
++        if inputs.len() != args.len() { continue }
++        let result = blood.drive_core.spell_ty(blood.detach_ty(cfg.types, cfg.temp_ty(dst)), names) ?? continue
++        report.calls.push(FactCall {
++            file: file.clone(), caller: caller.clone(), op: i
++            start: anchor.file_byte_lo.to_u64() + location.span.start
++            end: anchor.file_byte_lo.to_u64() + location.span.end
++            callee, args: inputs, result, fails: errors
++        })
++    }
++}
++
++priv fn facts_report(mut cs: blood.query.QuerySession, sites: ImportSites, entries: Vec<blood_core.DefEntry>, file: str, source_sha256: str) -> blood.diag.Rendered needs { std.sys.Fs } {
++    let report = FactReport { source_file: file.clone(), source_sha256: source_sha256.clone() }
++    let cache = QueryDiagNameCache {}
++    let matched = 0u64
++    for entry in entries {
++        let site = sites.names.get_view(entry.name) ?? continue
++        if site.path != file && !std.text.ends_with(site.path, "/$file") { continue }
++        let ctx = sites.context(entry.name) ?? continue
++        matched += 1
++        semantic_project(mut cs, mut cache, sites, entry.id, ctx, file, mut report)
++        facts_calls(mut cs, mut cache, entry.id, ctx, file, mut report)
++    }
++    if report.expressions.len() == 0 && report.calls.len() == 0 {
++        return blood.diag.Rendered { text: "$file: no semantic facts; ${entries.len()} definitions; ${sites.names.len()} sites; $matched matches; ${report.bodies.len()} bodies\n", code: 1 }
++    }
++    blood.diag.Rendered { text: "${std.json.encode(report)}\n", code: 0 }
++}
++
++/// Private executable. The checkout includes its own matching std sources.
++/// Usage: blood-facts <checkout-root> <empty-temporary-db> <relative-source-path>
++pub fn facts_main() -> u8 {
++    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemProcess, std.os.Libc } {
++        let args = std.os.args()
++        let syntax = args.len() == 4 && args[3] == "--syntax"
++        if args.len() != 3 && !syntax {
++            std.sys.Stdio.eprintln("usage: blood-facts <checkout-root> <empty-temporary-db> <relative-source-path> [--syntax]")
++            return 2u8
++        }
++        let file = args[2]
++        if file == "" || std.text.starts_with(file, "/") {
++            std.sys.Stdio.eprintln("expected relative source path")
++            return 2u8
++        }
++        let source_path = "${args[0]}/$file"
++        let source = try { std.sys.Fs.read(source_path)? } catch {
++            _ => { std.sys.Stdio.eprintln("cannot read selected source"); return 2u8 }
++        }
++        let source_sha256 = std.enc.hex_32(std.crypto.sha256(source.view_of()))
++        if syntax {
++            let text = std.bytes.to_str(source.view_of()) ?? return 2u8
++            let parsed = native_surface_report(text, file) ?? return 1u8
++            std.sys.Stdio.write_out("${std.json.encode(parsed)}\n") ?? return 2u8
++            return 0u8
++        }
++        let inv = CliInvocation {
++            db: args[1].clone(), branch: "main", format: .Compact, offline: true
++            cmd: .Check { names: [] }
++        }
++        let identity = blood.emit.resolve_image_identity_cached(.ReadOnly) ?? {
++            std.sys.Stdio.eprintln("cannot identify exporter image")
++            return 2u8
++        }
++        let prof = blood.drive_core.RunProfile.off()
++        let lib = QueryStd {}
++        // Request Check + Access for the selected source, not every unrelated
++        // workspace body. The query engine still checks reached dependencies.
++        let paths = Set.new<str>()
++        let _ = paths.insert(args[2].clone())
++        let _ = paths.insert("${args[0]}/${args[2]}")
++        std.sys.Stdio.eprintln("facts: checking ${args[2]} and its dependencies")
++        let result = try {
++            qv2_b2b_prepare_with_program(
++                inv, args[0], mut lib, identity, inv.cmd, .Named([]), .None, [],
++                .None, .CreateIfMissing, mut prof, .Some(paths),
++            )?
++        } catch {
++            blood.drive_core.IoFailed { path, code } => {
++                std.sys.Stdio.eprintln("cannot read $path: errno $code")
++                return 2u8
++            }
++            _ => {
++                std.sys.Stdio.eprintln("checkout backing refused")
++                return 2u8
++            }
++        }
++        let read = match move result {
++            .Err(.StageRejected { rendered, .. } | .Fatal(rendered)) => { std.sys.Stdio.eprintln(rendered.text); return 1u8 }
++            .Ok(value) => value
++        }
++        defer read.cs.close()
++        if !read.cs.is_clean() {
++            let rejected = qv2_b2b_verdict(mut read, inv.format, "facts")
++            std.sys.Stdio.eprintln(rejected.text)
++            return 1u8
++        }
++        std.sys.Stdio.eprintln("facts: checked; joining TypedCore and CheckedUnit")
++        let out = facts_report(mut read.cs, read.sites, read.entries, args[2], source_sha256)
++        if out.code != 0 { std.sys.Stdio.eprintln(out.text); return out.code }
++        std.sys.Stdio.write_out(out.text) ?? return 2u8
++        std.sys.Stdio.eprintln("facts: wrote report")
++        0u8
++    }
++}
+diff --git a/compiler/drive/native_surface.blood b/compiler/drive/native_surface.blood
+new file mode 100644
+index 0000000..c51ba3e
+--- /dev/null
++++ b/compiler/drive/native_surface.blood
+@@ -0,0 +1,207 @@
++/// Projection of the real pinned Blood Surface parser. No second parser or Rust emission in compiler.
++namespace blood.drive
++
++priv fn ns_e(id: blood.SurfaceExprId) -> u64 { blood.Ordinal.index(id) }
++priv fn ns_t(id: blood.SurfaceTyId) -> u64 { blood.Ordinal.index(id) }
++priv fn ns_p(id: blood.SurfacePatId) -> u64 { blood.Ordinal.index(id) }
++priv fn ns_e_opt(id: Option<blood.SurfaceExprId>) -> Option<u64> {
++    match id { .Some(v) => .Some(ns_e(v)), .None => .None }
++}
++priv fn ns_t_opt(id: Option<blood.SurfaceTyId>) -> Option<u64> {
++    match id { .Some(v) => .Some(ns_t(v)), .None => .None }
++}
++priv fn ns_binder(b: blood.Binder) -> str {
++    match b { .View => "view", .Mut => "mut", .Move => "move" }
++}
++priv fn ns_un(op: std.meta.UnOp) -> str {
++    match op { .Neg => "-", .Not => "!", .BitNot => "~" }
++}
++priv fn ns_bin(op: std.meta.BinOp) -> str {
++    match op {
++        .Add => "+", .Sub => "-", .Mul => "*", .Div => "/", .Rem => "%",
++        .Lt => "<", .Le => "<=", .Gt => ">", .Ge => ">=", .Eq => "==", .Ne => "!=",
++        .And => "&&", .Or => "||", .BitAnd => "&", .BitOr => "|", .BitXor => "^",
++        .Shl => "<<", .Shr => ">>"
++    }
++}
++
++priv fn ns_type(i: u64, t: blood.SurfaceType) -> heme_b2r_wire.TypeRow {
++    let row = heme_b2r_wire.TypeRow { id: i, kind: "unsupported", start: t.span.lo.to_u64(), end: t.span.hi.to_u64() }
++    match t.kind {
++        .Unit => { row.kind = "unit" }
++        .Path { name, args } => {
++            row.kind = "path"
++            row.name = name.clone()
++            row.children = [ns_t(a) for a in args]
++        }
++        .Slice { elem } => { row.kind = "slice"; row.children = [ns_t(elem)] }
++        .Buf { elem } => { row.kind = "buf"; row.children = [ns_t(elem)] }
++        .Array { elem, len } => { row.kind = "array"; row.children = [ns_t(elem)]; row.size = .Some(len.to_u64()) }
++        .Tuple { items } => { row.kind = "tuple"; row.children = [ns_t(a) for a in items] }
++        .View { elem } => { row.kind = "view"; row.children = [ns_t(elem)] }
++        _ => ()
++    }
++    row
++}
++
++priv fn ns_expr(i: u64, e: blood.SurfaceExpr) -> heme_b2r_wire.ExprRow {
++    let row = heme_b2r_wire.ExprRow { id: i, kind: "unsupported", start: e.span.lo.to_u64(), end: e.span.hi.to_u64() }
++    match e.kind {
++        .Lit { spelling } => { row.kind = "lit"; row.text = spelling.clone() }
++        .Path { name } => { row.kind = "path"; row.name = name.clone() }
++        .Unary { op, operand } => { row.kind = "unary"; row.text = ns_un(op); row.children = [ns_e(operand)] }
++        .Binary { op, lhs, rhs } => { row.kind = "binary"; row.text = ns_bin(op); row.children = [ns_e(lhs), ns_e(rhs)] }
++        .Field { base, name } => { row.kind = "field"; row.name = name.clone(); row.children = [ns_e(base)] }
++        .Call { callee, type_args, args } => {
++            row.kind = "call"; row.children = [ns_e(callee)]
++            for a in args { row.children.push(ns_e(a.value)); row.modes.push(ns_binder(a.binder)) }
++            row.types = [ns_t(a) for a in type_args]
++        }
++        .DotCall { recv, member, type_args, args, .. } => {
++            row.kind = "dotcall"; row.name = member.clone(); row.children = [ns_e(recv)]
++            for a in args { row.children.push(ns_e(a.value)); row.modes.push(ns_binder(a.binder)) }
++            row.types = [ns_t(a) for a in type_args]
++        }
++        .Index { base, index } => { row.kind = "index"; row.children = [ns_e(base), ns_e(index)] }
++        .ByteSlice { base, lo, hi } => {
++            row.kind = "slice"; row.children = [ns_e(base)]; row.tail = ns_e_opt(lo); row.extra = ns_e_opt(hi)
++        }
++        .Is { value, pat } => { row.kind = "is"; row.children = [ns_e(value)]; row.pat = .Some(ns_p(pat)) }
++        .Return { value } => { row.kind = "return"; row.tail = ns_e_opt(value) }
++        .Break { value } => { row.kind = "break"; row.tail = ns_e_opt(value) }
++        .ImplicitVariant { name } => { row.kind = "variant"; row.name = name.clone() }
++        .Applied { base, type_args } => { row.kind = "applied"; row.children = [ns_e(base)]; row.types = [ns_t(a) for a in type_args] }
++        .Construct { head, fields, update } => {
++            row.kind = "construct"; row.children = [ns_e(head)]; row.tail = ns_e_opt(update)
++            row.fields = [heme_b2r_wire.NamedExpr { name: f.name.clone(), value: ns_e(f.value) } for f in fields]
++        }
++        .Default { operand, fallback } => { row.kind = "default"; row.children = [ns_e(operand), ns_e(fallback)] }
++        .Assign { place, value } => { row.kind = "assign"; row.children = [ns_e(place), ns_e(value)] }
++        .List { items } => { row.kind = "list"; row.children = [ns_e(a) for a in items] }
++        .Comprehension { item, pat, ty, access, source, end, filter } => {
++            row.kind = "comprehension"; row.children = [ns_e(source), ns_e(item)]
++            row.pat = .Some(ns_p(pat)); row.ty = ns_t_opt(ty); row.modes = [ns_binder(access)]
++            row.tail = ns_e_opt(end); row.extra = ns_e_opt(filter)
++        }
++        .Assert { cond } => { row.kind = "assert"; row.children = [ns_e(cond)] }
++        .Tuple { items } => { row.kind = "tuple"; row.children = [ns_e(a) for a in items] }
++        .Repeat { value, len } => { row.kind = "repeat"; row.children = [ns_e(value)]; row.text = "$len" }
++        .Let { name, ty, value, body } => {
++            row.kind = "let"; row.name = name.clone(); row.ty = ns_t_opt(ty); row.children = [ns_e(value), ns_e(body)]
++        }
++        .LetPat { pat, ty, value, otherwise, body } => {
++            row.kind = "letpat"; row.pat = .Some(ns_p(pat)); row.ty = ns_t_opt(ty); row.children = [ns_e(value), ns_e(body)]; row.tail = ns_e_opt(otherwise)
++        }
++        .Block { stmts, tail } => { row.kind = "block"; row.children = [ns_e(a) for a in stmts]; row.tail = ns_e_opt(tail) }
++        .If { cond, then_branch, else_branch } => { row.kind = "if"; row.children = [ns_e(cond), ns_e(then_branch)]; row.tail = ns_e_opt(else_branch) }
++        .Match { scrutinee, arms } => {
++            row.kind = "match"; row.children = [ns_e(scrutinee)]
++            row.arms = [heme_b2r_wire.Arm { pat: ns_p(a.pat), guard: ns_e_opt(a.guard), body: ns_e(a.body) } for a in arms]
++        }
++        .TailLoop { init, body } => {
++            row.kind = "loop"; row.children = [ns_e(body)]
++            row.inits = [heme_b2r_wire.LoopInit { name: i.name.clone(), ty: ns_t_opt(i.ty), value: ns_e(i.value) } for i in init]
++        }
++        .Recur { args } => { row.kind = "continue"; row.children = [ns_e(a) for a in args] }
++        .While { cond, body } => { row.kind = "while"; row.children = [ns_e(cond), ns_e(body)] }
++        .For { pat, ty, access, start, end, body, otherwise } => {
++            row.kind = "for"; row.pat = .Some(ns_p(pat)); row.ty = ns_t_opt(ty)
++            row.modes = [ns_binder(access)]; row.children = [ns_e(start), ns_e(body)]; row.tail = ns_e_opt(end); row.extra = ns_e_opt(otherwise)
++        }
++        .Move { value } => { row.kind = "move"; row.children = [ns_e(value)] }
++        .Propagate { operand } => { row.kind = "propagate"; row.children = [ns_e(operand)] }
++        .Format { parts, .. } => {
++            row.kind = "format"
++            row.pieces = [match p {
++                .Text { decoded } => heme_b2r_wire.StringPart { kind: "text", text: decoded.clone() }
++                .Hole { expr } => heme_b2r_wire.StringPart { kind: "hole", value: .Some(ns_e(expr)) }
++            } for p in parts]
++        }
++        _ => ()
++    }
++    row
++}
++priv fn ns_pat(i: u64, p: blood.SurfacePat) -> heme_b2r_wire.PatRow {
++    let row = heme_b2r_wire.PatRow { id: i, kind: "unsupported", start: p.span.lo.to_u64(), end: p.span.hi.to_u64() }
++    match p.kind {
++        .Wildcard => { row.kind = "wildcard" }
++        .Name { path } => { row.kind = "name"; row.name = path.clone() }
++        .Lit { spelling } => { row.kind = "lit"; row.text = spelling.clone() }
++        .Variant { path, fields, rest, braced } => {
++            row.kind = "variant"; row.name = path.clone(); row.rest = rest; row.braced = braced
++            row.fields = [heme_b2r_wire.PatField { name: f.name.clone(), pat: ns_p(f.pat) } for f in fields]
++        }
++        .Tuple { items } => { row.kind = "tuple"; row.children = [ns_p(a) for a in items] }
++        .Or { alts } => { row.kind = "or"; row.children = [ns_p(a) for a in alts] }
++        _ => ()
++    }
++    row
++}
++
++priv fn ns_docs(s:blood.Surface,lo:u32,hi:u32) -> Vec<str> {
++    let out:Vec<str>=[]
++    let left=0u64
++    let right=s.docs.len()
++    while left<right {
++        let mid=left+(right-left)/2
++        if s.docs[mid].target<lo {left=mid+1}else{right=mid}
++    }
++    while left<s.docs.len() && s.docs[left].target<=hi {out.push(s.docs[left].text.clone());left+=1}
++    out
++}
++priv fn ns_field(f: blood.SurfaceField,s:blood.Surface) -> heme_b2r_wire.Field {
++    heme_b2r_wire.Field { name: f.name.clone(), ty: ns_t(f.ty), default_value: ns_e_opt(f.default), private_field: f.private, doc_lines:ns_docs(s,f.span.lo,f.span.lo) }
++}
++priv fn ns_decl(i: u64, d: blood.SurfaceItem, s: blood.Surface) -> heme_b2r_wire.Decl {
++    let row = heme_b2r_wire.Decl {
++        id: i, kind: "unsupported", name: d.name.clone(), ns: d.ns.clone(), canonical:blood.surface_binding(s,d),
++        doc_lines:ns_docs(s,d.span.lo,if d.head>d.span.lo {d.head}else{d.span.lo}),
++        start: d.span.lo.to_u64(), end: d.span.hi.to_u64()
++        private_item: d.private_item, generic_count: d.generics.len(), has_contracts: d.contracts.len() != 0
++        linear: d.ownership is .Linear
++    }
++    row.overflow_mode="trap"
++    for attr in d.attrs {
++        row.attrs.push(attr.path.clone())
++        if attr.path=="overflow" {
++            row.overflow_mode="unknown"
++            if attr.args.len()==1 && s.exprs[ns_e(attr.args[0].value)].kind is .Path{name} {
++                if name=="wrap" || name=="trap" {row.overflow_mode=name.clone()}
++            }
++        }
++        if attr.path == "derive" {
++            for a in attr.args {
++                if s.exprs[ns_e(a.value)].kind is .Path { name } { row.derives.push(name.clone()) }
++            }
++        }
++    }
++    match d.kind {
++        .Fn { generics, params, ret, needs_row, fails_row, body } => {
++            row.kind = "fn"; row.root = .Some(ns_e(body)); row.ret = ns_t_opt(ret); row.generic_count = generics.len()
++            row.has_needs = match needs_row { .Some(v) => v.len() != 0, .None => false }
++            row.has_fails = !(fails_row is .None)
++            row.params = [heme_b2r_wire.Param {
++                name: p.name.clone(), ty: ns_t(p.ty), mode: ns_binder(p.binder)
++                start: p.span.lo.to_u64(), end: p.span.hi.to_u64(), default_value: ns_e_opt(p.default)
++            } for p in params]
++        }
++        .Struct { fields } => { row.kind = "struct"; row.fields = [ns_field(f,s) for f in fields] }
++        .Enum { variants } => {
++            row.kind = "enum"; row.variants = [heme_b2r_wire.Variant { name: v.name.clone(), fields: [ns_field(f,s) for f in v.fields], doc_lines:ns_docs(s,v.span.lo,v.span.lo) } for v in variants]
++        }
++        .Const { ty, value } => { row.kind = "const"; row.ret = .Some(ns_t(ty)); row.root = .Some(ns_e(value)) }
++        _ => ()
++    }
++    row
++}
++
++pub fn native_surface_report(src: str, file: str) -> Option<heme_b2r_wire.SurfaceReport> {
++    let s = (try blood.parse(src)).ok() ?? return .None
++    .Some(heme_b2r_wire.SurfaceReport {
++        file: file.clone(), source_sha256: std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(src).view_of())), source_bytes: src.len()
++        declarations: [ns_decl(i,s.items[i],s) for i in 0..s.items.len()]
++        expressions: [ns_expr(i,s.exprs[i]) for i in 0..s.exprs.len()]
++        types: [ns_type(i,s.types[i]) for i in 0..s.types.len()]
++        patterns: [ns_pat(i,s.pats[i]) for i in 0..s.pats.len()]
++    })
++}
+diff --git a/compiler/drive/native_surface_wire.blood b/compiler/drive/native_surface_wire.blood
+new file mode 100644
+index 0000000..b819665
+--- /dev/null
++++ b/compiler/drive/native_surface_wire.blood
+@@ -0,0 +1,149 @@
++/// Versioned source syntax projection shared by the pinned compiler exporter and native emitter.
++/// All ids index the corresponding arena; spans are UTF-8 byte offsets, half-open.
++namespace heme_b2r_wire
++
++@derive(std.Json)
++pub struct TypeRow {
++    pub id: u64
++    pub kind: str
++    pub start: u64
++    pub end: u64
++    pub name: str = ""
++    pub children: Vec<u64> = []
++    pub size: Option<u64> = .None
++}
++
++@derive(std.Json)
++pub struct Param {
++    pub name: str
++    pub ty: u64
++    pub mode: str
++    pub start: u64
++    pub end: u64
++    pub default_value: Option<u64> = .None
++}
++
++@derive(std.Json)
++pub struct Field {
++    pub name: str
++    pub ty: u64
++    pub default_value: Option<u64> = .None
++    pub private_field: bool = false
++    pub doc_lines: Vec<str> = []
++}
++
++@derive(std.Json)
++pub struct Variant {
++    pub name: str
++    pub fields: Vec<Field>
++    pub doc_lines: Vec<str> = []
++}
++
++@derive(std.Json)
++pub struct Decl {
++    pub id: u64
++    pub kind: str
++    pub name: str
++    pub ns: str
++    /// The compiler's declared binding, including absolute/dotted companion rules.
++    pub canonical: str = ""
++    pub doc_lines: Vec<str> = []
++    pub overflow_mode: str = "unknown"
++    pub start: u64
++    pub end: u64
++    pub private_item: bool
++    pub root: Option<u64> = .None
++    pub ret: Option<u64> = .None
++    pub params: Vec<Param> = []
++    pub fields: Vec<Field> = []
++    pub variants: Vec<Variant> = []
++    pub attrs: Vec<str> = []
++    pub derives: Vec<str> = []
++    pub generic_count: u64 = 0
++    pub has_needs: bool = false
++    pub has_fails: bool = false
++    pub has_contracts: bool = false
++    pub linear: bool = false
++}
++
++@derive(std.Json)
++pub struct NamedExpr {
++    pub name: str
++    pub value: u64
++}
++
++/// Tail-loop state initialization, one written name and its optional type.
++@derive(std.Json)
++pub struct LoopInit {
++    pub name: str
++    pub ty: Option<u64> = .None
++    pub value: u64
++}
++
++@derive(std.Json)
++pub struct Arm {
++    pub pat: u64
++    pub guard: Option<u64> = .None
++    pub body: u64
++}
++
++@derive(std.Json)
++pub struct StringPart {
++    pub kind: str
++    pub text: str = ""
++    pub value: Option<u64> = .None
++}
++
++/// This table is deliberately structural, never Rust text. The emitter decides the translation.
++@derive(std.Json)
++pub struct ExprRow {
++    pub id: u64
++    pub kind: str
++    pub start: u64
++    pub end: u64
++    pub name: str = ""
++    pub text: str = ""
++    pub children: Vec<u64> = []
++    pub ty: Option<u64> = .None
++    pub tail: Option<u64> = .None
++    pub extra: Option<u64> = .None
++    pub pat: Option<u64> = .None
++    pub types: Vec<u64> = []
++    pub modes: Vec<str> = []
++    pub fields: Vec<NamedExpr> = []
++    pub arms: Vec<Arm> = []
++    pub pieces: Vec<StringPart> = []
++    pub inits: Vec<LoopInit> = []
++}
++
++@derive(std.Json)
++pub struct PatField {
++    pub name: str
++    pub pat: u64
++}
++
++@derive(std.Json)
++pub struct PatRow {
++    pub id: u64
++    pub kind: str
++    pub start: u64
++    pub end: u64
++    pub name: str = ""
++    pub text: str = ""
++    pub children: Vec<u64> = []
++    pub fields: Vec<PatField> = []
++    pub rest: bool = false
++    pub braced: bool = false
++}
++
++@derive(std.Json)
++pub struct SurfaceReport {
++    pub version: u64 = 1
++    pub file: str
++    pub source_sha256: str
++    pub source_bytes: u64
++    pub declarations: Vec<Decl>
++    pub expressions: Vec<ExprRow>
++    pub types: Vec<TypeRow>
++    pub patterns: Vec<PatRow>
++}
+diff --git a/compiler/drive/semantic_facts.blood b/compiler/drive/semantic_facts.blood
+new file mode 100644
+index 0000000..29fb309
+--- /dev/null
++++ b/compiler/drive/semantic_facts.blood
+@@ -0,0 +1,458 @@
++/// Additive semantic facts for the isolated Blood reader; coordinates are graph-local.
++namespace blood.drive
++
++@derive(std.Json)
++priv struct SemanticArg {
++    priv ty: Option<str> = .None
++    priv mode: Option<str> = .None
++    priv use_id: Option<u64> = .None
++    priv temp: Option<u64> = .None
++    priv place: Option<u64> = .None
++    priv local: Option<u64> = .None
++    priv release: Option<str> = .None
++    priv changes: Option<u64> = .None
++    priv transient: Option<bool> = .None
++    priv lent: Option<bool> = .None
++}
++
++@derive(std.Json)
++priv struct SemanticEvidence {
++    priv id: u64
++    priv kind: str
++    priv parameter: Option<u32> = .None
++    priv bound: Option<u32> = .None
++    priv definition: Option<str> = .None
++    priv slot_path: Vec<u16> = []
++    priv type_args: Vec<Option<str>> = []
++    priv inner: Vec<u64> = []
++}
++
++@derive(std.Json)
++priv struct SemanticExpr {
++    priv file: str
++    priv caller: str
++    priv body: str
++    priv expr_id: u32
++    priv start: u64
++    priv end: u64
++    priv phase: str
++    priv op: Option<u64> = .None
++    priv kind: str
++    priv ty: Option<str> = .None
++    priv status: str = "exact"
++    priv result_temp: Option<u64> = .None
++    priv value_id: Option<u32> = .None
++    priv value_body: Option<u32> = .None
++    priv expected_ty: Option<str> = .None
++    priv args: Option<Vec<SemanticArg>> = .None
++    priv callee: Option<str> = .None
++    priv callee_kind: Option<str> = .None
++    priv intrinsic: Option<str> = .None
++    priv intrinsic_total: Option<bool> = .None
++    priv intrinsic_deterministic: Option<bool> = .None
++    priv trait_name: Option<str> = .None
++    priv member: Option<u32> = .None
++    priv definition: Option<str> = .None
++    priv slot: Option<u16> = .None
++    priv literal_bits: Option<u64> = .None
++    priv literal_text: Option<str> = .None
++    priv operator: Option<str> = .None
++    priv traps: Option<bool> = .None
++    priv target_place: Option<u64> = .None
++    priv target_local: Option<u64> = .None
++    priv type_args: Option<Vec<Option<str>>> = .None
++    priv fails: Option<Vec<Option<str>>> = .None
++    priv evidence: Option<Vec<SemanticEvidence>> = .None
++}
++
++/// Evidence from the actual branch-only checker result, separate from a
++/// materialized expression value: no fabricated value_id or graph operation.
++@derive(std.Json)
++priv struct SemanticCondition {
++    priv file: str
++    priv caller: str
++    priv body: str
++    priv expr_id: u32
++    priv value_body: u32
++    priv start: u64
++    priv end: u64
++    priv phase: str = "typed"
++    priv kind: str
++    priv continues_on_true: bool
++    priv materialized: bool = false
++    priv result_ty: Option<str> = .None
++    priv type_origin: str
++    priv status: str
++    priv first_value: Option<u32> = .None
++    priv first_body: Option<u32> = .None
++    priv first_ty: Option<str> = .None
++}
++
++@derive(std.Json)
++priv struct SemanticLocal {
++    priv local: u64
++    priv name: Option<str> = .None
++    priv ty: Option<str> = .None
++    priv mode: str
++}
++
++@derive(std.Json)
++priv struct SemanticDeclaration {
++    priv file: str
++    priv caller: str
++    priv body: str
++    priv phase: str
++    priv kind: str
++    priv start: Option<u64> = .None
++    priv end: Option<u64> = .None
++    priv params: Vec<SemanticLocal> = []
++    priv locals: Vec<SemanticLocal> = []
++    priv result: Option<str> = .None
++    priv fails: Vec<Option<str>> = []
++    priv expression_count: u64
++    priv op_count: u64
++    priv missing_span_ops: u64
++}
++
++@derive(std.Json)
++priv struct SemanticReference {
++    priv caller: str
++    priv name: str
++    priv kind: str
++    priv provenance: str
++    priv slot: Option<u64> = .None
++    priv file: Option<str> = .None
++    priv start: Option<u64> = .None
++    priv end: Option<u64> = .None
++    priv status: str = "location_unavailable"
++}
++
++priv fn semantic_mode(b: blood.Binder) -> str { match b { .View => "view", .Mut => "mut", .Move => "move" } }
++
++priv fn semantic_ty(g: blood.cfg.Cfg, names: blood.drive_core.SlotNames, ty: blood.TyId) -> Option<str> {
++    if blood.Ordinal.index(ty) >= g.types.nodes.len() { return .None }
++    blood.drive_core.spell_ty(blood.detach_ty(g.types, ty), names)
++}
++
++priv fn semantic_arg(g: blood.cfg.Cfg, names: blood.drive_core.SlotNames, facts: Option<blood.Facts>,
++                     a: blood.cfg.Arg, convention: Option<blood.Binder>, oi: u64, ai: u64) -> SemanticArg {
++    let r = SemanticArg {}
++    if g.arg_ty(a) is .Some(ty) { r.ty = semantic_ty(g, names, ty) }
++    if convention is .Some(mode) { r.mode = .Some(semantic_mode(mode)) }
++    if a is .Site { site } {
++        let si = blood.Ordinal.index(site)
++        r.use_id = .Some(si)
++        if si < g.uses.rows.len() {
++            let u = g.uses.rows[si]
++            let pi = blood.Ordinal.index(u.place)
++            r.place = .Some(pi)
++            if r.mode is .None { r.mode = .Some(semantic_mode(blood.cfg.Use.binder(u.how))) }
++            if pi < g.places.rows.len() && g.places.rows[pi].root is .Local { local } { r.local = .Some(blood.Ordinal.index(local)) }
++        }
++        if facts is .Some(f) && si < f.release.rows.len() {
++            r.release = .Some(match f.release.rows[si] { .Read => "read", .Copy => "copy", .Take => "take", .DropAfter => "drop_after" })
++        }
++    } else if a is .Temp { temp } { r.temp = .Some(blood.Ordinal.index(temp)) }
++    // Only actual complete call/intrinsic Access tables supply these argument facts.
++    if convention is .Some && facts is .Some(f) {
++        let at = blood.cfg.ArgAt { op: blood.Ordinal.of(oi), arg: ai.to_u32() }
++        r.transient = .Some(f.transient_args.contains(at))
++        r.lent = .Some(f.lent_args.contains(at))
++        for c in f.arg_changes { if c.op == at.op && c.arg == at.arg { r.changes = .Some(c.changes.len()) } }
++    }
++    r
++}
++
++priv fn semantic_evidence(g: blood.cfg.Cfg, names: blood.drive_core.SlotNames, id: blood.EvidenceId) -> SemanticEvidence {
++    let i = blood.Ordinal.index(id)
++    if i >= g.evidence.len() { return SemanticEvidence { id: i, kind: "unavailable" } }
++    match g.evidence[i] {
++        .Bound { param, bound } => SemanticEvidence { id: i, kind: "bound", parameter: .Some(param), bound: .Some(bound) }
++        .Impl { slot, args, inner } => SemanticEvidence {
++            id: i, kind: "impl", definition: blood.drive_core.spell_slot(slot, names)
++            slot_path: slot.slots.clone()
++            type_args: [semantic_ty(g, names, t) for t in args]
++            inner: [blood.Ordinal.index(e) for e in inner]
++        }
++    }
++}
++
++priv fn semantic_slot(mut cs: blood.query.QuerySession, mut cache: QueryDiagNameCache,
++                      slots: Vec<Option<blood.ingest.Lineage>>, slot: u16) -> Option<str> needs { std.sys.Fs } {
++    if slot.to_u64() >= slots.len() { return .None }
++    let lin = slots[slot.to_u64()] ?? return .None
++    let name = query_binding_name(mut cs, mut cache, blood.query.as_id(lin))
++    if name == "" { .None } else { .Some(name) }
++}
++
++priv fn semantic_kind(k: blood.query.FrontBodyKind) -> str {
++    match k { .Fn => "fn", .Test => "test", .Impl => "impl", .Layer => "layer", .Refined => "refined",
++        .Const => "const", .Service => "service", .Trait => "trait" }
++}
++
++priv fn semantic_def_kind(k: blood.SigNode) -> str {
++    match k { .Fn => "fn", .Struct => "struct", .Enum => "enum", .Const => "const", .Test => "test",
++        .Service => "service", .Layer => "layer", .Trait => "trait", .Impl => "impl", .Refined => "refined", .Bundle => "bundle" }
++}
++
++priv fn semantic_callee(mut cs: blood.query.QuerySession, mut cache: QueryDiagNameCache,
++                        slots: Vec<Option<blood.ingest.Lineage>>, c: blood.Callee, mut r: SemanticExpr) needs { std.sys.Fs } {
++    match c {
++        .Slot { slot } => {
++            r.callee_kind = .Some("slot"); r.slot = .Some(slot)
++            let name = semantic_slot(mut cs, mut cache, slots, slot)
++            r.definition = name.clone(); r.callee = name
++            if slot.to_u64() < slots.len() && slots[slot.to_u64()] is .Some(lin) {
++                if query_contract_row_opt(mut cs, blood.query.as_id(lin)) is .Some(sigrow) {
++                    if sigrow.sig.node is .Fn { fails, .. } {
++                        let names = facts_names(mut cs, mut cache, sigrow.edges, r.caller, sigrow.sig.types)
++                        r.fails = .Some([blood.drive_core.spell_slot(error, names) for error in fails])
++                    }
++                }
++            }
++        }
++        .Op { slot, op } => {
++            r.callee_kind = .Some("member_of_slot"); r.slot = .Some(slot); r.member = .Some(op)
++            let name = semantic_slot(mut cs, mut cache, slots, slot)
++            r.definition = name.clone()
++            if slot.to_u64() < slots.len() && slots[slot.to_u64()] is .Some(lin) {
++                if query_contract_row_opt(mut cs, blood.query.as_id(lin)) is .Some(sigrow) {
++                    match sigrow.sig.node {
++                        .Trait { ops, .. } => {
++                            r.trait_name = name.clone()
++                            r.callee_kind = .Some("trait_op")
++                            if op.to_u64() < ops.len() && name is .Some(n) {
++                                let m = ops[op.to_u64()].name
++                                r.callee = .Some("$n.$m")
++                            }
++                        }
++                        .Service { ops, .. } => {
++                            r.callee_kind = .Some("service_op")
++                            if op.to_u64() < ops.len() && name is .Some(n) {
++                                let m = ops[op.to_u64()].name
++                                r.callee = .Some("$n.$m")
++                            }
++                        }
++                        _ => {}
++                    }
++                }
++            }
++        }
++        .SelfRef => { r.callee_kind = .Some("self") }
++        .Member { index } => { r.callee_kind = .Some("member"); r.member = .Some(index) }
++        .Local { local } => { r.callee_kind = .Some("local"); r.target_local = .Some(local.to_u64()) }
++    }
++}
++
++/// No arbitrary last-write wins: graph records can share a source span or expression ID.
++priv fn semantic_graph(mut cs: blood.query.QuerySession, mut cache: QueryDiagNameCache,
++                      slots: Vec<Option<blood.ingest.Lineage>>, ctx: blood.diag.StoreSpanContext,
++                      file: str, caller: str, body: str, phase: str, kind: str,
++                      g: blood.cfg.Cfg, facts: Option<blood.Facts>, mut report: FactReport) needs { std.sys.Fs } {
++    let anchor = ctx.anchor ?? return
++    let names = facts_names(mut cs, mut cache, slots, caller, g.types, ctx.smap.type_params)
++    let params: Vec<SemanticLocal> = []
++    let locals: Vec<SemanticLocal> = []
++    for i in 0..g.locals.rows.len() {
++        let l = g.locals.rows[i]
++        let local = SemanticLocal { local: i, ty: semantic_ty(g, names, l.ty), mode: semantic_mode(l.binder) }
++        if l.pres_local is .Some(p) && p.to_u64() < ctx.smap.locals.len() {
++            local.name = .Some(ctx.smap.locals[p.to_u64()].clone())
++        }
++        if i < g.header.param_count.to_u64() { params.push(local.clone()) }
++        locals.push(move local)
++    }
++    let missing: u64 = 0
++    let mapped = Set.new<u32>()
++    for i in 0..g.ops.rows.len() {
++        if i >= g.spans.rows.len() { missing += 1; continue }
++        let expr = match g.spans.rows[i] { .Some(e) => e, .None => { missing += 1; continue } }
++        let location = match blood.diag.resolve_store_site(ctx, .Expr { id: expr }) { .Some(x) => x, .None => { missing += 1; continue } }
++        if location.span.start >= location.span.end { missing += 1; continue }
++        let _ = mapped.insert(expr)
++        let r = SemanticExpr {
++            file: file.clone(), caller: caller.clone(), body: body.clone(), expr_id: expr
++            start: anchor.file_byte_lo.to_u64() + location.span.start
++            end: anchor.file_byte_lo.to_u64() + location.span.end
++            phase: phase.clone(), op: .Some(i), kind: "other"
++        }
++        let dst: Option<blood.cfg.TempId> = .None
++        let args: Vec<blood.cfg.Arg> = []
++        let modes: Vec<blood.Binder> = []
++        match g.ops.rows[i] {
++            .Read { dst: d, site } => { r.kind = "read"; dst = .Some(d); args.push(.Site { site }) }
++            .Fill { dst: p, src } => { r.kind = "fill"; r.target_place = .Some(blood.Ordinal.index(p)); args.push(.Temp { temp: src }) }
++            .Bind { local, site } => { r.kind = "bind"; r.target_local = .Some(blood.Ordinal.index(local)); args.push(.Site { site }) }
++            .Make { dst: d, shape, parts } => {
++                r.kind = match shape { .Struct => "make_struct", .Enum => "make_enum", .Tuple => "make_tuple", .Array => "make_array", .Repeat => "make_repeat" }
++                if shape is .Enum { variant } { r.member = .Some(variant) }
++                dst = .Some(d)
++                args = [.Temp { temp } for temp in parts]
++            }
++            .Call { dst: d, callee, args: a, conventions, type_args, evidence } => {
++                r.kind = "call"; dst = .Some(d); args = a.clone(); modes = conventions.clone()
++                semantic_callee(mut cs, mut cache, slots, callee, mut r)
++                r.type_args = .Some([semantic_ty(g, names, t) for t in type_args])
++                r.evidence = .Some([semantic_evidence(g, names, e) for e in evidence])
++            }
++            .Intrinsic { dst: d, row, args: a, type_args, .. } => {
++                r.kind = "intrinsic"; dst = .Some(d); args = a.clone()
++                r.intrinsic = .Some(blood.Name.name(row))
++                let contract = blood.intrinsics.row_at(row)
++                r.intrinsic_total = .Some(contract.total)
++                r.intrinsic_deterministic = .Some(contract.deterministic)
++                if blood.intrinsics.accepts_id(row, a.len()) {
++                    for j in 0..a.len() { modes.push(blood.intrinsics.binder_at(row, a.len(), j)) }
++                }
++                r.type_args = .Some([semantic_ty(g, names, t) for t in type_args])
++            }
++            .Pure { dst: d, scalar, args: a, traps } => {
++                dst = .Some(d); args = a.clone(); r.traps = .Some(traps)
++                match scalar {
++                    .Lit { bits } => { r.kind = "literal"; r.literal_bits = .Some(bits) }
++                    .Text { value } => { r.kind = "text"; r.literal_text = .Some(value.clone()) }
++                    .Unary { op } => {
++                        r.kind = "unary"
++                        r.operator = .Some(match op { .Neg => "Neg", .Not => "Not", .BitNot => "BitNot" })
++                    }
++                    .Binary { op } => { r.kind = "binary"; r.operator = .Some(blood.check.quote_bin_name(op)) }
++                    .Const { target } => { r.kind = "const"; semantic_callee(mut cs, mut cache, slots, target, mut r) }
++                    .QuoteDef { slot } => { r.kind = "quote_def"; r.slot = .Some(slot); r.definition = semantic_slot(mut cs, mut cache, slots, slot) }
++                }
++            }
++            .Closure { dst: d, captures, .. } => { r.kind = "closure"; dst = .Some(d); args = [.Site { site } for site in captures] }
++            .Assert { cond } => { r.kind = "assert"; args.push(.Temp { temp: cond }) }
++            .Enter => { r.kind = "enter" }
++            .Leave => { r.kind = "leave" }
++            .ScopeEnd => { r.kind = "scope_end" }
++            .SpliceMut { site } => { r.kind = "splice_mut"; args.push(.Site { site }) }
++        }
++        let inputs: Vec<SemanticArg> = []
++        for j in 0..args.len() {
++            let convention: Option<blood.Binder> = if j < modes.len() { .Some(modes[j]) } else { .None }
++            inputs.push(semantic_arg(g, names, facts, args[j], convention, i, j))
++        }
++        r.args = .Some(move inputs)
++        if dst is .Some(d) {
++            let ti = blood.Ordinal.index(d)
++            r.result_temp = .Some(ti)
++            if ti < g.temps.rows.len() { r.ty = semantic_ty(g, names, g.temp_ty(d)) }
++            if r.ty is .None { r.status = "type_unavailable" }
++        } else { r.status = "non_value" }
++        report.expressions.push(move r)
++    }
++    // Explicit coverage of source expressions not represented by a typed graph operation.
++    if phase == "typed" {
++        for value in g.exporter_source_values {
++            let location = blood.diag.resolve_store_site(ctx, .Expr { id: value.expr }) ?? continue
++            if location.span.start >= location.span.end { continue }
++            let _ = mapped.insert(value.expr)
++            let actual: Option<str> = if value.ty is .Some(t) { semantic_ty(g, names, t) } else { .None }
++            report.expressions.push(SemanticExpr {
++                file: file.clone(), caller: caller.clone(), body: body.clone(), expr_id: value.expr
++                start: anchor.file_byte_lo.to_u64() + location.span.start
++                end: anchor.file_byte_lo.to_u64() + location.span.end
++                phase: phase.clone(), kind: "expression_value", ty: actual.clone()
++                status: if actual is .Some { "exact" } else { "type_unavailable" }
++                value_id: .Some(value.value), value_body: .Some(value.value_body)
++                expected_ty: if value.expected is .Some(t) { semantic_ty(g, names, t) } else { .None }
++            })
++        }
++        for condition in g.exporter_conditions {
++            let location = blood.diag.resolve_store_site(ctx, .Expr { id: condition.expr }) ?? continue
++            if location.span.start >= location.span.end { continue }
++            // This is the rule chosen inside the compiler's actual successful
++            // branch checker, shared with ref_boolean_as. It is not an
++            // inferred value from a neighboring expression or an emitted Val.
++            let result: Option<str> = if condition.dead_first {
++                if condition.dead_result_ty is .Some(t) { semantic_ty(g, names, t) } else { .None }
++            } else { .Some("bool") }
++            let kind = match condition.kind { .Is => "is", .And => "and", .Or => "or", .NegatedIs => "negated_is" }
++            report.conditions.push(SemanticCondition {
++                file: file.clone(), caller: caller.clone(), body: body.clone(), expr_id: condition.expr, value_body: condition.value_body
++                start: anchor.file_byte_lo.to_u64() + location.span.start
++                end: anchor.file_byte_lo.to_u64() + location.span.end
++                kind, continues_on_true: condition.continues_on_true
++                result_ty: result.clone(), status: if result is .Some { "branch_checked" } else { "type_unavailable" }
++                type_origin: if condition.dead_first { "checker_dead_first_value" } else { "checker_bool_materialization_rule" }
++                first_value: condition.first_value, first_body: condition.first_body
++                first_ty: if condition.first_ty is .Some(t) { semantic_ty(g, names, t) } else { .None }
++            })
++        }
++        for j in 0..ctx.smap.expr_spans.len() {
++            let expr = j.to_u32()
++            if mapped.contains(expr) { continue }
++            let location = blood.diag.resolve_store_site(ctx, .Expr { id: expr }) ?? continue
++            if location.span.start >= location.span.end { continue }
++            report.expressions.push(SemanticExpr {
++                file: file.clone(), caller: caller.clone(), body: body.clone(), expr_id: expr
++                start: anchor.file_byte_lo.to_u64() + location.span.start
++                end: anchor.file_byte_lo.to_u64() + location.span.end
++                phase: phase.clone(), kind: "source_expression", status: "no_graph_op"
++            })
++        }
++    }
++    report.declarations.push(SemanticDeclaration {
++        file: file.clone(), caller: caller.clone(), body: body.clone(), phase: phase.clone(), kind: kind.clone()
++        start: .Some(anchor.file_byte_lo.to_u64())
++        end: .Some(anchor.file_byte_lo.to_u64() + (ctx.item_text.len() - (if ctx.smap.prefix_bytes.to_u64() <= ctx.item_text.len() { ctx.smap.prefix_bytes.to_u64() } else { 0u64 })))
++        params, locals, result: semantic_ty(g, names, g.header.ret)
++        fails: [blood.drive_core.spell_slot(error, names) for error in g.header.fails]
++        expression_count: ctx.smap.expr_spans.len(), op_count: g.ops.rows.len(), missing_span_ops: missing
++    })
++}
++
++priv fn semantic_reference(mut cs: blood.query.QuerySession, mut cache: QueryDiagNameCache,
++                          sites: ImportSites, lin: blood.ingest.Lineage, caller: str,
++                          provenance: str, slot: Option<u64>, mut report: FactReport) needs { std.sys.Fs } {
++    let id = blood.query.as_id(lin)
++    let binding = cs.binding(id) ?? return
++    let name = query_binding_name(mut cs, mut cache, id)
++    if name == "" { return }
++    let kind = if query_contract_row_opt(mut cs, id) is .Some(row) { semantic_def_kind(row.sig.node) } else { "unknown" }
++    let r = SemanticReference { caller: caller.clone(), name, kind, provenance: provenance.clone(), slot }
++    if sites.context(binding) is .Some(ctx) && ctx.anchor is .Some(anchor) {
++        r.file = .Some(ctx.path.clone())
++        r.start = .Some(anchor.file_byte_lo.to_u64())
++        r.end = .Some(anchor.file_byte_lo.to_u64() + (ctx.item_text.len() - (if ctx.smap.prefix_bytes.to_u64() <= ctx.item_text.len() { ctx.smap.prefix_bytes.to_u64() } else { 0u64 })))
++        r.status = "item_anchor"
++    }
++    report.references.push(move r)
++}
++
++priv fn semantic_project(mut cs: blood.query.QuerySession, mut cache: QueryDiagNameCache,
++                        sites: ImportSites, id: blood_core.DefId, ctx: blood.diag.StoreSpanContext,
++                        file: str, mut report: FactReport) needs { std.sys.Fs } {
++    let caller = query_binding_name(mut cs, mut cache, id)
++    // Bodyless declarations still have compiler-resolved interface/type references.
++    if query_contract_row_opt(mut cs, id) is .Some(sigrow) {
++        for i in 0..sigrow.edges.len() {
++            if sigrow.edges[i] is .Some(lin) {
++                semantic_reference(mut cs, mut cache, sites, lin, caller, "contract_slot", .Some(i), mut report)
++            }
++        }
++    }
++    let raw = query_output_opt(mut cs, blood.query.member_product(id, .Check), .TypedCore) ?? return
++    let core = blood.query.decode_answer<blood.query.CheckCore>(raw) ?? return
++    let .Checked { cfg, ops, slot_lineages, body_kind, walk, witness_impls, folded, .. } = core.types else { return }
++    let kind = semantic_kind(body_kind)
++    let body = "$caller#cfg"
++    semantic_graph(mut cs, mut cache, slot_lineages, ctx, file, caller, body, "typed", kind, cfg, .None, mut report)
++    for i in 0..ops.len() {
++        semantic_graph(mut cs, mut cache, slot_lineages, ctx, file, caller, "$caller#op:$i", "typed", kind, ops[i], .None, mut report)
++    }
++    for i in 0..slot_lineages.len() {
++        if slot_lineages[i] is .Some(lin) { semantic_reference(mut cs, mut cache, sites, lin, caller, "typed_slot", .Some(i), mut report) }
++    }
++    for lin in walk.calls { semantic_reference(mut cs, mut cache, sites, lin, caller, "types_walk", .None, mut report) }
++    for lin in witness_impls { semantic_reference(mut cs, mut cache, sites, lin, caller, "witness_impl", .None, mut report) }
++    for lin in folded { semantic_reference(mut cs, mut cache, sites, lin, caller, "folded", .None, mut report) }
++    let raw_access = query_output_opt(mut cs, blood.query.member_product(id, .Access), .CheckedUnit) ?? return
++    let unit = blood.query.decode_answer<blood.query.AccessUnit>(raw_access) ?? return
++    let .Solved(sealed) = unit else { return }
++    let .Concrete { slot_lineages: access_slots, .. } = sealed.kind else { return }
++    let .Some((checked, facts)) = sealed.analysis else { return }
++    if !facts.complete { return }
++    report.checked_bodies.push(facts_body(caller, facts))
++    semantic_graph(mut cs, mut cache, access_slots, ctx, file, caller, body, "checked", kind, checked, .Some(facts), mut report)
++}
+diff --git a/compiler/query/stage/body.blood b/compiler/query/stage/body.blood
+index 49f21c4..9c88788 100644
+--- a/compiler/query/stage/body.blood
++++ b/compiler/query/stage/body.blood
+@@ -136,9 +136,10 @@ priv fn body_publish(
+     move kind: BodyMemberKind,
+     move facts_sig: BodyFactsSig,
+     move spliced: Vec<blood_core.DefId> = [],
++    move analysis: Option<(blood.cfg.Cfg, blood.Facts)> = .None,
+ ) -> Vec<blood_core.Output> {
+     let loan = blood_core.packed(facts_sig)
+-    let unit = AccessUnit.Solved(BodyMemberSealed { lin, def_hash, kind, facts_sig, spliced })
++    let unit = AccessUnit.Solved(BodyMemberSealed { lin, def_hash, kind, facts_sig, spliced, analysis })
+     body_publish_access(move loan, move unit)
+ }
+ 
+@@ -1023,10 +1024,11 @@ priv fn body_finish(
+         .Ok(planned) => {
+             let blood.link.PlanUnitResult { unit, timing: pt, .. } = move planned
+             timing = pt
+-            let facts_sig = BodyFactsSig { sig: Option.Some { value: checked.facts.sig } }
++            let facts_sig = BodyFactsSig { sig: Option.Some { value: checked.facts.sig.clone() } }
+             .Ok(body_publish(
+                 lin, def_hash, .Concrete { cfg: kept, slot_lineages, unit },
+                 move facts_sig, move spliced,
++                .Some((move checked.cfg, move checked.facts)),
+             ))
+         }
+         .Err(error) => .Err(error)
+diff --git a/compiler/query/stage/body/wire.blood b/compiler/query/stage/body/wire.blood
+index 1f99a06..53d1128 100644
+--- a/compiler/query/stage/body/wire.blood
++++ b/compiler/query/stage/body/wire.blood
+@@ -57,6 +57,8 @@ pub enum BodyMemberKind {
+ 
+ @derive(bind.Pack)
+ pub struct BodyMemberSealed {
++    /// Isolated exporter only; never share this private CheckedUnit format with stock Blood.
++    pub analysis: Option<(blood.cfg.Cfg, blood.Facts)> = .None
+     lin: blood.ingest.Lineage
+     def_hash: blood.Hash
+     kind: BodyMemberKind

@@ -1,0 +1,9 @@
+{
+  "name": "switchblade-bwasm",
+  "revision": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "namespace": "bwasm",
+  "package": "libs/bwasm",
+  "roots": [
+    "@package"
+  ]
+}

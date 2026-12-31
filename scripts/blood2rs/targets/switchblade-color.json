@@ -1,0 +1,13 @@
+{
+  "name": "switchblade-color",
+  "revision": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "namespace": "switchblade",
+  "package": "src",
+  "roots": [
+    "calc/color.blood",
+    "calc/color_format.blood",
+    "calc/color_tests.blood",
+    "input/text.blood",
+    "input/text_tests.blood"
+  ]
+}

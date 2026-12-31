@@ -324,7 +324,7 @@ def handparts(t):
     return got
 # The layers of the machine: `system.rs`.
 HANDLAYERS=set()
-HANDED=['os','sync','tasks','perf','tape','bytes','path','text','num','rand','json','hash']
+HANDED=['enc','os','sync','tasks','perf','tape','bytes','path','text','num','rand','json','hash']
 def typeout(w,em,files,held,mods,msgs,own,impls=()):
     # A type is cloned unless it is linear, and `impl std.Eq` counts as derived.
     ty={it.name.split('.')[-1]:it for it,_ in held}

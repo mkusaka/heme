@@ -1,0 +1,761 @@
+# Blood-native blood2rs experiment
+
+This is a native executable written in Blood 0.0.28. It generates Rust itself.
+It does not invoke the Python converter, reparse Blood text with a second
+grammar, or silently copy a previously generated Rust file.
+
+## Input and boundaries
+
+The pinned Blood compiler supplies two independently versioned projections:
+
+- The real Surface parser's declarations, types, expression and pattern arenas
+  (wire v1 in wire.blood; the compiler-side adapter is
+  compiler/native_surface.blood.in).
+- Typed and checked facts (compiler-facts schema 2, compatible version 1).
+  Source-value type inference is preferred to incidental CFG temporary types.
+  Calls and intrinsics use resolved checked compiler evidence, not a bare
+  method name. Functions need a complete checked-body record. When present,
+  the compiler's decoded string and typed floating literal bits are used
+  directly, rather than approximating the original literal spelling.
+
+Both reports must refer to the same source path and exact SHA-256 bytes.
+The native CLI independently hashes the input, verifies arena IDs and spans,
+rejects missing/ambiguous/unsupported constructs, and writes only if the
+complete requested dependency closure is emitted. Use a fresh output path.
+The emitter closes over parsed declarations across the files in the
+manifest. The target-stage tool selects and checks the source dependency
+closure, exports raw reports and records their digests. Native manifest mode
+independently recomputes the staged workspace digest (all .blood and
+package.lock files, including package/workspace manifests) and verifies the
+two report digests, source paths/hash, UTF-8 spans, body and exact caller
+identity. Arena IDs and semantic coordinates are rebased into disjoint
+ranges. Ambiguous names fail; uniquely resolved names with colliding Rust
+identifiers receive deterministic disambiguated identifiers. Diagnostics retain
+the original source path and byte range. The supported manifest path spelling
+is printable ASCII with no symlinks; other spellings fail rather than change
+the workspace digest algorithm.
+
+The compiler adapter is part of the isolated pinned compiler-facts
+experiment, not a change to the upstream repository or a new language
+specification. It preserves the pinned compiler's syntax, checked semantics
+and source provenance. See the surrounding compiler-facts experiment
+documentation for the producer patch, pin, build and license.
+
+The next additive Surface projection also supplies the compiler's canonical
+declared binding (surface_binding), attached declaration/field/variant docs,
+explicit overflow mode, comprehension, assertion, and TailLoop/Recur
+state and control nodes. The original v2 reader has built successfully
+and was used for the actual Pose and Segment tests below. Its SHA-256
+is 3c18f1cc4682e37c1e71b53a4150578c3b96b2f885be7820395ac6ba6ca54130;
+the pinned compiler build patch SHA-256 is
+0d590a45a75af1c63933bcac994d1b370504966b6b7bcec60828453ebd523d17.
+The additive v2.1 Surface adapter was selfbuilt separately and
+used for real syntax reprojection of all five Spring source files (see
+the v18 evidence below). Older Surface reports omit these optional fields. The native reader
+can recover an ambiguous dotted canonical name only from an exact checked
+declaration anchor, otherwise it refuses; it does not infer a namespace from
+a suffix. Overflow attributes without explicit mode are refused. Captured
+Blood doc comments are retained as source docs; code examples in them are
+not translated or claimed as Rust doctests. Allocation-budget attributes
+are not a proof that Rust retains the same allocation count. Export ABI
+and returned views require separate lowering and are refused.
+
+
+## Build and run
+
+From this directory, with the official pinned Blood toolchain:
+
+```sh
+blood check --offline
+blood build --offline --dev -o /tmp/blood2rs-native
+```
+
+Produce the two reports with the same locally built patched compiler reader.
+Use separate, disposable compiler databases and an exact checked checkout:
+
+```sh
+blood-facts-v2 CHECKOUT /tmp/facts-db libs/ui/spring.blood --syntax > syntax.json
+blood-facts-v2 CHECKOUT /tmp/facts-db libs/ui/spring.blood > facts.json
+/tmp/blood2rs-native CHECKOUT/libs/ui/spring.blood syntax.json facts.json out.rs ui.motion.finite_pose
+```
+
+For a checked dependency closure, use the target-stage native export and
+manifest mode (required to bind the entire workspace rather than a single
+source). The exporter is the pinned locally built reader, not a new parser.
+
+```sh
+python3 ../target.py --source SWITCHBLADE --target ../targets/switchblade-pose.json \
+  --blood PINNED_BLOOD_SOURCE --compiler "$(command -v blood)" \
+  --out NEW_STAGE --export-only --exporter /tmp/blood-facts-v2
+/tmp/blood2rs-native --manifest NEW_STAGE/native/manifest.json out.rs ui.motion.finite_pose
+```
+
+For incremental coverage, ask the same native emitter to audit a checked
+manifest without writing a Rust file. Specify roots or omit them to attempt
+all parsed declarations in that manifest:
+
+```sh
+/tmp/blood2rs-native --audit NEW_STAGE/native/manifest.json audit.json ui.motion.finite_pose
+/tmp/blood2rs-native --audit NEW_STAGE/native/manifest.json audit-all.json
+```
+
+The report distinguishes all parsed declarations, selected dependencies,
+emitted declarations, and diagnostics with source paths/byte ranges. It
+records rust_verified=false: emission does not prove the generated Rust
+builds or behaves equivalently. Exit 1 retains a useful audit report but
+never counts a refused emission as success.
+
+Single-file raw report mode is useful for isolated fixtures, but does not
+attest the rest of a workspace. A manifest is not a signed attestation of
+the compiler: trust the pinned exporter and target-stage process that created
+it. Files must remain quiescent while converting. The workspace hash is
+checked before and after generation.
+
+This is not the default Heme generation path.
+
+## Verification
+
+- Official Blood 0.0.28 checked and built the native converter with all
+  errors enabled. Native v6 build completed in 11.3s in the tested Linux
+  environment (warm cache, one build worker).
+- tests/smoke_wire.py exercises the executable with a deliberately synthetic
+  wire fixture, compiles the unedited output using official Rust 1.100.1, and
+  tests checked arithmetic plus rejection conditions. This only proves the
+  native emitter works for that fixture, not compiler-projection compatibility.
+- tests/smoke_language.py separately tests an explicitly synthetic language
+  wire fixture: fourteen declarations and 23 optimized Rust behavior checks
+  including Copy enum patterns, Options, saturating casts, ASCII trim,
+  UTF-8 byte access, a typed range loop, checked shifts, signed-min
+  literals, tuple fields, compiler-decoded Blood Unicode escapes and exact
+  IEEE float literal bits. A conflicting decoded-text row is refused.
+  The exact fixture source also passes the
+  official Blood check, but the accompanying wire facts are synthetic.
+  These are native-emitter execution tests, not compiler-facts integration
+  evidence.
+- tests/smoke_projection_next.py exercises the next optional fields with
+  five generated declarations and seven Rust observations (canonical
+  absolute binding, docs, wrapping overflow, typed filtered comprehension,
+  repeat and assertion), plus exact old-wire anchor and failure cases.
+  Its source passes the official Blood checker, but the corresponding
+  extended compiler projection has not itself been rebuilt; its wire
+  data is synthetic.
+- tests/smoke_loops.py covers the optional TailLoop/Recur schema with
+  three generated declarations, eight optimized-Rust observations and two
+  fail-closed cases. Stateful loop arguments are evaluated together before
+  replacing the old Copy bindings; non-unit tails exit and stateless unit
+  tails repeat. The fixture source passed the official Blood checker,
+  but its wire data is synthetic. Shadowed state, non-Copy state and
+  unsupported value-yielding for/while loops are refused.
+- tests/smoke_std.py covers 12 exact standard-library adapters and 20
+  optimized-Rust observations, including width-preserving bit counts,
+  wrapping/saturating arithmetic, rotations, signed absolute-value traps,
+  rounding, sign-bit copying, fused multiply-add, valid/invalid scalar
+  Unicode conversion and ASCII-only comparison/classification. Its
+  Blood fixture source separately passes the official checker; the
+  checked wire rows remain synthetic. The adapter rules are explicit
+  compiler-resolved symbols/intrinsics, not guessed method names.
+- tests/smoke_ownership.py exercises a synthetic checked-argument fixture
+  whose actual Blood source separately passes the official checker: native
+  Rust reference/reborrow signatures, non-Copy move with checked take
+  release, and string mutation. Six Rust observations and four negative
+  ownership checks pass, with the generated Rust unchanged.
+- tests/smoke_workspace.py exercises an explicitly synthetic two-file
+  schema: cross-file resolved calls to identically named functions,
+  generated Rust identifier collision handling, workspace hash including
+  the package lock, report/body/caller/path validation, and optimized Rust
+  execution. It is not a substitute for compiler-driven coverage.
+- tests/smoke_real.sh exercises the pinned latest Switchblade (v0.1.25,
+  2398cb866bc79787ecbebb255540b96c3591e1c4) stage of finite_pose and Pose,
+  with real compiler-projected syntax/facts and Rust tests. This test is
+  executed against the integrated native compiler-facts reader: actual
+  manifest input selected and emitted both declarations with zero diagnostics;
+  the unedited Rust compiled with official Rust 1.100.1 and two tests passed.
+  Six exact bitwise rows matched the pinned Blood reference.
+
+```sh
+python3 tests/smoke_wire.py /tmp/blood2rs-native "$(command -v rustc)"
+python3 tests/smoke_workspace.py /tmp/blood2rs-native "$(command -v rustc)"
+python3 tests/smoke_language.py /tmp/blood2rs-native "$(command -v rustc)"
+python3 tests/smoke_ownership.py /tmp/blood2rs-native "$(command -v rustc)"
+python3 tests/smoke_std.py /tmp/blood2rs-native "$(command -v rustc)"
+python3 tests/smoke_projection_next.py /tmp/blood2rs-native "$(command -v rustc)"
+python3 tests/smoke_loops.py /tmp/blood2rs-native "$(command -v rustc)"
+tests/smoke_real.sh /tmp/blood-facts-v2 /tmp/blood2rs-native   "$(command -v rustc)" STAGED_SWITCHBLADE_ROOT /tmp/fresh-real-result
+```
+
+## Supported-rule scope and limitations
+
+The emitter contains rules for primitive arithmetic and checked scalar
+casts, Copy structs/enums and patterns, functions, constants, tuples,
+Option construction/fallback, local bindings, branches, ordinary loops
+over ranges and Copy values, the optional v2.1 Copy-state tail-loop
+syntax, selected exact float and ASCII text routines.
+These rules still require real compiler-driven differential tests; a
+successful compiler check of the converter is not a coverage measurement.
+
+The reader's current type-only source file limitation (no body or call
+facts) is also a limitation for manifests that include such files; a future
+reader must attest checked header declarations as well. It refuses unknown
+calls, generic declarations, effect and failure
+contracts, returned views/slices requiring lifetime lowering, non-Copy
+arguments without exact checked binder (and take-release for moves from
+places), borrowed owned-value escapes, non-Copy match scrutinees, unsupported
+attributes, unknown types and unsupported syntax. Rust borrowing is checked
+again when the emitted code compiles; the compiler's loan/release rows
+do not by themselves prove a clone or borrowing transformation correct.
+Transcendental functions such as Blood's sin/cos/exp/log are independently
+implemented and differ from Rust's platform libm. The native emitter now
+routes exact, compiler-resolved supported `std.f32.*` and `std.f64.*`
+symbols to the existing Heme `heme-math` port of the pinned Blood algorithms.
+No platform libm substitution is attempted; actual Spring exp/sin/cos
+parity is tested below, while the other explicit runtime mappings still
+need workload-specific tests. Qualified constant slots are joined against
+the exact checked compiler identity rather than guessed path prefixes.
+
+Plain struct derives have precise existing-runtime lowerings:
+Blood `Eq` maps to Rust `PartialEq`, not a false reflexivity guarantee
+for floats; `Show` emits a `Display` implementation using Heme's
+`Shown`/shortest decimal formatting and `Hash` uses Heme's Blood
+`Hash` trait and exact FNV folding. The compiler-projected field type
+and checked closure must support the corresponding derive. Unknown
+field types or overrides are refused; old reader field attributes
+are guarded by conservatively counting attribute markers in the
+authenticated declaration span. This may refuse a comment with an
+extra marker, rather than silently dropping an override. Generic and
+enum Show/Hash overrides are not supported here. The emitted Rust forbids
+unsafe in its own crate; the existing Heme runtime dependency itself
+contains lower-level unsafe code and has separate verification obligations.
+
+Generated audit reports list `runtime_crates` (empty for the core
+standalone subset, optionally `heme-math`, `heme-rt`). When nonempty link
+the corresponding exact Heme checkout's path dependencies, for example:
+
+```toml
+[dependencies]
+heme-math = { path = "/path/to/pinned/heme/crates/heme-math" }
+heme-rt = { path = "/path/to/pinned/heme/crates/heme-rt" }
+```
+
+Use only entries listed in the audit. The generated Rust source needs
+no edits; the tests also link actual official-Rust release rlibs and
+record their hashes. Compiler facts are necessary but not a proof of Rust
+observational equivalence. There is no claim of complete Switchblade or
+Heme generation, bitwise all-input equivalence, or formal verification.
+
+### Actual-source motion reference
+
+The nine-declaration Switchblade segment stage also supports a native
+reference executable. tests/spring_oracle.sh copies the exact staged
+source bytes and appends just a probe entrypoint to the copy. On official
+Blood 0.0.28 it produces 27 rows covering finite_pose, rest_segment,
+hypot_f32 and taper_pose (large/small inputs, NaN, infinity, signed zero,
+and taper boundaries). tests/spring_compare.sh appends a corresponding
+probe to the unedited emitted Rust and requires byte-identical output for
+these rows. The actual native compiler-facts reader built and emitted the real
+Surface/facts reports. Native generation from this hashed workspace
+manifest selected and emitted 9/9 declarations with zero diagnostics.
+Official Rust 1.100.1 compiled the untouched generated Rust; all 27/27
+exact rows matched the official Blood 0.0.28 native executable,
+including signed zero and non-finite fallback inputs. This is a
+finite differential test, not proof of all-input equivalence.
+The reader is the earlier v2 build; the optional next-projector fields
+are not yet present in that executable.
+
+### Actual-source RK4 numerical reference
+
+A second real compilation used the already checked full Switchblade
+`libs/ui/spring_tests.blood` v0.1.25 report, whose producer's wrapper
+verified the workspace, source SHA-256 and checked payload. Native conversion
+from that complete source's actual manifest emitted six declarations:
+`near`, `accel`, `rk4`, `checkpoint`, `DT` and the checked Copy struct
+`Rk`. No diagnostics. `tests/rk4_compare.sh` builds and runs the original
+source under official Blood 0.0.28, only renaming the private oracle copy
+of the test module (normal build excludes `*_tests.blood`) and appending a probe
+after the untouched original bytes. The generated Rust is unedited;
+a matching probe is appended and compiled under official Rust 1.100.1
+with `-O`. The two outputs match byte-for-byte on 23 observations:
+six `near` inputs, six checkpoint indices, five acceleration/RK4 inputs,
+five 75-step repeated RK4 trajectories, and the `DT` constant. Together
+with the earlier independent nine-declaration Segment scenario this is
+15 emitted source declarations and 50 exact output rows, not full
+Switchblade functionality, proof of equivalence, or coverage of every input.
+
+```sh
+tests/rk4_compare.sh "$(command -v blood)" "$(command -v rustc)" \
+    STAGED_SPRING_WORKSPACE GENERATED_RS /tmp/fresh-rk4-compare
+```
+
+
+### Actual full Spring audit and runtime-backed numerical execution
+
+The real five-file Switchblade v0.1.25 source workspace has SHA-256
+`3ed4e3912b2d8524093dae68b8f081746bf8707fa68db06f05c1fe45b82f903e`.
+The original real v2 compiler reports have manifest SHA-256
+`59eb1f4fb289ad9a4afb547c93ccd8d2cdffdc43c50549891720fd69574c2c50`.
+
+With the v16 converter (before runtime and qualified-constant support),
+the full audit selected 81 declarations, locally emitted 50, and had
+31 refusals. This does not mean 50 declarations compiled. Pruning
+transitively blocked roots using compiler references selected 19 actual
+declarations, all emitted and compiled together in one untouched Rust
+module. `tests/spring_full_compare.sh` verified 62 exact output rows:
+the earlier 50 distinct observations plus 12 more for TAU/MAX_DURATION,
+all Form time-scale branches, and FNV arithmetic. The two stdout files
+had identical SHA-256
+`c7d47e7f24253b6fb51bd3174690e5cbcec4d5974bd4fb89cf33dc96c59e453c`.
+
+With v17's pinned math/runtime, derive and exact qualified const rules,
+the same real full manifest locally emitted 57/81 declarations with
+24 refusals. These are eight still-unprojected old-reader loop bodies
+and sixteen still-unprojected test items; the optional v2.1 reader is
+a separate build, not assumed available. The compiler-reference closure
+of the supported roots selected 55 actual declarations; all 55 emitted
+with zero diagnostics and compiled as one untouched Rust module with
+official Rust 1.100.1, optimization `-O`, and actual pinned Heme release
+runtime rlibs. `tests/spring_runtime_compare.sh` ran official Blood and
+the generated Rust against the same inputs; all 2,050 output rows were
+exactly identical, including 1,800 individual upstream closed-form
+pose vectors and their original pinned FNV hash 12538169596750660875.
+The remaining rows exercise signed zero/NaN/infinity and midpoint
+Show/Hash/Eq, all token dispatch cases, motion envelopes/retarget,
+mutable advancement, and frame-rate-dependent trajectories. The
+original source bytes were retained on private oracle copies and only
+probe entrypoints appended. Rust source was never changed, only a probe
+appended. Both stdout SHA-256 values:
+`14b0ac09c9af1a71eeb83527a5db2af55bcae8d964eecafcb7df7dc670779b4b`.
+Generated Rust SHA-256:
+`f478f37381d8e0156db9530bfe9a719b142ee43b84fddc4b1f787cdf1b9b0dc3`.
+
+The 2,050 rows are an actual differential, including the upstream
+pinned pose hash, not proof of all inputs, allocation-budget equivalence
+or completion of the full application. The reference harness invokes
+the original `pose_hash` on the Blood side; the Rust probe computes the
+same fold using emitted functions rather than falsely claiming the
+still-unprojected function was translated.
+
+### Actual all non-test Spring translation (v18 + v2.1 syntax)
+
+The official pinned compiler v2.1 selfbuild succeeded. Independently
+reprojecting only syntax via `compiler/reproject_syntax.py
+--combined-reader` preserved every original v2 semantic report byte
+for byte. The unchanged five-file workspace audit now emits 65/81
+declarations, with only the 16 original test items still unprojected.
+All 65 non-test declarations, including the eight loop implementations,
+emit together with zero diagnostics and compile unedited using official
+Rust 1.100.1 -O and pinned Heme runtime rlibs.
+
+`tests/spring_loops_compare.sh` appends only entrypoints/probes to
+private copies; it invokes the actual new emitted loop functions rather
+than reimplementing them in the Rust probe. The 2,050 previous reference
+observations also agree with this single 65-declaration Rust module.
+The 218 additional rows cover settlement, tails, mutable motion
+advancement, RK4 error, frame trajectories and the two exact original
+upstream pinned hashes (pose_hash and token_curves_hash). All 2,268
+observations match byte for byte. These are sampled/regression results,
+not a universal equivalence proof or a full application port.
+
+- Source workspace SHA-256: `3ed4e3912b2d8524093dae68b8f081746bf8707fa68db06f05c1fe45b82f903e`
+- Original v2 semantic reader SHA-256: `3c18f1cc4682e37c1e71b53a4150578c3b96b2f885be7820395ac6ba6ca54130`
+- v2.1 syntax reader SHA-256: `37151d24debd1df410379b9fbc1de25b2652504b76d559bcaae4a024969b2884`
+- Unmodified generated Rust SHA-256: `89fdd3751c2d2780175da302d7b6c34ebf3885533acc03e6706b8c0157b08475`
+- Identical comparison stdout SHA-256: `0e69a519c19cdac51c81c33b8c78dac10408650140ff5ab9791ab846b7a8f788`
+- Actual emitted pose hash: `12538169596750660875`
+- Actual emitted token curves hash: `409264826125514849`
+
+### Independent syntax reader and ordinary upstream test items (v18)
+
+The compiler's actual `SurfaceItemKind.Test` supplies a test body root
+and written title, parameters, property flag and optional guard. The
+next Surface adapter projects ordinary test items using that root;
+the native emitter keeps the exact canonical title as the checked
+body lookup key and emits a deterministic Rust `#[test]` function.
+Parameterized, property and guarded test forms are refused (rather than
+translated as ordinary tests). The actual old five-file Spring facts
+already attest all 16 checked upstream test body/declaration anchors,
+but the actual old syntax reader did not project their roots. The
+native v18 implementation itself was checked and built by official
+Blood; a synthetic test-item wire compiled and executed as a real Rust
+test, while an unprojectable property test and a missing checked body
+were refused. This is not yet evidence that every real test compiles.
+
+To avoid rebuilding the compiler's entire semantic query reader when
+only Surface projection changes, `compiler/build_syntax_reader.sh`
+prepares and builds a separate exact pinned parser source cone and
+`blood.drive.native_syntax_main`. The original semantic reader and
+database are not changed. The optional full-source fallback is a
+different fresh directory. The build records pin, source hashes and
+actual binary digest. The small parser stage was prepared using a
+verified Git archive (33 MiB), but its initial native build could
+not load complete compiler header dependencies. The separate private full-source/cache copy then built successfully
+with the additional Test projection. The executable has SHA-256
+`a9b7c20abf4aeec0018d16b176ccf382f57fef619849ebe2eb41c32b6083a605`.
+No semantic reader was rebuilt or modified by this parser-only build.
+
+```sh
+# Prepare the isolated source archive, then resume compilation when resources allow.
+BLOOD_SYNTAX_PREPARE_ONLY=1 compiler/build_syntax_reader_from_combined.sh \
+  "$(command -v blood)" PINNED_BLOOD_CHECKOUT VERIFIED_V2_1_FULL_PATCH /tmp/source-check
+# The actual verified warm build used a private copied v2.1 build cache and explicit DB.
+# The optional cache-free invocation reconstructs identical source but may be slower.
+compiler/build_syntax_reader_from_combined.sh \
+  "$(command -v blood)" PINNED_BLOOD_CHECKOUT VERIFIED_V2_1_FULL_PATCH /tmp/fresh-native-syntax \
+  DORMANT_VERIFIED_V2_1_CACHE RELATIVE_DB_PATH_WITHIN_CACHE
+
+# Existing checked reports remain byte-identical; reproject source using the
+# newly built actual pinned syntax executable. Do not infer source AST roots
+# from semantic ranges or fabricate typed rows.
+python3 compiler/reproject_syntax.py --manifest ORIGINAL_MANIFEST \
+    --reader /tmp/fresh-native-syntax/blood-syntax --out /tmp/new-syntax-reports
+python3 tests/smoke_tests.py /tmp/blood2rs-native "$(command -v rustc)"
+tests/run_all_tests.sh /tmp/blood2rs-native "$(command -v rustc)" \
+    /tmp/new-syntax-reports/manifest.json PINNED_DEV_RUNTIME_RLIB_ROOT /tmp/actual-native-tests
+```
+
+Split manifests preserve the original legacy `exporter_sha256` as the
+semantic reader's identity and add separate
+`semantic_exporter_sha256` and `syntax_exporter_sha256` fields.
+The native audit records both. Old combined manifests remain supported
+with both identities equal to the original digest. The orchestration
+checks full workspace/source SHA, old raw syntax and facts hashes,
+new actual parser arena identity, and each actual projected test's
+checked declaration/body anchor. Any changed known source coordinate
+is refused. This wrapper identity preflight also ran on the complete
+real old 5-file Spring manifest and refused an altered span; no new
+syntax rows were invented. The digests bind a trusted build receipt and
+input artifacts, not a signed authenticity proof.
+
+### Full Spring: all 81 declarations and all 16 original test items
+
+The independent compiler parser entrypoint was selfbuilt with the official
+Blood 0.0.28 toolchain, pinned source c3b7430d145ebedb7248e0b92a86780d14c8c211,
+v2.1 full compiler patch SHA-256
+`af6b5631772afd3eab4e0b30c2b41bc02d7093c0d7815d94d262d0952b02af56`,
+the eleven-line additional Test projection and the independent
+`native_syntax_main` entry. The exact v2.1 wire from the patch, not
+consumer-only fields from the newer translator, is used to project syntax.
+The verified warm build used a private copied compiler source/DB/cache.
+The original semantic reader, source and build cache were not modified.
+The fresh prepare-only recipe recreated all 3,220 actual build files
+(excluding Git metadata) byte for byte. A cache-free full native build
+from that new source was not rerun; the verified native parser build
+used the separately copied warm DB/cache.
+
+The parser reads original source bytes, calls the actual compiler Surface
+parser and emits JSON. The compiler facts reader independently checks
+the unchanged workspace and provides typed, checked, resolved and
+ownership facts; it is not the parser-only executable. The consumer
+loads the checked manifest and both projections directly in the
+Blood-native executable. There is no Python call in the Rust emitter.
+Python is currently used for source/dependency staging and compiler
+invocation, SHA/identity verification and test orchestration. Both
+compiler/parser outputs and the generation are real Blood code.
+
+All five untouched upstream files from Switchblade v0.1.25
+2398cb866bc79787ecbebb255540b96c3591e1c4 were reprojected. All 81/81
+declarations (65 non-test, 16 ordinary test) emitted together with no
+diagnostics. The official Rust 1.100.1 optimized `rustc --test` build
+compiled that single unmodified generated Rust module, and all 16/16
+original tests passed (0 failed, 0 ignored). This was repeated with
+both the actual original v2 semantic receipts and the new independently
+checked v2.1 semantic receipts; generated Rust was byte-identical.
+`tests/verify_test_identities.py` additionally joins every actual
+compiler-checked test title/body anchor to the emitted Rust test doc/ID,
+its actual harness listing, and its passing execution. This is a strict
+one-to-one identity/result check for all 16 original test titles.
+
+The generated module forbids unsafe code. Its only Heme runtime references
+in this workload are `heme_math::single::{sin, cos, exp}` and
+`heme_rt::{Hash, Hash::hash, Shown, shown_piece!}`, using the pinned
+existing implementations, plus ordinary Rust primitives/std library.
+The independent test harness links the pinned dev/unwind rlibs rather
+than a built-in fallback, so a failing Rust assertion fails the run.
+These functional tests do not claim formal equivalence or the original
+allocation budgets as proved Rust guarantees.
+
+- Original checked workspace SHA-256: `3ed4e3912b2d8524093dae68b8f081746bf8707fa68db06f05c1fe45b82f903e`
+- New semantic v2.1 reader SHA-256: `37151d24debd1df410379b9fbc1de25b2652504b76d559bcaae4a024969b2884`
+- Independent parser SHA-256: `a9b7c20abf4aeec0018d16b176ccf382f57fef619849ebe2eb41c32b6083a605`
+- Actual new-semantic split manifest SHA-256: `1e6dcae22f64b4ff2d7d004b877b5e7e57b8c451da932402578b5c7feba40bc3`
+- Generated Rust SHA-256: `2c69a5ec23803b5cc96c23defb0295edf62bd8c95136429912207411fcfd97a9`
+- New-semantic one-to-one test identity report SHA-256: `068d7f0c78afd7879c770da37d931267f155fd6acc64050c2919e4e054fc397e`
+
+The native translator now distinguishes duplicate file-private canonical
+bindings by verified file identity, and uses declaration context when
+lowering an explicitly written type in a provider's signature or field.
+The generated Rust spelling namespace is separate from the source
+namespace. `tests/smoke_private_files.py` exercises two same-canonical
+private function bodies, actual Rust execution, explicit file-qualified
+root selection, and refusal of ambiguous/public duplicate or missing
+checked body inputs. These duplicate-private regression receipts are
+synthetic; the unchanged full Spring 81-declaration integration has
+also been rerun successfully with this resolver.
+
+The v20 follow-up removes even a unique other-file private fallback:
+private compiler origins are bound to their own verified file. A
+synthetic missing-own-private regression now refuses to emit rather than
+silently using another file's only private body. Blood check/build and
+the complete actual v2.1 Spring manifest were rerun: 81/81 emitted and
+16/16 original Rust tests passed, with the entire generated module
+byte-identical to the preceding verified v19b output. The official Blood
+CLI `test ui.motion_tests ui.spring_tests --list --offline` independently
+listed all 16 canonical original titles as direct tests; all 16 match
+the compiler-checked source test identities, Rust docs, IDs and actual
+Rust passing results. The optional final ORIGINAL_BLOOD_TEST_LIST
+argument to `tests/verify_test_identities.py` verifies this additional
+identity receipt. Listing is not claimed as original-test execution.
+
+
+## Verified single-entry target workflow
+
+The public [target-native workflow](../targets/README.md#complete-native-blood-to-rust-workflow)
+uses the current v2.1 semantic reader and independent parser. In the
+pinned original five-file Spring export, both v19b and the hardened
+v20 native emitter passed the complete wrapper: all 81 selected original
+declarations emitted into **one** unchanged Rust module, official Cargo
+check passed, original Rust harness 16/16 tests passed, and a separate
+official Blood native execution of all 16 original named tests passed
+with no cached verdicts. The original checked names must map one-to-one
+through the generated test docs/identifiers and actual Rust pass list.
+With v20, the generated module SHA-256 remained
+`2c69a5ec23803b5cc96c23defb0295edf62bd8c95136429912207411fcfd97a9`.
+This is a tested pure source closure, not a formal equivalence proof,
+whole Switchblade build, or execution of its host entry. This describes the earlier v20 functional checkpoint; it did not yet
+project allocation-budget arguments. The new budget-aware workflow below
+uses independently projected current compiler evidence.
+
+
+## Current checked allocation-budget workflow
+
+The independent budget syntax reader now retains the real original
+SurfaceAttrArg key and expression ID. It was selfbuilt with the official
+Blood toolchain from the pinned v2.1 compiler plus the exact producer-only
+budget wire extension and independent parser entry. Independent verification
+checks the complete original source/arena identity and confirms all 16
+budget arguments in the Spring scope and 21 in Matcher (37 actual links;
+all specify max_heap_allocs 0). Old reports had only candidate literal
+spans; they would refuse and are not reinterpreted as links. Existing non-
+budget projection fields and arena IDs match the previous reader.
+
+The actual v21d checked Spring run through target_native.py using v2.2
+semantic batch data, the new parser and the Blood-native emitter emitted
+all 81 original declarations unchanged into one Rust module. The official
+Rust and Blood execution gates both passed all 16 exact original test
+identities; the 16 original function budget annotations match 16 emitted
+test-only guards. Generated module SHA-256
+11182edc38e1fd272cfee0506e72313b68e1085b112ac2c112a07840e099dd69.
+Independent optimized Rust controls demonstrated measured zero/one
+allocation positives, a deliberate max-zero allocating test actually
+failed, and malformed/missing/contradictory projections were refused.
+Production code omits both Counting allocator and guard. This does not
+measure invocation coverage or prove production trap equivalence, timing
+or unsupported resource contracts.
+
+
+The Matcher-oriented generic focused regression uses a real pinned
+compiler parser AST but explicitly synthetic semantic receipts. Actual
+optimized Rust passes a 14-declaration fixture covering closed written
+integer/bool/unit-variant field defaults, Copy struct update, direct
+Copy pattern-binding if, checked Copy for/else via a native Rust labeled
+block, unit statement-loop break, fixed-array mutation, checked integer
+min/max/clamp, compiler bit-exact escaped byte literals, pinned simple
+Unicode lowercase and byte-range search. Borrowed str comparisons and
+byte search execute without any counted allocations in that test. Folded
+integer min/max require the exact pinned Std item anchor, checked integer
+comparison and settled result. A source `while` can lower into four typed
+expressions sharing one span (unit, Never, Never, unit); the converter
+recognizes this pinned resolver shape only with exact IDs and checked
+unit/break receipts. For a no-else `if` in a bare While body tail, it
+follows the actual AST let-body/block-let-tail ancestry and validates the
+paired Never ValueId and checked unit/fill/read rows. Other conflicting
+expression types still refuse. Three folded-order and five while-origin
+negative controls refused.
+
+**Actual integration, Switchblade v0.1.25**
+(`2398cb866bc79787ecbebb255540b96c3591e1c4`), pinned Blood v0.0.28
+(`c3b7430d145ebedb7248e0b92a86780d14c8c211`), Rust 1.100.1:
+
+- Whole checked five-file Spring workspace, source digest
+  `3ed4e3912b2d8524093dae68b8f081746bf8707fa68db06f05c1fe45b82f903e`:
+  81/81 declarations generated untouched Rust; 16 original Rust tests
+  passed with 16 exact test-only allocation guards. After Matcher
+  improvements, generated Rust is byte-identical to this guarded baseline
+  (SHA-256 `11182edc38e1fd272cfee0506e72313b68e1085b112ac2c112a07840e099dd69`).
+  Optimized production library also compiled, without undefined
+  allocator/guard symbols. The native CLI emitted all source tests; test
+  names were independently checked against the official Blood test list.
+- Complete Matcher selection (two original files and automatically staged
+  search dependencies), source digest
+  `7dfc4faa52834eee2ddf01a08a91e616512e73a5895e80b3d1752b1043c56b17`:
+  v2.2 batch semantic exporter, exact budget parser. Full audit reports
+  32/33 supported, 20 test guards, and explicitly refuses
+  `switchblade.match_class_is_contiguous`: its typed body exists but the
+  reader does not include a checked body for it. The pinned
+  `AccessUnit.Value` branch is the next candidate for retaining the
+  solver's checked graph and facts; the actual tag for this target is
+  not yet observed. This
+  function is used by the full app; it is not treated as dead or marked
+  checked. No full-scope Rust output is written on this refusal. Requesting
+  the other 32 actual checked declaration roots generated untouched Rust
+  (SHA-256 `ead451a1278249f059f9ae94024f15e2a75514b17bc5b5017058b2c9a449971f`),
+  and optimized Rust executed all seven original compiler-checked tests,
+  7/7 passed. Exact test IDs and 20 test-only allocation guard mappings
+  were verified, with the unselected budgeted function explicitly outside
+  this run's scope. This is not full Matcher conversion or proof that every
+  guarded function was reached in these tests.
+
+### Reproducing the guarded native path
+
+Use the official pinned Blood and Rust toolchains. The independent parser
+build script reconstructs a new compiler source tree from the exact pin,
+verified full v2.1 patch (`af6b5631772afd3eab4e0b30c2b41bc02d7093c0d7815d94d262d0952b02af56`),
+`compiler/budget-wire-extension.patch`
+(`f1361e8afac6fd56be2420093ad5dcbe5a68703150b69da8f79c2aa0361bd7bb`),
+`compiler/native_surface.blood.in`, and `compiler/native_syntax_entry.blood.in`.
+It checks exact source digests before building, keeps output outside the
+original checkout, and optionally copies a dormant compatible cache rather
+than touching a live compiler DB.
+
+```sh
+# $BLOOD_SRC: exact Blood Git checkout; $BLOOD: official Blood 0.0.28 binary.
+# Run from Heme root; all output directories must be fresh.
+bash scripts/blood2rs/native/compiler/build_syntax_reader_from_combined.sh \
+  "$BLOOD" "$BLOOD_SRC" scripts/blood2rs/experimental/compiler-facts/compiler-v2.1.patch \
+  /tmp/b2r-syntax-budget
+(cd scripts/blood2rs/native && "$BLOOD" --db .blood/store build --offline --dev -o /tmp/b2r-native)
+# First run the existing target.py --export-only --batch-reader with the
+# exact v2.2 exporter and compiler-v2.2-batch.patch (see targets/README.md).
+# Then, from the checked target export, generate and verify directly:
+python3 scripts/blood2rs/target_native.py --export-run /tmp/b2r-checked-target \
+  --native-emitter /tmp/b2r-native --syntax-reader /tmp/b2r-syntax-budget/blood-syntax \
+  --compiler "$BLOOD" --out /tmp/b2r-native-result --verify
+```
+
+The wrapper uses Python only for staging, receipt validation, scaffolding
+Cargo, and test orchestration; Rust text is emitted by the Blood-native CLI.
+Full-scope refusal remains fail-closed; neither source nor generated Rust
+is hand-edited.
+
+The complete public target-native entry also passed the automated
+Matcher test-root recipe (`targets/switchblade-matcher-test-root.json`):
+selecting only the original `search/matcher_tests.blood` derives the
+24 referenced declarations by official Blood checks, preserving
+all seven original tests and 31 selected declarations across three
+source files. v2.2 batch export used one invocation (106.046s).
+The integrated `target_native.py --verify` command generated the
+whole selected closure unchanged, Cargo-checked and executed all
+seven original named tests in both languages and verified 20 exact
+budget guards. It did not silently remove the unselected two unrelated
+declarations from a whole-source request. Generated SHA-256
+3908a510244558f40fc69d8330b8909bbc3191b90746a46f844f061d4ecde0ec.
+
+
+### Verified additive ValueBody receipt gate and complete Matcher conversion
+
+The actual experimental v2.3 producer preserves the complete Access solver
+result for layout-erased ValueBody units, rather than promoting a typed-only
+graph. Its scope is the verified pinned producer; not every unsupported
+Access shape is promoted to a checked body. The native consumer accepts an optional
+`value_checked_bodies` list only together with `access_body_kinds`;
+complete actual `Value` (`identity_match=true`, `facts_complete=true`)
+observations must match the marker set, one unique compiler `DefId` per
+caller. Conflicting duplicate observations, missing tables, invalid
+origins, incomplete Access facts, and contradictory unavailable states
+refuse. Every unique marker must also match exactly one common
+`checked_bodies` entry with loan/drop arrays and exact typed/checked
+declaration anchors (same caller/file/body/kind/UTF-8 span). Markers alone
+grant no checked status. Older reports without either table continue to
+use the common checked-body table, so the earlier whole-Matcher refusal is
+unchanged. Synthetic transport controls exercised valid marker, exact
+duplicate observation and legacy common-body routes plus seventeen
+inconsistent receipt variants; all three valid routes compiled actual
+generated Rust and all seventeen invalid variants refused output. Existing actual reports regenerated 81/31 declaration
+Spring/automatic Matcher test-root modules byte-identically and reproduced
+the historical v2.2 complete-scope Matcher refusal byte-identically. None of
+these synthetic validations establish an actual solver result.
+
+**Actual whole Matcher v2.3 gate passed**: the official pinned compiler
+reader was built with `compiler-v2.3-value.patch` SHA-256
+`ef00861d9ff04fbd8d1a5fa7756e533d910eeffb7882779f3766e93142288d4d`;
+semantic exporter binary SHA-256
+`5f0cc937b4ee7c153498bec0b8671cbb5b9c5018b204c47df4828ff137fbd2da`.
+Actual three-file public target export, workspace SHA-256
+`7dfc4faa52834eee2ddf01a08a91e616512e73a5895e80b3d1752b1043c56b17`,
+now contains exact actual `AccessUnit.Value` receipt for
+`switchblade.match_class_is_contiguous`, `DefId(7,22)`, correct identity
+and complete Access facts, 10 checked expression rows and one checked
+body declaration anchored at byte span 2876..3301. The earlier v2.2
+report remains refused when reused; no typed-only fact was promoted.
+The native converter's verified executable SHA-256
+`3b5411a3651576738e44a6341e9d1c75631f8c7164f0b1898cab2d0f9472a738`
+emitted **all 33/33** selected declarations, no diagnostics, from actual
+reprojected compiler facts. `target_native.py --verify` successfully
+compiled the untouched generated Rust and passed all **7/7 original
+Rust tests and 7/7 official Blood tests**, exact canonical test identities
+and **21/21** source budget guard identities. Generated Rust SHA-256
+`d6bd37f15ad09d24cc77ac44dc43d2f49b045c6b5805e6052214c55fe6a98b7a`.
+
+The original test suite did not directly call the newly supported helper.
+The independent `tests/matcher_class_compare.sh` automatically enumerated
+all 13 actual unit variants from the verified Surface enum, built a separate
+pure official Blood stdout oracle (same original staged source bytes,
+separate generated program root/package scaffold), and appended a generated
+reference-test suffix only to a copy of the exact verified Rust module.
+All **13/13** booleans matched exactly, and the optimized Rust test exercised
+the actual zero-allocation guard for every variant. Both stdout SHA-256
+`c2a3a85ee5020416e1b770892405f58e3aea3ac76a074250df16a0fa692722b5`.
+This adds thirteen observations and one dedicated probe test, not thirteen
+original tests; it does not claim all possible allocation behavior of every
+other function or a universal semantic-equivalence proof.
+
+For whole Matcher instead of the separate v2.2 automatic test-root slice,
+use `targets/switchblade-matcher.json`, the exact compiled v2.3 exporter
+and `experimental/compiler-facts/compiler-v2.3-value.patch` in the existing
+`target.py --export-only --batch-reader` command, then the same budget
+syntax reader and v23b native emitter with `target_native.py --verify`.
+Use a fresh compiler database for v2.3: its private analysis packing is not
+compatible with earlier reader DBs. The exhaustive helper probe accepts the
+verified wrapper's `syntax/manifest.json`, `audit.json`, `crate/src/lib.rs`,
+and pinned dev/unwind Heme runtime rlib root. If multiple unrelated build
+variants exist, explicitly select the verified runtime with `B2R_RT_RLIB`.
+The probe records the runtime SHA, original source and emitted module hashes;
+it does not modify the checked export or generated crate.
+
+The v2.3 Spring official target batch regression retained every old semantic
+row and the full syntax JSON across five original files (one invocation,
+120.492s). The public native wrapper emitted all 81/81 declarations,
+checked Rust successfully, executed 16/16 original named tests in both
+languages and verified 16/16 exact source allocation guards. Generated
+Rust remained byte-identical to the prior guarded v22c result, SHA-256
+11182edc38e1fd272cfee0506e72313b68e1085b112ac2c112a07840e099dd69.
+The updated ordinary-Python default 277-scope proof belongs to its own
+frozen snapshot; v2.3 does not claim a full 277 rerun at this later HEAD.
+
+## Independent compiler Surface extensions
+
+The original v23 budget-capable syntax build remains the default.
+The new reviewed control and catalog projections are explicit source
+extensions, with exact patch and post-application source hashes:
+
+```sh
+# From Heme's root with the exact pinned Blood checkout and binary:
+B2R=scripts/blood2rs
+BLOOD_SYNTAX_PROJECTION=control-v24 bash "$B2R/native/compiler/build_syntax_reader_from_combined.sh" \
+  "$BLOOD_BIN" "$BLOOD_SRC" "$B2R/experimental/compiler-facts/compiler-v2.1.patch" \
+  /new/isolated/control-reader
+BLOOD_SYNTAX_PROJECTION=catalog-v25 bash "$B2R/native/compiler/build_syntax_reader_from_combined.sh" \
+  "$BLOOD_BIN" "$BLOOD_SRC" "$B2R/experimental/compiler-facts/compiler-v2.1.patch" \
+  /new/isolated/catalog-reader
+```
+
+The control revision projects actual try-result, try/catch, fail, closure
+expression and callable type/failure-clause fields from the original
+compiler's Surface arena, not reconstructed source syntax. The catalog
+revision adds exact namespace, declaration and call-site spans from that
+same arena, for the native staging workflow. The official compiler
+builds of both variants and old/new row comparisons on the pinned
+Color/Text and Calc checked exports succeeded. The latter nine-file
+target includes four byte-preserving automatically masked files.
+These parser results alone do not claim complete Rust emission or tests.
+The ordinary checked semantic facts stay unmodified when the independent
+parser is reprojected. Previously recognized old Surface rows are required
+to retain every legacy field, not merely their positions.

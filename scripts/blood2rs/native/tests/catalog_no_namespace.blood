@@ -1,0 +1,2 @@
+// Only the official parser defines whether a header exists.
+fn no_header() { helper() }

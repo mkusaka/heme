@@ -1,0 +1,5 @@
+Package {
+    name: "blood2rs-stage"
+    entry: "heme_b2r_stage.main"
+    caps: [.Fs, .Process, .Stdio, .Env]
+}

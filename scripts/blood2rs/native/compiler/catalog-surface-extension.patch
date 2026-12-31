@@ -1,0 +1,141 @@
+--- a/compiler/drive/native_surface.blood
++++ b/compiler/drive/native_surface.blood
+@@ -249,6 +249,69 @@
+     row
+ }
+ 
++/// Raw original parser declaration kind; exhaustively enumerate the pinned enum. Do not
++/// change the prior emitter kind for unsupported declarations.
++priv fn ns_stage_decl_kind(k: blood.SurfaceItemKind) -> str {
++    match k {
++        .Fn => "fn", .Sig => "sig", .Struct => "struct", .Enum => "enum",
++        .Const => "const", .Test => "test", .Trait => "trait", .Service => "service",
++        .Layer => "layer", .LayerLet => "layer_let", .Bundle => "bundle", .Impl => "impl",
++        .DerivedImpl => "derived_impl", .Alias => "alias", .Cleanup => "cleanup"
++    }
++}
++priv fn ns_stage_decl(i: u64, d: blood.SurfaceItem, s: blood.Surface) -> heme_b2r_wire.StageDecl {
++    let has_name_span = d.name_span.lo < d.name_span.hi
++    heme_b2r_wire.StageDecl {
++        id: i, kind: ns_stage_decl_kind(d.kind), name: d.name.clone(), ns: d.ns.clone(), canonical: blood.surface_binding(s,d)
++        start: d.span.lo.to_u64(), end: d.span.hi.to_u64(), head: d.head.to_u64()
++        name_start: if has_name_span { .Some(d.name_span.lo.to_u64()) } else { .None }
++        name_end: if has_name_span { .Some(d.name_span.hi.to_u64()) } else { .None }
++        private_item: d.private_item
++        is_prop: match d.kind { .Test { is_prop, .. } => is_prop, _ => false }
++    }
++}
++priv fn ns_stage_namespaces(s: blood.Surface) -> Vec<heme_b2r_wire.StageNamespaceSpan> {
++    let out: Vec<heme_b2r_wire.StageNamespaceSpan> = []
++    if s.ns_span is .Some(span) {
++        out.push(heme_b2r_wire.StageNamespaceSpan { ns: s.ns.clone(), start: span.lo.to_u64(), end: span.hi.to_u64() })
++    }
++    for scope in s.scopes {
++        out.push(heme_b2r_wire.StageNamespaceSpan { ns: scope.ns.clone(), start: scope.span.lo.to_u64(), end: scope.span.hi.to_u64() })
++    }
++    out
++}
++priv fn ns_stage_calls(s: blood.Surface) -> Vec<heme_b2r_wire.StageCall> {
++    let calls: Vec<heme_b2r_wire.StageCall> = []
++    for i in 0..s.exprs.len() {
++        let e = s.exprs[i]
++        match e.kind {
++            .Call { callee, .. } => {
++                let head = ns_e(callee)
++                let span = s.exprs[head].span
++                calls.push(heme_b2r_wire.StageCall {
++                    id: i, kind: "call", head, start: e.span.lo.to_u64(), end: e.span.hi.to_u64()
++                    callee_start: span.lo.to_u64(), callee_end: .Some(span.hi.to_u64())
++                })
++            }
++            .DotCall { recv, member_hi, .. } => {
++                let head = ns_e(recv)
++                let span = s.exprs[head].span
++                // In expr_strong the original parser records exactly the member's end,
++                // before generic arguments and call arguments. Do not infer from the name.
++                let member_end: Option<u64> = if span.hi < member_hi && member_hi <= e.span.hi {
++                    .Some(member_hi.to_u64())
++                } else { .None }
++                calls.push(heme_b2r_wire.StageCall {
++                    id: i, kind: "dotcall", head, start: e.span.lo.to_u64(), end: e.span.hi.to_u64()
++                    callee_start: span.lo.to_u64(), callee_end: member_end
++                })
++            }
++            _ => ()
++        }
++    }
++    calls
++}
++
+ pub fn native_surface_report(src: str, file: str) -> Option<heme_b2r_wire.SurfaceReport> {
+     let s = (try blood.parse(src)).ok() ?? return .None
+     .Some(heme_b2r_wire.SurfaceReport {
+@@ -257,5 +320,8 @@
+         expressions: [ns_expr(i,s.exprs[i],s) for i in 0..s.exprs.len()]
+         types: [ns_type(i,s.types[i]) for i in 0..s.types.len()]
+         patterns: [ns_pat(i,s.pats[i]) for i in 0..s.pats.len()]
++        namespace_spans: ns_stage_namespaces(s)
++        stage_declarations: [ns_stage_decl(i,s.items[i],s) for i in 0..s.items.len()]
++        stage_calls: ns_stage_calls(s)
+     })
+ }
+--- a/compiler/drive/native_surface_wire.blood
++++ b/compiler/drive/native_surface_wire.blood
+@@ -176,6 +176,48 @@
+     pub braced: bool = false
+ }
+ 
++/// Exact parser namespace directive, including the keyword and consumed semicolon.
++/// Unlike text matching this also retains multi-line and escaped directives.
++@derive(std.Json)
++pub struct StageNamespaceSpan {
++    pub ns: str
++    pub start: u64
++    pub end: u64
++}
++
++/// Top-level raw SurfaceItem classification for source-preserving staging, independent of
++/// whether the Rust emitter supports it. All ranges come from the actual parser.
++/// An unnamed declaration has no name range (never a fabricated 0..0 token).
++@derive(std.Json)
++pub struct StageDecl {
++    pub id: u64
++    pub kind: str
++    pub name: str
++    pub ns: str
++    pub canonical: str
++    pub start: u64
++    pub end: u64
++    pub head: u64
++    pub name_start: Option<u64> = .None
++    pub name_end: Option<u64> = .None
++    pub private_item: bool
++    pub is_prop: bool = false
++}
++
++/// Syntactic calls only: a call's callee, or a dot call's receiver, is the expression
++/// arena id `head`. Dot calls end the callee range at the parser's member_hi, before
++/// type arguments. Unavailable markers stay absent; no text or binding is reconstructed.
++@derive(std.Json)
++pub struct StageCall {
++    pub id: u64
++    pub kind: str
++    pub head: u64
++    pub start: u64
++    pub end: u64
++    pub callee_start: u64
++    pub callee_end: Option<u64> = .None
++}
++
+ @derive(std.Json)
+ pub struct SurfaceReport {
+     pub version: u64 = 1
+@@ -186,4 +228,8 @@
+     pub expressions: Vec<ExprRow>
+     pub types: Vec<TypeRow>
+     pub patterns: Vec<PatRow>
++    /// Empty lists in legacy reports. A consumer requires reader provenance first.
++    pub namespace_spans: Vec<StageNamespaceSpan> = []
++    pub stage_declarations: Vec<StageDecl> = []
++    pub stage_calls: Vec<StageCall> = []
+ }

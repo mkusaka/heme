@@ -1,0 +1,189 @@
+namespace heme_b2r_stage
+
+@derive(std.Json)
+pub struct LiveCheck {
+    pub index:u64
+    pub exit_code:u8
+    pub check_sha256:str
+    pub stderr_sha256:str
+    pub stage_files:Vec<FileHash>
+}
+@derive(std.Json)
+pub struct LiveReport {
+    pub version:u64=1
+    pub origin:str="live-official-check"
+    pub checked_live:bool=true
+    pub compiler_sha:str="c3b7430d145ebedb7248e0b92a86780d14c8c211"
+    pub compiler_sha256:str
+    pub git_sha256:str
+    pub revision:str
+    pub spec:Spec
+    pub catalog_sha256:str
+    pub workspace_sha256:str
+    pub package_manifest_sha256:str
+    pub package_manifest_original:bool
+    pub checks:Vec<LiveCheck>
+    pub rounds:Vec<Round>
+    pub files:Vec<StagedFile>
+    pub test_selection:Map<str,TestSelection>
+}
+pub fn create_stage_base(out:str) needs {std.sys.Fs} fails {ClosureFault} {
+    new_private_dir(out)?
+    for rel in ["home","cache","tmp","pinned"] {new_private_dir("$out/$rel")?}
+    new_text("$out/start.json","{\"version\":1,\"origin\":\"live-official-check\",\"checked_live\":false}\n")?
+}
+pub fn stage_manifest(c:Catalog,s:Selection) -> str fails {ClosureFault} {
+    if !s.full_package {
+        let name=std.text.split(c.spec.ns,".")[0].clone()
+        return "Package { name: \"$name\", version: \"0.1.0\", caps: [] }\n"
+    }
+    if c.manifests.len()!=1 || c.manifests[0].path!="${c.spec.package}/package.blood" {fail refuse("non-leaf @package scope")}
+    leaf_manifest(c.manifests[0].source,c.spec.ns)?
+    c.manifests[0].source.clone()
+}
+pub fn stage_workspace(c:Catalog,s:Selection,out:str,git:Executable) -> str needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    let root="$out/pinned"
+    let manifest=stage_manifest(c,s)?
+    ensure_relative_dir(root,c.spec.package)?
+    new_text("$root/${c.spec.package}/package.blood",manifest)?
+    new_text("$root/workspace.blood","Workspace { toolchain: \"0.0.28\", members: [\"${c.spec.package}\"] }\n")?
+    let init=invoke(git,["init","--quiet","--template="],root,git_environment("$out/home"),4096u64)?
+    require_zero(init,"Git init in private stage")?
+    manifest
+}
+priv fn stage_find(files:Vec<StagedFile>,path:str) -> Option<u64> {
+    for i in 0..files.len() {if files[i].path==path {return .Some(i)}}
+    .None
+}
+pub fn write_stage(out:str,files:Vec<StagedFile>,old:Vec<StagedFile>) needs {std.sys.Fs} fails {ClosureFault} {
+    let root="$out/pinned"
+    for prior in old {
+        if stage_find(files,prior.path) is .None {fail refuse("dependency stage is not monotone")}
+        let _=verified_file_bytes("$root/${prior.path}",prior.staged_sha256,16777216u64)?
+    }
+    for f in files {
+        if !safe_relative(f.path) || !f.path.ends_with(".blood") || sha(f.source)!=f.staged_sha256 {fail refuse("invalid staged source")}
+        ensure_file_parent(root,f.path)?
+        let path="$root/${f.path}"
+        if stage_find(old,f.path) is .Some(_) {
+            if !(try std.sys.Fs.write_atomic(path,f.source)).is_ok() {fail refuse("stage update failed $path")}
+        } else {
+            new_text(path,f.source)?
+        }
+    }
+}
+/// Workspaces may contain the compiler's private .blood and Git metadata,
+/// which are excluded exactly as the frozen Python workspace digest excludes
+/// them. Every other .blood/package.lock byte is re-read and authenticated.
+priv fn collect_digests(root:str,rel:str,depth:u64,mut files:Vec<FileHash>) needs {std.sys.Fs} fails {ClosureFault} {
+    if depth>96u64 {fail refuse("stage tree depth exceeded")}
+    let dir=if rel=="" {root.clone()}else{"$root/$rel"}
+    if !safe_directory(dir) {fail refuse("unsafe staged directory $dir")}
+    let listing=(try std.sys.Fs.list_lossless(dir)).ok() ?? fail refuse("cannot list staged directory $dir")
+    if listing.invalid.len()!=0 {fail refuse("non-UTF-8 staged path")}
+    for e in listing.entries {
+        let name=e.name
+        if name=="." || name==".." || name==".git" || name==".blood" || name=="__pycache__" {continue}
+        let path=if rel=="" {name.clone()}else{"$rel/$name"}
+        if !safe_relative(path) {fail refuse("unsafe staged path $path")}
+        let absolute="$root/$path"
+        let st=(try std.sys.Fs.lstat(absolute)).ok() ?? fail refuse("unreadable staged path $path")
+        if st.kind is .Symlink {fail refuse("symlink in staged workspace $path")}
+        if st.kind is .Dir {collect_digests(root,path,depth+1u64,mut files)?;continue}
+        if name.ends_with(".blood") || name=="package.lock" {
+            if !(st.kind is .File) || st.len>16777216u64 {fail refuse("non-regular staged source $path")}
+            let bytes=(try std.sys.Fs.read(absolute)).ok() ?? fail refuse("stage digest read refused $path")
+            let post=(try std.sys.Fs.lstat(absolute)).ok() ?? fail refuse("stage digest changed $path")
+            if !(post.kind is .File) || post.len!=st.len || bytes.len()!=st.len ||
+               post.modified!=st.modified || post.file_id()!=st.file_id() {fail refuse("stage digest changed $path")}
+            files.push(FileHash{path,sha256:std.enc.hex_32(std.crypto.sha256(bytes.view_of()))})
+        }
+    }
+}
+pub fn checked_workspace(c:Catalog,files:Vec<StagedFile>,out:str,manifest:str) -> str needs {std.sys.Fs} fails {ClosureFault} {
+    let expected=Map.new<str,str>()
+    for f in files {let _=expected.insert(f.path.clone(),f.staged_sha256.clone())}
+    let _=expected.insert("${c.spec.package}/package.blood",sha(manifest))
+    let _=expected.insert("workspace.blood",sha("Workspace { toolchain: \"0.0.28\", members: [\"${c.spec.package}\"] }\n"))
+    let rows=Vec.new<FileHash>()
+    collect_digests("$out/pinned","",0u64,mut rows)?
+    rows.sort_by(|a:FileHash,b:FileHash|->Ordering{a.path.cmp(b.path)})
+    let count=0u64
+    let source="{"
+    for i in 0..rows.len() {
+        let row=rows[i]
+        if row.path!="package.lock" {
+            let good=expected.get_view(row.path) ?? fail refuse("unexpected source in checked stage ${row.path}")
+            if good!=row.sha256 {fail refuse("checked stage bytes changed ${row.path}")}
+            count+=1
+        }
+        if i>0 {source.push(",")}
+        source.push(std.json.encode(row.path));source.push(":");source.push(std.json.encode(row.sha256))
+    }
+    if count!=expected.len() {fail refuse("missing checked stage source")}
+    source.push("}")
+    sha(source)
+}
+pub fn live_check(c:Catalog,s:Selection,out:str,compiler:Executable,files:Vec<StagedFile>,index:u64,manifest:str) -> (CheckResult,LiveCheck,str) needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    let _=checked_workspace(c,files,out,manifest)?
+    let root="$out/pinned"
+    let env=compiler_environment(out,compiler)?
+    let result=invoke(compiler,["check","--offline","--all-errors","--json","--db","$out/check-db"],root,env,134217728u64)?
+    new_bytes("$out/check-$index.json",result.stdout)?
+    new_bytes("$out/check-$index.stderr",result.stderr)?
+    let code=exit_code(result)?
+    let raw=text_stdout(result)?
+    let status=read_check(raw)?
+    if status.ok!=(code==0u8) {fail refuse("compiler exit disagrees with JSON status at round $index")}
+    let work=checked_workspace(c,files,out,manifest)?
+    let check=LiveCheck{index,exit_code:code,check_sha256:sha(raw),
+        stderr_sha256:std.enc.hex_32(std.crypto.sha256(result.stderr.view_of())),
+        stage_files:[FileHash{path:f.path.clone(),sha256:f.staged_sha256.clone()} for f in files]}
+    new_text("$out/check-$index.receipt.json","${std.json.encode(check)}\n")?
+    (status,check,work)
+}
+pub fn live_stage(c:Catalog,catalog_sha256:str,repo:str,git:Executable,compiler:Executable,out:str) -> LiveReport needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    validate_catalog(c)?
+    let selected=initial(c)?
+    // Validate package/capability scope before any local process invocation.
+    let _=stage_manifest(c,selected)?
+    create_stage_base(out)?
+    let blobs=snapshot(git,repo,c.spec,"$out/home")?
+    verify_catalog_repo(c,blobs)?
+    verify_executable(compiler)?
+    if !safe_directory("${parent_of(compiler.path)?}/std-store") || !compiler.path.ends_with("/blood") {
+        fail refuse("expected explicit official Blood toolchain + std-store")
+    }
+    let env=compiler_environment(out,compiler)?
+    let version=invoke(compiler,["--version"],out,env,4096u64)?
+    require_zero(version,"Blood version")?
+    let stamp=std.text.trim(text_stdout(version)?)
+    if stamp!="blood 0.0.28" && !stamp.starts_with("blood 0.0.28 ") {fail refuse("expected Blood 0.0.28")}
+    let manifest=stage_workspace(c,selected,out,git)?
+    let previous=Vec.new<StagedFile>()
+    let checks=Vec.new<LiveCheck>()
+    let history=Vec.new<Round>()
+    for i in 0..64u64 {
+        let files=materialize(c,selected)?
+        write_stage(out,files,previous)?
+        let (status,check,digest)=live_check(c,selected,out,compiler,files,i,manifest)?
+        checks.push(check)
+        if final_check(c,selected,status)? {
+            verify_executable(compiler)?
+            verify_executable(git)?
+            let verified=checked_workspace(c,files,out,manifest)?
+            if verified!=digest {fail refuse("stage changed after compiler success")}
+            return LiveReport{compiler_sha256:compiler.sha256.clone(),git_sha256:git.sha256.clone(),
+                revision:c.spec.revision.clone(),spec:c.spec.clone(),catalog_sha256:catalog_sha256.clone(),
+                workspace_sha256:digest,package_manifest_sha256:sha(manifest),package_manifest_original:selected.full_package,
+                checks,rounds:history,files,test_selection:test_selection(c,selected)}
+        }
+        let next=include_requested(c,mut selected,status.diagnostics)?
+        new_text("$out/round-$i.json","${std.json.encode(next)}\n")?
+        if next.added.len()==0 {fail refuse("dependency closure made no progress in live round $i")}
+        history.push(next)
+        previous=files
+    }
+    fail refuse("dependency closure exceeded 64 live compiler checks")
+}
+

@@ -1,0 +1,346 @@
+namespace heme_b2r_stage
+
+pub fn sha(text:str) -> str {
+    std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(text).view_of()))
+}
+pub fn lower_hex(s:str, width:u64) -> bool {
+    if s.len()!=width {return false}
+    for i in 0..s.len() {
+        let b=s.byte(i)
+        if !std.text.is_ascii_digit(b) && !(b>='a' && b<='f') {return false}
+    }
+    true
+}
+pub fn safe_relative(s:str) -> bool {
+    if s=="" || s.starts_with("/") {return false}
+    for p in std.text.split(s,"/") {
+        if p=="" || p=="." || p==".." || p==".git" || p==".blood" {return false}
+        for i in 0..p.len() {
+            let b=p.byte(i)
+            if !std.text.is_ascii_alnum(b) && b!='_' && b!='.' && b!='-' {return false}
+        }
+    }
+    true
+}
+pub fn ident(w:str) -> bool {
+    if w=="" || !(std.text.is_ascii_alpha(w.byte(0)) || w.byte(0)=='_') {return false}
+    for j in 0..w.len() {if !std.text.is_ascii_alnum(w.byte(j)) && w.byte(j)!='_' {return false}}
+    true
+}
+pub fn dotted(w:str) -> bool {
+    if w=="" {return false}
+    for p in std.text.split(w,".") {if !ident(p) {return false}}
+    true
+}
+/// Tuple projections may occur in an ordinary dotted callee. They are
+/// retained in the AST site index to preserve ambiguity, but never promoted
+/// to a named associated declaration (matches/dotted still require names).
+pub fn valid_callee(w:str) -> bool {
+    let parts=std.text.split(w,".")
+    if parts.len()==0 || !ident(parts[0]) {return false}
+    for i in 1..parts.len() {
+        let part=parts[i]
+        if ident(part) {continue}
+        if part=="" {return false}
+        for j in 0..part.len() {if !std.text.is_ascii_digit(part.byte(j)) {return false}}
+    }
+    true
+}
+pub fn target_name(w:str) -> bool {
+    if w=="" || !std.text.is_ascii_lower(w.byte(0)) {return false}
+    for j in 0..w.len() {let b=w.byte(j);if !std.text.is_ascii_lower(b) && !std.text.is_ascii_digit(b) && b!='_' && b!='-' {return false}}
+    true
+}
+pub fn allowed_decl(k:str) -> bool {
+    k=="fn" || k=="const" || k=="struct" || k=="enum" || k=="trait" ||
+    k=="alias" || k=="service" || k=="layer" || k=="test"
+}
+pub fn boundary(source:str,j:u64) -> bool {
+    j==source.len() || j<source.len() && (source.byte(j)&0xc0u8)!=0x80u8
+}
+pub fn valid_span(source:str,a:u64,b:u64) -> bool {
+    a<b && b<=source.len() && boundary(source,a) && boundary(source,b)
+}
+pub fn decl_equal(a:Decl,b:Decl) -> bool {
+    a.path==b.path && a.start==b.start && a.end==b.end && a.kind==b.kind &&
+    a.name==b.name && a.ns==b.ns
+}
+pub fn contains_decl(xs:Vec<Decl>,d:Decl) -> bool {
+    for x in xs {if decl_equal(x,d) {return true}}
+    false
+}
+pub fn compare_decl(a:Decl,b:Decl) -> Ordering {
+    if a.path!=b.path {return a.path.cmp(b.path)}
+    if a.start!=b.start {return if a.start<b.start {.Less}else{.Greater}}
+    if a.end!=b.end {return if a.end<b.end {.Less}else{.Greater}}
+    if a.kind!=b.kind {return a.kind.cmp(b.kind)}
+    if a.name!=b.name {return a.name.cmp(b.name)}
+    a.ns.cmp(b.ns)
+}
+pub fn compare_path(a:StagedFile,b:StagedFile) -> Ordering {a.path.cmp(b.path)}
+pub fn file_index(c:Catalog,path:str) -> Option<u64> {
+    for i in 0..c.files.len() {if c.files[i].path==path {return .Some(i)}}
+    .None
+}
+priv fn has_file_prefix(spec:Spec,p:str) -> bool {
+    safe_relative(p) && p.starts_with("${spec.package}/") && p.ends_with(".blood")
+}
+pub fn has_manifest(p:str) -> bool {p=="package.blood" || p.ends_with("/package.blood")}
+/// Confirm the source-positioned spans are ordered and non-overlapping.
+priv fn disjoint(source:str,ranges:Vec<Span>) -> bool {
+    let spans=ranges.clone()
+    spans.sort_by(|a:Span,b:Span|->Ordering{if a.start<b.start{.Less}else if a.start>b.start{.Greater}else if a.end<b.end{.Less}else if a.end>b.end{.Greater}else{.Equal}})
+    let end=0u64
+    for s in spans {
+        if !valid_span(source,s.start,s.end) || s.start<end {return false}
+        end=s.end
+    }
+    true
+}
+/// Compute LF byte offsets once per file rather than scanning the prefix
+/// for every indexed call. CRLF retains its original byte columns.
+pub fn line_offsets(source:str) -> Vec<u64> {
+    let rows=Vec.new<u64>()
+    rows.push(0u64)
+    for i in 0..source.len() {if source.byte(i)==10u8 {rows.push(i+1u64)}}
+    rows
+}
+priv fn position_indexed(source:str,rows:Vec<u64>,start:u64,line:u64,col:u64) -> bool {
+    if start>=source.len() || !boundary(source,start) || line==0 || line>rows.len() || col==0 {return false}
+    let base=rows[line-1u64]
+    let end=if line<rows.len() {rows[line]}else{source.len()}
+    start>=base && start<end && start-base==col-1u64
+}
+pub fn position(source:str,start:u64,line:u64,col:u64) -> bool {
+    if start>=source.len() || !boundary(source,start) || line==0 || col==0 {return false}
+    let l=1u64
+    let c=1u64
+    for i in 0..start {if source.byte(i)==10u8 {l+=1;c=1}else{c+=1}}
+    l==line && c==col
+}
+pub fn within_line(source:str,line:u64,col:u64) -> bool {
+    if line==0 || col==0 {return false}
+    let l=1u64
+    let c=1u64
+    for i in 0..source.len() {
+        if l==line && c==col {return true}
+        if source.byte(i)==10u8 {l+=1;c=1}else{c+=1}
+    }
+    // A diagnostic at EOF is still a valid compiler location.
+    l==line && c==col
+}
+priv fn valid_test_name(name:str) -> bool {
+    if std.text.trim(name)=="" {return false}
+    for i in 0..name.len() {let b=name.byte(i);if b<32u8 || b==127u8 {return false}}
+    true
+}
+pub fn validate_catalog(c:Catalog) fails {ClosureFault} {
+    let spec=c.spec
+    if c.version!=1 || (c.producer!="python-strict-index-v1" && c.producer!="compiler-syntax-index-v1") ||
+       !target_name(spec.name) || !(lower_hex(spec.revision,40) || lower_hex(spec.revision,64)) ||
+       !safe_relative(spec.package) || !dotted(spec.ns) || spec.roots.len()==0 ||
+       c.files.len()==0 || c.files.len()>100000u64 {
+        fail refuse("invalid catalog or target spec")
+    }
+    let compiler_index=c.producer=="compiler-syntax-index-v1"
+    if compiler_index && !lower_hex(c.indexer_sha256,64u64) || !compiler_index && c.indexer_sha256!="" {fail refuse("invalid catalog indexer provenance")}
+    let first=std.text.split(spec.package,"/")[0]
+    if first=="std" || first=="pkg" {fail refuse("package overlaps std or package fixtures")}
+    let paths=Set.new<str>()
+    let package_manifest=""
+    for mf in c.manifests {
+        if !has_file_prefix(spec,mf.path) || !has_manifest(mf.path) ||
+           paths.contains(mf.path) || sha(mf.source)!=mf.original_sha256 {
+            fail refuse("invalid package manifest provenance ${mf.path}")
+        }
+        let _=paths.insert(mf.path.clone())
+        if mf.path=="${spec.package}/package.blood" {package_manifest=mf.original_sha256.clone()}
+    }
+    if !lower_hex(c.package_manifest_sha256,64) || package_manifest!=c.package_manifest_sha256 {
+        fail refuse("missing pinned package manifest")
+    }
+    let last=""
+    for f in c.files {
+        if !has_file_prefix(spec,f.path) || has_manifest(f.path) || paths.contains(f.path) ||
+           (last!="" && last.cmp(f.path)!=.Less) || sha(f.source)!=f.original_sha256 {
+            fail refuse("invalid or unsorted source provenance ${f.path}")
+        }
+        if compiler_index && !lower_hex(f.index_report_sha256,64u64) || !compiler_index && (f.index_report_sha256!="" || f.unpositioned_calls!=0) {
+            fail refuse("invalid source index provenance ${f.path}")
+        }
+        last=f.path.clone()
+        let _=paths.insert(f.path.clone())
+        if f.parse_error!="" && (f.namespaces.len()!=0 || f.declarations.len()!=0) {
+            fail refuse("partial index with parse error ${f.path}")
+        }
+        let spans=f.namespaces.clone()
+        for s in f.namespaces {
+            if !valid_span(f.source,s.start,s.end) ||
+               !std.text.trim(f.source[s.start..s.end]).starts_with("namespace ") {
+                fail refuse("invalid namespace span ${f.path}")
+            }
+        }
+        for d in f.declarations {
+            if d.path!=f.path || !allowed_decl(d.kind) ||
+               (d.ns!="" && !dotted(d.ns)) ||
+               (d.kind=="test" && (!f.test_indexed || !valid_test_name(d.name))) ||
+               (d.kind!="test" && !dotted(d.name)) {
+                fail refuse("invalid declaration identity ${f.path}")
+            }
+            spans.push(Span{start:d.start,end:d.end})
+        }
+        if !disjoint(f.source,spans) {fail refuse("invalid/overlapping declaration ranges ${f.path}")}
+        if f.call_error!="" && f.call_sites.len()!=0 {fail refuse("partial caller index ${f.path}")}
+        let lines=line_offsets(f.source)
+        for s in f.call_sites {
+            if !valid_span(f.source,s.start,s.end) || !valid_callee(s.spelling) ||
+               !position_indexed(f.source,lines,s.start,s.line,s.column) {
+                fail refuse("invalid direct-call coordinate ${f.path}")
+            }
+        }
+    }
+}
+pub fn matches(d:Decl,symbol:str,ns:str) -> bool {
+    if d.kind=="test" {return false}
+    if symbol==d.name && d.ns==ns {return true}
+    let prefix="$ns."
+    if !symbol.starts_with(prefix) {return false}
+    if d.ns!="" && d.ns!=ns && !d.ns.starts_with(prefix) {return false}
+    if d.name.starts_with(prefix) || d.ns=="" {return d.name==symbol}
+    "${d.ns}.${d.name}"==symbol
+}
+pub fn initial(c:Catalog) -> Selection fails {ClosureFault} {
+    let s=Selection{}
+    let spec=c.spec
+    s.full_package=spec.roots.len()==1 && spec.roots[0]=="@package"
+    if s.full_package {
+        if c.manifests.len()!=1 {fail refuse("nested package in @package selection")}
+        for f in c.files {if f.test_indexed {fail refuse("unexpected partial test index in @package")}}
+        s.whole=[f.path.clone() for f in c.files]
+        s.test_helpers=s.whole.any(|p|p.ends_with("_tests.blood"))
+        return s
+    }
+    let seen=Set.new<str>()
+    let root_paths=Vec.new<str>()
+    let symbols=Vec.new<Requested>()
+    for r in spec.roots {
+        if seen.contains(r) {fail refuse("duplicate root $r")}
+        let _=seen.insert(r.clone())
+        let split=std.text.find_sub_in(r,0,r.len(),"::")
+        let rel=if split is .Some(i){r[0..i].clone()}else{r.clone()}
+        if !safe_relative(rel) || !rel.ends_with(".blood") || has_manifest(rel) {fail refuse("invalid root $r")}
+        let path="${spec.package}/$rel"
+        let fi=file_index(c,path) ?? fail refuse("missing root $path")
+        if split is .Some(i) {
+            let name=r[i+2..r.len()].clone()
+            if name.starts_with("test:") {
+                if !valid_test_name(name[5..name.len()]) || !c.files[fi].test_indexed {fail refuse("invalid/unindexed test root $r")}
+                if !s.test_files.any(|p|p==path) {s.test_files.push(path.clone())}
+            } else if !dotted(name) {fail refuse("invalid declaration root $r")}
+            symbols.push(Requested{symbol:name,site:UseSite{file:path,line:0,column:0}})
+        } else {
+            root_paths.push(path)
+        }
+    }
+    s.whole=root_paths.clone()
+    s.whole.sort_by(|a:str,b:str|->Ordering{a.cmp(b)})
+    s.test_files.sort_by(|a:str,b:str|->Ordering{a.cmp(b)})
+    s.test_helpers=s.test_files.len()>0 || s.whole.any(|p|p.ends_with("_tests.blood"))
+    for entry in symbols {
+        let path=entry.site.file
+        let name=entry.symbol
+        if s.whole.any(|p|p==path) {fail refuse("overlapping whole and partial root $path")}
+        let fi=file_index(c,path) ?? fail refuse("missing root $path")
+        let f=c.files[fi]
+        if f.parse_error!="" {fail refuse("root parser refusal $path: ${f.parse_error}")}
+        let ds=Vec.new<Decl>()
+        for d in f.declarations {
+            if name.starts_with("test:") {
+                if d.kind=="test" && d.name==name[5..name.len()] && d.ns==spec.ns {ds.push(d.clone())}
+            } else if matches(d,name,spec.ns) {ds.push(d.clone())}
+        }
+        if ds.len()!=1 || contains_decl(s.selected,ds[0]) {fail refuse("expected one new declaration for $path::$name")}
+        s.selected.push(ds[0].clone())
+    }
+    // A producer must not include tests in an ordinary dependency catalog.
+    for f in c.files {
+        if f.test_indexed!=s.test_files.any(|p|p==f.path) {fail refuse("unexpected test index scope ${f.path}")}
+    }
+    s.selected.sort_by(|a:Decl,b:Decl|->Ordering{compare_decl(a,b)})
+    s.entries=s.selected.clone()
+    s
+}
+pub fn mask(source:str,ranges:Vec<Span>) -> str fails {ClosureFault} {
+    if !disjoint(source,ranges) {fail refuse("invalid/overlapping mask ranges")}
+    let buf=std.bytes.Bytes.with_capacity(source.len())
+    for i in 0..source.len() {
+        let b=source.byte(i)
+        buf.push_byte(if b==10u8 || b==13u8 {b}else{32u8})
+    }
+    for s in ranges {buf.copy_from_str(s.start,source,s.start,s.end-s.start)}
+    let result=(try buf.into_str()).ok() ?? fail refuse("invalid UTF-8 after mask")
+    if result.len()!=source.len() {fail refuse("source coordinates changed")}
+    result
+}
+pub fn materialize(c:Catalog,s:Selection) -> Vec<StagedFile> fails {ClosureFault} {
+    let out=Vec.new<StagedFile>()
+    for f in c.files {
+        let root=s.whole.any(|p|p==f.path)
+        let picks=[d.clone() for d in s.selected if d.path==f.path]
+        if !root && picks.len()==0 {continue}
+        let source=""
+        if root {source=f.source.clone()} else {
+            let spans=f.namespaces.clone()
+            for d in picks {spans.push(Span{start:d.start,end:d.end})}
+            source=mask(f.source,spans)?
+        }
+        out.push(StagedFile{path:f.path.clone(),root,original_sha256:f.original_sha256.clone(),
+            staged_sha256:sha(source),bytes:source.len(),declarations:picks,source})
+    }
+    out.sort_by(|a:StagedFile,b:StagedFile|->Ordering{compare_path(a,b)})
+    out
+}
+priv fn after_last_dot(symbol:str) -> str {
+    if (try std.text.rfind(symbol,".")).ok() is .Some(i) {symbol[i+1..symbol.len()].clone()}else{symbol.clone()}
+}
+priv fn candidate(c:Catalog,s:Selection,symbol:str) -> Choices {
+    let out=Choices{}
+    let needle=after_last_dot(symbol)
+    for f in c.files {
+        if s.whole.any(|p|p==f.path) || !std.text.contains(f.source,needle) ||
+           f.path.ends_with("_tests.blood") && !s.test_helpers {continue}
+        if f.parse_error!="" {out.parse_errors.push("${f.path}: ${f.parse_error}");continue}
+        for d in f.declarations {if matches(d,symbol,c.spec.ns) {out.declarations.push(d.clone())}}
+    }
+    out.declarations.sort_by(|a:Decl,b:Decl|->Ordering{compare_decl(a,b)})
+    out
+}
+pub fn choices(c:Catalog,s:Selection,symbol:str,associated:bool) -> Choices {
+    let out=candidate(c,s,symbol)
+    if out.declarations.len()==0 && std.text.contains(symbol,".") {
+        let at=(try std.text.rfind(symbol,".")).ok() ?? return out
+        let owner=symbol[0..at].clone()
+        let extra=candidate(c,s,owner)
+        out.declarations=[d.clone() for d in extra.declarations if d.kind=="enum" || d.kind=="struct" || d.kind=="service" || d.kind=="alias"]
+        for err in extra.parse_errors {if !out.parse_errors.any(|x|x==err) {out.parse_errors.push(err.clone())}}
+        out.parse_errors.sort_by(|a:str,b:str|->Ordering{a.cmp(b)})
+    }
+    if associated {out.declarations=[d.clone() for d in out.declarations if d.kind=="fn" && matches(d,symbol,c.spec.ns)]}
+    out
+}
+pub fn test_selection(c:Catalog,s:Selection) -> Map<str,TestSelection> {
+    let out=Map.new<str,TestSelection>()
+    for path in s.test_files {
+        let i=file_index(c,path) ?? return out
+        let f=c.files[i]
+        let selected=Vec.new<Decl>()
+        let unselected=Vec.new<Decl>()
+        for d in f.declarations {
+            if d.kind!="test" {continue}
+            if contains_decl(s.entries,d) {selected.push(d.clone())}else{unselected.push(d.clone())}
+        }
+        let _=out.insert(path.clone(),TestSelection{original_sha256:f.original_sha256.clone(),selected,unselected})
+    }
+    out
+}
+

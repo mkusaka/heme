@@ -1,0 +1,48 @@
+namespace heme_b2r_stage
+
+/// All file arguments are absolute, no traversal components, no symlink
+/// ancestors. The caller supplies the SHA-256 of *both* replay artifacts.
+pub fn safe_absolute(path:str) -> bool {
+    if !path.starts_with("/") || path=="/" {return false}
+    for p in std.text.split(path[1..path.len()].clone(),"/") {
+        if p=="" || p=="." || p==".." {return false}
+        for i in 0..p.len() {if p.byte(i)<32u8 || p.byte(i)==127u8 {return false}}
+    }
+    true
+}
+pub fn safe_parent(path:str) -> bool needs {std.sys.Fs} {
+    if !safe_absolute(path) {return false}
+    let parts=std.text.split(path[1..path.len()].clone(),"/")
+    let parent=""
+    for i in 0..parts.len()-1u64 {
+        parent.push("/");parent.push(parts[i])
+        let st=(try std.sys.Fs.lstat(parent)).ok() ?? return false
+        if !(st.kind is .Dir) {return false}
+    }
+    true
+}
+pub fn read_pinned(path:str,expected:str) -> str needs {std.sys.Fs} fails {ClosureFault} {
+    if !safe_parent(path) || !lower_hex(expected,64u64) {fail refuse("unsafe or unpinned input path")}
+    let st=(try std.sys.Fs.lstat(path)).ok() ?? fail refuse("input not found $path")
+    if !(st.kind is .File) || st.len>268435456u64 {fail refuse("input not a bounded regular file $path")}
+    let bytes=(try std.sys.Fs.read(path)).ok() ?? fail refuse("input read refused $path")
+    let after=(try std.sys.Fs.lstat(path)).ok() ?? fail refuse("input changed $path")
+    let actual=std.enc.hex_32(std.crypto.sha256(bytes.view_of()))
+    if !(after.kind is .File) || after.len!=st.len || bytes.len()!=st.len ||
+       after.modified!=st.modified || after.file_id()!=st.file_id() || actual!=expected {
+        fail refuse("input identity differs $path")
+    }
+    std.bytes.to_str(bytes.view_of()) ?? fail refuse("input is not UTF-8 $path")
+}
+pub fn new_text(path:str,text:str) needs {std.sys.Fs} fails {ClosureFault} {
+    if !safe_parent(path) {fail refuse("unsafe output parent $path")}
+    let state=try std.sys.Fs.lstat(path)
+    if state is .Ok(_) {fail refuse("output exists $path")}
+    // Do not overwrite even a dangling symlink. An unknown lstat failure
+    // is also refused, rather than assumed to mean nonexistence.
+    if state is .Err(e) {
+        if !(e.kind is .NotFound) {fail refuse("cannot inspect output $path")}
+    }
+    if !(try std.sys.Fs.write_atomic(path,text)).is_ok() {fail refuse("output write refused $path")}
+}
+
