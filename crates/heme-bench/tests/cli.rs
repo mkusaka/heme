@@ -166,13 +166,18 @@ fn hooks_surround_every_launch_and_see_the_child_environment() {
     // One parity check, one warmup and two timed runs.
     let log = std::fs::read_to_string(d.path().join("log")).unwrap();
     let prefix = "pxrc".repeat(4);
-    let suffix = log.strip_prefix(&prefix).expect("parity, warmup and both timed runs must be surrounded by hooks");
+    let suffix = log
+        .strip_prefix(&prefix)
+        .expect("parity, warmup and both timed runs must be surrounded by hooks");
     let report = json(d.path(), "hooks.json");
     let row = &report["results"][0];
     assert_eq!(row["stats"]["runs"], 2);
     let samples = row["samples"].as_array().unwrap();
     assert_eq!(samples.len(), 2);
-    let peaks: Vec<_> = samples.iter().map(|s| s["peak_rss_bytes"].as_u64().unwrap()).collect();
+    let peaks: Vec<_> = samples
+        .iter()
+        .map(|s| s["peak_rss_bytes"].as_u64().unwrap())
+        .collect();
     let observed = peaks.iter().filter(|&&bytes| bytes != 0).count() as u64;
     let rs = &row["resources"];
     let count = rs["rss_probe_samples"].as_u64().unwrap();
@@ -208,9 +213,13 @@ fn hooks_surround_every_launch_and_see_the_child_environment() {
             assert!(observed < 2);
             assert_eq!(count, observed);
             assert_eq!(method, if observed == 0 { "floored" } else { "wait4" });
-            assert!(report["notes"].as_array().unwrap().iter().any(
-                |n| n.as_str().is_some_and(|s| s.starts_with("Peak RSS:"))
-            ));
+            assert!(
+                report["notes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|n| n.as_str().is_some_and(|s| s.starts_with("Peak RSS:")))
+            );
         }
     }
 }
