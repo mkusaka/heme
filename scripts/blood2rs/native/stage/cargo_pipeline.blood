@@ -1,0 +1,277 @@
+/// Separate native Cargo check candidate. No Cargo execution during
+/// conversion; this optional verifier only checks an already generated
+/// trusted crate, never runs the original application or tests.
+namespace heme_b2r_stage
+
+pub const native_runtime_pin:str="8ca66e6cbd03b9b89888f2d336ea4f405c47501a55eba11be07362236aed57aa"
+pub const native_lock_pin:str="f85324b887584fc598dbcc410e9940450d3419cdcadd763b2102219799199aae"
+pub const native_cargo_pin:str="f5feea24962b670205ff7e8d9d465e4a2444f8e5b741beb063d3060d09c40f7f"
+pub const native_rustc_pin:str="4b5fa0c9e8728ad557ac46724cfeee63b8e5849dd3c3e93f9f21ff32967730df"
+
+@derive(std.Json)
+pub struct NativeCargoCheck {
+    pub version:u64=1
+    pub origin:str="blood-native-cargo-check"
+    pub status:str="cargo-checked"
+    pub rust_checked:bool=true
+    pub tests_executed:bool=false
+    pub host_executed:bool=false
+    pub profile:str="dev"
+    pub direct_receipt_sha256:str
+    pub checked_workspace_sha256:str
+    pub generated_rust_sha256:str
+    pub runtime_source_sha256:str
+    pub cargo_sha256:str
+    pub rustc_sha256:str
+    pub workspace_lock_sha256:str
+    pub generated_lock_sha256:str
+    pub cargo_manifest_sha256:str
+    pub cargo_metadata_sha256:str
+    pub lock_provenance_sha256:str
+    pub check_stdout_sha256:str
+    pub check_stderr_sha256:str
+}
+priv fn cargo_regular(path:str,limit:u64) -> Vec<u8> needs {std.sys.Fs} fails {ClosureFault} {
+    if !safe_parent(path) {fail refuse("unsafe native Cargo source")}
+    let st=(try std.sys.Fs.lstat(path)).ok() ?? fail refuse("missing native Cargo source")
+    if !(st.kind is .File) || st.len>limit {fail refuse("native Cargo source is not a bounded regular file")}
+    let data=(try std.sys.Fs.read(path)).ok() ?? fail refuse("native Cargo source read failed")
+    let post=(try std.sys.Fs.lstat(path)).ok() ?? fail refuse("native Cargo source changed")
+    if !(post.kind is .File) || st.len!=post.len || data.len()!=st.len || st.modified!=post.modified || st.file_id()!=post.file_id() {
+        fail refuse("native Cargo source changed before/after read")
+    }
+    data
+}
+priv fn cargo_bytes_sha(bytes:Vec<u8>) -> str {std.enc.hex_32(std.crypto.sha256(bytes.view_of()))}
+priv fn cargo_text(path:str,limit:u64) -> str needs {std.sys.Fs} fails {ClosureFault} {
+    let b=cargo_regular(path,limit)?
+    std.bytes.to_str(b.view_of()) ?? fail refuse("Cargo text is not UTF-8")
+}
+priv fn runtime_files(root:str,rel:str,depth:u64,mut rows:Vec<FileHash>) needs {std.sys.Fs} fails {ClosureFault} {
+    if depth>64u64 || rows.len()>50000u64 || !safe_relative(rel) || !safe_directory("$root/$rel") {
+        fail refuse("invalid runtime source tree")
+    }
+    let entries=(try std.sys.Fs.list_lossless("$root/$rel")).ok() ?? fail refuse("runtime source listing failed")
+    if entries.invalid.len()!=0 {fail refuse("runtime source has invalid UTF-8 path")}
+    for e in entries.entries {
+        let name=e.name
+        if name=="." || name==".." {continue}
+        let p="$rel/$name"
+        if !safe_relative(p) {fail refuse("unsafe runtime source path")}
+        for i in 0..p.len(){if p.byte(i)>=128u8{fail refuse("unsupported non-ASCII runtime source identity")}}
+        let st=(try std.sys.Fs.lstat("$root/$p")).ok() ?? fail refuse("runtime source disappeared")
+        if st.kind is .Dir {
+            if name=="target" || name==".git" || name=="__pycache__"{continue}
+            runtime_files(root,p,depth+1u64,mut rows)?
+        }else{
+            if !(st.kind is .File) {fail refuse("non-regular runtime source")}
+            rows.push(FileHash{path:p,sha256:cargo_bytes_sha(cargo_regular("$root/$p",67108864u64)?)})
+        }
+    }
+}
+priv fn canonical_file_hashes(rows:Vec<FileHash>) -> str fails {ClosureFault} {
+    let sorted=rows.clone()
+    sorted.sort_by(|a:FileHash,b:FileHash|->Ordering{a.path.cmp(b.path)})
+    let out="{"
+    for i in 0..sorted.len() {
+        let f=sorted[i]
+        if i>0 {if sorted[i-1u64].path==f.path{fail refuse("duplicate source path")};out.push(",")}
+        out.push(std.json.encode(f.path));out.push(":");out.push(std.json.encode(f.sha256))
+    }
+    out.push("}")
+    sha(out)
+}
+pub fn runtime_source_snapshot(root:str) -> str needs {std.sys.Fs} fails {ClosureFault} {
+    if !safe_directory(root){fail refuse("invalid Heme runtime root")}
+    let rows=Vec.new<FileHash>()
+    for p in ["Cargo.toml","Cargo.lock"]{rows.push(FileHash{path:p.clone(),sha256:cargo_bytes_sha(cargo_regular("$root/$p",16777216u64)?)})}
+    for p in ["heme-rt","heme-math","heme-alloc","heme-blake3","heme-simd"]{
+        runtime_files(root,"crates/$p",0u64,mut rows)?
+    }
+    canonical_file_hashes(rows)?
+}
+priv fn native_workspace_snapshot(root:str) -> str needs {std.sys.Fs} fails {ClosureFault} {
+    let rows=Vec.new<FileHash>()
+    collect_digests(root,"",0u64,mut rows)?
+    canonical_file_hashes(rows)?
+}
+priv fn cargo_environment(out:str,cargo:Executable,rustc:Executable,cargo_home:str) -> Vec<str> fails {ClosureFault} {
+    let cargo_bin=parent_of(cargo.path)?
+    let rust_bin=parent_of(rustc.path)?
+    let rust_root=parent_of(rust_bin)?
+    ["PATH=$cargo_bin:$rust_bin:/usr/bin:/bin","LC_ALL=C","HOME=$out/home","TMPDIR=$out/tmp",
+     "CARGO_HOME=$cargo_home","CARGO_NET_OFFLINE=true","CARGO_BUILD_JOBS=1","CARGO_TARGET_DIR=$out/target",
+     "CARGO_PROFILE_DEV_DEBUG=0","CARGO_PROFILE_TEST_DEBUG=0","CARGO_INCREMENTAL=0",
+     "RUSTC=${rustc.path}","LD_LIBRARY_PATH=$rust_root/lib"]
+}
+priv fn capture_cargo(x:Executable,args:Vec<str>,cwd:str,env:Vec<str>,out:str,label:str) -> std.sys.BytesOutput
+    needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    let result=invoke(x,args,cwd,env,67108864u64)?
+    new_bytes("$out/$label.stdout",result.stdout.clone())?
+    new_bytes("$out/$label.stderr",result.stderr.clone())?
+    new_text("$out/$label.exit","${exit_code(result)?}\n")?
+    require_zero(result,label)?
+    result
+}
+priv fn cargo_input_receipt(path:str,hash:str) -> std.json.Value needs {std.sys.Fs} fails {ClosureFault} {
+    let d=pipe_json(read_pinned(path,hash)?)?
+    if pipe_u64(d,"version")?!=1 || pipe_str(d,"origin")?!="blood-native-conversion" || pipe_str(d,"status")?!="translated" ||
+       pipe_bool(d,"rust_checked")? || pipe_bool(d,"tests_executed")? || pipe_bool(d,"host_executed")? ||
+       pipe_str(d,"compiler_sha")?!=pipeline_pin || pipe_str(d,"compiler_sha256")?!=pipeline_compiler_elf ||
+       pipe_str(d,"adapter_patch_sha256")?!=pipeline_patch ||
+       pipe_str(d,"semantic_exporter_sha256")?!=pipeline_semantic_elf ||
+       pipe_str(d,"syntax_exporter_sha256")?!=pipeline_syntax_elf ||
+       pipe_str(d,"native_emitter_sha256")?!=pipeline_emitter_elf {
+       fail refuse("unreviewed direct native receipt")
+    }
+    d
+}
+/// The direct receipt stores a vector of actual guard identities, not
+/// merely a count. Recheck every source/range/arena ID/limit in its order.
+priv fn cargo_receipt_budgets(d:std.json.Value,projected:Vec<PipelineBudget>) fails {ClosureFault} {
+    let saved=pipe_rows(d,"allocation_guard_identities")?
+    if saved.len()!=projected.len() {fail refuse("direct allocation guard receipt count differs")}
+    for i in 0..projected.len() {
+        let b=projected[i];let row=saved[i]
+        if pipe_str(row,"source")?!=b.source || pipe_str(row,"canonical")?!=b.canonical ||
+           pipe_u64(row,"arg_expr_id")?!=b.arg_expr_id || pipe_u64(row,"arg_start")?!=b.arg_start ||
+           pipe_u64(row,"arg_end")?!=b.arg_end || pipe_u64(row,"max_heap_allocs")?!=b.max_heap_allocs {
+            fail refuse("direct allocation guard receipt differs from source projection")
+        }
+    }
+}
+pub fn native_cargo_check(receipt_path:str,receipt_sha:str,heme:str,cargo:Executable,rustc:Executable,cargo_home:str,out:str)
+    -> NativeCargoCheck needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    let direct=parent_of(receipt_path)?
+    if cargo.sha256!=native_cargo_pin || rustc.sha256!=native_rustc_pin || !safe_directory(cargo_home) {
+        fail refuse("expected pinned cargo/rustc and trusted offline cache")
+    }
+    for p in [direct.clone(),heme.clone(),cargo_home.clone(),parent_of(cargo.path)?,parent_of(rustc.path)?] {
+        if out==p || out.starts_with("$p/") {fail refuse("Cargo output must be outside all pinned inputs")}
+    }
+    verify_executable(cargo)?;verify_executable(rustc)?
+    paired_run_cargo_config(cargo_home,out)?
+    let d=cargo_input_receipt(receipt_path,receipt_sha)?
+    let original_ws=pipe_str(d,"workspace_sha256")?
+    let gen_sha=pipe_str(d,"generated_rust_sha256")?
+    let source=read_pinned("$direct/generated.rs",gen_sha)?
+    if runtime_source_snapshot(heme)?!=native_runtime_pin || native_workspace_snapshot("$direct/pinned")?!=original_ws {
+        fail refuse("pinned v24 runtime or original workspace differs")
+    }
+    let stage_sha=pipe_str(d,"stage_receipt_sha256")?
+    let batch_sha=pipe_str(d,"batch_raw_sha256")?
+    let _=verified_file_bytes("$direct/batch.stdout.jsonl",batch_sha.clone(),268435456u64)?
+    let stage_raw=read_pinned("$direct/stage/receipt.json",stage_sha.clone())?
+    let _=pipe_json(stage_raw.clone())?
+    let stage=(try std.json.decode<LiveReport>(stage_raw)).ok() ?? fail refuse("invalid direct official stage receipt")
+    if stage.version!=1u64 || stage.origin!="live-official-check" || !stage.checked_live ||
+       stage.compiler_sha!=pipeline_pin || stage.compiler_sha256!=pipeline_compiler_elf ||
+       stage.git_sha256!=pipe_str(d,"git_sha256")? || stage.revision!=pipe_str(d,"revision")? ||
+       stage.spec.revision!=stage.revision || stage.checks.len()!=pipe_u64(d,"stage_checks")? || stage.checks.len()==0u64 ||
+       stage.checks[stage.checks.len()-1u64].exit_code!=0u8 ||
+       native_workspace_snapshot("$direct/stage/pinned")?!=stage.workspace_sha256 {
+        fail refuse("direct checked stage receipt or workspace differs")
+    }
+    let _=read_pinned("$direct/index/catalog.json",stage.catalog_sha256.clone())?
+    let package=stage.spec.package.clone()
+    let package_text=read_pinned("$direct/stage/pinned/$package/package.blood",stage.package_manifest_sha256.clone())?
+    leaf_manifest(package_text,stage.spec.ns.clone())?
+    let manifest_sha=pipe_str(d,"manifest_sha256")?
+    let audit_sha=pipe_str(d,"audit_sha256")?
+    let manifest_raw=read_pinned("$direct/manifest.json",manifest_sha)?
+    let manifest=pipe_json(manifest_raw.clone())?
+    let typed_manifest=(try std.json.decode<PipelineManifest>(manifest_raw)).ok() ?? fail refuse("invalid direct report manifest")
+    if typed_manifest.semantic_exporter_sha256!=pipeline_semantic_elf || typed_manifest.syntax_exporter_sha256!=pipeline_syntax_elf ||
+       typed_manifest.exporter_sha256!=pipeline_semantic_elf {fail refuse("direct report producer pin differs")}
+    if pipe_str(manifest,"workspace_root")?!="$direct/pinned" || pipe_str(manifest,"workspace_sha256")?!=original_ws {
+        fail refuse("direct manifest workspace differs")
+    }
+    let audit=pipe_json(read_pinned("$direct/audit.json",audit_sha)?)?
+    if !pipe_bool(audit,"emission_ok")? || pipe_u64(audit,"all_declarations")?!=pipe_u64(d,"declarations")? ||
+       pipe_rows(audit,"diagnostics")?.len()!=0u64 || pipe_str(audit,"workspace_sha256")?!=original_ws {
+        fail refuse("incomplete direct native Rust audit")
+    }
+    let rows=pipe_rows(manifest,"files")?
+    let selected=pipe_rows(d,"sources")?
+    if rows.len()==0u64 || rows.len()!=selected.len() || rows.len()!=stage.files.len() {fail refuse("direct report identity set differs")}
+    let authored=Vec.new<PipelineDeclaration>()
+    let budgets=Vec.new<PipelineBudget>()
+    for i in 0..rows.len() {
+        let row=rows[i]
+        let rel=pipe_str(row,"relative")?
+        let source_path=pipe_str(row,"source")?
+        let facts=pipe_str(row,"facts")?
+        let syntax=pipe_str(row,"syntax")?
+        if !safe_relative(rel) || source_path!="$direct/pinned/$rel" || pipe_str(selected[i],"path")?!=rel ||
+           facts!="$direct/reports/file-$i/facts.json" || syntax!="$direct/reports/file-$i/syntax.json" {
+           fail refuse("direct report source or path identity differs")
+        }
+        let f=stage.files[i].clone()
+        let staged_sha=pipe_str(selected[i],"sha256")?
+        if f.path!=rel || f.staged_sha256!=staged_sha || read_pinned(source_path,staged_sha.clone())?!=f.source {
+            fail refuse("direct source differs from checked stage")
+        }
+        let _=verified_file_bytes(facts,pipe_str(row,"facts_sha256")?,268435456u64)?
+        let sr=pipe_json(read_pinned(syntax,pipe_str(row,"syntax_sha256")?)?)?
+        syntax_identity(sr.clone(),f.path.clone(),f.source.clone(),staged_sha)?
+        for a in projected_declarations(sr.clone(),f.clone())? {authored.push(a.clone())}
+        for b in projected_budgets(sr,f)? {budgets.push(b.clone())}
+    }
+    let (roots,runtime)=audit_roots(audit.clone(),typed_manifest,expected_root_labels(authored)?)?
+    if runtime!=list_strings(d,"runtime_crates")? {fail refuse("direct runtime crate set differs")}
+    cargo_receipt_budgets(d.clone(),budgets.clone())?
+    verify_generated_budgets(audit.clone(),roots,budgets,source.clone())?
+    let lines=std.text.split(source,"\n")
+    if lines.len()<2u64 || !lines[0].starts_with("// Blood-native blood2rs output;") || lines[1]!="#![forbid(unsafe_code)]" {fail refuse("unreviewed generated Rust header")}
+    for r in runtime {if r!="heme-rt" && r!="heme-math"{fail refuse("unreviewed native runtime crate")}}
+    let deps=""
+    for r in runtime {
+        let dep_path=std.json.encode("$heme/crates/$r")
+        deps.push("$r = { path = $dep_path }\n")
+    }
+    let cargo_manifest="[workspace]\n[package]\nname = \"native-blood2rs-target\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n[dependencies]\n$deps"
+    let base_raw=read_pinned("$heme/Cargo.lock",native_lock_pin)?
+    new_private_dir(out)?
+    for p in ["home","tmp","crate","target"]{new_private_dir("$out/$p")?}
+    new_private_dir("$out/crate/src")?
+    new_text("$out/start.json","{\"origin\":\"blood-native-cargo-check\",\"status\":\"incomplete\",\"rust_checked\":false}\n")?
+    new_text("$out/crate/src/lib.rs",source.clone())?
+    new_text("$out/crate/Cargo.toml",cargo_manifest.clone())?
+    new_text("$out/crate/Cargo.lock",base_raw.clone())?
+    paired_run_cargo_config(cargo_home,"$out/crate/placeholder")?
+    let env=cargo_environment(out,cargo,rustc,cargo_home)?
+    let cv=capture_cargo(cargo,["--version"],"$out/crate",env,out,"cargo-version")?
+    let rv=capture_cargo(rustc,["--version"],"$out/crate",env,out,"rustc-version")?
+    if !text_stdout(cv)?.starts_with("cargo 1.100.1 ") || !text_stdout(rv)?.starts_with("rustc 1.100.1 ") {fail refuse("pinned Rust toolchain version differs")}
+    let mm=capture_cargo(cargo,["metadata","--offline","--format-version","1"],"$out/crate",env,out,"cargo-resolve")?
+    let metadata_raw=text_stdout(mm)?
+    let resolved=cargo_text("$out/crate/Cargo.lock",16777216u64)?
+    // Independent lock verifier required before any Cargo check or build.
+    let proof=verify_cargo_lock(base_raw.clone(),resolved.clone(),pipe_json(metadata_raw)?, "$out/crate",heme)?
+    let proof_raw="${std.json.encode(proof)}\n"
+    new_text("$out/cargo-lock-provenance.json",proof_raw.clone())?
+    paired_run_cargo_config(cargo_home,"$out/crate/placeholder")?
+    let check=capture_cargo(cargo,["check","--offline","--locked","--all-targets"],"$out/crate",env,out,"cargo-check")?
+    if runtime_source_snapshot(heme)?!=native_runtime_pin || native_workspace_snapshot("$direct/pinned")?!=original_ws ||
+       native_workspace_snapshot("$direct/stage/pinned")?!=stage.workspace_sha256 {
+        fail refuse("native checked input changed during Cargo check")
+    }
+    for row in rows {
+        let _=verified_file_bytes(pipe_str(row,"facts")?,pipe_str(row,"facts_sha256")?,268435456u64)?
+        let _=verified_file_bytes(pipe_str(row,"syntax")?,pipe_str(row,"syntax_sha256")?,268435456u64)?
+    }
+    for pair in [(receipt_path.clone(),receipt_sha.clone()),("$direct/generated.rs",gen_sha.clone()),("$direct/manifest.json",manifest_sha),("$direct/audit.json",audit_sha),
+                        ("$direct/stage/receipt.json",stage_sha),("$direct/batch.stdout.jsonl",batch_sha),("$direct/index/catalog.json",stage.catalog_sha256.clone()),
+                        ("$out/crate/src/lib.rs",gen_sha.clone()),("$out/crate/Cargo.toml",sha(cargo_manifest)),("$out/crate/Cargo.lock",sha(resolved)),
+                        ("$out/cargo-lock-provenance.json",sha(proof_raw)),("$out/cargo-resolve.stdout",sha(metadata_raw)),
+                        ("$out/cargo-check.stdout",cargo_bytes_sha(check.stdout)),("$out/cargo-check.stderr",cargo_bytes_sha(check.stderr))] {
+        let (path,hash)=pair
+        let _=verified_file_bytes(path,hash,268435456u64)?
+    }
+    verify_executable(cargo)?;verify_executable(rustc)?
+    NativeCargoCheck{direct_receipt_sha256:receipt_sha.clone(),checked_workspace_sha256:original_ws,generated_rust_sha256:gen_sha,
+        runtime_source_sha256:native_runtime_pin,cargo_sha256:cargo.sha256.clone(),rustc_sha256:rustc.sha256.clone(),
+        workspace_lock_sha256:native_lock_pin,generated_lock_sha256:sha(resolved),cargo_manifest_sha256:sha(cargo_manifest),
+        cargo_metadata_sha256:sha(metadata_raw),lock_provenance_sha256:sha(proof_raw),
+        check_stdout_sha256:cargo_bytes_sha(check.stdout),check_stderr_sha256:cargo_bytes_sha(check.stderr)}
+}

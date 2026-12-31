@@ -1,0 +1,294 @@
+namespace heme_b2r_stage
+
+/// Explicit local inputs; the allowed archive bytes/digests are discovered
+/// from exact committed metadata, never authorized by this index itself.
+@derive(std.Json)
+pub struct ArchiveInput {
+    pub sha256:str
+    pub archive:str
+    pub slot:str
+}
+@derive(std.Json)
+pub struct ArchiveIndex {pub version:u64,pub archives:Vec<ArchiveInput>}
+@derive(std.Json)
+pub struct NativeSlot {
+    pub target:str
+    pub url:str
+    pub archive_sha256:str
+    pub files:u64
+    pub file_hashes_sha256:str
+    pub file_sha256:Map<str,str>
+}
+priv struct TarEntry {path:str,directory:bool,start:u64,end:u64}
+priv const TAR_CAP:u64=67108864
+priv const FILE_CAP:u64=16777216
+
+pub fn read_archive_index(raw:str) -> ArchiveIndex fails {ClosureFault} {
+    let dom=(try std.json.decode<std.json.Value>(raw)).ok() ?? fail refuse("invalid local archive index JSON")
+    if !unique_json(dom,0u64) {fail refuse("duplicate local archive index JSON field")}
+    let ix=(try std.json.decode<ArchiveIndex>(raw)).ok() ?? fail refuse("invalid local archive index shape")
+    if ix.version!=1 || ix.archives.len()>64u64 {fail refuse("invalid local archive index version/limit")}
+    let seen=Set.new<str>()
+    for row in ix.archives {
+        if !lower_hex(row.sha256,64u64) || seen.contains(row.sha256) ||
+           !safe_absolute(row.archive) || !safe_absolute(row.slot) ||
+           !row.slot.ends_with("/${row.sha256}") {
+            fail refuse("invalid or duplicate local archive input")
+        }
+        let _=seen.insert(row.sha256.clone())
+    }
+    ix
+}
+pub fn host_archive_target() -> str fails {ClosureFault} {
+    // The only native archive format/platform actually verified here.
+    // Others remain a visible unsupported-input result.
+    if !(std.os.target() is .Linux) || !(std.os.host_arch_raw() is .Some(.X86_64)) {
+        fail refuse("offline native cache verifier currently requires linux-x64")
+    }
+    "linux-x64"
+}
+priv fn all_zero(xs:[u8]) -> bool {
+    for b in xs {if b!=0u8 {return false}}
+    true
+}
+priv fn tar_text(xs:[u8]) -> str fails {ClosureFault} {
+    let n=0u64
+    while n<xs.len() && xs[n]!=0u8 {n+=1}
+    if n<xs.len() && !all_zero(xs[n..xs.len()]) {fail refuse("invalid NUL padding in tar text")}
+    std.bytes.to_str(xs[0..n]) ?? fail refuse("non-UTF8 tar text")
+}
+priv fn tar_octal(xs:[u8]) -> u64 fails {ClosureFault} {
+    let val=0u64
+    let has=false
+    let ended=false
+    for b in xs {
+        if b==0u8 || b==' ' {
+            if has {ended=true}
+            continue
+        }
+        if b<'0' || b>'7' || ended || val>16777216u64 {fail refuse("invalid or excessive tar numeric field")}
+        has=true
+        val=val*8u64+(b-'0').to_u64()
+    }
+    if !has {fail refuse("empty tar numeric field")}
+    val
+}
+/// Timestamp-only extended headers are accepted; they cannot override a
+/// name, size, type, link, sparse payload, ownership or path. The bytes are
+/// checked against the exact record length, not silently ignored.
+priv fn pax_timestamp_only(xs:[u8]) fails {ClosureFault} {
+    let raw=std.bytes.to_str(xs) ?? fail refuse("invalid PAX metadata UTF8")
+    if raw.len()>4096u64 {fail refuse("excessive PAX metadata")}
+    let p=0u64
+    let seen=Set.new<str>()
+    while p<raw.len() {
+        let space=std.text.find_sub_in(raw,p,raw.len()," ") ?? fail refuse("invalid PAX record length")
+        let ns=raw[p..space]
+        if ns.len()==0u64 || ns.len()>5u64 {fail refuse("invalid PAX record length")}
+        for i in 0..ns.len() {if !std.text.is_ascii_digit(ns.byte(i)) {fail refuse("invalid PAX record length")}}
+        let n=(try std.text.parse_u64(ns)).ok() ?? fail refuse("invalid PAX record length")
+        if n==0u64 || n>raw.len()-p || p+n<=space+2u64 || raw.byte(p+n-1u64)!=10u8 {
+            fail refuse("invalid PAX record framing")
+        }
+        let stop=p+n-1u64
+        let eq=std.text.find_sub_in(raw,space+1u64,stop,"=") ?? fail refuse("invalid PAX key")
+        let key=raw[space+1u64..eq].clone()
+        if (key!="mtime" && key!="atime" && key!="ctime") || seen.contains(key) {
+            fail refuse("unsupported PAX metadata $key")
+        }
+        let _=seen.insert(key)
+        let value=raw[eq+1u64..stop]
+        let digits=0u64
+        let dots=0u64
+        for i in 0..value.len() {
+            let b=value.byte(i)
+            if std.text.is_ascii_digit(b) {digits+=1}
+            else if b=='.' {dots+=1}
+            else if b=='-' && i==0u64 {()}
+            else {fail refuse("invalid PAX timestamp")}
+        }
+        if digits==0u64 || dots>1u64 {fail refuse("invalid PAX timestamp")}
+        p+=n
+    }
+    if seen.len()==0u64 {fail refuse("empty extended tar header")}
+}
+priv fn tar_path(h:[u8],directory:bool) -> str fails {ClosureFault} {
+    let a=tar_text(h[0..100])?
+    let prefix=tar_text(h[345..500])?
+    let path=if prefix=="" {a.clone()}else{"$prefix/$a"}
+    if directory && path.ends_with("/") {path=path[0..path.len()-1u64].clone()}
+    if !safe_relative(path) {fail refuse("unsafe native archive entry path $path")}
+    path
+}
+priv fn tar_entries(raw:Vec<u8>) -> Vec<TarEntry> fails {ClosureFault} {
+    if raw.len()>TAR_CAP || raw.len()%512u64!=0u64 {fail refuse("invalid bounded tar size")}
+    let entries=Vec.new<TarEntry>()
+    let seen=Set.new<str>()
+    let byte=0u64
+    let end_seen=false
+    let pax=false
+    while byte+512u64<=raw.len() {
+        let head=raw.view_of()[byte..byte+512u64]
+        if all_zero(head) {
+            if pax || raw.len()-byte<1024u64 || !all_zero(raw.view_of()[byte..raw.len()]) {
+                fail refuse("invalid tar end marker or trailing tar data")
+            }
+            end_seen=true
+            break
+        }
+        // The USTAR signature, including its NUL byte, is checked exactly.
+        if head[257..262]!=std.bytes.of_str("ustar") || head[262]!=0u8 ||
+           head[263]!=48u8 || head[264]!=48u8 {
+            fail refuse("unsupported non-USTAR native archive")
+        }
+        let checksum=0u64
+        for i in 0..512u64 {checksum+=if i>=148u64 && i<156u64 {32u64}else{head[i].to_u64()}}
+        if checksum!=tar_octal(head[148..156])? {fail refuse("invalid tar header checksum")}
+        let size=tar_octal(head[124..136])?
+        let start=byte+512u64
+        if size>FILE_CAP || size>raw.len()-start {fail refuse("invalid tar entry size")}
+        let end=start+size
+        let padding=(512u64-size%512u64)%512u64
+        if padding>raw.len()-end || !all_zero(raw.view_of()[end..end+padding]) {
+            fail refuse("invalid tar entry padding")
+        }
+        byte=end+padding
+        let typ=head[156u64]
+        if !all_zero(head[157..257]) {fail refuse("linked native archive entry refused")}
+        if typ=='x' {
+            let name=tar_text(head[0..100])?
+            let prefix=tar_text(head[345..500])?
+            if pax || name!="././@PaxHeader" || prefix!="" {
+                fail refuse("ambiguous extended tar headers")
+            }
+            pax_timestamp_only(raw.view_of()[start..end])?
+            pax=true
+            continue
+        }
+        if typ!=0u8 && typ!='0' && typ!='5' {fail refuse("nonregular native archive entry type")}
+        let directory=typ=='5'
+        if directory && size!=0u64 {fail refuse("nonempty tar directory")}
+        let path=tar_path(head,directory)?
+        if seen.contains(path) {fail refuse("duplicate native archive entry $path")}
+        let _=seen.insert(path.clone())
+        entries.push(TarEntry{path,directory,start,end})
+        if entries.len()>10000u64 {fail refuse("native archive entry limit")}
+        pax=false
+    }
+    if !end_seen || entries.len()==0u64 {fail refuse("incomplete/empty native archive")}
+    entries
+}
+/// Official archive installation supports a root payload (include/lib)
+/// or exactly one enclosing directory. Preserve the same file identities
+/// after removing only that one wrapper; never trust tar path overrides.
+priv fn payload_rows(raw:Vec<u8>,archive_sha:str) -> Vec<FileHash> fails {ClosureFault} {
+    let entries=tar_entries(raw)?
+    let roots=Set.new<str>()
+    let file_paths=Set.new<str>()
+    for e in entries {
+        let parts=std.text.split(e.path,"/")
+        let _=roots.insert(parts[0].clone())
+        if !e.directory {let _=file_paths.insert(e.path.clone())}
+    }
+    let direct=roots.contains("include") || roots.contains("lib")
+    if !direct && roots.len()!=1u64 {fail refuse("native archive payload has multiple wrapper roots")}
+    let rows=Vec.new<FileHash>()
+    let found=false
+    let used=Set.new<str>()
+    for e in entries {
+        let parts=std.text.split(e.path,"/")
+        let ancestor=""
+        for i in 0..parts.len()-1u64 {
+            if i>0u64 {ancestor.push("/")}
+            ancestor.push(parts[i])
+            if file_paths.contains(ancestor) {fail refuse("native archive file/directory collision")}
+        }
+        if !direct && parts.len()==1u64 {
+            if !e.directory {fail refuse("native archive wrapper is not directory")}
+            continue
+        }
+        let rel=if direct {e.path.clone()}else{e.path[parts[0].len()+1u64..e.path.len()].clone()}
+        if !safe_relative(rel) || rel==".archive-sha256" || used.contains(rel) {fail refuse("invalid native archive payload path $rel")}
+        let _=used.insert(rel.clone())
+        if (rel=="include" || rel=="lib") && !e.directory {fail refuse("native archive root entry is not directory")}
+        if rel.starts_with("include/") || rel.starts_with("lib/") {found=true}
+        if e.directory {continue}
+        rows.push(FileHash{path:rel,sha256:std.enc.hex_32(std.crypto.sha256(raw.view_of()[e.start..e.end]))})
+    }
+    if !found || rows.len()==0u64 {fail refuse("native archive payload lacks include/lib files")}
+    rows.push(FileHash{path:".archive-sha256",sha256:sha("$archive_sha\n")})
+    rows.sort_by(|a:FileHash,b:FileHash|->Ordering{a.path.cmp(b.path)})
+    rows
+}
+priv fn read_archive_rows(input:ArchiveInput,pin:ArchivePin) -> Vec<FileHash> needs {std.sys.Fs} fails {ClosureFault} {
+    if input.sha256!=pin.sha256 || !pin.url.ends_with(".tar.gz") || !input.archive.ends_with(".tar.gz") {
+        fail refuse("only explicitly pinned tar.gz native archives are supported")
+    }
+    let compressed=verified_file_bytes(input.archive,pin.sha256,TAR_CAP)?
+    let raw=(try std.compress.gzip.decompress(compressed.view_of(),TAR_CAP)).ok() ?? fail refuse("invalid or excessive native gzip archive")
+    payload_rows(raw,pin.sha256)?
+}
+/// Independently enumerate every regular file in the trusted unpacked
+/// slot, compare it to the hash-verified compressed artifact, then copy
+/// only those exact bytes into the private cache (no link following).
+priv fn verify_slot_files(root:str,rel:str,rows:Map<str,str>,mut seen:Set<str>,dest:Option<str>,depth:u64) needs {std.sys.Fs} fails {ClosureFault} {
+    if depth>96u64 {fail refuse("native archive slot depth limit")}
+    let here=if rel=="" {root.clone()}else{"$root/$rel"}
+    if !safe_directory(here) {fail refuse("unsafe native archive slot directory $here")}
+    let listing=(try std.sys.Fs.list_lossless(here)).ok() ?? fail refuse("native archive slot directory unreadable")
+    if listing.invalid.len()!=0u64 {fail refuse("non-UTF8 native archive slot")}
+    for e in listing.entries {
+        if e.name=="." || e.name==".." {continue}
+        let path=if rel=="" {e.name.clone()}else{"$rel/${e.name}"}
+        if !safe_relative(path) {fail refuse("unsafe native archive slot path")}
+        let st=(try std.sys.Fs.lstat("$root/$path")).ok() ?? fail refuse("native archive slot entry disappeared")
+        if st.kind is .Dir {
+            // No unexpected empty directory may be carried into the stage.
+            let prefix="$path/"
+            if !rows.keys().any(|k|k.starts_with(prefix)) {fail refuse("unrecorded native slot directory $path")}
+            verify_slot_files(root,path,rows,mut seen,dest,depth+1u64)?
+            continue
+        }
+        if !(st.kind is .File) || seen.contains(path) {fail refuse("nonregular or duplicate native slot entry")}
+        let expected=rows.get_view(path) ?? fail refuse("unrecorded native slot file $path")
+        let data=verified_file_bytes("$root/$path",expected,FILE_CAP)?
+        let _=seen.insert(path.clone())
+        if dest is .Some(target) {
+            if std.text.contains(path,"/") {ensure_file_parent(target,path)?}
+            new_bytes("$target/$path",data)?
+        }
+    }
+}
+priv fn copy_slot(root:str,rows:Map<str,str>,dest:Option<str>) needs {std.sys.Fs} fails {ClosureFault} {
+    let seen=Set.new<str>()
+    if dest is .Some(dir) {new_private_dir(dir)?}
+    verify_slot_files(root,"",rows,mut seen,dest,0u64)?
+    if seen.len()!=rows.len() {fail refuse("native archive slot file set differs")}
+}
+pub fn stage_native_slots(index:ArchiveIndex,pins:Map<str,ArchivePin>,out:str) -> Map<str,NativeSlot> needs {std.sys.Fs} fails {ClosureFault} {
+    if index.archives.len()!=pins.len() {fail refuse("native cache inputs do not cover exactly selected manifest pins")}
+    let slots=Map.new<str,NativeSlot>()
+    if pins.len()==0u64 {return slots}
+    new_private_dir("$out/pkgs/native")?
+    for input in index.archives {
+        let pin=pins.get_view(input.sha256) ?? fail refuse("unrequested native cache archive")
+        let rows=read_archive_rows(input,pin)?
+        let hashes=Map.new<str,str>()
+        for r in rows {let _=hashes.insert(r.path.clone(),r.sha256.clone())}
+        let slot="$out/pkgs/native/${input.sha256}"
+        copy_slot(input.slot,hashes,.None)?
+        copy_slot(input.slot,hashes,.Some(slot.clone()))?
+        copy_slot(slot,hashes,.None)?
+        let _=slots.insert(input.sha256.clone(),NativeSlot{target:pin.target.clone(),url:pin.url.clone(),
+            archive_sha256:input.sha256.clone(),files:rows.len(),file_hashes_sha256:digest_rows(rows,false),file_sha256:hashes})
+    }
+    slots
+}
+pub fn verify_native_slots(index:ArchiveIndex,slots:Map<str,NativeSlot>,out:str) needs {std.sys.Fs} fails {ClosureFault} {
+    for input in index.archives {
+        let s=slots.get_view(input.sha256) ?? fail refuse("missing staged archive receipt")
+        let _=verified_file_bytes(input.archive,s.archive_sha256,TAR_CAP)?
+        copy_slot(input.slot,s.file_sha256,.None)?
+        copy_slot("$out/pkgs/native/${s.archive_sha256}",s.file_sha256,.None)?
+    }
+}

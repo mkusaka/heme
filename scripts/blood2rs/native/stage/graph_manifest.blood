@@ -1,0 +1,519 @@
+namespace heme_b2r_stage
+
+/// The graph route reads only literal Workspace/Package metadata. It does
+/// not infer dependencies from imports, file text, or executable code.
+/// Unselected package metadata is used only to establish unique member
+/// names; selected packages use the complete restrictive literal grammar.
+priv struct GToken {kind:str,text:str}
+pub struct PureManifest {pub name:str,pub deps:Vec<str>}
+pub struct GraphWorkspace {pub members:Vec<str>,pub toolchain:str}
+
+priv fn glex(source:str) -> Vec<GToken> fails {ClosureFault} {
+    if source.len()>1048576u64 {fail refuse("manifest exceeds literal graph parser limit")}
+    let out=Vec.new<GToken>()
+    let i=0u64
+    while i<source.len() {
+        let b=source.byte(i)
+        if std.text.is_ascii_space(b) {i+=1;continue}
+        if b=='/' && i+1u64<source.len() && source.byte(i+1u64)=='/' {
+            while i<source.len() && source.byte(i)!=10u8 {i+=1}
+            continue
+        }
+        if b=='/' && i+1u64<source.len() && source.byte(i+1u64)=='*' {
+            i+=2
+            let depth=1u64
+            while depth>0u64 && i+1u64<source.len() {
+                if source.byte(i)=='/' && source.byte(i+1u64)=='*' {depth+=1;i+=2}
+                else if source.byte(i)=='*' && source.byte(i+1u64)=='/' {depth-=1;i+=2}
+                else {i+=1}
+                if depth>64u64 {fail refuse("manifest comment depth limit")}
+            }
+            if depth!=0 {fail refuse("unterminated manifest comment")}
+            continue
+        }
+        if b=='"' {
+            let start=i
+            i+=1
+            let closed=false
+            while i<source.len() {
+                if source.byte(i)==92u8 {i+=2;continue}
+                if source.byte(i)=='"' {i+=1;closed=true;break}
+                i+=1
+            }
+            if !closed || i>source.len() {fail refuse("unterminated manifest string")}
+            let raw=source[start..i].clone()
+            let value=(try std.json.decode<str>(raw)).ok() ?? fail refuse("unsupported manifest string")
+            out.push(GToken{kind:"string",text:value})
+        } else if std.text.is_ascii_alpha(b) || b=='_' || b=='.' {
+            let start=i
+            i+=1
+            while i<source.len() && (std.text.is_ascii_alnum(source.byte(i)) || source.byte(i)=='_' || source.byte(i)=='.' || source.byte(i)=='-') {i+=1}
+            out.push(GToken{kind:"word",text:source[start..i].clone()})
+        } else if std.text.is_ascii_digit(b) || b=='-' || b=='+' {
+            let start=i
+            i+=1
+            while i<source.len() && (std.text.is_ascii_alnum(source.byte(i)) || source.byte(i)=='_' || source.byte(i)=='.' || source.byte(i)=='-' || source.byte(i)=='+') {i+=1}
+            out.push(GToken{kind:"atom",text:source[start..i].clone()})
+        } else if b=='{' || b=='}' || b=='[' || b==']' || b=='(' || b==')' || b==':' || b==',' {
+            out.push(GToken{kind:"symbol",text:source[i..i+1u64].clone()})
+            i+=1
+        } else {fail refuse("unsupported graph literal manifest token")}
+        if out.len()>32768u64 {fail refuse("manifest token limit")}
+    }
+    out
+}
+priv fn gat(ts:Vec<GToken>,i:u64,kind:str,value:str) -> bool {
+    i<ts.len() && ts[i].kind==kind && ts[i].text==value
+}
+priv fn gexpect(ts:Vec<GToken>,mut i:u64,kind:str,value:str) fails {ClosureFault} {
+    if !gat(ts,i,kind,value) {fail refuse("expected literal graph manifest token $value")}
+    i+=1
+}
+priv fn gtake(ts:Vec<GToken>,mut i:u64,kind:str) -> str fails {ClosureFault} {
+    if i>=ts.len() || ts[i].kind!=kind {fail refuse("expected graph manifest $kind")}
+    let s=ts[i].text.clone()
+    i+=1
+    s
+}
+priv fn gcom(ts:Vec<GToken>,mut i:u64) {if gat(ts,i,"symbol",",") {i+=1}}
+priv fn is_open(t:GToken) -> bool {t.kind=="symbol" && (t.text=="{" || t.text=="[" || t.text=="(")}
+priv fn is_close(t:GToken) -> bool {t.kind=="symbol" && (t.text=="}" || t.text=="]" || t.text==")")}
+priv fn skip_balanced(ts:Vec<GToken>,mut i:u64,depth:u64) fails {ClosureFault} {
+    if depth>96u64 || i>=ts.len() || !is_open(ts[i]) {fail refuse("unbalanced graph manifest literal")}
+    let opening=ts[i].text.clone()
+    let closing=if opening=="{" {"}"}else if opening=="[" {"]"}else{")"}
+    i+=1
+    while !gat(ts,i,"symbol",closing) {
+        if i>=ts.len() || is_close(ts[i]) {fail refuse("mismatched nested graph manifest group")}
+        if is_open(ts[i]) {skip_balanced(ts,mut i,depth+1u64)?}
+        else {i+=1}
+    }
+    i+=1
+}
+/// Only for name discovery of *unselected* members. Skip literal nested
+/// record/list groups, never use their contents to authorize staging.
+priv fn skip_discovery_value(ts:Vec<GToken>,mut i:u64) fails {ClosureFault} {
+    if i>=ts.len() {fail refuse("missing package literal value")}
+    if is_open(ts[i]) {skip_balanced(ts,mut i,0u64)?;return}
+    if ts[i].kind=="word" {
+        i+=1
+        if i<ts.len() && is_open(ts[i]) {skip_balanced(ts,mut i,0u64)?}
+        return
+    }
+    if ts[i].kind!="string" && ts[i].kind!="atom" {fail refuse("unsupported package literal value")}
+    i+=1
+}
+pub fn graph_package_name(name:str) -> bool {
+    if name=="" {return false}
+    for p in std.text.split(name,".") {
+        if p=="" || !(std.text.is_ascii_alpha(p.byte(0)) || p.byte(0)=='_') {return false}
+        for j in 0..p.len() {let b=p.byte(j);if !std.text.is_ascii_alnum(b) && b!='_' && b!='-' {return false}}
+    }
+    true
+}
+pub fn discover_package_name(source:str) -> str fails {ClosureFault} {
+    let ts=glex(source)?
+    let i=0u64
+    gexpect(ts,mut i,"word","Package")?
+    gexpect(ts,mut i,"symbol","{")?
+    let seen=Set.new<str>()
+    let name=""
+    while !gat(ts,i,"symbol","}") {
+        let key=gtake(ts,mut i,"word")?
+        if !ident(key) || seen.contains(key) {fail refuse("duplicate/invalid top-level package metadata")}
+        let _=seen.insert(key.clone())
+        gexpect(ts,mut i,"symbol",":")?
+        if key=="name" {name=gtake(ts,mut i,"string")?}
+        else {skip_discovery_value(ts,mut i)?}
+        gcom(ts,mut i)
+    }
+    gexpect(ts,mut i,"symbol","}")?
+    if i!=ts.len() || !graph_package_name(name) {fail refuse("invalid package member name")}
+    name
+}
+priv fn glist(ts:Vec<GToken>,mut i:u64,kind:str) -> Vec<str> fails {ClosureFault} {
+    let rows=Vec.new<str>()
+    gexpect(ts,mut i,"symbol","[")?
+    while !gat(ts,i,"symbol","]") {
+        rows.push(gtake(ts,mut i,kind)?)
+        gcom(ts,mut i)
+    }
+    gexpect(ts,mut i,"symbol","]")?
+    rows
+}
+priv fn graph_batch(ts:Vec<GToken>,mut i:u64) fails {ClosureFault} {
+    gexpect(ts,mut i,"symbol","[")?
+    while !gat(ts,i,"symbol","]") {
+        gexpect(ts,mut i,"word","Batch")?
+        gexpect(ts,mut i,"symbol","{")?
+        let seen=Set.new<str>()
+        while !gat(ts,i,"symbol","}") {
+            let key=gtake(ts,mut i,"word")?
+            if seen.contains(key) {fail refuse("duplicate graph batch field $key")}
+            let _=seen.insert(key.clone())
+            gexpect(ts,mut i,"symbol",":")?
+            if key=="name" {let _=gtake(ts,mut i,"string")?}
+            else if key=="include" || key=="exclude" {let _=glist(ts,mut i,"string")?}
+            else if key=="marks" {
+                for mark in glist(ts,mut i,"word")? {
+                    if !mark.starts_with(".") || !ident(mark[1..mark.len()]) {fail refuse("unsupported graph batch mark")}
+                }
+            } else {fail refuse("unsupported graph batch field $key")}
+            gcom(ts,mut i)
+        }
+        if !seen.contains("name") {fail refuse("graph batch missing name")}
+        gexpect(ts,mut i,"symbol","}")?
+        gcom(ts,mut i)
+    }
+    gexpect(ts,mut i,"symbol","]")?
+}
+priv fn graph_deps(ts:Vec<GToken>,mut i:u64) -> Vec<str> fails {ClosureFault} {
+    let deps=Vec.new<str>()
+    let seen=Set.new<str>()
+    gexpect(ts,mut i,"symbol","[")?
+    while !gat(ts,i,"symbol","]") {
+        gexpect(ts,mut i,"word","Dep")?
+        gexpect(ts,mut i,"symbol","{")?
+        gexpect(ts,mut i,"word","name")?
+        gexpect(ts,mut i,"symbol",":")?
+        let name=gtake(ts,mut i,"string")?
+        if !graph_package_name(name) || seen.contains(name) {fail refuse("duplicate/invalid graph dependency $name")}
+        let _=seen.insert(name.clone())
+        gcom(ts,mut i)
+        // Any other field, including allow_ffi, external source/caps or
+        // metadata expressions, is deliberately refused.
+        gexpect(ts,mut i,"symbol","}")?
+        deps.push(name)
+        gcom(ts,mut i)
+    }
+    gexpect(ts,mut i,"symbol","]")?
+    deps
+}
+pub fn pure_graph_manifest(source:str,expected:str) -> PureManifest fails {ClosureFault} {
+    let ts=glex(source)?
+    let i=0u64
+    let name=""
+    let deps=Vec.new<str>()
+    gexpect(ts,mut i,"word","Package")?
+    gexpect(ts,mut i,"symbol","{")?
+    let seen=Set.new<str>()
+    while !gat(ts,i,"symbol","}") {
+        let key=gtake(ts,mut i,"word")?
+        if seen.contains(key) {fail refuse("duplicate field in selected graph package $expected: $key")}
+        let _=seen.insert(key.clone())
+        gexpect(ts,mut i,"symbol",":")?
+        if key=="name" {name=gtake(ts,mut i,"string")?}
+        else if key=="version" {let _=gtake(ts,mut i,"string")?}
+        else if key=="caps" {
+            if !gat(ts,i,"symbol","[") || !gat(ts,i+1u64,"symbol","]") {fail refuse("capability-bearing package refused: $expected")}
+            i+=2u64
+        }
+        else if key=="deps" {deps=graph_deps(ts,mut i)?}
+        else if key=="batches" {graph_batch(ts,mut i)?}
+        else {fail refuse("non-pure or unsupported package field in $expected: $key")}
+        gcom(ts,mut i)
+    }
+    gexpect(ts,mut i,"symbol","}")?
+    if i!=ts.len() || name!=expected || !graph_package_name(name) || !seen.contains("caps") {
+        fail refuse("selected graph package not an exact name and explicit empty caps: $expected")
+    }
+    PureManifest{name,deps}
+}
+priv fn valid_member_pattern(pattern:str) -> bool {
+    if pattern=="" || pattern.starts_with("/") {return false}
+    for component in std.text.split(pattern,"/") {
+        if component=="" || component=="." || component==".." || component==".git" || component==".blood" || component=="std" || component=="pkg" {
+            return false
+        }
+        for i in 0..component.len() {
+            let b=component.byte(i)
+            if !std.text.is_ascii_alnum(b) && b!='_' && b!='-' && b!='.' && b!='*' && b!='?' {return false}
+        }
+    }
+    true
+}
+priv fn match_component(pattern:str,value:str) -> bool {
+    let p=0u64
+    let v=0u64
+    let star:Option<u64>=.None
+    let match_at=0u64
+    while v<value.len() {
+        if p<pattern.len() && (pattern.byte(p)=='?' || pattern.byte(p)==value.byte(v)) {p+=1;v+=1}
+        else if p<pattern.len() && pattern.byte(p)=='*' {star=.Some(p);p+=1;match_at=v}
+        else if star is .Some(j) {match_at+=1u64;v=match_at;p=j+1u64}
+        else {return false}
+    }
+    while p<pattern.len() && pattern.byte(p)=='*' {p+=1}
+    p==pattern.len()
+}
+pub fn matches_member(pattern:str,path:str) -> bool {
+    if !valid_member_pattern(pattern) || !safe_relative(path) {return false}
+    let p=std.text.split(pattern,"/")
+    let v=std.text.split(path,"/")
+    if p.len()!=v.len() {return false}
+    for i in 0..p.len() {if !match_component(p[i],v[i]) {return false}}
+    true
+}
+pub fn graph_workspace(source:str) -> GraphWorkspace fails {ClosureFault} {
+    let ts=glex(source)?
+    let i=0u64
+    let toolchain=""
+    let members=Vec.new<str>()
+    let seen=Set.new<str>()
+    gexpect(ts,mut i,"word","Workspace")?
+    gexpect(ts,mut i,"symbol","{")?
+    while !gat(ts,i,"symbol","}") {
+        let key=gtake(ts,mut i,"word")?
+        if seen.contains(key) {fail refuse("duplicate workspace field $key")}
+        let _=seen.insert(key.clone())
+        gexpect(ts,mut i,"symbol",":")?
+        if key=="toolchain" {toolchain=gtake(ts,mut i,"string")?}
+        else if key=="members" {members=glist(ts,mut i,"string")?}
+        else {fail refuse("unsupported workspace field $key")}
+        gcom(ts,mut i)
+    }
+    gexpect(ts,mut i,"symbol","}")?
+    if i!=ts.len() || toolchain!="0.0.28" || members.len()==0 {fail refuse("workspace missing supported toolchain/member list")}
+    let patterns=Set.new<str>()
+    for p in members {
+        if !valid_member_pattern(p) || patterns.contains(p) {fail refuse("unsupported/duplicate workspace member pattern $p")}
+        let _=patterns.insert(p.clone())
+    }
+    GraphWorkspace{members,toolchain}
+}
+
+
+
+/// Full check-only metadata: host/capability/FFI fields are retained in their
+/// original committed manifests. These projections are used to compare the
+/// official compiler's resolved package set and locate pinned archives, not
+/// authorize translation or execute any package.
+@derive(std.Json)
+pub struct ArchivePin {
+    pub target:str
+    pub url:str
+    pub sha256:str
+}
+pub struct CheckedManifest {
+    pub name:str
+    pub deps:Vec<str>
+    pub external_deps:Vec<str>
+    pub allows_ffi:Vec<str>
+    pub declares_ffi:bool
+    pub archives:Vec<ArchivePin>
+}
+@derive(std.Json)
+pub struct LockedPackage {
+    pub name:str
+    pub url:str
+    pub version:str
+    @std.Json(rename:"ref")
+    pub reference:str
+    pub commit:str
+    pub hash:str
+    pub path:str
+    pub deps:Vec<str>
+    pub allow_ffi:bool
+}
+pub const CHECKED_PROVIDER_PIN:str="c3b7430d145ebedb7248e0b92a86780d14c8c211"
+pub const CHECKED_PROVIDER_URL:str="https://github.com/anomalyco/blood.git"
+
+priv fn unique_names(rows:Vec<str>) -> bool {
+    let seen=Set.new<str>()
+    for name in rows {
+        if !graph_package_name(name) || seen.contains(name) {return false}
+        let _=seen.insert(name.clone())
+    }
+    true
+}
+priv fn manifest_bool(ts:Vec<GToken>,mut i:u64) -> bool fails {ClosureFault} {
+    let text=gtake(ts,mut i,"word")?
+    if text=="true" {return true}
+    if text=="false" {return false}
+    fail refuse("expected literal boolean in package metadata")
+}
+priv fn checked_deps(ts:Vec<GToken>,mut i:u64) -> (Vec<str>,Vec<str>,Vec<str>) fails {ClosureFault} {
+    let rows=Vec.new<str>()
+    let external=Vec.new<str>()
+    let ffi=Vec.new<str>()
+    gexpect(ts,mut i,"symbol","[")?
+    while !gat(ts,i,"symbol","]") {
+        gexpect(ts,mut i,"word","Dep")?
+        gexpect(ts,mut i,"symbol","{")?
+        let seen=Set.new<str>()
+        let name=""
+        let provider=false
+        let allow=false
+        while !gat(ts,i,"symbol","}") {
+            let key=gtake(ts,mut i,"word")?
+            if seen.contains(key) {fail refuse("duplicate package dependency metadata")}
+            let _=seen.insert(key.clone())
+            gexpect(ts,mut i,"symbol",":")?
+            if key=="name" {name=gtake(ts,mut i,"string")?}
+            else if key=="source" {
+                gexpect(ts,mut i,"word",".Blood")?
+                provider=true
+            } else if key=="allow_ffi" {allow=manifest_bool(ts,mut i)?}
+            else if key=="caps" {let _=glist(ts,mut i,"word")?}
+            else {fail refuse("unsupported checked dependency field $key")}
+            gcom(ts,mut i)
+        }
+        gexpect(ts,mut i,"symbol","}")?
+        if !graph_package_name(name) {fail refuse("invalid checked dependency name")}
+        rows.push(name.clone())
+        if provider {external.push(name.clone())}
+        if allow {ffi.push(name.clone())}
+        gcom(ts,mut i)
+    }
+    gexpect(ts,mut i,"symbol","]")?
+    if !unique_names(rows) {fail refuse("duplicate checked dependency name")}
+    (rows,external,ffi)
+}
+priv fn checked_archives(ts:Vec<GToken>,mut i:u64) -> Vec<ArchivePin> fails {ClosureFault} {
+    let result=Vec.new<ArchivePin>()
+    let targets=Set.new<str>()
+    gexpect(ts,mut i,"symbol","[")?
+    while !gat(ts,i,"symbol","]") {
+        gexpect(ts,mut i,"word","Archive")?
+        gexpect(ts,mut i,"symbol","{")?
+        let seen=Set.new<str>()
+        let target=""
+        let url=""
+        let sha256=""
+        while !gat(ts,i,"symbol","}") {
+            let key=gtake(ts,mut i,"word")?
+            if seen.contains(key) {fail refuse("duplicate native archive field")}
+            let _=seen.insert(key.clone())
+            gexpect(ts,mut i,"symbol",":")?
+            if key=="target" {target=gtake(ts,mut i,"string")?}
+            else if key=="url" {url=gtake(ts,mut i,"string")?}
+            else if key=="sha256" {sha256=gtake(ts,mut i,"string")?}
+            else {fail refuse("unsupported native archive field")}
+            gcom(ts,mut i)
+        }
+        gexpect(ts,mut i,"symbol","}")?
+        if target=="" || targets.contains(target) || !url.starts_with("https://") || !lower_hex(sha256,64u64) {
+            fail refuse("invalid or ambiguous native archive pin")
+        }
+        let _=targets.insert(target.clone())
+        result.push(ArchivePin{target,url,sha256})
+        gcom(ts,mut i)
+    }
+    gexpect(ts,mut i,"symbol","]")?
+    result
+}
+priv fn checked_ffi(ts:Vec<GToken>,mut i:u64) -> (bool,Vec<ArchivePin>) fails {ClosureFault} {
+    if gat(ts,i,"word",".None") {i+=1;return (false,[])}
+    let wrapped=gat(ts,i,"word",".Some")
+    if wrapped {
+        i+=1
+        gexpect(ts,mut i,"symbol","{")?
+        gexpect(ts,mut i,"word","value")?
+        gexpect(ts,mut i,"symbol",":")?
+    }
+    gexpect(ts,mut i,"word","Ffi")?
+    gexpect(ts,mut i,"symbol","{")?
+    let seen=Set.new<str>()
+    let archives=Vec.new<ArchivePin>()
+    while !gat(ts,i,"symbol","}") {
+        let key=gtake(ts,mut i,"word")?
+        if !ident(key) || seen.contains(key) {fail refuse("duplicate native interface metadata")}
+        let _=seen.insert(key.clone())
+        gexpect(ts,mut i,"symbol",":")?
+        if key=="archives" {archives=checked_archives(ts,mut i)?}
+        else {skip_discovery_value(ts,mut i)?}
+        gcom(ts,mut i)
+    }
+    gexpect(ts,mut i,"symbol","}")?
+    if wrapped {gcom(ts,mut i);gexpect(ts,mut i,"symbol","}")?}
+    (true,archives)
+}
+pub fn checked_manifest(source:str,expected:str) -> CheckedManifest fails {ClosureFault} {
+    let ts=glex(source)?
+    let i=0u64
+    gexpect(ts,mut i,"word","Package")?
+    gexpect(ts,mut i,"symbol","{")?
+    let seen=Set.new<str>()
+    let name=""
+    let deps=Vec.new<str>()
+    let external_deps=Vec.new<str>()
+    let allows_ffi=Vec.new<str>()
+    let declares_ffi=false
+    let archives=Vec.new<ArchivePin>()
+    while !gat(ts,i,"symbol","}") {
+        let key=gtake(ts,mut i,"word")?
+        if !ident(key) || seen.contains(key) {fail refuse("duplicate or invalid checked package field")}
+        let _=seen.insert(key.clone())
+        gexpect(ts,mut i,"symbol",":")?
+        if key=="name" {name=gtake(ts,mut i,"string")?}
+        else if key=="deps" {
+            let (ds,es,fs)=checked_deps(ts,mut i)?
+            deps=ds;external_deps=es;allows_ffi=fs
+        } else if key=="ffi" {
+            let (ffi,pins)=checked_ffi(ts,mut i)?
+            declares_ffi=ffi;archives=pins
+        } else {skip_discovery_value(ts,mut i)?}
+        gcom(ts,mut i)
+    }
+    gexpect(ts,mut i,"symbol","}")?
+    if i!=ts.len() || name!=expected || !graph_package_name(name) {fail refuse("checked package name mismatch")}
+    CheckedManifest{name,deps,external_deps,allows_ffi,declares_ffi,archives}
+}
+/// The currently proven offline external provider is the exact official
+/// Blood source revision. Other providers/pins/lock grammars are explicit
+/// refusals rather than network fetches or guessed dependency identities.
+pub fn checked_lock(source:str,pin:str) -> Map<str,LockedPackage> fails {ClosureFault} {
+    let ts=glex(source)?
+    let i=0u64
+    let result=Map.new<str,LockedPackage>()
+    gexpect(ts,mut i,"word","Lock")?
+    gexpect(ts,mut i,"symbol","{")?
+    gexpect(ts,mut i,"word","deps")?
+    gexpect(ts,mut i,"symbol",":")?
+    gexpect(ts,mut i,"symbol","[")?
+    while !gat(ts,i,"symbol","]") {
+        gexpect(ts,mut i,"word","LockedDep")?
+        gexpect(ts,mut i,"symbol","{")?
+        let seen=Set.new<str>()
+        let name=""
+        let url=""
+        let version=""
+        let reference=""
+        let commit=""
+        let hash=""
+        let path=""
+        let deps=Vec.new<str>()
+        let allow_ffi=false
+        while !gat(ts,i,"symbol","}") {
+            let key=gtake(ts,mut i,"word")?
+            if seen.contains(key) {fail refuse("duplicate locked dependency field")}
+            let _=seen.insert(key.clone())
+            gexpect(ts,mut i,"symbol",":")?
+            if key=="name" {name=gtake(ts,mut i,"string")?}
+            else if key=="url" {url=gtake(ts,mut i,"string")?}
+            else if key=="version" {version=gtake(ts,mut i,"string")?}
+            else if key=="ref" {reference=gtake(ts,mut i,"string")?}
+            else if key=="commit" {commit=gtake(ts,mut i,"string")?}
+            else if key=="hash" {hash=gtake(ts,mut i,"string")?}
+            else if key=="path" {path=gtake(ts,mut i,"string")?}
+            else if key=="deps" {deps=glist(ts,mut i,"string")?}
+            else if key=="allow_ffi" {allow_ffi=manifest_bool(ts,mut i)?}
+            else {fail refuse("unsupported locked dependency field $key")}
+            gcom(ts,mut i)
+        }
+        gexpect(ts,mut i,"symbol","}")?
+        if !graph_package_name(name) || result.contains(name) || !unique_names(deps) ||
+           url!=CHECKED_PROVIDER_URL || commit!=pin || pin!=CHECKED_PROVIDER_PIN ||
+           version=="" || reference=="" || !safe_relative(path) ||
+           !hash.starts_with("blake3:") || !lower_hex(hash[7..hash.len()],64u64) {
+            fail refuse("unsupported or invalid offline locked dependency $name")
+        }
+        let _=result.insert(name.clone(),LockedPackage{name,url,version,reference,commit,hash,path,deps,allow_ffi})
+        gcom(ts,mut i)
+    }
+    gexpect(ts,mut i,"symbol","]")?
+    gcom(ts,mut i)
+    gexpect(ts,mut i,"symbol","}")?
+    if i!=ts.len() {fail refuse("extra locked manifest metadata")}
+    result
+}

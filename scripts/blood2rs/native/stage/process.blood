@@ -51,7 +51,7 @@ pub fn git_environment(home:str) -> Vec<str> {
      "GIT_CONFIG_COUNT=0","GIT_NO_LAZY_FETCH=1","GIT_ALLOW_PROTOCOL=",
      "GIT_PROTOCOL_FROM_USER=0","GIT_TERMINAL_PROMPT=0","GIT_OPTIONAL_LOCKS=0","GIT_PAGER=cat"]
 }
-priv fn git_command(git:Executable,repo:str,args:Vec<str>,home:str,limit:u64) -> std.sys.BytesOutput needs {std.sys.Process} fails {ClosureFault} {
+pub fn git_command(git:Executable,repo:str,args:Vec<str>,home:str,limit:u64) -> std.sys.BytesOutput needs {std.sys.Process} fails {ClosureFault} {
     let whole:Vec<str>=["--no-replace-objects","--no-pager","-C",repo.clone()]
     for a in args {whole.push(a.clone())}
     let out=invoke(git,whole,repo,git_environment(home),limit)?
@@ -68,10 +68,9 @@ pub fn snapshot(git:Executable,repo:str,spec:Spec,home:str) -> Vec<ManifestFile>
     if std.text.trim(head)!=spec.revision {fail refuse("Git HEAD differs from requested revision")}
     let tree=text_stdout(git_command(git,repo,["ls-tree","-rz",spec.revision.clone(),"--","${spec.package}/"],home,33554432u64)?)?
     if tree.len()==0 || tree.byte(tree.len()-1u64)!=0u8 {fail refuse("Git tree is empty or malformed")}
-    let rows=Vec.new<ManifestFile>()
+    let requests=Vec.new<(str,str)>()
     let seen=Set.new<str>()
     let pos=0u64
-    let total_bytes=0u64
     while pos<tree.len() {
         let end=std.text.find_byte_in(tree,pos,tree.len(),0u8)
         if end==pos || end>=tree.len() {fail refuse("malformed NUL Git tree record")}
@@ -86,15 +85,26 @@ pub fn snapshot(git:Executable,repo:str,spec:Spec,home:str) -> Vec<ManifestFile>
         let bits=std.text.split(raw[0..tab].clone()," ")
         if bits.len()!=3 || (bits[0]!="100644" && bits[0]!="100755") || bits[1]!="blob" ||
            !lower_hex(bits[2],spec.revision.len()) {fail refuse("non-regular Git Blood source $path")}
-        let obj=git_command(git,repo,["cat-file","blob",bits[2].clone()],home,16777216u64)?
-        let source=text_stdout(obj)?
-        total_bytes+=source.len()
-        if total_bytes>134217728u64 || rows.len()>=100000u64 {fail refuse("bounded source catalog limit exceeded")}
-        rows.push(ManifestFile{path:path.clone(),source,original_sha256:std.enc.hex_32(std.crypto.sha256(obj.stdout.view_of()))})
+        if requests.len()>=100000u64 {fail refuse("bounded source catalog entry limit exceeded")}
+        requests.push((path.clone(),bits[2].clone()))
         let _=seen.insert(path.clone())
     }
-    rows.sort_by(|a:ManifestFile,b:ManifestFile|->Ordering{a.path.cmp(b.path)})
     if !seen.contains("${spec.package}/package.blood") {fail refuse("pinned package manifest absent")}
+    let batch=git_batch_open(git,repo,home,spec.revision.len(),requests.len(),16777216u64,134217728u64)?
+    let work:Result<Vec<ManifestFile>,ClosureFault>=try {
+        let rows=Vec.new<ManifestFile>()
+        for (path,oid) in requests {
+            let data=git_batch_blob(mut batch,oid,path)?
+            let source=std.bytes.to_str(data.view_of()) ?? fail refuse("committed Blood source is not UTF-8: $path")
+            rows.push(ManifestFile{path:path.clone(),source,original_sha256:std.enc.hex_32(std.crypto.sha256(data.view_of()))})
+        }
+        rows
+    }
+    let rows=match move work {
+        .Ok(result)=>{git_batch_finish(move batch)?;result},
+        .Err(error)=>{git_batch_abort(move batch);fail error},
+    }
+    rows.sort_by(|a:ManifestFile,b:ManifestFile|->Ordering{a.path.cmp(b.path)})
     let after=text_stdout(git_command(git,repo,["rev-parse","--verify","HEAD"],home,4096u64)?)?
     if std.text.trim(after)!=spec.revision {fail refuse("Git HEAD changed during snapshot")}
     verify_executable(git)?

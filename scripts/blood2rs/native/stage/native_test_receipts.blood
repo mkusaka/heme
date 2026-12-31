@@ -1,0 +1,575 @@
+
+/// Read-only replay validator for a pinned native conversion and its
+/// independently executed original Blood + generated Rust test logs.
+/// No subprocess, source rewriting, compilation, or host execution.
+namespace heme_b2r_stage
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct ReceiptInput {pub path:str,pub sha256:str}
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct PairedTestInput {
+    pub version:u64
+    pub manifest:ReceiptInput
+    pub generated:ReceiptInput
+    pub audit:ReceiptInput
+    pub rust_list:ReceiptInput
+    pub rust_log:ReceiptInput
+    pub blood_result:ReceiptInput
+    pub source_receipt:ReceiptInput
+    pub stage_receipt:str
+    pub catalog:str
+    pub oracle_root:str
+    pub profile:str
+}
+@derive(std.Json)
+pub struct PairedTestIdentity {
+    pub test_title:str
+    pub canonical_test_name:str
+    pub source_file:str
+    pub checked_source_sha256:str
+    pub original_file_sha256:str
+    pub source_span_utf8:Vec<u64>
+    pub checked_span_utf8:Vec<u64>
+    pub original_test_span_sha256:str
+    pub rust_test_id:str=""
+    pub blood_test_id:str=""
+    pub blood_cases:u64=0
+    pub rust_result:str="passed"
+    pub blood_result:str="passed"
+}
+@derive(std.Json)
+pub struct PairedTestBudget {
+    pub item:str
+    pub source_file:str
+    pub source_sha256:str
+    pub original_file_sha256:str
+    pub arg_expr_id:u64
+    pub arg_span_utf8:Vec<u64>
+    pub max_heap_allocs:u64
+    pub rust_name:str
+}
+@derive(std.Json)
+pub struct PairedTestReceipt {
+    pub version:u64=1
+    pub origin:str="blood-native-paired-test-receipt"
+    pub status:str="verified-recorded-results"
+    pub execution_performed:bool=false
+    pub host_executed:bool=false
+    pub replay_only:bool=true
+    pub checked_workspace_sha256:str
+    pub oracle_workspace_sha256:str
+    pub compiler_sha:str
+    pub compiler_sha256:str
+    pub revision:str
+    pub semantic_exporter_sha256:str
+    pub syntax_exporter_sha256:str
+    pub native_emitter_sha256:str
+    pub manifest_sha256:str
+    pub generated_rust_sha256:str
+    pub audit_sha256:str
+    pub source_receipt_sha256:str
+    pub stage_receipt_sha256:str
+    pub catalog_sha256:str
+    pub rust_list_sha256:str
+    pub rust_log_sha256:str
+    pub blood_result_sha256:str
+    pub profile:str
+    pub recorded_blood_engine:str
+    pub actual_test_count:u64
+    pub identical_checked_names:u64
+    pub rust_passed:u64
+    pub blood_passed:u64
+    pub blood_cached:u64=0
+    pub projected_budget_guards:u64
+    pub tests:Vec<PairedTestIdentity>
+    pub guards:Vec<PairedTestBudget>
+    pub allocation_scope:str="recorded test-only allocation guards, not universal production allocation equivalence"
+    pub proof_scope:str="pinned receipt/source identity and recorded outcomes; not a new test execution or independent authentication of the runner"
+}
+priv fn read_receipt_input(x:ReceiptInput) -> str needs {std.sys.Fs} fails {ClosureFault} {
+    read_pinned(x.path,x.sha256)?
+}
+priv fn checked_digest(v:std.json.Value,key:str) -> str fails {ClosureFault} {
+    let x=pipe_str(v,key)?
+    if !lower_hex(x,64u64) {fail refuse("invalid receipt digest $key")}
+    x
+}
+priv fn receipt_hashes(rows:Vec<std.json.Value>) -> Map<str,str> fails {ClosureFault} {
+    let out=Map.new<str,str>()
+    for row in rows {
+        let path=pipe_str(row,"path")?
+        if !safe_relative(path) || !path.ends_with(".blood") || out.contains(path) {fail refuse("invalid/duplicate receipt source $path")}
+        let _=out.insert(path.clone(),checked_digest(row,"sha256")?)
+    }
+    out
+}
+priv fn same_receipt_hashes(a:Map<str,str>,b:Map<str,str>) -> bool {
+    if a.len()!=b.len() {return false}
+    for key in a.keys() {
+        if a.get_cloned(key)!=b.get_cloned(key) {return false}
+    }
+    true
+}
+priv fn replay_workspace_digest(root:str) -> str needs {std.sys.Fs} fails {ClosureFault} {
+    if !safe_directory(root) {fail refuse("unsafe receipt workspace")}
+    let rows=Vec.new<FileHash>()
+    collect_digests(root,"",0u64,mut rows)?
+    if rows.len()==0u64 {fail refuse("empty receipt workspace")}
+    rows.sort_by(|a:FileHash,b:FileHash|->Ordering{a.path.cmp(b.path)})
+    let raw="{"
+    for i in 0..rows.len() {
+        if i>0u64 {
+            if rows[i-1u64].path==rows[i].path {fail refuse("duplicate workspace path")}
+            raw.push(",")
+        }
+        raw.push(std.json.encode(rows[i].path));raw.push(":");raw.push(std.json.encode(rows[i].sha256))
+    }
+    raw.push("}")
+    sha(raw)
+}
+priv fn checked_catalog_materialization(stage:LiveReport,catalog:Catalog,staged:Map<str,str>,original:Map<str,str>) fails {ClosureFault} {
+    validate_catalog(catalog)?
+    if std.json.encode(stage.spec)!=std.json.encode(catalog.spec) || stage.revision!=catalog.spec.revision ||
+       stage.files.len()!=staged.len() || staged.len()!=original.len() || stage.files.len()==0u64 {
+        fail refuse("stage/catalog source or spec differs")
+    }
+    // Independently reconstruct the exact byte-preserving masks.
+    let replay=Selection{}
+    let seen=Set.new<str>()
+    for f in stage.files {
+        if !safe_relative(f.path) || seen.contains(f.path) {fail refuse("duplicate staged source")}
+        let _=seen.insert(f.path.clone())
+        if staged.get_cloned(f.path)!=.Some(f.staged_sha256.clone()) || original.get_cloned(f.path)!=.Some(f.original_sha256.clone()) ||
+           sha(f.source)!=f.staged_sha256 || f.bytes!=f.source.len() {fail refuse("stage source digest differs ${f.path}")}
+        let i=file_index(catalog,f.path) ?? fail refuse("stage source not in original catalog ${f.path}")
+        let raw=catalog.files[i]
+        if raw.original_sha256!=f.original_sha256 || sha(raw.source)!=f.original_sha256 || raw.source.len()!=f.bytes {
+            fail refuse("original source receipt differs ${f.path}")
+        }
+        if f.root {replay.whole.push(f.path.clone())}
+        for d in f.declarations {
+            if d.path!=f.path || !contains_decl(raw.declarations,d) || contains_decl(replay.selected,d) {
+                fail refuse("unknown/duplicate staged declaration ${f.path}")
+            }
+            replay.selected.push(d.clone())
+        }
+    }
+    let reproduced=materialize(catalog,replay)?
+    if std.json.encode(reproduced)!=std.json.encode(stage.files) {fail refuse("staged source masks not reproduced from original catalog")}
+}
+priv fn find_staged_file(stage:LiveReport,path:str) -> Option<StagedFile> {
+    for f in stage.files {if f.path==path {return .Some(f.clone())}}
+    .None
+}
+priv fn checked_declaration(facts:std.json.Value,file:str,name:str,kind:str,start:u64,end:u64,src:str) -> u64 fails {ClosureFault} {
+    let typed:Option<u64>=.None
+    let checked:Option<u64>=.None
+    for a in pipe_rows(facts,"declarations")? {
+        if pipe_str(a,"caller")?!=name {continue}
+        let phase=pipe_str(a,"phase")?
+        if pipe_str(a,"kind")?!=kind || pipe_str(a,"file")?!=file || pipe_str(a,"body")?!="$name#cfg" {
+            fail refuse("checked declaration identity differs $name")
+        }
+        pipe_range(a,src,false)?
+        let lo=pipe_u64(a,"start")?
+        if lo>start || pipe_u64(a,"end")?!=end {fail refuse("checked declaration span differs $name")}
+        if kind=="test" && (pipe_rows(a,"params")?.len()!=0u64 || pipe_rows(a,"fails")?.len()!=0u64 || pipe_str(a,"result")?!="()") {
+            fail refuse("unsupported checked test signature $name")
+        }
+        if phase=="typed" {
+            if typed is .Some(_) {fail refuse("duplicate typed declaration $name")}
+            typed=.Some(lo)
+        } else if phase=="checked" {
+            if checked is .Some(_) {fail refuse("duplicate checked declaration $name")}
+            checked=.Some(lo)
+        } else {fail refuse("unexpected declaration phase $name")}
+    }
+    if typed is .None || checked!=typed {fail refuse("no exact paired checked declaration $name")}
+    let n=0u64
+    for b in pipe_rows(facts,"checked_bodies")? {
+        if pipe_str(b,"caller")?!=name {continue}
+        let _=pipe_rows(b,"loans")?;let _=pipe_rows(b,"drops")?
+        n+=1u64
+    }
+    if n!=1u64 {fail refuse("missing/duplicate checked ownership body $name")}
+    checked ?? fail refuse("checked declaration absent")
+}
+priv fn checked_test_rows(syntax:std.json.Value,facts:std.json.Value,f:StagedFile,raw:SourceFile,mut tests:Vec<PairedTestIdentity>) fails {ClosureFault} {
+    let exprs=pipe_rows(syntax,"expressions")?
+    for d in pipe_rows(syntax,"declarations")? {
+        if pipe_str(d,"kind")?!="test" {continue}
+        let title=pipe_str(d,"name")?
+        let name=pipe_str(d,"canonical")?
+        let ns=pipe_str(d,"ns")?
+        let expected=if ns=="" {title.clone()}else{"$ns.$title"}
+        if name=="" || name!=expected || tests.any(|x| x.canonical_test_name==name) {fail refuse("ambiguous original test identity $name")}
+        let lo=pipe_u64(d,"start")?;let hi=pipe_u64(d,"end")?
+        pipe_range(d,f.source,false)?
+        let root=pipe_u64(d,"root")?
+        if root>=exprs.len() || pipe_u64(exprs[root],"start")?<lo || pipe_u64(exprs[root],"end")?>hi {
+            fail refuse("original test body not in declaration")
+        }
+        let checked=checked_declaration(facts,f.path,name,"test",lo,hi,f.source)?
+        if checked>=hi || !boundary(raw.source,checked) || !boundary(raw.source,lo) || !boundary(raw.source,hi) ||
+            f.source[checked..hi]!=raw.source[checked..hi] {fail refuse("original test bytes changed $name")}
+        if !f.root {
+            let n=0u64
+            for a in f.declarations {
+                if a.kind=="test" && a.path==f.path && a.ns==ns && a.name==title && a.start<=lo && a.end==hi {n+=1u64}
+            }
+            if n!=1u64 {fail refuse("masked test not selected from original catalog $name")}
+        }
+        tests.push(PairedTestIdentity{test_title:title,canonical_test_name:name,source_file:f.path.clone(),
+            checked_source_sha256:f.staged_sha256.clone(),original_file_sha256:f.original_sha256.clone(),
+            source_span_utf8:[lo,hi],checked_span_utf8:[checked,hi],original_test_span_sha256:sha(raw.source[lo..hi].clone())})
+    }
+}
+
+// Decode only a single ordinary Rust string literal; never evaluate code.
+priv fn hex_digit(b:u8) -> u64 fails {ClosureFault} {
+    if b>='0' && b<='9' {return (b-'0').to_u64()}
+    if b>='a' && b<='f' {return (b-'a').to_u64()+10u64}
+    if b>='A' && b<='F' {return (b-'A').to_u64()+10u64}
+    fail refuse("invalid Rust literal hex digit")
+}
+priv fn unicode_bytes(mut out:std.bytes.Bytes,n:u64) fails {ClosureFault} {
+    if n>0x10ffffu64 || n>=0xd800u64 && n<=0xdfffu64 {fail refuse("invalid Rust literal Unicode scalar")}
+    if n<0x80u64 {out.push_byte(n.to_u8())}
+    else if n<0x800u64 {
+        out.push_byte((0xc0u64 | (n>>6u64)).to_u8());out.push_byte((0x80u64 | (n&63u64)).to_u8())
+    } else if n<0x10000u64 {
+        out.push_byte((0xe0u64 | (n>>12u64)).to_u8());out.push_byte((0x80u64 | ((n>>6u64)&63u64)).to_u8());out.push_byte((0x80u64 | (n&63u64)).to_u8())
+    } else {
+        out.push_byte((0xf0u64 | (n>>18u64)).to_u8());out.push_byte((0x80u64 | ((n>>12u64)&63u64)).to_u8())
+        out.push_byte((0x80u64 | ((n>>6u64)&63u64)).to_u8());out.push_byte((0x80u64 | (n&63u64)).to_u8())
+    }
+}
+priv fn rust_doc_string(raw:str) -> str fails {ClosureFault} {
+    if raw.len()<2u64 || raw.byte(0)!='"' || raw.byte(raw.len()-1u64)!='"' {fail refuse("invalid generated Rust test doc literal")}
+    let n=raw.len()-1u64
+    let out=std.bytes.Bytes.with_capacity(raw.len())
+    let i=1u64
+    while i<n {
+        let b=raw.byte(i);i+=1u64
+        if b=='"' || b<32u8 || b==127u8 {fail refuse("invalid raw Rust doc byte")}
+        if b!='\\' {out.push_byte(b);continue}
+        if i>=n {fail refuse("truncated Rust doc escape")}
+        let k=raw.byte(i);i+=1u64
+        match k {
+            '"' => out.push_byte('"')
+            '\\' => out.push_byte('\\')
+            'n' => out.push_byte(10u8)
+            'r' => out.push_byte(13u8)
+            't' => out.push_byte(9u8)
+            '0' => out.push_byte(0u8)
+            'x' => {
+                if i+2u64>n {fail refuse("truncated Rust hexadecimal doc escape")}
+                let a=hex_digit(raw.byte(i))?*16u64+hex_digit(raw.byte(i+1u64))?
+                if a>=128u64 {fail refuse("non-ASCII Rust byte escape")}
+                out.push_byte(a.to_u8());i+=2u64
+            }
+            'u' => {
+                if i>=n || raw.byte(i)!='{' {fail refuse("invalid Rust Unicode doc escape")}
+                i+=1u64
+                let x=0u64;let digits=0u64
+                while i<n && raw.byte(i)!='}' {
+                    if digits>=6u64 {fail refuse("overlong Rust Unicode doc escape")}
+                    x=x*16u64+hex_digit(raw.byte(i))?;i+=1u64;digits+=1u64
+                }
+                if digits==0u64 || i>=n || raw.byte(i)!='}' {fail refuse("truncated Rust Unicode doc escape")}
+                i+=1u64;unicode_bytes(mut out,x)?
+            }
+            _ => fail refuse("unsupported generated Rust doc escape")
+        }
+    }
+    std.bytes.to_str(out.view_of()) ?? fail refuse("invalid decoded Rust doc UTF-8")
+}
+priv fn generated_test_names(rust:str,mut tests:Vec<PairedTestIdentity>) -> Set<str> fails {ClosureFault} {
+    let lines=std.text.split(rust,"\n")
+    if lines.len()<2u64 || !lines[0].starts_with("// Blood-native blood2rs output;") || lines[1]!="#![forbid(unsafe_code)]" {
+        fail refuse("unexpected generated Rust header")
+    }
+    let ids=Set.new<str>()
+    let seen=Set.new<str>()
+    for i in 0..lines.len() {
+        if lines[i]!="#[test]" {continue}
+        if i+2u64>=lines.len() || !lines[i+1u64].starts_with("#[doc = ") || !lines[i+1u64].ends_with("]") ||
+           !lines[i+2u64].starts_with("fn ") || !lines[i+2u64].ends_with("() {") {
+            fail refuse("missing generated original test doc/ID")
+        }
+        let doc=lines[i+1u64]
+        let name=rust_doc_string(doc[8..doc.len()-1u64].clone())?
+        let f=lines[i+2u64]
+        let id=f[3..f.len()-4u64].clone()
+        if !ident(id) || !id.starts_with("b2r_test_") || ids.contains(id) || seen.contains(name) {
+            fail refuse("duplicate/unexpected generated test identity")
+        }
+        let found=0u64
+        for j in 0..tests.len() {
+            if tests[j].canonical_test_name!=name {continue}
+            tests[j].rust_test_id=id.clone();found+=1u64
+        }
+        if found!=1u64 {fail refuse("generated Rust test not an exact original $name")}
+        let _=ids.insert(id);let _=seen.insert(name)
+    }
+    if tests.len()==0u64 || ids.len()!=tests.len() {fail refuse("omitted generated original tests")}
+    ids
+}
+priv fn rust_list_exact(raw:str,ids:Set<str>) fails {ClosureFault} {
+    let seen=Set.new<str>();let summary=0u64
+    let n=ids.len()
+    for line in std.text.split(raw,"\n") {
+        if line=="" {continue}
+        if line=="$n tests, 0 benchmarks" || n==1u64 && line=="1 test, 0 benchmarks" {
+            if seen.len()!=n || summary!=0u64 {fail refuse("Rust listing summary order differs")}
+            summary+=1u64;continue
+        }
+        if summary!=0u64 || !line.ends_with(": test") {fail refuse("unexpected Rust test listing row")}
+        let id=line[0..line.len()-6u64].clone()
+        if !ids.contains(id) || !seen.insert(id) {fail refuse("unexpected/duplicate Rust test listed")}
+    }
+    if n==0u64 || summary!=1u64 || seen.len()!=n {fail refuse("Rust test listing incomplete")}
+}
+priv fn seconds_suffix(raw:str) -> bool {
+    if raw.len()<2u64 || !raw.ends_with("s") {return false}
+    let n=raw.len()-1u64
+    let dot=false
+    for i in 0..n {
+        let b=raw.byte(i)
+        if b=='.' {if dot || i==0u64 || i+1u64==n {return false};dot=true}
+        else if !std.text.is_ascii_digit(b) {return false}
+    }
+    true
+}
+priv fn rust_passes_exact(raw:str,ids:Set<str>) fails {ClosureFault} {
+    let seen=Set.new<str>();let running=0u64;let summary=0u64
+    let n=ids.len()
+    let prefix="test result: ok. $n passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in "
+    for line in std.text.split(raw,"\n") {
+        if line=="" {continue}
+        if line=="running $n tests" || n==1u64 && line=="running 1 test" {
+            if seen.len()!=0u64 || summary!=0u64 {fail refuse("Rust result order differs")}
+            running+=1u64;continue
+        }
+        if line.starts_with(prefix) {
+            if running!=1u64 || seen.len()!=n || !seconds_suffix(line[prefix.len()..line.len()].clone()) {fail refuse("invalid Rust result summary")}
+            summary+=1u64;continue
+        }
+        if running!=1u64 || summary!=0u64 || line.len()<=12u64 || !line.starts_with("test ") || !line.ends_with(" ... ok") {
+            fail refuse("unexpected or unsuccessful Rust test result")
+        }
+        let id=line[5..line.len()-7u64].clone()
+        if !ids.contains(id) || !seen.insert(id) {fail refuse("unexpected/duplicate Rust test pass")}
+    }
+    if n==0u64 || running!=1u64 || summary!=1u64 || seen.len()!=n {fail refuse("Rust test execution incomplete")}
+}
+priv fn blood_exact(raw:std.json.Value,release:bool,mut tests:Vec<PairedTestIdentity>) -> str fails {ClosureFault} {
+    let engine=if release {"release"}else{"native"}
+    let n=tests.len()
+    if n==0u64 || pipe_str(raw,"route")?!="query-v2" || pipe_str(raw,"scope")?!="Workspace" ||
+       !pipe_bool(raw,"ok")? || pipe_bool(raw,"release")?!=release || pipe_str(raw,"requested_engine")?!=engine ||
+       pipe_bool(raw,"listing")? || checked_digest(raw,"head")?!=checked_digest(raw,"evaluated")? ||
+       !lower_hex(pipe_str(raw,"compiler_hash")?,64u64) ||
+       pipe_rows(raw,"refusals")?.len()!=0u64 || pipe_rows(raw,"exclusions")?.len()!=0u64 {
+        fail refuse("unexpected original Blood test-run envelope")
+    }
+    for k in ["picked","executed","passed"] {if pipe_u64(raw,k)?!=n {fail refuse("original Blood count differs $k")}}
+    for k in ["listed","cached","failed","skipped","refused","omitted","exit_code"] {
+        if pipe_u64(raw,k)?!=0u64 {fail refuse("incomplete/cached original Blood result $k")}
+    }
+    let choices=pipe_rows(raw,"choices")?
+    if choices.len()!=n {fail refuse("original Blood test result count differs")}
+    let seen=Set.new<str>();let def_ids=Set.new<str>()
+    for row in choices {
+        let name=pipe_str(row,"name")?;let file=pipe_str(row,"path")?
+        let id=pipe_str(row,"id")?
+        if !safe_relative(file) || name=="" || id=="" || seen.contains(name) || def_ids.contains(id) ||
+           pipe_str(row,"engine")?!=engine || pipe_bool(row,"cached")? || pipe_str(row,"refusal")?!="" ||
+           pipe_u64(row,"cases")?!=1u64 || pipe_u64(row,"first")?!=0u64 || pipe_rows(row,"widths")?.len()!=0u64 ||
+           pipe_u64(row,"depth")?!=0u64 || pipe_str(row,"reason")?!="Direct" ||
+           pipe_str(row,"tier")?!="Pure" || pipe_bool(row,"process")? || pipe_bool(row,"tape")? ||
+           pipe_bool(row,"fibers")? || pipe_bool(row,"replay_passed")? {
+            fail refuse("unexpected/cached/non-pure original Blood test $name")
+        }
+        let obs=row.get_view("observation") ?? fail refuse("missing original Blood observation")
+        if pipe_str(obs,"engine")?!=engine || pipe_str(obs,"stop")?!="Complete" || pipe_u64(obs,"ran")?!=1u64 || pipe_bool(obs,"budget_reached")? {
+            fail refuse("original Blood test did not complete $name")
+        }
+        let found=0u64
+        for i in 0..tests.len() {
+            if tests[i].canonical_test_name!=name || tests[i].source_file!=file {continue}
+            tests[i].blood_test_id=id.clone();tests[i].blood_cases=1u64;found+=1u64
+        }
+        if found!=1u64 {fail refuse("unexpected original Blood test name/path $name")}
+        let _=seen.insert(name);let _=def_ids.insert(id)
+    }
+    if seen.len()!=n {fail refuse("omitted original Blood tests")}
+    engine
+}
+
+
+priv fn paired_budget_rows(audit:std.json.Value,roots:Vec<str>,projected:Vec<PipelineBudget>,source_hashes:Map<str,str>,original_hashes:Map<str,str>,conv:std.json.Value,rust:str) -> Vec<PairedTestBudget> fails {ClosureFault} {
+    verify_generated_budgets(audit,roots,projected,rust)?
+    let old=pipe_rows(conv,"allocation_guard_identities")?
+    if old.len()!=projected.len() {fail refuse("conversion budget receipt count differs")}
+    let guards=Vec.new<PairedTestBudget>()
+    let rows=pipe_rows(audit,"test_budgets")?
+    for i in 0..projected.len() {
+        let b=projected[i];let row=old[i]
+        if pipe_str(row,"source")?!=b.source || pipe_str(row,"canonical")?!=b.canonical ||
+           pipe_u64(row,"arg_expr_id")?!=b.arg_expr_id || pipe_u64(row,"arg_start")?!=b.arg_start ||
+           pipe_u64(row,"arg_end")?!=b.arg_end || pipe_u64(row,"max_heap_allocs")?!=b.max_heap_allocs {
+            fail refuse("conversion budget receipt differs from actual projected source")
+        }
+        let label=if roots.contains(b.canonical) {b.canonical.clone()}else{"${b.source}::${b.canonical}"}
+        for a in rows {
+            if pipe_str(a,"item")?!=label {continue}
+            guards.push(PairedTestBudget{item:label.clone(),source_file:b.source.clone(),source_sha256:source_hashes.get_cloned(b.source) ?? fail refuse("unknown budget source"),
+                original_file_sha256:original_hashes.get_cloned(b.source) ?? fail refuse("unknown original budget source"),arg_expr_id:b.arg_expr_id,arg_span_utf8:[b.arg_start,b.arg_end],
+                max_heap_allocs:b.max_heap_allocs,rust_name:pipe_str(a,"rust_name")?})
+        }
+    }
+    if guards.len()!=projected.len() {fail refuse("incomplete budget mapping")}
+    guards
+}
+/// Consume only read-only files. This validates exact recorded output and
+/// source evidence; it cannot attest to the authenticity of the executor.
+pub fn verify_paired_tests(input:PairedTestInput) -> PairedTestReceipt needs {std.sys.Fs} fails {ClosureFault} {
+    if input.version!=1u64 || input.profile!="dev" && input.profile!="release" {fail refuse("unsupported paired receipt profile/version")}
+    let manifest_raw=read_receipt_input(input.manifest)?
+    let _=pipe_json(manifest_raw)?
+    let manifest=(try std.json.decode<PipelineManifest>(manifest_raw)).ok() ?? fail refuse("invalid conversion manifest")
+    let generated=read_receipt_input(input.generated)?
+    let audit=pipe_json(read_receipt_input(input.audit)?)?
+    let conv=pipe_json(read_receipt_input(input.source_receipt)?)?
+    if manifest.version!=1u64 || manifest.exporter_sha256!=manifest.semantic_exporter_sha256 ||
+       manifest.semantic_exporter_sha256!=pipeline_semantic_elf || manifest.syntax_exporter_sha256!=pipeline_syntax_elf ||
+       !lower_hex(manifest.workspace_sha256,64u64) || pipe_u64(conv,"version")?!=1u64 ||
+       pipe_str(conv,"origin")?!="blood-native-conversion" || pipe_str(conv,"status")?!="translated" ||
+       pipe_bool(conv,"rust_checked")? || pipe_bool(conv,"tests_executed")? || pipe_bool(conv,"host_executed")? ||
+       pipe_str(conv,"compiler_sha")?!=pipeline_pin || checked_digest(conv,"adapter_patch_sha256")?!=pipeline_patch ||
+       checked_digest(conv,"manifest_sha256")?!=input.manifest.sha256 || checked_digest(conv,"generated_rust_sha256")?!=input.generated.sha256 ||
+       checked_digest(conv,"audit_sha256")?!=input.audit.sha256 || checked_digest(conv,"workspace_sha256")?!=manifest.workspace_sha256 ||
+       checked_digest(conv,"semantic_exporter_sha256")?!=manifest.semantic_exporter_sha256 ||
+       checked_digest(conv,"syntax_exporter_sha256")?!=manifest.syntax_exporter_sha256 {
+        fail refuse("paired evidence not bound to the actual pinned conversion")
+    }
+    let compiler=checked_digest(conv,"compiler_sha256")?
+    let emitter=checked_digest(conv,"native_emitter_sha256")?
+    if compiler!=pipeline_compiler_elf || emitter!=pipeline_emitter_elf {
+        fail refuse("recorded conversion binary identities differ from reviewed pipeline")
+    }
+    let revision=pipe_str(conv,"revision")?
+    if !lower_hex(revision,40u64) {fail refuse("invalid original revision")}
+    let stage_sha=checked_digest(conv,"stage_receipt_sha256")?
+    let stage_raw=read_pinned(input.stage_receipt,stage_sha)?
+    let stage_dom=pipe_json(stage_raw)?
+    let stage=(try std.json.decode<LiveReport>(stage_raw)).ok() ?? fail refuse("invalid checked stage receipt")
+    if pipe_u64(stage_dom,"version")?!=1u64 || pipe_str(stage_dom,"origin")?!="live-official-check" ||
+       !pipe_bool(stage_dom,"checked_live")? || stage.compiler_sha!=pipeline_pin || stage.compiler_sha256!=compiler ||
+       stage.git_sha256!=checked_digest(conv,"git_sha256")? || stage.revision!=revision || stage.spec.revision!=revision ||
+       stage.checks.len()!=pipe_u64(conv,"stage_checks")? || stage.checks.len()==0u64 ||
+       !lower_hex(stage.catalog_sha256,64u64) || !lower_hex(stage.workspace_sha256,64u64) || !lower_hex(stage.package_manifest_sha256,64u64) {
+        fail refuse("stage receipt is not the actual checked conversion input")
+    }
+    let catalog_raw=read_pinned(input.catalog,stage.catalog_sha256)?
+    let _=pipe_json(catalog_raw)?
+    let catalog=(try std.json.decode<Catalog>(catalog_raw)).ok() ?? fail refuse("invalid original source catalog")
+    if catalog.indexer_sha256!=manifest.syntax_exporter_sha256 {fail refuse("original catalog reader pin differs")}
+    let staged=receipt_hashes(pipe_rows(conv,"sources")?)?
+    let originals=receipt_hashes(pipe_rows(conv,"original_sources")?)?
+    checked_catalog_materialization(stage,catalog,staged,originals)?
+    let checks=pipe_rows(stage_dom,"checks")?
+    let stage_dir=parent_of(input.stage_receipt)?
+    for i in 0..checks.len() {
+        if pipe_u64(checks[i],"index")?!=i {fail refuse("invalid actual stage check receipt")}
+        let raw=read_pinned("$stage_dir/check-$i.json",checked_digest(checks[i],"check_sha256")?)?
+        let _=verified_file_bytes("$stage_dir/check-$i.stderr",checked_digest(checks[i],"stderr_sha256")?,134217728u64)?
+        let verdict=read_check(raw)?
+        if verdict.ok!=(pipe_u64(checks[i],"exit_code")?==0u64) {fail refuse("recorded official stage check exit differs from actual JSON")}
+    }
+    let last=checks[checks.len()-1u64]
+    if pipe_u64(last,"exit_code")?!=0u64 || !same_receipt_hashes(staged,receipt_hashes(pipe_rows(last,"stage_files")?)?) {
+        fail refuse("final official check input differs from conversion sources")
+    }
+    if replay_workspace_digest(manifest.workspace_root)?!=manifest.workspace_sha256 ||
+       replay_workspace_digest(input.oracle_root)?!=stage.workspace_sha256 {fail refuse("conversion/original oracle workspace changed")}
+    let package=stage.spec.package
+    let source_package=read_pinned("${manifest.workspace_root}/$package/package.blood",stage.package_manifest_sha256)?
+    let oracle_package=read_pinned("${input.oracle_root}/$package/package.blood",stage.package_manifest_sha256)?
+    if source_package!=oracle_package {fail refuse("original oracle package differs")}
+    leaf_manifest(oracle_package,stage.spec.ns)?
+    let seen=Set.new<str>();let tests=Vec.new<PairedTestIdentity>();let budgets=Vec.new<PipelineBudget>()
+    let authored=Vec.new<PipelineDeclaration>()
+    for f in manifest.files {
+        if !safe_relative(f.relative) || seen.contains(f.relative) || f.source!="${manifest.workspace_root}/${f.relative}" {fail refuse("invalid/duplicate conversion source path")}
+        let _=seen.insert(f.relative.clone())
+        let sha_source=staged.get_cloned(f.relative) ?? fail refuse("unknown conversion source")
+        let src=read_pinned(f.source,sha_source)?
+        if src!=read_pinned("${input.oracle_root}/${f.relative}",sha_source)? {fail refuse("original oracle source differs")}
+        let sr=pipe_json(read_pinned(f.syntax,f.syntax_sha256)?)?
+        let fa=pipe_json(read_pinned(f.facts,f.facts_sha256)?)?
+        syntax_identity(sr,f.relative,src,sha_source)?
+        if pipe_u64(fa,"version")?!=1u64 || pipe_u64(fa,"schema")?!=2u64 || pipe_str(fa,"compiler_sha")?!=pipeline_pin ||
+           pipe_str(fa,"source_file")?!=f.relative || checked_digest(fa,"source_sha256")?!=sha_source ||
+           checked_digest(fa,"workspace_sha256")?!=manifest.workspace_sha256 || checked_digest(fa,"exporter_sha256")?!=manifest.semantic_exporter_sha256 ||
+           checked_digest(fa,"adapter_patch_sha256")?!=pipeline_patch {
+            fail refuse("checked facts do not belong to exact conversion source")
+        }
+        let index=file_index(catalog,f.relative) ?? fail refuse("missing original test catalog file")
+        let staged_file=find_staged_file(stage,f.relative) ?? fail refuse("missing staged source")
+        if staged_file.source!=src {fail refuse("staged source changed")}
+        checked_test_rows(sr,fa,staged_file,catalog.files[index],mut tests)?
+        for authored_decl in projected_declarations(sr,staged_file)? {authored.push(authored_decl.clone())}
+        let actual=projected_budgets(sr,staged_file)?
+        for b in actual {
+            let source=staged_file.source
+            let raw=catalog.files[index].source
+            if source[b.arg_start..b.arg_end]!=raw[b.arg_start..b.arg_end] {fail refuse("original budget expression was changed")}
+            let found=0u64
+            for d in pipe_rows(sr,"declarations")? {
+                if pipe_str(d,"canonical")?!=b.canonical || pipe_str(d,"kind")?!="fn" {continue}
+                let _=checked_declaration(fa,f.relative,b.canonical,"fn",pipe_u64(d,"start")?,pipe_u64(d,"end")?,src)?
+                found+=1u64
+            }
+            if found!=1u64 {fail refuse("budget owner not exactly checked")}
+            budgets.push(b.clone())
+        }
+    }
+    if seen.len()!=staged.len() || authored.len()!=pipe_u64(conv,"declarations")? {fail refuse("partial manifest conversion")}
+    let expected=expected_root_labels(authored)?
+    let (roots,runtime)=audit_roots(audit,manifest,expected)?
+    if runtime!=list_strings(conv,"runtime_crates")? {fail refuse("conversion runtime identity differs")}
+    for t in tests {
+        if !roots.contains(t.canonical_test_name) && !roots.contains("${t.source_file}::${t.canonical_test_name}") {
+            fail refuse("checked original test omitted from conversion audit")
+        }
+    }
+    let ids=generated_test_names(generated,mut tests)?
+    rust_list_exact(read_receipt_input(input.rust_list)?,ids)?
+    rust_passes_exact(read_receipt_input(input.rust_log)?,ids)?
+    let engine=blood_exact(pipe_json(read_receipt_input(input.blood_result)?)?,input.profile=="release",mut tests)?
+    let guards=paired_budget_rows(audit,roots,budgets,staged,originals,conv,generated)?
+    for x in [input.manifest.clone(),input.generated.clone(),input.audit.clone(),input.rust_list.clone(),input.rust_log.clone(),input.blood_result.clone(),input.source_receipt.clone()] {
+        let _=verified_file_bytes(x.path,x.sha256,268435456u64)?
+    }
+    let _=verified_file_bytes(input.stage_receipt,stage_sha,268435456u64)?
+    let _=verified_file_bytes(input.catalog,stage.catalog_sha256,268435456u64)?
+    for f in manifest.files {
+        let _=verified_file_bytes(f.syntax,f.syntax_sha256,268435456u64)?
+        let _=verified_file_bytes(f.facts,f.facts_sha256,268435456u64)?
+    }
+    if replay_workspace_digest(manifest.workspace_root)?!=manifest.workspace_sha256 ||
+       replay_workspace_digest(input.oracle_root)?!=stage.workspace_sha256 {fail refuse("receipt workspace changed during validation")}
+    tests.sort_by(|a:PairedTestIdentity,b:PairedTestIdentity|->Ordering{a.canonical_test_name.cmp(b.canonical_test_name)})
+    let count=tests.len()
+    PairedTestReceipt{checked_workspace_sha256:manifest.workspace_sha256,oracle_workspace_sha256:stage.workspace_sha256,compiler_sha:pipeline_pin,
+        compiler_sha256:compiler,revision,semantic_exporter_sha256:manifest.semantic_exporter_sha256,syntax_exporter_sha256:manifest.syntax_exporter_sha256,
+        native_emitter_sha256:emitter,manifest_sha256:input.manifest.sha256.clone(),generated_rust_sha256:input.generated.sha256.clone(),audit_sha256:input.audit.sha256.clone(),
+        source_receipt_sha256:input.source_receipt.sha256.clone(),stage_receipt_sha256:stage_sha,catalog_sha256:stage.catalog_sha256,
+        rust_list_sha256:input.rust_list.sha256.clone(),rust_log_sha256:input.rust_log.sha256.clone(),blood_result_sha256:input.blood_result.sha256.clone(),
+        profile:input.profile.clone(),recorded_blood_engine:engine,actual_test_count:count,identical_checked_names:count,rust_passed:count,blood_passed:count,
+        projected_budget_guards:guards.len(),tests,guards}
+}

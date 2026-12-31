@@ -1,7 +1,10 @@
 # Blood-native blood2rs experiment
 
 For a repository checkout and the currently verified four external scopes,
-start with [the direct native conversion guide](stage/DIRECT_CONVERSION.md).
+start with [the native conversion and verification guide](stage/DIRECT_CONVERSION.md).
+The combined Stage handles the scoped original-source workflow (including
+locked Cargo and actual paired tests); this emitter still only generates
+Rust from checked data.
 This document also preserves earlier, separate emitter and reader milestones.
 
 This is a native executable written in Blood 0.0.28. It generates Rust itself.
@@ -450,8 +453,10 @@ the unchanged workspace and provides typed, checked, resolved and
 ownership facts; it is not the parser-only executable. The consumer
 loads the checked manifest and both projections directly in the
 Blood-native executable. There is no Python call in the Rust emitter.
-Python is currently used for source/dependency staging and compiler
-invocation, SHA/identity verification and test orchestration. Both
+At this earlier interpreter/reader milestone Python was used for
+source/dependency staging and compiler invocation, SHA/identity verification
+and test orchestration. The normal four-scope combined route linked above
+now uses Blood for those steps. Both
 compiler/parser outputs and the generation are real Blood code.
 
 All five untouched upstream files from Switchblade v0.1.25

@@ -1,0 +1,441 @@
+namespace heme_b2r_stage
+
+@derive(std.Json)
+pub struct FullMember {
+    pub path:str
+    pub manifest_sha256:str
+    pub deps:Vec<str>
+    pub allows_ffi:Vec<str>
+    pub declares_ffi:bool
+    pub blood_files:u64
+    pub test_files:u64
+    pub native_files:Map<str,u64>
+}
+@derive(std.Json)
+pub struct FullGraph {
+    pub entry:str
+    pub toolchain:str
+    pub members:Map<str,FullMember>
+    pub locked:Map<str,LockedPackage>
+    pub declared_dependency_order:Vec<str>
+    pub all_package_order:Vec<str>
+    pub outside_entry:Vec<str>
+    pub unresolved:Vec<str>=[]
+    pub workspace_manifest_sha256:str
+    pub lock_sha256:Option<str>
+    pub provider_manifest_sha256:Map<str,str>
+}
+@derive(std.Json)
+pub struct FullInputs {
+    pub version:u64=1
+    pub origin:str="live-original-workspace-check"
+    pub checked:bool=false
+    pub revision:str
+    pub compiler_sha:str
+    pub compiler_sha256:str
+    pub git_sha256:str
+    pub archive_index_sha256:str
+    pub original_file_sha256:Map<str,str>
+    pub original_file_modes:Map<str,str>
+    pub original_file_count:u64
+    pub workspace_sha256:str
+    pub staged_tree_sha256:str
+    pub graph:FullGraph
+}
+@derive(std.Json)
+pub struct FetchReceipt {
+    pub name:str
+    pub frozen:bool
+    pub stdout_sha256:str
+    pub stderr_sha256:str
+    pub exit_code:u8
+}
+@derive(std.Json)
+pub struct FullWorkspaceReport {
+    pub version:u64=1
+    pub origin:str="live-original-workspace-check"
+    pub scope:str="original committed workspace and locked dependencies checked only; no Rust, application, host, linking or test execution"
+    pub status:str="workspace-checked"
+    pub checked:bool=true
+    pub checked_live:bool=true
+    pub rust_ready:bool=false
+    pub cargo_check:bool=false
+    pub revision:str
+    pub compiler_sha:str
+    pub compiler_sha256:str
+    pub git_sha256:str
+    pub archive_index_sha256:str
+    pub inputs_sha256:str
+    pub tracked_files:u64
+    pub blood_files:u64
+    pub workspace_sha256:str
+    pub staged_tree_sha256:str
+    pub workspace:FullGraph
+    pub mirror_key:Option<str>
+    pub native_slots:Map<str,NativeSlot>
+    pub frozen_packages:bool
+    pub fetch_checks:Vec<FetchReceipt>
+    pub checked_packages:Vec<str>
+    pub bindings:str
+    pub definitions:u64
+    pub checker_sha256:str
+    pub checker_stderr_sha256:str
+    pub exit_code:u8=0
+}
+@derive(std.Json)
+priv struct FetchedDep {
+    pub name:str
+    pub version:str
+    pub rev:str
+    pub hash:str
+    pub path:str
+    pub allow_ffi:bool
+}
+@derive(std.Json)
+priv struct FetchResult {
+    pub ok:bool
+    pub command:str
+    pub frozen:bool
+    pub count:u64
+    pub deps:Vec<FetchedDep>
+}
+priv const BLOB_LIMIT:u64=16777216
+priv const TREE_LIMIT:u64=134217728
+
+priv fn full_tree(root:str,rel:str,depth:u64,mut hashes:Vec<FileHash>) needs {std.sys.Fs} fails {ClosureFault} {
+    if depth>96u64 {fail refuse("original stage depth limit")}
+    let here=if rel=="" {root.clone()}else{"$root/$rel"}
+    if !safe_directory(here) {fail refuse("unsafe original stage directory")}
+    let listing=(try std.sys.Fs.list_lossless(here)).ok() ?? fail refuse("unreadable original stage directory")
+    if listing.invalid.len()!=0u64 {fail refuse("non-UTF8 original stage path")}
+    for e in listing.entries {
+        if e.name=="." || e.name==".." {continue}
+        let path=if rel=="" {e.name.clone()}else{"$rel/${e.name}"}
+        let abs="$root/$path"
+        let st=(try std.sys.Fs.lstat(abs)).ok() ?? fail refuse("unreadable original stage entry")
+        // Only the compiler/Git's own private bookkeeping roots are
+        // outside the original committed path set. No nested exclusions.
+        if rel=="" && (e.name==".git" || e.name==".blood") {
+            if !(st.kind is .Dir) {fail refuse("nonregular original stage bookkeeping")}
+            continue
+        }
+        if !safe_relative(path) {fail refuse("unsafe staged workspace path $path")}
+        if st.kind is .Dir {full_tree(root,path,depth+1u64,mut hashes)?;continue}
+        if !(st.kind is .File) || st.len>BLOB_LIMIT {fail refuse("nonregular or excessive original stage entry $path")}
+        let data=(try std.sys.Fs.read(abs)).ok() ?? fail refuse("unreadable staged workspace blob")
+        let after=(try std.sys.Fs.lstat(abs)).ok() ?? fail refuse("staged workspace blob changed")
+        if !(after.kind is .File) || after.len!=st.len || data.len()!=st.len ||
+           after.modified!=st.modified || after.file_id()!=st.file_id() {fail refuse("staged workspace blob changed")}
+        hashes.push(FileHash{path,sha256:std.enc.hex_32(std.crypto.sha256(data.view_of()))})
+        if hashes.len()>100000u64 {fail refuse("staged workspace file limit")}
+    }
+}
+priv fn full_tree_digests(root:str,original:Map<str,str>) -> (str,str,u64) needs {std.sys.Fs} fails {ClosureFault} {
+    let rows=Vec.new<FileHash>()
+    full_tree(root,"",0u64,mut rows)?
+    if rows.len()!=original.len() {fail refuse("staged workspace file set differs from Git")}
+    rows.sort_by(|a:FileHash,b:FileHash|->Ordering{a.path.cmp(b.path)})
+    let blood=0u64
+    for r in rows {
+        let expected=original.get_view(r.path) ?? fail refuse("unexpected staged workspace blob ${r.path}")
+        if expected!=r.sha256 {fail refuse("original committed workspace blob changed ${r.path}")}
+        if r.path.ends_with(".blood") {blood+=1u64}
+    }
+    (digest_rows(rows,true),digest_rows(rows,false),blood)
+}
+priv fn stage_full_files(git:Executable,repo:str,tree:Vec<TreeEntry>,out:str) -> (Map<str,str>,Map<str,str>) needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    let root="$out/pinned"
+    let width=regular_batch_width(tree)?
+    let batch=git_batch_open(git,repo,"$out/home",width,tree.len(),BLOB_LIMIT,TREE_LIMIT)?
+    let work:Result<(Map<str,str>,Map<str,str>),ClosureFault>=try {
+        let hashes=Map.new<str,str>()
+        let modes=Map.new<str,str>()
+        for e in tree {
+            // All regular committed blobs, not just .blood paths. Stage
+            // files remain non-executable; original modes are recorded.
+            let data=git_batch_blob(mut batch,e.oid,e.path)?
+            let hash=std.enc.hex_32(std.crypto.sha256(data.view_of()))
+            if std.text.contains(e.path,"/") {ensure_file_parent(root,e.path)?}
+            new_bytes("$root/${e.path}",data)?
+            let _=hashes.insert(e.path.clone(),hash)
+            let _=modes.insert(e.path.clone(),e.mode.clone())
+        }
+        (hashes,modes)
+    }
+    match move work {
+        .Ok(result)=>{git_batch_finish(move batch)?;result},
+        .Err(error)=>{git_batch_abort(move batch);fail error},
+    }
+}
+priv fn full_member(member:GraphMember,meta:CheckedManifest,tree:Vec<TreeEntry>) -> FullMember {
+    let prefix="${member.path}/"
+    let manifest="${member.path}/package.blood"
+    let blood=0u64
+    let tests=0u64
+    let native=Map.new<str,u64>()
+    for e in tree {
+        if !e.path.starts_with(prefix) || e.path==manifest {continue}
+        if e.path.ends_with(".blood") {blood+=1u64}
+        if e.path.ends_with("_tests.blood") {tests+=1u64}
+        for suffix in [".c",".cc",".cpp",".m",".mm",".s",".S",".h",".hpp"] {
+            if !e.path.ends_with(suffix) {continue}
+            let count=native.get_cloned(suffix) ?? 0u64
+            let _=native.insert(suffix.clone(),count+1u64)
+        }
+    }
+    FullMember{path:member.path.clone(),manifest_sha256:member.manifest_sha256.clone(),deps:meta.deps.clone(),
+        allows_ffi:meta.allows_ffi.clone(),declares_ffi:meta.declares_ffi,blood_files:blood,test_files:tests,native_files:native}
+}
+priv fn select_archives(meta:CheckedManifest,mut pins:Map<str,ArchivePin>) fails {ClosureFault} {
+    if meta.archives.len()==0u64 {return}
+    let target=host_archive_target()?
+    let found=false
+    for p in meta.archives {
+        if p.target!=target {continue}
+        if found {fail refuse("duplicate selected native archive target")}
+        found=true
+        if pins.get_view(p.sha256) is .Some(old) {
+            if old.target!=p.target || old.url!=p.url {fail refuse("conflicting native archive pin")}
+        } else {let _=pins.insert(p.sha256.clone(),p.clone())}
+    }
+    if !found {fail refuse("no pinned native archive for local host in ${meta.name}")}
+}
+priv fn same_names(a:Vec<str>,b:Vec<str>) -> bool {
+    if a.len()!=b.len() {return false}
+    for x in a {if !b.contains(x) {return false}}
+    true
+}
+priv fn provider_manifest(git:Executable,provider:str,pin:str,dep:LockedPackage,home:str) -> str needs {std.sys.Process} fails {ClosureFault} {
+    let raw=git_command(git,provider,["cat-file","blob","$pin:${dep.path}/package.blood"],home,1048576u64)?
+    text_stdout(raw)?
+}
+priv fn visit_full(name:str,edges:Map<str,Vec<str>>,mut active:Set<str>,mut order:Vec<str>,depth:u64) fails {ClosureFault} {
+    if depth>128u64 {fail refuse("complete workspace dependency depth limit")}
+    if order.contains(name) {return}
+    if active.contains(name) {fail refuse("complete workspace dependency cycle through $name")}
+    let deps=edges.get_view(name) ?? fail refuse("unresolved complete workspace dependency $name")
+    let _=active.insert(name.clone())
+    for d in deps {visit_full(d.clone(),edges,mut active,mut order,depth+1u64)?}
+    let _=active.remove(name)
+    order.push(name.clone())
+}
+priv fn inspect_full(git:Executable,repo:str,provider:str,pin:str,entry:str,tree:Vec<TreeEntry>,home:str) -> (FullGraph,Map<str,ArchivePin>) needs {std.sys.Process} fails {ClosureFault} {
+    let workspace=text_blob(git,repo,tree_file(tree,"workspace.blood")?,home)?
+    let ws=graph_workspace(workspace)?
+    let members=graph_members(git,repo,tree,ws,home)?
+    if !graph_package_name(entry) || !members.contains(entry) {fail refuse("entry package absent from original workspace")}
+    let names=members.keys()
+    names.sort_by(|a:str,b:str|->Ordering{a.cmp(b)})
+    for pattern in ws.members {
+        let found=false
+        for name in names {
+            let m=members.get_view(name) ?? fail refuse("missing original workspace member")
+            if matches_member(pattern,m.path) {found=true}
+        }
+        if !found {fail refuse("family of declared workspace members absent: $pattern")}
+    }
+    let lock=Option<str>.None
+    let locked=Map.new<str,LockedPackage>()
+    for e in tree {
+        if e.path=="package.lock" {
+            let raw=text_blob(git,repo,e,home)?
+            lock=.Some(sha(raw))
+            locked=checked_lock(raw,pin)?
+        }
+    }
+    let local=Map.new<str,FullMember>()
+    let edges=Map.new<str,Vec<str>>()
+    let pins=Map.new<str,ArchivePin>()
+    for name in names {
+        let m=members.get_view(name) ?? fail refuse("missing original workspace member")
+        if locked.contains(name) {fail refuse("locked and local package name collision")}
+        for other_name in names {
+            let other=members.get_view(other_name) ?? fail refuse("missing workspace member")
+            if name!=other_name && m.path.starts_with("${other.path}/") {fail refuse("overlapping original workspace package members")}
+        }
+        let meta=checked_manifest(m.source.clone(),name)?
+        for d in meta.deps {
+            let external=meta.external_deps.contains(d)
+            if external && !locked.contains(d) || !external && !members.contains(d) {
+                fail refuse("unresolved or nonlocal unpinned original dependency $name -> $d")
+            }
+        }
+        select_archives(meta,mut pins)?
+        let _=local.insert(name.clone(),full_member(m,meta,tree))
+        let _=edges.insert(name.clone(),meta.deps.clone())
+    }
+    let provider_manifest_sha256=Map.new<str,str>()
+    let lock_names=locked.keys()
+    lock_names.sort_by(|a:str,b:str|->Ordering{a.cmp(b)})
+    for name in lock_names {
+        let d=locked.get_view(name) ?? fail refuse("missing original locked dependency")
+        let manifest=provider_manifest(git,provider,pin,d,home)?
+        let meta=checked_manifest(manifest,name)?
+        if !same_names(meta.deps,d.deps) {fail refuse("locked dependency edges differ from pinned provider package $name")}
+        for child in d.deps {if !locked.contains(child) {fail refuse("unresolved transitive locked dependency $child")}}
+        if meta.declares_ffi && !d.allow_ffi {fail refuse("locked native dependency lacks original FFI grant")}
+        select_archives(meta,mut pins)?
+        let _=provider_manifest_sha256.insert(name.clone(),sha(manifest))
+        let _=edges.insert(name.clone(),d.deps.clone())
+    }
+    let active=Set.new<str>()
+    let order=Vec.new<str>()
+    visit_full(entry,edges,mut active,mut order,0u64)?
+    let all_order=order.clone()
+    let outside=[n.clone() for n in names if !order.contains(n)]
+    let all_names=edges.keys()
+    all_names.sort_by(|a:str,b:str|->Ordering{a.cmp(b)})
+    for name in all_names {visit_full(name.clone(),edges,mut active,mut all_order,0u64)?}
+    let graph=FullGraph{entry:entry.clone(),toolchain:ws.toolchain.clone(),members:local,locked,
+        declared_dependency_order:order,all_package_order:all_order,outside_entry:outside,
+        workspace_manifest_sha256:sha(workspace),lock_sha256:lock,provider_manifest_sha256}
+    (graph,pins)
+}
+/// Blood's exact release-specific cache-address domain, not the dependency
+/// tree hash. A fresh local mirror avoids copying arbitrary old Git config,
+/// alternates or hooks. Blood's frozen resolver still verifies the locked
+/// package bytes itself.
+priv fn create_provider_mirror(git:Executable,provider:str,pin:str,graph:FullGraph,out:str) -> Option<str> needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    if graph.locked.len()==0u64 {return .None}
+    let home="$out/home"
+    pinned_head(git,provider,pin,home)?
+    let key=std.enc.hex_32(std.hash.blake3_derive_key("blood.pkg.git-mirror.v1",std.bytes.of_str(CHECKED_PROVIDER_URL)))
+    new_private_dir("$out/pkgs/git")?
+    let mirror="$out/pkgs/git/$key.git"
+    let env=[v.clone() for v in git_environment(home) if !v.starts_with("GIT_ALLOW_PROTOCOL=")]
+    env.push("GIT_ALLOW_PROTOCOL=file")
+    let result=invoke(git,["--no-replace-objects","clone","--quiet","--local","--no-hardlinks","--mirror","--template=",
+        "--",provider.clone(),mirror.clone()],out,env,1048576u64)?
+    new_bytes("$out/mirror.stdout",result.stdout)?
+    new_bytes("$out/mirror.stderr",result.stderr)?
+    require_zero(result,"fresh offline local provider mirror")?
+    if !safe_directory(mirror) {fail refuse("offline provider mirror absent")}
+    pinned_head(git,mirror,pin,home)?
+    for name in graph.locked.keys() {
+        let d=graph.locked.get_view(name) ?? fail refuse("missing locked mirror identity")
+        let hash=graph.provider_manifest_sha256.get_view(name) ?? fail refuse("missing pinned provider manifest identity")
+        if sha(provider_manifest(git,mirror,pin,d,home)?)!=hash {fail refuse("offline mirror manifest differs from pinned provider")}
+    }
+    .Some(key)
+}
+priv fn full_env(out:str,git:Executable,compiler:Executable) -> Vec<str> fails {ClosureFault} {
+    let env=compiler_environment(out,compiler)?
+    for v in git_environment("$out/home") {
+        if !v.starts_with("PATH=") && !v.starts_with("LC_ALL=") && !v.starts_with("HOME=") {env.push(v.clone())}
+    }
+    env.push("BLOOD_OFFLINE=1")
+    env.push("BLOOD_PKG_CACHE=$out/pkgs")
+    env.push("BLOOD_GIT=${git.path}")
+    env
+}
+priv fn frozen_result(raw:str,locked:Map<str,LockedPackage>,frozen:bool) fails {ClosureFault} {
+    let dom=(try std.json.decode<std.json.Value>(raw)).ok() ?? fail refuse("invalid offline fetch JSON")
+    if !unique_json(dom,0u64) {fail refuse("duplicate offline fetch JSON fields")}
+    let report=(try std.json.decode<FetchResult>(raw)).ok() ?? fail refuse("invalid offline fetch result shape")
+    if !report.ok || report.command!="fetch" || report.frozen!=frozen || report.count!=locked.len() ||
+       report.deps.len()!=locked.len() {
+        fail refuse("incomplete offline locked package resolution")
+    }
+    let seen=Set.new<str>()
+    for dep in report.deps {
+        if seen.contains(dep.name) {fail refuse("duplicate resolved locked dependency")}
+        let _=seen.insert(dep.name.clone())
+        let wanted=locked.get_view(dep.name) ?? fail refuse("unexpected resolved locked package")
+        if dep.version!=wanted.version || dep.rev!=wanted.commit || dep.hash!=wanted.hash ||
+           dep.path!=wanted.path || dep.allow_ffi!=wanted.allow_ffi {fail refuse("offline package resolution differs from original lock")}
+    }
+}
+priv fn fetch_full(compiler:Executable,root:str,out:str,env:Vec<str>,graph:FullGraph,name:str,frozen:bool,original:Map<str,str>) -> FetchReceipt needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    let args:Vec<str>=["pkg","fetch","--json","--offline"]
+    if frozen {args.push("--frozen")}
+    let r=invoke(compiler,args,root,env,16777216u64)?
+    new_bytes("$out/$name.json",r.stdout)?
+    new_bytes("$out/$name.stderr",r.stderr)?
+    let code=exit_code(r)?
+    if code!=0u8 {fail refuse("offline locked fetch failed; see $name.json")}
+    let raw=text_stdout(r)?
+    frozen_result(raw,graph.locked,frozen)?
+    let _=full_tree_digests(root,original)?
+    FetchReceipt{name:name.clone(),frozen,stdout_sha256:sha(raw),stderr_sha256:std.enc.hex_32(std.crypto.sha256(r.stderr.view_of())),exit_code:code}
+}
+priv fn full_compiler_report(raw:str,code:u8,graph:FullGraph) -> (Vec<str>,str,u64) fails {ClosureFault} {
+    let status=read_check(raw)?
+    if code!=0u8 || !status.ok || status.stage!="check" || status.diagnostics.len()!=0u64 ||
+       status.packages.len()!=graph.all_package_order.len() {fail refuse("official full workspace check incomplete or failed")}
+    let seen=Set.new<str>()
+    for name in status.packages {
+        if seen.contains(name) || !graph.all_package_order.contains(name) {fail refuse("official checked package set differs from complete original workspace")}
+        let _=seen.insert(name.clone())
+    }
+    let dom=(try std.json.decode<std.json.Value>(raw)).ok() ?? fail refuse("invalid full workspace check JSON")
+    let field=dom.get_view("bindings") ?? fail refuse("missing full workspace binding identity")
+    let bindings=field.as_str() ?? fail refuse("invalid full workspace binding identity")
+    if !lower_hex(bindings,64u64) {fail refuse("invalid complete binding digest")}
+    let def_field=dom.get_view("defs") ?? fail refuse("missing official checked definition count")
+    let defs=def_field.as_u64() ?? fail refuse("invalid official checked definition count")
+    (status.packages.clone(),bindings,defs)
+}
+pub fn live_workspace(repo:str,revision:str,entry:str,provider:str,pin:str,index:ArchiveIndex,index_sha:str,git:Executable,compiler:Executable,out:str) -> FullWorkspaceReport needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    if pin!=CHECKED_PROVIDER_PIN || !safe_directory(repo) || !safe_directory(provider) ||
+       !lower_hex(index_sha,64u64) || !graph_package_name(entry) {
+        fail refuse("invalid pinned original workspace/provider")
+    }
+    new_private_dir(out)?
+    for dir in ["home","cache","tmp","pinned","pkgs"] {new_private_dir("$out/$dir")?}
+    new_text("$out/start.json","{\"version\":1,\"origin\":\"live-original-workspace-check\",\"checked_live\":false}\n")?
+    let home="$out/home"
+    let root="$out/pinned"
+    let tree=read_tree(git,repo,revision,home)?
+    pinned_head(git,provider,pin,home)?
+    let (graph,pins)=inspect_full(git,repo,provider,pin,entry,tree,home)?
+    let (hashes,modes)=stage_full_files(git,repo,tree,out)?
+    let (workspace_sha,tree_sha,blood)=full_tree_digests(root,hashes)?
+    let inputs=FullInputs{revision:revision.clone(),compiler_sha:pin.clone(),compiler_sha256:compiler.sha256.clone(),
+        git_sha256:git.sha256.clone(),archive_index_sha256:index_sha.clone(),original_file_sha256:hashes.clone(),
+        original_file_modes:modes,original_file_count:hashes.len(),workspace_sha256:workspace_sha.clone(),staged_tree_sha256:tree_sha.clone(),graph:graph.clone()}
+    let raw_inputs="${std.json.encode(inputs)}\n"
+    new_text("$out/inputs.json",raw_inputs)?
+    verify_executable(compiler)?
+    if !safe_directory("${parent_of(compiler.path)?}/std-store") || !compiler.path.ends_with("/blood") {
+        fail refuse("expected explicit official Blood toolchain and std-store")
+    }
+    let env=full_env(out,git,compiler)?
+    let version=invoke(compiler,["--version"],out,env,4096u64)?
+    new_bytes("$out/version.stdout",version.stdout)?
+    new_bytes("$out/version.stderr",version.stderr)?
+    require_zero(version,"official Blood version")?
+    let stamp=std.text.trim(text_stdout(version)?)
+    if stamp!="blood 0.0.28" && !stamp.starts_with("blood 0.0.28 ") {fail refuse("different official compiler version")}
+    let init=invoke(git,["init","--quiet","--template="],root,git_environment(home),4096u64)?
+    require_zero(init,"Git init original private workspace stage")?
+    let slots=stage_native_slots(index,pins,out)?
+    let mirror_key=create_provider_mirror(git,provider,pin,graph,out)?
+    new_text("$out/native-slots.json","${std.json.encode(slots)}\n")?
+    let fetch_checks=Vec.new<FetchReceipt>()
+    if graph.lock_sha256 is .Some(_) {
+        fetch_checks.push(fetch_full(compiler,root,out,env,graph,"fetch",false,hashes)?)
+        fetch_checks.push(fetch_full(compiler,root,out,env,graph,"fetch-frozen",true,hashes)?)
+    } else if graph.locked.len()!=0u64 {fail refuse("external dependencies without original package lock")}
+    let checked=invoke(compiler,["check","--offline","--all-errors","--json","--db","$out/check-db"],root,env,134217728u64)?
+    new_bytes("$out/workspace-check.json",checked.stdout)?
+    new_bytes("$out/workspace-check.stderr",checked.stderr)?
+    let code=exit_code(checked)?
+    let raw=text_stdout(checked)?
+    let (packages,bindings,defs)=full_compiler_report(raw,code,graph)?
+    if graph.lock_sha256 is .Some(_) {
+        fetch_checks.push(fetch_full(compiler,root,out,env,graph,"fetch-frozen-after-check",true,hashes)?)
+    }
+    let (post_ws,post_tree,post_blood)=full_tree_digests(root,hashes)?
+    if workspace_sha!=post_ws || tree_sha!=post_tree || blood!=post_blood {fail refuse("original workspace identity changed across offline check")}
+    verify_native_slots(index,slots,out)?
+    pinned_head(git,repo,revision,home)?
+    pinned_head(git,provider,pin,home)?
+    verify_executable(git)?
+    verify_executable(compiler)?
+    FullWorkspaceReport{revision:revision.clone(),compiler_sha:pin.clone(),compiler_sha256:compiler.sha256.clone(),
+        git_sha256:git.sha256.clone(),archive_index_sha256:index_sha.clone(),inputs_sha256:sha(raw_inputs),
+        tracked_files:hashes.len(),blood_files:blood,workspace_sha256:workspace_sha,staged_tree_sha256:tree_sha,
+        workspace:graph,mirror_key,native_slots:slots,frozen_packages:fetch_checks.len()==3u64,fetch_checks,
+        checked_packages:packages,bindings,definitions:defs,checker_sha256:sha(raw),
+        checker_stderr_sha256:std.enc.hex_32(std.crypto.sha256(checked.stderr.view_of())),exit_code:code}
+}

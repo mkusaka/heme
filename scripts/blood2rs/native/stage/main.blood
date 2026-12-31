@@ -1,6 +1,58 @@
 namespace heme_b2r_stage
 
 priv fn run(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} {
+    if args.len()!=0u64 && args[0]=="--capability-projection" {return run_capability(args)}
+    if args.len()==20u64 && args[0]=="--test-paired" {
+        return try {
+            let git=Executable{path:args[6].clone(),sha256:args[7].clone()}
+            let compiler=Executable{path:args[8].clone(),sha256:args[9].clone()}
+            let cargo=Executable{path:args[10].clone(),sha256:args[11].clone()}
+            let rustc=Executable{path:args[12].clone(),sha256:args[13].clone()}
+            let clang=Executable{path:args[14].clone(),sha256:args[15].clone()}
+            let mold=Executable{path:args[16].clone(),sha256:args[17].clone()}
+            let result=native_test_run(args[1],args[2],args[3],args[4],args[5],git,compiler,cargo,rustc,clang,mold,args[18],args[19])?
+            new_text("${args[19]}/receipt.json","${std.json.encode(result)}\n")?
+            std.sys.Stdio.eprintln("executed ${result.actual_test_count} exact paired original Blood/Rust tests; no host app executed")
+            0u8
+        } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+    }
+    if args.len()==4 && args[0]=="--verify-paired" {
+        return try {
+            let raw=read_pinned(args[1],args[2])?
+            let _=pipe_json(raw)?
+            let inputs=(try std.json.decode<PairedTestInput>(raw)).ok() ?? fail refuse("invalid paired receipt input")
+            let mraw=read_pinned(inputs.manifest.path,inputs.manifest.sha256)?
+            let manifest=(try std.json.decode<PipelineManifest>(mraw)).ok() ?? fail refuse("invalid conversion manifest")
+            output_outside(args[3],[args[1].clone(),manifest.workspace_root.clone(),inputs.oracle_root.clone(),inputs.manifest.path.clone(),
+                inputs.generated.path.clone(),inputs.audit.path.clone(),inputs.rust_list.path.clone(),inputs.rust_log.path.clone(),
+                inputs.blood_result.path.clone(),inputs.source_receipt.path.clone(),inputs.stage_receipt.clone(),inputs.catalog.clone()])?
+            let result=verify_paired_tests(inputs)?
+            let _=verified_file_bytes(args[1],args[2],16777216u64)?
+            new_text(args[3],"${std.json.encode(result)}\n")?
+            std.sys.Stdio.eprintln("verified ${result.actual_test_count} paired recorded original Blood/Rust results and ${result.projected_budget_guards} budget guards; no new execution")
+            0u8
+        } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+    }
+    if args.len()>0u64 && args[0]=="--cargo-lock-provenance" {
+        return cargo_lock_cli(args)
+    }
+    if args.len()==2u64 && args[0]=="--runtime-source-snapshot" {
+        return try {
+            let hash=runtime_source_snapshot(args[1])?
+            if !(try std.sys.Stdio.write_out("$hash\n")).is_ok() {fail refuse("snapshot stdout write refused")}
+            0u8
+        } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+    }
+    if args.len()==10u64 && args[0]=="--cargo-check" {
+        return try {
+            let cargo=Executable{path:args[4].clone(),sha256:args[5].clone()}
+            let rustc=Executable{path:args[6].clone(),sha256:args[7].clone()}
+            let result=native_cargo_check(args[1],args[2],args[3],cargo,rustc,args[8],args[9])?
+            new_text("${args[9]}/receipt.json","${std.json.encode(result)}\n")?
+            std.sys.Stdio.eprintln("Rust checked with pinned Cargo dependencies; no tests or host executed")
+            0u8
+        } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+    }
     if args.len()==18 && args[0]=="--translate" {
         return try {
             let git=Executable{path:args[4].clone(),sha256:args[5].clone()}
@@ -11,6 +63,36 @@ priv fn run(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio
             let result=native_translate(args[1],args[2],args[3],git,compiler,args[8],syntax,semantic,args[13],args[14],emitter,args[17])?
             new_text("${args[17]}/receipt.json","${std.json.encode(result)}\n")?
             std.sys.Stdio.eprintln("Blood-native translated ${result.declarations} declarations; Rust not compiled or executed")
+            0u8
+        } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+    }
+    if args.len()==13 && args[0]=="--workspace-check" {
+        return try {
+            let git=Executable{path:args[8].clone(),sha256:args[9].clone()}
+            let compiler=Executable{path:args[10].clone(),sha256:args[11].clone()}
+            let out=args[12]
+            let index_text=read_pinned(args[6],args[7])?
+            let index=read_archive_index(index_text)?
+            let protected:Vec<str>=[args[1].clone(),args[4].clone(),args[6].clone(),git.path.clone(),compiler.path.clone(),parent_of(compiler.path)?]
+            for row in index.archives {
+                protected.push(row.archive.clone());protected.push(row.slot.clone())
+            }
+            output_outside(out,protected)?
+            let result=live_workspace(args[1],args[2],args[3],args[4],args[5],index,args[7],git,compiler,out)?
+            let _=read_pinned(args[6],args[7])?
+            new_text("$out/receipt.json","${std.json.encode(result)}\n")?
+            std.sys.Stdio.eprintln("live original workspace check: ${result.checked_packages.len()} packages, ${result.tracked_files} committed blobs, ${result.definitions} definitions")
+            0u8
+        } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+    }
+    if args.len()==9 && args[0]=="--graph" {
+        return try {
+            let git=Executable{path:args[4].clone(),sha256:args[5].clone()}
+            let compiler=Executable{path:args[6].clone(),sha256:args[7].clone()}
+            output_outside(args[8],[args[1].clone(),git.path.clone(),compiler.path.clone(),parent_of(compiler.path)?])?
+            let result=live_graph(args[1],args[2],args[3],git,compiler,args[8])?
+            new_text("${args[8]}/receipt.json","${std.json.encode(result)}\n")?
+            std.sys.Stdio.eprintln("live checked pure graph ${result.root_package}: ${result.checked_packages.len()} packages, ${result.original_file_count} committed files")
             0u8
         } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
     }
@@ -30,6 +112,7 @@ priv fn run(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio
             c.spec=spec
             validate_catalog(c)?
             let _=initial(c)?
+            output_outside(args[5],[args[1].clone(),args[3].clone()])?
             new_text(args[5],"${std.json.encode(c)}\n")?
             std.sys.Stdio.eprintln("retargeted same pinned source index; no closure decided")
             0u8
@@ -43,6 +126,7 @@ priv fn run(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio
             let reader=Executable{path:args[6].clone(),sha256:args[7].clone()}
             let compiler=Executable{path:args[8].clone(),sha256:args[9].clone()}
             let out=args[10]
+            output_outside(out,[args[1].clone(),args[3].clone(),git.path.clone(),reader.path.clone(),compiler.path.clone(),parent_of(compiler.path)?])?
             new_private_dir(out)?
             let catalog=native_catalog(spec,args[3],git,reader,"$out/index")?
             let raw="${std.json.encode(catalog)}\n"
@@ -61,6 +145,7 @@ priv fn run(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio
             let spec=(try std.json.decode<Spec>(spec_text)).ok() ?? fail refuse("invalid target spec JSON/schema")
             let git=Executable{path:args[4].clone(),sha256:args[5].clone()}
             let reader=Executable{path:args[6].clone(),sha256:args[7].clone()}
+            output_outside(args[8],[args[1].clone(),args[3].clone(),git.path.clone(),reader.path.clone()])?
             let result=native_catalog(spec,args[3],git,reader,args[8])?
             new_text("${args[8]}/catalog.json","${std.json.encode(result)}\n")?
             std.sys.Stdio.eprintln("indexed ${result.files.len()} pinned Blood files via compiler syntax-only reader")
@@ -73,6 +158,7 @@ priv fn run(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio
             let catalog=(try std.json.decode<Catalog>(catalog_text)).ok() ?? fail refuse("invalid catalog JSON/schema")
             let git=Executable{path:args[4].clone(),sha256:args[5].clone()}
             let compiler=Executable{path:args[6].clone(),sha256:args[7].clone()}
+            output_outside(args[8],[args[1].clone(),args[3].clone(),git.path.clone(),compiler.path.clone(),parent_of(compiler.path)?])?
             let result=live_stage(catalog,args[2],args[3],git,compiler,args[8])?
             new_text("${args[8]}/receipt.json","${std.json.encode(result)}\n")?
             std.sys.Stdio.eprintln("live checked ${result.files.len()} files in ${result.checks.len()} compiler checks")
@@ -85,7 +171,15 @@ priv fn run(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio
         std.sys.Stdio.eprintln("or --index <target.json> <target-sha256> <repo> <git> <git-sha256> <syntax-only-reader> <reader-sha256> <new-out>")
         std.sys.Stdio.eprintln("or --prepare <target.json> <target-sha256> <repo> <git> <git-sha256> <syntax-only-reader> <reader-sha256> <blood> <blood-sha256> <new-out>")
         std.sys.Stdio.eprintln("or --retarget <catalog.json> <catalog-sha256> <target.json> <target-sha256> <new-catalog.json>")
+        std.sys.Stdio.eprintln("or --graph <repo> <revision> <root-package> <git> <git-sha256> <blood> <blood-sha256> <new-out>")
+        std.sys.Stdio.eprintln("or --workspace-check <repo> <revision> <entry-package> <Blood-source> <Blood-pin> <archive-index.json> <archive-index-sha256> <git> <git-sha256> <blood> <blood-sha256> <new-out>")
         std.sys.Stdio.eprintln("or --translate <spec> <spec-sha> <repo> <git> <git-sha> <blood> <blood-sha> <Blood-source> <syntax-reader> <syntax-sha> <semantic-reader> <semantic-sha> <patch> <patch-sha> <emitter> <emitter-sha> <new-out>")
+        std.sys.Stdio.eprintln("or --cargo-check <direct-receipt> <sha> <heme> <cargo> <sha> <rustc> <sha> <trusted-offline-cache> <new-out>")
+        std.sys.Stdio.eprintln("or --test-paired <direct-receipt> <sha> <cargo-check-receipt> <sha> <heme> <git> <sha> <blood> <sha> <cargo> <sha> <rustc> <sha> <clang> <sha> <mold> <sha> <trusted-offline-cache> <new-out>")
+        std.sys.Stdio.eprintln("or --cargo-lock-provenance <base> <sha> <actual> <sha> <metadata> <sha> <crate> <heme> <fresh-proof>")
+        std.sys.Stdio.eprintln("or --runtime-source-snapshot <heme>")
+        std.sys.Stdio.eprintln("or --capability-projection <source> <sha> <prior> <sha> <new> <sha> <relative> <fresh-proof>")
+        std.sys.Stdio.eprintln("or --verify-paired <input.json> <input-sha256> <new-result.json>")
         return 2u8
     }
     try {
@@ -94,6 +188,7 @@ priv fn run(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio
         let catalog=(try std.json.decode<Catalog>(catalog_text)).ok() ?? fail refuse("invalid catalog JSON/schema")
         let transcript=(try std.json.decode<Transcript>(transcript_text)).ok() ?? fail refuse("invalid transcript JSON/schema")
         let result=replay(catalog,transcript)?
+        output_outside(args[5],[args[1].clone(),args[3].clone()])?
         new_text(args[5],"${std.json.encode(result)}\n")?
         std.sys.Stdio.eprintln("replayed ${result.rounds.len()} dependency-addition rounds, ${result.files.len()} files; no live compiler check")
         0u8

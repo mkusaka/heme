@@ -8,6 +8,17 @@ pub const pipeline_pin:str="c3b7430d145ebedb7248e0b92a86780d14c8c211"
 pub const pipeline_patch:str="ef00861d9ff04fbd8d1a5fa7756e533d910eeffb7882779f3766e93142288d4d"
 pub const pipeline_semantic_elf:str="5f0cc937b4ee7c153498bec0b8671cbb5b9c5018b204c47df4828ff137fbd2da"
 pub const pipeline_syntax_elf:str="1b0fdbadfd5d7609b09896324fa0a17b4026282a45557c452ad0799dca9b69ab"
+/// This reviewed conversion scope is pinned to the official Linux x86_64
+/// Blood 0.0.28 tool and the verified v24 native emitter image.
+pub const pipeline_compiler_elf:str="988ce52183d0709b86602a9cc49d8a83282b25a636c196c384806868568cba10"
+pub const pipeline_emitter_elf:str="0e55192ca4f7d49860aa1efb52ba1eb6ab9384a3deccf19a8e77232bbd791bcb"
+
+priv fn verify_reviewed_pipeline(compiler:Executable,syntax:Executable,semantic:Executable,patch_sha:str,emitter:Executable) fails {ClosureFault} {
+    if compiler.sha256!=pipeline_compiler_elf || emitter.sha256!=pipeline_emitter_elf ||
+       patch_sha!=pipeline_patch || semantic.sha256!=pipeline_semantic_elf || syntax.sha256!=pipeline_syntax_elf {
+        fail refuse("expected reviewed official Blood 0.0.28, v24 native emitter, v2.3 semantic and v25 Surface producer identities")
+    }
+}
 
 @derive(std.Json)
 pub struct PipelineFile {
@@ -332,7 +343,47 @@ priv fn list_strings(v:std.json.Value,key:str) -> Vec<str> fails {ClosureFault} 
     }
     xs
 }
-priv fn audit_roots(audit:std.json.Value,manifest:PipelineManifest,n:u64) -> (Vec<str>,Vec<str>) fails {ClosureFault} {
+/// Independent authored declaration identities from the verified new Surface.
+/// Compiler-generated semantic derive declarations are intentionally not
+/// roots. Never use the emitter's claimed root list as the source of truth.
+priv struct PipelineDeclaration {
+    priv file:str
+    priv canonical:str
+}
+priv fn projected_declarations(syntax:std.json.Value,f:StagedFile) -> Vec<PipelineDeclaration> fails {ClosureFault} {
+    let rows=Vec.new<PipelineDeclaration>()
+    for d in pipe_rows(syntax,"declarations")? {
+        let name=pipe_str(d,"canonical")?
+        if name=="" || std.text.contains(name,"\n") || std.text.contains(name,"\r") {
+            fail refuse("missing or invalid actual declaration canonical identity")
+        }
+        rows.push(PipelineDeclaration{file:f.path.clone(),canonical:name})
+    }
+    rows
+}
+priv fn expected_root_labels(rows:Vec<PipelineDeclaration>) -> Vec<str> fails {ClosureFault} {
+    let counts=Map.new<str,u64>()
+    for d in rows {
+        if !safe_relative(d.file) || !d.file.ends_with(".blood") || d.canonical=="" ||
+           std.text.contains(d.canonical,"\n") || std.text.contains(d.canonical,"\r") {
+            fail refuse("invalid projected root identity")
+        }
+        let n=counts.get_cloned(d.canonical) ?? 0u64
+        let _=counts.insert(d.canonical.clone(),n+1u64)
+    }
+    let roots=Vec.new<str>();let seen=Set.new<str>()
+    for d in rows {
+        let label=if counts.get_cloned(d.canonical)==.Some(1u64) {d.canonical.clone()}
+                  else {"${d.file}::${d.canonical}"}
+        // Duplicate canonical identities in one file (or a collision of
+        // qualified and ordinary labels) cannot be unambiguously emitted.
+        if seen.contains(label) {fail refuse("ambiguous projected declaration identity $label")}
+        let _=seen.insert(label.clone());roots.push(label)
+    }
+    roots
+}
+priv fn audit_roots(audit:std.json.Value,manifest:PipelineManifest,expected:Vec<str>) -> (Vec<str>,Vec<str>) fails {ClosureFault} {
+    let n=expected.len()
     if pipe_u64(audit,"schema")?!=1u64 || !pipe_bool(audit,"emission_ok")? || pipe_bool(audit,"rust_verified")? ||
        pipe_rows(audit,"diagnostics")?.len()!=0 || pipe_u64(audit,"source_files")?!=manifest.files.len() ||
        pipe_str(audit,"workspace_sha256")?!=manifest.workspace_sha256 ||
@@ -342,7 +393,9 @@ priv fn audit_roots(audit:std.json.Value,manifest:PipelineManifest,n:u64) -> (Ve
     let roots=list_strings(audit,"requested_roots")?
     let selected=list_strings(audit,"selected")?;let emitted=list_strings(audit,"emitted")?
     if roots.len()!=n || selected.len()!=n || emitted.len()!=n {fail refuse("partial native declaration audit")}
-    for x in roots {if !selected.contains(x) || !emitted.contains(x){fail refuse("native root omitted")}}
+    for x in expected {if !roots.contains(x) || !selected.contains(x) || !emitted.contains(x) {
+        fail refuse("native audit omitted or changed actual Surface root $x")
+    }}
     let runtime=list_strings(audit,"runtime_crates")?
     for r in runtime {if r!="heme-rt" && r!="heme-math"{fail refuse("unreviewed runtime crate")}}
     (roots,runtime)
@@ -436,9 +489,7 @@ priv fn verify_generated_budgets(audit:std.json.Value,roots:Vec<str>,expected:Ve
 pub fn native_translate(spec_path:str,spec_sha:str,repo:str,git:Executable,compiler:Executable,blood_repo:str,
                         syntax:Executable,semantic:Executable,patch_path:str,patch_sha:str,emitter:Executable,out:str)
     -> PipelineReceipt needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
-    if patch_sha!=pipeline_patch || semantic.sha256!=pipeline_semantic_elf || syntax.sha256!=pipeline_syntax_elf {
-        fail refuse("expected reviewed v2.3 semantic and v25 Surface producer identities")
-    }
+    verify_reviewed_pipeline(compiler,syntax,semantic,patch_sha,emitter)?
     for input in [repo.clone(),blood_repo.clone(),parent_of(spec_path)?,parent_of(compiler.path)?,parent_of(syntax.path)?,parent_of(semantic.path)?,parent_of(patch_path)?,parent_of(emitter.path)?,parent_of(git.path)?] {
         if !outside(out,input) {fail refuse("output must be outside pinned source/tool inputs")}
     }
@@ -488,7 +539,7 @@ pub fn native_translate(spec_path:str,spec_sha:str,repo:str,git:Executable,compi
     new_text("$out/batch.exit","$batch_code\n")?
     require_zero(batch_result,"actual pinned semantic batch")?
     let batch=text_stdout(batch_result)?;let raw_sha=sha(batch)
-    let pos=0u64;let rows=Vec.new<PipelineFile>();let count=0u64;let budgets=Vec.new<PipelineBudget>()
+    let pos=0u64;let rows=Vec.new<PipelineFile>();let declarations=Vec.new<PipelineDeclaration>();let budgets=Vec.new<PipelineBudget>()
     for i in 0..live.files.len() {
         let f=live.files[i]
         let facts=next_envelope(batch,mut pos,"facts",f.path)?
@@ -502,11 +553,11 @@ pub fn native_translate(spec_path:str,spec_sha:str,repo:str,git:Executable,compi
         let new=pipe_json(syntax_raw)?
         verify_projection(old,new,facts,f)?
         for budget in projected_budgets(new,f)? {budgets.push(budget.clone())}
+        for d in projected_declarations(new,f)? {declarations.push(d.clone())}
         let facts_raw=normalize_facts(facts,workspace,semantic.sha256,patch_sha)?
         new_text("$dir/facts.json",facts_raw)?
         new_text("$dir/old-syntax.json","${std.json.encode(old)}\n")?
         new_text("$dir/syntax.json",syntax_raw)?
-        count+=pipe_rows(new,"declarations")?.len()
         rows.push(PipelineFile{relative:f.path.clone(),source:"$root/${f.path}",syntax:"$dir/syntax.json",facts:"$dir/facts.json",
                                syntax_sha256:sha(syntax_raw),facts_sha256:sha(facts_raw)})
     }
@@ -520,7 +571,9 @@ pub fn native_translate(spec_path:str,spec_sha:str,repo:str,git:Executable,compi
     let audbytes=(try std.sys.Fs.read("$out/audit.json")).ok() ?? fail refuse("native audit missing")
     let audit_raw=std.bytes.to_str(audbytes.view_of()) ?? fail refuse("native audit invalid utf8")
     let audit=pipe_json(audit_raw)?
-    let (roots,runtime)=audit_roots(audit,manifest,count)?
+    let expected=expected_root_labels(declarations)?
+    let count=expected.len()
+    let (roots,runtime)=audit_roots(audit,manifest,expected)?
     let genargs:Vec<str>=["--manifest",mp.clone(),"$out/generated.rs"]
     for x in roots{genargs.push(x.clone())}
     let gen=invoke(emitter,genargs,out,env,67108864u64)?
@@ -535,6 +588,9 @@ pub fn native_translate(spec_path:str,spec_sha:str,repo:str,git:Executable,compi
         let _=verified_file_bytes(row.facts,row.facts_sha256,268435456u64)?
         let _=verified_file_bytes(row.syntax,row.syntax_sha256,268435456u64)?
     }
+    let _=verified_file_bytes("$out/batch.stdout.jsonl",raw_sha,268435456u64)?
+    let _=verified_file_bytes("$out/audit.json",sha(audit_raw),67108864u64)?
+    let _=verified_file_bytes("$out/generated.rs",sha(rs),268435456u64)?
     let _=verified_file_bytes(mp,sha(mt),16777216u64)?
     let _=verified_file_bytes("$out/stage/receipt.json",sha(live_text),268435456u64)?
     let _=verified_file_bytes(spec_path,spec_sha,16777216u64)?

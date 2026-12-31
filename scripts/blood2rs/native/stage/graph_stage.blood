@@ -1,0 +1,379 @@
+namespace heme_b2r_stage
+
+pub struct TreeEntry {
+    pub path:str
+    pub mode:str
+    pub kind:str
+    pub oid:str
+}
+pub struct GraphMember {
+    pub name:str
+    pub path:str
+    pub source:str
+    pub manifest_sha256:str
+}
+@derive(std.Json)
+pub struct GraphNode {
+    pub path:str
+    @std.Json(rename:"crate")
+    pub rust_crate:str
+    pub direct_dependencies:Vec<str>
+    pub dependencies:Vec<str>
+}
+pub struct GraphPlan {
+    pub order:Vec<str>=[]
+    pub nodes:Map<str,GraphNode>=Map.new<str,GraphNode>()
+}
+@derive(std.Json)
+pub struct GraphReport {
+    pub version:u64=1
+    pub origin:str="live-official-graph-check"
+    pub status:str="checked"
+    pub scope:str="pure declared local package graph; no application/host/test execution"
+    pub checked_live:bool=true
+    pub checked:bool=true
+    pub compiler_sha:str="c3b7430d145ebedb7248e0b92a86780d14c8c211"
+    pub compiler_sha256:str
+    pub git_sha256:str
+    pub revision:str
+    pub root_package:str
+    pub original_workspace_sha256:str
+    pub declared_member_count:u64
+    pub package_order:Vec<str>
+    pub plan:Map<str,GraphNode>
+    pub original_file_sha256:Map<str,str>
+    pub original_package_manifest_sha256:Map<str,str>
+    pub checked_packages:Vec<str>
+    pub bindings:str
+    pub workspace_sha256:str
+    pub staged_tree_sha256:str
+    pub blood_files:u64
+    pub original_file_count:u64
+    pub checker_sha256:str
+    pub checker_stderr_sha256:str
+    pub exit_code:u8=0
+}
+
+pub fn pinned_head(git:Executable,repo:str,revision:str,home:str) needs {std.sys.Process} fails {ClosureFault} {
+    let raw=text_stdout(git_command(git,repo,["rev-parse","--verify","HEAD"],home,4096u64)?)?
+    if std.text.trim(raw)!=revision {fail refuse("Git HEAD differs from requested graph revision")}
+}
+pub fn read_tree(git:Executable,repo:str,revision:str,home:str) -> Vec<TreeEntry> needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    if !safe_directory(repo) || !safe_directory(home) || !(lower_hex(revision,40u64) || lower_hex(revision,64u64)) {
+        fail refuse("invalid pinned graph Git input")
+    }
+    verify_executable(git)?
+    pinned_head(git,repo,revision,home)?
+    let raw=text_stdout(git_command(git,repo,["ls-tree","-rz",revision.clone()],home,67108864u64)?)?
+    if raw.len()==0 || raw.byte(raw.len()-1u64)!=0u8 {fail refuse("malformed empty or unterminated Git tree")}
+    let out=Vec.new<TreeEntry>()
+    let seen=Set.new<str>()
+    let i=0u64
+    while i<raw.len() {
+        let end=std.text.find_byte_in(raw,i,raw.len(),0u8)
+        if end==i || end>=raw.len() {fail refuse("malformed Git tree record")}
+        let row=raw[i..end].clone()
+        i=end+1u64
+        let at=std.text.find_sub_in(row,0,row.len(),"\t") ?? fail refuse("malformed Git tree metadata")
+        let path=row[at+1..row.len()].clone()
+        let fields=std.text.split(row[0..at].clone()," ")
+        if !safe_relative(path) || seen.contains(path) || fields.len()!=3 || !lower_hex(fields[2],revision.len()) {
+            fail refuse("unsafe or malformed Git graph path: $path")
+        }
+        let _=seen.insert(path.clone())
+        out.push(TreeEntry{path,mode:fields[0].clone(),kind:fields[1].clone(),oid:fields[2].clone()})
+        if out.len()>100000u64 {fail refuse("bounded Git graph tree entry limit")}
+    }
+    out.sort_by(|a:TreeEntry,b:TreeEntry|->Ordering{a.path.cmp(b.path)})
+    pinned_head(git,repo,revision,home)?
+    out
+}
+pub fn tree_file(tree:Vec<TreeEntry>,path:str) -> TreeEntry fails {ClosureFault} {
+    for e in tree {if e.path==path {return e.clone()}}
+    fail refuse("missing committed graph entry $path")
+}
+pub fn regular_blob(git:Executable,repo:str,entry:TreeEntry,home:str,limit:u64) -> Vec<u8> needs {std.sys.Process} fails {ClosureFault} {
+    if entry.kind!="blob" || (entry.mode!="100644" && entry.mode!="100755") {
+        fail refuse("nonregular or linked committed graph entry ${entry.path}")
+    }
+    let r=git_command(git,repo,["cat-file","blob",entry.oid.clone()],home,limit)?
+    if r.stdout.len()>limit {fail refuse("committed graph blob over limit ${entry.path}")}
+    r.stdout
+}
+/// Validate all selected Git tree rows before opening the shared blob
+/// child. The requested IDs and object formats are not inferred from
+/// filenames, nor accepted from the child itself.
+pub fn regular_batch_width(entries:Vec<TreeEntry>) -> u64 fails {ClosureFault} {
+    if entries.len()==0u64 || entries.len()>100000u64 {fail refuse("empty or excessive committed blob batch")}
+    let width=entries[0].oid.len()
+    if width!=40u64 && width!=64u64 {fail refuse("invalid committed blob object format")}
+    let seen=Set.new<str>()
+    for e in entries {
+        if e.kind!="blob" || (e.mode!="100644" && e.mode!="100755") ||
+           !safe_relative(e.path) || !lower_hex(e.oid,width) || seen.contains(e.path) {
+            fail refuse("nonregular or linked committed graph entry ${e.path}")
+        }
+        let _=seen.insert(e.path.clone())
+    }
+    width
+}
+pub fn text_blob(git:Executable,repo:str,entry:TreeEntry,home:str) -> str needs {std.sys.Process} fails {ClosureFault} {
+    let raw=regular_blob(git,repo,entry,home,1048576u64)?
+    std.bytes.to_str(raw.view_of()) ?? fail refuse("non-UTF8 package/workspace manifest ${entry.path}")
+}
+pub fn graph_members(git:Executable,repo:str,tree:Vec<TreeEntry>,ws:GraphWorkspace,home:str) -> Map<str,GraphMember> needs {std.sys.Process} fails {ClosureFault} {
+    let members=Map.new<str,GraphMember>()
+    for e in tree {
+        if !e.path.ends_with("/package.blood") {continue}
+        let folder=e.path[0..e.path.len()-14u64].clone()
+        if !ws.members.any(|p| matches_member(p,folder)) {continue}
+        let first=std.text.split(folder,"/")[0]
+        if first=="std" || first=="pkg" {fail refuse("reserved graph package path $folder")}
+        let source=text_blob(git,repo,e,home)?
+        let name=discover_package_name(source)?
+        if members.contains(name) {fail refuse("duplicate declared workspace package $name")}
+        let _=members.insert(name.clone(),GraphMember{name,path:folder,source:source.clone(),manifest_sha256:sha(source)})
+    }
+    if members.len()==0 {fail refuse("empty declared workspace graph")}
+    members
+}
+pub fn graph_crate_name(name:str) -> str {
+    let out="blood2rs_"
+    for i in 0..name.len() {
+        let b=name.byte(i)
+        std.text.push_byte(mut out,if std.text.is_ascii_alnum(b) || b=='_' {b}else{'_'})
+    }
+    out
+}
+priv fn graph_visit(members:Map<str,GraphMember>,name:str,mut active:Set<str>,mut crates:Set<str>,mut plan:GraphPlan,depth:u64) fails {ClosureFault} {
+    if depth>128u64 {fail refuse("declared package graph depth limit")}
+    if plan.nodes.contains(name) {return}
+    if active.contains(name) {fail refuse("declared package dependency cycle through $name")}
+    let member=members.get_view(name) ?? fail refuse("unresolved or external declared dependency $name requires a checked adapter")
+    let spec=pure_graph_manifest(member.source.clone(),name)?
+    let _=active.insert(name.clone())
+    for dep in spec.deps {graph_visit(members,dep,mut active,mut crates,mut plan,depth+1u64)?}
+    let _=active.remove(name)
+    let dependencies=Set.new<str>()
+    for dep in spec.deps {
+        let earlier=plan.nodes.get_view(dep) ?? fail refuse("missing earlier graph dependency $dep")
+        let _=dependencies.insert(dep.clone())
+        for d in earlier.dependencies {let _=dependencies.insert(d.clone())}
+    }
+    let crate=graph_crate_name(name)
+    if crates.contains(crate) {fail refuse("generated graph crate name collision: $name")}
+    let _=crates.insert(crate.clone())
+    let transitive=[d.clone() for d in plan.order if dependencies.contains(d)]
+    let _=plan.nodes.insert(name.clone(),GraphNode{path:member.path.clone(),rust_crate:crate,direct_dependencies:spec.deps.clone(),dependencies:transitive})
+    plan.order.push(name.clone())
+}
+pub fn graph_plan(members:Map<str,GraphMember>,root:str) -> GraphPlan fails {ClosureFault} {
+    if !graph_package_name(root) || !members.contains(root) {fail refuse("root package absent from original workspace: $root")}
+    let active=Set.new<str>()
+    let crates=Set.new<str>()
+    let plan=GraphPlan{}
+    graph_visit(members,root,mut active,mut crates,mut plan,0u64)?
+    plan
+}
+priv fn native_asset(path:str) -> bool {
+    for ext in [".c",".cc",".cpp",".C",".m",".mm",".s",".S",".h",".hpp",".a",".so",".dylib",".dll",".lib",".o",".obj"] {
+        if path.ends_with(ext) {return true}
+    }
+    false
+}
+priv fn selected_entries(tree:Vec<TreeEntry>,plan:GraphPlan) -> Vec<TreeEntry> fails {ClosureFault} {
+    let out=Vec.new<TreeEntry>()
+    let source_counts=Map.new<str,u64>()
+    for e in tree {
+        let owner=""
+        for name in plan.order {
+            let node=plan.nodes.get_view(name) ?? fail refuse("missing selected graph package")
+            if e.path.starts_with("${node.path}/") {
+                if owner!="" {fail refuse("overlapping/nested graph packages")}
+                owner=name.clone()
+                if e.path.ends_with("/package.blood") && e.path!="${node.path}/package.blood" {
+                    fail refuse("nested package in pure graph: ${e.path}")
+                }
+            }
+        }
+        if owner=="" {continue}
+        if native_asset(e.path) {fail refuse("native file in pure graph ${e.path}")}
+        if e.kind!="blob" || (e.mode!="100644" && e.mode!="100755") {fail refuse("nonregular selected graph entry ${e.path}")}
+        if e.path.ends_with(".blood") && !e.path.ends_with("/package.blood") {
+            let old=source_counts.get_cloned(owner) ?? 0u64
+            let _=source_counts.insert(owner.clone(),old+1u64)
+        }
+        out.push(e.clone())
+    }
+    for name in plan.order {if (source_counts.get_cloned(name) ?? 0u64)==0u64 {fail refuse("empty selected graph package $name")}}
+    out
+}
+priv fn create_graph_base(out:str) needs {std.sys.Fs} fails {ClosureFault} {
+    new_private_dir(out)?
+    for dir in ["home","cache","tmp","pinned"] {new_private_dir("$out/$dir")?}
+    new_text("$out/start.json","{\"version\":1,\"origin\":\"live-official-graph-check\",\"checked_live\":false}\n")?
+}
+priv fn graph_workspace_text(plan:GraphPlan) -> str fails {ClosureFault} {
+    let text="Workspace { toolchain: \"0.0.28\", members: ["
+    for i in 0..plan.order.len() {
+        let node=plan.nodes.get_view(plan.order[i]) ?? fail refuse("graph workspace package absent")
+        if i>0u64 {text.push(", ")}
+        text.push(std.json.encode(node.path))
+    }
+    text.push("] }\n")
+    text
+}
+priv fn stage_graph_files(git:Executable,repo:str,out:str,entries:Vec<TreeEntry>,members:Map<str,GraphMember>,plan:GraphPlan) -> Map<str,str> needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    let root="$out/pinned"
+    let width=regular_batch_width(entries)?
+    let batch=git_batch_open(git,repo,"$out/home",width,entries.len(),16777216u64,134217728u64)?
+    let work:Result<Map<str,str>,ClosureFault>=try {
+        let all=Map.new<str,str>()
+        for e in entries {
+            let bytes=git_batch_blob(mut batch,e.oid,e.path)?
+            let hash=std.enc.hex_32(std.crypto.sha256(bytes.view_of()))
+            if e.path.ends_with("/package.blood") {
+                let found=false
+                for name in plan.order {
+                    let m=members.get_view(name) ?? fail refuse("graph original manifest absent")
+                    if e.path!="${m.path}/package.blood" {continue}
+                    if hash!=m.manifest_sha256 {fail refuse("original graph manifest changed")}
+                    found=true
+                }
+                if !found {fail refuse("unexpected selected graph manifest")}
+            }
+            ensure_file_parent(root,e.path)?
+            new_bytes("$root/${e.path}",bytes)?
+            let _=all.insert(e.path.clone(),hash)
+        }
+        all
+    }
+    match move work {
+        .Ok(all)=>{git_batch_finish(move batch)?;all},
+        .Err(error)=>{git_batch_abort(move batch);fail error},
+    }
+}
+/// Verify every regular selected original file, not only the source digest
+/// used by the compiler. No links or unexpected extra files are accepted.
+priv fn collect_graph_files(root:str,rel:str,depth:u64,mut hashes:Vec<FileHash>) needs {std.sys.Fs} fails {ClosureFault} {
+    if depth>96u64 {fail refuse("graph output depth limit")}
+    let dir=if rel=="" {root.clone()}else{"$root/$rel"}
+    if !safe_directory(dir) {fail refuse("unsafe graph stage directory $dir")}
+    let listing=(try std.sys.Fs.list_lossless(dir)).ok() ?? fail refuse("unreadable graph stage directory")
+    if listing.invalid.len()!=0 {fail refuse("non-UTF8 staged graph path")}
+    for e in listing.entries {
+        if e.name=="." || e.name==".." || e.name==".git" || e.name==".blood" || e.name=="__pycache__" {continue}
+        let path=if rel=="" {e.name.clone()}else{"$rel/${e.name}"}
+        if !safe_relative(path) {fail refuse("unsafe staged graph path $path")}
+        let abs="$root/$path"
+        let st=(try std.sys.Fs.lstat(abs)).ok() ?? fail refuse("unreadable staged graph path")
+        if st.kind is .Dir {collect_graph_files(root,path,depth+1u64,mut hashes)?;continue}
+        if !(st.kind is .File) || st.len>16777216u64 {fail refuse("nonregular staged graph entry $path")}
+        let data=(try std.sys.Fs.read(abs)).ok() ?? fail refuse("unreadable staged graph blob")
+        let after=(try std.sys.Fs.lstat(abs)).ok() ?? fail refuse("staged graph blob changed")
+        if !(after.kind is .File) || after.len!=st.len || data.len()!=st.len ||
+           after.modified!=st.modified || after.file_id()!=st.file_id() {fail refuse("staged graph blob changed")}
+        hashes.push(FileHash{path,sha256:std.enc.hex_32(std.crypto.sha256(data.view_of()))})
+    }
+}
+pub fn digest_rows(rows:Vec<FileHash>,only_source:bool) -> str {
+    let out="{"
+    let count=0u64
+    for r in rows {
+        if only_source && !r.path.ends_with(".blood") && r.path!="package.lock" && !r.path.ends_with("/package.lock") {continue}
+        if count>0u64 {out.push(",")}
+        out.push(std.json.encode(r.path));out.push(":");out.push(std.json.encode(r.sha256))
+        count+=1
+    }
+    out.push("}")
+    sha(out)
+}
+priv fn graph_stage_digests(root:str,original:Map<str,str>,workspace:str) -> (str,str,u64) needs {std.sys.Fs} fails {ClosureFault} {
+    let hashes=Vec.new<FileHash>()
+    collect_graph_files(root,"",0u64,mut hashes)?
+    hashes.sort_by(|a:FileHash,b:FileHash|->Ordering{a.path.cmp(b.path)})
+    let count=0u64
+    let blood=0u64
+    let seen_ws=false
+    for row in hashes {
+        if row.path=="workspace.blood" {
+            if seen_ws || row.sha256!=sha(workspace) {fail refuse("graph staged workspace manifest differs")}
+            seen_ws=true
+        } else if row.path!="package.lock" {
+            let expected=original.get_view(row.path) ?? fail refuse("unexpected staged graph file ${row.path}")
+            if expected!=row.sha256 {fail refuse("original graph blob changed ${row.path}")}
+            count+=1u64
+            if row.path.ends_with(".blood") {blood+=1u64}
+        }
+    }
+    if !seen_ws || count!=original.len() {fail refuse("partial staged graph file set")}
+    (digest_rows(hashes,true),digest_rows(hashes,false),blood)
+}
+priv fn graph_compiler_report(raw:str,code:u8,plan:GraphPlan) -> (Vec<str>,str) fails {ClosureFault} {
+    let result=read_check(raw)?
+    if code!=0u8 || !result.ok || result.stage!="check" || result.diagnostics.len()!=0 || result.packages.len()!=plan.order.len() {
+        fail refuse("official compiler did not return a complete clean graph check")
+    }
+    let seen=Set.new<str>()
+    for name in result.packages {
+        if seen.contains(name) || !plan.nodes.contains(name) {fail refuse("partial/ambiguous checked graph package set")}
+        let _=seen.insert(name.clone())
+    }
+    let dom=(try std.json.decode<std.json.Value>(raw)).ok() ?? fail refuse("invalid graph check JSON")
+    let value=dom.get_view("bindings") ?? fail refuse("graph bindings identity missing")
+    let bindings=value.as_str() ?? fail refuse("invalid graph bindings identity")
+    if !lower_hex(bindings,64u64) {fail refuse("invalid graph bindings digest")}
+    (result.packages.clone(),bindings)
+}
+pub fn live_graph(repo:str,revision:str,entry:str,git:Executable,compiler:Executable,out:str) -> GraphReport needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    if !graph_package_name(entry) || !(lower_hex(revision,40u64) || lower_hex(revision,64u64)) {
+        fail refuse("invalid pure graph root package/revision")
+    }
+    create_graph_base(out)?
+    let home="$out/home"
+    let root="$out/pinned"
+    let tree=read_tree(git,repo,revision,home)?
+    let original_workspace=text_blob(git,repo,tree_file(tree,"workspace.blood")?,home)?
+    let ws=graph_workspace(original_workspace)?
+    let members=graph_members(git,repo,tree,ws,home)?
+    let plan=graph_plan(members,entry)?
+    let entries=selected_entries(tree,plan)?
+    new_text("$out/plan.json","${std.json.encode(plan.nodes)}\n")?
+    new_text("$out/original-workspace.blood",original_workspace)?
+    let original=stage_graph_files(git,repo,out,entries,members,plan)?
+    let workspace=graph_workspace_text(plan)?
+    new_text("$root/workspace.blood",workspace)?
+    let init=invoke(git,["init","--quiet","--template="],root,git_environment(home),4096u64)?
+    require_zero(init,"Git init in private graph stage")?
+    let _=graph_stage_digests(root,original,workspace)?
+    verify_executable(compiler)?
+    if !safe_directory("${parent_of(compiler.path)?}/std-store") || !compiler.path.ends_with("/blood") {
+        fail refuse("expected explicit official Blood toolchain + std-store")
+    }
+    let env=compiler_environment(out,compiler)?
+    let version=invoke(compiler,["--version"],out,env,4096u64)?
+    require_zero(version,"Blood version")?
+    let stamp=std.text.trim(text_stdout(version)?)
+    if stamp!="blood 0.0.28" && !stamp.starts_with("blood 0.0.28 ") {fail refuse("expected Blood 0.0.28")}
+    let checked=invoke(compiler,["check","--offline","--all-errors","--json","--db","$out/check-db"],root,env,134217728u64)?
+    new_bytes("$out/check.json",checked.stdout)?
+    new_bytes("$out/check.stderr",checked.stderr)?
+    let code=exit_code(checked)?
+    let raw=text_stdout(checked)?
+    let (packages,bindings)=graph_compiler_report(raw,code,plan)?
+    let (workspace_sha,tree_sha,blood_files)=graph_stage_digests(root,original,workspace)?
+    pinned_head(git,repo,revision,home)?
+    verify_executable(git)?
+    verify_executable(compiler)?
+    let manifests=Map.new<str,str>()
+    for name in plan.order {
+        let m=members.get_view(name) ?? fail refuse("missing selected graph manifest provenance")
+        let _=manifests.insert("${m.path}/package.blood",m.manifest_sha256.clone())
+    }
+    GraphReport{compiler_sha256:compiler.sha256.clone(),git_sha256:git.sha256.clone(),revision:revision.clone(),root_package:entry.clone(),
+        original_workspace_sha256:sha(original_workspace),declared_member_count:members.len(),package_order:plan.order.clone(),plan:plan.nodes.clone(),
+        original_file_sha256:original.clone(),original_package_manifest_sha256:manifests,
+        checked_packages:packages,bindings,workspace_sha256:workspace_sha,staged_tree_sha256:tree_sha,
+        blood_files,original_file_count:original.len(),checker_sha256:sha(raw),
+        checker_stderr_sha256:std.enc.hex_32(std.crypto.sha256(checked.stderr.view_of())),exit_code:code}
+}

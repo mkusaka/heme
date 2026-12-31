@@ -1,0 +1,570 @@
+/// Actual paired test execution is a separate opt-in, following an already
+/// verified native conversion and its matching native Cargo check. Never
+/// execute the full host/application or an arbitrary command from a receipt.
+namespace heme_b2r_stage
+
+// Reviewed Linux x86_64 local linker-tool distribution. The official
+// compiler must not discover an unpinned Clang from ambient PATH.
+pub const paired_run_clang_pin:str="0a3c55936ac43954fbe4914e6e73b577ca9e35e75d89ef13d3e28c187f41ca1a"
+pub const paired_run_mold_pin:str="1b32f316229b0dc8af1a46c2116370dfada02db6d6cfa34413e9e2200fbaa192"
+
+@derive(std.Json)
+pub struct PairedRunRequest {
+    pub label:str
+    pub executable:str
+    pub executable_sha256:str
+    pub argv:Vec<str>
+    pub cwd:str
+    pub environment_sha256:str
+    pub timeout_ns:u64
+    pub capture_limit:u64
+}
+@derive(std.Json)
+pub struct PairedRunCommand {
+    pub label:str
+    pub executable:str
+    pub executable_sha256:str
+    pub argv:Vec<str>
+    pub cwd:str
+    pub environment_sha256:str
+    pub timeout_ns:u64
+    pub capture_limit:u64
+    pub stdout_sha256:str
+    pub stderr_sha256:str
+    pub status:str
+    pub exit_code:Option<u64>
+    pub signal:Option<u64>
+    pub truncated:bool
+    pub timed_out:bool
+    pub spawn_failed:bool
+}
+@derive(std.Json)
+pub struct NativePairedExecution {
+    pub version:u64=1
+    pub origin:str="blood-native-paired-execution"
+    pub status:str="tested"
+    pub execution_performed:bool=true
+    pub rust_checked:bool=true
+    pub tests_executed:bool=true
+    pub host_executed:bool=false
+    pub replay_only:bool=false
+    pub profile:str="dev"
+    pub source_receipt_sha256:str
+    pub cargo_check_receipt_sha256:str
+    pub checked_workspace_sha256:str
+    pub oracle_workspace_sha256:str
+    pub generated_rust_sha256:str
+    pub runtime_source_sha256:str
+    pub git_sha256:str
+    pub compiler_sha256:str
+    pub cargo_sha256:str
+    pub rustc_sha256:str
+    pub clang_sha256:str
+    pub mold_sha256:str
+    pub native_mold_requested_for_eligible_links:bool=true
+    pub workspace_lock_sha256:str
+    pub generated_lock_sha256:str
+    pub cargo_manifest_sha256:str
+    pub cargo_metadata_sha256:str
+    pub lock_provenance_sha256:str
+    pub validation_input_sha256:str
+    pub validation_receipt_sha256:str
+    pub actual_test_count:u64
+    pub identical_checked_names:u64
+    pub rust_passed:u64
+    pub blood_passed:u64
+    pub blood_cached:u64
+    pub projected_budget_guards:u64
+    pub commands:Vec<PairedRunCommand>
+}
+priv struct PairedRunSource {
+    stage:LiveReport
+    manifest:PipelineManifest
+    package:str
+    workspace:str
+    generated:str
+    tests:Vec<PairedTestIdentity>
+    ids:Set<str>
+}
+priv struct PairedRunCargo {
+    manifest:str
+    lock:str
+    base_lock:str
+    prior_proof:str
+}
+
+priv fn paired_run_require_absent(path:str) needs {std.sys.Fs} fails {ClosureFault} {
+    let s=try std.sys.Fs.lstat(path)
+    if s is .Ok(_) {fail refuse("unexpected configuration or locked dependency $path")}
+    if s is .Err(e) && !(e.kind is .NotFound) {fail refuse("cannot inspect $path")}
+}
+/// Cargo reads configuration from ancestors and CARGO_HOME. This route
+/// trusts an explicitly prepared offline cache, not arbitrary config
+/// supplying an alternate registry, runner, linker or compiler wrapper.
+priv fn paired_run_cargo_config(home:str,out:str) needs {std.sys.Fs} fails {ClosureFault} {
+    if !safe_directory(home) || !safe_parent(out) {fail refuse("unsafe offline Cargo cache/output")}
+    for path in ["$home/config","$home/config.toml"] {paired_run_require_absent(path)?}
+    let parts=std.text.split(out[1..out.len()].clone(),"/")
+    let prefix=""
+    for i in 0..parts.len() {
+        let cfg="$prefix/.cargo"
+        let st=try std.sys.Fs.lstat(cfg)
+        if st is .Ok(x) {
+            if !(x.kind is .Dir) {fail refuse("non-directory ancestor Cargo configuration")}
+            paired_run_require_absent("$cfg/config")?
+            paired_run_require_absent("$cfg/config.toml")?
+        } else if st is .Err(e) && !(e.kind is .NotFound) {fail refuse("cannot inspect ancestor Cargo configuration")}
+        prefix.push("/");prefix.push(parts[i])
+    }
+}
+/// Current executable proof is dev-only. Never silently compare release
+/// native tests with a dev Cargo check or accept an archived replay as live.
+/// Upstream BLOOD_CC takes the absolute compiler command. BLOOD_DEV_CC
+/// and BLOOD_TEST_CC are backend mode enums (clang/libllvm), not paths.
+/// BLOOD_USE_MOLD=1 requests only upstream-eligible direct ELF links;
+/// presence/version checks alone do not prove every link used mold.
+priv fn paired_run_tool_paths(clang:Executable,mold:Executable) -> str fails {ClosureFault} {
+    if clang.sha256!=paired_run_clang_pin || mold.sha256!=paired_run_mold_pin ||
+       !safe_absolute(clang.path) || !safe_absolute(mold.path) ||
+       !clang.path.ends_with("/clang") || !mold.path.ends_with("/mold") ||
+       std.text.contains(clang.path,":") || std.text.contains(mold.path,":") {
+        fail refuse("expected exact reviewed Clang19.1.7 and mold2.37.1 tool paths")
+    }
+    "${parent_of(clang.path)?}:${parent_of(mold.path)?}"
+}
+priv fn paired_run_native_env(out:str,compiler:Executable,clang:Executable,mold:Executable) -> Vec<str> fails {ClosureFault} {
+    let bins=paired_run_tool_paths(clang,mold)?
+    let env=compiler_environment(out,compiler)?
+    if env.len()==0u64 || env[0]!="PATH=/usr/bin:/bin" {fail refuse("unexpected base native compiler environment")}
+    env[0]="PATH=$bins:/usr/bin:/bin"
+    for x in ["BLOOD_CC=${clang.path}","BLOOD_DEV_CC=clang","BLOOD_TEST_CC=clang","BLOOD_USE_MOLD=1","CC=${clang.path}","BLOOD_NO_VERDICT_CACHE=1"] {
+        env.push(x.clone())
+    }
+    env
+}
+priv fn paired_run_rust_env(out:str,cargo:Executable,rustc:Executable,cargo_home:str,clang:Executable,mold:Executable) -> Vec<str> fails {ClosureFault} {
+    let bins=paired_run_tool_paths(clang,mold)?
+    let cargo_bin=parent_of(cargo.path)?
+    let rust_bin=parent_of(rustc.path)?
+    if std.text.contains(cargo_bin,":") || std.text.contains(rust_bin,":") {fail refuse("unsafe Cargo tool directory")}
+    let env=cargo_environment(out,cargo,rustc,cargo_home)?
+    if env.len()==0u64 || env[0]!="PATH=$cargo_bin:$rust_bin:/usr/bin:/bin" {fail refuse("unexpected base Cargo environment")}
+    env[0]="PATH=$cargo_bin:$rust_bin:$bins:/usr/bin:/bin"
+    env.push("CC=${clang.path}")
+    env
+}
+priv fn paired_run_linker_versions(clang:str,mold:str) fails {ClosureFault} {
+    if !std.text.contains(clang,"clang version 19.1.7") || !mold.starts_with("mold 2.37.1 ") {
+        fail refuse("reviewed Clang or mold version differs")
+    }
+}
+priv fn paired_run_profiles(c:std.json.Value) fails {ClosureFault} {
+    if pipe_u64(c,"version")?!=1u64 || pipe_str(c,"origin")?!="blood-native-cargo-check" ||
+       pipe_str(c,"status")?!="cargo-checked" || pipe_str(c,"profile")?!="dev" ||
+       !pipe_bool(c,"rust_checked")? || pipe_bool(c,"tests_executed")? || pipe_bool(c,"host_executed")? {
+        fail refuse("actual conversion requires matching reviewed dev Cargo-check receipt")
+    }
+}
+priv fn paired_run_source_name(ns:str,name:str) -> bool {
+    // Compiler checked declarations have no capability requirement, and
+    // the exact supported native emitter is used. Explicitly refuse direct
+    // references/calls in host/capability namespaces as an additional gate.
+    // This is not an OS sandbox or general source-code security proof.
+    for p in ["std.sys","std.os","std.fs","std.net","std.ffi","std.process","std.rt"] {
+        if name==p || name.starts_with("$p.") {return false}
+    }
+    let root=std.text.split(ns,".")[0].clone()
+    name==root || name.starts_with("$root.") || name=="std" || name.starts_with("std.")
+}
+priv fn paired_run_pure_decl(d:std.json.Value) fails {ClosureFault} {
+    let kind=pipe_str(d,"kind")?
+    // The verified v24 native emitter produces pure leaf definitions and
+    // authored tests; signatures/providers/entry points need separate work.
+    if kind!="fn" && kind!="const" && kind!="struct" && kind!="enum" && kind!="alias" && kind!="test" {
+        fail refuse("unsupported executable leaf declaration $kind")
+    }
+    if pipe_bool(d,"has_needs")? {fail refuse("capability-bearing declaration cannot be executed as a pure leaf")}
+}
+
+priv fn paired_run_source_check(direct:str,d:std.json.Value,git:Executable,compiler:Executable)
+    -> PairedRunSource needs {std.sys.Fs} fails {ClosureFault} {
+    if compiler.sha256!=pipeline_compiler_elf || checked_digest(d,"compiler_sha256")?!=compiler.sha256 ||
+       checked_digest(d,"git_sha256")?!=git.sha256 || checked_digest(d,"adapter_patch_sha256")?!=pipeline_patch {
+        fail refuse("unreviewed conversion or tool identity")
+    }
+    let revision=pipe_str(d,"revision")?
+    if !lower_hex(revision,40u64) {fail refuse("invalid original Git revision")}
+    let stage_path="$direct/stage/receipt.json"
+    let stage_raw=read_pinned(stage_path,checked_digest(d,"stage_receipt_sha256")?)?
+    let dom=pipe_json(stage_raw)?
+    let stage=(try std.json.decode<LiveReport>(stage_raw)).ok() ?? fail refuse("invalid checked stage receipt")
+    if pipe_u64(dom,"version")?!=1u64 || pipe_str(dom,"origin")?!="live-official-check" ||
+       !pipe_bool(dom,"checked_live")? || stage.compiler_sha!=pipeline_pin ||
+       stage.compiler_sha256!=compiler.sha256 || stage.git_sha256!=git.sha256 ||
+       stage.revision!=revision || stage.spec.revision!=revision ||
+       stage.checks.len()==0u64 || stage.checks.len()!=pipe_u64(d,"stage_checks")? ||
+       !lower_hex(stage.workspace_sha256,64u64) || !lower_hex(stage.package_manifest_sha256,64u64) {
+        fail refuse("conversion stage is not actual checked input")
+    }
+    let catalog_raw=read_pinned("$direct/index/catalog.json",stage.catalog_sha256)?
+    let _=pipe_json(catalog_raw)?
+    let catalog=(try std.json.decode<Catalog>(catalog_raw)).ok() ?? fail refuse("invalid checked original catalog")
+    if catalog.indexer_sha256!=pipeline_syntax_elf {fail refuse("catalog producer differs")}
+    let staged=receipt_hashes(pipe_rows(d,"sources")?)?
+    let original=receipt_hashes(pipe_rows(d,"original_sources")?)?
+    checked_catalog_materialization(stage,catalog,staged,original)?
+    for i in 0..stage.checks.len() {
+        let check=stage.checks[i]
+        if check.index!=i {fail refuse("official stage check order differs")}
+        let raw=read_pinned("$direct/stage/check-$i.json",check.check_sha256)?
+        let _=verified_file_bytes("$direct/stage/check-$i.stderr",check.stderr_sha256,134217728u64)?
+        let verdict=read_check(raw)?
+        if verdict.ok!=(check.exit_code==0u8) {fail refuse("official stage check success/exit differs")}
+    }
+    let last=stage.checks[stage.checks.len()-1u64]
+    let last_rows=Map.new<str,str>()
+    for f in last.stage_files {
+        if last_rows.contains(f.path) {fail refuse("duplicate checked source")}
+        let _=last_rows.insert(f.path.clone(),f.sha256.clone())
+    }
+    if last.exit_code!=0u8 || !same_receipt_hashes(staged,last_rows) {
+        fail refuse("final official check did not cover exact selected sources")
+    }
+    let stage_root="$direct/stage/pinned"
+    if replay_workspace_digest(stage_root)?!=stage.workspace_sha256 ||
+       replay_workspace_digest("$direct/pinned")?!=checked_digest(d,"workspace_sha256")? {
+        fail refuse("conversion/source workspace differs")
+    }
+    paired_run_require_absent("$stage_root/package.lock")?
+    let package_path="${stage.spec.package}/package.blood"
+    let package=read_pinned("$stage_root/$package_path",stage.package_manifest_sha256)?
+    if package!=read_pinned("$direct/pinned/$package_path",stage.package_manifest_sha256)? {
+        fail refuse("original package differs from converted package")
+    }
+    leaf_manifest(package,stage.spec.ns)?
+    let workspace="Workspace { toolchain: \"0.0.28\", members: [\"${stage.spec.package}\"] }\n"
+    let _=read_pinned("$stage_root/workspace.blood",sha(workspace))?
+    let manifest_raw=read_pinned("$direct/manifest.json",checked_digest(d,"manifest_sha256")?)?
+    let _=pipe_json(manifest_raw)?
+    let manifest=(try std.json.decode<PipelineManifest>(manifest_raw)).ok() ?? fail refuse("invalid conversion manifest")
+    if manifest.version!=1u64 || manifest.workspace_root!="$direct/pinned" ||
+       manifest.workspace_sha256!=checked_digest(d,"workspace_sha256")? ||
+       manifest.exporter_sha256!=pipeline_semantic_elf || manifest.semantic_exporter_sha256!=pipeline_semantic_elf ||
+       manifest.syntax_exporter_sha256!=pipeline_syntax_elf || manifest.files.len()!=stage.files.len() ||
+       manifest.files.len()==0u64 {fail refuse("conversion manifest does not cover checked source set")}
+    let audit=pipe_json(read_pinned("$direct/audit.json",checked_digest(d,"audit_sha256")?)?)?
+    let generated=read_pinned("$direct/generated.rs",checked_digest(d,"generated_rust_sha256")?)?
+    let seen=Set.new<str>();let tests=Vec.new<PairedTestIdentity>()
+    let authored=Vec.new<PipelineDeclaration>();let budgets=Vec.new<PipelineBudget>()
+    for i in 0..manifest.files.len() {
+        let f=manifest.files[i]
+        if !safe_relative(f.relative) || seen.contains(f.relative) || !f.relative.starts_with("${stage.spec.package}/") ||
+           f.source!="$direct/pinned/${f.relative}" || f.facts!="$direct/reports/file-$i/facts.json" ||
+           f.syntax!="$direct/reports/file-$i/syntax.json" || f.relative!=stage.files[i].path {
+            fail refuse("unexpected or differently ordered conversion source")
+        }
+        let _=seen.insert(f.relative.clone())
+        let h=staged.get_cloned(f.relative) ?? fail refuse("unknown checked source")
+        let src=read_pinned(f.source,h)?
+        if src!=read_pinned("$stage_root/${f.relative}",h)? {fail refuse("checked original source differs")}
+        let syntax=pipe_json(read_pinned(f.syntax,f.syntax_sha256)?)?
+        let facts=pipe_json(read_pinned(f.facts,f.facts_sha256)?)?
+        syntax_identity(syntax,f.relative,src,h)?
+        if pipe_u64(facts,"version")?!=1u64 || pipe_u64(facts,"schema")?!=2u64 ||
+           pipe_str(facts,"compiler_sha")?!=pipeline_pin || pipe_str(facts,"source_file")?!=f.relative ||
+           checked_digest(facts,"source_sha256")?!=h ||
+           checked_digest(facts,"workspace_sha256")?!=manifest.workspace_sha256 ||
+           checked_digest(facts,"exporter_sha256")?!=manifest.semantic_exporter_sha256 ||
+           checked_digest(facts,"adapter_patch_sha256")?!=pipeline_patch {
+            fail refuse("semantic facts do not match pinned pure leaf")
+        }
+        for drow in pipe_rows(syntax,"declarations")? {paired_run_pure_decl(drow)?}
+        for call in pipe_rows(facts,"calls")? {
+            if !paired_run_source_name(stage.spec.ns,pipe_str(call,"callee")?) {fail refuse("non-pure or external callee")}
+        }
+        for ref in pipe_rows(facts,"references")? {
+            if !paired_run_source_name(stage.spec.ns,pipe_str(ref,"name")?) {fail refuse("non-pure or external checked reference")}
+        }
+        let idx=file_index(catalog,f.relative) ?? fail refuse("missing original selected source")
+        let staged_file=stage.files[i]
+        if staged_file.source!=src {fail refuse("staged selected bytes differ")}
+        checked_test_rows(syntax,facts,staged_file,catalog.files[idx],mut tests)?
+        for row in projected_declarations(syntax,staged_file)? {authored.push(row.clone())}
+        for b in projected_budgets(syntax,staged_file)? {
+            if src[b.arg_start..b.arg_end]!=catalog.files[idx].source[b.arg_start..b.arg_end] {
+                fail refuse("projected budget expression differs from original")
+            }
+            let owner=0u64
+            for row in pipe_rows(syntax,"declarations")? {
+                if pipe_str(row,"canonical")?==b.canonical && pipe_str(row,"kind")?=="fn" {
+                    let _=checked_declaration(facts,f.relative,b.canonical,"fn",pipe_u64(row,"start")?,pipe_u64(row,"end")?,src)?
+                    owner+=1u64
+                }
+            }
+            if owner!=1u64 {fail refuse("unverified original budget owner")}
+            budgets.push(b.clone())
+        }
+    }
+    if seen.len()!=staged.len() || authored.len()!=pipe_u64(d,"declarations")? {
+        fail refuse("partial conversion preflight")
+    }
+    let expected=expected_root_labels(authored)?
+    let (roots,runtime)=audit_roots(audit,manifest,expected)?
+    if runtime!=list_strings(d,"runtime_crates")? {fail refuse("runtime crate identity differs")}
+    let _=paired_budget_rows(audit,roots,budgets,staged,original,d,generated)?
+    let ids=generated_test_names(generated,mut tests)?
+    PairedRunSource{stage,manifest,package,workspace,generated,tests,ids}
+}
+
+priv fn paired_run_exact_cargo(croot:str,c:std.json.Value,d:std.json.Value,dsha:str,heme:str,cargo:Executable,rustc:Executable)
+    -> PairedRunCargo needs {std.sys.Fs} fails {ClosureFault} {
+    paired_run_profiles(c)?
+    if checked_digest(c,"direct_receipt_sha256")?!=dsha ||
+       checked_digest(c,"checked_workspace_sha256")?!=checked_digest(d,"workspace_sha256")? ||
+       checked_digest(c,"generated_rust_sha256")?!=checked_digest(d,"generated_rust_sha256")? ||
+       checked_digest(c,"runtime_source_sha256")?!=native_runtime_pin ||
+       checked_digest(c,"workspace_lock_sha256")?!=native_lock_pin ||
+       checked_digest(c,"cargo_sha256")?!=native_cargo_pin || cargo.sha256!=native_cargo_pin ||
+       checked_digest(c,"rustc_sha256")?!=native_rustc_pin || rustc.sha256!=native_rustc_pin ||
+       runtime_source_snapshot(heme)?!=native_runtime_pin {
+        fail refuse("Cargo-check receipt is not bound to exact conversion/runtime/toolchain")
+    }
+    let path="$croot/crate"
+    let _=verified_file_bytes("$path/src/lib.rs",checked_digest(c,"generated_rust_sha256")?,268435456u64)?
+    let manifest=read_pinned("$path/Cargo.toml",checked_digest(c,"cargo_manifest_sha256")?)?
+    let lock=read_pinned("$path/Cargo.lock",checked_digest(c,"generated_lock_sha256")?)?
+    let base_lock=read_pinned("$heme/Cargo.lock",native_lock_pin)?
+    let meta=read_pinned("$croot/cargo-resolve.stdout",checked_digest(c,"cargo_metadata_sha256")?)?
+    let prior=read_pinned("$croot/cargo-lock-provenance.json",checked_digest(c,"lock_provenance_sha256")?)?
+    let proof=verify_cargo_lock(base_lock,lock,pipe_json(meta)?,path,heme)?
+    if prior!="${std.json.encode(proof)}\n" {fail refuse("Cargo-check dependency provenance differs")}
+    let _=verified_file_bytes("$croot/cargo-check.stdout",checked_digest(c,"check_stdout_sha256")?,67108864u64)?
+    let _=verified_file_bytes("$croot/cargo-check.stderr",checked_digest(c,"check_stderr_sha256")?,67108864u64)?
+    let _=read_pinned("$croot/cargo-check.exit",sha("0\n"))?
+    let _=read_pinned("$croot/cargo-resolve.exit",sha("0\n"))?
+    let runtime=list_strings(d,"runtime_crates")?
+    let deps=""
+    for r in runtime {
+        if r!="heme-rt" && r!="heme-math" {fail refuse("unsupported executable runtime crate")}
+        let dep=std.json.encode("$heme/crates/$r")
+        deps.push("$r = { path = $dep }\n")
+    }
+    let expected="[workspace]\n[package]\nname = \"native-blood2rs-target\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n[dependencies]\n$deps"
+    if manifest!=expected {fail refuse("Cargo manifest does not describe only the exact generated library")}
+    PairedRunCargo{manifest,lock,base_lock,prior_proof:prior}
+}
+priv fn paired_run_argv(release:bool,list:bool) -> Vec<str> fails {ClosureFault} {
+    if release {fail refuse("release needs matching native release Cargo-check proof")}
+    let cmd:Vec<str>=["test","--offline","--locked","--lib","--"]
+    if list {cmd.push("--list")}
+    else {
+        for x in ["--format","pretty","--color","never","--test-threads=1"] {cmd.push(x.clone())}
+    }
+    cmd
+}
+
+/// Preserve even a normal nonzero exit or observed signal/timeout with raw
+/// captures. Only complete code-zero commands enter the success receipt.
+/// The outer caller may apply stricter worker limits; the local cap is fixed.
+priv fn paired_run_capture(x:Executable,args:Vec<str>,cwd:str,env:Vec<str>,out:str,label:str,limit:u64,mut reports:Vec<PairedRunCommand>)
+    -> str needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    verify_executable(x)?
+    let command=std.sys.command(x.path.clone())
+    command.args=args.clone();command.cwd=cwd.clone();command.env=.Some(env.clone())
+    // The pinned std creates a separate child process group for a nonzero
+    // timeout. Keep the outer worker's process group intact so its resource
+    // guard can stop the entire actual verification, including descendants.
+    let time_limit=0u64
+    command.timeout_ns=time_limit
+    let env_hash=sha(std.json.encode(env))
+    let request=PairedRunRequest{label:label.clone(),executable:x.path.clone(),executable_sha256:x.sha256.clone(),
+        argv:args.clone(),cwd:cwd.clone(),environment_sha256:env_hash.clone(),timeout_ns:time_limit,capture_limit:limit}
+    new_text("$out/$label.request.json","${std.json.encode(request)}\n")?
+    let raw=(try std.sys.run_bytes(command,limit)).ok() ?? fail refuse("could not launch/capture paired step $label")
+    let stdout_sha=cargo_bytes_sha(raw.stdout)
+    let stderr_sha=cargo_bytes_sha(raw.stderr)
+    new_bytes("$out/$label.stdout",raw.stdout.clone())?
+    new_bytes("$out/$label.stderr",raw.stderr.clone())?
+    let status="unknown"
+    let exit_value:Option<u64>=.None
+    let signal:Option<u64>=.None
+    match raw.status {
+        .Code {code} => {status="code";exit_value=.Some(code.to_u64())},
+        .Signal {number} => {status="signal";signal=.Some(number.to_u64())},
+        .Unknown => {},
+    }
+    let exit_text=match exit_value {
+        .Some(n)=>{"$n\n"},
+        .None=>{if signal is .Some(n) {"signal $n\n"}else{"unknown\n"}},
+    }
+    new_text("$out/$label.exit",exit_text)?
+    let spawned=raw.spawn is .Some(_)
+    let row=PairedRunCommand{label:label.clone(),executable:x.path.clone(),executable_sha256:x.sha256.clone(),
+        argv:args.clone(),cwd:cwd.clone(),environment_sha256:env_hash,timeout_ns:time_limit,capture_limit:limit,
+        stdout_sha256:stdout_sha,stderr_sha256:stderr_sha,
+        status:status.clone(),exit_code:exit_value,signal,truncated:raw.truncated,timed_out:raw.timed_out,spawn_failed:spawned}
+    new_text("$out/$label.command.json","${std.json.encode(row)}\n")?
+    reports.push(row.clone())
+    verify_executable(x)?
+    if !paired_run_success(row) {fail refuse("paired step did not finish successfully $label")}
+    text_stdout(raw)?
+}
+priv fn paired_run_success(r:PairedRunCommand) -> bool {
+    r.exit_code==.Some(0u64) && r.signal==.None && r.status=="code" && !r.truncated && !r.timed_out && !r.spawn_failed
+}
+priv fn paired_run_verify_reports(out:str,reports:Vec<PairedRunCommand>) needs {std.sys.Fs} fails {ClosureFault} {
+    for r in reports {
+        if !paired_run_success(r) {
+            fail refuse("non-success command cannot enter paired execution receipt")
+        }
+        let label=r.label.clone()
+        let request=PairedRunRequest{label:r.label.clone(),executable:r.executable.clone(),executable_sha256:r.executable_sha256.clone(),
+            argv:r.argv.clone(),cwd:r.cwd.clone(),environment_sha256:r.environment_sha256.clone(),
+            timeout_ns:r.timeout_ns,capture_limit:r.capture_limit}
+        let _=read_pinned("$out/$label.request.json",sha("${std.json.encode(request)}\n"))?
+        let _=verified_file_bytes("$out/$label.stdout",r.stdout_sha256,268435456u64)?
+        let _=verified_file_bytes("$out/$label.stderr",r.stderr_sha256,268435456u64)?
+        let _=read_pinned("$out/$label.exit",sha("0\n"))?
+        let _=read_pinned("$out/$label.command.json",sha("${std.json.encode(r)}\n"))?
+    }
+}
+priv fn paired_run_checked_copies(out:str,source:PairedRunSource,plan:PairedRunCargo,heme:str,conv:std.json.Value,c:std.json.Value)
+    needs {std.sys.Fs} fails {ClosureFault} {
+    if replay_workspace_digest("$out/oracle")?!=source.stage.workspace_sha256 ||
+       replay_workspace_digest(source.manifest.workspace_root)?!=source.manifest.workspace_sha256 ||
+       runtime_source_snapshot(heme)?!=native_runtime_pin {
+        fail refuse("paired source workspace or pinned runtime changed")
+    }
+    let _=verified_file_bytes("$out/crate/src/lib.rs",checked_digest(conv,"generated_rust_sha256")?,268435456u64)?
+    let _=read_pinned("$out/crate/Cargo.toml",sha(plan.manifest))?
+    let _=read_pinned("$out/crate/Cargo.lock",sha(plan.lock))?
+    let _=read_pinned("$heme/Cargo.lock",native_lock_pin)?
+    let _=read_pinned("$out/oracle/workspace.blood",sha(source.workspace))?
+    let _=read_pinned("$out/oracle/${source.stage.spec.package}/package.blood",sha(source.package))?
+    paired_run_require_absent("$out/oracle/package.lock")?
+    if checked_digest(c,"generated_lock_sha256")?!=sha(plan.lock) {fail refuse("paired lock identity differs")}
+}
+
+pub fn native_test_run(receipt_path:str,receipt_sha:str,check_path:str,check_sha:str,heme:str,git:Executable,
+    compiler:Executable,cargo:Executable,rustc:Executable,clang:Executable,mold:Executable,cargo_home:str,out:str)
+    -> NativePairedExecution needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    let direct=parent_of(receipt_path)?
+    let croot=parent_of(check_path)?
+    if receipt_path!="$direct/receipt.json" || check_path!="$croot/receipt.json" {
+        fail refuse("expected original actual direct and Cargo-check receipt paths")
+    }
+    output_outside(out,[direct.clone(),croot.clone(),heme.clone(),cargo_home.clone(),parent_of(git.path)?,
+        parent_of(compiler.path)?,parent_of(cargo.path)?,parent_of(parent_of(rustc.path)?)?,
+        parent_of(clang.path)?,parent_of(mold.path)?])?
+    let _=paired_run_tool_paths(clang,mold)?
+    paired_run_cargo_config(cargo_home,out)?
+    if compiler.path.ends_with("/blood")==false || !safe_directory("${parent_of(compiler.path)?}/std-store") {
+        fail refuse("expected explicit pinned official Blood toolchain")
+    }
+    for x in [git.clone(),compiler.clone(),cargo.clone(),rustc.clone(),clang.clone(),mold.clone()] {verify_executable(x)?}
+    let d=cargo_input_receipt(receipt_path,receipt_sha)?
+    let cr=pipe_json(read_pinned(check_path,check_sha)?)?
+    let source=paired_run_source_check(direct,d,git,compiler)?
+    let plan=paired_run_exact_cargo(croot,cr,d,receipt_sha,heme,cargo,rustc)?
+    // Only the selected authored original masks and pure leaf manifest are
+    // copied, not the full repository, std source tests, or host entry.
+    new_private_dir(out)?
+    for rel in ["home","tmp","cache","target","crate","oracle"] {new_private_dir("$out/$rel")?}
+    new_private_dir("$out/crate/src")?
+    new_text("$out/start.json","{\"origin\":\"blood-native-paired-execution\",\"status\":\"incomplete\",\"success_receipt_written\":false}\n")?
+    for f in source.stage.files {
+        ensure_file_parent("$out/oracle",f.path)?
+        let original=read_pinned("$direct/stage/pinned/${f.path}",f.staged_sha256)?
+        if original!=f.source {fail refuse("checked original changed before copy")}
+        new_text("$out/oracle/${f.path}",original)?
+    }
+    ensure_relative_dir("$out/oracle",source.stage.spec.package)?
+    new_text("$out/oracle/${source.stage.spec.package}/package.blood",source.package.clone())?
+    new_text("$out/oracle/workspace.blood",source.workspace.clone())?
+    new_text("$out/crate/src/lib.rs",source.generated.clone())?
+    new_text("$out/crate/Cargo.toml",plan.manifest.clone())?
+    new_text("$out/crate/Cargo.lock",plan.lock.clone())?
+    paired_run_checked_copies(out,source,plan,heme,d,cr)?
+    let reports=Vec.new<PairedRunCommand>()
+    let _=paired_run_capture(git,["init","--quiet","--template="],"$out/oracle",git_environment("$out/home"),out,"oracle-init",4096u64,mut reports)?
+    let benv=paired_run_native_env(out,compiler,clang,mold)?
+    let clang_version=paired_run_capture(clang,["--version"],"$out/oracle",benv,out,"clang-version",4096u64,mut reports)?
+    let mold_version=paired_run_capture(mold,["--version"],"$out/oracle",benv,out,"mold-version",4096u64,mut reports)?
+    paired_run_linker_versions(clang_version,mold_version)?
+    let bc=paired_run_capture(compiler,["--version"],"$out/oracle",benv,out,"blood-version",4096u64,mut reports)?
+    let version=std.text.trim(bc)
+    if version!="blood 0.0.28" && !version.starts_with("blood 0.0.28 ") {fail refuse("wrong pinned Blood version")}
+    paired_run_cargo_config(cargo_home,"$out/crate/placeholder")?
+    let env=paired_run_rust_env(out,cargo,rustc,cargo_home,clang,mold)?
+    let cv=paired_run_capture(cargo,["--version"],"$out/crate",env,out,"cargo-version",4096u64,mut reports)?
+    let rv=paired_run_capture(rustc,["--version"],"$out/crate",env,out,"rustc-version",4096u64,mut reports)?
+    if !cv.starts_with("cargo 1.100.1 ") || !rv.starts_with("rustc 1.100.1 ") {fail refuse("wrong pinned Rust toolchain version")}
+    // Path identity changes with the new crate, so resolve exact metadata
+    // again with all dependencies locked and independently compare proof.
+    let meta=paired_run_capture(cargo,["metadata","--offline","--locked","--format-version","1"],"$out/crate",env,out,"cargo-resolve",67108864u64,mut reports)?
+    let proof=verify_cargo_lock(plan.base_lock,plan.lock,pipe_json(meta)?,"$out/crate",heme)?
+    let proof_raw="${std.json.encode(proof)}\n"
+    if proof_raw!=plan.prior_proof {fail refuse("copied Cargo dependency provenance differs")}
+    new_text("$out/cargo-lock-provenance.json",proof_raw.clone())?
+    paired_run_checked_copies(out,source,plan,heme,d,cr)?
+    // Actual original pure native tests are executed first. Their exact
+    // names/paths, no cached verdict, one case and Pure tier must all pass
+    // before launching actual generated Rust tests.
+    verify_executable(clang)?;verify_executable(mold)?
+    let original_log=paired_run_capture(compiler,["test","--offline","--engine","native","--json","--no-color","--db","$out/oracle-db"],
+        "$out/oracle",benv,out,"blood-test",134217728u64,mut reports)?
+    let tests=source.tests.clone()
+    let _=blood_exact(pipe_json(original_log)?,false,mut tests)?
+    verify_executable(clang)?;verify_executable(mold)?
+    paired_run_checked_copies(out,source,plan,heme,d,cr)?
+    paired_run_cargo_config(cargo_home,"$out/crate/placeholder")?
+    let list=paired_run_capture(cargo,paired_run_argv(false,true)?,"$out/crate",env,out,"rust-list",67108864u64,mut reports)?
+    rust_list_exact(list,source.ids)?
+    paired_run_checked_copies(out,source,plan,heme,d,cr)?
+    paired_run_cargo_config(cargo_home,"$out/crate/placeholder")?
+    let log=paired_run_capture(cargo,paired_run_argv(false,false)?,"$out/crate",env,out,"rust-test",67108864u64,mut reports)?
+    rust_passes_exact(log,source.ids)?
+    // Reuse the independent existing verifier on ACTUAL freshly captured
+    // results. Its receipt remains replay-only; only our enclosing command
+    // receipt claims that this invocation performed the execution.
+    let input=PairedTestInput{version:1u64,
+        manifest:ReceiptInput{path:"$direct/manifest.json",sha256:checked_digest(d,"manifest_sha256")?},
+        generated:ReceiptInput{path:"$direct/generated.rs",sha256:checked_digest(d,"generated_rust_sha256")?},
+        audit:ReceiptInput{path:"$direct/audit.json",sha256:checked_digest(d,"audit_sha256")?},
+        rust_list:ReceiptInput{path:"$out/rust-list.stdout",sha256:sha(list)},
+        rust_log:ReceiptInput{path:"$out/rust-test.stdout",sha256:sha(log)},
+        blood_result:ReceiptInput{path:"$out/blood-test.stdout",sha256:sha(original_log)},
+        source_receipt:ReceiptInput{path:receipt_path.clone(),sha256:receipt_sha.clone()},
+        stage_receipt:"$direct/stage/receipt.json",catalog:"$direct/index/catalog.json",
+        oracle_root:"$out/oracle",profile:"dev"}
+    let input_raw="${std.json.encode(input)}\n"
+    new_text("$out/validation-input.json",input_raw.clone())?
+    let result=verify_paired_tests(input)?
+    if result.actual_test_count!=source.ids.len() || result.execution_performed || !result.replay_only ||
+       result.host_executed || result.status!="verified-recorded-results" ||
+       result.rust_passed!=result.actual_test_count || result.blood_passed!=result.actual_test_count ||
+       result.blood_cached!=0u64 {fail refuse("paired validator did not establish exact fresh-result identity")}
+    let validation="${std.json.encode(result)}\n"
+    new_text("$out/validation-receipt.json",validation.clone())?
+    paired_run_checked_copies(out,source,plan,heme,d,cr)?
+    paired_run_verify_reports(out,reports)?
+    // Verify original prior Cargo receipt again since moved crate execution
+    // must not alter any previous proof, generated source or original input.
+    let _=paired_run_exact_cargo(croot,cr,d,receipt_sha,heme,cargo,rustc)?
+    let _=paired_run_source_check(direct,d,git,compiler)?
+    for x in [git.clone(),compiler.clone(),cargo.clone(),rustc.clone(),clang.clone(),mold.clone()] {verify_executable(x)?}
+    let _=read_pinned(receipt_path,receipt_sha)?
+    let _=read_pinned(check_path,check_sha)?
+    let _=read_pinned("$out/cargo-lock-provenance.json",sha(proof_raw))?
+    let _=read_pinned("$out/validation-input.json",sha(input_raw))?
+    let _=read_pinned("$out/validation-receipt.json",sha(validation))?
+    NativePairedExecution{source_receipt_sha256:receipt_sha.clone(),cargo_check_receipt_sha256:check_sha.clone(),
+        checked_workspace_sha256:source.manifest.workspace_sha256.clone(),oracle_workspace_sha256:source.stage.workspace_sha256.clone(),
+        generated_rust_sha256:checked_digest(d,"generated_rust_sha256")?,runtime_source_sha256:native_runtime_pin,
+        git_sha256:git.sha256.clone(),compiler_sha256:compiler.sha256.clone(),cargo_sha256:cargo.sha256.clone(),rustc_sha256:rustc.sha256.clone(),
+        clang_sha256:clang.sha256.clone(),mold_sha256:mold.sha256.clone(),workspace_lock_sha256:native_lock_pin,generated_lock_sha256:sha(plan.lock),cargo_manifest_sha256:sha(plan.manifest),
+        cargo_metadata_sha256:sha(meta),lock_provenance_sha256:sha(proof_raw),validation_input_sha256:sha(input_raw),validation_receipt_sha256:sha(validation),
+        actual_test_count:result.actual_test_count,identical_checked_names:result.identical_checked_names,
+        rust_passed:result.rust_passed,blood_passed:result.blood_passed,blood_cached:result.blood_cached,
+        projected_budget_guards:result.projected_budget_guards,commands:reports}
+}

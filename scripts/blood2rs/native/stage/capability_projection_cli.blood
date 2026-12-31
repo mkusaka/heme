@@ -1,0 +1,25 @@
+/// Standalone replay entry: hash-pinned actual files in, syntax-only proof
+/// out. No compiler invocation, Process provider, target or host app.
+namespace heme_b2r_stage
+priv fn run_capability(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
+    if args.len()!=9u64 || args[0]!="--capability-projection" {
+        std.sys.Stdio.eprintln("usage: --capability-projection source sha prior sha new sha relative fresh-proof")
+        return 2u8
+    }
+    try {
+        let source=read_pinned(args[1],args[2])?
+        let prior=read_pinned(args[3],args[4])?
+        let current=read_pinned(args[5],args[6])?
+        if source.len()>8388608u64 || prior.len()>33554432u64 || current.len()>33554432u64 {
+            fail refuse("capability replay input outside bounded size")
+        }
+        let out=args[8]
+        if out==args[1] || out==args[3] || out==args[5] || !safe_absolute(out) {fail refuse("invalid fresh capability proof path")}
+        let f=StagedFile{path:args[7].clone(),source:source.clone(),root:true,bytes:source.len(),
+            original_sha256:args[2].clone(),staged_sha256:args[2].clone(),declarations:[]}
+        let proof=verify_capability_projection(pipe_json(prior)?,pipe_json(current)?,f)?
+        let text=std.json.encode(proof)
+        new_text(out,"$text\n")?
+        0u8
+    } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+}

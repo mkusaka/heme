@@ -1,0 +1,73 @@
+
+namespace heme_b2r_stage
+
+// Synthetic unit fixtures for the log/string parsers only. These are never
+// exported as original compiler/test evidence.
+priv fn fixture_test() -> PairedTestIdentity {
+    PairedTestIdentity{test_title:"title",canonical_test_name:"sample.title",source_file:"src/tests.blood",
+        checked_source_sha256:sha("synthetic"),original_file_sha256:sha("synthetic"),
+        source_span_utf8:[0u64,1u64],checked_span_utf8:[0u64,1u64],original_test_span_sha256:sha("x")}
+}
+priv fn fixture_ids() -> Set<str> {
+    let out=Set.new<str>();let _=out.insert("b2r_test_1");let _=out.insert("b2r_test_2");out
+}
+priv fn fixture_rust_log() -> str {
+    "\nrunning 2 tests\ntest b2r_test_1 ... ok\ntest b2r_test_2 ... ok\n\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\n"
+}
+priv fn fixture_blood_log() -> str {
+    let h=sha("synthetic-only")
+    "{\"route\":\"query-v2\",\"scope\":\"Workspace\",\"head\":\"$h\",\"evaluated\":\"$h\",\"compiler_hash\":\"$h\",\"release\":false,\"requested_engine\":\"native\",\"listing\":false,\"ok\":true,\"refusals\":[],\"exclusions\":[],\"picked\":1,\"executed\":1,\"passed\":1,\"listed\":0,\"cached\":0,\"failed\":0,\"skipped\":0,\"refused\":0,\"omitted\":0,\"exit_code\":0,\"choices\":[{\"name\":\"sample.title\",\"path\":\"src/tests.blood\",\"id\":\"7:1\",\"engine\":\"native\",\"cached\":false,\"refusal\":\"\",\"cases\":1,\"first\":0,\"widths\":[],\"depth\":0,\"reason\":\"Direct\",\"tier\":\"Pure\",\"process\":false,\"tape\":false,\"fibers\":false,\"replay_passed\":false,\"observation\":{\"engine\":\"native\",\"stop\":\"Complete\",\"ran\":1,\"budget_reached\":false}}]}"
+}
+test "paired receipt Rust doc escape grammar refuses malformed literals" {
+    assert (try rust_doc_string("\"sample.é \\\\ quote\\\" \\x41\\u{1f680}\"")).ok()==.Some("sample.é \\ quote\" A🚀")
+    assert (try rust_doc_string("\"\\x80\"")).is_err()
+    assert (try rust_doc_string("\"\\u{d800}\"")).is_err()
+    assert (try rust_doc_string("\"\\u{110000}\"")).is_err()
+    assert (try rust_doc_string("\"\\u{}\"")).is_err()
+    assert (try rust_doc_string("\"unterminated\\\"")).is_err()
+    assert (try rust_doc_string("r\"raw\"")).is_err()
+}
+test "paired receipt requires one generated Rust id per original name" {
+    let tests:Vec<PairedTestIdentity>=[fixture_test()]
+    let s="// Blood-native blood2rs output; fixture only\n#![forbid(unsafe_code)]\n#[test]\n#[doc = \"sample.title\"]\nfn b2r_test_1() {\n}\n"
+    let ids=generated_test_names(s,mut tests)?
+    assert ids.len()==1u64 && ids.contains("b2r_test_1") && tests[0].rust_test_id=="b2r_test_1"
+    assert (try generated_test_names("${s}${s}",mut tests)).is_err()
+    assert (try generated_test_names(s.replace("sample.title","other.title"),mut tests)).is_err()
+    assert (try generated_test_names(s.replace("#[test]",""),mut tests)).is_err()
+    assert (try generated_test_names(s.replace("fn b2r_test_1","fn unknown"),mut tests)).is_err()
+}
+test "paired receipt Rust listing and pass log refuse omissions extras and duplicate passes" {
+    let ids=fixture_ids()
+    let list="b2r_test_1: test\nb2r_test_2: test\n\n2 tests, 0 benchmarks\n"
+    rust_list_exact(list,ids)?
+    assert (try rust_list_exact(list.replace("b2r_test_2","b2r_test_1"),ids)).is_err()
+    assert (try rust_list_exact(list.replace("0 benchmarks","1 benchmark"),ids)).is_err()
+    assert (try rust_list_exact("2 tests, 0 benchmarks\nb2r_test_1: test\nb2r_test_2: test\n",ids)).is_err()
+    assert (try rust_list_exact(list.replace("b2r_test_2: test\n",""),ids)).is_err()
+    let log=fixture_rust_log()
+    rust_passes_exact(log,ids)?
+    assert (try rust_passes_exact(log.replace("b2r_test_2","b2r_test_1"),ids)).is_err()
+    assert (try rust_passes_exact(log.replace("b2r_test_2 ... ok","b2r_test_2 ... FAILED"),ids)).is_err()
+    assert (try rust_passes_exact(log.replace("0 filtered out","1 filtered out"),ids)).is_err()
+    assert (try rust_passes_exact(log.replace("2 passed","3 passed"),ids)).is_err()
+    assert (try rust_passes_exact(log.replace("0.01s","?"),ids)).is_err()
+    assert (try rust_passes_exact(log.replace("test b2r_test_1 ... ok","test ... ok"),ids)).is_err()
+}
+test "paired receipt original Blood result rejects cached non-native partial or wrong-identity runs" {
+    let raw=fixture_blood_log()
+    let tests:Vec<PairedTestIdentity>=[fixture_test()]
+    assert blood_exact(pipe_json(raw)?,false,mut tests)?=="native"
+    assert tests[0].blood_cases==1u64 && tests[0].blood_test_id=="7:1"
+    assert (try blood_exact(pipe_json(raw.replace("\"cached\":0","\"cached\":1"))?,false,mut tests)).is_err()
+    assert (try blood_exact(pipe_json(raw.replace("\"cached\":false","\"cached\":true"))?,false,mut tests)).is_err()
+    assert (try blood_exact(pipe_json(raw.replace("\"native\"","\"vm\""))?,false,mut tests)).is_err()
+    assert (try blood_exact(pipe_json(raw.replace("\"Complete\"","\"Abort\""))?,false,mut tests)).is_err()
+    assert (try blood_exact(pipe_json(raw.replace("\"ran\":1","\"ran\":0"))?,false,mut tests)).is_err()
+    assert (try blood_exact(pipe_json(raw.replace("src/tests.blood","src/other.blood"))?,false,mut tests)).is_err()
+    assert (try blood_exact(pipe_json(raw.replace("\"budget_reached\":false","\"budget_reached\":true"))?,false,mut tests)).is_err()
+    assert (try blood_exact(pipe_json(raw.replace("\"replay_passed\":false","\"replay_passed\":true"))?,false,mut tests)).is_err()
+    assert (try blood_exact(pipe_json(raw.replace("\"Pure\"","\"Device\""))?,false,mut tests)).is_err()
+    assert (try blood_exact(pipe_json(raw)?,true,mut tests)).is_err()
+    assert (try pipe_json(raw.replace("\"cached\":0","\"cached\":0,\"cached\":0"))).is_err()
+}

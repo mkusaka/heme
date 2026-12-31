@@ -2,28 +2,27 @@
 
 Translates Blood sources to Rust, one item to one item, with the comments. What has no rule stops with a message; nothing is skipped silently.
 
-## Direct conversion of a pinned external project
+## Native conversion and verification of a pinned external project
 
-For the currently verified Switchblade scopes, start with the
-[direct native workflow](native/stage/DIRECT_CONVERSION.md)
-([日本語](README.ja.md#0-mainから使う現在の変換入口)). It is independent
-of the Heme release updater below. The native Blood CLI collects source
-dependencies from the pinned Git tree, runs the official Blood checker and
-the two actual compiler readers, and emits Rust without Python, Cargo,
-or rustc in the conversion path. The initial producer-build recipe and the
-older Cargo/paired-test verification still use Python.
+For the currently reviewed four Switchblade scopes, start with the
+[normal native workflow](native/stage/DIRECT_CONVERSION.md)
+([日本語](README.ja.md#0-mainから使う現在の変換入口)). The Blood-native
+Stage CLI collects dependencies from the exact Git source, runs the
+official checker and two actual compiler projections, and emits Rust.
+Conversion-only `run_native_four.sh` invokes no Python, Cargo, rustc or
+original test. The combined `run_native_verified_four.sh` additionally
+checks locked Cargo dependencies and executes both original native Blood
+and generated Rust library tests without Python in that execution path.
+Python remains in initial producer preparation, optional independent
+comparison harnesses and the older general experimental workflow below.
 
-On Linux x86_64 with the exact pinned producers, Spring, Matcher, Color/Text
-and Calc emitted 81, 33, 108 and 247 declarations respectively; all four
-direct outputs were byte-identical to the prior v24 Cargo-checked and
-original-test-verified Rust outputs (67 test executions per language across
-the four scopes). The direct command itself does not compile or execute
-Rust or tests. Unsupported semantics are refused; full application,
-service/instance/effect/FFI and host equivalence remain unverified. Use
-a new output directory outside all source checkouts and executable
-directories. The direct guide contains repository-only setup and commands;
-a previously delivered patch bundle is not necessary for a checkout
-already containing the verified source.
+The final combined native command freshly checked all four original scopes,
+generated Rust byte-identical to the frozen v24/direct proof, emitted 469 original declarations, passed 67 original tests per language,
+and preserved 82 source allocation guards (scope executions, not unique original identities).
+See the [actual result and hash table](native/stage/DIRECT_CONVERSION.md#actual-combined-four-scope-result). Unsupported semantics refuse;
+whole application, service/Instance/effect/FFI and host equivalence remain
+unverified. Use fresh outputs outside all source and toolchain inputs.
+A historical delivery patch ZIP is unnecessary for a current checkout.
 
 ## Updating a release
 

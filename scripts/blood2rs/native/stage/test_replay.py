@@ -281,6 +281,14 @@ class StageTests(unittest.TestCase):
         # A separate pure full-package stage checks source and retains its
         # literal original manifest, with no test execution.
         sp4=d/"target4.json";sp4.write_bytes(compact({**spec,"roots":["@package"]}));full=d/"full"
+        nested=repo/"unexpected-prepare-output"
+        index=[str(self.exe),"--index",*cmd[2:9],str(nested)]
+        stage=[str(self.exe),"--stage",str(cat_path),digest(cat_path.read_bytes()),*cmd[4:7],*cmd[9:11],str(nested)]
+        for blocked in ([*cmd,str(nested)],index,stage):
+            bad=subprocess.run(blocked,capture_output=True)
+            self.assertNotEqual(bad.returncode,0)
+            self.assertIn(b"output is within immutable input",bad.stderr)
+            self.assertFalse(nested.exists())
         result=subprocess.run([str(self.exe),"--prepare",str(sp4),digest(sp4.read_bytes()),*cmd[4:],str(full)],capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr.decode(errors="replace"))
         full_r=wire((full/"stage/receipt.json").read_bytes())

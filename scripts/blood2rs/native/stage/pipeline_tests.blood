@@ -105,3 +105,57 @@ test "pipeline budget source identity and generated guard must agree" {
     assert (try decimal_budget("0x10")).is_err()
     assert (try decimal_budget("18446744073709551616")).is_err()
 }
+
+
+test "pipeline expected root labels distinguish exact source identities without guessing" {
+    let a=PipelineDeclaration{file:"demo/x.blood",canonical:"demo.f"}
+    let b=PipelineDeclaration{file:"demo/y.blood",canonical:"demo.f"}
+    let c=PipelineDeclaration{file:"demo/x.blood",canonical:"demo.g"}
+    let labels=expected_root_labels([a.clone(),b.clone(),c.clone()])?
+    assert labels==["demo/x.blood::demo.f","demo/y.blood::demo.f","demo.g"]
+    assert (try expected_root_labels([a.clone(),a.clone()])).is_err()
+    assert (try expected_root_labels([PipelineDeclaration{file:"demo/x.blood",canonical:""}])).is_err()
+    let collision=PipelineDeclaration{file:"demo/z.blood",canonical:"demo/x.blood::demo.f"}
+    assert (try expected_root_labels([a,b,collision])).is_err()
+}
+priv fn root_fixture_audit(roots:Vec<str>,selected:Vec<str>,emitted:Vec<str>) -> std.json.Value fails {ClosureFault} {
+    pipe_json("{\"schema\":1,\"emission_ok\":true,\"rust_verified\":false,\"diagnostics\":[],\"source_files\":2,\"workspace_sha256\":\"workspace\",\"semantic_exporter_sha256\":\"semantic\",\"syntax_exporter_sha256\":\"syntax\",\"all_declarations\":2,\"requested_roots\":${std.json.encode(roots)},\"selected\":${std.json.encode(selected)},\"emitted\":${std.json.encode(emitted)},\"runtime_crates\":[\"heme-rt\"]}")?
+}
+test "pipeline audit must match exact independently projected authored roots" {
+    let x=PipelineFile{relative:"demo/x.blood",source:"x",syntax:"x",facts:"x",syntax_sha256:"x",facts_sha256:"x"}
+    let y=PipelineFile{relative:"demo/y.blood",source:"y",syntax:"y",facts:"y",syntax_sha256:"y",facts_sha256:"y"}
+    let m=PipelineManifest{workspace_root:"workspace",workspace_sha256:"workspace",exporter_sha256:"semantic",
+        semantic_exporter_sha256:"semantic",syntax_exporter_sha256:"syntax",files:[x,y]}
+    let expected:Vec<str>=["demo/x.blood::demo.f","demo/y.blood::demo.f"]
+    let reordered:Vec<str>=["demo/y.blood::demo.f","demo/x.blood::demo.f"]
+    let good=root_fixture_audit(expected,reordered,expected)?
+    let (roots,runtime)=audit_roots(good,m,expected)?
+    assert roots==expected && runtime==["heme-rt"]
+    let wrong:Vec<str>=["demo/x.blood::demo.f","demo/x.blood::demo.g"]
+    assert (try audit_roots(root_fixture_audit(wrong,wrong,wrong)?,m,expected)).is_err()
+    assert (try audit_roots(root_fixture_audit(expected,expected,wrong)?,m,expected)).is_err()
+    let duplicate:Vec<str>=["demo/x.blood::demo.f","demo/x.blood::demo.f"]
+    assert (try audit_roots(root_fixture_audit(duplicate,duplicate,duplicate)?,m,expected)).is_err()
+}
+test "pipeline fixed reviewed compiler and native emitter image identities" {
+    let compiler=Executable{path:"compiler",sha256:pipeline_compiler_elf}
+    let syntax=Executable{path:"syntax",sha256:pipeline_syntax_elf}
+    let semantic=Executable{path:"semantic",sha256:pipeline_semantic_elf}
+    let emitter=Executable{path:"emitter",sha256:pipeline_emitter_elf}
+    verify_reviewed_pipeline(compiler,syntax,semantic,pipeline_patch,emitter)?
+    let wrong_compiler=compiler.clone();wrong_compiler.sha256=pipeline_emitter_elf
+    let wrong_emitter=emitter.clone();wrong_emitter.sha256=pipeline_compiler_elf
+    assert (try verify_reviewed_pipeline(wrong_compiler,syntax,semantic,pipeline_patch,emitter)).is_err()
+    assert (try verify_reviewed_pipeline(compiler,syntax,semantic,pipeline_patch,wrong_emitter)).is_err()
+}
+
+test "native Cargo gate validates the actual ordered guard identity vector" {
+    let guard=PipelineBudget{source:"demo/x.blood",canonical:"demo.f",arg_expr_id:2u64,arg_start:8u64,arg_end:9u64,max_heap_allocs:0u64}
+    let expected:Vec<PipelineBudget>=[guard]
+    let actual=pipe_json("{\"allocation_guard_identities\":[{\"source\":\"demo/x.blood\",\"canonical\":\"demo.f\",\"arg_expr_id\":2,\"arg_start\":8,\"arg_end\":9,\"max_heap_allocs\":0}]}")?
+    cargo_receipt_budgets(actual,expected.clone())?
+    assert (try cargo_receipt_budgets(pipe_json("{\"allocation_guard_identities\":1}")?,expected.clone())).is_err()
+    assert (try cargo_receipt_budgets(pipe_json("{\"allocation_guard_identities\":[]}")?,expected.clone())).is_err()
+    let changed=pipe_json("{\"allocation_guard_identities\":[{\"source\":\"demo/x.blood\",\"canonical\":\"demo.f\",\"arg_expr_id\":2,\"arg_start\":8,\"arg_end\":9,\"max_heap_allocs\":1}]}")?
+    assert (try cargo_receipt_budgets(changed,expected)).is_err()
+}

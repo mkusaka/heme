@@ -26,18 +26,25 @@ cp "$here/native_syntax_entry.blood.in" "$out/src/compiler/drive/native_syntax_e
 # revision is an explicit reviewed source extension, not an arbitrary patch.
 case "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" in
  budget-v23) extension=() ;;
- control-v24|catalog-v25)
+ control-v24|catalog-v25|capability-v26)
   ext="$here/control-surface-extension.patch"
   [ "$(sha256sum "$ext"|cut -d' ' -f1)" = 28045db93edae9cbc61618f9b02cf75305f4cae26aa88a54cf1b4763d0c26612 ]
   (cd "$out/src";git apply --check "$ext";git apply "$ext")
   (cd "$out/src/compiler/drive";printf '%s\n' 'f22ff9f45784740c4eb81a57149c4a4d6796bede004598494f848ba14132dbd9  native_surface.blood' '5fb163c2fd24d7cc137e1e5209e7eda50d2270f2214d30b572020e0cd4a1f7a7  native_surface_wire.blood' |sha256sum -c -)
   extension=("$ext")
-  if [[ "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == catalog-v25 ]]; then
+  if [[ "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == catalog-v25 || "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == capability-v26 ]]; then
    catalog="$here/catalog-surface-extension.patch"
    [ "$(sha256sum "$catalog"|cut -d' ' -f1)" = 271e2b58ef500c5ffa6b039a55d4a638ad0519f5f250e3baf455e078696924eb ]
    (cd "$out/src";git apply --check "$catalog";git apply "$catalog")
    (cd "$out/src/compiler/drive";printf '%s\n' '45e1e9cc016df907392106cd98d4172d675f068f6bb921093a0d0d08249192a2  native_surface.blood' '81f967ad292ae9d44d1c522d7409e61be1cf9f1ff10c40bb3006cb90951f57b5  native_surface_wire.blood' |sha256sum -c -)
    extension+=("$catalog")
+  fi
+  if [[ "${BLOOD_SYNTAX_PROJECTION:-budget-v23}" == capability-v26 ]]; then
+   capability="$here/capability-surface-extension.patch"
+   [ "$(sha256sum "$capability"|cut -d' ' -f1)" = 38b554eaa6da7a3efb4464e63a160496588315541dae896dd964ef494244dcab ]
+   (cd "$out/src";git apply --check "$capability";git apply "$capability")
+   (cd "$out/src/compiler/drive";printf '%s\n' 'b56052d6e0e9d8f763d0222a9301313bf055bae3106b64692e27b11f504c3340  native_surface.blood' '6154302dd826bf5f1e2ac28e4baac27b57c12e690b06813367d1031c9bdb3921  native_surface_wire.blood' |sha256sum -c -)
+   extension+=("$capability")
   fi ;;
  *) echo 'unknown reviewed syntax projection revision' >&2;exit 2 ;;
 esac

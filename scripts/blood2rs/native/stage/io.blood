@@ -21,6 +21,18 @@ pub fn safe_parent(path:str) -> bool needs {std.sys.Fs} {
     }
     true
 }
+/// Reject an output at or beneath any explicit immutable input. Do this
+/// before creating a directory or running a child; lexical containment is
+/// sound for the absolute, no-dot, no-symlink path contract.
+pub fn output_outside(path:str,inputs:Vec<str>) fails {ClosureFault} {
+    if !safe_absolute(path) {fail refuse("unsafe output path")}
+    for protected in inputs {
+        if !safe_absolute(protected) {fail refuse("unsafe immutable input path")}
+        if path==protected || path.starts_with("$protected/") {
+            fail refuse("output is within immutable input: $protected")
+        }
+    }
+}
 pub fn read_pinned(path:str,expected:str) -> str needs {std.sys.Fs} fails {ClosureFault} {
     if !safe_parent(path) || !lower_hex(expected,64u64) {fail refuse("unsafe or unpinned input path")}
     let st=(try std.sys.Fs.lstat(path)).ok() ?? fail refuse("input not found $path")

@@ -1,12 +1,12 @@
 # blood2rs：原本無編集のRust変換・検証
 
-2026-12-31。現行の実証済み v24 + direct は Heme の main に反映済みです。Switchbladeの原本や生成Rustは無編集。全アプリ移植は未完です。
+2026-12-31。原本・生成Rustは無編集。凍結済みv24/directと追加の統合Stageを分けて記録します。全アプリ移植は未完です。
 
 ## 0. mainから使う現在の変換入口
 
-**新しく試す方は [直接変換手順](native/stage/DIRECT_CONVERSION.md) を利用してください。** 既に main に収録されたコードには過去の納品ZIPのpatchを重ねません。厳密な再現用Heme commitは `94bc6dc2851cdae7b872ab6dfe386893924426afa8fdb6a6c780b23afa02e192`。元Blood v0.0.28とSwitchblade v0.1.25は下記の固定commitです。
+**新しく試す方は [直接変換・検証手順](native/stage/DIRECT_CONVERSION.md) を利用してください。** 現行コードに過去の納品ZIPのpatchを重ねません。元Blood v0.0.28とSwitchblade v0.1.25は下記の固定commitです。旧v24/directのHeme再現commitは `94bc6dc2851cdae7b872ab6dfe386893924426afa8fdb6a6c780b23afa02e192`（新しい統合Stageとは別）。
 
-| 実証対象 | Blood選択宣言 | 旧v24の同名原本テスト（Blood/Rust各） | allocation guard |
+| 統合Stageでfresh再実測したv24対象 | Blood選択宣言 | 同名原本テスト（Blood/Rust各） | allocation guard |
 |---|---:|---:|---:|
 | Spring | 81 | 16 | 16 |
 | Matcher | 33 | 7 | 21 |
@@ -14,13 +14,14 @@
 | Calc | 247 | 24 | 35 |
 | 4範囲の実行合計 | 469 | 67 | 82 |
 
-Linux x86_64の固定toolchainで、[run_native_four.sh](native/stage/run_native_four.sh) を実行し4範囲すべての無編集Rustが旧v24のCargo・両言語原本テスト実行済み出力とbyte同一になりました。同じ原本が複数範囲に含まれるため、この合計は固有件数ではありません。以前のPython版277固有テストとも別の実測です。
+統合Stageの同一実行ファイルで4範囲すべてを実際に再生成・Cargo check・両言語テストしました。旧v24出力と全Rust byte同一、Bloodテストcache0。固有件数は452宣言・66テスト・76 guards・20原本path（31新規stage check、22 scope files）。以前のPython版277固有テストや既存receipt再検証とは別の実測です。[各scopeの実測と生成SHA](native/stage/DIRECT_CONVERSION.md#actual-combined-four-scope-result)。
 
-- 生成だけ: 公式Git/Blood・固定reader2個・Blood製変換器・stage CLIを用意し、直接変換手順の1コマンドを実行します。依存収集・型/構文情報取得・Rust生成をBlood主体に行い、変換時Python/Cargo/rustc不要。
-- 検証: 直接変換の `receipt.json` は `rust_checked=false, tests_executed=false, host_executed=false`。既存v24の検証入口 `native_scopes.py --verify`（[外部対象の手順](targets/README.md)）または検証済み出力との `cmp` を別途使用します。初回readerのbuild recipeおよび旧テスト/provenance検証にはまだPythonが必要です。
+- **通常入口:** [run_native_verified_four.sh](native/stage/run_native_verified_four.sh) で原本Gitから依存収集・公式Blood型検査・生成Rust・Cargo lock検査・同名原本Bloodと生成Rustのテストまで別々の証跡を作成します。通常実行はPython不要。固定の公式Blood、reader2個、Blood製変換器・統合Stageに加え、実Cargo/rustc・Clang/mold・信頼済みoffline Cargo cacheが必要です。Linux x86_64、devのみ。
+- **生成だけ:** [run_native_four.sh](native/stage/run_native_four.sh) を使います。Python/Cargo/rustc不要です。直接変換のreceiptは `rust_checked=false, tests_executed=false, host_executed=false`。
+- **準備・補助:** 初回のreader build recipe、従来のPython変換/検証入口、任意の独立照合ハーネスにはPythonが残ります。既存ログのnative検証 `--verify-paired` は再実行ではありません。詳細は [paired execution](native/stage/PAIRED_TEST_EXECUTION.md)。
 - 出力は全入力checkout・実行ファイルの親ディレクトリから外れた新規絶対パスにすること。未対応構文・型・capability/service/FFIや不正な証跡を黙殺しません。本アプリ起動や他環境の挙動等価を意味しません。
 
-以下の §1 以降は **旧v23 ZIPの再現方法と従来Python経路の実測記録** を保持する歴史的手順です。現行mainへの追加patch手順ではありません。v24の直接手順とは混ぜないでください。
+以下の §1 以降は **旧v23 ZIPの再現方法と従来Python経路の実測記録** を保持する歴史的手順です。現行mainへの追加patch手順ではありません。統合Stageの通常入口とは混ぜないでください。
 
 ## 1. 旧v23 ZIPからの再現（従来経路）
 
@@ -187,8 +188,8 @@ receipt.jsonはchecked/exported/translated/tested/incompleteを分離。translat
 - **Switchbladeアプリ全体は未移植。** 公式Blood原本entry workspaceは外部2依存frozen offline、16 packages・20,576 defs check成功。全Rust host entry compile/link/Mac SDK/FFI・アプリ実行は未達。Linux C prototype239/242、raw Rust ABI layout22/23検証。UI6衝突群のうち実Ink型2つ+Tok canonical lower/元Show名保持の19出力一致、残りgeneric/dynamic/ABI deriverなど未完。
 - Parser 914/914 source構文（template1は静的に読めても展開拒否）、2,672,515位置付きAST nodeは全変換率ではない。quote/deriver、一般的trait/generic monomorph、ownership/linear/view/lifetime、全stdlib、外部FFIは未完成。stdの未展開21ファイル警告も実scopeが利用しない限り変換結果とは区別。
 - Compilerは型・intrinsic・trait resolution・ownership CFG/arg・依存anchor・branch-onlyを実取得するが、利用可否は別の厳密判定。v2.2では全Matcher33宣言要求の1件をchecked body不足で拒否。v2.3で実AccessUnit.Value解析を保存し本対象を33/33解決したが、他の未知Access形状や全アプリ対象の完全性は未証明。未取得bodyの成功扱いや黙った除外はしない。
-- **Python残存:** 依存閉包stage、original AST独立検査、manifest/hash、reader/Cargo/元両言語test orchestration、旧実用変換経路はPython。Native生成本体はBlood。source→Rust全機能がBlood化したわけではない。
+- **旧v23経路のPython残存:** 依存閉包stage、original AST独立検査、manifest/hash、reader/Cargo/元両言語test orchestration、旧実用変換経路はPython。Native生成本体はBlood。source→Rust全機能がBlood化したわけではない。
 - allocationは単一fnのliteral max_heap_allocs限定。test-only現在threadのguard、実元テストと正負対照の確認。production trap/他resource budget/全関数invoke coverage/形式的等価性/速度全体の証明とは別。
-- 最優先はnativeのtry/fails・lambda/closure・借用とgeneric/stdlib binding。他の実元scopeのSurfaceだけの静的観測では、Color/Text 108宣言/20 test中にtry/lambda未投影5箇所、Calc 247宣言/24 test中6箇所（構文投影の結果でnative変換成功数ではない）。並行して正規entry graphの外部lock/capability・compiler derive展開・C/Metal ABI/host境界の自動化を進め、最後に無編集Rust全体build/linkと対応platformの元テストまで。原本1,586追跡ファイル・src/libs914 Blood source（3,426静的test宣言）のうち、実paired scopeは95 unique source paths・277試験であり、全体変換率や完了とはみなさない。測定した選択範囲とnative生成crateは#![forbid(unsafe_code)]で検査済み。既存runtime内部/FFIのunsafeまでゼロとは主張しない。
+- 旧v23時点の最優先はnativeのtry/fails・lambda/closure・借用とgeneric/stdlib binding。他の実元scopeのSurfaceだけの静的観測では、Color/Text 108宣言/20 test中にtry/lambda未投影5箇所、Calc 247宣言/24 test中6箇所（構文投影の結果でnative変換成功数ではない）。並行して正規entry graphの外部lock/capability・compiler derive展開・C/Metal ABI/host境界の自動化を進め、最後に無編集Rust全体build/linkと対応platformの元テストまで。原本1,586追跡ファイル・src/libs914 Blood source（3,426静的test宣言）のうち、実paired scopeは95 unique source paths・277試験であり、全体変換率や完了とはみなさない。測定した選択範囲とnative生成crateは#![forbid(unsafe_code)]で検査済み。既存runtime内部/FFIのunsafeまでゼロとは主張しない。
 
 納品ZIPには適用可能なpatch、原本ライセンス、実raw facts/scopes/logとSHA256SUMS。実行バイナリ、credential、開発キャッシュは含めません。

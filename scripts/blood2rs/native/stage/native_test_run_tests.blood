@@ -1,0 +1,67 @@
+namespace heme_b2r_stage
+
+priv fn paired_run_fixture_check(profile:str="dev",origin:str="blood-native-cargo-check",tests:str="false") -> str {
+    "{\"version\":1,\"origin\":\"$origin\",\"status\":\"cargo-checked\",\"profile\":\"$profile\",\"rust_checked\":true,\"tests_executed\":$tests,\"host_executed\":false}"
+}
+test "actual paired runner accepts only matching native dev Cargo check evidence" {
+    paired_run_profiles(pipe_json(paired_run_fixture_check())?)?
+    assert (try paired_run_profiles(pipe_json(paired_run_fixture_check("release"))?)).is_err()
+    assert (try paired_run_profiles(pipe_json(paired_run_fixture_check("dev","blood-native-paired-test-receipt"))?)).is_err()
+    assert (try paired_run_profiles(pipe_json(paired_run_fixture_check("dev","blood-native-cargo-check","true"))?)).is_err()
+    assert (try paired_run_profiles(pipe_json(paired_run_fixture_check().replace("\"host_executed\":false","\"host_executed\":true"))?)).is_err()
+}
+test "actual paired runner fixed argv lists and runs only offline locked library tests" {
+    assert paired_run_argv(false,true)?==["test","--offline","--locked","--lib","--","--list"]
+    assert paired_run_argv(false,false)?==["test","--offline","--locked","--lib","--","--format","pretty","--color","never","--test-threads=1"]
+    assert (try paired_run_argv(true,true)).is_err()
+    assert (try paired_run_argv(true,false)).is_err()
+}
+test "actual paired runner pure leaf gates refuse capability and foreign declarations" {
+    paired_run_pure_decl(pipe_json("{\"kind\":\"test\",\"has_needs\":false}")?)?
+    paired_run_pure_decl(pipe_json("{\"kind\":\"fn\",\"has_needs\":false}")?)?
+    assert (try paired_run_pure_decl(pipe_json("{\"kind\":\"fn\",\"has_needs\":true}")?)).is_err()
+    assert (try paired_run_pure_decl(pipe_json("{\"kind\":\"service\",\"has_needs\":false}")?)).is_err()
+    assert (try paired_run_pure_decl(pipe_json("{\"kind\":\"sig\",\"has_needs\":false}")?)).is_err()
+    assert (try paired_run_pure_decl(pipe_json("{\"kind\":\"test\"}")?)).is_err()
+    assert paired_run_source_name("sample.sub","sample.fn")
+    assert paired_run_source_name("sample","std.text.contains")
+    assert !paired_run_source_name("sample","external.fn")
+    assert !paired_run_source_name("sample","std.sys.Process")
+    assert !paired_run_source_name("sample","std.os.ffi")
+    assert !paired_run_source_name("sample","std.rt.host")
+}
+priv fn paired_run_fixture_command() -> PairedRunCommand {
+    PairedRunCommand{label:"synthetic",executable:"/synthetic",executable_sha256:sha("synthetic"),argv:["synthetic"],
+        cwd:"/synthetic",environment_sha256:sha("synthetic"),timeout_ns:1u64,capture_limit:1u64,
+        stdout_sha256:sha(""),stderr_sha256:sha(""),status:"code",exit_code:.Some(0u64),signal:.None,
+        truncated:false,timed_out:false,spawn_failed:false}
+}
+test "actual paired runner success requires complete normal zero exit" {
+    let r=paired_run_fixture_command()
+    assert paired_run_success(r)
+    r.exit_code=.Some(1u64);assert !paired_run_success(r)
+    r.exit_code=.None;r.status="signal";r.signal=.Some(9u64);assert !paired_run_success(r)
+    r=paired_run_fixture_command();r.truncated=true;assert !paired_run_success(r)
+    r=paired_run_fixture_command();r.timed_out=true;assert !paired_run_success(r)
+    r=paired_run_fixture_command();r.spawn_failed=true;assert !paired_run_success(r)
+}
+
+test "actual paired runner requires explicit pinned native compiler and linker environment" {
+    let clang=Executable{path:"/toolchain/clang/bin/clang",sha256:paired_run_clang_pin}
+    let mold=Executable{path:"/toolchain/mold/bin/mold",sha256:paired_run_mold_pin}
+    let blood=Executable{path:"/toolchain/blood/blood",sha256:pipeline_compiler_elf}
+    assert paired_run_tool_paths(clang,mold)?=="/toolchain/clang/bin:/toolchain/mold/bin"
+    let env=paired_run_native_env("/fresh",blood,clang,mold)?
+    assert env[0]=="PATH=/toolchain/clang/bin:/toolchain/mold/bin:/usr/bin:/bin"
+    assert env.contains("BLOOD_CC=/toolchain/clang/bin/clang")
+    assert env.contains("BLOOD_DEV_CC=clang") && env.contains("BLOOD_TEST_CC=clang")
+    assert env.contains("BLOOD_USE_MOLD=1") && env.contains("BLOOD_NO_VERDICT_CACHE=1")
+    assert !env.any(|x|x.starts_with("LD_LIBRARY_PATH="))
+    paired_run_linker_versions("Debian clang version 19.1.7 (reviewed)\n","mold 2.37.1 (reviewed)\n")?
+    assert (try paired_run_linker_versions("clang version 18.1.7","mold 2.37.1 (reviewed)")).is_err()
+    assert (try paired_run_linker_versions("clang version 19.1.7","mold 2.30.0")).is_err()
+    let unpinned=Executable{path:clang.path.clone(),sha256:sha("wrong")}
+    let separator=Executable{path:"/bad:/toolchain/bin/clang",sha256:paired_run_clang_pin}
+    assert (try paired_run_tool_paths(unpinned,mold)).is_err()
+    assert (try paired_run_tool_paths(separator,mold)).is_err()
+}

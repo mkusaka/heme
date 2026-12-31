@@ -1,0 +1,183 @@
+namespace heme_b2r_stage
+
+/// Raw Git blob transport shared by native catalog, graph and whole-workspace
+/// staging. Based on the pinned official Blood compiler's cat-file pipe
+/// protocol (`compiler/drive/pkg_git/tree.blood`, blob header / stream /
+/// finish helpers). One local child, one outstanding OID at a time; no
+/// checkout, filters, shell, lazy fetch, remote transport or worktree reads.
+/// The caller owns a linear handle and must finish or abort it.
+pub struct GitBlobBatch {
+    priv child:std.sys.PipeChild
+    priv buffer:std.bytes.Bytes
+    priv cursor:u64
+    priv count:u64
+    priv expected_count:u64
+    priv oid_width:u64
+    priv total_bytes:u64
+    priv max_file_bytes:u64
+    priv max_total_bytes:u64
+}
+priv const HEADER_MAX:u64=128
+priv const CHUNK_CAP:u64=1048576
+priv const CHILD_TOTAL_NS:u64=180000000000
+priv const CHILD_IDLE_NS:u64=30000000000
+
+pub fn git_batch_open(git:Executable,repo:str,home:str,oid_width:u64,expected_count:u64,max_file:u64,max_total:u64) -> GitBlobBatch needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    if !safe_directory(repo) || !safe_directory(home) || (oid_width!=40u64 && oid_width!=64u64) ||
+       expected_count==0u64 || expected_count>100000u64 || max_file==0u64 || max_file>max_total ||
+       max_total>134217728u64 {
+        fail refuse("invalid bounded Git blob batch")
+    }
+    verify_executable(git)?
+    let cmd=std.sys.command(git.path)
+    cmd.args=["--no-replace-objects","--no-pager","-C",repo.clone(),"cat-file","--batch"]
+    cmd.cwd=repo.clone()
+    cmd.env=.Some(git_environment(home))
+    cmd.timeout_ns=CHILD_TOTAL_NS
+    let child=try {std.sys.spawn_stdin(cmd)?} catch {
+        std.sys.IoError {kind,..} => fail refuse("cannot open local Git blob batch: $kind")
+    }
+    GitBlobBatch{child:move child,buffer:std.bytes.Bytes.with_capacity(65536u64),cursor:0,
+        count:0,expected_count,oid_width,total_bytes:0,max_file_bytes:max_file,max_total_bytes:max_total}
+}
+pub fn git_batch_abort(move batch:GitBlobBatch) needs {std.sys.Process} {
+    let GitBlobBatch{child,..}=move batch
+    std.sys.PipeChild.abort(move child)
+}
+priv fn read_blob_chunk(mut b:GitBlobBatch,label:str) -> u64 needs {std.sys.Process} fails {ClosureFault} {
+    let n=try {std.sys.PipeChild.read_within(mut b.child,mut b.buffer,CHILD_IDLE_NS)?} catch {
+        std.sys.IoError{kind,..} => fail refuse("local Git blob batch read failed for $label: $kind")
+    }
+    if b.buffer.len()>CHUNK_CAP {fail refuse("unbounded Git blob child output")}
+    n
+}
+priv fn next_header(mut b:GitBlobBatch,label:str) -> u64 needs {std.sys.Process} fails {ClosureFault} {
+    // Exactly one request is outstanding, so the preceding request must
+    // have left no unread payload or trailing bytes.
+    loop {
+        let i=0u64
+        while i<b.buffer.len() && b.buffer.byte(i)!=10u8 {i+=1}
+        if i<b.buffer.len() {
+            if i>HEADER_MAX {fail refuse("excessive Git cat-file header for $label")}
+            return i
+        }
+        if b.buffer.len()>HEADER_MAX {fail refuse("excessive Git cat-file header for $label")}
+        if read_blob_chunk(mut b,label)?==0u64 {fail refuse("truncated Git cat-file header for $label")}
+    }
+}
+priv fn exact_blob_size(line:str,oid:str,limit:u64,label:str) -> u64 fails {ClosureFault} {
+    let fields=std.text.split(line," ")
+    if fields.len()!=3u64 || fields[0]!=oid || fields[1]!="blob" {
+        fail refuse("wrong/missing Git blob identity or object type for $label")
+    }
+    let raw=fields[2]
+    if raw.len()==0u64 || (raw.len()>1u64 && raw.byte(0)==48u8) {fail refuse("invalid Git blob size for $label")}
+    let n=0u64
+    for i in 0..raw.len() {
+        let c=raw.byte(i)
+        if !std.text.is_ascii_digit(c) {fail refuse("invalid Git blob size for $label")}
+        let d=(c-'0').to_u64()
+        if d>limit || n>(limit-d)/10u64 {fail refuse("Git blob exceeds bounded size for $label")}
+        n=n*10u64+d
+    }
+    n
+}
+priv fn refill_payload(mut b:GitBlobBatch,label:str) needs {std.sys.Process} fails {ClosureFault} {
+    if b.cursor<b.buffer.len() {return}
+    b.buffer.clear()
+    b.cursor=0u64
+    if read_blob_chunk(mut b,label)?==0u64 {fail refuse("truncated Git blob payload for $label")}
+}
+/// Verify the actual raw payload against Git's canonical object hash as
+/// well as the returned header. SHA-1 and SHA-256 repos share this protocol.
+/// The Git object SHA-1 is an *identity check*, not an authentication claim.
+pub fn git_blob_oid(data:[u8],width:u64) -> str fails {ClosureFault} {
+    let header="blob ${data.len()}"
+    std.text.push_byte(mut header,0u8)
+    let prefix=std.bytes.of_str(header)
+    if width==40u64 {
+        let h=std.crypto.Sha1.new()
+        h.update(prefix.view_of())
+        h.update(data)
+        std.enc.hex_str(h.finish())
+    } else if width==64u64 {
+        let h=std.crypto.Sha256.new()
+        h.update(prefix.view_of())
+        h.update(data)
+        std.enc.hex_32(h.finish())
+    } else {
+        fail refuse("unsupported Git object id width")
+    }
+}
+pub fn git_batch_blob(mut b:GitBlobBatch,oid:str,label:str) -> Vec<u8> needs {std.sys.Process} fails {ClosureFault} {
+    if b.cursor!=0u64 || b.buffer.len()!=0u64 || b.count>=b.expected_count ||
+       !lower_hex(oid,b.oid_width) || !safe_relative(label) || b.total_bytes>b.max_total_bytes {
+        fail refuse("invalid or out-of-order Git blob request $label")
+    }
+    let request=std.bytes.of_str("$oid\n")
+    try {std.sys.PipeChild.write_all(mut b.child,request.view_of())?} catch {
+        std.sys.IoError{kind,..} => fail refuse("local Git blob batch write failed for $label: $kind")
+    }
+    let nl=next_header(mut b,label)?
+    let line=std.bytes.to_str(b.buffer.view_range(0,nl)) ?? fail refuse("non-UTF8 Git cat-file header")
+    let max_remaining=b.max_total_bytes-b.total_bytes
+    let limit=if b.max_file_bytes<max_remaining {b.max_file_bytes}else{max_remaining}
+    let size=exact_blob_size(line,oid,limit,label)?
+    b.cursor=nl+1u64
+    let bytes=std.bytes.Bytes.with_capacity(size)
+    let remain=size
+    while remain>0u64 {
+        refill_payload(mut b,label)?
+        let available=b.buffer.len()-b.cursor
+        let take=if available<remain {available}else{remain}
+        bytes.push_bytes(b.buffer.view_range(b.cursor,b.cursor+take))
+        b.cursor+=take
+        remain-=take
+    }
+    refill_payload(mut b,label)?
+    if b.buffer.byte(b.cursor)!=10u8 {fail refuse("missing Git blob payload delimiter for $label")}
+    b.cursor+=1u64
+    if b.cursor!=b.buffer.len() {
+        // No second OID has been sent; any buffered trailing data is an
+        // unsolicited extra record rather than a legitimate next response.
+        fail refuse("unexpected trailing Git blob batch bytes for $label")
+    }
+    b.buffer.clear()
+    b.cursor=0u64
+    if bytes.len()!=size || git_blob_oid(bytes.view_of(),b.oid_width)?!=oid {
+        fail refuse("raw Git blob object hash differs for $label")
+    }
+    b.count+=1u64
+    b.total_bytes+=size
+    std.bytes.Bytes.into_vec(move bytes)
+}
+pub fn git_batch_finish(move batch:GitBlobBatch) needs {std.sys.Process} fails {ClosureFault} {
+    let GitBlobBatch{child,buffer,cursor,count,expected_count,..}=move batch
+    if count!=expected_count || cursor!=0u64 || buffer.len()!=0u64 {
+        std.sys.PipeChild.abort(move child)
+        fail refuse("incomplete local Git blob batch")
+    }
+    std.sys.PipeChild.close_stdin(mut child)
+    let tail=std.bytes.Bytes.new()
+    let observed:Result<u64,std.sys.IoError>=try {std.sys.PipeChild.read_within(mut child,mut tail,CHILD_IDLE_NS)?}
+    match move observed {
+        .Ok(n) => {
+            if n!=0u64 || tail.len()!=0u64 {
+                std.sys.PipeChild.abort(move child)
+                fail refuse("unexpected trailing Git cat-file output")
+            }
+        },
+        .Err(e) => {
+            std.sys.PipeChild.abort(move child)
+            fail refuse("Git blob EOF confirmation failed: ${e.kind}")
+        },
+    }
+    let done=try {std.sys.PipeChild.close(move child)?} catch {
+        std.sys.IoError{kind,..} => fail refuse("Git blob child termination failed: $kind")
+    }
+    if done.timed_out || done.stdout!="" {fail refuse("Git blob child timed out or produced extra stdout")}
+    if done.status is .Code{code} {
+        if code==0u8 {return}
+    }
+    fail refuse("local Git blob batch exited nonzero")
+}

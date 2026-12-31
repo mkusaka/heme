@@ -1,0 +1,705 @@
+/// Read-only Cargo.lock provenance gate for the generated crate. The parser
+/// is deliberately limited to the machine-generated Cargo lock format v4.
+/// Unknown TOML forms are refused. No Cargo, registry, git or program runs.
+namespace heme_b2r_stage
+
+pub struct CargoLockPackage {
+    pub name:str=""
+    pub version:str=""
+    pub source:Option<str>=.None
+    pub checksum:Option<str>=.None
+    pub dependencies:Vec<str>= []
+}
+@derive(std.Json)
+pub struct CargoRoot {
+    pub name:str
+    pub version:str
+}
+@derive(std.Json)
+pub struct CargoLocal {
+    pub name:str
+    pub version:str
+    pub manifest_sha256:str
+}
+@derive(std.Json)
+pub struct CargoExternal {
+    pub name:str
+    pub version:str
+    pub source:str
+    pub checksum:Option<str>
+}
+@derive(std.Json)
+pub struct CargoLockCounts {
+    pub resolved_lock_packages:u64
+    pub external_packages:u64
+    pub active_local_runtime:u64
+}
+@derive(std.Json)
+pub struct CargoLockProof {
+    pub workspace_lock_sha256:str
+    pub generated_lock_sha256:str
+    pub generated_root:CargoRoot
+    pub active_local_runtime:Vec<CargoLocal>
+    pub external_locked_packages:Vec<CargoExternal>
+    pub counts:CargoLockCounts
+    pub all_dependencies_pinned:bool=true
+}
+
+priv struct CargoToken {kind:str,text:str}
+priv const cargo_max_bytes:u64=8388608
+priv const cargo_max_tokens:u64=200000
+priv const cargo_max_packages:u64=4096
+
+/// A strict plain-string subset: no escapes, multiline TOML, quoted keys,
+/// dotted package-table aliases, or silent skipping of unknown characters.
+/// Newline tokens preserve statement boundaries, including after comments.
+priv fn cargo_lex(raw:str,manifest:bool=false) -> Vec<CargoToken> fails {ClosureFault} {
+    if raw.len()==0 || raw.len()>cargo_max_bytes {fail refuse("Cargo input outside bounded size")}
+    let out=Vec.new<CargoToken>()
+    let i=0u64
+    while i<raw.len() {
+        let b=raw.byte(i)
+        if b==32u8 || b==9u8 {i+=1;continue}
+        if b==13u8 {
+            if i+1u64>=raw.len() || raw.byte(i+1u64)!=10u8 {fail refuse("unsupported Cargo CR")}
+            i+=1;continue
+        }
+        if b==10u8 {out.push(CargoToken{kind:"nl",text:""});i+=1}
+        else if b=='#' {
+            while i<raw.len() && raw.byte(i)!=10u8 && raw.byte(i)!=13u8 {
+                if raw.byte(i)<32u8 && raw.byte(i)!=9u8 {fail refuse("control byte in Cargo comment")}
+                i+=1
+            }
+        } else if b=='"' {
+            i+=1
+            let start=i
+            while i<raw.len() && raw.byte(i)!='"' {
+                let x=raw.byte(i)
+                if x==92u8 || x<32u8 || x==127u8 || !manifest && x>126u8 {
+                    fail refuse("unsupported escaped, multiline or non-plain Cargo string")
+                }
+                i+=1
+            }
+            if i>=raw.len() {fail refuse("unterminated Cargo string")}
+            out.push(CargoToken{kind:"str",text:raw[start..i].clone()})
+            i+=1
+        } else if std.text.is_ascii_alnum(b) || b=='_' || b=='-' || b=='.' {
+            let start=i
+            i+=1
+            while i<raw.len() && (std.text.is_ascii_alnum(raw.byte(i)) || raw.byte(i)=='_' || raw.byte(i)=='-' || raw.byte(i)=='.') {i+=1}
+            out.push(CargoToken{kind:"word",text:raw[start..i].clone()})
+        } else if b=='[' || b==']' || b=='=' || b==',' || manifest && (b=='{' || b=='}') {
+            out.push(CargoToken{kind:"sym",text:raw[i..i+1u64].clone()});i+=1
+        } else {fail refuse("unrecognized Cargo token")}
+        if out.len()>cargo_max_tokens {fail refuse("Cargo token count exceeds limit")}
+    }
+    out
+}
+priv fn cargo_at(ts:Vec<CargoToken>,i:u64,k:str,v:str) -> bool {
+    i<ts.len() && ts[i].kind==k && ts[i].text==v
+}
+priv fn cargo_take(ts:Vec<CargoToken>,mut i:u64,k:str) -> str fails {ClosureFault} {
+    if i>=ts.len() || ts[i].kind!=k {fail refuse("expected Cargo $k token")}
+    let t=ts[i].text.clone();i+=1;t
+}
+priv fn cargo_expect(ts:Vec<CargoToken>,mut i:u64,k:str,v:str) fails {ClosureFault} {
+    if !cargo_at(ts,i,k,v) {fail refuse("expected Cargo token $v")}
+    i+=1
+}
+priv fn cargo_lines(ts:Vec<CargoToken>,mut i:u64) {
+    while cargo_at(ts,i,"nl","") {i+=1}
+}
+priv fn cargo_eol(ts:Vec<CargoToken>,mut i:u64) fails {ClosureFault} {
+    if i<ts.len() && !cargo_at(ts,i,"nl","") {fail refuse("extra tokens on Cargo statement")}
+    cargo_lines(ts,mut i)
+}
+priv fn cargo_pkg_name(name:str) -> bool {
+    if name=="" || name.len()>128u64 || !std.text.is_ascii_alnum(name.byte(0)) {return false}
+    for i in 0..name.len() {
+        let b=name.byte(i)
+        if !std.text.is_ascii_alnum(b) && b!='_' && b!='-' {return false}
+    }
+    true
+}
+priv fn cargo_digits(text:str,leading:bool=false) -> bool {
+    if text=="" || !leading && text.len()>1u64 && text.byte(0)=='0' {return false}
+    for i in 0..text.len() {if !std.text.is_ascii_digit(text.byte(i)){return false}}
+    true
+}
+priv fn cargo_identifiers(text:str,pre:bool) -> bool {
+    if text=="" {return false}
+    for part in std.text.split(text,".") {
+        if part=="" {return false}
+        for j in 0..part.len() {
+            let b=part.byte(j)
+            if !std.text.is_ascii_alnum(b) && b!='-' {return false}
+        }
+        if pre && cargo_digits(part,true) && !cargo_digits(part) {return false}
+    }
+    true
+}
+priv fn cargo_version(text:str) -> bool {
+    if text.len()>256u64 {return false}
+    let plus=std.text.split(text,"+")
+    if plus.len()==0 || plus.len()>2u64 || plus.len()==2u64 && !cargo_identifiers(plus[1],false) {return false}
+    let core=plus[0].clone()
+    if std.text.find_sub_in(core,0,core.len(),"-") is .Some(at) {
+        if !cargo_identifiers(core[at+1u64..core.len()].clone(),true) {return false}
+        core=core[0..at].clone()
+    }
+    let parts=std.text.split(core,".")
+    parts.len()==3u64 && cargo_digits(parts[0]) && cargo_digits(parts[1]) && cargo_digits(parts[2])
+}
+priv fn cargo_source(source:str) -> bool {
+    if source.len()>4096u64 {return false}
+    for i in 0..source.len() {
+        let x=source.byte(i)
+        if x<33u8 || x>126u8 || x=='(' || x==')' || x==92u8 {return false}
+    }
+    if source.starts_with("registry+") {
+        let body=source[9u64..source.len()].clone()
+        return body.starts_with("https://") && body.len()>8u64 ||
+            body.starts_with("http://") && body.len()>7u64 ||
+            body.starts_with("file://") && body.len()>7u64
+    }
+    if source.starts_with("git+") {
+        let parts=std.text.split(source,"#")
+        if parts.len()!=2u64 || parts[0].len()<=4u64 || !(lower_hex(parts[1],40u64)||lower_hex(parts[1],64u64)) {return false}
+        let body=parts[0][4u64..parts[0].len()].clone()
+        return body.starts_with("https://") && body.len()>8u64 ||
+            body.starts_with("http://") && body.len()>7u64 ||
+            body.starts_with("ssh://") && body.len()>6u64 ||
+            body.starts_with("git://") && body.len()>6u64 ||
+            body.starts_with("file://") && body.len()>7u64
+    }
+    false
+}
+priv fn cargo_key(name:str,version:str,source:Option<str>) -> str {
+    // Fields validated before use: the separator is forbidden in every one.
+    let tail=source ?? ""
+    "$name\n$version\n$tail"
+}
+priv fn cargo_row_key(p:CargoLockPackage) -> str {cargo_key(p.name,p.version,p.source)}
+priv fn cargo_validate_pkg(p:CargoLockPackage) fails {ClosureFault} {
+    if !cargo_pkg_name(p.name) || !cargo_version(p.version) {fail refuse("invalid Cargo package name/version")}
+    if p.source is .Some(source) {
+        if !cargo_source(source) {fail refuse("unreviewed or non-pinned Cargo source ${p.name}")}
+        if source.starts_with("registry+") {
+            let h=p.checksum ?? fail refuse("missing pinned registry checksum ${p.name}")
+            if !lower_hex(h,64u64) {fail refuse("invalid registry checksum ${p.name}")}
+        } else if p.checksum is .Some(_) {fail refuse("unexpected checksum on git package")}
+    } else if p.checksum is .Some(_) {fail refuse("path package has a registry checksum")}
+}
+priv fn cargo_deps(ts:Vec<CargoToken>,mut i:u64) -> Vec<str> fails {ClosureFault} {
+    cargo_expect(ts,mut i,"sym","[")?
+    cargo_lines(ts,mut i)
+    let out=Vec.new<str>()
+    let seen=Set.new<str>()
+    while !cargo_at(ts,i,"sym","]") {
+        let v=cargo_take(ts,mut i,"str")?
+        if v=="" || seen.contains(v) || out.len()>=cargo_max_packages {fail refuse("duplicate/invalid Cargo dependency")}
+        let _=seen.insert(v.clone());out.push(move v)
+        cargo_lines(ts,mut i)
+        if cargo_at(ts,i,"sym",",") {i+=1;cargo_lines(ts,mut i)}
+        else if !cargo_at(ts,i,"sym","]") {fail refuse("missing Cargo dependency comma")}
+    }
+    cargo_expect(ts,mut i,"sym","]")?
+    out
+}
+/// The only admitted top-level key is version=4, followed by explicit
+/// [[package]] tables with the known Cargo keys. A dependency array is
+/// retained and checked for duplicate, malformed and ambiguous references.
+pub fn parse_cargo_lock(raw:str) -> Vec<CargoLockPackage> fails {ClosureFault} {
+    let ts=cargo_lex(raw)?
+    let i=0u64
+    cargo_lines(ts,mut i)
+    cargo_expect(ts,mut i,"word","version")?;cargo_expect(ts,mut i,"sym","=")?;cargo_expect(ts,mut i,"word","4")?;cargo_eol(ts,mut i)?
+    let out=Vec.new<CargoLockPackage>()
+    let identities=Set.new<str>()
+    while i<ts.len() {
+        cargo_expect(ts,mut i,"sym","[")?;cargo_expect(ts,mut i,"sym","[")?
+        cargo_expect(ts,mut i,"word","package")?;cargo_expect(ts,mut i,"sym","]")?;cargo_expect(ts,mut i,"sym","]")?;cargo_eol(ts,mut i)?
+        let p=CargoLockPackage{}
+        let seen=Set.new<str>()
+        while i<ts.len() && !cargo_at(ts,i,"sym","[") {
+            let k=cargo_take(ts,mut i,"word")?
+            if seen.contains(k) {fail refuse("duplicate Cargo package key $k")}
+            let _=seen.insert(k.clone())
+            cargo_expect(ts,mut i,"sym","=")?
+            if k=="name" {p.name=cargo_take(ts,mut i,"str")?}
+            else if k=="version" {p.version=cargo_take(ts,mut i,"str")?}
+            else if k=="source" {p.source=.Some(cargo_take(ts,mut i,"str")?)}
+            else if k=="checksum" {p.checksum=.Some(cargo_take(ts,mut i,"str")?)}
+            else if k=="dependencies" {p.dependencies=cargo_deps(ts,mut i)?}
+            else {fail refuse("unreviewed Cargo.lock key $k")}
+            cargo_eol(ts,mut i)?
+        }
+        if !seen.contains("name") || !seen.contains("version") {fail refuse("missing Cargo package identity")}
+        cargo_validate_pkg(p)?
+        let identity=cargo_row_key(p)
+        if identities.contains(identity) || out.len()>=cargo_max_packages {fail refuse("duplicate/oversized Cargo package identities")}
+        let _=identities.insert(identity);out.push(move p)
+    }
+    if out.len()==0 {fail refuse("missing Cargo lock package identities")}
+    // Check graph references even in the trusted base lock, not just
+    // identities of rows that happen to be reachable in the current target.
+    let _=cargo_lock_edges(out)?
+    out
+}
+priv fn cargo_dep(parts:Vec<str>,rows:Vec<CargoLockPackage>,names:Map<str,Vec<u64>>) -> u64 fails {ClosureFault} {
+    if parts.len()==0 || parts.len()>3u64 || !cargo_pkg_name(parts[0]) {fail refuse("invalid Cargo dependency name")}
+    if parts.len()>=2u64 && !cargo_version(parts[1]) {fail refuse("invalid Cargo dependency version")}
+    let source:Option<str>=.None
+    if parts.len()==3u64 {
+        let p=parts[2]
+        if p.len()<3u64 || !p.starts_with("(") || !p.ends_with(")") {fail refuse("invalid Cargo dependency source")}
+        let s=p[1u64..p.len()-1u64].clone()
+        if !cargo_source(s) {fail refuse("unreviewed Cargo dependency source")}
+        source=.Some(s)
+    }
+    let candidates=names.get_cloned(parts[0]) ?? fail refuse("Cargo dependency absent from lock")
+    let found:Option<u64>=.None
+    for ix in candidates {
+        let p=rows[ix]
+        if parts.len()>=2u64 && parts[1]!=p.version {continue}
+        if parts.len()==3u64 && p.source!=source {continue}
+        if found is .Some(_) {fail refuse("ambiguous Cargo dependency identity")}
+        found=.Some(ix)
+    }
+    found ?? fail refuse("Cargo dependency absent from lock")
+}
+priv fn cargo_lock_edges(rows:Vec<CargoLockPackage>) -> Vec<Vec<u64>> fails {ClosureFault} {
+    let names=Map.new<str,Vec<u64>>()
+    for i in 0..rows.len() {
+        let name=rows[i].name
+        let indexes=names.get_cloned(name) ?? []
+        indexes.push(i);let _=names.insert(name.clone(),move indexes)
+    }
+    let edges=Vec.new<Vec<u64>>()
+    for p in rows {
+        let out=Vec.new<u64>()
+        let seen=Set.new<u64>()
+        for dep in p.dependencies {
+            let ix=cargo_dep(std.text.split(dep," "),rows,names)?
+            if seen.contains(ix) {fail refuse("duplicate resolved Cargo dependency identity")}
+            let _=seen.insert(ix);out.push(ix)
+        }
+        edges.push(move out)
+    }
+    edges
+}
+
+/// Narrow manifest identity reader. The trusted Heme manifests use bare keys,
+/// a direct [package] table, single-line literals/arrays/inline tables, plus
+/// ordinary dependency/feature/target/[[bin]] tables. Other TOML forms,
+/// quoted package/name aliases and escapes remain refused, not silently
+/// interpreted. This does not read or follow dependencies in the manifest.
+pub struct CargoManifestIdentity {
+    pub name:str=""
+    pub version:Option<str>=.None
+    pub workspace_version:bool=false
+}
+priv fn cargo_clean_manifest_line(line:str) -> str fails {ClosureFault} {
+    let q=0u8
+    let end=line.len()
+    for i in 0..line.len() {
+        let b=line.byte(i)
+        if q==0u8 && b=='#' {end=i;break}
+        if b==92u8 && q!=0u8 {fail refuse("escaped Cargo manifest strings unsupported")}
+        if q==0u8 && (b=='"' || b==39u8) {q=b}
+        else if q!=0u8 && b==q {q=0u8}
+        if b<32u8 && b!=9u8 && !(b==13u8 && i+1u64==line.len()) {fail refuse("control byte in Cargo manifest")}
+    }
+    if q!=0u8 {fail refuse("multiline/unterminated Cargo manifest string")}
+    std.text.trim(line[0..end]).clone()
+}
+priv fn cargo_table(table:str) -> bool {
+    if table=="package" || table=="workspace" || table=="dependencies" || table=="dev-dependencies" || table=="build-dependencies" || table=="features" || table=="lints" || table=="lib" {return true}
+    if !table.starts_with("target.") {return false}
+    let tail=table[7u64..table.len()].clone()
+    let split=(try std.text.rfind(tail,".")).ok() ?? return false
+    let target=tail[0..split].clone()
+    let dep=tail[split+1u64..tail.len()].clone()
+    if dep!="dependencies" && dep!="dev-dependencies" && dep!="build-dependencies" {return false}
+    if target.starts_with("'cfg(") && target.ends_with(")'") && target.len()>7u64 {
+        // A literal quoted cfg header is accepted only as a single known table
+        // component. No dots/quotes/closing bracket can disguise package.
+        let body=target[5u64..target.len()-2u64]
+        for i in 0..body.len() {
+            let b=body.byte(i)
+            if !std.text.is_ascii_alnum(b) && b!='_' && b!='-' && b!='(' && b!=')' && b!=' ' && b!=',' && b!='=' && b!='"' {
+                return false
+            }
+        }
+        return body.len()!=0
+    }
+    cargo_pkg_name(target)
+}
+priv fn cargo_manifest_value(ts:Vec<CargoToken>,mut i:u64,depth:u64) fails {ClosureFault} {
+    if depth>=32u64 || i>=ts.len() {fail refuse("invalid Cargo manifest value")}
+    if ts[i].kind=="str" {i+=1;return}
+    if ts[i].kind=="word" {
+        let s=cargo_take(ts,mut i,"word")?
+        if s!="true" && s!="false" && !cargo_digits(s) {fail refuse("unsupported Cargo manifest literal")}
+        return
+    }
+    if cargo_at(ts,i,"sym","[") {
+        i+=1
+        while !cargo_at(ts,i,"sym","]") {
+            cargo_manifest_value(ts,mut i,depth+1u64)?
+            if cargo_at(ts,i,"sym",",") {i+=1}
+            else if !cargo_at(ts,i,"sym","]") {fail refuse("missing Cargo manifest array comma")}
+        }
+        i+=1;return
+    }
+    if cargo_at(ts,i,"sym","{") {
+        i+=1
+        let seen=Set.new<str>()
+        while !cargo_at(ts,i,"sym","}") {
+            let key=cargo_take(ts,mut i,"word")?
+            if !cargo_pkg_name(key) || seen.contains(key) {fail refuse("duplicate or unsupported inline table key")}
+            let _=seen.insert(key)
+            cargo_expect(ts,mut i,"sym","=")?
+            cargo_manifest_value(ts,mut i,depth+1u64)?
+            if cargo_at(ts,i,"sym",",") {
+                i+=1
+                if cargo_at(ts,i,"sym","}") {fail refuse("inline table trailing comma")}
+            } else if !cargo_at(ts,i,"sym","}") {fail refuse("missing inline table comma")}
+        }
+        i+=1;return
+    }
+    fail refuse("unsupported Cargo manifest value")
+}
+pub fn cargo_manifest_identity(raw:str) -> CargoManifestIdentity fails {ClosureFault} {
+    if raw.len()==0 || raw.len()>1048576u64 {fail refuse("Cargo manifest outside bounded size")}
+    let p=CargoManifestIdentity{}
+    let tables=Set.new<str>()
+    let keys=Set.new<str>()
+    let current=""
+    let instance=""
+    let ordinal=0u64
+    for line in std.text.split(raw,"\n") {
+        let text=cargo_clean_manifest_line(line)?
+        if text=="" {continue}
+        if text.starts_with("[") {
+            if text.starts_with("[[") {
+                if !text.ends_with("]]") || text.len()<=4u64 {fail refuse("invalid Cargo manifest array table")}
+                current=text[2u64..text.len()-2u64].clone()
+                if current!="bin" && current!="example" && current!="test" && current!="bench" {fail refuse("unreviewed Cargo manifest array table")}
+                ordinal+=1u64;instance="$current/$ordinal"
+            } else {
+                if !text.ends_with("]") || text.len()<=2u64 {fail refuse("invalid Cargo manifest table")}
+                current=text[1u64..text.len()-1u64].clone()
+                if !cargo_table(current) || tables.contains(current) {fail refuse("unknown or duplicate Cargo manifest table")}
+                let _=tables.insert(current.clone());instance=current.clone()
+            }
+            continue
+        }
+        if current=="" {fail refuse("top-level/dotted Cargo manifest identity unsupported")}
+        let ts=cargo_lex(text,true)?
+        let i=0u64
+        let key=cargo_take(ts,mut i,"word")?
+        let base=key.clone()
+        let inherit=false
+        if current=="package" && key.ends_with(".workspace") {
+            base=key[0..key.len()-10u64].clone();inherit=true
+            if base=="name" {fail refuse("inherited package name unsupported")}
+        }
+        if !cargo_pkg_name(base) {fail refuse("quoted/dotted Cargo manifest key unsupported")}
+        let id="$instance\n$base"
+        if keys.contains(id) {fail refuse("duplicate Cargo manifest field $key")}
+        let _=keys.insert(id)
+        cargo_expect(ts,mut i,"sym","=")?
+        if current=="package" && base=="name" {
+            p.name=cargo_take(ts,mut i,"str")?
+            if !cargo_pkg_name(p.name) {fail refuse("invalid local Cargo manifest name")}
+        } else if current=="package" && base=="version" {
+            if inherit {
+                cargo_expect(ts,mut i,"word","true")?;p.workspace_version=true
+            } else {
+                let v=cargo_take(ts,mut i,"str")?
+                if !cargo_version(v) {fail refuse("invalid local Cargo manifest version")}
+                p.version=.Some(v)
+            }
+        } else if inherit {cargo_expect(ts,mut i,"word","true")?}
+        else {cargo_manifest_value(ts,mut i,0u64)?}
+        if i!=ts.len() {fail refuse("extra tokens in Cargo manifest field")}
+    }
+    if !tables.contains("package") || p.name=="" || p.version is .None && !p.workspace_version {
+        fail refuse("missing direct local Cargo package identity")
+    }
+    p
+}
+
+priv struct CargoLocalClaim {
+    index:u64
+    path:str
+}
+priv struct CargoMetadataAudit {
+    root:u64
+    locals:Vec<CargoLocalClaim>
+}
+priv fn cargo_json_str(v:std.json.Value,key:str) -> str fails {ClosureFault} {
+    let r=v.get_view(key) ?? fail refuse("missing Cargo metadata field $key")
+    let s=r.as_str() ?? fail refuse("non-string Cargo metadata field $key")
+    if s=="" || s.len()>16384u64 {fail refuse("empty/oversized Cargo metadata identifier")}
+    s
+}
+priv fn cargo_json_rows(v:std.json.Value,key:str) -> Vec<std.json.Value> fails {ClosureFault} {
+    let r=v.get_view(key) ?? fail refuse("missing Cargo metadata array $key")
+    if r is .List {items} {
+        if items.len()>cargo_max_packages {fail refuse("oversized Cargo metadata array")}
+        return [items[i].clone() for i in 0..items.len()]
+    }
+    fail refuse("non-array Cargo metadata field $key")
+}
+priv fn cargo_json_source(v:std.json.Value) -> Option<str> fails {ClosureFault} {
+    let r=v.get_view("source") ?? fail refuse("missing Cargo metadata source")
+    if r.is_null() {return .None}
+    let source=r.as_str() ?? fail refuse("invalid Cargo metadata source")
+    if !cargo_source(source) {fail refuse("unreviewed Cargo metadata source")}
+    .Some(source)
+}
+priv fn cargo_json_ids(v:std.json.Value,key:str) -> Vec<str> fails {ClosureFault} {
+    let rows=cargo_json_rows(v,key)?
+    let out=Vec.new<str>()
+    let seen=Set.new<str>()
+    for r in rows {
+        let id=r.as_str() ?? fail refuse("non-string Cargo metadata ID list $key")
+        if id=="" || seen.contains(id) || id.len()>16384u64 {fail refuse("duplicate/invalid Cargo metadata ID")}
+        let _=seen.insert(id.clone());out.push(id)
+    }
+    out
+}
+priv fn cargo_absolute(s:str) -> bool {
+    safe_absolute(s) && !std.text.contains(s,"\\")
+}
+/// Check actual metadata's root/workspace and graph against the exact lock
+/// identities. Cargo IDs are opaque exact strings, never split or inferred.
+/// Optional/inactive external lock entries are still pinned by the base.
+/// A local path entry absent from metadata is refused in this subset.
+priv fn cargo_metadata(metadata:std.json.Value,actual:Vec<CargoLockPackage>,crate:str,heme:str) -> CargoMetadataAudit fails {ClosureFault} {
+    if !cargo_absolute(crate) || !cargo_absolute(heme) || crate==heme ||
+       !unique_json(metadata,0u64) {fail refuse("unsafe Cargo roots or duplicate metadata JSON")}
+    let version=metadata.get_view("version") ?? fail refuse("missing Cargo metadata format version")
+    if version.as_u64()!=.Some(1u64) {fail refuse("unsupported Cargo metadata format")}
+    if cargo_json_str(metadata,"workspace_root")?!=crate {fail refuse("Cargo workspace root differs")}
+    let resolve=metadata.get_view("resolve") ?? fail refuse("missing Cargo metadata resolve")
+    let root_id=cargo_json_str(resolve,"root")?
+    let members=cargo_json_ids(metadata,"workspace_members")?
+    if members.len()!=1u64 || members[0]!=root_id {fail refuse("not a single generated Cargo root")}
+    if metadata.get_view("workspace_default_members") is .Some(_) {
+        let defaults=cargo_json_ids(metadata,"workspace_default_members")?
+        if defaults!=members {fail refuse("ambiguous Cargo default workspace root")}
+    }
+    let by_key=Map.new<str,u64>()
+    for i in 0..actual.len() {let _=by_key.insert(cargo_row_key(actual[i]),i)}
+    let by_id=Map.new<str,u64>()
+    let seen=Set.new<u64>()
+    let local_names=Set.new<str>()
+    let local_paths=Vec.new<CargoLocalClaim>()
+    let root:Option<u64>=.None
+    let packages=cargo_json_rows(metadata,"packages")?
+    if packages.len()==0 {fail refuse("empty Cargo metadata package list")}
+    for row in packages {
+        let name=cargo_json_str(row,"name")?
+        let version=cargo_json_str(row,"version")?
+        let id=cargo_json_str(row,"id")?
+        let path=cargo_json_str(row,"manifest_path")?
+        let source=cargo_json_source(row)?
+        if !cargo_pkg_name(name) || !cargo_version(version) || !cargo_absolute(path) {
+            fail refuse("invalid Cargo metadata package identity")
+        }
+        for i in 0..id.len() {if id.byte(i)<32u8 || id.byte(i)==127u8 {fail refuse("control byte in Cargo metadata ID")}}
+        let ix=by_key.get_cloned(cargo_key(name,version,source)) ?? fail refuse("Cargo metadata package absent from resolved lock")
+        if seen.contains(ix) || by_id.get_cloned(id) is .Some(_) {fail refuse("ambiguous Cargo metadata package")}
+        let _=seen.insert(ix);let _=by_id.insert(id.clone(),ix)
+        if id==root_id {
+            if root is .Some(_) || source is .Some(_) || path!="$crate/Cargo.toml" {
+                fail refuse("generated Cargo root has unexpected identity")
+            }
+            root=.Some(ix)
+        } else if source is .None {
+            if path!="$heme/crates/$name/Cargo.toml" || local_names.contains(name) {
+                fail refuse("unreviewed/ambiguous local Cargo package $name")
+            }
+            let _=local_names.insert(name)
+            local_paths.push(CargoLocalClaim{index:ix,path})
+        }
+    }
+    let root_ix=root ?? fail refuse("missing exact generated Cargo root")
+    for i in 0..actual.len() {
+        if actual[i].source is .None && !seen.contains(i) {
+            fail refuse("inactive local lock package has no checked manifest identity")
+        }
+    }
+    // The actual resolve graph must have exactly one node per metadata
+    // package, with only known opaque IDs and no dependency outside the
+    // corresponding Cargo.lock package's validated reference list.
+    let lock_edges=cargo_lock_edges(actual)?
+    let graph=Map.new<u64,Vec<u64>>()
+    let nodes=cargo_json_rows(resolve,"nodes")?
+    if nodes.len()!=packages.len() {fail refuse("Cargo resolve node/package count differs")}
+    for row in nodes {
+        let id=cargo_json_str(row,"id")?
+        let ix=by_id.get_cloned(id) ?? fail refuse("Cargo resolve node lacks package")
+        if graph.get_cloned(ix) is .Some(_) {fail refuse("duplicate Cargo resolve node")}
+        let deps=cargo_json_ids(row,"dependencies")?
+        let targets=Vec.new<u64>()
+        for dep in deps {
+            let j=by_id.get_cloned(dep) ?? fail refuse("Cargo resolve dependency lacks package")
+            if !lock_edges[ix].contains(j) {fail refuse("Cargo resolve edge absent from lock")}
+            targets.push(j)
+        }
+        let rich=cargo_json_rows(row,"deps")?
+        let names=Set.new<str>()
+        let rich_targets=Set.new<u64>()
+        for dep in rich {
+            let alias=cargo_json_str(dep,"name")?
+            let pkg=cargo_json_str(dep,"pkg")?
+            let j=by_id.get_cloned(pkg) ?? fail refuse("Cargo resolve alias lacks package")
+            let key="$alias\n$pkg"
+            if names.contains(key) || !targets.contains(j) {fail refuse("ambiguous Cargo resolve alias")}
+            let _=names.insert(key)
+            let _=rich_targets.insert(j)
+            let kinds=cargo_json_rows(dep,"dep_kinds")?
+            if kinds.len()==0 {fail refuse("missing Cargo resolve dependency kinds")}
+        }
+        if rich_targets.len()!=targets.len() {fail refuse("Cargo resolve aliases/dependencies differ")}
+        let _=graph.insert(ix,move targets)
+    }
+    let visited=Set.new<u64>()
+    let frontier:Vec<u64>=[root_ix]
+    let pos=0u64
+    let _=visited.insert(root_ix)
+    while pos<frontier.len() {
+        let ix=frontier[pos];pos+=1
+        let targets=graph.get_cloned(ix) ?? fail refuse("Cargo resolve node missing")
+        for j in targets {
+            if !visited.contains(j) {
+                let _=visited.insert(j);frontier.push(j)
+            }
+        }
+    }
+    if visited.len()!=packages.len() {fail refuse("unreachable Cargo metadata package")}
+    CargoMetadataAudit{root:root_ix,locals:local_paths}
+}
+
+priv fn cargo_external_cmp(a:CargoExternal,b:CargoExternal) -> Ordering {
+    if a.name!=b.name {return a.name.cmp(b.name)}
+    if a.version!=b.version {return a.version.cmp(b.version)}
+    a.source.cmp(b.source)
+}
+priv fn cargo_proof(base_raw:str,actual_raw:str,base:Vec<CargoLockPackage>,actual:Vec<CargoLockPackage>,
+    m:CargoMetadataAudit,crate:str,manifests:Map<str,str>) -> CargoLockProof fails {ClosureFault} {
+    let base_index=Map.new<str,u64>()
+    for i in 0..base.len() {let _=base_index.insert(cargo_row_key(base[i]),i)}
+    let external=Vec.new<CargoExternal>()
+    for i in 0..actual.len() {
+        if i==m.root {continue}
+        let p=actual[i]
+        let j=base_index.get_cloned(cargo_row_key(p)) ?? fail refuse("Cargo dependency differs from pinned Heme lock: ${p.name}")
+        if p.checksum!=base[j].checksum {fail refuse("Cargo dependency checksum differs from pinned Heme lock: ${p.name}")}
+        if p.source is .Some(s) {
+            external.push(CargoExternal{name:p.name.clone(),version:p.version.clone(),source:s.clone(),checksum:p.checksum.clone()})
+        }
+    }
+    external.sort_by(|a:CargoExternal,b:CargoExternal|->Ordering{cargo_external_cmp(a,b)})
+    if manifests.len()!=m.locals.len()+1u64 {fail refuse("local Cargo manifest set differs from metadata")}
+    let root=actual[m.root]
+    let root_raw=manifests.get_view("$crate/Cargo.toml") ?? fail refuse("generated Cargo root manifest absent")
+    let rd=cargo_manifest_identity(root_raw)?
+    if rd.name!=root.name || rd.version!=.Some(root.version.clone()) || rd.workspace_version {
+        fail refuse("generated Cargo root manifest name/version differs")
+    }
+    let paths=Vec.new<CargoLocal>()
+    for x in m.locals {
+        let p=actual[x.index]
+        let raw=manifests.get_view(x.path) ?? fail refuse("local Cargo manifest absent")
+        let id=cargo_manifest_identity(raw)?
+        if id.name!=p.name || id.version is .Some(v) && v!=p.version {
+            fail refuse("local Cargo manifest name/version differs")
+        }
+        paths.push(CargoLocal{name:p.name.clone(),version:p.version.clone(),manifest_sha256:sha(raw)})
+    }
+    paths.sort_by(|a:CargoLocal,b:CargoLocal|->Ordering{a.name.cmp(b.name)})
+    let counts=CargoLockCounts{resolved_lock_packages:actual.len(),external_packages:external.len(),active_local_runtime:paths.len()}
+    CargoLockProof{workspace_lock_sha256:sha(base_raw),generated_lock_sha256:sha(actual_raw),
+        generated_root:CargoRoot{name:root.name.clone(),version:root.version.clone()},active_local_runtime:paths,
+        external_locked_packages:external,counts}
+}
+/// Pure core, used by negative tests. The filesystem wrapper below obtains
+/// manifests only after their exact metadata identities have been validated.
+pub fn verify_cargo_lock_data(base_raw:str,actual_raw:str,metadata:std.json.Value,crate:str,heme:str,
+    manifests:Map<str,str>) -> CargoLockProof fails {ClosureFault} {
+    let base=parse_cargo_lock(base_raw)?
+    let actual=parse_cargo_lock(actual_raw)?
+    let m=cargo_metadata(metadata,actual,crate,heme)?
+    cargo_proof(base_raw,actual_raw,base,actual,m,crate,manifests)?
+}
+priv fn read_cargo_text(path:str,max:u64) -> str needs {std.sys.Fs} fails {ClosureFault} {
+    if !cargo_absolute(path) || !safe_parent(path) {fail refuse("unsafe Cargo file path")}
+    let st=(try std.sys.Fs.lstat(path)).ok() ?? fail refuse("missing exact Cargo file")
+    if !(st.kind is .File) || st.len>max {fail refuse("Cargo input not a bounded regular file")}
+    let bytes=(try std.sys.Fs.read(path)).ok() ?? fail refuse("Cargo file read refused")
+    let after=(try std.sys.Fs.lstat(path)).ok() ?? fail refuse("Cargo file changed")
+    if !safe_parent(path) || !(after.kind is .File) || after.len!=st.len || bytes.len()!=st.len ||
+        after.modified!=st.modified || after.file_id()!=st.file_id() {fail refuse("Cargo file identity changed")}
+    std.bytes.to_str(bytes.view_of()) ?? fail refuse("Cargo input is not UTF-8")
+}
+/// Actual verifier API. Only the explicitly pinned root Cargo.lock and
+/// manifest paths below trusted Heme/crates are accessed, after exact
+/// metadata and lock identity gates. No Cargo process or code is invoked.
+pub fn verify_cargo_lock(base_raw:str,actual_raw:str,metadata:std.json.Value,crate:str,heme:str) -> CargoLockProof needs {std.sys.Fs} fails {ClosureFault} {
+    let base=parse_cargo_lock(base_raw)?
+    let actual=parse_cargo_lock(actual_raw)?
+    let m=cargo_metadata(metadata,actual,crate,heme)?
+    if read_cargo_text("$heme/Cargo.lock",cargo_max_bytes)?!=base_raw ||
+       read_cargo_text("$crate/Cargo.lock",cargo_max_bytes)?!=actual_raw {
+        fail refuse("actual Cargo.lock path/bytes differ")
+    }
+    let manifests=Map.new<str,str>()
+    let rootpath="$crate/Cargo.toml"
+    let _=manifests.insert(rootpath.clone(),read_cargo_text(rootpath,1048576u64)?)
+    for x in m.locals {
+        let _=manifests.insert(x.path.clone(),read_cargo_text(x.path,1048576u64)?)
+    }
+    let proof=cargo_proof(base_raw,actual_raw,base,actual,m,crate,manifests)?
+    if read_cargo_text("$heme/Cargo.lock",cargo_max_bytes)?!=base_raw ||
+       read_cargo_text("$crate/Cargo.lock",cargo_max_bytes)?!=actual_raw {
+        fail refuse("Cargo.lock changed during provenance verification")
+    }
+    for x in m.locals {
+        let old=manifests.get_view(x.path) ?? fail refuse("local Cargo manifest disappeared")
+        if read_cargo_text(x.path,1048576u64)?!=old {fail refuse("local Cargo manifest changed")}
+    }
+    let old=manifests.get_view(rootpath) ?? fail refuse("generated manifest disappeared")
+    if read_cargo_text(rootpath,1048576u64)?!=old {fail refuse("generated Cargo manifest changed")}
+    proof
+}
+
+/// Optional replay CLI, to be dispatched by the stage entry. Every input
+/// artifact is hash-pinned and the output must be fresh and outside source
+/// roots. No Process capability is needed by this gate.
+pub fn cargo_lock_cli(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
+    if args.len()!=10u64 || args[0]!="--cargo-lock-provenance" {
+        std.sys.Stdio.eprintln("usage: --cargo-lock-provenance <base> <sha> <actual> <sha> <metadata> <sha> <crate> <heme> <fresh-proof>")
+        return 2u8
+    }
+    try {
+        let base=read_pinned(args[1],args[2])?
+        let actual=read_pinned(args[3],args[4])?
+        let raw=read_pinned(args[5],args[6])?
+        if raw.len()>33554432u64 {fail refuse("Cargo metadata exceeds replay size limit")}
+        let crate=args[7];let heme=args[8];let out=args[9]
+        if !cargo_absolute(out) || out==crate || out==heme || out.starts_with("$crate/") || out.starts_with("$heme/") {
+            fail refuse("unsafe Cargo proof output location")
+        }
+        let metadata=(try std.json.decode<std.json.Value>(raw)).ok() ?? fail refuse("invalid Cargo metadata JSON")
+        let proof=verify_cargo_lock(base,actual,metadata,crate,heme)?
+        // Do not invoke Cargo, link, compile or execute the generated crate.
+        let wire=std.json.encode(proof)
+        new_text(out,"$wire\n")?
+        0u8
+    } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+}

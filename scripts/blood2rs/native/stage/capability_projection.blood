@@ -1,0 +1,410 @@
+/// Strict, syntax-only additive v25 -> v26 Surface data gate. This never
+/// interprets a body, resolves a capability, proves a trait or lifetime,
+/// executes the target, or upgrades absent compiler Access to a ValueBody.
+/// Both reports must come from caller-pinned exact compiler readers.
+namespace heme_b2r_stage
+
+@derive(std.Json)
+pub struct CapabilityProjectionProof {
+    pub source_file:str
+    pub source_sha256:str
+    pub transitions:Map<str,u64>
+    pub old_rows_preserved:u64
+    pub new_members:u64
+    pub member_kinds:Map<str,u64>
+    pub needs_clauses:u64
+    pub from_clauses:u64
+    pub extern_syntax_metadata_count:u64
+    pub fields_verified:u64
+    pub variants_verified:u64
+    pub remaining_unsupported:Map<str,u64>
+}
+@derive(Copy)
+priv struct CapSpan {start:u64,end:u64}
+@derive(Copy)
+priv struct CapRef {id:u64,span:CapSpan}
+priv struct CapArenas {
+    source:str
+    types:Vec<std.json.Value>
+    expressions:Vec<std.json.Value>
+    members:Vec<std.json.Value>
+}
+priv fn cap_report_keys() -> Vec<str> {
+    ["version","file","source_sha256","source_bytes","declarations","expressions","types","patterns",
+     "namespace_spans","stage_declarations","stage_calls"]
+}
+priv fn cap_decl_extra() -> Vec<str> {
+    ["needs_types","from_clause","visibility","head","name_start","name_end","has_param_attrs","generic_params",
+     "contracts","member_ids","trait_ty","for_ty","service_shareable","service_default_layer","layer_services",
+     "layer_forward","bundle_types","cleanup_kind","extern_binding","intrinsic_name"]
+}
+priv fn cap_field_extra() -> Vec<str> {["visibility","has_attrs","start","end","vis_span"]}
+priv fn cap_variant_extra() -> Vec<str> {["visibility","has_attrs","start","end","vis_span","private_variant"]}
+priv fn cap_new_decl(kind:str) -> bool {
+    ["sig","alias","trait","impl","derived_impl","service","layer","bundle","layer_let","cleanup"].any(|x|x==kind)
+}
+priv fn cap_new_expr(kind:str) -> bool {kind=="provide" || kind=="defer" || kind=="errdefer"}
+priv fn cap_mode(mode:str) -> bool {mode=="view" || mode=="mut" || mode=="move"}
+
+/// JSON objects are keyed sets, while arrays are ordered. Exact number
+/// spelling and scalar variant remain significant. unique_json is checked
+/// before using this helper, so no member-order or duplicate-key ambiguity.
+priv fn cap_equal(a:std.json.Value,b:std.json.Value,depth:u64=0u64) -> bool {
+    if depth>64u64 {return false}
+    if a is .Object{keys,values} {
+        if !b.is_object() || keys.len()!=b.len() {return false}
+        for i in 0..keys.len() {
+            let v=b.get_view(keys[i]) ?? return false
+            if !cap_equal(values[i],v,depth+1u64) {return false}
+        }
+        return true
+    }
+    if a is .List{items} {
+        if b is .List{items:other} {
+            if items.len()!=other.len(){return false}
+            for i in 0..items.len(){if !cap_equal(items[i],other[i],depth+1u64){return false}}
+            return true
+        }
+        return false
+    }
+    a==b
+}
+priv fn cap_same(a:std.json.Value,b:std.json.Value,key:str) -> bool {
+    if a.get_view(key) is .Some(x) {
+        if b.get_view(key) is .Some(y){return cap_equal(x,y)}
+        return false
+    }
+    b.get_view(key) is .None
+}
+priv fn cap_value(row:std.json.Value,key:str) -> std.json.Value fails {ClosureFault} {
+    let v=row.get_view(key) ?? fail refuse("missing capability projection key $key")
+    v.to_owned()
+}
+priv fn cap_keys(row:std.json.Value,keys:Vec<str>,where:str) fails {ClosureFault} {
+    if !row.is_object() || row.len()!=keys.len(){fail refuse("$where: wrong exact JSON keys")}
+    for k in keys {if row.get_view(k) is .None {fail refuse("$where: missing JSON key $k")}}
+}
+priv fn cap_extension(old:std.json.Value,new:std.json.Value,extra:Vec<str>,where:str) fails {ClosureFault} {
+    if !old.is_object() || !new.is_object() || new.len()!=old.len()+extra.len(){fail refuse("$where: projection extension keys")}
+    if old is .Object{keys,values:_} {
+        for i in 0..keys.len() {let k=keys[i];if new.get_view(k) is .None {fail refuse("$where: old field missing $k")}}
+    }
+    for k in extra {
+        if old.get_view(k) is .Some(_) || new.get_view(k) is .None {fail refuse("$where: missing or prior extension field $k")}
+    }
+}
+priv fn cap_legacy(old:std.json.Value,new:std.json.Value,allowed:Vec<str>,where:str) fails {ClosureFault} {
+    if old is .Object{keys,values:_} {
+        for i in 0..keys.len() {
+            let k=keys[i]
+            if !allowed.contains(k) && !cap_same(old,new,k) {fail refuse("$where: prior field changed $k")}
+        }
+    } else {fail refuse("$where: invalid prior JSON row")}
+}
+priv fn cap_span(row:std.json.Value,source:str,where:str,owner:Option<CapSpan>=.None,empty:bool=true) -> CapSpan fails {ClosureFault} {
+    let a=pipe_u64(row,"start")?;let b=pipe_u64(row,"end")?
+    if a>b || !empty && a==b || b>source.len() || !boundary(source,a) || !boundary(source,b) {
+        fail refuse("$where: invalid UTF-8 source range")
+    }
+    if owner is .Some(p) {
+        if a<p.start || b>p.end {fail refuse("$where: range outside declaration owner")}
+    }
+    CapSpan{start:a,end:b}
+}
+priv fn cap_id(v:std.json.Value,where:str) -> u64 fails {ClosureFault} {
+    v.as_u64() ?? fail refuse("$where: expected unsigned arena ID")
+}
+priv fn cap_ref(rows:Vec<std.json.Value>,v:std.json.Value,source:str,owner:CapSpan,where:str,optional:bool=false) -> Option<CapRef> fails {ClosureFault} {
+    if optional && v.is_null(){return .None}
+    let i=cap_id(v,where)?
+    if i>=rows.len(){fail refuse("$where: arena reference out of range")}
+    let row=rows[i]
+    if pipe_u64(row,"id")?!=i{fail refuse("$where: arena identity differs")}
+    .Some(CapRef{id:i,span:cap_span(row,source,where,.Some(owner))?})
+}
+priv fn cap_row_ref(rows:Vec<std.json.Value>,row:std.json.Value,key:str,source:str,owner:CapSpan,where:str,optional:bool=false) fails {ClosureFault} {
+    let _=cap_ref(rows,cap_value(row,key)?,source,owner,where,optional)?
+}
+priv fn cap_vector(rows:Vec<std.json.Value>,v:std.json.Value,source:str,owner:CapSpan,where:str) -> Vec<CapRef> fails {ClosureFault} {
+    if v is .List{items} {
+        let out=Vec.new<CapRef>()
+        for i in 0..items.len() {
+            let r=cap_ref(rows,items[i],source,owner,where)? ?? fail refuse("$where: missing vector reference")
+            out.push(r)
+        }
+        return out
+    }
+    fail refuse("$where: expected reference vector")
+}
+priv fn cap_string_vector(v:std.json.Value,where:str,optional:bool=false) fails {ClosureFault} {
+    if optional && v.is_null(){return}
+    if v is .List{items} {
+        for i in 0..items.len() {if items[i].as_str() is .None{fail refuse("$where: expected string vector")}}
+        return
+    }
+    fail refuse("$where: expected string vector")
+}
+priv fn cap_visibility(row:std.json.Value,private_key:str,where:str) -> str fails {ClosureFault} {
+    let vis=pipe_str(row,"visibility")?
+    if !(vis=="bare" || vis=="private" || vis=="public") || pipe_bool(row,private_key)?!=(vis=="private") {
+        fail refuse("$where: inconsistent visibility")
+    }
+    vis
+}
+priv fn cap_vis_span(row:std.json.Value,source:str,owner:CapSpan,vis:str,where:str) fails {ClosureFault} {
+    let v=cap_value(row,"vis_span")?
+    if v.is_null() {
+        if vis!="bare"{fail refuse("$where: explicit visibility missing source span")}
+    } else {
+        cap_keys(v,["start","end"],where)?
+        let _=cap_span(v,source,where,.Some(owner))?
+    }
+}
+priv fn cap_field(a:std.json.Value,b:std.json.Value,ctx:CapArenas,owner:CapSpan,where:str) fails {ClosureFault} {
+    cap_extension(b,a,cap_field_extra(),where)?
+    cap_legacy(b,a,[],where)?
+    let span=cap_span(a,ctx.source,where,.Some(owner),false)?
+    let vis=cap_visibility(a,"private_field",where)?
+    let _=pipe_bool(a,"has_attrs")?
+    cap_vis_span(a,ctx.source,span,vis,where)?
+    cap_row_ref(ctx.types,a,"ty",ctx.source,span,where)?
+    cap_row_ref(ctx.expressions,a,"default_value",ctx.source,span,where,true)?
+}
+priv fn cap_variant(a:std.json.Value,b:std.json.Value,ctx:CapArenas,owner:CapSpan,where:str) -> u64 fails {ClosureFault} {
+    cap_extension(b,a,cap_variant_extra(),where)?
+    cap_legacy(b,a,["fields"],where)?
+    let span=cap_span(a,ctx.source,where,.Some(owner),false)?
+    let vis=cap_visibility(a,"private_variant",where)?
+    let _=pipe_bool(a,"has_attrs")?
+    cap_vis_span(a,ctx.source,span,vis,where)?
+    let x=pipe_rows(a,"fields")?;let y=pipe_rows(b,"fields")?
+    if x.len()!=y.len(){fail refuse("$where: nested field arena differs")}
+    for i in 0..x.len(){cap_field(x[i],y[i],ctx,span,where)?}
+    x.len()
+}
+priv fn cap_decl(d:std.json.Value,ctx:CapArenas,where:str,owner:Option<CapSpan>=.None) fails {ClosureFault} {
+    let span=cap_span(d,ctx.source,where,owner,false)?
+    let kind=pipe_str(d,"kind")?
+    let _=cap_visibility(d,"private_item",where)?
+    let head=pipe_u64(d,"head")?
+    if !(span.start<=head && head<span.end) && !(owner is .Some(_) && (kind=="layer_let" || kind=="cleanup") && head==0u64) {
+        fail refuse("$where: invalid declaration head")
+    }
+    let name=pipe_str(d,"name")?
+    let ns=cap_value(d,"name_start")?;let ne=cap_value(d,"name_end")?
+    if ns.is_null()!=ne.is_null(){fail refuse("$where: partial name span")}
+    if ns.is_null() {
+        if name!=""{fail refuse("$where: named declaration lacks range")}
+    } else {
+        let a=cap_id(ns,where)?;let b=cap_id(ne,where)?
+        if a>=b || a<span.start || b>span.end || !boundary(ctx.source,a) || !boundary(ctx.source,b) {
+            fail refuse("$where: invalid name range")
+        }
+        // Members lack a canonical top-level stage row; exact written member
+        // spelling is supported in this pinned producer contract. A quoted
+        // or otherwise unsupported spelling is refused, not guessed.
+        if owner is .Some(_) && ctx.source[a..b]!=name{fail refuse("$where: member spelling differs from its source")}
+    }
+    let _=pipe_bool(d,"has_param_attrs")?
+    cap_row_ref(ctx.types,d,"ret",ctx.source,span,where,true)?
+    cap_row_ref(ctx.expressions,d,"root",ctx.source,span,where,true)?
+    let params=pipe_rows(d,"params")?
+    for p in params {
+        cap_keys(p,["name","ty","mode","start","end","default_value"],where)?
+        let r=cap_span(p,ctx.source,where,.Some(span),false)?
+        let _=pipe_str(p,"name")?
+        if !cap_mode(pipe_str(p,"mode")?){fail refuse("$where: unknown parameter mode")}
+        cap_row_ref(ctx.types,p,"ty",ctx.source,r,where)?
+        cap_row_ref(ctx.expressions,p,"default_value",ctx.source,r,where,true)?
+    }
+    let needs=cap_value(d,"needs_types")?
+    let needs_count=0u64
+    if !needs.is_null(){needs_count=cap_vector(ctx.types,needs,ctx.source,span,where)?.len()}
+    if pipe_bool(d,"has_needs")?!=(needs_count!=0u64){fail refuse("$where: inconsistent needs flag")}
+    cap_string_vector(cap_value(d,"from_clause")?,where,true)?
+    let generics=pipe_rows(d,"generic_params")?
+    if pipe_u64(d,"generic_count")?!=generics.len(){fail refuse("$where: generic count differs")}
+    for g in generics {
+        cap_keys(g,["name","bounds","relaxed","default_type","start","end"],where)?
+        let _=pipe_str(g,"name")?
+        let r=cap_span(g,ctx.source,where,.Some(span),false)?
+        let _=cap_vector(ctx.types,cap_value(g,"bounds")?,ctx.source,r,where)?
+        let _=cap_vector(ctx.types,cap_value(g,"relaxed")?,ctx.source,r,where)?
+        // SurfaceGeneric.span ends before the written default type.
+        cap_row_ref(ctx.types,g,"default_type",ctx.source,span,where,true)?
+    }
+    let contracts=pipe_rows(d,"contracts")?
+    if contracts.len()!=0 && !pipe_bool(d,"has_contracts")?{fail refuse("$where: missing contract flag")}
+    let _=pipe_bool(d,"has_contracts")?
+    for c in contracts {
+        cap_keys(c,["promise","condition"],where)?
+        let _=pipe_bool(c,"promise")?
+        cap_row_ref(ctx.expressions,c,"condition",ctx.source,span,where)?
+    }
+    let fails=pipe_bool(d,"has_fails")?;let fk=pipe_str(d,"fails_kind")?
+    if kind=="fn" || kind=="sig" || kind=="layer" {
+        if !(fk=="none" || fk=="declared" || fk=="forwarded") || fails!=(fk!="none") {
+            fail refuse("$where: inconsistent fails kind")
+        }
+    } else if fails || fk!=""{fail refuse("$where: unexpected fails clause")}
+    let ftypes=cap_vector(ctx.types,cap_value(d,"fails_types")?,ctx.source,span,where)?
+    if !fails && ftypes.len()!=0{fail refuse("$where: unexpected failure types")}
+    for k in ["trait_ty","for_ty","service_default_layer"] {
+        cap_row_ref(ctx.types,d,k,ctx.source,span,where,true)?
+    }
+    let ls=cap_vector(ctx.types,cap_value(d,"layer_services")?,ctx.source,span,where)?
+    let bs=cap_vector(ctx.types,cap_value(d,"bundle_types")?,ctx.source,span,where)?
+    let shareable=pipe_bool(d,"service_shareable")?
+    let forward=cap_value(d,"layer_forward")?
+    if !forward.is_null() {
+        cap_keys(forward,["start","end"],where)?
+        let r=cap_span(forward,ctx.source,where,.Some(span))?
+        if kind!="layer" || ctx.source[r.start..r.end]!=".."{fail refuse("$where: invalid layer forward origin")}
+    }
+    let cleanup=pipe_str(d,"cleanup_kind")?
+    if kind=="cleanup" {
+        if cleanup!="always" && cleanup!="onfail"{fail refuse("$where: unknown cleanup kind")}
+    } else if cleanup!=""{fail refuse("$where: unexpected cleanup kind")}
+    let external=cap_value(d,"extern_binding")?
+    let intrinsic=cap_value(d,"intrinsic_name")?
+    if !external.is_null() {
+        cap_keys(external,["symbol","variadic_from","ptr_params","attr_lo"],where)?
+        if kind!="sig" || !intrinsic.is_null() || pipe_str(external,"symbol")?==""{fail refuse("$where: invalid extern syntax identity")}
+        let mask=pipe_u64(external,"ptr_params")?
+        if params.len()<64u64 && mask>>params.len()!=0u64{fail refuse("$where: invalid extern pointer parameter mask")}
+        let v=cap_value(external,"variadic_from")?
+        if !v.is_null() && cap_id(v,where)?>=params.len(){fail refuse("$where: invalid variadic marker")}
+        let lo=cap_value(external,"attr_lo")?
+        if !lo.is_null() {
+            let i=cap_id(lo,where)?
+            if i<span.start || i>=span.end{fail refuse("$where: extern attribute outside declaration")}
+        }
+    }
+    if !intrinsic.is_null() {
+        let x=intrinsic.as_str() ?? fail refuse("$where: invalid intrinsic name")
+        if kind!="sig" || x==""{fail refuse("$where: invalid intrinsic declaration")}
+    }
+    if kind=="sig" && !pipe_null(d,"root"){fail refuse("$where: signature has fabricated body")}
+    if (kind=="alias" || kind=="layer_let") && pipe_null(d,"ret"){fail refuse("$where: required type missing")}
+    if (kind=="impl" || kind=="derived_impl") && (pipe_null(d,"trait_ty") || pipe_null(d,"for_ty")) {fail refuse("$where: impl types missing")}
+    if kind!="layer" && (ls.len()!=0 || !forward.is_null()){fail refuse("$where: extraneous layer metadata")}
+    if kind!="bundle" && bs.len()!=0{fail refuse("$where: extraneous bundle metadata")}
+    if kind!="service" && (shareable || !pipe_null(d,"service_default_layer")){fail refuse("$where: extraneous service metadata")}
+    let ms=pipe_rows(d,"member_ids")?
+    if !(kind=="trait" || kind=="service" || kind=="impl" || kind=="layer") && ms.len()!=0{
+        fail refuse("$where: unrelated member arena rows")
+    }
+}
+priv fn cap_increment(mut m:Map<str,u64>,key:str) {
+    let count=m.get_cloned(key) ?? 0u64;let _=m.insert(key.clone(),count+1u64)
+}
+priv fn cap_unsupported(rows:Vec<std.json.Value>) -> u64 fails {ClosureFault} {
+    let count=0u64
+    for r in rows {if pipe_str(r,"kind")?=="unsupported"{count+=1u64}}
+    count
+}
+
+/// Strictly compare the additive producer projection against a known v25
+/// report of the same staged source bytes. All recognized older data stays
+/// unchanged; only explicitly reviewed unsupported-kind transitions and
+/// nested field/member additions are allowed. No new semantic readiness.
+pub fn verify_capability_projection(old:std.json.Value,new:std.json.Value,f:StagedFile) -> CapabilityProjectionProof fails {ClosureFault} {
+    if !unique_json(old,0u64) || !unique_json(new,0u64) {fail refuse("duplicate/deep capability projection JSON")}
+    if f.source.len()!=f.bytes || sha(f.source)!=f.staged_sha256 || !safe_relative(f.path) || !f.path.ends_with(".blood") {
+        fail refuse("capability projection source bytes/identity differ")
+    }
+    cap_keys(old,cap_report_keys(),"prior report")?
+    cap_extension(old,new,["members"],"capability report")?
+    syntax_identity(old,f.path,f.source,f.staged_sha256)?
+    syntax_identity(new,f.path,f.source,f.staged_sha256)?
+    for k in ["namespace_spans","stage_declarations","stage_calls","types","patterns"] {
+        if !cap_same(old,new,k){fail refuse("prior catalog or arena changed $k")}
+    }
+    let bd=pipe_rows(old,"declarations")?;let ad=pipe_rows(new,"declarations")?
+    let be=pipe_rows(old,"expressions")?;let stage=pipe_rows(new,"stage_declarations")?
+    let ctx=CapArenas{source:f.source.clone(),types:pipe_rows(new,"types")?,
+        expressions:pipe_rows(new,"expressions")?,members:pipe_rows(new,"members")?}
+    if bd.len()!=ad.len() || be.len()!=ctx.expressions.len() || stage.len()!=ad.len(){fail refuse("capability arena counts differ")}
+    let transitions=Map.new<str,u64>();let member_kinds=Map.new<str,u64>();let seen=Set.new<u64>()
+    let changes=0u64;let needs_count=0u64;let from_count=0u64;let ext_count=0u64;let fields=0u64;let variants=0u64
+    for i in 0..ad.len() {
+        let a=ad[i];let b=bd[i];let s=stage[i];let where="declaration:$i"
+        if pipe_u64(a,"id")?!=i || pipe_u64(b,"id")?!=i || pipe_u64(s,"id")?!=i{fail refuse("$where: identity differs")}
+        cap_extension(b,a,cap_decl_extra(),where)?
+        for k in ["id","kind","name","ns","canonical","start","end","head","name_start","name_end","private_item"] {
+            if !cap_same(a,s,k){fail refuse("$where: exact stage metadata differs $k")}
+        }
+        let aa=cap_span(a,f.source,where,.None,false)?
+        let af=pipe_rows(a,"fields")?;let bf=pipe_rows(b,"fields")?
+        let av=pipe_rows(a,"variants")?;let bv=pipe_rows(b,"variants")?
+        if af.len()!=bf.len() || av.len()!=bv.len(){fail refuse("$where: field or variant count differs")}
+        for j in 0..af.len(){cap_field(af[j],bf[j],ctx,aa,where)?;fields+=1u64}
+        for j in 0..av.len(){fields+=cap_variant(av[j],bv[j],ctx,aa,where)?;variants+=1u64}
+        let kind=pipe_str(a,"kind")?
+        if pipe_str(b,"kind")?=="unsupported" && cap_new_decl(kind) {
+            cap_legacy(b,a,["fields","variants","kind","ret","root","params","generic_count","has_needs","has_fails","fails_kind","fails_types"],where)?
+            cap_increment(mut transitions,"declarations.$kind");changes+=1u64
+        } else {cap_legacy(b,a,["fields","variants"],where)?}
+        cap_decl(a,ctx,where)?
+        if !pipe_null(a,"needs_types"){needs_count+=1u64}
+        if !pipe_null(a,"from_clause"){from_count+=1u64}
+        if !pipe_null(a,"extern_binding"){ext_count+=1u64}
+        let prev=aa.start
+        for v in pipe_rows(a,"member_ids")? {
+            let m=cap_id(v,where)?
+            if m>=ctx.members.len() || seen.contains(m){fail refuse("$where: ambiguous member ownership")}
+            let _=seen.insert(m)
+            let row=ctx.members[m];let mwhere="$where/member$m"
+            cap_extension(a,row,[],mwhere)?
+            let mk=pipe_str(row,"kind")?
+            if pipe_u64(row,"id")?!=m || pipe_str(row,"canonical")?!="" || pipe_str(row,"ns")?!="" ||
+               !(mk=="fn" || mk=="sig" || mk=="layer_let" || mk=="cleanup"){
+                fail refuse("$mwhere: invalid member identity")
+            }
+            if (mk=="layer_let" || mk=="cleanup") && kind!="layer"{fail refuse("$mwhere: member kind outside a layer")}
+            if pipe_rows(row,"fields")?.len()!=0 || pipe_rows(row,"variants")?.len()!=0 {fail refuse("$mwhere: member has fabricated field/variant rows")}
+            let rr=cap_span(row,f.source,mwhere,.Some(aa),false)?
+            if rr.start<prev{fail refuse("$mwhere: member source order differs")}
+            prev=rr.end
+            cap_decl(row,ctx,mwhere,.Some(aa))?
+            cap_increment(mut member_kinds,mk)
+            if !pipe_null(row,"needs_types"){needs_count+=1u64}
+            if !pipe_null(row,"from_clause"){from_count+=1u64}
+            if !pipe_null(row,"extern_binding"){ext_count+=1u64}
+        }
+    }
+    if seen.len()!=ctx.members.len(){fail refuse("unowned capability member rows")}
+    for i in 0..be.len() {
+        let b=be[i];let a=ctx.expressions[i];let where="expression:$i"
+        if pipe_u64(a,"id")?!=i || pipe_u64(b,"id")?!=i{fail refuse("$where: arena identity differs")}
+        cap_extension(b,a,[],where)?
+        let kind=pipe_str(a,"kind")?
+        if pipe_str(b,"kind")?=="unsupported" && cap_new_expr(kind){
+            cap_legacy(b,a,["kind","children","modes"],where)?
+            let rr=cap_span(a,f.source,where)?
+            let children=cap_vector(ctx.expressions,cap_value(a,"children")?,ctx.source,rr,where)?
+            for c in children {if c.id>=i{fail refuse("$where: child cycle or parent ID")}}
+            let modes=pipe_rows(a,"modes")?
+            if kind=="provide" {
+                if children.len()==0 || modes.len()!=children.len()-1u64{fail refuse("$where: provider body or binding modes missing")}
+                for m in modes {
+                    let mode=m.as_str() ?? fail refuse("$where: invalid provider mode")
+                    if !cap_mode(mode){fail refuse("$where: invalid provider mode")}
+                }
+                for j in 2u64..children.len() {if children[j-1u64].span.end>children[j].span.start{fail refuse("$where: provider binding order differs")}}
+                if children.len()>1u64 && children[children.len()-1u64].span.end>children[0].span.start{fail refuse("$where: body precedes provider bindings")}
+            } else {
+                if children.len()!=2u64 || modes.len()!=0 || children[0].span.end>children[1].span.start{fail refuse("$where: invalid cleanup children")}
+            }
+            cap_increment(mut transitions,"expressions.$kind");changes+=1u64
+        } else {cap_legacy(b,a,[],where)?}
+    }
+    let unsupported=Map.new<str,u64>()
+    for k in ["declarations","expressions","types","patterns"]{
+        let _=unsupported.insert(k.clone(),cap_unsupported(pipe_rows(new,k)?)?)
+    }
+    CapabilityProjectionProof{source_file:f.path.clone(),source_sha256:f.staged_sha256.clone(),
+        transitions,old_rows_preserved:bd.len()+be.len()+ctx.types.len()+pipe_rows(old,"patterns")?.len()-changes,
+        new_members:ctx.members.len(),member_kinds,needs_clauses:needs_count,from_clauses:from_count,
+        extern_syntax_metadata_count:ext_count,fields_verified:fields,variants_verified:variants,remaining_unsupported:unsupported}
+}
