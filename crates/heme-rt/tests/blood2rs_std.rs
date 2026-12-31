@@ -67,6 +67,25 @@ fn error_offsets_are_input_bytes_and_writes_are_transactional() {
     }
 }
 
+#[test]
+fn incomplete_escape_at_destination_boundary_remains_transactional() {
+    for total in [63usize, 64, 65, 66, 100] {
+        for tail in ["%F0", "%F0%9F", "%F0%9F%98", "%E2", "%E2%82", "%C3"] {
+            let prefix = "x".repeat(total - tail.len());
+            let input = format!("{prefix}{tail}");
+            let expected = Err(Malformed {
+                at: prefix.len() as u64,
+            });
+            let mut plain = Str::from("keep:");
+            assert_eq!(push_percent_decode(&mut plain, &input), expected);
+            assert_eq!(&*plain, "keep:");
+            let mut form = Str::from("keep:");
+            assert_eq!(push_percent_decode_form(&mut form, &input), expected);
+            assert_eq!(&*form, "keep:");
+        }
+    }
+}
+
 // Values and byte offsets from Blood's std/enc_tests.blood, including the
 // distinction between literal + and an escaped %2B in form-encoded data.
 #[test]

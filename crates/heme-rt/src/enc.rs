@@ -55,7 +55,10 @@ fn escape(src: &[u8], start: usize, slot: &mut [u8]) -> Result<(usize, usize), M
         0xf1..=0xf3 => (4, 0x80, 0xbf),
         _ => return Err(bad(start)),
     };
-    for k in 1..width {
+    // Do not slice to the full width up front: an incomplete escape must
+    // report its source offset before requiring space for its continuation.
+    let mut continuation_slots = slot.iter_mut().skip(1);
+    for _ in 1..width {
         if i == src.len() {
             return Err(bad(start));
         }
@@ -63,7 +66,7 @@ fn escape(src: &[u8], start: usize, slot: &mut [u8]) -> Result<(usize, usize), M
         if !(lo..=hi).contains(&b) {
             return Err(bad(i));
         }
-        slot[k] = b;
+        *continuation_slots.next().expect("decoder output capacity") = b;
         i += if src[i] == b'%' { 3 } else { 1 };
         lo = 0x80;
         hi = 0xbf;
