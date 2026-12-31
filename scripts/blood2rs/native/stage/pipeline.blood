@@ -1,0 +1,549 @@
+/// Native conversion-only pipeline. Stage original Git blobs, ask the
+/// pinned actual compiler for semantic batches, independently reproject
+/// actual Surface, and invoke the trusted Blood-native Rust emitter.
+/// No Python, Cargo, original tests, host app or generated Rust execution.
+namespace heme_b2r_stage
+
+pub const pipeline_pin:str="c3b7430d145ebedb7248e0b92a86780d14c8c211"
+pub const pipeline_patch:str="ef00861d9ff04fbd8d1a5fa7756e533d910eeffb7882779f3766e93142288d4d"
+pub const pipeline_semantic_elf:str="5f0cc937b4ee7c153498bec0b8671cbb5b9c5018b204c47df4828ff137fbd2da"
+pub const pipeline_syntax_elf:str="1b0fdbadfd5d7609b09896324fa0a17b4026282a45557c452ad0799dca9b69ab"
+
+@derive(std.Json)
+pub struct PipelineFile {
+    pub relative:str
+    pub source:str
+    pub syntax:str
+    pub facts:str
+    pub syntax_sha256:str
+    pub facts_sha256:str
+}
+@derive(std.Json)
+pub struct PipelineManifest {
+    pub version:u64=1
+    pub workspace_root:str
+    pub workspace_sha256:str
+    pub exporter_sha256:str
+    pub semantic_exporter_sha256:str
+    pub syntax_exporter_sha256:str
+    pub files:Vec<PipelineFile>
+}
+@derive(std.Json)
+pub struct PipelineBudget {
+    pub source:str
+    pub canonical:str
+    pub arg_expr_id:u64
+    pub arg_start:u64
+    pub arg_end:u64
+    pub max_heap_allocs:u64
+}
+@derive(std.Json)
+pub struct PipelineReceipt {
+    pub version:u64=1
+    pub origin:str="blood-native-conversion"
+    pub status:str="translated"
+    pub rust_checked:bool=false
+    pub tests_executed:bool=false
+    pub host_executed:bool=false
+    pub revision:str
+    pub compiler_sha:str=pipeline_pin
+    pub compiler_sha256:str
+    pub git_sha256:str
+    pub spec_sha256:str
+    pub semantic_exporter_sha256:str
+    pub syntax_exporter_sha256:str
+    pub native_emitter_sha256:str
+    pub adapter_patch_sha256:str
+    pub stage_receipt_sha256:str
+    pub workspace_sha256:str
+    pub stage_checks:u64
+    pub sources:Vec<FileHash>
+    pub original_sources:Vec<FileHash>
+    pub batch_raw_sha256:str
+    pub manifest_sha256:str
+    pub audit_sha256:str
+    pub generated_rust_sha256:str
+    pub declarations:u64
+    pub runtime_crates:Vec<str>
+    pub allocation_guard_identities:Vec<PipelineBudget>
+}
+priv fn outside(out:str,input:str) -> bool {
+    out!=input && !out.starts_with("$input/")
+}
+priv fn pipe_str(v:std.json.Value,key:str) -> str fails {ClosureFault} {
+    let r=v.get_view(key) ?? fail refuse("missing JSON field $key")
+    r.as_str() ?? fail refuse("non-string JSON field $key")
+}
+priv fn pipe_u64(v:std.json.Value,key:str) -> u64 fails {ClosureFault} {
+    let r=v.get_view(key) ?? fail refuse("missing JSON field $key")
+    r.as_u64() ?? fail refuse("non-u64 JSON field $key")
+}
+priv fn pipe_bool(v:std.json.Value,key:str) -> bool fails {ClosureFault} {
+    let r=v.get_view(key) ?? fail refuse("missing JSON field $key")
+    if r is .Bool{value} {return value}
+    fail refuse("non-bool JSON field $key")
+}
+priv fn pipe_null(v:std.json.Value,key:str) -> bool {
+    if v.get_view(key) is .Some(x) {return x.is_null()}
+    false
+}
+priv fn pipe_rows(v:std.json.Value,key:str) -> Vec<std.json.Value> fails {ClosureFault} {
+    let r=v.get_view(key) ?? fail refuse("missing JSON array $key")
+    if r is .List {items} {return [items[i].clone() for i in 0..items.len()]}
+    fail refuse("non-array JSON field $key")
+}
+priv fn pipe_json(raw:str) -> std.json.Value fails {ClosureFault} {
+    let v=(try std.json.decode<std.json.Value>(raw)).ok() ?? fail refuse("invalid compiler JSON")
+    if !unique_json(v,0u64) {fail refuse("duplicate/deep compiler JSON")}
+    v
+}
+priv fn pipe_same(a:std.json.Value,b:std.json.Value,k:str) -> bool {
+    let old=a.get_view(k)
+    let new=b.get_view(k)
+    if old is .Some(x) {if new is .Some(y){return x==y};return false}
+    new is .None
+}
+priv fn pipe_range(row:std.json.Value,source:str,allow_empty:bool) fails {ClosureFault} {
+    let a=pipe_u64(row,"start")?
+    let b=pipe_u64(row,"end")?
+    if a>b || (!allow_empty && a==b) || b>source.len() ||
+       !boundary(source,a) || !boundary(source,b) {fail refuse("invalid compiler source span")}
+}
+priv fn syntax_identity(row:std.json.Value,file:str,source:str,source_sha:str) fails {ClosureFault} {
+    if pipe_u64(row,"version")?!=1u64 || pipe_str(row,"file")?!=file ||
+       pipe_str(row,"source_sha256")?!=source_sha || pipe_u64(row,"source_bytes")?!=source.len() {
+        fail refuse("wrong Surface source identity $file")
+    }
+    for table in ["declarations","expressions","types","patterns"] {
+        let rows=pipe_rows(row,table)?
+        for i in 0..rows.len() {
+            if pipe_u64(rows[i],"id")?!=i {fail refuse("invalid syntax arena ID $file/$table")}
+            pipe_range(rows[i],source,true)?
+        }
+    }
+}
+priv fn marker_value(v:std.json.Value) -> str fails {ClosureFault} {
+    let c=v.as_str() ?? fail refuse("ValueBody marker not a string")
+    if c=="" {fail refuse("empty ValueBody marker")}
+    c
+}
+/// Exact Access observations from compiler revision v2.3. Reject a typed
+/// body mislabeled as a complete ValueBody, even before emitter validation.
+priv fn value_provenance(report:std.json.Value,file:str) fails {ClosureFault} {
+    let markers=Set.new<str>()
+    for v in pipe_rows(report,"value_checked_bodies")? {
+        let c=marker_value(v)?
+        if markers.contains(c) {fail refuse("duplicate ValueBody marker")}
+        let _=markers.insert(c)
+    }
+    let seen=Map.new<str,std.json.Value>()
+    let actual=Map.new<str,str>()
+    for o in pipe_rows(report,"access_body_kinds")? {
+        if !o.is_object() || o.len()!=8u64 || pipe_str(o,"file")?!=file {fail refuse("bad Access envelope")}
+        let c=pipe_str(o,"caller")?
+        let kind=pipe_str(o,"kind")?
+        if c=="" || pipe_str(o,"body")?!="$c#cfg" {fail refuse("bad Access caller identity")}
+        let allowed=["value","solved_header","solved_intrinsic","solved_impl_ops","solved_template","solved_deferred","solved_concrete","access_unavailable","decode_unavailable"]
+        if !allowed.any(|v|v==kind) {fail refuse("unknown Access kind")}
+        let ident="${pipe_u64(o,"id_hi")?}:${pipe_u64(o,"id_lo")?}"
+        if kind=="access_unavailable" || kind=="decode_unavailable" {
+            if !pipe_null(o,"identity_match") || !pipe_null(o,"facts_complete") {fail refuse("contradictory absent Access proof")}
+        } else {
+            let matched=pipe_bool(o,"identity_match")?
+            let complete=if pipe_null(o,"facts_complete") {false}else{pipe_bool(o,"facts_complete")?}
+            if kind=="value" && matched && complete {
+                if actual.get_view(c) is .Some(prev) {if prev!=ident {fail refuse("conflicting ValueBody identities")}}
+                else {let _=actual.insert(c.clone(),ident.clone())}
+            }
+        }
+        if seen.get_view(ident) is .Some(prev) {if prev!=o {fail refuse("conflicting Access observations")}}
+        else {let _=seen.insert(ident,o.clone())}
+    }
+    if actual.len()!=markers.len() {fail refuse("incomplete ValueBody markers")}
+    let bodies=pipe_rows(report,"checked_bodies")?
+    let decls=pipe_rows(report,"declarations")?
+    for c in markers.items_view() {
+        if !actual.contains(c) {fail refuse("marker lacks actual ValueBody")}
+        let bc=0u64
+        for b in bodies {
+            if pipe_str(b,"caller")?!=c {continue}
+            let _=pipe_rows(b,"loans")?;let _=pipe_rows(b,"drops")?
+            bc+=1u64
+        }
+        if bc!=1u64 {fail refuse("ValueBody lacks one complete checked body")}
+        for phase in ["typed","checked"] {
+            let dc=0u64
+            for q in decls {
+                if pipe_str(q,"caller")?==c && pipe_str(q,"phase")?==phase &&
+                   pipe_str(q,"file")?==file && pipe_str(q,"body")?=="$c#cfg" {dc+=1u64}
+            }
+            if dc!=1u64 {fail refuse("ValueBody lacks exact declaration identity")}
+        }
+    }
+}
+priv fn verify_facts(report:std.json.Value,f:StagedFile,known:Map<str,str>) fails {ClosureFault} {
+    if pipe_u64(report,"version")?!=1u64 || pipe_u64(report,"schema")?!=2u64 ||
+       pipe_u64(report,"schema_revision")?!=1u64 || pipe_str(report,"compiler_sha")?!=pipeline_pin ||
+       pipe_str(report,"source_file")?!=f.path || pipe_str(report,"source_sha256")?!=f.staged_sha256 {
+        fail refuse("wrong semantic source identity ${f.path}")
+    }
+    for key in ["calls","bodies","checked_bodies","expressions","conditions","declarations","references","value_checked_bodies","access_body_kinds"] {
+        let _=pipe_rows(report,key)?
+    }
+    if pipe_rows(report,"calls")?.len()==0 && pipe_rows(report,"expressions")?.len()==0 {fail refuse("empty semantic report")}
+    for key in ["calls","expressions","conditions"] {
+        for row in pipe_rows(report,key)? {
+            if pipe_str(row,"file")?!=f.path {fail refuse("semantic row belongs to different file")}
+            pipe_range(row,f.source,false)?
+            if key=="expressions" {
+                let phase=pipe_str(row,"phase")?
+                if phase!="typed" && phase!="checked" {fail refuse("bad semantic phase")}
+            }
+            if key=="conditions" {
+                let kind=pipe_str(row,"kind")?
+                let origin=pipe_str(row,"type_origin")?
+                let status=pipe_str(row,"status")?
+                if pipe_str(row,"phase")?!="typed" || pipe_bool(row,"materialized")? ||
+                   !(kind=="and" || kind=="or" || kind=="is" || kind=="negated_is") ||
+                   !(origin=="checker_bool_materialization_rule" || origin=="checker_dead_first_value") {fail refuse("bad branch-only condition")}
+                let _=pipe_bool(row,"continues_on_true")?
+                if row.get_view("value_id") is .Some(v) {if !v.is_null(){fail refuse("invented condition value ID")}}
+                if status=="branch_checked" {let _=pipe_str(row,"result_ty")?}
+                else if status!="type_unavailable" || !pipe_null(row,"result_ty") {fail refuse("bad condition status")}
+            }
+        }
+    }
+    for ref in pipe_rows(report,"references")? {
+        let status=pipe_str(ref,"status")?
+        if status=="location_unavailable" {
+            if !pipe_null(ref,"file") || !pipe_null(ref,"start") || !pipe_null(ref,"end") {fail refuse("contradictory unavailable reference")}
+        } else {
+            let path=pipe_str(ref,"file")?
+            if status!="item_anchor" || !safe_relative(path) || !path.ends_with(".blood") {fail refuse("reference outside selected workspace")}
+            let source=known.get_view(path) ?? fail refuse("unverified reference source $path")
+            pipe_range(ref,source,false)?
+            let a=pipe_u64(ref,"start")?;let b=pipe_u64(ref,"end")?
+            if std.text.trim(source[a..b].clone())=="" {fail refuse("empty reference anchor")}
+        }
+    }
+    value_provenance(report,f.path)?
+}
+priv fn normalize_facts(report:std.json.Value,work:str,reader:str,patch_sha:str) -> str fails {ClosureFault} {
+    let obj=std.json.object()
+    if report is .Object{keys,values} {
+        for i in 0..keys.len() {obj.push(keys[i].clone(),values[i].clone())}
+    } else {fail refuse("facts not an object")}
+    for pair in [("workspace_sha256",work.clone()),("exporter_sha256",reader.clone()),("adapter_patch_sha256",patch_sha.clone())] {
+        let (k,expected)=pair
+        if report.get_view(k) is .Some(v) {
+            if v.as_str() is .Some(actual) && actual==expected {continue}
+            fail refuse("semantic producer provenance differs $k")
+        }
+        obj.push(k.clone(),.Str{value:expected.clone()})
+    }
+    "${std.json.encode(obj.finish())}\n"
+}
+/// v25 additive Surface contract. Former unsupported nodes can acquire
+/// their actual kind, but never lose arena IDs/positions or rewrite any
+/// previously recognized field. A separate v26 extension must explicitly
+/// review nested additions before being enabled here.
+priv fn verify_projection(old:std.json.Value,new:std.json.Value,facts:std.json.Value,f:StagedFile) fails {ClosureFault} {
+    syntax_identity(old,f.path,f.source,f.staged_sha256)?
+    syntax_identity(new,f.path,f.source,f.staged_sha256)?
+    for table in ["declarations","expressions","patterns","types"] {
+        let a=pipe_rows(old,table)?;let b=pipe_rows(new,table)?
+        if a.len()!=b.len(){fail refuse("changed actual Surface arena length $table")}
+        for i in 0..a.len() {
+            let x=a[i];let y=b[i]
+            for key in ["id","start","end"] {if !pipe_same(x,y,key){fail refuse("changed Surface identity $table")}}
+            if table=="declarations" && (!pipe_same(x,y,"name") || !pipe_same(x,y,"ns")) {fail refuse("changed declaration identity")}
+            let before=pipe_str(x,"kind")?;let after=pipe_str(y,"kind")?
+            if before!="unsupported" && before!=after {fail refuse("changed recognized Surface kind")}
+            if x.get_view("canonical") is .Some(v) {if v.as_str() is .Some(c) && c!="" && !pipe_same(x,y,"canonical"){fail refuse("changed source binding")}}
+            if before!="unsupported" || after=="unsupported" {
+                if x is .Object{keys,values} {
+                    for j in 0..keys.len() {if !pipe_same(x,y,keys[j]){fail refuse("changed old Surface field ${keys[j]}")}}
+                } else {fail refuse("invalid Surface row")}
+            }
+        }
+    }
+    let declarations=pipe_rows(facts,"declarations")?
+    let bodies=pipe_rows(facts,"checked_bodies")?
+    let exprs=pipe_rows(new,"expressions")?
+    for d in pipe_rows(new,"declarations")? {
+        if pipe_str(d,"kind")?!="test" {continue}
+        let name=pipe_str(d,"canonical")?
+        if name=="" || pipe_u64(d,"root")?>=exprs.len(){fail refuse("unchecked Surface test root")}
+        let matches=0u64
+        for b in bodies {if pipe_str(b,"caller")?==name {matches+=1}}
+        if matches!=1u64 {fail refuse("missing exact checked test body")}
+        let found=0u64
+        for a in declarations {
+            if pipe_str(a,"caller")?==name && pipe_str(a,"phase")?=="checked" &&
+               pipe_str(a,"kind")?=="test" && pipe_str(a,"file")?==f.path &&
+               pipe_u64(a,"start")?<=pipe_u64(d,"start")? && pipe_u64(a,"end")?==pipe_u64(d,"end")? {found+=1}
+        }
+        if found!=1u64 {fail refuse("missing checked original test anchor")}
+    }
+}
+priv fn workspace_after(root:str,expected:Map<str,str>) -> str needs {std.sys.Fs} fails {ClosureFault} {
+    let rows=Vec.new<FileHash>()
+    collect_digests(root,"",0u64,mut rows)?
+    rows.sort_by(|a:FileHash,b:FileHash|->Ordering{a.path.cmp(b.path)})
+    if rows.len()!=expected.len(){fail refuse("unexpected projection source set")}
+    let text="{"
+    for i in 0..rows.len() {
+        let f=rows[i]
+        let e=expected.get_view(f.path) ?? fail refuse("unknown projection source")
+        if e!=f.sha256 {fail refuse("projection bytes changed ${f.path}")}
+        if i>0{text.push(",")}
+        text.push(std.json.encode(f.path));text.push(":");text.push(std.json.encode(f.sha256))
+    }
+    text.push("}");sha(text)
+}
+priv fn pipeline_put(root:str,path:str,source:str,mut hashes:Map<str,str>) needs {std.sys.Fs} fails {ClosureFault} {
+    if !safe_relative(path) || hashes.contains(path) {fail refuse("duplicate/unsafe projection source $path")}
+    ensure_file_parent(root,path)?
+    new_text("$root/$path",source)?
+    let _=hashes.insert(path.clone(),sha(source))
+}
+priv fn pipeline_env(out:str) -> Vec<str> {
+    ["PATH=/usr/bin:/bin","LC_ALL=C","HOME=$out/home","TMPDIR=$out/tmp","BLOOD_CACHE_DIR=$out/cache",
+     "BLOOD_STD_STORE=0","BLOOD_OFFLINE=1","BLOOD_TOOLCHAIN=local","BLOOD_TOOLCHAIN_AUTO=0","BLOOD_JOBS=1","BLOOD_THREADS=1","BLOOD_QUERY_CACHE_MB=256"]
+}
+priv fn next_envelope(batch:str,mut pos:u64,kind:str,name:str) -> std.json.Value fails {ClosureFault} {
+    if pos>=batch.len(){fail refuse("truncated semantic batch")}
+    let end=std.text.find_byte_in(batch,pos,batch.len(),'\n')
+    if end==pos || end>=batch.len(){fail refuse("missing complete JSONL envelope")}
+    let json=pipe_json(batch[pos..end].clone())?
+    pos=end+1u64
+    if !json.is_object() || json.len()!=2u64 || pipe_str(json,"kind")?!=kind {fail refuse("wrong batch envelope")}
+    let report=json.get_view("report") ?? fail refuse("missing batch report")
+    let field=if kind=="facts" {"source_file"}else{"file"}
+    if pipe_str(report,field)?!=name {fail refuse("batch source order differs")}
+    report.to_owned()
+}
+priv fn list_strings(v:std.json.Value,key:str) -> Vec<str> fails {ClosureFault} {
+    let xs=Vec.new<str>();let seen=Set.new<str>()
+    for q in pipe_rows(v,key)? {
+        let x=q.as_str() ?? fail refuse("invalid string list $key")
+        if x=="" || std.text.contains(x,"\n") || seen.contains(x) {fail refuse("invalid/duplicate string list $key")}
+        xs.push(x.clone());let _=seen.insert(x)
+    }
+    xs
+}
+priv fn audit_roots(audit:std.json.Value,manifest:PipelineManifest,n:u64) -> (Vec<str>,Vec<str>) fails {ClosureFault} {
+    if pipe_u64(audit,"schema")?!=1u64 || !pipe_bool(audit,"emission_ok")? || pipe_bool(audit,"rust_verified")? ||
+       pipe_rows(audit,"diagnostics")?.len()!=0 || pipe_u64(audit,"source_files")?!=manifest.files.len() ||
+       pipe_str(audit,"workspace_sha256")?!=manifest.workspace_sha256 ||
+       pipe_str(audit,"semantic_exporter_sha256")?!=manifest.semantic_exporter_sha256 ||
+       pipe_str(audit,"syntax_exporter_sha256")?!=manifest.syntax_exporter_sha256 ||
+       pipe_u64(audit,"all_declarations")?!=n || n==0 {fail refuse("incomplete native audit")}
+    let roots=list_strings(audit,"requested_roots")?
+    let selected=list_strings(audit,"selected")?;let emitted=list_strings(audit,"emitted")?
+    if roots.len()!=n || selected.len()!=n || emitted.len()!=n {fail refuse("partial native declaration audit")}
+    for x in roots {if !selected.contains(x) || !emitted.contains(x){fail refuse("native root omitted")}}
+    let runtime=list_strings(audit,"runtime_crates")?
+    for r in runtime {if r!="heme-rt" && r!="heme-math"{fail refuse("unreviewed runtime crate")}}
+    (roots,runtime)
+}
+/// Independent source-bound budget identity within the reviewed actual
+/// Surface arena. This is not a universal allocation-equivalence proof.
+priv fn decimal_budget(text:str) -> u64 fails {ClosureFault} {
+    if text.len()==0 || !std.text.is_ascii_digit(text.byte(0)) ||
+       !std.text.is_ascii_digit(text.byte(text.len()-1u64)) {fail refuse("invalid allocation budget spelling")}
+    let digits=""
+    for i in 0..text.len() {
+        let b=text.byte(i)
+        if b=='_' {continue}
+        if !std.text.is_ascii_digit(b) {fail refuse("non-decimal allocation budget")}
+        digits.push(text[i..i+1u64])
+    }
+    (try std.num.parse_u64(digits)).ok() ?? fail refuse("allocation budget overflow")
+}
+priv fn projected_budgets(syntax:std.json.Value,f:StagedFile) -> Vec<PipelineBudget> fails {ClosureFault} {
+    let rows=Vec.new<PipelineBudget>()
+    let exprs=pipe_rows(syntax,"expressions")?
+    for d in pipe_rows(syntax,"declarations")? {
+        let count=0u64
+        for a in pipe_rows(d,"attrs")? {if a.as_str() is .Some(v) && v=="budget" {count+=1}}
+        let budgets=pipe_rows(d,"budget_args")?
+        if count==0u64 {if budgets.len()!=0u64 {fail refuse("budget arguments without source attribute")};continue}
+        if count!=1u64 || budgets.len()!=1u64 || pipe_str(d,"kind")?!="fn" || pipe_str(budgets[0],"key")?!="max_heap_allocs" {
+            fail refuse("unsupported actual source budget attribute")
+        }
+        let x=pipe_u64(budgets[0],"value")?
+        let root=pipe_u64(d,"root")?
+        if x>=exprs.len() || root>=exprs.len() {fail refuse("budget outside actual expression arena")}
+        let expr=exprs[x]
+        if pipe_u64(expr,"id")?!=x || pipe_str(expr,"kind")?!="lit" {fail refuse("budget requires actual literal")}
+        let start=pipe_u64(expr,"start")?;let end=pipe_u64(expr,"end")?
+        if start<pipe_u64(d,"start")? || start>=end || end>pipe_u64(exprs[root],"start")? || end>f.source.len() {
+            fail refuse("budget not inside original declaration")
+        }
+        let written=std.text.trim(f.source[start..end].clone())
+        while written.len()>=2u64 && written.starts_with("(") && written.ends_with(")") {
+            written=std.text.trim(written[1..written.len()-1u64].clone())
+        }
+        let spelling=pipe_str(expr,"text")?
+        let limit=decimal_budget(spelling)?
+        if written!=spelling || decimal_budget(written)?!=limit {fail refuse("budget literal differs from exact source spelling")}
+        let name=pipe_str(d,"canonical")?
+        if name=="" {fail refuse("budget missing canonical owner")}
+        rows.push(PipelineBudget{source:f.path.clone(),canonical:name,arg_expr_id:x,arg_start:start,arg_end:end,max_heap_allocs:limit})
+    }
+    rows
+}
+priv fn count_text(s:str,needle:str) -> u64 {
+    let pos=0u64;let count=0u64
+    while pos<s.len() {
+        let i=std.text.find_sub_in(s,pos,s.len(),needle) ?? break
+        pos=i+needle.len();count+=1u64
+    }
+    count
+}
+priv fn verify_generated_budgets(audit:std.json.Value,roots:Vec<str>,expected:Vec<PipelineBudget>,rust:str) fails {ClosureFault} {
+    let rows=pipe_rows(audit,"test_budgets")?
+    if rows.len()!=expected.len() {fail refuse("native audit omitted actual budget")}
+    let seen=Set.new<str>()
+    for b in expected {
+        let label=if roots.contains(b.canonical) {b.canonical.clone()}else{"${b.source}::${b.canonical}"}
+        if !roots.contains(label) || seen.contains(label) {fail refuse("ambiguous actual budget owner")}
+        let _=seen.insert(label.clone())
+        let n=0u64
+        for a in rows {
+            if pipe_str(a,"item")?!=label {continue}
+            if pipe_u64(a,"max_heap_allocs")?!=b.max_heap_allocs || pipe_str(a,"rust_name")?=="" {fail refuse("native guard differs from source budget")}
+            let name=pipe_str(a,"rust_name")?
+            let marker="#[cfg(test)] let _b2r_budget_guard__=::heme_rt::testing::AllocBudget::new(${b.max_heap_allocs}u64);"
+            let matched=0u64
+            for line in std.text.split(rust,"\n") {
+                if (line.starts_with("pub fn $name(") || line.starts_with("pub(crate) fn $name(")) && std.text.contains(line,marker) {
+                    matched+=1u64
+                }
+            }
+            if matched!=1u64 {fail refuse("missing exact generated budget guard")}
+            n+=1u64
+        }
+        if n!=1u64 {fail refuse("budget audit identity missing")}
+    }
+    if count_text(rust,"::heme_rt::testing::AllocBudget::new(")!=expected.len() ||
+       count_text(rust,"#[global_allocator]")!=(if expected.len()==0u64 {0u64}else{1u64}) {
+        fail refuse("unexplained/missing generated budget guards")
+    }
+    if expected.len()!=0u64 && !std.text.contains(rust,"#[cfg(test)]\n#[global_allocator]") {fail refuse("allocation guards must be test-only")}
+}
+pub fn native_translate(spec_path:str,spec_sha:str,repo:str,git:Executable,compiler:Executable,blood_repo:str,
+                        syntax:Executable,semantic:Executable,patch_path:str,patch_sha:str,emitter:Executable,out:str)
+    -> PipelineReceipt needs {std.sys.Fs,std.sys.Process} fails {ClosureFault} {
+    if patch_sha!=pipeline_patch || semantic.sha256!=pipeline_semantic_elf || syntax.sha256!=pipeline_syntax_elf {
+        fail refuse("expected reviewed v2.3 semantic and v25 Surface producer identities")
+    }
+    for input in [repo.clone(),blood_repo.clone(),parent_of(spec_path)?,parent_of(compiler.path)?,parent_of(syntax.path)?,parent_of(semantic.path)?,parent_of(patch_path)?,parent_of(emitter.path)?,parent_of(git.path)?] {
+        if !outside(out,input) {fail refuse("output must be outside pinned source/tool inputs")}
+    }
+    for exe in [git.clone(),compiler.clone(),syntax.clone(),semantic.clone(),emitter.clone()] {verify_executable(exe)?}
+    let _=verified_file_bytes(patch_path,patch_sha,16777216u64)?
+    let spec_text=read_pinned(spec_path,spec_sha)?
+    let spec=(try std.json.decode<Spec>(spec_text)).ok() ?? fail refuse("invalid target spec")
+    new_private_dir(out)?
+    for sub in ["home","tmp","cache","pinned","reports"]{new_private_dir("$out/$sub")?}
+    new_text("$out/start.json","{\"origin\":\"blood-native-conversion\",\"status\":\"incomplete\"}\n")?
+    let catalog=native_catalog(spec,repo,git,syntax,"$out/index")?
+    let cat_text="${std.json.encode(catalog)}\n";let cat_sha=sha(cat_text)
+    new_text("$out/index/catalog.json",cat_text)?
+    let live=live_stage(catalog,cat_sha,repo,git,compiler,"$out/stage")?
+    let live_text="${std.json.encode(live)}\n";new_text("$out/stage/receipt.json",live_text)?
+    let root="$out/pinned"
+    let init=invoke(git,["init","--quiet","--template="],root,git_environment("$out/home"),4096u64)?
+    require_zero(init,"private native projection Git init")?
+    let hashes=Map.new<str,str>();let known=Map.new<str,str>()
+    let pkgpath="${spec.package}/package.blood"
+    let pkg=read_pinned("$out/stage/pinned/$pkgpath",live.package_manifest_sha256)?
+    pipeline_put(root,pkgpath,pkg,mut hashes)?;let _=known.insert(pkgpath,pkg)
+    let work="Workspace { toolchain: \"0.0.28\", members: [\"std\", \"${spec.package}\"] }\n"
+    new_text("$root/workspace.blood",work)?;let _=hashes.insert("workspace.blood",sha(work));let _=known.insert("workspace.blood",work)
+    for f in live.files {
+        let src=read_pinned("$out/stage/pinned/${f.path}",f.staged_sha256)?
+        if src!=f.source {fail refuse("checked stage source bytes differ")}
+        pipeline_put(root,f.path,src,mut hashes)?;let _=known.insert(f.path.clone(),src)
+    }
+    // Pure local slice must not have a locked external dependency.
+    if (try std.sys.Fs.lstat("$out/stage/pinned/package.lock")).is_ok(){fail refuse("locked dependency projection requires separate adapter")}
+    let stdspec=Spec{name:"pinned-std",revision:pipeline_pin,package:"std",ns:"std",roots:["@package"]}
+    let stds=snapshot(git,blood_repo,stdspec,"$out/home")?
+    for f in stds {
+        if sha(f.source)!=f.original_sha256 {fail refuse("pinned std source changed")}
+        pipeline_put(root,f.path,f.source,mut hashes)?;let _=known.insert(f.path.clone(),f.source.clone())
+    }
+    ensure_relative_dir(root,"pkg/html")?
+    let workspace=workspace_after(root,hashes)?
+    let env=pipeline_env(out)
+    let args:Vec<str>=[root.clone(),"$out/facts-db","--batch"]
+    for f in live.files {args.push(f.path.clone())}
+    let batch_result=invoke(semantic,args,root,env,268435456u64)?
+    new_bytes("$out/batch.stdout.jsonl",batch_result.stdout)?
+    new_bytes("$out/batch.stderr",batch_result.stderr)?
+    let batch_code=exit_code(batch_result)?
+    new_text("$out/batch.exit","$batch_code\n")?
+    require_zero(batch_result,"actual pinned semantic batch")?
+    let batch=text_stdout(batch_result)?;let raw_sha=sha(batch)
+    let pos=0u64;let rows=Vec.new<PipelineFile>();let count=0u64;let budgets=Vec.new<PipelineBudget>()
+    for i in 0..live.files.len() {
+        let f=live.files[i]
+        let facts=next_envelope(batch,mut pos,"facts",f.path)?
+        verify_facts(facts,f,known)?
+        let old=next_envelope(batch,mut pos,"syntax",f.path)?
+        let dir="$out/reports/file-$i"
+        new_private_dir(dir)?
+        let projected=invoke(syntax,["$root/${f.path}",f.path.clone()],root,env,67108864u64)?
+        new_bytes("$dir/syntax.stderr",projected.stderr)?;require_zero(projected,"actual independent Surface projection")?
+        let syntax_raw=text_stdout(projected)?
+        let new=pipe_json(syntax_raw)?
+        verify_projection(old,new,facts,f)?
+        for budget in projected_budgets(new,f)? {budgets.push(budget.clone())}
+        let facts_raw=normalize_facts(facts,workspace,semantic.sha256,patch_sha)?
+        new_text("$dir/facts.json",facts_raw)?
+        new_text("$dir/old-syntax.json","${std.json.encode(old)}\n")?
+        new_text("$dir/syntax.json",syntax_raw)?
+        count+=pipe_rows(new,"declarations")?.len()
+        rows.push(PipelineFile{relative:f.path.clone(),source:"$root/${f.path}",syntax:"$dir/syntax.json",facts:"$dir/facts.json",
+                               syntax_sha256:sha(syntax_raw),facts_sha256:sha(facts_raw)})
+    }
+    if pos!=batch.len(){fail refuse("unexpected extra semantic batch envelope")}
+    if workspace_after(root,hashes)?!=workspace {fail refuse("workspace changed after compiler reads")}
+    let manifest=PipelineManifest{workspace_root:root.clone(),workspace_sha256:workspace.clone(),
+        exporter_sha256:semantic.sha256.clone(),semantic_exporter_sha256:semantic.sha256.clone(),syntax_exporter_sha256:syntax.sha256.clone(),files:rows}
+    let mt="${std.json.encode(manifest)}\n";let mp="$out/manifest.json";new_text(mp,mt)?
+    let ar=invoke(emitter,["--audit",mp.clone(),"$out/audit.json"],out,env,67108864u64)?
+    new_bytes("$out/audit.stdout",ar.stdout)?;new_bytes("$out/audit.stderr",ar.stderr)?;require_zero(ar,"native complete declaration audit")?
+    let audbytes=(try std.sys.Fs.read("$out/audit.json")).ok() ?? fail refuse("native audit missing")
+    let audit_raw=std.bytes.to_str(audbytes.view_of()) ?? fail refuse("native audit invalid utf8")
+    let audit=pipe_json(audit_raw)?
+    let (roots,runtime)=audit_roots(audit,manifest,count)?
+    let genargs:Vec<str>=["--manifest",mp.clone(),"$out/generated.rs"]
+    for x in roots{genargs.push(x.clone())}
+    let gen=invoke(emitter,genargs,out,env,67108864u64)?
+    new_bytes("$out/generate.stdout",gen.stdout)?;new_bytes("$out/generate.stderr",gen.stderr)?;require_zero(gen,"native Rust generation")?
+    let generated=(try std.sys.Fs.read("$out/generated.rs")).ok() ?? fail refuse("native generated result missing")
+    let rs=std.bytes.to_str(generated.view_of()) ?? fail refuse("generated Rust invalid UTF-8")
+    let lines=std.text.split(rs,"\n")
+    if lines.len()<2u64 || !lines[0].starts_with("// Blood-native blood2rs output;") || lines[1]!="#![forbid(unsafe_code)]" {fail refuse("unexpected native Rust header")}
+    verify_generated_budgets(audit,roots,budgets,rs)?
+    if workspace_after(root,hashes)?!=workspace {fail refuse("workspace changed during native emission")}
+    for row in manifest.files {
+        let _=verified_file_bytes(row.facts,row.facts_sha256,268435456u64)?
+        let _=verified_file_bytes(row.syntax,row.syntax_sha256,268435456u64)?
+    }
+    let _=verified_file_bytes(mp,sha(mt),16777216u64)?
+    let _=verified_file_bytes("$out/stage/receipt.json",sha(live_text),268435456u64)?
+    let _=verified_file_bytes(spec_path,spec_sha,16777216u64)?
+    let _=verified_file_bytes(patch_path,patch_sha,16777216u64)?
+    for exe in [git.clone(),compiler.clone(),syntax.clone(),semantic.clone(),emitter.clone()]{verify_executable(exe)?}
+    PipelineReceipt{revision:spec.revision.clone(),compiler_sha256:compiler.sha256.clone(),git_sha256:git.sha256.clone(),spec_sha256:spec_sha.clone(),
+        semantic_exporter_sha256:semantic.sha256.clone(),syntax_exporter_sha256:syntax.sha256.clone(),native_emitter_sha256:emitter.sha256.clone(),adapter_patch_sha256:patch_sha.clone(),
+        stage_receipt_sha256:sha(live_text),workspace_sha256:workspace.clone(),stage_checks:live.checks.len(),
+        sources:[FileHash{path:f.path.clone(),sha256:f.staged_sha256.clone()} for f in live.files],
+        original_sources:[FileHash{path:f.path.clone(),sha256:f.original_sha256.clone()} for f in live.files],
+        batch_raw_sha256:raw_sha,manifest_sha256:sha(mt),audit_sha256:sha(audit_raw),generated_rust_sha256:sha(rs),declarations:count,runtime_crates:runtime,allocation_guard_identities:budgets}
+}

@@ -1,6 +1,19 @@
 namespace heme_b2r_stage
 
 priv fn run(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} {
+    if args.len()==18 && args[0]=="--translate" {
+        return try {
+            let git=Executable{path:args[4].clone(),sha256:args[5].clone()}
+            let compiler=Executable{path:args[6].clone(),sha256:args[7].clone()}
+            let syntax=Executable{path:args[9].clone(),sha256:args[10].clone()}
+            let semantic=Executable{path:args[11].clone(),sha256:args[12].clone()}
+            let emitter=Executable{path:args[15].clone(),sha256:args[16].clone()}
+            let result=native_translate(args[1],args[2],args[3],git,compiler,args[8],syntax,semantic,args[13],args[14],emitter,args[17])?
+            new_text("${args[17]}/receipt.json","${std.json.encode(result)}\n")?
+            std.sys.Stdio.eprintln("Blood-native translated ${result.declarations} declarations; Rust not compiled or executed")
+            0u8
+        } catch {ClosureFault {detail} => {std.sys.Stdio.eprintln(detail);2u8}}
+    }
     if args.len()==6 && args[0]=="--retarget" {
         return try {
             let text=read_pinned(args[1],args[2])?
@@ -72,6 +85,7 @@ priv fn run(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Stdio
         std.sys.Stdio.eprintln("or --index <target.json> <target-sha256> <repo> <git> <git-sha256> <syntax-only-reader> <reader-sha256> <new-out>")
         std.sys.Stdio.eprintln("or --prepare <target.json> <target-sha256> <repo> <git> <git-sha256> <syntax-only-reader> <reader-sha256> <blood> <blood-sha256> <new-out>")
         std.sys.Stdio.eprintln("or --retarget <catalog.json> <catalog-sha256> <target.json> <target-sha256> <new-catalog.json>")
+        std.sys.Stdio.eprintln("or --translate <spec> <spec-sha> <repo> <git> <git-sha> <blood> <blood-sha> <Blood-source> <syntax-reader> <syntax-sha> <semantic-reader> <semantic-sha> <patch> <patch-sha> <emitter> <emitter-sha> <new-out>")
         return 2u8
     }
     try {

@@ -1,0 +1,107 @@
+/// Synthetic transport/provenance controls, not actual compiler proof.
+namespace heme_b2r_stage
+
+priv fn pf() -> StagedFile {
+    let data="abc"
+    StagedFile{path:"demo/x.blood",source:data.clone(),root:true,bytes:data.len(),original_sha256:sha(data),staged_sha256:sha(data),declarations:[]}
+}
+priv fn known_fixture() -> Map<str,str> {
+    let rows=Map.new<str,str>()
+    let _=rows.insert("demo/x.blood","abc")
+    rows
+}
+priv fn sf(f:StagedFile,row:str) -> std.json.Value fails {ClosureFault} {
+    pipe_json("{\"version\":1,\"file\":\"${f.path}\",\"source_sha256\":\"${f.staged_sha256}\",\"source_bytes\":3,\"declarations\":[$row],\"expressions\":[],\"types\":[],\"patterns\":[]}")?
+}
+priv fn fixture_facts(f:StagedFile,expressions:str,refs:str,markers:str,access:str,decls:str="[]",bodies:str="[]") -> std.json.Value fails {ClosureFault} {
+    pipe_json("{\"version\":1,\"schema\":2,\"schema_revision\":1,\"compiler_sha\":\"$pipeline_pin\",\"source_file\":\"${f.path}\",\"source_sha256\":\"${f.staged_sha256}\",\"calls\":[],\"bodies\":[],\"checked_bodies\":$bodies,\"expressions\":$expressions,\"conditions\":[],\"declarations\":$decls,\"references\":$refs,\"value_checked_bodies\":$markers,\"access_body_kinds\":$access,\"wide\":18446744073709551615}")?
+}
+priv fn expr(start:u64,end:u64,phase:str) -> str {
+    "[{\"file\":\"demo/x.blood\",\"start\":$start,\"end\":$end,\"phase\":\"$phase\"}]"
+}
+priv fn reference(path:str,status:str) -> str {
+    "[{\"file\":\"$path\",\"start\":0,\"end\":3,\"status\":\"$status\"}]"
+}
+test "pipeline strict JSON transport rejects malformed duplicate keys" {
+    assert (try pipe_json("{\"x\":1,\"x\":2}")).is_err()
+    assert (try pipe_json("{\"x\":{\"k\":0,\"k\":1}}")).is_err()
+    assert (try pipe_json("{\"x\":NaN}")).is_err()
+    assert (try pipe_json("{\"x\":18446744073709551615}")).is_ok()
+}
+test "pipeline exact ordered semantic envelopes reject truncation and wrong file" {
+    let valid="{\"kind\":\"facts\",\"report\":{\"source_file\":\"demo/x.blood\"}}\n"
+    let pos=0u64
+    let _=next_envelope(valid,mut pos,"facts","demo/x.blood")?
+    assert pos==valid.len()
+    pos=0u64
+    assert (try next_envelope(valid,mut pos,"syntax","demo/x.blood")).is_err()
+    pos=0u64
+    assert (try next_envelope(valid,mut pos,"facts","demo/y.blood")).is_err()
+    pos=0u64
+    assert (try next_envelope(valid[0..valid.len()-1].clone(),mut pos,"facts","demo/x.blood")).is_err()
+}
+test "pipeline semantic source and exact references are validated" {
+    let f=pf()
+    let valid=fixture_facts(f,expr(0,3,"typed"),reference(f.path,"item_anchor"),"[]","[]")?
+    let k=known_fixture()
+    verify_facts(valid,f,k)?
+    let badspan=fixture_facts(f,expr(0,4,"typed"),"[]","[]","[]")?
+    let badphase=fixture_facts(f,expr(0,3,"invented"),"[]","[]","[]")?
+    let outside=fixture_facts(f,expr(0,3,"typed"),reference("../outside.blood","item_anchor"),"[]","[]")?
+    let missing=fixture_facts(f,expr(0,3,"typed"),reference("demo/y.blood","item_anchor"),"[]","[]")?
+    let wrong_status=fixture_facts(f,expr(0,3,"typed"),reference(f.path,"location_unavailable"),"[]","[]")?
+    for bad in [badspan,badphase,outside,missing,wrong_status] {assert (try verify_facts(bad,f,k)).is_err()}
+}
+test "pipeline ValueBody markers demand actual checked declarations and matching access" {
+    let f=pf()
+    let marker="[\"demo.f\"]"
+    let a="[{\"file\":\"demo/x.blood\",\"caller\":\"demo.f\",\"body\":\"demo.f#cfg\",\"id_hi\":7,\"id_lo\":2,\"kind\":\"value\",\"identity_match\":true,\"facts_complete\":true}]"
+    let ds="[{\"file\":\"demo/x.blood\",\"caller\":\"demo.f\",\"body\":\"demo.f#cfg\",\"phase\":\"typed\"},{\"file\":\"demo/x.blood\",\"caller\":\"demo.f\",\"body\":\"demo.f#cfg\",\"phase\":\"checked\"}]"
+    let bs="[{\"caller\":\"demo.f\",\"loans\":[],\"drops\":[]}]"
+    let k=known_fixture()
+    let good=fixture_facts(f,expr(0,3,"typed"),"[]",marker,a,ds,bs)?
+    verify_facts(good,f,k)?
+    let bad=fixture_facts(f,expr(0,3,"typed"),"[]",marker,"[]",ds,bs)?
+    let bad2=fixture_facts(f,expr(0,3,"typed"),"[]",marker,a,ds,"[]")?
+    let bad3=fixture_facts(f,expr(0,3,"typed"),"[]","[]",a,ds,bs)?
+    let bad4=fixture_facts(f,expr(0,3,"typed"),"[]","[\"demo.f\",\"demo.f\"]",a,ds,bs)?
+    for broken in [bad,bad2,bad3,bad4]{assert (try verify_facts(broken,f,k)).is_err()}
+}
+test "pipeline additive Surface projection preserves earlier identity and every recognized field" {
+    let f=pf()
+    let fact=fixture_facts(f,expr(0,3,"typed"),"[]","[]","[]")?
+    let old="{\"id\":0,\"start\":0,\"end\":3,\"kind\":\"fn\",\"ns\":\"demo\",\"name\":\"f\",\"canonical\":\"demo.f\",\"flag\":true}"
+    let extra="{\"id\":0,\"start\":0,\"end\":3,\"kind\":\"fn\",\"ns\":\"demo\",\"name\":\"f\",\"canonical\":\"demo.f\",\"flag\":true,\"new\":7}"
+    let oldv=sf(f,old)?
+    let newv=sf(f,extra)?
+    verify_projection(oldv,newv,fact,f)?
+    let bad1=sf(f,"{\"id\":0,\"start\":0,\"end\":3,\"kind\":\"struct\",\"ns\":\"demo\",\"name\":\"f\",\"canonical\":\"demo.f\",\"flag\":true}")?
+    let bad2=sf(f,"{\"id\":0,\"start\":0,\"end\":3,\"kind\":\"fn\",\"ns\":\"demo\",\"name\":\"f\",\"canonical\":\"demo.f\",\"flag\":false}")?
+    let bad3=sf(f,"{\"id\":0,\"start\":0,\"end\":3,\"kind\":\"fn\",\"ns\":\"demo\",\"name\":\"f\",\"canonical\":\"other.f\",\"flag\":true}")?
+    for bad in [bad1,bad2,bad3]{assert (try verify_projection(oldv,bad,fact,f)).is_err()}
+}
+test "pipeline raw numbers and producer identity survive normalized facts" {
+    let source=pf()
+    let facts=fixture_facts(source,expr(0,3,"typed"),"[]","[]","[]")?
+    let result=normalize_facts(facts,"workspace","reader","patch")?
+    let normalized=pipe_json(result)?
+    assert pipe_u64(normalized,"wide")?==std.u64.MAX
+    assert pipe_str(normalized,"workspace_sha256")?=="workspace"
+    assert (try normalize_facts(normalized,"different","reader","patch")).is_err()
+}
+
+test "pipeline budget source identity and generated guard must agree" {
+    let f=StagedFile{path:"demo/x.blood",source:"0xx",root:true,bytes:3,original_sha256:sha("0xx"),staged_sha256:sha("0xx"),declarations:[]}
+    let raw="{\"declarations\":[{\"kind\":\"fn\",\"canonical\":\"demo.f\",\"attrs\":[\"budget\"],\"budget_args\":[{\"key\":\"max_heap_allocs\",\"value\":0}],\"root\":1,\"start\":0,\"end\":3}],\"expressions\":[{\"id\":0,\"kind\":\"lit\",\"text\":\"0\",\"start\":0,\"end\":1},{\"id\":1,\"kind\":\"block\",\"start\":1,\"end\":3}]}"
+    let expected=projected_budgets(pipe_json(raw)?,f)?
+    assert expected.len()==1 && expected[0].max_heap_allocs==0 && expected[0].arg_expr_id==0
+    let audit=pipe_json("{\"test_budgets\":[{\"item\":\"demo.f\",\"rust_name\":\"f\",\"max_heap_allocs\":0}]}")?
+    let good="pub fn f() { #[cfg(test)] let _b2r_budget_guard__=::heme_rt::testing::AllocBudget::new(0u64); }\n#[cfg(test)]\n#[global_allocator]\n"
+    verify_generated_budgets(audit,["demo.f"],expected,good)?
+    assert (try verify_generated_budgets(audit,["demo.f"],expected,"pub fn f() {}")).is_err()
+    let wrong=f.clone()
+    wrong.source="9xx"
+    assert (try projected_budgets(pipe_json(raw)?,wrong)).is_err()
+    assert (try decimal_budget("0x10")).is_err()
+    assert (try decimal_budget("18446744073709551616")).is_err()
+}
