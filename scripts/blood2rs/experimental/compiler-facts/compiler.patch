@@ -1,0 +1,326 @@
+diff --git a/compiler/query/stage/body/wire.blood b/compiler/query/stage/body/wire.blood
+--- a/compiler/query/stage/body/wire.blood
++++ b/compiler/query/stage/body/wire.blood
+@@ -57,6 +57,8 @@
+ 
+ @derive(bind.Pack)
+ pub struct BodyMemberSealed {
++    /// Isolated exporter only; never share this private CheckedUnit format with stock Blood.
++    pub analysis: Option<(blood.cfg.Cfg, blood.Facts)> = .None
+     lin: blood.ingest.Lineage
+     def_hash: blood.Hash
+     kind: BodyMemberKind
+diff --git a/compiler/query/stage/body.blood b/compiler/query/stage/body.blood
+--- a/compiler/query/stage/body.blood
++++ b/compiler/query/stage/body.blood
+@@ -136,9 +136,10 @@
+     move kind: BodyMemberKind,
+     move facts_sig: BodyFactsSig,
+     move spliced: Vec<blood_core.DefId> = [],
++    move analysis: Option<(blood.cfg.Cfg, blood.Facts)> = .None,
+ ) -> Vec<blood_core.Output> {
+     let loan = blood_core.packed(facts_sig)
+-    let unit = AccessUnit.Solved(BodyMemberSealed { lin, def_hash, kind, facts_sig, spliced })
++    let unit = AccessUnit.Solved(BodyMemberSealed { lin, def_hash, kind, facts_sig, spliced, analysis })
+     body_publish_access(move loan, move unit)
+ }
+ 
+@@ -1023,10 +1024,11 @@
+         .Ok(planned) => {
+             let blood.link.PlanUnitResult { unit, timing: pt, .. } = move planned
+             timing = pt
+-            let facts_sig = BodyFactsSig { sig: Option.Some { value: checked.facts.sig } }
++            let facts_sig = BodyFactsSig { sig: Option.Some { value: checked.facts.sig.clone() } }
+             .Ok(body_publish(
+                 lin, def_hash, .Concrete { cfg: kept, slot_lineages, unit },
+                 move facts_sig, move spliced,
++                if checked.cfg.ops.rows.any(|op| op is .Call) { .Some((move checked.cfg, move checked.facts)) } else { .None },
+             ))
+         }
+         .Err(error) => .Err(error)
+diff --git a/compiler/drive/facts_report.blood b/compiler/drive/facts_report.blood
+new file mode 100644
+--- /dev/null
++++ b/compiler/drive/facts_report.blood
+@@ -0,0 +1,281 @@
++/// Source-level analysis of concrete, checked direct calls.
++namespace blood.drive
++
++@derive(std.Json)
++priv struct FactArg {
++    priv ty: str
++    priv mode: str
++    priv release: Option<str> = .None
++    priv place: Option<u64> = .None
++    priv changes: Option<u64> = .None
++    priv transient: bool
++    priv lent: bool
++}
++
++@derive(std.Json)
++priv struct FactCall {
++    priv file: str
++    priv caller: str
++    priv start: u64
++    priv end: u64
++    priv op: u64
++    priv callee: str
++    priv args: Vec<FactArg>
++    priv result: str
++    priv fails: Vec<str>
++}
++
++@derive(std.Json)
++priv struct FactDrop { priv place: u64, priv at: str }
++
++@derive(std.Json)
++priv struct FactLoan {
++    priv kind: str
++    priv holder: Option<u64>
++    priv lenders: Vec<u64>
++    priv starts: str
++    priv ends: Vec<str>
++}
++
++@derive(std.Json)
++priv struct FactBody {
++    priv caller: str
++    priv loans: Vec<FactLoan>
++    priv drops: Vec<FactDrop>
++}
++
++@derive(std.Json)
++priv struct FactReport {
++    priv version: u32 = 1
++    priv calls: Vec<FactCall> = []
++    priv bodies: Vec<FactBody> = []
++}
++
++priv fn facts_point(p: blood.cfg.Point) -> str {
++    match p {
++        .BlockEntry { block } => "entry:${blood.Ordinal.index(block)}"
++        .BeforeOp { op } => "before:${blood.Ordinal.index(op)}"
++        .AfterOp { op } => "after:${blood.Ordinal.index(op)}"
++        .BeforeTerm { block } => "term:${blood.Ordinal.index(block)}"
++    }
++}
++
++priv fn facts_body(caller: str, facts: blood.Facts) -> FactBody {
++    let loans: Vec<FactLoan> = []
++    for loan in facts.loans.rows {
++        let holder: Option<u64> = match loan.holder {
++            .Some(place) => .Some(blood.Ordinal.index(place))
++            .None => .None
++        }
++        loans.push(FactLoan {
++            kind: if loan.kind is .Mut { "mut" } else { "view" }
++            holder
++            lenders: [blood.Ordinal.index(place) for place in loan.lenders]
++            starts: facts_point(loan.starts)
++            ends: [facts_point(p) for p in loan.ends]
++        })
++    }
++    let drops = [FactDrop { place: blood.Ordinal.index(d.place), at: facts_point(d.at) } for d in facts.drops]
++    FactBody { caller: caller.clone(), loans, drops }
++}
++
++priv fn facts_names(
++    mut cs: blood.query.QuerySession,
++    mut cache: QueryDiagNameCache,
++    slots: Vec<Option<blood.ingest.Lineage>>,
++    owner: str,
++    types: blood.Types,
++) -> blood.drive_core.SlotNames needs { std.sys.Fs } {
++    let own: Vec<QuerySlotTarget> = [match target {
++        .Some(lin) => QuerySlotTarget.Follow(blood.query.as_id(lin))
++        .None => QuerySlotTarget.Missing
++    } for target in slots]
++    let names = query_slot_names(mut cs, mut cache, own.view_of())
++    let pres = blood.Presentation { name: owner.clone(), docs: "", locals: [], slots: names }
++    let deep = Map.new<u64, str>()
++    let tried = Set.new<u64>()
++    for node in types.nodes {
++        if node is .Named { slot, .. } {
++            query_record_deep_slot(mut cs, mut cache, own.view_of(), [], slot, mut tried, mut deep)
++        }
++    }
++    blood.drive_core.SlotNames { pres: .Some(pres), deep }
++}
++
++priv fn facts_arg(
++    cfg: blood.cfg.Cfg,
++    facts: blood.Facts,
++    names: blood.drive_core.SlotNames,
++    arg: blood.cfg.Arg,
++    convention: blood.Binder,
++    op: u64,
++    index: u64,
++) -> Option<FactArg> {
++    let id = cfg.arg_ty(arg) ?? return .None
++    let ty = blood.drive_core.spell_ty(blood.detach_ty(cfg.types, id), names) ?? return .None
++    let mode = match convention { .View => "view", .Mut => "mut", .Move => "move" }
++    let at = blood.cfg.ArgAt { op: blood.Ordinal.of(op), arg: index.to_u32() }
++    let data = FactArg {
++        ty, mode
++        transient: facts.transient_args.contains(at)
++        lent: facts.lent_args.contains(at)
++    }
++    if arg is .Site { site } {
++        let i = blood.Ordinal.index(site)
++        if i >= facts.release.rows.len() || i >= cfg.uses.rows.len() { return .None }
++        data.place = .Some(blood.Ordinal.index(cfg.uses.rows[i].place))
++        data.release = .Some(match facts.release.rows[i] {
++            .Read => "read"
++            .Copy => "copy"
++            .Take => "take"
++            .DropAfter => "drop_after"
++        })
++    }
++    for row in facts.arg_changes {
++        if row.op == at.op && row.arg == at.arg { data.changes = .Some(row.changes.len()) }
++    }
++    .Some(data)
++}
++
++/// Join on the same source expression and definition in both graphs, never
++/// by the unqualified method name or an assumed pre-splice operation number.
++priv fn facts_calls(
++    mut cs: blood.query.QuerySession,
++    mut cache: QueryDiagNameCache,
++    id: blood_core.DefId,
++    ctx: blood.diag.StoreSpanContext,
++    file: str,
++    mut report: FactReport,
++) needs { std.sys.Fs } {
++    let anchor = ctx.anchor ?? return
++    let raw = query_output_opt(mut cs, blood.query.member_product(id, .Access), .CheckedUnit) ?? return
++    let unit = blood.query.decode_answer<blood.query.AccessUnit>(raw) ?? return
++    let .Solved(sealed) = unit else { return }
++    let .Concrete { slot_lineages, .. } = sealed.kind else { return }
++    let .Some((cfg, facts)) = sealed.analysis else { return }
++    if !facts.complete { return }
++    let core_raw = query_output_opt(mut cs, blood.query.member_product(id, .Check), .TypedCore) ?? return
++    let core = blood.query.decode_answer<blood.query.CheckCore>(core_raw) ?? return
++    let .Checked { cfg: typed, slot_lineages: typed_slots, .. } = core.types else { return }
++    let caller = query_binding_name(mut cs, mut cache, id)
++    let names = facts_names(mut cs, mut cache, slot_lineages, caller, cfg.types)
++    report.bodies.push(facts_body(caller, facts))
++    for i in 0..cfg.ops.rows.len() {
++        if i >= cfg.spans.rows.len() { break }
++        let .Call { dst, callee: .Slot { slot }, args, conventions, .. } = cfg.ops.rows[i] else { continue }
++        if slot.to_u64() >= slot_lineages.len() || args.len() != conventions.len() { continue }
++        let .Some(dep) = slot_lineages[slot.to_u64()] else { continue }
++        let .Some(expr) = cfg.spans.rows[i] else { continue }
++        let present = for j in 0..typed.ops.rows.len() {
++            if j < typed.spans.rows.len() && typed.spans.rows[j] == .Some(expr)
++                && typed.ops.rows[j] is .Call { callee: .Slot { slot: old }, .. }
++                && old.to_u64() < typed_slots.len() && typed_slots[old.to_u64()] == .Some(dep) {
++                break true
++            }
++        } else { false }
++        if !present { continue }
++        let location = blood.diag.resolve_store_site(ctx, .Expr { id: expr }) ?? continue
++        let callee_id = blood.query.as_id(dep)
++        let callee = query_binding_name(mut cs, mut cache, callee_id)
++        if callee == "" { continue }
++        let row = query_contract_row_opt(mut cs, callee_id) ?? continue
++        let .Fn { fails: raised, .. } = row.sig.node else { continue }
++        let errors: Vec<str> = []
++        if raised.len() != 0 {
++            let decls = facts_names(mut cs, mut cache, row.edges, callee, row.sig.types)
++            for error in raised {
++                if blood.drive_core.spell_slot(error, decls) is .Some(name) { errors.push(name) }
++            }
++        }
++        if errors.len() != raised.len() { continue }
++        let inputs: Vec<FactArg> = []
++        for j in 0..args.len() {
++            let input = facts_arg(cfg, facts, names, args[j], conventions[j], i, j) ?? break
++            inputs.push(input)
++        }
++        if inputs.len() != args.len() { continue }
++        let result = blood.drive_core.spell_ty(blood.detach_ty(cfg.types, cfg.temp_ty(dst)), names) ?? continue
++        report.calls.push(FactCall {
++            file: file.clone(), caller: caller.clone(), op: i
++            start: anchor.file_byte_lo.to_u64() + location.span.start
++            end: anchor.file_byte_lo.to_u64() + location.span.end
++            callee, args: inputs, result, fails: errors
++        })
++    }
++}
++
++priv fn facts_report(mut cs: blood.query.QuerySession, sites: ImportSites, entries: Vec<blood_core.DefEntry>, file: str) -> blood.diag.Rendered needs { std.sys.Fs } {
++    let report = FactReport {}
++    let cache = QueryDiagNameCache {}
++    let matched = 0u64
++    for entry in entries {
++        let site = sites.names.get_view(entry.name) ?? continue
++        if site.path != file && !std.text.ends_with(site.path, "/$file") { continue }
++        let ctx = sites.context(entry.name) ?? continue
++        matched += 1
++        facts_calls(mut cs, mut cache, entry.id, ctx, file, mut report)
++    }
++    if report.calls.len() == 0 {
++        return blood.diag.Rendered { text: "$file: no direct calls; ${entries.len()} definitions; ${sites.names.len()} sites; $matched matches; ${report.bodies.len()} bodies\n", code: 1 }
++    }
++    blood.diag.Rendered { text: "${std.json.encode(report)}\n", code: 0 }
++}
++
++/// Private executable. The checkout includes its own matching std sources.
++/// Usage: blood-facts <checkout-root> <empty-temporary-db> <relative-source-path>
++pub fn facts_main() -> u8 {
++    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemProcess, std.os.Libc } {
++        let args = std.os.args()
++        if args.len() != 3 {
++            std.sys.Stdio.eprintln("usage: blood-facts <checkout-root> <empty-temporary-db> <relative-source-path>")
++            return 2u8
++        }
++        let inv = CliInvocation {
++            db: args[1].clone(), branch: "main", format: .Compact, offline: true
++            cmd: .Check { names: [] }
++        }
++        let identity = blood.emit.resolve_image_identity_cached(.ReadOnly) ?? {
++            std.sys.Stdio.eprintln("cannot identify exporter image")
++            return 2u8
++        }
++        let prof = blood.drive_core.RunProfile.off()
++        let lib = QueryStd {}
++        // Request Check + Access for the selected source, not every unrelated
++        // workspace body. The query engine still checks reached dependencies.
++        let paths = Set.new<str>()
++        let _ = paths.insert(args[2].clone())
++        let _ = paths.insert("${args[0]}/${args[2]}")
++        std.sys.Stdio.eprintln("facts: checking ${args[2]} and its dependencies")
++        let result = try {
++            qv2_b2b_prepare_with_program(
++                inv, args[0], mut lib, identity, inv.cmd, .Named([]), .None, [],
++                .None, .CreateIfMissing, mut prof, .Some(paths),
++            )?
++        } catch {
++            blood.drive_core.IoFailed { path, code } => {
++                std.sys.Stdio.eprintln("cannot read $path: errno $code")
++                return 2u8
++            }
++            _ => {
++                std.sys.Stdio.eprintln("checkout backing refused")
++                return 2u8
++            }
++        }
++        let read = match move result {
++            .Err(.StageRejected { rendered, .. } | .Fatal(rendered)) => { std.sys.Stdio.eprintln(rendered.text); return 1u8 }
++            .Ok(value) => value
++        }
++        defer read.cs.close()
++        if !read.cs.is_clean() {
++            let rejected = qv2_b2b_verdict(mut read, inv.format, "facts")
++            std.sys.Stdio.eprintln(rejected.text)
++            return 1u8
++        }
++        std.sys.Stdio.eprintln("facts: checked; joining TypedCore and CheckedUnit")
++        let out = facts_report(mut read.cs, read.sites, read.entries, args[2])
++        if out.code != 0 { std.sys.Stdio.eprintln(out.text); return out.code }
++        std.sys.Stdio.write_out(out.text) ?? return 2u8
++        std.sys.Stdio.eprintln("facts: wrote report")
++        0u8
++    }
++}

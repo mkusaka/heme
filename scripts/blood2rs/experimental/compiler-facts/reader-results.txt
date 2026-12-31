@@ -1,0 +1,42 @@
+Blood facts reader | local verification notes
+
+Platform: Linux x86_64; Python 3.12.16; Debian clang 19.1.7.
+Bootstrap: blood 0.0.28 (#de7e0ab5, store vintage #b6a0044a)
+Bootstrap executable SHA256: 988ce52183d0709b86602a9cc49d8a83282b25a636c196c384806868568cba10
+Upstream source: anomalyco/blood c3b7430d145ebedb7248e0b92a86780d14c8c211
+Compiler patch SHA256: 68cb247061a5ef4e7c96d06360a7ee8f85a74ba13af8b2fa30449e4b49704569
+Reader executable SHA256: 7defeca4c80c287d5950c48cbc0a6332ff49d24e49cdeeada41540463265b250
+apps/bbench/baseline.blood SHA256: 0397b83ff49cc6679b3eb7a350b83403df5b39f81330b455184192e451f88d7f
+facts.json SHA256: d902672eeb48f0b77352efea85c36a41c56971ff9abca886db37ef0788aa0f3e
+
+The stock checkout remained clean. Tested the isolated compiler entry directly:
+blood load --stage-only .
+blood build --dev blood.drive.facts_main -o <reader> --all-errors
+Initial reader cold build: 488 s (build only, not staging).
+Final reader incremental build: 103 s, sampled peak RSS 4320220 KiB.
+BLOOD_JOBS=1 BLOOD_THREADS=1 BLOOD_QUERY_CACHE_MB=256
+The shipped build script's staging step (git archive, git init, git apply)
+reproduced the patched compiler sources used for the build byte for byte.
+A separate full cold build using that convenience script was not rerun.
+
+Final extraction: python3 export.py --blood <upstream> --exporter <reader>
+Check/Access roots restricted to baseline.blood, fresh temporary database.
+Elapsed 54 s including extraction. Exit 0.
+57 reported direct call sites; 11 body summaries; 423 loans; 139 drops.
+Both call and body arrays matched the prior workspace-wide run.
+No claim is made that every call in the source is present.
+
+The five Rational calls joined by UTF-8 byte positions [start, end):
+  10262..10288 rational.Rational.parse(s)
+  11045..11059 c.mul_i64(100)
+  11045..11085 c.mul_i64(100).gt(b.mul(p.add_i64(100)))
+  11063..11084 b.mul(p.add_i64(100))
+  11069..11083 p.add_i64(100)
+All 9 inputs were view, transient=true, lent=false, changes=0.
+Each of the 4 local inputs had release=read and a same-place drop directly
+after the checked operation. The remaining 5 operands had no use-site release.
+parse: failures std.DivByZero and std.Malformed; others: empty.
+gt returns bool; other four return rational.Rational.
+
+Negative checks: non-root checkout, ../ path and missing staged source rejected.
+These hashes identify this run, not universal expected hashes for other builds.

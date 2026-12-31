@@ -1,0 +1,590 @@
+diff --git a/docs/tools/hbench.md b/docs/tools/hbench.md
+index 2db7a03..3448cfc 100644
+--- a/docs/tools/hbench.md
++++ b/docs/tools/hbench.md
+@@ -55,6 +55,8 @@ Written by hand:
+ 
+ `baseline.rs` keeps Blood's finite-value checks, fast exits, shortest compact decimal formatter and fallback to `delta_pct > pct`. The patch connects the unsupported `rational.Rational.parse` call to the local implementation. The eight generator diagnostics in `messages.txt` concern this missing package and its methods; the generated arithmetic expression itself is unchanged.
+ 
++With the optional [checked-call experiment](../../scripts/blood2rs/README.md#checked-call-experiment-hbench-only), Blood's checked call information connects this same positive-decimal adapter directly. The generator still relies on Rust's handwritten `rational.rs`; the compiler does not establish the narrower numeric contract. In particular, widening the allowed callers needs a fresh review. On the pin, enabling checked calls changed only `Rational::parse(&s)` in the raw Rust. It resolved the eight messages at five call sites without changing the four arithmetic method spellings. The remaining hand edits and the separate warnings about missing standard-library signatures are unchanged.
++
+ The gate compares `current * 100 > baseline * (100 + pct)` using exact fractions, not the rounded percentage. Small values use reduced unsigned 64-bit fractions, cross-cancellation before multiplication and 128-bit cross products. Overflow or a large decimal exponent promotes to Blood's `BigInt` in `heme-rt`, without a new dependency. Unlike the general package, this subset does not parse arbitrary fractions, handle signed arithmetic, or cross-cancel and reduce large fractions. This can change allocation and promotion, not the comparison for positive finite shortest decimals. The standalone `pkg/rational` API and its tests are outside this port.
+ 
+ One element is copied where Blood only looks at it: a row in `baseline.blood`.
+diff --git a/scripts/blood2rs/README.md b/scripts/blood2rs/README.md
+index 2264060..05c36cf 100644
+--- a/scripts/blood2rs/README.md
++++ b/scripts/blood2rs/README.md
+@@ -57,6 +57,45 @@ The full macOS job in the [upstream comparison workflow](../../.github/workflows
+ - `gen.py hsqlite` binds `apps/bsqlite` to `crate::engine`. There is no registered generator for `pkg/bsqlite`. Parsing the engine is not translating it. Check [the engine port](../../docs/tools/hsqlite-engine.md) and [the FTS5 example](../../docs/blood-28-performance.md#fts5-after-porting-the-batch-path). Git support is also a subset, especially for `hbat`.
+ - `heme-rt/src/made` is only part of the runtime. The current pin has unresolved `rt.py check` differences. Recompute `rt.py lists` in a disposable copy, reconcile omitted tests, `rt/sources.patch` and `edits/heme-rt.patch`, then check again. Do not blindly run `rt.py make` over the working tree. The full updater intentionally reports these limitations instead of promising a green run on the current pin.
+ 
++### Checked-call experiment: hbench only
++
++The optional `B2R_FACTS` path accepts a v1 JSON report from the companion Blood
++exporter for `apps/bbench/baseline.blood`. Use a clean Git checkout of the
++Blood pin in `conformance/upstream.toml` for both tools. A report is compiler output, not an input for
++hand-written mappings. Keep it in the disposable generation directory; for example,
++after running the exporter into `$RUN/facts.json`:
++
++```sh
++# From the Heme root, with BLOOD_DIR and an absolute, newly created RUN.
++(
++  set -eu
++  export B2R_MADE="$RUN" B2R_WORK="$RUN/work" B2R_FACTS="$RUN/facts.json"
++  python3 scripts/blood2rs/gen.py hbench "$RUN/raw"
++  test -f "$RUN/raw/messages.txt" && test ! -s "$RUN/raw/messages.txt" || exit 1
++  cp -R "$RUN/raw" "$RUN/patched"
++  python3 scripts/blood2rs/edits.py apply hbench "$RUN/patched"
++)
++```
++
++Only the reviewed Rational API in the regression gate participates. The adapter
++is locked to Blood v0.0.28. Advancing the upstream pin stops this opt-in path
++until the callers, numeric preconditions and Rust contract are reviewed again.
++The reader
++checks the compiler source revision, input digest, call span in UTF-8 bytes,
++target, parameter modes, types and failures. A Blood view alone is **not** a
++Rust move. The local consuming API additionally requires a checked temporary or
++a single-use owner from the reviewed constructor. For each such local the
++compiler must also record an owner drop immediately after that call. All five
++reviewed targets must be present. Other packages are not inferred from these
++facts. Contradictory reports stop generation.
++
++The legacy `baseline.rs` edit may not repair this output. Its reverse must
++match in a dry run; only other files are then patched. This experiment does
++not generate `pkg/rational`, prove the positive-input precondition, change
++the default updater, or handle generic calls, FFI or arbitrary ownership. Regenerate shared patches
++only from ordinary, non-experimental output. Unit tests:
++`python3 scripts/blood2rs/tests/test_blood_facts.py`.
++
+ ## Use
+ 
+ `paths.py` names the places: `BLOOD_DIR` (the pinned sources in `pinned` or `src`, the compiler in `toolchain`), `B2R_WORK`, `B2R_CACHE`, and `B2R_EXPANDED`, where `derive.py` keeps what the
+diff --git a/scripts/blood2rs/b2r.py b/scripts/blood2rs/b2r.py
+index 546539b..81fd769 100644
+--- a/scripts/blood2rs/b2r.py
++++ b/scripts/blood2rs/b2r.py
+@@ -240,6 +240,7 @@ def _escapes(n):
+         return any(_escapes(v) for k,v in n.__dict__.items() if k not in('com','tail','trail','ty','targs'))
+     return isinstance(n,(list,tuple)) and any(_escapes(x) for x in n)
+ class World:
++    checked_calls=None
+     def through(s):
+         """A callback without `fails` in its type may still fail, and then the failure passes through the function that calls it. Such a
+         function gets the error as a parameter, and the calls on the way a `?`. All other calls of it stay as they are."""
+@@ -1747,6 +1748,8 @@ class Emit:
+         return codes,ret,fal,m
+     left=None;leftwhy='';curfn=None
+     def x_call(s,e,x):
++        calls=s.w.checked_calls
++        if calls and e in calls.nodes: return calls.emit(s,e)
+         f=e.f
+         if f.k=='name':
+             v=s.find(f.v)
+diff --git a/scripts/blood2rs/blood_facts.py b/scripts/blood2rs/blood_facts.py
+new file mode 100644
+index 0000000..4ef254b
+--- /dev/null
++++ b/scripts/blood2rs/blood_facts.py
+@@ -0,0 +1,209 @@
++"""Opt-in: check Blood call-site facts against the AST and a Rust adapter contract.
++
++An external type is not an invitation to translate every method of its package.
++In particular, heme-bench's Rational only implements the positive decimal subset.
++"""
++import hashlib
++import json
++import subprocess
++import tomllib
++from pathlib import Path
++
++import b2r
++import bparse
++import paths
++
++with (Path(__file__).resolve().parents[2] / "conformance/upstream.toml").open("rb") as pin:
++    COMPILER_SHA = tomllib.load(pin)["commit"]
++
++# Updating Heme's upstream pin cannot extend a narrower Rust API contract.
++REVIEWED_SHA = "c3b7430d145ebedb7248e0b92a86780d14c8c211"
++RAT = "rational.Rational"
++# Rust API contracts, not inferred facts. Each value names the only reviewed
++# caller, Blood parameter types, return type and errors supported by this adapter.
++GATE = "exceeds_regression_pct"
++CONTRACTS = {
++    RAT + ".parse": ("shortest_rational", ("str",), RAT, ("std.DivByZero", "std.Malformed")),
++    RAT + ".add_i64": (GATE, (RAT, "i64"), RAT, ()),
++    RAT + ".mul_i64": (GATE, (RAT, "i64"), RAT, ()),
++    RAT + ".mul": (GATE, (RAT, RAT), RAT, ()),
++    RAT + ".gt": (GATE, (RAT, RAT), "bool", ()),
++}
++
++
++def require(ok, why):
++    if not ok:
++        raise SystemExit(f"Blood facts: {why}")
++
++
++def spans(source, items):
++    """Turn the parser's token indices into checked, half-open UTF-8 spans."""
++    require(source == bparse.without_derivers(source), "deriver offsets unsupported")
++    starts = []
++    bparse.lex(source, starts=starts)
++    offsets = []
++    prev = byte = 0
++    for pos in starts:
++        byte += len(source[prev:pos].encode("utf-8"))
++        offsets.append(byte)
++        prev = pos
++    for fn in items:
++        if fn.k != "fn" or not fn.body:
++            continue
++        for node in b2r.walk(fn.body):
++            if node.k == "call" and hasattr(node, "call_tokens"):
++                first, last = node.call_tokens
++                yield (offsets[first], offsets[last] + 1), fn, node
++
++
++def single_use(fn, expr):
++    """A view is not a move. The by-value adapter also needs a dead Rust owner."""
++    if expr.k == "call":
++        return True  # Fresh return, checked as an owned value in emit().
++    if expr.k != "name":
++        return False
++    nodes = list(b2r.walk(fn.body))
++    if any(n.k in ("for", "loop", "while", "closure", "defer", "errdefer") for n in nodes):
++        return False
++    bindings = [n for n in nodes if n.k == "let" and n.pat.k == "pbind" and n.pat.name == expr.v]
++    reads = [n for n in nodes if n.k == "name" and n.v == expr.v]
++    if len(bindings) != 1 or reads != [expr]:
++        return False
++    # Only the checked success of this reviewed constructor is an owner here.
++    # A borrowed parameter, field access or alias is not interchangeable.
++    init = bindings[0].e
++    return (init.k == "q" and init.e.k == "call" and init.e.f.k == "name"
++            and init.e.f.v == "shortest_rational")
++
++
++class CheckedCalls:
++    def __init__(self):
++        self.nodes = {}
++        self.used = set()
++
++    def add(self, site, fn, node, row, drops):
++        name = row["callee"]
++        caller, params, ret, errors = CONTRACTS[name]
++        owner, _, member = name.rpartition(".")
++        require(row["caller"] == f"{fn.ns}.{fn.name}", f"{name}: wrong calling function")
++        require(fn.name == caller, f"{name}: outside the reviewed adapter scope")
++        require(node.f.k == "dot" and node.f.name == member, f"{site}: callee mismatch")
++        require(not node.targs and not any(a.name or a.mode for a in node.args),
++                f"{site}: unsupported named, generic or explicit-mode argument")
++        method = params[0] == owner
++        if not method:
++            require(b2r.dotted(node.f) == name, f"{site}: path mismatch")
++        exprs = ([node.f.e] if method else []) + [a.e for a in node.args]
++        args = row["args"]
++        require(len(exprs) == len(args) == len(params), f"{name}: arity mismatch")
++        require(row["result"] == ret and tuple(sorted(row["fails"])) == errors,
++                f"{name}: result or failure set mismatch")
++        for expr, arg, expected in zip(exprs, args, params):
++            require(arg["ty"] == expected and arg["mode"] == "view", f"{name}: type or mode mismatch")
++            require(arg["changes"] == 0 and arg["transient"] is True and arg["lent"] is False,
++                    f"{name}: expected a non-escaping read-only argument")
++            if expr.k == "name":
++                require(arg["release"] == "read" and type(arg["place"]) is int,
++                        f"{name}: local is not a read")
++            else:
++                require(arg["release"] is None and arg["place"] is None,
++                        f"{name}: expected a temporary")
++            if expected == owner:
++                # The Rust subset consumes its receiver / Rational arguments.
++                # Never turn a general view into a move, nor invent a clone.
++                require(single_use(fn, expr), f"{name}: adapter would consume a live value")
++                if expr.k == "name":
++                    # A place number only has meaning in its own Access body.
++                    witness = (row["caller"], arg["place"], f"after:{row['op']}")
++                    require(witness in drops, f"{name}: missing post-call owner drop")
++        self.nodes[node] = (row, exprs, method)
++
++    def emit(self, out, node):
++        row, exprs, method = self.nodes[node]
++        owner, _, member = row["callee"].rpartition(".")
++        norm = lambda name: out.w.norm(b2r.P(name))
++        args = []
++        for expr, arg in zip(exprs, row["args"]):
++            ty = norm(arg["ty"])
++            value = out.ex(expr, ty)
++            require(value.t == ty, f"{member}: local type disagrees with compiler")
++            if arg["ty"] == owner:
++                require(expr.k != "call" or expr in self.nodes,
++                        f"{member}: no checked call for temporary")
++                require(value.k in ("val", "place"), f"{member}: expected owned Rust value")
++                args.append(out.par(value, 95))
++            else:
++                args.append(out.coerce_arg(value, arg["mode"], ty))
++        prefix = args.pop(0) + "." if method else out.ty(norm(owner)) + "::"
++        code = f"{prefix}{b2r.rn(member)}({', '.join(args)})"
++        errors = [norm(error) for error in row["fails"]]
++        self.used.add(node)
++        return b2r.R(code, norm(row["result"]), fal=b2r.mkun(errors) if errors else None)
++
++    def report(self):
++        require(len(self.nodes) == len(self.used), "unused checked calls after emission")
++        for row, _, _ in self.nodes.values():
++            print(f"checked call {row['file']}:{row['start']}..{row['end']} {row['callee']}")
++
++
++def bind(facts, data, file, items):
++    require(facts["version"] == 1, "unsupported schema version")
++    require(facts["compiler_sha"] == COMPILER_SHA, "wrong compiler source commit")
++    require(facts["source_sha256"] == hashlib.sha256(data).hexdigest(), f"stale {file}")
++    rows = {}
++    for row in facts["calls"]:
++        if not row["callee"].startswith(RAT + "."):
++            continue  # All other calls retain their original rules and diagnostics.
++        require(row["callee"] in CONTRACTS, f"unreviewed method: {row['callee']}")
++        require(row["file"] == file, "wrong input path")
++        key = (row["start"], row["end"])
++        require(all(type(x) is int for x in key) and 0 <= key[0] < key[1] <= len(data),
++                f"invalid span {key}")
++        require(key not in rows, f"duplicate call {key}")
++        rows[key] = row
++    require(rows, "no applicable calls")
++    drops = {(body["caller"], drop["place"], drop["at"])
++             for body in facts["bodies"] for drop in body["drops"]}
++    calls = CheckedCalls()
++    for site, fn, node in spans(data.decode("utf-8"), items):
++        if site in rows:
++            calls.add(site, fn, node, rows.pop(site), drops)
++    require(not rows, f"unmatched call spans: {list(rows)}")
++    return calls
++
++
++def verify_checkout(root):
++    """A digest of one caller cannot detect signature drift in its dependencies."""
++    require(COMPILER_SHA == REVIEWED_SHA,
++            "review the Rational adapter and its callers before changing the Blood pin")
++
++    def git(*args):
++        try:
++            return subprocess.check_output(
++                ["git", "-C", str(root), *args], text=True, stderr=subprocess.PIPE
++            ).strip()
++        except (OSError, subprocess.CalledProcessError) as error:
++            raise SystemExit(f"Blood facts: cannot verify Blood checkout: {error}") from error
++
++    require(Path(git("rev-parse", "--show-toplevel")).resolve() == root.resolve(),
++            "expected the root of a Blood checkout")
++    require(git("rev-parse", "HEAD") == COMPILER_SHA, "wrong Blood source revision")
++    dirty = git("status", "--porcelain", "--untracked-files=all", "--",
++                "workspace.blood", "apps/bbench", "pkg/rational", "pkg/binfmt", "std")
++    require(not dirty, f"modified Blood sources:\n{dirty}")
++
++
++def load(world, conf, path):
++    require(conf.name == "hbench", "no adapter for this package")
++    verify_checkout(Path(b2r.ROOT))
++    filename = "baseline.blood"
++    file = conf.src[0] + "/" + filename
++    data = (Path(b2r.ROOT) / file).read_bytes()
++    try:
++        facts = json.loads(Path(paths.part(path, "checked Blood calls")).read_bytes())
++        calls = bind(facts, data, file, world.pkg[filename][0])
++        missing = CONTRACTS.keys() - {row["callee"] for row, _, _ in calls.nodes.values()}
++        require(not missing, f"missing checked targets: {', '.join(sorted(missing))}")
++        return calls
++    except (KeyError, TypeError, ValueError, AttributeError) as error:
++        raise SystemExit(f"Blood facts: malformed input: {error}") from error
+diff --git a/scripts/blood2rs/bparse.py b/scripts/blood2rs/bparse.py
+index ca09257..7c1b5f4 100644
+--- a/scripts/blood2rs/bparse.py
++++ b/scripts/blood2rs/bparse.py
+@@ -57,10 +57,11 @@ def lex_string(s,i):
+         parts=out
+     return parts,j
+ 
+-def lex(s,line=1):
++def lex(s,line=1,starts=None):
+     toks=[];i=0;n=len(s);nl=True;sp=True;com=[];last=None
+     def add(k,v):
+         nonlocal nl,sp,com,last
++        if starts is not None: starts.append(i)
+         t=Tok(k,v,line,nl,sp);t.com=com;t.i=len(toks);com=[];toks.append(t);nl=False;sp=False;last=t
+     while i<n:
+         c=s[i]
+@@ -563,7 +564,8 @@ class Parser:
+             return N('un',op=op,e=s.unary(),line=ln)
+         if s.c.k=='id' and s.c.v in('mut','move','view') and s.pk().k in('id','rid') and s.pk().v not in('is','catch') and not s.pk().nl: 
+             ln=s.c.line;m=s.adv().v;return N('mode',m=m,e=s.unary(),line=ln)
+-        return s.postfix(s.primary())
++        first=s.p
++        return s.postfix(s.primary(),first)
+     def closure_brace(s):
+         """at '{': is it `{ a, b => ...`"""
+         i=s.p+1;d=0
+@@ -621,7 +623,7 @@ class Parser:
+             a.append(N('arg',mode=m,name=nm,e=e))
+             if not s.tryeat(','): break
+         s.eat(')');s.nostruct=sv;return a
+-    def postfix(s,e):
++    def postfix(s,e,first=None):
+         while True:
+             t=s.c
+             if t.k=='str' and not t.sp and e.k in('name','dot'): e=N('interp',tag=e,s=s.primary(),line=t.line);continue
+@@ -641,7 +643,10 @@ class Parser:
+                 e=N('dot',e=N('dot',e=e,name=a,line=t.line),name=b,line=t.line);continue
+             if t.v=='?' : s.adv();e.handled=True;e=N('q',e=e,line=t.line);continue
+             if t.nl: return e
+-            if t.v=='(' : e=N('call',f=e,targs=[],args=s.args(),line=t.line);continue
++            if t.v=='(':
++                e=N('call',f=e,targs=[],args=s.args(),line=t.line)
++                if first is not None: e.call_tokens=(first,s.p-1)
++                continue
+             if t.v=='<' and e.k in('name','dot') and not t.sp:
+                 sv=s.p;svt=s.t[:];
+                 try:
+diff --git a/scripts/blood2rs/edits.py b/scripts/blood2rs/edits.py
+index 6581a68..38d64ef 100644
+--- a/scripts/blood2rs/edits.py
++++ b/scripts/blood2rs/edits.py
+@@ -25,6 +25,8 @@ def settle(name,d):
+         open(p,'w').write(s)
+         for _ in range(3 if name in FORMATTED else 0): subprocess.run(['rustfmt','--edition','2024','--config','skip_children=true',p],check=True,capture_output=True)   # once is not always enough
+ def make(name,gen):
++    if name=='hbench' and os.environ.get('B2R_FACTS'):
++        raise SystemExit('regenerate the shared hbench patch without B2R_FACTS')
+     with tempfile.TemporaryDirectory() as t:
+         d=t+'/g'
+         if gen: shutil.copytree(f'{gen}/{name}',d)
+@@ -40,7 +42,20 @@ def make(name,gen):
+         print(f'{name}: {n[0]} lines of code, {n[1]} of tests')
+ def patch(name,d):
+     settle(name,d);p=f'{HERE}/edits/{name}.patch'
+-    if os.path.exists(p): subprocess.run(['patch','-s','-f','-p1','--fuzz=0','-d',d,'-i',p],check=True)
++    if not os.path.exists(p): return
++    cmd=['patch','-s','-f','-p1','--fuzz=0','-d',d]
++    if name=='hbench' and os.environ.get('B2R_FACTS'):
++        # Never fix up a failed checked-call translation with the old hand edit.
++        # Only bypass the reviewed section if its postimage is already present.
++        with open(p,'rb') as f: sections=re.split(rb'(?m)(?=^--- a/)',f.read())
++        baseline=[part for part in sections if part.startswith(b'--- a/baseline.rs\n+++ b/baseline.rs\n')]
++        if len(baseline)!=1 or baseline[0].count(b'\n@@ ')!=1:
++            raise SystemExit('review changed baseline.rs patch before using B2R_FACTS')
++        if subprocess.run(cmd+['--dry-run','-R'],input=baseline[0]).returncode:
++            raise SystemExit('baseline.rs: checked output does not match the reviewed patch postimage')
++        print('baseline.rs: generated directly (legacy patch postimage verified)')
++        subprocess.run(cmd,input=b''.join(part for part in sections if part!=baseline[0]),check=True)
++    else: subprocess.run(cmd+['-i',p],check=True)
+ def check(names,gen):
+     bad=0;made=set()
+     for name in names:
+diff --git a/scripts/blood2rs/gen.py b/scripts/blood2rs/gen.py
+index 54be9cb..62ff709 100644
+--- a/scripts/blood2rs/gen.py
++++ b/scripts/blood2rs/gen.py
+@@ -95,6 +95,9 @@ def main():
+     else: expand(b2r.CONF)
+     if t in stage.NEEDS: b2r.ROOT=stage.make(paths.WORK+'/stage')
+     w=b2r.World();msgs=[];gone=compile_time(w)
++    if os.environ.get('B2R_FACTS'):
++        import blood_facts
++        w.checked_calls=blood_facts.load(w,b2r.CONF,os.environ['B2R_FACTS'])
+     os.makedirs(out,exist_ok=True);open(os.path.join(out,'omitted.txt'),'w').write('\n'.join(gone)+'\n')
+     if any('for C)' in g for g in gone): print(sum(g.endswith('(for C)') for g in gone),'functions for C and',sum('needs functions for C' in g for g in gone),'tests of them left out, see omitted.txt')
+     if gone: print(sum(' test ' in g and ' (kept ' not in g and 'for C' not in g for g in gone),'tests of compile-time derivers left out, see omitted.txt')
+@@ -115,6 +118,7 @@ def main():
+             if n not in bad and not n.startswith('std.'): b2r.Emit.clones.add(n)
+     # The first pass finds which types have to be cloned.
+     for f in w.pkg: e=b2r.Emit(w,f);e.msgs=[];e.file_out()
++    if w.checked_calls: w.checked_calls.used.clear()
+     b2r.WINDOWS.clear()
+     b2r.STATS.clear();w.used=set()
+     prog=set();every=set()
+@@ -154,6 +158,7 @@ def main():
+     if b2r.WINDOWS: print('one range check for several loads:',len(b2r.WINDOWS));[print('  ',f'{f}: {t}') for f,l,t in b2r.WINDOWS]
+     print(len(msgs),'messages');[print(n,m) for m,n in k.most_common(int(os.environ.get('N','70')))]
+     open(out+'/messages.txt','w').write('\n'.join(msgs))
++    if w.checked_calls: w.checked_calls.report()
+     n={m[7:]:n for m,n in b2r.STATS.items() if m.startswith('order: ')}
+     print('lists worked out in part before they are made:',sum(n.values()),dict(sorted(n.items())))
+     k=[m[16:] for m in b2r.STATS if m.startswith('element copied: ')];print('elements of lists copied into a value of their own:',len(k));[print('  ',m) for m in sorted(k)]
+diff --git a/scripts/blood2rs/tests/test_blood_facts.py b/scripts/blood2rs/tests/test_blood_facts.py
+new file mode 100644
+index 0000000..298dccc
+--- /dev/null
++++ b/scripts/blood2rs/tests/test_blood_facts.py
+@@ -0,0 +1,172 @@
++"""Offline units for the checked-call adapter, not compiler or conformance data."""
++from copy import deepcopy
++import hashlib
++import os
++import subprocess
++import tempfile
++from pathlib import Path
++import sys
++import unittest
++from unittest.mock import patch
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++import b2r
++import bparse
++import edits
++from blood_facts import COMPILER_SHA, RAT, bind, verify_checkout
++
++
++FILE = "apps/bbench/baseline.blood"
++CALL = "rational.Rational.parse(input)"
++SOURCE = f"""// UTF-8: 型情報
++namespace bbench
++fn shortest_rational(input: str) -> rational.Rational fails {{ std.DivByZero, std.Malformed }} {{
++    {CALL}?
++}}
++""".encode("utf-8")
++
++
++def row(data, call, name, params, ret=RAT, fails=(), caller="shortest_rational", locals_at=(0,)):
++    start = data.index(call.encode())
++    return {
++        "start": start, "end": start + len(call.encode()), "file": FILE,
++        "callee": RAT + "." + name, "caller": "bbench." + caller,
++        "op": start + len(call),
++        "args": [{"ty": ty, "mode": "view", "release": "read" if i in locals_at else None,
++                  "place": i if i in locals_at else None, "transient": True, "lent": False,
++                  "changes": 0} for i, ty in enumerate(params)],
++        "result": ret, "fails": list(fails),
++    }
++
++
++def fixture(data, *calls):
++    return {"version": 1, "compiler_sha": COMPILER_SHA,
++            "source_sha256": hashlib.sha256(data).hexdigest(), "calls": list(calls),
++            "bodies": [{"caller": c["caller"], "drops": [
++                {"place": a["place"], "at": f"after:{c['op']}"}
++                for a in c["args"] if a["place"] is not None]} for c in calls]}
++
++
++def compile_unit(data, facts):
++    world = b2r.World.__new__(b2r.World)
++    parsed = bparse.parse_src(data.decode())
++    world.pkg = {FILE: parsed}
++    world.ext, world.struct, world.enum, world.alias = {}, {}, {}, {}
++    world.user, world.lt, world.copy, world.traits = set(), set(), set(), set()
++    world.checked_calls = bind(facts, data, FILE, parsed[0])
++    return b2r.Emit(world, FILE), parsed[0][0].body.stmts[-1].e
++
++
++class CheckedAdapterTest(unittest.TestCase):
++    def setUp(self):
++        self.call = row(SOURCE, CALL, "parse", ("str",), fails=("std.Malformed", "std.DivByZero"))
++
++    def test_multibyte_span_borrow_and_failure(self):
++        out, q = compile_unit(SOURCE, fixture(SOURCE, self.call))
++        out.bind("input", b2r.STR, "place")
++        result = out.ex(q.e)
++        self.assertEqual(result.c, "Rational::parse(&input)")
++        self.assertEqual(result.fal, b2r.mkun([b2r.P("Malformed"), b2r.P("DivByZero")]))
++        self.assertEqual(len(out.w.checked_calls.used), 1)
++
++    def test_refuses_bad_facts(self):
++        original = fixture(SOURCE, self.call)
++        for field, value in (("version", 2), ("compiler_sha", "unrelated"), ("source_sha256", "unrelated"),
++                             ("calls", []), ("calls", [self.call, self.call])):
++            with self.subTest(field=field), self.assertRaises(SystemExit):
++                compile_unit(SOURCE, dict(original, **{field: value}))
++        for field, value in (("start", 1), ("file", "other.blood"), ("fails", []),
++                             ("callee", RAT + ".unknown"), ("result", "bool"), ("args", [])):
++            with self.subTest(field=field), self.assertRaises(SystemExit):
++                compile_unit(SOURCE, fixture(SOURCE, dict(self.call, **{field: value})))
++        for field, value in (("mode", "move"), ("ty", "i64"), ("release", "guess"),
++                             ("lent", True), ("changes", 1), ("transient", False)):
++            with self.subTest(field=field), self.assertRaises(SystemExit):
++                changed = deepcopy(self.call)
++                changed["args"][0][field] = value
++                compile_unit(SOURCE, fixture(SOURCE, changed))
++
++    def test_distinct_nested_calls_and_fresh_owner(self):
++        data = b"""namespace bbench
++        fn exceeds_regression_pct() -> bool {
++            let x = shortest_rational(1.0)?
++            let y = shortest_rational(2.0)?
++            x.mul_i64(7).gt(y)
++        }"""
++        def check(text, drop=True):
++            calls = [
++                row(text, "x.mul_i64(7)", "mul_i64", (RAT, "i64"), caller="exceeds_regression_pct"),
++                row(text, "x.mul_i64(7).gt(y)", "gt", (RAT, RAT), "bool", caller="exceeds_regression_pct", locals_at=(1,)),
++            ]
++            details = fixture(text, *calls)
++            if not drop:
++                details["bodies"][0]["drops"] = []
++            return compile_unit(text, details)
++
++        out, expr = check(data)
++        for name in ("x", "y"):
++            out.bind(name, b2r.P("Rational"), "place")
++        self.assertEqual(out.ex(expr).c, "x.mul_i64(7).gt(y)")
++        self.assertEqual(len(out.w.checked_calls.used), 2)
++        with self.assertRaisesRegex(SystemExit, "missing post-call owner drop"):
++            check(data, drop=False)
++        with self.assertRaisesRegex(SystemExit, "consume a live value"):
++            check(data.replace(b"shortest_rational(2.0)?", b"alias"))
++
++    def test_refuses_automatic_pin_advance(self):
++        with patch("blood_facts.COMPILER_SHA", "new-pin"):
++            with self.assertRaisesRegex(SystemExit, "review the Rational adapter"):
++                verify_checkout(Path.cwd())
++
++    def test_refuses_dependency_drift(self):
++        root = Path.cwd()
++        clean = [str(root), COMPILER_SHA, ""]
++        with patch("subprocess.check_output", side_effect=clean):
++            verify_checkout(root)
++        for answers in ([str(root), "other"],
++                        [str(root), COMPILER_SHA, " M pkg/rational/codec.blood"]):
++            with patch("subprocess.check_output", side_effect=answers), self.assertRaises(SystemExit):
++                verify_checkout(root)
++
++    def test_no_legacy_patch_fallback(self):
++        # Without a matching postimage, the checked path must fail, not repair it.
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            (root / "edits").mkdir()
++            (root / "edits/hbench.patch").write_text(
++                "--- a/baseline.rs\n+++ b/baseline.rs\n@@ -1 +1 @@\n-old\n+new\n"
++                "--- a/other.rs\n+++ b/other.rs\n@@ -1 +1 @@\n-before\n+after\n"
++            )
++            baseline = root / "baseline.rs"
++            other = root / "other.rs"
++            baseline.write_text("old\n")
++            other.write_text("before\n")
++            cli = root / "edits.py"
++            cli.write_bytes(Path(edits.__file__).read_bytes())
++            command = [sys.executable, str(cli), "apply", "hbench", tmp]
++            env = dict(os.environ, B2R_FACTS="unit")
++            denied = subprocess.run(command, env=env, capture_output=True)
++            self.assertNotEqual(denied.returncode, 0)
++            self.assertEqual(baseline.read_text(), "old\n")
++            self.assertEqual(other.read_text(), "before\n")
++            baseline.write_text("new\n")
++            accepted = subprocess.run(command, env=env, capture_output=True)
++            self.assertEqual(accepted.returncode, 0, accepted.stderr)
++            self.assertIn(b"generated directly", accepted.stdout)
++            self.assertEqual(baseline.read_text(), "new\n")
++            self.assertEqual(other.read_text(), "after\n")
++
++    def test_refuses_live_receiver(self):
++        data = b"""namespace bbench
++        fn exceeds_regression_pct() -> bool {
++            let x = shortest_rational(1.0)?
++            let y = x.mul_i64(7)
++            x.gt(y)
++        }"""
++        fact = row(data, "x.mul_i64(7)", "mul_i64", (RAT, "i64"), caller="exceeds_regression_pct")
++        with self.assertRaisesRegex(SystemExit, "consume a live value"):
++            compile_unit(data, fixture(data, fact))
++
++
++if __name__ == "__main__":
++    unittest.main()

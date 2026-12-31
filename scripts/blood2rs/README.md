@@ -57,6 +57,10 @@ The full macOS job in the [upstream comparison workflow](../../.github/workflows
 - `gen.py hsqlite` binds `apps/bsqlite` to `crate::engine`. There is no registered generator for `pkg/bsqlite`. Parsing the engine is not translating it. Check [the engine port](../../docs/tools/hsqlite-engine.md) and [the FTS5 example](../../docs/blood-28-performance.md#fts5-after-porting-the-batch-path). Git support is also a subset, especially for `hbat`.
 - `heme-rt/src/made` is only part of the runtime. The current pin has unresolved `rt.py check` differences. Recompute `rt.py lists` in a disposable copy, reconcile omitted tests, `rt/sources.patch` and `edits/heme-rt.patch`, then check again. Do not blindly run `rt.py make` over the working tree. The full updater intentionally reports these limitations instead of promising a green run on the current pin.
 
+### Compiler facts experiment (opt-in)
+
+A [pinned compiler-facts prototype](experimental/compiler-facts/README.md) exports typed call and ownership evidence from an isolated Blood v0.0.28 compiler. The optional [emitter experiment](experimental/compiler-facts/emitter.md) applies the reviewed patch only in a historical scratch Heme checkout and compares hbench generation against the original. The previous experiment reduced eight Rational call diagnostics to zero without changing the patched crate; it did not establish general ownership translation. It is not integrated into normal generation, release updates, or builds, and the limits above still apply.
+
 ## Use
 
 `paths.py` names the places: `BLOOD_DIR` (the pinned sources in `pinned` or `src`, the compiler in `toolchain`), `B2R_WORK`, `B2R_CACHE`, and `B2R_EXPANDED`, where `derive.py` keeps what the
