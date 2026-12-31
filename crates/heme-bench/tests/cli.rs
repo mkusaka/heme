@@ -193,8 +193,7 @@ fn hooks_surround_every_launch_and_see_the_child_environment() {
         assert_eq!(method, "wait4", "{log}");
         assert_eq!((observed, count), (2, 2));
         assert!(median > 0 && rs["peak_rss_floor_bytes"].is_null());
-    } else {
-        assert!(cfg!(target_os = "linux"), "{log}");
+    } else if cfg!(target_os = "linux") {
         // A successful extra ptrace observation means the payload really executed.
         if matches!(method, "ptrace_vmhwm" | "mixed") {
             assert_eq!(suffix, "pxrc");
@@ -221,6 +220,8 @@ fn hooks_surround_every_launch_and_see_the_child_environment() {
                     .any(|n| n.as_str().is_some_and(|s| s.starts_with("Peak RSS:")))
             );
         }
+    } else {
+        panic!("unexpected RSS probe hooks on non-Linux: {log}");
     }
 }
 
