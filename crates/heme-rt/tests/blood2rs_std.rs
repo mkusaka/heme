@@ -119,6 +119,9 @@ fn downstream_hex_encodes_every_byte_and_both_cases() {
         }
         assert_eq!(&*lower(input), expected);
         assert_eq!(&*hex_str_in(input, Case::Lower), expected);
-        assert_eq!(&*hex_str_in(input, Case::Upper), expected.to_ascii_uppercase());
+        assert_eq!(
+            &*hex_str_in(input, Case::Upper),
+            expected.to_ascii_uppercase()
+        );
     }
 }
