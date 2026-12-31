@@ -10,29 +10,101 @@ and older converter paths unchanged. No original source is edited.
 
 ## Exact base and producers
 
-Apply the corresponding delta only to the exact v24 delivery
+The repository already includes the reviewed v24 source and direct
+conversion path. For exact reproduction, use Heme commit
+`94bc6dc2851cdae7b872ab6dfe386893924426afa8fdb6a6c780b23afa02e192`
+(the direct source is also present in its earlier commit
+`53d126891fa6d0721f8ddb48db61da9212bc3a7d4663702e68d4cb5fdb6f21f5`).
+Do not apply the historical delivery patches on top of that checkout.
+Only someone restoring the old v24 delivery needs its corresponding
+delta, and only on the exact v24 delivery
 `6c4df0fcf687c2d9fd073d183494d44530769a63a07b5241eec98d4026f7226a`
-(all 2,859 original delivery files and modes, verified by the v24
-manifest; a separately applied patch can have a different local commit).
-Use the frozen v24 producer build recipes in `native/README.md` and
-the v24 bundle's root README. Linux x86_64, Blood 0.0.28 (pinned
-source c3b7430d145ebedb7248e0b92a86780d14c8c211), Switchblade
-2398cb866bc79787ecbebb255540b96c3591e1c4. Use exact semantic v2.3,
-catalog Surface v25, native emitter v24 Calc-complete; do not mix
-candidate Contract/Instance schemas or a later parser.
+(all 2,859 original files and modes).
 
-Official source build for the direct stage, using dedicated fresh
-trusted local build and cache directories:
+The tested environment is Linux x86_64, official Blood 0.0.28,
+Clang 19.1.7 and mold 2.37.1. Rust/Cargo 1.100.1 was used for the prior
+v24 verification, not for direct generation. Prepare the committed
+upstream sources and the official Linux x86_64 Blood distribution
+from [the v0.0.28 release](https://github.com/anomalyco/blood/releases/tag/v0.0.28)
+with its adjacent `std-store/`. Its archive SHA-256 is
+`6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b`,
+and the executable SHA-256 is
+`988ce52183d0709b86602a9cc49d8a83282b25a636c196c384806868568cba10`.
+
+From a fresh checkout (skip clones you have already verified):
 
 ```sh
-mkdir "$RUN/direct-stage-src"
-cp "$HEME/scripts/blood2rs/native/stage/"*.blood "$RUN/direct-stage-src/"
-(cd "$RUN/direct-stage-src"; git init -q;
- BLOOD_CACHE_DIR="$RUN/direct-stage-cache" "$BLOOD_BIN" check --offline --all-errors --db "$RUN/direct-stage-db";
- BLOOD_CACHE_DIR="$RUN/direct-stage-cache" "$BLOOD_BIN" build --offline --dev --db "$RUN/direct-stage-db" -o "$RUN/blood2rs-stage-translate")
-STAGE_DIRECT="$RUN/blood2rs-stage-translate"
-sha256sum "$STAGE_DIRECT"
+git clone --no-checkout https://github.com/mkusaka/heme.git heme
+git -C heme checkout --detach 94bc6dc2851cdae7b872ab6dfe386893924426afa8fdb6a6c780b23afa02e192
+git clone --no-checkout https://github.com/anomalyco/blood.git blood-src
+git -C blood-src checkout --detach c3b7430d145ebedb7248e0b92a86780d14c8c211
+git clone --no-checkout https://github.com/anomalyco/switchblade.git switchblade
+git -C switchblade checkout --detach 2398cb866bc79787ecbebb255540b96c3591e1c4
+
+HEME="$(realpath heme)"
+B2R="$HEME/scripts/blood2rs"
+BLOOD_SRC="$(realpath blood-src)"
+SWITCHBLADE="$(realpath switchblade)"
+BLOOD_BIN=/absolute/path/to/official/toolchain/blood
+GIT_BIN="$(realpath "$(command -v git)")"
+export PATH="$(dirname "$BLOOD_BIN"):$PATH"
+export BLOOD_STD_STORE="$(dirname "$BLOOD_BIN")/std-store"
+export BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0
+export BLOOD_JOBS=1 BLOOD_THREADS=1
+# Install/point PATH at the tested Clang and mold separately.
+TOOLS="$(mktemp -d)"
+RESULTS="$(mktemp -d)"
 ```
+
+Use exact semantic v2.3, catalog Surface v25, and the v24 Calc-complete
+emitter. The following repository recipes prepare them in new independent
+directories. This **one-time build** uses Python in the reader setup;
+it may require several GiB of memory and disk. Do not reuse an older
+semantic query database. See [producer details](../README.md) and
+[compiler facts](../../experimental/compiler-facts/README.md). The
+verified binaries from an earlier matching build can be used instead.
+A different compiler/linker/platform may produce different ELF bytes:
+the direct runner refuses an unreviewed digest rather than accepting it.
+
+```sh
+F="$B2R/experimental/compiler-facts"
+bash "$F/build-reader-v2.sh" "$BLOOD_SRC" "$TOOLS/reader" "$F/compiler-v2.3-value.patch"
+READER="$TOOLS/reader/blood-facts-v2"
+BLOOD_SYNTAX_PROJECTION=catalog-v25 bash "$B2R/native/compiler/build_syntax_reader_from_combined.sh" \
+ "$BLOOD_BIN" "$BLOOD_SRC" "$F/compiler-v2.1.patch" "$TOOLS/syntax-reader"
+SYNTAX="$TOOLS/syntax-reader/blood-syntax"
+
+mkdir "$TOOLS/emitter-src" "$TOOLS/emitter-bin"
+cp "$B2R/native/"*.blood "$TOOLS/emitter-src/"
+NATIVE="$TOOLS/emitter-bin/blood2rs-native"
+(cd "$TOOLS/emitter-src"; git init -q;
+ BLOOD_CACHE_DIR="$TOOLS/emitter-cache" "$BLOOD_BIN" check --offline --all-errors --db "$TOOLS/emitter-db";
+ BLOOD_CACHE_DIR="$TOOLS/emitter-cache" "$BLOOD_BIN" build --offline --dev --db "$TOOLS/emitter-db" -o "$NATIVE")
+
+mkdir "$TOOLS/direct-stage-src" "$TOOLS/direct-stage-bin"
+cp "$B2R/native/stage/"*.blood "$TOOLS/direct-stage-src/"
+STAGE_DIRECT="$TOOLS/direct-stage-bin/blood2rs-stage-translate"
+(cd "$TOOLS/direct-stage-src"; git init -q;
+ BLOOD_CACHE_DIR="$TOOLS/direct-stage-cache" "$BLOOD_BIN" check --offline --all-errors --db "$TOOLS/direct-stage-db";
+ BLOOD_CACHE_DIR="$TOOLS/direct-stage-cache" "$BLOOD_BIN" build --offline --dev --db "$TOOLS/direct-stage-db" -o "$STAGE_DIRECT")
+sha256sum "$READER" "$SYNTAX" "$NATIVE" "$STAGE_DIRECT"
+```
+
+The corresponding verified ELF digests are:
+
+| Tool | SHA-256 |
+|---|---|
+| semantic reader | `5f0cc937b4ee7c153498bec0b8671cbb5b9c5018b204c47df4828ff137fbd2da` |
+| catalog Surface reader | `1b0fdbadfd5d7609b09896324fa0a17b4026282a45557c452ad0799dca9b69ab` |
+| native v24 emitter | `0e55192ca4f7d49860aa1efb52ba1eb6ab9384a3deccf19a8e77232bbd791bcb` |
+| direct stage v2 | `4dbade094e492ff38f381b7d699d1cab9522e612b5daf87fe3eaad76f0b43ecd` |
+
+The runner allows the two experimentally verified Git executable
+digests listed in its source. If these pins do not match, stop and
+inspect the build rather than loosening the check. In the actual
+conversion, the output must be outside *all* source checkouts and the
+parent directories of the tool executables; the separate `RESULTS`
+directory above is intentional.
 
 Set the separate stock Blood compiler's std store and actual Clang
 path as in v24. The inspected converter is a native ELF with explicit
@@ -42,8 +114,8 @@ conversion. Core outputs are not based on the optional old baseline.
 
 ```sh
 "$HEME/scripts/blood2rs/native/stage/run_native_four.sh" \
- "$RUN/direct-four" "$HEME" "$SWITCHBLADE" "$BLOOD_SRC" "$BLOOD_BIN" \
- "$(command -v git)" "$SYNTAX" "$READER" "$NATIVE" "$STAGE_DIRECT" \
+ "$RESULTS/direct-four" "$HEME" "$SWITCHBLADE" "$BLOOD_SRC" "$BLOOD_BIN" \
+ "$GIT_BIN" "$SYNTAX" "$READER" "$NATIVE" "$STAGE_DIRECT" \
  4dbade094e492ff38f381b7d699d1cab9522e612b5daf87fe3eaad76f0b43ecd
 ```
 
@@ -57,7 +129,22 @@ unsupported data makes the command fail closed. Use
 `BASELINE=/absolute/path/to/v24/native-four` if those prior Cargo-tested
 outputs are present; this adds a separate `cmp` after each conversion.
 The runner accepts optional trailing scope names (`spring matcher color
-calc`) and local resource-stop settings.
+calc`) and local resource-stop settings. For example, append `spring`
+to run only that scope. The optional baseline has the layout
+`$BASELINE/switchblade-spring/verified/crate/src/lib.rs` and analogous
+paths for the other targets; it never supplies inputs to generation.
+
+| Scope | Selected declarations | Original tests, each language in prior v24 verification | Source budget guards |
+|---|---:|---:|---:|
+| Spring | 81 | 16 | 16 |
+| Matcher | 33 | 7 | 21 |
+| Color/Text | 108 | 20 | 10 |
+| Calc | 247 | 24 | 35 |
+
+All four direct outputs matched the previously verified Rust bytes in
+the actual native four-scope run. The totals of 469 declarations, 67
+tests and 82 guards are scope executions, not unique original identities;
+direct conversion performs no new Rust compilation or test execution.
 
 For an arbitrary *supported* spec, call the same native binary
 directly with the `--translate` argument list in its usage; pass the
@@ -70,12 +157,50 @@ After success each scope has `receipt.json`, `stage/receipt.json`,
 raw official check results and JSONL, independently projected reports,
 checked audit and `generated.rs`. `rust_checked:false`,
 `tests_executed:false` and `host_executed:false` are deliberate.
-No Cargo project is synthesized by this path. To verify the exact
-existing v24 results use the unmodified v24 `native_scopes.py --verify`
-command, or compare its tested generated source with the corresponding
-fresh direct output. `compare_native_pipeline_v2.py` is an optional
-independent **Python evidence validator**, not a conversion dependency.
-The full v24 Cargo/offline lock/paired original test verification,
-independent portable proof checks and initial frozen tree validator
-still use Python. Full application service/instance/effect/FFI and
-host integration remain outside this verified subset.
+No Cargo project is synthesized by this path. Compare its generated
+Rust with the prior tested output using the optional baseline as shown
+above, or run the separate verifier below.
+
+## Optional Cargo and original test verification
+
+The existing [scope driver](../../native_scopes.py) runs Cargo and the
+same original named Blood and Rust tests. It uses Python for receipts,
+provenance and orchestration; it does not emit Rust itself. This is a
+separate execution of trusted original code, not a sandbox. Use Rust
+1.100.1 and a trusted local Cargo dependency cache. Run `cargo fetch
+--locked` once from the Heme root if the dependencies are not already
+cached.
+
+The actual v24 test proof used the stage-v5 executable SHA-256
+`951a42aee949387c1684f04ac190bc5e1d7139f10b87fbc3a845c75cace2b5f4`.
+To use that exact stage source from the repository, build the stage
+package from the v24 publication commit:
+
+```sh
+V24=4592e594c34406395556190e052234065f632c3e344cc75feda26bb0e9e7c8ff
+mkdir "$TOOLS/v24-stage-src" "$TOOLS/v24-stage-bin"
+git -C "$HEME" archive "$V24" scripts/blood2rs/native/stage |
+ tar -xf - --strip-components=4 -C "$TOOLS/v24-stage-src"
+STAGE_V5="$TOOLS/v24-stage-bin/blood2rs-stage"
+(cd "$TOOLS/v24-stage-src"; git init -q;
+ BLOOD_CACHE_DIR="$TOOLS/v24-stage-cache" "$BLOOD_BIN" check --offline --all-errors --db "$TOOLS/v24-stage-db";
+ BLOOD_CACHE_DIR="$TOOLS/v24-stage-cache" "$BLOOD_BIN" build --offline --dev --db "$TOOLS/v24-stage-db" -o "$STAGE_V5")
+printf '%s  %s\n' 951a42aee949387c1684f04ac190bc5e1d7139f10b87fbc3a845c75cace2b5f4 "$STAGE_V5" | sha256sum -c -
+(cd "$HEME"; cargo fetch --locked)
+CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
+ python3 -B "$B2R/native_scopes.py" --source "$SWITCHBLADE" --blood "$BLOOD_SRC" \
+ --compiler "$BLOOD_BIN" --stage-exe "$STAGE_V5" --syntax-reader "$SYNTAX" \
+ --semantic-reader "$READER" --adapter-patch "$F/compiler-v2.3-value.patch" \
+ --native-emitter "$NATIVE" --out "$RESULTS/verified-four" --verify
+```
+
+The default profile is dev, matching the v24 scope proof. To repeat
+that exact historical runtime source, run the scope driver from the
+v24 publication checkout itself; the current repository includes a
+subsequent tested percent-decoder lint correction. A successful rerun on
+current main is a new observation, not a replay of the old execution.
+See [the external target workflow](../../targets/README.md).
+`compare_native_pipeline_v2.py` is an optional independent Python
+evidence validator, not a conversion dependency. Full application
+service/instance/effect/FFI and host integration remain outside this
+verified subset.

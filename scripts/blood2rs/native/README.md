@@ -1,5 +1,9 @@
 # Blood-native blood2rs experiment
 
+For a repository checkout and the currently verified four external scopes,
+start with [the direct native conversion guide](stage/DIRECT_CONVERSION.md).
+This document also preserves earlier, separate emitter and reader milestones.
+
 This is a native executable written in Blood 0.0.28. It generates Rust itself.
 It does not invoke the Python converter, reparse Blood text with a second
 grammar, or silently copy a previously generated Rust file.

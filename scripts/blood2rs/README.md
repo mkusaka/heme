@@ -2,6 +2,29 @@
 
 Translates Blood sources to Rust, one item to one item, with the comments. What has no rule stops with a message; nothing is skipped silently.
 
+## Direct conversion of a pinned external project
+
+For the currently verified Switchblade scopes, start with the
+[direct native workflow](native/stage/DIRECT_CONVERSION.md)
+([日本語](README.ja.md#0-mainから使う現在の変換入口)). It is independent
+of the Heme release updater below. The native Blood CLI collects source
+dependencies from the pinned Git tree, runs the official Blood checker and
+the two actual compiler readers, and emits Rust without Python, Cargo,
+or rustc in the conversion path. The initial producer-build recipe and the
+older Cargo/paired-test verification still use Python.
+
+On Linux x86_64 with the exact pinned producers, Spring, Matcher, Color/Text
+and Calc emitted 81, 33, 108 and 247 declarations respectively; all four
+direct outputs were byte-identical to the prior v24 Cargo-checked and
+original-test-verified Rust outputs (67 test executions per language across
+the four scopes). The direct command itself does not compile or execute
+Rust or tests. Unsupported semantics are refused; full application,
+service/instance/effect/FFI and host equivalence remain unverified. Use
+a new output directory outside all source checkouts and executable
+directories. The direct guide contains repository-only setup and commands;
+a previously delivered patch bundle is not necessary for a checkout
+already containing the verified source.
+
 ## Updating a release
 
 From the repository root, use an **existing** `vMAJOR.MINOR.PATCH` tag. The examples use the current pin; substitute the next release when available. Python 3.11+, Git, curl, tar, `patch`, a SHA-256 utility, the official Rust toolchain with rustfmt and Clippy, cargo-nextest, cargo-shear and the workspace test prerequisites are required. Allow room for a second Cargo build. Only run trusted upstream releases: staging isolates files, not the execution of compilers, build scripts or tests.

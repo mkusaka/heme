@@ -1,8 +1,28 @@
 # blood2rs：原本無編集のRust変換・検証
 
-2026-12-31 ローカル統合版。Hemeへの差分であり、Switchblade/Silexの原本変更やGitHubへのpushはしていません。全アプリ移植は未完です。
+2026-12-31。現行の実証済み v24 + direct は Heme の main に反映済みです。Switchbladeの原本や生成Rustは無編集。全アプリ移植は未完です。
 
-## 1. クリーン環境からの最短再現
+## 0. mainから使う現在の変換入口
+
+**新しく試す方は [直接変換手順](native/stage/DIRECT_CONVERSION.md) を利用してください。** 既に main に収録されたコードには過去の納品ZIPのpatchを重ねません。厳密な再現用Heme commitは `94bc6dc2851cdae7b872ab6dfe386893924426afa8fdb6a6c780b23afa02e192`。元Blood v0.0.28とSwitchblade v0.1.25は下記の固定commitです。
+
+| 実証対象 | Blood選択宣言 | 旧v24の同名原本テスト（Blood/Rust各） | allocation guard |
+|---|---:|---:|---:|
+| Spring | 81 | 16 | 16 |
+| Matcher | 33 | 7 | 21 |
+| Color/Text | 108 | 20 | 10 |
+| Calc | 247 | 24 | 35 |
+| 4範囲の実行合計 | 469 | 67 | 82 |
+
+Linux x86_64の固定toolchainで、[run_native_four.sh](native/stage/run_native_four.sh) を実行し4範囲すべての無編集Rustが旧v24のCargo・両言語原本テスト実行済み出力とbyte同一になりました。同じ原本が複数範囲に含まれるため、この合計は固有件数ではありません。以前のPython版277固有テストとも別の実測です。
+
+- 生成だけ: 公式Git/Blood・固定reader2個・Blood製変換器・stage CLIを用意し、直接変換手順の1コマンドを実行します。依存収集・型/構文情報取得・Rust生成をBlood主体に行い、変換時Python/Cargo/rustc不要。
+- 検証: 直接変換の `receipt.json` は `rust_checked=false, tests_executed=false, host_executed=false`。既存v24の検証入口 `native_scopes.py --verify`（[外部対象の手順](targets/README.md)）または検証済み出力との `cmp` を別途使用します。初回readerのbuild recipeおよび旧テスト/provenance検証にはまだPythonが必要です。
+- 出力は全入力checkout・実行ファイルの親ディレクトリから外れた新規絶対パスにすること。未対応構文・型・capability/service/FFIや不正な証跡を黙殺しません。本アプリ起動や他環境の挙動等価を意味しません。
+
+以下の §1 以降は **旧v23 ZIPの再現方法と従来Python経路の実測記録** を保持する歴史的手順です。現行mainへの追加patch手順ではありません。v24の直接手順とは混ぜないでください。
+
+## 1. 旧v23 ZIPからの再現（従来経路）
 
 ### 固定バージョン
 
