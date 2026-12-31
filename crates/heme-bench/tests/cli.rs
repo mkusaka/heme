@@ -149,6 +149,8 @@ fn hooks_surround_every_launch_and_see_the_child_environment() {
             "-r2",
             "-w1",
             "--verify",
+            "--json",
+            "hooks.json",
             "-e",
             "TAG=x",
             "-p",
@@ -163,9 +165,54 @@ fn hooks_surround_every_launch_and_see_the_child_environment() {
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     // One parity check, one warmup and two timed runs.
     let log = std::fs::read_to_string(d.path().join("log")).unwrap();
-    // Linux adds an untimed one under ptrace when the child's peak RSS is hidden by our own.
-    let probed = cfg!(target_os = "linux") && log == "pxrc".repeat(5);
-    assert!(probed || log == "pxrc".repeat(4), "{log}");
+    let prefix = "pxrc".repeat(4);
+    let suffix = log.strip_prefix(&prefix).expect("parity, warmup and both timed runs must be surrounded by hooks");
+    let report = json(d.path(), "hooks.json");
+    let row = &report["results"][0];
+    assert_eq!(row["stats"]["runs"], 2);
+    let samples = row["samples"].as_array().unwrap();
+    assert_eq!(samples.len(), 2);
+    let peaks: Vec<_> = samples.iter().map(|s| s["peak_rss_bytes"].as_u64().unwrap()).collect();
+    let observed = peaks.iter().filter(|&&bytes| bytes != 0).count() as u64;
+    let rs = &row["resources"];
+    let count = rs["rss_probe_samples"].as_u64().unwrap();
+    let median = rs["peak_rss_median_bytes"].as_u64().unwrap();
+    let method = rs["rss_method"].as_str().unwrap();
+    let low = peaks[0].min(peaks[1]);
+    let high = peaks[0].max(peaks[1]);
+    assert_eq!(rs["peak_rss_min_bytes"], low);
+    assert_eq!(rs["peak_rss_max_bytes"], high);
+    assert_eq!(median, if low == 0 { 0 } else { low + (high - low) / 2 });
+    if suffix.is_empty() {
+        // No extra attempt: both timed wait4 observations must be measured.
+        assert_eq!(method, "wait4", "{log}");
+        assert_eq!((observed, count), (2, 2));
+        assert!(median > 0 && rs["peak_rss_floor_bytes"].is_null());
+    } else {
+        assert!(cfg!(target_os = "linux"), "{log}");
+        // A successful extra ptrace observation means the payload really executed.
+        if matches!(method, "ptrace_vmhwm" | "mixed") {
+            assert_eq!(suffix, "pxrc");
+            assert_eq!(observed, 2);
+            assert_eq!(count, if method == "ptrace_vmhwm" { 1 } else { 2 });
+            if method == "ptrace_vmhwm" {
+                assert_eq!(peaks[0], peaks[1]);
+            }
+            assert!(median > 0 && rs["peak_rss_floor_bytes"].is_null());
+        } else {
+            // A failed attempt can stop before exec, after prepare. Cleanup still runs.
+            // Only an explicit unmeasured floor permits a missing payload marker.
+            assert!(matches!(suffix, "pxrc" | "pxc"), "{log}");
+            assert_eq!(median, 0);
+            assert!(rs["peak_rss_floor_bytes"].as_u64().is_some_and(|f| f > 0));
+            assert!(observed < 2);
+            assert_eq!(count, observed);
+            assert_eq!(method, if observed == 0 { "floored" } else { "wait4" });
+            assert!(report["notes"].as_array().unwrap().iter().any(
+                |n| n.as_str().is_some_and(|s| s.starts_with("Peak RSS:"))
+            ));
+        }
+    }
 }
 
 #[test]

@@ -22,7 +22,7 @@ Commands run one at a time by design. Memory is proportional to the number of sa
 ## OS-specific parts
 
 - `wait4` reports CPU time, page faults, context switches and peak RSS for exactly one child.
-- Linux folds the parent's own RSS into a child's `ru_maxrss`. When a child reads at or below our own peak, one extra untimed run under `ptrace` measures it from `/proc/<pid>/status`. Without permission the row shows `<= floor`.
+- Linux folds the parent's own RSS into a child's `ru_maxrss`. When a child reads at or below our own peak, one extra untimed run under `ptrace` measures it from `/proc/<pid>/status`. When that probe fails and the median cannot be measured, the row shows `<= floor` (zero in JSON, with `peak_rss_floor_bytes` recording the bound). If tracing fails before exec, prepare and cleanup can still run without a payload. This matches Blood's prepared-attempt cleanup contract; the extra hooks are not timed and may have side effects.
 - Linux only: `--hw` (inherited `perf_event_open` counters), `--pin`, `DT_NEEDED` scanning through `ldd`, steal time, CPU governor, SMT and THP facts.
 - On Unix, the scoped `SIGPIPE` guard and active signal watchers are accounted for at spawn and in the Linux RSS probe. The child drops dispositions and blocks owned by the tool but keeps an inherited `SIG_IGN`.
 
@@ -49,7 +49,7 @@ Written by hand:
 | `src/bench_wait_sys.rs` | The Linux functions of `extern service BenchWaitSys` (`fork`, `dup2`, `chdir`, `getpid`, `execvpe`, `ptrace`, and the system call for `--pin`). Blood declares them for its own linker; here they call `libc` with the same names, parameters and answers |
 | `src/rational.rs` | The positive decimal subset of `pkg/rational` needed by `baseline.blood` (see below) |
 
-`exec_unix.rs` uses `unsafe` around operations on initialized spawn actions and attributes. The two signal attribute setters call the same libc functions as `heme-rt` because its raw wrappers are private. Some Linux calls use the local `bench_wait_sys` path. The test patch removes an unnecessary `mut` and prints a skip reason when Linux denies ptrace: Rust's test runner counts this as a pass rather than a runtime skip.
+`exec_unix.rs` uses `unsafe` around operations on initialized spawn actions and attributes. The two signal attribute setters call the same libc functions as `heme-rt` because its raw wrappers are private. Some Linux calls use the local `bench_wait_sys` path. The test patch removes an unnecessary `mut` and prints a skip reason when Linux denies ptrace: Rust's test runner counts this as a pass rather than a runtime skip. The subprocess RSS test checks measured samples, their summary and the documented Linux upper-bound branch instead of requiring a measurement when tracing is unavailable. The handwritten hook test checks the full launch sequence and ties the optional probe's hooks to the actual RSS report.
 
 ### Exact regression threshold (Blood v0.0.28)
 
@@ -93,6 +93,23 @@ The version before this one was written by hand and differed from Blood in two m
 ## Verification
 
 For v0.0.28 on macOS ARM64, `cargo test -p heme-bench -- --test-threads=1` passed 74 translated tests and 19 CLI tests. The regression gate test covers 34 threshold cases plus wide and non-finite inputs. The Linux-only probe path was not exercised. `edits.py check hbench` reported zero differing lines across 22 generated files.
+
+### Linux RSS and hook verification (2026-12-31)
+
+On Linux x86-64 (kernel 6.18.64, glibc 2.41; Blood v0.0.28, Rust 1.90.0), the original port's subprocess RSS and hook tests failed in a sandbox that denies tracing. The unmodified Heme and Blood programs followed the same fallback contract. A standalone controlled child experiment measured post-exec `VmHWM` of 4,608 KiB for a 4 MiB allocation after release, but `wait4` reported 25,088 KiB when the parent's retained allocation was 24 MiB. A 40 MiB child's measured peak was 41,472 KiB by both measurements. Tracing the experiment's own disposable child returned EPERM; no policy or permission was changed.
+
+The actual pinned `bbench` and `hbench` were run with the same single-command payload, one parity check, one warmup and two timed runs. Prepare wrote `px`, the payload wrote `r`, and cleanup wrote `c`.
+
+| Payload allocation | Blood and Heme RSS | Hook sequence (both) |
+|---|---|---|
+| 0 MiB | `floored`, median 0 (unmeasured), 0 observations, valid positive bounds | `pxrc` × 4 + `pxc` |
+| 32 MiB, pages touched | `wait4`, 33,947,648 bytes, 2 observations | `pxrc` × 4 |
+
+Both exited successfully and verified the same 12-byte stdout digest. The floors of the two benchmark processes were different as expected; they are not the measured memory of the payload.
+
+The fix changes only the tests and the generated-test patch: the telemetry test checks sample extrema, median, observation count, method, floor, notice and its rendered value; the hook test requires every normal invocation and only accepts an incomplete extra probe when the same report proves the documented unmeasured state. Zero is not accepted as an actual measurement. A partially measured row can legitimately have median zero (e.g. two timed samples, one unavailable), method `wait4` and an observation count matching the positive samples.
+
+`cargo test --locked --no-fail-fast -p heme-bench -- --test-threads=1`: 91/93 on the original, 93/93 after both test corrections (74 library, 19 CLI). The existing ptrace-only test returns after recording denial, which Rust counts as a pass; the successful tracing branch was not exercised in this sandbox. No production code, measurement policy, test enablement, or Blood behavior was changed. `edits.py check hbench` reported zero differing lines across the 22 generated files. This is a measurement and test-contract finding, not a claim that memory usage or runtime improved.
 
 ### Earlier release verification
 

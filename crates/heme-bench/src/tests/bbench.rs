@@ -742,9 +742,59 @@ assert!(rep.results[0].samples.iter().map(|s| s.seq).collect::<Vec<_>>() == vec!
 assert!(rep.results[1].samples.iter().map(|s| s.seq).collect::<Vec<_>>() == vec![1, 2, 5, 6]);
 assert!(rep.results[0].resources.minor_faults_median.is_some());
 assert!(rep.results[0].resources.page_faults_median.is_some());
-// Native wait4 rusage captured real non-zero Peak RSS & binary metadata
-assert!(rep.results[0].resources.peak_rss_median_bytes > 0);
-assert!(rep.results[1].resources.peak_rss_median_bytes > 0);
+// Native rusage must report a real measured RSS or the documented Linux upper bound.
+// Zero is not a measurement; validate the independent observations and rendered bound.
+for row in &rep.results {
+let rs = &row.resources;
+let mut peaks: Vec<u64> = row.samples.iter().map(|sample| sample.peak_rss_bytes).collect();
+peaks.sort_unstable();
+assert_eq!(peaks.len(), 4);
+assert_eq!(rs.peak_rss_min_bytes, peaks[0]);
+assert_eq!(rs.peak_rss_max_bytes, peaks[3]);
+let expected_median = if peaks[1] == 0 { 0 } else { peaks[1] + (peaks[2] - peaks[1]) / 2 };
+assert_eq!(rs.peak_rss_median_bytes, expected_median);
+let observed = peaks.iter().filter(|&&bytes| bytes != 0).count() as u64;
+match &*rs.rss_method {
+"wait4" => {
+assert!(observed > 0);
+assert_eq!(rs.rss_probe_samples, observed);
+if observed < 4 {
+assert!(cfg!(target_os = "linux") && rep.notes.iter().any(|n| n.starts_with("Peak RSS:")));
+}
+},
+"ptrace_vmhwm" => {
+assert!(cfg!(target_os = "linux"));
+assert_eq!(observed, 4);
+assert_eq!(rs.rss_probe_samples, 1);
+assert_eq!(peaks[0], peaks[3]);
+},
+"mixed" => {
+assert!(cfg!(target_os = "linux"));
+assert_eq!(observed, 4);
+assert!((2..=4).contains(&rs.rss_probe_samples));
+},
+"floored" => {
+assert!(cfg!(target_os = "linux"));
+assert_eq!(observed, 0);
+assert_eq!(rs.rss_probe_samples, 0);
+},
+other => panic!("unexpected RSS method: {other}"),
+}
+if expected_median == 0 {
+assert!(cfg!(target_os = "linux"));
+assert!(matches!(rs.peak_rss_floor_bytes, Some(floor) if floor > 0));
+assert!(rep.notes.iter().any(|n| n.starts_with("Peak RSS:")));
+} else {
+assert!(rs.peak_rss_floor_bytes.is_none());
+}
+let rss_cell = fmt_rss_cell(rs.peak_rss_median_bytes, rs.peak_rss_floor_bytes);
+if expected_median == 0 {
+assert!(rss_cell.starts_with("<= "));
+}
+let row_prefix = format!("| `{}` |", row.name);
+let md_row = mdtxt.lines().find(|line| line.starts_with(&row_prefix)).expect("benchmark Markdown row");
+assert!(md_row.contains(&format!("| {rss_cell} |")), "{md_row}");
+}
 assert!(rep.results[0].binary.is_some());
 assert!(rep.results[1].speedup.is_some() && !rep.results[1].disqualified);
 Ok(())
