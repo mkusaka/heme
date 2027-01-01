@@ -3511,17 +3511,29 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     }
     s.wrapping=has_overflow && d.overflow_mode=="wrap"
     for a in d.attrs {
-        if a!="derive" && a!="budget" && a!="inline" && a!="inline_never" && a!="overflow" {return bad(mut s,d.start,d.end,"unsupported attribute $a")}
+        if a!="derive" && a!="budget" && a!="inline" && a!="inline_never" && a!="overflow" && !(a=="repr" && d.kind=="struct") {return bad(mut s,d.start,d.end,"unsupported attribute $a")}
     }
     let n=rust_name(s,d) ?? return .None
     let vis=if d.private_item {"pub(crate)"} else {"pub"}
     match d.kind {
         "service" => service_signature(mut s,d,n,vis)
         "struct" => {
+            let repr=""
+            let layout=""
+            let header=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end)
+            if d.attrs.any(|a| a=="repr") {
+                let h=header ?? return bad(mut s,d.start,d.end,"repr(C) struct lacks an exact compiler nominal Contract")
+                let names:Vec<str>=[]
+                for f in d.fields {names.push(ident(f.name) ?? return .None)}
+                layout=c_record_assertions(d,s.source.types,h,n,names) ?? return bad(mut s,d.start,d.end,"repr(C) struct needs matching scalar layout and ownership without overrides")
+                repr="#[repr(C)]\n"
+            } else if header is .Some(h) && h.repr is .Some(mode) && mode!="default" {
+                return bad(mut s,d.start,d.end,"compiler struct representation missing from Surface")
+            }
             let attr=derive_attr(mut s,d) ?? return .None
             let f=fields(mut s,d,d.fields,true) ?? return bad(mut s,d.start,d.end,"unsupported struct field")
             let impls=derived_impls(mut s,d,n) ?? return .None
-            .Some("${attr}$vis struct $n { $f }$impls")
+            .Some("$repr${attr}$vis struct $n { $f }$layout$impls")
         }
         "enum" => {
             let attr=derive_attr(mut s,d) ?? return .None
