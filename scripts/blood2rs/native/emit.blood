@@ -28,6 +28,7 @@ pub struct Output {
     pub abstract_template_declarations:Vec<str>
     pub heap_counter_tests:Vec<str>
     pub dependency_edges:Vec<(str,str)>
+    pub constant_value_clones:u64
 }
 priv struct AbstractCapability {
     arg:str,trait_name:str,service:u64,need:HeaderPath,error:HeaderPath,rust_error:str
@@ -68,6 +69,7 @@ priv struct State {
     verified_slice_operand: Option<u64> = .None
     static_text_base: Option<u64> = .None
     clone_nominals: Set<u64> = Set.new<u64>()
+    constant_value_clones:u64=0
 }
 pub fn full_name(d: heme_b2r_wire.Decl) -> str {
     if d.canonical!="" {return d.canonical.clone()}
@@ -695,6 +697,22 @@ priv fn elem_type(ty:str) -> Option<str> {
     }
     .None
 }
+priv fn const_literal_copy_type(mut s:State,d:heme_b2r_wire.Decl,i:u64,depth:u64) -> bool {
+    if depth>96 || i>=s.source.types.len() {return false}
+    let node=s.source.types[i].clone()
+    if node.kind=="array" || node.kind=="tuple" {
+        for child in node.children {if !const_literal_copy_type(mut s,d,child,depth+1) {return false}}
+        return true
+    }
+    let t=rust_ty_in(mut s,d,i) ?? return false
+    copy_ty(s,t)
+}
+priv fn uses_lazy_const(mut s:State,d:heme_b2r_wire.Decl,t:str) -> bool {
+    if t=="String" || t.starts_with("[String;") {return false}
+    let root=d.root ?? return true
+    let tid=d.ret ?? return true
+    !rust_const_literal_tree(s.source,root) || !const_literal_copy_type(mut s,d,tid,0)
+}
 priv fn constant_expr(mut s:State,e:heme_b2r_wire.ExprRow,name:str) -> Option<str> {
     let target=target_anchor(s.semantics,s.current_file,s.current,e.start,e.end,name,"const")
     if target.conflict {return bad(mut s,e.start,e.end,"conflicting checked constant slot target")}
@@ -736,7 +754,22 @@ priv fn constant_expr(mut s:State,e:heme_b2r_wire.ExprRow,name:str) -> Option<st
         }
     }
     enqueue(mut s,id)
-    rust_name(s,d)
+    let generated=rust_name(s,d) ?? return .None
+    if d.ret is .Some(tid) {
+        let ty=rust_ty_in(mut s,d,tid) ?? return .None
+        if uses_lazy_const(mut s,d,ty) {
+            let raw=s.semantics.const_initializer_types.get_cloned(caller_identity(d.origin_file,full_name(d))) ??
+                return bad(mut s,e.start,e.end,"constant read needs complete checked initializer")
+            if target.anchor is .None || find_type(s.semantics,s.current,e.start,e.end)!=.Some(raw) {
+                return bad(mut s,e.start,e.end,"constant read needs exact typed slot identity")
+            }
+            if copy_ty(s,ty) {return .Some("(*$generated)")}
+            if !register_structural_clone(mut s,ty,0) {return bad(mut s,e.start,e.end,"constant value needs structural Clone")}
+            s.constant_value_clones+=1u64
+            return .Some("Clone::clone(&*$generated)")
+        }
+    }
+    .Some(generated)
 }
 priv fn path_expr(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expected: str) -> Option<str> {
     let ty=known_type(s,e,expected)
@@ -776,6 +809,8 @@ priv fn path_expr(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, exp
             if st.kind=="path" && st.name=="str" {
                 return bad(mut s,e.start,e.end,"unresolved static text constant reference lacks exact ownership")
             }
+            let ty=rust_ty_in(mut s,source_decl,tid) ?? return .None
+            if uses_lazy_const(mut s,source_decl,ty) {return bad(mut s,e.start,e.end,"unresolved constant read lacks exact typed slot identity")}
         }
         return require(mut s,e.name)
     }
@@ -3634,8 +3669,15 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 for id in a.children {values.push(expr(mut s,id,[],"&str",0) ?? return .None)}
                 return .Some("$vis const $n: [&'static str; ${a.children.len()}] = [${join(values,", ")}];")
             }
+            let lazy=uses_lazy_const(mut s,d,t)
+            if lazy {
+                let raw=s.semantics.const_initializer_types.get_cloned(caller_identity(d.origin_file,full_name(d))) ??
+                    return bad(mut s,d.start,d.end,"runtime constant initializer needs exact complete Access, body and ownership facts")
+                if normalized_type(s,raw)!=t {return bad(mut s,d.start,d.end,"runtime constant initializer type disagrees with declaration")}
+                if t.starts_with("&") {return bad(mut s,d.start,d.end,"runtime constant view needs checked static lender")}
+            }
             let e=expr(mut s,root,[],t,0) ?? return .None
-            .Some("$vis const $n: $t = $e;")
+            .Some(if lazy {lazy_const_decl(vis,n,t,e)}else{"$vis const $n: $t = $e;"})
         }
         "test" => {
             if !has_checked_body(s.semantics,s.current,s.current_file) {return bad(mut s,d.start,d.end,"no checked semantic test body")}
@@ -3766,5 +3808,5 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
     if s.uses_math {runtime_crates.push("heme-math")}
     if s.uses_rt {runtime_crates.push("heme-rt")}
     let dependency_edges=[(decl_label(s,s.source.declarations[a]),decl_label(s,s.source.declarations[b])) for (a,b) in s.dependency_edges.items_view()]
-    Output{rust,selected:[decl_label(s,s.source.declarations[id]) for id in s.queue],emitted,diagnostics:s.errors.clone(),runtime_crates,test_budgets:s.test_budgets.clone(),abstract_template_declarations:s.abstract_emitted.clone(),heap_counter_tests:s.heap_counter_tests.clone(),dependency_edges}
+    Output{rust,selected:[decl_label(s,s.source.declarations[id]) for id in s.queue],emitted,diagnostics:s.errors.clone(),runtime_crates,test_budgets:s.test_budgets.clone(),abstract_template_declarations:s.abstract_emitted.clone(),heap_counter_tests:s.heap_counter_tests.clone(),dependency_edges,constant_value_clones:s.constant_value_clones}
 }

@@ -90,6 +90,8 @@ pub struct SemanticIndex {
     pub enum_default_source_literals: Set<str> = Set.new<str>()
     pub scalar_const_source_tokens: Set<str> = Set.new<str>()
     pub scalar_const_checked_bodies: Set<str> = Set.new<str>()
+    pub const_initializer_types: Map<str,str> = Map.new<str,str>()
+    pub pending_const_evidence:ConstEvidence=ConstEvidence{}
     /// Open templates are never members of callers/closed Access.
     pub open_templates: Map<str,OpenTemplateReceipt> = Map.new<str,OpenTemplateReceipt>()
     pub template_effects: Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
@@ -188,6 +190,9 @@ priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:Se
         file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
         callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
         literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
+    }
+    if key=="expressions" && template_owner=="" && ix.pending_const_evidence.names.contains(who) {
+        note_const_op(row,mut ix.pending_const_evidence)
     }
     if template_owner=="" && row.kind=="call" && text_rule(row.callee) is .Some(_) {
         ix.pending_text_calls.push(TextCallSite{caller:who.clone(),start:row.start,end:row.end,definition:row.callee.clone()})
@@ -578,11 +583,23 @@ priv fn append_semantics_prefix(doc:std.json.Value,source:heme_b2r_wire.SurfaceR
     if jstr(doc,"source_sha256")!=source.source_sha256 || jstr(doc,"source_file")!=source.file || src.len()!=source.source_bytes {return false}
     load_enum_default_sources(source,src,bias,mut ix)
     load_scalar_const_sources(source,src,bias,mut ix)
+    ix.pending_const_evidence=import_const_evidence(doc,source) ?? ConstEvidence{}
     if !valid_value_checked_bodies(doc,source.file,src) {return false}
     true
 }
 priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex,refs:Option<DetachedExpressionRefs>) -> bool {
     if !load_targets(doc,source.file,mut ix) || !load_closure_locals(doc,source.file,mut ix) || !load_headers(doc,source.file,src,mut ix) || !load_closed_effects(doc,source.file,src,bias,mut ix) || !load_place_graphs(doc,source.file,src,bias,mut ix,refs) || !load_nominal_headers(doc,source.file,src,mut ix) || !load_open_templates(doc,source,src,bias,mut ix) {return false}
+    for d in source.declarations {
+        if d.kind!="const" || needs_canonical(d) {continue}
+        let who=full_name(d)
+        let h=checked_header(ix,source.file,who,d.start,d.end,"const") ?? continue
+        let body="$who#cfg"
+        let t=ix.place_graphs.get_view(place_graph_key(source.file,who,body,"typed")) ?? continue
+        let c=ix.place_graphs.get_view(place_graph_key(source.file,who,body,"checked")) ?? continue
+        let ty=exact_const_initializer(ix.pending_const_evidence,h,t,c) ?? continue
+        let _=ix.const_initializer_types.put(caller_identity(source.file,who),ty)
+    }
+    ix.pending_const_evidence=ConstEvidence{}
     let checked=doc.get_view("checked_bodies") ?? return false
     let .List { items }=checked else {return false}
     for item in items.view_of() {
