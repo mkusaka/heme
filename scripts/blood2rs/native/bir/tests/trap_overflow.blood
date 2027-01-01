@@ -1,0 +1,9 @@
+namespace probe;
+
+fn increment(n: u8) -> u8 {
+    n + 1u8
+}
+
+pub fn main() -> u8 {
+    increment(std.u8.black_box(255u8))
+}

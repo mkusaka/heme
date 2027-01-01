@@ -1,0 +1,11 @@
+namespace probe;
+
+fn add_to(mut destination: u8, amount: u8) {
+    destination += amount
+}
+
+pub fn main() -> u8 {
+    let value = 7u8
+    add_to(mut value, 4u8)
+    value
+}

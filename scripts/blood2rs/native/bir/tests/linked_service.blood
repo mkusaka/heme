@@ -1,0 +1,25 @@
+namespace probe;
+
+service Source default First {
+    fn read() -> u8
+}
+
+layer First: Source {
+    fn read() -> u8 { 3u8 }
+}
+
+layer Second: Source {
+    fn read() -> u8 { 9u8 }
+}
+
+fn read_twice() -> u8 needs { Source } {
+    Source.read() + Source.read()
+}
+
+fn read_second() -> u8 {
+    provide { Source = Second } { read_twice() }
+}
+
+pub fn main() -> u8 needs { Source } {
+    read_twice() + read_second()
+}
