@@ -1,0 +1,54 @@
+// Mix RGB channels with saturation and rounding supplied by a small C library.
+namespace corpus_pixel_mix
+
+extern service Mixer {
+    fn blend(a: u32, b: u32, weight: u32) -> u32 = "corpus_blend_u8"
+}
+
+struct Rgb { r: u32, g: u32, b: u32 }
+
+priv fn number(s: str) -> u32 {
+    let n = std.text.parse_u64(s) ?? 1024
+    if n > 255 { 256 } else { n.to_u32() }
+}
+
+priv fn color(s: str) -> Option<Rgb> {
+    let parts = std.text.split(s, ",")
+    if parts.len() != 3 { return .None }
+    let r = number(parts[0])
+    let g = number(parts[1])
+    let b = number(parts[2])
+    if r > 255 || g > 255 || b > 255 { return .None }
+    .Some(Rgb { r, g, b })
+}
+
+// Pass scalars across the ABI rather than relying on the layout of Rgb.
+priv fn mix(a: Rgb, b: Rgb, w: u32) -> Rgb needs { Mixer } {
+    Rgb {
+        r: Mixer.blend(a.r, b.r, w),
+        g: Mixer.blend(a.g, b.g, w),
+        b: Mixer.blend(a.b, b.b, w),
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 3 {
+        std.sys.Stdio.eprintln("usage: pixel-mix R,G,B R,G,B WEIGHT")
+        return 2
+    }
+    let first = color(args[0])
+    let second = color(args[1])
+    let w = number(args[2])
+    match (first, second) {
+        (.Some(a), .Some(b)) if w <= 255 => {
+            let c = provide { Mixer } { mix(a, b, w) }
+            std.sys.Stdio.write_out("${c.r},${c.g},${c.b}\n") ?? ()
+            0
+        },
+        _ => {
+            std.sys.Stdio.eprintln("colors and weight must be bytes")
+            3
+        },
+    }
+}

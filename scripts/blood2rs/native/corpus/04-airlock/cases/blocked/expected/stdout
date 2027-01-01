@@ -1,0 +1,4 @@
+outer -> outer:1
+close -> sealed
+inner -> inner:5
+final=inner:5 denied=2

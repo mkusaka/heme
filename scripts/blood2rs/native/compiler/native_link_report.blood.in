@@ -1,0 +1,46 @@
+/// blood2rs link-plan producer. Build as a separate entry in a disposable
+/// copy of the pinned Blood compiler. No package manifest is reparsed here.
+namespace blood.drive
+
+@derive(std.Json)
+priv struct B2rNativeUnit {
+    root:str
+    sources:Vec<str>
+    include_dirs:Vec<str>
+    c_flags:Vec<str>
+    external:bool
+    archive_roots:Vec<str>
+}
+@derive(std.Json)
+priv struct B2rNativeLinkReport {
+    version:u64=1
+    workspace_root:str
+    entry_path:str
+    target:str
+    units:Vec<B2rNativeUnit>
+    libs:Vec<str>
+    lib_dirs:Vec<str>
+    frameworks:Vec<str>
+    ld_flags:Vec<str>
+    callbacks:Vec<str>
+}
+
+pub fn b2r_native_link_main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemProcess, std.os.Libc } {
+        let args=std.os.args()
+        if args.len()!=3 || !args[0].starts_with("/") || args[1]=="" || args[1].starts_with("/") || args[2]!="macos-arm64" {
+            std.sys.Stdio.eprintln("usage: blood-native-link <absolute-workspace-root> <relative-entry-source> macos-arm64")
+            return 2u8
+        }
+        let disk=blood.drive_core.system_disk()
+        let link=try { blood.drive_core.pkg_native_validated(mut disk,args[0],args[1],args[2],.None,false,.Offline)? } catch {
+            err => {std.sys.Stdio.eprintln(qv2_workspace_fault_text(err));return 1u8}
+        }
+        let units:Vec<B2rNativeUnit>=[B2rNativeUnit{root:u.root.clone(),sources:u.sources.clone(),include_dirs:u.include_dirs.clone(),
+            c_flags:u.c_flags.clone(),external:u.is_external,archive_roots:u.archive_roots.clone()} for u in link.units]
+        let out=B2rNativeLinkReport{workspace_root:args[0].clone(),entry_path:args[1].clone(),target:args[2].clone(),units,libs:link.libs.clone(),
+            lib_dirs:link.lib_dirs.clone(),frameworks:link.frameworks.clone(),ld_flags:link.ld_flags.clone(),callbacks:link.native_callbacks.clone()}
+        std.sys.Stdio.write_out("${std.json.encode(out)}\n") ?? return 2u8
+        0u8
+    }
+}

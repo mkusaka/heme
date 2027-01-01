@@ -1,0 +1,12 @@
+namespace variant_tags
+
+pub enum State { Idle, Count(u64), Change { value: u64 } }
+
+pub fn tag_code(state: State) -> u8 {
+    if state is .Count { 1u8 }
+    else if state is .Change { 2u8 }
+    else if state is .Idle { 3u8 }
+    else { 0u8 }
+}
+
+pub fn main() -> u8 { tag_code(.Count(4u64)) }

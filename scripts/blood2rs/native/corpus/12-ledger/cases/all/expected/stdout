@@ -1,0 +1,5 @@
+posted credit:30 -> 30
+posted charge:20 -> 10
+posted credit:1 -> 11
+posted charge:11 -> 0
+balance=0 accepted=4 rejected=0

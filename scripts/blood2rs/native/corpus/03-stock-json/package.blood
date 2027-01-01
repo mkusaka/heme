@@ -1,0 +1,5 @@
+Package {
+    name: "corpus-stock-json"
+    entry: "corpus_stock_json.main"
+    caps: [.Env, .Stdio]
+}
