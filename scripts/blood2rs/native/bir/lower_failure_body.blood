@@ -1,0 +1,10 @@
+/// Failure routing is already explicit in checked BIR: the producer returns
+/// the linked ResultOf enum, and branches and payload extraction implement
+/// remapping, `?`, and catch. Do not introduce a second error channel.
+namespace blood.drive;
+
+priv fn rust_bir_failure_body_inst(op: compiler.BirOp) -> bool {
+    // Matches the native LLVM emitter: this marker does not print, change
+    // the payload, or contribute a failure edge.
+    op is .TraceFail
+}

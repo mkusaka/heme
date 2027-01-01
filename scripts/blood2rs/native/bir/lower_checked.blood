@@ -96,6 +96,7 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     if rust_bir_places_inst(mut out, ctx, inst)? { return }
     if rust_bir_sequences_inst(mut out, mut work, prog, ctx, inst.op)? { return }
     if rust_bir_calls_inst(mut out, mut work, prog, ctx, inst.op)? { return }
+    if rust_bir_failure_body_inst(inst.op) { return }
     if rust_bir_aggregate_inst(mut out, mut work, u, f, inst.op, site)? { return }
     if rust_bir_host_inst(mut out, prog.target, types, f, u, inst, mut orders, at)? { return }
     if rust_bir_scalar_inst(types, f, u, inst, site)? is .Some((dst, code)) {
@@ -175,7 +176,6 @@ priv fn rust_bir_read_fn(lu: blood.link.LinkUnit, site: str) -> compiler.BirFunc
 
 priv fn rust_bir_fn_gaps(f: compiler.BirFunction) -> Vec<str> {
     let out: Vec<str> = []
-    if f.fails is .Some { out.push("failure ABI") }
     if f.uses_arena { out.push("arena") }
     if f.budget is .Some { out.push("budget") }
     if f.export_name is .Some || f.signal_safe { out.push("C export") }
