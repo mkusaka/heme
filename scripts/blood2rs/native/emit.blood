@@ -27,6 +27,7 @@ pub struct Output {
     /// Abstract source functions never certify provider execution.
     pub abstract_template_declarations:Vec<str>
     pub heap_counter_tests:Vec<str>
+    pub dependency_edges:Vec<(str,str)>
 }
 priv struct AbstractCapability {
     arg:str,trait_name:str,service:u64,need:HeaderPath,error:HeaderPath,rust_error:str
@@ -52,6 +53,9 @@ priv struct State {
     names: Map<str,Vec<u64>> = Map.new<str,Vec<u64>>()
     rust_ids: Map<str,Vec<u64>> = Map.new<str,Vec<u64>>()
     rust_names: Vec<str> = []
+    executable: bool = false
+    active_declaration: Option<u64> = .None
+    dependency_edges: Set<(u64,u64)> = Set.new<(u64,u64)>()
     loops: Vec<LoopFrame> = []
     uses_math: bool = false
     uses_rt: bool = false
@@ -139,7 +143,7 @@ priv fn init_names(mut s:State) {
     for d in s.source.declarations {
         let base=rust_base(d) ?? ""
         let full=full_name(d)
-        let rn=if base=="" {""} else if counts.get_cloned(base)==.Some(1u64) {base.clone()} else {
+        let rn=if base=="" {""} else if counts.get_cloned(base)==.Some(1u64) && !(s.executable && base=="main") {base.clone()} else {
             let path=if d.kind=="test" {"test_harness"}else{flat(full) ?? ""}
             if path=="" {""} else {"b2r_${d.id}__${rust_ident_component(path)}"}
         }
@@ -239,6 +243,9 @@ priv fn lookup_type(s:State,name:str) -> Option<u64> {
     lookup_exact(s,name)
 }
 priv fn enqueue(mut s: State, n: u64) {
+    if s.executable && s.active_declaration is .Some(owner) && owner!=n {
+        let _=s.dependency_edges.insert((owner,n))
+    }
     if !s.selected.contains(n) { let _ = s.selected.insert(n); s.queue.push(n) }
 }
 priv fn require(mut s: State, name: str) -> Option<str> {
@@ -3665,8 +3672,8 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
         _ => bad(mut s,d.start,d.end,"unsupported declaration kind ${d.kind}")
     }
 }
-pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, roots: Vec<str>) -> Output {
-    let s=State{source:source.clone(),semantics:semantics.clone()}
+pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, roots: Vec<str>, executable:bool=false, cone:Option<Set<(str,u64,u64)>>=.None) -> Output {
+    let s=State{source:source.clone(),semantics:semantics.clone(),executable}
     init_names(mut s)
     let rust="// Blood-native blood2rs output; compiler-checked source, supported subset.\n#![forbid(unsafe_code)]\n#![allow(unused_mut, unused_parens, non_snake_case)]\n"
     let emitted:Vec<str>=[]
@@ -3678,6 +3685,11 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
     let emitted_names=Set.new<str>()
     while i<s.queue.len() {
         let d=s.source.declarations[s.queue[i]].clone()
+        if executable {s.active_declaration=.Some(d.id)}
+        if cone is .Some(proven) && !proven.contains((d.origin_file.clone(),d.origin_start,d.origin_end)) {
+            s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason:"declaration requested by lowering is outside the resolved compiler cone"})
+            i+=1u64;continue
+        }
         let rn=rust_name(s,d) ?? ""
         if rn=="" || emitted_names.contains(rn) {
             let reason=if rn!="" {"generated identifier collision"}else if d.kind=="unsupported" {"unsupported declaration kind"}else{"unsupported Rust identifier"}
@@ -3695,6 +3707,7 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
     }
     for d in source.declarations {
         if !s.clone_nominals.contains(d.id) {continue}
+        if executable {s.active_declaration=.Some(d.id)}
         if nominal_clone_impl(mut s,d) is .Some(code) {rust.push(code);rust.push("\n\n")}
         else {s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason:"unsupported structural clone implementation"})}
     }
@@ -3703,8 +3716,18 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
         while s.rust_names.any(|x| x==alloc_name) {alloc_name.push("_")}
         rust.push("#[cfg(test)]\n#[global_allocator]\nstatic $alloc_name: ::heme_rt::testing::Counting = ::heme_rt::testing::Counting;\n")
     }
+    if executable && roots.len()==1 && s.errors.len()==0 {
+        if lookup_root(s,roots[0]) is .Some(id) {
+            let d=s.source.declarations[id]
+            let name=rust_name(s,d) ?? ""
+            if !append_entry_wrapper(mut rust,d,s.source,name) {
+                s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason:"unsupported executable entry signature; expected a plain zero-argument u8 or unit function"})
+            }
+        }
+    }
     let runtime_crates:Vec<str>=[]
     if s.uses_math {runtime_crates.push("heme-math")}
     if s.uses_rt {runtime_crates.push("heme-rt")}
-    Output{rust,selected:[decl_label(s,s.source.declarations[id]) for id in s.queue],emitted,diagnostics:s.errors.clone(),runtime_crates,test_budgets:s.test_budgets.clone(),abstract_template_declarations:s.abstract_emitted.clone(),heap_counter_tests:s.heap_counter_tests.clone()}
+    let dependency_edges=[(decl_label(s,s.source.declarations[a]),decl_label(s,s.source.declarations[b])) for (a,b) in s.dependency_edges.items_view()]
+    Output{rust,selected:[decl_label(s,s.source.declarations[id]) for id in s.queue],emitted,diagnostics:s.errors.clone(),runtime_crates,test_budgets:s.test_budgets.clone(),abstract_template_declarations:s.abstract_emitted.clone(),heap_counter_tests:s.heap_counter_tests.clone(),dependency_edges}
 }

@@ -1,0 +1,331 @@
+/// Original-source command. Only the explicit entry selector is a name lookup;
+/// the frontier is made of compiler definition anchors, then interned by DefId.
+namespace heme_b2r_native
+
+priv struct ConvertFault {reason:str}
+priv fn convert_fault(reason:str) -> ConvertFault {ConvertFault{reason:reason.clone()}}
+
+priv struct ConvertOptions {project:str,entry:str,out:str,build:bool=false}
+priv struct ConvertTool {path:str,image:str,digest:str}
+priv struct ConvertAnchor {file:str,start:u64,end:u64,display:str,kind:str}
+priv struct ConvertFacts {
+    contracts:Vec<std.json.Value>
+    references:Vec<std.json.Value>
+    input:WorkspaceInput
+}
+
+priv fn read_convert_options(args:Vec<str>) -> Option<ConvertOptions> {
+    if args.len()<2 || args[1].starts_with("-") {return .None}
+    let opts=ConvertOptions{project:args[1].clone(),entry:"",out:""}
+    let i=2u64
+    while i<args.len() {
+        let arg=args[i]
+        i+=1u64
+        if arg=="--build" && !opts.build {opts.build=true;continue}
+        if i==args.len() || args[i]=="" || args[i].starts_with("--") {return .None}
+        if arg=="--entry" && opts.entry=="" {opts.entry=args[i].clone()}
+        else if arg=="--out" && opts.out=="" {opts.out=args[i].clone()}
+        else {return .None}
+        i+=1u64
+    }
+    if opts.entry=="" || opts.out=="" {.None}else{.Some(opts)}
+}
+
+priv fn convert_hash(path:str) -> str needs {std.sys.Fs} fails {ConvertFault} {
+    let st=std.sys.Fs.lstat(path) ?? fail convert_fault("cannot stat $path")
+    if !(st.kind is .File) {fail convert_fault("not a regular file: $path")}
+    let data=std.sys.Fs.read(path) ?? fail convert_fault("cannot read $path")
+    if data.len()!=st.len {fail convert_fault("file changed while reading: $path")}
+    std.enc.hex_32(std.crypto.sha256(data.view_of()))
+}
+
+priv fn convert_tool(var:str,name:str) -> ConvertTool needs {std.sys.Fs,std.sys.Env} fails {ConvertFault} {
+    let configured=std.sys.Env.var_non_empty(var)
+    let requested=if configured is .Some(p) {p.clone()}else{std.sys.which(name,.BinaryOnly) ?? fail convert_fault("cannot find $name; set $var")}
+    let cwd=std.sys.Fs.resolve(".") ?? fail convert_fault("cannot resolve current directory")
+    let path=if requested.starts_with("/") {requested.clone()}else{std.path.join(cwd,requested)}
+    let image=std.sys.Fs.resolve(path) ?? fail convert_fault("cannot resolve tool: $path")
+    // Preserve argv[0] for multicall programs such as rustup's Cargo proxy.
+    ConvertTool{path,image:image.clone(),digest:convert_hash(image)?}
+}
+
+priv fn convert_child(tool:ConvertTool,cwd:str,args:Vec<str>) -> str needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+    if (try std.sys.Fs.resolve(tool.path)).ok()!=.Some(tool.image.clone()) || convert_hash(tool.image)?!=tool.digest {fail convert_fault("tool changed before invocation: ${tool.path}")}
+    let cmd=std.sys.command(tool.path)
+    cmd.cwd=cwd.clone()
+    cmd.args=args.clone()
+    let result=std.sys.run_bytes(cmd,536870912u64) ?? fail convert_fault("cannot run ${tool.path}")
+    if (try std.sys.Fs.resolve(tool.path)).ok()!=.Some(tool.image.clone()) || convert_hash(tool.image)?!=tool.digest {fail convert_fault("tool changed during invocation: ${tool.path}")}
+    if result.truncated || result.timed_out || result.spawn is .Some(_) || !(result.status is .Code{code:0u8}) {
+        if (try std.bytes.to_str(result.stderr.view_of())).ok() is .Some(message) {std.sys.Stdio.eprintln(message)}
+        fail convert_fault("process refused: ${tool.path}")
+    }
+    std.bytes.to_str(result.stdout.view_of()) ?? fail convert_fault("non-UTF-8 output: ${tool.path}")
+}
+
+priv fn convert_skip(name:str) -> bool {name==".git" || name==".blood" || name=="__pycache__"}
+priv fn convert_copy_tree(src:str,dst:str,depth:u64) needs {std.sys.Fs} fails {ConvertFault} {
+    if depth>96u64 {fail convert_fault("workspace directory nesting exceeds limit: $src")}
+    let listing=std.sys.Fs.list_lossless(src) ?? fail convert_fault("cannot list $src")
+    if listing.invalid.len()!=0 {fail convert_fault("non-UTF-8 workspace path: $src")}
+    for e in listing.entries {
+        if convert_skip(e.name) {continue}
+        if !valid_relative(e.name) {fail convert_fault("unsupported workspace path: $src/${e.name}")}
+        let from=std.path.join(src,e.name)
+        let to=std.path.join(dst,e.name)
+        let st=std.sys.Fs.lstat(from) ?? fail convert_fault("cannot stat $from")
+        if st.kind is .Dir {
+            std.sys.Fs.create_dir_mode(to,448u32) ?? fail convert_fault("cannot create $to")
+            convert_copy_tree(from,to,depth+1u64)?
+        }else if st.kind is .File {
+            let copied=std.sys.Fs.copy_file(from,to) ?? fail convert_fault("cannot copy $from")
+            if copied!=st.len {fail convert_fault("source file changed during stage: $from")}
+        }else{fail convert_fault("non-regular workspace input: $from")}
+    }
+}
+
+/// Discover the named entry with Surface alone. Do not request a facts report
+/// for a directory inventory, and do not infer a Blood binding from filenames.
+priv fn convert_find_entry(tool:ConvertTool,root:str,dir:str,rel:str,entry:str,mut hits:Vec<ConvertAnchor>) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+    let rows=std.sys.Fs.list(dir) ?? fail convert_fault("cannot list $dir")
+    for e in rows {
+        if convert_skip(e.name) || rel=="" && e.name=="std" {continue}
+        let path=if rel=="" {e.name.clone()}else{"$rel/${e.name}"}
+        let abs=std.path.join(root,path)
+        let st=std.sys.Fs.lstat(abs) ?? fail convert_fault("cannot stat $abs")
+        if st.kind is .Dir {convert_find_entry(tool,root,abs,path,entry,mut hits)?;continue}
+        if !e.name.ends_with(".blood") || e.name=="package.blood" || e.name=="workspace.blood" {continue}
+        let raw=convert_child(tool,root,[abs.clone(),path.clone()])?
+        let src=std.sys.Fs.read_text(abs) ?? fail convert_fault("cannot read staged source $path")
+        let report=surface_of(raw,src) ?? fail convert_fault("Surface identity refused: $path")
+        if report.file!=path {fail convert_fault("Surface file mismatch: $path")}
+        for decl in report.declarations {
+            if decl.kind=="fn" && full_name(decl)==entry && !needs_canonical(decl) {
+                hits.push(ConvertAnchor{file:path.clone(),start:decl.origin_start,end:decl.origin_end,display:entry.clone(),kind:"fn"})
+            }
+        }
+    }
+}
+
+priv fn convert_rows(doc:std.json.Value,key:str) -> Vec<std.json.Value> fails {ConvertFault} {
+    let row=doc.get_view(key) ?? fail convert_fault("missing compiler table: $key")
+    let .List{items}=row else{fail convert_fault("invalid compiler table: $key")}
+    [items[i].clone() for i in 0..items.len()]
+}
+
+priv fn convert_envelope(line:str,kind:str,file:str) -> str fails {ConvertFault} {
+    let head="{\"kind\":${std.json.encode(kind)},\"report\":"
+    if !line.starts_with(head) || !line.ends_with("}") {fail convert_fault("unexpected $kind batch envelope: $file")}
+    line[head.len()..line.len()-1u64].clone()
+}
+
+/// The closure initially needs only compiler definition contracts and
+/// references. Do not materialize all checked CFG tables twice.
+priv fn convert_facts_index(text:str,file:str) -> std.json.Value fails {ConvertFault} {
+    let cursor=std.json.Cursor.new(text)
+    if !((try cursor.kind()).ok() is .Some(.Object)) {fail convert_fault("facts report is not an object: $file")}
+    let seen=Set.new<str>()
+    let keys:buf<str>=std.buf.new<str>()
+    let values:buf<std.json.Value>=std.buf.new<std.json.Value>()
+    loop {
+        let next=(try cursor.next_field()).ok() ?? fail convert_fault("invalid facts JSON: $file")
+        let field=next ?? break
+        let key=(try field.key_str()).ok() ?? fail convert_fault("invalid facts key: $file")
+        if !seen.insert(key.clone()) {fail convert_fault("duplicate facts table $key: $file")}
+        if key=="source_file" || key=="source_sha256" || key=="compiler_sha" || key=="version" || key=="schema" || key=="contracts" || key=="references" {
+            let value=(try field.value.decode<std.json.Value>()).ok() ?? fail convert_fault("invalid facts field $key: $file")
+            keys.push(move key)
+            values.push(move value)
+        }
+    }
+    if !cursor.at_end() {fail convert_fault("trailing facts input: $file")}
+    .Object{keys:move keys,values:move values}
+}
+
+priv fn convert_fact_pair(syntax:ConvertTool,root:str,out:str,file:str,n:u64,source_sha:str,facts_line:str,syntax_line:str) -> ConvertFacts needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+    let source=std.path.join(root,file)
+    let st=convert_child(syntax,root,[source.clone(),file.clone()])?
+    let ft=convert_envelope(facts_line,"facts",file)?
+    let doc=convert_facts_index(ft,file)?
+    let syn=(try std.json.decode<std.json.Value>(st)).ok() ?? fail convert_fault("invalid Surface JSON: $file")
+    let paired=(try std.json.decode<std.json.Value>(convert_envelope(syntax_line,"syntax",file)?)).ok() ?? fail convert_fault("invalid paired Surface JSON: $file")
+    if jstr(doc,"source_file")!=file || jstr(doc,"source_sha256")!=source_sha || jstr(doc,"compiler_sha")!="c3b7430d145ebedb7248e0b92a86780d14c8c211" || jnum(doc,"version")!=.Some(1u64) || jnum(doc,"schema")!=.Some(2u64) || jstr(syn,"file")!=file || jstr(syn,"source_sha256")!=source_sha || jstr(paired,"file")!=file || jstr(paired,"source_sha256")!=source_sha || convert_hash(source)?!=source_sha {
+        fail convert_fault("reader provenance mismatch: $file")
+    }
+    let syn_path="$out/syntax-$n.json"
+    let facts_path="$out/facts-$n.json"
+    std.sys.Fs.write_atomic(syn_path,st) ?? fail convert_fault("cannot write $syn_path")
+    std.sys.Fs.write_atomic(facts_path,ft) ?? fail convert_fault("cannot write $facts_path")
+    ConvertFacts{contracts:convert_rows(doc,"contracts")?,references:convert_rows(doc,"references")?,input:WorkspaceInput{relative:file.clone(),source,syntax:syn_path,facts:facts_path,syntax_sha256:sha_text(st),facts_sha256:sha_text(ft)}}
+}
+
+priv fn convert_batch(syntax:ConvertTool,facts:ConvertTool,root:str,out:str,paths:Vec<str>,offset:u64,mut files:Vec<WorkspaceInput>,mut loaded:Map<str,ConvertFacts>) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+    let args:Vec<str>=[root.clone(),"$out/db-$offset","--batch"]
+    let hashes:Vec<str>=[]
+    for path in paths {
+        hashes.push(convert_hash(std.path.join(root,path))?)
+        args.push(path.clone())
+    }
+    let evidence=convert_child(facts,root,args)?
+    let lines=std.text.split(evidence,"\n")
+    let count=2u64*paths.len()
+    if lines.len()!=count && (lines.len()!=count+1u64 || lines[count]!="") {fail convert_fault("unexpected facts batch envelope count")}
+    for i in 0..paths.len() {
+        let file=paths[i]
+        let report=convert_fact_pair(syntax,root,out,file,offset+i,hashes[i],lines[2u64*i],lines[2u64*i+1u64])?
+        files.push(report.input.clone())
+        let _=loaded.insert(file.clone(),move report)
+    }
+}
+
+priv fn convert_id(row:std.json.Value) -> Option<(u64,u64)> {
+    .Some((jnum(row,"id_hi") ?? return .None,jnum(row,"id_lo") ?? return .None))
+}
+
+priv fn convert_reference(root:str,row:std.json.Value,origin:str) -> ConvertAnchor fails {ConvertFault} {
+    let file=jstr(row,"file")
+    let relative=if file.starts_with("$root/") {file[root.len()+1u64..file.len()].clone()}else{file.clone()}
+    let start=jnum(row,"start") ?? fail convert_fault("$origin: resolved definition has no source start (${jstr(row,"name")})")
+    let end=jnum(row,"end") ?? fail convert_fault("$origin: resolved definition has no source end (${jstr(row,"name")})")
+    if jstr(row,"status")!="item_anchor" || !valid_relative(relative) || !relative.ends_with(".blood") || start>=end {
+        fail convert_fault("$origin: resolved definition is outside the staged source (${jstr(row,"name")})")
+    }
+    let display=jstr(row,"name")
+    let kind=jstr(row,"kind")
+    if display=="" || kind=="" {fail convert_fault("$origin: resolved definition has no display identity or kind")}
+    ConvertAnchor{file:relative,start,end,display,kind}
+}
+
+priv fn convert_manifest(syntax:ConvertTool,facts:ConvertTool,root:str,out:str,entry:ConvertAnchor,workspace_sha256:str) -> (InputManifest,Set<(str,u64,u64)>) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+    let queue:Vec<ConvertAnchor>=[entry.clone()]
+    let anchors=Map.new<(str,u64,u64),(str,str)>()
+    let ids=Map.new<(u64,u64),(str,u64,u64)>()
+    let loaded=Map.new<str,ConvertFacts>()
+    let files:Vec<WorkspaceInput>=[]
+    let i=0u64
+    while i<queue.len() {
+        let a=queue[i].clone()
+        i+=1u64
+        let anchor=(a.file.clone(),a.start,a.end)
+        let loc="${a.file}:${a.start}-${a.end}"
+        let claim=(a.display.clone(),a.kind.clone())
+        if anchors.get_cloned(anchor) is .Some(previous) {
+            if previous!=claim {fail convert_fault("$loc: conflicting compiler references to definition anchor")}
+            continue
+        }
+        let _=anchors.insert(anchor.clone(),claim)
+        if !loaded.contains(a.file) {
+            // Reuse one compiler query session for the currently discovered
+            // frontier only. An unrelated workspace file never enters it.
+            let paths:Vec<str>=[a.file.clone()]
+            let seen=Set.new<str>()
+            let _=seen.insert(a.file.clone())
+            for j in i..queue.len() {
+                if paths.len()>=8u64 {break}
+                let f=queue[j].file
+                if !loaded.contains(f) && seen.insert(f.clone()) {paths.push(f.clone())}
+            }
+            convert_batch(syntax,facts,root,out,paths,files.len(),mut files,mut loaded)?
+        }
+        let report=loaded.get_view(a.file) ?? fail convert_fault("$loc: required facts report missing")
+        let contracts=report.contracts
+        let matched=Vec.new<std.json.Value>()
+        for row in contracts {
+            if jstr(row,"file")==a.file && jnum(row,"end")==.Some(a.end) && jnum(row,"start")==.Some(a.start) {
+                matched.push(row.clone())
+            }
+        }
+        if matched.len()!=1 {fail convert_fault("$loc: required definition lacks a unique compiler contract")}
+        let identity=convert_id(matched[0]) ?? fail convert_fault("$loc: missing compiler definition id")
+        if ids.contains(identity) && ids.get_cloned(identity)!=.Some(anchor.clone()) {fail convert_fault("$loc: compiler definition id has contradictory source anchors")}
+        let _=ids.insert(identity,anchor)
+        let name=jstr(matched[0],"caller")
+        let owners=[jstr(r,"caller") for r in contracts if jstr(r,"caller")==name]
+        if name!=a.display || jstr(matched[0],"kind")!=a.kind || owners.len()!=1 {
+            fail convert_fault("$loc: ambiguous compiler reference owner")
+        }
+        for row in report.references {
+            if jstr(row,"caller")==name {queue.push(convert_reference(root,row,loc)?)}
+        }
+    }
+    let cone=Set.new<(str,u64,u64)>()
+    for key in anchors.keys_view() {let _=cone.insert(key.clone())}
+    let manifest=InputManifest{version:1u64,workspace_root:root.clone(),workspace_sha256:workspace_sha256.clone(),exporter_sha256:facts.digest.clone(),semantic_exporter_sha256:facts.digest.clone(),syntax_exporter_sha256:syntax.digest.clone(),files}
+    (move manifest,move cone)
+}
+
+/// Cargo uses ExitCode to retain the Blood u8 exit status, without converting
+/// the function body's semantics to process termination at each return site.
+priv fn append_entry_wrapper(mut rust:str,d:heme_b2r_wire.Decl,source:heme_b2r_wire.SurfaceReport,name:str) -> bool {
+    if d.kind!="fn" || d.params.len()!=0 || d.generic_count!=0 || d.has_needs || d.has_fails || name=="" || name=="main" {return false}
+    if d.ret is .Some(id) {
+        if id>=source.types.len() {return false}
+        let t=source.types[id]
+        if t.kind=="path" && t.name=="u8" && t.children.len()==0 {
+            rust.push("fn main() -> std::process::ExitCode { std::process::ExitCode::from($name()) }\n")
+            return true
+        }
+        if t.kind!="unit" {return false}
+    }
+    rust.push("fn main() { $name(); }\n")
+    true
+}
+
+priv fn convert_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Env,std.sys.Stdio} fails {ConvertFault} {
+    let project=std.sys.Fs.resolve(options.project) ?? fail convert_fault("cannot resolve PROJECT")
+    let out=std.sys.Fs.resolve(options.out) ?? fail convert_fault("cannot resolve output directory")
+    if out==project || out.starts_with("$project/") {fail convert_fault("output must be outside the source workspace")}
+    if (std.sys.Fs.exists(out) ?? fail convert_fault("cannot inspect output path")) {fail convert_fault("output already exists: $out")}
+    let compiler=convert_tool("BLOOD2RS_BLOOD","blood")?
+    let version=convert_child(compiler,project,["--version"])?
+    if !(version=="blood 0.0.28\n" || version.starts_with("blood 0.0.28 ")) {fail convert_fault("Blood 0.0.28 is required")}
+    let syntax=convert_tool("BLOOD2RS_SYNTAX","blood-syntax")?
+    let facts=convert_tool("BLOOD2RS_FACTS","blood-facts")?
+    std.sys.Fs.create_dir_mode(out,448u32) ?? fail convert_fault("cannot create fresh output directory: $out")
+    let stage="$out/.blood2rs"
+    let root="$stage/workspace"
+    std.sys.Fs.make_dir_all(root) ?? fail convert_fault("cannot create staging directory")
+    let before=workspace_digest(project) ?? fail convert_fault("cannot hash source workspace")
+    convert_copy_tree(project,root,0u64)?
+    if workspace_digest(project)!=.Some(before.clone()) || workspace_digest(root)!=.Some(before.clone()) {fail convert_fault("source workspace changed during stage")}
+    if !(std.sys.Fs.exists("$root/std") ?? fail convert_fault("cannot inspect staged std")) {
+        let std_path=std.sys.Env.var_non_empty("BLOOD2RS_STD") ?? fail convert_fault("set BLOOD2RS_STD to the pinned std directory")
+        let std_root=std.sys.Fs.resolve(std_path) ?? fail convert_fault("cannot resolve pinned std directory")
+        if out==std_root || out.starts_with("$std_root/") {fail convert_fault("output must be outside the pinned std directory")}
+        let std_sha=workspace_digest(std_root) ?? fail convert_fault("cannot hash pinned std")
+        std.sys.Fs.create_dir_mode("$root/std",448u32) ?? fail convert_fault("cannot create staged std directory")
+        convert_copy_tree(std_root,"$root/std",0u64)?
+        if workspace_digest("$root/std")!=.Some(std_sha.clone()) || workspace_digest(std_root)!=.Some(std_sha) {fail convert_fault("pinned std changed during stage")}
+    }
+    let work=workspace_digest(root) ?? fail convert_fault("cannot hash staged workspace")
+    let hits:Vec<ConvertAnchor>=[]
+    convert_find_entry(syntax,root,root,"",options.entry,mut hits)?
+    if hits.len()!=1 {fail convert_fault("expected a unique entry ${options.entry}; found ${hits.len()} Surface declarations")}
+    let (manifest,cone)=convert_manifest(syntax,facts,root,stage,hits[0],work)?
+    std.sys.Fs.create_dir_mode("$out/src",448u32) ?? fail convert_fault("cannot create Cargo source directory")
+    let audit="$out/audit.json"
+    let result=run_workspace_input(manifest,"$out/src/main.rs",["${hits[0].file}::${options.entry}"],false,false,audit,.Some(cone))
+    if result!=0u8 {return result}
+    let txt=std.sys.Fs.read_text(audit) ?? fail convert_fault("cannot read emission receipt")
+    let doc=(try std.json.decode<std.json.Value>(txt)).ok() ?? fail convert_fault("invalid emission receipt")
+    let cargo_manifest="[package]\nname = \"blood2rs-output\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[workspace]\n\n[dependencies]\n"
+    for item in convert_rows(doc,"runtime_crates")? {
+        let .Str{value:name}=item else{fail convert_fault("invalid runtime dependency receipt")}
+        if name!="heme-rt" && name!="heme-math" {fail convert_fault("unrecognized runtime dependency $name")}
+        let repo=std.sys.Env.var_non_empty("BLOOD2RS_HEME") ?? fail convert_fault("set BLOOD2RS_HEME to locate the emitted runtime dependency $name")
+        let path=std.sys.Fs.resolve(std.path.join(repo,"crates/$name")) ?? fail convert_fault("cannot resolve runtime dependency $name")
+        if !valid_relative(path[1..path.len()]) {fail convert_fault("unsupported runtime dependency path: $path")}
+        cargo_manifest.push("$name = { path = ${std.json.encode(path)} }\n")
+    }
+    std.sys.Fs.write_atomic("$out/Cargo.toml",cargo_manifest) ?? fail convert_fault("cannot write Cargo manifest")
+    if options.build {
+        let cargo=convert_tool("BLOOD2RS_CARGO","cargo")?
+        let _=convert_child(cargo,out,["build","--offline","--manifest-path","$out/Cargo.toml"])?
+    }
+    0u8
+}
+
+priv fn run_convert(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Env,std.sys.Stdio} {
+    let options=read_convert_options(args) ?? return invalid("usage: blood2rs convert PROJECT --entry NAME --out DIR [--build]")
+    try {convert_project(options)?}catch{ConvertFault{reason}=>invalid(reason)}
+}
