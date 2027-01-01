@@ -1,5 +1,7 @@
 //! The closed program's two-word callable value. This is not a Rust closure.
 
+use crate::P;
+
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FnValue {
@@ -21,9 +23,28 @@ impl FnValue {
     }
 }
 
+/// Initialize the native task packet frame and return its payload address.
+/// The native pool obtains the payload size from the word immediately before it.
+/// `payload_at` and `size` come from the target's checked task-packet plan; callers
+/// populate the capture cells at their recorded offsets before publishing the packet.
+pub fn task_packet_payload<const N: usize>(
+    frame: P<[u8; N]>,
+    payload_at: usize,
+    size: u64,
+) -> P<()> {
+    assert!(payload_at >= 8 && payload_at <= N && size <= (N - payload_at) as u64);
+    // SAFETY: The checked stack closure supplies a live writable frame of N
+    // bytes. Zero is valid for each storage byte; typed fields are initialized
+    // by the caller before any field read or publication.
+    unsafe { frame.as_raw().cast::<u8>().write_bytes(0, N) };
+    frame.project::<u64>(payload_at - 8).write(size);
+    frame.project(payload_at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Slot;
 
     #[test]
     fn callable_header_preserves_code_and_environment_words() {
@@ -48,5 +69,42 @@ mod tests {
         let thunk: fn(*mut (), i64) -> i64 = v.thunk();
         assert_eq!(thunk(v.env, 40), 42);
         assert_eq!(thunk(core::ptr::null_mut(), 40), 41);
+    }
+
+    #[test]
+    fn indirect_thunk_reads_a_capture_table_and_keeps_inout_identity() {
+        fn add_capture(env: *mut (), destination: P<u16>) -> u16 {
+            let table = P::from_raw(env.cast::<*mut ()>());
+            let captured = P::from_raw(table.read().cast::<u16>()).read();
+            let previous = destination.read();
+            destination.write(previous + captured);
+            previous
+        }
+
+        let captured = Slot::with(5u16);
+        let table = Slot::with([captured.ptr().as_raw().cast::<()>()]);
+        let destination = Slot::with(7u16);
+        let value = FnValue {
+            code: add_capture as *const (),
+            env: table.ptr().as_raw().cast(),
+        };
+        let call: fn(*mut (), P<u16>) -> u16 = value.thunk();
+        assert_eq!(call(value.env, destination.ptr()), 7);
+        assert_eq!(destination.ptr().read(), 12);
+    }
+
+    #[test]
+    fn task_packet_places_its_size_immediately_before_an_aligned_payload() {
+        #[derive(Clone, Copy)]
+        #[repr(C, align(16))]
+        struct Storage([u8; 48]);
+
+        let frame = Slot::<Storage>::uninit();
+        let bytes = frame.ptr().project::<[u8; 48]>(0);
+        let payload = task_packet_payload(bytes, 16, 32);
+        assert_eq!(payload.as_raw().addr(), frame.ptr().as_raw().addr() + 16);
+        assert_eq!(bytes.project::<u64>(8).read(), 32);
+        assert_eq!(bytes.project::<u64>(0).read(), 0);
+        assert_eq!(payload.project::<[u8; 32]>(0).read(), [0; 32]);
     }
 }

@@ -1,6 +1,7 @@
-//! Program-mode BIR step deadlines. The checked step cone decides which code
-//! charges, and the generated return and interrupt edges restore their frames.
+//! Program-mode BIR budgets. The checked step cone decides which code charges,
+//! and the generated return and interrupt edges restore their deadlines.
 
+use crate::P;
 use core::cell::Cell;
 
 std::thread_local! {
@@ -68,9 +69,58 @@ impl StepFrame {
     }
 }
 
+/// A saved heap-allocation or buffer-copy deadline in the shared runtime state.
+pub struct Deadline {
+    cell: P<u64>,
+    saved: u64,
+}
+
+impl Deadline {
+    pub fn narrow(counter: P<u64>, deadline: P<u64>, limit: u64) -> Self {
+        let saved = deadline.read();
+        deadline.write(saved.min(counter.read().saturating_add(limit)));
+        Self {
+            cell: deadline,
+            saved,
+        }
+    }
+
+    pub fn leave(self) {
+        self.cell.write(self.saved);
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::StepFrame;
+    use super::{Deadline, StepFrame};
+    use crate::Slot;
+
+    #[test]
+    fn nested_runtime_deadlines_never_restore_the_counter() {
+        let counter_slot = Slot::with(10);
+        let counter = counter_slot.ptr();
+        let deadline_slot = Slot::with(20);
+        let deadline = deadline_slot.ptr();
+        let outer = Deadline::narrow(counter, deadline, 4);
+        assert_eq!(deadline.read(), 14);
+        counter.write(12);
+        let inner = Deadline::narrow(counter, deadline, 10);
+        assert_eq!(deadline.read(), 14);
+        inner.leave();
+        assert_eq!(deadline.read(), 14);
+        outer.leave();
+        assert_eq!(deadline.read(), 20);
+        assert_eq!(counter.read(), 12);
+    }
+
+    #[test]
+    fn runtime_deadline_uses_saturating_counter_arithmetic() {
+        let counter = Slot::with(u64::MAX - 1);
+        let deadline = Slot::with(u64::MAX - 2);
+        let frame = Deadline::narrow(counter.ptr(), deadline.ptr(), 5);
+        assert_eq!(deadline.ptr().read(), u64::MAX - 2);
+        frame.leave();
+    }
 
     #[test]
     fn nested_deadlines_charge_the_parent_for_inherited_work() {
