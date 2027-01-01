@@ -21,9 +21,9 @@ priv fn place_graph_refusal(doc:std.json.Value,mut g:NativePlaceGraph,file:str,s
     ""
 }
 
-pub struct BodyImportRefusal {pub start:u64,pub end:u64,pub reason:str}
+pub struct BodyImportRefusal {pub start:u64,pub end:u64,pub reason:str,pub legacy_error:str}
 
-priv fn quarantine_body_address(mut ix:SemanticIndex,source:heme_b2r_wire.SurfaceReport,who:str,why:str,bias:u64,site:Option<(u64,u64)>=.None) -> bool {
+priv fn quarantine_body_address(mut ix:SemanticIndex,source:heme_b2r_wire.SurfaceReport,who:str,why:str,legacy_error:str,bias:u64,site:Option<(u64,u64)>=.None) -> bool {
     if !ix.isolate_body_import || who=="" {return false}
     let key=caller_identity(source.file,who)
     let header=ix.headers.get_view(key) ?? return false
@@ -37,7 +37,7 @@ priv fn quarantine_body_address(mut ix:SemanticIndex,source:heme_b2r_wire.Surfac
     }
     let (start,end)=found ?? return false
     if !ix.refused_bodies.contains(key) {
-        let _=ix.refused_bodies.put(key.clone(),BodyImportRefusal{start:start+bias,end:end+bias,reason:why.clone()})
+        let _=ix.refused_bodies.put(key.clone(),BodyImportRefusal{start:start+bias,end:end+bias,reason:why.clone(),legacy_error:legacy_error.clone()})
     }
     let _=ix.callers.remove(key)
     true
@@ -47,7 +47,7 @@ priv fn quarantine_body(mut ix:SemanticIndex,source:heme_b2r_wire.SurfaceReport,
     let who=jstr(row,"caller")
     let body=jstr(row,"body")
     if jstr(row,"file")!=source.file || !valid_body(who,body) {return false}
-    quarantine_body_address(mut ix,source,who,"$why ($body)",bias)
+    quarantine_body_address(mut ix,source,who,"$why ($body)","facts identity mismatch ${source.file}",bias)
 }
 
 /// Import only validated dispatches. A site with incompatible proof cannot
@@ -56,8 +56,10 @@ priv fn import_scoped_std_view_calls(source:heme_b2r_wire.SurfaceReport,bias:u64
     loop {
         let site=import_std_view_calls(source.file,mut ix) ?? return .None
         if site.start<bias || site.end<bias {return .Some(site.clone())}
-        let span=(site.start-bias,site.end-bias)
-        if !quarantine_body_address(mut ix,source,site.caller,"invalid checked call evidence for ${site.definition}",bias,.Some(span)) {
+        let lo=site.start-bias
+        let hi=site.end-bias
+        let why="invalid checked call evidence for ${site.definition}"
+        if !quarantine_body_address(mut ix,source,site.caller,why,"${source.file}:$lo..$hi: $why",bias,.Some((lo,hi))) {
             return .Some(site.clone())
         }
     }

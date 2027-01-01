@@ -29,6 +29,7 @@ pub struct Output {
     pub abstract_template_declarations:Vec<str>
     pub heap_counter_tests:Vec<str>
     pub dependency_edges:Vec<(str,str)>
+    pub first_import_error:str
     pub failure_value_clones:u64=0u64
 }
 priv struct AbstractCapability {
@@ -3748,6 +3749,7 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
     init_names(mut s)
     let rust="// Blood-native blood2rs output; compiler-checked source, supported subset.\n#![forbid(unsafe_code)]\n#![allow(unused_mut, unused_parens, non_snake_case)]\n"
     let emitted:Vec<str>=[]
+    let first_import_error=""
     for root in roots {
         if lookup_root(s,root) is .Some(id) {enqueue(mut s,id)}
         else {s.errors.push(Diagnostic{item:root.clone(),start:0,end:0,reason:"root missing or ambiguous"})}
@@ -3758,6 +3760,7 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
         let d=s.source.declarations[s.queue[i]].clone()
         if track_dependency_edges {s.active_declaration=.Some(d.id)}
         if s.semantics.refused_bodies.get_cloned(caller_identity(d.origin_file,full_name(d))) is .Some(failed) {
+            if first_import_error=="" {first_import_error=failed.legacy_error.clone()}
             s.errors.push(Diagnostic{item:decl_label(s,d),start:failed.start,end:failed.end,reason:"compiler facts refused: ${failed.reason}"})
             i+=1u64;continue
         }
@@ -3807,5 +3810,5 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
     if s.uses_math {runtime_crates.push("heme-math")}
     if s.uses_rt {runtime_crates.push("heme-rt")}
     let dependency_edges=[(decl_label(s,s.source.declarations[a]),decl_label(s,s.source.declarations[b])) for (a,b) in s.dependency_edges.items_view()]
-    Output{rust,selected:[decl_label(s,s.source.declarations[id]) for id in s.queue],emitted,diagnostics:s.errors.clone(),runtime_crates,test_budgets:s.test_budgets.clone(),abstract_template_declarations:s.abstract_emitted.clone(),heap_counter_tests:s.heap_counter_tests.clone(),dependency_edges,failure_value_clones:s.failure_value_clones}
+    Output{rust,selected:[decl_label(s,s.source.declarations[id]) for id in s.queue],emitted,diagnostics:s.errors.clone(),runtime_crates,test_budgets:s.test_budgets.clone(),abstract_template_declarations:s.abstract_emitted.clone(),heap_counter_tests:s.heap_counter_tests.clone(),dependency_edges,first_import_error,failure_value_clones:s.failure_value_clones}
 }
