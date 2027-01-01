@@ -3074,7 +3074,7 @@ priv fn load_headers(doc:std.json.Value,file:str,src:str,mut ix:SemanticIndex) -
     let seen=Set.new<str>()
     for item in items.view_of() {
         let kind=jstr(item,"kind")
-        if kind!="fn" && kind!="service" && kind!="const" {continue}
+        if kind!="fn" && kind!="service" && kind!="const" && kind!="test" {continue}
         let key=caller_identity(file,jstr(item,"caller"))
         if !seen.insert(key.clone()) {return false}
         // Unknown or open contracts do not become trusted header receipts.
