@@ -21,10 +21,14 @@ priv fn rust_bir_trap_text(u: RustBirUnit, origin: Option<u32>, kind: compiler.B
     "blood trap: $label in ${u.blame} $detail"
 }
 
-priv fn rust_bir_trap(u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) -> str {
+priv fn rust_bir_trap_message(u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) -> str {
     let text = rust_bir_trap_text(u, origin, kind)
     if kind is .Utf8Boundary { text.push("\n${compiler.TRAP_UTF8_HINT.text.trim_end()}") }
-    "blood_trap(${rust_bir_quote(text)})"
+    rust_bir_quote(text)
+}
+
+priv fn rust_bir_trap(u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) -> str {
+    "blood_trap(${rust_bir_trap_message(u, origin, kind)})"
 }
 
 priv fn rust_bir_trap_term(mut out: str, u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) {
