@@ -88,18 +88,7 @@ priv fn bad(mut s: State, a: u64, b: u64, why: str) -> Option<str> {
     .None
 }
 priv fn ident(raw: str) -> Option<str> {
-    if raw == "" { return .None }
-    let a = raw.byte(0)
-    if !(a == '_' || std.text.is_ascii_alpha(a)) { return .None }
-    for i in 1..raw.len() {
-        let b = raw.byte(i)
-        if !(b == '_' || std.text.is_ascii_alpha(b) || std.text.is_ascii_digit(b)) { return .None }
-    }
-    match raw {
-        "self" | "Self" | "super" | "crate" => .None
-        "type" | "match" | "fn" | "move" | "mut" | "ref" | "use" | "mod" | "struct" | "enum" | "impl" | "trait" | "loop" | "for" | "in" | "while" | "if" | "else" | "return" | "break" | "continue" | "const" | "static" | "pub" | "let" | "async" | "await" | "dyn" | "extern" | "unsafe" | "where" | "as" | "yield" | "try" | "gen" => .Some("r#$raw")
-        _ => .Some(raw.clone())
-    }
+    lower_rust_ident(raw)
 }
 priv fn flat(raw: str) -> Option<str> {
     let pieces = std.text.split(raw,".")
@@ -107,7 +96,7 @@ priv fn flat(raw: str) -> Option<str> {
     for p in pieces {
         let n = ident(p) ?? return .None
         if out != "" { out.push("__") }
-        if pieces.len()>1 && n.starts_with("r#") {out.push(n[2..n.len()])} else {out.push(n)}
+        out.push(if pieces.len()>1 {rust_ident_component(n)}else{n.clone()})
     }
     .Some(out)
 }
@@ -152,7 +141,7 @@ priv fn init_names(mut s:State) {
         let full=full_name(d)
         let rn=if base=="" {""} else if counts.get_cloned(base)==.Some(1u64) {base.clone()} else {
             let path=if d.kind=="test" {"test_harness"}else{flat(full) ?? ""}
-            if path=="" {""} else {"b2r_${d.id}__$path"}
+            if path=="" {""} else {"b2r_${d.id}__${rust_ident_component(path)}"}
         }
         s.rust_names.push(rn.clone())
         if !needs_canonical(d) {
