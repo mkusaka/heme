@@ -13,6 +13,10 @@ priv struct ConvertFacts {
     references:Vec<std.json.Value>
     input:WorkspaceInput
 }
+@derive(std.Json)
+priv struct EntrySurfaceDecl {kind:str,name:str,ns:str,canonical:str="",start:u64,end:u64}
+@derive(std.Json)
+priv struct EntrySurfaceReport {version:u64,file:str,source_bytes:u64,source_sha256:str,declarations:Vec<EntrySurfaceDecl>}
 
 priv fn read_convert_options(args:Vec<str>) -> Option<ConvertOptions> {
     if args.len()<2 || args[1].starts_with("-") {return .None}
@@ -97,12 +101,25 @@ priv fn convert_find_entry(tool:ConvertTool,root:str,dir:str,rel:str,entry:str,m
         if !e.name.ends_with(".blood") || e.name=="package.blood" || e.name=="workspace.blood" {continue}
         let raw=convert_child(tool,root,[abs.clone(),path.clone()])?
         let src=std.sys.Fs.read_text(abs) ?? fail convert_fault("cannot read staged source $path")
-        let report=surface_of(raw,src) ?? fail convert_fault("Surface identity refused: $path")
-        if report.file!=path {fail convert_fault("Surface file mismatch: $path")}
+        // Discovery is not lowering. Rejecting a body arena of an unrelated
+        // declaration here would make the entry depend on unrelated syntax.
+        // Full Surface validation is still mandatory on selected sources.
+        let report=(try std.json.decode<EntrySurfaceReport>(raw)).ok() ?? fail convert_fault("Surface declaration index refused: $path")
+        if report.version!=1u64 || report.file!=path || report.source_bytes!=src.len() || report.source_sha256!=sha_text(src) {
+            fail convert_fault("Surface source identity refused: $path")
+        }
         for decl in report.declarations {
-            if decl.kind=="fn" && full_name(decl)==entry && !needs_canonical(decl) {
-                hits.push(ConvertAnchor{file:path.clone(),start:decl.origin_start,end:decl.origin_end,display:entry.clone(),kind:"fn"})
+            if decl.kind!="fn" {continue}
+            let qualified=decl.canonical.clone()
+            if qualified=="" {
+                if decl.ns=="" || decl.name.starts_with("${decl.ns}.") {qualified=decl.name.clone()}
+                else if !decl.name.contains(".") {qualified="${decl.ns}.${decl.name}"}
             }
+            if qualified!=entry {continue}
+            if decl.start>=decl.end || !valid_boundary(src,decl.start) || !valid_boundary(src,decl.end) {
+                fail convert_fault("$path:${decl.start}-${decl.end}: invalid entry declaration anchor")
+            }
+            hits.push(ConvertAnchor{file:path.clone(),start:decl.start,end:decl.end,display:entry.clone(),kind:"fn"})
         }
     }
 }
