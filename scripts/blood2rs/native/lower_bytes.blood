@@ -17,7 +17,7 @@ pub fn bytes_view_rule(definition:str) -> Option<StdViewRule> {
 
 /// AsRef accepts both byte slices and the UTF-8 text source of an implicit
 /// checked conversion to a byte slice, without copying either operand.
-priv fn byte_ref(arg:str) -> str {"::core::convert::AsRef::<[u8]>::as_ref(&($arg))"}
+pub fn byte_ref(arg:str) -> str {"::core::convert::AsRef::<[u8]>::as_ref(&($arg))"}
 
 pub fn lower_bytes_view(definition:str,args:Vec<str>) -> Option<str> {
     match definition {

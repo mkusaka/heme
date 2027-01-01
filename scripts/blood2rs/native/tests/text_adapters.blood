@@ -27,6 +27,13 @@ pub fn equals_bytes(a: [u8], b: [u8]) -> bool { std.bytes.eq(a, b) }
 pub fn prefix_bytes(a: [u8], b: [u8]) -> bool { std.bytes.starts_with(a, b) }
 pub fn suffix_bytes(a: [u8], b: [u8]) -> bool { std.bytes.ends_with(a, b) }
 
+pub fn signed_default(s: str, fallback: i64) -> i64 { std.num.parse_i64(s) ?? fallback }
+pub fn signed_bytes_default(b: [u8], fallback: i64) -> i64 { std.num.parse_i64_bytes(b) ?? fallback }
+pub fn radix_default(s: str, radix: u8, fallback: i64) -> i64 { std.num.parse_i64_radix(s, radix) ?? fallback }
+pub fn small_unsigned_default(s: str, fallback: u8) -> u8 { std.num.parse_u8(s) ?? fallback }
+pub fn float_default(s: str, fallback: f32) -> f32 { std.num.parse_f32(s) ?? fallback }
+pub fn bool_default(s: str, fallback: bool) -> bool { std.num.parse_bool(s) ?? fallback }
+
 pub fn main() -> u8 { 0u8 }
 
 test "owned split preserves empty fields and does not split on the empty separator" {
@@ -75,4 +82,17 @@ test "byte views preserve content and UTF-8 validity" {
     assert equals_bytes([0u8, 255u8], [0u8, 255u8]) && !equals_bytes([0u8], [0u8, 1u8])
     assert prefix_bytes([0u8, 255u8], [0u8]) && !prefix_bytes([0u8], [0u8, 255u8])
     assert suffix_bytes([0u8, 255u8], [255u8]) && suffix_bytes([0u8], [])
+}
+
+test "numeric parser failures select the caller's fallback" {
+    assert signed_default("-9223372036854775808", 7) == i64.MIN
+    assert signed_default("9223372036854775808", 7) == 7
+    assert signed_default(" 12", 7) == 7
+    assert signed_bytes_default([45u8, 49u8, 50u8], 9) == -12
+    assert signed_bytes_default([255u8], 9) == 9
+    assert radix_default("-ff", 16, 7) == -255
+    assert radix_default("z", 36, 7) == 35 && radix_default("2", 2, 7) == 7
+    assert small_unsigned_default("+255", 0) == 255 && small_unsigned_default("256", 17) == 17
+    assert float_default("1.25", 3.5) == 1.25 && float_default("1.25_", 3.5) == 3.5
+    assert bool_default("true", false) && !bool_default("TRUE", false) && bool_default("TRUE", true)
 }

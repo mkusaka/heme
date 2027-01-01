@@ -1,5 +1,6 @@
 /// Import authority shared by standard-library functions with read-only operands
-/// and no returned view, forwarded failure or ambient capability.
+/// and no returned view, forwarded failure or ambient capability. Local
+/// failures are retained as the exact checked set for the fallible emitter.
 namespace heme_b2r_native
 
 pub struct StdViewRule {
@@ -7,6 +8,7 @@ pub struct StdViewRule {
     pub result:str
     pub rust_result:str
     pub args:Vec<str>
+    pub failures:Vec<str>=[]
     pub uses_rt:bool=false
 }
 
@@ -23,7 +25,8 @@ pub struct StdViewCallReceipt {
 
 pub fn std_view_rule(definition:str) -> Option<StdViewRule> {
     if text_rule(definition) is .Some(rule) {return .Some(rule)}
-    bytes_view_rule(definition)
+    if bytes_view_rule(definition) is .Some(rule) {return .Some(rule)}
+    numeric_parse_view_rule(definition)
 }
 
 pub fn lower_std_view(definition:str,args:Vec<str>) -> Option<str> {
@@ -52,8 +55,10 @@ priv fn checked_std_view_call(ix:SemanticIndex,file:str,who:str,start:u64,end:u6
     let checked=c ?? return .None
     let typed=t ?? return .None
     if !local_loan_same_op(typed,checked) || checked.status!="exact" || checked.callee_kind!="slot" || checked.callee!=definition ||
-       checked.definition!=definition || checked.member is .Some(_) || checked.expr_id is .None || checked.fail_types!=.Some([]) ||
+       checked.definition!=definition || checked.member is .Some(_) || checked.expr_id is .None ||
        checked.ty!=rule.result || checked.arg_count!=.Some(rule.args.len()) {return .None}
+    let failures=checked.fail_types ?? return .None
+    if !same_failure_set(failures,rule.failures) {return .None}
     let slot=checked.slot ?? return .None
     let refs=ix.targets.get_view(caller_identity(file,who)) ?? return .None
     let targets=0u64
