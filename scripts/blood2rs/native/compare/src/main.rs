@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 use std::fs::{self, DirBuilder, File};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,8 @@ mod tests;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const DEADLINE: Duration = Duration::from_secs(120);
-const MAX_REPLY: u64 = 8 * 1024 * 1024;
+const MAX_REPLY: usize = 8 * 1024 * 1024;
+const REPLY_DEADLINE: Duration = Duration::from_secs(5);
 const TIMINGS: &[&str] = &[
     "summon_p50_us",
     "root_14q_sum_us",
@@ -188,15 +189,40 @@ const CASES: &[Case] = &[
 
 fn request(sock: &Path, text: &[u8]) -> Result<Vec<u8>> {
     let mut stream = UnixStream::connect(sock)?;
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_write_timeout(Some(REPLY_DEADLINE))?;
     stream.write_all(text)?;
     stream.write_all(b"\n")?;
+    read_reply(&mut stream, Instant::now() + REPLY_DEADLINE, MAX_REPLY)
+}
+
+fn read_reply(stream: &mut UnixStream, until: Instant, limit: usize) -> Result<Vec<u8>> {
+    stream.set_nonblocking(true)?;
     let mut out = Vec::new();
-    BufReader::new(stream.take(MAX_REPLY)).read_until(b'\n', &mut out)?;
+    let mut chunk = [0; 8192];
+    loop {
+        let left = until
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or("control response exceeded its total deadline")?;
+        let count = match stream.read(&mut chunk) {
+            Ok(count) => count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                sleep(left.min(Duration::from_millis(2)));
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if count == 0 {
+            break;
+        }
+        require(count <= limit - out.len(), "oversized control response")?;
+        out.extend_from_slice(&chunk[..count]);
+    }
+    let (last, payload) = out.split_last().ok_or("missing control response")?;
     require(
-        out.ends_with(b"\n"),
-        "missing or oversized control response",
+        *last == b'\n' && !payload.contains(&b'\n'),
+        "expected exactly one newline-framed control response",
     )?;
     Ok(out)
 }
