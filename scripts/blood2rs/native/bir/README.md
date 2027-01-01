@@ -20,7 +20,9 @@ The conversion command writes `main.rs` and compiles it with `rustc` into `progr
 ./corpus.sh "$SCRATCH/compiler/blood-bir" "$BLOOD_SRC/std" "$SCRATCH/corpus"
 ```
 
-The corpus runner tries every package, retains per-package conversion/replay logs, and returns nonzero on any refusal, build failure or behavioral mismatch. Optional package directory names select a subset.
+The corpus runner tries every package, retains per-package conversion/replay logs, and returns nonzero on any refusal, build failure or behavioral mismatch. Optional package directory names select a subset. Set `BLOOD_BIR_CORPUS_JOBS=2` with the scheduler enabled to try two independent packages at a time.
+
+`tests_mixed.sh` takes the same arguments as `tests.sh` and requires the combined route: nested aggregate layout, projected inout, text views, and growth and cleanup of an owned buffer. It is an acceptance probe, not an expected-refusal test.
 
 ## Whole-close coverage
 
