@@ -21,6 +21,33 @@
 - **準備・補助:** 初回のreader build recipe、従来のPython変換/検証入口、任意の独立照合ハーネスにはPythonが残ります。既存ログのnative検証 `--verify-paired` は再実行ではありません。詳細は [paired execution](native/stage/PAIRED_TEST_EXECUTION.md)。
 - 出力は全入力checkout・実行ファイルの親ディレクトリから外れた新規絶対パスにすること。未対応構文・型・capability/service/FFIや不正な証跡を黙殺しません。本アプリ起動や他環境の挙動等価を意味しません。
 
+### 0.1 追加のコンパイラ証跡・限定変換（明示選択の実験経路）
+
+通常の統合Stageは上の4範囲を対象とするままです。以下は最新mainに
+置かれた**別の実験用ソース・パッチと再現手順**で、通常入口から自動的に
+選ばれるわけではありません。
+
+- [インスタンス取得の高速化](experimental/compiler-facts/instance-perf/README.md)：
+  公式Bloodの固定ソースから隔離したreaderを構築し、O2／並列数を比較。
+- [実原本のorigin・全Link証跡・限定再取得](experimental/compiler-facts/instance-origin/README.md)：
+  別の固定readerと独立検証。全17,530 Link製品中、選定321件を独立確認。
+  残17,209件は未採取であり、変換失敗件数ではありません。
+- [実験版Blood製変換器](experimental/compiler-facts/instance-origin/consumer/README.md)：
+  既存変換器の固定ソースを新規ディレクトリに再構成して、厳密に対応する
+  パッチを適用します。[局所provide・ネストと依存](experimental/compiler-facts/instance-origin/consumer/local-provide/LOCAL_PROVIDE_V7_REPRODUCTION.md)、
+  [原本CLI・Glass/Accent・Onboarding](experimental/compiler-facts/instance-origin/consumer/multifile/README.md)、
+  [最新の一時借用・parse_u64既定値処理](experimental/compiler-facts/instance-origin/consumer/multifile/transient-fallible-view/README.md)が起点です。
+  追加の原本範囲で24固有宣言と850同条件判定を確認（上の452宣言との
+  重複除外なしには合算しません）。別合成fixtureは原本宣言数に含めません。
+  [最新の実験CI](https://github.com/mkusaka/heme/actions/runs/53133970136)は9サンプル中15 Rustテスト成功。
+  一時借用fixtureの同条件Rust oracleは別著作テストです。旧Rev3/R1の
+  拒否件数は当時の記録で、現在の全体変換失敗数ではありません。
+
+公式Bloodや既存runtimeの置換、原本・生成Rustの手編集、異版DBの再利用、
+拒否の回避は行いません。固定版・ツール・隔離DB・資源上限を各手順で
+確認してください。本体全体の変換・外部capability/FFI/実機等は未達です。
+実験専用CIは指定実験branchのみで起動し、通常mainのCIとは分離しています。
+
 以下の §1 以降は **旧v23 ZIPの再現方法と従来Python経路の実測記録** を保持する歴史的手順です。現行mainへの追加patch手順ではありません。統合Stageの通常入口とは混ぜないでください。
 
 ## 1. 旧v23 ZIPからの再現（従来経路）

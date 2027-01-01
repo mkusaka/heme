@@ -24,6 +24,47 @@ whole application, service/Instance/effect/FFI and host equivalence remain
 unverified. Use fresh outputs outside all source and toolchain inputs.
 A historical delivery patch ZIP is unnecessary for a current checkout.
 
+## Optional compiler-evidence and additional scoped conversion experiments
+
+The normal native Stage commands above are unchanged; their verified four
+scopes do not automatically use the later experimental producer or consumer
+patches. Start here if you need additional checked ownership, closed-instance,
+local provision or original CLI evidence:
+
+- [Closed-instance query performance](experimental/compiler-facts/instance-perf/README.md):
+  exact upstream pin, isolated patched compiler build, reproducible O2/worker
+  comparison and bounded static queries.
+- [Static origin inventory and focused replay](experimental/compiler-facts/instance-origin/README.md):
+  the newer separately patched reader, exact product admission and independent
+  proof/receipt reconstruction. Of 17,530 original Link products, 321 selected
+  products were independently checked; the other 17,209 are not classified
+  as conversion failures.
+- [Experimental native consumer](experimental/compiler-facts/instance-origin/consumer/README.md):
+  first reconstruct the exact emitter snapshot and apply only the documented
+  matching patches in a fresh separate source tree. See
+  [local provision](experimental/compiler-facts/instance-origin/consumer/local-provide/LOCAL_PROVIDE_V7_REPRODUCTION.md)
+  and [multi-file original CLI, presets and onboarding](experimental/compiler-facts/instance-origin/consumer/multifile/README.md),
+  including the latest [narrow transient text-view rule](experimental/compiler-facts/instance-origin/consumer/multifile/transient-fallible-view/README.md).
+  Each guide states the exact previous source and tool pins, verification
+  gates, actual outcomes and remaining refusals.
+
+These are opt-in source patches/verification recipes, not a replacement
+for the official Blood executable, the standard native Stage or the actual
+Heme runtime. Keep the exact upstream checkouts, isolated query DB/cache
+and resource guards, and do not apply successive patches to different
+preimages or bypass a refusal. The additional original scopes produced
+24 distinct original declarations and 850 paired assertion observations;
+do not add that count to the earlier four-scope count without reconciling
+identities. The separate synthetic rule fixtures are not original
+declarations. The latest [experiment CI](https://github.com/mkusaka/heme/actions/runs/53133970136)
+passed 15 Rust tests across nine exact samples using the real locked
+runtime; the additional transient-view fixture uses a separately authored
+same-input oracle. Historical Rev3/R1 blockers are recorded at their
+respective checkpoints, not the latest conversion failure count. Full
+original app conversion, external services and host equivalence remain
+unverified. The experiments' dedicated workflows only trigger on their
+explicitly named branches.
+
 ## Updating a release
 
 From the repository root, use an **existing** `vMAJOR.MINOR.PATCH` tag. The examples use the current pin; substitute the next release when available. Python 3.11+, Git, curl, tar, `patch`, a SHA-256 utility, the official Rust toolchain with rustfmt and Clippy, cargo-nextest, cargo-shear and the workspace test prerequisites are required. Allow room for a second Cargo build. Only run trusted upstream releases: staging isolates files, not the execution of compilers, build scripts or tests.

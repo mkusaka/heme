@@ -6,7 +6,7 @@ Heme ports 20 command-line tools written in [Blood](https://github.com/anomalyco
 
 - Progress: [docs/STATUS.md](docs/STATUS.md)
 - Compatibility checks: [conformance/](conformance/README.md)
-- Experimental external Blood-to-Rust conversion: [pinned native conversion and paired verification](scripts/blood2rs/native/stage/DIRECT_CONVERSION.md) · [日本語](scripts/blood2rs/README.ja.md). This is a scoped converter, not a complete Switchblade implementation.
+- Experimental external Blood-to-Rust conversion: [pinned native conversion and paired verification](scripts/blood2rs/native/stage/DIRECT_CONVERSION.md) · [日本語](scripts/blood2rs/README.ja.md). This is a scoped converter, not a complete Switchblade implementation. Optional newer [compiler-evidence and scoped conversion experiments](scripts/blood2rs/README.md#optional-compiler-evidence-and-additional-scoped-conversion-experiments) are separate from that normal entry point.
 - Performance: [below](#performance), and [how to measure](benchmarks/README.md)
 - What the port taught us about both languages: [docs/blood-vs-rust.md](docs/blood-vs-rust.md)
 - The same tools in a third language: [docs/blood-rust-grace.md](docs/blood-rust-grace.md)
