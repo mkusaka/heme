@@ -14,7 +14,7 @@ mkdir "$out"
 mkdir "$out/src"
 git -C "$source_dir" archive "$pin" | tar -xf - -C "$out/src"
 git -C "$out/src" init -q
-git -C "$out/src" apply "$here/driver.patch"
+git -C "$out/src" apply "$here/driver.patch" "$here/test_driver.patch"
 cp "$here"/lower_*.blood "$out/src/compiler/drive/qv2/"
 export BLOOD_CACHE_DIR="$out/cache" TMPDIR="$out/tmp"
 mkdir "$TMPDIR"

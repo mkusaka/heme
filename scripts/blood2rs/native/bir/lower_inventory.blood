@@ -51,8 +51,7 @@ priv fn rust_bir_probe_type(mut issues: Map<str, str>, mut seen: Set<u32>, types
     }
 }
 
-priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirSurvey fails { HostRefusal } {
-    let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR inventory requires a program entry" } }
+priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sources: Map<blood.link.UnitId, compiler.UnitSource>, name: str, entry_unit: u64) -> RustBirSurvey fails { HostRefusal } {
     let n = prog.units.len()
     if entry_unit >= n { fail HostRefusal { text: "$name: missing closed entry unit" } }
     let rows = Map.new<str, RustBirBlocker>()
@@ -120,8 +119,9 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
 }
 
 fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, fragment: bool) -> RustBirResult fails { HostRefusal } {
+    let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR inventory requires a program entry" } }
     let index = rust_bir_index(prog)?
-    let survey = rust_bir_survey(prog, index, sources)?
+    let survey = rust_bir_survey(prog, index, sources, name, entry_unit)?
     let count = survey.report.linked_ready
     let coverage = "${std.json.encode(survey.report)}\n"
     if !fragment { return RustBirResult { text: move coverage, units: count } }
