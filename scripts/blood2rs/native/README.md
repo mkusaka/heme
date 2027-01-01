@@ -65,7 +65,13 @@ a suffix. Overflow attributes without explicit mode are refused. Captured
 Blood doc comments are retained as source docs; code examples in them are
 not translated or claimed as Rust doctests. Allocation-budget attributes
 are not a proof that Rust retains the same allocation count. Export ABI
-and returned views require separate lowering and are refused.
+and returned views require separate lowering and are refused. Fixed-width
+integer/float records with a checked `@repr(C)` or `@repr(C, nopad)` Contract
+emit `#[repr(C)]` and compile-time Rust assertions for size, alignment and
+all field offsets. This does not authorize passing records to native code;
+ABI derivation artifacts, pointers, non-scalar fields and alignment overrides
+are not implemented by this rule. `tests/ffi_layout_compare.sh` uses the real
+readers and runs both positive layouts and contradictory-Contract controls.
 
 
 ## Build and run

@@ -1,0 +1,20 @@
+namespace rust_identifiers
+
+pub struct KeywordFields {
+    pub crate: u64
+    pub _b2r_id_crate: u64
+    pub abstract: u64
+}
+
+pub fn r#box(super: u64) -> u64 {
+    super
+}
+
+pub fn check_names(r#self: KeywordFields, r#type: u64) -> u64 {
+    r#box(r#self.crate) + r#self._b2r_id_crate + r#self.abstract + r#type
+}
+
+pub fn main() -> u8 {
+    let value = check_names(KeywordFields { crate: 4, _b2r_id_crate: 8, abstract: 16 }, 32)
+    if value == 60 { 0u8 } else { 1u8 }
+}

@@ -1,0 +1,14 @@
+namespace failure_default_probe;
+
+pub fn default_to_constant(values: Vec<str>, index: u64) -> u64 {
+    std.num.parse_u64(values[index + 1]) ?? 17u64
+}
+
+pub fn default_to_call(values: Vec<str>, index: u64, fallback: u64) -> u64 {
+    let parsed: u64 = std.num.parse_u64(values[index + 1]) ?? adjusted(fallback)
+    parsed + 1u64
+}
+
+fn adjusted(fallback: u64) -> u64 {
+    fallback + 2u64
+}
