@@ -1,0 +1,11 @@
+namespace probe;
+
+fn below_limit(value: u8) -> u8
+ensures { result => result < 20u8 }
+{
+    value
+}
+
+pub fn main() -> u8 {
+    below_limit(std.u8.black_box(21u8))
+}

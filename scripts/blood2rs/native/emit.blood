@@ -28,6 +28,7 @@ pub struct Output {
     /// Abstract source functions never certify provider execution.
     pub abstract_template_declarations:Vec<str>
     pub heap_counter_tests:Vec<str>
+    pub read_view_clones:u64
     pub dependency_edges:Vec<(str,str)>
     pub constant_value_clones:u64
     pub failure_value_clones:u64=0u64
@@ -73,10 +74,12 @@ priv struct State {
     comprehension_seed: Option<u64> = .None
     comprehension_item: Option<u64> = .None
     borrowed_operand: Option<u64> = .None
+    projected_operands:Vec<u64>=[]
     verified_slice_operand: Option<u64> = .None
     static_text_base: Option<u64> = .None
     clone_nominals: Set<u64> = Set.new<u64>()
     constant_value_clones:u64=0
+    read_view_clones:u64=0
 }
 pub fn full_name(d: heme_b2r_wire.Decl) -> str {
     if d.canonical!="" {return d.canonical.clone()}
@@ -1403,6 +1406,14 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
         return bad(mut s,e.start,e.end,"checked call target anchor disagrees with source declaration")
     }
     let adapter=if symbol!="" {symbol.clone()}else{intr.clone()}
+    if optional_text_view_rule(adapter) is .Some(rule) && intr=="" &&
+       s.semantics.std_view_calls.contains(std_view_call_key(s.current_file,s.current,e.start,e.end,adapter)) {
+        let result=known_type(s,e,expected)
+        if result!=rule.rust_result {return bad(mut s,e.start,e.end,"borrowed text call disagrees with its checked result")}
+        let operands=render_std_view_args(mut s,e,skip,adapter,env,depth) ?? return .None
+        if rule.uses_rt {s.uses_rt=true}
+        return lower_optional_text_view(adapter,operands)
+    }
     if std_view_rule(adapter) is .Some(rule) {
         if rule.failures.len()!=0 {return bad(mut s,e.start,e.end,"standard failing call requires checked failure handling: $adapter")}
         let operands=render_std_view_args(mut s,e,skip,adapter,env,depth) ?? return .None
@@ -2321,7 +2332,7 @@ priv fn stable_index_operand(s:State,id:u64,env:Vec<Binding>,depth:u64) -> bool 
     }
     false
 }
-priv fn source_place_plan(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Option<ProjectedSourcePlan> {
+priv fn source_place_plan(mut s:State,id:u64,env:Vec<Binding>,depth:u64,read:bool=false) -> Option<ProjectedSourcePlan> {
     if id>=s.source.expressions.len() || depth>96 || s.abstract_capability is .Some(_) {return .None}
     let e=s.source.expressions[id]
     if e.kind=="path" {
@@ -2334,7 +2345,7 @@ priv fn source_place_plan(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Opti
         return .None
     }
     if e.kind=="field" && e.children.len()==1 {
-        let base=source_place_plan(mut s,e.children[0],env,depth+1) ?? return .None
+        let base=source_place_plan(mut s,e.children[0],env,depth+1,read) ?? return .None
         let di=lookup_type(s,base.ty) ?? return .None
         let d=s.source.declarations[di].clone()
         if d.kind!="struct" || !nominal_pattern_order(s,d) {return .None}
@@ -2349,9 +2360,9 @@ priv fn source_place_plan(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Opti
         return .None
     }
     if e.kind=="index" && e.children.len()==2 {
-        let base=source_place_plan(mut s,e.children[0],env,depth+1) ?? return .None
+        let base=source_place_plan(mut s,e.children[0],env,depth+1,read) ?? return .None
         let ty=elem_type(base.ty) ?? return .None
-        if !stable_index_operand(s,e.children[1],env,0) {return .None}
+        if !read && !stable_index_operand(s,e.children[1],env,0) {return .None}
         let index=s.source.expressions[e.children[1]]
         let ids=source_index_temps(s.semantics,s.current_file,s.current,index.start,index.end) ?? return .None
         let route=base.route.clone()
@@ -2384,15 +2395,11 @@ priv fn render_source_place(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Op
     .None
 }
 priv fn verified_projected_read(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str,depth:u64) -> Option<str> {
-    let plan=source_place_plan(mut s,e.id,env,depth+1) ?? return .None
-    let proof=checked_projected_source_read(s.semantics,s.current_file,s.current,e.start,e.end,plan.route) ?? return .None
-    if normalized_type(s,proof.raw_type)!=plan.ty {return .None}
+    let plan=source_place_plan(mut s,e.id,env,depth+1,true) ?? return .None
+    let proof=admitted_projected_read(s.semantics,s.current_file,s.current,e.start,e.end,plan.route) ?? return .None
+    if normalized_type(s,proof.raw_type)!=plan.ty || find_type(s.semantics,s.current,e.start,e.end)!=.Some(proof.raw_type.clone()) {return .None}
     let place=render_source_place(mut s,e.id,env,depth+1) ?? return .None
-    if copy_ty(s,plan.ty) {return .Some(place)}
-    if proof.release=="read" && expected=="" {return .Some(place)}
-    if proof.release=="read" && expected=="&str" && plan.ty=="String" {return .Some("(&*($place))")}
-    if proof.release=="copy" && expected==plan.ty && register_structural_clone(mut s,plan.ty,0) {return .Some("($place).clone()")}
-    .None
+    lower_projected_read(mut s,plan.ty,proof.release,expected,place)
 }
 priv fn verified_projected_assignment(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<str> {
     if e.children.len()!=2 {return .None}
@@ -2538,6 +2545,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
     let c=e.children
     if e.id!=id { return bad(mut s,e.start,e.end,"expression id mismatch") }
     if type_conflict(s.semantics,s.current,e.start,e.end) && !exact_while_unit(s,e) && special_type(s,e) is .None {return bad(mut s,e.start,e.end,"conflicting checked expression types")}
+    if expected=="" && s.projected_operands.any(|x| x==id) {return render_source_place(mut s,id,env,depth+1)}
     match e.kind {
         "lit" => lit(mut s,e,expected)
         "path" => path_expr(mut s,e,env,expected)
@@ -2570,7 +2578,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 let name=ident(e.name) ?? return .None
                 return .Some("$owner::$name")
             }
-            if value_type(s,c[0],env)=="" {
+            if value_type(s,c[0],env)=="" || ft!="" && !copy_ty(s,ft) {
                 if verified_projected_read(mut s,e,env,expected,depth+1) is .Some(code) {return .Some(code)}
             }
             if expected!="" && !copy_ty(s,expected) && borrowed_root(s,c[0],env,0) {
@@ -2675,7 +2683,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             if !ok { return bad(mut s,e.start,e.end,"unsupported/unknown binary operation ${e.text} ($ty)") }
             .Some("(($a) ${e.text} ($b))")
         }
-        "call"|"dotcall" => fun_call(mut s,e,env,expected,depth)
+        "call"|"dotcall" => checked_call_expr(mut s,e,env,expected,depth)
         "construct" if c.len()==1 => {
             let tt=known_type(s,e,expected)
             if e.tail is .None && tt.starts_with("Option<") && tt.ends_with(">") && c[0]<s.source.expressions.len() {
@@ -3055,7 +3063,11 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                        (checked_collection_index(s.semantics,s.current,e.start,e.end,raw) || s.borrowed_operand==.Some(id))
                 }
             }
-            if !copy_ty(s,elem) && !text_read && !readonly_index {return bad(mut s,e.start,e.end,"index of non-Copy value needs checked read access")}
+            if !copy_ty(s,elem) && !text_read && !readonly_index {
+                let wanted=if expected=="" && elem=="String" {"&str"}else{expected.clone()}
+                if verified_projected_read(mut s,e,env,wanted,depth+1) is .Some(code) {return .Some(code)}
+                return bad(mut s,e.start,e.end,"index of non-Copy value needs checked read access")
+            }
             let previous=s.static_text_base
             if static_text && text_read {s.static_text_base=.Some(c[0])}
             let saved=s.borrowed_operand
@@ -3255,6 +3267,7 @@ priv fn hash_fields(mut s:State,field_list:Vec<heme_b2r_wire.Field>,places:Vec<s
     let code="let mut h = 14695981039346656037u64;"
     if tag is .Some(v) {code.push("h = (h ^ ${v}u64).wrapping_mul(1099511628211u64);")}
     for i in 0..field_list.len() {
+        if rust_ty(mut s,field_list[i].ty,0)==.Some("()") {continue}
         let reference=trait_ref(mut s,field_list[i],places[i],borrowed,"Hash",start,end) ?? return .None
         code.push("h = (h ^ ::heme_rt::Hash::hash($reference)).wrapping_mul(1099511628211u64);")
     }
@@ -3280,11 +3293,9 @@ priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str) -> Option<str> {
     let hash=has_derive(d,"Hash")
     let show=has_derive(d,"Show")
     if !hash && !show {return .Some("")}
-    // The current v2 report lacks custom field/variant overrides; the
-    // current supported nominal contract is a plain derived struct, and
-    // enum tags/custom Show overrides require their own evidence.
+    if d.kind=="enum" {return lowered_enum_derives(mut s,d,n,hash,show)}
     if d.kind!="struct" || ident(d.name) is .None {
-        return bad(mut s,d.start,d.end,"derived Show/Hash requires plain struct; enum/custom variant metadata unsupported")
+        return bad(mut s,d.start,d.end,"derived Show/Hash requires a supported source display name")
     }
     let fields=d.fields.clone()
     let places:Vec<str>=[]
@@ -3648,7 +3659,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
         }
         "enum" => {
             let attr=derive_attr(mut s,d) ?? return .None
-            let _=derived_impls(mut s,d,n) ?? return .None
+            let impls=derived_impls(mut s,d,n) ?? return .None
             let vars: Vec<str>=[]
             for v in d.variants {
                 let name=ident(v.name) ?? return .None
@@ -3664,7 +3675,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                     vars.push("$docs$name {\n$f\n}")
                 }
             }
-            .Some("${attr}$vis enum $n { ${join(vars,", ")} }")
+            .Some("${attr}$vis enum $n { ${join(vars,", ")} }$impls")
         }
         "const" => {
             let t=rust_ty(mut s,d.ret ?? return .None,0) ?? return .None
@@ -3853,5 +3864,5 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
     if s.uses_math {runtime_crates.push("heme-math")}
     if s.uses_rt {runtime_crates.push("heme-rt")}
     let dependency_edges=[(decl_label(s,s.source.declarations[a]),decl_label(s,s.source.declarations[b])) for (a,b) in s.dependency_edges.items_view()]
-    Output{rust,selected:[decl_label(s,s.source.declarations[id]) for id in s.queue],emitted,diagnostics:s.errors.clone(),runtime_crates,test_budgets:s.test_budgets.clone(),abstract_template_declarations:s.abstract_emitted.clone(),heap_counter_tests:s.heap_counter_tests.clone(),dependency_edges,constant_value_clones:s.constant_value_clones,failure_value_clones:s.failure_value_clones}
+    Output{rust,selected:[decl_label(s,s.source.declarations[id]) for id in s.queue],emitted,diagnostics:s.errors.clone(),runtime_crates,test_budgets:s.test_budgets.clone(),abstract_template_declarations:s.abstract_emitted.clone(),heap_counter_tests:s.heap_counter_tests.clone(),read_view_clones:s.read_view_clones,dependency_edges,constant_value_clones:s.constant_value_clones,failure_value_clones:s.failure_value_clones}
 }

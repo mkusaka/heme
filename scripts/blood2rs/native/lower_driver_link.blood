@@ -1,0 +1,58 @@
+/// Reuse the compiler-resolved native-link plan and the checked Cargo writer.
+/// Never infer C sources, flags, libraries or callbacks from Blood names.
+namespace heme_b2r_native
+
+priv struct ConvertNativeLink {
+    build_rs:str
+    verified_sources:Map<str,str>
+}
+
+priv fn convert_native_inputs(plan:NativeBuildPlan,project:str,cache:Option<str>) -> Map<str,str> needs {std.sys.Fs} fails {ConvertFault} {
+    let files=Map.new<str,str>()
+    for unit in plan.units {
+        for path in unit.sources {
+            let hash=convert_hash(path)?
+            if path.starts_with("${plan.workspace_root}/") {
+                let relative=path[plan.workspace_root.len()+1u64..path.len()].clone()
+                if !valid_relative(relative) {fail convert_fault("invalid staged native source: $relative")}
+                if relative.starts_with(".blood/pkgs/") {
+                    verify_convert_mounted_file(plan.workspace_root,cache,relative,hash)?
+                }else if convert_hash(std.path.join(project,relative))?!=hash {
+                    fail convert_fault("staged native source differs from project: $relative")
+                }
+            }else{
+                let root=cache ?? fail convert_fault("native source is outside the stage: $path")
+                if !unit.external || !path.starts_with("$root/") {fail convert_fault("native source is outside the verified package cache: $path")}
+            }
+            if files.contains(path) {fail convert_fault("duplicate resolved native source: $path")}
+            let _=files.insert(path.clone(),hash)
+        }
+    }
+    files
+}
+
+priv fn convert_native_link(project:str,workspace:str,entry_file:str,env:Vec<str>,cache:Option<str>) -> Option<ConvertNativeLink> needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+    if std.sys.Env.var_non_empty("BLOOD2RS_NATIVE_LINK") is .None {return .None}
+    if !(std.os.target() is .MacOs) {fail convert_fault("the configured native-link plan reader requires macOS arm64")}
+    let reader=convert_tool("BLOOD2RS_NATIVE_LINK","blood-native-link")?
+    let evidence=convert_child(reader,workspace,[workspace.clone(),entry_file.clone(),"macos-arm64"],.Some(env.clone()))?
+    let plan=(try std.json.decode<NativeBuildPlan>(evidence)).ok() ?? fail convert_fault("invalid native link plan")
+    if plan.version!=1u64 || plan.workspace_root!=workspace || plan.entry_path!=entry_file || plan.target!="macos-arm64" {
+        fail convert_fault("native link plan identity differs from the staged entry: $entry_file")
+    }
+    if plan.libs.len()==0 && plan.frameworks.len()==0 && plan.units.all(|u| u.sources.len()==0) && plan.ld_flags.len()==0 {
+        return .None
+    }
+    let build_rs=match generate_native_build(plan) {
+        .Ok(text)=>text,
+        .Err(why)=>fail convert_fault(why),
+    }
+    .Some(ConvertNativeLink{build_rs,verified_sources:convert_native_inputs(plan,project,cache)?})
+}
+
+priv fn check_convert_native_sources(plan:ConvertNativeLink) needs {std.sys.Fs} fails {ConvertFault} {
+    for path in plan.verified_sources.keys_view() {
+        let expected=plan.verified_sources.get_cloned(path) ?? fail convert_fault("missing staged native source identity: $path")
+        if convert_hash(path)?!=expected {fail convert_fault("native source changed during conversion: $path")}
+    }
+}
