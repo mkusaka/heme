@@ -3,6 +3,7 @@
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
 if (( $# != 4 )); then echo 'usage: convert.sh BLOOD_BIR DATABASE ENTRY NEW_OUTPUT_DIRECTORY (empty ENTRY: package default)' >&2; exit 2; fi
+here=$(cd "$(dirname "$0")" && pwd)
 bir=$(realpath "$1")
 db=$2
 entry=$3

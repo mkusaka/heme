@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Run through heavy. Each case checks actual native and generated execution (or refusal).
+# Set BLOOD_BIR_HEAVY on shared hosts. Each step takes its own scheduler slot.
 set -euo pipefail
+source "$(dirname "$0")/steps.sh"
 if (( $# != 4 )); then echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2; exit 2; fi
 blood=$(realpath "$1")
 bir=$(realpath "$2")
@@ -24,10 +25,10 @@ fixture() {
 paired() {
     local ref_rc=0 rs_rc=0
     fixture "$1"
-    "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference"
+    bir_step "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference"
     "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1 || { tail -80 rust.log; return 1; }
-    ./reference >ref.out 2>ref.err || ref_rc=$?
-    ./rust/program >rs.out 2>rs.err || rs_rc=$?
+    bir_step ./reference >ref.out 2>ref.err || ref_rc=$?
+    bir_step ./rust/program >rs.out 2>rs.err || rs_rc=$?
     diff -u ref.out rs.out
     diff -u ref.err rs.err
     [[ $ref_rc == "$rs_rc" && $rs_rc == "$2" ]]
@@ -36,7 +37,7 @@ paired() {
 
 refusal() {
     fixture "$1"
-    "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference"
+    bir_step "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference"
     if "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1; then
         echo "expected refusal: $1" >&2; return 1
     fi
@@ -49,4 +50,8 @@ paired unit 0
 paired arithmetic 45
 paired generic 7
 paired constants 19
+paired places 42
+paired wide_view 4
+paired sequence_headers 5
 refusal aggregate 'Rust lowering has no rule for BIR type a tuple'
+refusal sequence_growth 'requires typed drop glue'
