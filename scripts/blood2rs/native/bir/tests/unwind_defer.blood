@@ -1,7 +1,10 @@
 namespace probe;
 
+@inline(never)
+fn adjust(mut amount: u8) { amount += 3u8 }
+
 fn settle(mut amount: u8, early: bool) -> u8 {
-    defer { amount += 3u8 }
+    defer adjust(mut amount)
     if early { return amount }
     amount + 1u8
 }
