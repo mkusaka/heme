@@ -25,6 +25,11 @@ scripts/blood2rs/native/corpus/replay.sh check
 B2R_CORPUS_BINARIES=/absolute/path/to/converted-binaries scripts/blood2rs/native/corpus/replay.sh check
 ```
 
+The [Blood regression suite](../tests/regression/README.md) also audits and
+attempts Rust emission for all twelve packages using real checked reports.
+`conversion-expectations.json` names the known, source-spanned refusals;
+it is separate from the recorded expected program behavior.
+
 Pass package directory names after `check` to select a subset. The script acquires one `heavy` slot for the entire run (`B2R_HEAVY` overrides the wrapper path), uses separate scratch build directories with fresh compiler DBs, and isolates the execution environment. The only subprocess launched by a corpus program is a copy of that program itself; there is no shell interpretation of its argument in the child case. Execution gets a private HOME, TMPDIR, cwd, and two Blood pool threads. Successful runs remove their scratch directories; failures print the retained directory.
 
 Each case lists one literal argument per line in `args`. A zero-byte file denotes zero arguments; a blank line denotes one empty argument. `in/` contains any initial files in the working directory. `expected/{stdout,stderr,exit}` are exact streams and decimal exit status, and `expected/files/`, when present, is the complete resulting working-directory tree, including any inputs the tool left unchanged. A missing `expected/files/` requires the final working directory to be empty.
