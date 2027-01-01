@@ -323,12 +323,16 @@ priv fn rust_ty(mut s: State, id: u64, depth: u64) -> Option<str> {
         "unit" => .Some("()")
         "path" => {
             let name = n.name
+            if written_collection_head(s,name) is .Some(head) {
+                if head.starts_with("::heme_rt::") {s.uses_rt=true}
+                let text=render_collection(head,args) ?? return bad(mut s,n.start,n.end,"collection type argument arity differs")
+                return .Some(text)
+            }
             let base = if primitive(name) || name == "usize" || name == "isize" { name.clone() }
             else if name == "str" { "String" }
             else if name == "Vec" || name == "std.Vec" { "Vec" }
             else if name == "Option" || name == "std.Option" { "Option" }
             else if name == "Result" || name == "std.Result" { "Result" }
-            else if name=="std.Map" { s.uses_rt=true; "::heme_rt::map::Map" }
             else if name=="std.bytes.Bytes" { "Vec<u8>" }
             else if name=="std.enc.Case" {s.uses_rt=true;"::heme_rt::made::types::Case"}
             else if name=="std.Malformed" || name=="std.Overflow" || name=="std.NotFound" {
@@ -336,6 +340,10 @@ priv fn rust_ty(mut s: State, id: u64, depth: u64) -> Option<str> {
             }
             else { require_type(mut s,name) ?? return bad(mut s,n.start,n.end,"unsupported type $name") }
             if args.len()==0 { .Some(base) } else { .Some("$base<${join(args,", ")}>") }
+        }
+        "buf" => {
+            let text=render_collection("Vec",args) ?? return bad(mut s,n.start,n.end,"buffer type requires one element type")
+            .Some(text)
         }
         "tuple" => {if args.len()==0 {.Some("()")}else{.Some("(${join(args,", ")},)")}}
         "array" if args.len()==1 => {
@@ -430,7 +438,7 @@ priv fn normalized_type(s: State, raw: str) -> str {
     if raw=="std.Malformed" || raw=="std.Overflow" || raw=="std.NotFound" {return "::heme_rt::made::types::${raw[4..raw.len()]}"}
     if raw.starts_with("[") && raw.ends_with("]") {
         let inner=raw[1..raw.len()-1].clone()
-        if std.text.find_sub_in(inner,0,inner.len(),";") is .Some(i) {
+        if top_array_semicolon(inner) is .Some(i) {
             let t=normalized_type(s,std.text.trim(inner[0..i]).clone())
             return "[$t; ${std.text.trim(inner[i+1..inner.len()])}]"
         }
@@ -442,15 +450,11 @@ priv fn normalized_type(s: State, raw: str) -> str {
         for t in parts {out.push(normalized_type(s,t))}
         return "(${join(out,", ")},)"
     }
-    let generics=["std.Vec<","std.Option<","std.Result<","std.Map<"]
-    for prefix in generics {
-        if raw.starts_with(prefix) && raw.ends_with(">") {
-            let parts=type_parts(raw[prefix.len()..raw.len()-1].clone()) ?? return raw.clone()
-            let out:Vec<str>=[]
-            for t in parts {out.push(normalized_type(s,t))}
-            let head=if prefix=="std.Map<" {"::heme_rt::map::Map<"}else{prefix[4..prefix.len()].clone()}
-            return "$head${join(out,", ")}>"
-        }
+    if generic_type_head(raw) is .Some(g) {
+        let parts=type_parts(raw[g.prefix..raw.len()-1].clone()) ?? return raw.clone()
+        let out:Vec<str>=[]
+        for t in parts {out.push(normalized_type(s,t))}
+        return generic_type_render(g,out) ?? raw.clone()
     }
     if lookup_exact(s,raw) is .Some(i) {return rust_name(s,s.source.declarations[i]) ?? raw.clone()}
     if type_decl_id(s,raw) is .Some(i) {return rust_name(s,s.source.declarations[i]) ?? raw.clone()}
@@ -583,14 +587,11 @@ priv fn special_type(s:State,e:heme_b2r_wire.ExprRow) -> Option<str> {
 /// anchors, never a globally unique private spelling.
 priv fn provider_type(s:State,raw:str,d:heme_b2r_wire.Decl,depth:u64) -> str {
     if depth>64 {return raw.clone()}
-    let gs=["std.Option<","std.Vec<","std.Result<"]
-    for g in gs {
-        if raw.starts_with(g) && raw.ends_with(">") {
-            let ts=type_parts(raw[g.len()..raw.len()-1].clone()) ?? return raw.clone()
-            let ps:Vec<str>=[]
-            for t in ts {ps.push(provider_type(s,t,d,depth+1))}
-            return "${g[4..g.len()]}${join(ps,", ")}>"
-        }
+    if generic_type_head(raw) is .Some(g) {
+        let ts=type_parts(raw[g.prefix..raw.len()-1].clone()) ?? return raw.clone()
+        let ps:Vec<str>=[]
+        for t in ts {ps.push(provider_type(s,t,d,depth+1))}
+        return generic_type_render(g,ps) ?? raw.clone()
     }
     let a=type_anchor(s.semantics,d.origin_file,full_name(d),raw)
     if !a.conflict && a.anchor is .Some(anchor) && lookup_anchored(s,raw,anchor,anchor.kind) is .Some(id) {return rust_name(s,s.source.declarations[id]) ?? raw.clone()}
@@ -3395,16 +3396,20 @@ priv fn projected_budget(mut s:State,d:heme_b2r_wire.Decl) -> Option<BudgetLimit
 priv fn contract_type_matches(s:State,id:u64,raw:str,depth:u64) -> bool {
     if depth>128 || id>=s.source.types.len() {return false}
     let t=s.source.types[id]
+    if t.id!=id {return false}
     if t.kind=="unit" {return raw=="()"}
     if t.kind=="view" && t.children.len()==1 {
         return raw.starts_with("view ") && contract_type_matches(s,t.children[0],raw[5..raw.len()].clone(),depth+1)
+    }
+    if t.kind=="buf" && t.children.len()==1 {
+        return raw.starts_with("buf<") && raw.ends_with(">") && contract_type_matches(s,t.children[0],raw[4..raw.len()-1].clone(),depth+1)
     }
     if t.kind=="slice" && t.children.len()==1 {
         return raw.starts_with("[") && raw.ends_with("]") && contract_type_matches(s,t.children[0],raw[1..raw.len()-1].clone(),depth+1)
     }
     if t.kind=="array" && t.children.len()==1 && raw.starts_with("[") && raw.ends_with("]") {
         let inner=raw[1..raw.len()-1].clone()
-        let off=std.text.find_sub_in(inner,0,inner.len(),";") ?? return false
+        let off=top_array_semicolon(inner) ?? return false
         let n=t.size ?? return false
         return std.text.trim(inner[off+1..inner.len()])=="$n" && contract_type_matches(s,t.children[0],std.text.trim(inner[0..off]).clone(),depth+1)
     }
@@ -3419,6 +3424,8 @@ priv fn contract_type_matches(s:State,id:u64,raw:str,depth:u64) -> bool {
         else if t.name=="Vec" || t.name=="std.Vec" {"std.Vec"}
         else if t.name=="Option" || t.name=="std.Option" {"std.Option"}
         else if t.name=="Result" || t.name=="std.Result" {"std.Result"}
+        else if t.name=="std.Map" || t.name=="std.Set" {t.name.clone()}
+        else if (t.name=="Map" || t.name=="Set") && lookup_source(s,t.name) is .None {"std.${t.name}"}
         else if t.name=="std.bytes.Bytes" || t.name=="std.Malformed" || t.name=="std.NotFound" || t.name=="std.enc.Case" {t.name.clone()}
         else {
             let i=type_decl_id(s,t.name) ?? return false
@@ -3651,6 +3658,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     }
     let n=rust_name(s,d) ?? return .None
     let vis=if d.private_item {"pub(crate)"} else {"pub"}
+    if (d.kind=="struct" || d.kind=="enum") && !check_collection_fields(mut s,d) {return .None}
     match d.kind {
         "service" => service_signature(mut s,d,n,vis)
         "struct" => {
