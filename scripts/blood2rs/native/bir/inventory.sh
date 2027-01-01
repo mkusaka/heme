@@ -19,7 +19,7 @@ if [[ $mode == fragment ]]; then
     [[ -s "$out/fragment.rs" ]]
     bir_runtime_rlib "$out/libblood_bir_rt.rlib"
     bir_step "${RUSTC:-rustc}" --crate-name blood_fragment --crate-type=rlib --edition=2024 -D unsafe-code \
-        --extern "blood_bir_rt=$out/libblood_bir_rt.rlib" "$out/fragment.rs" -o "$out/libblood_fragment.rlib"
+        --extern "rt=$out/libblood_bir_rt.rlib" "$out/fragment.rs" -o "$out/libblood_fragment.rlib"
     [[ -s "$out/libblood_fragment.rlib" ]]
 else
     bir_step env BLOOD_B2R_EMIT_RUST=audit "$bir" build --offline --emit-ir --db "$db" -o "$out/coverage.json" "$@"
