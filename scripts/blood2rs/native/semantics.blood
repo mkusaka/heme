@@ -68,6 +68,8 @@ pub struct LocalFact {
 pub struct SemanticIndex {
     pub rows: Map<u64, Vec<Semantic>> = Map.new<u64, Vec<Semantic>>()
     pub callers: Set<str> = Set.new<str>()
+    pub isolate_body_import: bool = false
+    pub refused_bodies: Map<str,BodyImportRefusal> = Map.new<str,BodyImportRefusal>()
     pub count: u64 = 0
     pub targets: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
     pub contract_types: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
@@ -582,12 +584,13 @@ priv fn append_semantics_prefix(doc:std.json.Value,source:heme_b2r_wire.SurfaceR
     true
 }
 priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex,refs:Option<DetachedExpressionRefs>) -> bool {
-    if !load_targets(doc,source.file,mut ix) || !load_closure_locals(doc,source.file,mut ix) || !load_headers(doc,source.file,src,mut ix) || !load_closed_effects(doc,source.file,src,bias,mut ix) || !load_place_graphs(doc,source.file,src,bias,mut ix,refs) || !load_nominal_headers(doc,source.file,src,mut ix) || !load_open_templates(doc,source,src,bias,mut ix) {return false}
+    if !load_targets(doc,source.file,mut ix) || !load_closure_locals(doc,source.file,mut ix) || !load_headers(doc,source.file,src,mut ix) || !load_closed_effects(doc,source.file,src,bias,mut ix) || !load_place_graphs(doc,source,src,bias,mut ix,refs) || !load_nominal_headers(doc,source.file,src,mut ix) || !load_open_templates(doc,source,src,bias,mut ix) {return false}
     let checked=doc.get_view("checked_bodies") ?? return false
     let .List { items }=checked else {return false}
     for item in items.view_of() {
         let who=jstr(item,"caller")
         if who=="" {return false}
+        if ix.refused_bodies.contains(caller_identity(source.file,who)) {continue}
         let const_matches=0u64
         for d in source.declarations {
             if d.kind=="const" && !needs_canonical(d) && full_name(d)==who {const_matches+=1}
@@ -683,7 +686,7 @@ pub fn import_facts_text(text:str,mut source:heme_b2r_wire.SurfaceReport,src:str
     }else{accepted=false}
     if !accepted {return .IdentityRefused}
     if !append_semantics_tail(doc,source,src,bias,mut ix,.Some(move refs)) {return .IdentityRefused}
-    if import_text_calls(source.file,mut ix) is .Some(site) {
+    if import_scoped_text_calls(source,bias,mut ix) is .Some(site) {
         return .TextCallRefused{start:site.start-bias,end:site.end-bias,definition:site.definition.clone()}
     }
     .Accepted
@@ -1924,7 +1927,8 @@ priv fn validate_detached_graph(doc:std.json.Value,g:NativePlaceGraph,file:str,s
     }
     paired_paths.len()==paths.len()
 }
-priv fn load_place_graphs(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:SemanticIndex,refs:Option<DetachedExpressionRefs>) -> bool {
+priv fn load_place_graphs(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex,refs:Option<DetachedExpressionRefs>) -> bool {
+    let file=source.file
     let raw=doc.get_view("place_graphs") ?? return true
     let .List{items}=raw else{return false}
     for item in items.view_of() {
@@ -1933,15 +1937,19 @@ priv fn load_place_graphs(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:Se
         let phase=jstr(item,"phase")
         if jstr(item,"file")!=file {return false}
         if phase!="typed" && phase!="checked" {continue}
-        let g=(try std.json.decode<NativePlaceGraph>(std.json.encode(item))).ok() ?? return false
-        if !validate_place_graph(mut g,file,src,bias) || !validate_detached_graph(doc,g,file,src,refs) {return false}
-        // Detached rows may remain recorded, but any ordinary use/fill
-        // proving source ownership must refer to a syntactically linked place.
-        for u in g.uses {if !source_place_eligible(g,u.place) {return false}}
-        for t in g.transfers {if t.target_place is .Some(p) && !source_place_eligible(g,p) {return false}}
+        let parsed=(try std.json.decode<NativePlaceGraph>(std.json.encode(item))).ok()
+        if parsed is .None {
+            if !quarantine_body(mut ix,source,item,"malformed place graph",bias) {return false}
+            continue
+        }
+        let g=parsed ?? return false
+        let reason=place_graph_refusal(doc,mut g,file,src,bias,ix,refs)
+        if reason!="" {
+            if !quarantine_body(mut ix,source,item,reason,bias) {return false}
+            continue
+        }
         let key=place_graph_key(file,g.caller,g.body,g.phase)
-        if ix.place_graphs.get_view(key) is .Some(_) {return false}
-        let _=ix.place_graphs.put(key,move g)
+        if !ix.refused_bodies.contains(caller_identity(file,g.caller)) {let _=ix.place_graphs.put(key,move g)}
     }
     true
 }

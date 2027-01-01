@@ -54,6 +54,7 @@ priv struct State {
     rust_ids: Map<str,Vec<u64>> = Map.new<str,Vec<u64>>()
     rust_names: Vec<str> = []
     executable: bool = false
+    track_dependency_edges: bool = false
     active_declaration: Option<u64> = .None
     dependency_edges: Set<(u64,u64)> = Set.new<(u64,u64)>()
     loops: Vec<LoopFrame> = []
@@ -243,7 +244,7 @@ priv fn lookup_type(s:State,name:str) -> Option<u64> {
     lookup_exact(s,name)
 }
 priv fn enqueue(mut s: State, n: u64) {
-    if s.executable && s.active_declaration is .Some(owner) && owner!=n {
+    if s.track_dependency_edges && s.active_declaration is .Some(owner) && owner!=n {
         let _=s.dependency_edges.insert((owner,n))
     }
     if !s.selected.contains(n) { let _ = s.selected.insert(n); s.queue.push(n) }
@@ -3697,7 +3698,8 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     }
 }
 pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, roots: Vec<str>, executable:bool=false, cone:Option<Set<(str,u64,u64)>>=.None) -> Output {
-    let s=State{source:source.clone(),semantics:semantics.clone(),executable}
+    let track_dependency_edges=executable || semantics.refused_bodies.len()!=0u64
+    let s=State{source:source.clone(),semantics:semantics.clone(),executable,track_dependency_edges}
     init_names(mut s)
     let rust="// Blood-native blood2rs output; compiler-checked source, supported subset.\n#![forbid(unsafe_code)]\n#![allow(unused_mut, unused_parens, non_snake_case)]\n"
     let emitted:Vec<str>=[]
@@ -3709,7 +3711,11 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
     let emitted_names=Set.new<str>()
     while i<s.queue.len() {
         let d=s.source.declarations[s.queue[i]].clone()
-        if executable {s.active_declaration=.Some(d.id)}
+        if track_dependency_edges {s.active_declaration=.Some(d.id)}
+        if s.semantics.refused_bodies.get_cloned(caller_identity(d.origin_file,full_name(d))) is .Some(failed) {
+            s.errors.push(Diagnostic{item:decl_label(s,d),start:failed.start,end:failed.end,reason:"compiler facts refused: ${failed.reason}"})
+            i+=1u64;continue
+        }
         if cone is .Some(proven) && !proven.contains((d.origin_file.clone(),d.origin_start,d.origin_end)) {
             s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason:"declaration requested by lowering is outside the resolved compiler cone"})
             i+=1u64;continue
@@ -3731,7 +3737,7 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
     }
     for d in source.declarations {
         if !s.clone_nominals.contains(d.id) {continue}
-        if executable {s.active_declaration=.Some(d.id)}
+        if track_dependency_edges {s.active_declaration=.Some(d.id)}
         if nominal_clone_impl(mut s,d) is .Some(code) {rust.push(code);rust.push("\n\n")}
         else {s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason:"unsupported structural clone implementation"})}
     }

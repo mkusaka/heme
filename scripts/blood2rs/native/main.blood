@@ -44,7 +44,7 @@ priv fn valid_decl(s:heme_b2r_wire.SurfaceReport,d:heme_b2r_wire.Decl,src:str,id
         if d.kind!="fn" && d.kind!="sig" && d.kind!="layer" || d.fails_kind!="none" && d.fails_kind!="declared" && d.fails_kind!="forwarded" {return false}
         if d.has_fails!=(d.fails_kind!="none") {return false}
     }
-    if d.fails_types.len()!=0 && d.fails_kind!="declared" {return false}
+    if !valid_surface_failure_types(d) {return false}
     for i in d.fails_types {if i>=s.types.len() {return false}}
     if d.needs_types is .Some(ids) {
         if d.kind!="fn" && d.kind!="sig" && d.kind!="layer" || d.has_needs!=(ids.len()>0) {return false}
@@ -325,7 +325,7 @@ priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>
         file:"<workspace>",source_sha256:manifest.workspace_sha256.clone(),source_bytes:0
         declarations:[],expressions:[],types:[],patterns:[]
     }
-    let sem=SemanticIndex{}
+    let sem=SemanticIndex{isolate_body_import:audit || executable_audit!=""}
     let origins:Vec<SourceOrigin>=[]
     let paths=Set.new<str>()
     for f in manifest.files {
@@ -348,12 +348,12 @@ priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>
         origins.push(SourceOrigin{file:f.relative.clone(),start:syntax.source_bytes,size:src.len()})
         merge_surface(mut syntax,one)
     }
-    if sem.count==0 || sem.callers.len()==0 && !(allow_abstract && sem.open_templates.len()>0) {return invalid("workspace contains no checked bodies")}
+    if sem.count==0 || sem.callers.len()==0 && sem.refused_bodies.len()==0 && !(allow_abstract && sem.open_templates.len()>0) {return invalid("workspace contains no checked bodies")}
     let roots:Vec<str>=if audit && requested.len()==0 {all_root_ids(syntax)}else{requested.clone()}
     let total=syntax.declarations.len()
     let result=emit_rust(syntax,sem,roots,executable_audit!="",cone)
     if workspace_digest(manifest.workspace_root)!=.Some(manifest.workspace_sha256.clone()) {return invalid("workspace changed during generation")}
-    if audit {return write_audit(output,manifest.workspace_sha256,sem_reader,syn_reader,manifest.files.len(),total,roots,result,origins)}
+    if audit {return write_audit(output,manifest.workspace_sha256,sem_reader,syn_reader,manifest.files.len(),total,roots,result,origins,sem.refused_bodies.len()!=0)}
     if executable_audit!="" {
         let status=write_audit(executable_audit,manifest.workspace_sha256,sem_reader,syn_reader,manifest.files.len(),total,roots,result,origins,true)
         if status==2u8 {return status}
