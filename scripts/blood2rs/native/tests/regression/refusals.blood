@@ -31,8 +31,8 @@ fn manifest(template: str, data: str, workspace: str) -> Manifest needs {std.sys
         let row = report.files[i].clone()
         require(row.source=="@WORKSPACE@/${row.relative}" && row.facts.starts_with("@DATA@/") && row.syntax.starts_with("@DATA@/"), "invalid path template $template")?
         report.files[i].source = "$workspace/${row.relative}"
-        report.files[i].facts = "$data/${row.facts[6..row.facts.len()]}"
-        report.files[i].syntax = "$data/${row.syntax[6..row.syntax.len()]}"
+        report.files[i].facts = "$data/${row.facts[7..row.facts.len()]}"
+        report.files[i].syntax = "$data/${row.syntax[7..row.syntax.len()]}"
     }
     report
 }
@@ -97,11 +97,10 @@ fn refusal_suite(native: str, old: str, data: str, workspace: str, results: str)
     let cli_label = "$results/cli-positive"
     let cli_out = invoke(native,cli,"--audit",cli_root,cli_label)?
     let positive = audit(cli_label,cli_root)?
-    // CLI may now convert, or refuse only beyond the two sites under test.
+    // The clean input must get past the two mutated sites. Do not pin
+    // unrelated diagnostics: improving a rule can reveal another blocker.
     assert_exit(cli_out, if positive.emission_ok {0u8} else {1u8}, cli_label)?
-    for d in positive.diagnostics {
-        require(d.item==cli_root && d.file=="src/cli_args.blood" && d.start>=16910u64,"$cli_label: pristine facts refused before the known frontier")?
-    }
+    require(positive.emission_ok==(positive.diagnostics.len()==0u64),"$cli_label: inconsistent pristine audit")?
 
     let v5_count = 0u64
     let v6_count = 0u64
@@ -125,7 +124,9 @@ fn refusal_suite(native: str, old: str, data: str, workspace: str, results: str)
         assert_exit(out,c.exit_code,label)?
         if mode=="--audit" {
             let negative = audit(label,root)?
-            require(c.site.len()==2u64 && !negative.emission_ok && has_site(negative,c.file,root,c.site[0],c.site[1]),"$label: did not refuse at the mutated site")?
+            require(c.site.len()==2u64,"$label: missing expected mutation site")?
+            require(!has_site(positive,c.file,root,c.site[0],c.site[1]),"$cli_label: pristine facts refused at the ${c.suite} mutation site ${c.site[0]}-${c.site[1]}")?
+            require(!negative.emission_ok && has_site(negative,c.file,root,c.site[0],c.site[1]),"$label: did not refuse at the mutated site")?
         } else {
             assert_no_rust(label)?
             require(digest(stderr(out))==c.stderr_sha256,"$label: refusal diagnostic differs: ${stderr(out)}")?
