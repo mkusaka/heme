@@ -126,6 +126,10 @@ def run(a):
  for n,p in sorted(pins['debian_packages_amd64'].items()):
   deb=download(root,n+'.deb',pins['debian_archive_base']+p['Filename'],p['SHA256'],env)
   ok(phase(root,'extract-'+n,['dpkg-deb','-x',deb,sysroot],env,root,180),'extract_'+n)
+ xml_deb=download(root,'libxml2.deb',pins['debian_archive_base']+'pool/main/libx/libxml2/libxml2_2.12.7+dfsg+really2.9.14-2.1+deb13u3_amd64.deb','e0c6b63ce4602a036a526f60fe5e6c1586710688058d98fc1001b9b3147b7efd',env)
+ ok(phase(root,'extract-libxml2',['dpkg-deb','-x',xml_deb,sysroot],env,root,180),'extract_libxml2')
+ xml=(sysroot/'usr/lib/x86_64-linux-gnu/libxml2.so.2').resolve(strict=True)
+ need(xml.is_relative_to(sysroot) and sha(xml)=='8f2643af68a9eba917929046806dabd1848867068d0eee0f6799288a8e886963','exact_libxml2_soname2')
  cc=(sysroot/'usr/lib/llvm-19/bin/clang').resolve(strict=True);llvm=(sysroot/'usr/lib/x86_64-linux-gnu/libLLVM.so.19.1').resolve(strict=True);mold=(sysroot/'usr/bin/mold').resolve(strict=True)
  for n,p,key in [('clang',cc,'clang'),('llvm',llvm,'libLLVM.so.19.1'),('mold',mold,'mold_available')]:need(p.is_relative_to(sysroot) and sha(p)==pins['observed_executable_sha256'][key],'exact_'+n)
  env.update(PATH=str(cc.parent)+':'+str(mold.parent)+':'+str(stockdir)+':'+env['PATH'],LD_LIBRARY_PATH=str(llvm.parent)+':'+str(sysroot/'usr/lib/llvm-19/lib'),CC=str(cc),BLOOD_CC=str(cc),BLOOD_DEV_CC='clang',BLOOD_TEST_CC='clang',BLOOD_USE_MOLD='1')
