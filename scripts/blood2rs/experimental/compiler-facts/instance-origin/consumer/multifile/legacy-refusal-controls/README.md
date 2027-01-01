@@ -5,7 +5,10 @@ v7-r5b experiments. **Historical execution and new preparation are separate.**
 The old results and exact bytes were recovered from the original retained
 test data. New Python tests reconstruct mutation bytes; they are not a new
 execution of the native Blood2rs converter. The normal CI configuration and
-native Stage are not changed by this handoff.
+native Stage are not changed by this handoff. The current
+[Blood-native regression](../../../../../../native/tests/regression/README.md)
+replays all 34 on a fresh converter build, including the comparison with
+historical v5. It bundles the needed inputs in a compressed corpus.
 
 ## All three historical suites
 

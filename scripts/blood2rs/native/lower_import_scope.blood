@@ -1,0 +1,64 @@
+/// A bad owned body is not a proof of another body's failure. Isolate it
+/// only when its compiler header joins one exact authored declaration.
+namespace heme_b2r_native
+
+priv fn valid_surface_failure_types(d:heme_b2r_wire.Decl) -> bool {
+    // A forwarded row may add explicitly named errors to the forwarded
+    // effect variable. The list carries the explicit types in both forms.
+    d.fails_types.len()==0 || d.fails_kind=="declared" || d.fails_kind=="forwarded"
+}
+
+priv fn place_graph_refusal(doc:std.json.Value,mut g:NativePlaceGraph,file:str,src:str,bias:u64,ix:SemanticIndex,refs:Option<DetachedExpressionRefs>) -> str {
+    if !validate_place_graph(mut g,file,src,bias) {return "invalid or incomplete checked place graph"}
+    if !validate_detached_graph(doc,g,file,src,refs) {return "unproven detached place ownership"}
+    // Retaining solver-only rows is not permission to use them for a
+    // source read/fill. This is checked before the graph enters the index.
+    for u in g.uses {if !source_place_eligible(g,u.place) {return "source use refers to a detached place"}}
+    for t in g.transfers {
+        if t.target_place is .Some(p) && !source_place_eligible(g,p) {return "source transfer writes a detached place"}
+    }
+    if ix.place_graphs.contains(place_graph_key(file,g.caller,g.body,g.phase)) {return "duplicate place graph"}
+    ""
+}
+
+pub struct BodyImportRefusal {pub start:u64,pub end:u64,pub reason:str}
+
+priv fn quarantine_body_address(mut ix:SemanticIndex,source:heme_b2r_wire.SurfaceReport,who:str,why:str,bias:u64,site:Option<(u64,u64)>=.None) -> bool {
+    if !ix.isolate_body_import || who=="" {return false}
+    let key=caller_identity(source.file,who)
+    let header=ix.headers.get_view(key) ?? return false
+    let found:Option<(u64,u64)>=.None
+    for d in source.declarations {
+        if full_name(d)!=who || needs_canonical(d) || d.kind!=header.kind || header.start>d.start || d.end!=header.end {continue}
+        if found is .Some(_) {return false}
+        let (lo,hi)=site ?? (d.start,d.end)
+        if lo<d.start || hi>d.end || lo>=hi {return false}
+        found=.Some((lo,hi))
+    }
+    let (start,end)=found ?? return false
+    if !ix.refused_bodies.contains(key) {
+        let _=ix.refused_bodies.put(key.clone(),BodyImportRefusal{start:start+bias,end:end+bias,reason:why.clone()})
+    }
+    let _=ix.callers.remove(key)
+    true
+}
+
+priv fn quarantine_body(mut ix:SemanticIndex,source:heme_b2r_wire.SurfaceReport,row:std.json.Value,why:str,bias:u64) -> bool {
+    let who=jstr(row,"caller")
+    let body=jstr(row,"body")
+    if jstr(row,"file")!=source.file || !valid_body(who,body) {return false}
+    quarantine_body_address(mut ix,source,who,"$why ($body)",bias)
+}
+
+/// Import only validated dispatches. A site with incompatible proof cannot
+/// become ordinary calling evidence, but it has an exact owner and span.
+priv fn import_scoped_std_view_calls(source:heme_b2r_wire.SurfaceReport,bias:u64,mut ix:SemanticIndex) -> Option<StdViewCallSite> {
+    loop {
+        let site=import_std_view_calls(source.file,mut ix) ?? return .None
+        if site.start<bias || site.end<bias {return .Some(site.clone())}
+        let span=(site.start-bias,site.end-bias)
+        if !quarantine_body_address(mut ix,source,site.caller,"invalid checked call evidence for ${site.definition}",bias,.Some(span)) {
+            return .Some(site.clone())
+        }
+    }
+}

@@ -10,6 +10,7 @@ priv struct RustBirUnit {
 /// Discovery follows emitted relocations, not every implicit native runtime root in the
 /// bundle. An operation that would require extra runtime support must add that support or fail.
 priv struct RustBirWork {
+    index: RustBirIndex
     pending: Vec<u64> = []
     seen: Set<u64> = Set.new()
 }
@@ -163,6 +164,14 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
             .Bool { value } => if value { "true" } else { "false" }
             .Scalar { scalar, bits } => rust_bir_bits(scalar, bits)
         })
+        .LoadConstDef { dst, def_hash } => (dst, rust_bir_constant(prog, work.index, lu, def_hash, site)?)
+        .TargetOs { dst } => {
+            if !(types[f.reg_types[dst.to_u64()].to_u64()] is .Scalar { scalar: .U8 }) {
+                fail HostRefusal { text: "$site: TargetOs result needs Rust enum lowering" }
+            }
+            (dst, "${compiler.target_os_tag(work.index.target)}u8")
+        }
+        .TargetLinux { dst } => (dst, if compiler.target_os_tag(work.index.target) == 0u8 { "true" } else { "false" })
         .Copy { dst, src } => (dst, rust_bir_reg(src))
         .LoadPlace { dst, place } => (dst, rust_bir_slot(rust_bir_place(place, site)?))
         .StorePlace { place, src } => {
@@ -192,10 +201,8 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
         }
         .BlackBox { dst, src } => (dst, "std::hint::black_box(${rust_bir_reg(src)})")
         .Call { dst, callee, args } => {
-            if callee.to_u64() >= lu.refs.len() { fail HostRefusal { text: "$site: call ref $callee is out of range" } }
             let id = lu.refs[callee.to_u64()] ?? fail HostRefusal { text: "$site: call ref $callee is unresolved" }
             let row = prog.unit_by_hash.get_cloned(id) ?? fail HostRefusal { text: "$site: ref $callee has no closed function" }
-            if row >= prog.units.len() || !prog.units[row].unit.id.eq(id) { fail HostRefusal { text: "$site: contradictory closed function index" } }
             work.enqueue(row)
             let code = "${rust_bir_name(row, rust_bir_label(prog.units[row].unit))}("
             for a in args {
@@ -292,7 +299,7 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
         fail HostRefusal { text: "$name: unsupported BIR entry ABI, entry index or deferred constant trap" }
     }
     let out = RUST_BIR_PREAMBLE.clone()
-    let work = RustBirWork {}
+    let work = RustBirWork { index: rust_bir_index(prog)? }
     work.enqueue(entry_unit)
     let ret = rust_bir_emit_fn(mut out, mut work, prog, sources, entry_unit)?
     let label = rust_bir_label(prog.units[entry_unit].unit)
