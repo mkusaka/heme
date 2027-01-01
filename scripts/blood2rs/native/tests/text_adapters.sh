@@ -32,10 +32,14 @@ manifest() {
         syntax_sha256: $ssha, facts: $facts, facts_sha256: $fsha}]}' > "$dest"
 }
 roots=(text_adapters.split_owned text_adapters.join_owned text_adapters.uppercase
-  text_adapters.replace_owned text_adapters.lines_owned text_adapters.splitn_owned text_adapters.words_owned)
+  text_adapters.replace_owned text_adapters.lines_owned text_adapters.splitn_owned text_adapters.words_owned
+  text_adapters.utf8_bytes text_adapters.empty_bytes text_adapters.zero_bytes text_adapters.bytes_empty
+  text_adapters.valid_bytes text_adapters.ascii_bytes text_adapters.equals_bytes text_adapters.prefix_bytes text_adapters.suffix_bytes
+  text_adapters.signed_default text_adapters.signed_bytes_default text_adapters.radix_default
+  text_adapters.small_unsigned_default text_adapters.float_default text_adapters.bool_default)
 manifest "$out/facts.json" "$out/manifest.json"
 "$native" --audit "$out/manifest.json" "$out/audit.json" "${roots[@]}"
-jq -e '.emission_ok and (.emitted | length == 7) and (.diagnostics == []) and (.runtime_crates == ["heme-rt"])' "$out/audit.json"
+jq -e '.emission_ok and (.emitted | length == 22) and (.diagnostics == []) and (.runtime_crates == ["heme-rt"])' "$out/audit.json"
 "$native" --manifest "$out/manifest.json" "$out/converted.rs" "${roots[@]}"
 
 mkdir "$out/src"
@@ -90,6 +94,37 @@ fn owned_transforms_retain_delimiters() {
     assert_eq!(splitn_owned("aa◇", "◇", u64::MAX), ["aa", ""]);
     assert_eq!(words_owned("\u{b}hi\u{b}\t\u{a0}other\u{c}word"), ["\u{b}hi\u{b}", "\u{a0}other", "word"]);
 }
+
+#[test]
+fn byte_views_preserve_content_and_utf8_validity() {
+    assert_eq!(utf8_bytes("é\0"), [195, 169, 0]);
+    assert!(bytes_empty(&empty_bytes()) && bytes_empty(&zero_bytes(0)));
+    let z = zero_bytes(3);
+    assert!(!bytes_empty(&z) && equals_bytes(&z, &[0, 0, 0]));
+    assert!(valid_bytes(&[195, 169]) && !valid_bytes(&[237, 160, 128]));
+    assert!(!valid_bytes(&[240, 159, 146]) && !valid_bytes(&[192, 175]));
+    assert!(ascii_bytes(&[0, 127]) && !ascii_bytes(&[0, 128]));
+    assert!(equals_bytes(&[0, 255], &[0, 255]) && !equals_bytes(&[0], &[0, 1]));
+    assert!(prefix_bytes(&[0, 255], &[0]) && !prefix_bytes(&[0], &[0, 255]));
+    assert!(suffix_bytes(&[0, 255], &[255]) && suffix_bytes(&[0], &[]));
+}
+
+#[test]
+fn numeric_parser_failures_select_the_fallback() {
+    assert_eq!(signed_default("-9223372036854775808", 7), i64::MIN);
+    assert_eq!(signed_default("9223372036854775808", 7), 7);
+    assert_eq!(signed_default(" 12", 7), 7);
+    assert_eq!(signed_bytes_default(&[45, 49, 50], 9), -12);
+    assert_eq!(signed_bytes_default(&[255], 9), 9);
+    assert_eq!(radix_default("-ff", 16, 7), -255);
+    assert_eq!(radix_default("z", 36, 7), 35);
+    assert_eq!(radix_default("2", 2, 7), 7);
+    assert_eq!(small_unsigned_default("+255", 0), 255);
+    assert_eq!(small_unsigned_default("256", 17), 17);
+    assert_eq!(float_default("1.25", 3.5), 1.25);
+    assert_eq!(float_default("1.25_", 3.5), 3.5);
+    assert!(bool_default("true", false) && !bool_default("TRUE", false) && bool_default("TRUE", true));
+}
 RS
 cargo test --offline --release --manifest-path "$out/Cargo.toml"
 
@@ -115,3 +150,21 @@ for control in wrong-definition wrong-slot missing-checked duplicate-checked wro
   range=$(jq -r '"\(.start)..\(.end)"' <<< "$site")
   grep -F "$file:$range: invalid checked call evidence for std.text.split" "$out/$control.stderr"
 done
+
+jq '.expressions |= map(if .caller == "text_adapters.utf8_bytes" and .kind == "call" and .phase == "checked" then .args[0].ty = "u64" else . end)' "$out/facts.json" > "$out/wrong-byte-source.json"
+manifest "$out/wrong-byte-source.json" "$out/wrong-byte-source.manifest.json"
+if "$native" --manifest "$out/wrong-byte-source.manifest.json" "$out/wrong-byte-source.rs" text_adapters.utf8_bytes 2> "$out/wrong-byte-source.stderr"; then
+  echo 'accepted byte adapter with contradictory source type' >&2; exit 1
+fi
+test ! -e "$out/wrong-byte-source.rs"
+range=$(jq -r '.expressions[] | select(.caller == "text_adapters.utf8_bytes" and .phase == "checked" and .kind == "call") | "\(.start)..\(.end)"' "$out/facts.json")
+grep -F "$file:$range: invalid checked call evidence for std.bytes.of_str" "$out/wrong-byte-source.stderr"
+
+jq '.expressions |= map(if .caller == "text_adapters.signed_default" and .kind == "call" and .phase == "checked" then .fails = ["std.Malformed"] else . end)' "$out/facts.json" > "$out/wrong-parse-failures.json"
+manifest "$out/wrong-parse-failures.json" "$out/wrong-parse-failures.manifest.json"
+if "$native" --manifest "$out/wrong-parse-failures.manifest.json" "$out/wrong-parse-failures.rs" text_adapters.signed_default 2> "$out/wrong-parse-failures.stderr"; then
+  echo 'accepted incomplete numeric parser failure set' >&2; exit 1
+fi
+test ! -e "$out/wrong-parse-failures.rs"
+range=$(jq -r '.expressions[] | select(.caller == "text_adapters.signed_default" and .phase == "checked" and .kind == "call") | "\(.start)..\(.end)"' "$out/facts.json")
+grep -F "$file:$range: invalid checked call evidence for std.num.parse_i64" "$out/wrong-parse-failures.stderr"
