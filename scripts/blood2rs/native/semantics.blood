@@ -2654,8 +2654,8 @@ priv fn load_open_templates(doc:std.json.Value,source:heme_b2r_wire.SurfaceRepor
         let decl=source_fn ?? continue
         // We only consume explicitly non-ambient, source-defined needs
         // abstraction. Ordinary/generic/foreign templates remain unselected.
-        if !decl.has_needs || !decl.has_fails || h.needs.len()!=1 || h.fails.len()!=1 ||
-            h.needs[0].kind!="service" || h.needs[0].foreign!=.Some(false) || h.needs[0].capability!=.Some(0u64) {continue}
+        if !decl.has_needs || h.needs.len()==0 || h.fails.len()>1 ||
+            h.needs.any(|n| n.kind!="service" || n.foreign!=.Some(false) || n.capability!=.Some(0u64)) {continue}
         let ds=json_members(item,"declarations") ?? return false
         let locals:Vec<str>=[]
         let found=false
@@ -3190,9 +3190,10 @@ pub fn checked_abstract_service_op(ix:SemanticIndex,file:str,who:str,start:u64,e
     let c=chosen ?? return .None
     let typed=false
     for r in rows {
-        if r.end==end && r.caller==who && r.phase=="typed" && r.status=="exact" && r.kind=="call" && r.callee==c.callee &&
-            r.callee_kind==c.callee_kind && r.definition==c.definition && r.slot==c.slot && r.member==c.member &&
-            paired_source_read(ix,r,c) {typed=true}
+        if r.file!=file || r.end!=end || r.caller!=who || r.phase!="typed" || r.kind!="call" {continue}
+        if typed || r.status!="exact" || r.callee!=c.callee || r.callee_kind!=c.callee_kind ||
+           r.definition!=c.definition || r.slot!=c.slot || r.member!=c.member || !paired_source_read(ix,r,c) {return .None}
+        typed=true
     }
     if !typed {return .None}
     .Some(AbstractServiceOpReceipt{member:c.member ?? return .None,symbol:c.callee.clone(),raw_result:c.ty.clone(),arity:c.arg_types.len()})
