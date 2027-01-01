@@ -415,3 +415,12 @@ at AS1536. All 15 synthetic actual CLI controls plus original (42 calls)
 passed, and separate [candidate CI](https://github.com/mkusaka/heme/actions/runs/53185288025)
 actually compiled both previous clean original struct libraries using the
 exact Rust 1.100.1 toolchain; no new coverage/runtime is asserted.
+
+## Bounded facts read-capacity hint (optional allocation follow-up)
+
+The [bounded regular-file size hint](facts-read-capacity-hint/README.md)
+applies only to the exact semantic-index-capacity seven-file source.
+The same complete read-through-EOF, UTF-8, source/report hash and typed
+identity checks remain authoritative; metadata is neither identity nor
+a truncation limit. See the separate reproducible measurements and tests
+in that guide. The normal native Stage remains unchanged.

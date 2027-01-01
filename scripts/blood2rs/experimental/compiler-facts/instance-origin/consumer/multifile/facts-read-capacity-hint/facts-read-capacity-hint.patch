@@ -1,0 +1,49 @@
+--- a/main.blood
++++ b/main.blood
+@@ -215,6 +215,28 @@
+         std.sys.Stdio.eprintln("requires pinned Heme runtime crates: ${std.json.encode(result.runtime_crates)}")
+     }
+     0u8
++}
++/// The current native std whole-file reader caps its backed initial hint
++/// at 256 MiB and doubles a filled Bytes buffer. into_str retains that
++/// capacity. For a bounded regular-file metadata hint, pre-size the same
++/// read_into buffer to the indicated length plus one EOF probe byte.
++/// Metadata is NOT source identity or a read limit: the official reader
++/// still opens the path, reads through EOF, and fully validates UTF-8.
++/// The caller retains every original source/report hash and identity check.
++/// Stat failure, a non-file (including a link), small or larger hints use
++/// the exact legacy read_text path. A racing file may still need growth;
++/// no byte-count acceptance or universal allocation guarantee is inferred.
++/// This private reader is used only by this CLI under std.sys.Host,
++/// which provides the pinned SystemFs layer for both read routes.
++priv fn read_facts_text_hint(path:str) -> str needs {std.sys.Fs} fails {std.sys.IoError,std.Malformed} {
++    let meta=(try std.sys.Fs.stat(path)).ok()
++    if meta is .Some(st) && st.kind is .File && st.len>268435456u64 && st.len<=536870912u64 {
++        let b=std.bytes.Bytes.with_capacity(st.len+1u64)
++        std.sys.Fs.read_into(path,mut b)?
++        std.bytes.Bytes.into_str(move b)?
++    } else {
++        std.sys.Fs.read_text(path)?
++    }
+ }
+ priv fn invalid(msg:str) -> u8 needs {std.sys.Stdio} {
+     std.sys.Stdio.eprintln(msg)
+@@ -303,7 +325,7 @@
+         let _=paths.insert(f.relative.clone())
+         let src=std.sys.Fs.read_text(f.source) ?? return invalid("cannot read source ${f.relative}")
+         let st=std.sys.Fs.read_text(f.syntax) ?? return invalid("cannot read syntax ${f.relative}")
+-        let ft=std.sys.Fs.read_text(f.facts) ?? return invalid("cannot read facts ${f.relative}")
++        let ft=read_facts_text_hint(f.facts) ?? return invalid("cannot read facts ${f.relative}")
+         if sha_text(st)!=f.syntax_sha256 || sha_text(ft)!=f.facts_sha256 {return invalid("report hashes mismatch ${f.relative}")}
+         let one=surface_of(st,src) ?? return invalid("syntax/source identity mismatch ${f.relative}")
+         if one.file!=f.relative {return invalid("surface path mismatch ${f.relative}")}
+@@ -330,7 +352,7 @@
+     }
+     let src=std.sys.Fs.read_text(args[0]) ?? return invalid("cannot read source")
+     let syntax_text=std.sys.Fs.read_text(args[1]) ?? return invalid("cannot read syntax")
+-    let facts_text=std.sys.Fs.read_text(args[2]) ?? return invalid("cannot read facts")
++    let facts_text=read_facts_text_hint(args[2]) ?? return invalid("cannot read facts")
+     let syntax=surface_of(syntax_text,src) ?? return invalid("syntax/source identity mismatch")
+     let sem=SemanticIndex{}
+     match import_facts_text(facts_text,mut syntax,src,0u64,mut sem) {

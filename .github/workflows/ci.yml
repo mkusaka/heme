@@ -42,6 +42,9 @@ jobs:
       - name: Check Blood2rs semantic capacity source recipe (offline)
         if: runner.os == 'Linux'
         run: python3 -B -m unittest discover -s scripts/blood2rs/experimental/compiler-facts/instance-origin/consumer/multifile/semantic-index-capacity -p 'test_*.py'
+      - name: Check Blood2rs facts read-capacity source recipe (offline)
+        if: runner.os == 'Linux'
+        run: python3 -B -m unittest discover -s scripts/blood2rs/experimental/compiler-facts/instance-origin/consumer/multifile/facts-read-capacity-hint -p 'test_*.py'
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7

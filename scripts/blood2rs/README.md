@@ -46,7 +46,8 @@ local provision or original CLI evidence:
   and [multi-file original CLI, presets and onboarding](experimental/compiler-facts/instance-origin/consumer/multifile/README.md),
   including the [narrow transient text-view rule](experimental/compiler-facts/instance-origin/consumer/multifile/transient-fallible-view/README.md)
   and the [streaming native facts importer](experimental/compiler-facts/instance-origin/consumer/multifile/streaming-facts-import/README.md),
-  followed by optional [semantic index capacity hints](experimental/compiler-facts/instance-origin/consumer/multifile/semantic-index-capacity/README.md).
+  followed by optional [semantic index capacity hints](experimental/compiler-facts/instance-origin/consumer/multifile/semantic-index-capacity/README.md)
+  and a [bounded facts read-capacity hint](experimental/compiler-facts/instance-origin/consumer/multifile/facts-read-capacity-hint/README.md).
   Each guide states the exact previous source and tool pins, verification
   gates, actual outcomes and remaining refusals.
 

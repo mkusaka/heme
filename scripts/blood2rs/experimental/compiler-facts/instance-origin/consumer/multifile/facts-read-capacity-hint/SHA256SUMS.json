@@ -1,0 +1,7 @@
+{
+  "README.md": "5a70d04b4ac6cae32c672acd28da1317fdc3073d661de888a7d013a4ed17c057",
+  "actual-metrics.json": "91082fde2da6b7b06ca289c7402aa936d2099c10a68cb0e8240e88f0506e60c6",
+  "facts-read-capacity-hint.patch": "29dd11107559a3f9a16ea452509efd5d306b5a0a62b64947acddf782fda52671",
+  "source-manifest.json": "f0d5f44e9f28c32292108c96d12da2824f4639ad02ff38e05ffff8e3f42fb958",
+  "test_facts_read_capacity_hint_recipe.py": "e9e8f6d20ba9a2305184ec1e74c09209107cae672e4ec45c559a1ef766a2ff1f"
+}

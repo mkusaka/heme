@@ -1,0 +1,29 @@
+{
+  "actual_candidate_build_receipt_sha256": "f6da069d59526ae69efade43834a765ae17adb55dffe34e788e2b48bfe31c737",
+  "actual_candidate_source_manifest_sha256": "dcec5558a52256fec29bf2c8a67e0e9aabaa6c0e1fef32928b84633d2332b234",
+  "changed_files": [
+    "main.blood"
+  ],
+  "patch_sha256": "29dd11107559a3f9a16ea452509efd5d306b5a0a62b64947acddf782fda52671",
+  "postimage_sha256": {
+    "emit.blood": "49f9a13d66dd199ac664fdfc1e86b74c29c329dbc045101243e3059472f842c2",
+    "main.blood": "f0eb2bc6bfeb0f5f43c0535a19ae8e60c202ac0dec6a4441ea7deeace678ade9",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "668d58d324b9661b936abf756b8c463109f76a3a4d6b6c8f857d01981bd15f61",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "65101c46625d87984e41a84f40b28587a3e362e793905006c768fdc0e0a5c8c8"
+  },
+  "preimage_sha256": {
+    "emit.blood": "49f9a13d66dd199ac664fdfc1e86b74c29c329dbc045101243e3059472f842c2",
+    "main.blood": "3af8e8ca891750aa822bd437915ca0a5c2ccc862f34d52ced40c8200c8d6ffcf",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "668d58d324b9661b936abf756b8c463109f76a3a4d6b6c8f857d01981bd15f61",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "65101c46625d87984e41a84f40b28587a3e362e793905006c768fdc0e0a5c8c8"
+  },
+  "prior_capacity_source_manifest_sha256": "40e8f2613f690603cc882cb0c6eab9155c8356ee4c2da12f3e99dcd9b6963acf",
+  "schema": 1,
+  "scope": "Private native CLI facts read buffer capacity hint only. Same complete EOF/UTF8/read error/hash/identity checks; no new conversion authority."
+}
