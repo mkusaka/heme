@@ -1,0 +1,14 @@
+{
+  "OBSERVED-TINY-STATIC-PROOF.json": "bb42832dd9da2593c832cfc9d9b9dfe46bfbc23d53c6cb11cd4877bd1d38f13c",
+  "README.md": "c3a86e836fbcd3903291b61aa7622cdadc1d9a117331ff63f88e17d48c0ce6d9",
+  "compiler-v24-instance-r4b-admission-r4.patch": "75abd518bb1f54d343ee9c707a00a54f62b82a324dbc7c239346310ca5c668b2",
+  "fixture/package.blood": "35ee785f95ad9e54f357079080c7207d0a24862049a7b0084c9a14220f112041",
+  "fixture/provide.blood": "7164d0d56d8106dd1505b5a43f961eb5a66379516889d91c9f285c0363686066",
+  "make-exact-product-request.py": "b9d98909a6d0f886ea3b7020b699fd9ceb6ca1791cf3c4f37921e032f80e6a91",
+  "make-focused-replay-input.py": "9c33e09173f2b486b0c9b5ec4d3a83919254ea4259a3847b559b8e72d71d171c",
+  "prepare-origin-candidate-source.py": "b96ef638736e734dfbb269a269d6bfab973465b599d25d229512ab384e37389d",
+  "r4b-admission-r4-full-source-manifest.json": "c5cda0333054112ee11f4b35fdaccb683c9c69ec2f7738133ccd2d67425e314e",
+  "run-focused-provider-portable.py": "10597538a6f4a623c8c5fad881372f3050d12aa0360b340a89e841715c1a25b1",
+  "run-origin-o2-selfbuild.sh": "95dcd6980ff4023720be418775f0eb01292997ec19865dc1de62093cf758b18d",
+  "source-only-preflight.json": "4342243f6f6542e751ca2f24864e23d50ae8ad5891e45217aca6f50577dda1b3"
+}

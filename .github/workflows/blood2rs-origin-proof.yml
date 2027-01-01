@@ -41,8 +41,15 @@ jobs:
             35c0b320f67edeb0e28470191f7fa6e731e8be4fa4c68839b720f732b2f27af7 consumer/multifile/anchored-const-default.patch \
             da109595bb054aab950dae3bf1391b1c8f8fb6f94a5e130a8b42c0346db610a2 consumer/multifile/anchored-const-default-source-manifest.json \
             4d89b866d41b4dc5ebbde4d0084fe1dac276ecd6603384951aa7ff50556d18b7 consumer/multifile/onboarding.generated.rs \
+            017b0a67b0a207939981a326855183f39e89aa76c866e54ca4d7ddea4e13c115 consumer/multifile/static-text-constant-v5-r2.patch \
+            13b7352991aad3f3f7ec9cd3fab01e7c0d956c1e8634c89035a48c12b5d197ae consumer/multifile/static-text-constant-v5-r2-source-manifest.json \
+            ea99be3f18ceb9eef5dfcecd0218448198710a38d53539ba70a75121d3edce4f consumer/multifile/cli_usage.generated.rs \
+            9da18b654f72f256528eae6b431e51cdae66f397510a6453d882b8050af29b47 consumer/multifile/cli-usage-expected.txt \
+            3eb5e6be27585776a6df474df9a7f7417d66bd1036957177f385ca0e54b7426d consumer/multifile/onboarding_authored.generated.rs \
+            8dc8b7b302870535938d324fad38c3bfb0f404bd44950aee6d5ef230cf716042 consumer/multifile/onboarding-cases.json \
             f952ac381528603a2d5a81422dd9145dba60f2ac7228bf8531d8050503a94ed3 consumer/multifile/startup-verifier/source-manifest.json | sha256sum -c -
           bash -n run-origin-o2-selfbuild.sh
+          bash -n focused-replay/run-origin-o2-selfbuild.sh
           python3 -B - <<'PY'
           import ast,json
           from pathlib import Path
@@ -75,6 +82,13 @@ jobs:
           assert len(preset_manifest["members"])==23
           for name,pin in preset_manifest["members"].items():
               assert hashlib.sha256((pv.parent/name).read_bytes()).hexdigest()==pin
+          fr=Path("focused-replay/SHA256SUMS.json")
+          assert hashlib.sha256(fr.read_bytes()).hexdigest()=="7a2a070888942b835e3f2eb0126329b9e6305c340c03c058c89386bfa01f9dc0"
+          fmanifest=json.loads(fr.read_bytes())
+          assert len(fmanifest)==12
+          for name,pin in fmanifest.items():
+              assert hashlib.sha256((fr.parent/name).read_bytes()).hexdigest()==pin
+          assert hashlib.sha256(Path("focused-replay/OBSERVED-ORDINARY-EXACT32.json").read_bytes()).hexdigest()=="1cbd9c72bef17188e2062f3705f00d88602c175ec8feaff6fd11f8f47853aa30"
           new_manifest=json.loads(Path("special-origins/origin-proof-r3b-source-manifest.json").read_text())
           assert len(new_manifest["files"])==3223
           manifest=json.loads(Path("origin-proof-r1-source-manifest.json").read_text())

@@ -1,0 +1,15 @@
+{
+  "no_GO_refuses_before_output": true,
+  "no_raw_or_elf_or_private_paths": true,
+  "portable_actual_proof_receipt_generated": false,
+  "portable_compiler_execution": false,
+  "portable_plan_verified": {
+    "compiler_executed": false,
+    "fixture_workspace_sha256": "78f7d780528070bb47e986b2f2745f31c9252c0801d732a6e290f2a4cebc54f8",
+    "pinned_source_inputs_verified": true
+  },
+  "portable_source_only": true,
+  "private_actual_independent_tiny_index_and_replay_observed_summary_only": true,
+  "schema": 1,
+  "source_python_and_bash_syntax": true
+}

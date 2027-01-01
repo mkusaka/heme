@@ -217,3 +217,72 @@ conversion. `parse_cli` now stops at the real checked ownership
 refusal for `args[i]` borrowed text, rather than the prior missing type
 or constant-default refusal. Existing unsupported enum omitted-field
 construction, icon non-Copy indexing and host/provider boundaries remain.
+
+## Actual pre-host CLI text and the same-input onboarding tests
+
+The scalar constant continuation in
+[static-text-constant-v5-r2.patch](static-text-constant-v5-r2.patch)
+uses the same recovered v26 source base as the previous cumulative
+recipes. Its immutable source manifest deliberately describes the source
+candidate before compilation. The first v5 actual native emitter
+successfully emitted the original `CLI_USAGE` but incorrectly admitted
+a synthetic mutation of its Access authority
+(`facts_complete=false`). That is a real rejected candidate, not a
+successful proof. The separate v5-r2 correction requires the unique
+matched complete concrete Access, source-anchored Contract identity,
+and the exactly matching typed/checked one-op scalar Const body and
+empty-ownership proof, for both text and u64 constants. It retains the
+ordinary caller gates. In the corrected actual run, official stock
+check accepted 403 definitions without diagnostics, native build
+succeeded, and all six earlier generated outputs were byte-identical.
+All sixteen mutated-actual-facts controls refused normally without
+Rust output, including the previously incorrectly accepted mutation.
+
+The corrected single-root `CLI_USAGE` emission was unedited, compiled
+with pinned Rust 1.100.1, and an independent exact-bytes comparison
+passed against all 8,022 UTF-8 bytes / 8,017 Unicode scalar values of
+the original compiler-checked source literal. The expected file is the
+original token interior, not extracted from the generated Rust. This is
+a static constant comparison, not execution of the original app's
+help path. See the immutable
+[generated snapshot](cli_usage.generated.rs) and
+[original literal bytes](cli-usage-expected.txt).
+
+The exact onboarding pure verification fixture retained ten selected
+original declarations (eight nominal), their source byte coordinates,
+and the five separately authored comparison tests. Stock Blood native
+accepted all five, each Pure and uncached, on 265 assertions (each of
+the 53 actual default fields under five conditions including the
+maximum u64 page). The original type-only reader request first
+refused with no semantic bodies; a separate version appended six
+unused scalar receipt anchors at the ends of those files, retaining
+all original declaration and test bytes. The subsequent nine-file
+normal reader and Surface output independently verified the actual
+const/nominal Contracts, all 53 default DAG entries for all five
+constructors, and four actual root mutating calls.
+
+The corrected v5-r2 emitter's actual audit selected exactly those ten
+original declarations and five authored test roots, with no anchor
+emission or diagnostics. Actual unedited generated Rust
+[onboarding_authored.generated.rs](onboarding_authored.generated.rs)
+contains the same five authored test bodies and all 265 assertions.
+Pinned Rust 1.100.1 with Clang/mold compiled it as a test crate, listed
+exactly the five tests, and passed 5/5. No substitute runtime, handwritten
+Rust default constructor or extra Rust test harness was used for this
+cohort. Raw original native receipt SHA-256
+`2c28fcc447b9fb2d6f05321f16603ee0f275030b109a09f4c897413a66d73775`;
+independent actual same-fixture static gate
+`9352b0148ff6e4b9610cbb8f773655c5b414bc9459bc5e00e780e41a21187da2`;
+actual emitted-test receipt
+`a0a1d7972574add8908eb1df1ed4a197e88137236c5e508a909e30b071f96b62`.
+The separate case manifest is [onboarding-cases.json](onboarding-cases.json).
+
+The branch CI now also rechecks the exact help bytes and the unedited
+authored onboarding test crate alongside the five previous sample
+test crates using the actual locked Heme runtime build. The previous
+five test-crate digests are unchanged; this is not a replacement
+runtime or a replay of the original Blood tests in CI. Together the
+original-vs-generated pure comparisons cover 850 assertions across
+12 original and 12 generated tests (excluding the separate help
+literal byte comparison). They do not establish complete CLI,
+application or host equivalence.

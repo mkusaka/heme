@@ -1,0 +1,61 @@
+{
+  "future_bounded_index_source_only": {
+    "complete_link_context_rows": 17530,
+    "future_no_unselected_body_proof_claim": true,
+    "new_index_or_replay_execution": false,
+    "selected_256_actual_prior_parent_rows": 96,
+    "selected_256_specialized": 152,
+    "selected_32_actual_prior_parent_rows": 11,
+    "selected_32_specialized": 20,
+    "whole_LinkInputs_and_parent_payload_sizes_unmeasured": true
+  },
+  "metrics": {
+    "actual_combined_gate_sha256": "ae07ebd04fbcf38ee7146351b9e4e5cde8f670dc9c70361beaac5e6c0195bd5b",
+    "actual_content_gate_sha256": "33d2bcc2b0a729c7a6a65ab7f854746f32d960227ac3224b80450b17df45ba09",
+    "actual_cpu_s": 478.820383,
+    "actual_exact_product_mode": "ordinary --instance-products, not index/replay",
+    "actual_locked_package_files_verified": 132,
+    "actual_ordered_Link_old_parity": 17530,
+    "actual_raw_bytes": 30454394,
+    "actual_raw_sha256": "c34ddf1e412253ee27e15d7d8b0caecaef3b917bdcfcfe769f85ff9cc4ac4eaa",
+    "actual_reader_sha256": "8de66b870fc478232ad51dceec5b66fa27ee8820315b1269b878862cbd8365b8",
+    "actual_run_exit": 0,
+    "actual_sampled_peak_RSS_bytes": 2093301760,
+    "actual_selected_source_defs": 516,
+    "actual_selected_status_counts": {
+      "checked_derived_op": 5,
+      "checked_instance": 12,
+      "checked_layer_op": 2,
+      "checked_lifted": 1,
+      "checked_plain": 12
+    },
+    "actual_source_file_count_verified_in_worktree": 2267,
+    "actual_source_files_requested": 13,
+    "actual_wall_s": 131.70023456299896,
+    "actual_whole_Link_rows": 17530,
+    "canonical_JSON_component_bytes_observed": {
+      "requested_flags": 795239,
+      "selected_instance_rows": 3748099,
+      "whole_Link_inventory": 25848517
+    },
+    "canonical_request_sha256": "b682a3a077b19d40c8252cd4d4cd4577cfadf52e92234ea1f73fd44691fcba59",
+    "exact_prior_payloads_preserved": 32,
+    "exact_selected_suffixes_reconstructed": 32,
+    "focused_replay_for32_measured": false,
+    "guard": null,
+    "host_executed": false,
+    "native_linked": false,
+    "new_semantic_proof_promoted": false,
+    "no_controlled_speedup_claim": true,
+    "selected_base_bytes_observed_length_only": 287053,
+    "selected_exact_R3b_suffix_bytes_reconstructed": 352806
+  },
+  "no_new_distinct_semantic_coverage": true,
+  "previous_tiny_index_and_replay_independent_status": "accepted only synthetic 2-product fixture; no generalized performance claim",
+  "prior_independent_selected_total": 321,
+  "prior_not_yet_captured": 17209,
+  "schema": 1,
+  "scope": "actual ordinary exact-product subset parity only (not focused index/replay32, no whole-app conversion, no new coverage)",
+  "selected_locked_provider_products_proved_here": 0,
+  "selected_source_storage_checkout_count": 13
+}

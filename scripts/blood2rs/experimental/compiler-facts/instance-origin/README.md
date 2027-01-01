@@ -298,3 +298,52 @@ See [R3b special origins](special-origins/README.md) for the later actual
 selection, the actual pure written-provider Rust and authored Blood/Rust
 paired fixture, and the remaining explicit static scope. The R1 results
 above are historical, not the new R3b claim.
+
+## R4 exact-product and focused replay continuation
+
+The [R4 focused static recipe](focused-replay/README.md) adds a separate
+experimental exact-product envelope; ordinary file-mode reports remain
+unchanged. The prior actual R4b native reader refused both tiny index
+and product admission before Link, with empty stdout. The corrected
+source joins the actual unique canonical binding/registry/site and
+minted K2 DefId, rather than comparing the distinct ingest lineage
+number, and verifies the live Form content. Exact causal predicate of
+the older combined diagnostic was not independently observed.
+
+The corrected 3,224-file source passed official load/check and actual
+O2 selfbuild. An exact verified copy of old host-object cache leaves
+was used, not an old DB or a verification bypass. The actual LLVM trace
+compiled 22 tiles (20 O2), versus 294/273 O2 on the earlier,
+different-source cold reader. This is not a controlled same-source
+speedup measurement or an observed exact cache hit counter.
+
+On the deliberately tiny two-product static provider fixture, actual
+exact index (0.403 s), independent full raw Link/Calls and specialized
+parent Parameters gate, and actual focused replay (0.407 s) all
+succeeded. The separate independent replay gate verified the same two
+prior checked payloads and equality of CheckedUnit, Body and DevRow
+facet digests for both. It requested exactly four instance/projection
+roots, did not observe a new whole Link, and observed the two host
+closure-walk counters as zero. The first independent replay gate
+refused that zero ledger; the later source-pinned revalidation
+requires coherent zero or positive counters and retains all the
+other exact gates. Zero is not a claim that no other work happened.
+See [actual tiny static metrics](focused-replay/OBSERVED-TINY-STATIC-PROOF.json).
+The portable fresh recipe is source-only; these metrics refer to the
+separate actual guarded runs, not a claimed portable re-execution.
+
+The same actual R4 reader then ran **ordinary** exact product selection
+on 32 previously independently accepted original products from 13
+source files against the complete original frozen projection. It
+returned rc0/no guard in 131.700 s (30,454,394 raw bytes). Independent
+provenance and content gates verified all 32 prior payloads and packed
+suffixes, 516 selected source definition IDs and all 17,530 ordered
+Link/Calls rows. See [actual ordinary exact32 metrics](focused-replay/OBSERVED-ORDINARY-EXACT32.json).
+This is not a focused replay for 32, no new distinct semantic coverage
+is promoted, and the prior 321 proved / 17,209 uncaptured accounting
+is unchanged. No analyzed application was linked or executed.
+The next bounded-index design would retain complete Link context
+and only selected 32 or 256 raw facets and their actual parent
+Parameter witnesses: 11 or 96 distinct parents according to the
+prior observed graph. Those bounded index bytes/speed remain
+unmeasured; do not capture every unselected body indiscriminately.

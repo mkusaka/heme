@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Prepare unedited generated Rust + source-derived same-input tests.
 
-The five generated snapshots are small fixed outputs of independently scoped
+The seven generated snapshots are small fixed outputs of independently scoped
 original Switchblade v0.1.25 conversion. This script never translates the
-original program or substitutes its runtime. Only appends synthetic tests.
+original program or substitutes its runtime. Appends synthetic tests only for the six probe outputs; preserves the five
+source-authored onboarding tests as generated (no extra test body).
 """
 import argparse,hashlib,json,stat
 from pathlib import Path
@@ -19,9 +20,13 @@ PINS={
  'accent_preset.generated.rs':'0717d2270c6b92952a08bd00073ac721f94151dc5de58da1a3081033e080ca81',
  'glass-preset-cases.json':'3d5c35b6486e8cbdc2b080351629cccb7c5bda8a980df8dfe09a90370053a246',
  'accent-preset-cases.json':'9546c48790bcf9580878ddc63401e6d89b1188f7fc037a5d0252626ae2a7909c',
+ 'cli_usage.generated.rs':'ea99be3f18ceb9eef5dfcecd0218448198710a38d53539ba70a75121d3edce4f',
+ 'cli-usage-expected.txt':'9da18b654f72f256528eae6b431e51cdae66f397510a6453d882b8050af29b47',
+ 'onboarding_authored.generated.rs':'3eb5e6be27585776a6df474df9a7f7417d66bd1036957177f385ca0e54b7426d',
+ 'onboarding-cases.json':'8dc8b7b302870535938d324fad38c3bfb0f404bd44950aee6d5ef230cf716042',
 }
-SAMPLES=('proof_card','parse_mode_arg','startup_wants_cmd_space','glass_preset','accent_preset')
-def expected_tests(name): return 2 if name in ('glass_preset','accent_preset') else 1
+SAMPLES=('proof_card','parse_mode_arg','startup_wants_cmd_space','glass_preset','accent_preset','cli_usage','onboarding_authored')
+def expected_tests(name): return 5 if name=='onboarding_authored' else 2 if name in ('glass_preset','accent_preset') else 1
 def need(ok,msg):
  if not ok:raise ValueError(msg)
 def sha(b):return hashlib.sha256(b).hexdigest()
@@ -72,6 +77,27 @@ def preset_cases(name):
         and d['assertions']==47,'exact accent cases')
  return d
 def rust_harness(name):
+ if name=='cli_usage':
+  # The expected bytes are the separately checked original source token
+  # interior, not a value computed from the generated Rust.
+  raw=pinned('cli-usage-expected.txt')
+  need(len(raw)==8022 and len(raw.decode('utf-8'))==8017,'exact original constant byte and scalar lengths')
+  code='\n#[test]\nfn source_case_cli_usage_bytes(){\nlet expected: &[u8] = &[\n'
+  code+='\n'.join(','.join(str(v) for v in raw[i:i+32])+',' for i in range(0,len(raw),32))
+  code+='\n];\nassert_eq!(CLI_USAGE.as_bytes(), expected);\n}\n'
+  return code.encode(),1
+ if name=='onboarding_authored':
+  # This snapshot already contains the five source-authored comparison
+  # tests. Do not append a Rust-authored default constructor or test.
+  import re
+  generated=pinned('onboarding_authored.generated.rs').decode('utf-8')
+  cases=json.loads(pinned('onboarding-cases.json'))
+  titles={'switchblade.'+x for x in cases['authored_test_names']}
+  rows=re.findall(r'#\[test\]\s*#\[doc = ("(?:[^"\\]|\\.)*")\]\s*fn (b2r_test_\d+)\(',generated)
+  need(len(rows)==5 and len({n for _,n in rows})==5 and {json.loads(t) for t,_ in rows}==titles
+       and len(titles)==5 and cases['assertion_count']==265 and cases['actual_default_DAG_count']==53
+       and generated.count('"Blood assertion"')==265,'exact generated source-authored tests')
+  return b'',265
  if name in ('glass_preset','accent_preset'):
   tag=name.removesuffix('_preset');d=preset_cases(tag)
   enum='GlassPreset' if tag=='glass' else 'AccentPreset'

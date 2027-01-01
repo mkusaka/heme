@@ -1,0 +1,2366 @@
+{
+  "actual_default_DAG": [
+    {
+      "actual_default_id": 0,
+      "actual_default_sha256": "b1fc8feee61431c46c14da1b44fade961cf10c6a2c9eae42a4b5c0b1e6db5173",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "start_hidden",
+      "source_default_expr_id": 0,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        165,
+        170
+      ]
+    },
+    {
+      "actual_default_id": 1,
+      "actual_default_sha256": "a0bc0005f32227ef2399c3adf405827972c4a4e31bc62d6923f5585fa4f3680d",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "resident",
+      "source_default_expr_id": 1,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        196,
+        201
+      ]
+    },
+    {
+      "actual_default_id": 2,
+      "actual_default_sha256": "398771120e1aa3e675545f8c36883011bb536727490f967dc49974e3bc512a5f",
+      "actual_field_type_id": 1,
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.SummonHotkey",
+        "value": "Auto"
+      },
+      "field": "cli_hotkey",
+      "source_default_expr_id": 3,
+      "source_default_sha256": "0753b8b8a7fa3959e95518e53e27520cd7b2093e14ab65b41d400e41cb7cd31f",
+      "source_span": [
+        237,
+        254
+      ]
+    },
+    {
+      "actual_default_id": 3,
+      "actual_default_sha256": "51af653c2f413914893d27582ae46329a08caf829c4296b8de310f08f9748e2c",
+      "actual_field_type_id": 3,
+      "expected": {
+        "default_kind": "list",
+        "type": "std.Vec<str>",
+        "value": []
+      },
+      "field": "custom_roots",
+      "source_default_expr_id": 4,
+      "source_default_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "source_span": [
+        288,
+        290
+      ]
+    },
+    {
+      "actual_default_id": 4,
+      "actual_default_sha256": "fc1984b67d967afbd4d0b9011865c70538dbcd8be4063fa021b58baa9cb74099",
+      "actual_field_type_id": 4,
+      "expected": {
+        "default_kind": "int",
+        "type": "u64",
+        "value": 0
+      },
+      "field": "glass_preset",
+      "source_default_expr_id": 5,
+      "source_default_sha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+      "source_span": [
+        319,
+        320
+      ]
+    },
+    {
+      "actual_default_id": 5,
+      "actual_default_sha256": "1f24378c1d3c5abc6211acd93561f9a8d7e9e1b60c76599143ad27cd5c1b2f1f",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "headless",
+      "source_default_expr_id": 6,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        346,
+        351
+      ]
+    },
+    {
+      "actual_default_id": 6,
+      "actual_default_sha256": "9e2c23669b4581ab6e007b159af5ce7953f3b7a37eb2eb44bec9cb1aea964148",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "headless_daemon",
+      "source_default_expr_id": 7,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        384,
+        389
+      ]
+    },
+    {
+      "actual_default_id": 7,
+      "actual_default_sha256": "ae4e39ace6c49e13b2a4392094d993b95366f593f0e93d6cbb3c4db3a20cd4fa",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "socket_path",
+      "source_default_expr_id": 8,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        417,
+        419
+      ]
+    },
+    {
+      "actual_default_id": 8,
+      "actual_default_sha256": "7b5bcd10397bedba8775e7770e9634805a95040a0f431820b576562c60573fec",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "allow_private",
+      "source_default_expr_id": 9,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        450,
+        455
+      ]
+    },
+    {
+      "actual_default_id": 9,
+      "actual_default_sha256": "d14f5d17a570a4ce7f811e6e2be6bb52b6416235791cfbc18cef4e9cea0a4fd0",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "start_knobs",
+      "source_default_expr_id": 10,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        484,
+        489
+      ]
+    },
+    {
+      "actual_default_id": 10,
+      "actual_default_sha256": "1d764bbe4be6518c36006477b37a6d1f4d14ffe7f4fdb9b9ae0cf491c93f8fa2",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "dev",
+      "source_default_expr_id": 11,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        510,
+        515
+      ]
+    },
+    {
+      "actual_default_id": 11,
+      "actual_default_sha256": "19bc91a42d378667d4524a61b795863ff8c273b10a3f0cf3588aa88b0aa172d9",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "pin_dev",
+      "source_default_expr_id": 12,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        540,
+        545
+      ]
+    },
+    {
+      "actual_default_id": 12,
+      "actual_default_sha256": "e223c29a7bb72802d459a36d7f47684bc65c96607d1fce6f0c4664b5da89fa1a",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "dev_session_path",
+      "source_default_expr_id": 13,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        578,
+        580
+      ]
+    },
+    {
+      "actual_default_id": 13,
+      "actual_default_sha256": "6014c7ad7d3465f1b5fbd00f0061081d10346152dbfeb7f8f2b24ca715e85c83",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "shader_dir",
+      "source_default_expr_id": 14,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        607,
+        609
+      ]
+    },
+    {
+      "actual_default_id": 14,
+      "actual_default_sha256": "f0a291d85c216846c5f7f62ec6cb6f47ae5c086536deadd375aa079b5b86d3f2",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "synthetic_catalog",
+      "source_default_expr_id": 15,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        644,
+        649
+      ]
+    },
+    {
+      "actual_default_id": 15,
+      "actual_default_sha256": "52d3e23f4d1de98746dc34d351ee009ba3b6cccd502da6a7cc71993efcf710a9",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "has_explicit_mode",
+      "source_default_expr_id": 16,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        684,
+        689
+      ]
+    },
+    {
+      "actual_default_id": 16,
+      "actual_default_sha256": "062880a8de0aff1c628a3fde3ed66a3103347cc4862d1d7854768460bbc47c90",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "demo",
+      "source_default_expr_id": 17,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        711,
+        716
+      ]
+    },
+    {
+      "actual_default_id": 17,
+      "actual_default_sha256": "a3a9b0ac7ae11d2c8315e3bd8cfab4ea38596352545f04a3841d77f451067dca",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "bench",
+      "source_default_expr_id": 18,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        739,
+        744
+      ]
+    },
+    {
+      "actual_default_id": 18,
+      "actual_default_sha256": "6d12f72021a92dc0015756c510ee3268c856a1dca323811bf45341f3ac6f3e74",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "bench_summon",
+      "source_default_expr_id": 19,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        774,
+        779
+      ]
+    },
+    {
+      "actual_default_id": 19,
+      "actual_default_sha256": "d2b3ae94d9f1b3e979f0b95150d6a79de01b218eedeb620e40c3f910d1e0b95a",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "bench_json",
+      "source_default_expr_id": 20,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        807,
+        812
+      ]
+    },
+    {
+      "actual_default_id": 20,
+      "actual_default_sha256": "a87a7225874bbe9293848030d72b94829321801313fc074aa575e07448a6a1ee",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "bench_screens",
+      "source_default_expr_id": 21,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        843,
+        848
+      ]
+    },
+    {
+      "actual_default_id": 21,
+      "actual_default_sha256": "46ad7a369cd28415684e01dcc276e3f4a976757756b41c194cf544c44180b98f",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "bench_screens_json",
+      "source_default_expr_id": 22,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        884,
+        889
+      ]
+    },
+    {
+      "actual_default_id": 22,
+      "actual_default_sha256": "6775785bec26f07deab582f372f439e6e375e7f0f0e00c6ff615245a12632598",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "has_explain",
+      "source_default_expr_id": 23,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        918,
+        923
+      ]
+    },
+    {
+      "actual_default_id": 23,
+      "actual_default_sha256": "143d9af5fe13120e99dc628d1a7def9f79c501cb5915e68cfdb609653c1f9b5f",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "explain_query",
+      "source_default_expr_id": 24,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        953,
+        955
+      ]
+    },
+    {
+      "actual_default_id": 24,
+      "actual_default_sha256": "388aa61d66385ff03a056bed1e3740d86dff955315757cc06e747cc129cfaf33",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "has_motion_trace",
+      "source_default_expr_id": 25,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        989,
+        994
+      ]
+    },
+    {
+      "actual_default_id": 25,
+      "actual_default_sha256": "8f17978c545dd769759a3fc5e4f6bd1b994604c85d08ebd725bd75dbd8b68c57",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": "all"
+      },
+      "field": "motion_trace_target",
+      "source_default_expr_id": 26,
+      "source_default_sha256": "5cf7504d9781301d83347546cdabc01a03c9638ab5b36c0a9203911078a0d1a4",
+      "source_span": [
+        1030,
+        1035
+      ]
+    },
+    {
+      "actual_default_id": 26,
+      "actual_default_sha256": "35e77e0e3edd8c5f39380ee296e0b569b227341eba213ed43103c7ce30508191",
+      "actual_field_type_id": 5,
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.ViewMode",
+        "value": "Root"
+      },
+      "field": "initial_mode",
+      "source_default_expr_id": 28,
+      "source_default_sha256": "1e33436dfd0a933a8bc57a8d3d57c4cd2f96c117654c85e81bf282b60e00c568",
+      "source_span": [
+        1069,
+        1082
+      ]
+    },
+    {
+      "actual_default_id": 27,
+      "actual_default_sha256": "a10430c31df31007884171dd8a1a2944db409b7c60e657c8a820b3f2a4a10e0a",
+      "actual_field_type_id": 6,
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.DictTab",
+        "value": "Definitions"
+      },
+      "field": "initial_dict_tab",
+      "source_default_expr_id": 30,
+      "source_default_sha256": "1eead663b31e9cee2e960e3ce300430cc2b10359c3e394d3e7bc50eb0fb80e5e",
+      "source_span": [
+        1119,
+        1138
+      ]
+    },
+    {
+      "actual_default_id": 28,
+      "actual_default_sha256": "78639f51181aeda59feb75334d6188a14007f43c6b7f0b10acceaf00450a0bca",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "proof_card",
+      "source_default_expr_id": 31,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        1322,
+        1324
+      ]
+    },
+    {
+      "actual_default_id": 29,
+      "actual_default_sha256": "5334bf0b26645e15bef33f6a7dde24284865ab4afad5bb0762fe333790fbb0c7",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "proof_settings_tab",
+      "source_default_expr_id": 32,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        1456,
+        1458
+      ]
+    },
+    {
+      "actual_default_id": 30,
+      "actual_default_sha256": "e5d70083707ba91e87cfafd53cdf4136de95bcc18ba3c172e0b277c9115bc3fa",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "proof_settings_page",
+      "source_default_expr_id": 33,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        1615,
+        1617
+      ]
+    },
+    {
+      "actual_default_id": 31,
+      "actual_default_sha256": "2024424682f07586337411d4e6c899fd78c694e480e5469da76b82ce47fd81fd",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "proof_widgets",
+      "source_default_expr_id": 34,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        1764,
+        1766
+      ]
+    },
+    {
+      "actual_default_id": 32,
+      "actual_default_sha256": "f8a76b43b9d3d428fd4eaebc5711c3bbc8b95f5988a36b6c58f04c5f7099b545",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "proof_fallbacks",
+      "source_default_expr_id": 35,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        1901,
+        1903
+      ]
+    },
+    {
+      "actual_default_id": 33,
+      "actual_default_sha256": "5fff5d7b769662d3465e44f7049d098d158fe8895b85fa331d2263ad077934df",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "proof_strip",
+      "source_default_expr_id": 36,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        2040,
+        2045
+      ]
+    },
+    {
+      "actual_default_id": 34,
+      "actual_default_sha256": "27d18dbbfd51bd6baf5b5b41608f959d735cc019485fbbd16dce8946f7044025",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "proof_cmd_held",
+      "source_default_expr_id": 37,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        2180,
+        2185
+      ]
+    },
+    {
+      "actual_default_id": 35,
+      "actual_default_sha256": "c4e0f6ee3e31a45c22b281f01c883ae4f5de1f3a944dd04be415afa686f2436c",
+      "actual_field_type_id": 7,
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.AccentPreset",
+        "value": "Sapphire"
+      },
+      "field": "proof_accent",
+      "source_default_expr_id": 39,
+      "source_default_sha256": "ce7c3e969ed81addf2c7afb33361ae9d8edc796fd47092e8d89423b75e926172",
+      "source_span": [
+        2311,
+        2332
+      ]
+    },
+    {
+      "actual_default_id": 36,
+      "actual_default_sha256": "c193d650a301fedbb2829d9e8d93f1f0546e79e83d3635fac2bacaf2b68cb365",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "proof_icon",
+      "source_default_expr_id": 40,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        2432,
+        2434
+      ]
+    },
+    {
+      "actual_default_id": 37,
+      "actual_default_sha256": "6f19160e3bf861fefa169edbdf1ba21140130732f848d3224a1f15e0a713d5ce",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "proof_blood",
+      "source_default_expr_id": 41,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        2538,
+        2543
+      ]
+    },
+    {
+      "actual_default_id": 38,
+      "actual_default_sha256": "d76551becb2849a4a10959d39e8606a8a974891fe223f68b2c2f88e26c8961a1",
+      "actual_field_type_id": 8,
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.AppearanceMode",
+        "value": "System"
+      },
+      "field": "proof_appearance",
+      "source_default_expr_id": 43,
+      "source_default_sha256": "86b1da7c6df2b4a490e4bd004d8bf47af2a402454963e468a91c97e91d0d0135",
+      "source_span": [
+        2695,
+        2716
+      ]
+    },
+    {
+      "actual_default_id": 39,
+      "actual_default_sha256": "4694d8ecb9f6f29c4a5adc9083fb082c8752e30e66fdf4f83531b6979ac07a44",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "proof_timers",
+      "source_default_expr_id": 44,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        2840,
+        2842
+      ]
+    },
+    {
+      "actual_default_id": 40,
+      "actual_default_sha256": "47136ecf61a64976daf296093530e16c6dc4208adefd195e251ada312bbc09e7",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "proof_monitor",
+      "source_default_expr_id": 45,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        2872,
+        2874
+      ]
+    },
+    {
+      "actual_default_id": 41,
+      "actual_default_sha256": "7c0dad19539877628485e56c709f41e6e1fe1c1d1db3b8c6724ecb4eb0589a1e",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "proof_camera_scan",
+      "source_default_expr_id": 46,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        3018,
+        3020
+      ]
+    },
+    {
+      "actual_default_id": 42,
+      "actual_default_sha256": "8a8ba43ef7c7a21cf942eb6b863013ee8e9cc49a1fd30c035a5581272a8df250",
+      "actual_field_type_id": 9,
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.WeatherUnits",
+        "value": "Imperial"
+      },
+      "field": "proof_weather_units",
+      "source_default_expr_id": 48,
+      "source_default_sha256": "64d29fbc29cdfd1da10f5c4b19fdca11da3d44efae5c310de146a85687d5c815",
+      "source_span": [
+        3165,
+        3186
+      ]
+    },
+    {
+      "actual_default_id": 43,
+      "actual_default_sha256": "9559a3bb9812a19339ecfbec4fc59b367fcc8f5f7170bc041ef77cf7b6de6d55",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "proof_weather",
+      "source_default_expr_id": 49,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        3216,
+        3218
+      ]
+    },
+    {
+      "actual_default_id": 44,
+      "actual_default_sha256": "dac813c468188de38d5949505e6a6c962b77a489a3e3c8cb5fc48073a8f40cf0",
+      "actual_field_type_id": 11,
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "std.Option<u32>",
+        "value": "None"
+      },
+      "field": "proof_confetti_ms",
+      "source_default_expr_id": 52,
+      "source_default_sha256": "d6848019573c429c07d701ae8e63d6454781ef60de8820cf0e6bc544f55826ca",
+      "source_span": [
+        3374,
+        3390
+      ]
+    },
+    {
+      "actual_default_id": 45,
+      "actual_default_sha256": "1082064557f93fc4be1d843ad542905dcab8de590d4f59e31759a8c3db8ac824",
+      "actual_field_type_id": 4,
+      "expected": {
+        "default_kind": "const",
+        "exact_const": "switchblade.CONFETTI_DEMO_SEED",
+        "type": "u64",
+        "value": 6005341523435996756
+      },
+      "field": "proof_confetti_seed",
+      "source_default_expr_id": 53,
+      "source_default_sha256": "8b27ebab2bf252fbaed6d2511e725498e9638389423dfa8f50aa3efe2a327943",
+      "source_span": [
+        3503,
+        3521
+      ]
+    },
+    {
+      "actual_default_id": 46,
+      "actual_default_sha256": "825b0682ddcf659372cc717a7ab1933bed358d52d52d66808c298d26dc621b00",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "proof_reduced_motion",
+      "source_default_expr_id": 54,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        3647,
+        3652
+      ]
+    },
+    {
+      "actual_default_id": 47,
+      "actual_default_sha256": "7dd9e213fdb4d884a2964527152f36dde8718a232532fd19c912853f2763a2ae",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "onboarding",
+      "source_default_expr_id": 55,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        3788,
+        3793
+      ]
+    },
+    {
+      "actual_default_id": 48,
+      "actual_default_sha256": "d5693ff63db92fd24cb988b284cdca01012a51a02e171b3f38605c4c4958e40a",
+      "actual_field_type_id": 4,
+      "expected": {
+        "default_kind": "int",
+        "type": "u64",
+        "value": 0
+      },
+      "field": "onboarding_step",
+      "source_default_expr_id": 56,
+      "source_default_sha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+      "source_span": [
+        3825,
+        3826
+      ]
+    },
+    {
+      "actual_default_id": 49,
+      "actual_default_sha256": "41f5d4b07bd5a981cd668a2c3f775561cefb3b8bac6b1bf68c63b2571367887a",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "show_help",
+      "source_default_expr_id": 57,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        3942,
+        3947
+      ]
+    },
+    {
+      "actual_default_id": 50,
+      "actual_default_sha256": "2c88c6d8444c910f67e08780bd39b93374f5a3815fa38e4bc404a43e0372e716",
+      "actual_field_type_id": 2,
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "field": "startup_url",
+      "source_default_expr_id": 58,
+      "source_default_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+      "source_span": [
+        4077,
+        4079
+      ]
+    },
+    {
+      "actual_default_id": 51,
+      "actual_default_sha256": "1bf1d9c0fad1ef836b0350cc089b811beb0082d8ad11c48f5c16d7101de865b0",
+      "actual_field_type_id": 0,
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "field": "show_version",
+      "source_default_expr_id": 59,
+      "source_default_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+      "source_span": [
+        4181,
+        4186
+      ]
+    },
+    {
+      "actual_default_id": 52,
+      "actual_default_sha256": "9c41d7a039b6362c18d316ac39b6936943401928f83291d4b3f09bac38faf309",
+      "actual_field_type_id": 13,
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "std.Option<switchblade.CliProblem>",
+        "value": "None"
+      },
+      "field": "problem",
+      "source_default_expr_id": 62,
+      "source_default_sha256": "8ffe645231b936610d8cf00d72e21510467808d88e0b5801356c1c130f3ca537",
+      "source_span": [
+        4324,
+        4347
+      ]
+    }
+  ],
+  "actual_default_DAG_count": 53,
+  "actual_source_four_assigned_fields": [
+    {
+      "assignment_expr_id": 1076,
+      "field": "onboarding",
+      "lhs_expr_id": 1074,
+      "rhs_expr_id": 1075,
+      "source_sha256": "e72e71622922bb455e4b4b61f463905f135915525df88bfa4c66e08bfe677634",
+      "source_span": [
+        21231,
+        21253
+      ]
+    },
+    {
+      "assignment_expr_id": 1080,
+      "field": "has_explicit_mode",
+      "lhs_expr_id": 1078,
+      "rhs_expr_id": 1079,
+      "source_sha256": "32d9d5f6317e8eb061ec08db0f5a884b5974d57dfea3fd2de677eb2706df468d",
+      "source_span": [
+        21258,
+        21287
+      ]
+    },
+    {
+      "assignment_expr_id": 1085,
+      "field": "initial_mode",
+      "lhs_expr_id": 1082,
+      "rhs_expr_id": 1084,
+      "source_sha256": "a0f602f7f19df4f538850f2791ee77e875991e13c9cb059433ef496dc1e19475",
+      "source_span": [
+        21292,
+        21331
+      ]
+    },
+    {
+      "assignment_expr_id": 1098,
+      "field": "onboarding_step",
+      "lhs_expr_id": 1087,
+      "rhs_expr_id": 1097,
+      "source_sha256": "63fe7230e0087ada26b10dee93fb1dffe6281d35e8104e38f06ba75dd5963f9d",
+      "source_span": [
+        21336,
+        21394
+      ]
+    }
+  ],
+  "assertion_count": 265,
+  "authored_test_names": [
+    "origin CLI default initializes every field",
+    "origin CLI onboarding all fields page 0",
+    "origin CLI onboarding all fields page 1",
+    "origin CLI onboarding all fields page 2",
+    "origin CLI onboarding all fields page 18446744073709551615"
+  ],
+  "compiler_or_Rust_behavior_proven": false,
+  "expected_initial_defaults": {
+    "allow_private": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "bench": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "bench_json": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "bench_screens": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "bench_screens_json": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "bench_summon": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "cli_hotkey": {
+      "default_kind": "make_enum",
+      "ordinal": 0,
+      "type": "switchblade.SummonHotkey",
+      "value": "Auto"
+    },
+    "custom_roots": {
+      "default_kind": "list",
+      "type": "std.Vec<str>",
+      "value": []
+    },
+    "demo": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "dev": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "dev_session_path": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "explain_query": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "glass_preset": {
+      "default_kind": "int",
+      "type": "u64",
+      "value": 0
+    },
+    "has_explain": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "has_explicit_mode": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "has_motion_trace": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "headless": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "headless_daemon": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "initial_dict_tab": {
+      "default_kind": "make_enum",
+      "ordinal": 0,
+      "type": "switchblade.DictTab",
+      "value": "Definitions"
+    },
+    "initial_mode": {
+      "default_kind": "make_enum",
+      "ordinal": 0,
+      "type": "switchblade.ViewMode",
+      "value": "Root"
+    },
+    "motion_trace_target": {
+      "default_kind": "text",
+      "type": "str",
+      "value": "all"
+    },
+    "onboarding": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "onboarding_step": {
+      "default_kind": "int",
+      "type": "u64",
+      "value": 0
+    },
+    "pin_dev": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "problem": {
+      "default_kind": "make_enum",
+      "ordinal": 0,
+      "type": "std.Option<switchblade.CliProblem>",
+      "value": "None"
+    },
+    "proof_accent": {
+      "default_kind": "make_enum",
+      "ordinal": 0,
+      "type": "switchblade.AccentPreset",
+      "value": "Sapphire"
+    },
+    "proof_appearance": {
+      "default_kind": "make_enum",
+      "ordinal": 0,
+      "type": "switchblade.AppearanceMode",
+      "value": "System"
+    },
+    "proof_blood": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "proof_camera_scan": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "proof_card": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "proof_cmd_held": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "proof_confetti_ms": {
+      "default_kind": "make_enum",
+      "ordinal": 0,
+      "type": "std.Option<u32>",
+      "value": "None"
+    },
+    "proof_confetti_seed": {
+      "default_kind": "const",
+      "exact_const": "switchblade.CONFETTI_DEMO_SEED",
+      "type": "u64",
+      "value": 6005341523435996756
+    },
+    "proof_fallbacks": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "proof_icon": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "proof_monitor": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "proof_reduced_motion": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "proof_settings_page": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "proof_settings_tab": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "proof_strip": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "proof_timers": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "proof_weather": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "proof_weather_units": {
+      "default_kind": "make_enum",
+      "ordinal": 0,
+      "type": "switchblade.WeatherUnits",
+      "value": "Imperial"
+    },
+    "proof_widgets": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "resident": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "shader_dir": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "show_help": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "show_version": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "socket_path": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "start_hidden": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "start_knobs": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    },
+    "startup_url": {
+      "default_kind": "text",
+      "type": "str",
+      "value": ""
+    },
+    "synthetic_catalog": {
+      "default_kind": "bool",
+      "type": "bool",
+      "value": false
+    }
+  },
+  "expected_only": true,
+  "page_cases": [
+    {
+      "expected_after": {
+        "allow_private": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_json": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_screens": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_screens_json": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_summon": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "cli_hotkey": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.SummonHotkey",
+          "value": "Auto"
+        },
+        "custom_roots": {
+          "default_kind": "list",
+          "type": "std.Vec<str>",
+          "value": []
+        },
+        "demo": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "dev": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "dev_session_path": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "explain_query": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "glass_preset": {
+          "default_kind": "int",
+          "type": "u64",
+          "value": 0
+        },
+        "has_explain": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "has_explicit_mode": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": true
+        },
+        "has_motion_trace": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "headless": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "headless_daemon": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "initial_dict_tab": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.DictTab",
+          "value": "Definitions"
+        },
+        "initial_mode": {
+          "default_kind": "make_enum",
+          "ordinal": 27,
+          "type": "switchblade.ViewMode",
+          "value": "Onboarding"
+        },
+        "motion_trace_target": {
+          "default_kind": "text",
+          "type": "str",
+          "value": "all"
+        },
+        "onboarding": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": true
+        },
+        "onboarding_step": {
+          "default_kind": "int",
+          "type": "u64",
+          "value": 0
+        },
+        "pin_dev": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "problem": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "std.Option<switchblade.CliProblem>",
+          "value": "None"
+        },
+        "proof_accent": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.AccentPreset",
+          "value": "Sapphire"
+        },
+        "proof_appearance": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.AppearanceMode",
+          "value": "System"
+        },
+        "proof_blood": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_camera_scan": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_card": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_cmd_held": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_confetti_ms": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "std.Option<u32>",
+          "value": "None"
+        },
+        "proof_confetti_seed": {
+          "default_kind": "const",
+          "exact_const": "switchblade.CONFETTI_DEMO_SEED",
+          "type": "u64",
+          "value": 6005341523435996756
+        },
+        "proof_fallbacks": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_icon": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_monitor": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_reduced_motion": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_settings_page": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_settings_tab": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_strip": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_timers": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_weather": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_weather_units": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.WeatherUnits",
+          "value": "Imperial"
+        },
+        "proof_widgets": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "resident": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "shader_dir": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "show_help": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "show_version": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "socket_path": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "start_hidden": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "start_knobs": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "startup_url": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "synthetic_catalog": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        }
+      },
+      "page": 0
+    },
+    {
+      "expected_after": {
+        "allow_private": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_json": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_screens": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_screens_json": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_summon": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "cli_hotkey": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.SummonHotkey",
+          "value": "Auto"
+        },
+        "custom_roots": {
+          "default_kind": "list",
+          "type": "std.Vec<str>",
+          "value": []
+        },
+        "demo": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "dev": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "dev_session_path": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "explain_query": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "glass_preset": {
+          "default_kind": "int",
+          "type": "u64",
+          "value": 0
+        },
+        "has_explain": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "has_explicit_mode": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": true
+        },
+        "has_motion_trace": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "headless": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "headless_daemon": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "initial_dict_tab": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.DictTab",
+          "value": "Definitions"
+        },
+        "initial_mode": {
+          "default_kind": "make_enum",
+          "ordinal": 27,
+          "type": "switchblade.ViewMode",
+          "value": "Onboarding"
+        },
+        "motion_trace_target": {
+          "default_kind": "text",
+          "type": "str",
+          "value": "all"
+        },
+        "onboarding": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": true
+        },
+        "onboarding_step": {
+          "default_kind": "int",
+          "type": "u64",
+          "value": 0
+        },
+        "pin_dev": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "problem": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "std.Option<switchblade.CliProblem>",
+          "value": "None"
+        },
+        "proof_accent": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.AccentPreset",
+          "value": "Sapphire"
+        },
+        "proof_appearance": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.AppearanceMode",
+          "value": "System"
+        },
+        "proof_blood": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_camera_scan": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_card": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_cmd_held": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_confetti_ms": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "std.Option<u32>",
+          "value": "None"
+        },
+        "proof_confetti_seed": {
+          "default_kind": "const",
+          "exact_const": "switchblade.CONFETTI_DEMO_SEED",
+          "type": "u64",
+          "value": 6005341523435996756
+        },
+        "proof_fallbacks": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_icon": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_monitor": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_reduced_motion": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_settings_page": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_settings_tab": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_strip": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_timers": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_weather": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_weather_units": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.WeatherUnits",
+          "value": "Imperial"
+        },
+        "proof_widgets": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "resident": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "shader_dir": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "show_help": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "show_version": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "socket_path": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "start_hidden": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "start_knobs": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "startup_url": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "synthetic_catalog": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        }
+      },
+      "page": 1
+    },
+    {
+      "expected_after": {
+        "allow_private": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_json": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_screens": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_screens_json": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_summon": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "cli_hotkey": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.SummonHotkey",
+          "value": "Auto"
+        },
+        "custom_roots": {
+          "default_kind": "list",
+          "type": "std.Vec<str>",
+          "value": []
+        },
+        "demo": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "dev": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "dev_session_path": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "explain_query": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "glass_preset": {
+          "default_kind": "int",
+          "type": "u64",
+          "value": 0
+        },
+        "has_explain": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "has_explicit_mode": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": true
+        },
+        "has_motion_trace": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "headless": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "headless_daemon": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "initial_dict_tab": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.DictTab",
+          "value": "Definitions"
+        },
+        "initial_mode": {
+          "default_kind": "make_enum",
+          "ordinal": 27,
+          "type": "switchblade.ViewMode",
+          "value": "Onboarding"
+        },
+        "motion_trace_target": {
+          "default_kind": "text",
+          "type": "str",
+          "value": "all"
+        },
+        "onboarding": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": true
+        },
+        "onboarding_step": {
+          "default_kind": "int",
+          "type": "u64",
+          "value": 1
+        },
+        "pin_dev": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "problem": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "std.Option<switchblade.CliProblem>",
+          "value": "None"
+        },
+        "proof_accent": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.AccentPreset",
+          "value": "Sapphire"
+        },
+        "proof_appearance": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.AppearanceMode",
+          "value": "System"
+        },
+        "proof_blood": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_camera_scan": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_card": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_cmd_held": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_confetti_ms": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "std.Option<u32>",
+          "value": "None"
+        },
+        "proof_confetti_seed": {
+          "default_kind": "const",
+          "exact_const": "switchblade.CONFETTI_DEMO_SEED",
+          "type": "u64",
+          "value": 6005341523435996756
+        },
+        "proof_fallbacks": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_icon": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_monitor": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_reduced_motion": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_settings_page": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_settings_tab": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_strip": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_timers": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_weather": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_weather_units": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.WeatherUnits",
+          "value": "Imperial"
+        },
+        "proof_widgets": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "resident": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "shader_dir": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "show_help": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "show_version": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "socket_path": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "start_hidden": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "start_knobs": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "startup_url": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "synthetic_catalog": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        }
+      },
+      "page": 2
+    },
+    {
+      "expected_after": {
+        "allow_private": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_json": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_screens": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_screens_json": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "bench_summon": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "cli_hotkey": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.SummonHotkey",
+          "value": "Auto"
+        },
+        "custom_roots": {
+          "default_kind": "list",
+          "type": "std.Vec<str>",
+          "value": []
+        },
+        "demo": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "dev": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "dev_session_path": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "explain_query": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "glass_preset": {
+          "default_kind": "int",
+          "type": "u64",
+          "value": 0
+        },
+        "has_explain": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "has_explicit_mode": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": true
+        },
+        "has_motion_trace": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "headless": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "headless_daemon": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "initial_dict_tab": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.DictTab",
+          "value": "Definitions"
+        },
+        "initial_mode": {
+          "default_kind": "make_enum",
+          "ordinal": 27,
+          "type": "switchblade.ViewMode",
+          "value": "Onboarding"
+        },
+        "motion_trace_target": {
+          "default_kind": "text",
+          "type": "str",
+          "value": "all"
+        },
+        "onboarding": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": true
+        },
+        "onboarding_step": {
+          "default_kind": "int",
+          "type": "u64",
+          "value": 18446744073709551614
+        },
+        "pin_dev": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "problem": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "std.Option<switchblade.CliProblem>",
+          "value": "None"
+        },
+        "proof_accent": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.AccentPreset",
+          "value": "Sapphire"
+        },
+        "proof_appearance": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.AppearanceMode",
+          "value": "System"
+        },
+        "proof_blood": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_camera_scan": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_card": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_cmd_held": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_confetti_ms": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "std.Option<u32>",
+          "value": "None"
+        },
+        "proof_confetti_seed": {
+          "default_kind": "const",
+          "exact_const": "switchblade.CONFETTI_DEMO_SEED",
+          "type": "u64",
+          "value": 6005341523435996756
+        },
+        "proof_fallbacks": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_icon": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_monitor": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_reduced_motion": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_settings_page": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_settings_tab": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_strip": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "proof_timers": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_weather": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "proof_weather_units": {
+          "default_kind": "make_enum",
+          "ordinal": 0,
+          "type": "switchblade.WeatherUnits",
+          "value": "Imperial"
+        },
+        "proof_widgets": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "resident": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "shader_dir": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "show_help": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "show_version": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "socket_path": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "start_hidden": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "start_knobs": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        },
+        "startup_url": {
+          "default_kind": "text",
+          "type": "str",
+          "value": ""
+        },
+        "synthetic_catalog": {
+          "default_kind": "bool",
+          "type": "bool",
+          "value": false
+        }
+      },
+      "page": 18446744073709551615
+    }
+  ],
+  "schema": "r3b-cli-onboarding-exact-source-cases-v1"
+}

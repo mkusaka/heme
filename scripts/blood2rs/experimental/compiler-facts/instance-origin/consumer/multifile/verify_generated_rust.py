@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the real locked Heme runtime and test five exact generated snapshots.
+"""Build the real locked Heme runtime and test seven exact generated snapshots.
 
 No Blood execution, substitute runtime, source rewriting, or application launch.
 For already fetched dependencies pass --offline (CI's initial build may fetch).

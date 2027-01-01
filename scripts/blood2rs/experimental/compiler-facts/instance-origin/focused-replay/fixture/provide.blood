@@ -1,0 +1,8 @@
+namespace app;
+
+pub service Counter { fn get() -> u64 }
+pub layer One: Counter { fn get() -> u64 { 1u64 } }
+
+pub fn main() -> u64 {
+    provide { One } { Counter.get() }
+}
