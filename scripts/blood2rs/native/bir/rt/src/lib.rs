@@ -3,4 +3,5 @@
 //! are the same as the Blood backend's, including trusted std runtime code.
 #![deny(unsafe_op_in_unsafe_fn)]
 
+pub mod ffi;
 pub mod memory;

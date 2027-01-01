@@ -208,6 +208,7 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
             code.push(")")
             (dst, code)
         }
+        .CCall => { rust_bir_c_call(mut out, prog.target, types, f, u, inst)?; return }
         _ => { rust_bir_host(mut out, inst.op, prog.target, types, f, site)?; return }
     }
     out.push("            r$dst = Some($code);\n")
