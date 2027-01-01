@@ -1,0 +1,53 @@
+name: Blood2rs origin proof source and guard checks
+on:
+  push:
+    branches: ["blood2rs/instance-origin-proof-20270101"]
+    paths:
+      - "scripts/blood2rs/experimental/compiler-facts/instance-origin/**"
+      - ".github/workflows/blood2rs-origin-proof.yml"
+permissions:
+  contents: read
+concurrency:
+  group: blood2rs-origin-proof-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  source-and-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: scripts/blood2rs/experimental/compiler-facts/instance-origin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exact source recipe and syntax
+        shell: bash
+        run: |
+          printf '%s  %s\n' \
+            f2e31c466e6e8fe9d10251a89f1138aec5fa26e9d094b980203dada6ee5765c2 compiler-origin-proof-r1.patch \
+            c882661c15092a1cee8d161537ef594e6a3b30b35e7eabd5b1bdc5c9ef4de692 origin-proof-r1-source-manifest.json | sha256sum -c -
+          bash -n run-origin-o2-selfbuild.sh
+          python3 -B - <<'PY'
+          import ast,json
+          from pathlib import Path
+          for source in Path(".").rglob("*.py"):
+              ast.parse(source.read_text(), filename=str(source))
+          manifest=json.loads(Path("origin-proof-r1-source-manifest.json").read_text())
+          assert len(manifest["files"])==3223
+          PY
+      - name: Synthetic capture planner and bounded process controls
+        shell: bash
+        run: |
+          python3 -B -m unittest -q test_plan_link_capture.CapturePlanTests test_merge_link_capture.MergeCaptureTests
+          python3 -B test_origin_build_guard.py
+      - name: Independent verifier source and synthetic controls
+        shell: bash
+        run: |
+          cd verifier
+          sha256sum -c SHA256SUMS
+          python3 -B -m unittest -q test_portable_origin
+      - name: Existing Blood updater offline contract
+        working-directory: .
+        shell: bash
+        run: python3 -B scripts/blood2rs/tests/test_update.py
