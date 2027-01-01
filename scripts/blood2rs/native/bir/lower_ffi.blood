@@ -25,11 +25,16 @@ priv fn rust_bir_c_scalar(sc: compiler.BirScalar, site: str) -> str fails { Host
     compiler.scalar_spelling(sc)
 }
 
-priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNode>, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst) fails { HostRefusal } {
-    let .CCall { dst, errno, sig, args } = inst.op else { fail HostRefusal { text: "internal Rust CCall dispatch mismatch" } }
-    let site = rust_bir_site(u, inst.origin)
-    let layout: Option<RustBirPlaceLayout> = .None
-    let ctx = RustBirPlaceCtx { f, types, site, u, origin: inst.origin, layout }
+priv fn rust_bir_ffi_gap(f: compiler.BirFunction) -> Option<str> {
+    if f.export_name is .Some || f.signal_safe { .Some("C export") } else { .None }
+}
+
+priv fn rust_bir_ffi_inst(mut out: str, target: str, ctx: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
+    let .CCall { dst, errno, sig, args } = inst.op else { return false }
+    let site = ctx.site
+    let types = ctx.types
+    let f = ctx.f
+    let u = ctx.u
     let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
     let tag = compiler.target_os_tag(on)
     let symbol = compiler.target_c_symbol_alias(on, sig.symbol) ?? sig.symbol.clone()
@@ -40,7 +45,7 @@ priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNo
     }
     if sig.kind is .Address {
         out.push("            r$dst.ptr().write(rt::addr_c!(${rust_bir_quote(symbol)}));\n")
-        return
+        return true
     }
     if !(sig.kind is .Plain || sig.kind is .Indirect) {
         fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires a special call convention" }
@@ -95,4 +100,5 @@ priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNo
     out.push("            { let value = $call;\n")
     if errno is .Some(e) { out.push("              r$e.ptr().write(if value < 0 { rt::ffi::errno() } else { 0 });\n") }
     out.push("              r$dst.ptr().write($result); }\n")
+    true
 }

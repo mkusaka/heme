@@ -41,6 +41,31 @@ priv fn rust_bir_buf_truncate(ctx: RustBirPlaceCtx, place: compiler.BirPlace, le
     "{ let home = $ptr; let len = ${rust_bir_reg(len)}; if len < home.read().len { home.set_len(len); } }"
 }
 
+/// A slice borrow of a fixed array or immutable buffer. `empty` is the shared
+/// sentinel for the compiler's element alignment, including over-aligned types.
+priv fn rust_bir_buf_slice(ctx: RustBirPlaceCtx, place: compiler.BirPlace, elem_rust: str, empty: str, start: u32, end: u32, writable: bool, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let (ptr, ty) = rust_bir_place(ctx, place)?
+    if !writable {
+        while ctx.types[ty.to_u64()] is .View { elem } && !rust_bir_wide_view(ctx.types, elem) {
+            ptr.push(".read()")
+            ty = elem
+        }
+    }
+    let setup = match ctx.types[ty.to_u64()] {
+        .Array { len, .. } => {
+            let data = if len == 0 { empty.clone() } else { "base.project::<$elem_rust>(0)" }
+            "let base = $ptr; let seq = rt::Slice { data: $data, len: ${len}u64 };"
+        }
+        .Buf if !writable => "let header = $ptr.read(); let seq = rt::Slice { data: if header.len == 0 { $empty } else { header.data }, len: header.len };"
+        .Buf => fail HostRefusal { text: "${ctx.site}: writable BIR buffer slice requires copy-on-write" }
+        _ => fail HostRefusal { text: "${ctx.site}: BIR buffer slice source has no array or buffer layout" }
+    }
+    let guard = if bounds is .Proved { "" } else {
+        "if lo > hi || hi > seq.len { blood_trap(${rust_bir_bounds_message(ctx)}); }"
+    }
+    "{ $setup let lo = ${rust_bir_reg(start)}; let hi = ${rust_bir_reg(end)}; $guard seq.sub(lo, hi) }"
+}
+
 priv fn rust_bir_buf_drop_from(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> str fails { HostRefusal } {
     let (ptr, elem) = rust_bir_buf_place(ctx, place, false)?
     rust_bir_plain(ctx, elem, "buffer tail drop")?
