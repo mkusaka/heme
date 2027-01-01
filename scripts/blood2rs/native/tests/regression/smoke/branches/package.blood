@@ -1,0 +1,5 @@
+Package {
+    name: "branches"
+    entry: "branches.main"
+    caps: [.Stdio]
+}

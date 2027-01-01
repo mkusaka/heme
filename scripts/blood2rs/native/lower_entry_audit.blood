@@ -1,0 +1,74 @@
+/// Executable-mode audit. Keep the legacy manifest audit wire unchanged.
+namespace heme_b2r_native
+
+@derive(std.Json)
+priv struct EntryRefusal {item:str,classification:str,reasons:Vec<str>}
+@derive(std.Json)
+priv struct EntryRefusalCount {classification:str,reason:str,count:u64}
+@derive(std.Json)
+priv struct EntryCounts {
+    needed_declarations:u64
+    emitted_declarations:u64
+    refused_declarations:u64
+    refusals:Vec<EntryRefusal>
+    refusals_by_reason:Vec<EntryRefusalCount>
+}
+
+priv fn with_entry_audit(json:str,result:Output) -> str {
+    let required=Set.new<str>()
+    for item in result.selected {let _=required.insert(item.clone())}
+    let direct=Map.new<str,Vec<str>>()
+    for diag in result.diagnostics {
+        if !required.contains(diag.item) {continue}
+        let reasons=direct.get_cloned(diag.item) ?? []
+        if !reasons.any(|r| r==diag.reason) {reasons.push(diag.reason.clone())}
+        let _=direct.insert(diag.item.clone(),reasons)
+    }
+    for item in result.selected {
+        if !result.emitted.any(|e| e==item) && !direct.contains(item) {
+            let _=direct.insert(item.clone(),["selected declaration has no emitted definition"])
+        }
+    }
+    let blocked=Set.new<str>()
+    let queue:Vec<str>=[]
+    for item in result.selected {
+        if direct.contains(item) && blocked.insert(item.clone()) {queue.push(item.clone())}
+    }
+    // Walk reverse edges from actual refusals, visiting each dependent
+    // once. A cycle without a direct refusal is not a refusal.
+    let callers=Map.new<str,Vec<str>>()
+    for (owner,dep) in result.dependency_edges {callers.push_entry(dep.clone(),owner.clone())}
+    let at=0u64
+    while at<queue.len() {
+        if callers.get_view(queue[at]) is .Some(owners) {
+            for owner in owners {if blocked.insert(owner.clone()) {queue.push(owner.clone())}}
+        }
+        at+=1u64
+    }
+    let rows:Vec<EntryRefusal>=[]
+    let grouped=Map.new<(str,str),u64>()
+    for item in result.selected {
+        if !blocked.contains(item) {continue}
+        let first=direct.get_cloned(item)
+        let classification=if first is .Some(_) {"root_cause"}else{"consequence"}
+        let reasons=first ?? ["required dependency refused"]
+        reasons.sort_by(|a:str,b:str| -> Ordering {a.cmp(b)})
+        for reason in reasons {
+            let key=(classification.clone(),reason.clone())
+            let n=grouped.get_cloned(key) ?? 0u64
+            let _=grouped.insert(key,n+1u64)
+        }
+        rows.push(EntryRefusal{item:item.clone(),classification,reasons})
+    }
+    let counts:Vec<EntryRefusalCount>=[]
+    for key in grouped.keys_view() {
+        let (classification,reason)=key
+        let count=grouped.get_cloned(key) ?? 0u64
+        counts.push(EntryRefusalCount{classification:classification.clone(),reason:reason.clone(),count})
+    }
+    counts.sort_by(|a:EntryRefusalCount,b:EntryRefusalCount| -> Ordering {
+        if a.classification==b.classification {a.reason.cmp(b.reason)}else{a.classification.cmp(b.classification)}
+    })
+    let summary=EntryCounts{needed_declarations:result.selected.len(),emitted_declarations:result.selected.len()-rows.len(),refused_declarations:rows.len(),refusals:rows,refusals_by_reason:counts}
+    "${json[0..json.len()-1u64]},\"entry_closure\":${std.json.encode(summary)}}"
+}

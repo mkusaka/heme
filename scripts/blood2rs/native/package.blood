@@ -1,5 +1,5 @@
 Package {
     name: "blood2rs-native"
     entry: "heme_b2r_native.main"
-    caps: [.Fs, .Stdio, .Env]
+    caps: [.Fs, .Stdio, .Env, .Process]
 }

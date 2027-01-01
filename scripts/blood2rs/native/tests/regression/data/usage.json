@@ -1,0 +1,18 @@
+{
+  "exporter_sha256": "164e0f38f9b90f168b64cf16d4094498152c5c505faaa91519d6f6968bb584af",
+  "files": [
+    {
+      "facts": "@DATA@/reports/file-01/facts.json",
+      "facts_sha256": "e71a6060271c112c760615efb3006e7314d0ea3ace9a59a0ab3fad5195a4d566",
+      "relative": "src/cli_args.blood",
+      "source": "@WORKSPACE@/src/cli_args.blood",
+      "syntax": "@DATA@/reports/file-01/syntax.json",
+      "syntax_sha256": "11c0369fdc2f0a7bc10f0a8fffcfc2a554a034b190b47fb1b7039c29619caee3"
+    }
+  ],
+  "semantic_exporter_sha256": "164e0f38f9b90f168b64cf16d4094498152c5c505faaa91519d6f6968bb584af",
+  "syntax_exporter_sha256": "bc3541f7aabf433be00bdba9afefcc778f67ce99bd2c376ae1fc4eb58b7e770b",
+  "version": 1,
+  "workspace_root": "@WORKSPACE@",
+  "workspace_sha256": "913dcb55782987d8e1cbff91fbcaffc08ad74278b19132eeb3770b427a60128e"
+}

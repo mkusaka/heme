@@ -1,0 +1,5 @@
+Package {
+    name: "arithmetic"
+    entry: "arithmetic.main"
+    caps: [.Stdio]
+}

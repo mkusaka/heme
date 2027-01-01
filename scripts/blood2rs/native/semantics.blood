@@ -94,7 +94,8 @@ pub struct SemanticIndex {
     pub open_templates: Map<str,OpenTemplateReceipt> = Map.new<str,OpenTemplateReceipt>()
     pub template_effects: Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
     pub active_template: str = ""
-
+    pub pending_text_calls:Vec<TextCallSite>=[]
+    pub text_calls:Map<str,TextCallReceipt>=Map.new<str,TextCallReceipt>()
 }
 /// Borrow the existing JSON field (last duplicate key wins exactly as Value.get).
 /// Only result strings that escape the input tree are copied; tables are not cloned.
@@ -187,6 +188,9 @@ priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:Se
         file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
         callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
         literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
+    }
+    if template_owner=="" && row.kind=="call" && text_rule(row.callee) is .Some(_) {
+        ix.pending_text_calls.push(TextCallSite{caller:who.clone(),start:row.start,end:row.end,definition:row.callee.clone()})
     }
     // Only allocation capacity changes: preserve the existing bucket key,
     // insertion order and every row.  Three is the common typed/checked
@@ -621,13 +625,14 @@ pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,sr
     if !append_semantics_prefix(doc,source,src,bias,mut ix) {return false}
     if !load_rows(doc,"expressions",source.file,src,bias,mut ix) || !load_rows(doc,"calls",source.file,src,bias,mut ix) {return false}
     let refusal:Option<PlaceImportRejection>=.None
-    append_semantics_tail(doc,source,src,bias,mut ix,.None,mut refusal)
+    append_semantics_tail(doc,source,src,bias,mut ix,.None,mut refusal) && import_text_calls(source.file,mut ix) is .None
 }
 pub enum FactsTextImport {
     Accepted,
     JsonRefused,
     IdentityRefused,
     PlaceRefused {issue:PlaceImportRejection},
+    TextCallRefused {start:u64,end:u64,definition:str},
 }
 /// Split only the two large top-level arrays. Bounded child cursors are
 /// validated by the pinned RFC8259 scanner and decoded with the same Json
@@ -683,6 +688,9 @@ pub fn import_facts_text(text:str,mut source:heme_b2r_wire.SurfaceReport,src:str
     if !append_semantics_tail(doc,source,src,bias,mut ix,.Some(move refs),mut refusal) {
         if refusal is .Some(issue) {return .PlaceRefused{issue}}
         return .IdentityRefused
+    }
+    if import_text_calls(source.file,mut ix) is .Some(site) {
+        return .TextCallRefused{start:site.start-bias,end:site.end-bias,definition:site.definition.clone()}
     }
     .Accepted
 }
@@ -1733,7 +1741,7 @@ pub struct NativePlaceGraph {
     pub path_count:u64,pub place_count:u64,pub use_count:u64
     pub locals:Vec<NativePlaceLocal>,pub paths:Vec<NativePlacePath>,pub places:Vec<NativePlace>,pub uses:Vec<NativePlaceUse>,pub transfers:Vec<NativePlaceTransfer>
 }
-priv fn place_graph_key(file:str,who:str,body:str,phase:str) -> str {"${closure_identity(file,who,body)}|$phase"}
+pub fn place_graph_key(file:str,who:str,body:str,phase:str) -> str {"${closure_identity(file,who,body)}|$phase"}
 priv fn valid_place_root(g:NativePlaceGraph,kind:str,id:u64) -> bool {
     match kind {"local"=>id<g.local_count,"temp"=>id<g.temp_count,"arena"=>id<g.block_count,_=>false}
 }
@@ -2050,7 +2058,7 @@ priv fn local_loan_same_graph(t:NativePlaceGraph,c:NativePlaceGraph) -> bool {
     }
     true
 }
-priv fn local_loan_same_op(t:Semantic,c:Semantic) -> bool {
+pub fn local_loan_same_op(t:Semantic,c:Semantic) -> bool {
     t.phase=="typed" && c.phase=="checked" && t.file==c.file && t.caller==c.caller && t.body==c.body &&
     t.operation==c.operation && t.expr_id==c.expr_id && t.start==c.start && t.end==c.end &&
     t.kind==c.kind && t.status==c.status && t.ty==c.ty && t.expected_ty==c.expected_ty &&
