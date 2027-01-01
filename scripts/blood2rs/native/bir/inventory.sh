@@ -10,10 +10,12 @@ db=$2
 entry=$3
 out=$4
 mkdir "$out"
-bir_step env BLOOD_B2R_EMIT_RUST=audit "$bir" build --offline --emit-ir --db "$db" "$entry" -o "$out/coverage.json"
+set --
+if [[ -n $entry ]]; then set -- "$entry"; fi
+bir_step env BLOOD_B2R_EMIT_RUST=audit "$bir" build --offline --emit-ir --db "$db" -o "$out/coverage.json" "$@"
 [[ -f "$out/coverage.json" && -s "$out/coverage.json" ]]
 if [[ ${5:-audit} == fragment ]]; then
-    bir_step env BLOOD_B2R_EMIT_RUST=fragment "$bir" build --offline --emit-ir --db "$db" "$entry" -o "$out/fragment.rs"
+    bir_step env BLOOD_B2R_EMIT_RUST=fragment "$bir" build --offline --emit-ir --db "$db" -o "$out/fragment.rs" "$@"
     bir_runtime_rlib "$out/librt.rlib"
     bir_step "${RUSTC:-rustc}" --crate-name blood_fragment --crate-type=rlib --edition=2024 -D unsafe-code \
         --extern "rt=$out/librt.rlib" "$out/fragment.rs" -o "$out/libblood_fragment.rlib"
