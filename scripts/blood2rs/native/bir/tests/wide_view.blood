@@ -1,0 +1,6 @@
+namespace probe;
+
+@inline(never)
+fn extent(s: view str) -> u8 { s.len().to_u8() }
+
+pub fn main() -> u8 { extent("text") }

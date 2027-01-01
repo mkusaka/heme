@@ -48,4 +48,6 @@ refusal() {
 paired unit 0
 paired arithmetic 45
 paired generic 7
+paired places 42
 refusal aggregate 'Rust lowering has no rule for BIR type a tuple'
+refusal wide_view 'Rust lowering has no rule for BIR type'
