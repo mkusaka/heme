@@ -180,8 +180,8 @@ This is not the default Heme generation path.
   errors enabled. Native v6 build completed in 11.3s in the tested Linux
   environment (warm cache, one build worker).
 - `tests/text_adapters.sh` replays real r3b batch evidence for the paired
-  `tests/text_adapters.blood` fixture. It audits and generates owned text
-  transformations, compiles the unedited declarations, and checks import-time
+  `tests/text_adapters.blood` fixture. It audits and generates standard text,
+  byte, and numeric adapters, compiles the unedited declarations, and checks import-time
   refusal at the call span for missing or contradictory definition, dispatch,
   and Access evidence. Capture with `blood-facts WORK FRESH_DB --batch app/fixture.blood`;
   `WORK` is a disposable workspace with members `app` and the pinned `std`,
