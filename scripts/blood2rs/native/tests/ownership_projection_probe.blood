@@ -3,3 +3,7 @@ namespace app;
 pub fn starts_after(items: Vec<str>, i: u64, prefix: str) -> bool {
     items[i + 1u64].starts_with(prefix)
 }
+
+pub fn starts_at(items: Vec<str>, prefixes: Vec<str>, i: u64, j: u64) -> bool {
+    std.text.starts_with(items[i - 1u64], prefixes[j])
+}

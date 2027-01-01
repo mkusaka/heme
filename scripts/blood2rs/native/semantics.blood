@@ -91,6 +91,8 @@ pub struct SemanticIndex {
     /// Separate exact ordinary authority for an immediate holderless view.
     pub transient_text_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
     pub projected_reads:Map<str,Vec<PlaceReadFact>> = Map.new<str,Vec<PlaceReadFact>>()
+    pub projected_views:Map<str,Vec<PlaceReadFact>> = Map.new<str,Vec<PlaceReadFact>>()
+    pub pending_projected_views:Map<str,Vec<OwnershipViewSite>> = Map.new<str,Vec<OwnershipViewSite>>()
     pub transient_typed_effects:Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
     pub nominal_headers: Map<str,NominalHeader> = Map.new<str,NominalHeader>()
     pub enum_default_source_literals: Set<str> = Set.new<str>()
@@ -217,6 +219,10 @@ priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:Se
                 ix.pending_std_view_calls.push(StdViewCallSite{caller:who.clone(),start:row.start,end:row.end,definition})
             }
         }
+    }
+    if template_owner=="" && row.phase=="checked" && (row.kind=="call" || row.kind=="intrinsic") &&
+       row.arg_transient.any(|x| x==.Some(true)) && row.arg_places.any(|x| x is .Some(_)) {
+        ix.pending_projected_views.push_entry(who.clone(),OwnershipViewSite{start:row.start,end:row.end,op:row.operation})
     }
     // Only allocation capacity changes: preserve the existing bucket key,
     // insertion order and every row.  Three is the common typed/checked
@@ -648,6 +654,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
         }
     }
     index_failure_terms(doc,source,src,bias,mut ix)
+    ix.pending_projected_views=Map.new<str,Vec<OwnershipViewSite>>()
     true
 }
 pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
