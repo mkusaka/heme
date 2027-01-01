@@ -1,6 +1,6 @@
 # Exact original multi-file generated Rust probes (v0.1.25)
 
-These are two **small, unchanged emitter outputs**, not a hand-written
+These are three **small, unchanged emitter outputs**, not a hand-written
 port of Switchblade or an app build. Their original source license is
 included in `SWITCHBLADE-LICENSE`. Original pin:
 `2398cb866bc79787ecbebb255540b96c3591e1c4`; compiler base
@@ -54,7 +54,7 @@ python3 -B scripts/blood2rs/experimental/compiler-facts/instance-origin/consumer
 ```
 
 After fetching the unchanged locked dependency set, `--offline` supports
-reproduction using the same Cargo registry. The tool stages an exact committed source snapshot, appends only two
+reproduction using the same Cargo registry. The tool stages an exact committed source snapshot, appends only three
 synthetic integration test files in the isolated copy, and runs the real
 Cargo `test --locked --no-run -p heme-rt` with the same lock (and
 standard dependency/link handling). It verifies the actual Cargo test
@@ -64,3 +64,38 @@ internal intermediate-artifact directory layout. The first CI build of
 layout was refused; the first run is retained. It fails on a changed
 lock, source fixture, tool version, compiler or test failure, not by
 substituting a runtime.
+
+
+## Additional verified declaration-only enum default lowering
+
+The original startup root `switchblade.startup_wants_cmd_space` previously
+refused because its separate-source `SummonHotkey.Custom` field
+`key_ascii: u32 = 0` has an enum declaration default. The narrow new
+`enum-default-declaration.patch` is cumulative **from the exact recovered
+v26 consumer** (first reconstruct the existing v26 snapshot; check the
+preimages in `enum-default-declaration-source-manifest.json` before
+applying). Its exact postimages were stock-official checked (396 definitions,
+zero diagnostics) and built; actual same-producer native emission selected
+and generated exactly the original startup function, SummonHotkey enum
+and resolve_summon_hotkey. The earlier two generated outputs remain
+byte-identical.
+
+The rule only admits a declaration field with an exact source literal,
+actual physical source token/coordinates, actual nominal Contract and
+matching unsigned scalar value and type. It does not invent Rust default
+fields or support an omitted enum constructor argument: existing
+`named enum construction requires every declared field` refusal remains.
+The six actual separate synthetic metadata controls (wrong bits, nonzero
+high, wrong kind, nonleaf, absent Contract default, coordinated false
+syntax+Contract token) all refused with no acceptance; original data
+remained immutable.
+
+The additional unchanged generated startup fixture retains **both** original
+`@budget(max_heap_allocs:0)` guards (real `heme_rt::testing::AllocBudget` and
+Counting allocator). Its source-derived checks cover 162 combinations of
+explicit CLI/preference variants and Spotlight state plus 18 helper inputs,
+180 total assertions. The dedicated branch runtime CI executes these
+with the real locked Heme runtime; until the new run passes this is an
+actual source/consumer build and generation result, not a Rust runtime
+success. There is no host registration or app launch. Explicit constructor
+values are intentional; no claim of omitted-field defaults.

@@ -1,0 +1,75 @@
+{
+  "all_fields_explicit": true,
+  "cases": [
+    {
+      "cli_kind": "pref",
+      "fields": {},
+      "pref_when_inactive": true,
+      "variant": "Auto"
+    },
+    {
+      "cli_kind": "yes",
+      "fields": {},
+      "pref_when_inactive": true,
+      "variant": "CmdSpace"
+    },
+    {
+      "cli_kind": "no",
+      "fields": {},
+      "pref_when_inactive": false,
+      "variant": "OptSpace"
+    },
+    {
+      "cli_kind": "no",
+      "fields": {},
+      "pref_when_inactive": false,
+      "variant": "CtrlSpace"
+    },
+    {
+      "cli_kind": "no",
+      "fields": {},
+      "pref_when_inactive": false,
+      "variant": "Copilot"
+    },
+    {
+      "cli_kind": "no",
+      "fields": {
+        "mods": 0
+      },
+      "pref_when_inactive": false,
+      "variant": "DoubleTap"
+    },
+    {
+      "cli_kind": "no",
+      "fields": {
+        "mods": 4294967295
+      },
+      "pref_when_inactive": false,
+      "variant": "DoubleTap"
+    },
+    {
+      "cli_kind": "no",
+      "fields": {
+        "key_ascii": 0,
+        "mac_keycode": 0,
+        "mods": 0
+      },
+      "pref_when_inactive": false,
+      "variant": "Custom"
+    },
+    {
+      "cli_kind": "no",
+      "fields": {
+        "key_ascii": 32,
+        "mac_keycode": 49,
+        "mods": 123
+      },
+      "pref_when_inactive": false,
+      "variant": "Custom"
+    }
+  ],
+  "spotlight_active": [
+    false,
+    true
+  ]
+}

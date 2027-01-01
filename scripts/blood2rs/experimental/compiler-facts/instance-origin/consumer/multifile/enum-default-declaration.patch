@@ -1,0 +1,137 @@
+diff --git a/emit.blood b/emit.blood
+index a0795d641c2717dd557199652cacd906dae846fa..41da9514fef92bf2de93ff4b83da85d88ee2b193 100644
+--- a/emit.blood
++++ b/emit.blood
+@@ -2956,14 +2956,38 @@ priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str) -> Option<str> {
+     s.uses_rt=true
+     .Some(out)
+ }
+-priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool) -> Option<str> {
++/// A written enum field default is not Rust Default. For declaration-only
++/// use, retain the field and prove the exact unsigned literal from the source
++/// and compiler nominal Contract. Omitted constructor fields still refuse
++/// below until their actual checked insertion is separately supported.
++priv fn enum_unsigned_default_decl(s:State,owner:heme_b2r_wire.Decl,variant:str,f:heme_b2r_wire.Field,ty:str) -> bool {
++    if owner.kind!="enum" || variant=="" || f.has_attrs || f.private_field {return false}
++    let cap=match ty {"u8"=>255u64,"u16"=>65535u64,"u32"=>4294967295u64,"u64"=>18446744073709551615u64,_=>return false}
++    let header=checked_nominal_header(s.semantics,owner.origin_file,full_name(owner),owner.origin_start,owner.origin_end) ?? return false
++    if header.kind!="enum" {return false}
++    let actual_variants=header.variants.filter(|v| v.name==variant && !v.private_variant)
++    if actual_variants.len()!=1 {return false}
++    let written=actual_variants[0].fields.filter(|x| x.name==f.name && !x.private_field)
++    if written.len()!=1 {return false}
++    let checked=written[0]
++    if !contract_type_matches(s,f.ty,checked.ty,0) || checked.ty!=ty {return false}
++    let value=header.unsigned_literal_defaults.get_cloned(checked.default_value ?? return false) ?? return false
++    if value>cap {return false}
++    let i=f.default_value ?? return false
++    if i>=s.source.expressions.len() {return false}
++    let e=s.source.expressions[i]
++    if e.kind!="lit" || e.start<f.start || e.end>f.end || e.start>=e.end || e.start<owner.start || e.end>owner.end {return false}
++    checked_enum_default_source(s.semantics,owner.origin_file,e.start,e.end,e.text) && (e.text=="$value" || e.text=="${value}$ty")
++}
++priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool, variant:str="") -> Option<str> {
+     let parts:Vec<str>=[]
+     for f in fs {
+         let n=ident(f.name) ?? return .None
+         let t=rust_ty(mut s,f.ty,0) ?? return .None
+         if f.default_value is .Some(_) {
+-            if !public_fields {return bad(mut s,owner.start,owner.end,"enum field default unsupported")}
+-            let _=field_default(mut s,owner,f,t) ?? return .None
++            if !public_fields {
++                if !enum_unsigned_default_decl(s,owner,variant,f,t) {return bad(mut s,owner.start,owner.end,"enum field default lacks exact unsigned literal Contract")}
++            } else {let _=field_default(mut s,owner,f,t) ?? return .None}
+         }
+         let prefix=if public_fields { if f.private_field {"pub(crate) "} else {"pub "} } else {""}
+         let docs=rust_docs(f.doc_lines)
+@@ -3274,7 +3298,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
+                     for f in v.fields {ts.push("${rust_docs(f.doc_lines)}${rust_ty_in(mut s,d,f.ty) ?? return .None}")}
+                     vars.push("$docs$name(${join(ts,", ")})")
+                 } else {
+-                    let f=fields(mut s,d,v.fields,false) ?? return .None
++                    let f=fields(mut s,d,v.fields,false,v.name) ?? return .None
+                     // Rust enum fields cannot carry pub.
+                     vars.push("$docs$name {\n$f\n}")
+                 }
+diff --git a/semantics.blood b/semantics.blood
+index 32ce795085ac902eb90461692848acc51780348e..1c6417a6b69ec858c3508d7fced10a519959f75b 100644
+--- a/semantics.blood
++++ b/semantics.blood
+@@ -76,6 +76,7 @@ pub struct SemanticIndex {
+     /// Actual closed lifetime ownership, retained only for source view returns.
+     pub view_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
+     pub nominal_headers: Map<str,NominalHeader> = Map.new<str,NominalHeader>()
++    pub enum_default_source_literals: Set<str> = Set.new<str>()
+     /// Open templates are never members of callers/closed Access.
+     pub open_templates: Map<str,OpenTemplateReceipt> = Map.new<str,OpenTemplateReceipt>()
+     pub template_effects: Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
+@@ -373,10 +374,32 @@ priv fn valid_value_checked_bodies(doc:std.json.Value,file:str,src:str) -> bool
+     }
+     true
+ }
++/// Bind a parser-reported default to its exact original physical source
++/// token before the workspace merger rebases expression coordinates.
++/// Unsupported defaults are not added to this proof set (old refusals
++/// remain); later declaration-only admission requires the exact key.
++priv fn enum_default_source_key(file:str,a:u64,b:u64,text:str) -> str {"${file.len()}:$file:$a:$b:${text.len()}:$text"}
++pub fn checked_enum_default_source(ix:SemanticIndex,file:str,a:u64,b:u64,text:str) -> bool {
++    ix.enum_default_source_literals.contains(enum_default_source_key(file,a,b,text))
++}
++priv fn load_enum_default_sources(source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) {
++    for d in source.declarations {
++        if d.kind!="enum" {continue}
++        for v in d.variants {for f in v.fields {
++            let id=f.default_value ?? continue
++            if id>=source.expressions.len() {continue}
++            let e=source.expressions[id]
++            if e.kind!="lit" || e.start>=e.end || e.start<f.start || e.end>f.end || e.start<d.start || e.end>d.end || e.end>src.len() ||
++                !valid_boundary(src,e.start) || !valid_boundary(src,e.end) || src[e.start..e.end]!=e.text {continue}
++            ix.enum_default_source_literals.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,e.text))
++        }}
++    }
++}
+ pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+     if jnum(doc,"version")!=.Some(1u64) || jnum(doc,"schema")!=.Some(2u64) {return false}
+     if jstr(doc,"compiler_sha")!="c3b7430d145ebedb7248e0b92a86780d14c8c211" {return false}
+     if jstr(doc,"source_sha256")!=source.source_sha256 || jstr(doc,"source_file")!=source.file || src.len()!=source.source_bytes {return false}
++    load_enum_default_sources(source,src,bias,mut ix)
+     if !valid_value_checked_bodies(doc,source.file,src) {return false}
+     if !load_rows(doc,"expressions",source.file,src,bias,mut ix) || !load_rows(doc,"calls",source.file,src,bias,mut ix) {return false}
+     if !load_targets(doc,source.file,mut ix) || !load_closure_locals(doc,source.file,mut ix) || !load_headers(doc,source.file,src,mut ix) || !load_closed_effects(doc,source.file,src,bias,mut ix) || !load_place_graphs(doc,source.file,src,bias,mut ix) || !load_nominal_headers(doc,source.file,src,mut ix) || !load_open_templates(doc,source,src,bias,mut ix) {return false}
+@@ -1581,7 +1604,7 @@ priv fn load_place_graphs(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:Se
+ 
+ pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None}
+ pub struct NominalVariant {pub name:str,pub private_variant:bool,pub fields:Vec<NominalField>}
+-pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>()}
++pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub unsigned_literal_defaults:Map<u64,u64> = Map.new<u64,u64>()}
+ priv fn nominal_fields(v:std.json.Value) -> Option<Vec<NominalField>> {
+     let rows=json_members(v,"fields") ?? return .None
+     let out:Vec<NominalField>=[]
+@@ -1622,10 +1645,18 @@ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:Semantic
+         }
+         if !ok {continue}
+         let defaults=Map.new<u64,HeaderPath>()
++        let unsigned_defaults=Map.new<u64,u64>()
+         let values=json_members(row,"values") ?? return false
+         for i in 0..values.len() {
+             let value=values[i]
+             if jnum(value,"id")!=.Some(i) {return false}
++            // Retain actual scalar default value rows only; a missing or
++            // unsupported value remains outside the proven subset.
++            if jstr(value,"kind")=="int" && jnum(value,"high")==.Some(0u64) {
++                if json_members(value,"children") is .Some(children) && children.len()==0 && jnum(value,"bits") is .Some(bits) {
++                    let _=unsigned_defaults.put(i,bits)
++                }
++            }
+             if jstr(value,"kind")!="const" {continue}
+             let raw=(try value.get("path")).ok() ?? continue
+             let path=decode_header_path(raw) ?? continue
+@@ -1635,7 +1666,7 @@ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:Semantic
+         for v in vs {for f in v.fields {if f.default_value is .Some(i) && i>=values.len() {return false}}}
+         let key=caller_identity(file,who)
+         if ix.nominal_headers.get_view(key) is .Some(_) {return false}
+-        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,const_defaults:defaults})
++        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,const_defaults:defaults,unsigned_literal_defaults:unsigned_defaults})
+     }
+     true
+ }

@@ -1,0 +1,26 @@
+{
+  "host_executed": false,
+  "official_typecheck_executed": false,
+  "patch_sha256": "439d4fb427fcccb0b5f99bed312fcb256ac1b87c6cd635acf69d0423e3e31e0d",
+  "postimage_sha256": {
+    "emit.blood": "5df8189617b3ebbb7504f143ec87395f4e5ef9bc42d62e227fa5f4ece4206b3c",
+    "main.blood": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "690acc9f9fb2a92679653e8255df86014281ee9c59221484feff89e4c721048d",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
+  },
+  "preimage_sha256": {
+    "emit.blood": "6bed6c7e179e9fb3a16ac695eaa4fcdacc432df8c501880ebb9502ce55302e67",
+    "main.blood": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "38a411f01c4a1cda9f4be518b8a9ca2ee59a6145927202f7979b33135457f533",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
+  },
+  "prior_v1_postimages_sha256": "25b3599c8cda85ae7bef1a11e76c3041738fe4db4f522ac9ea701b265484653b",
+  "schema": 1,
+  "scope": "source-only v2 strengthens exact physical original unsigned enum default token; old omitted constructors remain refused"
+}

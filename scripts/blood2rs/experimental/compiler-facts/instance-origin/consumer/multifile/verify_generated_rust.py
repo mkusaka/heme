@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the real locked Heme runtime and test two exact generated snapshots.
+"""Build the real locked Heme runtime and test three exact generated snapshots.
 
 No Blood execution, substitute runtime, source rewriting, or application launch.
 For already fetched dependencies pass --offline (CI's initial build may fetch).
@@ -41,10 +41,10 @@ def main():
   need(v.returncode==0 and v.stdout.decode().split()[:2]==[prefix,RUST],'wrong actual toolchain version')
  # Precompute the exact fixture prefix and source-derived expected tests first.
  tests={}
- for n in ('proof_card','parse_mode_arg'):
+ for n in ('proof_card','parse_mode_arg','startup_wants_cmd_space'):
   raw=pinned(n+'.generated.rs');h,count=rust_harness(n);tests[n]=(raw,raw+h,count)
  # Cargo owns intermediate artifact layout and dependency linkage. An
- # isolated committed source snapshot gets only the two synthetic test files.
+ # isolated committed source snapshot gets only the three synthetic test files.
  git=Path('/usr/bin/git')
  g=[git,'--no-replace-objects','-c','core.hooksPath=/dev/null','-C',root]
  tracked=run(g+['status','--porcelain=v1','--untracked-files=no'],root,env,30)
