@@ -1,0 +1,172 @@
+{
+  "actual_runtime_source_sha256": {
+    "Cargo.lock": "f85324b887584fc598dbcc410e9940450d3419cdcadd763b2102219799199aae",
+    "crates/heme-rt/src/lib.rs": "6e985656a1bb789aea31ae9c11b957d68df280aa6129ce0734b2a56ede999a6f",
+    "crates/heme-rt/src/made/num.rs": "72656ee27aba30faa89380457180ed2b5652f7264d3a6ce887abd512e8998f15",
+    "crates/heme-rt/src/made/parse_tests.rs": "df5a21b7d8a475e7a1dbb7f7bf304c9655a1573878e0bfdbf51c6f899de1a343",
+    "crates/heme-rt/src/made/root.rs": "fd9b22123347d6b90e058c04eb0f0abc47fea7ba07df4444b48604e078a492a8",
+    "crates/heme-rt/src/made/tests_parse.rs": "983eb72b124037282ca89facd087605285cff362a2cfaf576ea496663eb91488",
+    "crates/heme-rt/src/made/types.rs": "898dd71101886f4ae4c7210c7e350e4c9f3758e9dd4051d0ee9aef666a39f736"
+  },
+  "actual_typed_checked": {
+    "actual_fails": [
+      "std.Overflow",
+      "std.Malformed"
+    ],
+    "body": "switchblade.parse_cli#cfg",
+    "call_op": 322,
+    "callee": "std.num.parse_u64",
+    "caller": "switchblade.parse_cli",
+    "checked_add": {
+      "end": 16903,
+      "expr_id": 356,
+      "op": 321,
+      "operator": "Add",
+      "result_temp": 286,
+      "start": 16898,
+      "traps": true,
+      "ty": "u64"
+    },
+    "checked_argument": {
+      "changes": 0,
+      "lent": false,
+      "local": 0,
+      "mode": "view",
+      "place": 38,
+      "release": "read",
+      "temp": null,
+      "transient": true,
+      "ty": "str",
+      "use_id": 57
+    },
+    "expr_id": 353,
+    "path": {
+      "id": 9,
+      "root_id": 0,
+      "root_kind": "local",
+      "steps": [
+        {
+          "index": 0,
+          "index_temp": null,
+          "kind": "field",
+          "variant": null
+        },
+        {
+          "index": null,
+          "index_temp": null,
+          "kind": "element",
+          "variant": null
+        }
+      ],
+      "up": 3
+    },
+    "place": {
+      "id": 38,
+      "path_id": 9,
+      "root_id": 0,
+      "root_kind": "local",
+      "steps": [
+        {
+          "index": 0,
+          "index_temp": null,
+          "kind": "field",
+          "variant": null
+        },
+        {
+          "index": null,
+          "index_temp": 286,
+          "kind": "element",
+          "variant": null
+        }
+      ],
+      "ty": "str",
+      "type_id": 1,
+      "up": 3
+    },
+    "result": "u64",
+    "slot": 9,
+    "use": {
+      "acquire_op": 322,
+      "consumer_op": 322,
+      "how": "view",
+      "id": 57,
+      "place": 38,
+      "release": "read"
+    }
+  },
+  "blood_pin": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "callee_anchor": {
+    "end": 22366,
+    "file": "std/parse.blood",
+    "sha256": "fcb6e368353a2b0d46b54363331174153b9c4bc965f524140de11062eb5d738f",
+    "start": 21004
+  },
+  "existing_emitter_sha256": {
+    "scripts/blood2rs/native/emit.blood": "108d326e06048ca245d0c0530832c756cb0ede825933c31bc12ca9fbe0a1922f",
+    "scripts/blood2rs/native/semantics.blood": "b9c42aa5b78f95a246c6d8e4508aa6213dc15db80883382d7e09b4689fc9970c"
+  },
+  "host_executed": false,
+  "manifest_sha256": "4c980775d1629e39cf3a32fa76dc4bf4e10391d4f7a809d902fe0a9ae04f07f7",
+  "next_test_executed": false,
+  "original_and_runtime_parse_tests_read_not_executed": true,
+  "original_blood_std_source_sha256": {
+    "std/parse.blood": "835130280ce8bdc260d7cb7bc1c7d7a45d5cd6690b9e0cad8af877299828e90f",
+    "std/parse_tests.blood": "488a528bbe3a519e71999c920a14f60ddb919d9cddaaa7e3dd06937670be91e2"
+  },
+  "previous_actual_v6_diagnostics": [
+    {
+      "end": 16904,
+      "file": "src/cli_args.blood",
+      "item": "switchblade.parse_cli",
+      "reason": "index of non-Copy value needs checked read access",
+      "start": 16893
+    },
+    {
+      "end": 16910,
+      "file": "src/cli_args.blood",
+      "item": "switchblade.parse_cli",
+      "reason": "default operand lacks supported checked Option/failure set",
+      "start": 16875
+    },
+    {
+      "end": 16904,
+      "file": "src/cli_args.blood",
+      "item": "switchblade.parse_cli",
+      "reason": "index of non-Copy value needs checked read access",
+      "start": 16893
+    },
+    {
+      "end": 16910,
+      "file": "src/cli_args.blood",
+      "item": "switchblade.parse_cli",
+      "reason": "default operand lacks supported checked Option/failure set",
+      "start": 16875
+    }
+  ],
+  "previous_actual_v6_refusal_sha256": "db7386f26ca427764a61470c2316b3ac732c0be1a00e8f97227ed7f82342ac69",
+  "schema": "blood2rs-next-transient-fallible-view-original-readback-v1",
+  "source": {
+    "call": {
+      "end": 16905,
+      "sha256": "3ce5e65c432d9f0901935e8d7a4b1dfdd7bc5a306aa10e261eb766098deda2cd",
+      "start": 16875
+    },
+    "facts_sha256": "e71a6060271c112c760615efb3006e7314d0ea3ace9a59a0ab3fad5195a4d566",
+    "file": "src/cli_args.blood",
+    "index": {
+      "end": 16904,
+      "sha256": "05d8ed7b8b53696609ab3cdae132cc6970a1df47f9e7e5e1dfdc5cb7e1897c54",
+      "start": 16893
+    },
+    "sha256": "148c39a3d3e96c2e3b78d7db1fe5c3a30396cd7a2ab98d9598f574ac04846096",
+    "surface_sha256": "11c0369fdc2f0a7bc10f0a8fffcfc2a554a034b190b47fb1b7039c29619caee3",
+    "whole_expression": {
+      "end": 16910,
+      "sha256": "68541f2c20578f887855100d403158d2d2f37336200360db1d4bd75f8dc413d9",
+      "start": 16875
+    }
+  },
+  "source_only_analysis": true,
+  "switchblade_pin": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "workspace_sha256": "913dcb55782987d8e1cbff91fbcaffc08ad74278b19132eeb3770b427a60128e"
+}

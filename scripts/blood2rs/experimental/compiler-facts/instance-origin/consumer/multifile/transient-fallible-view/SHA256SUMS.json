@@ -1,0 +1,23 @@
+{
+  "NEXT-TRANSIENT-FALLIBLE-VIEW-PINS.json": "31e1b9d51525775fbc95c55ad8240feab37fa0ac51a42de83f2ad300729febe4",
+  "NEXT-TRANSIENT-FALLIBLE-VIEW-TERMS.json": "444488c206cbed27c633183c4b18b11aed22a4e42205db3c238eeca4536865f3",
+  "NEXT-TRANSIENT-FALLIBLE-VIEW.md": "6e99ab6a7935d28da9b81ba8c28192b3b3419a7996b4c848e04a09d3d7853aac",
+  "OBSERVED-TRANSIENT-FALLIBLE-NATIVE-ORIGINAL.json": "e056f517ce84c93dd8cd263fb05b81ee0398bc98302d70dc4e10e3715845af99",
+  "README.md": "6d54fc6e75728e012c19e56d41c0f27d8a075f58bfd525c515f2354c0adee39d",
+  "actual-metrics.json": "4024011766c64a5a94eacc58c3ce5fc9e50e3f6d677b9ac8b6384b961daa3425",
+  "fixture/PORTABLE-SOURCE-MANIFEST-v2.json": "ad22885576d69e5488e9ad2bbc989a2c7d6bb4bcf3d653a6fbb3db9422f9da3a",
+  "fixture/PORTABLE-SOURCE-MANIFEST-v3.json": "418b8803a4d59e32d99fd7a586a54599e87f93cc22eee8d3ad134a47f0b108e5",
+  "fixture/README.md": "f6b1a734f5bc9f9e52517034f48770e0d92d3ef1539b11bc72ad363350749007",
+  "fixture/app/package.blood": "35ee785f95ad9e54f357079080c7207d0a24862049a7b0084c9a14220f112041",
+  "fixture/app/parse_next.blood": "be065adaeb6fed3ee6f1941678b4ce4023c782538047ef5de9ad03f9501f61f2",
+  "fixture/app/parse_next_tests.blood": "7f9507da71e1a9fcefe15e555ae3cb127a68760bb57fd7cc7300101529dacbc8",
+  "fixture/cases.json": "7b5bd1f38edeaa0b7c6e93f6122315b78f1de4d75999d7f62f60b89b395c028c",
+  "fixture/prepare-fixture.py": "2e78424407c1c256078de1d16bc555e52109e1d36e8010480633ef318ec7adf0",
+  "fixture/rust-oracle-suffix-r2.rs": "623c573ce1b2f88640d59d0f20f7bdf29b9983809e3ac09ff3586d2e4e09747c",
+  "fixture/rust-oracle-suffix.rs": "0580c190389f0d50569bdc1af87d312ccbadecd87214d9a7da86409acd78b45d",
+  "fixture/source-plan.json": "1f34b15c04b14586bdc86539752f77feaa8ebc140dfd9976bdfc031cf40007d0",
+  "fixture/workspace.blood": "420eabfad33c3559f076ea618a616ec45612559ac8d21c4bf710fce55d3e981d",
+  "reproduce-transient-manifest.py": "6335b3766fc38c4ce6de70ebd281870fd8cf81a1c216b3f431875530508bcef3",
+  "source-manifest.json": "2d8c4f0325d7fb1e36cc05cbc5565d01b4af06502667a7848b520fae07430774",
+  "transient-fallible-view.patch": "cf13f1bb054df2be31866869fe99cf705825955e4a3f0a5fd5cafdf6c1e0c569"
+}

@@ -3,7 +3,8 @@
 
 Seven original-source snapshots are small fixed outputs of independently scoped
 original Switchblade v0.1.25 conversion. This script never translates the
-original program or substitutes its runtime. Appends synthetic tests only for the six probe outputs; preserves the five
+original program or substitutes its runtime. Appends synthetic tests for the six original probe outputs and the separate
+transient fallible-view fixture; preserves the five
 source-authored onboarding tests and the separate synthetic checked-loan
 fixture as generated (no extra test body).
 """
@@ -26,8 +27,10 @@ PINS={
  'onboarding_authored.generated.rs':'3eb5e6be27585776a6df474df9a7f7417d66bd1036957177f385ca0e54b7426d',
  'onboarding-cases.json':'8dc8b7b302870535938d324fad38c3bfb0f404bd44950aee6d5ef230cf716042',
  'local_text_loan_authored.generated.rs':'69bca5f69fad04475a0276f723f0efe306d743dd2ba85b00f70c6aabb6378dd8',
+ 'transient_parse_next.generated.rs':'6aeb7b00751ad1630f09a420a1dd1d03cfc79de5d351c3d38876b5714b9f5364',
+ 'transient-fallible-view/fixture/rust-oracle-suffix-r2.rs':'623c573ce1b2f88640d59d0f20f7bdf29b9983809e3ac09ff3586d2e4e09747c',
 }
-SAMPLES=('proof_card','parse_mode_arg','startup_wants_cmd_space','glass_preset','accent_preset','cli_usage','onboarding_authored','local_text_loan_authored')
+SAMPLES=('proof_card','parse_mode_arg','startup_wants_cmd_space','glass_preset','accent_preset','cli_usage','onboarding_authored','local_text_loan_authored','transient_parse_next')
 def expected_tests(name): return 5 if name=='onboarding_authored' else 2 if name in ('glass_preset','accent_preset') else 1
 def need(ok,msg):
  if not ok:raise ValueError(msg)
@@ -79,6 +82,16 @@ def preset_cases(name):
         and d['assertions']==47,'exact accent cases')
  return d
 def rust_harness(name):
+ if name=='transient_parse_next':
+  # Synthetic same-rule fixture: only parse_next is generated. The separate
+  # authored oracle tests both actual runtime errors and the same 25 inputs,
+  # and explicitly repeats the fixed original main input condition.
+  raw=pinned('transient_parse_next.generated.rs')
+  suffix=pinned('transient-fallible-view/fixture/rust-oracle-suffix-r2.rs')
+  need(sha(raw+suffix)=='6d2f2590e3d615656966a71c6226fc65dd99dd6abcd67f68bab1d38e64f54242'
+       and suffix.count(b'#[test]')==1 and b'const CASES: [Case; 25]' in suffix,
+       'exact generated transient prefix and separate same-case oracle')
+  return suffix,25
  if name=='cli_usage':
   # The expected bytes are the separately checked original source token
   # interior, not a value computed from the generated Rust.
@@ -174,7 +187,7 @@ def main():
  result={};pending={}
  for name in SAMPLES:
   raw=pinned(name+'.generated.rs');h,n=rust_harness(name)
-  result[name]={'generated_sha256':sha(raw),'test_crate_sha256':sha(raw+h),'input_count':n,'assertions':2*n if name=='parse_mode_arg' else n}
+  result[name]={'generated_sha256':sha(raw),'test_crate_sha256':sha(raw+h),'input_count':n,'assertions':101 if name=='transient_parse_next' else 2*n if name=='parse_mode_arg' else n}
   pending[name+'-test.rs']=raw+h
  out.mkdir(mode=0o700)
  for n,b in pending.items():

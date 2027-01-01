@@ -1,0 +1,244 @@
+{
+  "host_or_test_executed": false,
+  "original": {
+    "actual_facts_sha256": "e71a6060271c112c760615efb3006e7314d0ea3ace9a59a0ab3fad5195a4d566",
+    "complete_root_access_observed": true,
+    "terms": [
+      {
+        "block": 131,
+        "catches": [
+          {
+            "error": {
+              "definition": "std.Overflow",
+              "forwarded": false,
+              "slot_path": [
+                9,
+                0
+              ]
+            },
+            "error_temp": 288,
+            "error_ty": "std.Overflow",
+            "row": 1,
+            "to": 134
+          },
+          {
+            "error": {
+              "definition": "std.Malformed",
+              "forwarded": false,
+              "slot_path": [
+                9,
+                1
+              ]
+            },
+            "error_temp": 289,
+            "error_ty": "std.Malformed",
+            "row": 2,
+            "to": 135
+          }
+        ],
+        "interrupt": null,
+        "kind": "fallible",
+        "last_op": 322,
+        "last_op_site": {
+          "end": 16905,
+          "expr_id": 353,
+          "start": 16875
+        },
+        "ok": 133,
+        "origin": {
+          "body": "switchblade.parse_cli#cfg",
+          "caller": "switchblade.parse_cli",
+          "file": "src/cli_args.blood",
+          "graph_index": null,
+          "graph_kind": "root",
+          "ownership": "typed_only",
+          "phase": "typed"
+        },
+        "raised": null,
+        "site": {
+          "end": 16905,
+          "expr_id": 353,
+          "start": 16875
+        }
+      },
+      {
+        "block": 131,
+        "catches": [
+          {
+            "error": {
+              "definition": "std.Overflow",
+              "forwarded": false,
+              "slot_path": [
+                9,
+                0
+              ]
+            },
+            "error_temp": 288,
+            "error_ty": "std.Overflow",
+            "row": 1,
+            "to": 134
+          },
+          {
+            "error": {
+              "definition": "std.Malformed",
+              "forwarded": false,
+              "slot_path": [
+                9,
+                1
+              ]
+            },
+            "error_temp": 289,
+            "error_ty": "std.Malformed",
+            "row": 2,
+            "to": 135
+          }
+        ],
+        "interrupt": null,
+        "kind": "fallible",
+        "last_op": 322,
+        "last_op_site": {
+          "end": 16905,
+          "expr_id": 353,
+          "start": 16875
+        },
+        "ok": 133,
+        "origin": {
+          "body": "switchblade.parse_cli#cfg",
+          "caller": "switchblade.parse_cli",
+          "file": "src/cli_args.blood",
+          "graph_index": null,
+          "graph_kind": "root",
+          "ownership": "complete_root_access",
+          "phase": "checked"
+        },
+        "raised": null,
+        "site": {
+          "end": 16905,
+          "expr_id": 353,
+          "start": 16875
+        }
+      }
+    ]
+  },
+  "schema": "blood2rs-two-failure-default-checked-term-observations-v1",
+  "synthetic": {
+    "actual_facts_sha256": "5b67b88f0cf96984eec450c8ecec48170b88a414ac909acfb3bd59cfbab47004",
+    "complete_root_access_observed": true,
+    "terms": [
+      {
+        "block": 0,
+        "catches": [
+          {
+            "error": {
+              "definition": "std.Overflow",
+              "forwarded": false,
+              "slot_path": [
+                1,
+                0
+              ]
+            },
+            "error_temp": 4,
+            "error_ty": "std.Overflow",
+            "row": 1,
+            "to": 2
+          },
+          {
+            "error": {
+              "definition": "std.Malformed",
+              "forwarded": false,
+              "slot_path": [
+                1,
+                1
+              ]
+            },
+            "error_temp": 5,
+            "error_ty": "std.Malformed",
+            "row": 2,
+            "to": 3
+          }
+        ],
+        "interrupt": null,
+        "kind": "fallible",
+        "last_op": 3,
+        "last_op_site": {
+          "end": 101,
+          "expr_id": 1,
+          "start": 71
+        },
+        "ok": 1,
+        "origin": {
+          "body": "app.parse_next#cfg",
+          "caller": "app.parse_next",
+          "file": "app/parse_next.blood",
+          "graph_index": null,
+          "graph_kind": "root",
+          "ownership": "typed_only",
+          "phase": "typed"
+        },
+        "raised": null,
+        "site": {
+          "end": 101,
+          "expr_id": 1,
+          "start": 71
+        }
+      },
+      {
+        "block": 0,
+        "catches": [
+          {
+            "error": {
+              "definition": "std.Overflow",
+              "forwarded": false,
+              "slot_path": [
+                1,
+                0
+              ]
+            },
+            "error_temp": 4,
+            "error_ty": "std.Overflow",
+            "row": 1,
+            "to": 2
+          },
+          {
+            "error": {
+              "definition": "std.Malformed",
+              "forwarded": false,
+              "slot_path": [
+                1,
+                1
+              ]
+            },
+            "error_temp": 5,
+            "error_ty": "std.Malformed",
+            "row": 2,
+            "to": 3
+          }
+        ],
+        "interrupt": null,
+        "kind": "fallible",
+        "last_op": 3,
+        "last_op_site": {
+          "end": 101,
+          "expr_id": 1,
+          "start": 71
+        },
+        "ok": 1,
+        "origin": {
+          "body": "app.parse_next#cfg",
+          "caller": "app.parse_next",
+          "file": "app/parse_next.blood",
+          "graph_index": null,
+          "graph_kind": "root",
+          "ownership": "complete_root_access",
+          "phase": "checked"
+        },
+        "raised": null,
+        "site": {
+          "end": 101,
+          "expr_id": 1,
+          "start": 71
+        }
+      }
+    ]
+  }
+}

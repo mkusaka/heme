@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the real locked Heme runtime and test eight exact generated snapshots (seven original-source scopes and one synthetic rule fixture).
+"""Build the real locked Heme runtime and test nine exact generated snapshots (seven original-source scopes and two synthetic rule fixtures).
 
 No Blood execution, substitute runtime, source rewriting, or application launch.
 For already fetched dependencies pass --offline (CI's initial build may fetch).
@@ -100,6 +100,7 @@ def main():
   need(f'{expected_tests(n)} passed; 0 failed'.encode() in observed and read(file)==code and code.startswith(prefix) and pinned(n+'.generated.rs')==prefix,'exact generated source/test result')
   result[n]={'generated_sha256':sha(prefix),'test_crate_sha256':sha(code),'input_count':count,'actual_rust_tests_passed':expected_tests(n)}
   if n=='local_text_loan_authored':result[n]['fixture_scope']='synthetic checked-loan rule; not original CLI cohort'
+  if n=='transient_parse_next':result[n]['fixture_scope']='synthetic transient view with separately authored oracle; not original CLI cohort'
  need(sha(read(stage/'Cargo.lock'))==LOCK and sha(read(archive))==archive_sha,'snapshot lock/archive changed')
  tracked=run(g+['status','--porcelain=v1','--untracked-files=no'],root,env,30)
  need(tracked.returncode==0 and not tracked.stdout,'original source checkout changed')

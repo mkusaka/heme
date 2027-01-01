@@ -53,6 +53,12 @@ jobs:
             adec84a2eec8a595106ee6e1daaf206ed0506ab6080bb881114f55d545d6c1dc consumer/multifile/remaining-static-cli-capture-plan.json \
             9ef31213706cd6b9b13a2c0eabecf3d71f66088b587ab1a862ffe22462c65c61 consumer/multifile/scoped-original-release-observed.json \
             69bca5f69fad04475a0276f723f0efe306d743dd2ba85b00f70c6aabb6378dd8 consumer/multifile/local_text_loan_authored.generated.rs \
+            6aeb7b00751ad1630f09a420a1dd1d03cfc79de5d351c3d38876b5714b9f5364 consumer/multifile/transient_parse_next.generated.rs \
+            93e3bbecd46165ca44676e395de4238764aa2e03bfe047d317ae041dd0e068d0 consumer/multifile/runtime-samples-observed-53132368109.json \
+            cf13f1bb054df2be31866869fe99cf705825955e4a3f0a5fd5cafdf6c1e0c569 consumer/multifile/transient-fallible-view/transient-fallible-view.patch \
+            2d8c4f0325d7fb1e36cc05cbc5565d01b4af06502667a7848b520fae07430774 consumer/multifile/transient-fallible-view/source-manifest.json \
+            4024011766c64a5a94eacc58c3ce5fc9e50e3f6d677b9ac8b6384b961daa3425 consumer/multifile/transient-fallible-view/actual-metrics.json \
+            7cce88ced8e32e21c54a415056057ed8df2827ecc3ade3b0ba8b6710c9951737 consumer/multifile/transient-fallible-view/SHA256SUMS.json \
             f952ac381528603a2d5a81422dd9145dba60f2ac7228bf8531d8050503a94ed3 consumer/multifile/startup-verifier/source-manifest.json | sha256sum -c -
           bash -n run-origin-o2-selfbuild.sh
           bash -n focused-replay/run-origin-o2-selfbuild.sh
@@ -99,6 +105,12 @@ jobs:
               assert len(rows)==10
               for name,h in rows.items():
                   assert hashlib.sha256((q.parent/name).read_bytes()).hexdigest()==h
+          tv=Path("consumer/multifile/transient-fallible-view/SHA256SUMS.json")
+          assert hashlib.sha256(tv.read_bytes()).hexdigest()=="7cce88ced8e32e21c54a415056057ed8df2827ecc3ade3b0ba8b6710c9951737"
+          rows=json.loads(tv.read_bytes())
+          assert len(rows)==21
+          for name,pin in rows.items():
+              assert hashlib.sha256((tv.parent/name).read_bytes()).hexdigest()==pin
           fr=Path("focused-replay/SHA256SUMS.json")
           assert hashlib.sha256(fr.read_bytes()).hexdigest()=="7a2a070888942b835e3f2eb0126329b9e6305c340c03c058c89386bfa01f9dc0"
           fmanifest=json.loads(fr.read_bytes())
@@ -152,6 +164,8 @@ jobs:
           python3 -B consumer/multifile/onboarding-verifier/prepare_onboarding_fixture.py --help >/dev/null
           python3 -B consumer/multifile/onboarding-verifier/verify_onboarding_pair.py --help >/dev/null
           python3 -B consumer/multifile/local-text-loan/reproduce-local-text-loan.py --help >/dev/null
+          python3 -B consumer/multifile/transient-fallible-view/reproduce-transient-manifest.py --help >/dev/null
+          python3 -B consumer/multifile/transient-fallible-view/fixture/prepare-fixture.py --help >/dev/null
       - name: Experimental consumer source recipe controls
         run: |
           cd consumer

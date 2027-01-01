@@ -1,0 +1,137 @@
+{
+  "actual_fixture": {
+    "CI_recipe_runs_real_locked_runtime": true,
+    "actual_Rust_compiled_or_tested_in_local_fixture_generation": false,
+    "actual_runtime_crates": [
+      "heme-rt"
+    ],
+    "audit_and_generation_summary_sha256": "1be82a5601bef2f34472ca8d663df344a830e1412465f0c3be0158ce9547e8c3",
+    "cases": 25,
+    "categories": {
+      "malformed": 13,
+      "ok": 9,
+      "overflow": 3
+    },
+    "comparison_crate_sha256": "6d2f2590e3d615656966a71c6226fc65dd99dd6abcd67f68bab1d38e64f54242",
+    "comparison_oracle_source_sha256": "623c573ce1b2f88640d59d0f20f7bdf29b9983809e3ac09ff3586d2e4e09747c",
+    "generated_Rust_prefix_edited": false,
+    "generated_bytes": 433,
+    "generated_sha256": "6aeb7b00751ad1630f09a420a1dd1d03cfc79de5d351c3d38876b5714b9f5364",
+    "independent_authored_test_static_receipt_sha256": "848ebfee50d405e20c097dc18644d412106d579fa7844c613278cbe4f7172bed",
+    "independent_closed_root_receipt_sha256": "b827641b96ecbf4e3c7fdb68bc1144510da278ca7ebdbf367a95050af8777344",
+    "independently_accepted_closed_products": 11,
+    "new_original_declarations_claimed": 0,
+    "source_assertion_statements": 101,
+    "stock_Blood_native_Pure_tests_passed": 1,
+    "stock_cached": 0,
+    "stock_native_test_receipt_sha256": "48f978b149f5ddaf427abf412f541ae44de6eb0bd33c275d07db34f82b057370"
+  },
+  "actual_mutation_controls": {
+    "controls": 8,
+    "fixture_exact_direct_site_refusals_no_generated_Rust": 6,
+    "guard_or_signal_exits": 0,
+    "normal_exit1_refusals": 8,
+    "original_old_site_refusals": 2,
+    "receipt_sha256": "7c506c459bd9225678df29963d2de1d6e988ffd6751d43c3e3d6e0fdba771e5c"
+  },
+  "actual_original_audit": {
+    "audit_emitted_dependencies": 10,
+    "current_enclosing_default_diagnostic": {
+      "end": 17093,
+      "file": "src/cli_args.blood",
+      "item": "switchblade.parse_cli",
+      "reason": "default operand lacks supported checked Option/failure set",
+      "start": 17041
+    },
+    "current_first_diagnostic": {
+      "end": 17070,
+      "file": "src/cli_args.blood",
+      "item": "switchblade.parse_cli",
+      "reason": "direct indexed parse_u64 view lacks exact transient/default authority",
+      "start": 17059
+    },
+    "exit_code": 1,
+    "guard": null,
+    "next_census_only_sha256": "a4ed56b4d697dce362fed99cedfd718ce3042ac373b79e45cc56c0337db28501",
+    "previous_default_site_resolved_in_audit": [
+      16875,
+      16910
+    ],
+    "previous_direct_site_resolved_in_audit": [
+      16893,
+      16904
+    ],
+    "selected": 11,
+    "summary_sha256": "fb09b10d193b6c20ee0a8bc5f5b7c6c7f5f1cfa9905e4dd2b61ec56dcd49044e",
+    "whole_root_Rust_emitted": false
+  },
+  "actual_previous_output_parity": {
+    "all_eight_generated_byte_identical": true,
+    "receipt_sha256": "f02b86118b4df04abd091a86f632e86630cd3f375e9a574e3dae6bf4b3657cb5",
+    "rows": [
+      {
+        "generated_sha256": "356e8fc786c7c3ef6fa1d276c04617e3cd8a115c0d21b68710832b95c2708167",
+        "tag": "startup_wants_cmd_space"
+      },
+      {
+        "generated_sha256": "a5f071aaf3e3f26a1be6c93b61dcf911b607243dee3f756cc5b25da1fb93b5c5",
+        "tag": "proof_card"
+      },
+      {
+        "generated_sha256": "e72d4c330a6d0aad39853932c2f09658b65703baee0bd242c73c88229058dab5",
+        "tag": "parse_mode_arg"
+      },
+      {
+        "generated_sha256": "bacd2e629c3d771cbd9197400d8f18222c2e52ad9862699ed082ed4fda4a050c",
+        "tag": "glass"
+      },
+      {
+        "generated_sha256": "0717d2270c6b92952a08bd00073ac721f94151dc5de58da1a3081033e080ca81",
+        "tag": "accent"
+      },
+      {
+        "generated_sha256": "4d89b866d41b4dc5ebbde4d0084fe1dac276ecd6603384951aa7ff50556d18b7",
+        "tag": "onboarding"
+      },
+      {
+        "generated_sha256": "ea99be3f18ceb9eef5dfcecd0218448198710a38d53539ba70a75121d3edce4f",
+        "tag": "CLI_USAGE"
+      },
+      {
+        "generated_sha256": "69bca5f69fad04475a0276f723f0efe306d743dd2ba85b00f70c6aabb6378dd8",
+        "tag": "local_text_loan_authored"
+      }
+    ]
+  },
+  "actual_stock_check": {
+    "actual_native_build": true,
+    "build_receipt_sha256": "c774f0810074dfa37e58f8fd2eb8ccbec1ebaaf440e07a65ec478deb553612d9",
+    "definitions": 429,
+    "diagnostics": 0,
+    "native_build_wall_seconds": 23.653045522998582,
+    "ok": true,
+    "raw_sha256": "ce230c2f3a46ac5854987d70d3f57d26fcc84bdfdce2f4522177c4b1a24619e5"
+  },
+  "host_or_application_executed": false,
+  "pins": {
+    "actual_emitter_sha256": "87f7fe01971bac7eda10832949174ad97e49989dc53cfabacf213a40930d099c",
+    "official_blood_commit": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+    "original_switchblade_commit": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+    "patch_sha256": "cf13f1bb054df2be31866869fe99cf705825955e4a3f0a5fd5cafdf6c1e0c569",
+    "semantic_reader_sha256": "164e0f38f9b90f168b64cf16d4094498152c5c505faaa91519d6f6968bb584af",
+    "source_manifest_sha256": "2d8c4f0325d7fb1e36cc05cbc5565d01b4af06502667a7848b520fae07430774",
+    "stock_blood_sha256": "988ce52183d0709b86602a9cc49d8a83282b25a636c196c384806868568cba10",
+    "surface_reader_sha256": "bc3541f7aabf433be00bdba9afefcc778f67ce99bd2c376ae1fc4eb58b7e770b"
+  },
+  "portable_historical_static_replay": {
+    "actual_new_compiler_or_test_executed": false,
+    "normalized_sha256": {
+      "app/parse_next.blood": "5b67b88f0cf96984eec450c8ecec48170b88a414ac909acfb3bd59cfbab47004",
+      "app/parse_next_tests.blood": "26f7a79d7578d692457db743a6adf6a281a3313c01ce4cffe01e297b3627a7ba"
+    },
+    "not_new_semantic_proof": true,
+    "same_exact_normalized_facts": true
+  },
+  "schema": "blood2rs-transient-fallible-view-v7-r5b-observed-v1",
+  "scope": "Original parse_cli static refusal frontier plus a separate synthetic pure same-rule fixture; no full CLI conversion."
+}

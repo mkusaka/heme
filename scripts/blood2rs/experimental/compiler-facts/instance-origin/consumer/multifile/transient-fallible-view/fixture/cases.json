@@ -1,0 +1,283 @@
+{
+  "case_count": 25,
+  "cases": [
+    {
+      "expected_default0": "0",
+      "expected_default99": "0",
+      "index": 0,
+      "malformed_at": null,
+      "name": "zero",
+      "status": "ok",
+      "status_i64": -1,
+      "text": "0",
+      "value": "0"
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "0",
+      "index": 1,
+      "malformed_at": null,
+      "name": "plus-zero",
+      "status": "ok",
+      "status_i64": -1,
+      "text": "+0",
+      "value": "0"
+    },
+    {
+      "expected_default0": "42",
+      "expected_default99": "42",
+      "index": 0,
+      "malformed_at": null,
+      "name": "simple",
+      "status": "ok",
+      "status_i64": -1,
+      "text": "42",
+      "value": "42"
+    },
+    {
+      "expected_default0": "42",
+      "expected_default99": "42",
+      "index": 1,
+      "malformed_at": null,
+      "name": "plus",
+      "status": "ok",
+      "status_i64": -1,
+      "text": "+42",
+      "value": "42"
+    },
+    {
+      "expected_default0": "18446744073709551615",
+      "expected_default99": "18446744073709551615",
+      "index": 0,
+      "malformed_at": null,
+      "name": "max",
+      "status": "ok",
+      "status_i64": -1,
+      "text": "18446744073709551615",
+      "value": "18446744073709551615"
+    },
+    {
+      "expected_default0": "18446744073709551615",
+      "expected_default99": "18446744073709551615",
+      "index": 1,
+      "malformed_at": null,
+      "name": "plus-max",
+      "status": "ok",
+      "status_i64": -1,
+      "text": "+18446744073709551615",
+      "value": "18446744073709551615"
+    },
+    {
+      "expected_default0": "18446744073709551615",
+      "expected_default99": "18446744073709551615",
+      "index": 0,
+      "malformed_at": null,
+      "name": "leading-zeros",
+      "status": "ok",
+      "status_i64": -1,
+      "text": "0000000000000000000018446744073709551615",
+      "value": "18446744073709551615"
+    },
+    {
+      "expected_default0": "7",
+      "expected_default99": "7",
+      "index": 1,
+      "malformed_at": null,
+      "name": "long-zeros",
+      "status": "ok",
+      "status_i64": -1,
+      "text": "0000000000000000000000000000007",
+      "value": "7"
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "0",
+      "index": 0,
+      "malformed_at": null,
+      "name": "all-zeros",
+      "status": "ok",
+      "status_i64": -1,
+      "text": "000000000000000000000000000000",
+      "value": "0"
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 1,
+      "malformed_at": 0,
+      "name": "empty",
+      "status": "malformed",
+      "status_i64": 0,
+      "text": "",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 0,
+      "malformed_at": 1,
+      "name": "plus-only",
+      "status": "malformed",
+      "status_i64": 1,
+      "text": "+",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 1,
+      "malformed_at": 0,
+      "name": "negative",
+      "status": "malformed",
+      "status_i64": 0,
+      "text": "-0",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 0,
+      "malformed_at": 0,
+      "name": "leading-space",
+      "status": "malformed",
+      "status_i64": 0,
+      "text": " 1",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 1,
+      "malformed_at": 1,
+      "name": "trailing-space",
+      "status": "malformed",
+      "status_i64": 1,
+      "text": "1 ",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 0,
+      "malformed_at": 1,
+      "name": "underscore",
+      "status": "malformed",
+      "status_i64": 1,
+      "text": "1_0",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 1,
+      "malformed_at": 1,
+      "name": "double-plus",
+      "status": "malformed",
+      "status_i64": 1,
+      "text": "++1",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 0,
+      "malformed_at": 8,
+      "name": "plus-bad-tail",
+      "status": "malformed",
+      "status_i64": 8,
+      "text": "+1234567a",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 1,
+      "malformed_at": 4,
+      "name": "utf8",
+      "status": "malformed",
+      "status_i64": 4,
+      "text": "1234é5678",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 0,
+      "malformed_at": 1,
+      "name": "utf8-plus",
+      "status": "malformed",
+      "status_i64": 1,
+      "text": "+é1",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 1,
+      "malformed_at": 8,
+      "name": "utf8-wide",
+      "status": "malformed",
+      "status_i64": 8,
+      "text": "12345678é",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 0,
+      "malformed_at": null,
+      "name": "max-plus-one",
+      "status": "overflow",
+      "status_i64": -2,
+      "text": "18446744073709551616",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 1,
+      "malformed_at": null,
+      "name": "plus-max-plus-one",
+      "status": "overflow",
+      "status_i64": -2,
+      "text": "+18446744073709551616",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 0,
+      "malformed_at": null,
+      "name": "earlier-overflow-before-malformed",
+      "status": "overflow",
+      "status_i64": -2,
+      "text": "99999999999999999999a",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 1,
+      "malformed_at": 20,
+      "name": "malformed-before-next-overflow",
+      "status": "malformed",
+      "status_i64": 20,
+      "text": "18446744073709551615a",
+      "value": null
+    },
+    {
+      "expected_default0": "0",
+      "expected_default99": "99",
+      "index": 0,
+      "malformed_at": 19,
+      "name": "bad-at-nineteen",
+      "status": "malformed",
+      "status_i64": 19,
+      "text": "1844674407370955161x",
+      "value": null
+    }
+  ],
+  "schema": "blood2rs-synthetic-transient-fallible-view-cases-v1",
+  "source_equivalence_claimed": false,
+  "synthetic_fixture_only": true
+}

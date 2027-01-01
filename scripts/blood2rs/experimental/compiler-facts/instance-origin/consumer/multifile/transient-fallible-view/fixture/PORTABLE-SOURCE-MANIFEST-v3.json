@@ -1,0 +1,18 @@
+{
+  "active_oracle_suffix": "rust-oracle-suffix-r2.rs",
+  "actual_portable_run_executed": false,
+  "files": {
+    "README.md": "f6b1a734f5bc9f9e52517034f48770e0d92d3ef1539b11bc72ad363350749007",
+    "app/package.blood": "35ee785f95ad9e54f357079080c7207d0a24862049a7b0084c9a14220f112041",
+    "app/parse_next.blood": "be065adaeb6fed3ee6f1941678b4ce4023c782538047ef5de9ad03f9501f61f2",
+    "app/parse_next_tests.blood": "7f9507da71e1a9fcefe15e555ae3cb127a68760bb57fd7cc7300101529dacbc8",
+    "cases.json": "7b5bd1f38edeaa0b7c6e93f6122315b78f1de4d75999d7f62f60b89b395c028c",
+    "prepare-fixture.py": "2e78424407c1c256078de1d16bc555e52109e1d36e8010480633ef318ec7adf0",
+    "rust-oracle-suffix-r2.rs": "623c573ce1b2f88640d59d0f20f7bdf29b9983809e3ac09ff3586d2e4e09747c",
+    "rust-oracle-suffix.rs": "0580c190389f0d50569bdc1af87d312ccbadecd87214d9a7da86409acd78b45d",
+    "source-plan.json": "1f34b15c04b14586bdc86539752f77feaa8ebc140dfd9976bdfc031cf40007d0",
+    "workspace.blood": "420eabfad33c3559f076ea618a616ec45612559ac8d21c4bf710fce55d3e981d"
+  },
+  "schema": "blood2rs-synthetic-transient-fallible-view-source-only-portable-v3",
+  "superseded_oracle_suffix_retained": "rust-oracle-suffix.rs"
+}

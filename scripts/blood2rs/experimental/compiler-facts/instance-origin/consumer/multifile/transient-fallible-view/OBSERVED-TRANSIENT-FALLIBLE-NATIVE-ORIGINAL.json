@@ -1,0 +1,34 @@
+{
+  "actual_accepted_closed_root_products": 11,
+  "actual_cached": 0,
+  "actual_host_or_application_executed": false,
+  "actual_source_assertion_statements": 101,
+  "actual_stock_Blood_native_tests_passed": 1,
+  "actual_synthetic_cases": 25,
+  "actual_tier": "Pure",
+  "case_categories": {
+    "malformed": 13,
+    "ok": 9,
+    "overflow": 3
+  },
+  "generated_Rust_or_real_Heme_runtime_tests_executed_in_this_checkpoint": false,
+  "new_upstream_original_declarations_count_claimed": false,
+  "receipts_sha256": {
+    "actual_original_and_synthetic_two_error_terms": "444488c206cbed27c633183c4b18b11aed22a4e42205db3c238eeca4536865f3",
+    "independent_authored_test": "848ebfee50d405e20c097dc18644d412106d579fa7844c613278cbe4f7172bed",
+    "independent_parent_default_negative_controls": "1b99cd95c8e7932871517321e8140daa0cdb3edd24bb8c4346641a04e1ce6c37",
+    "independent_root": "b827641b96ecbf4e3c7fdb68bc1144510da278ca7ebdbf367a95050af8777344",
+    "native_original_raw": "9273d99f545a8936e5755ded910db800dda4aedd688f0cfbbc1b68f40e310fd3",
+    "native_original_result": "48f978b149f5ddaf427abf412f541ae44de6eb0bd33c275d07db34f82b057370",
+    "portable_source_plan": "ad22885576d69e5488e9ad2bbc989a2c7d6bb4bcf3d653a6fbb3db9422f9da3a",
+    "rust_oracle_suffix_unexecuted": "0580c190389f0d50569bdc1af87d312ccbadecd87214d9a7da86409acd78b45d",
+    "static_transport": "8167afc734611dc77eb4643a9aef2cbea52daab6238a8b5e436e92df45122072"
+  },
+  "schema": "blood2rs-transient-fallible-view-native-original-observed-v1",
+  "scope": "Pure synthetic direct-index/default fixture and independently accepted static graph proof. Not whole original Switchblade CLI, runtime replacement, or generated Rust result.",
+  "source_compiler_pin": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "source_plan_sha256": "1f34b15c04b14586bdc86539752f77feaa8ebc140dfd9976bdfc031cf40007d0",
+  "source_workspace_sha256": "884e32ff128feb1f3c135916c7f7b47c9fc52471d8c181a309cc12ebb3d15c5c",
+  "unrelated_selected_producer_proofs_not_promoted": 15,
+  "whole_application_claimed": false
+}

@@ -1,0 +1,40 @@
+{
+  "host_executed": false,
+  "native_build_executed": false,
+  "official_typecheck_executed": false,
+  "patch_sha256": "cf13f1bb054df2be31866869fe99cf705825955e4a3f0a5fd5cafdf6c1e0c569",
+  "postimage_sha256": {
+    "emit.blood": "49f9a13d66dd199ac664fdfc1e86b74c29c329dbc045101243e3059472f842c2",
+    "main.blood": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "1d5bd866c7dc87f66d2df9c6b8b3158c79f6e25e477ca11a95af5834674d5f3d",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
+  },
+  "preimage_sha256": {
+    "emit.blood": "6f63dc69695234cb831b0d598fb652c5f28f60371dd0bb4f9e066ae26c5fc304",
+    "main.blood": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "9b34f860bcbfdf0e683fe952016d61e2965b033557f9c804588eb090d720a939",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
+  },
+  "prior_actual_v7_r4_original_progress_receipt_sha256": "dd249975ce12b5978b789338985d233415d284523f091779e213c1c410db2775",
+  "prior_actual_v7_r4_patch_sha256": "4d3fdb171e04bb197f8326d26b3682b27910d813c802063155f0de211a913231",
+  "prior_actual_v7_r4_source_manifest_sha256": "d3c29b686f4ad5c3eaa103a7cc15d567b6b38749433db049266dc96a2619f734",
+  "prior_unexecuted_v7_patch_sha256": "cf9c91f0db73b707369d36439aa84382024a2b11a554c7c5057f11701a545125",
+  "prior_unexecuted_v7_r2_patch_sha256": "5dbbf22add824738b545f56703b44444b880cf30755914b9407db40e43a5d38a",
+  "prior_unexecuted_v7_r2_source_manifest_sha256": "0792b8566af6de50ca3c529533ec44cce9ebac2632c70be5e0897878bac98273",
+  "prior_unexecuted_v7_r3_patch_sha256": "a3d098231754c32c1b1e48c1510d57ff4521a5901688cbea59f9b6a41491c663",
+  "prior_unexecuted_v7_r3_source_manifest_sha256": "85698cc6cb3b3f026680b92b896f0fef5d273b4bbdb4cc84ef92d64320ff9799",
+  "prior_unexecuted_v7_r5_patch_sha256": "aefd4129db7d1ebd77582e4afa0fca7a11d3cb8572d3e6d9798dc962f4f1917a",
+  "prior_unexecuted_v7_r5_source_manifest_sha256": "af095aa07bb722990eda7c4161553f3a42a2daf444c6fcab1a493cced3ecd7b8",
+  "prior_unexecuted_v7_source_manifest_sha256": "dbe8c0c8d53ab5ee96c0a5f61d98bc5d6dbd669b3f4ae661d8270c3b335238b0",
+  "prior_v6_actual_pair_sha256": "17b09eb79f9e422afc3f4e4d2f40a836074a58c5189212cb5fd51cab19cf4978",
+  "prior_v6_actual_verification_sha256": "1d0bbbb3a66b6cf1d709d1e6dbdc865fb723e66ca159ee001d64db5dad7b824a",
+  "prior_v6_source_manifest_sha256": "02e3557e038906ff552fd649939e14096bc7bc4611c5e1080e0877d659ccb79a",
+  "schema": 1,
+  "scope": "exact original literal-zero direct transient parse_u64 default and actual pure scalar function-tail variant with genuinely absent call expression_value proven by exact default value/real join read; no other new type/failure/path or template authority"
+}

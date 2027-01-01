@@ -1,0 +1,551 @@
+diff --git a/emit.blood b/emit.blood
+index e58fd2f4f240d2e62428a55c37037975feb9e7fa..e7b86f4497fcc8a9b0f4df1b0111b2a587840e56 100644
+--- a/emit.blood
++++ b/emit.blood
+@@ -924,6 +924,82 @@ priv fn pinned_math(mut s:State,symbol:str,args:Vec<str>) -> Option<str> {
+ priv fn exact_arg(s:State,e:heme_b2r_wire.ExprRow,i:u64,ty:str,mode:str) -> bool {
+     call_arg_type(s.semantics,s.current,e.start,e.end,i,call_context(s,e))==.Some(ty.clone()) && call_mode(s.semantics,s.current,e.start,e.end,i,call_context(s,e))==.Some(mode.clone())
+ }
++/// Only the exact pure direct source shape used by the current CLI
++/// parse_u64(args[i+1]) may gain a temporary indexed view. All other
++/// existing fallible lowering paths are unchanged.
++priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Vec<Binding>) -> bool {
++    if s.abstract_capability is .Some(_) || s.current_is_test || s.wrapping || id>=s.source.expressions.len() ||
++       e.kind!="dotcall" || e.name!="parse_u64" || e.children.len()!=2 || e.children[1]!=id ||
++       cname(s,e.children[0])!=.Some("std.num") {return false}
++    let arg=s.source.expressions[id]
++    if arg.kind!="index" || arg.children.len()!=2 {return false}
++    let base=s.source.expressions[arg.children[0]]
++    let index=s.source.expressions[arg.children[1]]
++    if base.kind!="path" || index.kind!="binary" || index.text!="+" || index.children.len()!=2 {return false}
++    let lhs=s.source.expressions[index.children[0]]
++    let rhs=s.source.expressions[index.children[1]]
++    if lhs.kind!="path" || rhs.kind!="lit" || rhs.text!="1" && rhs.text!="1u64" || base.name==lhs.name {return false}
++    if find_type(s.semantics,s.current,base.start,base.end)!=.Some("std.Vec<str>") ||
++       find_type(s.semantics,s.current,arg.start,arg.end)!=.Some("str") ||
++       find_type(s.semantics,s.current,index.start,index.end)!=.Some("u64") {return false}
++    let source_fn:Option<heme_b2r_wire.Decl>=.None
++    for d in s.source.declarations {
++        if d.kind=="fn" && !needs_canonical(d) && full_name(d)==s.current && d.origin_file==s.current_file {
++            if source_fn is .Some(_) {return false}
++            source_fn=.Some(d.clone())
++        }
++    }
++    let d=source_fn ?? return false
++    if d.generic_count!=0 || d.has_needs || d.has_fails || d.has_contracts || d.from_clause is .Some(_) ||
++       e.start<d.start || e.end>d.end || arg.start<=e.start || arg.end>=e.end {return false}
++    let owner_param:Option<u64>=.None
++    for i in 0..d.params.len() {
++        let p=d.params[i]
++        if p.name!=base.name {continue}
++        if p.mode!="view" || owner_param is .Some(_) {return false}
++        owner_param=.Some(i)
++    }
++    let param=owner_param ?? return false
++    let outer:Option<heme_b2r_wire.ExprRow>=.None
++    for x in s.source.expressions {
++        if x.tail==.Some(e.id) || x.extra==.Some(e.id) || x.fields.any(|f| f.value==e.id) ||
++           x.inits.any(|f| f.value==e.id) || x.arms.any(|a| a.body==e.id || a.guard==.Some(e.id)) ||
++           x.pieces.any(|p| p.value==.Some(e.id)) {return false}
++        if !x.children.any(|child_id| child_id==e.id) {continue}
++        if outer is .Some(_) || x.kind!="default" || x.children.len()!=2 || x.children[0]!=e.id ||
++           x.start!=e.start || x.end> d.end {return false}
++        outer=.Some(x.clone())
++    }
++    let default_expr=outer ?? return false
++    let tail_default=false
++    if d.root is .Some(root_id) {
++        let root=s.source.expressions[root_id]
++        if root.kind=="block" && root.children.len()==0 && root.tail==.Some(default_expr.id) {tail_default=true}
++    }
++    let fallback=s.source.expressions[default_expr.children[1]]
++    if fallback.kind!="lit" || fallback.text!="0" && fallback.text!="0u64" ||
++       find_type(s.semantics,s.current,fallback.start,fallback.end)!=.Some("u64") {return false}
++    let binding_count=0u64
++    for b in env {
++        if b.name!=base.name {continue}
++        if b.mode!="ref" || b.ty!="Vec<String>" {return false}
++        binding_count+=1u64
++    }
++    if binding_count!=1u64 {return false}
++    // No hidden rebinding of the selected immutable source parameter.
++    for x in s.source.expressions {
++        if x.start<d.start || x.end>d.end {continue}
++        if x.kind=="let" && x.name==base.name || x.closure_params.any(|p| p.name==base.name) ||
++           x.inits.any(|p| p.name==base.name) {return false}
++    }
++    for p in s.source.patterns {if p.start>=d.start && p.end<=d.end && p.name==base.name {return false}}
++    checked_parse_u64_direct_text_view(s.semantics,s.current_file,s.current,ParseDirectViewSites{
++        call_start:e.start,call_end:e.end,start:arg.start,end:arg.end,
++        outer_start:default_expr.start,outer_end:default_expr.end,fallback_start:fallback.start,fallback_end:fallback.end,
++        base_start:base.start,base_end:base.end,index_start:index.start,index_end:index.end,
++        lhs_start:lhs.start,lhs_end:lhs.end,rhs_start:rhs.start,rhs_end:rhs.end,
++        owner:base.name.clone(),index_name:lhs.name.clone(),owner_param:param,tail_default})
++}
+ /// The handled fallible subset deliberately requires the actual exact
+ /// checked failure set, arguments and source direct-call shape.
+ priv struct Fallible {code:str,success:str,fail_count:u64}
+@@ -937,7 +1013,23 @@ priv fn lowered_fallible(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Optio
+     let n=call_arity(s.semantics,s.current,e.start,e.end) ?? return .None
+     let skip=if n+1==e.children.len() {1u64}else if n==e.children.len() && e.kind=="dotcall" {0u64}else{return .None}
+     if symbol=="std.num.parse_u64" && n==1 && same_failure_set(fail,["std.Overflow","std.Malformed"]) && exact_arg(s,e,0,"str","view") {
+-        let a=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
++        let operand=e.children[skip]
++        let previous=s.borrowed_operand
++        let child=s.source.expressions[operand]
++        if child.kind=="index" && s.semantics.active_template=="" {
++            let direct=parse_u64_index_arg_direct(s.semantics,s.current_file,s.current,e.start,e.end) ?? return .None
++            if direct {
++                if checked_text_index(s.semantics,s.current,child.start,child.end) ||
++                   !direct_parse_u64_text_view(s,e,operand,env) {
++                    let _=bad(mut s,child.start,child.end,"direct indexed parse_u64 view lacks exact transient/default authority")
++                    return .None
++                }
++                s.borrowed_operand=.Some(operand)
++            }
++        }
++        let rendered=expr(mut s,operand,env,"",depth+1)
++        s.borrowed_operand=previous
++        let a=rendered ?? return .None
+         s.uses_rt=true
+         return .Some(Fallible{code:"::heme_rt::made::num::parse_u64(&*($a))",success:"u64",fail_count:2u64})
+     }
+diff --git a/semantics.blood b/semantics.blood
+index f1c43919121a84cb3b5ae544d2edc5f39fb2ed1a..75dee01df04ea3333f4d66e17b3fae1370a90777 100644
+--- a/semantics.blood
++++ b/semantics.blood
+@@ -37,6 +37,7 @@ pub struct Semantic {
+     pub intrinsic: str
+     pub intrinsic_deterministic:Option<bool>=.None
+     pub intrinsic_total:Option<bool>=.None
++    pub traps:Option<bool>=.None
+     pub status: str
+     pub modes: Vec<str> = []
+     pub arg_count: Option<u64> = .None
+@@ -82,6 +83,9 @@ pub struct SemanticIndex {
+     pub view_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
+     /// Only exact solved-concrete ordinary local text loan candidates.
+     pub local_text_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
++    /// Separate exact ordinary authority for an immediate holderless view.
++    pub transient_text_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
++    pub transient_typed_effects:Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
+     pub nominal_headers: Map<str,NominalHeader> = Map.new<str,NominalHeader>()
+     pub enum_default_source_literals: Set<str> = Set.new<str>()
+     pub scalar_const_source_tokens: Set<str> = Set.new<str>()
+@@ -167,7 +171,7 @@ priv fn load_rows(doc: std.json.Value, key: str, file: str, src:str, bias:u64, m
+         }
+         ix.rows.push_entry(a+bias, Semantic {
+             file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
+-            callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"), status, modes, releases, arg_count:count,
++            callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
+             literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
+         })
+         ix.count+=1
+@@ -525,6 +529,7 @@ pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,sr
+             let key=caller_identity(source.file,who)
+             let _=ix.callers.insert(key.clone())
+             retain_local_text_ownership(doc,source,who,mut ix)
++            retain_transient_typed_effects(doc,source.file,who,src,bias,mut ix)
+             if view_return && (try doc.get("place_graphs")).is_ok() {
+                 let ownership=(try std.json.decode<NativeOwnership>(std.json.encode(item))).ok() ?? return false
+                 if ix.view_ownership.get_view(key) is .Some(_) {return false}
+@@ -1844,13 +1849,15 @@ priv fn retain_local_text_ownership(doc:std.json.Value,source:heme_b2r_wire.Surf
+     }
+     if nt!=1u64 || nc!=1u64 {return}
+     let own=ordinary_ownership(doc,who) ?? return
+-    if !own.loans.any(|l| l.holder is .Some(_) && l.kind=="view" && l.starts.starts_with("before:") && l.lenders.len()==1) {return}
++    let has_local_holder=own.loans.any(|l| l.holder is .Some(_) && l.kind=="view" && l.starts.starts_with("before:") && l.lenders.len()==1)
+     for l in own.loans {
+         if !optional_index(l.holder,c.place_count) || !l.lenders.all(|i| i<c.place_count) ||
+            !graph_drop_point(c,l.starts) || !l.ends.all(|p| graph_drop_point(c,p)) {return}
+     }
+     for dr in own.drops {if dr.place>=c.place_count || !graph_drop_point(c,dr.at) {return}}
+-    if ix.local_text_ownership.get_view(key) is .Some(_) {return}
++    if ix.transient_text_ownership.get_view(key) is .Some(_) {return}
++    let _=ix.transient_text_ownership.put(key.clone(),own.clone())
++    if !has_local_holder || ix.local_text_ownership.get_view(key) is .Some(_) {return}
+     let _=ix.local_text_ownership.put(key.clone(),move own)
+ }
+ 
+@@ -2140,6 +2147,227 @@ pub fn checked_local_text_index_loan(ix:SemanticIndex,file:str,who:str,sites:Loc
+     local_loan_holder_uses(g,ops,hp,sites)
+ }
+ 
++/// Separate the actual direct Place argument from a materialized
++/// checked temporary. A missing/conflicting typed/checked parent is
++/// not authority for either path.
++pub fn parse_u64_index_arg_direct(ix:SemanticIndex,file:str,who:str,start:u64,end:u64) -> Option<bool> {
++    if ix.active_template!="" {return .None}
++    let rows=ix.rows.get_view(start) ?? return .None
++    let t:Option<Semantic>=.None
++    let c:Option<Semantic>=.None
++    for r in rows {
++        if r.file!=file || r.caller!=who || r.body!="$who#cfg" || r.end!=end ||
++           r.kind!="call" || r.status!="exact" || r.callee!="std.num.parse_u64" {continue}
++        if r.phase=="typed" {
++            if t is .Some(_) {return .None}
++            t=.Some(r.clone())
++        }else if r.phase=="checked" {
++            if c is .Some(_) {return .None}
++            c=.Some(r.clone())
++        }
++    }
++    let a=t ?? return .None
++    let b=c ?? return .None
++    if a.operation is .None || a.expr_id is .None || !local_loan_same_op(a,b) ||
++       b.callee_kind!="slot" || b.definition!=b.callee || b.arg_types!=["str"] ||
++       b.arg_places.len()!=1 || b.arg_temps.len()!=1 {return .None}
++    if b.arg_places[0] is .Some(_) && b.arg_temps[0] is .None {.Some(true)}
++    else if b.arg_places[0] is .None && b.arg_temps[0] is .Some(_) {.Some(false)}
++    else{.None}
++}
++
++/// Exact source coordinate inputs for the single indexed parse_u64 view.
++/// This is not a general direct-place or throwing-argument rule.
++pub struct ParseDirectViewSites {
++    pub call_start:u64,pub call_end:u64,pub start:u64,pub end:u64,
++    pub outer_start:u64,pub outer_end:u64,pub fallback_start:u64,pub fallback_end:u64,
++    pub base_start:u64,pub base_end:u64,pub index_start:u64,pub index_end:u64,
++    pub lhs_start:u64,pub lhs_end:u64,pub rhs_start:u64,pub rhs_end:u64,
++    pub owner:str,pub index_name:str,pub owner_param:u64,pub tail_default:bool
++}
++priv fn direct_text_value(ix:SemanticIndex,file:str,who:str,body:str,start:u64,end:u64,ty:str) -> Option<Semantic> {
++    let rows=ix.rows.get_view(start) ?? return .None
++    let out:Option<Semantic>=.None
++    for r in rows {
++        if r.file!=file || r.caller!=who || r.body!=body || r.end!=end ||
++           r.phase!="typed" || r.kind!="expression_value" || r.status!="exact" {continue}
++        if out is .Some(_) || r.ty!=ty || r.expr_id is .None || r.value_id is .None ||
++           r.value_body!=.Some(0u64) || r.expected_ty!="" && r.expected_ty!=ty {return .None}
++        out=.Some(r.clone())
++    }
++    out
++}
++priv fn direct_text_temp(ops:Map<u64,Semantic>,temp:u64) -> Option<Semantic> {
++    let out:Option<Semantic>=.None
++    for r in ops.values_view() {
++        if r.result_temp!=.Some(temp) {continue}
++        if out is .Some(_) {return .None}
++        out=.Some(r.clone())
++    }
++    out
++}
++/// The actual argument is a direct Place projection, not a buf_get
++/// temporary or an owned value. Preserve only the one immediately
++/// released holderless view and actual exact two-failure std call.
++pub fn checked_parse_u64_direct_text_view(ix:SemanticIndex,file:str,who:str,sites:ParseDirectViewSites) -> bool {
++    if ix.active_template!="" || sites.call_start>=sites.start || sites.start>=sites.end || sites.end>=sites.call_end ||
++       sites.base_start!=sites.start || sites.base_end>=sites.index_start || sites.index_end>=sites.end ||
++       sites.lhs_start!=sites.index_start || sites.lhs_end>=sites.rhs_start || sites.rhs_end!=sites.index_end ||
++       sites.owner==sites.index_name {return false}
++    let key=caller_identity(file,who)
++    let own=ix.transient_text_ownership.get_view(key) ?? return false
++    let h=ix.headers.get_view(key) ?? return false
++    if sites.owner_param>=h.params.len() || h.params[sites.owner_param].mode!="view" || h.params[sites.owner_param].ty!="std.Vec<str>" {return false}
++    let body="$who#cfg"
++    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return false
++    let g=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return false
++    if !local_loan_same_graph(t,g) {return false}
++    let before=local_loan_ops(ix,t) ?? return false
++    let ops=local_loan_ops(ix,g) ?? return false
++    for i in 0..g.op_count {
++        let a=before.get_view(i) ?? return false
++        let b=ops.get_view(i) ?? return false
++        if !local_loan_same_op(a,b) {return false}
++    }
++    let owner=local_loan_unique_local(g,sites.owner,"std.Vec<str>") ?? return false
++    let index=local_loan_unique_local(g,sites.index_name,"u64") ?? return false
++    if owner!=sites.owner_param || g.locals[owner].pres_local!=.Some(owner) {return false}
++    // The compiler can record the caller's default tail value instead
++    // of a separate expression_value for failure_default_call with an
++    // expected scalar result. Accept the actual absent call value only
++    // for an exact pure u64 function tail with the real join-read route.
++    // A contradictory/duplicate call value is not absence.
++    let call_rows=ix.rows.get_view(sites.call_start) ?? return false
++    let call_values=0u64
++    for v in call_rows {
++        if v.file==file && v.caller==who && v.body==body &&
++           v.kind=="expression_value" && v.end==sites.call_end {
++            if v.phase!="typed" {return false}
++            call_values+=1u64
++        }
++    }
++    if call_values>1u64 {return false}
++    let call_site=direct_text_value(ix,file,who,body,sites.call_start,sites.call_end,"u64")
++    let missing_call_value=call_values==0u64
++    if missing_call_value {
++        if call_site is .Some(_) || !sites.tail_default || h.result!="u64" {return false}
++    }else if call_site is .None {return false}
++    let arg_site=direct_text_value(ix,file,who,body,sites.start,sites.end,"str") ?? return false
++    let base_site=direct_text_value(ix,file,who,body,sites.base_start,sites.base_end,"std.Vec<str>") ?? return false
++    let index_site=direct_text_value(ix,file,who,body,sites.index_start,sites.index_end,"u64") ?? return false
++    let lhs_site=direct_text_value(ix,file,who,body,sites.lhs_start,sites.lhs_end,"u64") ?? return false
++    let rhs_site=direct_text_value(ix,file,who,body,sites.rhs_start,sites.rhs_end,"u64") ?? return false
++    if arg_site.expected_ty!="str" {return false}
++    let expr_ids=Set.new<u64>()
++    let value_ids=Set.new<u64>()
++    for e in [arg_site.expr_id,base_site.expr_id,index_site.expr_id,lhs_site.expr_id,rhs_site.expr_id] {
++        if !expr_ids.insert(e ?? return false) {return false}
++    }
++    for v in [arg_site.value_id,base_site.value_id,index_site.value_id,lhs_site.value_id,rhs_site.value_id] {
++        if !value_ids.insert(v ?? return false) {return false}
++    }
++    let call_eid:Option<u64>=.None
++    if call_site is .Some(v) {
++        call_eid=v.expr_id
++        if !expr_ids.insert(v.expr_id ?? return false) || !value_ids.insert(v.value_id ?? return false) {return false}
++    }else{
++        let dv=direct_text_value(ix,file,who,body,sites.outer_start,sites.outer_end,"u64") ?? return false
++        if dv.expected_ty!="u64" || !expr_ids.insert(dv.expr_id ?? return false) ||
++           !value_ids.insert(dv.value_id ?? return false) {return false}
++    }
++    let call_id:Option<u64>=.None
++    for r in ops.values_view() {
++        if r.start!=sites.call_start || r.end!=sites.call_end || r.kind!="call" {continue}
++        if call_id is .Some(_) {return false}
++        call_id=r.operation
++    }
++    let op=call_id ?? return false
++    let c=ops.get_view(op) ?? return false
++    if c.status!="exact" || c.expr_id is .None || (!missing_call_value && c.expr_id!=call_eid) || c.callee_kind!="slot" ||
++       c.callee!="std.num.parse_u64" || c.definition!=c.callee || c.ty!="u64" ||
++       !(c.fail_types is .Some(fs) && fs.len()==2 && fs.any(|r| r=="std.Overflow") && fs.any(|r| r=="std.Malformed")) ||
++       c.arg_count!=.Some(1u64) || c.arg_types!=["str"] || c.modes!=["view"] ||
++       c.releases!=["read"] || c.arg_lent!=[.Some(false)] || c.arg_transient!=[.Some(true)] ||
++       c.arg_changes!=[.Some(0u64)] || c.arg_locals!=[.Some(owner)] || c.arg_temps!=[.None] ||
++       c.arg_places.len()!=1 || c.arg_uses.len()!=1 || c.result_temp is .None ||
++       !checked_view_place_arg(ix,who,sites.call_start,sites.call_end,0u64,"str","") {return false}
++    if missing_call_value && !expr_ids.insert(c.expr_id ?? return false) {return false}
++    let slot=c.slot ?? return false
++    let targets=ix.targets.get_view(key) ?? return false
++    let anchors=0u64
++    for a in targets {
++        if a.slot!=slot && a.name!="std.num.parse_u64" {continue}
++        if a.slot!=slot || a.name!="std.num.parse_u64" || a.kind!="fn" || a.file!="std/parse.blood" ||
++           a.start!=21004u64 || a.end!=22366u64 {return false}
++        anchors+=1u64
++    }
++    if anchors!=1u64 {return false}
++    let place=c.arg_places[0] ?? return false
++    let use_id=c.arg_uses[0] ?? return false
++    if !source_place_eligible(g,place) || use_id>=g.use_count {return false}
++    let p=g.places[place]
++    let bp=p.up ?? return false
++    if !local_loan_root(p,owner) || p.ty!=.Some("str") || p.steps.len()!=2 ||
++       p.steps[0].kind!="field" || p.steps[0].index!=.Some(0u64) || p.steps[1].kind!="element" {return false}
++    let at=p.steps[1].index_temp ?? return false
++    if bp>=g.place_count || !source_place_eligible(g,bp) || !local_loan_root(g.places[bp],owner) ||
++       g.places[bp].ty!=.Some("buf<str>") ||
++       !same_place_steps(g.places[bp].steps,[NativePlaceStep{kind:"field",index:.Some(0u64)}],false) {return false}
++    let up=g.places[bp].up ?? return false
++    if !local_loan_root(g.places[up],owner) || g.places[up].steps.len()!=0 {return false}
++    let u=g.uses[use_id]
++    if u.place!=place || u.how!="view" || u.release!=.Some("read") || u.acquire_op!=op || u.consumer_op!=op ||
++       g.uses.any(|r| r.id!=use_id && (r.acquire_op==op || r.consumer_op==op)) ||
++       g.transfers.any(|r| r.op==op) {return false}
++    let add=direct_text_temp(ops,at) ?? return false
++    let add_op=add.operation ?? return false
++    let ta=before.get_view(add_op) ?? return false
++    if add.kind!="binary" || add.operator!="Add" || add.status!="exact" || add.ty!="u64" ||
++       add.start!=sites.index_start || add.end!=sites.index_end || add.expr_id!=index_site.expr_id ||
++       add.traps!=.Some(true) || ta.traps!=.Some(true) || add.arg_types!=["u64","u64"] ||
++       add.arg_temps.len()!=2 || add_op>=op {return false}
++    let left=direct_text_temp(ops,add.arg_temps[0] ?? return false) ?? return false
++    let right=direct_text_temp(ops,add.arg_temps[1] ?? return false) ?? return false
++    if left.kind!="read" || left.expr_id!=lhs_site.expr_id || left.start!=sites.lhs_start || left.end!=sites.lhs_end ||
++       left.arg_uses.len()!=1 || left.arg_places.len()!=1 || right.kind!="literal" || right.status!="exact" ||
++       right.expr_id!=rhs_site.expr_id || right.start!=sites.rhs_start || right.end!=sites.rhs_end ||
++       right.ty!="u64" || right.literal_bits!=.Some(1u64) || right.arg_types.len()!=0 {return false}
++    let lo=left.operation ?? return false
++    let ro=right.operation ?? return false
++    let tr=before.get_view(ro) ?? return false
++    if lo>=add_op || ro>=add_op || lo==ro || right.traps!=.Some(false) || tr.traps!=.Some(false) {return false}
++    let iu=left.arg_uses[0] ?? return false
++    let ip=left.arg_places[0] ?? return false
++    if iu>=g.use_count || ip>=g.place_count || !local_loan_root(g.places[ip],index) || g.places[ip].steps.len()!=0 ||
++       g.uses[iu].place!=ip || g.uses[iu].how!="value" || g.uses[iu].release!=.Some("copy") ||
++       g.uses[iu].acquire_op!=lo || g.uses[iu].consumer_op!=lo ||
++       !local_loan_read(g,left,iu,ip,"u64") {return false}
++    // The pinned compiler stores the last representative of an erased
++    // path for an anonymous view, not the actual direct argument index.
++    // Verify both the original direct Place and the exact representative.
++    let loan_count=0u64
++    for l in own.loans {
++        if l.holder is .Some(hp) && local_loan_root(g.places[hp],owner) {return false}
++        if !l.lenders.any(|lender| local_loan_root(g.places[lender],owner)) {continue}
++        if l.kind!="view" || l.starts=="before:$op" {return false}
++        if l.starts!="after:$op" {continue}
++        if l.holder is .Some(_) || l.lenders.len()!=1 || l.ends!=["after:$op"] ||
++           !local_loan_element(g,bp,at,l.lenders[0]) {return false}
++        loan_count+=1u64
++    }
++    if loan_count!=1u64 {return false}
++    for d in own.drops {if local_loan_root(g.places[d.place],owner) {return false}}
++    for tr in g.transfers {
++        if tr.target_local==.Some(owner) {return false}
++        if tr.target_place is .Some(v) && local_loan_root(g.places[v],owner) {return false}
++    }
++    for u2 in g.uses {
++        if local_loan_root(g.places[u2.place],owner) &&
++           !(u2.how=="view" && u2.release==.Some("read") || u2.how=="copy" && u2.release==.Some("copy")) {return false}
++    }
++    direct_text_default_route(ix,file,who,sites,c,g,ops,missing_call_value)
++}
++
+ pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None}
+ pub struct NominalVariant {pub name:str,pub private_variant:bool,pub fields:Vec<NominalField>}
+ pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub unsigned_literal_defaults:Map<u64,u64> = Map.new<u64,u64>()}
+@@ -2391,6 +2619,153 @@ priv fn load_closed_effects(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:
+     }
+     true
+ }
++/// Retain a separate typed effect route only for the exact ordinary
++/// source/Access candidate. Failure here cannot grant new authority or
++/// change the admission of a previously supported ordinary body.
++priv fn retain_transient_typed_effects(doc:std.json.Value,file:str,who:str,src:str,bias:u64,mut ix:SemanticIndex) {
++    if ix.transient_text_ownership.get_view(caller_identity(file,who)) is .None {return}
++    let raw=(try doc.get("fallible_terms")).ok() ?? return
++    let .List{items}=raw else{return}
++    let body="$who#cfg"
++    let rows:Vec<ClosedEffectTerm>=[]
++    for row in items.view_of() {
++        let origin=(try row.get("origin")).ok() ?? return
++        if jstr(origin,"caller")!=who || jstr(origin,"phase")!="typed" || jstr(origin,"graph_kind")!="root" {continue}
++        if jstr(origin,"file")!=file || jstr(origin,"body")!=body || jstr(origin,"ownership")!="typed_only" ||
++           jnum(origin,"graph_index") is .Some(_) {return}
++        let item=closed_effect_row(row,src,bias) ?? return
++        if rows.any(|x| x.block==item.block) {return}
++        rows.push(item)
++    }
++    let key=closure_identity(file,who,body)
++    if rows.len()==0 || ix.transient_typed_effects.get_view(key) is .Some(_) {return}
++    let _=ix.transient_typed_effects.put(key,move rows)
++}
++priv fn direct_text_site_eq(a:ClosedEffectSite,b:ClosedEffectSite) -> bool {a.id==b.id && a.start==b.start && a.end==b.end}
++priv fn direct_text_term_eq(a:ClosedEffectTerm,b:ClosedEffectTerm) -> bool {
++    if a.block!=b.block || a.kind!="fallible" || a.kind!=b.kind || a.last_op!=b.last_op ||
++       !direct_text_site_eq(a.site,b.site) || a.ok!=b.ok || a.interrupt is .Some(_) || b.interrupt is .Some(_) ||
++       a.raised is .Some(_) || b.raised is .Some(_) || a.catches.len()!=2 || b.catches.len()!=2 {return false}
++    let aa=a.last_site ?? return false
++    let bb=b.last_site ?? return false
++    if !direct_text_site_eq(aa,bb) {return false}
++    for i in 0..2u64 {
++        let x=a.catches[i];let y=b.catches[i]
++        if x.row!=y.row || x.error.name!=y.error.name || x.error.slots!=y.error.slots ||
++           x.error.forwarded || y.error.forwarded || x.to!=y.to || x.temp!=y.temp || x.ty!=y.ty {return false}
++    }
++    true
++}
++priv fn direct_text_join_fill(g:NativePlaceGraph,ops:Map<u64,Semantic>,temp:u64,ty:str,start:u64,end:u64,eid:Option<u64>) -> Option<u64> {
++    let uses=local_loan_consumers(ops,temp)
++    if uses.len()!=1 {return .None}
++    let r=ops.get_view(uses[0]) ?? return .None
++    if r.kind!="fill" || r.status!="non_value" || r.start!=start || r.end!=end || r.expr_id!=eid ||
++       r.arg_types!=[ty.clone()] || r.arg_temps!=[.Some(temp)] || r.arg_places!=[.None] || r.arg_uses!=[.None] ||
++       r.arg_locals!=[.None] {return .None}
++    let p=r.target_place ?? return .None
++    if p>=g.place_count || g.places[p].ty!=.Some(ty.clone()) {return .None}
++    let count=0u64
++    for x in g.transfers {
++        if x.op!=uses[0] {continue}
++        if x.kind!="fill" || x.expr_id!=r.expr_id || x.start!=.Some(start) || x.end!=.Some(end) ||
++           x.source_temp!=.Some(temp) || x.target_place!=.Some(p) {return .None}
++        count+=1u64
++    }
++    if count==1u64 {.Some(p)}else{.None}
++}
++/// Exact two caught routes, typed/checked equality, both error payload
++/// fills and the same success/fallback join. No propagate/try or
++/// interrupt/raise behavior is promoted into an ordinary default.
++priv fn direct_text_default_route(ix:SemanticIndex,file:str,who:str,sites:ParseDirectViewSites,c:Semantic,g:NativePlaceGraph,ops:Map<u64,Semantic>,need_tail_read:bool) -> bool {
++    if sites.outer_start!=sites.call_start || sites.call_end>=sites.fallback_start || sites.fallback_start>=sites.fallback_end ||
++       sites.fallback_end!=sites.outer_end {return false}
++    let key=closure_identity(file,who,c.body)
++    let ts=ix.transient_typed_effects.get_view(key) ?? return false
++    let cs=ix.effect_terms.get_view(key) ?? return false
++    let left:Option<ClosedEffectTerm>=.None
++    let right:Option<ClosedEffectTerm>=.None
++    for t in ts {
++        if t.last_op!=c.operation {continue}
++        if left is .Some(_) {return false}
++        left=.Some(t.clone())
++    }
++    for t in cs {
++        if t.last_op!=c.operation {continue}
++        if right is .Some(_) {return false}
++        right=.Some(t.clone())
++    }
++    let a=left ?? return false
++    let b=right ?? return false
++    if !direct_text_term_eq(a,b) {return false}
++    let last=b.last_site ?? return false
++    if last.id!=c.expr_id || last.start!=.Some(sites.call_start) || last.end!=.Some(sites.call_end) ||
++       !direct_text_site_eq(last,b.site) || b.block>=g.block_count {return false}
++    let slot=c.slot ?? return false
++    let ok=b.ok ?? return false
++    if ok>=g.block_count || ok==b.block {return false}
++    let x=b.catches[0];let y=b.catches[1]
++    if x.row!=1u64 || y.row!=2u64 || x.ty!="std.Overflow" || x.error.name!=x.ty || y.ty!="std.Malformed" ||
++       y.error.name!=y.ty || x.error.slots!=[slot,0u64] || y.error.slots!=[slot,1u64] ||
++       x.to==y.to || x.to==ok || y.to==ok || x.to==b.block || y.to==b.block ||
++       x.to>=g.block_count || y.to>=g.block_count || x.temp==y.temp ||
++       x.temp>=g.temp_count || y.temp>=g.temp_count || c.result_temp==.Some(x.temp) || c.result_temp==.Some(y.temp) {return false}
++    if cs.any(|t| t.kind=="raise" && (t.block==x.to || t.block==y.to)) {return false}
++    let xp=direct_text_join_fill(g,ops,x.temp,x.ty,sites.call_start,sites.call_end,c.expr_id) ?? return false
++    let yp=direct_text_join_fill(g,ops,y.temp,y.ty,sites.call_start,sites.call_end,c.expr_id) ?? return false
++    let join=direct_text_join_fill(g,ops,c.result_temp ?? return false,"u64",sites.call_start,sites.call_end,c.expr_id) ?? return false
++    if xp==yp || xp==join || yp==join {return false}
++    let fv=direct_text_value(ix,file,who,c.body,sites.fallback_start,sites.fallback_end,"u64") ?? return false
++    let lit:Option<Semantic>=.None
++    for r in ops.values_view() {
++        if r.start!=sites.fallback_start || r.end!=sites.fallback_end || r.kind!="literal" {continue}
++        if lit is .Some(_) {return false}
++        lit=.Some(r.clone())
++    }
++    let f=lit ?? return false
++    if f.status!="exact" || f.ty!="u64" || f.expr_id!=fv.expr_id || f.literal_bits!=.Some(0u64) ||
++       f.arg_types.len()!=0 {return false}
++    let fp=direct_text_join_fill(g,ops,f.result_temp ?? return false,"u64",sites.fallback_start,sites.fallback_end,f.expr_id) ?? return false
++    if fp!=join {return false}
++    if !need_tail_read {return true}
++    // The absence variant must have an actual final owning scalar read
++    // of this exact default join and an exact typed root value. This
++    // is not equivalent to ignoring a missing ordinary call value.
++    if !sites.tail_default || g.places[join].root_kind!="temp" || g.places[join].steps.len()!=0 {return false}
++    let dv=direct_text_value(ix,file,who,c.body,sites.outer_start,sites.outer_end,"u64") ?? return false
++    if dv.expected_ty!="u64" || dv.expr_id==c.expr_id {return false}
++    let read_id:Option<u64>=.None
++    for r in ops.values_view() {
++        if r.start!=sites.outer_start || r.end!=sites.outer_end || r.kind!="read" {continue}
++        if read_id is .Some(_) {return false}
++        read_id=r.operation
++    }
++    let op=read_id ?? return false
++    let r=ops.get_view(op) ?? return false
++    if op+1u64!=g.op_count || r.status!="exact" || r.expr_id!=dv.expr_id || r.ty!="u64" ||
++       r.arg_types!=["u64"] || r.modes!=["move"] || r.releases!=["take"] ||
++       r.arg_places!=[.Some(join)] || r.arg_temps!=[.None] || r.arg_locals!=[.None] || r.arg_uses.len()!=1 ||
++       r.arg_lent!=[.None] || r.arg_transient!=[.None] || r.arg_changes!=[.None] || r.result_temp is .None {return false}
++    let uid=r.arg_uses[0] ?? return false
++    if uid>=g.use_count {return false}
++    let u=g.uses[uid]
++    if u.place!=join || u.acquire_op!=op || u.consumer_op!=op || u.how!="move" || u.release!=.Some("take") ||
++       g.uses.any(|v| v.place==join && v.id!=uid) {return false}
++    let reads=0u64
++    let fills=0u64
++    for tr in g.transfers {
++        if tr.target_place==.Some(join) {
++            if tr.kind!="fill" {return false}
++            fills+=1u64
++        }
++        if tr.op!=op {continue}
++        if tr.kind!="read" || tr.expr_id!=r.expr_id || tr.start!=.Some(sites.outer_start) ||
++           tr.end!=.Some(sites.outer_end) || tr.use_id!=.Some(uid) || tr.result_temp!=r.result_temp {return false}
++        reads+=1u64
++    }
++    reads==1u64 && fills==2u64
++}
++
+ /// Verify the actual checked call's graph operation is the fallible term's
+ /// last operation. Only a single exact, non-forwarded error without an
+ /// interrupt edge qualifies. A direct pass-on grant additionally requires
