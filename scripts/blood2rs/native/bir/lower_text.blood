@@ -98,6 +98,6 @@ priv fn rust_bir_runtime_name(prog: blood.query.ClosedBundle, mut work: RustBirW
     let id = prog.rt_by_name.get_cloned(key) ?? fail HostRefusal { text: "$site: missing closed BIR runtime product $key" }
     let row = prog.unit_by_id.get_cloned(id) ?? fail HostRefusal { text: "$site: unresolved closed BIR runtime product $key" }
     if row >= prog.units.len() || prog.units[row].id != id { fail HostRefusal { text: "$site: contradictory closed BIR runtime product $key" } }
-    work.enqueue(row)
+    rust_bir_enqueue(mut work, row)
     rust_bir_name(row, rust_bir_label(prog.units[row].unit))
 }

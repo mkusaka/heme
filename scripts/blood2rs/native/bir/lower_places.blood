@@ -49,7 +49,7 @@ priv struct RustBirPlaceCtx {
 }
 
 priv fn rust_bir_bounds_message(ctx: RustBirPlaceCtx) -> str {
-    rust_bir_trap_message(ctx.u, ctx.origin, .BoundsCheck)
+    rust_bir_quote(rust_bir_trap_text(ctx.u, ctx.origin, .BoundsCheck))
 }
 
 priv fn rust_bir_index_guard(label: str, index: str, len: str) -> str {
