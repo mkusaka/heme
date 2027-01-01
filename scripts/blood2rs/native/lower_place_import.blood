@@ -21,7 +21,7 @@ priv fn in_drop_variant(place: NativePlace, parent: NativePlace, variant: Option
 /// Bind the complete checked graph to one closed Access observation and one
 /// declaration in each phase. The caller has already validated the typed
 /// prefix of the checked places and the unique checked ownership table.
-pub fn whole_drop_authority(doc: std.json.Value, typed: NativePlaceGraph, checked: NativePlaceGraph, header: HeaderReceipt, owner: NativeOwnership) -> bool {
+pub fn detached_owner_authority(doc: std.json.Value, typed: NativePlaceGraph, checked: NativePlaceGraph, header: HeaderReceipt, owner: NativeOwnership) -> bool {
     let points=Set.new<str>()
     for drop in owner.drops {
         if drop.place>=checked.place_count || !graph_drop_point(checked,drop.at) ||
@@ -63,22 +63,21 @@ pub fn whole_drop_authority(doc: std.json.Value, typed: NativePlaceGraph, checke
     typed_count==1u64 && checked_count==1u64
 }
 
-/// A checked whole-enum drop dispatches by the active tag. It can cover an
-/// unused materialized leaf of an unsplit variant. A leaf from a variant with
-/// source projections or projected drops still requires its own direct proof.
+/// A leaf from a variant with source projections or projected drops still
+/// requires its own direct proof. An unrelated enum or sibling cannot cover it.
+pub fn unsplit_enum_branch(typed: NativePlaceGraph, checked: NativePlaceGraph, owner: NativeOwnership, leaf: NativePlace, place: u64) -> bool {
+    if place>=typed.place_count || !source_place_eligible(typed,place) {return false}
+    let aggregate=typed.places[place]
+    if !extends_drop_prefix(leaf,aggregate) {return false}
+    let step=leaf.steps[aggregate.steps.len()]
+    if step.kind!="variant_field" || step.variant is .None {return false}
+    !typed.places.any(|p| in_drop_variant(p,aggregate,step.variant)) &&
+    !owner.drops.any(|d| d.place<checked.place_count && in_drop_variant(checked.places[d.place],aggregate,step.variant))
+}
+
+/// The checked whole-enum drop dispatches by its active tag.
 pub fn whole_drop_covers(typed: NativePlaceGraph, checked: NativePlaceGraph, owner: NativeOwnership, leaf: NativePlace) -> bool {
-    for drop in owner.drops {
-        if drop.place>=typed.place_count {continue}
-        let aggregate=typed.places[drop.place]
-        if !source_place_eligible(typed,aggregate.id) || !extends_drop_prefix(leaf,aggregate) {continue}
-        let step=leaf.steps[aggregate.steps.len()]
-        if step.kind!="variant_field" || step.variant is .None {continue}
-        let split=typed.places.any(|p| in_drop_variant(p,aggregate,step.variant))
-        if split {continue}
-        if owner.drops.any(|d| d.place<checked.place_count && in_drop_variant(checked.places[d.place],aggregate,step.variant)) {continue}
-        return true
-    }
-    false
+    owner.drops.any(|drop| unsplit_enum_branch(typed,checked,owner,leaf,drop.place))
 }
 
 pub struct PlaceImportRejection {
