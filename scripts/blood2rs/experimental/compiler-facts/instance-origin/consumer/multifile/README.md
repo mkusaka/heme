@@ -381,3 +381,24 @@ the branch CI records its Rust execution separately. The prior
 [eight-sample CI](runtime-samples-observed-53132368109.json) succeeded
 with 14 tests and is retained as historical evidence. These additional
 synthetic fixtures are not original-code declaration counts.
+
+## Streaming native facts importer (optional v8 performance patch)
+
+The [separate performance source recipe](streaming-facts-import/README.md)
+applies only to the exact accepted v7-r5b seven-file source. It borrows
+existing JSON fields and UTF-8 bytes, streams the dominant expressions and
+calls tables through the original validation, and indexes exact detached
+checked graph uses without introducing conversion authority. Actual same-cap
+three-pair comparisons preserved every generated and audit byte for an
+original 50-root scope; median audit/generation took 2.009/2.028 seconds
+instead of 4.011/3.564 and sampled peak RSS fell about 42%.
+At 2048 MiB two formerly arena-exhausted same-input original manifests
+completed ordinary audits (271 distinct rows, 16 audit-positive, 255
+distinct source diagnostic roots); two isolated original structs actually
+generated unedited Rust and compiled as libraries. Both versions still
+trapped at 1536 MiB on those two large inputs. See the exact
+[actual results](streaming-facts-import/actual-metrics.json) and
+[15-control CLI parity reproduction](streaming-facts-import/REGRESSION.md).
+These observations do not change previous original-coverage totals,
+authorize unsupported semantics, or establish full-application/host
+equivalence. The normal Stage is unchanged.

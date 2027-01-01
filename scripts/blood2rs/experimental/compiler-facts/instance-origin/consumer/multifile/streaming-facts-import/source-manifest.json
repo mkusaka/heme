@@ -1,0 +1,32 @@
+{
+  "changed_files": [
+    "main.blood",
+    "semantics.blood",
+    "workspace_input.blood"
+  ],
+  "host_executed": false,
+  "native_build_executed": true,
+  "official_typecheck_executed": true,
+  "patch_sha256": "b447f38daf558de6b83c6463da7f6ddfc57da4260d2f56d90ea4ec6238f88c25",
+  "postimage_sha256": {
+    "emit.blood": "49f9a13d66dd199ac664fdfc1e86b74c29c329dbc045101243e3059472f842c2",
+    "main.blood": "3af8e8ca891750aa822bd437915ca0a5c2ccc862f34d52ced40c8200c8d6ffcf",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "ff8f4744dfe3ca45c1394c843a0bf206826f7c6495b9a883c1b79f618aa416b3",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "65101c46625d87984e41a84f40b28587a3e362e793905006c768fdc0e0a5c8c8"
+  },
+  "preimage_sha256": {
+    "emit.blood": "49f9a13d66dd199ac664fdfc1e86b74c29c329dbc045101243e3059472f842c2",
+    "main.blood": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "1d5bd866c7dc87f66d2df9c6b8b3158c79f6e25e477ca11a95af5834674d5f3d",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
+  },
+  "prior_v7_r5b_source_manifest_sha256": "2d8c4f0325d7fb1e36cc05cbc5565d01b4af06502667a7848b520fae07430774",
+  "schema": 1,
+  "scope": "Native consumer facts import allocation and streaming only; exact existing source, syntax, semantic, ownership, root and emission refusal gates preserved."
+}

@@ -1,0 +1,10 @@
+{
+  "README.md": "d8e11b743b0603889cb6c42ccebf92b7dd2f6d6eb0ff02d1d757f170d36bebfe",
+  "REGRESSION.md": "eb0fd3891be557d468efabfe3772ce8e6496a1d1bf4a4d948510cca7d930b368",
+  "actual-metrics.json": "34e28c1a0ef04362847f15df982086c55bb938bd35feb2bbf1d06a086aa4090b",
+  "source-manifest.json": "2829498e8f5a93f2c7e6795b511d6641bbba88325fe88c0dec3eced63c911080",
+  "streaming-facts-import.patch": "b447f38daf558de6b83c6463da7f6ddfc57da4260d2f56d90ea4ec6238f88c25",
+  "test_streaming_source_recipe.py": "027d51a210137e4f246b2fc68fd92cbb1a5da311ea02a0150fbf2e2b7c9fccde",
+  "test_verify_streaming_facts_import.py": "dd0af0202e894ebca02ab6d23ca8281888cdec10d509e4340e489f90f5924260",
+  "verify_streaming_facts_import.py": "bc667c2e9e30a6c64cd0291627a490a6530dd4b05fd7a13cd5fdd6636fa5beba"
+}

@@ -44,7 +44,8 @@ local provision or original CLI evidence:
   matching patches in a fresh separate source tree. See
   [local provision](experimental/compiler-facts/instance-origin/consumer/local-provide/LOCAL_PROVIDE_V7_REPRODUCTION.md)
   and [multi-file original CLI, presets and onboarding](experimental/compiler-facts/instance-origin/consumer/multifile/README.md),
-  including the latest [narrow transient text-view rule](experimental/compiler-facts/instance-origin/consumer/multifile/transient-fallible-view/README.md).
+  including the [narrow transient text-view rule](experimental/compiler-facts/instance-origin/consumer/multifile/transient-fallible-view/README.md)
+  and the [streaming native facts importer](experimental/compiler-facts/instance-origin/consumer/multifile/streaming-facts-import/README.md).
   Each guide states the exact previous source and tool pins, verification
   gates, actual outcomes and remaining refusals.
 
