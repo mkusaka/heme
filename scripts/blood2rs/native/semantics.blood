@@ -84,6 +84,7 @@ pub struct SemanticIndex {
     pub closed_access_owners: Set<str> = Set.new<str>()
     pub verified_failure_terms: Map<str,Vec<VerifiedFailureTerm>> = Map.new<str,Vec<VerifiedFailureTerm>>()
     pub verified_local_raises: Map<str,Semantic> = Map.new<str,Semantic>()
+    pub verified_option_calls: Map<str,str> = Map.new<str,str>()
     pub place_graphs: Map<str,NativePlaceGraph> = Map.new<str,NativePlaceGraph>()
     /// Actual closed lifetime ownership, retained only for source view returns.
     pub view_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
@@ -3432,11 +3433,10 @@ pub fn dead_bare_unit_return(ix:SemanticIndex,file:str,who:str,start:u64,end:u64
     }
     tv==1u64 && tl==1u64 && cl==1u64
 }
-/// When an explicit source move becomes a materialized argument Temp, the
-/// release belongs to its child Read, not Arg.Temp. Join each phase's graph
-/// coordinates independently; never infer a take from an absent release.
+/// A materialized argument carries no release: ownership belongs to
+/// the Read producing the temp, not the argument that consumes it.
 priv fn temp_take_arg_phase(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,child_start:u64,child_end:u64,
-                            kind:str,symbol:str,index:u64,raw:str,phase:str) -> bool {
+                            kind:str,symbol:str,index:u64,raw:str,phase:str,lends:bool,strict_graph:bool) -> bool {
     let body="$who#cfg"
     let rows=ix.rows.get_view(start) ?? return false
     let temp:Option<u64>=.None
@@ -3448,7 +3448,10 @@ priv fn temp_take_arg_phase(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,
         if index>=r.arg_types.len() || r.arg_types[index]!=raw || r.modes[index]!="move" ||
            r.arg_temps[index] is .None || r.arg_places[index] is .Some(_) || r.arg_uses[index] is .Some(_) ||
            r.arg_locals[index] is .Some(_) || r.releases[index]!="" || r.operation is .None || temp is .Some(_) {return false}
-        if phase=="checked" && (r.arg_lent[index]!=.Some(false) || r.arg_transient[index]!=.Some(false)) {return false}
+        if phase=="checked" && (r.arg_lent[index]!=.Some(lends) || r.arg_transient[index]!=.Some(false)) {return false}
+        if strict_graph {
+            for i in 0..r.arg_temps.len() {if i!=index && r.arg_temps[i]==r.arg_temps[index] {return false}}
+        }
         temp=r.arg_temps[index];call_op=r.operation
     }
     if temp is .None || call_op is .None {return false}
@@ -3462,15 +3465,17 @@ priv fn temp_take_arg_phase(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,
            (r.operation ?? return false)>=(call_op ?? return false) ||
            r.releases!=[if phase=="checked" {"take"}else{""}] ||
            !(r.modes==["view"] || r.modes==["move"]) {return false}
+        if strict_graph && !checked_consuming_read(ix,r,raw,call_op ?? return false) {return false}
         n+=1u64
     }
     n==1u64
 }
 pub fn checked_temp_take_arg(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,child_start:u64,child_end:u64,
-                            kind:str,symbol:str,index:u64,raw:str) -> bool {
+                            kind:str,symbol:str,index:u64,raw:str,lends:bool=false,strict_graph:bool=false) -> bool {
     if ix.active_template!="" || kind!="call" && kind!="intrinsic" || symbol=="" || raw=="" || !has_checked_body(ix,who,file) {return false}
-    temp_take_arg_phase(ix,file,who,start,end,child_start,child_end,kind,symbol,index,raw,"typed") &&
-        temp_take_arg_phase(ix,file,who,start,end,child_start,child_end,kind,symbol,index,raw,"checked")
+    if strict_graph && !ix.closed_access_owners.contains(caller_identity(file,who)) {return false}
+    temp_take_arg_phase(ix,file,who,start,end,child_start,child_end,kind,symbol,index,raw,"typed",lends,strict_graph) &&
+        temp_take_arg_phase(ix,file,who,start,end,child_start,child_end,kind,symbol,index,raw,"checked",lends,strict_graph)
 }
 
 

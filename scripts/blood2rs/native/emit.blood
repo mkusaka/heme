@@ -363,6 +363,10 @@ priv fn copy_ty(s: State, name: str) -> bool {
     if name.starts_with("Option<") && name.ends_with(">") {
         return copy_ty(s,name[7..name.len()-1].clone())
     }
+    if name.starts_with("Result<") && name.ends_with(">") {
+        let parts=type_parts(name[7..name.len()-1].clone()) ?? return false
+        return parts.len()==2 && parts.all(|t| copy_ty(s,t))
+    }
     if name.starts_with("(") && name.ends_with(")") {
         let ts=type_parts(name[1..name.len()-1].clone()) ?? return false
         for t in ts { if !copy_ty(s,t) {return false} }
@@ -905,16 +909,6 @@ priv fn borrowed_root(s:State,id:u64,env:Vec<Binding>,depth:u64) -> bool {
     }
     false
 }
-priv fn checked_explicit_temp_move(s:State,e:heme_b2r_wire.ExprRow,child_index:u64,arg_index:u64,kind:str,symbol:str,raw:str,env:Vec<Binding>) -> bool {
-    if child_index>=e.children.len() {return false}
-    let child=s.source.expressions[e.children[child_index]]
-    let explicit=child.kind=="move" && child.children.len()==1 ||
-        child_index>0u64 && child_index-1u64<e.modes.len() && e.modes[child_index-1u64]=="move"
-    if !explicit {return false}
-    let underlying=if child.kind=="move" && child.children.len()==1 {s.source.expressions[child.children[0]].clone()}else{child.clone()}
-    if (underlying.kind!="path" && underlying.kind!="field") || borrowed_root(s,underlying.id,env,0) {return false}
-    checked_temp_take_arg(s.semantics,s.current_file,s.current,e.start,e.end,underlying.start,underlying.end,kind,symbol,arg_index,raw)
-}
 priv fn wrap_block(e: str) -> str {
     if e.starts_with("{") && e.ends_with("}") {e.clone()} else {"{\n$e\n}"}
 }
@@ -1423,7 +1417,7 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
             if noncopy && p.mode=="move" && source_place(s,e.children[i+skip],0) &&
                call_release(s.semantics,s.current,e.start,e.end,i,ignored)!=.Some("take") {
                 let raw=call_arg_type(s.semantics,s.current,e.start,e.end,i,ignored) ?? return .None
-                if normalized_type(s,raw)!=t || !checked_explicit_temp_move(s,e,i+skip,i,"call",symbol,raw,env) {
+                if normalized_type(s,raw)!=t || !checked_value_temp_move(s,e,i+skip,i,"call",symbol,raw,env) {
                     return bad(mut s,e.start,e.end,"non-Copy move lacks checked take release")
                 }
             }
@@ -1641,7 +1635,7 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
         if raw!="buf<$elem>" {return bad(mut s,e.start,e.end,"buf_push element evidence differs")}
         let t=normalized_type(s,elem)
         if !copy_ty(s,t) && source_place(s,e.children[skip+1],0) && call_release(s.semantics,s.current,e.start,e.end,1,ignored)!=.Some("take") &&
-           !checked_explicit_temp_move(s,e,skip+1u64,1u64,"intrinsic","buf_push",elem,env) {
+           !checked_value_temp_move(s,e,skip+1u64,1u64,"intrinsic","buf_push",elem,env) {
             return bad(mut s,e.start,e.end,"buf_push non-Copy move lacks checked take")
         }
         let base=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
@@ -1669,7 +1663,10 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
         if !t.starts_with("std.Result<") {return .None}
         let mode=if symbol=="std.Result.ok" {"move"}else{"view"}
         if call_mode(s.semantics,s.current,e.start,e.end,0,ignored)!=.Some(mode.clone()) {return .None}
-        if mode=="move" && source_place(s,e.children[skip],0) && call_release(s.semantics,s.current,e.start,e.end,0,ignored)!=.Some("take") {return .None}
+        if mode=="move" && source_place(s,e.children[skip],0) && call_release(s.semantics,s.current,e.start,e.end,0,ignored)!=.Some("take") &&
+           !checked_value_temp_move(s,e,skip,0u64,"call",symbol,t,env,true) {
+            return bad(mut s,e.start,e.end,"Result.ok lacks a checked owned receiver")
+        }
         let v=expr(mut s,e.children[skip],env,normalized_type(s,t),depth+1) ?? return .None
         let m=if symbol=="std.Result.ok" {"ok"}else{"is_ok"}
         return .Some("($v).$m()")
@@ -2875,12 +2872,15 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 let code=abstract_service_propagate(mut s,e,call,env,depth+1) ?? return bad(mut s,e.start,e.end,"abstract propagation requires exact service op and pass-on route")
                 return .Some(code)
             }
-            // In a pure fn the pinned checker propagate_shaped returns
-            // the empty variant only for the same exact enum identity.
-            // This rule is deliberately limited to std.Option.
-            let operand=s.source.expressions[c[0]].clone()
+            if (operand.kind=="call" || operand.kind=="dotcall") && find_callee(s.semantics,s.current,operand.start,operand.end) is .Some(symbol) {
+                let failures=call_failures(s.semantics,s.current,operand.start,operand.end,symbol) ?? return bad(mut s,e.start,e.end,"propagated call lacks exact failure-row evidence")
+                if failures.len()!=0 {return bad(mut s,e.start,e.end,"failing call lacks a checked propagation route")}
+            }
             let raw=find_type(s.semantics,s.current,operand.start,operand.end) ?? return bad(mut s,e.start,e.end,"propagation lacks checked shaped operand")
-            if !raw.ends_with(">") {return bad(mut s,e.start,e.end,"unsupported propagated failure/enum")}
+            if raw.starts_with("std.Result<") && !s.ret.starts_with("Result<") {
+                return lower_result_raise(mut s,e,operand,raw,env,depth+1)
+            }
+            if !raw.ends_with(">") {return lower_nominal_propagation(mut s,e,operand,raw,env,depth+1)}
             let inner=""
             if s.ret.starts_with("Option<") && raw.starts_with("std.Option<") {
                 inner=normalized_type(s,raw[11..raw.len()-1].clone())
@@ -2894,10 +2894,6 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 if !contract_type_matches(s,r,boundary,0) {return bad(mut s,e.start,e.end,"Result propagation return type differs")}
                 inner=normalized_type(s,ps[0])
             } else {return bad(mut s,e.start,e.end,"unsupported propagated failure/enum")}
-            if (operand.kind=="call" || operand.kind=="dotcall") && find_callee(s.semantics,s.current,operand.start,operand.end) is .Some(symbol) {
-                let failures=call_failures(s.semantics,s.current,operand.start,operand.end,symbol) ?? return bad(mut s,e.start,e.end,"propagated call lacks exact failure-row evidence")
-                if failures.len()!=0 {return bad(mut s,e.start,e.end,"failing call is not ordinary Option propagation")}
-            }
             if known_type(s,e,"")!=inner {return bad(mut s,e.start,e.end,"propagation result type differs from checked Option payload")}
             let t=normalized_type(s,raw)
             if !copy_ty(s,t) && source_place(s,c[0],0) && !exact_read_release(s.semantics,s.current,operand.start,operand.end,raw,"take") && !exact_read_release(s.semantics,s.current,e.start,e.end,raw,"take") {return bad(mut s,e.start,e.end,"propagated owned Option requires checked take")}
