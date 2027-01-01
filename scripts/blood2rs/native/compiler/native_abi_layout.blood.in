@@ -1,0 +1,37 @@
+/// Additive Contract evidence; use the compiler's layout plan rather than
+/// computing a second C layout from printed types.
+namespace blood.emit
+
+@derive(std.Json)
+pub struct NativeAbiLayout {
+    target:str="macos-arm64"
+    size:u64
+    align:u64
+    offsets:Vec<u64>=[]
+    pads:Vec<u64>=[]
+    holes:u64=0
+    payload_offset:u64=0
+    variant_offsets:Vec<Vec<u64>>=[]
+}
+
+pub fn native_abi_layout(root:blood.link.LayoutId,nominals:Map<blood.link.LayoutId,blood.link.NominalLayout>) -> Option<NativeAbiLayout> {
+    let shim=entry_shim_new()
+    let def=(try emit_intern_nominal(root,nominals,mut shim)).ok() ?? return .None
+    let memo=compiler.abi_memo_for(shim.module,.Aarch64MacOs)
+    match nominals.get_view(root) ?? return .None {
+        .Struct => {
+            let p=compiler.struct_plan(shim.module,mut memo,def) ?? return .None
+            .Some(NativeAbiLayout{size:p.total.size,align:p.total.align,offsets:p.offsets.clone(),pads:p.pads.clone(),holes:p.holes})
+        }
+        .Enum{variants} => {
+            let p=compiler.enum_layout(shim.module,mut memo,def) ?? return .None
+            let offsets:Vec<Vec<u64>>=[]
+            for i in 0..variants.len() {
+                let variant=compiler.variant_plan(shim.module,mut memo,def,i.to_u32()) ?? return .None
+                let base=compiler.variant_payload_offset_in(p,variant.total.align) ?? return .None
+                offsets.push([base+offset for offset in variant.offsets])
+            }
+            .Some(NativeAbiLayout{size:p.total.size,align:p.total.align,payload_offset:p.payload_offset,variant_offsets:offsets})
+        }
+    }
+}
