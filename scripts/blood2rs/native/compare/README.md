@@ -46,4 +46,4 @@ git -C "$src" archive HEAD | tar -xf - -C "$w/original"
 )
 ```
 
-This uses the upstream build script and leaves macOS's normal arm64 linker ad-hoc signature in place. There is no provisioning or application codesign step. Do not open the bundle; use the oracle instead.
+This uses the pinned v0.1.25 source exactly as checked out. That revision uses `VERSION=0.1.0` for local builds; without a release metadata override it prints `switchblade 0.1.0 (local)`. The build leaves macOS's normal arm64 linker ad-hoc signature in place. There is no provisioning or application codesign step. Do not open the bundle; use the oracle instead.
