@@ -168,8 +168,8 @@ This is not the default Heme generation path.
   checked wire rows remain synthetic. The adapter rules are explicit
   compiler-resolved symbols/intrinsics, not guessed method names.
 - `tests/text_adapters.sh` replays real r3b batch evidence for the paired
-  `tests/text_adapters.blood` fixture. It audits and generates owned text split,
-  join and simple uppercase, compiles the unedited declarations, and checks
+  `tests/text_adapters.blood` fixture. It audits and generates owned text
+  transformations, compiles the unedited declarations, and checks import-time
   refusal at the call span for missing or contradictory definition, dispatch,
   and Access evidence. Capture with `blood-facts WORK FRESH_DB --batch app/fixture.blood`;
   `WORK` is a disposable workspace with members `app` and the pinned `std`,
