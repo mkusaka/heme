@@ -69,19 +69,18 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
         let issues = Map.new<str, str>()
         let seen = Set.new<u32>()
         for gap in rust_bir_fn_gaps(f) { rust_bir_issue(mut issues, "fn:$gap", site) }
-        rust_bir_probe_type(mut issues, mut seen, types, f.return_type, site)?
-        for p in f.params {
-            rust_bir_probe_type(mut issues, mut seen, types, p.ty, site)?
-            if p.convention is .Inout { rust_bir_issue(mut issues, "param:Inout", site) }
+        try { rust_bir_header_cleanup(f, types, u)? } catch {
+            reason => rust_bir_issue(mut issues, "ownership:sequence-cleanup", reason.text)
         }
+        rust_bir_probe_type(mut issues, mut seen, types, f.return_type, site)?
+        for p in f.params { rust_bir_probe_type(mut issues, mut seen, types, p.ty, site)? }
         for s in f.slots { rust_bir_probe_type(mut issues, mut seen, types, s.ty, site)? }
         for t in f.reg_types { rust_bir_probe_type(mut issues, mut seen, types, t, site)? }
-        work.pending = []
-        work.seen = Set.new()
-        work.call_headers.insert(row, rust_bir_call_header(f))
+        work.parameters.insert(row, f.params.clone())
         for block in f.blocks {
-            for inst in block.insts {
-                try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst)? } catch {
+            for i in 0..block.insts.len() {
+                let inst = block.insts[i]
+                try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst, mut orders, compiler.InstPosition { block: block.id, index: i, origin: inst.origin })? } catch {
                     reason => rust_bir_issue(mut issues, "op:${compiler.bir_op_name(inst.op)}", reason.text)
                 }
                 std.text.clear(mut scratch)
@@ -89,6 +88,8 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
             if block.term is .Interrupt { origin } { rust_bir_issue(mut issues, "term:Interrupt", rust_bir_site(u, origin)) }
         }
         for callee in work.pending { callers[callee].push(row) }
+        work.pending.clear()
+        work.seen.clear()
         if issues.len() != 0 {
             linked[row] = false
             blocked.push(row)
@@ -142,7 +143,6 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
     for row in work.pending {
         if !survey.linked[row] { fail HostRefusal { text: "BIR inventory/fragment disagreement on dependency $row" } }
     }
-    let result = rust_bir_module_finish(move modules, move out, count)
-    result.coverage = move coverage
-    result
+    out.push(work.literal_defs)
+    RustBirResult { text: move out, units: count }
 }

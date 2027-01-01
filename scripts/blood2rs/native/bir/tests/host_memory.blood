@@ -1,0 +1,41 @@
+namespace std.host_probe;
+
+priv fn alloc(n: u64) -> u64 = @intrinsic("rt_alloc");
+priv fn free(p: u64) = @intrinsic("rt_free");
+priv fn store(p: u64, off: u64, x: u64) = @intrinsic("rt_store_u64");
+priv fn load(p: u64, off: u64) -> u64 = @intrinsic("rt_load_u64");
+priv fn store_byte(p: u64, off: u64, x: u8) = @intrinsic("rt_store_u8");
+priv fn load_byte(p: u64, off: u64) -> u8 = @intrinsic("rt_load_u8");
+priv fn copy(d: u64, off: u64, s: u64, src_off: u64, n: u64) = @intrinsic("rt_memcpy");
+priv fn slide(d: u64, off: u64, s: u64, src_off: u64, n: u64) = @intrinsic("rt_memmove");
+priv fn compare(l: u64, r: u64, n: u64) -> i32 = @intrinsic("rt_memcmp");
+priv fn atom_set(p: u64, off: u64, x: u64) = @intrinsic("rt_atomic_store_u64");
+priv fn atom_get(p: u64, off: u64) -> u64 = @intrinsic("rt_atomic_load_u64");
+priv fn atom_add(p: u64, off: u64, delta: i64) -> i64 = @intrinsic("rt_atomic_add_i64");
+
+pub fn probe() -> u8 {
+    copy(0, 9, 0, 9, 0)
+    slide(0, 9, 0, 9, 0)
+    if compare(0, 0, 0) != 0 { return 1 }
+    free(0)
+    let p = alloc(32)
+    let q = alloc(32)
+    if p == 0 || q == 0 { free(p); free(q); return 2 }
+    store(p, 1, 99)
+    if load(p, 1) != 99 { free(p); free(q); return 3 }
+    store_byte(p, 9, 17)
+    copy(q, 0, p, 8, 2)
+    let a = load_byte(q, 1)
+    slide(q, 1, q, 0, 2)
+    let b = load_byte(q, 2)
+    store_byte(p, 0, 23)
+    store_byte(q, 0, 23)
+    let cmp = compare(q, p, 1)
+    atom_set(q, 8, 17)
+    let old = atom_add(q, 8, -5)
+    let new = atom_get(q, 8)
+    free(p)
+    free(q)
+    if a != 17 || b != 17 || old != 17 || new != 12 || cmp != 0 { return 4 }
+    26
+}

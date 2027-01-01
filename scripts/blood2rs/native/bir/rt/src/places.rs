@@ -11,6 +11,10 @@ impl<T: Copy> Slot<T> {
         Self(UnsafeCell::new(MaybeUninit::uninit()))
     }
 
+    pub const fn with(value: T) -> Self {
+        Self(UnsafeCell::new(MaybeUninit::new(value)))
+    }
+
     pub fn ptr(&self) -> P<T> {
         P(self.0.get().cast())
     }
@@ -34,6 +38,17 @@ impl<T> P<T> {
 
     pub fn as_raw(self) -> *mut T {
         self.0
+    }
+
+    /// Address conversion at a BIR operation that exposes a pointer word.
+    pub fn expose_address(self) -> u64 {
+        self.0.expose_provenance() as u64
+    }
+
+    /// Restore the address word produced by a BIR or C pointer operation.
+    /// Validity is required only when the checked program uses it for access.
+    pub fn from_address(addr: u64) -> Self {
+        Self(std::ptr::with_exposed_provenance_mut(addr as usize))
     }
 
     pub fn project<U>(self, offset: usize) -> P<U> {
@@ -72,6 +87,16 @@ impl<T: Copy> P<T> {
 #[cfg(test)]
 mod tests {
     use super::{P, Slot};
+
+    #[test]
+    fn exposed_address_recovers_the_same_slot() {
+        let slot = Slot::<u64>::uninit();
+        let p = slot.ptr();
+        p.write(37);
+        let same = P::<u64>::from_address(p.expose_address());
+        assert_eq!(same.as_raw(), p.as_raw());
+        assert_eq!(same.read(), 37);
+    }
 
     #[test]
     fn two_disjoint_views_share_one_slot() {

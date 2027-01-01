@@ -1,0 +1,8 @@
+Package {
+    name: "probe"
+    entry: "probe.main"
+    ffi: Ffi {
+        symbols: ["native_numeric"]
+        common: Link { c_sources: ["native/numeric.c"], include_dirs: ["include"], c_flags: ["-std=c17"] }
+    }
+}
