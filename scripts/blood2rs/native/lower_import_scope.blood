@@ -57,7 +57,7 @@ priv fn quarantine_body(mut ix:SemanticIndex,source:heme_b2r_wire.SurfaceReport,
 /// become ordinary calling evidence, but it has an exact owner and span.
 priv fn import_scoped_std_view_calls(source:heme_b2r_wire.SurfaceReport,bias:u64,mut ix:SemanticIndex) -> Option<StdViewCallSite> {
     loop {
-        let site=import_std_view_calls(source.file,mut ix) ?? return .None
+        let site=import_std_view_calls(source,bias,mut ix) ?? return .None
         if site.start<bias || site.end<bias {return .Some(site.clone())}
         let lo=site.start-bias
         let hi=site.end-bias

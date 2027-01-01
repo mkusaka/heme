@@ -1,0 +1,46 @@
+/// Map operations use heme-rt's Blood-compatible table rather than Rust's
+/// HashMap; overwriting an existing key must keep the original entry position.
+namespace heme_b2r_native
+
+pub fn map_rule(definition:str) -> Option<StdViewRule> {
+    let file="std/map.blood"
+    let writes="std/map/writes.blood"
+    let map="std.Map<{0}, {1}>"
+    let str_map="std.Map<str, {0}>"
+    match definition {
+        "std.Map.new" => .Some(StdViewRule{file,result:map,rust_result:"",args:[],generic_arity:2u64,uses_rt:true})
+        "std.Map.with_capacity" => .Some(StdViewRule{file,result:map,rust_result:"",args:["u64"],generic_arity:2u64,uses_rt:true})
+        "std.Map.len" => .Some(StdViewRule{file,result:"u64",rust_result:"u64",args:[map],generic_arity:2u64,uses_rt:true})
+        "std.Map.is_empty" => .Some(StdViewRule{file,result:"bool",rust_result:"bool",args:[map],generic_arity:2u64,uses_rt:true})
+        "std.Map.clear" => .Some(StdViewRule{file,result:"()",rust_result:"()",args:[map],mut_args:[0u64],generic_arity:2u64,uses_rt:true})
+        "std.Map.contains" => .Some(StdViewRule{file,result:"bool",rust_result:"bool",args:[map,"{0}"],generic_arity:2u64,uses_rt:true})
+        "std.Map.contains_str" => .Some(StdViewRule{file,result:"bool",rust_result:"bool",args:[str_map,"str"],generic_arity:1u64,uses_rt:true})
+        "std.Map.contains_bytes" => .Some(StdViewRule{file,result:"bool",rust_result:"bool",args:[str_map,"[u8]"],generic_arity:1u64,uses_rt:true})
+        "std.Map.insert" => .Some(StdViewRule{file:writes,result:"()",rust_result:"()",args:[map,"{0}","{1}"],mut_args:[0u64],move_args:[1u64,2u64],generic_arity:2u64,uses_rt:true})
+        "std.Map.insert_str_view" => .Some(StdViewRule{file:writes,result:"()",rust_result:"()",args:[str_map,"str","{0}"],mut_args:[0u64],move_args:[2u64],generic_arity:1u64,uses_rt:true})
+        "std.Map.put" => .Some(StdViewRule{file:"std/map/ops.blood",result:"u64",rust_result:"u64",args:[map,"{0}","{1}"],mut_args:[0u64],move_args:[1u64,2u64],generic_arity:2u64,uses_rt:true})
+        "std.Map.remove" => .Some(StdViewRule{file:writes,result:"std.Option<{1}>",rust_result:"",args:[map,"{0}"],mut_args:[0u64],generic_arity:2u64,uses_rt:true})
+        _ => .None
+    }
+}
+
+pub fn lower_map(definition:str,result:str,type_args:Vec<str>,args:Vec<str>) -> Option<str> {
+    match definition {
+        "std.Map.new" => .Some("<$result>::new()")
+        "std.Map.with_capacity" => .Some("<$result>::with_capacity(${args[0]})")
+        "std.Map.len" => .Some("(${args[0]}).len()")
+        "std.Map.is_empty" => .Some("(${args[0]}).is_empty()")
+        "std.Map.clear" => .Some("(${args[0]}).clear()")
+        "std.Map.contains" | "std.Map.remove" => {
+            let key=if type_args[0]=="str" || type_args[0]=="view str" {"&*(${args[1]})"}else{"&(${args[1]})"}
+            let method=if definition=="std.Map.contains" {"contains"}else{"remove"}
+            .Some("(${args[0]}).$method($key)")
+        }
+        "std.Map.contains_str" => .Some("(${args[0]}).contains(&*(${args[1]}))")
+        "std.Map.contains_bytes" => .Some("(|m: &::heme_rt::map::Map<String, _>, bytes: &[u8]| ::core::str::from_utf8(bytes).is_ok_and(|key| m.contains(key)))(&(${args[0]}), ${byte_ref(args[1])})")
+        "std.Map.insert" => .Some("(${args[0]}).insert(${args[1]}, ${args[2]})")
+        "std.Map.insert_str_view" => .Some("(${args[0]}).insert(String::from(&*(${args[1]})), ${args[2]})")
+        "std.Map.put" => .Some("(${args[0]}).put(${args[1]}, ${args[2]})")
+        _ => .None
+    }
+}
