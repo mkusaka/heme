@@ -1,0 +1,7 @@
+namespace std.host_probe;
+
+priv fn state(slot: u8) -> u64 = @intrinsic("rt_state_get");
+
+pub fn probe() -> u8 {
+    if state(0) == 0 { 0 } else { 1 }
+}

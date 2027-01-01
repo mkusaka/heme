@@ -13,5 +13,8 @@ tmp=$(mktemp -d "$out/.stage.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 BLOOD_B2R_EMIT_RUST=1 "$bir" build --offline --emit-ir --db "$db" "$entry" -o "$tmp/main.rs"
 [[ -f "$tmp/main.rs" ]]
-"${RUSTC:-rustc}" --crate-name blood_program --edition=2024 -D unsafe-code "$tmp/main.rs" -o "$tmp/program"
+here=$(cd "$(dirname "$0")" && pwd)
+"$here/build_rt.sh" "$tmp/libblood_bir_rt.rlib"
+"${RUSTC:-rustc}" --crate-name blood_program --edition=2024 -D unsafe-code \
+    --extern "rt=$tmp/libblood_bir_rt.rlib" "$tmp/main.rs" -o "$tmp/program"
 mv "$tmp/main.rs" "$tmp/program" "$out/"

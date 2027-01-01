@@ -208,7 +208,7 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
             code.push(")")
             (dst, code)
         }
-        _ => fail HostRefusal { text: "$site: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
+        _ => { rust_bir_host(mut out, inst.op, prog.target, types, f, site)?; return }
     }
     out.push("            r$dst = Some($code);\n")
 }
