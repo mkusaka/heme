@@ -7,6 +7,9 @@ priv struct EntryRefusal {item:str,classification:str,reasons:Vec<str>}
 priv struct EntryRefusalCount {classification:str,reason:str,count:u64}
 @derive(std.Json)
 priv struct EntryCounts {
+    /// The source compiler's resolved cone, before the Rust emitter can
+    /// stop at a refusal. Absent for a legacy report-only audit.
+    compiler_definitions:Option<u64>
     needed_declarations:u64
     emitted_declarations:u64
     refused_declarations:u64
@@ -14,7 +17,7 @@ priv struct EntryCounts {
     refusals_by_reason:Vec<EntryRefusalCount>
 }
 
-priv fn with_entry_audit(json:str,result:Output) -> str {
+priv fn with_entry_audit(json:str,result:Output,compiler_definitions:Option<u64>) -> str {
     let required=Set.new<str>()
     for item in result.selected {let _=required.insert(item.clone())}
     let direct=Map.new<str,Vec<str>>()
@@ -69,6 +72,6 @@ priv fn with_entry_audit(json:str,result:Output) -> str {
     counts.sort_by(|a:EntryRefusalCount,b:EntryRefusalCount| -> Ordering {
         if a.classification==b.classification {a.reason.cmp(b.reason)}else{a.classification.cmp(b.classification)}
     })
-    let summary=EntryCounts{needed_declarations:result.selected.len(),emitted_declarations:result.selected.len()-rows.len(),refused_declarations:rows.len(),refusals:rows,refusals_by_reason:counts}
+    let summary=EntryCounts{compiler_definitions,needed_declarations:result.selected.len(),emitted_declarations:result.selected.len()-rows.len(),refused_declarations:rows.len(),refusals:rows,refusals_by_reason:counts}
     "${json[0..json.len()-1u64]},\"entry_closure\":${std.json.encode(summary)}}"
 }

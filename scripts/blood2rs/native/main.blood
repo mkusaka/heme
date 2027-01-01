@@ -282,7 +282,7 @@ priv fn audit_diag(d:Diagnostic,origins:Vec<SourceOrigin>) -> AuditDiagnostic {
     }
     row
 }
-priv fn write_audit(path:str,work:str,semantic_reader:str,syntax_reader:str,files:u64,total:u64,roots:Vec<str>,result:Output,origins:Vec<SourceOrigin>,executable:bool=false) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
+priv fn write_audit(path:str,work:str,semantic_reader:str,syntax_reader:str,files:u64,total:u64,roots:Vec<str>,result:Output,origins:Vec<SourceOrigin>,executable:bool=false,compiler_definitions:Option<u64>=.None) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
     if (try std.sys.Fs.stat(path)).is_ok() {return invalid("audit report exists; choose a new path")}
     let abstract_ok=result.diagnostics.len()==0 && result.emitted.len()!=0
     let okay=abstract_ok && result.abstract_template_declarations.len()==0
@@ -296,7 +296,7 @@ priv fn write_audit(path:str,work:str,semantic_reader:str,syntax_reader:str,file
     let json=if result.read_view_clones==0 {encoded.clone()}else{
         "${encoded[0..encoded.len()-1]},\"read_view_clones\":${result.read_view_clones}}"
     }
-    let payload=if executable {with_entry_audit(json,result)}else{json.clone()}
+    let payload=if executable {with_entry_audit(json,result,compiler_definitions)}else{json.clone()}
     if !(try std.sys.Fs.write_atomic(path,"$payload\n")).is_ok() {return invalid("audit report write refused")}
     let suffix=if executable {""}else{"; no Rust written"}
     std.sys.Stdio.eprintln("audited ${report.selected.len()} selected, ${report.emitted.len()} emitted, ${report.diagnostics.len()} diagnostics$suffix")
@@ -315,7 +315,7 @@ priv fn run_manifest(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
 }
 /// The disk manifest is one transport; the driver can pass the same verified
 /// input directly without serializing then trusting a second manifest file.
-priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>,audit:bool,allow_abstract:bool=false,executable_audit:str="",cone:Option<Set<(str,u64,u64)>>=.None) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
+priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>,audit:bool,allow_abstract:bool=false,executable_audit:str="",cone:Option<Set<(str,u64,u64)>>=.None,compiler_definitions:Option<u64>=.None) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
     if manifest.version!=1 || manifest.files.len()==0 || !digest_hex(manifest.workspace_sha256) || !digest_hex(manifest.exporter_sha256) {
         return invalid("manifest provenance is missing")
     }
@@ -329,7 +329,7 @@ priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>
         file:"<workspace>",source_sha256:manifest.workspace_sha256.clone(),source_bytes:0
         declarations:[],expressions:[],types:[],patterns:[]
     }
-    let sem=SemanticIndex{isolate_body_import:audit || executable_audit!=""}
+    let sem=SemanticIndex{isolate_body_import:true}
     let origins:Vec<SourceOrigin>=[]
     let paths=Set.new<str>()
     for f in manifest.files {
@@ -360,8 +360,12 @@ priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>
     if workspace_digest(manifest.workspace_root,executable_audit!="")!=.Some(manifest.workspace_sha256.clone()) {return invalid("workspace changed during generation")}
     if audit {return write_audit(output,manifest.workspace_sha256,sem_reader,syn_reader,manifest.files.len(),total,roots,result,origins,sem.refused_bodies.len()!=0)}
     if executable_audit!="" {
-        let status=write_audit(executable_audit,manifest.workspace_sha256,sem_reader,syn_reader,manifest.files.len(),total,roots,result,origins,true)
+        let status=write_audit(executable_audit,manifest.workspace_sha256,sem_reader,syn_reader,manifest.files.len(),total,roots,result,origins,true,compiler_definitions)
         if status==2u8 {return status}
+    } else if result.first_import_error!="" {
+        // Preserve manifest-mode refusal diagnostics for refused roots or
+        // dependencies. An unselected bad body is not a workspace error.
+        return invalid(result.first_import_error)
     }
     write_result(output,result,origins,allow_abstract)
 }
