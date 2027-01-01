@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run from the Blood workspace (a private copy if the compiler writes there).
 set -euo pipefail
+source "$(dirname "$0")/steps.sh"
 if (( $# != 4 )); then echo 'usage: convert.sh BLOOD_BIR DATABASE ENTRY NEW_OUTPUT_DIRECTORY (empty ENTRY: package default)' >&2; exit 2; fi
 bir=$(realpath "$1")
 db=$2
@@ -13,7 +14,7 @@ tmp=$(mktemp -d "$out/.stage.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 set --
 if [[ -n $entry ]]; then set -- "$entry"; fi
-BLOOD_B2R_EMIT_RUST=1 "$bir" build --offline --emit-ir --db "$db" -o "$tmp/main.rs" "$@"
+bir_step env BLOOD_B2R_EMIT_RUST=1 "$bir" build --offline --emit-ir --db "$db" -o "$tmp/main.rs" "$@"
 [[ -s "$tmp/main.rs" ]]
 # NUL framing preserves spaces, quotes and newlines without evaluating shell text.
 manifest="$tmp/main.rs.native.json"
@@ -24,8 +25,8 @@ link_flags=()
 if [[ -n $linker ]]; then link_flags+=(-C "linker=$linker"); fi
 while IFS= read -r -d '' arg; do link_flags+=(-C "link-arg=$arg"); done < "$tmp/link-args"
 here=$(cd "$(dirname "$0")" && pwd)
-"$here/build_rt.sh" "$tmp/libblood_bir_rt.rlib"
-"${RUSTC:-rustc}" --crate-name blood_program --edition=2024 -D unsafe-code \
+bir_step "$here/build_rt.sh" "$tmp/libblood_bir_rt.rlib"
+bir_step "${RUSTC:-rustc}" --crate-name blood_program --edition=2024 -D unsafe-code \
     --extern "rt=$tmp/libblood_bir_rt.rlib" ${link_flags[@]+"${link_flags[@]}"} "$tmp/main.rs" -o "$tmp/program"
 [[ -x "$tmp/program" ]]
 mv "$tmp/"*.rs "$tmp/program" "$out/"

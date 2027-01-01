@@ -6,6 +6,28 @@ use super::*;
 use support::{Bytes, NoPiece as Piece, expect_trap_msg, now_ns, set_at, text};
 mod support;
 
+#[test]
+fn owned_rust_text_matches_blood_text_keys_and_borrowed_probes() {
+    let keys = ["", "a\0b", "é", "0123456789abcdef0123456789abcdef"];
+    let mut rust_keys = Map::<String, usize>::new();
+    let mut blood_keys = Map::<Str, usize>::new();
+    for (i, key) in keys.into_iter().enumerate() {
+        let owned = key.to_owned();
+        let blood = Str::from(key);
+        assert_eq!(Hash::hash(&owned), Hash::hash(&blood));
+        assert!(Hash::same(&owned, &key.to_owned()));
+        rust_keys.insert(owned, i);
+        blood_keys.insert(blood, i);
+    }
+    rust_keys.insert(keys[1].to_owned(), 23);
+    blood_keys.insert(Str::from(keys[1]), 23);
+    for key in keys.into_iter().chain(["a", "a\0", "e"]) {
+        let _budget = AllocBudget::new(0);
+        assert_eq!(rust_keys.contains(key), blood_keys.contains_str(key));
+        assert_eq!(rust_keys.lookup(key), blood_keys.lookup_str(key));
+    }
+}
+
 pub(crate) fn check_mt_bytes_flip_miss_zero_alloc(lm: &Map<Str, u64>, ls: &Set<Str>, fv: &[u8]) {
     let _budget = AllocBudget::new(0);
     assert!(

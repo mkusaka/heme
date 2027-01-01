@@ -1,0 +1,5 @@
+Package {
+    name: "equality"
+    entry: "equality.main"
+    caps: [.Stdio]
+}

@@ -1,0 +1,103 @@
+namespace heme_b2r_regression
+
+@derive(std.Json)
+struct ScopeAudit {
+    emission_ok: bool, all_declarations: u64, diagnostics: Vec<Diagnostic>,
+    requested_roots: Vec<str>, selected: Vec<str>, emitted: Vec<str>,
+}
+struct Scope { name: str, declarations: u64, tests: u64, rust_sha256: str }
+
+// Cargo may store artifacts in deps/ or in its per-unit build layout.
+// Use the actual rlibs from this one fresh locked runtime build.
+fn runtime_artifacts(dir: str, depth: u64, mut search: Set<str>, mut libraries: Vec<(str,str)>) needs {std.sys.Fs} fails {Fault} {
+    require(depth<32u64,"runtime artifact tree is too deep")?
+    let rows = std.sys.Fs.list(dir) ?? fail problem("cannot list runtime artifacts: $dir")
+    for row in rows {
+        let path = "$dir/${row.name}"
+        let st = std.sys.Fs.lstat(path) ?? fail problem("cannot inspect runtime artifact $path")
+        if st.kind is .Dir { runtime_artifacts(path,depth+1u64,mut search,mut libraries)? }
+        else if st.kind is .File && row.name.ends_with(".rlib") && row.name.contains("-") {
+            let _ = search.insert(dir.clone())
+            for name in ["heme_math","heme_rt"] {
+                if row.name.starts_with("lib$name-") { libraries.push((name.clone(),path.clone())) }
+            }
+        }
+    }
+}
+fn runtime_flags(runtime: str) -> Vec<str> needs {std.sys.Fs} fails {Fault} {
+    let search = Set.new<str>()
+    let libraries = Vec.new<(str,str)>()
+    runtime_artifacts(runtime,0u64,mut search,mut libraries)?
+    let flags = Vec.new<str>()
+    for name in ["heme_math","heme_rt"] {
+        let found = [path.clone() for (id,path) in libraries if id==name]
+        require(found.len()==1u64,"expected one Cargo rlib for $name")?
+        flags.push("--extern"); flags.push("$name=${found[0]}")
+    }
+    for dir in search.items_view() { flags.push("-L"); flags.push("dependency=$dir") }
+    flags
+}
+fn check_scope(native: str, rustc: str, runtime: Vec<str>, corpus: str, out: str, scope: Scope) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {Fault} {
+    let name = scope.name.clone()
+    let data = "$corpus/$name"
+    let work = "$out/$name"
+    if !(try std.sys.Fs.create_dir(work)).is_ok() { fail problem("choose a fresh scope directory: $work") }
+    let report = manifest("manifest",data,"$data/workspace")?
+    let input = "$work/manifest.json"
+    let audit_json = "$work/audit.json"
+    write(input,std.json.encode(report))?
+    require_zero(run(native,["--audit",input.clone(),audit_json.clone()],work)?,"$name: audit complete scope")?
+    let text = read(audit_json)?
+    let audit = (try std.json.decode<ScopeAudit>(text)).ok() ?? fail problem("$name: invalid scope audit")
+    let n = scope.declarations
+    require(audit.emission_ok && audit.diagnostics.len()==0u64 && audit.all_declarations==n &&
+        audit.requested_roots.len()==n && audit.selected.len()==n && audit.emitted.len()==n,"$name: incomplete declaration audit")?
+    let generated = "$work/generated.rs"
+    let args: Vec<str> = ["--manifest",input,generated.clone()]
+    let seen = Set.new<str>()
+    for root in audit.requested_roots {
+        require(seen.insert(root.clone()) && audit.selected.contains(root) && audit.emitted.contains(root),"$name: lost or duplicate declaration $root")?
+        args.push(root.clone())
+    }
+    require_zero(run(native,args,work)?,"$name: generate all audited roots")?
+    let actual = digest(read(generated)?)
+    require(actual==scope.rust_sha256,"$name: generated Rust digest $actual differs from ${scope.rust_sha256}")?
+    let tests = "$work/tests"
+    let rust_args: Vec<str> = ["--edition=2024","--test",generated.clone(),"-o",tests.clone()]
+    for arg in runtime { rust_args.push(arg.clone()) }
+    require_zero(run(rustc,rust_args,work)?,"$name: compile original tests as Rust")?
+    let listing = run(tests,["--list","--format=terse"],work)?
+    require_zero(listing,"$name: list compiled Rust tests")?
+    let listed = stdout(listing)?
+    write("$work/tests.list",listed)?
+    let ids = Set.new<str>()
+    for line in std.text.split(listed,"\n") {
+        if line.ends_with(": test") {
+            let id = line[0..line.len()-6u64].clone()
+            require(id!="" && ids.insert(id),"$name: duplicate or missing Rust test identity")?
+        }
+    }
+    require(ids.len()==scope.tests,"$name: expected ${scope.tests} original tests, listed ${ids.len()}")?
+    let results = run(tests,["--test-threads=1","--format=pretty"],work)?
+    let log = stdout(results)?
+    write("$work/tests.log",log)?
+    require_zero(results,"$name: execute all generated Rust tests\n$log")?
+    require(std.text.contains(log,"test result: ok. ${scope.tests} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;"),"$name: not all original tests ran and passed")?
+    for id in ids.items_view() { require(std.text.contains(log,"\ntest $id ... ok\n"),"$name: no passing result for $id")? }
+    require(digest(read(generated)?)==scope.rust_sha256,"$name: generated Rust changed during testing")?
+    std.sys.Stdio.eprintln("ok: $name: $n declarations, recorded Rust digest, ${scope.tests}/${scope.tests} original tests passed")
+}
+
+fn scope_suite(native: str, rustc: str, runtime: str, corpus: str, out: str) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {Fault} {
+    // Baseline bytes and counts from native/stage/DIRECT_CONVERSION.md.
+    let scopes = [
+        Scope{name:"spring",declarations:81,tests:16,rust_sha256:"58bb1f38bd03a0c6ed32184838f8632e07c3d2c26490863655b0ce3380015097"},
+        Scope{name:"matcher",declarations:33,tests:7,rust_sha256:"1b9be70e27746e150712df6dc8f7f32fb7b501dd2c41727158bcbbeeff568f3d"},
+        Scope{name:"color",declarations:108,tests:20,rust_sha256:"6492a170017898b58cd91b7e11731a5ec4595764b8799d07f4b0fc9894bdc171"},
+        Scope{name:"calc",declarations:247,tests:24,rust_sha256:"ebff19589a24a9bb64747ea3e162a066dff79c36f4662a64928a3bd028a734c3"},
+    ]
+    if !(try std.sys.Fs.create_dir(out)).is_ok() { fail problem("choose a fresh scope results directory: $out") }
+    let runtime_args = runtime_flags(runtime)?
+    for scope in scopes { check_scope(native,rustc,runtime_args,corpus,out,scope)? }
+    std.sys.Stdio.eprintln("67/67 original tests passed across the four recorded scopes")
+}
