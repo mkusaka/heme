@@ -179,42 +179,6 @@ This is not the default Heme generation path.
 - Official Blood 0.0.28 checked and built the native converter with all
   errors enabled. Native v6 build completed in 11.3s in the tested Linux
   environment (warm cache, one build worker).
-- tests/smoke_wire.py exercises the executable with a deliberately synthetic
-  wire fixture, compiles the unedited output using official Rust 1.100.1, and
-  tests checked arithmetic plus rejection conditions. This only proves the
-  native emitter works for that fixture, not compiler-projection compatibility.
-- tests/smoke_language.py separately tests an explicitly synthetic language
-  wire fixture: fourteen declarations and 23 optimized Rust behavior checks
-  including Copy enum patterns, Options, saturating casts, ASCII trim,
-  UTF-8 byte access, a typed range loop, checked shifts, signed-min
-  literals, tuple fields, compiler-decoded Blood Unicode escapes and exact
-  IEEE float literal bits. A conflicting decoded-text row is refused.
-  The exact fixture source also passes the
-  official Blood check, but the accompanying wire facts are synthetic.
-  These are native-emitter execution tests, not compiler-facts integration
-  evidence.
-- tests/smoke_projection_next.py exercises the next optional fields with
-  five generated declarations and seven Rust observations (canonical
-  absolute binding, docs, wrapping overflow, typed filtered comprehension,
-  repeat and assertion), plus exact old-wire anchor and failure cases.
-  Its source passes the official Blood checker, but the corresponding
-  extended compiler projection has not itself been rebuilt; its wire
-  data is synthetic.
-- tests/smoke_loops.py covers the optional TailLoop/Recur schema with
-  three generated declarations, eight optimized-Rust observations and two
-  fail-closed cases. Stateful loop arguments are evaluated together before
-  replacing the old Copy bindings; non-unit tails exit and stateless unit
-  tails repeat. The fixture source passed the official Blood checker,
-  but its wire data is synthetic. Shadowed state, non-Copy state and
-  unsupported value-yielding for/while loops are refused.
-- tests/smoke_std.py covers 12 exact standard-library adapters and 20
-  optimized-Rust observations, including width-preserving bit counts,
-  wrapping/saturating arithmetic, rotations, signed absolute-value traps,
-  rounding, sign-bit copying, fused multiply-add, valid/invalid scalar
-  Unicode conversion and ASCII-only comparison/classification. Its
-  Blood fixture source separately passes the official checker; the
-  checked wire rows remain synthetic. The adapter rules are explicit
-  compiler-resolved symbols/intrinsics, not guessed method names.
 - `tests/text_adapters.sh` replays real r3b batch evidence for the paired
   `tests/text_adapters.blood` fixture. It audits and generates owned text
   transformations, compiles the unedited declarations, and checks import-time
@@ -224,16 +188,10 @@ This is not the default Heme generation path.
   `app/fixture.blood` is the exact fixture, and `app/package.blood` declares
   `Package { name: "text-adapters", entry: "text_adapters.main", caps: [] }`.
   Run the Blood fixture tests separately for the reference observations.
-- tests/smoke_ownership.py exercises a synthetic checked-argument fixture
-  whose actual Blood source separately passes the official checker: native
-  Rust reference/reborrow signatures, non-Copy move with checked take
-  release, and string mutation. Six Rust observations and four negative
-  ownership checks pass, with the generated Rust unchanged.
-- tests/smoke_workspace.py exercises an explicitly synthetic two-file
-  schema: cross-file resolved calls to identically named functions,
-  generated Rust identifier collision handling, workspace hash including
-  the package lock, report/body/caller/path validation, and optimized Rust
-  execution. It is not a substitute for compiler-driven coverage.
+- The [Blood-native regression runner](tests/regression/README.md) checks
+  all 34 historical refusal controls and runs real checked Blood programs
+  both natively and as emitted Rust. It replaces the old synthetic Python
+  smoke scripts.
 - tests/smoke_real.sh exercises the pinned latest Switchblade (v0.1.25,
   2398cb866bc79787ecbebb255540b96c3591e1c4) stage of finite_pose and Pose,
   with real compiler-projected syntax/facts and Rust tests. This test is
@@ -243,13 +201,6 @@ This is not the default Heme generation path.
   Six exact bitwise rows matched the pinned Blood reference.
 
 ```sh
-python3 tests/smoke_wire.py /tmp/blood2rs-native "$(command -v rustc)"
-python3 tests/smoke_workspace.py /tmp/blood2rs-native "$(command -v rustc)"
-python3 tests/smoke_language.py /tmp/blood2rs-native "$(command -v rustc)"
-python3 tests/smoke_ownership.py /tmp/blood2rs-native "$(command -v rustc)"
-python3 tests/smoke_std.py /tmp/blood2rs-native "$(command -v rustc)"
-python3 tests/smoke_projection_next.py /tmp/blood2rs-native "$(command -v rustc)"
-python3 tests/smoke_loops.py /tmp/blood2rs-native "$(command -v rustc)"
 tests/smoke_real.sh /tmp/blood-facts-v2 /tmp/blood2rs-native   "$(command -v rustc)" STAGED_SWITCHBLADE_ROOT /tmp/fresh-real-result
 ```
 
@@ -476,7 +427,6 @@ compiler/build_syntax_reader_from_combined.sh \
 # from semantic ranges or fabricate typed rows.
 python3 compiler/reproject_syntax.py --manifest ORIGINAL_MANIFEST \
     --reader /tmp/fresh-native-syntax/blood-syntax --out /tmp/new-syntax-reports
-python3 tests/smoke_tests.py /tmp/blood2rs-native "$(command -v rustc)"
 tests/run_all_tests.sh /tmp/blood2rs-native "$(command -v rustc)" \
     /tmp/new-syntax-reports/manifest.json PINNED_DEV_RUNTIME_RLIB_ROOT /tmp/actual-native-tests
 ```
@@ -555,11 +505,10 @@ The native translator now distinguishes duplicate file-private canonical
 bindings by verified file identity, and uses declaration context when
 lowering an explicitly written type in a provider's signature or field.
 The generated Rust spelling namespace is separate from the source
-namespace. `tests/smoke_private_files.py` exercises two same-canonical
-private function bodies, actual Rust execution, explicit file-qualified
-root selection, and refusal of ambiguous/public duplicate or missing
-checked body inputs. These duplicate-private regression receipts are
-synthetic; the unchanged full Spring 81-declaration integration has
+namespace. The earlier synthetic verifier exercised two same-canonical
+private function bodies, explicit file-qualified roots, and refusal of
+ambiguous or missing checked bodies; the unchanged full Spring
+81-declaration integration has
 also been rerun successfully with this resolver.
 
 The v20 follow-up removes even a unique other-file private fallback:
