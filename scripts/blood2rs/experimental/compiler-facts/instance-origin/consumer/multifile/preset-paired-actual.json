@@ -1,0 +1,85 @@
+{
+  "Blood_commit": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "Rust_version": "1.100.1",
+  "Switchblade_commit": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "actual_Blood_passed": 4,
+  "actual_Rust_CI_receipt_sha256": "e2fc5d62cb48bdbb6da079d7e44be17b53e3a3dcfc041e4d07686f3b1e8c6038",
+  "actual_Rust_CI_run": 53125197817,
+  "actual_Rust_CI_source_commit": "774a0b07f4dc34194cb07154cc095badabec5935b3a88cfec68de9cf7a331b70",
+  "actual_Rust_locked_runtime_sha256": "f85324b887584fc598dbcc410e9940450d3419cdcadd763b2102219799199aae",
+  "actual_Rust_passed": 4,
+  "actual_Rust_runtime_artifact_sha256": "1c721d7430776765f2cc48ef345972f3ce2d6371baf5d508f70939b4de67a8cd",
+  "actual_Rust_runtime_job": 164509162337,
+  "all_exact_fixture_sources_rehashed": true,
+  "exact_case_manifest_same_on_both_sides": true,
+  "host_or_application_executed": false,
+  "original_upstream_test_suite_or_universal_equivalence_claimed": false,
+  "results": {
+    "accent": {
+      "Rust_generated_sha256": "0717d2270c6b92952a08bd00073ac721f94151dc5de58da1a3081033e080ca81",
+      "Rust_test_crate_sha256": "411d80c5bf29602c541ac95f85b962978e6759cee3629ba30d4a95eeb361b8bb",
+      "actual_Blood_cached": 0,
+      "actual_Blood_native_raw_sha256": "613ffea028fa1b926f348f4b28a6700355612e77055e7edf30033d2f32b7d5b0",
+      "actual_Blood_native_result_sha256": "23d8f01e53d83cd739dd1cdd3cbc55f33e66719a42375fae9b2efd0495f2de58",
+      "actual_Blood_native_wall_seconds": 16.360879317999206,
+      "actual_Blood_passed": 2,
+      "actual_Blood_test_ids": {
+        "switchblade.origin accent preset exact aliases and misses": {
+          "cases": 1,
+          "id": "7:7",
+          "tier": "Pure"
+        },
+        "switchblade.origin accent preset index and display names": {
+          "cases": 1,
+          "id": "7:8",
+          "tier": "Pure"
+        }
+      },
+      "actual_Rust_passed": 2,
+      "authored_test_sha256": "2c7fa555ee68f95c7d8e140772974eba5301d505b5a7de94df44bc441f70238b",
+      "exact_workspace_sha256": "f68c1af6ac091412ed4cb4fbe95997e96081b58168c0d272055e28119face863",
+      "exact_workspace_source_files": 685,
+      "independent_actual_source_and_static_gate_sha256": "0ed248c9e585ded38e232ef71e9b9e6323443a478672dadd85377b7a19be5f48",
+      "same_input_assertions": 47,
+      "selected_original_declarations": 5,
+      "shared_case_manifest_sha256": "9546c48790bcf9580878ddc63401e6d89b1188f7fc037a5d0252626ae2a7909c",
+      "source_plan_sha256": "158f9e729c4c5dbea6ea647a45db9f1d1682eea0d1bf0f6955c07dc69ef838b6",
+      "synthetic_hex_escape_spelling_replacements": 5
+    },
+    "glass": {
+      "Rust_generated_sha256": "bacd2e629c3d771cbd9197400d8f18222c2e52ad9862699ed082ed4fda4a050c",
+      "Rust_test_crate_sha256": "322e069bcd6dfc0c022738d3fd2a95caf07c0ca7ef7b2e95f69dee5ccaecdc1c",
+      "actual_Blood_cached": 0,
+      "actual_Blood_native_raw_sha256": "4921e08305a1e8831445c332b9beb0015f4617bef1b6d29401e16bafd77d4917",
+      "actual_Blood_native_result_sha256": "a1f3d9da887df41f7b4e15c7a2b80ca43adee812173fb0e08462829dacb1e49f",
+      "actual_Blood_native_wall_seconds": 16.65765098800148,
+      "actual_Blood_passed": 2,
+      "actual_Blood_test_ids": {
+        "switchblade.origin glass preset alias static cases": {
+          "cases": 1,
+          "id": "7:5",
+          "tier": "Pure"
+        },
+        "switchblade.origin glass preset numeric ids exact cases": {
+          "cases": 1,
+          "id": "7:6",
+          "tier": "Pure"
+        }
+      },
+      "actual_Rust_passed": 2,
+      "authored_test_sha256": "a5a42c5a9ef5721cf6d01f5ebd5f6aacecebc8d23b66626339df8c35c546a611",
+      "exact_workspace_sha256": "c3ddc7842f55088be1c8877c8a75c8edfac82c3c8b756c1ad7c68152e4bbffc3",
+      "exact_workspace_source_files": 685,
+      "independent_actual_source_and_static_gate_sha256": "1e755bf12467ee47c196f4ce86b6a4065652db6cee335ddbd67987a992e1dcfc",
+      "same_input_assertions": 122,
+      "selected_original_declarations": 3,
+      "shared_case_manifest_sha256": "3d5c35b6486e8cbdc2b080351629cccb7c5bda8a980df8dfe09a90370053a246",
+      "source_plan_sha256": "aa1ae14dccc90fa29362161d67594ec0c86a992a0b36f1a0fbfdbd28f65a7b6d",
+      "synthetic_hex_escape_spelling_replacements": 18
+    }
+  },
+  "same_input_assertions": 169,
+  "schema": 1,
+  "scope": "exact targeted original selected declarations, synthetic same-input comparison only",
+  "unchanged_original_selected_source_and_generated_Rust": true
+}

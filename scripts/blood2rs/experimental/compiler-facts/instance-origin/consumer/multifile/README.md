@@ -175,9 +175,21 @@ Glass has 110 parser cases and 12 variant-to-ID checks (122 assertions).
 Accent has 35 parser cases, 8 direct index checks and 4 name checks
 (47 assertions). The two unchanged generated snapshots and exact source
 case manifests are pinned here for the real locked Rust runtime CI.
-Their original native same-input execution remains a separate proof
-until recorded; no runtime equivalence or app conversion is claimed by
-the generation alone.
+The real locked-runtime [CI run 53125197817](https://github.com/mkusaka/heme/actions/runs/53125197817)
+passed both generated Glass tests and both generated Accent tests,
+with the exact unchanged generated/test crate hashes. Pinned stock
+Blood native subsequently passed the matching two Glass and two Accent
+synthetic source tests, all four Pure, uncached, with the identical
+case manifest bytes and all **169 same-input assertions**. The first
+Glass fixture list was refused because `\f` is not a valid Blood
+escape; the separate corrected synthetic test spells the same FF byte
+`\x0c` (18 Glass and 5 Accent spellings). All 684 non-test files in
+each 685-file fixture and the shared cases remained unchanged. The
+independent static gates bound actual typed/checked call arguments and
+assertions; the observed generated Eq stub was retained as metadata
+only, not a checked method proof. See [the paired measurements](preset-paired-actual.json)
+for exact source plan, static/native/test and CI digests. No host or
+application was launched, and no general runtime equivalence is claimed.
 
 The previous actual `CliOptions` sibling-private constant-default refusal
 was resolved with the separate exact v4 cumulative emitter patch from
