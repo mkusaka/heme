@@ -1,0 +1,14 @@
+namespace collection_probe
+
+pub enum Node {
+    End,
+    Branch { children: buf<Node> },
+}
+
+pub struct Table {
+    index: Map<str, Set<u64>>,
+    lanes: buf<[[i16; 2]; 3]>,
+    roots: Vec<Node>,
+}
+
+pub fn arena_marker(x: u64) -> u64 { x }
