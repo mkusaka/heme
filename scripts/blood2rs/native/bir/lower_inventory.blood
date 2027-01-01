@@ -77,6 +77,7 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
         for s in f.slots { rust_bir_probe_type(mut issues, mut seen, types, s.ty, site)? }
         for t in f.reg_types { rust_bir_probe_type(mut issues, mut seen, types, t, site)? }
         work.parameters.insert(row, f.params.clone())
+        let orders = compiler.RustBirAtomOrders.new()
         for block in f.blocks {
             for i in 0..block.insts.len() {
                 let inst = block.insts[i]
@@ -90,6 +91,9 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
         for callee in work.pending { callers[callee].push(row) }
         work.pending.clear()
         work.seen.clear()
+        // Probe output cannot contribute literal definitions to the generated program.
+        work.literals.clear()
+        std.text.clear(mut work.literal_defs)
         if issues.len() != 0 {
             linked[row] = false
             blocked.push(row)
