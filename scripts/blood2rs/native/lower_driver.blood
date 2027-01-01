@@ -53,11 +53,12 @@ priv fn convert_tool(var:str,name:str) -> ConvertTool needs {std.sys.Fs,std.sys.
     ConvertTool{path,image:image.clone(),digest:convert_hash(image)?}
 }
 
-priv fn convert_child(tool:ConvertTool,cwd:str,args:Vec<str>) -> str needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+priv fn convert_child(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None) -> str needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
     if (try std.sys.Fs.resolve(tool.path)).ok()!=.Some(tool.image.clone()) || convert_hash(tool.image)?!=tool.digest {fail convert_fault("tool changed before invocation: ${tool.path}")}
     let cmd=std.sys.command(tool.path)
     cmd.cwd=cwd.clone()
     cmd.args=args.clone()
+    cmd.env=env.clone()
     let result=std.sys.run_bytes(cmd,536870912u64) ?? fail convert_fault("cannot run ${tool.path}")
     if (try std.sys.Fs.resolve(tool.path)).ok()!=.Some(tool.image.clone()) || convert_hash(tool.image)?!=tool.digest {fail convert_fault("tool changed during invocation: ${tool.path}")}
     if result.truncated || result.timed_out || result.spawn is .Some(_) || !(result.status is .Code{code:0u8}) {
@@ -176,19 +177,22 @@ priv fn convert_fact_pair(syntax:ConvertTool,root:str,out:str,file:str,n:u64,sou
     ConvertFacts{contracts:convert_rows(doc,"contracts")?,references:convert_rows(doc,"references")?,input:WorkspaceInput{relative:file.clone(),source,syntax:syn_path,facts:facts_path,syntax_sha256:sha_text(st),facts_sha256:sha_text(ft)}}
 }
 
-priv fn convert_batch(syntax:ConvertTool,facts:ConvertTool,root:str,out:str,paths:Vec<str>,offset:u64,mut files:Vec<WorkspaceInput>,mut loaded:Map<str,ConvertFacts>) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+priv fn convert_batch(syntax:ConvertTool,facts:ConvertTool,root:str,out:str,paths:Vec<str>,offset:u64,env:Vec<str>,pkg_cache:Option<str>,mut files:Vec<WorkspaceInput>,mut loaded:Map<str,ConvertFacts>) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
     let args:Vec<str>=[root.clone(),"$out/db-$offset","--batch"]
     let hashes:Vec<str>=[]
     for path in paths {
-        hashes.push(convert_hash(std.path.join(root,path))?)
+        let hash=convert_hash(std.path.join(root,path))?
+        verify_convert_mounted_file(root,pkg_cache,path,hash)?
+        hashes.push(hash)
         args.push(path.clone())
     }
-    let evidence=convert_child(facts,root,args)?
-    let lines=std.text.split(evidence,"\n")
+    let evidence=convert_child(facts,root,args,.Some(env.clone()))?
+    let lines=std.text.split_views(evidence,"\n")
     let count=2u64*paths.len()
     if lines.len()!=count && (lines.len()!=count+1u64 || lines[count]!="") {fail convert_fault("unexpected facts batch envelope count")}
     for i in 0..paths.len() {
         let file=paths[i]
+        verify_convert_mounted_file(root,pkg_cache,file,hashes[i])?
         let report=convert_fact_pair(syntax,root,out,file,offset+i,hashes[i],lines[2u64*i],lines[2u64*i+1u64])?
         files.push(report.input.clone())
         let _=loaded.insert(file.clone(),move report)
@@ -213,7 +217,7 @@ priv fn convert_reference(root:str,row:std.json.Value,origin:str) -> ConvertAnch
     ConvertAnchor{file:relative,start,end,display,kind}
 }
 
-priv fn convert_manifest(syntax:ConvertTool,facts:ConvertTool,root:str,out:str,entry:ConvertAnchor,workspace_sha256:str) -> (InputManifest,Set<(str,u64,u64)>) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+priv fn convert_manifest(syntax:ConvertTool,facts:ConvertTool,root:str,out:str,entry:ConvertAnchor,workspace_sha256:str,env:Vec<str>,pkg_cache:Option<str>) -> (InputManifest,Set<(str,u64,u64)>) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
     let queue:Vec<ConvertAnchor>=[entry.clone()]
     let anchors=Map.new<(str,u64,u64),(str,str)>()
     let ids=Map.new<(u64,u64),(str,u64,u64)>()
@@ -242,7 +246,7 @@ priv fn convert_manifest(syntax:ConvertTool,facts:ConvertTool,root:str,out:str,e
                 let f=queue[j].file
                 if !loaded.contains(f) && seen.insert(f.clone()) {paths.push(f.clone())}
             }
-            convert_batch(syntax,facts,root,out,paths,files.len(),mut files,mut loaded)?
+            convert_batch(syntax,facts,root,out,paths,files.len(),env,pkg_cache,mut files,mut loaded)?
         }
         let report=loaded.get_view(a.file) ?? fail convert_fault("$loc: required facts report missing")
         let contracts=report.contracts
@@ -306,7 +310,10 @@ priv fn convert_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.sys.
     convert_copy_tree(project,root,0u64)?
     if workspace_digest(project)!=.Some(before.clone()) || workspace_digest(root)!=.Some(before.clone()) {fail convert_fault("source workspace changed during stage")}
     if !(std.sys.Fs.exists("$root/std") ?? fail convert_fault("cannot inspect staged std")) {
-        let std_path=std.sys.Env.var_non_empty("BLOOD2RS_STD") ?? fail convert_fault("set BLOOD2RS_STD to the pinned std directory")
+        let std_path=if std.sys.Env.var_non_empty("BLOOD2RS_STD") is .Some(p) {p.clone()}else{
+            let src=std.sys.Env.var_non_empty("BLOOD_SRC") ?? fail convert_fault("set BLOOD2RS_STD to the pinned std directory")
+            std.path.join(src,"std")
+        }
         let std_root=std.sys.Fs.resolve(std_path) ?? fail convert_fault("cannot resolve pinned std directory")
         if out==std_root || out.starts_with("$std_root/") {fail convert_fault("output must be outside the pinned std directory")}
         let std_sha=workspace_digest(std_root) ?? fail convert_fault("cannot hash pinned std")
@@ -314,11 +321,15 @@ priv fn convert_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.sys.
         convert_copy_tree(std_root,"$root/std",0u64)?
         if workspace_digest("$root/std")!=.Some(std_sha.clone()) || workspace_digest(std_root)!=.Some(std_sha) {fail convert_fault("pinned std changed during stage")}
     }
-    let work=workspace_digest(root) ?? fail convert_fault("cannot hash staged workspace")
+    convert_project_std_member(root,stage)?
+    convert_checkout_boundary(root)?
+    let pkg_cache=convert_locked_packages(compiler,root,stage)?
+    let env=convert_process_env(stage,pkg_cache)
+    let work=workspace_digest(root,true) ?? fail convert_fault("cannot hash staged workspace")
     let hits:Vec<ConvertAnchor>=[]
     convert_find_entry(syntax,root,root,"",options.entry,mut hits)?
     if hits.len()!=1 {fail convert_fault("expected a unique entry ${options.entry}; found ${hits.len()} Surface declarations")}
-    let (manifest,cone)=convert_manifest(syntax,facts,root,stage,hits[0],work)?
+    let (manifest,cone)=convert_manifest(syntax,facts,root,stage,hits[0],work,env,pkg_cache)?
     std.sys.Fs.create_dir_mode("$out/src",448u32) ?? fail convert_fault("cannot create Cargo source directory")
     let audit="$out/audit.json"
     let result=run_workspace_input(manifest,"$out/src/main.rs",["${hits[0].file}::${options.entry}"],false,false,audit,.Some(cone))

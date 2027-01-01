@@ -1,0 +1,56 @@
+/// Project the same closed nominal layouts used by the pinned emitter
+/// from the actual Contract rows in the selected checked query session.
+namespace blood.drive
+
+priv fn native_abi_contract(mut session:blood.query.QuerySession,owner:blood_core.DefId,root:blood.query.FrontSigRow) -> Option<blood.emit.NativeAbiLayout> needs {std.sys.Fs} {
+    if root.sig.generics.len()!=0 {return .None}
+    match root.sig.node {
+        .Struct{repr} => if repr is .Default {return .None}
+        .Enum{repr} => if repr is .Default {return .None}
+        _ => return .None
+    }
+    let order:Vec<blood_core.DefId>=[owner]
+    let indices=Map.new<blood_core.DefId,u32>()
+    let _=indices.put(owner,0u32)
+    let sigs=blood.Sigs.empty()
+    let rows=Map.new<blood.Hash,u32>()
+    let i=0u64
+    while i<order.len() {
+        let id=order[i]
+        let row=if i==0 {root.clone()}else{
+            let answer=(try session.contract_row(id)).ok() ?? return .None
+            answer ?? return .None
+        }
+        if row.lin!=blood.query.as_lineage(id) {return .None}
+        let edges:Vec<Option<u32>>=[]
+        for edge in row.edges {
+            let number:Option<u32>=.None
+            if edge is .Some(lin) {
+                let target=blood.query.as_id(lin)
+                let at=indices.get(target) ?? {
+                    let at=order.len().to_u32()
+                    let _=indices.put(target,at)
+                    order.push(target)
+                    at
+                }
+                number=.Some(at)
+            }
+            edges.push(number)
+        }
+        let subject=blood.DefSubject.Definition{hi:id.hi,lo:id.lo}
+        let hash=blood.DefSubject.id(subject)
+        let index=sigs.push_row(hash,subject,row.sig,edges)
+        if index.to_u64()!=i || rows.contains(hash) {return .None}
+        let _=rows.put(hash,index)
+        i+=1
+    }
+    let subject=blood.DefSubject.Definition{hi:owner.hi,lo:owner.lo}
+    let layout=blood.link.layout_id_content(blood.DefSubject.id(subject))
+    let closed=(try blood.link.nominal_closure_mut([layout],[],mut sigs,mut rows,.AllowWithProof)).ok() ?? return .None
+    let nominals=Map.new<blood.link.LayoutId,blood.link.NominalLayout>()
+    for nominal in move closed {
+        let key=blood.link.nominal_layout_id(nominal)
+        let _=nominals.put(key,move nominal)
+    }
+    blood.emit.native_abi_layout(layout,nominals)
+}

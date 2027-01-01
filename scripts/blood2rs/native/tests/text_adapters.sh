@@ -3,28 +3,29 @@
 # controls modify reports. Run this suite under the shared heavy wrapper.
 set -euo pipefail
 if (( $# != 5 )); then
-  echo 'usage: text_adapters.sh NATIVE BLOOD_FACTS FIXTURE_WORKSPACE BATCH_JSONL NEW_OUT' >&2
+  echo 'usage: text_adapters.sh NATIVE BLOOD_FACTS_OR_SHA256 FIXTURE_WORKSPACE BATCH_JSONL NEW_OUT' >&2
   exit 2
 fi
-native=$(realpath "$1"); reader=$(realpath "$2"); work=$(realpath "$3"); batch=$(realpath "$4")
+native=$(realpath "$1"); reader=$2; work=$(realpath "$3"); batch=$(realpath "$4")
 mkdir "$5"
 out=$(realpath "$5")
 repo=$(cd "$(dirname "$0")/../../../.." && pwd)
 file=app/fixture.blood
 cmp "$work/$file" "$(dirname "$0")/text_adapters.blood"
 sha() { shasum -a 256 "$@" | cut -d ' ' -f 1; }
+[[ $reader =~ ^[0-9a-f]{64}$ ]] || reader=$(sha "$(realpath "$reader")")
 jq -e -c --arg file "$file" 'select(.kind == "facts" and .report.source_file == $file) | .report' "$batch" > "$out/facts.json"
 jq -e -c --arg file "$file" 'select(.kind == "syntax" and .report.file == $file) | .report' "$batch" > "$out/syntax.json"
 # The manifest hashes the exact sorted, compact object of source-file digests.
 workspace_sha=$(
   cd "$work"
-  find . \( -name .git -o -name .blood -o -name __pycache__ \) -prune -o \( -name '*.blood' -o -name package.lock \) -print |
-    while IFS= read -r file; do printf '%s\t%s\n' "${file#./}" "$(sha "$file")"; done |
+  find . \( -name .git -o -name .blood -o -name __pycache__ \) -prune -o \( -name '*.blood' -o -name package.lock \) -exec shasum -a 256 {} + |
+    while read -r digest file; do printf '%s\t%s\n' "${file#./}" "$digest"; done |
     jq -RncSj '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries' | sha
 )
 manifest() {
   local facts=$1 dest=$2
-  jq -n --arg file "$file" --arg work "$work" --arg sha "$workspace_sha" --arg reader "$(sha "$reader")" \
+  jq -n --arg file "$file" --arg work "$work" --arg sha "$workspace_sha" --arg reader "$reader" \
     --arg syntax "$out/syntax.json" --arg ssha "$(sha "$out/syntax.json")" \
     --arg facts "$facts" --arg fsha "$(sha "$facts")" \
     '{version: 1, workspace_root: $work, workspace_sha256: $sha, exporter_sha256: $reader,
@@ -36,10 +37,12 @@ roots=(text_adapters.split_owned text_adapters.join_owned text_adapters.uppercas
   text_adapters.utf8_bytes text_adapters.empty_bytes text_adapters.zero_bytes text_adapters.bytes_empty
   text_adapters.valid_bytes text_adapters.ascii_bytes text_adapters.equals_bytes text_adapters.prefix_bytes text_adapters.suffix_bytes
   text_adapters.signed_default text_adapters.signed_bytes_default text_adapters.radix_default
-  text_adapters.small_unsigned_default text_adapters.float_default text_adapters.bool_default)
+  text_adapters.small_unsigned_default text_adapters.float_default text_adapters.bool_default
+  text_adapters.nested_vec text_adapters.reserved_vec text_adapters.shrink_words text_adapters.clear_words
+  text_adapters.swap_words text_adapters.reverse_numbers text_adapters.vec_size)
 manifest "$out/facts.json" "$out/manifest.json"
 "$native" --audit "$out/manifest.json" "$out/audit.json" "${roots[@]}"
-jq -e '.emission_ok and (.emitted | length == 22) and (.diagnostics == []) and (.runtime_crates == ["heme-rt"])' "$out/audit.json"
+jq -e '.emission_ok and (.emitted | length == 29) and (.diagnostics == []) and (.runtime_crates == ["heme-rt"])' "$out/audit.json"
 "$native" --manifest "$out/manifest.json" "$out/converted.rs" "${roots[@]}"
 
 mkdir "$out/src"
@@ -125,6 +128,24 @@ fn numeric_parser_failures_select_the_fallback() {
     assert_eq!(float_default("1.25_", 3.5), 3.5);
     assert!(bool_default("true", false) && !bool_default("TRUE", false) && bool_default("TRUE", true));
 }
+
+#[test]
+fn generic_vectors_preserve_types_and_mutations() {
+    let nested: Vec<Vec<String>> = nested_vec();
+    let reserved: Vec<bool> = reserved_vec(8);
+    assert!(nested.is_empty() && reserved.is_empty());
+    let mut words = vec![String::from("é"), String::from("b"), String::from("c")];
+    shrink_words(&mut words, u64::MAX);
+    assert_eq!(vec_size(&words), (3, false));
+    swap_words(&mut words, 0, 2);
+    shrink_words(&mut words, 2);
+    assert_eq!(words, ["c", "b"]);
+    clear_words(&mut words);
+    assert_eq!(vec_size(&words), (0, true));
+    let mut values = vec![1, 2, 3];
+    reverse_numbers(&mut values);
+    assert_eq!(values, [3, 2, 1]);
+}
 RS
 cargo test --offline --release --manifest-path "$out/Cargo.toml"
 
@@ -168,3 +189,21 @@ fi
 test ! -e "$out/wrong-parse-failures.rs"
 range=$(jq -r '.expressions[] | select(.caller == "text_adapters.signed_default" and .phase == "checked" and .kind == "call") | "\(.start)..\(.end)"' "$out/facts.json")
 grep -F "$file:$range: invalid checked call evidence for std.num.parse_i64" "$out/wrong-parse-failures.stderr"
+
+jq '.expressions |= map(if .caller == "text_adapters.shrink_words" and .callee == "std.Vec.truncate" and .phase == "checked" then .type_args = ["u8"] else . end)' "$out/facts.json" > "$out/wrong-vec-specialization.json"
+manifest "$out/wrong-vec-specialization.json" "$out/wrong-vec-specialization.manifest.json"
+if "$native" --manifest "$out/wrong-vec-specialization.manifest.json" "$out/wrong-vec-specialization.rs" text_adapters.shrink_words 2> "$out/wrong-vec-specialization.stderr"; then
+  echo 'accepted a vector specialized at a contradictory element type' >&2; exit 1
+fi
+test ! -e "$out/wrong-vec-specialization.rs"
+range=$(jq -r '.expressions[] | select(.caller == "text_adapters.shrink_words" and .callee == "std.Vec.truncate" and .phase == "checked") | "\(.start)..\(.end)"' "$out/facts.json")
+grep -F "$file:$range: invalid checked call evidence for std.Vec.truncate" "$out/wrong-vec-specialization.stderr"
+
+jq '.expressions |= map(if .caller == "text_adapters.swap_words" and .intrinsic == "buf_swap" and .phase == "checked" then .intrinsic_total = true else . end)' "$out/facts.json" > "$out/wrong-swap-effect.json"
+manifest "$out/wrong-swap-effect.json" "$out/wrong-swap-effect.manifest.json"
+if "$native" --manifest "$out/wrong-swap-effect.manifest.json" "$out/wrong-swap-effect.rs" text_adapters.swap_words 2> "$out/wrong-swap-effect.stderr"; then
+  echo 'accepted a contradictory vector swap trap guarantee' >&2; exit 1
+fi
+test ! -e "$out/wrong-swap-effect.rs"
+range=$(jq -r '.expressions[] | select(.caller == "text_adapters.swap_words" and .intrinsic == "buf_swap" and .phase == "checked") | "\(.start)..\(.end)"' "$out/facts.json")
+grep -F "$file:$range: invalid checked call evidence for buf_swap" "$out/wrong-swap-effect.stderr"

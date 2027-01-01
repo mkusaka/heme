@@ -1,0 +1,9 @@
+namespace probe;
+
+pub const FLAG: bool = true
+pub const DELTA: i8 = -5i8
+pub const GAIN: f32 = 2.5f32
+
+pub fn main() -> u8 {
+    if FLAG && DELTA < 0i8 && GAIN + 1.5f32 == 4.0f32 { 19u8 } else { 2u8 }
+}

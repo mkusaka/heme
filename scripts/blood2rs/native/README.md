@@ -95,8 +95,10 @@ through compiler reference anchors joined to declaration IDs.
 The current executable wrapper handles zero-argument `u8` and unit entries.
 `audit.json` counts the observed emitter closure and separates direct
 refusals from blocked dependents. `--build` runs Cargo offline;
-`BLOOD2RS_HEME` locates any required Heme crates. Locked packages must already
-be available to the reader, and native host linking is not yet assembled.
+`BLOOD2RS_HEME` locates any required Heme crates. Locked packages are checked
+with `blood pkg fetch --offline --frozen` in a private copy of the existing
+package cache; `BLOOD2RS_PKG_CACHE` can name that input cache. Native host
+linking is not yet assembled.
 
 ## Build and run
 
