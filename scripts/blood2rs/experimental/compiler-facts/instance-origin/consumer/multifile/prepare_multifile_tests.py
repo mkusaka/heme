@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prepare unedited generated Rust + source-derived same-input tests.
 
-The three generated snapshots are small fixed outputs of independently scoped
+The five generated snapshots are small fixed outputs of independently scoped
 original Switchblade v0.1.25 conversion. This script never translates the
 original program or substitutes its runtime. Only appends synthetic tests.
 """
@@ -15,7 +15,13 @@ PINS={
  'view-mode-cases.json':'b67aff2897bfe393c3a0b5a43526f103d532d87de0b56911080c54dad35126ca',
  'startup_wants_cmd_space.generated.rs':'356e8fc786c7c3ef6fa1d276c04617e3cd8a115c0d21b68710832b95c2708167',
  'startup-cases.json':'d2301fbb78009b3150065bf9fd064ede89c750999847bc70aedc2b823d10d1aa',
+ 'glass_preset.generated.rs':'bacd2e629c3d771cbd9197400d8f18222c2e52ad9862699ed082ed4fda4a050c',
+ 'accent_preset.generated.rs':'0717d2270c6b92952a08bd00073ac721f94151dc5de58da1a3081033e080ca81',
+ 'glass-preset-cases.json':'3d5c35b6486e8cbdc2b080351629cccb7c5bda8a980df8dfe09a90370053a246',
+ 'accent-preset-cases.json':'9546c48790bcf9580878ddc63401e6d89b1188f7fc037a5d0252626ae2a7909c',
 }
+SAMPLES=('proof_card','parse_mode_arg','startup_wants_cmd_space','glass_preset','accent_preset')
+def expected_tests(name): return 2 if name in ('glass_preset','accent_preset') else 1
 def need(ok,msg):
  if not ok:raise ValueError(msg)
 def sha(b):return hashlib.sha256(b).hexdigest()
@@ -48,7 +54,46 @@ def startup_cases():
   if fields:value+=' { '+', '.join(f'{k}: {x}u32' for k,x in sorted(v['fields'].items()))+' }'
   rows.append((value,kind,when))
  return rows
+def preset_quote(value):
+ # Exact source-derived corpus allows form feed as an ASCII trim byte.
+ # Rust does not accept JSON's \f escape; use the same byte explicitly.
+ need(isinstance(value,str) and all(ord(x)>=32 or x in '\t\n\r\f' for x in value)
+      and '\\' not in value and '"' not in value,'unreviewed preset literal')
+ return json.dumps(value,ensure_ascii=False).replace('\\f','\\x0c')
+def preset_cases(name):
+ d=json.loads(pinned(name+'-preset-cases.json'));a=d['original_aliases'];e=d['case_and_ascii_trim'];n=d['negative']
+ need(not(set(a)&set(e)|set(a)&set(n)|set(e)&set(n)) and len(set(n))==len(n),'distinct preset cases')
+ if name=='glass':
+  ids=d['preset_ids'];need(len(a)==29 and len(e)==65 and len(n)==16 and len(ids)==12 and set(ids.values())==set(range(12))
+        and set(a.values())|set(e.values())<=set(ids) and d['assertions']==122,'exact glass cases')
+ else:
+  ix=d['direct_from_ix'];names=d['direct_names'];need(len(a)==5 and len(e)==15 and len(n)==15 and len(ix)==8 and len(names)==4
+        and set(a.values())|set(e.values())|set(ix.values())<=set(names) and all(str(int(k))==k and 0<=int(k)<=18446744073709551615 for k in ix)
+        and d['assertions']==47,'exact accent cases')
+ return d
 def rust_harness(name):
+ if name in ('glass_preset','accent_preset'):
+  tag=name.removesuffix('_preset');d=preset_cases(tag)
+  enum='GlassPreset' if tag=='glass' else 'AccentPreset'
+  good=d['original_aliases']|d['case_and_ascii_trim'];bad=d['negative']
+  s='\n#[test]\nfn source_case_'+tag+'_parser(){\n'
+  for val,v in good.items():
+   need(v.isidentifier(),'exact preset variant')
+   s+=f'assert!({tag}_preset_from_cli({preset_quote(val)}) == Some({enum}::{v}));\n'
+  for val in bad:s+=f'assert!({tag}_preset_from_cli({preset_quote(val)}) == None);\n'
+  s+='}\n\n#[test]\nfn source_case_'+tag+'_helpers(){\n'
+  if tag=='glass':
+   for v,i in d['preset_ids'].items():
+    need(v.isidentifier(),'exact variant')
+    s+=f'assert_eq!(glass_preset_id(GlassPreset::{v}),{i}u64);\n'
+  else:
+   for i,v in d['direct_from_ix'].items():
+    need(v.isidentifier(),'exact variant')
+    s+=f'assert!(AccentPreset__from_ix({i}u64) == AccentPreset::{v});\n'
+   for v,n in d['direct_names'].items():
+    need(v.isidentifier(),'exact variant')
+    s+=f'assert_eq!(AccentPreset__name(AccentPreset::{v}),{preset_quote(n)});\n'
+  return (s+'}\n').encode(),d['assertions']
  if name=='startup_wants_cmd_space':
   rows=startup_cases();s='\n#[test]\nfn source_case_startup_hotkey(){\n'
   # All field values are explicit: this does not test or claim conversion
@@ -90,7 +135,7 @@ def main():
  out=Path(a.out)
  need(out.is_absolute() and out.parent.resolve(strict=True)==out.parent and not out.exists() and not out.is_symlink() and not out.is_relative_to(HERE),'fresh separate canonical output')
  result={};pending={}
- for name in ('proof_card','parse_mode_arg','startup_wants_cmd_space'):
+ for name in SAMPLES:
   raw=pinned(name+'.generated.rs');h,n=rust_harness(name)
   result[name]={'generated_sha256':sha(raw),'test_crate_sha256':sha(raw+h),'input_count':n,'assertions':2*n if name=='parse_mode_arg' else n}
   pending[name+'-test.rs']=raw+h

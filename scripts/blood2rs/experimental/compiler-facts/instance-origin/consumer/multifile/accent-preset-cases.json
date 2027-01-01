@@ -1,0 +1,124 @@
+{
+  "actual_index_and_default_source_sites": [
+    {
+      "actual_condition_expr_id": 6106,
+      "actual_result_expr_id": 6108,
+      "index": 1,
+      "variant": "Monochrome"
+    },
+    {
+      "actual_condition_expr_id": 6112,
+      "actual_result_expr_id": 6114,
+      "index": 2,
+      "variant": "Copper"
+    },
+    {
+      "actual_condition_expr_id": 6118,
+      "actual_result_expr_id": 6120,
+      "index": 3,
+      "variant": "Teal"
+    },
+    {
+      "actual_default_result_expr_id": 6123,
+      "index": 0,
+      "variant": "Sapphire"
+    }
+  ],
+  "actual_name_source_sites": [
+    {
+      "actual_name_expr_id": 6179,
+      "actual_pattern_id": 5,
+      "name": "Sapphire",
+      "variant": "Sapphire"
+    },
+    {
+      "actual_name_expr_id": 6180,
+      "actual_pattern_id": 6,
+      "name": "Monochrome",
+      "variant": "Monochrome"
+    },
+    {
+      "actual_name_expr_id": 6181,
+      "actual_pattern_id": 7,
+      "name": "Copper",
+      "variant": "Copper"
+    },
+    {
+      "actual_name_expr_id": 6182,
+      "actual_pattern_id": 8,
+      "name": "Teal",
+      "variant": "Teal"
+    }
+  ],
+  "actual_root_case_source": {
+    "actual_alias_condition_expr_id": 6138,
+    "actual_alias_literal_expr_id": 6137,
+    "actual_alias_variant_expr_id": 6142,
+    "actual_hit_assign_expr_id": 6167,
+    "actual_index_call_expr_id": 6154,
+    "actual_loop_bound_source_id": 6151,
+    "actual_loop_expr_id": 6172,
+    "actual_match_predicate_expr_id": 6161,
+    "actual_root_decl_count": 4
+  },
+  "assertions": 47,
+  "case_and_ascii_trim": {
+    "\t CoPpEr \f": "Copper",
+    "\t MoNo \f": "Monochrome",
+    "\t MoNoChRoMe \f": "Monochrome",
+    "\t SaPpHiRe \f": "Sapphire",
+    "\t TeAl \f": "Teal",
+    " \tcopper\r\n": "Copper",
+    " \tmono\r\n": "Monochrome",
+    " \tmonochrome\r\n": "Monochrome",
+    " \tsapphire\r\n": "Sapphire",
+    " \tteal\r\n": "Teal",
+    "COPPER": "Copper",
+    "MONO": "Monochrome",
+    "MONOCHROME": "Monochrome",
+    "SAPPHIRE": "Sapphire",
+    "TEAL": "Teal"
+  },
+  "direct_from_ix": {
+    "0": "Sapphire",
+    "1": "Monochrome",
+    "17": "Sapphire",
+    "18446744073709551615": "Sapphire",
+    "2": "Copper",
+    "3": "Teal",
+    "4": "Sapphire",
+    "5": "Sapphire"
+  },
+  "direct_names": {
+    "Copper": "Copper",
+    "Monochrome": "Monochrome",
+    "Sapphire": "Sapphire",
+    "Teal": "Teal"
+  },
+  "negative": [
+    "",
+    " ",
+    "\t\r\n",
+    "sand",
+    "default",
+    "blue",
+    "monochrom",
+    "mono!",
+    "m o n o",
+    "sap",
+    "0",
+    "4",
+    "copper!",
+    "teal?",
+    "sapphire-blue"
+  ],
+  "original_aliases": {
+    "copper": "Copper",
+    "mono": "Monochrome",
+    "monochrome": "Monochrome",
+    "sapphire": "Sapphire",
+    "teal": "Teal"
+  },
+  "schema": "r3b-accent-preset-shared-source-cases-v1",
+  "source_only_expected_runtime_results_proven": false
+}

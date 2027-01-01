@@ -1,0 +1,19 @@
+{
+  "README.md": "6638f15e66a5cda03bb1d1f5ca9eb155d2ed855b59dcf812368c3ae22b17412c",
+  "actual-metrics.json": "bf3ac6a39f57c581f6fb8a001c159cf3f7b0a077d9c81e6b9bdf2e133a0fab48",
+  "baseline_core.py": "f772bcb35680393f7d33ea0bd680c8e4547e1d85e47d4803f60b7c936cfaaa16",
+  "normal8_data_gate.py": "423d35e6d612578bae7e8950261a1757ba62d1ef0b3ea986ce2fc05e8ccde79d",
+  "run_startup_actual.py": "1fa16af4b449a0a5663bf059b5cfacf310e9774d4fd7b7778bff00d42348fe4f",
+  "source-only-startup-independent.json": "0143e143980d72959d0e05f474ad0392a679b5156c477e0d7e28cf39fccc8942",
+  "source-prepared.json": "8b6544f5a59244bf03ba371efd9f1518e7fc60e418003d4aacea7c2349784234",
+  "startup_scope_util.py": "9397015e2e466fbc915d267f6e8f13c45ff87609eee8937758cc116233dc0491",
+  "trusted_git.py": "aa710a4decb13e7f9e663a86ceab055e19246671a2aaa7e0174b2d327828f58f",
+  "validators/validate-effects-draft.py": "9a87201a68a2c33de8de205f58ccf39108cbe42520c91fd714a451ba986914a6",
+  "validators/validate-lifetime-contract-supplement.py": "d08629d648b5c9db95683941da6a7a960bc8f62958afb2abcf4761af86301cfe",
+  "validators/validate-place-contract-supplement.py": "64c9c099312748847e363a3e1144a93bb39112a715102159288d4cb7b07ddf77",
+  "validators/validate-template-contract-draft.py": "62889311473b236c8ad73c5a5310b084b0c2aa1b0fd9b7ff50fe3ce347cbf9be",
+  "validators/validate-template-contract-effects-draft.py": "8f7be82d3b44165d4e45ce510dbba32dfb3478df3830b1f3a9297351a1803c03",
+  "verify_startup_actual.py": "b31b2b5016cba33d1a74c4a7e49fa6632f7036059d3977b79ba0820f335fa099",
+  "verify_startup_native_receipt.py": "1e9f5e51d9f62b41ab8a034c07643b1f4f184fe52570cd3b4f768a06ef64a552",
+  "verify_startup_source.py": "95bffae98df99adc3ea6a36d6add5f2b0f0f12ad3179e9ad9d3760cffa0572b3"
+}

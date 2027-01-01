@@ -1,0 +1,36 @@
+{
+  "host_executed": false,
+  "official_typecheck_executed": false,
+  "patch_sha256": "35c0b320f67edeb0e28470191f7fa6e731e8be4fa4c68839b720f732b2f27af7",
+  "postimage_sha256": {
+    "emit.blood": "1fde7a9f19d02da43f1dd12f08ab5b3a75072c0439284a3ace728eb405308bdc",
+    "main.blood": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "2250aba68d009e7efe27b060991c1681c023e0700a5a5851bd58ad95a692a848",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
+  },
+  "preimage_sha256": {
+    "emit.blood": "6bed6c7e179e9fb3a16ac695eaa4fcdacc432df8c501880ebb9502ce55302e67",
+    "main.blood": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "38a411f01c4a1cda9f4be518b8a9ca2ee59a6145927202f7979b33135457f533",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
+  },
+  "prior_actual_v3_audit_summary_sha256": "29ea74a2185843226db634128fc654a588fcaeb36139b50ccb5a0dbb6de93dd8",
+  "prior_v3_actual_source_manifest_sha256": "cf4c422c7bb82fcbec2571b8a88f555c342c1fb50f0feda33efcdfd72e1290fe",
+  "prior_v3_postimage_sha256": {
+    "emit.blood": "4b93ef551cc3cb9317aa25cc2164ff10b8ab91d822a578f73d3c335edf7788b4",
+    "main.blood": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "d15a006c909271d092944a47e1ef9477064d7499a6d5f09ca668e6eb4ffb79ca",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
+  },
+  "schema": 1,
+  "scope": "separate actual const checked empty-ownership receipt, no change to ordinary caller authority; precise sibling refusal"
+}

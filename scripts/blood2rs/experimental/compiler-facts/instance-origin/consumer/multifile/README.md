@@ -1,6 +1,6 @@
 # Exact original multi-file generated Rust probes (v0.1.25)
 
-These are three **small, unchanged emitter outputs**, not a hand-written
+These are **small, unchanged emitter outputs**, not a hand-written
 port of Switchblade or an app build. Their original source license is
 included in `SWITCHBLADE-LICENSE`. Original pin:
 `2398cb866bc79787ecbebb255540b96c3591e1c4`; compiler base
@@ -55,7 +55,7 @@ python3 -B scripts/blood2rs/experimental/compiler-facts/instance-origin/consumer
 ```
 
 After fetching the unchanged locked dependency set, `--offline` supports
-reproduction using the same Cargo registry. The tool stages an exact committed source snapshot, appends only three
+reproduction using the same Cargo registry. The tool stages an exact committed source snapshot, appends only the
 synthetic integration test files in the isolated copy, and runs the real
 Cargo `test --locked --no-run -p heme-rt` with the same lock (and
 standard dependency/link handling). It verifies the actual Cargo test
@@ -162,3 +162,42 @@ The Rust comparison was repeated in the successful
 Original test selection, source spans, actual checked arguments and
 post-execution tier were independently verified. The original
 raw reports remain separate from this public source recipe.
+
+
+## Next original preset roots and onboarding declaration closure
+
+Two further source scopes were actually audited and emitted, with exact
+independent target admission and no source or Rust edits. The Glass root
+closure has three declarations and the Accent root closure has five.
+Their original Surface-derived input corpora include every actual written
+alias, distinct ASCII case/trim variants, negative cases, and each helper.
+Glass has 110 parser cases and 12 variant-to-ID checks (122 assertions).
+Accent has 35 parser cases, 8 direct index checks and 4 name checks
+(47 assertions). The two unchanged generated snapshots and exact source
+case manifests are pinned here for the real locked Rust runtime CI.
+Their original native same-input execution remains a separate proof
+until recorded; no runtime equivalence or app conversion is claimed by
+the generation alone.
+
+The previous actual `CliOptions` sibling-private constant-default refusal
+was resolved with the separate exact v4 cumulative emitter patch from
+the recovered v26 base. The first v3 official check/build passed but
+reproduced the exact refusal. v4 keeps const checked empty-ownership
+authority separate from ordinary function/test bodies, requires the
+actual one-hop Contract slot plus unique source item anchor,
+physical source path/literal, exact compiler ID/signature and one-op
+typed/checked u64 proof. It does not synthesize a parent or make a
+name-only sibling-private lookup. Stock check accepted 401 defs with
+0 diagnostics; the old five emitted snapshots were byte-identical.
+
+The actual `cli_open_onboarding` audit now emitted precisely the 10
+independently admitted declarations (including all referenced nominal
+types and the original seed constant). Unedited `onboarding.generated.rs`
+compiled as a Rust library, SHA-256
+`4d89b866d41b4dc5ebbde4d0084fe1dac276ecd6603384951aa7ff50556d18b7`,
+with pinned Rust 1.100.1. This does not yet claim the separate
+same-input 53-default/265-assertion original comparison or entire CLI
+conversion. `parse_cli` now stops at the real checked ownership
+refusal for `args[i]` borrowed text, rather than the prior missing type
+or constant-default refusal. Existing unsupported enum omitted-field
+construction, icon non-Copy indexing and host/provider boundaries remain.

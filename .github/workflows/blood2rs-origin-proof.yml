@@ -37,7 +37,11 @@ jobs:
             b9b7ef743268f0525a44c764aaa1115028ec5f746bf0cc699141bdeea4d93db1 consumer/local-provide/local-provide-consumer-v7-cumulative-from-v26.patch \
             fd584702d16ce5a2c36bbaa61f67565b10448747b686dfe6a220ea96946ba64c consumer/local-provide/local-provide-consumer-v7-postimages-and-actual.json \
             439d4fb427fcccb0b5f99bed312fcb256ac1b87c6cd635acf69d0423e3e31e0d consumer/multifile/enum-default-declaration.patch \
-            824c648fc35db6a5e06d64129be940218ba1908e84f2bf0d6533037b09184ab6 consumer/multifile/enum-default-declaration-source-manifest.json | sha256sum -c -
+            824c648fc35db6a5e06d64129be940218ba1908e84f2bf0d6533037b09184ab6 consumer/multifile/enum-default-declaration-source-manifest.json \
+            35c0b320f67edeb0e28470191f7fa6e731e8be4fa4c68839b720f732b2f27af7 consumer/multifile/anchored-const-default.patch \
+            da109595bb054aab950dae3bf1391b1c8f8fb6f94a5e130a8b42c0346db610a2 consumer/multifile/anchored-const-default-source-manifest.json \
+            4d89b866d41b4dc5ebbde4d0084fe1dac276ecd6603384951aa7ff50556d18b7 consumer/multifile/onboarding.generated.rs \
+            f952ac381528603a2d5a81422dd9145dba60f2ac7228bf8531d8050503a94ed3 consumer/multifile/startup-verifier/source-manifest.json | sha256sum -c -
           bash -n run-origin-o2-selfbuild.sh
           python3 -B - <<'PY'
           import ast,json
@@ -52,6 +56,13 @@ jobs:
           sv=Path("special-origins/verifier/MANIFEST.json")
           assert hashlib.sha256(sv.read_bytes()).hexdigest()=="d3274e62374b131cbad7dae25feef49717d0285fc92ae4e608e39977028b5cb4"
           for name,pin in json.loads(sv.read_bytes())["files"].items():
+              assert hashlib.sha256((sv.parent/name).read_bytes()).hexdigest()==pin
+          sv=Path("consumer/multifile/startup-verifier/source-manifest.json")
+          import hashlib
+          assert hashlib.sha256(sv.read_bytes()).hexdigest()=="f952ac381528603a2d5a81422dd9145dba60f2ac7228bf8531d8050503a94ed3"
+          sv_manifest=json.loads(sv.read_bytes())
+          assert len(sv_manifest)==17
+          for name,pin in sv_manifest.items():
               assert hashlib.sha256((sv.parent/name).read_bytes()).hexdigest()==pin
           mv=Path("consumer/multifile/original-verifier/source-manifest.json")
           assert hashlib.sha256(mv.read_bytes()).hexdigest()=="97d3f2252938f61fc7da5c9891f8814c191fd1fd1209d9f6f450ec815d35830f"

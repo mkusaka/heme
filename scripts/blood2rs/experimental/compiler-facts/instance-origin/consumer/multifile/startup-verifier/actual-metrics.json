@@ -1,0 +1,48 @@
+{
+  "Blood": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "Switchblade": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "actual_artifact_sha256": {
+    "actual-original-native-result.json": "8986a623760d2d281a7f7fe5cfd4ac8be7883d750ffa9e7defdf7515c84e2e12",
+    "actual-static-gate.json": "43e616abef20f5fbd6b0fb01289a2fa25b13f25baa040fc5d3773ec91716ba99",
+    "blood-list.command.json": "ada083b35908c6641d9af8020f8074978e613eb9a67f263a5eae926c039ce0b6",
+    "blood-list.receipt.json": "b8f00ebf7a3f5ecc86554b0d03dd1bdb34d38289ca764a98845be640a9eb7f75",
+    "blood-list.stdout": "6f7f15c252bf9775afe7588c1286b32ab8f911383d4489f7d9457effbe667424",
+    "blood-test.command.json": "c787e8966d91d6fe761c67ce332c7bb179c8f9e80a028078cd44b735b2f8042c",
+    "blood-test.receipt.json": "73f98ea0302b458a9cd08cc07ec2e3cb7127dc7360baf6c6b523fe2d21ad3130",
+    "blood-test.stdout": "67541265c84054f2031128ae7606f78039fff3bde07ec20838bcad87c2e5dbb4",
+    "normal.command.json": "0dcba27b64afbb29ed3f8ae8f501f099552866897706259343fcbfefc1c97db5",
+    "normal.receipt.json": "de357f2ced95326249e622bf99af175a21dd04643f886f6ec072b5f2ddf2c0cc",
+    "normal.stdout": "786d394b0f4aa7c2fb8b54eb055b809b80660320d204eaa3bbdc526898cf5ba2"
+  },
+  "actual_original_native": {
+    "actual_allocator_measurement_claimed": false,
+    "assertions": 180,
+    "no_process_or_output": true,
+    "same_inputs": "nine explicit variants, two spotlight modes, helper18/root162",
+    "source_budget_contracts_zero": 2,
+    "tests": 1,
+    "tier": "Pure",
+    "uncached": 1
+  },
+  "actual_read_only_portable_replay": {
+    "actual_native_result_byte_exact": true,
+    "actual_static_gate_byte_exact": true,
+    "compiler_or_test_executed_during_replay": false,
+    "public_source_plan_byte_exact": true,
+    "source_review_byte_exact": true
+  },
+  "actual_source_parser_summary_sha256": "8aeafe7dfb3822ccc90ecedd5dba01c2e089644969593b31fbcbf96d31ae69fe",
+  "actual_test_surface_sha256": "9b562db1f6992a85b9d5a3a31fd5093d59f4ca1e75ba912417d2c9eae43b8b50",
+  "exact_public_prepare_source_sha256": "914a815f729b1e10530653933f13c6053f347b28fa7b85a9368eb4d2ebe7e42b",
+  "generated_Rust_run_claimed_by_this_package": false,
+  "historical_runner_sha256": "21c50a3f9d2e06d2c03bbd811f9d2201c20dbe6559bb4317c719fea3972c3c82",
+  "host_executed": false,
+  "schema": "original-startup-historical-metrics-v1",
+  "semantic_reader_sha256": "164e0f38f9b90f168b64cf16d4094498152c5c505faaa91519d6f6968bb584af",
+  "shared_case_sha256": "d2301fbb78009b3150065bf9fd064ede89c750999847bc70aedc2b823d10d1aa",
+  "source_plan_sha256": "8b6544f5a59244bf03ba371efd9f1518e7fc60e418003d4aacea7c2349784234",
+  "source_review_sha256": "0143e143980d72959d0e05f474ad0392a679b5156c477e0d7e28cf39fccc8942",
+  "syntax_reader_sha256": "bc3541f7aabf433be00bdba9afefcc778f67ce99bd2c376ae1fc4eb58b7e770b",
+  "whole_application_claimed": false,
+  "workspace_sha256": "0aadc9189cf63e0a87a205e4a90d0d779b3add4a38fff21f8ecb1fae774e149e"
+}

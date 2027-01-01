@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the real locked Heme runtime and test three exact generated snapshots.
+"""Build the real locked Heme runtime and test five exact generated snapshots.
 
 No Blood execution, substitute runtime, source rewriting, or application launch.
 For already fetched dependencies pass --offline (CI's initial build may fetch).
@@ -7,7 +7,7 @@ For already fetched dependencies pass --offline (CI's initial build may fetch).
 from pathlib import Path
 import argparse,json,os,stat,subprocess,sys,tarfile
 from pathlib import PurePosixPath
-from prepare_multifile_tests import HERE,PINS,need,read,sha,pinned,rust_harness
+from prepare_multifile_tests import HERE,PINS,SAMPLES,expected_tests,need,read,sha,pinned,rust_harness
 LOCK='f85324b887584fc598dbcc410e9940450d3419cdcadd763b2102219799199aae'
 RUST='1.100.1'
 def path(raw):
@@ -41,10 +41,10 @@ def main():
   need(v.returncode==0 and v.stdout.decode().split()[:2]==[prefix,RUST],'wrong actual toolchain version')
  # Precompute the exact fixture prefix and source-derived expected tests first.
  tests={}
- for n in ('proof_card','parse_mode_arg','startup_wants_cmd_space'):
+ for n in SAMPLES:
   raw=pinned(n+'.generated.rs');h,count=rust_harness(n);tests[n]=(raw,raw+h,count)
  # Cargo owns intermediate artifact layout and dependency linkage. An
- # isolated committed source snapshot gets only the three synthetic test files.
+ # isolated committed source snapshot gets only the synthetic same-input test files.
  git=Path('/usr/bin/git')
  g=[git,'--no-replace-objects','-c','core.hooksPath=/dev/null','-C',root]
  tracked=run(g+['status','--porcelain=v1','--untracked-files=no'],root,env,30)
@@ -97,8 +97,8 @@ def main():
   exe=Path(matched[0]['executable'])
   need(exe.resolve(strict=True)==exe and exe.is_relative_to(out) and exe.is_file() and os.access(exe,os.X_OK),'actual test binary')
   observed=phase([exe,'--test-threads=1','--nocapture'],stage,env,out/(n+'-run'),60)
-  need(b'1 passed; 0 failed' in observed and read(file)==code and code.startswith(prefix) and pinned(n+'.generated.rs')==prefix,'exact generated source/test result')
-  result[n]={'generated_sha256':sha(prefix),'test_crate_sha256':sha(code),'input_count':count,'actual_rust_tests_passed':1}
+  need(f'{expected_tests(n)} passed; 0 failed'.encode() in observed and read(file)==code and code.startswith(prefix) and pinned(n+'.generated.rs')==prefix,'exact generated source/test result')
+  result[n]={'generated_sha256':sha(prefix),'test_crate_sha256':sha(code),'input_count':count,'actual_rust_tests_passed':expected_tests(n)}
  need(sha(read(stage/'Cargo.lock'))==LOCK and sha(read(archive))==archive_sha,'snapshot lock/archive changed')
  tracked=run(g+['status','--porcelain=v1','--untracked-files=no'],root,env,30)
  need(tracked.returncode==0 and not tracked.stdout,'original source checkout changed')
