@@ -76,3 +76,20 @@ jobs:
         working-directory: .
         shell: bash
         run: python3 -B scripts/blood2rs/tests/test_update.py
+  runtime-samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install exact Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Compile unedited original multi-file generated probes with the real locked runtime
+        shell: bash
+        run: |
+          python3 -B scripts/blood2rs/experimental/compiler-facts/instance-origin/consumer/multifile/verify_generated_rust.py \
+            --repo "$(pwd -P)" \
+            --cargo "$(rustup which --toolchain 1.100.1 cargo)" \
+            --rustc "$(rustup which --toolchain 1.100.1 rustc)" \
+            --out "$RUNNER_TEMP/blood2rs-multifile-runtime"

@@ -1,0 +1,30 @@
+{
+  "negative": [
+    "",
+    "AX",
+    " ax",
+    "ax ",
+    "ax_windows",
+    "AX-WINDOWS",
+    "ax-windows ",
+    "none",
+    "open-with",
+    " 😅",
+    "あ",
+    "0",
+    "ax-window",
+    "ax\\x00"
+  ],
+  "positive": {
+    "ax": [
+      "😅",
+      true,
+      false
+    ],
+    "ax-windows": [
+      "",
+      false,
+      true
+    ]
+  }
+}

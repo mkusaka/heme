@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Prepare unedited generated Rust + source-derived same-input tests.
+
+The two generated snapshots are small fixed outputs of independently scoped
+original Switchblade v0.1.25 conversion. This script never translates the
+original program or substitutes its runtime. Only appends synthetic tests.
+"""
+import argparse,hashlib,json,stat
+from pathlib import Path
+HERE=Path(__file__).resolve(strict=True).parent
+PINS={
+ 'proof_card.generated.rs':'a5f071aaf3e3f26a1be6c93b61dcf911b607243dee3f756cc5b25da1fb93b5c5',
+ 'parse_mode_arg.generated.rs':'e72d4c330a6d0aad39853932c2f09658b65703baee0bd242c73c88229058dab5',
+ 'proof-card-cases.json':'059f78bf90c18d5648c12b5755b15993fbe752e5befcd245ab81b5ca44b52035',
+ 'view-mode-cases.json':'b67aff2897bfe393c3a0b5a43526f103d532d87de0b56911080c54dad35126ca',
+}
+def need(ok,msg):
+ if not ok:raise ValueError(msg)
+def sha(b):return hashlib.sha256(b).hexdigest()
+def read(p):
+ need(stat.S_ISREG(p.lstat().st_mode),'not exact regular input: '+str(p));return p.read_bytes()
+def pinned(name):
+ b=read(HERE/name);need(sha(b)==PINS[name],'pinned fixture changed: '+name);return b
+def q(x):
+ # These cases use valid literals (no arbitrary control-code escaping).
+ need(isinstance(x,str) and all(ord(c)>=32 or c in '\t\n\r' for c in x),'unreviewed literal')
+ return json.dumps(x,ensure_ascii=False)
+def card_cases():
+ d=json.loads(pinned('proof-card-cases.json'));need(set(d)=={'positive','negative'} and len(d['positive'])==2 and len(d['negative'])==14,'case shape')
+ return d
+def view_cases():
+ d=json.loads(pinned('view-mode-cases.json'));need(set(d)=={'original_aliases','case_and_ascii_trim','negative'},'case shape')
+ a=d['original_aliases'];e=d['case_and_ascii_trim'];n=d['negative']
+ need(len(a)==90 and len(set(a.values()))==30 and len(e)==8 and len(n)==12 and not(set(a)&set(e)|set(a)&set(n)|set(e)&set(n)),'exact alias/negative count')
+ return a|e,n
+def rust_harness(name):
+ if name=='proof_card':
+  d=card_cases(); s='\n#[test]\nfn source_case_cards(){\n'
+  for val,(copied,emoji,win) in d['positive'].items():
+   s+='assert!(matches!(proof_card('+q(val)+'), PanelCard::AxPrimer { copied, emoji: '+str(emoji).lower()+', window_mgmt: '+str(win).lower()+' } if copied == '+q(copied)+'));\n'
+  for val in d['negative']:s+='assert!(matches!(proof_card('+q(val)+'), PanelCard::None));\n'
+  return (s+'}\n').encode(),16
+ good,bad=view_cases();s='\n#[test]\nfn source_case_modes(){\n'
+ for val,variant in good.items():
+  need(variant.isidentifier(),'invalid reviewed enum variant')
+  a=q(val);s+=f'assert!(parse_mode_arg({a}) == ViewMode::{variant});\nassert!(ViewMode__parse({a}) == Some(ViewMode::{variant}));\n'
+ for val in bad:
+  a=q(val);s+=f'assert!(parse_mode_arg({a}) == ViewMode::Root);\nassert!(ViewMode__parse({a}) == None);\n'
+ return (s+'}\n').encode(),len(good)+len(bad)
+def blood_test_source():
+ d=card_cases();s='namespace switchblade\n\ntest "origin multi-file proof card exact inputs" {\n'
+ for val,(copied,emoji,win) in d['positive'].items():
+  s+=f'    assert proof_card({q(val)}) is PanelCard.AxPrimer {{ copied: {q(copied)}, emoji: {str(emoji).lower()}, window_mgmt: {str(win).lower()} }}\n'
+ for v in d['negative']:s+=f'    assert proof_card({q(v)}) is PanelCard.None\n'
+ good,bad=view_cases();s+='}\n\ntest "origin multi-file view mode exact inputs" {\n'
+ for val,variant in good.items():
+  a=q(val);s+=f'    assert parse_mode_arg({a}) == ViewMode.{variant}\n    assert ViewMode.parse({a}) == Option<ViewMode>.Some(ViewMode.{variant})\n'
+ for val in bad:
+  a=q(val);s+=f'    assert parse_mode_arg({a}) == ViewMode.Root\n    assert ViewMode.parse({a}) is .None\n'
+ return (s+'}\n').encode()
+def main():
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--out',required=True);a=p.parse_args()
+ out=Path(a.out)
+ need(out.is_absolute() and out.parent.resolve(strict=True)==out.parent and not out.exists() and not out.is_symlink() and not out.is_relative_to(HERE),'fresh separate canonical output')
+ result={};pending={}
+ for name in ('proof_card','parse_mode_arg'):
+  raw=pinned(name+'.generated.rs');h,n=rust_harness(name)
+  result[name]={'generated_sha256':sha(raw),'test_crate_sha256':sha(raw+h),'input_count':n,'assertions':n if name=='proof_card' else 2*n}
+  pending[name+'-test.rs']=raw+h
+ out.mkdir(mode=0o700)
+ for n,b in pending.items():
+  with (out/n).open('xb') as f:f.write(b)
+ with (out/'manifest.json').open('x') as f:json.dump(result,f,sort_keys=True,indent=2);f.write('\n')
+ print(json.dumps(result,sort_keys=True))
+if __name__=='__main__':main()

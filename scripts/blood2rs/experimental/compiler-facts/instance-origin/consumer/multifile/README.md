@@ -1,0 +1,54 @@
+# Exact original multi-file generated Rust probes (v0.1.25)
+
+These are two **small, unchanged emitter outputs**, not a hand-written
+port of Switchblade or an app build. Their original source license is
+included in `SWITCHBLADE-LICENSE`. Original pin:
+`2398cb866bc79787ecbebb255540b96c3591e1c4`; compiler base
+`c3b7430d145ebedb7248e0b92a86780d14c8c211`, R3b actual exporter
+`164e0f38f9b90f168b64cf16d4094498152c5c505faaa91519d6f6968bb584af`.
+
+- `proof_card` / `PanelCard`: actual original two-file scoped native audit
+  accepted both declarations, no diagnostic, actual source generation
+  succeeded. Locally Rust 1.100.1 built the unchanged generated prefix
+  plus a synthetic 16-input test; 1/1 passed. Both written AxPrimer field
+  values and the default None arm are tested. Source bytes and generated
+  bytes remained pinned; original Blood had not yet run these new cases.
+- `parse_mode_arg` / `ViewMode.parse` / `ViewMode`: actual original
+  three-file scoped native audit/generation accepted precisely these three
+  declarations, no diagnostic. Independent source and exact compiler
+  ownership gate accepted only the actual `ViewMode.parse` target:
+  six unrelated `control.blood` graphs remain refused and are not admitted.
+  The generated output calls the real `heme_rt::made::text::lower`.
+  A local locked Cargo fetch failed DNS (no dependencies were obtained,
+  no source/lock changed); **no local Rust verification is claimed** for
+  this root until actual runtime build/test passes. Branch CI performs it.
+- Expected view cases cover all 90 written aliases, eight case/ASCII trim
+  variations, twelve misses; 110 inputs/220 assertions across the actual
+  root and its parse helper. No app, FFI or host run.
+
+The recorded generation files are tiny review/verification fixtures; no
+compiled binaries, compiler evidence dumps, or mass generated source.
+`prepare_multifile_tests.py --out <fresh absolute directory>` verifies
+the exact generated and case hashes then appends tests without modifying
+the generator output. `prepare_multifile_blood_source.py` separately
+reconstructs a pure comparison workspace from the exact committed original
+declaration bytes and 681 pinned Blood std source files; it masks unselected
+source while preserving byte offsets. This prep is not a native test receipt.
+
+Runtime verification with the pinned actual toolchain and repository lock:
+
+```sh
+rustup toolchain install 1.100.1 --profile minimal
+python3 -B scripts/blood2rs/experimental/compiler-facts/instance-origin/consumer/multifile/verify_generated_rust.py \
+  --repo "$(pwd -P)" \
+  --cargo "$(rustup which --toolchain 1.100.1 cargo)" \
+  --rustc "$(rustup which --toolchain 1.100.1 rustc)" \
+  --out "$RUNNER_TEMP/blood2rs-multifile-runtime"
+```
+
+After fetching the unchanged locked dependency set, `--offline` supports
+reproduction using the same Cargo registry. The tool builds the real workspace
+`heme-rt` library with `cargo build --locked`, selects its actual compiler
+artifact, and links the generated mode test against that library and pinned
+dependencies. It fails on a changed lock, source fixture, tool version,
+compiler or test failure, not by substituting a runtime.
