@@ -1,4 +1,7 @@
 //! Byte-addressed operations on Blood's integer pointer words.
+#[cfg(unix)]
+#[path = "host_traps.rs"]
+pub mod traps;
 #[path = "host_views.rs"]
 pub mod views;
 
