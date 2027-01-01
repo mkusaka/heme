@@ -51,7 +51,7 @@ priv fn rust_bir_probe_type(mut issues: Map<str, str>, mut seen: Set<u32>, work:
     }
 }
 
-priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sources: Map<blood.link.UnitId, compiler.UnitSource>, name: str, entry_unit: u64) -> RustBirSurvey fails { HostRefusal } {
+priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, name: str, entry_unit: u64) -> RustBirSurvey fails { HostRefusal } {
     let n = prog.units.len()
     if entry_unit >= n { fail HostRefusal { text: "$name: missing closed entry unit" } }
     let rows = Map.new<str, RustBirBlocker>()
@@ -59,7 +59,6 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
     let linked = Vec.filled(n, true)
     let blocked: Vec<u64> = []
     let scratch = ""
-    let work = rust_bir_begin(prog, sources)?
     for row in 0..n {
         let lu = prog.units[row]
         let u = RustBirUnit { row, label: rust_bir_label(lu.unit), blame: rust_bir_blame(lu.unit), source: sources.get_cloned(lu.id) }
@@ -127,15 +126,19 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
 
 fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, fragment: bool) -> RustBirResult fails { HostRefusal } {
     let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR inventory requires a program entry" } }
-    let index = rust_bir_index(prog)?
-    let survey = rust_bir_survey(prog, index, sources, name, entry_unit)?
+    let work = rust_bir_begin(prog, sources)?
+    let survey = rust_bir_survey(mut work, prog, sources, name, entry_unit)?
     let count = survey.report.linked_ready
     let coverage = "${std.json.encode(survey.report)}\n"
     if !fragment { return RustBirResult { text: move coverage, units: count } }
-    // A library of closed functions, never a partial executable. The emitted dependency
-    // closure is proved by the survey and checked again as a whole by rustc.
+    // Keep the admitted layout plan and call headers. The survey also tried refused
+    // bodies, so rebuild only their emission-local string and constant tables.
+    work.literals.clear()
+    std.text.clear(mut work.literal_defs)
+    work.baked.clear()
+    std.text.clear(mut work.baked_text)
+    // This is a library of closed functions, never a partial executable.
     let out = ""
-    let work = rust_bir_begin(prog, sources)?
     rust_bir_preamble(mut out, mut work)?
     let modules = RustBirModules {}
     for row in 0..prog.units.len() {

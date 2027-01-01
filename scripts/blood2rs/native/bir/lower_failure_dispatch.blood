@@ -1,0 +1,15 @@
+/// Failure, closure, and unwind dispatch. A fallible body returns the checked
+/// enum directly; its BIR branches and payload ops implement `?` and catch.
+namespace blood.drive;
+
+priv fn rust_bir_failure_gap(f: compiler.BirFunction) -> Option<str> {
+    // The layout bridge validates ResultOf identity and canonical variant rows
+    // before any unit is admitted. Ownership and unsupported ops still refuse.
+    .None
+}
+
+priv fn rust_bir_failure_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
+    // Native LLVM erases this marker; it neither changes the failure value
+    // nor performs observable tracing.
+    inst.op is .TraceFail
+}
