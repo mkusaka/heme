@@ -1009,6 +1009,32 @@ priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Ve
 /// The handled fallible subset deliberately requires the actual exact
 /// checked failure set, arguments and source direct-call shape.
 priv struct Fallible {code:str,success:str,fail_count:u64}
+priv fn render_std_view_args(mut s:State,e:heme_b2r_wire.ExprRow,skip:u64,symbol:str,env:Vec<Binding>,depth:u64) -> Option<Vec<str>> {
+    if s.abstract_capability is .Some(_) {
+        let _=bad(mut s,e.start,e.end,"standard view adapter requires a closed call: $symbol")
+        return .None
+    }
+    let key=std_view_call_key(s.current_file,s.current,e.start,e.end,symbol)
+    let receipt=s.semantics.std_view_calls.get_view(key) ?? {
+        let _=bad(mut s,e.start,e.end,"standard view adapter has no imported closed call: $symbol")
+        return .None
+    }
+    if receipt.place_args.len()!=e.children.len()-skip {
+        let _=bad(mut s,e.start,e.end,"standard view adapter arity disagrees with syntax: $symbol")
+        return .None
+    }
+    let place_args=receipt.place_args.clone()
+    let args:Vec<str>=[]
+    for i in 0..place_args.len() {
+        let child=e.children[i+skip]
+        let saved=s.borrowed_operand
+        if place_args[i] {s.borrowed_operand=.Some(child)}
+        let rendered=expr(mut s,child,env,"",depth+1)
+        s.borrowed_operand=saved
+        args.push(rendered ?? return .None)
+    }
+    .Some(args)
+}
 priv fn lowered_fallible(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Option<Fallible> {
     if id>=s.source.expressions.len() || depth>192 {return .None}
     let e=s.source.expressions[id].clone()
@@ -1043,6 +1069,11 @@ priv fn lowered_fallible(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Optio
         let a=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
         s.uses_rt=true
         return .Some(Fallible{code:"::heme_rt::made::num::parse_f64(&*($a))",success:"f64",fail_count:1u64})
+    }
+    if numeric_parse_view_rule(symbol) is .Some(rule) {
+        let args=render_std_view_args(mut s,e,skip,symbol,env,depth) ?? return .None
+        s.uses_rt=true
+        return .Some(Fallible{code:lower_numeric_parse(symbol,rule,args),success:rule.rust_result.clone(),fail_count:rule.failures.len()})
     }
     if symbol=="std.Vec.pop" && n==1 && same_failure_set(fail,["std.NotFound"]) && call_mode(s.semantics,s.current,e.start,e.end,0)==.Some("mut") && call_release(s.semantics,s.current,e.start,e.end,0)==.Some("read") {
         let raw=call_arg_type(s.semantics,s.current,e.start,e.end,0) ?? return .None
@@ -1321,24 +1352,14 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
     if picked is .None && target.anchor is .Some(_) && s.canonical.get_view(symbol) is .Some(_) {
         return bad(mut s,e.start,e.end,"checked call target anchor disagrees with source declaration")
     }
-    if text_rule(symbol) is .Some(rule) {
-        let key=text_call_key(s.current_file,s.current,e.start,e.end,symbol)
-        let receipt=s.semantics.text_calls.get_view(key) ??
-            return bad(mut s,e.start,e.end,"text adapter has no imported closed call: $symbol")
-        if s.abstract_capability is .Some(_) || intr!="" || receipt.place_args.len()!=e.children.len()-skip || known_type(s,e,expected)!=rule.rust_result {
-            return bad(mut s,e.start,e.end,"text adapter syntax or result disagrees with checked call: $symbol")
+    if std_view_rule(symbol) is .Some(rule) {
+        if rule.failures.len()!=0 {return bad(mut s,e.start,e.end,"standard failing call requires checked failure handling: $symbol")}
+        if intr!="" || known_type(s,e,expected)!=rule.rust_result {
+            return bad(mut s,e.start,e.end,"standard view adapter syntax or result disagrees with checked call: $symbol")
         }
-        let place_args=receipt.place_args.clone()
-        for i in 0..place_args.len() {
-            let child=e.children[i+skip]
-            let saved=s.borrowed_operand
-            if place_args[i] {s.borrowed_operand=.Some(child)}
-            let rendered=expr(mut s,child,env,"",depth+1)
-            s.borrowed_operand=saved
-            args.push(rendered ?? return .None)
-        }
+        let operands=render_std_view_args(mut s,e,skip,symbol,env,depth) ?? return .None
         if rule.uses_rt {s.uses_rt=true}
-        return lower_text(symbol,args)
+        return lower_std_view(symbol,operands)
     }
     if picked is .Some(di) {
         let d=s.source.declarations[di].clone()

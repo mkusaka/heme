@@ -1,0 +1,38 @@
+/// Numeric parser signatures whose pinned std implementation is also in heme-rt.
+namespace heme_b2r_native
+
+pub fn numeric_parse_view_rule(definition:str) -> Option<StdViewRule> {
+    let signature:(str,str,Vec<str>,bool)=match definition {
+        "std.num.parse_i8" => ("i8","std/parse.blood",["str"],true)
+        "std.num.parse_i16" => ("i16","std/parse.blood",["str"],true)
+        "std.num.parse_i32" => ("i32","std/parse.blood",["str"],true)
+        "std.num.parse_i64" => ("i64","std/parse.blood",["str"],true)
+        "std.num.parse_u8" => ("u8","std/parse.blood",["str"],true)
+        "std.num.parse_u16" => ("u16","std/parse.blood",["str"],true)
+        "std.num.parse_u32" => ("u32","std/parse.blood",["str"],true)
+        "std.num.parse_i64_bytes" => ("i64","std/parse.blood",["[u8]"],true)
+        "std.num.parse_i64_radix" => ("i64","std/parse.blood",["str","u8"],true)
+        "std.num.parse_u64_radix" => ("u64","std/parse.blood",["str","u8"],true)
+        "std.num.parse_bool" => ("bool","std/parse.blood",["str"],false)
+        "std.num.parse_f32" => ("f32","std/parse/float.blood",["str"],false)
+        "std.num.parse_f32_bytes" => ("f32","std/parse/float.blood",["[u8]"],false)
+        "std.num.parse_f64_bytes" => ("f64","std/parse/float.blood",["[u8]"],false)
+        _ => return .None
+    }
+    let (ty,file,args,overflow)=signature
+    let failures:Vec<str>=if overflow {["std.Malformed","std.Overflow"]}else{["std.Malformed"]}
+    .Some(StdViewRule{file,result:ty.clone(),rust_result:ty.clone(),args,failures,uses_rt:true})
+}
+
+pub fn lower_numeric_parse(definition:str,rule:StdViewRule,args:Vec<str>) -> str {
+    // The registry authenticates the definition before deriving the exact
+    // runtime API suffix. Rust FromStr alone does not preserve Blood failures.
+    let method=definition[8..definition.len()].clone()
+    let rendered:Vec<str>=[]
+    for i in 0..args.len() {
+        let ty=rule.args[i]
+        let arg=args[i]
+        rendered.push(if ty=="[u8]" {byte_ref(arg)}else if ty=="str" {"&*($arg)"}else{arg.clone()})
+    }
+    "::heme_rt::made::num::$method(${std.text.join(rendered,", ")})"
+}
