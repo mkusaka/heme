@@ -112,6 +112,13 @@ impl P<bool> {
         // C union overlays the boolean. Do not load those bytes as a Rust bool.
         self.project::<u8>(0).read() & 1 != 0
     }
+
+    pub fn swap_bool(self, other: Self) {
+        let left = self.read_bool();
+        let right = other.read_bool();
+        self.write(right);
+        other.write(left);
+    }
 }
 
 #[cfg(test)]
@@ -139,6 +146,10 @@ mod tests {
         assert!(!field.read_bool());
         slot.write(0xff);
         assert!(field.read_bool());
+        let other = Slot::with(0xfeu8);
+        field.swap_bool(other.ptr().project::<bool>(0));
+        assert_eq!(slot.ptr().read(), 0);
+        assert_eq!(other.ptr().read(), 1);
     }
 
     #[test]
