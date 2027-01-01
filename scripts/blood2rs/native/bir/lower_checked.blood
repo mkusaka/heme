@@ -93,20 +93,15 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     let lu = prog.units[u.row].unit
     let types = lu.unit.types
     let ctx = RustBirPlaceCtx { f, types, site, u, origin: inst.origin, layout }
-    if rust_bir_places_inst(mut out, ctx, inst)? { return }
+    // Solved ownership takes precedence over the legacy opcode, as in native codegen.
+    if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst)? { return }
+    if rust_bir_places_inst(mut out, ctx, inst.op)? { return }
     if rust_bir_sequences_inst(mut out, mut work, prog, ctx, inst.op)? { return }
     if rust_bir_calls_inst(mut out, mut work, prog, ctx, inst.op)? { return }
-    if rust_bir_aggregate_inst(mut out, mut work, u, f, inst.op, site)? { return }
+    if rust_bir_failure_inst(mut out, mut work, prog, ctx, inst)? { return }
+    if rust_bir_values_inst(mut out, mut work, prog, ctx, inst)? { return }
+    if rust_bir_ffi_inst(mut out, prog.target, ctx, inst)? { return }
     if rust_bir_host_inst(mut out, prog.target, types, f, u, inst, mut orders, at)? { return }
-    if rust_bir_scalar_inst(types, f, u, inst, site)? is .Some((dst, code)) {
-        out.push("            r$dst.ptr().write($code);\n")
-        return
-    }
-    if inst.op is .LoadConstDef { dst, def_hash } {
-        let code = rust_bir_load_const(mut work, prog, u, lu, f.reg_types[dst.to_u64()], def_hash, site)?
-        out.push("            r$dst.ptr().write($code);\n")
-        return
-    }
     fail HostRefusal { text: "$site: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
 }
 
@@ -175,10 +170,10 @@ priv fn rust_bir_read_fn(lu: blood.link.LinkUnit, site: str) -> compiler.BirFunc
 
 priv fn rust_bir_fn_gaps(f: compiler.BirFunction) -> Vec<str> {
     let out: Vec<str> = []
-    if f.fails is .Some { out.push("failure ABI") }
+    if rust_bir_failure_gap(f) is .Some(gap) { out.push(move gap) }
     if f.uses_arena { out.push("arena") }
-    if f.budget is .Some { out.push("budget") }
-    if f.export_name is .Some || f.signal_safe { out.push("C export") }
+    if rust_bir_value_gap(f) is .Some(gap) { out.push(move gap) }
+    if rust_bir_ffi_gap(f) is .Some(gap) { out.push(move gap) }
     if f.target_mask != 255u8 || f.target_features != 0u16 { out.push("target override") }
     if !(f.fork_role is .Ordinary) { out.push("fork role") }
     out
