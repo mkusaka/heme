@@ -88,18 +88,7 @@ priv fn bad(mut s: State, a: u64, b: u64, why: str) -> Option<str> {
     .None
 }
 priv fn ident(raw: str) -> Option<str> {
-    if raw == "" { return .None }
-    let a = raw.byte(0)
-    if !(a == '_' || std.text.is_ascii_alpha(a)) { return .None }
-    for i in 1..raw.len() {
-        let b = raw.byte(i)
-        if !(b == '_' || std.text.is_ascii_alpha(b) || std.text.is_ascii_digit(b)) { return .None }
-    }
-    match raw {
-        "self" | "Self" | "super" | "crate" => .None
-        "type" | "match" | "fn" | "move" | "mut" | "ref" | "use" | "mod" | "struct" | "enum" | "impl" | "trait" | "loop" | "for" | "in" | "while" | "if" | "else" | "return" | "break" | "continue" | "const" | "static" | "pub" | "let" | "async" | "await" | "dyn" | "extern" | "unsafe" | "where" | "as" | "yield" | "try" | "gen" => .Some("r#$raw")
-        _ => .Some(raw.clone())
-    }
+    lower_rust_ident(raw)
 }
 priv fn flat(raw: str) -> Option<str> {
     let pieces = std.text.split(raw,".")
@@ -107,7 +96,7 @@ priv fn flat(raw: str) -> Option<str> {
     for p in pieces {
         let n = ident(p) ?? return .None
         if out != "" { out.push("__") }
-        if pieces.len()>1 && n.starts_with("r#") {out.push(n[2..n.len()])} else {out.push(n)}
+        out.push(if pieces.len()>1 {rust_ident_component(n)}else{n.clone()})
     }
     .Some(out)
 }
@@ -152,7 +141,7 @@ priv fn init_names(mut s:State) {
         let full=full_name(d)
         let rn=if base=="" {""} else if counts.get_cloned(base)==.Some(1u64) {base.clone()} else {
             let path=if d.kind=="test" {"test_harness"}else{flat(full) ?? ""}
-            if path=="" {""} else {"b2r_${d.id}__$path"}
+            if path=="" {""} else {"b2r_${d.id}__${rust_ident_component(path)}"}
         }
         s.rust_names.push(rn.clone())
         if !needs_canonical(d) {
@@ -924,9 +913,8 @@ priv fn pinned_math(mut s:State,symbol:str,args:Vec<str>) -> Option<str> {
 priv fn exact_arg(s:State,e:heme_b2r_wire.ExprRow,i:u64,ty:str,mode:str) -> bool {
     call_arg_type(s.semantics,s.current,e.start,e.end,i,call_context(s,e))==.Some(ty.clone()) && call_mode(s.semantics,s.current,e.start,e.end,i,call_context(s,e))==.Some(mode.clone())
 }
-/// Only the exact pure direct source shape used by the current CLI
-/// parse_u64(args[i+1]) may gain a temporary indexed view. All other
-/// existing fallible lowering paths are unchanged.
+/// Identify the indexed place and its enclosing failure default. The
+/// fallback's spelling is not authority for the lifetime of the view.
 priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Vec<Binding>) -> bool {
     if s.abstract_capability is .Some(_) || s.current_is_test || s.wrapping || id>=s.source.expressions.len() ||
        e.kind!="dotcall" || e.name!="parse_u64" || e.children.len()!=2 || e.children[1]!=id ||
@@ -977,8 +965,6 @@ priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Ve
         if root.kind=="block" && root.children.len()==0 && root.tail==.Some(default_expr.id) {tail_default=true}
     }
     let fallback=s.source.expressions[default_expr.children[1]]
-    if fallback.kind!="lit" || fallback.text!="0" && fallback.text!="0u64" ||
-       find_type(s.semantics,s.current,fallback.start,fallback.end)!=.Some("u64") {return false}
     let binding_count=0u64
     for b in env {
         if b.name!=base.name {continue}
@@ -3525,17 +3511,29 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     }
     s.wrapping=has_overflow && d.overflow_mode=="wrap"
     for a in d.attrs {
-        if a!="derive" && a!="budget" && a!="inline" && a!="inline_never" && a!="overflow" {return bad(mut s,d.start,d.end,"unsupported attribute $a")}
+        if a!="derive" && a!="budget" && a!="inline" && a!="inline_never" && a!="overflow" && !(a=="repr" && d.kind=="struct") {return bad(mut s,d.start,d.end,"unsupported attribute $a")}
     }
     let n=rust_name(s,d) ?? return .None
     let vis=if d.private_item {"pub(crate)"} else {"pub"}
     match d.kind {
         "service" => service_signature(mut s,d,n,vis)
         "struct" => {
+            let repr=""
+            let layout=""
+            let header=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end)
+            if d.attrs.any(|a| a=="repr") {
+                let h=header ?? return bad(mut s,d.start,d.end,"repr(C) struct lacks an exact compiler nominal Contract")
+                let names:Vec<str>=[]
+                for f in d.fields {names.push(ident(f.name) ?? return .None)}
+                layout=c_record_assertions(d,s.source.types,h,n,names) ?? return bad(mut s,d.start,d.end,"repr(C) struct needs matching scalar layout and ownership without overrides")
+                repr="#[repr(C)]\n"
+            } else if header is .Some(h) && h.repr is .Some(mode) && mode!="default" {
+                return bad(mut s,d.start,d.end,"compiler struct representation missing from Surface")
+            }
             let attr=derive_attr(mut s,d) ?? return .None
             let f=fields(mut s,d,d.fields,true) ?? return bad(mut s,d.start,d.end,"unsupported struct field")
             let impls=derived_impls(mut s,d,n) ?? return .None
-            .Some("${attr}$vis struct $n { $f }$impls")
+            .Some("$repr${attr}$vis struct $n { $f }$layout$impls")
         }
         "enum" => {
             let attr=derive_attr(mut s,d) ?? return .None

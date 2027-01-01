@@ -1,0 +1,11 @@
+[package]
+name = "blood2rs-compare"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+png = "0.18.1"
+serde_json = "1.0.151"

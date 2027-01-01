@@ -1,0 +1,130 @@
+/// Lower checked failure sets without inspecting fallback spelling.
+namespace heme_b2r_native
+
+priv fn direct_text_site_eq(a:ClosedEffectSite,b:ClosedEffectSite) -> bool {a.id==b.id && a.start==b.start && a.end==b.end}
+priv fn direct_text_term_eq(a:ClosedEffectTerm,b:ClosedEffectTerm) -> bool {
+    if a.block!=b.block || a.kind!="fallible" || a.kind!=b.kind || a.last_op!=b.last_op ||
+       !direct_text_site_eq(a.site,b.site) || a.ok!=b.ok || a.interrupt is .Some(_) || b.interrupt is .Some(_) ||
+       a.raised is .Some(_) || b.raised is .Some(_) || a.catches.len()!=b.catches.len() {return false}
+    let aa=a.last_site ?? return false
+    let bb=b.last_site ?? return false
+    if !direct_text_site_eq(aa,bb) {return false}
+    for i in 0..a.catches.len() {
+        let x=a.catches[i];let y=b.catches[i]
+        if x.row!=y.row || x.error.name!=y.error.name || x.error.slots!=y.error.slots ||
+           x.error.forwarded || y.error.forwarded || x.to!=y.to || x.temp!=y.temp || x.ty!=y.ty {return false}
+    }
+    true
+}
+priv fn direct_text_join_fill(g:NativePlaceGraph,ops:Map<u64,Semantic>,temp:u64,ty:str,start:u64,end:u64,eid:Option<u64>) -> Option<u64> {
+    let uses=local_loan_consumers(ops,temp)
+    if uses.len()!=1 {return .None}
+    let r=ops.get_view(uses[0]) ?? return .None
+    if r.kind!="fill" || r.status!="non_value" || r.start!=start || r.end!=end || r.expr_id!=eid ||
+       r.arg_types!=[ty.clone()] || r.arg_temps!=[.Some(temp)] || r.arg_places!=[.None] || r.arg_uses!=[.None] ||
+       r.arg_locals!=[.None] {return .None}
+    let p=r.target_place ?? return .None
+    if p>=g.place_count || g.places[p].ty!=.Some(ty.clone()) {return .None}
+    let count=0u64
+    for x in g.transfers {
+        if x.op!=uses[0] {continue}
+        if x.kind!="fill" || x.expr_id!=r.expr_id || x.start!=.Some(start) || x.end!=.Some(end) ||
+           x.source_temp!=.Some(temp) || x.target_place!=.Some(p) {return .None}
+        count+=1u64
+    }
+    if count==1u64 {.Some(p)}else{.None}
+}
+/// Default discards each checked failure payload and selects the same
+/// fallback. Verify the closed route and the common result join without
+/// constraining the expression that produces the fallback value.
+priv fn direct_text_default_route(ix:SemanticIndex,file:str,who:str,sites:ParseDirectViewSites,c:Semantic,g:NativePlaceGraph,ops:Map<u64,Semantic>,need_tail_read:bool) -> bool {
+    if sites.outer_start!=sites.call_start || sites.call_end>=sites.fallback_start || sites.fallback_start>=sites.fallback_end ||
+       sites.fallback_end!=sites.outer_end {return false}
+    let key=closure_identity(file,who,c.body)
+    let ts=ix.transient_typed_effects.get_view(key) ?? return false
+    let cs=ix.effect_terms.get_view(key) ?? return false
+    let left:Option<ClosedEffectTerm>=.None
+    let right:Option<ClosedEffectTerm>=.None
+    for t in ts {
+        if t.last_op!=c.operation {continue}
+        if left is .Some(_) {return false}
+        left=.Some(t.clone())
+    }
+    for t in cs {
+        if t.last_op!=c.operation {continue}
+        if right is .Some(_) {return false}
+        right=.Some(t.clone())
+    }
+    let a=left ?? return false
+    let b=right ?? return false
+    if !direct_text_term_eq(a,b) {return false}
+    let last=b.last_site ?? return false
+    if last.id!=c.expr_id || last.start!=.Some(sites.call_start) || last.end!=.Some(sites.call_end) ||
+       !direct_text_site_eq(last,b.site) || b.block>=g.block_count {return false}
+    let slot=c.slot ?? return false
+    let ok=b.ok ?? return false
+    if ok>=g.block_count || ok==b.block {return false}
+    let fs=c.fail_types ?? return false
+    if fs.len()==0 || b.catches.len()!=fs.len() {return false}
+    let join=direct_text_join_fill(g,ops,c.result_temp ?? return false,c.ty,sites.call_start,sites.call_end,c.expr_id) ?? return false
+    let targets=Set.new<u64>()
+    let temps=Set.new<u64>()
+    let payloads=Set.new<u64>()
+    for i in 0..fs.len() {
+        let x=b.catches[i]
+        if x.row!=i+1u64 || x.ty!=fs[i] || x.error.name!=x.ty || x.error.slots!=[slot,i] ||
+           x.to==ok || x.to==b.block || x.to>=g.block_count || !targets.insert(x.to) ||
+           x.temp>=g.temp_count || c.result_temp==.Some(x.temp) || !temps.insert(x.temp) ||
+           cs.any(|t| t.kind=="raise" && t.block==x.to) {return false}
+        let p=direct_text_join_fill(g,ops,x.temp,x.ty,sites.call_start,sites.call_end,c.expr_id) ?? return false
+        if p==join || !payloads.insert(p) {return false}
+    }
+    let fv=direct_text_value(ix,file,who,c.body,sites.fallback_start,sites.fallback_end,c.ty) ?? return false
+    let producer:Option<Semantic>=.None
+    for r in ops.values_view() {
+        if r.start!=sites.fallback_start || r.end!=sites.fallback_end || r.expr_id!=fv.expr_id || r.result_temp is .None {continue}
+        if producer is .Some(_) || r.status!="exact" || r.ty!=c.ty {return false}
+        producer=.Some(r.clone())
+    }
+    let f=producer ?? return false
+    let fp=direct_text_join_fill(g,ops,f.result_temp ?? return false,c.ty,sites.fallback_start,sites.fallback_end,f.expr_id) ?? return false
+    if fp!=join {return false}
+    if !need_tail_read {return true}
+    if g.places[join].root_kind!="temp" || g.places[join].steps.len()!=0 {return false}
+    let dv=direct_text_value(ix,file,who,c.body,sites.outer_start,sites.outer_end,c.ty) ?? return false
+    if dv.expected_ty!=c.ty || dv.expr_id==c.expr_id {return false}
+    // In a nested expression the compiler puts the join read at the
+    // consuming source expression, not necessarily the default's span.
+    let read_id:Option<u64>=.None
+    for u in g.uses {
+        if u.place!=join {continue}
+        if read_id is .Some(_) || u.acquire_op!=u.consumer_op {return false}
+        read_id=.Some(u.consumer_op)
+    }
+    let op=read_id ?? return false
+    let r=ops.get_view(op) ?? return false
+    if sites.tail_default && (op+1u64!=g.op_count || r.start!=sites.outer_start || r.end!=sites.outer_end || r.expr_id!=dv.expr_id) {return false}
+    if r.kind!="read" || r.status!="exact" || r.ty!=c.ty ||
+       r.arg_types!=[c.ty.clone()] || r.modes!=["move"] || r.releases!=["take"] ||
+       r.arg_places!=[.Some(join)] || r.arg_temps!=[.None] || r.arg_locals!=[.None] || r.arg_uses.len()!=1 ||
+       r.arg_lent!=[.None] || r.arg_transient!=[.None] || r.arg_changes!=[.None] || r.result_temp is .None {return false}
+    let uid=r.arg_uses[0] ?? return false
+    if uid>=g.use_count {return false}
+    let u=g.uses[uid]
+    if u.place!=join || u.acquire_op!=op || u.consumer_op!=op || u.how!="move" || u.release!=.Some("take") ||
+       g.uses.any(|v| v.place==join && v.id!=uid) {return false}
+    let reads=0u64
+    let fills=0u64
+    for tr in g.transfers {
+        if tr.target_place==.Some(join) {
+            if tr.kind!="fill" {return false}
+            fills+=1u64
+        }
+        if tr.op!=op {continue}
+        if tr.kind!="read" || tr.expr_id!=r.expr_id || tr.start!=.Some(r.start) ||
+           tr.end!=.Some(r.end) || tr.use_id!=.Some(uid) || tr.result_temp!=r.result_temp {return false}
+        reads+=1u64
+    }
+    reads==1u64 && fills==2u64
+}
+
