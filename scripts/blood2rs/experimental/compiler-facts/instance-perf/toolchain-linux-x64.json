@@ -1,0 +1,65 @@
+{
+  "blood_release": {
+    "sha256": "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b",
+    "url": "https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz"
+  },
+  "debian_archive_base": "https://deb.debian.org/debian/",
+  "debian_packages_amd64": {
+    "clang-19": {
+      "Filename": "pool/main/l/llvm-toolchain-19/clang-19_19.1.7-3+b1_amd64.deb",
+      "SHA256": "bbb74458d782b7792b61b0eed92746df5e6d033778c045cf8c2b3835b7c4efc4",
+      "Version": "1:19.1.7-3+b1"
+    },
+    "libclang-common-19-dev": {
+      "Filename": "pool/main/l/llvm-toolchain-19/libclang-common-19-dev_19.1.7-3+b1_amd64.deb",
+      "SHA256": "4018e40e2d4144fe38c45822e68cca63c1bf6c7872c3073ebb262ad4b2f9b8bc",
+      "Version": "1:19.1.7-3+b1"
+    },
+    "libclang-cpp19": {
+      "Filename": "pool/main/l/llvm-toolchain-19/libclang-cpp19_19.1.7-3+b1_amd64.deb",
+      "SHA256": "a7d2b6df51050834f6ea5c0d5e34869c2298b0bcdaa91eff17ba3db2cd545c47",
+      "Version": "1:19.1.7-3+b1"
+    },
+    "libclang-rt-19-dev": {
+      "Filename": "pool/main/l/llvm-toolchain-19/libclang-rt-19-dev_19.1.7-3+b1_amd64.deb",
+      "SHA256": "0c03a0a8fa37228e2de6c36d02ff0806643885c515a8137d1bcd22e248497cd6",
+      "Version": "1:19.1.7-3+b1"
+    },
+    "libclang1-19": {
+      "Filename": "pool/main/l/llvm-toolchain-19/libclang1-19_19.1.7-3+b1_amd64.deb",
+      "SHA256": "4e7e2a5fe236e280d32fb529350b3c1cfd9410a964629a57ea079a314c45d7a3",
+      "Version": "1:19.1.7-3+b1"
+    },
+    "libllvm19": {
+      "Filename": "pool/main/l/llvm-toolchain-19/libllvm19_19.1.7-3+b1_amd64.deb",
+      "SHA256": "db0d614d61345ca710fb73e75105f1ec6e38898fa7b3aa99fa7eb7d8b0a11d57",
+      "Version": "1:19.1.7-3+b1"
+    },
+    "llvm-19-linker-tools": {
+      "Filename": "pool/main/l/llvm-toolchain-19/llvm-19-linker-tools_19.1.7-3+b1_amd64.deb",
+      "SHA256": "874a0a5cde797cda3e94e9310a0a9958608f526f177637414a8ce9620c804818",
+      "Version": "1:19.1.7-3+b1"
+    },
+    "mold": {
+      "Filename": "pool/main/m/mold/mold_2.37.1+dfsg-1_amd64.deb",
+      "SHA256": "f5ac411a91bf8a2de093b349072ae6b529dffb907dd92456e3871f222bdc5ca0",
+      "Version": "2.37.1+dfsg-1"
+    }
+  },
+  "observed_executable_sha256": {
+    "blood": "988ce52183d0709b86602a9cc49d8a83282b25a636c196c384806868568cba10",
+    "blood-dev": "1809925ae864b24a913be4772cd2534e913ebe08217639799f0ecefb3289908f",
+    "clang": "0a3c55936ac43954fbe4914e6e73b577ca9e35e75d89ef13d3e28c187f41ca1a",
+    "libLLVM.so.19.1": "3523f50f635d2a1ea47518a392451f2854b92823ceaf1345fb806099dd1a3b8a",
+    "mold_available": "1b32f316229b0dc8af1a46c2116370dfada02db6d6cfa34413e9e2200fbaa192"
+  },
+  "observed_versions": {
+    "clang": "19.1.7",
+    "git": "2.56.1",
+    "llvm": "19.1",
+    "mold_available": "2.37.1",
+    "python": "3.12.16"
+  },
+  "platform": "linux-x86_64",
+  "schema": 1
+}

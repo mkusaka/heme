@@ -1,0 +1,99 @@
+--- upstream/prof_auto.c
++++ diagnostic/prof_auto.c
+@@ -37,6 +37,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/time.h>
++#include <sys/mman.h>
+ #include <sys/types.h>
+ #include <sys/wait.h>
+ #include <ucontext.h>
+@@ -58,6 +59,67 @@
+ static _Atomic int g_in_handler = 0;
+ static long g_interval_us = PROF_US_DEFAULT;
+ 
++/* Diagnostic-only additive raw snapshot. The upstream signal collection
++ * and normal report are unmodified. MAP_SHARED preserves already captured
++ * instruction pointers even if an external timeout terminates the target. */
++struct b2r_raw_profile {
++    char magic[8];
++    uint64_t pid;
++    uint64_t interval_us;
++    uint64_t main_base;
++    uint64_t capacity;
++    _Atomic uint64_t completed;
++    _Atomic uint64_t dropped;
++    _Atomic uintptr_t pcs[MAX_S];
++};
++_Static_assert(sizeof(uintptr_t) == 8, "x86_64/aarch64 raw snapshot");
++_Static_assert(offsetof(struct b2r_raw_profile, pcs) == 56, "raw header layout");
++_Static_assert(ATOMIC_LONG_LOCK_FREE == 2, "signal-safe lock-free words");
++static struct b2r_raw_profile *g_b2r_raw = NULL;
++
++static int b2r_main_base(struct dl_phdr_info *info, size_t size, void *data) {
++    (void)size;
++    if (info->dlpi_name == NULL || info->dlpi_name[0] == '\0') {
++        *(uint64_t *)data = (uint64_t)info->dlpi_addr;
++        return 1;
++    }
++    return 0;
++}
++static void b2r_raw_init(void) {
++    const char *path = getenv("B2R_PROFILE_RAW");
++    if (path == NULL || path[0] == '\0') return;
++    int fd = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
++    if (fd < 0) {
++        fprintf(stderr, "b2r raw profiler: cannot open new snapshot: %s\n", strerror(errno));
++        return;
++    }
++    if (ftruncate(fd, (off_t)sizeof(struct b2r_raw_profile)) != 0) {
++        fprintf(stderr, "b2r raw profiler: ftruncate: %s\n", strerror(errno));
++        (void)close(fd);
++        return;
++    }
++    void *map = mmap(NULL, sizeof(struct b2r_raw_profile), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++    (void)close(fd);
++    if (map == MAP_FAILED) {
++        fprintf(stderr, "b2r raw profiler: mmap: %s\n", strerror(errno));
++        return;
++    }
++    struct b2r_raw_profile *p = (struct b2r_raw_profile *)map;
++    p->pid = (uint64_t)getpid();
++    p->interval_us = (uint64_t)g_interval_us;
++    p->main_base = 0;
++    (void)dl_iterate_phdr(b2r_main_base, &p->main_base);
++    p->capacity = MAX_S;
++    atomic_init(&p->completed, 0);
++    atomic_init(&p->dropped, 0);
++    memcpy(p->magic, "B2RSP01", 8);
++    g_b2r_raw = p;
++    /* Do not profile unrelated child processes or reuse the output path. */
++    (void)unsetenv("B2R_PROFILE_RAW");
++    (void)unsetenv("LD_PRELOAD");
++}
++
++
+ static long parse_env_long(const char *name, long def, long lo, long hi) {
+     const char *s = getenv(name);
+     if (s == NULL || s[0] == '\0') {
+@@ -96,6 +158,12 @@
+             pc = (uintptr_t)uc->uc_mcontext.pc;
+ #endif
+             atomic_store_explicit(&g_samples[idx], pc, memory_order_relaxed);
++            if (g_b2r_raw != NULL && pc != 0) {
++                atomic_store_explicit(&g_b2r_raw->pcs[idx], pc, memory_order_release);
++                atomic_fetch_add_explicit(&g_b2r_raw->completed, 1, memory_order_release);
++            }
++        } else if (g_b2r_raw != NULL) {
++            atomic_fetch_add_explicit(&g_b2r_raw->dropped, 1, memory_order_relaxed);
+         }
+     }
+     atomic_fetch_sub_explicit(&g_in_handler, 1, memory_order_release);
+@@ -103,6 +171,7 @@
+ 
+ __attribute__((constructor)) static void prof_init(void) {
+     g_interval_us = parse_env_long("PROF_US", PROF_US_DEFAULT, PROF_US_MIN, PROF_US_MAX);
++    b2r_raw_init();
+ 
+     struct sigaction sa;
+     memset(&sa, 0, sizeof(sa));
