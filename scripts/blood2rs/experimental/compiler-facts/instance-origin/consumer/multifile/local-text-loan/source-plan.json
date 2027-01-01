@@ -1,0 +1,65 @@
+{
+  "actual_v5_and_v6_accepted_build_required_before_static_queries": true,
+  "app_sources": {
+    "loan.blood": "38a930d04e1969ca00f57c3ed3dbdd3bb0a14ce318c2cff60cc91f0ec3cbd4f2",
+    "loan_tests.blood": "f689d9660b7372c70c82c958f3d29ac37e2b81a9ed6629e9f5177ac7e646324d",
+    "package.blood": "35ee785f95ad9e54f357079080c7207d0a24862049a7b0084c9a14220f112041"
+  },
+  "authored_test_name": "app.local indexed text is borrowed until explicit clone and can return owned data",
+  "closed_required_source_files": [
+    "app/loan.blood",
+    "std/vec.blood"
+  ],
+  "closed_root": "app.main",
+  "compiler_pin": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "expected_observations": [
+    {
+      "matches_marker": false,
+      "matches_words": false,
+      "owned": ""
+    },
+    {
+      "matches_marker": false,
+      "matches_words": true,
+      "owned": "a b"
+    },
+    {
+      "matches_marker": true,
+      "matches_words": false,
+      "owned": "雪"
+    }
+  ],
+  "expected_original_input_unchanged": true,
+  "expected_owned_after_lender_scope": "雪",
+  "input_cases": [
+    "",
+    "a b",
+    "雪"
+  ],
+  "negative_source_is_outside_workspace_and_not_typechecked": true,
+  "negative_source_sha256": "d1a64ca93878ac84148c1ca523bf141390527a6a937fc7d584b019ab16142a45",
+  "normal_files": [
+    "app/loan.blood",
+    "app/loan_tests.blood",
+    "std/vec.blood"
+  ],
+  "not_claimed": [
+    "source compiled, parsed, or accepted by any compiler",
+    "native/Blood/Rust test verdict",
+    "native emitter conversion",
+    "whole parse_cli success"
+  ],
+  "required_actual_gate": [
+    "actual source exact and complete solved_concrete graph, typed/checked operation and ownership pairs",
+    "same new local_text_index_loan shape in actual observe (may refuse if source has different compiler loan/drop shape)",
+    "closed direct root cone exact no host/no interrupt; independent source/test static gate before any Blood execution",
+    "actual stock noncached Pure or TargetPure authored test, actual generated Rust test with same input bytes and no host app",
+    "no source edits to force success and no general borrow/whole Switchblade claim"
+  ],
+  "schema": 1,
+  "status": "source_only_fixture_unexecuted",
+  "std_source_count": 681,
+  "std_source_manifest_sha256": "b60123d34de18777a73e9a5a02286b14bcb7f9bc2d7d580e0ae13c150bfccf68",
+  "workspace_manifest_sha256": "68f135ba65ff8d0af1ab948444c745e1dbbdaf90d6ebccad615edac418f9105f",
+  "workspace_source_count": 685
+}

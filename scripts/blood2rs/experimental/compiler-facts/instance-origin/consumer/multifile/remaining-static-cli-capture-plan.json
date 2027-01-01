@@ -1,0 +1,432 @@
+{
+  "new_compiler_invoked_for_this_plan": false,
+  "next_capture_executed": false,
+  "original_frozen_workspace_sha256": "913dcb55782987d8e1cbff91fbcaffc08ad74278b19132eeb3770b427a60128e",
+  "prior_independent_receipt_sha256": "4426eafbefd77dc7b4c084eaad7f1bfcd833ca2dba492403bcb3f808968027cd",
+  "roots": {
+    "cli_open_onboarding": {
+      "actual_depth_limited_unfollowed_anchors": [],
+      "actual_known_Contracts": 10,
+      "actual_reference_rows_traversed": 13,
+      "actual_std_source_anchor_only_rows": 2,
+      "actual_uncaptured_source_anchor_count": 0,
+      "independently_scoped_known_Contracts": 10,
+      "next_exact_local_files": []
+    },
+    "parse_cli": {
+      "actual_depth_limited_unfollowed_anchors": [
+        {
+          "end": 64,
+          "file": "src/settings/app_icon.blood",
+          "kind": "const",
+          "name": "switchblade.DEFAULT_APP_ICON",
+          "source_sha256": "1aa70caf386ca79ba672b45bf291daba64542b2a7de6cc9fae7694a2798b3503",
+          "source_span_sha256": "0e45be71b84b92195d3689955c9ed4ddcd685f87af9d782e750c9f2a863df891",
+          "start": 23
+        },
+        {
+          "end": 399,
+          "file": "src/input/summon_hotkey.blood",
+          "kind": "const",
+          "name": "switchblade.SUMMON_MOD_MASK",
+          "source_sha256": "7ffb34bef9820b2f131df4aa786affcf6dbc3cd0416f60394c49caf45722b3f1",
+          "source_span_sha256": "51d052ac5b3c34a551e9fda55b3f8ee76b07447a7f54fa62343670e581233a57",
+          "start": 325
+        },
+        {
+          "end": 1001,
+          "file": "src/input/summon_hotkey.blood",
+          "kind": "fn",
+          "name": "switchblade.summon_normalize_layout_ascii",
+          "source_sha256": "7ffb34bef9820b2f131df4aa786affcf6dbc3cd0416f60394c49caf45722b3f1",
+          "source_span_sha256": "58ecdd3b5ccacb4a4a2a9c846925cdc46f416262d704aa587538191047ac663f",
+          "start": 401
+        }
+      ],
+      "actual_known_Contracts": 41,
+      "actual_reference_rows_traversed": 279,
+      "actual_std_source_anchor_only_rows": 21,
+      "actual_uncaptured_source_anchor_count": 23,
+      "independently_scoped_known_Contracts": 21,
+      "next_exact_local_files": [
+        {
+          "file": "src/host/host_surface.blood",
+          "source_anchors": [
+            {
+              "end": 18734,
+              "kind": "const",
+              "name": "switchblade.SUMMON_KEY_DOUBLE_TAP",
+              "reason": "not_reported_file",
+              "source_sha256": "307321e45987454049937cfffa5c999ac44fbaafdc9fe56ab85b35bd7e0bbb9c",
+              "source_span_sha256": "1c3c357d3cba57e6bb69a14af9779820f998f2030fd9d174226ff3386d5866c2",
+              "start": 18516
+            }
+          ]
+        },
+        {
+          "file": "src/input/hotkeys.blood",
+          "source_anchors": [
+            {
+              "end": 8312,
+              "kind": "fn",
+              "name": "switchblade.hotkey_chord_for",
+              "reason": "not_reported_file",
+              "source_sha256": "7b6b7d815604f05cd87a8de9d181e603bbedacd915b0acd64ed7919792a8d937",
+              "source_span_sha256": "536eece53973c3e4743a804c6ce0cbce92295ef216346cba08faf9390e3aaf6a",
+              "start": 7221
+            },
+            {
+              "end": 8581,
+              "kind": "fn",
+              "name": "switchblade.hotkey_is_single_mod",
+              "reason": "not_reported_file",
+              "source_sha256": "7b6b7d815604f05cd87a8de9d181e603bbedacd915b0acd64ed7919792a8d937",
+              "source_span_sha256": "9a7426fa1e65158e56ae9a02ea353143c0f821a92ae8603e649ad2adb1a117ed",
+              "start": 8314
+            },
+            {
+              "end": 3579,
+              "kind": "fn",
+              "name": "switchblade.hotkey_special_canon_keycode",
+              "reason": "not_reported_file",
+              "source_sha256": "7b6b7d815604f05cd87a8de9d181e603bbedacd915b0acd64ed7919792a8d937",
+              "source_span_sha256": "5c05901ccbb6af2f4f8a80b4087937809668296406b970cbc26cc24e67880e99",
+              "start": 2193
+            }
+          ]
+        },
+        {
+          "file": "src/search/search.blood",
+          "source_anchors": [
+            {
+              "end": 812,
+              "kind": "fn",
+              "name": "switchblade.find_sub_from",
+              "reason": "not_reported_file",
+              "source_sha256": "20148001c7d9cd6c17de664fd6fd72b0777bd611fef5b60504aa8a26671b8f6c",
+              "source_span_sha256": "1dbf1fbd0f44e6c654274dd8e4ec2bc320387d07d729dcf04107cb0b7fa411b3",
+              "start": 539
+            }
+          ]
+        },
+        {
+          "file": "src/ui/ui_events.blood",
+          "source_anchors": [
+            {
+              "end": 143,
+              "kind": "const",
+              "name": "switchblade.MOD_CMD",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "04f3c97558f471cd436b4d01587fc6c833b788fe2463ff9235514fd50163e680",
+              "start": 116
+            },
+            {
+              "end": 201,
+              "kind": "const",
+              "name": "switchblade.MOD_ALT",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "8573b1fac403e07cfc6daf3117bef4d1317d8039331fce87116f1e25254d000c",
+              "start": 174
+            },
+            {
+              "end": 230,
+              "kind": "const",
+              "name": "switchblade.MOD_CTRL",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "e78fb81117bd00ff61e42b1c50ec48af592ce95909b8f7cb1f7e71b44d3f09aa",
+              "start": 202
+            },
+            {
+              "end": 173,
+              "kind": "const",
+              "name": "switchblade.MOD_SHIFT",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "08b59b3e6ebff1d265e86d0de520bdac788ee03afe45cb00869ee28be7a313ec",
+              "start": 144
+            },
+            {
+              "end": 552,
+              "kind": "const",
+              "name": "switchblade.MOD_HYPER",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "7a509b415aff1fe0b4a3534220f54e104dea727ff829ab913d870abb5257d774",
+              "start": 402
+            },
+            {
+              "end": 588,
+              "kind": "const",
+              "name": "switchblade.KEYCODE_SPACE",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "b918267a0759606530304486f58603ba1eb5109e5e93b19f2ddb879c00a5ff09",
+              "start": 554
+            },
+            {
+              "end": 900,
+              "kind": "const",
+              "name": "switchblade.KEY_LEFT",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "e5b38d71d0286eed6bb294efe0559517cee28d14dc0ff5a350a3848aff8c9328",
+              "start": 868
+            },
+            {
+              "end": 934,
+              "kind": "const",
+              "name": "switchblade.KEY_RIGHT",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "f9b1060ce765d552e41cce56d1cff70121bd875b169bf23d2d97fa49b7242e6b",
+              "start": 901
+            },
+            {
+              "end": 834,
+              "kind": "const",
+              "name": "switchblade.KEY_UP",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "130ef334da90855ea3d0f23f9e493a225e9c270567b1aeb0140c7fd21cd558c2",
+              "start": 804
+            },
+            {
+              "end": 867,
+              "kind": "const",
+              "name": "switchblade.KEY_DOWN",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "44ae8e8c7b65b07f772dad0a8c9bbaf58193254f839147840983e36045a360cf",
+              "start": 835
+            },
+            {
+              "end": 735,
+              "kind": "const",
+              "name": "switchblade.KEY_RETURN",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "ceaa1a3f70781cb9990efd662cf7dbc045e3e0065f35645ea0654a18626d3242",
+              "start": 704
+            },
+            {
+              "end": 803,
+              "kind": "const",
+              "name": "switchblade.KEY_BACKSPACE",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "03d8bcd3dfb68fe4f7d99e143abf69c8e021b5a73079195eed3b0059e4fc9932",
+              "start": 768
+            },
+            {
+              "end": 969,
+              "kind": "const",
+              "name": "switchblade.KEY_DELETE",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "7b3cdeaed96406e025592c6f913e805a8c7693b4fafcaf93015a09e3d8d1210b",
+              "start": 935
+            },
+            {
+              "end": 1002,
+              "kind": "const",
+              "name": "switchblade.KEY_HOME",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "d6af86dbbec5f10b6f69e7b2f2f2c45da26a8c90460e2624817dbab043db7d51",
+              "start": 970
+            },
+            {
+              "end": 1034,
+              "kind": "const",
+              "name": "switchblade.KEY_END",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "b44d2ec2c87f3ff430ac486597117d151c607758c6bda4cd398be7d055e74ece",
+              "start": 1003
+            },
+            {
+              "end": 1069,
+              "kind": "const",
+              "name": "switchblade.KEY_PAGEUP",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "b997273fc5259c85f606a6917ef0b0103cb99ffcc7f1ccdfcb83d28e7f035277",
+              "start": 1035
+            },
+            {
+              "end": 1106,
+              "kind": "const",
+              "name": "switchblade.KEY_PAGEDOWN",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "20d9e63109682966d62d3111702c5859334e5d6ae35144bf34508a564a4d97b3",
+              "start": 1070
+            },
+            {
+              "end": 1137,
+              "kind": "const",
+              "name": "switchblade.KEY_F1",
+              "reason": "not_reported_file",
+              "source_sha256": "c054439352e642266e13f70f5516bc01ecc6996de0bb99c94a2b5e7b215d7c4a",
+              "source_span_sha256": "656b44608df5b0b733e1673361e3adfa2e915f1d1afd5e664386e0ccd8ecbe11",
+              "start": 1107
+            }
+          ]
+        }
+      ]
+    },
+    "proof_settings_page": {
+      "actual_depth_limited_unfollowed_anchors": [],
+      "actual_known_Contracts": 3,
+      "actual_reference_rows_traversed": 24,
+      "actual_std_source_anchor_only_rows": 1,
+      "actual_uncaptured_source_anchor_count": 12,
+      "independently_scoped_known_Contracts": 3,
+      "next_exact_local_files": [
+        {
+          "file": "src/chat/app_ai_model.blood",
+          "source_anchors": [
+            {
+              "end": 1030,
+              "kind": "struct",
+              "name": "switchblade.AiModelEditor",
+              "reason": "not_reported_file",
+              "source_sha256": "5c2f095b6997ba70594869d5887f692b825a797ff524ed329d7f08e036a78fa3",
+              "source_span_sha256": "59971c81bf56a8f9e99e1886e14b465ce11a3cbeb89819220f3548b08e947cf8",
+              "start": 638
+            },
+            {
+              "end": 1484,
+              "kind": "fn",
+              "name": "switchblade.AiModelEditor.open",
+              "reason": "not_reported_file",
+              "source_sha256": "5c2f095b6997ba70594869d5887f692b825a797ff524ed329d7f08e036a78fa3",
+              "source_span_sha256": "0903d702a17f59921d32638449fde06a60ec52b1530e63e941281a04eb542b66",
+              "start": 1340
+            },
+            {
+              "end": 1338,
+              "kind": "struct",
+              "name": "switchblade.OcUrlEditor",
+              "reason": "not_reported_file",
+              "source_sha256": "5c2f095b6997ba70594869d5887f692b825a797ff524ed329d7f08e036a78fa3",
+              "source_span_sha256": "b3e906c9871c71066023bb70ba00fd55baa490e8f28bd6081259439de98d6c84",
+              "start": 1032
+            }
+          ]
+        },
+        {
+          "file": "src/input/hyperkey.blood",
+          "source_anchors": [
+            {
+              "end": 1004,
+              "kind": "struct",
+              "name": "switchblade.HyperkeyConfig",
+              "reason": "not_reported_file",
+              "source_sha256": "a9e9079df1242f6352bb3c634d3ef9d0720693e0909f8c1a60cd6e26b124171b",
+              "source_span_sha256": "b1bfcdfaae6832e7dbfa0ac893ef85b9af664f0e12500819e781639877ed1ede",
+              "start": 699
+            },
+            {
+              "end": 697,
+              "kind": "enum",
+              "name": "switchblade.HyperkeyQuick",
+              "reason": "not_reported_file",
+              "source_sha256": "a9e9079df1242f6352bb3c634d3ef9d0720693e0909f8c1a60cd6e26b124171b",
+              "source_span_sha256": "459f2423623b8c45696b21fab73ede49038ac5ed34542f399167913ba9487009",
+              "start": 619
+            },
+            {
+              "end": 1188,
+              "kind": "enum",
+              "name": "switchblade.HyperkeyStatus",
+              "reason": "not_reported_file",
+              "source_sha256": "a9e9079df1242f6352bb3c634d3ef9d0720693e0909f8c1a60cd6e26b124171b",
+              "source_span_sha256": "6399d469681dd3e6f1fbfddb23f80f8d4e81a8bc10c8b69067e6d70487199219",
+              "start": 1006
+            },
+            {
+              "end": 617,
+              "kind": "enum",
+              "name": "switchblade.HyperkeyKey",
+              "reason": "not_reported_file",
+              "source_sha256": "a9e9079df1242f6352bb3c634d3ef9d0720693e0909f8c1a60cd6e26b124171b",
+              "source_span_sha256": "25ce34305b3be21ede8f4a95d3d9786b17741b35a24a7de38b461b4685864003",
+              "start": 546
+            },
+            {
+              "end": 13633,
+              "kind": "fn",
+              "name": "switchblade.hyperkey_status_note",
+              "reason": "not_reported_file",
+              "source_sha256": "a9e9079df1242f6352bb3c634d3ef9d0720693e0909f8c1a60cd6e26b124171b",
+              "source_span_sha256": "2e835af856589a4b9060ba900ddee707f3570630e2c9858b3a83b909340d0ad4",
+              "start": 12847
+            }
+          ]
+        },
+        {
+          "file": "src/search/aliases.blood",
+          "source_anchors": [
+            {
+              "end": 1558,
+              "kind": "struct",
+              "name": "switchblade.AliasListItem",
+              "reason": "not_reported_file",
+              "source_sha256": "3763dd662ecdf8563a037c22ef1ab2115b7d6680aaba3dabd890f8072fc00bfb",
+              "source_span_sha256": "e454b6c848725c819205f9da314ea84731fdd04f3f2ca97e53b2d4048d85d417",
+              "start": 1326
+            }
+          ]
+        },
+        {
+          "file": "src/search/fallbacks.blood",
+          "source_anchors": [
+            {
+              "end": 1226,
+              "kind": "struct",
+              "name": "switchblade.FallbackItem",
+              "reason": "not_reported_file",
+              "source_sha256": "d2d219e5ebb27fe1819b219817b95881f928e0bc73cd3c456a593915c8b78184",
+              "source_span_sha256": "0a2d9bae3a0a5ef6028b4ccf10fec3dec1b1a5d3337efabcc7acdeb89340b8ad",
+              "start": 984
+            }
+          ]
+        },
+        {
+          "file": "src/settings/app_settings_apps.blood",
+          "source_anchors": [
+            {
+              "end": 586,
+              "kind": "struct",
+              "name": "switchblade.AppListItem",
+              "reason": "not_reported_file",
+              "source_sha256": "461749b8bfb18548b49584ea077add77c3daa4ee81b0a44bf193163d0def680f",
+              "source_span_sha256": "6234dbfaeefb7f3a07a2cf64e6de37855ff69c937f6395f8762b8a8538ec6d62",
+              "start": 305
+            }
+          ]
+        },
+        {
+          "file": "src/settings/settings_groups.blood",
+          "source_anchors": [
+            {
+              "end": 373,
+              "kind": "enum",
+              "name": "switchblade.SettingsGroup",
+              "reason": "not_reported_file",
+              "source_sha256": "de2e37d7a5ef13a41b9dd2cc032ea3c6e10642e4e72b0b76da0db05340e260de",
+              "source_span_sha256": "1d5d5c17c63d720515580fb02425ff0b0e86ca9cd5be81932b92e02f550f1cd7",
+              "start": 224
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "schema": "blood2rs-remaining-static-cli-capture-plan-v1",
+  "scope": "actual depth-3 original source reference frontier; no new body or application coverage"
+}

@@ -1,0 +1,61 @@
+{
+  "actual_runtime_lock_sha256": "f85324b887584fc598dbcc410e9940450d3419cdcadd763b2102219799199aae",
+  "actual_rust_tests_passed": 13,
+  "host_or_app_executed": false,
+  "original_Blood_same_inputs_executed_here": false,
+  "real_heme_rt_artifact_sha256": "445507dc3e70e62e8e98116ef9c450eb086045b1e41c2e5e16c66c1c4eebf5b6",
+  "results": {
+    "accent_preset": {
+      "actual_rust_tests_passed": 2,
+      "generated_sha256": "0717d2270c6b92952a08bd00073ac721f94151dc5de58da1a3081033e080ca81",
+      "input_count": 47,
+      "test_crate_sha256": "411d80c5bf29602c541ac95f85b962978e6759cee3629ba30d4a95eeb361b8bb"
+    },
+    "cli_usage": {
+      "actual_rust_tests_passed": 1,
+      "generated_sha256": "ea99be3f18ceb9eef5dfcecd0218448198710a38d53539ba70a75121d3edce4f",
+      "input_count": 1,
+      "test_crate_sha256": "911e3ac0f3efaaa6538b9c85e01b0f76f613e4b2feb306e764a60fbb09125f8a"
+    },
+    "glass_preset": {
+      "actual_rust_tests_passed": 2,
+      "generated_sha256": "bacd2e629c3d771cbd9197400d8f18222c2e52ad9862699ed082ed4fda4a050c",
+      "input_count": 122,
+      "test_crate_sha256": "322e069bcd6dfc0c022738d3fd2a95caf07c0ca7ef7b2e95f69dee5ccaecdc1c"
+    },
+    "onboarding_authored": {
+      "actual_rust_tests_passed": 5,
+      "generated_sha256": "3eb5e6be27585776a6df474df9a7f7417d66bd1036957177f385ca0e54b7426d",
+      "input_count": 265,
+      "test_crate_sha256": "3eb5e6be27585776a6df474df9a7f7417d66bd1036957177f385ca0e54b7426d"
+    },
+    "parse_mode_arg": {
+      "actual_rust_tests_passed": 1,
+      "generated_sha256": "e72d4c330a6d0aad39853932c2f09658b65703baee0bd242c73c88229058dab5",
+      "input_count": 110,
+      "test_crate_sha256": "3f155a9122d84d6a938a8591873f669adc77b60b2894b80842a94d7b7c557108"
+    },
+    "proof_card": {
+      "actual_rust_tests_passed": 1,
+      "generated_sha256": "a5f071aaf3e3f26a1be6c93b61dcf911b607243dee3f756cc5b25da1fb93b5c5",
+      "input_count": 16,
+      "test_crate_sha256": "333554fd8076efca99ce1537cb6490fed74b1c8d9a19d75c27688daba1cbe647"
+    },
+    "startup_wants_cmd_space": {
+      "actual_rust_tests_passed": 1,
+      "generated_sha256": "356e8fc786c7c3ef6fa1d276c04617e3cd8a115c0d21b68710832b95c2708167",
+      "input_count": 180,
+      "test_crate_sha256": "dc52044be09557ad897d0bc562fe04bdf4ac50e1655bbfe1ce3388467d4e38a9"
+    }
+  },
+  "run_id": 53129899073,
+  "runtime_job": 164523806652,
+  "runtime_replaced": false,
+  "runtime_result": "success",
+  "rust_version": "1.100.1",
+  "schema": "blood2rs-seven-sample-ci-observed-v1",
+  "source_and_guard_result": "success",
+  "source_archive_sha256": "987182fb22da1a4a8262cce0e5c6aace2da771b8bb54fef1b7e7119c2649bcd1",
+  "source_commit": "0a933f6d12ebfdcdf740e7e7d2c3491eb92e4cab5c17f64fe471fe40219955f3",
+  "source_job": 164523806447
+}

@@ -1,0 +1,560 @@
+diff --git a/emit.blood b/emit.blood
+index d877af682615a262313a9ad29d5605fa01d64f1b..e58fd2f4f240d2e62428a55c37037975feb9e7fa 100644
+--- a/emit.blood
++++ b/emit.blood
+@@ -737,6 +737,10 @@ priv fn path_expr(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, exp
+         if b.name==e.name {
+             let n=ident(e.name) ?? return .None
+             if b.mode=="mutcopy" || b.mode=="refcopy" { return .Some("(*$n)") }
++            if b.mode=="loanedstr" {
++                if expected!="" && expected!="&str" {return bad(mut s,e.start,e.end,"checked local text loan cannot escape as owned value")}
++                return .Some(n)
++            }
+             if b.mode=="strview" && expected=="String" { return .Some("$n.to_owned()") }
+             if b.mode=="borrowedstr" {
+                 if expected=="String" {
+@@ -777,6 +781,92 @@ priv fn path_expr(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, exp
+     }
+     bad(mut s,e.start,e.end,"unresolved value ${e.name}")
+ }
++/// A local text loan is admitted only from actual ordinary checked
++/// ownership plus a complete, source-exact lexical use inventory. This
++/// subset never treats every non-Copy element/index as a borrow.
++priv fn local_text_index_let(s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>) -> bool {
++    if s.abstract_capability is .Some(_) || s.current_is_test || e.kind!="let" || e.ty is .Some(_) || e.children.len()!=2 {return false}
++    let init=s.source.expressions[e.children[0]]
++    if init.kind!="index" || init.children.len()!=2 || !checked_text_index(s.semantics,s.current,init.start,init.end) {return false}
++    let base=s.source.expressions[init.children[0]]
++    let index=s.source.expressions[init.children[1]]
++    let scope=s.source.expressions[e.children[1]]
++    if base.kind!="path" || index.kind!="path" || base.name==e.name || index.name==e.name || base.name==index.name {return false}
++    if find_type(s.semantics,s.current,base.start,base.end)!=.Some("std.Vec<str>") ||
++       find_type(s.semantics,s.current,index.start,index.end)!=.Some("u64") {return false}
++    let source_fn:Option<heme_b2r_wire.Decl>=.None
++    for d in s.source.declarations {
++        if d.kind=="fn" && !needs_canonical(d) && full_name(d)==s.current && d.origin_file==s.current_file {
++            if source_fn is .Some(_) {return false}
++            source_fn=.Some(d.clone())
++        }
++    }
++    let d=source_fn ?? return false
++    if d.generic_count!=0 || d.has_needs || d.has_fails || d.has_contracts || d.from_clause is .Some(_) ||
++       e.start<d.start || e.end>d.end || init.start<d.start || init.end>scope.start || scope.end>e.end {return false}
++    let owner_param:Option<u64>=.None
++    for i in 0..d.params.len() {
++        let p=d.params[i]
++        if p.name==e.name {return false}
++        if p.name!=base.name {continue}
++        if p.mode!="view" || owner_param is .Some(_) {return false}
++        owner_param=.Some(i)
++    }
++    let param=owner_param ?? return false
++    // The actual emitter environment must contain that immutable view
++    // Vec parameter, not a local with its text spelling.
++    let binding_count=0u64
++    for b in env {
++        if b.name!=base.name {continue}
++        if b.mode!="ref" || b.ty!="Vec<String>" {return false}
++        binding_count+=1u64
++    }
++    if binding_count!=1u64 {return false}
++    let path_ids=Set.new<u64>()
++    for x in s.source.expressions {
++        if x.start<d.start || x.end>d.end {continue}
++        if x.kind=="let" && x.id!=e.id && (x.name==base.name || x.name==e.name) {return false}
++        if x.closure_params.any(|p| p.name==base.name || p.name==e.name) || x.inits.any(|p| p.name==base.name || p.name==e.name) {return false}
++        if x.start>=scope.start && x.end<=scope.end && x.kind=="closure" {return false}
++        if x.kind!="path" || x.name!=e.name {continue}
++        if x.start<scope.start || x.end>scope.end || !path_ids.insert(x.id) {return false}
++    }
++    for p in s.source.patterns {
++        if p.start>=d.start && p.end<=d.end && (p.name==base.name || p.name==e.name) {return false}
++    }
++    if path_ids.len()==0 {return false}
++    let seen=Set.new<u64>()
++    let uses:Vec<LocalTextLoanUseSite>=[]
++    // The selected borrower paths may not also be referenced through
++    // hidden expression fields, another declaration, or a second parent.
++    for q in s.source.declarations {
++        if q.root is .Some(r) && path_ids.contains(r) {return false}
++        if q.fields.any(|f| f.default_value is .Some(r) && path_ids.contains(r)) {return false}
++    }
++    for parent in s.source.expressions {
++        if parent.tail is .Some(tail_id) && path_ids.contains(tail_id) || parent.extra is .Some(extra_id) && path_ids.contains(extra_id) {return false}
++        if parent.fields.any(|f| path_ids.contains(f.value)) || parent.inits.any(|f| path_ids.contains(f.value)) ||
++           parent.arms.any(|a| path_ids.contains(a.body) || a.guard is .Some(r) && path_ids.contains(r)) ||
++           parent.pieces.any(|p| p.value is .Some(r) && path_ids.contains(r)) {return false}
++        for i in 0..parent.children.len() {
++            let id=parent.children[i]
++            if !path_ids.contains(id) {continue}
++            if parent.start<scope.start || parent.end>scope.end || !seen.insert(id) {return false}
++            let x=s.source.expressions[id]
++            let kind=if parent.kind=="binary" && parent.children.len()==2 && parent.text=="==" {"comparison_eq"}
++                else if parent.kind=="binary" && parent.children.len()==2 && parent.text=="!=" {"comparison_ne"}
++                else if parent.kind=="dotcall" && parent.name=="clone" && parent.children.len()==1 {"explicit_copy"}
++                else if (parent.kind=="call" && i>0u64 || parent.kind=="dotcall") && parent.name!="clone" {"transient_view"}
++                else{return false}
++            uses.push(LocalTextLoanUseSite{start:x.start,end:x.end,parent_start:parent.start,parent_end:parent.end,kind})
++        }
++    }
++    if seen.len()!=path_ids.len() {return false}
++    checked_local_text_index_loan(s.semantics,s.current_file,s.current,LocalTextLoanSites{
++        start:init.start,end:init.end,index_start:index.start,index_end:index.end,scope_start:scope.start,scope_end:scope.end,
++        owner:base.name.clone(),index_name:index.name.clone(),holder:e.name.clone(),owner_param:param,uses})
++}
++
+ priv fn source_place(s:State,id:u64,depth:u64) -> bool {
+     if id>=s.source.expressions.len() || depth>128 {return false}
+     let e=s.source.expressions[id]
+@@ -789,7 +879,7 @@ priv fn borrowed_root(s:State,id:u64,env:Vec<Binding>,depth:u64) -> bool {
+     if e.kind=="path" {
+         for i in 0..env.len() {
+             let b=env[env.len()-1-i]
+-            if b.name==e.name {return b.mode=="ref" || b.mode=="mutref" || b.mode=="strview" || b.mode=="borrowedstr" || b.mode=="refcopy"}
++            if b.name==e.name {return b.mode=="ref" || b.mode=="mutref" || b.mode=="strview" || b.mode=="borrowedstr" || b.mode=="loanedstr" || b.mode=="refcopy"}
+         }
+     }
+     if (e.kind=="field" || e.kind=="index" || e.kind=="slice") && e.children.len()>0 {
+@@ -2484,13 +2574,15 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
+             if owner_refill_expr(mut s,e,env,expected,depth+1) is .Some(code) {return .Some(code)}
+             let name=ident(e.name) ?? return .None
+             let init=s.source.expressions[c[0]].clone()
+-            let ty=if e.ty is .Some(t) {rust_ty(mut s,t,0) ?? return .None}
++            let local_text_loan=local_text_index_let(s,e,env)
++            let ty=if local_text_loan {"&str"}
++                else if e.ty is .Some(t) {rust_ty(mut s,t,0) ?? return .None}
+                 else if init.kind=="slice" && find_intrinsic(s.semantics,s.current,init.start,init.end)==.Some("str_slice") {"&str"}
+                 else if init.kind=="field" && init.children.len()==1 && borrowed_root(s,init.children[0],env,0) && known_type(s,init,"")=="String" && exact_read_release(s.semantics,s.current,init.start,init.end,"str","read") {"&str"}
+                 else {value_type(s,c[0],env)}
+             let v=expr(mut s,c[0],env,ty,depth+1) ?? return .None
+             let local=env.clone()
+-            local.push(Binding{name:e.name.clone(),ty:ty.clone(),mode:if ty=="&str" {"strview"}else{"value"}})
++            local.push(Binding{name:e.name.clone(),ty:ty.clone(),mode:if local_text_loan {"loanedstr"}else if ty=="&str" {"strview"}else{"value"}})
+             let body=expr(mut s,c[1],local,expected,depth+1) ?? return .None
+             let anno=if ty=="" {""} else {": $ty"}
+             .Some("{ let mut $name$anno = $v; $body }")
+diff --git a/semantics.blood b/semantics.blood
+index fc056e91d5041538b78d26e5718bbe550c0724b5..f1c43919121a84cb3b5ae544d2edc5f39fb2ed1a 100644
+--- a/semantics.blood
++++ b/semantics.blood
+@@ -28,11 +28,15 @@ pub struct Semantic {
+     pub arg_uses: Vec<Option<u64>> = []
+     pub arg_lent: Vec<Option<bool>> = []
+     pub arg_transient: Vec<Option<bool>> = []
++    pub arg_changes: Vec<Option<u64>> = []
+     pub result_temp: Option<u64> = .None
+     pub target_local: Option<u64> = .None
++    pub target_place: Option<u64> = .None
+     /// Actual compiler call failure set. None means absent/unresolved, not no failures.
+     pub fail_types: Option<Vec<str>> = .None
+     pub intrinsic: str
++    pub intrinsic_deterministic:Option<bool>=.None
++    pub intrinsic_total:Option<bool>=.None
+     pub status: str
+     pub modes: Vec<str> = []
+     pub arg_count: Option<u64> = .None
+@@ -76,6 +80,8 @@ pub struct SemanticIndex {
+     pub place_graphs: Map<str,NativePlaceGraph> = Map.new<str,NativePlaceGraph>()
+     /// Actual closed lifetime ownership, retained only for source view returns.
+     pub view_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
++    /// Only exact solved-concrete ordinary local text loan candidates.
++    pub local_text_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
+     pub nominal_headers: Map<str,NominalHeader> = Map.new<str,NominalHeader>()
+     pub enum_default_source_literals: Set<str> = Set.new<str>()
+     pub scalar_const_source_tokens: Set<str> = Set.new<str>()
+@@ -149,18 +155,19 @@ priv fn load_rows(doc: std.json.Value, key: str, file: str, src:str, bias:u64, m
+         let arg_uses:Vec<Option<u64>>=[]
+         let arg_lent:Vec<Option<bool>>=[]
+         let arg_transient:Vec<Option<bool>>=[]
++        let arg_changes:Vec<Option<u64>>=[]
+         let count:Option<u64>=.None
+         if (try item.get("args")).ok() is .Some(args) && args is .List{items:actual} {
+             count=.Some(actual.len())
+             for arg in actual.view_of() {
+                 modes.push(jstr(arg,"mode"));releases.push(jstr(arg,"release"));arg_types.push(jstr(arg,"ty"))
+                 arg_locals.push(jnum(arg,"local"));arg_temps.push(jnum(arg,"temp"));arg_places.push(jnum(arg,"place"));arg_uses.push(jnum(arg,"use_id"))
+-                arg_lent.push(if (try arg.get("lent")).ok() is .Some(v) {v.as_bool()}else{.None});arg_transient.push(if (try arg.get("transient")).ok() is .Some(v) {v.as_bool()}else{.None})
++                arg_lent.push(if (try arg.get("lent")).ok() is .Some(v) {v.as_bool()}else{.None});arg_transient.push(if (try arg.get("transient")).ok() is .Some(v) {v.as_bool()}else{.None});arg_changes.push(jnum(arg,"changes"))
+             }
+         }
+         ix.rows.push_entry(a+bias, Semantic {
+             file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
+-            callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), status, modes, releases, arg_count:count,
++            callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"), status, modes, releases, arg_count:count,
+             literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
+         })
+         ix.count+=1
+@@ -517,6 +524,7 @@ pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,sr
+         if present {
+             let key=caller_identity(source.file,who)
+             let _=ix.callers.insert(key.clone())
++            retain_local_text_ownership(doc,source,who,mut ix)
+             if view_return && (try doc.get("place_graphs")).is_ok() {
+                 let ownership=(try std.json.decode<NativeOwnership>(std.json.encode(item))).ok() ?? return false
+                 if ix.view_ownership.get_view(key) is .Some(_) {return false}
+@@ -1773,6 +1781,365 @@ priv fn load_place_graphs(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:Se
+     true
+ }
+ 
++/// Retain ordinary local text ownership only for an exact source-backed,
++/// solved concrete function which has a view Vec<str> parameter. This
++/// additive registry never promotes legacy/value/template Access rows.
++priv fn retain_local_text_ownership(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,who:str,mut ix:SemanticIndex) {
++    let file=source.file
++    let key=caller_identity(file,who)
++    let h=ix.headers.get_view(key) ?? return
++    if h.kind!="fn" || h.generic_count!=0 || h.needs.len()!=0 || h.fails.len()!=0 ||
++       !(h.from_rows is .Some(fs) && fs.len()==0) ||
++       !h.params.any(|p| p.mode=="view" && p.ty=="std.Vec<str>") {return}
++    let n=0u64
++    for d in source.declarations {
++        if d.kind=="fn" && !needs_canonical(d) && full_name(d)==who && h.start<=d.start && h.end==d.end &&
++           d.generic_count==0 && d.from_clause is .None && !d.has_needs && !d.has_fails && !d.has_contracts {n+=1u64}
++    }
++    if n!=1u64 {return}
++    // The pinned standard Vec layout is one items: buf<T> field.
++    // Exact contract-slot and typed-slot item anchors are both required;
++    // a name/suffix or arbitrary user Vec definition is not authority.
++    let cs=ix.contract_slots.get_view(key) ?? return
++    let ts=ix.targets.get_view(key) ?? return
++    let vec_slot:Option<u64>=.None
++    for a in cs {
++        if a.name!="std.Vec" {continue}
++        if vec_slot is .Some(_) || a.kind!="struct" || a.file!="std/vec.blood" || a.start!=6491u64 || a.end!=6544u64 {return}
++        vec_slot=.Some(a.slot)
++    }
++    let slot=vec_slot ?? return
++    let anchors=0u64
++    for a in ts {
++        if a.name!="std.Vec" {continue}
++        if a.slot!=slot || a.kind!="struct" || a.file!="std/vec.blood" || a.start!=6491u64 || a.end!=6544u64 {return}
++        anchors+=1u64
++    }
++    if anchors!=1u64 {return}
++    let access=(try doc.get("access_body_kinds")).ok() ?? return
++    let .List{items}=access else{return}
++    let seen=0u64
++    for a in items.view_of() {
++        if jstr(a,"caller")!=who {continue}
++        if jstr(a,"file")!=file || jstr(a,"body")!="$who#cfg" || jstr(a,"kind")!="solved_concrete" ||
++           jnum(a,"id_hi")!=.Some(h.id_hi) || jnum(a,"id_lo")!=.Some(h.id_lo) ||
++           header_bool(a,"identity_match")!=.Some(true) || header_bool(a,"facts_complete")!=.Some(true) {return}
++        seen+=1u64
++    }
++    if seen!=1u64 {return}
++    let body="$who#cfg"
++    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return
++    let c=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return
++    if t.op_count!=c.op_count || c.facts_complete!=.Some(true) {return}
++    let raw=(try doc.get("declarations")).ok() ?? return
++    let .List{items:decls}=raw else{return}
++    let nt=0u64;let nc=0u64
++    for d in decls.view_of() {
++        if jstr(d,"caller")!=who || jstr(d,"body")!=body {continue}
++        if jstr(d,"file")!=file || jstr(d,"kind")!="fn" || jnum(d,"start")!=.Some(h.start) ||
++           jnum(d,"end")!=.Some(h.end) || jnum(d,"op_count")!=.Some(c.op_count) || jnum(d,"missing_span_ops")!=.Some(0u64) {return}
++        if jstr(d,"phase")=="typed" {nt+=1u64}
++        else if jstr(d,"phase")=="checked" {nc+=1u64}
++        else{return}
++    }
++    if nt!=1u64 || nc!=1u64 {return}
++    let own=ordinary_ownership(doc,who) ?? return
++    if !own.loans.any(|l| l.holder is .Some(_) && l.kind=="view" && l.starts.starts_with("before:") && l.lenders.len()==1) {return}
++    for l in own.loans {
++        if !optional_index(l.holder,c.place_count) || !l.lenders.all(|i| i<c.place_count) ||
++           !graph_drop_point(c,l.starts) || !l.ends.all(|p| graph_drop_point(c,p)) {return}
++    }
++    for dr in own.drops {if dr.place>=c.place_count || !graph_drop_point(c,dr.at) {return}}
++    if ix.local_text_ownership.get_view(key) is .Some(_) {return}
++    let _=ix.local_text_ownership.put(key.clone(),move own)
++}
++
++pub struct LocalTextLoanUseSite {
++    pub start:u64,pub end:u64,pub parent_start:u64,pub parent_end:u64
++    /// One of comparison_eq, comparison_ne, explicit_copy, transient_view.
++    pub kind:str
++}
++pub struct LocalTextLoanSites {
++    pub start:u64,pub end:u64,pub index_start:u64,pub index_end:u64
++    pub scope_start:u64,pub scope_end:u64
++    pub owner:str,pub index_name:str,pub holder:str,pub owner_param:u64
++    pub uses:Vec<LocalTextLoanUseSite>
++}
++/// Compare only the SAME ordinary concrete graph's two observations.
++priv fn local_loan_same_graph(t:NativePlaceGraph,c:NativePlaceGraph) -> bool {
++    if t.phase!="typed" || c.phase!="checked" || t.file!=c.file || t.caller!=c.caller || t.body!=c.body ||
++       t.facts_complete is .Some(_) || c.facts_complete!=.Some(true) ||
++       t.block_count!=c.block_count || t.local_count!=c.local_count || t.temp_count!=c.temp_count || t.type_count!=c.type_count ||
++       t.path_count!=c.path_count || t.place_count!=c.place_count || t.use_count!=c.use_count || t.op_count!=c.op_count ||
++       std.json.encode(t.locals)!=std.json.encode(c.locals) || std.json.encode(t.paths)!=std.json.encode(c.paths) ||
++       std.json.encode(t.places)!=std.json.encode(c.places) || std.json.encode(t.transfers)!=std.json.encode(c.transfers) {return false}
++    for i in 0..c.use_count {
++        let a=t.uses[i];let b=c.uses[i]
++        if a.id!=b.id || a.place!=b.place || a.how!=b.how || a.acquire_op!=b.acquire_op || a.consumer_op!=b.consumer_op || a.release is .Some(_) {return false}
++    }
++    true
++}
++priv fn local_loan_same_op(t:Semantic,c:Semantic) -> bool {
++    t.phase=="typed" && c.phase=="checked" && t.file==c.file && t.caller==c.caller && t.body==c.body &&
++    t.operation==c.operation && t.expr_id==c.expr_id && t.start==c.start && t.end==c.end &&
++    t.kind==c.kind && t.status==c.status && t.ty==c.ty && t.expected_ty==c.expected_ty &&
++    t.intrinsic==c.intrinsic && t.intrinsic_total==c.intrinsic_total && t.intrinsic_deterministic==c.intrinsic_deterministic &&
++    t.callee==c.callee && t.callee_kind==c.callee_kind && t.slot==c.slot && t.member==c.member && t.definition==c.definition &&
++    t.arg_count==c.arg_count && t.arg_types==c.arg_types && t.arg_locals==c.arg_locals && t.modes==c.modes &&
++    t.arg_places==c.arg_places && t.arg_temps==c.arg_temps && t.arg_uses==c.arg_uses && t.operator==c.operator &&
++    t.result_temp==c.result_temp && t.target_local==c.target_local && t.target_place==c.target_place &&
++    t.literal_bits==c.literal_bits && t.literal_text==c.literal_text && t.fail_types==c.fail_types &&
++    t.releases.all(|r| r=="") && t.arg_lent.all(|r| r is .None) && t.arg_transient.all(|r| r is .None) && t.arg_changes.all(|r| r is .None)
++}
++/// All source operations must be present exactly once, not a partial view
++/// of just the nearest spans. Legacy call rows do not participate.
++priv fn local_loan_ops(ix:SemanticIndex,g:NativePlaceGraph) -> Option<Map<u64,Semantic>> {
++    let out=Map.new<u64,Semantic>()
++    for bucket in ix.rows.values_view() {
++        for r in bucket.view_of() {
++            if r.file!=g.file || r.caller!=g.caller || r.body!=g.body || r.phase!=g.phase {continue}
++            let op=r.operation ?? continue
++            if op>=g.op_count || out.get_view(op) is .Some(_) {return .None}
++            let _=out.put(op,r.clone())
++        }
++    }
++    if out.len()!=g.op_count {.None}else{.Some(move out)}
++}
++priv fn local_loan_root(p:NativePlace,id:u64) -> bool {p.root_kind=="local" && p.root_id==id}
++priv fn local_loan_unique_local(g:NativePlaceGraph,name:str,ty:str) -> Option<u64> {
++    let answer:Option<u64>=.None
++    for l in g.locals {
++        if l.name!=.Some(name.clone()) {continue}
++        if answer is .Some(_) || l.ty!=.Some(ty.clone()) || l.mode!="view" || l.role!="user" || l.pattern_exit is .Some(_) {return .None}
++        answer=.Some(l.id)
++    }
++    answer
++}
++priv fn local_loan_read(g:NativePlaceGraph,r:Semantic,use_id:u64,place:u64,ty:str) -> bool {
++    if r.kind!="read" || r.status!="exact" || r.ty!=ty || r.expr_id is .None ||
++       r.arg_count!=.Some(1u64) || r.arg_types!=[ty.clone()] || r.arg_uses!=[.Some(use_id)] ||
++       r.arg_places!=[.Some(place)] || r.arg_locals!=[.Some(g.places[place].root_id)] ||
++       r.arg_temps!=[.None] || r.modes!=["view"] || r.arg_lent!=[.None] || r.arg_transient!=[.None] || r.arg_changes!=[.None] ||
++       r.releases.len()!=1 || r.releases[0]!=(g.uses[use_id].release ?? return false) {return false}
++    let op=r.operation ?? return false
++    let temp=r.result_temp ?? return false
++    let count=0u64
++    for tr in g.transfers {
++        if tr.op!=op {continue}
++        if tr.kind!="read" || tr.expr_id!=r.expr_id || tr.start!=.Some(r.start) || tr.end!=.Some(r.end) ||
++           tr.use_id!=.Some(use_id) || tr.result_temp!=.Some(temp) {return false}
++        count+=1u64
++    }
++    count==1u64
++}
++priv fn local_loan_consumers(ops:Map<u64,Semantic>,temp:u64) -> Vec<u64> {
++    let out:Vec<u64>=[]
++    for r in ops.values_view() {
++        if r.arg_temps.any(|t| t==.Some(temp)) {
++            if r.operation is .Some(op) {out.push(op)}
++        }
++    }
++    out
++}
++priv fn local_loan_fill(g:NativePlaceGraph,r:Semantic,temp:u64) -> Option<u64> {
++    if r.kind!="fill" || r.status!="non_value" || r.expr_id is .None ||
++       r.arg_types!=["str"] || r.arg_temps!=[.Some(temp)] || r.arg_uses!=[.None] || r.arg_places!=[.None] || r.arg_locals!=[.None] {return .None}
++    let op=r.operation ?? return .None
++    let out:Option<u64>=.None
++    for tr in g.transfers {
++        if tr.op!=op {continue}
++        if out is .Some(_) || tr.kind!="fill" || tr.expr_id!=r.expr_id || tr.start!=.Some(r.start) || tr.end!=.Some(r.end) ||
++           tr.source_temp!=.Some(temp) || tr.target_place!=r.target_place || tr.target_place is .None {return .None}
++        out=tr.target_place
++    }
++    out
++}
++/// Pinned compiler own/plan.blood::plan_known_place_paths intentionally
++/// records a representative of an ERASED ownership path in Facts.loans,
++/// not the actual originating element index temporary. Require both
++/// the original exact indexed Place and the actual last representative
++/// of the same compiler PathId. Never change (or infer) either index.
++priv fn local_loan_element(g:NativePlaceGraph,base:u64,index_temp:u64,lender:u64) -> bool {
++    if !source_place_eligible(g,base) || !source_place_eligible(g,lender) {return false}
++    let b=g.places[base]
++    let l=g.places[lender]
++    let exact:Option<u64>=.None
++    let steps=b.steps.clone()
++    steps.push(NativePlaceStep{kind:"element",index_temp:.Some(index_temp)})
++    for p in g.places {
++        if p.root_kind==b.root_kind && p.root_id==b.root_id && p.up==.Some(base) && p.ty==.Some("str") && same_place_steps(p.steps,steps,false) {
++            if exact is .Some(_) {return false}
++            exact=.Some(p.id)
++        }
++    }
++    let p=g.places[exact ?? return false]
++    if p.path_id!=l.path_id || p.root_kind!=l.root_kind || p.root_id!=l.root_id || p.up!=l.up || p.ty!=l.ty ||
++       !same_place_steps(p.steps,l.steps,true) || !source_place_eligible(g,p.id) {return false}
++    for v in g.places {if v.path_id==l.path_id && v.id>lender {return false}}
++    true
++}
++/// Validate a source occurrence and its entire checked use set. Read-only
++/// comparison, exact transient bool view call, or explicit source clone.
++priv fn local_loan_holder_uses(g:NativePlaceGraph,ops:Map<u64,Semantic>,place:u64,sites:LocalTextLoanSites) -> bool {
++    let matched=Set.new<u64>()
++    for site in sites.uses {
++        if site.start<sites.scope_start || site.end>sites.scope_end || site.parent_start<sites.scope_start || site.parent_end>sites.scope_end ||
++           site.parent_start>site.start || site.end>site.parent_end || site.start>=site.end {return false}
++        let start=if site.kind=="explicit_copy" {site.parent_start}else{site.start}
++        let end=if site.kind=="explicit_copy" {site.parent_end}else{site.end}
++        let chosen:Option<u64>=.None
++        for u in g.uses {
++            if u.place!=place {continue}
++            let r=ops.get_view(u.acquire_op) ?? return false
++            if r.start!=start || r.end!=end {continue}
++            if chosen is .Some(_) {return false}
++            chosen=.Some(u.id)
++        }
++        let id=chosen ?? return false
++        if !matched.insert(id) {return false}
++        let u=g.uses[id]
++        let r=ops.get_view(u.acquire_op) ?? return false
++        if !local_loan_read(g,r,id,place,"str") {return false}
++        let temp=r.result_temp ?? return false
++        if site.kind=="explicit_copy" {
++            if u.how!="copy" || u.release!=.Some("copy") || u.consumer_op!=u.acquire_op {return false}
++            continue
++        }
++        let uses=local_loan_consumers(ops,temp)
++        if site.kind=="comparison_eq" || site.kind=="comparison_ne" {
++            if u.how!="value" || u.release!=.Some("read") || u.consumer_op!=u.acquire_op || uses.len()!=1 {return false}
++            let c=ops.get_view(uses[0]) ?? return false
++            if c.start!=site.parent_start || c.end!=site.parent_end || c.kind!="binary" || c.status!="exact" ||
++               c.operator!=(if site.kind=="comparison_eq" {"Eq"}else{"Ne"}) || c.ty!="bool" || c.arg_types!=["str","str"] ||
++               c.arg_temps.len()!=2 || (c.arg_temps[0]==.Some(temp))==(c.arg_temps[1]==.Some(temp)) {return false}
++        }else if site.kind=="transient_view" {
++            if u.how!="view" || u.release!=.Some("read") || uses.len()!=0 {return false}
++            let c=ops.get_view(u.consumer_op) ?? return false
++            if c.start!=site.parent_start || c.end!=site.parent_end || c.kind!="call" || c.status!="exact" || c.callee_kind!="slot" ||
++               c.callee=="" || c.callee!=c.definition || c.ty!="bool" || !(c.fail_types is .Some(fs) && fs.len()==0) {return false}
++            let count=0u64
++            for i in 0..c.arg_uses.len() {
++                if c.arg_uses[i]!=.Some(id) {continue}
++                if c.arg_types[i]!="str" || c.modes[i]!="view" || c.releases[i]!="read" || c.arg_places[i]!=.Some(place) ||
++                   c.arg_locals[i]!=.Some(g.places[place].root_id) || c.arg_lent[i]!=.Some(false) || c.arg_transient[i]!=.Some(true) || c.arg_changes[i]!=.Some(0u64) {return false}
++                count+=1u64
++            }
++            if count!=1u64 {return false}
++        }else{return false}
++    }
++    if matched.len()==0 {return false}
++    for u in g.uses {if u.place==place && !matched.contains(u.id) {return false}}
++    true
++}
++/// Only a simple lexical inferred let of an immutable Vec<str> view
++/// parameter can receive this optimization. No arbitrary non-Copy local,
++/// hidden reference clone, template ownership, or owned return.
++pub fn checked_local_text_index_loan(ix:SemanticIndex,file:str,who:str,sites:LocalTextLoanSites) -> bool {
++    if ix.active_template!="" || sites.start>=sites.end || sites.end>sites.scope_start || sites.scope_start>=sites.scope_end ||
++       sites.owner==sites.holder || sites.owner==sites.index_name || sites.holder==sites.index_name {return false}
++    let key=caller_identity(file,who)
++    let own=ix.local_text_ownership.get_view(key) ?? return false
++    let h=ix.headers.get_view(key) ?? return false
++    if sites.owner_param>=h.params.len() || h.params[sites.owner_param].mode!="view" || h.params[sites.owner_param].ty!="std.Vec<str>" {return false}
++    let body="$who#cfg"
++    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return false
++    let g=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return false
++    if !local_loan_same_graph(t,g) {return false}
++    let before=local_loan_ops(ix,t) ?? return false
++    let ops=local_loan_ops(ix,g) ?? return false
++    for i in 0..g.op_count {
++        let a=before.get_view(i) ?? return false
++        let b=ops.get_view(i) ?? return false
++        if !local_loan_same_op(a,b) {return false}
++    }
++    let owner=local_loan_unique_local(g,sites.owner,"std.Vec<str>") ?? return false
++    let holder=local_loan_unique_local(g,sites.holder,"str") ?? return false
++    let index=local_loan_unique_local(g,sites.index_name,"u64") ?? return false
++    if owner!=sites.owner_param || g.locals[owner].pres_local!=.Some(owner) {return false}
++    let get_id:Option<u64>=.None
++    for r in ops.values_view() {
++        if r.start!=sites.start || r.end!=sites.end || r.kind!="intrinsic" || r.intrinsic!="buf_get" {continue}
++        if get_id is .Some(_) {return false}
++        get_id=r.operation
++    }
++    let op=get_id ?? return false
++    let get=ops.get_view(op) ?? return false
++    if get.status!="exact" || get.expr_id is .None || get.ty!="str" || get.intrinsic_total!=.Some(false) || get.intrinsic_deterministic!=.Some(true) ||
++       get.arg_count!=.Some(2u64) || get.arg_types!=["buf<str>","u64"] || get.modes!=["view","view"] ||
++       get.releases!=["read",""] || get.arg_lent!=[.Some(false),.Some(false)] || get.arg_transient!=[.Some(false),.Some(true)] ||
++       get.arg_changes!=[.Some(0u64),.Some(0u64)] || get.arg_locals!=[.Some(owner),.None] ||
++       get.arg_places.len()!=2 || get.arg_places[1] is .Some(_) || get.arg_temps.len()!=2 || get.arg_temps[0] is .Some(_) ||
++       get.arg_uses.len()!=2 || get.arg_uses[1] is .Some(_) {return false}
++    let base=get.arg_places[0] ?? return false
++    let at=get.arg_temps[1] ?? return false
++    let use_id=get.arg_uses[0] ?? return false
++    if base>=g.place_count || use_id>=g.use_count || !source_place_eligible(g,base) {return false}
++    let bp=g.places[base]
++    let up=bp.up ?? return false
++    if !local_loan_root(bp,owner) || bp.ty!=.Some("buf<str>") ||
++       !same_place_steps(bp.steps,[NativePlaceStep{kind:"field",index:.Some(0u64)}],false) ||
++       g.places[up].steps.len()!=0 {return false}
++    let u=g.uses[use_id]
++    let rd=ops.get_view(u.acquire_op) ?? return false
++    if u.place!=base || u.how!="view" || u.release!=.Some("read") || u.consumer_op!=op ||
++       rd.start!=sites.start || rd.end!=sites.end || rd.expr_id!=get.expr_id || !local_loan_read(g,rd,use_id,base,"buf<str>") {return false}
++    let index_op:Option<u64>=.None
++    for r in ops.values_view() {
++        if r.kind!="read" || r.result_temp!=.Some(at) || r.start!=sites.index_start || r.end!=sites.index_end {continue}
++        if index_op is .Some(_) {return false}
++        index_op=r.operation
++    }
++    let ir=ops.get_view(index_op ?? return false) ?? return false
++    if ir.arg_uses.len()!=1 || ir.arg_places.len()!=1 {return false}
++    let iu=ir.arg_uses[0] ?? return false
++    let ip=ir.arg_places[0] ?? return false
++    if iu>=g.use_count || ip>=g.place_count || !local_loan_root(g.places[ip],index) || g.places[ip].steps.len()!=0 ||
++       g.uses[iu].place!=ip || g.uses[iu].how!="value" || g.uses[iu].release!=.Some("copy") ||
++       g.uses[iu].acquire_op!=g.uses[iu].consumer_op || ir.operation!=.Some(g.uses[iu].acquire_op) ||
++       !local_loan_read(g,ir,iu,ip,"u64") {return false}
++    let result=get.result_temp ?? return false
++    let consumer=local_loan_consumers(ops,result)
++    if consumer.len()!=1 {return false}
++    let fill=ops.get_view(consumer[0]) ?? return false
++    if fill.start!=sites.start || fill.end!=sites.end || fill.expr_id!=get.expr_id {return false}
++    let hp=local_loan_fill(g,fill,result) ?? return false
++    if hp>=g.place_count || !source_place_eligible(g,hp) || !local_loan_root(g.places[hp],holder) ||
++       g.places[hp].steps.len()!=0 || g.places[hp].ty!=.Some("str") {return false}
++    let loan_count=0u64
++    let lender:Option<u64>=.None
++    let ends=Set.new<str>()
++    for l in own.loans {
++        if l.holder!=.Some(hp) {continue}
++        if loan_count!=0u64 || l.starts!="before:$op" || l.kind!="view" || l.lenders.len()!=1 || l.ends.len()==0 {return false}
++        loan_count+=1u64;lender=.Some(l.lenders[0])
++        for pt in l.ends {if !ends.insert(pt.clone()) {return false}}
++    }
++    if loan_count!=1u64 || !local_loan_element(g,base,at,lender ?? return false) {return false}
++    let drops=Set.new<str>()
++    for d in own.drops {
++        if local_loan_root(g.places[d.place],owner) {return false}
++        if d.place==hp && (!ends.contains(d.at) || !drops.insert(d.at.clone())) {return false}
++    }
++    if drops.len()!=ends.len() {return false}
++    for p in g.places {if local_loan_root(p,holder) && p.id!=hp {return false}}
++    for tr in g.transfers {
++        if tr.target_local==.Some(owner) || tr.target_local==.Some(holder) {return false}
++        if tr.target_place is .Some(p) {
++            if local_loan_root(g.places[p],owner) || p==hp && Option<u64>.Some(tr.op)!=fill.operation {return false}
++        }
++    }
++    for l in own.loans {
++        let related=l.holder==.Some(hp) || l.lenders.any(|p| p==hp || local_loan_root(g.places[p],owner))
++        if l.holder is .Some(p) && local_loan_root(g.places[p],owner) {return false}
++        if related && (l.kind!="view" || l.holder is .Some(p) && p!=hp) {return false}
++    }
++    for u in g.uses {
++        if !local_loan_root(g.places[u.place],owner) {continue}
++        if !(u.how=="view" && u.release==.Some("read") || u.how=="copy" && u.release==.Some("copy")) {return false}
++    }
++    local_loan_holder_uses(g,ops,hp,sites)
++}
++
+ pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None}
+ pub struct NominalVariant {pub name:str,pub private_variant:bool,pub fields:Vec<NominalField>}
+ pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub unsigned_literal_defaults:Map<u64,u64> = Map.new<u64,u64>()}

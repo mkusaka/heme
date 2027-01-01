@@ -1,0 +1,12 @@
+{
+  "NEXT-FRONTIER.md": "8b31d50b8333ab60f2846e399becd1442617f0327bd30bbcd7f5e87fe95fc942",
+  "README.md": "d48d3e1ba6aa8d924929df7a184434974a5c6c38adda2837a3890351f36f99fd",
+  "actual-metrics.json": "d5ee1c47a5b449521505511bdeff86655e2d0ca90517465d7285261b16172f06",
+  "fixture/loan.blood": "38a930d04e1969ca00f57c3ed3dbdd3bb0a14ce318c2cff60cc91f0ec3cbd4f2",
+  "fixture/loan_tests.blood": "f689d9660b7372c70c82c958f3d29ac37e2b81a9ed6629e9f5177ac7e646324d",
+  "fixture/package.blood": "35ee785f95ad9e54f357079080c7207d0a24862049a7b0084c9a14220f112041",
+  "local-text-loan.patch": "5b600b0cf06480d8afc900eb6b86fad732d8cbffff6ee4abe4a4dddc991ba831",
+  "reproduce-local-text-loan.py": "e00a5cafa4f826ee483819d475945e1178bd15fdecec077863ed5586a0466f90",
+  "source-manifest.json": "02e3557e038906ff552fd649939e14096bc7bc4611c5e1080e0877d659ccb79a",
+  "source-plan.json": "7bfc4f5a170d82c428552fb9e77f53d95a2ed54c63324eddd008e4c179d13e9f"
+}

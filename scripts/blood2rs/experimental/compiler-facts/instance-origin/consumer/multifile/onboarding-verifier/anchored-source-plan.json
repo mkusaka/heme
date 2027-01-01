@@ -1,0 +1,4916 @@
+{
+  "Blood": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "Switchblade": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "actual_previous_independent_normal10_gate_sha256": "5e724fe6f0995f03f14ef0ce9c75e074731ccacb97bc379687258aaab4d68a8a",
+  "actual_previous_independent_scope_gate_sha256": "4426eafbefd77dc7b4c084eaad7f1bfcd833ca2dba492403bcb3f808968027cd",
+  "actual_previous_raw_pins": {
+    "base2": "adbdec707eb280c1d145cb0f283f67e90e68c1d2c202a83a7c0fee373c0fd686",
+    "group1": "f91780d2b015068da22da5ae8f1e8039abaf6e5c8cc6a13b4d3dbc893d82623c",
+    "group2": "e790c77201cb3ab650d9e371eb6e0fa7343ba226f409437c20f5225e0fe13208",
+    "normal3": "6aeb20817f9c111a6ee7655f46d189fcf08028e91dea33e4309897c067846e23"
+  },
+  "actual_previous_surface_manifest_pins": {
+    "base2": "e8151c30826444710012988d976f212efc7f02b251c74c6f262eb6bb1c4c0c82",
+    "group1": "621cdb825fd6ec3058990cad2c253b29ba70f7a84112c2eff9c15a8b157ff897",
+    "group2": "74e2c691d063557ce264a387a9b315c5ce285f1a33454f518bef6483f1578a0f",
+    "normal3": "9fc76d7fb7ba4e264ffce75de5691c577ef93fd749515a7c44565ae59c5fbfe6"
+  },
+  "all_source_files": {
+    "app/app_types.blood": "93bac6787eb5d7a74615fe7ecfe23a11fc5ba3f98801c4aa1df3e55fb53d5340",
+    "app/cli_args.blood": "8f18a15cbca73cbca0da817cf204bb1a3d55d85c95c1b459b91e860912850e49",
+    "app/cli_onboarding_probe_tests.blood": "76cc24caf3cb8c0226bbe0608618867b288cfd148fe88ecf46afff2a40475284",
+    "app/confetti.blood": "5ac88e32e9b436a94a506adee95ab8db2922d7c7084de5ba7f12d58becc40296",
+    "app/dictionary.blood": "51ef40f5229f557054d864152dbe112bde441ec69196a6cf24815f8ab28b0d53",
+    "app/glass.blood": "904e62194925b8f27f77bf087da5b54bbafc279f06244ddd0cba5be1ba61a1c3",
+    "app/overrides.blood": "b5cd488b4141d586150b34673635a549fea4f810c53f812398b1b643e69fa467",
+    "app/package.blood": "a8870dd33e46ffc1e3817a262baa93a09c076b597be2f3736897a1566dfa9987",
+    "app/theme_tables.blood": "513ff4741653e25d8ef46f81507065ef84d7231b1ab54060ae5e51189068cad2",
+    "app/weather.blood": "f76378dcb3adde6022d929995dcd619eb543efab04cf092cd4063bcc1829ec82",
+    "std/algebra/map_algebra.blood": "cceff3aadb1c4e9fc63f2bb6e11b4f19210cd4a54164d162119d6cfa83b94184",
+    "std/algebra/map_algebra_tests.blood": "7705c561cf270a91b6dd4f230edae56b2eaa962298273123ebbddf744700bc21",
+    "std/algebra/set_ops.blood": "7a91f1d55e609142d864002f787244935018918f4f38843007ac920bf3690b49",
+    "std/algebra/set_ops_tests.blood": "a77ec8c0f9fce73da4c30bece866e090e802c5cd858be26f7a24d8c0fb53a5e8",
+    "std/arena.blood": "01dc14869a9351516c49bf5bf981d7525f0a26ebcfee6c77c30ea7214a36a361",
+    "std/arena_tests.blood": "2793e651bf0bea13db9463d11b281c3fb3c9c37212ac6f6d470a2001da123bc5",
+    "std/asserts.blood": "ba10f9a87780906133c5c4c6d2a44faec449f4853029348b36c2d44a4e05e225",
+    "std/asserts_tests.blood": "93673bfbd5cfbeac4affa54dd083263232b3e59709c4bb3516b21b4b3ba37c26",
+    "std/bigint.blood": "935bc495de4eb9513619d61318d92810445847ed53077a052ecbac6cd5928680",
+    "std/bigint/arith.blood": "27d00142cb2e070fe7edbbc4a421becbf687cc889838c5b5682e4023b1aae7bd",
+    "std/bigint_tests.blood": "8bbc97af36cb800a936592cddd3b69edab2722df7abf7338e674134623e1e167",
+    "std/bind/bind_tests.blood": "2eb28b4837bcbf6fb8ec89a8f7ea165c3e4e6a5e86324207be3200d01e41836b",
+    "std/bind/pack.blood": "c07f5ba989476e735c5c59d2e25c66d3ede8582d6835c39f65b682f0a4fc0cbf",
+    "std/bind/pack_derive.blood": "421782147af564262db70a106c94515877a9a90ecf99f33dfe6642e9590f37ab",
+    "std/bind/pack_tests.blood": "706c26f657dbba11c8d550388d2e76347850a63ad232952fb1a38dd9ab3c6edf",
+    "std/bind/scalars.blood": "8ef3055a0c725ab965a400ea6450677348fb68d45bf9202460f2dc5e94a2ffed",
+    "std/bind/scalars_tests.blood": "a88c1a4059206a525528f716c3796b6daf0e5bf7683c0450cdcbd3bfdba16835",
+    "std/bind/tuple_tests.blood": "5cf8309f5b42aae797ee3afb7e893e6520cbd87f53a4d24ba4816492217f2343",
+    "std/bind/tuples.blood": "445754daee173c6489a6c5ca46b2cd29779cdb8dd0e176b542b7e413d3731f99",
+    "std/bit/bitflags.blood": "b36085616ecac60776b4a40d17bb9670319ab5a825d7951521ca5a6060ae9427",
+    "std/bit/bitflags_tests.blood": "b27c2b3325f9298d23039b3c23217c41c5935fd05689166b555612fdeb3f24a9",
+    "std/bit/bitmatrix.blood": "4379bf360e174821b9634745ea5d6d491085e08b09ad1144b2b5f57652ec8087",
+    "std/bit/bitmatrix_tests.blood": "d9d45c67b3138969c22f29f37f50909a82237b81a3ff3922ecafb0a319c0abe0",
+    "std/bit/bitset.blood": "6e51b61dfb3a1498eac5edeb8fe9ded16e9bd8619472ddd1e0e1f5c159fe705c",
+    "std/bit/bitset_tests.blood": "2ccf288c43637a6a5a59b05bb3cedf0a17f432cc839d31ce31c9aed77040fe77",
+    "std/bits.blood": "b677610ed0e2b9e03dc96a6f1cdfd381adf871a365a1637fbcdd265d9f7b2371",
+    "std/bits_tests.blood": "280d076f31517088f7e2dbd4034c9696baaa4c9aac6fb49bc6a556555c28b3a2",
+    "std/btree/btree.blood": "8748daa0be3e8642c4e877234f8007ab4eb9d53b838b77bdb94708347d074772",
+    "std/btree/btree_tests.blood": "7f3e05245b6f755fa08f0ffa9bad3b4909406ec90eefecb188c4932eb06f4468",
+    "std/btree/iter.blood": "f17b2a98ed863d0021990176edc6f47304165197c14e78716d79c24b6d186492",
+    "std/btree/set.blood": "8dc78f663b533ccbee7e4fc72458c71f51dd9bee7ed4ff8922ec37540000a632",
+    "std/bytes.blood": "9a6ae1b3b04be3e86e45dc1051f089bec4a2b296176790e34eda0262f3dac275",
+    "std/bytes/cursor.blood": "edc9b29062e7cc02e1129ec6b77cb59aeb588b8b105fa102a72c5e1b5d332185",
+    "std/bytes/cursor_tests.blood": "3fb3e2cc171e950abb9002dfac9dbe5aef4a35cf6c6a02e4d51b56c4fe0d5bff",
+    "std/bytes/ops.blood": "86465c9a7e8b0ff69a1752c5beb98a54c3a2b240408eb2b3bf8a53aee55cdde1",
+    "std/bytes/ops_tests.blood": "9ef8a7497e46ea9b5736b6e9e4e22b78248925d27d1b70d9ea6e2353502be53f",
+    "std/bytes/set.blood": "1a56db238abf049b3568ed4862f03aad6d560f71fde42b97c330bcf4954961a5",
+    "std/bytes/set_tests.blood": "6dd3ddbcbd488100c839d57504a040fbaa40227c75a7d5b0693b6343389418c4",
+    "std/bytes_tests.blood": "75b4a6e512085e1b0bf47989dfd78b2b820feffdd97124622f0d6fb92eaec652",
+    "std/cell/lib.blood": "61ae6327cb3c092b774e4530bbebc6f11cd83423050c3877bcfae989a6098794",
+    "std/cell_tests.blood": "f87b7cdad8235d99124f66384b754a0d49096cb1eaf50b202765730a67e7f922",
+    "std/cli/cli_f32_tests.blood": "ce1f1b3fa1199e91cc976876d3e9c33e2ea0b0366b43c2b8f54449f7618030ec",
+    "std/cli/cli_tests.blood": "0c5f2e6b0f49834b2bb4c85c5fbe823db93a8c6026e6a5d87178c242bc4fffa0",
+    "std/cli/complete.blood": "7be17377028f06f227120e2b760e4226498e4777e6cf93a441bd94100c114f1d",
+    "std/cli/complete/bash.blood": "a56e84525df39e76fdf2c8b98d82d34ef56003ccad49a68b292b323f4e5f19fe",
+    "std/cli/complete/bash_tests.blood": "c1d27ab98f9d9254567b335651b368ec56153c0b065595e33b42ff639b0158a3",
+    "std/cli/complete/fish.blood": "2b188474fdd20b7b5af505b3726accf8d1e9f0b8bd50af4b3a2f1a3e6f323201",
+    "std/cli/complete/fish_tests.blood": "a99cdb56471a3d4e26a6bd5bb67429c76d9b9b2314b089e2eab4ae7a3df09a29",
+    "std/cli/complete/zsh.blood": "7da5a5500e895bd5a5b98a344bab3629156960aea3a634b5a2589483f0b5a5db",
+    "std/cli/complete_tests.blood": "277191d4b69623fa77e41297c80fe32eedd37f0797f198687a8d1fba5d1759f0",
+    "std/cli/derive_tests.blood": "2256b13f77fd594057b59727c360948232c15497b1a1bff06aa145c6d995ba91",
+    "std/cli/error.blood": "ee31a988ea96745ee5be9a676da7cc309dee45ce1291cc7c686f57694001cab9",
+    "std/cli/error_tests.blood": "375a155cff1baf3e4c4b40a61c013bbc3108cbdb8a3b5ba3715787869209d3fe",
+    "std/cli/help.blood": "de98a3114b00d367b4c57344d56f17e713b43ee294e3c4322a89bef253afb58f",
+    "std/cli/help_tests.blood": "fce7873ce5c873ad510aba3b7cefb72f5f20b724e066668b54fee557dc54cf4f",
+    "std/cli/hits.blood": "293f23bed35479c3754267479d22394a4c2309ea82537b7bc34c6b4e4b3aa1af",
+    "std/cli/hits_tests.blood": "d21682504f76bbda8ae0c88c3c7c705a335ff69a5a832ee68e4e4d94f849a441",
+    "std/cli/internal/decode.blood": "45e0c0794ff8f0c399befe4328369b56f02aa375a138c14047e767eceb3aa190",
+    "std/cli/internal/derive.blood": "b99847b6f3355995cebbd7e08287b8601f4f09ed7e6fa7315213ee923853aab1",
+    "std/cli/internal/derive_value.blood": "8f274784f864f3cbe129065d08f24175af7fd1715d5d7e7bfebb2291a8a67238",
+    "std/cli/internal/emit.blood": "9119c3980c2c9219fa7e9bb8fafe882503791d6aaaf9d840f3f99f01a40585bb",
+    "std/cli/internal/helpers.blood": "4201bcd1b04ca207b387a918efbf73420c6b75055006d33e9e7bab8d4c7acdc5",
+    "std/cli/internal/internal_tests.blood": "ac78ffb430b91772441fabddb391eff0442f756764f8a007a3ac494f79062497",
+    "std/cli/internal/matches.blood": "853254d0820fe9459cebcb8609cc7025fe3dd99032e960af88e641a8d1fd3197",
+    "std/cli/internal/plan.blood": "bee24bba0a3aaca82c44c94694c09965cefd233002872bc3dcac1e3f28ed7a3a",
+    "std/cli/lib.blood": "59ec672f1df533e40da20228ee5ffdf604e35a2c791a12ca4eea1c2d1c941a8b",
+    "std/cli/matches.blood": "aec651071eccade9d2344c42c86fc8c30f2122358e18f39d04fb32449e7ced65",
+    "std/cli/parse.blood": "6af08ba3bc9f90e7015fa5dd85204e7c9a74e7b2b6113ba1150f4d673d2ca4db",
+    "std/cli/parse_tests.blood": "8758187bceaa1a5b77126b319110ea950dda7d5bc1d78c246091f6bca681fd53",
+    "std/cli/scan.blood": "a171d197963481c8cf0c5d5962dd374a61b0af50fcaf9d1302e1a08a3d595398",
+    "std/cli/spec.blood": "709b3c0527914e11966d69fb8d85414c7f22f2b61cd545d0e7ffa2056e9d8afa",
+    "std/cli/spec_tests.blood": "789a4a6e686d3700f9bbc034266f076c2cfa596ad037a19503695fa948b7545e",
+    "std/cli/testing/contract.blood": "56d78d83e9405cf34dce018ea42bc26d49352f59cdab959dbc8f732b8d973a0f",
+    "std/compress/deflate/encode/dispatch.blood": "d7e6289df8b5eb76d4939411eec2524270de4e5a4d20688bdc0bb4163576fc54",
+    "std/compress/deflate/encode/dp.blood": "6eec533e73a27e3e1d460a975a096665b1418135eb3a96f7829e99222a4938a9",
+    "std/compress/deflate/encode/fast.blood": "6fbbe1b1553aa0b0efb65d6a348511a86c1805562bf4ea8ad06676aedd20b7a8",
+    "std/compress/deflate/encode/huff.blood": "b78b1023a6a4adfc12d64c021c584ab38966f0aa57dfd90a1e990f4557bb5a99",
+    "std/compress/deflate/encode/mid.blood": "11ddd55739d83ecd292b27f61de86de2236030773ab44ae838d8d3901996f510",
+    "std/compress/deflate/encode/scratch.blood": "cdf68eb7a29659b727315962e68a4c1537003d3f994bc317d46fa4c603f58086",
+    "std/compress/deflate/encode/tokens.blood": "ec3517c1f9ac6795fa20ece9833623ab2aa211f140220c293ee0fb3a2a002783",
+    "std/compress/deflate/inflate/compact.blood": "6fd44edef932abe64bcda4213bc71369876d8cc4c8b54308ffcb867053879aa8",
+    "std/compress/deflate/inflate/fast.blood": "23b195718f9b35495d757216c5a1a4ff8bfa5af9658f259352a3da8586b5611e",
+    "std/compress/deflate/inflate/prefix.blood": "54d0b2f95a0652d293b361b2f48b06efaf583473fbe23d6108ab5f3d7bed0e32",
+    "std/compress/deflate/inflate/tables.blood": "abf3d190ff7c2e2467543c40842d165d8539d2d5e445c5dd75eafffb639a60fd",
+    "std/compress/deflate/lib.blood": "6bb2cc69661f95cd782735878b3e0e89e1350a017b5703e10d3dd756ded64e87",
+    "std/compress/deflate_tests.blood": "bfb3c480d39c15a77233889f00960afacf143e1de732fb952c5f91e13b718abc",
+    "std/compress/gzip/huffman.blood": "d2927bb38dc5150ea34bfc2533d25ccb03b5cfb2d270cbdb5f384fe7c1d036f1",
+    "std/compress/gzip/lib.blood": "145c06ffc048f4e4f8d0256193032bb74893e3f95559391bde8d47ff10ccb4a4",
+    "std/compress/gzip/oneshot.blood": "e9f7f7275d8d7a191a5825f7462a3acef04250c7a38ddc8b816bbd7dbc4c7279",
+    "std/compress/gzip/stream.blood": "f867f38ef3a0c6df6cd256975b012b8b5747db7a1f9afe1aff9c7b274cdeb0bf",
+    "std/compress/gzip_tests.blood": "7e0e51b24a41838389a2a2a7f5dccd118b5b0f1a969348c567caef6d663787c1",
+    "std/compress/zstd/decode.blood": "03f0218e70be87de513738c55cfb53dea7280205ab6d57219773cc53f4457c1f",
+    "std/compress/zstd/decode/fse.blood": "43b85061e2813f293dd777c06b1e84ccd8346bb3581e0ab2e32ac047af35715c",
+    "std/compress/zstd/decode/huff.blood": "dcea2d76bc0dbb1d5d2774d482903152dc00447e5c5d2ca53745f72f3ae4e7b7",
+    "std/compress/zstd/decode/literals.blood": "cdc5525e599d3fd2209dc95177702efd3fc807d0a7cacd4c9fcd012393376e8e",
+    "std/compress/zstd/decode/seq_core.blood": "a1902f2636d830d2295011a15be05b6cc532b474c7bd838ff4d061e8b7527919",
+    "std/compress/zstd/decode/seq_fast.blood": "af0dd93e794b6b0a0f6cc573d6c6e41fb47468fd4e3fc5ee7d5b6330bfb179c0",
+    "std/compress/zstd/decode/stream.blood": "b10ddb89ad8bd2c14a042bad1b7a36acbe97e1784881d4c828dc1364aa3fff04",
+    "std/compress/zstd/encode.blood": "d8994f7411c6cbbb95ee5b5311493296dd862999179de5ff1620896774ee30c9",
+    "std/compress/zstd/encode/fse.blood": "370f67631306faefed6aed9c35433e40842d2f2ba1236e06d55253c81cee3a5c",
+    "std/compress/zstd/encode/huff.blood": "16e0ca448cdf55e86b18d12d42d93ef29446f0e9007069b135fed54fb7e6b00c",
+    "std/compress/zstd/encode/match_find.blood": "3a4dc6b9c4a3755bb142d9f7eab46b5477200d3623102df41608d39ab3ad14e5",
+    "std/compress/zstd/encode/sequences.blood": "419372ad8c6b34e227550016e6da0d8544bce6c2a9a16d6cd7536da11f3c13cc",
+    "std/compress/zstd/lib.blood": "3509fb705a3a86fda14d71356f4f0f7d754fa0c63a289e5432188b63e0b8c39e",
+    "std/compress/zstd/tables.blood": "629b1a4c3a589d3cf7b46605924f55defd188b6628f4786cca3b0a2a4e356dc4",
+    "std/compress/zstd_decode_audit_tests.blood": "971e5072dc3164f24c8ef8036770c3927e47d1971be487e753857414bedf16fd",
+    "std/compress/zstd_dict_tests.blood": "8d90ba803dd764107b8e1557eaf59a52aadfa75f051a1d60385233dcb1be6591",
+    "std/compress/zstd_options_tests.blood": "22033e1eeb0c2dc0dcd88aa94da5e18843bdc53567ddaa1389cd74c6f6f5dd4a",
+    "std/compress/zstd_tests.blood": "5493347914d301145d7ae5659dc9d830c4849d888a919d9d683230e6eb768b3d",
+    "std/copy.blood": "fd77d9a13ea57ff000f234e98c8c0ba7a39d90a8aaf90f51a256e72d31f805b6",
+    "std/core.blood": "38f53e432459a6fc4daa37eb2492f23b982e4b9ac54f9132d2644fcfde3cf8b1",
+    "std/core_tests.blood": "00adad79a4d634a710c09dde09344a7db96a7e3d74c5584054c830cd7adb1a6d",
+    "std/cpu/lib.blood": "113e1796d913aa8cf0fb9781892b2a5e829b1ac985fef13349575b96caa70f32",
+    "std/cpu_tests.blood": "1689af3f241fc828d4ae9e038322ee38b63cf96c0bac3cf2fb6c9699f59fe2d7",
+    "std/crypto/aead.blood": "db2017c71fa3d45357809f8a1511c576ec807294eb95e7a7e8c91c41220fccf6",
+    "std/crypto/aes.blood": "f81a6395c126ff0145e4401c83b5a5cd229224092ba457e20f275d5314d4009a",
+    "std/crypto/aes_gcm.blood": "25a576c8bfbf1f459342b92be0a8b525a66243c799311b0072fc3a95cf3d55a1",
+    "std/crypto/aes_gcm_tests.blood": "17efde71f1ff52e01bd3f1dba0be193668c45fbd3bf39a98ba1e86596795cbbf",
+    "std/crypto/argon2.blood": "ec316c1cfcacbafe456ccf0e1470f74a40a36d784538982160ef9e9f3b5a395b",
+    "std/crypto/argon2_tests.blood": "42476de816a7372ffab61b5cab680f14cf0b4b862cf983fcd7666a82428944d5",
+    "std/crypto/blake2b.blood": "067cfd28ee67aa08beaf6103e97476e5d60538fb2f6d4d2aafba58a84806b6d8",
+    "std/crypto/blake2b_tests.blood": "3dd27f32f0dd8c7821200acab6995b8624798e323d0a87f017ac7d89df8e5b80",
+    "std/crypto/blake2s.blood": "a28de7664a2b124edc0b29f2ee9127f9f159dbd5fd7008effcedf8b50fed792b",
+    "std/crypto/blake2s_tests.blood": "d839eb750359dc02971a6614d1e0c30c0a51ce06d0aac12e253d18b0052a22cb",
+    "std/crypto/chacha20_poly1305.blood": "ef4ce72a66507017e90b1a615c20dd80318a70f2baa2e9e046bac49da60ebe3d",
+    "std/crypto/chacha20_poly1305_tests.blood": "a766b8e196507666ffd083a61f4e6458ddef932eab3d912b24c986bfe3fc732c",
+    "std/crypto/ct.blood": "3ef1d4509d18599baba0f336c4bf8cfa032797825ce5ded8d70497f0fa58e357",
+    "std/crypto/ct_tests.blood": "fac74a573c3ca212a09fea6fe71742aa279fcd0f0232784d55a776b08eaa4ab3",
+    "std/crypto/ed25519.blood": "1d05652513b5bf375b5950c267525dd25a498f7aa99d4d7572cf22c23c5eb765",
+    "std/crypto/ed25519_tests.blood": "a158ef44ee404e0bab8b7576178ff42ff5301fda6eadb6d7fc27c2ff41a0773e",
+    "std/crypto/hkdf.blood": "bbcf0ecedf310da25df9b06be97cf8d0331ce09a3163e26c3ed4c711d71ead6e",
+    "std/crypto/hkdf_tests.blood": "bdcd65cbdbd0c8b168fc1423e5afa989babd45a37d4993d6f6661d96506d8050",
+    "std/crypto/hmac.blood": "6e66d54446472f8a404052f4ecdad7c9ae82d5a7514e92fff4bb43dc0d37acc6",
+    "std/crypto/hmac_tests.blood": "f7166ab3c99ef92e5d177b35ce58e27386a2ffddc6c83b70c5888397f17b7bbb",
+    "std/crypto/kdf_rss_tests.blood": "51561bad88a5cd9386687e36cf81160b803454d87433151fa9443cf884cab466",
+    "std/crypto/md5.blood": "0992511b138204fbdbb85039beedcaec33cb484ab1a514dca6c427ba6ae118ff",
+    "std/crypto/md5_tests.blood": "5bb2988095ad9d9a12bc4951cdfa2ad6f727ab003c2a61eeb2920e47c3cfbbc8",
+    "std/crypto/pbkdf2.blood": "d8e0aa5b3719e07c2baafe059edda49243cd18d850626e97a3021f9ee682269b",
+    "std/crypto/pbkdf2_tests.blood": "63e02ee51752aa26a37c64bbec806df22d05300d7d56a32f4b6c8fb49c3f9c03",
+    "std/crypto/redacted.blood": "a442279d713aeb4447647c8beed24f02c147b6fc5dff5004007c1990ae4a8177",
+    "std/crypto/redacted_tests.blood": "f893924761c474c1573b7d68c12d46ee661086899aa293d69bef9f4f9a5d01f9",
+    "std/crypto/scrypt.blood": "3a443d205e03637afb5c083b0448c56dda3366e089aa7594f41d1a7ffa360237",
+    "std/crypto/scrypt_tests.blood": "87a360e56a3b244c3050c207563b718acd69157b11fe982d68dc4dbd589f0141",
+    "std/crypto/secret.blood": "c4176e7ce9817ecaf4cb8abd4cf7e0e3c7166b72cdd53a10ac7d0b40ba3c8518",
+    "std/crypto/secret_tests.blood": "3f9339bd3f74fe08fe2df13f675c978855ce56bd1186e0b5f856020f5e3cdeb8",
+    "std/crypto/sha1.blood": "4ef1a8826bd808ad5ce7c401bcf07e4d68569cce0d60907440a097742df6654a",
+    "std/crypto/sha1_hw_tests.blood": "e1aec45457ac0baff9458cc7b0f3105b9afeb8628aa77c13375c17a9d3983437",
+    "std/crypto/sha1_tests.blood": "0f3d129deef12a0e0f74c4ebff234a8d23c0acfdf91d0f1a9c07b64881c5a118",
+    "std/crypto/sha256.blood": "bca2a3e9f83e26e93deba76a09ebb0435e8be511a1109521a73a22ee65a751e6",
+    "std/crypto/sha256_tests.blood": "033266768bbe06e41fef42cab0e4e67b356050c440c2b35202cd10c6277c4205",
+    "std/crypto/sha3.blood": "66152e176dbd651f03b2993d33ca573880a72ae64f808a74c02ab18897861b0a",
+    "std/crypto/sha3_tests.blood": "b9efb29fd63bc168ea61fb5f9ec94cd428b9a584c7863b04e46eeb7241e8b1a8",
+    "std/crypto/sha512.blood": "d2d1a60951e29dea97646b7a52f1488e2b39a58232891930d510e60e51a334fa",
+    "std/crypto/sha512_hw_tests.blood": "f7e66a716b47fbdaf9decf2a47668bd25338316a43cc4db5bdf6c392d81f4c8c",
+    "std/crypto/sha512_tests.blood": "f85438fcea1e241e950e6272429cbddc176b4146d321b51bf5609372311f7719",
+    "std/crypto/siphash.blood": "0207d302e08c2c015cf066fcde0a8a7dc4e6ceab565e16726ca8ec140e652850",
+    "std/crypto/siphash_tests.blood": "1700bfcbb087aaca944fb144f1d31a2051e104744c325f109a30723527076755",
+    "std/crypto/x25519.blood": "f09eec9523972ed64fe55467c49c23e63ba8e2ae255669e3cd505360bd3bb463",
+    "std/crypto/x25519_tests.blood": "53b9daab02598f19571e9192e5a36cae24107d27717ebb69f8b4f060eaa78367",
+    "std/derive_generic_tests.blood": "a017b4a61fc981018d33522e6934e7264a2e2a56b730a718009f75d534f4a9c4",
+    "std/derived_chain_walk_tests.blood": "a58cf8976e0926eed55efc9e8a22081a0fd271ac9da451cf378e1cb122272776",
+    "std/draw.blood": "744ab029fa1f9f9b7a954f06f641596937d7d13b0b52511bd5defdad64d709fd",
+    "std/draw_tests.blood": "457fff68c8c776268881b28e9dfdc93d0294d7ba6e86cc41cd4ac4e8d19a7b35",
+    "std/enc.blood": "b4cde0484ae4ee21161026076790fb7745d4e0edf6fce95d4d177ae71d75fd30",
+    "std/enc/base32.blood": "055b62f0f343e3e915a2a6ad1bf97f1828e2cfb6e30608e90d69aa13758abdb6",
+    "std/enc/base64.blood": "fbb90614b2511e107656aeb66413fa8e7f080cc2a0dcba1fcde2905d5e51778f",
+    "std/enc/hex.blood": "6bf3b55a61a663f28205ecbb02e1f9b7d21630b9d4c81fb0131216eb642a5737",
+    "std/enc/percent.blood": "d1c27b95ad1fb9be5ac1ac2c9c5ce5ce92eab708d2748d3f538e80c8338b272c",
+    "std/enc_base32_tests.blood": "930337b01f603e210f2f25bb4462d707c1ad1206b4b92e7615d78c2c52f9c84a",
+    "std/enc_base32_trap_tests.blood": "f59146cfb4eb72d02aba935d281e69706a28d0694b082ec5cc6d5a4f5c932fd9",
+    "std/enc_tests.blood": "71d673f67d00736a87bfb4dcd8de2cdfb566d690ae3e6f716397bf48e25e2a2e",
+    "std/ffi/cfn.blood": "9485c8b449918f3d8d1e0ccf010c7b0f8eae661e2d1db297687ba2b2586e80d5",
+    "std/ffi/cfn_tests.blood": "cf8292a9da11b668eccb4b9c446ed895c73fc94f155cf8dc64e84cd34040a9d0",
+    "std/ffi/cstr.blood": "30aedbbd79bd061ac9fedc4da5bf6a4ec96363b07db591a6ca454b4076cfda3d",
+    "std/ffi/cstr_tests.blood": "3fb1d7494d5b4219baf80e432d2dc2cecee98445c381c5fe6548f0ae4262f428",
+    "std/ffi/ctx.blood": "d1d6bdd3ac1d7dd5e7c4d7b26345404a4904a22c680f1d44eafad9453aa805e3",
+    "std/ffi/ptr.blood": "02117e4d8c6208691ab5381001edeb754d05b3912a6edb6f66024019c929a85d",
+    "std/ffi/ptr_tests.blood": "7e610265cbe509dabf6a3a92ddaaf7c8ff1b62ec1dfd224146245a2df64bfbb2",
+    "std/ffi/sink.blood": "384a09dc0e085266370aa66d36a78c674015a164233d719e2b1f354f5f533b83",
+    "std/ffi/sink_tests.blood": "04dae75aa6e80f0f71152cee0ab1b7f7391776e81914a182b1a1775393dfc990",
+    "std/ffi/types.blood": "c37b2bc51e2ba5324f7881600c68b33407f600171c4a5aa309c7cf25096ac07f",
+    "std/ffi/types_tests.blood": "eae2d48bcdbe3f173a38f8d79fa85af280eb1056a985f754a843255b6e819cbc",
+    "std/fs_ops.blood": "aeeb685830350fafcdbcb47ecaf99acc33db4d804c0820efc57c5a40fb4bad32",
+    "std/fs_ops_tests.blood": "f85a469155adf9fd3e1d7b67953f8bf28c5d19b2888db9f735a0cc428ab98a1b",
+    "std/gen.blood": "18033af4437db594227b3f25376276cdcb7564bee71c188a77bbdc5a3aba3c04",
+    "std/gen_tests.blood": "2dd8a70fe917defe165728479861641edcdd5ca80f8c8499d80410466ee4d259",
+    "std/hash.blood": "faa43742e8f04c1e1c3e11a176f5978697d4def5a4e9b4b9edbc146089cd6d6b",
+    "std/hash_fast.blood": "346e4461304a9db6079ed1e0e15c0cd7d51c40797cbb6fc9b10be6240d0778f4",
+    "std/hash_tests.blood": "49cf77335490a9910adf8bbb8f5e634c06538b2f59a82c064931063b9b275510",
+    "std/hash_trap_tests.blood": "9d3b5e21e249067b365191abb8fc30834a7e1f7f9bd63a46bbb86dbb92b3ad6c",
+    "std/heap/binary_heap.blood": "618b02648549a1bad2fcee8e9b402b1ccf4fd02ac78746ab631de6e79a080439",
+    "std/heap/binary_heap_tests.blood": "680bab475922ed77c2fd9df213921463de565bf61d9c357417d5981cc831593c",
+    "std/hof_extra_tests.blood": "c1b6fefceefbba12ab58a9963179765f2a9d486867cdd9cf9ef48552e7a48389",
+    "std/hot.blood": "aa19f4c45c93b5e056d26232ae1707235cfdaef2c76746fb023bebc1568aebf5",
+    "std/hot/rt.blood": "163333155b2840081ea6a8ca046adb8f7af29df203d8f8322b3d40cf00336bf9",
+    "std/hot/rt_tests.blood": "c99762494a82deecdc2b0a4d9b6c30a0eb4e328924c09d753481c22b7a27079e",
+    "std/hot_tests.blood": "bd8909e88d8a45b5b20da796592196ffb4644e7ed8d2c5411264ad7814dde28b",
+    "std/io/lib.blood": "45e9a84d43df75764d9e1d52559d233b2acf03a13f22795467ab7f4ec3a766cc",
+    "std/io_tests.blood": "591b1e03befec5ba5029b3af575132c0edcbcac1e6d42d670d04ad4ad4616a13",
+    "std/iter.blood": "9630998649133a51a053ab825a86edcaf3a83e09d225c93be346a7ce88d085ee",
+    "std/iter_tests.blood": "f123f372b9684ee12fe8c554baae6a671df744675295cddaaa4196ef056246d3",
+    "std/json.blood": "00a6602d41c46284fb6a796b6e796ab9d782d7763f1c0d3b681f0160cc146955",
+    "std/json/cursor.blood": "1003d13a1b51faa68bf7265de48e32b45503d11f59085797030a8eda4b87f8d8",
+    "std/json/cursor_tests.blood": "061c7dd8dcaeab2eef036e9ae0b0ba6f72474a269bfd0f1765f933b1ea528c68",
+    "std/json/derive_fields_tests.blood": "f762cea209fddb552c2b4dd2640ed23d662d8e7c6393fa60b3fce8d1c7817bcc",
+    "std/json/derive_runtime.blood": "c6823f80ad417ad78137b65dd14e776569347d44d0afe58956045beaba6b78cc",
+    "std/json/derive_runtime_tests.blood": "ae42c0e92c12752fcd449ef422ce5cc360fe1a22fb84ee326801ecd552ede790",
+    "std/json/doc.blood": "a9ba03ea347e00b00d081786c2e32ba2de402d2f56a26aa62d6d160d50b68238",
+    "std/json/doc/access.blood": "477838297f2a3aa0fe4950a13bcb60c7e36de70aeae28405de1136aca3e4e001",
+    "std/json/doc/parse.blood": "695cdef0d8121230ed84ff6da65369929f206e6debd1fe2a405dafc904be81f2",
+    "std/json/doc/scan.blood": "b1dee315729fb4b69eef29e1d43f15cd1c1680d11e7b6c1d13458febead1193e",
+    "std/json/doc/shape.blood": "2e4257269aa27f092b8dd383fe86dc790bffc4c556539a3653f04607262c50c3",
+    "std/json/doc_num.blood": "65e46633f2801ba8923965afc8037882acdd611a3353b3b40c5c0e700ddd4c61",
+    "std/json/doc_tests.blood": "0b98a16576ed47dc9f70b2aa70dc1db3136c25df8961fb0d3d7c814172a38b1a",
+    "std/json/dom.blood": "25cf64272dbe51a701b636c63f28d33d8d24560c4d8d81c31c3bac970f69baab",
+    "std/json/emit.blood": "7b08be75e9ddcbbb5057a367a94003bf746e8ae07368e1d7ce942b917acac956",
+    "std/json/encode.blood": "ac2be21bf77aa288e96b7b9302fa5b6bbdc39f3228806afc56f670bbdab3d30a",
+    "std/json/encode_tests.blood": "ba879773b2d861cd01081ad2b577f472a4f5a76c1176feda705228c9c73c1177",
+    "std/json/framer.blood": "d2288122420f932f6b3250a7c82d4457087f780aa0a3dd51e26f0a27547ab4f8",
+    "std/json/framer_tests.blood": "73b44c1a9deeee34cb38c11faebe2b6ff4d6c5ca2c5fd94eb99a3464fdb803b6",
+    "std/json/map_tests.blood": "7fc5295ebc59c17dbd755f5bf5cae9da789c2c472ef07d25e4990818f5153d79",
+    "std/json/parse.blood": "0bcf10dc25a64202d0c1633076c2ca66be8f821b612f1cc08dedb97008011cc9",
+    "std/json/patch.blood": "53625582bf39fee623194955bcd34a3ba93b89c06daa1313007d7a8a8cbd1814",
+    "std/json/patch_tests.blood": "59b8193dab882a4f95e827c52e15a60e08123bffb938c868efb83565ef113fdd",
+    "std/json/rename_all_fields_tests.blood": "c33e5d2c5c57b5507beafb605e2a0a61193231603d685797c94156c4e3319ef5",
+    "std/json/schema.blood": "9d2b380556343e09a6d9cbad13be058d006d2ac879d3c9d54b287e7ff6009c3e",
+    "std/json/schema_tests.blood": "fa604618e78f51c5e4ae107d898e4b1f374c9e08576deac72e6d7ca176c467db",
+    "std/json/value.blood": "598575bac6abc962d6148976a95f6a2794f08b4f4dc4789ad6cc7fff3242cc99",
+    "std/json/value_tests.blood": "2400aac6b69267eb8bfd56279af5aafd479ccc61248ce0d3315de820f269a25f",
+    "std/json/writer.blood": "7c503136cc679b309940f743575b83a143de00a5d2a799d7f03b6a99e3b6bbd0",
+    "std/json/writer_tests.blood": "406245d6d1f664960cf2914ffcb5e0ff07e402fcab0bc6782e6087a42eab2a00",
+    "std/json_derive_orphan_fixture_tests.blood": "4314ca59378e67e516cc14f7134ad25ea77e6746f29fc34c4f93cfdf80fdf529",
+    "std/json_derive_orphan_tests.blood": "04a3135bf397286407fd51ca84916ae5d51052617b57a6380333515c1dbce92d",
+    "std/json_derive_tests.blood": "e75d17dce970f8d2642242038d402f86972618d2249c9f06a549a16d35d2fdb7",
+    "std/json_f32_tests.blood": "3f9e163ffa8c756921079860abece41c443cc9ed4ea0018369f41179b30a0b48",
+    "std/json_tests.blood": "e0a59bc1f699e00cce44e100175dc06e6c80240e795bc1f7c4e9f03bae9e290d",
+    "std/log.blood": "225a12a6d9a2c908951ae1fe0266f02ae4171e01bca662e404913498cbccc6e0",
+    "std/log_tests.blood": "884402c90282ca26e367653432249abe737009821735adcfdb5e670f06a1f030",
+    "std/map.blood": "cc6c9d4d6b6e88596a88daab8335fd69c58f32fec3af8bc40707e410490c1dc5",
+    "std/map/ops.blood": "4d5f1badbe128df36c2325187db3d54a2b79b658b318601d88f5ccb953f893fc",
+    "std/map/ordered.blood": "25f295710708ebfa5a503aab23ea8f2e340054397f988e32420ddb8f51e4a8f3",
+    "std/map/ordered_tests.blood": "7c56302d340c0f5d34eddd09dd87a08bc8856ef485c9672c7fb72028283af9ea",
+    "std/map/secure.blood": "55965f2c8a901e2105f204d5724c130d46006303c355961634c9adc80f659146",
+    "std/map/secure_tests.blood": "769ce972510508362afebada993f14496c1e1eb236598a1880c322e0a6a48d72",
+    "std/map/table.blood": "6c49a7a2919882014dba9cc3facbe084aaac806344d8b5832c66bcf28d6739de",
+    "std/map/writes.blood": "849afb4403a02a1850e6c302ca5b7be6de37ce41a60ab8ab266bbe144ac856c3",
+    "std/map/writes_tests.blood": "90cb67e78cc710ebcbac1837025b35ddb3b58c9c4330401fc97b2ca9ad3b48c1",
+    "std/map_tests.blood": "9c78d3cdfdae8d2769fadcba995036100bd4c6da365be50733bbbaa20fb84393",
+    "std/math.blood": "3e7cebb3992006479d798d35fbad0c714646985ff432e52fdbde7ad5888add9c",
+    "std/math/atan.blood": "ec29fc739c638297b2d43f99a5573252c392f0d8df341e53baa1c12563d18cf7",
+    "std/math/exp.blood": "02f0705e58fd587e39f3882e78db6160b3a45e41f8af137fe4a5383a0045b5c1",
+    "std/math/float_scratch.blood": "a9bfad9545e512abb6d49826b5afc482bd1d199a28359c362af3d7b15b219b7b",
+    "std/math/float_scratch_tests.blood": "83bf7becea0fa391adc7ce7420568f8e9894b0c2bb1a80274bb29757d3f7b00b",
+    "std/math/round.blood": "9984ef542ce510a3c098f72628d35f5b438fd5861ac33a9ce6123f4ef2325f05",
+    "std/math/special.blood": "32c1f03ed34d504d1c04a1bdbdec16fb2eca56f73fc9608593c5a2f2993d870e",
+    "std/math/special_tests.blood": "a8ad800a8ac6241760512dd4faba49b8ea1c0b9b877fada1cf3b88986f779479",
+    "std/math/trig.blood": "35f4ce4ba6e196bac1187c9a6e4b782ce66b591c134232222e9c650a2dafe60d",
+    "std/math_tests.blood": "ac587105ae8e9fca32d907b91a89fb7535875f9428b3e2dc765dcdb212b424a4",
+    "std/mem.blood": "461ae38a08c940d3d118c751de8fe16ded86e26f00b1c18359cb87cf6d203427",
+    "std/mem/box.blood": "105ed28521c16a348db905f4ccd44bd711e5838ca2ee15391dcd6b3d48ad06b1",
+    "std/mem/box_tests.blood": "de0e0f962b90df5659c0f859def35c5dc3dd2fb47faa41288dac53c6c93ae234",
+    "std/mem/buf_view_of.blood": "53bee40915f9e3715c1a9257195a50c87f4c4a75f0d9ac70ec3ca897ce18c348",
+    "std/mem/mmap_table.blood": "bbfc345f006ec83a1f63978762a45a54076c70d619c940b9dc9e2c6ed2afb283",
+    "std/mem/mmap_table_tests.blood": "211ee3bfc162526a8b761bf5dee22dc7b98ed843baa2c2a9bb98063d2b9629f3",
+    "std/mem/zeroable.blood": "0db2d7c2d432fc8d5223186f90792b4c117c8fc0cc2102b969e2de59b41b9ca5",
+    "std/mem_tests.blood": "96989c8366c87275624f9a8f51abf2e97a262d1efb828ffd35435c4c86acbb2c",
+    "std/memdb_layer_tests.blood": "3e8177a94b651d869ade8c62714e4d9231041104672157f2afb9ad7df1db8a94",
+    "std/meta.blood": "9189e5cf0b61c083c1553e239f2074eef5390114713e225294279d22e5beabfc",
+    "std/meta/attrs.blood": "78be2eab7d7bae13261f89f8062adf91aca4476875624da66e2caddb0d0c4e16",
+    "std/meta/builder.blood": "bc05b688f3adb25fd8b0fdc2df932352b2c9a425b648421b4fa431e630f92265",
+    "std/meta/derive.blood": "aab02d4ed167ac46d0ec730f68a0edcfdbe21e0f5441807ab390e7ca7515d8bf",
+    "std/meta/derive/variants.blood": "4cfebde2608caf2d0365fc1e234acfa55e9f43c4736b465d806b8fb048fddc76",
+    "std/meta/derive_array_tests.blood": "826a928bd39f136d781f3311386c8b544212ebb647ecf42f492f707a3d230fb2",
+    "std/meta/derive_tests.blood": "b5f93c618fbffd45f76fc815b3836b36e2e24c7f0a4fe010b18cb028d68c31b1",
+    "std/meta/dispatch.blood": "69e03da6a4ef80791e0d1df967cc6b04e23cf131945e4dd2964779cbdb968fbf",
+    "std/meta/dispatch_tests.blood": "bd6d91be675cc5d5473afa6b849647c662472420bdd67620ca9da7a64bde9f31",
+    "std/meta/fold.blood": "aa16be35168b21c3911135d2313dc9950f34f259096e2cb099f6f59f5a670c82",
+    "std/meta/json.blood": "b42a3b3b5b924c89c38a69a73144c1439555961024793dbfbc653617956c1f40",
+    "std/meta/json/decode.blood": "edf88f2c5018696aa5ee70375324042e07da1d24d0e49cb35a1912f02488d868",
+    "std/meta/json/encode.blood": "78cfb6e2ec53eb695c039479f799207865a5a63b7e16949b37a98da061530172",
+    "std/meta/json/onepass.blood": "d92c3e3e7f05b1beae14a6c6381787ca2b88432b3dcfa80babce4bafe93415b5",
+    "std/meta/json/policy.blood": "7e958f5594993b6ccb071b4d04b3cd3d0d3aca12bf5742311c978fc5b399856f",
+    "std/meta/json/schema.blood": "4be6c72ed9f810ef4971f51f8b11c24f010197707e7ca05dfc5be5bed90bb920",
+    "std/meta/name.blood": "54117728f311cf7db3277789a9a81364b265dd99cf6256c0ad7d8c9c59e17f75",
+    "std/meta/nodes.blood": "8ff6e67bf32495899cc7564aed6da7d360945817f86ea90d634daa11101b3716",
+    "std/meta/read.blood": "65c4599a051818658755aae745cc3f3c532d9f7f76e4ddbd9a816da75765342c",
+    "std/meta/uses.blood": "51b6e26bf2d49e1550d6f98378563c03fc4926b4e62107f82c5f7dac15173570",
+    "std/meta/walk.blood": "aba76d2415d88081e69e637b70903c5127a49a9e614adf6d0d55df7feded4b01",
+    "std/meta/walk_tests.blood": "4301aa8107aaba692c55d28243f12ea495aa59e8b523a80b959370b1c688ae75",
+    "std/meta_tests.blood": "95df1e3d5b595f5f03f79d54e84e824155ed5e10e152d514b2504529cc043b4d",
+    "std/mime/lib.blood": "3a4cabb4992b145a46fbb9ddce88f0de9e340907547f3319891021f73baefa0d",
+    "std/mime_tests.blood": "876f4c8b67b0483aa84e05791b2d8fe3bcc33baf0ab909e842f1c409934e02fc",
+    "std/num.blood": "1f8ad972aa69d7f60f250c074685bbacab04e454fdf3c319a443789d51a3e260",
+    "std/num_tests.blood": "12930bc8e1f4e8f293ca9bd7d78b5ac9e78d1248434d9c978723a93d5573f3a2",
+    "std/option.blood": "c495f945f9027567bfc768f27a14161ff808b104d9e84a0810c97da6ab98f8f5",
+    "std/option_ops.blood": "caa7d6af54fbe755cd4d95329a6e6cef55e05ba37ecde0ce63d233d5ee747f65",
+    "std/option_tests.blood": "8a106909e30d673913a9fd81418b9af8bc4e2621ff9c21e88ee8b1c738d8fbb1",
+    "std/ord.blood": "90fed3b376931519c6e78d9ee13e17d49880a878888469176df6969ecc52103e",
+    "std/ord_tests.blood": "767b5cd3a7ff06bc806e6289f767a50c27a01c96d7dd6b238d93cbc5ff676401",
+    "std/os.blood": "36d4f445def6cdaa395bdcfcc15bd23e12a5e47973be864c47625706b642e882",
+    "std/os/errno.blood": "b602448aedd8b56853c8bbb77453a3b5928c08c416a8535722ab263776821c42",
+    "std/os/errno_gen.blood": "52d0838fa3b264480ca20f0d67b5e2bf9af89fe4aaef4cd6544ee54e5987b4d6",
+    "std/os/errno_tests.blood": "576c80e5963dfda66e5ffc524fefb2cdd5e5c0df119fd03ec0fbcec3f935935c",
+    "std/os/fd.blood": "b6a8a6cab9481c4ca19ff5d96ed8a668effce9aa401cf4a70ce83ad4eb2b87d5",
+    "std/os/fd/cpath.blood": "68e2bb6212f75893afc1d87b366f8dbdfb62f46c982948ccf8c199180bc6155b",
+    "std/os/fd/dir.blood": "74943ae2b508d4e415311fe55857f7093ef929f181cc2189d1113f8c140b3770",
+    "std/os/fd/dirent.blood": "d05001aeb354f4fe4114670ce86a5fdfa177ffc39fd103db1678159a745ab3eb",
+    "std/os/fd/limits.blood": "ebbdc302aa4351fc668a1520c4ac587b7873c475508e20d00b949aa3f0d75ed5",
+    "std/os/fd/paths.blood": "72eea53eebc9ed4305c40cf01342919af2d65b9370b66d673a9898535a62d829",
+    "std/os/fd/pin_pool.blood": "db80cbe929f334a8e732e6e250375b377403177292621684289cabcb865e4833",
+    "std/os/fd/statx.blood": "8f1615578d999844a16e41b414155b7ed530f1a0d65063599f068f822a275e8f",
+    "std/os/fd_tests.blood": "b9d6c2d31948737c3aa2ed6b194d4c76e0c284581ef8d3c389ebc0a2e7dac9d7",
+    "std/os/ktls.blood": "341ed9b6e4fad8a9f13b2fa1f41420baa2152d3d40a6ef06c1e5de6b8851753c",
+    "std/os/ktls_tests.blood": "4c0769ab64358d90898dac75884d1e88dd5d9227f399282b5412b854c9b3424a",
+    "std/os/net.blood": "48d69c38a7c8c3f4e3dac26ee30e7363854607ae7e5e0f19735d89c412d5e76d",
+    "std/os/net_tests.blood": "d7d6d78da7c361491f0847129df8216e1e1d43a856e7682b6484377d00b18be1",
+    "std/os/poll.blood": "c0006841cae63f11fd0339dcae34d704151a203845a823096369effe8236702a",
+    "std/os/poll_entry_tests.blood": "0659e62c192dcbc097b1d315efbe31c01fd94df410b00a1d064845c4b940c13b",
+    "std/os/sys_abi_tests.blood": "435f2cdd55e5b65c689eeb083ef397e57ba89257578d1e62c669a3d810dafe18",
+    "std/os/unix.blood": "32e20cff9b2b3efe4c379178efd907b51377db052ea42b6f8fee05f3f473bc42",
+    "std/os/unix_tests.blood": "2fb3db8fe9a7288dc93a14ae7320d276f1139b088d0ce9118f545c759ca8119b",
+    "std/os/win_fd_table.blood": "3ee2fc6d44bba90f208eafd1eef7dad2a3dc7ba1be8d29fe70a23e56f67caf03",
+    "std/os_sys_soundness_tests.blood": "a17e6751d4dbc56a2c1a329fb1d660dbc5f6506f824dad5e2210e225e556f66a",
+    "std/os_tests.blood": "b17cd7141d5dc7b4564f31b18f81e52b1ac8f8a76fe15724536fa7535d1b511a",
+    "std/package.blood": "733783043aa11babeb913a5423d60234709e31e0c2247c7d713da0ed5ab75696",
+    "std/parse.blood": "835130280ce8bdc260d7cb7bc1c7d7a45d5cd6690b9e0cad8af877299828e90f",
+    "std/parse/float.blood": "e3a6a511c927ac680273a09e202667cdd31f17a1ddf7a35a21dc689b496b9e74",
+    "std/parse/float_exact.blood": "debeecfe0f4604025ac804dbf2e6dce3d1e83accc671378b4537321ae773fbf6",
+    "std/parse/float_tests.blood": "352479d0634fd13b030034a71220718158e6f3220a486b77aa90abdb6ed169a7",
+    "std/parse_tests.blood": "488a528bbe3a519e71999c920a14f60ddb919d9cddaaa7e3dd06937670be91e2",
+    "std/patch/field_patch.blood": "ddd7fae8b28d9db4ebf41214ac45813a4688cad5ca9e9302fdb2cb5bca125783",
+    "std/patch/field_patch_tests.blood": "fd28441d20fc9bf922eb79356740f7e9f3e3586510f8d9cd111813dad29c9e23",
+    "std/path.blood": "d864f4185e450eb63357504d2ce91976c037c6d55db918a1e947d2a5110d8590",
+    "std/path/os_path.blood": "a77a9fd8fce63c673748993c12a283717fb25c13794e2622ebef8edb6089106f",
+    "std/path/os_path_tests.blood": "1269e0ad38fe02622cdb0f0ffe71681ac70dba980fc5506b4d71020598a99efb",
+    "std/path/posix.blood": "06f41a7e1f51e8f697be0bee2cf2f8376cc8190c94b22b63b27d7daf662c753b",
+    "std/path_tests.blood": "ded843320b678a6e381d234d59e43c83cdfc48c0a5758baa8e635dcef9aaee1d",
+    "std/perf.blood": "c61e6685820f870fc9278b980f323d6ecd9a4bf8713538a1c788b2bd7218c858",
+    "std/perf/bench.blood": "d4bcc2e310eee33fdc7ceb90350888add5abe9b5b82bf287c93cddeb81c0e50b",
+    "std/perf/bench_tests.blood": "c57e208ddf2504e0a369dba35ee0d954de728568aba4bd1e5377210368ca1977",
+    "std/perf/epoch_lock.blood": "ef54e18cec205f46bd56137b70fa07251b363b6914f06b0ede6d66734d36201c",
+    "std/perf/paired.blood": "e37d26c782fce584452774dd93e6d5157019f3c4af2f77b3fe739bc17853128b",
+    "std/perf/paired_tests.blood": "d70f0d6765eef05ab5b10ac89c743c88d0e7495eee0abf4ed157e2dfe09ff50f",
+    "std/perf/stats.blood": "c46431e8673e8bb885b9e27aae3072b3e1f883b85003ba7b6814f5686a5d9070",
+    "std/perf/stats_tests.blood": "2203fba9da96bb12a5c181892f4ce6955efaf9622cdd5bdb88b91e8de3dfdda2",
+    "std/perf_tests.blood": "dd4121eb5abfe778b1cb48ba9b82cb92d537ac56db3e50d2f3983897639f5e06",
+    "std/process_batch_tests.blood": "aa5af721421ee011c657155345c42d7c7ce1c0c66ca49224833be1271d3ec382",
+    "std/rand.blood": "6fd26d7cd752238dfc71245d7ccd607afd4b5438c123f5f241b81cf06421ce1a",
+    "std/rand_tests.blood": "c35f8e4175bd57f020046ba34f8a95db45353a924c36227bd3d3ca4c1a9d2f28",
+    "std/result.blood": "17bb6e9f2258ca85f24d9db0c4c524cd5e414b31ee581193797a99c21e93245f",
+    "std/result_tests.blood": "985019e10db87a93fd22ffb45b3bbc78ce78e7e6d6b8e7dcb23d9d97620e033c",
+    "std/rt/arena.blood": "030bf61699826c81d5ba0ead3999480a92ef8d236476fbc2f1c9027ab2dc3cd4",
+    "std/rt/arena_tests.blood": "cab868270958834333d8aed247f7f09638a3a8104227e32f559ecf9d49301e4e",
+    "std/rt/args.blood": "24ce54eadca9c50291a5c62b28567bf5cdf68ceefd8b8c2692ef89f1e49c5f21",
+    "std/rt/args_tests.blood": "6d3cc1df06ccf7bda4c92b79f78a60c4149178465790fed3ebb1a4270f7e6b6f",
+    "std/rt/blocking.blood": "d2377d95503c889cae3b507eabb05f57ada65036f3da23a183ab99f24fcaafdb",
+    "std/rt/blocking_tests.blood": "a7984b9bae3e763239b515ea625e280e72d4452b3c1b1dabee29a72bb2c90a23",
+    "std/rt/buf.blood": "aa5672bdce24518e71156b10208d8570600b06310eb37e215f6c5805681d51ab",
+    "std/rt/buf_realloc_tests.blood": "46124b70ed0c9769b18c5e2f2291a7b5ce6aa252e844f548e781746a1513b92c",
+    "std/rt/buf_tests.blood": "3deea6bc0bf90709d1db5070641048f83fb0fcd706050efc2e2e58b24d6d7845",
+    "std/rt/clotmon.blood": "ab6eb84913e24cc01673e94af8c0a39ef476002cd637a4ff183f5bc8ab1a6354",
+    "std/rt/clotmon_tests.blood": "0982662ed3f3c392ae41bc61a7d80091dd2d082d0621f69622ad28c7e47a45c1",
+    "std/rt/cstr.blood": "a451d05d883f972b201f4cdf33c2b4bd85eab612b8f30c31e461f34dd220291d",
+    "std/rt/cstr_tests.blood": "877215c28f8844545a63bbe8f248950c3d576f913e656e764835d5652d42b170",
+    "std/rt/det.blood": "b86b8485647ca16e8376b41f3d0400e211673df2f30cdb02437dc9b169e4f46c",
+    "std/rt/det/queues.blood": "017752430166f312dd610f57cfdd4ba0675fd756c3979125865fd798f9781b6d",
+    "std/rt/det/runtime.blood": "04e79d9233adde2038dc7180a4f0232df7a6eeaa9a05e1b06823ceb1949a0a03",
+    "std/rt/det/runtime_tests.blood": "1b307fff9c37ea876bdfe66d8c379631efc53f5c24a5e95d2e801a95a2c1e7d7",
+    "std/rt/det/trace.blood": "308bc2f910f5d09f796da034b747b0e26305a15eef3c0772df9ff9a3c95b0c2c",
+    "std/rt/det_tests.blood": "16dcdfa5fe1cbc2bc5fe58313f4b0826e8d6775989a4fa997bb3873af8b6bccf",
+    "std/rt/futex.blood": "789529f6d025889bfa658edb1878d5ba288410bcb98ddd9c6d2d3ec22f8daa10",
+    "std/rt/futex_tests.blood": "223bdfaa700d4a7b3198c0eb96c83e5038d57d37b3a39c1332ac7660c240a412",
+    "std/rt/guard.blood": "1ad8df2c54bf8477ccf8d4112e7ed73a0ea91952097dc306eec9e1abce1f4545",
+    "std/rt/guard_tests.blood": "9233dabbfaf2d6f5832af6d8b832449cdbe0154657e87f227683f36b0347c891",
+    "std/rt/inj_grow_tests.blood": "c4ef5102e8bbb91bd49da3a7620339219db97bfb46c4d44c24f093a325ced5ce",
+    "std/rt/interrupt_tests.blood": "b9ff8c0435f9524a316e7992009ec92f1ab360ec5a6747e360b19af0bd4be540",
+    "std/rt/io.blood": "c3b33450fb163d9107faeb8b9d7447e9933acef789cc628e7f93e8db2b126177",
+    "std/rt/io_tests.blood": "9c1a843ba9aca25abc79871a18b394a2f5361af4dc76601aa60e707f4200cbeb",
+    "std/rt/lent_token_tests.blood": "02e5d80d71abbf7c68aa98c3ebca30acdb0e8274d9fdc099147a8bb44b71d631",
+    "std/rt/libc.blood": "5fd77687473547273ddc35ff268d63e4dd9f1351e40259c16974165ef74a8445",
+    "std/rt/libc_tests.blood": "5172b0a4a8cd992d330839dfcd3875231ac52323bb6e47d93b0d3da9b18ddb68",
+    "std/rt/linux_sigaction.blood": "708cbf33a9858229c3f3ea38ad67ffaf6238a6eba93892afda7996d713f82876",
+    "std/rt/lockdep.blood": "55255e0bea7b16433e380c10b3e8bcc89f60e4c9aae3af05c9c9e11cf99abe45",
+    "std/rt/lockdep/graph.blood": "4ea8883ddf88f95bb0ea4a7f929949a7dcf1f9c3b118569f0b14f98694589a86",
+    "std/rt/lockdep/hooks.blood": "ca9d3dc3741fa19273e436e3bfaa4a10f327f22a6dc8ab87b5c906f18f59e18c",
+    "std/rt/lockdep/init.blood": "429ebf4fff6aeaf527eb0e4796635256b64d60258bebb72358252fee4bdca992",
+    "std/rt/lockdep_tests.blood": "6d582c1f47e52e350dc142eabc21f3b789dfa52065d71637da221a6cd378db19",
+    "std/rt/lockdep_waker_tests.blood": "8e76bfbb6a50042125670d1adbba1d5eb3f440e0ffe29e76cf760ea42cc33079",
+    "std/rt/mem.blood": "b9eb8b32fba1bc84a4e4d8e6f23fbd58108e4df8746c104aada429fdefc8b5c1",
+    "std/rt/print.blood": "23e92897b4dd04c6f4154cb099faaa9c545a0197cdf69ea5f229aa782bdf85b0",
+    "std/rt/scratch.blood": "5d7268ad4aa24120c6f8429475fc85042aa8e26330981ce93f1fe1f222940b21",
+    "std/rt/scratch_tests.blood": "a78a1726a69c2152a9dcdf1f448f9750151b50d5ec5d55a41a3910e52dec331c",
+    "std/rt/sigterm_latch.blood": "830384b7804052140b270fa80cc45ed433ef1411e90b15eaa33f0a7825f2f512",
+    "std/rt/slab.blood": "93b53a52d7ba8371c860b80677fece50f25083dbe7d5e62b01acb79a4f063654",
+    "std/rt/slab_tests.blood": "aae3b52ff6e0fadcd89d20102d80911c8270431c45f47c032024e57a64ddfa6c",
+    "std/rt/slab_torture_tests.blood": "a9ebbef780494f01542670fc480b67f4074fdf761874b0c7719849c5470d5058",
+    "std/rt/str.blood": "e3be4fe3e9d7ff0ab68f5b2c0d746bef2d775059b061eff47e1c1982a36bbc6e",
+    "std/rt/str_tests.blood": "77bc81721f3558f413d1d533b37c7eb493e6b756cc3ccf5cce06f253b6fc5226",
+    "std/rt/sync.blood": "fc93196c42b76630051ef1a70ca3729975c91ff9345399e1835566c1d21ff9e1",
+    "std/rt/sync_tests.blood": "7db2d78adf26aa4ea52f57762a3b3dbcfa8b599bdff65d7393a1c5786dc6f913",
+    "std/rt/sys.blood": "40ab7724d3358bd254b5a76a18faf65fe708c62b211367e5a0c5911d2e1ca860",
+    "std/rt/task_box.blood": "f4889d2415a5ec99368e3c17c0c254a85d42e385d4bf871a8f5c1190f0c3b9e7",
+    "std/rt/task_box_tests.blood": "cd46ea21e04d66897676c9f3b492feca962f1bc4b0ba3b215fb84899dd45ea3c",
+    "std/rt/term_exit/abi.blood": "0f03049a9a19462d1ebc73ebea8a888b9529bbf1fbf492f633de4c441441bd6b",
+    "std/rt/term_exit/abi_tests.blood": "d3fe04175cede81e5dab8109510bf0f12516480e841ccd208ffa7d811e8db68e",
+    "std/rt/term_exit/api.blood": "ce2a127b3f25b120ca23c9f8de88b159f9260566f7af7e1f0901eb5c6d34b8dd",
+    "std/rt/term_exit/host.blood": "059435cb5aa6d2f77459b0d4bdaa5b380101a01a88eec8df8bfd69e4081ad416",
+    "std/rt/term_exit/host_tests.blood": "3a07f867ea9713f4216f6f0f9eb7fb9f4b91fd53a740e943bf53ff37736cf18a",
+    "std/rt/term_exit/io.blood": "27e865a16d8c9a69b495665a81d2a4d78640e43ffc50f16cf9b31dbe92571891",
+    "std/rt/term_exit/signal.blood": "b5192c5e71973e66a68ac771906a0bfb2926e89174ef45e37d20692ed1b4e991",
+    "std/rt/term_exit/signal_tests.blood": "71bdf3890142d1b3a789354859f0399d3e731c0162a7ed00990970b18e37399e",
+    "std/rt/term_exit/state.blood": "b9fd055d0e3c4ad3b8804bfcbb7988e5e6b9339f9e7cb59d460423961ebded63",
+    "std/rt/term_exit/state_tests.blood": "069d59448f94e7a517dfd810464ec9e59a4ab56621c8ac34d436a8724d347648",
+    "std/rt/term_exit/win_exit.blood": "3ccd08d533d427815643625d7077373e82d9725c42a687068589e21f00c8cf07",
+    "std/rt/term_exit/win_exit_tests.blood": "015f85e97efe1d9a22f4c3dc61966d92229d4992058e0b2ee46e8af1dfd78d6a",
+    "std/rt/thread.blood": "0c9af39a6c5b0bea155d80b8e09770da6ce87993e90befd90300d608c755bd1f",
+    "std/rt/thread_tests.blood": "c858d47fded375e428e6006a37a45659aa53a57bbf839ca117483717f6b9371c",
+    "std/rt/wait_line.blood": "519ce36e2e0198f54903f266c09f94db41b00feb15b749462a1a6e201689a943",
+    "std/rt/wait_line_tests.blood": "780d5b0ba814b4991b6f19ede53a5cabb32a542f5ae46c69bb10534e44e84125",
+    "std/rt/width_ctl.blood": "a013de957d3114f02a9f54575ef33db21fe083260852f59c59063bdbe8861584",
+    "std/rt/width_ctl_tests.blood": "8f61187d4158bc042067ea3170a10d5ef25d7b9ffe62d7b7e0a3f75290264e0f",
+    "std/rt/win32.blood": "3b7667c3d19ec6011b663cdc8143a8531cb399a65807887b9a3867d18682e994",
+    "std/sim/env.blood": "6a0c41990c333facdc1f8408bd55b770427b512eb4525c4125c3cded5fa503a7",
+    "std/sim/env_tests.blood": "4fbd4412b14d188b73e28ec048dfdb6d30bf5dc52af38dd60acd36bf01e2cc0f",
+    "std/sim/fs.blood": "da6fb6ac86f5dc284a4be54217249be2b301af75a857d8b0d9974a20128d01b3",
+    "std/sim/fs_tests.blood": "98a4a7ed76c67751ab5aa8c075b04a83b444a5b6adfeb9a66a3239d2f270e704",
+    "std/sim/net.blood": "cbe1877bb175a332603bbd45e4e5be78ce1ba614199eacf7a5cb5755848957bb",
+    "std/sim/net_edge_tests.blood": "8d4c34dce6cc0ff43de0c68b901955599f72495293bf708ad99adb7e2dcdba3a",
+    "std/sim/net_tests.blood": "81476c8db6ec04ab15ad1f14fe6f37f50db07530820fb64a1ac81ab3488a8273",
+    "std/simd.blood": "c4518b7f5071e360cecd9efc256604e23977712aa5d772e428ff3ec20148ce48",
+    "std/simd_tests.blood": "a8bde856330335eb6a70a839c994f121250a6aff2c7430416644b2935749e020",
+    "std/slice.blood": "7cb1482c1f7b4211e833489508342bb4d33583e568564bfba8f33b62f450a49c",
+    "std/slice_array_eq_tests.blood": "5a177de5eec9d67e474d12570154934032cea0a3cd49514aca7cff76f5f4dbbc",
+    "std/slice_tests.blood": "bfba19dd631cbfefe1a546a2bdcec041cf0963496980aa870c5c7884ebd790a6",
+    "std/slot_map.blood": "a85af363062f0b91acc44d533cbd008d0ec5ad18f85ad8aeb180c18879eae854",
+    "std/slot_map_tests.blood": "66c0613c0bde5f68f98adeea8b34df745afa78370822f62763c599e72d395862",
+    "std/soa.blood": "727b385cd8427fe608c125527b1c861fe72fabf87c494fea707fc637ae6d4f47",
+    "std/soa_tests.blood": "ca0b08d615f8c80d65c9ab2b5c165d41f23403456f643bc8852c162f19fd85ee",
+    "std/sort.blood": "847fac610cfd2c6497b686b2cc35ea9181cd157f6b92e5c48777760e43e122b1",
+    "std/sort_tests.blood": "46a5c73d754b6b36014ef04437606cffa7b291d3bce1df6371d843f753587802",
+    "std/sync/atomic.blood": "81f2ec23a8ed5ff6e729c8ad16e97f259008a17cfb828993d734747c173d5ebd",
+    "std/sync/atomic_tests.blood": "75a619a6baa98abd003a0c4e397363b03c24a264053346db564b867cc3ea8869",
+    "std/sync/barrier.blood": "5f7b602f61298a2b6581cc0dc72f284ec9615cf7b53aab1442e18b49760d70b3",
+    "std/sync/barrier_tests.blood": "3107dbfc6d22ad065ba8be9e5df596603dbe5bae5078a8fe2e5d870f5cba9d85",
+    "std/sync/cache_padded.blood": "37edf4aa4855321e88b7ef1e08256a99a5af161cc36d6b76ff1c83fca8f93443",
+    "std/sync/cache_padded_tests.blood": "1484150308a35eedbe4c8b90068a2c59787f83e178fa848b5c096aba8c21c41b",
+    "std/sync/channel.blood": "c81e9dd55e4be114d8904fecfa681b235d029e6a020745e142b9bd37fae1ea7a",
+    "std/sync/channel_inline_tests.blood": "8d6c5a58a14d01ba21c810613ee3f4a0e7d2cd38e393ff638720526439754f86",
+    "std/sync/channel_tests.blood": "028f3e23ce9d367612a893a063e057737f2a2b9a3da52388a6652023b3cc8197",
+    "std/sync/flight.blood": "cb72ab59f7eb3e8d58c2ec7a4ee7a8fe418fa1952b4d929621e5eb0d7be63988",
+    "std/sync/flight_tests.blood": "fd235396b85ed07bda4193a733b4ad21c29066e9d259330f4e4946086506c629",
+    "std/sync/io_slot.blood": "1259dcee913bfdf7f1783774b4ec9d5d8ae80e4f686e99dee84eeca85b51542d",
+    "std/sync/latch.blood": "b5625da4b125d93133c878d98f0ef90793d7a3473cccf4d0248f8e2a8df90c4a",
+    "std/sync/latch_tests.blood": "0bf1e76bfa4984b9ef3c05334ba6e62bf47ead69feea3d3f6f56f7e28cc5784e",
+    "std/sync/mutex.blood": "20fd804794e7978ec61c489c80ef113f7102d58e2a309dc08b68d2c3dcaea24a",
+    "std/sync/mutex_tests.blood": "8cf8ef0a09f95f006cb84d722dfb036806776d4bbb4a3747f6d3f5070b1a7ffc",
+    "std/sync/pinned.blood": "bfe7729e1fe819d1abc90f1262012265683c4f8ad5f6696d9e81a8b6472e8eed",
+    "std/sync/semaphore.blood": "ce096d557befc4339b91e8bcdced85f3c33f81f1de012fb0da75c1773e8f3031",
+    "std/sync/semaphore_tests.blood": "3c51d2fb7a77bd97313ede28e4f46067be028c9b940e4f3a2746aa7452237c70",
+    "std/sync/shared.blood": "4893071f4afa9bd1e0d02b0591e72c78445cc81140cd792a765aa27a44e8a593",
+    "std/sync/shared_tests.blood": "f7d802a78b26a73138844fb82024c4052e9ecc4e197e851dea28459a4b975b8e",
+    "std/sync/wait_any.blood": "2c508d32e890b9910839b4878ac5a0ad77f70a64292c73588ad77c1f63287152",
+    "std/sync/wait_any_tests.blood": "02f9bfe2a0d0a75ff3b180ec123746cf8226995ab5f4873daf38894fef7dfc38",
+    "std/sync/wait_flag.blood": "a21c691d11b67c226e9163bfc5d1600c1dbdaf8f97126b625d79f8516a07ba27",
+    "std/sync/wait_flag_tests.blood": "a44993c3ed583fe6e45a0f09eb510849bf72deea915a660f0f2212fcf601aa63",
+    "std/sys.blood": "324ca6430ace6d162b6a77845d187e7c5d790a834ef42fbf3b24c03d7d88a95c",
+    "std/sys/advise.blood": "8959a7f7f102a83354475379bf2cd15070bb10211390bc82cdb27e779e60cc2a",
+    "std/sys/advise_tests.blood": "3ff139b586c8109c718d7490f99fc13070e4fa1e88cfba9b5533a47a367919e2",
+    "std/sys/caps.blood": "6f36f7577bba71abdb000c5827306ddc8aef85ca535e041bb78e31298c2f6d82",
+    "std/sys/caps_tests.blood": "5427f4146b0303309c7a543a92ee6b8157aa3c29672a0fc2031dcc17950c023d",
+    "std/sys/color.blood": "d5404dc5a06e1846b127e6bcc6b451cc5098378b9ea06a115ecf0f64f572c753",
+    "std/sys/color_tests.blood": "581d1037ab696503c2fdab858a9e15ac4156597aa0e032be7768fba676f09018",
+    "std/sys/darwin_tls_roots.blood": "3bf6b1d4364c191784bab421d759b6bf5e9b776cbde9e4ebcd6d8a805f577ed5",
+    "std/sys/darwin_tls_roots_tests.blood": "b54dcfdcb6c739b5b1ea7e8e7face24d9217aa5fb81e0ea24a1689eff3a8eb70",
+    "std/sys/dns.blood": "8b798b1e719cc3ce7c9cc93ab1557994c38cb3e12532fdf1ab49c3552c1cdbc4",
+    "std/sys/dns_tests.blood": "a65710aad4e4f2d214b75417218dc8af40e2205d999f49bd257cb31b83e7c174",
+    "std/sys/env.blood": "4d31ab1f8f0c60558f400c8887093f458053b702f15cdb2e2c8c4a004a47bdfc",
+    "std/sys/env_tests.blood": "079c012c1a98aa5b178f2dccac065531babc9ac1f2e7199f7e9328fb35d665ad",
+    "std/sys/fs.blood": "e55f6e3def9f1f7a63b26e21d10a36917e081a942423a82926982a38b581f3b9",
+    "std/sys/fs/lock.blood": "ade7232be8070906ef6e48c58d8f5fb95a8caa7eb9128c6e52ceb08c9e972eb4",
+    "std/sys/fs/lock_tests.blood": "199e5e8f0d080cf2f393a81708f412ece4b2f9d63556cbbe497d6cf79060780d",
+    "std/sys/fs/os.blood": "3d29593e7597a35ddad83cc7714371c9013db0cd4ecf5b3be5c801b776f17240",
+    "std/sys/fs/os_tests.blood": "6eb691ffa88d36d97e17e2fb4179e1effdca2afb872f59a43dafd656a5e772f7",
+    "std/sys/fs/physical_path.blood": "927baef922e208db206e1c962bceec73623a8328198667e35166b0f1a44045ab",
+    "std/sys/fs/stat.blood": "16d5b4bcb7abf8184ee1c539d85bef57bcd6d07bd9c21637e165306fc41decd4",
+    "std/sys/fs/tree.blood": "3441d8f7df687276457340efb296a7cc8e8fc0bcbde8eef0ede64b04a84fb3a5",
+    "std/sys/fs/tree_tests.blood": "32ce7677b31555d6c5bf075077fd5055fb897720367826ac7fcf3b9a84f98c42",
+    "std/sys/fs_tests.blood": "87131a3303b47f36623556a00dbe5ae796f34082053f6bc527e39ab83a6cd733",
+    "std/sys/host.blood": "207a88269fe346e48027bb1c548cd3ff84b3c5cb019668abd1c728319a9f5e4f",
+    "std/sys/host/dirs.blood": "49675422307c6bfcbd5a851b97083fa5102577f5a021842af00e3af800be2a6c",
+    "std/sys/ip.blood": "340c09f4ec2f595b84c0e3bfbf086633358c0eeb6d91712f70bfcc2d7b08e662",
+    "std/sys/ip_tests.blood": "6cd69fcc47df9fd3c2bb8589ede8c69980f76a50323d152a3429802bc8cd2003",
+    "std/sys/mmap_fd_tests.blood": "60c6e2a40b2a00db99bc1dc416f5d8a477cc9a34b4fd32ad95bb90625b3a388e",
+    "std/sys/net.blood": "5ec3aa5074a468b7a96dc719344c033dae2db6c912cd9aeb3b223d6b451edaf7",
+    "std/sys/net_tests.blood": "87f4ab70b16e824772c8e8d9a0433eb85cdabe8eec04ed76f33b772fdff3780d",
+    "std/sys/net_vectored_sendfile_tests.blood": "bcf29f4370200d8c57573f60255e8f56a7a1bd2bcf7202ba4ebc5c8fce01da05",
+    "std/sys/pal/watch.blood": "15e557e00d3e4e70f796310c6a8d10c3c6b56f6876ba644ddba4805985641ed0",
+    "std/sys/pal/watch/darwin.blood": "d0f168ed7de0a3b224103d7730d6e2ae28509618985120694f2206ecbf12aab9",
+    "std/sys/pal/watch/linux.blood": "42ebc3ae8a4b590c0bffb3d708e448ba5bb2a56c9b65fbf01606e6de8fe135dc",
+    "std/sys/pal/watch/linux_guard.blood": "4bb456ae4c61c455a38d45643e9fb3d210aefe0c36d1b3d803248ba8e964f6fb",
+    "std/sys/pal/watch/windows.blood": "b7575a20da13a8936b67774d7b192fcfb1ff04a7b37135185c1abf020d548942",
+    "std/sys/pal/watch_tests.blood": "f95c9098cf8014f7badcbe600879b16e10ecefd5e767360732c1d7bb3056b2e5",
+    "std/sys/pal/win/fs.blood": "b7541705f56a8a481a781662ff82656a164fdf708cf811b80619576b527c9d36",
+    "std/sys/pal/win/fs/convert.blood": "969c5e0381d5f52c9d51b29cf3892bf55fd1faeb18b37b956c9eea182b5f02f2",
+    "std/sys/pal/win/fs/dir.blood": "92372a25f96b66d7e76ed37e0358c1eb658efa698d737144f0f24829def9fedd",
+    "std/sys/pal/win/fs/io.blood": "f5cff38ceb39015d947eeca8e1e4051762300a639cb1623c84abe9a2188a03c2",
+    "std/sys/pal/win/fs/meta.blood": "186f052b52e03e190f65a6435d8a3d29a364577c31c4af626cfc467f0a605097",
+    "std/sys/pal/win/fs/meta_tests.blood": "c49d5c9495a1cd72018ae494181b024d7efc39303b77733adf3a631ce6b29194",
+    "std/sys/pal/win/fs/mutate.blood": "e04e40c61116d31e33e020493a6d7ea0cb1d7cadd883a9b3816f03a4c9901f65",
+    "std/sys/pal/win/fs/open.blood": "6353d66368679b4530168a47bb9602ce28255725897a53254e30c8be3b5938dc",
+    "std/sys/pal/win/fs/paths.blood": "a14912b6735c2489abf5021d70fbe0593f34e45221f7feff5351c6fedecbda2e",
+    "std/sys/pal/win/fs/paths_tests.blood": "e3c622b2da57bdc8884940dd2d00f527721b73d77fafcbbc7bbd54bf4a245ba7",
+    "std/sys/pal/win/fs/rename.blood": "73b2a02bc0000566f6ae764c6450d4ac6f1f41783439ef94d3f23817195e892d",
+    "std/sys/pal/win/fs_io_tests.blood": "16a0fb782d935bb1325c1261b87e48c3e13f99c097fb078fdbf32afc06b0c1e4",
+    "std/sys/pal/win/fs_tests.blood": "6cc1ec3d56211e0448780a214f4a25cf329f7292a81e91f028db0db3a5ff3c12",
+    "std/sys/pal/win/host.blood": "b9873a32a502f9ddce303c35641f5662a6d90ec7f2bc7438b85a6ec65ffb6393",
+    "std/sys/pal/win/host/console_read.blood": "1383621fbd0a844ab856d1223734d6550419e38c7261e5b6f3e2ed652aec4961",
+    "std/sys/pal/win/host/console_read_tests.blood": "15326ef80abc6c2587409fb1a8ec77ca78d2479567cfb38f4afecd9c9a79c5a0",
+    "std/sys/pal/win/host/console_write.blood": "60cc1e84ef7a8552281b29c6ec519ac08818856d1b3940daadb9f52dac45d012",
+    "std/sys/pal/win/host/console_write_tests.blood": "be0221b45c9e969ad5292b2dc7580461b629f1d07edac14c9b2cef0143ccca32",
+    "std/sys/pal/win/host/random_tests.blood": "54d6fe5f92747a29a0ce0cbc912b33fa25a2ed168ca6cebefc0f234d5635169e",
+    "std/sys/pal/win/io_tests.blood": "c26e0a9f53c6f43b27e8a2394d5c13a7d5143d23ccae95481905b376d6190010",
+    "std/sys/pal/win/kernel.blood": "044d4d2df5a092b6fab1fdd4c9525a227c26d53b5110f839b4d0abd66a2cd78c",
+    "std/sys/pal/win/net.blood": "042f15afb8d139f0e07be757e1a6d5944cdfbd6977ac15f92a77ab56388724ae",
+    "std/sys/pal/win/net/connect_dns.blood": "1679c8c5ba881056c1445fc68819839d0656d697eb6b09867c2924a7c8836db3",
+    "std/sys/pal/win/net/datagram.blood": "8acba837ddc79a649edd45a5b8c6011deaf26a04f12d5c273b083b7afc562470",
+    "std/sys/pal/win/net/waker.blood": "18e90e4422cb077c8cb215a6bf11009782ba6a73a76354bdebaa6298b519dcb1",
+    "std/sys/pal/win/net_tests.blood": "dd366e4d54cefab7e5831995516379e0824c51185d36f9b05207fced1b170e89",
+    "std/sys/pal/win/paths.blood": "ddd3b66c17143d2d90f32c68e76f618bc90b764dc06a70f6081375d19bf6d19a",
+    "std/sys/pal/win/paths_tests.blood": "46429b701628e844891a1477deaa771714ccf1fe384709a6e9d01df33d2031de",
+    "std/sys/pal/win/poll.blood": "2d4878bea7bc6cb2b2b861880cc06c812bbd1cb7d28c1a5c98de3bc285e58068",
+    "std/sys/pal/win/rename_tests.blood": "1b7443018e041daa477fd519cfa367f57680930908a8d81f0d59e3e327648bdb",
+    "std/sys/pal/win/signals.blood": "f95e5dd23d7d6194525dc4af57530a122d634f253f5f9b56f993793ad5d71d33",
+    "std/sys/pal/win/tls_roots.blood": "1437f0c67a90b87fd47eebaa36894dfb84c79f74005e2f7f2471eee0de7042fd",
+    "std/sys/pal/win/tls_roots_tests.blood": "1dfa83f5dc3478729c9f852c95ea8a802c51c03f4880e04c7bc6b590f1c1ea14",
+    "std/sys/poll.blood": "c1f53980298d5dce82243d59e7ae7bf9477bfccaca2e7f7b69655543c2ed8d5c",
+    "std/sys/poll/backend.blood": "479fc335c8023a3335da9135348c9753b708ecbe137278eaf3bc96250d419591",
+    "std/sys/poll/test_layer.blood": "2a581d35bc6895118fc75981253effbf8c4d5a8a415954493107b2927f775686",
+    "std/sys/poll_tests.blood": "a55b8416f152ffdb45b457b0b008b74a285432d1fa1d214707e7d8697d280bef",
+    "std/sys/process.blood": "3df7e8009b1c6a000e4cf52b8ecf00c2d26252ad6803d1ecf15d9d100184704b",
+    "std/sys/process/capture.blood": "ec6e0dffefdbe64f9572013039ce48ac2d2e043386eb2b4ba8502a58a8bec361",
+    "std/sys/process/capture/drain.blood": "ca58ef75d4b7b3d2992b9022a7c6532605ed96abb3f119f7a22eede3666d6819",
+    "std/sys/process/capture/exit_wait.blood": "9390f347d887fc6a1ca4a710e3034b2caa98b086fcecd2bea04a06ab81d04109",
+    "std/sys/process/capture/io_helpers.blood": "52011181bc423098fb56e383ad140ddc291fdfdb1e7a1599642bb63c2e77d81d",
+    "std/sys/process/capture/pipe_io.blood": "9447121e0266116a9997230c50c2c11468c5dd7296a23292556f9185d8618e47",
+    "std/sys/process/capture/read_pipe.blood": "c202522a02dcc24cf0ca97a47df0de489b8d237cafb9c8f7272a98bcbf820b61",
+    "std/sys/process/io_tests.blood": "e4e9e6abf4afb2b053cae5a17edef6d614f975697ba27dad5da08072b0abfdf4",
+    "std/sys/process/linux_chdir.blood": "a3f435c72a33913d60ade8976a1fbbb3b27143d4f51494c2d2994949e34b8a10",
+    "std/sys/process/linux_chdir_tests.blood": "33294116456ce5e7ec29af7a4fb6378af8064954592e362bd17be803266dcf50",
+    "std/sys/process/spawn.blood": "078fae40d4cd272c721996f6deb6e4062bd5974d15635bcfc0784e0c6fdb9aa6",
+    "std/sys/process/spawn_tests.blood": "f3971677d298224554f93abcf7fe530c7d6c3a2a8de30c6aaab95eddfb3c0302",
+    "std/sys/process_tests.blood": "9d034ecce57a59ec0b946e48e0992d1c2c3493245cdf27440ec4c51f2a132b95",
+    "std/sys/read_pipe.blood": "8cdb884774a769324918dd250a6e2b818b0553e3bd3d9913f9d32e76d3a257de",
+    "std/sys/read_pipe_tests.blood": "79d05f2705ababbb18a14be92c6024c7b5077ec6b74bda02617489e3c3b63ce6",
+    "std/sys/remove_all_tests.blood": "a372a45fe8b4eea673ebf694e84609976ca411624187e3892ca67805a6359f78",
+    "std/sys/sh.blood": "b3c97fa0b547d3ae7308ef6793afcba6aa8ce8ca5eb907bc6b46c3285130c487",
+    "std/sys/sh_tests.blood": "1836862568c2a3e080e381a5a5035e5889bcf023c999ab75c90c827793715c39",
+    "std/sys/shared_map.blood": "bb33edb254b4b3c2e3269faf902e52ce4fefacf02629bc8f872215302e638a35",
+    "std/sys/shared_rw_map.blood": "03e2a23623b8aded59eff8e4429c217cdde5fcc603f76fd552570068110bfb6b",
+    "std/sys/signals.blood": "280c50cbd4794259c5d15b5d48c44e80e370d361514a27898cb92e074a89c4e3",
+    "std/sys/signals/linux_tid.blood": "4c89846336384d2d68d748405969ae3b58cae9004d7a2e7fcc365ee1410da315",
+    "std/sys/signals/posix.blood": "3476c29b821844bea5bcdb5ac93489d5779482ba564464dc31658613ad88f782",
+    "std/sys/signals/sigpipe.blood": "2a669bca62785567e5c1f2b4c0004ae0a3b8da7e5bb2c334d64963b294a3df3b",
+    "std/sys/signals/test_layer.blood": "5f3d4b77bdcb3504fddc02db705a5664695627345c14d332cb553c3bb9ec66cd",
+    "std/sys/signals_tests.blood": "d9d74d3d1c9417d6453645430eed72189217637195569021aa5d7a77d1bd24ed",
+    "std/sys/socket_addr.blood": "f6e1af83feb673f5ebd0f44db8da6a059db57e909526445677c0753b87756cba",
+    "std/sys/socket_addr_tests.blood": "694a41eb39967162acf66beb651bea9be30eefe0cd9e5b051605242e16712e08",
+    "std/sys/stdio_tests.blood": "d88b3612cebca2476b7244d528f0208a8f1375f8342b253f55b134bf8f32ce05",
+    "std/sys/sys_ops_tests.blood": "cd2299d4c54dad9cb20a63029bdea2add3684c5116f8bb96bb8263d1f6e2835e",
+    "std/sys/telemetry.blood": "e393fe92ee68bf716be8f34450695bfd8e419d9bcd52c32d1f2536f3b3c6aa94",
+    "std/sys/telemetry_tests.blood": "80671a0e85a55a88b8d8ed93930bdbe487272091fa7644d4fa9ef5472f2fe424",
+    "std/sys/thread.blood": "068685413d54835ef5eb1830597c4c5b5f261ffbf0fdac4772e689c4dd56ec6c",
+    "std/sys/thread_tests.blood": "a521c54caeb30df04f4b66fb28de7e5d78f9c77cce4e10a9a0888df76dd56c56",
+    "std/sys/timer_heap.blood": "7afd76c616bd23ba7e7efa2b6bd654f16cc6f7adb5b410329b49742ad3035770",
+    "std/sys/timer_heap_tests.blood": "ea7ba0f1b38234d9d411858c619ce28e186215da223eb71d3a9c8d2b9b02bc3f",
+    "std/sys/tls_roots.blood": "78144e1583f49367819a703238782b16096c7fb573c036d5fad96f577e8eb135",
+    "std/sys/tls_roots_tests.blood": "17796b25a47aab0679828516ba6a6600e1d2a50c4590ae908e0ee3fe750eaafa",
+    "std/sys/unix.blood": "cf2657fc411c3ff3dd567252e5c7b9cfa702b4b695c93e412d6d82c832c78490",
+    "std/sys/unix_tests.blood": "b09f42106407e4303449d31500b8b19abc1f6341ff4488914c934f213b9d23fe",
+    "std/sys/uring.blood": "511a854d89da0258b40048a56d927cbfe4b7d7a8e75ab79e5da26e7b727c0a03",
+    "std/sys/uring_tests.blood": "ebf62184e48a05b37b0e7f70d83e316516d64120b9c013d2fb54e2c270eb4ba0",
+    "std/sys/win_process.blood": "6aa6e9fe400bf7dbad56a223f5a03e73058349252bdad416806bf7cb339de0a7",
+    "std/sys/win_process/argv_env.blood": "57f5bac675c7ff239fa3afc072c6eb7f7481d59ceefa2418acd0ccd2f91dcea5",
+    "std/sys/win_process/argv_env_tests.blood": "44a13fbc92ee56f22496a96ec8cedaa42ea85688087dcda77da0ec353f067393",
+    "std/sys/win_process/batch.blood": "886ff65e08981c1b6044b1694578be285f2ed1f318f032ac0cf2d0508155c4ea",
+    "std/sys/win_process/drain_race_tests.blood": "3e5e2427a59071f16f8f08afc7c29d85bff6b4b431033d75793d2d2815c1d16b",
+    "std/sys/win_process/dup_std_handle_tests.blood": "3bf7fd260075232fe9ce2d6c4c952da3b32066193c0844ad4c239a624e94e757",
+    "std/sys/win_process/pipes.blood": "f2d6ea7af72a20da8b9767591257041067cde6694d6aec668e0bace5bdedf258",
+    "std/sys/win_process/pipes_tests.blood": "aa53f909730d1c5de0a549be14f9cee2683208a7ace4d719d16aa349f6e15b6d",
+    "std/sys/win_process/read_pipe.blood": "5a65c320e2a75d766cccb48c938467f8e1e4740dadd9bfb822955d2d293ec286",
+    "std/sys/win_process/run.blood": "5ae8009c0febc214933f334c812d2feb36108b4d4923b7cbb6b18cceb877e1d6",
+    "std/sys/win_process/run_tests.blood": "2d0f1a30a9b6f9e11245255ac288d8295e7e71bcafdbcab2ef8ba5e894e21813",
+    "std/sys/win_process/spawn.blood": "7b95797581309ad84b370dc0ecdd84699f95ebb77ef7695428a094733ca38530",
+    "std/sys/win_process/spawn_tests.blood": "bd04a86d828afec64229e8edcbc266f205313817730bcdb7e27801abb6fa4e0b",
+    "std/sys/win_process/stream_trunc_tests.blood": "029089dd7ebbfe364877d06611811b057958995c30ed0c3f70d94157d1f331ee",
+    "std/sys_host_tests.blood": "8e6c06318afafa49ef213dde94ec22b7b13bb5b3df7a24f1b20b9b377754c417",
+    "std/sys_time_tests.blood": "97923f5c480f383266d97d5cc8fbe7df1b53f8f4027749e5e2e54e57faf4bd29",
+    "std/tape.blood": "8fc154218ae2c66ed693a3cb4a4c5b5e45b314189f8dfdbb41524677f524a73a",
+    "std/tape/shrink.blood": "1e43c50a4d7bcf20d25a7caaf9bea7bb7d33d0767ae94a89d93835e4f1fa714d",
+    "std/tape/shrink_tests.blood": "f771ecbcff8d4d44797c2b980971d183fe634984a41ff2f4cf144c6108900d07",
+    "std/tape_tests.blood": "d158ad95935a0851c4f0ce467a8bfc5fdbb3d1d44a8732796f0e6ef02bdaf50d",
+    "std/tasks.blood": "400b58d1c1b1a88145203fa05c633d11ac5cc5953829d7219be24974db950541",
+    "std/tasks_combinators_tests.blood": "e523f70ff305fb75d0b7c36f46b2e7242602d8085c52e183ed895640ba49ff76",
+    "std/tasks_det_tests.blood": "89b4fb17e46e79b03f6cd14d161441ced35d4f4b98aedaede43b68deea4f5918",
+    "std/tasks_fork_cleanup_tests.blood": "d47891ef7f5c8badbbd480758c58035794324b172883161f81463066adc27491",
+    "std/tasks_linear_join_tests.blood": "9fb264a70327fde2219ec2f08b6055cecc4286123e7bfeafb71ddd09c0afb2d6",
+    "std/tasks_nested_tests.blood": "9c490fce26466bd5a898ec5936ba66991f5085d4f4c63b9fa553322aae4aae74",
+    "std/tasks_tests.blood": "162187fd3697674616d2879e41f3c8055af37fb258bf9f783afa94afa91e10e9",
+    "std/tasks_timeout_tests.blood": "e9f0d50026ae36273b27fab613abe3b9e1cc6d8285f3071f253b7c3901bbc415",
+    "std/test.blood": "926b7ee05682cfaadc6786a836f679ee750027995e446c416c8bff212130562f",
+    "std/test/fs_contract.blood": "693e7ccdee749ff0f04112cfc9e74cc146c0cff3ab190af641c32367f2eb907a",
+    "std/test/host_helpers.blood": "e202fa597744b228bcdad14e756fbec89918b4fc19c6f6ec096369de4313072b",
+    "std/test/host_helpers_tests.blood": "3edcb959afd7441dc4e066307fd237b181ad1bc8377e16ef7f40f942facca734",
+    "std/test/layers.blood": "c171ca7d72e3b0b6006bf1f72ee9d2435780e882e2e2ec2d0c5a562b204795f0",
+    "std/test/layers_tests.blood": "a1d9bdf77e7a785aae49c53708f30edca0b3d5cce8142667aca97310832b8ccc",
+    "std/test/memfs.blood": "a074a7c323cff409e301f49cfdcf1ea2a547403c8fa57610f79acb84dbd62b4e",
+    "std/test/memfs_tests.blood": "4ddb344a05dd9d2c2417d6242ad0a1fc4d31cb52c15b548711f6493a4b352422",
+    "std/test/temp_dir.blood": "0ee7b7dd73d55e23b6d68a0ae395257e4cd3f69967f184251fe2b63177cc7bdd",
+    "std/test/temp_dir_tests.blood": "c80718f478553fe94c84fbc0838c52bccbd867f2870d975eddea6f1ef16cf3ba",
+    "std/test/trap.blood": "b4af62d2d176fef36a75b76d40848c2f48a31327acf2794f55e2bf4da3b06f58",
+    "std/test/trap_tests.blood": "0edbb5d80fc70c0794cf9f69ad4b2d52d5bab2c6c861bf230cdd877ce101f452",
+    "std/text.blood": "c978b6fe48f1e67e440c55f3bc1dc085b8110085c54c7ef4735ddd5c3f2ce222",
+    "std/text/builder.blood": "f68ff40eda00cb663df707f837dda249a8b6bca45bf982c5f3d544a75d733c34",
+    "std/text/builder_tests.blood": "78ebe6c631e9c0366b98e4566eece8a45c4c8a1a0389038f73ff17698c370869",
+    "std/text/bytes.blood": "2f1de14bfc53b79dc852ec5b631f6ddd73764ce97858bf82c9bf512f22059f6f",
+    "std/text/bytes_tests.blood": "a2c4e80699911f18440ef67f02f893cea74cc4a2e378a79c49cc0942692d853e",
+    "std/text/case.blood": "3ab10537a8a0cd5a0dbb1ab90d5b5d1c69be9b1a2b6ede5b562262182a42471e",
+    "std/text/case_tests.blood": "5e9b517cf6b341a6010aff00d0c2eba941a717ac44ffa2887ce5ca5f49010d38",
+    "std/text/f32.blood": "fb260083cf283ce75b072652d0dbd1d3149bbf4ce82d0c4b6e4a3b678b8d54b3",
+    "std/text/f64.blood": "fdcd2b4dee61ccffb29115cf984c21d9ee26d6653757617a889bc2c053bd1e04",
+    "std/text/f64_tests.blood": "681fa6a435edffd035e66c43dfb3bd85adfc1a22fc57cb92509f99abdb3d3bea",
+    "std/text/float.blood": "721ea9263936825ee4ad31067a6a14b07ea213fcefe70368f495cff2123dc5a0",
+    "std/text/float_tests.blood": "7e8c3b30a453d46d4d0027bb1f929ab288acb5373962ef43bcf2f8a3cdc93ef9",
+    "std/text/fmt.blood": "c58d4b0ac5332b49e02f414774e7bbbc81d42f3a5b6002b20bd2f56a55f57da5",
+    "std/text/fmt_tests.blood": "871c7b29036f9f88990df387c2dd29935008c11a7e53472649ac9c5a43105e3d",
+    "std/text/norm.blood": "bae32e9b8b6548900a01a2626eedc292bd5cc06b5955401fde9fd01e4f11ad95",
+    "std/text/norm_data.blood": "1d5ecf7b936edc6c2e703f0a0cae5eaebdb81e0608e6059d41fe5868a8a49d0a",
+    "std/text/norm_tests.blood": "847124d0eef831023306f87bb82572cdcf472a71ad3cfe4a7183bfc77bcce20c",
+    "std/text/ops.blood": "b46810c1294a2558c02ba3522c2b24646a72906a0f6dad0db1d02648c04ea50f",
+    "std/text/ops_tests.blood": "1985d7c1d07eeadfc2b855d43c0dd17694a96dfc0069466c9fcaa5db9dad69f5",
+    "std/text/split.blood": "d2928d0d72df16ca01deaa754f1d57382b4af18405486290ba4639461a1dca04",
+    "std/text/split_tests.blood": "efd37285ff6821c4b289cfaf165144103c8cc2bcce209257d30729efb3445768",
+    "std/text/utf8.blood": "7a5a1ee4b806c8e9aa8a6b2742b19551373371b76fef027f5d45997d6c1b0702",
+    "std/text/utf8_tests.blood": "4aa131f21ddccb79ba228be03702022edf9b42d97f129f7de3b90d2a0a960929",
+    "std/text_tests.blood": "0e7c0345646fb18cca20d88231aac393f0dea3b744c93c0eed11563f62341cdb",
+    "std/time.blood": "25bc8705eacb769bb8bea1858996b192eea80ba5d29129208c7a694b97fa7a16",
+    "std/time_tests.blood": "36d2b52ecd4c8351403e7e60b12dc67d01c3b6764208f05ac61397cf69d4d38f",
+    "std/tuple.blood": "4d054d005729ef351857c4033420159ca9fb8cd7215d9d1b3f9c99166627c576",
+    "std/tuple_tests.blood": "250396916dd148e8b5e2ea5531a6ca5f6076ec65b6e312243d674fbcf3d3e65e",
+    "std/unicode.blood": "64bebd08fe055b46ac7cd86ae0a8851c75118f432343c939d634c4d01fb436c4",
+    "std/unicode_ascii_bounded_tests.blood": "291222878a223ba054ac799fd9eff36b39a170bea2141ffd2c5d5977b10a5e3b",
+    "std/unicode_tests.blood": "1fffc07e4893055b00d0e6a704947966b7d19adc31b724e710685f41ba7dc0d6",
+    "std/url.blood": "beda1b4b828815340373b2c3614309ab3f3b1f0c1265c77004b09d13db95658d",
+    "std/url/builder.blood": "c06be68cd23a5c662d237a320f148d282e310630411b16b2e037e2a417abffb5",
+    "std/url/codec_query.blood": "bd65f274ca2b529712359be028eb368631718b43da29476ae392e88d2663e574",
+    "std/url/host.blood": "749980726b11df4a32190897e642dfe93cef85923bc8580a541aa5d38301bf39",
+    "std/url/idna.blood": "736b3f6e60bc170161eb691cdf5a0ef6d3f1a1a0d3236b9775e1c65aaabda157",
+    "std/url/idna/data.blood": "8e0435b47be59e0495f122d66b9280a326d8f1ed2c3e27eed800ba1788e62772",
+    "std/url/idna/mapping.blood": "e735b6ad26e7bd539564345aededcd91958bd1be77fcdaeb2763da750eee12f0",
+    "std/url/parse.blood": "131acbbd530c74ab5675978da00f91d497b7e1f9bb77d7ca47d387bb9183adac",
+    "std/url/whatwg.blood": "11d72effa9248f2827aae2d15e549b09828ff8ae0cfe7178b57d07a4b4d944f9",
+    "std/url_tests.blood": "f1ea34c62a90296cfd2fc2b8f5f6b36ebe835b48885adeada25e1e85c6b61c98",
+    "std/utf16/lib.blood": "889ba5173747ed277b21b9d7458dfeecfc50eac757cf080ffdd7cafb11b287e1",
+    "std/utf16_tests.blood": "01e23fe9464a8aa9d763f48831ba3a378913a18945d220e0db29aac7cc4193b9",
+    "std/uuid.blood": "22db6e194861b2f8019295e6c9289c12ccae23efa78f094d9c580aee5ef8a623",
+    "std/uuid_tests.blood": "096c9a093d66886f80d9b558c87a8ce017900dd3e2ff242fa89684e04c61806f",
+    "std/vec.blood": "7392881b7987e0587a53e51680c7c0c8da0a825bd49ab5551afc33365a08dae6",
+    "std/vec/deque.blood": "8c5363032c400855700a10e7d374d75f52a465bfecfcac390dad0a5a78b4d89f",
+    "std/vec/deque_tests.blood": "aa45316892d86b884d7def5bfc724f3eca33b0345a000d1530705edd63f6929f",
+    "std/vec/find.blood": "6dcd9654ba6f54b90d16b1c70442c291022df04dd9913a77b4dcfb9e4f6815fb",
+    "std/vec/non_empty.blood": "02aba415f7e344a8b73482a0fa9f0db5f5167649082e1a37f427ce99b1a48614",
+    "std/vec/non_empty_tests.blood": "18dc9d742ee91b3f80f4a9a1f2d01427434ad66228f0dd3c2172b98bd41fb0af",
+    "std/vec/ops.blood": "3e2d94ea002a2bfaa9a0c59fb5b32b4097db960b2238754d98ce5cb2223243db",
+    "std/vec/ops_tests.blood": "913221decc9d66fe2b829945ed2836f0878a1ee43481972cb72594c870ce44c2",
+    "std/vec/try_push_tests.blood": "02d797f622850be5cc3b7dd241b4e35ffe639f5c392c1e432301b6c1c35d1e7c",
+    "std/vec_hof_tests.blood": "07593c4e238b73f486f89fd8069bb6fdbee7dbc7c0284f20b4e857a2b29b84ac",
+    "std/vec_tests.blood": "2a4be7a576b363644370a4aa9784404003d68c345326182b2ff554842b04ff82",
+    "std/worklist.blood": "75bad35105d33eff0a28da91bfe35dc25147b46d4d8b5fde1daff9865259126b",
+    "std/worklist_tests.blood": "4501addddc41d0b933fb74700299279dce8e11839f8a594226e47a5c53642680",
+    "std/ws/api.blood": "efc62e5cb875b54d51ba1f027c919b634e19e0d33cd9a42755b0a9c9997eebcd",
+    "std/ws/api_tests.blood": "11ea835e6f04c54e43cbbd412d41cdf818a4c014e34b73218090e3658ced5f6c",
+    "workspace.blood": "f40bb54d1248d848fa8eb76e67978c5172dcf62c588eb7fe76d2d7d064cca8ae"
+  },
+  "anchor_revision": {
+    "actual_original_normal_all_refusal_sha256": "4adc6a12d85974fecd58829561d41601ae0ab8cd23abf866c48717c308bf185c",
+    "appended_decl_count": 6,
+    "appended_unused_receipt_anchors": {
+      "app/app_types.blood": {
+        "actual_anchor_not_yet_checked": true,
+        "append_end": 2315,
+        "append_start": 2244,
+        "appended_source_sha256": "2df5fe9d3be2acc970f9a0732cdc2a111c81daea8456c3b98b64d720714fc055",
+        "canonical": "switchblade.b2r_cli_onboarding_receipt_anchor_app_types",
+        "prior_all_source_bytes_unchanged": true
+      },
+      "app/dictionary.blood": {
+        "actual_anchor_not_yet_checked": true,
+        "append_end": 19479,
+        "append_start": 19407,
+        "appended_source_sha256": "0265cdd710c9c8f4cc27cc95f87cf66e35b342c908d784d003a38382f4cf357a",
+        "canonical": "switchblade.b2r_cli_onboarding_receipt_anchor_dictionary",
+        "prior_all_source_bytes_unchanged": true
+      },
+      "app/glass.blood": {
+        "actual_anchor_not_yet_checked": true,
+        "append_end": 31458,
+        "append_start": 31391,
+        "appended_source_sha256": "d9c29d4517e6bf88555b1548cde5bc786000926189c96aa92a36aa8b3df67088",
+        "canonical": "switchblade.b2r_cli_onboarding_receipt_anchor_glass",
+        "prior_all_source_bytes_unchanged": true
+      },
+      "app/overrides.blood": {
+        "actual_anchor_not_yet_checked": true,
+        "append_end": 27264,
+        "append_start": 27193,
+        "appended_source_sha256": "3c34c903a210b53ff78c5a1c1c81baaf453eaa48454f3097cf3c1eb85ea4ab75",
+        "canonical": "switchblade.b2r_cli_onboarding_receipt_anchor_overrides",
+        "prior_all_source_bytes_unchanged": true
+      },
+      "app/theme_tables.blood": {
+        "actual_anchor_not_yet_checked": true,
+        "append_end": 79083,
+        "append_start": 79009,
+        "appended_source_sha256": "3d9088b998235b516f0418560b444be3e430ec93b52bcac6d16d7afd0915ab0c",
+        "canonical": "switchblade.b2r_cli_onboarding_receipt_anchor_theme_tables",
+        "prior_all_source_bytes_unchanged": true
+      },
+      "app/weather.blood": {
+        "actual_anchor_not_yet_checked": true,
+        "append_end": 32722,
+        "append_start": 32653,
+        "appended_source_sha256": "330583763df7d831e9f2a2c41f742e67a929317654106f7658fdb2aa011730f1",
+        "canonical": "switchblade.b2r_cli_onboarding_receipt_anchor_weather",
+        "prior_all_source_bytes_unchanged": true
+      }
+    },
+    "new_compiler_or_test_execution_claimed": false,
+    "original_decl_test_case_bytes_unchanged": true,
+    "prior_source_plan_sha256": "22af07c9cf11d739206255a4efead1b68231f5eb788faac22e7fd0871e6fa58e",
+    "prior_workspace_sha256": "39c93af004ac77ae6acffbe60827e3baefe0496fd45f239d08de4719da986920",
+    "schema": "onboarding-derive-only-no-facts-append-fallback-v1"
+  },
+  "authored_assertion_and_mut_call_spans": [
+    {
+      "actual_source_span": [
+        108,
+        141
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "start_hidden",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        146,
+        175
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "resident",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        180,
+        223
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.SummonHotkey",
+        "value": "Auto"
+      },
+      "expected_field": "cli_hotkey",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        228,
+        263
+      ],
+      "expected": {
+        "default_kind": "list",
+        "type": "std.Vec<str>",
+        "value": []
+      },
+      "expected_field": "custom_roots",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        268,
+        300
+      ],
+      "expected": {
+        "default_kind": "int",
+        "type": "u64",
+        "value": 0
+      },
+      "expected_field": "glass_preset",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        305,
+        334
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "headless",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        339,
+        375
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "headless_daemon",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        380,
+        409
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "socket_path",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        414,
+        448
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "allow_private",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        453,
+        485
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "start_knobs",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        490,
+        514
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "dev",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        519,
+        547
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "pin_dev",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        552,
+        586
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "dev_session_path",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        591,
+        619
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "shader_dir",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        624,
+        662
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "synthetic_catalog",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        667,
+        705
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "has_explicit_mode",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        710,
+        735
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "demo",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        740,
+        766
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        771,
+        804
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_summon",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        809,
+        840
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_json",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        845,
+        879
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_screens",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        884,
+        923
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_screens_json",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        928,
+        960
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "has_explain",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        965,
+        996
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "explain_query",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1001,
+        1038
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "has_motion_trace",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1043,
+        1083
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": "all"
+      },
+      "expected_field": "motion_trace_target",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1088,
+        1129
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.ViewMode",
+        "value": "Root"
+      },
+      "expected_field": "initial_mode",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1134,
+        1185
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.DictTab",
+        "value": "Definitions"
+      },
+      "expected_field": "initial_dict_tab",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1190,
+        1218
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_card",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1223,
+        1259
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_settings_tab",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1264,
+        1301
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_settings_page",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1306,
+        1337
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_widgets",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1342,
+        1375
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_fallbacks",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1380,
+        1412
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_strip",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1417,
+        1452
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_cmd_held",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1457,
+        1506
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.AccentPreset",
+        "value": "Sapphire"
+      },
+      "expected_field": "proof_accent",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1511,
+        1539
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_icon",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1544,
+        1576
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_blood",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1581,
+        1634
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.AppearanceMode",
+        "value": "System"
+      },
+      "expected_field": "proof_appearance",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1639,
+        1669
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_timers",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1674,
+        1705
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_monitor",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1710,
+        1745
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_camera_scan",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1750,
+        1806
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.WeatherUnits",
+        "value": "Imperial"
+      },
+      "expected_field": "proof_weather_units",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1811,
+        1842
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_weather",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1847,
+        1885
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "std.Option<u32>",
+        "value": "None"
+      },
+      "expected_field": "proof_confetti_ms",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1890,
+        1947
+      ],
+      "expected": {
+        "default_kind": "const",
+        "exact_const": "switchblade.CONFETTI_DEMO_SEED",
+        "type": "u64",
+        "value": 6005341523435996756
+      },
+      "expected_field": "proof_confetti_seed",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1952,
+        1993
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_reduced_motion",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        1998,
+        2029
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "onboarding",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        2034,
+        2069
+      ],
+      "expected": {
+        "default_kind": "int",
+        "type": "u64",
+        "value": 0
+      },
+      "expected_field": "onboarding_step",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        2074,
+        2104
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "show_help",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        2109,
+        2138
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "startup_url",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        2143,
+        2176
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "show_version",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        2181,
+        2209
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "std.Option<switchblade.CliProblem>",
+        "value": "None"
+      },
+      "expected_field": "problem",
+      "kind": "assertion",
+      "test": "origin CLI default initializes every field"
+    },
+    {
+      "actual_source_span": [
+        2295,
+        2330
+      ],
+      "kind": "root_mut_call",
+      "page": 0,
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2335,
+        2368
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "start_hidden",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2373,
+        2402
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "resident",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2407,
+        2450
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.SummonHotkey",
+        "value": "Auto"
+      },
+      "expected_field": "cli_hotkey",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2455,
+        2490
+      ],
+      "expected": {
+        "default_kind": "list",
+        "type": "std.Vec<str>",
+        "value": []
+      },
+      "expected_field": "custom_roots",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2495,
+        2527
+      ],
+      "expected": {
+        "default_kind": "int",
+        "type": "u64",
+        "value": 0
+      },
+      "expected_field": "glass_preset",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2532,
+        2561
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "headless",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2566,
+        2602
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "headless_daemon",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2607,
+        2636
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "socket_path",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2641,
+        2675
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "allow_private",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2680,
+        2712
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "start_knobs",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2717,
+        2741
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "dev",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2746,
+        2774
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "pin_dev",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2779,
+        2813
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "dev_session_path",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2818,
+        2846
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "shader_dir",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2851,
+        2889
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "synthetic_catalog",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2894,
+        2931
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": true
+      },
+      "expected_field": "has_explicit_mode",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2936,
+        2961
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "demo",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2966,
+        2992
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        2997,
+        3030
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_summon",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3035,
+        3066
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_json",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3071,
+        3105
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_screens",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3110,
+        3149
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_screens_json",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3154,
+        3186
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "has_explain",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3191,
+        3222
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "explain_query",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3227,
+        3264
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "has_motion_trace",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3269,
+        3309
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": "all"
+      },
+      "expected_field": "motion_trace_target",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3314,
+        3361
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 27,
+        "type": "switchblade.ViewMode",
+        "value": "Onboarding"
+      },
+      "expected_field": "initial_mode",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3366,
+        3417
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.DictTab",
+        "value": "Definitions"
+      },
+      "expected_field": "initial_dict_tab",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3422,
+        3450
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_card",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3455,
+        3491
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_settings_tab",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3496,
+        3533
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_settings_page",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3538,
+        3569
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_widgets",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3574,
+        3607
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_fallbacks",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3612,
+        3644
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_strip",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3649,
+        3684
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_cmd_held",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3689,
+        3738
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.AccentPreset",
+        "value": "Sapphire"
+      },
+      "expected_field": "proof_accent",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3743,
+        3771
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_icon",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3776,
+        3808
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_blood",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3813,
+        3866
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.AppearanceMode",
+        "value": "System"
+      },
+      "expected_field": "proof_appearance",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3871,
+        3901
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_timers",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3906,
+        3937
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_monitor",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3942,
+        3977
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_camera_scan",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        3982,
+        4038
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.WeatherUnits",
+        "value": "Imperial"
+      },
+      "expected_field": "proof_weather_units",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        4043,
+        4074
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_weather",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        4079,
+        4117
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "std.Option<u32>",
+        "value": "None"
+      },
+      "expected_field": "proof_confetti_ms",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        4122,
+        4179
+      ],
+      "expected": {
+        "default_kind": "const",
+        "exact_const": "switchblade.CONFETTI_DEMO_SEED",
+        "type": "u64",
+        "value": 6005341523435996756
+      },
+      "expected_field": "proof_confetti_seed",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        4184,
+        4225
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_reduced_motion",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        4230,
+        4260
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": true
+      },
+      "expected_field": "onboarding",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        4265,
+        4300
+      ],
+      "expected": {
+        "default_kind": "int",
+        "type": "u64",
+        "value": 0
+      },
+      "expected_field": "onboarding_step",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        4305,
+        4335
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "show_help",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        4340,
+        4369
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "startup_url",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        4374,
+        4407
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "show_version",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        4412,
+        4440
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "std.Option<switchblade.CliProblem>",
+        "value": "None"
+      },
+      "expected_field": "problem",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 0"
+    },
+    {
+      "actual_source_span": [
+        4526,
+        4561
+      ],
+      "kind": "root_mut_call",
+      "page": 1,
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        4566,
+        4599
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "start_hidden",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        4604,
+        4633
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "resident",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        4638,
+        4681
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.SummonHotkey",
+        "value": "Auto"
+      },
+      "expected_field": "cli_hotkey",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        4686,
+        4721
+      ],
+      "expected": {
+        "default_kind": "list",
+        "type": "std.Vec<str>",
+        "value": []
+      },
+      "expected_field": "custom_roots",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        4726,
+        4758
+      ],
+      "expected": {
+        "default_kind": "int",
+        "type": "u64",
+        "value": 0
+      },
+      "expected_field": "glass_preset",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        4763,
+        4792
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "headless",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        4797,
+        4833
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "headless_daemon",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        4838,
+        4867
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "socket_path",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        4872,
+        4906
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "allow_private",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        4911,
+        4943
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "start_knobs",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        4948,
+        4972
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "dev",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        4977,
+        5005
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "pin_dev",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5010,
+        5044
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "dev_session_path",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5049,
+        5077
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "shader_dir",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5082,
+        5120
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "synthetic_catalog",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5125,
+        5162
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": true
+      },
+      "expected_field": "has_explicit_mode",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5167,
+        5192
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "demo",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5197,
+        5223
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5228,
+        5261
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_summon",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5266,
+        5297
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_json",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5302,
+        5336
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_screens",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5341,
+        5380
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_screens_json",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5385,
+        5417
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "has_explain",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5422,
+        5453
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "explain_query",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5458,
+        5495
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "has_motion_trace",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5500,
+        5540
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": "all"
+      },
+      "expected_field": "motion_trace_target",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5545,
+        5592
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 27,
+        "type": "switchblade.ViewMode",
+        "value": "Onboarding"
+      },
+      "expected_field": "initial_mode",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5597,
+        5648
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.DictTab",
+        "value": "Definitions"
+      },
+      "expected_field": "initial_dict_tab",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5653,
+        5681
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_card",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5686,
+        5722
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_settings_tab",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5727,
+        5764
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_settings_page",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5769,
+        5800
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_widgets",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5805,
+        5838
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_fallbacks",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5843,
+        5875
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_strip",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5880,
+        5915
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_cmd_held",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5920,
+        5969
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.AccentPreset",
+        "value": "Sapphire"
+      },
+      "expected_field": "proof_accent",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        5974,
+        6002
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_icon",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6007,
+        6039
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_blood",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6044,
+        6097
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.AppearanceMode",
+        "value": "System"
+      },
+      "expected_field": "proof_appearance",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6102,
+        6132
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_timers",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6137,
+        6168
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_monitor",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6173,
+        6208
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_camera_scan",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6213,
+        6269
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.WeatherUnits",
+        "value": "Imperial"
+      },
+      "expected_field": "proof_weather_units",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6274,
+        6305
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_weather",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6310,
+        6348
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "std.Option<u32>",
+        "value": "None"
+      },
+      "expected_field": "proof_confetti_ms",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6353,
+        6410
+      ],
+      "expected": {
+        "default_kind": "const",
+        "exact_const": "switchblade.CONFETTI_DEMO_SEED",
+        "type": "u64",
+        "value": 6005341523435996756
+      },
+      "expected_field": "proof_confetti_seed",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6415,
+        6456
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_reduced_motion",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6461,
+        6491
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": true
+      },
+      "expected_field": "onboarding",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6496,
+        6531
+      ],
+      "expected": {
+        "default_kind": "int",
+        "type": "u64",
+        "value": 0
+      },
+      "expected_field": "onboarding_step",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6536,
+        6566
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "show_help",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6571,
+        6600
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "startup_url",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6605,
+        6638
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "show_version",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6643,
+        6671
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "std.Option<switchblade.CliProblem>",
+        "value": "None"
+      },
+      "expected_field": "problem",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 1"
+    },
+    {
+      "actual_source_span": [
+        6757,
+        6792
+      ],
+      "kind": "root_mut_call",
+      "page": 2,
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        6797,
+        6830
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "start_hidden",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        6835,
+        6864
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "resident",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        6869,
+        6912
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.SummonHotkey",
+        "value": "Auto"
+      },
+      "expected_field": "cli_hotkey",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        6917,
+        6952
+      ],
+      "expected": {
+        "default_kind": "list",
+        "type": "std.Vec<str>",
+        "value": []
+      },
+      "expected_field": "custom_roots",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        6957,
+        6989
+      ],
+      "expected": {
+        "default_kind": "int",
+        "type": "u64",
+        "value": 0
+      },
+      "expected_field": "glass_preset",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        6994,
+        7023
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "headless",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7028,
+        7064
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "headless_daemon",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7069,
+        7098
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "socket_path",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7103,
+        7137
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "allow_private",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7142,
+        7174
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "start_knobs",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7179,
+        7203
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "dev",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7208,
+        7236
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "pin_dev",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7241,
+        7275
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "dev_session_path",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7280,
+        7308
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "shader_dir",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7313,
+        7351
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "synthetic_catalog",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7356,
+        7393
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": true
+      },
+      "expected_field": "has_explicit_mode",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7398,
+        7423
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "demo",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7428,
+        7454
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7459,
+        7492
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_summon",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7497,
+        7528
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_json",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7533,
+        7567
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_screens",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7572,
+        7611
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_screens_json",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7616,
+        7648
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "has_explain",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7653,
+        7684
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "explain_query",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7689,
+        7726
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "has_motion_trace",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7731,
+        7771
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": "all"
+      },
+      "expected_field": "motion_trace_target",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7776,
+        7823
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 27,
+        "type": "switchblade.ViewMode",
+        "value": "Onboarding"
+      },
+      "expected_field": "initial_mode",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7828,
+        7879
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.DictTab",
+        "value": "Definitions"
+      },
+      "expected_field": "initial_dict_tab",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7884,
+        7912
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_card",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7917,
+        7953
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_settings_tab",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        7958,
+        7995
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_settings_page",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8000,
+        8031
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_widgets",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8036,
+        8069
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_fallbacks",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8074,
+        8106
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_strip",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8111,
+        8146
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_cmd_held",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8151,
+        8200
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.AccentPreset",
+        "value": "Sapphire"
+      },
+      "expected_field": "proof_accent",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8205,
+        8233
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_icon",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8238,
+        8270
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_blood",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8275,
+        8328
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.AppearanceMode",
+        "value": "System"
+      },
+      "expected_field": "proof_appearance",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8333,
+        8363
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_timers",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8368,
+        8399
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_monitor",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8404,
+        8439
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_camera_scan",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8444,
+        8500
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.WeatherUnits",
+        "value": "Imperial"
+      },
+      "expected_field": "proof_weather_units",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8505,
+        8536
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_weather",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8541,
+        8579
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "std.Option<u32>",
+        "value": "None"
+      },
+      "expected_field": "proof_confetti_ms",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8584,
+        8641
+      ],
+      "expected": {
+        "default_kind": "const",
+        "exact_const": "switchblade.CONFETTI_DEMO_SEED",
+        "type": "u64",
+        "value": 6005341523435996756
+      },
+      "expected_field": "proof_confetti_seed",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8646,
+        8687
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_reduced_motion",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8692,
+        8722
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": true
+      },
+      "expected_field": "onboarding",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8727,
+        8762
+      ],
+      "expected": {
+        "default_kind": "int",
+        "type": "u64",
+        "value": 1
+      },
+      "expected_field": "onboarding_step",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8767,
+        8797
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "show_help",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8802,
+        8831
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "startup_url",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8836,
+        8869
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "show_version",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        8874,
+        8902
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "std.Option<switchblade.CliProblem>",
+        "value": "None"
+      },
+      "expected_field": "problem",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 2"
+    },
+    {
+      "actual_source_span": [
+        9007,
+        9061
+      ],
+      "kind": "root_mut_call",
+      "page": 18446744073709551615,
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9066,
+        9099
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "start_hidden",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9104,
+        9133
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "resident",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9138,
+        9181
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.SummonHotkey",
+        "value": "Auto"
+      },
+      "expected_field": "cli_hotkey",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9186,
+        9221
+      ],
+      "expected": {
+        "default_kind": "list",
+        "type": "std.Vec<str>",
+        "value": []
+      },
+      "expected_field": "custom_roots",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9226,
+        9258
+      ],
+      "expected": {
+        "default_kind": "int",
+        "type": "u64",
+        "value": 0
+      },
+      "expected_field": "glass_preset",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9263,
+        9292
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "headless",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9297,
+        9333
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "headless_daemon",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9338,
+        9367
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "socket_path",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9372,
+        9406
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "allow_private",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9411,
+        9443
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "start_knobs",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9448,
+        9472
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "dev",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9477,
+        9505
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "pin_dev",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9510,
+        9544
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "dev_session_path",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9549,
+        9577
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "shader_dir",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9582,
+        9620
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "synthetic_catalog",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9625,
+        9662
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": true
+      },
+      "expected_field": "has_explicit_mode",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9667,
+        9692
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "demo",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9697,
+        9723
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9728,
+        9761
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_summon",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9766,
+        9797
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_json",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9802,
+        9836
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_screens",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9841,
+        9880
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "bench_screens_json",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9885,
+        9917
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "has_explain",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9922,
+        9953
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "explain_query",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        9958,
+        9995
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "has_motion_trace",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10000,
+        10040
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": "all"
+      },
+      "expected_field": "motion_trace_target",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10045,
+        10092
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 27,
+        "type": "switchblade.ViewMode",
+        "value": "Onboarding"
+      },
+      "expected_field": "initial_mode",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10097,
+        10148
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.DictTab",
+        "value": "Definitions"
+      },
+      "expected_field": "initial_dict_tab",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10153,
+        10181
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_card",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10186,
+        10222
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_settings_tab",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10227,
+        10264
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_settings_page",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10269,
+        10300
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_widgets",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10305,
+        10338
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_fallbacks",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10343,
+        10375
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_strip",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10380,
+        10415
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_cmd_held",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10420,
+        10469
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.AccentPreset",
+        "value": "Sapphire"
+      },
+      "expected_field": "proof_accent",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10474,
+        10502
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_icon",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10507,
+        10539
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_blood",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10544,
+        10597
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.AppearanceMode",
+        "value": "System"
+      },
+      "expected_field": "proof_appearance",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10602,
+        10632
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_timers",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10637,
+        10668
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_monitor",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10673,
+        10708
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_camera_scan",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10713,
+        10769
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "switchblade.WeatherUnits",
+        "value": "Imperial"
+      },
+      "expected_field": "proof_weather_units",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10774,
+        10805
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "proof_weather",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10810,
+        10848
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "std.Option<u32>",
+        "value": "None"
+      },
+      "expected_field": "proof_confetti_ms",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10853,
+        10910
+      ],
+      "expected": {
+        "default_kind": "const",
+        "exact_const": "switchblade.CONFETTI_DEMO_SEED",
+        "type": "u64",
+        "value": 6005341523435996756
+      },
+      "expected_field": "proof_confetti_seed",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10915,
+        10956
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "proof_reduced_motion",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10961,
+        10991
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": true
+      },
+      "expected_field": "onboarding",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        10996,
+        11050
+      ],
+      "expected": {
+        "default_kind": "int",
+        "type": "u64",
+        "value": 18446744073709551614
+      },
+      "expected_field": "onboarding_step",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        11055,
+        11085
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "show_help",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        11090,
+        11119
+      ],
+      "expected": {
+        "default_kind": "text",
+        "type": "str",
+        "value": ""
+      },
+      "expected_field": "startup_url",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        11124,
+        11157
+      ],
+      "expected": {
+        "default_kind": "bool",
+        "type": "bool",
+        "value": false
+      },
+      "expected_field": "show_version",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    },
+    {
+      "actual_source_span": [
+        11162,
+        11190
+      ],
+      "expected": {
+        "default_kind": "make_enum",
+        "ordinal": 0,
+        "type": "std.Option<switchblade.CliProblem>",
+        "value": "None"
+      },
+      "expected_field": "problem",
+      "kind": "assertion",
+      "test": "origin CLI onboarding all fields page 18446744073709551615"
+    }
+  ],
+  "authored_test_names": [
+    "origin CLI default initializes every field",
+    "origin CLI onboarding all fields page 0",
+    "origin CLI onboarding all fields page 1",
+    "origin CLI onboarding all fields page 2",
+    "origin CLI onboarding all fields page 18446744073709551615"
+  ],
+  "authored_test_sha256": "76cc24caf3cb8c0226bbe0608618867b288cfd148fe88ecf46afff2a40475284",
+  "compiler_or_test_executed": false,
+  "exact_original_declarations": 10,
+  "exact_original_files": {
+    "app/app_types.blood": {
+      "actual_namespace_prefix_end": 114,
+      "masked_sha256": "0e6b5c1574d244c9838125e70e4d630ec0e26d7aff967e6d774f30c8eba9f56e",
+      "namespace_prefix_sha256": "e10dd49d5de19d1063fa768553e55527b8e0141cd4c5451e42cfa9a2fd0059d6",
+      "original_file": "src/app/app_types.blood",
+      "original_sha256": "a10ed03fc74d493a8f720850ff6dab90e06a9926540846840c9743d6f16a3d42",
+      "original_source_bytes": 2244,
+      "preserved_exact_items": [
+        {
+          "actual_Contract_sha256": "f399d87be0011bcca648ace0d186185c1020771ad4c6da73b728e63d07063cb2",
+          "actual_Surface_sha256": "4f8cac6a01fae75bdb431ceb2b684dba9769d983c0da6ca2bd4e54f843002f61",
+          "actual_Surface_span": [
+            115,
+            577
+          ],
+          "actual_compiler_private_binding": false,
+          "actual_def_id": [
+            7,
+            6574
+          ],
+          "actual_item_anchor": [
+            115,
+            577
+          ],
+          "authored_visibility": "public",
+          "caller": "switchblade.ViewMode",
+          "file": "src/app/app_types.blood",
+          "original_anchor_sha256": "cbadcbda50e2321fea77d8843b267dea786e6cadbc5a4f866d8ec4cdcecff4ac",
+          "visibility_not_rewritten": true
+        }
+      ]
+    },
+    "app/cli_args.blood": {
+      "actual_namespace_prefix_end": 111,
+      "masked_sha256": "8f18a15cbca73cbca0da817cf204bb1a3d55d85c95c1b459b91e860912850e49",
+      "namespace_prefix_sha256": "11ed1b063aae5e5cb7dfcb45023e0838572d2728502d0a2c062211d8a5a7ae41",
+      "original_file": "src/cli_args.blood",
+      "original_sha256": "148c39a3d3e96c2e3b78d7db1fe5c3a30396cd7a2ab98d9598f574ac04846096",
+      "original_source_bytes": 24528,
+      "preserved_exact_items": [
+        {
+          "actual_Contract_sha256": "17b9261029e2bfd9a72006a35a47a38226fba6f15b3a4d15032c2fed9c4d0b04",
+          "actual_Surface_sha256": "0a480af755fe3600d2e62aa036c740c7ccf9c3057d86b2525dcdf4217a4cac6d",
+          "actual_Surface_span": [
+            21164,
+            21396
+          ],
+          "actual_compiler_private_binding": false,
+          "actual_def_id": [
+            7,
+            9284
+          ],
+          "actual_item_anchor": [
+            21058,
+            21396
+          ],
+          "authored_visibility": "private",
+          "caller": "switchblade.cli_open_onboarding",
+          "file": "src/cli_args.blood",
+          "original_anchor_sha256": "c7756f1d44c99627f1d985ea73d53c345451ead3a58f1d7e07fe9bdf859276fd",
+          "visibility_not_rewritten": true
+        },
+        {
+          "actual_Contract_sha256": "3280f27c9ebb21b27122edce8360a3ae77e07de194c3f38a2cd8626bba5d807d",
+          "actual_Surface_sha256": "17f571252326d8fb47037dde849173d4a464de1aa8ae1c85879d3a7ed52083c6",
+          "actual_Surface_span": [
+            112,
+            4349
+          ],
+          "actual_compiler_private_binding": false,
+          "actual_def_id": [
+            7,
+            2507
+          ],
+          "actual_item_anchor": [
+            112,
+            4349
+          ],
+          "authored_visibility": "public",
+          "caller": "switchblade.CliOptions",
+          "file": "src/cli_args.blood",
+          "original_anchor_sha256": "30eaeede3e26f03bcfb02148193c35083e1e9b42cab1cdcf02403f20cb88252e",
+          "visibility_not_rewritten": true
+        },
+        {
+          "actual_Contract_sha256": "04ad6d44671630298894efa2f810f97c23a85323530a1308f6532f9699e0fda7",
+          "actual_Surface_sha256": "21baf77c32a239ef1db01f711a93d72849cd6ab746a5886b3dbbb2a1eabf4672",
+          "actual_Surface_span": [
+            12760,
+            12879
+          ],
+          "actual_compiler_private_binding": false,
+          "actual_def_id": [
+            7,
+            2508
+          ],
+          "actual_item_anchor": [
+            12677,
+            12879
+          ],
+          "authored_visibility": "public",
+          "caller": "switchblade.CliProblem",
+          "file": "src/cli_args.blood",
+          "original_anchor_sha256": "8f7e2512f8033c900787346ea44ed10c41cb28479339ffba782e176974a6c942",
+          "visibility_not_rewritten": true
+        }
+      ]
+    },
+    "app/confetti.blood": {
+      "actual_namespace_prefix_end": 415,
+      "masked_sha256": "5ac88e32e9b436a94a506adee95ab8db2922d7c7084de5ba7f12d58becc40296",
+      "namespace_prefix_sha256": "95c2a4de39b383b0eb02c2e7c820dcc1c5bd601586ca5c30c49524d073aabf12",
+      "original_file": "src/confetti/confetti.blood",
+      "original_sha256": "7f5b3e1c013ac7dd1fd3c65ff8ecc2d555c6fe0ba4e86ad93018dfa96b502eae",
+      "original_source_bytes": 10412,
+      "preserved_exact_items": [
+        {
+          "actual_Contract_sha256": "9881c403a9cfdbe2324cb1b65ee5b9c82d3fb3ebee05e102f14eea5047fa3035",
+          "actual_Surface_sha256": "52ed5dbc6894338fb04a9943f08db6ccb7c7f22946078a17b7b8eb92b6a1c0bb",
+          "actual_Surface_span": [
+            507,
+            565
+          ],
+          "actual_compiler_private_binding": false,
+          "actual_def_id": [
+            7,
+            2301
+          ],
+          "actual_item_anchor": [
+            416,
+            565
+          ],
+          "authored_visibility": "private",
+          "caller": "switchblade.CONFETTI_DEMO_SEED",
+          "file": "src/confetti/confetti.blood",
+          "original_anchor_sha256": "c740fb686351b6c73bf2c6fb666628b07c700d0f6eb34978b411425d387e1840",
+          "visibility_not_rewritten": true
+        }
+      ]
+    },
+    "app/dictionary.blood": {
+      "actual_namespace_prefix_end": 201,
+      "masked_sha256": "970a01ddac4faebfcbbd1e8eb89b47d4d46de3fd69a07a45ec13ace64504e5dc",
+      "namespace_prefix_sha256": "56f4cfed0ec03e7e3a5bd9a26cbf1ea24a7c0d2b2fa4551ea25d74ca2aeffe28",
+      "original_file": "src/dictionary/dictionary.blood",
+      "original_sha256": "6e864118da14c49307bdfd423d8aabb823c62c9802c405e803ede7fa70e036f1",
+      "original_source_bytes": 19407,
+      "preserved_exact_items": [
+        {
+          "actual_Contract_sha256": "a922565448b785ac891377348bd4cc969c80f76b9d24c7fa03ca0f2457749e3c",
+          "actual_Surface_sha256": "d3194557987b7017c6de235692f929598debc1b41ac7da2dc670b9c8b910b33b",
+          "actual_Surface_span": [
+            202,
+            287
+          ],
+          "actual_compiler_private_binding": false,
+          "actual_def_id": [
+            7,
+            2964
+          ],
+          "actual_item_anchor": [
+            202,
+            287
+          ],
+          "authored_visibility": "public",
+          "caller": "switchblade.DictTab",
+          "file": "src/dictionary/dictionary.blood",
+          "original_anchor_sha256": "74317181e0552d683607b76141ee3c0260fa295acae18d73f7e3756b7bbf7937",
+          "visibility_not_rewritten": true
+        }
+      ]
+    },
+    "app/glass.blood": {
+      "actual_namespace_prefix_end": 362,
+      "masked_sha256": "1ebd6ea1ccfbbb93338f5a4d6dca20d12798ab0abcb9c2de8a2cc747c55f6dd3",
+      "namespace_prefix_sha256": "b31fdb2496ade2d0ab9d665ddaad46763d5858e2ed111d50f80a9e511a540990",
+      "original_file": "src/ui/glass.blood",
+      "original_sha256": "6b1cdfaa9e66c79d1e1ca4f6550e62071b6f4326467345410ec9a0de73c75de0",
+      "original_source_bytes": 31391,
+      "preserved_exact_items": [
+        {
+          "actual_Contract_sha256": "44e5fe4fcddb31882e69286403b70d019382ead41c56f22ef162be695096123f",
+          "actual_Surface_sha256": "97fdd57c26b33b223c9db23a6a21f54382f5cff572b2f1cf715353df31e0aeab",
+          "actual_Surface_span": [
+            965,
+            1043
+          ],
+          "actual_compiler_private_binding": false,
+          "actual_def_id": [
+            7,
+            1990
+          ],
+          "actual_item_anchor": [
+            867,
+            1043
+          ],
+          "authored_visibility": "public",
+          "caller": "switchblade.AppearanceMode",
+          "file": "src/ui/glass.blood",
+          "original_anchor_sha256": "9910901acd519457a90cfe45dd9e8d4c440ac9d15e4903721e4bf3da273d6f6b",
+          "visibility_not_rewritten": true
+        }
+      ]
+    },
+    "app/overrides.blood": {
+      "actual_namespace_prefix_end": 219,
+      "masked_sha256": "a113f10ed2ac8d9c79dd1089ed96c4504a208050a627f9b29ed62f26fa0f03b6",
+      "namespace_prefix_sha256": "d81a33b1b3620df5473839fbb348612272c12fbb42c0fa8c4cda47075c52cfa0",
+      "original_file": "src/search/overrides.blood",
+      "original_sha256": "71a3260c2e7782f5ee66da4622cf45db88a6387ee50e29f6608a499dc1ba3b72",
+      "original_source_bytes": 27193,
+      "preserved_exact_items": [
+        {
+          "actual_Contract_sha256": "0a8feb06cf8c1d24131a399d58a0720e2a4194bcc490d4bcd8389a144c5d8db5",
+          "actual_Surface_sha256": "c519424b3770d59043b9f2d34de83a3a02bdb2423936f226a3b376977e8d4dd3",
+          "actual_Surface_span": [
+            767,
+            969
+          ],
+          "actual_compiler_private_binding": false,
+          "actual_def_id": [
+            7,
+            6127
+          ],
+          "actual_item_anchor": [
+            612,
+            969
+          ],
+          "authored_visibility": "public",
+          "caller": "switchblade.SummonHotkey",
+          "file": "src/search/overrides.blood",
+          "original_anchor_sha256": "5a468c4a1f6bb20587b4abc96d029b2ff5bef4fbcb6caeb5a62994b805fc65f4",
+          "visibility_not_rewritten": true
+        }
+      ]
+    },
+    "app/theme_tables.blood": {
+      "actual_namespace_prefix_end": 334,
+      "masked_sha256": "e2ae90e13ce40199376c51cb8f9776e86ac82d87ee1edde92650d121095cd9e5",
+      "namespace_prefix_sha256": "cd14ceec84d5376ad69a2893d79aca112d55631f5053f1ad6cf8bc5456fd3995",
+      "original_file": "src/ui/theme_tables.blood",
+      "original_sha256": "1154b558281f10559a0dd357626ce17ff98a549f859a313bb300b6a72d891bbb",
+      "original_source_bytes": 79009,
+      "preserved_exact_items": [
+        {
+          "actual_Contract_sha256": "03949015f7eeecbec9a0c028fb1a0a3a5fbd0058d5fd39d98332c9b1374c2cc9",
+          "actual_Surface_sha256": "f7f66d3d6247b83959735f2238f63e8cb1294da70b6ece1660081262d05d8127",
+          "actual_Surface_span": [
+            335,
+            413
+          ],
+          "actual_compiler_private_binding": false,
+          "actual_def_id": [
+            7,
+            1932
+          ],
+          "actual_item_anchor": [
+            335,
+            413
+          ],
+          "authored_visibility": "public",
+          "caller": "switchblade.AccentPreset",
+          "file": "src/ui/theme_tables.blood",
+          "original_anchor_sha256": "fecf0d00c25dc7dd4fa86da7bace00d55dc737b37621f62181c5a6d6cc6622a2",
+          "visibility_not_rewritten": true
+        }
+      ]
+    },
+    "app/weather.blood": {
+      "actual_namespace_prefix_end": 118,
+      "masked_sha256": "e790d274cfe601a6af3cda2635a3542046b60fc67009301efeadb3d6b9d4fee8",
+      "namespace_prefix_sha256": "03fc3175a1604528aaf3660f05aa482e10835417c0edfbaf27bde9129c1a0008",
+      "original_file": "src/weather/weather.blood",
+      "original_sha256": "0d4f6d3f9eaf9a48901e59164e1219e93072ebdfc3f09c593d2539939ab4a651",
+      "original_source_bytes": 32653,
+      "preserved_exact_items": [
+        {
+          "actual_Contract_sha256": "0f6d1473dbe98fa5fa651c35f04662d4a02c53ad85bebcc525b5414b5b6c7e90",
+          "actual_Surface_sha256": "4a5d4283e4186273a00239dd2e39c251080fe9b4b9837935bf0a38abbf016d58",
+          "actual_Surface_span": [
+            119,
+            188
+          ],
+          "actual_compiler_private_binding": false,
+          "actual_def_id": [
+            7,
+            6815
+          ],
+          "actual_item_anchor": [
+            119,
+            188
+          ],
+          "authored_visibility": "public",
+          "caller": "switchblade.WeatherUnits",
+          "file": "src/weather/weather.blood",
+          "original_anchor_sha256": "cd24ed494cafe1028a05a35138e60d3cba0bd70377cb0354824bd726c3166cdd",
+          "visibility_not_rewritten": true
+        }
+      ]
+    }
+  },
+  "exact_std_git_blob_count": 681,
+  "exact_std_source_anchors": [
+    {
+      "caller": "switchblade.CliOptions",
+      "end": 6544,
+      "file": "std/vec.blood",
+      "from_depth": 1,
+      "from_file": "src/cli_args.blood",
+      "kind": "struct",
+      "name": "std.Vec",
+      "provenance": "contract_slot",
+      "slot": 1,
+      "source_sha256": "7392881b7987e0587a53e51680c7c0c8da0a825bd49ab5551afc33365a08dae6",
+      "source_span_sha256": "299c046a469e3d34838a3c2a29d17a65f0345f3dede4d08a8b80a936a831739f",
+      "start": 6491,
+      "status": "item_anchor"
+    },
+    {
+      "caller": "switchblade.CliOptions",
+      "end": 493,
+      "file": "std/option.blood",
+      "from_depth": 1,
+      "from_file": "src/cli_args.blood",
+      "kind": "enum",
+      "name": "std.Option",
+      "provenance": "contract_slot",
+      "slot": 7,
+      "source_sha256": "c495f945f9027567bfc768f27a14161ff808b104d9e84a0810c97da6ab98f8f5",
+      "source_span_sha256": "520c09a59bcfa7cd990107cbe0920db58c931f3add76b13c2ab81db72728a385",
+      "start": 328,
+      "status": "item_anchor"
+    }
+  ],
+  "host_executed": false,
+  "intended_workspace_sha256": "487c9f3791cb9f4a637feb8b04b8c3f5a8cf12529b18007c555750393692dee2",
+  "new_generated_rust_claimed": false,
+  "schema": "r3b-cli-onboarding-fixture-source-only-v1",
+  "shared_cases_sha256": "8dc8b7b302870535938d324fad38c3bfb0f404bd44950aee6d5ef230cf716042",
+  "source_only": true,
+  "std_materialized": false
+}

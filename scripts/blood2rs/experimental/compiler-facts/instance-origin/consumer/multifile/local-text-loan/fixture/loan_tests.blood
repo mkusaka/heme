@@ -1,0 +1,5 @@
+namespace app;
+
+test "local indexed text is borrowed until explicit clone and can return owned data" {
+    assert main()
+}

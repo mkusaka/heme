@@ -1,0 +1,65 @@
+{
+  "schema": "blood2rs-scoped-release-independent-audit-v1",
+  "scope": "Exact incremental Switchblade v0.1.25 original-source cohorts and separately authored comparison tests; independent read-only release audit, not full application conversion or universal equivalence.",
+  "source_pin": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "previous_original_emission_rows": 26,
+  "previous_unique_original_declarations": 23,
+  "new_original_static_help_declarations": 1,
+  "unique_original_declarations": 24,
+  "additional_authored_tests": 5,
+  "additional_authored_test_original_declarations_already_counted": 10,
+  "paired_pure_assertions": {
+    "previous": 585,
+    "onboarding": 265,
+    "total": 850
+  },
+  "paired_original_tests_passed": 12,
+  "paired_generated_rust_tests_passed": 12,
+  "separate_help_literal_byte_comparison_tests": 1,
+  "latest_actual_ci": {
+    "source_commit": "0a933f6d12ebfdcdf740e7e7d2c3491eb92e4cab5c17f64fe471fe40219955f3",
+    "workflow_run": 53129899073,
+    "source_guard_job": 164523806447,
+    "rust_runtime_job": 164523806652,
+    "both_jobs_success": true,
+    "generated_test_crates": 7,
+    "actual_rust_tests_passed": 13,
+    "source_archive_sha256": "987182fb22da1a4a8262cce0e5c6aace2da771b8bb54fef1b7e7119c2649bcd1",
+    "runtime_lock_sha256": "f85324b887584fc598dbcc410e9940450d3419cdcadd763b2102219799199aae",
+    "actual_runtime_artifact_sha256": "445507dc3e70e62e8e98116ef9c450eb086045b1e41c2e5e16c66c1c4eebf5b6",
+    "original_Blood_same_inputs_executed_here": false,
+    "runtime_replaced": false,
+    "actual_all_rows_equal_curated_receipt": true,
+    "local_generated_and_in_memory_harness_hashes_exact_match": 7,
+    "previous_actual_ci_rows_exactly_unchanged": 5
+  },
+  "static_instance_evidence_separate_scope": {
+    "prior_independent_selected_products": 321,
+    "exact32_previously_covered_products": 32,
+    "new_coverage_from_exact32": 0,
+    "focused_tiny_products_preserved": 2,
+    "focused32_executed": false,
+    "whole_application_conversion_claimed": false,
+    "portable_new_focused_phases_executed": false
+  },
+  "receipts_sha256": {
+    "previous_scoped_accounting": "32fb1a1ebbf6e012a8b5c2c81827b98f78389218eb536076ab8ae501000c641d",
+    "previous_actual_five_crate_ci": "e2fc5d62cb48bdbb6da079d7e44be17b53e3a3dcfc041e4d07686f3b1e8c6038",
+    "current_actual_seven_crate_ci_observed": "f2fe1bce5ed99c4de82b1757bf501c7d9758beb7f8e5500e67fad5f74a732a6f",
+    "new_original_static_help_independent": "71d66d39e0712e7d82d9fb9dee9675010331b6e115ba18c0ae684e65d3493ae0",
+    "new_static_help_actual_and_tamper": "74939a4ad79217fde6973dbfde14ae3acb3760133d40007f73f3b4d6cdac98c4",
+    "onboarding_same_fixture_original_independent": "9352b0148ff6e4b9610cbb8f773655c5b414bc9459bc5e00e780e41a21187da2",
+    "onboarding_original_native_result": "2c28fcc447b9fb2d6f05321f16603ee0f275030b109a09f4c897413a66d73775",
+    "onboarding_emitted_rust_result": "a0a1d7972574add8908eb1df1ed4a197e88137236c5e508a909e30b071f96b62",
+    "ordinary_exact32_observed": "1cbd9c72bef17188e2062f3705f00d88602c175ec8feaff6fd11f8f47853aa30",
+    "focused_tiny_observed": "bb42832dd9da2593c832cfc9d9b9dfe46bfbc23d53c6cb11cd4877bd1d38f13c"
+  },
+  "read_only_independent_checks": {
+    "scope_prior_unique_name_identities_and_rows_recomputed": true,
+    "ten_same_onboarding_original_names_and_source_anchor_bytes_exact": true,
+    "one_new_original_help_source_anchor_and_sha_exact": true,
+    "all_actual_ci_fields_exact": true,
+    "new_local_compiler_or_test_execution": false,
+    "host_or_application_executed": false
+  }
+}

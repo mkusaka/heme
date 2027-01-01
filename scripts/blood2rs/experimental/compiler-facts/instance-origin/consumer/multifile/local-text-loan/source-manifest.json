@@ -1,0 +1,100 @@
+{
+  "actual_new_v5_full_tamper_evidence_required_before_any_compiler_run": true,
+  "compiler_or_emitter_or_test_or_host_executed": false,
+  "exact_source_merge_roundtrips": [
+    {
+      "both_roundtrips_exact": true,
+      "file": "emit.blood",
+      "new_base_sha256": "36a46e2216cf6267088bb68ee9266137f33006b3d12c0ef39917569fa7d76304",
+      "old_base_sha256": "36a46e2216cf6267088bb68ee9266137f33006b3d12c0ef39917569fa7d76304",
+      "old_local_post_sha256": "6f63dc69695234cb831b0d598fb652c5f28f60371dd0bb4f9e066ae26c5fc304",
+      "rebased_sha256": "6f63dc69695234cb831b0d598fb652c5f28f60371dd0bb4f9e066ae26c5fc304"
+    },
+    {
+      "both_roundtrips_exact": true,
+      "file": "main.blood",
+      "new_base_sha256": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+      "old_base_sha256": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+      "old_local_post_sha256": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+      "rebased_sha256": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed"
+    },
+    {
+      "both_roundtrips_exact": true,
+      "file": "package.blood",
+      "new_base_sha256": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+      "old_base_sha256": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+      "old_local_post_sha256": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+      "rebased_sha256": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f"
+    },
+    {
+      "both_roundtrips_exact": true,
+      "file": "scalar_std.blood",
+      "new_base_sha256": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+      "old_base_sha256": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+      "old_local_post_sha256": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+      "rebased_sha256": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530"
+    },
+    {
+      "both_roundtrips_exact": true,
+      "file": "semantics.blood",
+      "new_base_sha256": "f3cb215b60f1c017bc0a2c4f00272f98a314c1b1ea9f722970cf9fbdd3cfeca1",
+      "old_base_sha256": "a9d08559b3097dce964a224d71b65afd8fb127e1a8b4ded7afe3d4139acc6a46",
+      "old_local_post_sha256": "def65f11d957a36f23b7b5f536166327be6a699317eaee66af01de4a849343b3",
+      "rebased_sha256": "a0794eeab6dbbf6d1860b22d3528c57e0990c2b7003d79d2334476e25a46a0e8"
+    },
+    {
+      "both_roundtrips_exact": true,
+      "file": "wire.blood",
+      "new_base_sha256": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+      "old_base_sha256": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+      "old_local_post_sha256": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+      "rebased_sha256": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9"
+    },
+    {
+      "both_roundtrips_exact": true,
+      "file": "workspace_input.blood",
+      "new_base_sha256": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54",
+      "old_base_sha256": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54",
+      "old_local_post_sha256": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54",
+      "rebased_sha256": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
+    }
+  ],
+  "new_base_commit": "e714e13cea2d50208c767ef65c44010a4cf12946",
+  "new_v5_base_manifest_sha256": "13b7352991aad3f3f7ec9cd3fab01e7c0d956c1e8634c89035a48c12b5d197ae",
+  "new_v5_source_lineage_key": "prior_v5_postimage_sha256",
+  "no_gate_conditions_relaxed": true,
+  "old_actual_check_raw_sha256": "6b4d3297d6da3b0d97c1580c4acf4b6d10e9b72d06e78c88d68776c81d063270",
+  "old_actual_check_result_sha256": "f4841deb1f9c48cff54e0ad174ad0a7b4df9eac8b6e8228d03a1f8b891733049",
+  "old_actual_load_result_sha256": "d457a3f7eef15d2a2f07d4af32d69cb7316c777706614ca6366ca8d94733d705",
+  "old_failed_rebased_manifest_sha256": "648875b608348f5dc579410d1b4f4791065c7f9da6411215833b896ce2cf7745",
+  "old_v5_no_go_receipt_sha256": "e12e508a9eb61c6326eb5e6ceef27799e04a2fcc6e225597d20ea4c7a9093020",
+  "old_v6_manifest_sha256": "bc00af2f2311317f1e74849615061bcf767b16c4ab67f5bd2c0fb86cbfb54ecc",
+  "old_v6_patch_sha256": "2fda7dcf8376cd16b031a7c48e3af5ee61f25f754a08ac6f262b1e894f24a69e",
+  "postimage_sha256": {
+    "emit.blood": "6f63dc69695234cb831b0d598fb652c5f28f60371dd0bb4f9e066ae26c5fc304",
+    "main.blood": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "9b34f860bcbfdf0e683fe952016d61e2965b033557f9c804588eb090d720a939",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
+  },
+  "preimage_sha256": {
+    "emit.blood": "36a46e2216cf6267088bb68ee9266137f33006b3d12c0ef39917569fa7d76304",
+    "main.blood": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "f3cb215b60f1c017bc0a2c4f00272f98a314c1b1ea9f722970cf9fbdd3cfeca1",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
+  },
+  "rebased_incremental_patch_sha256": "5b600b0cf06480d8afc900eb6b86fad732d8cbffff6ee4abe4a4dddc991ba831",
+  "rebased_local_commit": "3fdd8e348e33b777b5c07462ed33ad1a93d332b7",
+  "schema": 1,
+  "status": "typefix1_source_only_after_actual_official_refusal",
+  "typefix1_exact_semantics": [
+    "compare single release directly without constructing an owned Vec from an immutable graph borrow",
+    "type Option<u64>.Some for the identical transfer op equality"
+  ],
+  "typefix1_patch_sha256": "35fad978e2205972af8249e045745e698286fcf4f3d800f3de9d0ded0840f864"
+}

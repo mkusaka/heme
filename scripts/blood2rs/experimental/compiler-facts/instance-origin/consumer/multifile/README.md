@@ -238,6 +238,9 @@ succeeded, and all six earlier generated outputs were byte-identical.
 All sixteen mutated-actual-facts controls refused normally without
 Rust output, including the previously incorrectly accepted mutation.
 
+See the [exact actual measurements](v5-r2-static-text-literal-public-observed.json)
+and [guarded reconstruction recipe](V5_R2_STATIC_TEXT_REPRODUCTION_NOTE.md).
+
 The corrected single-root `CLI_USAGE` emission was unedited, compiled
 with pinned Rust 1.100.1, and an independent exact-bytes comparison
 passed against all 8,022 UTF-8 bytes / 8,017 Unicode scalar values of
@@ -286,3 +289,77 @@ original-vs-generated pure comparisons cover 850 assertions across
 12 original and 12 generated tests (excluding the separate help
 literal byte comparison). They do not establish complete CLI,
 application or host equivalence.
+
+Actual branch [CI run 53129899073](https://github.com/mkusaka/heme/actions/runs/53129899073)
+passed both jobs, including all 13 exact generated Rust tests in seven
+crates and the five earlier byte-identical test crates. See the curated
+[path-neutral actual CI measurement](runtime-samples-observed-53129899073.json).
+
+## Restartable original CLI frontier
+
+The [exact next-capture plan](remaining-static-cli-capture-plan.json)
+is derived from the independent actual depth-three original-source
+Contract/reference walk, not names guessed from source text. For
+`parse_cli`, 41 local Contracts are known, of which 21 were independently
+accepted in these scoped structural gates; 23 additional exact local
+source anchors remain uncaptured, in four source files. Three references
+at the depth limit were not followed; 21 std source-reference rows are
+source anchors, not checked body proofs. The separate proof-settings-page
+graph still has 12 missing local anchors in six files, with no assertion
+of full enum or application closure. These numbers refer to the frozen
+prior static capture, not new Rust emission.
+
+Next, restrict an actual R3b normal/Surface request to those four original
+files on the same immutable original checkout and lock projection.
+Revalidate selected owner/Contract/typed/checked graphs, byte-exact
+source coordinates and actual call/evidence identities, keep unrelated
+whole-file refusal separate, and only then extend the exact root
+consumer manifest; if a type-only file has no semantic facts, record
+that refusal separately. Use the checked borrowed-local scope result
+and its mutation controls before attempting `parse_cli` again. Never
+replace the original CLI with a handcrafted equivalent or execute an
+unknown host/provider path.
+
+The separate [independent scoped release accounting](scoped-original-release-observed.json)
+rechecked the actual declaration identities and source-anchor bytes, all
+seven exact CI crate hashes and the observed successful runtime job.
+Twenty-four distinct original declarations were emitted in these
+incremental scopes (deduplicated; no addition to historical broader
+counts). Onboarding added authored comparison tests, not ten new
+original declarations a second time. The 850 paired assertions and
+12 original/12 generated tests exclude the separate help-byte test and
+any synthetic provider or checked-loan fixture.
+
+## Checked borrowed local text and separately authored pure rule fixture
+
+The optional [local-text-loan v6 patch and actual reproduction recipe](local-text-loan/README.md)
+apply only to the exact corrected v5-r2 source (seven preimages).
+Official stock check accepted 418 definitions, zero diagnostics; the
+native emitter built; all prior seven generated outputs stayed byte
+identical; all 16 preceding scalar proof mutation controls and 10 new
+loan/Access controls refused normally. The original `parse_cli` audit
+removed the actual previous indexed local borrow refusal
+(14338..14345), but still refused the later direct transient indexed
+argument and two-failure default (16893..16904 and 16875..16910).
+No entire original parser Rust was written or executed.
+
+The same generic loan rule is now separately verified by an actual
+synthetic pure fixture and exact independently decoded four-product
+closed root cone. Original Blood native Pure uncached 1/1 and actual
+unmodified generated Rust authored test 1/1 passed using empty, spaced,
+and Unicode source inputs and an explicitly copied owned return after
+the lender scope. This demonstrates the supported loan rule, not an
+additional original-code conversion count. See the exact
+[generated authored fixture](local_text_loan_authored.generated.rs),
+[actual receipt metrics](local-text-loan/actual-metrics.json),
+and [source reconstruction and proof recipe](local-text-loan/README.md).
+The locked-runtime CI separately repeats that unchanged authored test
+without a synthetic Rust replacement body.
+
+The [portable onboarding verifier](onboarding-verifier/README.md)
+independently reassembled both exact 692-file source revisions and
+rechecked the actual same-input original/generated pair (all 265
+assertion values and default field paths), including the separately
+observed Rust CI crate. Its six generated-source mutation controls
+refused. Raw compiler reports and executables are not embedded; see the
+explicit independent receipt inputs and actual historical replay scope.

@@ -1,0 +1,19 @@
+{
+  "actual_historical_data_receipt_sha256": "f388652d5829fe4c1c2735d84ce218f85168dd81b8bc562cde83ad48c8673b09",
+  "actual_historical_data_replay_verified": true,
+  "files": {
+    "OBSERVED-VERIFIER-DATA.json": "952d8d1793d626dadc89401ad974619c22ba594ed2ae57aaa514a1cb7db5dce2",
+    "README.md": "d2e1954ff5533451f68bf1a0aef3699bc6101fb467c0fdb1b3451ebff1611c19",
+    "focused_index_gate.py": "50b8f226678d335a5ac3a74ca8772081e9156ab3da369adb010b9d7075150a28",
+    "focused_replay_gate_zero.py": "2a777749639efb4dd4c2d11898041f35fa5f43773025682ab4cf63d65f7aed39",
+    "focused_wire.py": "df5db6c5d3a56da6ee22cb7a163527ff426d89a800ee22d413008149573cb842",
+    "r4_source_review.py": "dce55b6aaec81afd726d4490f93c1f50364f526b54fa5274326c1efc18ab5cb9",
+    "source-evidence-admission-r4-review.json": "0ccbccf8d130fcb729c4a159d587ebcbf6c946e225c13651c5bd439df1bbfa02",
+    "source-evidence-admission-r4.json": "8a1385a88acc1c2cf27e07243d53e1665fde506e174c4a4a49b0a588b713c09a",
+    "test_focused_portable.py": "de77a827f7ce1438a7697da96e7a3270f620f3d428dffc04b07f98f0c4bea81d",
+    "verify_focused_portable.py": "0adaa1d9bda18ef16c7a7732be11d7a24ba20e43f0cc0100ca511c2bfadeb991"
+  },
+  "negative_controls": 39,
+  "schema": "focused-portable-independent-verifier-source-v1",
+  "source_only_portable_new_phase_executed": false
+}

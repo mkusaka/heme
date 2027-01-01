@@ -347,3 +347,14 @@ and only selected 32 or 256 raw facets and their actual parent
 Parameter witnesses: 11 or 96 distinct parents according to the
 prior observed graph. Those bounded index bytes/speed remain
 unmeasured; do not capture every unselected body indiscriminately.
+
+The separately supplied [independent portable verifier](focused-replay/verifier/README.md)
+now provides the source/build/provenance and actual data gates missing
+from the initial transport-only recipe above. Its 10-member manifest
+and existing pinned decoder dependencies are checked independently.
+Its actual historical raw data re-decode exactly matched both earlier
+accepted index and replay receipts; 39 synthetic/source data controls
+refused. This does not claim that a new portable wrapper execution
+occurred. A fresh baseline requires a separately independently
+accepted actual same-fixture prior semantic proof; it cannot bootstrap
+new body semantics from transport, fixture names or invented receipts.

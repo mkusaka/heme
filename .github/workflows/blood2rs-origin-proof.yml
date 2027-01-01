@@ -47,6 +47,12 @@ jobs:
             9da18b654f72f256528eae6b431e51cdae66f397510a6453d882b8050af29b47 consumer/multifile/cli-usage-expected.txt \
             3eb5e6be27585776a6df474df9a7f7417d66bd1036957177f385ca0e54b7426d consumer/multifile/onboarding_authored.generated.rs \
             8dc8b7b302870535938d324fad38c3bfb0f404bd44950aee6d5ef230cf716042 consumer/multifile/onboarding-cases.json \
+            74939a4ad79217fde6973dbfde14ae3acb3760133d40007f73f3b4d6cdac98c4 consumer/multifile/v5-r2-static-text-literal-public-observed.json \
+            1ef61c56ddb48b3d08ee7d179adcdca0e2e704b3b9ebeb6dfd6f62d7138e3ad9 consumer/multifile/V5_R2_STATIC_TEXT_REPRODUCTION_NOTE.md \
+            f2fe1bce5ed99c4de82b1757bf501c7d9758beb7f8e5500e67fad5f74a732a6f consumer/multifile/runtime-samples-observed-53129899073.json \
+            adec84a2eec8a595106ee6e1daaf206ed0506ab6080bb881114f55d545d6c1dc consumer/multifile/remaining-static-cli-capture-plan.json \
+            9ef31213706cd6b9b13a2c0eabecf3d71f66088b587ab1a862ffe22462c65c61 consumer/multifile/scoped-original-release-observed.json \
+            69bca5f69fad04475a0276f723f0efe306d743dd2ba85b00f70c6aabb6378dd8 consumer/multifile/local_text_loan_authored.generated.rs \
             f952ac381528603a2d5a81422dd9145dba60f2ac7228bf8531d8050503a94ed3 consumer/multifile/startup-verifier/source-manifest.json | sha256sum -c -
           bash -n run-origin-o2-selfbuild.sh
           bash -n focused-replay/run-origin-o2-selfbuild.sh
@@ -82,6 +88,17 @@ jobs:
           assert len(preset_manifest["members"])==23
           for name,pin in preset_manifest["members"].items():
               assert hashlib.sha256((pv.parent/name).read_bytes()).hexdigest()==pin
+          for rel,digest,entries in (
+              ("consumer/multifile/onboarding-verifier/source-manifest.json","48d0d3813cbc24e24ea80fb40402adcde69d7b14804d8732f9e94e28a9571380","files"),
+              ("consumer/multifile/local-text-loan/SHA256SUMS.json","4020c23830d19473268d4eed36a3fe01967203bc78ecb49f4d76b8fa9e72bf8c",None)):
+              q=Path(rel)
+              raw=q.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==digest
+              j=json.loads(raw)
+              rows=j[entries] if entries else j
+              assert len(rows)==10
+              for name,h in rows.items():
+                  assert hashlib.sha256((q.parent/name).read_bytes()).hexdigest()==h
           fr=Path("focused-replay/SHA256SUMS.json")
           assert hashlib.sha256(fr.read_bytes()).hexdigest()=="7a2a070888942b835e3f2eb0126329b9e6305c340c03c058c89386bfa01f9dc0"
           fmanifest=json.loads(fr.read_bytes())
@@ -89,6 +106,12 @@ jobs:
           for name,pin in fmanifest.items():
               assert hashlib.sha256((fr.parent/name).read_bytes()).hexdigest()==pin
           assert hashlib.sha256(Path("focused-replay/OBSERVED-ORDINARY-EXACT32.json").read_bytes()).hexdigest()=="1cbd9c72bef17188e2062f3705f00d88602c175ec8feaff6fd11f8f47853aa30"
+          fv=Path("focused-replay/verifier/source-manifest.json")
+          assert hashlib.sha256(fv.read_bytes()).hexdigest()=="23aa39037224b9d4c4d80d1d5aa252c9412f2f14513634222521208217b5f140"
+          fver=json.loads(fv.read_bytes())
+          assert len(fver["files"])==10 and fver["actual_historical_data_replay_verified"] is True and fver["source_only_portable_new_phase_executed"] is False
+          for name,pin in fver["files"].items():
+              assert hashlib.sha256((fv.parent/name).read_bytes()).hexdigest()==pin
           new_manifest=json.loads(Path("special-origins/origin-proof-r3b-source-manifest.json").read_text())
           assert len(new_manifest["files"])==3223
           manifest=json.loads(Path("origin-proof-r1-source-manifest.json").read_text())
@@ -110,6 +133,25 @@ jobs:
           PYTHONPATH="$PWD/verifier:$PWD/variant-drop" python3 -B special-origins/verifier/verify_r3b_report.py --help >/dev/null
           PYTHONPATH="$PWD/verifier:$PWD/variant-drop" python3 -B special-origins/verifier/revalidate_r3b_lifted_key.py --help >/dev/null
           PYTHONPATH="$PWD/verifier:$PWD/variant-drop" python3 -B special-origins/verifier/verify_r3b_additive.py --help >/dev/null
+      - name: Independent focused verifier source entrypoints and exact decoder imports
+        shell: bash
+        run: |
+          python3 -B focused-replay/verifier/verify_focused_portable.py --help >/dev/null
+          python3 -B focused-replay/verifier/test_focused_portable.py --help >/dev/null
+          python3 -B - <<'PYTHON'
+          import importlib.util
+          from pathlib import Path
+          p=Path("focused-replay/verifier/verify_focused_portable.py").resolve(strict=True)
+          spec=importlib.util.spec_from_file_location("focused_portable",p)
+          verifier=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(verifier)
+          verifier.bootstrap(Path.cwd().resolve(strict=True))
+          PYTHON
+      - name: Onboarding and checked-loan portable source entrypoints
+        run: |
+          python3 -B consumer/multifile/onboarding-verifier/prepare_onboarding_fixture.py --help >/dev/null
+          python3 -B consumer/multifile/onboarding-verifier/verify_onboarding_pair.py --help >/dev/null
+          python3 -B consumer/multifile/local-text-loan/reproduce-local-text-loan.py --help >/dev/null
       - name: Experimental consumer source recipe controls
         run: |
           cd consumer

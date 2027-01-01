@@ -1,0 +1,89 @@
+{
+  "actual_old_failed_predicate_not_identified": true,
+  "actual_semantic_compiler_or_index_replay_not_executed": true,
+  "candidate_manifest_sha256": "c5cda0333054112ee11f4b35fdaccb683c9c69ec2f7738133ccd2d67425e314e",
+  "candidate_patch_sha256": "75abd518bb1f54d343ee9c707a00a54f62b82a324dbc7c239346310ca5c668b2",
+  "exact_changed_files": {
+    "compiler/drive/instance_replay.blood": {
+      "new": "a473e42955a3d9a8179de14a53075741ca27f6e8b1dba18203de2078df5c3882",
+      "old": "6dddead3bf2d76398d15b8ef1f65febcd6dc46dbe1d0621845f43d68f14ab069"
+    },
+    "compiler/drive/instance_report.blood": {
+      "new": "1504074e42a57b076d7742bd41186f2200f78f60de1eb2c733f27802b4eec36c",
+      "old": "151756898b3d68527e37defede489e7d51fe9e7dee9c0068c84231c63d7c5a2a"
+    },
+    "compiler/drive/session/prepare_readonly.blood": {
+      "new": "615e83acf840a5d8713247b1b9532c937652a302f44a03f47b251ad2392c275d",
+      "old": "15d4616b6f96cefd28f1ddce32e2c2d681c260ecb8d6ae02d978229e55b93f23"
+    },
+    "compiler/drive/session/prepare_readonly_tests.blood": {
+      "new": "d6dc757d955cd1b907c116a49d6c4315111814cf499340e806ed1e80f3e741d3",
+      "old": "15d2d5bdeccaff2c4f46ad158e60f9b92d5924c4690a75bd6dea2d2c5f007737"
+    }
+  },
+  "exact_live_evaluated_Form_content_hash_guard": true,
+  "exact_same_admission_canonical_DefName_registry_and_catalog_join": true,
+  "exact_source_count": 3224,
+  "full_workspace_admission_acceptance_not_claimed": true,
+  "no_numeric_ingest_lineage_K2_DefId_equivalence_claimed": true,
+  "old_actual_index_and_products_refusals_retained": true,
+  "prior_review_sha256": "948782036e5024b198ccfc87ee64d8bb5ab80915956ffc03c05103a1eae2f75c",
+  "schema": "focused-r4b-admission-r4-independent-source-review-v1",
+  "source_evidence_sha256": "8a1385a88acc1c2cf27e07243d53e1665fde506e174c4a4a49b0a588b713c09a",
+  "source_pinned_admission_rules": {
+    "compiler/drive/qv2/artifacts.blood": "96be80d27877cc24f0429e382c25bce9f7f942f5594d9eec01e0214cf1b71168",
+    "compiler/drive/qv2/import.blood": "534fa99f35d52c74788417929bf690ddc15a8e5dec9f0d310c60d523dec6e6d1",
+    "compiler/ingest/lineage.blood": "259e9307bb28d94dd4a308e9083aa0ee64f0213a5e751ed663634050f43508bb",
+    "compiler/query/session/observe.blood": "62911cbc4408cec3fae7cac94abe154c6fb76b2df3b208d7de548f86df0fdd6c",
+    "pkg/core/assets.blood": "4023eba73b3acf837d1b0f994cbff74f9fcb8a6742fe1577a9357c1ee497a8ee",
+    "pkg/core/store.blood": "f21c3789f27f5f76252a3e6c13d4d8080fb4b7fbb22ac165deb2c58a80704c84"
+  },
+  "synthetic_source_controls_prepared_not_executed": true,
+  "wire_struct_schema_same": {
+    "compiler/drive/instance_replay.blood": [
+      "InstanceReplayPlan",
+      "ReplayIndexChild",
+      "ReplayIndexFooter",
+      "ReplayIndexMeta",
+      "ReplayIndexParent",
+      "ReplayIndexProduct",
+      "ReplayInput",
+      "ReplayObservation",
+      "ReplayReport",
+      "ReplaySemanticParam"
+    ],
+    "compiler/drive/instance_report.blood": [
+      "InstanceArgRow",
+      "InstanceCallEdge",
+      "InstanceCaptureRow",
+      "InstanceClosedImpl",
+      "InstanceDerivedProofRow",
+      "InstanceEffectSummary",
+      "InstanceEnvRow",
+      "InstanceKeyDef",
+      "InstanceKeyRow",
+      "InstanceLayerLiteralReturn",
+      "InstanceLayerProofRow",
+      "InstanceLayerSource",
+      "InstanceLiftedProofRow",
+      "InstanceLinkRow",
+      "InstanceObservation",
+      "InstanceOpRow",
+      "InstanceOriginRow",
+      "InstancePlainProofRow",
+      "InstanceProductLinkFlag",
+      "InstanceProductReport",
+      "InstanceProductRequest",
+      "InstanceProductRequestRow",
+      "InstanceProductRoot",
+      "InstanceProductSelection",
+      "InstanceProductStorage",
+      "InstanceProofRow",
+      "InstanceReport",
+      "InstanceSelectedDef",
+      "InstanceSource",
+      "InstanceSpecialGraph",
+      "InstanceSubjectRow"
+    ]
+  }
+}

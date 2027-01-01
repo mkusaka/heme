@@ -1,0 +1,123 @@
+{
+  "actual_accepted_build_receipt_sha256": "f55a6f8604ffdc48c7e51e64da1dbf6dc7d8ca9c6adc60162b4014b6d32cd7cc",
+  "actual_authored_Rust_bytes": 1968,
+  "actual_authored_Rust_sha256": "69bca5f69fad04475a0276f723f0efe306d743dd2ba85b00f70c6aabb6378dd8",
+  "actual_emitter_built_sha256": "071de2a7fb5cdbfcc88e8f4bceea37e7ca6261a668d88b2d0776a161d7457567",
+  "actual_emitter_bytes": 4461312,
+  "actual_fixture_closed_raw_sha256": "ae217143a31eadcc76578429b326132a70eee5f6ec54b0494a3e9f0c18a40a57",
+  "actual_fixture_global_Link_products": 464,
+  "actual_fixture_independent_authored_test_audit_sha256": "0ea6ba73752631a606f1918cf3db0ccd8f613578f3b2e99534f57ea4eb46461d",
+  "actual_fixture_independent_root_call_cone_checked_plain_products": 4,
+  "actual_fixture_independent_root_proof_sha256": "a2fb09c067f158bd55daf4ebc1b9088fa88a0c3d211ea1421376ddcdfc9a4f12",
+  "actual_fixture_normal_raw_sha256": "4dd128d1bd333ece5c43c19625f60d2f5bb13d590ad51aaa4ff4492e1589bbe2",
+  "actual_fixture_static_phase_count": 4,
+  "actual_generated_Rust_authored_tests_passed": 1,
+  "actual_local_loan_native_negative_audits_normal_refusal": 10,
+  "actual_no_host_or_interrupt_in_root_cone": true,
+  "actual_one_test_insertion_exact_root_bytes": 1811,
+  "actual_original_Blood_test_tier": "Pure",
+  "actual_original_Blood_uncached_tests_passed": 1,
+  "actual_original_authored_test_identity": "app.local indexed text is borrowed until explicit clone and can return owned data",
+  "actual_original_native_test_id": "7:2",
+  "actual_original_next_diagnostics": [
+    {
+      "end": 16904,
+      "file": "src/cli_args.blood",
+      "item": "switchblade.parse_cli",
+      "reason": "index of non-Copy value needs checked read access",
+      "start": 16893
+    },
+    {
+      "end": 16910,
+      "file": "src/cli_args.blood",
+      "item": "switchblade.parse_cli",
+      "reason": "default operand lacks supported checked Option/failure set",
+      "start": 16875
+    },
+    {
+      "end": 16904,
+      "file": "src/cli_args.blood",
+      "item": "switchblade.parse_cli",
+      "reason": "index of non-Copy value needs checked read access",
+      "start": 16893
+    },
+    {
+      "end": 16910,
+      "file": "src/cli_args.blood",
+      "item": "switchblade.parse_cli",
+      "reason": "default operand lacks supported checked Option/failure set",
+      "start": 16875
+    }
+  ],
+  "actual_original_parse_cli_audit_emitted_declarations": 10,
+  "actual_original_parse_cli_audit_sha256": "db7386f26ca427764a61470c2316b3ac732c0be1a00e8f97227ed7f82342ac69",
+  "actual_original_parse_cli_root_emitted": false,
+  "actual_original_parse_cli_selected_declarations": 11,
+  "actual_original_prefix_gate_refusal_preserved": "0127f726c4899bd271acdddd1eb48585b2e76c03aea8d95b92273da3bc98ea5e",
+  "actual_pair_summary_sha256": "17b09eb79f9e422afc3f4e4d2f40a836074a58c5189212cb5fd51cab19cf4978",
+  "actual_paired_phase_exit_codes": [
+    {
+      "exit_code": 0,
+      "guard": null,
+      "phase": "blood-list"
+    },
+    {
+      "exit_code": 0,
+      "guard": null,
+      "phase": "rust-list"
+    },
+    {
+      "exit_code": 0,
+      "guard": null,
+      "phase": "blood-test"
+    },
+    {
+      "exit_code": 0,
+      "guard": null,
+      "phase": "rust-test"
+    }
+  ],
+  "actual_root_and_authored_Rust_compile_passed": true,
+  "actual_root_only_Rust_bytes": 1811,
+  "actual_root_only_Rust_sha256": "ea009a62fe35c36b01a55ee07cd417d42ede928ed6146c1c882b81e7dc7b4783",
+  "actual_scalar_authority_negatives_normal_refusal": 16,
+  "actual_source_pre_post_and_reverse_patch_verified": true,
+  "actual_source_unchanged_and_generated_Rust_unedited": true,
+  "actual_verification_summary_sha256": "1d0bbbb3a66b6cf1d709d1e6dbdc865fb723e66ca159ee001d64db5dad7b824a",
+  "additional_access_control_summary_sha256": "4e6b9ff42bbf0428899c99caba5fc0d6742bcb279dc364112471bfdc62ea20f8",
+  "app_or_host_executed": false,
+  "base_v5_r2_manifest_sha256": "13b7352991aad3f3f7ec9cd3fab01e7c0d956c1e8634c89035a48c12b5d197ae",
+  "blood_source_pin": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "fixture_source_plan_sha256": "7bfc4f5a170d82c428552fb9e77f53d95a2ed54c63324eddd008e4c179d13e9f",
+  "fixture_std_source_files": 681,
+  "fixture_workspace_git_tree": "8b1bfbf8533c061a8320770862503eb8c15646e5",
+  "fixture_workspace_sha256": "68f135ba65ff8d0af1ab948444c745e1dbbdaf90d6ebccad615edac418f9105f",
+  "fixture_workspace_source_files": 685,
+  "historical_first_stock_check_refused": true,
+  "historical_typefix_conditions_relaxed": false,
+  "immutable_source_manifest_sha256": "02e3557e038906ff552fd649939e14096bc7bc4611c5e1080e0877d659ccb79a",
+  "incremental_patch_sha256": "5b600b0cf06480d8afc900eb6b86fad732d8cbffff6ee4abe4a4dddc991ba831",
+  "manual_Rust_test_harness_used": false,
+  "official_stock_check_defs": 418,
+  "official_stock_check_diagnostics": 0,
+  "outside_root_cone_unused_claimed": false,
+  "portable_source_only_recipe_smoke": {
+    "all_eight_tool_and_library_pins_match": true,
+    "compiler_or_test_invoked_by_smoke": false,
+    "existing_measured_pair_receipts_verified_read_only": true,
+    "normalized_two_report_sha256_exact": [
+      "cc5956537fede83edaf7f0fc5f098a8695118623b3036a02287fdbae3803ca7e",
+      "59e4287cc6cbf50831df14aa8f75ee3d6979435a08032c23e425bd90bf27073a"
+    ],
+    "workspace_tree_and_all_source_bytes_match": true
+  },
+  "prior_generated_output_parity_count": 7,
+  "prior_help_Rust_byte_test_passed": 1,
+  "prior_help_bytes_exact": 8022,
+  "schema": 1,
+  "scope": "optional ordinary local-indexed-text-loan, narrow synthetic authored pair and original Switchblade parse_cli audit only",
+  "separate_independent_read_only_structural_mutations_refused": 34,
+  "switchblade_source_pin": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "whole_application_conversion_claimed": false,
+  "whole_original_parse_cli_compiled_or_executed": false
+}

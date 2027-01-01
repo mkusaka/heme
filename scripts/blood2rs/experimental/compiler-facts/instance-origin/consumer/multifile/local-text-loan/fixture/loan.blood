@@ -1,0 +1,38 @@
+namespace app;
+
+pub struct Observation {
+    pub matches_words: bool,
+    pub matches_marker: bool,
+    pub owned: str,
+}
+
+pub fn marker(t: str) -> bool {
+    t == "雪"
+}
+
+pub fn observe(items: Vec<str>, position: u64) -> Observation {
+    let held = items[position]
+    Observation {
+        matches_words: held == "a b",
+        matches_marker: marker(held),
+        owned: held.clone(),
+    }
+}
+
+pub fn owned_after_scope() -> Observation {
+    let temporary: Vec<str> = ["雪"]
+    observe(temporary, 0u64)
+}
+
+pub fn main() -> bool {
+    let source: Vec<str> = ["", "a b", "雪"]
+    let empty = observe(source, 0u64)
+    let spaced = observe(source, 1u64)
+    let marked = observe(source, 2u64)
+    let retained = owned_after_scope()
+    !empty.matches_words && !empty.matches_marker && empty.owned == "" &&
+    spaced.matches_words && !spaced.matches_marker && spaced.owned == "a b" &&
+    !marked.matches_words && marked.matches_marker && marked.owned == "雪" &&
+    !retained.matches_words && retained.matches_marker && retained.owned == "雪" &&
+    source[0u64] == "" && source[1u64] == "a b" && source[2u64] == "雪"
+}

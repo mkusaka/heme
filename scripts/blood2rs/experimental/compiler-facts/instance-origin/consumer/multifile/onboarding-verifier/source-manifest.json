@@ -1,0 +1,19 @@
+{
+  "actual_historical_both_source_reconstruction_verified": true,
+  "actual_historical_pair_read_only_verified": true,
+  "actual_new_compiler_or_test_executed_by_package_gate": false,
+  "actual_pair_receipt_sha256": "c6bec918fcdb7ff022c88c05352db2d59a9d20b0352a7c0570f9730985ad3cb8",
+  "files": {
+    "README.md": "e287d7a86c1c0063e35f44d15129beff6f842a43fa8284415aea4b91e428010b",
+    "actual-metrics.json": "65ac116d8e3f4e6ff4aa71e5a9f52adbb541f585a5807c5b0968014d974b6781",
+    "anchored-source-plan.json": "50e9c6f388d3974157e17583dddb1630b9dad6b81406fbef607f22d9f229d063",
+    "authored_cases.py": "9a86c191a49a6207124d56c2dcbbb88aebdf5d344942eba3edf78252719b82a5",
+    "base-source-plan.json": "22af07c9cf11d739206255a4efead1b68231f5eb788faac22e7fd0871e6fa58e",
+    "baseline_core.py": "f772bcb35680393f7d33ea0bd680c8e4547e1d85e47d4803f60b7c936cfaaa16",
+    "onboarding-cases.json": "8dc8b7b302870535938d324fad38c3bfb0f404bd44950aee6d5ef230cf716042",
+    "prepare_onboarding_fixture.py": "c51f45b520c61e3d7eba8777b69ce4d6186ae50c57e7dd0c8b572ec8e82edcf3",
+    "trusted_git.py": "aa710a4decb13e7f9e663a86ceab055e19246671a2aaa7e0174b2d327828f58f",
+    "verify_onboarding_pair.py": "0153089bd2e04d6848c9a43a3f977a85ac780b79a6c48c100920841d9ef53ea9"
+  },
+  "schema": "onboarding-portable-source-and-pair-verifier-v1"
+}

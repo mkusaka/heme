@@ -1,0 +1,23 @@
+{
+  "actual_historical_data_receipts_match": true,
+  "actual_prior_canonical_index_products": 2,
+  "actual_prior_replay_close_passes": 0,
+  "actual_prior_replay_close_reads": 0,
+  "actual_prior_replay_products": 2,
+  "actual_prior_replay_raw_hash_equalities_each": 2,
+  "actual_prior_specialized_products": 1,
+  "actual_whole_link_observed_in_historical_replay": false,
+  "full_application_conversion_claimed": false,
+  "historical_actual_data_reverification_receipt_sha256": "f388652d5829fe4c1c2735d84ce218f85168dd81b8bc562cde83ad48c8673b09",
+  "historical_index_independent_receipt_sha256": "c3e1f12a86851f956c20e2814fc54f5f47d1c19bb8fd11a3c1b6ae561b509fb6",
+  "historical_index_raw_sha256": "7056ab3811c9c6adc42e801deb1b820a3d0fba5090a0164052c29f1cb2f14c09",
+  "historical_replay_independent_receipt_sha256": "3c7dae84c99707de9dd1ac63687e00eb8e70323d1f510b57af6e052720a22661",
+  "historical_replay_raw_sha256": "51bd19fa95ae7087d3ec773d4225c3b13563393b8da064abbc2c7d6fa2b5963d",
+  "negative_control_count": 39,
+  "negative_control_receipt_sha256": "6063b2d8971bb136fcbd67cd446fd01a76475018213decd1223ccd0f1fd8bb39",
+  "new_actual_portable_phase_receipt_issued": false,
+  "new_actual_portable_wrapper_run_executed": false,
+  "new_body_semantics_promoted": false,
+  "new_compiler_invocation": false,
+  "schema": "focused-portable-independent-verifier-observed-v1"
+}

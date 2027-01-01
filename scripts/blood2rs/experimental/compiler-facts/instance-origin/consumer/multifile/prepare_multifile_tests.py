@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Prepare unedited generated Rust + source-derived same-input tests.
 
-The seven generated snapshots are small fixed outputs of independently scoped
+Seven original-source snapshots are small fixed outputs of independently scoped
 original Switchblade v0.1.25 conversion. This script never translates the
 original program or substitutes its runtime. Appends synthetic tests only for the six probe outputs; preserves the five
-source-authored onboarding tests as generated (no extra test body).
+source-authored onboarding tests and the separate synthetic checked-loan
+fixture as generated (no extra test body).
 """
 import argparse,hashlib,json,stat
 from pathlib import Path
@@ -24,8 +25,9 @@ PINS={
  'cli-usage-expected.txt':'9da18b654f72f256528eae6b431e51cdae66f397510a6453d882b8050af29b47',
  'onboarding_authored.generated.rs':'3eb5e6be27585776a6df474df9a7f7417d66bd1036957177f385ca0e54b7426d',
  'onboarding-cases.json':'8dc8b7b302870535938d324fad38c3bfb0f404bd44950aee6d5ef230cf716042',
+ 'local_text_loan_authored.generated.rs':'69bca5f69fad04475a0276f723f0efe306d743dd2ba85b00f70c6aabb6378dd8',
 }
-SAMPLES=('proof_card','parse_mode_arg','startup_wants_cmd_space','glass_preset','accent_preset','cli_usage','onboarding_authored')
+SAMPLES=('proof_card','parse_mode_arg','startup_wants_cmd_space','glass_preset','accent_preset','cli_usage','onboarding_authored','local_text_loan_authored')
 def expected_tests(name): return 5 if name=='onboarding_authored' else 2 if name in ('glass_preset','accent_preset') else 1
 def need(ok,msg):
  if not ok:raise ValueError(msg)
@@ -86,6 +88,15 @@ def rust_harness(name):
   code+='\n'.join(','.join(str(v) for v in raw[i:i+32])+',' for i in range(0,len(raw),32))
   code+='\n];\nassert_eq!(CLI_USAGE.as_bytes(), expected);\n}\n'
   return code.encode(),1
+ if name=='local_text_loan_authored':
+  # Separate synthetic checked-loan rule fixture; exact source-authored
+  # test already emitted. It is not an additional original CLI cohort.
+  raw=pinned('local_text_loan_authored.generated.rs').decode('utf-8')
+  need(raw.count('#[test]')==1 and raw.count('"Blood assertion"')==1
+       and '#[doc = "app.local indexed text is borrowed until explicit clone and can return owned data"]' in raw
+       and 'let mut held: &str' in raw and 'owned: String::from(&*(held))' in raw
+       and 'assert!(main(), "Blood assertion")' in raw,'exact generated checked-loan authored fixture')
+  return b'',1
  if name=='onboarding_authored':
   # This snapshot already contains the five source-authored comparison
   # tests. Do not append a Rust-authored default constructor or test.
