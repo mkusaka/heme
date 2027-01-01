@@ -1,0 +1,707 @@
+--- a/main.blood
++++ b/main.blood
+@@ -307,9 +307,11 @@
+         if sha_text(st)!=f.syntax_sha256 || sha_text(ft)!=f.facts_sha256 {return invalid("report hashes mismatch ${f.relative}")}
+         let one=surface_of(st,src) ?? return invalid("syntax/source identity mismatch ${f.relative}")
+         if one.file!=f.relative {return invalid("surface path mismatch ${f.relative}")}
+-        let facts=(try std.json.decode<std.json.Value>(ft)).ok() ?? return invalid("facts JSON refused ${f.relative}")
+-        canonicalize_surface(mut one,facts)
+-        if !append_semantics(facts,one,src,syntax.source_bytes,mut sem) {return invalid("facts identity mismatch ${f.relative}")}
++        match import_facts_text(ft,mut one,src,syntax.source_bytes,mut sem) {
++            .JsonRefused=>return invalid("facts JSON refused ${f.relative}"),
++            .IdentityRefused=>return invalid("facts identity mismatch ${f.relative}"),
++            .Accepted=>{},
++        }
+         origins.push(SourceOrigin{file:f.relative.clone(),start:syntax.source_bytes,size:src.len()})
+         merge_surface(mut syntax,one)
+     }
+@@ -330,9 +332,13 @@
+     let syntax_text=std.sys.Fs.read_text(args[1]) ?? return invalid("cannot read syntax")
+     let facts_text=std.sys.Fs.read_text(args[2]) ?? return invalid("cannot read facts")
+     let syntax=surface_of(syntax_text,src) ?? return invalid("syntax/source identity mismatch")
+-    let facts=(try std.json.decode<std.json.Value>(facts_text)).ok() ?? return invalid("facts JSON refused")
+-    canonicalize_surface(mut syntax,facts)
+-    let sem=read_semantics(facts,syntax,src) ?? return invalid("facts schema/source identity mismatch or empty facts")
++    let sem=SemanticIndex{}
++    match import_facts_text(facts_text,mut syntax,src,0u64,mut sem) {
++        .JsonRefused=>return invalid("facts JSON refused"),
++        .IdentityRefused=>return invalid("facts schema/source identity mismatch or empty facts"),
++        .Accepted=>{},
++    }
++    if sem.count==0 || sem.callers.len()==0 {return invalid("facts schema/source identity mismatch or empty facts")}
+     let origins:Vec<SourceOrigin>=[SourceOrigin{file:syntax.file.clone(),start:0,size:src.len()}]
+     let roots:Vec<str>=[args[i].clone() for i in 4..args.len()]
+     let result=emit_rust(syntax,sem,roots)
+--- a/semantics.blood
++++ b/semantics.blood
+@@ -96,16 +96,18 @@
+     pub active_template: str = ""
+ 
+ }
++/// Borrow the existing JSON field (last duplicate key wins exactly as Value.get).
++/// Only result strings that escape the input tree are copied; tables are not cloned.
+ pub fn jstr(v: std.json.Value, key: str) -> str {
+-    let item = (try v.get(key)).ok() ?? return ""
++    let item = v.get_view(key) ?? return ""
+     item.as_str() ?? ""
+ }
+ priv fn jtext(v:std.json.Value,key:str) -> Option<str> {
+-    let item=(try v.get(key)).ok() ?? return .None
++    let item=v.get_view(key) ?? return .None
+     item.as_str()
+ }
+ pub fn jnum(v: std.json.Value, key: str) -> Option<u64> {
+-    let item = (try v.get(key)).ok() ?? return .None
++    let item = v.get_view(key) ?? return .None
+     item.as_u64()
+ }
+ pub fn valid_boundary(src:str, at:u64) -> bool {
+@@ -119,7 +121,7 @@
+     true
+ }
+ priv fn exact_failures(item:std.json.Value) -> Option<Vec<str>> {
+-    let raw=(try item.get("fails")).ok() ?? return .None
++    let raw=item.get_view("fails") ?? return .None
+     let .List {items}=raw else {return .None}
+     let out:Vec<str>=[]
+     for entry in items.view_of() {
+@@ -129,54 +131,102 @@
+     }
+     .Some(out)
+ }
++priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:SemanticIndex,template_owner:str="") -> bool {
++    let a = jnum(item, "start") ?? return false
++    let b = jnum(item, "end") ?? return false
++    if jstr(item,"file") != file || a>=b || b>src.len() || !valid_boundary(src,a) || !valid_boundary(src,b) { return false }
++    let who = jstr(item,"caller")
++    if who=="" {return false}
++    let phase = if key=="calls" {"checked"} else {jstr(item,"phase")}
++    let kind = if key=="calls" {"legacy_call"} else {jstr(item,"kind")}
++    let ty = if key=="calls" {jstr(item,"result")} else {jstr(item,"ty")}
++    let status=if key=="calls" {"exact"} else {jstr(item,"status")}
++    let body=if key=="calls" {"legacy"} else {jstr(item,"body")}
++    if kind=="" || status!="exact" && status!="no_graph_op" && status!="non_value" && status!="type_unavailable" {return false}
++    if template_owner!="" {
++        if key!="expressions" || who!=template_owner || phase!="template_checked" || body!="$who#open_template" {return false}
++    } else {
++        if phase!="typed" && phase!="checked" || key!="calls" && !valid_body(who,body) {return false}
++    }
++    if key=="calls" && (jstr(item,"callee")=="" || ty=="") {return false}
++    let modes:Vec<str>=[]
++    let releases:Vec<str>=[]
++    let arg_types:Vec<str>=[]
++    let arg_locals:Vec<Option<u64>>=[]
++    let arg_temps:Vec<Option<u64>>=[]
++    let arg_places:Vec<Option<u64>>=[]
++    let arg_uses:Vec<Option<u64>>=[]
++    let arg_lent:Vec<Option<bool>>=[]
++    let arg_transient:Vec<Option<bool>>=[]
++    let arg_changes:Vec<Option<u64>>=[]
++    let count:Option<u64>=.None
++    if item.get_view("args") is .Some(args) && args is .List{items:actual} {
++        count=.Some(actual.len())
++        for arg in actual.view_of() {
++            modes.push(jstr(arg,"mode"));releases.push(jstr(arg,"release"));arg_types.push(jstr(arg,"ty"))
++            arg_locals.push(jnum(arg,"local"));arg_temps.push(jnum(arg,"temp"));arg_places.push(jnum(arg,"place"));arg_uses.push(jnum(arg,"use_id"))
++            arg_lent.push(if arg.get_view("lent") is .Some(v) {v.as_bool()}else{.None});arg_transient.push(if arg.get_view("transient") is .Some(v) {v.as_bool()}else{.None});arg_changes.push(jnum(arg,"changes"))
++        }
++    }
++    ix.rows.push_entry(a+bias, Semantic {
++        file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
++        callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
++        literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
++    })
++    ix.count+=1
++    true
++}
+ priv fn load_rows(doc: std.json.Value, key: str, file: str, src:str, bias:u64, mut ix: SemanticIndex,template_owner:str="") -> bool {
+-    let v = (try doc.get(key)).ok() ?? return false
++    let v = doc.get_view(key) ?? return false
+     let .List { items } = v else { return false }
+     for item in items.view_of() {
+-        let a = jnum(item, "start") ?? return false
+-        let b = jnum(item, "end") ?? return false
+-        if jstr(item,"file") != file || a>=b || b>src.len() || !valid_boundary(src,a) || !valid_boundary(src,b) { return false }
+-        let who = jstr(item,"caller")
+-        if who=="" {return false}
+-        let phase = if key=="calls" {"checked"} else {jstr(item,"phase")}
+-        let kind = if key=="calls" {"legacy_call"} else {jstr(item,"kind")}
+-        let ty = if key=="calls" {jstr(item,"result")} else {jstr(item,"ty")}
+-        let status=if key=="calls" {"exact"} else {jstr(item,"status")}
+-        let body=if key=="calls" {"legacy"} else {jstr(item,"body")}
+-        if kind=="" || status!="exact" && status!="no_graph_op" && status!="non_value" && status!="type_unavailable" {return false}
+-        if template_owner!="" {
+-            if key!="expressions" || who!=template_owner || phase!="template_checked" || body!="$who#open_template" {return false}
+-        } else {
+-            if phase!="typed" && phase!="checked" || key!="calls" && !valid_body(who,body) {return false}
+-        }
+-        if key=="calls" && (jstr(item,"callee")=="" || ty=="") {return false}
+-        let modes:Vec<str>=[]
+-        let releases:Vec<str>=[]
+-        let arg_types:Vec<str>=[]
+-        let arg_locals:Vec<Option<u64>>=[]
+-        let arg_temps:Vec<Option<u64>>=[]
+-        let arg_places:Vec<Option<u64>>=[]
+-        let arg_uses:Vec<Option<u64>>=[]
+-        let arg_lent:Vec<Option<bool>>=[]
+-        let arg_transient:Vec<Option<bool>>=[]
+-        let arg_changes:Vec<Option<u64>>=[]
+-        let count:Option<u64>=.None
+-        if (try item.get("args")).ok() is .Some(args) && args is .List{items:actual} {
+-            count=.Some(actual.len())
+-            for arg in actual.view_of() {
+-                modes.push(jstr(arg,"mode"));releases.push(jstr(arg,"release"));arg_types.push(jstr(arg,"ty"))
+-                arg_locals.push(jnum(arg,"local"));arg_temps.push(jnum(arg,"temp"));arg_places.push(jnum(arg,"place"));arg_uses.push(jnum(arg,"use_id"))
+-                arg_lent.push(if (try arg.get("lent")).ok() is .Some(v) {v.as_bool()}else{.None});arg_transient.push(if (try arg.get("transient")).ok() is .Some(v) {v.as_bool()}else{.None});arg_changes.push(jnum(arg,"changes"))
+-            }
+-        }
+-        ix.rows.push_entry(a+bias, Semantic {
+-            file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
+-            callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
+-            literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
+-        })
+-        ix.count+=1
++        if !load_row(item,key,file,src,bias,mut ix,template_owner) {return false}
+     }
+     true
++}
++/// Compact exact rejection predicates for detached places. This is a
++/// source-use exclusion only: it never creates ownership permission or a
++/// new place/path. Keys use the existing length-prefixed graph identity.
++priv struct DetachedExpressionRefs {
++    used_places:Set<str>=Set.new<str>()
++    invalid_args:Set<str>=Set.new<str>()
++}
++priv fn collect_detached_expr(item:std.json.Value,file:str,mut refs:DetachedExpressionRefs) {
++    if jstr(item,"file")!=file || jstr(item,"phase")!="checked" {return}
++    let key=place_graph_key(file,jstr(item,"caller"),jstr(item,"body"),"checked")
++    if jnum(item,"target_place") is .Some(place) {let _=refs.used_places.insert("$key:$place")}
++    let args=item.get_view("args") ?? {
++        let _=refs.invalid_args.insert(key)
++        return
++    }
++    if args is .List{items} {
++        for arg in items.view_of() {
++            if jnum(arg,"place") is .Some(place) {let _=refs.used_places.insert("$key:$place")}
++        }
++    } else if !(args is .Null) {let _=refs.invalid_args.insert(key)}
++}
++/// Decode every value, including shadowed duplicate keys and values after
++/// an identity failure. A malformed JSON document must still report the
++/// JSON refusal before the semantic identity refusal, as with the DOM.
++priv fn streamed_rows(c0:std.json.Cursor,key:str,file:str,src:str,bias:u64,enabled:bool,mut ix:SemanticIndex,mut refs:DetachedExpressionRefs) -> Option<bool> {
++    let c=c0
++    let kind=(try c.kind()).ok() ?? return .None
++    if !(kind is .Array) {
++        let _=(try c.decode<std.json.Value>()).ok() ?? return .None
++        return .Some(false)
++    }
++    let accepted=enabled
++    loop {
++        let next=(try c.next_elem()).ok() ?? return .None
++        let elem=next ?? break
++        let item=(try elem.decode<std.json.Value>()).ok() ?? return .None
++        if accepted {
++            if !load_row(item,key,file,src,bias,mut ix) {accepted=false}
++            else if key=="expressions" {collect_detached_expr(item,file,mut refs)}
++        }
++    }
++    if !c.at_end() {return .None}
++    .Some(accepted)
+ }
+ /// Never infer workspace identity from file bytes alone. The caller verifies
+ /// each file/report digest and (for a workspace manifest) its provenance.
+@@ -184,7 +234,7 @@
+ /// For an ambiguous dotted declaration use only an exactly matching checked
+ /// declaration anchor, never a guessed namespace or suffix.
+ pub fn canonicalize_surface(mut source:heme_b2r_wire.SurfaceReport,doc:std.json.Value) {
+-    let v=(try doc.get("declarations")).ok() ?? return
++    let v=doc.get_view("declarations") ?? return
+     let .List{items}=v else {return}
+     for i in 0..source.declarations.len() {
+         let d=source.declarations[i].clone()
+@@ -209,7 +259,7 @@
+ /// The reference table is optional for old checked readers. Only actual
+ /// typed-slot item anchors can authorize a different physical source file.
+ priv fn load_targets(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
+-    let v=(try doc.get("references")).ok() ?? return true
++    let v=doc.get_view("references") ?? return true
+     let .List{items}=v else {return false}
+     for item in items.view_of() {
+         let provenance=jstr(item,"provenance")
+@@ -305,8 +355,8 @@
+ /// not permission to promote typed-only rows. This validates the receipt
+ /// under the trusted producer boundary.
+ priv fn valid_value_checked_bodies(doc:std.json.Value,file:str,src:str) -> bool {
+-    let marker_option=(try doc.get("value_checked_bodies")).ok()
+-    let access_option=(try doc.get("access_body_kinds")).ok()
++    let marker_option=doc.get_view("value_checked_bodies")
++    let access_option=doc.get_view("access_body_kinds")
+     if marker_option is .None && access_option is .None {return true}
+     let listed=marker_option ?? return false
+     let access=access_option ?? return false
+@@ -325,8 +375,8 @@
+         let unavailable=kind=="access_unavailable" || kind=="decode_unavailable"
+         if !unavailable && kind!="value" && kind!="solved_header" && kind!="solved_intrinsic" &&
+            kind!="solved_impl_ops" && kind!="solved_template" && kind!="solved_deferred" && kind!="solved_concrete" {return false}
+-        let identity_raw=(try item.get("identity_match")).ok() ?? return false
+-        let complete_raw=(try item.get("facts_complete")).ok() ?? return false
++        let identity_raw=item.get_view("identity_match") ?? return false
++        let complete_raw=item.get_view("facts_complete") ?? return false
+         let identity=identity_raw.as_bool()
+         let done=complete_raw.as_bool()
+         if unavailable {
+@@ -347,9 +397,9 @@
+     }
+     if complete.len()!=markers.len() {return false}
+     if markers.len()==0 {return true}
+-    let body_table=(try doc.get("checked_bodies")).ok() ?? return false
++    let body_table=doc.get_view("checked_bodies") ?? return false
+     let .List {items:bodies}=body_table else {return false}
+-    let decl_table=(try doc.get("declarations")).ok() ?? return false
++    let decl_table=doc.get_view("declarations") ?? return false
+     let .List {items:decls}=decl_table else {return false}
+     let seen=Set.new<str>()
+     for marker in markers.view_of() {
+@@ -359,8 +409,8 @@
+         let n=0u64
+         for b in bodies.view_of() {
+             if jstr(b,"caller")!=who {continue}
+-            let loans=(try b.get("loans")).ok() ?? return false
+-            let drops=(try b.get("drops")).ok() ?? return false
++            let loans=b.get_view("loans") ?? return false
++            let drops=b.get_view("drops") ?? return false
+             if !(loans is .List) || !(drops is .List) {return false}
+             n+=1
+         }
+@@ -452,7 +502,7 @@
+         matches+=1u64
+     }
+     if matches!=1u64 {return false}
+-    let access=(try doc.get("access_body_kinds")).ok() ?? return false
++    let access=doc.get_view("access_body_kinds") ?? return false
+     let .List{items:observations}=access else{return false}
+     let seen=0u64
+     for item in observations.view_of() {
+@@ -463,7 +513,7 @@
+         seen+=1u64
+     }
+     if seen!=1u64 {return false}
+-    let table=(try doc.get("declarations")).ok() ?? return false
++    let table=doc.get_view("declarations") ?? return false
+     let .List{items:decls}=table else{return false}
+     let typed=0u64
+     let checked=0u64
+@@ -481,7 +531,7 @@
+         else{return false}
+     }
+     if typed!=1u64 || checked!=1u64 {return false}
+-    let ownership=(try doc.get("checked_bodies")).ok() ?? return false
++    let ownership=doc.get_view("checked_bodies") ?? return false
+     let .List{items:bodies}=ownership else{return false}
+     let n=0u64
+     for b in bodies.view_of() {
+@@ -492,16 +542,18 @@
+     }
+     n==1u64
+ }
+-pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
++priv fn append_semantics_prefix(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+     if jnum(doc,"version")!=.Some(1u64) || jnum(doc,"schema")!=.Some(2u64) {return false}
+     if jstr(doc,"compiler_sha")!="c3b7430d145ebedb7248e0b92a86780d14c8c211" {return false}
+     if jstr(doc,"source_sha256")!=source.source_sha256 || jstr(doc,"source_file")!=source.file || src.len()!=source.source_bytes {return false}
+     load_enum_default_sources(source,src,bias,mut ix)
+     load_scalar_const_sources(source,src,bias,mut ix)
+     if !valid_value_checked_bodies(doc,source.file,src) {return false}
+-    if !load_rows(doc,"expressions",source.file,src,bias,mut ix) || !load_rows(doc,"calls",source.file,src,bias,mut ix) {return false}
+-    if !load_targets(doc,source.file,mut ix) || !load_closure_locals(doc,source.file,mut ix) || !load_headers(doc,source.file,src,mut ix) || !load_closed_effects(doc,source.file,src,bias,mut ix) || !load_place_graphs(doc,source.file,src,bias,mut ix) || !load_nominal_headers(doc,source.file,src,mut ix) || !load_open_templates(doc,source,src,bias,mut ix) {return false}
+-    let checked=(try doc.get("checked_bodies")).ok() ?? return false
++    true
++}
++priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex,refs:Option<DetachedExpressionRefs>) -> bool {
++    if !load_targets(doc,source.file,mut ix) || !load_closure_locals(doc,source.file,mut ix) || !load_headers(doc,source.file,src,mut ix) || !load_closed_effects(doc,source.file,src,bias,mut ix) || !load_place_graphs(doc,source.file,src,bias,mut ix,refs) || !load_nominal_headers(doc,source.file,src,mut ix) || !load_open_templates(doc,source,src,bias,mut ix) {return false}
++    let checked=doc.get_view("checked_bodies") ?? return false
+     let .List { items }=checked else {return false}
+     for item in items.view_of() {
+         let who=jstr(item,"caller")
+@@ -530,7 +582,7 @@
+             let _=ix.callers.insert(key.clone())
+             retain_local_text_ownership(doc,source,who,mut ix)
+             retain_transient_typed_effects(doc,source.file,who,src,bias,mut ix)
+-            if view_return && (try doc.get("place_graphs")).is_ok() {
++            if view_return && (doc.get_view("place_graphs") is .Some(_)) {
+                 let ownership=(try std.json.decode<NativeOwnership>(std.json.encode(item))).ok() ?? return false
+                 if ix.view_ownership.get_view(key) is .Some(_) {return false}
+                 let _=ix.view_ownership.put(key,ownership)
+@@ -538,6 +590,69 @@
+         }
+     }
+     true
++}
++pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
++    if !append_semantics_prefix(doc,source,src,bias,mut ix) {return false}
++    if !load_rows(doc,"expressions",source.file,src,bias,mut ix) || !load_rows(doc,"calls",source.file,src,bias,mut ix) {return false}
++    append_semantics_tail(doc,source,src,bias,mut ix,.None)
++}
++pub enum FactsTextImport {
++    Accepted,
++    JsonRefused,
++    IdentityRefused,
++}
++/// Split only the two large top-level arrays. Bounded child cursors are
++/// validated by the pinned RFC8259 scanner and decoded with the same Json
++/// Value implementation as the old full tree. Every other field retains
++/// Value semantics, original order and all duplicate keys.
++pub fn import_facts_text(text:str,mut source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> FactsTextImport {
++    let cursor=std.json.Cursor.new(text)
++    let kind=(try cursor.kind()).ok() ?? return .JsonRefused
++    if !(kind is .Object) {
++        let doc=(try std.json.decode<std.json.Value>(text)).ok() ?? return .JsonRefused
++        canonicalize_surface(mut source,doc)
++        return if append_semantics(doc,source,src,bias,mut ix) {.Accepted}else{.IdentityRefused}
++    }
++    let expressions:Option<std.json.Cursor>=.None
++    let calls:Option<std.json.Cursor>=.None
++    let keys:buf<str>=std.buf.new<str>()
++    let values:buf<std.json.Value>=std.buf.new<std.json.Value>()
++    let refs=DetachedExpressionRefs{}
++    loop {
++        let next=(try cursor.next_field()).ok() ?? return .JsonRefused
++        let f=next ?? break
++        let key=(try f.key_str()).ok() ?? return .JsonRefused
++        if key=="expressions" {
++            // The raw DOM's get() returns the LAST occurrence. Discard
++            // shadowed values only after validating their original shape.
++            if expressions is .Some(old) {
++                if streamed_rows(old,key,source.file,src,bias,false,mut ix,mut refs) is .None {return .JsonRefused}
++            }
++            expressions=.Some(f.value)
++        } else if key=="calls" {
++            if calls is .Some(old) {
++                if streamed_rows(old,key,source.file,src,bias,false,mut ix,mut refs) is .None {return .JsonRefused}
++            }
++            calls=.Some(f.value)
++        } else {
++            let v=(try f.value.decode<std.json.Value>()).ok() ?? return .JsonRefused
++            keys.push(move key)
++            values.push(move v)
++        }
++    }
++    if !cursor.at_end() {return .JsonRefused}
++    let doc:std.json.Value=.Object{keys:move keys,values:move values}
++    canonicalize_surface(mut source,doc)
++    let accepted=append_semantics_prefix(doc,source,src,bias,mut ix)
++    if expressions is .Some(c) {
++        accepted=streamed_rows(c,"expressions",source.file,src,bias,accepted,mut ix,mut refs) ?? return .JsonRefused
++    }else{accepted=false}
++    if calls is .Some(c) {
++        accepted=streamed_rows(c,"calls",source.file,src,bias,accepted,mut ix,mut refs) ?? return .JsonRefused
++    }else{accepted=false}
++    if !accepted {return .IdentityRefused}
++    if !append_semantics_tail(doc,source,src,bias,mut ix,.Some(move refs)) {return .IdentityRefused}
++    .Accepted
+ }
+ pub fn read_semantics(doc:std.json.Value, source:heme_b2r_wire.SurfaceReport,src:str) -> Option<SemanticIndex> {
+     let ix=SemanticIndex {}
+@@ -1089,7 +1204,7 @@
+ }
+ priv fn closure_identity(file:str,who:str,body:str) -> str {"${caller_identity(file,who).len()}:${caller_identity(file,who)}$body"}
+ priv fn load_closure_locals(doc:std.json.Value,file:str,mut ix:SemanticIndex,template_owner:str="") -> bool {
+-    let value=(try doc.get("declarations")).ok() ?? return false
++    let value=doc.get_view("declarations") ?? return false
+     let .List{items}=value else {return false}
+     for d in items.view_of() {
+         let phase=if template_owner!="" {"template_checked"}else{"checked"}
+@@ -1097,7 +1212,7 @@
+         let who=jstr(d,"caller")
+         let body=jstr(d,"body")
+         if jstr(d,"file")!=file || (if template_owner!="" {who!=template_owner || body!="$who#open_template"}else{!valid_body(who,body)}) {return false}
+-        let raw=(try d.get("locals")).ok() ?? return false
++        let raw=d.get_view("locals") ?? return false
+         let .List{items:locals}=raw else {return false}
+         let key=closure_identity(file,who,body)
+         let rows:Vec<LocalFact>=[]
+@@ -1682,7 +1797,7 @@
+     p.steps.len()==0 || p.up is .Some(_) && q.up is .Some(_)
+ }
+ priv fn ordinary_ownership(doc:std.json.Value,who:str) -> Option<NativeOwnership> {
+-    let raw=(try doc.get("checked_bodies")).ok() ?? return .None
++    let raw=doc.get_view("checked_bodies") ?? return .None
+     let .List{items}=raw else{return .None}
+     let result:Option<NativeOwnership>=.None
+     for item in items.view_of() {
+@@ -1708,13 +1823,13 @@
+ /// Keep actual raw absence, permit only exact checked append with same typed
+ /// retained prefix, no source ownership reference, and variant drop proof.
+ /// This check deliberately does not import open-template graphs as closed.
+-priv fn validate_detached_graph(doc:std.json.Value,g:NativePlaceGraph,file:str,src:str) -> bool {
++priv fn validate_detached_graph(doc:std.json.Value,g:NativePlaceGraph,file:str,src:str,refs:Option<DetachedExpressionRefs>) -> bool {
+     let paths=Set.new<u64>();let places=Set.new<u64>()
+     for p in g.paths {if p.steps.len()!=0 && p.up is .None {let _=paths.insert(p.id)}}
+     for p in g.places {if p.steps.len()!=0 && p.up is .None {let _=places.insert(p.id)}}
+     if paths.len()==0 && places.len()==0 {return true}
+     if g.phase!="checked" || g.body!="${g.caller}#cfg" || g.facts_complete!=.Some(true) {return false}
+-    let raw=(try doc.get("place_graphs")).ok() ?? return false
++    let raw=doc.get_view("place_graphs") ?? return false
+     let .List{items}=raw else{return false}
+     let base:Option<NativePlaceGraph>=.None
+     for row in items.view_of() {
+@@ -1729,8 +1844,12 @@
+     for i in 0..t.place_count {if std.json.encode(t.places[i])!=std.json.encode(g.places[i]) {return false}}
+     for i in 0..t.path_count {if std.json.encode(t.paths[i])!=std.json.encode(g.paths[i]) {return false}}
+     let ownership=ordinary_ownership(doc,g.caller) ?? return false
+-    let expr=(try doc.get("expressions")).ok() ?? return false
+-    let .List{items:rows}=expr else{return false}
++    // Streamed import has already required both actual arrays and checked
++    // every row. Legacy callers keep the original raw expression shape gate.
++    if refs is .None {
++        let expr=doc.get_view("expressions") ?? return false
++        if !(expr is .List) {return false}
++    }
+     let paired_paths=Set.new<u64>()
+     for i in 0..g.place_count {
+         if !places.contains(i) {continue}
+@@ -1747,13 +1866,20 @@
+         if seen!=1u64 || g.paths.any(|v| v.up==.Some(qid)) || g.uses.any(|u| u.place==i) ||
+            g.transfers.any(|v| v.target_place==.Some(i)) ||
+            ownership.loans.any(|l| l.holder==.Some(i) || l.lenders.any(|k| k==i)) {return false}
+-        for row in rows.view_of() {
+-            if jstr(row,"file")!=file || jstr(row,"caller")!=g.caller || jstr(row,"body")!=g.body || jstr(row,"phase")!="checked" {continue}
+-            if jnum(row,"target_place")==.Some(i) {return false}
+-            let args=(try row.get("args")).ok() ?? return false
+-            if args is .List{items:as_} {
+-                for a in as_.view_of() {if jnum(a,"place")==.Some(i) {return false}}
+-            }else if !(args is .Null) {return false}
++        if refs is .Some(summary) {
++            let key=place_graph_key(file,g.caller,g.body,"checked")
++            if summary.invalid_args.contains(key) || summary.used_places.contains("$key:$i") {return false}
++        } else {
++            let expr=doc.get_view("expressions") ?? return false
++            let .List{items:rows}=expr else{return false}
++            for row in rows.view_of() {
++                if jstr(row,"file")!=file || jstr(row,"caller")!=g.caller || jstr(row,"body")!=g.body || jstr(row,"phase")!="checked" {continue}
++                if jnum(row,"target_place")==.Some(i) {return false}
++                let args=row.get_view("args") ?? return false
++                if args is .List{items:as_} {
++                    for a in as_.view_of() {if jnum(a,"place")==.Some(i) {return false}}
++                }else if !(args is .Null) {return false}
++            }
+         }
+         let drop_points=Set.new<str>()
+         for dr in ownership.drops {
+@@ -1764,8 +1890,8 @@
+     }
+     paired_paths.len()==paths.len()
+ }
+-priv fn load_place_graphs(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+-    let raw=(try doc.get("place_graphs")).ok() ?? return true
++priv fn load_place_graphs(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:SemanticIndex,refs:Option<DetachedExpressionRefs>) -> bool {
++    let raw=doc.get_view("place_graphs") ?? return true
+     let .List{items}=raw else{return false}
+     for item in items.view_of() {
+         // The top-level ordinary typed/checked graphs only. Do not import
+@@ -1774,7 +1900,7 @@
+         if jstr(item,"file")!=file {return false}
+         if phase!="typed" && phase!="checked" {continue}
+         let g=(try std.json.decode<NativePlaceGraph>(std.json.encode(item))).ok() ?? return false
+-        if !validate_place_graph(mut g,file,src,bias) || !validate_detached_graph(doc,g,file,src) {return false}
++        if !validate_place_graph(mut g,file,src,bias) || !validate_detached_graph(doc,g,file,src,refs) {return false}
+         // Detached rows may remain recorded, but any ordinary use/fill
+         // proving source ownership must refer to a syntactically linked place.
+         for u in g.uses {if !source_place_eligible(g,u.place) {return false}}
+@@ -1821,7 +1947,7 @@
+         anchors+=1u64
+     }
+     if anchors!=1u64 {return}
+-    let access=(try doc.get("access_body_kinds")).ok() ?? return
++    let access=doc.get_view("access_body_kinds") ?? return
+     let .List{items}=access else{return}
+     let seen=0u64
+     for a in items.view_of() {
+@@ -1836,7 +1962,7 @@
+     let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return
+     let c=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return
+     if t.op_count!=c.op_count || c.facts_complete!=.Some(true) {return}
+-    let raw=(try doc.get("declarations")).ok() ?? return
++    let raw=doc.get_view("declarations") ?? return
+     let .List{items:decls}=raw else{return}
+     let nt=0u64;let nc=0u64
+     for d in decls.view_of() {
+@@ -2385,7 +2511,7 @@
+     .Some(out)
+ }
+ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:SemanticIndex) -> bool {
+-    let rows=(try doc.get("contracts")).ok() ?? return true
++    let rows=doc.get_view("contracts") ?? return true
+     let .List{items}=rows else{return false}
+     for row in items.view_of() {
+         let kind=jstr(row,"kind")
+@@ -2424,7 +2550,7 @@
+                 }
+             }
+             if jstr(value,"kind")!="const" {continue}
+-            let raw=(try value.get("path")).ok() ?? continue
++            let raw=value.get_view("path") ?? continue
+             let path=decode_header_path(raw) ?? continue
+             if path.kind=="const" {let _=defaults.put(i,path)}
+         }
+@@ -2483,7 +2609,7 @@
+     pub local_names:Vec<str>
+ }
+ priv fn load_open_templates(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+-    let raw=(try doc.get("open_template_proofs")).ok() ?? return true
++    let raw=doc.get_view("open_template_proofs") ?? return true
+     let .List{items}=raw else{return false}
+     for item in items.view_of() {
+         let who=jstr(item,"caller")
+@@ -2515,7 +2641,7 @@
+             for l in ls {let n=jstr(l,"name");if n!="" {locals.push(n)}}
+         }
+         if !found {return false}
+-        let own=(try item.get("ownership")).ok() ?? return false
++        let own=item.get_view("ownership") ?? return false
+         if jstr(own,"caller")!=who || json_members(own,"loans") is .None || json_members(own,"drops") is .None {return false}
+         let key=caller_identity(file,who)
+         if ix.open_templates.get_view(key) is .Some(_) {return false}
+@@ -2531,7 +2657,7 @@
+     let body="$who#open_template"
+     let key=closure_identity(file,who,body)
+     for row in rows {
+-        let origin=(try row.get("origin")).ok() ?? return false
++        let origin=row.get_view("origin") ?? return false
+         if jstr(origin,"file")!=file || jstr(origin,"caller")!=who || jstr(origin,"phase")!="template_checked" {return false}
+         if jstr(origin,"graph_kind")!="root" || jstr(origin,"ownership")!="complete_open_template_access" {continue}
+         if jstr(origin,"body")!=body || jnum(origin,"graph_index") is .Some(_) {return false}
+@@ -2577,22 +2703,22 @@
+ }
+ priv fn closed_effect_row(v:std.json.Value,src:str,bias:u64) -> Option<ClosedEffectTerm> {
+     let kind=jstr(v,"kind")
+-    let site=effect_site_row((try v.get("site")).ok() ?? return .None,src,bias) ?? return .None
++    let site=effect_site_row(v.get_view("site") ?? return .None,src,bias) ?? return .None
+     let t=ClosedEffectTerm{block:jnum(v,"block") ?? return .None,kind:kind.clone(),site,last_op:jnum(v,"last_op"),ok:jnum(v,"ok"),interrupt:jnum(v,"interrupt")}
+-    if (try v.get("last_op_site")).ok() is .Some(x) && !(x is .Null) {
++    if v.get_view("last_op_site") is .Some(x) && !(x is .Null) {
+         t.last_site=.Some(effect_site_row(x,src,bias) ?? return .None)
+     }
+     let catches=json_members(v,"catches") ?? return .None
+     for c in catches {
+-        let row=ClosedEffectCatch{row:jnum(c,"row") ?? return .None,error:effect_error_row((try c.get("error")).ok() ?? return .None) ?? return .None,
++        let row=ClosedEffectCatch{row:jnum(c,"row") ?? return .None,error:effect_error_row(c.get_view("error") ?? return .None) ?? return .None,
+             to:jnum(c,"to") ?? return .None,temp:jnum(c,"error_temp") ?? return .None,ty:jstr(c,"error_ty")}
+         if t.catches.any(|old| old.row==row.row) {return .None}
+         t.catches.push(row)
+     }
+-    if (try v.get("raised")).ok() is .Some(x) && !(x is .Null) {
++    if v.get_view("raised") is .Some(x) && !(x is .Null) {
+         let r=ClosedEffectRaise{row:jnum(x,"row") ?? return .None,temp:jnum(x,"value_temp") ?? return .None,ty:jstr(x,"value_ty"),trace:jstr(x,"trace")}
+         if r.trace!="new" && r.trace!="pass_on" {return .None}
+-        if (try x.get("error")).ok() is .Some(err) && !(err is .Null) {r.error=.Some(effect_error_row(err) ?? return .None)}
++        if x.get_view("error") is .Some(err) && !(err is .Null) {r.error=.Some(effect_error_row(err) ?? return .None)}
+         t.raised=.Some(r)
+     }
+     if kind=="fallible" {
+@@ -2603,10 +2729,10 @@
+     .Some(t)
+ }
+ priv fn load_closed_effects(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+-    let raw=(try doc.get("fallible_terms")).ok() ?? return true
++    let raw=doc.get_view("fallible_terms") ?? return true
+     let .List{items}=raw else{return false}
+     for row in items.view_of() {
+-        let origin=(try row.get("origin")).ok() ?? return false
++        let origin=row.get_view("origin") ?? return false
+         if jstr(origin,"file")!=file {return false}
+         if jstr(origin,"phase")!="checked" || jstr(origin,"graph_kind")!="root" || jstr(origin,"ownership")!="complete_root_access" {continue}
+         let who=jstr(origin,"caller")
+@@ -2624,12 +2750,12 @@
+ /// change the admission of a previously supported ordinary body.
+ priv fn retain_transient_typed_effects(doc:std.json.Value,file:str,who:str,src:str,bias:u64,mut ix:SemanticIndex) {
+     if ix.transient_text_ownership.get_view(caller_identity(file,who)) is .None {return}
+-    let raw=(try doc.get("fallible_terms")).ok() ?? return
++    let raw=doc.get_view("fallible_terms") ?? return
+     let .List{items}=raw else{return}
+     let body="$who#cfg"
+     let rows:Vec<ClosedEffectTerm>=[]
+     for row in items.view_of() {
+-        let origin=(try row.get("origin")).ok() ?? return
++        let origin=row.get_view("origin") ?? return
+         if jstr(origin,"caller")!=who || jstr(origin,"phase")!="typed" || jstr(origin,"graph_kind")!="root" {continue}
+         if jstr(origin,"file")!=file || jstr(origin,"body")!=body || jstr(origin,"ownership")!="typed_only" ||
+            jnum(origin,"graph_index") is .Some(_) {return}
+@@ -2864,12 +2990,12 @@
+     true
+ }
+ priv fn json_members(v:std.json.Value,key:str) -> Option<Vec<std.json.Value>> {
+-    let a=(try v.get(key)).ok() ?? return .None
++    let a=v.get_view(key) ?? return .None
+     let .List{items}=a else {return .None}
+     .Some([x.clone() for x in items.view_of()])
+ }
+ priv fn header_ty(v:std.json.Value,key:str) -> Option<str> {
+-    let a=(try v.get(key)).ok() ?? return .None
++    let a=v.get_view(key) ?? return .None
+     if jnum(a,"id") is .None {return .None}
+     let t=jtext(a,"spell") ?? return .None
+     if t=="" {.None}else{.Some(t)}
+@@ -2885,7 +3011,7 @@
+     .Some(out)
+ }
+ priv fn decode_header_path(p:std.json.Value) -> Option<HeaderPath> {
+-    let f=(try p.get("forwarded")).ok() ?? return .None
++    let f=p.get_view("forwarded") ?? return .None
+     if f.as_bool()!=.Some(false) || jstr(p,"status")!="exact" {return .None}
+     let slots=json_members(p,"slots") ?? return .None
+     let hops=json_members(p,"hops") ?? return .None
+@@ -2939,15 +3065,15 @@
+         for x in defaults {if !(x is .Null) && x.as_u64() is .None {return .None}}
+         let defaulted=defaults.any(|x| x.as_u64() is .Some(_))
+         let from=header_from(p)
+-        if (try p.get("from_rows")).is_ok() && from is .None {return .None}
++        if (p.get_view("from_rows") is .Some(_)) && from is .None {return .None}
+         out.push(HeaderOp{name:name.clone(),params:header_params(p) ?? return .None,result:header_ty(p,"result") ?? return .None,
+             fails:header_paths(p,"fails") ?? return .None,symbol:jtext(p,"symbol"),target_mask:jnum(p,"target_mask") ?? return .None,
+             ptr_params:jnum(p,"ptr_params") ?? return .None,has_default:defaulted,from_rows:from,
+-            private_op:header_bool(p,"private_op"),variadic_projected:(try p.get("variadic_from")).is_ok(),variadic_from:jnum(p,"variadic_from")})
++            private_op:header_bool(p,"private_op"),variadic_projected:(p.get_view("variadic_from") is .Some(_)),variadic_from:jnum(p,"variadic_from")})
+     }
+     .Some(out)
+ }
+-priv fn header_bool(v:std.json.Value,key:str) -> Option<bool> {let a=(try v.get(key)).ok() ?? return .None;a.as_bool()}
++priv fn header_bool(v:std.json.Value,key:str) -> Option<bool> {let a=v.get_view(key) ?? return .None;a.as_bool()}
+ priv fn header_row(v:std.json.Value,file:str,src:str) -> Option<HeaderReceipt> {
+     let who=jstr(v,"caller")
+     let kind=jstr(v,"kind")
+@@ -2955,10 +3081,10 @@
+     let end=jnum(v,"end") ?? return .None
+     if jstr(v,"file")!=file || who=="" || start>=end || end>src.len() || !valid_boundary(src,start) || !valid_boundary(src,end) || !header_digest(jstr(v,"sig_hash")) || !header_digest(jstr(v,"def_hash")) {return .None}
+     let from=header_from(v)
+-    if (try v.get("from_rows")).is_ok() && from is .None {return .None}
++    if (v.get_view("from_rows") is .Some(_)) && from is .None {return .None}
+     let result=if kind=="fn" {header_ty(v,"result") ?? return .None}else{""}
+     let defaults:Option<Vec<u64>>=.None
+-    if (try v.get("default_ops")).is_ok() {
++    if (v.get_view("default_ops") is .Some(_)) {
+         let items=json_members(v,"default_ops") ?? return .None
+         let out:Vec<u64>=[]
+         for x in items {out.push(x.as_u64() ?? return .None)}
+@@ -2972,7 +3098,7 @@
+         ops:header_ops(v) ?? return .None,from_rows:from})
+ }
+ priv fn load_headers(doc:std.json.Value,file:str,src:str,mut ix:SemanticIndex) -> bool {
+-    let v=(try doc.get("contracts")).ok() ?? return true
++    let v=doc.get_view("contracts") ?? return true
+     let .List{items}=v else {return false}
+     let seen=Set.new<str>()
+     for item in items.view_of() {
+--- a/workspace_input.blood
++++ b/workspace_input.blood
+@@ -26,7 +26,8 @@
+ priv struct FileDigest {rel:str,sha256:str}
+ 
+ pub fn sha_text(text:str) -> str {
+-    std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(text).view_of()))
++    // `str` is a valid borrowed UTF-8 byte slice here; do not copy the entire report into a Vec.
++    std.enc.hex_32(std.crypto.sha256(text))
+ }
+ pub fn digest_hex(s:str) -> bool {
+     if s.len()!=64 {return false}
