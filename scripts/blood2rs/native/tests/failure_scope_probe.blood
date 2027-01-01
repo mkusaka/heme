@@ -35,3 +35,7 @@ pub fn catch_loop(n: u64) -> u64 {
     }
     total
 }
+
+pub fn indexed_prefix(values: Vec<str>, index: u64, prefix: str) -> bool {
+    values[index].starts_with(prefix)
+}

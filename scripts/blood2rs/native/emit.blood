@@ -1371,6 +1371,14 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
         return bad(mut s,e.start,e.end,"checked call target anchor disagrees with source declaration")
     }
     let adapter=if symbol!="" {symbol.clone()}else{intr.clone()}
+    if optional_text_view_rule(adapter) is .Some(rule) && intr=="" &&
+       s.semantics.std_view_calls.contains(std_view_call_key(s.current_file,s.current,e.start,e.end,adapter)) {
+        let result=known_type(s,e,expected)
+        if result!=rule.rust_result {return bad(mut s,e.start,e.end,"borrowed text call disagrees with its checked result")}
+        let operands=render_std_view_args(mut s,e,skip,adapter,env,depth) ?? return .None
+        if rule.uses_rt {s.uses_rt=true}
+        return lower_optional_text_view(adapter,operands)
+    }
     if std_view_rule(adapter) is .Some(rule) {
         if rule.failures.len()!=0 {return bad(mut s,e.start,e.end,"standard failing call requires checked failure handling: $adapter")}
         let operands=render_std_view_args(mut s,e,skip,adapter,env,depth) ?? return .None
