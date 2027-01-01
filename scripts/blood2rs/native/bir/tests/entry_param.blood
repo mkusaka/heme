@@ -1,0 +1,5 @@
+namespace probe;
+
+pub fn main(value: u8) -> u8 {
+    value
+}

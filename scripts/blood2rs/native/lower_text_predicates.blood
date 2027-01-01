@@ -1,0 +1,29 @@
+/// Existing text methods can use an imported transient place view in
+/// addition to their ordinary value-operand path.
+namespace heme_b2r_native
+
+priv fn text_predicate_method(definition:str) -> str {
+    match definition {
+        "std.text.starts_with" => "starts_with"
+        "std.text.ends_with" => "ends_with"
+        "std.text.contains" => "contains"
+        _ => ""
+    }
+}
+
+pub fn optional_text_view_rule(definition:str) -> Option<StdViewRule> {
+    if definition=="std.text.lower" {
+        return .Some(StdViewRule{file:"std/text/case.blood",result:"str",rust_result:"String",args:["str"],uses_rt:true})
+    }
+    if text_predicate_method(definition)=="" {return .None}
+    .Some(StdViewRule{file:"std/text.blood",result:"bool",rust_result:"bool",args:["str","str"]})
+}
+
+pub fn lower_optional_text_view(definition:str,args:Vec<str>) -> Option<str> {
+    if definition=="std.text.lower" && args.len()==1 {return .Some("String::from(::heme_rt::made::text::lower(&*(${args[0]})))")}
+    let method=text_predicate_method(definition)
+    if method=="" || args.len()!=2 {return .None}
+    // Blood and Rust compare valid UTF-8 byte sequences directly. In
+    // particular an empty prefix, suffix, or needle always succeeds.
+    .Some("(${args[0]}).$method(&*(${args[1]}))")
+}

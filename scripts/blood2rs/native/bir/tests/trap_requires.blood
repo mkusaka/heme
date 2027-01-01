@@ -1,0 +1,15 @@
+namespace probe;
+
+fn below_limit(value: u8) -> u8
+requires value < 20u8
+{
+    value
+}
+
+fn invoke(value: u8) -> u8 {
+    below_limit(value)
+}
+
+pub fn main() -> u8 {
+    invoke(std.u8.black_box(21u8))
+}

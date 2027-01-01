@@ -292,7 +292,10 @@ priv fn write_audit(path:str,work:str,semantic_reader:str,syntax_reader:str,file
         diagnostics:[audit_diag(d,origins) for d in result.diagnostics],emission_ok:okay,abstract_emission_ok:abstract_ok && result.abstract_template_declarations.len()!=0,abstract_template_declarations:result.abstract_template_declarations.clone(),heap_counter_tests:result.heap_counter_tests.clone(),runtime_crates:result.runtime_crates.clone(),test_budgets:result.test_budgets.clone()
     }
     let base=std.json.encode(report)
-    let json=if result.failure_value_clones==0u64 {base.clone()}else{"${base[0..base.len()-1u64]},\"failure_value_clones\":${result.failure_value_clones}}"}
+    let encoded=if result.failure_value_clones==0u64 {base.clone()}else{"${base[0..base.len()-1u64]},\"failure_value_clones\":${result.failure_value_clones}}"}
+    let json=if result.read_view_clones==0 {encoded.clone()}else{
+        "${encoded[0..encoded.len()-1]},\"read_view_clones\":${result.read_view_clones}}"
+    }
     let payload=if executable {with_entry_audit(json,result,compiler_definitions)}else{json.clone()}
     if !(try std.sys.Fs.write_atomic(path,"$payload\n")).is_ok() {return invalid("audit report write refused")}
     let suffix=if executable {""}else{"; no Rust written"}
@@ -343,6 +346,7 @@ priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>
         match import_facts_text(ft,mut one,src,syntax.source_bytes,mut sem) {
             .JsonRefused=>return invalid("facts JSON refused ${f.relative}"),
             .IdentityRefused=>return invalid("facts identity mismatch ${f.relative}"),
+            .PlaceRefused{issue}=>return invalid(place_import_message(one,issue)),
             .StdViewCallRefused{start,end,definition}=>return invalid("${f.relative}:$start..$end: invalid checked call evidence for $definition"),
             .Accepted=>{},
         }
@@ -383,6 +387,7 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Pro
     match import_facts_text(facts_text,mut syntax,src,0u64,mut sem) {
         .JsonRefused=>return invalid("facts JSON refused"),
         .IdentityRefused=>return invalid("facts schema/source identity mismatch or empty facts"),
+        .PlaceRefused{issue}=>return invalid(place_import_message(syntax,issue)),
         .StdViewCallRefused{start,end,definition}=>return invalid("${syntax.file}:$start..$end: invalid checked call evidence for $definition"),
         .Accepted=>{},
     }

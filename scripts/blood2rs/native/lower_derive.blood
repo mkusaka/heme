@@ -1,0 +1,49 @@
+/// Blood nominal derives whose observable behavior differs from Rust's
+/// similarly named traits (e.g. Show versus Debug, Hash versus std::hash).
+namespace heme_b2r_native
+
+priv fn lowered_enum_fold(mut s:State,d:heme_b2r_wire.Decl,show:bool) -> Option<str> {
+    let path=full_name(d)
+    let display=if last_dot(path) is .Some(i) {path[i+1..path.len()].clone()}else{path.clone()}
+    let arms:Vec<str>=[]
+    for tag in 0..d.variants.len() {
+        let v=d.variants[tag]
+        let name=ident(v.name) ?? return .None
+        let binders:Vec<str>=["b2r_field_$i" for i in 0..v.fields.len()]
+        let shape=if v.fields.len()==0 {""}
+            else if tuple_variant(v) {"(${join(binders,", ")})"}
+            else {
+                let fields:Vec<str>=[]
+                for i in 0..v.fields.len() {
+                    let field=ident(v.fields[i].name) ?? return .None
+                    fields.push("$field: ${binders[i]}")
+                }
+                " { ${join(fields,", ")} }"
+            }
+        let body=if show {
+            show_fields(mut s,"$display.${v.name}",v.fields,binders,true,v.start,v.end,true) ?? return .None
+        } else {
+            hash_fields(mut s,v.fields,binders,true,.Some(tag),v.start,v.end) ?? return .None
+        }
+        arms.push("Self::$name$shape => { $body }")
+    }
+    let scrutinee=if arms.len()==0 {"*self"}else{"self"}
+    .Some("match $scrutinee { ${join(arms,", ")} }")
+}
+
+priv fn lowered_enum_derives(mut s:State,d:heme_b2r_wire.Decl,n:str,hash:bool,show:bool) -> Option<str> {
+    if !nominal_pattern_order(s,d) {
+        return bad(mut s,d.start,d.end,"enum derive needs exact nominal fields and variant order")
+    }
+    let out=""
+    if hash {
+        let body=lowered_enum_fold(mut s,d,false) ?? return .None
+        out.push("\nimpl ::heme_rt::Hash for $n { fn hash(&self) -> u64 { $body } }")
+    }
+    if show {
+        let body=lowered_enum_fold(mut s,d,true) ?? return .None
+        out.push("\nimpl ::core::fmt::Display for $n { fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { $body } }\n::heme_rt::shown_piece!($n);")
+    }
+    s.uses_rt=true
+    .Some(out)
+}

@@ -8,9 +8,12 @@ priv fn valid_surface_failure_types(d:heme_b2r_wire.Decl) -> bool {
     d.fails_types.len()==0 || d.fails_kind=="declared" || d.fails_kind=="forwarded"
 }
 
-priv fn place_graph_refusal(doc:std.json.Value,mut g:NativePlaceGraph,file:str,src:str,bias:u64,ix:SemanticIndex,refs:Option<DetachedExpressionRefs>) -> str {
+priv fn place_graph_refusal(doc:std.json.Value,mut g:NativePlaceGraph,file:str,src:str,bias:u64,ix:SemanticIndex,refs:Option<DetachedExpressionRefs>,mut refusal:Option<PlaceImportRejection>) -> str {
     if !validate_place_graph(mut g,file,src,bias) {return "invalid or incomplete checked place graph"}
-    if !validate_detached_graph(doc,g,file,src,refs) {return "unproven detached place ownership"}
+    if !validate_detached_graph(doc,g,file,src,bias,refs,ix,mut refusal) {
+        if refusal is .Some(issue) {return issue.reason.clone()}
+        return "unproven detached place ownership"
+    }
     // Retaining solver-only rows is not permission to use them for a
     // source read/fill. This is checked before the graph enters the index.
     for u in g.uses {if !source_place_eligible(g,u.place) {return "source use refers to a detached place"}}

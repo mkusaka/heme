@@ -143,6 +143,38 @@ pub struct VerifiedFailureTerm {
     pub payload:Option<Semantic>=.None
 }
 
+/// Admit complete root Access once per authored declaration, not from
+/// the presence of an isolated read or a spelling in a checked row.
+pub fn index_closed_access_owners(doc:std.json.Value,file:str,mut ix:SemanticIndex) {
+    let access=doc.get_view("access_body_kinds") ?? return
+    let .List{items}=access else{return}
+    let counts=Map.new<str,u64>()
+    for a in items.view_of() {
+        let who=jstr(a,"caller")
+        let key=caller_identity(file,who)
+        if !ix.callers.contains(key) {continue}
+        let h=ix.headers.get_view(key) ?? continue
+        let g=ix.place_graphs.get_view(place_graph_key(file,who,"$who#cfg","checked")) ?? continue
+        let ok=jstr(a,"file")==file && jstr(a,"body")=="$who#cfg" && jstr(a,"kind")=="solved_concrete" &&
+            jnum(a,"id_hi")==.Some(h.id_hi) && jnum(a,"id_lo")==.Some(h.id_lo) &&
+            header_bool(a,"identity_match")==.Some(true) && header_bool(a,"facts_complete")==.Some(true) && g.facts_complete==.Some(true)
+        let count=counts.get_cloned(who) ?? 0u64
+        let _=counts.put(who,count+if ok {1u64}else{2u64})
+    }
+    let owned=doc.get_view("checked_bodies") ?? return
+    let .List{items:bodies}=owned else{return}
+    let checked_counts=Map.new<str,u64>()
+    for row in bodies.view_of() {
+        let who=jstr(row,"caller")
+        if counts.get_cloned(who)!=.Some(1u64) {continue}
+        let count=checked_counts.get_cloned(who) ?? 0u64
+        let _=checked_counts.put(who,count+1u64)
+    }
+    for who in checked_counts.keys_view() {
+        if checked_counts.get_cloned(who)==.Some(1u64) {let _=ix.closed_access_owners.insert(caller_identity(file,who))}
+    }
+}
+
 /// Index exact closed effect CFG edges after their operation and Access
 /// tables have been imported. Legacy partial tables grant no authority.
 pub fn index_failure_terms(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) {
@@ -175,19 +207,6 @@ pub fn index_failure_terms(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport
         }
     }
     if candidates.len()==0 {return}
-    let access=doc.get_view("access_body_kinds") ?? return
-    let .List{items:access_rows}=access else{return}
-    let access_counts=Map.new<str,u64>()
-    for a in access_rows.view_of() {
-        let who=jstr(a,"caller")
-        if !candidates.contains(who) {continue}
-        let h=ix.headers.get_view(caller_identity(file,who)) ?? continue
-        let ok=jstr(a,"file")==file && jstr(a,"body")=="$who#cfg" && jstr(a,"kind")=="solved_concrete" &&
-            jnum(a,"id_hi")==.Some(h.id_hi) && jnum(a,"id_lo")==.Some(h.id_lo) &&
-            header_bool(a,"identity_match")==.Some(true) && header_bool(a,"facts_complete")==.Some(true)
-        let count=access_counts.get_cloned(who) ?? 0u64
-        let _=access_counts.put(who,count+if ok {1u64}else{2u64})
-    }
     let by_body=Map.new<str,Vec<Semantic>>()
     for pos in 0..src.len() {
         let rows=ix.rows.get_view(pos+bias) ?? continue
@@ -198,7 +217,7 @@ pub fn index_failure_terms(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport
         }
     }
     for who in callers {
-        if invalid.contains(who) || access_counts.get_cloned(who)!=.Some(1u64) || ordinary_ownership(doc,who) is .None {continue}
+        if invalid.contains(who) || !ix.closed_access_owners.contains(caller_identity(file,who)) || ordinary_ownership(doc,who) is .None {continue}
         let key=closure_identity(file,who,"$who#cfg")
         let g=ix.place_graphs.get_view(place_graph_key(file,who,"$who#cfg","checked")) ?? continue
         let t=ix.place_graphs.get_view(place_graph_key(file,who,"$who#cfg","typed")) ?? continue
