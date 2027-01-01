@@ -2,7 +2,7 @@ Package {
     name: "probe"
     entry: "probe.main"
     ffi: Ffi {
-        symbols: ["native_numeric", "native_linux_numeric", "native_blood_adjust"]
+        symbols: ["native_numeric", "native_linux_numeric", "native_blood_adjust", "native_measure"]
         common: Link { c_sources: ["native/numeric.c"], include_dirs: ["include"], c_flags: ["-std=c17"] }
         macos: Link { c_sources: ["native/numeric_objc.m"], frameworks: ["Foundation"], c_flags: ["-fobjc-arc"] }
     }

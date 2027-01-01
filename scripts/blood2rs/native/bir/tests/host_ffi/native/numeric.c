@@ -17,6 +17,11 @@ int32_t native_numeric(int8_t a, uint16_t b, double c) {
     return native_blood_adjust(true, base + a + b + (int32_t)(c * 2.0));
 }
 
+int32_t native_measure(int32_t *count, int32_t delta) {
+    *count += delta;
+    return *count + 40;
+}
+
 #ifdef __linux__
 int32_t native_linux_numeric(void) {
     return native_numeric(-3, 11, 6.5);
