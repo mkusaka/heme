@@ -1,0 +1,104 @@
+/// Import authority shared by standard-library functions with read-only operands
+/// and no returned view, forwarded failure or ambient capability.
+namespace heme_b2r_native
+
+pub struct StdViewRule {
+    pub file:str
+    pub result:str
+    pub rust_result:str
+    pub args:Vec<str>
+    pub uses_rt:bool=false
+}
+
+pub struct StdViewCallSite {
+    pub caller:str
+    pub start:u64
+    pub end:u64
+    pub definition:str
+}
+
+pub struct StdViewCallReceipt {
+    pub place_args:Vec<bool>
+}
+
+pub fn std_view_rule(definition:str) -> Option<StdViewRule> {
+    if text_rule(definition) is .Some(rule) {return .Some(rule)}
+    bytes_view_rule(definition)
+}
+
+pub fn lower_std_view(definition:str,args:Vec<str>) -> Option<str> {
+    if lower_text(definition,args) is .Some(code) {return .Some(code)}
+    lower_bytes_view(definition,args)
+}
+
+pub fn std_view_call_key(file:str,who:str,start:u64,end:u64,definition:str) -> str {
+    let owner=caller_identity(file,who)
+    "${owner.len()}:$owner:$start:$end:$definition"
+}
+
+/// A display name selects a candidate only. At import require a unique exact
+/// typed and checked dispatch, a resolved definition slot, and complete Access.
+priv fn checked_std_view_call(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,definition:str,rule:StdViewRule) -> Option<StdViewCallReceipt> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let t:Option<Semantic>=.None
+    let c:Option<Semantic>=.None
+    for r in rows {
+        // A surrounding interpolation can dispatch its own Show at this
+        // range. Its op is not the typed/checked observation of this call.
+        if r.end!=end || r.file!=file || r.caller!=who || r.kind!="call" || r.callee!=definition {continue}
+        if r.phase=="typed" {if t is .Some(_) {return .None};t=.Some(r.clone())}
+        if r.phase=="checked" {if c is .Some(_) {return .None};c=.Some(r.clone())}
+    }
+    let checked=c ?? return .None
+    let typed=t ?? return .None
+    if !local_loan_same_op(typed,checked) || checked.status!="exact" || checked.callee_kind!="slot" || checked.callee!=definition ||
+       checked.definition!=definition || checked.member is .Some(_) || checked.expr_id is .None || checked.fail_types!=.Some([]) ||
+       checked.ty!=rule.result || checked.arg_count!=.Some(rule.args.len()) {return .None}
+    let slot=checked.slot ?? return .None
+    let refs=ix.targets.get_view(caller_identity(file,who)) ?? return .None
+    let targets=0u64
+    for a in refs {
+        if a.slot!=slot {continue}
+        if a.name!=definition || a.kind!="fn" || a.file!=rule.file {return .None}
+        targets+=1u64
+    }
+    if targets!=1u64 {return .None}
+    let graph=ix.place_graphs.get_view(place_graph_key(file,who,checked.body,"checked")) ?? return .None
+    if graph.facts_complete!=.Some(true) {return .None}
+    let op=checked.operation ?? return .None
+    let result=checked.result_temp ?? return .None
+    if op>=graph.op_count || result>=graph.temp_count {return .None}
+    let seen=Set.new<u64>()
+    for i in 0..rule.args.len() {
+        let required=rule.args[i]
+        let actual=checked.arg_types[i]
+        if (actual!=required && !(required=="str" && actual=="view str")) || checked.modes[i]!="view" ||
+           checked.arg_lent[i]!=.Some(false) || checked.arg_changes[i]!=.Some(0u64) {return .None}
+        if checked.arg_places[i] is .Some(place) {
+            let use_id=checked.arg_uses[i] ?? return .None
+            if place>=graph.place_count || use_id>=graph.use_count || !seen.insert(use_id) || checked.releases[i]!="read" {return .None}
+            let u=graph.uses[use_id]
+            if u.place!=place || u.consumer_op!=op || u.how!="view" || u.release!=.Some("read") {return .None}
+        } else {
+            let temp=checked.arg_temps[i] ?? return .None
+            if temp>=graph.temp_count || checked.arg_uses[i] is .Some(_) || checked.releases[i]!="" || checked.arg_transient[i]!=.Some(true) {return .None}
+        }
+    }
+    for u in graph.uses {if u.consumer_op==op && !seen.contains(u.id) {return .None}}
+    .Some(StdViewCallReceipt{place_args:[p is .Some(_) for p in checked.arg_places]})
+}
+
+/// Only closed source declarations make their call records actionable.
+/// Typed-only generic definitions are not mistaken for missing closed Access.
+pub fn import_std_view_calls(file:str,mut ix:SemanticIndex) -> Option<StdViewCallSite> {
+    for site in ix.pending_std_view_calls {
+        if !ix.callers.contains(caller_identity(file,site.caller)) {continue}
+        let key=std_view_call_key(file,site.caller,site.start,site.end,site.definition)
+        if ix.std_view_calls.get_view(key) is .Some(_) {continue}
+        let rule=std_view_rule(site.definition) ?? return .Some(site.clone())
+        let receipt=checked_std_view_call(ix,file,site.caller,site.start,site.end,site.definition,rule) ?? return .Some(site.clone())
+        let _=ix.std_view_calls.put(key,move receipt)
+    }
+    ix.pending_std_view_calls.clear()
+    .None
+}

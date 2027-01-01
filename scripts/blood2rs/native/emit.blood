@@ -1312,12 +1312,12 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
     if picked is .None && target.anchor is .Some(_) && s.canonical.get_view(symbol) is .Some(_) {
         return bad(mut s,e.start,e.end,"checked call target anchor disagrees with source declaration")
     }
-    if text_rule(symbol) is .Some(rule) {
-        let key=text_call_key(s.current_file,s.current,e.start,e.end,symbol)
-        let receipt=s.semantics.text_calls.get_view(key) ??
-            return bad(mut s,e.start,e.end,"text adapter has no imported closed call: $symbol")
+    if std_view_rule(symbol) is .Some(rule) {
+        let key=std_view_call_key(s.current_file,s.current,e.start,e.end,symbol)
+        let receipt=s.semantics.std_view_calls.get_view(key) ??
+            return bad(mut s,e.start,e.end,"standard view adapter has no imported closed call: $symbol")
         if s.abstract_capability is .Some(_) || intr!="" || receipt.place_args.len()!=e.children.len()-skip || known_type(s,e,expected)!=rule.rust_result {
-            return bad(mut s,e.start,e.end,"text adapter syntax or result disagrees with checked call: $symbol")
+            return bad(mut s,e.start,e.end,"standard view adapter syntax or result disagrees with checked call: $symbol")
         }
         let place_args=receipt.place_args.clone()
         for i in 0..place_args.len() {
@@ -1329,7 +1329,7 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
             args.push(rendered ?? return .None)
         }
         if rule.uses_rt {s.uses_rt=true}
-        return lower_text(symbol,args)
+        return lower_std_view(symbol,args)
     }
     if picked is .Some(di) {
         let d=s.source.declarations[di].clone()

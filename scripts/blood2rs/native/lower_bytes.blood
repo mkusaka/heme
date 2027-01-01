@@ -1,0 +1,37 @@
+/// Byte definitions with read-only inputs and owned or scalar outputs.
+/// Bytes has the same native representation as Vec<u8> in this converter.
+namespace heme_b2r_native
+
+pub fn bytes_view_rule(definition:str) -> Option<StdViewRule> {
+    let file="std/bytes.blood"
+    match definition {
+        "std.bytes.of_str" => .Some(StdViewRule{file:"std/bytes/ops.blood",result:"std.Vec<u8>",rust_result:"Vec<u8>",args:["str"]})
+        "std.bytes.Bytes.new" => .Some(StdViewRule{file,result:"std.bytes.Bytes",rust_result:"Vec<u8>",args:[]})
+        "std.bytes.Bytes.zeroed" => .Some(StdViewRule{file,result:"std.bytes.Bytes",rust_result:"Vec<u8>",args:["u64"]})
+        "std.bytes.Bytes.is_empty" => .Some(StdViewRule{file,result:"bool",rust_result:"bool",args:["std.bytes.Bytes"]})
+        "std.bytes.is_valid_utf8" | "std.bytes.is_ascii" => .Some(StdViewRule{file,result:"bool",rust_result:"bool",args:["[u8]"]})
+        "std.bytes.eq" | "std.bytes.starts_with" | "std.bytes.ends_with" => .Some(StdViewRule{file,result:"bool",rust_result:"bool",args:["[u8]","[u8]"]})
+        _ => .None
+    }
+}
+
+/// AsRef accepts both byte slices and the UTF-8 text source of an implicit
+/// checked conversion to a byte slice, without copying either operand.
+priv fn byte_ref(arg:str) -> str {"::core::convert::AsRef::<[u8]>::as_ref(&($arg))"}
+
+pub fn lower_bytes_view(definition:str,args:Vec<str>) -> Option<str> {
+    match definition {
+        "std.bytes.of_str" => .Some("(${args[0]}).as_bytes().to_vec()")
+        "std.bytes.Bytes.new" => .Some("Vec::<u8>::new()")
+        "std.bytes.Bytes.zeroed" => .Some("vec![0u8; usize::try_from(${args[0]}).expect(\"Blood byte length\")]")
+        "std.bytes.Bytes.is_empty" => .Some("(${args[0]}).is_empty()")
+        "std.bytes.is_ascii" => .Some("${byte_ref(args[0])}.is_ascii()")
+        "std.bytes.is_valid_utf8" => .Some("::core::str::from_utf8(${byte_ref(args[0])}).is_ok()")
+        "std.bytes.eq" => .Some("(${byte_ref(args[0])} == ${byte_ref(args[1])})")
+        "std.bytes.starts_with" | "std.bytes.ends_with" => {
+            let method=if definition=="std.bytes.starts_with" {"starts_with"}else{"ends_with"}
+            .Some("${byte_ref(args[0])}.$method(${byte_ref(args[1])})")
+        }
+        _ => .None
+    }
+}
