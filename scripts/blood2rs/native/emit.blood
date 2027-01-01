@@ -1367,14 +1367,21 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
     if picked is .None && target.anchor is .Some(_) && s.canonical.get_view(symbol) is .Some(_) {
         return bad(mut s,e.start,e.end,"checked call target anchor disagrees with source declaration")
     }
-    if std_view_rule(symbol) is .Some(rule) {
-        if rule.failures.len()!=0 {return bad(mut s,e.start,e.end,"standard failing call requires checked failure handling: $symbol")}
-        if intr!="" || known_type(s,e,expected)!=rule.rust_result {
-            return bad(mut s,e.start,e.end,"standard view adapter syntax or result disagrees with checked call: $symbol")
+    let adapter=if symbol!="" {symbol.clone()}else{intr.clone()}
+    if std_view_rule(adapter) is .Some(rule) {
+        if rule.failures.len()!=0 {return bad(mut s,e.start,e.end,"standard failing call requires checked failure handling: $adapter")}
+        let operands=render_std_view_args(mut s,e,skip,adapter,env,depth) ?? return .None
+        let result=known_type(s,e,expected)
+        let mapped=if rule.rust_result!="" {rule.rust_result.clone()}else{
+            let key=std_view_call_key(s.current_file,s.current,e.start,e.end,adapter)
+            let receipt=s.semantics.std_view_calls.get_view(key) ?? return .None
+            normalized_type(s,receipt.result)
         }
-        let operands=render_std_view_args(mut s,e,skip,symbol,env,depth) ?? return .None
+        if (intr!="")!=(rule.intrinsic_total is .Some(_)) || mapped=="" || result!=mapped {
+            return bad(mut s,e.start,e.end,"standard view adapter syntax or result disagrees with checked call: $adapter")
+        }
         if rule.uses_rt {s.uses_rt=true}
-        return lower_std_view(symbol,operands)
+        return lower_std_view(adapter,result,operands)
     }
     if picked is .Some(di) {
         let d=s.source.declarations[di].clone()

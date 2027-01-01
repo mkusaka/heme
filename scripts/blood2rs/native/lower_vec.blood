@@ -1,0 +1,32 @@
+/// Standard generic vector operations that do not hold a view past the call.
+namespace heme_b2r_native
+
+pub fn vector_rule(definition:str) -> Option<StdViewRule> {
+    let file="std/vec.blood"
+    let v="std.Vec<{0}>"
+    match definition {
+        "std.Vec.new" => .Some(StdViewRule{file,result:v,rust_result:"",args:[],generic_arity:1u64})
+        "std.Vec.with_capacity" => .Some(StdViewRule{file,result:v,rust_result:"",args:["u64"],generic_arity:1u64})
+        "std.Vec.len" => .Some(StdViewRule{file,result:"u64",rust_result:"u64",args:[v],generic_arity:1u64})
+        "std.Vec.is_empty" => .Some(StdViewRule{file:"std/vec/ops.blood",result:"bool",rust_result:"bool",args:[v],generic_arity:1u64})
+        "std.Vec.clear" | "std.Vec.reverse" => .Some(StdViewRule{file,result:"()",rust_result:"()",args:[v],mut_args:[0u64],generic_arity:1u64})
+        "std.Vec.truncate" => .Some(StdViewRule{file,result:"()",rust_result:"()",args:[v,"u64"],mut_args:[0u64],generic_arity:1u64})
+        "std.Vec.swap" => .Some(StdViewRule{file,result:"()",rust_result:"()",args:[v,"u64","u64"],mut_args:[0u64],generic_arity:1u64})
+        "buf_swap" => .Some(StdViewRule{file:"",result:"()",rust_result:"()",args:["buf<{0}>","u64","u64"],mut_args:[0u64],generic_arity:1u64,intrinsic_total:.Some(false)})
+        _ => .None
+    }
+}
+
+pub fn lower_vector(definition:str,result:str,args:Vec<str>) -> Option<str> {
+    match definition {
+        "std.Vec.new" => .Some("<$result>::new()")
+        "std.Vec.with_capacity" => .Some("<$result>::with_capacity(usize::try_from(${args[0]}).expect(\"Blood capacity conversion\"))")
+        "std.Vec.len" => .Some("((${args[0]}).len() as u64)")
+        "std.Vec.is_empty" => .Some("(${args[0]}).is_empty()")
+        "std.Vec.clear" => .Some("(${args[0]}).clear()")
+        "std.Vec.reverse" => .Some("(${args[0]}).reverse()")
+        "std.Vec.truncate" => .Some("(${args[0]}).truncate(usize::try_from(${args[1]}).unwrap_or(usize::MAX))")
+        "std.Vec.swap" | "buf_swap" => .Some("(${args[0]}).swap(usize::try_from(${args[1]}).expect(\"Blood index conversion\"), usize::try_from(${args[2]}).expect(\"Blood index conversion\"))")
+        _ => .None
+    }
+}

@@ -15,6 +15,7 @@ pub struct Semantic {
     pub slot: Option<u64> = .None
     pub member: Option<u64> = .None
     pub definition: str = ""
+    pub type_args: Option<Vec<str>> = .None
     pub operation: Option<u64> = .None
     pub expr_id: Option<u64> = .None
     pub value_id: Option<u64> = .None
@@ -136,6 +137,17 @@ priv fn exact_failures(item:std.json.Value) -> Option<Vec<str>> {
     }
     .Some(out)
 }
+priv fn exact_type_args(item:std.json.Value) -> Option<Vec<str>> {
+    let raw=item.get_view("type_args") ?? return .None
+    let .List{items}=raw else {return .None}
+    let out:Vec<str>=[]
+    for item in items.view_of() {
+        let ty=item.as_str() ?? return .None
+        if ty=="" {return .None}
+        out.push(ty)
+    }
+    .Some(out)
+}
 priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:SemanticIndex,template_owner:str="") -> bool {
     let a = jnum(item, "start") ?? return false
     let b = jnum(item, "end") ?? return false
@@ -188,13 +200,22 @@ priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:Se
             arg_lent.push(if arg.get_view("lent") is .Some(v) {v.as_bool()}else{.None});arg_transient.push(if arg.get_view("transient") is .Some(v) {v.as_bool()}else{.None});arg_changes.push(jnum(arg,"changes"))
         }
     }
+    let type_args:Option<Vec<str>>=if kind=="call" || kind=="intrinsic" {exact_type_args(item)}else{.None}
     let row=Semantic {
         file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
         callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
-        literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
+        literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text"),type_args
     }
-    if template_owner=="" && row.kind=="call" && std_view_rule(row.callee) is .Some(_) {
-        ix.pending_std_view_calls.push(StdViewCallSite{caller:who.clone(),start:row.start,end:row.end,definition:row.callee.clone()})
+    if template_owner=="" && (row.kind=="call" || row.kind=="intrinsic") {
+        let definition=if row.kind=="intrinsic" {row.intrinsic.clone()}else{row.callee.clone()}
+        if std_view_rule(definition) is .Some(rule) {
+            // Checked graphs can introduce new generic calls inside a splice.
+            // They are not source dispatches; only a matching typed dispatch
+            // may request specialization for the expression being lowered.
+            if rule.generic_arity==0 || row.phase=="typed" {
+                ix.pending_std_view_calls.push(StdViewCallSite{caller:who.clone(),start:row.start,end:row.end,definition})
+            }
+        }
     }
     // Only allocation capacity changes: preserve the existing bucket key,
     // insertion order and every row.  Three is the common typed/checked
