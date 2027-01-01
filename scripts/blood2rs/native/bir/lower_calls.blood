@@ -23,32 +23,32 @@ priv fn rust_bir_call_args(args: Vec<compiler.BirCallArg>, site: str) -> str fai
     out
 }
 
-priv fn rust_bir_direct_call(mut work: RustBirWork, prog: blood.query.ClosedBundle, u: RustBirUnit, callee: u32, args: Vec<compiler.BirCallArg>, site: str) -> str fails { HostRefusal } {
+priv struct RustBirCallHeader { params: Vec<compiler.BirParam>, caller_site: bool }
+
+priv fn rust_bir_call_header(f: compiler.BirFunction) -> RustBirCallHeader {
+    RustBirCallHeader { params: f.params.clone(), caller_site: compiler.checks_requires(f) }
+}
+
+priv fn rust_bir_callee_header(mut work: RustBirWork, unit: blood.link.LinkUnit, row: u64, site: str) -> RustBirCallHeader fails { HostRefusal } {
+    if work.call_headers.get_cloned(row) is .Some(header) { return header }
+    let header = rust_bir_call_header(rust_bir_read_fn(unit, site)?)
+    work.call_headers.insert(row, header.clone())
+    header
+}
+
+priv fn rust_bir_host_caller(work: RustBirWork, row: u64) -> str {
+    if work.call_headers.get_cloned(row) is .Some(header) && header.caller_site { "\"<host>\", -1i32, " } else { "" }
+}
+
+priv fn rust_bir_direct_call(mut work: RustBirWork, prog: blood.query.ClosedBundle, u: RustBirUnit, callee: u32, args: Vec<compiler.BirCallArg>, origin: Option<u32>, site: str) -> str fails { HostRefusal } {
     let row = rust_bir_callee(mut work, prog, u, callee, site)?
-    let name = rust_bir_name(row, rust_bir_label(prog.units[row].unit))
-    "$name(${rust_bir_call_args(args, site)?})"
-}
-
-priv fn rust_bir_blame(lu: blood.link.LinkUnit) -> str {
-    let fallback = compiler.SymbolHash { a: lu.id.a, b: lu.id.b, c: lu.id.c, d: lu.id.d }
-    let wire: Option<str> = match lu.symbol {
-        .Some(sym) => .Some(compiler.symbol_wire_name(sym))
-        .None => Option<str>.None
-    }
-    compiler.wire_blame_text(wire, fallback)
-}
-
-priv fn rust_bir_trap_text(u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) -> str {
-    let label = compiler.trap_name(kind)
-    let detail = if u.source is .Some(src) && src.file.len() > 0 {
-        let (expr_line, _) = compiler.profile_origin_loc(u.source, origin)
-        let line = if expr_line != 0 { expr_line } else { src.line.to_u64() }
-        if line != 0 { "at ${compiler.sanitize_profile_path(src.file)}:$line" }
-        else { "(expr ${compiler.origin_id(origin)})" }
-    } else { "(expr ${compiler.origin_id(origin)})" }
-    "blood trap: $label in ${u.blame} $detail"
-}
-
-priv fn rust_bir_trap(u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) -> str {
-    "blood_trap(${rust_bir_quote(rust_bir_trap_text(u, origin, kind))})"
+    let target = prog.units[row].unit
+    let name = rust_bir_name(row, rust_bir_label(target))
+    let header = rust_bir_callee_header(mut work, target, row, site)?
+    if args.len() != header.params.len() { fail HostRefusal { text: "$site: contradictory linked call parameter count" } }
+    let arg_text = rust_bir_call_args(args, site)?
+    let caller = if header.caller_site {
+        "${rust_bir_quote(u.blame)}, ${compiler.origin_id(origin)}i32, "
+    } else { "" }
+    "$name($arg_text$caller)"
 }

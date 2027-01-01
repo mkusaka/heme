@@ -1,0 +1,18 @@
+/// Program entry obeys the same admission and success-return rules as Blood.
+namespace blood.drive;
+
+priv fn rust_bir_entry_check(prog: blood.query.ClosedBundle, f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, site: str) fails { HostRefusal } {
+    if !(prog.entry_abi is .Program) { fail HostRefusal { text: "$site: Rust BIR lowering needs the program entry ABI" } }
+    if !(prog.rt_mode is .Program) { fail HostRefusal { text: "$site: Rust BIR lowering needs program runtime mode" } }
+    if prog.const_trap is .Trapped { fail HostRefusal { text: "$site: deferred constant trap has no Rust entry rule" } }
+    let module = compiler.BirModule { types: types.clone(), ..compiler.empty_module() }
+    try { compiler.check_entry(module, f, prog.entry_abi)? } catch {
+        compiler.BodyGap { reason } => fail HostRefusal { text: "$site: $reason" }
+    }
+}
+
+priv fn rust_bir_entry_wrapper(mut out: str, call: str, ret: str, site: str) fails { HostRefusal } {
+    if ret == "()" { out.push("fn main() { $call; }\n") }
+    else if ret == "u8" { out.push("fn main() -> std::process::ExitCode { std::process::ExitCode::from($call) }\n") }
+    else { fail HostRefusal { text: "$site: unsupported BIR program return type $ret" } }
+}
