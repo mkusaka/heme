@@ -1,5 +1,86 @@
 namespace heme_b2r_native
 
+priv fn same_drop_step(a: NativePlaceStep, b: NativePlaceStep) -> bool {
+    a.kind==b.kind && a.index==b.index && a.variant==b.variant && a.index_temp==b.index_temp
+}
+
+priv fn extends_drop_prefix(child: NativePlace, parent: NativePlace) -> bool {
+    if child.root_kind!=parent.root_kind || child.root_id!=parent.root_id || child.steps.len()<=parent.steps.len() {return false}
+    for i in 0..parent.steps.len() {
+        if !same_drop_step(child.steps[i],parent.steps[i]) {return false}
+    }
+    true
+}
+
+priv fn in_drop_variant(place: NativePlace, parent: NativePlace, variant: Option<u64>) -> bool {
+    if !extends_drop_prefix(place,parent) {return false}
+    let step=place.steps[parent.steps.len()]
+    step.kind=="variant_field" && step.variant==variant
+}
+
+/// Bind the complete checked graph to one closed Access observation and one
+/// declaration in each phase. The caller has already validated the typed
+/// prefix of the checked places and the unique checked ownership table.
+pub fn whole_drop_authority(doc: std.json.Value, typed: NativePlaceGraph, checked: NativePlaceGraph, header: HeaderReceipt, owner: NativeOwnership) -> bool {
+    let points=Set.new<str>()
+    for drop in owner.drops {
+        if drop.place>=checked.place_count || !graph_drop_point(checked,drop.at) ||
+           !points.insert("${drop.place}:${drop.at}") {return false}
+    }
+    for loan in owner.loans {
+        if (loan.holder is .Some(id) && id>=checked.place_count) ||
+           !loan.lenders.all(|id| id<checked.place_count) || !graph_drop_point(checked,loan.starts) ||
+           !loan.ends.all(|at| graph_drop_point(checked,at)) {return false}
+    }
+    let raw=doc.get_view("access_body_kinds") ?? return false
+    let .List{items:access}=raw else {return false}
+    let seen=0u64
+    for row in access.view_of() {
+        if jstr(row,"caller")!=checked.caller {continue}
+        let kind=jstr(row,"kind")
+        if jstr(row,"file")!=checked.file || jstr(row,"body")!=checked.body ||
+           (kind!="solved_concrete" && kind!="value") || jnum(row,"id_hi")!=.Some(header.id_hi) ||
+           jnum(row,"id_lo")!=.Some(header.id_lo) ||
+           (row.get_view("identity_match") ?? return false).as_bool()!=.Some(true) ||
+           (row.get_view("facts_complete") ?? return false).as_bool()!=.Some(true) {return false}
+        seen+=1u64
+    }
+    if seen!=1u64 {return false}
+    let declarations=doc.get_view("declarations") ?? return false
+    let .List{items:rows}=declarations else {return false}
+    let typed_count=0u64
+    let checked_count=0u64
+    for row in rows.view_of() {
+        if jstr(row,"caller")!=checked.caller || jstr(row,"body")!=checked.body {continue}
+        if jstr(row,"file")!=checked.file || jstr(row,"kind")!=header.kind ||
+           jnum(row,"start")!=.Some(header.start) || jnum(row,"end")!=.Some(header.end) {return false}
+        match jstr(row,"phase") {
+            "typed"=>{if jnum(row,"op_count")!=.Some(typed.op_count) {return false};typed_count+=1u64},
+            "checked"=>{if jnum(row,"op_count")!=.Some(checked.op_count) {return false};checked_count+=1u64},
+            _=>return false,
+        }
+    }
+    typed_count==1u64 && checked_count==1u64
+}
+
+/// A checked whole-enum drop dispatches by the active tag. It can cover an
+/// unused materialized leaf of an unsplit variant. A leaf from a variant with
+/// source projections or projected drops still requires its own direct proof.
+pub fn whole_drop_covers(typed: NativePlaceGraph, checked: NativePlaceGraph, owner: NativeOwnership, leaf: NativePlace) -> bool {
+    for drop in owner.drops {
+        if drop.place>=typed.place_count {continue}
+        let aggregate=typed.places[drop.place]
+        if !source_place_eligible(typed,aggregate.id) || !extends_drop_prefix(leaf,aggregate) {continue}
+        let step=leaf.steps[aggregate.steps.len()]
+        if step.kind!="variant_field" || step.variant is .None {continue}
+        let split=typed.places.any(|p| in_drop_variant(p,aggregate,step.variant))
+        if split {continue}
+        if owner.drops.any(|d| d.place<checked.place_count && in_drop_variant(checked.places[d.place],aggregate,step.variant)) {continue}
+        return true
+    }
+    false
+}
+
 pub struct PlaceImportRejection {
     pub caller: str,
     pub reason: str,

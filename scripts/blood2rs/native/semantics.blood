@@ -1829,7 +1829,7 @@ priv fn validate_place_graph(mut g:NativePlaceGraph,file:str,src:str,bias:u64) -
 }
 /// No ordinary source proof may use an appended detached projection,
 /// even when the independent solver's drop/unused proof is valid.
-priv fn source_place_eligible(g:NativePlaceGraph,id:u64) -> bool {
+pub fn source_place_eligible(g:NativePlaceGraph,id:u64) -> bool {
     if id>=g.place_count {return false}
     let p=g.places[id]
     if p.path_id>=g.path_count {return false}
@@ -1848,7 +1848,7 @@ priv fn ordinary_ownership(doc:std.json.Value,who:str) -> Option<NativeOwnership
     }
     result
 }
-priv fn graph_drop_point(g:NativePlaceGraph,at:str) -> bool {
+pub fn graph_drop_point(g:NativePlaceGraph,at:str) -> bool {
     let split=std.text.find_sub_in(at,0,at.len(),":") ?? return false
     let kind=at[0..split].clone()
     let digits=at[split+1..at.len()].clone()
@@ -1863,7 +1863,7 @@ priv fn graph_drop_point(g:NativePlaceGraph,at:str) -> bool {
 /// Keep actual raw absence, permit only exact checked append with same typed
 /// retained prefix, no source ownership reference, and variant drop proof.
 /// This check deliberately does not import open-template graphs as closed.
-priv fn validate_detached_graph(doc:std.json.Value,g:NativePlaceGraph,file:str,src:str,refs:Option<DetachedExpressionRefs>,mut refusal:Option<PlaceImportRejection>) -> bool {
+priv fn validate_detached_graph(doc:std.json.Value,g:NativePlaceGraph,file:str,src:str,refs:Option<DetachedExpressionRefs>,ix:SemanticIndex,mut refusal:Option<PlaceImportRejection>) -> bool {
     let paths=Set.new<u64>();let places=Set.new<u64>()
     for p in g.paths {if p.steps.len()!=0 && p.up is .None {let _=paths.insert(p.id)}}
     for p in g.places {if p.steps.len()!=0 && p.up is .None {let _=places.insert(p.id)}}
@@ -1891,6 +1891,7 @@ priv fn validate_detached_graph(doc:std.json.Value,g:NativePlaceGraph,file:str,s
         if !(expr is .List) {return false}
     }
     let paired_paths=Set.new<u64>()
+    let aggregate_authority=false
     for i in 0..g.place_count {
         if !places.contains(i) {continue}
         let p=g.places[i]
@@ -1927,6 +1928,11 @@ priv fn validate_detached_graph(doc:std.json.Value,g:NativePlaceGraph,file:str,s
             if !graph_drop_point(g,dr.at) || !drop_points.insert(dr.at.clone()) {return false}
         }
         if drop_points.len()==0 && p.steps.any(|x| x.kind!="field") {
+            if !aggregate_authority {
+                let header=ix.headers.get_view(caller_identity(file,g.caller))
+                if header is .Some(h) {aggregate_authority=whole_drop_authority(doc,t,g,h,ownership)}
+            }
+            if aggregate_authority && whole_drop_covers(t,g,ownership,p) {continue}
             refusal=.Some(PlaceImportRejection{
                 caller:g.caller.clone(),
                 reason:"detached variant projection has no direct checked drop; aggregate drop coverage is not verified"
@@ -1946,7 +1952,7 @@ priv fn load_place_graphs(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:Se
         if jstr(item,"file")!=file {return false}
         if phase!="typed" && phase!="checked" {continue}
         let g=(try std.json.decode<NativePlaceGraph>(std.json.encode(item))).ok() ?? return false
-        if !validate_place_graph(mut g,file,src,bias) || !validate_detached_graph(doc,g,file,src,refs,mut refusal) {return false}
+        if !validate_place_graph(mut g,file,src,bias) || !validate_detached_graph(doc,g,file,src,refs,ix,mut refusal) {return false}
         // Detached rows may remain recorded, but any ordinary use/fill
         // proving source ownership must refer to a syntactically linked place.
         for u in g.uses {if !source_place_eligible(g,u.place) {return false}}
