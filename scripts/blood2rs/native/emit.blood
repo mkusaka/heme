@@ -42,6 +42,8 @@ priv struct State {
     ret: str = "()"
     ret_type_id: Option<u64> = .None
     abstract_capability:Option<AbstractCapability>=.None
+    declared_failures:Vec<str>=[]
+    uses_failure_sum:bool=false
     abstract_emitted:Vec<str>=[]
     current_is_test:bool=false
     heap_counter_tests:Vec<str>=[]
@@ -304,7 +306,9 @@ priv fn rust_ty(mut s: State, id: u64, depth: u64) -> Option<str> {
             else if name == "Result" || name == "std.Result" { "Result" }
             else if name=="std.bytes.Bytes" { "Vec<u8>" }
             else if name=="std.enc.Case" {s.uses_rt=true;"::heme_rt::made::types::Case"}
-            else if name=="std.Malformed" {s.uses_rt=true;"::heme_rt::made::types::Malformed"}
+            else if name=="std.Malformed" || name=="std.Overflow" || name=="std.NotFound" {
+                s.uses_rt=true;"::heme_rt::made::types::${name[4..name.len()]}"
+            }
             else { require_type(mut s,name) ?? return bad(mut s,n.start,n.end,"unsupported type $name") }
             if args.len()==0 { .Some(base) } else { .Some("$base<${join(args,", ")}>") }
         }
@@ -394,7 +398,7 @@ priv fn normalized_type(s: State, raw: str) -> str {
     if raw=="view str" {return "&str"}
     if raw=="std.bytes.Bytes" {return "Vec<u8>"}
     if raw=="std.enc.Case" {return "::heme_rt::made::types::Case"}
-    if raw=="std.Malformed" {return "::heme_rt::made::types::Malformed"}
+    if raw=="std.Malformed" || raw=="std.Overflow" || raw=="std.NotFound" {return "::heme_rt::made::types::${raw[4..raw.len()]}"}
     if raw.starts_with("[") && raw.ends_with("]") {
         let inner=raw[1..raw.len()-1].clone()
         if std.text.find_sub_in(inner,0,inner.len(),";") is .Some(i) {
@@ -991,11 +995,11 @@ priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Ve
         outer_start:default_expr.start,outer_end:default_expr.end,fallback_start:fallback.start,fallback_end:fallback.end,
         base_start:base.start,base_end:base.end,index_start:index.start,index_end:index.end,
         lhs_start:lhs.start,lhs_end:lhs.end,rhs_start:rhs.start,rhs_end:rhs.end,
-        owner:base.name.clone(),index_name:lhs.name.clone(),owner_param:param,tail_default})
+        owner:base.name.clone(),index_name:lhs.name.clone(),owner_param:param,tail_default,diverges:exits_control(s,fallback.id,0)})
 }
 /// The handled fallible subset deliberately requires the actual exact
 /// checked failure set, arguments and source direct-call shape.
-priv struct Fallible {code:str,success:str,fail_count:u64}
+priv struct Fallible {code:str,success:str,fail_count:u64,runtime_sum:bool=false}
 priv fn lowered_fallible(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Option<Fallible> {
     if id>=s.source.expressions.len() || depth>192 {return .None}
     let e=s.source.expressions[id].clone()
@@ -1005,11 +1009,11 @@ priv fn lowered_fallible(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Optio
     if fail.len()==0 {return .None}
     let n=call_arity(s.semantics,s.current,e.start,e.end) ?? return .None
     let skip=if n+1==e.children.len() {1u64}else if n==e.children.len() && e.kind=="dotcall" {0u64}else{return .None}
-    if symbol=="std.num.parse_u64" && n==1 && same_failure_set(fail,["std.Overflow","std.Malformed"]) && exact_arg(s,e,0,"str","view") {
+    if (symbol=="std.num.parse_u64" || symbol=="std.num.parse_i64") && n==1 && same_failure_set(fail,["std.Overflow","std.Malformed"]) && exact_arg(s,e,0,"str","view") {
         let operand=e.children[skip]
         let previous=s.borrowed_operand
         let child=s.source.expressions[operand]
-        if child.kind=="index" && s.semantics.active_template=="" {
+        if child.kind=="index" && symbol=="std.num.parse_u64" && s.semantics.active_template=="" {
             let direct=parse_u64_index_arg_direct(s.semantics,s.current_file,s.current,e.start,e.end) ?? return .None
             if direct {
                 if checked_text_index(s.semantics,s.current,child.start,child.end) ||
@@ -1024,7 +1028,8 @@ priv fn lowered_fallible(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Optio
         s.borrowed_operand=previous
         let a=rendered ?? return .None
         s.uses_rt=true
-        return .Some(Fallible{code:"::heme_rt::made::num::parse_u64(&*($a))",success:"u64",fail_count:2u64})
+        let ty=if symbol=="std.num.parse_u64" {"u64"}else{"i64"}
+        return .Some(Fallible{code:"::heme_rt::made::num::parse_$ty(&*($a))",success:ty,fail_count:2u64,runtime_sum:true})
     }
     if symbol=="std.num.parse_f64" && n==1 && same_failure_set(fail,["std.Malformed"]) && exact_arg(s,e,0,"str","view") {
         let a=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
@@ -1059,7 +1064,7 @@ priv fn lowered_fallible(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Optio
         // evaluate the input and mut target exactly once in source order.
         return .Some(Fallible{code:"(|dst: &mut String, src: &str| -> Result<(), ::heme_rt::made::types::Malformed> { let mut tmp = ::heme_rt::Str::new(); ::heme_rt::enc::$meth(&mut tmp,src)?; dst.push_str(&tmp); Ok(()) })(&mut ($a), &*($b))",success:"()",fail_count:1u64})
     }
-    .None
+    lower_resolved_failure_call(mut s,e,env,depth+1)
 }
 priv fn byte_predicate(mut s:State,callback:u64,parent:heme_b2r_wire.ExprRow,symbol:str,env:Vec<Binding>,depth:u64) -> Option<str> {
     if callback>=s.source.expressions.len() {return .None}
@@ -1224,7 +1229,7 @@ priv fn nominal_clone_impl(mut s:State,d:heme_b2r_wire.Decl) -> Option<str> {
     }
     .Some("impl Clone for $n { fn clone(&self) -> Self { match self {${join(arms,", ")}} } }")
 }
-priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expected:str, depth: u64) -> Option<str> {
+priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expected:str, depth: u64, failure_call:bool=false) -> Option<str> {
     if e.children.len() == 0 { return .None }
     if tuple_variant_call(mut s,e,env,expected,depth) is .Some(v) {return .Some(v)}
     if e.kind=="call" && e.children.len()==2 {
@@ -1243,6 +1248,12 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
             }
             let v=expr(mut s,child.id,env,t,depth+1) ?? return .None
             return .Some("${head.name}($v)")
+        }
+    }
+    if e.kind=="dotcall" && e.name=="ok" && e.children.len()==1 {
+        let receiver=s.source.expressions[e.children[0]].clone()
+        if receiver.kind=="tryresult" && receiver.children.len()==1 && checked_fused_try_ok(s,e) {
+            return lower_try_result(mut s,receiver,e,env,depth+1)
         }
     }
     let ignored=call_context(s,e)
@@ -1329,7 +1340,7 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
     }
     if picked is .Some(di) {
         let d=s.source.declarations[di].clone()
-        if d.has_needs || d.has_fails {return bad(mut s,e.start,e.end,"effectful function call requires concrete instance or explicit checked abstract forwarding")}
+        if d.has_needs || d.has_fails!=failure_call {return bad(mut s,e.start,e.end,"effectful function call requires a checked handler or forwarding route")}
         let explicit=e.children.len()-skip
         if d.kind!="fn" || d.generic_count!=0 || explicit>d.params.len() || arity is .Some(n) && n!=d.params.len() || explicit!=d.params.len() && arity!=.Some(d.params.len()) {return bad(mut s,e.start,e.end,"unsupported referenced function shape")}
         let n=rust_name(s,d) ?? return .None
@@ -2662,8 +2673,9 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             else if enum_owner is .Some(_) && provided.len()!=enum_fields.len() {return bad(mut s,e.start,e.end,"named enum construction requires every declared field")}
             .Some("$head {${join(parts,", ")}}")
         }
+        "fail" if c.len()==1 => lower_fail(mut s,e,env,depth+1)
         "return" => {
-            if s.abstract_capability is .Some(_) {
+            if wraps_success(s) {
                 if e.tail is .Some(v) {return .Some("return Ok(${expr(mut s,v,env,s.ret.clone(),depth+1) ?? return .None})")}
                 if s.ret=="()" {return .Some("return Ok(())")}
                 return .None
@@ -2810,6 +2822,10 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             .Some("match ${f.code} { Ok(b2r_value__) => b2r_value__, Err(_) => {$fallback} }")
         }
         "propagate" if c.len()==1 => {
+            let operand=s.source.expressions[c[0]].clone()
+            if closed_fallible_call(s,operand) is .Some(_) {
+                return lower_failure_propagation(mut s,e,operand,env,depth+1)
+            }
             if s.abstract_capability is .Some(_) {
                 let call=s.source.expressions[c[0]].clone()
                 let code=abstract_service_propagate(mut s,e,call,env,depth+1) ?? return bad(mut s,e.start,e.end,"abstract propagation requires exact service op and pass-on route")
@@ -2864,14 +2880,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             let handler=expr(mut s,arm.body,env,f.success,depth+1) ?? return .None
             .Some("match ${f.code} { Ok(b2r_value__) => b2r_value__, Err(_) => {$handler} }")
         }
-        "tryresult" if c.len()==1 => {
-            let f=lowered_fallible(mut s,c[0],env,depth+1) ?? return bad(mut s,e.start,e.end,"try result lacks supported checked failure set")
-            let t=known_type(s,e,expected)
-            if t=="Option<${f.success}>" {return .Some("(${f.code}).ok()")}
-            let result="Result<${f.success}, ::heme_rt::made::types::Malformed>"
-            if f.fail_count==1 && (t==result || typed_checked_enum(s.semantics,s.current,e.start,e.end,"std.Result<${if f.success=="String" {"str"}else{f.success.clone()}}, std.Malformed>")) {return .Some(f.code)}
-            bad(mut s,e.start,e.end,"try result representation not confirmed")
-        }
+        "tryresult" if c.len()==1 => lower_try_result(mut s,e,e,env,depth+1)
         "slice" if c.len()==1 => {
             let intr=find_intrinsic(s.semantics,s.current,e.start,e.end) ?? ""
             if intr!="str_slice" && intr!="str_slice_copy" {return bad(mut s,e.start,e.end,"unsupported checked slice intrinsic")}
@@ -3525,10 +3534,13 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     s.current_label=decl_label(s,d)
     if needs_canonical(d) {return bad(mut s,d.start,d.end,"dotted binding requires compiler canonical identity")}
     s.abstract_capability=.None
+    s.declared_failures=[]
     s.semantics.active_template=""
     s.current_is_test=d.kind=="test"
     if d.linear || d.generic_count!=0 || d.has_contracts || d.has_param_attrs || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) {return bad(mut s,d.start,d.end,"unsupported declaration contract")}
-    if d.has_needs || d.has_fails {
+    if d.has_fails && !d.has_needs {
+        s.declared_failures=declared_failure_rows(s,d) ?? return bad(mut s,d.start,d.end,"function lacks a closed checked failure contract")
+    } else if d.has_needs {
         let capability=prepare_abstract_capability(mut s,d) ?? return bad(mut s,d.start,d.end,"unsupported or absent exact abstract service contract")
         s.abstract_capability=.Some(capability)
         s.semantics.active_template=caller_identity(d.origin_file,full_name(d))
@@ -3666,6 +3678,10 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             if s.abstract_capability is .Some(cap) {
                 if ret.starts_with("&") {return bad(mut s,d.start,d.end,"abstract service borrowed result requires concrete lifetime proof")}
                 result_ty="Result<$ret, ${cap.rust_error}>"
+            } else if s.declared_failures.len()!=0 {
+                if ret.starts_with("&") {return bad(mut s,d.start,d.end,"fallible borrowed result requires checked lifetime lowering")}
+                let error=failure_set_type(mut s,s.declared_failures) ?? return bad(mut s,d.start,d.end,"unsupported checked failure payload type")
+                result_ty="Result<$ret, $error>"
             }
             let e=if ret.starts_with("&") {
                 let loan=borrowed_return(mut s,d,env,ret) ?? return bad(mut s,d.start,d.end,"returned view lacks exact checked lifetime/lender proof")
@@ -3678,7 +3694,8 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 generics="<'b2r_view>"
                 loan.code
             } else {expr(mut s,d.root ?? return .None,env,ret,0) ?? return .None}
-            let body=wrap_block(if s.abstract_capability is .Some(_) {"Ok($e)"}else{e.clone()})
+            let root=d.root ?? return .None
+            let body=wrap_block(if wraps_success(s) && !exits_control(s,root,0) {"Ok($e)"}else{e.clone()})
             if budget.allocs is .Some(limit) {
                 s.uses_rt=true
                 s.test_budgets.push(TestBudget{item:decl_label(s,d),rust_name:n.clone(),max_heap_allocs:limit})
@@ -3734,6 +3751,9 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
         if executable {s.active_declaration=.Some(d.id)}
         if nominal_clone_impl(mut s,d) is .Some(code) {rust.push(code);rust.push("\n\n")}
         else {s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason:"unsupported structural clone implementation"})}
+    }
+    if s.uses_failure_sum {
+        rust.push("#[derive(Debug)]\npub enum ${failure_sum_name(s)}<L, R> { First(L), Rest(R) }\n")
     }
     if s.test_budgets.len()!=0 || s.heap_counter_tests.len()!=0 {
         let alloc_name="B2R_TEST_COUNTING_ALLOCATOR__"
