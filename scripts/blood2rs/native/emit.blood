@@ -2609,7 +2609,9 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 s.borrowed_operand=saved
                 let a=la ?? return .None
                 let b=rb ?? return .None
-                return .Some("(|a: &$lt, b: &$lt| a ${e.text} b)(&($a), &($b))")
+                let left_value=structural_equality_value(l,env.any(|p| p.name==l.name) && !borrowed_root(s,c[0],env,0))
+                let right_value=structural_equality_value(r,env.any(|p| p.name==r.name) && !borrowed_root(s,c[1],env,0))
+                return .Some(render_structural_equality(e.text,lt,a,b,left_value,right_value))
             }
             let a=expr(mut s,c[0],env,lhs_ty,depth+1) ?? return .None
             let b=expr(mut s,c[1],env,rhs_ty,depth+1) ?? return .None
