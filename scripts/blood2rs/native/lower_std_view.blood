@@ -1,5 +1,5 @@
 /// Import authority for standard-library slot calls with value results, no
-/// returned view or ambient capability, and verified view/mut operands.
+/// returned view or ambient capability, and verified operand binders.
 /// Local failures are retained as the exact set for the fallible emitter.
 namespace heme_b2r_native
 
@@ -10,6 +10,7 @@ pub struct StdViewRule {
     pub args:Vec<str>
     pub generic_arity:u64=0
     pub mut_args:Vec<u64>=[]
+    pub move_args:Vec<u64>=[]
     pub intrinsic_total:Option<bool>=.None
     pub failures:Vec<str>=[]
     pub uses_rt:bool=false
@@ -24,6 +25,9 @@ pub struct StdViewCallSite {
 
 pub struct StdViewCallReceipt {
     pub place_args:Vec<bool>
+    pub move_types:Vec<str>
+    pub copy_moves:Vec<bool>
+    pub type_args:Vec<str>
     pub result:str
 }
 
@@ -31,13 +35,15 @@ pub fn std_view_rule(definition:str) -> Option<StdViewRule> {
     if text_rule(definition) is .Some(rule) {return .Some(rule)}
     if bytes_view_rule(definition) is .Some(rule) {return .Some(rule)}
     if numeric_parse_view_rule(definition) is .Some(rule) {return .Some(rule)}
-    vector_rule(definition)
+    if vector_rule(definition) is .Some(rule) {return .Some(rule)}
+    map_rule(definition)
 }
 
-pub fn lower_std_view(definition:str,result:str,args:Vec<str>) -> Option<str> {
+pub fn lower_std_view(definition:str,result:str,type_args:Vec<str>,args:Vec<str>) -> Option<str> {
     if lower_text(definition,args) is .Some(code) {return .Some(code)}
     if lower_bytes_view(definition,args) is .Some(code) {return .Some(code)}
-    lower_vector(definition,result,args)
+    if lower_vector(definition,result,args) is .Some(code) {return .Some(code)}
+    lower_map(definition,result,type_args,args)
 }
 
 pub fn std_view_call_key(file:str,who:str,start:u64,end:u64,definition:str) -> str {
@@ -51,6 +57,29 @@ priv fn instantiated_type(pattern:str,args:Vec<str>) -> str {
     let result=pattern.clone()
     for i in 0..args.len() {result=std.text.replace(result,"{$i}",args[i])}
     result
+}
+
+/// Optimizations may renumber CFG operations. A renumbered dispatch needs
+/// a place-use witness in both graphs; never infer a missing op ID by span.
+priv fn typed_call_use_agrees(ix:SemanticIndex,t:Semantic) -> bool {
+    let graph=ix.place_graphs.get_view(place_graph_key(t.file,t.caller,t.body,"typed")) ?? return false
+    let op=t.operation ?? return false
+    let result=t.result_temp ?? return false
+    if graph.facts_complete is .Some(_) || op>=graph.op_count || result>=graph.temp_count {return false}
+    let witnessed=false
+    for i in 0..t.arg_types.len() {
+        if t.arg_places[i] is .Some(place) {
+            let id=t.arg_uses[i] ?? return false
+            if place>=graph.place_count || id>=graph.use_count {return false}
+            let u=graph.uses[id]
+            if u.place!=place || u.consumer_op!=op || u.how!=t.modes[i] || u.release is .Some(_) {return false}
+            witnessed=true
+        } else {
+            let temp=t.arg_temps[i] ?? return false
+            if temp>=graph.temp_count || t.arg_uses[i] is .Some(_) {return false}
+        }
+    }
+    witnessed
 }
 
 /// A display name selects a candidate only. At import require a unique exact
@@ -71,8 +100,9 @@ priv fn checked_std_view_call(ix:SemanticIndex,file:str,who:str,start:u64,end:u6
     }
     let checked=c ?? return .None
     let typed=t ?? return .None
-    if !local_loan_same_op(typed,checked) || checked.status!="exact" || checked.member is .Some(_) || checked.expr_id is .None ||
+    if !same_typed_checked_operation_data(typed,checked) || checked.status!="exact" || checked.member is .Some(_) || checked.expr_id is .None ||
        checked.arg_count!=.Some(rule.args.len()) {return .None}
+    if typed.operation!=checked.operation && !typed_call_use_agrees(ix,typed) {return .None}
     let concrete=checked.type_args.clone() ?? []
     if concrete.len()!=rule.generic_arity || (typed.type_args.clone() ?? [])!=concrete ||
        checked.ty!=instantiated_type(rule.result,concrete) {return .None}
@@ -99,33 +129,51 @@ priv fn checked_std_view_call(ix:SemanticIndex,file:str,who:str,start:u64,end:u6
     let result=checked.result_temp ?? return .None
     if op>=graph.op_count || result>=graph.temp_count {return .None}
     let seen=Set.new<u64>()
+    let place_args:Vec<bool>=[]
+    let move_types:Vec<str>=[]
+    let copy_moves:Vec<bool>=[]
     for i in 0..rule.args.len() {
         let required=instantiated_type(rule.args[i],concrete)
         let actual=checked.arg_types[i]
         let writable=rule.mut_args.any(|m| m==i)
-        let mode=if writable {"mut"}else{"view"}
-        if (actual!=required && !(required=="str" && actual=="view str")) || checked.modes[i]!=mode ||
+        let moving=rule.move_args.any(|m| m==i)
+        if writable && moving {return .None}
+        let mode=if moving {"move"}else if writable {"mut"}else{"view"}
+        if (actual!=required && !(required=="str" && actual=="view str" && mode=="view")) || checked.modes[i]!=mode ||
            checked.arg_lent[i]!=.Some(false) || checked.arg_changes[i] is .None ||
            !writable && checked.arg_changes[i]!=.Some(0u64) {return .None}
+        let release=checked.releases[i]
         if checked.arg_places[i] is .Some(place) {
             let use_id=checked.arg_uses[i] ?? return .None
-            if place>=graph.place_count || use_id>=graph.use_count || !seen.insert(use_id) || checked.releases[i]!="read" {return .None}
+            if place>=graph.place_count || use_id>=graph.use_count || !seen.insert(use_id) {return .None}
+            if moving && release!="take" && release!="copy" || !moving && release!="read" {return .None}
             let u=graph.uses[use_id]
-            if u.place!=place || u.consumer_op!=op || u.how!=mode || u.release!=.Some("read") {return .None}
+            if u.place!=place || u.consumer_op!=op || u.how!=mode || u.release!=.Some(release.clone()) {return .None}
         } else {
             let temp=checked.arg_temps[i] ?? return .None
-            if writable || temp>=graph.temp_count || checked.arg_uses[i] is .Some(_) || checked.releases[i]!="" || checked.arg_transient[i]!=.Some(true) {return .None}
+            if writable || temp>=graph.temp_count || checked.arg_uses[i] is .Some(_) || release!="" || checked.arg_transient[i]!=.Some(!moving) {return .None}
         }
+        place_args.push(!moving && checked.arg_places[i] is .Some(_))
+        move_types.push(if moving {actual.clone()}else{""})
+        copy_moves.push(moving && release=="copy")
     }
     for u in graph.uses {if u.consumer_op==op && !seen.contains(u.id) {return .None}}
-    .Some(StdViewCallReceipt{place_args:[p is .Some(_) for p in checked.arg_places],result:checked.ty.clone()})
+    .Some(StdViewCallReceipt{place_args,move_types,copy_moves,type_args:concrete,result:checked.ty.clone()})
 }
 
 /// Only closed source declarations make their call records actionable.
 /// Typed-only generic definitions are not mistaken for missing closed Access.
-pub fn import_std_view_calls(file:str,mut ix:SemanticIndex) -> Option<StdViewCallSite> {
+pub fn import_std_view_calls(source:heme_b2r_wire.SurfaceReport,bias:u64,mut ix:SemanticIndex) -> Option<StdViewCallSite> {
+    let file=source.file
+    let calls=Set.new<(u64,u64)>()
+    for e in source.expressions {
+        if e.kind=="call" || e.kind=="dotcall" {let _=calls.insert((e.start+bias,e.end+bias))}
+    }
     for site in ix.pending_std_view_calls {
-        if !ix.callers.contains(caller_identity(file,site.caller)) {continue}
+        // Defaults and other compiler-created operations can share the span
+        // of a non-call expression. Their authority belongs to that construct,
+        // not to a direct call synthesized from their operation span.
+        if !calls.contains((site.start,site.end)) || !ix.callers.contains(caller_identity(file,site.caller)) {continue}
         let key=std_view_call_key(file,site.caller,site.start,site.end,site.definition)
         if ix.std_view_calls.get_view(key) is .Some(_) {continue}
         let rule=std_view_rule(site.definition) ?? return .Some(site.clone())
