@@ -248,7 +248,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     for b in f.blocks {
         out.push("        ${b.id} => { // ${rust_bir_quote(b.label)}\n")
         for inst in b.insts {
-            if inst.origin is .Some { out.push("            // ${rust_bir_quote(rust_bir_site(u, inst.origin))}\n") }
+            rust_bir_emit_origin_note(mut out, u, inst.origin)
             rust_bir_emit_inst(mut out, mut work, prog, f, u, inst)?
         }
         match b.term {

@@ -3,6 +3,15 @@ namespace blood.drive;
 
 priv const RUST_BIR_MODULE_BYTES: u64 = 262144u64
 
+/// The enclosing function comment names the file and function. Keep the instruction's
+/// own line/column (or unresolved origin id) without repeating the full label on every line.
+priv fn rust_bir_emit_origin_note(mut out: str, u: RustBirUnit, origin: Option<u32>) {
+    let .Some(id) = origin else { return }
+    let (line, col) = compiler.profile_origin_loc(u.source, origin)
+    if line == 0 { out.push("            // BIR origin $id\n") }
+    else { out.push("            // Blood $line:$col\n") }
+}
+
 priv struct RustBirModules {
     parts: Vec<str> = []
     current: str = ""
