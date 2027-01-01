@@ -2549,9 +2549,13 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
         "field" if c.len()==1 => {
             if const_conflict(s.semantics,s.current,e.start,e.end) {return bad(mut s,e.start,e.end,"conflicting checked constant identities")}
             if find_constant(s.semantics,s.current,e.start,e.end) is .Some(name) {return constant_expr(mut s,e,name)}
-            if e.name=="len" && find_intrinsic(s.semantics,s.current,e.start,e.end)==.Some("str_len") {
+            if s.semantics.length_properties.contains(length_property_key(s.current_file,s.current,e.start,e.end)) {
                 let v=expr(mut s,c[0],env,"",depth+1) ?? return .None
                 return .Some("(($v).len() as u64)")
+            }
+            let receiver=s.source.expressions[c[0]]
+            if find_type(s.semantics,s.current,receiver.start,receiver.end) is .Some(raw) && collection_without_rust_fields(raw) {
+                return bad(mut s,e.start,e.end,"collection property lacks an exact checked Rust projection")
             }
             let full=cname(s,id) ?? ""
             let ft=known_type(s,e,expected)

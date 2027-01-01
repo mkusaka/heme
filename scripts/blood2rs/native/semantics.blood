@@ -67,6 +67,7 @@ pub struct LocalFact {
     pub mode:str
 }
 pub struct SemanticIndex {
+    pub length_properties:Set<str>=Set.new<str>()
     pub rows: Map<u64, Vec<Semantic>> = Map.new<u64, Vec<Semantic>>()
     pub callers: Set<str> = Set.new<str>()
     pub isolate_body_import: bool = false
@@ -665,6 +666,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
         }
     }
     index_failure_terms(doc,source,src,bias,mut ix)
+    retain_length_properties(doc,source,bias,mut ix)
     true
 }
 pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {

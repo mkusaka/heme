@@ -1,0 +1,10 @@
+namespace collection_lengths
+
+pub fn text_bytes(s: str) -> u64 { s.len }
+pub fn slice_items(v: [u16]) -> u64 { v.len }
+pub fn fixed_items(v: [u16; 3]) -> u64 { v.len }
+
+pub struct HasLength { pub len: u64 }
+pub fn nominal_field(v: HasLength) -> u64 { v.len }
+
+pub fn main() -> u8 { 0u8 }
