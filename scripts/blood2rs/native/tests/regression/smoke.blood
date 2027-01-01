@@ -1,0 +1,31 @@
+namespace heme_b2r_regression
+
+fn require_zero(out: std.sys.BytesOutput, label: str) fails {Fault} {
+    require(status(out)?==0u8,"$label: ${stderr(out)}")?
+}
+fn stdout(out: std.sys.BytesOutput) -> str fails {Fault} {
+    std.bytes.to_str(out.stdout.view_of()) ?? fail problem("child stdout is not UTF-8")
+}
+fn check_smoke(native: str, blood: str, rustc: str, work: str, name: str, expected: str) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {Fault} {
+    let cwd = "$work/$name"
+    let blood_exe = "$cwd/original"
+    let rust_exe = "$cwd/translated"
+    let generated = "$cwd/generated.rs"
+    let library = "$cwd/libconverted.rlib"
+    require_zero(run(blood,["build","--offline","--dev","--db","$cwd/db","-o",blood_exe.clone()],cwd)?,"$name: build original Blood")?
+    let original = run(blood_exe,[],cwd)?
+    require_zero(original,"$name: run original Blood")?
+    require(stdout(original)?==expected && original.stderr.len()==0u64,"$name: original Blood output differs")?
+
+    require_zero(run(native,["$cwd/program.blood","$cwd/syntax.json","$cwd/facts.json",generated.clone(),"$name.answer"],cwd)?,"$name: generate Rust from actual reports")?
+    require_zero(run(rustc,["--edition=2024","--crate-name=converted","--crate-type=rlib",generated,"-o",library.clone()],cwd)?,"$name: compile unmodified generated Rust")?
+    require_zero(run(rustc,["--edition=2024","--extern","converted=$library","$work/driver.rs","-o",rust_exe.clone()],cwd)?,"$name: link comparison driver")?
+    let converted = run(rust_exe,[],cwd)?
+    require_zero(converted,"$name: run generated Rust")?
+    require(stdout(converted)?==stdout(original)? && converted.stderr.len()==0u64,"$name: generated Rust stdout/stderr differs from Blood")?
+    std.sys.Stdio.eprintln("ok: $name: Blood stdout == generated Rust stdout (${std.text.trim(expected)})")
+}
+fn smoke_suite(native: str, blood: str, rustc: str, work: str) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {Fault} {
+    check_smoke(native,blood,rustc,work,"arithmetic","4400\n")?
+    check_smoke(native,blood,rustc,work,"branches","2273\n")?
+}
