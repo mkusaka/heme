@@ -1,0 +1,438 @@
+diff --git a/emit.blood b/emit.blood
+index a0795d641c2717dd557199652cacd906dae846fa..d877af682615a262313a9ad29d5605fa01d64f1b 100644
+--- a/emit.blood
++++ b/emit.blood
+@@ -711,6 +711,12 @@ priv fn constant_expr(mut s:State,e:heme_b2r_wire.ExprRow,name:str) -> Option<st
+     let id=chosen ?? return bad(mut s,e.start,e.end,"checked constant target not present in dependency closure $name")
+     let d=s.source.declarations[id].clone()
+     if d.kind!="const" {return bad(mut s,e.start,e.end,"checked constant disagrees with declaration $name")}
++    if d.ret is .Some(tid) {
++        let st=s.source.types[tid]
++        if st.kind=="path" && st.name=="str" {
++            return bad(mut s,e.start,e.end,"static text constant reference requires separate exact ownership lowering")
++        }
++    }
+     if d.ret is .Some(tid) {
+         let t=s.source.types[tid].clone()
+         if t.kind=="array" && t.children.len()==1 {
+@@ -750,7 +756,16 @@ priv fn path_expr(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, exp
+     }
+     if const_conflict(s.semantics,s.current,e.start,e.end) {return bad(mut s,e.start,e.end,"conflicting checked constant identities")}
+     if find_constant(s.semantics,s.current,e.start,e.end) is .Some(name) {return constant_expr(mut s,e,name)}
+-    if lookup_source(s,e.name) is .Some(_) { return require(mut s,e.name) }
++    if lookup_source(s,e.name) is .Some(i) {
++        let source_decl=s.source.declarations[i]
++        if source_decl.kind=="const" && source_decl.ret is .Some(tid) {
++            let st=s.source.types[tid]
++            if st.kind=="path" && st.name=="str" {
++                return bad(mut s,e.start,e.end,"unresolved static text constant reference lacks exact ownership")
++            }
++        }
++        return require(mut s,e.name)
++    }
+     if last_dot(e.name) is .Some(off) {
+         let owner=e.name[0..off].clone()
+         let member=e.name[(off+1)..e.name.len()].clone()
+@@ -1909,6 +1924,33 @@ priv fn closed_default(mut s:State,owner:heme_b2r_wire.Decl,id:u64,ty:str,depth:
+     }
+     .None
+ }
++/// The actual sibling constant currently has an unsigned scalar literal.
++/// Parse only explicit decimal/hex u64 source and refuse overflow/malformed
++/// separators, not arbitrary Rust spelling or a reconstructed default.
++priv fn source_u64_literal(text:str) -> Option<u64> {
++    let token=if text.ends_with("u64") {text[0..text.len()-3].clone()}else{text.clone()}
++    let radix=if token.starts_with("0x") {16u64}else{10u64}
++    let first=if radix==16 {2u64}else{0u64}
++    let seen=false
++    let previous_digit=false
++    let value=0u64
++    for i in first..token.len() {
++        let b=token.byte(i)
++        if b=='_' {
++            if !previous_digit || i+1>=token.len() {return .None}
++            previous_digit=false
++        } else {
++            let digit=if b>='0' && b<='9' {(b-'0').to_u64()}
++                else if b>='a' && b<='f' {(b-'a').to_u64()+10}
++                else if b>='A' && b<='F' {(b-'A').to_u64()+10}
++                else {return .None}
++            if digit>=radix || value>(18446744073709551615u64-digit)/radix {return .None}
++            value=value*radix+digit
++            seen=true;previous_digit=true
++        }
++    }
++    if seen && previous_digit {.Some(value)}else{.None}
++}
+ priv fn checked_constant_field_default(mut s:State,owner:heme_b2r_wire.Decl,f:heme_b2r_wire.Field,e:heme_b2r_wire.ExprRow,ty:str) -> Option<str> {
+     if !integer(ty) && ty!="bool" || e.kind!="path" && e.kind!="field" {return .None}
+     let h=checked_nominal_header(s.semantics,owner.origin_file,full_name(owner),owner.origin_start,owner.origin_end) ?? return .None
+@@ -1921,7 +1963,17 @@ priv fn checked_constant_field_default(mut s:State,owner:heme_b2r_wire.Decl,f:he
+     }
+     let target=path ?? return .None
+     if target.kind!="const" || target.slots.len()!=1 {return .None}
+-    let i=lookup_exact(s,target.name) ?? return .None
++    let same_scope=lookup_exact(s,target.name)
++    let i=if same_scope is .Some(id) {id}else{
++        if ty!="u64" || owner.kind!="struct" || e.kind!="path" ||
++            !checked_scalar_const_source(s.semantics,owner.origin_file,e.start,e.end,e.name) {
++            return bad(mut s,e.start,e.end,"sibling const default requires exact physical u64 source path")
++        }
++        let anchor=checked_contract_const_anchor(s.semantics,owner.origin_file,full_name(owner),target.name,target.slots[0]) ??
++            return bad(mut s,e.start,e.end,"sibling const default requires unique exact Contract slot anchor")
++        lookup_anchored(s,target.name,anchor,"const") ??
++            return bad(mut s,e.start,e.end,"sibling const default target source anchor not present")
++    }
+     let d=s.source.declarations[i].clone()
+     if d.kind!="const" || d.has_needs || d.has_fails || d.linear {return .None}
+     let receipt=checked_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end,"const") ?? return .None
+@@ -1929,6 +1981,22 @@ priv fn checked_constant_field_default(mut s:State,owner:heme_b2r_wire.Decl,f:he
+     let written=cname(s,e.id) ?? return .None
+     if written!=d.name && written!=full_name(d) {return .None}
+     if rust_ty_in(mut s,d,d.ret ?? return .None)!=.Some(ty.clone()) {return .None}
++    if same_scope is .None {
++        if d.origin_file==owner.origin_file || !d.private_item || receipt.params.len()!=0 ||
++            receipt.needs.len()!=0 || receipt.fails.len()!=0 {
++            return bad(mut s,e.start,e.end,"sibling const default requires exact private effect-free const header")
++        }
++        let root=d.root ?? return bad(mut s,e.start,e.end,"sibling const default target literal absent")
++        if root>=s.source.expressions.len() {return .None}
++        let literal=s.source.expressions[root]
++        if literal.kind!="lit" || !checked_scalar_const_source(s.semantics,d.origin_file,literal.start,literal.end,literal.text) {
++            return bad(mut s,e.start,e.end,"sibling const default target physical literal absent")
++        }
++        let bits=source_u64_literal(literal.text) ?? return bad(mut s,e.start,e.end,"sibling const default target literal invalid u64")
++        if exact_checked_u64_constant(s.semantics,d.origin_file,full_name(d),literal.start,literal.end)!=.Some(bits) {
++            return bad(mut s,e.start,e.end,"sibling const default requires complete exact one-op typed and checked literal")
++        }
++    }
+     enqueue(mut s,i)
+     rust_name(s,d)
+ }
+@@ -2956,14 +3024,38 @@ priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str) -> Option<str> {
+     s.uses_rt=true
+     .Some(out)
+ }
+-priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool) -> Option<str> {
++/// A written enum field default is not Rust Default. For declaration-only
++/// use, retain the field and prove the exact unsigned literal from the source
++/// and compiler nominal Contract. Omitted constructor fields still refuse
++/// below until their actual checked insertion is separately supported.
++priv fn enum_unsigned_default_decl(s:State,owner:heme_b2r_wire.Decl,variant:str,f:heme_b2r_wire.Field,ty:str) -> bool {
++    if owner.kind!="enum" || variant=="" || f.has_attrs || f.private_field {return false}
++    let cap=match ty {"u8"=>255u64,"u16"=>65535u64,"u32"=>4294967295u64,"u64"=>18446744073709551615u64,_=>return false}
++    let header=checked_nominal_header(s.semantics,owner.origin_file,full_name(owner),owner.origin_start,owner.origin_end) ?? return false
++    if header.kind!="enum" {return false}
++    let actual_variants=header.variants.filter(|v| v.name==variant && !v.private_variant)
++    if actual_variants.len()!=1 {return false}
++    let written=actual_variants[0].fields.filter(|x| x.name==f.name && !x.private_field)
++    if written.len()!=1 {return false}
++    let checked=written[0]
++    if !contract_type_matches(s,f.ty,checked.ty,0) || checked.ty!=ty {return false}
++    let value=header.unsigned_literal_defaults.get_cloned(checked.default_value ?? return false) ?? return false
++    if value>cap {return false}
++    let i=f.default_value ?? return false
++    if i>=s.source.expressions.len() {return false}
++    let e=s.source.expressions[i]
++    if e.kind!="lit" || e.start<f.start || e.end>f.end || e.start>=e.end || e.start<owner.start || e.end>owner.end {return false}
++    checked_enum_default_source(s.semantics,owner.origin_file,e.start,e.end,e.text) && (e.text=="$value" || e.text=="${value}$ty")
++}
++priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool, variant:str="") -> Option<str> {
+     let parts:Vec<str>=[]
+     for f in fs {
+         let n=ident(f.name) ?? return .None
+         let t=rust_ty(mut s,f.ty,0) ?? return .None
+         if f.default_value is .Some(_) {
+-            if !public_fields {return bad(mut s,owner.start,owner.end,"enum field default unsupported")}
+-            let _=field_default(mut s,owner,f,t) ?? return .None
++            if !public_fields {
++                if !enum_unsigned_default_decl(s,owner,variant,f,t) {return bad(mut s,owner.start,owner.end,"enum field default lacks exact unsigned literal Contract")}
++            } else {let _=field_default(mut s,owner,f,t) ?? return .None}
+         }
+         let prefix=if public_fields { if f.private_field {"pub(crate) "} else {"pub "} } else {""}
+         let docs=rust_docs(f.doc_lines)
+@@ -3274,7 +3366,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
+                     for f in v.fields {ts.push("${rust_docs(f.doc_lines)}${rust_ty_in(mut s,d,f.ty) ?? return .None}")}
+                     vars.push("$docs$name(${join(ts,", ")})")
+                 } else {
+-                    let f=fields(mut s,d,v.fields,false) ?? return .None
++                    let f=fields(mut s,d,v.fields,false,v.name) ?? return .None
+                     // Rust enum fields cannot carry pub.
+                     vars.push("$docs$name {\n$f\n}")
+                 }
+@@ -3284,6 +3376,29 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
+         "const" => {
+             let t=rust_ty(mut s,d.ret ?? return .None,0) ?? return .None
+             let root=d.root ?? return .None
++            // Source immutable direct text constant: Rust cannot allocate
++            // a String in a constant. Only the actual checked single text
++            // literal with an exact simple physical source token can use
++            // static string storage. Reference ownership remains refused.
++            if t=="String" {
++                let e=s.source.expressions[root]
++                if e.kind!="lit" || e.text.len()<2 || e.text.byte(0)!=34u8 ||
++                    e.text.byte(e.text.len()-1)!=34u8 ||
++                    !checked_scalar_const_source(s.semantics,d.origin_file,e.start,e.end,e.text) {
++                    return bad(mut s,d.start,d.end,"static text const requires exact physical simple literal")
++                }
++                let source_text=e.text[1..e.text.len()-1].clone()
++                for i in 0..source_text.len() {
++                    let b=source_text.byte(i)
++                    if b==34u8 || b==36u8 || b==92u8 || (b<32u8 && b!=10u8 && b!=13u8 && b!=9u8) {
++                        return bad(mut s,e.start,e.end,"static text const escapes/interpolation require separate checked lowering")
++                    }
++                }
++                let value=exact_checked_text_constant(s.semantics,d.origin_file,full_name(d),e.start,e.end) ??
++                    return bad(mut s,e.start,e.end,"static text const needs exact typed+checked complete text literal")
++                if value!=source_text {return bad(mut s,e.start,e.end,"static text const compiler decoded bytes differ")}
++                return .Some("$vis const $n: &'static str = ${quoted(value)};")
++            }
+             // Source immutable literal text arrays require static Rust
+             // string slices, not impossible const heap-owned String values.
+             if t.starts_with("[String;") && t.ends_with("]") {
+diff --git a/semantics.blood b/semantics.blood
+index 32ce795085ac902eb90461692848acc51780348e..13bfa92453e24fa9b9af6fa52054ec73411256cd 100644
+--- a/semantics.blood
++++ b/semantics.blood
+@@ -66,6 +66,7 @@ pub struct SemanticIndex {
+     pub count: u64 = 0
+     pub targets: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
+     pub contract_types: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
++    pub contract_slots: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
+     pub closure_locals: Map<str,Vec<LocalFact>> = Map.new<str,Vec<LocalFact>>()
+     /// Present only in the explicit compiler Contract projection. Old v23
+     /// reports never synthesize service, effect or returned-view authority.
+@@ -76,6 +77,9 @@ pub struct SemanticIndex {
+     /// Actual closed lifetime ownership, retained only for source view returns.
+     pub view_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
+     pub nominal_headers: Map<str,NominalHeader> = Map.new<str,NominalHeader>()
++    pub enum_default_source_literals: Set<str> = Set.new<str>()
++    pub scalar_const_source_tokens: Set<str> = Set.new<str>()
++    pub scalar_const_checked_bodies: Set<str> = Set.new<str>()
+     /// Open templates are never members of callers/closed Access.
+     pub open_templates: Map<str,OpenTemplateReceipt> = Map.new<str,OpenTemplateReceipt>()
+     pub template_effects: Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
+@@ -199,7 +203,7 @@ priv fn load_targets(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
+     for item in items.view_of() {
+         let provenance=jstr(item,"provenance")
+         if (provenance!="typed_slot" && provenance!="contract_slot") || jstr(item,"status")!="item_anchor" {continue}
+-        if provenance=="contract_slot" && jstr(item,"kind")!="struct" && jstr(item,"kind")!="enum" {continue}
++        if provenance=="contract_slot" && jstr(item,"kind")!="struct" && jstr(item,"kind")!="enum" && jstr(item,"kind")!="const" {continue}
+         let who=jstr(item,"caller")
+         let name=jstr(item,"name")
+         let kind=jstr(item,"kind")
+@@ -213,6 +217,7 @@ priv fn load_targets(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
+         if anchor.kind=="struct" || anchor.kind=="enum" {
+             ix.contract_types.push_entry(key.clone(),anchor.clone())
+         }
++        if provenance=="contract_slot" {ix.contract_slots.push_entry(key.clone(),anchor.clone())}
+         if provenance=="typed_slot" {ix.targets.push_entry(key,anchor)}
+     }
+     true
+@@ -373,10 +378,60 @@ priv fn valid_value_checked_bodies(doc:std.json.Value,file:str,src:str) -> bool
+     }
+     true
+ }
++/// Bind a parser-reported default to its exact original physical source
++/// token before the workspace merger rebases expression coordinates.
++/// Unsupported defaults are not added to this proof set (old refusals
++/// remain); later declaration-only admission requires the exact key.
++priv fn enum_default_source_key(file:str,a:u64,b:u64,text:str) -> str {"${file.len()}:$file:$a:$b:${text.len()}:$text"}
++pub fn checked_enum_default_source(ix:SemanticIndex,file:str,a:u64,b:u64,text:str) -> bool {
++    ix.enum_default_source_literals.contains(enum_default_source_key(file,a,b,text))
++}
++priv fn load_enum_default_sources(source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) {
++    for d in source.declarations {
++        if d.kind!="enum" {continue}
++        for v in d.variants {for f in v.fields {
++            let id=f.default_value ?? continue
++            if id>=source.expressions.len() {continue}
++            let e=source.expressions[id]
++            if e.kind!="lit" || e.start>=e.end || e.start<f.start || e.end>f.end || e.start<d.start || e.end>d.end || e.end>src.len() ||
++                !valid_boundary(src,e.start) || !valid_boundary(src,e.end) || src[e.start..e.end]!=e.text {continue}
++            ix.enum_default_source_literals.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,e.text))
++        }}
++    }
++}
++/// Exact physical source token for the narrow sibling-private const default.
++/// A parser string or a display name alone cannot authorize a new reference.
++pub fn checked_scalar_const_source(ix:SemanticIndex,file:str,a:u64,b:u64,text:str) -> bool {
++    ix.scalar_const_source_tokens.contains(enum_default_source_key(file,a,b,text))
++}
++priv fn load_scalar_const_sources(source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) {
++    for d in source.declarations {
++        if d.kind=="struct" {
++            for f in d.fields {
++                let id=f.default_value ?? continue
++                if id>=source.expressions.len() {continue}
++                let e=source.expressions[id]
++                if e.kind!="path" || e.start>=e.end || e.start<f.start || e.end>f.end ||
++                    e.start<d.start || e.end>d.end || e.end>src.len() || !valid_boundary(src,e.start) ||
++                    !valid_boundary(src,e.end) || src[e.start..e.end]!=e.name {continue}
++                ix.scalar_const_source_tokens.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,e.name))
++            }
++        } else if d.kind=="const" {
++            let id=d.root ?? continue
++            if id>=source.expressions.len() {continue}
++            let e=source.expressions[id]
++            if e.kind!="lit" || e.start>=e.end || e.start<d.start || e.end>d.end || e.end>src.len() ||
++                !valid_boundary(src,e.start) || !valid_boundary(src,e.end) || src[e.start..e.end]!=e.text {continue}
++            ix.scalar_const_source_tokens.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,e.text))
++        }
++    }
++}
+ pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+     if jnum(doc,"version")!=.Some(1u64) || jnum(doc,"schema")!=.Some(2u64) {return false}
+     if jstr(doc,"compiler_sha")!="c3b7430d145ebedb7248e0b92a86780d14c8c211" {return false}
+     if jstr(doc,"source_sha256")!=source.source_sha256 || jstr(doc,"source_file")!=source.file || src.len()!=source.source_bytes {return false}
++    load_enum_default_sources(source,src,bias,mut ix)
++    load_scalar_const_sources(source,src,bias,mut ix)
+     if !valid_value_checked_bodies(doc,source.file,src) {return false}
+     if !load_rows(doc,"expressions",source.file,src,bias,mut ix) || !load_rows(doc,"calls",source.file,src,bias,mut ix) {return false}
+     if !load_targets(doc,source.file,mut ix) || !load_closure_locals(doc,source.file,mut ix) || !load_headers(doc,source.file,src,mut ix) || !load_closed_effects(doc,source.file,src,bias,mut ix) || !load_place_graphs(doc,source.file,src,bias,mut ix) || !load_nominal_headers(doc,source.file,src,mut ix) || !load_open_templates(doc,source,src,bias,mut ix) {return false}
+@@ -385,6 +440,18 @@ pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,sr
+     for item in items.view_of() {
+         let who=jstr(item,"caller")
+         if who=="" {return false}
++        let const_matches=0u64
++        for d in source.declarations {
++            if d.kind=="const" && !needs_canonical(d) && full_name(d)==who {const_matches+=1}
++        }
++        if const_matches>1 {return false}
++        if const_matches==1 {
++            if (try std.json.decode<NativeOwnership>(std.json.encode(item))).ok() is .Some(own) {
++                if own.caller==who && own.loans.len()==0 && own.drops.len()==0 {
++                    let _=ix.scalar_const_checked_bodies.insert(caller_identity(source.file,who))
++                }
++            }
++        }
+         // A compiler-generated derive/member may have its own checked body.
+         // It does not authorize an unrelated source declaration. Bind only
+         // exact parsed function identities in this verified source file.
+@@ -729,6 +796,69 @@ pub fn literal_bits(ix:SemanticIndex,full:str,start:u64,end:u64,ty:str) -> BitsL
+     }
+     result
+ }
++/// Scalar constant authority: one typed and one actual checked literal,
++/// identical exact source/ExprId/OpId/value, and complete one-op graphs.
++pub fn exact_checked_u64_constant(ix:SemanticIndex,file:str,who:str,start:u64,end:u64) -> Option<u64> {
++    if !ix.scalar_const_checked_bodies.contains(caller_identity(file,who)) {return .None}
++    let body="$who#cfg"
++    let typed=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return .None
++    let checked=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return .None
++    if typed.facts_complete is .Some(_) || checked.facts_complete!=.Some(true) {return .None}
++    for g in [typed.clone(),checked.clone()] {
++        if g.op_count!=1 || g.block_count!=1 || g.temp_count!=1 || g.locals.len()!=0 ||
++            g.paths.len()!=0 || g.places.len()!=0 || g.uses.len()!=0 || g.transfers.len()!=0 {return .None}
++    }
++    let rows=ix.rows.get_view(start) ?? return .None
++    let value:Option<u64>=.None
++    let expr:Option<u64>=.None
++    let nt=0u64
++    let nc=0u64
++    for r in rows {
++        if r.end!=end || r.file!=file || r.caller!=who || r.kind!="literal" {continue}
++        if r.status!="exact" || r.ty!="u64" || r.body!=body || r.operation!=.Some(0u64) ||
++            r.result_temp!=.Some(0u64) || r.arg_types.len()!=0 {return .None}
++        let v=r.literal_bits ?? return .None
++        let i=r.expr_id ?? return .None
++        if (value is .Some(old) && old!=v) || (expr is .Some(old) && old!=i) {return .None}
++        value=.Some(v);expr=.Some(i)
++        if r.phase=="typed" {nt+=1}
++        else if r.phase=="checked" {nc+=1}
++        else {return .None}
++    }
++    if nt==1 && nc==1 {value}else{.None}
++}
++/// Retain a pure immutable text constant only from the exact complete
++/// one-op typed and checked graphs, separate const empty-ownership
++/// receipt and identical actual decoded compiler text (never guessed escapes).
++pub fn exact_checked_text_constant(ix:SemanticIndex,file:str,who:str,start:u64,end:u64) -> Option<str> {
++    if !ix.scalar_const_checked_bodies.contains(caller_identity(file,who)) {return .None}
++    let body="$who#cfg"
++    let typed=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return .None
++    let checked=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return .None
++    if typed.facts_complete is .Some(_) || checked.facts_complete!=.Some(true) {return .None}
++    for g in [typed.clone(),checked.clone()] {
++        if g.op_count!=1 || g.block_count!=1 || g.temp_count!=1 || g.locals.len()!=0 ||
++            g.paths.len()!=0 || g.places.len()!=0 || g.uses.len()!=0 || g.transfers.len()!=0 {return .None}
++    }
++    let rows=ix.rows.get_view(start) ?? return .None
++    let value:Option<str>=.None
++    let expr:Option<u64>=.None
++    let nt=0u64
++    let nc=0u64
++    for r in rows {
++        if r.end!=end || r.file!=file || r.caller!=who || r.kind!="text" {continue}
++        if r.status!="exact" || r.ty!="str" || r.body!=body || r.operation!=.Some(0u64) ||
++            r.result_temp!=.Some(0u64) || r.arg_types.len()!=0 {return .None}
++        let v=r.literal_text ?? return .None
++        let i=r.expr_id ?? return .None
++        if (value is .Some(old) && old!=v) || (expr is .Some(old) && old!=i) {return .None}
++        value=.Some(v.clone());expr=.Some(i)
++        if r.phase=="typed" {nt+=1}
++        else if r.phase=="checked" {nc+=1}
++        else {return .None}
++    }
++    if nt==1 && nc==1 {value}else{.None}
++}
+ pub fn has_checked_body(ix: SemanticIndex, full: str, file:str) -> bool {
+     ix.callers.contains(caller_identity(file,full))
+ }
+@@ -880,6 +1010,19 @@ pub fn type_anchor(ix:SemanticIndex,file:str,who:str,symbol:str) -> TargetResolu
+     }
+     out
+ }
++/// Contract slots and body typed slots are distinct namespaces. A
++/// sibling-private constant must be authorized by the actual one-hop
++/// Contract default path AND its exact source item anchor at the same slot.
++pub fn checked_contract_const_anchor(ix:SemanticIndex,file:str,who:str,name:str,slot:u64) -> Option<TargetAnchor> {
++    let as_=ix.contract_slots.get_view(caller_identity(file,who)) ?? return .None
++    let found:Option<TargetAnchor>=.None
++    for a in as_ {
++        if a.slot!=slot {continue}
++        if a.kind!="const" || a.name!=name || found is .Some(_) {return .None}
++        found=.Some(a.clone())
++    }
++    found
++}
+ priv fn closure_identity(file:str,who:str,body:str) -> str {"${caller_identity(file,who).len()}:${caller_identity(file,who)}$body"}
+ priv fn load_closure_locals(doc:std.json.Value,file:str,mut ix:SemanticIndex,template_owner:str="") -> bool {
+     let value=(try doc.get("declarations")).ok() ?? return false
+@@ -1581,7 +1724,7 @@ priv fn load_place_graphs(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:Se
+ 
+ pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None}
+ pub struct NominalVariant {pub name:str,pub private_variant:bool,pub fields:Vec<NominalField>}
+-pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>()}
++pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub unsigned_literal_defaults:Map<u64,u64> = Map.new<u64,u64>()}
+ priv fn nominal_fields(v:std.json.Value) -> Option<Vec<NominalField>> {
+     let rows=json_members(v,"fields") ?? return .None
+     let out:Vec<NominalField>=[]
+@@ -1622,10 +1765,18 @@ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:Semantic
+         }
+         if !ok {continue}
+         let defaults=Map.new<u64,HeaderPath>()
++        let unsigned_defaults=Map.new<u64,u64>()
+         let values=json_members(row,"values") ?? return false
+         for i in 0..values.len() {
+             let value=values[i]
+             if jnum(value,"id")!=.Some(i) {return false}
++            // Retain actual scalar default value rows only; a missing or
++            // unsupported value remains outside the proven subset.
++            if jstr(value,"kind")=="int" && jnum(value,"high")==.Some(0u64) {
++                if json_members(value,"children") is .Some(children) && children.len()==0 && jnum(value,"bits") is .Some(bits) {
++                    let _=unsigned_defaults.put(i,bits)
++                }
++            }
+             if jstr(value,"kind")!="const" {continue}
+             let raw=(try value.get("path")).ok() ?? continue
+             let path=decode_header_path(raw) ?? continue
+@@ -1635,7 +1786,7 @@ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:Semantic
+         for v in vs {for f in v.fields {if f.default_value is .Some(i) && i>=values.len() {return false}}}
+         let key=caller_identity(file,who)
+         if ix.nominal_headers.get_view(key) is .Some(_) {return false}
+-        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,const_defaults:defaults})
++        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,const_defaults:defaults,unsigned_literal_defaults:unsigned_defaults})
+     }
+     true
+ }

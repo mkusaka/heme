@@ -1,0 +1,79 @@
+--- a/semantics.blood
++++ b/semantics.blood
+@@ -426,61 +426,6 @@
+         }
+     }
+ }
+-/// Scalar Const proof authority is separate from ordinary callers and
+-/// from legacy checked-body rows. A checked graph/empty ownership alone
+-/// cannot override an unavailable/incomplete actual Access observation.
+-/// Bind the unique real Const Contract, exact same parsed declaration,
+-/// both actual body anchors and one complete matching concrete Access.
+-priv fn exact_scalar_const_access(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,who:str,ix:SemanticIndex) -> bool {
+-    let h=ix.headers.get_view(caller_identity(source.file,who)) ?? return false
+-    if h.kind!="const" || h.file!=source.file || h.caller!=who || h.generic_count!=0 || h.params.len()!=0 || h.needs.len()!=0 || h.fails.len()!=0 {return false}
+-    let matches=0u64
+-    for d in source.declarations {
+-        if d.kind!="const" || needs_canonical(d) || full_name(d)!=who {continue}
+-        if h.start>d.start || h.end!=d.end || d.start>=d.end {return false}
+-        matches+=1u64
+-    }
+-    if matches!=1u64 {return false}
+-    let access=(try doc.get("access_body_kinds")).ok() ?? return false
+-    let .List{items:observations}=access else{return false}
+-    let seen=0u64
+-    for item in observations.view_of() {
+-        if jstr(item,"caller")!=who {continue}
+-        if jstr(item,"file")!=source.file || jstr(item,"body")!="$who#cfg" ||
+-           jstr(item,"kind")!="solved_concrete" || jnum(item,"id_hi")!=.Some(h.id_hi) || jnum(item,"id_lo")!=.Some(h.id_lo) ||
+-           header_bool(item,"identity_match")!=.Some(true) || header_bool(item,"facts_complete")!=.Some(true) {return false}
+-        seen+=1u64
+-    }
+-    if seen!=1u64 {return false}
+-    let table=(try doc.get("declarations")).ok() ?? return false
+-    let .List{items:decls}=table else{return false}
+-    let typed=0u64
+-    let checked=0u64
+-    let result=""
+-    for d in decls.view_of() {
+-        if jstr(d,"caller")!=who {continue}
+-        let ty=jstr(d,"result")
+-        if jstr(d,"file")!=source.file || jstr(d,"body")!="$who#cfg" || jstr(d,"kind")!="const" ||
+-           jnum(d,"start")!=.Some(h.start) || jnum(d,"end")!=.Some(h.end) ||
+-           jnum(d,"op_count")!=.Some(1u64) || jnum(d,"expression_count")!=.Some(1u64) ||
+-           jnum(d,"missing_span_ops")!=.Some(0u64) || (ty!="str" && ty!="u64") || result!="" && result!=ty {return false}
+-        result=ty.clone()
+-        if jstr(d,"phase")=="typed" {typed+=1u64}
+-        else if jstr(d,"phase")=="checked" {checked+=1u64}
+-        else{return false}
+-    }
+-    if typed!=1u64 || checked!=1u64 {return false}
+-    let ownership=(try doc.get("checked_bodies")).ok() ?? return false
+-    let .List{items:bodies}=ownership else{return false}
+-    let n=0u64
+-    for b in bodies.view_of() {
+-        if jstr(b,"caller")!=who {continue}
+-        let row=(try std.json.decode<NativeOwnership>(std.json.encode(b))).ok() ?? return false
+-        if row.caller!=who || row.loans.len()!=0 || row.drops.len()!=0 {return false}
+-        n+=1u64
+-    }
+-    n==1u64
+-}
+ pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+     if jnum(doc,"version")!=.Some(1u64) || jnum(doc,"schema")!=.Some(2u64) {return false}
+     if jstr(doc,"compiler_sha")!="c3b7430d145ebedb7248e0b92a86780d14c8c211" {return false}
+@@ -500,8 +445,12 @@
+             if d.kind=="const" && !needs_canonical(d) && full_name(d)==who {const_matches+=1}
+         }
+         if const_matches>1 {return false}
+-        if const_matches==1 && exact_scalar_const_access(doc,source,who,ix) {
+-            let _=ix.scalar_const_checked_bodies.insert(caller_identity(source.file,who))
++        if const_matches==1 {
++            if (try std.json.decode<NativeOwnership>(std.json.encode(item))).ok() is .Some(own) {
++                if own.caller==who && own.loans.len()==0 && own.drops.len()==0 {
++                    let _=ix.scalar_const_checked_bodies.insert(caller_identity(source.file,who))
++                }
++            }
+         }
+         // A compiler-generated derive/member may have its own checked body.
+         // It does not authorize an unrelated source declaration. Bind only

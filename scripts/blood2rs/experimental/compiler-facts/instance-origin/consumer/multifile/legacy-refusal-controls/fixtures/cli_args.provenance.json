@@ -1,0 +1,32 @@
+{
+  "adapter_patch_sha256": "9a2570bde73ab293277830556fc6fc72128b5374aff181e5de52da0ec1968d07",
+  "gzip": {
+    "cli_args.facts.json.gz": {
+      "compressed_bytes": 132717,
+      "compressed_sha256": "14e61968e2edb687eb7366ea3180460e754d393a7aa46b969e3ce896f63507de",
+      "uncompressed_bytes": 3250289,
+      "uncompressed_sha256": "e71a6060271c112c760615efb3006e7314d0ea3ace9a59a0ab3fad5195a4d566"
+    },
+    "cli_args.syntax.json.gz": {
+      "compressed_bytes": 32640,
+      "compressed_sha256": "2718fd901caa419fd35aebe6e6ed321ac90940bc6323e7191b31e2020567116b",
+      "uncompressed_bytes": 400594,
+      "uncompressed_sha256": "11c0369fdc2f0a7bc10f0a8fffcfc2a554a034b190b47fb1b7039c29619caee3"
+    }
+  },
+  "historical_original_archive_sha256": "4d2244f57e598d5c62c921b57f1d5a28bac133a4cc907c9b777658b5fb41f51a",
+  "historical_v5_r2_positive_manifest_sha256": "0abe3ff8ff702273d96e34d55677b6e7d22238c5450cad8b37cb771b626150d3",
+  "no_historical_absolute_paths_or_raw_logs": true,
+  "original_bytes_verified_against_single_inverse_mutation_and_original_archive": true,
+  "original_source_bytes": 24528,
+  "original_source_relative": "src/cli_args.blood",
+  "original_source_sha256": "148c39a3d3e96c2e3b78d7db1fe5c3a30396cd7a2ab98d9598f574ac04846096",
+  "schema": 1,
+  "semantic_exporter_sha256": "164e0f38f9b90f168b64cf16d4094498152c5c505faaa91519d6f6968bb584af",
+  "source_of_data": "exact historical normalized R3b compiler report and V26 Surface report from the pinned public upstream; normal authenticated input, not synthetic mutation or new compiler export",
+  "syntax_exporter_sha256": "bc3541f7aabf433be00bdba9afefcc778f67ce99bd2c376ae1fc4eb58b7e770b",
+  "upstream_blood_commit": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "upstream_license": "MIT (both upstreams; keep existing SWITCHBLADE-LICENSE notice)",
+  "upstream_switchblade_commit": "2398cb866bc79787ecbebb255540b96c3591e1c4",
+  "workspace_sha256": "913dcb55782987d8e1cbff91fbcaffc08ad74278b19132eeb3770b427a60128e"
+}
