@@ -144,5 +144,7 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
         if !survey.linked[row] { fail HostRefusal { text: "BIR inventory/fragment disagreement on dependency $row" } }
     }
     out.push(work.literal_defs)
-    RustBirResult { text: move out, units: count }
+    let result = rust_bir_module_finish(move modules, move out, count)
+    result.coverage = move coverage
+    result
 }
