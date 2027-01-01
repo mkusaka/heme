@@ -1,0 +1,13 @@
+namespace probe;
+
+fn settle(mut amount: u8, early: bool) -> u8 {
+    defer { amount += 3u8 }
+    if early { return amount }
+    amount + 1u8
+}
+
+pub fn main() -> u8 {
+    let amount = 3u8
+    let before_cleanup = settle(mut amount, std.bool.black_box(true))
+    before_cleanup + amount
+}
