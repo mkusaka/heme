@@ -1,0 +1,42 @@
+/// Rust pattern spellings for discriminant-only Blood variant patterns.
+namespace heme_b2r_native
+
+/// A positional enum variant is authenticated by the v26 parser's actual
+/// field visibility-span sentinel as well as the settled field ordering.
+/// Legacy reports cannot newly activate positional variants.
+pub fn tuple_variant(v:heme_b2r_wire.Variant) -> bool {
+    if v.fields.len()==0 || v.visibility=="" || v.private_variant || v.has_attrs {return false}
+    for i in 0..v.fields.len() {
+        let f=v.fields[i]
+        if f.name!="$i" || f.visibility!="bare" || f.private_field || f.has_attrs || f.vis_span is .Some(_) || f.default_value is .Some(_) {return false}
+    }
+    true
+}
+
+pub fn is_variant_tag(p:heme_b2r_wire.PatRow) -> bool {
+    p.fields.len()==0 && p.children.len()==0 && (!p.braced || p.rest)
+}
+
+pub fn builtin_variant_tag(head:str,expected:str) -> Option<str> {
+    if expected.starts_with("Option<") && expected.ends_with(">") {
+        if head=="None" {return .Some(head.clone())}
+        if head=="Some" {return .Some("Some(..)")}
+    }
+    if expected.starts_with("Result<") && expected.ends_with(">") && (head=="Ok" || head=="Err") {
+        return .Some("$head(..)")
+    }
+    .None
+}
+
+/// The emitter has already resolved this enum against the checked
+/// scrutinee type. Do not introduce new bindings or inspect payloads.
+pub fn nominal_variant_tag(head:str,rust_enum:str,d:heme_b2r_wire.Decl) -> Option<str> {
+    if d.kind!="enum" {return .None}
+    for v in d.variants {
+        let name=lower_rust_ident(v.name) ?? continue
+        if head!="$rust_enum::$name" {continue}
+        if v.fields.len()==0 {return .Some(head.clone())}
+        return .Some(if tuple_variant(v) {"$head(..)"}else{"$head { .. }"})
+    }
+    .None
+}

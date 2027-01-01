@@ -1109,17 +1109,6 @@ priv fn byte_predicate(mut s:State,callback:u64,parent:heme_b2r_wire.ExprRow,sym
     let body=expr(mut s,leaf.id,local,"bool",depth+1) ?? return .None
     .Some("move |$name: u8| -> bool { $body }")
 }
-/// A positional enum variant is authenticated by the v26 parser's actual
-/// field visibility-span sentinel as well as the settled field ordering.
-/// Legacy reports cannot newly activate positional variants.
-priv fn tuple_variant(v:heme_b2r_wire.Variant) -> bool {
-    if v.fields.len()==0 || v.visibility=="" || v.private_variant || v.has_attrs {return false}
-    for i in 0..v.fields.len() {
-        let f=v.fields[i]
-        if f.name!="$i" || f.visibility!="bare" || f.private_field || f.has_attrs || f.vis_span is .Some(_) || f.default_value is .Some(_) {return false}
-    }
-    true
-}
 priv fn tuple_variant_call(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str,depth:u64) -> Option<str> {
     if e.children.len()==0 || e.kind!="call" && e.kind!="dotcall" {return .None}
     let h=s.source.expressions[e.children[0]].clone()
@@ -1743,6 +1732,13 @@ priv fn nominal_pattern_order(s:State,d:heme_b2r_wire.Decl) -> bool {
     }
     true
 }
+priv fn pattern_tag(s:State,p:heme_b2r_wire.PatRow,head:str,expected:str) -> Option<str> {
+    if !is_variant_tag(p) {return .None}
+    if builtin_variant_tag(head,expected) is .Some(tag) {return .Some(tag)}
+    let di=lookup_type(s,expected) ?? return .None
+    let d=s.source.declarations[di]
+    nominal_variant_tag(head,expected,d)
+}
 priv fn checked_pattern_binding(s:State,e:heme_b2r_wire.ExprRow,b:Binding) -> bool {
     if checked_borrowed_binding(s.semantics,s.current_file,s.current,e.start,e.end,b.name) is .Some(raw) && normalized_type(s,raw)==b.ty {return true}
     if !b.pattern_route_verified {return false}
@@ -1756,7 +1752,9 @@ priv fn pattern(mut s:State,id:u64,expected:str,mut env:Vec<Binding>,depth:u64,b
     match p.kind {
         "wildcard" => .Some("_")
         "name" => {
-            if pattern_path(mut s,p.name,expected) is .Some(v) {return .Some(v)}
+            if pattern_path(mut s,p.name,expected) is .Some(v) {
+                return .Some(pattern_tag(s,p,v,expected) ?? return bad(mut s,p.start,p.end,"discriminant pattern needs resolved enum layout"))
+            }
             let n=ident(p.name) ?? return .None
             if expected=="" {return bad(mut s,p.start,p.end,"unknown binding type")}
             let mode=if borrowed {if expected=="String" {"borrowedstr"}else if copy_ty(s,expected) {"refcopy"}else{"ref"}}else{"value"}
@@ -1777,11 +1775,15 @@ priv fn pattern(mut s:State,id:u64,expected:str,mut env:Vec<Binding>,depth:u64,b
             .Some("(${join(ps,", ")},)")
         }
         "variant" => {
+            let struct_head=false
             let head=if lookup_type(s,expected) is .Some(di) && s.source.declarations[di].kind=="struct" &&
                   (p.name==s.source.declarations[di].name || p.name==full_name(s.source.declarations[di])) {
+                struct_head=true
                 enqueue(mut s,di);rust_name(s,s.source.declarations[di]) ?? return .None
             }else{pattern_path(mut s,p.name,expected) ?? return bad(mut s,p.start,p.end,"unresolved pattern ${p.name}")}
-            if p.fields.len()==0 && !p.braced {return .Some(head)}
+            if is_variant_tag(p) && (!p.braced || !struct_head) {
+                return .Some(pattern_tag(s,p,head,expected) ?? return bad(mut s,p.start,p.end,"discriminant pattern needs resolved enum layout"))
+            }
             if head=="Some" && p.fields.len()==1 && expected.starts_with("Option<") && expected.ends_with(">") {
                 let q=pattern(mut s,p.fields[0].pat,expected[7..expected.len()-1].clone(),mut env,depth+1,borrowed,extend_pattern_route(route,NativePlaceStep{kind:"variant_field",variant:.Some(1u64),index:.Some(0u64)}),route_verified) ?? return .None
                 return .Some("Some($q)")
@@ -1901,7 +1903,10 @@ priv fn readonly_pattern(mut s:State,id:u64,t:str,parent:heme_b2r_wire.ExprRow,m
         }
         return lit(mut s,heme_b2r_wire.ExprRow{id:0,kind:"lit",start:p.start,end:p.end,text:p.text.clone()},t)
     }
-    if p.kind=="name" {return pattern_path(mut s,p.name,t)}
+    if p.kind=="name" {
+        let head=pattern_path(mut s,p.name,t) ?? return .None
+        return pattern_tag(s,p,head,t)
+    }
     if p.kind=="variant" && t.starts_with("Option<") && t.ends_with(">") {
         if (p.name==".None" || p.name=="None" || p.name=="Option.None") && p.fields.len()==0 {return .Some("None")}
         if (p.name==".Some" || p.name=="Some" || p.name=="Option.Some") && p.fields.len()==1 {
