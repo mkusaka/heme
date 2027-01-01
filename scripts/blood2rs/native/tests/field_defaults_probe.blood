@@ -1,0 +1,20 @@
+namespace defaults_probe
+
+priv fn pick(v: u64, add: bool) -> u64 { if add { v + 1u64 } else { v } }
+priv fn flag(v: str) -> bool { v == "on" }
+
+pub struct Record {
+    number: u64 = pick(40u64, flag("on")),
+}
+
+pub enum Message {
+    Data { label: str = "data", enabled: bool = true, size: u64 = pick(3u64, false) },
+}
+
+pub fn record() -> Record { Record {} }
+pub fn message() -> Message { Message.Data {} }
+
+test "declared field values are applied when omitted" {
+    assert record().number == 41u64
+    assert message() is Message.Data { label: "data", enabled: true, size: 3u64 }
+}

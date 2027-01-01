@@ -708,8 +708,9 @@ priv fn last_dot(name:str) -> Option<u64> {
 priv fn elem_type(ty:str) -> Option<str> {
     if ty.starts_with("Vec<") && ty.ends_with(">") {return .Some(ty[4..ty.len()-1].clone())}
     if ty.starts_with("[") && ty.ends_with("]") {
-        if std.text.find_sub_in(ty,0,ty.len(),";") is .Some(off) {return .Some(std.text.trim(ty[1..off]).clone())}
-        return .Some(ty[1..ty.len()-1].clone())
+        let inner=ty[1..ty.len()-1].clone()
+        if top_array_semicolon(inner) is .Some(off) {return .Some(std.text.trim(inner[0..off]).clone())}
+        return .Some(inner)
     }
     .None
 }
@@ -2325,6 +2326,7 @@ priv fn field_default_inner(mut s:State,owner:heme_b2r_wire.Decl,f:heme_b2r_wire
     s.current=full_name(owner);s.current_ns=owner.ns.clone();s.current_file=owner.origin_file.clone()
     let out=closed_default(mut s,owner,i,ty,depth)
     if out is .None {out=checked_constant_field_default(mut s,owner,f,e,ty)}
+    if out is .None {out=checked_closed_field_value(mut s,owner,f,ty,"")}
     s.current=old;s.current_ns=old_ns;s.current_file=old_file
     if out is .None {return bad(mut s,e.start,e.end,"field default requires a closed typed literal, empty Vec, enum unit or closed struct")}
     out
@@ -2778,7 +2780,21 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                     }
                 }
             } else if e.tail is .Some(_) {return bad(mut s,e.start,e.end,"non-struct update unsupported")}
-            else if enum_owner is .Some(_) && provided.len()!=enum_fields.len() {return bad(mut s,e.start,e.end,"named enum construction requires every declared field")}
+            else if enum_owner is .Some(di) && provided.len()!=enum_fields.len() {
+                let owner=s.source.declarations[di]
+                let off=last_dot(name) ?? return .None
+                let tag_name=name[off+1..name.len()].clone()
+                let raw=find_type(s.semantics,s.current,e.start,e.end) ?? return .None
+                if raw!=full_name(owner) || !checked_aggregate_identity(s.semantics,s.current,e.start,e.end,raw) {
+                    return bad(mut s,e.start,e.end,"enum default insertion needs an exact checked constructor")
+                }
+                for f in enum_fields {
+                    if provided.contains(f.name) {continue}
+                    let t=rust_ty_in(mut s,owner,f.ty) ?? return .None
+                    let value=enum_field_default(mut s,owner,tag_name,f,t) ?? return .None
+                    parts.push("${ident(f.name) ?? return .None}: $value")
+                }
+            }
             .Some("$head {${join(parts,", ")}}")
         }
         "fail" if c.len()==1 => lower_fail(mut s,e,env,depth+1)
@@ -3326,29 +3342,6 @@ priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str) -> Option<str> {
     s.uses_rt=true
     .Some(out)
 }
-/// A written enum field default is not Rust Default. For declaration-only
-/// use, retain the field and prove the exact unsigned literal from the source
-/// and compiler nominal Contract. Omitted constructor fields still refuse
-/// below until their actual checked insertion is separately supported.
-priv fn enum_unsigned_default_decl(s:State,owner:heme_b2r_wire.Decl,variant:str,f:heme_b2r_wire.Field,ty:str) -> bool {
-    if owner.kind!="enum" || variant=="" || f.has_attrs || f.private_field {return false}
-    let cap=match ty {"u8"=>255u64,"u16"=>65535u64,"u32"=>4294967295u64,"u64"=>18446744073709551615u64,_=>return false}
-    let header=checked_nominal_header(s.semantics,owner.origin_file,full_name(owner),owner.origin_start,owner.origin_end) ?? return false
-    if header.kind!="enum" {return false}
-    let actual_variants=header.variants.filter(|v| v.name==variant && !v.private_variant)
-    if actual_variants.len()!=1 {return false}
-    let written=actual_variants[0].fields.filter(|x| x.name==f.name && !x.private_field)
-    if written.len()!=1 {return false}
-    let checked=written[0]
-    if !contract_type_matches(s,f.ty,checked.ty,0) || checked.ty!=ty {return false}
-    let value=header.unsigned_literal_defaults.get_cloned(checked.default_value ?? return false) ?? return false
-    if value>cap {return false}
-    let i=f.default_value ?? return false
-    if i>=s.source.expressions.len() {return false}
-    let e=s.source.expressions[i]
-    if e.kind!="lit" || e.start<f.start || e.end>f.end || e.start>=e.end || e.start<owner.start || e.end>owner.end {return false}
-    checked_enum_default_source(s.semantics,owner.origin_file,e.start,e.end,e.text) && (e.text=="$value" || e.text=="${value}$ty")
-}
 priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool, variant:str="") -> Option<str> {
     let parts:Vec<str>=[]
     for f in fs {
@@ -3356,7 +3349,7 @@ priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Fie
         let t=rust_ty(mut s,f.ty,0) ?? return .None
         if f.default_value is .Some(_) {
             if !public_fields {
-                if !enum_unsigned_default_decl(s,owner,variant,f,t) {return bad(mut s,owner.start,owner.end,"enum field default lacks exact unsigned literal Contract")}
+                let _=enum_field_default(mut s,owner,variant,f,t) ?? return .None
             } else {let _=field_default(mut s,owner,f,t) ?? return .None}
         }
         let prefix=if public_fields { if f.private_field {"pub(crate) "} else {"pub "} } else {""}
