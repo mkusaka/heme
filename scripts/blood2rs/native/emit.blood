@@ -52,6 +52,7 @@ priv struct State {
     canonical: Map<str,Vec<u64>> = Map.new<str,Vec<u64>>()
     names: Map<str,Vec<u64>> = Map.new<str,Vec<u64>>()
     rust_ids: Map<str,Vec<u64>> = Map.new<str,Vec<u64>>()
+    impl_roots:Map<str,u64>=Map.new<str,u64>()
     rust_names: Vec<str> = []
     executable: bool = false
     active_declaration: Option<u64> = .None
@@ -120,14 +121,17 @@ priv fn rust_base(d:heme_b2r_wire.Decl) -> Option<str> {
 pub fn all_root_ids(source:heme_b2r_wire.SurfaceReport) -> Vec<str> {
     let counts=Map.new<str,u64>()
     for d in source.declarations {
+        if anonymous_impl(d) {continue}
         let full=full_name(d)
         let c=counts.get_cloned(full) ?? 0u64
         let _=counts.insert(full,c+1)
     }
-    [if counts.get_cloned(full_name(d))==.Some(1u64) {full_name(d)}
+    [if anonymous_impl(d) {impl_audit_root(d)}
+     else if counts.get_cloned(full_name(d))==.Some(1u64) {full_name(d)}
      else {"${d.origin_file}::${full_name(d)}"} for d in source.declarations]
 }
 priv fn decl_label(s:State,d:heme_b2r_wire.Decl) -> str {
+    if anonymous_impl(d) {return impl_audit_root(d)}
     let full=full_name(d)
     if s.canonical.get_view(full) is .Some(ids) && ids.len()>1 {
         "${d.origin_file}::$full"
@@ -141,6 +145,11 @@ priv fn init_names(mut s:State) {
         let _=counts.insert(name,count+1)
     }
     for d in s.source.declarations {
+        if anonymous_impl(d) {
+            s.rust_names.push("")
+            let _=s.impl_roots.put(impl_audit_root(d),d.id)
+            continue
+        }
         let base=rust_base(d) ?? ""
         let full=full_name(d)
         let rn=if base=="" {""} else if counts.get_cloned(base)==.Some(1u64) && !(s.executable && base=="main") {base.clone()} else {
@@ -210,10 +219,14 @@ priv fn lookup_anchored(s:State,name:str,a:TargetAnchor,kind:str) -> Option<u64>
     unique(matched)
 }
 priv fn lookup_root(s:State,name:str) -> Option<u64> {
+    if s.impl_roots.get_cloned(name) is .Some(id) {
+        if s.canonical.get_view(name) is .Some(_) || s.names.get_view(name) is .Some(_) {return .None}
+        return .Some(id)
+    }
     if std.text.contains(name,"::") {
         let rows:Vec<u64>=[]
         for d in s.source.declarations {
-            if d.origin_file!="" && name=="${d.origin_file}::${full_name(d)}" && !needs_canonical(d) {rows.push(d.id)}
+            if !anonymous_impl(d) && d.origin_file!="" && name=="${d.origin_file}::${full_name(d)}" && !needs_canonical(d) {rows.push(d.id)}
         }
         if rows.len()!=0 {return unique(rows)}
     }
@@ -3716,7 +3729,7 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
         }
         let rn=rust_name(s,d) ?? ""
         if rn=="" || emitted_names.contains(rn) {
-            let reason=if rn!="" {"generated identifier collision"}else if d.kind=="unsupported" {"unsupported declaration kind"}else{"unsupported Rust identifier"}
+            let reason=if rn!="" {"generated identifier collision"}else if anonymous_impl(d) {"unsupported trait implementation"}else if d.kind=="unsupported" {"unsupported declaration kind"}else{"unsupported Rust identifier"}
             s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason})
             i+=1;continue
         }
