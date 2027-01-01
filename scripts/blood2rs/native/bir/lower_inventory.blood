@@ -59,9 +59,10 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
     let linked = Vec.filled(n, true)
     let blocked: Vec<u64> = []
     let scratch = ""
+    let work = RustBirWork { index: index.clone() }
     for row in 0..n {
         let lu = prog.units[row]
-        let u = RustBirUnit { row, label: rust_bir_label(lu.unit), source: sources.get_cloned(lu.id) }
+        let u = RustBirUnit { row, label: rust_bir_label(lu.unit), blame: rust_bir_blame(lu.unit), source: sources.get_cloned(lu.id) }
         let site = rust_bir_site(u, .None)
         let f = rust_bir_read_fn(lu.unit, site)?
         let types = lu.unit.unit.types
@@ -75,7 +76,9 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
         }
         for s in f.slots { rust_bir_probe_type(mut issues, mut seen, types, s.ty, site)? }
         for t in f.reg_types { rust_bir_probe_type(mut issues, mut seen, types, t, site)? }
-        let work = RustBirWork { index: index.clone() }
+        work.pending = []
+        work.seen = Set.new()
+        work.call_headers.insert(row, rust_bir_call_header(f))
         for block in f.blocks {
             for inst in block.insts {
                 try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst)? } catch {
