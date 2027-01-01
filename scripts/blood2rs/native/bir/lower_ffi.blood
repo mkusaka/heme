@@ -1,19 +1,14 @@
 /// Native C ABI calls with the linker symbols and signature selected by checked BIR.
 namespace blood.drive;
 
-priv fn rust_bir_c_value(arg: compiler.BirCallArg, site: str) -> str fails { HostRefusal } {
+priv fn rust_bir_c_value(arg: compiler.BirCallArg, places: RustBirPlaceCtx) -> (str, u32) fails { HostRefusal } {
     match arg {
-        .ByValue { reg, convention } if !(convention is .Inout) => rust_bir_reg(reg)
-        .ByPlace { place, convention: .Read } => rust_bir_slot(rust_bir_place(place, site)?)
-        _ => fail HostRefusal { text: "$site: CCall scalar has no readable argument" }
-    }
-}
-
-priv fn rust_bir_c_arg_type(arg: compiler.BirCallArg, f: compiler.BirFunction) -> Option<u32> {
-    match arg {
-        .ByValue { reg, .. } => .Some(f.reg_types[reg.to_u64()])
-        .ByPlace { place, .. } if place.projections.len() == 0 => .Some(f.slots[place.root.to_u64()].ty)
-        _ => .None
+        .ByValue { reg, convention } if !(convention is .Inout) => (rust_bir_reg(reg), places.f.reg_types[reg.to_u64()])
+        .ByPlace { place, convention: .Read } => {
+            let (ptr, ty) = rust_bir_place(places, place)?
+            ("$ptr.read()", ty)
+        }
+        _ => fail HostRefusal { text: "${places.site}: CCall scalar has no readable argument" }
     }
 }
 
@@ -22,7 +17,7 @@ priv fn rust_bir_c_scalar(sc: compiler.BirScalar, site: str) -> str fails { Host
     compiler.scalar_spelling(sc)
 }
 
-priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNode>, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst) fails { HostRefusal } {
+priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNode>, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst, places: RustBirPlaceCtx) fails { HostRefusal } {
     let .CCall { dst, errno, sig, args } = inst.op else { fail HostRefusal { text: "internal Rust CCall dispatch mismatch" } }
     let site = rust_bir_site(u, inst.origin)
     let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
@@ -47,16 +42,14 @@ priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNo
     let first = if sig.kind is .Indirect { 1u64 } else { 0u64 }
     let fixed = match sig.variadic_from { .Some(i) => i.to_u64(), .None => args.len() }
     for i in first..args.len() {
-        let a = args[i]
-        let ty = rust_bir_c_arg_type(a, f) ?? fail HostRefusal { text: "$site: CCall '${sig.symbol}' uses a projected scalar place" }
         let sc = match sig.params[i] {
             .Int { scalar } | .Float { scalar } => scalar
             .TargetInt { kind, signed } => compiler.c_target_int_scalar(on, kind, signed)
             _ => fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires non-scalar ABI marshalling for parameter $i" }
         }
+        let (v, ty) = rust_bir_c_value(args[i], places)?
         if !(types[ty.to_u64()] is .Scalar || types[ty.to_u64()] is .Bool) { fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires scalar ABI marshalling from an aggregate for parameter $i" } }
         let raw = rust_bir_c_scalar(sc, site)?
-        let v = rust_bir_c_value(a, site)?
         let word = if sig.params[i] is .TargetInt && compiler.bit_width(sc) < 64 {
             "<$raw>::try_from($v).unwrap_or_else(|_| ${rust_bir_trap(u, inst.origin, .AssertionFailed)})"
         } else { "($v as $raw)" }
@@ -83,7 +76,7 @@ priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNo
     }
     let call = if sig.kind is .Indirect {
         if args.len() == 0 { fail HostRefusal { text: "$site: CCall is missing its indirect callee" } }
-        let address = rust_bir_c_value(args[0], site)?
+        let (address, _) = rust_bir_c_value(args[0], places)?
         let trap = rust_bir_trap(u, inst.origin, .AssertionFailed)
         "{ let callee = $address; if callee == 0 || callee > usize::MAX as u64 { $trap } rt::call_c_indirect!(callee, ($decl), $ret, ($values)) }"
     } else { "rt::call_c!(${rust_bir_quote(symbol)}, ($decl), $ret, ($values))" }

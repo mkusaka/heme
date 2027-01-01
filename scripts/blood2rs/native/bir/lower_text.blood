@@ -1,0 +1,103 @@
+/// Read-only sequence operations on the native Blood text header and on text views.
+namespace blood.drive;
+
+priv fn rust_bir_text_parts(ptr: str, types: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> str fails { HostRefusal } {
+    match types[ty.to_u64()] {
+        .Str => "$ptr.text_parts(${std.rt.SSO_CEIL}u64, ${compiler.SSO_TAG_SHIFT}u32, ${compiler.SSO_LEN_MASK}u64)"
+        .View { elem } | .Mut { elem } if types[elem.to_u64()] is .Str => "$ptr.read()"
+        _ => fail HostRefusal { text: "$site: BIR text operation has no checked text header" }
+    }
+}
+
+priv fn rust_bir_text_reg(c: RustBirPlaceCtx, reg: u32) -> str fails { HostRefusal } {
+    rust_bir_text_parts("r$reg.ptr()", c.types, c.f.reg_types[reg.to_u64()], c.site)?
+}
+
+priv fn rust_bir_str_byte(c: RustBirPlaceCtx, src: u32, index: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let parts = rust_bir_text_reg(c, src)?
+    let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(c), "idx", "seq.len") }
+    "{ let seq = $parts; let idx = ${rust_bir_reg(index)}; $guard seq.data.element(idx as usize).read() }"
+}
+
+priv fn rust_bir_str_view_slice(c: RustBirPlaceCtx, dst: u32, src: u32, start: u32, end: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    if !(c.types[c.f.reg_types[dst.to_u64()].to_u64()] is .View) {
+        fail HostRefusal { text: "${c.site}: BIR owning string slice requires the closed runtime slice helper" }
+    }
+    let parts = rust_bir_text_reg(c, src)?
+    let guard = if bounds is .Proved { "" } else {
+        "if lo > hi || hi > seq.len { blood_trap(${rust_bir_bounds_message(c)}); }"
+    }
+    let utf8 = rust_bir_trap(c.u, c.origin, .Utf8Boundary)
+    "{ let seq = $parts; let lo = ${rust_bir_reg(start)}; let hi = ${rust_bir_reg(end)}; $guard if !seq.utf8_boundary(lo) || !seq.utf8_boundary(hi) { $utf8; } seq.sub(lo, hi) }"
+}
+
+priv fn rust_bir_word_span(c: RustBirPlaceCtx, bounds: compiler.Bounds, bytes: u64) -> str {
+    if bounds is .Proved { return "" }
+    "if seq.len < ${bytes}u64 || idx > seq.len - ${bytes}u64 { blood_trap(${rust_bir_bounds_message(c)}); }"
+}
+
+priv fn rust_bir_load_le(c: RustBirPlaceCtx, src: u32, index: u32, is_u64: bool, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let ty = c.f.reg_types[src.to_u64()]
+    let seq = if c.types[ty.to_u64()] is .Slice { rust_bir_reg(src) } else { rust_bir_text_reg(c, src)? }
+    let word = if is_u64 { "u64" } else { "u32" }
+    let guard = rust_bir_word_span(c, bounds, if is_u64 { 8u64 } else { 4u64 })
+    "{ let seq = $seq; let idx = ${rust_bir_reg(index)}; $guard ${word}::from_le(seq.data.element(idx as usize).project::<$word>(0).read()) }"
+}
+
+priv fn rust_bir_store_le(c: RustBirPlaceCtx, place: compiler.BirPlace, width: compiler.WordWidth, value: u32, index: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let (ptr, ty) = rust_bir_place(c, place)?
+    if !(c.types[ty.to_u64()] is .Slice) {
+        fail HostRefusal { text: "${c.site}: BIR little-endian buffer store requires copy-on-write" }
+    }
+    let scalar = compiler.word_scalar(width)
+    let word = compiler.scalar_spelling(scalar)
+    let guard = rust_bir_word_span(c, bounds, compiler.scalar_layout(scalar).size)
+    "{ let seq = $ptr.read(); let idx = ${rust_bir_reg(index)}; $guard seq.data.element(idx as usize).project::<$word>(0).write(${rust_bir_reg(value)}.to_le()); }"
+}
+
+priv fn rust_bir_literal(mut work: RustBirWork, value: str) -> str {
+    let row = if work.literals.get_cloned(value) is .Some(row) { row } else {
+        let row = work.literals.len()
+        work.literals.insert(value.clone(), row)
+        work.literal_defs.push("static BIR_TEXT_$row: &str = concat!(${rust_bir_quote(value)}, \"\\0\");\n")
+        row
+    }
+    "rt::Str::literal(BIR_TEXT_$row.as_bytes())"
+}
+
+priv fn rust_bir_emit_sequence(mut out: str, mut work: RustBirWork, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    let (dst, code) = match op {
+        .StrConst { dst, value } => (dst, rust_bir_literal(mut work, value))
+        .StrLen { dst, src } => (dst, "${rust_bir_text_reg(c, src)?}.len")
+        .StrEq { dst, lhs, rhs } => (dst, "${rust_bir_text_reg(c, lhs)?}.byte_eq(${rust_bir_text_reg(c, rhs)?})")
+        .StrByte { dst, src, index, bounds } => (dst, rust_bir_str_byte(c, src, index, bounds)?)
+        .StrSlice { dst, src, start, end, bounds } => (dst, rust_bir_str_view_slice(c, dst, src, start, end, bounds)?)
+        .LoadLe { dst, src, index, is_u64, bounds } => (dst, rust_bir_load_le(c, src, index, is_u64, bounds)?)
+        .StoreLe { place, width, value, index, bounds } => {
+            out.push("            ${rust_bir_store_le(c, place, width, value, index, bounds)?}\n")
+            return true
+        }
+        .BufNew { dst, .. } => (dst, "rt::Buf::empty()")
+        .BufLen { dst, source } => {
+            let (ptr, _) = rust_bir_buf_read(c, source)?
+            (dst, "$ptr.read().len")
+        }
+        .BufGet { dst, source, index, bounds, .. } => (dst, rust_bir_buf_get(c, source, index, bounds)?)
+        .BufPop { dst, place, bounds } => (dst, rust_bir_buf_pop(c, place, bounds)?)
+        .BufTruncate { place, len } => { out.push("            ${rust_bir_buf_truncate(c, place, len)?}\n"); return true }
+        .BufDropFrom { place, .. } => { out.push("            ${rust_bir_buf_drop_from(c, place)?}\n"); return true }
+        _ => return false
+    }
+    out.push("            r$dst.ptr().write($code);\n")
+    true
+}
+
+/// The same named runtime product the pinned emitter selects. It is compiled as BIR
+/// and contributes a dependency edge; it is not an external Rust reimplementation.
+priv fn rust_bir_runtime_name(prog: blood.query.ClosedBundle, mut work: RustBirWork, key: str, site: str) -> str fails { HostRefusal } {
+    let id = prog.rt_by_name.get_cloned(key) ?? fail HostRefusal { text: "$site: missing closed BIR runtime product $key" }
+    let row = prog.unit_by_id.get_cloned(id) ?? fail HostRefusal { text: "$site: unresolved closed BIR runtime product $key" }
+    if row >= prog.units.len() || prog.units[row].id != id { fail HostRefusal { text: "$site: contradictory closed BIR runtime product $key" } }
+    rust_bir_enqueue(mut work, row)
+    rust_bir_name(row, rust_bir_label(prog.units[row].unit))
+}

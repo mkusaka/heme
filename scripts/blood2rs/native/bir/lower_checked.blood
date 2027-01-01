@@ -15,6 +15,8 @@ priv struct RustBirWork {
     pending: Vec<u64> = []
     seen: Set<u64> = Set.new()
     call_headers: Map<u64, RustBirCallHeader> = Map.new()
+    literals: Map<str, u64> = Map.new()
+    literal_defs: str = ""
 }
 
 priv fn rust_bir_enqueue(mut work: RustBirWork, row: u64) {
@@ -77,6 +79,12 @@ priv fn rust_bir_type(types: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> s
         .Unit => "()"
         .Bool => "bool"
         .Scalar { scalar } if !(scalar is .F16) => compiler.scalar_spelling(scalar)
+        .Slice { elem } => "rt::Slice<${rust_bir_type(types, elem, site)?}>"
+        .Str => "rt::Str"
+        .Buf { elem } => "rt::Buf<${rust_bir_type(types, elem, site)?}>"
+        .View { elem } | .Mut { elem } if types[elem.to_u64()] is .Str => "rt::Slice<u8>"
+        .View { elem } | .Mut { elem } if types[elem.to_u64()] is .Slice => rust_bir_type(types, elem, site)?
+        .View { elem } | .Mut { elem } if !rust_bir_wide_view(types, elem) => "rt::P<${rust_bir_type(types, elem, site)?}>"
         _ => fail HostRefusal { text: "$site: Rust lowering has no rule for BIR type ${compiler.check_entry_ty_name(compiler.BirModule { types: types.clone(), ..compiler.empty_module() }, ty)}" }
     }
 }
@@ -139,19 +147,14 @@ priv fn rust_bir_bin(u: RustBirUnit, origin: Option<u32>, op: compiler.BirBinOp,
     }
 }
 
-priv fn rust_bir_reg(id: u32) -> str { "r$id.expect(\"verified BIR register\")" }
-priv fn rust_bir_slot(id: u32) -> str { "s$id.expect(\"verified BIR slot\")" }
-
-priv fn rust_bir_place(place: compiler.BirPlace, site: str) -> u32 fails { HostRefusal } {
-    if place.projections.len() != 0 { fail HostRefusal { text: "$site: projected BIR place has no Rust rule" } }
-    place.root
-}
-
 priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition) fails { HostRefusal } {
     let site = rust_bir_site(u, inst.origin)
     let lu = prog.units[u.row].unit
     let types = lu.unit.types
-    if inst.ownership is .Some(.BeginEdit | .CommitEdit) { fail HostRefusal { text: "$site: ownership edit requires runtime-cell lowering" } }
+    let places = RustBirPlaceCtx { f, types, site, u, origin: inst.origin }
+    if rust_bir_emit_place(mut out, places, inst)? { return }
+    if rust_bir_emit_sequence(mut out, mut work, places, inst.op)? { return }
+    if rust_bir_host_inst(mut out, prog.target, types, f, u, inst, mut orders, at, places)? { return }
     let (dst, code) = match inst.op {
         .Const { dst, value } => (dst, match value {
             .Unit => "()"
@@ -159,21 +162,6 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
             .Scalar { scalar, bits } => rust_bir_bits(scalar, bits)
         })
         .LoadConstDef { dst, def_hash } => (dst, rust_bir_constant(prog, work.index, lu, def_hash, site)?)
-        .TargetOs { dst } => {
-            if !(types[f.reg_types[dst.to_u64()].to_u64()] is .Scalar { scalar: .U8 }) {
-                fail HostRefusal { text: "$site: TargetOs result needs Rust enum lowering" }
-            }
-            (dst, "${compiler.target_os_tag(work.index.target)}u8")
-        }
-        .TargetLinux { dst } => (dst, if compiler.target_os_tag(work.index.target) == 0u8 { "true" } else { "false" })
-        .Copy { dst, src } => (dst, rust_bir_reg(src))
-        .LoadPlace { dst, place } => (dst, rust_bir_slot(rust_bir_place(place, site)?))
-        .StorePlace { place, src } => {
-            out.push("            s${rust_bir_place(place, site)?} = Some(${rust_bir_reg(src)});\n")
-            return
-        }
-        .TakeSlot { dst, slot } => (dst, "s$slot.take().expect(\"verified BIR slot\")")
-        .DropSlot { slot } => { out.push("            s$slot = None;\n"); return }
         .Binary { dst, op, operand_ty, lhs, rhs } => (dst, rust_bir_bin(u, inst.origin, op, rust_bir_reg(lhs), rust_bir_reg(rhs), types[operand_ty.to_u64()])?)
         .Unary { dst, op, src } => {
             let x = rust_bir_reg(src)
@@ -194,16 +182,13 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
             (dst, "${rust_bir_reg(src)} as ${rust_bir_type(types, dst_ty, site)?}")
         }
         .BlackBox { dst, src } => (dst, "std::hint::black_box(${rust_bir_reg(src)})")
-        .Call { dst, callee, args } => (dst, rust_bir_direct_call(mut work, prog, u, callee, args, inst.origin, site)?)
-        // Contracts' checks are instructions/terminators. The delimiters affect budgets,
-        // which are refused by the frame preflight rather than silently ignored here.
+        .Call { dst, callee, args } => (dst, rust_bir_direct_call(mut work, prog, places, callee, args)?)
+        // Frame preflight refuses budgets; contract delimiters and native trace markers
+        // have no independent effects in the remaining program bodies.
         .ContractBegin | .ContractEnd | .TraceFail => return
-        _ => {
-            if rust_bir_host_inst(mut out, prog.target, types, f, u, inst, mut orders, at)? { return }
-            fail HostRefusal { text: "$site: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
-        }
+        _ => fail HostRefusal { text: "$site: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
     }
-    out.push("            r$dst = Some($code);\n")
+    out.push("            r$dst.ptr().write($code);\n")
 }
 
 priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, row: u64, as_entry: bool = false) -> str fails { HostRefusal } {
@@ -212,6 +197,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let site = rust_bir_site(u, .None)
     let f = rust_bir_read_target_fn(lu.unit, prog.target, site)?
     let types = lu.unit.unit.types
+    rust_bir_header_cleanup(f, types, u)?
     if as_entry { rust_bir_entry_check(prog, f, types, site)? }
     for gap in rust_bir_fn_gaps(f) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
     let ret = rust_bir_type(types, f.return_type, site)?
@@ -219,22 +205,17 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let header = rust_bir_call_header(f)
     let caller_site = header.caller_site
     work.call_headers.insert(row, move header)
-    out.push("// ${rust_bir_quote(site)}\nfn $name(")
+    out.push("// ${rust_bir_quote(site)}\npub(crate) fn $name(")
     for i in 0..f.params.len() {
         let p = f.params[i]
-        if p.convention is .Inout { fail HostRefusal { text: "$site: inout parameter has no Rust rule" } }
-        out.push("a$i: ${rust_bir_type(types, p.ty, site)?}, ")
+        out.push("a$i: ${rust_bir_param_type(rust_bir_type(types, p.ty, site)?, types[p.ty.to_u64()], p.convention)}, ")
     }
     if caller_site { out.push("blood_caller: &'static str, blood_caller_expr: i32, ") }
     out.push(") -> $ret {\n")
     for i in 0..f.reg_types.len() {
-        out.push("    let mut r$i: Option<${rust_bir_type(types, f.reg_types[i], site)?}> = None;\n")
+        out.push("    let r$i = rt::Slot::<${rust_bir_type(types, f.reg_types[i], site)?}>::uninit();\n")
     }
-    for i in 0..f.slots.len() {
-        let slot = f.slots[i]
-        out.push("    let mut s$i: Option<${rust_bir_type(types, slot.ty, site)?}> = None; // ${rust_bir_quote(slot.name)}\n")
-    }
-    for i in 0..f.params.len() { out.push("    s${f.params[i].slot} = Some(a$i);\n") }
+    rust_bir_emit_slots(mut out, f, types, site)?
     out.push("    let mut bb = 0u32;\n    loop { match bb {\n")
     let orders = compiler.RustBirAtomOrders.new()
     for b in f.blocks {
@@ -282,7 +263,12 @@ priv fn rust_bir_fn_gaps(f: compiler.BirFunction) -> Vec<str> {
 
 priv const RUST_BIR_PREAMBLE: str = "// Generated from the pinned Blood compiler's closed BIR.\n#![forbid(unsafe_code)]\n#![allow(dead_code, non_snake_case, unused_assignments, unused_mut, unused_parens, unused_variables)]\n#[cold]\nfn blood_trap(msg: &str) -> ! { use std::io::Write; let _ = writeln!(std::io::stderr().lock(), \"{}\", msg); std::process::exit(101) }\n\n"
 
-struct RustBirResult { text: str, units: u64 }
+struct RustBirResult {
+    text: str
+    units: u64
+    modules: Vec<str> = []
+    coverage: str = ""
+}
 
 @derive(std.Json)
 struct RustBirAudit { path: str, entry: str, emitted: u64, closed: u64, mode: str, view_clones: u64 = 0 }
@@ -292,17 +278,23 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
     if entry_unit >= prog.units.len() { fail HostRefusal { text: "$name: BIR entry index $entry_unit is out of range" } }
     let out = RUST_BIR_PREAMBLE.clone()
     let work = RustBirWork { index: rust_bir_index(prog)? }
+    let modules = RustBirModules {}
     rust_bir_enqueue(mut work, entry_unit)
-    let ret = rust_bir_emit_fn(mut out, mut work, prog, sources, entry_unit, true)?
+    let body = ""
+    let ret = rust_bir_emit_fn(mut body, mut work, prog, sources, entry_unit, true)?
+    rust_bir_module_add(mut modules, move body)
     for id in prog.native_roots { rust_bir_enqueue(mut work, rust_bir_c_root_row(prog, id, name)?) }
     let main_name = rust_bir_name(entry_unit, rust_bir_label(prog.units[entry_unit].unit))
     let i = 1u64
     while i < work.pending.len() {
         let row = work.pending[i]
-        let _ = rust_bir_emit_fn(mut out, mut work, prog, sources, row)?
+        let body = ""
+        let _ = rust_bir_emit_fn(mut body, mut work, prog, sources, row)?
+        rust_bir_module_add(mut modules, move body)
         i += 1
     }
     let call = "$main_name(${rust_bir_host_caller(work, entry_unit)})"
     rust_bir_entry_wrapper(mut out, call, ret, name)?
-    RustBirResult { text: move out, units: work.pending.len() }
+    out.push(work.literal_defs)
+    rust_bir_module_finish(move modules, move out, work.pending.len())
 }

@@ -14,8 +14,9 @@ bir_step env BLOOD_B2R_EMIT_RUST=audit "$bir" build --offline --emit-ir --db "$d
 [[ -f "$out/coverage.json" && -s "$out/coverage.json" ]]
 if [[ ${5:-audit} == fragment ]]; then
     bir_step env BLOOD_B2R_EMIT_RUST=fragment "$bir" build --offline --emit-ir --db "$db" "$entry" -o "$out/fragment.rs"
-    bir_runtime_rlib "$out/libblood_bir_rt.rlib"
+    bir_runtime_rlib "$out/librt.rlib"
     bir_step "${RUSTC:-rustc}" --crate-name blood_fragment --crate-type=rlib --edition=2024 -D unsafe-code \
-        --extern "rt=$out/libblood_bir_rt.rlib" "$out/fragment.rs" -o "$out/libblood_fragment.rlib"
+        --extern "rt=$out/librt.rlib" "$out/fragment.rs" -o "$out/libblood_fragment.rlib"
 fi
+[[ -f "$out/coverage.json" && -s "$out/coverage.json" ]]
 "${JQ:-jq}" '{entry, target, units, local_ready, linked_ready, entry_linked_ready}, (.blockers | sort_by(-.only, -.units, .key)[] | [.key, .units, .only])' -c "$out/coverage.json"
