@@ -1,0 +1,36 @@
+//! Ownership-specific proofs for lowering checked source places.
+namespace heme_b2r_native
+
+/// The default branch must produce the very value transferred to the
+/// success join. A literal or resolved constant is a closed scalar leaf;
+/// a compound fallback needs a separate proof of its value route.
+pub fn scalar_default_leaf(ops:Map<u64,Semantic>,value:Semantic,bits:Option<u64>) -> Option<Semantic> {
+    let producer:Option<Semantic>=.None
+    for r in ops.values_view() {
+        if r.start!=value.start || r.end!=value.end || r.expr_id!=value.expr_id || r.result_temp is .None {continue}
+        if producer is .Some(_) || r.status!="exact" || r.ty!=value.ty || r.arg_types.len()!=0 {return .None}
+        if bits is .Some(n) {
+            if r.kind!="literal" || r.literal_bits!=.Some(n) || r.traps!=.Some(false) {return .None}
+        }else if r.kind!="const" || r.callee_kind!="slot" || r.slot is .None || r.callee=="" || r.definition!=r.callee || r.literal_bits is .Some(_) {return .None}
+        producer=.Some(r.clone())
+    }
+    producer
+}
+
+/// Compiler-generated reads can inherit the consumer's source site.
+/// Prove its exact argument consumes the temporary, with no second user.
+pub fn scalar_join_consumer(ops:Map<u64,Semantic>,read:Semantic,value:Semantic,arg:u64) -> bool {
+    let temp=read.result_temp ?? return false
+    if read.expr_id==value.expr_id {return false}
+    let found=false
+    for r in ops.values_view() {
+        for i in 0..r.arg_temps.len() {
+            if r.arg_temps[i]!=.Some(temp) {continue}
+            if found || i!=arg || r.start!=read.start || r.end!=read.end || r.expr_id!=read.expr_id ||
+               i>=r.arg_types.len() || r.arg_types[i]!=value.ty || r.arg_places[i] is .Some(_) || r.arg_uses[i] is .Some(_) ||
+               !(r.kind=="fill" && r.status=="non_value" || r.kind=="call" && r.status=="exact") {return false}
+            found=true
+        }
+    }
+    found
+}

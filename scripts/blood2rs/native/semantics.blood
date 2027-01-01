@@ -2332,10 +2332,10 @@ pub fn parse_u64_index_arg_direct(ix:SemanticIndex,file:str,who:str,start:u64,en
 /// This is not a general direct-place or throwing-argument rule.
 pub struct ParseDirectViewSites {
     pub call_start:u64,pub call_end:u64,pub start:u64,pub end:u64,
-    pub outer_start:u64,pub outer_end:u64,pub fallback_start:u64,pub fallback_end:u64,
+    pub outer_start:u64,pub outer_end:u64,pub fallback_start:u64,pub fallback_end:u64,pub fallback_bits:Option<u64>,
     pub base_start:u64,pub base_end:u64,pub index_start:u64,pub index_end:u64,
     pub lhs_start:u64,pub lhs_end:u64,pub rhs_start:u64,pub rhs_end:u64,
-    pub owner:str,pub index_name:str,pub owner_param:u64,pub tail_default:bool
+    pub owner:str,pub index_name:str,pub owner_param:u64,pub tail_default:bool,pub consumer_start:u64,pub consumer_end:u64,pub consumer_arg:u64
 }
 priv fn direct_text_value(ix:SemanticIndex,file:str,who:str,body:str,start:u64,end:u64,ty:str) -> Option<Semantic> {
     let rows=ix.rows.get_view(start) ?? return .None
@@ -2386,9 +2386,8 @@ pub fn checked_parse_u64_direct_text_view(ix:SemanticIndex,file:str,who:str,site
     if owner!=sites.owner_param || g.locals[owner].pres_local!=.Some(owner) {return false}
     // The compiler can record the caller's default tail value instead
     // of a separate expression_value for failure_default_call with an
-    // expected scalar result. Accept the actual absent call value only
-    // for an exact pure u64 function tail with the real join-read route.
-    // A contradictory/duplicate call value is not absence.
+    // expected scalar result. The actual owning join read must then be
+    // proven at the consumer. Contradictory values are not absence.
     let call_rows=ix.rows.get_view(sites.call_start) ?? return false
     let call_values=0u64
     for v in call_rows {
@@ -2402,7 +2401,7 @@ pub fn checked_parse_u64_direct_text_view(ix:SemanticIndex,file:str,who:str,site
     let call_site=direct_text_value(ix,file,who,body,sites.call_start,sites.call_end,"u64")
     let missing_call_value=call_values==0u64
     if missing_call_value {
-        if call_site is .Some(_) || !sites.tail_default || h.result!="u64" {return false}
+        if call_site is .Some(_) || sites.tail_default && h.result!="u64" {return false}
     }else if call_site is .None {return false}
     let arg_site=direct_text_value(ix,file,who,body,sites.start,sites.end,"str") ?? return false
     let base_site=direct_text_value(ix,file,who,body,sites.base_start,sites.base_end,"std.Vec<str>") ?? return false
@@ -2868,36 +2867,33 @@ priv fn direct_text_default_route(ix:SemanticIndex,file:str,who:str,sites:ParseD
     let join=direct_text_join_fill(g,ops,c.result_temp ?? return false,"u64",sites.call_start,sites.call_end,c.expr_id) ?? return false
     if xp==yp || xp==join || yp==join {return false}
     let fv=direct_text_value(ix,file,who,c.body,sites.fallback_start,sites.fallback_end,"u64") ?? return false
-    let lit:Option<Semantic>=.None
-    for r in ops.values_view() {
-        if r.start!=sites.fallback_start || r.end!=sites.fallback_end || r.kind!="literal" {continue}
-        if lit is .Some(_) {return false}
-        lit=.Some(r.clone())
-    }
-    let f=lit ?? return false
-    if f.status!="exact" || f.ty!="u64" || f.expr_id!=fv.expr_id || f.literal_bits!=.Some(0u64) ||
-       f.arg_types.len()!=0 {return false}
+    let f=scalar_default_leaf(ops,fv,sites.fallback_bits) ?? return false
     let fp=direct_text_join_fill(g,ops,f.result_temp ?? return false,"u64",sites.fallback_start,sites.fallback_end,f.expr_id) ?? return false
     if fp!=join {return false}
     if !need_tail_read {return true}
-    // The absence variant must have an actual final owning scalar read
-    // of this exact default join and an exact typed root value. This
-    // is not equivalent to ignoring a missing ordinary call value.
-    if !sites.tail_default || g.places[join].root_kind!="temp" || g.places[join].steps.len()!=0 {return false}
+    // An absent inner call value requires an actual owning read of the
+    // exact default join, at either the tail or its immediate consumer.
+    if g.places[join].root_kind!="temp" || g.places[join].steps.len()!=0 ||
+       sites.consumer_start>sites.outer_start || sites.consumer_end<sites.outer_end ||
+       !sites.tail_default && sites.consumer_start==sites.outer_start && sites.consumer_end==sites.outer_end {return false}
     let dv=direct_text_value(ix,file,who,c.body,sites.outer_start,sites.outer_end,"u64") ?? return false
     if dv.expected_ty!="u64" || dv.expr_id==c.expr_id {return false}
     let read_id:Option<u64>=.None
     for r in ops.values_view() {
-        if r.start!=sites.outer_start || r.end!=sites.outer_end || r.kind!="read" {continue}
+        if r.start!=sites.consumer_start || r.end!=sites.consumer_end || r.kind!="read" ||
+           r.arg_places!=[.Some(join)] {continue}
         if read_id is .Some(_) {return false}
         read_id=r.operation
     }
     let op=read_id ?? return false
     let r=ops.get_view(op) ?? return false
-    if op+1u64!=g.op_count || r.status!="exact" || r.expr_id!=dv.expr_id || r.ty!="u64" ||
+    if r.status!="exact" || r.expr_id is .None || r.ty!="u64" ||
        r.arg_types!=["u64"] || r.modes!=["move"] || r.releases!=["take"] ||
        r.arg_places!=[.Some(join)] || r.arg_temps!=[.None] || r.arg_locals!=[.None] || r.arg_uses.len()!=1 ||
        r.arg_lent!=[.None] || r.arg_transient!=[.None] || r.arg_changes!=[.None] || r.result_temp is .None {return false}
+    if sites.tail_default {
+        if op+1u64!=g.op_count || r.expr_id!=dv.expr_id {return false}
+    }else if !scalar_join_consumer(ops,r,dv,sites.consumer_arg) {return false}
     let uid=r.arg_uses[0] ?? return false
     if uid>=g.use_count {return false}
     let u=g.uses[uid]
@@ -2911,8 +2907,8 @@ priv fn direct_text_default_route(ix:SemanticIndex,file:str,who:str,sites:ParseD
             fills+=1u64
         }
         if tr.op!=op {continue}
-        if tr.kind!="read" || tr.expr_id!=r.expr_id || tr.start!=.Some(sites.outer_start) ||
-           tr.end!=.Some(sites.outer_end) || tr.use_id!=.Some(uid) || tr.result_temp!=r.result_temp {return false}
+        if tr.kind!="read" || tr.expr_id!=r.expr_id || tr.start!=.Some(sites.consumer_start) ||
+           tr.end!=.Some(sites.consumer_end) || tr.use_id!=.Some(uid) || tr.result_temp!=r.result_temp {return false}
         reads+=1u64
     }
     reads==1u64 && fills==2u64

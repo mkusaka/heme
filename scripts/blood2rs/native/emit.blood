@@ -924,9 +924,8 @@ priv fn pinned_math(mut s:State,symbol:str,args:Vec<str>) -> Option<str> {
 priv fn exact_arg(s:State,e:heme_b2r_wire.ExprRow,i:u64,ty:str,mode:str) -> bool {
     call_arg_type(s.semantics,s.current,e.start,e.end,i,call_context(s,e))==.Some(ty.clone()) && call_mode(s.semantics,s.current,e.start,e.end,i,call_context(s,e))==.Some(mode.clone())
 }
-/// Only the exact pure direct source shape used by the current CLI
-/// parse_u64(args[i+1]) may gain a temporary indexed view. All other
-/// existing fallible lowering paths are unchanged.
+/// An indexed direct view is separate from a materialized buf_get.
+/// Validate the enclosing default and its join before using this route.
 priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Vec<Binding>) -> bool {
     if s.abstract_capability is .Some(_) || s.current_is_test || s.wrapping || id>=s.source.expressions.len() ||
        e.kind!="dotcall" || e.name!="parse_u64" || e.children.len()!=2 || e.children[1]!=id ||
@@ -976,9 +975,34 @@ priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Ve
         let root=s.source.expressions[root_id]
         if root.kind=="block" && root.children.len()==0 && root.tail==.Some(default_expr.id) {tail_default=true}
     }
+    let consumer_start=default_expr.start
+    let consumer_end=default_expr.end
+    let consumer_arg=0u64
+    if !tail_default {
+        let seen=false
+        for x in s.source.expressions {
+            if !x.children.any(|i| i==default_expr.id) {continue}
+            if seen {return false}
+            seen=true
+            if x.kind=="assign" && x.children.len()==2 && x.children[1]==default_expr.id {
+                consumer_start=x.start;consumer_end=x.end
+            }else if x.kind=="call" || x.kind=="dotcall" {
+                let arity=call_arity(s.semantics,s.current,x.start,x.end) ?? continue
+                let skip=if arity+1u64==x.children.len() {1u64}else if x.kind=="dotcall" && arity==x.children.len() {0u64}else{continue}
+                for i in skip..x.children.len() {
+                    if x.children[i]!=default_expr.id {continue}
+                    if consumer_end!=default_expr.end {return false}
+                    consumer_start=x.start;consumer_end=x.end;consumer_arg=i-skip
+                }
+            }
+        }
+    }
     let fallback=s.source.expressions[default_expr.children[1]]
-    if fallback.kind!="lit" || fallback.text!="0" && fallback.text!="0u64" ||
-       find_type(s.semantics,s.current,fallback.start,fallback.end)!=.Some("u64") {return false}
+    if find_type(s.semantics,s.current,fallback.start,fallback.end)!=.Some("u64") {return false}
+    let fallback_bits:Option<u64>=if fallback.kind=="lit" {.Some(source_u64_literal(fallback.text) ?? return false)}else{
+        if cname(s,fallback.id) is .None || find_constant(s.semantics,s.current,fallback.start,fallback.end) is .None {return false}
+        .None
+    }
     let binding_count=0u64
     for b in env {
         if b.name!=base.name {continue}
@@ -995,10 +1019,10 @@ priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Ve
     for p in s.source.patterns {if p.start>=d.start && p.end<=d.end && p.name==base.name {return false}}
     checked_parse_u64_direct_text_view(s.semantics,s.current_file,s.current,ParseDirectViewSites{
         call_start:e.start,call_end:e.end,start:arg.start,end:arg.end,
-        outer_start:default_expr.start,outer_end:default_expr.end,fallback_start:fallback.start,fallback_end:fallback.end,
+        outer_start:default_expr.start,outer_end:default_expr.end,fallback_start:fallback.start,fallback_end:fallback.end,fallback_bits,
         base_start:base.start,base_end:base.end,index_start:index.start,index_end:index.end,
         lhs_start:lhs.start,lhs_end:lhs.end,rhs_start:rhs.start,rhs_end:rhs.end,
-        owner:base.name.clone(),index_name:lhs.name.clone(),owner_param:param,tail_default})
+        owner:base.name.clone(),index_name:lhs.name.clone(),owner_param:param,tail_default,consumer_start,consumer_end,consumer_arg})
 }
 /// The handled fallible subset deliberately requires the actual exact
 /// checked failure set, arguments and source direct-call shape.
