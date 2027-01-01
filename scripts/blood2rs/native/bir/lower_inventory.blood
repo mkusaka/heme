@@ -51,8 +51,7 @@ priv fn rust_bir_probe_type(mut issues: Map<str, str>, mut seen: Set<u32>, types
     }
 }
 
-priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirSurvey fails { HostRefusal } {
-    let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR inventory requires a program entry" } }
+priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sources: Map<blood.link.UnitId, compiler.UnitSource>, name: str, entry_unit: u64) -> RustBirSurvey fails { HostRefusal } {
     let n = prog.units.len()
     if entry_unit >= n { fail HostRefusal { text: "$name: missing closed entry unit" } }
     let rows = Map.new<str, RustBirBlocker>()
@@ -63,7 +62,7 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
     let work = RustBirWork { index: index.clone() }
     for row in 0..n {
         let lu = prog.units[row]
-        let u = RustBirUnit { row, label: rust_bir_label(lu.unit), source: sources.get_cloned(lu.id) }
+        let u = RustBirUnit { row, label: rust_bir_label(lu.unit), blame: rust_bir_blame(lu.unit), source: sources.get_cloned(lu.id) }
         let site = rust_bir_site(u, .None)
         let f = rust_bir_read_fn(lu.unit, site)?
         let types = lu.unit.unit.types
@@ -79,8 +78,9 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
         for t in f.reg_types { rust_bir_probe_type(mut issues, mut seen, types, t, site)? }
         work.parameters.insert(row, f.params.clone())
         for block in f.blocks {
-            for inst in block.insts {
-                try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst)? } catch {
+            for i in 0..block.insts.len() {
+                let inst = block.insts[i]
+                try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst, mut orders, compiler.InstPosition { block: block.id, index: i, origin: inst.origin })? } catch {
                     reason => rust_bir_issue(mut issues, "op:${compiler.bir_op_name(inst.op)}", reason.text)
                 }
                 std.text.clear(mut scratch)
@@ -123,16 +123,22 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
 }
 
 fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, fragment: bool) -> RustBirResult fails { HostRefusal } {
+    let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR inventory requires a program entry" } }
     let index = rust_bir_index(prog)?
-    let survey = rust_bir_survey(prog, index, sources)?
+    let survey = rust_bir_survey(prog, index, sources, name, entry_unit)?
     let count = survey.report.linked_ready
-    if !fragment { return RustBirResult { text: "${std.json.encode(survey.report)}\n", units: count } }
+    let coverage = "${std.json.encode(survey.report)}\n"
+    if !fragment { return RustBirResult { text: move coverage, units: count } }
     // A library of closed functions, never a partial executable. The emitted dependency
     // closure is proved by the survey and checked again as a whole by rustc.
     let out = RUST_BIR_PREAMBLE.clone()
     let work = RustBirWork { index: move index }
+    let modules = RustBirModules {}
     for row in 0..prog.units.len() {
-        if survey.linked[row] { let _ = rust_bir_emit_fn(mut out, mut work, prog, sources, row)? }
+        if !survey.linked[row] { continue }
+        let body = ""
+        let _ = rust_bir_emit_fn(mut body, mut work, prog, sources, row)?
+        rust_bir_module_add(mut modules, move body)
     }
     for row in work.pending {
         if !survey.linked[row] { fail HostRefusal { text: "BIR inventory/fragment disagreement on dependency $row" } }

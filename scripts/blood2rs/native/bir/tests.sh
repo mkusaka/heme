@@ -19,12 +19,11 @@ fixture() {
     printf 'Package { name: "probe", entry: "probe.main" }\n' > package.blood
     printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
     cp -R "$std" ./std
-    cp "$here/tests/$1.blood" src/probe.blood
+    if [[ $# == 1 ]]; then cp "$here/tests/$1.blood" src/probe.blood; fi
 }
 
 paired() {
     local ref_rc=0 rs_rc=0
-    fixture "$1"
     bir_step "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference"
     "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1 || { tail -80 rust.log; return 1; }
     bir_step ./reference >ref.out 2>ref.err || ref_rc=$?
@@ -43,12 +42,39 @@ refusal() {
     fi
     grep -F "$2" rust.log
     grep -F 'src/probe.blood:' rust.log
-    [[ ! -e rust/program && ! -e rust/main.rs ]]
+    [[ -z $(find rust -mindepth 1 -print -quit) ]]
 }
 
-paired unit 0
+entry_refusal() {
+    fixture "$1"
+    if bir_step "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference" > ref.log 2>&1; then
+        echo "expected native entry refusal: $1" >&2; return 1
+    fi
+    if "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1; then
+        echo "expected Rust entry refusal: $1" >&2; return 1
+    fi
+    grep -F 'program entry takes no parameters' ref.log
+    grep -F "$2" rust.log
+    grep -F 'src/probe.blood:' rust.log
+    [[ -z $(find rust -mindepth 1 -print -quit) ]]
+}
+
+fixture unit
+paired unit 0 ''
+if RUSTC=/usr/bin/false "$here/convert.sh" "$bir" "$PWD/bir-db" '' rust-build-failed > rust-build-failed.log 2>&1; then
+    echo 'expected Rust compiler failure' >&2
+    exit 1
+fi
+grep -F 'Rust program for probe.main' rust-build-failed.log
+[[ -z $(find rust-build-failed -mindepth 1 -print -quit) ]]
+fixture arithmetic
 paired arithmetic 45
+fixture generic
 paired generic 7
+"$here/inventory.sh" "$bir" "$PWD/bir-db" '' coverage fragment > inventory.log 2>&1 || { tail -80 inventory.log; exit 1; }
+jq -e '.entry_linked_ready and .linked_ready > 0' coverage/coverage.json
+[[ -s coverage/libblood_fragment.rlib ]]
+fixture constants
 paired constants 19
 paired places 42
 paired wide_view 4

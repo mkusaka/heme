@@ -1,0 +1,20 @@
+/// Reuse the native emitter's dominance-sensitive ordering rule. A dynamic
+/// order register is not interpreted at run time by the Blood native backend.
+namespace compiler;
+
+pub struct RustBirAtomOrders { priv cache: AtomOrderCache = AtomOrderCache {} }
+
+pub fn RustBirAtomOrders.new() -> RustBirAtomOrders { RustBirAtomOrders {} }
+
+pub fn RustBirAtomOrders.resolve(mut state: RustBirAtomOrders, f: BirFunction, at: InstPosition, op: BirOp) -> (u64, u64) {
+    match op {
+        .AtomicLoad { order, .. } | .AtomicStore { order, .. } | .AtomicRmw { order, .. } | .AtomicFence { order } =>
+            (atom_const_order_cached(f, mut state.cache, .Some(at), order) ?? 4u64, 4u64)
+        .AtomicCmpXchg { ok, fail_order, .. } => {
+            // If failure is dynamic, Blood selects seq_cst for BOTH orders.
+            let failure = atom_const_order_cached(f, mut state.cache, .Some(at), fail_order) ?? return (4u64, 4u64)
+            (atom_const_order_cached(f, mut state.cache, .Some(at), ok) ?? 4u64, failure)
+        }
+        _ => (4u64, 4u64)
+    }
+}

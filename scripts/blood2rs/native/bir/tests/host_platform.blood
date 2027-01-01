@@ -1,0 +1,22 @@
+namespace std.host_probe;
+
+priv fn alloc(n: u64) -> u64 = @intrinsic("rt_alloc");
+priv fn free(p: u64) = @intrinsic("rt_free");
+priv fn store(p: u64, n: u32) = @intrinsic("volatile_store_at");
+priv fn load(p: u64) -> u32 = @intrinsic("volatile_load_at");
+
+pub fn probe() -> u8 {
+    let word = alloc(4)
+    if word == 0 { return 1 }
+    store(word, 12)
+    // A mismatched expected value returns immediately without another thread.
+    std.rt.park_u32_raw(word, 13)
+    std.rt.wake_one_u32_raw(word)
+    std.rt.wake_all_u32_raw(word)
+    let x = load(word)
+    free(word)
+    let tid = std.perf.thread_id()
+    if tid == 0 || std.perf.thread_id() != tid || x != 12 { return 2 }
+    if std.os.linux() != (std.os.target_os() == 0u8) || std.perf.steps() != 0 { return 3 }
+    28
+}

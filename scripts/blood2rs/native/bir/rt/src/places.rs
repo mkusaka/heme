@@ -62,6 +62,17 @@ impl<T> P<T> {
         self.0
     }
 
+    /// Address conversion at a BIR operation that exposes a pointer word.
+    pub fn expose_address(self) -> u64 {
+        self.0.expose_provenance() as u64
+    }
+
+    /// Restore the address word produced by a BIR or C pointer operation.
+    /// Validity is required only when the checked program uses it for access.
+    pub fn from_address(addr: u64) -> Self {
+        Self(std::ptr::with_exposed_provenance_mut(addr as usize))
+    }
+
     pub fn project<U>(self, offset: usize) -> P<U> {
         P(self.0.cast::<u8>().wrapping_add(offset).cast())
     }
@@ -128,6 +139,16 @@ mod tests {
         assert!(!field.read_bool());
         slot.write(0xff);
         assert!(field.read_bool());
+    }
+
+    #[test]
+    fn exposed_address_recovers_the_same_slot() {
+        let slot = Slot::<u64>::uninit();
+        let p = slot.ptr();
+        p.write(37);
+        let same = P::<u64>::from_address(p.expose_address());
+        assert_eq!(same.as_raw(), p.as_raw());
+        assert_eq!(same.read(), 37);
     }
 
     #[test]

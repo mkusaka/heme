@@ -11,6 +11,8 @@ mod headers;
 mod places;
 mod sequences;
 mod static_data;
+pub mod thread;
+pub mod volatile;
 
 pub use aggregate::{read_field, write_field};
 pub use headers::{Buf, Str};
