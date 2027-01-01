@@ -124,6 +124,30 @@ the compiler: trust the pinned exporter and target-stage process that created
 it. Files must remain quiescent while converting. The workspace hash is
 checked before and after generation.
 
+### Native package linkage (macOS arm64)
+
+In a disposable copy of the pinned Blood compiler, copy
+`compiler/native_link_report.blood.in` into `compiler/drive/native_link_report.blood`
+and build `blood.drive.b2r_native_link_main` as the `blood-native-link`
+executable. This reuses Blood's offline package resolver and symbol gates:
+it does not reparse manifests or select a legacy native archive by name.
+Run it from an absolute checkout root with a relative entry source path:
+
+```sh
+blood-native-link "$CHECKOUT" "$ENTRY_SOURCE" macos-arm64 > resolved-link.json
+blood2rs-native --native-build-script resolved-link.json NEW_BUILD_RS
+```
+
+Use `NEW_BUILD_RS` as the executable package's `build.rs`. Set
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` for Xcode.
+Keep the checkout and locked package cache quiescent. Like the facts
+report, the link JSON is trusted pinned-reader output, not a format for
+handwritten build instructions. The emitted script compiles each C or
+Objective-C translation unit with its own package's flags and include
+directories, then links the declared native libraries and frameworks. It
+refuses unimplemented flags and source kinds. It does not generate callbacks,
+translate extern service calls, or package independently compiled Metal assets.
+
 This is not the default Heme generation path.
 
 ## Verification
