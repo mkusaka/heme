@@ -68,6 +68,8 @@ pub struct LocalFact {
 }
 pub struct SemanticIndex {
     pub length_properties:Set<str>=Set.new<str>()
+    pub text_slice_lends:Map<str,TextSliceLend>=Map.new<str,TextSliceLend>()
+    pub required_text_lends:Set<str>=Set.new<str>()
     pub rows: Map<u64, Vec<Semantic>> = Map.new<u64, Vec<Semantic>>()
     pub callers: Set<str> = Set.new<str>()
     pub isolate_body_import: bool = false
@@ -682,6 +684,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
     index_closed_access_owners(doc,source.file,mut ix)
     index_failure_terms(doc,source,src,bias,mut ix)
     retain_length_properties(doc,source,bias,mut ix)
+    retain_text_slice_lends(source,bias,mut ix)
     ix.pending_projected_views=Map.new<str,Vec<OwnershipViewSite>>()
     true
 }

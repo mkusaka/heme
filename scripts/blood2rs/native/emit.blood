@@ -80,6 +80,7 @@ priv struct State {
     static_text_base: Option<u64> = .None
     clone_nominals: Set<u64> = Set.new<u64>()
     constant_value_clones:u64=0
+    suspended_text_lend:Option<u64>=.None
     read_view_clones:u64=0
 }
 pub fn full_name(d: heme_b2r_wire.Decl) -> str {
@@ -2550,11 +2551,32 @@ priv fn owner_refill_expr(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,e
     out.push("}")
     .Some(out)
 }
+priv fn source_text_lend(s:State,e:heme_b2r_wire.ExprRow) -> Option<TextSliceLend> {
+    if s.suspended_text_lend==.Some(e.id) {return .None}
+    s.semantics.text_slice_lends.get_cloned(slice_lend_key(s.current_file,s.current,e.start,e.end))
+}
+priv fn emit_before_text_lend(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<str> {
+    let previous=s.suspended_text_lend
+    s.suspended_text_lend=.Some(e.id)
+    let out=expr(mut s,e.id,env,"",depth+1)
+    s.suspended_text_lend=previous
+    out
+}
 priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64) -> Option<str> {
     if depth>192 || id>=s.source.expressions.len() { return bad(mut s,0,0,"expression id/depth") }
     let e=s.source.expressions[id].clone()
     let c=e.children
     if e.id!=id { return bad(mut s,e.start,e.end,"expression id mismatch") }
+    if source_text_lend(s,e) is .Some(lend) {
+        if lend.static_bytes is .Some(value) {return .Some("${quoted(value)}.as_bytes()")}
+        let base=emit_before_text_lend(mut s,e,env,depth+1) ?? return .None
+        if !lend.copy_source {return .Some("($base).as_bytes()")}
+        s.read_view_clones+=1u64
+        return .Some("(&($base).as_bytes().to_vec()[..])")
+    }
+    if s.suspended_text_lend!=.Some(id) && s.semantics.required_text_lends.contains(slice_lend_key(s.current_file,s.current,e.start,e.end)) {
+        return bad(mut s,e.start,e.end,"text slice lend lacks unique checked conversion and lender evidence")
+    }
     if type_conflict(s.semantics,s.current,e.start,e.end) && !exact_while_unit(s,e) && special_type(s,e) is .None {return bad(mut s,e.start,e.end,"conflicting checked expression types")}
     if expected=="" && s.projected_operands.any(|x| x==id) {return render_source_place(mut s,id,env,depth+1)}
     match e.kind {
@@ -2806,12 +2828,31 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 else if init.kind=="slice" && find_intrinsic(s.semantics,s.current,init.start,init.end)==.Some("str_slice") {"&str"}
                 else if init.kind=="field" && init.children.len()==1 && borrowed_root(s,init.children[0],env,0) && known_type(s,init,"")=="String" && exact_read_release(s.semantics,s.current,init.start,init.end,"str","read") {"&str"}
                 else {value_type(s,c[0],env)}
-            let v=expr(mut s,c[0],env,ty,depth+1) ?? return .None
+            let prefix=""
+            let v=if source_text_lend(s,init) is .Some(lend) {
+                if e.ty is .Some(_) && ty!="[u8]" && ty!="&[u8]" {return bad(mut s,e.start,e.end,"checked text slice lend disagrees with binding type")}
+                ty="&[u8]"
+                if lend.static_bytes is .Some(_) || !lend.copy_source && source_place(s,init.id,0) {
+                    expr(mut s,init.id,env,ty,depth+1) ?? return .None
+                } else {
+                    let owner="b2r_text_slice_owner_${e.id}__"
+                    while s.rust_ids.contains(owner) || ident(e.name)==.Some(owner.clone()) || env.any(|b| ident(b.name)==.Some(owner.clone())) {owner.push("_")}
+                    let base=emit_before_text_lend(mut s,init,env,depth+1) ?? return .None
+                    if lend.copy_source {
+                        s.read_view_clones+=1u64
+                        prefix="let $owner = ($base).as_bytes().to_vec(); "
+                        "$owner.as_slice()"
+                    } else {
+                        prefix="let $owner = $base; "
+                        "$owner.as_bytes()"
+                    }
+                }
+            }else{expr(mut s,c[0],env,ty,depth+1) ?? return .None}
             let local=env.clone()
             local.push(Binding{name:e.name.clone(),ty:ty.clone(),mode:if local_text_loan {"loanedstr"}else if ty=="&str" {"strview"}else{"value"}})
             let body=expr(mut s,c[1],local,expected,depth+1) ?? return .None
             let anno=if ty=="" {""} else {": $ty"}
-            .Some("{ let mut $name$anno = $v; $body }")
+            .Some("{ ${prefix}let mut $name$anno = $v; $body }")
         }
         "if" if c.len()==2 => {
             let local=env.clone()
