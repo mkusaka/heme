@@ -1,5 +1,42 @@
 use super::*;
+use std::net::Shutdown;
 use std::os::unix::process::ExitStatusExt;
+
+#[test]
+fn control_reply_requires_one_complete_frame() -> Result<()> {
+    let read = |bytes: &[u8], limit: usize| -> Result<Vec<u8>> {
+        let (mut sender, mut receiver) = UnixStream::pair()?;
+        sender.write_all(bytes)?;
+        sender.shutdown(Shutdown::Write)?;
+        read_reply(&mut receiver, Instant::now() + REPLY_DEADLINE, limit)
+    };
+    assert_eq!(read(b"{}\n", 3)?, b"{}\n");
+    assert!(
+        read(b"{}\n", 2)
+            .unwrap_err()
+            .to_string()
+            .contains("oversized")
+    );
+    for bytes in [b"{}\n{}\n".as_slice(), b"{}\nx", b"{}"] {
+        assert!(
+            read(bytes, 32)
+                .unwrap_err()
+                .to_string()
+                .contains("one newline-framed")
+        );
+    }
+    assert!(read(b"", 32).unwrap_err().to_string().contains("missing"));
+    Ok(())
+}
+
+#[test]
+fn control_reply_does_not_extend_an_expired_deadline() -> Result<()> {
+    let (mut sender, mut receiver) = UnixStream::pair()?;
+    sender.write_all(b"{}\n")?;
+    let error = read_reply(&mut receiver, Instant::now(), MAX_REPLY).unwrap_err();
+    assert!(error.to_string().contains("total deadline"));
+    Ok(())
+}
 
 fn png(path: &Path, rgba: bool, value: u8) -> Result<()> {
     let mut encoder = png::Encoder::new(File::create(path)?, 1, 1);
@@ -89,4 +126,27 @@ fn reports_independent_observation_mismatches() {
     {
         assert!(line.starts_with(prefix), "{line}");
     }
+}
+
+#[test]
+fn compares_socket_reply_sequence_even_when_payloads_are_equal() {
+    let observation = |names: &[&'static str]| Observation {
+        status: ExitStatus::from_raw(0),
+        stdout: Stream::Bytes(Vec::new()),
+        stderr: Vec::new(),
+        replies: names.iter().map(|&name| (name, b"{}\n".to_vec())).collect(),
+        files: BTreeMap::new(),
+    };
+    let left = observation(&["mode", "inspect"]);
+    assert_eq!(
+        differences(&left, &observation(&["mode"])),
+        ["socket: 2 replies on left, 1 on right"]
+    );
+    assert_eq!(
+        differences(&left, &observation(&["inspect", "mode"])),
+        [
+            "socket: reply 1 is mode vs inspect",
+            "socket: reply 2 is inspect vs mode"
+        ]
+    );
 }

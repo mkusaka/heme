@@ -60,20 +60,8 @@ done
 
 root=$(cd "$here/../../../../.." && pwd -P)
 corpus="$root/scripts/blood2rs/native/corpus"
-mkdir "$out/corpus-data"
-xz -dc "$here/data/corpus-reports.tar.xz" | tar -xf - -C "$out/corpus-data"
-corpus_workspace="$out/corpus-data/workspace"
-tar -xf "$out/std.tar" -C "$corpus_workspace"
+bash "$here/stage_corpus.sh" "$corpus" "$out/std.tar" "$out/corpus-data"
 rm "$out/std.tar"
-mkdir "$corpus_workspace/programs"
-for program in "$corpus"/[0-9][0-9]-*; do
-    package="$corpus_workspace/programs/${program##*/}"
-    mkdir "$package"
-    cp "$program/"*.blood "$package/"
-    for host_source in "$program/"*.c; do
-        if [[ -f "$host_source" ]]; then cp "$host_source" "$package/"; fi
-    done
-done
 cargo=$(dirname "$rustc")/cargo
 RUSTC="$rustc" "$cargo" build --locked --manifest-path "$root/Cargo.toml" \
     --target-dir "$out/runtime" -p heme-rt -p heme-math
