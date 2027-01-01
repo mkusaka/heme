@@ -1,8 +1,113 @@
-/// Counted cleanup checks while managed sequence allocation/drop glue is incomplete.
+/// Counted cleanup and explicit ownership effects for sequence headers.
 namespace blood.drive;
 
 priv fn rust_bir_managed_header(types: Vec<compiler.BirTypeNode>, ty: u32) -> bool {
     types[ty.to_u64()] is .Str | .Buf
+}
+
+/// Emit the compiler's actual sequence destruction routine, not Rust Drop. Checked
+/// storage is known initialized at this address. Static and borrowed headers own no block.
+priv fn rust_bir_drop_header(prog: blood.query.ClosedBundle, mut work: RustBirWork, types: Vec<compiler.BirTypeNode>, ty: u32, ptr: str, site: str) -> str fails { HostRefusal } {
+    match types[ty.to_u64()] {
+        .Str => {
+            let free = rust_bir_runtime_name(prog, mut work, "std.rt.str_free_val", site)?
+            "{ let header = $ptr.read(); if (header.cap as i64) > 0 { let _ = $free(header.data.expose_address(), header.cap); } }"
+        }
+        .Buf { elem } => {
+            let free = rust_bir_runtime_name(prog, mut work, "std.rt.buf_free_sized", site)?
+            let drop_elements = if rust_bir_managed_header(types, elem) {
+                let drop = rust_bir_drop_header(prog, mut work, types, elem, "item", site)?
+                "for i in 0..header.len { let item = header.data.element(i as usize); $drop }"
+            } else {
+                rust_bir_plain(types, elem, site, "buffer element drop")?
+                ""
+            }
+            "{ let header = $ptr.read(); if header.cap != 0 && !header.data.as_raw().is_null() { $drop_elements let _ = $free(header.data.expose_address(), header.cap, header.elem_size()); } }"
+        }
+        _ => fail HostRefusal { text: "$site: no BIR sequence drop representation" }
+    }
+}
+
+priv fn rust_bir_clear_header(types: Vec<compiler.BirTypeNode>, ty: u32) -> str {
+    if types[ty.to_u64()] is .Str { "rt::Str::empty()" } else { "rt::Buf::empty()" }
+}
+
+priv fn rust_bir_header_slot_owned_home(f: compiler.BirFunction, slot: u32) -> bool {
+    !(f.slots[slot.to_u64()].kind is .ParamBorrow | .ParamInout)
+}
+
+priv fn rust_bir_clear_header_reg(c: RustBirPlaceCtx, own: compiler.FnOwnership, reg: u32) -> str {
+    let ty = c.f.reg_types[reg.to_u64()]
+    let zero = if own.regs[reg.to_u64()].needs_zero { "r$reg.ptr().write(${rust_bir_clear_header(c.types, ty)});" } else { "" }
+    "r$reg.set_present(false); $zero"
+}
+
+priv fn rust_bir_emit_header_ownership(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.OwnershipOp) -> bool fails { HostRefusal } {
+    let f = c.f
+    let own = f.counted ?? fail HostRefusal { text: "${c.site}: missing solved BIR ownership" }
+    match op {
+        .Take { dst, access } => {
+            let p = compiler.access_place(access)
+            let ty = compiler.place_ty(f, p)
+            if !rust_bir_managed_header(c.types, ty) { return false }
+            let (ptr, _) = rust_bir_place(c, p)?
+            let root = p.projections.len() == 0
+            let mark = if root && rust_bir_header_slot_owned_home(f, p.root) { "h${p.root}.set_present(false);" } else { "" }
+            let clear = if !root || own.slots[p.root.to_u64()].needs_zero { "home.write(${rust_bir_clear_header(c.types, ty)});" } else { "" }
+            out.push("            { let home = $ptr; let val = home.read(); $mark $clear r$dst.write(val); }\n")
+        }
+        .Fill { access, src } | .Replace { access, src } => {
+            let p = compiler.access_place(access)
+            let ty = compiler.place_ty(f, p)
+            if !rust_bir_managed_header(c.types, ty) { return false }
+            let reg = compiler.operand_reg(src)
+            let borrowed = own.slots[p.root.to_u64()].borrowed
+            if !(src is .Consume) && !rust_bir_static_header(f, reg) && !(src is .Inspect && borrowed) {
+                fail HostRefusal { text: "${c.site}: BIR acquiring managed store requires typed retain glue" }
+            }
+            let (ptr, _) = rust_bir_place(c, p)?
+            let root = p.projections.len() == 0
+            let has_home = root && rust_bir_header_slot_owned_home(f, p.root)
+            let cleanup = if op is .Replace && (!root || !borrowed) {
+                let drop = rust_bir_drop_header(prog, mut work, c.types, ty, "home", c.site)?
+                if has_home { "if h${p.root}.is_present() { $drop }" } else { drop }
+            } else { "" }
+            let moved = if src is .Consume { rust_bir_clear_header_reg(c, own, reg) } else { "" }
+            let mark = if has_home { "h${p.root}.set_present(true);" } else { "" }
+            out.push("            { let home = $ptr; let value = ${rust_bir_reg(reg)}; $moved $cleanup home.write(value); $mark }\n")
+        }
+        .Drop { access, .. } => {
+            let p = compiler.access_place(access)
+            let ty = compiler.place_ty(f, p)
+            if !rust_bir_managed_header(c.types, ty) { return false }
+            let root = p.projections.len() == 0
+            if root && own.slots[p.root.to_u64()].borrowed { return true }
+            let (ptr, _) = rust_bir_place(c, p)?
+            let drop = rust_bir_drop_header(prog, mut work, c.types, ty, "home", c.site)?
+            let clear = if !root || own.slots[p.root.to_u64()].needs_zero { "home.write(${rust_bir_clear_header(c.types, ty)});" } else { "" }
+            if root && rust_bir_header_slot_owned_home(f, p.root) {
+                out.push("            if h${p.root}.is_present() { let home = $ptr; $drop $clear h${p.root}.set_present(false); }\n")
+            } else { out.push("            { let home = $ptr; $drop $clear }\n") }
+        }
+        .DropValue { src } => {
+            let reg = compiler.operand_reg(src)
+            let ty = f.reg_types[reg.to_u64()]
+            if !rust_bir_managed_header(c.types, ty) { return false }
+            if own.regs[reg.to_u64()].borrowed || rust_bir_static_header(f, reg) { return true }
+            let drop = rust_bir_drop_header(prog, mut work, c.types, ty, "r$reg.ptr()", c.site)?
+            out.push("            if r$reg.is_present() { $drop ${rust_bir_clear_header_reg(c, own, reg)} }\n")
+        }
+        _ => return false
+    }
+    true
+}
+
+/// The shared dispatcher calls this before the legacy operation families. The
+/// current plain path stays in use until every managed register write tracks occupancy.
+priv fn rust_bir_ownership_inst(mut out: str, c: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
+    let .Some(op) = inst.ownership else { return false }
+    rust_bir_emit_ownership(mut out, c, op)?
+    true
 }
 
 /// A direct static literal or canonical empty buffer owns no allocation. Check all
@@ -23,6 +128,50 @@ priv fn rust_bir_static_header(f: compiler.BirFunction, reg: u32) -> bool {
     found
 }
 
+/// An initially empty local whose only fills take a static header never owns a
+/// heap block. Count actual writes rather than relying on the slot's source name.
+/// A mutable address used through a different root is not a proof about this home.
+priv fn rust_bir_static_slot(f: compiler.BirFunction, slot: u32) -> bool {
+    if !(f.slots[slot.to_u64()].kind is .Local | .Temp) { return false }
+    let writes: Vec<u32> = []
+    for block in f.blocks {
+        for inst in block.insts {
+            if inst.ownership is .Some(op) {
+                match op {
+                    .Fill { access, src } | .Replace { access, src } => {
+                        let at = compiler.access_place(access)
+                        if at.root == slot {
+                            if at.projections.len() != 0 || !rust_bir_static_header(f, compiler.operand_reg(src)) { return false }
+                        } else {
+                            for p in at.projections { if p is .Deref { mutable: true, .. } { return false } }
+                        }
+                    }
+                    .Lend { kind: .Mut, .. } | .BeginEdit | .CommitEdit => return false
+                    _ => ()
+                }
+            } else {
+                // Exclude op families with raw addresses and opaque calls. A direct
+                // checked call is different: its writable places are in its argument row.
+                if compiler.bir_op_family(inst.op) is .Gap | .Inst && !(inst.op is .Call | .LoadConstDef) { return false }
+                writes.clear()
+                compiler.op_push_writes(inst.op, mut writes)
+                if writes.contains(slot) {
+                    if inst.op is .StorePlace { place, src } && place.root == slot && place.projections.len() == 0
+                        && rust_bir_static_header(f, src) { continue }
+                    return false
+                }
+                // A mutating projection can reach another root through a raw view.
+                for w in writes { if f.slots[w.to_u64()].kind is .ParamInout { return false } }
+            }
+        }
+    }
+    true
+}
+
+priv fn rust_bir_static_place(f: compiler.BirFunction, place: compiler.BirPlace) -> bool {
+    place.projections.len() == 0 && rust_bir_static_slot(f, place.root)
+}
+
 priv fn rust_bir_counted_drop(f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, own: compiler.FnOwnership, reg: u32, site: str) fails { HostRefusal } {
     if !own.regs[reg.to_u64()].borrowed && rust_bir_managed_header(types, f.reg_types[reg.to_u64()]) && !rust_bir_static_header(f, reg) {
         fail HostRefusal { text: "$site: BIR counted register drop requires managed sequence glue" }
@@ -32,7 +181,7 @@ priv fn rust_bir_counted_drop(f: compiler.BirFunction, types: Vec<compiler.BirTy
 priv fn rust_bir_header_cleanup(f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, u: RustBirUnit) fails { HostRefusal } {
     let own = f.counted ?? fail HostRefusal { text: "${rust_bir_site(u, .None)}: missing solved BIR ownership" }
     for s in f.slots {
-        if rust_bir_managed_header(types, s.ty) && !own.slots[s.id.to_u64()].borrowed && compiler.dropped_at_return(s) {
+        if rust_bir_managed_header(types, s.ty) && !own.slots[s.id.to_u64()].borrowed && compiler.dropped_at_return(s) && !rust_bir_static_slot(f, s.id) {
             fail HostRefusal { text: "${rust_bir_site(u, .None)}: BIR cleanup of a managed sequence slot requires typed drop glue" }
         }
     }

@@ -9,6 +9,23 @@ priv fn rust_bir_text_parts(ptr: str, types: Vec<compiler.BirTypeNode>, ty: u32,
     }
 }
 
+/// Dereferencing a wide string view names bytes via a pair, not a 24-byte owned
+/// string header at that address. Take the address of the stored pair instead.
+priv fn rust_bir_text_pair(c: RustBirPlaceCtx, place: compiler.BirPlace) -> Option<str> fails { HostRefusal } {
+    let n = place.projections.len()
+    if n == 0 { return .None }
+    let .Deref { elem_ty, .. } = place.projections[n-1] else { return .None }
+    if !(c.types[elem_ty.to_u64()] is .Str) { return .None }
+    let projs = place.projections.clone()
+    projs.truncate(n-1)
+    let (ptr, _) = rust_bir_place(c, compiler.BirPlace { root: place.root, projections: move projs })?
+    .Some(ptr)
+}
+
+priv fn rust_bir_rehome_text(ptr: str) -> str {
+    "$ptr.borrow_text(${std.rt.SSO_CEIL}u64, ${compiler.SSO_TAG_SHIFT}u32, ${compiler.SSO_LEN_MASK}u64, ${std.rt.STR_CAP_BORROWED}u64)"
+}
+
 priv fn rust_bir_text_reg(c: RustBirPlaceCtx, reg: u32) -> str fails { HostRefusal } {
     rust_bir_text_parts("r$reg.ptr()", c.types, c.f.reg_types[reg.to_u64()], c.site)?
 }
@@ -66,6 +83,10 @@ priv fn rust_bir_literal(mut work: RustBirWork, value: str) -> str {
 }
 
 priv fn rust_bir_emit_sequence(mut out: str, mut work: RustBirWork, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    rust_bir_sequences_inst(mut out, mut work, c, op)?
+}
+
+priv fn rust_bir_sequences_inst(mut out: str, mut work: RustBirWork, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
     let (dst, code) = match op {
         .StrConst { dst, value } => (dst, rust_bir_literal(mut work, value))
         .StrLen { dst, src } => (dst, "${rust_bir_text_reg(c, src)?}.len")
