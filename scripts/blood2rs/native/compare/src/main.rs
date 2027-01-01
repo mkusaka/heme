@@ -560,8 +560,19 @@ fn differences(a: &Observation, b: &Observation) -> Vec<String> {
         _ => {}
     }
     compare_bytes("stderr", &a.stderr, &b.stderr, &mut issues);
-    for ((name, x), (_, y)) in a.replies.iter().zip(&b.replies) {
-        compare_bytes(&format!("socket/{name}"), x, y, &mut issues);
+    if a.replies.len() != b.replies.len() {
+        issues.push(format!(
+            "socket: {} replies on left, {} on right",
+            a.replies.len(),
+            b.replies.len()
+        ));
+    }
+    for (index, ((left, x), (right, y))) in a.replies.iter().zip(&b.replies).enumerate() {
+        if left != right {
+            issues.push(format!("socket: reply {} is {left} vs {right}", index + 1));
+        } else {
+            compare_bytes(&format!("socket/{left}"), x, y, &mut issues);
+        }
     }
     for (name, x) in &a.files {
         let label = name.display().to_string();

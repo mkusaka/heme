@@ -127,3 +127,26 @@ fn reports_independent_observation_mismatches() {
         assert!(line.starts_with(prefix), "{line}");
     }
 }
+
+#[test]
+fn compares_socket_reply_sequence_even_when_payloads_are_equal() {
+    let observation = |names: &[&'static str]| Observation {
+        status: ExitStatus::from_raw(0),
+        stdout: Stream::Bytes(Vec::new()),
+        stderr: Vec::new(),
+        replies: names.iter().map(|&name| (name, b"{}\n".to_vec())).collect(),
+        files: BTreeMap::new(),
+    };
+    let left = observation(&["mode", "inspect"]);
+    assert_eq!(
+        differences(&left, &observation(&["mode"])),
+        ["socket: 2 replies on left, 1 on right"]
+    );
+    assert_eq!(
+        differences(&left, &observation(&["inspect", "mode"])),
+        [
+            "socket: reply 1 is mode vs inspect",
+            "socket: reply 2 is inspect vs mode"
+        ]
+    );
+}
