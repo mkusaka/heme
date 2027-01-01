@@ -291,7 +291,11 @@ priv fn write_audit(path:str,work:str,semantic_reader:str,syntax_reader:str,file
         requested_roots:roots.clone(),selected:result.selected.clone(),emitted:result.emitted.clone()
         diagnostics:[audit_diag(d,origins) for d in result.diagnostics],emission_ok:okay,abstract_emission_ok:abstract_ok && result.abstract_template_declarations.len()!=0,abstract_template_declarations:result.abstract_template_declarations.clone(),heap_counter_tests:result.heap_counter_tests.clone(),runtime_crates:result.runtime_crates.clone(),test_budgets:result.test_budgets.clone()
     }
-    if !(try std.sys.Fs.write_atomic(path,"${std.json.encode(report)}\n")).is_ok() {return invalid("audit report write refused")}
+    let encoded=std.json.encode(report)
+    let text=if result.read_view_clones==0 {encoded.clone()}else{
+        "${encoded[0..encoded.len()-1]},\"read_view_clones\":${result.read_view_clones}}"
+    }
+    if !(try std.sys.Fs.write_atomic(path,"$text\n")).is_ok() {return invalid("audit report write refused")}
     std.sys.Stdio.eprintln("audited ${report.selected.len()} selected, ${report.emitted.len()} emitted, ${report.diagnostics.len()} diagnostics; no Rust written")
     if okay {0u8}else{1u8}
 }

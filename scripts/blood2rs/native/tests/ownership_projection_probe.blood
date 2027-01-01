@@ -1,0 +1,5 @@
+namespace app;
+
+pub fn starts_after(items: Vec<str>, i: u64, prefix: str) -> bool {
+    items[i + 1u64].starts_with(prefix)
+}
