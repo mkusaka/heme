@@ -54,14 +54,20 @@ priv fn convert_tool(var:str,name:str) -> ConvertTool needs {std.sys.Fs,std.sys.
     ConvertTool{path,image:image.clone(),digest:convert_hash(image)?}
 }
 
+priv fn verify_convert_tool(tool:ConvertTool,moment:str) needs {std.sys.Fs} fails {ConvertFault} {
+    if (try std.sys.Fs.resolve(tool.path)).ok()!=.Some(tool.image.clone()) || convert_hash(tool.image)?!=tool.digest {
+        fail convert_fault("tool changed $moment: ${tool.path}")
+    }
+}
+
 priv fn convert_child(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None) -> str needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
-    if (try std.sys.Fs.resolve(tool.path)).ok()!=.Some(tool.image.clone()) || convert_hash(tool.image)?!=tool.digest {fail convert_fault("tool changed before invocation: ${tool.path}")}
+    verify_convert_tool(tool,"before invocation")?
     let cmd=std.sys.command(tool.path)
     cmd.cwd=cwd.clone()
     cmd.args=args.clone()
     cmd.env=env.clone()
     let result=std.sys.run_bytes(cmd,536870912u64) ?? fail convert_fault("cannot run ${tool.path}")
-    if (try std.sys.Fs.resolve(tool.path)).ok()!=.Some(tool.image.clone()) || convert_hash(tool.image)?!=tool.digest {fail convert_fault("tool changed during invocation: ${tool.path}")}
+    verify_convert_tool(tool,"during invocation")?
     if result.truncated || result.timed_out || result.spawn is .Some(_) || !(result.status is .Code{code:0u8}) {
         if (try std.bytes.to_str(result.stderr.view_of())).ok() is .Some(message) {std.sys.Stdio.eprintln(message)}
         fail convert_fault("process refused: ${tool.path}")
@@ -189,17 +195,23 @@ priv fn convert_batch(syntax:ConvertTool,facts:ConvertTool,root:str,out:str,path
         hashes.push(hash)
         args.push(path.clone())
     }
-    let evidence=convert_child(facts,root,args,.Some(env.clone()))?
-    let lines=std.text.split_views(evidence,"\n")
-    let count=2u64*paths.len()
-    if lines.len()!=count && (lines.len()!=count+1u64 || lines[count]!="") {fail convert_fault("unexpected facts batch envelope count")}
+    let stdout="$out/batch-$offset.jsonl"
+    let stderr="$out/batch-$offset.stderr"
+    write_convert_facts_batch(facts,root,args,env,stdout,stderr)?
+    defer {let _=try std.sys.Fs.remove(stdout)}
+    let fd=std.sys.Fs.open(stdout,.Read) ?? fail convert_fault("cannot open facts batch $stdout")
+    defer {let _=try std.sys.Fs.close(move fd)}
+    let pending=std.bytes.Bytes.with_capacity(65536u64)
     for i in 0..paths.len() {
         let file=paths[i]
+        let fact_line=read_convert_facts_line(fd,mut pending,stdout)? ?? fail convert_fault("missing facts envelope for $file")
+        let syntax_line=read_convert_facts_line(fd,mut pending,stdout)? ?? fail convert_fault("missing Surface envelope for $file")
         verify_convert_mounted_file(root,pkg_cache,file,hashes[i])?
-        let report=convert_fact_pair(syntax,root,out,file,offset+i,hashes[i],lines[2u64*i],lines[2u64*i+1u64])?
+        let report=convert_fact_pair(syntax,root,out,file,offset+i,hashes[i],fact_line,syntax_line)?
         files.push(report.input.clone())
         let _=loaded.insert(file.clone(),move report)
     }
+    if read_convert_facts_line(fd,mut pending,stdout)? is .Some(_) {fail convert_fault("unexpected trailing facts envelope in $stdout")}
 }
 
 priv fn convert_id(row:std.json.Value,hi:str="id_hi",lo:str="id_lo") -> Option<(u64,u64)> {
@@ -257,7 +269,7 @@ priv fn convert_manifest(syntax:ConvertTool,facts:ConvertTool,root:str,out:str,e
             let seen=Set.new<str>()
             let _=seen.insert(a.file.clone())
             for j in i..queue.len() {
-                if paths.len()>=8u64 {break}
+                if paths.len()>=32u64 {break}
                 let f=queue[j].file
                 if !loaded.contains(f) && seen.insert(f.clone()) {paths.push(f.clone())}
             }
