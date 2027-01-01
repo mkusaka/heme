@@ -64,7 +64,7 @@ priv fn rust_bir_check_len(ctx: RustBirPlaceCtx, ptr: str, ty: u32) -> str fails
     }
 }
 
-priv fn rust_bir_index(ctx: RustBirPlaceCtx, ptr: str, ty: u32, index: u32, elem_ty: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+priv fn rust_bir_indexed_place(ctx: RustBirPlaceCtx, ptr: str, ty: u32, index: u32, elem_ty: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
     let idx = rust_bir_reg(index)
     let check = !(bounds is .Proved)
     match ctx.types[ty.to_u64()] {
@@ -98,7 +98,7 @@ priv fn rust_bir_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> (str, 
             .UnionField => fail HostRefusal { text: "${ctx.site}: BIR union place requires union storage layout" }
             .Variant => fail HostRefusal { text: "${ctx.site}: BIR variant place requires compiler payload layout" }
             .Index { index, elem_ty, bounds } => {
-                ptr = rust_bir_index(ctx, ptr, ty, index, elem_ty, bounds)?
+                ptr = rust_bir_indexed_place(ctx, ptr, ty, index, elem_ty, bounds)?
                 ty = elem_ty
             }
         }
