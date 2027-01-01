@@ -14,6 +14,8 @@ priv struct RustBirWork {
     pending: Vec<u64> = []
     seen: Set<u64> = Set.new()
     parameters: Map<u64, Vec<compiler.BirParam>> = Map.new()
+    literals: Map<str, u64> = Map.new()
+    literal_defs: str = ""
 }
 
 priv fn RustBirWork.enqueue(mut work: RustBirWork, row: u64) {
@@ -77,6 +79,9 @@ priv fn rust_bir_type(types: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> s
         .Bool => "bool"
         .Scalar { scalar } if !(scalar is .F16) => compiler.scalar_spelling(scalar)
         .Slice { elem } => "rt::Slice<${rust_bir_type(types, elem, site)?}>"
+        .Str => "rt::Str"
+        .Buf { elem } => "rt::Buf<${rust_bir_type(types, elem, site)?}>"
+        .View { elem } | .Mut { elem } if types[elem.to_u64()] is .Str => "rt::Slice<u8>"
         .View { elem } | .Mut { elem } if types[elem.to_u64()] is .Slice => rust_bir_type(types, elem, site)?
         .View { elem } | .Mut { elem } if !rust_bir_wide_view(types, elem) => "rt::P<${rust_bir_type(types, elem, site)?}>"
         _ => fail HostRefusal { text: "$site: Rust lowering has no rule for BIR type ${compiler.check_entry_ty_name(compiler.BirModule { types: types.clone(), ..compiler.empty_module() }, ty)}" }
@@ -158,10 +163,8 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     let lu = prog.units[u.row].unit
     let types = lu.unit.types
     let places = RustBirPlaceCtx { f, types, site, u, origin: inst.origin }
-    if inst.ownership is .Some(op) {
-        rust_bir_emit_ownership(mut out, places, op)?
-        return
-    }
+    if rust_bir_emit_place(mut out, places, inst)? { return }
+    if rust_bir_emit_sequence(mut out, mut work, places, inst.op)? { return }
     let (dst, code) = match inst.op {
         .Const { dst, value } => (dst, match value {
             .Unit => "()"
@@ -176,51 +179,6 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
             (dst, "${compiler.target_os_tag(work.index.target)}u8")
         }
         .TargetLinux { dst } => (dst, if compiler.target_os_tag(work.index.target) == 0u8 { "true" } else { "false" })
-        .Copy { dst, src } => {
-            rust_bir_plain(types, f.reg_types[dst.to_u64()], site, "unannotated copy")?
-            (dst, rust_bir_reg(src))
-        }
-        .LoadPlace { dst, place } => {
-            let (ptr, ty) = rust_bir_place(places, place)?
-            rust_bir_plain(types, ty, site, "unannotated load")?
-            (dst, "$ptr.read()")
-        }
-        .StorePlace { place, src } => {
-            let (ptr, ty) = rust_bir_place(places, place)?
-            rust_bir_plain(types, ty, site, "unannotated store")?
-            out.push("            $ptr.write(${rust_bir_reg(src)});\n")
-            return
-        }
-        .LendPlace { dst, place } => {
-            let (ptr, ty) = rust_bir_place(places, place)?
-            (dst, match types[ty.to_u64()] {
-                .Slice => "$ptr.read()"
-                .Str => fail HostRefusal { text: "$site: BIR string view requires text header lowering" }
-                _ => ptr
-            })
-        }
-        .SwapPlaces { a, b } => {
-            let (left, _) = rust_bir_place(places, a)?
-            let (right, _) = rust_bir_place(places, b)?
-            out.push("            $left.swap($right);\n")
-            return
-        }
-        .CheckBounds { place, index } => {
-            let (ptr, ty) = rust_bir_place(places, place)?
-            let len = rust_bir_check_len(places, "base", ty)?
-            out.push("            { let base = $ptr; let len = $len; let idx = ${rust_bir_reg(index)}; ${rust_bir_index_guard(rust_bir_bounds_message(places), "idx", "len")} }\n")
-            return
-        }
-        .SliceLen { dst, place } => {
-            let (ptr, _) = rust_bir_place(places, place)?
-            (dst, "$ptr.read().len")
-        }
-        .SliceSub { dst, src, start, end, bounds } => (dst, rust_bir_slice_sub(places, src, start, end, bounds)?)
-        .TakeSlot { dst, slot } => {
-            rust_bir_plain(types, f.slots[slot.to_u64()].ty, site, "take slot")?
-            (dst, "s$slot.read()")
-        }
-        .DropSlot { slot } => { rust_bir_plain(types, f.slots[slot.to_u64()].ty, site, "drop slot")?; return }
         .Binary { dst, op, operand_ty, lhs, rhs } => (dst, rust_bir_bin(u, inst.origin, op, rust_bir_reg(lhs), rust_bir_reg(rhs), types[operand_ty.to_u64()])?)
         .Unary { dst, op, src } => {
             let x = rust_bir_reg(src)
@@ -270,6 +228,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let site = rust_bir_site(u, .None)
     let f = rust_bir_read_fn(lu.unit, site)?
     work.parameters.insert(row, f.params.clone())
+    rust_bir_header_cleanup(f, lu.unit.unit.types, u)?
     for gap in rust_bir_fn_gaps(f) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
     let types = lu.unit.unit.types
     let ret = rust_bir_type(types, f.return_type, site)?
@@ -353,5 +312,6 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
     if ret == "()" { out.push("fn main() { $main_name(); }\n") }
     else if ret == "u8" { out.push("fn main() -> std::process::ExitCode { std::process::ExitCode::from($main_name()) }\n") }
     else { fail HostRefusal { text: "$name: unsupported BIR program return type $ret" } }
+    out.push(work.literal_defs)
     RustBirResult { text: move out, units: work.pending.len() }
 }

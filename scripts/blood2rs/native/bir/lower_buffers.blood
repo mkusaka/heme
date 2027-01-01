@@ -1,0 +1,50 @@
+/// Buffer header operations. Element drops and copy-on-write are never erased.
+namespace blood.drive;
+
+priv fn rust_bir_buf_place(ctx: RustBirPlaceCtx, place: compiler.BirPlace, read: bool) -> (str, u32) fails { HostRefusal } {
+    let (ptr, ty) = rust_bir_place(ctx, place)?
+    if read {
+        // Read operations may see a thin view of a buffer without a leading Deref.
+        while ctx.types[ty.to_u64()] is .View { elem } && !rust_bir_wide_view(ctx.types, elem) {
+            ptr.push(".read()")
+            ty = elem
+        }
+    }
+    let .Buf { elem } = ctx.types[ty.to_u64()] else { fail HostRefusal { text: "${ctx.site}: BIR operation requires a buffer place" } }
+    (ptr, elem)
+}
+
+priv fn rust_bir_buf_read(ctx: RustBirPlaceCtx, source: compiler.BirBufRead) -> (str, u32) fails { HostRefusal } {
+    match source {
+        .Place { place } => rust_bir_buf_place(ctx, place, true)?
+        .Const => fail HostRefusal { text: "${ctx.site}: BIR constant buffer read requires a relocated static buffer" }
+    }
+}
+
+priv fn rust_bir_buf_get(ctx: RustBirPlaceCtx, source: compiler.BirBufRead, index: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_read(ctx, source)?
+    rust_bir_plain(ctx.types, elem, ctx.site, "buffer element load")?
+    let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(ctx), "idx", "header.len") }
+    "{ let header = $ptr.read(); let idx = ${rust_bir_reg(index)}; $guard header.data.element(idx as usize).read() }"
+}
+
+priv fn rust_bir_buf_pop(ctx: RustBirPlaceCtx, place: compiler.BirPlace, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_place(ctx, place, false)?
+    rust_bir_plain(ctx.types, elem, ctx.site, "buffer pop")?
+    let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(ctx), "0u64", "header.len") }
+    "{ let home = $ptr; let header = home.read(); $guard let len = header.len - 1; let last = header.data.element(len as usize).read(); home.set_len(len); last }"
+}
+
+priv fn rust_bir_buf_truncate(ctx: RustBirPlaceCtx, place: compiler.BirPlace, len: u32) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_place(ctx, place, false)?
+    rust_bir_plain(ctx.types, elem, ctx.site, "buffer truncate")?
+    "{ let home = $ptr; let len = ${rust_bir_reg(len)}; if len < home.read().len { home.set_len(len); } }"
+}
+
+priv fn rust_bir_buf_drop_from(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_place(ctx, place, false)?
+    rust_bir_plain(ctx.types, elem, ctx.site, "buffer tail drop")?
+    // A static block was not consumed by the preceding element takes. Allocated
+    // blocks become logically empty here so the later owner drop frees only storage.
+    "{ let home = $ptr; let header = home.read(); if header.cap != 0 && !header.data.as_raw().is_null() { home.set_len(0); } }"
+}

@@ -11,6 +11,10 @@ impl<T: Copy> Slot<T> {
         Self(UnsafeCell::new(MaybeUninit::uninit()))
     }
 
+    pub const fn with(value: T) -> Self {
+        Self(UnsafeCell::new(MaybeUninit::new(value)))
+    }
+
     pub fn ptr(&self) -> P<T> {
         P(self.0.get().cast())
     }
