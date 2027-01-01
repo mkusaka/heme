@@ -924,9 +924,8 @@ priv fn pinned_math(mut s:State,symbol:str,args:Vec<str>) -> Option<str> {
 priv fn exact_arg(s:State,e:heme_b2r_wire.ExprRow,i:u64,ty:str,mode:str) -> bool {
     call_arg_type(s.semantics,s.current,e.start,e.end,i,call_context(s,e))==.Some(ty.clone()) && call_mode(s.semantics,s.current,e.start,e.end,i,call_context(s,e))==.Some(mode.clone())
 }
-/// Only the exact pure direct source shape used by the current CLI
-/// parse_u64(args[i+1]) may gain a temporary indexed view. All other
-/// existing fallible lowering paths are unchanged.
+/// Identify the indexed place and its enclosing failure default. The
+/// fallback's spelling is not authority for the lifetime of the view.
 priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Vec<Binding>) -> bool {
     if s.abstract_capability is .Some(_) || s.current_is_test || s.wrapping || id>=s.source.expressions.len() ||
        e.kind!="dotcall" || e.name!="parse_u64" || e.children.len()!=2 || e.children[1]!=id ||
@@ -977,8 +976,6 @@ priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Ve
         if root.kind=="block" && root.children.len()==0 && root.tail==.Some(default_expr.id) {tail_default=true}
     }
     let fallback=s.source.expressions[default_expr.children[1]]
-    if fallback.kind!="lit" || fallback.text!="0" && fallback.text!="0u64" ||
-       find_type(s.semantics,s.current,fallback.start,fallback.end)!=.Some("u64") {return false}
     let binding_count=0u64
     for b in env {
         if b.name!=base.name {continue}
