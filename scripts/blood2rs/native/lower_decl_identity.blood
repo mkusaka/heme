@@ -1,0 +1,12 @@
+/// Source identity for items that do not introduce a name binding.
+namespace heme_b2r_native
+
+pub fn anonymous_impl(d:heme_b2r_wire.Decl) -> bool {
+    d.kind=="impl" && d.name==""
+}
+
+/// An impl has an exact declaration identity, but no canonical symbol.
+/// Audit each record by arena id, not by the namespace's empty name.
+pub fn impl_audit_root(d:heme_b2r_wire.Decl) -> str {
+    "${d.origin_file}::@impl:${d.id}"
+}

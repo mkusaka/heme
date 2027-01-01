@@ -1,0 +1,147 @@
+namespace heme_b2r_regression
+
+@derive(std.Json)
+struct ManifestFile {
+    relative: str, source: str, syntax: str, syntax_sha256: str,
+    facts: str, facts_sha256: str,
+}
+@derive(std.Json)
+struct Manifest {
+    version: u64, workspace_root: str, workspace_sha256: str,
+    exporter_sha256: str, semantic_exporter_sha256: str, syntax_exporter_sha256: str,
+    files: Vec<ManifestFile>,
+}
+@derive(std.Json)
+struct Control {
+    suite: str, scope: str, name: str, file: str, facts: str, facts_sha256: str,
+    exit_code: u8, stderr_sha256: str, site: Vec<u64>, historical_exit_code: u8,
+}
+@derive(std.Json)
+struct Corpus { usage_rust_sha256: str, fixture_rust_sha256: str, controls: Vec<Control> }
+@derive(std.Json)
+struct Diagnostic { item: str, file: str, start: u64, end: u64, reason: str }
+@derive(std.Json)
+struct Audit { emission_ok: bool, requested_roots: Vec<str>, diagnostics: Vec<Diagnostic> }
+
+fn manifest(template: str, data: str, workspace: str) -> Manifest needs {std.sys.Fs} fails {Fault} {
+    let text = read("$data/$template.json")?
+    let report = (try std.json.decode<Manifest>(text)).ok() ?? fail problem("invalid manifest template $template")
+    report.workspace_root = workspace.clone()
+    for i in 0..report.files.len() {
+        let row = report.files[i].clone()
+        require(row.source=="@WORKSPACE@/${row.relative}" && row.facts.starts_with("@DATA@/") && row.syntax.starts_with("@DATA@/"), "invalid path template $template")?
+        report.files[i].source = "$workspace/${row.relative}"
+        report.files[i].facts = "$data/${row.facts[7..row.facts.len()]}"
+        report.files[i].syntax = "$data/${row.syntax[7..row.syntax.len()]}"
+    }
+    report
+}
+fn negative(base: Manifest, control: Control, data: str) -> Manifest fails {Fault} {
+    let report = base.clone()
+    let n = 0u64
+    for i in 0..report.files.len() {
+        if report.files[i].relative==control.file {
+            report.files[i].facts = "$data/${control.facts}"
+            report.files[i].facts_sha256 = control.facts_sha256.clone()
+            n += 1u64
+        }
+    }
+    require(n==1u64,"mutation ${control.name} does not identify exactly one report")?
+    report
+}
+fn invoke(tool: str, report: Manifest, mode: str, root: str, label: str) -> std.sys.BytesOutput needs {std.sys.Fs,std.sys.Process} fails {Fault} {
+    write("$label.json",std.json.encode(report))?
+    run(tool,[mode.clone(),"$label.json","$label.out",root.clone()],report.workspace_root)?
+}
+fn assert_exit(out: std.sys.BytesOutput, expected: u8, label: str) fails {Fault} {
+    let code = status(out)?
+    require(code==expected && out.stdout.len()==0u64,"$label: exit $code, expected $expected; ${stderr(out)}")?
+}
+fn assert_rust(label: str, expected: str) needs {std.sys.Fs} fails {Fault} {
+    require(digest(read("$label.out")?)==expected,"$label: generated Rust digest differs")?
+}
+fn assert_no_rust(label: str) needs {std.sys.Fs} fails {Fault} {
+    let result = try std.sys.Fs.lstat("$label.out")
+    if result is .Err(error) { if error.kind is .NotFound { return } }
+    fail problem("$label: refusal produced an output or output could not be inspected")
+}
+fn audit(label: str, root: str) -> Audit needs {std.sys.Fs} fails {Fault} {
+    let text = read("$label.out")?
+    let parsed = (try std.json.decode<Audit>(text)).ok() ?? fail problem("$label: invalid audit JSON")
+    require(parsed.requested_roots==[root.clone()],"$label: audit did not reach the requested root")?
+    parsed
+}
+fn has_site(a: Audit, file: str, root: str, start: u64, end: u64) -> bool {
+    a.diagnostics.any(|d| d.file==file && d.item==root && d.start==start && d.end==end && d.reason!="")
+}
+
+fn refusal_suite(native: str, old: str, data: str, workspace: str, results: str) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {Fault} {
+    if !(try std.sys.Fs.create_dir(results)).is_ok() { fail problem("choose a fresh results directory: $results") }
+    let text = read("$data/cases.json")?
+    let corpus = (try std.json.decode<Corpus>(text)).ok() ?? fail problem("invalid refusal corpus")
+    let usage = manifest("usage",data,workspace)?
+    let cli = manifest("cli",data,workspace)?
+    let fixture = manifest("fixture",data,"$data/fixture-workspace")?
+    let usage_root = "switchblade.CLI_USAGE"
+    let cli_root = "switchblade.parse_cli"
+    let fixture_root = "app.parse_next"
+    let label = "$results/v5-positive"
+    assert_exit(invoke(native,usage,"--manifest",usage_root,label)?,0u8,label)?
+    assert_rust(label,corpus.usage_rust_sha256)?
+    let old_label = "$results/historical-v5-positive"
+    assert_exit(invoke(old,usage,"--manifest",usage_root,old_label)?,0u8,old_label)?
+    assert_rust(old_label,corpus.usage_rust_sha256)?
+    let fx_label = "$results/fixture-positive"
+    assert_exit(invoke(native,fixture,"--manifest",fixture_root,fx_label)?,0u8,fx_label)?
+    assert_rust(fx_label,corpus.fixture_rust_sha256)?
+    let cli_label = "$results/cli-positive"
+    let cli_out = invoke(native,cli,"--audit",cli_root,cli_label)?
+    let positive = audit(cli_label,cli_root)?
+    // The clean input must get past the two mutated sites. Do not pin
+    // unrelated diagnostics: improving a rule can reveal another blocker.
+    assert_exit(cli_out, if positive.emission_ok {0u8} else {1u8}, cli_label)?
+    require(positive.emission_ok==(positive.diagnostics.len()==0u64),"$cli_label: inconsistent pristine audit")?
+
+    let v5_count = 0u64
+    let v6_count = 0u64
+    let v7f_count = 0u64
+    let v7o_count = 0u64
+    let old_accepts = 0u64
+    let seen = Set.new<str>()
+    for c in corpus.controls {
+        let name = "${c.suite}-${c.name}"
+        require(seen.insert(name.clone()),"duplicate refusal control $name")?
+        let base = if c.suite=="v5" && c.scope=="usage" { v5_count+=1u64; usage.clone() }
+            else if c.suite=="v6" && c.scope=="cli" { v6_count+=1u64; cli.clone() }
+            else if c.suite=="v7f" && c.scope=="fixture" { v7f_count+=1u64; fixture.clone() }
+            else if c.suite=="v7o" && c.scope=="cli" { v7o_count+=1u64; cli.clone() }
+            else { fail problem("unknown refusal control suite $name") }
+        let report = negative(base,c,data)?
+        let label = "$results/$name"
+        let root = if c.scope=="usage" { usage_root.clone() } else if c.scope=="fixture" { fixture_root.clone() } else { cli_root.clone() }
+        let mode = if c.scope=="cli" { "--audit" } else { "--manifest" }
+        let out = invoke(native,report,mode,root,label)?
+        assert_exit(out,c.exit_code,label)?
+        if mode=="--audit" {
+            let negative = audit(label,root)?
+            require(c.site.len()==2u64,"$label: missing expected mutation site")?
+            require(!has_site(positive,c.file,root,c.site[0],c.site[1]),"$cli_label: pristine facts refused at the ${c.suite} mutation site ${c.site[0]}-${c.site[1]}")?
+            require(!negative.emission_ok && has_site(negative,c.file,root,c.site[0],c.site[1]),"$label: did not refuse at the mutated site")?
+        } else {
+            assert_no_rust(label)?
+            require(digest(stderr(out))==c.stderr_sha256,"$label: refusal diagnostic differs: ${stderr(out)}")?
+        }
+        if c.suite=="v5" {
+            let old_label = "$results/historical-$name"
+            let old_out = invoke(old,report,mode,root,old_label)?
+            assert_exit(old_out,c.historical_exit_code,old_label)?
+            if c.historical_exit_code==0u8 {
+                assert_rust(old_label,corpus.usage_rust_sha256)?
+                old_accepts+=1u64
+            } else { assert_no_rust(old_label)? }
+        }
+        std.sys.Stdio.eprintln("ok: $name")
+    }
+    require(v5_count==16u64 && v6_count==10u64 && v7f_count==6u64 && v7o_count==2u64 && old_accepts==9u64,"refusal corpus counts differ")?
+    std.sys.Stdio.eprintln("34/34 refusal controls and 3/3 current baseline scopes passed; historical v5 accepted 9/16 mutations")
+}

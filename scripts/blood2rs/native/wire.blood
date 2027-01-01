@@ -160,6 +160,8 @@ pub struct Decl {
     pub bundle_types: Vec<u64> = []
     pub cleanup_kind: str = ""
     pub extern_binding: Option<ExternSpec> = .None
+    /// Recomputed from authenticated physical source; never trusted from JSON.
+    pub written_c_nopad: Option<bool> = .None
     pub intrinsic_name: Option<str> = .None
 }
 

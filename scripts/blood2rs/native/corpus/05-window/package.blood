@@ -1,0 +1,5 @@
+Package {
+    name: "corpus-window"
+    entry: "corpus_window.main"
+    caps: [.Env, .Stdio]
+}

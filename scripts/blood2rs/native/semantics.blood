@@ -94,7 +94,8 @@ pub struct SemanticIndex {
     pub open_templates: Map<str,OpenTemplateReceipt> = Map.new<str,OpenTemplateReceipt>()
     pub template_effects: Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
     pub active_template: str = ""
-
+    pub pending_std_view_calls:Vec<StdViewCallSite>=[]
+    pub std_view_calls:Map<str,StdViewCallReceipt>=Map.new<str,StdViewCallReceipt>()
 }
 /// Borrow the existing JSON field (last duplicate key wins exactly as Value.get).
 /// Only result strings that escape the input tree are copied; tables are not cloned.
@@ -187,6 +188,9 @@ priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:Se
         file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
         callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
         literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
+    }
+    if template_owner=="" && row.kind=="call" && std_view_rule(row.callee) is .Some(_) {
+        ix.pending_std_view_calls.push(StdViewCallSite{caller:who.clone(),start:row.start,end:row.end,definition:row.callee.clone()})
     }
     // Only allocation capacity changes: preserve the existing bucket key,
     // insertion order and every row.  Three is the common typed/checked
@@ -620,12 +624,13 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
 pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
     if !append_semantics_prefix(doc,source,src,bias,mut ix) {return false}
     if !load_rows(doc,"expressions",source.file,src,bias,mut ix) || !load_rows(doc,"calls",source.file,src,bias,mut ix) {return false}
-    append_semantics_tail(doc,source,src,bias,mut ix,.None)
+    append_semantics_tail(doc,source,src,bias,mut ix,.None) && import_std_view_calls(source.file,mut ix) is .None
 }
 pub enum FactsTextImport {
     Accepted,
     JsonRefused,
     IdentityRefused,
+    StdViewCallRefused {start:u64,end:u64,definition:str},
 }
 /// Split only the two large top-level arrays. Bounded child cursors are
 /// validated by the pinned RFC8259 scanner and decoded with the same Json
@@ -678,6 +683,9 @@ pub fn import_facts_text(text:str,mut source:heme_b2r_wire.SurfaceReport,src:str
     }else{accepted=false}
     if !accepted {return .IdentityRefused}
     if !append_semantics_tail(doc,source,src,bias,mut ix,.Some(move refs)) {return .IdentityRefused}
+    if import_std_view_calls(source.file,mut ix) is .Some(site) {
+        return .StdViewCallRefused{start:site.start-bias,end:site.end-bias,definition:site.definition.clone()}
+    }
     .Accepted
 }
 pub fn read_semantics(doc:std.json.Value, source:heme_b2r_wire.SurfaceReport,src:str) -> Option<SemanticIndex> {
@@ -1727,7 +1735,7 @@ pub struct NativePlaceGraph {
     pub path_count:u64,pub place_count:u64,pub use_count:u64
     pub locals:Vec<NativePlaceLocal>,pub paths:Vec<NativePlacePath>,pub places:Vec<NativePlace>,pub uses:Vec<NativePlaceUse>,pub transfers:Vec<NativePlaceTransfer>
 }
-priv fn place_graph_key(file:str,who:str,body:str,phase:str) -> str {"${closure_identity(file,who,body)}|$phase"}
+pub fn place_graph_key(file:str,who:str,body:str,phase:str) -> str {"${closure_identity(file,who,body)}|$phase"}
 priv fn valid_place_root(g:NativePlaceGraph,kind:str,id:u64) -> bool {
     match kind {"local"=>id<g.local_count,"temp"=>id<g.temp_count,"arena"=>id<g.block_count,_=>false}
 }
@@ -2038,7 +2046,7 @@ priv fn local_loan_same_graph(t:NativePlaceGraph,c:NativePlaceGraph) -> bool {
     }
     true
 }
-priv fn local_loan_same_op(t:Semantic,c:Semantic) -> bool {
+pub fn local_loan_same_op(t:Semantic,c:Semantic) -> bool {
     t.phase=="typed" && c.phase=="checked" && t.file==c.file && t.caller==c.caller && t.body==c.body &&
     t.operation==c.operation && t.expr_id==c.expr_id && t.start==c.start && t.end==c.end &&
     t.kind==c.kind && t.status==c.status && t.ty==c.ty && t.expected_ty==c.expected_ty &&
@@ -2386,8 +2394,8 @@ pub fn checked_parse_u64_direct_text_view(ix:SemanticIndex,file:str,who:str,site
     if owner!=sites.owner_param || g.locals[owner].pres_local!=.Some(owner) {return false}
     // The compiler can record the caller's default tail value instead
     // of a separate expression_value for failure_default_call with an
-    // expected scalar result. Accept the actual absent call value only
-    // for an exact pure u64 function tail with the real join-read route.
+    // expected result. In that case require the enclosing default value
+    // and a checked owning read of its success/failure join.
     // A contradictory/duplicate call value is not absence.
     let call_rows=ix.rows.get_view(sites.call_start) ?? return false
     let call_values=0u64
@@ -2402,7 +2410,7 @@ pub fn checked_parse_u64_direct_text_view(ix:SemanticIndex,file:str,who:str,site
     let call_site=direct_text_value(ix,file,who,body,sites.call_start,sites.call_end,"u64")
     let missing_call_value=call_values==0u64
     if missing_call_value {
-        if call_site is .Some(_) || !sites.tail_default || h.result!="u64" {return false}
+        if call_site is .Some(_) || sites.tail_default && h.result!="u64" {return false}
     }else if call_site is .None {return false}
     let arg_site=direct_text_value(ix,file,who,body,sites.start,sites.end,"str") ?? return false
     let base_site=direct_text_value(ix,file,who,body,sites.base_start,sites.base_end,"std.Vec<str>") ?? return false
@@ -2520,9 +2528,9 @@ pub fn checked_parse_u64_direct_text_view(ix:SemanticIndex,file:str,who:str,site
     direct_text_default_route(ix,file,who,sites,c,g,ops,missing_call_value)
 }
 
-pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None}
+pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None,pub abi_type_id:Option<u64>=.None}
 pub struct NominalVariant {pub name:str,pub private_variant:bool,pub fields:Vec<NominalField>}
-pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub unsigned_literal_defaults:Map<u64,u64> = Map.new<u64,u64>()}
+pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub c_repr:Option<CRecordContract>=.None,pub repr:Option<str>=.None,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub unsigned_literal_defaults:Map<u64,u64> = Map.new<u64,u64>()}
 priv fn nominal_fields(v:std.json.Value) -> Option<Vec<NominalField>> {
     let rows=json_members(v,"fields") ?? return .None
     let out:Vec<NominalField>=[]
@@ -2532,7 +2540,10 @@ priv fn nominal_fields(v:std.json.Value) -> Option<Vec<NominalField>> {
         let has=header_bool(f,"has_default") ?? return .None
         let default=jnum(f,"default_value")
         if has!=(default is .Some(_)) {return .None}
-        out.push(NominalField{name,ty:header_ty(f,"ty") ?? return .None,private_field:header_bool(f,"private_field") ?? return .None,default_value:default})
+        let ty=header_ty(f,"ty") ?? return .None
+        let node=f.get_view("ty") ?? return .None
+        let abi_type_id:Option<u64>=if jnum(f,"align")==.Some(0u64) {jnum(node,"id")}else{.None}
+        out.push(NominalField{name,ty,private_field:header_bool(f,"private_field") ?? return .None,default_value:default,abi_type_id})
     }
     .Some(out)
 }
@@ -2584,7 +2595,7 @@ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:Semantic
         for v in vs {for f in v.fields {if f.default_value is .Some(i) && i>=values.len() {return false}}}
         let key=caller_identity(file,who)
         if ix.nominal_headers.get_view(key) is .Some(_) {return false}
-        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,const_defaults:defaults,unsigned_literal_defaults:unsigned_defaults})
+        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,repr:jtext(row,"repr"),c_repr:c_record_contract(row),const_defaults:defaults,unsigned_literal_defaults:unsigned_defaults})
     }
     true
 }
@@ -2793,131 +2804,6 @@ priv fn retain_transient_typed_effects(doc:std.json.Value,file:str,who:str,src:s
     if rows.len()==0 || ix.transient_typed_effects.get_view(key) is .Some(_) {return}
     let _=ix.transient_typed_effects.put(key,move rows)
 }
-priv fn direct_text_site_eq(a:ClosedEffectSite,b:ClosedEffectSite) -> bool {a.id==b.id && a.start==b.start && a.end==b.end}
-priv fn direct_text_term_eq(a:ClosedEffectTerm,b:ClosedEffectTerm) -> bool {
-    if a.block!=b.block || a.kind!="fallible" || a.kind!=b.kind || a.last_op!=b.last_op ||
-       !direct_text_site_eq(a.site,b.site) || a.ok!=b.ok || a.interrupt is .Some(_) || b.interrupt is .Some(_) ||
-       a.raised is .Some(_) || b.raised is .Some(_) || a.catches.len()!=2 || b.catches.len()!=2 {return false}
-    let aa=a.last_site ?? return false
-    let bb=b.last_site ?? return false
-    if !direct_text_site_eq(aa,bb) {return false}
-    for i in 0..2u64 {
-        let x=a.catches[i];let y=b.catches[i]
-        if x.row!=y.row || x.error.name!=y.error.name || x.error.slots!=y.error.slots ||
-           x.error.forwarded || y.error.forwarded || x.to!=y.to || x.temp!=y.temp || x.ty!=y.ty {return false}
-    }
-    true
-}
-priv fn direct_text_join_fill(g:NativePlaceGraph,ops:Map<u64,Semantic>,temp:u64,ty:str,start:u64,end:u64,eid:Option<u64>) -> Option<u64> {
-    let uses=local_loan_consumers(ops,temp)
-    if uses.len()!=1 {return .None}
-    let r=ops.get_view(uses[0]) ?? return .None
-    if r.kind!="fill" || r.status!="non_value" || r.start!=start || r.end!=end || r.expr_id!=eid ||
-       r.arg_types!=[ty.clone()] || r.arg_temps!=[.Some(temp)] || r.arg_places!=[.None] || r.arg_uses!=[.None] ||
-       r.arg_locals!=[.None] {return .None}
-    let p=r.target_place ?? return .None
-    if p>=g.place_count || g.places[p].ty!=.Some(ty.clone()) {return .None}
-    let count=0u64
-    for x in g.transfers {
-        if x.op!=uses[0] {continue}
-        if x.kind!="fill" || x.expr_id!=r.expr_id || x.start!=.Some(start) || x.end!=.Some(end) ||
-           x.source_temp!=.Some(temp) || x.target_place!=.Some(p) {return .None}
-        count+=1u64
-    }
-    if count==1u64 {.Some(p)}else{.None}
-}
-/// Exact two caught routes, typed/checked equality, both error payload
-/// fills and the same success/fallback join. No propagate/try or
-/// interrupt/raise behavior is promoted into an ordinary default.
-priv fn direct_text_default_route(ix:SemanticIndex,file:str,who:str,sites:ParseDirectViewSites,c:Semantic,g:NativePlaceGraph,ops:Map<u64,Semantic>,need_tail_read:bool) -> bool {
-    if sites.outer_start!=sites.call_start || sites.call_end>=sites.fallback_start || sites.fallback_start>=sites.fallback_end ||
-       sites.fallback_end!=sites.outer_end {return false}
-    let key=closure_identity(file,who,c.body)
-    let ts=ix.transient_typed_effects.get_view(key) ?? return false
-    let cs=ix.effect_terms.get_view(key) ?? return false
-    let left:Option<ClosedEffectTerm>=.None
-    let right:Option<ClosedEffectTerm>=.None
-    for t in ts {
-        if t.last_op!=c.operation {continue}
-        if left is .Some(_) {return false}
-        left=.Some(t.clone())
-    }
-    for t in cs {
-        if t.last_op!=c.operation {continue}
-        if right is .Some(_) {return false}
-        right=.Some(t.clone())
-    }
-    let a=left ?? return false
-    let b=right ?? return false
-    if !direct_text_term_eq(a,b) {return false}
-    let last=b.last_site ?? return false
-    if last.id!=c.expr_id || last.start!=.Some(sites.call_start) || last.end!=.Some(sites.call_end) ||
-       !direct_text_site_eq(last,b.site) || b.block>=g.block_count {return false}
-    let slot=c.slot ?? return false
-    let ok=b.ok ?? return false
-    if ok>=g.block_count || ok==b.block {return false}
-    let x=b.catches[0];let y=b.catches[1]
-    if x.row!=1u64 || y.row!=2u64 || x.ty!="std.Overflow" || x.error.name!=x.ty || y.ty!="std.Malformed" ||
-       y.error.name!=y.ty || x.error.slots!=[slot,0u64] || y.error.slots!=[slot,1u64] ||
-       x.to==y.to || x.to==ok || y.to==ok || x.to==b.block || y.to==b.block ||
-       x.to>=g.block_count || y.to>=g.block_count || x.temp==y.temp ||
-       x.temp>=g.temp_count || y.temp>=g.temp_count || c.result_temp==.Some(x.temp) || c.result_temp==.Some(y.temp) {return false}
-    if cs.any(|t| t.kind=="raise" && (t.block==x.to || t.block==y.to)) {return false}
-    let xp=direct_text_join_fill(g,ops,x.temp,x.ty,sites.call_start,sites.call_end,c.expr_id) ?? return false
-    let yp=direct_text_join_fill(g,ops,y.temp,y.ty,sites.call_start,sites.call_end,c.expr_id) ?? return false
-    let join=direct_text_join_fill(g,ops,c.result_temp ?? return false,"u64",sites.call_start,sites.call_end,c.expr_id) ?? return false
-    if xp==yp || xp==join || yp==join {return false}
-    let fv=direct_text_value(ix,file,who,c.body,sites.fallback_start,sites.fallback_end,"u64") ?? return false
-    let lit:Option<Semantic>=.None
-    for r in ops.values_view() {
-        if r.start!=sites.fallback_start || r.end!=sites.fallback_end || r.kind!="literal" {continue}
-        if lit is .Some(_) {return false}
-        lit=.Some(r.clone())
-    }
-    let f=lit ?? return false
-    if f.status!="exact" || f.ty!="u64" || f.expr_id!=fv.expr_id || f.literal_bits!=.Some(0u64) ||
-       f.arg_types.len()!=0 {return false}
-    let fp=direct_text_join_fill(g,ops,f.result_temp ?? return false,"u64",sites.fallback_start,sites.fallback_end,f.expr_id) ?? return false
-    if fp!=join {return false}
-    if !need_tail_read {return true}
-    // The absence variant must have an actual final owning scalar read
-    // of this exact default join and an exact typed root value. This
-    // is not equivalent to ignoring a missing ordinary call value.
-    if !sites.tail_default || g.places[join].root_kind!="temp" || g.places[join].steps.len()!=0 {return false}
-    let dv=direct_text_value(ix,file,who,c.body,sites.outer_start,sites.outer_end,"u64") ?? return false
-    if dv.expected_ty!="u64" || dv.expr_id==c.expr_id {return false}
-    let read_id:Option<u64>=.None
-    for r in ops.values_view() {
-        if r.start!=sites.outer_start || r.end!=sites.outer_end || r.kind!="read" {continue}
-        if read_id is .Some(_) {return false}
-        read_id=r.operation
-    }
-    let op=read_id ?? return false
-    let r=ops.get_view(op) ?? return false
-    if op+1u64!=g.op_count || r.status!="exact" || r.expr_id!=dv.expr_id || r.ty!="u64" ||
-       r.arg_types!=["u64"] || r.modes!=["move"] || r.releases!=["take"] ||
-       r.arg_places!=[.Some(join)] || r.arg_temps!=[.None] || r.arg_locals!=[.None] || r.arg_uses.len()!=1 ||
-       r.arg_lent!=[.None] || r.arg_transient!=[.None] || r.arg_changes!=[.None] || r.result_temp is .None {return false}
-    let uid=r.arg_uses[0] ?? return false
-    if uid>=g.use_count {return false}
-    let u=g.uses[uid]
-    if u.place!=join || u.acquire_op!=op || u.consumer_op!=op || u.how!="move" || u.release!=.Some("take") ||
-       g.uses.any(|v| v.place==join && v.id!=uid) {return false}
-    let reads=0u64
-    let fills=0u64
-    for tr in g.transfers {
-        if tr.target_place==.Some(join) {
-            if tr.kind!="fill" {return false}
-            fills+=1u64
-        }
-        if tr.op!=op {continue}
-        if tr.kind!="read" || tr.expr_id!=r.expr_id || tr.start!=.Some(sites.outer_start) ||
-           tr.end!=.Some(sites.outer_end) || tr.use_id!=.Some(uid) || tr.result_temp!=r.result_temp {return false}
-        reads+=1u64
-    }
-    reads==1u64 && fills==2u64
-}
-
 /// Verify the actual checked call's graph operation is the fallible term's
 /// last operation. Only a single exact, non-forwarded error without an
 /// interrupt edge qualifies. A direct pass-on grant additionally requires

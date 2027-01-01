@@ -1,0 +1,15 @@
+namespace probe;
+
+fn triangular(n: u8) -> u8 {
+    let total = 0u8
+    let i = 0u8
+    while i < n {
+        i += 1u8
+        total += i
+    }
+    total
+}
+
+pub fn main() -> u8 {
+    triangular(9u8)
+}

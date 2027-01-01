@@ -1,0 +1,50 @@
+// Launch the same executable as a child, with a separate failure channel.
+namespace corpus_child_receipt
+
+priv fn child(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+    if args.len() != 2 || args[1].len() == 0 {
+        std.sys.Stdio.eprintln("empty ticket")
+        return 7
+    }
+    let ticket = args[1]
+    std.sys.Stdio.write_out("ticket [$ticket]\n") ?? ()
+    0
+}
+
+priv fn parent(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: child-receipt TICKET")
+        return 2
+    }
+    // No shell is involved: the ticket, including whitespace, is one arg.
+    let argv0 = std.os.argv0_bytes() ?? return 3
+    let path = std.text.from_utf8_slice(argv0.view_of()) ?? return 3
+    let cmd = std.sys.command(path)
+    std.sys.arg(mut cmd, "--child")
+    std.sys.arg(mut cmd, args[0])
+    cmd.timeout_ns = 5000000000
+    let result = std.sys.Process.run_status(cmd) ?? {
+        std.sys.Stdio.eprintln("spawn failed")
+        return 3
+    }
+    if result.timed_out {
+        std.sys.Stdio.eprintln("child timed out")
+        return 4
+    }
+    // Report the child's exit before replaying its captured output. Do not
+    // conflate a nonzero exit with failure to launch the child.
+    match result.status {
+        .Code { code } => {
+            std.sys.Stdio.write_out("child exit=$code\n") ?? ()
+            std.sys.Stdio.write_out(result.stdout) ?? ()
+            std.sys.Stdio.write_err_bytes(std.bytes.of_str(result.stderr)) ?? ()
+            code
+        },
+        _ => 5,
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() > 0 && args[0] == "--child" { child(args) } else { parent(args) }
+}

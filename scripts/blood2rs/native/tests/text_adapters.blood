@@ -1,0 +1,98 @@
+namespace text_adapters
+
+pub fn split_owned(s: str, sep: str) -> Vec<str> {
+    std.text.split(s, sep)
+}
+
+pub fn join_owned(words: Vec<str>, sep: str) -> str {
+    std.text.join(words, sep)
+}
+
+pub fn uppercase(s: str) -> str {
+    std.text.upper(s)
+}
+
+pub fn replace_owned(s: str, from: str, to: str) -> str { std.text.replace(s, from, to) }
+pub fn lines_owned(s: str) -> Vec<str> { std.text.lines(s) }
+pub fn splitn_owned(s: str, sep: str, n: u64) -> Vec<str> { std.text.splitn(s, sep, n) }
+pub fn words_owned(s: str) -> Vec<str> { std.text.split_whitespace(s) }
+
+pub fn utf8_bytes(s: str) -> Vec<u8> { std.bytes.of_str(s) }
+pub fn empty_bytes() -> std.bytes.Bytes { std.bytes.Bytes.new() }
+pub fn zero_bytes(n: u64) -> std.bytes.Bytes { std.bytes.Bytes.zeroed(n) }
+pub fn bytes_empty(b: std.bytes.Bytes) -> bool { std.bytes.Bytes.is_empty(b) }
+pub fn valid_bytes(b: [u8]) -> bool { std.bytes.is_valid_utf8(b) }
+pub fn ascii_bytes(b: [u8]) -> bool { std.bytes.is_ascii(b) }
+pub fn equals_bytes(a: [u8], b: [u8]) -> bool { std.bytes.eq(a, b) }
+pub fn prefix_bytes(a: [u8], b: [u8]) -> bool { std.bytes.starts_with(a, b) }
+pub fn suffix_bytes(a: [u8], b: [u8]) -> bool { std.bytes.ends_with(a, b) }
+
+pub fn signed_default(s: str, fallback: i64) -> i64 { std.num.parse_i64(s) ?? fallback }
+pub fn signed_bytes_default(b: [u8], fallback: i64) -> i64 { std.num.parse_i64_bytes(b) ?? fallback }
+pub fn radix_default(s: str, radix: u8, fallback: i64) -> i64 { std.num.parse_i64_radix(s, radix) ?? fallback }
+pub fn small_unsigned_default(s: str, fallback: u8) -> u8 { std.num.parse_u8(s) ?? fallback }
+pub fn float_default(s: str, fallback: f32) -> f32 { std.num.parse_f32(s) ?? fallback }
+pub fn bool_default(s: str, fallback: bool) -> bool { std.num.parse_bool(s) ?? fallback }
+
+pub fn main() -> u8 { 0u8 }
+
+test "owned split preserves empty fields and does not split on the empty separator" {
+    assert split_owned("é◇◇β◇", "◇") == ["é", "", "β", ""]
+    assert split_owned("ababa", "aba") == ["", "ba"]
+    assert split_owned("◇", "◇") == ["", ""]
+    assert split_owned("", "◇") == [""]
+    assert split_owned("", "") == [""]
+    assert split_owned("é◇", "") == ["é◇"]
+}
+
+test "join preserves order and uses the separator only between parts" {
+    assert join_owned(["é", "", "β", ""], "◇") == "é◇◇β◇"
+    assert join_owned([], "◇") == ""
+    assert join_owned(["é"], "◇") == "é"
+    assert join_owned(["é", "β"], "") == "éβ"
+}
+
+test "uppercase uses Unicode simple mappings" {
+    assert uppercase("aéß ﬃ") == "AÉß ﬃ"
+    assert uppercase("") == ""
+}
+
+test "owned text transforms retain delimiter semantics" {
+    assert replace_owned("aaa", "aa", "◇") == "◇a"
+    assert replace_owned("é◇", "", "/") == "é◇"
+    assert replace_owned("a◇a", "◇", "") == "aa"
+    assert lines_owned("\r\nb\r\r") == ["", "b\r"]
+    assert lines_owned("a\r\n\n") == ["a", ""]
+    assert lines_owned("") == []
+    assert splitn_owned("k=a=b", "=", 2) == ["k", "a=b"]
+    assert splitn_owned("é◇", "", 0) == []
+    assert splitn_owned("é◇", "", 3) == ["é◇"]
+    assert splitn_owned("aa◇", "◇", u64.MAX) == ["aa", ""]
+    assert words_owned("\u{b}hi\u{b}\t\u{a0}other\u{c}word") == ["\u{b}hi\u{b}", "\u{a0}other", "word"]
+}
+
+test "byte views preserve content and UTF-8 validity" {
+    assert utf8_bytes("é\0") == [195u8, 169u8, 0u8]
+    assert bytes_empty(empty_bytes()) && bytes_empty(zero_bytes(0))
+    let z = zero_bytes(3)
+    assert !bytes_empty(z) && equals_bytes(z.view_of(), [0u8, 0u8, 0u8])
+    assert valid_bytes([195u8, 169u8]) && !valid_bytes([237u8, 160u8, 128u8])
+    assert !valid_bytes([240u8, 159u8, 146u8]) && !valid_bytes([192u8, 175u8])
+    assert ascii_bytes([0u8, 127u8]) && !ascii_bytes([0u8, 128u8])
+    assert equals_bytes([0u8, 255u8], [0u8, 255u8]) && !equals_bytes([0u8], [0u8, 1u8])
+    assert prefix_bytes([0u8, 255u8], [0u8]) && !prefix_bytes([0u8], [0u8, 255u8])
+    assert suffix_bytes([0u8, 255u8], [255u8]) && suffix_bytes([0u8], [])
+}
+
+test "numeric parser failures select the caller's fallback" {
+    assert signed_default("-9223372036854775808", 7) == i64.MIN
+    assert signed_default("9223372036854775808", 7) == 7
+    assert signed_default(" 12", 7) == 7
+    assert signed_bytes_default([45u8, 49u8, 50u8], 9) == -12
+    assert signed_bytes_default([255u8], 9) == 9
+    assert radix_default("-ff", 16, 7) == -255
+    assert radix_default("z", 36, 7) == 35 && radix_default("2", 2, 7) == 7
+    assert small_unsigned_default("+255", 0) == 255 && small_unsigned_default("256", 17) == 17
+    assert float_default("1.25", 3.5) == 1.25 && float_default("1.25_", 3.5) == 3.5
+    assert bool_default("true", false) && !bool_default("TRUE", false) && bool_default("TRUE", true)
+}

@@ -1,0 +1,9 @@
+namespace probe;
+
+fn identity<T>(move value: T) -> T {
+    move value
+}
+
+pub fn main() -> u8 {
+    if identity<bool>(true) { identity<u8>(7u8) } else { 99u8 }
+}

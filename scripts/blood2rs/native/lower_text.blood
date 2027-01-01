@@ -1,0 +1,32 @@
+/// Native adapters for checked std.text definitions with owned results.
+namespace heme_b2r_native
+
+pub fn text_rule(definition:str) -> Option<StdViewRule> {
+    match definition {
+        "std.text.split" => .Some(StdViewRule{file:"std/text/split.blood",result:"std.Vec<str>",rust_result:"Vec<String>",args:["str","str"]})
+        "std.text.join" => .Some(StdViewRule{file:"std/text/split.blood",result:"str",rust_result:"String",args:["std.Vec<str>","str"]})
+        "std.text.upper" => .Some(StdViewRule{file:"std/text/case.blood",result:"str",rust_result:"String",args:["str"],uses_rt:true})
+        "std.text.replace" => .Some(StdViewRule{file:"std/text.blood",result:"str",rust_result:"String",args:["str","str","str"]})
+        "std.text.lines" => .Some(StdViewRule{file:"std/text/ops.blood",result:"std.Vec<str>",rust_result:"Vec<String>",args:["str"]})
+        "std.text.splitn" => .Some(StdViewRule{file:"std/text/ops.blood",result:"std.Vec<str>",rust_result:"Vec<String>",args:["str","str","u64"]})
+        "std.text.split_whitespace" => .Some(StdViewRule{file:"std/text/split.blood",result:"std.Vec<str>",rust_result:"Vec<String>",args:["str"]})
+        _ => .None
+    }
+}
+
+pub fn lower_text(definition:str,args:Vec<str>) -> Option<str> {
+    match definition {
+        // Blood treats an empty separator as no split. Otherwise both sides
+        // preserve empty, leading, and trailing fields and use nonoverlapping matches.
+        "std.text.split" => .Some("(|s: &str, sep: &str| { if sep.is_empty() { vec![s.to_owned()] } else { s.split(sep).map(str::to_owned).collect() } })(&*(${args[0]}), &*(${args[1]}))")
+        "std.text.join" => .Some("(${args[0]}).join(&*(${args[1]}))")
+        // Unlike Rust full uppercase, the pinned runtime uses Unicode simple mappings.
+        "std.text.upper" => .Some("String::from(::heme_rt::made::text::upper(&*(${args[0]})))")
+        "std.text.replace" => .Some("(|s: &str, from: &str, to: &str| { if from.is_empty() { s.to_owned() } else { s.replace(from, to) } })(&*(${args[0]}), &*(${args[1]}), &*(${args[2]}))")
+        // Unlike Rust lines(), Blood also strips one CR at EOF.
+        "std.text.lines" => .Some("(${args[0]}).split_terminator('\\n').map(|line| line.strip_suffix('\\r').unwrap_or(line).to_owned()).collect::<Vec<String>>()")
+        "std.text.splitn" => .Some("(|s: &str, sep: &str, n: u64| { if n == 0 { Vec::new() } else if sep.is_empty() { vec![s.to_owned()] } else { s.splitn(usize::try_from(n).unwrap_or(usize::MAX), sep).map(str::to_owned).collect() } })(&*(${args[0]}), &*(${args[1]}), ${args[2]})")
+        "std.text.split_whitespace" => .Some("(${args[0]}).split_ascii_whitespace().map(str::to_owned).collect::<Vec<String>>()")
+        _ => .None
+    }
+}
