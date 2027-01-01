@@ -1,0 +1,35 @@
+{
+  "actual_current_snapshot_generation_tested": true,
+  "changed_paths": [
+    "scripts/blood2rs/native/emit.blood",
+    "scripts/blood2rs/native/main.blood",
+    "scripts/blood2rs/native/semantics.blood",
+    "scripts/blood2rs/native/wire.blood",
+    "scripts/blood2rs/native/workspace_input.blood"
+  ],
+  "full_application_conversion_claim": false,
+  "heme_snapshot_base": "459c2bebdb0d40855aaae7d7b68ee36b74dbf796c454ae4256cc81ad6559b9c8",
+  "historically_built_elf_sha256": "8139b00983c3cabf566942ce6a3f831542e38226ee02e18d0f9258a87e6661da",
+  "patch_sha256": "ced7a48db786a92670f388d224767770ce37e8b41a3acb94680277c3e44e7873",
+  "postimage_sha256": {
+    "scripts/blood2rs/native/emit.blood": "6bed6c7e179e9fb3a16ac695eaa4fcdacc432df8c501880ebb9502ce55302e67",
+    "scripts/blood2rs/native/main.blood": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+    "scripts/blood2rs/native/package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scripts/blood2rs/native/scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "scripts/blood2rs/native/semantics.blood": "38a411f01c4a1cda9f4be518b8a9ca2ee59a6145927202f7979b33135457f533",
+    "scripts/blood2rs/native/wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "scripts/blood2rs/native/workspace_input.blood": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
+  },
+  "preimage_sha256": {
+    "scripts/blood2rs/native/emit.blood": "108d326e06048ca245d0c0530832c756cb0ede825933c31bc12ca9fbe0a1922f",
+    "scripts/blood2rs/native/main.blood": "4a9b0e4da013d81602f4c2fe6c3951102c7de0202bae8a2011410a3557f08f9d",
+    "scripts/blood2rs/native/package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scripts/blood2rs/native/scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "scripts/blood2rs/native/semantics.blood": "b9c42aa5b78f95a246c6d8e4508aa6213dc15db80883382d7e09b4689fc9970c",
+    "scripts/blood2rs/native/wire.blood": "5ff62d9baf1242e539b923aeefcb7df7179ce40546cd57adf4aca1467e221542",
+    "scripts/blood2rs/native/workspace_input.blood": "ad2da6919ea5ae56f0d2d0b4fc877925d5e3f4f654c50707ccd35d8cb03c707e"
+  },
+  "schema": 1,
+  "scope": "exact seven-root-file experimental v26 consumer snapshot used to generate two original CLI roots; not merged into normal native emitter",
+  "source_checkpoint": "fd03956650f8f787d46beefeaf012ca0e6a50b114cb7c34c55c680f3f9cca0f5"
+}

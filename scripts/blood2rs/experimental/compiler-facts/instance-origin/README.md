@@ -252,7 +252,16 @@ two actual independently verified reports obtained **321 selected
 products: 262 independently checked (134 Instance + 128 Plain),
 59 not independently checked**. It retains all other 17,209
 inventory products as not captured. There are 13 exact source files
-and 516 selected definition IDs across these two captures. This is
+and 516 selected definition IDs across these two captures.
+
+A later [separate strict variant-field materialized drop-only revalidation](variant-drop/README-variant-drop.md)
+accepted the previously refused `switchblade.mcp_args_object_json` row
+without modifying producer bytes or synthesizing parent edges. The
+read-only accounting merge was then rerun against that distinct actual
+receipt (SHA-256 `d606e2e38002d8a0014ed42e20e54db4c4c81a6442425249472c93a8f11eb4d7`):
+**263 independently checked (134 Instance + 129 Plain), 58 not
+independently checked, 17,209 still not captured**. The original 262
+receipt remains valid as the earlier narrower gate. This is
 not a conversion percentage, a synthesized accepted compiler
 report, or a Rust/host execution result.
 
@@ -270,8 +279,11 @@ The separate local-provider consumer experiment has also passed the
 official typecheck, native build, and five uncached native tests on
 actual R1 caller evidence. It correctly refuses the actual missing
 layer-body proof and creates no Rust output at this checkpoint.
-That consumer and subsequent special-origin producer are separate
-work, not included as completed conversion in this R1 branch.
+That local-provider consumer and the subsequent special-origin producer
+are separate pending work. The [original CLI pure conversion experiment](consumer/README.md)
+has now actually generated and compiled Rust for two original pure
+functions (three declarations, two Rust tests / 46 synthetic inputs);
+the original Blood same-input tests are not yet executed.
 
 The planner and accounting tools are experimental Python tooling, not the
 normal Blood-native conversion entry. Synthetic tests are labelled as such.

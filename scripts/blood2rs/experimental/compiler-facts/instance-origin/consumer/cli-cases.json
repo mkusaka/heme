@@ -1,0 +1,86 @@
+{
+  "negative_flags": [
+    "",
+    "--help",
+    "-h",
+    "--version",
+    "--demo",
+    "root",
+    "--root=",
+    "--root ",
+    "--unknown",
+    "--ルート"
+  ],
+  "positive_flags": [
+    "--explain",
+    "--root",
+    "--glass",
+    "--hotkey",
+    "--mode",
+    "--headless-mode",
+    "--socket",
+    "--dev-session",
+    "--shader-dir",
+    "--headless-render",
+    "--png-main",
+    "--headless-query",
+    "--headless-downs",
+    "--headless-actions-query",
+    "--headless-card",
+    "--headless-timers",
+    "--headless-monitor",
+    "--headless-camera-scan",
+    "--widgets",
+    "--headless-ticks",
+    "--accent",
+    "--icon",
+    "--onboarding-step",
+    "--headless-confetti",
+    "--confetti-seed",
+    "--settings-tab",
+    "--settings-page",
+    "--weather-units",
+    "--headless-weather",
+    "--fallbacks"
+  ],
+  "problem_cases": [
+    [
+      "UnknownFlag",
+      "flag",
+      "--definitely-unknown",
+      "switchblade: unknown flag --definitely-unknown (try --help)"
+    ],
+    [
+      "UnknownFlag",
+      "flag",
+      "--未知",
+      "switchblade: unknown flag --未知 (try --help)"
+    ],
+    [
+      "MissingValue",
+      "flag",
+      "--explain",
+      "switchblade: --explain needs a value (try --help)"
+    ],
+    [
+      "MissingValue",
+      "flag",
+      "--headless-confetti",
+      "switchblade: --headless-confetti needs a value (try --help)"
+    ],
+    [
+      "InvalidUrl",
+      "message",
+      "invalid input",
+      "switchblade: invalid input"
+    ],
+    [
+      "InvalidUrl",
+      "message",
+      "",
+      "switchblade: "
+    ]
+  ],
+  "scope": "synthetic comparison cases for newly generated original functions; original Blood test not yet executed",
+  "source_sha256": "148c39a3d3e96c2e3b78d7db1fe5c3a30396cd7a2ab98d9598f574ac04846096"
+}

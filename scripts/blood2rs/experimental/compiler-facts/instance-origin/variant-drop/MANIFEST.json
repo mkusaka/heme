@@ -1,0 +1,10 @@
+{
+  "files": {
+    "README-variant-drop.md": "b91baeb8df6d4a6459bcf75b6663ecbf0206d802456af39145a688ca37da7d7c",
+    "plain_variant_drop_gate.py": "c3f4ccbccd38ef31355b973d43690d2aede6a1ce58027346eacc9326d48bbe7d",
+    "revalidate_expanded_variant_drop.py": "de411ba2a742094239842225509cb1ef3707e9d7053a7533c935c60de7fa483b",
+    "test_plain_variant_drop_gate.py": "af9792e0a0a4b8dd71e51635d9d7ed4a46422ff1112a4d9d1e19730a1f6e32f4"
+  },
+  "frozen_parent_gate_unchanged": true,
+  "schema": "separate-portable-variant-drop-source-v1"
+}

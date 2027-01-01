@@ -33,6 +33,11 @@ jobs:
           from pathlib import Path
           for source in Path(".").rglob("*.py"):
               ast.parse(source.read_text(), filename=str(source))
+          import hashlib
+          v=Path("variant-drop/MANIFEST.json")
+          assert hashlib.sha256(v.read_bytes()).hexdigest()=="eaf3ad8306560174f9ea1732e0e9ecc397b9d81d948e6308373fe5c79040e686"
+          for name,pin in json.loads(v.read_bytes())["files"].items():
+              assert hashlib.sha256((v.parent/name).read_bytes()).hexdigest()==pin
           manifest=json.loads(Path("origin-proof-r1-source-manifest.json").read_text())
           assert len(manifest["files"])==3223
           PY
@@ -47,6 +52,10 @@ jobs:
           cd verifier
           sha256sum -c SHA256SUMS
           python3 -B -m unittest -q test_portable_origin
+      - name: Experimental consumer source recipe controls
+        run: |
+          cd consumer
+          python3 -B -m unittest -q test_consumer_replay
       - name: Existing Blood updater offline contract
         working-directory: .
         shell: bash
