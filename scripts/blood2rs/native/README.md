@@ -161,6 +161,15 @@ This is not the default Heme generation path.
   Blood fixture source separately passes the official checker; the
   checked wire rows remain synthetic. The adapter rules are explicit
   compiler-resolved symbols/intrinsics, not guessed method names.
+- `tests/text_adapters.sh` replays real r3b batch evidence for the paired
+  `tests/text_adapters.blood` fixture. It audits and generates owned text split,
+  join and simple uppercase, compiles the unedited declarations, and checks
+  refusal at the call span for missing or contradictory definition, dispatch,
+  and Access evidence. Capture with `blood-facts WORK FRESH_DB --batch app/fixture.blood`;
+  `WORK` is a disposable workspace with members `app` and the pinned `std`,
+  `app/fixture.blood` is the exact fixture, and `app/package.blood` declares
+  `Package { name: "text-adapters", entry: "text_adapters.main", caps: [] }`.
+  Run the Blood fixture tests separately for the reference observations.
 - tests/smoke_ownership.py exercises a synthetic checked-argument fixture
   whose actual Blood source separately passes the official checker: native
   Rust reference/reborrow signatures, non-Copy move with checked take

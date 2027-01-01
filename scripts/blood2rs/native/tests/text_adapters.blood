@@ -1,0 +1,36 @@
+namespace text_adapters
+
+pub fn split_owned(s: str, sep: str) -> Vec<str> {
+    std.text.split(s, sep)
+}
+
+pub fn join_owned(words: Vec<str>, sep: str) -> str {
+    std.text.join(words, sep)
+}
+
+pub fn uppercase(s: str) -> str {
+    std.text.upper(s)
+}
+
+pub fn main() -> u8 { 0u8 }
+
+test "owned split preserves empty fields and does not split on the empty separator" {
+    assert split_owned("é◇◇β◇", "◇") == ["é", "", "β", ""]
+    assert split_owned("ababa", "aba") == ["", "ba"]
+    assert split_owned("◇", "◇") == ["", ""]
+    assert split_owned("", "◇") == [""]
+    assert split_owned("", "") == [""]
+    assert split_owned("é◇", "") == ["é◇"]
+}
+
+test "join preserves order and uses the separator only between parts" {
+    assert join_owned(["é", "", "β", ""], "◇") == "é◇◇β◇"
+    assert join_owned([], "◇") == ""
+    assert join_owned(["é"], "◇") == "é"
+    assert join_owned(["é", "β"], "") == "éβ"
+}
+
+test "uppercase uses Unicode simple mappings" {
+    assert uppercase("aéß ﬃ") == "AÉß ﬃ"
+    assert uppercase("") == ""
+}

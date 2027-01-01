@@ -1326,6 +1326,23 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
     if picked is .None && target.anchor is .Some(_) && s.canonical.get_view(symbol) is .Some(_) {
         return bad(mut s,e.start,e.end,"checked call target anchor disagrees with source declaration")
     }
+    if text_rule(symbol) is .Some(rule) {
+        let types=checked_text_call(s.semantics,s.current_file,s.current,e.start,e.end,symbol,rule) ??
+            return bad(mut s,e.start,e.end,"text adapter lacks exact checked definition or view arguments: $symbol")
+        if intr!="" || types.len()!=e.children.len()-skip || known_type(s,e,expected)!=rule.rust_result {
+            return bad(mut s,e.start,e.end,"text adapter syntax or result disagrees with checked call: $symbol")
+        }
+        for i in 0..types.len() {
+            let child=e.children[i+skip]
+            let saved=s.borrowed_operand
+            if checked_view_place_arg(s.semantics,s.current,e.start,e.end,i,types[i],ignored) {s.borrowed_operand=.Some(child)}
+            let rendered=expr(mut s,child,env,"",depth+1)
+            s.borrowed_operand=saved
+            args.push(rendered ?? return .None)
+        }
+        if rule.uses_rt {s.uses_rt=true}
+        return lower_text(symbol,args)
+    }
     if picked is .Some(di) {
         let d=s.source.declarations[di].clone()
         if d.has_needs || d.has_fails {return bad(mut s,e.start,e.end,"effectful function call requires concrete instance or explicit checked abstract forwarding")}
