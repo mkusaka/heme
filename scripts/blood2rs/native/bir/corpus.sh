@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run through heavy. Keep all results so one refusal cannot hide the rest of the corpus.
+# Keep all results so one refusal cannot hide the rest of the corpus.
 set -euo pipefail
 if (( $# < 3 )); then
     echo 'usage: corpus.sh BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [PROGRAM ...]' >&2
@@ -25,6 +25,11 @@ mkdir "$scratch"
 work=$(realpath "$scratch")
 export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp"
 mkdir "$TMPDIR" "$work/bin"
+replay_in_slot=1
+if [[ -n ${BLOOD_BIR_HEAVY:-} ]]; then
+    export B2R_HEAVY="$BLOOD_BIR_HEAVY"
+    replay_in_slot=0
+fi
 converted=0
 passed=0
 failed=0
@@ -46,7 +51,7 @@ for name in "$@"; do
     converted=$((converted + 1))
     ln -s "$build/rust/program" "$work/bin/$name"
     # reuse the checked-in oracle; never regenerate its expected streams here
-    if B2R_CORPUS_IN_SLOT=1 B2R_CORPUS_WORK="$work" B2R_CORPUS_BINARIES="$work/bin" \
+    if B2R_CORPUS_IN_SLOT=$replay_in_slot B2R_CORPUS_WORK="$work" B2R_CORPUS_BINARIES="$work/bin" \
         "$corpus/replay.sh" check "$name" > "$build/replay.log" 2>&1; then
         passed=$((passed + 1))
         tail -n 3 "$build/replay.log"

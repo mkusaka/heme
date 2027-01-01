@@ -238,7 +238,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let header = rust_bir_call_header(f)
     let caller_site = header.caller_site
     work.call_headers.insert(row, move header)
-    out.push("// ${rust_bir_quote(site)}\nfn $name(")
+    out.push("// ${rust_bir_quote(site)}\npub(crate) fn $name(")
     for i in 0..f.params.len() {
         let p = f.params[i]
         out.push("a$i: ${rust_bir_param_type(rust_bir_type(types, p.ty, site)?, types[p.ty.to_u64()], p.convention)}, ")
@@ -295,7 +295,12 @@ priv fn rust_bir_fn_gaps(f: compiler.BirFunction) -> Vec<str> {
 
 priv const RUST_BIR_PREAMBLE: str = "// Generated from the pinned Blood compiler's closed BIR.\n#![forbid(unsafe_code)]\n#![allow(dead_code, non_snake_case, unused_assignments, unused_mut, unused_parens, unused_variables)]\n#[cold]\nfn blood_trap(msg: &str) -> ! { use std::io::Write; let _ = writeln!(std::io::stderr().lock(), \"{}\", msg); std::process::exit(101) }\n\n"
 
-struct RustBirResult { text: str, units: u64 }
+struct RustBirResult {
+    text: str
+    units: u64
+    modules: Vec<str> = []
+    coverage: str = ""
+}
 
 @derive(std.Json)
 struct RustBirAudit { path: str, entry: str, emitted: u64, closed: u64, mode: str, view_clones: u64 = 0 }
@@ -305,13 +310,18 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
     if entry_unit >= prog.units.len() { fail HostRefusal { text: "$name: BIR entry index $entry_unit is out of range" } }
     let out = RUST_BIR_PREAMBLE.clone()
     let work = RustBirWork { index: rust_bir_index(prog)? }
+    let modules = RustBirModules {}
     rust_bir_enqueue(mut work, entry_unit)
-    let ret = rust_bir_emit_fn(mut out, mut work, prog, sources, entry_unit, true)?
+    let body = ""
+    let ret = rust_bir_emit_fn(mut body, mut work, prog, sources, entry_unit, true)?
+    rust_bir_module_add(mut modules, move body)
     let main_name = rust_bir_name(entry_unit, rust_bir_label(prog.units[entry_unit].unit))
     let i = 1u64
     while i < work.pending.len() {
         let row = work.pending[i]
-        let _ = rust_bir_emit_fn(mut out, mut work, prog, sources, row)?
+        let body = ""
+        let _ = rust_bir_emit_fn(mut body, mut work, prog, sources, row)?
+        rust_bir_module_add(mut modules, move body)
         i += 1
     }
     if ret == "()" { out.push("fn main() { $main_name(); }\n") }

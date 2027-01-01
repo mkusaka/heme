@@ -9,7 +9,7 @@ diff --git a/compiler/drive/qv2/artifacts.blood b/compiler/drive/qv2/artifacts.b
 
  /// Where [[qv2_artifacts]] stages emitted objects: `$db/k2-objects` for writable incremental
  /// builds, or disposable scratch (bypassing object receipts) for `--frozen` and cold-oracle runs.
-@@ -1494,6 +1494,28 @@ fn qv2_artifacts(
+@@ -1494,6 +1494,26 @@ fn qv2_artifacts(
              let prog = try { cs.closed_with_link(root.product, link)? } catch {
                  why => fail HostRefusal { text: "${root.name}: ${qv2_query_fault_text(why)}" }
              }
@@ -30,9 +30,7 @@ diff --git a/compiler/drive/qv2/artifacts.blood b/compiler/drive/qv2/artifacts.b
 +                } else {
 +                    rust_bir_inventory(prog, sources, rust_mode == "fragment")?
 +                }
-+                try { std.sys.Fs.write_atomic(out, std.bytes.of_str(rust.text))? } catch {
-+                    _ => fail HostRefusal { text: "$out: cannot write Rust output" }
-+                }
++                rust_bir_write(out, rust)?
 +                return .Rust { path: out.clone(), entry: root.name.clone(), emitted: rust.units, closed: prog.units.len(), mode: rust_mode.clone() }
 +            }
              let library_prog = qv2_target_program(prog, env.shape.kind)

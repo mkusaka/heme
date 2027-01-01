@@ -2,14 +2,14 @@
 
 This is an independent route from the Surface/facts converter. It patches a **copy** of the pinned 0.0.28 compiler and runs the normal check, instance selection and link close. The hook at the bankless `--emit-ir` emission point substitutes a Rust writer, not a wrapper or a mixed Rust/LLVM executable. It never uses the Python converter or emits an unsupported operation as a stub. Plain invocations of the patched compiler retain the upstream emission path.
 
-Build and use from a fresh scratch directory; on the shared Mac run both commands through `~/.cache/b2r/bin/heavy`:
+Build the compiler once in scratch, or reuse a compiler built from the same revision. On the shared Mac set `BLOOD_BIR_HEAVY` for the wrappers to schedule individual build steps; do not wrap the entire suite in another slot.
 
 ```sh
-./build.sh "$(command -v blood)" "$BLOOD_SRC" "$SCRATCH/compiler"
-# For inputs without a local std/ member, make a sysroot sealed by this compiler:
-(cd "$SCRATCH/compiler/src" && ../blood-bir build --offline --std-store "$SCRATCH/std-store")
-# From a private copy of the input Blood workspace:
-BLOOD_STD_STORE="$SCRATCH/std-store" /path/to/convert.sh \
+export BLOOD_BIR_HEAVY="$HOME/.cache/b2r/bin/heavy"
+"$BLOOD_BIR_HEAVY" ./build.sh "$(command -v blood)" "$BLOOD_SRC" "$SCRATCH/compiler"
+# From a private copy of the input Blood workspace with local pinned std,
+# or with BLOOD_STD_STORE pointing to a compatible sealed store:
+/path/to/convert.sh \
   "$SCRATCH/compiler/blood-bir" "$SCRATCH/input-db" package.main "$SCRATCH/rust"
 ```
 
@@ -17,7 +17,10 @@ The conversion command writes `main.rs` and compiles it with `rustc` into `progr
 
 ```sh
 ./tests.sh "$(command -v blood)" "$SCRATCH/compiler/blood-bir" "$BLOOD_SRC/std" "$SCRATCH/tests"
+./corpus.sh "$SCRATCH/compiler/blood-bir" "$BLOOD_SRC/std" "$SCRATCH/corpus"
 ```
+
+The corpus runner tries every package, retains per-package conversion/replay logs, and returns nonzero on any refusal, build failure or behavioral mismatch. Optional package directory names select a subset.
 
 ## Whole-close coverage
 
@@ -25,7 +28,9 @@ The conversion command writes `main.rs` and compiles it with `rustc` into `progr
 /path/to/inventory.sh "$SCRATCH/compiler/blood-bir" "$SCRATCH/input-db" package.main "$SCRATCH/coverage" fragment
 ```
 
-`coverage.json` counts every closed function, including implicit std/runtime units. Each blocker has a distinct-unit count, a count of units with only that blocker, and a source example. `local_ready` considers each body alone; `linked_ready` also removes every transitive caller of a refused body. `fragment` compiles those dependency-closed units as a Rust library, never as a partial executable. It does not imply that the entry or the original program's native link inputs are supported. Omit `fragment` for the audit only. The wrapper uses `jq` to sort the raw report by isolated blockers.
+`coverage.json` counts every closed function, including implicit std/runtime units. Each blocker has a distinct-unit count, a count of units with only that blocker, and a source example. `local_ready` considers each body alone; `linked_ready` also removes every transitive caller of a refused body. `fragment` writes the audit and the dependency-closed Rust modules from the same close, then compiles them as a Rust library, never as a partial executable. It does not imply that the entry or the original program's native link inputs are supported. Omit `fragment` for the audit only. The wrapper uses `jq` to sort the raw report by isolated blockers.
+
+For closed test bundles, run `test-inventory.sh BLOOD_BIR DATABASE NEW_OUTPUT_DIRECTORY TEST_TARGET ...` from a private Blood workspace. For example, from the compiler copy, select `std/text/bytes_tests.blood`. This uses normal `blood test` selection, but **does not execute any tests**. It checks each audit against the original selection receipt and reports body and dispatch coverage separately. Passing the audit does not imply the test entry ABI or test behavior is implemented.
 
 ## Lowering areas
 
@@ -33,7 +38,7 @@ The conversion command writes `main.rs` and compiles it with `rustc` into `progr
 - `lower_places`, `lower_ownership`, `lower_text`, `lower_buffers` (`birplaces`): address projection, loans and inout, explicit BIR take/drop and cleanup, byte/text/buffer operations.
 - `lower_calls`, `lower_failures`, `lower_traps`, `lower_entry` (`bircalls`): internal call ABI, closed provider calls, closures, failure routing, and trap/entry behavior.
 - `lower_host`, `lower_ffi` (`birhost`): runtime and host ops, atomics/threads/TLS, C ABI and callbacks, original native sources and link inputs.
-- Wrapper and corpus (`birapp`): reproducible whole-application coverage, compile measurements, paired runs and conversion integration.
+- `lower_app.blood`, wrapper and corpus (`birapp`): whole-function modules and source publication shared by program and fragment emission, reproducible coverage, and paired runs. Cross-module calls resolve by unique closed row. Keep native bindings and layout definitions shared at crate scope.
 
 ## Shared physical representation contract
 
