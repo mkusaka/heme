@@ -328,6 +328,7 @@ priv fn rust_ty(mut s: State, id: u64, depth: u64) -> Option<str> {
             else if name == "Vec" || name == "std.Vec" { "Vec" }
             else if name == "Option" || name == "std.Option" { "Option" }
             else if name == "Result" || name == "std.Result" { "Result" }
+            else if name=="std.Map" { s.uses_rt=true; "::heme_rt::map::Map" }
             else if name=="std.bytes.Bytes" { "Vec<u8>" }
             else if name=="std.enc.Case" {s.uses_rt=true;"::heme_rt::made::types::Case"}
             else if name=="std.Malformed" || name=="std.Overflow" || name=="std.NotFound" {
@@ -437,13 +438,14 @@ priv fn normalized_type(s: State, raw: str) -> str {
         for t in parts {out.push(normalized_type(s,t))}
         return "(${join(out,", ")},)"
     }
-    let generics=["std.Vec<","std.Option<","std.Result<"]
+    let generics=["std.Vec<","std.Option<","std.Result<","std.Map<"]
     for prefix in generics {
         if raw.starts_with(prefix) && raw.ends_with(">") {
             let parts=type_parts(raw[prefix.len()..raw.len()-1].clone()) ?? return raw.clone()
             let out:Vec<str>=[]
             for t in parts {out.push(normalized_type(s,t))}
-            return "${prefix[4..prefix.len()]}${join(out,", ")}>"
+            let head=if prefix=="std.Map<" {"::heme_rt::map::Map<"}else{prefix[4..prefix.len()].clone()}
+            return "$head${join(out,", ")}>"
         }
     }
     if lookup_exact(s,raw) is .Some(i) {return rust_name(s,s.source.declarations[i]) ?? raw.clone()}
@@ -1072,12 +1074,19 @@ priv fn render_std_view_args(mut s:State,e:heme_b2r_wire.ExprRow,skip:u64,symbol
         return .None
     }
     let place_args=receipt.place_args.clone()
+    let moves=receipt.move_types.clone()
+    let copies=receipt.copy_moves.clone()
     let args:Vec<str>=[]
     for i in 0..place_args.len() {
         let child=e.children[i+skip]
+        let expected=if moves[i]=="" {""}else{normalized_type(s,moves[i])}
+        if copies[i] && !copy_ty(s,expected) {
+            let _=bad(mut s,e.start,e.end,"checked Copy argument lacks a Rust Copy representation: $symbol")
+            return .None
+        }
         let saved=s.borrowed_operand
         if place_args[i] {s.borrowed_operand=.Some(child)}
-        let rendered=expr(mut s,child,env,"",depth+1)
+        let rendered=expr(mut s,child,env,expected,depth+1)
         s.borrowed_operand=saved
         args.push(rendered ?? return .None)
     }
@@ -1423,16 +1432,15 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
         if rule.failures.len()!=0 {return bad(mut s,e.start,e.end,"standard failing call requires checked failure handling: $adapter")}
         let operands=render_std_view_args(mut s,e,skip,adapter,env,depth) ?? return .None
         let result=known_type(s,e,expected)
-        let mapped=if rule.rust_result!="" {rule.rust_result.clone()}else{
-            let key=std_view_call_key(s.current_file,s.current,e.start,e.end,adapter)
-            let receipt=s.semantics.std_view_calls.get_view(key) ?? return .None
-            normalized_type(s,receipt.result)
-        }
+        let key=std_view_call_key(s.current_file,s.current,e.start,e.end,adapter)
+        let receipt=s.semantics.std_view_calls.get_view(key) ?? return .None
+        let mapped=if rule.rust_result!="" {rule.rust_result.clone()}else{normalized_type(s,receipt.result)}
+        let type_args=receipt.type_args.clone()
         if (intr!="")!=(rule.intrinsic_total is .Some(_)) || mapped=="" || result!=mapped {
             return bad(mut s,e.start,e.end,"standard view adapter syntax or result disagrees with checked call: $adapter")
         }
         if rule.uses_rt {s.uses_rt=true}
-        return lower_std_view(adapter,result,operands)
+        return lower_std_view(adapter,result,type_args,operands)
     }
     if picked is .Some(di) {
         let d=s.source.declarations[di].clone()
