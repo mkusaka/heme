@@ -3148,6 +3148,7 @@ priv fn hash_fields(mut s:State,field_list:Vec<heme_b2r_wire.Field>,places:Vec<s
     let code="let mut h = 14695981039346656037u64;"
     if tag is .Some(v) {code.push("h = (h ^ ${v}u64).wrapping_mul(1099511628211u64);")}
     for i in 0..field_list.len() {
+        if rust_ty(mut s,field_list[i].ty,0)==.Some("()") {continue}
         let reference=trait_ref(mut s,field_list[i],places[i],borrowed,"Hash",start,end) ?? return .None
         code.push("h = (h ^ ::heme_rt::Hash::hash($reference)).wrapping_mul(1099511628211u64);")
     }
@@ -3173,11 +3174,9 @@ priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str) -> Option<str> {
     let hash=has_derive(d,"Hash")
     let show=has_derive(d,"Show")
     if !hash && !show {return .Some("")}
-    // The current v2 report lacks custom field/variant overrides; the
-    // current supported nominal contract is a plain derived struct, and
-    // enum tags/custom Show overrides require their own evidence.
+    if d.kind=="enum" {return lowered_enum_derives(mut s,d,n,hash,show)}
     if d.kind!="struct" || ident(d.name) is .None {
-        return bad(mut s,d.start,d.end,"derived Show/Hash requires plain struct; enum/custom variant metadata unsupported")
+        return bad(mut s,d.start,d.end,"derived Show/Hash requires a supported source display name")
     }
     let fields=d.fields.clone()
     let places:Vec<str>=[]
@@ -3537,7 +3536,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
         }
         "enum" => {
             let attr=derive_attr(mut s,d) ?? return .None
-            let _=derived_impls(mut s,d,n) ?? return .None
+            let impls=derived_impls(mut s,d,n) ?? return .None
             let vars: Vec<str>=[]
             for v in d.variants {
                 let name=ident(v.name) ?? return .None
@@ -3553,7 +3552,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                     vars.push("$docs$name {\n$f\n}")
                 }
             }
-            .Some("${attr}$vis enum $n { ${join(vars,", ")} }")
+            .Some("${attr}$vis enum $n { ${join(vars,", ")} }$impls")
         }
         "const" => {
             let t=rust_ty(mut s,d.ret ?? return .None,0) ?? return .None
