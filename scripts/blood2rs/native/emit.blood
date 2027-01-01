@@ -17,6 +17,7 @@ priv struct LoopFrame {
     offset: u64 = 0
     state: Vec<Binding> = []
     rust_label: str = ""
+    continue_label: str = ""
     bare_while_tail: Option<u64> = .None
 }
 pub struct Diagnostic { pub item: str, pub start: u64, pub end: u64, pub reason: str }
@@ -28,6 +29,7 @@ pub struct Output {
     pub abstract_template_declarations:Vec<str>
     pub heap_counter_tests:Vec<str>
     pub dependency_edges:Vec<(str,str)>
+    pub failure_value_clones:u64=0u64
 }
 priv struct AbstractCapability {
     arg:str,trait_name:str,service:u64,need:HeaderPath,error:HeaderPath,rust_error:str
@@ -43,7 +45,9 @@ priv struct State {
     ret_type_id: Option<u64> = .None
     abstract_capability:Option<AbstractCapability>=.None
     declared_failures:Vec<str>=[]
+    failure_scopes:Vec<FailureScope>=[]
     uses_failure_sum:bool=false
+    failure_value_clones:u64=0u64
     abstract_emitted:Vec<str>=[]
     current_is_test:bool=false
     heap_counter_tests:Vec<str>=[]
@@ -1012,7 +1016,7 @@ priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Ve
 }
 /// The handled fallible subset deliberately requires the actual exact
 /// checked failure set, arguments and source direct-call shape.
-priv struct Fallible {code:str,success:str,fail_count:u64,runtime_sum:bool=false}
+priv struct Fallible {code:str,success:str,runtime_sum:bool=false}
 priv fn render_std_view_args(mut s:State,e:heme_b2r_wire.ExprRow,skip:u64,symbol:str,env:Vec<Binding>,depth:u64) -> Option<Vec<str>> {
     if s.abstract_capability is .Some(_) {
         let _=bad(mut s,e.start,e.end,"standard view adapter requires a closed call: $symbol")
@@ -1067,17 +1071,17 @@ priv fn lowered_fallible(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Optio
         s.borrowed_operand=previous
         let a=rendered ?? return .None
         s.uses_rt=true
-        return .Some(Fallible{code:"::heme_rt::made::num::parse_u64(&*($a))",success:"u64",fail_count:2u64,runtime_sum:true})
+        return .Some(Fallible{code:"::heme_rt::made::num::parse_u64(&*($a))",success:"u64",runtime_sum:true})
     }
     if symbol=="std.num.parse_f64" && n==1 && same_failure_set(fail,["std.Malformed"]) && exact_arg(s,e,0,"str","view") {
         let a=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
         s.uses_rt=true
-        return .Some(Fallible{code:"::heme_rt::made::num::parse_f64(&*($a))",success:"f64",fail_count:1u64})
+        return .Some(Fallible{code:"::heme_rt::made::num::parse_f64(&*($a))",success:"f64"})
     }
     if numeric_parse_view_rule(symbol) is .Some(rule) {
         let args=render_std_view_args(mut s,e,skip,symbol,env,depth) ?? return .None
         s.uses_rt=true
-        return .Some(Fallible{code:lower_numeric_parse(symbol,rule,args),success:rule.rust_result.clone(),fail_count:rule.failures.len(),runtime_sum:rule.failures.len()>1})
+        return .Some(Fallible{code:lower_numeric_parse(symbol,rule,args),success:rule.rust_result.clone(),runtime_sum:rule.failures.len()>1})
     }
     if symbol=="std.Vec.pop" && n==1 && same_failure_set(fail,["std.NotFound"]) && call_mode(s.semantics,s.current,e.start,e.end,0)==.Some("mut") && call_release(s.semantics,s.current,e.start,e.end,0)==.Some("read") {
         let raw=call_arg_type(s.semantics,s.current,e.start,e.end,0) ?? return .None
@@ -1086,17 +1090,17 @@ priv fn lowered_fallible(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Optio
         if find_type(s.semantics,s.current,e.start,e.end)!=.Some(elem.clone()) {return .None}
         let v=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
         s.uses_rt=true
-        return .Some(Fallible{code:"($v).pop().ok_or(::heme_rt::made::types::NotFound {})",success:normalized_type(s,elem),fail_count:1u64})
+        return .Some(Fallible{code:"($v).pop().ok_or(::heme_rt::made::types::NotFound {})",success:normalized_type(s,elem)})
     }
     if symbol=="std.text.from_utf8" && n==1 && same_failure_set(fail,["std.Malformed"]) && exact_arg(s,e,0,"std.Vec<u8>","view") {
         let v=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
         s.uses_rt=true
-        return .Some(Fallible{code:"::heme_rt::made::text::from_utf8(&($v)).map(String::from)",success:"String",fail_count:1u64})
+        return .Some(Fallible{code:"::heme_rt::made::text::from_utf8(&($v)).map(String::from)",success:"String"})
     }
     if symbol=="std.bytes.to_str" && n==1 && same_failure_set(fail,["std.Malformed"]) && exact_arg(s,e,0,"[u8]","view") {
         let a=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
         s.uses_rt=true
-        return .Some(Fallible{code:"::heme_rt::bytes_to_str(&*($a)).map(String::from)",success:"String",fail_count:1u64})
+        return .Some(Fallible{code:"::heme_rt::bytes_to_str(&*($a)).map(String::from)",success:"String"})
     }
     if (symbol=="std.enc.push_percent_decode" || symbol=="std.enc.push_percent_decode_form") && n==2 && same_failure_set(fail,["std.Malformed"]) && exact_arg(s,e,0,"str","mut") && call_release(s.semantics,s.current,e.start,e.end,0)==.Some("read") && exact_arg(s,e,1,"str","view") {
         let a=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
@@ -1105,7 +1109,7 @@ priv fn lowered_fallible(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Optio
         s.uses_rt=true
         // The pinned decoder is transactional. Append only after success,
         // evaluate the input and mut target exactly once in source order.
-        return .Some(Fallible{code:"(|dst: &mut String, src: &str| -> Result<(), ::heme_rt::made::types::Malformed> { let mut tmp = ::heme_rt::Str::new(); ::heme_rt::enc::$meth(&mut tmp,src)?; dst.push_str(&tmp); Ok(()) })(&mut ($a), &*($b))",success:"()",fail_count:1u64})
+        return .Some(Fallible{code:"(|dst: &mut String, src: &str| -> Result<(), ::heme_rt::made::types::Malformed> { let mut tmp = ::heme_rt::Str::new(); ::heme_rt::enc::$meth(&mut tmp,src)?; dst.push_str(&tmp); Ok(()) })(&mut ($a), &*($b))",success:"()"})
     }
     lower_resolved_failure_call(mut s,e,env,depth+1)
 }
@@ -2082,7 +2086,7 @@ priv fn exits_control(s:State,id:u64,depth:u64) -> bool {
     let e=s.source.expressions[id]
     let c=e.children
     match e.kind {
-        "break"|"continue"|"return" => true
+        "break"|"continue"|"return"|"fail" => true
         "block" => {
             for child in c { if exits_control(s,child,depth+1) {return true} }
             if e.tail is .Some(t) {exits_control(s,t,depth+1)}else{false}
@@ -2842,18 +2846,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             let value=expr(mut s,c[0],env,ty,depth+1) ?? return .None
             .Some("matches!($value, $pat)")
         }
-        "default" if c.len()==2 => {
-            let ty=value_type(s,c[0],env)
-            if ty.starts_with("Option<") {
-                let value=expr(mut s,c[0],env,ty,depth+1) ?? return .None
-                let fallback=expr(mut s,c[1],env,expected,depth+1) ?? return .None
-                // Match, not closure: a Blood early return must return from the caller.
-                return .Some("match $value { Some(b2r_value__) => b2r_value__, None => {$fallback} }")
-            }
-            let f=lowered_fallible(mut s,c[0],env,depth+1) ?? return bad(mut s,e.start,e.end,"default operand lacks supported checked Option/failure set")
-            let fallback=expr(mut s,c[1],env,f.success,depth+1) ?? return .None
-            .Some("match ${f.code} { Ok(b2r_value__) => b2r_value__, Err(_) => {$fallback} }")
-        }
+        "default" if c.len()==2 => lower_failure_default(mut s,e,env,expected,depth+1)
         "propagate" if c.len()==1 => {
             let operand=s.source.expressions[c[0]].clone()
             if closed_fallible_call(s,operand) is .Some(_) {
@@ -2891,28 +2884,14 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             let t=normalized_type(s,raw)
             if !copy_ty(s,t) && source_place(s,c[0],0) && !exact_read_release(s.semantics,s.current,operand.start,operand.end,raw,"take") && !exact_read_release(s.semantics,s.current,e.start,e.end,raw,"take") {return bad(mut s,e.start,e.end,"propagated owned Option requires checked take")}
             let value=expr(mut s,c[0],env,t,depth+1) ?? return .None
+            if wraps_success(s) {
+                let empty=if raw.starts_with("std.Option<") {"None"}else{"Err(b2r_error__)"}
+                let full=if raw.starts_with("std.Option<") {"Some"}else{"Ok"}
+                return .Some("match $value { $full(b2r_value__) => b2r_value__, $empty => return Ok($empty) }")
+            }
             .Some("($value)?")
         }
-        "try" if c.len()==1 && !e.pass_on && e.arms.len()==1 => {
-            // Narrow pure scoped catch: a single direct fallible call,
-            // no additional statements/guards/bindings, one complete
-            // checked closed root error route and one source catch arm.
-            let scope=s.source.expressions[c[0]]
-            let tail=if scope.kind=="block" && scope.children.len()==0 {scope.tail ?? return .None}else{scope.id}
-            let propagate=s.source.expressions[tail]
-            let arm=e.arms[0]
-            let p=s.source.patterns[arm.pat]
-            if propagate.kind!="propagate" || propagate.children.len()!=1 || arm.guard is .Some(_) || p.kind!="variant" || p.fields.len()!=0 || !p.braced || !p.rest || p.name!="std.Malformed" {return bad(mut s,e.start,e.end,"unsupported checked catch shape")}
-            let call=s.source.expressions[propagate.children[0]].clone()
-            let symbol=find_callee(s.semantics,s.current,call.start,call.end) ?? return .None
-            let f=lowered_fallible(mut s,call.id,env,depth+1) ?? return .None
-            if f.fail_count!=1 || !(call_failures(s.semantics,s.current,call.start,call.end,symbol) is .Some(fs) && same_failure_set(fs,["std.Malformed"])) ||
-                !checked_single_error_route(s.semantics,s.current_file,s.current,call.start,call.end,e.start,e.end,symbol,"std.Malformed") {
-                return bad(mut s,e.start,e.end,"scoped catch lacks actual closed compiler error routing")
-            }
-            let handler=expr(mut s,arm.body,env,f.success,depth+1) ?? return .None
-            .Some("match ${f.code} { Ok(b2r_value__) => b2r_value__, Err(_) => {$handler} }")
-        }
+        "try" if c.len()==1 => lower_try_catch(mut s,e,env,expected,depth+1)
         "tryresult" if c.len()==1 => lower_try_result(mut s,e,e,env,depth+1)
         "slice" if c.len()==1 => {
             let intr=find_intrinsic(s.semantics,s.current,e.start,e.end) ?? ""
@@ -3081,27 +3060,30 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 let result=known_type(s,e,expected)
                 if result=="" || !copy_ty(s,result) {return bad(mut s,e.start,e.end,"for else result needs checked Copy type")}
                 let label="'b2r_for_${e.id}__"
-                s.loops.push(LoopFrame{kind:"for_value",result:result.clone(),rust_label:label.clone()})
+                let inner=effect_loop_label(s,e)
+                s.loops.push(LoopFrame{kind:"for_value",result:result.clone(),rust_label:label.clone(),continue_label:inner.clone()})
                 let out=expr(mut s,c[1],local,"()",depth+1)
                 s.loops.truncate(s.loops.len()-1)
                 let body=out ?? return .None
                 let fallback=expr(mut s,fallback_id,env,result,depth+1) ?? return .None
-                return .Some("$label: { for $pat in $iter {$body} break $label ($fallback); }")
+                return .Some("$label: { ${loop_label_prefix(inner)}for $pat in $iter {$body} break $label ($fallback); }")
             }
-            s.loops.push(LoopFrame{kind:"for",result:"()"})
+            let label=effect_loop_label(s,e)
+            s.loops.push(LoopFrame{kind:"for",result:"()",rust_label:label.clone(),continue_label:label.clone()})
             let out=expr(mut s,c[1],local,"()",depth+1)
             s.loops.truncate(s.loops.len()-1)
             let body=out ?? return .None
-            .Some("for $pat in $iter {$body}")
+            .Some("${loop_label_prefix(label)}for $pat in $iter {$body}")
         }
         "while" if c.len()==2 => {
             let local=env.clone()
             let cond=condition_chain(mut s,c[0],mut local,depth+1) ?? return .None
-            s.loops.push(LoopFrame{kind:"while",result:"()",bare_while_tail:bare_while_tail(s,c[1])})
+            let label=effect_loop_label(s,e)
+            s.loops.push(LoopFrame{kind:"while",result:"()",bare_while_tail:bare_while_tail(s,c[1]),rust_label:label.clone(),continue_label:label.clone()})
             let out=expr(mut s,c[1],local,"()",depth+1)
             s.loops.truncate(s.loops.len()-1)
             let body=out ?? return .None
-            .Some("while $cond {$body}")
+            .Some("${loop_label_prefix(label)}while $cond {$body}")
         }
         "loop" if c.len()==1 => {
             let result=known_type(s,e,expected)
@@ -3130,20 +3112,23 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             let repeat=bt=="()" || bt=="" && obvious_unit_tail(s,c[0],0)
             if repeat && state.len()!=0 {return bad(mut s,e.start,e.end,"stateful loop unit fallthrough")}
             if !diverges && !repeat && (bt=="" || bt!=result) {return bad(mut s,e.start,e.end,"tail-loop exit type unresolved")}
-            s.loops.push(LoopFrame{kind:"tail",result:result.clone(),offset:env.len(),state:state.clone()})
+            let label=effect_loop_label(s,e)
+            s.loops.push(LoopFrame{kind:"tail",result:result.clone(),offset:env.len(),state:state.clone(),rust_label:label.clone(),continue_label:label.clone()})
             let out=expr(mut s,c[0],local,if diverges || repeat {"()"}else{result.clone()},depth+1)
             s.loops.truncate(s.loops.len()-1)
             let body=out ?? return .None
             // Non-unit tail exits just like break; stateless unit tail repeats.
-            let body_code=if diverges || repeat {"$body;"}else{"break $body;"}
-            if state.len()==0 {.Some("loop {$body_code}")}
-            else {.Some("{ let (${join(ns,", ")},): (${join(ts,", ")},) = (${join(vs,", ")},); loop {$body_code} }")}
+            let body_code=if diverges || repeat {"$body;"}else{"break${control_target(label)} $body;"}
+            let prefix=loop_label_prefix(label)
+            if state.len()==0 {.Some("${prefix}loop {$body_code}")}
+            else {.Some("{ let (${join(ns,", ")},): (${join(ts,", ")},) = (${join(vs,", ")},); ${prefix}loop {$body_code} }")}
         }
         "continue" => {
             if s.loops.len()==0 {return bad(mut s,e.start,e.end,"continue without source loop frame")}
             let frame=s.loops[s.loops.len()-1].clone()
             if c.len()!=frame.state.len() {return bad(mut s,e.start,e.end,"checked loop continue arity mismatch")}
-            if c.len()==0 {return .Some("continue")}
+            let target=control_target(frame.continue_label)
+            if c.len()==0 {return .Some("continue$target")}
             let ns:Vec<str>=[]
             let vs:Vec<str>=[]
             for i in 0..c.len() {
@@ -3156,7 +3141,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             }
             // Evaluate ALL RHS state expressions before replacing any old
             // state. Direct sequential writes would change swap/accumulate.
-            .Some("{ (${join(ns,", ")},) = (${join(vs,", ")},); continue; }")
+            .Some("{ (${join(ns,", ")},) = (${join(vs,", ")},); continue$target; }")
         }
         "break" => {
             if s.loops.len()==0 {return bad(mut s,e.start,e.end,"break without source loop frame")}
@@ -3173,12 +3158,12 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                     let t=value_type(s,v,env)
                     if frame.result!="()" || t!="" && t!="()" || t=="" && !obvious_unit_tail(s,v,0) {return bad(mut s,e.start,e.end,"non-unit statement-loop break")}
                     let b=expr(mut s,v,env,"()",depth+1) ?? return .None
-                    return .Some("{ $b; break; }")
+                    return .Some("{ $b; break${control_target(frame.rust_label)}; }")
                 }
                 let b=expr(mut s,v,env,frame.result,depth+1) ?? return .None
-                .Some("break $b")
+                .Some("break${control_target(frame.rust_label)} $b")
             } else if frame.result=="()" {
-                if frame.kind=="for_value" {.Some("break ${frame.rust_label} ()")}else{.Some("break")}
+                if frame.kind=="for_value" {.Some("break ${frame.rust_label} ()")}else{.Some("break${control_target(frame.rust_label)}")}
             }
             else {bad(mut s,e.start,e.end,"unit break in value-yielding loop")}
         }
@@ -3568,6 +3553,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     if needs_canonical(d) {return bad(mut s,d.start,d.end,"dotted binding requires compiler canonical identity")}
     s.abstract_capability=.None
     s.declared_failures=[]
+    s.failure_scopes=[]
     s.semantics.active_template=""
     s.current_is_test=d.kind=="test"
     if d.linear || d.generic_count!=0 || d.has_contracts || d.has_param_attrs || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) {return bad(mut s,d.start,d.end,"unsupported declaration contract")}
@@ -3806,5 +3792,5 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
     if s.uses_math {runtime_crates.push("heme-math")}
     if s.uses_rt {runtime_crates.push("heme-rt")}
     let dependency_edges=[(decl_label(s,s.source.declarations[a]),decl_label(s,s.source.declarations[b])) for (a,b) in s.dependency_edges.items_view()]
-    Output{rust,selected:[decl_label(s,s.source.declarations[id]) for id in s.queue],emitted,diagnostics:s.errors.clone(),runtime_crates,test_budgets:s.test_budgets.clone(),abstract_template_declarations:s.abstract_emitted.clone(),heap_counter_tests:s.heap_counter_tests.clone(),dependency_edges}
+    Output{rust,selected:[decl_label(s,s.source.declarations[id]) for id in s.queue],emitted,diagnostics:s.errors.clone(),runtime_crates,test_budgets:s.test_budgets.clone(),abstract_template_declarations:s.abstract_emitted.clone(),heap_counter_tests:s.heap_counter_tests.clone(),dependency_edges,failure_value_clones:s.failure_value_clones}
 }

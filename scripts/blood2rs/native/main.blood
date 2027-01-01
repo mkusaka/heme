@@ -291,7 +291,8 @@ priv fn write_audit(path:str,work:str,semantic_reader:str,syntax_reader:str,file
         requested_roots:roots.clone(),selected:result.selected.clone(),emitted:result.emitted.clone()
         diagnostics:[audit_diag(d,origins) for d in result.diagnostics],emission_ok:okay,abstract_emission_ok:abstract_ok && result.abstract_template_declarations.len()!=0,abstract_template_declarations:result.abstract_template_declarations.clone(),heap_counter_tests:result.heap_counter_tests.clone(),runtime_crates:result.runtime_crates.clone(),test_budgets:result.test_budgets.clone()
     }
-    let json=std.json.encode(report)
+    let base=std.json.encode(report)
+    let json=if result.failure_value_clones==0u64 {base.clone()}else{"${base[0..base.len()-1u64]},\"failure_value_clones\":${result.failure_value_clones}}"}
     let payload=if executable {with_entry_audit(json,result)}else{json.clone()}
     if !(try std.sys.Fs.write_atomic(path,"$payload\n")).is_ok() {return invalid("audit report write refused")}
     let suffix=if executable {""}else{"; no Rust written"}

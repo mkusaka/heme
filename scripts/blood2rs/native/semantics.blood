@@ -79,6 +79,7 @@ pub struct SemanticIndex {
     /// Actual complete closed root CFG edges; open templates are not promoted.
     pub effect_terms: Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
     pub verified_failure_terms: Map<str,Vec<VerifiedFailureTerm>> = Map.new<str,Vec<VerifiedFailureTerm>>()
+    pub verified_local_raises: Map<str,Semantic> = Map.new<str,Semantic>()
     pub place_graphs: Map<str,NativePlaceGraph> = Map.new<str,NativePlaceGraph>()
     /// Actual closed lifetime ownership, retained only for source view returns.
     pub view_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
@@ -620,7 +621,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
             }
         }
     }
-    index_failure_terms(doc,source.file,src,bias,mut ix)
+    index_failure_terms(doc,source,src,bias,mut ix)
     true
 }
 pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
