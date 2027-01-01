@@ -1,0 +1,27 @@
+namespace derives_probe
+
+@derive(Show, Hash)
+pub enum examples.Event {
+    Empty,
+    Tuple(i64, ()),
+    Record { label: str, count: u8 },
+}
+
+pub fn identity(x: u64) -> u64 { x }
+
+test "enum derive uses variant name, field names and ordinal hash" {
+    let empty = examples.Event.Empty
+    let text = ""
+    std.Show.show(empty, mut text)
+    assert text == "Event.Empty"
+    assert std.Hash.hash(empty) == 12638153115695167455u64
+    let tuple = examples.Event.Tuple(-2i64, ())
+    text = ""
+    std.Show.show(tuple, mut text)
+    assert text == "Event.Tuple { 0: -2, 1: () }"
+    assert std.Hash.hash(tuple) == 17857014381982216150u64
+    let named = examples.Event.Record { label: "Rust", count: 4u8 }
+    text = ""
+    std.Show.show(named, mut text)
+    assert text == "Event.Record { label: Rust, count: 4 }"
+}

@@ -39,6 +39,13 @@ pub fn std_view_rule(definition:str) -> Option<StdViewRule> {
     map_rule(definition)
 }
 
+/// Optional certificates enhance existing text operations with a
+/// transient place view without replacing their ordinary value path.
+pub fn std_view_import_rule(definition:str) -> Option<StdViewRule> {
+    if std_view_rule(definition) is .Some(rule) {return .Some(rule)}
+    optional_text_view_rule(definition)
+}
+
 pub fn lower_std_view(definition:str,result:str,type_args:Vec<str>,args:Vec<str>) -> Option<str> {
     if lower_text(definition,args) is .Some(code) {return .Some(code)}
     if lower_bytes_view(definition,args) is .Some(code) {return .Some(code)}
@@ -176,9 +183,12 @@ pub fn import_std_view_calls(source:heme_b2r_wire.SurfaceReport,bias:u64,mut ix:
         if !calls.contains((site.start,site.end)) || !ix.callers.contains(caller_identity(file,site.caller)) {continue}
         let key=std_view_call_key(file,site.caller,site.start,site.end,site.definition)
         if ix.std_view_calls.get_view(key) is .Some(_) {continue}
-        let rule=std_view_rule(site.definition) ?? return .Some(site.clone())
-        let receipt=checked_std_view_call(ix,file,site.caller,site.start,site.end,site.definition,rule) ?? return .Some(site.clone())
-        let _=ix.std_view_calls.put(key,move receipt)
+        let optional=optional_text_view_rule(site.definition) is .Some(_)
+        if optional && !ix.closed_access_owners.contains(caller_identity(file,site.caller)) {continue}
+        let rule=std_view_import_rule(site.definition) ?? return .Some(site.clone())
+        let receipt=checked_std_view_call(ix,file,site.caller,site.start,site.end,site.definition,rule)
+        if receipt is .Some(r) {let _=ix.std_view_calls.put(key,r.clone())}
+        else if !optional {return .Some(site.clone())}
     }
     ix.pending_std_view_calls.clear()
     .None

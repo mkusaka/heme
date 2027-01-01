@@ -25,8 +25,25 @@ scripts/blood2rs/native/corpus/replay.sh check
 B2R_CORPUS_BINARIES=/absolute/path/to/converted-binaries scripts/blood2rs/native/corpus/replay.sh check
 ```
 
+The [Blood regression suite](../tests/regression/README.md) also audits and
+attempts Rust emission for all twelve packages using real checked reports.
+`conversion-expectations.json` names the known, source-spanned refusals;
+it is separate from the recorded expected program behavior.
+
 Pass package directory names after `check` to select a subset. The script acquires one `heavy` slot for the entire run (`B2R_HEAVY` overrides the wrapper path), uses separate scratch build directories with fresh compiler DBs, and isolates the execution environment. The only subprocess launched by a corpus program is a copy of that program itself; there is no shell interpretation of its argument in the child case. Execution gets a private HOME, TMPDIR, cwd, and two Blood pool threads. Successful runs remove their scratch directories; failures print the retained directory.
 
 Each case lists one literal argument per line in `args`. A zero-byte file denotes zero arguments; a blank line denotes one empty argument. `in/` contains any initial files in the working directory. `expected/{stdout,stderr,exit}` are exact streams and decimal exit status, and `expected/files/`, when present, is the complete resulting working-directory tree, including any inputs the tool left unchanged. A missing `expected/files/` requires the final working directory to be empty.
+
+## Converter routes
+
+Run each suite through `heavy` with a fresh output directory. Set the reader and runtime environment variables described in the [native converter guide](../README.md#original-source-command). Build the BIR executable using the [checked BIR guide](../bir/README.md).
+
+```sh
+heavy="$HOME/.cache/b2r/bin/heavy"
+"$heavy" scripts/blood2rs/native/corpus/convert.sh /absolute/blood2rs "$BLOOD_SRC/std" /absolute/surface-results
+"$heavy" scripts/blood2rs/native/bir/corpus.sh /absolute/blood-bir "$BLOOD_SRC/std" /absolute/bir-results
+```
+
+Both routes stage the original sources and replay committed expectations only after a successful build. They retain per-program diagnostics and separately count conversion failures, execution mismatches, and passing programs. Add program directory names to select a subset.
 
 To regenerate reference results deliberately, use `replay.sh record` with **official Blood 0.0.28**, inspect the fixture diff, then run `replay.sh check` from a fresh build. Recording is refused when `B2R_CORPUS_BINARIES` is set. Never update expected results to accommodate a candidate's mismatch.

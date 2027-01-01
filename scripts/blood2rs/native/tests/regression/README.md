@@ -25,6 +25,10 @@ Blood. No Python or checked-in executable is needed.
 - **Scopes:** re-emit Spring, Matcher, Color/Text, and Calc, check the four
   recorded Rust digests, and compile and run all 67 original tests with the
   locked Heme runtime. Rust and Cargo must come from the same toolchain.
+- **Corpus:** audit and attempt emission for all twelve standalone programs.
+  Named expected refusals must match a source-spanned diagnostic and leave
+  no Rust. When an entry emits, compile its Rust and compare exit status,
+  streams, and files against the recorded Blood cases.
 
 `data/legacy-inputs.tar.xz` contains the 15 pristine report pairs from the
 MIT historical data archive, the pristine authored fixture reports, the 34
@@ -49,3 +53,10 @@ bootstrap restores the pinned `std/`; the converter checks the workspace
 and report identities, audits every declaration, and regenerates the Rust.
 See [the direct conversion guide](../../stage/DIRECT_CONVERSION.md) for the
 original scope definitions, byte baselines, and independent paired verifier.
+
+`data/corpus-reports.tar.xz` contains actual R3b and V26 reports for the
+[twelve standalone programs](../../corpus/README.md). One compiler batch
+checked `programs/*/main.blood` with pinned `std/`; the bootstrap restores
+those same source bytes. Every audit uses the complete report set but
+requests only one program entry. Expected refusals live in
+`corpus/conversion-expectations.json`, not in any converter rule.

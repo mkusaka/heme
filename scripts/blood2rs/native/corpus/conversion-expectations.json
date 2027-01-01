@@ -1,0 +1,14 @@
+[
+  {"name":"01-tag-tally","entry":"corpus_tag_tally.main","expected_refusal":"unsupported or absent exact abstract service contract"},
+  {"name":"02-run-pack","entry":"corpus_run_pack.main","expected_refusal":"unsupported or absent exact abstract service contract"},
+  {"name":"03-stock-json","entry":"corpus_stock_json.main","expected_refusal":"unsupported or absent exact abstract service contract"},
+  {"name":"04-airlock","entry":"corpus_airlock.main","expected_refusal":"unsupported or absent exact abstract service contract"},
+  {"name":"05-window","entry":"corpus_window.main","expected_refusal":"unsupported or absent exact abstract service contract"},
+  {"name":"06-price-quote","entry":"corpus_price_quote.main","expected_refusal":"unsupported or absent exact abstract service contract"},
+  {"name":"07-bounded-sum","entry":"corpus_bounded_sum.main","expected_refusal":"unsupported or absent exact abstract service contract"},
+  {"name":"08-note-file","entry":"corpus_note_file.main","expected_refusal":"unsupported or absent exact abstract service contract"},
+  {"name":"09-child-receipt","entry":"corpus_child_receipt.main","expected_refusal":"unsupported or absent exact abstract service contract"},
+  {"name":"10-parallel-histogram","entry":"corpus_parallel_histogram.main","expected_refusal":"unsupported or absent exact abstract service contract"},
+  {"name":"11-pixel-mix","entry":"corpus_pixel_mix.main","expected_refusal":"unsupported or absent exact abstract service contract"},
+  {"name":"12-ledger","entry":"corpus_ledger.main","expected_refusal":"unsupported or absent exact abstract service contract"}
+]

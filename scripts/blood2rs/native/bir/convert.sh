@@ -16,6 +16,8 @@ set --
 if [[ -n $entry ]]; then set -- "$entry"; fi
 bir_step env BLOOD_B2R_EMIT_RUST=1 "$bir" build --offline --emit-ir --db "$db" -o "$tmp/main.rs" "$@"
 [[ -s "$tmp/main.rs" ]]
-bir_step "${RUSTC:-rustc}" --crate-name blood_program --edition=2024 -D unsafe-code "$tmp/main.rs" -o "$tmp/program"
+bir_runtime_rlib "$tmp/libblood_bir_rt.rlib"
+bir_step "${RUSTC:-rustc}" --crate-name blood_program --edition=2024 -D unsafe-code \
+    --extern "blood_bir_rt=$tmp/libblood_bir_rt.rlib" "$tmp/main.rs" -o "$tmp/program"
 [[ -x "$tmp/program" ]]
 mv "$tmp/"*.rs "$tmp/program" "$out/"
