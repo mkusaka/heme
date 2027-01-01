@@ -1,0 +1,34 @@
+/// Spelling of a Blood identifier in the Rust 2024 target edition.
+namespace heme_b2r_native
+
+pub fn lower_rust_ident(raw:str) -> Option<str> {
+    if raw=="" {return .None}
+    let a=raw.byte(0)
+    if !(a=='_' || std.text.is_ascii_alpha(a)) {return .None}
+    for i in 1..raw.len() {
+        let b=raw.byte(i)
+        if !(b=='_' || std.text.is_ascii_alpha(b) || std.text.is_ascii_digit(b)) {return .None}
+    }
+    // These spellings cannot use Rust raw identifiers. Reserve a prefix
+    // and escape every source spelling under it so the mapping is injective
+    // for fields and lexical bindings, not just for top-level declarations.
+    let prefix="_b2r_id_"
+    if raw=="self" || raw=="Self" || raw=="super" || raw=="crate" || raw=="_" || raw.starts_with(prefix) {
+        return .Some("$prefix$raw")
+    }
+    match raw {
+        "as" | "async" | "await" | "break" | "const" | "continue" | "dyn" | "else" |
+        "enum" | "extern" | "false" | "fn" | "for" | "if" | "impl" | "in" | "let" |
+        "loop" | "match" | "mod" | "move" | "mut" | "pub" | "ref" | "return" |
+        "static" | "struct" | "trait" | "true" | "type" | "unsafe" | "use" | "where" | "while" |
+        "abstract" | "become" | "box" | "do" | "final" | "gen" | "macro" | "override" |
+        "priv" | "try" | "typeof" | "unsized" | "virtual" | "yield" => .Some("r#$raw")
+        _ => .Some(raw.clone())
+    }
+}
+
+/// A raw marker is only legal at the start of a complete Rust identifier,
+/// never inside a flattened path or a generated disambiguation prefix.
+pub fn rust_ident_component(spelling:str) -> str {
+    if spelling.starts_with("r#") {spelling[2..spelling.len()].clone()}else{spelling.clone()}
+}
