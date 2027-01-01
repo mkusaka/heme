@@ -1,0 +1,13 @@
+namespace probe;
+
+@derive(Copy)
+struct Rejected { reason: u16 }
+
+fn checked_status(value: u8) -> u8 fails { Rejected } {
+    if value == 0u8 { fail Rejected { reason: 256u16 } }
+    value
+}
+
+pub fn main() -> u8 fails { Rejected } {
+    checked_status(std.u8.black_box(37u8))?
+}
