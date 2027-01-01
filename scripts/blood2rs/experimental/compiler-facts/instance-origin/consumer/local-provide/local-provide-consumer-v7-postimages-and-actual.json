@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "scope": "Experimental opt-in exact checked stateless scalar transitive local provider dependency and lexical shadow; no full Switchblade, general provider/host/state/aggregate/cleanup/failure/effect/capability support",
+  "heme_base": "459c2bebdb0d40855aaae7d7b68ee36b74dbf796c454ae4256cc81ad6559b9c8",
+  "required_v26_source_checkpoint": "fd03956650f8f787d46beefeaf012ca0e6a50b114cb7c34c55c680f3f9cca0f5",
+  "blood_compiler_commit": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "patch": "local-provide-consumer-v7-cumulative-from-v26.patch",
+  "patch_sha256": "b9b7ef743268f0525a44c764aaa1115028ec5f746bf0cc699141bdeea4d93db1",
+  "incremental_v7_r3_from_v6_r2_sha256": "8b624135d48bfa59aea8515e6c2b95974558d0ed86e33da5385d9f013a307440",
+  "prior_actual_v7_r2_emitter_refusal_sha256": "70d4b8a25961a5b20574288736c32b8cede15426858ff471e238a91d91605f9f",
+  "actual_patch_apply_check_and_all_ten_exact_postimages": true,
+  "strict_whitespace_apply_check_succeeded": true,
+  "files": {
+    "scripts/blood2rs/native/LOCAL_PROVIDE.md": {
+      "preimage_sha256": null,
+      "postimage_sha256": "2cd5291c636b86609dda208e837e224e26694f4bd6be9b584015d7ea523ca4cc",
+      "official_actual_compiled_source": false
+    },
+    "scripts/blood2rs/native/emit.blood": {
+      "preimage_sha256": "6bed6c7e179e9fb3a16ac695eaa4fcdacc432df8c501880ebb9502ce55302e67",
+      "postimage_sha256": "b210c820c82e63fc4a23d79f269381a843bae815e49c9409fd00725ec5c1184a",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/local_provide.blood": {
+      "preimage_sha256": null,
+      "postimage_sha256": "145a8790b6d86949e55f73049d1dbdde9be1a9bb9a081ce45fc9de328bd1993a",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/local_provide_tests.blood": {
+      "preimage_sha256": null,
+      "postimage_sha256": "3d471b6881a9c64b28910671c1d953a3a492de211ec92b10b5f0ac3fb3cfb239",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/main.blood": {
+      "preimage_sha256": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+      "postimage_sha256": "01daf456280f22208b36509e73b8df3a65f300005471ab47391829a8585139ef",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/package.blood": {
+      "preimage_sha256": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+      "postimage_sha256": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/scalar_std.blood": {
+      "preimage_sha256": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+      "postimage_sha256": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/semantics.blood": {
+      "preimage_sha256": "38a411f01c4a1cda9f4be518b8a9ca2ee59a6145927202f7979b33135457f533",
+      "postimage_sha256": "38a411f01c4a1cda9f4be518b8a9ca2ee59a6145927202f7979b33135457f533",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/wire.blood": {
+      "preimage_sha256": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+      "postimage_sha256": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/workspace_input.blood": {
+      "preimage_sha256": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54",
+      "postimage_sha256": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54",
+      "official_actual_compiled_source": true
+    }
+  },
+  "actual_check": {
+    "stdout_sha256": "e95f3e6c442b73e5c0c2a54646d570dcc468382abac805b334e68fd47e1baca5",
+    "definitions": 495,
+    "diagnostics": 0,
+    "exit_code": 0
+  },
+  "actual_native": {
+    "binary_sha256": "58facc6a0422dd486a607bf72a7c7eacdc6497690921c15833b417b647a35178",
+    "previous6_native_regressions_passed": 6,
+    "previous_v5_v6_generated_byte_parities": 4,
+    "new_native_mutation_refusals": 10,
+    "positive_receipt_sha256": "b068452d74b1396203c626fd107ccc3ec321e4870577045b146fe9fc1b771cc7",
+    "negative_controls_sha256": "4cc6791a2448e91d5d7f72d0a68d17f5abfa65b9cfc17cd071bfa8e2df7d1d23"
+  },
+  "actual_source_scope": {
+    "synthetic_original_provider_source_sha256": "d11d4c05e74f6a2980f1d498fe4417f9148727c792ebc0dc856cfd827867b1b8",
+    "synthetic_authored_test_sha256": "e274b66ede896cd8350998df87fd43f4066a270b4681b3eddeca7aebc6d8f657",
+    "workspace_sources": 685,
+    "workspace_sha256": "03641aed9d08aa097a7642ddb771b1bf4987bcf8c5a510ff1cb6eb6db4eafbab",
+    "global_Link_products": 464,
+    "independently_verified_selected_products": 4,
+    "root_evidence_ids": 7,
+    "root_source_calls": 4,
+    "root_direct_calls": 2,
+    "bound_layer_direct_calls": 1,
+    "compiler_root_deterministic": false,
+    "compiler_root_total": false,
+    "compiler_root_host_reach": 0,
+    "compiler_root_may_interrupt": false,
+    "actual_independent_gate_sha256": "8d68b8903bacb6fc1af33fc1ac4b8da1b7a7563f8b1e8684303a7a51551cc8f3",
+    "actual_static_test_gate_sha256": "334f4773aac17ec1f52d9a4b481bb21e904c544e128b5c40e6c6272235db7bef"
+  },
+  "actual_unedited_rust": {
+    "root_sha256": "776bdfa6bf539d65361fb3c7bc378c942f7886818924dc37077c2d9296b09f77",
+    "authored_sha256": "4e2aee4d94a1a709fc3e7cbb6a5c58a2507e14da007f0813f58d227646f2139f",
+    "exact_root_prefix_bytes": 1553,
+    "authored_module_bytes": 1707,
+    "rustc_compile_rc": 0,
+    "rustc_non_camel_case_type_warnings": 3,
+    "clean_lint_claimed": false
+  },
+  "actual_paired": {
+    "all_phases": 8,
+    "all_phase_guards_clear": true,
+    "original_blood_test_passed": 1,
+    "original_blood_cached": 0,
+    "original_test_tier": "Pure",
+    "original_test_list_tier": "",
+    "original_test_defid": "7:7",
+    "actual_rust_test_name": "b2r_test_6",
+    "actual_rust_test_passed": 1,
+    "actual_paired_receipt_sha256": "74a203b111b142654dea91940d0e0c04c498123eb1ee7e8b9929e68ce66e1156",
+    "host_or_switchblade_entry_executed": false,
+    "independent_handwritten_rust_harness": false
+  },
+  "portable_helper": {
+    "file": "reproduce-local-provide-v7.py",
+    "sha256": "a8d0a58b722dbb59846e01897f8154a4b3428f2f792a8abbd862247aaaaf3fe6",
+    "docs": "LOCAL_PROVIDE_V7_REPRODUCTION.md",
+    "docs_sha256": "a1a52fc34825cabc43596b5a9065bcd13d15a195aacdcaee147ce321b84c6044"
+  }
+}

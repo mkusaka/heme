@@ -202,3 +202,26 @@ remains separate.
 
 `test_consumer_replay.py` exercises synthetic source-recipe invariants only;
 no actual compiler or target execution is claimed by the branch CI.
+
+
+## Pure lexical provider conversion, including transitive local needs
+
+The separate opt-in provider consumer advances from one scalar provider
+(v5), through nested lexical shadow/restoration (v6), to a statically
+bound pure transitive need (v7). Each fixture was actually compiled
+through the native emitter, with unchanged generated Rust and one
+same-input authored Blood/Rust test passing independently. v7's four
+selected checked products are in its exact four-product root cone of
+464 observed Link products; it preserves the actual enclosing
+Source.One captured by Facade.Bound while direct inner Source.Two
+shadows and restores separately. The generated Rust uses a safe
+mutable receiver borrow, retains trapping arithmetic and forbids
+unsafe code. Rust and Blood each passed the original assertion 1121u64;
+the Blood test was Pure/uncached. Six earlier native tests, four
+previous generated snapshots and ten actual mutated proof refusals
+were also checked. The compiler's conservative root
+`deterministic=false` flag is retained, not reinterpreted.
+
+See the [exact v7 source and reproduction](local-provide/LOCAL_PROVIDE_V7_REPRODUCTION.md).
+This does not implement arbitrary service dispatch, foreign providers,
+host effects, or the original application's main.

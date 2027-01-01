@@ -1,0 +1,2468 @@
+diff --git a/scripts/blood2rs/native/LOCAL_PROVIDE.md b/scripts/blood2rs/native/LOCAL_PROVIDE.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..09c093965a8936549cd22845fd2f8e8f2554228a
+--- /dev/null
++++ b/scripts/blood2rs/native/LOCAL_PROVIDE.md
+@@ -0,0 +1,364 @@
++# Explicit lexical local service provisioning (experimental source candidate)
++
++This is an isolated additive candidate against the recovered **v26 experimental**
++native emitter. It is **not** the main branch, not a complete Switchblade
++conversion and not a verified concrete-provider emitter release. No existing
++normal or abstract command can acquire concrete provider authority from this
++proposal. Normal commands still refuse unsupported lexical `provide`/layer
++forms; supported prior emissions are unchanged.
++
++## Original fixture and measured boundary
++
++Exact original provider source SHA-256:
++`7164d0d56d8106dd1505b5a43f961eb5a66379516889d91c9f285c0363686066`.
++
++The pinned original Blood source has one explicit source-defined service
++(Counter), one stateless written layer (One) and one parameterless function with
++`provide { One } { Counter.get() }`. Names and value are fixture data, not
++translator-specific rules. The source's separate assertion test is preserved.
++
++- Official old compiled normal reader
++  `3f7cf2b1a0c8630fd3c5eb25add9007863cd2643d5c2a5524fccb666f4967a86`
++  and original Blood pin `c3b7430d145ebedb7248e0b92a86780d14c8c211`.
++- Actual old normal `--batch` with both files: exit 1, no output,
++  missing std.test.Asserts because this tiny checkout had no std source
++  projection. This is an environment/setup refusal, not a failed assertion.
++- Actual fresh provider-only source/manifest (same exact authored parent and
++  provider bytes), offline `--batch`: exit 0, .753s, raw17,055B SHA
++  `545c5a2122c364f3a383a2ea362fd540587e369aaf43f257f793e12e21d3aca4`.
++- Exact v26 compiled Surface reader SHA
++  `bc3541f7aabf433be00bdba9afefcc778f67ce99bd2c376ae1fc4eb58b7e770b`;
++  actual provider Surface SHA `09983a7bad1c62743fcdf5b464da9f8397a60f307d2f4a632554a8112bb99d8c`.
++- Actual source and facts: provide [136,169), call [154,167), typed/checked
++  ExprId 2, op0, service slot1/member0; both phases contain exact provider
++  evidence ID0/slot path[0], resolved layer DefId 7:2, service DefId 7:1.
++  Layer Contract has one written member0/body0, no state, params, needs,
++  fails, cleanup, forwarding or ambient capability. Actual typed source
++  literal [99,103) is u64 bits1, ExprId0/op0; **no checked layer body exists
++  in the old normal export**.
++- Actual independent Python caller-data audit accepts exact source and both
++  reports; ten explicit route/source/identity/literal/checked-body mutations
++  refused. This is not a run of the new native consumer.
++- Actual old `--instances` on exact provider-only source: exit1, empty
++  stdout/stderr, no guard. Old source rejects a report with no
++  `checked_instance` row, and old capture admits only specialized Instance
++  origin. Actual origin is not observed by that old failed command; Plain
++  is a hypothesis until R1 reports it.
++- Exact new consumer gate/tests parsed with pinned v26 Surface parser.
++  **Native typecheck/build/unit test execution, new concrete provider proof,
++  emitted Rust, Rust compilation and paired source tests are not yet run.**
++
++The previous actual v26 original Switchblade Entry5 audit refused
++`unsupported expression kind provide` at src/main.blood[41549,42052).
++That full root uses much broader service/host/state shapes than this isolated
++first fixture. No host, Switchblade application, FFI, real filesystem effects
++or native link/execution were performed here.
++
++## Proposed opt-in CLI
++
++```text
++blood2rs-native --local-provide-manifest MANIFEST.json ACTUAL-CLOSED.json ACTUAL-CLOSED-SHA256 NEW.rs ROOT [test roots...]
++```
++
++This is a candidate interface, not a presently verified CLI command.
++The existing pinned per-file manifest continues to identify actual compiler
++and Surface reader inputs, the workspace digest, source paths and report
++hashes. The additional report must be the actual output of the reviewed
++closed-instance reader on the same immutable workspace and exact root; its
++byte SHA is explicitly supplied, and execution provenance must be checked
++by the surrounding evidence runner. A digest is not authority for an
++arbitrary fabricated producer. A fresh output path is required.
++
++`local_provide_caller_evidence` is a read-only diagnostic/replay gate. It
++checks same-file source shape, exact service/layer contracts, the lexical
++ProvideCheck, matching typed/checked call and actual evidence graph routes,
++and the typed source scalar. Its true result is **not** a concrete proof and
++cannot be used to write executable Rust. The distinct
++`checked_local_provide` gate additionally requires:
++
++1. Exact original selected root/provider DefIds and actual closed query
++   source identity; genuine R1 Plain or specialized Instance root proof
++   with separate actual origin and source capture provenance.
++2. Complete original checked CFG/Facts hash bindings; exact one-call root
++   operation, same graph service slot lineage, no use/release/loan/drop.
++3. Exact actual `checked_layer_op` with one written source route and
++   original member/body spans, matching source and Contract hashes,
++   complete ownership and dedicated checked `literal_return` witness.
++   Null/missing layer proof must refuse. Typed-only facts never certify the
++   authored provider body.
++4. Exact unique actual Link products, matching caller-to-provider call
++   edge, no provider calls, and independent reconstruction of the pinned
++   UnitCall Pack SHA (four little-endian Hash words encoded as unsigned
++   varints, DefId, specialization Option, one-byte target mask).
++5. Original decimal u64 token, actual typed source literal bits and exact
++   complete checked layer scalar return witness agree.
++
++The proposed Rust lowering uses the existing checked service trait emitter,
++a stateless unit provider value implementing that trait, and a fresh lexical
++local receiver at the exact source provide expression. The method value
++comes from the actual checked scalar witness. No global ambient provider,
++hardcoded source name or fixture-specific numeric result is introduced.
++No Rust text is written if any of the new proofs or existing emitter checks
++refuses. Other provider bodies, args/generics, aliases, multiple/nested
++provides, default/inherited/forwarded providers, state/lifetimes, cleanup,
++failure, FFI, host/ambient authorities and non-u64 return types remain
++explicitly unsupported.
++
++## Source and evidence boundaries
++
++Base recovery checkpoint: experimental v26 source fd039566... reproduced
++from its exact prior patch chain. The sibling compiler candidate for written
++layer-op proof plus literal_return is a separate source-only producer patch.
++Its syntax-only verification is not an actual typecheck/producer result.
++Preserve the earlier rejected runs and verify the new candidate against
++actual compiler output rather than manufacturing positive JSON.
++
++## R1 actual closed caller update (separate run)
++
++The new compiled R1 reader SHA
++`d2063cd3afeeec1fb07a3d52e33973cc103a5646002d5937c297b7008b673b72`
++ran the same exact fresh provider-only source, offline, AS1GiB, J1.
++Actual elapsed .502s, exit0, raw8,740B SHA
++`aa452d209a0ed937937af0994e1c420fb6cf6fb7b008161411a5c6aa8fc48315`.
++The original root is now actually observed as `checked_plain`,
++`access_concrete` with `access_concrete_exact`: one block/op/temp,
++zero uses/releases/loans/drops, exact source ExprId2/Op0 service slot1 at
++[154,167), exact Access slot lineages and environment, one actual Link call
++targeting the layer app.One. Both actual Link Calls records are ready and
++their Pack SHA independently verifies. **Provider app.One remains
++unavailable: capture_op, Access solved_impl_ops, request_op0, actual
++Instance origin.** A zero-call Link row does not prove its method body.
++
++New diagnostic-only `local_provide_closed_caller_evidence` checks the exact
++normal+closed root operation/Link relationship, including the actual
++provider's empty Calls vector independently of whether its body has been
++captured. The full `checked_local_provide` gate still requires an actual
++`checked_layer_op` and scalar return witness. Added tests replay the exact
++R1 output and require the positive caller-side diagnostic and full proof
++refusal. Five altered closed-report controls are authored. Separately run
++Python read-only audit validates the actual R1 caller/Link input and refuses
++eight mutations. The native v2 source/test candidate remains uncompiled.
++
++Earlier source-only candidate, old failures, syntax receipts and actual
++normal audit are preserved separately and not overwritten.
++
++## R3b producer contract and prepared verification (not run yet)
++
++The next producer's written-op report retains the exact literal witness and
++additionally exposes actual sealed Access bytes, effect summary and the
++layer's ambient capability/needs/fails. The native candidate now requires
++that explicit `proof_only` producer marker, zero host reach, deterministic
++noninterrupting actual effect summary, zero ambient capability/needs/fails,
++and exact received Access length/hex/SHA matching the capture observation.
++The producer does not claim Rust conversion eligibility; this consumer's
++independent narrow gate is the only added lowering decision.
++
++A fresh isolated official stock consumer-check recipe and exact source/std
++store copy are prepared, without running the compiler. The separate future
++paired fixture has three unchanged authored app files plus all 681 pinned
++official std source files and one workspace manifest. It has a distinct
++workspace/source-path identity: normal and closed reports must be freshly
++produced on that same exact stage before any emitted Rust or paired test
++can claim success. Prior provider-only source and receipts stay intact.
++
++Current actual full R1 Link census: 17,530 executable products, 13,110
++DefIds, 698 exact source paths; 96,286 target-live direct Calls all map to
++exact actual products/memos. The 78 selected capture products independently
++verify 74 (35 specialized+39 Plain); the remaining 4 are capture_op3 and
++capture_lifted1. The other 17,452 products were not selected for body
++capture. This is not a Rust conversion progress percentage.
++
++## Actual official native consumer semantic check (v4)
++
++The isolated official Blood 0.0.28 stock executable checked the complete
++emitter source package (nine files, including authored replay tests) against
++a private exact 41-file bundled standard store. All attempts used AS1.6GiB,
++J1/T1, offline, fresh source/database, no native program execution.
++
++1. Actual load passed; check rejected three diagnostics: the borrowed route
++   view escaped its owning list (two diagnostics), and an untyped expected
++   empty JSON list.
++2. Route is now an owned clone; the next actual check rejected one remaining
++   exact type mismatch (JSON List items is a buf, not Vec).
++3. Use the explicitly decoded expected empty JSON list rather than construct
++   an ambiguous vector. Actual final load/check both exit0, check5.773s,
++   446 definitions, zero diagnostics, peak272,658,432B, exact staged source
++   and std store unchanged.
++
++Final local gate SHA
++`6071ace1863ae04c7b734fb03e23b72fabeb7653d62b0c56a1e99d9ecf4f9d76`;
++actual check JSON SHA
++`c3df7ce3cc0e4d02ed28ef30b5c17a4c92866bb1d85ab2f4aa3e1ce4bb17cb85`.
++All previous failures and fixes are retained. This supersedes the earlier
++"uncompiled" source-only status for semantic typecheck **only**; native
++build, actual execution of the source replay tests, R3b provider proof,
++generated Rust and Rust paired tests remain unverified.
++
++## Actual R1 Entry5 provider normal projection
++
++The separately completed new R1 normal Entry5 output
++(`47537ded5f6bdf25adda36587f60eb8c1efe674ca4f55824f3941e0c4450d391`)
++matches eight of twelve exact original lexical provide nodes by source
++path/caller/byte span. It contains 97 actual layer path occurrences, 51
++distinct resolved layer DefIds (all paths exact), FFI classifications
++none66/raw_held10/raw_unheld21; opaque roots and effects are not replaced
++with fake Rust providers. The other four lexical nodes have typed source
++expression values but no exact ProvideCheck in this projection; their
++absence reason is not inferred. Two actual AppDemo scopes have 22 layer
++names; one nested AppDemo scope has 21 and lacks Devices.Demo in the
++observed set. Main's inner five written items yield 23 actual layer paths;
++its Host scope yields six. This confirms that full original lowering
++requires real bundle expansion, lexical/transitive capability routing and
++host/effect/ownership boundaries well beyond the first scalar fixture.
++
++## Actual native consumer executable and fail-closed replay
++
++The exact typechecked v4 source was then built with official Blood 0.0.28
++pinned stock tools and explicit checked Clang19/mold executable hashes; AS
++1.6GiB, J1/T1, fresh native build/test DBs. Actual dev build exit0, 22.853s;
++ELF SHA-256
++`ad20024c911362d39fab0e4636fb765ebffa70f764cf08f320c90a1edcd87188`.
++Actual targeted native emitter replay tests exit0, 7.629s, **5/5 picked,
++executed and passed, cached0, failed0, skipped0, refused0**, each a single
++TargetPure case. Test JSON SHA
++`cd4e6fe1afc060aec8ed9b760d92294e6003a3ce0bb40879f35be9840ced7b99`.
++
++The built Blood-native emitter also executed its actual opt-in CLI against
++the exact previously captured original tiny normal, v26 Surface and R1
++closed reports. It reached the precise final provider-body gate and exited2
++with `actual local provider checked body missing or invalid; no Rust written`.
++There was no Rust output file and no application/host execution.
++The normal and closed-caller evidence routes therefore passed actual native
++execution; R1's captured provider op remains unavailable. The next step is
++the actual new R3b provider-only checked layer proof. Only that genuine
++producer output can authorize this narrow Rust lowering.
++
++The additive std paired fixture may contain unrelated actual compiler Link
++roots even though the selected root's direct-call cone has only two units.
++Current v4 deliberately needs exactly two full Link rows; keep that verified
++gate frozen. Any later adjustment to allow separate graph roots requires a
++new actual additive-fixture read and exact closed root-cone/target proof,
++with separate native tests. Do not manufacture or guess roots.
++
++## v5 separate scope-aware candidate
++
++The actual additive fixture has 685 unchanged source files (the three authored
++app sources, 681 exact pinned std files and workspace manifest). R3b actual
++closed query returned 462 unique Link rows; independent gate confirmed every
++Calls Pack SHA, exact selected app.main/app.One proof rows, and a two-product
++root direct-call cone with one all-target edge and a leaf provider. The other
++460 products are outside this exact direct-call cone, not assumed unused.
++
++Frozen v4 actually refused exit 2 and wrote no Rust on this input. This separate
++candidate validates dense complete full inventory identity, unique DefId/memo
++and UnitId, exact selected membership, actual ready Calls Pack hash and all
++active Linux target references. The old exact selected caller and checked
++literal-provider gates are unchanged. The candidate does not add unrelated
++products to the emitted subset, infer a target, or promote effectful or open
++templates. Only actual source-backed local symbol products are admitted in
++this first scope-aware case; other classes remain a refusal.
++
++This v5 source candidate still needs its own official check/native build,
++all prior and new negative controls, and actual additive emitter and original
++authored paired test receipts. No claim of success before those gates.
++
++## v6 separate nested lexical provider candidate (source-only)
++
++The exact new synthetic nested provider-only source was checked by R3b and
++v26 Surface. Independent raw proof validated the actual four selected Link
++products (Plain root plus three checked written layer operations), and exact
++per-call typed/checked/packed CFG bindings for six call occurrences. The
++actual source-derived binding sequence is outer Count.One/Stable.Mark,
++inner Count.Two/outer Stable.Mark, then the original outer Count.One and
++Stable.Mark after lexical scope exit. This is static actual compiler data,
++not yet generated Rust or a runtime result. The separate authored test has
++only been parsed in this provider-only scope.
++
++The root has 36 actual ops, five scalar local places/fills/reads with copy
++releases, no loans or drops, and ten checked u64 Mul/Add ops with trapping
++semantics. All three provider bodies are complete stateless written literal
++u64 witnesses with zero host reach/ambient capabilities/needs/fails. A
++read-only generic AST-edge receiver plan verified the actual two scopes,
++six call sites and three layers, and refused ten synthetic altered inputs.
++Independent packed proof verification is separate.
++
++The new opt-in `--nested-local-provide-manifest` command uses a separate
++exact plan (scope instance, grant ordinal, service/layer declaration,
++actual call/CFG identity). It does not use fixture names as dispatch rules.
++Each lexical scope installs collision-checked ordinary scoped Rust receiver
++values, recursively emits the actual body through existing expression and
++owned scalar arithmetic lowering, and restores the outer receiver stack.
++Each bound call must select its exact originally proven active receiver.
++The old v5 single-scope and ordinary commands remain separate. Missing,
++ambiguous, extra reachable, effectful, stateful, forwarded, inherited,
++capability, unsupported ownership and unknown source/operation cases refuse.
++No full Switchblade, host, cleanup, or failure semantics claim is made.
++
++This source candidate still requires official compiler semantic check,
++actual native build and old replay tests, actual nested v5 refusal/v6
++unedited generated Rust, negative report mutation controls, and later
++actual separately checked original authored Blood/generated Rust pairing.
++
++
++## v7 transitive provider candidate (source-only)
++
++Actual R3b provider-only reports for a two-service, three-layer synthetic
++fixture selected exact root and three written layer units. Its bound layer
++Access contains one service call with Bound(0,0); the instantiated graph
++contains the exact selected captured provider evidence, one Call and Return.
++Actual root calls facade and nested shadow provider; facade calls outer
++captured provider. The root packed FactsSig remains deterministic=false
++and total=false, host reach0/no interrupt. The closed facade method reports
++deterministic=true. Do not infer the compiler root deterministic flag.
++
++The separate opt-in `--transitive-local-provide-manifest` candidate adds a
++narrow one-need bound op proof (exact raw Pack and one checked direct method
++call), complete exact root scalar graph/Call evidence and static transitive
++cone. It emits one unique borrowed captured receiver only when no direct or
++sibling use can alias it, with no runtime provider lookup. All v5/v6 and
++ordinary commands are separate. No new compile/generation/test verified yet.
++State, failure, host/effects/capabilities, broader needs and unproved
++provider identities remain unsupported.
++
++## v7 actual checked transitive provider acceptance
++
++The preceding source-only proposal was subsequently tested on exact pinned
++compiler reports. The first v7 native candidate typechecked and built, and
++accepted the checked transitive plan, but its generic abstract function
++prefilter refused the concrete bound layer; no Rust was written. The final
++r3 correction bypasses that prefilter only for the unique already-admitted
++nonliteral bound-layer plan, keeping the old abstract/ordinary/v5/v6 routes
++unchanged. Actual stock load/check: 495 definitions, zero diagnostics.
++Actual native dev build succeeded. Six original native replay controls and
++four exact earlier V5/V6 generated Rust byte parities passed. The old
++single/nested-only route continues to refuse the transitive fixture.
++
++The actual v7 reader proof covers root plus three written layers, including
++the original captured-needs Access/CanonInstKey and instantiated slot/Call.
++The root's four ordinary scalar sites select Facade.Bound, Facade.Bound,
++Source.Two, Facade.Bound; Facade keeps its actual captured Source.One even
++under inner shadow. The root's direct calls are Facade.Bound and Source.Two;
++the transitive provider has its own singleton Source.One call target.
++Compiler packed root deterministic=false,total=false are preserved, host0,
++no interrupt; this is not a promotion or general pure effect theorem.
++
++The actual producer-only input emitted and compiled unchanged Rust. The
++same actual additive 685-source workspace (681 exact official std files
++plus fixture files) independently validated 4 selected products from the
++actual 464 Link inventory. The other460 are not claimed unused. Root-only
++Rust bytes match the earlier verified exact root module: 1553 bytes,
++SHA256 776bdfa6bf539d65361fb3c7bc378c942f7886818924dc37077c2d9296b09f77.
++The authored module 1707 bytes adds one original test and has SHA256
++4e2aee4d94a1a709fc3e7cbb6a5c58a2507e14da007f0813f58d227646f2139f.
++Actual stock listing identified DefId7:7 (tier blank, not guessed); after
++the separate exact static no-host gate the stock uncached test reported
++Pure, 1/1 passed. Generated Rust b2r_test_6 passed 1/1; no handwritten Rust
++or independent synthetic Rust harness. The assertion is main()==1121u64.
++All ten actual rehashed mutation controls refused without partial Rust.
++Rust emitted existing compound layer non-camel-case warnings (3), so no
++clean-lint claim.
++
++Exact producer read/compile/test pins and the source-only portable
++reproduction are separate from this patch. Full Switchblade provider ABI,
++many-needs/layers, aggregates/loops, FFI/host/state/failure/cleanup and
++broader effects remain unresolved. No Switchblade app or host target ran.
+diff --git a/scripts/blood2rs/native/emit.blood b/scripts/blood2rs/native/emit.blood
+index a0795d641c2717dd557199652cacd906dae846fa..3d2cefda4b14e5fa02fe5d205d48769616e23e5d 100644
+--- a/scripts/blood2rs/native/emit.blood
++++ b/scripts/blood2rs/native/emit.blood
+@@ -31,6 +31,9 @@ pub struct Output {
+ priv struct AbstractCapability {
+     arg:str,trait_name:str,service:u64,need:HeaderPath,error:HeaderPath,rust_error:str
+ }
++priv struct NestedActiveReceiver {
++    scope:u64,ordinal:u64,service:u64,layer:u64,name:str
++}
+ priv struct State {
+     source: heme_b2r_wire.SurfaceReport
+     semantics: SemanticIndex
+@@ -41,6 +44,10 @@ priv struct State {
+     ret: str = "()"
+     ret_type_id: Option<u64> = .None
+     abstract_capability:Option<AbstractCapability>=.None
++    local_provide:Option<LocalProvidePlan>=.None
++    nested_provide:Option<NestedProvidePlan>=.None
++    nested_scopes:Vec<u64>=[]
++    nested_receivers:Vec<NestedActiveReceiver>=[]
+     abstract_emitted:Vec<str>=[]
+     current_is_test:bool=false
+     heap_counter_tests:Vec<str>=[]
+@@ -1046,6 +1053,9 @@ priv fn nominal_clone_impl(mut s:State,d:heme_b2r_wire.Decl) -> Option<str> {
+     .Some("impl Clone for $n { fn clone(&self) -> Self { match self {${join(arms,", ")}} } }")
+ }
+ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expected:str, depth: u64) -> Option<str> {
++    // An actual source call in the independently validated nested root must
++    // use its exact scoped receiver. No ordinary/abstract dispatch fallback.
++    if nested_root(s){return nested_provider_call(mut s,e,expected)}
+     if e.children.len() == 0 { return .None }
+     if tuple_variant_call(mut s,e,env,expected,depth) is .Some(v) {return .Some(v)}
+     if e.kind=="call" && e.children.len()==2 {
+@@ -2174,6 +2184,166 @@ priv fn owner_refill_expr(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,e
+     out.push("}")
+     .Some(out)
+ }
++/// The validated original lexical block contains exactly one service call;
++/// its single stateless provider is an ordinary Rust scoped value. Do not
++/// introduce ambient/global capability dispatch or execute a provider here.
++/// Exact validated source root identity, not an ambient capability lookup.
++priv fn nested_root(s:State)->bool{
++    let p=s.nested_provide??return false
++    p.root<s.source.declarations.len() && full_name(s.source.declarations[p.root])==s.current &&
++    s.source.declarations[p.root].origin_file==s.current_file
++}
++priv fn nested_provider_call(mut s:State,e:heme_b2r_wire.ExprRow,expected:str)->Option<str>{
++    let p=s.nested_provide??return bad(mut s,e.start,e.end,"nested provider proof missing")
++    let chosen:Option<NestedCallPlan>=.None
++    for c in p.calls{
++        if c.at!=e.id{continue}
++        if chosen is .Some(_){return bad(mut s,e.start,e.end,"ambiguous nested actual call plan")}
++        chosen=.Some(c.clone())
++    }
++    let c=chosen??return bad(mut s,e.start,e.end,"actual nested call not covered")
++    if e.kind!="dotcall" || e.name!=c.method || e.children.len()!=1 ||
++       !(expected=="" || expected=="u64") || !s.nested_scopes.contains(c.scope) ||
++       c.service>=s.source.declarations.len() || c.layer>=s.source.declarations.len(){
++        return bad(mut s,e.start,e.end,"nested actual call has no active exact receiver")
++    }
++    let receiver:Option<str>=.None
++    for r in s.nested_receivers{
++        if r.scope!=c.scope || r.ordinal!=c.ordinal{continue}
++        if receiver is .Some(_) || r.service!=c.service || r.layer!=c.layer{
++            return bad(mut s,e.start,e.end,"nested actual receiver identity differs")
++        }
++        receiver=.Some(r.name.clone())
++    }
++    let name=receiver??return bad(mut s,e.start,e.end,"nested receiver not installed")
++    let service=rust_name(s,s.source.declarations[c.service])??return .None
++    let method=ident(c.method)??return .None
++    enqueue(mut s,c.service);enqueue(mut s,c.layer)
++    .Some("$service::$method(&mut $name)")
++}
++priv fn nested_provide_expr(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str,depth:u64)->Option<str>{
++    if !nested_root(s) || !(expected=="" || expected=="u64"){return bad(mut s,e.start,e.end,"nested proof/root/type differs")}
++    let p=s.nested_provide??return .None
++    let chosen:Option<NestedScopePlan>=.None
++    for sc in p.scopes{
++        if sc.at!=e.id{continue}
++        if chosen is .Some(_){return bad(mut s,e.start,e.end,"ambiguous checked lexical scope")}
++        chosen=.Some(sc.clone())
++    }
++    let sc=chosen??return bad(mut s,e.start,e.end,"checked lexical scope missing")
++    let parent:Option<u64>=if s.nested_scopes.len()==0{.None}else{.Some(s.nested_scopes[s.nested_scopes.len()-1u64])}
++    if sc.parent!=parent || e.children.len()!=sc.grants.len()+1u64 || e.children[0]!=sc.body{
++        return bad(mut s,e.start,e.end,"nested scope ancestry/body differs")
++    }
++    let out="{\n"
++    let made:Vec<NestedActiveReceiver>=[]
++    let at=sc.at;let body=sc.body
++    for g in sc.grants{
++        if g.ordinal>=e.children.len()-1u64 || e.children[g.ordinal+1u64]!=g.provider_item ||
++           g.layer>=s.source.declarations.len() || g.service>=s.source.declarations.len(){
++            return bad(mut s,e.start,e.end,"nested grant/source identity differs")
++        }
++        let layer=rust_name(s,s.source.declarations[g.layer])??return .None
++        let ordinal=g.ordinal
++        let name="b2r_nested_receiver_"
++        name.push("$at");name.push("_");name.push("$ordinal");name.push("__")
++        // This scope only admits simple authored scalar lets; avoid all local
++        // source identifiers and already allocated Rust/receiver names.
++        while s.rust_names.contains(name) || env.any(|b| b.name==name) ||
++              s.nested_receivers.any(|r| r.name==name) || made.any(|r| r.name==name) ||
++              s.source.expressions.any(|x| x.kind=="let" && ident(x.name)==.Some(name.clone())){
++            name.push("_")
++        }
++        enqueue(mut s,g.layer);enqueue(mut s,g.service)
++        if g.capture is .Some(c){
++            if c.scope!=at || c.ordinal>=ordinal{return bad(mut s,e.start,e.end,"transitive capture scope/order differs")}
++            let captured:Option<str>=.None
++            for r in made{
++                if r.scope!=c.scope || r.ordinal!=c.ordinal{continue}
++                if captured is .Some(_) || r.layer!=c.layer || r.service!=c.service{return bad(mut s,e.start,e.end,"transitive captured receiver identity differs")}
++                captured=.Some(r.name.clone())
++            }
++            let recv=captured??return bad(mut s,e.start,e.end,"transitive exact prior receiver absent")
++            let found=false
++            for l in p.layers{
++                if l.layer!=g.layer{continue}
++                let need=l.need??return bad(mut s,e.start,e.end,"transitive checked need absent")
++                if found || need.layer!=c.layer || need.service!=c.service{return bad(mut s,e.start,e.end,"transitive need/receiver differs")}
++                found=true
++            }
++            if !found{return bad(mut s,e.start,e.end,"transitive layer proof absent")}
++            out.push("let mut $name = $layer { need_0: &mut $recv };\n")
++        }else{out.push("let mut $name = $layer;\n")}
++        made.push(NestedActiveReceiver{scope:at,ordinal,service:g.service,layer:g.layer,name})
++    }
++    let saved=s.nested_receivers.len()
++    s.nested_scopes.push(at)
++    for r in made{s.nested_receivers.push(r.clone())}
++    let rendered=expr(mut s,body,env,"u64",depth+1u64)
++    // Restore the exact outer receiver identities even on emitter refusal.
++    while s.nested_receivers.len()>saved{
++        let removed=(try s.nested_receivers.pop()).ok()??return bad(mut s,e.start,e.end,"nested receiver restoration failed")
++        if removed.scope!=at{return bad(mut s,e.start,e.end,"nested receiver restoration identity differs")}
++    }
++    let removed_scope=(try s.nested_scopes.pop()).ok()??return bad(mut s,e.start,e.end,"nested scope restoration failed")
++    if removed_scope!=at{return bad(mut s,e.start,e.end,"nested scope restoration identity differs")}
++    out.push(rendered??return .None);out.push("\n}")
++    .Some(out)
++}
++priv fn nested_provider_decl(mut s:State,d:heme_b2r_wire.Decl,n:str,vis:str)->Option<str>{
++    let p=s.nested_provide??return .None
++    let chosen:Option<NestedLayerPlan>=.None
++    for l in p.layers{
++        if l.layer!=d.id{continue}
++        if chosen is .Some(_){return bad(mut s,d.start,d.end,"ambiguous nested written layer proof")}
++        chosen=.Some(l.clone())
++    }
++    let l=chosen??return bad(mut s,d.start,d.end,"nested written layer proof missing")
++    if l.service>=s.source.declarations.len(){return .None}
++    let service=rust_name(s,s.source.declarations[l.service])??return .None
++    let method=ident(l.method)??return .None
++    enqueue(mut s,l.service)
++    if l.need is .Some(need){
++        if l.literal_bits is .Some(_) || need.layer>=s.source.declarations.len() || need.service>=s.source.declarations.len(){return bad(mut s,d.start,d.end,"transitive method proof differs")}
++        let dep=rust_name(s,s.source.declarations[need.service])??return .None
++        let dep_method=ident(need.method)??return .None
++        let gen="B2rCapturedNeed"
++        while s.rust_names.contains(gen){gen.push("X")}
++        enqueue(mut s,need.service);enqueue(mut s,need.layer)
++        return .Some("$vis struct $n<'b2r,$gen: $dep> { need_0: &'b2r mut $gen }\nimpl<$gen: $dep> $service for $n<'_, $gen> { fn $method(&mut self) -> u64 { $dep::$dep_method(&mut *self.need_0) } }")
++    }
++    let bits=l.literal_bits??return bad(mut s,d.start,d.end,"checked scalar provider literal absent")
++    let value="$bits"
++    value.push("u64")
++    .Some("$vis struct $n;\nimpl $service for $n { fn $method(&mut self) -> u64 { $value } }")
++}
++priv fn local_provide_expr(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str)->Option<str>{
++    let p=s.local_provide??return bad(mut s,e.start,e.end,"lexical provide requires complete checked local-provider proof")
++    if p.at!=e.id || p.root>=s.source.declarations.len() || p.service>=s.source.declarations.len() ||
++       p.layer>=s.source.declarations.len() || full_name(s.source.declarations[p.root])!=s.current ||
++       s.current_file!=s.source.declarations[p.root].origin_file || env.len()!=0 || expected!="u64"{
++        return bad(mut s,e.start,e.end,"local-provider proof does not match this exact lexical scope")
++    }
++    let service=rust_name(s,s.source.declarations[p.service])??return .None
++    let layer=rust_name(s,s.source.declarations[p.layer])??return .None
++    let method=ident(p.method)??return .None
++    enqueue(mut s,p.service)
++    enqueue(mut s,p.layer)
++    .Some("{ let mut b2r_local_provider__ = $layer; $service::$method(&mut b2r_local_provider__) }")
++}
++priv fn local_provider_decl(mut s:State,d:heme_b2r_wire.Decl,n:str,vis:str)->Option<str>{
++    if s.nested_provide is .Some(_){return nested_provider_decl(mut s,d,n,vis)}
++    let p=s.local_provide??return bad(mut s,d.start,d.end,"concrete layer requires checked local-provider proof")
++    if p.layer!=d.id || p.service>=s.source.declarations.len() || p.root>=s.source.declarations.len(){
++        return bad(mut s,d.start,d.end,"layer does not match checked written provider")
++    }
++    let service=rust_name(s,s.source.declarations[p.service])??return .None
++    let method=ident(p.method)??return .None
++    enqueue(mut s,p.service)
++    // literal_bits is the actual checked layer CFG return witness, matched to
++    // typed literal and original source token before creating the plan.
++    .Some("$vis struct $n;\nimpl $service for $n { fn $method(&mut self) -> u64 { ${p.literal_bits}u64 } }")
++}
+ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64) -> Option<str> {
+     if depth>192 || id>=s.source.expressions.len() { return bad(mut s,0,0,"expression id/depth") }
+     let e=s.source.expressions[id].clone()
+@@ -2182,6 +2352,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
+     if type_conflict(s.semantics,s.current,e.start,e.end) && !exact_while_unit(s,e) && special_type(s,e) is .None {return bad(mut s,e.start,e.end,"conflicting checked expression types")}
+     match e.kind {
+         "lit" => lit(mut s,e,expected)
++        "provide" => if s.nested_provide is .Some(_){nested_provide_expr(mut s,e,env,expected,depth)}else{local_provide_expr(mut s,e,env,expected)}
+         "path" => path_expr(mut s,e,env,expected)
+         "variant" => {
+             let ty=known_type(s,e,expected)
+@@ -3235,7 +3406,19 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
+     s.semantics.active_template=""
+     s.current_is_test=d.kind=="test"
+     if d.linear || d.generic_count!=0 || d.has_contracts || d.has_param_attrs || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) {return bad(mut s,d.start,d.end,"unsupported declaration contract")}
+-    if d.has_needs || d.has_fails {
++    // The new concrete bound-layer route has already been admitted by its
++    // separate exact checked transitive plan (not the abstract fn template).
++    // All ordinary functions, generic/opaque needs, literal and old paths
++    // keep the exact previous abstract capability gate.
++    let concrete_local_need=false
++    if d.kind=="layer" && d.has_needs && !d.has_fails && s.nested_provide is .Some(p){
++        let count=0u64
++        for l in p.layers{
++            if l.layer==d.id && l.need is .Some(_) && l.literal_bits is .None{count+=1u64}
++        }
++        concrete_local_need=count==1u64
++    }
++    if (d.has_needs || d.has_fails) && !concrete_local_need {
+         let capability=prepare_abstract_capability(mut s,d) ?? return bad(mut s,d.start,d.end,"unsupported or absent exact abstract service contract")
+         s.abstract_capability=.Some(capability)
+         s.semantics.active_template=caller_identity(d.origin_file,full_name(d))
+@@ -3255,6 +3438,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
+     let vis=if d.private_item {"pub(crate)"} else {"pub"}
+     match d.kind {
+         "service" => service_signature(mut s,d,n,vis)
++        "layer" => local_provider_decl(mut s,d,n,vis)
+         "struct" => {
+             let attr=derive_attr(mut s,d) ?? return .None
+             let f=fields(mut s,d,d.fields,true) ?? return bad(mut s,d.start,d.end,"unsupported struct field")
+@@ -3369,7 +3553,17 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
+     }
+ }
+ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, roots: Vec<str>) -> Output {
+-    let s=State{source:source.clone(),semantics:semantics.clone()}
++    emit_rust_with_local_provide(source,semantics,roots,.None)
++}
++pub fn emit_rust_with_local_provide(source:heme_b2r_wire.SurfaceReport,semantics:SemanticIndex,roots:Vec<str>,plan:Option<LocalProvidePlan>)->Output{
++    emit_rust_with_provider_plans(source,semantics,roots,plan,.None)
++}
++pub fn emit_rust_with_nested_local_provide(source:heme_b2r_wire.SurfaceReport,semantics:SemanticIndex,roots:Vec<str>,plan:Option<NestedProvidePlan>)->Output{
++    emit_rust_with_provider_plans(source,semantics,roots,.None,plan)
++}
++priv fn emit_rust_with_provider_plans(source:heme_b2r_wire.SurfaceReport,semantics:SemanticIndex,roots:Vec<str>,
++                                     plan:Option<LocalProvidePlan>,nested:Option<NestedProvidePlan>)->Output{
++    let s=State{source:source.clone(),semantics:semantics.clone(),local_provide:plan.clone(),nested_provide:nested.clone()}
+     init_names(mut s)
+     let rust="// Blood-native blood2rs output; compiler-checked source, supported subset.\n#![forbid(unsafe_code)]\n#![allow(unused_mut, unused_parens, non_snake_case)]\n"
+     let emitted:Vec<str>=[]
+diff --git a/scripts/blood2rs/native/local_provide.blood b/scripts/blood2rs/native/local_provide.blood
+new file mode 100644
+index 0000000000000000000000000000000000000000..127bf8bfa3ddc90c6fddbd1fd7011b63224500f9
+--- /dev/null
++++ b/scripts/blood2rs/native/local_provide.blood
+@@ -0,0 +1,1675 @@
++/// Strict experimental local-provider receipt. No ambient authority or
++/// guessed provider-to-service binding is admitted. This is deliberately a
++/// first shape: one original zero-arg service operation with one written
++/// stateless layer, a lexical provide, and a checked scalar u64 return.
++/// Missing producer evidence is a refusal, never a template promotion.
++namespace heme_b2r_native
++
++pub struct LocalProvidePlan {
++    pub root:u64
++    pub service:u64
++    pub layer:u64
++    pub at:u64
++    pub call:u64
++    pub method:str
++    pub literal_bits:u64
++    pub caller_unit:str
++    pub provider_unit:str
++}
++priv struct LocalShape {
++    root:u64,service:u64,layer:u64,at:u64,call:u64,member:u64,body:u64,literal:u64,method:str
++}
++priv fn lp_get(v:std.json.Value,k:str)->Option<std.json.Value> {(try v.get(k)).ok()}
++priv fn lp_list(v:std.json.Value,k:str)->Option<Vec<std.json.Value>> {
++    let .List{items}=lp_get(v,k)??return .None else{return .None}
++    .Some([x.clone() for x in items.view_of()])
++}
++priv fn lp_empty(v:std.json.Value,k:str)->bool {lp_list(v,k) is .Some(x) && x.len()==0}
++priv fn lp_null(v:std.json.Value,k:str)->bool {lp_get(v,k) is .Some(.Null)}
++priv fn lp_bool(v:std.json.Value,k:str)->Option<bool> {let x=lp_get(v,k)??return .None;x.as_bool()}
++priv fn lp_digest(t:str)->bool {t.len()==64 && std.enc.is_lower_hex(t)}
++priv fn lp_equal(a:std.json.Value,b:std.json.Value,k:str)->bool {
++    let x=lp_get(a,k)??return false
++    let y=lp_get(b,k)??return false
++    std.json.encode(x)==std.json.encode(y)
++}
++priv fn lp_hash_packed(v:std.json.Value,k:str,h:str)->bool {
++    let t=jstr(v,k)
++    if t.len()==0 || !std.enc.is_lower_hex(t) || !lp_digest(jstr(v,h)) {return false}
++    let bytes=(try std.enc.hex_decode_vec(t)).ok()??return false
++    std.enc.hex_32(std.crypto.sha256(bytes.view_of()))==jstr(v,h)
++}
++priv fn lp_decl_plain(d:heme_b2r_wire.Decl,allow_need:bool=false)->bool {
++    d.visibility!="" && !d.private_item && !d.linear && d.generic_count==0 &&
++    d.params.len()==0 && d.attrs.len()==0 && d.derives.len()==0 &&
++    (allow_need || !d.has_needs) && !d.has_fails && !d.has_contracts && !d.has_param_attrs &&
++    (allow_need || d.needs_types is .None) && d.from_clause is .None && d.fields.len()==0 && d.variants.len()==0 &&
++    d.intrinsic_name is .None && d.extern_binding is .None
++}
++priv fn lp_type_name(s:heme_b2r_wire.SurfaceReport,id:Option<u64>)->Option<str> {
++    let i=id??return .None
++    if i>=s.types.len(){return .None}
++    let t=s.types[i]
++    if t.kind!="path" || t.children.len()!=0 || t.name==""{return .None}
++    .Some(t.name.clone())
++}
++priv fn lp_named(s:heme_b2r_wire.SurfaceReport,spelling:str,kind:str,ns:str)->Option<u64> {
++    let found:Option<u64>=.None
++    for d in s.declarations{
++        if d.kind!=kind || d.ns!=ns || !(spelling==d.name || spelling==full_name(d)){continue}
++        if d.canonical=="" || found is .Some(_){return .None}
++        found=.Some(d.id)
++    }
++    found
++}
++priv fn lp_tail(s:heme_b2r_wire.SurfaceReport,id:Option<u64>)->Option<u64> {
++    let i=id??return .None
++    if i>=s.expressions.len(){return .None}
++    let e=s.expressions[i]
++    let k=e.tail??return .None
++    if e.kind!="block" || e.children.len()!=0 || k>=s.expressions.len(){return .None}
++    let child=s.expressions[k]
++    if child.start<e.start || child.end>e.end || child.start>=child.end{return .None}
++    .Some(k)
++}
++priv fn lp_path_expr(s:heme_b2r_wire.SurfaceReport,i:u64)->Option<str>{
++    if i>=s.expressions.len(){return .None}
++    let e=s.expressions[i]
++    if e.kind!="path" || e.children.len()!=0 || e.name==""{return .None}
++    .Some(e.name.clone())
++}
++priv fn lp_shape(s:heme_b2r_wire.SurfaceReport,who:str)->Option<LocalShape>{
++    let root_id:Option<u64>=.None
++    for d in s.declarations{
++        if full_name(d)!=who{continue}
++        if root_id is .Some(_){return .None}
++        root_id=.Some(d.id)
++    }
++    let ri=root_id??return .None
++    if ri>=s.declarations.len(){return .None}
++    let root=s.declarations[ri]
++    if root.kind!="fn" || !lp_decl_plain(root) || root.canonical=="" || lp_type_name(s,root.ret)!=.Some("u64") || root.member_ids.len()!=0{return .None}
++    let at=lp_tail(s,root.root)??return .None
++    let e=s.expressions[at]
++    if e.kind!="provide" || e.children.len()!=2 || e.modes!=["view"] || e.fields.len()!=0 || e.types.len()!=0{return .None}
++    if e.children[0]>=s.expressions.len() || e.children[1]>=s.expressions.len(){return .None}
++    let provider_expr=s.expressions[e.children[1]]
++    let scoped_body=s.expressions[e.children[0]]
++    if provider_expr.start<e.start || provider_expr.end>=scoped_body.start || scoped_body.end!=e.end{return .None}
++    let provider_name=lp_path_expr(s,e.children[1])??return .None
++    let li=lp_named(s,provider_name,"layer",root.ns)??return .None
++    if li>=s.declarations.len(){return .None}
++    let layer=s.declarations[li]
++    if !lp_decl_plain(layer) || layer.layer_forward is .Some(_) || layer.layer_services.len()!=1 || layer.member_ids.len()!=1 || layer.root is .Some(_){return .None}
++    let call=lp_tail(s,.Some(e.children[0]))??return .None
++    let c=s.expressions[call]
++    if c.kind!="dotcall" || c.children.len()!=1 || c.types.len()!=0 || c.modes.len()!=0 || c.name==""{return .None}
++    let service_name=lp_path_expr(s,c.children[0])??return .None
++    let si=lp_named(s,service_name,"service",root.ns)??return .None
++    if si>=s.declarations.len(){return .None}
++    let service=s.declarations[si]
++    if !lp_decl_plain(service) || service.service_shareable || service.service_default_layer is .Some(_) ||
++       service.member_ids.len()!=1 || lp_type_name(s,.Some(layer.layer_services[0]))!=.Some(service_name.clone()){return .None}
++    if service.member_ids[0]>=s.members.len() || layer.member_ids[0]>=s.members.len(){return .None}
++    let sig=s.members[service.member_ids[0]]
++    let m=s.members[layer.member_ids[0]]
++    if !lp_decl_plain(sig) || !lp_decl_plain(m) || sig.kind!="sig" || m.kind!="fn" ||
++       sig.root is .Some(_) || sig.name!=c.name || m.name!=c.name ||
++       lp_type_name(s,sig.ret)!=.Some("u64") || lp_type_name(s,m.ret)!=.Some("u64"){return .None}
++    let body=m.root??return .None
++    let lit=lp_tail(s,.Some(body))??return .None
++    if s.expressions[lit].kind!="lit" || s.expressions[lit].children.len()!=0{return .None}
++    .Some(LocalShape{root:ri,service:si,layer:li,at,call,member:m.id,body,literal:lit,method:c.name.clone()})
++}
++priv fn lp_header(normal:std.json.Value,file:str,d:heme_b2r_wire.Decl,allow_need:bool=false)->Option<std.json.Value>{
++    let rows=lp_list(normal,"contracts")??return .None
++    let chosen:Option<std.json.Value>=.None
++    for r in rows{
++        if jstr(r,"file")!=file || jstr(r,"caller")!=full_name(d){continue}
++        if chosen is .Some(_) || jstr(r,"kind")!=d.kind || jnum(r,"start")!=.Some(d.start) || jnum(r,"end")!=.Some(d.end) ||
++           !lp_digest(jstr(r,"def_hash")) || !lp_digest(jstr(r,"sig_hash")) || jnum(r,"id_hi") is .None || jnum(r,"id_lo") is .None ||
++           jnum(r,"generic_count")!=.Some(0u64) || !lp_empty(r,"params") || (!allow_need && !lp_empty(r,"needs")) || !lp_empty(r,"fails") ||
++           !lp_empty(r,"from_rows"){return .None}
++        chosen=.Some(r.clone())
++    }
++    chosen
++}
++priv fn lp_typed(v:std.json.Value,k:str,t:str)->bool {
++    let row=lp_get(v,k)??return false
++    jstr(row,"spell")==t && jnum(row,"id") is .Some(_)
++}
++priv fn lp_identity(row:std.json.Value,header:std.json.Value)->bool{
++    lp_equal(row,header,"id_hi") && lp_equal(row,header,"id_lo")
++}
++priv fn lp_contract_path(path:std.json.Value,target:std.json.Value)->bool{
++    let hops=lp_list(path,"hops")??return false
++    let slots=lp_list(path,"slots")??return false
++    if jstr(path,"status")!="exact" || lp_bool(path,"forwarded")!=.Some(false) || hops.len()!=1 || slots.len()!=1 || slots[0].as_u64() is .None{return false}
++    let h=hops[0]
++    let supported=if jstr(target,"kind")=="service"{lp_bool(h,"foreign")==.Some(false) && jnum(h,"capability")==.Some(0u64)}else{true}
++    lp_identity(h,target) && jstr(h,"name")==jstr(target,"caller") &&
++    lp_equal(h,target,"kind") && lp_equal(h,target,"sig_hash") && supported
++}
++priv fn lp_call(normal:std.json.Value,file:str,who:str,c:heme_b2r_wire.ExprRow,service:std.json.Value,layer:std.json.Value,phase:str,
++                inner_layer:Option<std.json.Value>=.None)->Option<std.json.Value>{
++    let rows=lp_list(normal,"expressions")??return .None
++    let chosen:Option<std.json.Value>=.None
++    for r in rows{
++        if jstr(r,"file")!=file || jstr(r,"caller")!=who || jstr(r,"phase")!=phase || jstr(r,"kind")!="call" ||
++           jnum(r,"start")!=.Some(c.start) || jnum(r,"end")!=.Some(c.end){continue}
++        if chosen is .Some(_) || jstr(r,"status")!="exact" || jstr(r,"body")!="$who#cfg" || jstr(r,"callee_kind")!="service_op" ||
++           jstr(r,"definition")!=jstr(service,"caller") || jstr(r,"callee")!="${jstr(service,"caller")}.${c.name}" ||
++           jnum(r,"member")!=.Some(0u64) || jnum(r,"slot") is .None || jnum(r,"op") is .None || jnum(r,"expr_id") is .None ||
++           jstr(r,"ty")!="u64" || !lp_empty(r,"args") || !lp_empty(r,"type_args") || !(lp_null(r,"fails") || lp_empty(r,"fails")){return .None}
++        let ev=lp_list(r,"evidence")??return .None
++        if ev.len()!=1{return .None}
++        let one=ev[0]
++        let children=lp_list(one,"inner")??return .None
++        let count=if inner_layer is .Some(_){1u64}else{0u64}
++        if jstr(one,"kind")!="impl" || jstr(one,"definition")!=jstr(layer,"caller") || children.len()!=count || !lp_empty(one,"type_args"){return .None}
++        let evid=jnum(one,"id")??return .None
++        let graphs=lp_list(normal,"evidence_graphs")??return .None
++        let hit=false
++        for g in graphs{
++            if jstr(g,"file")!=file || jstr(g,"caller")!=who || jstr(g,"body")!="$who#cfg" || jstr(g,"phase")!=phase{continue}
++            let actual=lp_list(g,"rows")??return .None
++            for a in actual{
++                if jnum(a,"id")!=.Some(evid){continue}
++                if hit || jstr(a,"kind")!="impl" || !lp_equal(a,one,"inner") || !lp_empty(a,"type_args"){return .None}
++                if inner_layer is .Some(h){
++                    let id=children[0].as_u64()??return .None
++                    if id>=evid || id>=actual.len(){return .None}
++                    let child=actual[id]
++                    if jnum(child,"id")!=.Some(id) || jstr(child,"kind")!="impl" || !lp_empty(child,"type_args") ||
++                       !lp_empty(child,"inner") || !lp_contract_path(lp_get(child,"path")??return .None,h){return .None}
++                }
++                let path=lp_get(a,"path")??return .None
++                if !lp_contract_path(path,layer){return .None}
++                let slots=lp_get(path,"slots")??return .None
++                let written=lp_get(one,"slot_path")??return .None
++                if std.json.encode(slots)!=std.json.encode(written){return .None}
++                hit=true
++            }
++        }
++        if !hit{return .None}
++        chosen=.Some(r.clone())
++    }
++    chosen
++}
++priv fn lp_provide(normal:std.json.Value,file:str,who:str,e:heme_b2r_wire.ExprRow,layer:std.json.Value)->bool{
++    let rows=lp_list(normal,"provide_checks")??return false
++    let hit=false
++    for r in rows{
++        if jstr(r,"file")!=file || jstr(r,"caller")!=who{continue}
++        if hit || jnum(r,"start")!=.Some(e.start) || jnum(r,"end")!=.Some(e.end) ||
++           lp_bool(r,"is_parallel")!=.Some(false) || lp_bool(r,"in_nested_body")!=.Some(false) ||
++           lp_bool(r,"is_test")!=.Some(false) || lp_bool(r,"external")!=.Some(false) ||
++           lp_bool(r,"in_plain_fn")!=.Some(false) || lp_bool(r,"entry_allowed")!=.Some(true) ||
++           lp_bool(r,"has_pkg")!=.Some(true) || jnum(r,"test_caps")!=.Some(0u64) || !lp_null(r,"cap_clamp") ||
++           !lp_empty(r,"outer"){return false}
++        let layers=lp_list(r,"layers")??return false
++        if layers.len()!=1{return false}
++        let l=layers[0]
++        if jstr(l,"ffi")!="none" || jstr(l,"via_layer")!="" || jstr(l,"via_service")!="" ||
++           !lp_contract_path(lp_get(l,"path")??return false,layer){return false}
++        hit=true
++    }
++    hit
++}
++priv fn lp_key(v:std.json.Value,header:std.json.Value)->bool{
++    let d=lp_get(v,"def")??return false
++    jstr(d,"kind")=="definition" && jnum(d,"hi")==jnum(header,"id_hi") &&
++    jnum(d,"lo")==jnum(header,"id_lo") && jstr(d,"name")==jstr(header,"caller") &&
++    lp_digest(jstr(v,"canonical_id")) && lp_hash_packed(v,"packed_hex","packed_sha256") &&
++    lp_hash_packed(v,"key_bytes_hex","key_bytes_sha256") && lp_empty(v,"args")
++}
++priv fn lp_instance(doc:std.json.Value,file:str,header:std.json.Value,status:str)->Option<std.json.Value>{
++    let rows=lp_list(doc,"instances")??return .None
++    let hit:Option<std.json.Value>=.None
++    for r in rows{
++        if !lp_identity(r,header){continue}
++        if hit is .Some(_) || jstr(r,"file")!=file || jstr(r,"caller")!=jstr(header,"caller") ||
++           (status!="" && jstr(r,"status")!=status) || !lp_digest(jstr(r,"unit_id")) || !lp_digest(jstr(r,"link_unit_hash")){return .None}
++        hit=.Some(r.clone())
++    }
++    hit
++}
++priv fn lp_selected(doc:std.json.Value,file:str,header:std.json.Value)->bool{
++    let rows=lp_list(doc,"selected_source_defs")??return false
++    let chosen=false
++    for r in rows{
++        if jnum(r,"hi")!=jnum(header,"id_hi") || jnum(r,"lo")!=jnum(header,"id_lo"){continue}
++        if chosen || jstr(r,"file")!=file || jstr(r,"caller")!=jstr(header,"caller"){return false}
++        chosen=true
++    }
++    chosen
++}
++priv fn lp_source_proof(p:std.json.Value,header:std.json.Value,has_origin:bool=true)->bool{
++    if jnum(p,"source_hi")!=jnum(header,"id_hi") || jnum(p,"source_lo")!=jnum(header,"id_lo") ||
++       jstr(p,"source_def_hash")!=jstr(header,"def_hash") || lp_bool(p,"facts_complete")!=.Some(true) ||
++       !lp_hash_packed(p,"cfg_hex","cfg_sha256") || !lp_hash_packed(p,"facts_hex","facts_sha256") ||
++       !lp_key(lp_get(p,"request_key")??return false,header){return false}
++    if has_origin {lp_key(lp_get(p,"origin_key")??return false,header)}else{true}
++}
++/// R1 deliberately separates genuine Plain origin from specialized instances.
++priv fn lp_root_proof(row:std.json.Value,header:std.json.Value)->Option<std.json.Value>{
++    let observed=lp_get(row,"observed_origin")??return .None
++    let cap=lp_get(row,"capture_observation")??return .None
++    if jstr(row,"status")=="checked_plain"{
++        let p=lp_get(row,"plain_proof")??return .None
++        if !lp_source_proof(p,header,false) || jstr(row,"reason")!="checked_plain" ||
++           !lp_null(row,"proof") || !lp_null(row,"specialization") || jstr(observed,"kind")!="plain" ||
++           !lp_null(observed,"key") || !lp_null(observed,"parent") || !lp_null(observed,"ordinal") ||
++           lp_bool(cap,"ordinary_fn")!=.Some(true) || lp_bool(cap,"request_plain")!=.Some(true) ||
++           lp_bool(cap,"lifted")!=.Some(false) || !lp_null(cap,"request_op") ||
++           jnum(cap,"source_hi")!=jnum(header,"id_hi") || jnum(cap,"source_lo")!=jnum(header,"id_lo") ||
++           jstr(cap,"source_def_hash")!=jstr(header,"def_hash") || !lp_digest(jstr(p,"access_checked_unit_sha256")) ||
++           !lp_equal(cap,p,"access_checked_unit_sha256"){return .None}
++        let req=lp_get(p,"request_key")??return .None
++        if lp_bool(req,"is_plain")!=.Some(true) || !lp_null(req,"op") ||
++           jstr(req,"canonical_id")!=jstr(row,"unit_id"){return .None}
++        if jstr(p,"analysis_kind")=="access_concrete"{
++            if jstr(cap,"reason")!="captured_plain_concrete" || jstr(cap,"access_kind")!="solved_concrete" ||
++               jstr(cap,"concrete_gate")!="access_concrete_exact" || jstr(p,"env_provenance")!="instance_env_mapped_access_slots" ||
++               lp_list(p,"access_slot_lineages") is .None{return .None}
++        }else if jstr(p,"analysis_kind")=="instance_value"{
++            if jstr(cap,"reason")!="captured_plain_value" || jstr(cap,"access_kind")!="value" ||
++               jstr(p,"env_provenance")!="instance_solver" || !lp_null(p,"access_slot_lineages"){return .None}
++        }else{return .None}
++        return .Some(p)
++    }
++    if jstr(row,"status")!="checked_instance" || jstr(row,"reason")!="checked_instance" || jstr(observed,"kind")!="instance" || !lp_null(row,"plain_proof") ||
++       jstr(cap,"reason")!="captured_instance"{return .None}
++    let p=lp_get(row,"proof")??return .None
++    if !lp_source_proof(p,header){return .None}
++    let req=lp_get(p,"request_key")??return .None
++    if jstr(req,"canonical_id")!=jstr(row,"unit_id") || !lp_null(req,"op"){return .None}
++    let k=lp_get(observed,"key")??return .None
++    let origin=lp_get(p,"origin_key")??return .None
++    if std.json.encode(k)!=std.json.encode(origin){return .None}
++    .Some(p)
++}
++priv fn lp_slot_target(p:std.json.Value,slot:u64,header:std.json.Value)->bool{
++    let slots=lp_list(p,"slots")??return false
++    let env=lp_list(p,"env_rows")??return false
++    if slot>=slots.len(){return false}
++    let i=slots[slot].as_u64()??return false
++    if i>=env.len(){return false}
++    let e=env[i]
++    let s=lp_get(e,"subject")??return false
++    if jnum(e,"index")!=.Some(i) || jstr(s,"kind")!="definition" ||
++       jnum(s,"hi")!=jnum(header,"id_hi") || jnum(s,"lo")!=jnum(header,"id_lo") ||
++       jstr(s,"name")!=jstr(header,"caller") || jstr(e,"sig_hash")!=jstr(header,"sig_hash") ||
++       jstr(e,"def_hash")!=jstr(header,"def_hash"){return false}
++    if jstr(p,"analysis_kind")=="access_concrete"{
++        let lineages=lp_list(p,"access_slot_lineages")??return false
++        if lineages.len()!=slots.len() || std.json.encode(lineages[slot])!=std.json.encode(s){return false}
++    }
++    true
++}
++/// Exact pinned Blood Pack encoding: Vec length, Hash four little-endian
++/// u64 varints, DefId words, Option<ContentDigest>, and one-byte target mask.
++priv fn lp_varint(mut bytes:Vec<u8>,value:u64){
++    let n=value
++    while n>=128u64 {bytes.push(((n & 127u64)|128u64).to_u8());n=n>>7u64}
++    bytes.push(n.to_u8())
++}
++priv fn lp_pack_hash(mut bytes:Vec<u8>,hex:str)->bool{
++    if !lp_digest(hex){return false}
++    let raw=(try std.enc.hex_decode_vec(hex)).ok()??return false
++    if raw.len()!=32{return false}
++    for i in 0..4{
++        let word=0u64
++        for j in 0..8{word=word|(raw[i*8+j].to_u64()<<(j*8))}
++        lp_varint(mut bytes,word)
++    }
++    true
++}
++priv fn lp_calls_sha(value:std.json.Value)->Option<str>{
++    let .List{items}=value else{return .None}
++    if items.len()>65536{return .None}
++    let bytes:Vec<u8>=[]
++    lp_varint(mut bytes,items.len())
++    for c in items.view_of(){
++        if !lp_pack_hash(mut bytes,jstr(c,"unit_id")){return .None}
++        lp_varint(mut bytes,jnum(c,"id_hi")??return .None)
++        lp_varint(mut bytes,jnum(c,"id_lo")??return .None)
++        if lp_null(c,"specialization"){bytes.push(0u8)}
++        else{bytes.push(1u8);if !lp_pack_hash(mut bytes,jstr(c,"specialization")){return .None}}
++        let mask=jnum(c,"target_mask")??return .None
++        if mask>255u64{return .None}
++        bytes.push(mask.to_u8())
++    }
++    .Some(std.enc.hex_32(std.crypto.sha256(bytes.view_of())))
++}
++priv fn lp_link(doc:std.json.Value,row:std.json.Value,calls:std.json.Value)->bool{
++    let products=lp_list(doc,"link_products")??return false
++    let chosen=false
++    for r in products{
++        if jstr(r,"unit_id")!=jstr(row,"unit_id"){continue}
++        if chosen || jstr(r,"calls_status")!="ready" || !lp_digest(jstr(r,"calls_sha256")) ||
++           !lp_identity(r,row) || !lp_equal(r,row,"specialization") ||
++           !lp_equal(r,row,"link_unit_kind") || !lp_equal(r,row,"link_unit_hash") ||
++           lp_bool(r,"selected_source_def")!=.Some(true) || jstr(r,"source_origin")!="local" ||
++           jstr(r,"source_file")!=jstr(row,"file") || jstr(r,"owner")!=jstr(row,"caller"){return false}
++        let actual=lp_get(r,"calls")??return false
++        if std.json.encode(actual)!=std.json.encode(calls) || lp_calls_sha(actual)!=.Some(jstr(r,"calls_sha256")){return false}
++        chosen=true
++    }
++    chosen
++}
++/// Independent actual additive std fixture exposes extra global link roots.
++/// Validate the complete observed inventory instead of falsely equating it
++/// with this root's selected direct-call cone. Only the latter grants a
++/// narrow lexical-provider lowering plan; other rows are never promoted.
++priv fn lp_product_key(row:std.json.Value)->Option<str>{
++    let hi=jnum(row,"id_hi")??return .None
++    let lo=jnum(row,"id_lo")??return .None
++    if lp_null(row,"specialization"){return .Some("$hi:$lo:plain")}
++    let spec=jstr(row,"specialization")
++    if !lp_digest(spec){return .None}
++    .Some("$hi:$lo:$spec")
++}
++priv fn lp_full_link_inventory(doc:std.json.Value,main_row:std.json.Value,layer_row:std.json.Value)->bool{
++    let products=lp_list(doc,"link_products")??return false
++    if products.len()<2 || products.len()>65536u64{return false}
++    let main_unit=jstr(main_row,"unit_id")
++    let layer_unit=jstr(layer_row,"unit_id")
++    if !lp_digest(main_unit) || !lp_digest(layer_unit) || main_unit==layer_unit{return false}
++    let keys=Map.new<str,str>()
++    let units=Set.new<str>()
++    let selected=0u64
++    for i in 0..products.len(){
++        let row=products[i].clone()
++        let key=lp_product_key(row)??return false
++        let unit=jstr(row,"unit_id")
++        let is_selected=unit==main_unit || unit==layer_unit
++        // This first same-source pure case admits only actual source-backed
++        // symbol products and complete .Calls on the observed Linux target.
++        if jnum(row,"row_index")!=.Some(i) || keys.contains(key) || !lp_digest(unit) ||
++           !units.insert(unit.clone()) || jstr(row,"link_unit_kind")!="symbol" ||
++           !lp_digest(jstr(row,"link_unit_hash")) || jstr(row,"calls_status")!="ready" ||
++           !lp_digest(jstr(row,"calls_sha256")) || lp_bool(row,"selected_source_def")!=.Some(is_selected) ||
++           jstr(row,"source_origin")!="local" || !valid_relative(jstr(row,"source_file")) ||
++           jstr(row,"owner")=="" || jstr(row,"source_pkg")=="" || jstr(row,"source_label")==""{return false}
++        let calls=lp_get(row,"calls")??return false
++        if lp_calls_sha(calls)!=.Some(jstr(row,"calls_sha256")){return false}
++        let _=keys.insert(key,unit)
++        if is_selected{selected+=1u64}
++    }
++    if selected!=2u64{return false}
++    // Actual x86_64 Linux inventory: close_target_mask uses bit 1.
++    // Inactive platform targets may be absent; a present identity must
++    // always bind the same unit. No active edge can reference a missing row.
++    for row in products{
++        let calls=lp_list(row,"calls")??return false
++        for call in calls{
++            let key=lp_product_key(call)??return false
++            let unit=jstr(call,"unit_id")
++            let target_mask=jnum(call,"target_mask")??return false
++            if !lp_digest(unit) || target_mask==0u64 || target_mask>255u64{return false}
++            if keys.get_cloned(key) is .Some(actual){
++                if actual!=unit{return false}
++            }else{
++                if (target_mask & 1u64)!=0u64{return false}
++            }
++        }
++    }
++    true
++}
++
++priv struct LocalCaller {
++    shape:LocalShape,hroot:std.json.Value,hs:std.json.Value,hl:std.json.Value,
++    route:std.json.Value,checked:std.json.Value,literal:std.json.Value,bits:u64
++}
++priv fn lp_caller(s:heme_b2r_wire.SurfaceReport,normal:std.json.Value,who:str)->Option<LocalCaller>{
++    let q=lp_shape(s,who)??return .None
++    let root=s.declarations[q.root]
++    let service=s.declarations[q.service]
++    let layer=s.declarations[q.layer]
++    let hroot=lp_header(normal,s.file,root)??return .None
++    let hs=lp_header(normal,s.file,service)??return .None
++    let hl=lp_header(normal,s.file,layer)??return .None
++    if jnum(normal,"schema")!=.Some(2u64) || jnum(normal,"version")!=.Some(1u64) ||
++       jstr(normal,"source_file")!=s.file || jstr(normal,"source_sha256")!=s.source_sha256 ||
++       jstr(normal,"compiler_sha")!="c3b7430d145ebedb7248e0b92a86780d14c8c211" ||
++       !lp_typed(hroot,"result","u64") || lp_bool(hs,"foreign")!=.Some(false) ||
++       lp_bool(hs,"service_shareable")!=.Some(false) || jnum(hs,"capability")!=.Some(0u64) ||
++       !lp_empty(hs,"default_ops") || !lp_empty(hl,"state") || !lp_empty(hl,"cleanups") ||
++       !lp_null(hl,"layer_self_ty") || jnum(hl,"ambient_caps")!=.Some(0u64){return .None}
++    let sop=lp_list(hs,"ops")??return .None
++    if sop.len()!=1{return .None}
++    let op=sop[0]
++    if jstr(op,"name")!=q.method || !lp_typed(op,"result","u64") || !lp_empty(op,"params") ||
++       !lp_empty(op,"fails") || !lp_empty(op,"from_rows") || !lp_empty(op,"defaults") ||
++       !lp_null(op,"symbol") || !lp_null(op,"variadic_from") || jnum(op,"ptr_params")!=.Some(0u64) ||
++       lp_bool(op,"private_op")!=.Some(false) || jnum(op,"target_mask")!=.Some(255u64){return .None}
++    let services=lp_list(hl,"services")??return .None
++    let routes=lp_list(hl,"routes")??return .None
++    if services.len()!=1 || !lp_contract_path(services[0],hs) || routes.len()!=1{return .None}
++    let route=routes[0].clone()
++    if jstr(route,"kind")!="written" || lp_bool(route,"has_requires")!=.Some(false) ||
++       jnum(route,"body") is .None || jnum(route,"member") is .None ||
++       !lp_null(route,"need") || !lp_null(route,"target"){return .None}
++    if !lp_provide(normal,s.file,who,s.expressions[q.at],hl){return .None}
++    let c=s.expressions[q.call]
++    let typed=lp_call(normal,s.file,who,c,hs,hl,"typed")??return .None
++    let checked=lp_call(normal,s.file,who,c,hs,hl,"checked")??return .None
++    for key in ["body","start","end","expr_id","op","slot","member","result_temp","evidence"]{
++        if !lp_equal(typed,checked,key){return .None}
++    }
++    let literal=s.expressions[q.literal]
++    let text=literal.text
++    if !text.ends_with("u64") || text.len()<=3{return .None}
++    let digits=text[0..text.len()-3]
++    for i in 0..digits.len(){if !std.text.is_ascii_digit(digits.byte(i)){return .None}}
++    let bits=(try std.num.parse_u64(digits)).ok()??return .None
++    let member_index=jnum(route,"member")??return .None
++    let rows=lp_list(normal,"expressions")??return .None
++    let literal_row:Option<std.json.Value>=.None
++    for r in rows{
++        if jstr(r,"file")!=s.file || jstr(r,"caller")!=full_name(layer) || jstr(r,"phase")!="typed" ||
++           jstr(r,"body")!="${full_name(layer)}#op:$member_index" ||
++           jstr(r,"kind")!="literal" || jnum(r,"start")!=.Some(literal.start) || jnum(r,"end")!=.Some(literal.end){continue}
++        if literal_row is .Some(_) || jstr(r,"status")!="exact" || jstr(r,"ty")!="u64" || jnum(r,"literal_bits")!=.Some(bits) ||
++           jnum(r,"expr_id") is .None || jnum(r,"op")!=.Some(0u64) || lp_bool(r,"traps")!=.Some(false) ||
++           !lp_empty(r,"args"){return .None}
++        literal_row=.Some(r.clone())
++    }
++    .Some(LocalCaller{shape:q,hroot,hs,hl,route,checked,literal:literal_row??return .None,bits})
++}
++/// Diagnostic/replay only: true means original normal caller side reconciles.
++/// It must never be used to grant a concrete provider emission.
++pub fn local_provide_caller_evidence(s:heme_b2r_wire.SurfaceReport,normal:std.json.Value,who:str)->bool{
++    lp_caller(s,normal,who) is .Some(_)
++}
++priv struct LocalClosedCaller {caller:LocalCaller,main_row:std.json.Value,layer_row:std.json.Value}
++priv fn lp_closed_caller(s:heme_b2r_wire.SurfaceReport,normal:std.json.Value,closed:std.json.Value,who:str)->Option<LocalClosedCaller>{
++    let caller=lp_caller(s,normal,who)??return .None
++    let q=caller.shape
++    let root=s.declarations[q.root]
++    let c=s.expressions[q.call]
++    let hroot=caller.hroot
++    let hs=caller.hs
++    let hl=caller.hl
++    let checked=caller.checked
++    if jnum(closed,"schema")!=.Some(1u64) || !lp_equal(closed,normal,"compiler_sha") ||
++       jstr(closed,"proof_scope")!="closed_instance_query" || jstr(closed,"entry")!=who ||
++       jstr(closed,"target")!="x86_64-unknown-linux-gnu" || jnum(closed,"entry_hi")!=jnum(hroot,"id_hi") ||
++       jnum(closed,"entry_lo")!=jnum(hroot,"id_lo"){return .None}
++    let srcs=lp_list(closed,"source_files")??return .None
++    if srcs.len()!=1 || jstr(srcs[0],"file")!=s.file || jstr(srcs[0],"sha256")!=s.source_sha256 ||
++       jnum(srcs[0],"bytes")!=.Some(s.source_bytes){return .None}
++    if !lp_selected(closed,s.file,hroot) || !lp_selected(closed,s.file,hl) || !lp_selected(closed,s.file,hs){return .None}
++    let defs=lp_list(closed,"selected_source_defs")??return .None
++    let observations=lp_list(closed,"instances")??return .None
++    if defs.len()!=3u64 || observations.len()!=2u64{return .None}
++    let main_row=lp_instance(closed,s.file,hroot,"")??return .None
++    let layer_row=lp_instance(closed,s.file,hl,"")??return .None
++    if jstr(layer_row,"status")!="unavailable" && jstr(layer_row,"status")!="checked_layer_op"{return .None}
++    let cp=lp_root_proof(main_row,hroot)??return .None
++    if jnum(cp,"source_start")!=.Some(root.start) || jnum(cp,"source_end")!=.Some(root.end){return .None}
++    let cops=lp_list(cp,"operations")??return .None
++    let root_owned=lp_get(cp,"ownership")??return .None
++    if jnum(cp,"op_count")!=.Some(1u64) || jnum(cp,"block_count")!=.Some(1u64) ||
++       jnum(cp,"temp_count")!=.Some(1u64) || jnum(cp,"use_count")!=.Some(0u64) ||
++       jnum(cp,"release_count")!=.Some(0u64) || !lp_empty(root_owned,"loans") || !lp_empty(root_owned,"drops") ||
++       cops.len()!=1{return .None}
++    let exact=false
++    for a in cops{
++        if jstr(a,"kind")!="call"{continue}
++        if exact || jstr(a,"callee_kind")!="member_of_slot" || jnum(a,"callee_member")!=.Some(0u64) ||
++           jnum(a,"callee_slot") is .None || !lp_slot_target(cp,jnum(a,"callee_slot")??return .None,hs) ||
++           jnum(a,"start")!=.Some(c.start) ||
++           jnum(a,"end")!=.Some(c.end) || jnum(a,"expr_id")!=jnum(checked,"expr_id") || !lp_empty(a,"args"){return .None}
++        exact=true
++    }
++    if !exact{return .None}
++    let calls=lp_list(cp,"calls")??return .None
++    let empty_calls=(try std.json.decode<std.json.Value>("[]")).ok()??return .None
++    if calls.len()!=1 || !lp_identity(calls[0],layer_row) || !lp_equal(calls[0],layer_row,"specialization") ||
++       jstr(calls[0],"unit_id")!=jstr(layer_row,"unit_id") || jnum(calls[0],"target_mask")!=.Some(255u64) ||
++       !lp_link(closed,main_row,lp_get(cp,"calls")??return .None) ||
++       !lp_link(closed,layer_row,empty_calls){return .None}
++    // The preceding exact cp.Calls and lp_link checks give one outgoing
++    // root->provider edge (all targets), and provider has no calls. Both
++    // actual selected rows are unique and the full unrelated inventory is
++    // retained and checked independently; no extra selected row is allowed.
++    if !lp_full_link_inventory(closed,main_row,layer_row){return .None}
++    .Some(LocalClosedCaller{caller,main_row,layer_row})
++}
++/// Diagnostic only: exact caller CFG and actual Link edge exist. This can
++/// be true while the actual provider has capture_op and no checked body.
++pub fn local_provide_closed_caller_evidence(s:heme_b2r_wire.SurfaceReport,normal:std.json.Value,closed:std.json.Value,who:str)->bool{
++    lp_closed_caller(s,normal,closed,who) is .Some(_)
++}
++/// Evidence input must be actual, pinned reader output authenticated by caller's
++/// manifest/source SHA. This validates the cross-projection route, not a
++/// substitute for executing the compiler or independently unpacking every CFG.
++pub fn checked_local_provide(s:heme_b2r_wire.SurfaceReport,normal:std.json.Value,closed:std.json.Value,who:str)->Option<LocalProvidePlan>{
++    let bound=lp_closed_caller(s,normal,closed,who)??return .None
++    let caller=bound.caller
++    let main_row=bound.main_row
++    let layer_row=bound.layer_row
++    if jstr(layer_row,"status")!="checked_layer_op"{return .None}
++    let q=caller.shape
++    let member=s.members[q.member]
++    let literal=s.expressions[q.literal]
++    let hs=caller.hs
++    let hl=caller.hl
++    let route=caller.route
++    let p=lp_get(layer_row,"layer_proof")??return .None
++    let lreq=lp_get(p,"request_key")??return .None
++    let cap=lp_get(layer_row,"capture_observation")??return .None
++    let effects=lp_get(p,"effects")??return .None
++    let access_count=jnum(p,"access_checked_unit_bytes")??return .None
++    if jstr(lreq,"canonical_id")!=jstr(layer_row,"unit_id") || jnum(lreq,"op")!=jnum(p,"flat_op") ||
++       jstr(p,"conversion_eligibility")!="proof_only" || jnum(p,"ambient_caps")!=.Some(0u64) ||
++       !lp_empty(p,"layer_needs") || !lp_empty(p,"layer_fails") ||
++       lp_bool(effects,"deterministic")!=.Some(true) || jnum(effects,"host_reach")!=.Some(0u64) ||
++       lp_bool(effects,"may_interrupt")!=.Some(false) ||
++       access_count==0 || access_count>1048576u64 || jstr(p,"access_checked_unit_hex").len()!=access_count*2u64 ||
++       !lp_hash_packed(p,"access_checked_unit_hex","access_checked_unit_sha256") ||
++       !lp_equal(cap,p,"access_checked_unit_sha256"){return .None}
++    if !lp_source_proof(p,hl) || !lp_null(layer_row,"proof") || !lp_null(layer_row,"plain_proof") ||
++       jstr(layer_row,"reason")!="checked_layer_op" || jstr(layer_row,"layer_reason")!="checked_layer_op" ||
++       jstr(p,"analysis_kind")!="layer_written_op" || jnum(p,"source_start")!=.Some(member.start) ||
++       jnum(p,"source_end")!=.Some(member.end) || jstr(p,"source_member_name")!=q.method ||
++       jstr(p,"service_op_name")!=q.method || jstr(p,"layer_contract_sig_hash")!=jstr(hl,"sig_hash") ||
++       jnum(p,"source_member")!=jnum(route,"member") || jnum(p,"source_body")!=jnum(route,"body") ||
++       jnum(p,"flat_op")!=.Some(0u64) || jnum(p,"source_body_start")!=.Some(s.expressions[q.body].start) ||
++       jnum(p,"source_body_end")!=.Some(s.expressions[q.body].end) ||
++       !lp_digest(jstr(p,"access_checked_unit_sha256")) || !lp_digest(jstr(p,"access_cfg_sha256")) ||
++       !lp_contract_path(lp_get(p,"service_path")??return .None,hs) || !lp_empty(p,"calls") ||
++       !lp_link(closed,layer_row,lp_get(p,"calls")??return .None){return .None}
++    let owned=lp_get(p,"ownership")??return .None
++    if jnum(p,"op_count")!=.Some(1u64) || jnum(p,"block_count")!=.Some(1u64) || jnum(p,"temp_count")!=.Some(1u64) ||
++       jnum(p,"use_count")!=.Some(0u64) || jnum(p,"release_count")!=.Some(0u64) ||
++       !lp_empty(owned,"loans") || !lp_empty(owned,"drops"){return .None}
++    let v=lp_get(p,"literal_return")??return .None
++    if jstr(v,"ty")!="u64" || lp_bool(v,"traps")!=.Some(false) || jnum(v,"block")!=.Some(0u64) ||
++       jnum(v,"op")!=.Some(0u64) || jnum(v,"start")!=.Some(literal.start) || jnum(v,"end")!=.Some(literal.end) ||
++       jnum(v,"result_temp")!=.Some(0u64) || jnum(v,"return_temp")!=.Some(0u64) ||
++       jnum(v,"expr_id") is .None || jnum(v,"ty_id") is .None{return .None}
++    let bits=jnum(v,"bits")??return .None
++    if bits!=caller.bits || jnum(v,"expr_id")!=jnum(caller.literal,"expr_id") ||
++       jnum(v,"op")!=jnum(caller.literal,"op"){return .None}
++    .Some(LocalProvidePlan{root:q.root,service:q.service,layer:q.layer,at:q.at,call:q.call,method:q.method.clone(),
++        literal_bits:bits,caller_unit:jstr(main_row,"unit_id"),provider_unit:jstr(layer_row,"unit_id")})
++}
++
++/// Separate checked nested lexical receiver plan. Keep v5's one-call path.
++pub struct NestedNeedPlan { pub layer:u64,pub service:u64,pub method:str,pub unit_id:str }
++pub struct NestedLayerPlan {
++    pub layer:u64,pub service:u64,pub method:str,pub literal_bits:Option<u64>,pub unit_id:str,
++    pub need:Option<NestedNeedPlan>=.None
++}
++pub struct NestedCapturePlan { pub scope:u64,pub ordinal:u64,pub layer:u64,pub service:u64 }
++pub struct NestedGrantPlan {
++    pub provider_item:u64,pub layer:u64,pub service:u64,pub ordinal:u64,pub path:std.json.Value,
++    pub capture:Option<NestedCapturePlan>=.None
++}
++pub struct NestedScopePlan {
++    pub at:u64,pub parent:Option<u64>,pub body:u64,pub grants:Vec<NestedGrantPlan>
++}
++pub struct NestedCallPlan {
++    pub at:u64,pub scope:u64,pub ordinal:u64,pub layer:u64,pub service:u64,pub method:str,pub compiler_op:u64
++}
++pub struct NestedProvidePlan {
++    pub root:u64,pub scopes:Vec<NestedScopePlan>,pub calls:Vec<NestedCallPlan>,pub layers:Vec<NestedLayerPlan>
++}
++priv struct NestedLayerInfo {
++    plan:NestedLayerPlan,header:std.json.Value,service_header:std.json.Value,row:std.json.Value,
++    need_header:Option<std.json.Value>=.None
++}
++priv fn np_source_path(s:heme_b2r_wire.SurfaceReport,i:u64,depth:u64)->Option<str>{
++    if depth>16u64 || i>=s.expressions.len(){return .None}
++    let e=s.expressions[i]
++    if e.kind=="path" && e.children.len()==0 && e.name!=""{return .Some(e.name.clone())}
++    if e.kind=="field" && e.children.len()==1 && e.name!=""{
++        let base=np_source_path(s,e.children[0],depth+1u64)??return .None
++        let name=e.name
++        return .Some("$base.$name")
++    }
++    .None
++}
++priv fn np_layer(s:heme_b2r_wire.SurfaceReport,normal:std.json.Value,closed:std.json.Value,di:u64)->Option<NestedLayerInfo>{
++    if di>=s.declarations.len(){return .None}
++    let d=s.declarations[di]
++    if d.kind!="layer" || !lp_decl_plain(d) || d.layer_forward is .Some(_) || d.layer_services.len()!=1 ||
++       d.member_ids.len()!=1 || d.root is .Some(_){return .None}
++    let hl=lp_header(normal,s.file,d)??return .None
++    let services=lp_list(hl,"services")??return .None
++    let routes=lp_list(hl,"routes")??return .None
++    if services.len()!=1 || routes.len()!=1 || !lp_empty(hl,"state") || !lp_empty(hl,"cleanups") ||
++       !lp_null(hl,"layer_self_ty") || jnum(hl,"ambient_caps")!=.Some(0u64){return .None}
++    let route=routes[0].clone()
++    if jstr(route,"kind")!="written" || lp_bool(route,"has_requires")!=.Some(false) ||
++       jnum(route,"body") is .None || jnum(route,"member") is .None || !lp_null(route,"need") || !lp_null(route,"target"){return .None}
++    let svc:Option<u64>=.None;let service_header:Option<std.json.Value>=.None
++    for sd in s.declarations{
++        if sd.kind!="service"{continue}
++        let h=lp_header(normal,s.file,sd)??return .None
++        if !lp_contract_path(services[0],h){continue}
++        if svc is .Some(_){return .None}
++        svc=.Some(sd.id);service_header=.Some(h)
++    }
++    let si=svc??return .None;let hs=service_header??return .None
++    let service=s.declarations[si]
++    let st=lp_type_name(s,.Some(d.layer_services[0]))??return .None
++    if !lp_decl_plain(service) || service.service_shareable || service.service_default_layer is .Some(_) || service.member_ids.len()!=1 ||
++       !(st==service.name || st==full_name(service)) || lp_bool(hs,"foreign")!=.Some(false) ||
++       lp_bool(hs,"service_shareable")!=.Some(false) || jnum(hs,"capability")!=.Some(0u64) || !lp_empty(hs,"default_ops"){return .None}
++    let ops=lp_list(hs,"ops")??return .None
++    if ops.len()!=1 || service.member_ids[0]>=s.members.len() || d.member_ids[0]>=s.members.len(){return .None}
++    let op=ops[0];let sig=s.members[service.member_ids[0]];let member=s.members[d.member_ids[0]]
++    let method=member.name
++    if !lp_decl_plain(sig) || !lp_decl_plain(member) || sig.kind!="sig" || member.kind!="fn" ||
++       sig.root is .Some(_) || sig.name!=method || jstr(op,"name")!=method ||
++       lp_type_name(s,sig.ret)!=.Some("u64") || lp_type_name(s,member.ret)!=.Some("u64") ||
++       !lp_typed(op,"result","u64") || !lp_empty(op,"params") || !lp_empty(op,"fails") || !lp_empty(op,"from_rows") ||
++       !lp_empty(op,"defaults") || !lp_null(op,"symbol") || !lp_null(op,"variadic_from") ||
++       jnum(op,"ptr_params")!=.Some(0u64) || lp_bool(op,"private_op")!=.Some(false) || jnum(op,"target_mask")!=.Some(255u64){return .None}
++    let body=member.root??return .None
++    let lit=lp_tail(s,.Some(body))??return .None
++    let literal=s.expressions[lit]
++    if literal.kind!="lit" || literal.children.len()!=0 || !literal.text.ends_with("u64") || literal.text.len()<=3{return .None}
++    let digits=literal.text[0..literal.text.len()-3]
++    for i in 0..digits.len(){if !std.text.is_ascii_digit(digits.byte(i)){return .None}}
++    let bits=(try std.num.parse_u64(digits)).ok()??return .None
++    let typed:Option<std.json.Value>=.None
++    let member_index=jnum(route,"member")??return .None
++    let exprs=lp_list(normal,"expressions")??return .None
++    let owner=full_name(d)
++    for r in exprs{
++        if jstr(r,"file")!=s.file || jstr(r,"caller")!=owner || jstr(r,"phase")!="typed" ||
++           jstr(r,"body")!="$owner#op:$member_index" || jstr(r,"kind")!="literal" ||
++           jnum(r,"start")!=.Some(literal.start) || jnum(r,"end")!=.Some(literal.end){continue}
++        if typed is .Some(_) || jstr(r,"status")!="exact" || jstr(r,"ty")!="u64" || jnum(r,"literal_bits")!=.Some(bits) ||
++           jnum(r,"expr_id") is .None || jnum(r,"op")!=.Some(0u64) || lp_bool(r,"traps")!=.Some(false) ||
++           !lp_empty(r,"args"){return .None}
++        typed=.Some(r.clone())
++    }
++    let typed_literal=typed??return .None
++    let layer_row=lp_instance(closed,s.file,hl,"checked_layer_op")??return .None
++    let p=lp_get(layer_row,"layer_proof")??return .None
++    let lreq=lp_get(p,"request_key")??return .None
++    let cap=lp_get(layer_row,"capture_observation")??return .None
++    let effects=lp_get(p,"effects")??return .None
++    let access_count=jnum(p,"access_checked_unit_bytes")??return .None
++    if jstr(lreq,"canonical_id")!=jstr(layer_row,"unit_id") || jnum(lreq,"op")!=jnum(p,"flat_op") ||
++       jstr(p,"conversion_eligibility")!="proof_only" || jnum(p,"ambient_caps")!=.Some(0u64) ||
++       !lp_empty(p,"layer_needs") || !lp_empty(p,"layer_fails") ||
++       lp_bool(effects,"deterministic")!=.Some(true) || jnum(effects,"host_reach")!=.Some(0u64) ||
++       lp_bool(effects,"may_interrupt")!=.Some(false) ||
++       access_count==0 || access_count>1048576u64 || jstr(p,"access_checked_unit_hex").len()!=access_count*2u64 ||
++       !lp_hash_packed(p,"access_checked_unit_hex","access_checked_unit_sha256") ||
++       !lp_equal(cap,p,"access_checked_unit_sha256"){return .None}
++    if !lp_source_proof(p,hl) || !lp_null(layer_row,"proof") || !lp_null(layer_row,"plain_proof") ||
++       jstr(layer_row,"reason")!="checked_layer_op" || jstr(layer_row,"layer_reason")!="checked_layer_op" ||
++       jstr(p,"analysis_kind")!="layer_written_op" || jnum(p,"source_start")!=.Some(member.start) ||
++       jnum(p,"source_end")!=.Some(member.end) || jstr(p,"source_member_name")!=method ||
++       jstr(p,"service_op_name")!=method || jstr(p,"layer_contract_sig_hash")!=jstr(hl,"sig_hash") ||
++       jnum(p,"source_member")!=jnum(route,"member") || jnum(p,"source_body")!=jnum(route,"body") ||
++       jnum(p,"flat_op")!=.Some(0u64) || jnum(p,"source_body_start")!=.Some(s.expressions[body].start) ||
++       jnum(p,"source_body_end")!=.Some(s.expressions[body].end) ||
++       !lp_digest(jstr(p,"access_checked_unit_sha256")) || !lp_digest(jstr(p,"access_cfg_sha256")) ||
++       !lp_contract_path(lp_get(p,"service_path")??return .None,hs) || !lp_empty(p,"calls") ||
++       !lp_link(closed,layer_row,lp_get(p,"calls")??return .None){return .None}
++    let owned=lp_get(p,"ownership")??return .None
++    if jnum(p,"op_count")!=.Some(1u64) || jnum(p,"block_count")!=.Some(1u64) || jnum(p,"temp_count")!=.Some(1u64) ||
++       jnum(p,"use_count")!=.Some(0u64) || jnum(p,"release_count")!=.Some(0u64) ||
++       !lp_empty(owned,"loans") || !lp_empty(owned,"drops"){return .None}
++    let v=lp_get(p,"literal_return")??return .None
++    if jstr(v,"ty")!="u64" || lp_bool(v,"traps")!=.Some(false) || jnum(v,"block")!=.Some(0u64) ||
++       jnum(v,"op")!=.Some(0u64) || jnum(v,"start")!=.Some(literal.start) || jnum(v,"end")!=.Some(literal.end) ||
++       jnum(v,"result_temp")!=.Some(0u64) || jnum(v,"return_temp")!=.Some(0u64) ||
++       jnum(v,"expr_id") is .None || jnum(v,"ty_id") is .None{return .None}
++    let actual_bits=jnum(v,"bits")??return .None
++    if actual_bits!=bits || jnum(v,"expr_id")!=jnum(typed_literal,"expr_id") ||
++       jnum(v,"op")!=jnum(typed_literal,"op"){return .None}
++    .Some(NestedLayerInfo{plan:NestedLayerPlan{layer:di,service:si,method:method.clone(),literal_bits:.Some(bits),unit_id:jstr(layer_row,"unit_id")},header:hl,service_header:hs,row:layer_row})
++}
++priv fn np_full_link_inventory(doc:std.json.Value,selected_units:Set<str>)->bool{
++    let products=lp_list(doc,"link_products")??return false
++    if products.len()<selected_units.len() || products.len()>65536u64{return false}
++    let keys=Map.new<str,str>()
++    let units=Set.new<str>()
++    let selected=0u64
++    for i in 0..products.len(){
++        let row=products[i].clone()
++        let key=lp_product_key(row)??return false
++        let unit=jstr(row,"unit_id")
++        let is_selected=selected_units.contains(unit)
++        // This first same-source pure case admits only actual source-backed
++        // symbol products and complete .Calls on the observed Linux target.
++        if jnum(row,"row_index")!=.Some(i) || keys.contains(key) || !lp_digest(unit) ||
++           !units.insert(unit.clone()) || jstr(row,"link_unit_kind")!="symbol" ||
++           !lp_digest(jstr(row,"link_unit_hash")) || jstr(row,"calls_status")!="ready" ||
++           !lp_digest(jstr(row,"calls_sha256")) || lp_bool(row,"selected_source_def")!=.Some(is_selected) ||
++           jstr(row,"source_origin")!="local" || !valid_relative(jstr(row,"source_file")) ||
++           jstr(row,"owner")=="" || jstr(row,"source_pkg")=="" || jstr(row,"source_label")==""{return false}
++        let calls=lp_get(row,"calls")??return false
++        if lp_calls_sha(calls)!=.Some(jstr(row,"calls_sha256")){return false}
++        let _=keys.insert(key,unit)
++        if is_selected{selected+=1u64}
++    }
++    if selected!=selected_units.len(){return false}
++    // Actual x86_64 Linux inventory: close_target_mask uses bit 1.
++    // Inactive platform targets may be absent; a present identity must
++    // always bind the same unit. No active edge can reference a missing row.
++    for row in products{
++        let calls=lp_list(row,"calls")??return false
++        for call in calls{
++            let key=lp_product_key(call)??return false
++            let unit=jstr(call,"unit_id")
++            let target_mask=jnum(call,"target_mask")??return false
++            if !lp_digest(unit) || target_mask==0u64 || target_mask>255u64{return false}
++            if keys.get_cloned(key) is .Some(actual){
++                if actual!=unit{return false}
++            }else{
++                if (target_mask & 1u64)!=0u64{return false}
++            }
++        }
++    }
++    true
++}
++
++priv fn np_scalar_graph(normal:std.json.Value,file:str,who:str,cp:std.json.Value)->bool{
++    let gs=lp_list(normal,"place_graphs")??return false
++    let hit:Option<std.json.Value>=.None
++    for g in gs{
++        if jstr(g,"file")!=file || jstr(g,"caller")!=who || jstr(g,"phase")!="checked" || jstr(g,"body")!="$who#cfg"{continue}
++        if hit is .Some(_){return false}
++        hit=.Some(g.clone())
++    }
++    let g=hit??return false;let c=lp_get(cp,"place_graph")??return false
++    if lp_bool(g,"facts_complete")!=.Some(true) || lp_bool(c,"facts_complete")!=.Some(true) || jstr(c,"phase")!="plain_checked" ||
++       jstr(c,"file")!=file || jstr(c,"caller")!=who || jnum(g,"block_count")!=.Some(1u64){return false}
++    for k in ["local_count","temp_count","block_count","type_count","op_count","path_count","place_count","use_count"]{
++        if !lp_equal(g,c,k){return false}
++    }
++    let count=jnum(g,"local_count")??return false
++    if count>64u64 || jnum(g,"path_count")!=.Some(count) || jnum(g,"place_count")!=.Some(count) ||
++       jnum(g,"use_count")!=.Some(count) || jnum(cp,"release_count")!=.Some(count) ||
++       !lp_equal(g,c,"paths") || !lp_equal(g,c,"uses") || !lp_equal(g,c,"transfers"){return false}
++    let locals=lp_list(g,"locals")??return false;let cl=lp_list(c,"locals")??return false
++    let places=lp_list(g,"places")??return false;let cpl=lp_list(c,"places")??return false
++    let paths=lp_list(g,"paths")??return false;let uses=lp_list(g,"uses")??return false
++    if locals.len()!=count || cl.len()!=count || places.len()!=count || cpl.len()!=count || paths.len()!=count || uses.len()!=count{return false}
++    for i in 0..count{
++        let a=locals[i];let b=cl[i];let p=places[i];let q=cpl[i];let path=paths[i];let u=uses[i]
++        if jnum(a,"id")!=.Some(i) || jnum(b,"id")!=.Some(i) || jstr(a,"ty")!="u64" || !lp_null(b,"ty") ||
++           jstr(a,"mode")!="view" || jstr(a,"role")!="user" || jstr(a,"name")=="" || !lp_null(a,"pattern_exit") ||
++           jstr(p,"ty")!="u64" || !lp_null(q,"ty") || jnum(path,"id")!=.Some(i) || jnum(p,"id")!=.Some(i) ||
++           jnum(path,"root_id")!=.Some(i) || jnum(p,"root_id")!=.Some(i) ||
++           jstr(path,"root_kind")!="local" || jstr(p,"root_kind")!="local" || !lp_empty(path,"steps") || !lp_empty(p,"steps") ||
++           !lp_null(path,"up") || !lp_null(p,"up") || jnum(p,"path_id")!=.Some(i) || jnum(u,"id")!=.Some(i) ||
++           jnum(u,"place")!=.Some(i) || jstr(u,"how")!="value" || jstr(u,"release")!="copy" ||
++           jnum(u,"acquire_op") is .None || jnum(u,"acquire_op")!=jnum(u,"consumer_op"){return false}
++        for k in ["id","pres_local","name","type_id","mode","role","pattern_exit"]{if !lp_equal(a,b,k){return false}}
++        for k in ["id","root_kind","root_id","steps","type_id","path_id","up"]{if !lp_equal(p,q,k){return false}}
++    }
++    let transfers=lp_list(g,"transfers")??return false
++    let fill=Set.new<u64>();let read=Set.new<u64>()
++    if transfers.len()!=count*2u64{return false}
++    for t in transfers{
++        if jstr(t,"kind")=="fill"{
++            let at=jnum(t,"target_place")??return false
++            if at>=count || !fill.insert(at) || jnum(t,"source_temp") is .None{return false}
++        }else if jstr(t,"kind")=="read"{
++            let at=jnum(t,"use_id")??return false
++            if at>=count || !read.insert(at) || jnum(t,"result_temp") is .None || jnum(t,"op")!=jnum(uses[at],"acquire_op"){return false}
++        }else{return false}
++    }
++    fill.len()==count && read.len()==count
++}
++priv fn np_op(normal:std.json.Value,file:str,who:str,op:u64,phase:str)->Option<std.json.Value>{
++    let rows=lp_list(normal,"expressions")??return .None
++    let hit:Option<std.json.Value>=.None
++    for r in rows{
++        if jstr(r,"file")!=file || jstr(r,"caller")!=who || jstr(r,"body")!="$who#cfg" ||
++           jstr(r,"phase")!=phase || jnum(r,"op")!=.Some(op){continue}
++        if hit is .Some(_){return .None}
++        hit=.Some(r.clone())
++    }
++    hit
++}
++priv fn np_root_ops(normal:std.json.Value,file:str,who:str,cp:std.json.Value)->Option<Vec<std.json.Value>>{
++    let ops=lp_list(cp,"operations")??return .None
++    if ops.len()>4096u64 || jnum(cp,"op_count")!=.Some(ops.len()){return .None}
++    let all=lp_list(normal,"expressions")??return .None
++    let typed_count=0u64;let checked_count=0u64
++    for r in all{
++        if jstr(r,"file")!=file || jstr(r,"caller")!=who || jstr(r,"body")!="$who#cfg" || jnum(r,"op") is .None{continue}
++        if jstr(r,"phase")=="typed"{typed_count+=1u64}else if jstr(r,"phase")=="checked"{checked_count+=1u64}
++    }
++    if typed_count!=ops.len() || checked_count!=ops.len(){return .None}
++    let rows:Vec<std.json.Value>=[]
++    for i in 0..ops.len(){
++        let a=np_op(normal,file,who,i,"typed")??return .None
++        let b=np_op(normal,file,who,i,"checked")??return .None
++        let o=ops[i]
++        if jnum(o,"op")!=.Some(i){return .None}
++        for k in ["op","expr_id","start","end"]{if !lp_equal(a,b,k) || !lp_equal(b,o,k){return .None}}
++        for k in ["kind","ty","operator","traps"]{if !lp_equal(a,b,k){return .None}}
++        let kind=jstr(b,"kind")
++        if kind=="call"{
++            if jstr(o,"kind")!="call"{return .None}
++        }else{
++            if jstr(o,"kind")!="other"{return .None}
++            if kind=="binary"{
++                if jstr(b,"ty")!="u64" || !(jstr(b,"operator")=="Mul" || jstr(b,"operator")=="Add") ||
++                   lp_bool(b,"traps")!=.Some(true){return .None}
++            }else if kind=="literal" || kind=="read"{
++                if jstr(b,"ty")!="u64"{return .None}
++            }else if !(kind=="fill" || kind=="scope_end"){return .None}
++        }
++        rows.push(b)
++    }
++    .Some(rows)
++}
++priv fn np_source_op(rows:Vec<std.json.Value>,e:heme_b2r_wire.ExprRow,kind:str)->Option<std.json.Value>{
++    let hit:Option<std.json.Value>=.None
++    for r in rows{
++        if jstr(r,"kind")!=kind || jnum(r,"start")!=.Some(e.start) || jnum(r,"end")!=.Some(e.end){continue}
++        if hit is .Some(_){return .None}
++        hit=.Some(r.clone())
++    }
++    hit
++}
++priv fn np_evidence_path(normal:std.json.Value,file:str,who:str,call:std.json.Value,phase:str)->Option<std.json.Value>{
++    let es=lp_list(call,"evidence")??return .None
++    if es.len()!=1{return .None}
++    let id=jnum(es[0],"id")??return .None
++    let graphs=lp_list(normal,"evidence_graphs")??return .None
++    let hit:Option<std.json.Value>=.None
++    for g in graphs{
++        if jstr(g,"file")!=file || jstr(g,"caller")!=who || jstr(g,"phase")!=phase || jstr(g,"body")!="$who#cfg"{continue}
++        let rows=lp_list(g,"rows")??return .None
++        for r in rows{
++            if jnum(r,"id")!=.Some(id){continue}
++            if hit is .Some(_){return .None}
++            hit=lp_get(r,"path")
++        }
++    }
++    hit
++}
++priv fn np_scope(s:heme_b2r_wire.SurfaceReport,normal:std.json.Value,who:str,cp:std.json.Value,
++                 layers:Vec<NestedLayerInfo>,e:heme_b2r_wire.ExprRow,parent:Option<u64>)->Option<NestedScopePlan>{
++    if e.children.len()<2 || e.children.len()>17u64 || e.modes.len()!=e.children.len()-1u64 ||
++       e.tail is .Some(_) || e.fields.len()!=0 || e.types.len()!=0{return .None}
++    let body=e.children[0]
++    if body>=s.expressions.len() || s.expressions[body].kind!="block" || s.expressions[body].end!=e.end{return .None}
++    let checks=lp_list(normal,"provide_checks")??return .None
++    let hit:Option<std.json.Value>=.None
++    for r in checks{
++        if jstr(r,"file")!=s.file || jstr(r,"caller")!=who || jnum(r,"start")!=.Some(e.start) || jnum(r,"end")!=.Some(e.end){continue}
++        if hit is .Some(_) || lp_bool(r,"is_parallel")!=.Some(false) || lp_bool(r,"in_nested_body")!=.Some(false) ||
++           lp_bool(r,"is_test")!=.Some(false) || lp_bool(r,"external")!=.Some(false) || lp_bool(r,"in_plain_fn")!=.Some(false) ||
++           lp_bool(r,"entry_allowed")!=.Some(true) || lp_bool(r,"has_pkg")!=.Some(true) || jnum(r,"test_caps")!=.Some(0u64) ||
++           !lp_null(r,"cap_clamp") || !lp_empty(r,"outer"){return .None}
++        hit=.Some(r.clone())
++    }
++    let check=hit??return .None;let paths=lp_list(check,"layers")??return .None
++    if paths.len()!=e.modes.len(){return .None}
++    let grants:Vec<NestedGrantPlan>=[];let services=Set.new<u64>()
++    for i in 0..paths.len(){
++        if e.modes[i]!="view"{return .None}
++        let item=e.children[i+1u64]
++        if item>=s.expressions.len(){return .None}
++        let pe=s.expressions[item]
++        if pe.start<e.start || pe.end>=s.expressions[body].start{return .None}
++        let path=lp_get(paths[i],"path")??return .None
++        if jstr(paths[i],"ffi")!="none" || jstr(paths[i],"via_layer")!="" || jstr(paths[i],"via_service")!=""{return .None}
++        let info:Option<NestedLayerInfo>=.None
++        for l in layers{
++            if !lp_contract_path(path,l.header){continue}
++            if info is .Some(_){return .None}
++            info=.Some(l.clone())
++        }
++        let l=info??return .None
++        let name=np_source_path(s,item,0u64)??return .None
++        let d=s.declarations[l.plan.layer]
++        let slots=lp_list(path,"slots")??return .None
++        if !(name==d.name || name==full_name(d)) || slots.len()!=1 ||
++           !lp_slot_target(cp,slots[0].as_u64()??return .None,l.header) || !services.insert(l.plan.service){return .None}
++        grants.push(NestedGrantPlan{provider_item:item,layer:l.plan.layer,service:l.plan.service,ordinal:i,path:path.clone()})
++    }
++    .Some(NestedScopePlan{at:e.id,parent,body,grants})
++}
++priv fn np_call(s:heme_b2r_wire.SurfaceReport,normal:std.json.Value,who:str,cp:std.json.Value,
++                layers:Vec<NestedLayerInfo>,scopes:Vec<NestedScopePlan>,active:Vec<u64>,e:heme_b2r_wire.ExprRow)->Option<NestedCallPlan>{
++    if e.kind!="dotcall" || e.children.len()!=1 || e.types.len()!=0 || e.modes.len()!=0 || active.len()==0{return .None}
++    let info:Option<NestedLayerInfo>=.None;let typed:Option<std.json.Value>=.None;let checked:Option<std.json.Value>=.None
++    for l in layers{
++        let a=lp_call(normal,s.file,who,e,l.service_header,l.header,"typed",l.need_header)
++        let b=lp_call(normal,s.file,who,e,l.service_header,l.header,"checked",l.need_header)
++        if a is .Some(x) && b is .Some(y){
++            if info is .Some(_){return .None}
++            info=.Some(l.clone());typed=.Some(x.clone());checked=.Some(y.clone())
++        }
++    }
++    let l=info??return .None;let t=typed??return .None;let c=checked??return .None
++    let service=s.declarations[l.plan.service]
++    let written=lp_path_expr(s,e.children[0])??return .None
++    if e.name!=l.plan.method || !(written==service.name || written==full_name(service)){return .None}
++    for k in ["body","start","end","expr_id","op","slot","member","result_temp","evidence"]{if !lp_equal(t,c,k){return .None}}
++    let op=jnum(c,"op")??return .None;let slot=jnum(c,"slot")??return .None
++    let ops=lp_list(cp,"operations")??return .None
++    if op>=ops.len() || !lp_slot_target(cp,slot,l.service_header){return .None}
++    let o=ops[op]
++    if jstr(o,"kind")!="call" || jstr(o,"callee_kind")!="member_of_slot" || jnum(o,"callee_member")!=.Some(0u64) ||
++       jnum(o,"callee_slot")!=.Some(slot) || !lp_equal(c,o,"expr_id") || !lp_equal(c,o,"result_temp") ||
++       !lp_empty(o,"args") || jnum(o,"start")!=.Some(e.start) || jnum(o,"end")!=.Some(e.end){return .None}
++    let tp=np_evidence_path(normal,s.file,who,t,"typed")??return .None
++    let path=np_evidence_path(normal,s.file,who,c,"checked")??return .None
++    if std.json.encode(tp)!=std.json.encode(path){return .None}
++    let chosen:Option<NestedCallPlan>=.None
++    for at in active{
++        for sc in scopes{
++            if sc.at!=at{continue}
++            for g in sc.grants{
++                if std.json.encode(g.path)!=std.json.encode(path){continue}
++                if chosen is .Some(_) || g.layer!=l.plan.layer || g.service!=l.plan.service{return .None}
++                chosen=.Some(NestedCallPlan{at:e.id,scope:sc.at,ordinal:g.ordinal,layer:g.layer,service:g.service,
++                    method:l.plan.method.clone(),compiler_op:op})
++            }
++        }
++    }
++    chosen
++}
++/// Resolve the actual scalar value expression represented by a lexical
++/// provide/block wrapper. No source evaluator or constant folding.
++priv fn np_value_op(s:heme_b2r_wire.SurfaceReport,ops:Vec<std.json.Value>,id:u64,depth:u64)->Option<std.json.Value>{
++    if depth>32u64 || id>=s.expressions.len(){return .None}
++    let e=s.expressions[id]
++    if e.kind=="provide" && e.children.len()>0{return np_value_op(s,ops,e.children[0],depth+1u64)}
++    if e.kind=="block" && e.children.len()==0{return np_value_op(s,ops,e.tail??return .None,depth+1u64)}
++    let kind=match e.kind{"dotcall"=>"call","binary"=>"binary","path"=>"read","lit"=>"literal",_=>""}
++    if kind==""{return .None}
++    np_source_op(ops,e,kind)
++}
++priv fn np_local(cp:std.json.Value,name:str)->Option<u64>{
++    let g=lp_get(cp,"place_graph")??return .None
++    let locals=lp_list(g,"locals")??return .None
++    let hit:Option<u64>=.None
++    for row in locals{
++        if jstr(row,"name")!=name{continue}
++        if hit is .Some(_){return .None}
++        hit=jnum(row,"id")
++    }
++    hit
++}
++priv fn np_let_fill(s:heme_b2r_wire.SurfaceReport,cp:std.json.Value,ops:Vec<std.json.Value>,e:heme_b2r_wire.ExprRow)->Option<u64>{
++    let local=np_local(cp,e.name)??return .None
++    let value=np_value_op(s,ops,e.children[0],0u64)??return .None
++    let found:Option<u64>=.None
++    for o in ops{
++        if jstr(o,"kind")!="fill" || jnum(o,"target_place")!=.Some(local){continue}
++        let args=lp_list(o,"args")??return .None
++        if found is .Some(_) || args.len()!=1 || jstr(args[0],"ty")!="u64" ||
++           jnum(args[0],"temp")!=jnum(value,"result_temp") || jnum(value,"result_temp") is .None ||
++           !lp_equal(o,value,"start") || !lp_equal(o,value,"end"){return .None}
++        found=jnum(o,"op")
++    }
++    found
++}
++priv fn np_walk(s:heme_b2r_wire.SurfaceReport,normal:std.json.Value,who:str,cp:std.json.Value,
++                layers:Vec<NestedLayerInfo>,ops:Vec<std.json.Value>,id:u64,active:Vec<u64>,
++                mut scopes:Vec<NestedScopePlan>,mut calls:Vec<NestedCallPlan>,mut visited:Set<u64>,mut scalar_ops:Set<u64>,depth:u64)->bool{
++    if depth>128u64 || id>=s.expressions.len() || !visited.insert(id){return false}
++    let e=s.expressions[id]
++    if e.id!=id{return false}
++    if e.kind=="provide"{
++        let parent:Option<u64>=if active.len()==0{.None}else{.Some(active[active.len()-1u64])}
++        let sc=np_scope(s,normal,who,cp,layers,e,parent)??return false
++        let next=active.clone();next.push(id)
++        let body=sc.body
++        scopes.push(sc)
++        return np_walk(s,normal,who,cp,layers,ops,body,next,mut scopes,mut calls,mut visited,mut scalar_ops,depth+1u64)
++    }
++    if e.kind=="dotcall"{
++        let call=np_call(s,normal,who,cp,layers,scopes.clone(),active,e)??return false
++        if !scalar_ops.insert(call.compiler_op){return false}
++        calls.push(call)
++        return true
++    }
++    if e.kind=="binary"{
++        if e.children.len()!=2 || !(e.text=="+" || e.text=="*"){return false}
++        let op=np_source_op(ops,e,"binary")??return false
++        let expected=if e.text=="+"{"Add"}else{"Mul"}
++        if jstr(op,"operator")!=expected || !scalar_ops.insert(jnum(op,"op")??return false){return false}
++        let args=lp_list(op,"args")??return false
++        if args.len()!=2{return false}
++        for i in 0..2u64{
++            let value=np_value_op(s,ops,e.children[i],0u64)??return false
++            if jstr(args[i],"ty")!="u64" || jnum(value,"result_temp") is .None ||
++               jnum(args[i],"temp")!=jnum(value,"result_temp"){return false}
++        }
++    }else if e.kind=="lit"{
++        if !e.text.ends_with("u64") || e.text.len()<=3 || e.children.len()!=0{return false}
++        let digits=e.text[0..e.text.len()-3]
++        for i in 0..digits.len(){if !std.text.is_ascii_digit(digits.byte(i)){return false}}
++        let bits=(try std.num.parse_u64(digits)).ok()??return false
++        let op=np_source_op(ops,e,"literal")??return false
++        if jnum(op,"literal_bits")!=.Some(bits) || !scalar_ops.insert(jnum(op,"op")??return false){return false}
++    }else if e.kind=="path"{
++        let op=np_source_op(ops,e,"read")??return false
++        let local=np_local(cp,e.name)??return false
++        let args=lp_list(op,"args")??return false
++        if e.children.len()!=0 || args.len()!=1 || jstr(args[0],"ty")!="u64" || jstr(args[0],"mode")!="view" ||
++           jstr(args[0],"release")!="copy" || jnum(args[0],"place")!=.Some(local) || jnum(args[0],"local")!=.Some(local) ||
++           !scalar_ops.insert(jnum(op,"op")??return false){return false}
++    }else if e.kind=="let"{
++        if e.children.len()!=2 || e.name=="" || e.tail is .Some(_) || e.pat is .Some(_) ||
++           e.types.len()!=0 || e.modes.len()!=0{return false}
++        let fill=np_let_fill(s,cp,ops,e)??return false
++        if !scalar_ops.insert(fill){return false}
++    }else if e.kind=="block"{
++        if e.children.len()!=0 || e.tail is .None{return false}
++    }else{return false}
++    for child in e.children{
++        if !np_walk(s,normal,who,cp,layers,ops,child,active,mut scopes,mut calls,mut visited,mut scalar_ops,depth+1u64){return false}
++    }
++    if e.tail is .Some(t){if !np_walk(s,normal,who,cp,layers,ops,t,active,mut scopes,mut calls,mut visited,mut scalar_ops,depth+1u64){return false}}
++    true
++}
++/// Source-pinned narrow Pack reader for the first transitive written op. It
++/// refuses unrecognized graph shapes rather than interpreting arbitrary bytes.
++/// Blood c3b7430d compiler/link/instances.blood: close_evidence, close_method,
++/// instance_env_canonical; link/inst_cfg.blood: instance_proofs; cfg/cfg.blood.
++/// R3b prepends ExporterSourceValue/Condition. No source name/value hardcoding.
++priv fn tp_uint(raw:Vec<u8>,start:u64)->Option<(u64,u64)>{
++    let n=0u64;let at=start
++    for j in 0..10u64{
++        if at>=raw.len(){return .None}
++        let b=raw[at].to_u64();at+=1u64
++        if j==9u64 && b>1u64{return .None}
++        n=n|((b&127u64)<<(j*7u64))
++        if b<128u64{
++            if j>0u64 && b==0u64{return .None}
++            return .Some((n,at))
++        }
++    }
++    .None
++}
++priv fn tp_skip_hash(raw:Vec<u8>,start:u64)->Option<u64>{
++    let at=start
++    for _ in 0..4u64{let (_,next)=tp_uint(raw,at)??return .None;at=next}
++    .Some(at)
++}
++priv fn tp_at(raw:Vec<u8>,at:u64,expected:Vec<u8>)->bool{
++    if at>raw.len() || expected.len()>raw.len()-at{return false}
++    for i in 0..expected.len(){if raw[at+i]!=expected[i]{return false}}
++    true
++}
++priv fn tp_append(mut out:Vec<u8>,bytes:Vec<u8>){for b in bytes{out.push(b)}}
++priv fn tp_header_tail(service_slot:u64,opened:bool)->Vec<u8>{
++    // ret TyId1, no params, default overflow/no inline flags. Abstract Access
++    // template declares one need; specialized checked graph has none.
++    let out:Vec<u8>=[1,0,0,0,0,0,0]
++    if opened{tp_append(mut out,[1,1]);lp_varint(mut out,service_slot);out.push(0u8)}else{out.push(0u8)}
++    // fails,budget,holes,group,export,target,signal,features,linear,from,self,
++    // adapter,publish,lifted,fork. Exactly two types Unit and unsigned Int64.
++    tp_append(mut out,[0,0,0,0,0,255,0,0,0,0,0,0,0,0,0,2,0,3,0,64])
++    out
++}
++priv fn tp_single_call_cfg(raw:Vec<u8>,service_slot:u64,provider_slot:Option<u64>)->bool{
++    // R3b exporter metadata: one source value (expr0,value0,body0,Ty1,
++    // expected Ty1), zero conditions. These are the actual typed op checks.
++    let prefix:Vec<u8>=[1,0,0,0,1,1,1,1,0]
++    if !tp_at(raw,0u64,prefix){return false}
++    let at=tp_skip_hash(raw,prefix.len())??return false
++    let out=tp_header_tail(service_slot,provider_slot is .None)
++    // locals0, evidence1. Exact Bound(0,0) in the Access template, or
++    // exact instantiated Impl(slot, no args/inner) in the specialized graph.
++    tp_append(mut out,[0,1])
++    if provider_slot is .Some(slot){tp_append(mut out,[1,1]);lp_varint(mut out,slot);tp_append(mut out,[0,0,0])}
++    else{tp_append(mut out,[0,0,0])}
++    // closure0,entry0,blocks1,ops=[0],Return(temp0),no loop,term span Some0,
++    // no block parameters/edge arguments.
++    tp_append(mut out,[0,0,1,1,0,4,0,0,1,0,0,0])
++    // operations1, Call(dst0, Callee.Op(service_slot,member0), args0,
++    // type_args0,evidence=[0],conventions0).
++    tp_append(mut out,[1,4,0,3]);lp_varint(mut out,service_slot)
++    tp_append(mut out,[0,0,0,1,0,0])
++    // spans=[Some0], temps=[Ty1], all remaining graph tables empty.
++    tp_append(mut out,[1,1,0,1,1,0,0,0,0,0,0,0])
++    at+out.len()==raw.len() && tp_at(raw,at,out)
++}
++priv fn tp_closed_method_facts(p:std.json.Value)->bool{
++    let raw=(try std.enc.hex_decode_vec(jstr(p,"facts_hex"))).ok()??return false
++    let at=tp_skip_hash(raw,0u64)??return false
++    // Exact FactsSig: no params/reads/changes, singleton empty result origin,
++    // total=false (not promoted), deterministic=true, worker_sync=false,
++    // zero host/interrupt/unshared/arg/crossing records; all ownership empty;
++    // complete=true. Never use an abstract Access summary as closed purity.
++    let tail:Vec<u8>=[0,0,1,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1]
++    at+tail.len()==raw.len() && tp_at(raw,at,tail)
++}
++priv fn tp_template_access(p:std.json.Value,layer:std.json.Value,service:std.json.Value,need:std.json.Value)->bool{
++    let raw=(try std.enc.hex_decode_vec(jstr(p,"access_checked_unit_hex"))).ok()??return false
++    // Solved Access, empty analysis, exact source definition, ImplOps one
++    // packed Cfg body. Packed length is read canonically, never a searched blob.
++    let prefix:Vec<u8>=[0,0]
++    lp_varint(mut prefix,jnum(layer,"id_hi")??return false);lp_varint(mut prefix,jnum(layer,"id_lo")??return false)
++    if !lp_pack_hash(mut prefix,jstr(layer,"def_hash")){return false}
++    tp_append(mut prefix,[2,1])
++    if !tp_at(raw,0u64,prefix){return false}
++    let (size,start)=tp_uint(raw,prefix.len())??return false
++    if size==0u64 || start>raw.len() || size>raw.len()-start{return false}
++    let body:Vec<u8>=[]
++    for i in start..(start+size){body.push(raw[i])}
++    if std.enc.hex_32(std.crypto.sha256(body.view_of()))!=jstr(p,"access_cfg_sha256") || !tp_single_call_cfg(body,1u64,.None){return false}
++    // Unique slot lineages service then need, no route override or spliced
++    // body, presence of actual abstract FactsSig summary.
++    let slots:Vec<u8>=[2,1]
++    lp_varint(mut slots,jnum(service,"id_hi")??return false);lp_varint(mut slots,jnum(service,"id_lo")??return false)
++    slots.push(1u8);lp_varint(mut slots,jnum(need,"id_hi")??return false);lp_varint(mut slots,jnum(need,"id_lo")??return false)
++    tp_append(mut slots,[0,1,0,1])
++    let end=start+size
++    if !tp_at(raw,end,slots){return false}
++    let at=tp_skip_hash(raw,end+slots.len())??return false
++    // Exact abstract summary total=false/deterministic=false/worker_sync=true;
++    // no host/crossing/interrupt, deferred/for-caller/handoff/spliced all none.
++    let tail:Vec<u8>=[0,0,1,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0]
++    at+tail.len()==raw.len() && tp_at(raw,at,tail)
++}
++priv fn tp_bound_key(k:std.json.Value,layer:std.json.Value,provider:std.json.Value,expected_unit:str)->bool{
++    if !lp_key(k,layer) || jnum(k,"op")!=.Some(0u64) || lp_bool(k,"is_plain")!=.Some(false) ||
++       jnum(k,"type_count")!=.Some(0u64) || jstr(k,"types_hex")!="00" || jstr(k,"canonical_id")!=expected_unit{return false}
++    let defs=lp_list(k,"defs")??return false;let impls=lp_list(k,"impls")??return false;let bounds=lp_list(k,"bounds")??return false
++    if defs.len()!=1 || impls.len()!=1 || bounds.len()!=1{return false}
++    let d=defs[0];let subject=lp_get(d,"subject")??return false
++    if lp_bool(d,"verified_contract")!=.Some(true) || jstr(d,"kind")!="layer" || jstr(subject,"kind")!="definition" ||
++       jnum(subject,"hi")!=jnum(provider,"id_hi") || jnum(subject,"lo")!=jnum(provider,"id_lo") ||
++       jstr(subject,"name")!=jstr(provider,"caller") || jstr(d,"sig_hash")!=jstr(provider,"sig_hash") ||
++       !lp_null(subject,"parent") || !lp_null(subject,"ordinal") || jnum(impls[0],"def")!=.Some(0u64) ||
++       !lp_empty(impls[0],"args") || !lp_empty(impls[0],"inner") || std.json.encode(bounds[0])!="[0]"{return false}
++    // CanonInstKey def, op.Some0, Types.empty, defs=[provider], sigs=[actual
++    // provider signature], args.empty, impls=[ClosedImpl(0,[],[])], bounds=[[0]].
++    let prefix:Vec<u8>=[0]
++    lp_varint(mut prefix,jnum(layer,"id_hi")??return false);lp_varint(mut prefix,jnum(layer,"id_lo")??return false)
++    tp_append(mut prefix,[1,0,0,1,0])
++    lp_varint(mut prefix,jnum(provider,"id_hi")??return false);lp_varint(mut prefix,jnum(provider,"id_lo")??return false)
++    let packed=prefix.clone();packed.push(1u8)
++    if !lp_pack_hash(mut packed,jstr(provider,"sig_hash")){return false}
++    let tail:Vec<u8>=[0,1,0,0,0,1,1,0]
++    tp_append(mut packed,tail.clone());tp_append(mut prefix,tail)
++    if std.enc.hex_str(packed.view_of())!=jstr(k,"packed_hex") || std.enc.hex_str(prefix.view_of())!=jstr(k,"key_bytes_hex"){return false}
++    // Compiler link/instances exact domain-separated canonical lineage ID;
++    // the separate signature-bearing Pack binds the dependency interface.
++    let cv=std.hash.derive_key_cv_short("b2.inst.lineage.v1")
++    std.enc.hex_32(std.hash.blake3_derive_key_from_cv(cv,prefix.view_of()))==expected_unit
++}
++
++priv fn tp_evidence_rows(normal:std.json.Value,file:str,who:str,body:str,phase:str)->Option<Vec<std.json.Value>>{
++    let hit:Option<Vec<std.json.Value>>=.None
++    for g in lp_list(normal,"evidence_graphs")??return .None{
++        if jstr(g,"file")!=file || jstr(g,"caller")!=who || jstr(g,"body")!=body || jstr(g,"phase")!=phase{continue}
++        if hit is .Some(_){return .None}
++        hit=lp_list(g,"rows")
++    }
++    hit
++}
++priv fn tp_result_op(s:heme_b2r_wire.SurfaceReport,ops:Vec<std.json.Value>,id:u64,depth:u64)->Option<std.json.Value>{
++    if depth>32u64 || id>=s.expressions.len(){return .None}
++    let e=s.expressions[id]
++    if e.kind=="block"{return tp_result_op(s,ops,e.tail??return .None,depth+1u64)}
++    if e.kind=="let" && e.children.len()==2{return tp_result_op(s,ops,e.children[1],depth+1u64)}
++    if e.kind=="provide" && e.children.len()>0{return tp_result_op(s,ops,e.children[0],depth+1u64)}
++    np_value_op(s,ops,id,0u64)
++}
++/// Bind the root's actual serialized Evidence.Impl DAG and each Call's exact
++/// EvidenceId to the same normal checked projection. The whole supported
++/// scalar graph is reconstructed; no matching/searching an arbitrary blob.
++priv fn tp_root_graph(s:heme_b2r_wire.SurfaceReport,normal:std.json.Value,who:str,cp:std.json.Value,
++                     ops:Vec<std.json.Value>,root_expr:u64)->bool{
++    let raw=(try std.enc.hex_decode_vec(jstr(cp,"cfg_hex"))).ok()??return false
++    let (source_count,source_at)=tp_uint(raw,0u64)??return false
++    if source_count==0u64 || source_count>4096u64{return false}
++    let at=source_at
++    // Read canonical exporter-only value IDs/optional u64 type projections.
++    for _ in 0..source_count{
++        for _ in 0..3u64{let (n,next)=tp_uint(raw,at)??return false;if n>4294967295u64{return false};at=next}
++        if !tp_at(raw,at,[1,1]){return false};at+=2u64
++        if tp_at(raw,at,[0]){at+=1u64}else{if !tp_at(raw,at,[1,1]){return false};at+=2u64}
++    }
++    // No source condition, then the actual graph header hash and pure header.
++    if !tp_at(raw,at,[0]){return false};at+=1u64
++    at=tp_skip_hash(raw,at)??return false
++    let bytes=tp_header_tail(0u64,false)
++    let graph=lp_get(cp,"place_graph")??return false
++    let n=jnum(graph,"local_count")??return false
++    if n>64u64{return false}
++    let locals=lp_list(graph,"locals")??return false
++    let places=lp_list(graph,"places")??return false
++    let paths=lp_list(graph,"paths")??return false
++    let uses=lp_list(graph,"uses")??return false
++    if locals.len()!=n || places.len()!=n || paths.len()!=n || uses.len()!=n{return false}
++    lp_varint(mut bytes,n)
++    for i in 0..n{
++        let l=locals[i]
++        if jnum(l,"id")!=.Some(i) || jnum(l,"type_id")!=.Some(1u64) || jstr(l,"mode")!="view" ||
++           jstr(l,"role")!="user" || !lp_null(l,"pattern_exit") || jnum(l,"pres_local")!=.Some(i){return false}
++        tp_append(mut bytes,[1,0,0,1]);lp_varint(mut bytes,i)
++    }
++    let rows=tp_evidence_rows(normal,s.file,who,"$who#cfg","checked")??return false
++    let typed=tp_evidence_rows(normal,s.file,who,"$who#cfg","typed")??return false
++    if rows.len()==0u64 || rows.len()>4096u64 || rows.len()!=typed.len(){return false}
++    lp_varint(mut bytes,rows.len())
++    for i in 0..rows.len(){
++        let r=rows[i];if std.json.encode(r)!=std.json.encode(typed[i]) || jnum(r,"id")!=.Some(i) ||
++           jstr(r,"kind")!="impl" || !lp_null(r,"parameter") || !lp_null(r,"bound") || !lp_empty(r,"type_args"){return false}
++        let path=lp_get(r,"path")??return false;let slots=lp_list(path,"slots")??return false
++        if slots.len()!=1 || jstr(path,"status")!="exact" || lp_bool(path,"forwarded")!=.Some(false){return false}
++        tp_append(mut bytes,[1,1]);lp_varint(mut bytes,slots[0].as_u64()??return false)
++        tp_append(mut bytes,[0,0]) // forwarded=false, type args empty
++        let inner=lp_list(r,"inner")??return false
++        if inner.len()>1{return false}
++        lp_varint(mut bytes,inner.len())
++        for it in inner{let child=it.as_u64()??return false;if child>=i{return false};lp_varint(mut bytes,child)}
++    }
++    // No closures; entry block0, single block containing all dense ops.
++    tp_append(mut bytes,[0,0,1]);lp_varint(mut bytes,ops.len())
++    for i in 0..ops.len(){lp_varint(mut bytes,i)}
++    let ret=tp_result_op(s,ops,root_expr,0u64)??return false
++    bytes.push(4u8);lp_varint(mut bytes,jnum(ret,"result_temp")??return false)
++    tp_append(mut bytes,[0,1]) // loop_head=None, term_span=Some(actual ExprId)
++    if !tp_at(raw,at,bytes){return false};at+=bytes.len()
++    let (term_expr,next)=tp_uint(raw,at)??return false
++    if term_expr>4294967295u64{return false};at=next
++    let tail:Vec<u8>=[0,0] // no block params/edge args
++    lp_varint(mut tail,ops.len())
++    if !tp_at(raw,at,tail){return false};at+=tail.len()
++    let closed=Set.new<u64>()
++    for op in ops{
++        let kind=jstr(op,"kind");let seq:Vec<u8>=[]
++        if kind=="call"{
++            let es=lp_list(op,"evidence")??return false
++            if es.len()!=1 || jnum(op,"member")!=.Some(0u64){return false}
++            let eid=jnum(es[0],"id")??return false
++            if eid>=rows.len(){return false}
++            tp_append(mut seq,[4]);lp_varint(mut seq,jnum(op,"result_temp")??return false)
++            seq.push(3u8);lp_varint(mut seq,jnum(op,"slot")??return false)
++            tp_append(mut seq,[0,0,0,1]);lp_varint(mut seq,eid);seq.push(0u8)
++        }else if kind=="fill" || kind=="read"{
++            let args=lp_list(op,"args")??return false;if args.len()!=1{return false}
++            if kind=="fill"{seq.push(1u8);lp_varint(mut seq,jnum(op,"target_place")??return false);lp_varint(mut seq,jnum(args[0],"temp")??return false)}
++            else{seq.push(0u8);lp_varint(mut seq,jnum(op,"result_temp")??return false);lp_varint(mut seq,jnum(args[0],"use_id")??return false)}
++        }else if kind=="literal" || kind=="binary"{
++            seq.push(6u8);lp_varint(mut seq,jnum(op,"result_temp")??return false)
++            if kind=="literal"{seq.push(1u8);lp_varint(mut seq,jnum(op,"literal_bits")??return false);tp_append(mut seq,[0,0])}
++            else{
++                let operator=jstr(op,"operator");if !(operator=="Add" || operator=="Mul"){return false}
++                tp_append(mut seq,[5,if operator=="Add"{0u8}else{2u8},2])
++                let args=lp_list(op,"args")??return false;if args.len()!=2{return false}
++                for arg in args{seq.push(1u8);lp_varint(mut seq,jnum(arg,"temp")??return false)}
++                seq.push(1u8) // actual checked trapping arithmetic
++            }
++        }else if kind=="scope_end"{
++            if !tp_at(raw,at,[11,1]){return false};at+=2u64
++            let (local,after)=tp_uint(raw,at)??return false
++            if local>=n || !closed.insert(local){return false};at=after
++            continue
++        }else{return false}
++        if !tp_at(raw,at,seq){return false};at+=seq.len()
++    }
++    if closed.len()!=n{return false}
++    let end:Vec<u8>=[]
++    lp_varint(mut end,ops.len())
++    for op in ops{let eid=jnum(op,"expr_id")??return false;end.push(1u8);lp_varint(mut end,eid)}
++    let temps=jnum(cp,"temp_count")??return false
++    if temps>4096u64{return false}
++    lp_varint(mut end,temps);for _ in 0..temps{end.push(1u8)}
++    // Exactly the scalar local place/path graph already checked by np_scalar_graph.
++    lp_varint(mut end,n)
++    for i in 0..n{end.push(0u8);lp_varint(mut end,i);tp_append(mut end,[0,1]);lp_varint(mut end,i);end.push(0u8)}
++    lp_varint(mut end,n)
++    for i in 0..n{end.push(0u8);lp_varint(mut end,i);tp_append(mut end,[0,0])}
++    lp_varint(mut end,n)
++    for i in 0..n{lp_varint(mut end,i);end.push(3u8);lp_varint(mut end,jnum(uses[i],"acquire_op")??return false)}
++    tp_append(mut end,[0,0,0,0]) // block_calls/spliced/capture facts/suppressed calls
++    if at+end.len()!=raw.len() || !tp_at(raw,at,end){return false}
++    // Actual root FactsSig is conservative deterministic=false. Retain this
++    // fact; do not promote it to true. No host/interrupt and exact scalar
++    // complete graph plus exact identified callees are the separate narrow
++    // structural gate. No general inferred effect eligibility.
++    let facts=(try std.enc.hex_decode_vec(jstr(cp,"facts_hex"))).ok()??return false
++    let off=tp_skip_hash(facts,0u64)??return false
++    let suffix:Vec<u8>=[0,0,1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0]
++    lp_varint(mut suffix,n);for _ in 0..n{suffix.push(1u8)} // releases Copy
++    tp_append(mut suffix,[0,0,0,0,0,1])
++    off+suffix.len()==facts.len() && tp_at(facts,off,suffix)
++}
++
++priv fn tp_layer(s:heme_b2r_wire.SurfaceReport,normal:std.json.Value,closed:std.json.Value,di:u64)->Option<NestedLayerInfo>{
++    if di>=s.declarations.len(){return .None}
++    let d=s.declarations[di]
++    if d.kind!="layer" || !lp_decl_plain(d,true) || !d.has_needs || d.layer_forward is .Some(_) || d.layer_services.len()!=1 ||
++       d.member_ids.len()!=1 || d.root is .Some(_){return .None}
++    let hl=lp_header(normal,s.file,d,true)??return .None
++    let services=lp_list(hl,"services")??return .None
++    let routes=lp_list(hl,"routes")??return .None
++    if services.len()!=1 || routes.len()!=1 || !lp_empty(hl,"state") || !lp_empty(hl,"cleanups") ||
++       !lp_null(hl,"layer_self_ty") || jnum(hl,"ambient_caps")!=.Some(0u64){return .None}
++    let route=routes[0].clone()
++    if jstr(route,"kind")!="written" || lp_bool(route,"has_requires")!=.Some(false) ||
++       jnum(route,"body") is .None || jnum(route,"member") is .None || !lp_null(route,"need") || !lp_null(route,"target"){return .None}
++    let svc:Option<u64>=.None;let service_header:Option<std.json.Value>=.None
++    for sd in s.declarations{
++        if sd.kind!="service"{continue}
++        let h=lp_header(normal,s.file,sd)??return .None
++        if !lp_contract_path(services[0],h){continue}
++        if svc is .Some(_){return .None}
++        svc=.Some(sd.id);service_header=.Some(h)
++    }
++    let si=svc??return .None;let hs=service_header??return .None
++    let service=s.declarations[si]
++    let st=lp_type_name(s,.Some(d.layer_services[0]))??return .None
++    if !lp_decl_plain(service) || service.service_shareable || service.service_default_layer is .Some(_) || service.member_ids.len()!=1 ||
++       !(st==service.name || st==full_name(service)) || lp_bool(hs,"foreign")!=.Some(false) ||
++       lp_bool(hs,"service_shareable")!=.Some(false) || jnum(hs,"capability")!=.Some(0u64) || !lp_empty(hs,"default_ops"){return .None}
++    let ops=lp_list(hs,"ops")??return .None
++    if ops.len()!=1 || service.member_ids[0]>=s.members.len() || d.member_ids[0]>=s.members.len(){return .None}
++    let op=ops[0];let sig=s.members[service.member_ids[0]];let member=s.members[d.member_ids[0]]
++    let method=member.name
++    if !lp_decl_plain(sig) || !lp_decl_plain(member) || sig.kind!="sig" || member.kind!="fn" ||
++       sig.root is .Some(_) || sig.name!=method || jstr(op,"name")!=method ||
++       lp_type_name(s,sig.ret)!=.Some("u64") || lp_type_name(s,member.ret)!=.Some("u64") ||
++       !lp_typed(op,"result","u64") || !lp_empty(op,"params") || !lp_empty(op,"fails") || !lp_empty(op,"from_rows") ||
++       !lp_empty(op,"defaults") || !lp_null(op,"symbol") || !lp_null(op,"variadic_from") ||
++       jnum(op,"ptr_params")!=.Some(0u64) || lp_bool(op,"private_op")!=.Some(false) || jnum(op,"target_mask")!=.Some(255u64){return .None}
++    let need_types=d.needs_types.clone()??return .None
++    let needs=lp_list(hl,"needs")??return .None
++    if needs.len()!=1 || need_types.len()!=1 || std.json.encode(lp_get(needs[0],"slots")??return .None)!="[1]" ||
++       std.json.encode(lp_get(services[0],"slots")??return .None)!="[0]"{return .None}
++    let need_contract:Option<std.json.Value>=.None;let need_decl:Option<u64>=.None
++    for nd in s.declarations{
++        if nd.kind!="service"{continue}
++        let h=lp_header(normal,s.file,nd)??return .None
++        if !lp_contract_path(needs[0],h){continue}
++        if need_contract is .Some(_) || nd.id==si{return .None}
++        need_contract=.Some(h);need_decl=.Some(nd.id)
++    }
++    let nh=need_contract??return .None;let ni=need_decl??return .None;let nd=s.declarations[ni]
++    let written_need=lp_type_name(s,.Some(need_types[0]))??return .None
++    if !(written_need==nd.name || written_need==full_name(nd)){return .None}
++    let body=member.root??return .None;let call_id=lp_tail(s,.Some(body))??return .None
++    let call=s.expressions[call_id]
++    if call.kind!="dotcall" || call.children.len()!=1 || call.types.len()!=0 || call.modes.len()!=0{return .None}
++    let recv=lp_path_expr(s,call.children[0])??return .None
++    if !(recv==nd.name || recv==full_name(nd)){return .None}
++    let owner=full_name(d);let member_index=jnum(route,"member")??return .None
++    if member_index!=0u64 || jnum(route,"body")!=.Some(0u64){return .None}
++    let typed:Option<std.json.Value>=.None
++    for r in lp_list(normal,"expressions")??return .None{
++        if jstr(r,"file")!=s.file || jstr(r,"caller")!=owner || jstr(r,"body")!="$owner#op:$member_index" ||
++           jstr(r,"phase")!="typed" || jnum(r,"op") is .None{continue}
++        if typed is .Some(_) || jstr(r,"kind")!="call" || jstr(r,"status")!="exact" ||
++           jnum(r,"op")!=.Some(0u64) || jnum(r,"expr_id")!=.Some(0u64) || jnum(r,"result_temp")!=.Some(0u64) ||
++           jnum(r,"start")!=.Some(call.start) || jnum(r,"end")!=.Some(call.end) || jstr(r,"ty")!="u64" ||
++           jstr(r,"callee_kind")!="service_op" || jstr(r,"definition")!=jstr(nh,"caller") ||
++           jstr(r,"callee")!="${jstr(nh,"caller")}.${call.name}" || jnum(r,"slot")!=.Some(1u64) || jnum(r,"member")!=.Some(0u64) ||
++           !lp_empty(r,"args") || !lp_empty(r,"type_args") || !(lp_null(r,"fails") || lp_empty(r,"fails")){return .None}
++        typed=.Some(r.clone())
++    }
++    let t=typed??return .None
++    let ev=lp_list(t,"evidence")??return .None
++    if ev.len()!=1 || jnum(ev[0],"id")!=.Some(0u64) || jstr(ev[0],"kind")!="bound" || jnum(ev[0],"parameter")!=.Some(0u64) ||
++       jnum(ev[0],"bound")!=.Some(0u64) || !lp_null(ev[0],"definition") || !lp_empty(ev[0],"slot_path") ||
++       !lp_empty(ev[0],"type_args") || !lp_empty(ev[0],"inner"){return .None}
++    let graph=tp_evidence_rows(normal,s.file,owner,"$owner#op:$member_index","typed")??return .None
++    if graph.len()!=1 || jnum(graph[0],"id")!=.Some(0u64) || jstr(graph[0],"kind")!="bound" ||
++       jnum(graph[0],"parameter")!=.Some(0u64) || jnum(graph[0],"bound")!=.Some(0u64) || !lp_null(graph[0],"path") ||
++       !lp_empty(graph[0],"type_args") || !lp_empty(graph[0],"inner"){return .None}
++    let layer_row=lp_instance(closed,s.file,hl,"checked_layer_op")??return .None
++    let p=lp_get(layer_row,"layer_proof")??return .None
++    let req=lp_get(p,"request_key")??return .None;let origin=lp_get(p,"origin_key")??return .None
++    let cap=lp_get(layer_row,"capture_observation")??return .None
++    let effects=lp_get(p,"effects")??return .None
++    let access_count=jnum(p,"access_checked_unit_bytes")??return .None
++    if std.json.encode(req)!=std.json.encode(origin) || jstr(req,"canonical_id")!=jstr(layer_row,"unit_id") ||
++       jnum(req,"op")!=.Some(0u64) || jstr(p,"conversion_eligibility")!="proof_only" || jnum(p,"ambient_caps")!=.Some(0u64) ||
++       std.json.encode(lp_get(p,"layer_needs")??return .None)!=std.json.encode(lp_get(hl,"needs")??return .None){return .None}
++    if !lp_empty(p,"layer_fails") || lp_bool(effects,"deterministic")!=.Some(true) || jnum(effects,"host_reach")!=.Some(0u64) ||
++       lp_bool(effects,"may_interrupt")!=.Some(false) || access_count==0 || access_count>1048576u64 ||
++       jstr(p,"access_checked_unit_hex").len()!=access_count*2u64 ||
++       !lp_hash_packed(p,"access_checked_unit_hex","access_checked_unit_sha256") || !lp_equal(cap,p,"access_checked_unit_sha256") ||
++       !lp_source_proof(p,hl) || !lp_null(layer_row,"proof") || !lp_null(layer_row,"plain_proof") ||
++       jstr(layer_row,"reason")!="checked_layer_op" || jstr(layer_row,"layer_reason")!="checked_layer_op" ||
++       jstr(p,"analysis_kind")!="layer_written_op" || jnum(p,"source_start")!=.Some(member.start) || jnum(p,"source_end")!=.Some(member.end) ||
++       jstr(p,"source_member_name")!=method || jstr(p,"service_op_name")!=method || jstr(p,"layer_contract_sig_hash")!=jstr(hl,"sig_hash") ||
++       jnum(p,"source_member")!=.Some(0u64) || jnum(p,"source_body")!=.Some(0u64) || jnum(p,"flat_op")!=.Some(0u64) ||
++       jnum(p,"source_body_start")!=.Some(s.expressions[body].start) || jnum(p,"source_body_end")!=.Some(s.expressions[body].end) ||
++       !lp_digest(jstr(p,"access_cfg_sha256")) || !lp_contract_path(lp_get(p,"service_path")??return .None,hs) ||
++       !lp_null(p,"literal_return"){return .None}
++    let owned=lp_get(p,"ownership")??return .None
++    let pg=lp_get(p,"place_graph")??return .None
++    if jnum(p,"op_count")!=.Some(1u64) || jnum(p,"block_count")!=.Some(1u64) || jnum(p,"temp_count")!=.Some(1u64) ||
++       jnum(p,"type_count")!=.Some(2u64) || jnum(p,"use_count")!=.Some(0u64) || jnum(p,"release_count")!=.Some(0u64) ||
++       jnum(p,"place_count")!=.Some(0u64) || !lp_empty(owned,"loans") || !lp_empty(owned,"drops") ||
++       jstr(pg,"phase")!="layer_checked" || lp_bool(pg,"facts_complete")!=.Some(true) || !lp_empty(pg,"locals") ||
++       !lp_empty(pg,"paths") || !lp_empty(pg,"places") || !lp_empty(pg,"uses") || !lp_empty(pg,"transfers"){return .None}
++    let cops=lp_list(p,"operations")??return .None
++    if cops.len()!=1{return .None}
++    let o=cops[0]
++    if jnum(o,"op")!=.Some(0u64) || jstr(o,"kind")!="call" || jnum(o,"expr_id")!=.Some(0u64) ||
++       jnum(o,"start")!=.Some(call.start) || jnum(o,"end")!=.Some(call.end) || jstr(o,"callee_kind")!="member_of_slot" ||
++       jnum(o,"callee_slot")!=.Some(1u64) || jnum(o,"callee_member")!=.Some(0u64) || jnum(o,"result_temp")!=.Some(0u64) ||
++       jnum(o,"result_ty_id")!=.Some(1u64) || !lp_empty(o,"args") || !lp_slot_target(p,1u64,nh){return .None}
++    // Resolve the exact canonical closed dependency from the one recorded
++    // source-backed definition slot and actual linked call, not by service name.
++    let defs=lp_list(req,"defs")??return .None
++    if defs.len()!=1{return .None}
++    let subject=lp_get(defs[0],"subject")??return .None
++    let target:Option<NestedLayerInfo>=.None
++    for ld in s.declarations{
++        if ld.kind!="layer" || ld.has_needs || ld.id==di{continue}
++        let lh=lp_header(normal,s.file,ld)??return .None
++        if jnum(lh,"id_hi")!=jnum(subject,"hi") || jnum(lh,"id_lo")!=jnum(subject,"lo"){continue}
++        if target is .Some(_){return .None}
++        target=np_layer(s,normal,closed,ld.id)
++    }
++    let l=target??return .None
++    if l.plan.service!=ni || l.plan.method!=call.name || l.plan.literal_bits is .None || l.plan.need is .Some(_) ||
++       !tp_literal_key(l.header,l.row) || !tp_bound_key(req,hl,l.header,jstr(layer_row,"unit_id")){return .None}
++    let provider_slot:Option<u64>=.None;let slots=lp_list(p,"slots")??return .None
++    for i in 0..slots.len(){if lp_slot_target(p,i,l.header){if provider_slot is .Some(_){return .None};provider_slot=.Some(i)}}
++    let ps=provider_slot??return .None
++    let cfg=(try std.enc.hex_decode_vec(jstr(p,"cfg_hex"))).ok()??return .None
++    if !tp_single_call_cfg(cfg,1u64,.Some(ps)) || !tp_closed_method_facts(p) || !tp_template_access(p,hl,hs,nh){return .None}
++    let actual=lp_list(p,"calls")??return .None
++    if actual.len()!=1 || !lp_identity(actual[0],l.row) || !lp_equal(actual[0],l.row,"specialization") ||
++       jstr(actual[0],"unit_id")!=l.plan.unit_id || jnum(actual[0],"target_mask")!=.Some(255u64) ||
++       !lp_link(closed,layer_row,lp_get(p,"calls")??return .None){return .None}
++    .Some(NestedLayerInfo{plan:NestedLayerPlan{layer:di,service:si,method:method.clone(),literal_bits:.None,
++        unit_id:jstr(layer_row,"unit_id"),need:.Some(NestedNeedPlan{layer:l.plan.layer,service:ni,method:call.name.clone(),unit_id:l.plan.unit_id.clone()})},
++        header:hl,service_header:hs,row:layer_row,need_header:.Some(l.header.clone())})
++}
++
++/// Exact initial capture subset: one bound written provider with a single
++/// earlier same-scope literal-provider need. No aliased mutable receiver or
++/// direct call to the borrowed non-reentrant receiver while captured.
++priv fn tp_capture_scopes(normal:std.json.Value,file:str,who:str,layers:Vec<NestedLayerInfo>,
++                         scopes:Vec<NestedScopePlan>,calls:Vec<NestedCallPlan>,
++                         root_calls:Vec<std.json.Value>)->Option<Vec<NestedScopePlan>>{
++    let bound:Option<NestedLayerInfo>=.None
++    for l in layers{if l.plan.need is .Some(_){if bound is .Some(_){return .None};bound=.Some(l.clone())}}
++    let b=bound??return .None;let want=b.plan.need??return .None
++    let found=false;let all_grants=Set.new<u64>()
++    let out:Vec<NestedScopePlan>=[]
++    for scope in scopes{
++        let sc=scope.clone()
++        for i in 0..sc.grants.len(){
++            let g=sc.grants[i].clone()
++            if !all_grants.insert(g.layer) || g.capture is .Some(_){return .None}
++            if g.layer!=b.plan.layer{continue}
++            if found{return .None};found=true
++            let captured:Option<NestedGrantPlan>=.None
++            for j in 0..i{
++                let c=sc.grants[j]
++                if c.layer!=want.layer || c.service!=want.service{continue}
++                if captured is .Some(_){return .None};captured=.Some(c.clone())
++            }
++            let c=captured??return .None
++            let cap=NestedCapturePlan{scope:sc.at,ordinal:c.ordinal,layer:c.layer,service:c.service}
++            sc.grants[i].capture=.Some(cap)
++            let witnessed=false
++            for site in calls{
++                // Holding a unique Rust &mut to this checked stateless receiver
++                // may not interfere with any direct root use or sibling capture.
++                if site.layer==want.layer{return .None}
++                if site.layer!=b.plan.layer{continue}
++                if site.scope!=sc.at || site.ordinal!=g.ordinal{return .None}
++                let row=np_op(normal,file,who,site.compiler_op,"checked")??return .None
++                let ev=lp_list(row,"evidence")??return .None;if ev.len()!=1{return .None}
++                let kids=lp_list(ev[0],"inner")??return .None;if kids.len()!=1{return .None}
++                let id=kids[0].as_u64()??return .None
++                let graph=tp_evidence_rows(normal,file,who,"$who#cfg","checked")??return .None
++                if id>=graph.len() || jnum(graph[id],"id")!=.Some(id) ||
++                   std.json.encode(lp_get(graph[id],"path")??return .None)!=std.json.encode(c.path){return .None}
++                witnessed=true
++            }
++            if !witnessed{return .None}
++        }
++        out.push(sc)
++    }
++    if !found || all_grants.len()!=layers.len(){return .None}
++    // Root's actual active calls may omit a transitive-only provider. The
++    // selected closed graph consists of exactly direct root units plus the
++    // independently validated (singleton) captured provider edge. No extras.
++    let direct=Set.new<str>()
++    for site in calls{
++        let hit:Option<str>=.None
++        for l in layers{if l.plan.layer==site.layer{if hit is .Some(_){return .None};hit=.Some(l.plan.unit_id.clone())}}
++        let u=hit??return .None;let _=direct.insert(u)
++    }
++    if direct.len()!=root_calls.len() || direct.contains(want.unit_id) || !direct.contains(b.plan.unit_id){return .None}
++    for a in root_calls{
++        if !direct.contains(jstr(a,"unit_id")){return .None}
++    }
++    for l in layers{if !direct.contains(l.plan.unit_id) && l.plan.unit_id!=want.unit_id{return .None}}
++    if out.len()!=scopes.len(){return .None}
++    .Some(out)
++}
++
++priv fn tp_literal_key(layer:std.json.Value,row:std.json.Value)->bool{
++    let p=lp_get(row,"layer_proof")??return false
++    let k=lp_get(p,"request_key")??return false;let origin=lp_get(p,"origin_key")??return false
++    if std.json.encode(k)!=std.json.encode(origin) || !lp_key(k,layer) || jnum(k,"op")!=.Some(0u64) ||
++       lp_bool(k,"is_plain")!=.Some(false) || jnum(k,"type_count")!=.Some(0u64) || jstr(k,"types_hex")!="00" ||
++       !lp_empty(k,"defs") || !lp_empty(k,"impls") || !lp_empty(k,"bounds"){return false}
++    let key:Vec<u8>=[0]
++    lp_varint(mut key,jnum(layer,"id_hi")??return false);lp_varint(mut key,jnum(layer,"id_lo")??return false)
++    tp_append(mut key,[1,0,0,0]) // Some(op0), no types/defs
++    let pack=key.clone();pack.push(0u8) // no dependency sigs
++    tp_append(mut pack,[0,0,0]);tp_append(mut key,[0,0,0]) // args/impls/bounds
++    if std.enc.hex_str(pack.view_of())!=jstr(k,"packed_hex") || std.enc.hex_str(key.view_of())!=jstr(k,"key_bytes_hex") ||
++       jstr(k,"canonical_id")!=jstr(row,"unit_id"){return false}
++    let cv=std.hash.derive_key_cv_short("b2.inst.lineage.v1")
++    std.enc.hex_32(std.hash.blake3_derive_key_from_cv(cv,key.view_of()))==jstr(row,"unit_id")
++}
++
++pub fn checked_nested_local_provide(s:heme_b2r_wire.SurfaceReport,normal:std.json.Value,closed:std.json.Value,who:str,transitive:bool=false)->Option<NestedProvidePlan>{
++    let ri:Option<u64>=.None
++    for d in s.declarations{
++        if full_name(d)!=who{continue}
++        if ri is .Some(_){return .None}
++        ri=.Some(d.id)
++    }
++    let root_id=ri??return .None
++    if root_id>=s.declarations.len(){return .None}
++    let root=s.declarations[root_id]
++    if root.kind!="fn" || !lp_decl_plain(root) || root.canonical=="" || lp_type_name(s,root.ret)!=.Some("u64") || root.member_ids.len()!=0 || root.overflow_mode!="trap"{return .None}
++    let hroot=lp_header(normal,s.file,root)??return .None
++    if !lp_typed(hroot,"result","u64") || jnum(normal,"schema")!=.Some(2u64) || jnum(normal,"version")!=.Some(1u64) ||
++       jstr(normal,"source_file")!=s.file || jstr(normal,"source_sha256")!=s.source_sha256 ||
++       jstr(normal,"compiler_sha")!="c3b7430d145ebedb7248e0b92a86780d14c8c211" ||
++       jnum(closed,"schema")!=.Some(1u64) || !lp_equal(closed,normal,"compiler_sha") ||
++       jstr(closed,"proof_scope")!="closed_instance_query" || jstr(closed,"entry")!=who ||
++       jstr(closed,"target")!="x86_64-unknown-linux-gnu" || jnum(closed,"entry_hi")!=jnum(hroot,"id_hi") ||
++       jnum(closed,"entry_lo")!=jnum(hroot,"id_lo"){return .None}
++    let srcs=lp_list(closed,"source_files")??return .None
++    if srcs.len()!=1 || jstr(srcs[0],"file")!=s.file || jstr(srcs[0],"sha256")!=s.source_sha256 ||
++       jnum(srcs[0],"bytes")!=.Some(s.source_bytes){return .None}
++    let main=lp_instance(closed,s.file,hroot,"checked_plain")??return .None
++    let cp=lp_root_proof(main,hroot)??return .None
++    let owned=lp_get(cp,"ownership")??return .None
++    if jstr(cp,"analysis_kind")!="access_concrete" || jnum(cp,"source_start")!=.Some(root.start) ||
++       jnum(cp,"source_end")!=.Some(root.end) || !lp_empty(owned,"loans") || !lp_empty(owned,"drops") ||
++       !np_scalar_graph(normal,s.file,who,cp){return .None}
++    let ops=np_root_ops(normal,s.file,who,cp)??return .None
++    if transitive && !tp_root_graph(s,normal,who,cp,ops,root.root??return .None){return .None}
++    let layers:Vec<NestedLayerInfo>=[]
++    let units=Set.new<str>();let _=units.insert(jstr(main,"unit_id"))
++    for d in s.declarations{
++        if d.kind=="layer"{
++            let l=if transitive && d.has_needs{tp_layer(s,normal,closed,d.id)??return .None}else{np_layer(s,normal,closed,d.id)??return .None}
++            if !units.insert(l.plan.unit_id.clone()){return .None}
++            layers.push(l)
++        }else if !(d.kind=="service" || d.id==root_id){return .None}
++        let h=lp_header(normal,s.file,d,transitive && d.kind=="layer" && d.has_needs)??return .None
++        if !lp_selected(closed,s.file,h){return .None}
++    }
++    if layers.len()<2 || layers.len()>16u64{return .None}
++    let defs=lp_list(closed,"selected_source_defs")??return .None
++    let observations=lp_list(closed,"instances")??return .None
++    if defs.len()!=s.declarations.len() || observations.len()!=units.len(){return .None}
++    let actual=lp_list(cp,"calls")??return .None
++    if (!transitive && actual.len()!=layers.len()) || !lp_link(closed,main,lp_get(cp,"calls")??return .None){return .None}
++    let callees=Set.new<str>()
++    for a in actual{
++        let matched=false
++        for l in layers{
++            if jstr(a,"unit_id")!=l.plan.unit_id{continue}
++            if matched || !lp_identity(a,l.row) || !lp_equal(a,l.row,"specialization") || jnum(a,"target_mask")!=.Some(255u64){return .None}
++            matched=true
++        }
++        if !matched || !callees.insert(jstr(a,"unit_id")){return .None}
++    }
++    if !np_full_link_inventory(closed,units){return .None}
++    let scopes:Vec<NestedScopePlan>=[];let calls:Vec<NestedCallPlan>=[]
++    let seen=Set.new<u64>();let scalar=Set.new<u64>()
++    let no_active:Vec<u64>=[]
++    if !np_walk(s,normal,who,cp,layers,ops,root.root??return .None,no_active,mut scopes,mut calls,mut seen,mut scalar,0u64){return .None}
++    let checks=lp_list(normal,"provide_checks")??return .None
++    if scopes.len()<2 || scopes.len()!=checks.len(){return .None}
++    let call_count=0u64;let scope_ends=0u64
++    for o in ops{
++        let kind=jstr(o,"kind")
++        if kind=="call"{call_count+=1u64}
++        if kind=="scope_end"{scope_ends+=1u64;if !lp_empty(o,"args") || !lp_null(o,"ty"){return .None}}
++        if kind=="call" || kind=="binary" || kind=="literal" || kind=="read" || kind=="fill"{
++            if !scalar.contains(jnum(o,"op")??return .None){return .None}
++        }
++    }
++    let graph=lp_get(cp,"place_graph")??return .None
++    if calls.len()!=call_count || jnum(graph,"local_count")!=.Some(scope_ends){return .None}
++    if transitive{scopes=tp_capture_scopes(normal,s.file,who,layers,scopes,calls,actual)??return .None}
++    else{for l in layers{if !calls.any(|c| c.layer==l.plan.layer){return .None}}}
++    .Some(NestedProvidePlan{root:root_id,scopes,calls,layers:[l.plan.clone() for l in layers]})
++}
++pub fn rebase_nested_provide(plan:NestedProvidePlan,decls:u64,exprs:u64)->NestedProvidePlan{
++    let p=plan.clone()
++    p.root+=decls
++    for i in 0..p.scopes.len(){
++        p.scopes[i].at+=exprs;p.scopes[i].body+=exprs
++        if p.scopes[i].parent is .Some(a){p.scopes[i].parent=.Some(a+exprs)}
++        for j in 0..p.scopes[i].grants.len(){
++            p.scopes[i].grants[j].provider_item+=exprs
++            p.scopes[i].grants[j].layer+=decls;p.scopes[i].grants[j].service+=decls
++            if p.scopes[i].grants[j].capture is .Some(c){p.scopes[i].grants[j].capture=.Some(NestedCapturePlan{scope:c.scope+exprs,ordinal:c.ordinal,layer:c.layer+decls,service:c.service+decls})}
++        }
++    }
++    for i in 0..p.calls.len(){
++        p.calls[i].at+=exprs;p.calls[i].scope+=exprs
++        p.calls[i].layer+=decls;p.calls[i].service+=decls
++    }
++    for i in 0..p.layers.len(){
++        p.layers[i].layer+=decls;p.layers[i].service+=decls
++        if p.layers[i].need is .Some(n){p.layers[i].need=.Some(NestedNeedPlan{layer:n.layer+decls,service:n.service+decls,method:n.method.clone(),unit_id:n.unit_id.clone()})}
++    }
++    p
++}
+diff --git a/scripts/blood2rs/native/local_provide_tests.blood b/scripts/blood2rs/native/local_provide_tests.blood
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae320e7ac790ebeadc33bb574501b00cf23e43d4
+--- /dev/null
++++ b/scripts/blood2rs/native/local_provide_tests.blood
+@@ -0,0 +1,85 @@
++/// Actual immutable compiler output replay fixture, not a synthetic positive
++/// layer proof. Source and tool identities are documented in LOCAL_PROVIDE.md.
++namespace heme_b2r_native
++
++priv fn lp_test_facts_text()->str {"{\"version\":1,\"schema\":2,\"schema_revision\":1,\"compiler_sha\":\"c3b7430d145ebedb7248e0b92a86780d14c8c211\",\"source_file\":\"provide.blood\",\"source_sha256\":\"7164d0d56d8106dd1505b5a43f961eb5a66379516889d91c9f285c0363686066\",\"expressions\":[{\"file\":\"provide.blood\",\"caller\":\"app.One\",\"body\":\"app.One#cfg\",\"expr_id\":0,\"start\":99,\"end\":103,\"phase\":\"typed\",\"op\":null,\"kind\":\"source_expression\",\"ty\":null,\"status\":\"no_graph_op\",\"result_temp\":null,\"value_id\":null,\"value_body\":null,\"expected_ty\":null,\"args\":null,\"callee\":null,\"callee_kind\":null,\"intrinsic\":null,\"intrinsic_total\":null,\"intrinsic_deterministic\":null,\"trait_name\":null,\"member\":null,\"definition\":null,\"slot\":null,\"literal_bits\":null,\"literal_text\":null,\"operator\":null,\"traps\":null,\"target_place\":null,\"target_local\":null,\"type_args\":null,\"fails\":null,\"evidence\":null},{\"file\":\"provide.blood\",\"caller\":\"app.One\",\"body\":\"app.One#op:0\",\"expr_id\":0,\"start\":99,\"end\":103,\"phase\":\"typed\",\"op\":0,\"kind\":\"literal\",\"ty\":\"u64\",\"status\":\"exact\",\"result_temp\":0,\"value_id\":null,\"value_body\":null,\"expected_ty\":null,\"args\":[],\"callee\":null,\"callee_kind\":null,\"intrinsic\":null,\"intrinsic_total\":null,\"intrinsic_deterministic\":null,\"trait_name\":null,\"member\":null,\"definition\":null,\"slot\":null,\"literal_bits\":1,\"literal_text\":null,\"operator\":null,\"traps\":false,\"target_place\":null,\"target_local\":null,\"type_args\":null,\"fails\":null,\"evidence\":null},{\"file\":\"provide.blood\",\"caller\":\"app.One\",\"body\":\"app.One#op:0\",\"expr_id\":0,\"start\":99,\"end\":103,\"phase\":\"typed\",\"op\":null,\"kind\":\"expression_value\",\"ty\":\"u64\",\"status\":\"exact\",\"result_temp\":null,\"value_id\":0,\"value_body\":0,\"expected_ty\":\"u64\",\"args\":null,\"callee\":null,\"callee_kind\":null,\"intrinsic\":null,\"intrinsic_total\":null,\"intrinsic_deterministic\":null,\"trait_name\":null,\"member\":null,\"definition\":null,\"slot\":null,\"literal_bits\":null,\"literal_text\":null,\"operator\":null,\"traps\":null,\"target_place\":null,\"target_local\":null,\"type_args\":null,\"fails\":null,\"evidence\":null},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"expr_id\":2,\"start\":154,\"end\":167,\"phase\":\"typed\",\"op\":0,\"kind\":\"call\",\"ty\":\"u64\",\"status\":\"exact\",\"result_temp\":0,\"value_id\":null,\"value_body\":null,\"expected_ty\":null,\"args\":[],\"callee\":\"app.Counter.get\",\"callee_kind\":\"service_op\",\"intrinsic\":null,\"intrinsic_total\":null,\"intrinsic_deterministic\":null,\"trait_name\":null,\"member\":0,\"definition\":\"app.Counter\",\"slot\":1,\"literal_bits\":null,\"literal_text\":null,\"operator\":null,\"traps\":null,\"target_place\":null,\"target_local\":null,\"type_args\":[],\"fails\":null,\"evidence\":[{\"id\":0,\"kind\":\"impl\",\"parameter\":null,\"bound\":null,\"definition\":\"app.One\",\"slot_path\":[0],\"type_args\":[],\"inner\":[]}]},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"expr_id\":2,\"start\":154,\"end\":167,\"phase\":\"typed\",\"op\":null,\"kind\":\"expression_value\",\"ty\":\"u64\",\"status\":\"exact\",\"result_temp\":null,\"value_id\":0,\"value_body\":0,\"expected_ty\":\"u64\",\"args\":null,\"callee\":null,\"callee_kind\":null,\"intrinsic\":null,\"intrinsic_total\":null,\"intrinsic_deterministic\":null,\"trait_name\":null,\"member\":null,\"definition\":null,\"slot\":null,\"literal_bits\":null,\"literal_text\":null,\"operator\":null,\"traps\":null,\"target_place\":null,\"target_local\":null,\"type_args\":null,\"fails\":null,\"evidence\":null},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"expr_id\":0,\"start\":136,\"end\":169,\"phase\":\"typed\",\"op\":null,\"kind\":\"expression_value\",\"ty\":\"u64\",\"status\":\"exact\",\"result_temp\":null,\"value_id\":0,\"value_body\":0,\"expected_ty\":\"u64\",\"args\":null,\"callee\":null,\"callee_kind\":null,\"intrinsic\":null,\"intrinsic_total\":null,\"intrinsic_deterministic\":null,\"trait_name\":null,\"member\":null,\"definition\":null,\"slot\":null,\"literal_bits\":null,\"literal_text\":null,\"operator\":null,\"traps\":null,\"target_place\":null,\"target_local\":null,\"type_args\":null,\"fails\":null,\"evidence\":null},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"expr_id\":1,\"start\":146,\"end\":149,\"phase\":\"typed\",\"op\":null,\"kind\":\"source_expression\",\"ty\":null,\"status\":\"no_graph_op\",\"result_temp\":null,\"value_id\":null,\"value_body\":null,\"expected_ty\":null,\"args\":null,\"callee\":null,\"callee_kind\":null,\"intrinsic\":null,\"intrinsic_total\":null,\"intrinsic_deterministic\":null,\"trait_name\":null,\"member\":null,\"definition\":null,\"slot\":null,\"literal_bits\":null,\"literal_text\":null,\"operator\":null,\"traps\":null,\"target_place\":null,\"target_local\":null,\"type_args\":null,\"fails\":null,\"evidence\":null},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"expr_id\":3,\"start\":154,\"end\":161,\"phase\":\"typed\",\"op\":null,\"kind\":\"source_expression\",\"ty\":null,\"status\":\"no_graph_op\",\"result_temp\":null,\"value_id\":null,\"value_body\":null,\"expected_ty\":null,\"args\":null,\"callee\":null,\"callee_kind\":null,\"intrinsic\":null,\"intrinsic_total\":null,\"intrinsic_deterministic\":null,\"trait_name\":null,\"member\":null,\"definition\":null,\"slot\":null,\"literal_bits\":null,\"literal_text\":null,\"operator\":null,\"traps\":null,\"target_place\":null,\"target_local\":null,\"type_args\":null,\"fails\":null,\"evidence\":null},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"expr_id\":2,\"start\":154,\"end\":167,\"phase\":\"checked\",\"op\":0,\"kind\":\"call\",\"ty\":\"u64\",\"status\":\"exact\",\"result_temp\":0,\"value_id\":null,\"value_body\":null,\"expected_ty\":null,\"args\":[],\"callee\":\"app.Counter.get\",\"callee_kind\":\"service_op\",\"intrinsic\":null,\"intrinsic_total\":null,\"intrinsic_deterministic\":null,\"trait_name\":null,\"member\":0,\"definition\":\"app.Counter\",\"slot\":1,\"literal_bits\":null,\"literal_text\":null,\"operator\":null,\"traps\":null,\"target_place\":null,\"target_local\":null,\"type_args\":[],\"fails\":null,\"evidence\":[{\"id\":0,\"kind\":\"impl\",\"parameter\":null,\"bound\":null,\"definition\":\"app.One\",\"slot_path\":[0],\"type_args\":[],\"inner\":[]}]}],\"conditions\":[],\"declarations\":[{\"file\":\"provide.blood\",\"caller\":\"app.One\",\"body\":\"app.One#cfg\",\"phase\":\"typed\",\"kind\":\"layer\",\"start\":56,\"end\":107,\"params\":[],\"locals\":[],\"result\":\"()\",\"fails\":[],\"expression_count\":1,\"op_count\":0,\"missing_span_ops\":0},{\"file\":\"provide.blood\",\"caller\":\"app.One\",\"body\":\"app.One#op:0\",\"phase\":\"typed\",\"kind\":\"layer\",\"start\":56,\"end\":107,\"params\":[],\"locals\":[],\"result\":\"u64\",\"fails\":[],\"expression_count\":1,\"op_count\":1,\"missing_span_ops\":0},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"phase\":\"typed\",\"kind\":\"fn\",\"start\":109,\"end\":171,\"params\":[],\"locals\":[],\"result\":\"u64\",\"fails\":[],\"expression_count\":4,\"op_count\":1,\"missing_span_ops\":0},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"phase\":\"checked\",\"kind\":\"fn\",\"start\":109,\"end\":171,\"params\":[],\"locals\":[],\"result\":\"u64\",\"fails\":[],\"expression_count\":4,\"op_count\":1,\"missing_span_ops\":0}],\"references\":[{\"caller\":\"app.One\",\"name\":\"app.Counter\",\"kind\":\"service\",\"provenance\":\"contract_slot\",\"slot\":0,\"file\":\"provide.blood\",\"start\":16,\"end\":55,\"status\":\"item_anchor\"},{\"caller\":\"app.One\",\"name\":\"app.Counter\",\"kind\":\"service\",\"provenance\":\"typed_slot\",\"slot\":0,\"file\":\"provide.blood\",\"start\":16,\"end\":55,\"status\":\"item_anchor\"},{\"caller\":\"app.main\",\"name\":\"app.One\",\"kind\":\"layer\",\"provenance\":\"typed_slot\",\"slot\":0,\"file\":\"provide.blood\",\"start\":56,\"end\":107,\"status\":\"item_anchor\"},{\"caller\":\"app.main\",\"name\":\"app.Counter\",\"kind\":\"service\",\"provenance\":\"typed_slot\",\"slot\":1,\"file\":\"provide.blood\",\"start\":16,\"end\":55,\"status\":\"item_anchor\"}],\"checked_bodies\":[{\"caller\":\"app.main\",\"loans\":[],\"drops\":[]}],\"value_checked_bodies\":[],\"access_body_kinds\":[{\"file\":\"provide.blood\",\"caller\":\"app.One\",\"body\":\"app.One#cfg\",\"id_hi\":7,\"id_lo\":2,\"kind\":\"solved_impl_ops\",\"identity_match\":true,\"facts_complete\":null},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"id_hi\":7,\"id_lo\":3,\"kind\":\"solved_concrete\",\"identity_match\":true,\"facts_complete\":true}],\"contracts\":[{\"file\":\"provide.blood\",\"caller\":\"app.Counter\",\"id_hi\":7,\"id_lo\":1,\"start\":16,\"end\":55,\"kind\":\"service\",\"sig_hash\":\"7d08c9439452e6788631bad8f912c3d4e607ae23ee2149906b84d0a276b42454\",\"def_hash\":\"0700000000000000010000000000000033765f6e696c32620000000000000000\",\"generic_count\":0,\"generics\":[],\"type_count\":1,\"types_hex\":\"01030040\",\"types_sha256\":\"d457a4cb11213cc2fc75e5d4fb4bda717edaa0e451b4de9bf233d8f9fa3e24b4\",\"private_binding\":false,\"function_defaults\":[],\"has_requires\":null,\"forwards_fails\":null,\"intrinsic\":null,\"inline\":null,\"budget\":null,\"export_name\":null,\"service_shareable\":false,\"default_ops\":[],\"layer_self_ty\":null,\"params\":[],\"result\":null,\"needs\":[],\"from_rows\":[],\"fails\":[],\"services\":[],\"bundle_members\":[],\"ownership\":null,\"repr\":null,\"repr_tag\":null,\"nopad\":null,\"align\":null,\"interior_mut\":null,\"fields\":[],\"variants\":[],\"values\":[],\"foreign\":false,\"capability\":0,\"ambient_caps\":null,\"routes\":[],\"ops\":[{\"name\":\"get\",\"params\":[],\"result\":{\"id\":0,\"spell\":\"u64\"},\"fails\":[],\"symbol\":null,\"target_mask\":255,\"ptr_params\":0,\"defaults\":[],\"private_op\":false,\"variadic_from\":null,\"from_rows\":[]}],\"state\":[],\"cleanups\":[]},{\"file\":\"provide.blood\",\"caller\":\"app.One\",\"id_hi\":7,\"id_lo\":2,\"start\":56,\"end\":107,\"kind\":\"layer\",\"sig_hash\":\"817d1c272c9eff59451994b22385c5692b60f97db9d11878cc9ab123ce6729be\",\"def_hash\":\"0700000000000000020000000000000033765f6e696c32620000000000000000\",\"generic_count\":0,\"generics\":[],\"type_count\":0,\"types_hex\":\"00\",\"types_sha256\":\"6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d\",\"private_binding\":false,\"function_defaults\":[],\"has_requires\":null,\"forwards_fails\":null,\"intrinsic\":null,\"inline\":null,\"budget\":null,\"export_name\":null,\"service_shareable\":null,\"default_ops\":[],\"layer_self_ty\":null,\"params\":[],\"result\":null,\"needs\":[],\"from_rows\":[],\"fails\":[],\"services\":[{\"slots\":[0],\"forwarded\":false,\"status\":\"exact\",\"hops\":[{\"id_hi\":7,\"id_lo\":1,\"name\":\"app.Counter\",\"kind\":\"service\",\"sig_hash\":\"7d08c9439452e6788631bad8f912c3d4e607ae23ee2149906b84d0a276b42454\",\"takes_evidence\":true,\"foreign\":false,\"capability\":0}]}],\"bundle_members\":[],\"ownership\":null,\"repr\":null,\"repr_tag\":null,\"nopad\":null,\"align\":null,\"interior_mut\":null,\"fields\":[],\"variants\":[],\"values\":[],\"foreign\":null,\"capability\":null,\"ambient_caps\":0,\"routes\":[{\"kind\":\"written\",\"member\":0,\"body\":0,\"target\":null,\"need\":null,\"has_requires\":false}],\"ops\":[],\"state\":[],\"cleanups\":[]},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"id_hi\":7,\"id_lo\":3,\"start\":109,\"end\":171,\"kind\":\"fn\",\"sig_hash\":\"ada99837858875cb3074647f6e380b1b1b6ed1f89334ca53c9b7ffa833563510\",\"def_hash\":\"0700000000000000030000000000000033765f6e696c32620000000000000000\",\"generic_count\":0,\"generics\":[],\"type_count\":1,\"types_hex\":\"01030040\",\"types_sha256\":\"d457a4cb11213cc2fc75e5d4fb4bda717edaa0e451b4de9bf233d8f9fa3e24b4\",\"private_binding\":false,\"function_defaults\":[],\"has_requires\":false,\"forwards_fails\":false,\"intrinsic\":null,\"inline\":false,\"budget\":null,\"export_name\":null,\"service_shareable\":null,\"default_ops\":[],\"layer_self_ty\":null,\"params\":[],\"result\":{\"id\":0,\"spell\":\"u64\"},\"needs\":[],\"from_rows\":[],\"fails\":[],\"services\":[],\"bundle_members\":[],\"ownership\":null,\"repr\":null,\"repr_tag\":null,\"nopad\":null,\"align\":null,\"interior_mut\":null,\"fields\":[],\"variants\":[],\"values\":[],\"foreign\":null,\"capability\":null,\"ambient_caps\":null,\"routes\":[],\"ops\":[],\"state\":[],\"cleanups\":[]}],\"fallible_terms\":[],\"closure_graphs\":[],\"closure_makes\":[],\"spliced_call_sites\":[],\"open_template_proofs\":[],\"evidence_graphs\":[{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"phase\":\"typed\",\"rows\":[{\"id\":0,\"kind\":\"impl\",\"parameter\":null,\"bound\":null,\"path\":{\"slots\":[0],\"forwarded\":false,\"status\":\"exact\",\"hops\":[{\"id_hi\":7,\"id_lo\":2,\"name\":\"app.One\",\"kind\":\"layer\",\"sig_hash\":\"817d1c272c9eff59451994b22385c5692b60f97db9d11878cc9ab123ce6729be\",\"takes_evidence\":false,\"foreign\":null,\"capability\":null}]},\"type_args\":[],\"inner\":[]}]},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"phase\":\"checked\",\"rows\":[{\"id\":0,\"kind\":\"impl\",\"parameter\":null,\"bound\":null,\"path\":{\"slots\":[0],\"forwarded\":false,\"status\":\"exact\",\"hops\":[{\"id_hi\":7,\"id_lo\":2,\"name\":\"app.One\",\"kind\":\"layer\",\"sig_hash\":\"817d1c272c9eff59451994b22385c5692b60f97db9d11878cc9ab123ce6729be\",\"takes_evidence\":false,\"foreign\":null,\"capability\":null}]},\"type_args\":[],\"inner\":[]}]}],\"provide_checks\":[{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"index\":0,\"start\":136,\"end\":169,\"avail\":236671,\"ceiling\":236671,\"in_plain_fn\":false,\"is_parallel\":false,\"in_nested_body\":false,\"entry_allowed\":true,\"has_pkg\":true,\"is_test\":false,\"external\":false,\"test_caps\":0,\"cap_clamp\":null,\"layers\":[{\"path\":{\"slots\":[0],\"forwarded\":false,\"status\":\"exact\",\"hops\":[{\"id_hi\":7,\"id_lo\":2,\"name\":\"app.One\",\"kind\":\"layer\",\"sig_hash\":\"817d1c272c9eff59451994b22385c5692b60f97db9d11878cc9ab123ce6729be\",\"takes_evidence\":false,\"foreign\":null,\"capability\":null}]},\"ffi\":\"none\",\"via_layer\":\"\",\"via_service\":\"\"}],\"outer\":[]}],\"place_graphs\":[{\"file\":\"provide.blood\",\"caller\":\"app.One\",\"body\":\"app.One#cfg\",\"phase\":\"typed\",\"facts_complete\":null,\"local_count\":0,\"temp_count\":0,\"block_count\":0,\"type_count\":1,\"op_count\":0,\"path_count\":0,\"place_count\":0,\"use_count\":0,\"locals\":[],\"paths\":[],\"places\":[],\"uses\":[],\"transfers\":[]},{\"file\":\"provide.blood\",\"caller\":\"app.One\",\"body\":\"app.One#op:0\",\"phase\":\"typed\",\"facts_complete\":null,\"local_count\":0,\"temp_count\":1,\"block_count\":1,\"type_count\":2,\"op_count\":1,\"path_count\":0,\"place_count\":0,\"use_count\":0,\"locals\":[],\"paths\":[],\"places\":[],\"uses\":[],\"transfers\":[]},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"phase\":\"typed\",\"facts_complete\":null,\"local_count\":0,\"temp_count\":1,\"block_count\":1,\"type_count\":2,\"op_count\":1,\"path_count\":0,\"place_count\":0,\"use_count\":0,\"locals\":[],\"paths\":[],\"places\":[],\"uses\":[],\"transfers\":[]},{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#cfg\",\"phase\":\"checked\",\"facts_complete\":true,\"local_count\":0,\"temp_count\":1,\"block_count\":1,\"type_count\":2,\"op_count\":1,\"path_count\":0,\"place_count\":0,\"use_count\":0,\"locals\":[],\"paths\":[],\"places\":[],\"uses\":[],\"transfers\":[]}],\"calls\":[],\"bodies\":[{\"caller\":\"app.main\",\"loans\":[],\"drops\":[]}]}" }
++priv fn lp_test_syntax_text()->str {"{\"version\":1,\"file\":\"provide.blood\",\"source_sha256\":\"7164d0d56d8106dd1505b5a43f961eb5a66379516889d91c9f285c0363686066\",\"source_bytes\":172,\"declarations\":[{\"id\":0,\"kind\":\"service\",\"name\":\"Counter\",\"ns\":\"app\",\"canonical\":\"app.Counter\",\"doc_lines\":[],\"overflow_mode\":\"trap\",\"start\":16,\"end\":55,\"private_item\":false,\"root\":null,\"ret\":null,\"params\":[],\"fields\":[],\"variants\":[],\"attrs\":[],\"budget_args\":[],\"derives\":[],\"generic_count\":0,\"has_needs\":false,\"has_fails\":false,\"fails_kind\":\"\",\"fails_types\":[],\"has_contracts\":false,\"linear\":false,\"needs_types\":null,\"from_clause\":null,\"visibility\":\"public\",\"head\":16,\"name_start\":28,\"name_end\":35,\"has_param_attrs\":false,\"generic_params\":[],\"contracts\":[],\"member_ids\":[0],\"trait_ty\":null,\"for_ty\":null,\"service_shareable\":false,\"service_default_layer\":null,\"layer_services\":[],\"layer_forward\":null,\"bundle_types\":[],\"cleanup_kind\":\"\",\"extern_binding\":null,\"intrinsic_name\":null},{\"id\":1,\"kind\":\"layer\",\"name\":\"One\",\"ns\":\"app\",\"canonical\":\"app.One\",\"doc_lines\":[],\"overflow_mode\":\"trap\",\"start\":56,\"end\":107,\"private_item\":false,\"root\":null,\"ret\":null,\"params\":[],\"fields\":[],\"variants\":[],\"attrs\":[],\"budget_args\":[],\"derives\":[],\"generic_count\":0,\"has_needs\":false,\"has_fails\":false,\"fails_kind\":\"none\",\"fails_types\":[],\"has_contracts\":false,\"linear\":false,\"needs_types\":null,\"from_clause\":null,\"visibility\":\"public\",\"head\":56,\"name_start\":66,\"name_end\":69,\"has_param_attrs\":false,\"generic_params\":[],\"contracts\":[],\"member_ids\":[1],\"trait_ty\":null,\"for_ty\":null,\"service_shareable\":false,\"service_default_layer\":null,\"layer_services\":[1],\"layer_forward\":null,\"bundle_types\":[],\"cleanup_kind\":\"\",\"extern_binding\":null,\"intrinsic_name\":null},{\"id\":2,\"kind\":\"fn\",\"name\":\"main\",\"ns\":\"app\",\"canonical\":\"app.main\",\"doc_lines\":[],\"overflow_mode\":\"trap\",\"start\":109,\"end\":171,\"private_item\":false,\"root\":7,\"ret\":3,\"params\":[],\"fields\":[],\"variants\":[],\"attrs\":[],\"budget_args\":[],\"derives\":[],\"generic_count\":0,\"has_needs\":false,\"has_fails\":false,\"fails_kind\":\"none\",\"fails_types\":[],\"has_contracts\":false,\"linear\":false,\"needs_types\":null,\"from_clause\":null,\"visibility\":\"public\",\"head\":109,\"name_start\":116,\"name_end\":120,\"has_param_attrs\":false,\"generic_params\":[],\"contracts\":[],\"member_ids\":[],\"trait_ty\":null,\"for_ty\":null,\"service_shareable\":false,\"service_default_layer\":null,\"layer_services\":[],\"layer_forward\":null,\"bundle_types\":[],\"cleanup_kind\":\"\",\"extern_binding\":null,\"intrinsic_name\":null}],\"expressions\":[{\"id\":0,\"kind\":\"lit\",\"start\":99,\"end\":103,\"name\":\"\",\"text\":\"1u64\",\"children\":[],\"ty\":null,\"tail\":null,\"extra\":null,\"pat\":null,\"types\":[],\"modes\":[],\"fields\":[],\"arms\":[],\"pieces\":[],\"inits\":[],\"pass_on\":false,\"closure_params\":[],\"closure_spelling\":\"\"},{\"id\":1,\"kind\":\"block\",\"start\":97,\"end\":105,\"name\":\"\",\"text\":\"\",\"children\":[],\"ty\":null,\"tail\":0,\"extra\":null,\"pat\":null,\"types\":[],\"modes\":[],\"fields\":[],\"arms\":[],\"pieces\":[],\"inits\":[],\"pass_on\":false,\"closure_params\":[],\"closure_spelling\":\"\"},{\"id\":2,\"kind\":\"path\",\"start\":146,\"end\":149,\"name\":\"One\",\"text\":\"\",\"children\":[],\"ty\":null,\"tail\":null,\"extra\":null,\"pat\":null,\"types\":[],\"modes\":[],\"fields\":[],\"arms\":[],\"pieces\":[],\"inits\":[],\"pass_on\":false,\"closure_params\":[],\"closure_spelling\":\"\"},{\"id\":3,\"kind\":\"path\",\"start\":154,\"end\":161,\"name\":\"Counter\",\"text\":\"\",\"children\":[],\"ty\":null,\"tail\":null,\"extra\":null,\"pat\":null,\"types\":[],\"modes\":[],\"fields\":[],\"arms\":[],\"pieces\":[],\"inits\":[],\"pass_on\":false,\"closure_params\":[],\"closure_spelling\":\"\"},{\"id\":4,\"kind\":\"dotcall\",\"start\":154,\"end\":167,\"name\":\"get\",\"text\":\"\",\"children\":[3],\"ty\":null,\"tail\":null,\"extra\":null,\"pat\":null,\"types\":[],\"modes\":[],\"fields\":[],\"arms\":[],\"pieces\":[],\"inits\":[],\"pass_on\":false,\"closure_params\":[],\"closure_spelling\":\"\"},{\"id\":5,\"kind\":\"block\",\"start\":152,\"end\":169,\"name\":\"\",\"text\":\"\",\"children\":[],\"ty\":null,\"tail\":4,\"extra\":null,\"pat\":null,\"types\":[],\"modes\":[],\"fields\":[],\"arms\":[],\"pieces\":[],\"inits\":[],\"pass_on\":false,\"closure_params\":[],\"closure_spelling\":\"\"},{\"id\":6,\"kind\":\"provide\",\"start\":136,\"end\":169,\"name\":\"\",\"text\":\"\",\"children\":[5,2],\"ty\":null,\"tail\":null,\"extra\":null,\"pat\":null,\"types\":[],\"modes\":[\"view\"],\"fields\":[],\"arms\":[],\"pieces\":[],\"inits\":[],\"pass_on\":false,\"closure_params\":[],\"closure_spelling\":\"\"},{\"id\":7,\"kind\":\"block\",\"start\":130,\"end\":171,\"name\":\"\",\"text\":\"\",\"children\":[],\"ty\":null,\"tail\":6,\"extra\":null,\"pat\":null,\"types\":[],\"modes\":[],\"fields\":[],\"arms\":[],\"pieces\":[],\"inits\":[],\"pass_on\":false,\"closure_params\":[],\"closure_spelling\":\"\"}],\"types\":[{\"id\":0,\"kind\":\"path\",\"start\":50,\"end\":53,\"name\":\"u64\",\"children\":[],\"size\":null,\"callable_params\":[],\"ret\":null,\"forwards_fails\":false,\"from_clause\":null},{\"id\":1,\"kind\":\"path\",\"start\":71,\"end\":78,\"name\":\"Counter\",\"children\":[],\"size\":null,\"callable_params\":[],\"ret\":null,\"forwards_fails\":false,\"from_clause\":null},{\"id\":2,\"kind\":\"path\",\"start\":93,\"end\":96,\"name\":\"u64\",\"children\":[],\"size\":null,\"callable_params\":[],\"ret\":null,\"forwards_fails\":false,\"from_clause\":null},{\"id\":3,\"kind\":\"path\",\"start\":126,\"end\":129,\"name\":\"u64\",\"children\":[],\"size\":null,\"callable_params\":[],\"ret\":null,\"forwards_fails\":false,\"from_clause\":null}],\"patterns\":[],\"namespace_spans\":[{\"ns\":\"app\",\"start\":0,\"end\":14}],\"stage_declarations\":[{\"id\":0,\"kind\":\"service\",\"name\":\"Counter\",\"ns\":\"app\",\"canonical\":\"app.Counter\",\"start\":16,\"end\":55,\"head\":16,\"name_start\":28,\"name_end\":35,\"private_item\":false,\"is_prop\":false},{\"id\":1,\"kind\":\"layer\",\"name\":\"One\",\"ns\":\"app\",\"canonical\":\"app.One\",\"start\":56,\"end\":107,\"head\":56,\"name_start\":66,\"name_end\":69,\"private_item\":false,\"is_prop\":false},{\"id\":2,\"kind\":\"fn\",\"name\":\"main\",\"ns\":\"app\",\"canonical\":\"app.main\",\"start\":109,\"end\":171,\"head\":109,\"name_start\":116,\"name_end\":120,\"private_item\":false,\"is_prop\":false}],\"stage_calls\":[{\"id\":4,\"kind\":\"dotcall\",\"head\":3,\"start\":154,\"end\":167,\"callee_start\":154,\"callee_end\":165}],\"members\":[{\"id\":0,\"kind\":\"sig\",\"name\":\"get\",\"ns\":\"\",\"canonical\":\"\",\"doc_lines\":[],\"overflow_mode\":\"trap\",\"start\":38,\"end\":53,\"private_item\":false,\"root\":null,\"ret\":0,\"params\":[],\"fields\":[],\"variants\":[],\"attrs\":[],\"budget_args\":[],\"derives\":[],\"generic_count\":0,\"has_needs\":false,\"has_fails\":false,\"fails_kind\":\"none\",\"fails_types\":[],\"has_contracts\":false,\"linear\":false,\"needs_types\":null,\"from_clause\":null,\"visibility\":\"bare\",\"head\":38,\"name_start\":41,\"name_end\":44,\"has_param_attrs\":false,\"generic_params\":[],\"contracts\":[],\"member_ids\":[],\"trait_ty\":null,\"for_ty\":null,\"service_shareable\":false,\"service_default_layer\":null,\"layer_services\":[],\"layer_forward\":null,\"bundle_types\":[],\"cleanup_kind\":\"\",\"extern_binding\":null,\"intrinsic_name\":null},{\"id\":1,\"kind\":\"fn\",\"name\":\"get\",\"ns\":\"\",\"canonical\":\"\",\"doc_lines\":[],\"overflow_mode\":\"trap\",\"start\":81,\"end\":105,\"private_item\":false,\"root\":1,\"ret\":2,\"params\":[],\"fields\":[],\"variants\":[],\"attrs\":[],\"budget_args\":[],\"derives\":[],\"generic_count\":0,\"has_needs\":false,\"has_fails\":false,\"fails_kind\":\"none\",\"fails_types\":[],\"has_contracts\":false,\"linear\":false,\"needs_types\":null,\"from_clause\":null,\"visibility\":\"bare\",\"head\":81,\"name_start\":84,\"name_end\":87,\"has_param_attrs\":false,\"generic_params\":[],\"contracts\":[],\"member_ids\":[],\"trait_ty\":null,\"for_ty\":null,\"service_shareable\":false,\"service_default_layer\":null,\"layer_services\":[],\"layer_forward\":null,\"bundle_types\":[],\"cleanup_kind\":\"\",\"extern_binding\":null,\"intrinsic_name\":null}]}\n" }
++priv fn lp_test_surface()->Option<heme_b2r_wire.SurfaceReport>{
++    (try std.json.decode<heme_b2r_wire.SurfaceReport>(lp_test_syntax_text())).ok()
++}
++priv fn lp_test_normal(text:str)->Option<std.json.Value>{
++    (try std.json.decode<std.json.Value>(text)).ok()
++}
++priv fn lp_test_normal_refused(before:str,after:str)->bool{
++    let raw=lp_test_facts_text()
++    let changed=raw.replace(before,after)
++    if raw==changed{return false}
++    let s=lp_test_surface()??return false
++    let facts=lp_test_normal(changed)??return false
++    !local_provide_caller_evidence(s,facts,"app.main")
++}
++test "actual lexical provide normal caller evidence, not a concrete proof" {
++    let syntax=lp_test_surface()
++    let normal=lp_test_normal(lp_test_facts_text())
++    assert syntax is .Some(s) && normal is .Some(n) && local_provide_caller_evidence(s,n,"app.main")
++    assert syntax is .Some(s) && normal is .Some(n) && checked_local_provide(s,n,std.json.Value.Null,"app.main") is .None
++}
++test "local provide exact normal route negative controls" {
++    assert lp_test_normal_refused("\"definition\":\"app.One\"","\"definition\":\"app.Other\"")
++    assert lp_test_normal_refused("\"index\":0,\"start\":136,\"end\":169","\"index\":0,\"start\":137,\"end\":169")
++    assert lp_test_normal_refused("\"kind\":\"written\"","\"kind\":\"forward\"")
++    assert lp_test_normal_refused("\"literal_bits\":1","\"literal_bits\":2")
++    assert lp_test_normal_refused("\"ambient_caps\":0","\"ambient_caps\":1")
++    assert lp_test_normal_refused("\"source_sha256\":\"7164d0d56d8106dd1505b5a43f961eb5a66379516889d91c9f285c0363686066\"","\"source_sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"")
++}
++test "local provide exact original syntax negative controls" {
++    let s=lp_test_surface()
++    let n=lp_test_normal(lp_test_facts_text())
++    if s is .Some(syntax) && n is .Some(normal) {
++        let mutated=syntax.clone()
++        mutated.expressions[6].modes=["move"]
++        assert !local_provide_caller_evidence(mutated,normal,"app.main")
++        let swapped=syntax.clone()
++        swapped.expressions[6].children=[2,5]
++        assert !local_provide_caller_evidence(swapped,normal,"app.main")
++        let literal=syntax.clone()
++        literal.expressions[0].text="2u64"
++        assert !local_provide_caller_evidence(literal,normal,"app.main")
++    } else {
++        assert false
++    }
++}
++
++/// Actual R1 raw resolves the closed caller but still refuses provider op.
++priv fn lp_test_closed_text()->str {"{\"schema\":1,\"compiler_sha\":\"c3b7430d145ebedb7248e0b92a86780d14c8c211\",\"proof_scope\":\"closed_instance_query\",\"entry\":\"app.main\",\"entry_hi\":7,\"entry_lo\":3,\"target\":\"x86_64-unknown-linux-gnu\",\"source_files\":[{\"file\":\"provide.blood\",\"sha256\":\"7164d0d56d8106dd1505b5a43f961eb5a66379516889d91c9f285c0363686066\",\"bytes\":172}],\"selected_source_defs\":[{\"hi\":7,\"lo\":1,\"caller\":\"app.Counter\",\"file\":\"provide.blood\"},{\"hi\":7,\"lo\":2,\"caller\":\"app.One\",\"file\":\"provide.blood\"},{\"hi\":7,\"lo\":3,\"caller\":\"app.main\",\"file\":\"provide.blood\"}],\"instances\":[{\"id_hi\":7,\"id_lo\":3,\"caller\":\"app.main\",\"file\":\"provide.blood\",\"unit_id\":\"d324e89d1fcc1e9ae0afc6712ee705097e4fdb25307d12ff6e7bbaad1d347887\",\"link_unit_kind\":\"symbol\",\"link_unit_hash\":\"d7894836b3fec1c05834e6ddb39a4511fdab71558460bcf7641af008a0af5275\",\"specialization\":null,\"status\":\"checked_plain\",\"checked_unit_sha256\":\"c25d0ddb2c898a434a7b49bf52c80854afbdfdde6bff619072f8109ef457b560\",\"proof\":null,\"observed_origin\":{\"kind\":\"plain\",\"key\":null,\"parent\":null,\"ordinal\":null},\"capture_observation\":{\"access_kind\":\"solved_concrete\",\"access_checked_unit_sha256\":\"2f22f5b49884f174c715863476d1e11096c93466d2717987fb51a6b5d1fe0524\",\"source_hi\":7,\"source_lo\":3,\"source_def_hash\":\"0700000000000000030000000000000033765f6e696c32620000000000000000\",\"request_plain\":true,\"request_op\":null,\"lifted\":false,\"ordinary_fn\":true,\"concrete_gate\":\"access_concrete_exact\",\"reason\":\"captured_plain_concrete\"},\"reason\":\"checked_plain\",\"rev3_checked_unit_sha256\":\"88a103d331d4edbe26f012aadffd0944b07a8d5e9588c60114e1563eb542d3d7\",\"rev3_checked_unit_bytes\":260,\"checked_unit_appended_bytes\":532,\"checked_unit_appended_sha256\":\"ade19e49c7485a52f4dfb259083882b0a13c5186e360f66d8b5caf6046351db3\",\"plain_proof\":{\"source_def_hash\":\"0700000000000000030000000000000033765f6e696c32620000000000000000\",\"source_hi\":7,\"source_lo\":3,\"source_start\":109,\"source_end\":171,\"request_key\":{\"def\":{\"kind\":\"definition\",\"hash\":\"d324e89d1fcc1e9ae0afc6712ee705097e4fdb25307d12ff6e7bbaad1d347887\",\"hi\":7,\"lo\":3,\"parent\":null,\"ordinal\":null,\"name\":\"app.main\"},\"op\":null,\"canonical_id\":\"d324e89d1fcc1e9ae0afc6712ee705097e4fdb25307d12ff6e7bbaad1d347887\",\"is_plain\":true,\"packed_hex\":\"00070300000000000000\",\"packed_sha256\":\"793ea8564e70a9958ce0f1f9b102dc1d907e97b1d084773780a4f00e19522290\",\"key_bytes_hex\":\"000703000000000000\",\"key_bytes_sha256\":\"55bfc3dee71c1a41e456e1faaecbc377161a6dfdf88fb1bffd5cc9195c7ed501\",\"type_count\":0,\"types_hex\":\"00\",\"args\":[],\"defs\":[],\"impls\":[],\"bounds\":[]},\"analysis_kind\":\"access_concrete\",\"env_provenance\":\"instance_env_mapped_access_slots\",\"access_checked_unit_sha256\":\"2f22f5b49884f174c715863476d1e11096c93466d2717987fb51a6b5d1fe0524\",\"access_slot_lineages\":[{\"kind\":\"definition\",\"hash\":\"e6428e049da80a052b27e93228a57dbf611586b6bfe8325404d3178dfbc2ae5d\",\"hi\":7,\"lo\":2,\"parent\":null,\"ordinal\":null,\"name\":\"app.One\"},{\"kind\":\"definition\",\"hash\":\"336290a62b0f91264c648617cfdc62d32cefd1ee34518cac390d6676089327c9\",\"hi\":7,\"lo\":1,\"parent\":null,\"ordinal\":null,\"name\":\"app.Counter\"}],\"cfg_hex\":\"02020000010101010000000101010100ed94808481be82c4bb01d2a2be9a8eef9a838d01e7b790db909b9c86ab01a999aed1b89f8bc3b50101000000000000000000000000ff000000000000000000020003004000010101000000000000010100040000010200000104000301000000010000010102010100000000000000\",\"cfg_sha256\":\"3b4d49a24c9e85a3234115115080e0058795972fa79dafa61628bf58c10dd7ec\",\"facts_hex\":\"8dfc95a093a2dd9cec01c0c9a4b7c09093b7f90188f1a399d5e1d99255d8a98689a1a4c5cf6c00000100000100000000010000000000000000000000000001\",\"facts_sha256\":\"2594ee4ae40b3ef6b5e36e24f8906273e7c67f8741b0981b3720efd3b999e50d\",\"facts_complete\":true,\"slots\":[1,2],\"env_rows\":[{\"index\":0,\"subject\":{\"kind\":\"definition\",\"hash\":\"d324e89d1fcc1e9ae0afc6712ee705097e4fdb25307d12ff6e7bbaad1d347887\",\"hi\":7,\"lo\":3,\"parent\":null,\"ordinal\":null,\"name\":\"app.main\"},\"def_hash\":\"0700000000000000030000000000000033765f6e696c32620000000000000000\",\"sig_hash\":\"ada99837858875cb3074647f6e380b1b1b6ed1f89334ca53c9b7ffa833563510\",\"edges\":[]},{\"index\":1,\"subject\":{\"kind\":\"definition\",\"hash\":\"e6428e049da80a052b27e93228a57dbf611586b6bfe8325404d3178dfbc2ae5d\",\"hi\":7,\"lo\":2,\"parent\":null,\"ordinal\":null,\"name\":\"app.One\"},\"def_hash\":\"0700000000000000020000000000000033765f6e696c32620000000000000000\",\"sig_hash\":\"817d1c272c9eff59451994b22385c5692b60f97db9d11878cc9ab123ce6729be\",\"edges\":[2]},{\"index\":2,\"subject\":{\"kind\":\"definition\",\"hash\":\"336290a62b0f91264c648617cfdc62d32cefd1ee34518cac390d6676089327c9\",\"hi\":7,\"lo\":1,\"parent\":null,\"ordinal\":null,\"name\":\"app.Counter\"},\"def_hash\":\"0700000000000000010000000000000033765f6e696c32620000000000000000\",\"sig_hash\":\"7d08c9439452e6788631bad8f912c3d4e607ae23ee2149906b84d0a276b42454\",\"edges\":[]}],\"op_count\":1,\"block_count\":1,\"use_count\":0,\"temp_count\":1,\"place_count\":0,\"type_count\":2,\"release_count\":0,\"ownership\":{\"caller\":\"app.main\",\"loans\":[],\"drops\":[]},\"operations\":[{\"op\":0,\"kind\":\"call\",\"expr_id\":2,\"start\":154,\"end\":167,\"callee_kind\":\"member_of_slot\",\"callee_slot\":1,\"callee_member\":0,\"callee_local\":null,\"result_temp\":0,\"result_ty_id\":1,\"args\":[]}],\"place_graph\":{\"file\":\"provide.blood\",\"caller\":\"app.main\",\"body\":\"app.main#instance:d324e89d1fcc1e9ae0afc6712ee705097e4fdb25307d12ff6e7bbaad1d347887\",\"phase\":\"plain_checked\",\"facts_complete\":true,\"local_count\":0,\"temp_count\":1,\"block_count\":1,\"type_count\":2,\"op_count\":1,\"path_count\":0,\"place_count\":0,\"use_count\":0,\"locals\":[],\"paths\":[],\"places\":[],\"uses\":[],\"transfers\":[]},\"calls\":[{\"unit_id\":\"cd06ca1e0d0f33a238a276ea978d55a80aac9e35866aca6c45b862d96c27a22a\",\"id_hi\":7,\"id_lo\":2,\"specialization\":\"fe0b5355525f1d12f54748848fe85d935fe227c36ce2eeb7b7ba911e04161b0e\",\"target_mask\":255}]}},{\"id_hi\":7,\"id_lo\":2,\"caller\":\"app.One\",\"file\":\"provide.blood\",\"unit_id\":\"cd06ca1e0d0f33a238a276ea978d55a80aac9e35866aca6c45b862d96c27a22a\",\"link_unit_kind\":\"symbol\",\"link_unit_hash\":\"dcb49a9b6f32be0b79ecad2607b2c7d7f34a48ef968b8fd6e767fa51113b4e5a\",\"specialization\":\"fe0b5355525f1d12f54748848fe85d935fe227c36ce2eeb7b7ba911e04161b0e\",\"status\":\"unavailable\",\"checked_unit_sha256\":\"de5a5a75f475ff12435a8be50f344ad3fa9c8d1d70d758c6fb0ede05e887fd28\",\"proof\":null,\"observed_origin\":{\"kind\":\"instance\",\"key\":{\"def\":{\"kind\":\"definition\",\"hash\":\"e6428e049da80a052b27e93228a57dbf611586b6bfe8325404d3178dfbc2ae5d\",\"hi\":7,\"lo\":2,\"parent\":null,\"ordinal\":null,\"name\":\"app.One\"},\"op\":0,\"canonical_id\":\"cd06ca1e0d0f33a238a276ea978d55a80aac9e35866aca6c45b862d96c27a22a\",\"is_plain\":false,\"packed_hex\":\"0007020100000000000000\",\"packed_sha256\":\"dce5a8c5cb95e51bc8c528ed8bd461ea790485c64ae65fb20e138f215c2dd80e\",\"key_bytes_hex\":\"00070201000000000000\",\"key_bytes_sha256\":\"2811dafd4051136c3c6f846004adb51c2c4818fdb3aa6754c6f7519750109e3a\",\"type_count\":0,\"types_hex\":\"00\",\"args\":[],\"defs\":[],\"impls\":[],\"bounds\":[]},\"parent\":null,\"ordinal\":null},\"capture_observation\":{\"access_kind\":\"solved_impl_ops\",\"access_checked_unit_sha256\":\"448154e9f4c91a60d5df123a2d3b78494c414cfa63b5d9855d53263a39f08951\",\"source_hi\":7,\"source_lo\":2,\"source_def_hash\":\"0700000000000000020000000000000033765f6e696c32620000000000000000\",\"request_plain\":false,\"request_op\":0,\"lifted\":false,\"ordinary_fn\":false,\"concrete_gate\":\"not_concrete\",\"reason\":\"capture_op\"},\"reason\":\"capture_op\",\"rev3_checked_unit_sha256\":\"c726d783bcb86fc2e0ebbd6bf7076ad90aebf5733eb5c5bed50e7253ef0b3713\",\"rev3_checked_unit_bytes\":297,\"checked_unit_appended_bytes\":127,\"checked_unit_appended_sha256\":\"eb54f299a092567d07e8d61ffa2497c1b238788863a443e16f1921dd8b606d5f\",\"plain_proof\":null}],\"link_products\":[{\"row_index\":0,\"id_hi\":7,\"id_lo\":3,\"unit_id\":\"d324e89d1fcc1e9ae0afc6712ee705097e4fdb25307d12ff6e7bbaad1d347887\",\"link_unit_kind\":\"symbol\",\"link_unit_hash\":\"d7894836b3fec1c05834e6ddb39a4511fdab71558460bcf7641af008a0af5275\",\"specialization\":null,\"selected_source_def\":true,\"source_pkg\":\"app\",\"source_ns\":\"app\",\"source_label\":\"main\",\"source_file\":\"provide.blood\",\"source_origin\":\"local\",\"owner\":\"app.main\",\"calls_status\":\"ready\",\"calls_sha256\":\"c6be952aad4f5edb910943435e2219c86f138619d3a9217ed376c8094b977889\",\"calls\":[{\"unit_id\":\"cd06ca1e0d0f33a238a276ea978d55a80aac9e35866aca6c45b862d96c27a22a\",\"id_hi\":7,\"id_lo\":2,\"specialization\":\"fe0b5355525f1d12f54748848fe85d935fe227c36ce2eeb7b7ba911e04161b0e\",\"target_mask\":255}]},{\"row_index\":1,\"id_hi\":7,\"id_lo\":2,\"unit_id\":\"cd06ca1e0d0f33a238a276ea978d55a80aac9e35866aca6c45b862d96c27a22a\",\"link_unit_kind\":\"symbol\",\"link_unit_hash\":\"dcb49a9b6f32be0b79ecad2607b2c7d7f34a48ef968b8fd6e767fa51113b4e5a\",\"specialization\":\"fe0b5355525f1d12f54748848fe85d935fe227c36ce2eeb7b7ba911e04161b0e\",\"selected_source_def\":true,\"source_pkg\":\"app\",\"source_ns\":\"app\",\"source_label\":\"One\",\"source_file\":\"provide.blood\",\"source_origin\":\"local\",\"owner\":\"app.One\",\"calls_status\":\"ready\",\"calls_sha256\":\"6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d\",\"calls\":[]}]}\n" }
++priv fn lp_test_closed_refused(before:str,after:str)->bool{
++    let raw=lp_test_closed_text()
++    let changed=raw.replace(before,after)
++    if changed==raw{return false}
++    let syntax=lp_test_surface()??return false
++    let normal=lp_test_normal(lp_test_facts_text())??return false
++    let closed=lp_test_normal(changed)??return false
++    !local_provide_closed_caller_evidence(syntax,normal,closed,"app.main")
++}
++test "actual R1 Plain closed caller accepted but missing written layer still refuses" {
++    let syntax=lp_test_surface()
++    let normal=lp_test_normal(lp_test_facts_text())
++    let closed=lp_test_normal(lp_test_closed_text())
++    assert syntax is .Some(s) && normal is .Some(n) && closed is .Some(c) && local_provide_closed_caller_evidence(s,n,c,"app.main")
++    assert syntax is .Some(s) && normal is .Some(n) && closed is .Some(c) && checked_local_provide(s,n,c,"app.main") is .None
++}
++test "closed local provider caller and Link negative controls" {
++    assert lp_test_closed_refused("\"facts_complete\":true","\"facts_complete\":false")
++    assert lp_test_closed_refused("\"callee_slot\":1","\"callee_slot\":0")
++    assert lp_test_closed_refused("\"calls_sha256\":\"c6be952aad4f5edb910943435e2219c86f138619d3a9217ed376c8094b977889\"","\"calls_sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"")
++    assert lp_test_closed_refused("\"unit_id\":\"cd06ca1e0d0f33a238a276ea978d55a80aac9e35866aca6c45b862d96c27a22a\"","\"unit_id\":\"0000000000000000000000000000000000000000000000000000000000000000\"")
++    assert lp_test_closed_refused("\"sha256\":\"7164d0d56d8106dd1505b5a43f961eb5a66379516889d91c9f285c0363686066\"","\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"")
++}
++
++test "local provider global inventory identity and completeness negative controls" {
++    assert lp_test_closed_refused("\"row_index\":1","\"row_index\":0")
++    assert lp_test_closed_refused("\"selected_source_def\":true","\"selected_source_def\":false")
++    assert lp_test_closed_refused("\"calls_status\":\"ready\"","\"calls_status\":\"unavailable\"")
++    assert lp_test_closed_refused("\"link_unit_kind\":\"symbol\"","\"link_unit_kind\":\"unrecognized\"")
++    assert lp_test_closed_refused("\"target_mask\":255","\"target_mask\":0")
++}
+diff --git a/scripts/blood2rs/native/main.blood b/scripts/blood2rs/native/main.blood
+index 94096bb4f4e0be9a05641c58a39b5dc130618270..d10cf2e2d4dadf758bb5b7781c716809df110c2c 100644
+--- a/scripts/blood2rs/native/main.blood
++++ b/scripts/blood2rs/native/main.blood
+@@ -275,6 +275,20 @@ priv fn write_audit(path:str,work:str,semantic_reader:str,syntax_reader:str,file
+ priv fn run_manifest(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
+     let audit=args.len()>0 && args[0]=="--audit"
+     let allow_abstract=args.len()>0 && args[0]=="--abstract-manifest"
++    let local_mode=args.len()>0 && args[0]=="--local-provide-manifest"
++    let transitive_mode=args.len()>0 && args[0]=="--transitive-local-provide-manifest"
++    let nested_mode=(args.len()>0 && args[0]=="--nested-local-provide-manifest") || transitive_mode
++    let provider_mode=local_mode || nested_mode
++    let local_closed:Option<std.json.Value>=.None
++    let local_plan:Option<LocalProvidePlan>=.None
++    let nested_plan:Option<NestedProvidePlan>=.None
++    if provider_mode{
++        if args.len()<6{return invalid("usage: --local-provide-manifest, --nested-local-provide-manifest or --transitive-local-provide-manifest <manifest.json> <closed.json> <closed-sha256> <new-output.rs> <root> [root ...]")}
++        let raw=std.sys.Fs.read_text(args[2])??return invalid("cannot read closed instance report")
++        if !digest_hex(args[3]) || sha_text(raw)!=args[3]{return invalid("closed report SHA mismatch")}
++        local_closed=(try std.json.decode<std.json.Value>(raw)).ok()
++        if local_closed is .None{return invalid("closed report JSON refused")}
++    }
+     if args.len()<3 || !audit && args.len()<4 {
+         return invalid("usage: --manifest <manifest.json> <new-output.rs> <root> [root ...], or --audit <manifest.json> <new-report.json> [root ...]")
+     }
+@@ -310,19 +324,38 @@ priv fn run_manifest(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
+         let facts=(try std.json.decode<std.json.Value>(ft)).ok() ?? return invalid("facts JSON refused ${f.relative}")
+         canonicalize_surface(mut one,facts)
+         if !append_semantics(facts,one,src,syntax.source_bytes,mut sem) {return invalid("facts identity mismatch ${f.relative}")}
++        if local_mode && one.declarations.any(|d| full_name(d)==args[5]){
++            if local_plan is .Some(_){return invalid("duplicate local-provider source root")}
++            if !local_provide_caller_evidence(one,facts,args[5]){return invalid("local provide source/normal checked caller evidence refused; no Rust written")}
++            let actual=local_closed??return invalid("closed proof absent")
++            if !local_provide_closed_caller_evidence(one,facts,actual,args[5]){return invalid("local provide closed caller/Link proof missing or invalid; no Rust written")}
++            let plan=checked_local_provide(one,facts,actual,args[5])??return invalid("actual local provider checked body missing or invalid; no Rust written")
++            // Rebase actual IDs into the same merged Surface arenas.
++            plan.root+=syntax.declarations.len();plan.service+=syntax.declarations.len();plan.layer+=syntax.declarations.len()
++            plan.at+=syntax.expressions.len();plan.call+=syntax.expressions.len()
++            local_plan=.Some(plan)
++        }
++        if nested_mode && one.declarations.any(|d| full_name(d)==args[5]){
++            if nested_plan is .Some(_){return invalid("duplicate nested local-provider source root")}
++            let actual=local_closed??return invalid("closed proof absent")
++            let p=checked_nested_local_provide(one,facts,actual,args[5],transitive_mode)??return invalid("nested lexical provider source/closed scope proof refused; no Rust written")
++            nested_plan=.Some(rebase_nested_provide(p,syntax.declarations.len(),syntax.expressions.len()))
++        }
+         origins.push(SourceOrigin{file:f.relative.clone(),start:syntax.source_bytes,size:src.len()})
+         merge_surface(mut syntax,one)
+     }
+     if sem.count==0 || sem.callers.len()==0 && !(allow_abstract && sem.open_templates.len()>0) {return invalid("workspace contains no checked bodies")}
+-    let roots:Vec<str>=if audit && args.len()==3 {all_root_ids(syntax)}else{[args[i].clone() for i in 3..args.len()]}
++    if local_mode && local_plan is .None{return invalid("local-provider source proof absent; no Rust written")}
++    if nested_mode && nested_plan is .None{return invalid("nested local-provider source proof absent; no Rust written")}
++    let roots:Vec<str>=if audit && args.len()==3 {all_root_ids(syntax)}else if provider_mode{[args[i].clone() for i in 5..args.len()]}else{[args[i].clone() for i in 3..args.len()]}
+     let total=syntax.declarations.len()
+-    let result=emit_rust(syntax,sem,roots)
++    let result=if local_mode{emit_rust_with_local_provide(syntax,sem,roots,local_plan)}else if nested_mode{emit_rust_with_nested_local_provide(syntax,sem,roots,nested_plan)}else{emit_rust(syntax,sem,roots)}
+     if workspace_digest(manifest.workspace_root)!=.Some(manifest.workspace_sha256.clone()) {return invalid("workspace changed during generation")}
+     if audit {return write_audit(args[2],manifest.workspace_sha256,sem_reader,syn_reader,manifest.files.len(),total,roots,result,origins)}
+-    write_result(args[2],result,origins,allow_abstract)
++    write_result(if provider_mode{args[4].clone()}else{args[2].clone()},result,origins,allow_abstract)
+ }
+ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+-    if args.len()>0 && (args[0]=="--manifest" || args[0]=="--audit" || args[0]=="--abstract-manifest") {return run_manifest(args)}
++    if args.len()>0 && (args[0]=="--manifest" || args[0]=="--audit" || args[0]=="--abstract-manifest" || args[0]=="--local-provide-manifest" || args[0]=="--nested-local-provide-manifest" || args[0]=="--transitive-local-provide-manifest") {return run_manifest(args)}
+     if args.len()<5 {
+         return invalid("usage: blood2rs-native <source.blood> <syntax.json> <facts.json> <new-output.rs> <root> [root ...]")
+     }

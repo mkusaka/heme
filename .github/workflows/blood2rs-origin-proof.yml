@@ -34,6 +34,8 @@ jobs:
             2950616fc8f4b4081c068cc2ff5ae13333f6a68382b3e479be82f45d4183b8e2 consumer/local-provide/local-provide-consumer-v5-postimages-and-actual.json \
             6034027f775de72a90f09650de5c9020118c80ccdbbb3776ac496373fbb8ab9e consumer/local-provide/local-provide-consumer-v6-cumulative-from-v26.patch \
             eeb63d6a4e3b9b9d21e476baf42f271fa859e0c747539d673ed6afc1ecd95555 consumer/local-provide/local-provide-consumer-v6-postimages-and-actual.json \
+            b9b7ef743268f0525a44c764aaa1115028ec5f746bf0cc699141bdeea4d93db1 consumer/local-provide/local-provide-consumer-v7-cumulative-from-v26.patch \
+            fd584702d16ce5a2c36bbaa61f67565b10448747b686dfe6a220ea96946ba64c consumer/local-provide/local-provide-consumer-v7-postimages-and-actual.json \
             439d4fb427fcccb0b5f99bed312fcb256ac1b87c6cd635acf69d0423e3e31e0d consumer/multifile/enum-default-declaration.patch \
             824c648fc35db6a5e06d64129be940218ba1908e84f2bf0d6533037b09184ab6 consumer/multifile/enum-default-declaration-source-manifest.json | sha256sum -c -
           bash -n run-origin-o2-selfbuild.sh

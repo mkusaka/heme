@@ -98,9 +98,13 @@ explicit CLI/preference variants and Spotlight state plus 18 helper inputs,
 180 total assertions. The dedicated branch runtime CI executes these
 with the real locked Heme runtime; [run 53117612216](https://github.com/mkusaka/heme/actions/runs/53117612216)
 actually passed both CI jobs and the 180-check startup Rust test, with
-exact generated/test-crate hashes and real runtime artifact. No original
-Blood startup same-input runtime result is claimed yet. There is no host registration or app launch. Explicit constructor
-values are intentional; no claim of omitted-field defaults.
+exact generated/test-crate hashes and real runtime artifact. The same
+original-source 180-assertion comparison subsequently ran in pinned
+stock Blood native: 1/1 actual uncached test, tier Pure, no process,
+output, host registration or app launch. The original static proof
+also retained both compiler allocation-budget contracts (0); this is
+not a dynamic Blood allocation measurement. Explicit constructor values
+are intentional; no claim of omitted-field defaults.
 
 
 ## Actual original Blood / generated Rust same-input comparison
@@ -145,4 +149,16 @@ The separate `prepare_startup_blood_source.py` source recipe stages
 the exact startup original enum and two functions, with all constructor
 fields explicit, and the same 180 synthetic cases. This source-only
 686-file fixture and its three syntax projections were actually prepared
-successfully; no startup-original native runtime result yet.
+successfully, and the exact original source then ran natively, 1/1
+uncached Pure, matching the generated Rust's same 180 synthetic assertions.
+Independent source review SHA-256
+`0143e143980d72959d0e05f474ad0392a679b5156c477e0d7e28cf39fccc8942`;
+actual original static gate
+`43e616abef20f5fbd6b0fb01289a2fa25b13f25baa040fc5d3773ec91716ba99`;
+actual original native receipt
+`8986a623760d2d281a7f7fe5cfd4ac8be7883d750ffa9e7defdf7515c84e2e12`.
+The Rust comparison was repeated in the successful
+[run 53120660339](https://github.com/mkusaka/heme/actions/runs/53120660339).
+Original test selection, source spans, actual checked arguments and
+post-execution tier were independently verified. The original
+raw reports remain separate from this public source recipe.
