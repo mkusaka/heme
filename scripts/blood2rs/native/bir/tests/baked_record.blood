@@ -1,0 +1,10 @@
+namespace probe;
+
+struct Record { low: u8, wide: u64, high: u8 }
+
+const BAKED: Record = Record { low: 3u8, wide: 1u64 << 47u64, high: 29u8 }
+
+pub fn main() -> u8 {
+    let record = BAKED
+    if record.wide == 1u64 << 47u64 { record.low + record.high } else { 1u8 }
+}

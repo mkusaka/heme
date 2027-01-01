@@ -5,11 +5,14 @@ priv struct RustBirUnit { row: u64, label: str, blame: str, source: Option<compi
 
 priv struct RustBirWork {
     index: RustBirIndex
+    physical: Option<RustBirLayouts> = .None
     pending: Vec<u64> = []
     seen: Set<u64> = Set.new()
     call_headers: Map<u64, RustBirCallHeader> = Map.new()
     literals: Map<str, u64> = Map.new()
     literal_defs: str = ""
+    baked: Map<u64, RustBakedSymbol> = Map.new()
+    baked_text: str = ""
 }
 
 priv fn rust_bir_enqueue(mut work: RustBirWork, row: u64) {
@@ -84,22 +87,23 @@ priv fn rust_bir_type(types: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> s
 
 priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
     f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst,
-    mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition,
+    layout: Option<RustBirPlaceLayout>, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition,
 ) fails { HostRefusal } {
     let site = rust_bir_site(u, inst.origin)
     let lu = prog.units[u.row].unit
     let types = lu.unit.types
-    let ctx = RustBirPlaceCtx { f, types, site, u, origin: inst.origin }
-    if rust_bir_emit_place(mut out, ctx, inst)? { return }
-    if rust_bir_emit_sequence(mut out, mut work, ctx, inst.op)? { return }
+    let ctx = RustBirPlaceCtx { f, types, site, u, origin: inst.origin, layout }
+    if rust_bir_places_inst(mut out, ctx, inst)? { return }
+    if rust_bir_sequences_inst(mut out, mut work, prog, ctx, inst.op)? { return }
     if rust_bir_calls_inst(mut out, mut work, prog, ctx, inst.op)? { return }
+    if rust_bir_aggregate_inst(mut out, mut work, u, f, inst.op, site)? { return }
     if rust_bir_host_inst(mut out, prog.target, types, f, u, inst, mut orders, at)? { return }
     if rust_bir_scalar_inst(types, f, u, inst, site)? is .Some((dst, code)) {
         out.push("            r$dst.ptr().write($code);\n")
         return
     }
     if inst.op is .LoadConstDef { dst, def_hash } {
-        let code = rust_bir_constant(prog, work.index, lu, def_hash, site)?
+        let code = rust_bir_load_const(mut work, prog, u, lu, f.reg_types[dst.to_u64()], def_hash, site)?
         out.push("            r$dst.ptr().write($code);\n")
         return
     }
@@ -117,7 +121,8 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     if as_entry { rust_bir_entry_check(prog, f, types, site)? }
     for gap in rust_bir_fn_gaps(f) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
     rust_bir_header_cleanup(f, types, u)?
-    let ret = rust_bir_type(types, f.return_type, site)?
+    if rust_bir_ownership_gap(work, u, f) is .Some(gap) { fail HostRefusal { text: "$site: $gap" } }
+    let ret = rust_bir_frame_type(work, u, types, f.return_type, site)?
     let name = rust_bir_name(row, u.label)
     let header = rust_bir_call_header(f)
     let caller_site = header.caller_site
@@ -125,23 +130,24 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     out.push("// ${rust_bir_quote(site)}\npub(crate) fn $name(")
     for i in 0..f.params.len() {
         let p = f.params[i]
-        let ty = rust_bir_type(types, p.ty, site)?
+        let ty = rust_bir_frame_type(work, u, types, p.ty, site)?
         out.push("a$i: ${rust_bir_param_type(ty, types[p.ty.to_u64()], p.convention)}, ")
     }
     if caller_site { out.push("blood_caller: &'static str, blood_caller_expr: i32, ") }
     out.push(") -> $ret {\n")
     for i in 0..f.reg_types.len() {
-        out.push("    let r$i = rt::Slot::<${rust_bir_type(types, f.reg_types[i], site)?}>::uninit();\n")
+        out.push("    let r$i = rt::Slot::<${rust_bir_frame_type(work, u, types, f.reg_types[i], site)?}>::uninit();\n")
     }
-    rust_bir_emit_slots(mut out, f, types, site)?
+    rust_bir_emit_slots(mut out, work, u, f, types, site)?
     out.push("    let mut bb = 0u32;\n    loop { match bb {\n")
+    let layout = rust_bir_place_layout(work, row)
     let orders = compiler.RustBirAtomOrders.new()
     for b in f.blocks {
         out.push("        ${b.id} => { // ${rust_bir_quote(b.label)}\n")
         for i in 0..b.insts.len() {
             let inst = b.insts[i]
             rust_bir_emit_origin_note(mut out, u, inst.origin)
-            rust_bir_emit_inst(mut out, mut work, prog, f, u, inst, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
+            rust_bir_emit_inst(mut out, mut work, prog, f, u, inst, layout, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
         }
         match b.term {
             .Jump { target } => out.push("            bb = $target;\n")
@@ -186,12 +192,21 @@ struct RustBirResult { text: str, units: u64, modules: Vec<str> = [], coverage: 
 struct RustBirAudit { path: str, entry: str, emitted: u64, closed: u64, mode: str, view_clones: u64 = 0 }
 
 priv fn rust_bir_begin(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirWork fails { HostRefusal } {
-    RustBirWork { index: rust_bir_index(prog)? }
+    let index = rust_bir_index(prog)?
+    let physical = rust_bir_layouts(prog, index, sources)?
+    RustBirWork { index: move index, physical: .Some(move physical) }
 }
 
 priv fn rust_bir_preamble(mut out: str, mut work: RustBirWork) fails { HostRefusal } {
     out.push(RUST_BIR_PREAMBLE)
     out.push(RUST_BIR_SCALAR_HELPERS)
+    match move std.mem.take(mut work.physical) {
+        .Some(data) => {
+            rust_bir_layout_decls(mut out, mut data)?
+            work.physical = .Some(move data)
+        }
+        .None => ()
+    }
 }
 
 fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirResult fails { HostRefusal } {
@@ -217,5 +232,6 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
     let call = "$main_name(${rust_bir_host_caller(work, entry_unit)})"
     rust_bir_entry_wrapper(mut out, call, ret, name)?
     out.push(work.literal_defs)
+    out.push(work.baked_text)
     rust_bir_module_finish(move modules, move out, work.pending.len())
 }

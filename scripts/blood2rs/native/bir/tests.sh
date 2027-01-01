@@ -80,11 +80,16 @@ fixture places
 paired places 42
 fixture wide_view
 paired wide_view 4
-fixture sequence_headers
-paired sequence_headers 5
 fixture call_inout
 paired call_inout 11
 fixture linked_service
 paired linked_service 24
-refusal aggregate 'Rust lowering has no rule for BIR type a tuple'
+fixture aggregate
+paired aggregate 3
+fixture physical_values
+paired physical_values 17
+fixture baked_record
+paired baked_record 32
+"$here/layouts.sh" "$bir" "$PWD/bir-db" '' layouts > layouts.log 2>&1 || { tail -80 layouts.log; exit 1; }
+refusal sequence_headers 'requires typed drop glue'
 refusal sequence_growth 'requires typed drop glue'

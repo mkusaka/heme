@@ -28,7 +28,8 @@ priv fn rust_bir_c_scalar(sc: compiler.BirScalar, site: str) -> str fails { Host
 priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNode>, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst) fails { HostRefusal } {
     let .CCall { dst, errno, sig, args } = inst.op else { fail HostRefusal { text: "internal Rust CCall dispatch mismatch" } }
     let site = rust_bir_site(u, inst.origin)
-    let ctx = RustBirPlaceCtx { f, types, site, u, origin: inst.origin }
+    let layout: Option<RustBirPlaceLayout> = .None
+    let ctx = RustBirPlaceCtx { f, types, site, u, origin: inst.origin, layout }
     let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
     let tag = compiler.target_os_tag(on)
     let symbol = compiler.target_c_symbol_alias(on, sig.symbol) ?? sig.symbol.clone()
