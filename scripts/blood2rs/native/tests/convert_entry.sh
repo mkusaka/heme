@@ -8,15 +8,21 @@ fi
 b2r=$1
 root=$2
 mkdir "$root"
-mkdir -p "$root/project/app/src"
+mkdir -p "$root/project/app/src" "$root/empty-package-cache"
+export BLOOD2RS_PKG_CACHE="$root/empty-package-cache"
 project="$root/project"
 printf '%s\n' 'Workspace { toolchain: "0.0.28", members: ["app"] }' > "$project/workspace.blood"
+printf '%s\n' 'Lock { deps: [] }' > "$project/package.lock"
 printf '%s\n' 'Package { name: "example", version: "0.1.0", entry: "example.main" }' > "$project/app/package.blood"
 printf '%s\n' 'namespace example' 'pub fn main() -> u8 { answer() }' > "$project/app/src/main.blood"
 printf '%s\n' 'namespace example' 'pub fn answer() -> u8 { 17u8 }' > "$project/app/src/answer.blood"
 printf '%s\n' 'namespace unrelated' 'pub fn other(x: u8) -> u8 { x }' > "$project/app/src/unused.blood"
 
 "$b2r" convert "$project" --entry example.main --out "$root/converted" --build
+cmp "$project/workspace.blood" "$root/converted/.blood2rs/original-workspace.blood"
+cmp "$project/package.lock" "$root/converted/.blood2rs/workspace/package.lock"
+test -d "$root/converted/.blood2rs/pkg-cache"
+grep -F 'members: ["std", "app"]' "$root/converted/.blood2rs/workspace/workspace.blood"
 result=0
 "$root/converted/target/debug/blood2rs-output" || result=$?
 test "$result" = 17

@@ -318,7 +318,7 @@ priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>
     let sem_reader=if manifest.semantic_exporter_sha256=="" {manifest.exporter_sha256.clone()}else{manifest.semantic_exporter_sha256.clone()}
     let syn_reader=if manifest.syntax_exporter_sha256=="" {manifest.exporter_sha256.clone()}else{manifest.syntax_exporter_sha256.clone()}
     if !digest_hex(sem_reader) || !digest_hex(syn_reader) || sem_reader!=manifest.exporter_sha256 {return invalid("split reader provenance mismatch")}
-    if workspace_digest(manifest.workspace_root)!=.Some(manifest.workspace_sha256.clone()) {
+    if workspace_digest(manifest.workspace_root,executable_audit!="")!=.Some(manifest.workspace_sha256.clone()) {
         return invalid("workspace identity mismatch")
     }
     let syntax=heme_b2r_wire.SurfaceReport{
@@ -352,7 +352,7 @@ priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>
     let roots:Vec<str>=if audit && requested.len()==0 {all_root_ids(syntax)}else{requested.clone()}
     let total=syntax.declarations.len()
     let result=emit_rust(syntax,sem,roots,executable_audit!="",cone)
-    if workspace_digest(manifest.workspace_root)!=.Some(manifest.workspace_sha256.clone()) {return invalid("workspace changed during generation")}
+    if workspace_digest(manifest.workspace_root,executable_audit!="")!=.Some(manifest.workspace_sha256.clone()) {return invalid("workspace changed during generation")}
     if audit {return write_audit(output,manifest.workspace_sha256,sem_reader,syn_reader,manifest.files.len(),total,roots,result,origins,sem.refused_bodies.len()!=0)}
     if executable_audit!="" {
         let status=write_audit(executable_audit,manifest.workspace_sha256,sem_reader,syn_reader,manifest.files.len(),total,roots,result,origins,true)
