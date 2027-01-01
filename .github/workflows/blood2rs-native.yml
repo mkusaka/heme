@@ -7,12 +7,24 @@ on:
       - 'scripts/build-blood.sh'
       - 'conformance/upstream.toml'
       - '.github/workflows/blood2rs-native.yml'
+      - 'Cargo.*'
+      - 'crates/heme-alloc/**'
+      - 'crates/heme-blake3/**'
+      - 'crates/heme-math/**'
+      - 'crates/heme-rt/**'
+      - 'crates/heme-simd/**'
   pull_request:
     paths:
       - 'scripts/blood2rs/**'
       - 'scripts/build-blood.sh'
       - 'conformance/upstream.toml'
       - '.github/workflows/blood2rs-native.yml'
+      - 'Cargo.*'
+      - 'crates/heme-alloc/**'
+      - 'crates/heme-blake3/**'
+      - 'crates/heme-math/**'
+      - 'crates/heme-rt/**'
+      - 'crates/heme-simd/**'
   workflow_dispatch:
 permissions:
   contents: read

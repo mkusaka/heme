@@ -1,0 +1,29 @@
+namespace equality
+
+@derive(Eq)
+struct Reading { label: str, amount: i64 }
+
+fn score(reading: Reading) -> i64 {
+    if (reading == Reading { label: "rain", amount: 7 }) { reading.amount } else { -1 }
+}
+
+pub fn answer() -> i64 {
+    let reading = Reading { label: "rain", amount: 7 }
+    if (reading == Reading { label: "rain", amount: 7 }) { score(reading) + reading.amount } else { -1 }
+}
+
+struct LabelOnly { label: str, amount: i64 }
+impl Eq for LabelOnly { fn eq(a: Self, b: Self) -> bool { a.label == b.label } }
+
+pub fn custom_equality() -> bool {
+    let a = LabelOnly { label: "snow", amount: 8 }
+    let b = LabelOnly { label: "snow", amount: 9 }
+    a == b
+}
+
+pub fn main() -> u8 {
+    provide {std.sys.Host} {
+        if !custom_equality() { return 1u8 }
+        if (try std.sys.Stdio.write_out("${answer()}\n")).is_ok() { 0u8 } else { 1u8 }
+    }
+}

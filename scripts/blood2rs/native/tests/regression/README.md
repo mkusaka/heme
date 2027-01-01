@@ -18,10 +18,13 @@ Blood. No Python or checked-in executable is needed.
   diagnostic is allowed. Mutations must produce ordinary refusals with the
   expected diagnostic or source site. The same v5 inputs must demonstrate
   nine false acceptances on a rebuilt historical v5.
-- **Smoke:** `arithmetic` exercises checked arithmetic and a range loop;
-  `branches` exercises enum payloads and matching. Run the original Blood
-  and the unmodified compiled Rust, then compare stdout exactly. The tiny
-  Rust driver only prints the answer returned by the emitted function.
+- **Smoke:** `arithmetic` covers checked arithmetic and range loops;
+  `branches` covers enum payloads and matching; `equality` covers owned
+  and borrowed structural comparisons and a refusal for custom equality.
+  Run original Blood and unmodified compiled Rust, comparing stdout exactly.
+- **Scopes:** re-emit Spring, Matcher, Color/Text, and Calc, check the four
+  recorded Rust digests, and compile and run all 67 original tests with the
+  locked Heme runtime. Rust and Cargo must come from the same toolchain.
 
 `data/legacy-inputs.tar.xz` contains the 15 pristine report pairs from the
 MIT historical data archive, the pristine authored fixture reports, the 34
@@ -39,3 +42,10 @@ For each fixture, stage the pinned `std/` and the two source files under
 `facts` envelope's report, and run
 `blood-syntax WORKSPACE/app/program.blood app/program.blood`. These reports
 are cached so CI can run without a compiler-reader bootstrap.
+
+`data/scopes.tar.xz` contains the 22 files from the pinned `stage --prepare`
+projections and their real R3b/V26 report pairs, not generated Rust. The
+bootstrap restores the pinned `std/`; the converter checks the workspace
+and report identities, audits every declaration, and regenerates the Rust.
+See [the direct conversion guide](../../stage/DIRECT_CONVERSION.md) for the
+original scope definitions, byte baselines, and independent paired verifier.
