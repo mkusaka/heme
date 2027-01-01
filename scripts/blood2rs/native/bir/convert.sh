@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run from the Blood workspace (a private copy if the compiler writes there).
 set -euo pipefail
-if (( $# != 4 )); then echo 'usage: convert.sh BLOOD_BIR DATABASE ENTRY NEW_OUTPUT_DIRECTORY' >&2; exit 2; fi
+if (( $# != 4 )); then echo 'usage: convert.sh BLOOD_BIR DATABASE ENTRY NEW_OUTPUT_DIRECTORY (empty ENTRY: package default)' >&2; exit 2; fi
 bir=$(realpath "$1")
 db=$2
 entry=$3
@@ -11,10 +11,13 @@ mkdir "$out"
 # or source after a refusal (including compiler or rustc crashes).
 tmp=$(mktemp -d "$out/.stage.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
-BLOOD_B2R_EMIT_RUST=1 "$bir" build --offline --emit-ir --db "$db" "$entry" -o "$tmp/main.rs"
-[[ -f "$tmp/main.rs" ]]
+set --
+if [[ -n $entry ]]; then set -- "$entry"; fi
+BLOOD_B2R_EMIT_RUST=1 "$bir" build --offline --emit-ir --db "$db" -o "$tmp/main.rs" "$@"
+[[ -s "$tmp/main.rs" ]]
 here=$(cd "$(dirname "$0")" && pwd)
 "$here/build_rt.sh" "$tmp/libblood_bir_rt.rlib"
 "${RUSTC:-rustc}" --crate-name blood_program --edition=2024 -D unsafe-code \
     --extern "rt=$tmp/libblood_bir_rt.rlib" "$tmp/main.rs" -o "$tmp/program"
-mv "$tmp/main.rs" "$tmp/program" "$out/"
+[[ -x "$tmp/program" ]]
+mv "$tmp/"*.rs "$tmp/program" "$out/"
