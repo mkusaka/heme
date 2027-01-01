@@ -2,11 +2,12 @@ namespace probe;
 
 struct Rejected { detail: str }
 
-fn reject(detail: str) -> u8 fails { Rejected } {
+fn reject(move detail: str) -> u8 fails { Rejected } {
     if std.bool.black_box(true) { fail Rejected { detail: move detail } }
     0u8
 }
 
 pub fn main() -> u8 fails { Rejected } {
-    reject("invalid request")?
+    let detail = "invalid request"
+    reject(move detail)?
 }
