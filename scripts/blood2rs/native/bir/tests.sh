@@ -2,7 +2,10 @@
 # Set BLOOD_BIR_HEAVY on shared hosts. Each step takes its own scheduler slot.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
-if (( $# != 4 )); then echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2; exit 2; fi
+if (( $# < 4 || $# > 5 )) || [[ ${5:-all} != all && ${5:-all} != traps ]]; then
+    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps]' >&2
+    exit 2
+fi
 blood=$(realpath "$1")
 bir=$(realpath "$2")
 std=$(realpath "$3")
@@ -59,8 +62,21 @@ entry_refusal() {
     [[ -z $(find rust -mindepth 1 -print -quit) ]]
 }
 
+traps() {
+    local test_name
+    for test_name in trap_overflow trap_division trap_requires trap_ensures; do
+        fixture "$test_name"
+        paired "$test_name" 101
+    done
+}
+
+if [[ ${5:-all} == traps ]]; then
+    traps
+    exit
+fi
+
 fixture unit
-paired unit 0 ''
+paired unit 0
 if RUSTC=/usr/bin/false "$here/convert.sh" "$bir" "$PWD/bir-db" '' rust-build-failed > rust-build-failed.log 2>&1; then
     echo 'expected Rust compiler failure' >&2
     exit 1
@@ -91,5 +107,7 @@ paired physical_values 17
 fixture baked_record
 paired baked_record 32
 "$here/layouts.sh" "$bir" "$PWD/bir-db" '' layouts > layouts.log 2>&1 || { tail -80 layouts.log; exit 1; }
+traps
+entry_refusal entry_param 'program entry takes no parameters'
 refusal sequence_headers 'requires typed drop glue'
 refusal sequence_growth 'requires typed drop glue'
