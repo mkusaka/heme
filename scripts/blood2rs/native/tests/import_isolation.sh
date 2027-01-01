@@ -43,6 +43,13 @@ jq -e 'if ([.place_graphs[] | select(.caller == "body_scope.called" and .phase =
 manifest "$work/refused-facts.json" > "$work/refused-manifest.json"
 "$converter" --audit "$work/refused-manifest.json" "$work/independent.json" body_scope.independent
 jq -e '.emission_ok and .emitted == ["body_scope.independent"]' "$work/independent.json"
+"$converter" --manifest "$work/refused-manifest.json" "$work/independent.rs" body_scope.independent
+"$rustc" --edition=2024 --crate-type lib "$work/independent.rs" -o "$work/independent.rlib"
+rc=0
+"$converter" --manifest "$work/refused-manifest.json" "$work/unemittable.rs" body_scope.dependent 2> "$work/refused.stderr" || rc=$?
+test "$rc" = 2
+test ! -e "$work/unemittable.rs"
+grep -F 'facts identity mismatch program.blood' "$work/refused.stderr"
 rc=0
 "$converter" --audit "$work/refused-manifest.json" "$work/affected.json" body_scope.dependent body_scope.independent || rc=$?
 test "$rc" = 1

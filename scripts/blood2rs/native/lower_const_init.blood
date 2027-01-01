@@ -105,15 +105,44 @@ pub fn exact_const_initializer(ev:ConstEvidence,h:HeaderReceipt,t:NativePlaceGra
     if no==1u64 {.Some(result)}else{.None}
 }
 
-/// The literal fast path needs no runtime work. All other well-typed
-/// initializers use the same once-initialized backing storage, independent
-/// of which operators, calls, or aggregate constructors computed the value.
+/// The existing scalar, tuple and array literal paths do not need an
+/// initializer body certificate. Storage selection is a separate decision.
 pub fn rust_const_literal_tree(surface:heme_b2r_wire.SurfaceReport,id:u64,depth:u64=0u64) -> bool {
     if id>=surface.expressions.len() || depth>192u64 {return false}
     let e=surface.expressions[id]
     if e.kind=="lit" {return true}
     if e.kind!="tuple" && e.kind!="list" {return false}
     e.children.all(|child| rust_const_literal_tree(surface,child,depth+1u64))
+}
+
+/// Inspect Copy initializer trees after resolving their checked types.
+/// Rust can build aggregates in a const expression, including defaults
+/// that themselves lower to const expressions. Unknown computations still
+/// use runtime storage, and nominal initializers still need checked proof.
+priv fn rust_const_copy_tree(s:State,owner:heme_b2r_wire.Decl,id:u64,depth:u64=0u64) -> bool {
+    if id>=s.source.expressions.len() || depth>192u64 {return false}
+    let e=s.source.expressions[id]
+    if e.kind=="lit" {return true}
+    if e.kind=="tuple" || e.kind=="list" {
+        return e.children.all(|child| rust_const_copy_tree(s,owner,child,depth+1u64))
+    }
+    if e.kind!="construct" || !e.fields.all(|f| rust_const_copy_tree(s,owner,f.value,depth+1u64)) {return false}
+    let raw=find_type(s.semantics,full_name(owner),e.start,e.end) ?? return false
+    let ty=normalized_type(s,raw)
+    if !copy_ty(s,ty) {return false}
+    if e.tail is .Some(base) {return rust_const_copy_tree(s,owner,base,depth+1u64)}
+    if ty.starts_with("Option<") {return true}
+    let id=lookup_type(s,ty) ?? return false
+    let nominal=s.source.declarations[id]
+    // Enum construction has no implicit field defaults in the emitter.
+    if nominal.kind=="enum" {return true}
+    if nominal.kind!="struct" {return false}
+    for field in nominal.fields {
+        if e.fields.any(|f| f.name==field.name) {continue}
+        let value=field.default_value ?? return false
+        if !rust_const_copy_tree(s,nominal,value,depth+1u64) {return false}
+    }
+    true
 }
 
 pub fn lazy_const_decl(vis:str,name:str,ty:str,value:str) -> str {

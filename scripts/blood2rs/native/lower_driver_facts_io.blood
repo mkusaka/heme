@@ -1,0 +1,41 @@
+/// Spool whole reader batches while retaining only one JSONL envelope at
+/// a time. A failed child never supplies even its apparently complete rows.
+namespace heme_b2r_native
+
+priv fn write_convert_facts_batch(tool:ConvertTool,root:str,args:Vec<str>,env:Vec<str>,stdout:str,stderr:str) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+    verify_convert_tool(tool,"before fact capture")?
+    let cmd=std.sys.command(tool.path)
+    cmd.cwd=root.clone()
+    cmd.args=args.clone()
+    cmd.env=.Some(env.clone())
+    cmd.stdout=.File{path:stdout.clone()}
+    cmd.stderr=.File{path:stderr.clone()}
+    let child=(try std.sys.Process.run_status(cmd)).ok()
+    verify_convert_tool(tool,"after fact capture")?
+    if child is .Some(result) && result.status is .Code{code:0u8} {return}
+    if (try std.sys.Fs.read_regular_bounded(stderr,16777216u64)).ok() is .Some(bytes) {
+        if (try std.bytes.to_str(bytes.view_of())).ok() is .Some(message) {std.sys.Stdio.eprintln(message)}
+    }
+    fail convert_fault("facts reader refused; see $stderr")
+}
+
+priv fn read_convert_facts_line(fd:std.os.Fd,mut pending:std.bytes.Bytes,path:str) -> Option<str> needs {std.sys.Fs} fails {ConvertFault} {
+    let checked=0u64
+    loop {
+        let len=pending.len()
+        let split=std.bytes.find_byte(pending.view_of(),checked,len,10u8)
+        if split<len {
+            if split>536870912u64 {fail convert_fault("oversized facts envelope in $path")}
+            let line=std.bytes.to_str(pending.view_range(0u64,split)) ?? fail convert_fault("non-UTF-8 facts envelope in $path")
+            pending.consume(split+1u64)
+            return .Some(line)
+        }
+        if len>536870912u64 {fail convert_fault("oversized facts envelope in $path")}
+        checked=len
+        let n=std.sys.Fs.read_some(fd,mut pending) ?? fail convert_fault("cannot read facts batch: $path")
+        if n==0u64 {
+            if len==0u64 {return .None}
+            fail convert_fault("unterminated facts envelope in $path")
+        }
+    }
+}

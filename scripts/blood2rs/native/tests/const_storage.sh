@@ -32,4 +32,4 @@ set +e
 "$converter" --manifest "$work/negative-manifest.json" "$work/refused.rs" const_storage.TABLE 2> "$work/negative.log"
 rc=$?
 set -e
-[ "$rc" = 1 ] && [ ! -e "$work/refused.rs" ] && grep -E 'const_storage\.TABLE:app/const_storage\.blood:[0-9]+-[0-9]+: runtime constant initializer needs exact complete' "$work/negative.log"
+[ "$rc" = 1 ] && [ ! -e "$work/refused.rs" ] && grep -E 'const_storage\.TABLE:app/const_storage\.blood:[0-9]+-[0-9]+: constant initializer needs exact complete' "$work/negative.log"
