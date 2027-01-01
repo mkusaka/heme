@@ -225,7 +225,7 @@ priv fn convert_reference(root:str,row:std.json.Value,origin:str) -> ConvertAnch
     ConvertAnchor{file:relative,start,end,display,kind,expected_id}
 }
 
-priv fn convert_manifest(syntax:ConvertTool,facts:ConvertTool,root:str,out:str,entry:ConvertAnchor,workspace_sha256:str,env:Vec<str>,pkg_cache:Option<str>) -> (InputManifest,Set<(str,u64,u64)>) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+priv fn convert_manifest(syntax:ConvertTool,facts:ConvertTool,root:str,out:str,entry:ConvertAnchor,workspace_sha256:str,env:Vec<str>,pkg_cache:Option<str>) -> (InputManifest,Set<(str,u64,u64)>,u64) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
     let queue:Vec<ConvertAnchor>=[entry.clone()]
     let anchors=Map.new<((str,u64,u64),(str,str)),(u64,u64)>()
     let legacy_claims=Map.new<(str,u64,u64),(str,str)>()
@@ -298,7 +298,7 @@ priv fn convert_manifest(syntax:ConvertTool,facts:ConvertTool,root:str,out:str,e
         let _=cone.insert(anchor.clone())
     }
     let manifest=InputManifest{version:1u64,workspace_root:root.clone(),workspace_sha256:workspace_sha256.clone(),exporter_sha256:facts.digest.clone(),semantic_exporter_sha256:facts.digest.clone(),syntax_exporter_sha256:syntax.digest.clone(),files}
-    (move manifest,move cone)
+    (move manifest,move cone,ids.len())
 }
 
 /// Cargo uses ExitCode to retain the Blood u8 exit status, without converting
@@ -355,11 +355,11 @@ priv fn convert_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.sys.
     let hits:Vec<ConvertAnchor>=[]
     convert_find_entry(syntax,root,root,"",options.entry,mut hits)?
     if hits.len()!=1 {fail convert_fault("expected a unique entry ${options.entry}; found ${hits.len()} Surface declarations")}
-    let (manifest,cone)=convert_manifest(syntax,facts,root,stage,hits[0],work,env,pkg_cache)?
+    let (manifest,cone,compiler_definitions)=convert_manifest(syntax,facts,root,stage,hits[0],work,env,pkg_cache)?
     let native_link=convert_native_link(project,root,hits[0].file,env,pkg_cache)?
     std.sys.Fs.create_dir_mode("$out/src",448u32) ?? fail convert_fault("cannot create Cargo source directory")
     let audit="$out/audit.json"
-    let result=run_workspace_input(manifest,"$out/src/main.rs",["${hits[0].file}::${options.entry}"],false,false,audit,.Some(cone))
+    let result=run_workspace_input(manifest,"$out/src/main.rs",["${hits[0].file}::${options.entry}"],false,false,audit,.Some(cone),.Some(compiler_definitions))
     if result!=0u8 {return result}
     let txt=std.sys.Fs.read_text(audit) ?? fail convert_fault("cannot read emission receipt")
     let doc=(try std.json.decode<std.json.Value>(txt)).ok() ?? fail convert_fault("invalid emission receipt")
