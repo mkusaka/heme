@@ -17,6 +17,10 @@ impl<T> Clone for Buf<T> {
 }
 
 impl<T> Buf<T> {
+    pub fn elem_size(self) -> u64 {
+        std::mem::size_of::<T>() as u64
+    }
+
     pub fn empty() -> Self {
         Self {
             data: P::from_raw(std::ptr::null_mut()),
@@ -44,6 +48,14 @@ pub struct Str {
 }
 
 impl Str {
+    pub fn empty() -> Self {
+        Self {
+            data: P::from_raw(std::ptr::null_mut()),
+            len_word: 0,
+            cap: 0,
+        }
+    }
+
     /// `bytes` is the generated literal's underlying storage including its zero terminator.
     pub fn literal(bytes: &'static [u8]) -> Self {
         Self {
