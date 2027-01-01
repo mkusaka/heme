@@ -1,0 +1,2228 @@
+{
+  "actual_prior_cli_surface_sha256": "11c0369fdc2f0a7bc10f0a8fffcfc2a554a034b190b47fb1b7039c29619caee3",
+  "actual_prior_control_surface_sha256": "91117b51efe5fea9c0eea8037cff789e9ca00307f54f5978b09c8d503e5fb8c8",
+  "authored_assertion_count": 236,
+  "authored_card_case_count": 16,
+  "authored_view_input_count": 110,
+  "compiler_test_or_app_executed_by_gate": false,
+  "exact_actual_viewmode_original_aliases": 90,
+  "exact_actual_viewmode_variant_cases": 30,
+  "exact_original_proof_card_cases": {
+    "ax": [
+      "😅",
+      true,
+      false
+    ],
+    "ax-windows": [
+      "",
+      false,
+      true
+    ]
+  },
+  "exact_original_std_git_blobs": 681,
+  "exact_selected_originals": {
+    "app/app_types.blood": {
+      "exact_ranges": [
+        [
+          "switchblade.ViewMode",
+          115,
+          577,
+          "cbadcbda50e2321fea77d8843b267dea786e6cadbc5a4f866d8ec4cdcecff4ac"
+        ]
+      ],
+      "masked_sha256": "0e6b5c1574d244c9838125e70e4d630ec0e26d7aff967e6d774f30c8eba9f56e",
+      "namespace_prefix_end": 114,
+      "namespace_prefix_sha256": "e10dd49d5de19d1063fa768553e55527b8e0141cd4c5451e42cfa9a2fd0059d6",
+      "original": "src/app/app_types.blood",
+      "original_sha256": "a10ed03fc74d493a8f720850ff6dab90e06a9926540846840c9743d6f16a3d42"
+    },
+    "app/cli_args.blood": {
+      "exact_ranges": [
+        [
+          "switchblade.parse_mode_arg",
+          4351,
+          4436,
+          "b1e2fb5ec4b5455edc846ab559242a59dea4ed85e65b78bb7bbb4d3637616336"
+        ],
+        [
+          "switchblade.proof_card",
+          21455,
+          21733,
+          "a39b055d20b2d6c480fb337b8c32d5211c2905357d1b8e5075de066c5c12e0dc"
+        ]
+      ],
+      "masked_sha256": "34f9849f1bb6b9bb5c0d9621879e746202fed725a2ae3282f9956b32de3aa01d",
+      "namespace_prefix_end": 111,
+      "namespace_prefix_sha256": "11ed1b063aae5e5cb7dfcb45023e0838572d2728502d0a2c062211d8a5a7ae41",
+      "original": "src/cli_args.blood",
+      "original_sha256": "148c39a3d3e96c2e3b78d7db1fe5c3a30396cd7a2ab98d9598f574ac04846096"
+    },
+    "app/control.blood": {
+      "exact_ranges": [
+        [
+          "switchblade.ViewMode.parse",
+          3680,
+          5915,
+          "30605fc58d631fd08ca371f185354b67a2c3bdecb5034f89d47d4b33154c46a5"
+        ]
+      ],
+      "masked_sha256": "b12c6c387d1173d52f868b79487a1fd4d8b1844c2c7c12bf028918c61b6c5385",
+      "namespace_prefix_end": 123,
+      "namespace_prefix_sha256": "1859ed3b6791338735dbd739bc75839e1049219fa7f6c29cc727456b0569750e",
+      "original": "src/control/control.blood",
+      "original_sha256": "6df4fbcce8e88c100401efebb0dd4a857747844c5a7e5f1595f97a7e8ef61505"
+    },
+    "app/panel_card.blood": {
+      "exact_ranges": [
+        [
+          "switchblade.PanelCard",
+          405,
+          797,
+          "1358937a320adc411d3a3d57ed1c1c57eb488ff0ec29f50b993d0a8156f46e56"
+        ]
+      ],
+      "masked_sha256": "da939076685294bf4d09364c44232d2fb40870f3f79e904063aaa6e4b51b0902",
+      "namespace_prefix_end": 313,
+      "namespace_prefix_sha256": "667d9c0d1a1d07212336874623f15beadd84f86109c99fd8b89fd15e87c96e99",
+      "original": "src/app/panel_card.blood",
+      "original_sha256": "b05620a59c60e95e2e6ae265a23dc40a380926c85608609a8510d160f9bcd6d3"
+    }
+  },
+  "exact_staged_source_files": 688,
+  "expected_actual_authored_call_sites": [
+    {
+      "assertion_end": 175,
+      "literal": "ax",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        85,
+        101
+      ]
+    },
+    {
+      "assertion_end": 281,
+      "literal": "ax-windows",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        187,
+        211
+      ]
+    },
+    {
+      "assertion_end": 325,
+      "literal": "",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        293,
+        307
+      ]
+    },
+    {
+      "assertion_end": 371,
+      "literal": "AX",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        337,
+        353
+      ]
+    },
+    {
+      "assertion_end": 418,
+      "literal": " ax",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        383,
+        400
+      ]
+    },
+    {
+      "assertion_end": 465,
+      "literal": "ax ",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        430,
+        447
+      ]
+    },
+    {
+      "assertion_end": 519,
+      "literal": "ax_windows",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        477,
+        501
+      ]
+    },
+    {
+      "assertion_end": 573,
+      "literal": "AX-WINDOWS",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        531,
+        555
+      ]
+    },
+    {
+      "assertion_end": 628,
+      "literal": "ax-windows ",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        585,
+        610
+      ]
+    },
+    {
+      "assertion_end": 676,
+      "literal": "none",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        640,
+        658
+      ]
+    },
+    {
+      "assertion_end": 729,
+      "literal": "open-with",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        688,
+        711
+      ]
+    },
+    {
+      "assertion_end": 778,
+      "literal": " 😅",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        741,
+        760
+      ]
+    },
+    {
+      "assertion_end": 825,
+      "literal": "あ",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        790,
+        807
+      ]
+    },
+    {
+      "assertion_end": 870,
+      "literal": "0",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        837,
+        852
+      ]
+    },
+    {
+      "assertion_end": 923,
+      "literal": "ax-window",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        882,
+        905
+      ]
+    },
+    {
+      "assertion_end": 974,
+      "literal": "ax\\x00",
+      "name": "switchblade.proof_card",
+      "source_span": [
+        935,
+        956
+      ]
+    },
+    {
+      "assertion_end": 1079,
+      "literal": "3d",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        1039,
+        1059
+      ]
+    },
+    {
+      "assertion_end": 1154,
+      "literal": "3d",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        1091,
+        1111
+      ]
+    },
+    {
+      "assertion_end": 1216,
+      "literal": "addressbook",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        1166,
+        1195
+      ]
+    },
+    {
+      "assertion_end": 1301,
+      "literal": "addressbook",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        1228,
+        1257
+      ]
+    },
+    {
+      "assertion_end": 1359,
+      "literal": "app-icon",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        1313,
+        1339
+      ]
+    },
+    {
+      "assertion_end": 1440,
+      "literal": "app-icon",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        1371,
+        1397
+      ]
+    },
+    {
+      "assertion_end": 1498,
+      "literal": "app_icon",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        1452,
+        1478
+      ]
+    },
+    {
+      "assertion_end": 1579,
+      "literal": "app_icon",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        1510,
+        1536
+      ]
+    },
+    {
+      "assertion_end": 1629,
+      "literal": "ask",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        1591,
+        1612
+      ]
+    },
+    {
+      "assertion_end": 1702,
+      "literal": "ask",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        1641,
+        1662
+      ]
+    },
+    {
+      "assertion_end": 1755,
+      "literal": "audio",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        1714,
+        1737
+      ]
+    },
+    {
+      "assertion_end": 1831,
+      "literal": "audio",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        1767,
+        1790
+      ]
+    },
+    {
+      "assertion_end": 1892,
+      "literal": "bluetooth",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        1843,
+        1870
+      ]
+    },
+    {
+      "assertion_end": 1976,
+      "literal": "bluetooth",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        1904,
+        1931
+      ]
+    },
+    {
+      "assertion_end": 2030,
+      "literal": "bt",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        1988,
+        2008
+      ]
+    },
+    {
+      "assertion_end": 2107,
+      "literal": "bt",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        2042,
+        2062
+      ]
+    },
+    {
+      "assertion_end": 2161,
+      "literal": "cal",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        2119,
+        2140
+      ]
+    },
+    {
+      "assertion_end": 2238,
+      "literal": "cal",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        2173,
+        2194
+      ]
+    },
+    {
+      "assertion_end": 2304,
+      "literal": "calc-history",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        2250,
+        2280
+      ]
+    },
+    {
+      "assertion_end": 2393,
+      "literal": "calc-history",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        2316,
+        2346
+      ]
+    },
+    {
+      "assertion_end": 2459,
+      "literal": "calc_history",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        2405,
+        2435
+      ]
+    },
+    {
+      "assertion_end": 2548,
+      "literal": "calc_history",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        2471,
+        2501
+      ]
+    },
+    {
+      "assertion_end": 2613,
+      "literal": "calchistory",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        2560,
+        2589
+      ]
+    },
+    {
+      "assertion_end": 2701,
+      "literal": "calchistory",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        2625,
+        2654
+      ]
+    },
+    {
+      "assertion_end": 2760,
+      "literal": "calendar",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        2713,
+        2739
+      ]
+    },
+    {
+      "assertion_end": 2842,
+      "literal": "calendar",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        2772,
+        2798
+      ]
+    },
+    {
+      "assertion_end": 2894,
+      "literal": "cam",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        2854,
+        2875
+      ]
+    },
+    {
+      "assertion_end": 2969,
+      "literal": "cam",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        2906,
+        2927
+      ]
+    },
+    {
+      "assertion_end": 3024,
+      "literal": "camera",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        2981,
+        3005
+      ]
+    },
+    {
+      "assertion_end": 3102,
+      "literal": "camera",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        3036,
+        3060
+      ]
+    },
+    {
+      "assertion_end": 3153,
+      "literal": "chat",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        3114,
+        3136
+      ]
+    },
+    {
+      "assertion_end": 3227,
+      "literal": "chat",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        3165,
+        3187
+      ]
+    },
+    {
+      "assertion_end": 3283,
+      "literal": "clip",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        3239,
+        3261
+      ]
+    },
+    {
+      "assertion_end": 3362,
+      "literal": "clip",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        3295,
+        3317
+      ]
+    },
+    {
+      "assertion_end": 3423,
+      "literal": "clipboard",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        3374,
+        3401
+      ]
+    },
+    {
+      "assertion_end": 3507,
+      "literal": "clipboard",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        3435,
+        3462
+      ]
+    },
+    {
+      "assertion_end": 3565,
+      "literal": "contact",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        3519,
+        3544
+      ]
+    },
+    {
+      "assertion_end": 3646,
+      "literal": "contact",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        3577,
+        3602
+      ]
+    },
+    {
+      "assertion_end": 3705,
+      "literal": "contacts",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        3658,
+        3684
+      ]
+    },
+    {
+      "assertion_end": 3787,
+      "literal": "contacts",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        3717,
+        3743
+      ]
+    },
+    {
+      "assertion_end": 3845,
+      "literal": "countdown",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        3799,
+        3826
+      ]
+    },
+    {
+      "assertion_end": 3926,
+      "literal": "countdown",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        3857,
+        3884
+      ]
+    },
+    {
+      "assertion_end": 3985,
+      "literal": "define",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        3938,
+        3962
+      ]
+    },
+    {
+      "assertion_end": 4067,
+      "literal": "define",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        3997,
+        4021
+      ]
+    },
+    {
+      "assertion_end": 4124,
+      "literal": "dict",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        4079,
+        4101
+      ]
+    },
+    {
+      "assertion_end": 4204,
+      "literal": "dict",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        4136,
+        4158
+      ]
+    },
+    {
+      "assertion_end": 4267,
+      "literal": "dictionary",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        4216,
+        4244
+      ]
+    },
+    {
+      "assertion_end": 4353,
+      "literal": "dictionary",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        4279,
+        4307
+      ]
+    },
+    {
+      "assertion_end": 4407,
+      "literal": "disk",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        4365,
+        4387
+      ]
+    },
+    {
+      "assertion_end": 4484,
+      "literal": "disk",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        4419,
+        4441
+      ]
+    },
+    {
+      "assertion_end": 4537,
+      "literal": "emoji",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        4496,
+        4519
+      ]
+    },
+    {
+      "assertion_end": 4613,
+      "literal": "emoji",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        4549,
+        4572
+      ]
+    },
+    {
+      "assertion_end": 4670,
+      "literal": "etym",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        4625,
+        4647
+      ]
+    },
+    {
+      "assertion_end": 4750,
+      "literal": "etym",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        4682,
+        4704
+      ]
+    },
+    {
+      "assertion_end": 4812,
+      "literal": "etymology",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        4762,
+        4789
+      ]
+    },
+    {
+      "assertion_end": 4897,
+      "literal": "etymology",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        4824,
+        4851
+      ]
+    },
+    {
+      "assertion_end": 4946,
+      "literal": "gif",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        4909,
+        4930
+      ]
+    },
+    {
+      "assertion_end": 5018,
+      "literal": "gif",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        4958,
+        4979
+      ]
+    },
+    {
+      "assertion_end": 5068,
+      "literal": "gifs",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        5030,
+        5052
+      ]
+    },
+    {
+      "assertion_end": 5141,
+      "literal": "gifs",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        5080,
+        5102
+      ]
+    },
+    {
+      "assertion_end": 5192,
+      "literal": "home",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        5153,
+        5175
+      ]
+    },
+    {
+      "assertion_end": 5266,
+      "literal": "home",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        5204,
+        5226
+      ]
+    },
+    {
+      "assertion_end": 5320,
+      "literal": "icon",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        5278,
+        5300
+      ]
+    },
+    {
+      "assertion_end": 5397,
+      "literal": "icon",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        5332,
+        5354
+      ]
+    },
+    {
+      "assertion_end": 5453,
+      "literal": "kill",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        5409,
+        5431
+      ]
+    },
+    {
+      "assertion_end": 5532,
+      "literal": "kill",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        5465,
+        5487
+      ]
+    },
+    {
+      "assertion_end": 5583,
+      "literal": "main",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        5544,
+        5566
+      ]
+    },
+    {
+      "assertion_end": 5657,
+      "literal": "main",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        5595,
+        5617
+      ]
+    },
+    {
+      "assertion_end": 5713,
+      "literal": "menu",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        5669,
+        5691
+      ]
+    },
+    {
+      "assertion_end": 5792,
+      "literal": "menu",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        5725,
+        5747
+      ]
+    },
+    {
+      "assertion_end": 5854,
+      "literal": "menu-items",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        5804,
+        5832
+      ]
+    },
+    {
+      "assertion_end": 5939,
+      "literal": "menu-items",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        5866,
+        5894
+      ]
+    },
+    {
+      "assertion_end": 6001,
+      "literal": "menu_items",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        5951,
+        5979
+      ]
+    },
+    {
+      "assertion_end": 6086,
+      "literal": "menu_items",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        6013,
+        6041
+      ]
+    },
+    {
+      "assertion_end": 6147,
+      "literal": "menuitems",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        6098,
+        6125
+      ]
+    },
+    {
+      "assertion_end": 6231,
+      "literal": "menuitems",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        6159,
+        6186
+      ]
+    },
+    {
+      "assertion_end": 6288,
+      "literal": "menus",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        6243,
+        6266
+      ]
+    },
+    {
+      "assertion_end": 6368,
+      "literal": "menus",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        6300,
+        6323
+      ]
+    },
+    {
+      "assertion_end": 6423,
+      "literal": "mirror",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        6380,
+        6404
+      ]
+    },
+    {
+      "assertion_end": 6501,
+      "literal": "mirror",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        6435,
+        6459
+      ]
+    },
+    {
+      "assertion_end": 6564,
+      "literal": "monitor",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        6513,
+        6538
+      ]
+    },
+    {
+      "assertion_end": 6650,
+      "literal": "monitor",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        6576,
+        6601
+      ]
+    },
+    {
+      "assertion_end": 6707,
+      "literal": "note",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        6662,
+        6684
+      ]
+    },
+    {
+      "assertion_end": 6787,
+      "literal": "note",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        6719,
+        6741
+      ]
+    },
+    {
+      "assertion_end": 6845,
+      "literal": "notes",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        6799,
+        6822
+      ]
+    },
+    {
+      "assertion_end": 6926,
+      "literal": "notes",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        6857,
+        6880
+      ]
+    },
+    {
+      "assertion_end": 6989,
+      "literal": "onboarding",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        6938,
+        6966
+      ]
+    },
+    {
+      "assertion_end": 7075,
+      "literal": "onboarding",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        7001,
+        7029
+      ]
+    },
+    {
+      "assertion_end": 7130,
+      "literal": "opencode",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        7087,
+        7113
+      ]
+    },
+    {
+      "assertion_end": 7208,
+      "literal": "opencode",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        7142,
+        7168
+      ]
+    },
+    {
+      "assertion_end": 7265,
+      "literal": "people",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        7220,
+        7244
+      ]
+    },
+    {
+      "assertion_end": 7345,
+      "literal": "people",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        7277,
+        7301
+      ]
+    },
+    {
+      "assertion_end": 7400,
+      "literal": "plugin",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        7357,
+        7381
+      ]
+    },
+    {
+      "assertion_end": 7478,
+      "literal": "plugin",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        7412,
+        7436
+      ]
+    },
+    {
+      "assertion_end": 7534,
+      "literal": "plugins",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        7490,
+        7515
+      ]
+    },
+    {
+      "assertion_end": 7613,
+      "literal": "plugins",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        7546,
+        7571
+      ]
+    },
+    {
+      "assertion_end": 7675,
+      "literal": "preferences",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        7625,
+        7654
+      ]
+    },
+    {
+      "assertion_end": 7760,
+      "literal": "preferences",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        7687,
+        7716
+      ]
+    },
+    {
+      "assertion_end": 7816,
+      "literal": "prefs",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        7772,
+        7795
+      ]
+    },
+    {
+      "assertion_end": 7895,
+      "literal": "prefs",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        7828,
+        7851
+      ]
+    },
+    {
+      "assertion_end": 7951,
+      "literal": "proc",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        7907,
+        7929
+      ]
+    },
+    {
+      "assertion_end": 8030,
+      "literal": "proc",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        7963,
+        7985
+      ]
+    },
+    {
+      "assertion_end": 8091,
+      "literal": "processes",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        8042,
+        8069
+      ]
+    },
+    {
+      "assertion_end": 8175,
+      "literal": "processes",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        8103,
+        8130
+      ]
+    },
+    {
+      "assertion_end": 8232,
+      "literal": "procs",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        8187,
+        8210
+      ]
+    },
+    {
+      "assertion_end": 8312,
+      "literal": "procs",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        8244,
+        8267
+      ]
+    },
+    {
+      "assertion_end": 8367,
+      "literal": "ql",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        8324,
+        8344
+      ]
+    },
+    {
+      "assertion_end": 8445,
+      "literal": "ql",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        8379,
+        8399
+      ]
+    },
+    {
+      "assertion_end": 8508,
+      "literal": "quick-note",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        8457,
+        8485
+      ]
+    },
+    {
+      "assertion_end": 8594,
+      "literal": "quick-note",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        8520,
+        8548
+      ]
+    },
+    {
+      "assertion_end": 8657,
+      "literal": "quick_note",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        8606,
+        8634
+      ]
+    },
+    {
+      "assertion_end": 8743,
+      "literal": "quick_note",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        8669,
+        8697
+      ]
+    },
+    {
+      "assertion_end": 8805,
+      "literal": "quicklink",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        8755,
+        8782
+      ]
+    },
+    {
+      "assertion_end": 8890,
+      "literal": "quicklink",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        8817,
+        8844
+      ]
+    },
+    {
+      "assertion_end": 8953,
+      "literal": "quicklinks",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        8902,
+        8930
+      ]
+    },
+    {
+      "assertion_end": 9039,
+      "literal": "quicklinks",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        8965,
+        8993
+      ]
+    },
+    {
+      "assertion_end": 9090,
+      "literal": "root",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        9051,
+        9073
+      ]
+    },
+    {
+      "assertion_end": 9164,
+      "literal": "root",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        9102,
+        9124
+      ]
+    },
+    {
+      "assertion_end": 9223,
+      "literal": "schedule",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        9176,
+        9202
+      ]
+    },
+    {
+      "assertion_end": 9305,
+      "literal": "schedule",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        9235,
+        9261
+      ]
+    },
+    {
+      "assertion_end": 9368,
+      "literal": "scratchpad",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        9317,
+        9345
+      ]
+    },
+    {
+      "assertion_end": 9454,
+      "literal": "scratchpad",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        9380,
+        9408
+      ]
+    },
+    {
+      "assertion_end": 9513,
+      "literal": "settings",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        9466,
+        9492
+      ]
+    },
+    {
+      "assertion_end": 9595,
+      "literal": "settings",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        9525,
+        9551
+      ]
+    },
+    {
+      "assertion_end": 9650,
+      "literal": "snip",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        9607,
+        9629
+      ]
+    },
+    {
+      "assertion_end": 9728,
+      "literal": "snip",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        9662,
+        9684
+      ]
+    },
+    {
+      "assertion_end": 9786,
+      "literal": "snippet",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        9740,
+        9765
+      ]
+    },
+    {
+      "assertion_end": 9867,
+      "literal": "snippet",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        9798,
+        9823
+      ]
+    },
+    {
+      "assertion_end": 9926,
+      "literal": "snippets",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        9879,
+        9905
+      ]
+    },
+    {
+      "assertion_end": 10008,
+      "literal": "snippets",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        9938,
+        9964
+      ]
+    },
+    {
+      "assertion_end": 10061,
+      "literal": "sound",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        10020,
+        10043
+      ]
+    },
+    {
+      "assertion_end": 10137,
+      "literal": "sound",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        10073,
+        10096
+      ]
+    },
+    {
+      "assertion_end": 10198,
+      "literal": "speedtest",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        10149,
+        10176
+      ]
+    },
+    {
+      "assertion_end": 10282,
+      "literal": "speedtest",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        10210,
+        10237
+      ]
+    },
+    {
+      "assertion_end": 10339,
+      "literal": "storage",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        10294,
+        10319
+      ]
+    },
+    {
+      "assertion_end": 10419,
+      "literal": "storage",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        10351,
+        10376
+      ]
+    },
+    {
+      "assertion_end": 10477,
+      "literal": "studio3d",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        10431,
+        10457
+      ]
+    },
+    {
+      "assertion_end": 10558,
+      "literal": "studio3d",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        10489,
+        10515
+      ]
+    },
+    {
+      "assertion_end": 10616,
+      "literal": "switcher",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        10570,
+        10596
+      ]
+    },
+    {
+      "assertion_end": 10697,
+      "literal": "switcher",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        10628,
+        10654
+      ]
+    },
+    {
+      "assertion_end": 10759,
+      "literal": "sysmon",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        10709,
+        10733
+      ]
+    },
+    {
+      "assertion_end": 10844,
+      "literal": "sysmon",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        10771,
+        10795
+      ]
+    },
+    {
+      "assertion_end": 10914,
+      "literal": "system-monitor",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        10856,
+        10888
+      ]
+    },
+    {
+      "assertion_end": 11007,
+      "literal": "system-monitor",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        10926,
+        10958
+      ]
+    },
+    {
+      "assertion_end": 11077,
+      "literal": "system_monitor",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        11019,
+        11051
+      ]
+    },
+    {
+      "assertion_end": 11170,
+      "literal": "system_monitor",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        11089,
+        11121
+      ]
+    },
+    {
+      "assertion_end": 11220,
+      "literal": "tab",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        11182,
+        11203
+      ]
+    },
+    {
+      "assertion_end": 11293,
+      "literal": "tab",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        11232,
+        11253
+      ]
+    },
+    {
+      "assertion_end": 11344,
+      "literal": "tabs",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        11305,
+        11327
+      ]
+    },
+    {
+      "assertion_end": 11418,
+      "literal": "tabs",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        11356,
+        11378
+      ]
+    },
+    {
+      "assertion_end": 11480,
+      "literal": "thesaurus",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        11430,
+        11457
+      ]
+    },
+    {
+      "assertion_end": 11565,
+      "literal": "thesaurus",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        11492,
+        11519
+      ]
+    },
+    {
+      "assertion_end": 11619,
+      "literal": "timer",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        11577,
+        11600
+      ]
+    },
+    {
+      "assertion_end": 11696,
+      "literal": "timer",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        11631,
+        11654
+      ]
+    },
+    {
+      "assertion_end": 11751,
+      "literal": "timers",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        11708,
+        11732
+      ]
+    },
+    {
+      "assertion_end": 11829,
+      "literal": "timers",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        11763,
+        11787
+      ]
+    },
+    {
+      "assertion_end": 11886,
+      "literal": "tour",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        11841,
+        11863
+      ]
+    },
+    {
+      "assertion_end": 11966,
+      "literal": "tour",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        11898,
+        11920
+      ]
+    },
+    {
+      "assertion_end": 12027,
+      "literal": "translate",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        11978,
+        12005
+      ]
+    },
+    {
+      "assertion_end": 12111,
+      "literal": "translate",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        12039,
+        12066
+      ]
+    },
+    {
+      "assertion_end": 12174,
+      "literal": "translation",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        12123,
+        12152
+      ]
+    },
+    {
+      "assertion_end": 12260,
+      "literal": "translation",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        12186,
+        12215
+      ]
+    },
+    {
+      "assertion_end": 12322,
+      "literal": "translator",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        12272,
+        12300
+      ]
+    },
+    {
+      "assertion_end": 12407,
+      "literal": "translator",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        12334,
+        12362
+      ]
+    },
+    {
+      "assertion_end": 12461,
+      "literal": "volume",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        12419,
+        12443
+      ]
+    },
+    {
+      "assertion_end": 12538,
+      "literal": "volume",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        12473,
+        12497
+      ]
+    },
+    {
+      "assertion_end": 12595,
+      "literal": "weather",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        12550,
+        12575
+      ]
+    },
+    {
+      "assertion_end": 12675,
+      "literal": "weather",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        12607,
+        12632
+      ]
+    },
+    {
+      "assertion_end": 12735,
+      "literal": "welcome",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        12687,
+        12712
+      ]
+    },
+    {
+      "assertion_end": 12818,
+      "literal": "welcome",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        12747,
+        12772
+      ]
+    },
+    {
+      "assertion_end": 12874,
+      "literal": "widget",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        12830,
+        12854
+      ]
+    },
+    {
+      "assertion_end": 12953,
+      "literal": "widget",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        12886,
+        12910
+      ]
+    },
+    {
+      "assertion_end": 13010,
+      "literal": "widgets",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        12965,
+        12990
+      ]
+    },
+    {
+      "assertion_end": 13090,
+      "literal": "widgets",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        13022,
+        13047
+      ]
+    },
+    {
+      "assertion_end": 13143,
+      "literal": "win",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        13102,
+        13123
+      ]
+    },
+    {
+      "assertion_end": 13219,
+      "literal": "win",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        13155,
+        13176
+      ]
+    },
+    {
+      "assertion_end": 13275,
+      "literal": "window",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        13231,
+        13255
+      ]
+    },
+    {
+      "assertion_end": 13354,
+      "literal": "window",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        13287,
+        13311
+      ]
+    },
+    {
+      "assertion_end": 13411,
+      "literal": "windows",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        13366,
+        13391
+      ]
+    },
+    {
+      "assertion_end": 13491,
+      "literal": "windows",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        13423,
+        13448
+      ]
+    },
+    {
+      "assertion_end": 13551,
+      "literal": "\tCliP\n",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        13503,
+        13529
+      ]
+    },
+    {
+      "assertion_end": 13634,
+      "literal": "\tCliP\n",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        13563,
+        13589
+      ]
+    },
+    {
+      "assertion_end": 13692,
+      "literal": "\tOPENCODE ",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        13646,
+        13675
+      ]
+    },
+    {
+      "assertion_end": 13773,
+      "literal": "\tOPENCODE ",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        13704,
+        13733
+      ]
+    },
+    {
+      "assertion_end": 13831,
+      "literal": "\r\nCAM\t",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        13785,
+        13812
+      ]
+    },
+    {
+      "assertion_end": 13912,
+      "literal": "\r\nCAM\t",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        13843,
+        13870
+      ]
+    },
+    {
+      "assertion_end": 13978,
+      "literal": "  quick_note ",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        13924,
+        13955
+      ]
+    },
+    {
+      "assertion_end": 14067,
+      "literal": "  quick_note ",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        13990,
+        14021
+      ]
+    },
+    {
+      "assertion_end": 14120,
+      "literal": " ROOT ",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        14079,
+        14103
+      ]
+    },
+    {
+      "assertion_end": 14196,
+      "literal": " ROOT ",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        14132,
+        14156
+      ]
+    },
+    {
+      "assertion_end": 14254,
+      "literal": "APP_ICON",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        14208,
+        14234
+      ]
+    },
+    {
+      "assertion_end": 14335,
+      "literal": "APP_ICON",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        14266,
+        14292
+      ]
+    },
+    {
+      "assertion_end": 14393,
+      "literal": "PLUGINS\r",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        14347,
+        14374
+      ]
+    },
+    {
+      "assertion_end": 14474,
+      "literal": "PLUGINS\r",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        14405,
+        14432
+      ]
+    },
+    {
+      "assertion_end": 14544,
+      "literal": "SYSTEM-MONITOR",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        14486,
+        14518
+      ]
+    },
+    {
+      "assertion_end": 14637,
+      "literal": "SYSTEM-MONITOR",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        14556,
+        14588
+      ]
+    },
+    {
+      "assertion_end": 14684,
+      "literal": "",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        14649,
+        14667
+      ]
+    },
+    {
+      "assertion_end": 14723,
+      "literal": "",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        14696,
+        14714
+      ]
+    },
+    {
+      "assertion_end": 14779,
+      "literal": "uninstall",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        14735,
+        14762
+      ]
+    },
+    {
+      "assertion_end": 14827,
+      "literal": "uninstall",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        14791,
+        14818
+      ]
+    },
+    {
+      "assertion_end": 14881,
+      "literal": "unknown",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        14839,
+        14864
+      ]
+    },
+    {
+      "assertion_end": 14927,
+      "literal": "unknown",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        14893,
+        14918
+      ]
+    },
+    {
+      "assertion_end": 14981,
+      "literal": "pluginx",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        14939,
+        14964
+      ]
+    },
+    {
+      "assertion_end": 15027,
+      "literal": "pluginx",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        14993,
+        15018
+      ]
+    },
+    {
+      "assertion_end": 15081,
+      "literal": " rootx ",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        15039,
+        15064
+      ]
+    },
+    {
+      "assertion_end": 15127,
+      "literal": " rootx ",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        15093,
+        15118
+      ]
+    },
+    {
+      "assertion_end": 15177,
+      "literal": "主",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        15139,
+        15160
+      ]
+    },
+    {
+      "assertion_end": 15219,
+      "literal": "主",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        15189,
+        15210
+      ]
+    },
+    {
+      "assertion_end": 15270,
+      "literal": "😊",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        15231,
+        15253
+      ]
+    },
+    {
+      "assertion_end": 15313,
+      "literal": "😊",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        15282,
+        15304
+      ]
+    },
+    {
+      "assertion_end": 15369,
+      "literal": "root root",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        15325,
+        15352
+      ]
+    },
+    {
+      "assertion_end": 15417,
+      "literal": "root root",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        15381,
+        15408
+      ]
+    },
+    {
+      "assertion_end": 15470,
+      "literal": " root",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        15429,
+        15453
+      ]
+    },
+    {
+      "assertion_end": 15515,
+      "literal": " root",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        15482,
+        15506
+      ]
+    },
+    {
+      "assertion_end": 15568,
+      "literal": "root ",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        15527,
+        15551
+      ]
+    },
+    {
+      "assertion_end": 15613,
+      "literal": "root ",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        15580,
+        15604
+      ]
+    },
+    {
+      "assertion_end": 15666,
+      "literal": "ßroot",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        15625,
+        15649
+      ]
+    },
+    {
+      "assertion_end": 15711,
+      "literal": "ßroot",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        15678,
+        15702
+      ]
+    },
+    {
+      "assertion_end": 15764,
+      "literal": "gif​",
+      "name": "switchblade.parse_mode_arg",
+      "source_span": [
+        15723,
+        15747
+      ]
+    },
+    {
+      "assertion_end": 15809,
+      "literal": "gif​",
+      "name": "switchblade.ViewMode.parse",
+      "source_span": [
+        15776,
+        15800
+      ]
+    }
+  ],
+  "host_executed": false,
+  "official_source_revisions": {
+    "Blood": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+    "Switchblade": "2398cb866bc79787ecbebb255540b96c3591e1c4"
+  },
+  "prepared_sha256": "2015f22a7d4e23fc07d4216cb5bb34a3acea21869c7c2b582366daeeb3989dd6",
+  "schema": "r3b-multi-file-source-only-independent-review-v1",
+  "synthetic_test_sha256": "d05102296b94025d8a961c286e127e40ad768fcc2238c68642b654f39e732c85",
+  "test_expected_runtime_results_proven": false,
+  "workspace_sha256": "50ca9483e60fda2dc4cd1c665a7ba65d8cb76b593c2e3182cc1cc51487cf6261"
+}

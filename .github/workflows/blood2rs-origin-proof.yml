@@ -51,6 +51,10 @@ jobs:
           assert hashlib.sha256(sv.read_bytes()).hexdigest()=="d3274e62374b131cbad7dae25feef49717d0285fc92ae4e608e39977028b5cb4"
           for name,pin in json.loads(sv.read_bytes())["files"].items():
               assert hashlib.sha256((sv.parent/name).read_bytes()).hexdigest()==pin
+          mv=Path("consumer/multifile/original-verifier/source-manifest.json")
+          assert hashlib.sha256(mv.read_bytes()).hexdigest()=="97d3f2252938f61fc7da5c9891f8814c191fd1fd1209d9f6f450ec815d35830f"
+          for name,pin in json.loads(mv.read_bytes()).items():
+              assert hashlib.sha256((mv.parent/name).read_bytes()).hexdigest()==pin
           new_manifest=json.loads(Path("special-origins/origin-proof-r3b-source-manifest.json").read_text())
           assert len(new_manifest["files"])==3223
           manifest=json.loads(Path("origin-proof-r1-source-manifest.json").read_text())

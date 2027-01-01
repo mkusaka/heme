@@ -12,7 +12,8 @@ included in `SWITCHBLADE-LICENSE`. Original pin:
   succeeded. Locally Rust 1.100.1 built the unchanged generated prefix
   plus a synthetic 16-input test; 1/1 passed. Both written AxPrimer field
   values and the default None arm are tested. Source bytes and generated
-  bytes remained pinned; original Blood had not yet run these new cases.
+  bytes remained pinned. Later the same-input pure original test also ran
+  successfully (see paired receipt below).
 - `parse_mode_arg` / `ViewMode.parse` / `ViewMode`: actual original
   three-file scoped native audit/generation accepted precisely these three
   declarations, no diagnostic. Independent source and exact compiler
@@ -27,8 +28,8 @@ included in `SWITCHBLADE-LICENSE`. Original pin:
   generated and lock hashes, 110 mode inputs and 16 card inputs,
   each test 1/1 passed. The first Cargo-layout harness refusal
   ([run 53116151677](https://github.com/mkusaka/heme/actions/runs/53116151677))
-  remains preserved. This is generated-Rust behavior, not yet the
-  original Blood same-input execution.
+  remains preserved. The original Blood same-input test subsequently
+  passed separately (see paired receipt below).
 - Expected view cases cover all 90 written aliases, eight case/ASCII trim
   variations, twelve misses; 110 inputs/220 assertions across the actual
   root and its parse helper. No app, FFI or host run.
@@ -95,7 +96,53 @@ The additional unchanged generated startup fixture retains **both** original
 Counting allocator). Its source-derived checks cover 162 combinations of
 explicit CLI/preference variants and Spotlight state plus 18 helper inputs,
 180 total assertions. The dedicated branch runtime CI executes these
-with the real locked Heme runtime; until the new run passes this is an
-actual source/consumer build and generation result, not a Rust runtime
-success. There is no host registration or app launch. Explicit constructor
+with the real locked Heme runtime; [run 53117612216](https://github.com/mkusaka/heme/actions/runs/53117612216)
+actually passed both CI jobs and the 180-check startup Rust test, with
+exact generated/test-crate hashes and real runtime artifact. No original
+Blood startup same-input runtime result is claimed yet. There is no host registration or app launch. Explicit constructor
 values are intentional; no claim of omitted-field defaults.
+
+
+## Actual original Blood / generated Rust same-input comparison
+
+The original 16 proof-card and 110 view-mode inputs were also executed
+with the pinned stock Blood native test engine. The independent source
+review reconstructed all 688 source files (four original source files:
+five selected declarations, 681 pinned std files, and only the separate
+synthetic test/package/workspace). Unselected bytes were masked solely
+in the pure verification slice; original declaration coordinates and
+selected bytes remained exact. The first reader request for five files
+refused a type-only file with no semantic bodies (exit 1). A separate
+retry requesting the three function-bearing files left the identical
+complete dependency workspace intact. Its original structural gate
+accepted all three scoped reports, including 236 actual direct call /
+assert spans and 208 actual checked Eq operations with 306 evidence
+rows, with no unresolved extra call. The type-only new Contract rows
+were not fabricated.
+
+The actual stock native receipt identified the exact two synthetic
+test IDs (7:5 / 7:6), each **Pure**, 2/2 passed, uncached, no process or
+host execution. Dedicated CI [run 53117612216](https://github.com/mkusaka/heme/actions/runs/53117612216)
+independently built and executed both unedited generated Rust snapshots
+against the actual locked runtime, 2/2 passed for the same 126 inputs /
+236 assertions. The exact merged paired receipt SHA-256 is
+`d517da7ee3ec6ac97013af990ce822b65b16be2347b27588fba9e1e77d6bce87`.
+Source review `e747b8ac477c0cea5e19512474d5ff9375105c22038651b7c93a4d2c693117ad`,
+actual static gate `6b6b4f90f100f356650e193b42dde59d40b8e6c803877e27e83b4c265842b57d`,
+actual original native receipt `392160e7788f453c22a69588e52f76fd59f21ff22a7d25ce53a31ba99ba763d5`.
+These are synthetic comparison tests over the unchanged original functions,
+not execution of the upstream authored test suite or universal equivalence.
+
+`verify_multifile_paired_actual_receipts.py` is a read-only verifier
+of the exact historical cohort; provide the recorded input receipts
+explicitly. It independently rebuilds the shared original and Rust
+test text from the pinned case files and verifies both exact run records.
+The original raw test/normal reports and operator logs are not committed.
+Use the [independent source/actual test recipe](original-verifier/README.md) for a fresh isolated
+measurement rather than editing historical receipt pins.
+
+The separate `prepare_startup_blood_source.py` source recipe stages
+the exact startup original enum and two functions, with all constructor
+fields explicit, and the same 180 synthetic cases. This source-only
+686-file fixture and its three syntax projections were actually prepared
+successfully; no startup-original native runtime result yet.

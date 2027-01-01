@@ -1,0 +1,27 @@
+{
+  "actual_cache_hits": 0,
+  "actual_first_normal5_refused_receipt_sha256": "ee9223c44c000009af9b82b3d78b4e273be3059a14d17096808103374eb67c93",
+  "actual_native_raw_sha256": "7be60e846f86c039354fc58e35f742620ef77f53bbae7a7ec4129dd7d845d874",
+  "actual_native_receipt_sha256": "86e71684270decc1a5ab2167baa92857b9f475c73400e097c2ee42903a1e2453",
+  "actual_native_result_sha256": "392160e7788f453c22a69588e52f76fd59f21ff22a7d25ce53a31ba99ba763d5",
+  "actual_normal3_raw_sha256": "215258e5b6efabd508f42e3300ec6991086b1c0a513083eefc9208abb3816f98",
+  "actual_normal3_receipt_sha256": "b48b2d841d58f59f54ca1bcba34a26f824d5eb5754a90fcec9d2eb1f945b970a",
+  "actual_reader_sha256": "164e0f38f9b90f168b64cf16d4094498152c5c505faaa91519d6f6968bb584af",
+  "actual_runtime_case_count_each": 1,
+  "actual_source_prepared_sha256": "2015f22a7d4e23fc07d4216cb5bb34a3acea21869c7c2b582366daeeb3989dd6",
+  "actual_static_gate_sha256": "6b6b4f90f100f356650e193b42dde59d40b8e6c803877e27e83b4c265842b57d",
+  "actual_test_tiers": {
+    "7:5": "Pure",
+    "7:6": "Pure"
+  },
+  "actual_tests_passed": 2,
+  "app_and_host_executed": false,
+  "assertions": 236,
+  "card_inputs": 16,
+  "new_rust_execution_claimed": false,
+  "source_masks_unchanged": true,
+  "source_review_sha256": "e747b8ac477c0cea5e19512474d5ff9375105c22038651b7c93a4d2c693117ad",
+  "source_sha256": "50ca9483e60fda2dc4cd1c665a7ba65d8cb76b593c2e3182cc1cc51487cf6261",
+  "view_inputs": 110,
+  "whole_application_claimed": false
+}

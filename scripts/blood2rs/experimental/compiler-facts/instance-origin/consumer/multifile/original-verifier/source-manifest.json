@@ -1,0 +1,20 @@
+{
+  "README.md": "b635aea9a5b4ccaedeae8e48c48efc0d473e1e1180e6bd0a669b12255a98394b",
+  "actual-metrics.json": "5fc9700c36a0c771b535696fe03c925db85f807d4fe16cfcde3f016057a32506",
+  "baseline_core.py": "f772bcb35680393f7d33ea0bd680c8e4547e1d85e47d4803f60b7c936cfaaa16",
+  "multifile_actual_data.py": "00e07be769de6e8e5d999207ba6de7890a67d4d224dea6a618873dbd93d56b37",
+  "multifile_actual_data_r3.py": "4b912ad51726265ae115fe15c15ffdd86c879c10961f85f0b2810a01dedb9a79",
+  "multifile_eq_gate.py": "1659b61db0d68eaeeb9ac668c2bf490ade5a43c656ac97ab07b30e1649be9395",
+  "normal8_data_gate.py": "423d35e6d612578bae7e8950261a1757ba62d1ef0b3ea986ce2fc05e8ccde79d",
+  "run_multifile_actual.py": "21ff6fccd993a99ad8d8548f3b6cfbe15e14da648292f47e188b116793f92f79",
+  "run_multifile_actual_r2.py": "56f7c1e7c533f8870e3db574e70096cfb6dcb6ad49b39401a900c73cb3715cec",
+  "source-only-multifile-independent.json": "e747b8ac477c0cea5e19512474d5ff9375105c22038651b7c93a4d2c693117ad",
+  "source-prepared.json": "2015f22a7d4e23fc07d4216cb5bb34a3acea21869c7c2b582366daeeb3989dd6",
+  "validators/validate-effects-draft.py": "9a87201a68a2c33de8de205f58ccf39108cbe42520c91fd714a451ba986914a6",
+  "validators/validate-lifetime-contract-supplement.py": "d08629d648b5c9db95683941da6a7a960bc8f62958afb2abcf4761af86301cfe",
+  "validators/validate-place-contract-supplement.py": "64c9c099312748847e363a3e1144a93bb39112a715102159288d4cb7b07ddf77",
+  "validators/validate-template-contract-draft.py": "62889311473b236c8ad73c5a5310b084b0c2aa1b0fd9b7ff50fe3ce347cbf9be",
+  "validators/validate-template-contract-effects-draft.py": "8f7be82d3b44165d4e45ce510dbba32dfb3478df3830b1f3a9297351a1803c03",
+  "verify_multifile_actual_r3.py": "bf3a02ab42d022bd1bbb16ff9c35d3dca03f2aabec70eb2750496af76ffcb000",
+  "verify_multifile_source.py": "7ac4b2273ea67c512446cf23878087afb6af4c8705b7173a88a50a8aa50bc34c"
+}
