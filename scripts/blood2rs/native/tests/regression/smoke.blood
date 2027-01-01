@@ -28,4 +28,12 @@ fn check_smoke(native: str, blood: str, rustc: str, work: str, name: str, expect
 fn smoke_suite(native: str, blood: str, rustc: str, work: str) needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {Fault} {
     check_smoke(native,blood,rustc,work,"arithmetic","4400\n")?
     check_smoke(native,blood,rustc,work,"branches","2273\n")?
+    check_smoke(native,blood,rustc,work,"equality","14\n")?
+    let cwd = "$work/equality"
+    let label = "$cwd/custom-equality"
+    let refused = run(native,["$cwd/program.blood","$cwd/syntax.json","$cwd/facts.json","$label.out","equality.custom_equality"],cwd)?
+    assert_exit(refused,1u8,label)?
+    assert_no_rust(label)?
+    require(std.text.contains(stderr(refused),"equality.custom_equality:app/program.blood:659-665: non-Copy equality lacks exact checked structural trait"),"custom equality was not refused at its source comparison")?
+    std.sys.Stdio.eprintln("ok: custom equality refused, not replaced with structural equality")
 }
