@@ -1,0 +1,14 @@
+--- a/compiler/drive/template_contract.blood
++++ b/compiler/drive/template_contract.blood
+@@ -248,4 +248,5 @@
+     priv repr: Option<str> = .None
+     priv repr_tag: Option<str> = .None
++    priv abi_layout: Option<blood.emit.NativeAbiLayout> = .None
+     priv nopad: Option<bool> = .None
+     priv align: Option<u32> = .None
+@@ -359,4 +360,5 @@
+         _ => {}
+     }
++    r.abi_layout = native_abi_contract(mut cs, owner, row)
+     report.contracts.push(move r)
+ }

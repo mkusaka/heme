@@ -30,12 +30,23 @@ Run each suite through `heavy`. The corpus runner tries every package, retains p
 
 `coverage.json` counts every closed function, including implicit std/runtime units. Each blocker has a distinct-unit count, a count of units with only that blocker, and a source example. `local_ready` considers each body alone; `linked_ready` also removes every transitive caller of a refused body. `fragment` writes the audit and the dependency-closed Rust modules from the same close, then compiles them as a Rust library, never as a partial executable. It does not imply that the entry or the original program's native link inputs are supported. Omit `fragment` for the audit only. The wrapper uses `jq` to sort the raw report by isolated blockers.
 
-## Ownership of lowering areas
+## Lowering areas
 
-- `driver.patch` and `lower_checked.blood`: compiler admission, closed bundle, source locations, Rust function assembly, and the block loop. Keep new lowering out of the hook.
-- `lower_inventory.blood`: whole-close coverage using the real backend rules. Changes to emission should keep audit and fragment eligibility in sync.
-- `lower_app.blood`: whole-function module assembly and Rust source publication shared by program and fragment emission. Cross-module calls still resolve by unique closed row; sharding does not change the ABI or dependency closure.
-- Extension files: `lower_types` / layout, `lower_scalar_ops`, `lower_places` / ownership, `lower_text` / buffers, `lower_calls` / failures, `lower_host`, and `lower_ffi`. The initial scalar rules are in `lower_checked`; move each area out as it grows. Keep platform/ABI `unsafe` out of generated bodies, in a reviewed adapter or runtime crate.
+- `driver.patch`, `lower_checked`, `lower_layout_bridge`, `lower_types`, `lower_scalar_ops`, `lower_constants`, `lower_inventory` (`bir`): checked link admission, shared frame, compiler-layout tables, value construction/extraction, and coverage.
+- `lower_places`, `lower_ownership`, `lower_text`, `lower_buffers` (`birplaces`): address projection, loans and inout, explicit BIR take/drop and cleanup, byte/text/buffer operations.
+- `lower_calls`, `lower_failures`, `lower_traps`, `lower_entry` (`bircalls`): internal call ABI, closed provider calls, closures, failure routing, and trap/entry behavior.
+- `lower_host`, `lower_ffi` (`birhost`): runtime and host ops, atomics/threads/TLS, C ABI and callbacks, original native sources and link inputs.
+- `lower_app.blood`, wrapper and corpus (`birapp`): whole-function modules and source publication shared by program and fragment emission, reproducible coverage, and paired runs. Cross-module calls resolve by unique closed row. Keep native bindings and layout definitions shared at crate scope.
+
+## Shared physical representation contract
+
+This is the target contract for the physical-storage backend; the initial scalar prototype below does not yet implement it for memory-bearing units.
+
+Translate solved BIR; do not infer Rust lifetimes. Every runtime value is `Copy` and has the compiler's target size, alignment and byte layout. A Rust bit copy is not a Blood clone or retain. Only the BIR ownership plan may cause a semantic take, retain or drop. Use compiler layout queries for offsets, including reordered fields, packed variants, and niches. Never use a guessed Rust field offset or Rust enum ABI. Internal Rust calling conventions are independent of the C ABI; use the compiler's actual C plan at external boundaries (equal byte layout alone does not prove equal by-value calling conventions).
+
+- Layout bridge (`blood.link`): `RustLayoutBuilder.new(nominals)`, `.unit(link_unit, function)`, `.constant(const_slice)`, `.finish()`. The result has a global `BirModule` and row-to-`LayoutId` map; `RustUnitTypes.types` maps a local BIR type id to that module's type id. Preserve local instruction IDs and source origins. Use a target `compiler.AbiMemo` with this module, not one memo across different modules.
+- Runtime boundary (`native/bir/rt`): agree on `rt::P<T>` for thin typed raw addresses and `rt::Slot<T>` for addressed frame storage. `P` should expose construction from a live slot, typed cast/byte offset, load/store, and the compiler's explicit address conversion. Field access must support unaligned checked layouts. `Slot` starts uninitialized; taking clears the logical slot rather than inventing a zero value. Share the runtime header types for slice/pair-view (`ptr`, `len`), `str`/`buf` (`ptr`, `len`, `cap`), and function/closure (`code`, `env`). Ownership and loan proofs belong to the checked program, not to Rust references or Rust `Drop`.
+- The runtime API is internal to generated checked programs. It is as safe as the Blood backend and its compiler/FFI contracts, not a safe general-purpose Rust pointer API. Put all raw operations in the runtime crate, each with its compiler guarantee stated in a `// SAFETY:` comment. Generated Rust contains no `unsafe` operations. Refuse missing or contradictory layout/ownership facts and any operation without a rule. Mode `fragment` deliberately measures a library subset; it is not complete-program conversion.
 
 ## Initial rules and limits
 

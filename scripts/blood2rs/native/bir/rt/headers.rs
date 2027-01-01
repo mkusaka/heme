@@ -1,0 +1,122 @@
+//! 64-bit native Blood handle storage. These values do not manage ownership in Rust.
+
+use crate::{P, Slice};
+
+#[repr(C)]
+pub struct Buf<T> {
+    pub data: P<T>,
+    pub len: u64,
+    pub cap: u64,
+}
+
+impl<T> Copy for Buf<T> {}
+impl<T> Clone for Buf<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Buf<T> {
+    pub fn empty() -> Self {
+        Self {
+            data: P::from_raw(std::ptr::null_mut()),
+            len: 0,
+            cap: 0,
+        }
+    }
+}
+
+/// The compiler's native string handle. For SSO the first 23 bytes are inline payload,
+/// not a pointer and a length. Only a place can produce a view into those bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Str {
+    pub data: P<u8>,
+    pub len_word: u64,
+    pub cap: u64,
+}
+
+impl Str {
+    /// `bytes` is the generated literal's underlying storage including its zero terminator.
+    pub fn literal(bytes: &'static [u8]) -> Self {
+        Self {
+            data: P::from_raw(bytes.as_ptr().cast_mut()),
+            len_word: (bytes.len() - 1) as u64,
+            cap: 0,
+        }
+    }
+}
+
+impl P<Str> {
+    pub fn text_parts(self, sso_ceil: u64, tag_shift: u32, len_mask: u64) -> Slice<u8> {
+        let cap = self.project::<u64>(16).read();
+        if (cap as i64) < (sso_ceil as i64) {
+            Slice {
+                data: self.project(0),
+                len: (cap >> tag_shift) & len_mask,
+            }
+        } else {
+            let s = self.read();
+            Slice {
+                data: s.data,
+                len: s.len_word,
+            }
+        }
+    }
+}
+
+impl Slice<u8> {
+    pub fn byte_eq(self, other: Self) -> bool {
+        if self.len != other.len {
+            return false;
+        }
+        if self.len == 0 {
+            return true;
+        }
+        // SAFETY: The checked text operation lends both byte spans for this comparison.
+        // Each nonempty header has a live, immutable, initialized extent of exactly its length.
+        unsafe {
+            let a = std::slice::from_raw_parts(self.data.as_raw(), self.len as usize);
+            let b = std::slice::from_raw_parts(other.data.as_raw(), other.len as usize);
+            a == b
+        }
+    }
+
+    pub fn utf8_boundary(self, index: u64) -> bool {
+        index == self.len
+            || (index < self.len && self.data.element(index as usize).read() & 0xc0 != 0x80)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Buf, Str};
+    use crate::Slot;
+
+    const CEIL: u64 = 0xa000_0000_0000_0000;
+    const SHIFT: u32 = 56;
+    const MASK: u64 = 31;
+
+    #[test]
+    fn text_parts_use_the_native_inline_storage_and_byte_offsets() {
+        use std::mem::{offset_of, size_of};
+        assert_eq!(size_of::<Str>(), 24);
+        assert_eq!(size_of::<Buf<u8>>(), 24);
+        assert_eq!(offset_of!(Str, cap), 16);
+        let inline = Slot::<Str>::uninit();
+        let external = Slot::<Str>::uninit();
+        let p = inline.ptr();
+        p.project::<[u8; 16]>(0)
+            .write([0xc3, 0xa9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        p.project::<u64>(16).write(0x8200_0000_0000_0000);
+        external.ptr().write(Str::literal("é\0".as_bytes()));
+        let view = p.text_parts(CEIL, SHIFT, MASK);
+        assert_eq!(view.data.as_raw(), p.project::<u8>(0).as_raw());
+        assert_eq!(view.len, 2);
+        assert!(view.byte_eq(external.ptr().text_parts(CEIL, SHIFT, MASK)));
+        assert!(view.utf8_boundary(0));
+        assert!(!view.utf8_boundary(1));
+        assert!(view.utf8_boundary(2));
+        assert!(!view.utf8_boundary(3));
+    }
+}

@@ -59,6 +59,8 @@ paired generic 7
 "$here/inventory.sh" "$bir" "$PWD/bir-db" '' inventory fragment > inventory.log 2>&1 || { tail -80 inventory.log; exit 1; }
 jq -e '.entry_linked_ready and .linked_ready > 0' inventory/coverage.json
 [[ -s inventory/libblood_fragment.rlib ]]
+fixture constants
+paired constants 19
 refusal aggregate 'Rust lowering has no rule for BIR type a tuple'
 
 # Make a single checked program large enough for calls to cross generated modules.
