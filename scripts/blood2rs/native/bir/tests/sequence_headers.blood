@@ -1,0 +1,14 @@
+namespace probe;
+
+@inline(never)
+fn size_of_text(s: view str) -> u8 {
+    if s != "café" { return 1u8 }
+    s.len().to_u8()
+}
+
+@inline(never)
+fn size_of_buffer(b: buf<u16>) -> u8 { b.len().to_u8() }
+
+pub fn main() -> u8 {
+    size_of_text("café") + size_of_buffer(std.buf.new<u16>())
+}

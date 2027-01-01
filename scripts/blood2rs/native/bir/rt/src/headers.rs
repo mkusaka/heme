@@ -26,6 +26,13 @@ impl<T> Buf<T> {
     }
 }
 
+impl<T> P<Buf<T>> {
+    pub fn set_len(self, len: u64) {
+        self.project::<u64>(std::mem::offset_of!(Buf<T>, len))
+            .write(len);
+    }
+}
+
 /// The compiler's native string handle. For SSO the first 23 bytes are inline payload,
 /// not a pointer and a length. Only a place can produce a view into those bytes.
 #[repr(C)]
@@ -45,9 +52,29 @@ impl Str {
             cap: 0,
         }
     }
+
+    pub fn from_view(view: Slice<u8>, borrowed_cap: u64) -> Self {
+        Self {
+            data: view.data,
+            len_word: view.len,
+            cap: borrowed_cap,
+        }
+    }
 }
 
 impl P<Str> {
+    pub fn borrow_text(
+        self,
+        sso_ceil: u64,
+        tag_shift: u32,
+        len_mask: u64,
+        borrowed_cap: u64,
+    ) -> Str {
+        let cap = self.project::<u64>(16).read();
+        let view = self.text_parts(sso_ceil, tag_shift, len_mask);
+        Str::from_view(view, if cap == 0 { 0 } else { borrowed_cap })
+    }
+
     pub fn text_parts(self, sso_ceil: u64, tag_shift: u32, len_mask: u64) -> Slice<u8> {
         let cap = self.project::<u64>(16).read();
         if (cap as i64) < (sso_ceil as i64) {
@@ -98,6 +125,24 @@ mod tests {
     const MASK: u64 = 31;
 
     #[test]
+    fn buffer_length_write_preserves_address_and_capacity() {
+        let storage = Slot::<[u16; 3]>::uninit();
+        let data = storage.ptr().project::<u16>(0);
+        let handle = Slot::<Buf<u16>>::uninit();
+        let p = handle.ptr();
+        p.write(Buf {
+            data,
+            len: 3,
+            cap: 4,
+        });
+        p.set_len(1);
+        let b = p.read();
+        assert_eq!(b.data.as_raw(), data.as_raw());
+        assert_eq!(b.len, 1);
+        assert_eq!(b.cap, 4);
+    }
+
+    #[test]
     fn text_parts_use_the_native_inline_storage_and_byte_offsets() {
         use std::mem::{offset_of, size_of};
         assert_eq!(size_of::<Str>(), 24);
@@ -118,5 +163,11 @@ mod tests {
         assert!(!view.utf8_boundary(1));
         assert!(view.utf8_boundary(2));
         assert!(!view.utf8_boundary(3));
+        let marker = 0xb000_0000_0000_0000;
+        let loan = p.borrow_text(CEIL, SHIFT, MASK, marker);
+        assert_eq!(loan.data.as_raw(), view.data.as_raw());
+        assert_eq!(loan.len_word, 2);
+        assert_eq!(loan.cap, marker);
+        assert_eq!(external.ptr().borrow_text(CEIL, SHIFT, MASK, marker).cap, 0);
     }
 }

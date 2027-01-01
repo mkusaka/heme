@@ -1,0 +1,55 @@
+/// Transport the checked package's native inputs to the Rust driver. C/ObjC
+/// compilation still goes through Blood's existing native object path.
+namespace blood.drive;
+
+@derive(std.Json)
+priv struct RustBirNativeLink { linker: str, args: Vec<str> }
+
+priv fn rust_bir_native_link(prog: blood.query.ClosedBundle, spec: blood.emit.NativeLinkSpec, out: str, site: str, mut disk: blood.drive_core.Disk) needs { std.os.Libc, std.sys.Fs } fails { HostRefusal } {
+    if prog.target != blood.drive_core.host_target_triple() { fail HostRefusal { text: "$site: Rust BIR native link requires the host target; closed target is ${prog.target}" } }
+    let args: Vec<str> = []
+    let linker = ""
+    if spec.c_sources.len() != 0 || spec.units.len() != 0 || spec.inputs.native_objs.len() != 0 || spec.inputs.libs.len() != 0 || spec.inputs.lib_dirs.len() != 0 || spec.inputs.frameworks.len() != 0 || spec.inputs.ld_flags.len() != 0 || spec.inputs.win_res is .Some {
+        let target = try { blood.drive_core.Target.parse_or_host(prog.target)? } catch { _ => fail HostRefusal { text: "$site: invalid native target ${prog.target}" } }
+        let apple = target.is_apple()
+        if (!apple && !(target.obj_format() is .Elf)) || spec.inputs.win_res is .Some { fail HostRefusal { text: "$site: no Rust native link rule for ${prog.target} with these package inputs" } }
+        if blood.drive_core.link_inputs_refused(spec.inputs) is .Some(bad) { fail HostRefusal { text: "$site: refused unsafe link $bad" } }
+        if blood.drive_core.link_first_bad_lib_arg(spec.inputs.ld_flags) is .Some(bad) { fail HostRefusal { text: "$site: refused unsafe native link argument '$bad'" } }
+        for lib in spec.inputs.libs {
+            if blood.drive_core.link_optional_lib_name(lib) is .Some { fail HostRefusal { text: "$site: no Rust native linker rule for optional library '$lib'" } }
+        }
+        if apple && blood.drive_core.link_first_bad_framework_flag(spec.inputs.ld_flags) is .Some(bad) { fail HostRefusal { text: "$site: unpinned macOS framework search path '$bad'" } }
+        let rpath: blood.drive_core.RpathTarget = if apple { .MachO } else { .Other }
+        if blood.drive_core.link_first_bad_rpath_flag(spec.inputs.ld_flags, rpath) is .Some(bad) { fail HostRefusal { text: "$site: refused unsafe rpath '$bad'" } }
+        if apple {
+            for tok in blood.drive_core.link_at_rpath_tokens(spec.inputs.ld_flags) {
+                if blood.drive_core.link_response_file_present(tok[1u64..tok.len()].clone()) { fail HostRefusal { text: "$site: rpath '$tok' collides with a linker response file" } }
+            }
+        }
+        let cc_path = try { blood.drive_core.cc_program_for_link(target, .Executable, .None)? } catch { _ => fail HostRefusal { text: "$site: no native C linker for ${prog.target}" } }
+        linker = cc_path.clone()
+        let cc = try { blood.emit.cc_identity_from_digest(blood.emit.emit_cc_digest_for(cc_path, prog.target, .Release, .Executable)?) } catch {
+            _ => fail HostRefusal { text: "$site: cannot identify the native C compiler '$cc_path'" }
+        }
+        let objs = "${blood.drive_core.path_parent_dir(out)}/native"
+        try { std.sys.Fs.create_dir(objs)? } catch { _ => fail HostRefusal { text: "$site: cannot create native object staging directory $objs" } }
+        let (inputs, _) = try { blood.emit.link_inputs_native(spec, .Release, target, objs, cc_path, cc, mut disk)? } catch {
+            blood.emit.NativeFault.Cc { at, exit, stderr } => fail HostRefusal { text: "$site: $at: clang exited $exit\n${std.text.trim(stderr)}" }
+            blood.emit.NativeFault.Spawn { at, path } => fail HostRefusal { text: "$site: $at: could not start $path" }
+            blood.emit.NativeFault.Io { op, code, path } => fail HostRefusal { text: "$site: ${blood.emit.io_fault_text(op, code, path)}" }
+            std.NotFound { .. } => fail HostRefusal { text: "$site: a native input is missing" }
+            blood.drive_core.IoFailed { path, code } => fail HostRefusal { text: "$site: $path: errno $code" }
+        }
+        let seen = Set.new<str>()
+        for o in inputs.native_objs {
+            if o.starts_with("@") { fail HostRefusal { text: "$site: refused linker response file path '$o'" } }
+            let path = blood.drive_core.safe_arg_path(o)
+            if seen.insert(path.clone()) { args.push(move path) }
+        }
+        for arg in blood.drive_core.link_plan_args(inputs) { args.push(arg.clone()) }
+    }
+    let manifest = std.json.encode(RustBirNativeLink { linker: move linker, args: move args })
+    try { std.sys.Fs.write_atomic("$out.native.json", std.bytes.of_str(manifest))? } catch {
+        _ => fail HostRefusal { text: "$site: cannot write native link arguments for $out" }
+    }
+}

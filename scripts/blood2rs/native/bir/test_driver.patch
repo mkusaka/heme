@@ -1,0 +1,24 @@
+diff --git a/compiler/drive/test_run/exec/core.blood b/compiler/drive/test_run/exec/core.blood
+--- a/compiler/drive/test_run/exec/core.blood
++++ b/compiler/drive/test_run/exec/core.blood
+@@ -908,4 +908,8 @@
+     if !k2_live(owner, pin) { fail HostRefusal { text: K2_SUPERSEDED_EXEC_MSG } }
++    let bir_test_audit = blood.drive_core.env_text("BLOOD_B2R_TEST_AUDIT_DIR")
++    if bir_test_audit != "" && !(exec is .Bundle) {
++        fail HostRefusal { text: "Rust BIR test audit requires a closed test bundle" }
++    }
+     let (closed, validated, bundle_sources) = match move exec {
+         .Image(done, native, validated) => {
+             if t.target != blood.drive_core.host_target_triple() { fail HostRefusal { text: "cannot run a foreign native test" } }
+@@ -931,5 +935,11 @@
+         .Bundle(prog, validated, bundle_sources) => (prog, validated, bundle_sources),
+     }
++    if bir_test_audit != "" {
++        if !blood.runner.matches_selected_test(closed, t) { fail HostRefusal { text: "closed test does not match its selection" } }
++        let sources = k2_resolve_bundle_sources(mut disk, owner, pin, mut h, move bundle_sources)
++        rust_bir_audit_tests(bir_test_audit, closed, sources)?
++        fail HostRefusal { text: "Rust BIR test audit only; no test was executed" }
++    }
+     let cutover: Option<str> = cut.clone()
+     if t.engine is .Vm {
+         let _ = blood.drive_core.advance_span(mut prof, mut phase, .TestRun)

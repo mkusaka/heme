@@ -1,0 +1,59 @@
+/// Counted cleanup checks while managed sequence allocation/drop glue is incomplete.
+namespace blood.drive;
+
+priv fn rust_bir_managed_header(types: Vec<compiler.BirTypeNode>, ty: u32) -> bool {
+    types[ty.to_u64()] is .Str | .Buf
+}
+
+/// A direct static literal or canonical empty buffer owns no allocation. Check all
+/// definitions of the register; a shared join register has no such proof from one arm.
+priv fn rust_bir_static_header(f: compiler.BirFunction, reg: u32) -> bool {
+    let found = false
+    for block in f.blocks {
+        for inst in block.insts {
+            let (a, b) = if inst.ownership is .Some {
+                (compiler.own_def_reg(inst.ownership), Option<u32>.None)
+            } else { compiler.op_defs(inst.op) }
+            if a == .Some(reg) || b == .Some(reg) {
+                if found || inst.ownership is .Some || !(inst.op is .StrConst | .BufNew) { return false }
+                found = true
+            }
+        }
+    }
+    found
+}
+
+priv fn rust_bir_counted_drop(f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, own: compiler.FnOwnership, reg: u32, site: str) fails { HostRefusal } {
+    if !own.regs[reg.to_u64()].borrowed && rust_bir_managed_header(types, f.reg_types[reg.to_u64()]) && !rust_bir_static_header(f, reg) {
+        fail HostRefusal { text: "$site: BIR counted register drop requires managed sequence glue" }
+    }
+}
+
+priv fn rust_bir_header_cleanup(f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, u: RustBirUnit) fails { HostRefusal } {
+    let own = f.counted ?? fail HostRefusal { text: "${rust_bir_site(u, .None)}: missing solved BIR ownership" }
+    for s in f.slots {
+        if rust_bir_managed_header(types, s.ty) && !own.slots[s.id.to_u64()].borrowed && compiler.dropped_at_return(s) {
+            fail HostRefusal { text: "${rust_bir_site(u, .None)}: BIR cleanup of a managed sequence slot requires typed drop glue" }
+        }
+    }
+    for bi in 0..f.blocks.len() {
+        let block = f.blocks[bi]
+        let ownership = own.blocks[bi]
+        let block_site = rust_bir_site(u, .None)
+        for reg in ownership.dead_on_entry { rust_bir_counted_drop(f, types, own, reg, block_site)? }
+        for ii in 0..block.insts.len() {
+            let inst = block.insts[ii]
+            let info = ownership.insts[ii]
+            if info.dead_uses.len() == 0 && info.unused_def is .None { continue }
+            let site = rust_bir_site(u, inst.origin)
+            for reg in info.dead_uses {
+                // A by-value move call argument separates from the register before cleanup.
+                let moved = if inst.op is .Call { args, .. } {
+                    for a in args { if a is .ByValue { reg: r, convention: .Move } && r == reg { break true } } else { false }
+                } else { false }
+                if !moved { rust_bir_counted_drop(f, types, own, reg, site)? }
+            }
+            if info.unused_def is .Some(reg) { rust_bir_counted_drop(f, types, own, reg, site)? }
+        }
+    }
+}

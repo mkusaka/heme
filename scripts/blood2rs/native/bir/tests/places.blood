@@ -1,0 +1,24 @@
+namespace probe;
+
+@inline(never)
+fn add_to(mut x: u8, delta: u8) {
+    x = x + delta
+}
+
+@inline(never)
+fn forward(mut x: u8, delta: u8) {
+    add_to(mut x, delta)
+}
+
+@inline(never)
+fn inspect(x: view u8) -> u8 { x }
+
+pub fn main() -> u8 {
+    let first = 4u8
+    let second = 1u8
+    forward(mut first, 37u8)
+    std.mem.swap(mut first, mut second)
+    let v: view u8 = second
+    if inspect(second) != 41u8 { return 2u8 }
+    first + inspect(v)
+}
