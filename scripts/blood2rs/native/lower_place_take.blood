@@ -1,0 +1,44 @@
+namespace heme_b2r_native
+
+priv fn take_read_row(r:Semantic,g:NativePlaceGraph,p:NativePlace,u:NativePlaceUse,t:NativePlaceTransfer) -> bool {
+    r.file==g.file && r.caller==g.caller && r.body==g.body && r.phase==g.phase &&
+    r.operation==.Some(t.op) && r.kind=="read" && r.status=="exact" &&
+    t.start==.Some(r.start) && t.end==.Some(r.end) && t.expr_id==r.expr_id &&
+    r.result_temp==t.result_temp && p.ty==.Some(r.ty.clone()) &&
+    r.arg_types==[r.ty.clone()] && r.arg_uses==[.Some(u.id)] && r.arg_places==[.Some(p.id)] &&
+    r.releases==[if g.phase=="checked" {"take"} else {""}]
+}
+
+/// A read that releases an intact enum with Take transfers its ownership,
+/// including every field of the active variant. Check the use against both
+/// observations of the source read; a merely borrowed read is not a transfer.
+priv fn whole_take_read(ix:SemanticIndex,typed:NativePlaceGraph,checked:NativePlaceGraph,u:NativePlaceUse) -> bool {
+    if u.id>=typed.use_count || u.release!=.Some("take") ||
+       (u.how!="value" && u.how!="move") || u.acquire_op!=u.consumer_op {return false}
+    let tu=typed.uses[u.id]
+    if tu.place!=u.place || tu.how!=u.how || tu.acquire_op!=u.acquire_op || tu.consumer_op!=u.consumer_op {return false}
+    let p=typed.places[u.place]
+    let t:Option<NativePlaceTransfer>=for candidate in checked.transfers {
+        if candidate.op==u.consumer_op {break .Some(candidate.clone())}
+    } else {.None}
+    let transfer=t ?? return false
+    if transfer.kind!="read" || transfer.use_id!=.Some(u.id) ||
+       !typed.transfers.any(|row| row.op==transfer.op && row.kind==transfer.kind && row.use_id==transfer.use_id &&
+           row.result_temp==transfer.result_temp && row.expr_id==transfer.expr_id && row.start==transfer.start && row.end==transfer.end) {return false}
+    let start=transfer.start ?? return false
+    let rows=ix.rows.get_view(start) ?? return false
+    let checked_count=0u64
+    let typed_count=0u64
+    for r in rows {
+        if take_read_row(r,checked,p,u,transfer) {checked_count+=1u64}
+        if take_read_row(r,typed,p,u,transfer) {typed_count+=1u64}
+    }
+    checked_count==1u64 && typed_count==1u64
+}
+
+pub fn whole_take_covers(ix:SemanticIndex,typed:NativePlaceGraph,checked:NativePlaceGraph,owner:NativeOwnership,leaf:NativePlace) -> bool {
+    for u in checked.uses {
+        if u.release==.Some("take") && unsplit_enum_branch(typed,checked,owner,leaf,u.place) && whole_take_read(ix,typed,checked,u) {return true}
+    }
+    false
+}
