@@ -90,7 +90,10 @@ BLOOD2RS_STD=/absolute/pinned-blood-source/std \
 project has no `std/`, and optionally override `blood` (pinned to 0.0.28) or
 Cargo through `BLOOD2RS_BLOOD` and `BLOOD2RS_CARGO`. The driver hashes the
 staged workspace and reader inputs; it reads facts only for files reached
-through compiler reference anchors joined to declaration IDs.
+through compiler reference anchors joined to declaration IDs. Use
+[`compiler/build_driver_facts.sh`](compiler/build_driver_facts.sh) for the
+r3b reader with explicit owner and target IDs on each reference. The driver
+checks both IDs against the contracts; legacy r3b reports use exact anchors.
 
 The current executable wrapper handles zero-argument `u8` and unit entries.
 `audit.json` counts the observed emitter closure and separates direct

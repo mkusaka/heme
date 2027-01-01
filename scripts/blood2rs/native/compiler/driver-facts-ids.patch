@@ -1,0 +1,57 @@
+--- a/compiler/drive/semantic_facts.blood
++++ b/compiler/drive/semantic_facts.blood
+@@ -117,7 +117,11 @@
+ @derive(std.Json)
+ priv struct SemanticReference {
+     priv caller: str
++    priv owner_hi: u64
++    priv owner_lo: u64
+     priv name: str
++    priv target_hi: u64
++    priv target_lo: u64
+     priv kind: str
+     priv provenance: str
+     priv slot: Option<u64> = .None
+@@ -406,14 +410,15 @@
+ }
+ 
+ priv fn semantic_reference(mut cs: blood.query.QuerySession, mut cache: QueryDiagNameCache,
+-                          sites: ImportSites, lin: blood.ingest.Lineage, caller: str,
++                          sites: ImportSites, lin: blood.ingest.Lineage, owner: blood_core.DefId, caller: str,
+                           provenance: str, slot: Option<u64>, mut report: FactReport) needs { std.sys.Fs } {
+     let id = blood.query.as_id(lin)
+     let binding = cs.binding(id) ?? return
+     let name = query_binding_name(mut cs, mut cache, id)
+     if name == "" { return }
+     let kind = if query_contract_row_opt(mut cs, id) is .Some(row) { semantic_def_kind(row.sig.node) } else { "unknown" }
+-    let r = SemanticReference { caller: caller.clone(), name, kind, provenance: provenance.clone(), slot }
++    let r = SemanticReference { caller: caller.clone(), owner_hi: owner.hi, owner_lo: owner.lo,
++        name, target_hi: id.hi, target_lo: id.lo, kind, provenance: provenance.clone(), slot }
+     if sites.context(binding) is .Some(ctx) && ctx.anchor is .Some(anchor) {
+         r.file = .Some(ctx.path.clone())
+         r.start = .Some(anchor.file_byte_lo.to_u64())
+@@ -441,7 +446,7 @@
+         contract_project(mut cs,mut cache,id,sigrow,ctx,file,caller,mut report)
+         for i in 0..sigrow.edges.len() {
+             if sigrow.edges[i] is .Some(lin) {
+-                semantic_reference(mut cs, mut cache, sites, lin, caller, "contract_slot", .Some(i), mut report)
++                semantic_reference(mut cs, mut cache, sites, lin, id, caller, "contract_slot", .Some(i), mut report)
+             }
+         }
+     }
+@@ -456,11 +461,11 @@
+         semantic_graph(mut cs, mut cache, slot_lineages, ctx, file, caller, "$caller#op:$i", "typed", kind, ops[i], .None, mut report)
+     }
+     for i in 0..slot_lineages.len() {
+-        if slot_lineages[i] is .Some(lin) { semantic_reference(mut cs, mut cache, sites, lin, caller, "typed_slot", .Some(i), mut report) }
++        if slot_lineages[i] is .Some(lin) { semantic_reference(mut cs, mut cache, sites, lin, id, caller, "typed_slot", .Some(i), mut report) }
+     }
+-    for lin in walk.calls { semantic_reference(mut cs, mut cache, sites, lin, caller, "types_walk", .None, mut report) }
+-    for lin in witness_impls { semantic_reference(mut cs, mut cache, sites, lin, caller, "witness_impl", .None, mut report) }
+-    for lin in folded { semantic_reference(mut cs, mut cache, sites, lin, caller, "folded", .None, mut report) }
++    for lin in walk.calls { semantic_reference(mut cs, mut cache, sites, lin, id, caller, "types_walk", .None, mut report) }
++    for lin in witness_impls { semantic_reference(mut cs, mut cache, sites, lin, id, caller, "witness_impl", .None, mut report) }
++    for lin in folded { semantic_reference(mut cs, mut cache, sites, lin, id, caller, "folded", .None, mut report) }
+     let raw_access = query_output_opt(mut cs, blood.query.member_product(id, .Access), .CheckedUnit) ?? {
+         semantic_access_observation(file, caller, body, id, "access_unavailable", mut report)
+         return

@@ -39,3 +39,24 @@ test ! -e "$root/refused/src/main.rs"
 test ! -e "$root/refused/Cargo.toml"
 grep -E 'app/src/unused.blood:[0-9]+-[0-9]+: unsupported executable entry signature;' "$root/refusal.stderr"
 jq -e '.entry_closure.refused_declarations == 1 and .entry_closure.refusals_by_reason[0].classification == "root_cause"' "$root/refused/audit.json"
+
+# A reader with the additive wire must not replace a contradictory DefId
+# with a same-spelled target at the otherwise correct compiler anchor.
+if jq -e 'any(.references[]; .name == "example.answer" and has("target_lo"))' "$root/converted/.blood2rs/facts-0.json" > /dev/null; then
+    export BLOOD2RS_TEST_REAL_FACTS=${BLOOD2RS_FACTS:-$(command -v blood-facts)}
+    cat > "$root/wrong-id-reader" <<'SH'
+#!/bin/bash
+set -euo pipefail
+"$BLOOD2RS_TEST_REAL_FACTS" "$@" | jq -c '
+    if .kind == "facts" then
+        (.report.references[] | select(.name == "example.answer") | .target_lo) += 1
+    else . end'
+SH
+    chmod +x "$root/wrong-id-reader"
+    result=0
+    BLOOD2RS_FACTS="$root/wrong-id-reader" "$b2r" convert "$project" --entry example.main --out "$root/wrong-id" \
+        > "$root/wrong-id.stdout" 2> "$root/wrong-id.stderr" || result=$?
+    test "$result" = 2
+    test ! -e "$root/wrong-id/src/main.rs"
+    grep -E 'app/src/answer.blood:[0-9]+-[0-9]+: required definition lacks a unique compiler contract with the resolved id and anchor' "$root/wrong-id.stderr"
+fi
