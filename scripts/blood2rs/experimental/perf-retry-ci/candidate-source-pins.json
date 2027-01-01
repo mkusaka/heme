@@ -1,20 +1,25 @@
 {
-  "actual_independent_candidate_build_receipt_sha256": "74689d9b720eaf22e45b5bba2ba9f3d7804001fc514faa19303c8dcb235bee31",
-  "actual_local_candidate_build_receipt_sha256": "785f8f19419323e340e7728950ebb381ae7376d68ae953725989e7261e72f865",
+  "actual_local_candidate_build_receipt_sha256": "8fe86f1dcfbe241c00d97596ebcfac718ad2e17c46f9dedb666de6a70953a014",
+  "actual_local_candidate_source_manifest_sha256": "53a9419feae62dac420fb6e7f821d9182220ce4f01c6eb67a12adcb26b89b710",
+  "audit_projection_excludes_only_independently_verified_producer_elf_ids": [
+    "semantic_exporter_sha256",
+    "syntax_exporter_sha256"
+  ],
   "base_ci_commit": "9348c82baf113772d27693dbe47877a316552e393684d6ed5cb843bdd0ac3854",
   "base_ci_script_sha256": "3ce849ad030ced64a1a83561d21e23f360350e113d120242380d22e4480ed959",
   "base_heme_commit": "4cbade357455a18c86b057c0fa2fea1ef60da714490f77e6b3a64a2ca77f3692",
   "base_pkg_authoritative_paths_sha256": "0acc6126cc721f8477f62729f4e38adb17fdb8e5c509ab06a514b0d5d611f422",
-  "candidate_first_as_mib": 2048,
-  "candidate_retry_as_mib": 4096,
+  "candidate": "stream-reserve-bucket3-v2b",
+  "candidate_first_as_mib": 1536,
+  "candidate_retry_as_mib": 2048,
   "no_baseline_repeat_this_workflow": true,
-  "patch_sha256": "b447f38daf558de6b83c6463da7f6ddfc57da4260d2f56d90ea4ec6238f88c25",
+  "patch_sha256": "98d6f0781eaeedf561b8703342789f43841af8a2e912933c67a136be438ec185",
   "postimage_sha256": {
     "emit.blood": "49f9a13d66dd199ac664fdfc1e86b74c29c329dbc045101243e3059472f842c2",
     "main.blood": "3af8e8ca891750aa822bd437915ca0a5c2ccc862f34d52ced40c8200c8d6ffcf",
     "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
     "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
-    "semantics.blood": "ff8f4744dfe3ca45c1394c843a0bf206826f7c6495b9a883c1b79f618aa416b3",
+    "semantics.blood": "668d58d324b9661b936abf756b8c463109f76a3a4d6b6c8f857d01981bd15f61",
     "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
     "workspace_input.blood": "65101c46625d87984e41a84f40b28587a3e362e793905006c768fdc0e0a5c8c8"
   },
@@ -27,6 +32,21 @@
     "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
     "workspace_input.blood": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54"
   },
+  "previous_actual_v1_ci_run_id": 53181133195,
   "previous_separate_baseline_ci_run_id": 53178295293,
-  "schema": "blood2rs-candidate-only-ci-exact-v1"
+  "previous_v1_audit_and_generated_parity_pins": {
+    "exec_hot_tc": {
+      "exact_prior_v1_full_audit_projection_sha256": "ed403d97bafb8fa912f6b232d19b03553203ef928ed89ce0fc3223d8f52fdf38",
+      "expected_clean_original_root": "bwasm.HtcRegsBuf",
+      "expected_prior_unchanged_generated_rust_sha256": "79d797acd5a4dc590bf7d5f77ca8137e3e69327820335efc511881eb92b8ca1d",
+      "prior_v1_report_sha256": "dd4f619958bf5d67e4e07aa256ff3406f55025ea47be221d40369ecfa82229e5"
+    },
+    "exec_tc": {
+      "exact_prior_v1_full_audit_projection_sha256": "a438e166fb4665821edf7d077c736d8a3224ffcebea5d825006f4da521804d28",
+      "expected_clean_original_root": "bwasm.TcCodeBuf",
+      "expected_prior_unchanged_generated_rust_sha256": "9f134403a99a275f355208925023cf811c81943fba7bc8a90e420e4c5bf6ac1e",
+      "prior_v1_report_sha256": "0b1491aae788227bacb85f72bf49fde7db9c7e5eced25aa76154cfa2ce00862e"
+    }
+  },
+  "schema": "blood2rs-candidate-only-ci-exact-v2b"
 }

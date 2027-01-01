@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fresh tuned-consumer giant frontier replay, without repeating the separately observed baseline. No app/test execution, no artifacts or raw logs published."""
-from pathlib import Path
-import argparse,collections,gc,hashlib,json,os,platform,re,resource,shutil,signal,subprocess,sys,tarfile,time
+from pathlib import Path,PurePosixPath
+import argparse,collections,gc,hashlib,json,os,platform,re,resource,shutil,signal,subprocess,sys,tarfile,time,tomllib
 PIN='c3b7430d145ebedb7248e0b92a86780d14c8c211'
 SW='2398cb866bc79787ecbebb255540b96c3591e1c4'
 HEME='4cbade357455a18c86b057c0fa2fea1ef60da714490f77e6b3a64a2ca77f3692'
@@ -17,6 +17,19 @@ SCOPE={
 'exec_hot_tc':{'file':'libs/bwasm/exec_hot_tc.blood','source':'5bb31bb686d0bc3c3a2977d65b20584306bc3f64a73937b97693c5c01831563a','raw':'35643eedd833b409de0119e08c66d2bc247f882245c609eb99d7bd092ed5fc3a','syntax':'bfa3659d2cabb22e6e71eab9c09a6554a98cb909e456ac6de3f26b94f682aa84','rows':135},
 'exec_tc':{'file':'libs/bwasm/exec_tc.blood','source':'dd835fb7d405065bb0851c9551fc8096d5f871004715ef371b80f6ca8dd2ba8b','raw':'2d00c1beb837ad8d0c40116e73f18abcad7992dc37864658dbdec7e26ef111f8','syntax':'1b7d833a6046f21b31b248e7c45017c25339a73a3e8abc9aad25a36eb302a5a2','rows':136}}
 M=1024**2
+# Official dated Rust release pins, not a fallback to a different compiler.
+RUST_VERSION='1.100.1'
+RUST_TARGET='x86_64-unknown-linux-gnu'
+RUST_DATE='2026-11-27'
+RUST_DIST='https://static.rust-lang.org/dist/'
+RUST_MANIFEST_SHA='5b7037aed7436905b9c8ebc5af92554df9e045408a294a8f08f216ff7687d273'
+RUST_TREE_SHA='92b56b8163dd68543af22265c4df14f56b897605dd8661aa2de87c0497f1e991'
+RUSTC_SHA='4b5fa0c9e8728ad557ac46724cfeee63b8e5849dd3c3e93f9f21ff32967730df'
+CARGO_SHA='f5feea24962b670205ff7e8d9d465e4a2444f8e5b741beb063d3060d09c40f7f'
+RUST_COMPONENTS={
+ 'rustc':('rustc','e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e',84930740,40,422519205),
+ 'cargo':('cargo','f0a81f7ea2e3238e85fadb3b9f5bc03111ed368697a04dd350567f6ed836d638',10932160,44,36601975),
+ 'rust-std':('rust-std-'+RUST_TARGET,'27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1',31378852,63,168116084)}
 def need(ok,phase):
  if not ok:raise RuntimeError(phase)
 def sha(p):
@@ -89,9 +102,78 @@ def download(root,name,url,pin,env):
  p=root/name
  ok(phase(root,'download-'+name,['curl','--fail','--location','--silent','--show-error','--retry','2','--max-time','300','-o',p,url],env,root,400), 'download_'+name)
  need(sha(p)==pin,'download_sha_'+name);return p
+def extract_rust_payload(archive,prefix,stem,component,expected_count,expected_bytes):
+ # No installer scripts, archive links, manifest traversal, or system mutations.
+ # The caller checks the entire exact official archive before and after extraction.
+ need(prefix.resolve()==prefix and prefix.is_dir() and not prefix.is_symlink(),'exact_private_rust_prefix')
+ seen=set();total=0
+ with tarfile.open(archive,mode='r|xz') as z:
+  for member in z:
+   path=PurePosixPath(member.name)
+   need(not path.is_absolute() and '..' not in path.parts and path.parts and path.parts[0]==stem,'exact_rust_archive_member_path')
+   if len(path.parts)<3 or path.parts[1]!=component:continue
+   rel=PurePosixPath(*path.parts[2:])
+   if rel.as_posix()=='manifest.in':
+    need(member.isfile(),'regular_rust_component_manifest');continue
+   q=prefix.joinpath(*rel.parts)
+   need(q.is_relative_to(prefix) and q.resolve()==q and not q.is_symlink(),'exact_rust_payload_path')
+   if member.isdir():
+    q.mkdir(parents=True,exist_ok=True);continue
+   need(member.isfile() and not member.issym() and not member.islnk() and rel not in seen and not q.exists(),'unique_regular_rust_payload')
+   need(len(seen)<expected_count and total+member.size<=expected_bytes,'bounded_rust_component_payload')
+   q.parent.mkdir(parents=True,exist_ok=True)
+   with z.extractfile(member) as r,q.open('xb') as w:shutil.copyfileobj(r,w,1024*1024)
+   need(q.stat().st_size==member.size,'exact_rust_payload_file_size')
+   q.chmod(member.mode&0o777)
+   seen.add(rel);total+=member.size
+ need(len(seen)==expected_count and total==expected_bytes,'exact_rust_component_population')
+def rust_component(a):
+ component,pin,compressed,count,size=RUST_COMPONENTS[a.component]
+ stem=a.component+'-'+RUST_VERSION+'-'+RUST_TARGET
+ need(a.prefix.parent==a.archive.parent and a.prefix.name=='official-rust','exact_rust_component_sibling_prefix')
+ need(a.archive.name==stem+'.tar.xz' and a.archive.resolve()==a.archive and a.archive.is_file() and not a.archive.is_symlink() and a.archive.stat().st_size==compressed and sha(a.archive)==pin,'exact_rust_component_archive')
+ extract_rust_payload(a.archive,a.prefix,stem,component,count,size)
+ need(sha(a.archive)==pin,'unchanged_rust_component_archive')
+ say({'phase':'official_rust_component_payload','component':a.component,'regular_files':count,'payload_bytes':size,'archive_sha256':pin})
+def rust_tree(prefix):
+ files={p:{'sha256':digest,'size':(prefix/p).stat().st_size} for p,digest in fmap(prefix,exclude_git=False).items()}
+ need(len(files)==147 and sum(v['size']for v in files.values())==627237264 and objsha(files)==RUST_TREE_SHA,'exact_rust_installed_tree')
+ return objsha(files)
+def setup_exact_rust(root,env):
+ # Authenticate the fixed channel manifest and all three official component
+ # archives first. We deliberately do not ask rustup to choose/install anything.
+ manifest=download(root,'channel-rust-'+RUST_VERSION+'.toml',RUST_DIST+'channel-rust-'+RUST_VERSION+'.toml',RUST_MANIFEST_SHA,env)
+ m=tomllib.loads(manifest.read_text());need(m.get('date')==RUST_DATE,'exact_rust_manifest_date')
+ prefix=root/'official-rust';prefix.mkdir()
+ for name,(component,pin,compressed,count,size) in RUST_COMPONENTS.items():
+  archive_name=name+'-'+RUST_VERSION+'-'+RUST_TARGET+'.tar.xz';url=RUST_DIST+RUST_DATE+'/'+archive_name
+  target=m['pkg'][name]['target'][RUST_TARGET]
+  need(target.get('available')is True and target.get('xz_url')==url and target.get('xz_hash')==pin,'exact_rust_manifest_component_pin')
+  archive=download(root,archive_name,url,pin,env);need(archive.stat().st_size==compressed,'exact_rust_component_compressed_bytes')
+  ok(phase(root,'extract-official-'+name,[sys.executable,'-B',Path(__file__).resolve(),'rust-component','--component',name,'--archive',archive,'--prefix',prefix],env,root,300,as_mib=1024,start_ram=3072,stop_ram=2048,disk_floor=4096),'extract_official_rust_component')
+ installed=rust_tree(prefix)
+ rustc=prefix/'bin/rustc';cargo=prefix/'bin/cargo'
+ need(sha(rustc)==RUSTC_SHA and sha(cargo)==CARGO_SHA and os.access(rustc,os.X_OK) and os.access(cargo,os.X_OK),'exact_rust_executables')
+ rust_env={k:env[k]for k in ('HOME','TMPDIR','LC_ALL','LANG','TZ','GIT_CONFIG_NOSYSTEM','GIT_CONFIG_GLOBAL','GIT_TERMINAL_PROMPT','GIT_ALLOW_PROTOCOL')}
+ rust_env.update(PATH=str(prefix/'bin')+':/usr/bin:/bin',LD_LIBRARY_PATH=str(prefix/'lib'),CARGO_HOME=str(root/'cargo'),CARGO_BUILD_JOBS='1',RUSTC=str(rustc),CARGO_TARGET_DIR=str(root/'rust-target'))
+ for name,path in [('rustc',rustc),('cargo',cargo),('rust-driver',prefix/'lib/librustc_driver-4f6ebaf8368ebbbd.so'),('rust-llvm',prefix/'lib/libLLVM.so.23.1-rust-1.100.1-stable')]:
+  result=phase(root,'ldd-official-'+name,['ldd',path],rust_env,root,30)
+  ok(result,'official_rust_host_dependency_check')
+  need(b'not found' not in (root/('ldd-official-'+name+'.stdout')).read_bytes(),'official_rust_host_dependency_missing')
+ for name,args,expect in [('rustc-version',[rustc,'-Vv'],'rustc 1.100.1 (20ddd0171 2026-11-25)'),('cargo-version',[cargo,'-V'],'cargo 1.100.1 (3acc79c0c 2026-11-05)'),('rustc-sysroot',[rustc,'--print','sysroot'],str(prefix)),('rustc-target-libdir',[rustc,'--print','target-libdir','--target',RUST_TARGET],str(prefix/'lib/rustlib'/RUST_TARGET/'lib'))]:
+  ok(phase(root,'official-'+name,args,rust_env,root,60,as_mib=1536),'official_rust_probe')
+  need((root/('official-'+name+'.stdout')).read_text().splitlines()[0]==expect,'exact_official_rust_version_or_sysroot')
+ probe=root/'official-rust-compile-probe.rs';probe.write_text('pub const B2R_CI_PROBE: u64 = 7;\n');out=root/'official-rust-compile-probe.rlib'
+ ok(phase(root,'official-rust-compile-probe',[rustc,'--edition=2024','--crate-type','lib','--emit=link','--crate-name','b2r_ci_probe',probe,'-o',out],rust_env,root,60,as_mib=1536,start_ram=3072,stop_ram=2048,disk_floor=4096),'official_rust_compile_probe')
+ need(actual_rlib(out) and rust_tree(prefix)==installed,'official_rust_probe_artifact_and_tree')
+ say({'phase':'official_rust_toolchain_accepted','version':RUST_VERSION,'target':RUST_TARGET,'actual_tree_sha256':installed,'actual_rustc_sha256':sha(rustc),'actual_cargo_sha256':sha(cargo),'actual_compile_only_probe':True,'no_application_or_test_execution':True})
+ return rust_env,rustc,cargo,prefix,installed
 def git_capture(root,name,args,env,cwd):ok(phase(root,name,['git',*args],env,cwd,300),name);return (root/(name+'.stdout')).read_text().strip()
 def verify_map(root,want,count):
  m=fmap(root);need(len(m)==count and objsha(m)==want,'exact_source_map');return m
+def v1_audit_projection(j):
+ need(set(j)==set(['abstract_emission_ok', 'abstract_template_declarations', 'all_declarations', 'diagnostics', 'emission_ok', 'emitted', 'heap_counter_tests', 'requested_roots', 'runtime_crates', 'rust_verified', 'schema', 'selected', 'semantic_exporter_sha256', 'source_files', 'syntax_exporter_sha256', 'test_budgets', 'workspace_sha256']),'exact_v1_audit_projection_schema')
+ return objsha({k:v for k,v in j.items()if k not in ('semantic_exporter_sha256','syntax_exporter_sha256')})
 def audit_context_gate(j,stage,relative,workspace_sha,semantic_sha,syntax_sha,requested,full=False):
  catalog={x['canonical']:x for x in stage};order=[x['canonical']for x in stage]
  need(len(catalog)==len(stage),'unique_exact_stage_canonical_roots')
@@ -156,6 +238,7 @@ def run(a):
  need(platform.machine()=='x86_64','linux_x64')
  need(git_capture(root,'exact_heme_base',['merge-base','--is-ancestor',HEME,'HEAD'],env,repo)=='','exact_heme_parent')
  need(sha(repo/'Cargo.lock')==CARGO_LOCK,'exact_runtime_lock')
+ rust_env,rustc,cargo,rust_prefix,rust_installed=setup_exact_rust(root,env)
  cf=repo/'scripts/blood2rs/experimental/compiler-facts';o=cf/'instance-origin';c=o/'consumer';multi=c/'multifile'
  t=cf/'instance-perf/toolchain-linux-x64.json';need(sha(t)=='2b0f39eb0455d12d5669fb5334fc236238890c2e1a54c0eea36b3c3d8b1cba7a','exact_toolchain_pin')
  pins=load(t)
@@ -209,9 +292,9 @@ def run(a):
   ok(phase(root,'native-patch-'+str(i),['git','apply',p],env,native,30),'patch_apply')
   need(fmap(native)==q['postimage_sha256'],'native_postimage_'+str(i))
  native_map=fmap(native);need(len(native_map)==7 and native_map['emit.blood']=='49f9a13d66dd199ac664fdfc1e86b74c29c329dbc045101243e3059472f842c2' and native_map['main.blood']=='67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed','effective_consumer_postimages')
- pc=Path(__file__).with_name('candidate-source-pins.json');pp=Path(__file__).with_name('perf-stream-integrated-v1.patch')
- need(sha(pc)=='45cfcf53d4838024e121f7f631cbdf24e6a5148b403b3f88b633f413d485e2be','exact_tuned_candidate_manifest');pr=load(pc)
- need(pr['schema']=='blood2rs-candidate-only-ci-exact-v1' and pr['base_ci_commit']=='9348c82baf113772d27693dbe47877a316552e393684d6ed5cb843bdd0ac3854' and pr['patch_sha256']==sha(pp) and pr['preimage_sha256']==native_map,'exact_tuned_candidate_preimage')
+ pc=Path(__file__).with_name('candidate-source-pins.json');pp=Path(__file__).with_name('perf-stream-reserve-bucket3-v2b.patch')
+ need(sha(pc)=='6dcc215b70265b6399c6b00c2d3b71ca706c03a94ff0d0b0632b012e9d4a415c','exact_tuned_candidate_manifest');pr=load(pc)
+ need(pr['schema']=='blood2rs-candidate-only-ci-exact-v2b' and pr['candidate']=='stream-reserve-bucket3-v2b' and (pr['candidate_first_as_mib'],pr['candidate_retry_as_mib'])==(1536,2048) and pr['base_ci_commit']=='9348c82baf113772d27693dbe47877a316552e393684d6ed5cb843bdd0ac3854' and pr['patch_sha256']==sha(pp) and pr['preimage_sha256']==native_map,'exact_tuned_candidate_preimage')
  need(sha(repo/'scripts/blood2rs/experimental/current-retry-ci/ci_retry.py')=='3ce849ad030ced64a1a83561d21e23f360350e113d120242380d22e4480ed959' and pr['base_ci_script_sha256']=='3ce849ad030ced64a1a83561d21e23f360350e113d120242380d22e4480ed959','actual_corrected_baseline_script')
  need(git_capture(root,'exact_ci_base_parent',['merge-base','--is-ancestor',pr['base_ci_commit'],'HEAD'],env,repo)=='','exact_candidate_ci_ancestor')
  ok(phase(root,'tuned-patch-check',['git','apply','--check',pp],env,native,30),'tuned_patch_check')
@@ -224,7 +307,7 @@ def run(a):
  for n,cmd in [('load',[stock,'load','--stage-only','--db',root/'native-check-db','.']),('check',[stock,'check','--offline','--json','--all-errors','--db',root/'native-check-db']),('build',[stock,'build','--offline','--dev','--db',root/'native-build-db','-o',emitter,'heme_b2r_native.main'])]:
   ok(phase(root,'native-'+n,cmd,ne,native,1800 if n=='build'else 300,as_mib=4096,start_ram=6144,stop_ram=3072,disk_floor=4096),'native_'+n)
   need(fmap(native)==native_map,'native_source_unchanged')
- say({'phase':'effective_emitter_identity','actual_emitter_sha256':sha(emitter),'actual_source_map_sha256':objsha(native_map),'local_reference_elf_equal':sha(emitter)=='cadf624aa4cbeb83dc29738e59c665b14df9e95977c48a1371f3457310dd6a10'})
+ say({'phase':'effective_emitter_identity','actual_emitter_sha256':sha(emitter),'actual_source_map_sha256':objsha(native_map),'local_reference_elf_equal':sha(emitter)=='4d6b85c2d8cd030ec77820a8bf4e8d242ec3c946dc5d6a0e59ffe190f59d05f2'})
  # additive exact source projection; never modify the original checkout.
  w=root/'query-workspace';w.mkdir()
  tar0=root/'switchblade.tar';ok(phase(root,'archive-original',['git','archive','--format=tar',SW],env,sw,180,stdout_path=tar0),'archive_original')
@@ -271,12 +354,13 @@ def run(a):
   verify_map(w,WORKMAP,2267);pkgcheck()
   need(fmap(native)==native_map and runtime_snapshot(repo)==runtime_sha,'source_and_tuned_converter_unchanged')
  # The baseline was measured separately in the existing CI run; do not
- # repeat it or claim cross-run wall-time speed. Probe the tuned 2048 MiB
- # frontier first, with a bounded 4096 MiB retry only if no report exists.
+ # repeat it or claim cross-run wall-time speed. Probe the tuned 1536 MiB
+ # frontier first; retry at 2048 MiB only after an actual arena failure.
  actual=None;native_attempts=[]
  stage_order=[x['canonical']for x in stage]
  need(len(stage_order)==len(set(stage_order))==scope['rows'],'exact_stage_unique_roots')
- for cap in (2048,4096):
+ parity=pr['previous_v1_audit_and_generated_parity_pins'][a.scope]
+ for cap in (pr['candidate_first_as_mib'],pr['candidate_retry_as_mib']):
   audit=root/f'audit-{cap}.json';rr=phase(root,f'actual-native-audit-as{cap}',[emitter,'--audit',manifest,audit],ce,w,600,as_mib=cap,start_ram=7168,stop_ram=3072,disk_floor=4096)
   native_attempts.append(rr);unchanged()
   if audit.exists():
@@ -284,6 +368,10 @@ def run(a):
    need(audit.is_file()and not audit.is_symlink()and rr.get('launched')and rr.get('exit_code')in(0,1)and rr.get('guard')is None and rr.get('exit_signal')is None,'present_audit_not_ordinary_complete')
    j=load(audit);own=audit_context_gate(j,stage,scope['file'],WORKSPACE,sha(reader),sha(syntax_reader),stage_order,True)
    need(j['emission_ok']==(rr['exit_code']==0) and (rr['exit_code']!=0 or not j['diagnostics']),'ordinary_audit_emission_verdict')
+   observed_projection=v1_audit_projection(j)
+   expected_projection=parity['exact_prior_v1_full_audit_projection_sha256']
+   say({'phase':'actual_v1_semantic_audit_projection_comparison','expected_sha256':expected_projection,'actual_sha256':observed_projection,'exact_equal':observed_projection==expected_projection,'producer_elf_identity_fields_independently_checked':True})
+   need(observed_projection==expected_projection,'capacity_candidate_audit_projection_changed')
    actual=(cap,j,audit)
    say({'phase':'actual_audit_verdict','as_mib':cap,'audit_sha256':sha(audit),'requested':len(j['requested_roots']),'selected':len(j['selected']),'audit_emitted':len(j['emitted']),'distinct_own_diagnostic_roots':own,'diagnostic_occurrences':len(j['diagnostics']),'source_rows':scope['rows']})
    break
@@ -291,12 +379,16 @@ def run(a):
   # exhaustion, not an unlaunched guard, ordinary semantic refusal or signal.
   if not(rr.get('launched')and rr.get('guard')is None and rr.get('exit_signal')is None and rr.get('exit_code')==101 and rr.get('arena_out_of_memory_reported')is True):break
  if actual is None:
-  unchanged()
-  say({'phase':'final','scope':a.scope,'actual_native_input_attempted':any(r['launched']for r in native_attempts),'actual_native_processes_launched':sum(r['launched']for r in native_attempts),'actual_audit_output':False,'source_and_tuned_converter_unchanged':True,'baseline_not_repeated':True,'no_cross_runner_speed_claim':True,'no_individual_unsupported_claim':True,'host_or_app_executed':False});return
+  unchanged();need(rust_tree(rust_prefix)==rust_installed,'exact_rust_toolchain_after_no_audit')
+  say({'phase':'final','scope':a.scope,'actual_native_input_attempted':any(r['launched']for r in native_attempts),'actual_native_processes_launched':sum(r['launched']for r in native_attempts),'actual_audit_output':False,'source_and_tuned_converter_unchanged':True,'baseline_not_repeated':True,'no_cross_runner_speed_claim':True,'no_individual_unsupported_claim':True,'host_or_app_executed':False});raise RuntimeError('candidate_audit_not_completed')
  cap,j,audit=actual
  # Real generation for clean scoped roots; split bounded contextual
  # failure. Never execute generated or original code.
- cnt=collections.Counter(x['canonical']for x in stage);roots=[n for n in j['emitted']if cnt[n]==1]
+ cnt=collections.Counter(x['canonical']for x in stage);audit_positive=[n for n in j['emitted']if cnt[n]==1]
+ # The prior v1 run attempted broad positive-root scopes. For
+ # this allocation-only candidate, independently compare its complete
+ # audit decisions and re-generate the known exact clean original root.
+ root_name=parity['expected_clean_original_root'];need(root_name in audit_positive,'exact_prior_clean_original_root_in_positive_audit');roots=[root_name]
  generated=[];attempted=set();accepted_audit_roots=set();manifest_attempted=set();calls=0
  t=time.monotonic()
  def emit_group(names):
@@ -309,6 +401,7 @@ def run(a):
   a0=load(out);audit_context_gate(a0,stage,scope['file'],WORKSPACE,sha(reader),sha(syntax_reader),names)
   accepted_audit_roots.update(names)
   clean=rr.get('exit_code')==0 and a0['emission_ok']is True and not a0['diagnostics']and not a0['abstract_template_declarations']and a0['abstract_emission_ok']is False and set(names)<=set(a0['selected'])==set(a0['emitted'])
+  if clean:need(a0['selected']==a0['emitted']==names==roots and a0['runtime_crates']==[],'exact_prior_clean_singleton_root_scope')
   if not clean:
    if len(names)>1:
     k=len(names)//2;emit_group(names[:k]);emit_group(names[k:])
@@ -317,16 +410,12 @@ def run(a):
   if er.get('launched'):manifest_attempted.update(names)
   unchanged()
   if er.get('exit_code')==0 and er.get('guard')is None and er.get('exit_signal')is None and generated_rust_prefix(rust):
+   need(sha(rust)==parity['expected_prior_unchanged_generated_rust_sha256'],'capacity_candidate_generated_rust_changed')
    generated.append((rust,a0,n));say({'phase':'actual_generated_group','root_count':len(names),'emitted_count':len(a0['emitted']),'generated_sha256':sha(rust),'audit_sha256':sha(out)})
  for i in range(0,len(roots),100):emit_group(roots[i:i+100])
  compiled=set()
  if generated:
-  rust_env={k:env[k]for k in ('HOME','TMPDIR','LC_ALL','LANG','TZ','GIT_CONFIG_NOSYSTEM','GIT_CONFIG_GLOBAL','GIT_TERMINAL_PROMPT','GIT_ALLOW_PROTOCOL')};rust_env.update(PATH=os.environ['PATH'],RUSTUP_HOME=str(root/'rustup'),CARGO_HOME=str(root/'cargo'),CARGO_BUILD_JOBS='1')
-  rustup=shutil.which('rustup');need(rustup is not None,'rustup_present')
-  ok(phase(root,'install-pinned-rust',[rustup,'toolchain','install','1.100.1','--profile','minimal'],rust_env,root,900),'rust_toolchain')
-  rustc=Path(subprocess.check_output([rustup,'which','--toolchain','1.100.1','rustc'],env=rust_env,text=True).strip())
-  cargo=Path(subprocess.check_output([rustup,'which','--toolchain','1.100.1','cargo'],env=rust_env,text=True).strip())
-  need(sha(rustc)=='4b5fa0c9e8728ad557ac46724cfeee63b8e5849dd3c3e93f9f21ff32967730df'and sha(cargo)=='f5feea24962b670205ff7e8d9d465e4a2444f8e5b741beb063d3060d09c40f7f','exact_rust_toolchain')
+  need(rust_tree(rust_prefix)==rust_installed and sha(rustc)==RUSTC_SHA and sha(cargo)==CARGO_SHA,'exact_rust_toolchain_before_actual_generated_compile')
   # Each successful artifact must correspond to the original generated
   # bytes. Generated tests are not credited by a library-only build.
   non_test={x['canonical']for x in stage if x['kind']!='test'}
@@ -380,16 +469,18 @@ def run(a):
     need(sha(rust)==original_sha,'unchanged_generated_rust')
     say({'phase':'actual_rust_library_artifact','artifact_sha256':sha(artifact),'generated_sha256':original_sha,'compiled_original_non_test_count':len(good),'real_locked_runtime':bool(a0['runtime_crates'])})
  else:runtime_attempted=0;runtime_compiled=0;runtime_unhandled=0
- unchanged()
+ unchanged();need(rust_tree(rust_prefix)==rust_installed and sha(rustc)==RUSTC_SHA and sha(cargo)==CARGO_SHA,'exact_rust_toolchain_after_actual_generated_compile')
  source_bytes=(w/scope['file']).read_bytes()
  def identities(names):
   return [{'path':scope['file'],'canonical':z['canonical'],'kind':z['kind'],'start':z['start'],'end':z['end'],'source_span_sha256':hashlib.sha256(source_bytes[z['start']:z['end']]).hexdigest()}for z in stage if z['canonical']in names and cnt[z['canonical']]==1]
- say({'phase':'final','scope':a.scope,'actual_audit_as_mib':cap,'actual_native_processes_launched':sum(r['launched']for r in native_attempts),'audit_positive_original_roots':len(roots),'actual_rooted_audit_launched_scope_roots':len(attempted),'actual_rooted_ordinary_audit_output_roots':len(accepted_audit_roots),'actual_manifest_requested_root_count':len(manifest_attempted),'actual_generated_original_rows':identities({x for _,a0,_ in generated for x in a0['emitted']}),'actual_compiled_original_non_test_rows':identities(compiled),'runtime_dependent_generated_groups_attempted':runtime_attempted,'runtime_dependent_generated_groups_compiled':runtime_compiled,'runtime_dependent_generated_groups_deferred':runtime_unhandled,'actual_runtime_snapshot_sha256':runtime_sha,'baseline_not_repeated':True,'no_cross_runner_speed_claim':True,'host_or_app_executed':False,'no_individual_unsupported_claim_from_group_failure':True})
+ say({'phase':'final','scope':a.scope,'actual_audit_as_mib':cap,'actual_native_processes_launched':sum(r['launched']for r in native_attempts),'audit_positive_original_roots':len(audit_positive),'expected_prior_clean_roots_retested':len(roots),'actual_required_prior_root_compiled':len(generated)==1 and compiled==set(roots),'actual_rooted_audit_launched_scope_roots':len(attempted),'actual_rooted_ordinary_audit_output_roots':len(accepted_audit_roots),'actual_manifest_requested_root_count':len(manifest_attempted),'actual_generated_original_rows':identities({x for _,a0,_ in generated for x in a0['emitted']}),'actual_compiled_original_non_test_rows':identities(compiled),'runtime_dependent_generated_groups_attempted':runtime_attempted,'runtime_dependent_generated_groups_compiled':runtime_compiled,'runtime_dependent_generated_groups_deferred':runtime_unhandled,'actual_runtime_snapshot_sha256':runtime_sha,'baseline_not_repeated':True,'no_cross_runner_speed_claim':True,'host_or_app_executed':False,'no_individual_unsupported_claim_from_group_failure':True})
+ need(len(generated)==1 and compiled==set(roots),'actual_same_prior_generated_root_rust_library_required')
 def main():
  p=argparse.ArgumentParser();sub=p.add_subparsers(dest='mode',required=True);r=sub.add_parser('run');r.add_argument('--scope',choices=sorted(SCOPE),required=True);r.add_argument('--repo',type=Path,required=True);r.add_argument('--out',type=Path,required=True);n=sub.add_parser('normalize');n.add_argument('--scope',choices=sorted(SCOPE),required=True)
  for x in ['raw','surface','workspace','reader','syntax-reader','out']:n.add_argument('--'+x,type=Path,required=True)
+ z=sub.add_parser('rust-component');z.add_argument('--component',choices=sorted(RUST_COMPONENTS),required=True);z.add_argument('--archive',type=Path,required=True);z.add_argument('--prefix',type=Path,required=True)
  a=p.parse_args()
- try:(run if a.mode=='run'else normalize)(a)
+ try:({'run':run,'normalize':normalize,'rust-component':rust_component}[a.mode])(a)
  except Exception as e:
   # No raw exception messages, paths, tracebacks, source or secrets in public logs.
   say({'phase':'workflow_refused_or_blocked','error_class':type(e).__name__,'safe_reason':str(e) if isinstance(e,RuntimeError) and str(e).replace('_','').isalnum() and len(str(e))<120 else 'see_checked_phase_receipts','no_application_or_host_execution':True});raise SystemExit(1)
