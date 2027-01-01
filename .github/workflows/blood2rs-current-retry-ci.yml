@@ -1,0 +1,36 @@
+name: Blood2rs current giant-input verification
+on:
+  push:
+    branches: ["blood2rs/current-retry-ci-20270102"]
+    paths:
+      - "scripts/blood2rs/experimental/current-retry-ci/**"
+      - ".github/workflows/blood2rs-current-retry-ci.yml"
+permissions:
+  contents: read
+concurrency:
+  group: blood2rs-current-retry-ci-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  giant-retry:
+    name: Fresh pinned large-input retry (${{ matrix.scope }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        scope: [exec_hot_tc, exec_tc]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fresh bounded source, facts, native converter and resource retry
+        shell: bash
+        env:
+          RETRY_SCOPE: ${{ matrix.scope }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/blood2rs/experimental/current-retry-ci/ci_retry.py run \
+            --scope "$RETRY_SCOPE" --repo "$(pwd -P)" \
+            --out "$RUNNER_TEMP/current-b2r-$RETRY_SCOPE"
