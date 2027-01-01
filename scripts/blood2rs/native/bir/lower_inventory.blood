@@ -76,7 +76,8 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
         for p in f.params { rust_bir_probe_type(mut issues, mut seen, types, p.ty, site)? }
         for s in f.slots { rust_bir_probe_type(mut issues, mut seen, types, s.ty, site)? }
         for t in f.reg_types { rust_bir_probe_type(mut issues, mut seen, types, t, site)? }
-        work.parameters.insert(row, f.params.clone())
+        work.call_headers.insert(row, rust_bir_call_header(f))
+        let orders = compiler.RustBirAtomOrders.new()
         for block in f.blocks {
             for i in 0..block.insts.len() {
                 let inst = block.insts[i]
@@ -131,8 +132,9 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
     if !fragment { return RustBirResult { text: move coverage, units: count } }
     // A library of closed functions, never a partial executable. The emitted dependency
     // closure is proved by the survey and checked again as a whole by rustc.
-    let out = RUST_BIR_PREAMBLE.clone()
+    let out = ""
     let work = RustBirWork { index: move index }
+    rust_bir_preamble(mut out, mut work)?
     let modules = RustBirModules {}
     for row in 0..prog.units.len() {
         if !survey.linked[row] { continue }
@@ -144,5 +146,7 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
         if !survey.linked[row] { fail HostRefusal { text: "BIR inventory/fragment disagreement on dependency $row" } }
     }
     out.push(work.literal_defs)
-    RustBirResult { text: move out, units: count }
+    let result = rust_bir_module_finish(move modules, move out, count)
+    result.coverage = move coverage
+    result
 }

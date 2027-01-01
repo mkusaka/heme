@@ -72,7 +72,7 @@ priv fn rust_bir_host_inst(mut out: str, target: str, types: Vec<compiler.BirTyp
         _ => return false
     }
     match dst {
-        .Some(reg) => out.push("            r$reg = Some($code);\n")
+        .Some(reg) => out.push("            r$reg.ptr().write($code);\n")
         .None => out.push("            $code;\n")
     }
     true

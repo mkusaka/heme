@@ -9,7 +9,7 @@ std=$(realpath "$3")
 mkdir "$4"
 work=$(realpath "$4")
 here=$(cd "$(dirname "$0")" && pwd)
-export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp"
+export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
 mkdir "$TMPDIR"
 
 fixture() {
@@ -76,8 +76,15 @@ jq -e '.entry_linked_ready and .linked_ready > 0' coverage/coverage.json
 [[ -s coverage/libblood_fragment.rlib ]]
 fixture constants
 paired constants 19
+fixture places
 paired places 42
+fixture wide_view
 paired wide_view 4
+fixture sequence_headers
 paired sequence_headers 5
+fixture call_inout
+paired call_inout 11
+fixture linked_service
+paired linked_service 24
 refusal aggregate 'Rust lowering has no rule for BIR type a tuple'
 refusal sequence_growth 'requires typed drop glue'
