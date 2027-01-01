@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run through heavy. Each case checks actual native and generated execution (or refusal).
+# Each case checks actual native and generated execution (or refusal).
 set -euo pipefail
 if (( $# != 4 )); then echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2; exit 2; fi
 blood=$(realpath "$1")
@@ -8,6 +8,7 @@ std=$(realpath "$3")
 mkdir "$4"
 work=$(realpath "$4")
 here=$(cd "$(dirname "$0")" && pwd)
+source "$here/steps.sh"
 export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp"
 mkdir "$TMPDIR"
 
@@ -23,10 +24,10 @@ fixture() {
 
 paired() {
     local ref_rc=0 rs_rc=0
-    "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference"
+    bir_step "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference"
     "$here/convert.sh" "$bir" "$PWD/bir-db" "${3-probe.main}" rust > rust.log 2>&1 || { tail -80 rust.log; return 1; }
-    ./reference >ref.out 2>ref.err || ref_rc=$?
-    ./rust/program >rs.out 2>rs.err || rs_rc=$?
+    bir_step ./reference >ref.out 2>ref.err || ref_rc=$?
+    bir_step ./rust/program >rs.out 2>rs.err || rs_rc=$?
     diff -u ref.out rs.out
     diff -u ref.err rs.err
     [[ $ref_rc == "$rs_rc" && $rs_rc == "$2" ]]
@@ -35,7 +36,7 @@ paired() {
 
 refusal() {
     fixture "$1"
-    "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference"
+    bir_step "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference"
     if "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1; then
         echo "expected refusal: $1" >&2; return 1
     fi
