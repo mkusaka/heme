@@ -100,8 +100,9 @@ The current executable wrapper handles zero-argument `u8` and unit entries.
 refusals from blocked dependents. `--build` runs Cargo offline;
 `BLOOD2RS_HEME` locates any required Heme crates. Locked packages are checked
 with `blood pkg fetch --offline --frozen` in a private copy of the existing
-package cache; `BLOOD2RS_PKG_CACHE` can name that input cache. Native host
-linking is not yet assembled.
+package cache; `BLOOD2RS_PKG_CACHE` can name that input cache. On macOS
+arm64, `BLOOD2RS_NATIVE_LINK` points to the compiler's `blood-native-link`
+reader and enables the resolved native inputs in Cargo.
 
 ## Build and run
 

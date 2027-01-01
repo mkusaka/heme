@@ -356,6 +356,7 @@ priv fn convert_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.sys.
     convert_find_entry(syntax,root,root,"",options.entry,mut hits)?
     if hits.len()!=1 {fail convert_fault("expected a unique entry ${options.entry}; found ${hits.len()} Surface declarations")}
     let (manifest,cone)=convert_manifest(syntax,facts,root,stage,hits[0],work,env,pkg_cache)?
+    let native_link=convert_native_link(project,root,hits[0].file,env,pkg_cache)?
     std.sys.Fs.create_dir_mode("$out/src",448u32) ?? fail convert_fault("cannot create Cargo source directory")
     let audit="$out/audit.json"
     let result=run_workspace_input(manifest,"$out/src/main.rs",["${hits[0].file}::${options.entry}"],false,false,audit,.Some(cone))
@@ -371,10 +372,15 @@ priv fn convert_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.sys.
         if !valid_relative(path[1..path.len()]) {fail convert_fault("unsupported runtime dependency path: $path")}
         cargo_manifest.push("$name = { path = ${std.json.encode(path)} }\n")
     }
+    if native_link is .Some(plan) {
+        check_convert_native_sources(plan)?
+        std.sys.Fs.write_atomic("$out/build.rs",plan.build_rs) ?? fail convert_fault("cannot write the native build script")
+    }
     std.sys.Fs.write_atomic("$out/Cargo.toml",cargo_manifest) ?? fail convert_fault("cannot write Cargo manifest")
     if options.build {
         let cargo=convert_tool("BLOOD2RS_CARGO","cargo")?
         let _=convert_child(cargo,out,["build","--offline","--manifest-path","$out/Cargo.toml"])?
+        if native_link is .Some(plan) {check_convert_native_sources(plan)?}
     }
     0u8
 }
