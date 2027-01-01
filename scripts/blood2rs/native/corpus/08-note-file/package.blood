@@ -1,0 +1,5 @@
+Package {
+    name: "corpus-note-file"
+    entry: "corpus_note_file.main"
+    caps: [.Env, .Stdio, .Fs]
+}

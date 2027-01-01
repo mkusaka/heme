@@ -1,0 +1,50 @@
+// Exercise a heterogeneous failure row without collapsing failure reasons.
+namespace corpus_bounded_sum
+
+struct TooLarge { value: u64 }
+struct Blank {}
+
+priv fn portion(raw: str) -> u64 fails { Blank, TooLarge, std.Malformed, std.Overflow } {
+    let text = std.text.trim(raw)
+    if text.len() == 0 { fail Blank {} }
+    let value = std.text.parse_u64(text)?
+    if value > 100 { fail TooLarge { value } }
+    value
+}
+
+priv fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+    let sum: u64 = 0
+    let errors: u64 = 0
+    for i in 0..args.len() {
+        let input = args[i]
+        // Present one-based argument numbers in diagnostics.
+        let position = i + 1
+        try {
+            sum = sum + portion(input)?
+        } catch {
+            Blank {} => {
+                std.sys.Stdio.eprintln("$position: blank")
+                errors = errors + 1
+            },
+            TooLarge { value } => {
+                std.sys.Stdio.eprintln("$position: limit exceeded: $value")
+                errors = errors + 1
+            },
+            std.Malformed { .. } => {
+                std.sys.Stdio.eprintln("$position: malformed")
+                errors = errors + 1
+            },
+            std.Overflow {} => {
+                std.sys.Stdio.eprintln("$position: integer overflow")
+                errors = errors + 1
+            },
+        }
+    }
+    std.sys.Stdio.write_out("sum=$sum errors=$errors\n") ?? ()
+    if errors == 0 { 0 } else { 2 }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    run(args)
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "corpus-tag-tally"
+    entry: "corpus_tag_tally.main"
+    caps: [.Env, .Stdio]
+}

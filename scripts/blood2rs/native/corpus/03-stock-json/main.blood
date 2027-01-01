@@ -1,0 +1,51 @@
+// Decode a stock intake request and return a typed summary as JSON.
+namespace corpus_stock_json
+
+@derive(std.Json)
+struct Parcel {
+    item: str,
+    units: u64,
+    damaged: bool = false,
+}
+
+@derive(std.Json)
+struct Intake {
+    warehouse: str,
+    parcels: Vec<Parcel>,
+}
+
+@derive(std.Json)
+struct Receipt {
+    warehouse: str,
+    accepted: u64,
+    rejected: Vec<str>,
+}
+
+priv fn inspect(input: Intake) -> Receipt {
+    let accepted: u64 = 0
+    let rejected: Vec<str> = []
+    for i in 0..input.parcels.len() {
+        let p = input.parcels[i]
+        if p.damaged || p.units == 0 {
+            rejected.push(p.item.clone())
+        } else {
+            accepted = accepted + p.units
+        }
+    }
+    Receipt { warehouse: input.warehouse.clone(), accepted, rejected }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: stock-json OBJECT")
+        return 2
+    }
+    let intake = std.json.decode<Intake>(args[0]) ?? {
+        std.sys.Stdio.eprintln("invalid intake")
+        return 3
+    }
+    let receipt = inspect(intake)
+    std.sys.Stdio.write_out("${std.json.encode(receipt)}\n") ?? ()
+    0
+}
