@@ -1,0 +1,7 @@
+{
+  "README.md": "39f590908a1cdafd8991e75a7ea749e41de9638c1ac153c19aee9fa15589e31c",
+  "actual-metrics.json": "59629f4096f606197cc19b08e73299eb26eecffc2dd954429a05bfadc48c8daf",
+  "semantic-index-capacity.patch": "cbc1a4af6c2a31d8d2c2aec34815401268773cc8f9fc876b9bb620d58898f5ba",
+  "source-manifest.json": "40e8f2613f690603cc882cb0c6eab9155c8356ee4c2da12f3e99dcd9b6963acf",
+  "test_semantic_index_capacity_recipe.py": "3a65546cd1a536aa6b59507529599332cf31bd5b7cf83918e70eaff7c956c88d"
+}

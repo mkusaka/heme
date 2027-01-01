@@ -1,0 +1,50 @@
+--- a/semantics.blood
++++ b/semantics.blood
+@@ -161,18 +161,44 @@
+     let arg_changes:Vec<Option<u64>>=[]
+     let count:Option<u64>=.None
+     if item.get_view("args") is .Some(args) && args is .List{items:actual} {
+-        count=.Some(actual.len())
++        let arg_len=actual.len()
++        count=.Some(arg_len)
++        // Capacity is an allocation hint only. Keep the exact actual count,
++        // empty List vs missing/other shape, per-position values and order.
++        if arg_len>0u64 {
++            modes.reserve(arg_len)
++            releases.reserve(arg_len)
++            arg_types.reserve(arg_len)
++            arg_locals.reserve(arg_len)
++            arg_temps.reserve(arg_len)
++            arg_places.reserve(arg_len)
++            arg_uses.reserve(arg_len)
++            arg_lent.reserve(arg_len)
++            arg_transient.reserve(arg_len)
++            arg_changes.reserve(arg_len)
++        }
+         for arg in actual.view_of() {
+             modes.push(jstr(arg,"mode"));releases.push(jstr(arg,"release"));arg_types.push(jstr(arg,"ty"))
+             arg_locals.push(jnum(arg,"local"));arg_temps.push(jnum(arg,"temp"));arg_places.push(jnum(arg,"place"));arg_uses.push(jnum(arg,"use_id"))
+             arg_lent.push(if arg.get_view("lent") is .Some(v) {v.as_bool()}else{.None});arg_transient.push(if arg.get_view("transient") is .Some(v) {v.as_bool()}else{.None});arg_changes.push(jnum(arg,"changes"))
+         }
+     }
+-    ix.rows.push_entry(a+bias, Semantic {
++    let row=Semantic {
+         file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
+         callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
+         literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
+-    })
++    }
++    // Only allocation capacity changes: preserve the existing bucket key,
++    // insertion order and every row.  Three is the common typed/checked
++    // source-span bucket shape, not a semantic limit.
++    let key=a+bias
++    if ix.rows.index_of_opt(key) is .Some(i) {
++        ix.rows.push_at(i,move row)
++    } else {
++        let bucket=Vec.with_capacity<Semantic>(3u64)
++        bucket.push(move row)
++        let _=ix.rows.put(key,move bucket)
++    }
+     ix.count+=1
+     true
+ }

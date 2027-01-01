@@ -402,3 +402,16 @@ trapped at 1536 MiB on those two large inputs. See the exact
 These observations do not change previous original-coverage totals,
 authorize unsupported semantics, or establish full-application/host
 equivalence. The normal Stage is unchanged.
+
+## Semantic index capacity hints (optional allocation follow-up)
+
+The [capacity-only follow-up](semantic-index-capacity/README.md) applies to
+the exact streaming v1 seven-file source. Actual same-environment AS2048
+paired giant inputs preserved the entire prior v1 audit bytes and JSON,
+while sampled peak RSS fell 10.81% and 10.92%, respectively. One audit
+improved 32.131 -> 23.709 seconds; the other took 29.164 -> 29.961 seconds.
+These are single pairs, not a universal speed claim. Both still trapped
+at AS1536. All 15 synthetic actual CLI controls plus original (42 calls)
+passed, and separate [candidate CI](https://github.com/mkusaka/heme/actions/runs/53185288025)
+actually compiled both previous clean original struct libraries using the
+exact Rust 1.100.1 toolchain; no new coverage/runtime is asserted.

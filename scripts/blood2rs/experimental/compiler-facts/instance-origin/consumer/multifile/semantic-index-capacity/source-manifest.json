@@ -1,0 +1,32 @@
+{
+  "changed_files": [
+    "semantics.blood"
+  ],
+  "host_executed": false,
+  "independent_actual_build_receipt_sha256": "4df7f58ad2318be8bae8e0ffd8b7876a19b0516177b00706c6168d82352db64a",
+  "local_actual_build_receipt_sha256": "8fe86f1dcfbe241c00d97596ebcfac718ad2e17c46f9dedb666de6a70953a014",
+  "native_build_executed": true,
+  "official_typecheck_executed": true,
+  "patch_sha256": "cbc1a4af6c2a31d8d2c2aec34815401268773cc8f9fc876b9bb620d58898f5ba",
+  "postimage_sha256": {
+    "emit.blood": "49f9a13d66dd199ac664fdfc1e86b74c29c329dbc045101243e3059472f842c2",
+    "main.blood": "3af8e8ca891750aa822bd437915ca0a5c2ccc862f34d52ced40c8200c8d6ffcf",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "668d58d324b9661b936abf756b8c463109f76a3a4d6b6c8f857d01981bd15f61",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "65101c46625d87984e41a84f40b28587a3e362e793905006c768fdc0e0a5c8c8"
+  },
+  "preimage_sha256": {
+    "emit.blood": "49f9a13d66dd199ac664fdfc1e86b74c29c329dbc045101243e3059472f842c2",
+    "main.blood": "3af8e8ca891750aa822bd437915ca0a5c2ccc862f34d52ced40c8200c8d6ffcf",
+    "package.blood": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+    "scalar_std.blood": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+    "semantics.blood": "ff8f4744dfe3ca45c1394c843a0bf206826f7c6495b9a883c1b79f618aa416b3",
+    "wire.blood": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+    "workspace_input.blood": "65101c46625d87984e41a84f40b28587a3e362e793905006c768fdc0e0a5c8c8"
+  },
+  "prior_streaming_source_manifest_sha256": "2829498e8f5a93f2c7e6795b511d6641bbba88325fe88c0dec3eced63c911080",
+  "schema": 1,
+  "scope": "Allocation capacity hints only; original semantic evidence fields, arg count, all ordered values, mapping key and insertion order unchanged. No new conversion authority."
+}
