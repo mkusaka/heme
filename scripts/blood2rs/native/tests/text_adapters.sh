@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Replay actual batch reader evidence for text_adapters.blood. Only the negative
+# controls modify reports. Run this suite under the shared heavy wrapper.
+set -euo pipefail
+if (( $# != 5 )); then
+  echo 'usage: text_adapters.sh NATIVE BLOOD_FACTS FIXTURE_WORKSPACE BATCH_JSONL NEW_OUT' >&2
+  exit 2
+fi
+native=$(realpath "$1"); reader=$(realpath "$2"); work=$(realpath "$3"); batch=$(realpath "$4")
+mkdir "$5"
+out=$(realpath "$5")
+repo=$(cd "$(dirname "$0")/../../../.." && pwd)
+file=app/fixture.blood
+cmp "$work/$file" "$(dirname "$0")/text_adapters.blood"
+sha() { shasum -a 256 "$@" | cut -d ' ' -f 1; }
+jq -e -c --arg file "$file" 'select(.kind == "facts" and .report.source_file == $file) | .report' "$batch" > "$out/facts.json"
+jq -e -c --arg file "$file" 'select(.kind == "syntax" and .report.file == $file) | .report' "$batch" > "$out/syntax.json"
+# The manifest hashes the exact sorted, compact object of source-file digests.
+workspace_sha=$(
+  cd "$work"
+  find . \( -name .git -o -name .blood -o -name __pycache__ \) -prune -o \( -name '*.blood' -o -name package.lock \) -print |
+    while IFS= read -r file; do printf '%s\t%s\n' "${file#./}" "$(sha "$file")"; done |
+    jq -RncSj '[inputs | split("\t") | {key: .[0], value: .[1]}] | from_entries' | sha
+)
+manifest() {
+  local facts=$1 dest=$2
+  jq -n --arg file "$file" --arg work "$work" --arg sha "$workspace_sha" --arg reader "$(sha "$reader")" \
+    --arg syntax "$out/syntax.json" --arg ssha "$(sha "$out/syntax.json")" \
+    --arg facts "$facts" --arg fsha "$(sha "$facts")" \
+    '{version: 1, workspace_root: $work, workspace_sha256: $sha, exporter_sha256: $reader,
+      files: [{relative: $file, source: ($work + "/" + $file), syntax: $syntax,
+        syntax_sha256: $ssha, facts: $facts, facts_sha256: $fsha}]}' > "$dest"
+}
+roots=(text_adapters.split_owned text_adapters.join_owned text_adapters.uppercase
+  text_adapters.replace_owned text_adapters.lines_owned text_adapters.splitn_owned text_adapters.words_owned)
+manifest "$out/facts.json" "$out/manifest.json"
+"$native" --audit "$out/manifest.json" "$out/audit.json" "${roots[@]}"
+jq -e '.emission_ok and (.emitted | length == 7) and (.diagnostics == []) and (.runtime_crates == ["heme-rt"])' "$out/audit.json"
+"$native" --manifest "$out/manifest.json" "$out/converted.rs" "${roots[@]}"
+
+mkdir "$out/src"
+printf '[package]\nname = "blood2rs-text-test"\nversion = "0.0.0"\nedition = "2024"\n[dependencies]\nheme-rt = { path = "%s/crates/heme-rt" }\n' "$repo" > "$out/Cargo.toml"
+# Preserve the emitter's crate-level attributes and all declarations verbatim.
+cp "$out/converted.rs" "$out/src/lib.rs"
+tee -a "$out/src/lib.rs" > /dev/null <<'RS'
+#[test]
+fn split_keeps_empty_fields() {
+    for (s, sep, expected) in [
+        ("é◇◇β◇", "◇", &vec!["é", "", "β", ""][..]),
+        ("ababa", "aba", &vec!["", "ba"]),
+        ("◇", "◇", &vec!["", ""]),
+        ("", "◇", &vec![""]),
+        ("", "", &vec![""]),
+        ("é◇", "", &vec!["é◇"]),
+    ] {
+        assert_eq!(split_owned(s, sep), expected);
+    }
+}
+
+#[test]
+fn join_preserves_separator_and_order() {
+    for (parts, sep, expected) in [
+        (&["é", "", "β", ""][..], "◇", "é◇◇β◇"),
+        (&[], "◇", ""),
+        (&["é"], "◇", "é"),
+        (&["é", "β"], "", "éβ"),
+    ] {
+        let parts = parts.iter().copied().map(String::from).collect();
+        assert_eq!(join_owned(&parts, sep), expected);
+    }
+}
+
+#[test]
+fn upper_uses_simple_mappings() {
+    assert_eq!(uppercase("aéß ﬃ"), "AÉß ﬃ");
+    assert_eq!(uppercase(""), "");
+}
+
+#[test]
+fn owned_transforms_retain_delimiters() {
+    assert_eq!(replace_owned("aaa", "aa", "◇"), "◇a");
+    assert_eq!(replace_owned("é◇", "", "/"), "é◇");
+    assert_eq!(replace_owned("a◇a", "◇", ""), "aa");
+    assert_eq!(lines_owned("\r\nb\r\r"), ["", "b\r"]);
+    assert_eq!(lines_owned("a\r\n\n"), ["a", ""]);
+    assert!(lines_owned("").is_empty());
+    assert_eq!(splitn_owned("k=a=b", "=", 2), ["k", "a=b"]);
+    assert!(splitn_owned("é◇", "", 0).is_empty());
+    assert_eq!(splitn_owned("é◇", "", 3), ["é◇"]);
+    assert_eq!(splitn_owned("aa◇", "◇", u64::MAX), ["aa", ""]);
+    assert_eq!(words_owned("\u{b}hi\u{b}\t\u{a0}other\u{c}word"), ["\u{b}hi\u{b}", "\u{a0}other", "word"]);
+}
+RS
+cargo test --offline --release --manifest-path "$out/Cargo.toml"
+
+site=$(jq -c '[.expressions[] | select(.caller == "text_adapters.split_owned" and .phase == "checked" and .kind == "call") | {start, end}] | if length == 1 then .[0] else error("missing checked call") end' "$out/facts.json")
+for control in wrong-definition wrong-slot missing-checked duplicate-checked wrong-release wrong-use missing-place-graph; do
+  jq --arg control "$control" '
+    if $control == "missing-place-graph" then
+      .place_graphs |= map(select(.caller != "text_adapters.split_owned" or .phase != "checked"))
+    else .expressions |= map(
+      if .caller != "text_adapters.split_owned" or .phase != "checked" or .kind != "call" then .
+      elif $control == "wrong-definition" then .definition = "std.text.join"
+      elif $control == "wrong-slot" then .slot += 1
+      elif $control == "missing-checked" then empty
+      elif $control == "duplicate-checked" then .,.
+      elif $control == "wrong-release" then .args[0].release = "take"
+      elif $control == "wrong-use" then .args[0].use_id = .args[1].use_id
+      else error("unknown control") end) end' "$out/facts.json" > "$out/$control.json"
+  manifest "$out/$control.json" "$out/$control.manifest.json"
+  if "$native" --audit "$out/$control.manifest.json" "$out/$control.audit.json" "${roots[0]}" 2> "$out/$control.stderr"; then
+    echo "accepted negative control: $control" >&2; exit 1
+  fi
+  test ! -e "$out/$control.audit.json"
+  range=$(jq -r '"\(.start)..\(.end)"' <<< "$site")
+  grep -F "$file:$range: invalid checked call evidence for std.text.split" "$out/$control.stderr"
+done

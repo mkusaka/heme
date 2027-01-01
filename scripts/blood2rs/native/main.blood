@@ -342,6 +342,7 @@ priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>
         match import_facts_text(ft,mut one,src,syntax.source_bytes,mut sem) {
             .JsonRefused=>return invalid("facts JSON refused ${f.relative}"),
             .IdentityRefused=>return invalid("facts identity mismatch ${f.relative}"),
+            .TextCallRefused{start,end,definition}=>return invalid("${f.relative}:$start..$end: invalid checked call evidence for $definition"),
             .Accepted=>{},
         }
         origins.push(SourceOrigin{file:f.relative.clone(),start:syntax.source_bytes,size:src.len()})
@@ -373,6 +374,7 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Pro
     match import_facts_text(facts_text,mut syntax,src,0u64,mut sem) {
         .JsonRefused=>return invalid("facts JSON refused"),
         .IdentityRefused=>return invalid("facts schema/source identity mismatch or empty facts"),
+        .TextCallRefused{start,end,definition}=>return invalid("${syntax.file}:$start..$end: invalid checked call evidence for $definition"),
         .Accepted=>{},
     }
     if sem.count==0 || sem.callers.len()==0 {return invalid("facts schema/source identity mismatch or empty facts")}

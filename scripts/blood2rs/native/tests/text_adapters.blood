@@ -1,0 +1,55 @@
+namespace text_adapters
+
+pub fn split_owned(s: str, sep: str) -> Vec<str> {
+    std.text.split(s, sep)
+}
+
+pub fn join_owned(words: Vec<str>, sep: str) -> str {
+    std.text.join(words, sep)
+}
+
+pub fn uppercase(s: str) -> str {
+    std.text.upper(s)
+}
+
+pub fn replace_owned(s: str, from: str, to: str) -> str { std.text.replace(s, from, to) }
+pub fn lines_owned(s: str) -> Vec<str> { std.text.lines(s) }
+pub fn splitn_owned(s: str, sep: str, n: u64) -> Vec<str> { std.text.splitn(s, sep, n) }
+pub fn words_owned(s: str) -> Vec<str> { std.text.split_whitespace(s) }
+
+pub fn main() -> u8 { 0u8 }
+
+test "owned split preserves empty fields and does not split on the empty separator" {
+    assert split_owned("é◇◇β◇", "◇") == ["é", "", "β", ""]
+    assert split_owned("ababa", "aba") == ["", "ba"]
+    assert split_owned("◇", "◇") == ["", ""]
+    assert split_owned("", "◇") == [""]
+    assert split_owned("", "") == [""]
+    assert split_owned("é◇", "") == ["é◇"]
+}
+
+test "join preserves order and uses the separator only between parts" {
+    assert join_owned(["é", "", "β", ""], "◇") == "é◇◇β◇"
+    assert join_owned([], "◇") == ""
+    assert join_owned(["é"], "◇") == "é"
+    assert join_owned(["é", "β"], "") == "éβ"
+}
+
+test "uppercase uses Unicode simple mappings" {
+    assert uppercase("aéß ﬃ") == "AÉß ﬃ"
+    assert uppercase("") == ""
+}
+
+test "owned text transforms retain delimiter semantics" {
+    assert replace_owned("aaa", "aa", "◇") == "◇a"
+    assert replace_owned("é◇", "", "/") == "é◇"
+    assert replace_owned("a◇a", "◇", "") == "aa"
+    assert lines_owned("\r\nb\r\r") == ["", "b\r"]
+    assert lines_owned("a\r\n\n") == ["a", ""]
+    assert lines_owned("") == []
+    assert splitn_owned("k=a=b", "=", 2) == ["k", "a=b"]
+    assert splitn_owned("é◇", "", 0) == []
+    assert splitn_owned("é◇", "", 3) == ["é◇"]
+    assert splitn_owned("aa◇", "◇", u64.MAX) == ["aa", ""]
+    assert words_owned("\u{b}hi\u{b}\t\u{a0}other\u{c}word") == ["\u{b}hi\u{b}", "\u{a0}other", "word"]
+}
