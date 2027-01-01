@@ -79,11 +79,22 @@ priv fn collect(root:str, rel:str, depth:u64, mut rows:Vec<FileDigest>) -> bool 
 }
 /// Compatible with checked_facts.workspace_digest: sorted compact JSON object
 /// mapping every staged .blood and package.lock path to its SHA-256.
-pub fn workspace_digest(root:str) -> Option<str> needs {std.sys.Fs} {
+pub fn workspace_digest(root:str,locked_mounts:bool=false) -> Option<str> needs {std.sys.Fs} {
     let st=std.sys.Fs.lstat(root) ?? return .None
     if !(st.kind is .Dir) {return .None}
     let rows:Vec<FileDigest>=[]
     if !collect(root,"",0,mut rows) || rows.len()==0 {return .None}
+    if locked_mounts {
+        // The original-source driver creates this one hidden subtree in
+        // its fresh stage from the compiler's verified package cache.
+        let mount="$root/.blood/pkgs"
+        let present=std.sys.Fs.exists(mount) ?? return .None
+        if present {
+            let sd=std.sys.Fs.lstat("$root/.blood") ?? return .None
+            let md=std.sys.Fs.lstat(mount) ?? return .None
+            if !(sd.kind is .Dir) || !(md.kind is .Dir) || !collect(root,".blood/pkgs",0u64,mut rows) {return .None}
+        }
+    }
     rows.sort_by(|a:FileDigest,b:FileDigest| -> Ordering {a.rel.cmp(b.rel)})
     let json="{"
     for i in 0..rows.len() {

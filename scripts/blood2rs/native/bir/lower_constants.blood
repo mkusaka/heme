@@ -1,0 +1,45 @@
+/// Linked constants are compiler-baked values. A load never re-evaluates source code.
+namespace blood.drive;
+
+priv struct RustBirIndex {
+    consts: Map<blood.Hash, u64>
+    target: compiler.LlvmTarget
+}
+
+/// Validate the closed row index once; per-operation lookup trusts the link product.
+priv fn rust_bir_index(prog: blood.query.ClosedBundle) -> RustBirIndex fails { HostRefusal } {
+    let target = compiler.target_from_triple(prog.target) ?? fail HostRefusal { text: "unrecognized closed BIR target ${prog.target}" }
+    if prog.unit_by_id.len() != prog.units.len() || prog.unit_by_hash.len() != prog.units.len() || prog.const_by_id.len() != prog.consts.len() {
+        fail HostRefusal { text: "incomplete or duplicate closed BIR unit/constant index" }
+    }
+    for i in 0..prog.units.len() {
+        let u = prog.units[i]
+        if prog.unit_by_id.get_cloned(u.id) != .Some(i) || prog.unit_by_hash.get_cloned(u.unit.id) != .Some(i) || !u.content.eq(u.unit.id) {
+            fail HostRefusal { text: "${rust_bir_label(u.unit)}: contradictory closed BIR unit row $i" }
+        }
+    }
+    let consts = Map.with_capacity<blood.Hash, u64>(prog.consts.len())
+    for i in 0..prog.consts.len() {
+        let c = prog.consts[i]
+        if c.baked.root.to_u64() >= c.baked.nodes.len() || c.slice.ty.to_u64() >= c.slice.types.len() || c.id != c.slice.id || prog.const_by_id.get_cloned(c.id) != .Some(i) || consts.contains(c.baked.def) {
+            fail HostRefusal { text: "contradictory closed BIR constant row $i" }
+        }
+        consts.insert(c.baked.def, i)
+    }
+    RustBirIndex { consts: move consts, target }
+}
+
+priv fn rust_bir_constant(prog: blood.query.ClosedBundle, index: RustBirIndex, lu: blood.link.LinkUnit, def: u32, site: str) -> str fails { HostRefusal } {
+    // The frame reader checked the local reference range. The checked link's const identity
+    // is independent of the type pool and the textual name of the originating definition.
+    let h = lu.refs[def.to_u64()] ?? fail HostRefusal { text: "$site: unresolved BIR constant reference $def" }
+    let row = index.consts.get_cloned(h) ?? fail HostRefusal { text: "$site: missing baked BIR constant for reference $def" }
+    let c = prog.consts[row]
+    let ty = c.slice.types[c.slice.ty.to_u64()]
+    match (c.baked.nodes[c.baked.root.to_u64()], ty) {
+        (.Unit, .Unit) => "()"
+        (.Bool { value }, .Bool) => if value { "true" } else { "false" }
+        (.Scalar { scalar, bits }, .Scalar { scalar: dst }) if compiler.scalar_is(scalar, dst) && !(scalar is .F16) => rust_bir_bits(scalar, bits)
+        _ => fail HostRefusal { text: "$site: baked constant requires a Rust representation for BIR type ${rust_bir_type_key(ty)}" }
+    }
+}

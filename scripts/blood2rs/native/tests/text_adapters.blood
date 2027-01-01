@@ -34,6 +34,20 @@ pub fn small_unsigned_default(s: str, fallback: u8) -> u8 { std.num.parse_u8(s) 
 pub fn float_default(s: str, fallback: f32) -> f32 { std.num.parse_f32(s) ?? fallback }
 pub fn bool_default(s: str, fallback: bool) -> bool { std.num.parse_bool(s) ?? fallback }
 
+pub fn nested_vec() -> Vec<Vec<str>> { Vec.new<Vec<str>>() }
+pub fn reserved_vec(cap: u64) -> Vec<bool> { Vec.with_capacity<bool>(cap) }
+pub fn shrink_words(mut words: Vec<str>, keep: u64) { words.truncate(keep) }
+pub fn clear_words(mut words: Vec<str>) { words.clear() }
+pub fn swap_words(mut words: Vec<str>, a: u64, b: u64) { words.swap(a, b) }
+pub fn reverse_numbers(mut values: Vec<u64>) { values.reverse() }
+pub fn vec_size(words: Vec<str>) -> (u64, bool) { (words.len(), words.is_empty()) }
+
+// The checked graph may splice this higher-order call and introduce a vector
+// truncation. It must not be imported as a direct source truncate call.
+priv fn retain_words(mut words: Vec<str>, needle: str) {
+    words.retain(|word: str| word == needle)
+}
+
 pub fn main() -> u8 { 0u8 }
 
 test "owned split preserves empty fields and does not split on the empty separator" {
@@ -95,4 +109,19 @@ test "numeric parser failures select the caller's fallback" {
     assert small_unsigned_default("+255", 0) == 255 && small_unsigned_default("256", 17) == 17
     assert float_default("1.25", 3.5) == 1.25 && float_default("1.25_", 3.5) == 3.5
     assert bool_default("true", false) && !bool_default("TRUE", false) && bool_default("TRUE", true)
+}
+
+test "generic vector adapters preserve element type and mutations" {
+    assert nested_vec().len() == 0 && reserved_vec(8).is_empty()
+    let words: Vec<str> = ["é", "b", "c"]
+    shrink_words(mut words, u64.MAX)
+    assert vec_size(words) == (3u64, false)
+    swap_words(mut words, 0, 2)
+    shrink_words(mut words, 2)
+    assert words == ["c", "b"]
+    clear_words(mut words)
+    assert vec_size(words) == (0u64, true)
+    let values: Vec<u64> = [1u64, 2u64, 3u64]
+    reverse_numbers(mut values)
+    assert values == [3u64, 2u64, 1u64]
 }
