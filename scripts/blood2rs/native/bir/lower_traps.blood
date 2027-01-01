@@ -1,0 +1,40 @@
+/// Trap diagnostics use the compiler's native blame labels and display locations.
+namespace blood.drive;
+
+priv fn rust_bir_blame(lu: blood.link.LinkUnit) -> str {
+    let fallback = compiler.SymbolHash { a: lu.id.a, b: lu.id.b, c: lu.id.c, d: lu.id.d }
+    let wire: Option<str> = match lu.symbol {
+        .Some(sym) => .Some(compiler.symbol_wire_name(sym))
+        .None => .None
+    }
+    compiler.wire_blame_text(wire, fallback)
+}
+
+priv fn rust_bir_trap_text(u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) -> str {
+    let label = compiler.trap_name(kind)
+    let detail = if u.source is .Some(src) && src.file.len() > 0 {
+        let (expr_line, _) = compiler.profile_origin_loc(u.source, origin)
+        let line = if expr_line != 0 { expr_line } else { src.line.to_u64() }
+        if line != 0 { "at ${compiler.sanitize_profile_path(src.file)}:$line" }
+        else { "(expr ${compiler.origin_id(origin)})" }
+    } else { "(expr ${compiler.origin_id(origin)})" }
+    "blood trap: $label in ${u.blame} $detail"
+}
+
+priv fn rust_bir_trap(u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) -> str {
+    let text = rust_bir_trap_text(u, origin, kind)
+    if kind is .Utf8Boundary { text.push("\n${compiler.TRAP_UTF8_HINT.text.trim_end()}") }
+    "blood_trap(${rust_bir_quote(text)})"
+}
+
+priv fn rust_bir_trap_term(mut out: str, u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) {
+    match kind {
+        .RequiresViolation => out.push("            eprintln!(\"blood blame: caller {} (expr {})\", blood_caller, blood_caller_expr);\n")
+        .EnsuresViolation => {
+            let text = "blood blame: callee ${u.blame} (expr ${compiler.origin_id(origin)})"
+            out.push("            eprintln!(\"{}\", ${rust_bir_quote(text)});\n")
+        }
+        _ => ()
+    }
+    out.push("            ${rust_bir_trap(u, origin, kind)};\n")
+}

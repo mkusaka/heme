@@ -1,0 +1,130 @@
+namespace heme_b2r_regression
+
+@derive(std.Json)
+struct CorpusProgram { name: str, entry: str, expected_refusal: str = "" }
+
+fn fresh_dir(path: str) needs {std.sys.Fs} fails {Fault} {
+    if !(try std.sys.Fs.create_dir(path)).is_ok() { fail problem("choose a fresh directory: $path") }
+}
+fn copy_tree(source: str, target: str, depth: u64 = 0u64) needs {std.sys.Fs} fails {Fault} {
+    require(depth<32u64,"corpus tree too deep: $source")?
+    let rows = std.sys.Fs.list(source) ?? fail problem("cannot list corpus tree $source")
+    for row in rows {
+        let src = "$source/${row.name}"
+        let dst = "$target/${row.name}"
+        let st = std.sys.Fs.lstat(src) ?? fail problem("cannot stat corpus input $src")
+        if st.kind is .Dir { fresh_dir(dst)?; copy_tree(src,dst,depth+1u64)? }
+        else if st.kind is .File { require((try std.sys.Fs.copy_file(src,dst)).ok()==.Some(st.len),"cannot copy corpus input $src")? }
+        else { fail problem("non-regular corpus input: $src") }
+    }
+}
+fn compare_tree(actual: str, expected: str, depth: u64 = 0u64) needs {std.sys.Fs} fails {Fault} {
+    require(depth<32u64,"corpus output tree too deep: $actual")?
+    let actual_rows = std.sys.Fs.list(actual) ?? fail problem("cannot list case output $actual")
+    let expected_rows = if (try std.sys.Fs.lstat(expected)).ok() is .Some(_) {
+        std.sys.Fs.list(expected) ?? fail problem("cannot list expected output $expected")
+    } else { [] }
+    require(actual_rows.len()==expected_rows.len(),"unexpected number of files in $actual")?
+    for row in expected_rows {
+        let a = "$actual/${row.name}"
+        let e = "$expected/${row.name}"
+        let ast = std.sys.Fs.lstat(a) ?? fail problem("missing corpus output $a")
+        let est = std.sys.Fs.lstat(e) ?? fail problem("cannot stat expected output $e")
+        if ast.kind is .Dir && est.kind is .Dir { compare_tree(a,e,depth+1u64)? }
+        else if ast.kind is .File && est.kind is .File {
+            let ab = std.sys.Fs.read(a) ?? fail problem("cannot read corpus output $a")
+            let eb = std.sys.Fs.read(e) ?? fail problem("cannot read expected output $e")
+            require(ab==eb,"corpus output bytes differ: $a")?
+        } else { fail problem("corpus output file type differs: $a") }
+    }
+}
+fn case_args(text: str) -> Vec<str> fails {Fault} {
+    if text=="" { return [] }
+    if text=="\n" { return [""] }
+    require(text.ends_with("\n"),"corpus arguments must be newline-delimited")?
+    std.text.split(text[0..text.len()-1u64].clone(),"\n")
+}
+fn check_cases(binary: str, fixture: str, private: str) -> u64 needs {std.sys.Process,std.sys.Fs} fails {Fault} {
+    let rows = std.sys.Fs.list("$fixture/cases") ?? fail problem("cannot list cases in $fixture")
+    require(rows.len()>0u64,"missing corpus cases: $fixture")?
+    for row in rows {
+        let case = "$fixture/cases/${row.name}"
+        let work = "$private/${row.name}"
+        fresh_dir(work)?
+        for dir in ["home","tmp","files"] { fresh_dir("$work/$dir")? }
+        if (try std.sys.Fs.lstat("$case/in")).ok() is .Some(_) { copy_tree("$case/in","$work/files")? }
+        let env: Vec<str> = ["PATH=/usr/bin:/bin","HOME=$work/home","TMPDIR=$work/tmp","LC_ALL=C","TZ=UTC","BLOOD_THREADS=2"]
+        let result = run(binary,case_args(read("$case/args")?)?,"$work/files",1048576u64,.Some(env))?
+        let expected = "$case/expected"
+        let code = status(result)?
+        require(code<126u8 && "$code\n"==read("$expected/exit")?,"$case: unexpected exit $code")?
+        require(stdout(result)?==read("$expected/stdout")? && stderr(result)==read("$expected/stderr")?,"$case: stdout or stderr differs")?
+        compare_tree("$work/files","$expected/files")?
+    }
+    rows.len()
+}
+
+fn check_program(native: str, rustc: str, runtime: Vec<str>, base: Manifest, source: str, results: str, p: CorpusProgram) -> u64 needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {Fault} {
+    let name = p.name.clone()
+    let fixture = "$source/$name"
+    let work = "$results/$name"
+    fresh_dir(work)?
+    let rel = "programs/$name/main.blood"
+    require(base.files.any(|f| f.relative==rel),"$name: missing checked program source")?
+    let audited = "$work/audit"
+    let outcome = invoke(native,base,"--audit",p.entry,audited)?
+    let check = audit(audited,p.entry)?
+    assert_exit(outcome,if check.emission_ok {0u8} else {1u8},audited)?
+    let generated = "$work/program"
+    if !check.emission_ok {
+        let emission = invoke(native,base,"--manifest",p.entry,generated)?
+        require(p.expected_refusal!="","$name: unexpected refusal: ${stderr(emission)}")?
+        require(check.diagnostics.any(|d| d.file==rel && d.end>d.start && d.reason==p.expected_refusal),"$name: expected refusal '${p.expected_refusal}' not found: ${stderr(emission)}")?
+        assert_exit(emission,1u8,generated)?
+        assert_no_rust(generated)?
+        std.sys.Stdio.eprintln("xfail: $name: ${p.expected_refusal}")
+        return 0u64
+    }
+    require(check.diagnostics.len()==0u64,"$name: successful exit with refused audit")?
+    // Each program is independent. Isolate its report for a standalone
+    // library artifact, so other packages' entries do not rename `main`.
+    let isolated = base.clone()
+    isolated.files = [f.clone() for f in base.files if f.relative==rel]
+    let emission = invoke(native,isolated,"--manifest",p.entry,generated)?
+    assert_exit(emission,0u8,generated)?
+    let library = "$work/libconverted.rlib"
+    let flags: Vec<str> = ["--edition=2024","--crate-name=converted","--crate-type=rlib","$generated.out","-o",library.clone()]
+    for arg in runtime { flags.push(arg.clone()) }
+    require_zero(run(rustc,flags,work)?,"$name: compile generated Rust")?
+    let binary = "$work/tool"
+    let link: Vec<str> = ["--edition=2024","--extern","converted=$library","$source/driver.rs","-o",binary.clone()]
+    for arg in runtime { link.push(arg.clone()) }
+    require_zero(run(rustc,link,work)?,"$name: link the corpus driver")?
+    let count = check_cases(binary,fixture,work)?
+    require(p.expected_refusal=="","xpass: $name: $count cases passed; remove the expected refusal")?
+    std.sys.Stdio.eprintln("ok: $name: $count cases matched Blood")
+    count
+}
+
+fn corpus_suite(native: str, rustc: str, runtime: str, data: str, source: str, results: str) needs {std.sys.Process,std.sys.Fs,std.sys.Stdio} fails {Fault} {
+    fresh_dir(results)?
+    let base = manifest("manifest",data,"$data/workspace")?
+    let flags = runtime_flags(runtime)?
+    let text = read("$source/conversion-expectations.json")?
+    let programs = (try std.json.decode<Vec<CorpusProgram>>(text)).ok() ?? fail problem("invalid corpus expectations")
+    require(programs.len()==12u64 && base.files.len()==programs.len(),"expected all twelve checked corpus programs")?
+    let failed = 0u64
+    let passed = 0u64
+    let refused = 0u64
+    let cases = 0u64
+    let seen = Set.new<str>()
+    for p in programs {
+        require(p.name!="" && !p.name.contains("/") && !p.name.starts_with(".") && seen.insert(p.name.clone()),"invalid or repeated corpus program ${p.name}")?
+        match (try check_program(native,rustc,flags,base,source,results,p)) {
+            .Ok(count) => { if count==0u64 { refused+=1u64 } else { passed+=1u64; cases+=count } },
+            .Err(.Error {message}) => { failed+=1u64; std.sys.Stdio.eprintln("not ok: ${p.name}: $message") },
+        }
+    }
+    std.sys.Stdio.eprintln("corpus: $passed successful programs ($cases cases), $refused expected refusals, $failed unexpected outcomes")
+    require(failed==0u64,"corpus had unexpected conversion outcomes")?
+}
