@@ -81,6 +81,7 @@ pub struct SemanticIndex {
     pub headers: Map<str,HeaderReceipt> = Map.new<str,HeaderReceipt>()
     /// Actual complete closed root CFG edges; open templates are not promoted.
     pub effect_terms: Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
+    pub closed_access_owners: Set<str> = Set.new<str>()
     pub verified_failure_terms: Map<str,Vec<VerifiedFailureTerm>> = Map.new<str,Vec<VerifiedFailureTerm>>()
     pub verified_local_raises: Map<str,Semantic> = Map.new<str,Semantic>()
     pub place_graphs: Map<str,NativePlaceGraph> = Map.new<str,NativePlaceGraph>()
@@ -208,7 +209,7 @@ priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:Se
     }
     if template_owner=="" && (row.kind=="call" || row.kind=="intrinsic") {
         let definition=if row.kind=="intrinsic" {row.intrinsic.clone()}else{row.callee.clone()}
-        if std_view_rule(definition) is .Some(rule) {
+        if std_view_import_rule(definition) is .Some(rule) {
             // Checked graphs can introduce new generic calls inside a splice.
             // They are not source dispatches; only a matching typed dispatch
             // may request specialization for the expression being lowered.
@@ -645,6 +646,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
             }
         }
     }
+    index_closed_access_owners(doc,source.file,mut ix)
     index_failure_terms(doc,source,src,bias,mut ix)
     true
 }
