@@ -28,7 +28,15 @@ B2R_CORPUS_BINARIES=/absolute/path/to/converted-binaries scripts/blood2rs/native
 The [Blood regression suite](../tests/regression/README.md) also audits and
 attempts Rust emission for all twelve packages using real checked reports.
 `conversion-expectations.json` names the known, source-spanned refusals;
-it is separate from the recorded expected program behavior.
+it is separate from the recorded expected program behavior. With the converter,
+Blood regression runner, and debug runtime libraries already built, replay
+only the archived corpus reports without building or running the other suites:
+
+```sh
+"$HOME/.cache/b2r/bin/heavy" scripts/blood2rs/native/corpus/check-facts.sh \
+    /absolute/blood2rs /absolute/regression "$BLOOD_SRC" "$(command -v rustc)" \
+    /absolute/runtime/debug /absolute/checked-corpus-results
+```
 
 Pass package directory names after `check` to select a subset. The script acquires one `heavy` slot for the entire run (`B2R_HEAVY` overrides the wrapper path), uses separate scratch build directories with fresh compiler DBs, and isolates the execution environment. The only subprocess launched by a corpus program is a copy of that program itself; there is no shell interpretation of its argument in the child case. Execution gets a private HOME, TMPDIR, cwd, and two Blood pool threads. Successful runs remove their scratch directories; failures print the retained directory.
 
