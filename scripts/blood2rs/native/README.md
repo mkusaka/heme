@@ -74,6 +74,27 @@ are not implemented by this rule. `tests/ffi_layout_compare.sh` uses the real
 readers and runs both positive layouts and contradictory-Contract controls.
 
 
+## Original-source command
+
+```sh
+BLOOD2RS_SYNTAX=/absolute/blood-syntax \
+BLOOD2RS_FACTS=/absolute/blood-facts \
+BLOOD2RS_STD=/absolute/pinned-blood-source/std \
+  blood2rs convert PROJECT --entry package.main --out NEW_DIR --build
+```
+
+`NEW_DIR` must be fresh and outside `PROJECT`. Set `BLOOD2RS_STD` if the
+project has no `std/`, and optionally override `blood` (pinned to 0.0.28) or
+Cargo through `BLOOD2RS_BLOOD` and `BLOOD2RS_CARGO`. The driver hashes the
+staged workspace and reader inputs; it reads facts only for files reached
+through compiler reference anchors joined to declaration IDs.
+
+The current executable wrapper handles zero-argument `u8` and unit entries.
+`audit.json` counts the observed emitter closure and separates direct
+refusals from blocked dependents. `--build` runs Cargo offline;
+`BLOOD2RS_HEME` locates any required Heme crates. Locked packages must already
+be available to the reader, and native host linking is not yet assembled.
+
 ## Build and run
 
 From this directory, with the official pinned Blood toolchain:
