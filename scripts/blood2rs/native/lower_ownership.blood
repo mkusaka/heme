@@ -1,0 +1,222 @@
+//! Checked ownership routes shared by place lowering.
+namespace heme_b2r_native
+
+/// Bind imported transient arguments to the corresponding Surface place.
+/// The marker is scoped to this call; it does not grant an owned value or
+/// authority for unsourced projections inside the operand.
+priv fn checked_call_expr(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str,depth:u64) -> Option<str> {
+    let saved=s.projected_operands.len()
+    mark_projected_operands(mut s,e,env,depth)
+    let rendered=fun_call(mut s,e,env,expected,depth)
+    s.projected_operands.truncate(saved)
+    rendered
+}
+
+priv fn mark_projected_operands(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) {
+    if s.semantics.active_template!="" || s.abstract_capability is .Some(_) {return}
+    let context=call_context(s,e)
+    let n=call_arity(s.semantics,s.current,e.start,e.end,context) ?? return
+    let skip=if e.children.len()==n+1u64 {1u64}else if e.kind=="dotcall" && e.children.len()==n {0u64}else{return}
+    let symbol=find_callee(s.semantics,s.current,e.start,e.end,context) ?? find_intrinsic(s.semantics,s.current,e.start,e.end,context) ?? return
+    for i in 0..n {
+        let id=e.children[i+skip]
+        let child=s.source.expressions[id]
+        if child.kind!="index" && child.kind!="field" {continue}
+        let key=projection_view_key(s.current_file,s.current,e.start,e.end,symbol,i)
+        let facts=s.semantics.projected_views.get_view(key) ?? continue
+        if facts.len()!=1 {continue}
+        let fact=facts[0].clone()
+        let plan=source_place_plan(mut s,id,env,depth+1,true) ?? continue
+        if normalized_type(s,fact.ty)!=plan.ty || find_type(s.semantics,s.current,child.start,child.end)!=.Some(fact.ty.clone()) ||
+           find_intrinsic(s.semantics,s.current,child.start,child.end) is .Some(_) {continue}
+        if admitted_route(s.semantics,s.current_file,s.current,fact,plan.route) {s.projected_operands.push(id)}
+    }
+}
+
+priv fn admitted_route(ix:SemanticIndex,file:str,who:str,fact:PlaceReadFact,route:SourcePlaceRoute) -> bool {
+    let body="$who#cfg"
+    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return false
+    let c=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return false
+    place_matches_route(t,fact.typed,route,false,route.typed_steps) && place_matches_route(c,fact.checked,route,true,route.checked_steps)
+}
+
+priv fn lower_projected_read(mut s:State,ty:str,release:str,expected:str,place:str) -> Option<str> {
+    if copy_ty(s,ty) {return .Some(place.clone())}
+    if release=="read" && expected=="" {return .Some(place.clone())}
+    if release=="read" && expected=="&str" && ty=="String" {return .Some("(&*($place))")}
+    if expected==ty && register_structural_clone(mut s,ty,0) {
+        if release=="read" {s.read_view_clones+=1u64}
+        return .Some("($place).clone()")
+    }
+    .None
+}
+
+pub struct PlaceReadFact {
+    pub ty:str,pub release:str,pub typed:NativePlace,pub checked:NativePlace
+}
+
+priv fn ownership_read_key(file:str,who:str,start:u64,end:u64) -> str {"${caller_identity(file,who)}:$start:$end"}
+pub struct OwnershipViewSite {pub start:u64,pub end:u64,pub op:Option<u64>}
+priv fn projection_view_key(file:str,who:str,start:u64,end:u64,symbol:str,arg:u64) -> str {
+    "${ownership_read_key(file,who,start,end)}:$arg:$symbol"
+}
+
+priv fn transient_view_loan(g:NativePlaceGraph,own:NativeOwnership,p:NativePlace,op:u64) -> bool {
+    let point="after:$op"
+    let representative=p.id
+    for i in p.id+1u64..g.places.len() {if g.places[i].path_id==p.path_id {representative=i}}
+    let count=0u64
+    for loan in own.loans.view_of() {
+        if loan.starts!=point && loan.starts!="before:$op" {continue}
+        if !loan.lenders.any(|i| g.places[i].path_id==p.path_id) {continue}
+        if loan.kind!="view" || loan.holder is .Some(_) || loan.starts!=point || loan.ends!=[point.clone()] || loan.lenders!=[representative] {return false}
+        count+=1u64
+    }
+    count==1u64 && source_place_eligible(g,representative)
+}
+
+priv fn ownership_call_pair(ix:SemanticIndex,g:NativePlaceGraph,site:OwnershipViewSite) -> Option<Semantic> {
+    let id=site.op ?? return .None
+    if id>=g.op_count {return .None}
+    let rows=ix.rows.get_view(site.start) ?? return .None
+    let typed:Option<Semantic>=.None
+    let checked:Option<Semantic>=.None
+    for r in rows.view_of() {
+        if r.file!=g.file || r.caller!=g.caller || r.body!=g.body || r.end!=site.end || r.operation!=.Some(id) {continue}
+        if r.phase=="typed" {if typed is .Some(_) {return .None};typed=.Some(r.clone())}
+        else if r.phase=="checked" {if checked is .Some(_) {return .None};checked=.Some(r.clone())}
+    }
+    let t=typed ?? return .None
+    let c=checked ?? return .None
+    if c.status!="exact" || c.expr_id is .None || !local_loan_same_op(t,c) {return .None}
+    .Some(c.clone())
+}
+
+priv fn retain_projected_call_views(doc:std.json.Value,t:NativePlaceGraph,c:NativePlaceGraph,mut ix:SemanticIndex) {
+    let candidates=ix.pending_projected_views.get_view(c.caller) ?? return
+    let own=ordinary_ownership(doc,c.caller) ?? return
+    for l in own.loans.view_of() {
+        if !optional_index(l.holder,c.place_count) || !l.lenders.all(|i| i<c.place_count) ||
+           !graph_drop_point(c,l.starts) || !l.ends.all(|p| graph_drop_point(c,p)) {return}
+    }
+    for site in candidates.view_of() {
+        let row=ownership_call_pair(ix,c,site) ?? continue
+        let op=row.operation ?? continue
+        let symbol=if row.kind=="call" {row.callee.clone()}else{row.intrinsic.clone()}
+        if symbol=="" {continue}
+        for i in 0..row.arg_places.len() {
+            let p=row.arg_places[i] ?? continue
+            let u=row.arg_uses[i] ?? continue
+            if !source_place_eligible(t,p) || !source_place_eligible(c,p) || u>=t.use_count || u>=c.use_count ||
+               row.modes[i]!="view" || row.releases[i]!="read" || row.arg_temps[i] is .Some(_) ||
+               row.arg_lent[i]!=.Some(false) || row.arg_transient[i]!=.Some(true) || row.arg_changes[i]!=.Some(0u64) {continue}
+            let cp=c.places[p];let tp=t.places[p]
+            if cp.steps.len()==0 || cp.ty!=.Some(row.arg_types[i].clone()) || tp.ty!=cp.ty ||
+               cp.root_kind!=tp.root_kind || cp.root_id!=tp.root_id || !same_place_steps(cp.steps,tp.steps,false) {continue}
+            let cu=c.uses[u];let tu=t.uses[u]
+            if cu.place!=p || tu.place!=p || cu.acquire_op!=op || cu.consumer_op!=op || cu.how!="view" || cu.release!=.Some("read") ||
+               tu.acquire_op!=op || tu.consumer_op!=op || tu.how!="view" || !transient_view_loan(c,own,cp,op) {continue}
+            let key=projection_view_key(c.file,c.caller,site.start,site.end,symbol,i)
+            ix.projected_views.push_entry(key,PlaceReadFact{ty:row.arg_types[i].clone(),release:"read",typed:tp.clone(),checked:cp.clone()})
+        }
+    }
+}
+
+/// A read/fill is only executable evidence in a solved ordinary body.
+/// Check identity and uniqueness at import, independently of the source
+/// constructs that later ask for an ownership receipt.
+priv fn ordinary_ownership_access(doc:std.json.Value,t:NativePlaceGraph,c:NativePlaceGraph,h:HeaderReceipt) -> bool {
+    if c.facts_complete!=.Some(true) || t.op_count!=c.op_count {return false}
+    let a=doc.get_view("access_body_kinds") ?? return false
+    let .List{items:access}=a else{return false}
+    let seen=0u64
+    for r in access.view_of() {
+        if jstr(r,"caller")!=c.caller {continue}
+        if jstr(r,"file")!=c.file || jstr(r,"body")!=c.body || jstr(r,"kind")!="solved_concrete" ||
+           jnum(r,"id_hi")!=.Some(h.id_hi) || jnum(r,"id_lo")!=.Some(h.id_lo) ||
+           header_bool(r,"identity_match")!=.Some(true) || header_bool(r,"facts_complete")!=.Some(true) {return false}
+        seen+=1u64
+    }
+    if seen!=1u64 {return false}
+    let d=doc.get_view("declarations") ?? return false
+    let .List{items:decls}=d else{return false}
+    let typed=0u64;let checked=0u64
+    for r in decls.view_of() {
+        if jstr(r,"caller")!=c.caller || jstr(r,"body")!=c.body {continue}
+        if jstr(r,"file")!=c.file || jstr(r,"kind")!=h.kind || jnum(r,"start")!=.Some(h.start) || jnum(r,"end")!=.Some(h.end) ||
+           jnum(r,"op_count")!=.Some(c.op_count) || jnum(r,"missing_span_ops")!=.Some(0u64) {return false}
+        if jstr(r,"phase")=="typed" {typed+=1u64}
+        else if jstr(r,"phase")=="checked" {checked+=1u64}
+        else{return false}
+    }
+    typed==1u64 && checked==1u64
+}
+
+/// Reconcile a graph transfer with the unique operation row. A graph
+/// read's consumer may be a later call that reuses the same PlaceUse.
+priv fn place_read_row(ix:SemanticIndex,g:NativePlaceGraph,tr:NativePlaceTransfer,p:NativePlace,u:NativePlaceUse,ty:str) -> Option<Semantic> {
+    let a=tr.start ?? return .None
+    let b=tr.end ?? return .None
+    let rows=ix.rows.get_view(a) ?? return .None
+    let found:Option<Semantic>=.None
+    if u.acquire_op!=tr.op {return .None}
+    let local:Option<u64>=if p.root_kind=="local" {.Some(p.root_id)}else{.None}
+    for r in rows.view_of() {
+        if r.file!=g.file || r.caller!=g.caller || r.body!=g.body || r.phase!=g.phase || r.end!=b ||
+           r.operation!=.Some(tr.op) && (r.kind!="read" || r.expr_id!=tr.expr_id) {continue}
+        if found is .Some(_) || r.kind!="read" || r.expr_id!=tr.expr_id || r.ty!=ty || r.status!="exact" || r.operation!=.Some(tr.op) || r.result_temp!=tr.result_temp ||
+           r.arg_count!=.Some(1u64) || r.arg_types!=[ty.clone()] || r.arg_places!=[.Some(p.id)] ||
+           r.arg_temps!=[.None] || r.arg_uses!=[.Some(u.id)] || r.arg_locals!=[local] ||
+           r.releases.len()!=1 || r.releases[0]!=(u.release ?? "") {return .None}
+        found=.Some(r.clone())
+    }
+    found
+}
+
+priv fn retain_projected_reads(doc:std.json.Value,file:str,who:str,mut ix:SemanticIndex) {
+    let h=ix.headers.get_view(caller_identity(file,who)) ?? return
+    let body="$who#cfg"
+    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return
+    let c=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return
+    if !ordinary_ownership_access(doc,t,c,h) {return}
+    retain_projected_call_views(doc,t,c,mut ix)
+    let typed=Map.new<u64,u64>()
+    for i in 0..t.transfers.len() {let _=typed.put(t.transfers[i].op,i)}
+    for cr in c.transfers.view_of() {
+        if cr.kind!="read" {continue}
+        let cu_id=cr.use_id ?? continue
+        let cu=c.uses[cu_id]
+        if cu.release!=.Some("read") && cu.release!=.Some("copy") {continue}
+        let cp=c.places[cu.place]
+        if cp.steps.len()==0 {continue}
+        let raw=cp.ty ?? continue
+        let i=typed.get_cloned(cr.op) ?? continue
+        let tr=t.transfers[i]
+        if tr.kind!="read" || tr.start!=cr.start || tr.end!=cr.end || tr.expr_id!=cr.expr_id || tr.result_temp!=cr.result_temp {continue}
+        let tu=t.uses[tr.use_id ?? continue]
+        let tp=t.places[tu.place]
+        if tp.ty!=.Some(raw.clone()) || tu.how!=cu.how || tu.consumer_op!=cu.consumer_op ||
+           tp.root_kind!=cp.root_kind || tp.root_id!=cp.root_id || !same_place_steps(tp.steps,cp.steps,false) {continue}
+        if cp.root_kind=="local" && (cp.root_id>=t.local_count || std.json.encode(c.locals[cp.root_id])!=std.json.encode(t.locals[tp.root_id])) {continue}
+        let r=place_read_row(ix,c,cr,cp,cu,raw) ?? continue
+        let a=place_read_row(ix,t,tr,tp,tu,raw) ?? continue
+        if !local_loan_same_op(a,r) {continue}
+        ix.projected_reads.push_entry(ownership_read_key(file,who,r.start,r.end), PlaceReadFact{ty:raw.clone(),release:(cu.release ?? continue).clone(),typed:tp.clone(),checked:cp.clone()})
+    }
+}
+
+priv fn admitted_projected_read(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,route:SourcePlaceRoute) -> Option<ProjectedRead> {
+    if ix.active_template!="" {return .None}
+    let rows=ix.projected_reads.get_view(ownership_read_key(file,who,start,end)) ?? return .None
+    let body="$who#cfg"
+    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return .None
+    let c=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return .None
+    let found:Option<ProjectedRead>=.None
+    for r in rows.view_of() {
+        if !place_matches_route(t,r.typed,route,false,route.typed_steps) ||
+           !place_matches_route(c,r.checked,route,true,route.checked_steps) {continue}
+        if found is .Some(_) {return .None}
+        found=.Some(ProjectedRead{raw_type:r.ty.clone(),release:r.release.clone()})
+    }
+    found
+}
