@@ -144,8 +144,7 @@ priv fn exact_failures(item:std.json.Value) -> Option<Vec<str>> {
     }
     .Some(out)
 }
-priv fn exact_type_args(item:std.json.Value) -> Option<Vec<str>> {
-    let raw=item.get_view("type_args") ?? return .None
+priv fn exact_type_args(raw:std.json.Value) -> Option<Vec<str>> {
     let .List{items}=raw else {return .None}
     let out:Vec<str>=[]
     for item in items.view_of() {
@@ -207,7 +206,12 @@ priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:Se
             arg_lent.push(if arg.get_view("lent") is .Some(v) {v.as_bool()}else{.None});arg_transient.push(if arg.get_view("transient") is .Some(v) {v.as_bool()}else{.None});arg_changes.push(jnum(arg,"changes"))
         }
     }
-    let type_args:Option<Vec<str>>=if kind=="call" || kind=="intrinsic" {exact_type_args(item)}else{.None}
+    let type_args:Option<Vec<str>>=.None
+    if kind=="call" || kind=="intrinsic" {
+        if item.get_view("type_args") is .Some(raw) && !(raw is .Null) {
+            type_args=.Some(exact_type_args(raw) ?? return false)
+        }
+    }
     let row=Semantic {
         file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
         callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
@@ -2132,9 +2136,9 @@ priv fn local_loan_same_graph(t:NativePlaceGraph,c:NativePlaceGraph) -> bool {
     }
     true
 }
-pub fn local_loan_same_op(t:Semantic,c:Semantic) -> bool {
+pub fn same_typed_checked_operation_data(t:Semantic,c:Semantic) -> bool {
     t.phase=="typed" && c.phase=="checked" && t.file==c.file && t.caller==c.caller && t.body==c.body &&
-    t.operation==c.operation && t.expr_id==c.expr_id && t.start==c.start && t.end==c.end &&
+    t.expr_id==c.expr_id && t.start==c.start && t.end==c.end &&
     t.kind==c.kind && t.status==c.status && t.ty==c.ty && t.expected_ty==c.expected_ty &&
     t.intrinsic==c.intrinsic && t.intrinsic_total==c.intrinsic_total && t.intrinsic_deterministic==c.intrinsic_deterministic &&
     t.callee==c.callee && t.callee_kind==c.callee_kind && t.slot==c.slot && t.member==c.member && t.definition==c.definition &&
@@ -2143,6 +2147,9 @@ pub fn local_loan_same_op(t:Semantic,c:Semantic) -> bool {
     t.result_temp==c.result_temp && t.target_local==c.target_local && t.target_place==c.target_place &&
     t.literal_bits==c.literal_bits && t.literal_text==c.literal_text && t.fail_types==c.fail_types &&
     t.releases.all(|r| r=="") && t.arg_lent.all(|r| r is .None) && t.arg_transient.all(|r| r is .None) && t.arg_changes.all(|r| r is .None)
+}
+pub fn local_loan_same_op(t:Semantic,c:Semantic) -> bool {
+    t.operation==c.operation && same_typed_checked_operation_data(t,c)
 }
 /// All source operations must be present exactly once, not a partial view
 /// of just the nearest spans. Legacy call rows do not participate.
@@ -2751,8 +2758,8 @@ priv fn load_open_templates(doc:std.json.Value,source:heme_b2r_wire.SurfaceRepor
         let decl=source_fn ?? continue
         // We only consume explicitly non-ambient, source-defined needs
         // abstraction. Ordinary/generic/foreign templates remain unselected.
-        if !decl.has_needs || !decl.has_fails || h.needs.len()!=1 || h.fails.len()!=1 ||
-            h.needs[0].kind!="service" || h.needs[0].foreign!=.Some(false) || h.needs[0].capability!=.Some(0u64) {continue}
+        if !decl.has_needs || h.needs.len()==0 || h.fails.len()>1 ||
+            h.needs.any(|n| n.kind!="service" || n.foreign!=.Some(false) || n.capability!=.Some(0u64)) {continue}
         let ds=json_members(item,"declarations") ?? return false
         let locals:Vec<str>=[]
         let found=false
@@ -3167,9 +3174,10 @@ pub fn checked_abstract_service_op(ix:SemanticIndex,file:str,who:str,start:u64,e
     let c=chosen ?? return .None
     let typed=false
     for r in rows {
-        if r.end==end && r.caller==who && r.phase=="typed" && r.status=="exact" && r.kind=="call" && r.callee==c.callee &&
-            r.callee_kind==c.callee_kind && r.definition==c.definition && r.slot==c.slot && r.member==c.member &&
-            paired_source_read(ix,r,c) {typed=true}
+        if r.file!=file || r.end!=end || r.caller!=who || r.phase!="typed" || r.kind!="call" {continue}
+        if typed || r.status!="exact" || r.callee!=c.callee || r.callee_kind!=c.callee_kind ||
+           r.definition!=c.definition || r.slot!=c.slot || r.member!=c.member || !paired_source_read(ix,r,c) {return .None}
+        typed=true
     }
     if !typed {return .None}
     .Some(AbstractServiceOpReceipt{member:c.member ?? return .None,symbol:c.callee.clone(),raw_result:c.ty.clone(),arity:c.arg_types.len()})

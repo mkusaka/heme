@@ -46,6 +46,7 @@ priv struct State {
     ret: str = "()"
     ret_type_id: Option<u64> = .None
     abstract_capability:Option<AbstractCapability>=.None
+    service_capabilities:Vec<ServiceCapability>=[]
     declared_failures:Vec<str>=[]
     failure_scopes:Vec<FailureScope>=[]
     uses_failure_sum:bool=false
@@ -327,6 +328,7 @@ priv fn rust_ty(mut s: State, id: u64, depth: u64) -> Option<str> {
             else if name == "Vec" || name == "std.Vec" { "Vec" }
             else if name == "Option" || name == "std.Option" { "Option" }
             else if name == "Result" || name == "std.Result" { "Result" }
+            else if name=="std.Map" { s.uses_rt=true; "::heme_rt::map::Map" }
             else if name=="std.bytes.Bytes" { "Vec<u8>" }
             else if name=="std.enc.Case" {s.uses_rt=true;"::heme_rt::made::types::Case"}
             else if name=="std.Malformed" || name=="std.Overflow" || name=="std.NotFound" {
@@ -436,13 +438,14 @@ priv fn normalized_type(s: State, raw: str) -> str {
         for t in parts {out.push(normalized_type(s,t))}
         return "(${join(out,", ")},)"
     }
-    let generics=["std.Vec<","std.Option<","std.Result<"]
+    let generics=["std.Vec<","std.Option<","std.Result<","std.Map<"]
     for prefix in generics {
         if raw.starts_with(prefix) && raw.ends_with(">") {
             let parts=type_parts(raw[prefix.len()..raw.len()-1].clone()) ?? return raw.clone()
             let out:Vec<str>=[]
             for t in parts {out.push(normalized_type(s,t))}
-            return "${prefix[4..prefix.len()]}${join(out,", ")}>"
+            let head=if prefix=="std.Map<" {"::heme_rt::map::Map<"}else{prefix[4..prefix.len()].clone()}
+            return "$head${join(out,", ")}>"
         }
     }
     if lookup_exact(s,raw) is .Some(i) {return rust_name(s,s.source.declarations[i]) ?? raw.clone()}
@@ -543,7 +546,7 @@ priv fn compound_assignment_type(s:State,e:heme_b2r_wire.ExprRow) -> Option<str>
     .None
 }
 priv fn dead_unit_return(s:State,e:heme_b2r_wire.ExprRow) -> bool {
-    if e.kind!="return" || e.tail is .Some(_) || e.children.len()!=0 || s.ret!="()" || s.abstract_capability is .Some(_) {return false}
+    if e.kind!="return" || e.tail is .Some(_) || e.children.len()!=0 || s.ret!="()" || s.semantics.active_template!="" {return false}
     let matches=0u64
     for b in s.source.expressions {
         if b.kind!="block" || b.tail!=.Some(e.id) || b.children.len()==0 {continue}
@@ -841,7 +844,7 @@ priv fn path_expr(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, exp
 /// ownership plus a complete, source-exact lexical use inventory. This
 /// subset never treats every non-Copy element/index as a borrow.
 priv fn local_text_index_let(s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>) -> bool {
-    if s.abstract_capability is .Some(_) || s.current_is_test || e.kind!="let" || e.ty is .Some(_) || e.children.len()!=2 {return false}
+    if s.semantics.active_template!="" || s.current_is_test || e.kind!="let" || e.ty is .Some(_) || e.children.len()!=2 {return false}
     let init=s.source.expressions[e.children[0]]
     if init.kind!="index" || init.children.len()!=2 || !checked_text_index(s.semantics,s.current,init.start,init.end) {return false}
     let base=s.source.expressions[init.children[0]]
@@ -983,7 +986,7 @@ priv fn exact_arg(s:State,e:heme_b2r_wire.ExprRow,i:u64,ty:str,mode:str) -> bool
 /// Identify the indexed place and its enclosing failure default. The
 /// fallback's spelling is not authority for the lifetime of the view.
 priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Vec<Binding>) -> bool {
-    if s.abstract_capability is .Some(_) || s.current_is_test || s.wrapping || id>=s.source.expressions.len() ||
+    if s.semantics.active_template!="" || s.current_is_test || s.wrapping || id>=s.source.expressions.len() ||
        e.kind!="dotcall" || e.name!="parse_u64" || e.children.len()!=2 || e.children[1]!=id ||
        cname(s,e.children[0])!=.Some("std.num") {return false}
     let arg=s.source.expressions[id]
@@ -1071,12 +1074,19 @@ priv fn render_std_view_args(mut s:State,e:heme_b2r_wire.ExprRow,skip:u64,symbol
         return .None
     }
     let place_args=receipt.place_args.clone()
+    let moves=receipt.move_types.clone()
+    let copies=receipt.copy_moves.clone()
     let args:Vec<str>=[]
     for i in 0..place_args.len() {
         let child=e.children[i+skip]
+        let expected=if moves[i]=="" {""}else{normalized_type(s,moves[i])}
+        if copies[i] && !copy_ty(s,expected) {
+            let _=bad(mut s,e.start,e.end,"checked Copy argument lacks a Rust Copy representation: $symbol")
+            return .None
+        }
         let saved=s.borrowed_operand
         if place_args[i] {s.borrowed_operand=.Some(child)}
-        let rendered=expr(mut s,child,env,"",depth+1)
+        let rendered=expr(mut s,child,env,expected,depth+1)
         s.borrowed_operand=saved
         args.push(rendered ?? return .None)
     }
@@ -1317,6 +1327,10 @@ priv fn nominal_clone_impl(mut s:State,d:heme_b2r_wire.Decl) -> Option<str> {
 }
 priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expected:str, depth: u64, failure_call:bool=false) -> Option<str> {
     if e.children.len() == 0 { return .None }
+    if s.service_capabilities.len()!=0 && is_service_call_site(s.semantics,s.current_file,s.current,e.start,e.end) {
+        let code=infallible_service_call(mut s,e,env,depth) ?? return bad(mut s,e.start,e.end,"service operation lacks unique exact contract, call or argument proof")
+        return .Some(code)
+    }
     if tuple_variant_call(mut s,e,env,expected,depth) is .Some(v) {return .Some(v)}
     if e.kind=="call" && e.children.len()==2 {
         let head=s.source.expressions[e.children[0]].clone()
@@ -1418,16 +1432,15 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
         if rule.failures.len()!=0 {return bad(mut s,e.start,e.end,"standard failing call requires checked failure handling: $adapter")}
         let operands=render_std_view_args(mut s,e,skip,adapter,env,depth) ?? return .None
         let result=known_type(s,e,expected)
-        let mapped=if rule.rust_result!="" {rule.rust_result.clone()}else{
-            let key=std_view_call_key(s.current_file,s.current,e.start,e.end,adapter)
-            let receipt=s.semantics.std_view_calls.get_view(key) ?? return .None
-            normalized_type(s,receipt.result)
-        }
+        let key=std_view_call_key(s.current_file,s.current,e.start,e.end,adapter)
+        let receipt=s.semantics.std_view_calls.get_view(key) ?? return .None
+        let mapped=if rule.rust_result!="" {rule.rust_result.clone()}else{normalized_type(s,receipt.result)}
+        let type_args=receipt.type_args.clone()
         if (intr!="")!=(rule.intrinsic_total is .Some(_)) || mapped=="" || result!=mapped {
             return bad(mut s,e.start,e.end,"standard view adapter syntax or result disagrees with checked call: $adapter")
         }
         if rule.uses_rt {s.uses_rt=true}
-        return lower_std_view(adapter,result,operands)
+        return lower_std_view(adapter,result,type_args,operands)
     }
     if picked is .Some(di) {
         let d=s.source.declarations[di].clone()
@@ -1472,7 +1485,7 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
                 if call_arg_type(s.semantics,s.current,e.start,e.end,i,ignored) is .Some(raw) && normalized_type(s,raw)==t &&
                     checked_view_place_arg(s.semantics,s.current,e.start,e.end,i,raw,ignored) {s.borrowed_operand=.Some(e.children[i+skip])}
                 let child=s.source.expressions[e.children[i+skip]]
-                if t=="[u8]" && (child.kind=="call" || child.kind=="dotcall") && s.abstract_capability is .None {
+                if t=="[u8]" && (child.kind=="call" || child.kind=="dotcall") && s.semantics.active_template=="" {
                     let sites=VecSliceSourceSites{start:child.start,end:child.end,parent_start:e.start,parent_end:e.end,parent_arg:i}
                     if checked_vec_u8_slice_arg(s.semantics,s.current_file,s.current,sites,symbol) {
                         // The inner owned Vec is borrowed by this immediate
@@ -1641,7 +1654,7 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
         return .Some("String::from(::heme_rt::made::text::ascii_lower_str(&*($a)))")
     }
     if intr=="heap_allocs" && e.children.len()-skip==0 && scalar_result=="u64" {
-        if !s.current_is_test || s.abstract_capability is .Some(_) {return bad(mut s,e.start,e.end,"heap allocation observation requires a concrete test root")}
+        if !s.current_is_test || s.semantics.active_template!="" {return bad(mut s,e.start,e.end,"heap allocation observation requires a concrete test root")}
         s.uses_rt=true
         if !s.heap_counter_tests.any(|x| x==s.current_label) {s.heap_counter_tests.push(s.current_label.clone())}
         return .Some("::heme_rt::testing::heap_allocs()")
@@ -2333,7 +2346,7 @@ priv fn stable_index_operand(s:State,id:u64,env:Vec<Binding>,depth:u64) -> bool 
     false
 }
 priv fn source_place_plan(mut s:State,id:u64,env:Vec<Binding>,depth:u64,read:bool=false) -> Option<ProjectedSourcePlan> {
-    if id>=s.source.expressions.len() || depth>96 || s.abstract_capability is .Some(_) {return .None}
+    if id>=s.source.expressions.len() || depth>96 || s.semantics.active_template!="" {return .None}
     let e=s.source.expressions[id]
     if e.kind=="path" {
         for i in 0..env.len() {
@@ -2454,7 +2467,7 @@ priv fn writable_plain_binding(env:Vec<Binding>,name:str) -> bool {
 /// Source A/B are effect-free plain places; the actual compiler graph
 /// must prove the complete three Take→Fill links and disjoint paths.
 priv fn owner_swap_expr(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str,depth:u64) -> Option<str> {
-    if e.kind!="let" || e.children.len()!=2 || s.abstract_capability is .Some(_) {return .None}
+    if e.kind!="let" || e.children.len()!=2 || s.semantics.active_template!="" {return .None}
     let a_id=moved_place(s,e.children[0]) ?? return .None
     let body=s.source.expressions[e.children[1]]
     if body.kind!="block" {return .None}
@@ -2494,7 +2507,7 @@ priv fn owner_swap_expr(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,exp
 /// does not demand Clone, Default or an allocation. No FFI/capability,
 /// fallible or potentially escaping callback is admitted by this rule.
 priv fn owner_refill_expr(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str,depth:u64) -> Option<str> {
-    if e.kind!="let" || e.children.len()!=2 || s.abstract_capability is .Some(_) {return .None}
+    if e.kind!="let" || e.children.len()!=2 || s.semantics.active_template!="" {return .None}
     let a_id=moved_place(s,e.children[0]) ?? return .None
     let a=s.source.expressions[a_id]
     if a.kind!="field" {return .None}
@@ -3612,6 +3625,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     s.current_label=decl_label(s,d)
     if needs_canonical(d) {return bad(mut s,d.start,d.end,"dotted binding requires compiler canonical identity")}
     s.abstract_capability=.None
+    s.service_capabilities=[]
     s.declared_failures=[]
     s.failure_scopes=[]
     s.semantics.active_template=""
@@ -3620,13 +3634,17 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     if d.has_fails && !d.has_needs {
         s.declared_failures=declared_failure_rows(s,d) ?? return bad(mut s,d.start,d.end,"function lacks a closed checked failure contract")
     } else if d.has_needs {
-        let capability=prepare_abstract_capability(mut s,d) ?? return bad(mut s,d.start,d.end,"unsupported or absent exact abstract service contract")
-        s.abstract_capability=.Some(capability)
+        if d.has_fails {
+            let capability=prepare_abstract_capability(mut s,d) ?? return bad(mut s,d.start,d.end,"unsupported or absent exact abstract service contract")
+            s.abstract_capability=.Some(capability)
+        } else {
+            s.service_capabilities=prepare_service_capabilities(mut s,d) ?? return bad(mut s,d.start,d.end,"unsupported or absent exact abstract service contract")
+        }
         s.semantics.active_template=caller_identity(d.origin_file,full_name(d))
     }
     if d.fields.any(|f| f.has_attrs) || d.variants.any(|v| v.private_variant || v.has_attrs || v.fields.any(|f| f.has_attrs)) {return bad(mut s,d.start,d.end,"private variant/custom field attributes require explicit lowering")}
     let budget=projected_budget(mut s,d) ?? return .None
-    if s.abstract_capability is .Some(_) && budget.allocs is .Some(_) {return bad(mut s,d.start,d.end,"abstract provider budget requires concrete instance proof")}
+    if s.semantics.active_template!="" && budget.allocs is .Some(_) {return bad(mut s,d.start,d.end,"abstract provider budget requires concrete instance proof")}
     let has_overflow=d.attrs.any(|a| a=="overflow")
     if has_overflow && d.overflow_mode!="wrap" && d.overflow_mode!="trap" || !has_overflow && d.overflow_mode=="wrap" {
         return bad(mut s,d.start,d.end,"overflow mode needs explicit compiler projection")
@@ -3732,10 +3750,11 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             .Some("#[test]\n#[doc = ${quoted(full_name(d))}]\nfn $n() ${wrap_block(body)}")
         }
         "fn" => {
-            if s.abstract_capability is .None && !has_checked_body(s.semantics,s.current,s.current_file) {return bad(mut s,d.start,d.end,"no checked semantic body")}
+            if s.semantics.active_template=="" && !has_checked_body(s.semantics,s.current,s.current_file) {return bad(mut s,d.start,d.end,"no checked semantic body")}
             let env:Vec<Binding>=[]
             let args:Vec<str>=[]
             if s.abstract_capability is .Some(cap) {args.push("${cap.arg}: &mut dyn ${cap.trait_name}")}
+            for cap in s.service_capabilities {args.push("${cap.arg}: &mut dyn ${cap.trait_name}")}
             for p in d.params {
                 let name=ident(p.name) ?? return .None
                 let t=rust_ty(mut s,p.ty,0) ?? return .None
@@ -3790,7 +3809,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 // allocator or guard; this is a measured test budget.
                 body="{ #[cfg(test)] let _b2r_budget_guard__=::heme_rt::testing::AllocBudget::new(${limit}u64); $body }"
             }
-            if s.abstract_capability is .Some(_) {
+            if s.semantics.active_template!="" {
                 s.abstract_emitted.push(decl_label(s,d))
                 return .Some("/// Abstract service API from checked open template; concrete provider not verified.\n$vis fn $n$generics(${join(args,", ")}) -> $result_ty $body")
             }
