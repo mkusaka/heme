@@ -1,0 +1,39 @@
+/// Step counting uses the compiler's closed step cone, not only functions
+/// that declare their own limits. The frame enters/restores an own deadline;
+/// surrounding functions in the cone charge the same thread-local counter.
+namespace blood.drive;
+
+priv fn rust_bir_budget_gap(f: compiler.BirFunction, counted: bool, allocates: bool) -> Option<str> {
+    let .Some(budget) = f.budget else { return .None }
+    if budget.max_steps is .Some && !counted { return .Some("step-budget body is absent from the checked step cone") }
+    if budget.max_buffer_copies is .Some { return .Some("buffer-copy budget needs a shared runtime deadline") }
+    if budget.max_heap_allocs is .Some && allocates { return .Some("heap-allocation budget needs a shared runtime deadline") }
+    // Native code installs no heap deadline for a unit whose checked allocation
+    // cone cannot charge that counter. This is a transitive proof, not a flag on
+    // the budget annotation or a guess about the body syntax.
+    .None
+}
+
+priv fn rust_bir_step_enter(mut out: str, f: compiler.BirFunction) {
+    let cap = if f.budget is .Some(budget) && budget.max_steps is .Some(limit) { "Some(${limit}u64)" } else { "None" }
+    out.push("    let mut blood_steps = rt::budget::StepFrame::enter($cap);\n")
+}
+
+priv fn rust_bir_step_charge(mut out: str, u: RustBirUnit, origin: Option<u32>) {
+    let trap = rust_bir_trap(u, origin, .StepBudgetExceeded)
+    out.push("            if !blood_steps.charge(1) { $trap; }\n")
+}
+
+priv fn rust_bir_step_inst(mut out: str, u: RustBirUnit, inst: compiler.BirInst) {
+    match inst.op {
+        .ContractBegin => out.push("            blood_steps.begin_contract();\n")
+        .ContractEnd => out.push("            blood_steps.end_contract();\n")
+        .UnwindBegin | .UnwindEnd | .InterruptTake => ()
+        _ => rust_bir_step_charge(mut out, u, inst.origin)
+    }
+}
+
+priv fn rust_bir_step_term(mut out: str, u: RustBirUnit, term: compiler.BirTerminator) {
+    rust_bir_step_charge(mut out, u, compiler.term_origin(term))
+    if term is .Return | .Interrupt { out.push("            blood_steps.leave();\n") }
+}
