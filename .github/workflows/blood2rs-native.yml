@@ -1,0 +1,63 @@
+name: Native Blood2rs regression
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/blood2rs/**'
+      - 'scripts/build-blood.sh'
+      - 'conformance/upstream.toml'
+      - '.github/workflows/blood2rs-native.yml'
+  pull_request:
+    paths:
+      - 'scripts/blood2rs/**'
+      - 'scripts/build-blood.sh'
+      - 'conformance/upstream.toml'
+      - '.github/workflows/blood2rs-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+          - os: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      BLOOD_JOBS: '1'
+      BLOOD_THREADS: '1'
+      BLOOD_TOOLCHAIN: local
+      BLOOD_TOOLCHAIN_AUTO: '0'
+      RUST: '1.100.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Build and test the native converter
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          rustup toolchain install "$RUST" --profile minimal
+          rustc=$(rustup which --toolchain "$RUST" rustc)
+          work=$(mktemp -d "$RUNNER_TEMP/blood2rs.XXXXXXXX")
+          HEME_BLOOD_SOURCES=1 scripts/build-blood.sh "$work/pinned" hwc
+          blood="$work/pinned/toolchain/blood"
+          export BLOOD_STD_STORE="$work/pinned/toolchain/std-store"
+          export BLOOD_CACHE_DIR="$work/converter-cache"
+          git clone --quiet --depth 1 --branch v0.1.25 https://github.com/anomalyco/switchblade.git "$work/switchblade"
+          mkdir "$work/converter-src"
+          cp scripts/blood2rs/native/*.blood "$work/converter-src/"
+          (
+            cd "$work/converter-src"
+            git init -q
+            "$blood" check --offline --all-errors --db "$work/db"
+            "$blood" build --offline --dev --db "$work/db" -o "$work/blood2rs"
+          )
+          scripts/blood2rs/native/tests/regression/run.sh "$work/results" "$blood" \
+            "$work/pinned/src" "$work/switchblade" "$work/blood2rs" "$rustc"

@@ -1,0 +1,5 @@
+Package {
+    name: "corpus-child-receipt"
+    entry: "corpus_child_receipt.main"
+    caps: [.Env, .Stdio, .Process]
+}

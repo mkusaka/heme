@@ -1,0 +1,21 @@
+namespace branches
+
+@derive(Copy)
+enum Input { Empty, Value { n: i64 } }
+
+fn score(input: Input) -> i64 {
+    match input {
+        .Empty => -7,
+        .Value { n } => if n > 10 { n - 3 } else { n + 3 },
+    }
+}
+
+pub fn answer() -> i64 {
+    score(.Value { n: 25 }) * 100 + score(.Value { n: 5 }) * 10 + score(.Empty)
+}
+
+pub fn main() -> u8 {
+    provide {std.sys.Host} {
+        if (try std.sys.Stdio.write_out("${answer()}\n")).is_ok() { 0u8 } else { 1u8 }
+    }
+}

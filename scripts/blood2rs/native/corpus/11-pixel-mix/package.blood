@@ -1,0 +1,9 @@
+Package {
+    name: "corpus-pixel-mix"
+    entry: "corpus_pixel_mix.main"
+    caps: [.Env, .Stdio]
+    ffi: Ffi {
+        symbols: ["corpus_blend_u8"]
+        common: Link { c_sources: ["pixel.c"] }
+    }
+}

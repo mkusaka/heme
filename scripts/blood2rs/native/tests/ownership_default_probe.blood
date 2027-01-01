@@ -1,0 +1,25 @@
+namespace app;
+
+const DEFAULT_LIMIT: u64 = 93u64
+
+pub struct Options { limit: u64 }
+
+fn update(mut opts: Options, value: u64) {
+    opts.limit = value
+}
+
+pub fn tail_default(items: Vec<str>, i: u64) -> u64 {
+    std.num.parse_u64(items[i + 1u64]) ?? 31u64
+}
+
+pub fn stored_default(items: Vec<str>, i: u64) -> u64 {
+    let opts = Options { limit: 0u64 }
+    opts.limit = std.num.parse_u64(items[i + 1u64]) ?? DEFAULT_LIMIT
+    opts.limit
+}
+
+pub fn passed_default(items: Vec<str>, i: u64) -> u64 {
+    let opts = Options { limit: 0u64 }
+    update(mut opts, std.num.parse_u64(items[i + 1u64]) ?? 47u64)
+    opts.limit
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "blood2rs-regression"
+    entry: "heme_b2r_regression.main"
+    caps: [.Fs, .Stdio, .Process, .Env]
+}

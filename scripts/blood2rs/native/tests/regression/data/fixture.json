@@ -1,0 +1,26 @@
+{
+  "exporter_sha256": "164e0f38f9b90f168b64cf16d4094498152c5c505faaa91519d6f6968bb584af",
+  "files": [
+    {
+      "facts": "@DATA@/fixture-reports/00-facts.json",
+      "facts_sha256": "5b67b88f0cf96984eec450c8ecec48170b88a414ac909acfb3bd59cfbab47004",
+      "relative": "app/parse_next.blood",
+      "source": "@WORKSPACE@/app/parse_next.blood",
+      "syntax": "@DATA@/fixture-reports/00-syntax.json",
+      "syntax_sha256": "9b87499bf0b212ba91ee2e44530548d3a9d69807caa9b93a37e4efa7eb755f99"
+    },
+    {
+      "facts": "@DATA@/fixture-reports/01-facts.json",
+      "facts_sha256": "26f7a79d7578d692457db743a6adf6a281a3313c01ce4cffe01e297b3627a7ba",
+      "relative": "app/parse_next_tests.blood",
+      "source": "@WORKSPACE@/app/parse_next_tests.blood",
+      "syntax": "@DATA@/fixture-reports/01-syntax.json",
+      "syntax_sha256": "1d09008ea348c0a93bc3f9d9d933b354c9c70f72fd0abca98fb8811f9e7c74b1"
+    }
+  ],
+  "semantic_exporter_sha256": "164e0f38f9b90f168b64cf16d4094498152c5c505faaa91519d6f6968bb584af",
+  "syntax_exporter_sha256": "bc3541f7aabf433be00bdba9afefcc778f67ce99bd2c376ae1fc4eb58b7e770b",
+  "version": 1,
+  "workspace_root": "@WORKSPACE@",
+  "workspace_sha256": "884e32ff128feb1f3c135916c7f7b47c9fc52471d8c181a309cc12ebb3d15c5c"
+}

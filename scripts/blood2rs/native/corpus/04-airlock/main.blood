@@ -1,0 +1,51 @@
+// An airlock controller driven by a sequence of textual events.
+namespace corpus_airlock
+
+enum Door {
+    Sealed,
+    Inner { visits: u64 },
+    Outer { visits: u64 },
+}
+
+priv fn label(door: Door) -> str {
+    match door {
+        .Sealed => "sealed",
+        .Inner { visits } => "inner:$visits",
+        .Outer { visits } => "outer:$visits",
+    }
+}
+
+priv fn step(door: Door, event: str, n: u64) -> Option<Door> {
+    match door {
+        .Sealed => match event {
+            "inner" => .Some(Door.Inner { visits: n }),
+            "outer" => .Some(Door.Outer { visits: n }),
+            "close" => .Some(Door.Sealed),
+            _ => .None,
+        },
+        .Inner { .. } | .Outer { .. } => {
+            if event == "close" { .Some(Door.Sealed) } else { .None }
+        },
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    let state = Door.Sealed
+    let denied: u64 = 0
+    for i in 0..args.len() {
+        let event = args[i]
+        match step(state, event, i + 1) {
+            .Some(next) => {
+                state = next
+                std.sys.Stdio.write_out("$event -> ${label(state)}\n") ?? ()
+            },
+            .None => {
+                denied = denied + 1
+                std.sys.Stdio.eprintln("denied $event in ${label(state)}")
+            },
+        }
+    }
+    std.sys.Stdio.write_out("final=${label(state)} denied=$denied\n") ?? ()
+    if denied == 0 { 0 } else { 1 }
+}

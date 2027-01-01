@@ -1,0 +1,5 @@
+Package {
+    name: "corpus-bounded-sum"
+    entry: "corpus_bounded_sum.main"
+    caps: [.Env, .Stdio]
+}
