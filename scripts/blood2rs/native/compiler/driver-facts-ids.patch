@@ -1,0 +1,38 @@
+--- a/compiler/drive/semantic_facts.blood
++++ b/compiler/drive/semantic_facts.blood
+@@ -119,3 +119,7 @@
+     priv caller: str
++    priv owner_hi: u64
++    priv owner_lo: u64
+     priv name: str
++    priv target_hi: u64
++    priv target_lo: u64
+     priv kind: str
+@@ -408,3 +412,3 @@
+ priv fn semantic_reference(mut cs: blood.query.QuerySession, mut cache: QueryDiagNameCache,
+-                          sites: ImportSites, lin: blood.ingest.Lineage, caller: str,
++                          sites: ImportSites, lin: blood.ingest.Lineage, owner: blood_core.DefId, caller: str,
+                           provenance: str, slot: Option<u64>, mut report: FactReport) needs { std.sys.Fs } {
+@@ -415,3 +419,4 @@
+     let kind = if query_contract_row_opt(mut cs, id) is .Some(row) { semantic_def_kind(row.sig.node) } else { "unknown" }
+-    let r = SemanticReference { caller: caller.clone(), name, kind, provenance: provenance.clone(), slot }
++    let r = SemanticReference { caller: caller.clone(), owner_hi: owner.hi, owner_lo: owner.lo,
++        name, target_hi: id.hi, target_lo: id.lo, kind, provenance: provenance.clone(), slot }
+     if sites.context(binding) is .Some(ctx) && ctx.anchor is .Some(anchor) {
+@@ -443,3 +448,3 @@
+             if sigrow.edges[i] is .Some(lin) {
+-                semantic_reference(mut cs, mut cache, sites, lin, caller, "contract_slot", .Some(i), mut report)
++                semantic_reference(mut cs, mut cache, sites, lin, id, caller, "contract_slot", .Some(i), mut report)
+             }
+@@ -458,7 +463,7 @@
+     for i in 0..slot_lineages.len() {
+-        if slot_lineages[i] is .Some(lin) { semantic_reference(mut cs, mut cache, sites, lin, caller, "typed_slot", .Some(i), mut report) }
++        if slot_lineages[i] is .Some(lin) { semantic_reference(mut cs, mut cache, sites, lin, id, caller, "typed_slot", .Some(i), mut report) }
+     }
+-    for lin in walk.calls { semantic_reference(mut cs, mut cache, sites, lin, caller, "types_walk", .None, mut report) }
+-    for lin in witness_impls { semantic_reference(mut cs, mut cache, sites, lin, caller, "witness_impl", .None, mut report) }
+-    for lin in folded { semantic_reference(mut cs, mut cache, sites, lin, caller, "folded", .None, mut report) }
++    for lin in walk.calls { semantic_reference(mut cs, mut cache, sites, lin, id, caller, "types_walk", .None, mut report) }
++    for lin in witness_impls { semantic_reference(mut cs, mut cache, sites, lin, id, caller, "witness_impl", .None, mut report) }
++    for lin in folded { semantic_reference(mut cs, mut cache, sites, lin, id, caller, "folded", .None, mut report) }
+     let raw_access = query_output_opt(mut cs, blood.query.member_product(id, .Access), .CheckedUnit) ?? {

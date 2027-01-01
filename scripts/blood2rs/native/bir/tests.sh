@@ -46,6 +46,20 @@ refusal() {
     [[ ! -e rust/program && ! -e rust/main.rs ]]
 }
 
+entry_refusal() {
+    fixture "$1"
+    if bir_step "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference" > ref.log 2>&1; then
+        echo "expected native entry refusal: $1" >&2; return 1
+    fi
+    if "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1; then
+        echo "expected Rust entry refusal: $1" >&2; return 1
+    fi
+    grep -F 'program entry takes no parameters' ref.log
+    grep -F "$2" rust.log
+    grep -F 'src/probe.blood:' rust.log
+    [[ ! -e rust/program && ! -e rust/main.rs ]]
+}
+
 paired unit 0
 paired arithmetic 45
 paired generic 7
