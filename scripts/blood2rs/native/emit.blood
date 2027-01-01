@@ -722,11 +722,16 @@ priv fn const_literal_copy_type(mut s:State,d:heme_b2r_wire.Decl,i:u64,depth:u64
     let t=rust_ty_in(mut s,d,i) ?? return false
     copy_ty(s,t)
 }
-priv fn uses_lazy_const(mut s:State,d:heme_b2r_wire.Decl,t:str) -> bool {
+priv fn const_requires_initializer_proof(mut s:State,d:heme_b2r_wire.Decl,t:str) -> bool {
     if t=="String" || t.starts_with("[String;") {return false}
     let root=d.root ?? return true
     let tid=d.ret ?? return true
     !rust_const_literal_tree(s.source,root) || !const_literal_copy_type(mut s,d,tid,0)
+}
+priv fn checked_const_requires_runtime(mut s:State,d:heme_b2r_wire.Decl) -> bool {
+    let root=d.root ?? return true
+    let tid=d.ret ?? return true
+    !const_literal_copy_type(mut s,d,tid,0) || !rust_const_copy_tree(s,d,root)
 }
 priv fn constant_expr(mut s:State,e:heme_b2r_wire.ExprRow,name:str) -> Option<str> {
     let target=target_anchor(s.semantics,s.current_file,s.current,e.start,e.end,name,"const")
@@ -772,16 +777,18 @@ priv fn constant_expr(mut s:State,e:heme_b2r_wire.ExprRow,name:str) -> Option<st
     let generated=rust_name(s,d) ?? return .None
     if d.ret is .Some(tid) {
         let ty=rust_ty_in(mut s,d,tid) ?? return .None
-        if uses_lazy_const(mut s,d,ty) {
+        if const_requires_initializer_proof(mut s,d,ty) {
             let raw=s.semantics.const_initializer_types.get_cloned(caller_identity(d.origin_file,full_name(d))) ??
                 return bad(mut s,e.start,e.end,"constant read needs complete checked initializer")
             if target.anchor is .None || find_type(s.semantics,s.current,e.start,e.end)!=.Some(raw) {
                 return bad(mut s,e.start,e.end,"constant read needs exact typed slot identity")
             }
-            if copy_ty(s,ty) {return .Some("(*$generated)")}
-            if !register_structural_clone(mut s,ty,0) {return bad(mut s,e.start,e.end,"constant value needs structural Clone")}
-            s.constant_value_clones+=1u64
-            return .Some("Clone::clone(&*$generated)")
+            if checked_const_requires_runtime(mut s,d) {
+                if copy_ty(s,ty) {return .Some("(*$generated)")}
+                if !register_structural_clone(mut s,ty,0) {return bad(mut s,e.start,e.end,"constant value needs structural Clone")}
+                s.constant_value_clones+=1u64
+                return .Some("Clone::clone(&*$generated)")
+            }
         }
     }
     .Some(generated)
@@ -825,7 +832,7 @@ priv fn path_expr(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, exp
                 return bad(mut s,e.start,e.end,"unresolved static text constant reference lacks exact ownership")
             }
             let ty=rust_ty_in(mut s,source_decl,tid) ?? return .None
-            if uses_lazy_const(mut s,source_decl,ty) {return bad(mut s,e.start,e.end,"unresolved constant read lacks exact typed slot identity")}
+            if const_requires_initializer_proof(mut s,source_decl,ty) {return bad(mut s,e.start,e.end,"unresolved constant read lacks exact typed slot identity")}
         }
         return require(mut s,e.name)
     }
@@ -3732,12 +3739,13 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 for id in a.children {values.push(expr(mut s,id,[],"&str",0) ?? return .None)}
                 return .Some("$vis const $n: [&'static str; ${a.children.len()}] = [${join(values,", ")}];")
             }
-            let lazy=uses_lazy_const(mut s,d,t)
-            if lazy {
+            let lazy=false
+            if const_requires_initializer_proof(mut s,d,t) {
                 let raw=s.semantics.const_initializer_types.get_cloned(caller_identity(d.origin_file,full_name(d))) ??
-                    return bad(mut s,d.start,d.end,"runtime constant initializer needs exact complete Access, body and ownership facts")
-                if normalized_type(s,raw)!=t {return bad(mut s,d.start,d.end,"runtime constant initializer type disagrees with declaration")}
+                    return bad(mut s,d.start,d.end,"constant initializer needs exact complete Access, body and ownership facts")
+                if normalized_type(s,raw)!=t {return bad(mut s,d.start,d.end,"constant initializer type disagrees with declaration")}
                 if t.starts_with("&") {return bad(mut s,d.start,d.end,"runtime constant view needs checked static lender")}
+                lazy=checked_const_requires_runtime(mut s,d)
             }
             let e=expr(mut s,root,[],t,0) ?? return .None
             .Some(if lazy {lazy_const_decl(vis,n,t,e)}else{"$vis const $n: $t = $e;"})
