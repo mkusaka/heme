@@ -91,5 +91,8 @@ paired physical_values 17
 fixture baked_record
 paired baked_record 32
 "$here/layouts.sh" "$bir" "$PWD/bir-db" '' layouts > layouts.log 2>&1 || { tail -80 layouts.log; exit 1; }
-refusal sequence_headers 'requires typed drop glue'
+fixture sequence_headers
+paired sequence_headers 5
+fixture mixed_headers
+paired mixed_headers 35
 refusal sequence_growth 'requires typed drop glue'

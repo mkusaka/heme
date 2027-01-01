@@ -1,0 +1,23 @@
+/// Scalar and physical value operations; budgets own their contract markers here.
+namespace blood.drive;
+
+priv fn rust_bir_value_gap(f: compiler.BirFunction) -> Option<str> {
+    if f.budget is .Some { .Some("budget") } else { .None }
+}
+
+priv fn rust_bir_values_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
+    if rust_bir_aggregate_inst(mut out, mut work, c.u, c.f, inst.op, c.site)? { return true }
+    if rust_bir_scalar_inst(c.types, c.f, c.u, inst, c.site)? is .Some((dst, code)) {
+        out.push("            r$dst.ptr().write($code);\n")
+        return true
+    }
+    if inst.op is .LoadConstDef { dst, def_hash } {
+        let lu = prog.units[c.u.row].unit
+        let code = rust_bir_load_const(mut work, prog, c.u, lu, c.f.reg_types[dst.to_u64()], def_hash, c.site)?
+        out.push("            r$dst.ptr().write($code);\n")
+        return true
+    }
+    // The native no-deadline body treats these as region markers, not effects.
+    // Instrumented budgets are still rejected by rust_bir_value_gap.
+    inst.op is .ContractBegin | .ContractEnd
+}
