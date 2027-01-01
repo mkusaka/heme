@@ -291,6 +291,19 @@ impl Hash for Str {
     }
 }
 
+// Native blood2rs uses String for owned Blood text. Borrowed probes must hash
+// identically to either owned text representation, including embedded NUL.
+impl Hash for String {
+    #[inline]
+    fn hash(&self) -> u64 {
+        Hash::hash(self.as_str())
+    }
+    #[inline]
+    fn same(&self, other: &Self) -> bool {
+        Hash::same(self.as_str(), other.as_str())
+    }
+}
+
 #[inline]
 pub(super) fn slice_hash_fnv<T: Hash>(xs: &[T]) -> u64 {
     {
