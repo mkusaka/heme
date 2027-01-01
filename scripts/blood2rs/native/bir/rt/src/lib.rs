@@ -15,6 +15,7 @@ pub mod atomic;
 pub mod calls;
 pub mod ffi;
 pub mod memory;
+pub mod numeric;
 pub mod park;
 pub mod process;
 pub mod thread;

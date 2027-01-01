@@ -1,0 +1,37 @@
+/// Checked scalar conversion and math. Half registers store IEEE binary16 bits, not integers
+/// with numeric cast semantics.
+namespace blood.drive;
+
+priv fn rust_bir_cast(types: Vec<compiler.BirTypeNode>, src_ty: u32, dst_ty: u32,
+    kind: compiler.BirCastKind, x: str, site: str,
+) -> str fails { HostRefusal } {
+    if src_ty.to_u64() >= types.len() || dst_ty.to_u64() >= types.len() {
+        fail HostRefusal { text: "$site: Cast has an out-of-range type" }
+    }
+    let .Scalar { scalar: a } = types[src_ty.to_u64()] else { fail HostRefusal { text: "$site: Cast source is not scalar" } }
+    let .Scalar { scalar: b } = types[dst_ty.to_u64()] else { fail HostRefusal { text: "$site: Cast result is not scalar" } }
+    if !compiler.bir_cast_ok(kind, a, b) { fail HostRefusal { text: "$site: contradictory Cast kind and scalar types" } }
+    let ty = if b is .F16 { "u16" } else { compiler.scalar_spelling(b) }
+    if kind is .Bitcast {
+        if a == b { return x.clone() }
+        if a is .F32 | .F64 { return "$x.to_bits() as $ty" }
+        if b is .F32 | .F64 { return "$ty::from_bits($x as u${compiler.bit_width(b)})" }
+        return "$x as $ty"
+    }
+    if a is .F16 { return "rt::numeric::half_extend($x) as $ty" }
+    // Every integer in the finite half rounding range is exact in f64. Larger integer
+    // magnitudes round to infinity in half regardless of the intermediate f64 rounding.
+    if b is .F16 { return "rt::numeric::half_truncate($x as f64)" }
+    // Rust's float-to-int `as` is saturating and maps NaN to zero, as do the BIR sat casts.
+    "$x as $ty"
+}
+
+priv fn rust_bir_math_unary(scalar: compiler.BirScalar, op: compiler.BirMathOp, x: str, site: str) -> str fails { HostRefusal } {
+    if !compiler.is_float(scalar) { fail HostRefusal { text: "$site: MathUnary requires a floating-point scalar" } }
+    if scalar is .F16 && op is .Abs { return "($x & 0x7fff)" }
+    let method = match op { .Sqrt => "sqrt", .Abs => "abs", .Floor => "floor", .Ceil => "ceil", .Trunc => "trunc" }
+    // For the half sqrt, no midpoint of two positive half values can be the exact square
+    // root of a half input; the f64 square root has sufficient precision to round to half.
+    if scalar is .F16 { "rt::numeric::half_truncate(rt::numeric::half_extend($x).$method())" }
+    else { "$x.$method()" }
+}
