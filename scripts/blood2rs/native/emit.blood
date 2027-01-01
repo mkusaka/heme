@@ -73,7 +73,7 @@ priv struct State {
     comprehension_seed: Option<u64> = .None
     comprehension_item: Option<u64> = .None
     borrowed_operand: Option<u64> = .None
-    projected_operands:Vec<u64>=[]
+    projected_operands:Vec<ProjectedOperand>=[]
     verified_slice_operand: Option<u64> = .None
     static_text_base: Option<u64> = .None
     clone_nominals: Set<u64> = Set.new<u64>()
@@ -2510,7 +2510,9 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
     let c=e.children
     if e.id!=id { return bad(mut s,e.start,e.end,"expression id mismatch") }
     if type_conflict(s.semantics,s.current,e.start,e.end) && !exact_while_unit(s,e) && special_type(s,e) is .None {return bad(mut s,e.start,e.end,"conflicting checked expression types")}
-    if expected=="" && s.projected_operands.any(|x| x==id) {return render_source_place(mut s,id,env,depth+1)}
+    if expected=="" && find_projected_operand(s,id) is .Some(operand) {
+        return render_projected_operand(mut s,operand,env,depth+1)
+    }
     match e.kind {
         "lit" => lit(mut s,e,expected)
         "path" => path_expr(mut s,e,env,expected)
