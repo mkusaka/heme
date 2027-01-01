@@ -34,7 +34,7 @@ priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNo
         fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires Objective-C ABI lowering" }
     }
     if sig.kind is .Address {
-        out.push("            r$dst = Some(rt::addr_c!(${rust_bir_quote(symbol)}));\n")
+        rust_bir_host_set(mut out, dst, "rt::addr_c!(${rust_bir_quote(symbol)})")
         return
     }
     if !(sig.kind is .Plain || sig.kind is .Indirect) {
@@ -88,6 +88,7 @@ priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNo
         "{ let callee = $address; if callee == 0 || callee > usize::MAX as u64 { $trap } rt::call_c_indirect!(callee, ($decl), $ret, ($values)) }"
     } else { "rt::call_c!(${rust_bir_quote(symbol)}, ($decl), $ret, ($values))" }
     out.push("            { let value = $call;\n")
-    if errno is .Some(e) { out.push("              r$e = Some(if value < 0 { rt::ffi::errno() } else { 0 });\n") }
-    out.push("              r$dst = Some($result); }\n")
+    if errno is .Some(e) { rust_bir_host_set(mut out, e, "if value < 0 { rt::ffi::errno() } else { 0 }") }
+    rust_bir_host_set(mut out, dst, result)
+    out.push("            }\n")
 }

@@ -210,7 +210,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let lu = prog.units[row]
     let u = RustBirUnit { row, label: rust_bir_label(lu.unit), blame: rust_bir_blame(lu.unit), source: sources.get_cloned(lu.id) }
     let site = rust_bir_site(u, .None)
-    let f = rust_bir_read_fn(lu.unit, site)?
+    let f = rust_bir_read_target_fn(lu.unit, prog.target, site)?
     let types = lu.unit.unit.types
     if as_entry { rust_bir_entry_check(prog, f, types, site)? }
     for gap in rust_bir_fn_gaps(f) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
@@ -259,6 +259,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         out.push("        }\n")
     }
     out.push("        _ => unreachable!(\"verified BIR block\"),\n    }}\n}\n\n")
+    rust_bir_emit_c_export(mut out, name, u, f, types, prog.target)?
     ret
 }
 
@@ -273,8 +274,8 @@ priv fn rust_bir_fn_gaps(f: compiler.BirFunction) -> Vec<str> {
     if f.fails is .Some { out.push("failure ABI") }
     if f.uses_arena { out.push("arena") }
     if f.budget is .Some { out.push("budget") }
-    if f.export_name is .Some || f.signal_safe { out.push("C export") }
-    if f.target_mask != 255u8 || f.target_features != 0u16 { out.push("target override") }
+    if f.signal_safe { out.push("signal-safe C export") }
+    if f.target_features != 0u16 { out.push("target instruction features") }
     if !(f.fork_role is .Ordinary) { out.push("fork role") }
     out
 }
@@ -293,6 +294,7 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
     let work = RustBirWork { index: rust_bir_index(prog)? }
     rust_bir_enqueue(mut work, entry_unit)
     let ret = rust_bir_emit_fn(mut out, mut work, prog, sources, entry_unit, true)?
+    for id in prog.native_roots { rust_bir_enqueue(mut work, rust_bir_c_root_row(prog, id, name)?) }
     let main_name = rust_bir_name(entry_unit, rust_bir_label(prog.units[entry_unit].unit))
     let i = 1u64
     while i < work.pending.len() {

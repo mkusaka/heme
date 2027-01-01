@@ -2,9 +2,19 @@ namespace probe;
 
 shareable extern service Native {
     fn numeric(signed: i8, unsigned: u16, f: f64) -> i32 = "native_numeric";
+    @target(os = "linux") fn linux_numeric() -> i32 = "native_linux_numeric";
+}
+
+@c_fn("native_blood_adjust")
+priv fn adjust(enabled: bool, amount: i32) -> i32 {
+    if enabled { amount + 1i32 } else { amount - 1i32 }
 }
 
 pub fn main() -> u8 {
-    let x = provide { Native } { Native.numeric(-3i8, 11u16, 6.5f64) }
+    let x = if std.os.linux() {
+        provide { Native } { Native.linux_numeric() }
+    } else {
+        provide { Native } { Native.numeric(-3i8, 11u16, 6.5f64) }
+    }
     if x == 47i32 { 47u8 } else { 1u8 }
 }
