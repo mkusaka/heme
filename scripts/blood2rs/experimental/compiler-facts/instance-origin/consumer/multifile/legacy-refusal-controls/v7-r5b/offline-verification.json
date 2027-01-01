@@ -1,0 +1,62 @@
+{
+  "actual_mutation_byte_parity": {
+    "fixture": [
+      {
+        "historical_bytes_equal": true,
+        "mutated_facts_sha256": "e4824ecbf6e16be1e71607833ebd994f6de9bf295ee4ec0b3362e9ed8cb5a834",
+        "tag": "lent-view"
+      },
+      {
+        "historical_bytes_equal": true,
+        "mutated_facts_sha256": "b1a2aa66075e3a87fa79f68538f081f2a8e2496fc9d5603e05c464a2226f2c94",
+        "tag": "incomplete-access"
+      },
+      {
+        "historical_bytes_equal": true,
+        "mutated_facts_sha256": "f88c7d04e44ecbfbab1c78df9897213cec177b30c21cb30b4237672d303ed925",
+        "tag": "index-add-no-trap"
+      },
+      {
+        "historical_bytes_equal": true,
+        "mutated_facts_sha256": "e55e2b7b1966f7455d3da131de3febf5b6e13dd2c004ecef3e4500ef1a98c0f2",
+        "tag": "forwarded-failure"
+      },
+      {
+        "historical_bytes_equal": true,
+        "mutated_facts_sha256": "baa82786e91bbf0e87f5f128da402812a85d241d098b2e345c1ccf769f7f37b4",
+        "tag": "invented-conflicting-tail-call-value"
+      },
+      {
+        "historical_bytes_equal": true,
+        "mutated_facts_sha256": "24c90d74e36af7a1c6dda4bbcaaa4e90c5e3834ffea573253d56acf88be4fe21",
+        "tag": "missing-final-tail-read-transfer"
+      }
+    ],
+    "original": [
+      {
+        "historical_bytes_equal": true,
+        "mutated_facts_sha256": "e2ce686002a684792c56ebc845dc3b082458478e434359a5889a124e98143c33",
+        "tag": "wrong-erased-path-representative"
+      },
+      {
+        "historical_bytes_equal": true,
+        "mutated_facts_sha256": "c24f356038afecd51c512f2b840570ff85bb2ae356b4920b1ea2bb8ce8cdf31f",
+        "tag": "conflicting-legacy-index-intrinsic"
+      }
+    ]
+  },
+  "actual_mutation_byte_parity_count": 8,
+  "actual_package_only_fixture_replay_count": 6,
+  "actual_partial_workspace_native_preflight_refused_before_output_or_child": true,
+  "all_historical_member_SHA_verified": true,
+  "historical_native_normal_refusal_count": 8,
+  "historical_origin_archive_sha256": "60e552448fa6cfa975b83cd3b81247367044b4cbc1c6e1b152eac096768036fb",
+  "historical_pristine_cli15_archive_sha256": "eb287c54c805e4698e00095622b1177a2816b1b639bd7316d2a27b124c137ceb",
+  "historical_pristine_fixture_archive_sha256": "885409f1e050312724e545cb602a6a719520eafdd773dfeeecaaa591c58148fd",
+  "host_or_application_or_test_executed": false,
+  "new_native_execution": false,
+  "new_raw_compiler_output_generated": false,
+  "portable_mutation_generator_sha256": "55a85d3dba48b38ed3aded4ede74a7078abee0cf22008aa577e82ea702e83aa0",
+  "schema": "blood2rs-legacy-v7-r5b-portable-data-replay-observed-v1",
+  "selected_pristine_inputs_verified_count": 17
+}

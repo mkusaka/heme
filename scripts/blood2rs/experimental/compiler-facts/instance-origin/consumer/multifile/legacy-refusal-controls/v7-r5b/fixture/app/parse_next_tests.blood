@@ -1,0 +1,140 @@
+namespace app;
+
+priv fn at_of(s: str) -> i64 {
+    try {
+        let _: u64 = std.num.parse_u64(s)?;
+        -1
+    } catch {
+        std.Malformed { at } => at.to_i64(),
+        std.Overflow {} => -2,
+    }
+}
+
+test "transient indexed text parse default preserves both failure boundaries" {
+    assert main()
+    let a0: Vec<str> = ["before", "0", "tail"]
+    assert parse_next(a0, 0u64) == 0u64
+    assert at_of(a0[1u64]) == -1i64
+    assert (std.num.parse_u64(a0[1u64]) ?? 99u64) == 0u64
+    assert a0[1u64] == "0" && a0[0u64] == "before"
+    let a1: Vec<str> = ["before", "after", "+0"]
+    assert parse_next(a1, 1u64) == 0u64
+    assert at_of(a1[2u64]) == -1i64
+    assert (std.num.parse_u64(a1[2u64]) ?? 99u64) == 0u64
+    assert a1[2u64] == "+0" && a1[0u64] == "before"
+    let a2: Vec<str> = ["before", "42", "tail"]
+    assert parse_next(a2, 0u64) == 42u64
+    assert at_of(a2[1u64]) == -1i64
+    assert (std.num.parse_u64(a2[1u64]) ?? 99u64) == 42u64
+    assert a2[1u64] == "42" && a2[0u64] == "before"
+    let a3: Vec<str> = ["before", "after", "+42"]
+    assert parse_next(a3, 1u64) == 42u64
+    assert at_of(a3[2u64]) == -1i64
+    assert (std.num.parse_u64(a3[2u64]) ?? 99u64) == 42u64
+    assert a3[2u64] == "+42" && a3[0u64] == "before"
+    let a4: Vec<str> = ["before", "18446744073709551615", "tail"]
+    assert parse_next(a4, 0u64) == 18446744073709551615u64
+    assert at_of(a4[1u64]) == -1i64
+    assert (std.num.parse_u64(a4[1u64]) ?? 99u64) == 18446744073709551615u64
+    assert a4[1u64] == "18446744073709551615" && a4[0u64] == "before"
+    let a5: Vec<str> = ["before", "after", "+18446744073709551615"]
+    assert parse_next(a5, 1u64) == 18446744073709551615u64
+    assert at_of(a5[2u64]) == -1i64
+    assert (std.num.parse_u64(a5[2u64]) ?? 99u64) == 18446744073709551615u64
+    assert a5[2u64] == "+18446744073709551615" && a5[0u64] == "before"
+    let a6: Vec<str> = ["before", "0000000000000000000018446744073709551615", "tail"]
+    assert parse_next(a6, 0u64) == 18446744073709551615u64
+    assert at_of(a6[1u64]) == -1i64
+    assert (std.num.parse_u64(a6[1u64]) ?? 99u64) == 18446744073709551615u64
+    assert a6[1u64] == "0000000000000000000018446744073709551615" && a6[0u64] == "before"
+    let a7: Vec<str> = ["before", "after", "0000000000000000000000000000007"]
+    assert parse_next(a7, 1u64) == 7u64
+    assert at_of(a7[2u64]) == -1i64
+    assert (std.num.parse_u64(a7[2u64]) ?? 99u64) == 7u64
+    assert a7[2u64] == "0000000000000000000000000000007" && a7[0u64] == "before"
+    let a8: Vec<str> = ["before", "000000000000000000000000000000", "tail"]
+    assert parse_next(a8, 0u64) == 0u64
+    assert at_of(a8[1u64]) == -1i64
+    assert (std.num.parse_u64(a8[1u64]) ?? 99u64) == 0u64
+    assert a8[1u64] == "000000000000000000000000000000" && a8[0u64] == "before"
+    let a9: Vec<str> = ["before", "after", ""]
+    assert parse_next(a9, 1u64) == 0u64
+    assert at_of(a9[2u64]) == 0i64
+    assert (std.num.parse_u64(a9[2u64]) ?? 99u64) == 99u64
+    assert a9[2u64] == "" && a9[0u64] == "before"
+    let a10: Vec<str> = ["before", "+", "tail"]
+    assert parse_next(a10, 0u64) == 0u64
+    assert at_of(a10[1u64]) == 1i64
+    assert (std.num.parse_u64(a10[1u64]) ?? 99u64) == 99u64
+    assert a10[1u64] == "+" && a10[0u64] == "before"
+    let a11: Vec<str> = ["before", "after", "-0"]
+    assert parse_next(a11, 1u64) == 0u64
+    assert at_of(a11[2u64]) == 0i64
+    assert (std.num.parse_u64(a11[2u64]) ?? 99u64) == 99u64
+    assert a11[2u64] == "-0" && a11[0u64] == "before"
+    let a12: Vec<str> = ["before", " 1", "tail"]
+    assert parse_next(a12, 0u64) == 0u64
+    assert at_of(a12[1u64]) == 0i64
+    assert (std.num.parse_u64(a12[1u64]) ?? 99u64) == 99u64
+    assert a12[1u64] == " 1" && a12[0u64] == "before"
+    let a13: Vec<str> = ["before", "after", "1 "]
+    assert parse_next(a13, 1u64) == 0u64
+    assert at_of(a13[2u64]) == 1i64
+    assert (std.num.parse_u64(a13[2u64]) ?? 99u64) == 99u64
+    assert a13[2u64] == "1 " && a13[0u64] == "before"
+    let a14: Vec<str> = ["before", "1_0", "tail"]
+    assert parse_next(a14, 0u64) == 0u64
+    assert at_of(a14[1u64]) == 1i64
+    assert (std.num.parse_u64(a14[1u64]) ?? 99u64) == 99u64
+    assert a14[1u64] == "1_0" && a14[0u64] == "before"
+    let a15: Vec<str> = ["before", "after", "++1"]
+    assert parse_next(a15, 1u64) == 0u64
+    assert at_of(a15[2u64]) == 1i64
+    assert (std.num.parse_u64(a15[2u64]) ?? 99u64) == 99u64
+    assert a15[2u64] == "++1" && a15[0u64] == "before"
+    let a16: Vec<str> = ["before", "+1234567a", "tail"]
+    assert parse_next(a16, 0u64) == 0u64
+    assert at_of(a16[1u64]) == 8i64
+    assert (std.num.parse_u64(a16[1u64]) ?? 99u64) == 99u64
+    assert a16[1u64] == "+1234567a" && a16[0u64] == "before"
+    let a17: Vec<str> = ["before", "after", "1234é5678"]
+    assert parse_next(a17, 1u64) == 0u64
+    assert at_of(a17[2u64]) == 4i64
+    assert (std.num.parse_u64(a17[2u64]) ?? 99u64) == 99u64
+    assert a17[2u64] == "1234é5678" && a17[0u64] == "before"
+    let a18: Vec<str> = ["before", "+é1", "tail"]
+    assert parse_next(a18, 0u64) == 0u64
+    assert at_of(a18[1u64]) == 1i64
+    assert (std.num.parse_u64(a18[1u64]) ?? 99u64) == 99u64
+    assert a18[1u64] == "+é1" && a18[0u64] == "before"
+    let a19: Vec<str> = ["before", "after", "12345678é"]
+    assert parse_next(a19, 1u64) == 0u64
+    assert at_of(a19[2u64]) == 8i64
+    assert (std.num.parse_u64(a19[2u64]) ?? 99u64) == 99u64
+    assert a19[2u64] == "12345678é" && a19[0u64] == "before"
+    let a20: Vec<str> = ["before", "18446744073709551616", "tail"]
+    assert parse_next(a20, 0u64) == 0u64
+    assert at_of(a20[1u64]) == -2i64
+    assert (std.num.parse_u64(a20[1u64]) ?? 99u64) == 99u64
+    assert a20[1u64] == "18446744073709551616" && a20[0u64] == "before"
+    let a21: Vec<str> = ["before", "after", "+18446744073709551616"]
+    assert parse_next(a21, 1u64) == 0u64
+    assert at_of(a21[2u64]) == -2i64
+    assert (std.num.parse_u64(a21[2u64]) ?? 99u64) == 99u64
+    assert a21[2u64] == "+18446744073709551616" && a21[0u64] == "before"
+    let a22: Vec<str> = ["before", "99999999999999999999a", "tail"]
+    assert parse_next(a22, 0u64) == 0u64
+    assert at_of(a22[1u64]) == -2i64
+    assert (std.num.parse_u64(a22[1u64]) ?? 99u64) == 99u64
+    assert a22[1u64] == "99999999999999999999a" && a22[0u64] == "before"
+    let a23: Vec<str> = ["before", "after", "18446744073709551615a"]
+    assert parse_next(a23, 1u64) == 0u64
+    assert at_of(a23[2u64]) == 20i64
+    assert (std.num.parse_u64(a23[2u64]) ?? 99u64) == 99u64
+    assert a23[2u64] == "18446744073709551615a" && a23[0u64] == "before"
+    let a24: Vec<str> = ["before", "1844674407370955161x", "tail"]
+    assert parse_next(a24, 0u64) == 0u64
+    assert at_of(a24[1u64]) == 19i64
+    assert (std.num.parse_u64(a24[1u64]) ?? 99u64) == 99u64
+    assert a24[1u64] == "1844674407370955161x" && a24[0u64] == "before"
+}

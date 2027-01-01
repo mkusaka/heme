@@ -1,0 +1,42 @@
+{
+  "case_count": 25,
+  "cases_sha256": "7b5bd1f38edeaa0b7c6e93f6122315b78f1de4d75999d7f62f60b89b395c028c",
+  "exact_original_oracle_helper": {
+    "end": 474,
+    "file": "std/parse_tests.blood",
+    "sha256": "0eadd077a8507d2e394c76518c7a9d3c9a594a86a7c15311bbcda54e922d2f00",
+    "source_sha256": "488a528bbe3a519e71999c920a14f60ddb919d9cddaaa7e3dd06937670be91e2",
+    "start": 281
+  },
+  "exact_std_relative_file_count": 681,
+  "exact_std_relative_manifest_sha256": "b60123d34de18777a73e9a5a02286b14bcb7f9bc2d7d580e0ae13c150bfccf68",
+  "expected_direct_checks_per_case": 3,
+  "expected_emitter_root": "app.parse_next",
+  "expected_input_unchanged_checks_per_case": 1,
+  "expected_test_name": "app.transient indexed text parse default preserves both failure boundaries",
+  "files": {
+    "app/package.blood": "35ee785f95ad9e54f357079080c7207d0a24862049a7b0084c9a14220f112041",
+    "app/parse_next.blood": "be065adaeb6fed3ee6f1941678b4ce4023c782538047ef5de9ad03f9501f61f2",
+    "app/parse_next_tests.blood": "7f9507da71e1a9fcefe15e555ae3cb127a68760bb57fd7cc7300101529dacbc8",
+    "workspace.blood": "420eabfad33c3559f076ea618a616ec45612559ac8d21c4bf710fce55d3e981d"
+  },
+  "host_or_application_executed": false,
+  "initial_closed_files": [
+    "app/parse_next.blood",
+    "std/parse.blood"
+  ],
+  "initial_normal_files": [
+    "app/parse_next.blood",
+    "app/parse_next_tests.blood"
+  ],
+  "new_tests_executed": false,
+  "one_additional_main_assertion": true,
+  "original_source_pin": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "requires_separate_exact_independent_gate_before_executing_tests": true,
+  "runtime_alternative_default_nonzero": 99,
+  "runtime_replacement_allowed": false,
+  "schema": "blood2rs-transient-fallible-view-source-plan-v1",
+  "source_authored_test_selection_not_yet_run": true,
+  "state": "source_only_uncompiled",
+  "static_closed_root": "app.main"
+}

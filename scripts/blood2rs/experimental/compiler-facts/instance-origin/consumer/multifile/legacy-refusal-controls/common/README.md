@@ -6,7 +6,7 @@ recovered. The 15-file set is large and is deliberately not committed to
 Git; use the separately delivered data-only archive or reproduce the
 reports from the exact public source and producer pins below.
 
-## 1. Stage the public source projection
+## 1. Stage the public source projection (Python 3.11+)
 
 Use local Git repositories containing the immutable commits of
 [Switchblade v0.1.25](https://github.com/anomalyco/switchblade/tree/2398cb866bc79787ecbebb255540b96c3591e1c4)
@@ -74,7 +74,9 @@ python3 -B common/prepare_original.py manifest \
   --workspace "$WORKSPACE" --scope cli15 --reports "$REPORTS" --out "$CLI15_INPUT"
 ```
 
-The normalizer admits only the four exact original raw JSONL groups and
+Actual offline replay of the four preserved raw groups reproduced all 15
+normalized reports and V26 input files byte-for-byte. The normalizer admits
+only the four exact original raw JSONL groups and
 their exact requested records; its only inserted fields are the historical
 workspace, semantic-exporter and adapter hashes, preserving the exact
 original serializer and all normalized SHA-256s. It also requires the exact

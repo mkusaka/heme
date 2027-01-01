@@ -1,0 +1,33 @@
+{
+  "actual_common_offline_unittest_passed": 4,
+  "actual_full_offline_check": {
+    "native_or_rust_executed": false,
+    "status": "offline exact historical mutation byte checks passed",
+    "total_checked": 34,
+    "v5_cases": 16,
+    "v6_cases": 10,
+    "v7_fixture_cases": 6,
+    "v7_original_cases": 2,
+    "v7_original_cases_not_checked": 0
+  },
+  "actual_new_compiler_or_consumer_executed": false,
+  "actual_original_cli15_raw_group_normalization_exact_report_count": 15,
+  "actual_source_projection_fresh_public_git_staging_executed": false,
+  "actual_v5_offline_unittest_passed": 3,
+  "actual_v6_offline_unittest_passed": 5,
+  "complete_native_source_world_replay_not_claimed": true,
+  "original_cli15_data_archive_sha256": "792c167b1a6acd9140f6f44b001ed16e4105e9652e331af149fd1def7be34bb2",
+  "schema": "blood2rs-legacy-refusal-handoff-offline-observed-v1",
+  "selected_original_cli15_context_source_files_verified": 15,
+  "tests_sha256": {
+    "common/prepare_original.py": "8fee1a60cd8bfbbbdeb937e4eec364c77abe3bb742c042bd24cf9fd6b6f43fa8",
+    "common/test_prepare_original.py": "dbff178a9049c94be8ce5b0a634b8d04119f6fb3951fcff9875af8c19b489397",
+    "v5/generate_v5_controls.py": "7afac1566cef337fabb15f2dbdfdbc160cb3e63fb938acab11379ed72763ba05",
+    "v5/test_generate_v5_controls.py": "9adda8a29622637e88387d839780974a0dfd375596cad58b5e22e6ceb8e568b2",
+    "v6/generate_v6_controls.py": "7377b87c2be941c98b9ac4549b8f0e2cb3287e749d5a84181ab3156ba19f22ba",
+    "v6/test_v6_controls.py": "154d4c6cec3b55c3329e69bb6e102b833dd00134195ef91dd2f8ea9c40a09757",
+    "v7-r5b/mutate.py": "55a85d3dba48b38ed3aded4ede74a7078abee0cf22008aa577e82ea702e83aa0",
+    "v7-r5b/prepare_fixture_manifest.py": "fa2b198efc9fa6a16e4b010f381803b4a12ca23e2386b598f11fb56cc9cd76a3",
+    "verify_data.py": "c153d7d24c4daeb68ccc9d330a75c10c30071e50f2cbc151c41d7c6c54ba1f5f"
+  }
+}

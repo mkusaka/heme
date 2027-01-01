@@ -1,0 +1,77 @@
+{
+  "files": {
+    "README.md": {
+      "bytes": 6831,
+      "sha256": "f436817c37f9f61178346b068af1bc73a7115a97624bb7fe7108332138d6a0ce"
+    },
+    "fixture/app/package.blood": {
+      "bytes": 42,
+      "sha256": "35ee785f95ad9e54f357079080c7207d0a24862049a7b0084c9a14220f112041"
+    },
+    "fixture/app/parse_next.blood": {
+      "bytes": 244,
+      "sha256": "be065adaeb6fed3ee6f1941678b4ce4023c782538047ef5de9ad03f9501f61f2"
+    },
+    "fixture/app/parse_next_tests.blood": {
+      "bytes": 6884,
+      "sha256": "7f9507da71e1a9fcefe15e555ae3cb127a68760bb57fd7cc7300101529dacbc8"
+    },
+    "fixture/cases.json": {
+      "bytes": 6652,
+      "sha256": "7b5bd1f38edeaa0b7c6e93f6122315b78f1de4d75999d7f62f60b89b395c028c"
+    },
+    "fixture/prepare-fixture.py": {
+      "bytes": 5051,
+      "sha256": "2e78424407c1c256078de1d16bc555e52109e1d36e8010480633ef318ec7adf0"
+    },
+    "fixture/reports/00-facts.json.gz": {
+      "bytes": 5943,
+      "sha256": "d2c7d071213b21e9bfcf1ebe1215486fdd80b828d66f8d3227f6c5156fd7ef1d"
+    },
+    "fixture/reports/00-syntax.json.gz": {
+      "bytes": 1449,
+      "sha256": "5d360812d7834a63dcef50eae7bcb03f892aa38a77cafefd46b300cb87f0bbc6"
+    },
+    "fixture/reports/01-facts.json.gz": {
+      "bytes": 129896,
+      "sha256": "446074856c413f1c6173b4fe447fd512108fc6e8abc3e09977ab955e1100cc9a"
+    },
+    "fixture/reports/01-syntax.json.gz": {
+      "bytes": 19563,
+      "sha256": "7aa78a72ae66364da62d22700dcc9159818a56f533afbbb5a17dfed68e6e2051"
+    },
+    "fixture/source-plan.json": {
+      "bytes": 1883,
+      "sha256": "1f34b15c04b14586bdc86539752f77feaa8ebc140dfd9976bdfc031cf40007d0"
+    },
+    "fixture/workspace.blood": {
+      "bytes": 59,
+      "sha256": "420eabfad33c3559f076ea618a616ec45612559ac8d21c4bf710fce55d3e981d"
+    },
+    "historical-pins.json": {
+      "bytes": 16210,
+      "sha256": "68913c5f34e66df8c87937f92ac8230fc45056046ec32fd809bfe96d303aca64"
+    },
+    "mutate.py": {
+      "bytes": 12360,
+      "sha256": "55a85d3dba48b38ed3aded4ede74a7078abee0cf22008aa577e82ea702e83aa0"
+    },
+    "offline-verification.json": {
+      "bytes": 2643,
+      "sha256": "6253f1cf1b31814b39cc2f7e8d56c04307379c8146902d985c39bb54230a5d19"
+    },
+    "pins.py": {
+      "bytes": 5953,
+      "sha256": "b92db6052606afb9398b702eb146cdc7f23490c95c98ca571cb7d1e1e35a1844"
+    },
+    "prepare_fixture_manifest.py": {
+      "bytes": 2718,
+      "sha256": "fa2b198efc9fa6a16e4b010f381803b4a12ca23e2386b598f11fb56cc9cd76a3"
+    },
+    "run_controls.py": {
+      "bytes": 10300,
+      "sha256": "d1756a14df3dfe5bd6bb06d61c5ef56968cc6e2ddcc4672eb9e2d8b229c29d40"
+    }
+  },
+  "schema": "blood2rs-v7-r5b-handoff-public-whitelist-v1"
+}
