@@ -1,0 +1,18 @@
+namespace arithmetic
+
+fn accumulate(limit: i64) -> i64 {
+    let sum = 0i64
+    for i in 0i64..limit {
+        if i % 2i64 == 0i64 { sum += 3i64 * i }
+        else { sum -= i }
+    }
+    sum
+}
+
+pub fn answer() -> i64 { accumulate(9) * 100 + accumulate(0) }
+
+pub fn main() -> u8 {
+    provide {std.sys.Host} {
+        if (try std.sys.Stdio.write_out("${answer()}\n")).is_ok() { 0u8 } else { 1u8 }
+    }
+}

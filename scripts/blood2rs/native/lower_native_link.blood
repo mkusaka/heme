@@ -1,0 +1,159 @@
+/// Generate the native side of a macOS arm64 Cargo executable from the
+/// pinned compiler's resolved FFI link, not from inferred package names.
+namespace heme_b2r_native
+
+@derive(std.Json)
+priv struct NativeBuildUnit {
+    root:str
+    sources:Vec<str>
+    include_dirs:Vec<str>
+    c_flags:Vec<str>
+    external:bool
+    archive_roots:Vec<str>
+}
+@derive(std.Json)
+priv struct NativeBuildPlan {
+    version:u64
+    workspace_root:str
+    entry_path:str
+    target:str
+    units:Vec<NativeBuildUnit>
+    libs:Vec<str>
+    lib_dirs:Vec<str>
+    frameworks:Vec<str>
+    ld_flags:Vec<str>
+    callbacks:Vec<str>
+}
+
+priv fn native_readable_path(path:str) -> bool {
+    if !path.starts_with("/") || path.len()<2 {return false}
+    valid_relative(path[1..path.len()])
+}
+priv fn native_under(path:str,dir:str) -> bool {path==dir || path.starts_with("$dir/")}
+priv fn native_name(name:str) -> bool {
+    if name=="" || name.starts_with("-") || name.starts_with(".") {return false}
+    for i in 0..name.len(){
+        let b=name.byte(i)
+        if !(b>='A' && b<='Z' || b>='a' && b<='z' || b>='0' && b<='9' || b=='_' || b=='-' || b=='.') {return false}
+    }
+    true
+}
+priv fn native_word(flag:str,from:u64) -> bool {
+    if from>=flag.len() {return false}
+    for i in from..flag.len() {
+        let b=flag.byte(i)
+        if !(b>='0' && b<='9' || b>='A' && b<='Z' || b>='a' && b<='z' || b=='_' || b=='+' || b=='-' || b=='.' || b=='=') {return false}
+    }
+    true
+}
+priv fn native_system_dir(dir:str) -> bool {
+    native_readable_path(dir) && ["/usr/include","/usr/local/include","/usr/lib","/usr/local/lib","/opt/homebrew/include","/opt/homebrew/lib"].any(|root| native_under(dir,root))
+}
+/// Self-contained argv options admitted by the manifest decoder. Do not
+/// interpret package input as a shell command, a plugin, or a response file.
+priv fn native_compile_flag(unit:NativeBuildUnit,flag:str) -> bool {
+    if ["-fobjc-arc","-fno-objc-arc","-fPIC","-fvisibility=hidden","-ffp-contract=off","-fno-fast-math",
+        "-fno-strict-aliasing","-fno-common","-fwrapv","-ffunction-sections","-fdata-sections","-fno-unwind-tables",
+        "-fno-asynchronous-unwind-tables","-fno-exceptions","-fno-rtti","-fsigned-char","-funsigned-char","-pthread","-g","-w"].any(|f| f==flag) {return true}
+    if flag.starts_with("-std=") {return native_word(flag,5u64)}
+    if flag.starts_with("-I") {
+        let dir=flag[2..flag.len()].clone()
+        return native_unit_contains(unit,dir) || native_system_dir(dir)
+    }
+    ["-O","-D","-U","-W"].any(|prefix| flag.starts_with(prefix)) && native_word(flag,2u64)
+}
+priv fn native_link_flag(flag:str,plan:NativeBuildPlan) -> bool {
+    if flag=="-pthread" {return true}
+    if flag.starts_with("-L") {
+        let dir=flag[2..flag.len()].clone()
+        return native_readable_path(dir) && (native_under(dir,plan.workspace_root) || native_system_dir(dir) || plan.lib_dirs.any(|p| p==dir))
+    }
+    if !flag.starts_with("-Wl,-rpath,") {return false}
+    let dir=flag[11..flag.len()].clone()
+    if native_system_dir(dir) {return true}
+    if dir.contains(",") || dir.contains(":") || dir.contains("\\") || dir.contains("$") || dir.contains(" ") {return false}
+    for i in 0..dir.len() {let b=dir.byte(i);if b<33u8 || b>126u8 {return false}}
+    if dir.len()==0 || dir[1..dir.len()].contains("@") {return false}
+    let ups=0u64
+    for step in std.text.split(dir,"/") {if step==".." {ups+=1}}
+    ups<=1u64 && ["@loader_path","@executable_path","@rpath"].any(|root| native_under(dir,root))
+}
+priv fn native_literal(input:str) -> str {std.json.encode(input)}
+
+priv fn native_unit_contains(unit:NativeBuildUnit,path:str) -> bool {
+    native_readable_path(path) && (native_under(path,unit.root) || unit.archive_roots.any(|dir| native_under(path,dir)))
+}
+
+priv fn generate_native_build(plan:NativeBuildPlan) -> Result<str,str> {
+    let fail_prefix="${plan.entry_path}: native link plan"
+    if plan.version!=1 || plan.target!="macos-arm64" || !native_readable_path(plan.workspace_root) || !valid_relative(plan.entry_path) {
+        return .Err("$fail_prefix: unsupported target or invalid plan identity")
+    }
+    let callbacks=Set.new<str>()
+    for symbol in plan.callbacks {
+        if !native_name(symbol) || !callbacks.insert(symbol.clone()) {return .Err("$fail_prefix: invalid or duplicate native callback symbol")}
+    }
+    if plan.libs.len()==0 && plan.frameworks.len()==0 && plan.units.all(|u| u.sources.len()==0) && plan.ld_flags.len()==0 {
+        return .Err("$fail_prefix: no native inputs")
+    }
+    let code="// Blood-native blood2rs native link; generated from the compiler's package resolver.\n#![forbid(unsafe_code)]\nuse std::{env, path::PathBuf, process::Command};\nfn main() {\n    assert_eq!(env::var(\"TARGET\").as_deref(), Ok(\"aarch64-apple-darwin\"));\n    let out = PathBuf::from(env::var_os(\"OUT_DIR\").expect(\"OUT_DIR\"));\n    println!(\"cargo:rerun-if-env-changed=DEVELOPER_DIR\");\n    println!(\"cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET\");\n"
+    for symbol in plan.callbacks {code.push("    // Possible C callback: $symbol\n")}
+    let index=0u64
+    let seen=Set.new<str>()
+    for unit in plan.units {
+        if !native_readable_path(unit.root) || (!unit.external && !native_under(unit.root,plan.workspace_root)) ||
+           !unit.archive_roots.all(|p| native_readable_path(p)) || !unit.include_dirs.all(|p| native_unit_contains(unit,p)) {
+            return .Err("$fail_prefix: invalid native include/package root ${unit.root}")
+        }
+        for flag in unit.c_flags {
+            if !native_compile_flag(unit,flag) {return .Err("$fail_prefix: unsupported C compiler flag $flag in ${unit.root}")}
+        }
+        for src in unit.sources {
+            if !native_unit_contains(unit,src) || !(src.ends_with(".c") || src.ends_with(".m")) {
+                return .Err("$fail_prefix: unsupported native source $src")
+            }
+            if !seen.insert(src.clone()) {return .Err("$fail_prefix: duplicate native source $src")}
+            code.push("    let object = out.join(\"native_$index.o\");\n    let status = Command::new(\"/usr/bin/xcrun\").args([\"--sdk\", \"macosx\", \"clang\", \"-arch\", \"arm64\", \"-fPIC\"])")
+            for dir in unit.include_dirs {code.push(".args([\"-I\", ${native_literal(dir)}])")}
+            for flag in unit.c_flags {code.push(".arg(${native_literal(flag)})")}
+            code.push(".args([\"-c\", ${native_literal(src)}, \"-o\"]).arg(&object).status().expect(\"run clang\");\n    assert!(status.success(), \"native compilation failed for {}\", ${native_literal(src)});\n    println!(\"cargo:rustc-link-arg={}\", object.display());\n")
+            index+=1
+        }
+        // Track headers and any source included directly by a C compilation;
+        // the full package tree includes generated headers checked into it.
+        for dir in unit.archive_roots {code.push("    println!(\"cargo:rerun-if-changed={}\", ${native_literal(dir)});\n")}
+        code.push("    println!(\"cargo:rerun-if-changed={}\", ${native_literal(unit.root)});\n")
+    }
+    for dir in plan.lib_dirs {
+        if !native_readable_path(dir) {return .Err("$fail_prefix: invalid library search path $dir")}
+        code.push("    println!(\"cargo:rerun-if-changed={}\", ${native_literal(dir)});\n    println!(\"cargo:rustc-link-arg=-L{}\", ${native_literal(dir)});\n")
+    }
+    for lib in plan.libs {
+        if !native_name(lib) {return .Err("$fail_prefix: invalid native library name $lib")}
+        code.push("    println!(\"cargo:rustc-link-arg=-l{}\", ${native_literal(lib)});\n")
+    }
+    for framework in plan.frameworks {
+        if !native_name(framework) {return .Err("$fail_prefix: invalid framework name $framework")}
+        code.push("    println!(\"cargo:rustc-link-arg=-framework\");\n    println!(\"cargo:rustc-link-arg={}\", ${native_literal(framework)});\n")
+    }
+    for flag in plan.ld_flags {
+        if !native_link_flag(flag,plan) {return .Err("$fail_prefix: unsupported native linker flag $flag")}
+        code.push("    println!(\"cargo:rustc-link-arg={}\", ${native_literal(flag)});\n")
+    }
+    code.push("}\n")
+    .Ok(code)
+}
+
+pub fn native_build_cli(input:str,output:str) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
+    let text=std.sys.Fs.read_text(input) ?? {std.sys.Stdio.eprintln("$input: cannot read native link plan");return 2u8}
+    let plan=(try std.json.decode<NativeBuildPlan>(text)).ok() ?? {std.sys.Stdio.eprintln("$input: native link plan schema refused");return 2u8}
+    let code=match generate_native_build(plan) {
+        .Ok(code)=>code
+        .Err(message)=>{std.sys.Stdio.eprintln(message);return 1u8}
+    }
+    if (try std.sys.Fs.stat(output)).is_ok() || !(try std.sys.Fs.write_atomic(output,code)).is_ok() {
+        std.sys.Stdio.eprintln("$output: native build output exists or cannot be written")
+        return 2u8
+    }
+    0u8
+}

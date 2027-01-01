@@ -24,7 +24,10 @@ file=app/failure_default_probe.blood
 "$syntax" "$ws/$file" "$file" > "$out/syntax.json"
 "$facts" "$ws" "$out/db" "$file" > "$out/facts.json"
 "$native" "$ws/$file" "$out/syntax.json" "$out/facts.json" "$out/converted.rs" \
-  failure_default_probe.default_to_constant failure_default_probe.default_to_call
+  failure_default_probe.default_to_constant failure_default_probe.default_to_call \
+  failure_default_probe.default_return failure_default_probe.parsed_or_none \
+  failure_default_probe.search_or_return failure_default_probe.forwarded \
+  failure_default_probe.try_one failure_default_probe.default_user
 {
   cat "$out/converted.rs"
   cat <<'RS'
@@ -36,6 +39,22 @@ fn checked_failure_defaults() {
     assert_eq!(default_to_constant(&input("18446744073709551616"), 0), 17);
     assert_eq!(default_to_call(&input("42"), 0, u64::MAX), 43);
     assert_eq!(default_to_call(&input("bad"), 0, 20), 23);
+    assert_eq!(default_return(&input("42"), 0), 47);
+    assert_eq!(default_return(&input("bad"), 0), 3);
+    assert_eq!(parsed_or_none("42"), Some(42));
+    assert_eq!(parsed_or_none("bad"), None);
+    assert_eq!(search_or_return("😀!"), 5);
+    assert_eq!(search_or_return("none"), 100);
+}
+#[test]
+fn checked_user_errors() {
+    assert!(matches!(try_one(150), Err(TooBig { number: 150 })));
+    assert!(matches!(try_one(9), Ok(9)));
+    assert!(matches!(forwarded(150), Err(B2rFailure__::First(TooBig { number: 150 }))));
+    assert!(matches!(forwarded(9), Err(B2rFailure__::Rest(TooSmall { number: 9 }))));
+    assert!(matches!(forwarded(10), Ok(11)));
+    assert_eq!(default_user(9), 7);
+    assert_eq!(default_user(12), 12);
 }
 RS
 } > "$out/probe.rs"
@@ -60,3 +79,16 @@ for mutation in missing_call duplicate_call missing_route; do
   test -s "$out/$mutation.stderr"
   echo "refused $mutation"
 done
+
+# A closed pass-on row is not valid if its payload temp is changed.
+jq '(.fallible_terms[] | select(.origin.caller == "failure_default_probe.forwarded"
+  and .origin.phase == "checked" and .kind == "raise") | .raised.value_temp) += 1' \
+  "$out/facts.json" > "$out/wrong_pass_on.json"
+if "$native" "$ws/$file" "$out/syntax.json" "$out/wrong_pass_on.json" "$out/wrong_pass_on.rs" \
+    failure_default_probe.forwarded > "$out/wrong_pass_on.stdout" 2> "$out/wrong_pass_on.stderr"; then
+  echo 'unexpectedly accepted wrong_pass_on' >&2
+  exit 1
+fi
+test ! -e "$out/wrong_pass_on.rs"
+test -s "$out/wrong_pass_on.stderr"
+echo 'refused wrong_pass_on'

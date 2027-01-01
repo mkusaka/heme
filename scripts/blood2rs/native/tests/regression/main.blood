@@ -1,0 +1,50 @@
+namespace heme_b2r_regression
+
+enum Fault { Error { message: str } }
+fn problem(message: str) -> Fault { .Error { message: message.clone() } }
+
+fn read(path: str) -> str needs {std.sys.Fs} fails {Fault} {
+    std.sys.Fs.read_text(path) ?? fail problem("cannot read $path")
+}
+fn write(path: str, text: str) needs {std.sys.Fs} fails {Fault} {
+    if !(try std.sys.Fs.write_atomic(path,text)).is_ok() { fail problem("cannot write $path") }
+}
+fn digest(data: str) -> str { std.enc.hex_32(std.crypto.sha256(data)) }
+fn run(tool: str, args: Vec<str>, cwd: str, limit: u64 = 1048576u64, env: Option<Vec<str>> = .None) -> std.sys.BytesOutput needs {std.sys.Process} fails {Fault} {
+    let cmd = std.sys.command(tool)
+    cmd.args = args.clone()
+    cmd.cwd = cwd.clone()
+    cmd.env = env.clone()
+    std.sys.timeout(mut cmd, 180000000000u64)
+    let result = (try std.sys.run_bytes(cmd,limit)).ok() ?? fail problem("could not start $tool")
+    if result.truncated || result.timed_out || result.spawn is .Some(_) { fail problem("incomplete child result: $tool") }
+    result
+}
+fn status(result: std.sys.BytesOutput) -> u8 fails {Fault} {
+    if result.status is .Code {code} { return code }
+    fail problem("child did not exit normally")
+}
+fn stderr(result: std.sys.BytesOutput) -> str { std.bytes.to_str(result.stderr.view_of()) ?? "<non-UTF-8 stderr>" }
+fn require(ok: bool, message: str) fails {Fault} { if !ok { fail problem(message) } }
+
+fn dispatch(args: Vec<str>) -> u8 needs {std.sys.Stdio,std.sys.Fs,std.sys.Process} {
+    let result = try {
+        if args.len()==5 && args[0]=="--smoke" {
+            smoke_suite(args[1],args[2],args[3],args[4])?
+        } else if args.len()==6 && args[0]=="--refusals" {
+            refusal_suite(args[1],args[2],args[3],args[4],args[5])?
+        } else if args.len()==6 && args[0]=="--scopes" {
+            scope_suite(args[1],args[2],args[3],args[4],args[5])?
+        } else {
+            fail problem("usage: regression --refusals NATIVE V5 DATA ORIGINAL_WORKSPACE RESULTS | --smoke NATIVE BLOOD RUSTC WORK | --scopes NATIVE RUSTC RUNTIME DATA RESULTS")
+        }
+    }
+    match result {
+        .Ok(_) => 0u8,
+        .Err(.Error { message }) => { std.sys.Stdio.eprintln("regression: $message"); 1u8 },
+    }
+}
+
+pub fn main() -> u8 {
+    provide {std.sys.Host} {dispatch(std.os.args())}
+}

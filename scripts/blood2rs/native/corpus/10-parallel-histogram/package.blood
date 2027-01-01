@@ -1,0 +1,5 @@
+Package {
+    name: "corpus-parallel-histogram"
+    entry: "corpus_parallel_histogram.main"
+    caps: [.Env, .Stdio, .Scheduler]
+}

@@ -1,0 +1,494 @@
+{
+  "usage_rust_sha256": "ea99be3f18ceb9eef5dfcecd0218448198710a38d53539ba70a75121d3edce4f",
+  "fixture_rust_sha256": "6aeb7b00751ad1630f09a420a1dd1d03cfc79de5d351c3d38876b5714b9f5364",
+  "controls": [
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "typed_literal_differs",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/typed_literal_differs.json",
+      "facts_sha256": "662dc60cd270a160f859b3db6c6bc8554c589b0fcb9c9a693d34585da0db6fa3",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 1
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "both_literals_diff_source",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/both_literals_diff_source.json",
+      "facts_sha256": "c28d0ca952ac8c919ca2c1aff95c2cc12ccd0d87f2dfe83298c5fc80c2399e19",
+      "exit_code": 1,
+      "stderr_sha256": "2a7f22573e5be76cffcf6b0d85c93475405c9d4968987903e024ccf1ccda3063",
+      "site": [
+
+      ],
+      "historical_exit_code": 1
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "missing_checked_text",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/missing_checked_text.json",
+      "facts_sha256": "2f413f8736b395fc595cbabadcac9dff7d1f5ea592380edae5afa911783106af",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 1
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "duplicate_checked_text",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/duplicate_checked_text.json",
+      "facts_sha256": "fe5034dd9d9776a58045982bc1fc15b1a7154514f94c7f7083240417b0857a58",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 1
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "wrong_expr_id",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/wrong_expr_id.json",
+      "facts_sha256": "15ea38f49be6bcfd41c2571556e9a22f2130b2d5febf833eec0bfad37ee06ad1",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 1
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "wrong_access_complete",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/wrong_access_complete.json",
+      "facts_sha256": "1b691f42c0858938845ef86bc54a31285f9615d4d573570f4617503116bb3320",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "wrong_access_identity",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/wrong_access_identity.json",
+      "facts_sha256": "390bc560583c767bbdf5616177ea7ca3ebc0b87932b2a6bd4f24083f81ee5343",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "wrong_access_defid",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/wrong_access_defid.json",
+      "facts_sha256": "faa7f9f94f4fc9c0bb6dd31e6b1c179404e55152e66142275a0ab0a4c066fac7",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "wrong_access_kind",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/wrong_access_kind.json",
+      "facts_sha256": "22f59cf93079aec75f30dff6d11f3c52e528371af79865d839e19362dc524989",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "duplicate_access",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/duplicate_access.json",
+      "facts_sha256": "863d5be16c75f1d0e92a09a125dcc98683e606e18a9871a4232da659168d9bb5",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "missing_access",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/missing_access.json",
+      "facts_sha256": "104e0d5b5c73a0435ff9a6e56d76df2f07423f90c3f0e58f7c6cf77a13563f11",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "duplicate_checked_body",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/duplicate_checked_body.json",
+      "facts_sha256": "91ffceb208a0be0fdeecfa6e767566e7e87494e832915e804ad9a7bdcf644d62",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "wrong_checked_decl_ops",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/wrong_checked_decl_ops.json",
+      "facts_sha256": "167c70c96baa0de894939bc9fce8ffa6c72f572717837149c4068755ff9e679f",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "wrong_contract_defid",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/wrong_contract_defid.json",
+      "facts_sha256": "71a4ce0d2e9dca70802552d9aba70a8bc806c2bfe001dc69402dd5ef09481535",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "no_checked_empty_ownership",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/no_checked_empty_ownership.json",
+      "facts_sha256": "67b00625ad3e49f525ec273636debbb8aae2ac491610fc22cf80996f6c7046fe",
+      "exit_code": 1,
+      "stderr_sha256": "bb57e53788d10089419698082281925c4fcbfe3e632cb1ac9c627772d2c0e932",
+      "site": [
+
+      ],
+      "historical_exit_code": 1
+    },
+    {
+      "suite": "v5",
+      "scope": "usage",
+      "name": "checked_place_graph_incomplete",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v5/checked_place_graph_incomplete.json",
+      "facts_sha256": "4c5b6626f410b5b8eed38a4f755813d9e2cd6ccfb05e4a7c0734e979be3ca580",
+      "exit_code": 2,
+      "stderr_sha256": "e429225f2d571afd0fed918cac1a6965564d4abfa1c69e4ba1817e4f2e8ec7a6",
+      "site": [
+
+      ],
+      "historical_exit_code": 2
+    },
+    {
+      "suite": "v6",
+      "scope": "cli",
+      "name": "missing-holder-loan",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v6/missing-holder-loan.json",
+      "facts_sha256": "45be64873f0ea7399831cb11eb339078a44f90574c1c803e9ca191c332b73b19",
+      "exit_code": 1,
+      "stderr_sha256": "",
+      "site": [
+        14338,
+        14345
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v6",
+      "scope": "cli",
+      "name": "wrong-representative",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v6/wrong-representative.json",
+      "facts_sha256": "eee094c4e91c43baf9db16e9279b961f8ae249dcbfe0592472bd307bd49914b2",
+      "exit_code": 1,
+      "stderr_sha256": "",
+      "site": [
+        14338,
+        14345
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v6",
+      "scope": "cli",
+      "name": "wrong-erased-path",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v6/wrong-erased-path.json",
+      "facts_sha256": "7b6b1977180ce142b6f1487e5b6ce46baaf0257b2f9b8c817f7b27884ac96b96",
+      "exit_code": 1,
+      "stderr_sha256": "",
+      "site": [
+        14338,
+        14345
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v6",
+      "scope": "cli",
+      "name": "view-lented",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v6/view-lented.json",
+      "facts_sha256": "61ec415b53a3267dbe465f73996e3c8c15ae041d64945af060fe135150f5a742",
+      "exit_code": 1,
+      "stderr_sha256": "",
+      "site": [
+        14338,
+        14345
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v6",
+      "scope": "cli",
+      "name": "root-release-take",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v6/root-release-take.json",
+      "facts_sha256": "58b813c3ce0cebfd7f91fd01a9ac4519c19c42193f48007547c0034338349e59",
+      "exit_code": 1,
+      "stderr_sha256": "",
+      "site": [
+        14338,
+        14345
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v6",
+      "scope": "cli",
+      "name": "incomplete-access-facts",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v6/incomplete-access-facts.json",
+      "facts_sha256": "355e93531fff611754736d79e8509e21dacf72e9a2fb3f5bc669353bcdb9c520",
+      "exit_code": 1,
+      "stderr_sha256": "",
+      "site": [
+        14338,
+        14345
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v6",
+      "scope": "cli",
+      "name": "wrong-access-identity",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v6/wrong-access-identity.json",
+      "facts_sha256": "ea7a48de98e6665200d2b3e582e8f232c7da75771d6c83aa4a31950d23ede04b",
+      "exit_code": 1,
+      "stderr_sha256": "",
+      "site": [
+        14338,
+        14345
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v6",
+      "scope": "cli",
+      "name": "wrong-access-defid",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v6/wrong-access-defid.json",
+      "facts_sha256": "c26a23179fc844908f35caa220a713dd33b566a88207425c08d35143dd2d1c95",
+      "exit_code": 1,
+      "stderr_sha256": "",
+      "site": [
+        14338,
+        14345
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v6",
+      "scope": "cli",
+      "name": "missing-access",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v6/missing-access.json",
+      "facts_sha256": "dc9d8a1151e496c99772a23019e7a4cdb2770a0181ddf82b0e8d360c5d75556a",
+      "exit_code": 1,
+      "stderr_sha256": "",
+      "site": [
+        14338,
+        14345
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v6",
+      "scope": "cli",
+      "name": "duplicate-access",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v6/duplicate-access.json",
+      "facts_sha256": "0b35b308ff2f5fee534ebe45dc708ac84215de25bee31f070303a6ef17db668d",
+      "exit_code": 1,
+      "stderr_sha256": "",
+      "site": [
+        14338,
+        14345
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v7f",
+      "scope": "fixture",
+      "name": "forwarded-failure",
+      "file": "app/parse_next.blood",
+      "facts": "mutations/v7f/forwarded-failure.json",
+      "facts_sha256": "e55e2b7b1966f7455d3da131de3febf5b6e13dd2c004ecef3e4500ef1a98c0f2",
+      "exit_code": 1,
+      "stderr_sha256": "3b3034e878192d8d2585b50188fc32c449897b1342dedb58dfb841e41456447a",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v7f",
+      "scope": "fixture",
+      "name": "incomplete-access",
+      "file": "app/parse_next.blood",
+      "facts": "mutations/v7f/incomplete-access.json",
+      "facts_sha256": "b1a2aa66075e3a87fa79f68538f081f2a8e2496fc9d5603e05c464a2226f2c94",
+      "exit_code": 1,
+      "stderr_sha256": "3b3034e878192d8d2585b50188fc32c449897b1342dedb58dfb841e41456447a",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v7f",
+      "scope": "fixture",
+      "name": "index-add-no-trap",
+      "file": "app/parse_next.blood",
+      "facts": "mutations/v7f/index-add-no-trap.json",
+      "facts_sha256": "f88c7d04e44ecbfbab1c78df9897213cec177b30c21cb30b4237672d303ed925",
+      "exit_code": 1,
+      "stderr_sha256": "3b3034e878192d8d2585b50188fc32c449897b1342dedb58dfb841e41456447a",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v7f",
+      "scope": "fixture",
+      "name": "invented-conflicting-tail-call-value",
+      "file": "app/parse_next.blood",
+      "facts": "mutations/v7f/invented-conflicting-tail-call-value.json",
+      "facts_sha256": "baa82786e91bbf0e87f5f128da402812a85d241d098b2e345c1ccf769f7f37b4",
+      "exit_code": 1,
+      "stderr_sha256": "3b3034e878192d8d2585b50188fc32c449897b1342dedb58dfb841e41456447a",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v7f",
+      "scope": "fixture",
+      "name": "lent-view",
+      "file": "app/parse_next.blood",
+      "facts": "mutations/v7f/lent-view.json",
+      "facts_sha256": "e4824ecbf6e16be1e71607833ebd994f6de9bf295ee4ec0b3362e9ed8cb5a834",
+      "exit_code": 1,
+      "stderr_sha256": "3b3034e878192d8d2585b50188fc32c449897b1342dedb58dfb841e41456447a",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v7f",
+      "scope": "fixture",
+      "name": "missing-final-tail-read-transfer",
+      "file": "app/parse_next.blood",
+      "facts": "mutations/v7f/missing-final-tail-read-transfer.json",
+      "facts_sha256": "24c90d74e36af7a1c6dda4bbcaaa4e90c5e3834ffea573253d56acf88be4fe21",
+      "exit_code": 1,
+      "stderr_sha256": "3b3034e878192d8d2585b50188fc32c449897b1342dedb58dfb841e41456447a",
+      "site": [
+
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v7o",
+      "scope": "cli",
+      "name": "conflicting-legacy-index-intrinsic",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v7o/conflicting-legacy-index-intrinsic.json",
+      "facts_sha256": "c24f356038afecd51c512f2b840570ff85bb2ae356b4920b1ea2bb8ce8cdf31f",
+      "exit_code": 1,
+      "stderr_sha256": "",
+      "site": [
+        16893,
+        16904
+      ],
+      "historical_exit_code": 0
+    },
+    {
+      "suite": "v7o",
+      "scope": "cli",
+      "name": "wrong-erased-path-representative",
+      "file": "src/cli_args.blood",
+      "facts": "mutations/v7o/wrong-erased-path-representative.json",
+      "facts_sha256": "e2ce686002a684792c56ebc845dc3b082458478e434359a5889a124e98143c33",
+      "exit_code": 1,
+      "stderr_sha256": "",
+      "site": [
+        16893,
+        16904
+      ],
+      "historical_exit_code": 0
+    }
+  ]
+}

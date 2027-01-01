@@ -1,0 +1,17 @@
+namespace heme_b2r_native
+
+/// The structural proof has already been checked by the caller. Rust's
+/// comparison operators implicitly borrow places, so operands that lower
+/// directly to the checked value type need no reference coercion. Keep
+/// the typed coercion for other forms, including Rust view bindings.
+pub fn render_structural_equality(op:str,ty:str,a:str,b:str,left_value:bool,right_value:bool) -> str {
+    if left_value && right_value {"(($a) $op ($b))"}
+    else {"(|a: &$ty, b: &$ty| a $op b)(&($a), &($b))"}
+}
+
+/// Aggregate construction materializes the checked nominal; a local
+/// bound by value already has its checked Rust type. This is a rendering
+/// choice, not an additional restriction on where equality is supported.
+pub fn structural_equality_value(e:heme_b2r_wire.ExprRow,owned_binding:bool) -> bool {
+    e.kind=="construct" || e.kind=="path" && owned_binding
+}

@@ -1,0 +1,10 @@
+namespace anonymous_impls
+
+pub trait Tag { fn tag(x: Self) -> u64; }
+pub struct One { pub value: u64 }
+pub struct Two { pub value: u64 }
+impl Tag for One { fn tag(x: One) -> u64 { x.value } }
+impl Tag for Two { fn tag(x: Two) -> u64 { x.value + 1u64 } }
+
+pub fn checked_root() -> u64 { 42u64 }
+pub fn main() -> u8 { 0u8 }
