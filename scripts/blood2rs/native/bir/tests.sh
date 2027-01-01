@@ -26,8 +26,9 @@ paired() {
     fixture "$1"
     "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference"
     "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1 || { tail -80 rust.log; return 1; }
-    ./reference >ref.out 2>ref.err || ref_rc=$?
-    ./rust/program >rs.out 2>rs.err || rs_rc=$?
+    # Native crash backtraces include process-specific instruction addresses.
+    BLOOD_BACKTRACE=0 ./reference >ref.out 2>ref.err || ref_rc=$?
+    BLOOD_BACKTRACE=0 ./rust/program >rs.out 2>rs.err || rs_rc=$?
     diff -u ref.out rs.out
     diff -u ref.err rs.err
     [[ $ref_rc == "$rs_rc" && $rs_rc == "$2" ]]
@@ -48,4 +49,6 @@ refusal() {
 paired unit 0
 paired arithmetic 45
 paired generic 7
+paired linked_service 24
+paired trap_division 101
 refusal aggregate 'Rust lowering has no rule for BIR type a tuple'

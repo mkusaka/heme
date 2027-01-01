@@ -62,7 +62,7 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, sources: Map<blood.link.
     let scratch = ""
     for row in 0..n {
         let lu = prog.units[row]
-        let u = RustBirUnit { row, label: rust_bir_label(lu.unit), source: sources.get_cloned(lu.id) }
+        let u = RustBirUnit { row, label: rust_bir_label(lu.unit), blame: rust_bir_blame(lu.unit), source: sources.get_cloned(lu.id) }
         let site = rust_bir_site(u, .None)
         let f = rust_bir_read_fn(lu.unit, site)?
         let types = lu.unit.unit.types

@@ -1,0 +1,56 @@
+/// Internal calls use identities resolved by Blood's linker, never source names.
+namespace blood.drive;
+
+priv fn rust_bir_callee(mut work: RustBirWork, prog: blood.query.ClosedBundle, u: RustBirUnit, ref_id: u32, site: str) -> u64 fails { HostRefusal } {
+    let refs = prog.units[u.row].unit.refs
+    if ref_id.to_u64() >= refs.len() { fail HostRefusal { text: "$site: call ref $ref_id is out of range" } }
+    let id = refs[ref_id.to_u64()] ?? fail HostRefusal { text: "$site: call ref $ref_id is unresolved" }
+    let row = prog.unit_by_hash.get_cloned(id) ?? fail HostRefusal { text: "$site: ref $ref_id has no closed function" }
+    if row >= prog.units.len() || !prog.units[row].unit.id.eq(id) { fail HostRefusal { text: "$site: contradictory closed function index" } }
+    rust_bir_enqueue(mut work, row)
+    row
+}
+
+priv fn rust_bir_call_args(args: Vec<compiler.BirCallArg>, site: str) -> str fails { HostRefusal } {
+    let out = ""
+    for arg in args {
+        let code = match arg {
+            .ByValue { reg, convention: .Read | .Move } => rust_bir_reg(reg)
+            .ByPlace { place, convention: .Read } => rust_bir_slot(rust_bir_place(place, site)?)
+            .ByPlace { convention: .Inout, .. } => fail HostRefusal { text: "$site: inout call argument requires a typed place address" }
+            .ByValue { convention: .Inout, .. } | .ByPlace { convention: .Move, .. } => fail HostRefusal { text: "$site: call argument storage contradicts its convention" }
+        }
+        out.push("$code, ")
+    }
+    out
+}
+
+priv fn rust_bir_direct_call(mut work: RustBirWork, prog: blood.query.ClosedBundle, u: RustBirUnit, callee: u32, args: Vec<compiler.BirCallArg>, site: str) -> str fails { HostRefusal } {
+    let row = rust_bir_callee(mut work, prog, u, callee, site)?
+    let name = rust_bir_name(row, rust_bir_label(prog.units[row].unit))
+    "$name(${rust_bir_call_args(args, site)?})"
+}
+
+priv fn rust_bir_blame(lu: blood.link.LinkUnit) -> str {
+    let fallback = compiler.SymbolHash { a: lu.id.a, b: lu.id.b, c: lu.id.c, d: lu.id.d }
+    let wire: Option<str> = match lu.symbol {
+        .Some(sym) => .Some(compiler.symbol_wire_name(sym))
+        .None => Option<str>.None
+    }
+    compiler.wire_blame_text(wire, fallback)
+}
+
+priv fn rust_bir_trap_text(u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) -> str {
+    let label = compiler.trap_name(kind)
+    let detail = if u.source is .Some(src) && src.file.len() > 0 {
+        let (expr_line, _) = compiler.profile_origin_loc(u.source, origin)
+        let line = if expr_line != 0 { expr_line } else { src.line.to_u64() }
+        if line != 0 { "at ${compiler.sanitize_profile_path(src.file)}:$line" }
+        else { "(expr ${compiler.origin_id(origin)})" }
+    } else { "(expr ${compiler.origin_id(origin)})" }
+    "blood trap: $label in ${u.blame} $detail"
+}
+
+priv fn rust_bir_trap(u: RustBirUnit, origin: Option<u32>, kind: compiler.BirTrapKind) -> str {
+    "blood_trap(${rust_bir_quote(rust_bir_trap_text(u, origin, kind))})"
+}
