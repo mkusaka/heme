@@ -95,8 +95,8 @@ pub struct SemanticIndex {
     pub open_templates: Map<str,OpenTemplateReceipt> = Map.new<str,OpenTemplateReceipt>()
     pub template_effects: Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
     pub active_template: str = ""
-    pub pending_text_calls:Vec<TextCallSite>=[]
-    pub text_calls:Map<str,TextCallReceipt>=Map.new<str,TextCallReceipt>()
+    pub pending_std_view_calls:Vec<StdViewCallSite>=[]
+    pub std_view_calls:Map<str,StdViewCallReceipt>=Map.new<str,StdViewCallReceipt>()
 }
 /// Borrow the existing JSON field (last duplicate key wins exactly as Value.get).
 /// Only result strings that escape the input tree are copied; tables are not cloned.
@@ -190,8 +190,8 @@ priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:Se
         callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
         literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
     }
-    if template_owner=="" && row.kind=="call" && text_rule(row.callee) is .Some(_) {
-        ix.pending_text_calls.push(TextCallSite{caller:who.clone(),start:row.start,end:row.end,definition:row.callee.clone()})
+    if template_owner=="" && row.kind=="call" && std_view_rule(row.callee) is .Some(_) {
+        ix.pending_std_view_calls.push(StdViewCallSite{caller:who.clone(),start:row.start,end:row.end,definition:row.callee.clone()})
     }
     // Only allocation capacity changes: preserve the existing bucket key,
     // insertion order and every row.  Three is the common typed/checked
@@ -626,13 +626,13 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
 pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
     if !append_semantics_prefix(doc,source,src,bias,mut ix) {return false}
     if !load_rows(doc,"expressions",source.file,src,bias,mut ix) || !load_rows(doc,"calls",source.file,src,bias,mut ix) {return false}
-    append_semantics_tail(doc,source,src,bias,mut ix,.None) && import_text_calls(source.file,mut ix) is .None
+    append_semantics_tail(doc,source,src,bias,mut ix,.None) && import_std_view_calls(source.file,mut ix) is .None
 }
 pub enum FactsTextImport {
     Accepted,
     JsonRefused,
     IdentityRefused,
-    TextCallRefused {start:u64,end:u64,definition:str},
+    StdViewCallRefused {start:u64,end:u64,definition:str},
 }
 /// Split only the two large top-level arrays. Bounded child cursors are
 /// validated by the pinned RFC8259 scanner and decoded with the same Json
@@ -685,8 +685,8 @@ pub fn import_facts_text(text:str,mut source:heme_b2r_wire.SurfaceReport,src:str
     }else{accepted=false}
     if !accepted {return .IdentityRefused}
     if !append_semantics_tail(doc,source,src,bias,mut ix,.Some(move refs)) {return .IdentityRefused}
-    if import_text_calls(source.file,mut ix) is .Some(site) {
-        return .TextCallRefused{start:site.start-bias,end:site.end-bias,definition:site.definition.clone()}
+    if import_std_view_calls(source.file,mut ix) is .Some(site) {
+        return .StdViewCallRefused{start:site.start-bias,end:site.end-bias,definition:site.definition.clone()}
     }
     .Accepted
 }
