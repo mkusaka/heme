@@ -1,0 +1,30 @@
+{
+  "actual_historical_replays_byte_exact": true,
+  "members": {
+    "README.md": "974137d5d93130284b6e06a8f38a750de2ae8b23f4190697227032217304529e",
+    "actual-metrics.json": "5600854ad602bb850a59cdb2fd5789d7ae2c4cb3ef423fee3bb539a372eb46c1",
+    "baseline_core.py": "f772bcb35680393f7d33ea0bd680c8e4547e1d85e47d4803f60b7c936cfaaa16",
+    "exact_facts_offsets.py": "37f54a1e9f8b10e2b7bd0dd06c3652997ed0117dd54dbfd16bef5443048fc149",
+    "normal8_data_gate.py": "423d35e6d612578bae7e8950261a1757ba62d1ef0b3ea986ce2fc05e8ccde79d",
+    "plans/accent/accent-preset-cases.json": "9546c48790bcf9580878ddc63401e6d89b1188f7fc037a5d0252626ae2a7909c",
+    "plans/accent/source-prepared.json": "158f9e729c4c5dbea6ea647a45db9f1d1682eea0d1bf0f6955c07dc69ef838b6",
+    "plans/glass/glass-preset-cases.json": "3d5c35b6486e8cbdc2b080351629cccb7c5bda8a980df8dfe09a90370053a246",
+    "plans/glass/source-prepared.json": "aa1ae14dccc90fa29362161d67594ec0c86a992a0b36f1a0fbfdbd28f65a7b6d",
+    "prepare_presets.py": "d7b489335b7729e0e696a4e4f2a310245648289f6b572a170703ba61dc49b1da",
+    "preset_header.py": "4d28fec39487a343aaf75ab8889a6401ccdcb6a647050caefd79640d7df7de45",
+    "r3b_wire.py": "77c70496e116d3ca84cad98356b15746d0f80eb920a15d50486ac797a0b66b74",
+    "run_preset_actual.py": "15b56b3167f01f6d57055deac90901e252a6c326e6745e4b9847094207728727",
+    "scope_fn.py": "1aa079cdeef90b637154a2e18fc147a5155e8f2d848984243156e4b9a4ee98b9",
+    "scope_util.py": "9a3d39795490822a3089392b5126ca10965fa9c8d636ee2e95f039d21a99e20e",
+    "trusted_git.py": "aa710a4decb13e7f9e663a86ceab055e19246671a2aaa7e0174b2d327828f58f",
+    "validators/validate-effects-draft.py": "9a87201a68a2c33de8de205f58ccf39108cbe42520c91fd714a451ba986914a6",
+    "validators/validate-lifetime-contract-supplement.py": "d08629d648b5c9db95683941da6a7a960bc8f62958afb2abcf4761af86301cfe",
+    "validators/validate-place-contract-supplement.py": "64c9c099312748847e363a3e1144a93bb39112a715102159288d4cb7b07ddf77",
+    "validators/validate-template-contract-draft.py": "62889311473b236c8ad73c5a5310b084b0c2aa1b0fd9b7ff50fe3ce347cbf9be",
+    "validators/validate-template-contract-effects-draft.py": "8f7be82d3b44165d4e45ce510dbba32dfb3478df3830b1f3a9297351a1803c03",
+    "verify_preset_actual.py": "963defb04a62b0b904baa17165197db948a88bb9c85b6118adc23b8876c35e07",
+    "verify_preset_native_receipt.py": "101d6c1358a7ae3d1385b082ed8109494f12e2eae214f5d6286455b8246c0f31"
+  },
+  "schema": "preset-public-safe-verified-source-package-v1",
+  "source_only_no_raw_or_binary": true
+}

@@ -188,8 +188,12 @@ each 685-file fixture and the shared cases remained unchanged. The
 independent static gates bound actual typed/checked call arguments and
 assertions; the observed generated Eq stub was retained as metadata
 only, not a checked method proof. See [the paired measurements](preset-paired-actual.json)
-for exact source plan, static/native/test and CI digests. No host or
-application was launched, and no general runtime equivalence is claimed.
+for exact source plan, static/native/test and CI digests. The separate
+[portable original preset source/verification recipe](preset-verifier/README.md)
+reconstructs both exact corrected fixtures from the pinned committed
+sources and independently replays the historical static/native receipt
+checks; original raw reports are not embedded. No host or application
+was launched, and no general runtime equivalence is claimed.
 
 The previous actual `CliOptions` sibling-private constant-default refusal
 was resolved with the separate exact v4 cumulative emitter patch from

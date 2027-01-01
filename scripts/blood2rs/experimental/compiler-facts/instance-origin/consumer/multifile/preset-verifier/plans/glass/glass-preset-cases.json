@@ -1,0 +1,408 @@
+{
+  "actual_source_alias_sites": [
+    {
+      "actual_pattern_id": 93,
+      "actual_result_expr_id": 570,
+      "actual_result_variant": "Dusk",
+      "alias": "1"
+    },
+    {
+      "actual_pattern_id": 94,
+      "actual_result_expr_id": 570,
+      "actual_result_variant": "Dusk",
+      "alias": "dusk"
+    },
+    {
+      "actual_pattern_id": 95,
+      "actual_result_expr_id": 570,
+      "actual_result_variant": "Dusk",
+      "alias": "smoked"
+    },
+    {
+      "actual_pattern_id": 96,
+      "actual_result_expr_id": 570,
+      "actual_result_variant": "Dusk",
+      "alias": "soft"
+    },
+    {
+      "actual_pattern_id": 98,
+      "actual_result_expr_id": 574,
+      "actual_result_variant": "Obsidian",
+      "alias": "2"
+    },
+    {
+      "actual_pattern_id": 99,
+      "actual_result_expr_id": 574,
+      "actual_result_variant": "Obsidian",
+      "alias": "obsidian"
+    },
+    {
+      "actual_pattern_id": 101,
+      "actual_result_expr_id": 578,
+      "actual_result_variant": "Carbon",
+      "alias": "3"
+    },
+    {
+      "actual_pattern_id": 102,
+      "actual_result_expr_id": 578,
+      "actual_result_variant": "Carbon",
+      "alias": "carbon"
+    },
+    {
+      "actual_pattern_id": 103,
+      "actual_result_expr_id": 578,
+      "actual_result_variant": "Carbon",
+      "alias": "matte"
+    },
+    {
+      "actual_pattern_id": 105,
+      "actual_result_expr_id": 582,
+      "actual_result_variant": "Custom1",
+      "alias": "4"
+    },
+    {
+      "actual_pattern_id": 106,
+      "actual_result_expr_id": 582,
+      "actual_result_variant": "Custom1",
+      "alias": "custom1"
+    },
+    {
+      "actual_pattern_id": 108,
+      "actual_result_expr_id": 586,
+      "actual_result_variant": "Custom2",
+      "alias": "5"
+    },
+    {
+      "actual_pattern_id": 109,
+      "actual_result_expr_id": 586,
+      "actual_result_variant": "Custom2",
+      "alias": "custom2"
+    },
+    {
+      "actual_pattern_id": 111,
+      "actual_result_expr_id": 590,
+      "actual_result_variant": "Custom3",
+      "alias": "6"
+    },
+    {
+      "actual_pattern_id": 112,
+      "actual_result_expr_id": 590,
+      "actual_result_variant": "Custom3",
+      "alias": "custom3"
+    },
+    {
+      "actual_pattern_id": 114,
+      "actual_result_expr_id": 594,
+      "actual_result_variant": "Custom4",
+      "alias": "7"
+    },
+    {
+      "actual_pattern_id": 115,
+      "actual_result_expr_id": 594,
+      "actual_result_variant": "Custom4",
+      "alias": "custom4"
+    },
+    {
+      "actual_pattern_id": 117,
+      "actual_result_expr_id": 598,
+      "actual_result_variant": "Custom5",
+      "alias": "8"
+    },
+    {
+      "actual_pattern_id": 118,
+      "actual_result_expr_id": 598,
+      "actual_result_variant": "Custom5",
+      "alias": "custom5"
+    },
+    {
+      "actual_pattern_id": 120,
+      "actual_result_expr_id": 602,
+      "actual_result_variant": "Custom6",
+      "alias": "9"
+    },
+    {
+      "actual_pattern_id": 121,
+      "actual_result_expr_id": 602,
+      "actual_result_variant": "Custom6",
+      "alias": "custom6"
+    },
+    {
+      "actual_pattern_id": 123,
+      "actual_result_expr_id": 606,
+      "actual_result_variant": "Mist",
+      "alias": "10"
+    },
+    {
+      "actual_pattern_id": 124,
+      "actual_result_expr_id": 606,
+      "actual_result_variant": "Mist",
+      "alias": "mist"
+    },
+    {
+      "actual_pattern_id": 125,
+      "actual_result_expr_id": 606,
+      "actual_result_variant": "Mist",
+      "alias": "airy"
+    },
+    {
+      "actual_pattern_id": 127,
+      "actual_result_expr_id": 610,
+      "actual_result_variant": "Solid",
+      "alias": "11"
+    },
+    {
+      "actual_pattern_id": 128,
+      "actual_result_expr_id": 610,
+      "actual_result_variant": "Solid",
+      "alias": "solid"
+    },
+    {
+      "actual_pattern_id": 129,
+      "actual_result_expr_id": 610,
+      "actual_result_variant": "Solid",
+      "alias": "opaque"
+    },
+    {
+      "actual_pattern_id": 130,
+      "actual_result_expr_id": 610,
+      "actual_result_variant": "Solid",
+      "alias": "void"
+    },
+    {
+      "actual_pattern_id": 131,
+      "actual_result_expr_id": 610,
+      "actual_result_variant": "Solid",
+      "alias": "oled"
+    }
+  ],
+  "actual_source_ast_extracted": true,
+  "actual_source_budget_literal": {
+    "expr_id": 238,
+    "max_heap_allocs": 0,
+    "span": [
+      7618,
+      7619
+    ]
+  },
+  "actual_source_id_sites": [
+    {
+      "actual_literal_expr_id": 240,
+      "actual_numeric_id": 1,
+      "actual_pattern_id": 58,
+      "variant": "Dusk"
+    },
+    {
+      "actual_literal_expr_id": 241,
+      "actual_numeric_id": 2,
+      "actual_pattern_id": 59,
+      "variant": "Obsidian"
+    },
+    {
+      "actual_literal_expr_id": 242,
+      "actual_numeric_id": 3,
+      "actual_pattern_id": 60,
+      "variant": "Carbon"
+    },
+    {
+      "actual_literal_expr_id": 243,
+      "actual_numeric_id": 4,
+      "actual_pattern_id": 61,
+      "variant": "Custom1"
+    },
+    {
+      "actual_literal_expr_id": 244,
+      "actual_numeric_id": 5,
+      "actual_pattern_id": 62,
+      "variant": "Custom2"
+    },
+    {
+      "actual_literal_expr_id": 245,
+      "actual_numeric_id": 6,
+      "actual_pattern_id": 63,
+      "variant": "Custom3"
+    },
+    {
+      "actual_literal_expr_id": 246,
+      "actual_numeric_id": 7,
+      "actual_pattern_id": 64,
+      "variant": "Custom4"
+    },
+    {
+      "actual_literal_expr_id": 247,
+      "actual_numeric_id": 8,
+      "actual_pattern_id": 65,
+      "variant": "Custom5"
+    },
+    {
+      "actual_literal_expr_id": 248,
+      "actual_numeric_id": 9,
+      "actual_pattern_id": 66,
+      "variant": "Custom6"
+    },
+    {
+      "actual_literal_expr_id": 249,
+      "actual_numeric_id": 10,
+      "actual_pattern_id": 67,
+      "variant": "Mist"
+    },
+    {
+      "actual_literal_expr_id": 250,
+      "actual_numeric_id": 11,
+      "actual_pattern_id": 68,
+      "variant": "Solid"
+    },
+    {
+      "actual_literal_expr_id": 251,
+      "actual_numeric_id": 0,
+      "actual_pattern_id": 69,
+      "variant": "Custom"
+    }
+  ],
+  "assertions": 122,
+  "case_and_ascii_trim": {
+    "\t AiRy \f": "Mist",
+    "\t CaRbOn \f": "Carbon",
+    "\t CuStOm1 \f": "Custom1",
+    "\t CuStOm2 \f": "Custom2",
+    "\t CuStOm3 \f": "Custom3",
+    "\t CuStOm4 \f": "Custom4",
+    "\t CuStOm5 \f": "Custom5",
+    "\t CuStOm6 \f": "Custom6",
+    "\t DuSk \f": "Dusk",
+    "\t MaTtE \f": "Carbon",
+    "\t MiSt \f": "Mist",
+    "\t ObSiDiAn \f": "Obsidian",
+    "\t OlEd \f": "Solid",
+    "\t OpAqUe \f": "Solid",
+    "\t SmOkEd \f": "Dusk",
+    "\t SoFt \f": "Dusk",
+    "\t SoLiD \f": "Solid",
+    "\t VoId \f": "Solid",
+    " \t1\r\n": "Dusk",
+    " \t10\r\n": "Mist",
+    " \t11\r\n": "Solid",
+    " \t2\r\n": "Obsidian",
+    " \t3\r\n": "Carbon",
+    " \t4\r\n": "Custom1",
+    " \t5\r\n": "Custom2",
+    " \t6\r\n": "Custom3",
+    " \t7\r\n": "Custom4",
+    " \t8\r\n": "Custom5",
+    " \t9\r\n": "Custom6",
+    " \tairy\r\n": "Mist",
+    " \tcarbon\r\n": "Carbon",
+    " \tcustom1\r\n": "Custom1",
+    " \tcustom2\r\n": "Custom2",
+    " \tcustom3\r\n": "Custom3",
+    " \tcustom4\r\n": "Custom4",
+    " \tcustom5\r\n": "Custom5",
+    " \tcustom6\r\n": "Custom6",
+    " \tdusk\r\n": "Dusk",
+    " \tmatte\r\n": "Carbon",
+    " \tmist\r\n": "Mist",
+    " \tobsidian\r\n": "Obsidian",
+    " \toled\r\n": "Solid",
+    " \topaque\r\n": "Solid",
+    " \tsmoked\r\n": "Dusk",
+    " \tsoft\r\n": "Dusk",
+    " \tsolid\r\n": "Solid",
+    " \tvoid\r\n": "Solid",
+    "AIRY": "Mist",
+    "CARBON": "Carbon",
+    "CUSTOM1": "Custom1",
+    "CUSTOM2": "Custom2",
+    "CUSTOM3": "Custom3",
+    "CUSTOM4": "Custom4",
+    "CUSTOM5": "Custom5",
+    "CUSTOM6": "Custom6",
+    "DUSK": "Dusk",
+    "MATTE": "Carbon",
+    "MIST": "Mist",
+    "OBSIDIAN": "Obsidian",
+    "OLED": "Solid",
+    "OPAQUE": "Solid",
+    "SMOKED": "Dusk",
+    "SOFT": "Dusk",
+    "SOLID": "Solid",
+    "VOID": "Solid"
+  },
+  "negative": [
+    "",
+    " ",
+    "\t\r\n ",
+    "custom",
+    "0",
+    "00",
+    "01",
+    "12",
+    "custom0",
+    "custom7",
+    "midnight",
+    "nope",
+    "d u s k",
+    "dusk!",
+    "2.0",
+    "-1"
+  ],
+  "original_aliases": {
+    "1": "Dusk",
+    "10": "Mist",
+    "11": "Solid",
+    "2": "Obsidian",
+    "3": "Carbon",
+    "4": "Custom1",
+    "5": "Custom2",
+    "6": "Custom3",
+    "7": "Custom4",
+    "8": "Custom5",
+    "9": "Custom6",
+    "airy": "Mist",
+    "carbon": "Carbon",
+    "custom1": "Custom1",
+    "custom2": "Custom2",
+    "custom3": "Custom3",
+    "custom4": "Custom4",
+    "custom5": "Custom5",
+    "custom6": "Custom6",
+    "dusk": "Dusk",
+    "matte": "Carbon",
+    "mist": "Mist",
+    "obsidian": "Obsidian",
+    "oled": "Solid",
+    "opaque": "Solid",
+    "smoked": "Dusk",
+    "soft": "Dusk",
+    "solid": "Solid",
+    "void": "Solid"
+  },
+  "preset_ids": {
+    "Carbon": 3,
+    "Custom": 0,
+    "Custom1": 4,
+    "Custom2": 5,
+    "Custom3": 6,
+    "Custom4": 7,
+    "Custom5": 8,
+    "Custom6": 9,
+    "Dusk": 1,
+    "Mist": 10,
+    "Obsidian": 2,
+    "Solid": 11
+  },
+  "schema": "r3b-glass-preset-shared-cases-v1",
+  "source_only_expected_runtime_results_proven": false,
+  "variant_order": [
+    "Dusk",
+    "Obsidian",
+    "Carbon",
+    "Mist",
+    "Solid",
+    "Custom1",
+    "Custom2",
+    "Custom3",
+    "Custom4",
+    "Custom5",
+    "Custom6",
+    "Custom"
+  ]
+}
