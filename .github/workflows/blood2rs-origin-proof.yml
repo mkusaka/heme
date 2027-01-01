@@ -31,7 +31,9 @@ jobs:
             9a2570bde73ab293277830556fc6fc72128b5374aff181e5de52da0ec1968d07 special-origins/compiler-origin-proof-r3b.patch \
             097edc46660b807b398cd1240d38b972e11c57d1216cdcf2dca83f95a52e0cb8 special-origins/origin-proof-r3b-source-manifest.json \
             4cd691b4b0c4f51831e3aca3ae9b743fb0864c61bfd08fafcc0be730f51f570e consumer/local-provide/local-provide-consumer-v5-cumulative-from-v26.patch \
-            2950616fc8f4b4081c068cc2ff5ae13333f6a68382b3e479be82f45d4183b8e2 consumer/local-provide/local-provide-consumer-v5-postimages-and-actual.json | sha256sum -c -
+            2950616fc8f4b4081c068cc2ff5ae13333f6a68382b3e479be82f45d4183b8e2 consumer/local-provide/local-provide-consumer-v5-postimages-and-actual.json \
+            6034027f775de72a90f09650de5c9020118c80ccdbbb3776ac496373fbb8ab9e consumer/local-provide/local-provide-consumer-v6-cumulative-from-v26.patch \
+            eeb63d6a4e3b9b9d21e476baf42f271fa859e0c747539d673ed6afc1ecd95555 consumer/local-provide/local-provide-consumer-v6-postimages-and-actual.json | sha256sum -c -
           bash -n run-origin-o2-selfbuild.sh
           python3 -B - <<'PY'
           import ast,json

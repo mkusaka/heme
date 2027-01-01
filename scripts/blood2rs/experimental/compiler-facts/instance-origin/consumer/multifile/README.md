@@ -20,8 +20,15 @@ included in `SWITCHBLADE-LICENSE`. Original pin:
   six unrelated `control.blood` graphs remain refused and are not admitted.
   The generated output calls the real `heme_rt::made::text::lower`.
   A local locked Cargo fetch failed DNS (no dependencies were obtained,
-  no source/lock changed); **no local Rust verification is claimed** for
-  this root until actual runtime build/test passes. Branch CI performs it.
+  no source/lock changed). The dedicated branch CI performed the real
+  locked Cargo build and actual generated tests without substituting a
+  runtime: [run 53116568697](https://github.com/mkusaka/heme/actions/runs/53116568697)
+  succeeded in both jobs; runtime log confirmed Rust 1.100.1, exact
+  generated and lock hashes, 110 mode inputs and 16 card inputs,
+  each test 1/1 passed. The first Cargo-layout harness refusal
+  ([run 53116151677](https://github.com/mkusaka/heme/actions/runs/53116151677))
+  remains preserved. This is generated-Rust behavior, not yet the
+  original Blood same-input execution.
 - Expected view cases cover all 90 written aliases, eight case/ASCII trim
   variations, twelve misses; 110 inputs/220 assertions across the actual
   root and its parse helper. No app, FFI or host run.

@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "scope": "Experimental opt-in exact checked stateless nested local providers, not full Switchblade conversion or general host/state/cleanup/failure/effect/capability support",
+  "heme_base": "459c2bebdb0d40855aaae7d7b68ee36b74dbf796c454ae4256cc81ad6559b9c8",
+  "required_v26_source_checkpoint": "fd03956650f8f787d46beefeaf012ca0e6a50b114cb7c34c55c680f3f9cca0f5",
+  "blood_compiler_commit": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "patch": "local-provide-consumer-v6-cumulative-from-v26.patch",
+  "patch_sha256": "6034027f775de72a90f09650de5c9020118c80ccdbbb3776ac496373fbb8ab9e",
+  "incremental_v6_from_v5_sha256": "9099498ca78e0bc8722b20dd38f45f77ba4708c0dcf5bc2a8076f18a4886fc97",
+  "diagnostic_correction_from_v6_sha256": "724ef22614d92e6f2f37c98f39a30b6762b7b32f8b24d9815181ef5e3bb9a6e8",
+  "prior_actual_check_refusal_sha256": "b281feb4438fbeabebdf748b4e834120bf6c58096df129c3f1ff935ce4bc397f",
+  "actual_patch_apply_check_and_all_ten_exact_postimages": true,
+  "files": {
+    "scripts/blood2rs/native/LOCAL_PROVIDE.md": {
+      "preimage_sha256": null,
+      "postimage_sha256": "97f7e4da8a00ae27c61a730f7ff254cf52cac477952f37f4ced00cd12a937f3d",
+      "official_actual_compiled_source": false
+    },
+    "scripts/blood2rs/native/emit.blood": {
+      "preimage_sha256": "6bed6c7e179e9fb3a16ac695eaa4fcdacc432df8c501880ebb9502ce55302e67",
+      "postimage_sha256": "ace69c6b8a490ecd9b666026e79d4bd558ea6d3235acecec341fe77b5dc09fdb",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/local_provide.blood": {
+      "preimage_sha256": null,
+      "postimage_sha256": "ad8ce9deafac877f8a8e5b64201d7342831a14238af362e284838878f89b675c",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/local_provide_tests.blood": {
+      "preimage_sha256": null,
+      "postimage_sha256": "3d471b6881a9c64b28910671c1d953a3a492de211ec92b10b5f0ac3fb3cfb239",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/main.blood": {
+      "preimage_sha256": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+      "postimage_sha256": "826696ed020a25e73af792f87d21f862ae9f8b4f92e894cb32e23c47420f53a7",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/package.blood": {
+      "preimage_sha256": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+      "postimage_sha256": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/scalar_std.blood": {
+      "preimage_sha256": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+      "postimage_sha256": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/semantics.blood": {
+      "preimage_sha256": "38a411f01c4a1cda9f4be518b8a9ca2ee59a6145927202f7979b33135457f533",
+      "postimage_sha256": "38a411f01c4a1cda9f4be518b8a9ca2ee59a6145927202f7979b33135457f533",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/wire.blood": {
+      "preimage_sha256": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+      "postimage_sha256": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/workspace_input.blood": {
+      "preimage_sha256": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54",
+      "postimage_sha256": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54",
+      "official_actual_compiled_source": true
+    }
+  },
+  "actual_check": {
+    "defs": 478,
+    "diagnostics": 0,
+    "raw_sha256": "67680b7b3f3a4ece0ef1169cd5c593f143073c11c3d9c7235441bef1cfb64c53"
+  },
+  "actual_native": {
+    "elf_sha256": "75798f0b4a4d1b3b6e305cc54700a08e95b09f41c75695420cf0e781aebbf7b5",
+    "targeted_replay_tests_executed_passed": 6,
+    "cached": 0,
+    "raw_sha256": "a531818c8f755f7b191463a6229b45dc171c7501840285c3346eba698468b2fe",
+    "old_missing_checked_layer_remains_refusal": true,
+    "actual_v5_root_and_authored_rust_byte_parity": true,
+    "actual_native_mutations_refused_without_rust": 10,
+    "actual_provider_only_independent_harness_tests_passed": 1
+  },
+  "actual_source_scope": {
+    "workspace_sha256": "80b0a0f94d17b8dff451362f7f4957c1212b8e08203326fd40eab8fcd9394e93",
+    "source_file_count": 685,
+    "global_link_products": 464,
+    "selected_root_direct_call_products": 4,
+    "global_other_not_in_root_direct_call_cone": 460,
+    "not_unused_runtime_claim": true,
+    "actual_independent_gate_sha256": "64d72dc11e18ae86702c3dd068407f396b26017667bd1f6df344c38d31d0a33a",
+    "exact_six_provider_route_sites": true,
+    "service_count": 2,
+    "provider_count": 3
+  },
+  "actual_unedited_rust": {
+    "root_module_sha256": "1df22de29552655a53bd4fb4b5634a835c5ea20d26795f6b9d2bd674ffa7cd5f",
+    "authored_tests_module_sha256": "fc1a2862a5d4bdc3bf483c3770fe0ebf1d4cd2d95250ecd1a93e274945eb94e5",
+    "exact_root_prefix_bytes": 1757,
+    "actual_emitted_declarations": 7,
+    "handwritten_harness_used_for_paired": false
+  },
+  "actual_paired": {
+    "canonical": "app.nested provider shadows and restores without changing separate service",
+    "original_source_path": "app/nested_provide_tests.blood",
+    "blood_defid": "7:7",
+    "listed_tier": "",
+    "actual_blood_tier": "Pure",
+    "original_blood_native_passed": 1,
+    "cached": 0,
+    "actual_generated_rust_passed": 1,
+    "rust_test_name": "b2r_test_6",
+    "independent_assertion_static_audit_sha256": "0988a7f1bbfe803c6d166f59ad108c1906d601a4c4e725d3fa6ab5ddac7c081c",
+    "implicit_assertion_service_retained": true,
+    "receipt_sha256": "6d1001c602b1028504fbbcf85b2815a5dc76dca68dd68e8a167124294626c1e9",
+    "all_eight_phases_exit0_guard_none": true,
+    "host_application_ffi_executed": false,
+    "all_generated_rust_unedited": true
+  },
+  "strict_whitespace_apply_check_succeeded": true
+}

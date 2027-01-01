@@ -156,11 +156,24 @@ all global identities/Calls were independently checked, the other 460
 are not claimed unused. The prior stricter two-global-row v4 refusal
 was retained before a narrow v5 root-cone gate.
 
-This does not unblock the original nested/effectful/bundle/FFI entry
-automatically. A source-only next nested pure provider plan is
-documented separately; no new nested runtime/host claim yet. The
-original main's actual 12 Provide scopes, 8 exported ProvideCheck rows,
-and missing provider contracts remain a wider problem. The prior exact
+The next [nested local-provider v6 experiment](../consumer/local-provide/LOCAL_PROVIDE_V6_REPRODUCTION.md)
+actually checked the three stateless scalar providers and the root
+(4/4), including six exact per-occurrence provider bindings, nested
+Count shadowing/restoration, and unchanged outer Stable service.
+The official native emitter was checked and built (478 definitions,
+zero diagnostics), and the unedited generated Rust preserved the
+actual copy ownership and checked trapping arithmetic. It refused
+all ten deliberately mutated actual reports without writing Rust.
+The original authored pure Blood fixture (scalar result 172717) and
+generated authored Rust each ran and passed 1/1, uncached original,
+no process or host; the 464 global Link rows are not the four-product
+root cone. v5's actual nested refusal and prior v6 first type-check
+diagnostics remain historical observations.
+
+This does not unblock the original effectful/bundle/FFI entry
+automatically. The original main's actual 12 Provide scopes, 8
+exported ProvideCheck rows, and missing provider contracts remain
+a wider problem. The prior exact
 four-bounded-group source plan identified 26 local files and one separate
 locked crypto source location (not yet selectable as a local source).
 
