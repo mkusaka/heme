@@ -26,7 +26,8 @@ pub struct SourceOrigin {pub file:str,pub start:u64,pub size:u64}
 priv struct FileDigest {rel:str,sha256:str}
 
 pub fn sha_text(text:str) -> str {
-    std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(text).view_of()))
+    // `str` is a valid borrowed UTF-8 byte slice here; do not copy the entire report into a Vec.
+    std.enc.hex_32(std.crypto.sha256(text))
 }
 pub fn digest_hex(s:str) -> bool {
     if s.len()!=64 {return false}
@@ -95,32 +96,71 @@ pub fn workspace_digest(root:str) -> Option<str> needs {std.sys.Fs} {
 priv fn plus(v:Option<u64>, n:u64) -> Option<u64> {
     if v is .Some(a) {.Some(a+n)} else {.None}
 }
-priv fn shift_field(f:heme_b2r_wire.Field,t:u64,e:u64) -> heme_b2r_wire.Field {
+priv fn shift_field(f:heme_b2r_wire.Field,t:u64,e:u64,b:u64) -> heme_b2r_wire.Field {
     let row=f.clone()
     row.ty+=t;row.default_value=plus(row.default_value,e)
+    if row.visibility!="" {row.start+=b;row.end+=b}
+    if row.vis_span is .Some(v) {row.vis_span=.Some(heme_b2r_wire.ByteRange{start:v.start+b,end:v.end+b})}
+    row
+}
+priv fn shift_decl(x:heme_b2r_wire.Decl,id:u64,member:u64,t:u64,e:u64,b:u64) -> heme_b2r_wire.Decl {
+    let row=x.clone()
+    row.id+=id;row.start+=b;row.end+=b
+    row.root=plus(row.root,e);row.ret=plus(row.ret,t)
+    if row.visibility!="" || row.name_start is .Some(_) {row.head+=b}
+    row.name_start=plus(row.name_start,b);row.name_end=plus(row.name_end,b)
+    for i in 0..row.budget_args.len() {row.budget_args[i].value+=e}
+    row.fails_types=[v+t for v in x.fails_types]
+    if row.needs_types is .Some(ids) {row.needs_types=.Some([v+t for v in ids])}
+    for i in 0..row.params.len() {
+        row.params[i].ty+=t;row.params[i].start+=b;row.params[i].end+=b
+        row.params[i].default_value=plus(row.params[i].default_value,e)
+    }
+    row.fields=[shift_field(f,t,e,b) for f in x.fields]
+    for i in 0..row.variants.len() {
+        row.variants[i].fields=[shift_field(f,t,e,b) for f in x.variants[i].fields]
+        if row.variants[i].visibility!="" {row.variants[i].start+=b;row.variants[i].end+=b}
+        if row.variants[i].vis_span is .Some(v) {row.variants[i].vis_span=.Some(heme_b2r_wire.ByteRange{start:v.start+b,end:v.end+b})}
+    }
+    for i in 0..row.generic_params.len() {
+        row.generic_params[i].start+=b;row.generic_params[i].end+=b
+        row.generic_params[i].bounds=[v+t for v in x.generic_params[i].bounds]
+        row.generic_params[i].relaxed=[v+t for v in x.generic_params[i].relaxed]
+        row.generic_params[i].default_type=plus(row.generic_params[i].default_type,t)
+    }
+    for i in 0..row.contracts.len() {row.contracts[i].condition+=e}
+    row.member_ids=[v+member for v in x.member_ids]
+    row.trait_ty=plus(row.trait_ty,t);row.for_ty=plus(row.for_ty,t)
+    row.service_default_layer=plus(row.service_default_layer,t)
+    row.layer_services=[v+t for v in x.layer_services]
+    row.bundle_types=[v+t for v in x.bundle_types]
+    if row.layer_forward is .Some(q) {row.layer_forward=.Some(heme_b2r_wire.ByteRange{start:q.start+b,end:q.end+b})}
+    if row.extern_binding is .Some(q) {
+        let v=q.clone();v.attr_lo=plus(v.attr_lo,b)
+        row.extern_binding=.Some(v)
+    }
     row
 }
 pub fn merge_surface(mut dst:heme_b2r_wire.SurfaceReport, src:heme_b2r_wire.SurfaceReport) {
     let d=dst.declarations.len()
+    let m=dst.members.len()
     let e=dst.expressions.len()
     let t=dst.types.len()
     let p=dst.patterns.len()
     let b=dst.source_bytes
-    for x in src.declarations {
-        let row=x.clone()
-        row.id+=d;row.start+=b;row.end+=b
-        row.root=plus(row.root,e);row.ret=plus(row.ret,t)
-        for i in 0..row.budget_args.len() {row.budget_args[i].value+=e}
-        row.fails_types=[v+t for v in x.fails_types]
-        for i in 0..row.params.len() {
-            row.params[i].ty+=t;row.params[i].start+=b;row.params[i].end+=b
-            row.params[i].default_value=plus(row.params[i].default_value,e)
-        }
-        row.fields=[shift_field(f,t,e) for f in x.fields]
-        for i in 0..row.variants.len() {
-            row.variants[i].fields=[shift_field(f,t,e) for f in x.variants[i].fields]
-        }
-        dst.declarations.push(row)
+    for x in src.declarations {dst.declarations.push(shift_decl(x,d,m,t,e,b))}
+    for x in src.members {dst.members.push(shift_decl(x,m,m,t,e,b))}
+    for n in src.namespace_spans {
+        let row=n.clone();row.start+=b;row.end+=b;dst.namespace_spans.push(row)
+    }
+    for x in src.stage_declarations {
+        let row=x.clone();row.id+=d;row.start+=b;row.end+=b;row.head+=b
+        row.name_start=plus(row.name_start,b);row.name_end=plus(row.name_end,b)
+        dst.stage_declarations.push(row)
+    }
+    for x in src.stage_calls {
+        let row=x.clone();row.id+=e;row.head+=e;row.start+=b;row.end+=b;row.callee_start+=b;row.callee_end=plus(row.callee_end,b)
+        dst.stage_calls.push(row)
     }
     for x in src.expressions {
         let row=x.clone()

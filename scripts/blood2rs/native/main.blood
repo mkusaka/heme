@@ -4,31 +4,125 @@ priv fn wire_binder(mode:str) -> bool {mode=="move" || mode=="view" || mode=="mu
 priv fn wire_optional_id(id:Option<u64>,count:u64) -> bool {
     if id is .Some(a) {a<count}else{true}
 }
+priv fn valid_range(src:str,a:u64,b:u64) -> bool {a<=b && b<=src.len() && valid_boundary(src,a) && valid_boundary(src,b)}
+priv fn valid_field_row(s:heme_b2r_wire.SurfaceReport,f:heme_b2r_wire.Field,src:str,start:u64,end:u64) -> bool {
+    if f.ty>=s.types.len() || !wire_optional_id(f.default_value,s.expressions.len()) {return false}
+    if f.visibility!="" {
+        if !["bare","public","private"].any(|x| x==f.visibility) || f.private_field!=(f.visibility=="private") || f.start<start || f.end>end || !valid_range(src,f.start,f.end) {return false}
+        if f.vis_span is .Some(v) {if v.start<start || v.end>end || !valid_range(src,v.start,v.end) {return false}}
+    }
+    true
+}
+priv fn valid_decl(s:heme_b2r_wire.SurfaceReport,d:heme_b2r_wire.Decl,src:str,id:u64,member:bool) -> bool {
+    if d.id!=id || !valid_range(src,d.start,d.end) || member && d.canonical!="" {return false}
+    if d.visibility!="" {
+        if !["bare","public","private"].any(|x| x==d.visibility) || d.private_item!=(d.visibility=="private") || d.head<d.start || d.head>d.end || !valid_boundary(src,d.head) {return false}
+    }
+    if d.name_start is .Some(a) {
+        let b=d.name_end ?? return false
+        if a<d.start || b>d.end || a>=b || !valid_range(src,a,b) {return false}
+    } else if d.name_end is .Some(_) {return false}
+    if !wire_optional_id(d.root,s.expressions.len()) || !wire_optional_id(d.ret,s.types.len()) {return false}
+    for p in d.params {
+        if !wire_binder(p.mode) || p.ty>=s.types.len() || !wire_optional_id(p.default_value,s.expressions.len()) || p.start<d.start || p.end>d.end || !valid_range(src,p.start,p.end) {return false}
+    }
+    for f in d.fields {if !valid_field_row(s,f,src,d.start,d.end) {return false}}
+    for v in d.variants {
+        if v.visibility!="" {
+            if !["bare","public","private"].any(|x| x==v.visibility) || v.private_variant!=(v.visibility=="private") || v.start<d.start || v.end>d.end || !valid_range(src,v.start,v.end) {return false}
+            if v.vis_span is .Some(span) {if span.start<d.start || span.end>d.end || !valid_range(src,span.start,span.end) {return false}}
+        }
+        for f in v.fields {if !valid_field_row(s,f,src,d.start,d.end) {return false}}
+    }
+    // Attribute references are validated in their own per-file arena.
+    for a in d.budget_args {
+        if a.value>=s.expressions.len() {return false}
+        let v=s.expressions[a.value]
+        if v.id!=a.value || v.start<d.start || v.end>d.end || v.start>=v.end {return false}
+    }
+    if d.fails_kind!="" {
+        if d.kind!="fn" && d.kind!="sig" && d.kind!="layer" || d.fails_kind!="none" && d.fails_kind!="declared" && d.fails_kind!="forwarded" {return false}
+        if d.has_fails!=(d.fails_kind!="none") {return false}
+    }
+    if d.fails_types.len()!=0 && d.fails_kind!="declared" {return false}
+    for i in d.fails_types {if i>=s.types.len() {return false}}
+    if d.needs_types is .Some(ids) {
+        if d.kind!="fn" && d.kind!="sig" && d.kind!="layer" || d.has_needs!=(ids.len()>0) {return false}
+        for i in ids {if i>=s.types.len() {return false}}
+    }
+    if d.from_clause is .Some(names) {
+        if d.kind!="fn" && d.kind!="sig" {return false}
+        for n in names {if n=="" {return false}}
+    }
+    if d.generic_params.len()!=0 && d.generic_count!=d.generic_params.len() {return false}
+    for g in d.generic_params {
+        if g.name=="" || g.start<d.start || g.end>d.end || !valid_range(src,g.start,g.end) || !wire_optional_id(g.default_type,s.types.len()) {return false}
+        for i in g.bounds {if i>=s.types.len() {return false}}
+        for i in g.relaxed {if i>=s.types.len() {return false}}
+    }
+    if d.contracts.len()!=0 && !d.has_contracts {return false}
+    for c in d.contracts {
+        if c.condition>=s.expressions.len() {return false}
+        let v=s.expressions[c.condition]
+        if v.start<d.start || v.end>d.end {return false}
+    }
+    if d.member_ids.len()!=0 && !["trait","impl","service","layer"].any(|x| x==d.kind) {return false}
+    for i in d.member_ids {
+        if i>=s.members.len() {return false}
+        let m=s.members[i]
+        if m.start<d.start || m.end>d.end {return false}
+    }
+    if !wire_optional_id(d.trait_ty,s.types.len()) || !wire_optional_id(d.for_ty,s.types.len()) || !wire_optional_id(d.service_default_layer,s.types.len()) {return false}
+    if (d.trait_ty is .Some(_) || d.for_ty is .Some(_)) && d.kind!="impl" && d.kind!="derived_impl" {return false}
+    if (d.service_shareable || d.service_default_layer is .Some(_)) && d.kind!="service" {return false}
+    if (d.layer_services.len()!=0 || d.layer_forward is .Some(_)) && d.kind!="layer" {return false}
+    for i in d.layer_services {if i>=s.types.len() {return false}}
+    if d.layer_forward is .Some(f) {if f.start<d.start || f.end>d.end || !valid_range(src,f.start,f.end) {return false}}
+    if d.bundle_types.len()!=0 && d.kind!="bundle" {return false}
+    for i in d.bundle_types {if i>=s.types.len() {return false}}
+    if d.cleanup_kind!="" && (d.kind!="cleanup" || d.cleanup_kind!="always" && d.cleanup_kind!="onfail") {return false}
+    if d.extern_binding is .Some(ext) {
+        if d.kind!="sig" || ext.symbol=="" {return false}
+        if ext.attr_lo is .Some(i) {if i<d.start || i>d.end || !valid_boundary(src,i) {return false}}
+    }
+    if d.intrinsic_name is .Some(name) {if d.kind!="sig" || name=="" {return false}}
+    true
+}
 priv fn valid_surface(s:heme_b2r_wire.SurfaceReport,src:str) -> bool {
     if s.file=="" || s.declarations.len()==0 {return false}
+    let referenced=Set.new<u64>()
     for i in 0..s.declarations.len() {
         let d=s.declarations[i]
-        if d.id!=i || d.start>d.end || d.end>s.source_bytes || !valid_boundary(src,d.start) || !valid_boundary(src,d.end) {return false}
-        // Check all actual attribute references while still in their own
-        // per-file arena, before any workspace ID offset can be applied.
-        for a in d.budget_args {
-            if a.value>=s.expressions.len() {return false}
-            let v=s.expressions[a.value]
-            if v.id!=a.value || v.start<d.start || v.end>d.end || v.start>=v.end {return false}
-        }
-        // The new optional rows carry actual source-written failure types.
-        // Legacy empty fails_kind cannot activate failure lowering; it may
-        // still be audited so old unsupported declarations are not hidden.
-        if d.fails_kind!="" {
-            if d.kind!="fn" || d.fails_kind!="none" && d.fails_kind!="declared" && d.fails_kind!="forwarded" {return false}
-            if d.has_fails!=(d.fails_kind!="none") {return false}
-        }
-        if d.fails_types.len()!=0 && d.fails_kind!="declared" {return false}
-        for id in d.fails_types {if id>=s.types.len() {return false}}
+        if !valid_decl(s,d,src,i,false) {return false}
+        for m in d.member_ids {if !referenced.insert(m) {return false}}
+    }
+    for i in 0..s.members.len() {
+        let d=s.members[i]
+        if !valid_decl(s,d,src,i,true) || d.member_ids.len()!=0 || !referenced.contains(i) {return false}
+    }
+    if referenced.len()!=s.members.len() {return false}
+    if s.stage_declarations.len()!=0 && s.stage_declarations.len()!=s.declarations.len() {return false}
+    for i in 0..s.stage_declarations.len() {
+        let a=s.stage_declarations[i]
+        let b=s.declarations[i]
+        if a.id!=i || a.start!=b.start || a.end!=b.end || !valid_range(src,a.start,a.end) {return false}
+    }
+    for n in s.namespace_spans {if !valid_range(src,n.start,n.end) {return false}}
+    for a in s.stage_calls {
+        if a.id>=s.expressions.len() || a.head>=s.expressions.len() || a.start!=s.expressions[a.id].start || a.end!=s.expressions[a.id].end || !valid_range(src,a.start,a.end) || a.callee_start<a.start || a.callee_start>a.end {return false}
+        if a.callee_end is .Some(end) {if end<a.callee_start || end>a.end || !valid_range(src,a.callee_start,end) {return false}}
     }
     for i in 0..s.expressions.len() {
         let d=s.expressions[i]
         if d.id!=i || d.start>d.end || d.end>s.source_bytes || !valid_boundary(src,d.start) || !valid_boundary(src,d.end) {return false}
+        if d.kind=="provide" {
+            if d.children.len()!=d.modes.len()+1 {return false}
+            for m in d.modes {if !wire_binder(m) {return false}}
+            for child in d.children {if child>=s.expressions.len() {return false}}
+        }
+        if d.kind=="defer" || d.kind=="errdefer" {
+            if d.children.len()!=2 || d.children[0]>=s.expressions.len() || d.children[1]>=s.expressions.len() {return false}
+        }
         if d.kind=="try" || d.kind=="tryresult" || d.kind=="fail" || d.kind=="propagate" || d.kind=="closure" {
             if d.children.len()!=1 || d.children[0]>=s.expressions.len() {return false}
         }
@@ -59,6 +153,11 @@ priv fn valid_surface(s:heme_b2r_wire.SurfaceReport,src:str) -> bool {
 priv fn surface_of(text:str,src:str) -> Option<heme_b2r_wire.SurfaceReport> {
     let syntax=(try std.json.decode<heme_b2r_wire.SurfaceReport>(text)).ok() ?? return .None
     if syntax.version!=1 || !valid_surface(syntax,src) || syntax.source_bytes!=src.len() || syntax.source_sha256!=sha_text(src) {return .None}
+    for i in 0..syntax.members.len() {
+        syntax.members[i].origin_file=syntax.file.clone()
+        syntax.members[i].origin_start=syntax.members[i].start
+        syntax.members[i].origin_end=syntax.members[i].end
+    }
     // The older compiler projection does not include field attributes. For
     // new structural derives, refuse any extra attribute marker inside the
     // authenticated declaration span. This conservative guard may refuse
@@ -76,7 +175,15 @@ priv fn surface_of(text:str,src:str) -> Option<heme_b2r_wire.SurfaceReport> {
     }
     .Some(syntax)
 }
-priv fn write_result(output:str, result:Output, origins:Vec<SourceOrigin>) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
+priv fn write_result(output:str, result:Output, origins:Vec<SourceOrigin>,allow_abstract:bool=false) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
+    if result.abstract_template_declarations.len()!=0 && !allow_abstract {
+        std.sys.Stdio.eprintln("abstract template provider unverified; ordinary emission refused")
+        return 1u8
+    }
+    if allow_abstract && (result.abstract_template_declarations.len()==0 || std.text.contains(result.rust,"\n#[test]\n")) {
+        std.sys.Stdio.eprintln("abstract emission requires source API roots only; concrete tests/provider execution refused")
+        return 1u8
+    }
     if result.diagnostics.len()!=0 || result.emitted.len()==0 {
         for d in result.diagnostics {
             let location="${d.start}-${d.end}"
@@ -101,11 +208,35 @@ priv fn write_result(output:str, result:Output, origins:Vec<SourceOrigin>) -> u8
         std.sys.Stdio.eprintln("output write refused")
         return 2u8
     }
-    std.sys.Stdio.eprintln("emitted ${result.emitted.len()} checked declarations")
+    if allow_abstract {
+        std.sys.Stdio.eprintln("emitted ${result.emitted.len()} declarations including ${result.abstract_template_declarations.len()} abstract service APIs; concrete providers unverified")
+    }else{std.sys.Stdio.eprintln("emitted ${result.emitted.len()} checked declarations")}
     if result.runtime_crates.len()!=0 {
         std.sys.Stdio.eprintln("requires pinned Heme runtime crates: ${std.json.encode(result.runtime_crates)}")
     }
     0u8
+}
+/// The current native std whole-file reader caps its backed initial hint
+/// at 256 MiB and doubles a filled Bytes buffer. into_str retains that
+/// capacity. For a bounded regular-file metadata hint, pre-size the same
+/// read_into buffer to the indicated length plus one EOF probe byte.
+/// Metadata is NOT source identity or a read limit: the official reader
+/// still opens the path, reads through EOF, and fully validates UTF-8.
+/// The caller retains every original source/report hash and identity check.
+/// Stat failure, a non-file (including a link), small or larger hints use
+/// the exact legacy read_text path. A racing file may still need growth;
+/// no byte-count acceptance or universal allocation guarantee is inferred.
+/// This private reader is used only by this CLI under std.sys.Host,
+/// which provides the pinned SystemFs layer for both read routes.
+priv fn read_facts_text_hint(path:str) -> str needs {std.sys.Fs} fails {std.sys.IoError,std.Malformed} {
+    let meta=(try std.sys.Fs.stat(path)).ok()
+    if meta is .Some(st) && st.kind is .File && st.len>268435456u64 && st.len<=536870912u64 {
+        let b=std.bytes.Bytes.with_capacity(st.len+1u64)
+        std.sys.Fs.read_into(path,mut b)?
+        std.bytes.Bytes.into_str(move b)?
+    } else {
+        std.sys.Fs.read_text(path)?
+    }
 }
 priv fn invalid(msg:str) -> u8 needs {std.sys.Stdio} {
     std.sys.Stdio.eprintln(msg)
@@ -132,6 +263,9 @@ priv struct AuditReport {
     emitted:Vec<str>
     diagnostics:Vec<AuditDiagnostic>
     emission_ok:bool
+    abstract_emission_ok:bool=false
+    abstract_template_declarations:Vec<str>=[]
+    heap_counter_tests:Vec<str>=[]
     rust_verified:bool=false
     runtime_crates:Vec<str>=[]
     test_budgets:Vec<TestBudget>=[]
@@ -149,11 +283,12 @@ priv fn audit_diag(d:Diagnostic,origins:Vec<SourceOrigin>) -> AuditDiagnostic {
 }
 priv fn write_audit(path:str,work:str,semantic_reader:str,syntax_reader:str,files:u64,total:u64,roots:Vec<str>,result:Output,origins:Vec<SourceOrigin>) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
     if (try std.sys.Fs.stat(path)).is_ok() {return invalid("audit report exists; choose a new path")}
-    let okay=result.diagnostics.len()==0 && result.emitted.len()!=0
+    let abstract_ok=result.diagnostics.len()==0 && result.emitted.len()!=0
+    let okay=abstract_ok && result.abstract_template_declarations.len()==0
     let report=AuditReport{
         workspace_sha256:work.clone(),semantic_exporter_sha256:semantic_reader.clone(),syntax_exporter_sha256:syntax_reader.clone(),source_files:files,all_declarations:total
         requested_roots:roots.clone(),selected:result.selected.clone(),emitted:result.emitted.clone()
-        diagnostics:[audit_diag(d,origins) for d in result.diagnostics],emission_ok:okay,runtime_crates:result.runtime_crates.clone(),test_budgets:result.test_budgets.clone()
+        diagnostics:[audit_diag(d,origins) for d in result.diagnostics],emission_ok:okay,abstract_emission_ok:abstract_ok && result.abstract_template_declarations.len()!=0,abstract_template_declarations:result.abstract_template_declarations.clone(),heap_counter_tests:result.heap_counter_tests.clone(),runtime_crates:result.runtime_crates.clone(),test_budgets:result.test_budgets.clone()
     }
     if !(try std.sys.Fs.write_atomic(path,"${std.json.encode(report)}\n")).is_ok() {return invalid("audit report write refused")}
     std.sys.Stdio.eprintln("audited ${report.selected.len()} selected, ${report.emitted.len()} emitted, ${report.diagnostics.len()} diagnostics; no Rust written")
@@ -161,6 +296,7 @@ priv fn write_audit(path:str,work:str,semantic_reader:str,syntax_reader:str,file
 }
 priv fn run_manifest(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
     let audit=args.len()>0 && args[0]=="--audit"
+    let allow_abstract=args.len()>0 && args[0]=="--abstract-manifest"
     if args.len()<3 || !audit && args.len()<4 {
         return invalid("usage: --manifest <manifest.json> <new-output.rs> <root> [root ...], or --audit <manifest.json> <new-report.json> [root ...]")
     }
@@ -189,36 +325,42 @@ priv fn run_manifest(args:Vec<str>) -> u8 needs {std.sys.Fs,std.sys.Stdio} {
         let _=paths.insert(f.relative.clone())
         let src=std.sys.Fs.read_text(f.source) ?? return invalid("cannot read source ${f.relative}")
         let st=std.sys.Fs.read_text(f.syntax) ?? return invalid("cannot read syntax ${f.relative}")
-        let ft=std.sys.Fs.read_text(f.facts) ?? return invalid("cannot read facts ${f.relative}")
+        let ft=read_facts_text_hint(f.facts) ?? return invalid("cannot read facts ${f.relative}")
         if sha_text(st)!=f.syntax_sha256 || sha_text(ft)!=f.facts_sha256 {return invalid("report hashes mismatch ${f.relative}")}
         let one=surface_of(st,src) ?? return invalid("syntax/source identity mismatch ${f.relative}")
         if one.file!=f.relative {return invalid("surface path mismatch ${f.relative}")}
-        let facts=(try std.json.decode<std.json.Value>(ft)).ok() ?? return invalid("facts JSON refused ${f.relative}")
-        canonicalize_surface(mut one,facts)
-        if !append_semantics(facts,one,src,syntax.source_bytes,mut sem) {return invalid("facts identity mismatch ${f.relative}")}
+        match import_facts_text(ft,mut one,src,syntax.source_bytes,mut sem) {
+            .JsonRefused=>return invalid("facts JSON refused ${f.relative}"),
+            .IdentityRefused=>return invalid("facts identity mismatch ${f.relative}"),
+            .Accepted=>{},
+        }
         origins.push(SourceOrigin{file:f.relative.clone(),start:syntax.source_bytes,size:src.len()})
         merge_surface(mut syntax,one)
     }
-    if sem.count==0 || sem.callers.len()==0 {return invalid("workspace contains no checked bodies")}
+    if sem.count==0 || sem.callers.len()==0 && !(allow_abstract && sem.open_templates.len()>0) {return invalid("workspace contains no checked bodies")}
     let roots:Vec<str>=if audit && args.len()==3 {all_root_ids(syntax)}else{[args[i].clone() for i in 3..args.len()]}
     let total=syntax.declarations.len()
     let result=emit_rust(syntax,sem,roots)
     if workspace_digest(manifest.workspace_root)!=.Some(manifest.workspace_sha256.clone()) {return invalid("workspace changed during generation")}
     if audit {return write_audit(args[2],manifest.workspace_sha256,sem_reader,syn_reader,manifest.files.len(),total,roots,result,origins)}
-    write_result(args[2],result,origins)
+    write_result(args[2],result,origins,allow_abstract)
 }
 priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    if args.len()>0 && (args[0]=="--manifest" || args[0]=="--audit") {return run_manifest(args)}
+    if args.len()>0 && (args[0]=="--manifest" || args[0]=="--audit" || args[0]=="--abstract-manifest") {return run_manifest(args)}
     if args.len()<5 {
         return invalid("usage: blood2rs-native <source.blood> <syntax.json> <facts.json> <new-output.rs> <root> [root ...]")
     }
     let src=std.sys.Fs.read_text(args[0]) ?? return invalid("cannot read source")
     let syntax_text=std.sys.Fs.read_text(args[1]) ?? return invalid("cannot read syntax")
-    let facts_text=std.sys.Fs.read_text(args[2]) ?? return invalid("cannot read facts")
+    let facts_text=read_facts_text_hint(args[2]) ?? return invalid("cannot read facts")
     let syntax=surface_of(syntax_text,src) ?? return invalid("syntax/source identity mismatch")
-    let facts=(try std.json.decode<std.json.Value>(facts_text)).ok() ?? return invalid("facts JSON refused")
-    canonicalize_surface(mut syntax,facts)
-    let sem=read_semantics(facts,syntax,src) ?? return invalid("facts schema/source identity mismatch or empty facts")
+    let sem=SemanticIndex{}
+    match import_facts_text(facts_text,mut syntax,src,0u64,mut sem) {
+        .JsonRefused=>return invalid("facts JSON refused"),
+        .IdentityRefused=>return invalid("facts schema/source identity mismatch or empty facts"),
+        .Accepted=>{},
+    }
+    if sem.count==0 || sem.callers.len()==0 {return invalid("facts schema/source identity mismatch or empty facts")}
     let origins:Vec<SourceOrigin>=[SourceOrigin{file:syntax.file.clone(),start:0,size:src.len()}]
     let roots:Vec<str>=[args[i].clone() for i in 4..args.len()]
     let result=emit_rust(syntax,sem,roots)

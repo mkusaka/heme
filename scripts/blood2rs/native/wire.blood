@@ -43,6 +43,12 @@ pub struct Field {
     pub default_value: Option<u64> = .None
     pub private_field: bool = false
     pub doc_lines: Vec<str> = []
+    pub visibility: str = ""
+    pub has_attrs: bool = false
+    pub start: u64 = 0
+    pub end: u64 = 0
+    /// None denotes positional tuple-variant or synthetic fields, not an inferred tuple proof.
+    pub vis_span: Option<ByteRange> = .None
 }
 
 @derive(std.Json)
@@ -50,6 +56,12 @@ pub struct Variant {
     pub name: str
     pub fields: Vec<Field>
     pub doc_lines: Vec<str> = []
+    pub private_variant: bool = false
+    pub visibility: str = ""
+    pub has_attrs: bool = false
+    pub start: u64 = 0
+    pub end: u64 = 0
+    pub vis_span: Option<ByteRange> = .None
 }
 
 /// Actual parser attribute key and source expression arena ID.
@@ -57,6 +69,41 @@ pub struct Variant {
 pub struct BudgetArgument {
     pub key: str
     pub value: u64
+}
+
+/// Actual parser source span, never reconstructed from spelling.
+@derive(std.Json)
+pub struct ByteRange {
+    pub start: u64
+    pub end: u64
+}
+
+/// Written generic binder. Bounds/default are original type-arena IDs, not checked traits.
+@derive(std.Json)
+pub struct GenericParam {
+    pub name: str
+    pub bounds: Vec<u64>
+    pub relaxed: Vec<u64>
+    pub default_type: Option<u64> = .None
+    pub start: u64
+    pub end: u64
+}
+
+/// A written requires/ensures clause, not a proof or a successfully checked contract.
+@derive(std.Json)
+pub struct ContractSpec {
+    pub promise: bool
+    pub condition: u64
+}
+
+/// The original compiler parser's raw foreign symbol metadata. This does not grant authority
+/// to call it or claim ABI, ownership, provider resolution, or a safe Rust host implementation.
+@derive(std.Json)
+pub struct ExternSpec {
+    pub symbol: str
+    pub variadic_from: Option<u64> = .None
+    pub ptr_params: u64
+    pub attr_lo: Option<u64> = .None
 }
 
 @derive(std.Json)
@@ -92,6 +139,28 @@ pub struct Decl {
     pub fails_types: Vec<u64> = []
     pub has_contracts: bool = false
     pub linear: bool = false
+    /// Raw parser annotations. None means no written clause; Some(empty) is distinct.
+    pub needs_types: Option<Vec<u64>> = .None
+    pub from_clause: Option<Vec<str>> = .None
+    pub visibility: str = ""
+    pub head: u64 = 0
+    pub name_start: Option<u64> = .None
+    pub name_end: Option<u64> = .None
+    pub has_param_attrs: bool = false
+    pub generic_params: Vec<GenericParam> = []
+    pub contracts: Vec<ContractSpec> = []
+    /// These ids index SurfaceReport.members, NOT the top-level declarations.
+    pub member_ids: Vec<u64> = []
+    pub trait_ty: Option<u64> = .None
+    pub for_ty: Option<u64> = .None
+    pub service_shareable: bool = false
+    pub service_default_layer: Option<u64> = .None
+    pub layer_services: Vec<u64> = []
+    pub layer_forward: Option<ByteRange> = .None
+    pub bundle_types: Vec<u64> = []
+    pub cleanup_kind: str = ""
+    pub extern_binding: Option<ExternSpec> = .None
+    pub intrinsic_name: Option<str> = .None
 }
 
 @derive(std.Json)
@@ -180,6 +249,48 @@ pub struct PatRow {
     pub braced: bool = false
 }
 
+/// Exact parser namespace directive, including the keyword and consumed semicolon.
+/// Unlike text matching this also retains multi-line and escaped directives.
+@derive(std.Json)
+pub struct StageNamespaceSpan {
+    pub ns: str
+    pub start: u64
+    pub end: u64
+}
+
+/// Top-level raw SurfaceItem classification for source-preserving staging, independent of
+/// whether the Rust emitter supports it. All ranges come from the actual parser.
+/// An unnamed declaration has no name range (never a fabricated 0..0 token).
+@derive(std.Json)
+pub struct StageDecl {
+    pub id: u64
+    pub kind: str
+    pub name: str
+    pub ns: str
+    pub canonical: str
+    pub start: u64
+    pub end: u64
+    pub head: u64
+    pub name_start: Option<u64> = .None
+    pub name_end: Option<u64> = .None
+    pub private_item: bool
+    pub is_prop: bool = false
+}
+
+/// Syntactic calls only: a call's callee, or a dot call's receiver, is the expression
+/// arena id `head`. Dot calls end the callee range at the parser's member_hi, before
+/// type arguments. Unavailable markers stay absent; no text or binding is reconstructed.
+@derive(std.Json)
+pub struct StageCall {
+    pub id: u64
+    pub kind: str
+    pub head: u64
+    pub start: u64
+    pub end: u64
+    pub callee_start: u64
+    pub callee_end: Option<u64> = .None
+}
+
 @derive(std.Json)
 pub struct SurfaceReport {
     pub version: u64 = 1
@@ -190,4 +301,11 @@ pub struct SurfaceReport {
     pub expressions: Vec<ExprRow>
     pub types: Vec<TypeRow>
     pub patterns: Vec<PatRow>
+    /// Empty lists in legacy reports. A consumer requires reader provenance first.
+    pub namespace_spans: Vec<StageNamespaceSpan> = []
+    pub stage_declarations: Vec<StageDecl> = []
+    pub stage_calls: Vec<StageCall> = []
+    /// Actual Surface.members arena, separate from top-level declarations. Canonical is empty
+    /// for these rows: the parser defines their owning item via member_ids, not global names.
+    pub members: Vec<Decl> = []
 }

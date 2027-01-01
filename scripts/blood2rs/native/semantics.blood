@@ -2,6 +2,7 @@
 namespace heme_b2r_native
 
 pub struct Semantic {
+    pub file: str = ""
     pub caller: str
     pub start: u64
     pub end: u64
@@ -12,6 +13,9 @@ pub struct Semantic {
     pub callee: str
     pub callee_kind: str = ""
     pub slot: Option<u64> = .None
+    pub member: Option<u64> = .None
+    pub definition: str = ""
+    pub operation: Option<u64> = .None
     pub expr_id: Option<u64> = .None
     pub value_id: Option<u64> = .None
     pub value_body: Option<u64> = .None
@@ -21,11 +25,19 @@ pub struct Semantic {
     pub arg_locals: Vec<Option<u64>> = []
     pub arg_temps: Vec<Option<u64>> = []
     pub arg_places: Vec<Option<u64>> = []
+    pub arg_uses: Vec<Option<u64>> = []
+    pub arg_lent: Vec<Option<bool>> = []
+    pub arg_transient: Vec<Option<bool>> = []
+    pub arg_changes: Vec<Option<u64>> = []
     pub result_temp: Option<u64> = .None
     pub target_local: Option<u64> = .None
+    pub target_place: Option<u64> = .None
     /// Actual compiler call failure set. None means absent/unresolved, not no failures.
     pub fail_types: Option<Vec<str>> = .None
     pub intrinsic: str
+    pub intrinsic_deterministic:Option<bool>=.None
+    pub intrinsic_total:Option<bool>=.None
+    pub traps:Option<bool>=.None
     pub status: str
     pub modes: Vec<str> = []
     pub arg_count: Option<u64> = .None
@@ -59,18 +71,43 @@ pub struct SemanticIndex {
     pub count: u64 = 0
     pub targets: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
     pub contract_types: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
+    pub contract_slots: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
     pub closure_locals: Map<str,Vec<LocalFact>> = Map.new<str,Vec<LocalFact>>()
+    /// Present only in the explicit compiler Contract projection. Old v23
+    /// reports never synthesize service, effect or returned-view authority.
+    pub headers: Map<str,HeaderReceipt> = Map.new<str,HeaderReceipt>()
+    /// Actual complete closed root CFG edges; open templates are not promoted.
+    pub effect_terms: Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
+    pub place_graphs: Map<str,NativePlaceGraph> = Map.new<str,NativePlaceGraph>()
+    /// Actual closed lifetime ownership, retained only for source view returns.
+    pub view_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
+    /// Only exact solved-concrete ordinary local text loan candidates.
+    pub local_text_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
+    /// Separate exact ordinary authority for an immediate holderless view.
+    pub transient_text_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
+    pub transient_typed_effects:Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
+    pub nominal_headers: Map<str,NominalHeader> = Map.new<str,NominalHeader>()
+    pub enum_default_source_literals: Set<str> = Set.new<str>()
+    pub scalar_const_source_tokens: Set<str> = Set.new<str>()
+    pub scalar_const_checked_bodies: Set<str> = Set.new<str>()
+    /// Open templates are never members of callers/closed Access.
+    pub open_templates: Map<str,OpenTemplateReceipt> = Map.new<str,OpenTemplateReceipt>()
+    pub template_effects: Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
+    pub active_template: str = ""
+
 }
+/// Borrow the existing JSON field (last duplicate key wins exactly as Value.get).
+/// Only result strings that escape the input tree are copied; tables are not cloned.
 pub fn jstr(v: std.json.Value, key: str) -> str {
-    let item = (try v.get(key)).ok() ?? return ""
+    let item = v.get_view(key) ?? return ""
     item.as_str() ?? ""
 }
 priv fn jtext(v:std.json.Value,key:str) -> Option<str> {
-    let item=(try v.get(key)).ok() ?? return .None
+    let item=v.get_view(key) ?? return .None
     item.as_str()
 }
 pub fn jnum(v: std.json.Value, key: str) -> Option<u64> {
-    let item = (try v.get(key)).ok() ?? return .None
+    let item = v.get_view(key) ?? return .None
     item.as_u64()
 }
 pub fn valid_boundary(src:str, at:u64) -> bool {
@@ -84,7 +121,7 @@ priv fn valid_body(caller:str, body:str) -> bool {
     true
 }
 priv fn exact_failures(item:std.json.Value) -> Option<Vec<str>> {
-    let raw=(try item.get("fails")).ok() ?? return .None
+    let raw=item.get_view("fails") ?? return .None
     let .List {items}=raw else {return .None}
     let out:Vec<str>=[]
     for entry in items.view_of() {
@@ -94,45 +131,128 @@ priv fn exact_failures(item:std.json.Value) -> Option<Vec<str>> {
     }
     .Some(out)
 }
-priv fn load_rows(doc: std.json.Value, key: str, file: str, src:str, bias:u64, mut ix: SemanticIndex) -> bool {
-    let v = (try doc.get(key)).ok() ?? return false
+priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:SemanticIndex,template_owner:str="") -> bool {
+    let a = jnum(item, "start") ?? return false
+    let b = jnum(item, "end") ?? return false
+    if jstr(item,"file") != file || a>=b || b>src.len() || !valid_boundary(src,a) || !valid_boundary(src,b) { return false }
+    let who = jstr(item,"caller")
+    if who=="" {return false}
+    let phase = if key=="calls" {"checked"} else {jstr(item,"phase")}
+    let kind = if key=="calls" {"legacy_call"} else {jstr(item,"kind")}
+    let ty = if key=="calls" {jstr(item,"result")} else {jstr(item,"ty")}
+    let status=if key=="calls" {"exact"} else {jstr(item,"status")}
+    let body=if key=="calls" {"legacy"} else {jstr(item,"body")}
+    if kind=="" || status!="exact" && status!="no_graph_op" && status!="non_value" && status!="type_unavailable" {return false}
+    if template_owner!="" {
+        if key!="expressions" || who!=template_owner || phase!="template_checked" || body!="$who#open_template" {return false}
+    } else {
+        if phase!="typed" && phase!="checked" || key!="calls" && !valid_body(who,body) {return false}
+    }
+    if key=="calls" && (jstr(item,"callee")=="" || ty=="") {return false}
+    let modes:Vec<str>=[]
+    let releases:Vec<str>=[]
+    let arg_types:Vec<str>=[]
+    let arg_locals:Vec<Option<u64>>=[]
+    let arg_temps:Vec<Option<u64>>=[]
+    let arg_places:Vec<Option<u64>>=[]
+    let arg_uses:Vec<Option<u64>>=[]
+    let arg_lent:Vec<Option<bool>>=[]
+    let arg_transient:Vec<Option<bool>>=[]
+    let arg_changes:Vec<Option<u64>>=[]
+    let count:Option<u64>=.None
+    if item.get_view("args") is .Some(args) && args is .List{items:actual} {
+        let arg_len=actual.len()
+        count=.Some(arg_len)
+        // Capacity is an allocation hint only. Keep the exact actual count,
+        // empty List vs missing/other shape, per-position values and order.
+        if arg_len>0u64 {
+            modes.reserve(arg_len)
+            releases.reserve(arg_len)
+            arg_types.reserve(arg_len)
+            arg_locals.reserve(arg_len)
+            arg_temps.reserve(arg_len)
+            arg_places.reserve(arg_len)
+            arg_uses.reserve(arg_len)
+            arg_lent.reserve(arg_len)
+            arg_transient.reserve(arg_len)
+            arg_changes.reserve(arg_len)
+        }
+        for arg in actual.view_of() {
+            modes.push(jstr(arg,"mode"));releases.push(jstr(arg,"release"));arg_types.push(jstr(arg,"ty"))
+            arg_locals.push(jnum(arg,"local"));arg_temps.push(jnum(arg,"temp"));arg_places.push(jnum(arg,"place"));arg_uses.push(jnum(arg,"use_id"))
+            arg_lent.push(if arg.get_view("lent") is .Some(v) {v.as_bool()}else{.None});arg_transient.push(if arg.get_view("transient") is .Some(v) {v.as_bool()}else{.None});arg_changes.push(jnum(arg,"changes"))
+        }
+    }
+    let row=Semantic {
+        file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
+        callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
+        literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
+    }
+    // Only allocation capacity changes: preserve the existing bucket key,
+    // insertion order and every row.  Three is the common typed/checked
+    // source-span bucket shape, not a semantic limit.
+    let key=a+bias
+    if ix.rows.index_of_opt(key) is .Some(i) {
+        ix.rows.push_at(i,move row)
+    } else {
+        let bucket=Vec.with_capacity<Semantic>(3u64)
+        bucket.push(move row)
+        let _=ix.rows.put(key,move bucket)
+    }
+    ix.count+=1
+    true
+}
+priv fn load_rows(doc: std.json.Value, key: str, file: str, src:str, bias:u64, mut ix: SemanticIndex,template_owner:str="") -> bool {
+    let v = doc.get_view(key) ?? return false
     let .List { items } = v else { return false }
     for item in items.view_of() {
-        let a = jnum(item, "start") ?? return false
-        let b = jnum(item, "end") ?? return false
-        if jstr(item,"file") != file || a>=b || b>src.len() || !valid_boundary(src,a) || !valid_boundary(src,b) { return false }
-        let who = jstr(item,"caller")
-        if who=="" {return false}
-        let phase = if key=="calls" {"checked"} else {jstr(item,"phase")}
-        let kind = if key=="calls" {"legacy_call"} else {jstr(item,"kind")}
-        let ty = if key=="calls" {jstr(item,"result")} else {jstr(item,"ty")}
-        let status=if key=="calls" {"exact"} else {jstr(item,"status")}
-        let body=if key=="calls" {"legacy"} else {jstr(item,"body")}
-        if phase!="typed" && phase!="checked" || kind=="" || status!="exact" && status!="no_graph_op" && status!="non_value" && status!="type_unavailable" {return false}
-        if key!="calls" && !valid_body(who,body) {return false}
-        if key=="calls" && (jstr(item,"callee")=="" || ty=="") {return false}
-        let modes:Vec<str>=[]
-        let releases:Vec<str>=[]
-        let arg_types:Vec<str>=[]
-        let arg_locals:Vec<Option<u64>>=[]
-        let arg_temps:Vec<Option<u64>>=[]
-        let arg_places:Vec<Option<u64>>=[]
-        let count:Option<u64>=.None
-        if (try item.get("args")).ok() is .Some(args) && args is .List{items:actual} {
-            count=.Some(actual.len())
-            for arg in actual.view_of() {
-                modes.push(jstr(arg,"mode"));releases.push(jstr(arg,"release"));arg_types.push(jstr(arg,"ty"))
-                arg_locals.push(jnum(arg,"local"));arg_temps.push(jnum(arg,"temp"));arg_places.push(jnum(arg,"place"))
-            }
-        }
-        ix.rows.push_entry(a+bias, Semantic {
-            caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
-            callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), status, modes, releases, arg_count:count,
-            literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
-        })
-        ix.count+=1
+        if !load_row(item,key,file,src,bias,mut ix,template_owner) {return false}
     }
     true
+}
+/// Compact exact rejection predicates for detached places. This is a
+/// source-use exclusion only: it never creates ownership permission or a
+/// new place/path. Keys use the existing length-prefixed graph identity.
+priv struct DetachedExpressionRefs {
+    used_places:Set<str>=Set.new<str>()
+    invalid_args:Set<str>=Set.new<str>()
+}
+priv fn collect_detached_expr(item:std.json.Value,file:str,mut refs:DetachedExpressionRefs) {
+    if jstr(item,"file")!=file || jstr(item,"phase")!="checked" {return}
+    let key=place_graph_key(file,jstr(item,"caller"),jstr(item,"body"),"checked")
+    if jnum(item,"target_place") is .Some(place) {let _=refs.used_places.insert("$key:$place")}
+    let args=item.get_view("args") ?? {
+        let _=refs.invalid_args.insert(key)
+        return
+    }
+    if args is .List{items} {
+        for arg in items.view_of() {
+            if jnum(arg,"place") is .Some(place) {let _=refs.used_places.insert("$key:$place")}
+        }
+    } else if !(args is .Null) {let _=refs.invalid_args.insert(key)}
+}
+/// Decode every value, including shadowed duplicate keys and values after
+/// an identity failure. A malformed JSON document must still report the
+/// JSON refusal before the semantic identity refusal, as with the DOM.
+priv fn streamed_rows(c0:std.json.Cursor,key:str,file:str,src:str,bias:u64,enabled:bool,mut ix:SemanticIndex,mut refs:DetachedExpressionRefs) -> Option<bool> {
+    let c=c0
+    let kind=(try c.kind()).ok() ?? return .None
+    if !(kind is .Array) {
+        let _=(try c.decode<std.json.Value>()).ok() ?? return .None
+        return .Some(false)
+    }
+    let accepted=enabled
+    loop {
+        let next=(try c.next_elem()).ok() ?? return .None
+        let elem=next ?? break
+        let item=(try elem.decode<std.json.Value>()).ok() ?? return .None
+        if accepted {
+            if !load_row(item,key,file,src,bias,mut ix) {accepted=false}
+            else if key=="expressions" {collect_detached_expr(item,file,mut refs)}
+        }
+    }
+    if !c.at_end() {return .None}
+    .Some(accepted)
 }
 /// Never infer workspace identity from file bytes alone. The caller verifies
 /// each file/report digest and (for a workspace manifest) its provenance.
@@ -140,7 +260,7 @@ priv fn load_rows(doc: std.json.Value, key: str, file: str, src:str, bias:u64, m
 /// For an ambiguous dotted declaration use only an exactly matching checked
 /// declaration anchor, never a guessed namespace or suffix.
 pub fn canonicalize_surface(mut source:heme_b2r_wire.SurfaceReport,doc:std.json.Value) {
-    let v=(try doc.get("declarations")).ok() ?? return
+    let v=doc.get_view("declarations") ?? return
     let .List{items}=v else {return}
     for i in 0..source.declarations.len() {
         let d=source.declarations[i].clone()
@@ -161,16 +281,16 @@ pub fn canonicalize_surface(mut source:heme_b2r_wire.SurfaceReport,doc:std.json.
 }
 /// File-private items may share canonical spelling in distinct verified
 /// source files. A sibling body cannot authorize another file's claim.
-priv fn caller_identity(file:str,who:str) -> str {"${file.len()}:$file$who"}
+pub fn caller_identity(file:str,who:str) -> str {"${file.len()}:$file$who"}
 /// The reference table is optional for old checked readers. Only actual
 /// typed-slot item anchors can authorize a different physical source file.
 priv fn load_targets(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
-    let v=(try doc.get("references")).ok() ?? return true
+    let v=doc.get_view("references") ?? return true
     let .List{items}=v else {return false}
     for item in items.view_of() {
         let provenance=jstr(item,"provenance")
         if (provenance!="typed_slot" && provenance!="contract_slot") || jstr(item,"status")!="item_anchor" {continue}
-        if provenance=="contract_slot" && jstr(item,"kind")!="struct" && jstr(item,"kind")!="enum" {continue}
+        if provenance=="contract_slot" && jstr(item,"kind")!="struct" && jstr(item,"kind")!="enum" && jstr(item,"kind")!="const" {continue}
         let who=jstr(item,"caller")
         let name=jstr(item,"name")
         let kind=jstr(item,"kind")
@@ -184,6 +304,7 @@ priv fn load_targets(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
         if anchor.kind=="struct" || anchor.kind=="enum" {
             ix.contract_types.push_entry(key.clone(),anchor.clone())
         }
+        if provenance=="contract_slot" {ix.contract_slots.push_entry(key.clone(),anchor.clone())}
         if provenance=="typed_slot" {ix.targets.push_entry(key,anchor)}
     }
     true
@@ -260,8 +381,8 @@ pub fn target_anchor(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,symbol:
 /// not permission to promote typed-only rows. This validates the receipt
 /// under the trusted producer boundary.
 priv fn valid_value_checked_bodies(doc:std.json.Value,file:str,src:str) -> bool {
-    let marker_option=(try doc.get("value_checked_bodies")).ok()
-    let access_option=(try doc.get("access_body_kinds")).ok()
+    let marker_option=doc.get_view("value_checked_bodies")
+    let access_option=doc.get_view("access_body_kinds")
     if marker_option is .None && access_option is .None {return true}
     let listed=marker_option ?? return false
     let access=access_option ?? return false
@@ -280,8 +401,8 @@ priv fn valid_value_checked_bodies(doc:std.json.Value,file:str,src:str) -> bool 
         let unavailable=kind=="access_unavailable" || kind=="decode_unavailable"
         if !unavailable && kind!="value" && kind!="solved_header" && kind!="solved_intrinsic" &&
            kind!="solved_impl_ops" && kind!="solved_template" && kind!="solved_deferred" && kind!="solved_concrete" {return false}
-        let identity_raw=(try item.get("identity_match")).ok() ?? return false
-        let complete_raw=(try item.get("facts_complete")).ok() ?? return false
+        let identity_raw=item.get_view("identity_match") ?? return false
+        let complete_raw=item.get_view("facts_complete") ?? return false
         let identity=identity_raw.as_bool()
         let done=complete_raw.as_bool()
         if unavailable {
@@ -302,9 +423,9 @@ priv fn valid_value_checked_bodies(doc:std.json.Value,file:str,src:str) -> bool 
     }
     if complete.len()!=markers.len() {return false}
     if markers.len()==0 {return true}
-    let body_table=(try doc.get("checked_bodies")).ok() ?? return false
+    let body_table=doc.get_view("checked_bodies") ?? return false
     let .List {items:bodies}=body_table else {return false}
-    let decl_table=(try doc.get("declarations")).ok() ?? return false
+    let decl_table=doc.get_view("declarations") ?? return false
     let .List {items:decls}=decl_table else {return false}
     let seen=Set.new<str>()
     for marker in markers.view_of() {
@@ -314,8 +435,8 @@ priv fn valid_value_checked_bodies(doc:std.json.Value,file:str,src:str) -> bool 
         let n=0u64
         for b in bodies.view_of() {
             if jstr(b,"caller")!=who {continue}
-            let loans=(try b.get("loans")).ok() ?? return false
-            let drops=(try b.get("drops")).ok() ?? return false
+            let loans=b.get_view("loans") ?? return false
+            let drops=b.get_view("drops") ?? return false
             if !(loans is .List) || !(drops is .List) {return false}
             n+=1
         }
@@ -344,34 +465,239 @@ priv fn valid_value_checked_bodies(doc:std.json.Value,file:str,src:str) -> bool 
     }
     true
 }
-pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+/// Bind a parser-reported default to its exact original physical source
+/// token before the workspace merger rebases expression coordinates.
+/// Unsupported defaults are not added to this proof set (old refusals
+/// remain); later declaration-only admission requires the exact key.
+priv fn enum_default_source_key(file:str,a:u64,b:u64,text:str) -> str {"${file.len()}:$file:$a:$b:${text.len()}:$text"}
+pub fn checked_enum_default_source(ix:SemanticIndex,file:str,a:u64,b:u64,text:str) -> bool {
+    ix.enum_default_source_literals.contains(enum_default_source_key(file,a,b,text))
+}
+priv fn load_enum_default_sources(source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) {
+    for d in source.declarations {
+        if d.kind!="enum" {continue}
+        for v in d.variants {for f in v.fields {
+            let id=f.default_value ?? continue
+            if id>=source.expressions.len() {continue}
+            let e=source.expressions[id]
+            if e.kind!="lit" || e.start>=e.end || e.start<f.start || e.end>f.end || e.start<d.start || e.end>d.end || e.end>src.len() ||
+                !valid_boundary(src,e.start) || !valid_boundary(src,e.end) || src[e.start..e.end]!=e.text {continue}
+            ix.enum_default_source_literals.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,e.text))
+        }}
+    }
+}
+/// Exact physical source token for the narrow sibling-private const default.
+/// A parser string or a display name alone cannot authorize a new reference.
+pub fn checked_scalar_const_source(ix:SemanticIndex,file:str,a:u64,b:u64,text:str) -> bool {
+    ix.scalar_const_source_tokens.contains(enum_default_source_key(file,a,b,text))
+}
+priv fn load_scalar_const_sources(source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) {
+    for d in source.declarations {
+        if d.kind=="struct" {
+            for f in d.fields {
+                let id=f.default_value ?? continue
+                if id>=source.expressions.len() {continue}
+                let e=source.expressions[id]
+                if e.kind!="path" || e.start>=e.end || e.start<f.start || e.end>f.end ||
+                    e.start<d.start || e.end>d.end || e.end>src.len() || !valid_boundary(src,e.start) ||
+                    !valid_boundary(src,e.end) || src[e.start..e.end]!=e.name {continue}
+                ix.scalar_const_source_tokens.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,e.name))
+            }
+        } else if d.kind=="const" {
+            let id=d.root ?? continue
+            if id>=source.expressions.len() {continue}
+            let e=source.expressions[id]
+            if e.kind!="lit" || e.start>=e.end || e.start<d.start || e.end>d.end || e.end>src.len() ||
+                !valid_boundary(src,e.start) || !valid_boundary(src,e.end) || src[e.start..e.end]!=e.text {continue}
+            ix.scalar_const_source_tokens.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,e.text))
+        }
+    }
+}
+/// Scalar Const proof authority is separate from ordinary callers and
+/// from legacy checked-body rows. A checked graph/empty ownership alone
+/// cannot override an unavailable/incomplete actual Access observation.
+/// Bind the unique real Const Contract, exact same parsed declaration,
+/// both actual body anchors and one complete matching concrete Access.
+priv fn exact_scalar_const_access(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,who:str,ix:SemanticIndex) -> bool {
+    let h=ix.headers.get_view(caller_identity(source.file,who)) ?? return false
+    if h.kind!="const" || h.file!=source.file || h.caller!=who || h.generic_count!=0 || h.params.len()!=0 || h.needs.len()!=0 || h.fails.len()!=0 {return false}
+    let matches=0u64
+    for d in source.declarations {
+        if d.kind!="const" || needs_canonical(d) || full_name(d)!=who {continue}
+        if h.start>d.start || h.end!=d.end || d.start>=d.end {return false}
+        matches+=1u64
+    }
+    if matches!=1u64 {return false}
+    let access=doc.get_view("access_body_kinds") ?? return false
+    let .List{items:observations}=access else{return false}
+    let seen=0u64
+    for item in observations.view_of() {
+        if jstr(item,"caller")!=who {continue}
+        if jstr(item,"file")!=source.file || jstr(item,"body")!="$who#cfg" ||
+           jstr(item,"kind")!="solved_concrete" || jnum(item,"id_hi")!=.Some(h.id_hi) || jnum(item,"id_lo")!=.Some(h.id_lo) ||
+           header_bool(item,"identity_match")!=.Some(true) || header_bool(item,"facts_complete")!=.Some(true) {return false}
+        seen+=1u64
+    }
+    if seen!=1u64 {return false}
+    let table=doc.get_view("declarations") ?? return false
+    let .List{items:decls}=table else{return false}
+    let typed=0u64
+    let checked=0u64
+    let result=""
+    for d in decls.view_of() {
+        if jstr(d,"caller")!=who {continue}
+        let ty=jstr(d,"result")
+        if jstr(d,"file")!=source.file || jstr(d,"body")!="$who#cfg" || jstr(d,"kind")!="const" ||
+           jnum(d,"start")!=.Some(h.start) || jnum(d,"end")!=.Some(h.end) ||
+           jnum(d,"op_count")!=.Some(1u64) || jnum(d,"expression_count")!=.Some(1u64) ||
+           jnum(d,"missing_span_ops")!=.Some(0u64) || (ty!="str" && ty!="u64") || result!="" && result!=ty {return false}
+        result=ty.clone()
+        if jstr(d,"phase")=="typed" {typed+=1u64}
+        else if jstr(d,"phase")=="checked" {checked+=1u64}
+        else{return false}
+    }
+    if typed!=1u64 || checked!=1u64 {return false}
+    let ownership=doc.get_view("checked_bodies") ?? return false
+    let .List{items:bodies}=ownership else{return false}
+    let n=0u64
+    for b in bodies.view_of() {
+        if jstr(b,"caller")!=who {continue}
+        let row=(try std.json.decode<NativeOwnership>(std.json.encode(b))).ok() ?? return false
+        if row.caller!=who || row.loans.len()!=0 || row.drops.len()!=0 {return false}
+        n+=1u64
+    }
+    n==1u64
+}
+priv fn append_semantics_prefix(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
     if jnum(doc,"version")!=.Some(1u64) || jnum(doc,"schema")!=.Some(2u64) {return false}
     if jstr(doc,"compiler_sha")!="c3b7430d145ebedb7248e0b92a86780d14c8c211" {return false}
     if jstr(doc,"source_sha256")!=source.source_sha256 || jstr(doc,"source_file")!=source.file || src.len()!=source.source_bytes {return false}
+    load_enum_default_sources(source,src,bias,mut ix)
+    load_scalar_const_sources(source,src,bias,mut ix)
     if !valid_value_checked_bodies(doc,source.file,src) {return false}
-    if !load_rows(doc,"expressions",source.file,src,bias,mut ix) || !load_rows(doc,"calls",source.file,src,bias,mut ix) {return false}
-    if !load_targets(doc,source.file,mut ix) || !load_closure_locals(doc,source.file,mut ix) {return false}
-    let checked=(try doc.get("checked_bodies")).ok() ?? return false
+    true
+}
+priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex,refs:Option<DetachedExpressionRefs>) -> bool {
+    if !load_targets(doc,source.file,mut ix) || !load_closure_locals(doc,source.file,mut ix) || !load_headers(doc,source.file,src,mut ix) || !load_closed_effects(doc,source.file,src,bias,mut ix) || !load_place_graphs(doc,source.file,src,bias,mut ix,refs) || !load_nominal_headers(doc,source.file,src,mut ix) || !load_open_templates(doc,source,src,bias,mut ix) {return false}
+    let checked=doc.get_view("checked_bodies") ?? return false
     let .List { items }=checked else {return false}
     for item in items.view_of() {
         let who=jstr(item,"caller")
         if who=="" {return false}
+        let const_matches=0u64
+        for d in source.declarations {
+            if d.kind=="const" && !needs_canonical(d) && full_name(d)==who {const_matches+=1}
+        }
+        if const_matches>1 {return false}
+        if const_matches==1 && exact_scalar_const_access(doc,source,who,ix) {
+            let _=ix.scalar_const_checked_bodies.insert(caller_identity(source.file,who))
+        }
         // A compiler-generated derive/member may have its own checked body.
         // It does not authorize an unrelated source declaration. Bind only
         // exact parsed function identities in this verified source file.
         let present=false
+        let view_return=false
         for d in source.declarations {
             let name=full_name(d)
-            if (d.kind=="fn" || d.kind=="test") && !needs_canonical(d) && name==who {present=true;break}
+            if (d.kind=="fn" || d.kind=="test") && !needs_canonical(d) && name==who {
+                present=true;view_return=d.kind=="fn" && d.from_clause is .Some(_);break
+            }
         }
-        if present {let _=ix.callers.insert(caller_identity(source.file,who))}
+        if present {
+            let key=caller_identity(source.file,who)
+            let _=ix.callers.insert(key.clone())
+            retain_local_text_ownership(doc,source,who,mut ix)
+            retain_transient_typed_effects(doc,source.file,who,src,bias,mut ix)
+            if view_return && (doc.get_view("place_graphs") is .Some(_)) {
+                let ownership=(try std.json.decode<NativeOwnership>(std.json.encode(item))).ok() ?? return false
+                if ix.view_ownership.get_view(key) is .Some(_) {return false}
+                let _=ix.view_ownership.put(key,ownership)
+            }
+        }
     }
     true
+}
+pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+    if !append_semantics_prefix(doc,source,src,bias,mut ix) {return false}
+    if !load_rows(doc,"expressions",source.file,src,bias,mut ix) || !load_rows(doc,"calls",source.file,src,bias,mut ix) {return false}
+    append_semantics_tail(doc,source,src,bias,mut ix,.None)
+}
+pub enum FactsTextImport {
+    Accepted,
+    JsonRefused,
+    IdentityRefused,
+}
+/// Split only the two large top-level arrays. Bounded child cursors are
+/// validated by the pinned RFC8259 scanner and decoded with the same Json
+/// Value implementation as the old full tree. Every other field retains
+/// Value semantics, original order and all duplicate keys.
+pub fn import_facts_text(text:str,mut source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> FactsTextImport {
+    let cursor=std.json.Cursor.new(text)
+    let kind=(try cursor.kind()).ok() ?? return .JsonRefused
+    if !(kind is .Object) {
+        let doc=(try std.json.decode<std.json.Value>(text)).ok() ?? return .JsonRefused
+        canonicalize_surface(mut source,doc)
+        return if append_semantics(doc,source,src,bias,mut ix) {.Accepted}else{.IdentityRefused}
+    }
+    let expressions:Option<std.json.Cursor>=.None
+    let calls:Option<std.json.Cursor>=.None
+    let keys:buf<str>=std.buf.new<str>()
+    let values:buf<std.json.Value>=std.buf.new<std.json.Value>()
+    let refs=DetachedExpressionRefs{}
+    loop {
+        let next=(try cursor.next_field()).ok() ?? return .JsonRefused
+        let f=next ?? break
+        let key=(try f.key_str()).ok() ?? return .JsonRefused
+        if key=="expressions" {
+            // The raw DOM's get() returns the LAST occurrence. Discard
+            // shadowed values only after validating their original shape.
+            if expressions is .Some(old) {
+                if streamed_rows(old,key,source.file,src,bias,false,mut ix,mut refs) is .None {return .JsonRefused}
+            }
+            expressions=.Some(f.value)
+        } else if key=="calls" {
+            if calls is .Some(old) {
+                if streamed_rows(old,key,source.file,src,bias,false,mut ix,mut refs) is .None {return .JsonRefused}
+            }
+            calls=.Some(f.value)
+        } else {
+            let v=(try f.value.decode<std.json.Value>()).ok() ?? return .JsonRefused
+            keys.push(move key)
+            values.push(move v)
+        }
+    }
+    if !cursor.at_end() {return .JsonRefused}
+    let doc:std.json.Value=.Object{keys:move keys,values:move values}
+    canonicalize_surface(mut source,doc)
+    let accepted=append_semantics_prefix(doc,source,src,bias,mut ix)
+    if expressions is .Some(c) {
+        accepted=streamed_rows(c,"expressions",source.file,src,bias,accepted,mut ix,mut refs) ?? return .JsonRefused
+    }else{accepted=false}
+    if calls is .Some(c) {
+        accepted=streamed_rows(c,"calls",source.file,src,bias,accepted,mut ix,mut refs) ?? return .JsonRefused
+    }else{accepted=false}
+    if !accepted {return .IdentityRefused}
+    if !append_semantics_tail(doc,source,src,bias,mut ix,.Some(move refs)) {return .IdentityRefused}
+    .Accepted
 }
 pub fn read_semantics(doc:std.json.Value, source:heme_b2r_wire.SurfaceReport,src:str) -> Option<SemanticIndex> {
     let ix=SemanticIndex {}
     if !append_semantics(doc,source,src,0,mut ix) || ix.count==0 || ix.callers.len()==0 {return .None}
     .Some(ix)
+}
+priv fn scoped_checked(ix:SemanticIndex,r:Semantic) -> bool {
+    if ix.active_template=="" {return r.phase=="checked"}
+    r.phase=="template_checked" && caller_identity(r.file,r.caller)==ix.active_template && r.body=="${r.caller}#open_template"
+}
+priv fn paired_source_read(ix:SemanticIndex,t:Semantic,c:Semantic) -> bool {
+    if t.phase!="typed" || !scoped_checked(ix,c) || t.file!=c.file || t.caller!=c.caller || t.start!=c.start || t.end!=c.end ||
+       t.kind!=c.kind || t.ty!=c.ty || t.arg_types!=c.arg_types || t.modes!=c.modes || t.expr_id!=c.expr_id {return false}
+    if ix.active_template!="" {
+        // ExprID is the same source context identity. Body-local operation,
+        // local/place/temp IDs are deliberately NOT compared.
+        return t.body=="${t.caller}#cfg" && c.body=="${c.caller}#open_template"
+    }
+    t.body==c.body && t.arg_locals==c.arg_locals && t.arg_temps==c.arg_temps
 }
 pub fn matches_decl(caller:str,full:str) -> bool {
     // Pinned query_def_display_name preserves the complete declared binding
@@ -425,7 +751,7 @@ pub fn lowered_while_unit(ix:SemanticIndex,full:str,start:u64,end:u64) -> bool {
     let has_literal=false
     let has_break_fill=false
     for r in rows {
-        if r.end!=end || r.caller!=full || r.phase!="checked" {continue}
+        if r.end!=end || r.caller!=full || !scoped_checked(ix,r) {continue}
         if r.kind=="literal" && r.status=="exact" && r.ty=="()" && r.expr_id==.Some(literal) {has_literal=true}
         if r.kind=="fill" && r.status=="non_value" && r.expr_id==.Some(literal-1) {has_break_fill=true}
         if r.status=="exact" && r.ty!="()" {return false}
@@ -477,7 +803,7 @@ pub fn lowered_while_tail_if_unit(ix:SemanticIndex,full:str,start:u64,end:u64) -
     let checked_fill=false
     let checked_read=false
     for r in rows {
-        if r.end!=end || r.caller!=full || r.phase!="checked" {continue}
+        if r.end!=end || r.caller!=full || !scoped_checked(ix,r) {continue}
         if r.kind=="literal" && r.status=="exact" && r.ty=="()" && r.expr_id==.Some(last-1) {checked_literal=true}
         if r.kind=="fill" && r.status=="non_value" && r.expr_id==.Some(last-1) {checked_fill=true}
         if r.kind=="read" && r.status=="exact" && r.ty=="()" && r.expr_id==.Some(last) {checked_read=true}
@@ -486,6 +812,7 @@ pub fn lowered_while_tail_if_unit(ix:SemanticIndex,full:str,start:u64,end:u64) -
     checked_literal && checked_fill && checked_read
 }
 priv fn excluded_parent(r:Semantic,skip:str) -> bool {
+    if skip=="#verified_u8_vec_slice" {return r.kind=="intrinsic" && (r.intrinsic=="buf_len" || r.intrinsic=="buf_slice")}
     skip!="" && (r.callee==skip && (r.kind=="call" || r.kind=="legacy_call") || r.intrinsic==skip && r.kind=="intrinsic")
 }
 pub fn call_conflict(ix:SemanticIndex,full:str,start:u64,end:u64,skip:str="") -> bool {
@@ -494,7 +821,7 @@ pub fn call_conflict(ix:SemanticIndex,full:str,start:u64,end:u64,skip:str="") ->
     let intr=""
     let arity:Option<u64>=.None
     for r in rows {
-        if r.end!=end || r.caller!=full || r.phase!="checked" || r.status!="exact" || excluded_parent(r,skip) {continue}
+        if r.end!=end || r.caller!=full || !scoped_checked(ix,r) || r.status!="exact" || excluded_parent(r,skip) {continue}
         if (r.kind=="call" || r.kind=="legacy_call") && r.callee!="" {
             if callee!="" && callee!=r.callee {return true}
             callee=r.callee.clone()
@@ -521,7 +848,7 @@ pub fn call_failures(ix:SemanticIndex,full:str,start:u64,end:u64,symbol:str) -> 
     let rows=ix.rows.get_view(start) ?? return .None
     let out:Option<Vec<str>>=.None
     for r in rows {
-        if r.end!=end || r.caller!=full || r.phase!="checked" || r.status!="exact" ||
+        if r.end!=end || r.caller!=full || !scoped_checked(ix,r) || r.status!="exact" ||
            (r.kind!="call" && r.kind!="legacy_call" && r.kind!="intrinsic") || r.callee!=symbol {continue}
         if r.fail_types is .Some(fs) {
             if out is .Some(old) && !same_failure_set(old,fs) {return .None}
@@ -535,7 +862,7 @@ pub fn call_arg_type(ix:SemanticIndex,full:str,start:u64,end:u64,index:u64,skip:
     let out=""
     for r in rows {
         if excluded_parent(r,skip) {continue}
-        if r.end!=end || r.caller!=full || r.phase!="checked" || r.status!="exact" ||
+        if r.end!=end || r.caller!=full || !scoped_checked(ix,r) || r.status!="exact" ||
            r.kind!="call" && r.kind!="legacy_call" && r.kind!="intrinsic" || index>=r.arg_types.len() || r.arg_types[index]=="" {continue}
         let ty=r.arg_types[index]
         if out!="" && out!=ty {return .None}
@@ -548,7 +875,7 @@ pub fn call_arity(ix:SemanticIndex,full:str,start:u64,end:u64,skip:str="") -> Op
     let out:Option<u64>=.None
     for r in rows {
         if excluded_parent(r,skip) {continue}
-        if r.end!=end || r.caller!=full || r.phase!="checked" || r.status!="exact" ||
+        if r.end!=end || r.caller!=full || !scoped_checked(ix,r) || r.status!="exact" ||
            r.kind!="call" && r.kind!="legacy_call" && r.kind!="intrinsic" {continue}
         if r.arg_count is .Some(n) {
             if out is .Some(old) && old!=n {return .None}
@@ -579,7 +906,7 @@ pub fn find_callee(ix: SemanticIndex, full: str, start: u64, end: u64,skip:str="
     let out = ""
     for row in rows {
         if excluded_parent(row,skip) {continue}
-        if row.end != end || !matches_decl(row.caller,full) || row.callee == "" || row.phase!="checked" || row.status!="exact" || row.kind!="call" && row.kind!="legacy_call" { continue }
+        if row.end != end || !matches_decl(row.caller,full) || row.callee == "" || !scoped_checked(ix,row) || row.status!="exact" || row.kind!="call" && row.kind!="legacy_call" { continue }
         if out != "" && out != row.callee { return .None }
         out = row.callee.clone()
     }
@@ -591,7 +918,7 @@ pub fn const_conflict(ix:SemanticIndex,full:str,start:u64,end:u64) -> bool {
     let rows=ix.rows.get_view(start) ?? return false
     let out=""
     for r in rows {
-        if r.end!=end || r.caller!=full || r.phase!="checked" || r.kind!="const" || r.status!="exact" || r.callee=="" {continue}
+        if r.end!=end || r.caller!=full || !scoped_checked(ix,r) || r.kind!="const" || r.status!="exact" || r.callee=="" {continue}
         if out!="" && out!=r.callee {return true}
         out=r.callee.clone()
     }
@@ -601,7 +928,7 @@ pub fn find_constant(ix:SemanticIndex,full:str,start:u64,end:u64) -> Option<str>
     let rows=ix.rows.get_view(start) ?? return .None
     let out=""
     for r in rows {
-        if r.end!=end || r.caller!=full || r.phase!="checked" || r.kind!="const" || r.status!="exact" || r.callee=="" {continue}
+        if r.end!=end || r.caller!=full || !scoped_checked(ix,r) || r.kind!="const" || r.status!="exact" || r.callee=="" {continue}
         if out!="" && out!=r.callee {return .None}
         out=r.callee.clone()
     }
@@ -612,7 +939,7 @@ pub fn find_intrinsic(ix: SemanticIndex, full: str, start: u64, end: u64,skip:st
     let out = ""
     for row in rows {
         if excluded_parent(row,skip) {continue}
-        if row.end != end || !matches_decl(row.caller,full) || row.intrinsic == "" || row.phase != "checked" || row.kind!="intrinsic" || row.status!="exact" { continue }
+        if row.end != end || !matches_decl(row.caller,full) || row.intrinsic == "" || !scoped_checked(ix,row) || row.kind!="intrinsic" || row.status!="exact" { continue }
         if out != "" && out != row.intrinsic { return .None }
         out = row.intrinsic.clone()
     }
@@ -625,7 +952,7 @@ pub fn call_mode(ix:SemanticIndex,full:str,start:u64,end:u64,index:u64,skip:str=
     let out=""
     for r in rows {
         if excluded_parent(r,skip) {continue}
-        if r.end!=end || r.caller!=full || r.phase!="checked" || r.status!="exact" ||
+        if r.end!=end || r.caller!=full || !scoped_checked(ix,r) || r.status!="exact" ||
            r.kind!="call" && r.kind!="legacy_call" && r.kind!="intrinsic" || index>=r.modes.len() {continue}
         let m=r.modes[index]
         if m!="view" && m!="mut" && m!="move" {continue}
@@ -639,7 +966,7 @@ pub fn call_release(ix:SemanticIndex,full:str,start:u64,end:u64,index:u64,skip:s
     let out=""
     for r in rows {
         if excluded_parent(r,skip) {continue}
-        if r.end!=end || r.caller!=full || r.phase!="checked" || r.status!="exact" ||
+        if r.end!=end || r.caller!=full || !scoped_checked(ix,r) || r.status!="exact" ||
            r.kind!="call" && r.kind!="legacy_call" && r.kind!="intrinsic" || index>=r.releases.len() {continue}
         let release=r.releases[index]
         if release=="" {continue}
@@ -674,6 +1001,69 @@ pub fn literal_bits(ix:SemanticIndex,full:str,start:u64,end:u64,ty:str) -> BitsL
     }
     result
 }
+/// Scalar constant authority: one typed and one actual checked literal,
+/// identical exact source/ExprId/OpId/value, and complete one-op graphs.
+pub fn exact_checked_u64_constant(ix:SemanticIndex,file:str,who:str,start:u64,end:u64) -> Option<u64> {
+    if !ix.scalar_const_checked_bodies.contains(caller_identity(file,who)) {return .None}
+    let body="$who#cfg"
+    let typed=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return .None
+    let checked=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return .None
+    if typed.facts_complete is .Some(_) || checked.facts_complete!=.Some(true) {return .None}
+    for g in [typed.clone(),checked.clone()] {
+        if g.op_count!=1 || g.block_count!=1 || g.temp_count!=1 || g.locals.len()!=0 ||
+            g.paths.len()!=0 || g.places.len()!=0 || g.uses.len()!=0 || g.transfers.len()!=0 {return .None}
+    }
+    let rows=ix.rows.get_view(start) ?? return .None
+    let value:Option<u64>=.None
+    let expr:Option<u64>=.None
+    let nt=0u64
+    let nc=0u64
+    for r in rows {
+        if r.end!=end || r.file!=file || r.caller!=who || r.kind!="literal" {continue}
+        if r.status!="exact" || r.ty!="u64" || r.body!=body || r.operation!=.Some(0u64) ||
+            r.result_temp!=.Some(0u64) || r.arg_types.len()!=0 {return .None}
+        let v=r.literal_bits ?? return .None
+        let i=r.expr_id ?? return .None
+        if (value is .Some(old) && old!=v) || (expr is .Some(old) && old!=i) {return .None}
+        value=.Some(v);expr=.Some(i)
+        if r.phase=="typed" {nt+=1}
+        else if r.phase=="checked" {nc+=1}
+        else {return .None}
+    }
+    if nt==1 && nc==1 {value}else{.None}
+}
+/// Retain a pure immutable text constant only from the exact complete
+/// one-op typed and checked graphs, separate const empty-ownership
+/// receipt and identical actual decoded compiler text (never guessed escapes).
+pub fn exact_checked_text_constant(ix:SemanticIndex,file:str,who:str,start:u64,end:u64) -> Option<str> {
+    if !ix.scalar_const_checked_bodies.contains(caller_identity(file,who)) {return .None}
+    let body="$who#cfg"
+    let typed=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return .None
+    let checked=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return .None
+    if typed.facts_complete is .Some(_) || checked.facts_complete!=.Some(true) {return .None}
+    for g in [typed.clone(),checked.clone()] {
+        if g.op_count!=1 || g.block_count!=1 || g.temp_count!=1 || g.locals.len()!=0 ||
+            g.paths.len()!=0 || g.places.len()!=0 || g.uses.len()!=0 || g.transfers.len()!=0 {return .None}
+    }
+    let rows=ix.rows.get_view(start) ?? return .None
+    let value:Option<str>=.None
+    let expr:Option<u64>=.None
+    let nt=0u64
+    let nc=0u64
+    for r in rows {
+        if r.end!=end || r.file!=file || r.caller!=who || r.kind!="text" {continue}
+        if r.status!="exact" || r.ty!="str" || r.body!=body || r.operation!=.Some(0u64) ||
+            r.result_temp!=.Some(0u64) || r.arg_types.len()!=0 {return .None}
+        let v=r.literal_text ?? return .None
+        let i=r.expr_id ?? return .None
+        if (value is .Some(old) && old!=v) || (expr is .Some(old) && old!=i) {return .None}
+        value=.Some(v.clone());expr=.Some(i)
+        if r.phase=="typed" {nt+=1}
+        else if r.phase=="checked" {nc+=1}
+        else {return .None}
+    }
+    if nt==1 && nc==1 {value}else{.None}
+}
 pub fn has_checked_body(ix: SemanticIndex, full: str, file:str) -> bool {
     ix.callers.contains(caller_identity(file,full))
 }
@@ -688,9 +1078,129 @@ pub fn typed_checked_enum(ix:SemanticIndex,full:str,start:u64,end:u64,ty:str) ->
         if r.end!=end || r.caller!=full || r.kind!="make_enum" || r.status!="exact" {continue}
         if r.ty!=ty {return false}
         if r.phase=="typed" {typed=true}
-        if r.phase=="checked" {checked=true}
+        if scoped_checked(ix,r) {checked=true}
     }
     typed && checked
+}
+
+/// Exact, unique constructor type seen in both real compiler graphs.
+pub fn constructed_aggregate_type(ix:SemanticIndex,who:str,start:u64,end:u64,enum_only:bool=false) -> Option<str> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let ty=""
+    let typed=false
+    let checked=false
+    let kind=""
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.status!="exact" || r.kind!="make_enum" && (enum_only || r.kind!="make_struct") {continue}
+        if r.ty=="" || ty!="" && (ty!=r.ty || kind!=r.kind) {return .None}
+        ty=r.ty.clone();kind=r.kind.clone()
+        if r.phase=="typed" {typed=true}
+        if scoped_checked(ix,r) {checked=true}
+    }
+    if typed && checked && ty!="" {.Some(ty)}else{.None}
+}
+pub fn constructed_enum_type(ix:SemanticIndex,who:str,start:u64,end:u64) -> Option<str> {
+    constructed_aggregate_type(ix,who,start,end,true)
+}
+
+/// Source-written/implicit aggregate value is the actual typed value;
+/// same-span compiler defaults may add other constructors but cannot
+/// override the unique typed result identity.
+pub fn checked_aggregate_identity(ix:SemanticIndex,who:str,start:u64,end:u64,ty:str) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let root:Option<u64>=.None
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.phase!="typed" || r.kind!="expression_value" || r.status!="exact" {continue}
+        if r.ty!=ty || r.expr_id is .None || root is .Some(old) && r.expr_id!=.Some(old) {return false}
+        root=r.expr_id
+    }
+    if root is .None {return false}
+    let found=false
+    for c in rows {
+        if c.end!=end || c.caller!=who || !scoped_checked(ix,c) || c.status!="exact" || c.expr_id!=root || c.ty!=ty || c.kind!="make_struct" && c.kind!="make_enum" || c.result_temp is .None {continue}
+        if found {return false}
+        let typed=false
+        for r in rows {
+            if r.end==end && r.caller==who && r.phase=="typed" && r.status=="exact" && r.kind==c.kind && r.ty==ty && r.body==c.body && r.expr_id==root && r.operation==c.operation && r.result_temp==c.result_temp && r.arg_types==c.arg_types && r.arg_temps==c.arg_temps {typed=true}
+        }
+        if !typed {return false}
+        found=true
+    }
+    found
+}
+/// A defaulted call argument must be a compiler-generated temporary
+/// of the actual parameter type, linked to its checked value op at the
+/// exact source call span. The source default itself must independently
+/// be closed and effect-free in the declaration, not guessed.
+pub fn checked_default_arg(ix:SemanticIndex,who:str,start:u64,end:u64,symbol:str,index:u64,ty:str,skip:str) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let chosen:Option<Semantic>=.None
+    for r in rows {
+        if r.end!=end || r.caller!=who || !scoped_checked(ix,r) || r.status!="exact" || excluded_parent(r,skip) || r.kind!="call" || r.callee!=symbol {continue}
+        if index>=r.arg_types.len() || r.arg_types[index]!=ty || r.arg_temps[index] is .None || chosen is .Some(_) {return false}
+        chosen=.Some(r.clone())
+    }
+    let call=chosen ?? return false
+    let temp=call.arg_temps[index]
+    let found=false
+    for c in rows {
+        if c.end!=end || c.caller!=who || c.body!=call.body || !scoped_checked(ix,c) || c.status!="exact" || c.ty!=ty || c.result_temp!=temp || c.expr_id!=call.expr_id {continue}
+        if c.kind!="literal" && c.kind!="text" && c.kind!="make_struct" && c.kind!="make_enum" && c.kind!="make_array" || found {return false}
+        let paired=false
+        for r in rows {
+            if r.end==end && r.caller==who && r.phase=="typed" && r.status=="exact" && r.body==call.body && r.kind==c.kind && r.ty==ty && r.expr_id==c.expr_id && r.operation==c.operation && r.result_temp==temp && r.arg_types==c.arg_types && r.arg_temps==c.arg_temps && r.literal_text==c.literal_text && r.literal_bits==c.literal_bits {paired=true}
+        }
+        if !paired {return false}
+        found=true
+    }
+    found
+}
+pub fn bare_control_never(ix:SemanticIndex,who:str,start:u64,end:u64) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let unit:Option<u64>=.None
+    let never:Option<u64>=.None
+    let body=""
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.phase!="typed" || r.status!="exact" || r.kind!="expression_value" {continue}
+        if body!="" && r.body!=body {return false};body=r.body.clone()
+        if r.ty=="()" {if unit is .Some(_) {return false};unit=r.expr_id}
+        else if r.ty=="!" {if never is .Some(_) {return false};never=r.expr_id}
+        else {return false}
+    }
+    if unit is .None || never is .None || unit!=.Some((never ?? return false)+1u64) {return false}
+    let typed=false
+    let checked=false
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.body!=body || r.status!="exact" || r.kind!="literal" || r.ty!="()" || r.expr_id!=unit {continue}
+        if r.phase=="typed" {typed=true}
+        if scoped_checked(ix,r) {checked=true}
+    }
+    typed && checked
+}
+/// The actual compiler's buf_filled result must feed the corresponding
+/// Vec wrapper in both graphs. No generic non-Copy clone implied.
+pub fn checked_vec_filled(ix:SemanticIndex,who:str,start:u64,end:u64,raw:str,elem:str) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let typed:Option<Semantic>=.None
+    let checked:Option<Semantic>=.None
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.status!="exact" || r.kind!="intrinsic" || r.intrinsic!="buf_filled" {continue}
+        if r.ty!="buf<$elem>" || r.arg_types.len()!=2 || r.arg_types[0]!="u64" || r.arg_types[1]!=elem || r.result_temp is .None {return false}
+        if r.phase=="typed" {if typed is .Some(_) {return false};typed=.Some(r.clone())}
+        if scoped_checked(ix,r) {if checked is .Some(_) {return false};checked=.Some(r.clone())}
+    }
+    let t=typed ?? return false
+    let c=checked ?? return false
+    if t.body!=c.body || t.expr_id!=c.expr_id || t.result_temp!=c.result_temp || t.arg_temps!=c.arg_temps {return false}
+    let a=false
+    let b=false
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.body!=t.body || r.expr_id!=t.expr_id || r.status!="exact" || r.kind!="make_struct" || r.ty!=raw {continue}
+        if r.arg_types!=[t.ty.clone()] || r.arg_temps!=[t.result_temp] {return false}
+        if r.phase=="typed" {a=true}
+        if scoped_checked(ix,r) {b=true}
+    }
+    a && b
 }
 
 /// Scope-specific type contract anchors; contract-slot numbering belongs to
@@ -705,16 +1215,30 @@ pub fn type_anchor(ix:SemanticIndex,file:str,who:str,symbol:str) -> TargetResolu
     }
     out
 }
+/// Contract slots and body typed slots are distinct namespaces. A
+/// sibling-private constant must be authorized by the actual one-hop
+/// Contract default path AND its exact source item anchor at the same slot.
+pub fn checked_contract_const_anchor(ix:SemanticIndex,file:str,who:str,name:str,slot:u64) -> Option<TargetAnchor> {
+    let as_=ix.contract_slots.get_view(caller_identity(file,who)) ?? return .None
+    let found:Option<TargetAnchor>=.None
+    for a in as_ {
+        if a.slot!=slot {continue}
+        if a.kind!="const" || a.name!=name || found is .Some(_) {return .None}
+        found=.Some(a.clone())
+    }
+    found
+}
 priv fn closure_identity(file:str,who:str,body:str) -> str {"${caller_identity(file,who).len()}:${caller_identity(file,who)}$body"}
-priv fn load_closure_locals(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
-    let value=(try doc.get("declarations")).ok() ?? return false
+priv fn load_closure_locals(doc:std.json.Value,file:str,mut ix:SemanticIndex,template_owner:str="") -> bool {
+    let value=doc.get_view("declarations") ?? return false
     let .List{items}=value else {return false}
     for d in items.view_of() {
-        if jstr(d,"phase")!="checked" {continue}
+        let phase=if template_owner!="" {"template_checked"}else{"checked"}
+        if jstr(d,"phase")!=phase {continue}
         let who=jstr(d,"caller")
         let body=jstr(d,"body")
-        if jstr(d,"file")!=file || !valid_body(who,body) {return false}
-        let raw=(try d.get("locals")).ok() ?? return false
+        if jstr(d,"file")!=file || (if template_owner!="" {who!=template_owner || body!="$who#open_template"}else{!valid_body(who,body)}) {return false}
+        let raw=d.get_view("locals") ?? return false
         let .List{items:locals}=raw else {return false}
         let key=closure_identity(file,who,body)
         let rows:Vec<LocalFact>=[]
@@ -747,7 +1271,7 @@ pub fn checked_callback(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,pare
         if row.phase=="typed" {
             if typed is .Some(_) {return .None}
             typed=.Some(row.clone())
-        } else if row.phase=="checked" {
+        } else if scoped_checked(ix,row) {
             if checked is .Some(_) {return .None}
             checked=.Some(row.clone())
         }
@@ -758,7 +1282,7 @@ pub fn checked_callback(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,pare
     let parents=ix.rows.get_view(parent_start) ?? return .None
     let linked=0u64
     for row in parents {
-        if row.end!=parent_end || row.caller!=who || row.body!=c.body || row.phase!="checked" || row.status!="exact" || row.kind!="call" || row.callee!=symbol {continue}
+        if row.end!=parent_end || row.caller!=who || row.body!=c.body || !scoped_checked(ix,row) || row.status!="exact" || row.kind!="call" || row.callee!=symbol {continue}
         if index>=row.arg_temps.len() || row.arg_temps[index]!=c.result_temp || index>=row.arg_types.len() || row.arg_types[index]!="u8 -> bool" || row.modes[index]!="view" {return .None}
         linked+=1
     }
@@ -805,10 +1329,10 @@ pub fn exact_read_release(ix:SemanticIndex,who:str,start:u64,end:u64,ty:str,rele
     let rows=ix.rows.get_view(start) ?? return false
     let found=false
     for c in rows {
-        if c.end!=end || c.caller!=who || c.phase!="checked" || c.kind!="read" || c.status!="exact" || c.ty!=ty || c.arg_types.len()!=1 || c.arg_types[0]!=ty || c.releases[0]!=release || c.expr_id is .None {continue}
+        if c.end!=end || c.caller!=who || !scoped_checked(ix,c) || c.kind!="read" || c.status!="exact" || c.ty!=ty || c.arg_types.len()!=1 || c.arg_types[0]!=ty || c.releases[0]!=release || c.expr_id is .None {continue}
         let matching=false
         for t in rows {
-            if t.end==end && t.caller==who && t.phase=="typed" && t.kind=="read" && t.status=="exact" && t.ty==ty && t.body==c.body && t.expr_id==c.expr_id && t.arg_types.len()==1 && t.arg_types[0]==ty && t.arg_locals==c.arg_locals && t.arg_temps==c.arg_temps {matching=true}
+            if t.end==end && t.caller==who && t.phase=="typed" && t.kind=="read" && t.status=="exact" && t.ty==ty && t.arg_types.len()==1 && t.arg_types[0]==ty && paired_source_read(ix,t,c) {matching=true}
         }
         if !matching {return false}
         found=true
@@ -831,8 +1355,8 @@ pub fn format_result(ix:SemanticIndex,who:str,start:u64,end:u64) -> bool {
             else if r.ty=="()" {unit=true}
             else {return false}
         }
-        if r.phase=="checked" && r.kind=="text" && r.ty=="str" {text=true}
-        if r.phase=="checked" && r.kind=="intrinsic" && r.intrinsic=="str_push" && r.ty=="()" && r.arg_types.len()==2 && r.arg_types[0]=="str" && r.modes[0]=="mut" && r.modes[1]=="view" {push=true}
+        if scoped_checked(ix,r) && r.kind=="text" && r.ty=="str" {text=true}
+        if scoped_checked(ix,r) && r.kind=="intrinsic" && r.intrinsic=="str_push" && r.ty=="()" && r.arg_types.len()==2 && r.arg_types[0]=="str" && r.modes[0]=="mut" && r.modes[1]=="view" {push=true}
     }
     value && unit && text && push
 }
@@ -853,7 +1377,7 @@ pub fn format_hole_type(ix:SemanticIndex,who:str,start:u64,end:u64) -> Option<st
     }
     if !unit || value=="" {return .None}
     for r in rows {
-        if r.end==end && r.caller==who && r.phase=="checked" && r.kind=="call" && r.status=="exact" && r.callee=="std.Show.show" && r.ty=="()" &&
+        if r.end==end && r.caller==who && scoped_checked(ix,r) && r.kind=="call" && r.status=="exact" && r.callee=="std.Show.show" && r.ty=="()" &&
            r.arg_types.len()==2 && r.arg_types[0]==value && r.arg_types[1]=="str" && r.modes[0]=="view" && r.modes[1]=="mut" {show=true}
     }
     if show {.Some(value)}else{.None}
@@ -883,7 +1407,7 @@ pub fn comprehension_seed_type(ix:SemanticIndex,who:str,start:u64,end:u64) -> Op
     let add=false
     let actual=false
     for r in rows {
-        if r.end!=end || r.caller!=who || r.phase!="checked" || r.status!="exact" {continue}
+        if r.end!=end || r.caller!=who || !scoped_checked(ix,r) || r.status!="exact" {continue}
         if r.expr_id==a.expr_id && r.kind=="literal" && r.ty==a.ty {actual=true}
         if r.expr_id==b.expr_id && r.kind=="binary" && r.arg_types.len()==2 && r.arg_types[0]==a.ty && r.arg_types[1]==a.ty {
             if r.operator=="Lt" && r.ty=="bool" {lt=true}
@@ -925,7 +1449,7 @@ pub fn lowered_while_tail_if_else_unit(ix:SemanticIndex,who:str,start:u64,end:u6
     if source is .None || diverge is .None || source==diverge {return false}
     let checked=false
     for r in rows {
-        if r.end!=end || r.caller!=who || r.phase!="checked" || r.status!="exact" {continue}
+        if r.end!=end || r.caller!=who || !scoped_checked(ix,r) || r.status!="exact" {continue}
         if r.kind!="read" || r.ty!="()" || r.expr_id!=.Some(last) {return false}
         checked=true
     }
@@ -956,7 +1480,7 @@ pub fn comprehension_item_type(ix:SemanticIndex,who:str,start:u64,end:u64) -> Op
     if ai<=bi || a.value_body!=b.value_body || a.value_id==b.value_id {return .None}
     let found=false
     for r in rows {
-        if r.end!=end || r.caller!=who || r.phase!="checked" || r.status!="exact" || r.expr_id!=b.expr_id {continue}
+        if r.end!=end || r.caller!=who || !scoped_checked(ix,r) || r.status!="exact" || r.expr_id!=b.expr_id {continue}
         if r.kind=="intrinsic" && r.intrinsic=="buf_push" && r.ty=="()" && r.arg_types.len()==2 && r.arg_types[0]=="buf<${a.ty}>" && r.arg_types[1]==a.ty && r.modes[0]=="mut" && r.modes[1]=="move" && r.releases[0]=="read" {found=true}
     }
     if found {.Some(a.ty)}else{.None}
@@ -979,7 +1503,7 @@ pub fn condition_binds(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,name:
     let rows=ix.rows.get_view(start) ?? return false
     let found=false
     for c in rows {
-        if c.end!=end || c.caller!=who || c.phase!="checked" || c.kind!="bind" || c.status!="non_value" || c.arg_types.len()!=1 || c.expr_id is .None {continue}
+        if c.end!=end || c.caller!=who || !scoped_checked(ix,c) || c.kind!="bind" || c.status!="non_value" || c.arg_types.len()!=1 || c.expr_id is .None {continue}
         let local=c.target_local ?? continue
         let locals=ix.closure_locals.get_view(closure_identity(file,who,c.body)) ?? return false
         if !locals.any(|l| l.local==local && l.name==name && l.ty==c.arg_types[0]) {continue}
@@ -991,6 +1515,29 @@ pub fn condition_binds(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,name:
         found=true
     }
     found
+}
+
+/// A match binder may be exposed as a Rust reference only when the
+/// checked source Bind is an immutable view and its actual compiler
+/// local agrees with the typed graph record.
+pub fn checked_borrowed_binding(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,name:str) -> Option<str> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let found=""
+    for c in rows {
+        if c.end!=end || c.caller!=who || !scoped_checked(ix,c) || c.kind!="bind" || c.status!="non_value" || c.arg_types.len()!=1 || c.expr_id is .None {continue}
+        let local=c.target_local ?? continue
+        let locals=ix.closure_locals.get_view(closure_identity(file,who,c.body)) ?? return .None
+        if !locals.any(|l| l.local==local && l.name==name && l.ty==c.arg_types[0]) {continue}
+        if c.modes[0]!="view" || c.releases[0]!="read" {return .None}
+        let typed=false
+        for t in rows {
+            if t.end==end && t.caller==who && t.body==c.body && t.phase=="typed" && t.kind=="bind" && t.status=="non_value" && t.expr_id==c.expr_id && t.target_local==c.target_local && t.arg_types==c.arg_types && t.modes==c.modes && t.arg_locals==c.arg_locals && t.arg_temps==c.arg_temps {typed=true}
+        }
+        if !typed {return .None}
+        if found!="" && found!=c.arg_types[0] {return .None}
+        found=c.arg_types[0].clone()
+    }
+    if found=="" {.None}else{.Some(found)}
 }
 
 /// Because the compiler inlines the exact pinned Vec.with_capacity
@@ -1005,7 +1552,7 @@ pub fn folded_vec_capacity(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,c
     let cap:Option<u64>=.None
     let cap_body=""
     for q in child {
-        if q.end!=child_end || q.caller!=who || q.phase!="checked" || q.status!="exact" || q.ty!="u64" || q.result_temp is .None {continue}
+        if q.end!=child_end || q.caller!=who || !scoped_checked(ix,q) || q.status!="exact" || q.ty!="u64" || q.result_temp is .None {continue}
         if cap is .Some(old) && q.result_temp!=.Some(old) || cap_body!="" && cap_body!=q.body {return false}
         cap=q.result_temp;cap_body=q.body.clone()
     }
@@ -1016,7 +1563,7 @@ pub fn folded_vec_capacity(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,c
     let grew=false
     let done=false
     for q in rows {
-        if q.end!=end || q.caller!=who || q.phase!="checked" || q.status!="exact" || q.body!=cap_body {continue}
+        if q.end!=end || q.caller!=who || !scoped_checked(ix,q) || q.status!="exact" || q.body!=cap_body {continue}
         if q.kind=="intrinsic" && q.intrinsic=="buf_new" && q.ty==buffer && q.arg_types.len()==0 {
             if constructor is .Some(_) {return false}
             constructor=q.expr_id
@@ -1028,7 +1575,7 @@ pub fn folded_vec_capacity(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,c
     }
     if constructor is .None || zero is .None {return false}
     for q in rows {
-        if q.end!=end || q.caller!=who || q.phase!="checked" || q.status!="exact" || q.body!=cap_body || q.expr_id!=constructor {continue}
+        if q.end!=end || q.caller!=who || !scoped_checked(ix,q) || q.status!="exact" || q.body!=cap_body || q.expr_id!=constructor {continue}
         if q.kind=="intrinsic" && q.intrinsic=="buf_grow_u8" && q.ty=="()" && q.arg_types.len()==3 && q.arg_types[0]==buffer && q.arg_types[1]=="u64" && q.arg_types[2]=="u64" && q.modes[0]=="mut" && q.releases[0]=="read" && q.arg_temps[1]==zero && q.arg_temps[2]==cap {grew=true}
         if q.kind=="make_struct" && q.ty==raw && q.arg_types.len()==1 && q.arg_types[0]==buffer {done=true}
     }
@@ -1040,12 +1587,79 @@ pub fn checked_view_place_arg(ix:SemanticIndex,who:str,start:u64,end:u64,index:u
     let rows=ix.rows.get_view(start) ?? return false
     let found=false
     for c in rows {
-        if c.end!=end || c.caller!=who || c.phase!="checked" || c.status!="exact" || excluded_parent(c,skip) || c.kind!="call" && c.kind!="intrinsic" || index>=c.arg_types.len() {continue}
+        if c.end!=end || c.caller!=who || !scoped_checked(ix,c) || c.status!="exact" || excluded_parent(c,skip) || c.kind!="call" && c.kind!="intrinsic" || index>=c.arg_types.len() {continue}
         if c.arg_types[index]!=ty || c.modes[index]!="view" || c.releases[index]!="read" || index>=c.arg_places.len() || c.arg_places[index] is .None {return false}
         found=true
     }
     found
 }
+/// Actual Vec/slice projection keeps immutable borrow ownership in
+/// both checked graph rows. This is not a general owning extraction.
+pub fn checked_collection_index(ix:SemanticIndex,who:str,start:u64,end:u64,ty:str) -> bool {
+    let rows=ix.rows.get_view(start) ?? return false
+    let found=false
+    for c in rows {
+        if c.end!=end || c.caller!=who || !scoped_checked(ix,c) || c.status!="exact" || c.kind!="intrinsic" || c.intrinsic!="buf_get" && c.intrinsic!="slice_get" {continue}
+        if c.ty!=ty || c.arg_types.len()!=2 || c.arg_types[1]!="u64" || c.modes[0]!="view" || c.modes[1]!="view" || c.releases[0]!="read" || c.arg_places[0] is .None {return false}
+        if c.arg_types[0]!="buf<$ty>" && c.arg_types[0]!="[$ty]" {return false}
+        let typed=false
+        for r in rows {
+            if r.end==end && r.caller==who && r.phase=="typed" && r.status=="exact" && r.kind==c.kind && r.intrinsic==c.intrinsic && r.body==c.body && r.expr_id==c.expr_id && r.ty==c.ty && r.arg_types==c.arg_types && r.arg_locals==c.arg_locals && r.arg_places==c.arg_places && r.arg_temps==c.arg_temps {typed=true}
+        }
+        if !typed {return false}
+        found=true
+    }
+    found
+}
+/// Distinguish the two actual typed values at a source compound assignment
+/// from arbitrary conflicts. Require linked binary result -> unit Fill.
+pub fn compound_assignment_rhs(ix:SemanticIndex,who:str,start:u64,end:u64,operator:str) -> Option<str> {
+    let canonical=match operator {"+"=>"Add","-"=>"Sub","*"=>"Mul","/"=>"Div","%"=>"Rem","&"=>"BitAnd","|"=>"BitOr","^"=>"BitXor","<<"=>"Shl",">>"=>"Shr",_=>""}
+    if canonical=="" {return .None}
+    let rows=ix.rows.get_view(start) ?? return .None
+    let scalar=""
+    let op_id:Option<u64>=.None
+    let temp:Option<u64>=.None
+    let body=""
+    let unit_id:Option<u64>=.None
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.phase!="typed" || r.status!="exact" || r.kind!="expression_value" {continue}
+        if r.ty=="()" {
+            if unit_id is .Some(old) && r.expr_id!=.Some(old) {return .None}
+            unit_id=r.expr_id
+        } else {
+            if scalar!="" && (r.ty!=scalar || r.expr_id!=op_id) {return .None}
+            scalar=r.ty.clone();op_id=r.expr_id;body=r.body.clone()
+        }
+    }
+    if unit_id is .None || op_id is .None || unit_id==op_id || scalar=="" {return .None}
+    let typed_binary=false
+    let checked_binary=false
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.body!=body || r.kind!="binary" || r.expr_id!=op_id || r.status!="exact" {continue}
+        if r.ty!=scalar || r.operator!=canonical || r.arg_types.len()!=2 || r.arg_types[0]!=scalar || r.arg_types[1]!=scalar || r.result_temp is .None {return .None}
+        if temp is .Some(old) && r.result_temp!=.Some(old) {return .None}
+        temp=r.result_temp
+        if r.phase=="typed" {typed_binary=true}
+        if scoped_checked(ix,r) {checked_binary=true}
+    }
+    if !typed_binary || !checked_binary || temp is .None {return .None}
+    let typed_fill=false
+    let checked_fill=false
+    let unit=false
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.body!=body || r.expr_id!=unit_id {continue}
+        if r.kind=="fill" && r.arg_types.len()==1 && r.arg_types[0]==scalar && r.arg_temps[0]==temp {
+            // Existing semantic rows preserve fill destination through
+            // source op identity; new place schema will refine the root.
+            if r.phase=="typed" {typed_fill=true}
+            if scoped_checked(ix,r) {checked_fill=true}
+        }
+        if scoped_checked(ix,r) && r.kind=="literal" && r.ty=="()" {unit=true}
+    }
+    if typed_fill && checked_fill && unit {.Some(scalar)}else{.None}
+}
+
 /// A non-Copy borrowed text element read from a Vec buffer is separately
 /// represented as buf_get; do not mistake it for owning extraction.
 pub fn checked_text_index(ix:SemanticIndex,who:str,start:u64,end:u64) -> bool {
@@ -1055,7 +1669,7 @@ pub fn checked_text_index(ix:SemanticIndex,who:str,start:u64,end:u64) -> bool {
     for r in rows {
         if r.end!=end || r.caller!=who || r.status!="exact" || r.kind!="intrinsic" || r.intrinsic!="buf_get" {continue}
         if r.ty!="str" || r.arg_types.len()!=2 || r.arg_types[0]!="buf<str>" || r.arg_types[1]!="u64" {return false}
-        if r.phase=="checked" {
+        if scoped_checked(ix,r) {
             if r.releases[0]!="read" {return false}
             checked=true
         } else if r.phase=="typed" {typed=true}
@@ -1070,9 +1684,2033 @@ pub fn checked_text_pattern(ix:SemanticIndex,who:str,start:u64,end:u64,text:str)
     let literal=false
     let equal=false
     for r in rows {
-        if r.end!=end || r.caller!=who || r.phase!="checked" || r.status!="exact" {continue}
+        if r.end!=end || r.caller!=who || !scoped_checked(ix,r) || r.status!="exact" {continue}
         if r.kind=="text" && r.ty=="str" && r.literal_text==.Some(text.clone()) {literal=true}
         if r.kind=="binary" && r.operator=="Eq" && r.ty=="bool" && r.arg_types.len()==2 && r.arg_types[0]=="str" && r.arg_types[1]=="str" {equal=true}
     }
     literal && equal
+}
+
+/// Actual additive PlaceGraph wire. Graph-local IDs are validated only
+/// against their own typed/checked graph; cross-phase evidence is joined
+/// by source identity, binder name/type and structural path, never IDs.
+@derive(std.Json)
+pub struct NativePlaceStep {pub kind:str,pub index:Option<u64>=.None,pub variant:Option<u64>=.None,pub index_temp:Option<u64>=.None}
+@derive(std.Json)
+pub struct NativePlace {
+    pub id:u64,pub root_kind:str,pub root_id:u64,pub steps:Vec<NativePlaceStep>
+    pub type_id:u64,pub ty:Option<str>,pub path_id:u64,pub up:Option<u64>
+}
+@derive(std.Json)
+pub struct NativePlacePath {pub id:u64,pub root_kind:str,pub root_id:u64,pub steps:Vec<NativePlaceStep>,pub up:Option<u64>}
+@derive(std.Json)
+pub struct NativePlaceLocal {
+    pub id:u64,pub pres_local:Option<u64>,pub name:Option<str>,pub type_id:u64,pub ty:Option<str>,pub mode:str,pub role:str,pub pattern_exit:Option<str>
+}
+@derive(std.Json)
+pub struct NativePlaceUse {pub id:u64,pub place:u64,pub how:str,pub acquire_op:u64,pub consumer_op:u64,pub release:Option<str>}
+@derive(std.Json)
+pub struct NativePlaceTransfer {
+    pub op:u64,pub kind:str,pub expr_id:Option<u64>,pub start:Option<u64>,pub end:Option<u64>
+    pub use_id:Option<u64>,pub result_temp:Option<u64>,pub source_temp:Option<u64>,pub target_place:Option<u64>,pub target_local:Option<u64>
+}
+@derive(std.Json)
+pub struct NativeOwnershipLoan {pub kind:str,pub holder:Option<u64>,pub lenders:Vec<u64>,pub starts:str,pub ends:Vec<str>}
+@derive(std.Json)
+pub struct NativeOwnershipDrop {pub place:u64,pub at:str}
+@derive(std.Json)
+pub struct NativeOwnership {pub caller:str,pub loans:Vec<NativeOwnershipLoan>,pub drops:Vec<NativeOwnershipDrop>}
+@derive(std.Json)
+pub struct NativePlaceGraph {
+    pub file:str,pub caller:str,pub body:str,pub phase:str,pub facts_complete:Option<bool>
+    pub local_count:u64,pub temp_count:u64,pub block_count:u64,pub type_count:u64,pub op_count:u64
+    pub path_count:u64,pub place_count:u64,pub use_count:u64
+    pub locals:Vec<NativePlaceLocal>,pub paths:Vec<NativePlacePath>,pub places:Vec<NativePlace>,pub uses:Vec<NativePlaceUse>,pub transfers:Vec<NativePlaceTransfer>
+}
+priv fn place_graph_key(file:str,who:str,body:str,phase:str) -> str {"${closure_identity(file,who,body)}|$phase"}
+priv fn valid_place_root(g:NativePlaceGraph,kind:str,id:u64) -> bool {
+    match kind {"local"=>id<g.local_count,"temp"=>id<g.temp_count,"arena"=>id<g.block_count,_=>false}
+}
+priv fn valid_place_step(g:NativePlaceGraph,s:NativePlaceStep,erased:bool) -> bool {
+    match s.kind {
+        "field"|"union_field" => s.index is .Some(_) && s.variant is .None && s.index_temp is .None
+        "variant_field" => s.index is .Some(_) && s.variant is .Some(_) && s.index_temp is .None
+        "element" => s.index is .None && s.variant is .None && (if erased {s.index_temp is .None}else{s.index_temp is .Some(t) && t<g.temp_count})
+        "deref" => s.index is .None && s.variant is .None && s.index_temp is .None
+        _=>false
+    }
+}
+priv fn same_place_step(a:NativePlaceStep,b:NativePlaceStep,erase:bool) -> bool {
+    a.kind==b.kind && a.index==b.index && a.variant==b.variant && (erase || a.index_temp==b.index_temp)
+}
+priv fn same_place_steps(a:Vec<NativePlaceStep>,b:Vec<NativePlaceStep>,erase:bool=false) -> bool {
+    if a.len()!=b.len() {return false}
+    for i in 0..a.len() {if !same_place_step(a[i],b[i],erase) {return false}}
+    true
+}
+priv fn place_prefix(a:Vec<NativePlaceStep>,b:Vec<NativePlaceStep>) -> bool {
+    if a.len()+1!=b.len() {return false}
+    for i in 0..a.len() {if !same_place_step(a[i],b[i],false) {return false}}
+    true
+}
+priv fn optional_index(i:Option<u64>,count:u64) -> bool {if i is .Some(n) {n<count}else{true}}
+priv fn validate_place_graph(mut g:NativePlaceGraph,file:str,src:str,bias:u64) -> bool {
+    if g.file!=file || g.caller=="" || !valid_body(g.caller,g.body) || g.phase!="typed" && g.phase!="checked" ||
+       (if g.phase=="typed" {g.facts_complete is .Some(_)}else{g.facts_complete!=.Some(true)}) ||
+       g.locals.len()!=g.local_count || g.paths.len()!=g.path_count || g.places.len()!=g.place_count || g.uses.len()!=g.use_count {return false}
+    for i in 0..g.local_count {
+        let l=g.locals[i]
+        if l.id!=i || l.type_id>=g.type_count || l.mode!="view" && l.mode!="mut" && l.mode!="move" ||
+           l.role!="user" && l.role!="loop_source" && l.role!="pattern_root" {return false}
+        if l.role=="pattern_root" {
+            if l.pattern_exit!=.Some("whole") && l.pattern_exit!=.Some("apart") {return false}
+        }else if l.pattern_exit is .Some(_) {return false}
+    }
+    for i in 0..g.path_count {
+        let p=g.paths[i]
+        if p.id!=i || !valid_place_root(g,p.root_kind,p.root_id) || !p.steps.all(|s| valid_place_step(g,s,true)) {return false}
+        if p.up is .Some(u) {
+            if u>=i || g.paths[u].root_kind!=p.root_kind || g.paths[u].root_id!=p.root_id || !place_prefix(g.paths[u].steps,p.steps) {return false}
+        }
+        // Solver-appended detached leaves are validated against their
+        // actual typed base and closed ownership separately. Never infer up.
+    }
+    for i in 0..g.place_count {
+        let p=g.places[i]
+        if p.id!=i || !valid_place_root(g,p.root_kind,p.root_id) || p.type_id>=g.type_count || p.path_id>=g.path_count ||
+           !p.steps.all(|s| valid_place_step(g,s,false)) {return false}
+        let path=g.paths[p.path_id]
+        if path.root_kind!=p.root_kind || path.root_id!=p.root_id || !same_place_steps(p.steps,path.steps,true) {return false}
+        if p.up is .Some(u) {
+            if u>=i || g.places[u].root_kind!=p.root_kind || g.places[u].root_id!=p.root_id || !place_prefix(g.places[u].steps,p.steps) {return false}
+        }
+    }
+    for i in 0..g.use_count {
+        let u=g.uses[i]
+        if u.id!=i || u.place>=g.place_count || u.acquire_op>=g.op_count || u.consumer_op>=g.op_count ||
+           !["view","mut","move","value","copy"].any(|x| x==u.how) {return false}
+        if g.phase=="checked" && g.facts_complete==.Some(true) {
+            if !(u.release is .Some(r) && ["read","copy","take","drop_after"].any(|x| x==r)) {return false}
+        }else if u.release is .Some(_) {return false}
+    }
+    let seen=Set.new<u64>()
+    for i in 0..g.transfers.len() {
+        let t=g.transfers[i].clone()
+        if t.op>=g.op_count || !seen.insert(t.op) || !optional_index(t.use_id,g.use_count) || !optional_index(t.result_temp,g.temp_count) ||
+           !optional_index(t.source_temp,g.temp_count) || !optional_index(t.target_place,g.place_count) || !optional_index(t.target_local,g.local_count) {return false}
+        if t.kind=="read" {
+            if t.use_id is .None || t.result_temp is .None || t.source_temp is .Some(_) || t.target_place is .Some(_) || t.target_local is .Some(_) {return false}
+        }else if t.kind=="fill" {
+            if t.target_place is .None || t.source_temp is .None || t.use_id is .Some(_) || t.result_temp is .Some(_) || t.target_local is .Some(_) {return false}
+        }else if t.kind=="bind" {
+            if t.target_local is .None || t.use_id is .None || t.result_temp is .Some(_) || t.source_temp is .Some(_) || t.target_place is .Some(_) {return false}
+        }else{return false}
+        if t.start is .Some(a) {
+            let b=t.end ?? return false
+            if t.expr_id is .None || a>=b || b>src.len() || !valid_boundary(src,a) || !valid_boundary(src,b) {return false}
+            g.transfers[i].start=.Some(a+bias);g.transfers[i].end=.Some(b+bias)
+        }else if t.end is .Some(_) {return false}
+    }
+    true
+}
+/// No ordinary source proof may use an appended detached projection,
+/// even when the independent solver's drop/unused proof is valid.
+priv fn source_place_eligible(g:NativePlaceGraph,id:u64) -> bool {
+    if id>=g.place_count {return false}
+    let p=g.places[id]
+    if p.path_id>=g.path_count {return false}
+    let q=g.paths[p.path_id]
+    p.steps.len()==0 || p.up is .Some(_) && q.up is .Some(_)
+}
+priv fn ordinary_ownership(doc:std.json.Value,who:str) -> Option<NativeOwnership> {
+    let raw=doc.get_view("checked_bodies") ?? return .None
+    let .List{items}=raw else{return .None}
+    let result:Option<NativeOwnership>=.None
+    for item in items.view_of() {
+        if jstr(item,"caller")!=who {continue}
+        if result is .Some(_) {return .None}
+        result=(try std.json.decode<NativeOwnership>(std.json.encode(item))).ok()
+        if result is .None {return .None}
+    }
+    result
+}
+priv fn graph_drop_point(g:NativePlaceGraph,at:str) -> bool {
+    let split=std.text.find_sub_in(at,0,at.len(),":") ?? return false
+    let kind=at[0..split].clone()
+    let digits=at[split+1..at.len()].clone()
+    if digits.len()==0 {return false}
+    for i in 0..digits.len() {if !std.text.is_ascii_digit(digits.byte(i)) {return false}}
+    let n=(try std.num.parse_u64(digits)).ok() ?? return false
+    if kind=="entry" || kind=="term" {n<g.block_count}
+    else if kind=="before" || kind=="after" {n<g.op_count}
+    else{false}
+}
+/// The pinned borrow/drop solver appends some field leaves with no up link.
+/// Keep actual raw absence, permit only exact checked append with same typed
+/// retained prefix, no source ownership reference, and variant drop proof.
+/// This check deliberately does not import open-template graphs as closed.
+priv fn validate_detached_graph(doc:std.json.Value,g:NativePlaceGraph,file:str,src:str,refs:Option<DetachedExpressionRefs>) -> bool {
+    let paths=Set.new<u64>();let places=Set.new<u64>()
+    for p in g.paths {if p.steps.len()!=0 && p.up is .None {let _=paths.insert(p.id)}}
+    for p in g.places {if p.steps.len()!=0 && p.up is .None {let _=places.insert(p.id)}}
+    if paths.len()==0 && places.len()==0 {return true}
+    if g.phase!="checked" || g.body!="${g.caller}#cfg" || g.facts_complete!=.Some(true) {return false}
+    let raw=doc.get_view("place_graphs") ?? return false
+    let .List{items}=raw else{return false}
+    let base:Option<NativePlaceGraph>=.None
+    for row in items.view_of() {
+        if jstr(row,"file")!=file || jstr(row,"caller")!=g.caller || jstr(row,"body")!=g.body || jstr(row,"phase")!="typed" {continue}
+        if base is .Some(_) {return false}
+        base=(try std.json.decode<NativePlaceGraph>(std.json.encode(row))).ok()
+        if base is .None {return false}
+    }
+    let t=base ?? return false
+    if !validate_place_graph(mut t,file,src,0u64) || t.facts_complete is .Some(_) ||
+       t.place_count>g.place_count || t.path_count>g.path_count {return false}
+    for i in 0..t.place_count {if std.json.encode(t.places[i])!=std.json.encode(g.places[i]) {return false}}
+    for i in 0..t.path_count {if std.json.encode(t.paths[i])!=std.json.encode(g.paths[i]) {return false}}
+    let ownership=ordinary_ownership(doc,g.caller) ?? return false
+    // Streamed import has already required both actual arrays and checked
+    // every row. Legacy callers keep the original raw expression shape gate.
+    if refs is .None {
+        let expr=doc.get_view("expressions") ?? return false
+        if !(expr is .List) {return false}
+    }
+    let paired_paths=Set.new<u64>()
+    for i in 0..g.place_count {
+        if !places.contains(i) {continue}
+        let p=g.places[i]
+        let qid=p.path_id
+        if i<t.place_count || qid<t.path_count || !paths.contains(qid) || !paired_paths.insert(qid) ||
+           p.root_kind!="local" || !p.steps.all(|x| x.kind=="field" || x.kind=="variant_field") ||
+           g.paths[qid].up is .Some(_) {return false}
+        let seen=0u64
+        for v in g.places {
+            if v.path_id==qid {seen+=1u64}
+            if v.up==.Some(i) {return false}
+        }
+        if seen!=1u64 || g.paths.any(|v| v.up==.Some(qid)) || g.uses.any(|u| u.place==i) ||
+           g.transfers.any(|v| v.target_place==.Some(i)) ||
+           ownership.loans.any(|l| l.holder==.Some(i) || l.lenders.any(|k| k==i)) {return false}
+        if refs is .Some(summary) {
+            let key=place_graph_key(file,g.caller,g.body,"checked")
+            if summary.invalid_args.contains(key) || summary.used_places.contains("$key:$i") {return false}
+        } else {
+            let expr=doc.get_view("expressions") ?? return false
+            let .List{items:rows}=expr else{return false}
+            for row in rows.view_of() {
+                if jstr(row,"file")!=file || jstr(row,"caller")!=g.caller || jstr(row,"body")!=g.body || jstr(row,"phase")!="checked" {continue}
+                if jnum(row,"target_place")==.Some(i) {return false}
+                let args=row.get_view("args") ?? return false
+                if args is .List{items:as_} {
+                    for a in as_.view_of() {if jnum(a,"place")==.Some(i) {return false}}
+                }else if !(args is .Null) {return false}
+            }
+        }
+        let drop_points=Set.new<str>()
+        for dr in ownership.drops {
+            if dr.place!=i {continue}
+            if !graph_drop_point(g,dr.at) || !drop_points.insert(dr.at.clone()) {return false}
+        }
+        if drop_points.len()==0 && p.steps.any(|x| x.kind!="field") {return false}
+    }
+    paired_paths.len()==paths.len()
+}
+priv fn load_place_graphs(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:SemanticIndex,refs:Option<DetachedExpressionRefs>) -> bool {
+    let raw=doc.get_view("place_graphs") ?? return true
+    let .List{items}=raw else{return false}
+    for item in items.view_of() {
+        // The top-level ordinary typed/checked graphs only. Do not import
+        // nested open-template or instantiated graphs as source Access.
+        let phase=jstr(item,"phase")
+        if jstr(item,"file")!=file {return false}
+        if phase!="typed" && phase!="checked" {continue}
+        let g=(try std.json.decode<NativePlaceGraph>(std.json.encode(item))).ok() ?? return false
+        if !validate_place_graph(mut g,file,src,bias) || !validate_detached_graph(doc,g,file,src,refs) {return false}
+        // Detached rows may remain recorded, but any ordinary use/fill
+        // proving source ownership must refer to a syntactically linked place.
+        for u in g.uses {if !source_place_eligible(g,u.place) {return false}}
+        for t in g.transfers {if t.target_place is .Some(p) && !source_place_eligible(g,p) {return false}}
+        let key=place_graph_key(file,g.caller,g.body,g.phase)
+        if ix.place_graphs.get_view(key) is .Some(_) {return false}
+        let _=ix.place_graphs.put(key,move g)
+    }
+    true
+}
+
+/// Retain ordinary local text ownership only for an exact source-backed,
+/// solved concrete function which has a view Vec<str> parameter. This
+/// additive registry never promotes legacy/value/template Access rows.
+priv fn retain_local_text_ownership(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,who:str,mut ix:SemanticIndex) {
+    let file=source.file
+    let key=caller_identity(file,who)
+    let h=ix.headers.get_view(key) ?? return
+    if h.kind!="fn" || h.generic_count!=0 || h.needs.len()!=0 || h.fails.len()!=0 ||
+       !(h.from_rows is .Some(fs) && fs.len()==0) ||
+       !h.params.any(|p| p.mode=="view" && p.ty=="std.Vec<str>") {return}
+    let n=0u64
+    for d in source.declarations {
+        if d.kind=="fn" && !needs_canonical(d) && full_name(d)==who && h.start<=d.start && h.end==d.end &&
+           d.generic_count==0 && d.from_clause is .None && !d.has_needs && !d.has_fails && !d.has_contracts {n+=1u64}
+    }
+    if n!=1u64 {return}
+    // The pinned standard Vec layout is one items: buf<T> field.
+    // Exact contract-slot and typed-slot item anchors are both required;
+    // a name/suffix or arbitrary user Vec definition is not authority.
+    let cs=ix.contract_slots.get_view(key) ?? return
+    let ts=ix.targets.get_view(key) ?? return
+    let vec_slot:Option<u64>=.None
+    for a in cs {
+        if a.name!="std.Vec" {continue}
+        if vec_slot is .Some(_) || a.kind!="struct" || a.file!="std/vec.blood" || a.start!=6491u64 || a.end!=6544u64 {return}
+        vec_slot=.Some(a.slot)
+    }
+    let slot=vec_slot ?? return
+    let anchors=0u64
+    for a in ts {
+        if a.name!="std.Vec" {continue}
+        if a.slot!=slot || a.kind!="struct" || a.file!="std/vec.blood" || a.start!=6491u64 || a.end!=6544u64 {return}
+        anchors+=1u64
+    }
+    if anchors!=1u64 {return}
+    let access=doc.get_view("access_body_kinds") ?? return
+    let .List{items}=access else{return}
+    let seen=0u64
+    for a in items.view_of() {
+        if jstr(a,"caller")!=who {continue}
+        if jstr(a,"file")!=file || jstr(a,"body")!="$who#cfg" || jstr(a,"kind")!="solved_concrete" ||
+           jnum(a,"id_hi")!=.Some(h.id_hi) || jnum(a,"id_lo")!=.Some(h.id_lo) ||
+           header_bool(a,"identity_match")!=.Some(true) || header_bool(a,"facts_complete")!=.Some(true) {return}
+        seen+=1u64
+    }
+    if seen!=1u64 {return}
+    let body="$who#cfg"
+    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return
+    let c=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return
+    if t.op_count!=c.op_count || c.facts_complete!=.Some(true) {return}
+    let raw=doc.get_view("declarations") ?? return
+    let .List{items:decls}=raw else{return}
+    let nt=0u64;let nc=0u64
+    for d in decls.view_of() {
+        if jstr(d,"caller")!=who || jstr(d,"body")!=body {continue}
+        if jstr(d,"file")!=file || jstr(d,"kind")!="fn" || jnum(d,"start")!=.Some(h.start) ||
+           jnum(d,"end")!=.Some(h.end) || jnum(d,"op_count")!=.Some(c.op_count) || jnum(d,"missing_span_ops")!=.Some(0u64) {return}
+        if jstr(d,"phase")=="typed" {nt+=1u64}
+        else if jstr(d,"phase")=="checked" {nc+=1u64}
+        else{return}
+    }
+    if nt!=1u64 || nc!=1u64 {return}
+    let own=ordinary_ownership(doc,who) ?? return
+    let has_local_holder=own.loans.any(|l| l.holder is .Some(_) && l.kind=="view" && l.starts.starts_with("before:") && l.lenders.len()==1)
+    for l in own.loans {
+        if !optional_index(l.holder,c.place_count) || !l.lenders.all(|i| i<c.place_count) ||
+           !graph_drop_point(c,l.starts) || !l.ends.all(|p| graph_drop_point(c,p)) {return}
+    }
+    for dr in own.drops {if dr.place>=c.place_count || !graph_drop_point(c,dr.at) {return}}
+    if ix.transient_text_ownership.get_view(key) is .Some(_) {return}
+    let _=ix.transient_text_ownership.put(key.clone(),own.clone())
+    if !has_local_holder || ix.local_text_ownership.get_view(key) is .Some(_) {return}
+    let _=ix.local_text_ownership.put(key.clone(),move own)
+}
+
+pub struct LocalTextLoanUseSite {
+    pub start:u64,pub end:u64,pub parent_start:u64,pub parent_end:u64
+    /// One of comparison_eq, comparison_ne, explicit_copy, transient_view.
+    pub kind:str
+}
+pub struct LocalTextLoanSites {
+    pub start:u64,pub end:u64,pub index_start:u64,pub index_end:u64
+    pub scope_start:u64,pub scope_end:u64
+    pub owner:str,pub index_name:str,pub holder:str,pub owner_param:u64
+    pub uses:Vec<LocalTextLoanUseSite>
+}
+/// Compare only the SAME ordinary concrete graph's two observations.
+priv fn local_loan_same_graph(t:NativePlaceGraph,c:NativePlaceGraph) -> bool {
+    if t.phase!="typed" || c.phase!="checked" || t.file!=c.file || t.caller!=c.caller || t.body!=c.body ||
+       t.facts_complete is .Some(_) || c.facts_complete!=.Some(true) ||
+       t.block_count!=c.block_count || t.local_count!=c.local_count || t.temp_count!=c.temp_count || t.type_count!=c.type_count ||
+       t.path_count!=c.path_count || t.place_count!=c.place_count || t.use_count!=c.use_count || t.op_count!=c.op_count ||
+       std.json.encode(t.locals)!=std.json.encode(c.locals) || std.json.encode(t.paths)!=std.json.encode(c.paths) ||
+       std.json.encode(t.places)!=std.json.encode(c.places) || std.json.encode(t.transfers)!=std.json.encode(c.transfers) {return false}
+    for i in 0..c.use_count {
+        let a=t.uses[i];let b=c.uses[i]
+        if a.id!=b.id || a.place!=b.place || a.how!=b.how || a.acquire_op!=b.acquire_op || a.consumer_op!=b.consumer_op || a.release is .Some(_) {return false}
+    }
+    true
+}
+priv fn local_loan_same_op(t:Semantic,c:Semantic) -> bool {
+    t.phase=="typed" && c.phase=="checked" && t.file==c.file && t.caller==c.caller && t.body==c.body &&
+    t.operation==c.operation && t.expr_id==c.expr_id && t.start==c.start && t.end==c.end &&
+    t.kind==c.kind && t.status==c.status && t.ty==c.ty && t.expected_ty==c.expected_ty &&
+    t.intrinsic==c.intrinsic && t.intrinsic_total==c.intrinsic_total && t.intrinsic_deterministic==c.intrinsic_deterministic &&
+    t.callee==c.callee && t.callee_kind==c.callee_kind && t.slot==c.slot && t.member==c.member && t.definition==c.definition &&
+    t.arg_count==c.arg_count && t.arg_types==c.arg_types && t.arg_locals==c.arg_locals && t.modes==c.modes &&
+    t.arg_places==c.arg_places && t.arg_temps==c.arg_temps && t.arg_uses==c.arg_uses && t.operator==c.operator &&
+    t.result_temp==c.result_temp && t.target_local==c.target_local && t.target_place==c.target_place &&
+    t.literal_bits==c.literal_bits && t.literal_text==c.literal_text && t.fail_types==c.fail_types &&
+    t.releases.all(|r| r=="") && t.arg_lent.all(|r| r is .None) && t.arg_transient.all(|r| r is .None) && t.arg_changes.all(|r| r is .None)
+}
+/// All source operations must be present exactly once, not a partial view
+/// of just the nearest spans. Legacy call rows do not participate.
+priv fn local_loan_ops(ix:SemanticIndex,g:NativePlaceGraph) -> Option<Map<u64,Semantic>> {
+    let out=Map.new<u64,Semantic>()
+    for bucket in ix.rows.values_view() {
+        for r in bucket.view_of() {
+            if r.file!=g.file || r.caller!=g.caller || r.body!=g.body || r.phase!=g.phase {continue}
+            let op=r.operation ?? continue
+            if op>=g.op_count || out.get_view(op) is .Some(_) {return .None}
+            let _=out.put(op,r.clone())
+        }
+    }
+    if out.len()!=g.op_count {.None}else{.Some(move out)}
+}
+priv fn local_loan_root(p:NativePlace,id:u64) -> bool {p.root_kind=="local" && p.root_id==id}
+priv fn local_loan_unique_local(g:NativePlaceGraph,name:str,ty:str) -> Option<u64> {
+    let answer:Option<u64>=.None
+    for l in g.locals {
+        if l.name!=.Some(name.clone()) {continue}
+        if answer is .Some(_) || l.ty!=.Some(ty.clone()) || l.mode!="view" || l.role!="user" || l.pattern_exit is .Some(_) {return .None}
+        answer=.Some(l.id)
+    }
+    answer
+}
+priv fn local_loan_read(g:NativePlaceGraph,r:Semantic,use_id:u64,place:u64,ty:str) -> bool {
+    if r.kind!="read" || r.status!="exact" || r.ty!=ty || r.expr_id is .None ||
+       r.arg_count!=.Some(1u64) || r.arg_types!=[ty.clone()] || r.arg_uses!=[.Some(use_id)] ||
+       r.arg_places!=[.Some(place)] || r.arg_locals!=[.Some(g.places[place].root_id)] ||
+       r.arg_temps!=[.None] || r.modes!=["view"] || r.arg_lent!=[.None] || r.arg_transient!=[.None] || r.arg_changes!=[.None] ||
+       r.releases.len()!=1 || r.releases[0]!=(g.uses[use_id].release ?? return false) {return false}
+    let op=r.operation ?? return false
+    let temp=r.result_temp ?? return false
+    let count=0u64
+    for tr in g.transfers {
+        if tr.op!=op {continue}
+        if tr.kind!="read" || tr.expr_id!=r.expr_id || tr.start!=.Some(r.start) || tr.end!=.Some(r.end) ||
+           tr.use_id!=.Some(use_id) || tr.result_temp!=.Some(temp) {return false}
+        count+=1u64
+    }
+    count==1u64
+}
+priv fn local_loan_consumers(ops:Map<u64,Semantic>,temp:u64) -> Vec<u64> {
+    let out:Vec<u64>=[]
+    for r in ops.values_view() {
+        if r.arg_temps.any(|t| t==.Some(temp)) {
+            if r.operation is .Some(op) {out.push(op)}
+        }
+    }
+    out
+}
+priv fn local_loan_fill(g:NativePlaceGraph,r:Semantic,temp:u64) -> Option<u64> {
+    if r.kind!="fill" || r.status!="non_value" || r.expr_id is .None ||
+       r.arg_types!=["str"] || r.arg_temps!=[.Some(temp)] || r.arg_uses!=[.None] || r.arg_places!=[.None] || r.arg_locals!=[.None] {return .None}
+    let op=r.operation ?? return .None
+    let out:Option<u64>=.None
+    for tr in g.transfers {
+        if tr.op!=op {continue}
+        if out is .Some(_) || tr.kind!="fill" || tr.expr_id!=r.expr_id || tr.start!=.Some(r.start) || tr.end!=.Some(r.end) ||
+           tr.source_temp!=.Some(temp) || tr.target_place!=r.target_place || tr.target_place is .None {return .None}
+        out=tr.target_place
+    }
+    out
+}
+/// Pinned compiler own/plan.blood::plan_known_place_paths intentionally
+/// records a representative of an ERASED ownership path in Facts.loans,
+/// not the actual originating element index temporary. Require both
+/// the original exact indexed Place and the actual last representative
+/// of the same compiler PathId. Never change (or infer) either index.
+priv fn local_loan_element(g:NativePlaceGraph,base:u64,index_temp:u64,lender:u64) -> bool {
+    if !source_place_eligible(g,base) || !source_place_eligible(g,lender) {return false}
+    let b=g.places[base]
+    let l=g.places[lender]
+    let exact:Option<u64>=.None
+    let steps=b.steps.clone()
+    steps.push(NativePlaceStep{kind:"element",index_temp:.Some(index_temp)})
+    for p in g.places {
+        if p.root_kind==b.root_kind && p.root_id==b.root_id && p.up==.Some(base) && p.ty==.Some("str") && same_place_steps(p.steps,steps,false) {
+            if exact is .Some(_) {return false}
+            exact=.Some(p.id)
+        }
+    }
+    let p=g.places[exact ?? return false]
+    if p.path_id!=l.path_id || p.root_kind!=l.root_kind || p.root_id!=l.root_id || p.up!=l.up || p.ty!=l.ty ||
+       !same_place_steps(p.steps,l.steps,true) || !source_place_eligible(g,p.id) {return false}
+    for v in g.places {if v.path_id==l.path_id && v.id>lender {return false}}
+    true
+}
+/// Validate a source occurrence and its entire checked use set. Read-only
+/// comparison, exact transient bool view call, or explicit source clone.
+priv fn local_loan_holder_uses(g:NativePlaceGraph,ops:Map<u64,Semantic>,place:u64,sites:LocalTextLoanSites) -> bool {
+    let matched=Set.new<u64>()
+    for site in sites.uses {
+        if site.start<sites.scope_start || site.end>sites.scope_end || site.parent_start<sites.scope_start || site.parent_end>sites.scope_end ||
+           site.parent_start>site.start || site.end>site.parent_end || site.start>=site.end {return false}
+        let start=if site.kind=="explicit_copy" {site.parent_start}else{site.start}
+        let end=if site.kind=="explicit_copy" {site.parent_end}else{site.end}
+        let chosen:Option<u64>=.None
+        for u in g.uses {
+            if u.place!=place {continue}
+            let r=ops.get_view(u.acquire_op) ?? return false
+            if r.start!=start || r.end!=end {continue}
+            if chosen is .Some(_) {return false}
+            chosen=.Some(u.id)
+        }
+        let id=chosen ?? return false
+        if !matched.insert(id) {return false}
+        let u=g.uses[id]
+        let r=ops.get_view(u.acquire_op) ?? return false
+        if !local_loan_read(g,r,id,place,"str") {return false}
+        let temp=r.result_temp ?? return false
+        if site.kind=="explicit_copy" {
+            if u.how!="copy" || u.release!=.Some("copy") || u.consumer_op!=u.acquire_op {return false}
+            continue
+        }
+        let uses=local_loan_consumers(ops,temp)
+        if site.kind=="comparison_eq" || site.kind=="comparison_ne" {
+            if u.how!="value" || u.release!=.Some("read") || u.consumer_op!=u.acquire_op || uses.len()!=1 {return false}
+            let c=ops.get_view(uses[0]) ?? return false
+            if c.start!=site.parent_start || c.end!=site.parent_end || c.kind!="binary" || c.status!="exact" ||
+               c.operator!=(if site.kind=="comparison_eq" {"Eq"}else{"Ne"}) || c.ty!="bool" || c.arg_types!=["str","str"] ||
+               c.arg_temps.len()!=2 || (c.arg_temps[0]==.Some(temp))==(c.arg_temps[1]==.Some(temp)) {return false}
+        }else if site.kind=="transient_view" {
+            if u.how!="view" || u.release!=.Some("read") || uses.len()!=0 {return false}
+            let c=ops.get_view(u.consumer_op) ?? return false
+            if c.start!=site.parent_start || c.end!=site.parent_end || c.kind!="call" || c.status!="exact" || c.callee_kind!="slot" ||
+               c.callee=="" || c.callee!=c.definition || c.ty!="bool" || !(c.fail_types is .Some(fs) && fs.len()==0) {return false}
+            let count=0u64
+            for i in 0..c.arg_uses.len() {
+                if c.arg_uses[i]!=.Some(id) {continue}
+                if c.arg_types[i]!="str" || c.modes[i]!="view" || c.releases[i]!="read" || c.arg_places[i]!=.Some(place) ||
+                   c.arg_locals[i]!=.Some(g.places[place].root_id) || c.arg_lent[i]!=.Some(false) || c.arg_transient[i]!=.Some(true) || c.arg_changes[i]!=.Some(0u64) {return false}
+                count+=1u64
+            }
+            if count!=1u64 {return false}
+        }else{return false}
+    }
+    if matched.len()==0 {return false}
+    for u in g.uses {if u.place==place && !matched.contains(u.id) {return false}}
+    true
+}
+/// Only a simple lexical inferred let of an immutable Vec<str> view
+/// parameter can receive this optimization. No arbitrary non-Copy local,
+/// hidden reference clone, template ownership, or owned return.
+pub fn checked_local_text_index_loan(ix:SemanticIndex,file:str,who:str,sites:LocalTextLoanSites) -> bool {
+    if ix.active_template!="" || sites.start>=sites.end || sites.end>sites.scope_start || sites.scope_start>=sites.scope_end ||
+       sites.owner==sites.holder || sites.owner==sites.index_name || sites.holder==sites.index_name {return false}
+    let key=caller_identity(file,who)
+    let own=ix.local_text_ownership.get_view(key) ?? return false
+    let h=ix.headers.get_view(key) ?? return false
+    if sites.owner_param>=h.params.len() || h.params[sites.owner_param].mode!="view" || h.params[sites.owner_param].ty!="std.Vec<str>" {return false}
+    let body="$who#cfg"
+    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return false
+    let g=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return false
+    if !local_loan_same_graph(t,g) {return false}
+    let before=local_loan_ops(ix,t) ?? return false
+    let ops=local_loan_ops(ix,g) ?? return false
+    for i in 0..g.op_count {
+        let a=before.get_view(i) ?? return false
+        let b=ops.get_view(i) ?? return false
+        if !local_loan_same_op(a,b) {return false}
+    }
+    let owner=local_loan_unique_local(g,sites.owner,"std.Vec<str>") ?? return false
+    let holder=local_loan_unique_local(g,sites.holder,"str") ?? return false
+    let index=local_loan_unique_local(g,sites.index_name,"u64") ?? return false
+    if owner!=sites.owner_param || g.locals[owner].pres_local!=.Some(owner) {return false}
+    let get_id:Option<u64>=.None
+    for r in ops.values_view() {
+        if r.start!=sites.start || r.end!=sites.end || r.kind!="intrinsic" || r.intrinsic!="buf_get" {continue}
+        if get_id is .Some(_) {return false}
+        get_id=r.operation
+    }
+    let op=get_id ?? return false
+    let get=ops.get_view(op) ?? return false
+    if get.status!="exact" || get.expr_id is .None || get.ty!="str" || get.intrinsic_total!=.Some(false) || get.intrinsic_deterministic!=.Some(true) ||
+       get.arg_count!=.Some(2u64) || get.arg_types!=["buf<str>","u64"] || get.modes!=["view","view"] ||
+       get.releases!=["read",""] || get.arg_lent!=[.Some(false),.Some(false)] || get.arg_transient!=[.Some(false),.Some(true)] ||
+       get.arg_changes!=[.Some(0u64),.Some(0u64)] || get.arg_locals!=[.Some(owner),.None] ||
+       get.arg_places.len()!=2 || get.arg_places[1] is .Some(_) || get.arg_temps.len()!=2 || get.arg_temps[0] is .Some(_) ||
+       get.arg_uses.len()!=2 || get.arg_uses[1] is .Some(_) {return false}
+    let base=get.arg_places[0] ?? return false
+    let at=get.arg_temps[1] ?? return false
+    let use_id=get.arg_uses[0] ?? return false
+    if base>=g.place_count || use_id>=g.use_count || !source_place_eligible(g,base) {return false}
+    let bp=g.places[base]
+    let up=bp.up ?? return false
+    if !local_loan_root(bp,owner) || bp.ty!=.Some("buf<str>") ||
+       !same_place_steps(bp.steps,[NativePlaceStep{kind:"field",index:.Some(0u64)}],false) ||
+       g.places[up].steps.len()!=0 {return false}
+    let u=g.uses[use_id]
+    let rd=ops.get_view(u.acquire_op) ?? return false
+    if u.place!=base || u.how!="view" || u.release!=.Some("read") || u.consumer_op!=op ||
+       rd.start!=sites.start || rd.end!=sites.end || rd.expr_id!=get.expr_id || !local_loan_read(g,rd,use_id,base,"buf<str>") {return false}
+    let index_op:Option<u64>=.None
+    for r in ops.values_view() {
+        if r.kind!="read" || r.result_temp!=.Some(at) || r.start!=sites.index_start || r.end!=sites.index_end {continue}
+        if index_op is .Some(_) {return false}
+        index_op=r.operation
+    }
+    let ir=ops.get_view(index_op ?? return false) ?? return false
+    if ir.arg_uses.len()!=1 || ir.arg_places.len()!=1 {return false}
+    let iu=ir.arg_uses[0] ?? return false
+    let ip=ir.arg_places[0] ?? return false
+    if iu>=g.use_count || ip>=g.place_count || !local_loan_root(g.places[ip],index) || g.places[ip].steps.len()!=0 ||
+       g.uses[iu].place!=ip || g.uses[iu].how!="value" || g.uses[iu].release!=.Some("copy") ||
+       g.uses[iu].acquire_op!=g.uses[iu].consumer_op || ir.operation!=.Some(g.uses[iu].acquire_op) ||
+       !local_loan_read(g,ir,iu,ip,"u64") {return false}
+    let result=get.result_temp ?? return false
+    let consumer=local_loan_consumers(ops,result)
+    if consumer.len()!=1 {return false}
+    let fill=ops.get_view(consumer[0]) ?? return false
+    if fill.start!=sites.start || fill.end!=sites.end || fill.expr_id!=get.expr_id {return false}
+    let hp=local_loan_fill(g,fill,result) ?? return false
+    if hp>=g.place_count || !source_place_eligible(g,hp) || !local_loan_root(g.places[hp],holder) ||
+       g.places[hp].steps.len()!=0 || g.places[hp].ty!=.Some("str") {return false}
+    let loan_count=0u64
+    let lender:Option<u64>=.None
+    let ends=Set.new<str>()
+    for l in own.loans {
+        if l.holder!=.Some(hp) {continue}
+        if loan_count!=0u64 || l.starts!="before:$op" || l.kind!="view" || l.lenders.len()!=1 || l.ends.len()==0 {return false}
+        loan_count+=1u64;lender=.Some(l.lenders[0])
+        for pt in l.ends {if !ends.insert(pt.clone()) {return false}}
+    }
+    if loan_count!=1u64 || !local_loan_element(g,base,at,lender ?? return false) {return false}
+    let drops=Set.new<str>()
+    for d in own.drops {
+        if local_loan_root(g.places[d.place],owner) {return false}
+        if d.place==hp && (!ends.contains(d.at) || !drops.insert(d.at.clone())) {return false}
+    }
+    if drops.len()!=ends.len() {return false}
+    for p in g.places {if local_loan_root(p,holder) && p.id!=hp {return false}}
+    for tr in g.transfers {
+        if tr.target_local==.Some(owner) || tr.target_local==.Some(holder) {return false}
+        if tr.target_place is .Some(p) {
+            if local_loan_root(g.places[p],owner) || p==hp && Option<u64>.Some(tr.op)!=fill.operation {return false}
+        }
+    }
+    for l in own.loans {
+        let related=l.holder==.Some(hp) || l.lenders.any(|p| p==hp || local_loan_root(g.places[p],owner))
+        if l.holder is .Some(p) && local_loan_root(g.places[p],owner) {return false}
+        if related && (l.kind!="view" || l.holder is .Some(p) && p!=hp) {return false}
+    }
+    for u in g.uses {
+        if !local_loan_root(g.places[u.place],owner) {continue}
+        if !(u.how=="view" && u.release==.Some("read") || u.how=="copy" && u.release==.Some("copy")) {return false}
+    }
+    local_loan_holder_uses(g,ops,hp,sites)
+}
+
+/// Separate the actual direct Place argument from a materialized
+/// checked temporary. A missing/conflicting typed/checked parent is
+/// not authority for either path.
+pub fn parse_u64_index_arg_direct(ix:SemanticIndex,file:str,who:str,start:u64,end:u64) -> Option<bool> {
+    if ix.active_template!="" {return .None}
+    let rows=ix.rows.get_view(start) ?? return .None
+    let t:Option<Semantic>=.None
+    let c:Option<Semantic>=.None
+    for r in rows {
+        if r.file!=file || r.caller!=who || r.body!="$who#cfg" || r.end!=end ||
+           r.kind!="call" || r.status!="exact" || r.callee!="std.num.parse_u64" {continue}
+        if r.phase=="typed" {
+            if t is .Some(_) {return .None}
+            t=.Some(r.clone())
+        }else if r.phase=="checked" {
+            if c is .Some(_) {return .None}
+            c=.Some(r.clone())
+        }
+    }
+    let a=t ?? return .None
+    let b=c ?? return .None
+    if a.operation is .None || a.expr_id is .None || !local_loan_same_op(a,b) ||
+       b.callee_kind!="slot" || b.definition!=b.callee || b.arg_types!=["str"] ||
+       b.arg_places.len()!=1 || b.arg_temps.len()!=1 {return .None}
+    if b.arg_places[0] is .Some(_) && b.arg_temps[0] is .None {.Some(true)}
+    else if b.arg_places[0] is .None && b.arg_temps[0] is .Some(_) {.Some(false)}
+    else{.None}
+}
+
+/// Exact source coordinate inputs for the single indexed parse_u64 view.
+/// This is not a general direct-place or throwing-argument rule.
+pub struct ParseDirectViewSites {
+    pub call_start:u64,pub call_end:u64,pub start:u64,pub end:u64,
+    pub outer_start:u64,pub outer_end:u64,pub fallback_start:u64,pub fallback_end:u64,
+    pub base_start:u64,pub base_end:u64,pub index_start:u64,pub index_end:u64,
+    pub lhs_start:u64,pub lhs_end:u64,pub rhs_start:u64,pub rhs_end:u64,
+    pub owner:str,pub index_name:str,pub owner_param:u64,pub tail_default:bool
+}
+priv fn direct_text_value(ix:SemanticIndex,file:str,who:str,body:str,start:u64,end:u64,ty:str) -> Option<Semantic> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let out:Option<Semantic>=.None
+    for r in rows {
+        if r.file!=file || r.caller!=who || r.body!=body || r.end!=end ||
+           r.phase!="typed" || r.kind!="expression_value" || r.status!="exact" {continue}
+        if out is .Some(_) || r.ty!=ty || r.expr_id is .None || r.value_id is .None ||
+           r.value_body!=.Some(0u64) || r.expected_ty!="" && r.expected_ty!=ty {return .None}
+        out=.Some(r.clone())
+    }
+    out
+}
+priv fn direct_text_temp(ops:Map<u64,Semantic>,temp:u64) -> Option<Semantic> {
+    let out:Option<Semantic>=.None
+    for r in ops.values_view() {
+        if r.result_temp!=.Some(temp) {continue}
+        if out is .Some(_) {return .None}
+        out=.Some(r.clone())
+    }
+    out
+}
+/// The actual argument is a direct Place projection, not a buf_get
+/// temporary or an owned value. Preserve only the one immediately
+/// released holderless view and actual exact two-failure std call.
+pub fn checked_parse_u64_direct_text_view(ix:SemanticIndex,file:str,who:str,sites:ParseDirectViewSites) -> bool {
+    if ix.active_template!="" || sites.call_start>=sites.start || sites.start>=sites.end || sites.end>=sites.call_end ||
+       sites.base_start!=sites.start || sites.base_end>=sites.index_start || sites.index_end>=sites.end ||
+       sites.lhs_start!=sites.index_start || sites.lhs_end>=sites.rhs_start || sites.rhs_end!=sites.index_end ||
+       sites.owner==sites.index_name {return false}
+    let key=caller_identity(file,who)
+    let own=ix.transient_text_ownership.get_view(key) ?? return false
+    let h=ix.headers.get_view(key) ?? return false
+    if sites.owner_param>=h.params.len() || h.params[sites.owner_param].mode!="view" || h.params[sites.owner_param].ty!="std.Vec<str>" {return false}
+    let body="$who#cfg"
+    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return false
+    let g=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return false
+    if !local_loan_same_graph(t,g) {return false}
+    let before=local_loan_ops(ix,t) ?? return false
+    let ops=local_loan_ops(ix,g) ?? return false
+    for i in 0..g.op_count {
+        let a=before.get_view(i) ?? return false
+        let b=ops.get_view(i) ?? return false
+        if !local_loan_same_op(a,b) {return false}
+    }
+    let owner=local_loan_unique_local(g,sites.owner,"std.Vec<str>") ?? return false
+    let index=local_loan_unique_local(g,sites.index_name,"u64") ?? return false
+    if owner!=sites.owner_param || g.locals[owner].pres_local!=.Some(owner) {return false}
+    // The compiler can record the caller's default tail value instead
+    // of a separate expression_value for failure_default_call with an
+    // expected scalar result. Accept the actual absent call value only
+    // for an exact pure u64 function tail with the real join-read route.
+    // A contradictory/duplicate call value is not absence.
+    let call_rows=ix.rows.get_view(sites.call_start) ?? return false
+    let call_values=0u64
+    for v in call_rows {
+        if v.file==file && v.caller==who && v.body==body &&
+           v.kind=="expression_value" && v.end==sites.call_end {
+            if v.phase!="typed" {return false}
+            call_values+=1u64
+        }
+    }
+    if call_values>1u64 {return false}
+    let call_site=direct_text_value(ix,file,who,body,sites.call_start,sites.call_end,"u64")
+    let missing_call_value=call_values==0u64
+    if missing_call_value {
+        if call_site is .Some(_) || !sites.tail_default || h.result!="u64" {return false}
+    }else if call_site is .None {return false}
+    let arg_site=direct_text_value(ix,file,who,body,sites.start,sites.end,"str") ?? return false
+    let base_site=direct_text_value(ix,file,who,body,sites.base_start,sites.base_end,"std.Vec<str>") ?? return false
+    let index_site=direct_text_value(ix,file,who,body,sites.index_start,sites.index_end,"u64") ?? return false
+    let lhs_site=direct_text_value(ix,file,who,body,sites.lhs_start,sites.lhs_end,"u64") ?? return false
+    let rhs_site=direct_text_value(ix,file,who,body,sites.rhs_start,sites.rhs_end,"u64") ?? return false
+    if arg_site.expected_ty!="str" {return false}
+    let expr_ids=Set.new<u64>()
+    let value_ids=Set.new<u64>()
+    for e in [arg_site.expr_id,base_site.expr_id,index_site.expr_id,lhs_site.expr_id,rhs_site.expr_id] {
+        if !expr_ids.insert(e ?? return false) {return false}
+    }
+    for v in [arg_site.value_id,base_site.value_id,index_site.value_id,lhs_site.value_id,rhs_site.value_id] {
+        if !value_ids.insert(v ?? return false) {return false}
+    }
+    let call_eid:Option<u64>=.None
+    if call_site is .Some(v) {
+        call_eid=v.expr_id
+        if !expr_ids.insert(v.expr_id ?? return false) || !value_ids.insert(v.value_id ?? return false) {return false}
+    }else{
+        let dv=direct_text_value(ix,file,who,body,sites.outer_start,sites.outer_end,"u64") ?? return false
+        if dv.expected_ty!="u64" || !expr_ids.insert(dv.expr_id ?? return false) ||
+           !value_ids.insert(dv.value_id ?? return false) {return false}
+    }
+    let call_id:Option<u64>=.None
+    for r in ops.values_view() {
+        if r.start!=sites.call_start || r.end!=sites.call_end || r.kind!="call" {continue}
+        if call_id is .Some(_) {return false}
+        call_id=r.operation
+    }
+    let op=call_id ?? return false
+    let c=ops.get_view(op) ?? return false
+    if c.status!="exact" || c.expr_id is .None || (!missing_call_value && c.expr_id!=call_eid) || c.callee_kind!="slot" ||
+       c.callee!="std.num.parse_u64" || c.definition!=c.callee || c.ty!="u64" ||
+       !(c.fail_types is .Some(fs) && fs.len()==2 && fs.any(|r| r=="std.Overflow") && fs.any(|r| r=="std.Malformed")) ||
+       c.arg_count!=.Some(1u64) || c.arg_types!=["str"] || c.modes!=["view"] ||
+       c.releases!=["read"] || c.arg_lent!=[.Some(false)] || c.arg_transient!=[.Some(true)] ||
+       c.arg_changes!=[.Some(0u64)] || c.arg_locals!=[.Some(owner)] || c.arg_temps!=[.None] ||
+       c.arg_places.len()!=1 || c.arg_uses.len()!=1 || c.result_temp is .None ||
+       !checked_view_place_arg(ix,who,sites.call_start,sites.call_end,0u64,"str","") {return false}
+    if missing_call_value && !expr_ids.insert(c.expr_id ?? return false) {return false}
+    let slot=c.slot ?? return false
+    let targets=ix.targets.get_view(key) ?? return false
+    let anchors=0u64
+    for a in targets {
+        if a.slot!=slot && a.name!="std.num.parse_u64" {continue}
+        if a.slot!=slot || a.name!="std.num.parse_u64" || a.kind!="fn" || a.file!="std/parse.blood" ||
+           a.start!=21004u64 || a.end!=22366u64 {return false}
+        anchors+=1u64
+    }
+    if anchors!=1u64 {return false}
+    let place=c.arg_places[0] ?? return false
+    let use_id=c.arg_uses[0] ?? return false
+    if !source_place_eligible(g,place) || use_id>=g.use_count {return false}
+    let p=g.places[place]
+    let bp=p.up ?? return false
+    if !local_loan_root(p,owner) || p.ty!=.Some("str") || p.steps.len()!=2 ||
+       p.steps[0].kind!="field" || p.steps[0].index!=.Some(0u64) || p.steps[1].kind!="element" {return false}
+    let at=p.steps[1].index_temp ?? return false
+    if bp>=g.place_count || !source_place_eligible(g,bp) || !local_loan_root(g.places[bp],owner) ||
+       g.places[bp].ty!=.Some("buf<str>") ||
+       !same_place_steps(g.places[bp].steps,[NativePlaceStep{kind:"field",index:.Some(0u64)}],false) {return false}
+    let up=g.places[bp].up ?? return false
+    if !local_loan_root(g.places[up],owner) || g.places[up].steps.len()!=0 {return false}
+    let u=g.uses[use_id]
+    if u.place!=place || u.how!="view" || u.release!=.Some("read") || u.acquire_op!=op || u.consumer_op!=op ||
+       g.uses.any(|r| r.id!=use_id && (r.acquire_op==op || r.consumer_op==op)) ||
+       g.transfers.any(|r| r.op==op) {return false}
+    let add=direct_text_temp(ops,at) ?? return false
+    let add_op=add.operation ?? return false
+    let ta=before.get_view(add_op) ?? return false
+    if add.kind!="binary" || add.operator!="Add" || add.status!="exact" || add.ty!="u64" ||
+       add.start!=sites.index_start || add.end!=sites.index_end || add.expr_id!=index_site.expr_id ||
+       add.traps!=.Some(true) || ta.traps!=.Some(true) || add.arg_types!=["u64","u64"] ||
+       add.arg_temps.len()!=2 || add_op>=op {return false}
+    let left=direct_text_temp(ops,add.arg_temps[0] ?? return false) ?? return false
+    let right=direct_text_temp(ops,add.arg_temps[1] ?? return false) ?? return false
+    if left.kind!="read" || left.expr_id!=lhs_site.expr_id || left.start!=sites.lhs_start || left.end!=sites.lhs_end ||
+       left.arg_uses.len()!=1 || left.arg_places.len()!=1 || right.kind!="literal" || right.status!="exact" ||
+       right.expr_id!=rhs_site.expr_id || right.start!=sites.rhs_start || right.end!=sites.rhs_end ||
+       right.ty!="u64" || right.literal_bits!=.Some(1u64) || right.arg_types.len()!=0 {return false}
+    let lo=left.operation ?? return false
+    let ro=right.operation ?? return false
+    let tr=before.get_view(ro) ?? return false
+    if lo>=add_op || ro>=add_op || lo==ro || right.traps!=.Some(false) || tr.traps!=.Some(false) {return false}
+    let iu=left.arg_uses[0] ?? return false
+    let ip=left.arg_places[0] ?? return false
+    if iu>=g.use_count || ip>=g.place_count || !local_loan_root(g.places[ip],index) || g.places[ip].steps.len()!=0 ||
+       g.uses[iu].place!=ip || g.uses[iu].how!="value" || g.uses[iu].release!=.Some("copy") ||
+       g.uses[iu].acquire_op!=lo || g.uses[iu].consumer_op!=lo ||
+       !local_loan_read(g,left,iu,ip,"u64") {return false}
+    // The pinned compiler stores the last representative of an erased
+    // path for an anonymous view, not the actual direct argument index.
+    // Verify both the original direct Place and the exact representative.
+    let loan_count=0u64
+    for l in own.loans {
+        if l.holder is .Some(hp) && local_loan_root(g.places[hp],owner) {return false}
+        if !l.lenders.any(|lender| local_loan_root(g.places[lender],owner)) {continue}
+        if l.kind!="view" || l.starts=="before:$op" {return false}
+        if l.starts!="after:$op" {continue}
+        if l.holder is .Some(_) || l.lenders.len()!=1 || l.ends!=["after:$op"] ||
+           !local_loan_element(g,bp,at,l.lenders[0]) {return false}
+        loan_count+=1u64
+    }
+    if loan_count!=1u64 {return false}
+    for d in own.drops {if local_loan_root(g.places[d.place],owner) {return false}}
+    for tr in g.transfers {
+        if tr.target_local==.Some(owner) {return false}
+        if tr.target_place is .Some(v) && local_loan_root(g.places[v],owner) {return false}
+    }
+    for u2 in g.uses {
+        if local_loan_root(g.places[u2.place],owner) &&
+           !(u2.how=="view" && u2.release==.Some("read") || u2.how=="copy" && u2.release==.Some("copy")) {return false}
+    }
+    direct_text_default_route(ix,file,who,sites,c,g,ops,missing_call_value)
+}
+
+pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None}
+pub struct NominalVariant {pub name:str,pub private_variant:bool,pub fields:Vec<NominalField>}
+pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub unsigned_literal_defaults:Map<u64,u64> = Map.new<u64,u64>()}
+priv fn nominal_fields(v:std.json.Value) -> Option<Vec<NominalField>> {
+    let rows=json_members(v,"fields") ?? return .None
+    let out:Vec<NominalField>=[]
+    for f in rows {
+        let name=jstr(f,"name")
+        if name=="" || out.any(|x| x.name==name) {return .None}
+        let has=header_bool(f,"has_default") ?? return .None
+        let default=jnum(f,"default_value")
+        if has!=(default is .Some(_)) {return .None}
+        out.push(NominalField{name,ty:header_ty(f,"ty") ?? return .None,private_field:header_bool(f,"private_field") ?? return .None,default_value:default})
+    }
+    .Some(out)
+}
+priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:SemanticIndex) -> bool {
+    let rows=doc.get_view("contracts") ?? return true
+    let .List{items}=rows else{return false}
+    for row in items.view_of() {
+        let kind=jstr(row,"kind")
+        if kind!="struct" && kind!="enum" {continue}
+        let who=jstr(row,"caller")
+        let a=jnum(row,"start") ?? return false
+        let b=jnum(row,"end") ?? return false
+        if jstr(row,"file")!=file || who=="" || a>=b || b>src.len() || !valid_boundary(src,a) || !valid_boundary(src,b) ||
+            !header_digest(jstr(row,"sig_hash")) || !header_digest(jstr(row,"def_hash")) {return false}
+        let vs:Vec<NominalVariant>=[]
+        let variants=json_members(row,"variants") ?? return false
+        // Generic nominal headers can have unresolved TyId spellings; do
+        // not authorize pattern ordinal matching from partial rows.
+        if jnum(row,"generic_count")!=.Some(0u64) {continue}
+        let fields=nominal_fields(row) ?? continue
+        let ok=true
+        for v in variants {
+            let fields=nominal_fields(v)
+            if fields is .None {ok=false;break}
+            let name=jstr(v,"name")
+            if name=="" || vs.any(|x| x.name==name) {return false}
+            vs.push(NominalVariant{name,private_variant:header_bool(v,"private_variant") ?? return false,fields:fields ?? return false})
+        }
+        if !ok {continue}
+        let defaults=Map.new<u64,HeaderPath>()
+        let unsigned_defaults=Map.new<u64,u64>()
+        let values=json_members(row,"values") ?? return false
+        for i in 0..values.len() {
+            let value=values[i]
+            if jnum(value,"id")!=.Some(i) {return false}
+            // Retain actual scalar default value rows only; a missing or
+            // unsupported value remains outside the proven subset.
+            if jstr(value,"kind")=="int" && jnum(value,"high")==.Some(0u64) {
+                if json_members(value,"children") is .Some(children) && children.len()==0 && jnum(value,"bits") is .Some(bits) {
+                    let _=unsigned_defaults.put(i,bits)
+                }
+            }
+            if jstr(value,"kind")!="const" {continue}
+            let raw=value.get_view("path") ?? continue
+            let path=decode_header_path(raw) ?? continue
+            if path.kind=="const" {let _=defaults.put(i,path)}
+        }
+        for f in fields {if f.default_value is .Some(i) && i>=values.len() {return false}}
+        for v in vs {for f in v.fields {if f.default_value is .Some(i) && i>=values.len() {return false}}}
+        let key=caller_identity(file,who)
+        if ix.nominal_headers.get_view(key) is .Some(_) {return false}
+        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,const_defaults:defaults,unsigned_literal_defaults:unsigned_defaults})
+    }
+    true
+}
+pub fn checked_nominal_header(ix:SemanticIndex,file:str,who:str,start:u64,end:u64) -> Option<NominalHeader> {
+    let h=ix.nominal_headers.get_cloned(caller_identity(file,who)) ?? return .None
+    if h.start>start || h.end!=end {.None}else{.Some(h)}
+}
+/// Resolve the actual Read→Fill target local in each exact graph.
+/// Return one immutable source binder type only when a structural
+/// projection route and source binder agree in both phases.
+priv fn projected_pattern_binder(g:NativePlaceGraph,start:u64,end:u64,name:str,route:Vec<NativePlaceStep>,checked:bool) -> Option<str> {
+    let found=""
+    for fill in g.transfers {
+        if fill.kind!="fill" || fill.start!=.Some(start) || fill.end!=.Some(end) {continue}
+        let dst=g.places[fill.target_place ?? return .None]
+        if dst.root_kind!="local" || dst.steps.len()!=0 {continue}
+        let local=g.locals[dst.root_id]
+        if local.name!=.Some(name.clone()) {continue}
+        if local.role!="user" || local.mode!="view" || local.ty is .None || dst.ty!=local.ty || dst.type_id!=local.type_id {return .None}
+        let raw=local.ty ?? return .None
+        for read in g.transfers {
+            if read.kind!="read" || read.start!=.Some(start) || read.end!=.Some(end) ||
+               read.result_temp!=fill.source_temp || read.expr_id!=fill.expr_id {continue}
+            let site=g.uses[read.use_id ?? return .None]
+            let src=g.places[site.place]
+            if src.root_kind!="local" || g.locals[src.root_id].role!="pattern_root" ||
+                src.ty!=.Some(raw.clone()) || !same_place_steps(src.steps,route,false) {continue}
+            if site.how!="view" || checked && site.release!=.Some("read") || !checked && site.release is .Some(_) || found!="" {return .None}
+            found=raw.clone()
+        }
+    }
+    if found=="" {.None}else{.Some(found)}
+}
+pub fn checked_projected_pattern_binder(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,name:str,route:Vec<NativePlaceStep>) -> Option<str> {
+    if route.len()==0 {return .None}
+    let typed=ix.place_graphs.get_view(place_graph_key(file,who,"$who#cfg","typed")) ?? return .None
+    let checked=ix.place_graphs.get_view(place_graph_key(file,who,"$who#cfg","checked")) ?? return .None
+    if checked.facts_complete!=.Some(true) {return .None}
+    let a=projected_pattern_binder(typed,start,end,name,route,false) ?? return .None
+    let b=projected_pattern_binder(checked,start,end,name,route,true) ?? return .None
+    if a==b {.Some(a)}else{.None}
+}
+
+/// A fully checked *open* template is a source-level abstract body;
+/// it does not bind or execute any concrete provider.
+pub struct OpenTemplateReceipt {
+    pub file:str,pub caller:str,pub body:str,pub id_hi:u64,pub id_lo:u64
+    pub local_names:Vec<str>
+}
+priv fn load_open_templates(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+    let raw=doc.get_view("open_template_proofs") ?? return true
+    let .List{items}=raw else{return false}
+    for item in items.view_of() {
+        let who=jstr(item,"caller")
+        let body=jstr(item,"body")
+        let file=source.file
+        if jstr(item,"file")!=file || who=="" || body!="$who#open_template" || jstr(item,"phase")!="template_checked" ||
+            jstr(item,"proof_scope")!="open_template" || header_bool(item,"facts_complete")!=.Some(true) {return false}
+        let h=ix.headers.get_view(caller_identity(file,who)) ?? continue
+        let hi=jnum(item,"id_hi") ?? return false
+        let lo=jnum(item,"id_lo") ?? return false
+        if h.kind!="fn" || h.id_hi!=hi || h.id_lo!=lo || h.generic_count!=0 {continue}
+        let source_fn:Option<heme_b2r_wire.Decl>=.None
+        for d in source.declarations {
+            if d.kind=="fn" && full_name(d)==who {if source_fn is .Some(_) {return false};source_fn=.Some(d.clone())}
+        }
+        let decl=source_fn ?? continue
+        // We only consume explicitly non-ambient, source-defined needs
+        // abstraction. Ordinary/generic/foreign templates remain unselected.
+        if !decl.has_needs || !decl.has_fails || h.needs.len()!=1 || h.fails.len()!=1 ||
+            h.needs[0].kind!="service" || h.needs[0].foreign!=.Some(false) || h.needs[0].capability!=.Some(0u64) {continue}
+        let ds=json_members(item,"declarations") ?? return false
+        let locals:Vec<str>=[]
+        let found=false
+        for d in ds {
+            if jstr(d,"caller")!=who || jstr(d,"file")!=file || jstr(d,"body")!=body || jstr(d,"phase")!="template_checked" || jstr(d,"kind")!="fn" {return false}
+            if found || (jnum(d,"start") ?? return false)>decl.start || jnum(d,"end")!=.Some(decl.end) || jstr(d,"result")!=h.result {return false}
+            found=true
+            let ls=json_members(d,"locals") ?? return false
+            for l in ls {let n=jstr(l,"name");if n!="" {locals.push(n)}}
+        }
+        if !found {return false}
+        let own=item.get_view("ownership") ?? return false
+        if jstr(own,"caller")!=who || json_members(own,"loans") is .None || json_members(own,"drops") is .None {return false}
+        let key=caller_identity(file,who)
+        if ix.open_templates.get_view(key) is .Some(_) {return false}
+        if !load_rows(item,"expressions",file,src,bias,mut ix,who) || !load_closure_locals(item,file,mut ix,who) ||
+            !load_template_effects(item,file,who,src,bias,mut ix) {return false}
+        let _=ix.open_templates.put(key,OpenTemplateReceipt{file:file.clone(),caller:who,body,id_hi:hi,id_lo:lo,local_names:locals})
+    }
+    true
+}
+pub fn open_template_receipt(ix:SemanticIndex,file:str,who:str) -> Option<OpenTemplateReceipt> {ix.open_templates.get_cloned(caller_identity(file,who))}
+priv fn load_template_effects(item:std.json.Value,file:str,who:str,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+    let rows=json_members(item,"fallible_terms") ?? return false
+    let body="$who#open_template"
+    let key=closure_identity(file,who,body)
+    for row in rows {
+        let origin=row.get_view("origin") ?? return false
+        if jstr(origin,"file")!=file || jstr(origin,"caller")!=who || jstr(origin,"phase")!="template_checked" {return false}
+        if jstr(origin,"graph_kind")!="root" || jstr(origin,"ownership")!="complete_open_template_access" {continue}
+        if jstr(origin,"body")!=body || jnum(origin,"graph_index") is .Some(_) {return false}
+        let x=closed_effect_row(row,src,bias) ?? return false
+        if ix.template_effects.get_view(key) is .Some(old) && old.any(|t| t.block==x.block) {return false}
+        ix.template_effects.push_entry(key.clone(),x)
+    }
+    true
+}
+
+/// Closed root effect receipts from the actual additive compiler graph.
+/// No synthetic route, no open template masquerading as checked Access.
+pub struct ClosedEffectSite {pub id:Option<u64>=.None,pub start:Option<u64>=.None,pub end:Option<u64>=.None}
+pub struct ClosedEffectError {pub name:str="",pub slots:Vec<u64>=[],pub forwarded:bool}
+pub struct ClosedEffectCatch {pub row:u64,pub error:ClosedEffectError,pub to:u64,pub temp:u64,pub ty:str}
+pub struct ClosedEffectRaise {pub row:u64,pub temp:u64,pub ty:str,pub trace:str,pub error:Option<ClosedEffectError>=.None}
+pub struct ClosedEffectTerm {
+    pub block:u64,pub kind:str,pub site:ClosedEffectSite
+    pub last_op:Option<u64>=.None,pub last_site:Option<ClosedEffectSite>=.None
+    pub ok:Option<u64>=.None,pub interrupt:Option<u64>=.None
+    pub catches:Vec<ClosedEffectCatch>=[],pub raised:Option<ClosedEffectRaise>=.None
+}
+priv fn effect_site_row(v:std.json.Value,src:str,bias:u64) -> Option<ClosedEffectSite> {
+    let site=ClosedEffectSite{id:jnum(v,"expr_id")}
+    let a=jnum(v,"start")
+    let b=jnum(v,"end")
+    if a is .None && b is .None {return .Some(site)}
+    let lo=a ?? return .None
+    let hi=b ?? return .None
+    if site.id is .None || lo>=hi || hi>src.len() || !valid_boundary(src,lo) || !valid_boundary(src,hi) {return .None}
+    site.start=.Some(lo+bias);site.end=.Some(hi+bias)
+    .Some(site)
+}
+priv fn effect_error_row(v:std.json.Value) -> Option<ClosedEffectError> {
+    let slots=json_members(v,"slot_path") ?? return .None
+    let ids:Vec<u64>=[]
+    for x in slots {
+        let i=x.as_u64() ?? return .None
+        if i>65535u64 {return .None}
+        ids.push(i)
+    }
+    .Some(ClosedEffectError{name:jstr(v,"definition"),slots:ids,forwarded:header_bool(v,"forwarded") ?? return .None})
+}
+priv fn closed_effect_row(v:std.json.Value,src:str,bias:u64) -> Option<ClosedEffectTerm> {
+    let kind=jstr(v,"kind")
+    let site=effect_site_row(v.get_view("site") ?? return .None,src,bias) ?? return .None
+    let t=ClosedEffectTerm{block:jnum(v,"block") ?? return .None,kind:kind.clone(),site,last_op:jnum(v,"last_op"),ok:jnum(v,"ok"),interrupt:jnum(v,"interrupt")}
+    if v.get_view("last_op_site") is .Some(x) && !(x is .Null) {
+        t.last_site=.Some(effect_site_row(x,src,bias) ?? return .None)
+    }
+    let catches=json_members(v,"catches") ?? return .None
+    for c in catches {
+        let row=ClosedEffectCatch{row:jnum(c,"row") ?? return .None,error:effect_error_row(c.get_view("error") ?? return .None) ?? return .None,
+            to:jnum(c,"to") ?? return .None,temp:jnum(c,"error_temp") ?? return .None,ty:jstr(c,"error_ty")}
+        if t.catches.any(|old| old.row==row.row) {return .None}
+        t.catches.push(row)
+    }
+    if v.get_view("raised") is .Some(x) && !(x is .Null) {
+        let r=ClosedEffectRaise{row:jnum(x,"row") ?? return .None,temp:jnum(x,"value_temp") ?? return .None,ty:jstr(x,"value_ty"),trace:jstr(x,"trace")}
+        if r.trace!="new" && r.trace!="pass_on" {return .None}
+        if x.get_view("error") is .Some(err) && !(err is .Null) {r.error=.Some(effect_error_row(err) ?? return .None)}
+        t.raised=.Some(r)
+    }
+    if kind=="fallible" {
+        if t.ok is .None || t.raised is .Some(_) || (t.last_op is .Some(_))!=(t.last_site is .Some(_)) {return .None}
+    }else if kind=="raise" {
+        if t.raised is .None || t.catches.len()!=0 || t.ok is .Some(_) || t.interrupt is .Some(_) || t.last_op is .Some(_) {return .None}
+    }else{return .None}
+    .Some(t)
+}
+priv fn load_closed_effects(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
+    let raw=doc.get_view("fallible_terms") ?? return true
+    let .List{items}=raw else{return false}
+    for row in items.view_of() {
+        let origin=row.get_view("origin") ?? return false
+        if jstr(origin,"file")!=file {return false}
+        if jstr(origin,"phase")!="checked" || jstr(origin,"graph_kind")!="root" || jstr(origin,"ownership")!="complete_root_access" {continue}
+        let who=jstr(origin,"caller")
+        let body=jstr(origin,"body")
+        if who=="" || !valid_body(who,body) || jnum(origin,"graph_index") is .Some(_) {return false}
+        let item=closed_effect_row(row,src,bias) ?? return false
+        let key=closure_identity(file,who,body)
+        if ix.effect_terms.get_view(key) is .Some(old) && old.any(|t| t.block==item.block) {return false}
+        ix.effect_terms.push_entry(key,item)
+    }
+    true
+}
+/// Retain a separate typed effect route only for the exact ordinary
+/// source/Access candidate. Failure here cannot grant new authority or
+/// change the admission of a previously supported ordinary body.
+priv fn retain_transient_typed_effects(doc:std.json.Value,file:str,who:str,src:str,bias:u64,mut ix:SemanticIndex) {
+    if ix.transient_text_ownership.get_view(caller_identity(file,who)) is .None {return}
+    let raw=doc.get_view("fallible_terms") ?? return
+    let .List{items}=raw else{return}
+    let body="$who#cfg"
+    let rows:Vec<ClosedEffectTerm>=[]
+    for row in items.view_of() {
+        let origin=row.get_view("origin") ?? return
+        if jstr(origin,"caller")!=who || jstr(origin,"phase")!="typed" || jstr(origin,"graph_kind")!="root" {continue}
+        if jstr(origin,"file")!=file || jstr(origin,"body")!=body || jstr(origin,"ownership")!="typed_only" ||
+           jnum(origin,"graph_index") is .Some(_) {return}
+        let item=closed_effect_row(row,src,bias) ?? return
+        if rows.any(|x| x.block==item.block) {return}
+        rows.push(item)
+    }
+    let key=closure_identity(file,who,body)
+    if rows.len()==0 || ix.transient_typed_effects.get_view(key) is .Some(_) {return}
+    let _=ix.transient_typed_effects.put(key,move rows)
+}
+priv fn direct_text_site_eq(a:ClosedEffectSite,b:ClosedEffectSite) -> bool {a.id==b.id && a.start==b.start && a.end==b.end}
+priv fn direct_text_term_eq(a:ClosedEffectTerm,b:ClosedEffectTerm) -> bool {
+    if a.block!=b.block || a.kind!="fallible" || a.kind!=b.kind || a.last_op!=b.last_op ||
+       !direct_text_site_eq(a.site,b.site) || a.ok!=b.ok || a.interrupt is .Some(_) || b.interrupt is .Some(_) ||
+       a.raised is .Some(_) || b.raised is .Some(_) || a.catches.len()!=2 || b.catches.len()!=2 {return false}
+    let aa=a.last_site ?? return false
+    let bb=b.last_site ?? return false
+    if !direct_text_site_eq(aa,bb) {return false}
+    for i in 0..2u64 {
+        let x=a.catches[i];let y=b.catches[i]
+        if x.row!=y.row || x.error.name!=y.error.name || x.error.slots!=y.error.slots ||
+           x.error.forwarded || y.error.forwarded || x.to!=y.to || x.temp!=y.temp || x.ty!=y.ty {return false}
+    }
+    true
+}
+priv fn direct_text_join_fill(g:NativePlaceGraph,ops:Map<u64,Semantic>,temp:u64,ty:str,start:u64,end:u64,eid:Option<u64>) -> Option<u64> {
+    let uses=local_loan_consumers(ops,temp)
+    if uses.len()!=1 {return .None}
+    let r=ops.get_view(uses[0]) ?? return .None
+    if r.kind!="fill" || r.status!="non_value" || r.start!=start || r.end!=end || r.expr_id!=eid ||
+       r.arg_types!=[ty.clone()] || r.arg_temps!=[.Some(temp)] || r.arg_places!=[.None] || r.arg_uses!=[.None] ||
+       r.arg_locals!=[.None] {return .None}
+    let p=r.target_place ?? return .None
+    if p>=g.place_count || g.places[p].ty!=.Some(ty.clone()) {return .None}
+    let count=0u64
+    for x in g.transfers {
+        if x.op!=uses[0] {continue}
+        if x.kind!="fill" || x.expr_id!=r.expr_id || x.start!=.Some(start) || x.end!=.Some(end) ||
+           x.source_temp!=.Some(temp) || x.target_place!=.Some(p) {return .None}
+        count+=1u64
+    }
+    if count==1u64 {.Some(p)}else{.None}
+}
+/// Exact two caught routes, typed/checked equality, both error payload
+/// fills and the same success/fallback join. No propagate/try or
+/// interrupt/raise behavior is promoted into an ordinary default.
+priv fn direct_text_default_route(ix:SemanticIndex,file:str,who:str,sites:ParseDirectViewSites,c:Semantic,g:NativePlaceGraph,ops:Map<u64,Semantic>,need_tail_read:bool) -> bool {
+    if sites.outer_start!=sites.call_start || sites.call_end>=sites.fallback_start || sites.fallback_start>=sites.fallback_end ||
+       sites.fallback_end!=sites.outer_end {return false}
+    let key=closure_identity(file,who,c.body)
+    let ts=ix.transient_typed_effects.get_view(key) ?? return false
+    let cs=ix.effect_terms.get_view(key) ?? return false
+    let left:Option<ClosedEffectTerm>=.None
+    let right:Option<ClosedEffectTerm>=.None
+    for t in ts {
+        if t.last_op!=c.operation {continue}
+        if left is .Some(_) {return false}
+        left=.Some(t.clone())
+    }
+    for t in cs {
+        if t.last_op!=c.operation {continue}
+        if right is .Some(_) {return false}
+        right=.Some(t.clone())
+    }
+    let a=left ?? return false
+    let b=right ?? return false
+    if !direct_text_term_eq(a,b) {return false}
+    let last=b.last_site ?? return false
+    if last.id!=c.expr_id || last.start!=.Some(sites.call_start) || last.end!=.Some(sites.call_end) ||
+       !direct_text_site_eq(last,b.site) || b.block>=g.block_count {return false}
+    let slot=c.slot ?? return false
+    let ok=b.ok ?? return false
+    if ok>=g.block_count || ok==b.block {return false}
+    let x=b.catches[0];let y=b.catches[1]
+    if x.row!=1u64 || y.row!=2u64 || x.ty!="std.Overflow" || x.error.name!=x.ty || y.ty!="std.Malformed" ||
+       y.error.name!=y.ty || x.error.slots!=[slot,0u64] || y.error.slots!=[slot,1u64] ||
+       x.to==y.to || x.to==ok || y.to==ok || x.to==b.block || y.to==b.block ||
+       x.to>=g.block_count || y.to>=g.block_count || x.temp==y.temp ||
+       x.temp>=g.temp_count || y.temp>=g.temp_count || c.result_temp==.Some(x.temp) || c.result_temp==.Some(y.temp) {return false}
+    if cs.any(|t| t.kind=="raise" && (t.block==x.to || t.block==y.to)) {return false}
+    let xp=direct_text_join_fill(g,ops,x.temp,x.ty,sites.call_start,sites.call_end,c.expr_id) ?? return false
+    let yp=direct_text_join_fill(g,ops,y.temp,y.ty,sites.call_start,sites.call_end,c.expr_id) ?? return false
+    let join=direct_text_join_fill(g,ops,c.result_temp ?? return false,"u64",sites.call_start,sites.call_end,c.expr_id) ?? return false
+    if xp==yp || xp==join || yp==join {return false}
+    let fv=direct_text_value(ix,file,who,c.body,sites.fallback_start,sites.fallback_end,"u64") ?? return false
+    let lit:Option<Semantic>=.None
+    for r in ops.values_view() {
+        if r.start!=sites.fallback_start || r.end!=sites.fallback_end || r.kind!="literal" {continue}
+        if lit is .Some(_) {return false}
+        lit=.Some(r.clone())
+    }
+    let f=lit ?? return false
+    if f.status!="exact" || f.ty!="u64" || f.expr_id!=fv.expr_id || f.literal_bits!=.Some(0u64) ||
+       f.arg_types.len()!=0 {return false}
+    let fp=direct_text_join_fill(g,ops,f.result_temp ?? return false,"u64",sites.fallback_start,sites.fallback_end,f.expr_id) ?? return false
+    if fp!=join {return false}
+    if !need_tail_read {return true}
+    // The absence variant must have an actual final owning scalar read
+    // of this exact default join and an exact typed root value. This
+    // is not equivalent to ignoring a missing ordinary call value.
+    if !sites.tail_default || g.places[join].root_kind!="temp" || g.places[join].steps.len()!=0 {return false}
+    let dv=direct_text_value(ix,file,who,c.body,sites.outer_start,sites.outer_end,"u64") ?? return false
+    if dv.expected_ty!="u64" || dv.expr_id==c.expr_id {return false}
+    let read_id:Option<u64>=.None
+    for r in ops.values_view() {
+        if r.start!=sites.outer_start || r.end!=sites.outer_end || r.kind!="read" {continue}
+        if read_id is .Some(_) {return false}
+        read_id=r.operation
+    }
+    let op=read_id ?? return false
+    let r=ops.get_view(op) ?? return false
+    if op+1u64!=g.op_count || r.status!="exact" || r.expr_id!=dv.expr_id || r.ty!="u64" ||
+       r.arg_types!=["u64"] || r.modes!=["move"] || r.releases!=["take"] ||
+       r.arg_places!=[.Some(join)] || r.arg_temps!=[.None] || r.arg_locals!=[.None] || r.arg_uses.len()!=1 ||
+       r.arg_lent!=[.None] || r.arg_transient!=[.None] || r.arg_changes!=[.None] || r.result_temp is .None {return false}
+    let uid=r.arg_uses[0] ?? return false
+    if uid>=g.use_count {return false}
+    let u=g.uses[uid]
+    if u.place!=join || u.acquire_op!=op || u.consumer_op!=op || u.how!="move" || u.release!=.Some("take") ||
+       g.uses.any(|v| v.place==join && v.id!=uid) {return false}
+    let reads=0u64
+    let fills=0u64
+    for tr in g.transfers {
+        if tr.target_place==.Some(join) {
+            if tr.kind!="fill" {return false}
+            fills+=1u64
+        }
+        if tr.op!=op {continue}
+        if tr.kind!="read" || tr.expr_id!=r.expr_id || tr.start!=.Some(sites.outer_start) ||
+           tr.end!=.Some(sites.outer_end) || tr.use_id!=.Some(uid) || tr.result_temp!=r.result_temp {return false}
+        reads+=1u64
+    }
+    reads==1u64 && fills==2u64
+}
+
+/// Verify the actual checked call's graph operation is the fallible term's
+/// last operation. Only a single exact, non-forwarded error without an
+/// interrupt edge qualifies. A direct pass-on grant additionally requires
+/// the exact catch target itself to be a matching Raise.
+pub fn checked_single_error_route(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,outer_start:u64,outer_end:u64,symbol:str,error:str,pass_on:bool=false,abstract:bool=false) -> bool {
+    if abstract!=(ix.active_template!="") || abstract && ix.active_template!=caller_identity(file,who) {return false}
+    let rows=ix.rows.get_view(start) ?? return false
+    let chosen:Option<Semantic>=.None
+    for r in rows {
+        if r.end!=end || r.caller!=who || !scoped_checked(ix,r) || r.status!="exact" || r.kind!="call" || r.callee!=symbol {continue}
+        if r.operation is .None || r.expr_id is .None || chosen is .Some(_) {return false}
+        chosen=.Some(r.clone())
+    }
+    let call=chosen ?? return false
+    let typed=false
+    for r in rows {
+        if r.end==end && r.caller==who && r.phase=="typed" && r.status=="exact" && r.kind=="call" && r.callee==symbol {
+            if abstract {
+                if paired_source_read(ix,r,call) && r.callee_kind==call.callee_kind && r.definition==call.definition && r.slot==call.slot && r.member==call.member {typed=true}
+            }else if r.body==call.body && r.operation==call.operation && r.expr_id==call.expr_id && r.arg_types==call.arg_types && r.arg_temps==call.arg_temps {typed=true}
+        }
+    }
+    if !typed {return false}
+    let key=closure_identity(file,who,call.body)
+    let terms=if abstract {ix.template_effects.get_view(key) ?? return false}else{ix.effect_terms.get_view(key) ?? return false}
+    let candidate:Option<ClosedEffectTerm>=.None
+    for term in terms {
+        if term.kind!="fallible" || term.last_op!=call.operation {continue}
+        if candidate is .Some(_) {return false}
+        candidate=.Some(term.clone())
+    }
+    let term=candidate ?? return false
+    let site=term.last_site ?? return false
+    if site.id!=call.expr_id || site.start!=.Some(start) || site.end!=.Some(end) || term.interrupt is .Some(_) || term.catches.len()!=1 {return false}
+    if term.site.start is .Some(a) && (a<outer_start || (term.site.end ?? return false)>outer_end) {return false}
+    let catch=term.catches[0]
+    if catch.error.forwarded || catch.error.name!=error || catch.ty!=error || term.ok==.Some(catch.to) {return false}
+    let direct_raise=false
+    for r in terms {
+        if r.block!=catch.to || r.kind!="raise" {continue}
+        let raise=r.raised ?? return false
+        let def=raise.error ?? return false
+        if raise.trace=="pass_on" && raise.temp==catch.temp && raise.ty==error && !def.forwarded && def.name==error && def.slots==catch.error.slots {
+            if direct_raise {return false}
+            direct_raise=true
+        }
+    }
+    if pass_on {direct_raise}else{!direct_raise}
+}
+
+/// Header receipts are parsed only from the actual additive Contract query
+/// projection. Source syntax alone must not grant a service binding.
+pub struct HeaderParam {pub ty:str,pub mode:str}
+pub struct HeaderPath {pub name:str,pub kind:str,pub id_hi:u64,pub id_lo:u64,pub sig_hash:str,pub slots:Vec<u64>=[],pub foreign:Option<bool>=.None,pub capability:Option<u64>=.None}
+pub struct HeaderOrigin {pub selection:str,pub param:u64,pub steps:u64}
+pub struct HeaderFrom {pub root_kind:str,pub root_index:Option<u64>,pub origins:Vec<HeaderOrigin>}
+pub struct HeaderOp {
+    pub name:str
+    pub params:Vec<HeaderParam>
+    pub result:str
+    pub fails:Vec<HeaderPath>
+    pub symbol:Option<str>=.None
+    pub target_mask:u64
+    pub ptr_params:u64
+    pub has_default:bool=false
+    pub from_rows:Option<Vec<HeaderFrom>>=.None
+    pub private_op:Option<bool>=.None
+    pub variadic_projected:bool=false
+    pub variadic_from:Option<u64>=.None
+}
+pub struct HeaderReceipt {
+    pub file:str
+    pub caller:str
+    pub start:u64
+    pub end:u64
+    pub kind:str
+    pub id_hi:u64
+    pub id_lo:u64
+    pub sig_hash:str
+    pub def_hash:str
+    pub generic_count:u64
+    pub params:Vec<HeaderParam>=[]
+    pub result:str=""
+    pub needs:Vec<HeaderPath>=[]
+    pub fails:Vec<HeaderPath>=[]
+    pub foreign:Option<bool>=.None
+    pub capability:Option<u64>=.None
+    pub service_shareable:Option<bool>=.None
+    pub default_ops:Option<Vec<u64>>=.None
+    pub ops:Vec<HeaderOp>=[]
+    pub from_rows:Option<Vec<HeaderFrom>>=.None
+}
+priv fn header_digest(t:str) -> bool {
+    if t.len()!=64 {return false}
+    for i in 0..t.len() {let b=t.byte(i);if !(b>='0' && b<='9' || b>='a' && b<='f') {return false}}
+    true
+}
+priv fn json_members(v:std.json.Value,key:str) -> Option<Vec<std.json.Value>> {
+    let a=v.get_view(key) ?? return .None
+    let .List{items}=a else {return .None}
+    .Some([x.clone() for x in items.view_of()])
+}
+priv fn header_ty(v:std.json.Value,key:str) -> Option<str> {
+    let a=v.get_view(key) ?? return .None
+    if jnum(a,"id") is .None {return .None}
+    let t=jtext(a,"spell") ?? return .None
+    if t=="" {.None}else{.Some(t)}
+}
+priv fn header_params(v:std.json.Value) -> Option<Vec<HeaderParam>> {
+    let rows=json_members(v,"params") ?? return .None
+    let out:Vec<HeaderParam>=[]
+    for p in rows {
+        let mode=jstr(p,"mode")
+        if mode!="view" && mode!="move" && mode!="mut" {return .None}
+        out.push(HeaderParam{ty:header_ty(p,"ty") ?? return .None,mode})
+    }
+    .Some(out)
+}
+priv fn decode_header_path(p:std.json.Value) -> Option<HeaderPath> {
+    let f=p.get_view("forwarded") ?? return .None
+    if f.as_bool()!=.Some(false) || jstr(p,"status")!="exact" {return .None}
+    let slots=json_members(p,"slots") ?? return .None
+    let hops=json_members(p,"hops") ?? return .None
+    if hops.len()==0 || slots.len()==0 && hops.len()!=1 || slots.len()!=0 && hops.len()!=slots.len() {return .None}
+    let ids:Vec<u64>=[]
+    for x in slots {let i=x.as_u64() ?? return .None;if i>65535u64 {return .None};ids.push(i)}
+    for h in hops {
+        if jstr(h,"name")=="" || jstr(h,"kind")=="" || !header_digest(jstr(h,"sig_hash")) || jnum(h,"id_hi") is .None || jnum(h,"id_lo") is .None {return .None}
+    }
+    let h=hops[hops.len()-1]
+    .Some(HeaderPath{name:jstr(h,"name"),kind:jstr(h,"kind"),id_hi:jnum(h,"id_hi") ?? return .None,id_lo:jnum(h,"id_lo") ?? return .None,sig_hash:jstr(h,"sig_hash"),slots:ids,foreign:header_bool(h,"foreign"),capability:jnum(h,"capability")})
+}
+priv fn header_paths(v:std.json.Value,key:str) -> Option<Vec<HeaderPath>> {
+    let rows=json_members(v,key) ?? return .None
+    let out:Vec<HeaderPath>=[]
+    for p in rows {
+        let item=decode_header_path(p) ?? return .None
+        if out.any(|a| a.name==item.name || a.id_hi==item.id_hi && a.id_lo==item.id_lo) {return .None}
+        out.push(item)
+    }
+    .Some(out)
+}
+priv fn header_from(v:std.json.Value) -> Option<Vec<HeaderFrom>> {
+    let rows=json_members(v,"from_rows") ?? return .None
+    let out:Vec<HeaderFrom>=[]
+    for p in rows {
+        let root=jstr(p,"root_kind")
+        let index=jnum(p,"root_index")
+        if root!="result" && root!="param" && root!="callback" || (root=="result")!=(index is .None) {return .None}
+        let children=json_members(p,"origins") ?? return .None
+        let origins:Vec<HeaderOrigin>=[]
+        for c in children {
+            let sel=jstr(c,"selection")
+            if sel!="value" && sel!="place" && sel!="slots" {return .None}
+            let steps=json_members(c,"steps") ?? return .None
+            origins.push(HeaderOrigin{selection:sel,param:jnum(c,"param") ?? return .None,steps:steps.len()})
+        }
+        out.push(HeaderFrom{root_kind:root,root_index:index,origins})
+    }
+    .Some(out)
+}
+priv fn header_ops(v:std.json.Value) -> Option<Vec<HeaderOp>> {
+    let rows=json_members(v,"ops") ?? return .None
+    let out:Vec<HeaderOp>=[]
+    for p in rows {
+        let name=jstr(p,"name")
+        if name=="" || out.any(|op| op.name==name) {return .None}
+        let defaults=json_members(p,"defaults") ?? return .None
+        // The current service trait subset deliberately refuses any
+        // defaulted service op parameters. A non-null index is a default.
+        for x in defaults {if !(x is .Null) && x.as_u64() is .None {return .None}}
+        let defaulted=defaults.any(|x| x.as_u64() is .Some(_))
+        let from=header_from(p)
+        if (p.get_view("from_rows") is .Some(_)) && from is .None {return .None}
+        out.push(HeaderOp{name:name.clone(),params:header_params(p) ?? return .None,result:header_ty(p,"result") ?? return .None,
+            fails:header_paths(p,"fails") ?? return .None,symbol:jtext(p,"symbol"),target_mask:jnum(p,"target_mask") ?? return .None,
+            ptr_params:jnum(p,"ptr_params") ?? return .None,has_default:defaulted,from_rows:from,
+            private_op:header_bool(p,"private_op"),variadic_projected:(p.get_view("variadic_from") is .Some(_)),variadic_from:jnum(p,"variadic_from")})
+    }
+    .Some(out)
+}
+priv fn header_bool(v:std.json.Value,key:str) -> Option<bool> {let a=v.get_view(key) ?? return .None;a.as_bool()}
+priv fn header_row(v:std.json.Value,file:str,src:str) -> Option<HeaderReceipt> {
+    let who=jstr(v,"caller")
+    let kind=jstr(v,"kind")
+    let start=jnum(v,"start") ?? return .None
+    let end=jnum(v,"end") ?? return .None
+    if jstr(v,"file")!=file || who=="" || start>=end || end>src.len() || !valid_boundary(src,start) || !valid_boundary(src,end) || !header_digest(jstr(v,"sig_hash")) || !header_digest(jstr(v,"def_hash")) {return .None}
+    let from=header_from(v)
+    if (v.get_view("from_rows") is .Some(_)) && from is .None {return .None}
+    let result=if kind=="fn" {header_ty(v,"result") ?? return .None}else{""}
+    let defaults:Option<Vec<u64>>=.None
+    if (v.get_view("default_ops") is .Some(_)) {
+        let items=json_members(v,"default_ops") ?? return .None
+        let out:Vec<u64>=[]
+        for x in items {out.push(x.as_u64() ?? return .None)}
+        defaults=.Some(out)
+    }
+    .Some(HeaderReceipt{file:file.clone(),caller:who,kind,start,end,id_hi:jnum(v,"id_hi") ?? return .None,id_lo:jnum(v,"id_lo") ?? return .None,
+        sig_hash:jstr(v,"sig_hash"),def_hash:jstr(v,"def_hash"),generic_count:jnum(v,"generic_count") ?? return .None,
+        params:header_params(v) ?? return .None,result,needs:header_paths(v,"needs") ?? return .None,
+        fails:header_paths(v,"fails") ?? return .None,foreign:header_bool(v,"foreign"),
+        capability:jnum(v,"capability"),service_shareable:header_bool(v,"service_shareable"),default_ops:defaults,
+        ops:header_ops(v) ?? return .None,from_rows:from})
+}
+priv fn load_headers(doc:std.json.Value,file:str,src:str,mut ix:SemanticIndex) -> bool {
+    let v=doc.get_view("contracts") ?? return true
+    let .List{items}=v else {return false}
+    let seen=Set.new<str>()
+    for item in items.view_of() {
+        let kind=jstr(item,"kind")
+        if kind!="fn" && kind!="service" && kind!="const" {continue}
+        let key=caller_identity(file,jstr(item,"caller"))
+        if !seen.insert(key.clone()) {return false}
+        // Unknown or open contracts do not become trusted header receipts.
+        let h=header_row(item,file,src) ?? continue
+        if ix.headers.get_view(key) is .Some(_) {return false}
+        let _=ix.headers.put(key,h)
+    }
+    true
+}
+pub fn checked_header(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,kind:str) -> Option<HeaderReceipt> {
+    let h=ix.headers.get_cloned(caller_identity(file,who)) ?? return .None
+    if h.kind!=kind || h.start>start || h.end!=end || h.generic_count!=0 {return .None}
+    .Some(h.clone())
+}
+pub struct ServiceCallReceipt {pub anchor:TargetAnchor,pub member:u64,pub symbol:str}
+/// A service invocation never uses a name-only fallback. Require checked
+/// actual compiler Op slot+member identity and its exact owning service
+/// typed-slot item anchor.
+pub fn checked_service_call(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,symbol:str) -> Option<ServiceCallReceipt> {
+    let rows=ix.rows.get_view(start) ?? return .None
+    let chosen:Option<Semantic>=.None
+    for r in rows {
+        if r.end!=end || r.caller!=who || r.phase!="checked" || r.status!="exact" || r.kind!="call" || r.callee!=symbol {continue}
+        if r.callee_kind!="service_op" || r.member is .None || r.slot is .None || r.definition=="" || chosen is .Some(_) {return .None}
+        chosen=.Some(r.clone())
+    }
+    let row=chosen ?? return .None
+    let checked_typed=false
+    for r in rows {
+        if r.end==end && r.caller==who && r.phase=="typed" && r.status=="exact" && r.kind=="call" && r.callee==symbol &&
+           r.callee_kind=="service_op" && r.body==row.body && r.slot==row.slot && r.member==row.member && r.definition==row.definition &&
+           r.expr_id==row.expr_id && r.arg_types==row.arg_types && r.modes==row.modes {checked_typed=true}
+    }
+    if !checked_typed {return .None}
+    let anchors=ix.targets.get_view(caller_identity(file,who)) ?? return .None
+    let found:Option<TargetAnchor>=.None
+    for a in anchors {
+        if Option<u64>.Some(a.slot)!=row.slot {continue}
+        if a.name!=row.definition || a.kind!="service" {return .None}
+        if found is .Some(old) && (old.file!=a.file || old.start!=a.start || old.end!=a.end) {return .None}
+        found=.Some(a.clone())
+    }
+    .Some(ServiceCallReceipt{anchor:found ?? return .None,member:row.member ?? return .None,symbol:symbol.clone()})
+}
+
+pub struct AbstractServiceOpReceipt {pub member:u64,pub symbol:str,pub raw_result:str,pub arity:u64}
+pub fn checked_abstract_service_op(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,need:HeaderPath) -> Option<AbstractServiceOpReceipt> {
+    if ix.active_template!=caller_identity(file,who) || need.kind!="service" || need.slots.len()!=1 ||
+       need.foreign!=.Some(false) || need.capability!=.Some(0u64) || open_template_receipt(ix,file,who) is .None {return .None}
+    let rows=ix.rows.get_view(start) ?? return .None
+    let chosen:Option<Semantic>=.None
+    for r in rows {
+        if r.end!=end || r.caller!=who || !scoped_checked(ix,r) || r.kind!="call" || r.status!="exact" {continue}
+        if r.callee_kind!="service_op" || r.definition!=need.name || r.slot!=.Some(need.slots[0]) || r.member is .None ||
+           r.callee=="" || r.ty=="" || r.expr_id is .None || r.operation is .None || chosen is .Some(_) {return .None}
+        chosen=.Some(r.clone())
+    }
+    let c=chosen ?? return .None
+    let typed=false
+    for r in rows {
+        if r.end==end && r.caller==who && r.phase=="typed" && r.status=="exact" && r.kind=="call" && r.callee==c.callee &&
+            r.callee_kind==c.callee_kind && r.definition==c.definition && r.slot==c.slot && r.member==c.member &&
+            paired_source_read(ix,r,c) {typed=true}
+    }
+    if !typed {return .None}
+    .Some(AbstractServiceOpReceipt{member:c.member ?? return .None,symbol:c.callee.clone(),raw_result:c.ty.clone(),arity:c.arg_types.len()})
+}
+
+pub struct SwapSourceSites {
+    pub take_a_start:u64,pub take_a_end:u64
+    pub take_b_start:u64,pub take_b_end:u64
+    pub take_hold_start:u64,pub take_hold_end:u64
+    pub fill_a_start:u64,pub fill_a_end:u64
+    pub fill_b_start:u64,pub fill_b_end:u64
+}
+priv struct GraphTake {place:u64,temp:u64}
+priv fn graph_take(g:NativePlaceGraph,start:u64,end:u64,raw:str,checked:bool) -> Option<GraphTake> {
+    let found:Option<GraphTake>=.None
+    for t in g.transfers {
+        if t.kind!="read" || t.start!=.Some(start) || t.end!=.Some(end) {continue}
+        let site=g.uses[t.use_id ?? return .None]
+        let place=g.places[site.place]
+        if place.ty!=.Some(raw.clone()) || place.root_kind!="local" {continue}
+        if site.how!="move" || checked && site.release!=.Some("take") || !checked && site.release is .Some(_) || found is .Some(_) {return .None}
+        found=.Some(GraphTake{place:site.place,temp:t.result_temp ?? return .None})
+    }
+    found
+}
+priv fn graph_unique_fill(g:NativePlaceGraph,start:u64,end:u64,temp:u64,raw:str) -> Option<u64> {
+    let found:Option<u64>=.None
+    for f in g.transfers {
+        if f.kind!="fill" || f.start!=.Some(start) || f.end!=.Some(end) || f.source_temp!=.Some(temp) {continue}
+        let p=f.target_place ?? return .None
+        if g.places[p].ty!=.Some(raw.clone()) {continue}
+        if found is .Some(_) {return .None}
+        found=.Some(p)
+    }
+    found
+}
+priv fn same_graph_place(g:NativePlaceGraph,a:u64,b:u64) -> bool {
+    if !source_place_eligible(g,a) || !source_place_eligible(g,b) {return false}
+    let x=g.places[a]
+    let y=g.places[b]
+    x.root_kind==y.root_kind && x.root_id==y.root_id && x.type_id==y.type_id &&
+        x.path_id==y.path_id && same_place_steps(x.steps,y.steps,false)
+}
+priv fn disjoint_field_places(g:NativePlaceGraph,a:u64,b:u64) -> bool {
+    let x=g.places[a]
+    let y=g.places[b]
+    if x.root_kind!="local" || y.root_kind!="local" || !x.steps.all(|s| s.kind=="field") || !y.steps.all(|s| s.kind=="field") {return false}
+    if x.root_id!=y.root_id {return true}
+    let n=if x.steps.len()<y.steps.len() {x.steps.len()}else{y.steps.len()}
+    for i in 0..n {if x.steps[i].index!=y.steps[i].index {return true}}
+    false
+}
+priv fn graph_move_swap(g:NativePlaceGraph,s:SwapSourceSites,held:str,raw:str,checked:bool) -> bool {
+    let a=graph_take(g,s.take_a_start,s.take_a_end,raw,checked) ?? return false
+    let b=graph_take(g,s.take_b_start,s.take_b_end,raw,checked) ?? return false
+    let h=graph_take(g,s.take_hold_start,s.take_hold_end,raw,checked) ?? return false
+    if !disjoint_field_places(g,a.place,b.place) || !disjoint_field_places(g,a.place,h.place) || !disjoint_field_places(g,b.place,h.place) {return false}
+    let p=g.places[h.place]
+    if p.root_kind!="local" || p.steps.len()!=0 || g.locals[p.root_id].name!=.Some(held.clone()) || g.locals[p.root_id].ty!=.Some(raw.clone()) {return false}
+    if !same_graph_place(g,graph_unique_fill(g,s.take_a_start,s.take_a_end,a.temp,raw) ?? return false,h.place) ||
+       !same_graph_place(g,graph_unique_fill(g,s.fill_a_start,s.fill_a_end,b.temp,raw) ?? return false,a.place) ||
+       !same_graph_place(g,graph_unique_fill(g,s.fill_b_start,s.fill_b_end,h.temp,raw) ?? return false,b.place) {return false}
+    true
+}
+/// No cross-graph raw IDs: both actual typed and checked graph paths
+/// independently demonstrate the linked Take→Fill cycle.
+pub fn checked_owner_swap(ix:SemanticIndex,file:str,who:str,s:SwapSourceSites,held:str,raw:str) -> bool {
+    if ix.active_template!="" {return false}
+    let body="$who#cfg"
+    let typed=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return false
+    let checked=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return false
+    checked.facts_complete==.Some(true) && graph_move_swap(typed,s,held,raw,false) && graph_move_swap(checked,s,held,raw,true)
+}
+
+pub struct SourceIndexTemps {pub typed:u64,pub checked:u64}
+/// Exact source index value in each ordinary graph, independently.
+pub fn source_index_temps(ix:SemanticIndex,file:str,who:str,start:u64,end:u64) -> Option<SourceIndexTemps> {
+    if ix.active_template!="" {return .None}
+    let rows=ix.rows.get_view(start) ?? return .None
+    let typed:Option<u64>=.None
+    let checked:Option<u64>=.None
+    for r in rows {
+        if r.file!=file || r.caller!=who || r.end!=end || r.body!="$who#cfg" || r.status!="exact" || r.ty!="u64" || r.result_temp is .None {continue}
+        if r.phase=="typed" {
+            if typed is .Some(old) && r.result_temp!=.Some(old) {return .None}
+            typed=r.result_temp
+        }else if r.phase=="checked" {
+            if checked is .Some(old) && r.result_temp!=.Some(old) {return .None}
+            checked=r.result_temp
+        }
+    }
+    .Some(SourceIndexTemps{typed:typed ?? return .None,checked:checked ?? return .None})
+}
+pub struct SourcePlaceRoute {pub root_name:str,pub typed_steps:Vec<NativePlaceStep>=[],pub checked_steps:Vec<NativePlaceStep>=[]}
+pub struct ProjectedRead {pub raw_type:str,pub release:str}
+priv fn place_matches_route(g:NativePlaceGraph,p:NativePlace,route:SourcePlaceRoute,checked:bool,steps:Vec<NativePlaceStep>) -> bool {
+    source_place_eligible(g,p.id) && p.root_kind=="local" && g.locals[p.root_id].name==.Some(route.root_name.clone()) && same_place_steps(p.steps,steps,false)
+}
+priv fn graph_projected_read(g:NativePlaceGraph,start:u64,end:u64,route:SourcePlaceRoute,checked:bool) -> Option<ProjectedRead> {
+    let found:Option<ProjectedRead>=.None
+    let steps=if checked {route.checked_steps.clone()}else{route.typed_steps.clone()}
+    for r in g.transfers {
+        if r.kind!="read" || r.start!=.Some(start) || r.end!=.Some(end) {continue}
+        let u=g.uses[r.use_id ?? return .None]
+        let p=g.places[u.place]
+        if !place_matches_route(g,p,route,checked,steps) {continue}
+        if found is .Some(_) {return .None}
+        let raw=p.ty ?? return .None
+        let release=if checked {u.release ?? return .None}else{""}
+        if checked && release!="read" && release!="copy" {return .None}
+        found=.Some(ProjectedRead{raw_type:raw.clone(),release:release.clone()})
+    }
+    found
+}
+pub fn checked_projected_source_read(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,route:SourcePlaceRoute) -> Option<ProjectedRead> {
+    if ix.active_template!="" {return .None}
+    let body="$who#cfg"
+    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return .None
+    let c=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return .None
+    if c.facts_complete!=.Some(true) {return .None}
+    let a=graph_projected_read(t,start,end,route,false) ?? return .None
+    let b=graph_projected_read(c,start,end,route,true) ?? return .None
+    if a.raw_type==b.raw_type {.Some(b)}else{.None}
+}
+priv fn graph_projected_fill(g:NativePlaceGraph,start:u64,end:u64,route:SourcePlaceRoute,checked:bool) -> Option<str> {
+    let steps=if checked {route.checked_steps.clone()}else{route.typed_steps.clone()}
+    let raw=""
+    for t in g.transfers {
+        if t.kind!="fill" || t.start!=.Some(start) || t.end!=.Some(end) {continue}
+        let p=g.places[t.target_place ?? return .None]
+        if !place_matches_route(g,p,route,checked,steps) {continue}
+        if raw!="" {return .None}
+        raw=(p.ty ?? return .None).clone()
+    }
+    if raw=="" {.None}else{.Some(raw)}
+}
+pub fn checked_projected_source_fill(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,route:SourcePlaceRoute) -> Option<str> {
+    if ix.active_template!="" {return .None}
+    let body="$who#cfg"
+    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return .None
+    let c=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return .None
+    if c.facts_complete!=.Some(true) {return .None}
+    let a=graph_projected_fill(t,start,end,route,false) ?? return .None
+    let b=graph_projected_fill(c,start,end,route,true) ?? return .None
+    if a==b {.Some(b)}else{.None}
+}
+priv fn graph_projected_buf_set(g:NativePlaceGraph,r:Semantic,route:SourcePlaceRoute,checked:bool,raw_elem:str) -> bool {
+    if r.arg_types!=["buf<$raw_elem>","u64",raw_elem.clone()] || r.modes!=["mut","view","move"] || r.ty!="()" || r.arg_places.len()!=3 || r.arg_temps.len()!=3 {return false}
+    if checked && r.releases[0]!="read" {return false}
+    let steps=if checked {route.checked_steps.clone()}else{route.typed_steps.clone()}
+    if steps.len()==0 || steps[steps.len()-1].kind!="element" || steps[steps.len()-1].index_temp!=r.arg_temps[1] {return false}
+    let buffer_steps:Vec<NativePlaceStep>=[]
+    for i in 0..steps.len()-1 {buffer_steps.push(steps[i].clone())}
+    let place=r.arg_places[0] ?? return false
+    if place>=g.place_count || !place_matches_route(g,g.places[place],route,checked,buffer_steps) || g.places[place].ty!=.Some("buf<$raw_elem>") {return false}
+    let owner=r.operation ?? return false
+    let found=false
+    for u in g.uses {
+        if u.place==place && u.consumer_op==owner && u.how=="mut" {
+            if checked && u.release!=.Some("read") || found {return false}
+            found=true
+        }
+    }
+    found
+}
+pub fn checked_projected_buf_set(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,route:SourcePlaceRoute) -> Option<str> {
+    if ix.active_template!="" {return .None}
+    let body="$who#cfg"
+    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return .None
+    let c=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return .None
+    if c.facts_complete!=.Some(true) {return .None}
+    let rs=ix.rows.get_view(start) ?? return .None
+    let a=""
+    let b=""
+    for r in rs {
+        if r.file!=file || r.caller!=who || r.body!=body || r.end!=end || r.status!="exact" || r.kind!="intrinsic" || r.intrinsic!="buf_set" || r.arg_types.len()!=3 {continue}
+        let raw=r.arg_types[2]
+        if r.phase=="typed" {
+            if a!="" || !graph_projected_buf_set(t,r,route,false,raw) {return .None}
+            a=raw.clone()
+        }else if r.phase=="checked" {
+            if b!="" || !graph_projected_buf_set(c,r,route,true,raw) {return .None}
+            b=raw.clone()
+        }
+    }
+    if a!="" && a==b {.Some(a)}else{.None}
+}
+
+pub struct RefillSourceSites {
+    pub take_start:u64,pub take_end:u64
+    pub arg_start:u64,pub arg_end:u64
+    pub call_start:u64,pub call_end:u64
+    pub take_hold_start:u64,pub take_hold_end:u64
+    pub fill_start:u64,pub fill_end:u64
+}
+priv fn exact_mut_unit_call(ix:SemanticIndex,g:NativePlaceGraph,s:RefillSourceSites,symbol:str,raw:str,slot:u64,checked:bool) -> Option<Semantic> {
+    let rows=ix.rows.get_view(s.call_start) ?? return .None
+    let found:Option<Semantic>=.None
+    for c in rows {
+        if c.file!=g.file || c.caller!=g.caller || c.body!=g.body || c.phase!=g.phase ||
+           c.kind!="call" || c.status!="exact" || c.end!=s.call_end {continue}
+        if c.callee!=symbol || c.definition!=symbol || c.callee_kind!="slot" || c.slot!=.Some(slot) ||
+           c.ty!="()" || !(c.fail_types is .Some(fs) && fs.len()==0) ||
+           c.arg_count!=.Some(1u64) || c.arg_types!=[raw.clone()] || c.modes!=["mut"] ||
+           c.arg_places.len()!=1 || c.arg_uses.len()!=1 || c.arg_locals.len()!=1 || c.arg_temps!=[.None] ||
+           c.operation is .None || c.expr_id is .None || c.releases!=[if checked {"read"}else{""}] {return .None}
+        if checked && (c.arg_lent!=[.Some(false)] || c.arg_transient!=[.Some(false)]) {return .None}
+        if !checked && (c.arg_lent!=[.None] || c.arg_transient!=[.None]) {return .None}
+        if found is .Some(_) {return .None}
+        found=.Some(c.clone())
+    }
+    found
+}
+priv fn graph_refill_cycle(ix:SemanticIndex,g:NativePlaceGraph,s:RefillSourceSites,route:SourcePlaceRoute,held:str,symbol:str,raw:str,slot:u64,checked:bool) -> bool {
+    let a=graph_take(g,s.take_start,s.take_end,raw,checked) ?? return false
+    let h=graph_take(g,s.take_hold_start,s.take_hold_end,raw,checked) ?? return false
+    let p=g.places[h.place]
+    let steps=if checked {route.checked_steps.clone()}else{route.typed_steps.clone()}
+    // Only stable, field-only local places. The temporary's local must be
+    // the exact lexical binder, distinct from the owner (not a field alias).
+    if !steps.all(|v| v.kind=="field") || !place_matches_route(g,g.places[a.place],route,checked,steps) ||
+       !disjoint_field_places(g,a.place,h.place) || p.root_kind!="local" || p.steps.len()!=0 ||
+       g.locals[p.root_id].name!=.Some(held.clone()) || g.locals[p.root_id].ty!=.Some(raw.clone()) ||
+       g.locals[p.root_id].role!="user" || g.places[a.place].type_id!=p.type_id {return false}
+    if !same_graph_place(g,graph_unique_fill(g,s.take_start,s.take_end,a.temp,raw) ?? return false,h.place) ||
+       !same_graph_place(g,graph_unique_fill(g,s.fill_start,s.fill_end,h.temp,raw) ?? return false,a.place) {return false}
+    let c=exact_mut_unit_call(ix,g,s,symbol,raw,slot,checked) ?? return false
+    let uid=c.arg_uses[0] ?? return false
+    let op=c.operation ?? return false
+    if uid>=g.use_count || op>=g.op_count || c.arg_locals[0]!=.Some(p.root_id) {return false}
+    let u=g.uses[uid]
+    let cp=c.arg_places[0] ?? return false
+    if cp>=g.place_count || !same_graph_place(g,u.place,h.place) || !same_graph_place(g,cp,h.place) ||
+       u.how!="mut" || u.consumer_op!=op || u.release!=(if checked {.Some("read")}else{.None}) {return false}
+    let reads=0u64
+    for t in g.transfers {
+        if t.kind=="read" && t.start==.Some(s.arg_start) && t.end==.Some(s.arg_end) && t.use_id==.Some(uid) {
+            if t.op!=u.acquire_op || t.result_temp is .None {return false}
+            reads+=1
+        }
+    }
+    reads==1
+}
+/// Independent graph receipts for a complete move-out, single exact mut
+/// unit-call, move-back cycle. No generic inference, returned borrow, ambient
+/// effect, external binding, cross-graph IDs, or missing ownership facts.
+pub fn checked_owner_refill(ix:SemanticIndex,file:str,who:str,s:RefillSourceSites,route:SourcePlaceRoute,held:str,symbol:str,raw:str) -> bool {
+    if ix.active_template!="" {return false}
+    let target=target_anchor(ix,file,who,s.call_start,s.call_end,symbol,"call")
+    if target.conflict {return false}
+    let anchor=target.anchor ?? return false
+    if anchor.kind!="fn" {return false}
+    let body="$who#cfg"
+    let typed=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return false
+    let checked=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return false
+    checked.facts_complete==.Some(true) &&
+        graph_refill_cycle(ix,typed,s,route,held,symbol,raw,anchor.slot,false) &&
+        graph_refill_cycle(ix,checked,s,route,held,symbol,raw,anchor.slot,true)
+}
+
+/// Narrow dead bare unit return: the pinned resolver reserves Return then
+/// its implicit Unit child. The checker still records both values after a
+/// statically-false assert, even where CFG emission is elided. The caller
+/// verifies the adjacent assert-false/return Surface block.
+pub fn dead_bare_unit_return(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,assert_start:u64,assert_end:u64,false_start:u64,false_end:u64) -> bool {
+    if ix.active_template!="" || !has_checked_body(ix,who,file) {return false}
+    let body="$who#cfg"
+    let rows=ix.rows.get_view(start) ?? return false
+    let unit:Option<Semantic>=.None
+    let never:Option<Semantic>=.None
+    for r in rows {
+        if r.file!=file || r.caller!=who || r.body!=body || r.end!=end || r.status!="exact" {continue}
+        if r.phase!="typed" || r.kind!="expression_value" {return false}
+        if r.expr_id is .None || r.value_id is .None || r.value_body!=.Some(0u64) {return false}
+        if r.ty=="()" && r.expected_ty=="()" {
+            if unit is .Some(_) {return false};unit=.Some(r.clone())
+        } else if r.ty=="!" && (r.expected_ty=="" || r.expected_ty=="()") {
+            // The checked Never value can have the enclosing return's
+            // expected unit type. This is not an arbitrary conflicting value.
+            if never is .Some(_) {return false};never=.Some(r.clone())
+        } else {return false}
+    }
+    let u=unit ?? return false
+    let n=never ?? return false
+    let ni=n.expr_id ?? return false
+    let nv=n.value_id ?? return false
+    if ni<2u64 || nv<3u64 || ni==18446744073709551615u64 || u.expr_id!=.Some(ni+1u64) || u.value_id!=.Some(nv-1u64) {return false}
+    let ar=ix.rows.get_view(assert_start) ?? return false
+    let av=0u64
+    for r in ar {
+        if r.file==file && r.caller==who && r.body==body && r.end==assert_end && r.phase=="typed" &&
+           r.kind=="expression_value" && r.status=="exact" {
+            if r.ty!="!" || r.expected_ty!="" || r.expr_id!=.Some(ni-2u64) ||
+               r.value_id!=.Some(nv-2u64) || r.value_body!=.Some(0u64) {return false}
+            av+=1u64
+        }
+    }
+    if av!=1u64 {return false}
+    let fr=ix.rows.get_view(false_start) ?? return false
+    let tv=0u64;let tl=0u64;let cl=0u64
+    for r in fr {
+        if r.file!=file || r.caller!=who || r.body!=body || r.end!=false_end || r.status!="exact" {continue}
+        if r.kind=="expression_value" && r.phase=="typed" {
+            if r.ty!="bool" || r.expected_ty!="bool" || r.expr_id!=.Some(ni-1u64) ||
+               r.value_id!=.Some(nv-3u64) || r.value_body!=.Some(0u64) {return false}
+            tv+=1u64
+        }
+        if r.kind=="literal" {
+            if r.ty!="bool" || r.literal_bits!=.Some(0u64) || r.expr_id!=.Some(ni-1u64) {return false}
+            if r.phase=="typed" {tl+=1u64}else if r.phase=="checked" {cl+=1u64}
+        }
+    }
+    tv==1u64 && tl==1u64 && cl==1u64
+}
+/// When an explicit source move becomes a materialized argument Temp, the
+/// release belongs to its child Read, not Arg.Temp. Join each phase's graph
+/// coordinates independently; never infer a take from an absent release.
+priv fn temp_take_arg_phase(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,child_start:u64,child_end:u64,
+                            kind:str,symbol:str,index:u64,raw:str,phase:str) -> bool {
+    let body="$who#cfg"
+    let rows=ix.rows.get_view(start) ?? return false
+    let temp:Option<u64>=.None
+    let call_op:Option<u64>=.None
+    for r in rows {
+        if r.file!=file || r.caller!=who || r.body!=body || r.end!=end || r.phase!=phase ||
+           r.status!="exact" || r.kind!=kind {continue}
+        if kind=="call" && r.callee!=symbol || kind=="intrinsic" && r.intrinsic!=symbol {continue}
+        if index>=r.arg_types.len() || r.arg_types[index]!=raw || r.modes[index]!="move" ||
+           r.arg_temps[index] is .None || r.arg_places[index] is .Some(_) || r.arg_uses[index] is .Some(_) ||
+           r.arg_locals[index] is .Some(_) || r.releases[index]!="" || r.operation is .None || temp is .Some(_) {return false}
+        if phase=="checked" && (r.arg_lent[index]!=.Some(false) || r.arg_transient[index]!=.Some(false)) {return false}
+        temp=r.arg_temps[index];call_op=r.operation
+    }
+    if temp is .None || call_op is .None {return false}
+    let children=ix.rows.get_view(child_start) ?? return false
+    let n=0u64
+    for r in children {
+        if r.file!=file || r.caller!=who || r.body!=body || r.end!=child_end || r.phase!=phase ||
+           r.kind!="read" || r.status!="exact" || r.result_temp!=temp {continue}
+        if r.ty!=raw || r.arg_types!=[raw.clone()] || r.arg_uses.len()!=1 || r.arg_uses[0] is .None ||
+           r.arg_places[0] is .None || r.arg_temps[0] is .Some(_) || r.operation is .None ||
+           (r.operation ?? return false)>=(call_op ?? return false) ||
+           r.releases!=[if phase=="checked" {"take"}else{""}] ||
+           !(r.modes==["view"] || r.modes==["move"]) {return false}
+        n+=1u64
+    }
+    n==1u64
+}
+pub fn checked_temp_take_arg(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,child_start:u64,child_end:u64,
+                            kind:str,symbol:str,index:u64,raw:str) -> bool {
+    if ix.active_template!="" || kind!="call" && kind!="intrinsic" || symbol=="" || raw=="" || !has_checked_body(ix,who,file) {return false}
+    temp_take_arg_phase(ix,file,who,start,end,child_start,child_end,kind,symbol,index,raw,"typed") &&
+        temp_take_arg_phase(ix,file,who,start,end,child_start,child_end,kind,symbol,index,raw,"checked")
+}
+
+
+priv struct LendWitness {root:u64,leaf:u64}
+/// One actual direct-return lend op with a stable root-field path, independently
+/// validated in its typed and checked CFG. No dynamic index or template loan.
+priv fn direct_lend_graph(ix:SemanticIndex,g:NativePlaceGraph,start:u64,end:u64,route:SourcePlaceRoute,raw:str,result:str,param:u64,checked:bool) -> Option<LendWitness> {
+    if g.local_count!=1u64 || param!=0u64 || g.op_count!=1u64 || g.block_count!=1u64 || g.temp_count!=1u64 ||
+       g.use_count!=1u64 || g.transfers.len()!=0 {return .None}
+    let l=g.locals[param]
+    if l.mode!="view" || l.name!=.Some(route.root_name.clone()) || l.role!="user" || l.pres_local!=.Some(param) {return .None}
+    let steps=if checked {route.checked_steps.clone()}else{route.typed_steps.clone()}
+    if !steps.all(|x| x.kind=="field") {return .None}
+    let site=g.uses[0]
+    let place=g.places[site.place]
+    if !place_matches_route(g,place,route,checked,steps) || place.root_id!=param || place.ty!=.Some(raw.clone()) ||
+       site.how!="view" || site.acquire_op!=0u64 || site.consumer_op!=0u64 ||
+       site.release!=(if checked {.Some("read")}else{.None}) {return .None}
+    let root:Option<u64>=.None
+    for p in g.places {
+        if p.root_kind!="local" || p.root_id!=param || p.steps.len()!=0 {continue}
+        if root is .Some(_) || p.ty!=l.ty || p.type_id!=l.type_id {return .None}
+        root=.Some(p.id)
+    }
+    let rows=ix.rows.get_view(start) ?? return .None
+    let n=0u64
+    for r in rows {
+        if r.file!=g.file || r.caller!=g.caller || r.body!=g.body || r.end!=end || r.phase!=g.phase || r.status!="exact" || r.kind!="intrinsic" {continue}
+        if r.intrinsic!="lend" || r.ty!=result || r.expr_id is .None || r.operation!=.Some(0u64) ||
+           r.result_temp!=.Some(0u64) || r.arg_types!=[raw.clone()] || r.modes!=["view"] ||
+           r.arg_locals!=[.Some(param)] || r.arg_places!=[.Some(place.id)] || r.arg_uses!=[.Some(0u64)] ||
+           r.arg_temps!=[.None] || r.releases!=[if checked {"read"}else{""}] ||
+           r.arg_transient!=[if checked {.Some(false)}else{.None}] || r.arg_lent!=[if checked {.Some(false)}else{.None}] {return .None}
+        n+=1u64
+    }
+    if n!=1u64 {return .None}
+    .Some(LendWitness{root:root ?? return .None,leaf:place.id})
+}
+pub fn checked_direct_return_lend(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,route:SourcePlaceRoute,raw:str,result:str,param:u64) -> bool {
+    if ix.active_template!="" || !has_checked_body(ix,who,file) || result!="view $raw" {return false}
+    let typed=ix.place_graphs.get_view(place_graph_key(file,who,"$who#cfg","typed")) ?? return false
+    let checked=ix.place_graphs.get_view(place_graph_key(file,who,"$who#cfg","checked")) ?? return false
+    if checked.facts_complete!=.Some(true) || direct_lend_graph(ix,typed,start,end,route,raw,result,param,false) is .None {return false}
+    let proof=direct_lend_graph(ix,checked,start,end,route,raw,result,param,true) ?? return false
+    let own=ix.view_ownership.get_view(caller_identity(file,who)) ?? return false
+    if own.caller!=who || own.drops.len()!=0 {return false}
+    let root=false;let leaf=false
+    for loan in own.loans {
+        if loan.kind!="view" || loan.holder is .Some(_) || loan.ends!=["term:0"] {return false}
+        if loan.lenders==[proof.root] && loan.starts=="entry:0" {root=true}
+        else if loan.lenders==[proof.leaf] && (loan.starts=="before:0" || loan.starts=="after:0") {leaf=true}
+        else{return false}
+    }
+    root && leaf
+}
+
+/// A source call returning Vec<u8> in an expected [u8] position can have
+/// synthetic zero/Fill/buf_len/buf_slice operations at the same source
+/// span. Only an exact *non-escaping* outer view argument may suppress
+/// those generated CFG operations in the source-call renderer. The proof
+/// requires both complete place graphs and graph-local temp/use links.
+pub struct VecSliceSourceSites {pub start:u64,pub end:u64,pub parent_start:u64,pub parent_end:u64,pub parent_arg:u64}
+priv struct VecSliceSource {expr_id:u64,symbol:str}
+priv fn vec_slice_source(ix:SemanticIndex,file:str,who:str,s:VecSliceSourceSites) -> Option<VecSliceSource> {
+    let rows=ix.rows.get_view(s.start) ?? return .None
+    let value:Option<u64>=.None
+    let call:Option<Semantic>=.None
+    for r in rows {
+        if r.file!=file || r.caller!=who || r.body!="$who#cfg" || r.end!=s.end || r.phase!="typed" || r.status!="exact" {continue}
+        if r.kind=="expression_value" {
+            if r.ty!="std.Vec<u8>" || r.expected_ty!="[u8]" || r.value_id is .None || r.value_body!=.Some(0u64) ||
+               r.expr_id is .None || value is .Some(_) {return .None}
+            value=r.expr_id
+        }
+        if r.kind=="call" {
+            if r.ty!="std.Vec<u8>" || r.callee_kind!="slot" || r.definition!=r.callee || r.callee=="" ||
+               r.expr_id is .None || call is .Some(_) {return .None}
+            call=.Some(r.clone())
+        }
+    }
+    let c=call ?? return .None
+    if c.expr_id!=value {return .None}
+    .Some(VecSliceSource{expr_id:value ?? return .None,symbol:c.callee.clone()})
+}
+priv fn slice_view_use(g:NativePlaceGraph,r:Semantic,owner:u64,checked:bool) -> Option<u64> {
+    if r.arg_types.len()==0 || r.arg_types[0]!="buf<u8>" || r.modes[0]!="view" || r.arg_temps[0] is .Some(_) ||
+       r.releases[0]!=(if checked {"read"}else{""}) || r.operation is .None {return .None}
+    let p=r.arg_places[0] ?? return .None
+    let id=r.arg_uses[0] ?? return .None
+    if p>=g.place_count || id>=g.use_count {return .None}
+    let site=g.uses[id];let place=g.places[p];let root=g.places[owner]
+    if !same_graph_place(g,site.place,p) || site.how!="view" || site.consumer_op!=(r.operation ?? return .None) ||
+       site.release!=(if checked {.Some("read")}else{.None}) ||
+       place.root_kind!="local" || place.root_id!=root.root_id || place.ty!=.Some("buf<u8>") ||
+       place.steps.len()!=1 || place.steps[0].kind!="field" || place.steps[0].index!=.Some(0u64) ||
+       r.arg_locals[0]!=.Some(root.root_id) {return .None}
+    .Some(p)
+}
+priv fn graph_vec_u8_slice(ix:SemanticIndex,g:NativePlaceGraph,s:VecSliceSourceSites,origin:VecSliceSource,parent_symbol:str,checked:bool) -> bool {
+    let rows=ix.rows.get_view(s.start) ?? return false
+    let call:Option<Semantic>=.None
+    let zero:Option<Semantic>=.None
+    let length:Option<Semantic>=.None
+    let slice:Option<Semantic>=.None
+    for r in rows {
+        if r.file!=g.file || r.caller!=g.caller || r.body!=g.body || r.end!=s.end || r.phase!=g.phase || r.status!="exact" {continue}
+        if r.kind=="call" || r.kind=="intrinsic" || r.kind=="literal" {
+            if r.expr_id!=.Some(origin.expr_id) || r.operation is .None || r.result_temp is .None ||
+               (r.operation ?? return false)>=g.op_count || (r.result_temp ?? return false)>=g.temp_count {return false}
+            if r.kind=="call" {
+                if r.callee!=origin.symbol || r.definition!=origin.symbol || r.callee_kind!="slot" || r.ty!="std.Vec<u8>" ||
+                   call is .Some(_) {return false}
+                call=.Some(r.clone())
+            } else if r.kind=="literal" {
+                if r.ty!="u64" || r.literal_bits!=.Some(0u64) || zero is .Some(_) {return false}
+                zero=.Some(r.clone())
+            } else if r.intrinsic=="buf_len" {
+                if r.ty!="u64" || r.arg_types!=["buf<u8>"] || r.modes!=["view"] || length is .Some(_) {return false}
+                length=.Some(r.clone())
+            } else if r.intrinsic=="buf_slice" {
+                if r.ty!="[u8]" || r.arg_types!=["buf<u8>","u64","u64"] || r.modes!=["view","view","view"] || slice is .Some(_) {return false}
+                slice=.Some(r.clone())
+            } else {return false}
+        }
+    }
+    let c=call ?? return false;let z=zero ?? return false;let l=length ?? return false;let v=slice ?? return false
+    let temp=c.result_temp ?? return false
+    let owner=graph_unique_fill(g,s.start,s.end,temp,"std.Vec<u8>") ?? return false
+    let p=g.places[owner]
+    if p.root_kind!="local" || p.steps.len()!=0 || g.locals[p.root_id].type_id!=p.type_id || g.locals[p.root_id].ty!=.Some("std.Vec<u8>") {return false}
+    let fill_op:Option<u64>=.None
+    for f in g.transfers {
+        if f.kind=="fill" && f.start==.Some(s.start) && f.end==.Some(s.end) && f.source_temp==.Some(temp) &&
+           f.target_place==.Some(owner) && f.expr_id==.Some(origin.expr_id) {
+            if fill_op is .Some(_) {return false};fill_op=.Some(f.op)
+        }
+    }
+    let fo=fill_op ?? return false
+    if (c.operation ?? return false)>=(z.operation ?? return false) || (z.operation ?? return false)>=fo ||
+       fo>=(l.operation ?? return false) || (l.operation ?? return false)>=(v.operation ?? return false) {return false}
+    let lp=slice_view_use(g,l,owner,checked) ?? return false
+    let vp=slice_view_use(g,v,owner,checked) ?? return false
+    if !same_graph_place(g,lp,vp) || v.arg_temps!=[.None,z.result_temp,l.result_temp] ||
+       v.arg_places[1] is .Some(_) || v.arg_places[2] is .Some(_) || v.arg_uses[1] is .Some(_) || v.arg_uses[2] is .Some(_) {return false}
+    let parents=ix.rows.get_view(s.parent_start) ?? return false
+    let n=0u64
+    for r in parents {
+        if r.file!=g.file || r.caller!=g.caller || r.body!=g.body || r.end!=s.parent_end || r.phase!=g.phase ||
+           r.status!="exact" || r.kind!="call" {continue}
+        if r.callee!=parent_symbol || r.definition!=parent_symbol || r.callee_kind!="slot" ||
+           s.parent_arg>=r.arg_types.len() || r.arg_types[s.parent_arg]!="[u8]" || r.modes[s.parent_arg]!="view" ||
+           r.arg_temps[s.parent_arg]!=v.result_temp || r.arg_places[s.parent_arg] is .Some(_) ||
+           r.arg_uses[s.parent_arg] is .Some(_) || r.arg_locals[s.parent_arg] is .Some(_) ||
+           r.releases[s.parent_arg]!="" || r.operation is .None ||
+           (r.operation ?? return false)<=(v.operation ?? return false) {return false}
+        if checked && (r.arg_lent[s.parent_arg]!=.Some(false) || r.arg_transient[s.parent_arg]!=.Some(true)) {return false}
+        n+=1u64
+    }
+    n==1u64
+}
+pub fn checked_vec_u8_slice_arg(ix:SemanticIndex,file:str,who:str,s:VecSliceSourceSites,parent_symbol:str) -> bool {
+    if ix.active_template!="" || !has_checked_body(ix,who,file) || s.start<=s.parent_start || s.end>=s.parent_end {return false}
+    let origin=vec_slice_source(ix,file,who,s) ?? return false
+    let typed=ix.place_graphs.get_view(place_graph_key(file,who,"$who#cfg","typed")) ?? return false
+    let checked=ix.place_graphs.get_view(place_graph_key(file,who,"$who#cfg","checked")) ?? return false
+    checked.facts_complete==.Some(true) && graph_vec_u8_slice(ix,typed,s,origin,parent_symbol,false) &&
+        graph_vec_u8_slice(ix,checked,s,origin,parent_symbol,true)
 }

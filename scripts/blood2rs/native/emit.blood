@@ -2,7 +2,13 @@
 /// Unsupported constructs return diagnostics, never partial executable source.
 namespace heme_b2r_native
 
-priv struct Binding { name: str, ty: str, mode: str = "value" }
+priv struct Binding {
+    name: str
+    ty: str
+    mode: str = "value"
+    pattern_route: Vec<NativePlaceStep> = []
+    pattern_route_verified: bool = false
+}
 /// The nearest source loop owns break/continue. Stateful loop variables
 /// must still have their original lexical binding at each continue.
 priv struct LoopFrame {
@@ -16,7 +22,15 @@ priv struct LoopFrame {
 pub struct Diagnostic { pub item: str, pub start: u64, pub end: u64, pub reason: str }
 @derive(std.Json)
 pub struct TestBudget {pub item:str,pub rust_name:str,pub max_heap_allocs:u64}
-pub struct Output { pub rust: str, pub selected: Vec<str>, pub emitted: Vec<str>, pub diagnostics: Vec<Diagnostic>, pub runtime_crates: Vec<str>,pub test_budgets:Vec<TestBudget> }
+pub struct Output {
+    pub rust: str,pub selected: Vec<str>,pub emitted: Vec<str>,pub diagnostics: Vec<Diagnostic>,pub runtime_crates: Vec<str>,pub test_budgets:Vec<TestBudget>
+    /// Abstract source functions never certify provider execution.
+    pub abstract_template_declarations:Vec<str>
+    pub heap_counter_tests:Vec<str>
+}
+priv struct AbstractCapability {
+    arg:str,trait_name:str,service:u64,need:HeaderPath,error:HeaderPath,rust_error:str
+}
 priv struct State {
     source: heme_b2r_wire.SurfaceReport
     semantics: SemanticIndex
@@ -25,6 +39,11 @@ priv struct State {
     current_ns: str = ""
     current_label: str = ""
     ret: str = "()"
+    ret_type_id: Option<u64> = .None
+    abstract_capability:Option<AbstractCapability>=.None
+    abstract_emitted:Vec<str>=[]
+    current_is_test:bool=false
+    heap_counter_tests:Vec<str>=[]
     wrapping: bool = false
     queue: Vec<u64> = []
     selected: Set<u64> = Set.new<u64>()
@@ -41,7 +60,9 @@ priv struct State {
     comprehension_seed: Option<u64> = .None
     comprehension_item: Option<u64> = .None
     borrowed_operand: Option<u64> = .None
+    verified_slice_operand: Option<u64> = .None
     static_text_base: Option<u64> = .None
+    clone_nominals: Set<u64> = Set.new<u64>()
 }
 pub fn full_name(d: heme_b2r_wire.Decl) -> str {
     if d.canonical!="" {return d.canonical.clone()}
@@ -331,6 +352,27 @@ priv fn copy_ty(s: State, name: str) -> bool {
     }
     false
 }
+/// Structural equality is emitted only for exact source derive Eq
+/// and recursively known Rust container representations.
+priv fn structural_eq(s:State,t:str,depth:u64) -> bool {
+    if depth>96 {return false}
+    if primitive(t) || t=="String" || t=="&str" {return true}
+    if lookup_type(s,t) is .Some(i) {
+        let d=s.source.declarations[i]
+        return !d.linear && has_derive(d,"Eq")
+    }
+    for prefix in ["Vec<","Option<","Result<"] {
+        if t.starts_with(prefix) && t.ends_with(">") {
+            let ps=type_parts(t[prefix.len()..t.len()-1].clone()) ?? return false
+            return ps.len()>0 && ps.all(|p| structural_eq(s,p,depth+1))
+        }
+    }
+    if t.starts_with("(") && t.ends_with(")") {
+        let ps=type_parts(t[1..t.len()-1].clone()) ?? return false
+        return ps.all(|p| structural_eq(s,p,depth+1))
+    }
+    false
+}
 /// Split the compiler's already checked tuple spelling, preserving nested generic arguments.
 priv fn type_parts(text: str) -> Option<Vec<str>> {
     let parts:Vec<str>=[]
@@ -385,25 +427,42 @@ priv fn normalized_type(s: State, raw: str) -> str {
     raw.clone()
 }
 priv fn quoted(text: str) -> str {
-    // JSON escaping is not Rust escaping. Copy non-ASCII UTF-8 bytes untouched,
-    // escape ASCII control bytes and the delimiters explicitly.
-    let b = std.bytes.Bytes.with_capacity(text.len()+2)
+    // Preserve exact UTF-8 values while making invisible controls visible
+    // in generated Rust source. Do not disable rustc's bidi-control lint.
+    let b=std.bytes.Bytes.with_capacity(text.len()+2)
     b.push_byte('"')
-    let hex = "0123456789abcdef"
-    for i in 0..text.len() {
-        let c = text.byte(i)
-        match c {
-            '"' => b.push_str("\\\"")
-            '\\' => b.push_str("\\\\")
-            '\n' => b.push_str("\\n")
-            '\r' => b.push_str("\\r")
-            '\t' => b.push_str("\\t")
-            _ => {
-                if c < 32 || c == 127 {
-                    b.push_str("\\x"); b.push_byte(hex.byte((c >> 4).to_u64())); b.push_byte(hex.byte((c & 15).to_u64()))
-                } else { b.push_byte(c) }
+    let hex="0123456789abcdef"
+    let i=0u64
+    for scalar:u32 in text.chars() {
+        let c=text.byte(i)
+        let width=std.text.scalar_len(c)
+        if scalar<128u32 {
+            match c {
+                '"' => b.push_str("\\\"")
+                '\\' => b.push_str("\\\\")
+                '\n' => b.push_str("\\n")
+                '\r' => b.push_str("\\r")
+                '\t' => b.push_str("\\t")
+                _ => {
+                    if c<32 || c==127 {
+                        b.push_str("\\x");b.push_byte(hex.byte((c >> 4).to_u64()));b.push_byte(hex.byte((c & 15).to_u64()))
+                    }else{b.push_byte(c)}
+                }
             }
+        } else if scalar>=0x80u32 && scalar<=0x9fu32 || scalar==0x061cu32 ||
+                  scalar>=0x200bu32 && scalar<=0x200fu32 || scalar>=0x202au32 && scalar<=0x202eu32 ||
+                  scalar>=0x2066u32 && scalar<=0x2069u32 || scalar==0xfeffu32 {
+            b.push_str("\\u{")
+            let started=false
+            for shift in [20u32,16u32,12u32,8u32,4u32,0u32] {
+                let digit=((scalar >> shift) & 15u32).to_u64()
+                if started || digit!=0 || shift==0 {b.push_byte(hex.byte(digit));started=true}
+            }
+            b.push_byte('}')
+        } else {
+            b.push_str(text[i..i+width])
         }
+        i+=width
     }
     b.push_byte('"')
     std.bytes.to_str(b.view_of()) ?? ""
@@ -436,7 +495,49 @@ priv fn exact_while_unit(s:State,e:heme_b2r_wire.ExprRow) -> bool {
     if e.tail is .Some(_) {return lowered_while_tail_if_else_unit(s.semantics,s.current,e.start,e.end)}
     lowered_while_tail_if_unit(s.semantics,s.current,e.start,e.end)
 }
+/// The pinned parser expands `place += rhs` to Assign plus Binary
+/// sharing an exact span. Only a simple path/field place can be
+/// evaluated twice without duplicating an index or other effects.
+priv fn same_simple_place(s:State,a:u64,b:u64,depth:u64) -> bool {
+    if a>=s.source.expressions.len() || b>=s.source.expressions.len() || depth>64 {return false}
+    let x=s.source.expressions[a]
+    let y=s.source.expressions[b]
+    if x.kind!=y.kind || x.start!=y.start || x.end!=y.end || x.name!=y.name {return false}
+    if x.kind=="path" {return x.children.len()==0 && y.children.len()==0}
+    if x.kind=="field" && x.children.len()==1 && y.children.len()==1 {return same_simple_place(s,x.children[0],y.children[0],depth+1)}
+    false
+}
+priv fn compound_assignment_type(s:State,e:heme_b2r_wire.ExprRow) -> Option<str> {
+    if e.kind!="assign" && e.kind!="binary" {return .None}
+    for a in s.source.expressions {
+        if a.kind!="assign" || a.children.len()!=2 || a.start!=e.start || a.end!=e.end || a.children[1]>=s.source.expressions.len() {continue}
+        let r=s.source.expressions[a.children[1]]
+        if r.kind!="binary" || r.children.len()!=2 || r.start!=a.start || r.end!=a.end || r.id!=e.id && a.id!=e.id ||
+           !same_simple_place(s,a.children[0],r.children[0],0) {continue}
+        let t=compound_assignment_rhs(s.semantics,s.current,e.start,e.end,r.text) ?? return .None
+        return .Some(if e.kind=="assign" {"()"}else{normalized_type(s,t)})
+    }
+    .None
+}
+priv fn dead_unit_return(s:State,e:heme_b2r_wire.ExprRow) -> bool {
+    if e.kind!="return" || e.tail is .Some(_) || e.children.len()!=0 || s.ret!="()" || s.abstract_capability is .Some(_) {return false}
+    let matches=0u64
+    for b in s.source.expressions {
+        if b.kind!="block" || b.tail!=.Some(e.id) || b.children.len()==0 {continue}
+        let a=s.source.expressions[b.children[b.children.len()-1u64]]
+        if a.kind!="assert" || a.children.len()!=1 || a.end>e.start {continue}
+        let v=s.source.expressions[a.children[0]]
+        if v.kind!="lit" || v.text!="false" || !dead_bare_unit_return(s.semantics,s.current_file,s.current,e.start,e.end,a.start,a.end,v.start,v.end) {continue}
+        matches+=1u64
+    }
+    matches==1u64
+}
 priv fn special_type(s:State,e:heme_b2r_wire.ExprRow) -> Option<str> {
+    if e.kind=="assign" || e.kind=="binary" && type_conflict(s.semantics,s.current,e.start,e.end) {
+        if compound_assignment_type(s,e) is .Some(t) {return .Some(t)}
+    }
+    if (e.kind=="return" || e.kind=="break") && e.tail is .None && bare_control_never(s.semantics,s.current,e.start,e.end) {return .Some("!")}
+    if dead_unit_return(s,e) {return .Some("!")}
     if e.kind=="format" && format_result(s.semantics,s.current,e.start,e.end) {return .Some("String")}
     if s.format_hole==.Some(e.id) {
         if format_hole_type(s.semantics,s.current,e.start,e.end) is .Some(t) {return .Some(normalized_type(s,t))}
@@ -466,6 +567,7 @@ priv fn provider_type(s:State,raw:str,d:heme_b2r_wire.Decl,depth:u64) -> str {
     normalized_type(s,raw)
 }
 priv fn call_context(s:State,e:heme_b2r_wire.ExprRow) -> str {
+    if s.verified_slice_operand==.Some(e.id) {return "#verified_u8_vec_slice"}
     if s.format_hole==.Some(e.id) && format_hole_type(s.semantics,s.current,e.start,e.end) is .Some(_) {return "std.Show.show"}
     if s.comprehension_item==.Some(e.id) && comprehension_item_type(s.semantics,s.current,e.start,e.end) is .Some(_) {return "buf_push"}
     ""
@@ -592,6 +694,14 @@ priv fn constant_expr(mut s:State,e:heme_b2r_wire.ExprRow,name:str) -> Option<st
         if name=="std.f64.SIGN" && a.start==53372u64 && a.end==53515u64 {return .Some("0x8000_0000_0000_0000u64")}
         if name=="std.u64.MAX" && a.start==39699u64 && a.end==39749u64 {return .Some("u64::MAX")}
     }
+    if target.anchor is .Some(a) && a.kind=="const" && a.file=="std/num.blood" {
+        let ty=known_type(s,e,"")
+        if name=="std.i64.MIN" && ty=="i64" && a.start==39971u64 && a.end==40021u64 {return .Some("i64::MIN")}
+        if name=="std.i64.MAX" && ty=="i64" && a.start==40022u64 && a.end==40071u64 {return .Some("i64::MAX")}
+        if name=="std.u32.MAX" && ty=="u32" && a.start==39447u64 && a.end==39487u64 {return .Some("u32::MAX")}
+        if name=="std.u16.MAX" && ty=="u16" && a.start==39379u64 && a.end==39414u64 {return .Some("u16::MAX")}
+        if name=="std.u8.MAX" && ty=="u8" && a.start==39315u64 && a.end==39346u64 {return .Some("u8::MAX")}
+    }
     if target.anchor is .Some(a) && a.kind=="const" && a.file=="std/math.blood" && known_type(s,e,"")=="f64" {
         if name=="std.f64.INFINITY" && a.start==3912u64 && a.end==4009u64 {return .Some("f64::INFINITY")}
         if name=="std.f64.NEG_INFINITY" && a.start==4011u64 && a.end==4122u64 {return .Some("f64::NEG_INFINITY")}
@@ -601,6 +711,12 @@ priv fn constant_expr(mut s:State,e:heme_b2r_wire.ExprRow,name:str) -> Option<st
     let id=chosen ?? return bad(mut s,e.start,e.end,"checked constant target not present in dependency closure $name")
     let d=s.source.declarations[id].clone()
     if d.kind!="const" {return bad(mut s,e.start,e.end,"checked constant disagrees with declaration $name")}
+    if d.ret is .Some(tid) {
+        let st=s.source.types[tid]
+        if st.kind=="path" && st.name=="str" {
+            return bad(mut s,e.start,e.end,"static text constant reference requires separate exact ownership lowering")
+        }
+    }
     if d.ret is .Some(tid) {
         let t=s.source.types[tid].clone()
         if t.kind=="array" && t.children.len()==1 {
@@ -620,8 +736,19 @@ priv fn path_expr(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, exp
         let b=env[env.len()-1-i]
         if b.name==e.name {
             let n=ident(e.name) ?? return .None
-            if b.mode=="mutcopy" { return .Some("(*$n)") }
+            if b.mode=="mutcopy" || b.mode=="refcopy" { return .Some("(*$n)") }
+            if b.mode=="loanedstr" {
+                if expected!="" && expected!="&str" {return bad(mut s,e.start,e.end,"checked local text loan cannot escape as owned value")}
+                return .Some(n)
+            }
             if b.mode=="strview" && expected=="String" { return .Some("$n.to_owned()") }
+            if b.mode=="borrowedstr" {
+                if expected=="String" {
+                    if !exact_read_release(s.semantics,s.current,e.start,e.end,"str","copy") {return bad(mut s,e.start,e.end,"borrowed pattern text requires checked copy")}
+                    return .Some("String::from(&**$n)")
+                }
+                return .Some(n)
+            }
             if b.mode=="ref" || b.mode=="mutref" {
                 if expected!="" && !expected.starts_with("&") {
                     return bad(mut s,e.start,e.end,"borrowed owned value requires checked move/clone lowering")
@@ -633,7 +760,16 @@ priv fn path_expr(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, exp
     }
     if const_conflict(s.semantics,s.current,e.start,e.end) {return bad(mut s,e.start,e.end,"conflicting checked constant identities")}
     if find_constant(s.semantics,s.current,e.start,e.end) is .Some(name) {return constant_expr(mut s,e,name)}
-    if lookup_source(s,e.name) is .Some(_) { return require(mut s,e.name) }
+    if lookup_source(s,e.name) is .Some(i) {
+        let source_decl=s.source.declarations[i]
+        if source_decl.kind=="const" && source_decl.ret is .Some(tid) {
+            let st=s.source.types[tid]
+            if st.kind=="path" && st.name=="str" {
+                return bad(mut s,e.start,e.end,"unresolved static text constant reference lacks exact ownership")
+            }
+        }
+        return require(mut s,e.name)
+    }
     if last_dot(e.name) is .Some(off) {
         let owner=e.name[0..off].clone()
         let member=e.name[(off+1)..e.name.len()].clone()
@@ -645,6 +781,92 @@ priv fn path_expr(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, exp
     }
     bad(mut s,e.start,e.end,"unresolved value ${e.name}")
 }
+/// A local text loan is admitted only from actual ordinary checked
+/// ownership plus a complete, source-exact lexical use inventory. This
+/// subset never treats every non-Copy element/index as a borrow.
+priv fn local_text_index_let(s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>) -> bool {
+    if s.abstract_capability is .Some(_) || s.current_is_test || e.kind!="let" || e.ty is .Some(_) || e.children.len()!=2 {return false}
+    let init=s.source.expressions[e.children[0]]
+    if init.kind!="index" || init.children.len()!=2 || !checked_text_index(s.semantics,s.current,init.start,init.end) {return false}
+    let base=s.source.expressions[init.children[0]]
+    let index=s.source.expressions[init.children[1]]
+    let scope=s.source.expressions[e.children[1]]
+    if base.kind!="path" || index.kind!="path" || base.name==e.name || index.name==e.name || base.name==index.name {return false}
+    if find_type(s.semantics,s.current,base.start,base.end)!=.Some("std.Vec<str>") ||
+       find_type(s.semantics,s.current,index.start,index.end)!=.Some("u64") {return false}
+    let source_fn:Option<heme_b2r_wire.Decl>=.None
+    for d in s.source.declarations {
+        if d.kind=="fn" && !needs_canonical(d) && full_name(d)==s.current && d.origin_file==s.current_file {
+            if source_fn is .Some(_) {return false}
+            source_fn=.Some(d.clone())
+        }
+    }
+    let d=source_fn ?? return false
+    if d.generic_count!=0 || d.has_needs || d.has_fails || d.has_contracts || d.from_clause is .Some(_) ||
+       e.start<d.start || e.end>d.end || init.start<d.start || init.end>scope.start || scope.end>e.end {return false}
+    let owner_param:Option<u64>=.None
+    for i in 0..d.params.len() {
+        let p=d.params[i]
+        if p.name==e.name {return false}
+        if p.name!=base.name {continue}
+        if p.mode!="view" || owner_param is .Some(_) {return false}
+        owner_param=.Some(i)
+    }
+    let param=owner_param ?? return false
+    // The actual emitter environment must contain that immutable view
+    // Vec parameter, not a local with its text spelling.
+    let binding_count=0u64
+    for b in env {
+        if b.name!=base.name {continue}
+        if b.mode!="ref" || b.ty!="Vec<String>" {return false}
+        binding_count+=1u64
+    }
+    if binding_count!=1u64 {return false}
+    let path_ids=Set.new<u64>()
+    for x in s.source.expressions {
+        if x.start<d.start || x.end>d.end {continue}
+        if x.kind=="let" && x.id!=e.id && (x.name==base.name || x.name==e.name) {return false}
+        if x.closure_params.any(|p| p.name==base.name || p.name==e.name) || x.inits.any(|p| p.name==base.name || p.name==e.name) {return false}
+        if x.start>=scope.start && x.end<=scope.end && x.kind=="closure" {return false}
+        if x.kind!="path" || x.name!=e.name {continue}
+        if x.start<scope.start || x.end>scope.end || !path_ids.insert(x.id) {return false}
+    }
+    for p in s.source.patterns {
+        if p.start>=d.start && p.end<=d.end && (p.name==base.name || p.name==e.name) {return false}
+    }
+    if path_ids.len()==0 {return false}
+    let seen=Set.new<u64>()
+    let uses:Vec<LocalTextLoanUseSite>=[]
+    // The selected borrower paths may not also be referenced through
+    // hidden expression fields, another declaration, or a second parent.
+    for q in s.source.declarations {
+        if q.root is .Some(r) && path_ids.contains(r) {return false}
+        if q.fields.any(|f| f.default_value is .Some(r) && path_ids.contains(r)) {return false}
+    }
+    for parent in s.source.expressions {
+        if parent.tail is .Some(tail_id) && path_ids.contains(tail_id) || parent.extra is .Some(extra_id) && path_ids.contains(extra_id) {return false}
+        if parent.fields.any(|f| path_ids.contains(f.value)) || parent.inits.any(|f| path_ids.contains(f.value)) ||
+           parent.arms.any(|a| path_ids.contains(a.body) || a.guard is .Some(r) && path_ids.contains(r)) ||
+           parent.pieces.any(|p| p.value is .Some(r) && path_ids.contains(r)) {return false}
+        for i in 0..parent.children.len() {
+            let id=parent.children[i]
+            if !path_ids.contains(id) {continue}
+            if parent.start<scope.start || parent.end>scope.end || !seen.insert(id) {return false}
+            let x=s.source.expressions[id]
+            let kind=if parent.kind=="binary" && parent.children.len()==2 && parent.text=="==" {"comparison_eq"}
+                else if parent.kind=="binary" && parent.children.len()==2 && parent.text=="!=" {"comparison_ne"}
+                else if parent.kind=="dotcall" && parent.name=="clone" && parent.children.len()==1 {"explicit_copy"}
+                else if (parent.kind=="call" && i>0u64 || parent.kind=="dotcall") && parent.name!="clone" {"transient_view"}
+                else{return false}
+            uses.push(LocalTextLoanUseSite{start:x.start,end:x.end,parent_start:parent.start,parent_end:parent.end,kind})
+        }
+    }
+    if seen.len()!=path_ids.len() {return false}
+    checked_local_text_index_loan(s.semantics,s.current_file,s.current,LocalTextLoanSites{
+        start:init.start,end:init.end,index_start:index.start,index_end:index.end,scope_start:scope.start,scope_end:scope.end,
+        owner:base.name.clone(),index_name:index.name.clone(),holder:e.name.clone(),owner_param:param,uses})
+}
+
 priv fn source_place(s:State,id:u64,depth:u64) -> bool {
     if id>=s.source.expressions.len() || depth>128 {return false}
     let e=s.source.expressions[id]
@@ -657,13 +879,23 @@ priv fn borrowed_root(s:State,id:u64,env:Vec<Binding>,depth:u64) -> bool {
     if e.kind=="path" {
         for i in 0..env.len() {
             let b=env[env.len()-1-i]
-            if b.name==e.name {return b.mode=="ref" || b.mode=="mutref" || b.mode=="strview"}
+            if b.name==e.name {return b.mode=="ref" || b.mode=="mutref" || b.mode=="strview" || b.mode=="borrowedstr" || b.mode=="loanedstr" || b.mode=="refcopy"}
         }
     }
     if (e.kind=="field" || e.kind=="index" || e.kind=="slice") && e.children.len()>0 {
         return borrowed_root(s,e.children[0],env,depth+1)
     }
     false
+}
+priv fn checked_explicit_temp_move(s:State,e:heme_b2r_wire.ExprRow,child_index:u64,arg_index:u64,kind:str,symbol:str,raw:str,env:Vec<Binding>) -> bool {
+    if child_index>=e.children.len() {return false}
+    let child=s.source.expressions[e.children[child_index]]
+    let explicit=child.kind=="move" && child.children.len()==1 ||
+        child_index>0u64 && child_index-1u64<e.modes.len() && e.modes[child_index-1u64]=="move"
+    if !explicit {return false}
+    let underlying=if child.kind=="move" && child.children.len()==1 {s.source.expressions[child.children[0]].clone()}else{child.clone()}
+    if (underlying.kind!="path" && underlying.kind!="field") || borrowed_root(s,underlying.id,env,0) {return false}
+    checked_temp_take_arg(s.semantics,s.current_file,s.current,e.start,e.end,underlying.start,underlying.end,kind,symbol,arg_index,raw)
 }
 priv fn wrap_block(e: str) -> str {
     if e.starts_with("{") && e.ends_with("}") {e.clone()} else {"{\n$e\n}"}
@@ -692,6 +924,82 @@ priv fn pinned_math(mut s:State,symbol:str,args:Vec<str>) -> Option<str> {
 priv fn exact_arg(s:State,e:heme_b2r_wire.ExprRow,i:u64,ty:str,mode:str) -> bool {
     call_arg_type(s.semantics,s.current,e.start,e.end,i,call_context(s,e))==.Some(ty.clone()) && call_mode(s.semantics,s.current,e.start,e.end,i,call_context(s,e))==.Some(mode.clone())
 }
+/// Only the exact pure direct source shape used by the current CLI
+/// parse_u64(args[i+1]) may gain a temporary indexed view. All other
+/// existing fallible lowering paths are unchanged.
+priv fn direct_parse_u64_text_view(s:State,e:heme_b2r_wire.ExprRow,id:u64,env:Vec<Binding>) -> bool {
+    if s.abstract_capability is .Some(_) || s.current_is_test || s.wrapping || id>=s.source.expressions.len() ||
+       e.kind!="dotcall" || e.name!="parse_u64" || e.children.len()!=2 || e.children[1]!=id ||
+       cname(s,e.children[0])!=.Some("std.num") {return false}
+    let arg=s.source.expressions[id]
+    if arg.kind!="index" || arg.children.len()!=2 {return false}
+    let base=s.source.expressions[arg.children[0]]
+    let index=s.source.expressions[arg.children[1]]
+    if base.kind!="path" || index.kind!="binary" || index.text!="+" || index.children.len()!=2 {return false}
+    let lhs=s.source.expressions[index.children[0]]
+    let rhs=s.source.expressions[index.children[1]]
+    if lhs.kind!="path" || rhs.kind!="lit" || rhs.text!="1" && rhs.text!="1u64" || base.name==lhs.name {return false}
+    if find_type(s.semantics,s.current,base.start,base.end)!=.Some("std.Vec<str>") ||
+       find_type(s.semantics,s.current,arg.start,arg.end)!=.Some("str") ||
+       find_type(s.semantics,s.current,index.start,index.end)!=.Some("u64") {return false}
+    let source_fn:Option<heme_b2r_wire.Decl>=.None
+    for d in s.source.declarations {
+        if d.kind=="fn" && !needs_canonical(d) && full_name(d)==s.current && d.origin_file==s.current_file {
+            if source_fn is .Some(_) {return false}
+            source_fn=.Some(d.clone())
+        }
+    }
+    let d=source_fn ?? return false
+    if d.generic_count!=0 || d.has_needs || d.has_fails || d.has_contracts || d.from_clause is .Some(_) ||
+       e.start<d.start || e.end>d.end || arg.start<=e.start || arg.end>=e.end {return false}
+    let owner_param:Option<u64>=.None
+    for i in 0..d.params.len() {
+        let p=d.params[i]
+        if p.name!=base.name {continue}
+        if p.mode!="view" || owner_param is .Some(_) {return false}
+        owner_param=.Some(i)
+    }
+    let param=owner_param ?? return false
+    let outer:Option<heme_b2r_wire.ExprRow>=.None
+    for x in s.source.expressions {
+        if x.tail==.Some(e.id) || x.extra==.Some(e.id) || x.fields.any(|f| f.value==e.id) ||
+           x.inits.any(|f| f.value==e.id) || x.arms.any(|a| a.body==e.id || a.guard==.Some(e.id)) ||
+           x.pieces.any(|p| p.value==.Some(e.id)) {return false}
+        if !x.children.any(|child_id| child_id==e.id) {continue}
+        if outer is .Some(_) || x.kind!="default" || x.children.len()!=2 || x.children[0]!=e.id ||
+           x.start!=e.start || x.end> d.end {return false}
+        outer=.Some(x.clone())
+    }
+    let default_expr=outer ?? return false
+    let tail_default=false
+    if d.root is .Some(root_id) {
+        let root=s.source.expressions[root_id]
+        if root.kind=="block" && root.children.len()==0 && root.tail==.Some(default_expr.id) {tail_default=true}
+    }
+    let fallback=s.source.expressions[default_expr.children[1]]
+    if fallback.kind!="lit" || fallback.text!="0" && fallback.text!="0u64" ||
+       find_type(s.semantics,s.current,fallback.start,fallback.end)!=.Some("u64") {return false}
+    let binding_count=0u64
+    for b in env {
+        if b.name!=base.name {continue}
+        if b.mode!="ref" || b.ty!="Vec<String>" {return false}
+        binding_count+=1u64
+    }
+    if binding_count!=1u64 {return false}
+    // No hidden rebinding of the selected immutable source parameter.
+    for x in s.source.expressions {
+        if x.start<d.start || x.end>d.end {continue}
+        if x.kind=="let" && x.name==base.name || x.closure_params.any(|p| p.name==base.name) ||
+           x.inits.any(|p| p.name==base.name) {return false}
+    }
+    for p in s.source.patterns {if p.start>=d.start && p.end<=d.end && p.name==base.name {return false}}
+    checked_parse_u64_direct_text_view(s.semantics,s.current_file,s.current,ParseDirectViewSites{
+        call_start:e.start,call_end:e.end,start:arg.start,end:arg.end,
+        outer_start:default_expr.start,outer_end:default_expr.end,fallback_start:fallback.start,fallback_end:fallback.end,
+        base_start:base.start,base_end:base.end,index_start:index.start,index_end:index.end,
+        lhs_start:lhs.start,lhs_end:lhs.end,rhs_start:rhs.start,rhs_end:rhs.end,
+        owner:base.name.clone(),index_name:lhs.name.clone(),owner_param:param,tail_default})
+}
 /// The handled fallible subset deliberately requires the actual exact
 /// checked failure set, arguments and source direct-call shape.
 priv struct Fallible {code:str,success:str,fail_count:u64}
@@ -705,7 +1013,23 @@ priv fn lowered_fallible(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Optio
     let n=call_arity(s.semantics,s.current,e.start,e.end) ?? return .None
     let skip=if n+1==e.children.len() {1u64}else if n==e.children.len() && e.kind=="dotcall" {0u64}else{return .None}
     if symbol=="std.num.parse_u64" && n==1 && same_failure_set(fail,["std.Overflow","std.Malformed"]) && exact_arg(s,e,0,"str","view") {
-        let a=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
+        let operand=e.children[skip]
+        let previous=s.borrowed_operand
+        let child=s.source.expressions[operand]
+        if child.kind=="index" && s.semantics.active_template=="" {
+            let direct=parse_u64_index_arg_direct(s.semantics,s.current_file,s.current,e.start,e.end) ?? return .None
+            if direct {
+                if checked_text_index(s.semantics,s.current,child.start,child.end) ||
+                   !direct_parse_u64_text_view(s,e,operand,env) {
+                    let _=bad(mut s,child.start,child.end,"direct indexed parse_u64 view lacks exact transient/default authority")
+                    return .None
+                }
+                s.borrowed_operand=.Some(operand)
+            }
+        }
+        let rendered=expr(mut s,operand,env,"",depth+1)
+        s.borrowed_operand=previous
+        let a=rendered ?? return .None
         s.uses_rt=true
         return .Some(Fallible{code:"::heme_rt::made::num::parse_u64(&*($a))",success:"u64",fail_count:2u64})
     }
@@ -722,6 +1046,11 @@ priv fn lowered_fallible(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Optio
         let v=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
         s.uses_rt=true
         return .Some(Fallible{code:"($v).pop().ok_or(::heme_rt::made::types::NotFound {})",success:normalized_type(s,elem),fail_count:1u64})
+    }
+    if symbol=="std.text.from_utf8" && n==1 && same_failure_set(fail,["std.Malformed"]) && exact_arg(s,e,0,"std.Vec<u8>","view") {
+        let v=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
+        s.uses_rt=true
+        return .Some(Fallible{code:"::heme_rt::made::text::from_utf8(&($v)).map(String::from)",success:"String",fail_count:1u64})
     }
     if symbol=="std.bytes.to_str" && n==1 && same_failure_set(fail,["std.Malformed"]) && exact_arg(s,e,0,"[u8]","view") {
         let a=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
@@ -787,8 +1116,153 @@ priv fn byte_predicate(mut s:State,callback:u64,parent:heme_b2r_wire.ExprRow,sym
     let body=expr(mut s,leaf.id,local,"bool",depth+1) ?? return .None
     .Some("move |$name: u8| -> bool { $body }")
 }
+/// A positional enum variant is authenticated by the v26 parser's actual
+/// field visibility-span sentinel as well as the settled field ordering.
+/// Legacy reports cannot newly activate positional variants.
+priv fn tuple_variant(v:heme_b2r_wire.Variant) -> bool {
+    if v.fields.len()==0 || v.visibility=="" || v.private_variant || v.has_attrs {return false}
+    for i in 0..v.fields.len() {
+        let f=v.fields[i]
+        if f.name!="$i" || f.visibility!="bare" || f.private_field || f.has_attrs || f.vis_span is .Some(_) || f.default_value is .Some(_) {return false}
+    }
+    true
+}
+priv fn tuple_variant_call(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str,depth:u64) -> Option<str> {
+    if e.children.len()==0 || e.kind!="call" && e.kind!="dotcall" {return .None}
+    let h=s.source.expressions[e.children[0]].clone()
+    let rt=known_type(s,e,expected)
+    let di=lookup_type(s,rt) ?? return .None
+    let d=s.source.declarations[di].clone()
+    if d.kind!="enum" {return .None}
+    let member=if e.kind=="dotcall" {
+        let owner=cname(s,e.children[0]) ?? return .None
+        if owner!=d.name && owner!=full_name(d) {return .None}
+        e.name.clone()
+    } else if h.kind=="variant" {
+        if h.name.starts_with(".") {h.name[1..h.name.len()].clone()}else{h.name.clone()}
+    } else {
+        let written=cname(s,e.children[0]) ?? return .None
+        let off=last_dot(written) ?? return .None
+        let owner=written[0..off].clone()
+        if owner!=d.name && owner!=full_name(d) {return .None}
+        written[off+1..written.len()].clone()
+    }
+    let v:Option<heme_b2r_wire.Variant>=.None
+    for candidate in d.variants {if candidate.name==member {v=.Some(candidate.clone());break}}
+    let arm=v ?? return .None
+    if !tuple_variant(arm) || arm.fields.len()+1!=e.children.len() {return .None}
+    let raw=find_type(s.semantics,s.current,e.start,e.end) ?? return .None
+    if normalized_type(s,raw)!=rt || !typed_checked_enum(s.semantics,s.current,e.start,e.end,raw) {return .None}
+    let values:Vec<str>=[]
+    for i in 0..arm.fields.len() {
+        let ty=rust_ty_in(mut s,d,arm.fields[i].ty) ?? return .None
+        // Fresh values and Copy values only. Non-Copy named places need
+        // exact source take before constructing an owning Rust variant.
+        let child=s.source.expressions[e.children[i+1]]
+        if !copy_ty(s,ty) && source_place(s,child.id,0) {
+            let raw_child=find_type(s.semantics,s.current,child.start,child.end) ?? return .None
+            if !exact_read_release(s.semantics,s.current,child.start,child.end,raw_child,"take") {return .None}
+        }
+        values.push(expr(mut s,child.id,env,ty,depth+1) ?? return .None)
+    }
+    enqueue(mut s,di)
+    let head=rust_name(s,d) ?? return .None
+    let name=ident(member) ?? return .None
+    .Some("$head::$name(${join(values,", ")})")
+}
+/// Admit structural copy only for recursively known, owned data. The
+/// actual checked source copy release is required before this is called.
+priv fn register_structural_clone(mut s:State,t:str,depth:u64) -> bool {
+    if depth>96 || t.starts_with("&") {return false}
+    if copy_ty(s,t) || t=="String" {return true}
+    for prefix in ["Vec<","Option<","Result<"] {
+        if t.starts_with(prefix) && t.ends_with(">") {
+            let parts=type_parts(t[prefix.len()..t.len()-1].clone()) ?? return false
+            if parts.len()!=(if prefix=="Result<" {2u64}else{1u64}) {return false}
+            for part in parts {if !register_structural_clone(mut s,part,depth+1) {return false}}
+            return true
+        }
+    }
+    if t.starts_with("(") && t.ends_with(")") {
+        let parts=type_parts(t[1..t.len()-1].clone()) ?? return false
+        for part in parts {if !register_structural_clone(mut s,part,depth+1) {return false}}
+        return true
+    }
+    if t.starts_with("[") && t.ends_with("]") && std.text.contains(t,";") {
+        let part=elem_type(t) ?? return false
+        return register_structural_clone(mut s,part,depth+1)
+    }
+    let i=lookup_type(s,t) ?? return false
+    let d=s.source.declarations[i].clone()
+    if (d.kind!="struct" && d.kind!="enum") || d.linear || d.generic_count!=0 || d.has_needs || d.has_contracts || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) {return false}
+    if d.attrs.any(|a| a!="derive") || d.fields.any(|f| f.has_attrs) || d.variants.any(|v| v.private_variant || v.has_attrs || v.fields.any(|f| f.has_attrs)) {return false}
+    if s.clone_nominals.contains(i) {return true}
+    let _=s.clone_nominals.insert(i)
+    enqueue(mut s,i)
+    for f in d.fields {
+        let child=rust_ty_in(mut s,d,f.ty) ?? return false
+        if !register_structural_clone(mut s,child,depth+1) {return false}
+    }
+    for v in d.variants {
+        for f in v.fields {
+            let child=rust_ty_in(mut s,d,f.ty) ?? return false
+            if !register_structural_clone(mut s,child,depth+1) {return false}
+        }
+    }
+    true
+}
+priv fn nominal_clone_impl(mut s:State,d:heme_b2r_wire.Decl) -> Option<str> {
+    let n=rust_name(s,d) ?? return .None
+    if has_derive(d,"Copy") {return .Some("")}
+    if d.kind=="struct" {
+        let fields:Vec<str>=[]
+        for f in d.fields {
+            let k=ident(f.name) ?? return .None
+            fields.push("$k: Clone::clone(&self.$k)")
+        }
+        return .Some("impl Clone for $n { fn clone(&self) -> Self { Self {${join(fields,", ")}} } }")
+    }
+    if d.kind!="enum" {return .None}
+    let arms:Vec<str>=[]
+    for v in d.variants {
+        let k=ident(v.name) ?? return .None
+        if v.fields.len()==0 {arms.push("Self::$k => Self::$k");continue}
+        let pats:Vec<str>=[]
+        let values:Vec<str>=[]
+        if tuple_variant(v) {
+            for i in 0..v.fields.len() {pats.push("b2r_${i}");values.push("Clone::clone(b2r_${i})")}
+            arms.push("Self::$k(${join(pats,", ")}) => Self::$k(${join(values,", ")})")
+        } else {
+            for i in 0..v.fields.len() {
+                let name=ident(v.fields[i].name) ?? return .None
+                pats.push("$name: b2r_${i}");values.push("$name: Clone::clone(b2r_${i})")
+            }
+            arms.push("Self::$k {${join(pats,", ")}} => Self::$k {${join(values,", ")}}")
+        }
+    }
+    .Some("impl Clone for $n { fn clone(&self) -> Self { match self {${join(arms,", ")}} } }")
+}
 priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expected:str, depth: u64) -> Option<str> {
     if e.children.len() == 0 { return .None }
+    if tuple_variant_call(mut s,e,env,expected,depth) is .Some(v) {return .Some(v)}
+    if e.kind=="call" && e.children.len()==2 {
+        let head=s.source.expressions[e.children[0]].clone()
+        let rt=known_type(s,e,expected)
+        if head.kind=="variant" && (head.name=="Ok" || head.name=="Err") && rt.starts_with("Result<") && rt.ends_with(">") {
+            let raw=find_type(s.semantics,s.current,e.start,e.end) ?? return .None
+            if !raw.starts_with("std.Result<") || normalized_type(s,raw)!=rt || !typed_checked_enum(s.semantics,s.current,e.start,e.end,raw) {return .None}
+            let ts=type_parts(rt[7..rt.len()-1].clone()) ?? return .None
+            if ts.len()!=2 {return .None}
+            let t=ts[if head.name=="Ok" {0u64}else{1u64}]
+            let child=s.source.expressions[e.children[1]]
+            if !copy_ty(s,t) && source_place(s,child.id,0) {
+                let raw_child=find_type(s.semantics,s.current,child.start,child.end) ?? return .None
+                if !exact_read_release(s.semantics,s.current,child.start,child.end,raw_child,"take") && !exact_read_release(s.semantics,s.current,child.start,child.end,raw_child,"copy") {return .None}
+            }
+            let v=expr(mut s,child.id,env,t,depth+1) ?? return .None
+            return .Some("${head.name}($v)")
+        }
+    }
     let ignored=call_context(s,e)
     if e.kind=="dotcall" && e.children.len()==2 && e.name=="with_capacity" {
         let head=cname(s,e.children[0]) ?? ""
@@ -843,7 +1317,6 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
             return .Some("Some($value)")
         }
     }
-    if arity is .Some(n) && n!=e.children.len()-skip {return bad(mut s,e.start,e.end,"checked call arity mismatch")}
     let args: Vec<str> = []
     let target=target_anchor(s.semantics,s.current_file,s.current,e.start,e.end,symbol,"call")
     if target.conflict {return bad(mut s,e.start,e.end,"conflicting checked call slot target")}
@@ -855,25 +1328,60 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
     }
     if picked is .Some(di) {
         let d=s.source.declarations[di].clone()
-        if d.kind!="fn" || d.generic_count!=0 || d.params.len()!=e.children.len()-skip {return bad(mut s,e.start,e.end,"unsupported referenced function shape")}
+        if d.has_needs || d.has_fails {return bad(mut s,e.start,e.end,"effectful function call requires concrete instance or explicit checked abstract forwarding")}
+        let explicit=e.children.len()-skip
+        if d.kind!="fn" || d.generic_count!=0 || explicit>d.params.len() || arity is .Some(n) && n!=d.params.len() || explicit!=d.params.len() && arity!=.Some(d.params.len()) {return bad(mut s,e.start,e.end,"unsupported referenced function shape")}
         let n=rust_name(s,d) ?? return .None
         enqueue(mut s,di)
         for i in 0..d.params.len() {
             let p=d.params[i].clone()
             let t=rust_ty_in(mut s,d,p.ty) ?? return .None
             let noncopy=!copy_ty(s,t)
+            if i>=explicit {
+                let def=p.default_value ?? return bad(mut s,e.start,e.end,"missing required argument")
+                let raw=call_arg_type(s.semantics,s.current,e.start,e.end,i,ignored) ?? return .None
+                if p.mode=="mut" || normalized_type(s,raw)!=t || call_mode(s.semantics,s.current,e.start,e.end,i,ignored)!=.Some(p.mode.clone()) ||
+                    !checked_default_arg(s.semantics,s.current,e.start,e.end,symbol,i,raw,ignored) {return bad(mut s,e.start,e.end,"omitted argument lacks exact checked compiler value")}
+                let saved=s.current.clone()
+                let ns=s.current_ns.clone()
+                let file=s.current_file.clone()
+                s.current=full_name(d);s.current_ns=d.ns.clone();s.current_file=d.origin_file.clone()
+                let v=closed_default(mut s,d,def,t,0)
+                s.current=saved;s.current_ns=ns;s.current_file=file
+                let code=v ?? return bad(mut s,e.start,e.end,"omitted argument needs closed source default")
+                if noncopy && p.mode=="view" {args.push("&($code)")}else{args.push(code)}
+                continue
+            }
             if noncopy && call_mode(s.semantics,s.current,e.start,e.end,i,ignored)!=.Some(p.mode.clone()) {
                 return bad(mut s,e.start,e.end,"non-Copy argument lacks exact compiler binder")
             }
             if noncopy && p.mode=="move" && source_place(s,e.children[i+skip],0) &&
                call_release(s.semantics,s.current,e.start,e.end,i,ignored)!=.Some("take") {
-                return bad(mut s,e.start,e.end,"non-Copy move lacks checked take release")
+                let raw=call_arg_type(s.semantics,s.current,e.start,e.end,i,ignored) ?? return .None
+                if normalized_type(s,raw)!=t || !checked_explicit_temp_move(s,e,i+skip,i,"call",symbol,raw,env) {
+                    return bad(mut s,e.start,e.end,"non-Copy move lacks checked take release")
+                }
             }
             let arg_ty=if noncopy && p.mode!="move" {""}else{t.clone()}
             let previous=s.borrowed_operand
-            if noncopy && p.mode=="view" && t=="String" && checked_view_place_arg(s.semantics,s.current,e.start,e.end,i,"str",ignored) {s.borrowed_operand=.Some(e.children[i+skip])}
+            let previous_slice=s.verified_slice_operand
+            if noncopy && p.mode=="view" {
+                if call_arg_type(s.semantics,s.current,e.start,e.end,i,ignored) is .Some(raw) && normalized_type(s,raw)==t &&
+                    checked_view_place_arg(s.semantics,s.current,e.start,e.end,i,raw,ignored) {s.borrowed_operand=.Some(e.children[i+skip])}
+                let child=s.source.expressions[e.children[i+skip]]
+                if t=="[u8]" && (child.kind=="call" || child.kind=="dotcall") && s.abstract_capability is .None {
+                    let sites=VecSliceSourceSites{start:child.start,end:child.end,parent_start:e.start,parent_end:e.end,parent_arg:i}
+                    if checked_vec_u8_slice_arg(s.semantics,s.current_file,s.current,sites,symbol) {
+                        // The inner owned Vec is borrowed by this immediate
+                        // Rust call. Rust's &Vec<u8> -> &[u8] coercion
+                        // replaces precisely the verified synthetic slice.
+                        s.verified_slice_operand=.Some(child.id)
+                    }
+                }
+            }
             let rendered=expr(mut s,e.children[i+skip],env,arg_ty,depth+1)
             s.borrowed_operand=previous
+            s.verified_slice_operand=previous_slice
             let v=rendered ?? return .None
             if p.mode=="mut" {args.push("&mut ($v)")}
             else if p.mode=="view" && noncopy {args.push("&($v)")}
@@ -881,6 +1389,7 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
         }
         return .Some("$n(${join(args,", ")})")
     }
+    if arity is .Some(n) && n!=e.children.len()-skip {return bad(mut s,e.start,e.end,"checked call arity mismatch")}
     // Generic Ord adapters are only lowered for exact primitive integer
     // instantiations. Blood's generic float min/max have signed-zero and
     // NaN rules that must not be replaced by Rust's floating methods.
@@ -945,10 +1454,38 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
         if symbol=="" && intr=="" && scalar_result=="String" && exact_read_release(s.semantics,s.current,e.start,e.end,"str","copy") {
             let t=value_type(s,e.children[0],env)
             if t=="String" || t=="&str" {
-                let v=expr(mut s,e.children[0],env,"",depth+1) ?? return .None
+                let saved=s.borrowed_operand
+                s.borrowed_operand=.Some(e.children[0])
+                let child_code=expr(mut s,e.children[0],env,"",depth+1)
+                s.borrowed_operand=saved
+                let v=child_code ?? return .None
                 return .Some("String::from(&*($v))")
             }
         }
+    }
+    if e.name=="clone" && e.children.len()==1 && skip==0 && symbol=="" && intr=="" {
+        let raw=find_type(s.semantics,s.current,e.start,e.end) ?? ""
+        let t=normalized_type(s,raw)
+        if raw!="" && t!="" && t==scalar_result && t==value_type(s,e.children[0],env) &&
+            exact_read_release(s.semantics,s.current,e.start,e.end,raw,"copy") {
+            // Do not derive Clone from a type spelling or capability. Only
+            // exact checked structural copy of recursive data is admitted.
+            if !register_structural_clone(mut s,t,0) {return bad(mut s,e.start,e.end,"checked clone contains unsupported owned type")}
+            let saved=s.borrowed_operand
+            s.borrowed_operand=.Some(e.children[0])
+            let rendered=expr(mut s,e.children[0],env,"",depth+1)
+            s.borrowed_operand=saved
+            let v=rendered ?? return .None
+            return .Some("{ let b2r_clone__: $t = ($v).clone(); b2r_clone__ }")
+        }
+    }
+    if symbol=="std.Vec.with_capacity" && e.children.len()-skip==1 && exact_arg(s,e,0,"u64","view") {
+        let raw=find_type(s.semantics,s.current,e.start,e.end) ?? return .None
+        if !raw.starts_with("std.Vec<") || !raw.ends_with(">") || !scalar_result.starts_with("Vec<") {return .None}
+        let a=target_anchor(s.semantics,s.current_file,s.current,e.start,e.end,symbol,"call")
+        if a.conflict || !(a.anchor is .Some(x) && x.file=="std/vec.blood" && x.start==8954u64 && x.end==9219u64) {return .None}
+        let cap=expr(mut s,e.children[skip],env,"u64",depth+1) ?? return .None
+        return .Some("<${scalar_result}>::with_capacity(usize::try_from($cap).expect(\"Blood capacity conversion\"))")
     }
     if symbol=="std.bytes.Bytes.with_capacity" && e.children.len()-skip==1 && exact_arg(s,e,0,"u64","view") {
         let cap=expr(mut s,e.children[skip],env,"u64",depth+1) ?? return .None
@@ -982,6 +1519,51 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
         }
         return bad(mut s,e.start,e.end,"Bytes adapter argument evidence differs")
     }
+    if (symbol=="std.Vec.is_empty" || symbol=="std.slice.is_empty" || symbol=="std.text.is_empty" || intr=="slice_len") && e.children.len()-skip==1 {
+        let rt=call_arg_type(s.semantics,s.current,e.start,e.end,0,ignored) ?? return .None
+        let shape=if symbol=="std.text.is_empty" {rt=="str"}else if symbol=="std.Vec.is_empty" {rt.starts_with("std.Vec<") && rt.ends_with(">")}else{rt.starts_with("[") && rt.ends_with("]")}
+        if !shape || call_mode(s.semantics,s.current,e.start,e.end,0,ignored)!=.Some("view") || scalar_result!=(if intr=="slice_len" {"u64"}else{"bool"}) {return .None}
+        let v=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
+        return .Some(if intr=="slice_len" {"(($v).len() as u64)"}else{"($v).is_empty()"})
+    }
+    if symbol=="std.text.floor_char_boundary" && scalar_result=="u64" && e.children.len()-skip==2 && exact_arg(s,e,0,"str","view") && exact_arg(s,e,1,"u64","view") {
+        let a=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
+        let b=expr(mut s,e.children[skip+1],env,"u64",depth+1) ?? return .None
+        s.uses_rt=true
+        return .Some("::heme_rt::made::text::floor_char_boundary(&*($a), $b)")
+    }
+    if symbol=="std.text.ascii_lower_str" && scalar_result=="String" && e.children.len()-skip==1 && exact_arg(s,e,0,"str","view") {
+        let a=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
+        s.uses_rt=true
+        return .Some("String::from(::heme_rt::made::text::ascii_lower_str(&*($a)))")
+    }
+    if intr=="heap_allocs" && e.children.len()-skip==0 && scalar_result=="u64" {
+        if !s.current_is_test || s.abstract_capability is .Some(_) {return bad(mut s,e.start,e.end,"heap allocation observation requires a concrete test root")}
+        s.uses_rt=true
+        if !s.heap_counter_tests.any(|x| x==s.current_label) {s.heap_counter_tests.push(s.current_label.clone())}
+        return .Some("::heme_rt::testing::heap_allocs()")
+    }
+    if intr=="buf_filled" && e.children.len()-skip==2 && exact_arg(s,e,0,"u64","view") && scalar_result.starts_with("Vec<") {
+        let raw=find_type(s.semantics,s.current,e.start,e.end) ?? return .None
+        if !raw.starts_with("std.Vec<") || !raw.ends_with(">") {return .None}
+        let raw_elem=raw[8..raw.len()-1].clone()
+        let t=normalized_type(s,raw_elem)
+        if !copy_ty(s,t) || !exact_arg(s,e,1,raw_elem,"move") || !checked_vec_filled(s.semantics,s.current,e.start,e.end,raw,raw_elem) {return .None}
+        let len=expr(mut s,e.children[skip],env,"u64",depth+1) ?? return .None
+        let value=expr(mut s,e.children[skip+1],env,t,depth+1) ?? return .None
+        return .Some("(|n: u64, x: $t| vec![x; usize::try_from(n).expect(\"Blood vector length\")])($len, $value)")
+    }
+    if symbol=="std.hash.mix64" && scalar_result=="u64" && e.children.len()-skip==1 && exact_arg(s,e,0,"u64","view") {
+        let value=expr(mut s,e.children[skip],env,"u64",depth+1) ?? return .None
+        s.uses_rt=true
+        return .Some("::heme_rt::made::hash::mix64($value)")
+    }
+    if symbol=="std.Vec.clear" && scalar_result=="()" && e.children.len()-skip==1 && call_mode(s.semantics,s.current,e.start,e.end,0,ignored)==.Some("mut") && call_release(s.semantics,s.current,e.start,e.end,0,ignored)==.Some("read") {
+        let raw=call_arg_type(s.semantics,s.current,e.start,e.end,0,ignored) ?? return .None
+        if !raw.starts_with("std.Vec<") || !raw.ends_with(">") {return .None}
+        let value=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
+        return .Some("($value).clear()")
+    }
     if intr=="buf_len" && e.children.len()-skip==1 {
         let rt=call_arg_type(s.semantics,s.current,e.start,e.end,0,ignored) ?? return .None
         if !rt.starts_with("buf<") || !rt.ends_with(">") || call_mode(s.semantics,s.current,e.start,e.end,0,ignored)!=.Some("view") || scalar_result!="u64" {return .None}
@@ -993,7 +1575,10 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
         let elem=call_arg_type(s.semantics,s.current,e.start,e.end,1,ignored) ?? return .None
         if raw!="buf<$elem>" {return bad(mut s,e.start,e.end,"buf_push element evidence differs")}
         let t=normalized_type(s,elem)
-        if !copy_ty(s,t) && source_place(s,e.children[skip+1],0) && call_release(s.semantics,s.current,e.start,e.end,1,ignored)!=.Some("take") {return bad(mut s,e.start,e.end,"buf_push non-Copy move lacks checked take")}
+        if !copy_ty(s,t) && source_place(s,e.children[skip+1],0) && call_release(s.semantics,s.current,e.start,e.end,1,ignored)!=.Some("take") &&
+           !checked_explicit_temp_move(s,e,skip+1u64,1u64,"intrinsic","buf_push",elem,env) {
+            return bad(mut s,e.start,e.end,"buf_push non-Copy move lacks checked take")
+        }
         let base=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
         let item=expr(mut s,e.children[skip+1],env,t,depth+1) ?? return .None
         return .Some("($base).push($item)")
@@ -1121,6 +1706,10 @@ priv fn pattern_path(mut s:State, written:str, expected:str) -> Option<str> {
         if name=="None" || name=="Option.None" || name=="std.Option.None" {return .Some("None")}
         if name=="Some" || name=="Option.Some" || name=="std.Option.Some" {return .Some("Some")}
     }
+    if expected.starts_with("Result<") && expected.ends_with(">") {
+        if name=="Ok" || name=="Result.Ok" || name=="std.Result.Ok" {return .Some("Ok")}
+        if name=="Err" || name=="Result.Err" || name=="std.Result.Err" {return .Some("Err")}
+    }
     // Resolve enum variants through the checked scrutinee's declared type.
     let d_id=lookup_type(s,expected) ?? return .None
     let d=s.source.declarations[d_id].clone()
@@ -1134,7 +1723,40 @@ priv fn pattern_path(mut s:State, written:str, expected:str) -> Option<str> {
     }
     .None
 }
-priv fn pattern(mut s:State,id:u64,expected:str,mut env:Vec<Binding>,depth:u64) -> Option<str> {
+priv fn extend_pattern_route(route:Vec<NativePlaceStep>,step:NativePlaceStep) -> Vec<NativePlaceStep> {
+    let out=route.clone()
+    out.push(step.clone())
+    out
+}
+/// Source enum/struct ordering must agree with the actual compiler
+/// Contract before source field ordinals select a checked CFG path.
+priv fn nominal_pattern_order(s:State,d:heme_b2r_wire.Decl) -> bool {
+    let h=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end) ?? return false
+    if h.kind!=d.kind || h.fields.len()!=d.fields.len() || h.variants.len()!=d.variants.len() {return false}
+    for i in 0..d.fields.len() {
+        let f=d.fields[i]
+        let actual=h.fields[i]
+        if actual.name!=f.name || actual.private_field!=f.private_field || !contract_type_matches(s,f.ty,actual.ty,0) {return false}
+    }
+    for i in 0..d.variants.len() {
+        let v=d.variants[i]
+        let a=h.variants[i]
+        if v.name!=a.name || v.private_variant!=a.private_variant || v.fields.len()!=a.fields.len() {return false}
+        for j in 0..v.fields.len() {
+            let f=v.fields[j]
+            let actual=a.fields[j]
+            if actual.name!=f.name || actual.private_field!=f.private_field || !contract_type_matches(s,f.ty,actual.ty,0) {return false}
+        }
+    }
+    true
+}
+priv fn checked_pattern_binding(s:State,e:heme_b2r_wire.ExprRow,b:Binding) -> bool {
+    if checked_borrowed_binding(s.semantics,s.current_file,s.current,e.start,e.end,b.name) is .Some(raw) && normalized_type(s,raw)==b.ty {return true}
+    if !b.pattern_route_verified {return false}
+    let raw=checked_projected_pattern_binder(s.semantics,s.current_file,s.current,e.start,e.end,b.name,b.pattern_route) ?? return false
+    normalized_type(s,raw)==b.ty
+}
+priv fn pattern(mut s:State,id:u64,expected:str,mut env:Vec<Binding>,depth:u64,borrowed:bool=false,route:Vec<NativePlaceStep>=[],route_verified:bool=true) -> Option<str> {
     if id>=s.source.patterns.len() || depth>96 {return .None}
     let p=s.source.patterns[id].clone()
     if p.id!=id {return .None}
@@ -1144,38 +1766,72 @@ priv fn pattern(mut s:State,id:u64,expected:str,mut env:Vec<Binding>,depth:u64) 
             if pattern_path(mut s,p.name,expected) is .Some(v) {return .Some(v)}
             let n=ident(p.name) ?? return .None
             if expected=="" {return bad(mut s,p.start,p.end,"unknown binding type")}
-            env.push(Binding{name:p.name.clone(),ty:expected.clone()})
-            .Some("mut $n")
+            let mode=if borrowed {if expected=="String" {"borrowedstr"}else if copy_ty(s,expected) {"refcopy"}else{"ref"}}else{"value"}
+            env.push(Binding{name:p.name.clone(),ty:expected.clone(),mode,pattern_route:route.clone(),pattern_route_verified:borrowed && route_verified})
+            .Some(if borrowed {n.clone()}else{"mut $n"})
         }
-        "lit" => lit(mut s,heme_b2r_wire.ExprRow{id:0,kind:"lit",start:p.start,end:p.end,text:p.text.clone()},expected)
+        "lit" => {
+            if borrowed && expected=="String" {return bad(mut s,p.start,p.end,"owned string nested literal pattern needs checked guard")}
+            lit(mut s,heme_b2r_wire.ExprRow{id:0,kind:"lit",start:p.start,end:p.end,text:p.text.clone()},expected)
+        }
         "tuple" => {
             if !expected.starts_with("(") || !expected.ends_with(")") {return .None}
             let ts=type_parts(expected[1..expected.len()-1].clone()) ?? return .None
             if ts.len()!=p.children.len() {return .None}
             if ts.len()==0 {return .Some("()")}
             let ps:Vec<str>=[]
-            for i in 0..ts.len() {ps.push(pattern(mut s,p.children[i],ts[i],mut env,depth+1) ?? return .None)}
+            for i in 0..ts.len() {ps.push(pattern(mut s,p.children[i],ts[i],mut env,depth+1,borrowed,extend_pattern_route(route,NativePlaceStep{kind:"field",index:.Some(i)}),route_verified) ?? return .None)}
             .Some("(${join(ps,", ")},)")
         }
         "variant" => {
-            let head=pattern_path(mut s,p.name,expected) ?? return bad(mut s,p.start,p.end,"unresolved pattern ${p.name}")
+            let head=if lookup_type(s,expected) is .Some(di) && s.source.declarations[di].kind=="struct" &&
+                  (p.name==s.source.declarations[di].name || p.name==full_name(s.source.declarations[di])) {
+                enqueue(mut s,di);rust_name(s,s.source.declarations[di]) ?? return .None
+            }else{pattern_path(mut s,p.name,expected) ?? return bad(mut s,p.start,p.end,"unresolved pattern ${p.name}")}
             if p.fields.len()==0 && !p.braced {return .Some(head)}
             if head=="Some" && p.fields.len()==1 && expected.starts_with("Option<") && expected.ends_with(">") {
-                let q=pattern(mut s,p.fields[0].pat,expected[7..expected.len()-1].clone(),mut env,depth+1) ?? return .None
+                let q=pattern(mut s,p.fields[0].pat,expected[7..expected.len()-1].clone(),mut env,depth+1,borrowed,extend_pattern_route(route,NativePlaceStep{kind:"variant_field",variant:.Some(1u64),index:.Some(0u64)}),route_verified) ?? return .None
                 return .Some("Some($q)")
+            }
+            if (head=="Ok" || head=="Err") && p.fields.len()==1 && expected.starts_with("Result<") && expected.ends_with(">") {
+                let ts=type_parts(expected[7..expected.len()-1].clone()) ?? return .None
+                if ts.len()!=2 {return .None}
+                let t=ts[if head=="Ok" {0u64}else{1u64}]
+                let q=pattern(mut s,p.fields[0].pat,t,mut env,depth+1,borrowed,extend_pattern_route(route,NativePlaceStep{kind:"variant_field",variant:.Some(if head=="Ok" {0u64}else{1u64}),index:.Some(0u64)}),route_verified) ?? return .None
+                return .Some("$head($q)")
             }
             let di=lookup_type(s,expected) ?? return .None
             let d=s.source.declarations[di].clone()
-            let fields:Vec<heme_b2r_wire.Field>=[]
-            for v in d.variants {
-                if head=="${rust_name(s,d) ?? return .None}::${ident(v.name) ?? return .None}" {fields=v.fields.clone();break}
+            let fields:Vec<heme_b2r_wire.Field>=if d.kind=="struct" {d.fields.clone()}else{[]}
+            let positional=false
+            let variant_index:Option<u64>=.None
+            for vi in 0..d.variants.len() {
+                let v=d.variants[vi]
+                if head=="${rust_name(s,d) ?? return .None}::${ident(v.name) ?? return .None}" {
+                    fields=v.fields.clone();positional=tuple_variant(v);variant_index=.Some(vi);break
+                }
             }
+            let order=route_verified && nominal_pattern_order(s,d)
             let ps:Vec<str>=[]
+            if positional {
+                if p.rest || p.fields.len()!=fields.len() {return .None}
+                for i in 0..fields.len() {
+                    if p.fields[i].name!="$i" {return .None}
+                    let t=rust_ty_in(mut s,d,fields[i].ty) ?? return .None
+                    ps.push(pattern(mut s,p.fields[i].pat,t,mut env,depth+1,borrowed,extend_pattern_route(route,NativePlaceStep{kind:"variant_field",variant:variant_index,index:.Some(i)}),order) ?? return .None)
+                }
+                return .Some("$head(${join(ps,", ")})")
+            }
             for f in p.fields {
                 let ty=""
-                for df in fields {if df.name==f.name {ty=rust_ty_in(mut s,d,df.ty) ?? return .None;break}}
-                if ty=="" {return .None}
-                let q=pattern(mut s,f.pat,ty,mut env,depth+1) ?? return .None
+                let index:Option<u64>=.None
+                for j in 0..fields.len() {
+                    let df=fields[j]
+                    if df.name==f.name {ty=rust_ty_in(mut s,d,df.ty) ?? return .None;index=.Some(j);break}
+                }
+                if ty=="" || index is .None {return .None}
+                let step=NativePlaceStep{kind:if variant_index is .Some(_) {"variant_field"}else{"field"},variant:variant_index,index}
+                let q=pattern(mut s,f.pat,ty,mut env,depth+1,borrowed,extend_pattern_route(route,step),order) ?? return .None
                 let n=ident(f.name) ?? return .None
                 if q=="mut $n" || q==n {ps.push(q)}else{ps.push("$n: $q")}
             }
@@ -1187,7 +1843,7 @@ priv fn pattern(mut s:State,id:u64,expected:str,mut env:Vec<Binding>,depth:u64) 
             let ps:Vec<str>=[]
             for v in p.children {
                 let local=env.clone()
-                ps.push(pattern(mut s,v,expected,mut local,depth+1) ?? return .None)
+                ps.push(pattern(mut s,v,expected,mut local,depth+1,borrowed,route,route_verified) ?? return .None)
                 if local.len()!=env.len() {return bad(mut s,p.start,p.end,"binding alternatives unsupported")}
             }
             .Some(join(ps," | "))
@@ -1200,7 +1856,7 @@ priv fn pattern(mut s:State,id:u64,expected:str,mut env:Vec<Binding>,depth:u64) 
 /// pattern occurrence and, for a named place, the actual scrutinee read.
 priv fn owning_pattern(s:State,e:heme_b2r_wire.ExprRow,id:u64,t:str,env:Vec<Binding>) -> bool {
     if copy_ty(s,t) {return true}
-    if !t.starts_with("Option<") || id>=s.source.expressions.len() {return false}
+    if id>=s.source.expressions.len() || !t.starts_with("Option<") && !t.starts_with("Result<") && !(lookup_type(s,t) is .Some(i) && s.source.declarations[i].kind=="enum") {return false}
     let source=s.source.expressions[id]
     let raw=find_type(s.semantics,s.current,source.start,source.end) ?? return false
     if normalized_type(s,raw)!=t || !exact_read_release(s.semantics,s.current,e.start,e.end,raw,"take") {return false}
@@ -1281,14 +1937,32 @@ priv fn readonly_pattern(mut s:State,id:u64,t:str,parent:heme_b2r_wire.ExprRow,m
     }
     .None
 }
+priv fn binding_free_pattern(s:State,id:u64,expected:str,depth:u64) -> bool {
+    if id>=s.source.patterns.len() || depth>64 {return false}
+    let p=s.source.patterns[id]
+    if p.kind=="wildcard" || p.kind=="lit" {return true}
+    if p.kind=="name" {return p.name.starts_with(".")}
+    if p.kind=="variant" {return p.fields.all(|f| binding_free_pattern(s,f.pat,expected,depth+1))}
+    if p.kind=="or" || p.kind=="tuple" {return p.children.all(|x| binding_free_pattern(s,x,expected,depth+1))}
+    false
+}
 priv fn borrowed_is(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<str> {
     if e.kind!="is" || e.children.len()!=1 {return .None}
     let value=s.source.expressions[e.children[0]].clone()
     let raw=find_type(s.semantics,s.current,value.start,value.end) ?? return .None
-    if !raw.starts_with("std.Option<") || !exact_read_release(s.semantics,s.current,e.start,e.end,raw,"read") {return .None}
+    if !exact_read_release(s.semantics,s.current,e.start,e.end,raw,"read") {return .None}
     let ty=value_type(s,value.id,env)
     let guards:Vec<str>=[]
-    let pat=readonly_pattern(mut s,e.pat ?? return .None,ty,e,mut guards,0) ?? return .None
+    let id=e.pat ?? return .None
+    let pat=if readonly_pattern(mut s,id,ty,e,mut guards,0) is .Some(p) {p.clone()}else{
+        // Avoid trying a binding-producing pattern for an expression that
+        // may not expose a binding. The conditional lowering handles it.
+        if !binding_free_pattern(s,id,ty,0) {return .None}
+        let local=env.clone()
+        let p=pattern(mut s,id,ty,mut local,0,true) ?? return .None
+        if local.len()!=env.len() {return .None}
+        p
+    }
     let v=expr(mut s,value.id,env,"",depth+1) ?? return .None
     let g=if guards.len()==0 {""}else{" if ${join(guards," && ")}"}
     .Some("matches!(&($v), $pat$g)")
@@ -1319,7 +1993,16 @@ priv fn condition_chain(mut s:State,id:u64,mut local:Vec<Binding>,depth:u64) -> 
         if !owning_pattern(s,e,v,ty,local) {
             let out=borrowed_is(mut s,e,local,depth+1)
             if out is .Some(_) {return out}
-            return bad(mut s,e.start,e.end,"condition pattern needs checked Copy, owned take or readonly predicate")
+            let src=s.source.expressions[v]
+            let raw=find_type(s.semantics,s.current,src.start,src.end) ?? return .None
+            if normalized_type(s,raw)!=ty || !exact_read_release(s.semantics,s.current,e.start,e.end,raw,"read") {return bad(mut s,e.start,e.end,"condition pattern needs actual read/take")}
+            let code=expr(mut s,v,local,"",depth+1) ?? return .None
+            let pat=pattern(mut s,e.pat ?? return .None,ty,mut local,0,true) ?? return .None
+            if local.len()==before {return .Some("matches!(&($code), $pat)")}
+            for i in before..local.len() {
+                if !checked_pattern_binding(s,e,local[i]) {return bad(mut s,e.start,e.end,"borrowed conditional binder lacks exact Access projection")}
+            }
+            return .Some("let $pat = &($code)")
         }
         // Evaluate the scrutinee in the preceding lexical scope.
         let code=expr(mut s,v,local,ty,depth+1) ?? return .None
@@ -1371,47 +2054,375 @@ priv fn obvious_unit_tail(s:State,id:u64,depth:u64) -> bool {
 /// Only closed, effect-free scalar/enum-unit defaults are lowered. Never
 /// substitute Rust Default for a Blood field's written value, or evaluate
 /// arbitrary declaration expressions in the caller's lexical namespace.
-priv fn field_default(mut s:State,owner:heme_b2r_wire.Decl,f:heme_b2r_wire.Field,ty:str) -> Option<str> {
-    let i=f.default_value ?? return .None
-    if i>=s.source.expressions.len() {return .None}
-    let e=s.source.expressions[i].clone()
+priv fn closed_default(mut s:State,owner:heme_b2r_wire.Decl,id:u64,ty:str,depth:u64) -> Option<str> {
+    if depth>64 || id>=s.source.expressions.len() {return .None}
+    let e=s.source.expressions[id].clone()
     if e.start<owner.start || e.end>owner.end || e.start>=e.end {return .None}
-    let old=s.current.clone()
-    let old_ns=s.current_ns.clone()
-    let old_file=s.current_file.clone()
-    s.current=full_name(owner)
-    s.current_ns=owner.ns.clone()
-    s.current_file=owner.origin_file.clone()
-    let out:Option<str>=.None
-    if e.kind=="lit" && (integer(ty) || (ty=="f32" || ty=="f64") && (e.text=="0.0" || e.text=="0.0$ty" || literal_bits(s.semantics,s.current,e.start,e.end,ty).value is .Some(_)) || ty=="bool" && (e.text=="true" || e.text=="false")) {
-        if !integer(ty) || e.text!="true" && e.text!="false" && e.text!="()" {
-            out=lit(mut s,e,ty)
-        }
-    } else {
-        let written=if e.kind=="variant" {e.name.clone()}else{cname(s,i) ?? ""}
-        let path=if written.starts_with(".") {written[1..written.len()].clone()}else{written.clone()}
-        if ty.starts_with("Option<") && (path=="None" || path=="Option.None" || path=="std.Option.None") {
-            out=.Some("None")
-        } else if lookup_type(s,ty) is .Some(di) {
-            let nominal=s.source.declarations[di].clone()
-            if nominal.kind=="enum" {
-                let canonical=full_name(nominal)
-                for variant in nominal.variants {
-                    if variant.fields.len()==0 && (path==variant.name || path=="${nominal.name}.${variant.name}" || path=="$canonical.${variant.name}") {
-                        out=pattern_path(mut s,path,ty)
-                        break
-                    }
+    if e.kind=="lit" {
+        let scalar=integer(ty) || (ty=="f32" || ty=="f64") && (e.text=="0.0" || e.text=="0.0$ty" || literal_bits(s.semantics,s.current,e.start,e.end,ty).value is .Some(_)) || ty=="bool" && (e.text=="true" || e.text=="false")
+        if scalar && (!integer(ty) || e.text!="true" && e.text!="false" && e.text!="()") || ty=="String" && e.text.starts_with("\"") {return lit(mut s,e,ty)}
+        return .None
+    }
+    if e.kind=="list" && e.children.len()==0 && ty.starts_with("Vec<") && ty.ends_with(">") {return .Some("Vec::new()")}
+    if e.kind=="construct" && e.children.len()==1 && e.tail is .None {
+        let written=cname(s,e.children[0]) ?? return .None
+        let di=type_decl_id(s,written) ?? return .None
+        let provider=s.source.declarations[di].clone()
+        let head=rust_name(s,provider) ?? return .None
+        if provider.kind!="struct" || head!=ty {return .None}
+        let values:Vec<str>=[]
+        let provided=Set.new<str>()
+        for df in provider.fields {
+            let t=rust_ty_in(mut s,provider,df.ty) ?? return .None
+            let explicit:Option<u64>=.None
+            for arg in e.fields {
+                if arg.name==df.name {
+                    if explicit is .Some(_) {return .None}
+                    explicit=.Some(arg.value)
                 }
+            }
+            let v=if explicit is .Some(value) {
+                let _=provided.insert(df.name.clone())
+                closed_default(mut s,owner,value,t,depth+1) ?? return .None
+            } else {field_default_inner(mut s,provider,df,t,depth+1) ?? return .None}
+            let n=ident(df.name) ?? return .None
+            values.push("$n: $v")
+        }
+        if provided.len()!=e.fields.len() {return .None}
+        enqueue(mut s,di)
+        return .Some("$head {${join(values,", ")}}")
+    }
+    let written=if e.kind=="variant" {e.name.clone()}else{cname(s,id) ?? ""}
+    let path=if written.starts_with(".") {written[1..written.len()].clone()}else{written.clone()}
+    if ty.starts_with("Option<") && (path=="None" || path=="Option.None" || path=="std.Option.None") {return .Some("None")}
+    if lookup_type(s,ty) is .Some(di) {
+        let nominal=s.source.declarations[di].clone()
+        if nominal.kind=="enum" {
+            let canonical=full_name(nominal)
+            for variant in nominal.variants {
+                if variant.fields.len()==0 && !variant.private_variant && !variant.has_attrs && (path==variant.name || path=="${nominal.name}.${variant.name}" || path=="$canonical.${variant.name}") {return pattern_path(mut s,path,ty)}
             }
         }
     }
-    s.current=old
-    s.current_ns=old_ns
-    s.current_file=old_file
-    if out is .None {
-        return bad(mut s,e.start,e.end,"field default needs closed typed scalar/float literal or unit variant")
+    .None
+}
+/// The actual sibling constant currently has an unsigned scalar literal.
+/// Parse only explicit decimal/hex u64 source and refuse overflow/malformed
+/// separators, not arbitrary Rust spelling or a reconstructed default.
+priv fn source_u64_literal(text:str) -> Option<u64> {
+    let token=if text.ends_with("u64") {text[0..text.len()-3].clone()}else{text.clone()}
+    let radix=if token.starts_with("0x") {16u64}else{10u64}
+    let first=if radix==16 {2u64}else{0u64}
+    let seen=false
+    let previous_digit=false
+    let value=0u64
+    for i in first..token.len() {
+        let b=token.byte(i)
+        if b=='_' {
+            if !previous_digit || i+1>=token.len() {return .None}
+            previous_digit=false
+        } else {
+            let digit=if b>='0' && b<='9' {(b-'0').to_u64()}
+                else if b>='a' && b<='f' {(b-'a').to_u64()+10}
+                else if b>='A' && b<='F' {(b-'A').to_u64()+10}
+                else {return .None}
+            if digit>=radix || value>(18446744073709551615u64-digit)/radix {return .None}
+            value=value*radix+digit
+            seen=true;previous_digit=true
+        }
     }
+    if seen && previous_digit {.Some(value)}else{.None}
+}
+priv fn checked_constant_field_default(mut s:State,owner:heme_b2r_wire.Decl,f:heme_b2r_wire.Field,e:heme_b2r_wire.ExprRow,ty:str) -> Option<str> {
+    if !integer(ty) && ty!="bool" || e.kind!="path" && e.kind!="field" {return .None}
+    let h=checked_nominal_header(s.semantics,owner.origin_file,full_name(owner),owner.origin_start,owner.origin_end) ?? return .None
+    let path:Option<HeaderPath>=.None
+    for field in h.fields {
+        if field.name==f.name {
+            if !contract_type_matches(s,f.ty,field.ty,0) || field.private_field!=f.private_field {return .None}
+            path=h.const_defaults.get_cloned(field.default_value ?? return .None)
+        }
+    }
+    let target=path ?? return .None
+    if target.kind!="const" || target.slots.len()!=1 {return .None}
+    let same_scope=lookup_exact(s,target.name)
+    let i=if same_scope is .Some(id) {id}else{
+        if ty!="u64" || owner.kind!="struct" || e.kind!="path" ||
+            !checked_scalar_const_source(s.semantics,owner.origin_file,e.start,e.end,e.name) {
+            return bad(mut s,e.start,e.end,"sibling const default requires exact physical u64 source path")
+        }
+        let anchor=checked_contract_const_anchor(s.semantics,owner.origin_file,full_name(owner),target.name,target.slots[0]) ??
+            return bad(mut s,e.start,e.end,"sibling const default requires unique exact Contract slot anchor")
+        lookup_anchored(s,target.name,anchor,"const") ??
+            return bad(mut s,e.start,e.end,"sibling const default target source anchor not present")
+    }
+    let d=s.source.declarations[i].clone()
+    if d.kind!="const" || d.has_needs || d.has_fails || d.linear {return .None}
+    let receipt=checked_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end,"const") ?? return .None
+    if receipt.id_hi!=target.id_hi || receipt.id_lo!=target.id_lo || receipt.sig_hash!=target.sig_hash {return .None}
+    let written=cname(s,e.id) ?? return .None
+    if written!=d.name && written!=full_name(d) {return .None}
+    if rust_ty_in(mut s,d,d.ret ?? return .None)!=.Some(ty.clone()) {return .None}
+    if same_scope is .None {
+        if d.origin_file==owner.origin_file || !d.private_item || receipt.params.len()!=0 ||
+            receipt.needs.len()!=0 || receipt.fails.len()!=0 {
+            return bad(mut s,e.start,e.end,"sibling const default requires exact private effect-free const header")
+        }
+        let root=d.root ?? return bad(mut s,e.start,e.end,"sibling const default target literal absent")
+        if root>=s.source.expressions.len() {return .None}
+        let literal=s.source.expressions[root]
+        if literal.kind!="lit" || !checked_scalar_const_source(s.semantics,d.origin_file,literal.start,literal.end,literal.text) {
+            return bad(mut s,e.start,e.end,"sibling const default target physical literal absent")
+        }
+        let bits=source_u64_literal(literal.text) ?? return bad(mut s,e.start,e.end,"sibling const default target literal invalid u64")
+        if exact_checked_u64_constant(s.semantics,d.origin_file,full_name(d),literal.start,literal.end)!=.Some(bits) {
+            return bad(mut s,e.start,e.end,"sibling const default requires complete exact one-op typed and checked literal")
+        }
+    }
+    enqueue(mut s,i)
+    rust_name(s,d)
+}
+priv fn field_default_inner(mut s:State,owner:heme_b2r_wire.Decl,f:heme_b2r_wire.Field,ty:str,depth:u64) -> Option<str> {
+    let i=f.default_value ?? return .None
+    if i>=s.source.expressions.len() || depth>64 || f.has_attrs {return .None}
+    let e=s.source.expressions[i].clone()
+    let old=s.current.clone()
+    let old_ns=s.current_ns.clone()
+    let old_file=s.current_file.clone()
+    s.current=full_name(owner);s.current_ns=owner.ns.clone();s.current_file=owner.origin_file.clone()
+    let out=closed_default(mut s,owner,i,ty,depth)
+    if out is .None {out=checked_constant_field_default(mut s,owner,f,e,ty)}
+    s.current=old;s.current_ns=old_ns;s.current_file=old_file
+    if out is .None {return bad(mut s,e.start,e.end,"field default requires a closed typed literal, empty Vec, enum unit or closed struct")}
     out
+}
+priv fn field_default(mut s:State,owner:heme_b2r_wire.Decl,f:heme_b2r_wire.Field,ty:str) -> Option<str> {field_default_inner(mut s,owner,f,ty,0)}
+
+priv struct ProjectedSourcePlan {ty:str,route:SourcePlaceRoute}
+priv fn stable_index_operand(s:State,id:u64,env:Vec<Binding>,depth:u64) -> bool {
+    if id>=s.source.expressions.len() || depth>32 {return false}
+    let e=s.source.expressions[id]
+    if e.kind=="lit" {return known_type(s,e,"")=="u64"}
+    if e.kind=="path" {return value_type(s,id,env)=="u64"}
+    // Exact total widening of an unsigned source scalar only.
+    if e.kind=="dotcall" && e.name=="to_u64" && e.children.len()==1 &&
+       find_intrinsic(s.semantics,s.current,e.start,e.end)==.Some("cast") && known_type(s,e,"")=="u64" {
+        let child=s.source.expressions[e.children[0]]
+        let ty=value_type(s,child.id,env)
+        return child.kind=="path" && ["u8","u16","u32"].any(|x| x==ty) && exact_arg(s,e,0,ty,"view")
+    }
+    false
+}
+priv fn source_place_plan(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Option<ProjectedSourcePlan> {
+    if id>=s.source.expressions.len() || depth>96 || s.abstract_capability is .Some(_) {return .None}
+    let e=s.source.expressions[id]
+    if e.kind=="path" {
+        for i in 0..env.len() {
+            let b=env[env.len()-1-i]
+            if b.name==e.name && b.ty!="" && !b.ty.starts_with("&") {
+                return .Some(ProjectedSourcePlan{ty:b.ty.clone(),route:SourcePlaceRoute{root_name:b.name.clone()}})
+            }
+        }
+        return .None
+    }
+    if e.kind=="field" && e.children.len()==1 {
+        let base=source_place_plan(mut s,e.children[0],env,depth+1) ?? return .None
+        let di=lookup_type(s,base.ty) ?? return .None
+        let d=s.source.declarations[di].clone()
+        if d.kind!="struct" || !nominal_pattern_order(s,d) {return .None}
+        for j in 0..d.fields.len() {
+            if d.fields[j].name!=e.name {continue}
+            let ty=rust_ty_in(mut s,d,d.fields[j].ty) ?? return .None
+            let step=NativePlaceStep{kind:"field",index:.Some(j)}
+            let route=base.route.clone()
+            route.typed_steps.push(step.clone());route.checked_steps.push(step)
+            return .Some(ProjectedSourcePlan{ty,route})
+        }
+        return .None
+    }
+    if e.kind=="index" && e.children.len()==2 {
+        let base=source_place_plan(mut s,e.children[0],env,depth+1) ?? return .None
+        let ty=elem_type(base.ty) ?? return .None
+        if !stable_index_operand(s,e.children[1],env,0) {return .None}
+        let index=s.source.expressions[e.children[1]]
+        let ids=source_index_temps(s.semantics,s.current_file,s.current,index.start,index.end) ?? return .None
+        let route=base.route.clone()
+        // Pinned std.Vec<T> is an items buffer at field 0. The actual
+        // compiler path must still contain that exact synthetic field.
+        if base.ty.starts_with("Vec<") {
+            route.typed_steps.push(NativePlaceStep{kind:"field",index:.Some(0u64)})
+            route.checked_steps.push(NativePlaceStep{kind:"field",index:.Some(0u64)})
+        } else if !base.ty.starts_with("[") {return .None}
+        route.typed_steps.push(NativePlaceStep{kind:"element",index_temp:.Some(ids.typed)})
+        route.checked_steps.push(NativePlaceStep{kind:"element",index_temp:.Some(ids.checked)})
+        return .Some(ProjectedSourcePlan{ty,route})
+    }
+    .None
+}
+priv fn render_source_place(mut s:State,id:u64,env:Vec<Binding>,depth:u64) -> Option<str> {
+    if id>=s.source.expressions.len() || depth>96 {return .None}
+    let e=s.source.expressions[id].clone()
+    if e.kind=="path" {return path_expr(mut s,e,env,"")}
+    if e.kind=="field" && e.children.len()==1 {
+        let base=render_source_place(mut s,e.children[0],env,depth+1) ?? return .None
+        let n=ident(e.name) ?? return .None
+        return .Some("($base).$n")
+    }
+    if e.kind=="index" && e.children.len()==2 {
+        let base=render_source_place(mut s,e.children[0],env,depth+1) ?? return .None
+        let index=expr(mut s,e.children[1],env,"u64",depth+1) ?? return .None
+        return .Some("($base)[usize::try_from($index).expect(\"Blood index conversion\")]")
+    }
+    .None
+}
+priv fn verified_projected_read(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str,depth:u64) -> Option<str> {
+    let plan=source_place_plan(mut s,e.id,env,depth+1) ?? return .None
+    let proof=checked_projected_source_read(s.semantics,s.current_file,s.current,e.start,e.end,plan.route) ?? return .None
+    if normalized_type(s,proof.raw_type)!=plan.ty {return .None}
+    let place=render_source_place(mut s,e.id,env,depth+1) ?? return .None
+    if copy_ty(s,plan.ty) {return .Some(place)}
+    if proof.release=="read" && expected=="" {return .Some(place)}
+    if proof.release=="read" && expected=="&str" && plan.ty=="String" {return .Some("(&*($place))")}
+    if proof.release=="copy" && expected==plan.ty && register_structural_clone(mut s,plan.ty,0) {return .Some("($place).clone()")}
+    .None
+}
+priv fn verified_projected_assignment(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<str> {
+    if e.children.len()!=2 {return .None}
+    let lhs=s.source.expressions[e.children[0]]
+    if lhs.kind!="field" && lhs.kind!="index" {return .None}
+    let plan=source_place_plan(mut s,lhs.id,env,depth+1) ?? return .None
+    // Only local owned/mut roots. An input borrowed view cannot acquire
+    // write permission from this translation.
+    let mode=""
+    for i in 0..env.len() {let b=env[env.len()-1-i];if b.name==plan.route.root_name {mode=b.mode.clone();break}}
+    if mode!="value" && mode!="mutref" && mode!="mutcopy" {return .None}
+    let raw=if lhs.kind=="index" {
+        if checked_projected_buf_set(s.semantics,s.current_file,s.current,e.start,e.end,plan.route) is .Some(t) {t.clone()}
+        else{checked_projected_source_fill(s.semantics,s.current_file,s.current,e.start,e.end,plan.route) ?? return .None}
+    }else{checked_projected_source_fill(s.semantics,s.current_file,s.current,e.start,e.end,plan.route) ?? return .None}
+    if normalized_type(s,raw)!=plan.ty || !copy_ty(s,plan.ty) {return .None}
+    let place=render_source_place(mut s,lhs.id,env,depth+1) ?? return .None
+    let rhs=expr(mut s,e.children[1],env,plan.ty,depth+1) ?? return .None
+    .Some("$place = $rhs")
+}
+priv fn moved_place(s:State,id:u64) -> Option<u64> {
+    if id>=s.source.expressions.len() {return .None}
+    let e=s.source.expressions[id]
+    if e.kind=="move" && e.children.len()==1 {.Some(e.children[0])}else{.None}
+}
+priv fn same_plain_place(s:State,a:u64,b:u64,depth:u64) -> bool {
+    if a>=s.source.expressions.len() || b>=s.source.expressions.len() || depth>64 {return false}
+    let x=s.source.expressions[a]
+    let y=s.source.expressions[b]
+    if x.kind!=y.kind || x.name!=y.name {return false}
+    if x.kind=="path" {return x.children.len()==0 && y.children.len()==0}
+    if x.kind=="field" && x.children.len()==1 && y.children.len()==1 {return same_plain_place(s,x.children[0],y.children[0],depth+1)}
+    false
+}
+// Removing an owner temporary is safe only if the original lexical
+// remainder cannot name it (including nested branches or reinitialization).
+// Conservatively reject even a later shadow with the same path spelling.
+priv fn mentions_name_after(s:State,name:str,start:u64,end:u64) -> bool {
+    for item in s.source.expressions {
+        if item.kind=="path" && item.name==name && item.start>=start && item.end<=end {return true}
+    }
+    false
+}
+priv fn writable_plain_binding(env:Vec<Binding>,name:str) -> bool {
+    for i in 0..env.len() {
+        let b=env[env.len()-1-i]
+        if b.name==name {return b.mode=="value" || b.mode=="mutref" || b.mode=="mutcopy"}
+    }
+    false
+}
+/// A tightly scoped three-move owner cycle may become Rust mem::swap.
+/// Source A/B are effect-free plain places; the actual compiler graph
+/// must prove the complete three Take→Fill links and disjoint paths.
+priv fn owner_swap_expr(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str,depth:u64) -> Option<str> {
+    if e.kind!="let" || e.children.len()!=2 || s.abstract_capability is .Some(_) {return .None}
+    let a_id=moved_place(s,e.children[0]) ?? return .None
+    let body=s.source.expressions[e.children[1]]
+    if body.kind!="block" {return .None}
+    let rows=body.children.clone()
+    let used_tail=false
+    if rows.len()==1 && body.tail is .Some(t) && s.source.expressions[t].kind=="assign" {rows.push(t);used_tail=true}
+    if rows.len()<2 {return .None}
+    let first=s.source.expressions[rows[0]]
+    let second=s.source.expressions[rows[1]]
+    if first.kind!="assign" || second.kind!="assign" || first.children.len()!=2 || second.children.len()!=2 ||
+        !same_plain_place(s,a_id,first.children[0],0) || mentions_name_after(s,e.name,second.end,body.end) {return .None}
+    let b_id=moved_place(s,first.children[1]) ?? return .None
+    let h_id=moved_place(s,second.children[1]) ?? return .None
+    if !same_plain_place(s,b_id,second.children[0],0) {return .None}
+    let held=s.source.expressions[h_id]
+    if held.kind!="path" || held.name!=e.name {return .None}
+    let a=s.source.expressions[a_id]
+    let b=s.source.expressions[b_id]
+    let h=s.source.expressions[h_id]
+    let raw=find_type(s.semantics,s.current,a.start,a.end) ?? return .None
+    if find_type(s.semantics,s.current,b.start,b.end)!=.Some(raw.clone()) || find_type(s.semantics,s.current,h.start,h.end)!=.Some(raw.clone()) {return .None}
+    let ty=normalized_type(s,raw)
+    if copy_ty(s,ty) || ty.starts_with("&") || ty=="" {return .None}
+    let sites=SwapSourceSites{take_a_start:a.start,take_a_end:a.end,take_b_start:b.start,take_b_end:b.end,
+        take_hold_start:h.start,take_hold_end:h.end,fill_a_start:first.start,fill_a_end:first.end,fill_b_start:second.start,fill_b_end:second.end}
+    if !checked_owner_swap(s.semantics,s.current_file,s.current,sites,e.name,raw) {return .None}
+    let av=expr(mut s,a_id,env,"",depth+1) ?? return .None
+    let bv=expr(mut s,b_id,env,"",depth+1) ?? return .None
+    let out="{ ::core::mem::swap(&mut ($av), &mut ($bv));\n"
+    for i in 2..rows.len() {out.push(expr(mut s,rows[i],env,"",depth+1) ?? return .None);out.push(";\n")}
+    if !used_tail && body.tail is .Some(t) {out.push(expr(mut s,t,env,expected,depth+1) ?? return .None);out.push("\n")}
+    out.push("}")
+    .Some(out)
+}
+/// The exact adjacent move-out/mutate/refill cycle can retain the owner
+/// in place and borrow it for the same pure unit-returning function. This
+/// does not demand Clone, Default or an allocation. No FFI/capability,
+/// fallible or potentially escaping callback is admitted by this rule.
+priv fn owner_refill_expr(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str,depth:u64) -> Option<str> {
+    if e.kind!="let" || e.children.len()!=2 || s.abstract_capability is .Some(_) {return .None}
+    let a_id=moved_place(s,e.children[0]) ?? return .None
+    let a=s.source.expressions[a_id]
+    if a.kind!="field" {return .None}
+    let body=s.source.expressions[e.children[1]]
+    if body.kind!="block" {return .None}
+    let rows=body.children.clone()
+    let used_tail=false
+    if rows.len()==1 && body.tail is .Some(t) && s.source.expressions[t].kind=="assign" {rows.push(t);used_tail=true}
+    if rows.len()<2 {return .None}
+    let call=s.source.expressions[rows[0]]
+    let refill=s.source.expressions[rows[1]]
+    if call.kind!="call" || call.children.len()!=2 || call.modes!=["mut"] || refill.kind!="assign" ||
+       refill.children.len()!=2 || !same_plain_place(s,a_id,refill.children[0],0) ||
+       mentions_name_after(s,e.name,refill.end,body.end) {return .None}
+    let arg=s.source.expressions[call.children[1]]
+    let h=s.source.expressions[moved_place(s,refill.children[1]) ?? return .None]
+    if arg.kind!="path" || arg.name!=e.name || h.kind!="path" || h.name!=e.name {return .None}
+    let plan=source_place_plan(mut s,a_id,env,depth+1) ?? return .None
+    if !writable_plain_binding(env,plan.route.root_name) || copy_ty(s,plan.ty) || plan.ty.starts_with("&") || plan.ty=="" {return .None}
+    let raw=find_type(s.semantics,s.current,a.start,a.end) ?? return .None
+    if normalized_type(s,raw)!=plan.ty || find_type(s.semantics,s.current,arg.start,arg.end)!=.Some(raw.clone()) ||
+       find_type(s.semantics,s.current,h.start,h.end)!=.Some(raw.clone()) {return .None}
+    let symbol=find_callee(s.semantics,s.current,call.start,call.end) ?? return .None
+    let target=target_anchor(s.semantics,s.current_file,s.current,call.start,call.end,symbol,"call")
+    if target.conflict {return .None}
+    let di=lookup_anchored(s,symbol,target.anchor ?? return .None,"fn") ?? return .None
+    let d=s.source.declarations[di].clone()
+    if d.kind!="fn" || d.params.len()!=1 || d.params[0].mode!="mut" || d.generic_count!=0 || d.has_needs || d.has_fails ||
+       d.has_contracts || d.linear || d.from_clause is .Some(_) || d.extern_binding is .Some(_) ||
+       d.intrinsic_name is .Some(_) || d.root is .None {return .None}
+    if rust_ty_in(mut s,d,d.params[0].ty)!=.Some(plan.ty.clone()) {return .None}
+    if d.ret is .Some(ret) && rust_ty_in(mut s,d,ret)!=.Some("()") {return .None}
+    let sites=RefillSourceSites{take_start:a.start,take_end:a.end,arg_start:arg.start,arg_end:arg.end,
+        call_start:call.start,call_end:call.end,take_hold_start:h.start,take_hold_end:h.end,fill_start:refill.start,fill_end:refill.end}
+    if !checked_owner_refill(s.semantics,s.current_file,s.current,sites,plan.route,e.name,symbol,raw) {return .None}
+    let av=render_source_place(mut s,a_id,env,depth+1) ?? return .None
+    let name=rust_name(s,d) ?? return .None
+    enqueue(mut s,di)
+    let out="{ $name(&mut ($av));\n"
+    for i in 2..rows.len() {out.push(expr(mut s,rows[i],env,"",depth+1) ?? return .None);out.push(";\n")}
+    if !used_tail && body.tail is .Some(t) {out.push(expr(mut s,t,env,expected,depth+1) ?? return .None);out.push("\n")}
+    out.push("}")
+    .Some(out)
 }
 priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64) -> Option<str> {
     if depth>192 || id>=s.source.expressions.len() { return bad(mut s,0,0,"expression id/depth") }
@@ -1447,10 +2458,17 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 let name=ident(e.name) ?? return .None
                 return .Some("$owner::$name")
             }
+            if value_type(s,c[0],env)=="" {
+                if verified_projected_read(mut s,e,env,expected,depth+1) is .Some(code) {return .Some(code)}
+            }
             if expected!="" && !copy_ty(s,expected) && borrowed_root(s,c[0],env,0) {
                 return bad(mut s,e.start,e.end,"borrowed field cannot escape as an owned value")
             }
-            let base=expr(mut s,c[0],env,"",depth+1) ?? return .None
+            let saved=s.borrowed_operand
+            if saved==.Some(id) && find_type(s.semantics,s.current,e.start,e.end) is .Some(_) {s.borrowed_operand=.Some(c[0])}
+            let rendered=expr(mut s,c[0],env,"",depth+1)
+            s.borrowed_operand=saved
+            let base=rendered ?? return .None
             let bt=value_type(s,c[0],env)
             let borrowed_text=ft=="String" && expected=="&str" && borrowed_root(s,c[0],env,0) && exact_read_release(s.semantics,s.current,e.start,e.end,"str","read")
             if bt.starts_with("(") && bt.ends_with(")") {
@@ -1503,6 +2521,23 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 let b=expr(mut s,c[1],env,"",depth+1) ?? return .None
                 return .Some("((&*($a)) ${e.text} (&*($b)))")
             }
+            if (e.text=="==" || e.text=="!=") && lt==rt && lt!="" && !copy_ty(s,lt) {
+                let l=s.source.expressions[c[0]]
+                let r=s.source.expressions[c[1]]
+                let raw=find_type(s.semantics,s.current,l.start,l.end) ?? return .None
+                if find_type(s.semantics,s.current,r.start,r.end)!=.Some(raw.clone()) || !structural_eq(s,lt,0) ||
+                    find_callee(s.semantics,s.current,e.start,e.end)!=.Some("std.Eq.eq") || !exact_arg(s,e,0,raw,"view") || !exact_arg(s,e,1,raw,"view") {return bad(mut s,e.start,e.end,"non-Copy equality lacks exact checked structural trait")}
+                let saved=s.borrowed_operand
+                if checked_view_place_arg(s.semantics,s.current,e.start,e.end,0,raw,"") {s.borrowed_operand=.Some(c[0])}
+                let la=expr(mut s,c[0],env,"",depth+1)
+                s.borrowed_operand=saved
+                if checked_view_place_arg(s.semantics,s.current,e.start,e.end,1,raw,"") {s.borrowed_operand=.Some(c[1])}
+                let rb=expr(mut s,c[1],env,"",depth+1)
+                s.borrowed_operand=saved
+                let a=la ?? return .None
+                let b=rb ?? return .None
+                return .Some("(|a: &$lt, b: &$lt| a ${e.text} b)(&($a), &($b))")
+            }
             let a=expr(mut s,c[0],env,lhs_ty,depth+1) ?? return .None
             let b=expr(mut s,c[1],env,rhs_ty,depth+1) ?? return .None
             if integer(ty) {
@@ -1538,7 +2573,19 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                     return .Some("Some($val)")
                 }
             }
-            let name=cname(s,c[0]) ?? return bad(mut s,e.start,e.end,"unsupported constructor")
+            let h=s.source.expressions[c[0]]
+            // Named argument packs and implicit .Variant{...} are resolved
+            // only by the actual checked aggregate and source nominal.
+            let name=if h.kind=="variant" {
+                let raw=find_type(s.semantics,s.current,e.start,e.end) ?? return .None
+                if !checked_aggregate_identity(s.semantics,s.current,e.start,e.end,raw) {return bad(mut s,e.start,e.end,"implicit constructor lacks exact compiler aggregate")}
+                if normalized_type(s,raw)!=tt {return bad(mut s,e.start,e.end,"implicit constructor type differs")}
+                let di=lookup_type(s,tt) ?? return .None
+                let d=s.source.declarations[di].clone()
+                if d.kind=="struct" && h.name=="" {full_name(d)}
+                else if d.kind=="enum" && h.name!="" && d.variants.any(|x| x.name==h.name && !tuple_variant(x) && !x.private_variant && !x.has_attrs) {"${full_name(d)}.${h.name}"}
+                else {return bad(mut s,e.start,e.end,"implicit constructor disagrees with nominal declaration")}
+            } else {cname(s,c[0]) ?? return bad(mut s,e.start,e.end,"unsupported constructor")}
             let head=if lookup_source(s,name) is .Some(_) {require(mut s,name) ?? return .None}
             else if last_dot(name) is .Some(off) {
                 let owner=require(mut s,name[0..off]) ?? return .None
@@ -1548,6 +2595,16 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             let parts: Vec<str>=[]
             let provided=Set.new<str>()
             let struct_id=lookup_source(s,name)
+            let enum_owner:Option<u64>=.None
+            let enum_fields:Vec<heme_b2r_wire.Field>=[]
+            if struct_id is .None && last_dot(name) is .Some(off) && lookup_source(s,name[0..off]) is .Some(di) {
+                let d=s.source.declarations[di]
+                if d.kind=="enum" {
+                    for v in d.variants {
+                        if name[off+1..name.len()]==v.name && !tuple_variant(v) && !v.private_variant && !v.has_attrs {enum_owner=.Some(di);enum_fields=v.fields.clone();break}
+                    }
+                }
+            }
             for f in e.fields {
                 if provided.contains(f.name) {return bad(mut s,e.start,e.end,"duplicate constructor field")}
                 let _=provided.insert(f.name.clone())
@@ -1559,6 +2616,11 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                         if df.name==f.name { expected_ty=rust_ty_in(mut s,provider,df.ty) ?? return .None; break }
                     }
                     if expected_ty=="" {return bad(mut s,e.start,e.end,"unknown checked constructor field")}
+                }
+                if enum_owner is .Some(di) {
+                    let provider=s.source.declarations[di].clone()
+                    for df in enum_fields {if df.name==f.name {expected_ty=rust_ty_in(mut s,provider,df.ty) ?? return .None;break}}
+                    if expected_ty=="" {return bad(mut s,e.start,e.end,"unknown checked enum constructor field")}
                 }
                 let value=expr(mut s,f.value,env,expected_ty,depth+1) ?? return .None
                 if field==value {parts.push(field)}else{parts.push("$field: $value")}
@@ -1580,9 +2642,15 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                     }
                 }
             } else if e.tail is .Some(_) {return bad(mut s,e.start,e.end,"non-struct update unsupported")}
+            else if enum_owner is .Some(_) && provided.len()!=enum_fields.len() {return bad(mut s,e.start,e.end,"named enum construction requires every declared field")}
             .Some("$head {${join(parts,", ")}}")
         }
         "return" => {
+            if s.abstract_capability is .Some(_) {
+                if e.tail is .Some(v) {return .Some("return Ok(${expr(mut s,v,env,s.ret.clone(),depth+1) ?? return .None})")}
+                if s.ret=="()" {return .Some("return Ok(())")}
+                return .None
+            }
             if e.tail is .Some(v) { .Some("return ${expr(mut s,v,env,s.ret.clone(),depth+1) ?? return .None}") }
             else { .Some("return") }
         }
@@ -1594,15 +2662,19 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             .Some(out)
         }
         "let" if c.len()==2 => {
+            if owner_swap_expr(mut s,e,env,expected,depth+1) is .Some(code) {return .Some(code)}
+            if owner_refill_expr(mut s,e,env,expected,depth+1) is .Some(code) {return .Some(code)}
             let name=ident(e.name) ?? return .None
             let init=s.source.expressions[c[0]].clone()
-            let ty=if e.ty is .Some(t) {rust_ty(mut s,t,0) ?? return .None}
+            let local_text_loan=local_text_index_let(s,e,env)
+            let ty=if local_text_loan {"&str"}
+                else if e.ty is .Some(t) {rust_ty(mut s,t,0) ?? return .None}
                 else if init.kind=="slice" && find_intrinsic(s.semantics,s.current,init.start,init.end)==.Some("str_slice") {"&str"}
                 else if init.kind=="field" && init.children.len()==1 && borrowed_root(s,init.children[0],env,0) && known_type(s,init,"")=="String" && exact_read_release(s.semantics,s.current,init.start,init.end,"str","read") {"&str"}
                 else {value_type(s,c[0],env)}
             let v=expr(mut s,c[0],env,ty,depth+1) ?? return .None
             let local=env.clone()
-            local.push(Binding{name:e.name.clone(),ty:ty.clone(),mode:if ty=="&str" {"strview"}else{"value"}})
+            local.push(Binding{name:e.name.clone(),ty:ty.clone(),mode:if local_text_loan {"loanedstr"}else if ty=="&str" {"strview"}else{"value"}})
             let body=expr(mut s,c[1],local,expected,depth+1) ?? return .None
             let anno=if ty=="" {""} else {": $ty"}
             .Some("{ let mut $name$anno = $v; $body }")
@@ -1620,6 +2692,9 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             .Some(out)
         }
         "assign" if c.len()==2 => {
+            if s.source.expressions[c[0]].kind=="index" || s.source.expressions[c[0]].kind=="field" {
+                if verified_projected_assignment(mut s,e,env,depth+1) is .Some(code) {return .Some(code)}
+            }
             let a=expr(mut s,c[0],env,"",depth+1) ?? return .None
             let b=expr(mut s,c[1],env,value_type(s,c[0],env),depth+1) ?? return .None
             .Some("$a = $b")
@@ -1635,13 +2710,28 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             let ty=value_type(s,c[0],env)
             let textmatch=(ty=="String" || ty=="&str") && e.arms.len()>0 && e.arms.all(|a| string_pattern(s,a.pat,0)) &&
                 exact_read_release(s.semantics,s.current,e.start,e.end,"str","read")
-            if !textmatch && !owning_pattern(s,e,c[0],ty,env) {return bad(mut s,e.start,e.end,"match needs checked Copy, owned take or text-read scrutinee")}
-            let value=expr(mut s,c[0],env,if textmatch {""}else{ty.clone()},depth+1) ?? return .None
-            let v=if textmatch {"&*($value)"}else{value.clone()}
+            let owns=owning_pattern(s,e,c[0],ty,env)
+            let borrowed=false
+            if !textmatch && !owns && ty!="" && !ty.starts_with("&") && ty!="String" {
+                let source=s.source.expressions[c[0]].clone()
+                if find_type(s.semantics,s.current,source.start,source.end) is .Some(raw) {
+                    // Parent read is recorded at the actual pattern match span.
+                    // Non-copy binders must also be checked immutable borrows.
+                    borrowed=normalized_type(s,raw)==ty && exact_read_release(s.semantics,s.current,e.start,e.end,raw,"read")
+                }
+            }
+            if !textmatch && !owns && !borrowed {return bad(mut s,e.start,e.end,"match needs checked Copy, owned take or read scrutinee")}
+            let value=expr(mut s,c[0],env,if textmatch || borrowed {""}else{ty.clone()},depth+1) ?? return .None
+            let v=if textmatch {"&*($value)"}else if borrowed {"&($value)"}else{value.clone()}
             let arms:Vec<str>=[]
             for a in e.arms {
                 let local=env.clone()
-                let pat=pattern(mut s,a.pat,if textmatch {"&str"}else{ty.clone()},mut local,0) ?? return .None
+                let pat=pattern(mut s,a.pat,if textmatch {"&str"}else{ty.clone()},mut local,0,borrowed) ?? return .None
+                if borrowed {
+                    for i in env.len()..local.len() {
+                        if !checked_pattern_binding(s,e,local[i]) {return bad(mut s,e.start,e.end,"borrowed match binding lacks exact immutable Access evidence")}
+                    }
+                }
                 let g=if a.guard is .Some(i) {" if ${expr(mut s,i,local,"bool",depth+1) ?? return .None}"} else {""}
                 let branch_ty=if expected=="" && known_type(s,e,"")=="String" {"String"}else{expected.clone()}
                 let b=expr(mut s,a.body,local,branch_ty,depth+1) ?? return .None
@@ -1649,14 +2739,33 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             }
             .Some("match $v {${join(arms,", ")}}")
         }
-        "letpat" if c.len()==2 && e.tail is .None => {
+        "letpat" if c.len()==2 => {
             let ty=if e.ty is .Some(t) {rust_ty(mut s,t,0) ?? return .None} else {value_type(s,c[0],env)}
-            if !owned_tuple_pattern(s,e,c[0],ty,env) {return bad(mut s,e.start,e.end,"destructuring requires checked Copy or owned tuple takes")}
-            let v=expr(mut s,c[0],env,ty,depth+1) ?? return .None
+            let borrowed=false
+            if e.tail is .Some(fallback) {
+                if !owning_pattern(s,e,c[0],ty,env) || !exits_control(s,fallback,0) {return bad(mut s,e.start,e.end,"let-else needs checked owning pattern and diverging else")}
+            } else if !owned_tuple_pattern(s,e,c[0],ty,env) {
+                let src=s.source.expressions[c[0]]
+                if ty.starts_with("(") && ty.ends_with(")") && find_type(s.semantics,s.current,src.start,src.end) is .Some(raw) &&
+                    normalized_type(s,raw)==ty && (checked_collection_index(s.semantics,s.current,src.start,src.end,raw) ||
+                        exact_read_release(s.semantics,s.current,src.start,src.end,raw,"read")) {borrowed=true}
+                else{return bad(mut s,e.start,e.end,"destructuring requires checked Copy, owned take or actual tuple view")}
+            }
+            let v=expr(mut s,c[0],env,if borrowed {""}else{ty.clone()},depth+1) ?? return .None
             let local=env.clone()
-            let pat=pattern(mut s,e.pat ?? return .None,ty,mut local,0) ?? return .None
+            let pat=pattern(mut s,e.pat ?? return .None,ty,mut local,0,borrowed) ?? return .None
+            if borrowed {
+                if local.len()==env.len() {return .None}
+                for i in env.len()..local.len() {
+                    if !checked_pattern_binding(s,e,local[i]) {return bad(mut s,e.start,e.end,"tuple view binder lacks exact checked projection")}
+                }
+            }
             let b=expr(mut s,c[1],local,expected,depth+1) ?? return .None
-            .Some("{ let $pat = $v; $b }")
+            if e.tail is .Some(fallback) {
+                let failure=expr(mut s,fallback,env,"!",depth+1) ?? return .None
+                return .Some("{ let $pat = $v else ${wrap_block(failure)}; $b }")
+            }
+            .Some(if borrowed {"{ let $pat = &($v); $b }"}else{"{ let $pat = $v; $b }"})
         }
         "is" if c.len()==1 => {
             let ty=value_type(s,c[0],env)
@@ -1682,6 +2791,61 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             let f=lowered_fallible(mut s,c[0],env,depth+1) ?? return bad(mut s,e.start,e.end,"default operand lacks supported checked Option/failure set")
             let fallback=expr(mut s,c[1],env,f.success,depth+1) ?? return .None
             .Some("match ${f.code} { Ok(b2r_value__) => b2r_value__, Err(_) => {$fallback} }")
+        }
+        "propagate" if c.len()==1 => {
+            if s.abstract_capability is .Some(_) {
+                let call=s.source.expressions[c[0]].clone()
+                let code=abstract_service_propagate(mut s,e,call,env,depth+1) ?? return bad(mut s,e.start,e.end,"abstract propagation requires exact service op and pass-on route")
+                return .Some(code)
+            }
+            // In a pure fn the pinned checker propagate_shaped returns
+            // the empty variant only for the same exact enum identity.
+            // This rule is deliberately limited to std.Option.
+            let operand=s.source.expressions[c[0]].clone()
+            let raw=find_type(s.semantics,s.current,operand.start,operand.end) ?? return bad(mut s,e.start,e.end,"propagation lacks checked shaped operand")
+            if !raw.ends_with(">") {return bad(mut s,e.start,e.end,"unsupported propagated failure/enum")}
+            let inner=""
+            if s.ret.starts_with("Option<") && raw.starts_with("std.Option<") {
+                inner=normalized_type(s,raw[11..raw.len()-1].clone())
+            } else if s.ret.starts_with("Result<") && raw.starts_with("std.Result<") {
+                let ps=type_parts(raw[11..raw.len()-1].clone()) ?? return .None
+                let r=s.ret_type_id ?? return .None
+                let target=s.source.types[r]
+                if ps.len()!=2 || target.kind!="path" || target.name!="Result" && target.name!="std.Result" || target.children.len()!=2 ||
+                    !contract_type_matches(s,target.children[1],ps[1],0) {return bad(mut s,e.start,e.end,"Result propagation changes the exact error type")}
+                let boundary=constructed_enum_type(s.semantics,s.current,e.start,e.end) ?? return bad(mut s,e.start,e.end,"Result propagation lacks exact checked return enum")
+                if !contract_type_matches(s,r,boundary,0) {return bad(mut s,e.start,e.end,"Result propagation return type differs")}
+                inner=normalized_type(s,ps[0])
+            } else {return bad(mut s,e.start,e.end,"unsupported propagated failure/enum")}
+            if (operand.kind=="call" || operand.kind=="dotcall") && find_callee(s.semantics,s.current,operand.start,operand.end) is .Some(symbol) {
+                let failures=call_failures(s.semantics,s.current,operand.start,operand.end,symbol) ?? return bad(mut s,e.start,e.end,"propagated call lacks exact failure-row evidence")
+                if failures.len()!=0 {return bad(mut s,e.start,e.end,"failing call is not ordinary Option propagation")}
+            }
+            if known_type(s,e,"")!=inner {return bad(mut s,e.start,e.end,"propagation result type differs from checked Option payload")}
+            let t=normalized_type(s,raw)
+            if !copy_ty(s,t) && source_place(s,c[0],0) && !exact_read_release(s.semantics,s.current,operand.start,operand.end,raw,"take") && !exact_read_release(s.semantics,s.current,e.start,e.end,raw,"take") {return bad(mut s,e.start,e.end,"propagated owned Option requires checked take")}
+            let value=expr(mut s,c[0],env,t,depth+1) ?? return .None
+            .Some("($value)?")
+        }
+        "try" if c.len()==1 && !e.pass_on && e.arms.len()==1 => {
+            // Narrow pure scoped catch: a single direct fallible call,
+            // no additional statements/guards/bindings, one complete
+            // checked closed root error route and one source catch arm.
+            let scope=s.source.expressions[c[0]]
+            let tail=if scope.kind=="block" && scope.children.len()==0 {scope.tail ?? return .None}else{scope.id}
+            let propagate=s.source.expressions[tail]
+            let arm=e.arms[0]
+            let p=s.source.patterns[arm.pat]
+            if propagate.kind!="propagate" || propagate.children.len()!=1 || arm.guard is .Some(_) || p.kind!="variant" || p.fields.len()!=0 || !p.braced || !p.rest || p.name!="std.Malformed" {return bad(mut s,e.start,e.end,"unsupported checked catch shape")}
+            let call=s.source.expressions[propagate.children[0]].clone()
+            let symbol=find_callee(s.semantics,s.current,call.start,call.end) ?? return .None
+            let f=lowered_fallible(mut s,call.id,env,depth+1) ?? return .None
+            if f.fail_count!=1 || !(call_failures(s.semantics,s.current,call.start,call.end,symbol) is .Some(fs) && same_failure_set(fs,["std.Malformed"])) ||
+                !checked_single_error_route(s.semantics,s.current_file,s.current,call.start,call.end,e.start,e.end,symbol,"std.Malformed") {
+                return bad(mut s,e.start,e.end,"scoped catch lacks actual closed compiler error routing")
+            }
+            let handler=expr(mut s,arm.body,env,f.success,depth+1) ?? return .None
+            .Some("match ${f.code} { Ok(b2r_value__) => b2r_value__, Err(_) => {$handler} }")
         }
         "tryresult" if c.len()==1 => {
             let f=lowered_fallible(mut s,c[0],env,depth+1) ?? return bad(mut s,e.start,e.end,"try result lacks supported checked failure set")
@@ -1787,16 +2951,30 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
         }
         "index" if c.len()==2 => {
             let ty=value_type(s,c[0],env)
-            let elem=elem_type(ty) ?? return bad(mut s,e.start,e.end,"index needs checked array/Vec element type")
+            if elem_type(ty) is .None {
+                if verified_projected_read(mut s,e,env,expected,depth+1) is .Some(code) {return .Some(code)}
+                return bad(mut s,e.start,e.end,"index needs checked array/Vec element type")
+            }
+            let elem=elem_type(ty) ?? return .None
             let constant_base=s.source.expressions[c[0]].clone()
             let static_text=ty.starts_with("[String;") && find_constant(s.semantics,s.current,constant_base.start,constant_base.end) is .Some(_)
             let text_read=elem=="String" && (static_text && exact_read_release(s.semantics,s.current,e.start,e.end,"str","read") ||
                 checked_text_index(s.semantics,s.current,e.start,e.end) ||
                 s.borrowed_operand==.Some(id) && find_type(s.semantics,s.current,e.start,e.end)==.Some("str"))
-            if !copy_ty(s,elem) && !text_read {return bad(mut s,e.start,e.end,"index of non-Copy value needs checked read access")}
+            let readonly_index=false
+            if !copy_ty(s,elem) && expected=="" {
+                if find_type(s.semantics,s.current,e.start,e.end) is .Some(raw) {
+                    readonly_index=normalized_type(s,raw)==elem &&
+                       (checked_collection_index(s.semantics,s.current,e.start,e.end,raw) || s.borrowed_operand==.Some(id))
+                }
+            }
+            if !copy_ty(s,elem) && !text_read && !readonly_index {return bad(mut s,e.start,e.end,"index of non-Copy value needs checked read access")}
             let previous=s.static_text_base
             if static_text && text_read {s.static_text_base=.Some(c[0])}
+            let saved=s.borrowed_operand
+            if readonly_index && saved==.Some(id) {s.borrowed_operand=.Some(c[0])}
             let base_out=expr(mut s,c[0],env,"",depth+1)
+            s.borrowed_operand=saved
             s.static_text_base=previous
             let base=base_out ?? return .None
             let at=expr(mut s,c[1],env,"u64",depth+1) ?? return .None
@@ -2030,14 +3208,38 @@ priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str) -> Option<str> {
     s.uses_rt=true
     .Some(out)
 }
-priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool) -> Option<str> {
+/// A written enum field default is not Rust Default. For declaration-only
+/// use, retain the field and prove the exact unsigned literal from the source
+/// and compiler nominal Contract. Omitted constructor fields still refuse
+/// below until their actual checked insertion is separately supported.
+priv fn enum_unsigned_default_decl(s:State,owner:heme_b2r_wire.Decl,variant:str,f:heme_b2r_wire.Field,ty:str) -> bool {
+    if owner.kind!="enum" || variant=="" || f.has_attrs || f.private_field {return false}
+    let cap=match ty {"u8"=>255u64,"u16"=>65535u64,"u32"=>4294967295u64,"u64"=>18446744073709551615u64,_=>return false}
+    let header=checked_nominal_header(s.semantics,owner.origin_file,full_name(owner),owner.origin_start,owner.origin_end) ?? return false
+    if header.kind!="enum" {return false}
+    let actual_variants=header.variants.filter(|v| v.name==variant && !v.private_variant)
+    if actual_variants.len()!=1 {return false}
+    let written=actual_variants[0].fields.filter(|x| x.name==f.name && !x.private_field)
+    if written.len()!=1 {return false}
+    let checked=written[0]
+    if !contract_type_matches(s,f.ty,checked.ty,0) || checked.ty!=ty {return false}
+    let value=header.unsigned_literal_defaults.get_cloned(checked.default_value ?? return false) ?? return false
+    if value>cap {return false}
+    let i=f.default_value ?? return false
+    if i>=s.source.expressions.len() {return false}
+    let e=s.source.expressions[i]
+    if e.kind!="lit" || e.start<f.start || e.end>f.end || e.start>=e.end || e.start<owner.start || e.end>owner.end {return false}
+    checked_enum_default_source(s.semantics,owner.origin_file,e.start,e.end,e.text) && (e.text=="$value" || e.text=="${value}$ty")
+}
+priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool, variant:str="") -> Option<str> {
     let parts:Vec<str>=[]
     for f in fs {
         let n=ident(f.name) ?? return .None
         let t=rust_ty(mut s,f.ty,0) ?? return .None
         if f.default_value is .Some(_) {
-            if !public_fields {return bad(mut s,owner.start,owner.end,"enum field default unsupported")}
-            let _=field_default(mut s,owner,f,t) ?? return .None
+            if !public_fields {
+                if !enum_unsigned_default_decl(s,owner,variant,f,t) {return bad(mut s,owner.start,owner.end,"enum field default lacks exact unsigned literal Contract")}
+            } else {let _=field_default(mut s,owner,f,t) ?? return .None}
         }
         let prefix=if public_fields { if f.private_field {"pub(crate) "} else {"pub "} } else {""}
         let docs=rust_docs(f.doc_lines)
@@ -2074,14 +3276,249 @@ priv fn projected_budget(mut s:State,d:heme_b2r_wire.Decl) -> Option<BudgetLimit
     let n=(try std.num.parse_u64(text.replace("_",""))).ok() ?? return .None
     .Some(BudgetLimit{allocs:.Some(n)})
 }
+/// Compare the actual compiler's spelled signature to the source-written
+/// type tree without conflating two Blood types that have the same Rust
+/// representation (Bytes vs Vec<u8>, for example).
+priv fn contract_type_matches(s:State,id:u64,raw:str,depth:u64) -> bool {
+    if depth>128 || id>=s.source.types.len() {return false}
+    let t=s.source.types[id]
+    if t.kind=="unit" {return raw=="()"}
+    if t.kind=="view" && t.children.len()==1 {
+        return raw.starts_with("view ") && contract_type_matches(s,t.children[0],raw[5..raw.len()].clone(),depth+1)
+    }
+    if t.kind=="slice" && t.children.len()==1 {
+        return raw.starts_with("[") && raw.ends_with("]") && contract_type_matches(s,t.children[0],raw[1..raw.len()-1].clone(),depth+1)
+    }
+    if t.kind=="array" && t.children.len()==1 && raw.starts_with("[") && raw.ends_with("]") {
+        let inner=raw[1..raw.len()-1].clone()
+        let off=std.text.find_sub_in(inner,0,inner.len(),";") ?? return false
+        let n=t.size ?? return false
+        return std.text.trim(inner[off+1..inner.len()])=="$n" && contract_type_matches(s,t.children[0],std.text.trim(inner[0..off]).clone(),depth+1)
+    }
+    if t.kind=="tuple" && raw.starts_with("(") && raw.ends_with(")") {
+        let parts=type_parts(raw[1..raw.len()-1].clone()) ?? return false
+        if parts.len()!=t.children.len() {return false}
+        for i in 0..parts.len() {if !contract_type_matches(s,t.children[i],parts[i],depth+1) {return false}}
+        return true
+    }
+    if t.kind!="path" {return false}
+    let canonical=if primitive(t.name) || t.name=="str" || t.name=="usize" || t.name=="isize" {t.name.clone()}
+        else if t.name=="Vec" || t.name=="std.Vec" {"std.Vec"}
+        else if t.name=="Option" || t.name=="std.Option" {"std.Option"}
+        else if t.name=="Result" || t.name=="std.Result" {"std.Result"}
+        else if t.name=="std.bytes.Bytes" || t.name=="std.Malformed" || t.name=="std.NotFound" || t.name=="std.enc.Case" {t.name.clone()}
+        else {
+            let i=type_decl_id(s,t.name) ?? return false
+            full_name(s.source.declarations[i])
+        }
+    if t.children.len()==0 {return raw==canonical}
+    let prefix="$canonical<"
+    if !raw.starts_with(prefix) || !raw.ends_with(">") {return false}
+    let parts=type_parts(raw[prefix.len()..raw.len()-1].clone()) ?? return false
+    if parts.len()!=t.children.len() {return false}
+    for i in 0..parts.len() {if !contract_type_matches(s,t.children[i],parts[i],depth+1) {return false}}
+    true
+}
+priv fn header_signature(s:State,d:heme_b2r_wire.Decl,params:Vec<HeaderParam>,result:str) -> bool {
+    if d.params.len()!=params.len() {return false}
+    for i in 0..params.len() {
+        if params[i].mode!=d.params[i].mode || !contract_type_matches(s,d.params[i].ty,params[i].ty,0) {return false}
+    }
+    if d.ret is .Some(t) {return contract_type_matches(s,t,result,0)}
+    result=="()"
+}
+priv fn rendered_param(mut s:State,owner:heme_b2r_wire.Decl,p:heme_b2r_wire.Param) -> Option<str> {
+    let n=ident(p.name) ?? return .None
+    let t=rust_ty_in(mut s,owner,p.ty) ?? return .None
+    if p.mode=="mut" {
+        if t.starts_with("&") {return .None}
+        return .Some("$n: &mut $t")
+    }
+    if p.mode=="view" && !copy_ty(s,t) {
+        return .Some(if t=="String" {"$n: &str"}else if t.starts_with("&") {"$n: $t"}else{"$n: &$t"})
+    }
+    if p.mode!="view" && p.mode!="move" {return .None}
+    .Some("$n: $t")
+}
+priv fn service_signature(mut s:State,d:heme_b2r_wire.Decl,n:str,vis:str) -> Option<str> {
+    if d.kind!="service" || d.visibility=="" || d.member_ids.len()==0 || d.service_shareable || d.service_default_layer is .Some(_) {return bad(mut s,d.start,d.end,"service needs explicit unshared/no-default declaration")}
+    let h=checked_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end,"service") ?? return bad(mut s,d.start,d.end,"service signature lacks actual compiler Contract receipt")
+    // Only caller-supplied source-defined capabilities. Do not materialize
+    // built-in ambient/foreign providers, dispatch by symbol, or grant rights.
+    if h.foreign!=.Some(false) || h.capability!=.Some(0u64) || h.service_shareable!=.Some(false) || !(h.default_ops is .Some(ops) && ops.len()==0) || h.ops.len()!=d.member_ids.len() || h.needs.len()!=0 || h.fails.len()!=0 {return bad(mut s,d.start,d.end,"service contract is foreign, ambient or differs from parsed members")}
+    let members:Vec<str>=[]
+    for i in 0..d.member_ids.len() {
+        let m=s.source.members[d.member_ids[i]].clone()
+        let op=h.ops[i]
+        if m.kind!="sig" || m.origin_file!=d.origin_file || m.private_item || m.name!=op.name || m.generic_count!=0 || m.has_needs || m.has_contracts || m.has_param_attrs ||
+           m.intrinsic_name is .Some(_) || m.extern_binding is .Some(_) || m.from_clause is .Some(_) ||
+           op.symbol is .Some(_) || op.target_mask!=255u64 || op.ptr_params!=0 || op.private_op!=.Some(false) || !op.variadic_projected || op.variadic_from is .Some(_) || op.has_default || !header_signature(s,m,op.params,op.result) {
+            return bad(mut s,m.start,m.end,"service member signature/origin differs or unsupported ABI/default/loan")
+        }
+        if op.from_rows is .Some(rows) && rows.len()!=0 {return bad(mut s,m.start,m.end,"service borrow escape requires explicit lifetime lowering")}
+        let args:Vec<str>=["&mut self"]
+        for p in m.params {
+            if p.default_value is .Some(_) {return bad(mut s,p.start,p.end,"service default arguments unsupported")}
+            args.push(rendered_param(mut s,d,p) ?? return .None)
+        }
+        let success=if m.ret is .Some(t) {rust_ty_in(mut s,d,t) ?? return .None}else{"()"}
+        if std.text.contains(success,"&") || success.starts_with("[") && !std.text.contains(success,";") {return bad(mut s,m.start,m.end,"service result contains unsupported borrow")}
+        let outcome=success.clone()
+        if m.has_fails {
+            if m.fails_kind!="declared" || m.fails_types.len()!=1 || op.fails.len()!=1 || !contract_type_matches(s,m.fails_types[0],op.fails[0].name,0) {return bad(mut s,m.start,m.end,"service exact single failure contract required")}
+            let error=rust_ty_in(mut s,d,m.fails_types[0]) ?? return .None
+            outcome="Result<$success, $error>"
+        } else if op.fails.len()!=0 || m.fails_kind!="none" {return bad(mut s,m.start,m.end,"service failure contract differs")}
+        let method=ident(m.name) ?? return .None
+        members.push("${rust_docs(m.doc_lines)}fn $method(${join(args,", ")}) -> $outcome;")
+    }
+    .Some("$vis trait $n {\n${join(members,"\n")}\n}")
+}
+priv struct BorrowedReturn {param:u64,code:str}
+/// The narrow direct field/path return is legitimate only when the parsed
+/// `from` binder and actual checked compiler signature identify the same
+/// single lending parameter. Rust expresses that same lifetime and will
+/// enforce it at every generated borrow.
+priv fn direct_view_tail(s:State,id:u64,depth:u64) -> Option<u64> {
+    if depth>96 || id>=s.source.expressions.len() {return .None}
+    let e=s.source.expressions[id]
+    if e.kind=="block" && e.children.len()==0 {return direct_view_tail(s,e.tail ?? return .None,depth+1)}
+    if e.kind=="path" || e.kind=="field" {return .Some(id)}
+    .None
+}
+priv fn place_owner(s:State,id:u64,depth:u64) -> Option<str> {
+    if depth>96 || id>=s.source.expressions.len() {return .None}
+    let e=s.source.expressions[id]
+    if e.kind=="path" {return .Some(e.name.clone())}
+    if e.kind=="field" && e.children.len()==1 {return place_owner(s,e.children[0],depth+1)}
+    .None
+}
+priv fn borrowed_return(mut s:State,d:heme_b2r_wire.Decl,env:Vec<Binding>,ret:str) -> Option<BorrowedReturn> {
+    let names=d.from_clause ?? return .None
+    if names.len()!=1 || !ret.starts_with("&") {return .None}
+    let header=checked_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end,"fn") ?? return .None
+    if !header_signature(s,d,header.params,header.result) || header.needs.len()!=0 || header.fails.len()!=0 {return .None}
+    let rows=header.from_rows ?? return .None
+    if rows.len()!=1 || rows[0].root_kind!="result" || rows[0].root_index is .Some(_) || rows[0].origins.len()!=1 {return .None}
+    let o=rows[0].origins[0]
+    if o.param>=d.params.len() || o.steps!=0 || o.selection!="value" && o.selection!="place" {return .None}
+    let p=d.params[o.param]
+    if p.name!=names[0] || p.mode!="view" || !(env[o.param].mode=="ref" || env[o.param].mode=="strview") {return .None}
+    let tail=direct_view_tail(s,d.root ?? return .None,0) ?? return .None
+    if place_owner(s,tail,0)!=.Some(p.name.clone()) {return .None}
+    let leaf=s.source.expressions[tail]
+    let raw=find_type(s.semantics,s.current,leaf.start,leaf.end) ?? return .None
+    let actual=normalized_type(s,raw)
+    let inner=ret[1..ret.len()].clone()
+    // Direct nominal view returns are lowered as Lend, not Read. The
+    // independent typed/checked single-lend graph and closed loan root
+    // and leaf lifetime must match the actual source field route.
+    if raw.starts_with("view ") && raw==header.result {
+        let value_ty=raw[5..raw.len()].clone()
+        let plan=source_place_plan(mut s,tail,env,0) ?? return .None
+        let norm=normalized_type(s,value_ty)
+        if norm!=plan.ty || !(norm==inner || inner=="str" && norm=="String") ||
+           plan.route.root_name!=p.name || !plan.route.typed_steps.all(|v| v.kind=="field") ||
+           !checked_direct_return_lend(s.semantics,s.current_file,s.current,leaf.start,leaf.end,plan.route,value_ty,raw,o.param) {return .None}
+        let place=render_source_place(mut s,tail,env,0) ?? return .None
+        let code=if inner=="str" || leaf.kind=="path" {"&*($place)"}else{"&($place)"}
+        return .Some(BorrowedReturn{param:o.param,code})
+    }
+    if actual!=ret && actual!=inner && !(inner=="str" && actual=="String") {return .None}
+    // A checked direct view read from the named lender is mandatory. Do
+    // not use an open template or a merely adjacent `from` declaration as
+    // proof of a borrow at a different returned expression.
+    if !exact_read_release(s.semantics,s.current,leaf.start,leaf.end,raw,"read") {return .None}
+    let value=expr(mut s,tail,env,"",0) ?? return .None
+    let code=if inner=="str" || leaf.kind=="path" || actual==ret {"&*($value)"}else{"&($value)"}
+    .Some(BorrowedReturn{param:o.param,code})
+}
+/// Abstract user-defined service context, never an ambient/foreign
+/// provider and never a concrete execution claim. All names/paths come
+/// from exact source header and compiler Contract DefId evidence.
+priv fn prepare_abstract_capability(mut s:State,d:heme_b2r_wire.Decl) -> Option<AbstractCapability> {
+    if d.kind!="fn" || !d.has_needs || !d.has_fails || d.generic_count!=0 || d.has_contracts ||
+       d.from_clause is .Some(_) || d.fails_kind!="declared" || d.fails_types.len()!=1 {return .None}
+    let needs=d.needs_types ?? return .None
+    if needs.len()!=1 {return .None}
+    let proof=open_template_receipt(s.semantics,d.origin_file,full_name(d)) ?? return .None
+    let header=checked_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end,"fn") ?? return .None
+    if proof.id_hi!=header.id_hi || proof.id_lo!=header.id_lo || !header_signature(s,d,header.params,header.result) ||
+       header.needs.len()!=1 || header.fails.len()!=1 || !(header.from_rows is .Some(rows) && rows.len()==0) {return .None}
+    let need=header.needs[0].clone()
+    let error=header.fails[0].clone()
+    if need.kind!="service" || need.slots.len()!=1 || need.foreign!=.Some(false) || need.capability!=.Some(0u64) ||
+       error.slots.len()!=1 || !contract_type_matches(s,needs[0],need.name,0) || !contract_type_matches(s,d.fails_types[0],error.name,0) {return .None}
+    let i=lookup_exact(s,need.name) ?? return .None
+    let service=s.source.declarations[i].clone()
+    if service.kind!="service" || service.service_shareable || service.service_default_layer is .Some(_) {return .None}
+    let h=checked_header(s.semantics,service.origin_file,full_name(service),service.origin_start,service.origin_end,"service") ?? return .None
+    if h.id_hi!=need.id_hi || h.id_lo!=need.id_lo || h.sig_hash!=need.sig_hash || h.foreign!=.Some(false) || h.capability!=.Some(0u64) || h.service_shareable!=.Some(false) || !(h.default_ops is .Some(ops) && ops.len()==0) {return .None}
+    let name=rust_name(s,service) ?? return .None
+    let rust_error=rust_ty_in(mut s,d,d.fails_types[0]) ?? return .None
+    if rust_error.starts_with("&") {return .None}
+    let arg="b2r_service__"
+    while d.params.any(|p| p.name==arg) || proof.local_names.any(|n| n==arg) {arg.push("_")}
+    enqueue(mut s,i)
+    .Some(AbstractCapability{arg,trait_name:name,service:i,need,error,rust_error})
+}
+priv fn abstract_service_propagate(mut s:State,outer:heme_b2r_wire.ExprRow,call:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<str> {
+    let cap=s.abstract_capability ?? return .None
+    if call.kind!="dotcall" || call.children.len()==0 {return .None}
+    let d=s.source.declarations[cap.service].clone()
+    let owner=cname(s,call.children[0]) ?? return .None
+    if owner!=d.name && owner!=full_name(d) {return .None}
+    let h=checked_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end,"service") ?? return .None
+    let op=checked_abstract_service_op(s.semantics,s.current_file,s.current,call.start,call.end,cap.need) ?? return .None
+    if op.member>=h.ops.len() || op.member>=d.member_ids.len() {return .None}
+    let contract=h.ops[op.member]
+    let member=s.source.members[d.member_ids[op.member]].clone()
+    if member.kind!="sig" || member.name!=call.name || contract.name!=call.name || op.symbol!="${full_name(d)}.${member.name}" ||
+       !header_signature(s,member,contract.params,contract.result) || op.raw_result!=contract.result || op.arity!=member.params.len() || member.params.len()+1!=call.children.len() ||
+       contract.fails.len()!=1 || contract.fails[0].id_hi!=cap.error.id_hi || contract.fails[0].id_lo!=cap.error.id_lo ||
+       contract.fails[0].sig_hash!=cap.error.sig_hash || contract.fails[0].name!=cap.error.name ||
+       contract.private_op!=.Some(false) || contract.has_default || contract.symbol is .Some(_) || !contract.variadic_projected || contract.variadic_from is .Some(_) ||
+       !(contract.from_rows is .Some(rows) && rows.len()==0) {return .None}
+    if !checked_single_error_route(s.semantics,s.current_file,s.current,call.start,call.end,outer.start,outer.end,op.symbol,cap.error.name,true,true) {return .None}
+    let args:Vec<str>=[]
+    for i in 0..member.params.len() {
+        let p=member.params[i]
+        let raw=contract.params[i].ty
+        if !exact_arg(s,call,i,raw,p.mode) {return .None}
+        let t=rust_ty_in(mut s,d,p.ty) ?? return .None
+        let actual=call.children[i+1]
+        let noncopy=!copy_ty(s,t)
+        if noncopy && p.mode=="move" && source_place(s,actual,0) && call_release(s.semantics,s.current,call.start,call.end,i)!=.Some("take") {return .None}
+        let saved=s.borrowed_operand
+        if noncopy && p.mode=="view" && checked_view_place_arg(s.semantics,s.current,call.start,call.end,i,raw,"") {s.borrowed_operand=.Some(actual)}
+        let rendered=expr(mut s,actual,env,if noncopy && p.mode!="move" {""}else{t.clone()},depth+1)
+        s.borrowed_operand=saved
+        let v=rendered ?? return .None
+        if p.mode=="mut" {args.push("&mut ($v)")}
+        else if p.mode=="view" && noncopy {args.push("&($v)")}
+        else {args.push(v)}
+    }
+    let meth=ident(member.name) ?? return .None
+    .Some("${cap.arg}.$meth(${join(args,", ")})?")
+}
 priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     s.current=full_name(d)
     s.current_file=d.origin_file.clone()
     s.current_ns=d.ns.clone()
     s.current_label=decl_label(s,d)
     if needs_canonical(d) {return bad(mut s,d.start,d.end,"dotted binding requires compiler canonical identity")}
-    if d.linear || d.generic_count!=0 || d.has_needs || d.has_fails || d.has_contracts {return bad(mut s,d.start,d.end,"unsupported declaration contract")}
+    s.abstract_capability=.None
+    s.semantics.active_template=""
+    s.current_is_test=d.kind=="test"
+    if d.linear || d.generic_count!=0 || d.has_contracts || d.has_param_attrs || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) {return bad(mut s,d.start,d.end,"unsupported declaration contract")}
+    if d.has_needs || d.has_fails {
+        let capability=prepare_abstract_capability(mut s,d) ?? return bad(mut s,d.start,d.end,"unsupported or absent exact abstract service contract")
+        s.abstract_capability=.Some(capability)
+        s.semantics.active_template=caller_identity(d.origin_file,full_name(d))
+    }
+    if d.fields.any(|f| f.has_attrs) || d.variants.any(|v| v.private_variant || v.has_attrs || v.fields.any(|f| f.has_attrs)) {return bad(mut s,d.start,d.end,"private variant/custom field attributes require explicit lowering")}
     let budget=projected_budget(mut s,d) ?? return .None
+    if s.abstract_capability is .Some(_) && budget.allocs is .Some(_) {return bad(mut s,d.start,d.end,"abstract provider budget requires concrete instance proof")}
     let has_overflow=d.attrs.any(|a| a=="overflow")
     if has_overflow && d.overflow_mode!="wrap" && d.overflow_mode!="trap" || !has_overflow && d.overflow_mode=="wrap" {
         return bad(mut s,d.start,d.end,"overflow mode needs explicit compiler projection")
@@ -2093,6 +3530,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     let n=rust_name(s,d) ?? return .None
     let vis=if d.private_item {"pub(crate)"} else {"pub"}
     match d.kind {
+        "service" => service_signature(mut s,d,n,vis)
         "struct" => {
             let attr=derive_attr(mut s,d) ?? return .None
             let f=fields(mut s,d,d.fields,true) ?? return bad(mut s,d.start,d.end,"unsupported struct field")
@@ -2107,8 +3545,12 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 let name=ident(v.name) ?? return .None
                 let docs=rust_docs(v.doc_lines)
                 if v.fields.len()==0 {vars.push("$docs$name")}
-                else {
-                    let f=fields(mut s,d,v.fields,false) ?? return .None
+                else if tuple_variant(v) {
+                    let ts:Vec<str>=[]
+                    for f in v.fields {ts.push("${rust_docs(f.doc_lines)}${rust_ty_in(mut s,d,f.ty) ?? return .None}")}
+                    vars.push("$docs$name(${join(ts,", ")})")
+                } else {
+                    let f=fields(mut s,d,v.fields,false,v.name) ?? return .None
                     // Rust enum fields cannot carry pub.
                     vars.push("$docs$name {\n$f\n}")
                 }
@@ -2118,6 +3560,29 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
         "const" => {
             let t=rust_ty(mut s,d.ret ?? return .None,0) ?? return .None
             let root=d.root ?? return .None
+            // Source immutable direct text constant: Rust cannot allocate
+            // a String in a constant. Only the actual checked single text
+            // literal with an exact simple physical source token can use
+            // static string storage. Reference ownership remains refused.
+            if t=="String" {
+                let e=s.source.expressions[root]
+                if e.kind!="lit" || e.text.len()<2 || e.text.byte(0)!=34u8 ||
+                    e.text.byte(e.text.len()-1)!=34u8 ||
+                    !checked_scalar_const_source(s.semantics,d.origin_file,e.start,e.end,e.text) {
+                    return bad(mut s,d.start,d.end,"static text const requires exact physical simple literal")
+                }
+                let source_text=e.text[1..e.text.len()-1].clone()
+                for i in 0..source_text.len() {
+                    let b=source_text.byte(i)
+                    if b==34u8 || b==36u8 || b==92u8 || (b<32u8 && b!=10u8 && b!=13u8 && b!=9u8) {
+                        return bad(mut s,e.start,e.end,"static text const escapes/interpolation require separate checked lowering")
+                    }
+                }
+                let value=exact_checked_text_constant(s.semantics,d.origin_file,full_name(d),e.start,e.end) ??
+                    return bad(mut s,e.start,e.end,"static text const needs exact typed+checked complete text literal")
+                if value!=source_text {return bad(mut s,e.start,e.end,"static text const compiler decoded bytes differ")}
+                return .Some("$vis const $n: &'static str = ${quoted(value)};")
+            }
             // Source immutable literal text arrays require static Rust
             // string slices, not impossible const heap-owned String values.
             if t.starts_with("[String;") && t.ends_with("]") {
@@ -2135,18 +3600,19 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             if d.params.len()!=0 || !(d.ret is .None) || d.has_contracts {
                 return bad(mut s,d.start,d.end,"parameterized/property/guarded tests unsupported")
             }
-            s.ret="()"
+            s.ret="()";s.ret_type_id=.None
             let body=expr(mut s,d.root ?? return .None,[],"()",0) ?? return .None
             .Some("#[test]\n#[doc = ${quoted(full_name(d))}]\nfn $n() ${wrap_block(body)}")
         }
         "fn" => {
-            if !has_checked_body(s.semantics,s.current,s.current_file) {return bad(mut s,d.start,d.end,"no checked semantic body")}
+            if s.abstract_capability is .None && !has_checked_body(s.semantics,s.current,s.current_file) {return bad(mut s,d.start,d.end,"no checked semantic body")}
             let env:Vec<Binding>=[]
             let args:Vec<str>=[]
+            if s.abstract_capability is .Some(cap) {args.push("${cap.arg}: &mut dyn ${cap.trait_name}")}
             for p in d.params {
-                if p.default_value is .Some(_) {return bad(mut s,p.start,p.end,"default argument unsupported")}
                 let name=ident(p.name) ?? return .None
                 let t=rust_ty(mut s,p.ty,0) ?? return .None
+                if p.default_value is .Some(i) && (p.mode=="mut" || closed_default(mut s,d,i,t,0) is .None) {return bad(mut s,p.start,p.end,"default argument is not a supported closed value")}
                 let mode="value"
                 let decl=t.clone()
                 if p.mode=="mut" {
@@ -2161,12 +3627,29 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 args.push("$name: $decl")
             }
             s.ret=if d.ret is .Some(t) {rust_ty(mut s,t,0) ?? return .None} else {"()"}
+            s.ret_type_id=d.ret
             let ret=s.ret.clone()
-            if ret.starts_with("&") || ret.starts_with("[") && !std.text.contains(ret,";") {
-                return bad(mut s,d.start,d.end,"returned view/slice needs checked lifetime lowering")
+            if ret.starts_with("[") && !std.text.contains(ret,";") {
+                return bad(mut s,d.start,d.end,"returned slice needs checked lifetime lowering")
             }
-            let e=expr(mut s,d.root ?? return .None,env,ret,0) ?? return .None
-            let body=wrap_block(e)
+            let result_ty=ret.clone()
+            let generics=""
+            if s.abstract_capability is .Some(cap) {
+                if ret.starts_with("&") {return bad(mut s,d.start,d.end,"abstract service borrowed result requires concrete lifetime proof")}
+                result_ty="Result<$ret, ${cap.rust_error}>"
+            }
+            let e=if ret.starts_with("&") {
+                let loan=borrowed_return(mut s,d,env,ret) ?? return bad(mut s,d.start,d.end,"returned view lacks exact checked lifetime/lender proof")
+                let p=d.params[loan.param]
+                let name=ident(p.name) ?? return .None
+                let t=env[loan.param].ty.clone()
+                if t.starts_with("&") {return bad(mut s,p.start,p.end,"returned view lender has unsupported nested view")}
+                args[loan.param]="$name: &'b2r_view ${if t=="String" {"str"}else{t.clone()}}"
+                result_ty="&'b2r_view ${ret[1..ret.len()]}"
+                generics="<'b2r_view>"
+                loan.code
+            } else {expr(mut s,d.root ?? return .None,env,ret,0) ?? return .None}
+            let body=wrap_block(if s.abstract_capability is .Some(_) {"Ok($e)"}else{e.clone()})
             if budget.allocs is .Some(limit) {
                 s.uses_rt=true
                 s.test_budgets.push(TestBudget{item:decl_label(s,d),rust_name:n.clone(),max_heap_allocs:limit})
@@ -2175,7 +3658,11 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 // allocator or guard; this is a measured test budget.
                 body="{ #[cfg(test)] let _b2r_budget_guard__=::heme_rt::testing::AllocBudget::new(${limit}u64); $body }"
             }
-            .Some("$vis fn $n(${join(args,", ")}) -> $ret $body")
+            if s.abstract_capability is .Some(_) {
+                s.abstract_emitted.push(decl_label(s,d))
+                return .Some("/// Abstract service API from checked open template; concrete provider not verified.\n$vis fn $n$generics(${join(args,", ")}) -> $result_ty $body")
+            }
+            .Some("$vis fn $n$generics(${join(args,", ")}) -> $result_ty $body")
         }
         _ => bad(mut s,d.start,d.end,"unsupported declaration kind ${d.kind}")
     }
@@ -2208,7 +3695,12 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
         }
         i+=1
     }
-    if s.test_budgets.len()!=0 {
+    for d in source.declarations {
+        if !s.clone_nominals.contains(d.id) {continue}
+        if nominal_clone_impl(mut s,d) is .Some(code) {rust.push(code);rust.push("\n\n")}
+        else {s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason:"unsupported structural clone implementation"})}
+    }
+    if s.test_budgets.len()!=0 || s.heap_counter_tests.len()!=0 {
         let alloc_name="B2R_TEST_COUNTING_ALLOCATOR__"
         while s.rust_names.any(|x| x==alloc_name) {alloc_name.push("_")}
         rust.push("#[cfg(test)]\n#[global_allocator]\nstatic $alloc_name: ::heme_rt::testing::Counting = ::heme_rt::testing::Counting;\n")
@@ -2216,5 +3708,5 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
     let runtime_crates:Vec<str>=[]
     if s.uses_math {runtime_crates.push("heme-math")}
     if s.uses_rt {runtime_crates.push("heme-rt")}
-    Output{rust,selected:[decl_label(s,s.source.declarations[id]) for id in s.queue],emitted,diagnostics:s.errors.clone(),runtime_crates,test_budgets:s.test_budgets.clone()}
+    Output{rust,selected:[decl_label(s,s.source.declarations[id]) for id in s.queue],emitted,diagnostics:s.errors.clone(),runtime_crates,test_budgets:s.test_budgets.clone(),abstract_template_declarations:s.abstract_emitted.clone(),heap_counter_tests:s.heap_counter_tests.clone()}
 }
