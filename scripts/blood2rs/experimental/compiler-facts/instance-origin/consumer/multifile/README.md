@@ -47,8 +47,13 @@ python3 -B scripts/blood2rs/experimental/compiler-facts/instance-origin/consumer
 ```
 
 After fetching the unchanged locked dependency set, `--offline` supports
-reproduction using the same Cargo registry. The tool builds the real workspace
-`heme-rt` library with `cargo build --locked`, selects its actual compiler
-artifact, and links the generated mode test against that library and pinned
-dependencies. It fails on a changed lock, source fixture, tool version,
-compiler or test failure, not by substituting a runtime.
+reproduction using the same Cargo registry. The tool stages an exact committed source snapshot, appends only two
+synthetic integration test files in the isolated copy, and runs the real
+Cargo `test --locked --no-run -p heme-rt` with the same lock (and
+standard dependency/link handling). It verifies the actual Cargo test
+artifacts and executes only those binaries. This avoids assuming Cargo's
+internal intermediate-artifact directory layout. The first CI build of
+`heme-rt` succeeded, but the old script's assumed `target/debug/deps`
+layout was refused; the first run is retained. It fails on a changed
+lock, source fixture, tool version, compiler or test failure, not by
+substituting a runtime.
