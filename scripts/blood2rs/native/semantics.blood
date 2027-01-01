@@ -577,8 +577,8 @@ priv fn append_semantics_prefix(doc:std.json.Value,source:heme_b2r_wire.SurfaceR
     if !valid_value_checked_bodies(doc,source.file,src) {return false}
     true
 }
-priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex,refs:Option<DetachedExpressionRefs>) -> bool {
-    if !load_targets(doc,source.file,mut ix) || !load_closure_locals(doc,source.file,mut ix) || !load_headers(doc,source.file,src,mut ix) || !load_closed_effects(doc,source.file,src,bias,mut ix) || !load_place_graphs(doc,source.file,src,bias,mut ix,refs) || !load_nominal_headers(doc,source.file,src,mut ix) || !load_open_templates(doc,source,src,bias,mut ix) {return false}
+priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex,refs:Option<DetachedExpressionRefs>,mut refusal:Option<PlaceImportRejection>) -> bool {
+    if !load_targets(doc,source.file,mut ix) || !load_closure_locals(doc,source.file,mut ix) || !load_headers(doc,source.file,src,mut ix) || !load_closed_effects(doc,source.file,src,bias,mut ix) || !load_place_graphs(doc,source.file,src,bias,mut ix,refs,mut refusal) || !load_nominal_headers(doc,source.file,src,mut ix) || !load_open_templates(doc,source,src,bias,mut ix) {return false}
     let checked=doc.get_view("checked_bodies") ?? return false
     let .List { items }=checked else {return false}
     for item in items.view_of() {
@@ -620,12 +620,14 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
 pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
     if !append_semantics_prefix(doc,source,src,bias,mut ix) {return false}
     if !load_rows(doc,"expressions",source.file,src,bias,mut ix) || !load_rows(doc,"calls",source.file,src,bias,mut ix) {return false}
-    append_semantics_tail(doc,source,src,bias,mut ix,.None)
+    let refusal:Option<PlaceImportRejection>=.None
+    append_semantics_tail(doc,source,src,bias,mut ix,.None,mut refusal)
 }
 pub enum FactsTextImport {
     Accepted,
     JsonRefused,
     IdentityRefused,
+    PlaceRefused {issue:PlaceImportRejection},
 }
 /// Split only the two large top-level arrays. Bounded child cursors are
 /// validated by the pinned RFC8259 scanner and decoded with the same Json
@@ -677,7 +679,11 @@ pub fn import_facts_text(text:str,mut source:heme_b2r_wire.SurfaceReport,src:str
         accepted=streamed_rows(c,"calls",source.file,src,bias,accepted,mut ix,mut refs) ?? return .JsonRefused
     }else{accepted=false}
     if !accepted {return .IdentityRefused}
-    if !append_semantics_tail(doc,source,src,bias,mut ix,.Some(move refs)) {return .IdentityRefused}
+    let refusal:Option<PlaceImportRejection>=.None
+    if !append_semantics_tail(doc,source,src,bias,mut ix,.Some(move refs),mut refusal) {
+        if refusal is .Some(issue) {return .PlaceRefused{issue}}
+        return .IdentityRefused
+    }
     .Accepted
 }
 pub fn read_semantics(doc:std.json.Value, source:heme_b2r_wire.SurfaceReport,src:str) -> Option<SemanticIndex> {
@@ -1849,7 +1855,7 @@ priv fn graph_drop_point(g:NativePlaceGraph,at:str) -> bool {
 /// Keep actual raw absence, permit only exact checked append with same typed
 /// retained prefix, no source ownership reference, and variant drop proof.
 /// This check deliberately does not import open-template graphs as closed.
-priv fn validate_detached_graph(doc:std.json.Value,g:NativePlaceGraph,file:str,src:str,refs:Option<DetachedExpressionRefs>) -> bool {
+priv fn validate_detached_graph(doc:std.json.Value,g:NativePlaceGraph,file:str,src:str,refs:Option<DetachedExpressionRefs>,mut refusal:Option<PlaceImportRejection>) -> bool {
     let paths=Set.new<u64>();let places=Set.new<u64>()
     for p in g.paths {if p.steps.len()!=0 && p.up is .None {let _=paths.insert(p.id)}}
     for p in g.places {if p.steps.len()!=0 && p.up is .None {let _=places.insert(p.id)}}
@@ -1912,11 +1918,17 @@ priv fn validate_detached_graph(doc:std.json.Value,g:NativePlaceGraph,file:str,s
             if dr.place!=i {continue}
             if !graph_drop_point(g,dr.at) || !drop_points.insert(dr.at.clone()) {return false}
         }
-        if drop_points.len()==0 && p.steps.any(|x| x.kind!="field") {return false}
+        if drop_points.len()==0 && p.steps.any(|x| x.kind!="field") {
+            refusal=.Some(PlaceImportRejection{
+                caller:g.caller.clone(),
+                reason:"detached variant projection has no direct checked drop; aggregate drop coverage is not verified"
+            })
+            return false
+        }
     }
     paired_paths.len()==paths.len()
 }
-priv fn load_place_graphs(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:SemanticIndex,refs:Option<DetachedExpressionRefs>) -> bool {
+priv fn load_place_graphs(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:SemanticIndex,refs:Option<DetachedExpressionRefs>,mut refusal:Option<PlaceImportRejection>) -> bool {
     let raw=doc.get_view("place_graphs") ?? return true
     let .List{items}=raw else{return false}
     for item in items.view_of() {
@@ -1926,7 +1938,7 @@ priv fn load_place_graphs(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:Se
         if jstr(item,"file")!=file {return false}
         if phase!="typed" && phase!="checked" {continue}
         let g=(try std.json.decode<NativePlaceGraph>(std.json.encode(item))).ok() ?? return false
-        if !validate_place_graph(mut g,file,src,bias) || !validate_detached_graph(doc,g,file,src,refs) {return false}
+        if !validate_place_graph(mut g,file,src,bias) || !validate_detached_graph(doc,g,file,src,refs,mut refusal) {return false}
         // Detached rows may remain recorded, but any ordinary use/fill
         // proving source ownership must refer to a syntactically linked place.
         for u in g.uses {if !source_place_eligible(g,u.place) {return false}}

@@ -1,0 +1,24 @@
+namespace heme_b2r_native
+
+pub struct PlaceImportRejection {
+    pub caller: str,
+    pub reason: str,
+}
+
+/// Locate a rejected ownership record in the verified Surface source. A
+/// malformed or ambiguous caller cannot select a span from the facts stream.
+pub fn place_import_message(source: heme_b2r_wire.SurfaceReport, issue: PlaceImportRejection) -> str {
+    let span: Option<(u64, u64)> = .None
+    if issue.caller != "" {
+        for decl in source.declarations {
+            if full_name(decl) != issue.caller { continue }
+            if decl.start >= decl.end || decl.end > source.source_bytes || span is .Some(_) {
+                span = .None
+                break
+            }
+            span = .Some((decl.start, decl.end))
+        }
+    }
+    let (start, end) = span ?? (0u64, source.source_bytes)
+    "${source.file}:$start-$end: ownership facts refused: ${issue.reason}"
+}
