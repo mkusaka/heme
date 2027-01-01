@@ -122,16 +122,23 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, sources: Map<blood.link.
 fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, fragment: bool) -> RustBirResult fails { HostRefusal } {
     let survey = rust_bir_survey(prog, sources)?
     let count = survey.report.linked_ready
-    if !fragment { return RustBirResult { text: "${std.json.encode(survey.report)}\n", units: count } }
+    let coverage = "${std.json.encode(survey.report)}\n"
+    if !fragment { return RustBirResult { text: move coverage, units: count } }
     // A library of closed functions, never a partial executable. The emitted dependency
     // closure is proved by the survey and checked again as a whole by rustc.
     let out = RUST_BIR_PREAMBLE.clone()
     let work = RustBirWork {}
+    let modules = RustBirModules {}
     for row in 0..prog.units.len() {
-        if survey.linked[row] { let _ = rust_bir_emit_fn(mut out, mut work, prog, sources, row)? }
+        if !survey.linked[row] { continue }
+        let body = ""
+        let _ = rust_bir_emit_fn(mut body, mut work, prog, sources, row)?
+        rust_bir_module_add(mut modules, move body)
     }
     for row in work.pending {
         if !survey.linked[row] { fail HostRefusal { text: "BIR inventory/fragment disagreement on dependency $row" } }
     }
-    RustBirResult { text: move out, units: count }
+    let result = rust_bir_module_finish(move modules, move out, count)
+    result.coverage = move coverage
+    result
 }

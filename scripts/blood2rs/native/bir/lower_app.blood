@@ -1,0 +1,54 @@
+/// Assemble bounded source modules without splitting a BIR function or changing linkage.
+namespace blood.drive;
+
+priv const RUST_BIR_MODULE_BYTES: u64 = 262144u64
+
+priv struct RustBirModules {
+    parts: Vec<str> = []
+    current: str = ""
+}
+
+priv fn rust_bir_module_add(mut modules: RustBirModules, move body: str) {
+    if modules.current.len() == 0 {
+        modules.current = move body
+        return
+    }
+    if modules.current.len() + body.len() > RUST_BIR_MODULE_BYTES {
+        modules.parts.push(std.mem.take(mut modules.current))
+        modules.current = move body
+    } else {
+        modules.current.push(body)
+    }
+}
+
+priv fn rust_bir_module_finish(move modules: RustBirModules, move root: str, units: u64) -> RustBirResult {
+    if modules.current.len() != 0 { modules.parts.push(std.mem.take(mut modules.current)) }
+    RustBirResult { text: move root, modules: move modules.parts, units }
+}
+
+/// Callers supply a private staging path. Emit the crate root last so a source write failure
+/// cannot leave a newly published root pointing at an incomplete set of modules.
+fn rust_bir_write(out: str, rust: RustBirResult) needs { std.sys.Fs } fails { HostRefusal } {
+    let root = rust.text.clone()
+    if rust.modules.len() != 0 {
+        let name = (try std.path.file_name(out)).ok() ?? fail HostRefusal { text: "$out: Rust output must have a file name" }
+        for i in 0..rust.modules.len() {
+            let suffix = ".unit_$i.rs"
+            let part = "${out}$suffix"
+            let text = "use super::*;\n${rust.modules[i]}"
+            try { std.sys.Fs.write_atomic(part, std.bytes.of_str(text))? } catch {
+                _ => fail HostRefusal { text: "$part: cannot write Rust module" }
+            }
+            root.push("#[path = ${rust_bir_quote("${name}$suffix")}]\nmod bir_units_$i;\npub(crate) use bir_units_$i::*;\n")
+        }
+    }
+    if rust.coverage.len() != 0 {
+        let report = "$out.coverage.json"
+        try { std.sys.Fs.write_atomic(report, std.bytes.of_str(rust.coverage))? } catch {
+            _ => fail HostRefusal { text: "$report: cannot write Rust coverage" }
+        }
+    }
+    try { std.sys.Fs.write_atomic(out, std.bytes.of_str(root))? } catch {
+        _ => fail HostRefusal { text: "$out: cannot write Rust output" }
+    }
+}

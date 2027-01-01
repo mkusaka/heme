@@ -222,7 +222,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let types = lu.unit.unit.types
     let ret = rust_bir_type(types, f.return_type, site)?
     let name = rust_bir_name(row, u.label)
-    out.push("// ${rust_bir_quote(site)}\nfn $name(")
+    out.push("// ${rust_bir_quote(site)}\npub(crate) fn $name(")
     for i in 0..f.params.len() {
         let p = f.params[i]
         if p.convention is .Inout { fail HostRefusal { text: "$site: inout parameter has no Rust rule" } }
@@ -281,7 +281,12 @@ priv fn rust_bir_fn_gaps(f: compiler.BirFunction) -> Vec<str> {
 
 priv const RUST_BIR_PREAMBLE: str = "// Generated from the pinned Blood compiler's closed BIR.\n#![forbid(unsafe_code)]\n#![allow(dead_code, non_snake_case, unused_assignments, unused_mut, unused_parens, unused_variables)]\n#[cold]\nfn blood_trap(msg: &str) -> ! { use std::io::Write; let _ = writeln!(std::io::stderr().lock(), \"{}\", msg); std::process::exit(101) }\n\n"
 
-struct RustBirResult { text: str, units: u64 }
+struct RustBirResult {
+    text: str
+    units: u64
+    modules: Vec<str> = []
+    coverage: str = ""
+}
 
 @derive(std.Json)
 struct RustBirAudit { path: str, entry: str, emitted: u64, closed: u64, mode: str, view_clones: u64 = 0 }
@@ -293,18 +298,23 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
     }
     let out = RUST_BIR_PREAMBLE.clone()
     let work = RustBirWork {}
+    let modules = RustBirModules {}
     work.enqueue(entry_unit)
-    let ret = rust_bir_emit_fn(mut out, mut work, prog, sources, entry_unit)?
+    let body = ""
+    let ret = rust_bir_emit_fn(mut body, mut work, prog, sources, entry_unit)?
+    rust_bir_module_add(mut modules, move body)
     let label = rust_bir_label(prog.units[entry_unit].unit)
     let main_name = rust_bir_name(entry_unit, label)
     let i = 1u64
     while i < work.pending.len() {
         let row = work.pending[i]
-        let _ = rust_bir_emit_fn(mut out, mut work, prog, sources, row)?
+        let body = ""
+        let _ = rust_bir_emit_fn(mut body, mut work, prog, sources, row)?
+        rust_bir_module_add(mut modules, move body)
         i += 1
     }
     if ret == "()" { out.push("fn main() { $main_name(); }\n") }
     else if ret == "u8" { out.push("fn main() -> std::process::ExitCode { std::process::ExitCode::from($main_name()) }\n") }
     else { fail HostRefusal { text: "$name: unsupported BIR program return type $ret" } }
-    RustBirResult { text: move out, units: work.pending.len() }
+    rust_bir_module_finish(move modules, move out, work.pending.len())
 }
