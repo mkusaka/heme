@@ -1,0 +1,5 @@
+Package {
+    name: "corpus-run-pack"
+    entry: "corpus_run_pack.main"
+    caps: [.Env, .Stdio]
+}

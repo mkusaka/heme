@@ -1,0 +1,52 @@
+// Instantiate the same generic rolling window with text and with integers.
+namespace corpus_window
+
+struct Window<T> {
+    slots: Vec<T>,
+    next: u64,
+    filled: bool,
+}
+
+priv fn new_window<T>(move slots: Vec<T>) -> Window<T> {
+    Window { slots: move slots, next: 0, filled: false }
+}
+
+priv fn push<T>(mut w: Window<T>, move value: T) {
+    w.slots[w.next] = move value
+    w.next = w.next + 1
+    if w.next == w.slots.len() {
+        w.next = 0
+        w.filled = true
+    }
+}
+
+priv fn size<T>(w: Window<T>) -> u64 {
+    if w.filled { w.slots.len() } else { w.next }
+}
+
+// Iteration is oldest first, even when the next write wraps to slot zero.
+priv fn index<T>(w: Window<T>, ordinal: u64) -> u64 {
+    if w.filled { (w.next + ordinal) % w.slots.len() } else { ordinal }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    let empty_words: Vec<str> = ["", "", ""]
+    let empty_lengths: Vec<u64> = [0u64, 0u64, 0u64]
+    let words = new_window<str>(move empty_words)
+    let lengths = new_window<u64>(move empty_lengths)
+    // Both windows advance in lockstep, but store independent representations.
+    for i in 0..args.len() {
+        let word = args[i].clone()
+        push(mut lengths, word.len())
+        push(mut words, move word)
+    }
+    let total: u64 = 0
+    for i in 0..size(words) {
+        let word = words.slots[index(words, i)]
+        let n = lengths.slots[index(lengths, i)]
+        std.sys.Stdio.write_out("$word:$n\n") ?? ()
+        total = total + n
+    }
+    std.sys.Stdio.write_out("bytes=$total\n") ?? ()
+}

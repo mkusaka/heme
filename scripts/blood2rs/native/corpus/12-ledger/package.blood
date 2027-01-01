@@ -1,0 +1,5 @@
+Package {
+    name: "corpus-ledger"
+    entry: "corpus_ledger.main"
+    caps: [.Env, .Stdio]
+}

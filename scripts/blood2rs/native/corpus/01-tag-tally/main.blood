@@ -1,0 +1,52 @@
+// Count normalized tags in comma-separated command-line batches.
+namespace corpus_tag_tally
+
+struct TagCount {
+    tag: str,
+    count: u64,
+}
+
+priv fn add_tag(mut counts: Vec<TagCount>, raw: str) {
+    let tag = std.text.lower(std.text.trim(raw))
+    if tag.len() == 0 { return }
+    for i in 0..counts.len() {
+        if counts[i].tag == tag {
+            counts[i].count = counts[i].count + 1
+            return
+        }
+    }
+    counts.push(TagCount { tag, count: 1 })
+}
+
+priv fn collect(args: Vec<str>) -> Vec<TagCount> {
+    let counts: Vec<TagCount> = []
+    for i in 0..args.len() {
+        let tags = std.text.split(args[i], ",")
+        for j in 0..tags.len() {
+            add_tag(mut counts, tags[j])
+        }
+    }
+    counts
+}
+
+priv fn report(counts: Vec<TagCount>) needs { std.sys.Stdio } {
+    let total: u64 = 0
+    let winner = "-"
+    let best: u64 = 0
+    for i in 0..counts.len() {
+        let row = counts[i]
+        std.sys.Stdio.write_out("${row.tag}\t${row.count}\n") ?? ()
+        total = total + row.count
+        if row.count > best {
+            best = row.count
+            winner = row.tag.clone()
+        }
+    }
+    std.sys.Stdio.write_out("total=$total distinct=${counts.len()} top=$winner\n") ?? ()
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    let counts = collect(args)
+    report(counts)
+}
