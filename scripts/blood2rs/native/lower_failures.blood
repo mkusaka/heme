@@ -79,16 +79,30 @@ priv fn direct_text_default_route(ix:SemanticIndex,file:str,who:str,sites:ParseD
         let p=direct_text_join_fill(g,ops,x.temp,x.ty,sites.call_start,sites.call_end,c.expr_id) ?? return false
         if p==join || !payloads.insert(p) {return false}
     }
-    let fv=direct_text_value(ix,file,who,c.body,sites.fallback_start,sites.fallback_end,c.ty) ?? return false
-    let producer:Option<Semantic>=.None
-    for r in ops.values_view() {
-        if r.start!=sites.fallback_start || r.end!=sites.fallback_end || r.expr_id!=fv.expr_id || r.result_temp is .None {continue}
-        if producer is .Some(_) || r.status!="exact" || r.ty!=c.ty {return false}
-        producer=.Some(r.clone())
+    if sites.diverges {
+        // Never-valued fallbacks do not initialize the success join.
+        // The source return/break/continue is kept in the Rust match arm.
+        let fv=direct_text_value(ix,file,who,c.body,sites.fallback_start,sites.fallback_end,"!",c.ty) ?? return false
+        if fv.expr_id==c.expr_id {return false}
+    } else {
+        let fv=direct_text_value(ix,file,who,c.body,sites.fallback_start,sites.fallback_end,c.ty) ?? return false
+        let producer:Option<Semantic>=.None
+        for r in ops.values_view() {
+            if r.start!=sites.fallback_start || r.end!=sites.fallback_end || r.expr_id!=fv.expr_id || r.result_temp is .None {continue}
+            if producer is .Some(_) || r.status!="exact" || r.ty!=c.ty {return false}
+            producer=.Some(r.clone())
+        }
+        let f=producer ?? return false
+        let fp=direct_text_join_fill(g,ops,f.result_temp ?? return false,c.ty,sites.fallback_start,sites.fallback_end,f.expr_id) ?? return false
+        if fp!=join {return false}
     }
-    let f=producer ?? return false
-    let fp=direct_text_join_fill(g,ops,f.result_temp ?? return false,c.ty,sites.fallback_start,sites.fallback_end,f.expr_id) ?? return false
-    if fp!=join {return false}
+    let fills=0u64
+    for tr in g.transfers {
+        if tr.target_place!=.Some(join) {continue}
+        if tr.kind!="fill" {return false}
+        fills+=1u64
+    }
+    if fills!=if sites.diverges {1u64}else{2u64} {return false}
     if !need_tail_read {return true}
     if g.places[join].root_kind!="temp" || g.places[join].steps.len()!=0 {return false}
     let dv=direct_text_value(ix,file,who,c.body,sites.outer_start,sites.outer_end,c.ty) ?? return false
@@ -114,17 +128,407 @@ priv fn direct_text_default_route(ix:SemanticIndex,file:str,who:str,sites:ParseD
     if u.place!=join || u.acquire_op!=op || u.consumer_op!=op || u.how!="move" || u.release!=.Some("take") ||
        g.uses.any(|v| v.place==join && v.id!=uid) {return false}
     let reads=0u64
-    let fills=0u64
     for tr in g.transfers {
-        if tr.target_place==.Some(join) {
-            if tr.kind!="fill" {return false}
-            fills+=1u64
-        }
         if tr.op!=op {continue}
         if tr.kind!="read" || tr.expr_id!=r.expr_id || tr.start!=.Some(r.start) ||
            tr.end!=.Some(r.end) || tr.use_id!=.Some(uid) || tr.result_temp!=r.result_temp {return false}
         reads+=1u64
     }
-    reads==1u64 && fills==2u64
+    reads==1u64
+}
+
+pub struct VerifiedFailureTerm {
+    pub term:ClosedEffectTerm
+    pub operation:Option<Semantic>=.None
+    pub payload:Option<Semantic>=.None
+}
+
+/// Index exact closed effect CFG edges after their operation and Access
+/// tables have been imported. Legacy partial tables grant no authority.
+pub fn index_failure_terms(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) {
+    let file=source.file.clone()
+    let terms=doc.get_view("fallible_terms") ?? return
+    let .List{items}=terms else{return}
+    let candidates=Set.new<str>()
+    let invalid=Set.new<str>()
+    let callers:Vec<str>=[]
+    let typed=Map.new<str,Vec<ClosedEffectTerm>>()
+    for row in items.view_of() {
+        let o=row.get_view("origin") ?? continue
+        let who=jstr(o,"caller")
+        if who=="" || jstr(o,"file")!=file || jstr(o,"body")!="$who#cfg" || jstr(o,"graph_kind")!="root" || jnum(o,"graph_index") is .Some(_) {continue}
+        if jstr(o,"phase")!="typed" || jstr(o,"ownership")!="typed_only" {continue}
+        let parsed=closed_effect_row(row,src,bias)
+        if parsed is .None {let _=invalid.insert(who.clone());continue}
+        let t=parsed ?? continue
+        typed.push_entry(who.clone(),t)
+        if candidates.insert(who.clone()) {callers.push(who)}
+    }
+    let fail_sites=Map.new<str,Vec<heme_b2r_wire.ExprRow>>()
+    for e in source.expressions {
+        if e.kind!="fail" || e.children.len()!=1 {continue}
+        for d in source.declarations {
+            if d.kind!="fn" || e.start<d.start || e.end>d.end {continue}
+            let who=full_name(d)
+            fail_sites.push_entry(who.clone(),e.clone())
+            if candidates.insert(who.clone()) {callers.push(who)}
+        }
+    }
+    if candidates.len()==0 {return}
+    let access=doc.get_view("access_body_kinds") ?? return
+    let .List{items:access_rows}=access else{return}
+    let access_counts=Map.new<str,u64>()
+    for a in access_rows.view_of() {
+        let who=jstr(a,"caller")
+        if !candidates.contains(who) {continue}
+        let h=ix.headers.get_view(caller_identity(file,who)) ?? continue
+        let ok=jstr(a,"file")==file && jstr(a,"body")=="$who#cfg" && jstr(a,"kind")=="solved_concrete" &&
+            jnum(a,"id_hi")==.Some(h.id_hi) && jnum(a,"id_lo")==.Some(h.id_lo) &&
+            header_bool(a,"identity_match")==.Some(true) && header_bool(a,"facts_complete")==.Some(true)
+        let count=access_counts.get_cloned(who) ?? 0u64
+        let _=access_counts.put(who,count+if ok {1u64}else{2u64})
+    }
+    let by_body=Map.new<str,Vec<Semantic>>()
+    for pos in 0..src.len() {
+        let rows=ix.rows.get_view(pos+bias) ?? continue
+        for r in rows {
+            if r.file==file && r.body=="${r.caller}#cfg" && r.operation is .Some(_) && candidates.contains(r.caller) {
+                by_body.push_entry(r.caller.clone(),r.clone())
+            }
+        }
+    }
+    for who in callers {
+        if invalid.contains(who) || access_counts.get_cloned(who)!=.Some(1u64) || ordinary_ownership(doc,who) is .None {continue}
+        let key=closure_identity(file,who,"$who#cfg")
+        let g=ix.place_graphs.get_view(place_graph_key(file,who,"$who#cfg","checked")) ?? continue
+        let t=ix.place_graphs.get_view(place_graph_key(file,who,"$who#cfg","typed")) ?? continue
+        if g.facts_complete!=.Some(true) || g.op_count!=t.op_count || g.temp_count!=t.temp_count || g.block_count!=t.block_count {continue}
+        let facts=by_body.get_view(who) ?? continue
+        let checked=Map.new<u64,Semantic>();let before=Map.new<u64,Semantic>()
+        let malformed=false
+        for fact in facts {
+            let op=fact.operation ?? continue
+            if fact.phase=="typed" && op<t.op_count && before.get_view(op) is .None {let _=before.put(op,fact.clone());continue}
+            if fact.phase=="checked" && op<g.op_count && checked.get_view(op) is .None {let _=checked.put(op,fact.clone());continue}
+            malformed=true;break
+        }
+        if malformed || before.len()!=t.op_count || checked.len()!=g.op_count {continue}
+        for i in 0..g.op_count {
+            let a=before.get_view(i) ?? {malformed=true;break}
+            let b=checked.get_view(i) ?? {malformed=true;break}
+            if !local_loan_same_op(a,b) || a.traps!=b.traps {malformed=true;break}
+            for j in 0..b.arg_uses.len() {
+                if b.arg_uses[j] is .Some(u) && (u>=g.use_count || b.arg_places[j]!=.Some(g.uses[u].place) ||
+                    b.releases[j]!=(g.uses[u].release ?? "") || g.uses[u].consumer_op!=i && g.uses[u].acquire_op!=i) {
+                    malformed=true;break
+                }
+            }
+            if malformed {break}
+        }
+        if malformed {continue}
+        let compiled=ix.effect_terms.get_view(key) ?? []
+        let original=typed.get_view(who) ?? []
+        if compiled.len()!=original.len() {continue}
+        let verified:Vec<VerifiedFailureTerm>=[]
+        for term in compiled {
+            let matches=[a.block for a in original if a.block==term.block && std.json.encode(a)==std.json.encode(term)]
+            if matches.len()!=1 || term.block>=g.block_count {malformed=true;break}
+            let v=verify_failure_term(ix,term,g,checked)
+            if v is .Some(grant) {verified.push(grant)}else{malformed=true;break}
+        }
+        if malformed {continue}
+        let _=ix.verified_failure_terms.put(key,move verified)
+        for e in fail_sites.get_view(who) ?? [] {
+            let child=source.expressions[e.children[0]]
+            let found=local_raise_payload(ix,g,checked,e.start+bias,e.end+bias,child.start+bias,child.end+bias)
+            if found is .Some(p) {let _=ix.verified_local_raises.put(failure_site_key(file,who,e.start+bias,e.end+bias),p)}
+        }
+    }
+}
+
+priv fn failure_site_key(file:str,who:str,start:u64,end:u64) -> str {"${caller_identity(file,who)}:$start:$end"}
+
+/// A caught source `fail` has no Raise terminator: the checker fills
+/// the synthetic handler payload local then branches to the handler.
+priv fn local_raise_payload(ix:SemanticIndex,g:NativePlaceGraph,ops:Map<u64,Semantic>,start:u64,end:u64,operand_start:u64,operand_end:u64) -> Option<Semantic> {
+    let never=direct_text_value(ix,g.file,g.caller,g.body,start,end,"!") ?? return .None
+    let boxed:Option<Semantic>=.None
+    for r in ops.values_view() {
+        if r.start!=start || r.end!=end || r.expr_id!=never.expr_id || r.kind!="fill" {continue}
+        if boxed is .Some(_) || r.arg_types.len()!=1 || r.arg_temps.len()!=1 {return .None}
+        boxed=.Some(r.clone())
+    }
+    let fill=boxed ?? return .None
+    let temp=fill.arg_temps[0] ?? return .None
+    let p=direct_text_temp(ops,temp) ?? return .None
+    if p.status!="exact" || p.start<operand_start || p.end>operand_end || p.ty!=fill.arg_types[0] {return .None}
+    let projected=direct_text_join_fill(g,ops,temp,p.ty,start,end,never.expr_id) ?? return .None
+    let place=g.places[projected]
+    if place.root_kind!="local" || place.steps.len()!=0 || place.root_id>=g.locals.len() {return .None}
+    let local=g.locals[place.root_id]
+    if local.name is .Some(_) || local.pres_local is .Some(_) || local.ty!=.Some(p.ty.clone()) {return .None}
+    .Some(p)
+}
+
+priv fn effect_path_anchor(ix:SemanticIndex,g:NativePlaceGraph,error:ClosedEffectError,call:Option<Semantic>) -> bool {
+    if error.slots.len()==0 || error.forwarded {return false}
+    let targets=ix.targets.get_view(caller_identity(g.file,g.caller)) ?? return false
+    let slot=error.slots[0]
+    let found=false
+    for a in targets {
+        if a.slot!=slot {continue}
+        if found {return false}
+        found=true
+        if error.slots.len()==1 {
+            if a.name!=error.name || a.kind!="struct" && a.kind!="enum" {return false}
+        } else {
+            let c=call ?? return false
+            if c.slot!=.Some(slot) || c.definition!=a.name {return false}
+        }
+    }
+    found
+}
+priv fn verify_failure_term(ix:SemanticIndex,term:ClosedEffectTerm,g:NativePlaceGraph,ops:Map<u64,Semantic>) -> Option<VerifiedFailureTerm> {
+    if term.kind=="raise" {
+        let raised=term.raised ?? return .None
+        let err=raised.error ?? return .None
+        if raised.row==0u64 || err.name!=raised.ty || raised.temp>=g.temp_count || !effect_path_anchor(ix,g,err,.None) {return .None}
+        if raised.trace=="pass_on" {return .Some(VerifiedFailureTerm{term:term.clone()})}
+        let p=direct_text_temp(ops,raised.temp) ?? return .None
+        if p.status!="exact" || p.ty!=raised.ty || p.expr_id is .None {return .None}
+        return .Some(VerifiedFailureTerm{term:term.clone(),payload:.Some(p)})
+    }
+    let call=ops.get_cloned(term.last_op ?? return .None) ?? return .None
+    let site=term.last_site ?? return .None
+    let errors=call.fail_types ?? return .None
+    let ok=term.ok ?? return .None
+    if term.interrupt is .Some(_) || ok>=g.block_count || ok==term.block || call.status!="exact" ||
+       call.expr_id!=site.id || Option<u64>.Some(call.start)!=site.start || Option<u64>.Some(call.end)!=site.end ||
+       errors.len()!=term.catches.len() || errors.len()==0 {return .None}
+    let names=Set.new<str>();let temps=Set.new<u64>();let blocks=Set.new<u64>()
+    for x in term.catches {
+        if x.row==0u64 || x.to>=g.block_count || x.to==term.block || x.to==ok || x.temp>=g.temp_count ||
+           x.error.name!=x.ty || !effect_path_anchor(ix,g,x.error,.Some(call.clone())) || !errors.any(|n| n==x.ty) || !names.insert(x.ty.clone()) ||
+           !temps.insert(x.temp) || !blocks.insert(x.to) || call.result_temp==.Some(x.temp) {return .None}
+    }
+    .Some(VerifiedFailureTerm{term:term.clone(),operation:.Some(call)})
+}
+
+priv fn declared_failure_rows(s:State,d:heme_b2r_wire.Decl) -> Option<Vec<str>> {
+    if !d.has_fails || d.has_needs || d.fails_kind!="declared" {return .None}
+    let h=checked_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end,"fn") ?? return .None
+    if h.needs.len()!=0 || h.fails.len()==0 || d.fails_types.len()!=h.fails.len() || !header_signature(s,d,h.params,h.result) {return .None}
+    let out:Vec<str>=[]
+    for a in h.fails {
+        if a.kind!="struct" && a.kind!="enum" || a.slots.len()!=1 || out.any(|n| n==a.name) ||
+           d.fails_types.filter(|id| contract_type_matches(s,id,a.name,0)).len()!=1 {return .None}
+        out.push(a.name.clone())
+    }
+    .Some(out)
+}
+priv fn wraps_success(s:State) -> bool {s.abstract_capability is .Some(_) || s.declared_failures.len()!=0}
+
+priv fn failure_sum_name(s:State) -> str {
+    let name="B2rFailure__"
+    while s.rust_names.any(|n| n==name) {name.push("_")}
+    name
+}
+priv fn failure_set_type(mut s:State,rows:Vec<str>) -> Option<str> {
+    let types:Vec<str>=[]
+    for raw in rows {
+        let t=normalized_type(s,raw)
+        if lookup_exact(s,raw) is .Some(i) {enqueue(mut s,i)}
+        else if t.starts_with("::heme_rt::") {s.uses_rt=true}
+        else {return .None}
+        types.push(t)
+    }
+    if types.len()==0 {return .None}
+    let ty=types[types.len()-1].clone()
+    let sum=failure_sum_name(s)
+    for j in 1..types.len() {
+        s.uses_failure_sum=true
+        ty="$sum<${types[types.len()-1-j]}, $ty>"
+    }
+    .Some(ty)
+}
+/// The same constructor syntax serves both as a pattern and expression.
+priv fn failure_variant(sum:str,rows:Vec<str>,error:str,value:str) -> Option<str> {
+    for i in 0..rows.len() {
+        if rows[i]!=error {continue}
+        let arm=if i+1==rows.len() {value.clone()}else{"$sum::First($value)"}
+        for _ in 0..i {arm="$sum::Rest($arm)"}
+        return .Some(arm)
+    }
+    .None
+}
+priv fn failure_terms(s:State) -> Option<Vec<VerifiedFailureTerm>> {
+    s.semantics.verified_failure_terms.get_cloned(closure_identity(s.current_file,s.current,"${s.current}#cfg"))
+}
+priv fn closed_fallible_call(s:State,e:heme_b2r_wire.ExprRow) -> Option<VerifiedFailureTerm> {
+    if e.kind!="call" && e.kind!="dotcall" {return .None}
+    let found:Option<VerifiedFailureTerm>=.None
+    for v in failure_terms(s) ?? return .None {
+        let c=v.operation ?? continue
+        if c.kind!="call" || c.start!=e.start || c.end!=e.end {continue}
+        if found is .Some(_) {return .None}
+        found=.Some(v.clone())
+    }
+    found
+}
+priv fn lower_fail(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<str> {
+    let payload=s.source.expressions[e.children[0]].clone()
+    let checked:Option<Semantic>=if s.failure_scopes.len()!=0 {
+        s.semantics.verified_local_raises.get_cloned(failure_site_key(s.current_file,s.current,e.start,e.end))
+    } else {.None}
+    for row in failure_terms(s) ?? [] {
+        if row.term.site.start!=.Some(e.start) || row.term.site.end!=.Some(e.end) {continue}
+        let p=row.payload ?? continue
+        if checked is .Some(_) || p.start<payload.start || p.end>payload.end {return bad(mut s,e.start,e.end,"fail payload disagrees with checked raise")}
+        checked=.Some(p.clone())
+    }
+    let p=checked ?? return bad(mut s,e.start,e.end,"fail lacks a checked raise and payload")
+    let error=normalized_type(s,p.ty)
+    let v=expr(mut s,payload.id,env,error,depth+1) ?? return .None
+    .Some(escape_failure(mut s,p.ty,v) ?? return bad(mut s,e.start,e.end,"fail payload is not in the checked enclosing failure set"))
+}
+priv fn lower_failure_propagation(mut s:State,e:heme_b2r_wire.ExprRow,operand:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<str> {
+    let term=closed_fallible_call(s,operand) ?? return .None
+    let call=term.operation ?? return .None
+    let terms=failure_terms(s) ?? return .None
+    let rows=call.fail_types ?? return .None
+    let f=lowered_fallible(mut s,operand.id,env,depth+1) ?? return bad(mut s,e.start,e.end,"propagated call lacks a Rust failure representation")
+    let arms:Vec<str>=[]
+    for x in term.term.catches {
+        let direct=false
+        for edge in terms {
+            if edge.term.block!=x.to {continue}
+            let raise=edge.term.raised ?? continue
+            if raise.trace=="pass_on" && raise.temp==x.temp && raise.ty==x.ty {direct=true}
+        }
+        if !direct && s.failure_scopes.len()==0 {return bad(mut s,e.start,e.end,"failure propagation is not an exact checked pass-on route")}
+        let p=source_failure_pattern(s,f,rows,x.ty,"b2r_error__") ?? return .None
+        let raised=escape_failure(mut s,x.ty,"b2r_error__") ?? return bad(mut s,e.start,e.end,"propagated error is not in the checked enclosing failure set")
+        arms.push("Err($p) => $raised")
+    }
+    .Some("match ${f.code} { Ok(b2r_value__) => b2r_value__, ${join(arms,", ")} }")
+}
+
+priv fn lower_try_result(mut s:State,e:heme_b2r_wire.ExprRow,boundary:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<str> {
+    let call=s.source.expressions[e.children[0]].clone()
+    if call.kind=="block" || call.kind=="let" || call.kind=="letpat" {
+        return lower_try_block_result(mut s,e,boundary,env,depth+1)
+    }
+    let f=lowered_fallible(mut s,call.id,env,depth+1) ?? return bad(mut s,e.start,e.end,"try result lacks supported checked failure set")
+    let symbol=find_callee(s.semantics,s.current,call.start,call.end) ?? return .None
+    let errors=call_failures(s.semantics,s.current,call.start,call.end,symbol) ?? return .None
+    let raw=constructed_enum_type(s.semantics,s.current,boundary.start,boundary.end) ?? return bad(mut s,boundary.start,boundary.end,"try result lacks checked enum constructors")
+    if raw.starts_with("std.Option<") && normalized_type(s,raw)=="Option<${f.success}>" {return .Some("(${f.code}).ok()")}
+    if boundary.id==e.id && errors.len()==1 && raw.starts_with("std.Result<") && raw.ends_with(">") {
+        let parts=type_parts(raw[11..raw.len()-1].clone()) ?? return .None
+        if parts.len()==2 && parts[1]==errors[0] && normalized_type(s,parts[0])==f.success {return .Some(f.code)}
+    }
+    bad(mut s,boundary.start,boundary.end,"try result representation not confirmed")
+}
+priv fn checked_fused_try_ok(s:State,e:heme_b2r_wire.ExprRow) -> bool {
+    if call_conflict(s.semantics,s.current,e.start,e.end) || find_callee(s.semantics,s.current,e.start,e.end) is .Some(_) {return false}
+    let raw=constructed_enum_type(s.semantics,s.current,e.start,e.end) ?? return false
+    raw.starts_with("std.Option<")
+}
+
+/// A declared user function has the same ordinary argument contract as
+/// its non-failing counterpart. The effect edges determine consumption;
+/// the checked declaration determines the returned Rust sum.
+priv fn lower_resolved_failure_call(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<Fallible> {
+    if builtin_failure_call(mut s,e,env,depth+1) is .Some(f) {return .Some(f)}
+    let term=closed_fallible_call(s,e) ?? return .None
+    let call=term.operation ?? return .None
+    let fs=call.fail_types ?? return .None
+    let target=target_anchor(s.semantics,s.current_file,s.current,e.start,e.end,call.callee,"call")
+    if target.conflict || call.callee_kind!="slot" || call.definition!=call.callee {return .None}
+    let a=target.anchor ?? return .None
+    let di=lookup_anchored(s,call.callee,a,"fn") ?? return .None
+    let d=s.source.declarations[di].clone()
+    let h=checked_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end,"fn") ?? return .None
+    let declared=declared_failure_rows(s,d) ?? return .None
+    if d.generic_count!=0 || fs!=declared || call.ty!=h.result || call.arg_count!=.Some(h.params.len()) {return .None}
+    for x in term.term.catches {
+        if x.error.slots.len()==1 {continue}
+        let matches=h.fails.filter(|a| a.name==x.ty && a.slots==x.error.slots[1..x.error.slots.len()])
+        if matches.len()!=1 {return .None}
+    }
+    for i in 0..h.params.len() {
+        let p=h.params[i]
+        if call.arg_types[i]!=p.ty || call.modes[i]!=p.mode {return .None}
+    }
+    let success=normalized_type(s,call.ty)
+    let code=fun_call(mut s,e,env,success,depth+1,true) ?? return .None
+    .Some(Fallible{code,success})
+}
+
+priv fn builtin_failure_call(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<Fallible> {
+    let symbol=find_callee(s.semantics,s.current,e.start,e.end) ?? return .None
+    let errors=call_failures(s.semantics,s.current,e.start,e.end,symbol) ?? return .None
+    let n=call_arity(s.semantics,s.current,e.start,e.end) ?? return .None
+    let skip=if n+1==e.children.len() {1u64}else if n==e.children.len() && e.kind=="dotcall" {0u64}else{return .None}
+    let checked=closed_fallible_call(s,e) ?? return .None
+    let call=checked.operation ?? return .None
+    if symbol=="std.text.find" || symbol=="std.text.find_from" {
+        let from=symbol=="std.text.find_from"
+        if n!=if from {3u64}else{2u64} {return .None}
+        if errors!=["std.NotFound"] || !exact_arg(s,e,0,"str","view") || !exact_arg(s,e,1,"str","view") ||
+           from && !exact_arg(s,e,2,"u64","view") || find_type(s.semantics,s.current,e.start,e.end)!=.Some("u64") {return .None}
+        let a=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
+        let b=expr(mut s,e.children[skip+1u64],env,"",depth+1) ?? return .None
+        let extra=if from {", ${expr(mut s,e.children[skip+2u64],env,"u64",depth+1) ?? return .None}"}else{""}
+        let method=if from {"find_from"}else{"find"}
+        s.uses_rt=true
+        return .Some(Fallible{code:"::heme_rt::made::text::$method(&*($a), &*($b)$extra)",success:"u64"})
+    }
+    if (symbol=="std.Vec.remove" || symbol=="std.Vec.remove_copy" || symbol=="std.Vec.swap_remove" ||
+        symbol=="std.Vec.insert" || symbol=="std.Vec.insert_copy") && errors==["std.NotFound"] {
+        return lower_vec_failure(mut s,e,call,skip,env,depth+1)
+    }
+    if (symbol=="std.text.parse_u64" || symbol=="std.text.parse_i64") && n==1 &&
+       same_failure_set(errors,["std.Overflow","std.Malformed"]) && exact_arg(s,e,0,"str","view") {
+        let ty=if symbol=="std.text.parse_u64" {"u64"}else{"i64"}
+        if call.ty!=ty {return .None}
+        let a=expr(mut s,e.children[skip],env,"",depth+1) ?? return .None
+        s.uses_rt=true
+        return .Some(Fallible{code:"::heme_rt::made::text::parse_$ty(&*($a))",success:ty,runtime_sum:true})
+    }
+    .None
+}
+priv fn lower_vec_failure(mut s:State,e:heme_b2r_wire.ExprRow,call:Semantic,skip:u64,env:Vec<Binding>,depth:u64) -> Option<Fallible> {
+    let insert=call.callee=="std.Vec.insert" || call.callee=="std.Vec.insert_copy"
+    let arity=if insert {3u64}else{2u64}
+    if call.arg_count!=.Some(arity) || call.modes[0]!="mut" || call.releases[0]!="read" ||
+       !exact_arg(s,e,1,"u64","view") {return .None}
+    let raw=call.arg_types[0].clone()
+    if !raw.starts_with("std.Vec<") || !raw.ends_with(">") {return .None}
+    let elem=raw[8..raw.len()-1].clone()
+    if call.ty!=if insert {"()"}else{elem.clone()} {return .None}
+    let target=e.children[skip]
+    let index=e.children[skip+1u64]
+    let v=expr(mut s,target,env,"",depth+1) ?? return .None
+    let at=expr(mut s,index,env,"u64",depth+1) ?? return .None
+    let ty=normalized_type(s,elem)
+    let extra=""
+    let formals=""
+    let access="usize::try_from(i).ok().filter(|n| *n < v.len())"
+    let method=if call.callee=="std.Vec.swap_remove" {"swap_remove"}else{"remove"}
+    let action="v.$method(n)"
+    if insert {
+        if call.arg_types[2]!=elem || call.modes[2]!="move" {return .None}
+        let item=e.children[skip+2u64]
+        if !copy_ty(s,ty) && source_place(s,item,0) && call.releases[2]!="take" &&
+           !checked_explicit_temp_move(s,e,skip+2u64,2u64,"call",call.callee,elem,env) {return .None}
+        let value=expr(mut s,item,env,ty,depth+1) ?? return .None
+        extra=", $value";formals=", item: $ty"
+        access="usize::try_from(i).ok().filter(|n| *n <= v.len())"
+        action="v.insert(n, item)"
+    }
+    s.uses_rt=true
+    let code="(|v: &mut Vec<$ty>, i: u64$formals| match $access { Some(n) => Ok($action), None => Err(::heme_rt::made::types::NotFound {}) })(&mut ($v), $at$extra)"
+    .Some(Fallible{code,success:normalized_type(s,call.ty)})
 }
 

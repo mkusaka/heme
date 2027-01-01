@@ -15,6 +15,7 @@ pub struct Semantic {
     pub slot: Option<u64> = .None
     pub member: Option<u64> = .None
     pub definition: str = ""
+    pub type_args: Option<Vec<str>> = .None
     pub operation: Option<u64> = .None
     pub expr_id: Option<u64> = .None
     pub value_id: Option<u64> = .None
@@ -80,6 +81,8 @@ pub struct SemanticIndex {
     pub headers: Map<str,HeaderReceipt> = Map.new<str,HeaderReceipt>()
     /// Actual complete closed root CFG edges; open templates are not promoted.
     pub effect_terms: Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
+    pub verified_failure_terms: Map<str,Vec<VerifiedFailureTerm>> = Map.new<str,Vec<VerifiedFailureTerm>>()
+    pub verified_local_raises: Map<str,Semantic> = Map.new<str,Semantic>()
     pub place_graphs: Map<str,NativePlaceGraph> = Map.new<str,NativePlaceGraph>()
     /// Actual closed lifetime ownership, retained only for source view returns.
     pub view_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
@@ -131,6 +134,17 @@ priv fn exact_failures(item:std.json.Value) -> Option<Vec<str>> {
         let name=entry.as_str() ?? return .None
         if name=="" || out.any(|x| x==name) {return .None}
         out.push(name)
+    }
+    .Some(out)
+}
+priv fn exact_type_args(item:std.json.Value) -> Option<Vec<str>> {
+    let raw=item.get_view("type_args") ?? return .None
+    let .List{items}=raw else {return .None}
+    let out:Vec<str>=[]
+    for item in items.view_of() {
+        let ty=item.as_str() ?? return .None
+        if ty=="" {return .None}
+        out.push(ty)
     }
     .Some(out)
 }
@@ -186,13 +200,22 @@ priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:Se
             arg_lent.push(if arg.get_view("lent") is .Some(v) {v.as_bool()}else{.None});arg_transient.push(if arg.get_view("transient") is .Some(v) {v.as_bool()}else{.None});arg_changes.push(jnum(arg,"changes"))
         }
     }
+    let type_args:Option<Vec<str>>=if kind=="call" || kind=="intrinsic" {exact_type_args(item)}else{.None}
     let row=Semantic {
         file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
         callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
-        literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text")
+        literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text"),type_args
     }
-    if template_owner=="" && row.kind=="call" && std_view_rule(row.callee) is .Some(_) {
-        ix.pending_std_view_calls.push(StdViewCallSite{caller:who.clone(),start:row.start,end:row.end,definition:row.callee.clone()})
+    if template_owner=="" && (row.kind=="call" || row.kind=="intrinsic") {
+        let definition=if row.kind=="intrinsic" {row.intrinsic.clone()}else{row.callee.clone()}
+        if std_view_rule(definition) is .Some(rule) {
+            // Checked graphs can introduce new generic calls inside a splice.
+            // They are not source dispatches; only a matching typed dispatch
+            // may request specialization for the expression being lowered.
+            if rule.generic_arity==0 || row.phase=="typed" {
+                ix.pending_std_view_calls.push(StdViewCallSite{caller:who.clone(),start:row.start,end:row.end,definition})
+            }
+        }
     }
     // Only allocation capacity changes: preserve the existing bucket key,
     // insertion order and every row.  Three is the common typed/checked
@@ -622,6 +645,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
             }
         }
     }
+    index_failure_terms(doc,source,src,bias,mut ix)
     true
 }
 pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
@@ -2351,16 +2375,16 @@ pub struct ParseDirectViewSites {
     pub outer_start:u64,pub outer_end:u64,pub fallback_start:u64,pub fallback_end:u64,
     pub base_start:u64,pub base_end:u64,pub index_start:u64,pub index_end:u64,
     pub lhs_start:u64,pub lhs_end:u64,pub rhs_start:u64,pub rhs_end:u64,
-    pub owner:str,pub index_name:str,pub owner_param:u64,pub tail_default:bool
+    pub owner:str,pub index_name:str,pub owner_param:u64,pub tail_default:bool,pub diverges:bool
 }
-priv fn direct_text_value(ix:SemanticIndex,file:str,who:str,body:str,start:u64,end:u64,ty:str) -> Option<Semantic> {
+priv fn direct_text_value(ix:SemanticIndex,file:str,who:str,body:str,start:u64,end:u64,ty:str,expected:str="") -> Option<Semantic> {
     let rows=ix.rows.get_view(start) ?? return .None
     let out:Option<Semantic>=.None
     for r in rows {
         if r.file!=file || r.caller!=who || r.body!=body || r.end!=end ||
            r.phase!="typed" || r.kind!="expression_value" || r.status!="exact" {continue}
         if out is .Some(_) || r.ty!=ty || r.expr_id is .None || r.value_id is .None ||
-           r.value_body!=.Some(0u64) || r.expected_ty!="" && r.expected_ty!=ty {return .None}
+           r.value_body!=.Some(0u64) || r.expected_ty!="" && r.expected_ty!=ty && r.expected_ty!=expected {return .None}
         out=.Some(r.clone())
     }
     out
@@ -2715,10 +2739,15 @@ priv fn load_template_effects(item:std.json.Value,file:str,who:str,src:str,bias:
 
 /// Closed root effect receipts from the actual additive compiler graph.
 /// No synthetic route, no open template masquerading as checked Access.
+@derive(std.Json)
 pub struct ClosedEffectSite {pub id:Option<u64>=.None,pub start:Option<u64>=.None,pub end:Option<u64>=.None}
+@derive(std.Json)
 pub struct ClosedEffectError {pub name:str="",pub slots:Vec<u64>=[],pub forwarded:bool}
+@derive(std.Json)
 pub struct ClosedEffectCatch {pub row:u64,pub error:ClosedEffectError,pub to:u64,pub temp:u64,pub ty:str}
+@derive(std.Json)
 pub struct ClosedEffectRaise {pub row:u64,pub temp:u64,pub ty:str,pub trace:str,pub error:Option<ClosedEffectError>=.None}
+@derive(std.Json)
 pub struct ClosedEffectTerm {
     pub block:u64,pub kind:str,pub site:ClosedEffectSite
     pub last_op:Option<u64>=.None,pub last_site:Option<ClosedEffectSite>=.None
