@@ -11,6 +11,9 @@ This is a native executable written in Blood 0.0.28. It generates Rust itself.
 It does not invoke the Python converter, reparse Blood text with a second
 grammar, or silently copy a previously generated Rust file.
 
+For executable-level conformance, use the [Switchblade oracle](compare/README.md)
+and the [standalone Blood corpus](corpus/README.md).
+
 ## Input and boundaries
 
 The pinned Blood compiler supplies two independently versioned projections:

@@ -1,0 +1,4 @@
+# Literal whitespace and line endings are part of the test data.
+**/cases/**/args -text -whitespace
+**/cases/**/in/** -text -whitespace
+**/cases/**/expected/** -text -whitespace

@@ -1,0 +1,5 @@
+Package {
+    name: "corpus-airlock"
+    entry: "corpus_airlock.main"
+    caps: [.Env, .Stdio]
+}

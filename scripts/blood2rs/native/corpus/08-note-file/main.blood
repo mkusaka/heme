@@ -1,0 +1,50 @@
+// Render a note from a text file, writing a separate output artifact.
+namespace corpus_note_file
+
+// Discard blank lines but keep the original order of all remaining lines.
+// Numbering therefore describes the output, not the source offsets.
+priv fn numbered(text: str) -> (Vec<u8>, u64) {
+    let lines = std.text.split(text, "\n")
+    let out = std.bytes.Bytes.new()
+    let count: u64 = 0
+    for i in 0..lines.len() {
+        let line = std.text.trim(lines[i])
+        if line.len() == 0 { continue }
+        count = count + 1
+        let rendered = "$count. $line\n"
+        out.push_str(rendered)
+    }
+    (out.into_vec(), count)
+}
+
+priv fn copy_file(src: str, dst: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if src == dst {
+        std.sys.Stdio.eprintln("refusing to overwrite input")
+        return 2
+    }
+    let text = std.sys.Fs.read_text(src) ?? {
+        std.sys.Stdio.eprintln("cannot read: $src")
+        return 3
+    }
+    let (out, count) = numbered(text)
+    // Preserve the caller's path in any write failure diagnostic.
+    try {
+        std.sys.Fs.write(dst, out)?
+    } catch {
+        _ => {
+            std.sys.Stdio.eprintln("cannot write: $dst")
+            return 4
+        },
+    }
+    std.sys.Stdio.write_out("wrote $count lines to $dst\n") ?? ()
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 2 {
+        std.sys.Stdio.eprintln("usage: note-file INPUT OUTPUT")
+        return 2
+    }
+    copy_file(args[0], args[1])
+}

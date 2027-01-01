@@ -1,0 +1,50 @@
+// A mutable ledger folds credits and charges without losing rejected entries.
+namespace corpus_ledger
+
+struct Ledger {
+    balance: u64,
+    accepted: u64,
+    rejected: u64,
+}
+
+priv fn post(mut ledger: Ledger, entry: str) -> bool {
+    let parts = std.text.split(entry, ":")
+    if parts.len() != 2 { return false }
+    // Reject before touching the ledger, including malformed amounts.
+    let amount_text = parts[1]
+    let amount = std.text.parse_u64(amount_text) ?? return false
+    if amount > 10000 { return false }
+    match parts[0] {
+        "credit" => {
+            ledger.balance = ledger.balance + amount
+            true
+        },
+        "charge" => {
+            if ledger.balance < amount { return false }
+            ledger.balance = ledger.balance - amount
+            true
+        },
+        _ => false,
+    }
+}
+
+priv fn apply(args: Vec<str>) -> Ledger needs { std.sys.Stdio } {
+    let ledger = Ledger { balance: 0, accepted: 0, rejected: 0 }
+    for i in 0..args.len() {
+        let entry = args[i]
+        if post(mut ledger, entry) {
+            ledger.accepted = ledger.accepted + 1
+            std.sys.Stdio.write_out("posted $entry -> ${ledger.balance}\n") ?? ()
+        } else {
+            ledger.rejected = ledger.rejected + 1
+            std.sys.Stdio.eprintln("rejected $entry")
+        }
+    }
+    ledger
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let ledger = apply(std.os.args())
+    std.sys.Stdio.write_out("balance=${ledger.balance} accepted=${ledger.accepted} rejected=${ledger.rejected}\n") ?? ()
+    if ledger.rejected == 0 { 0 } else { 1 }
+}

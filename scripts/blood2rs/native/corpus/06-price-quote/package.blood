@@ -1,0 +1,5 @@
+Package {
+    name: "corpus-price-quote"
+    entry: "corpus_price_quote.main"
+    caps: [.Env, .Stdio]
+}
