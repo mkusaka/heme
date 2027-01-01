@@ -77,9 +77,11 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
         for s in f.slots { rust_bir_probe_type(mut issues, mut seen, types, s.ty, site)? }
         for t in f.reg_types { rust_bir_probe_type(mut issues, mut seen, types, t, site)? }
         let work = RustBirWork { index: index.clone() }
+        let orders = compiler.RustBirAtomOrders.new()
         for block in f.blocks {
-            for inst in block.insts {
-                try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst)? } catch {
+            for i in 0..block.insts.len() {
+                let inst = block.insts[i]
+                try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst, mut orders, compiler.InstPosition { block: block.id, index: i, origin: inst.origin })? } catch {
                     reason => rust_bir_issue(mut issues, "op:${compiler.bir_op_name(inst.op)}", reason.text)
                 }
                 std.text.clear(mut scratch)

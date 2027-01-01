@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Differential test for C ABI lowering and unmodified package native sources. Run through heavy.
+# Differential test for C ABI lowering and unmodified package native sources.
 set -euo pipefail
+source "$(dirname "$0")/steps.sh"
 if (( $# != 4 )); then echo 'usage: tests_native.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2; exit 2; fi
 blood=$(realpath "$1")
 bir=$(realpath "$2")
@@ -15,7 +16,7 @@ cd "$work/case"
 git init -q
 printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
 cp -R "$std" ./std
-"$blood" build --offline --dev --db ref-db probe.main -o reference
+bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
 "$here/inventory.sh" "$bir" bir-db probe.main coverage fragment
 "$here/convert.sh" "$bir" bir-db probe.main rust
 ref_rc=0 rs_rc=0

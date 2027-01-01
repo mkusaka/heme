@@ -19,11 +19,17 @@ bir_step env BLOOD_B2R_EMIT_RUST=1 "$bir" build --offline --emit-ir --db "$db" -
 # NUL framing preserves spaces, quotes and newlines without evaluating shell text.
 manifest="$tmp/main.rs.native.json"
 jq=${JQ:-jq}
-linker=$("$jq" -er '.linker | strings' "$manifest")
-"$jq" -j '.args[] | ., "\u0000"' "$manifest" > "$tmp/link-args"
+"$jq" -j '
+    def arg: if (type == "string") and (index("\u0000") == null) then ., "\u0000"
+             else error("invalid native link argument") end;
+    (.linker | arg), (.args[] | arg)
+' "$manifest" > "$tmp/link-args"
 link_flags=()
-if [[ -n $linker ]]; then link_flags+=(-C "linker=$linker"); fi
-while IFS= read -r -d '' arg; do link_flags+=(-C "link-arg=$arg"); done < "$tmp/link-args"
+{
+    IFS= read -r -d '' linker
+    if [[ -n $linker ]]; then link_flags+=(-C "linker=$linker"); fi
+    while IFS= read -r -d '' arg; do link_flags+=(-C "link-arg=$arg"); done
+} < "$tmp/link-args"
 here=$(cd "$(dirname "$0")" && pwd)
 bir_step "$here/build_rt.sh" "$tmp/libblood_bir_rt.rlib"
 bir_step "${RUSTC:-rustc}" --crate-name blood_program --edition=2024 -D unsafe-code \

@@ -153,7 +153,7 @@ priv fn rust_bir_place(place: compiler.BirPlace, site: str) -> u32 fails { HostR
     place.root
 }
 
-priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst) fails { HostRefusal } {
+priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition) fails { HostRefusal } {
     let site = rust_bir_site(u, inst.origin)
     let lu = prog.units[u.row].unit
     let types = lu.unit.types
@@ -216,6 +216,11 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
             (dst, code)
         }
         .CCall => { rust_bir_c_call(mut out, prog.target, types, f, u, inst)?; return }
+        .AtomicLoad | .AtomicStore | .AtomicRmw | .AtomicFence => {
+            let (order, _) = orders.resolve(f, at, inst.op)
+            rust_bir_atomic(mut out, inst, order, types, f, site)?
+            return
+        }
         _ => { rust_bir_host(mut out, inst.op, prog.target, types, f, site)?; return }
     }
     out.push("            r$dst = Some($code);\n")
@@ -246,11 +251,13 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     }
     for i in 0..f.params.len() { out.push("    s${f.params[i].slot} = Some(a$i);\n") }
     out.push("    let mut bb = 0u32;\n    loop { match bb {\n")
+    let orders = compiler.RustBirAtomOrders.new()
     for b in f.blocks {
         out.push("        ${b.id} => { // ${rust_bir_quote(b.label)}\n")
-        for inst in b.insts {
+        for i in 0..b.insts.len() {
+            let inst = b.insts[i]
             if inst.origin is .Some { out.push("            // ${rust_bir_quote(rust_bir_site(u, inst.origin))}\n") }
-            rust_bir_emit_inst(mut out, mut work, prog, f, u, inst)?
+            rust_bir_emit_inst(mut out, mut work, prog, f, u, inst, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
         }
         match b.term {
             .Jump { target } => out.push("            bb = $target;\n")
