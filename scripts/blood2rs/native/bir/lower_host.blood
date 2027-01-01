@@ -13,9 +13,9 @@ priv fn rust_bir_host_inst(mut out: str, target: str, types: Vec<compiler.BirTyp
     let site = rust_bir_site(u, inst.origin)
     let op = inst.op
     if op is .CCall { rust_bir_c_call(mut out, target, types, f, u, inst, places)?; return true }
-    if op is .AtomicLoad | .AtomicStore | .AtomicRmw | .AtomicFence {
+    if op is .AtomicAddr | .AtomicLoad | .AtomicStore | .AtomicRmw | .AtomicFence {
         let (order, _) = orders.resolve(f, at, op)
-        rust_bir_atomic(mut out, inst, order, types, f, site)?
+        rust_bir_atomic(mut out, inst, order, types, f, site, places)?
         return true
     }
     let (dst, code): (Option<u32>, str) = match op {
@@ -33,6 +33,11 @@ priv fn rust_bir_host_inst(mut out: str, target: str, types: Vec<compiler.BirTyp
         .RtAtomicLoadU64 { dst, base, off } => (.Some(dst), "rt::memory::atomic_load_u64(${rust_bir_reg(base)}, ${rust_bir_reg(off)})")
         .RtAtomicStoreU64 { base, off, val } => (.None, "rt::memory::atomic_store_u64(${rust_bir_reg(base)}, ${rust_bir_reg(off)}, ${rust_bir_reg(val)})")
         .RtAtomicAddI64 { dst, base, off, delta } => (.Some(dst), "rt::memory::atomic_add_i64(${rust_bir_reg(base)}, ${rust_bir_reg(off)}, ${rust_bir_reg(delta)})")
+        .RtBufFromParts { dst, data, len, cap, .. } =>
+            (.Some(dst), "rt::memory::views::buf_from_parts(${rust_bir_reg(data)}, ${rust_bir_reg(len)}, ${rust_bir_reg(cap)}, ${compiler.CAP_LIMIT}u64, ${compiler.RT_BUF_GUARD_BYTES}u64)")
+        .RtStrFromParts { dst, data, len, owner } =>
+            (.Some(dst), "rt::memory::views::str_from_parts(${rust_bir_reg(data)}, ${rust_bir_reg(len)}, ${rust_bir_reg(owner)}, ${std.rt.SSO_CEIL}u64, ${compiler.CAP_LIMIT}u64)")
+        .RtSlicePtr { dst, src } => (.Some(dst), "${rust_bir_reg(src)}.data.expose_address()")
         .VolatileLoad { dst, addr, width } => {
             let word = rust_bir_atom_word(width)
             let ty = rust_bir_type(types, f.reg_types[dst.to_u64()], site)?

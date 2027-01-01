@@ -12,10 +12,13 @@ priv fn rust_bir_atomic_rmw(op: compiler.AtomRmwOp) -> str {
     "rt::atomic::Rmw::$name"
 }
 
-priv fn rust_bir_atomic_addr(target: compiler.AtomTarget, site: str) -> str fails { HostRefusal } {
+priv fn rust_bir_atomic_addr(target: compiler.AtomTarget, places: RustBirPlaceCtx) -> str fails { HostRefusal } {
     match target {
         .Addr { addr } => rust_bir_reg(addr)
-        .Place => fail HostRefusal { text: "$site: atomic place requires a typed place address" }
+        .Place { place } => {
+            let (ptr, _) = rust_bir_place(places, place)?
+            "$ptr.expose_address()"
+        }
     }
 }
 
@@ -25,24 +28,31 @@ priv fn rust_bir_atomic_result(value: str, dst: u32, types: Vec<compiler.BirType
     "$value as ${rust_bir_type(types, id, site)?}"
 }
 
-priv fn rust_bir_atomic(mut out: str, inst: compiler.BirInst, order: u64, types: Vec<compiler.BirTypeNode>, f: compiler.BirFunction, site: str) fails { HostRefusal } {
+priv fn rust_bir_atomic(mut out: str, inst: compiler.BirInst, order: u64, types: Vec<compiler.BirTypeNode>, f: compiler.BirFunction, site: str, places: RustBirPlaceCtx) fails { HostRefusal } {
     match inst.op {
+        .AtomicAddr { dst, place } => {
+            let (ptr, _) = rust_bir_place(places, place)?
+            rust_bir_host_set(mut out, dst, "$ptr.expose_address()")
+        }
         .AtomicLoad { dst, target, width, .. } => {
+            if target is .Place { place } && place.projections.len() == 0 && types[f.slots[place.root.to_u64()].ty.to_u64()] is .Struct {
+                fail HostRefusal { text: "$site: AtomicLoad of a whole record requires TLS sentinel layout classification" }
+            }
             let w = rust_bir_atom_word(width)
-            let addr = rust_bir_atomic_addr(target, site)?
+            let addr = rust_bir_atomic_addr(target, places)?
             let o = rust_bir_atomic_order(if order == 0 || order == 1 { order } else { 4u64 })
             let value = "rt::atomic::word_$w::load($addr, $o)"
             rust_bir_host_set(mut out, dst, rust_bir_atomic_result(value, dst, types, f, site)?)
         }
         .AtomicStore { target, val, width, .. } => {
             let w = rust_bir_atom_word(width)
-            let addr = rust_bir_atomic_addr(target, site)?
+            let addr = rust_bir_atomic_addr(target, places)?
             let o = rust_bir_atomic_order(if order == 0 || order == 2 { order } else { 4u64 })
             out.push("            rt::atomic::word_$w::store($addr, ${rust_bir_reg(val)} as $w, $o);\n")
         }
         .AtomicRmw { dst, target, val, width, op, .. } => {
             let w = rust_bir_atom_word(width)
-            let addr = rust_bir_atomic_addr(target, site)?
+            let addr = rust_bir_atomic_addr(target, places)?
             let o = rust_bir_atomic_order(order)
             let value = "rt::atomic::word_$w::rmw($addr, ${rust_bir_reg(val)} as $w, ${rust_bir_atomic_rmw(op)}, $o)"
             rust_bir_host_set(mut out, dst, rust_bir_atomic_result(value, dst, types, f, site)?)
