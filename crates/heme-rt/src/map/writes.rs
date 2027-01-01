@@ -465,6 +465,22 @@ impl<K, V> Map<K, V> {
     {
         let _ = Map::<K, V>::put(self, k, v);
     }
+
+    /// Replace in place by a borrowed key, materializing an owned key only on
+    /// a miss. Returns whether a new entry was inserted.
+    pub fn insert_borrowed<Q>(&mut self, key: &Q, value: V) -> bool
+    where
+        K: Borrow<Q> + PartialEq + Hash,
+        Q: ?Sized + PartialEq + Hash + ToOwned<Owned = K>,
+    {
+        if let Some(index) = self.index_of_opt(key) {
+            self.values[index as usize] = value;
+            false
+        } else {
+            self.insert(key.to_owned(), value);
+            true
+        }
+    }
 }
 
 impl<V> Map<Str, V> {

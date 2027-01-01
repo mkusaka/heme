@@ -6,8 +6,8 @@ namespace heme_b2r_native
 priv fn native_collection_head(raw:str) -> Option<str> {
     match raw {
         "buf" | "std.Vec" => .Some("Vec")
-        "std.Map" => .Some("::heme_rt::Map")
-        "std.Set" => .Some("::heme_rt::Set")
+        "std.Map" => .Some("::heme_rt::map::Map")
+        "std.Set" => .Some("::heme_rt::map::Set")
         _ => .None
     }
 }
@@ -34,7 +34,7 @@ priv fn generic_type_head(raw:str) -> Option<NativeGenericHead> {
     .Some(NativeGenericHead{rust:head.clone(),prefix:off+1,arity:generic_arity(head)})
 }
 
-priv fn generic_arity(head:str) -> u64 {if head=="::heme_rt::Map" || head=="Result" {2u64}else{1u64}}
+priv fn generic_arity(head:str) -> u64 {if head=="::heme_rt::map::Map" || head=="Result" {2u64}else{1u64}}
 
 priv fn generic_type_render(g:NativeGenericHead,parts:Vec<str>) -> Option<str> {
     if parts.len()!=g.arity {return .None}

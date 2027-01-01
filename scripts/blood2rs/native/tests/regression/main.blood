@@ -35,8 +35,10 @@ fn dispatch(args: Vec<str>) -> u8 needs {std.sys.Stdio,std.sys.Fs,std.sys.Proces
             refusal_suite(args[1],args[2],args[3],args[4],args[5])?
         } else if args.len()==6 && args[0]=="--scopes" {
             scope_suite(args[1],args[2],args[3],args[4],args[5])?
+        } else if args.len()==7 && args[0]=="--corpus" {
+            corpus_suite(args[1],args[2],args[3],args[4],args[5],args[6])?
         } else {
-            fail problem("usage: regression --refusals NATIVE V5 DATA ORIGINAL_WORKSPACE RESULTS | --smoke NATIVE BLOOD RUSTC WORK | --scopes NATIVE RUSTC RUNTIME DATA RESULTS")
+            fail problem("usage: regression --refusals NATIVE V5 DATA ORIGINAL_WORKSPACE RESULTS | --smoke NATIVE BLOOD RUSTC WORK | --scopes NATIVE RUSTC RUNTIME DATA RESULTS | --corpus NATIVE RUSTC RUNTIME DATA CORPUS RESULTS")
         }
     }
     match result {
