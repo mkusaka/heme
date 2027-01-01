@@ -1,0 +1,89 @@
+/// Locked packages are resolved by the pinned compiler in a private cache.
+/// Its virtual source path and the facts reader's physical copy must agree.
+namespace heme_b2r_native
+
+@derive(std.Json)
+priv struct FrozenPackage {name:str,hash:str}
+@derive(std.Json)
+priv struct FrozenPackages {ok:bool,command:str,frozen:bool,count:u64,deps:Vec<FrozenPackage>}
+
+priv fn convert_package_cache() -> str needs {std.sys.Env} fails {ConvertFault} {
+    if std.sys.Env.var_non_empty("BLOOD2RS_PKG_CACHE") is .Some(path) {return path.clone()}
+    if std.sys.Env.var_non_empty("BLOOD_PKG_CACHE") is .Some(path) {return path.clone()}
+    if std.sys.Env.var_non_empty("BLOOD_CACHE_DIR") is .Some(path) {return "$path/v1/pkgs"}
+    if std.sys.Env.var_non_empty("XDG_CACHE_HOME") is .Some(path) {return "$path/blood/v1/pkgs"}
+    let home=std.sys.Env.var_non_empty("HOME") ?? fail convert_fault("set BLOOD2RS_PKG_CACHE to the existing Blood package cache")
+    "$home/.cache/blood/v1/pkgs"
+}
+
+/// Establish a real checkout boundary so Blood can verify that both
+/// cache directories are outside it, even under a user's enclosing checkout.
+priv fn convert_checkout_boundary(workspace:str) needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+    let git=convert_tool("BLOOD2RS_GIT","git")?
+    let env:Vec<str>=["GIT_CONFIG_NOSYSTEM=1","GIT_CONFIG_GLOBAL=/dev/null","GIT_CONFIG_COUNT=0"]
+    for (key,value) in std.sys.Env.vars() {
+        if !key.starts_with("GIT_") {env.push("$key=$value")}
+    }
+    let _=convert_child(git,workspace,["--git-dir=$workspace/.git","--work-tree=$workspace","init","--quiet","--template="],.Some(env))?
+}
+
+priv fn convert_process_env(stage:str,cache:Option<str>) -> Vec<str> needs {std.sys.Env} {
+    let env:Vec<str>=[]
+    for (key,value) in std.sys.Env.vars() {
+        if key=="BLOOD_CACHE_DIR" || key=="BLOOD_OFFLINE" || key=="BLOOD_PKG_CACHE" && cache is .Some(_) {continue}
+        env.push("$key=$value")
+    }
+    if cache is .Some(path) {env.push("BLOOD_PKG_CACHE=$path")}
+    env.push("BLOOD_OFFLINE=1")
+    env.push("BLOOD_CACHE_DIR=$stage/compiler-cache")
+    env
+}
+
+priv fn convert_locked_packages(compiler:ConvertTool,workspace:str,stage:str) -> Option<str> needs {std.sys.Fs,std.sys.Env,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
+    let lock="$workspace/package.lock"
+    if !(std.sys.Fs.exists(lock) ?? fail convert_fault("cannot inspect staged package lock")) {return .None}
+    let check=convert_hash(lock)?
+    let original=std.sys.Fs.resolve(convert_package_cache()?) ?? fail convert_fault("cannot resolve package cache")
+    let private_cache="$stage/pkg-cache"
+    if private_cache.starts_with("$original/") || original==private_cache {fail convert_fault("package cache encloses the private stage")}
+    std.sys.Fs.create_dir_mode(private_cache,448u32) ?? fail convert_fault("cannot create private package cache")
+    // Include cache provenance and native archive receipts. The official
+    // frozen resolver checks exact locks and cached trees, not directory names.
+    convert_copy_tree(original,private_cache,0u64)?
+    let env=convert_process_env(stage,.Some(private_cache.clone()))
+    let raw=convert_child(compiler,workspace,["pkg","fetch","--offline","--frozen","--json"],.Some(env))?
+    let report=(try std.json.decode<FrozenPackages>(raw)).ok() ?? fail convert_fault("invalid frozen package receipt")
+    if !report.ok || report.command!="fetch" || !report.frozen || report.count!=report.deps.len() || convert_hash(lock)?!=check {
+        fail convert_fault("frozen package resolution did not retain the staged lock")
+    }
+    let mount="$workspace/.blood/pkgs"
+    let names=Set.new<str>()
+    let hashes=Set.new<str>()
+    for dep in report.deps {
+        if dep.name=="" || !names.insert(dep.name.clone()) || !dep.hash.starts_with("blake3:") || !digest_hex(dep.hash[7u64..dep.hash.len()]) {
+            fail convert_fault("invalid locked package identity: ${dep.name}")
+        }
+        let hash=dep.hash[7u64..dep.hash.len()].clone()
+        if !hashes.insert(hash.clone()) {continue}
+        let src="$private_cache/$hash"
+        let dest="$mount/$hash"
+        let before=workspace_digest(src) ?? fail convert_fault("cannot hash locked package ${dep.name}")
+        std.sys.Fs.make_dir_all(dest) ?? fail convert_fault("cannot create locked source view for ${dep.name}")
+        convert_copy_tree(src,dest,0u64)?
+        if workspace_digest(src)!=.Some(before.clone()) || workspace_digest(dest)!=.Some(before) {
+            fail convert_fault("locked source changed during stage: ${dep.name}")
+        }
+    }
+    .Some(private_cache)
+}
+
+priv fn verify_convert_mounted_file(workspace:str,pkg_cache:Option<str>,relative:str,expected:str) needs {std.sys.Fs} fails {ConvertFault} {
+    let prefix=".blood/pkgs/"
+    if !relative.starts_with(prefix) {return}
+    let cache=pkg_cache ?? fail convert_fault("no verified package mount for $relative")
+    let suffix=relative[prefix.len()..relative.len()].clone()
+    let from=std.path.join(cache,suffix)
+    if convert_hash(from)?!=expected || convert_hash(std.path.join(workspace,relative))?!=expected {
+        fail convert_fault("physical source differs from locked package mount: $relative")
+    }
+}

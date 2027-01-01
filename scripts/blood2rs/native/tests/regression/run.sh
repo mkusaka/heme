@@ -42,9 +42,24 @@ build "$data/v5-source" "$out/v5"
 "$out/regression" --refusals "$native" "$out/v5" "$data" "$original" "$out/results"
 mkdir "$out/smoke-work"
 xz -dc "$here/data/smoke-reports.tar.xz" | tar -xf - -C "$out/smoke-work"
-for fixture in arithmetic branches; do
+for fixture in arithmetic branches equality; do
     cp "$here/smoke/$fixture/"*.blood "$out/smoke-work/$fixture/"
     git -C "$out/smoke-work/$fixture" init -q
 done
 cp "$here/smoke/driver.rs" "$out/smoke-work/"
 "$out/regression" --smoke "$native" "$blood" "$rustc" "$out/smoke-work"
+
+# The archive contains stages and reports, not generated Rust. Restore the
+# std tree of the exact compiler revision before authenticating each manifest.
+mkdir "$out/scopes"
+xz -dc "$here/data/scopes.tar.xz" | tar -xf - -C "$out/scopes"
+git --no-replace-objects -C "$blood_source" archive "$blood_rev" std > "$out/std.tar"
+for scope in spring matcher color calc; do
+    tar -xf "$out/std.tar" -C "$out/scopes/$scope/workspace"
+done
+rm "$out/std.tar"
+root=$(cd "$here/../../../../.." && pwd -P)
+cargo=$(dirname "$rustc")/cargo
+RUSTC="$rustc" "$cargo" build --locked --manifest-path "$root/Cargo.toml" \
+    --target-dir "$out/runtime" -p heme-rt -p heme-math
+"$out/regression" --scopes "$native" "$rustc" "$out/runtime/debug" "$out/scopes" "$out/scope-results"
