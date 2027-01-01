@@ -1,0 +1,5 @@
+namespace app;
+
+test "explicit stateless local provider returns scalar" {
+    assert main() == 1u64
+}

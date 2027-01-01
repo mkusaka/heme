@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "scope": "Experimental opt-in pure local provider v5 only; not full Switchblade application conversion or general effects/host support",
+  "heme_base": "459c2bebdb0d40855aaae7d7b68ee36b74dbf796c454ae4256cc81ad6559b9c8",
+  "required_v26_source_checkpoint": "fd03956650f8f787d46beefeaf012ca0e6a50b114cb7c34c55c680f3f9cca0f5",
+  "blood_compiler_commit": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "patch": "local-provide-consumer-v5-cumulative-from-v26.patch",
+  "patch_sha256": "4cd691b4b0c4f51831e3aca3ae9b743fb0864c61bfd08fafcc0be730f51f570e",
+  "incremental_v5_from_verified_v4_sha256": "cb4bb4a2ab3f629fa1002a54d931a5f8b54b9a1029d07c73b66186067df67a89",
+  "actual_patch_apply_check_and_all_ten_exact_postimages": true,
+  "files": {
+    "scripts/blood2rs/native/LOCAL_PROVIDE.md": {
+      "preimage_sha256": null,
+      "postimage_sha256": "c6ca6bc4a0c211bf9acb56f332314e2910dc1c824a86d178dc09ee418184566f",
+      "official_actual_compiled_source": false
+    },
+    "scripts/blood2rs/native/emit.blood": {
+      "preimage_sha256": "6bed6c7e179e9fb3a16ac695eaa4fcdacc432df8c501880ebb9502ce55302e67",
+      "postimage_sha256": "571d81b3b6323c201b790d2422afc7d548073ed80619fc6397cb180ae96284ca",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/local_provide.blood": {
+      "preimage_sha256": null,
+      "postimage_sha256": "febb9f01e60444f83ac0b1b5d226d95bd8f43095f26215a069b1d3060dda1962",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/local_provide_tests.blood": {
+      "preimage_sha256": null,
+      "postimage_sha256": "3d471b6881a9c64b28910671c1d953a3a492de211ec92b10b5f0ac3fb3cfb239",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/main.blood": {
+      "preimage_sha256": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+      "postimage_sha256": "449513649a86da3d5e7dc98ca3b0933f2e2bad2d4779e42dd69da1dd75dfa0d2",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/package.blood": {
+      "preimage_sha256": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+      "postimage_sha256": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/scalar_std.blood": {
+      "preimage_sha256": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+      "postimage_sha256": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/semantics.blood": {
+      "preimage_sha256": "38a411f01c4a1cda9f4be518b8a9ca2ee59a6145927202f7979b33135457f533",
+      "postimage_sha256": "38a411f01c4a1cda9f4be518b8a9ca2ee59a6145927202f7979b33135457f533",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/wire.blood": {
+      "preimage_sha256": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+      "postimage_sha256": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/workspace_input.blood": {
+      "preimage_sha256": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54",
+      "postimage_sha256": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54",
+      "official_actual_compiled_source": true
+    }
+  },
+  "actual_check": {
+    "defs": 449,
+    "diagnostics": 0,
+    "raw_sha256": "f53f14b47ec4dcc1c0afd086ec8f4c92d0ee1c2f864ce63b2e83f680c35f7406"
+  },
+  "actual_native": {
+    "elf_sha256": "0f0a7a582be7e6cf4e597d358c91ec2a4aaeb6dfa135230da9cea7f95ced1bbf",
+    "targeted_replay_tests_executed_passed": 6,
+    "cached": 0,
+    "raw_sha256": "b8833eaf54b2875cda4c1086416620d88aa1ce9d3002efadcf845a3741755c66",
+    "old_missing_checked_layer_remains_refusal": true
+  },
+  "actual_source_scope": {
+    "workspace_sha256": "6f0ede81be53a915e7579d74922f970bce6c886eb6fb78e3bd4c932f2d5b8b7e",
+    "source_file_count": 685,
+    "global_link_products": 462,
+    "selected_root_direct_call_products": 2,
+    "global_other_not_in_root_direct_call_cone": 460,
+    "not_unused_runtime_claim": true,
+    "actual_independent_gate_sha256": "ac3b32e71ec1d1ae36c1a42874a26bf85cdd0e2585cc072a5dfbe37a99eb58be",
+    "actual_old_v4_refusal_sha256": "b3d5c7d985b078811bf2ec35c1f931568e3bb809f8417beb233b2e1e79dc5737"
+  },
+  "actual_unedited_rust": {
+    "root_module_sha256": "e0ef0d8cc2deb60c4de087eb5ac21976c928ec642681a063288559e6d81c5888",
+    "authored_tests_module_sha256": "0cbc3a635e0f2c0d2a506f25ab63b0bac6a7abca1b4ccac44faa2b22b808f290",
+    "exact_root_prefix_bytes": 384,
+    "actual_emitted_declarations": 4,
+    "handwritten_harness_used": false
+  },
+  "actual_paired": {
+    "original_source_path": "app/provide_tests.blood",
+    "canonical": "app.explicit stateless local provider returns scalar",
+    "blood_defid": "7:3",
+    "listed_tier": "",
+    "actual_executed_blood_tier": "Pure",
+    "actual_original_blood_passed": 1,
+    "actual_original_blood_cached": 0,
+    "actual_rust_test": "b2r_test_3",
+    "actual_rust_passed": 1,
+    "actual_rust_raw_sha256": "c32eced2c5a111a8bf7a17919aec8d662b0b2ad2599daefa074a4edfe38320d4",
+    "actual_blood_raw_sha256": "668fc6048b14b9f6edc2138b4d09cace7a686db71cd3d397d92c5f24eb0adaf4",
+    "actual_list_raw_sha256": "5de59212af446d1513fe1b620bf80e525dfffc98b76442f2fa3fe0148f0a87c2",
+    "actual_static_test_audit_sha256": "2fb43cf58510f94b7f6b17a9c0b18b0023c74ec9ada257ff48d957be2c31f6fc",
+    "prior_actual_list_operand_refusal_receipt_sha256": "70a06aa4a51f474a455acac340f7daac54205e7898eef3f0f81bc4d7d004cb59",
+    "final_pair_receipt_sha256": "227934b20cbbd2725a7b986201668447dc5c2354f03b81fd661298c62b693462",
+    "original_source_tools_generated_bytes_unchanged": true,
+    "original_assertion_service_retained": true,
+    "full_runner_effects_claimed": false
+  }
+}

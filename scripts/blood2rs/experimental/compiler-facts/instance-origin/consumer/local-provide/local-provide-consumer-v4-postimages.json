@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "purpose": "Experimental opt-in native lexical local provider lowering candidate; not complete application conversion",
+  "upstream_blood_commit": "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+  "base_heme_branch_commit": "459c2bebdb0d40855aaae7d7b68ee36b74dbf796c454ae4256cc81ad6559b9c8",
+  "required_recovered_v26_native_source_checkpoint": "fd03956650f8f787d46beefeaf012ca0e6a50b114cb7c34c55c680f3f9cca0f5",
+  "required_v26_baseline_elf_sha256": "8139b00983c3cabf566942ce6a3f831542e38226ee02e18d0f9258a87e6661da",
+  "exact_source_patch": "local-provide-consumer-typechecked-v4.patch",
+  "patch_sha256": "a1cf2b391da8a5afda78d4a0a404ae4f01c0623192a34820307cda7e6a76d08f",
+  "file_count": 10,
+  "compiled_source_count": 9,
+  "changed_files": [
+    "scripts/blood2rs/native/emit.blood",
+    "scripts/blood2rs/native/local_provide.blood",
+    "scripts/blood2rs/native/local_provide_tests.blood",
+    "scripts/blood2rs/native/main.blood",
+    "scripts/blood2rs/native/LOCAL_PROVIDE.md"
+  ],
+  "files": {
+    "scripts/blood2rs/native/emit.blood": {
+      "preimage_sha256": "6bed6c7e179e9fb3a16ac695eaa4fcdacc432df8c501880ebb9502ce55302e67",
+      "postimage_sha256": "571d81b3b6323c201b790d2422afc7d548073ed80619fc6397cb180ae96284ca",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/local_provide.blood": {
+      "preimage_sha256": null,
+      "postimage_sha256": "6071ace1863ae04c7b734fb03e23b72fabeb7653d62b0c56a1e99d9ecf4f9d76",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/local_provide_tests.blood": {
+      "preimage_sha256": null,
+      "postimage_sha256": "fba1c1989d9fecb1f95604c2d9bb789ba5b86f57cd8cace677844101331799bf",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/main.blood": {
+      "preimage_sha256": "67c761cab28d77770456474027e13596030f1a9f169b7573f05bb933563b27ed",
+      "postimage_sha256": "449513649a86da3d5e7dc98ca3b0933f2e2bad2d4779e42dd69da1dd75dfa0d2",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/package.blood": {
+      "preimage_sha256": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+      "postimage_sha256": "25c28b57c860345f51fc00563a5a2ec14f518b28fa918016c504100f3902515f",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/scalar_std.blood": {
+      "preimage_sha256": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+      "postimage_sha256": "fbe857fec4d1105d781f5061f5124c40056d01f48f0852d0b280b0ba446b8530",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/semantics.blood": {
+      "preimage_sha256": "38a411f01c4a1cda9f4be518b8a9ca2ee59a6145927202f7979b33135457f533",
+      "postimage_sha256": "38a411f01c4a1cda9f4be518b8a9ca2ee59a6145927202f7979b33135457f533",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/wire.blood": {
+      "preimage_sha256": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+      "postimage_sha256": "131333af5175f8489d56608d92736702432a4fc34b4d03c4403dae210fd93bd9",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/workspace_input.blood": {
+      "preimage_sha256": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54",
+      "postimage_sha256": "89e601573f63956b3755419fafc5ee5dfea22565ec6a6285d973f3fbc9d7dc54",
+      "official_actual_compiled_source": true
+    },
+    "scripts/blood2rs/native/LOCAL_PROVIDE.md": {
+      "preimage_sha256": null,
+      "postimage_sha256": "307e7ab3d6c1a79c4bbd64b08d48c67573931955a4a1b0ace0806aea80cbd4b2",
+      "official_actual_compiled_source": false,
+      "optional_documentation_only_append_sha256": "6de741e1c5cdea3bba0f0eb60f673be84464d8077e9835808809e7298a331280"
+    }
+  },
+  "actual_gate": {
+    "stock_blood_sha256": "988ce52183d0709b86602a9cc49d8a83282b25a636c196c384806868568cba10",
+    "typecheck": {
+      "exit": 0,
+      "defs": 446,
+      "diagnostics": 0,
+      "raw_sha256": "c3df7ce3cc0e4d02ed28ef30b5c17a4c92866bb1d85ab2f4aa3e1ce4bb17cb85"
+    },
+    "native_elf_sha256": "ad20024c911362d39fab0e4636fb765ebffa70f764cf08f320c90a1edcd87188",
+    "native_targeted_test_replay": {
+      "passed": 5,
+      "executed": 5,
+      "cached": 0,
+      "raw_sha256": "cd4e6fe1afc060aec8ed9b760d92294e6003a3ce0bb40879f35be9840ced7b99"
+    },
+    "previous_actual_r1_opt_in_refusal": {
+      "exit": 2,
+      "rust_written": false,
+      "diagnostic": "actual local provider checked body missing or invalid; no Rust written"
+    },
+    "actual_r3b_provider_body_and_rust_emission_at_manifest_creation": "not yet executed"
+  },
+  "patch_apply_check_passed": true,
+  "independent_exact_postimages_match": true,
+  "embedded_test_evidence_scope": "synthetic pure fixture only; no Switchblade source/output, environment paths or internal archive references embedded in changed source"
+}

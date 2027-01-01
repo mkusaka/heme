@@ -1,0 +1,23 @@
+{
+  "files": {
+    "README-r3b.md": "7102ad095df46e4378a7b9b424b41e9b84f16b6d09c4954737134e0b4d2d536d",
+    "graph_projection.py": "63b09edd5eee1cf33e3bd97a42992f13cb987e2a976640a66e1345bc468cfab3",
+    "proof_pack.py": "ed09d896539f0d40673d123853f8d00b4c54b4eec9853518f39f87cfafecf508",
+    "r3b_wire.py": "77c70496e116d3ca84cad98356b15746d0f80eb920a15d50486ac797a0b66b74",
+    "revalidate_r3b_lifted_key.py": "06341c1dded9af0bd791a1e05632ff664df3fffb955ce140a1e573c549a53522",
+    "source_review.py": "cfaf93c9dc0a99726fcdc86f0e5e3ae9d7bd772e8cd2cadcc9f38a20ac5e0a60",
+    "special_proofs.py": "d9480c5e570d7c583f6b46a686ed3115a7fdc14d7aaa02b7a6830f88ba00938b",
+    "test_additive_actual_cone.py": "9372d3962e4a73f5cbdd20ba298e76c4e7bce1ab8818b407f8318227c04247ee",
+    "test_r3b_derived_actual.py": "9acd56726ab8b324eafd45f78af2a421ac50d92aab79f17102162488e0fb21ca",
+    "test_r3b_known_prior.py": "ddb86159c893c71073c557f3253a64224ee526f4e7a4a57c5f0f57ee8a414738",
+    "test_r3b_layer_actual.py": "7c2b4782e191787799e421bcecfb25377785e1b3c37112b7507fd901106af333",
+    "test_r3b_lifted_actual.py": "bb4449b3b74c19d31ae7947b22721cf251aa358d21899d51a04d64793e1bfde9",
+    "verify_additive_original_test.py": "a578106361519e675a2946da95a6a35a043918fead175b31106210ed63a44ca7",
+    "verify_r3b_additive.py": "132ef36603fd4329f76ca40e400ecb4cc4cedbaeb2f1438a619b7b34e5f41b46",
+    "verify_r3b_report.py": "8db5002d4af7412a5d2807cba2a3cee89b8c70fe90043aea71a66a757ec5815c"
+  },
+  "frozen_prior_portable_gate_unchanged": true,
+  "no_private_paths_or_artifacts": true,
+  "schema": "portable-r3b-independent-source-v1",
+  "status": "actual_verified"
+}

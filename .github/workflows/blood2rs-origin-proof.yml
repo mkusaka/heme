@@ -27,6 +27,11 @@ jobs:
           printf '%s  %s\n' \
             f2e31c466e6e8fe9d10251a89f1138aec5fa26e9d094b980203dada6ee5765c2 compiler-origin-proof-r1.patch \
             c882661c15092a1cee8d161537ef594e6a3b30b35e7eabd5b1bdc5c9ef4de692 origin-proof-r1-source-manifest.json | sha256sum -c -
+          printf '%s  %s\n' \
+            9a2570bde73ab293277830556fc6fc72128b5374aff181e5de52da0ec1968d07 special-origins/compiler-origin-proof-r3b.patch \
+            097edc46660b807b398cd1240d38b972e11c57d1216cdcf2dca83f95a52e0cb8 special-origins/origin-proof-r3b-source-manifest.json \
+            4cd691b4b0c4f51831e3aca3ae9b743fb0864c61bfd08fafcc0be730f51f570e consumer/local-provide/local-provide-consumer-v5-cumulative-from-v26.patch \
+            2950616fc8f4b4081c068cc2ff5ae13333f6a68382b3e479be82f45d4183b8e2 consumer/local-provide/local-provide-consumer-v5-postimages-and-actual.json | sha256sum -c -
           bash -n run-origin-o2-selfbuild.sh
           python3 -B - <<'PY'
           import ast,json
@@ -38,6 +43,12 @@ jobs:
           assert hashlib.sha256(v.read_bytes()).hexdigest()=="eaf3ad8306560174f9ea1732e0e9ecc397b9d81d948e6308373fe5c79040e686"
           for name,pin in json.loads(v.read_bytes())["files"].items():
               assert hashlib.sha256((v.parent/name).read_bytes()).hexdigest()==pin
+          sv=Path("special-origins/verifier/MANIFEST.json")
+          assert hashlib.sha256(sv.read_bytes()).hexdigest()=="d3274e62374b131cbad7dae25feef49717d0285fc92ae4e608e39977028b5cb4"
+          for name,pin in json.loads(sv.read_bytes())["files"].items():
+              assert hashlib.sha256((sv.parent/name).read_bytes()).hexdigest()==pin
+          new_manifest=json.loads(Path("special-origins/origin-proof-r3b-source-manifest.json").read_text())
+          assert len(new_manifest["files"])==3223
           manifest=json.loads(Path("origin-proof-r1-source-manifest.json").read_text())
           assert len(manifest["files"])==3223
           PY
@@ -52,6 +63,11 @@ jobs:
           cd verifier
           sha256sum -c SHA256SUMS
           python3 -B -m unittest -q test_portable_origin
+      - name: Separate special-origin verifier source entrypoints
+        run: |
+          PYTHONPATH="$PWD/verifier:$PWD/variant-drop" python3 -B special-origins/verifier/verify_r3b_report.py --help >/dev/null
+          PYTHONPATH="$PWD/verifier:$PWD/variant-drop" python3 -B special-origins/verifier/revalidate_r3b_lifted_key.py --help >/dev/null
+          PYTHONPATH="$PWD/verifier:$PWD/variant-drop" python3 -B special-origins/verifier/verify_r3b_additive.py --help >/dev/null
       - name: Experimental consumer source recipe controls
         run: |
           cd consumer

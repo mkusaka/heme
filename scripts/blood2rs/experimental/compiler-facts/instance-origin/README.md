@@ -281,10 +281,20 @@ actual R1 caller evidence. It correctly refuses the actual missing
 layer-body proof and creates no Rust output at this checkpoint.
 That local-provider consumer and the subsequent special-origin producer
 are separate pending work. The [original CLI pure conversion experiment](consumer/README.md)
-has now actually generated and compiled Rust for two original pure
-functions (three declarations, two Rust tests / 46 synthetic inputs);
-the original Blood same-input tests are not yet executed.
+has actually generated and compiled Rust for four original pure
+functions: four Rust native tests / 91 synthetic inputs, including two
+original-source Blood native tests / 46 same-input paired assertions
+passed on an isolated exact verification slice. This is not an app
+conversion claim.
 
 The planner and accounting tools are experimental Python tooling, not the
 normal Blood-native conversion entry. Synthetic tests are labelled as such.
 They do not supply missing compiler proofs or emit Rust.
+
+## R3b evidence continuation
+
+See [R3b special origins](special-origins/README.md) for the later actual
+321/321 independently accepted proof rows across the same 13-file
+selection, the actual pure written-provider Rust and authored Blood/Rust
+paired fixture, and the remaining explicit static scope. The R1 results
+above are historical, not the new R3b claim.

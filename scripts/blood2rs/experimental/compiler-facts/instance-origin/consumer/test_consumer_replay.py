@@ -43,5 +43,15 @@ class ConsumerSourceControls(unittest.TestCase):
     def test_fixed_first_two_facts_pins(self):
         self.assertEqual(set(NORMALIZED),set(ALLOWED[:2]))
         self.assertTrue(all(len(x)==64 for x in NORMALIZED.values()))
-if __name__=='__main__':
-    unittest.main()
+
+class AdditionalClassifierSourceControls(unittest.TestCase):
+    def test_exact_additional_case_source(self):
+        from generate_cli_related_rust_tests import CASES_SHA as PIN, harness
+        from prepare_cli_related_probe import test_source
+        raw=(ROOT/'cli-related-cases.json').read_bytes()
+        self.assertEqual(sha(raw),PIN)
+        c=json.loads(raw)
+        self.assertEqual(harness(c).count(b'assert_eq!'),45)
+        self.assertEqual(sha(test_source(c)),'81d854b9728c5422f7ee63b5552f4b0291bbd39713801a3c568f382f9ff811b2')
+
+if __name__=='__main__':unittest.main()

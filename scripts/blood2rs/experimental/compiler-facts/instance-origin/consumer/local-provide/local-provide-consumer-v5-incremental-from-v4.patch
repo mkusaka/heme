@@ -1,0 +1,135 @@
+--- a/scripts/blood2rs/native/local_provide.blood
++++ b/scripts/blood2rs/native/local_provide.blood
+@@ -348,6 +348,66 @@
+     }
+     chosen
+ }
++/// Independent actual additive std fixture exposes extra global link roots.
++/// Validate the complete observed inventory instead of falsely equating it
++/// with this root's selected direct-call cone. Only the latter grants a
++/// narrow lexical-provider lowering plan; other rows are never promoted.
++priv fn lp_product_key(row:std.json.Value)->Option<str>{
++    let hi=jnum(row,"id_hi")??return .None
++    let lo=jnum(row,"id_lo")??return .None
++    if lp_null(row,"specialization"){return .Some("$hi:$lo:plain")}
++    let spec=jstr(row,"specialization")
++    if !lp_digest(spec){return .None}
++    .Some("$hi:$lo:$spec")
++}
++priv fn lp_full_link_inventory(doc:std.json.Value,main_row:std.json.Value,layer_row:std.json.Value)->bool{
++    let products=lp_list(doc,"link_products")??return false
++    if products.len()<2 || products.len()>65536u64{return false}
++    let main_unit=jstr(main_row,"unit_id")
++    let layer_unit=jstr(layer_row,"unit_id")
++    if !lp_digest(main_unit) || !lp_digest(layer_unit) || main_unit==layer_unit{return false}
++    let keys=Map.new<str,str>()
++    let units=Set.new<str>()
++    let selected=0u64
++    for i in 0..products.len(){
++        let row=products[i].clone()
++        let key=lp_product_key(row)??return false
++        let unit=jstr(row,"unit_id")
++        let is_selected=unit==main_unit || unit==layer_unit
++        // This first same-source pure case admits only actual source-backed
++        // symbol products and complete .Calls on the observed Linux target.
++        if jnum(row,"row_index")!=.Some(i) || keys.contains(key) || !lp_digest(unit) ||
++           !units.insert(unit.clone()) || jstr(row,"link_unit_kind")!="symbol" ||
++           !lp_digest(jstr(row,"link_unit_hash")) || jstr(row,"calls_status")!="ready" ||
++           !lp_digest(jstr(row,"calls_sha256")) || lp_bool(row,"selected_source_def")!=.Some(is_selected) ||
++           jstr(row,"source_origin")!="local" || !valid_relative(jstr(row,"source_file")) ||
++           jstr(row,"owner")=="" || jstr(row,"source_pkg")=="" || jstr(row,"source_label")==""{return false}
++        let calls=lp_get(row,"calls")??return false
++        if lp_calls_sha(calls)!=.Some(jstr(row,"calls_sha256")){return false}
++        let _=keys.insert(key,unit)
++        if is_selected{selected+=1u64}
++    }
++    if selected!=2u64{return false}
++    // Actual x86_64 Linux inventory: close_target_mask uses bit 1.
++    // Inactive platform targets may be absent; a present identity must
++    // always bind the same unit. No active edge can reference a missing row.
++    for row in products{
++        let calls=lp_list(row,"calls")??return false
++        for call in calls{
++            let key=lp_product_key(call)??return false
++            let unit=jstr(call,"unit_id")
++            let target_mask=jnum(call,"target_mask")??return false
++            if !lp_digest(unit) || target_mask==0u64 || target_mask>255u64{return false}
++            if keys.get_cloned(key) is .Some(actual){
++                if actual!=unit{return false}
++            }else{
++                if (target_mask & 1u64)!=0u64{return false}
++            }
++        }
++    }
++    true
++}
++
+ priv struct LocalCaller {
+     shape:LocalShape,hroot:std.json.Value,hs:std.json.Value,hl:std.json.Value,
+     route:std.json.Value,checked:std.json.Value,literal:std.json.Value,bits:u64
+@@ -431,6 +491,9 @@
+     if srcs.len()!=1 || jstr(srcs[0],"file")!=s.file || jstr(srcs[0],"sha256")!=s.source_sha256 ||
+        jnum(srcs[0],"bytes")!=.Some(s.source_bytes){return .None}
+     if !lp_selected(closed,s.file,hroot) || !lp_selected(closed,s.file,hl) || !lp_selected(closed,s.file,hs){return .None}
++    let defs=lp_list(closed,"selected_source_defs")??return .None
++    let observations=lp_list(closed,"instances")??return .None
++    if defs.len()!=3u64 || observations.len()!=2u64{return .None}
+     let main_row=lp_instance(closed,s.file,hroot,"")??return .None
+     let layer_row=lp_instance(closed,s.file,hl,"")??return .None
+     if jstr(layer_row,"status")!="unavailable" && jstr(layer_row,"status")!="checked_layer_op"{return .None}
+@@ -458,8 +521,11 @@
+        jstr(calls[0],"unit_id")!=jstr(layer_row,"unit_id") || jnum(calls[0],"target_mask")!=.Some(255u64) ||
+        !lp_link(closed,main_row,lp_get(cp,"calls")??return .None) ||
+        !lp_link(closed,layer_row,empty_calls){return .None}
+-    let all=lp_list(closed,"link_products")??return .None
+-    if all.len()!=2{return .None}
++    // The preceding exact cp.Calls and lp_link checks give one outgoing
++    // root->provider edge (all targets), and provider has no calls. Both
++    // actual selected rows are unique and the full unrelated inventory is
++    // retained and checked independently; no extra selected row is allowed.
++    if !lp_full_link_inventory(closed,main_row,layer_row){return .None}
+     .Some(LocalClosedCaller{caller,main_row,layer_row})
+ }
+ /// Diagnostic only: exact caller CFG and actual Link edge exist. This can
+--- a/scripts/blood2rs/native/local_provide_tests.blood
++++ b/scripts/blood2rs/native/local_provide_tests.blood
+@@ -75,3 +75,11 @@
+     assert lp_test_closed_refused("\"unit_id\":\"cd06ca1e0d0f33a238a276ea978d55a80aac9e35866aca6c45b862d96c27a22a\"","\"unit_id\":\"0000000000000000000000000000000000000000000000000000000000000000\"")
+     assert lp_test_closed_refused("\"sha256\":\"7164d0d56d8106dd1505b5a43f961eb5a66379516889d91c9f285c0363686066\"","\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\"")
+ }
++
++test "local provider global inventory identity and completeness negative controls" {
++    assert lp_test_closed_refused("\"row_index\":1","\"row_index\":0")
++    assert lp_test_closed_refused("\"selected_source_def\":true","\"selected_source_def\":false")
++    assert lp_test_closed_refused("\"calls_status\":\"ready\"","\"calls_status\":\"unavailable\"")
++    assert lp_test_closed_refused("\"link_unit_kind\":\"symbol\"","\"link_unit_kind\":\"unrecognized\"")
++    assert lp_test_closed_refused("\"target_mask\":255","\"target_mask\":0")
++}
+--- a/scripts/blood2rs/native/LOCAL_PROVIDE.md
++++ b/scripts/blood2rs/native/LOCAL_PROVIDE.md
+@@ -239,3 +239,25 @@
+ gate frozen. Any later adjustment to allow separate graph roots requires a
+ new actual additive-fixture read and exact closed root-cone/target proof,
+ with separate native tests. Do not manufacture or guess roots.
++
++## v5 separate scope-aware candidate
++
++The actual additive fixture has 685 unchanged source files (the three authored
++app sources, 681 exact pinned std files and workspace manifest). R3b actual
++closed query returned 462 unique Link rows; independent gate confirmed every
++Calls Pack SHA, exact selected app.main/app.One proof rows, and a two-product
++root direct-call cone with one all-target edge and a leaf provider. The other
++460 products are outside this exact direct-call cone, not assumed unused.
++
++Frozen v4 actually refused exit 2 and wrote no Rust on this input. This separate
++candidate validates dense complete full inventory identity, unique DefId/memo
++and UnitId, exact selected membership, actual ready Calls Pack hash and all
++active Linux target references. The old exact selected caller and checked
++literal-provider gates are unchanged. The candidate does not add unrelated
++products to the emitted subset, infer a target, or promote effectful or open
++templates. Only actual source-backed local symbol products are admitted in
++this first scope-aware case; other classes remain a refusal.
++
++This v5 source candidate still needs its own official check/native build,
++all prior and new negative controls, and actual additive emitter and original
++authored paired test receipts. No claim of success before those gates.

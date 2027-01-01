@@ -34,12 +34,18 @@ handwritten replacement. No edits to either generated Rust file were made.
 
 Rust 1.100.1, Clang 19, mold, edition 2024, opt-level 2, overflow checks on,
 one codegen unit, one test thread. The test harnesses were appended to the
-unaltered generator output. **The original Blood same-input tests were only
-prepared at this checkpoint, not executed.** This is not a paired behavioral
-equivalence claim. No whole `parse_cli` or `main` conversion claim.
+unaltered generator output. **The later exact original-source Blood comparison also passed**, on the
+separate pure verification slice described below. These are synthetic
+same-input probes of unchanged original functions, not the application
+or a full behavioral equivalence proof. No whole `parse_cli` or `main` conversion claim.
 `parse_mode_arg` still refuses the missing exact `ViewMode.parse` dependency
-outside this two-file manifest. Two further pure CLI roots also passed actual
-emission audits; those audits did not write/run Rust and are not counted above.
+outside this two-file manifest. Two further original pure roots were subsequently audited, generated
+together, and compiled/tested using the same native v26 snapshot and
+actual Normal8 facts: `switchblade.cli_is_help_flag` and
+`switchblade.cli_is_subcommand_word`. The combined, unedited generated
+Rust SHA-256 is `e7335c5219b75db29ce943ce93339682f49eedf846f7f7b1606c0a93579b3157`; actual Rust
+native tests 2/2 passed with 45 more synthetic input assertions. The
+second pair has no original Blood runtime comparison yet.
 
 ## Reproduce the exact limited consumer
 
@@ -116,7 +122,8 @@ source files are reproduced from exact Git blobs. The original app
 checkout is not modified. The synthetic tests use the same 46 inputs as
 the Rust tests. The prepared 685-file workspace SHA-256
 `9460a027c9bd12b02ebf1cedde49af36bad8e6b0bfb71c368e4c6f930786d330`
-was independently reproduced; runtime Blood proof is pending.
+was independently reproduced and actually used for the official
+stock Blood native tests.
 
 ```sh
 python3 -B prepare_cli_probe.py --switchblade "$SWITCHBLADE" --blood "$BLOOD_SRC" \
@@ -126,9 +133,72 @@ python3 -B prepare_cli_probe.py --switchblade "$SWITCHBLADE" --blood "$BLOOD_SRC
 
 This fixture is not the original application and cannot establish that
 the original application's CLI, services, or GUI have complete behavior
-parity. Use separate fresh DB/cache; first list only the two exact test names
-and require the official `TargetPure` / no-process selection before any
-actual native test run. Never run any application entrypoint here.
+parity. Use separate fresh DB/cache; first list only the two exact test names.
+The official selection-only `--list` does **not** project a tier before
+Link/case ABI resolution; the observed tier was blank. The initial
+TargetPure-only listing gate's refusal was retained, not turned into a
+fake listed tier. A separate actual R3b static `--batch` on the exact
+pure source proved the two test DefIds and original bodies, 46 typed and
+46 checked target calls, 46 actual assert operations, complete
+effect-free Access, and only the expected original nominal/pure
+string/Show/assertion references. With those exact source and selection
+proofs, the subsequently actual native run returned 2/2 uncached
+passes, no process tests, actual `Pure` tier (official tier 0,
+deterministic/no capability/no target read), and the same test IDs,
+compiler/head/target. A separate read-only postvalidation preserved the
+earlier overly narrow TargetPure-only postgate refusal and independently
+verified the actual Pure receipt. No native tests were rerun to alter
+those observations.
+
+The two original-source Blood probes and the two generated Rust probes
+therefore both passed the same exact **46 synthetic input assertions**.
+The final actual paired proof SHA-256 is
+`57fbc04c0bd27e7f5960b1cef75cb042862030d67e859dcb6925739d4c8fe222`;
+stock raw native SHA-256
+`9d8d26d369bfb50f5daa4e0904eb600c6603167014f85ce40d92322fb9bdbcb1`.
+This is not an original authored Switchblade test-suite result.
+
+The actual commands on the isolated probe, with separate fresh private
+HOME/cache/pkg-cache/DB, offline, official Blood 0.0.28, explicit local
+Clang/mold, one worker/thread and native test verifier cache disabled:
+
+```sh
+# Selection only; no --engine flag with --list.
+(cd "$PROBE_SRC" && "$BLOOD" test --offline --json --exact --db "$TEST_DB" \
+  app/cli_origin_probe_tests.blood -k "origin CLI value flag exact paired inputs" \
+  -k "origin CLI diagnostic text exact paired inputs" --list)
+# Independently validate the exact static source from the reviewed R3b reader.
+(cd "$PROBE_SRC" && "$R3B" "$PROBE_SRC" "$STATIC_DB" --batch \
+  app/cli_args.blood app/cli_origin_probe_tests.blood)
+# Only after exact list identity and the independent checked-source gate:
+(cd "$PROBE_SRC" && BLOOD_NO_VERDICT_CACHE=1 "$BLOOD" test --offline --json \
+  --exact --db "$TEST_DB" app/cli_origin_probe_tests.blood \
+  -k "origin CLI value flag exact paired inputs" \
+  -k "origin CLI diagnostic text exact paired inputs" --engine native --timeout 60)
+```
+
+Retain each actual raw receipt and clean bounded-operator result
+separately. `verify_cli_static_receipt.py` and
+`verify_cli_paired_receipts.py` are explicit-path **exact actual cohort
+replay** gates (not generic acceptance of a different run); their
+portable invocations reproduced the original accepted proof receipts
+byte-for-byte. Use their --help for the saved raw/result directory
+arguments. They check the original official source schema for tier
+semantics, exact static caller coverage, no process and actual uncached
+native results, and exact Rust test crate prefixes/cases. Never execute
+any application entrypoint here.
+
+For the additional two classifiers repeat the manifest adapter with
+`--file src/control/control_host.blood --file src/control/control_opencode.blood`
+in addition to the first two files; pass the two classifier roots
+together to `--manifest`. `cli-related-cases.json` and
+`generate_cli_related_rust_tests.py` reproduce their exact 45-input Rust
+test crate. `prepare_cli_related_probe.py` creates a separate
+source-coordinate-preserving pure original classifier verification
+slice from the pinned original Git source and the actual independent
+syntax report, reusing only the exact pinned std sources. Its source
+preparation passed; original Blood execution of this second slice
+remains separate.
 
 `test_consumer_replay.py` exercises synthetic source-recipe invariants only;
 no actual compiler or target execution is claimed by the branch CI.
