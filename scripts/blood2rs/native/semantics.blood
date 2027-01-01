@@ -80,6 +80,8 @@ pub struct SemanticIndex {
     pub headers: Map<str,HeaderReceipt> = Map.new<str,HeaderReceipt>()
     /// Actual complete closed root CFG edges; open templates are not promoted.
     pub effect_terms: Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
+    pub verified_failure_terms: Map<str,Vec<VerifiedFailureTerm>> = Map.new<str,Vec<VerifiedFailureTerm>>()
+    pub verified_local_raises: Map<str,Semantic> = Map.new<str,Semantic>()
     pub place_graphs: Map<str,NativePlaceGraph> = Map.new<str,NativePlaceGraph>()
     /// Actual closed lifetime ownership, retained only for source view returns.
     pub view_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
@@ -622,6 +624,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
             }
         }
     }
+    index_failure_terms(doc,source,src,bias,mut ix)
     true
 }
 pub fn append_semantics(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
@@ -2351,16 +2354,16 @@ pub struct ParseDirectViewSites {
     pub outer_start:u64,pub outer_end:u64,pub fallback_start:u64,pub fallback_end:u64,
     pub base_start:u64,pub base_end:u64,pub index_start:u64,pub index_end:u64,
     pub lhs_start:u64,pub lhs_end:u64,pub rhs_start:u64,pub rhs_end:u64,
-    pub owner:str,pub index_name:str,pub owner_param:u64,pub tail_default:bool
+    pub owner:str,pub index_name:str,pub owner_param:u64,pub tail_default:bool,pub diverges:bool
 }
-priv fn direct_text_value(ix:SemanticIndex,file:str,who:str,body:str,start:u64,end:u64,ty:str) -> Option<Semantic> {
+priv fn direct_text_value(ix:SemanticIndex,file:str,who:str,body:str,start:u64,end:u64,ty:str,expected:str="") -> Option<Semantic> {
     let rows=ix.rows.get_view(start) ?? return .None
     let out:Option<Semantic>=.None
     for r in rows {
         if r.file!=file || r.caller!=who || r.body!=body || r.end!=end ||
            r.phase!="typed" || r.kind!="expression_value" || r.status!="exact" {continue}
         if out is .Some(_) || r.ty!=ty || r.expr_id is .None || r.value_id is .None ||
-           r.value_body!=.Some(0u64) || r.expected_ty!="" && r.expected_ty!=ty {return .None}
+           r.value_body!=.Some(0u64) || r.expected_ty!="" && r.expected_ty!=ty && r.expected_ty!=expected {return .None}
         out=.Some(r.clone())
     }
     out
@@ -2715,10 +2718,15 @@ priv fn load_template_effects(item:std.json.Value,file:str,who:str,src:str,bias:
 
 /// Closed root effect receipts from the actual additive compiler graph.
 /// No synthetic route, no open template masquerading as checked Access.
+@derive(std.Json)
 pub struct ClosedEffectSite {pub id:Option<u64>=.None,pub start:Option<u64>=.None,pub end:Option<u64>=.None}
+@derive(std.Json)
 pub struct ClosedEffectError {pub name:str="",pub slots:Vec<u64>=[],pub forwarded:bool}
+@derive(std.Json)
 pub struct ClosedEffectCatch {pub row:u64,pub error:ClosedEffectError,pub to:u64,pub temp:u64,pub ty:str}
+@derive(std.Json)
 pub struct ClosedEffectRaise {pub row:u64,pub temp:u64,pub ty:str,pub trace:str,pub error:Option<ClosedEffectError>=.None}
+@derive(std.Json)
 pub struct ClosedEffectTerm {
     pub block:u64,pub kind:str,pub site:ClosedEffectSite
     pub last_op:Option<u64>=.None,pub last_site:Option<ClosedEffectSite>=.None

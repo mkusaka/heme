@@ -1,0 +1,246 @@
+/// Lexical Rust block labels are handlers: unlike closures they preserve
+/// the enclosing Blood return and loop control targets.
+namespace heme_b2r_native
+
+priv struct FailureScope {label:str,name:str,errors:Vec<str>=[]}
+priv struct FailureRegion {scope:FailureScope,code:str}
+
+priv fn effect_loop_label(s:State,e:heme_b2r_wire.ExprRow) -> str {
+    for child in s.source.expressions {
+        if child.start<e.start || child.end>e.end {continue}
+        if child.kind=="try" || child.kind=="tryresult" {return "'b2r_loop_${e.id}__"}
+    }
+    ""
+}
+priv fn loop_label_prefix(label:str) -> str {if label=="" {""}else{"$label: "}}
+priv fn control_target(label:str) -> str {if label=="" {""}else{" $label"}}
+
+priv fn source_failure_pattern(s:State,f:Fallible,rows:Vec<str>,error:str,binder:str) -> Option<str> {
+    if f.runtime_sum {
+        if error=="std.Malformed" {return .Some("::heme_rt::OneOf2::A($binder)")}
+        if error=="std.Overflow" {return .Some("::heme_rt::OneOf2::B($binder)")}
+        return .None
+    }
+    failure_variant(failure_sum_name(s),rows,error,binder)
+}
+
+/// Every raising expression exits the nearest lexical handler, or the
+/// declaration when there is no handler. A scope sum has one payload per
+/// concrete checked error type, regardless of where the error originated.
+priv fn escape_failure(mut s:State,raw:str,value:str) -> Option<str> {
+    if s.failure_scopes.len()!=0 {
+        let i=s.failure_scopes.len()-1u64
+        let scope=s.failure_scopes[i].clone()
+        let found:Option<u64>=.None
+        for j in 0..scope.errors.len() {if scope.errors[j]==raw {found=.Some(j);break}}
+        let variant=found ?? scope.errors.len()
+        if found is .None {
+            let _=failure_set_type(mut s,[raw.clone()]) ?? return .None
+            scope.errors.push(raw.clone())
+            s.failure_scopes[i]=scope.clone()
+        }
+        return .Some("break ${scope.label} Err(${scope.name}::Error$variant($value))")
+    }
+    if s.abstract_capability is .Some(cap) && cap.error.name==raw {return .Some("return Err($value)")}
+    let raised=failure_variant(failure_sum_name(s),s.declared_failures,raw,value) ?? return .None
+    .Some("return Err($raised)")
+}
+
+priv fn failure_region(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,success:str,depth:u64) -> Option<FailureRegion> {
+    let i=s.failure_scopes.len()
+    let label="'b2r_try_${e.id}__"
+    let name="${failure_sum_name(s)}Scope_${e.id}__"
+    while s.rust_names.any(|n| n==name) {name.push("_")}
+    s.failure_scopes.push(FailureScope{label:label.clone(),name:name.clone()})
+    let x=s.source.expressions[e.children[0]].clone()
+    let rendered=if closed_fallible_call(s,x) is .Some(_) {lower_failure_propagation(mut s,e,x,env,depth+1)}
+        else {expr(mut s,x.id,env,success,depth+1)}
+    let scope=s.failure_scopes[i].clone()
+    s.failure_scopes.truncate(i)
+    let body=rendered ?? return .None
+    if scope.errors.len()==0 {return .None}
+    .Some(FailureRegion{scope,code:"$label: { Ok($body) }"})
+}
+
+priv fn region_error_enum(s:State,scope:FailureScope) -> str {
+    let variants:Vec<str>=[]
+    for i in 0..scope.errors.len() {variants.push("Error$i(${normalized_type(s,scope.errors[i])})")}
+    "enum ${scope.name} {${join(variants,", ")}}"
+}
+
+priv fn lower_try_block_result(mut s:State,e:heme_b2r_wire.ExprRow,boundary:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<str> {
+    let raw=constructed_enum_type(s.semantics,s.current,boundary.start,boundary.end) ?? return bad(mut s,boundary.start,boundary.end,"try block lacks checked enum constructors")
+    let option=raw.starts_with("std.Option<")
+    if !raw.ends_with(">") || !option && !raw.starts_with("std.Result<") {return .None}
+    let parts=type_parts(raw[11..raw.len()-1].clone()) ?? return .None
+    if parts.len()!=if option {1u64}else{2u64} {return .None}
+    let handled=failure_region(mut s,e,env,normalized_type(s,parts[0]),depth+1) ?? return bad(mut s,e.start,e.end,"try block lacks supported checked failure routes")
+    let def=region_error_enum(s,handled.scope)
+    if option {
+        return .Some("{ $def match ${handled.code} { Ok(b2r_value__) => Some(b2r_value__), Err(_) => None } }")
+    }
+    if handled.scope.errors!=[parts[1].clone()] {return bad(mut s,e.start,e.end,"try block result does not match its checked error type")}
+    .Some("{ $def match ${handled.code} { Ok(b2r_value__) => Ok(b2r_value__), Err(${handled.scope.name}::Error0(b2r_error__)) => Err(b2r_error__) } }")
+}
+
+/// Pin the pattern to the resolved source nominal. Unqualified ordinary
+/// binding patterns apply to each error separately, not to a type-erased
+/// Rust value. Alternatives can designate distinct errors in one source arm.
+priv fn catch_pattern_for(s:State,id:u64,raw:str) -> bool {
+    let p=s.source.patterns[id]
+    if p.kind=="or" {return p.children.any(|child| catch_pattern_for(s,child,raw))}
+    if p.kind=="wildcard" || p.kind=="name" {return true}
+    if p.kind!="variant" {return false}
+    if p.name==raw {return true}
+    if lookup_exact(s,raw) is .Some(i) {
+        let d=s.source.declarations[i]
+        if d.kind=="struct" {return p.name==d.name}
+        if d.kind=="enum" {
+            return d.variants.any(|v| p.name=="$raw.${v.name}" || p.name=="${d.name}.${v.name}" || p.name==".${v.name}")
+        }
+    }
+    false
+}
+
+priv fn catch_pattern(mut s:State,id:u64,raw:str,mut env:Vec<Binding>,depth:u64) -> Option<str> {
+    let p=s.source.patterns[id].clone()
+    if p.kind=="or" {
+        let out:Vec<str>=[]
+        let base=env.len()
+        let added:Vec<Binding>=[]
+        for child in p.children {
+            if !catch_pattern_for(s,child,raw) {continue}
+            let local=env.clone()
+            let rendered=catch_pattern(mut s,child,raw,mut local,depth+1) ?? return .None
+            if out.len()==0 {
+                for j in base..local.len() {added.push(local[j].clone())}
+            } else {
+                if local.len()!=base+added.len() {return .None}
+                for b in added {
+                    let count=0u64
+                    for j in base..local.len() {if local[j].name==b.name && local[j].ty==b.ty && local[j].mode==b.mode {count+=1u64}}
+                    if count!=1u64 {return .None}
+                }
+            }
+            out.push(rendered)
+        }
+        if out.len()==0 {return .None}
+        for b in added {env.push(b.clone())}
+        return .Some(join(out," | "))
+    }
+    let ty=normalized_type(s,raw)
+    if p.kind=="variant" && ty.starts_with("::heme_rt::made::types::") {
+        let fields:Vec<str>=[]
+        for f in p.fields {
+            let field_ty=if raw=="std.Malformed" && f.name=="at" {"u64"}else{return .None}
+            let field=ident(f.name) ?? return .None
+            let value=pattern(mut s,f.pat,field_ty,mut env,depth+1) ?? return .None
+            fields.push("$field: $value")
+        }
+        if p.rest {fields.push("..")}
+        return .Some("$ty {${join(fields,", ")}}")
+    }
+    pattern(mut s,id,ty,mut env,depth+1)
+}
+
+priv fn lower_try_catch(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str,depth:u64) -> Option<str> {
+    let ty=known_type(s,e,expected)
+    let handled=failure_region(mut s,e,env,ty,depth+1) ?? return bad(mut s,e.start,e.end,"catch lacks supported checked failure routes")
+    let output:Vec<str>=[]
+    let binder="b2r_caught_${e.id}__"
+    while env.any(|b| b.name==binder) {binder.push("_")}
+    for i in 0..handled.scope.errors.len() {
+        let raw=handled.scope.errors[i]
+        let arms:Vec<str>=[]
+        for a in e.arms {
+            if !catch_pattern_for(s,a.pat,raw) {continue}
+            let local=env.clone()
+            let p=catch_pattern(mut s,a.pat,raw,mut local,depth+1) ?? return bad(mut s,e.start,e.end,"catch pattern needs the checked error payload representation")
+            let guard=if a.guard is .Some(g) {" if ${expr(mut s,g,local,"bool",depth+1) ?? return .None}"}else{""}
+            let body=expr(mut s,a.body,local,ty,depth+1) ?? return .None
+            arms.push("$p$guard => {$body}")
+        }
+        let pass=e.pass_on && (s.failure_scopes.len()!=0 || scoped_pass_on(s,e,raw))
+        if pass && escape_failure(mut s,raw,binder) is .Some(exit) {arms.push("_ => $exit")}
+        if arms.len()==0 {return bad(mut s,e.start,e.end,"checked error has no catch arm or pass-on boundary: $raw")}
+        output.push("Err(${handled.scope.name}::Error$i($binder)) => match $binder {${join(arms,", ")}}")
+    }
+    .Some("{ ${region_error_enum(s,handled.scope)} match ${handled.code} { Ok(b2r_value__) => b2r_value__, ${join(output,", ")} } }")
+}
+
+priv fn scoped_pass_on(s:State,e:heme_b2r_wire.ExprRow,raw:str) -> bool {
+    let matches=0u64
+    for v in failure_terms(s) ?? [] {
+        if v.term.site.start!=.Some(e.start) || v.term.site.end!=.Some(e.end) {continue}
+        let r=v.term.raised ?? continue
+        if r.trace=="pass_on" && r.ty==raw {matches+=1u64}
+    }
+    matches==1u64
+}
+
+priv struct OptionLayout {full:str,empty:str,payload:str}
+priv fn option_layout(mut s:State,raw:str) -> Option<OptionLayout> {
+    if raw.starts_with("std.Option<") && raw.ends_with(">") {
+        let payload=normalized_type(s,raw[11..raw.len()-1].clone())
+        return .Some(OptionLayout{full:"Some(b2r_value__)",empty:"None",payload})
+    }
+    let id=lookup_exact(s,raw) ?? return .None
+    let d=s.source.declarations[id].clone()
+    if d.kind!="enum" || d.linear || d.generic_count!=0 || d.variants.len()!=2 || !nominal_pattern_order(s,d) {return .None}
+    let name=rust_name(s,d) ?? return .None
+    let full="";let empty="";let payload=""
+    for v in d.variants {
+        let tag=ident(v.name) ?? return .None
+        if v.fields.len()==0 {empty="$name::$tag";continue}
+        if v.fields.len()!=1 {return .None}
+        let f=v.fields[0]
+        payload=rust_ty_in(mut s,d,f.ty) ?? return .None
+        full=if tuple_variant(v) {"$name::$tag(b2r_value__)"}else{"$name::$tag {${ident(f.name) ?? return .None}: b2r_value__}"}
+    }
+    if full=="" || empty=="" {return .None}
+    enqueue(mut s,id)
+    .Some(OptionLayout{full,empty,payload})
+}
+
+priv fn lower_failure_default(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,expected:str,depth:u64) -> Option<str> {
+    let operand=s.source.expressions[e.children[0]].clone()
+    let right=e.children[1]
+    // A failing call can itself return an Option. In that case `??`
+    // defaults the failure, not a successful None.
+    let symbol=find_callee(s.semantics,s.current,operand.start,operand.end) ?? ""
+    let rows=call_failures(s.semantics,s.current,operand.start,operand.end,symbol) ?? []
+    if rows.len()==0 {
+        let found=find_type(s.semantics,s.current,operand.start,operand.end) ??
+            constructed_enum_type(s.semantics,s.current,operand.start,operand.end) ?? ""
+        let raw=found.clone()
+        while raw.starts_with("view ") {raw=raw[5..raw.len()].clone()}
+        if option_layout(mut s,raw) is .Some(layout) {
+            let ty=normalized_type(s,raw)
+            let direct=source_place(s,operand.id,0)
+            let copy=copy_ty(s,ty)
+            let borrow=borrowed_root(s,operand.id,env,0) && !copy || found!=raw || direct && !copy &&
+                !exact_read_release(s.semantics,s.current,operand.start,operand.end,found,"take") &&
+                !exact_read_release(s.semantics,s.current,e.start,e.end,found,"take")
+            let value=expr(mut s,operand.id,env,if borrow {""}else{ty.clone()},depth+1) ?? return .None
+            let branch_ty=known_type(s,e,expected)
+            let result=if branch_ty=="" {layout.payload.clone()}else{branch_ty}
+            let fallback=expr(mut s,right,env,result,depth+1) ?? return .None
+            let scrutinee=if borrow {"&($value)"}else{value.clone()}
+            let payload="b2r_value__"
+            if borrow {
+                if result.starts_with("&") {payload="b2r_value__"}
+                else if copy_ty(s,layout.payload) {payload="*b2r_value__"}
+                else {
+                    if !register_structural_clone(mut s,layout.payload,0) {return bad(mut s,operand.start,operand.end,"borrowed default payload needs a checked value clone")}
+                    s.failure_value_clones+=1u64
+                    payload="Clone::clone(b2r_value__)"
+                }
+            }
+            // A match arm is lazy and does not capture return/break/continue.
+            return .Some("match $scrutinee { ${layout.full} => $payload, ${layout.empty} => {$fallback} }")
+        }
+    }
+    let f=lowered_fallible(mut s,operand.id,env,depth+1) ?? return bad(mut s,e.start,e.end,"default operand lacks supported checked Option/failure set")
+    let fallback=expr(mut s,right,env,f.success,depth+1) ?? return .None
+    .Some("match ${f.code} { Ok(b2r_value__) => b2r_value__, Err(_) => {$fallback} }")
+}
