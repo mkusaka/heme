@@ -21,6 +21,22 @@ priv fn rust_bir_buf_read(ctx: RustBirPlaceCtx, source: compiler.BirBufRead) -> 
     }
 }
 
+/// Buffer lengths in constants are already recorded by the native baker, with
+/// source-order field paths. They are independent of the Rust carrier type.
+priv fn rust_bir_const_buf_len(prog: blood.query.ClosedBundle, work: RustBirWork, u: RustBirUnit, def: u32, fields: Vec<u64>, site: str) -> u64 fails { HostRefusal } {
+    let key = prog.units[u.row].unit.refs[def.to_u64()] ?? fail HostRefusal { text: "$site: unresolved BIR buffer constant $def" }
+    let row = work.index.consts.get_cloned(key) ?? fail HostRefusal { text: "$site: missing baked BIR buffer constant" }
+    let len: Option<u64> = .None
+    for part in prog.consts[row].slice.baked_bufs {
+        if part.fields.len() != fields.len() { continue }
+        let same = for i in 0..fields.len() { if part.fields[i] != fields[i] { break false } } else { true }
+        if !same { continue }
+        if len is .Some { fail HostRefusal { text: "$site: duplicate baked BIR buffer projection" } }
+        len = .Some(part.len)
+    }
+    len ?? fail HostRefusal { text: "$site: missing baked BIR buffer projection" }
+}
+
 priv fn rust_bir_buf_get(ctx: RustBirPlaceCtx, source: compiler.BirBufRead, index: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
     let (ptr, elem) = rust_bir_buf_read(ctx, source)?
     rust_bir_plain(ctx.types, elem, ctx.site, "buffer element load")?
