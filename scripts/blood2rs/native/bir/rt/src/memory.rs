@@ -1,4 +1,6 @@
 //! Byte-addressed operations on Blood's integer pointer words.
+#[path = "runtime_cells.rs"]
+pub mod cells;
 #[cfg(unix)]
 #[path = "host_traps.rs"]
 pub mod traps;
