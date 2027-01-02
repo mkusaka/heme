@@ -1,0 +1,16 @@
+/// A native baked image with only static string and buffer storage can be
+/// loaded into an ordinary owned aggregate. Native retain on this storage is
+/// inert; recursive cells and headerless images need a different rule.
+namespace blood.drive;
+
+priv fn rust_bir_baked_sequence_owner(prog: blood.query.ClosedBundle, work: RustBirWork, c: RustBirPlaceCtx, dst: u32, def: u32) -> bool fails { HostRefusal } {
+    if prog.const_trap is .Trapped { return false }
+    let local_ty = c.f.reg_types[dst.to_u64()]
+    if !(c.types[local_ty.to_u64()] is .Struct | .Tuple | .Array | .Enum) { return false }
+    let .Some(layouts) = work.physical else { fail HostRefusal { text: "${c.site}: missing baked aggregate layout" } }
+    let (row, ty) = rust_bir_const_row(prog, work.index, layouts, c, dst, def)?
+    let m = layouts.tables.module
+    if !layouts.own[ty.to_u64()] || compiler.type_has_rec_cell_in(m, layouts.memo, ty) { return false }
+    let .Some(native) = work.baked.get_cloned(row) else { fail HostRefusal { text: "${c.site}: no rendered native baked aggregate image" } }
+    native.expose_cells.len() == 0 && native.address_value is .None
+}
