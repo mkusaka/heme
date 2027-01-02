@@ -1,0 +1,108 @@
+/// Plan bounded lexical control flow from checked block edges.
+namespace blood.drive;
+
+// Bound both the planner and the depth of generated Rust labels.
+priv const RUST_BIR_FORWARD_LIMIT: u64 = 32u64
+
+priv struct RustBirFramePlan {
+    order: Vec<u64> = [],
+    header: Option<u32> = .None,
+    labels: u64 = 0u64,
+}
+
+priv fn rust_bir_frame_edge(mut pred: Vec<u64>, from: u32, to: u32) -> bool {
+    if to.to_u64() >= pred.len() { return false }
+    pred[to.to_u64()] |= 1u64 << from.to_u64()
+    true
+}
+
+/// An empty order means dispatch. A nonempty order has either no backedges,
+/// or a single-entry suffix whose only backedges target its loop header.
+priv fn rust_bir_frame_plan(f: compiler.BirFunction) -> RustBirFramePlan {
+    let n = f.blocks.len()
+    if n == 0u64 || n > RUST_BIR_FORWARD_LIMIT { return RustBirFramePlan {} }
+    let pred: Vec<u64> = [0u64 for _ in 0..n]
+    for i in 0..n {
+        let b = f.blocks[i]
+        if b.id.to_u64() != i { return RustBirFramePlan {} }
+        match b.term {
+            .Jump { target } => if !rust_bir_frame_edge(mut pred, b.id, target) { return RustBirFramePlan {} }
+            .Branch { then_bb, else_bb } => {
+                if !rust_bir_frame_edge(mut pred, b.id, then_bb) ||
+                    !rust_bir_frame_edge(mut pred, b.id, else_bb) { return RustBirFramePlan {} }
+            }
+            .Switch { cases, default_bb } => {
+                if !rust_bir_frame_edge(mut pred, b.id, default_bb) { return RustBirFramePlan {} }
+                for c in cases { if !rust_bir_frame_edge(mut pred, b.id, c.block) { return RustBirFramePlan {} } }
+            }
+            .Return | .Trap => {}
+            _ => return RustBirFramePlan {}
+        }
+    }
+    for i in 1..n { if pred[i] == 0u64 { return RustBirFramePlan {} } }
+    let order: Vec<u64> = []
+    let done = 0u64
+    let header: Option<u32> = .None
+    for _ in 0..n {
+        let next = n
+        for i in 0..n {
+            if (done & (1u64 << i)) == 0u64 && (pred[i] & done) == pred[i] {
+                next = i
+                break
+            }
+        }
+        if next == n {
+            if header is .Some { return RustBirFramePlan {} }
+            // The sorted prefix cannot have predecessors in the remainder.
+            // The only edge from that prefix into the loop must enter its header.
+            if done == 0u64 { next = 0u64 }
+            else {
+                for i in 0..n {
+                    if (done & (1u64 << i)) == 0u64 && (pred[i] & done) != 0u64 {
+                        if next != n { return RustBirFramePlan {} }
+                        next = i
+                    }
+                }
+            }
+            if next == n { return RustBirFramePlan {} }
+            header = .Some(next.to_u32())
+            // Removing just the suffix's incoming edges to this one block must
+            // let the remaining topological sort finish; otherwise use dispatch.
+        }
+        if order.len() == 0u64 && next != 0u64 { return RustBirFramePlan {} }
+        done |= 1u64 << next
+        order.push(next)
+    }
+    let labels = 0u64
+    let prefix = 1u64
+    for i in 1..n {
+        let id = order[i]
+        // Only earlier blocks can break here. The immediately preceding one
+        // falls through instead; edges from the loop suffix to its header continue.
+        let other = prefix ^ (1u64 << order[i - 1u64])
+        if (pred[id] & other) != 0u64 { labels |= 1u64 << id }
+        prefix |= 1u64 << id
+    }
+    RustBirFramePlan { order: move order, header, labels }
+}
+
+priv struct RustBirFrameEdge {
+    dispatch: bool,
+    next: Option<u32> = .None,
+    back: Option<u32> = .None,
+}
+
+priv fn rust_bir_frame_edges(plan: RustBirFramePlan, from: u32) -> RustBirFrameEdge {
+    let n = plan.order.len()
+    if n == 0u64 { return RustBirFrameEdge { dispatch: true } }
+    let back: Option<u32> = .None
+    for i in 0..n {
+        let id = plan.order[i].to_u32()
+        if plan.header is .Some(head) && head == id { back = .Some(head) }
+        if id == from {
+            let next: Option<u32> = if i + 1u64 < n { .Some(plan.order[i + 1u64].to_u32()) } else { .None }
+            return RustBirFrameEdge { dispatch: false, next, back }
+        }
+    }
+    RustBirFrameEdge { dispatch: true }
+}

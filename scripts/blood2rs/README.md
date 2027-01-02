@@ -1,8 +1,46 @@
 # blood2rs
 
-Translates Blood sources to Rust, one item to one item, with the comments. What has no rule stops with a message; nothing is skipped silently.
+Translates Blood sources to Rust. There are two converters here:
 
-## Native conversion and verification of a pinned external project
+| | Whole programs (`native/`, the `bir` route) | The Heme tools (`b2r.py`) |
+| --- | --- | --- |
+| Written in | Blood | Python |
+| Reads | the checked, closed program of the pinned Blood compiler | the sources |
+| Result | a Cargo project with everything the program reaches, std included | one item to one item, with the comments, for a crate that people maintain |
+| Used for | any Blood program | the 20 tools of this repository |
+
+What has no rule stops with a message and its place in the source; nothing is skipped silently.
+
+## Convert a whole program
+
+```sh
+export BLOOD2RS_BIR=/absolute/bir-toolchain/blood-bir     # built once, see below
+blood2rs convert PROJECT --entry package.main --out NEW_DIR --build
+```
+
+[native/README.md](native/README.md#convert-a-blood-project) has the setup, the options and what happens on a refusal.
+No Python takes part. The Blood sources are not changed, and the generated Rust needs no edit.
+
+State on 2027-01-02, Blood 0.0.28, Rust 1.100.1, macOS on ARM64:
+
+- The unmodified [Switchblade v0.1.25](https://github.com/anomalyco/switchblade/tree/2398cb866bc79787ecbebb255540b96c3591e1c4) converts with
+  this command, builds, links with its unmodified Objective-C, C and Metal sources, and runs: 17,369 functions.
+- It behaves like the original binary in the [10 oracle cases](native/compare/README.md), in 123 commands to its daemon, and in 84 of 86 further
+  headless cases, 76 of them compared as images. The other two show a running clock and a moving animation; they also differ between two runs of the
+  original, and the animation is equal with `--reduced-motion`. Its window was compared in demo mode only.
+- 510 of its own 3,410 tests have run as Rust so far, with the same results as in Blood. 3 more were refused.
+- The [12 programs of the corpus](native/corpus/README.md) and the fixtures in `native/bir/tests` give the same output and exit status as in Blood.
+
+Limits:
+
+- The output is not idiomatic Rust. It follows the compiler's checked program: about 270 MB of Rust for Switchblade, 31 MB as an optimized binary
+  (Blood: 14 MB). The build takes about 10 to 15 minutes and up to 30 GB of memory.
+- The generated files contain no `unsafe`, but they are as safe as Blood's own machine code, not more: the `rt` crate reads and writes memory on the
+  word of Blood's checks.
+- An optimized build takes about twice the time of the original in `--bench-json`. Searching is still about 14 times slower.
+- Not verified: Windows, Switchblade on Linux, its normal mode with real user data, and keyboard and mouse input.
+
+## Earlier route: four pinned scopes from sources and facts
 
 For the currently reviewed four Switchblade scopes, start with the
 [normal native workflow](native/stage/DIRECT_CONVERSION.md)
@@ -21,7 +59,7 @@ generated Rust byte-identical to the frozen v24/direct proof, emitted 469 origin
 and preserved 82 source allocation guards (scope executions, not unique original identities).
 See the [actual result and hash table](native/stage/DIRECT_CONVERSION.md#actual-combined-four-scope-result). Unsupported semantics refuse;
 whole application, service/Instance/effect/FFI and host equivalence remain
-unverified. Use fresh outputs outside all source and toolchain inputs.
+unverified on this route; the route above covers them. Use fresh outputs outside all source and toolchain inputs.
 A historical delivery patch ZIP is unnecessary for a current checkout.
 
 ## Optional compiler-evidence and additional scoped conversion experiments

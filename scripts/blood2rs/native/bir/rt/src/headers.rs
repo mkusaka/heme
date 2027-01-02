@@ -107,6 +107,7 @@ impl P<Str> {
             .write(len);
     }
 
+    #[inline(always)]
     pub fn borrow_text(
         self,
         sso_ceil: u64,
@@ -118,10 +119,12 @@ impl P<Str> {
         Str::from_view(view, if cap == 0 { 0 } else { borrowed_cap })
     }
 
+    #[inline(always)]
     pub fn text_parts(self, sso_ceil: u64, tag_shift: u32, len_mask: u64) -> Slice<u8> {
         self.text_parts_with_cap(sso_ceil, tag_shift, len_mask).0
     }
 
+    #[inline(always)]
     pub fn text_parts_with_cap(
         self,
         sso_ceil: u64,
@@ -199,6 +202,21 @@ impl Slice<u8> {
         }
     }
 
+    /// Compare against a checked literal without decoding a second header.
+    #[inline(always)]
+    pub fn byte_eq_literal<const N: usize>(self, literal: &[u8; N]) -> bool {
+        if self.len != N as u64 {
+            return false;
+        }
+        if N == 0 {
+            return true;
+        }
+        // SAFETY: Blood's live byte view contains exactly the checked nonzero
+        // extent, and both inputs are read-only through this comparison.
+        let bytes = unsafe { &*self.data.as_raw().cast::<[u8; N]>() };
+        bytes == literal
+    }
+
     pub fn utf8_boundary(self, index: u64) -> bool {
         index == self.len
             || (index < self.len && self.data.element(index as usize).read() & 0xc0 != 0x80)
@@ -241,6 +259,21 @@ mod tests {
             len: 24,
         };
         assert!(beyond_inline.try_pack_sso_le(0x80, CEIL).is_none());
+    }
+
+    #[test]
+    fn literal_equality_checks_extent_before_reading_bytes() {
+        let null = P::from_raw(std::ptr::null_mut());
+        assert!(Slice { data: null, len: 0 }.byte_eq_literal(b""));
+        assert!(!Slice { data: null, len: 0 }.byte_eq_literal(b"x"));
+        let input = *b"!a\0bc";
+        let view = Slice {
+            data: P::from_raw(input.as_ptr().wrapping_add(1).cast_mut()),
+            len: 4,
+        };
+        assert!(view.byte_eq_literal(b"a\0bc"));
+        assert!(!view.byte_eq_literal(b"a\0bd"));
+        assert!(!view.byte_eq_literal(b"a\0b"));
     }
 
     #[test]

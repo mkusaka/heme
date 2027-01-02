@@ -2,6 +2,10 @@
 use core::cell::Cell;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
+#[path = "deadline_state.rs"]
+mod deadline_state;
+pub use deadline_state::Deadline;
+
 macro_rules! cells {
     ($($cell:ident = $initial:expr),+ $(,)?) => {
         std::thread_local! {
@@ -11,11 +15,7 @@ macro_rules! cells {
 }
 
 cells! {
-    HEAP_ALLOCS = 0,
     HEAP_BYTES = 0,
-    HEAP_DEADLINE = u64::MAX,
-    BUFFER_COPIES = 0,
-    COPY_DEADLINE = u64::MAX,
     ACTIVE_SCOPE = 0,
     ARENA_BASE = 0,
     ARENA_WATERMARK = 0,
@@ -39,28 +39,33 @@ pub enum TlsWord {
 
 impl TlsWord {
     #[inline]
-    fn cell(self) -> &'static std::thread::LocalKey<Cell<u64>> {
+    pub fn get(self) -> u64 {
         match self {
-            Self::HeapAllocs => &HEAP_ALLOCS,
-            Self::HeapBytes => &HEAP_BYTES,
-            Self::HeapDeadline => &HEAP_DEADLINE,
-            Self::BufferCopies => &BUFFER_COPIES,
-            Self::CopyDeadline => &COPY_DEADLINE,
-            Self::ActiveScope => &ACTIVE_SCOPE,
-            Self::ArenaBase => &ARENA_BASE,
-            Self::ArenaWatermark => &ARENA_WATERMARK,
-            Self::ArenaDrops => &ARENA_DROPS,
+            Self::HeapAllocs => Deadline::Heap.get_count(),
+            Self::HeapBytes => HEAP_BYTES.get(),
+            Self::HeapDeadline => Deadline::Heap.get_limit(),
+            Self::BufferCopies => Deadline::BufferCopies.get_count(),
+            Self::CopyDeadline => Deadline::BufferCopies.get_limit(),
+            Self::ActiveScope => ACTIVE_SCOPE.get(),
+            Self::ArenaBase => ARENA_BASE.get(),
+            Self::ArenaWatermark => ARENA_WATERMARK.get(),
+            Self::ArenaDrops => ARENA_DROPS.get(),
         }
     }
 
     #[inline]
-    pub fn get(self) -> u64 {
-        self.cell().get()
-    }
-
-    #[inline]
     pub fn set(self, value: u64) {
-        self.cell().set(value);
+        match self {
+            Self::HeapAllocs => Deadline::Heap.set_count(value),
+            Self::HeapBytes => HEAP_BYTES.set(value),
+            Self::HeapDeadline => Deadline::Heap.restore(value),
+            Self::BufferCopies => Deadline::BufferCopies.set_count(value),
+            Self::CopyDeadline => Deadline::BufferCopies.restore(value),
+            Self::ActiveScope => ACTIVE_SCOPE.set(value),
+            Self::ArenaBase => ARENA_BASE.set(value),
+            Self::ArenaWatermark => ARENA_WATERMARK.set(value),
+            Self::ArenaDrops => ARENA_DROPS.set(value),
+        }
     }
 }
 
@@ -147,7 +152,40 @@ pub fn environment_address() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{ArgWord, Args, TlsWord};
+    use super::{ArgWord, Args, Deadline, TlsWord};
+
+    #[test]
+    fn budget_frame_uses_the_same_words_as_explicit_runtime_state() {
+        TlsWord::HeapAllocs.set(40);
+        TlsWord::HeapDeadline.set(70);
+        TlsWord::BufferCopies.set(u64::MAX - 2);
+        TlsWord::CopyDeadline.set(u64::MAX - 1);
+
+        let heap = Deadline::Heap.enter(20);
+        assert_eq!(heap, 70);
+        assert_eq!(TlsWord::HeapDeadline.get(), 60);
+        let nested = Deadline::Heap.enter(100);
+        assert_eq!(nested, 60);
+        assert_eq!(TlsWord::HeapDeadline.get(), 60);
+
+        let copies = Deadline::BufferCopies.enter(3);
+        assert_eq!(copies, u64::MAX - 1);
+        assert_eq!(TlsWord::CopyDeadline.get(), u64::MAX - 1);
+        let nested_copies = Deadline::BufferCopies.enter(0);
+        assert_eq!(nested_copies, u64::MAX - 1);
+        assert_eq!(TlsWord::CopyDeadline.get(), u64::MAX - 2);
+        assert_eq!(TlsWord::HeapDeadline.get(), 60);
+        Deadline::BufferCopies.restore(nested_copies);
+        assert_eq!(TlsWord::CopyDeadline.get(), u64::MAX - 1);
+        TlsWord::HeapAllocs.set(41);
+        Deadline::Heap.restore(nested);
+        assert_eq!(TlsWord::HeapDeadline.get(), 60);
+        Deadline::Heap.restore(heap);
+        Deadline::BufferCopies.restore(copies);
+        assert_eq!(TlsWord::HeapDeadline.get(), 70);
+        assert_eq!(TlsWord::HeapAllocs.get(), 41);
+        assert_eq!(TlsWord::BufferCopies.get(), u64::MAX - 2);
+    }
 
     #[test]
     fn process_args_start_zero_and_use_the_native_word_widths() {

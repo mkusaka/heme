@@ -1,0 +1,18 @@
+namespace probe;
+
+priv fn twice(x: u32) -> u32 { x * 2u32 }
+
+pub fn main() -> u8 {
+    let delta = (7u32).black_box()
+    let values = [1u32, 2u32, 3u32, 4u32, 5u32, 6u32, 7u32, 8u32]
+    provide { std.tasks.Tasks = std.tasks.PoolTasks, std.mem.Arena } {
+        if std.tasks.Tasks.width() < 2u64 { return 61u8 }
+        let named = std.tasks.par_map(values[..], twice)
+        let captured = std.tasks.par_map(values[..], |x: u32| -> u32 { x + delta })
+        if named.len() != values.len() || captured.len() != values.len() { return 62u8 }
+        for i in 0..values.len() {
+            if named[i] != twice(values[i]) || captured[i] != values[i] + delta { return 63u8 }
+        }
+        78u8
+    }
+}
