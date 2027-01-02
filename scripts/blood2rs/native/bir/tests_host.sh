@@ -52,8 +52,8 @@ run_case() {
         *) echo "$name: missing a host fixture expectation" >&2; return 1;;
     esac
     export BLOOD_CACHE_DIR="$work/.$name.cache" TMPDIR="$work/.$name.tmp"
-    export BLOOD_PKG_CACHE="$BLOOD_CACHE_DIR/packages"
-    mkdir -p "$TMPDIR" "$BLOOD_PKG_CACHE" "$work/$name/src"
+    export BLOOD_PKG_CACHE="$BLOOD_CACHE_DIR/packages" BLOOD_OBJ_CACHE="$BLOOD_CACHE_DIR/objects"
+    mkdir -p "$TMPDIR" "$BLOOD_PKG_CACHE" "$BLOOD_OBJ_CACHE" "$work/$name/src"
     cd "$work/$name"
     /usr/bin/git init -q
     case $name in
