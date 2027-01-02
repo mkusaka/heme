@@ -2,6 +2,7 @@
 # Pair the native C argv table, NUL guards, and release path.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
+source "$(dirname "$0")/native_probe_checks.sh"
 if (( $# != 4 )); then echo 'usage: tests_native_argv.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2; exit 2; fi
 blood=$(realpath "$1")
 bir=$(realpath "$2")
@@ -27,7 +28,7 @@ paired() {
     bir_step ./rust/program "$@" >rs.out 2>rs.err || rs_rc=$?
     diff -u ref.out rs.out
     diff -u ref.err rs.err
-    [[ $ref_rc == "$expected" && $rs_rc == "$ref_rc" ]]
+    bir_native_status "native argv ($# control words)" "$expected" "$ref_rc" "$rs_rc"
     printf 'native argv (%s control words): status %s and stdout/stderr match\n' "$#" "$rs_rc"
 }
 
