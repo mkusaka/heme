@@ -257,7 +257,7 @@ priv fn rust_bir_header_return(mut out: str, mut work: RustBirWork, prog: blood.
 /// whole-slot forms use the same root access if no solved row dispatches first.
 priv fn rust_bir_ownership_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
     if inst.ownership is .Some(op) {
-        if !rust_bir_emit_header_ownership(mut out, mut work, prog, c, op)? { rust_bir_emit_ownership(mut out, c, op)? }
+        if !rust_bir_emit_header_ownership(mut out, mut work, prog, c, op)? { rust_bir_linked_place_ownership(mut out, mut work, prog, c, op)? }
         return true
     }
     match inst.op {

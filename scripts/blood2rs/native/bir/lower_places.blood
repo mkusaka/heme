@@ -310,7 +310,7 @@ priv fn rust_bir_may_hold_inline_text(types: Vec<compiler.BirTypeNode>, ty: u32)
 /// A solved ownership row is the instruction, not an annotation to ignore. The native
 /// emitter selects the same row in preference to its legacy op. Loans and ends have no
 /// machine work; plain values do not need retain, clear or conditional destruction.
-priv fn rust_bir_emit_ownership(mut out: str, ctx: RustBirPlaceCtx, op: compiler.OwnershipOp) fails { HostRefusal } {
+priv fn rust_bir_emit_ownership(mut out: str, ctx: RustBirPlaceCtx, op: compiler.OwnershipOp, plans: Vec<RustBirPlaceCow>) fails { HostRefusal } {
     let types = ctx.types
     let f = ctx.f
     let site = ctx.site
@@ -345,14 +345,14 @@ priv fn rust_bir_emit_ownership(mut out: str, ctx: RustBirPlaceCtx, op: compiler
         }
         .Fill { access, src } | .Replace { access, src } => {
             let place = compiler.access_place(access)
-            let (ptr, ty) = rust_bir_place(ctx, place)?
+            let (ptr, ty) = rust_bir_place_with_cow(ctx, place, plans)?
             if src is .Acquire || op is .Replace { rust_bir_plain_place(ctx, place, ty, "fill or replace")? }
             out.push("            $ptr.write(${rust_bir_reg(compiler.operand_reg(src))});\n")
         }
         .Drop { access, .. } => {
-            // Check the projected address even for a plain value: its bounds can trap.
+            // Native walks the mutable address even for a plain projected drop.
             let place = compiler.access_place(access)
-            let (ptr, ty) = rust_bir_place(ctx, place)?
+            let (ptr, ty) = rust_bir_place_with_cow(ctx, place, plans)?
             rust_bir_plain_place(ctx, place, ty, "drop")?
             out.push("            let _ = $ptr;\n")
         }

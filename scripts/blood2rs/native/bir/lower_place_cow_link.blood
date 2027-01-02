@@ -31,6 +31,15 @@ priv fn rust_bir_linked_places_inst(mut out: str, mut work: RustBirWork, prog: b
     rust_bir_places_inst(mut out, ctx, op, plans)?
 }
 
+priv fn rust_bir_linked_place_ownership(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, op: compiler.OwnershipOp) fails { HostRefusal } {
+    let plans = match op {
+        .Fill { access, .. } | .Replace { access, .. } | .Drop { access, .. } =>
+            rust_bir_resolve_place_cow(mut work, prog, ctx, compiler.access_place(access))?
+        _ => []
+    }
+    rust_bir_emit_ownership(mut out, ctx, op, plans)?
+}
+
 priv fn rust_bir_mut_place(mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> (str, u32) fails { HostRefusal } {
     let plans = rust_bir_resolve_place_cow(mut work, prog, ctx, place)?
     rust_bir_place_with_cow(ctx, place, plans)?
