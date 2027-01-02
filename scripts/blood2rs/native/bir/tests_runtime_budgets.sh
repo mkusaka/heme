@@ -40,3 +40,4 @@ paired_budget() (
 paired_budget nested_deadlines 35 ''
 paired_budget exhausted_heap 101 'heap_budget_exceeded'
 paired_budget exhausted_copies 101 'buffer_copy_budget_exceeded'
+paired_budget exhausted_steps_before_charges 101 'step_budget_exceeded in std.rt.bir_step_before_charge'

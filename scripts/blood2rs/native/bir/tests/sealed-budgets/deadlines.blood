@@ -18,6 +18,12 @@ fn bir_zero_heap() { bir_charge_once() }
 @budget(max_buffer_copies: 0)
 fn bir_zero_copies() { bir_charge_once() }
 
+@budget(max_steps: 0, max_heap_allocs: 0, max_buffer_copies: 0, runtime: true)
+fn bir_step_before_charge() {
+    buf_heap_charge(0u64)
+    buf_copy_charge(0u64)
+}
+
 namespace std.host_probe;
 
 pub fn nested_deadlines() -> u8 {
@@ -37,5 +43,10 @@ pub fn exhausted_heap() -> u8 {
 
 pub fn exhausted_copies() -> u8 {
     std.rt.bir_zero_copies()
+    1u8
+}
+
+pub fn exhausted_steps_before_charges() -> u8 {
+    std.rt.bir_step_before_charge()
     1u8
 }
