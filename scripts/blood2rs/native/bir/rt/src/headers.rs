@@ -107,6 +107,7 @@ impl P<Str> {
             .write(len);
     }
 
+    #[inline(always)]
     pub fn borrow_text(
         self,
         sso_ceil: u64,
@@ -118,10 +119,12 @@ impl P<Str> {
         Str::from_view(view, if cap == 0 { 0 } else { borrowed_cap })
     }
 
+    #[inline(always)]
     pub fn text_parts(self, sso_ceil: u64, tag_shift: u32, len_mask: u64) -> Slice<u8> {
         self.text_parts_with_cap(sso_ceil, tag_shift, len_mask).0
     }
 
+    #[inline(always)]
     pub fn text_parts_with_cap(
         self,
         sso_ceil: u64,
