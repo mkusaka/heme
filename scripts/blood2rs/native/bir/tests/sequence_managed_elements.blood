@@ -1,0 +1,14 @@
+namespace probe;
+
+@inline(never)
+fn run(count: u64) -> u8 {
+    let b = std.buf.filled<str>(count, "short")
+    std.buf.push(mut b, "trailing")
+    std.buf.set(mut b, 0, "replacement")
+    let last = std.buf.pop(mut b)
+    let first_len = std.buf.get(b, 0).len().to_u8()
+    std.buf.truncate(mut b, 0)
+    last.len().to_u8() + first_len + b.len().to_u8()
+}
+
+pub fn main() -> u8 { run(2) }

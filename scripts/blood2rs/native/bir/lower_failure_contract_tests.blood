@@ -1,0 +1,61 @@
+/// Unit tests for rejection at the layout handoff, independent of syntax and code emission.
+namespace blood.link;
+
+priv fn test_rust_failure_frame(ok: u32) -> compiler.BirFunction {
+    let row = compiler.BirEnumDef {
+        def: 1, group: [],
+        variants: [
+            compiler.BirVariantDef { name: "Ok", fields: [compiler.BirField { name: "value", ty: ok }], field_ranges: [.None] },
+            compiler.BirVariantDef { name: "Err_1", fields: [compiler.BirField { name: "error", ty: 1 }], field_ranges: [.None] },
+        ],
+    }
+    compiler.BirFunction {
+        counted: .None, def: 0, always_inline: false, budget: .None, overflow: .None,
+        params: [], return_type: 2, slots: [], reg_types: [], blocks: [], uses_arena: false,
+        fails: .Some(move row), wired: [], needs: [], call_caps: [],
+    }
+}
+
+priv fn test_rust_failure_refs() -> Vec<Option<DefRef>> {
+    let a = blood.Hash { a: 1u64, b: 0u64, c: 0u64, d: 0u64 }
+    let b = blood.Hash { a: 2u64, ..a }
+    let c = blood.Hash { a: 3u64, ..a }
+    [.None, .Some(.Layout(layout_id_content(a))), .Some(.Layout(layout_id_content(b))), .Some(.Layout(layout_id_content(c)))]
+}
+
+priv fn test_rust_failure_types() -> Vec<compiler.BirTypeNode> {
+    [.Scalar { scalar: .U8 }, .Struct { def: 3 }, .Enum { def: 1 }, .Scalar { scalar: .U64 }, .Enum { def: 2 }]
+}
+
+test "Rust failure handoff accepts repeated canonical schemas and rejects conflicts" {
+    let builder = RustLayoutBuilder.new(Map.new())
+    let refs = test_rust_failure_refs()
+    let types = test_rust_failure_types()
+    rust_layout_failure_row(mut builder, test_rust_failure_frame(0), refs, types)?
+    rust_layout_failure_row(mut builder, test_rust_failure_frame(0), refs, types)?
+    let why = try { rust_layout_failure_row(mut builder, test_rust_failure_frame(3), refs, types)?; "" } catch { e => e.reason }
+    assert why == "contradictory checked result layouts for one linked failure row"
+}
+
+test "Rust failure handoff rejects a wrong return enum and does not reserve its schema" {
+    let builder = RustLayoutBuilder.new(Map.new())
+    let refs = test_rust_failure_refs()
+    let types = test_rust_failure_types()
+    let f = test_rust_failure_frame(3)
+    f.return_type = 4u32
+    let why = try { rust_layout_failure_row(mut builder, f, refs, types)?; "" } catch { e => e.reason }
+    assert why == "failure ABI return enum differs from the checked result row"
+    rust_layout_failure_row(mut builder, test_rust_failure_frame(0), refs, types)?
+}
+
+test "Rust failure handoff rejects missing and non-layout relocations" {
+    let builder = RustLayoutBuilder.new(Map.new())
+    let refs = test_rust_failure_refs()
+    let types = test_rust_failure_types()
+    refs[1] = .None
+    let missing = try { rust_layout_failure_row(mut builder, test_rust_failure_frame(0), refs, types)?; "" } catch { e => e.reason }
+    assert missing != ""
+    refs[1] = .Some(.Unit(unit_id_content(blood.Hash { a: 1u64, b: 0u64, c: 0u64, d: 0u64 })))
+    let wrong = try { rust_layout_failure_row(mut builder, test_rust_failure_frame(0), refs, types)?; "" } catch { e => e.reason }
+    assert wrong == "expected nominal layout ref at index 1 in direct unit build"
+}

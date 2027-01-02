@@ -85,11 +85,10 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         let seen = Set.new<u32>()
         for gap in rust_bir_fn_gaps(f) { rust_bir_issue(mut issues, "fn:$gap", site) }
         if rust_bir_value_gap(work, lu.id, f) is .Some(gap) { rust_bir_issue(mut issues, "fn:budget", "$site: $gap") }
-        try { rust_bir_emit_c_export(mut scratch, rust_bir_name(row, u.label), u, f, types, prog.target)? } catch {
+        try { rust_bir_emit_c_export(mut scratch, mut work, rust_bir_name(row, u.label), u, f, prog.target)? } catch {
             reason => rust_bir_issue(mut issues, "fn:C export ABI", reason.text)
         }
         std.text.clear(mut scratch)
-        if rust_bir_ownership_gap(work, u, f) is .Some(gap) { rust_bir_issue(mut issues, "ownership:aggregate-cleanup", "$site: $gap") }
         rust_bir_probe_type(mut issues, mut seen, work, u, types, f.return_type, site)?
         for p in f.params { rust_bir_probe_type(mut issues, mut seen, work, u, types, p.ty, site)? }
         for s in f.slots { rust_bir_probe_type(mut issues, mut seen, work, u, types, s.ty, site)? }
@@ -104,7 +103,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         for bi in 0..f.blocks.len() {
             let block = f.blocks[bi]
             try { rust_bir_header_block_entry(mut scratch, mut work, prog, frame, bi)? } catch {
-                reason => rust_bir_issue(mut issues, "ownership:sequence-cleanup", reason.text)
+                reason => rust_bir_issue(mut issues, "ownership:cleanup", reason.text)
             }
             for i in 0..block.insts.len() {
                 let inst = block.insts[i]
@@ -113,14 +112,14 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
                 }
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
                 try { rust_bir_header_inst_done(mut scratch, mut work, prog, ctx, bi, i)? } catch {
-                    reason => rust_bir_issue(mut issues, "ownership:sequence-cleanup", reason.text)
+                    reason => rust_bir_issue(mut issues, "ownership:cleanup", reason.text)
                 }
                 std.text.clear(mut scratch)
             }
             if block.term is .Return { origin, .. } {
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, origin), u, origin, layout }
-                try { rust_bir_header_return(mut scratch, mut work, prog, ctx)? } catch {
-                    reason => rust_bir_issue(mut issues, "ownership:sequence-cleanup", reason.text)
+                try { rust_bir_header_return(mut scratch, mut work, prog, ctx, .Some(bi))? } catch {
+                    reason => rust_bir_issue(mut issues, "ownership:cleanup", reason.text)
                 }
             }
             std.text.clear(mut scratch)
@@ -235,6 +234,8 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
     std.text.clear(mut work.literal_defs)
     work.baked.clear()
     std.text.clear(mut work.baked_text)
+    work.glue_live.clear()
+    std.text.clear(mut work.glue_text)
     // This is a library of closed functions, never a partial executable.
     let out = ""
     rust_bir_preamble(mut out, mut work)?
@@ -251,6 +252,7 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
     out.push(work.literal_defs)
     out.push(work.sites.defs)
     out.push(work.baked_text)
+    out.push(work.glue_text)
     let result = rust_bir_module_finish(move modules, move out, count)
     result.coverage = move coverage
     result

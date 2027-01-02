@@ -35,7 +35,7 @@ priv fn rust_bir_host_state_refs(prog: blood.query.ClosedBundle, index: RustBirI
     out
 }
 
-priv fn rust_bir_host_state(mut out: str, target: str, f: compiler.BirFunction, op: compiler.BirOp, site: str, const_u8: [(u32, u8)]) -> bool fails { HostRefusal } {
+priv fn rust_bir_host_state(mut out: str, target: str, f: compiler.BirFunction, op: compiler.BirOp, site: str, const_u8: [(u32, u8)], args_ready: bool = false) -> bool fails { HostRefusal } {
     if op is .PerfCounter { dst, counter } {
         let slot = match counter {
             .HeapAllocs => std.rt.STATE_HEAP_ALLOCS
@@ -64,6 +64,18 @@ priv fn rust_bir_host_state(mut out: str, target: str, f: compiler.BirFunction, 
             fail HostRefusal { text: "$site: $tag needs the native process environment ABI on $target" }
         }
         if op is .RtStateGet { dst, .. } { rust_bir_host_set(mut out, dst, "rt::memory::state::environment_address()") }
+        return true
+    }
+    if cell.owner is .Args {
+        if !args_ready { fail HostRefusal { text: "$site: $tag '${cell.symbol}' needs the native process-entry argument setup" } }
+        let name = if slot == std.rt.STATE_ARGC && cell.width == 4 { "Count" }
+            else if slot == std.rt.STATE_ARGV && cell.width == 0 { "Vector" }
+            else { fail HostRefusal { text: "$site: $tag '${cell.symbol}' has incompatible native argument storage" } }
+        match op {
+            .RtStateGet { dst, .. } => rust_bir_host_set(mut out, dst, "rt::memory::state::ArgWord::$name.get()")
+            .RtStateSet { val, .. } => out.push("            rt::memory::state::ArgWord::$name.set(${rust_bir_reg(val)});\n")
+            _ => ()
+        }
         return true
     }
     let word = rust_bir_tls_word(slot) ?? fail HostRefusal { text: "$site: $tag '${cell.symbol}' needs native process-entry or arena state" }
