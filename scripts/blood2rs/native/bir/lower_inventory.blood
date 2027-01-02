@@ -3,7 +3,16 @@
 namespace blood.drive;
 
 @derive(std.Json)
-priv struct RustBirBlocker { key: str, units: u64, only: u64, example: str }
+priv struct RustBirBlocker {
+    key: str
+    units: u64
+    only: u64
+    example: str
+    only_example: Option<str> = .None
+}
+
+@derive(std.Json)
+priv struct RustBirEntryIssue { key: str, example: str }
 
 @derive(std.Json)
 priv struct RustBirCoverage {
@@ -13,6 +22,7 @@ priv struct RustBirCoverage {
     local_ready: u64
     linked_ready: u64
     entry_linked_ready: bool
+    entry_body_blockers: Vec<RustBirEntryIssue>
     blockers: Vec<RustBirBlocker>
 }
 
@@ -59,6 +69,7 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
     let callers = Vec.filled<Vec<u64>>(n, [])
     let linked = Vec.filled(n, true)
     let blocked: Vec<u64> = []
+    let entry_issues: Vec<RustBirEntryIssue> = []
     let scratch = ""
     let work = RustBirWork { index: index.clone() }
     for row in 0..n {
@@ -95,6 +106,12 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
         // Probe output cannot contribute literal definitions to the generated program.
         work.literals.clear()
         std.text.clear(mut work.literal_defs)
+        if row == entry_unit {
+            for key in compiler.sorted_text(issues.keys_view()) {
+                let example = issues.get_cloned(key) ?? fail HostRefusal { text: "$site: missing BIR coverage issue" }
+                entry_issues.push(RustBirEntryIssue { key: key.clone(), example })
+            }
+        }
         if issues.len() != 0 {
             linked[row] = false
             blocked.push(row)
@@ -104,7 +121,13 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
                 let old = rows.get_cloned(key) ?? RustBirBlocker { key: key.clone(), units: 0, only: 0, example: example.clone() }
                 // Checked unit order can differ between a staged and a fresh close.
                 let chosen = if std.text.cmp(example, old.example) is .Less { example.clone() } else { old.example.clone() }
-                rows.insert(key.clone(), RustBirBlocker { key: old.key.clone(), units: old.units+1, only: old.only+only, example: move chosen })
+                let isolated = if only == 0 { old.only_example.clone() }
+                    else if old.only_example.clone() is .Some(prior) && !(std.text.cmp(example, prior) is .Less) { Option<str>.Some(prior) }
+                    else { Option<str>.Some(example.clone()) }
+                rows.insert(key.clone(), RustBirBlocker {
+                    key: old.key.clone(), units: old.units+1, only: old.only+only,
+                    example: move chosen, only_example: move isolated,
+                })
             }
         }
     }
@@ -125,7 +148,11 @@ priv fn rust_bir_survey(prog: blood.query.ClosedBundle, index: RustBirIndex, sou
     for key in compiler.sorted_text(rows.keys_view()) {
         blockers.push(rows.get_cloned(key) ?? fail HostRefusal { text: "$name: missing BIR inventory row" })
     }
-    let report = RustBirCoverage { entry: name.clone(), target: prog.target.clone(), units: n, local_ready, linked_ready: n-blocked.len(), entry_linked_ready: linked[entry_unit], blockers: move blockers }
+    let report = RustBirCoverage {
+        entry: name.clone(), target: prog.target.clone(), units: n, local_ready,
+        linked_ready: n-blocked.len(), entry_linked_ready: linked[entry_unit],
+        entry_body_blockers: move entry_issues, blockers: move blockers,
+    }
     RustBirSurvey { report: move report, linked: move linked }
 }
 
