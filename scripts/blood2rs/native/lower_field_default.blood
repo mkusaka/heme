@@ -84,6 +84,11 @@ priv fn matches_default_binding(s:State,written:str,h:HeaderReceipt) -> bool {
 /// existing runtime constructor, not code from the written call spelling.
 priv fn closed_collection_call(mut s:State,h:HeaderReceipt,result:str,argc:u64) -> Option<str> {
     if argc!=0 || h.params.len()!=0 {return .None}
+    if h.caller=="std.bytes.Bytes.new" && h.generic_count==0 {
+        let rule=bytes_view_rule(h.caller) ?? return .None
+        if rule.args.len()!=0 || h.file!=rule.file || h.result!=rule.result || result!=rule.rust_result {return .None}
+        return lower_bytes_view(h.caller,[])
+    }
     let owner=match h.caller {
         "std.Vec.new" if h.file=="std/vec.blood" => "std.Vec"
         "std.Map.new" if h.file=="std/map.blood" => "std.Map"

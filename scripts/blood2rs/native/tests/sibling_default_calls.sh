@@ -15,7 +15,7 @@ printf '%s\n' 'Workspace { toolchain: "0.0.28", members: ["app", "std"] }' > "$w
 printf '%s\n' 'Package { name: "app", version: "0.1.0" }' > "$ws/app/package.blood"
 git -C "$ws" init -q
 (cd "$ws" && "$heavy" blood test --offline --db "$work/test-db" app)
-rel=(app/sibling_default_probe.blood app/sibling_default_provider.blood)
+rel=(app/sibling_default_probe.blood app/sibling_default_provider.blood std/bytes.blood)
 "$heavy" "$facts" "$ws" "$work/facts-db" --batch "${rel[@]}" > "$work/raw.jsonl"
 for r in "${rel[@]}"; do
     name=${r##*/}
@@ -33,7 +33,8 @@ file_row() {
 manifest() {
     jq -n --arg ws "$ws" --arg wd "$(printf %s "$rows" | shasum -a 256 | cut -d ' ' -f 1)" --arg fd "$(sha "$facts")" --arg sd "$(sha "$syntax")" \
         --argjson probe "$(file_row "${rel[0]}" "$1")" --argjson provider "$(file_row "${rel[1]}" "${3:-$work/sibling_default_provider.blood.facts.json}")" \
-        '{version:1,workspace_root:$ws,workspace_sha256:$wd,exporter_sha256:$fd,semantic_exporter_sha256:$fd,syntax_exporter_sha256:$sd,files:[$probe,$provider]}' > "$2"
+        --argjson bytes "$(file_row "${rel[2]}" "$work/bytes.blood.facts.json")" \
+        '{version:1,workspace_root:$ws,workspace_sha256:$wd,exporter_sha256:$fd,semantic_exporter_sha256:$fd,syntax_exporter_sha256:$sd,files:[$probe,$provider,$bytes]}' > "$2"
 }
 original=$work/sibling_default_probe.blood.facts.json
 manifest "$original" "$work/manifest.json"
@@ -41,7 +42,7 @@ root='sibling_default_probe.a checked default can call a private namespace sibli
 (cd "$ws" && "$converter" --manifest "$work/manifest.json" "$work/generated.rs" "$root")
 "$heavy" rustc --edition=2024 --test "$work/generated.rs" -o "$work/generated-tests"
 "$work/generated-tests"
-jq -c '(.contracts[] | select(.caller=="sibling_default_probe.Label") | .values[] | select(.kind=="call") | .path.hops[0].id_lo) += 1' "$original" > "$work/contradiction.json"
+jq -c '(.contracts[] | select(.caller=="sibling_default_probe.Label") | .values[] | select(.kind=="call" and .path.hops[0].name=="sibling_default_probe.measured") | .path.hops[0].id_lo) += 1' "$original" > "$work/contradiction.json"
 manifest "$work/contradiction.json" "$work/contradiction.manifest.json"
 if (cd "$ws" && "$converter" --manifest "$work/contradiction.manifest.json" "$work/refused.rs" "$root") 2> "$work/refused.stderr"; then
     echo 'accepted a sibling call whose Contract target ID was changed' >&2
@@ -57,3 +58,11 @@ if (cd "$ws" && "$converter" --manifest "$work/wrong-width-value.manifest.json" 
 fi
 grep 'field default requires' "$work/wrong-width-value.stderr"
 test ! -e "$work/wrong-width-value.rs"
+jq -c '(.contracts[] | select(.caller=="sibling_default_probe.Label") | .values[] | select(.kind=="call" and .path.hops[0].name=="std.bytes.Bytes.new") | .path.hops[0].sig_hash) = "wrong"' "$original" > "$work/wrong-byte-call.json"
+manifest "$work/wrong-byte-call.json" "$work/wrong-byte-call.manifest.json"
+if (cd "$ws" && "$converter" --manifest "$work/wrong-byte-call.manifest.json" "$work/wrong-byte-call.rs" "$root") 2> "$work/wrong-byte-call.stderr"; then
+    echo 'accepted an empty byte constructor without a matching Contract signature' >&2
+    exit 1
+fi
+grep 'field default requires' "$work/wrong-byte-call.stderr"
+test ! -e "$work/wrong-byte-call.rs"
