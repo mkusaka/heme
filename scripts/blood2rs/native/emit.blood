@@ -3372,7 +3372,7 @@ priv fn derive_attr(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             if d.kind!="struct" && d.kind!="enum" {return bad(mut s,d.start,d.end,"unsupported derive target $a")}
             // The explicit implementation is emitted with the nominal below.
         }
-        else { return bad(mut s,d.start,d.end,"unsupported derive $a") }
+        else if !literal_derive_candidate(d,a) { return bad(mut s,d.start,d.end,"unsupported derive $a") }
     }
     if ds.len()==0 {return .Some("")}
     .Some("#[derive(${join(ds,", ")})]\n")
@@ -3775,7 +3775,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     }
     s.wrapping=has_overflow && d.overflow_mode=="wrap"
     for a in d.attrs {
-        if a!="derive" && a!="budget" && a!="inline" && a!="inline_never" && a!="overflow" && !(a=="repr" && (d.kind=="struct" || d.kind=="enum")) && !(a=="cold" && d.kind=="fn") {return bad(mut s,d.start,d.end,"unsupported attribute $a")}
+        if a!="derive" && a!="budget" && a!="inline" && a!="inline_never" && a!="overflow" && !(a=="repr" && (d.kind=="struct" || d.kind=="enum")) && !(a=="cold" && d.kind=="fn") && !(a=="deriver" && d.written_deriver) {return bad(mut s,d.start,d.end,"unsupported attribute $a")}
     }
     let n=rust_name(s,d) ?? return .None
     let vis=if d.private_item {"pub(crate)"} else {"pub"}
@@ -3802,7 +3802,8 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             let attr=derive_attr(mut s,d) ?? return .None
             let f=fields(mut s,d,d.fields,true) ?? return bad(mut s,d.start,d.end,"unsupported struct field")
             let impls=derived_impls(mut s,d,n,generics) ?? return .None
-            .Some("$repr${attr}$vis struct $n${generics.decl} { $f }$layout$impls")
+            let literal=literal_derived_impls(mut s,d,n) ?? return .None
+            .Some("$repr${attr}$vis struct $n${generics.decl} { $f }$layout$impls$literal")
         }
         "enum" => {
             if has_stored_view(s.source.types,d) {return bad(mut s,d.start,d.end,"enum storage of views needs checked lifetime lowering")}

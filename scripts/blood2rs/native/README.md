@@ -204,6 +204,17 @@ argument and checks successful conversion plus missing and contradictory
 proofs. Capturing closures, borrowed or effectful signatures, and foreign
 functions are not part of this rule.
 
+`compiler/build_impl_facts_reader.sh BLOOD PREPARED_R3B_SRC NEW_OUT --literal-derives`
+adds checked proofs for spanless derived methods whose entire body returns a
+text literal. For a checked Copy C-layout record and a qualified single-method
+trait taking `Option<Self>` by view, the converter binds the generated impl,
+nominal, and trait Contracts to both literal receipts and emits the actual
+Rust trait implementation. The method preserves the compiler-produced text
+byte for byte. This covers the C declaration method on supported scalar
+records; it does not add SIMD layouts or evaluate a deriver inside the
+converter. `tests/literal_derives.sh` checks a custom deriver and refusal of
+missing, duplicate, and contradictory evidence.
+
 For incremental coverage, ask the same native emitter to audit a checked
 manifest without writing a Rust file. Specify roots or omit them to attempt
 all parsed declarations in that manifest:

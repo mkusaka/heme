@@ -83,6 +83,7 @@ pub struct SemanticIndex {
     pub contract_slots: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
     pub closure_locals: Map<str,Vec<LocalFact>> = Map.new<str,Vec<LocalFact>>()
     pub thin_items:Map<str,ThinItem>=Map.new<str,ThinItem>()
+    pub literal_derive_methods:Map<str,LiteralDeriveMethod>=Map.new<str,LiteralDeriveMethod>()
     /// Present only in the explicit compiler Contract projection. Old v23
     /// reports never synthesize service, effect or returned-view authority.
     pub headers: Map<str,HeaderReceipt> = Map.new<str,HeaderReceipt>()
@@ -714,6 +715,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
     }
     index_closed_access_owners(doc,source.file,mut ix)
     load_thin_function_items(doc,source.file,src,bias,mut ix)
+    load_literal_derive_methods(doc,source.file,mut ix)
     index_failure_terms(doc,source,src,bias,mut ix)
     retain_length_properties(doc,source,bias,mut ix)
     retain_text_slice_lends(source,bias,mut ix)
@@ -2667,7 +2669,7 @@ pub fn checked_parse_u64_direct_text_view(ix:SemanticIndex,file:str,who:str,site
 
 pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None,pub abi_type_id:Option<u64>=.None}
 pub struct NominalVariant {pub name:str,pub private_variant:bool,pub fields:Vec<NominalField>}
-pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub c_repr:Option<CRecordContract>=.None,pub repr:Option<str>=.None,pub int_enum_tag:Option<str>=.None,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub closed_values:Vec<ClosedValue>=[],pub generics:Vec<NominalGeneric>=[]}
+pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub def_id:Option<(u64,u64)>=.None,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub c_repr:Option<CRecordContract>=.None,pub repr:Option<str>=.None,pub int_enum_tag:Option<str>=.None,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub closed_values:Vec<ClosedValue>=[],pub generics:Vec<NominalGeneric>=[]}
 priv fn nominal_fields(v:std.json.Value,type_count:u64) -> Option<Vec<NominalField>> {
     let rows=json_members(v,"fields") ?? return .None
     let out:Vec<NominalField>=[]
@@ -2728,7 +2730,7 @@ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:Semantic
         for v in vs {for f in v.fields {if f.default_value is .Some(i) && i>=values.len() {return false}}}
         let key=caller_identity(file,who)
         if ix.nominal_headers.get_view(key) is .Some(_) {return false}
-        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,repr:jtext(row,"repr"),int_enum_tag:int_enum_contract_tag(row),c_repr:c_record_contract(row),const_defaults:defaults,closed_values,generics})
+        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,def_id:if jnum(row,"id_hi") is .Some(hi) && jnum(row,"id_lo") is .Some(lo) {.Some((hi,lo))}else{.None},fields,variants:vs,repr:jtext(row,"repr"),int_enum_tag:int_enum_contract_tag(row),c_repr:c_record_contract(row),const_defaults:defaults,closed_values,generics})
     }
     true
 }
