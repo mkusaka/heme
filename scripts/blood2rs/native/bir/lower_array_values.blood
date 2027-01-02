@@ -1,0 +1,20 @@
+/// Fixed-array value construction uses the checked element layout, not record field offsets.
+namespace blood.drive;
+
+priv fn rust_bir_make_array(mut data: RustBirLayouts, u: RustBirUnit, f: compiler.BirFunction,
+    ty: u32, item: u32, len: u32, regs: Vec<u32>, site: str,
+) -> str fails { HostRefusal } {
+    if regs.len() != len.to_u64() { fail HostRefusal { text: "$site: MakeTuple element count does not match the fixed array type" } }
+    let m = data.tables.module
+    let stride = compiler.layout_query(m, mut data.memo, item, .Size) ?? fail HostRefusal { text: "$site: missing fixed-array element stride" }
+    let code = rust_bir_blank_aggregate(mut data, ty, false, site)?
+    for i in 0..regs.len() {
+        let reg = regs[i]
+        if rust_bir_global_type(data, u.row, f.reg_types[reg.to_u64()]) != item {
+            fail HostRefusal { text: "$site: MakeTuple register type does not match array element $i" }
+        }
+        code.push("rt::write_field(&mut result, ${i * stride}, ${rust_bir_reg(reg)}); ")
+    }
+    code.push("result }")
+    code
+}

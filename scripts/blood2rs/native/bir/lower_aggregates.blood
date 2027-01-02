@@ -112,9 +112,16 @@ priv fn rust_bir_aggregate_inst(mut out: str, mut work: RustBirWork, u: RustBirU
 priv fn rust_bir_inline_aggregate(mut data: RustBirLayouts, u: RustBirUnit, f: compiler.BirFunction, op: compiler.BirOp, site: str) -> Option<(u32, str)> fails { HostRefusal } {
     let m = data.tables.module
     match op {
-        .MakeTuple { dst, elems } | .MakeStruct { dst, fields: elems } => {
+        .MakeTuple { dst, ty: op_ty, elems } => {
             let ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
-            .Some((dst, rust_bir_make_record(mut data, ty, elems, site)?))
+            if ty != rust_bir_global_type(data, u.row, op_ty) { fail HostRefusal { text: "$site: MakeTuple destination type mismatch" } }
+            if m.types[ty.to_u64()] is .Array { elem, len } {
+                .Some((dst, rust_bir_make_array(mut data, u, f, ty, elem, len, elems, site)?))
+            } else { .Some((dst, rust_bir_make_record(mut data, ty, elems, site)?)) }
+        }
+        .MakeStruct { dst, fields } => {
+            let ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
+            .Some((dst, rust_bir_make_record(mut data, ty, fields, site)?))
         }
         .ExtractField { dst, base_ty, base, field_idx } => {
             let ty = rust_bir_global_type(data, u.row, base_ty)
