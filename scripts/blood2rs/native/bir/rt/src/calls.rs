@@ -21,6 +21,20 @@ impl FnValue {
         // function-pointer type F. The pointer retains provenance through the header.
         unsafe { core::mem::transmute_copy(&self.code) }
     }
+
+    /// The native tuple from `RtJobParts` (only the checked `|| -> ()` type).
+    /// A non-null environment is a packet with a size word immediately before it.
+    pub fn job_parts(self) -> [u64; 3] {
+        let code = self.code.expose_provenance() as u64;
+        let env = self.env.expose_provenance() as u64;
+        let size = if self.env.is_null() {
+            0
+        } else {
+            let header = self.env.cast::<u8>().wrapping_sub(core::mem::size_of::<u64>());
+            P::from_raw(header.cast::<u64>()).read()
+        };
+        [code, env, size]
+    }
 }
 
 /// Initialize the native task packet frame and return its payload address.
@@ -106,5 +120,18 @@ mod tests {
         assert_eq!(bytes.project::<u64>(8).read(), 32);
         assert_eq!(bytes.project::<u64>(0).read(), 0);
         assert_eq!(payload.project::<[u8; 32]>(0).read(), [0; 32]);
+    }
+
+    #[test]
+    fn job_parts_never_reads_a_null_environment_and_uses_the_preceding_size_word() {
+        fn job(_env: *mut ()) {}
+        let bare = FnValue { code: job as *const (), env: core::ptr::null_mut() };
+        let [code, env, size] = bare.job_parts();
+        assert_eq!(code, job as *const () as usize as u64);
+        assert_eq!([env, size], [0, 0]);
+        let storage = Slot::<[u8; 24]>::uninit();
+        let payload = task_packet_payload(storage.ptr(), 8, 16);
+        let bound = FnValue { env: payload.as_raw(), ..bare };
+        assert_eq!(bound.job_parts(), [code, payload.expose_address(), 16]);
     }
 }

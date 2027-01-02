@@ -1,0 +1,67 @@
+/// C ABI mirrors are separate from the compiler's Copy byte storage. In particular,
+/// a byte array with the right size would lose an aggregate's floating-point ABI class.
+namespace blood.drive;
+
+priv fn rust_bir_c_record(mut out: str, mut data: RustBirLayouts, target: compiler.LlvmTarget, ty: u32, def: u32, name: str, site: str) fails { HostRefusal } {
+    let m = data.tables.module
+    if !(m.types[ty.to_u64()] is .Struct { def: actual } && actual == def) {
+        fail HostRefusal { text: "$site: C by-value record needs a closed struct matching its classified definition" }
+    }
+    let row = compiler.struct_at(m, def) ?? fail HostRefusal { text: "$site: C by-value record definition is missing" }
+    let s = m.structs[row.to_u64()]
+    if !(s.repr is .C) || s.align != 0 || s.fields.len() == 0 {
+        fail HostRefusal { text: "$site: C by-value record requires a nonempty, naturally aligned C struct" }
+    }
+    if compiler.ty_may_have_padding(m, mut data.memo, ty, 0) {
+        fail HostRefusal { text: "$site: C by-value record padding requires explicit byte transport" }
+    }
+    let memo = compiler.emit_memo_at(m, compiler.target_ptr_width(target))
+    let plan = try { compiler.c_aggregate(m, mut memo, target, def)? } catch { e => fail HostRefusal { text: "$site: ${e.reason}" } }
+    let fields = ""
+    let checks = ""
+    for i in 0..s.fields.len() {
+        let field = s.fields[i]
+        if field.align != 0 { fail HostRefusal { text: "$site: C by-value record field $i has an explicit alignment" } }
+        let .Scalar { scalar } = m.types[field.ty.to_u64()] else {
+            fail HostRefusal { text: "$site: C by-value record field $i requires a non-scalar ABI mirror" }
+        }
+        let rust = rust_bir_c_scalar(scalar, site)?
+        let offset = compiler.rust_bir_field_offset(m, mut data.memo, ty, i) ?? fail HostRefusal { text: "$site: C by-value record field $i has no checked offset" }
+        fields.push("f$i: $rust, ")
+        checks.push("assert!(core::mem::offset_of!($name, f$i) == $offset); ")
+    }
+    out.push("#[repr(C)] #[derive(Clone, Copy)] struct $name { $fields }\n")
+    out.push("const _: () = { assert!(core::mem::size_of::<$name>() == ${plan.size}); assert!(core::mem::align_of::<$name>() == ${plan.align}); $checks };\n")
+}
+
+priv fn rust_bir_c_call_record(mut out: str, mut work: RustBirWork, ctx: RustBirPlaceCtx, target: compiler.LlvmTarget, ty: u32, declared: u32, mirror: str) -> u32 fails { HostRefusal } {
+    let site = ctx.site
+    if !(ctx.types[ty.to_u64()] is .Struct { def } && def == declared) {
+        fail HostRefusal { text: "$site: contradictory C by-value record type and declared definition" }
+    }
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: C by-value record requires checked physical layouts" }
+    let result: Result<u32, HostRefusal> = try {
+        let gid = rust_bir_global_type(data, ctx.u.row, ty)
+        let .Struct { def } = data.tables.module.types[gid.to_u64()] else {
+            fail HostRefusal { text: "$site: C by-value record has no linked nominal definition" }
+        }
+        rust_bir_c_record(mut out, mut data, target, gid, def, mirror, site)?
+        gid
+    }
+    work.physical = .Some(move data)
+    match move result { .Ok(gid) => gid, .Err(why) => fail why }
+}
+
+priv fn rust_bir_c_record_value(arg: compiler.BirCallArg, ctx: RustBirPlaceCtx) -> (str, u32) fails { HostRefusal } {
+    match arg {
+        .ByValue { reg, convention } if !(convention is .Inout) => (rust_bir_reg(reg), ctx.f.reg_types[reg.to_u64()])
+        .ByPlace { place, convention } if !(convention is .Inout) => {
+            for p in place.projections {
+                if p is .UnionField { fail HostRefusal { text: "${ctx.site}: C by-value record requires union-backed place freezing" } }
+            }
+            let (ptr, ty) = rust_bir_place(ctx, place)?
+            ("$ptr.read()", ty)
+        }
+        _ => fail HostRefusal { text: "${ctx.site}: C by-value record has a contradictory inout convention" }
+    }
+}

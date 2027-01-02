@@ -4,7 +4,11 @@ namespace blood.drive;
 
 priv fn rust_bir_sequence_text_value(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp) -> Option<(u32, str)> fails { HostRefusal } {
     match op {
-        .StrConcat | .StrFromChar | .StrSlice => rust_bir_text_runtime_value(prog, mut work, c, op, rust_bir_sequence_runtime_site(c))?
+        .StrSlice { dst, .. } if !(c.types[c.f.reg_types[dst.to_u64()].to_u64()] is .Str) => .None
+        .StrConcat | .StrFromChar | .StrSlice => {
+            let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
+            rust_bir_text_runtime_value(prog, mut work, c, op, site)?
+        }
         _ => .None
     }
 }
@@ -26,7 +30,7 @@ priv fn rust_bir_buf_str_view(mut work: RustBirWork, prog: blood.query.ClosedBun
             if own.regs[dst.to_u64()].borrowed { "rt::Str::from_view(seq, ${std.rt.STR_CAP_BORROWED}u64)" }
             else {
                 let copy = rust_bir_runtime_name(prog, mut work, "std.rt.str_copy_bytes", c.site)?
-                "$copy(seq.data.expose_address(), seq.len, ${rust_bir_sequence_runtime_site(c)})"
+                "$copy(seq.data.expose_address(), seq.len, ${rust_bir_sequence_runtime_site(mut work, prog, c)?})"
             }
         }
         _ => fail HostRefusal { text: "${c.site}: BIR buffer string view result is not text" }
@@ -45,7 +49,7 @@ priv fn rust_bir_utf8_unchecked(mut work: RustBirWork, prog: blood.query.ClosedB
     }
     let copy = rust_bir_runtime_name(prog, mut work, "std.rt.str_copy_bytes", c.site)?
     let args = "let seq = ${rust_bir_reg(src)};"
-    let site = rust_bir_sequence_runtime_site(c)
+    let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
     let heap = "$copy(seq.data.expose_address(), seq.len, $site)"
     if !compiler.target_stores_le(work.index.target) { return "{ $args $heap }" }
     let cap_base = compiler.SSO_TAG_BASE << compiler.SSO_TAG_SHIFT

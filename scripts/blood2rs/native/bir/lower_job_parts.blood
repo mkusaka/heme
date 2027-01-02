@@ -1,0 +1,32 @@
+/// Split the checked scheduler callable into its two exposed pointer words
+/// and the payload size stored in the native task packet header.
+namespace blood.drive;
+
+priv fn rust_bir_job_parts(mut data: RustBirLayouts, c: RustBirPlaceCtx, dst: u32, src: u32) -> str fails { HostRefusal } {
+    let m = data.tables.module
+    let callable = rust_bir_global_type(data, c.u.row, c.f.reg_types[src.to_u64()])
+    let result = rust_bir_global_type(data, c.u.row, c.f.reg_types[dst.to_u64()])
+    let .Closure { params, ret } = m.types[callable.to_u64()] else { fail HostRefusal { text: "${c.site}: RtJobParts requires a checked scheduler closure" } }
+    if params.len() != 0 || !(m.types[ret.to_u64()] is .Unit) { fail HostRefusal { text: "${c.site}: RtJobParts closure must take no arguments and return unit" } }
+    let .Tuple { items } = m.types[result.to_u64()] else { fail HostRefusal { text: "${c.site}: RtJobParts requires a three-word tuple" } }
+    if items.len() != 3 { fail HostRefusal { text: "${c.site}: RtJobParts requires a three-word tuple" } }
+    let text = rust_bir_blank_aggregate(mut data, result, false, c.site)?
+    text.push("let words = ${rust_bir_reg(src)}.job_parts(); ")
+    for i in 0..items.len() {
+        if !(m.types[items[i].to_u64()] is .Scalar { scalar: .U64 }) { fail HostRefusal { text: "${c.site}: RtJobParts tuple field $i must be u64" } }
+        let offset = compiler.rust_bir_field_offset(m, mut data.memo, result, i) ?? fail HostRefusal { text: "${c.site}: missing checked RtJobParts field offset $i" }
+        text.push("rt::write_field(&mut result, $offset, words[$i]); ")
+    }
+    text.push("result }")
+    text
+}
+
+priv fn rust_bir_job_parts_inst(mut out: str, mut work: RustBirWork, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    let .RtJobParts { dst, src } = op else { return false }
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: missing linked RtJobParts layout" }
+    let result: Result<str, HostRefusal> = try { rust_bir_job_parts(mut data, c, dst, src)? }
+    work.physical = .Some(move data)
+    let text = match move result { .Ok(value) => move value, .Err(why) => fail why }
+    out.push("            r$dst.ptr().write($text);\n")
+    true
+}
