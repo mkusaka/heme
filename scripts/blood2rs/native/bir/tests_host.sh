@@ -24,6 +24,7 @@ run_case() {
         host_trap) want=101;;
         host_borrow) want=29;;
         host_state_tls) want=30;;
+        host_state_dynamic) want=46;;
         host_cells) want=32;;
         host_argv) want=33; probe_args=(one 'two words');;
         host_raw_slice) want=34;;
@@ -61,7 +62,9 @@ run_case() {
     cp "$fixtures/$name.blood" "$probe"
     bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
     if [[ $want == refusal ]]; then
-        if "$here/convert.sh" "$bir" bir-db probe.main rust > refusal.log 2>&1; then
+        # This fixture tests the absence of the native startup plan, even when
+        # positive fixtures in the same run opt into the strict C entry.
+        if BLOOD_B2R_STRICT_ENTRY=0 "$here/convert.sh" "$bir" bir-db probe.main rust > refusal.log 2>&1; then
             echo "$name: expected source-located arena state refusal" >&2; return 1
         fi
         grep -E 'std/host_bir_probe.blood:[0-9]+:[0-9]+.*RtStateGet.*needs native process-entry or arena state' refusal.log

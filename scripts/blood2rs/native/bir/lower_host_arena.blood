@@ -20,6 +20,10 @@ priv fn rust_bir_arena_state_inst(mut out: str, mut work: RustBirWork, prog: blo
         _ => return false
     }
     let slot = blood.link.rust_bir_state_slot(c.f, reg, const_u8) ?? return false
+    rust_bir_arena_known_state(mut out, mut work, prog, c, op, slot, start)?
+}
+
+priv fn rust_bir_arena_known_state(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, slot: u8, start: blood.emit.RustBirNativeStartup) -> bool fails { HostRefusal } {
     if slot == std.rt.STATE_ARENA_CAP {
         if op is .RtStateGet { dst, .. } {
             rust_bir_host_set(mut out, dst, "${start.arena_capacity}u64")

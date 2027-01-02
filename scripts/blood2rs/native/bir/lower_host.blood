@@ -32,6 +32,7 @@ priv fn rust_bir_checked_host_inst(mut out: str, mut work: RustBirWork, prog: bl
         return rust_bir_raw_slice_inst(mut out, inst.op, empty)
     }
     if start is .Some(plan) {
+        if rust_bir_dynamic_state_inst(mut out, mut work, prog, c, inst.op, const_u8, plan)? { return true }
         if rust_bir_arena_state_inst(mut out, mut work, prog, c, inst.op, const_u8, plan)? { return true }
         if rust_bir_checked_arena_inst(mut out, mut work, prog, c, inst.op, plan.arena_capacity != 0)? { return true }
     }
