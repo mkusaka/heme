@@ -1,1 +1,3 @@
-These fixtures use intrinsics or C symbols that only a package with the right trust or `ffi` section may name. `../../tests.sh` does not run them; they need a runner of their own.
+These fixtures use sealed intrinsics or require an FFI package manifest. Run them with `../../tests_host.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [NAME or GLOB]...`. With no selector the runner visits every fixture in this directory. It compares exit status and both output streams for executable cases; refusal cases require their specified diagnostic and no published program. For FFI controls it invokes the native runner with the matching manifest and unchanged C sources.
+
+Set `BLOOD_BIR_HEAVY` on shared hosts. Set `BLOOD_BIR_HOST_FRAGMENT=1` when a scoped sealed probe should also compile its dependency-closed readiness fragment.
