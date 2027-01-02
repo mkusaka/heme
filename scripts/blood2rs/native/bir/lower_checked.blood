@@ -166,11 +166,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         match b.term {
             .Jump { target } => out.push("            bb = $target;\n")
             .Branch { cond, then_bb, else_bb } => out.push("            bb = if ${rust_bir_reg(cond)} { $then_bb } else { $else_bb };\n")
-            .Switch { discr, discr_ty, cases, default_bb } => {
-                out.push("            bb = match ${rust_bir_reg(discr)} {\n")
-                for c in cases { out.push("                x if x == ${rust_bir_bits(discr_ty, c.case)} => ${c.block},\n") }
-                out.push("                _ => $default_bb,\n            };\n")
-            }
+            .Switch { discr, discr_ty, cases, default_bb } => rust_bir_switch_term(mut out, discr, discr_ty, cases, default_bb, site)?
             .Return { value, origin } => {
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, origin), u, origin, layout }
                 out.push("            let result = ${rust_bir_reg(value)};\n")

@@ -28,6 +28,13 @@ impl<T: Copy> Slot<T> {
         P(self.storage.get().cast())
     }
 
+    /// Read a checked initialized register without changing its presence flag.
+    // Preserve the direct pointer-read path even in an unoptimized generated build.
+    #[inline(always)]
+    pub fn read(&self) -> T {
+        self.ptr().read()
+    }
+
     pub fn write(&self, value: T) {
         self.ptr().write(value);
         self.set_present(true);
@@ -154,6 +161,17 @@ mod tests {
         assert!(!slot.is_present());
         slot.write(9);
         assert_eq!(p.read(), 9);
+    }
+
+    #[test]
+    fn register_reads_leave_ownership_presence_unchanged() {
+        let slot = Slot::<[u64; 2]>::uninit();
+        slot.ptr().write([3, 7]);
+        assert_eq!(slot.read(), [3, 7]);
+        assert!(!slot.is_present());
+        slot.set_present(true);
+        assert_eq!(slot.read(), [3, 7]);
+        assert!(slot.is_present());
     }
 
     #[test]
