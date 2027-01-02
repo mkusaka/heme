@@ -1,0 +1,34 @@
+/// Failures are closed ResultOf enums. Only the outer program entry translates
+/// their tag to a process outcome; internal calls return the enum unchanged.
+namespace blood.drive;
+
+priv enum RustBirEntrySuccess { Unit, ExitCode { value: str } }
+
+priv enum RustBirEntryFailureDrop {
+    Trivial
+    // Statement emitted by the checked ownership glue for this error variant.
+    Glue { statement: str }
+}
+
+priv struct RustBirEntryFailure { name: str, drop: RustBirEntryFailureDrop }
+
+/// `tag`, the success accessor and any drop glue refer to the same `result`
+/// local. Their layout is provided by the ordinary checked enum lowering,
+/// including niche tags. Variant 0 is Ok; errors follow in linked tag order.
+priv fn rust_bir_entry_settle(mut out: str, call: str, tag: str, ok: RustBirEntrySuccess, errors: Vec<RustBirEntryFailure>, flush: str) {
+    out.push("fn main() -> std::process::ExitCode {\n    let result = $call;\n    match $tag {\n")
+    match ok {
+        .Unit => out.push("        0 => { ${flush}std::process::ExitCode::SUCCESS },\n")
+        .ExitCode { value } => out.push("        0 => { let status = $value; ${flush}std::process::ExitCode::from(status) },\n")
+    }
+    for i in 0..errors.len() {
+        let err = errors[i]
+        let name = if err.name.len() == 0 { "unknown" } else { err.name.clone() }
+        out.push("        ${i+1} => {\n            rt::process::start_failure(${rust_bir_quote(name)});\n")
+        if err.drop is .Glue { statement } { out.push("            $statement\n") }
+        out.push("            rt::process::finish_failure()\n        },\n")
+    }
+    // Like the native fail-exit switch, there is no payload access for a tag
+    // outside the linked row. A valid ResultOf never selects this edge.
+    out.push("        _ => { rt::process::start_failure(\"\"); rt::process::finish_failure() },\n    }\n}\n")
+}
