@@ -6,7 +6,7 @@ priv struct RustBirUnit { row: u64, label: str, blame: str, source: Option<compi
 priv struct RustBirWork {
     index: RustBirIndex
     startup: Option<blood.emit.RustBirNativeStartup> = .None
-    crc_mode: Option<compiler.RustBirIeeeMode> = .None
+    host_target: Option<compiler.RustBirHostTarget> = .None
     physical: Option<RustBirLayouts> = .None
     pending: Vec<u64> = []
     seen: Set<u64> = Set.new()
@@ -20,6 +20,7 @@ priv struct RustBirWork {
     sites: RustBirSitePool = RustBirSitePool {}
     baked: Map<u64, RustBakedSymbol> = Map.new()
     baked_text: str = ""
+    baked_stage_memo: Option<compiler.EmitMemo> = .None
     glue_defs: Map<u64, RustBirGlueDef> = Map.new()
     glue_live: Set<u64> = Set.new()
     glue_text: str = ""
@@ -153,6 +154,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         return ret
     }
     let locals = rust_bir_locals(mut work, f, types, u, site)?
+    rust_bir_cpu_features_frame(mut out, f, work.host_target)
     rust_bir_emit_register_storage(mut out, work, u, f, types, site, locals)?
     rust_bir_emit_slots(mut out, work, u, f, types, site)?
     let layout = rust_bir_place_layout(work, row)
@@ -160,6 +162,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let const_u8 = rust_bir_host_state_refs(prog, work.index, lu.unit, f)
     let cells = rust_bir_frame_host_cells(mut work, prog, u, f)
     let frame = RustBirPlaceCtx { f, types, site, u, origin: .None, layout }
+    let baked_projections = rust_bir_baked_projection_plan(mut work, prog, frame)?
     rust_bir_ownership_frame(mut out, frame)
     rust_bir_failure_frame(mut out, mut work, prog, f, u, layout)?
     if counted { rust_bir_step_enter(mut out, f) }
@@ -183,7 +186,14 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
             rust_bir_emit_origin_run_note(mut out, u, b.insts, i, inst.origin)
             if counted { rust_bir_step_inst(mut out, u, inst) }
             let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
-            rust_bir_emit_inst(mut out, mut work, prog, ctx, inst, const_u8, cells, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin }, locals)?
+            let at = compiler.InstPosition { block: b.id, index: i, origin: inst.origin }
+            // Keep the original positioned checks and bookkeeping even when a
+            // verified read-only stage does not need local materialization.
+            if bi < baked_projections.len() && baked_projections[bi][i] is .Some(text) {
+                let checked = ""
+                rust_bir_emit_inst(mut checked, mut work, prog, ctx, inst, const_u8, cells, mut orders, at, locals)?
+                out.push(text)
+            } else { rust_bir_emit_inst(mut out, mut work, prog, ctx, inst, const_u8, cells, mut orders, at, locals)? }
             rust_bir_header_inst_done(mut out, mut work, prog, ctx, bi, i)?
         }
         if counted { rust_bir_step_term(mut out, u, b.term) }
@@ -260,12 +270,12 @@ priv fn rust_bir_preamble(mut out: str, mut work: RustBirWork) fails { HostRefus
     }
 }
 
-fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, strict_entry: bool, crc_mode: Option<compiler.RustBirIeeeMode>) -> RustBirResult fails { HostRefusal } {
+fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, strict_entry: bool, host_target: Option<compiler.RustBirHostTarget>) -> RustBirResult fails { HostRefusal } {
     let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR lowering requires a program entry" } }
     if entry_unit >= prog.units.len() { fail HostRefusal { text: "$name: BIR entry index $entry_unit is out of range" } }
     let out = ""
     let work = rust_bir_begin(prog, sources)?
-    work.crc_mode = crc_mode
+    work.host_target = host_target
     let u = rust_bir_context(prog.units[entry_unit], entry_unit, sources)
     let site = rust_bir_site(u, .None)
     if strict_entry { rust_bir_enable_native_entry(mut work, prog, site)? }
