@@ -11,6 +11,7 @@ mod headers;
 mod places;
 mod sequences;
 mod static_data;
+pub mod arena_ownership;
 pub mod atomic;
 pub mod budget;
 pub mod calls;
