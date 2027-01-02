@@ -426,6 +426,45 @@ fn normalize_render(bytes: &[u8]) -> Result<Stream> {
     Ok(Stream::Bytes(out))
 }
 
+fn catalog_timing_line(line: &[u8]) -> Option<String> {
+    const PREFIX: &str = "switchblade: catalog ";
+    let body = std::str::from_utf8(line).ok()?.strip_prefix(PREFIX)?;
+    let (apps, body) = body.split_once(" apps, indexed ")?;
+    let (files, body) = body.split_once(" files in ")?;
+    let (elapsed, body) = body.split_once("ms (apps ")?;
+    let (apps_time, body) = body.split_once("ms, files ")?;
+    let files_time = body.strip_suffix("ms)\n")?;
+    if ![apps, files, elapsed, apps_time, files_time]
+        .iter()
+        .all(|field| field.bytes().all(|b| b.is_ascii_digit()) && field.parse::<u64>().is_ok())
+    {
+        return None;
+    }
+    Some(format!(
+        "{PREFIX}{apps} apps, indexed {files} files in <time>ms (apps <time>ms, files <time>ms)\n"
+    ))
+}
+
+fn normalize_catalog_stderr(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for line in bytes.split_inclusive(|&c| c == b'\n') {
+        if let Some(normalized) = catalog_timing_line(line) {
+            out.extend_from_slice(normalized.as_bytes());
+        } else {
+            out.extend_from_slice(line);
+        }
+    }
+    out
+}
+
+fn comparable_stderr(case_name: &str, stderr: Vec<u8>) -> Vec<u8> {
+    if matches!(case_name, "render-calculator" | "daemon") {
+        normalize_catalog_stderr(&stderr)
+    } else {
+        stderr
+    }
+}
+
 fn observe(binary: &Path, case: Case, scratch: &Path) -> Result<Observation> {
     let root = scratch.join("run");
     for dir in ["home", "tmp", "data", "cache", "config", "state"] {
@@ -507,6 +546,7 @@ fn observe(binary: &Path, case: Case, scratch: &Path) -> Result<Observation> {
     } else {
         Stream::Bytes(stdout)
     };
+    let stderr = comparable_stderr(case.name, stderr);
     require(!sock.exists(), "left a control socket behind")?;
     let mut files = BTreeMap::new();
     collect(&root, &root, &mut files)?;

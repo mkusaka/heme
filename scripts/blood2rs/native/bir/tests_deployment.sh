@@ -2,6 +2,7 @@
 # Preserve the compiler's deployment target and SDK even without package C inputs.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
+source "$(dirname "$0")/native_probe_checks.sh"
 if (( $# != 4 )); then echo 'usage: tests_deployment.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2; exit 2; fi
 if [[ $(uname -s) != Darwin ]]; then printf 'deployment: skipped (not macOS)\n'; exit 0; fi
 blood=$(realpath "$1")
@@ -10,8 +11,8 @@ std=$(realpath "$3")
 mkdir "$4"
 work=$(realpath "$4")
 here=$(cd "$(dirname "$0")" && pwd)
-export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp"
-mkdir "$TMPDIR"
+export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/pkgs" BLOOD_OBJ_CACHE="$work/objs" TMPDIR="$work/tmp"
+mkdir "$TMPDIR" "$BLOOD_OBJ_CACHE"
 
 fixture() {
     cd "$work/$1"
@@ -30,12 +31,16 @@ paired() {
     "$here/convert.sh" "$bir" bir-db probe.main rust
     read -r native_minos native_sdk <<<"$(mach_versions reference)"
     read -r rust_minos rust_sdk <<<"$(mach_versions rust/program)"
-    [[ $native_minos == "$expected_minos" && $rust_minos == "$native_minos" && -n $native_sdk && $rust_sdk == "$native_sdk" ]]
+    if [[ $native_minos != "$expected_minos" || $rust_minos != "$native_minos" || -z $native_sdk || $rust_sdk != "$native_sdk" ]]; then
+        printf 'deployment (%s): expected minos %s and matching SDK; native %s/%s, Rust %s/%s\n' \
+            "$label" "$expected_minos" "$native_minos" "$native_sdk" "$rust_minos" "$rust_sdk" >&2
+        exit 1
+    fi
     ./reference >ref.out 2>ref.err || ref_rc=$?
     ./rust/program >rs.out 2>rs.err || rs_rc=$?
     diff -u ref.out rs.out
     diff -u ref.err rs.err
-    [[ $ref_rc == "$expected_status" && $rs_rc == "$expected_status" ]]
+    bir_native_status "deployment ($label)" "$expected_status" "$ref_rc" "$rs_rc"
     printf 'deployment (%s): native and Rust minos=%s, sdk=%s, status=%s, and streams match\n' "$label" "$native_minos" "$native_sdk" "$rs_rc"
 }
 
@@ -57,4 +62,4 @@ if SDKROOT="$work/missing.sdk" "$here/convert.sh" "$bir" bir-db probe.main no-sd
     exit 1
 fi
 grep -E 'src/probe\.blood:.*no resolved macOS SDK directory' no-sdk.log
-[[ -z $(find no-sdk -type f -print -quit) ]]
+bir_native_unpublished no-sdk

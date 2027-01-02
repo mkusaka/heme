@@ -2,7 +2,7 @@
 namespace blood.drive;
 
 priv struct RustBirCHandle { offset: u64, tag: Option<compiler.BirScalar> = .None }
-priv enum RustBirCGuard { String { arg: u64 }, Handle { bad: str } }
+priv enum RustBirCGuard { String { arg: u64, vector: bool }, Handle { bad: str } }
 
 priv fn rust_bir_c_handle_offset(mut data: RustBirLayouts, ty: u32, site: str) -> u64 fails { HostRefusal } {
     let m = data.tables.module

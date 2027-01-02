@@ -4,16 +4,34 @@ namespace blood.drive;
 @derive(Copy)
 priv enum RustBirGlueOp { Drop, Retain }
 
+@derive(Copy)
+priv struct RustBirDropReentry { ty: u32, inline: bool, retaining: bool }
+
 /// A drop visits only owning children, in BIR field/index order. Static buffer and
 /// string representations have no allocation to destroy. This is storage glue,
 /// not a slot-liveness test: the caller must identify the occupied value first.
 priv fn rust_bir_drop_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork,
     mut data: RustBirLayouts, ty: u32, ptr: str, site: str, op: RustBirGlueOp, mut active: Set<u32>,
 ) -> str fails { HostRefusal } {
+    rust_bir_walk_glue(prog, mut work, mut data, ty, ptr, site, op, mut active, [])?
+}
+
+/// A scheduled dispatcher may be reentered through checked inline storage.
+/// Its enclosing Rust item owns the definition; this emits a call, not more glue.
+priv fn rust_bir_walk_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork,
+    mut data: RustBirLayouts, ty: u32, ptr: str, site: str, op: RustBirGlueOp, mut active: Set<u32>, queued: Vec<RustBirDropReentry>,
+) -> str fails { HostRefusal } {
     let m = data.tables.module
     let i = ty.to_u64()
     if i >= m.types.len() { fail HostRefusal { text: "$site: missing global type $ty for BIR drop" } }
     if !data.own[i] { return "" }
+    for q in queued {
+        if q.ty != ty { continue }
+        if q.inline && (op is .Retain) == q.retaining {
+            return if q.retaining { "retain_queued_$ty($ptr);" } else { "drop_queued_$ty($ptr);" }
+        }
+        fail HostRefusal { text: "$site: cyclic BIR ownership across a pointer owner requires native scheduled glue at type $ty" }
+    }
     if !active.insert(ty) { fail HostRefusal { text: "$site: cyclic BIR ownership requires scheduled drop glue at type $ty" } }
     let body = match m.types[i] {
         .Str => {
@@ -28,25 +46,30 @@ priv fn rust_bir_drop_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
             }
         }
         .Buf { elem } => {
-            if op is .Drop { rust_bir_drop_buffer(prog, mut work, mut data, elem, "home", false, site, mut active)? }
-            else { rust_bir_retain_buffer(prog, mut work, mut data, elem, site, mut active)? }
+            if elem.to_u64() >= data.own.len() { fail HostRefusal { text: "$site: missing BIR buffer element type $elem" } }
+            let cyclic = data.own[elem.to_u64()] && compiler.rust_bir_drop_needs_queue(m, data.memo, ty)
+            if op is .Retain {
+                if cyclic { rust_bir_retain_cyclic_buffer(prog, mut work, mut data, ty, elem, site, queued)? }
+                else { rust_bir_retain_buffer(prog, mut work, mut data, elem, site, mut active)? }
+            } else if cyclic { rust_bir_drop_cyclic_buffer(prog, mut work, mut data, ty, elem, site, queued)? }
+            else { rust_bir_drop_buffer(prog, mut work, mut data, elem, "home", false, site, mut active, queued)? }
         }
         .Array { elem, len } => {
             if len == 0 { "" } else {
-                let kid = rust_bir_drop_glue(prog, mut work, mut data, elem, "home.project::<B2T$elem>(0).element(i)", site, op, mut active)?
+                let kid = rust_bir_walk_glue(prog, mut work, mut data, elem, "home.project::<B2T$elem>(0).element(i)", site, op, mut active, queued)?
                 if kid == "" { "" } else { "for i in 0..${len}usize { $kid }" }
             }
         }
-        .Tuple { items } => rust_bir_drop_fields(prog, mut work, mut data, ty, items, .None, site, op, mut active)?
+        .Tuple { items } => rust_bir_drop_fields(prog, mut work, mut data, ty, items, .None, site, op, mut active, queued)?
         .Struct { def } => {
             let row = compiler.struct_at(m, def) ?? fail HostRefusal { text: "$site: missing closed struct record for BIR drop" }
             let s = m.structs[row.to_u64()]
             if s.repr is .Union { fail HostRefusal { text: "$site: owning union requires checked active-field drop glue" } }
             if compiler.std_box_fields_elem(s.fields, s.field_ranges, m.types) is .Some(elem) {
-                rust_bir_box_glue(prog, mut work, mut data, elem, site, op, mut active)?
+                rust_bir_box_glue(prog, mut work, mut data, ty, elem, site, op, mut active, queued)?
             } else {
                 let kids: Vec<u32> = [field.ty for field in s.fields]
-                rust_bir_drop_fields(prog, mut work, mut data, ty, kids, .None, site, op, mut active)?
+                rust_bir_drop_fields(prog, mut work, mut data, ty, kids, .None, site, op, mut active, queued)?
             }
         }
         .Enum { def } => {
@@ -55,14 +78,15 @@ priv fn rust_bir_drop_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
             let cells = for v in 0..e.variants.len() {
                 if compiler.is_cell(e, m, v.to_u32()) { break true }
             } else { false }
-            if cells {
-                if op is .Retain { fail HostRefusal { text: "$site: BIR recursive enum requires native cell retain glue" } }
-                rust_bir_drop_specialized_cell(prog, mut work, mut data, ty, def, e, site, mut active)?
+            if cells && op is .Retain {
+                rust_bir_retain_queued_cell(prog, mut work, mut data, ty, def, e, site, mut active, queued)?
+            } else if cells {
+                rust_bir_drop_specialized_cell(prog, mut work, mut data, ty, def, e, site, mut active, queued)?
             } else {
                 let arms = ""
                 for v in 0..e.variants.len() {
                     let kids: Vec<u32> = [field.ty for field in e.variants[v].fields]
-                    let drop = rust_bir_drop_fields(prog, mut work, mut data, ty, kids, .Some(v.to_u32()), site, op, mut active)?
+                    let drop = rust_bir_drop_fields(prog, mut work, mut data, ty, kids, .Some(v.to_u32()), site, op, mut active, queued)?
                     if drop != "" { arms.push("${v}u64 => { $drop }, ") }
                 }
                 if arms == "" { "" } else {
@@ -82,15 +106,15 @@ priv fn rust_bir_drop_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
             let align = compiler.layout_query(m, mut data.memo, elem, .Align) ?? fail HostRefusal { text: "$site: missing BIR runtime cell element alignment" }
             let off = std.rt.shared_off_for(align)
             let (payload, allocation) = if kind is .Shared {
-                let drop = rust_bir_drop_glue(prog, mut work, mut data, elem, "cell.project::<B2T$elem>($off)", site, .Drop, mut active)?
+                let drop = rust_bir_walk_indirect_glue(prog, mut work, mut data, elem, "cell.project::<B2T$elem>($off)", site, .Drop, mut active, queued)?
                 let base = if std.rt.cell_is_direct(off) { "cell" } else {
                     "cell.project::<rt::P<()>>(0usize.wrapping_sub(${std.rt.CELL_BASE_WORD}usize)).read()"
                 }
                 (drop, base)
             } else {
                 // Legacy Channel and Sink cells store two handles after the count word.
-                let a = rust_bir_drop_buffer(prog, mut work, mut data, elem, "cell.project(${std.rt.SHARED_BOX_COUNT})", true, site, mut active)?
-                let b = rust_bir_drop_buffer(prog, mut work, mut data, elem, "cell.project(${std.rt.SHARED_BOX_COUNT + 24})", true, site, mut active)?
+                let a = rust_bir_drop_buffer(prog, mut work, mut data, elem, "cell.project(${std.rt.SHARED_BOX_COUNT})", true, site, mut active, queued)?
+                let b = rust_bir_drop_buffer(prog, mut work, mut data, elem, "cell.project(${std.rt.SHARED_BOX_COUNT + 24})", true, site, mut active, queued)?
                 ("$a $b", "cell")
             }
             "let cell = home.read(); if rt::ownership::release_cell(cell) { $payload rt::memory::dealloc(($allocation).expose_address()); }"
@@ -101,18 +125,36 @@ priv fn rust_bir_drop_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
     if body == "" { "" } else { "{ let home: rt::P<B2T$ty> = $ptr; $body }" }
 }
 
+/// Pointer-based owners run different native disposal protocols. Keep the
+/// active-type guard across them until their recursive protocols are lowered.
+priv fn rust_bir_walk_indirect_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork,
+    mut data: RustBirLayouts, ty: u32, ptr: str, site: str, op: RustBirGlueOp, mut active: Set<u32>, queued: Vec<RustBirDropReentry>,
+) -> str fails { HostRefusal } {
+    if queued.len() == 0 { return rust_bir_drop_glue(prog, mut work, mut data, ty, ptr, site, op, mut active)? }
+    let barriers: Vec<RustBirDropReentry> = [RustBirDropReentry { ty: q.ty, inline: false, retaining: q.retaining } for q in queued]
+    rust_bir_walk_glue(prog, mut work, mut data, ty, ptr, site, op, mut active, barriers)?
+}
+
 /// Box owns a tagged cell, not the bit representation of a normal record field.
 /// The low bit preserves an empty cell allocated for a subsequent set; it never
 /// authorizes reading or destroying that cell's payload.
 priv fn rust_bir_box_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork,
-    mut data: RustBirLayouts, elem: u32, site: str, op: RustBirGlueOp, mut active: Set<u32>,
+    mut data: RustBirLayouts, ty: u32, elem: u32, site: str, op: RustBirGlueOp, mut active: Set<u32>, queued: Vec<RustBirDropReentry>,
 ) -> str fails { HostRefusal } {
     let m = data.tables.module
     let layout = compiler.type_layout(m, mut data.memo, elem) ?? fail HostRefusal { text: "$site: missing BIR Box payload layout" }
     let size = layout.size
     let align = std.num.max<u64>(layout.align, 1u64)
     let cap = if size <= 16 && align <= 16 { std.rt.BOX_FREE_16_CAP } else { std.rt.BOX_FREE_CAP }
-    let child = rust_bir_drop_glue(prog, mut work, mut data, elem, "rt::P::from_address(cell)", site, op, mut active)?
+    if data.own[elem.to_u64()] {
+        if op is .Drop && compiler.rust_bir_box_tree_fields(m, mut data.memo, ty, elem) is .Some((self_fields, other)) {
+            return rust_bir_drop_box_tree(prog, mut work, mut data, ty, size, cap, self_fields, other, site, queued)?
+        }
+        if compiler.rust_bir_drop_needs_queue(m, data.memo, ty) {
+            return rust_bir_box_queue_glue(prog, mut work, mut data, ty, elem, size, align, cap, site, op, queued)?
+        }
+    }
+    let child = rust_bir_walk_indirect_glue(prog, mut work, mut data, elem, "rt::P::from_address(cell)", site, op, mut active, queued)?
     if op is .Drop {
         let free = rust_bir_glue_runtime(prog, mut work, "std.rt.buf_free_sized", site)?
         "let raw = home.project::<u64>(0).read(); if raw != 0 { let cell = raw & !1u64; if raw & 1 == 0 { $child } let _ = $free(cell, ${cap}u64, ${size}u64); }"
@@ -123,11 +165,11 @@ priv fn rust_bir_box_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork,
 }
 
 priv fn rust_bir_drop_buffer(prog: blood.query.ClosedBundle, mut work: RustBirWork,
-    mut data: RustBirLayouts, elem: u32, ptr: str, legacy_cell: bool, site: str, mut active: Set<u32>,
+    mut data: RustBirLayouts, elem: u32, ptr: str, legacy_cell: bool, site: str, mut active: Set<u32>, queued: Vec<RustBirDropReentry>,
 ) -> str fails { HostRefusal } {
     let m = data.tables.module
     let size = compiler.layout_query(m, mut data.memo, elem, .Size) ?? fail HostRefusal { text: "$site: missing BIR buffer element size for drop" }
-    let kid = rust_bir_drop_glue(prog, mut work, mut data, elem, "header.data.element(i as usize)", site, .Drop, mut active)?
+    let kid = rust_bir_walk_indirect_glue(prog, mut work, mut data, elem, "header.data.element(i as usize)", site, .Drop, mut active, queued)?
     let items = if kid == "" { "" } else { "for i in 0..header.len { $kid }" }
     let guard = if !legacy_cell && !data.own[elem.to_u64()] { "header.cap != 0 && !header.data.as_raw().is_null()" } else { "header.cap != 0" }
     let free = rust_bir_glue_runtime(prog, mut work, "std.rt.buf_free_sized", site)?
@@ -190,7 +232,7 @@ priv fn rust_bir_drop_tag(layout: compiler.EnumLayout, e: compiler.BirEnumDef, s
 }
 
 priv fn rust_bir_drop_fields(prog: blood.query.ClosedBundle, mut work: RustBirWork,
-    mut data: RustBirLayouts, ty: u32, kids: Vec<u32>, variant: Option<u32>, site: str, op: RustBirGlueOp, mut active: Set<u32>,
+    mut data: RustBirLayouts, ty: u32, kids: Vec<u32>, variant: Option<u32>, site: str, op: RustBirGlueOp, mut active: Set<u32>, queued: Vec<RustBirDropReentry>,
 ) -> str fails { HostRefusal } {
     let m = data.tables.module
     let text = ""
@@ -200,7 +242,7 @@ priv fn rust_bir_drop_fields(prog: blood.query.ClosedBundle, mut work: RustBirWo
         let offset = if variant is .Some(v) { compiler.rust_bir_variant_field_offset(m, mut data.memo, ty, v, i) }
             else { compiler.rust_bir_field_offset(m, mut data.memo, ty, i) }
         let at = offset ?? fail HostRefusal { text: "$site: no physical BIR drop offset for field $i of type $ty" }
-        text.push(rust_bir_drop_glue(prog, mut work, mut data, kid, "home.project::<B2T$kid>($at)", site, op, mut active)?)
+        text.push(rust_bir_walk_glue(prog, mut work, mut data, kid, "home.project::<B2T$kid>($at)", site, op, mut active, queued)?)
     }
     text
 }

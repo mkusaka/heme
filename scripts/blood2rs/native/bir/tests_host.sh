@@ -15,8 +15,21 @@ fixtures="$here/tests/host_unit"
 shift 4
 export BLOOD_BACKTRACE=0
 
+compare_executions() {
+    local name=$1 want=$2 ref_rc=0 rs_rc=0
+    shift 2
+    bir_step ./reference "$@" > ref.out 2> ref.err || ref_rc=$?
+    bir_step ./rust/program "$@" > rs.out 2> rs.err || rs_rc=$?
+    diff -u ref.out rs.out
+    diff -u ref.err rs.err
+    if [[ $ref_rc != "$rs_rc" || $rs_rc != "$want" ]]; then
+        echo "$name: exit status Blood $ref_rc, Rust $rs_rc, expected $want" >&2; return 1
+    fi
+    echo "$name: status $rs_rc and stdout/stderr match"
+}
+
 run_case() {
-    local name=$1 want ref_rc=0 rs_rc=0 probe=std/host_bir_probe.blood
+    local name=$1 want probe=std/host_bir_probe.blood rust_files
     local -a probe_args=()
     case $name in
         host_memory) want=26;;
@@ -34,7 +47,13 @@ run_case() {
         host_cell_io) want=39;;
         host_cell_owned) want=41;;
         host_guarded_free) want=40;;
+        host_guarded_active) want=71;;
         host_clock) want=45;;
+        host_arena_owned) want=48;;
+        host_arena_pre_adopt) want=49;;
+        host_pool_fork) want=42;;
+        host_crypto_aes_ctr) want=46;;
+        host_crypto_aes_ctr_bounds|host_crypto_ghash_bounds|host_crypto_sha256_bounds|host_crypto_sha512_bounds) want=101;;
         host_state) want=refusal;;
         host_ffi_handle_null|host_ffi_writable_bool|host_ffi_writable_tagged_record)
             local suite
@@ -49,18 +68,23 @@ run_case() {
         *) echo "$name: missing a host fixture expectation" >&2; return 1;;
     esac
     export BLOOD_CACHE_DIR="$work/.$name.cache" TMPDIR="$work/.$name.tmp"
-    mkdir -p "$TMPDIR" "$work/$name/src"
+    export BLOOD_PKG_CACHE="$BLOOD_CACHE_DIR/packages" BLOOD_OBJ_CACHE="$BLOOD_CACHE_DIR/objects"
+    mkdir -p "$TMPDIR" "$BLOOD_PKG_CACHE" "$BLOOD_OBJ_CACHE" "$work/$name/src"
     cd "$work/$name"
     /usr/bin/git init -q
-    if [[ $name == host_clock ]]; then
-        printf 'Package { name: "probe", entry: "probe.main", caps: [.Clock] }\n' > package.blood
-    else
-        printf 'Package { name: "probe", entry: "probe.main" }\n' > package.blood
-    fi
+    case $name in
+        host_clock) printf 'Package { name: "probe", entry: "probe.main", caps: [.Clock] }\n';;
+        host_pool_fork) printf 'Package { name: "probe", entry: "probe.main", caps: [.Scheduler, .Clock] }\n';;
+        *) printf 'Package { name: "probe", entry: "probe.main" }\n';;
+    esac > package.blood
     printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
-    printf 'namespace probe;\npub fn main() -> u8 { std.host_probe.probe() }\n' > src/probe.blood
     cp -Rc "$std" ./std 2>/dev/null || cp -R "$std" ./std
-    cp "$fixtures/$name.blood" "$probe"
+    if [[ $name == host_arena_* || $name == host_pool_fork ]]; then
+        cp "$fixtures/$name.blood" src/probe.blood
+    else
+        printf 'namespace probe;\npub fn main() -> u8 { std.host_probe.probe() }\n' > src/probe.blood
+        cp "$fixtures/$name.blood" "$probe"
+    fi
     bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
     if [[ $want == refusal ]]; then
         # This fixture tests the absence of the native startup plan, even when
@@ -69,7 +93,10 @@ run_case() {
             echo "$name: expected source-located arena state refusal" >&2; return 1
         fi
         grep -E 'std/host_bir_probe.blood:[0-9]+:[0-9]+.*RtStateGet.*needs native process-entry or arena state' refusal.log
-        [[ -z $(find rust -mindepth 1 -print -quit) ]]
+        if ! rust_files=$(find rust -mindepth 1 -print -quit) || [[ -n $rust_files ]]; then
+            echo "$name: expected an empty Rust output directory after refusal" >&2
+            return 1
+        fi
         echo "$name: refused as expected"
         return
     fi
@@ -77,14 +104,13 @@ run_case() {
         "$here/inventory.sh" "$bir" bir-db probe.main coverage fragment
     fi
     "$here/convert.sh" "$bir" bir-db probe.main rust
-    bir_step ./reference ${probe_args[@]+"${probe_args[@]}"} > ref.out 2> ref.err || ref_rc=$?
-    bir_step ./rust/program ${probe_args[@]+"${probe_args[@]}"} > rs.out 2> rs.err || rs_rc=$?
-    diff -u ref.out rs.out
-    diff -u ref.err rs.err
-    if [[ $ref_rc != "$rs_rc" || $rs_rc != "$want" ]]; then
-        echo "$name: exit status Blood $ref_rc, Rust $rs_rc, expected $want" >&2; return 1
+    if [[ $name == host_guarded_active ]]; then
+        unset BLOOD_RT_GUARD BLOOD_RT_GUARD_UNDERFLOW BLOOD_RT_GUARD_QUARANTINE
+        compare_executions "$name (disabled)" 72
+        BLOOD_RT_GUARD=1 BLOOD_RT_GUARD_QUARANTINE=16 compare_executions "$name (enabled)" "$want"
+    else
+        compare_executions "$name" "$want" ${probe_args[@]+"${probe_args[@]}"}
     fi
-    echo "$name: status $rs_rc and stdout/stderr match"
 }
 
 # Retain the short aliases used by the scoped host probes.

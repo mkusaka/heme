@@ -1,0 +1,9 @@
+namespace std.host_probe;
+
+priv fn compress(mut state: [u64], bytes: [u8]) -> bool = @intrinsic("try_crypto_sha512_blocks");
+
+pub fn probe() -> u8 {
+    let state: [u64; 7] = [0u64; 7]
+    let bytes: [u8; 1] = [0u8; 1]
+    if compress(mut state, bytes[0..0]) { 1u8 } else { 2u8 }
+}

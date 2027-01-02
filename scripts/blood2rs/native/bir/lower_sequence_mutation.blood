@@ -7,7 +7,7 @@ priv fn rust_bir_buf_detach(mut work: RustBirWork, prog: blood.query.ClosedBundl
     let a = if align == 0 { 1u64 } else { align }
     let (copy, offsets) = rust_bir_growth_tuple(prog, mut work, "std.rt.buf_copy_val_aligned", 3, 6, .None, c.site)?
     let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
-    let retain = rust_bir_sequence_element_glue(mut work, prog, c, elem, "item", .Retain)?
+    let retain = rust_bir_cow_element_retain(mut work, prog, c, elem, "item")?
     let items = if retain.len() == 0 { "" } else { "for i in 0..header.len { let item = header.data.element(i as usize); $retain }" }
     "if header.cap == 0 { let copied = $copy(header.data.expose_address(), $count, $count, ${size}u64, ${a}u64, $site); header = rt::Buf { data: rt::P::from_address(rt::read_field::<_, u64>(&copied, ${offsets[0]})), len: rt::read_field::<_, u64>(&copied, ${offsets[1]}), cap: rt::read_field::<_, u64>(&copied, ${offsets[2]}) }; home.write(header); $items }"
 }

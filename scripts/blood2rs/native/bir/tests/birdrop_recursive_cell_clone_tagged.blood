@@ -1,0 +1,36 @@
+namespace probe;
+
+enum Chain {
+    End { text: str },
+    One { value: u64, tail: Chain },
+    Two { value: u64, mark: u64, tail: Chain },
+}
+
+@inline(never)
+fn build(n: u64, code: u32) -> Chain {
+    if n == 0u64 {
+        let prefix = std.text.from_scalar(code)
+        let text = std.text.concat(prefix, "abcdefghijklmnopqrstuvwxyz0123456789")
+        return .End { text: move text }
+    }
+    let tail = build(n - 1u64, code)
+    if n % 2u64 == 0u64 { .One { value: n, tail: move tail } }
+    else { .Two { value: n, mark: 88u64, tail: move tail } }
+}
+
+@inline(never)
+fn validate(chain: view Chain, n: u64) -> bool {
+    match chain {
+        .End { text } => n == 0u64 && text.len() == 37u64 && text.byte(0u64) == 65u8,
+        .One { value, tail } => n != 0u64 && n % 2u64 == 0u64 && value == n && validate(tail, n - 1u64),
+        .Two { value, mark, tail } => n != 0u64 && n % 2u64 != 0u64 && value == n && mark == 88u64 && validate(tail, n - 1u64),
+    }
+}
+
+pub fn main() -> u8 {
+    let n = (137u64).black_box()
+    let original = build(n, (65u32).black_box())
+    let duplicate = original.clone()
+    let _ = move original
+    if validate(duplicate, n) { 113u8 } else { 1u8 }
+}

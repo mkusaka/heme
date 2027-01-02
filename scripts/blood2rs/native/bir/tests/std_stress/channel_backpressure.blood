@@ -1,0 +1,30 @@
+namespace probe;
+
+fn send_rows(sink: std.sync.Sink<str>, n: u64) -> u64 {
+    let sent = 0u64
+    for i in 0u64..n {
+        let label = "worker channel owns a heap row: $i"
+        if sink.send(move label) is .Err(_) { break }
+        sent += 1u64
+    }
+    sent
+}
+
+fn run(n: u64) -> u8 needs { std.tasks.Tasks } {
+    let channel = std.sync.Channel.new<str>(2u64)
+    let sink = channel.sink()
+    let good = true
+    let sent = scope {
+        let producer = fork { send_rows(sink, n) }
+        for i in 0u64..n {
+            let label = channel.recv() ?? ""
+            if label != "worker channel owns a heap row: $i" { good = false }
+        }
+        producer.join_ok()
+    }
+    std.sync.Sink.release(move sink)
+    let remaining = std.sync.Channel.into_vec(move channel)
+    if good && sent == n && remaining.len() == 0u64 { 57u8 } else { 1u8 }
+}
+
+pub fn main() -> u8 { provide { std.tasks.PoolTasks } { run((128u64).black_box()) } }

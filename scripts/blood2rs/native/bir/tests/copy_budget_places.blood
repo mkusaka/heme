@@ -1,0 +1,19 @@
+namespace probe;
+
+const ORIGINAL: buf<u8> = std.buf.filled<u8>(3u64, 10u8)
+
+@budget(max_buffer_copies: 1)
+@inline(never)
+fn update(mut bytes: buf<u8>, first: u64, second: u64) {
+    bytes[first] = 19u8
+    bytes[second] = 23u8
+}
+
+pub fn main() -> u8 {
+    let bytes = ORIGINAL
+    let first = (0u64).black_box()
+    let second = (2u64).black_box()
+    update(mut bytes, first, second)
+    if ORIGINAL[first] != 10u8 || ORIGINAL[second] != 10u8 || bytes[1u64] != 10u8 { return 1u8 }
+    bytes[first] + bytes[second]
+}

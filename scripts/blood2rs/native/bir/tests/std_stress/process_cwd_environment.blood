@@ -1,0 +1,24 @@
+namespace probe;
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process } {
+    std.sys.Fs.make_dir_all("child place") ?? return 1u8
+    let bytes: Vec<u8> = [54u8, 55u8, 10u8]
+    std.sys.Fs.write_atomic("child place/marker.txt", bytes) ?? return 2u8
+    let cmd = std.sys.command("/bin/sh")
+    std.sys.in_dir(mut cmd, "child place")
+    cmd.env = Option.Some(["BIR_FIXTURE=chosen value", "TZ=UTC"])
+    std.sys.arg(mut cmd, "-c")
+    std.sys.arg(mut cmd, "printf '%s\n' \"\x24BIR_FIXTURE\"; /bin/cat marker.txt; exit 13")
+    let result = std.sys.Process.run_status(cmd) ?? return 3u8
+    if result.stdout != "chosen value\n67\n" || result.stderr != "" { return 4u8 }
+    if !(result.status is .Code { code: 13u8 }) { return 5u8 }
+
+    let missing = std.sys.command("/bin/true")
+    std.sys.in_dir(mut missing, "child place/not-created")
+    try {
+        let _ = std.sys.Process.run_status(missing)?
+        6u8
+    } catch {
+        std.sys.IoError { kind, .. } => if kind.eq(std.sys.IoKind.NotFound) { 59u8 } else { 7u8 },
+    }
+}
