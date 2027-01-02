@@ -1,0 +1,44 @@
+namespace probe;
+
+struct JobFailure { thread: u64, text: str }
+
+@inline(never)
+fn finish(failing: bool, prefix: u32) -> u64 fails { JobFailure } {
+    let worker = std.perf.thread_id()
+    if failing {
+        let text = std.text.concat(std.text.from_scalar(prefix), "abcdefghijklmnopqrstuvwxyz0123456789")
+        fail JobFailure { thread: worker, text: move text }
+    }
+    worker
+}
+
+@inline(never)
+fn check(failing: bool, prefix: u32) -> u8 needs { std.tasks.Tasks } {
+    let caller = std.perf.thread_id()
+    let ready = std.sync.WaitFlag.new()
+    let answer = scope {
+        let job = fork {
+            defer { ready.notify_all() }
+            finish(failing, prefix)?
+        }
+        let signaled = ready.wait_timeout(3_000_000_000u64)
+        let result = std.tasks.Task.join(move job)
+        if !signaled { 2u8 }
+        else {
+            match result {
+                .Ok { value } => if !failing && value != caller { 37u8 } else { 3u8 },
+                .Err { error } => if failing && error.thread != caller && error.text.len() == 37u64
+                    && error.text.byte(0u64) == prefix.to_u8() && error.text.byte(36u64) == 57u8 { 74u8 } else { 4u8 },
+            }
+        }
+    }
+    std.sync.WaitFlag.close(move ready)
+    answer
+}
+
+pub fn main() -> u8 {
+    let prefix = 70u32.black_box()
+    provide { std.tasks.PoolTasks } {
+        check(true, prefix) + check(false, prefix)
+    }
+}
