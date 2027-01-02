@@ -28,11 +28,20 @@ impl<T: Copy> Slot<T> {
         P(self.storage.get().cast())
     }
 
-    /// Read a checked initialized register without changing its presence flag.
-    // Preserve the direct pointer-read path even in an unoptimized generated build.
+    /// Read a checked initialized local without changing its presence flag.
     #[inline(always)]
     pub fn read(&self) -> T {
-        self.ptr().read()
+        // SAFETY: checked BIR proves that this local contains a valid T. The
+        // slot is aligned for T; unlike a projected P, it needs no unaligned load.
+        unsafe { self.storage.get().cast::<T>().read() }
+    }
+
+    /// Store a full checked value without setting or clearing the ownership flag.
+    #[inline]
+    pub fn write_bits(&self, value: T) {
+        // SAFETY: checked BIR gives the writer access to the whole local. Its
+        // aligned UnsafeCell storage fits T; ownership changes are separate.
+        unsafe { self.storage.get().cast::<T>().write(value) }
     }
 
     pub fn write(&self, value: T) {
@@ -164,13 +173,19 @@ mod tests {
     }
 
     #[test]
-    fn register_reads_leave_ownership_presence_unchanged() {
-        let slot = Slot::<[u64; 2]>::uninit();
-        slot.ptr().write([3, 7]);
-        assert_eq!(slot.read(), [3, 7]);
+    fn register_bit_access_leaves_ownership_presence_unchanged() {
+        #[repr(align(64))]
+        #[derive(Clone, Copy)]
+        struct Aligned([u64; 2]);
+
+        let slot = Slot::<Aligned>::uninit();
+        let address = slot.ptr();
+        slot.write_bits(Aligned([3, 7]));
+        assert_eq!(slot.read().0, [3, 7]);
         assert!(!slot.is_present());
         slot.set_present(true);
-        assert_eq!(slot.read(), [3, 7]);
+        slot.write_bits(Aligned([11, 13]));
+        assert_eq!(address.read().0, [11, 13]);
         assert!(slot.is_present());
     }
 
