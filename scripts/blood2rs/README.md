@@ -40,8 +40,8 @@ Limits:
   (Blood: 14 MB). Converting and building takes about 25 minutes on a busy Mac and up to 30 GB of memory.
 - The generated files contain no `unsafe`, but they are as safe as Blood's own machine code, not more: the `rt` crate reads and writes memory on the
   word of Blood's checks.
-- Not quite as fast as the original. Medians of 12 alternating runs of `--bench-json`, `opt-level=3`, on a busy Mac: file search 1.0 to 1.1 times the
-  original's time, the calculator 1.1, emoji search and unit conversion 1.2, encoding a frame 1.3, showing the window 1.6. The causes are in
+- Not quite as fast as the original. Medians of 12 alternating runs of `--bench-json`, `opt-level=3`, on a busy Mac: file search 1.0 times the
+  original's time, the calculator 1.1, emoji search and unit conversion 1.2, encoding a frame 1.3, showing the window 1.4. The causes are in
   [blood-vs-rust.md](../../docs/blood-vs-rust.md#when-the-checked-program-is-translated-instead-of-the-source).
 - Not verified: Windows, Switchblade on Linux, its normal mode with real user data, and keyboard and mouse input.
 

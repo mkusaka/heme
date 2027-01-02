@@ -257,7 +257,11 @@ So neither the algorithm nor the system differs; the code does. In the order of 
 2. **Values built somewhere else first.** Blood's backend decides for each value where it lives (`compiler/llvm/home/solve.blood`): borrowed in place, built in the
    caller's result, in a field, or in the free slot of a growing list. Without that step each value goes through a local. In `Vec.insert_top_k` a
    640-byte element was even copied for a comparison that read the original: 141,000 copies, 86 MB. We estimate this as a few percent of the additional instructions.
-3. **List literals.** Blood reserves room for all elements of `[a, b, ...]` at once. Pushing them one by one caused most of the additional `realloc` calls.
+3. **List literals.** Blood reserves room for all elements of `[a, b, ...]` at once. Pushing them one by one caused all of the additional `realloc` calls:
+   with the same reservation, the number and the bytes of `malloc`, `calloc`, `realloc` and `free` are equal to the original's.
+
+What is left is item 2: 182 MB through `memmove` against 53 MB, 1.08 times the instructions, and the largest differences where whole rows and frames are
+passed on (encoding a frame 1.3 times Blood's time, showing the window 1.4).
 
 Attribution needs care. A profile by `SIGPROF` or `SIGVTALRM` blamed the first write to each new page, because signals arrive when the thread enters the kernel;
 a second thread that stops the first one and reads its program counter did not. Instruction counts are steady on a busy machine, times are not:
