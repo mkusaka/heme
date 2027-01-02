@@ -22,7 +22,7 @@ The conversion command writes `main.rs` and compiles it with `rustc` into `progr
 ./corpus.sh "$SCRATCH/compiler/blood-bir" "$BLOOD_SRC/std" "$SCRATCH/corpus"
 ```
 
-The probe runner retains one log per fixture and reports every failure. It defaults to serial execution; `BLOOD_BIR_TEST_JOBS=2` runs up to two independent fixtures at once, each with a private cache and temp directory and the same per-step scheduler. Select `traps`, `checked`, `shape`, or `refusals` as the optional last argument for a focused run.
+The probe runner retains one log per fixture and reports every failure. It defaults to serial execution; `BLOOD_BIR_TEST_JOBS=2` runs up to two independent fixtures at once, each with a private cache and temp directory and the same per-step scheduler. Select `traps`, `checked`, `shape`, `refusals`, or `values` as the optional last argument for a focused run. The `values` group includes binary16, aggregate and carry values, SIMD arithmetic and bit transport, and both indexed and raw-span bounds traps.
 
 The corpus runner tries every package, retains per-package conversion/replay logs, and returns nonzero on any refusal, build failure or behavioral mismatch. Optional package directory names select a subset. Set `BLOOD_BIR_FRONT=/absolute/blood2rs` to use the public command from a clean directory instead of `convert.sh`. This mode needs the sealed store paired with the compiler (`std-store` in its bundle or an explicit `BLOOD2RS_STD_STORE`) and does not edit the fixtures. For a Cargo-link differential and refusal controls, run `./tests_front.sh BLOOD2RS OFFICIAL_BLOOD BIR_BUNDLE NEW_SCRATCH`. Set `BLOOD_BIR_CORPUS_JOBS=2` with the scheduler enabled to try two independent packages at a time.
 
@@ -51,7 +51,7 @@ For closed test bundles, run `test-inventory.sh BLOOD_BIR DATABASE NEW_OUTPUT_DI
 | `birseq` | `rust_bir_sequences_inst` | `lower_text`, `lower_buffers`: text, slice and buffer operations |
 | `bircalls` | `rust_bir_calls_inst` | `lower_calls`, `lower_traps`, `lower_entry`: closed calls, service providers, entry and traps |
 | `birfail` | `rust_bir_failure_inst`, `rust_bir_failure_gap` | `lower_failure_dispatch`, failure-specific helpers: checked failure/closure ABI, function values, unwinding and deadlines |
-| `birval` | `rust_bir_values_inst`, `rust_bir_value_gap` | `lower_values`, `lower_scalar_ops`, `lower_aggregates`, `lower_baked_data`: value operations, lanes, casts/math, constants and budgets; coordinate physical layout changes with the integrator |
+| `birval` | `rust_bir_values_inst`, `rust_bir_value_gap` | `lower_values`, `lower_lanes`, `lower_numeric`, `lower_aggregates`, `lower_baked_data`, `lower_budget`: value operations, lane storage and memory, casts/math, constants and budgets; coordinate physical layout changes with the integrator |
 | `birffi` | `rust_bir_ffi_inst`, `rust_bir_ffi_gap` | `lower_ffi`, `lower_ffi_slices`, and C export helpers: C ABI, callbacks, Objective-C, original host builds and linker inputs |
 | `birhost` | `rust_bir_host_inst` | `lower_host`, `lower_atomics`: host/runtime ops, atomics, processes, threads, TLS and target operations |
 
