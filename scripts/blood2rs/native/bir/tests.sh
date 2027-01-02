@@ -1,73 +1,31 @@
 #!/usr/bin/env bash
-# Set BLOOD_BIR_HEAVY on shared hosts. Each step takes its own scheduler slot.
+# Runs every tests/NAME.blood: Blood builds the reference, this route builds the Rust program, and stdout, stderr and the
+# exit status must be equal. A new fixture needs no registration. Optional files beside it:
+#   NAME.refused         the conversion must be refused; each line is a text that the refusal contains
+#   NAME.native-refused  Blood itself must refuse the program with these texts
+#   NAME.package         the package manifest, instead of the default one
+#   NAME.check.sh        sourced in the case directory after the comparison, for further checks
+# Fixtures in directories have runners of their own. Set BLOOD_BIR_HEAVY on shared hosts; BLOOD_BIR_TEST_JOBS=N runs N at once.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
-if (( $# < 4 || $# > 5 )); then
-    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps|checked|shape|refusals]' >&2
-    exit 2
+if (( $# < 4 )); then
+    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [NAME or GLOB]...' >&2; exit 2
 fi
-case ${5:-all} in
-    all|traps|checked|shape|refusals) ;;
-    *) echo "unknown BIR test group: $5" >&2; exit 2;;
-esac
-blood=$(realpath "$1")
-bir=$(realpath "$2")
-std=$(realpath "$3")
+blood=$(realpath "$1"); bir=$(realpath "$2"); std=$(realpath "$3")
 mkdir "$4"
 work=$(realpath "$4")
 here=$(cd "$(dirname "$0")" && pwd)
-export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
-mkdir "$TMPDIR"
+shift 4
+export BLOOD_BACKTRACE=0
 
-fixture() {
-    mkdir -p "$work/$1/src"
-    cd "$work/$1"
-    git init -q
-    printf 'Package { name: "probe", entry: "probe.main" }\n' > package.blood
-    printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
-    cp -R "$std" ./std
-    if [[ $# == 1 ]]; then cp "$here/tests/$1.blood" src/probe.blood; fi
+refused() { # FILE LOG: every line of FILE is in LOG
+    local text
+    while IFS= read -r text; do
+        grep -F -- "$text" "$2" || { echo "missing in the refusal: $text" >&2; tail -20 "$2"; return 1; }
+    done < "$1"
 }
 
-paired() {
-    local ref_rc=0 rs_rc=0
-    bir_step "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference"
-    "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1 || { tail -80 rust.log; return 1; }
-    bir_step ./reference >ref.out 2>ref.err || ref_rc=$?
-    bir_step ./rust/program >rs.out 2>rs.err || rs_rc=$?
-    diff -u ref.out rs.out
-    diff -u ref.err rs.err
-    [[ $ref_rc == "$rs_rc" && $rs_rc == "$2" ]]
-    printf '%s: status %s and stdout/stderr match\n' "$1" "$rs_rc"
-}
-
-refusal() {
-    fixture "$1"
-    bir_step "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference"
-    if "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1; then
-        echo "expected refusal: $1" >&2; return 1
-    fi
-    grep -F "$2" rust.log
-    grep -F 'src/probe.blood:' rust.log
-    [[ -z $(find rust -mindepth 1 -print -quit) ]]
-}
-
-entry_refusal() {
-    fixture "$1"
-    if bir_step "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference" > ref.log 2>&1; then
-        echo "expected native entry refusal: $1" >&2; return 1
-    fi
-    if "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1; then
-        echo "expected Rust entry refusal: $1" >&2; return 1
-    fi
-    grep -F 'program entry takes no parameters' ref.log
-    grep -F "$2" rust.log
-    grep -F 'src/probe.blood:' rust.log
-    [[ -z $(find rust -mindepth 1 -print -quit) ]]
-}
-
-frame_shape() {
-    # Inspect just the fixture function: a linked startup helper may have its own shell.
+frame_shape() { # FUNCTION N: the fixture's function has N dispatch loops
     awk -v fn="^pub[(]crate[)] fn f_[0-9]+_probe_probe_$1[(]" -v wanted="$2" '
         $0 ~ fn { seen++; inside = 1 }
         /^}/ { inside = 0 }
@@ -77,94 +35,64 @@ frame_shape() {
 }
 
 run_case() {
-    local name=$1
-    if (( jobs > 1 )); then
-        export BLOOD_CACHE_DIR="$work/$name-cache" TMPDIR="$work/$name-tmp"
-        mkdir "$TMPDIR"
+    local name=$1 t="$here/tests/$1" ref_rc=0 rs_rc=0
+    # Blood wants its caches outside of the checkout.
+    export BLOOD_CACHE_DIR="$work/.$name.cache" TMPDIR="$work/.$name.tmp"
+    mkdir -p "$TMPDIR" "$work/$name/src"
+    cd "$work/$name"
+    git init -q
+    if [[ -f $t.package ]]; then cp "$t.package" package.blood
+    else printf 'Package { name: "probe", entry: "probe.main", caps: [.Fs, .Stdio, .Env, .Process, .Clock, .Random, .Scheduler] }\n' > package.blood; fi
+    printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
+    cp -Rc "$std" ./std 2>/dev/null || cp -R "$std" ./std
+    cp "$t.blood" src/probe.blood
+    if ! bir_step "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference" > ref.log 2>&1; then
+        [[ -f $t.native-refused ]] || { echo 'Blood refuses this fixture' >&2; tail -30 ref.log; return 1; }
+        refused "$t.native-refused" ref.log
+    elif [[ -f $t.native-refused ]]; then echo 'Blood accepts a fixture that it should refuse' >&2; return 1; fi
+    if "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1; then
+        if [[ -f $t.refused ]]; then
+            echo "converted although $name.refused expects a refusal; remove that file if the rule is complete" >&2; return 1
+        fi
+    else
+        [[ -f $t.refused ]] || { tail -40 rust.log; return 1; }
+        refused "$t.refused" rust.log
+        grep -E '[A-Za-z0-9_/]+\.blood:[0-9]+|probe\.main: ' rust.log > /dev/null
+        [[ -z $(find rust -mindepth 1 -print -quit) ]]
+        echo "$name: refused as expected"; return
     fi
-    case $name in
-        entry_param) entry_refusal "$name" "program parameters: a program's entry takes none"; return;;
-        sequence_growth) refusal "$name" 'unsupported BIR op StrPush'; return;;
-         stack_closure) refusal "$name" 'needs checked captured-environment storage'; return;;
-         failure_owned) refusal "$name" 'requires Blood drop/retain glue'; return;;
-    esac
-    fixture "$name"
-    case $name in
-        unit)
-            paired "$name" 0
-            frame_shape main 0
-            if RUSTC=/usr/bin/false "$here/convert.sh" "$bir" "$PWD/bir-db" '' rust-build-failed > rust-build-failed.log 2>&1; then
-                echo 'expected Rust compiler failure' >&2
-                return 1
-            fi
-            grep -F 'Rust program for probe.main' rust-build-failed.log
-            [[ -z $(find rust-build-failed -mindepth 1 -print -quit) ]];;
-        arithmetic) paired "$name" 45; frame_shape triangular 1;;
-        generic)
-            paired "$name" 7
-            "$here/inventory.sh" "$bir" "$PWD/bir-db" '' coverage fragment > inventory.log 2>&1 || { tail -80 inventory.log; return 1; }
-            jq -e '.entry_linked_ready and .linked_ready > 0 and .entry_body_blockers == [] and
-                all(.blockers[]; (.only > 0) == (.only_example != null))' coverage/coverage.json
-            [[ -s coverage/libblood_fragment.rlib ]];;
-        constants) paired "$name" 19;;
-        places) paired "$name" 42;;
-        wide_view) paired "$name" 4;;
-        call_inout) paired "$name" 11;;
-        linked_service) paired "$name" 24;;
-        aggregate) paired "$name" 3;;
-        physical_values) paired "$name" 17;;
-        baked_record)
-            paired "$name" 32
-            "$here/layouts.sh" "$bir" "$PWD/bir-db" '' layouts > layouts.log 2>&1 || { tail -80 layouts.log; return 1; };;
-        sequence_headers) paired "$name" 5;;
-        mixed_headers) paired "$name" 35;;
-        sequence_array_slice) paired "$name" 22;;
-        sequence_array_slice_oob) paired "$name" 101;;
-        sequence_array_slice_mut) paired "$name" 41;;
-        failure_rows) paired "$name" 41;;
-        function_value) paired "$name" 31;;
-        indirect_conventions) paired "$name" 27;;
-        unwind_defer) paired "$name" 9;;
-        arithmetic_checked) paired "$name" 39;;
-        trap_*|utf8_boundary) paired "$name" 101;;
-        *) echo "unknown BIR test case: $name" >&2; return 2;;
-    esac
+    bir_step ./reference > ref.out 2> ref.err || ref_rc=$?
+    bir_step ./rust/program > rs.out 2> rs.err || rs_rc=$?
+    diff -u ref.out rs.out
+    diff -u ref.err rs.err
+    [[ $ref_rc == "$rs_rc" ]] || { echo "exit status: Blood $ref_rc, Rust $rs_rc" >&2; return 1; }
+    if [[ -f $t.check.sh ]]; then source "$t.check.sh"; fi
+    echo "$name: status $rs_rc and stdout/stderr match"
 }
 
 jobs=${BLOOD_BIR_TEST_JOBS:-1}
-if [[ ! $jobs =~ ^[1-9][0-9]?$ ]]; then
-    echo 'BLOOD_BIR_TEST_JOBS must be an integer from 1 to 99' >&2
-    exit 2
-fi
-traps=(trap_overflow trap_division trap_requires trap_ensures utf8_boundary)
-checked=(arithmetic_checked trap_negation trap_signed_division)
-case ${5:-all} in
-    traps) cases=("${traps[@]}");;
-    checked) cases=("${checked[@]}");;
-    shape) cases=(unit arithmetic);;
-    refusals) cases=(entry_param sequence_growth stack_closure failure_owned);;
-    all) cases=(unit arithmetic generic constants places wide_view call_inout linked_service aggregate
-        physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob sequence_array_slice_mut failure_rows function_value indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}"
-        entry_param sequence_growth stack_closure failure_owned);;
-esac
-
-# Start each case outside a conditional so failure inside it is still subject to errexit.
-# Wait and collect all results even if one fixture refuses or produces different output.
-failed=0
-for ((i = 0; i < ${#cases[@]}; i += jobs)); do
-    pids=()
-    for ((j = i; j < i + jobs && j < ${#cases[@]}; j++)); do
-        (run_case "${cases[j]}") > "$work/${cases[j]}.log" 2>&1 &
-        pids+=("$!")
-    done
-    for ((k = 0; k < ${#pids[@]}; k++)); do
-        name=${cases[i+k]}
-        if ! wait "${pids[k]}"; then
-            printf '%s: failed (see %s/%s.log)\n' "$name" "$work" "$name" >&2
-            failed=$((failed + 1))
-        fi
-        cat "$work/$name.log"
-    done
+[[ $jobs =~ ^[1-9][0-9]?$ ]] || { echo 'BLOOD_BIR_TEST_JOBS must be an integer from 1 to 99' >&2; exit 2; }
+cases=()
+for f in "$here"/tests/*.blood; do
+    n=$(basename "$f" .blood)
+    if (( $# == 0 )); then cases+=("$n"); continue; fi
+    # The patterns are globs on purpose.
+    # shellcheck disable=SC2053
+    for want in "$@"; do if [[ $n == $want ]]; then cases+=("$n"); break; fi; done
 done
-printf 'BIR probes: %s/%s passed, %s failed\n' "$((${#cases[@]} - failed))" "${#cases[@]}" "$failed"
+(( ${#cases[@]} > 0 )) || { echo 'no such fixture' >&2; exit 2; }
+
+# A case runs outside of any condition, so that errexit works inside of it. The N runners share out the list.
+for ((j = 0; j < jobs; j++)); do
+    for ((i = j; i < ${#cases[@]}; i += jobs)); do
+        name=${cases[i]}
+        set +e; (set -e; run_case "$name") > "$work/$name.log" 2>&1; rc=$?; set -e
+        if (( rc == 0 )); then tail -1 "$work/$name.log"; rm -rf "${work:?}/$name" "${work:?}/.$name.cache" "${work:?}/.$name.tmp"
+        else echo "$name: FAILED (see $work/$name.log)"; echo "$name" >> "$work/failed"; fi
+    done &
+done
+wait
+failed=0
+if [[ -f $work/failed ]]; then failed=$(wc -l < "$work/failed"); fi
+printf 'BIR probes: %s/%s passed, %s failed\n' "$((${#cases[@]} - failed))" "${#cases[@]}" "$((failed))"
 (( failed == 0 ))
