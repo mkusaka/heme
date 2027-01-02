@@ -55,13 +55,18 @@ for name in "$@"; do
         [[ -f $executable && -x $executable ]] || { echo "missing executable: $executable" >&2; exit 1; }
     else
         build=$scratch/$name/build
-        mkdir -p "$build"
+        cache=$scratch/$name/cache
+        tmp=$scratch/$name/build-tmp
+        mkdir -p "$build" "$cache" "$tmp"
         cp "$fixture/"*.blood "$build/"
         if [[ -f $fixture/pixel.c ]]; then cp "$fixture/pixel.c" "$build/"; fi
         executable=$build/tool
         if ! (
             cd "$build" && git init -q &&
-                "$blood" --db "$build/db" --all-errors build --offline --dev -o "$executable"
+                env BLOOD_CACHE_DIR="$cache" TMPDIR="$tmp" \
+                    BLOOD_PKG_CACHE="${BLOOD_PKG_CACHE:-$cache/pkgs}" \
+                    BLOOD_OBJ_CACHE="${BLOOD_OBJ_CACHE:-$cache/objs}" \
+                    "$blood" --db "$build/db" --all-errors build --offline --dev -o "$executable"
         ); then
             printf '%s: build failed\n' "$name" >&2
             failed=$(( failed + 1 ))
