@@ -24,6 +24,8 @@ pub struct TypeRow {
     pub forwards_fails: bool = false
     /// Omitted (unknown) differs from explicit empty.
     pub from_clause: Option<Vec<str>> = .None
+    /// Recomputed from authenticated source, not accepted from the reader.
+    pub written_thin_signature: Option<str> = .None
 }
 
 @derive(std.Json)

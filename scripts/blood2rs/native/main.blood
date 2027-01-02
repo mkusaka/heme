@@ -154,6 +154,9 @@ priv fn valid_surface(s:heme_b2r_wire.SurfaceReport,src:str) -> bool {
 priv fn surface_of(text:str,src:str) -> Option<heme_b2r_wire.SurfaceReport> {
     let syntax=(try std.json.decode<heme_b2r_wire.SurfaceReport>(text)).ok() ?? return .None
     if syntax.version!=1 || !valid_surface(syntax,src) || syntax.source_bytes!=src.len() || syntax.source_sha256!=sha_text(src) {return .None}
+    for i in 0..syntax.types.len() {
+        syntax.types[i].written_thin_signature=if syntax.types[i].kind=="fn" {physical_thin_signature(syntax.types,i,src)}else{.None}
+    }
     for i in 0..syntax.members.len() {
         syntax.members[i].origin_file=syntax.file.clone()
         syntax.members[i].origin_start=syntax.members[i].start
