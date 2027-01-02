@@ -20,6 +20,7 @@ pub mod numeric;
 pub mod ownership;
 pub mod park;
 pub mod process;
+pub mod recursive_drop;
 pub mod thread;
 pub mod unwind;
 pub mod volatile;
