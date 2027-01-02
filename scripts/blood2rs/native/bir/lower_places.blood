@@ -1,8 +1,6 @@
 /// Typed addresses for checked BIR frame slots and their projections.
 namespace blood.drive;
 
-priv fn rust_bir_reg(id: u32) -> str { "r$id.ptr().read()" }
-
 priv fn rust_bir_indirect(node: compiler.BirTypeNode, convention: compiler.ParamConvention) -> bool {
     match convention {
         .Inout => true
