@@ -3,11 +3,11 @@
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
 if (( $# < 4 || $# > 5 )); then
-    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps|checked|shape|refusals]' >&2
+    echo 'usage: tests.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [all|traps|checked|shape|lifecycle|refusals]' >&2
     exit 2
 fi
 case ${5:-all} in
-    all|traps|checked|shape|refusals) ;;
+    all|traps|checked|shape|lifecycle|refusals) ;;
     *) echo "unknown BIR test group: $5" >&2; exit 2;;
 esac
 blood=$(realpath "$1")
@@ -84,7 +84,6 @@ run_case() {
     case $name in
         entry_param) entry_refusal "$name" "program parameters: a program's entry takes none"; return;;
         sequence_growth) refusal "$name" 'unsupported BIR op StrPush'; return;;
-        stack_closure) refusal "$name" 'needs checked captured-environment storage'; return;;
         failure_owned) refusal "$name" 'owned frame slot requires Blood drop/retain glue' 'src/probe.blood:9 '; return;;
     esac
     fixture "$name"
@@ -123,6 +122,10 @@ run_case() {
         function_value) paired "$name" 31;;
         indirect_conventions) paired "$name" 27;;
         unwind_defer) paired "$name" 9;;
+        stack_closure) paired "$name" 34;;
+        step_budget_nested) paired "$name" 14;;
+        step_budget_exhausted) paired "$name" 101;;
+        heap_budget_pure) paired "$name" 8;;
         arithmetic_checked) paired "$name" 39;;
         trap_*|utf8_boundary) paired "$name" 101;;
         *) echo "unknown BIR test case: $name" >&2; return 2;;
@@ -136,14 +139,17 @@ if [[ ! $jobs =~ ^[1-9][0-9]?$ ]]; then
 fi
 traps=(trap_overflow trap_division trap_requires trap_ensures utf8_boundary)
 checked=(arithmetic_checked trap_negation trap_signed_division)
+lifecycle=(stack_closure step_budget_nested step_budget_exhausted heap_budget_pure)
 case ${5:-all} in
     traps) cases=("${traps[@]}");;
     checked) cases=("${checked[@]}");;
     shape) cases=(unit arithmetic);;
-    refusals) cases=(entry_param sequence_growth stack_closure failure_owned);;
+    lifecycle) cases=("${lifecycle[@]}");;
+    refusals) cases=(entry_param sequence_growth failure_owned);;
     all) cases=(unit arithmetic generic constants places wide_view call_inout linked_service aggregate
-        physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob failure_rows function_value indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}"
-        entry_param sequence_growth stack_closure failure_owned);;
+        physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob
+        failure_rows function_value indirect_conventions unwind_defer "${lifecycle[@]}" "${checked[@]}" "${traps[@]}"
+        entry_param sequence_growth failure_owned);;
 esac
 
 # Start each case outside a conditional so failure inside it is still subject to errexit.
