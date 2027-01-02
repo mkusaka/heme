@@ -23,6 +23,7 @@ priv struct RustBirCoverage {
     linked_ready: u64
     entry_linked_ready: bool
     entry_body_blockers: Vec<RustBirEntryIssue>
+    entry_wrapper_refusal: Option<str> = .None
     blockers: Vec<RustBirBlocker>
 }
 
@@ -81,7 +82,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         let seen = Set.new<u32>()
         for gap in rust_bir_fn_gaps(f) { rust_bir_issue(mut issues, "fn:$gap", site) }
         if rust_bir_value_gap(work, lu.id, f) is .Some(gap) { rust_bir_issue(mut issues, "fn:budget", "$site: $gap") }
-        try { rust_bir_emit_c_export(mut scratch, rust_bir_name(row, u.label), u, f, types, prog.target)? } catch {
+        try { rust_bir_emit_c_export(mut scratch, mut work, rust_bir_name(row, u.label), u, f, prog.target)? } catch {
             reason => rust_bir_issue(mut issues, "fn:C export ABI", reason.text)
         }
         std.text.clear(mut scratch)
@@ -186,6 +187,17 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
     let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR inventory requires a program entry" } }
     let work = rust_bir_begin(prog, sources)?
     let survey = rust_bir_survey(mut work, prog, sources, name, entry_unit)?
+    if survey.linked[entry_unit] {
+        try { rust_bir_app_entry_probe(mut work, prog, sources, name, entry_unit, survey.linked)? } catch {
+            reason => {
+                survey.report.entry_linked_ready = false
+                survey.report.entry_wrapper_refusal = .Some(reason.text)
+            }
+        }
+        // Program-only roots must not seed the dependency-closed library.
+        work.pending.clear()
+        work.seen.clear()
+    }
     let count = survey.report.linked_ready
     let coverage = "${std.json.encode(survey.report)}\n"
     if !fragment { return RustBirResult { text: move coverage, units: count } }

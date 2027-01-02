@@ -34,6 +34,10 @@ priv fn rust_bir_native_entry_preamble(mut out: str) {
     out.push("#![no_main]\n")
 }
 
+priv fn rust_bir_entry_process_setup(process: blood.link.ProcessUse) -> str {
+    if process is .Used { "rt::memory::state::init_args(blood_argc, blood_argv);" } else { "" }
+}
+
 /// `setup` is the checked host startup action. It may consume the exact C
 /// words `blood_argc` and `blood_argv` before the first checked call.
 priv fn rust_bir_native_entry_open(mut out: str, setup: str) {
@@ -41,10 +45,9 @@ priv fn rust_bir_native_entry_open(mut out: str, setup: str) {
     if setup != "" { out.push("    $setup\n") }
 }
 
-priv fn rust_bir_native_entry_infallible(mut out: str, call: str, ret: str, site: str, flush: str, setup: str) fails { HostRefusal } {
-    rust_bir_native_entry_open(mut out, setup)
-    if ret == "()" { out.push("    $call;\n    ${flush}0\n}\n") }
-    else if ret == "u8" { out.push("    let status = $call;\n    ${flush}i32::from(status)\n}\n") }
+priv fn rust_bir_native_entry_success(call: str, ret: str, site: str, flush: str) -> str fails { HostRefusal } {
+    if ret == "()" { "    $call;\n    ${flush}0\n" }
+    else if ret == "u8" { "    let status = $call;\n    ${flush}i32::from(status)\n" }
     else { fail HostRefusal { text: "$site: unsupported BIR program return type $ret" } }
 }
 

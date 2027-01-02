@@ -1,0 +1,22 @@
+namespace probe;
+
+shareable extern service Native {
+    @c_symbol("native_plus_one") fn callback() -> std.ffi.CFn<fn(i32) -> i32>;
+    @c_symbol("native_static_word") fn data() -> std.ffi.Ptr<u64>;
+    fn echo(f: std.ffi.CFn<fn(i32) -> i32>) -> std.ffi.CFn<fn(i32) -> i32> = "native_handle_echo";
+    fn invoke(f: Option<std.ffi.CFn<fn(i32) -> i32>>, n: i32) -> i32 = "native_handle_invoke";
+    fn read_data(p: std.ffi.Ptr<u64>) -> u64 = "native_handle_data";
+}
+
+shareable extern service Indirect {
+    @indirect fn invoke(addr: u64, n: i32) -> i32;
+}
+
+pub fn main() -> u8 {
+    let cb = provide { Native } { Native.echo(Native.callback()) }
+    let absent = provide { Native } { Native.invoke(.None, 0i32) }
+    let present = provide { Native } { Native.invoke(.Some(cb), 46i32) }
+    let data = provide { Native } { Native.read_data(Native.data()) }
+    let direct = provide { std.Unsafe, Indirect } { Indirect.invoke(cb.raw(), 46i32) }
+    if absent == 19i32 && present == 47i32 && direct == 47i32 && data == 23u64 { 47u8 } else { 1u8 }
+}

@@ -1,0 +1,15 @@
+namespace std.host_probe;
+
+priv fn tls<T>() -> u64 = @intrinsic("rt_tls_addr");
+
+pub fn probe() -> u8 {
+    let root = std.rt.root_at(0u64)
+    let local = tls<std.rt.RtTls>()
+    if root == 0u64 || root % 64u64 != 0u64 || std.rt.root_at(0u64) != root { return 1u8 }
+    if local == 0u64 || local % 16u64 != 0u64 || tls<std.rt.RtTls>() != local || local == root { return 2u8 }
+    let old = std.rt.tls_get(std.rt.TLS_HOT_TID)
+    std.rt.tls_set(std.rt.TLS_HOT_TID, 19u64)
+    let read_back = std.rt.tls_get(std.rt.TLS_HOT_TID)
+    std.rt.tls_set(std.rt.TLS_HOT_TID, old)
+    if read_back == 19u64 { 32u8 } else { 3u8 }
+}
