@@ -1,0 +1,19 @@
+namespace probe;
+
+@inline(never)
+fn search(text: str, needle: str, from: u64, end: u64) -> u64 {
+    std.text.find_sub_in(text, from, end, needle) ?? (end + 1)
+}
+
+pub fn main() -> u8 {
+    let needle = if (1u64).black_box() == 1 { "quart" } else { "quest" }
+    let last_hit = "0123456789abcdefghijklmnquart"
+    let false_prefix = "0123456789abcdefghijklmnquarx"
+    if search(last_hit, needle, 0, 29) != 24 { return 1 }
+    if search(last_hit, needle, 25, 29) != 30 { return 2 }
+    if search(last_hit, needle, 24, 28) != 29 { return 3 }
+    if search(last_hit, needle, 24, 29) != 24 { return 4 }
+    if search(false_prefix, needle, 0, 29) != 30 { return 5 }
+    if search(last_hit, "", 29, 29) != 29 { return 6 }
+    89
+}
