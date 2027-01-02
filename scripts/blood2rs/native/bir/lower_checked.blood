@@ -192,7 +192,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     rust_bir_failure_frame(mut out, mut work, prog, f, u, layout)?
     if counted { rust_bir_step_enter(mut out, f) }
     rust_bir_allocation_enter(mut out, deadlines)
-    let shell = rust_bir_cfg_frame(f, site)?
+    let shell = rust_bir_cfg_frame(mut out, f, site)?
     let dispatch = shell is .None
     rust_bir_frame_shell(mut out, dispatch)
     let prefix = if dispatch { "" } else { std.mem.take(mut out) }
