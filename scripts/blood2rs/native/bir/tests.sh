@@ -116,6 +116,7 @@ run_case() {
         lane_operations) paired "$name" 23;;
         lane_copy) paired "$name" 29;;
         lane_memory) paired "$name" 33;;
+        lane_half_rounding) paired "$name" 43;;
         lane_bounds|lane_memory_bounds) paired "$name" 101;;
         places) paired "$name" 42;;
         wide_view) paired "$name" 4;;
@@ -147,7 +148,7 @@ if [[ ! $jobs =~ ^[1-9][0-9]?$ ]]; then
 fi
 traps=(trap_overflow trap_division trap_requires trap_ensures utf8_boundary)
 checked=(arithmetic_checked trap_negation trap_signed_division)
-values=(numeric_values array_values carry_values lane_values lane_operations lane_copy lane_memory lane_bounds lane_memory_bounds)
+values=(numeric_values array_values carry_values lane_values lane_operations lane_copy lane_memory lane_half_rounding lane_bounds lane_memory_bounds)
 budgets=(step_budget_nested step_budget_exhausted heap_budget_pure)
 case ${5:-all} in
     traps) cases=("${traps[@]}");;
