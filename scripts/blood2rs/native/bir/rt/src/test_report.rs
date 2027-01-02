@@ -33,14 +33,21 @@ fn scalar(bytes: &[u8]) -> Option<u64> {
     })
 }
 
+#[cold]
+fn argument_error(reason: &'static CStr) -> ! {
+    // SAFETY: The format and reason are NUL-terminated C strings with static storage.
+    // Native report entry does not run atexit handlers on malformed arguments.
+    unsafe {
+        dprintf(2, c"blood argument error: %s\n".as_ptr(), reason.as_ptr());
+        _exit(2)
+    }
+}
+
 /// Read the ordinary report invocation before any generated test body runs.
 /// BIR admits only single-dispatch plans at this entry for now.
 pub fn begin(argc: u64, argv: u64, done_env: &'static CStr) -> Result<ReportEntry, c_int> {
     if argc != 2 {
-        crate::process::diagnostic(format_args!(
-            "blood argument error: wrong CLI argument count"
-        ));
-        return Err(2);
+        argument_error(c"wrong CLI argument count");
     }
     let args = P::<*const c_char>::from_address(argv);
     let arg = args.element(1).read();
@@ -48,10 +55,7 @@ pub fn begin(argc: u64, argv: u64, done_env: &'static CStr) -> Result<ReportEntr
     // to a live NUL-terminated string for the duration of startup.
     let param = unsafe { CStr::from_ptr(arg) };
     let Some(index) = scalar(param.to_bytes()) else {
-        crate::process::diagnostic(format_args!(
-            "blood argument error: invalid CLI scalar literal"
-        ));
-        return Err(2);
+        argument_error(c"invalid CLI scalar literal");
     };
     let env_key = OsStr::from_bytes(done_env.to_bytes());
     let raw_done = std::env::var_os(env_key);
@@ -213,6 +217,49 @@ mod tests {
         );
         assert!(!path.exists());
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn malformed_invocations_exit_without_c_exit_callbacks() {
+        const CHILD: &str = "BLOOD_BIR_REPORT_ARGUMENT_CHILD";
+        unsafe extern "C" {
+            fn atexit(f: extern "C" fn()) -> c_int;
+        }
+        extern "C" fn unexpected_callback() {
+            // SAFETY: The reason is a static NUL-terminated C string.
+            unsafe { dprintf(2, c"unexpected atexit callback\n".as_ptr()) };
+        }
+        if let Some(mode) = std::env::var_os(CHILD) {
+            // SAFETY: The callback has C ABI, static code, and no captured state.
+            assert_eq!(unsafe { atexit(unexpected_callback) }, 0);
+            let args = [c"report".as_ptr(), c"+1".as_ptr()];
+            let argc = if mode == "count" { 1 } else { 2 };
+            let _ = begin(
+                argc,
+                args.as_ptr().expose_provenance() as u64,
+                c"BLOOD_TEST_DONE",
+            );
+            // A normal process exit would run the unexpected callback.
+            std::process::exit(2);
+        }
+        for (mode, diagnostic) in [
+            ("count", "wrong CLI argument count"),
+            ("scalar", "invalid CLI scalar literal"),
+        ] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "test_report::tests::malformed_invocations_exit_without_c_exit_callbacks",
+                ])
+                .env(CHILD, mode)
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(2));
+            assert_eq!(
+                output.stderr,
+                format!("blood argument error: {diagnostic}\n").as_bytes()
+            );
+        }
     }
 
     #[test]
