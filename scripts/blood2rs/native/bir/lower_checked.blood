@@ -5,8 +5,7 @@ priv struct RustBirUnit { row: u64, label: str, blame: str, source: Option<compi
 
 priv struct RustBirWork {
     index: RustBirIndex
-    native_entry: bool = false
-    entry_process: blood.link.ProcessUse = .Absent
+    startup: Option<blood.emit.RustBirNativeStartup> = .None
     physical: Option<RustBirLayouts> = .None
     pending: Vec<u64> = []
     seen: Set<u64> = Set.new()
@@ -106,8 +105,8 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     if rust_bir_calls_inst(mut out, mut work, prog, ctx, inst.op)? { return }
     if rust_bir_failure_inst(mut out, mut work, prog, ctx, inst, .Some(at))? { return }
     if rust_bir_values_inst(mut out, mut work, prog, ctx, inst)? { return }
-    let args_ready = work.native_entry && work.entry_process is .Used
-    if rust_bir_checked_host_inst(mut out, mut work, prog, ctx, inst, mut orders, at, const_u8, cells, args_ready)? { return }
+    let start = work.startup
+    if rust_bir_checked_host_inst(mut out, mut work, prog, ctx, inst, mut orders, at, const_u8, cells, false, start)? { return }
     if rust_bir_ffi_inst(mut out, mut work, prog, ctx, inst)? { return }
     fail HostRefusal { text: "${ctx.site}: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
 }
@@ -121,7 +120,8 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let f = rust_bir_read_target_fn(lu.unit, prog.target, site)?
     let types = lu.unit.unit.types
     if as_entry { rust_bir_entry_check(prog, f, types, site)? }
-    for gap in rust_bir_fn_gaps(f) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
+    let arena_ready = work.startup is .Some(plan) && plan.arena_capacity != 0u64
+    for gap in rust_bir_fn_gaps(f, arena_ready, rust_bir_native_fork_mode(prog)) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
     if rust_bir_runtime_budget_gap(prog, work, lu.id, f) is .Some(gap) { fail HostRefusal { text: "$site: unsupported BIR budget: $gap" } }
     let (counted, allocates) = rust_bir_value_budget(work, lu.id)
     let deadlines = rust_bir_allocation_deadlines(f, allocates)
@@ -192,13 +192,13 @@ priv fn rust_bir_read_fn(lu: blood.link.LinkUnit, site: str) -> compiler.BirFunc
     f
 }
 
-priv fn rust_bir_fn_gaps(f: compiler.BirFunction) -> Vec<str> {
+priv fn rust_bir_fn_gaps(f: compiler.BirFunction, arena_ready: bool, fork_ready: bool) -> Vec<str> {
     let out: Vec<str> = []
     if rust_bir_failure_gap(f) is .Some(gap) { out.push(move gap) }
-    if f.uses_arena { out.push("arena") }
+    if f.uses_arena && !arena_ready { out.push("arena") }
     if rust_bir_ffi_gap(f) is .Some(gap) { out.push(move gap) }
     if f.target_mask != 255u8 || f.target_features != 0u16 { out.push("target override") }
-    if !(f.fork_role is .Ordinary) { out.push("fork role") }
+    if f.fork_role is .Unknown || (!(f.fork_role is .Ordinary) && !fork_ready) { out.push("fork role") }
     out
 }
 
