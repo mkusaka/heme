@@ -1,0 +1,148 @@
+/// Generic nominal parameters are lexical binders, not lookups by a
+/// globally unique name. Checked bounds and written defaults must agree.
+namespace heme_b2r_native
+
+pub struct NominalBound {pub target:HeaderPath,pub args:Vec<str>}
+pub struct NominalGeneric {pub linear:bool,pub default_ty:Option<str>=.None,pub bounds:Vec<NominalBound>}
+
+priv fn nominal_generic_rows(row:std.json.Value,count:u64,type_count:u64) -> Option<Vec<NominalGeneric>> {
+    let rows=json_members(row,"generics") ?? return .None
+    if rows.len()!=count {return .None}
+    let out:Vec<NominalGeneric>=[]
+    for g in rows {
+        let bounds:Vec<NominalBound>=[]
+        for bound in json_members(g,"bounds") ?? return .None {
+            let target=decode_header_path(bound.get_view("path") ?? return .None) ?? return .None
+            let args:Vec<str>=[]
+            for arg in json_members(bound,"args") ?? return .None {
+                let text=jtext(arg,"spell") ?? return .None
+                let id=jnum(arg,"id") ?? return .None
+                if text=="" || id>=type_count {return .None}
+                args.push(text)
+            }
+            if target.kind!="trait" {return .None}
+            bounds.push(NominalBound{target,args})
+        }
+        let default_ty=header_ty(g,"default_ty")
+        if default_ty is .Some(_) {
+            let default=g.get_view("default_ty") ?? return .None
+            let id=jnum(default,"id") ?? return .None
+            if id>=type_count {return .None}
+        }
+        out.push(NominalGeneric{linear:header_bool(g,"linear") ?? return .None,default_ty,bounds})
+    }
+    .Some(out)
+}
+
+priv fn declaration_generic(s:State,label:str) -> Option<heme_b2r_wire.GenericParam> {
+    let ids=s.canonical.get_view(s.current) ?? return .None
+    let found:Option<heme_b2r_wire.GenericParam>=.None
+    for i in ids {
+        let d=s.source.declarations[i]
+        if d.origin_file!=s.current_file {continue}
+        for g in d.generic_params {
+            if g.name!=label {continue}
+            if found is .Some(_) {return .None}
+            found=.Some(g.clone())
+        }
+    }
+    found
+}
+
+priv fn standard_generic_bound(raw:str) -> Option<str> {
+    match raw {
+        "std.Eq" => .Some("::core::cmp::PartialEq")
+        "std.Copy" => .Some("::core::marker::Copy")
+        "std.Default" => .Some("::core::default::Default")
+        "std.Show" => .Some("::heme_rt::Piece")
+        "std.Hash" => .Some("::heme_rt::Hash")
+        // Full-path checked source traits that do not yet have equivalent
+        // Rust interfaces are not approximated with similarly named bounds.
+        _ => .None
+    }
+}
+
+priv struct GenericNominal {decl:str="",impl_binders:str="",args:str=""}
+
+priv fn nominal_generic_arity(d:heme_b2r_wire.Decl,args:u64) -> bool {
+    if args>d.generic_count || d.generic_params.len()!=d.generic_count {return false}
+    for i in args..d.generic_params.len() {
+        if d.generic_params[i].default_type is .None {return false}
+    }
+    true
+}
+
+priv fn normalized_nominal_application(s:State,raw:str) -> Option<str> {
+    if !raw.ends_with(">") {return .None}
+    let sep=std.text.find_sub_in(raw,0,raw.len(),"<") ?? return .None
+    let head=raw[0..sep].clone()
+    let id=type_decl_id(s,head) ?? return .None
+    let d=s.source.declarations[id]
+    if d.kind!="enum" && d.kind!="struct" {return .None}
+    let args=type_parts(raw[sep+1..raw.len()-1].clone()) ?? return .None
+    if !nominal_generic_arity(d,args.len()) {return .None}
+    let name=rust_name(s,d) ?? return .None
+    let converted:Vec<str>=[normalized_type(s,t) for t in args]
+    .Some("$name<${join(converted,", ")}>")
+}
+
+priv fn lower_generic_nominal(mut s:State,d:heme_b2r_wire.Decl) -> Option<GenericNominal> {
+    if d.generic_count==0 && d.generic_params.len()==0 {return .Some(GenericNominal{})}
+    let h=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end)
+    if h is .None || d.generic_count!=d.generic_params.len() || !nominal_pattern_order(s,d) {
+        let _=bad(mut s,d.start,d.end,"generic nominal needs a complete checked parameter and field header")
+        return .None
+    }
+    let header=h ?? return .None
+    if header.generics.len()!=d.generic_count || d.attrs.any(|a| a=="repr") {
+        let _=bad(mut s,d.start,d.end,"generic nominal parameter count or representation differs")
+        return .None
+    }
+    let decls:Vec<str>=[]
+    let impls:Vec<str>=[]
+    let args:Vec<str>=[]
+    for i in 0..d.generic_params.len() {
+        let g=d.generic_params[i]
+        let row=header.generics[i]
+        let name=ident(g.name) ?? return .None
+        if args.contains(name) || row.linear || g.relaxed.len()!=0 || row.bounds.len()!=g.bounds.len() ||
+           (row.default_ty is .Some(_))!=(g.default_type is .Some(_)) {
+            let _=bad(mut s,g.start,g.end,"generic parameter bounds, ownership or default disagree with checked header")
+            return .None
+        }
+        let bounds:Vec<str>=[]
+        for j in 0..g.bounds.len() {
+            let id=g.bounds[j]
+            if id>=s.source.types.len() {return .None}
+            let source=s.source.types[id]
+            let fact=row.bounds[j]
+            if source.id!=id || source.kind!="path" || source.children.len()!=0 || fact.args.len()!=0 ||
+               (source.name!=fact.target.name && "std.${source.name}"!=fact.target.name) {
+                let _=bad(mut s,g.start,g.end,"generic bound has no exact supported checked trait binding")
+                return .None
+            }
+            if closed_target(s,d,fact.target,"trait") is .None {
+                let _=bad(mut s,g.start,g.end,"generic bound lacks an exact checked trait declaration identity")
+                return .None
+            }
+            let lowered=standard_generic_bound(fact.target.name)
+            if lowered is .None {let _=bad(mut s,g.start,g.end,"no equivalent Rust bound for ${fact.target.name}");return .None}
+            let bound=lowered ?? return .None
+            if bound.starts_with("::heme_rt::") {s.uses_rt=true}
+            bounds.push(bound)
+        }
+        let binder=if bounds.len()==0 {name.clone()}else{"$name: ${join(bounds," + ")}"}
+        let decl=binder.clone()
+        if g.default_type is .Some(id) {
+            let checked=row.default_ty ?? return .None
+            if !contract_type_matches(s,id,checked,0) {
+                let _=bad(mut s,g.start,g.end,"generic parameter default disagrees with checked type")
+                return .None
+            }
+            let t=rust_ty(mut s,id,0) ?? return .None
+            decl="${decl} = $t"
+        }
+        decls.push(decl);impls.push(binder);args.push(name)
+    }
+    .Some(GenericNominal{decl:"<${join(decls,", ")}>",impl_binders:"<${join(impls,", ")}>",args:"<${join(args,", ")}>"})
+}

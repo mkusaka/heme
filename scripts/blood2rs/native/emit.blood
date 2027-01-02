@@ -325,6 +325,10 @@ priv fn rust_ty(mut s: State, id: u64, depth: u64) -> Option<str> {
         "unit" => .Some("()")
         "path" => {
             let name = n.name
+            if declaration_generic(s,name) is .Some(_) {
+                if args.len()!=0 {return bad(mut s,n.start,n.end,"type parameter cannot take type arguments")}
+                return ident(name)
+            }
             if written_collection_head(s,name) is .Some(head) {
                 if head.starts_with("::heme_rt::") {s.uses_rt=true}
                 let text=render_collection(head,args) ?? return bad(mut s,n.start,n.end,"collection type argument arity differs")
@@ -340,7 +344,11 @@ priv fn rust_ty(mut s: State, id: u64, depth: u64) -> Option<str> {
             else if name=="std.Malformed" || name=="std.Overflow" || name=="std.NotFound" {
                 s.uses_rt=true;"::heme_rt::made::types::${name[4..name.len()]}"
             }
-            else { require_type(mut s,name) ?? return bad(mut s,n.start,n.end,"unsupported type $name") }
+            else {
+                let provider=type_decl_id(s,name) ?? return bad(mut s,n.start,n.end,"unsupported type $name")
+                if !nominal_generic_arity(s.source.declarations[provider],args.len()) {return bad(mut s,n.start,n.end,"nominal type argument arity differs for $name")}
+                require_type(mut s,name) ?? return bad(mut s,n.start,n.end,"unsupported type $name")
+            }
             if args.len()==0 { .Some(base) } else { .Some("$base<${join(args,", ")}>") }
         }
         "buf" => {
@@ -458,6 +466,7 @@ priv fn normalized_type(s: State, raw: str) -> str {
         for t in parts {out.push(normalized_type(s,t))}
         return generic_type_render(g,out) ?? raw.clone()
     }
+    if normalized_nominal_application(s,raw) is .Some(code) {return code}
     if lookup_exact(s,raw) is .Some(i) {return rust_name(s,s.source.declarations[i]) ?? raw.clone()}
     if type_decl_id(s,raw) is .Some(i) {return rust_name(s,s.source.declarations[i]) ?? raw.clone()}
     raw.clone()
@@ -3332,6 +3341,8 @@ priv fn has_derive(d:heme_b2r_wire.Decl,a:str) -> bool {
 priv fn trait_ref(mut s:State,f:heme_b2r_wire.Field,place:str,borrowed:bool,a:str,start:u64,end:u64) -> Option<str> {
     let ty=rust_ty(mut s,f.ty,0) ?? return .None
     if ty=="String" {return .Some(if borrowed {"&**$place"}else{"&*$place"})}
+    let written=s.source.types[f.ty]
+    if written.kind=="path" && declaration_generic(s,written.name) is .Some(_) {return .Some(if borrowed {place.clone()}else{"&$place"})}
     let scalar=["()","bool","u8","u16","u32","u64","i8","i16","i32","i64","f32","f64"]
     if !scalar.any(|t| t==ty) {
         let id=lookup_type(s,ty) ?? return bad(mut s,start,end,"unsupported Blood $a field type $ty")
@@ -3366,12 +3377,12 @@ priv fn show_fields(mut s:State,display:str,fs:Vec<heme_b2r_wire.Field>,places:V
     code.push("f.write_str(${quoted(" }")})")
     .Some(code)
 }
-priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str) -> Option<str> {
+priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str,g:GenericNominal) -> Option<str> {
     let hash=has_derive(d,"Hash")
     let show=has_derive(d,"Show")
     if !hash && !show {return .Some("")}
-    if d.kind=="enum" {return lowered_enum_derives(mut s,d,n,hash,show)}
-    if d.kind!="struct" || ident(d.name) is .None {
+    if d.kind=="enum" {return lowered_enum_derives(mut s,d,n,g,hash,show)}
+    if d.kind!="struct" {
         return bad(mut s,d.start,d.end,"derived Show/Hash requires a supported source display name")
     }
     let fields=d.fields.clone()
@@ -3380,11 +3391,13 @@ priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str) -> Option<str> {
     let out=""
     if hash {
         let body=hash_fields(mut s,fields,places,false,.None,d.start,d.end) ?? return .None
-        out.push("\nimpl ::heme_rt::Hash for $n { fn hash(&self) -> u64 { $body } }")
+        out.push(derived_hash_impl(d,n,g,body))
     }
     if show {
-        let body=show_fields(mut s,d.name,fields,places,false,d.start,d.end,false) ?? return .None
-        out.push("\nimpl ::core::fmt::Display for $n { fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { $body } }\n::heme_rt::shown_piece!($n);")
+        let path=full_name(d)
+        let display=if last_dot(path) is .Some(i) {path[i+1..path.len()].clone()}else{path.clone()}
+        let body=show_fields(mut s,display,fields,places,false,d.start,d.end,false) ?? return .None
+        out.push(derived_display_impl(d,n,g,body))
     }
     s.uses_rt=true
     .Some(out)
@@ -3464,6 +3477,7 @@ priv fn contract_type_matches(s:State,id:u64,raw:str,depth:u64) -> bool {
         return true
     }
     if t.kind!="path" {return false}
+    if declaration_generic(s,t.name) is .Some(_) {return t.children.len()==0 && raw==t.name}
     let canonical=if primitive(t.name) || t.name=="str" || t.name=="usize" || t.name=="isize" {t.name.clone()}
         else if t.name=="Vec" || t.name=="std.Vec" {"std.Vec"}
         else if t.name=="Option" || t.name=="std.Option" {"std.Option"}
@@ -3677,7 +3691,8 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     s.failure_scopes=[]
     s.semantics.active_template=""
     s.current_is_test=d.kind=="test"
-    if d.linear || d.generic_count!=0 || d.has_contracts || d.has_param_attrs || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) {return bad(mut s,d.start,d.end,"unsupported declaration contract")}
+    let nominal=d.kind=="struct" || d.kind=="enum"
+    if d.linear || d.generic_count!=0 && !nominal || d.has_contracts || d.has_param_attrs || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) {return bad(mut s,d.start,d.end,"unsupported declaration contract")}
     if d.has_fails && !d.has_needs {
         s.declared_failures=declared_failure_rows(s,d) ?? return bad(mut s,d.start,d.end,"function lacks a closed checked failure contract")
     } else if d.has_needs {
@@ -3718,14 +3733,16 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             } else if header is .Some(h) && h.repr is .Some(mode) && mode!="default" {
                 return bad(mut s,d.start,d.end,"compiler struct representation missing from Surface")
             }
+            let generics=lower_generic_nominal(mut s,d) ?? return .None
             let attr=derive_attr(mut s,d) ?? return .None
             let f=fields(mut s,d,d.fields,true) ?? return bad(mut s,d.start,d.end,"unsupported struct field")
-            let impls=derived_impls(mut s,d,n) ?? return .None
-            .Some("$repr${attr}$vis struct $n { $f }$layout$impls")
+            let impls=derived_impls(mut s,d,n,generics) ?? return .None
+            .Some("$repr${attr}$vis struct $n${generics.decl} { $f }$layout$impls")
         }
         "enum" => {
+            let generics=lower_generic_nominal(mut s,d) ?? return .None
             let attr=derive_attr(mut s,d) ?? return .None
-            let impls=derived_impls(mut s,d,n) ?? return .None
+            let impls=derived_impls(mut s,d,n,generics) ?? return .None
             let vars: Vec<str>=[]
             for v in d.variants {
                 let name=ident(v.name) ?? return .None
@@ -3741,7 +3758,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                     vars.push("$docs$name {\n$f\n}")
                 }
             }
-            .Some("${attr}$vis enum $n { ${join(vars,", ")} }$impls")
+            .Some("${attr}$vis enum $n${generics.decl} { ${join(vars,", ")} }$impls")
         }
         "const" => {
             let t=rust_ty(mut s,d.ret ?? return .None,0) ?? return .None

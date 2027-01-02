@@ -31,18 +31,42 @@ priv fn lowered_enum_fold(mut s:State,d:heme_b2r_wire.Decl,show:bool) -> Option<
     .Some("match $scrutinee { ${join(arms,", ")} }")
 }
 
-priv fn lowered_enum_derives(mut s:State,d:heme_b2r_wire.Decl,n:str,hash:bool,show:bool) -> Option<str> {
+priv fn derived_trait_where(d:heme_b2r_wire.Decl,trait_name:str) -> str {
+    if d.generic_params.len()==0 {return ""}
+    let bounds:Vec<str>=[]
+    for g in d.generic_params {
+        if ident(g.name) is .Some(name) {bounds.push("$name: $trait_name")}
+    }
+    " where ${join(bounds,", ")}"
+}
+
+priv fn derived_display_impl(d:heme_b2r_wire.Decl,n:str,g:GenericNominal,body:str) -> str {
+    let prefix=g.impl_binders
+    let target="$n${g.args}"
+    let bound=derived_trait_where(d,"::heme_rt::Piece")
+    let code="\nimpl$prefix ::core::fmt::Display for $target$bound { fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { $body } }"
+    if prefix=="" {code.push("\n::heme_rt::shown_piece!($n);")}
+    else {code.push("\nimpl$prefix ::heme_rt::Piece for $target$bound { fn size(&self) -> usize { 0 } fn put(&self, s: &mut ::heme_rt::Str) { use ::core::fmt::Write; write!(s, ${quoted("{self}")}).expect(${quoted("writing to text cannot fail")}); } }")}
+    code
+}
+
+priv fn derived_hash_impl(d:heme_b2r_wire.Decl,n:str,g:GenericNominal,body:str) -> str {
+    let bound=derived_trait_where(d,"::heme_rt::Hash")
+    "\nimpl${g.impl_binders} ::heme_rt::Hash for $n${g.args}$bound { fn hash(&self) -> u64 { $body } }"
+}
+
+priv fn lowered_enum_derives(mut s:State,d:heme_b2r_wire.Decl,n:str,g:GenericNominal,hash:bool,show:bool) -> Option<str> {
     if !nominal_pattern_order(s,d) {
         return bad(mut s,d.start,d.end,"enum derive needs exact nominal fields and variant order")
     }
     let out=""
     if hash {
         let body=lowered_enum_fold(mut s,d,false) ?? return .None
-        out.push("\nimpl ::heme_rt::Hash for $n { fn hash(&self) -> u64 { $body } }")
+        out.push(derived_hash_impl(d,n,g,body))
     }
     if show {
         let body=lowered_enum_fold(mut s,d,true) ?? return .None
-        out.push("\nimpl ::core::fmt::Display for $n { fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { $body } }\n::heme_rt::shown_piece!($n);")
+        out.push(derived_display_impl(d,n,g,body))
     }
     s.uses_rt=true
     .Some(out)

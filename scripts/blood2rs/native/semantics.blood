@@ -340,7 +340,7 @@ priv fn load_targets(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
     for item in items.view_of() {
         let provenance=jstr(item,"provenance")
         if (provenance!="typed_slot" && provenance!="contract_slot") || jstr(item,"status")!="item_anchor" {continue}
-        if provenance=="contract_slot" && jstr(item,"kind")!="struct" && jstr(item,"kind")!="enum" && jstr(item,"kind")!="const" && jstr(item,"kind")!="fn" {continue}
+        if provenance=="contract_slot" && jstr(item,"kind")!="struct" && jstr(item,"kind")!="enum" && jstr(item,"kind")!="const" && jstr(item,"kind")!="fn" && jstr(item,"kind")!="trait" {continue}
         let who=jstr(item,"caller")
         let name=jstr(item,"name")
         let kind=jstr(item,"kind")
@@ -2627,8 +2627,8 @@ pub fn checked_parse_u64_direct_text_view(ix:SemanticIndex,file:str,who:str,site
 
 pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None,pub abi_type_id:Option<u64>=.None}
 pub struct NominalVariant {pub name:str,pub private_variant:bool,pub fields:Vec<NominalField>}
-pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub c_repr:Option<CRecordContract>=.None,pub repr:Option<str>=.None,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub closed_values:Vec<ClosedValue>=[]}
-priv fn nominal_fields(v:std.json.Value) -> Option<Vec<NominalField>> {
+pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub c_repr:Option<CRecordContract>=.None,pub repr:Option<str>=.None,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub closed_values:Vec<ClosedValue>=[],pub generics:Vec<NominalGeneric>=[]}
+priv fn nominal_fields(v:std.json.Value,type_count:u64) -> Option<Vec<NominalField>> {
     let rows=json_members(v,"fields") ?? return .None
     let out:Vec<NominalField>=[]
     for f in rows {
@@ -2639,7 +2639,9 @@ priv fn nominal_fields(v:std.json.Value) -> Option<Vec<NominalField>> {
         if has!=(default is .Some(_)) {return .None}
         let ty=header_ty(f,"ty") ?? return .None
         let node=f.get_view("ty") ?? return .None
-        let abi_type_id:Option<u64>=if jnum(f,"align")==.Some(0u64) {jnum(node,"id")}else{.None}
+        let type_id=jnum(node,"id") ?? return .None
+        if type_id>=type_count {return .None}
+        let abi_type_id:Option<u64>=if jnum(f,"align")==.Some(0u64) {.Some(type_id)}else{.None}
         out.push(NominalField{name,ty,private_field:header_bool(f,"private_field") ?? return .None,default_value:default,abi_type_id})
     }
     .Some(out)
@@ -2657,13 +2659,15 @@ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:Semantic
             !header_digest(jstr(row,"sig_hash")) || !header_digest(jstr(row,"def_hash")) {return false}
         let vs:Vec<NominalVariant>=[]
         let variants=json_members(row,"variants") ?? return false
-        // Generic nominal headers can have unresolved TyId spellings; do
-        // not authorize pattern ordinal matching from partial rows.
-        if jnum(row,"generic_count")!=.Some(0u64) {continue}
-        let fields=nominal_fields(row) ?? continue
+        let count=jnum(row,"generic_count") ?? continue
+        let type_count=jnum(row,"type_count") ?? continue
+        // A generic Contract is usable only when its ordered binders and
+        // every field type have a checked correspondence with Surface.
+        let generics:Vec<NominalGeneric>=if count==0 {[]}else{nominal_generic_rows(row,count,type_count) ?? continue}
+        let fields=nominal_fields(row,type_count) ?? continue
         let ok=true
         for v in variants {
-            let fields=nominal_fields(v)
+            let fields=nominal_fields(v,type_count)
             if fields is .None {ok=false;break}
             let name=jstr(v,"name")
             if name=="" || vs.any(|x| x.name==name) {return false}
@@ -2684,7 +2688,7 @@ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:Semantic
         for v in vs {for f in v.fields {if f.default_value is .Some(i) && i>=values.len() {return false}}}
         let key=caller_identity(file,who)
         if ix.nominal_headers.get_view(key) is .Some(_) {return false}
-        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,repr:jtext(row,"repr"),c_repr:c_record_contract(row),const_defaults:defaults,closed_values})
+        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,repr:jtext(row,"repr"),c_repr:c_record_contract(row),const_defaults:defaults,closed_values,generics})
     }
     true
 }
@@ -3109,7 +3113,7 @@ priv fn load_headers(doc:std.json.Value,file:str,src:str,mut ix:SemanticIndex) -
     let seen=Set.new<str>()
     for item in items.view_of() {
         let kind=jstr(item,"kind")
-        if kind!="fn" && kind!="service" && kind!="const" && kind!="test" {continue}
+        if kind!="fn" && kind!="service" && kind!="const" && kind!="test" && kind!="trait" {continue}
         let key=caller_identity(file,jstr(item,"caller"))
         if !seen.insert(key.clone()) {return false}
         // Unknown or open contracts do not become trusted header receipts.
