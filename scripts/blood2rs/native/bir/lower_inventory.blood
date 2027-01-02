@@ -50,26 +50,55 @@ priv fn rust_bir_type_key(node: compiler.BirTypeNode) -> str {
 }
 
 priv fn rust_bir_issue(mut issues: Map<str, str>, key: str, why: str) {
-    if issues.get_cloned(key) is .Some(prior) && !(std.text.cmp(why, prior) is .Less) { return }
+    if issues.get_view(key) is .Some(prior) && !(std.text.cmp(why, prior) is .Less) { return }
     issues.insert(key.clone(), why.clone())
 }
 
-priv fn rust_bir_probe_type(mut issues: Map<str, str>, mut seen: Set<u32>, work: RustBirWork, u: RustBirUnit, types: Vec<compiler.BirTypeNode>, ty: u32, site: str) fails { HostRefusal } {
-    if !seen.insert(ty) { return }
-    if ty.to_u64() >= types.len() { fail HostRefusal { text: "$site: BIR type id $ty is out of range" } }
+priv fn rust_bir_count_blocker(mut indexes: Map<str, u64>, mut rows: Vec<RustBirBlocker>, key: str, example: view str, only: u64) {
+    if indexes.get_cloned(key) is .Some(i) {
+        rows[i].units += 1u64
+        rows[i].only += only
+        // Checked unit order can differ between a staged and a fresh close.
+        if std.text.cmp(example, rows[i].example) is .Less { rows[i].example = example.to_owned() }
+        if only != 0u64 {
+            let replace = match rows[i].only_example {
+                .Some(prior) => std.text.cmp(example, prior) is .Less
+                .None => true
+            }
+            if replace { rows[i].only_example = .Some(example.to_owned()) }
+        }
+    } else {
+        indexes.insert(key.clone(), rows.len())
+        rows.push(RustBirBlocker {
+            key: key.clone(), units: 1u64, only,
+            example: example.to_owned(), only_example: if only != 0u64 { .Some(example.to_owned()) } else { .None },
+        })
+    }
+}
+
+priv fn rust_bir_probe_type(mut issues: Map<str, str>, mut seen: Vec<u64>, work: RustBirWork, u: RustBirUnit, types: Vec<compiler.BirTypeNode>, ty: u32, site: str) fails { HostRefusal } {
+    let i = ty.to_u64()
+    if i >= types.len() { fail HostRefusal { text: "$site: BIR type id $ty is out of range" } }
+    // Local type IDs are dense. A row stamp makes resetting the table constant-time.
+    let stamp = u.row + 1u64
+    if seen[i] == stamp { return }
+    seen[i] = stamp
     try { let _ = rust_bir_frame_type(work, u, types, ty, site)? } catch {
-        reason => rust_bir_issue(mut issues, "type:${rust_bir_type_key(types[ty.to_u64()])}", reason.text)
+        reason => rust_bir_issue(mut issues, "type:${rust_bir_type_key(types[i])}", reason.text)
     }
 }
 
 priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, name: str, entry_unit: u64) -> RustBirSurvey fails { HostRefusal } {
     let n = prog.units.len()
     if entry_unit >= n { fail HostRefusal { text: "$name: missing closed entry unit" } }
-    let rows = Map.new<str, RustBirBlocker>()
+    let indexes = Map.new<str, u64>()
+    let rows: Vec<RustBirBlocker> = []
     let callers = Vec.filled<Vec<u64>>(n, [])
     let linked = Vec.filled(n, true)
     let blocked: Vec<u64> = []
     let entry_issues: Vec<RustBirEntryIssue> = []
+    let issues = Map.new<str, str>()
+    let seen: Vec<u64> = []
     let scratch = ""
     for row in 0..n {
         let lu = prog.units[row]
@@ -77,8 +106,10 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         let site = rust_bir_site(u, .None)
         let f = rust_bir_read_target_fn(lu.unit, prog.target, site)?
         let types = lu.unit.unit.types
-        let issues = Map.new<str, str>()
-        let seen = Set.new<u32>()
+        issues.clear()
+        if seen.len() < types.len() {
+            seen = Vec.filled(std.num.max<u64>(types.len(), seen.len() * 2u64), 0u64)
+        }
         for gap in rust_bir_fn_gaps(f) { rust_bir_issue(mut issues, "fn:$gap", site) }
         if rust_bir_value_gap(work, lu.id, f) is .Some(gap) { rust_bir_issue(mut issues, "fn:budget", "$site: $gap") }
         try { rust_bir_emit_c_export(mut scratch, rust_bir_name(row, u.label), u, f, types, prog.target)? } catch {
@@ -130,7 +161,8 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         // Probe output cannot contribute literal definitions to the generated program.
         work.literals.clear()
         std.text.clear(mut work.literal_defs)
-        work.sites = RustBirSitePool {}
+        work.sites.rows.clear()
+        std.text.clear(mut work.sites.defs)
         if row == entry_unit {
             for key in compiler.sorted_text(issues.keys_view()) {
                 let example = issues.get_cloned(key) ?? fail HostRefusal { text: "$site: missing BIR coverage issue" }
@@ -142,17 +174,8 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
             blocked.push(row)
             let only = if issues.len() == 1 { 1u64 } else { 0u64 }
             for key in issues.keys_view() {
-                let example = issues.get_cloned(key) ?? fail HostRefusal { text: "$site: missing BIR coverage issue" }
-                let old = rows.get_cloned(key) ?? RustBirBlocker { key: key.clone(), units: 0, only: 0, example: example.clone() }
-                // Checked unit order can differ between a staged and a fresh close.
-                let chosen = if std.text.cmp(example, old.example) is .Less { example.clone() } else { old.example.clone() }
-                let isolated = if only == 0 { old.only_example.clone() }
-                    else if old.only_example.clone() is .Some(prior) && !(std.text.cmp(example, prior) is .Less) { Option<str>.Some(prior) }
-                    else { Option<str>.Some(example.clone()) }
-                rows.insert(key.clone(), RustBirBlocker {
-                    key: old.key.clone(), units: old.units+1, only: old.only+only,
-                    example: move chosen, only_example: move isolated,
-                })
+                let example = issues.get_view(key) ?? fail HostRefusal { text: "$site: missing BIR coverage issue" }
+                rust_bir_count_blocker(mut indexes, mut rows, key, example, only)
             }
         }
     }
@@ -170,8 +193,9 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         i += 1
     }
     let blockers: Vec<RustBirBlocker> = []
-    for key in compiler.sorted_text(rows.keys_view()) {
-        blockers.push(rows.get_cloned(key) ?? fail HostRefusal { text: "$name: missing BIR inventory row" })
+    for key in compiler.sorted_text(indexes.keys_view()) {
+        let row = indexes.get_cloned(key) ?? fail HostRefusal { text: "$name: missing BIR inventory row" }
+        blockers.push(rows[row].clone())
     }
     let entry_ready = linked[entry_unit]
     for id in prog.native_roots { if !linked[rust_bir_c_root_row(prog, id, name)?] { entry_ready = false } }

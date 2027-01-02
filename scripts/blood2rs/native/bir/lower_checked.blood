@@ -234,9 +234,10 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
     let ret = rust_bir_emit_fn(mut body, mut work, prog, sources, entry_unit, true)?
     rust_bir_module_add(mut modules, move body)
     for id in prog.native_roots { rust_bir_enqueue(mut work, rust_bir_c_root_row(prog, id, name)?) }
-    let main_name = rust_bir_name(entry_unit, rust_bir_label(prog.units[entry_unit].unit))
+    let u = rust_bir_context(prog.units[entry_unit], entry_unit, sources)
+    let main_name = rust_bir_name(entry_unit, u.label)
     let call = "$main_name(${rust_bir_host_caller(work, entry_unit)})"
-    let entry = rust_bir_entry_plan(mut work, prog, call, ret, name)?
+    let entry = rust_bir_entry_plan(mut work, prog, call, ret, rust_bir_site(u, .None))?
     out.push(entry.attributes)
     rust_bir_preamble(mut out, mut work)?
     let i = 1u64
