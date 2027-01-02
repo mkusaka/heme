@@ -125,19 +125,5 @@ fn rust_bir_link_test_report(mut disk: blood.drive_core.Disk, prog: blood.query.
     if !builder.starts_with("/") { fail HostRefusal { text: "BLOOD_B2R_TEST_BUILD requires an absolute path" } }
     let mode = rust_bir_native_host_target(prog.target)
     let rust = rust_bir_test_report_program(prog, sources, mode)?
-    let main = "$scratch/main.rs"
-    rust_bir_native_link(prog, native, [], main, site, mut disk)?
-    rust_bir_write(main, rust)?
-    let cmd = std.sys.command(builder)
-    std.sys.arg(mut cmd, main)
-    std.sys.arg(mut cmd, bin)
-    let result = provide { std.sys.SystemProcess } {
-        try { std.sys.run_bytes(cmd, std.sys.MAX_CAPTURE_BYTES)? } catch {
-            _ => fail HostRefusal { text: "$site: cannot spawn Rust report build helper $builder" }
-        }
-    }
-    if result.truncated || result.timed_out || !(result.status is std.sys.Exit.Code { code: 0 }) {
-        let diagnostic = std.text.from_utf8_lossy(result.stderr.view_of())
-        fail HostRefusal { text: "$site: Rust report build failed: $diagnostic" }
-    }
+    rust_bir_publish_test_report(mut disk, prog, native, move rust, builder, scratch, bin, site)?
 }

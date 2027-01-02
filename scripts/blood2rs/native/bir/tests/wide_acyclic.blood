@@ -1,0 +1,65 @@
+namespace probe;
+
+// Both arms stay observable through a checked black box. The frame has many
+// branches but few simultaneously live labels when joins stay near their arms.
+@inline(never)
+fn branch_mix(seed: u64) -> u64 {
+    let x = seed
+    x = if x & 1u64 != 0u64 { std.u64.black_box(x.wrapping_add(3u64)) } else { x ^ 7u64 }
+    x = if x & 2u64 != 0u64 { std.u64.black_box(x.wrapping_add(5u64)) } else { x ^ 11u64 }
+    x = if x & 4u64 != 0u64 { std.u64.black_box(x.wrapping_add(9u64)) } else { x ^ 13u64 }
+    x = if x & 8u64 != 0u64 { std.u64.black_box(x.wrapping_add(17u64)) } else { x ^ 21u64 }
+    x = if x & 16u64 != 0u64 { std.u64.black_box(x.wrapping_add(33u64)) } else { x ^ 37u64 }
+    x = if x & 32u64 != 0u64 { std.u64.black_box(x.wrapping_add(65u64)) } else { x ^ 69u64 }
+    x = if x & 64u64 != 0u64 { std.u64.black_box(x.wrapping_add(129u64)) } else { x ^ 133u64 }
+    x = if x & 128u64 != 0u64 { std.u64.black_box(x.wrapping_add(257u64)) } else { x ^ 261u64 }
+    x = if x & 256u64 != 0u64 { std.u64.black_box(x.wrapping_add(513u64)) } else { x ^ 517u64 }
+    x = if x & 512u64 != 0u64 { std.u64.black_box(x.wrapping_add(1025u64)) } else { x ^ 1029u64 }
+    x = if x & 1024u64 != 0u64 { std.u64.black_box(x.wrapping_add(2049u64)) } else { x ^ 2053u64 }
+    x = if x & 2048u64 != 0u64 { std.u64.black_box(x.wrapping_add(4097u64)) } else { x ^ 4101u64 }
+    x = if x & 4096u64 != 0u64 { std.u64.black_box(x.wrapping_add(8193u64)) } else { x ^ 8197u64 }
+    x = if x & 8192u64 != 0u64 { std.u64.black_box(x.wrapping_add(16385u64)) } else { x ^ 16389u64 }
+    x = if x & 16384u64 != 0u64 { std.u64.black_box(x.wrapping_add(32769u64)) } else { x ^ 32773u64 }
+    x = if x & 32768u64 != 0u64 { std.u64.black_box(x.wrapping_add(65537u64)) } else { x ^ 65541u64 }
+    x = if x & 65536u64 != 0u64 { std.u64.black_box(x.wrapping_add(131073u64)) } else { x ^ 131077u64 }
+    x = if x & 131072u64 != 0u64 { std.u64.black_box(x.wrapping_add(262145u64)) } else { x ^ 262149u64 }
+    x = if x & 262144u64 != 0u64 { std.u64.black_box(x.wrapping_add(524289u64)) } else { x ^ 524293u64 }
+    x = if x & 524288u64 != 0u64 { std.u64.black_box(x.wrapping_add(1048577u64)) } else { x ^ 1048581u64 }
+    x = if x & 1048576u64 != 0u64 { std.u64.black_box(x.wrapping_add(2097153u64)) } else { x ^ 2097157u64 }
+    x = if x & 2097152u64 != 0u64 { std.u64.black_box(x.wrapping_add(4194305u64)) } else { x ^ 4194309u64 }
+    x = if x & 4194304u64 != 0u64 { std.u64.black_box(x.wrapping_add(8388609u64)) } else { x ^ 8388613u64 }
+    x = if x & 8388608u64 != 0u64 { std.u64.black_box(x.wrapping_add(16777217u64)) } else { x ^ 16777221u64 }
+    x = if x & 16777216u64 != 0u64 { std.u64.black_box(x.wrapping_add(33554433u64)) } else { x ^ 33554437u64 }
+    x = if x & 33554432u64 != 0u64 { std.u64.black_box(x.wrapping_add(67108865u64)) } else { x ^ 67108869u64 }
+    x = if x & 67108864u64 != 0u64 { std.u64.black_box(x.wrapping_add(134217729u64)) } else { x ^ 134217733u64 }
+    x = if x & 134217728u64 != 0u64 { std.u64.black_box(x.wrapping_add(268435457u64)) } else { x ^ 268435461u64 }
+    x = if x & 268435456u64 != 0u64 { std.u64.black_box(x.wrapping_add(536870913u64)) } else { x ^ 536870917u64 }
+    x = if x & 536870912u64 != 0u64 { std.u64.black_box(x.wrapping_add(1073741825u64)) } else { x ^ 1073741829u64 }
+    x = if x & 1073741824u64 != 0u64 { std.u64.black_box(x.wrapping_add(2147483649u64)) } else { x ^ 2147483653u64 }
+    x = if x & 2147483648u64 != 0u64 { std.u64.black_box(x.wrapping_add(4294967297u64)) } else { x ^ 4294967301u64 }
+    x = if x & 4294967296u64 != 0u64 { std.u64.black_box(x.wrapping_add(8589934593u64)) } else { x ^ 8589934597u64 }
+    x = if x & 8589934592u64 != 0u64 { std.u64.black_box(x.wrapping_add(17179869185u64)) } else { x ^ 17179869189u64 }
+    x = if x & 17179869184u64 != 0u64 { std.u64.black_box(x.wrapping_add(34359738369u64)) } else { x ^ 34359738373u64 }
+    x = if x & 34359738368u64 != 0u64 { std.u64.black_box(x.wrapping_add(68719476737u64)) } else { x ^ 68719476741u64 }
+    x = if x & 68719476736u64 != 0u64 { std.u64.black_box(x.wrapping_add(137438953473u64)) } else { x ^ 137438953477u64 }
+    x = if x & 137438953472u64 != 0u64 { std.u64.black_box(x.wrapping_add(274877906945u64)) } else { x ^ 274877906949u64 }
+    x = if x & 274877906944u64 != 0u64 { std.u64.black_box(x.wrapping_add(549755813889u64)) } else { x ^ 549755813893u64 }
+    x = if x & 549755813888u64 != 0u64 { std.u64.black_box(x.wrapping_add(1099511627777u64)) } else { x ^ 1099511627781u64 }
+    x = if x & 1099511627776u64 != 0u64 { std.u64.black_box(x.wrapping_add(2199023255553u64)) } else { x ^ 2199023255557u64 }
+    x = if x & 2199023255552u64 != 0u64 { std.u64.black_box(x.wrapping_add(4398046511105u64)) } else { x ^ 4398046511109u64 }
+    x = if x & 4398046511104u64 != 0u64 { std.u64.black_box(x.wrapping_add(8796093022209u64)) } else { x ^ 8796093022213u64 }
+    x = if x & 8796093022208u64 != 0u64 { std.u64.black_box(x.wrapping_add(17592186044417u64)) } else { x ^ 17592186044421u64 }
+    x = if x & 17592186044416u64 != 0u64 { std.u64.black_box(x.wrapping_add(35184372088833u64)) } else { x ^ 35184372088837u64 }
+    x = if x & 35184372088832u64 != 0u64 { std.u64.black_box(x.wrapping_add(70368744177665u64)) } else { x ^ 70368744177669u64 }
+    x = if x & 70368744177664u64 != 0u64 { std.u64.black_box(x.wrapping_add(140737488355329u64)) } else { x ^ 140737488355333u64 }
+    x = if x & 140737488355328u64 != 0u64 { std.u64.black_box(x.wrapping_add(281474976710657u64)) } else { x ^ 281474976710661u64 }
+    x
+}
+
+pub fn main() -> u8 {
+    let sum = 0u64
+    for i in 0u64..257u64 {
+        sum = sum.wrapping_add(branch_mix(std.u64.black_box(i * 0x123456789abcdu64)))
+    }
+    (sum ^ (sum >> 40u64)).to_u8()
+}
