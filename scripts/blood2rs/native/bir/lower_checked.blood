@@ -99,7 +99,7 @@ priv fn rust_bir_type(types: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> s
 
 priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
     ctx: RustBirPlaceCtx, inst: compiler.BirInst, const_u8: [(u32, u8)], cells: RustBirHostCells,
-    mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition,
+    mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition, locals: Vec<bool> = [],
 ) fails { HostRefusal } {
     work.ffi_marker_emitted = false
     work.cell_receipt = .None
@@ -111,7 +111,7 @@ priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     if rust_bir_calls_inst(mut out, mut work, prog, ctx, inst.op)? { return }
     if rust_bir_test_check_inst(mut out, mut work, prog, ctx, inst, at)? { return }
     if rust_bir_failure_inst(mut out, mut work, prog, ctx, inst, .Some(at))? { return }
-    if rust_bir_values_inst(mut out, mut work, prog, ctx, inst)? { return }
+    if rust_bir_values_inst(mut out, mut work, prog, ctx, inst, locals)? { return }
     let start = work.startup
     if rust_bir_checked_host_inst(mut out, mut work, prog, ctx, inst, mut orders, at, const_u8, cells, false, start)? { return }
     if rust_bir_ffi_inst(mut out, mut work, prog, ctx, inst)? { return }
@@ -150,7 +150,8 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         out.push("}\n")
         return ret
     }
-    rust_bir_emit_register_storage(mut out, work, u, f, types, site)?
+    let locals = rust_bir_locals(f, types, site)?
+    rust_bir_emit_register_storage(mut out, work, u, f, types, site, locals)?
     rust_bir_emit_slots(mut out, work, u, f, types, site)?
     let layout = rust_bir_place_layout(work, row)
     let orders = compiler.RustBirAtomOrders.new()
@@ -178,17 +179,17 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
             rust_bir_emit_origin_run_note(mut out, u, b.insts, i, inst.origin)
             if counted { rust_bir_step_inst(mut out, u, inst) }
             let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
-            rust_bir_emit_inst(mut out, mut work, prog, ctx, inst, const_u8, cells, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
+            rust_bir_emit_inst(mut out, mut work, prog, ctx, inst, const_u8, cells, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin }, locals)?
             rust_bir_header_inst_done(mut out, mut work, prog, ctx, bi, i)?
         }
         if counted { rust_bir_step_term(mut out, u, b.term) }
         match b.term {
             .Jump { target } => rust_bir_frame_jump(mut out, target, dispatch)
-            .Branch { cond, then_bb, else_bb } => rust_bir_frame_branch(mut out, cond, then_bb, else_bb, dispatch)
-            .Switch { discr, discr_ty, cases, default_bb } => rust_bir_switch_term(mut out, discr, discr_ty, cases, default_bb, site, dispatch)?
+            .Branch { cond, then_bb, else_bb } => rust_bir_frame_branch(mut out, rust_bir_local_read(locals, cond), then_bb, else_bb, dispatch)
+            .Switch { discr, discr_ty, cases, default_bb } => rust_bir_switch_term(mut out, rust_bir_local_read(locals, discr), discr_ty, cases, default_bb, site, dispatch)?
             .Return { value, origin } => {
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, origin), u, origin, layout }
-                out.push("            let result = ${rust_bir_reg(value)};\n")
+                out.push("            let result = ${rust_bir_local_read(locals, value)};\n")
                 rust_bir_allocation_leave(mut out, deadlines)
                 rust_bir_header_return(mut out, mut work, prog, ctx, .Some(bi))?
                 out.push("            return result;\n")

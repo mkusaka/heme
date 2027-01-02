@@ -23,12 +23,13 @@ priv fn rust_bir_defined_registers(f: compiler.BirFunction, u: RustBirUnit) -> b
 }
 
 priv fn rust_bir_emit_register_storage(mut out: str, work: RustBirWork, u: RustBirUnit, f: compiler.BirFunction,
-    types: Vec<compiler.BirTypeNode>, site: str,
+    types: Vec<compiler.BirTypeNode>, site: str, locals: Vec<bool>,
 ) fails { HostRefusal } {
     let defined = rust_bir_defined_registers(f, u)?
     for i in 0..f.reg_types.len() {
         let id = f.reg_types[i]
         let ty = rust_bir_frame_type(work, u, types, id, site)?
+        if rust_bir_local_reg(locals, i.to_u32()) { continue }
         // The native verifier requires a definition for every read, including in
         // unreachable blocks. Keep all homes except undefined trivial values:
         // unlike aggregates they cannot be mentioned by implicit ownership cleanup.

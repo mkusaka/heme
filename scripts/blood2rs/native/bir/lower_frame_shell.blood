@@ -91,8 +91,7 @@ priv fn rust_bir_frame_jump(mut out: str, target: u32, dispatch: bool) {
     else { out.push("            break 'bb$target;\n") }
 }
 
-priv fn rust_bir_frame_branch(mut out: str, cond: u32, then_bb: u32, else_bb: u32, dispatch: bool) {
-    let condition = rust_bir_reg(cond)
+priv fn rust_bir_frame_branch(mut out: str, condition: str, then_bb: u32, else_bb: u32, dispatch: bool) {
     if dispatch { out.push("            bb = if $condition { $then_bb } else { $else_bb };\n") }
     else { out.push("            if $condition { break 'bb$then_bb; } else { break 'bb$else_bb; }\n") }
 }
