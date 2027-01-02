@@ -1,7 +1,8 @@
 //! Operating-system address wait/wake operations used by checked BIR Park.
 use core::ffi::c_void;
 
-#[cfg(target_os = "macos")]
+// Native Blood uses the same address-wait ABI on all Darwin targets.
+#[cfg(target_vendor = "apple")]
 mod host {
     use super::c_void;
     unsafe extern "C" {
@@ -101,7 +102,7 @@ mod host {
 }
 
 #[cfg(any(
-    target_os = "macos",
+    target_vendor = "apple",
     target_os = "linux",
     target_os = "android",
     target_os = "windows"
@@ -114,7 +115,7 @@ pub fn wait(addr: u64, expected: u32) {
 }
 
 #[cfg(any(
-    target_os = "macos",
+    target_vendor = "apple",
     target_os = "linux",
     target_os = "android",
     target_os = "windows"
