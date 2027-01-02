@@ -1,0 +1,13 @@
+namespace probe;
+
+@inline(never)
+fn replace(mut byte: u8) { byte = 42u8 }
+
+@inline(never)
+fn update(mut bytes: buf<u8>, at: u64) { replace(mut bytes[at]) }
+
+pub fn main() -> u8 {
+    let bytes = std.buf.new<u8>()
+    update(mut bytes, (0u64).black_box())
+    0u8
+}

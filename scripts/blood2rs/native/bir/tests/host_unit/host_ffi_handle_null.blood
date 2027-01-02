@@ -1,0 +1,10 @@
+namespace probe;
+
+shareable extern service Native {
+    fn null_return() -> std.ffi.CFn<fn(i32) -> i32> = "native_handle_null";
+}
+
+pub fn main() -> u8 {
+    let cb = provide { Native } { Native.null_return() }
+    if cb.is_null() { 1u8 } else { 47u8 }
+}

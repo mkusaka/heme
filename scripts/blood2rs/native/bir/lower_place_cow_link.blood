@@ -1,0 +1,46 @@
+/// Resolve the closed sequence products only for mutable indexed place paths.
+namespace blood.drive;
+
+priv fn rust_bir_add_place_cow(mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, place: compiler.BirPlace, mut plans: Vec<RustBirPlaceCow>) fails { HostRefusal } {
+    for elem in rust_bir_place_cow_types(ctx, place) {
+        let known = for plan in plans { if plan.elem == elem { break true } } else { false }
+        if known { continue }
+        let detach = rust_bir_buf_detach_plain(mut work, prog, ctx, elem)?
+        plans.push(RustBirPlaceCow { elem, detach: move detach })
+    }
+}
+
+priv fn rust_bir_resolve_place_cow(mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> Vec<RustBirPlaceCow> fails { HostRefusal } {
+    let plans: Vec<RustBirPlaceCow> = []
+    rust_bir_add_place_cow(mut work, prog, ctx, place, mut plans)?
+    plans
+}
+
+/// Keep the existing place dispatch as a single arm. Only stores and swaps
+/// request detach plans here; solved stores are handled by the owner hook.
+priv fn rust_bir_linked_places_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    let plans: Vec<RustBirPlaceCow> = []
+    match op {
+        .StorePlace { place, .. } => rust_bir_add_place_cow(mut work, prog, ctx, place, mut plans)?
+        .SwapPlaces { a, b } => {
+            rust_bir_add_place_cow(mut work, prog, ctx, a, mut plans)?
+            rust_bir_add_place_cow(mut work, prog, ctx, b, mut plans)?
+        }
+        _ => ()
+    }
+    rust_bir_places_inst(mut out, ctx, op, plans)?
+}
+
+priv fn rust_bir_mut_place(mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> (str, u32) fails { HostRefusal } {
+    let plans = rust_bir_resolve_place_cow(mut work, prog, ctx, place)?
+    rust_bir_place_with_cow(ctx, place, plans)?
+}
+
+/// The caller that owns the closed work queue can use this for both direct
+/// and indirect calls. Read-only arguments do not resolve a detach product.
+priv fn rust_bir_linked_arg(mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, arg: compiler.BirCallArg, formal_types: Vec<compiler.BirTypeNode>, formal_ty: u32, formal_convention: compiler.ParamConvention) -> str fails { HostRefusal } {
+    let plans = if formal_convention is .Inout && arg is .ByPlace { place, convention: .Inout } {
+        rust_bir_resolve_place_cow(mut work, prog, ctx, place)?
+    } else { [] }
+    rust_bir_arg_sig(ctx, arg, formal_types, formal_ty, formal_convention, plans)?
+}

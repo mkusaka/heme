@@ -28,5 +28,6 @@ priv fn rust_bir_failure_inst(mut out: str, mut work: RustBirWork, prog: blood.q
     // nor performs observable tracing.
     if inst.op is .TraceFail { return true }
     if rust_bir_unwind_program_inst(mut out, prog.rt_mode, c, inst.op)? { return true }
+    if rust_bir_job_parts_inst(mut out, mut work, c, inst.op)? { return true }
     rust_bir_callable_inst(mut out, mut work, prog, c, inst.op, at)?
 }

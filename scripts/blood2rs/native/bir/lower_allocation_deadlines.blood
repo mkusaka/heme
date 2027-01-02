@@ -2,6 +2,17 @@
 /// used by converted RtStateGet/Set; raw backing RtAlloc is not a Blood heap charge.
 namespace blood.drive;
 
+/// Only the Program writer has explicit normal-edge restore without an export-unwind
+/// reserve. A budgeted function must have participated in the checked native cone plan.
+priv fn rust_bir_runtime_budget_gap(prog: blood.query.ClosedBundle, work: RustBirWork, id: blood.link.UnitId, f: compiler.BirFunction) -> Option<str> {
+    let planned = work.physical is .Some(data) && data.budget is .Some
+    if !planned && f.budget is .Some { return .Some("missing checked native budget plan") }
+    let (counted, allocates) = rust_bir_value_budget(work, id)
+    let program = prog.rt_mode is .Program
+    if counted && !program { return .Some("step budget needs native unwind restoration in this runtime mode") }
+    rust_bir_budget_gap(f, counted, allocates, program)
+}
+
 @derive(Copy)
 priv struct RustBirAllocationDeadlines { heap: Option<u64> = .None, copies: Option<u64> = .None }
 

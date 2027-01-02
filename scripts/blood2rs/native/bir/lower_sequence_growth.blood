@@ -1,21 +1,9 @@
 /// Buffer growth uses the selected Blood runtime products, with no Rust allocator.
 namespace blood.drive;
 
-/// Keep the site record and its C strings in one allocation so the native relative
-/// offsets are valid under both Rust pointer provenance and Blood's site decoder.
-priv fn rust_bir_sequence_runtime_site(c: RustBirPlaceCtx) -> str {
-    let owner = rust_bir_quote(c.u.blame)
-    let expr = compiler.origin_id(c.origin)
-    if c.u.source is .Some(src) && src.file.len() > 0 {
-        let (expr_line, _) = compiler.profile_origin_loc(c.u.source, c.origin)
-        let line = if expr_line != 0 { expr_line } else { src.line.to_u64() }
-        if line != 0 {
-            let path = compiler.sanitize_profile_path(src.file)
-            let loc = rust_bir_quote("$path:$line")
-            return "{ const OWNER: &str = concat!($owner, \"\\0\"); const LOC: &str = concat!($loc, \"\\0\"); #[repr(C)] struct Site { owner: i32, expr: i32, loc: i32, names: [u8; OWNER.len()], path: [u8; LOC.len()] } static SITE: Site = Site { owner: core::mem::offset_of!(Site, names) as i32, expr: ${compiler.SITE_LOCATED_EXPR}i32, loc: core::mem::offset_of!(Site, path) as i32, names: *OWNER.as_bytes().first_chunk().unwrap(), path: *LOC.as_bytes().first_chunk().unwrap() }; (&raw const SITE).expose_provenance() as u64 }"
-        }
-    }
-    "{ const OWNER: &str = concat!($owner, \"\\0\"); #[repr(C)] struct Site { owner: i32, expr: i32, names: [u8; OWNER.len()] } static SITE: Site = Site { owner: core::mem::offset_of!(Site, names) as i32, expr: ${expr}i32, names: *OWNER.as_bytes().first_chunk().unwrap() }; (&raw const SITE).expose_provenance() as u64 }"
+/// Runtime-backed sequence ops share the native blame/line key and record layout.
+priv fn rust_bir_sequence_runtime_site(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx) -> str fails { HostRefusal } {
+    rust_bir_site_word(mut work.sites, prog, c.u, c.origin)?
 }
 
 priv fn rust_bir_growth_layout(mut work: RustBirWork, c: RustBirPlaceCtx, elem: u32) -> (u64, u64) fails { HostRefusal } {
@@ -80,26 +68,26 @@ priv fn rust_bir_buf_grow(mut work: RustBirWork, prog: blood.query.ClosedBundle,
     let keep_len = if byte { "rt::read_field::<_, u64>(&grown, ${offsets[1]})" } else { "header.len" }
     let in_place = if byte { "else { home.set_len(target); }" } else { "" }
     let flag = if byte { "true" } else { "false" }
-    let site = rust_bir_sequence_runtime_site(c)
+    let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
     "{ let home = $ptr; let header = home.read(); let used = ${rust_bir_reg(used)}; $guard let target = header.len.max(${rust_bir_reg(new_cap)}); if target != 0 { if target > header.cap { let capacity = if header.cap == 0 { target } else { target.max(header.cap.checked_mul(2).unwrap_or(target)) }; let grown = $sym(header.data.expose_address(), header.len, header.cap, $used_or_elem, capacity, $flag, $align_arg$site); home.write(rt::Buf { data: rt::P::from_address(rt::read_field::<_, u64>(&grown, ${offsets[0]})), len: $keep_len, cap: rt::read_field::<_, u64>(&grown, ${offsets[2]}) }); } $in_place } }"
 }
 
-priv fn rust_bir_buf_push(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, reg: u32) -> str fails { HostRefusal } {
+priv fn rust_bir_buf_push(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, reg: u32, at: Option<compiler.InstPosition>) -> str fails { HostRefusal } {
     let (ptr, elem) = rust_bir_buf_place(c, place, false)?
     if elem != c.f.reg_types[reg.to_u64()] { fail HostRefusal { text: "${c.site}: contradictory BIR push element type" } }
-    rust_bir_plain(c, elem, "buffer push transfer")?
+    let transfer = rust_bir_sequence_consume(c, reg, at)? ?? rust_bir_sequence_element_glue(mut work, prog, c, elem, "item", .Retain)?
     let (size, align) = rust_bir_growth_layout(mut work, c, elem)?
     let (key, align_arg) = rust_bir_growth_helper("std.rt.buf_grow_val", size, align)
     let (sym, offsets) = rust_bir_growth_tuple(prog, mut work, key, 2, if align_arg.len() == 0 { 5u64 } else { 6u64 }, .None, c.site)?
     let trap = rust_bir_trap(c.u, c.origin, .ArenaOutOfMemory)
-    let site = rust_bir_sequence_runtime_site(c)
-    "{ let home = $ptr; let mut header = home.read(); if header.len >= header.cap { if header.len == u64::MAX { $trap; } let grown = $sym(header.data.expose_address(), header.len, header.cap, ${size}u64, $align_arg$site); header.data = rt::P::from_address(rt::read_field::<_, u64>(&grown, ${offsets[0]})); header.cap = rt::read_field::<_, u64>(&grown, ${offsets[1]}); } header.data.element(header.len as usize).write(${rust_bir_reg(reg)}); header.len += 1; home.write(header); }"
+    let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
+    "{ let home = $ptr; let mut header = home.read(); if header.len >= header.cap { if header.len == u64::MAX { $trap; } let grown = $sym(header.data.expose_address(), header.len, header.cap, ${size}u64, $align_arg$site); header.data = rt::P::from_address(rt::read_field::<_, u64>(&grown, ${offsets[0]})); header.cap = rt::read_field::<_, u64>(&grown, ${offsets[1]}); home.write(header); } let item = header.data.element(header.len as usize); item.write(${rust_bir_reg(reg)}); $transfer home.set_len(header.len + 1); }"
 }
 
-priv fn rust_bir_sequence_growth_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+priv fn rust_bir_sequence_growth_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, at: Option<compiler.InstPosition>) -> bool fails { HostRefusal } {
     let code = match op {
         .BufGrowU8 { place, used, new_cap, bounds } => rust_bir_buf_grow(mut work, prog, c, place, used, new_cap, bounds)?
-        .BufPush { place, elem } => rust_bir_buf_push(mut work, prog, c, place, elem)?
+        .BufPush { place, elem } => rust_bir_buf_push(mut work, prog, c, place, elem, at)?
         _ => return false
     }
     out.push("            $code\n")

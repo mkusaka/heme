@@ -1,0 +1,37 @@
+/// Shared demand-driven ownership functions, keyed by checked global physical type.
+namespace blood.drive;
+
+priv struct RustBirGlueDef {
+    source: str
+    callees: Vec<u64>
+}
+
+priv fn rust_bir_glue_runtime(prog: blood.query.ClosedBundle, mut work: RustBirWork, key: str, site: str) -> str fails { HostRefusal } {
+    let name = rust_bir_runtime_name(prog, mut work, key, site)?
+    let id = prog.rt_by_name.get_cloned(key) ?? fail HostRefusal { text: "$site: missing checked BIR glue runtime $key" }
+    let row = prog.unit_by_id.get_cloned(id) ?? fail HostRefusal { text: "$site: missing checked BIR glue runtime row $key" }
+    if !work.glue_trace.contains(row) { work.glue_trace.push(row) }
+    name
+}
+
+priv fn rust_bir_glue_at(prog: blood.query.ClosedBundle, mut work: RustBirWork, mut data: RustBirLayouts,
+    ty: u32, ptr: str, site: str, op: RustBirGlueOp,
+) -> str fails { HostRefusal } {
+    let key = ty.to_u64() * 2 + (if op is .Retain { 1u64 } else { 0u64 })
+    let name = "bir_own_$key"
+    let plan = if work.glue_defs.get_cloned(key) is .Some(prior) { prior } else {
+        let active = Set.new<u32>()
+        work.glue_trace.clear()
+        let body = rust_bir_drop_glue(prog, mut work, mut data, ty, "value", site, op, mut active)?
+        let source = if body == "" { "" } else { "fn $name(value: rt::P<B2T$ty>) { $body }\n" }
+        let plan = RustBirGlueDef { source, callees: work.glue_trace.clone() }
+        work.glue_defs.insert(key, plan.clone())
+        plan
+    }
+    // An audit clears the caller's dependencies between rows. A reused helper
+    // still contributes every runtime edge from its original plan to this row.
+    for row in plan.callees { rust_bir_enqueue(mut work, row) }
+    if plan.source == "" { return "" }
+    if work.glue_live.insert(key) { work.glue_text.push(plan.source) }
+    "$name($ptr);"
+}

@@ -1,0 +1,15 @@
+namespace probe;
+
+priv fn seed() -> buf<u8> {
+    let b = std.buf.new<u8>()
+    b.push(3u8)
+    b.push(19u8)
+    b
+}
+
+priv const DATA: buf<u8> = seed()
+
+@inline(never)
+fn read(at: u64) -> u8 { DATA.get(at) }
+
+pub fn main() -> u8 { read(2) }

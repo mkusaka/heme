@@ -1,0 +1,24 @@
+/// Borrowed runtime header words, written at the checked result tuple field offsets.
+namespace blood.drive;
+
+priv fn rust_bir_host_parts(mut out: str, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+    let (dst, setup) = match op {
+        .RtStrParts { dst, src } => {
+            let setup = "let (view, cap) = r$src.ptr().text_parts_with_cap(${std.rt.SSO_CEIL}u64, ${compiler.SSO_TAG_SHIFT}u32, ${compiler.SSO_LEN_MASK}u64); let (first, second, third) = (view.data.expose_address(), view.len, cap);"
+            (dst, setup)
+        }
+        .RtJobParts { dst, src } => (dst, "let (first, second, third) = rt::thread::task_packet_words(${rust_bir_reg(src)});"),
+        _ => return false
+    }
+    let site = c.site
+    let tag = compiler.bir_op_name(op)
+    let layout = c.layout ?? fail HostRefusal { text: "$site: $tag needs the checked result tuple layout" }
+    let ty = c.f.reg_types[dst.to_u64()]
+    let fields = layout.shapes[ty.to_u64()].fields
+    if fields.len() != 3 { fail HostRefusal { text: "$site: $tag has no checked three-field result layout" } }
+    let a = fields[0] ?? fail HostRefusal { text: "$site: $tag has no first result offset" }
+    let b = fields[1] ?? fail HostRefusal { text: "$site: $tag has no second result offset" }
+    let d = fields[2] ?? fail HostRefusal { text: "$site: $tag has no third result offset" }
+    out.push("            { $setup let result = r$dst.ptr(); result.project::<u64>($a).write(first); result.project::<u64>($b).write(second); result.project::<u64>($d).write(third); }\n")
+    true
+}
