@@ -23,7 +23,7 @@ cp "$here"/tests/report_audit/*_tests.blood src/
 shasum -a 256 src/*_tests.blood > "$work/source.sha256"
 
 jq=${JQ:-jq}
-for fixture in drain padding; do
+for fixture in drain padding seeded_arena; do
     audit="$work/audit/$fixture"
     mkdir "$audit"
     rc=0
@@ -39,6 +39,10 @@ for fixture in drain padding; do
     if [[ $fixture == drain ]]; then
         "$jq" -e '(.cases | length == 1 and .[0].body_linked_ready) and
             (.dispatch | .entry_linked_ready and .units == .local_ready and .units == .linked_ready)' "$1" >/dev/null
+    elif [[ $fixture == seeded_arena ]]; then
+        "$jq" -e '(.cases | length == 1 and .[0].body_linked_ready) and
+            (.dispatch | (.entry_linked_ready | not) and .entry_dependency_blocker == null and
+                (.entry_wrapper_refusal | contains("needs a plain (u64) -> u64 report dispatcher")))' "$1" >/dev/null
     else
         "$jq" -e '(.cases | length == 1 and (.[0].body_linked_ready | not)) and
             (.dispatch | (.entry_linked_ready | not) and (.blockers | any(.example |
@@ -46,4 +50,4 @@ for fixture in drain padding; do
     fi
 done
 shasum -a 256 -c "$work/source.sha256"
-echo 'Checked Report audit covers startup-dependent ownership and still refuses padded packet storage; no tests ran.'
+echo 'Checked Report audit separates body readiness from wrapper refusal and still refuses padded packet storage; no tests ran.'
