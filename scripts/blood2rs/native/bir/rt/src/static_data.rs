@@ -21,13 +21,20 @@ impl StaticAddr {
 // constant emitter puts only addresses of immutable process-lifetime statics here.
 unsafe impl Sync for StaticAddr {}
 
+/// Keep the original whole-value layout check even when only projections are read.
+#[inline(always)]
+#[doc(hidden)]
+pub fn check_baked_extent<T: Copy, B: Sync>(_: &'static B) {
+    assert_eq!(core::mem::size_of::<T>(), core::mem::size_of::<B>());
+}
+
 /// Bit-copies a constant into its checked Blood type. This is a backend-internal entry point,
 /// not a safe general-purpose Rust bit cast. Both layout arguments come from the same checked
 /// constant product from Blood's native baker. Keep the copy visible at the
 /// call site so LLVM can combine it with a following staging copy.
 #[inline(always)]
 pub fn read_baked<T: Copy, B: Sync>(blob: &'static B) -> T {
-    assert_eq!(core::mem::size_of::<T>(), core::mem::size_of::<B>());
+    check_baked_extent::<T, B>(blob);
     // SAFETY: the emitter uses the verified ConstUnitInput for the exact T and target, with the
     // baker's initialized bytes and address relocations placed at their checked offsets. Any
     // padding of T is allowed to stay uninitialized. This is a value copy, not a reference into
@@ -56,7 +63,14 @@ pub fn read_baked_at<T: Copy, B: Sync>(blob: &'static B, offset: usize) -> T {
 
 #[cfg(test)]
 mod tests {
-    use super::{StaticAddr, read_baked, read_baked_at};
+    use super::{StaticAddr, check_baked_extent, read_baked, read_baked_at};
+
+    #[test]
+    #[should_panic(expected = "assertion `left == right` failed")]
+    fn stage_refuses_wrong_root_extent_even_if_a_projection_fits() {
+        static VALUE: [u8; 4] = [0; 4];
+        check_baked_extent::<[u32; 2], _>(&VALUE);
+    }
 
     #[test]
     fn checked_packed_projection_reads_without_lending_storage() {

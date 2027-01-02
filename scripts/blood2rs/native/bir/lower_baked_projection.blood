@@ -9,7 +9,7 @@ namespace blood.drive;
 
 @derive(Copy)
 priv struct RustBakedSourceRow { def: u32, row: u64, ty: u32, origin: Option<u32> }
-priv struct RustBakedRender { def: u32, symbol: str }
+priv struct RustBakedRender { def: u32, ty: u32, symbol: str }
 priv struct RustBakedReplace { block: u64, inst: u64, reg: u32, text: str = "" }
 
 priv fn rust_bir_baked_projection_rows(prog: blood.query.ClosedBundle, index: RustBirIndex,
@@ -124,7 +124,8 @@ priv fn rust_bir_render_baked_groups(data: RustBirLayouts, ctx: RustBirPlaceCtx,
             let accepted_reg: Option<u32> = .None
             match inst.op {
                 .LoadConstDef { dst, def_hash } if inst.ownership is .None => if regs.get_cloned(dst) is .Some(render) && render.def == def_hash {
-                    actions.push(RustBakedReplace { block: bi, inst: ii, reg: dst })
+                    let text = "            rt::check_baked_extent::<B2T${render.ty}, _>(&${render.symbol});\n"
+                    actions.push(RustBakedReplace { block: bi, inst: ii, reg: dst, text })
                     accepted_reg = .Some(dst)
                 }
                 .StorePlace { place, src } if place.projections.len() == 0 => if slots.get_cloned(place.root) is .Some(row)
@@ -200,7 +201,7 @@ priv fn rust_bir_baked_projection_plan(mut work: RustBirWork, prog: blood.query.
         let .Some(baked) = (try rust_bir_baked_symbol(mut work, prog, row.row, site)).ok() else { continue }
         if baked.expose_cells != "" || baked.sequence_cells || !(baked.backing is .BakedArray | .BakedStruct) { continue }
         backing.insert(row.def, compiler.StagedLinkedBacking { ty: row.ty, backing: baked.backing, static_text: prog.consts[row.row].slice.static_text is .Some(_) })
-        renders.insert(row.def, RustBakedRender { def: row.def, symbol: baked.name.clone() })
+        renders.insert(row.def, RustBakedRender { def: row.def, ty: row.ty, symbol: baked.name.clone() })
     }
     if renders.len() == 0 { return [] }
     let .Some(layouts) = work.physical else { return [] }
