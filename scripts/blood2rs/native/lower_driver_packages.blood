@@ -52,9 +52,13 @@ priv fn convert_locked_packages(compiler:ConvertTool,workspace:str,stage:str,bir
     let private_cache="$stage/pkg-cache"
     if private_cache.starts_with("$original/") || original==private_cache {fail convert_fault("package cache encloses the private stage")}
     std.sys.Fs.create_dir_mode(private_cache,448u32) ?? fail convert_fault("cannot create private package cache")
-    // Include cache provenance and native archive receipts. The official
-    // frozen resolver checks exact locks and cached trees, not directory names.
-    convert_copy_tree(original,private_cache,0u64)?
+    // Include cache provenance and native archive receipts. If a BIR user
+    // has no installed cache, the frozen resolver can still validate an
+    // empty/local lock against the empty private cache. It refuses missing
+    // external trees itself; do not infer dependencies from the cache name.
+    if !bir || (std.sys.Fs.exists(original) ?? fail convert_fault("cannot inspect package cache: $original")) {
+        convert_copy_tree(original,private_cache,0u64)?
+    }
     let env=convert_process_env(stage,.Some(private_cache.clone()))
     let args:Vec<str>=["pkg","fetch","--offline","--frozen","--json"]
     let raw=if bir {convert_bir_step(compiler,workspace,args,.Some(env))?}else{convert_child(compiler,workspace,args,.Some(env))?}

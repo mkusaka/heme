@@ -98,7 +98,8 @@ priv fn convert_copy_tree(src:str,dst:str,depth:u64) needs {std.sys.Fs} fails {C
             convert_copy_tree(from,to,depth+1u64)?
         }else if st.kind is .File {
             let copied=std.sys.Fs.copy_file(from,to) ?? fail convert_fault("cannot copy $from")
-            if copied!=st.len {fail convert_fault("source file changed during stage: $from")}
+            let after=std.sys.Fs.lstat(from) ?? fail convert_fault("source file disappeared during stage: $from")
+            if copied!=st.len || after!=st {fail convert_fault("source file changed during stage: $from")}
         }else{fail convert_fault("non-regular workspace input: $from")}
     }
 }

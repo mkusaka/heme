@@ -19,8 +19,8 @@ export BLOOD2RS_BIR_RT="${BLOOD2RS_BIR_RT:-$bundle/rt}"
 fixture="$here/tests/front_native"
 cp -R "$fixture" "$work/project with spaces"
 project="$work/project with spaces"
-mkdir "$work/clean" "$work/empty-pkg-cache"
-export BLOOD2RS_PKG_CACHE="$work/empty-pkg-cache"
+mkdir "$work/clean"
+export BLOOD2RS_PKG_CACHE="$work/absent-pkg-cache"
 cp -R "$project" "$work/reference-src"
 git -C "$work/reference-src" init -q
 (cd "$work/reference-src" && bir_step "$blood" build --offline --dev --db "$work/ref-db" -o "$work/reference" probe.main)
@@ -39,6 +39,7 @@ cmp "$project/workspace.blood" "$staged/workspace.blood"
 cmp "$project/package.lock" "$staged/package.lock"
 cmp "$project/native/numeric.c" "$staged/native/numeric.c"
 cmp "$project/native/numeric_objc.m" "$staged/native/numeric_objc.m"
+[[ ! -e $BLOOD2RS_PKG_CACHE ]]
 printf 'Cargo native fixture: exit %s and stdout/stderr match\n' "$rs_rc"
 # A standalone Cargo rebuild uses the copied runtime and native artifacts,
 # not absolute paths to the original Cargo export or the Blood compiler.
