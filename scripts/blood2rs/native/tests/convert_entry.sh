@@ -23,7 +23,7 @@ printf '%s\n' 'namespace example' 'pub fn main() -> u8 { answer() }' > "$project
 printf '%s\n' 'namespace example' 'pub fn answer() -> u8 { 17u8 }' > "$project/app/src/answer.blood"
 printf '%s\n' 'namespace unrelated' 'pub fn other(x: u8) -> u8 { x }' > "$project/app/src/unused.blood"
 
-"$b2r" convert "$project" --entry example.main --out "$root/converted" --build
+"$b2r" convert "$project" --route source --entry example.main --out "$root/converted" --build
 cmp "$project/workspace.blood" "$root/converted/.blood2rs/original-workspace.blood"
 cmp "$project/package.lock" "$root/converted/.blood2rs/workspace/package.lock"
 test -d "$root/converted/.blood2rs/pkg-cache"
@@ -36,14 +36,14 @@ fi
 result=0
 "$root/converted/target/debug/blood2rs-output" || result=$?
 test "$result" = 17
-jq -e '.source_files == 2 and .entry_closure.needed_declarations == 2 and .entry_closure.emitted_declarations == 2 and .entry_closure.refused_declarations == 0' "$root/converted/audit.json"
+jq -e '.source_files == 2 and .entry_closure.compiler_definitions == 2 and .entry_closure.needed_declarations == 2 and .entry_closure.emitted_declarations == 2 and .entry_closure.refused_declarations == 0' "$root/converted/audit.json"
 if grep -l 'app/src/unused.blood' "$root/converted/.blood2rs/"facts-*.json; then
     printf '%s\n' 'unreached source unexpectedly imported' >&2
     exit 1
 fi
 
 result=0
-"$b2r" convert "$project" --entry unrelated.other --out "$root/refused" > "$root/refusal.stdout" 2> "$root/refusal.stderr" || result=$?
+"$b2r" convert "$project" --route source --entry unrelated.other --out "$root/refused" > "$root/refusal.stdout" 2> "$root/refusal.stderr" || result=$?
 test "$result" = 1
 test ! -e "$root/refused/src/main.rs"
 test ! -e "$root/refused/Cargo.toml"
@@ -65,7 +65,7 @@ set -euo pipefail
 SH
     chmod +x "$root/wrong-id-reader"
     result=0
-    BLOOD2RS_FACTS="$root/wrong-id-reader" "$b2r" convert "$project" --entry example.main --out "$root/wrong-id" \
+    BLOOD2RS_FACTS="$root/wrong-id-reader" "$b2r" convert "$project" --route source --entry example.main --out "$root/wrong-id" \
         > "$root/wrong-id.stdout" 2> "$root/wrong-id.stderr" || result=$?
     test "$result" = 2
     test ! -e "$root/wrong-id/src/main.rs"

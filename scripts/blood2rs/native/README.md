@@ -135,8 +135,9 @@ r3b reader with explicit owner and target IDs on each reference. The driver
 checks both IDs against the contracts; legacy r3b reports use exact anchors.
 
 The current executable wrapper handles zero-argument `u8` and unit entries.
-`audit.json` counts the observed emitter closure and separates direct
-refusals from blocked dependents. `--build` runs Cargo offline;
+`audit.json` records the compiler cone size separately from the declarations
+reached by Rust lowering, and separates direct refusals from blocked
+dependents. `--build` runs Cargo offline;
 `BLOOD2RS_HEME` locates any required Heme crates. Locked packages are checked
 with `blood pkg fetch --offline --frozen` in a private copy of the existing
 package cache; `BLOOD2RS_PKG_CACHE` can name that input cache. On macOS

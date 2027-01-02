@@ -12,3 +12,8 @@ This is the design for service execution, not a claim that every case below is s
 * Foreign/ambient operations require separately verified host adapters. A service spelling must never grant ambient authority or select an FFI symbol.
 
 Join Surface, Contract, typed, checked and Access data at their existing scope and identity boundaries. Refuse duplicate, contradictory, incomplete or absent data at the affected source span. Implement in stages: exact open operation calls and need forwarding, then concrete scoped wiring and state; test both runtime behavior and mutations of the evidence at each step.
+
+`tests/host_runtime_compare.sh` compares the pinned Blood host with the existing
+Heme runtime over argument and environment lookups, nested environment layers,
+bounded input, binary streams, and file reads/writes. This tests the runtime
+adapters, not the converter's authority to select them.

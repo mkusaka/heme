@@ -12,9 +12,9 @@ priv fn convert_bir_step(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<s
         let scheduler=convert_tool("BLOOD_BIR_HEAVY","heavy")?
         let argv:Vec<str>=[tool.path.clone()]
         for arg in args {argv.push(arg.clone())}
-        convert_check_tool(tool,"before invocation")?
+        verify_convert_tool(tool,"before invocation")?
         let result=try convert_child(scheduler,cwd,argv,env,true)
-        convert_check_tool(tool,"during invocation")?
+        verify_convert_tool(tool,"during invocation")?
         return result.ok() ?? fail convert_fault("scheduled process refused: ${tool.path}")
     }
     convert_child(tool,cwd,args,env,true)?

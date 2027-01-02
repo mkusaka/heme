@@ -781,6 +781,15 @@ impl<T> Set<T> {
         self.map.insert(x, ());
         self.map.keys.len() as u64 > before
     }
+
+    /// Adds a borrowed key only if it is absent, without materializing it on a hit.
+    pub fn insert_borrowed<Q>(&mut self, key: &Q) -> bool
+    where
+        T: Borrow<Q> + PartialEq + Hash,
+        Q: ?Sized + PartialEq + Hash + ToOwned<Owned = T>,
+    {
+        self.map.insert_borrowed(key, ())
+    }
 }
 
 impl Set<Str> {

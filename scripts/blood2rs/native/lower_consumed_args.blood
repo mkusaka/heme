@@ -1,0 +1,35 @@
+/// An owned value argument may be materialized by an inferred take,
+/// just as it may be materialized by an explicit source `move`.
+namespace heme_b2r_native
+
+pub fn checked_consuming_read(ix:SemanticIndex,r:Semantic,raw:str,consumer:u64) -> bool {
+    let g=ix.place_graphs.get_view(place_graph_key(r.file,r.caller,r.body,r.phase)) ?? return false
+    let op=r.operation ?? return false
+    let temp=r.result_temp ?? return false
+    let place=r.arg_places[0] ?? return false
+    let use_id=r.arg_uses[0] ?? return false
+    let wanted:Option<str>=if r.phase=="checked" {.Some("take")}else{.None}
+    if op>=consumer || consumer>=g.op_count || temp>=g.temp_count || use_id>=g.use_count ||
+       !source_place_eligible(g,place) || g.places[place].ty!=.Some(raw.clone()) || r.expr_id is .None {return false}
+    let u=g.uses[use_id]
+    if u.place!=place || u.acquire_op!=op || u.consumer_op!=op || u.release!=wanted ||
+       u.how!="value" && u.how!="move" {return false}
+    let count=0u64
+    for t in g.transfers {
+        if t.op!=op {continue}
+        if t.kind!="read" || t.expr_id!=r.expr_id || t.start!=.Some(r.start) || t.end!=.Some(r.end) ||
+           t.result_temp!=r.result_temp || t.use_id!=.Some(use_id) {return false}
+        count+=1u64
+    }
+    count==1u64
+}
+
+priv fn checked_value_temp_move(s:State,e:heme_b2r_wire.ExprRow,child_index:u64,arg_index:u64,kind:str,symbol:str,raw:str,env:Vec<Binding>,lends:bool=false) -> bool {
+    if child_index>=e.children.len() {return false}
+    let child=s.source.expressions[e.children[child_index]]
+    let explicit=child.kind=="move" && child.children.len()==1 ||
+        child_index>0u64 && child_index-1u64<e.modes.len() && e.modes[child_index-1u64]=="move"
+    let underlying=if child.kind=="move" && child.children.len()==1 {s.source.expressions[child.children[0]].clone()}else{child.clone()}
+    if (underlying.kind!="path" && underlying.kind!="field") || borrowed_root(s,underlying.id,env,0) {return false}
+    checked_temp_take_arg(s.semantics,s.current_file,s.current,e.start,e.end,underlying.start,underlying.end,kind,symbol,arg_index,raw,lends,!explicit || lends)
+}
