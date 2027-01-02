@@ -13,27 +13,35 @@ priv fn rust_bir_same_call_arg(a: compiler.BirCallArg, b: compiler.BirCallArg) -
     }
 }
 
+priv fn rust_bir_verify_call_args(actual: Vec<compiler.BirCallArg>, args: Vec<compiler.BirCallArg>, site: str) fails { HostRefusal } {
+    if actual.len() != args.len() { fail HostRefusal { text: "$site: contradictory BIR call argument count" } }
+    for i in 0..args.len() {
+        if !rust_bir_same_call_arg(actual[i], args[i]) { fail HostRefusal { text: "$site: contradictory BIR call argument $i" } }
+    }
+}
+
 priv fn rust_bir_call_move_stage(prog: blood.query.ClosedBundle, mut work: RustBirWork,
     c: RustBirPlaceCtx, at: compiler.InstPosition, args: Vec<compiler.BirCallArg>,
 ) -> Option<RustBirStagedArgs> fails { HostRefusal } {
     let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: call has no solved BIR ownership" } }
     let bi = rust_bir_ownership_block(c.f, at, c.site)?
     let inst = c.f.blocks[bi].insts[at.index]
-    let (actual, callee) = match inst.op {
-        .Call { args, .. } => (args, Option<u32>.None)
-        .CallFn { callee, args, .. } => (args, Option.Some(callee))
+    if inst.origin != at.origin { fail HostRefusal { text: "${c.site}: contradictory BIR call position" } }
+    let callee: Option<u32> = match inst.op {
+        .Call { args: actual, .. } => {
+            rust_bir_verify_call_args(actual, args, c.site)?
+            .None
+        }
+        .CallFn { callee, args: actual, .. } => {
+            rust_bir_verify_call_args(actual, args, c.site)?
+            .Some(callee)
+        }
         _ => fail HostRefusal { text: "${c.site}: BIR call staging names a non-call instruction" }
-    }
-    if actual.len() != args.len() || inst.origin != at.origin {
-        fail HostRefusal { text: "${c.site}: contradictory BIR call position or argument count" }
     }
     let info = own.blocks[bi].insts[at.index]
     let stage = RustBirStagedArgs {}
     for i in 0..args.len() {
-        if !rust_bir_same_call_arg(actual[i], args[i]) {
-            fail HostRefusal { text: "${c.site}: contradictory BIR call argument $i" }
-        }
-        let .ByValue { reg, convention: .Move } = actual[i] else { continue }
+        let .ByValue { reg, convention: .Move } = args[i] else { continue }
         if reg.to_u64() >= c.f.reg_types.len() { fail HostRefusal { text: "${c.site}: missing BIR Move argument register $reg" } }
         let ty = c.f.reg_types[reg.to_u64()]
         if !rust_bir_owned_value(c, ty) || rust_bir_immortal_reg(c.f, reg) { continue }

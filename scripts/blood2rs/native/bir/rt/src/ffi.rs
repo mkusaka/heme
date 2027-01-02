@@ -3,6 +3,9 @@
 use crate::{P, Slice, memory};
 use core::ffi::{c_char, c_void};
 
+mod argv;
+pub use argv::{CArgvTemp, argv_valid, stage_c_argv};
+
 unsafe extern "C" {
     fn memchr(data: *const c_void, needle: i32, len: usize) -> *mut c_void;
 }

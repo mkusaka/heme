@@ -38,6 +38,8 @@ run_case() {
     local name=$1 t="$here/tests/$1" ref_rc=0 rs_rc=0
     # Blood wants its caches outside of the checkout.
     export BLOOD_CACHE_DIR="$work/.$name.cache" TMPDIR="$work/.$name.tmp"
+    export BLOOD_PKG_CACHE="${BLOOD_PKG_CACHE:-$BLOOD_CACHE_DIR/pkgs}"
+    export BLOOD_OBJ_CACHE="${BLOOD_OBJ_CACHE:-$BLOOD_CACHE_DIR/objs}"
     mkdir -p "$TMPDIR" "$work/$name/src"
     cd "$work/$name"
     git init -q

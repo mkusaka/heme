@@ -1,0 +1,11 @@
+namespace std.host_probe;
+
+priv fn hw_ctr(mut dst: [u8], rk: [u8], iv: [u8], src: [u8]) -> bool = @intrinsic("try_crypto_aes_ctr_xor");
+
+pub fn probe() -> u8 {
+    let dst: [u8; 1] = [0u8; 1]
+    let src: [u8; 1] = [0u8; 1]
+    let iv: [u8; 16] = [0u8; 16]
+    let rk: [u8; 175] = [0u8; 175]
+    if hw_ctr(mut dst, rk, iv, src) { 1u8 } else { 2u8 }
+}

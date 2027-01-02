@@ -35,6 +35,11 @@ run_case() {
         host_cell_owned) want=41;;
         host_guarded_free) want=40;;
         host_clock) want=45;;
+        host_arena_owned) want=48;;
+        host_arena_pre_adopt) want=49;;
+        host_pool_fork) want=42;;
+        host_crypto_aes_ctr) want=46;;
+        host_crypto_aes_ctr_bounds|host_crypto_ghash_bounds|host_crypto_sha256_bounds|host_crypto_sha512_bounds) want=101;;
         host_state) want=refusal;;
         host_ffi_handle_null|host_ffi_writable_bool|host_ffi_writable_tagged_record)
             local suite
@@ -49,18 +54,23 @@ run_case() {
         *) echo "$name: missing a host fixture expectation" >&2; return 1;;
     esac
     export BLOOD_CACHE_DIR="$work/.$name.cache" TMPDIR="$work/.$name.tmp"
-    mkdir -p "$TMPDIR" "$work/$name/src"
+    export BLOOD_PKG_CACHE="$BLOOD_CACHE_DIR/packages" BLOOD_OBJ_CACHE="$BLOOD_CACHE_DIR/objects"
+    mkdir -p "$TMPDIR" "$BLOOD_PKG_CACHE" "$BLOOD_OBJ_CACHE" "$work/$name/src"
     cd "$work/$name"
     /usr/bin/git init -q
-    if [[ $name == host_clock ]]; then
-        printf 'Package { name: "probe", entry: "probe.main", caps: [.Clock] }\n' > package.blood
-    else
-        printf 'Package { name: "probe", entry: "probe.main" }\n' > package.blood
-    fi
+    case $name in
+        host_clock) printf 'Package { name: "probe", entry: "probe.main", caps: [.Clock] }\n';;
+        host_pool_fork) printf 'Package { name: "probe", entry: "probe.main", caps: [.Scheduler, .Clock] }\n';;
+        *) printf 'Package { name: "probe", entry: "probe.main" }\n';;
+    esac > package.blood
     printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
-    printf 'namespace probe;\npub fn main() -> u8 { std.host_probe.probe() }\n' > src/probe.blood
     cp -Rc "$std" ./std 2>/dev/null || cp -R "$std" ./std
-    cp "$fixtures/$name.blood" "$probe"
+    if [[ $name == host_arena_* || $name == host_pool_fork ]]; then
+        cp "$fixtures/$name.blood" src/probe.blood
+    else
+        printf 'namespace probe;\npub fn main() -> u8 { std.host_probe.probe() }\n' > src/probe.blood
+        cp "$fixtures/$name.blood" "$probe"
+    fi
     bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
     if [[ $want == refusal ]]; then
         # This fixture tests the absence of the native startup plan, even when

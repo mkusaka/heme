@@ -9,8 +9,8 @@ std=$(realpath "$3")
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir "$4"
 work=$(realpath "$4")
-export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
-mkdir -p "$TMPDIR" "$work/case/src"
+export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/pkgs" BLOOD_OBJ_CACHE="$work/objs" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
+mkdir -p "$TMPDIR" "$BLOOD_OBJ_CACHE" "$work/case/src"
 cd "$work/case"
 git init -q
 printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood

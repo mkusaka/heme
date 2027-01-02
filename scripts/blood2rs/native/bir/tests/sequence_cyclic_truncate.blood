@@ -1,0 +1,33 @@
+namespace probe;
+
+priv fn baked_tree() -> buf<std.json.Value> {
+    let children = std.buf.new<std.json.Value>()
+    let name: std.json.Value = .Str { value: "shared child longer than inline storage" }
+    std.buf.push(mut children, move name)
+    let values = std.buf.new<std.json.Value>()
+    let retained: std.json.Value = .List { items: move children }
+    std.buf.push(mut values, move retained)
+    let discarded: std.json.Value = .Null
+    std.buf.push(mut values, move discarded)
+    values
+}
+
+const ORIGINAL: buf<std.json.Value> = baked_tree()
+
+@inline(never)
+fn truncate(keep: u64) -> u8 {
+    let values = ORIGINAL
+    let before = std.perf.heap_allocs()
+    std.buf.truncate(mut values, keep)
+    let allocated = std.perf.heap_allocs() - before
+    if values.len() != keep || ORIGINAL.len() != 2 { return 1 }
+    if keep == 0 {
+        if allocated != 0 { return 2 }
+        return 20
+    }
+    if allocated != 1 { return 3 }
+    if !values.get(0).is_array() || !ORIGINAL.get(1).is_null() { return 4 }
+    71
+}
+
+pub fn main() -> u8 { truncate(0) + truncate(1) }

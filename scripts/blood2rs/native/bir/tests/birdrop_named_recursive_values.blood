@@ -1,0 +1,20 @@
+namespace probe;
+
+enum Node { Empty, Children { items: Vec<(str, Node)> } }
+
+@inline(never)
+fn build(depth: u32) -> Node {
+    if depth == 0 { return .Empty }
+    let items = Vec.new<(str, Node)>()
+    let left: Node = .Empty
+    let right = build(depth - 1)
+    items.push(("left", move left))
+    items.push(("right", move right))
+    .Children { items: move items }
+}
+
+pub fn main() -> u8 {
+    let root = build(90)
+    let _ = move root
+    87u8
+}

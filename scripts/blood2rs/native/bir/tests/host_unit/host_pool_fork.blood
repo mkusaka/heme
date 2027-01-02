@@ -1,0 +1,16 @@
+namespace probe;
+
+@inline(never)
+fn pooled(x: u8) -> u8 needs { std.tasks.Tasks } {
+    scope {
+        let work = fork { x + 3u8 }
+        match std.tasks.Task.join(move work) {
+            .Ok { value } => value,
+            .Err { .. } => 1u8,
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.tasks.PoolTasks } { pooled((39u8).black_box()) }
+}
