@@ -51,14 +51,21 @@ priv fn rust_bir_arena_known_state(mut out: str, mut work: RustBirWork, prog: bl
 
 priv fn rust_bir_checked_arena_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, ready: bool) -> bool fails { HostRefusal } {
     if !ready { return rust_bir_arena_inst(mut out, op, false, .None, c.site)? }
-    let .ArenaAllocSlice { elem_ty, .. } = op else {
+    let .ArenaAllocSlice { dst, len, init, elem_ty } = op else {
         return rust_bir_arena_inst(mut out, op, true, .None, c.site)?
     }
     let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: ArenaAllocSlice needs the checked element layout" }
     let result: Result<bool, HostRefusal> = try {
+        if c.u.row >= data.units.len() || elem_ty.to_u64() >= data.units[c.u.row].types.len() {
+            fail HostRefusal { text: "${c.site}: ArenaAllocSlice has no linked element type" }
+        }
         let ty = rust_bir_global_type(data, c.u.row, elem_ty)
+        if ty.to_u64() >= data.own.len() || ty.to_u64() >= data.tables.module.types.len() {
+            fail HostRefusal { text: "${c.site}: ArenaAllocSlice has no checked element ownership or layout" }
+        }
         let shape = compiler.type_layout(data.tables.module, mut data.memo, ty) ?? fail HostRefusal { text: "${c.site}: ArenaAllocSlice has no native element size and alignment" }
         let owned = shape.size != 0 && data.own[ty.to_u64()]
+        let receipt: Option<RustBirArenaInitReceipt> = if owned { .Some(rust_bir_arena_init_plan(c, dst, len, init, elem_ty, ty)?) } else { .None }
         let allocate = rust_bir_runtime_name(prog, mut work, "std.rt.arena_alloc", c.site)?
         let site_word = rust_bir_site_word(mut work.sites, prog, c.u, c.origin)?
         let retain = ""
@@ -72,7 +79,9 @@ priv fn rust_bir_checked_arena_inst(mut out: str, mut work: RustBirWork, prog: b
             elem_rust: rust_bir_place_type(c, elem_ty)?, size: shape.size, align: shape.align,
             owned, allocate: move allocate, site_word: move site_word, retain: move retain, drop: move drop,
         }
-        rust_bir_arena_inst(mut out, op, true, .Some(move p), c.site)?
+        let emitted = rust_bir_arena_inst(mut out, op, true, .Some(move p), c.site)?
+        if emitted { work.arena_init_receipt = receipt }
+        emitted
     }
     work.physical = .Some(move data)
     result?
