@@ -32,9 +32,16 @@ priv fn rust_bir_c_scalar(sc: compiler.BirScalar, site: str) -> str fails { Host
     compiler.scalar_spelling(sc)
 }
 
-priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNode>, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst, places: RustBirPlaceCtx) fails { HostRefusal } {
-    let .CCall { dst, errno, sig, args } = inst.op else { fail HostRefusal { text: "internal Rust CCall dispatch mismatch" } }
-    let site = rust_bir_site(u, inst.origin)
+priv fn rust_bir_ffi_gap(f: compiler.BirFunction) -> Option<str> {
+    if f.signal_safe { .Some("signal-safe C export") } else { .None }
+}
+
+priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, places: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
+    let .CCall { dst, errno, sig, args } = inst.op else { return false }
+    let f = places.f
+    let u = places.u
+    let types = places.types
+    let site = places.site
     let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
     let tag = compiler.target_os_tag(on)
     let symbol = compiler.target_c_symbol_alias(on, sig.symbol) ?? sig.symbol.clone()
@@ -45,7 +52,7 @@ priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNo
     }
     if sig.kind is .Address {
         rust_bir_host_set(mut out, dst, "rt::addr_c!(${rust_bir_quote(symbol)})")
-        return
+        return true
     }
     if !(sig.kind is .Plain || sig.kind is .Indirect) {
         fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires a special call convention" }
@@ -65,6 +72,7 @@ priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNo
     }
     let fixed = match sig.variadic_from { .Some(i) => i.to_u64(), .None => args.len() }
     for i in first..args.len() {
+        if rust_bir_c_slice_param(mut setup, mut decl, mut values, mut work, places, on, sig.params[i], args[i], i, i < fixed)? { continue }
         if sig.params[i] is .CStr {
             let bytes = rust_bir_c_bytes(args[i], places)?
             setup.push("let c_text_$i = $bytes;\n")
@@ -163,4 +171,5 @@ priv fn rust_bir_c_call(mut out: str, target: str, types: Vec<compiler.BirTypeNo
     rust_bir_host_set(mut out, dst, result)
     if string_errno { out.push("}\n") }
     out.push("            }\n")
+    true
 }

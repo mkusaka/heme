@@ -1,0 +1,12 @@
+namespace probe;
+
+@inline(never)
+fn checked_increment(value: u8) -> u8
+requires value != 0u8
+{
+    if std.os.target_os() == 1u8 { value + 1u8 } else { value + 2u8 }
+}
+
+pub fn main() -> u8 {
+    checked_increment(std.u8.black_box(38u8))
+}

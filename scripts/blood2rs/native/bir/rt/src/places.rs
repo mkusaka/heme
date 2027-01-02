@@ -1,22 +1,44 @@
 //! Typed storage for compiler-verified BIR. These are not safe APIs for general Rust clients.
 
-use std::cell::UnsafeCell;
+use std::cell::{Cell, UnsafeCell};
 use std::mem::MaybeUninit;
 
 /// A BIR register/local. The generated function keeps it at a stable address once lent.
-pub struct Slot<T: Copy>(UnsafeCell<MaybeUninit<T>>);
+pub struct Slot<T: Copy> {
+    storage: UnsafeCell<MaybeUninit<T>>,
+    present: Cell<bool>,
+}
 
 impl<T: Copy> Slot<T> {
     pub const fn uninit() -> Self {
-        Self(UnsafeCell::new(MaybeUninit::uninit()))
+        Self {
+            storage: UnsafeCell::new(MaybeUninit::uninit()),
+            present: Cell::new(false),
+        }
     }
 
     pub const fn with(value: T) -> Self {
-        Self(UnsafeCell::new(MaybeUninit::new(value)))
+        Self {
+            storage: UnsafeCell::new(MaybeUninit::new(value)),
+            present: Cell::new(true),
+        }
     }
 
     pub fn ptr(&self) -> P<T> {
-        P(self.0.get().cast())
+        P(self.storage.get().cast())
+    }
+
+    pub fn write(&self, value: T) {
+        self.ptr().write(value);
+        self.set_present(true);
+    }
+
+    pub fn set_present(&self, present: bool) {
+        self.present.set(present);
+    }
+
+    pub fn is_present(&self) -> bool {
+        self.present.get()
     }
 }
 
@@ -84,9 +106,51 @@ impl<T: Copy> P<T> {
     }
 }
 
+impl P<bool> {
+    pub fn read_bool(self) -> bool {
+        // Blood's one-bit memory load ignores the other bits, including when a
+        // C union overlays the boolean. Do not load those bytes as a Rust bool.
+        self.project::<u8>(0).read() & 1 != 0
+    }
+
+    pub fn swap_bool(self, other: Self) {
+        let left = self.read_bool();
+        let right = other.read_bool();
+        self.write(right);
+        other.write(left);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{P, Slot};
+
+    #[test]
+    fn an_ownership_hole_is_not_read_as_an_initialized_slot() {
+        let slot = Slot::<u64>::uninit();
+        let p = slot.ptr();
+        assert!(!slot.is_present());
+        slot.write(5);
+        assert!(slot.is_present());
+        assert_eq!(p.read(), 5);
+        slot.set_present(false);
+        assert!(!slot.is_present());
+        slot.write(9);
+        assert_eq!(p.read(), 9);
+    }
+
+    #[test]
+    fn boolean_memory_load_ignores_bits_outside_the_blood_boolean() {
+        let slot = Slot::with(0xfeu8);
+        let field = slot.ptr().project::<bool>(0);
+        assert!(!field.read_bool());
+        slot.write(0xff);
+        assert!(field.read_bool());
+        let other = Slot::with(0xfeu8);
+        field.swap_bool(other.ptr().project::<bool>(0));
+        assert_eq!(slot.ptr().read(), 0);
+        assert_eq!(other.ptr().read(), 1);
+    }
 
     #[test]
     fn exposed_address_recovers_the_same_slot() {
@@ -108,6 +172,33 @@ mod tests {
         second.write(2);
         first.swap(second);
         assert_eq!(p.read(), [2, 40]);
+    }
+
+    #[test]
+    fn variant_projection_loads_cell_before_adding_field_offset() {
+        use std::mem::{offset_of, size_of};
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Tagged {
+            tag: u8,
+            cell: P<u8>,
+        }
+
+        let payload = Slot::with([11u32, 23u32]);
+        let root = Slot::with(Tagged {
+            tag: 1,
+            cell: payload.ptr().project(0),
+        });
+        let field = root
+            .ptr()
+            .project::<P<u8>>(offset_of!(Tagged, cell))
+            .read()
+            .project::<u32>(size_of::<u32>());
+        assert_eq!(field.read(), 23);
+        field.write(31);
+        assert_eq!(payload.ptr().read(), [11, 31]);
+        assert_eq!(root.ptr().read().tag, 1);
     }
 
     #[test]

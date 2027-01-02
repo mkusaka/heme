@@ -44,7 +44,7 @@ for name in "$@"; do
         exit 2
     fi
     out=$case_root/converted
-    if ! CARGO_TARGET_DIR="$out/target" "$converter" convert "$project" --entry "$entry" --out "$out" --build > "$case_root/convert.log" 2>&1; then
+    if ! CARGO_TARGET_DIR="$out/target" "$converter" convert "$project" --route source --entry "$entry" --out "$out" --build > "$case_root/convert.log" 2>&1; then
         printf '%s: conversion failed (%s)\n' "$name" "$case_root/convert.log"
         failed=$((failed + 1))
         continue

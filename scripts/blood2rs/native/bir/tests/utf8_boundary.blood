@@ -1,0 +1,11 @@
+namespace probe;
+
+@inline(never)
+fn tail_size(s: view str, start: u64) -> u8 {
+    let tail: view str = s[start..s.len()]
+    tail.len().to_u8()
+}
+
+pub fn main() -> u8 {
+    tail_size("éclair", (1u64).black_box())
+}

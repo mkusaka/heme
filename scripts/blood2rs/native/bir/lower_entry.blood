@@ -11,8 +11,55 @@ priv fn rust_bir_entry_check(prog: blood.query.ClosedBundle, f: compiler.BirFunc
     }
 }
 
-priv fn rust_bir_entry_wrapper(mut out: str, call: str, ret: str, site: str) fails { HostRefusal } {
-    if ret == "()" { out.push("fn main() { $call; }\n") }
-    else if ret == "u8" { out.push("fn main() -> std::process::ExitCode { std::process::ExitCode::from($call) }\n") }
+priv fn rust_bir_entry_flush_row(prog: blood.query.ClosedBundle, site: str) -> Option<u64> fails { HostRefusal } {
+    let .Some(id) = prog.rt_by_name.get_cloned("std.rt.buf_flush") else { return .None }
+    .Some(prog.unit_by_id.get_cloned(id) ?? fail HostRefusal { text: "$site: linked program flush has no closed function" })
+}
+
+/// The native entry flushes libc streams before it calls the linked Blood buffer owner.
+priv fn rust_bir_entry_flush(mut work: RustBirWork, prog: blood.query.ClosedBundle, site: str) -> str fails { HostRefusal } {
+    let text = "rt::process::flush_c_streams(); "
+    if rust_bir_entry_flush_row(prog, site)? is .Some(row) {
+        let unit = prog.units[row].unit
+        let header = rust_bir_callee_header(mut work, unit, row, site)?
+        if header.params.len() != 0 { fail HostRefusal { text: "$site: linked program flush takes unexpected parameters" } }
+        rust_bir_enqueue(mut work, row)
+        text.push("let _ = ${rust_bir_name(row, rust_bir_label(unit))}(${rust_bir_host_caller(work, row)}); ")
+    }
+    text
+}
+
+/// Add only to a full executable crate, before any Rust items.
+priv fn rust_bir_native_entry_preamble(mut out: str) {
+    out.push("#![no_main]\n")
+}
+
+/// `setup` is the checked host startup action. It may consume the exact C
+/// words `blood_argc` and `blood_argv` before the first checked call.
+priv fn rust_bir_native_entry_open(mut out: str, setup: str) {
+    out.push("rt::native_program_entry!(blood_program);\nfn blood_program(blood_argc: u64, blood_argv: u64) -> i32 {\n")
+    if setup != "" { out.push("    $setup\n") }
+}
+
+priv fn rust_bir_native_entry_infallible(mut out: str, call: str, ret: str, site: str, flush: str, setup: str) fails { HostRefusal } {
+    rust_bir_native_entry_open(mut out, setup)
+    if ret == "()" { out.push("    $call;\n    ${flush}0\n}\n") }
+    else if ret == "u8" { out.push("    let status = $call;\n    ${flush}i32::from(status)\n}\n") }
+    else { fail HostRefusal { text: "$site: unsupported BIR program return type $ret" } }
+}
+
+priv struct RustBirEntryPlan { attributes: str = "", wrapper: str }
+
+/// Plan before the pending queue is drained and before writing Rust items. A native
+/// entry can add crate attributes and linked roots here without changing the frame.
+priv fn rust_bir_entry_plan(mut work: RustBirWork, prog: blood.query.ClosedBundle, call: str, ret: str, site: str) -> RustBirEntryPlan fails { HostRefusal } {
+    let wrapper = ""
+    rust_bir_entry_wrapper(mut wrapper, call, ret, site)?
+    RustBirEntryPlan { wrapper: move wrapper }
+}
+
+priv fn rust_bir_entry_wrapper(mut out: str, call: str, ret: str, site: str, flush: str = "") fails { HostRefusal } {
+    if ret == "()" { out.push("fn main() { $call; $flush}\n") }
+    else if ret == "u8" { out.push("fn main() -> std::process::ExitCode { let status = $call; ${flush}std::process::ExitCode::from(status) }\n") }
     else { fail HostRefusal { text: "$site: unsupported BIR program return type $ret" } }
 }

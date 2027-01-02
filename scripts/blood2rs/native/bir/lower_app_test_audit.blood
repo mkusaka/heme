@@ -19,8 +19,8 @@ priv struct RustBirTestCoverage {
 fn rust_bir_audit_tests(dir: str, prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>) needs { std.sys.Fs } fails { HostRefusal } {
     let .Tests { cases, dispatch_unit } = prog.entry else { fail HostRefusal { text: "Rust BIR test audit requires a closed test batch" } }
     if cases.len() == 0 { fail HostRefusal { text: "empty closed BIR test batch" } }
-    let index = rust_bir_index(prog)?
-    let survey = rust_bir_survey(prog, index, sources, "test dispatch", dispatch_unit)?
+    let work = rust_bir_begin(prog, sources)?
+    let survey = rust_bir_survey(mut work, prog, sources, "test dispatch", dispatch_unit)?
     let rows: Vec<RustBirTestCaseCoverage> = Vec.with_capacity(cases.len())
     for c in cases {
         let row = prog.unit_by_id.get_cloned(c.unit_id) ?? fail HostRefusal { text: "${c.name}: missing closed BIR test unit" }

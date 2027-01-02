@@ -1,0 +1,25 @@
+namespace probe;
+
+struct Item { left: u8, wide: u64, right: u8 }
+enum Choice { Value { item: Item }, Empty }
+enum Flag { Present { value: bool }, Missing }
+
+fn adjust(mut x: Item) {
+    x.right = x.right + 3u8
+}
+
+fn choose(p: (u8, u8)) -> Choice {
+    let x = Item { left: p.0, wide: 1u64 << 43u64, right: p.1 }
+    adjust(mut x)
+    Choice.Value { item: x }
+}
+
+pub fn main() -> u8 {
+    let flag = if true.black_box() { Flag.Present { value: true } } else { Flag.Missing }
+    match (choose((5u8, 9u8)), flag) {
+        (Choice.Value { item }, Flag.Present { value: true }) => {
+            if item.wide == 1u64 << 43u64 { item.left + item.right } else { 1u8 }
+        }
+        _ => 2u8
+    }
+}

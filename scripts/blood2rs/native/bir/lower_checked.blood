@@ -1,22 +1,19 @@
-/// Rust emission from the compiler's closed, solved link products, not source syntax.
+/// Checked BIR frame assembly. Instruction semantics live in their owning lowering files.
 namespace blood.drive;
 
-priv struct RustBirUnit {
-    row: u64
-    label: str
-    blame: str
-    source: Option<compiler.UnitSource>
-}
+priv struct RustBirUnit { row: u64, label: str, blame: str, source: Option<compiler.UnitSource> }
 
-/// Discovery follows emitted relocations, not every implicit native runtime root in the
-/// bundle. An operation that would require extra runtime support must add that support or fail.
 priv struct RustBirWork {
     index: RustBirIndex
+    physical: Option<RustBirLayouts> = .None
     pending: Vec<u64> = []
     seen: Set<u64> = Set.new()
     call_headers: Map<u64, RustBirCallHeader> = Map.new()
     literals: Map<str, u64> = Map.new()
     literal_defs: str = ""
+    sites: RustBirSitePool = RustBirSitePool {}
+    baked: Map<u64, RustBakedSymbol> = Map.new()
+    baked_text: str = ""
 }
 
 priv fn rust_bir_enqueue(mut work: RustBirWork, row: u64) {
@@ -24,17 +21,17 @@ priv fn rust_bir_enqueue(mut work: RustBirWork, row: u64) {
 }
 
 priv fn rust_bir_label(u: blood.link.LinkUnit) -> str {
-    match u.symbol {
-        .Some(name) => compiler.symbol_fn_label(name)
-        .None => "anonymous linked function"
-    }
+    match u.symbol { .Some(name) => compiler.symbol_fn_label(name), .None => "anonymous linked function" }
+}
+
+priv fn rust_bir_context(lu: blood.query.FinalUnit, row: u64, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirUnit {
+    RustBirUnit { row, label: rust_bir_label(lu.unit), blame: rust_bir_blame(lu.unit), source: sources.get_cloned(lu.id) }
 }
 
 priv fn rust_bir_name(row: u64, label: str) -> str {
     let out = "f_${row}_"
     for i in 0..std.num.min<u64>(label.len(), 88) {
-        let b = label.byte(i)
-        if std.text.is_ascii_alnum(b) { out.push(label[i..i+1]) }
+        if std.text.is_ascii_alnum(label.byte(i)) { out.push(label[i..i+1]) }
         else { out.push("_") }
     }
     out
@@ -78,129 +75,52 @@ priv fn rust_bir_type(types: Vec<compiler.BirTypeNode>, ty: u32, site: str) -> s
     match types[ty.to_u64()] {
         .Unit => "()"
         .Bool => "bool"
-        .Scalar { scalar } if !(scalar is .F16) => compiler.scalar_spelling(scalar)
+        .Scalar { scalar: .F16 } => "u16"
+        .Scalar { scalar } => compiler.scalar_spelling(scalar)
         .Slice { elem } => "rt::Slice<${rust_bir_type(types, elem, site)?}>"
         .Str => "rt::Str"
         .Buf { elem } => "rt::Buf<${rust_bir_type(types, elem, site)?}>"
         .View { elem } | .Mut { elem } if types[elem.to_u64()] is .Str => "rt::Slice<u8>"
         .View { elem } | .Mut { elem } if types[elem.to_u64()] is .Slice => rust_bir_type(types, elem, site)?
         .View { elem } | .Mut { elem } if !rust_bir_wide_view(types, elem) => "rt::P<${rust_bir_type(types, elem, site)?}>"
-        _ => fail HostRefusal { text: "$site: Rust lowering has no rule for BIR type ${compiler.check_entry_ty_name(compiler.BirModule { types: types.clone(), ..compiler.empty_module() }, ty)}" }
+        _ => fail HostRefusal { text: "$site: BIR type ${rust_bir_type_key(types[ty.to_u64()])} requires a checked physical layout" }
     }
 }
 
-priv fn rust_bir_bits(sc: compiler.BirScalar, bits: u64) -> str {
-    let ty = compiler.scalar_spelling(sc)
-    match sc {
-        .F32 => "f32::from_bits(${bits}u64 as u32)"
-        .F64 => "f64::from_bits(${bits}u64)"
-        _ => "(${bits}u64 as $ty)"
-    }
-}
-
-priv fn rust_bir_bin(u: RustBirUnit, origin: Option<u32>, op: compiler.BirBinOp, l: str, r: str, lhs_ty: compiler.BirTypeNode) -> str fails { HostRefusal } {
-    let overflow = rust_bir_trap(u, origin, .IntegerOverflow)
-    match op {
-        .IntAddChecked | .IntSubChecked | .IntMulChecked => {
-            let method = if op is .IntAddChecked { "add" } else if op is .IntSubChecked { "sub" } else { "mul" }
-            "$l.checked_$method($r).unwrap_or_else(|| $overflow)"
-        }
-        // NoWrap results are equal on the compiler-proved in-range domain. Explicit wrapping
-        // avoids making the Rust build profile a second independent overflow policy.
-        .IntAddWrap | .IntAddNoWrap => "$l.wrapping_add($r)"
-        .IntSubWrap | .IntSubNoWrap => "$l.wrapping_sub($r)"
-        .IntMulWrap | .IntMulNoWrap => "$l.wrapping_mul($r)"
-        .IntDivNonZero => "$l / $r"
-        .IntRemNonZero => "$l % $r"
-        .IntDivChecked | .IntRemChecked => {
-            let m = if op is .IntDivChecked { "div" } else { "rem" }
-            let zero = rust_bir_trap(u, origin, .DivisionByZero)
-            "{ let lhs = $l; let rhs = $r; if rhs == 0 { $zero } lhs.checked_$m(rhs).unwrap_or_else(|| $overflow) }"
-        }
-        .ShlChecked | .ShrChecked => {
-            let .Scalar { scalar } = lhs_ty else { fail HostRefusal { text: "${rust_bir_site(u, origin)}: shift operand is not scalar" } }
-            let bad = rust_bir_trap(u, origin, .ShiftOutOfBounds)
-            let sym = if op is .ShlChecked { "<<" } else { ">>" }
-            "{ let lhs = $l; let rhs = $r as u64; if rhs >= ${compiler.bit_width(scalar)} { $bad } lhs $sym rhs }"
-        }
-        .ShlInRange => "$l << $r"
-        .ShrInRange => "$l >> $r"
-        .ShlWrap => "$l.wrapping_shl($r as u32)"
-        .ShrWrap => "$l.wrapping_shr($r as u32)"
-        .RotateLeft => "$l.rotate_left($r as u32)"
-        .RotateRight => "$l.rotate_right($r as u32)"
-        .BitAnd => "$l & $r"
-        .BitOr => "$l | $r"
-        .BitXor => "$l ^ $r"
-        .Eq => "$l == $r"
-        .Ne => "$l != $r"
-        .Lt => "$l < $r"
-        .Le => "$l <= $r"
-        .Gt => "$l > $r"
-        .Ge => "$l >= $r"
-        .FloatAdd => "$l + $r"
-        .FloatSub => "$l - $r"
-        .FloatMul => "$l * $r"
-        .FloatDiv => "$l / $r"
-        .FloatRem => "$l % $r"
-        _ => fail HostRefusal { text: "${rust_bir_site(u, origin)}: unsupported BIR binary sub-operation" }
-    }
-}
-
-priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition) fails { HostRefusal } {
+priv fn rust_bir_emit_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst,
+    layout: Option<RustBirPlaceLayout>, const_u8: [(u32, u8)], mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition,
+) fails { HostRefusal } {
     let site = rust_bir_site(u, inst.origin)
     let lu = prog.units[u.row].unit
     let types = lu.unit.types
-    let places = RustBirPlaceCtx { f, types, site, u, origin: inst.origin }
-    if rust_bir_emit_place(mut out, places, inst)? { return }
-    if rust_bir_emit_sequence(mut out, mut work, places, inst.op)? { return }
-    if rust_bir_host_inst(mut out, prog.target, types, f, u, inst, mut orders, at, places)? { return }
-    let (dst, code) = match inst.op {
-        .Const { dst, value } => (dst, match value {
-            .Unit => "()"
-            .Bool { value } => if value { "true" } else { "false" }
-            .Scalar { scalar, bits } => rust_bir_bits(scalar, bits)
-        })
-        .LoadConstDef { dst, def_hash } => (dst, rust_bir_constant(prog, work.index, lu, def_hash, site)?)
-        .Binary { dst, op, operand_ty, lhs, rhs } => (dst, rust_bir_bin(u, inst.origin, op, rust_bir_reg(lhs), rust_bir_reg(rhs), types[operand_ty.to_u64()])?)
-        .Unary { dst, op, src } => {
-            let x = rust_bir_reg(src)
-            let ty = rust_bir_type(types, f.reg_types[dst.to_u64()], site)?
-            (dst, match op {
-                .IntNegChecked => "$x.checked_neg().unwrap_or_else(|| ${rust_bir_trap(u, inst.origin, .IntegerOverflow)})"
-                .IntNegNoWrap | .IntNegWrap => "$x.wrapping_neg()"
-                .FloatNeg => "-$x"
-                .BoolNot | .BitNot => "!$x"
-                .LeadingZeros => "$x.leading_zeros() as $ty"
-                .TrailingZeros => "$x.trailing_zeros() as $ty"
-                .PopCount => "$x.count_ones() as $ty"
-                .SwapBytes => "$x.swap_bytes()"
-            })
-        }
-        .Cast { dst, dst_ty, kind, src } => {
-            if kind is .Bitcast { fail HostRefusal { text: "$site: BIR bitcast has no Rust rule" } }
-            (dst, "${rust_bir_reg(src)} as ${rust_bir_type(types, dst_ty, site)?}")
-        }
-        .BlackBox { dst, src } => (dst, "std::hint::black_box(${rust_bir_reg(src)})")
-        .Call { dst, callee, args } => (dst, rust_bir_direct_call(mut work, prog, places, callee, args)?)
-        // Frame preflight refuses budgets; contract delimiters and native trace markers
-        // have no independent effects in the remaining program bodies.
-        .ContractBegin | .ContractEnd | .TraceFail => return
-        _ => fail HostRefusal { text: "$site: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
-    }
-    out.push("            r$dst.ptr().write($code);\n")
+    let ctx = RustBirPlaceCtx { f, types, site, u, origin: inst.origin, layout }
+    // Solved ownership takes precedence over the legacy opcode, as in native codegen.
+    if rust_bir_ownership_inst(mut out, mut work, prog, ctx, inst)? { return }
+    if rust_bir_places_inst(mut out, ctx, inst.op)? { return }
+    if rust_bir_sequences_inst(mut out, mut work, prog, ctx, inst.op)? { return }
+    if rust_bir_calls_inst(mut out, mut work, prog, ctx, inst.op)? { return }
+    if rust_bir_failure_inst(mut out, mut work, prog, ctx, inst, .Some(at))? { return }
+    if rust_bir_values_inst(mut out, mut work, prog, ctx, inst)? { return }
+    if rust_bir_ffi_inst(mut out, mut work, prog.target, ctx, inst)? { return }
+    if rust_bir_host_inst(mut out, prog.target, types, f, u, inst, mut orders, at, ctx, const_u8)? { return }
+    fail HostRefusal { text: "$site: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }
 }
 
-priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>, row: u64, as_entry: bool = false) -> str fails { HostRefusal } {
+priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    sources: Map<blood.link.UnitId, compiler.UnitSource>, row: u64, as_entry: bool = false,
+) -> str fails { HostRefusal } {
     let lu = prog.units[row]
-    let u = RustBirUnit { row, label: rust_bir_label(lu.unit), blame: rust_bir_blame(lu.unit), source: sources.get_cloned(lu.id) }
+    let u = rust_bir_context(lu, row, sources)
     let site = rust_bir_site(u, .None)
     let f = rust_bir_read_target_fn(lu.unit, prog.target, site)?
     let types = lu.unit.unit.types
-    rust_bir_header_cleanup(f, types, u)?
     if as_entry { rust_bir_entry_check(prog, f, types, site)? }
     for gap in rust_bir_fn_gaps(f) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
-    let ret = rust_bir_type(types, f.return_type, site)?
+    if rust_bir_value_gap(work, lu.id, f) is .Some(gap) { fail HostRefusal { text: "$site: unsupported BIR budget: $gap" } }
+    let (counted, _) = rust_bir_value_budget(work, lu.id)
+    if rust_bir_ownership_gap(work, u, f) is .Some(gap) { fail HostRefusal { text: "$site: $gap" } }
+    let ret = rust_bir_frame_type(work, u, types, f.return_type, site)?
     let name = rust_bir_name(row, u.label)
     let header = rust_bir_call_header(f)
     let caller_site = header.caller_site
@@ -208,23 +128,36 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     out.push("// ${rust_bir_quote(site)}\npub(crate) fn $name(")
     for i in 0..f.params.len() {
         let p = f.params[i]
-        out.push("a$i: ${rust_bir_param_type(rust_bir_type(types, p.ty, site)?, types[p.ty.to_u64()], p.convention)}, ")
+        let ty = rust_bir_frame_type(work, u, types, p.ty, site)?
+        out.push("a$i: ${rust_bir_param_type(ty, types[p.ty.to_u64()], p.convention)}, ")
     }
     if caller_site { out.push("blood_caller: &'static str, blood_caller_expr: i32, ") }
     out.push(") -> $ret {\n")
     for i in 0..f.reg_types.len() {
-        out.push("    let r$i = rt::Slot::<${rust_bir_type(types, f.reg_types[i], site)?}>::uninit();\n")
+        out.push("    let r$i = rt::Slot::<${rust_bir_frame_type(work, u, types, f.reg_types[i], site)?}>::uninit();\n")
     }
-    rust_bir_emit_slots(mut out, f, types, site)?
-    out.push("    let mut bb = 0u32;\n    loop { match bb {\n")
+    rust_bir_emit_slots(mut out, work, u, f, types, site)?
+    let layout = rust_bir_place_layout(work, row)
     let orders = compiler.RustBirAtomOrders.new()
-    for b in f.blocks {
-        out.push("        ${b.id} => { // ${rust_bir_quote(b.label)}\n")
+    let const_u8 = rust_bir_host_state_refs(prog, work.index, lu.unit, f)
+    let frame = RustBirPlaceCtx { f, types, site, u, origin: .None, layout }
+    rust_bir_ownership_frame(mut out, frame)
+    rust_bir_failure_frame(mut out, mut work, prog, f, u, layout)?
+    if counted { rust_bir_step_enter(mut out, f) }
+    let dispatch = rust_bir_frame_shell(mut out, f)
+    for bi in 0..f.blocks.len() {
+        let b = f.blocks[bi]
+        rust_bir_frame_block(mut out, b, dispatch)
+        rust_bir_header_block_entry(mut out, mut work, prog, frame, bi)?
         for i in 0..b.insts.len() {
             let inst = b.insts[i]
-            if inst.origin is .Some { out.push("            // ${rust_bir_quote(rust_bir_site(u, inst.origin))}\n") }
-            rust_bir_emit_inst(mut out, mut work, prog, f, u, inst, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
+            rust_bir_emit_origin_note(mut out, u, inst.origin)
+            if counted { rust_bir_step_inst(mut out, u, inst) }
+            rust_bir_emit_inst(mut out, mut work, prog, f, u, inst, layout, const_u8, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
+            let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
+            rust_bir_header_inst_done(mut out, mut work, prog, ctx, bi, i)?
         }
+        if counted { rust_bir_step_term(mut out, u, b.term) }
         match b.term {
             .Jump { target } => out.push("            bb = $target;\n")
             .Branch { cond, then_bb, else_bb } => out.push("            bb = if ${rust_bir_reg(cond)} { $then_bb } else { $else_bb };\n")
@@ -233,13 +166,18 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
                 for c in cases { out.push("                x if x == ${rust_bir_bits(discr_ty, c.case)} => ${c.block},\n") }
                 out.push("                _ => $default_bb,\n            };\n")
             }
-            .Return { value } => out.push("            return ${rust_bir_reg(value)};\n")
+            .Return { value, origin } => {
+                let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, origin), u, origin, layout }
+                out.push("            let result = ${rust_bir_reg(value)};\n")
+                rust_bir_header_return(mut out, mut work, prog, ctx)?
+                out.push("            return result;\n")
+            }
             .Trap { kind, origin } => rust_bir_trap_term(mut out, u, origin, kind)
             .Interrupt { origin } => fail HostRefusal { text: "${rust_bir_site(u, origin)}: BIR interrupt has no Rust rule" }
         }
-        out.push("        }\n")
+        rust_bir_frame_block_end(mut out, dispatch)
     }
-    out.push("        _ => unreachable!(\"verified BIR block\"),\n    }}\n}\n\n")
+    rust_bir_frame_shell_end(mut out, dispatch)
     rust_bir_emit_c_export(mut out, name, u, f, types, prog.target)?
     ret
 }
@@ -252,32 +190,44 @@ priv fn rust_bir_read_fn(lu: blood.link.LinkUnit, site: str) -> compiler.BirFunc
 
 priv fn rust_bir_fn_gaps(f: compiler.BirFunction) -> Vec<str> {
     let out: Vec<str> = []
-    if f.fails is .Some { out.push("failure ABI") }
+    if rust_bir_failure_gap(f) is .Some(gap) { out.push(move gap) }
     if f.uses_arena { out.push("arena") }
-    if f.budget is .Some { out.push("budget") }
-    if f.signal_safe { out.push("signal-safe C export") }
-    if f.target_features != 0u16 { out.push("target instruction features") }
+    if rust_bir_ffi_gap(f) is .Some(gap) { out.push(move gap) }
+    if f.target_mask != 255u8 || f.target_features != 0u16 { out.push("target override") }
     if !(f.fork_role is .Ordinary) { out.push("fork role") }
     out
 }
 
-priv const RUST_BIR_PREAMBLE: str = "// Generated from the pinned Blood compiler's closed BIR.\n#![forbid(unsafe_code)]\n#![allow(dead_code, non_snake_case, unused_assignments, unused_mut, unused_parens, unused_variables)]\n#[cold]\nfn blood_trap(msg: &str) -> ! { use std::io::Write; let _ = writeln!(std::io::stderr().lock(), \"{}\", msg); std::process::exit(101) }\n\n"
+priv const RUST_BIR_PREAMBLE: str = "// Generated from the pinned Blood compiler's closed BIR.\n#![forbid(unsafe_code)]\n#![allow(dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unused_assignments, unused_mut, unused_parens, unused_variables, unused_imports)]\n#[cold]\nfn blood_trap(msg: &str) -> ! { rt::process::trap(msg) }\n\n"
 
-struct RustBirResult {
-    text: str
-    units: u64
-    modules: Vec<str> = []
-    coverage: str = ""
-}
+struct RustBirResult { text: str, units: u64, modules: Vec<str> = [], coverage: str = "" }
 
 @derive(std.Json)
 struct RustBirAudit { path: str, entry: str, emitted: u64, closed: u64, mode: str, view_clones: u64 = 0 }
 
+priv fn rust_bir_begin(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirWork fails { HostRefusal } {
+    let index = rust_bir_index(prog)?
+    let physical = rust_bir_layouts(prog, index, sources)?
+    RustBirWork { index: move index, physical: .Some(move physical) }
+}
+
+priv fn rust_bir_preamble(mut out: str, mut work: RustBirWork) fails { HostRefusal } {
+    out.push(RUST_BIR_PREAMBLE)
+    out.push(RUST_BIR_SCALAR_HELPERS)
+    match move std.mem.take(mut work.physical) {
+        .Some(data) => {
+            rust_bir_layout_decls(mut out, mut data)?
+            work.physical = .Some(move data)
+        }
+        .None => ()
+    }
+}
+
 fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.UnitId, compiler.UnitSource>) -> RustBirResult fails { HostRefusal } {
     let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR lowering requires a program entry" } }
     if entry_unit >= prog.units.len() { fail HostRefusal { text: "$name: BIR entry index $entry_unit is out of range" } }
-    let out = RUST_BIR_PREAMBLE.clone()
-    let work = RustBirWork { index: rust_bir_index(prog)? }
+    let out = ""
+    let work = rust_bir_begin(prog, sources)?
     let modules = RustBirModules {}
     rust_bir_enqueue(mut work, entry_unit)
     let body = ""
@@ -285,6 +235,10 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
     rust_bir_module_add(mut modules, move body)
     for id in prog.native_roots { rust_bir_enqueue(mut work, rust_bir_c_root_row(prog, id, name)?) }
     let main_name = rust_bir_name(entry_unit, rust_bir_label(prog.units[entry_unit].unit))
+    let call = "$main_name(${rust_bir_host_caller(work, entry_unit)})"
+    let entry = rust_bir_entry_plan(mut work, prog, call, ret, name)?
+    out.push(entry.attributes)
+    rust_bir_preamble(mut out, mut work)?
     let i = 1u64
     while i < work.pending.len() {
         let row = work.pending[i]
@@ -293,8 +247,9 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
         rust_bir_module_add(mut modules, move body)
         i += 1
     }
-    let call = "$main_name(${rust_bir_host_caller(work, entry_unit)})"
-    rust_bir_entry_wrapper(mut out, call, ret, name)?
+    out.push(entry.wrapper)
     out.push(work.literal_defs)
+    out.push(work.sites.defs)
+    out.push(work.baked_text)
     rust_bir_module_finish(move modules, move out, work.pending.len())
 }
