@@ -27,6 +27,7 @@ run_report() {
     shift 5
     if [[ $mode == rust ]]; then builder="$here/build-test-report.sh"; fi
     if [[ $mode == bad-builder ]]; then builder="$work/refuse-build"; backend=; fi
+    if [[ $mode == cohort ]]; then builder="$work/count-cohort-build"; fi
     bir_step env BLOOD_DEV_BACKEND="$backend" BLOOD_B2R_TEST_BUILD="$builder" \
         "$exe" --json --db "$work/db" test --offline --timeout 30 "$file" "$@" \
         > "$work/$label.json" 2> "$work/$label.stderr" || rc=$?
@@ -83,5 +84,32 @@ diff -u "$work/native-cache-before-refusal.sha256" "$work/native-cache-after-ref
     all(.choices[]; (.refusal | contains("intentional-report-build-refusal")))' "$work/rust-refusal.json" >/dev/null
 run_report native 0 native-still-recalls "$blood" "$plain"
 "$jq" -e '.picked == 2 and .cached == 2 and .executed == 0' "$work/native-still-recalls.json" >/dev/null
+cat > "$work/count-cohort-build" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+kind=$(basename "$2")
+printf '%s\n' "$kind" >> "$REPORT_TEST_BUILDS"
+if [[ ${REPORT_TEST_REFUSE_COHORT:-0} == 1 && $kind == cohort.bin ]]; then
+    echo 'intentional cohort refusal' >&2
+    exit 42
+fi
+exec "$REPORT_TEST_REAL_BUILDER" "$@"
+SH
+chmod +x "$work/count-cohort-build"
+export REPORT_TEST_REAL_BUILDER="$here/build-test-report.sh"
+cohort=src/cohort_tests.blood
+BLOOD_TEST_COHORT=0 run_report native 1 native-cohort "$blood" "$cohort"
+BLOOD_TEST_COHORT=1 REPORT_TEST_BUILDS="$work/cohort.builds" run_report cohort 1 rust-cohort "$bir" "$cohort"
+cmp -s "$work/cohort.builds" <(printf 'cohort.bin\n') || { echo 'expected exactly one Rust cohort build' >&2; exit 1; }
+projection native-cohort 2 1
+projection rust-cohort 2 1
+diff -u "$work/native-cohort.verdict.json" "$work/rust-cohort.verdict.json"
+BLOOD_TEST_COHORT=1 REPORT_TEST_REFUSE_COHORT=1 REPORT_TEST_BUILDS="$work/fallback.builds" \
+    run_report cohort 1 rust-fallback "$bir" "$cohort"
+cmp -s "$work/fallback.builds" <(printf 'cohort.bin\nselected.bin\nselected.bin\n') || {
+    echo 'expected cohort refusal followed by two Rust singleton builds' >&2; exit 1;
+}
+projection rust-fallback 2 1
+diff -u "$work/native-cohort.verdict.json" "$work/rust-fallback.verdict.json"
 shasum -a 256 -c "$work/source.sha256"
-echo 'Rust reports: 2 matched passes, 1 matched named failure, 2 fail-closed controls; native cache unchanged'
+echo 'Rust reports match ordinary, named-failure, cohort, and singleton-fallback observations; native cache unchanged'

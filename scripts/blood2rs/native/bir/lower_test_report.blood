@@ -5,6 +5,23 @@ fn rust_bir_test_report_active() -> bool needs { std.os.Libc } {
     blood.drive_core.env_text("BLOOD_B2R_TEST_BUILD") != ""
 }
 
+fn rust_bir_test_report_supported(t: blood.runner.SelectedTest, policy: blood.runner.TestPolicy) -> bool {
+    blood.runner.plain_native_mode(t, policy) && policy.source is .Default &&
+        t.abi.kind is .Single && !t.abi.has_tape && !t.abi.uses_fibers && t.prop is .None &&
+        t.span.start == 0u64 && t.span.count == 1u64 && !policy.trace && !policy.strict && !policy.jit
+}
+
+fn rust_bir_observe_report(move bin: str, validated: blood.runner.ValidatedNativeCase, t: blood.runner.SelectedTest,
+    mut h: K2TestHost, mut prof: blood.drive_core.RunProfile, mut phase: blood.drive_core.ProfileSpan, cut: Option<str>,
+) -> blood.runner.TestObservation needs { std.os.Libc, std.sys.Fs } {
+    let _ = blood.drive_core.advance_span(mut prof, mut phase, .TestRun)
+    let t0 = k2_obs_start(h, prof)
+    let o = blood.runner.observe_selected_native(t, h.policy, validated, .Binary(move bin))
+    k2_obs_finish(mut h, mut prof, t.name, o.stop, t0, "rust-report", true)
+    o.cutover = cut.clone()
+    o
+}
+
 priv fn rust_bir_report_u64(types: Vec<compiler.BirTypeNode>, ty: u32) -> bool {
     ty.to_u64() < types.len() && types[ty.to_u64()] is compiler.BirTypeNode.Scalar { scalar: .U64 }
 }
@@ -30,6 +47,9 @@ fn rust_bir_test_report_program(prog: blood.query.ClosedBundle, sources: Map<blo
             fail HostRefusal { text: "${c.name}: contradictory closed BIR test body" }
         }
         let case_site = rust_bir_site(rust_bir_context(prog.units[row], row, sources), .None)
+        if i == 0u64 && prog.const_trap is .Trapped {
+            fail HostRefusal { text: "$case_site: deferred constant trap has no Rust test entry rule" }
+        }
         let body = rust_bir_read_target_fn(prog.units[row].unit, prog.target, case_site)?
         if !(body.fails is .None) {
             let layout = work.physical ?? fail HostRefusal { text: "$case_site: missing checked test result layout" }
