@@ -1,0 +1,55 @@
+/// Native specialized drop traversal for a checked recursive Box tree.
+namespace compiler;
+
+pub fn rust_bir_box_tree_fields(m: BirModule, mut abi: AbiMemo, box_ty: u32, elem: u32) -> Option<(Vec<u64>, Vec<(u64, u32)>)> {
+    let .Some(plan) = specialized_box_tree_drop_plan(m, mut abi, box_ty, elem) else { return .None }
+    .Some((plan.self_offsets.clone(), plan.other_owned.clone()))
+}
+
+namespace blood.drive;
+
+priv fn rust_bir_drop_box_tree(prog: blood.query.ClosedBundle, mut work: RustBirWork,
+    mut data: RustBirLayouts, ty: u32, size: u64, cap: u64, offsets: Vec<u64>,
+    other: Vec<(u64, u32)>, site: str, queued: Vec<RustBirDropReentry>,
+) -> str fails { HostRefusal } {
+    rust_bir_require_cell_allocator(work.index.target, site)?
+    if !(prog.rt_mode is .Program) { fail HostRefusal { text: "$site: native Box tree disposal requires Program scheduling" } }
+    let free = rust_bir_glue_runtime(prog, mut work, "std.rt.buf_free_sized", site)?
+    let release = "let _ = $free(current, ${cap}u64, ${size}u64);"
+    let entry = "let raw = home.project::<u64>(0).read(); if raw == 0 { return; } if raw & 1 != 0 { let current = raw & !1; $release return; }"
+    let name = "drop_queued_$ty"
+    let stack_ptr = "local_stack.ptr().project::<u64>(0)"
+    let stack_decl = "let local_stack = rt::Slot::<[u64; 64]>::uninit();"
+    let small = cap == std.rt.BOX_FREE_16_CAP && other.len() == 0
+    if small && size <= 16 && offsets.len() == 2 && offsets[0] == 0 && offsets[1] == 8 {
+        let fast = std.rt.BOX_FREE_16_BINTREE_CAP
+        return "fn $name(home: rt::P<B2T$ty>) { $entry $stack_decl let _ = $free(raw, ${fast}u64, $stack_ptr.expose_address()); } $name(home);"
+    }
+    let many = offsets.len() > 1
+    let init = if many { "$stack_decl let mut depth = 0usize;" } else { "" }
+    let spill = if many {
+        "fn spill_box_$ty(words: [u64; 3]) { drain_box_$ty(words[0]); }"
+    } else { "" }
+    let stash = if many {
+        "if next != 0 { if depth < 64 { $stack_ptr.element(depth).write(next); depth += 1; } else { rt::recursive_drop::schedule([next, 0, 0], spill_box_$ty, rt::recursive_drop::trap_cell_drop_oom); } }"
+    } else { "" }
+    let pop = if many {
+        "if depth != 0 { depth -= 1; current = $stack_ptr.element(depth).read(); continue; }"
+    } else { "" }
+    let batch = std.rt.BOX_FREE_16_BATCH_CAP
+    let batch_init = if small { "let pending_free = rt::Slot::<[u64; 64]>::uninit(); let addresses = pending_free.ptr().project::<u64>(0); let mut used = 0usize;" } else { "" }
+    let retire = if small {
+        "addresses.element(used).write(current); used += 1; if used == 64 { let _ = $free(addresses.expose_address(), ${batch}u64, 64u64); used = 0; }"
+    } else { release.clone() }
+    let finish = if small { "if used != 0 { let _ = $free(addresses.expose_address(), ${batch}u64, used as u64); }" } else { "" }
+    let body = ""
+    let active = Set.new<u32>()
+    for (offset, child) in other {
+        let address = "payload.project::<B2T$child>($offset)"
+        body.push(rust_bir_walk_indirect_glue(prog, mut work, mut data, child, address, site, .Drop, mut active, queued)?)
+    }
+    for offset in offsets {
+        body.push("{ let raw = payload.project::<u64>($offset).read(); if raw >= 16 { if raw & 1 != 0 { let _ = $free(raw & !1, ${cap}u64, ${size}u64); } else { $stash next = raw; } } }")
+    }
+    "$spill fn drain_box_$ty(mut current: u64) { $init $batch_init loop { let payload = rt::P::<u8>::from_address(current); let mut next = 0u64; $body $retire if next != 0 { current = next; continue; } $pop break; } $finish } fn $name(home: rt::P<B2T$ty>) { $entry drain_box_$ty(raw); } $name(home);"
+}

@@ -1,0 +1,57 @@
+/// Native deep-copy scheduling for headerless recursive enum cells.
+namespace blood.drive;
+
+priv fn rust_bir_retain_queued_cell(prog: blood.query.ClosedBundle, mut work: RustBirWork,
+    mut data: RustBirLayouts, ty: u32, def: u32, e: compiler.BirEnumDef, site: str,
+    mut active: Set<u32>, queued: Vec<RustBirDropReentry>,
+) -> str fails { HostRefusal } {
+    rust_bir_require_cell_allocator(work.index.target, site)?
+    if !(prog.rt_mode is .Program) { fail HostRefusal { text: "$site: BIR recursive enum retain requires native Program scheduling" } }
+    let m = data.tables.module
+    let (_, layout) = rust_bir_enum_layout(mut data, ty, site)?
+    let tagged = layout.encoding is .Tagged
+    if !tagged && !compiler.is_cell_niche(m, data.memo, def, layout) {
+        fail HostRefusal { text: "$site: missing BIR recursive cell retain tag transport" }
+    }
+    let tag = rust_bir_drop_tag(layout, e, site)?
+    let recurse = queued.clone()
+    recurse.push(RustBirDropReentry { ty, inline: true, retaining: true })
+    let cell_active = Set.new<u32>()
+    let helpers = ""
+    let arms = ""
+    for v in 0..e.variants.len() {
+        let fields = e.variants[v].fields
+        if tagged && !compiler.owning_variant(m, mut data.memo, e, v) { continue }
+        if !compiler.is_cell(e, m, v.to_u32()) {
+            let kids: Vec<u32> = [field.ty for field in fields]
+            let child = rust_bir_drop_fields(prog, mut work, mut data, ty, kids, .Some(v.to_u32()), site, .Retain, mut active, queued)?
+            if child.len() != 0 { arms.push("${v}u64 => { $child }, ") }
+            continue
+        }
+        let cell = rust_bir_cell_variant(m, mut data.memo, def, v.to_u32()) ?? fail HostRefusal { text: "$site: missing BIR recursive cell retain layout" }
+        let offset = cell.pointer_offset ?? fail HostRefusal { text: "$site: missing BIR recursive cell retain pointer offset" }
+        let layout = compiler.aggregate_fields(m, mut data.memo, fields) ?? fail HostRefusal { text: "$site: missing BIR recursive cell clone payload layout" }
+        let size = layout.size
+        let align = std.num.max<u64>(layout.align, 1u64)
+        let allocator = if rust_bir_cell_cache(prog, work.index.target, size, align, site)? {
+            let alloc = rust_bir_glue_runtime(prog, mut work, "std.rt.box_alloc_cell", site)?
+            "$alloc(0, ${size}u64, ${align}u64, 0)"
+        } else {
+            "match rt::recursive_cell::alloc(${size}u64, ${align}u64) { Ok(addr) => addr, Err(rt::recursive_cell::AllocFailure::HeapBudget) => blood_trap(\"blood trap: heap_budget_exceeded in <std.rt> (expr 0)\"), Err(rt::recursive_cell::AllocFailure::OutOfMemory) => rt::recursive_drop::trap_cell_drop_oom(), }"
+        }
+        let copy = if size == 0 { "" } else { "rt::memory::copy(addr, 0, old.expose_address(), 0, ${size}u64);" }
+        let body = ""
+        for i in 0..fields.len() {
+            let kid = fields[i].ty
+            if kid.to_u64() >= data.own.len() { fail HostRefusal { text: "$site: missing BIR recursive clone field type $kid" } }
+            if !data.own[kid.to_u64()] { continue }
+            let off = cell.fields[i] ?? fail HostRefusal { text: "$site: missing BIR recursive clone field offset $i" }
+            body.push(rust_bir_walk_glue(prog, mut work, mut data, kid, "fresh.project::<B2T$kid>($off)", site, .Retain, mut cell_active, recurse)?)
+        }
+        // Queue the destination pointer slot, not an old source or temporary.
+        // Its fresh payload is installed before recursive work can inspect it.
+        helpers.push("fn clone_cell_${ty}_$v(slot: rt::P<()>) { let slot = slot.project::<rt::P<()>>(0); let old = slot.read(); if old.as_raw().is_null() { return; } let addr = $allocator; $copy let fresh = rt::P::<()>::from_address(addr); slot.write(fresh); $body } ")
+        arms.push("${v}u64 => { let slot = home.project::<rt::P<()>>($offset); if !slot.read().as_raw().is_null() { rt::recursive_clone::schedule(slot.project::<()>(0), clone_cell_${ty}_$v); } }, ")
+    }
+    "$helpers fn retain_queued_$ty(home: rt::P<B2T$ty>) { match $tag { $arms _ => (), } } retain_queued_$ty(home);"
+}

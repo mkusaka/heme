@@ -32,6 +32,8 @@ pub mod recursive_clone;
 pub mod recursive_drop;
 mod sequences;
 mod static_data;
+#[cfg(unix)]
+pub mod test_check;
 pub mod thread;
 #[cfg(all(
     target_pointer_width = "64",

@@ -1,0 +1,15 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let w = std.path.PathFlavor.Windows
+    let p = std.path.PathFlavor.Posix
+    let mixed = std.text.concat("C:/a\\b/../", "c/./d//")
+    if std.path.normalize_in(w, mixed) != "C:\\a\\c\\d" { return 1u8 }
+    if std.path.normalize_in(w, "C:a\\..\\..\\b") != "C:..\\b" { return 2u8 }
+    if std.path.normalize_in(w, "//server/share/a/../..") != "\\\\server\\share\\" { return 3u8 }
+    let verbatim = "\\\\?\\UNC\\srv\\sh\\a\\..\\b"
+    if std.path.normalize_in(w, verbatim) != verbatim { return 4u8 }
+    if std.path.normalize_in(p, "/a/b/../../../../leaf/") != "/leaf" { return 5u8 }
+    if std.path.normalize_in(p, "a/../../b/./c") != "../b/c" { return 6u8 }
+    63u8
+}

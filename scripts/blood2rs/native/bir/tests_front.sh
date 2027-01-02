@@ -85,6 +85,21 @@ diff -u "$work/ref.out" "$work/rebuild.out"
 diff -u "$work/ref.err" "$work/rebuild.err"
 [[ $rebuild_rc == "$ref_rc" ]]
 
+# Production optimization must preserve the same native ABI and entry behavior.
+(
+    cd "$work/relocated cargo"
+    BLOOD2RS_BIR="$work/nonexistent-compiler" bir_step "${CARGO:-cargo}" build --offline --release --target-dir "$work/rebuild-target"
+)
+release_rc=0
+"$work/rebuild-target/release/blood2rs-output" > "$work/release.out" 2> "$work/release.err" || release_rc=$?
+diff -u "$work/ref.out" "$work/release.out"
+diff -u "$work/ref.err" "$work/release.err"
+if [[ $release_rc != "$ref_rc" ]]; then
+    printf 'Cargo release exit status: Blood %s, Rust %s\n' "$ref_rc" "$release_rc" >&2
+    exit 1
+fi
+printf 'Cargo release fixture: exit %s and stdout/stderr match\n' "$release_rc"
+
 macho_build_field() {
     otool -l "$1" | awk -v field="$2" '$1 == "cmd" { build = ($2 == "LC_BUILD_VERSION") } build && $1 == field { print $2 }'
 }

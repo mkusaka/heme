@@ -1,0 +1,36 @@
+namespace probe;
+
+struct Node {
+    low: Option<std.Box<Node>>,
+    high: Option<std.Box<Node>>,
+}
+
+fn leaf() -> Node { Node { low: .None, high: .None } }
+
+@inline(never)
+fn grow(depth: u64) -> std.Box<Node> {
+    if depth == 0u64 { return std.Box.new(leaf()) }
+    let low = std.Box.new(leaf())
+    let high = grow(depth - 1u64)
+    std.Box.new(Node { low: .Some(move low), high: .Some(move high) })
+}
+
+@inline(never)
+fn depth(node: view Node) -> u64 {
+    match node.high {
+        .None => 0u64,
+        .Some(child) => 1u64 + depth(child.view()),
+    }
+}
+
+pub fn main() -> u8 {
+    let root = grow((130u64).black_box())
+    let copy = root.clone()
+    let _ = move root
+    if depth(copy.view()) != 130u64 { return 1u8 }
+    let original_payload = std.Box.take(mut copy)
+    if !copy.is_empty() { return 2u8 }
+    std.Box.set(mut copy, move original_payload)
+    if depth(copy.view()) != 130u64 { return 3u8 }
+    107u8
+}
