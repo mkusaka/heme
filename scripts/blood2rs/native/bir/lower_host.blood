@@ -15,6 +15,11 @@ priv fn rust_bir_host_inst(mut out: str, target: str, types: Vec<compiler.BirTyp
     if rust_bir_host_borrow(mut out, op) { return true }
     if rust_bir_host_state(mut out, target, f, op, site, const_u8)? { return true }
     if op is .CCall { rust_bir_c_call(mut out, target, types, f, u, inst, places)?; return true }
+    if op is .AtomicCmpXchg {
+        let (success, failure) = orders.resolve(f, at, op)
+        rust_bir_atomic_cas(mut out, target, inst, success, failure, places)?
+        return true
+    }
     if op is .AtomicAddr | .AtomicLoad | .AtomicStore | .AtomicRmw | .AtomicFence {
         let (order, _) = orders.resolve(f, at, op)
         rust_bir_atomic(mut out, inst, order, types, f, site, places)?
