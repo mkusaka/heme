@@ -3,7 +3,8 @@
 namespace heme_b2r_native
 
 priv fn lower_enum_default_value(mut s:State,owner:heme_b2r_wire.Decl,arena:Vec<ClosedValue>,e:heme_b2r_wire.ExprRow,v:ClosedValue,ty:str,depth:u64) -> Option<str> {
-    if v.used_default!=.Some(false) || e.tail is .Some(_) {return .None}
+    if e.tail is .Some(_) {return .None}
+    let used_default=v.used_default ?? return .None
     let ordinal=v.number ?? return .None
     let head=if e.kind=="construct" && e.children.len()==1 {s.source.expressions[e.children[0]].clone()}else{e.clone()}
     if head.kind!="field" || head.children.len()!=1 || head.start<e.start || head.end>e.end {return .None}
@@ -24,24 +25,32 @@ priv fn lower_enum_default_value(mut s:State,owner:heme_b2r_wire.Decl,arena:Vec<
     if chosen.name!=head.name || chosen.private_variant || chosen.has_attrs || chosen.fields.len()!=v.children.len() {return .None}
     let name=ident(chosen.name) ?? return .None
     if e.kind!="construct" {
-        if chosen.fields.len()!=0 || e.fields.len()!=0 {return .None}
+        if chosen.fields.len()!=0 || e.fields.len()!=0 || used_default {return .None}
         enqueue(mut s,id)
         return .Some("$ty::$name")
     }
-    if chosen.fields.len()==0 || tuple_variant(chosen) || e.fields.len()!=chosen.fields.len() {return .None}
+    if chosen.fields.len()==0 || tuple_variant(chosen) || e.fields.len()>chosen.fields.len() ||
+       used_default!=(e.fields.len()!=chosen.fields.len()) {return .None}
     let pieces:Vec<str>=[]
+    let explicit_count=0u64
     for i in 0..chosen.fields.len() {
         let field=chosen.fields[i]
         let fact=h.variants[ordinal].fields[i]
         if field.name!=fact.name || field.private_field!=fact.private_field || field.private_field || field.has_attrs ||
            !contract_type_matches(s,field.ty,fact.ty,0) {return .None}
         let explicit=e.fields.filter(|f| f.name==field.name)
-        if explicit.len()!=1 {return .None}
         let field_ty=rust_ty_in(mut s,target,field.ty) ?? return .None
-        let value=closed_value_expr(mut s,owner,arena,v.children[i],explicit[0].value,field_ty,depth+1) ?? return .None
+        let value=if explicit.len()==1 {
+            explicit_count+=1
+            closed_value_expr(mut s,owner,arena,v.children[i],explicit[0].value,field_ty,depth+1) ?? return .None
+        } else {
+            if explicit.len()!=0 {return .None}
+            lower_copied_literal_default(mut s,target,h,field,fact,arena[v.children[i]],field_ty,depth) ?? return .None
+        }
         let field_name=ident(field.name) ?? return .None
         pieces.push("$field_name: $value")
     }
+    if explicit_count!=e.fields.len() {return .None}
     enqueue(mut s,id)
     .Some("$ty::$name { ${join(pieces,", ")} }")
 }

@@ -9,13 +9,23 @@ pub struct Record {
 
 pub enum Level { Low, High }
 
-pub enum Style { Plain, Named { title: str, level: Level } }
+pub enum Style { Plain, Named { title: str, level: Level }, Sized { title: str, size: u64 = 12u64 } }
 
 pub struct Panel {
     style: Style = Style.Named { level: Level.High, title: "menu" },
 }
 
 pub fn panel() -> Panel { Panel {} }
+
+pub struct Header {
+    style: Style = Style.Sized { title: "header" },
+}
+
+pub fn header() -> Header { Header {} }
+
+test "named aggregate defaults retain an omitted variant field" {
+    assert header().style is Style.Sized { title: "header", size: 12u64 }
+}
 
 pub struct Options {
     style: Style,
