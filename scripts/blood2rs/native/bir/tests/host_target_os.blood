@@ -1,0 +1,22 @@
+namespace probe;
+
+@inline(never)
+priv fn typed_target() -> std.os.Os { std.os.target() }
+
+@inline(never)
+priv fn raw_target() -> u8 { std.os.target_os() }
+
+@inline(never)
+priv fn linux_target() -> bool { std.os.linux() }
+
+pub fn main() -> u8 {
+    let typed = match typed_target() {
+        .Linux => 0u8,
+        .MacOs => 1u8,
+        .Windows => 2u8,
+        .Wasm => 3u8,
+    }
+    let raw = raw_target()
+    if typed != raw || linux_target() != (raw == 0u8) { return 1u8 }
+    80u8 + raw
+}
