@@ -14,6 +14,7 @@ mkdir -p "$work/work/src" "$work/tmp" "$work/cache" "$work/packages" "$work/obje
 export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/packages" BLOOD_OBJ_CACHE="$work/objects" TMPDIR="$work/tmp"
 export BLOOD_BACKTRACE=0 BLOOD_STD_STORE=0
 unset BLOOD_RT_NOCACHE BLOOD_NO_VERDICT_CACHE BLOOD_TEST_COHORT BLOOD_B2R_TEST_AUDIT_DIR BLOOD_B2R_TEST_BUILD
+unset BLOOD_B2R_REPORT_SHARED_ONLY BLOOD_B2R_REPORT_PREFLIGHT
 cd "$work/work"
 git init -q
 printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
@@ -119,5 +120,17 @@ cmp -s "$work/fallback.builds" <(printf 'cohort.bin\nselected.bin\nselected.bin\
 }
 projection rust-fallback 2 1
 diff -u "$work/native-cohort.verdict.json" "$work/rust-fallback.verdict.json"
+BLOOD_TEST_COHORT=0 BLOOD_NO_VERDICT_CACHE=1 run_report native 1 native-shared "$blood" "$cohort" "$fallible"
+BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_BUILDS="$work/shared.builds" \
+    run_report cohort 1 rust-shared "$bir" "$cohort" "$fallible"
+projection native-shared 3 2
+projection rust-shared 3 2
+diff -u "$work/native-shared.verdict.json" "$work/rust-shared.verdict.json"
+cmp "$work/shared.builds" <(printf 'cohort.bin\n')
+BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_REFUSE_COHORT=1 REPORT_TEST_BUILDS="$work/shared-refusal.builds" \
+    run_report cohort 2 rust-shared-refusal "$bir" "$cohort" "$fallible"
+cmp "$work/shared-refusal.builds" <(printf 'cohort.bin\n')
+"$jq" -e '.picked == 3 and .refused == 3 and .executed == 0 and .cached == 0 and
+    all(.choices[]; (.refusal | contains("intentional cohort refusal")))' "$work/rust-shared-refusal.json" >/dev/null
 shasum -a 256 -c "$work/source.sha256"
-echo 'Rust reports match ordinary, named-failure, cohort, and singleton-fallback observations; native cache unchanged'
+echo 'Rust reports match ordinary, named-failure, cohort, and singleton-fallback observations; shared-only groups preserve build refusals; native cache unchanged'
