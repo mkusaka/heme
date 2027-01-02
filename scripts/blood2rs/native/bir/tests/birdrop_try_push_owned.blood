@@ -1,0 +1,27 @@
+namespace probe;
+
+@inline(never)
+fn make(label: str) -> str {
+    std.text.concat(label, "-try-push-uses-a-separate-heap-string")
+}
+
+@inline(never)
+fn spare(room: u64) -> buf<str> {
+    let result = std.buf.new<str>()
+    std.buf.reserve(mut result, room)
+    move result
+}
+
+pub fn main() -> u8 {
+    let free = spare((1u64).black_box())
+    let left = make("success")
+    let .Ok(_) = std.buf.try_push(mut free, move left) else { return 1u8 }
+    let empty = spare((0u64).black_box())
+    let right = make("failure")
+    let .Err(kept) = std.buf.try_push(mut empty, move right) else { return 2u8 }
+    if kept != "failure-try-push-uses-a-separate-heap-string" { return 3u8 }
+    if std.buf.len(free) != 1u64 || std.buf.len(empty) != 0u64 { return 4u8 }
+    let restored = std.buf.pop(mut free)
+    if restored != "success-try-push-uses-a-separate-heap-string" { return 5u8 }
+    139u8
+}

@@ -142,6 +142,7 @@ priv fn rust_bir_header_inst_done(mut out: str, mut work: RustBirWork, prog: blo
             let cell_load = work.cell_receipt is .Some(.Load { dst }) && dst == r
             let owns_result = inst.op is .MakeStruct | .MakeTuple | .MakeEnum | .MakeArrayRepeat | .ExtractField | .ExtractEnumField | .TakeSlot | .TakeRec | .ConstructRec | .Call | .CallFn | .BufGet | .BufPop
                 || marker_call || cell_load || fork_result == .Some(r)
+                || rust_bir_try_push_owning_result(work.try_push_receipt, inst.op, r)
                 || (inst.op is .LoadConstDef { dst, .. } && dst == r && work.baked_sequence_loaded == .Some(r))
                 || (header && inst.op is .StrConst | .BufNew | .LoadConstDef | .StrSlice | .StrConcat | .StrFromChar | .StrFromUtf8Unchecked | .RtStrFromParts | .RtBufFromParts | .BufFilled | .BufStrView | .BufIntoStr)
             if !own.regs[r.to_u64()].borrowed && inst.ownership is .None && !owns_result {
