@@ -1,0 +1,16 @@
+namespace probe;
+
+const ROW: buf<u16> = std.buf.filled<u16>(3u64, 10u16)
+const ROWS: buf<buf<u16>> = std.buf.filled<buf<u16>>(2u64, move ROW)
+
+@inline(never)
+fn replace(mut value: u16) { value = 42u16 }
+
+pub fn main() -> u8 {
+    let rows = ROWS
+    let row = (1u64).black_box()
+    let col = (2u64).black_box()
+    replace(mut rows[row][col])
+    if rows[0u64][col] != 10u16 || ROWS[row][col] != 10u16 { return 1u8 }
+    rows[row][col].to_u8()
+}
