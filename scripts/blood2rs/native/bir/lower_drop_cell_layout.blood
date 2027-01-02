@@ -1,0 +1,8 @@
+/// Reuse the pinned native backend's proof for an iterative single-child drain.
+namespace compiler;
+
+pub fn rust_bir_linear_recursive_variant(m: BirModule, mut memo: AbiMemo, ty: u32, e: BirEnumDef) -> Option<u32> {
+    let plan = specialized_cell_drop_plan(m, mut memo, ty, e) ?? return .None
+    if plan.self_count != 1 { return .None }
+    .Some(plan.vi.to_u32())
+}

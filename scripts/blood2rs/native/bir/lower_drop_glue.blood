@@ -52,17 +52,24 @@ priv fn rust_bir_drop_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
         .Enum { def } => {
             let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: missing closed enum record for BIR drop" }
             let e = m.enums[row.to_u64()]
-            let arms = ""
-            for v in 0..e.variants.len() {
-                if compiler.is_cell(e, m, v.to_u32()) { fail HostRefusal { text: "$site: BIR recursive enum requires native cell drop glue" } }
-                let kids: Vec<u32> = [field.ty for field in e.variants[v].fields]
-                let drop = rust_bir_drop_fields(prog, mut work, mut data, ty, kids, .Some(v.to_u32()), site, op, mut active)?
-                if drop != "" { arms.push("${v}u64 => { $drop }, ") }
-            }
-            if arms == "" { "" } else {
-                let (_, layout) = rust_bir_enum_layout(mut data, ty, site)?
-                let tag = rust_bir_drop_tag(layout, e, site)?
-                "match $tag { $arms _ => (), }"
+            let cells = for v in 0..e.variants.len() {
+                if compiler.is_cell(e, m, v.to_u32()) { break true }
+            } else { false }
+            if cells {
+                if op is .Retain { fail HostRefusal { text: "$site: BIR recursive enum requires native cell retain glue" } }
+                rust_bir_drop_linear_cell(prog, mut work, mut data, ty, def, e, site, mut active)?
+            } else {
+                let arms = ""
+                for v in 0..e.variants.len() {
+                    let kids: Vec<u32> = [field.ty for field in e.variants[v].fields]
+                    let drop = rust_bir_drop_fields(prog, mut work, mut data, ty, kids, .Some(v.to_u32()), site, op, mut active)?
+                    if drop != "" { arms.push("${v}u64 => { $drop }, ") }
+                }
+                if arms == "" { "" } else {
+                    let (_, layout) = rust_bir_enum_layout(mut data, ty, site)?
+                    let tag = rust_bir_drop_tag(layout, e, site)?
+                    "match $tag { $arms _ => (), }"
+                }
             }
         }
         .RuntimeCell { kind: .SlabArena, .. } if op is .Retain => "rt::ownership::illegal_arena_retain();"
