@@ -1,0 +1,241 @@
+/// Closed values embedded in checked nominal Contracts. Arena identity is
+/// checked when importing a file; lowering resolves referenced functions
+/// in the declaring nominal's scope, not the construction site's scope.
+namespace heme_b2r_native
+
+pub struct ClosedValue {
+    pub kind:str,pub children:Vec<u64>=[],pub path:Option<HeaderPath>=.None
+    pub ty:str="",pub number:Option<u64>=.None,pub bits:Option<u64>=.None,pub used_default:Option<bool>=.None
+    pub high:Option<i64>=.None,pub text:Option<str>=.None,pub flag:Option<bool>=.None
+}
+
+priv fn closed_value_table(rows:Vec<std.json.Value>) -> Option<Vec<ClosedValue>> {
+    let out:Vec<ClosedValue>=[]
+    for i in 0..rows.len() {
+        let row=rows[i]
+        if jnum(row,"id")!=.Some(i) {return .None}
+        let children:Vec<u64>=[]
+        for child in json_members(row,"children") ?? return .None {
+            let id=child.as_u64() ?? return .None
+            if id>=i {return .None}
+            children.push(id)
+        }
+        let kind=jstr(row,"kind")
+        if kind=="" {return .None}
+        let path:Option<HeaderPath>=if kind=="call" || kind=="const" {
+            let data=row.get_view("path") ?? return .None
+            // Open slots can occur in checked headers. They never become a
+            // callable default until the importer supplied an exact route.
+            decode_header_path(data)
+        }else{.None}
+        let high:Option<i64>=if row.get_view("high") is .Some(v) {v.as_i64()}else{.None}
+        out.push(ClosedValue{kind,children,path,ty:header_ty(row,"ty") ?? "",number:jnum(row,"number"),bits:jnum(row,"bits"),
+            high,text:jtext(row,"text"),flag:header_bool(row,"bool_value"),used_default:header_bool(row,"used_default")})
+    }
+    .Some(out)
+}
+
+priv fn closed_field_value(s:State,owner:heme_b2r_wire.Decl,h:NominalHeader,f:heme_b2r_wire.Field,variant:str) -> Option<u64> {
+    if h.kind!=owner.kind {return .None}
+    let fs=if variant=="" && h.kind=="struct" {h.fields.clone()}else{
+        let matches=h.variants.filter(|v| v.name==variant)
+        if matches.len()!=1 {return .None}
+        matches[0].fields.clone()
+    }
+    let matches=fs.filter(|a| a.name==f.name)
+    if matches.len()!=1 || matches[0].private_field!=f.private_field || !contract_type_matches(s,f.ty,matches[0].ty,0) {return .None}
+    matches[0].default_value
+}
+
+priv fn closed_target(s:State,owner:heme_b2r_wire.Decl,path:HeaderPath,kind:str) -> Option<HeaderReceipt> {
+    if path.kind!=kind || path.slots.len()!=1 {return .None}
+    let refs=s.semantics.contract_slots.get_view(caller_identity(owner.origin_file,full_name(owner))) ?? return .None
+    let resolutions=refs.filter(|a| a.slot==path.slots[0])
+    if resolutions.len()!=1 {return .None}
+    let a=resolutions[0]
+    if a.name!=path.name || a.kind!=kind {return .None}
+    let h=s.semantics.headers.get_cloned(caller_identity(a.file,a.name)) ?? return .None
+    if h.kind!=kind || h.start!=a.start || h.end!=a.end || h.id_hi!=path.id_hi || h.id_lo!=path.id_lo ||
+       h.sig_hash!=path.sig_hash || h.needs.len()!=0 || h.fails.len()!=0 {return .None}
+    .Some(h)
+}
+
+priv fn default_written_call(s:State,e:heme_b2r_wire.ExprRow) -> Option<str> {
+    if e.children.len()==0 || e.tail is .Some(_) || e.fields.len()!=0 {return .None}
+    let left=cname(s,e.children[0]) ?? return .None
+    if e.kind=="call" {return .Some(left)}
+    if e.kind=="dotcall" && e.name!="" {return .Some("$left.${e.name}")}
+    .None
+}
+
+priv fn matches_default_binding(s:State,written:str,h:HeaderReceipt) -> bool {
+    if written==h.caller {return true}
+    if lookup_source(s,written) is .Some(i) {
+        let d=s.source.declarations[i]
+        return d.origin_file==h.file && full_name(d)==h.caller && d.origin_end==h.end
+    }
+    // The pinned standard namespace may be elided by the prelude. Never
+    // resolve a suffix in some other namespace without lexical lookup.
+    h.caller=="std.$written"
+}
+
+/// The same empty-collection ABI used by resolved std calls. We require the
+/// independently loaded provider Contract even though its Rust body is an
+/// existing runtime constructor, not code from the written call spelling.
+priv fn closed_collection_call(mut s:State,h:HeaderReceipt,result:str,argc:u64) -> Option<str> {
+    if argc!=0 || h.params.len()!=0 {return .None}
+    if h.caller=="std.bytes.Bytes.new" && h.generic_count==0 {
+        let rule=bytes_view_rule(h.caller) ?? return .None
+        if rule.args.len()!=0 || h.file!=rule.file || h.result!=rule.result || result!=rule.rust_result {return .None}
+        return lower_bytes_view(h.caller,[])
+    }
+    let owner=match h.caller {
+        "std.Vec.new" if h.file=="std/vec.blood" => "std.Vec"
+        "std.Map.new" if h.file=="std/map.blood" => "std.Map"
+        "std.Set.new" if h.file=="std/map/table.blood" => "std.Set"
+        _ => return .None
+    }
+    let head=native_collection_head(owner) ?? return .None
+    if !h.result.starts_with("$owner<") || !result.starts_with("$head<") || !result.ends_with(">") ||
+       generic_arity(head)!=h.generic_count {return .None}
+    if head!="Vec" {s.uses_rt=true}
+    .Some("<$result>::new()")
+}
+
+@overflow(wrap)
+priv fn source_default_int(text:str,ty:str) -> Option<(i64,u64)> {
+    let src=if text.ends_with(ty) {text[0..text.len()-ty.len()].clone()}else{text.clone()}
+    let negative=src.starts_with("-")
+    let start=if negative {1u64}else{0u64}
+    let raw=src[start..src.len()].clone()
+    let radix=if raw.starts_with("0x") {16u64}else if raw.starts_with("0b") {2u64}else if raw.starts_with("0o") {8u64}else{10u64}
+    let first=if radix==10u64 {0u64}else{2u64}
+    let value=0u64
+    let saw=false
+    for i in first..raw.len() {
+        let b=raw.byte(i)
+        if b=='_' {continue}
+        let d=(std.enc.hex_nibble(b) ?? return .None).to_u64()
+        if d>=radix || value>(std.u64.MAX-d)/radix {return .None}
+        value=value*radix+d
+        saw=true
+    }
+    if !saw {return .None}
+    if negative && value!=0 {return .Some((-1i64,0u64-value))}
+    .Some((0i64,value))
+}
+
+priv fn closed_value_expr(mut s:State,owner:heme_b2r_wire.Decl,arena:Vec<ClosedValue>,id:u64,eid:u64,ty:str,depth:u64) -> Option<str> {
+    if depth>128 || id>=arena.len() || eid>=s.source.expressions.len() {return .None}
+    let v=arena[id]
+    let e=s.source.expressions[eid]
+    if e.start<owner.start || e.end>owner.end || e.start>=e.end {return .None}
+    if v.kind=="make_struct" {return lower_struct_default_value(mut s,owner,arena,e,v,ty,depth)}
+    if v.kind=="make_enum" {
+        if v.ty.starts_with("std.Option<") {return lower_closed_option_none(s,owner,e,v,ty)}
+        return lower_enum_default_value(mut s,owner,arena,e,v,ty,depth)
+    }
+    if v.kind=="const" {return lower_closed_default_reference(mut s,owner,e,v,ty)}
+    if v.kind=="call" {
+        let h=closed_target(s,owner,v.path ?? return .None,"fn") ?? return .None
+        let written=default_written_call(s,e) ?? return .None
+        if v.children.len()+1!=e.children.len() {return .None}
+        let name_matches=matches_default_binding(s,written,h)
+        if name_matches {
+            if closed_collection_call(mut s,h,ty,v.children.len()) is .Some(code) {return .Some(code)}
+        }
+        let a=TargetAnchor{slot:0,name:h.caller.clone(),kind:h.kind.clone(),file:h.file.clone(),start:h.start,end:h.end}
+        let target=lookup_anchored(s,h.caller,a,"fn") ?? return .None
+        let d=s.source.declarations[target]
+        if !name_matches && !checked_sibling_default_call(s,owner,e,written,d) {return .None}
+        if d.generic_count!=0 || h.generic_count!=0 || d.has_fails || d.has_needs || d.has_contracts || d.extern_binding is .Some(_) ||
+           h.params.len()!=v.children.len() || d.params.len()!=v.children.len() ||
+           rust_ty_in(mut s,d,d.ret ?? return .None)!=.Some(ty.clone()) {return .None}
+        let args:Vec<str>=[]
+        for i in 0..d.params.len() {
+            let p=d.params[i]
+            let hparam=h.params[i]
+            let t=rust_ty_in(mut s,d,p.ty) ?? return .None
+            if p.mode!=hparam.mode || normalized_type(s,hparam.ty)!=t || p.mode=="mut" {return .None}
+            let value=closed_value_expr(mut s,owner,arena,v.children[i],e.children[i+1],t,depth+1) ?? return .None
+            args.push(if p.mode=="view" && !copy_ty(s,t) && !t.starts_with("&") {"&($value)"}else{value.clone()})
+        }
+        let name=rust_name(s,d) ?? return .None
+        enqueue(mut s,target)
+        return .Some("$name(${join(args,", ")})")
+    }
+    if v.kind=="repeat" && e.kind=="repeat" && v.children.len()==1 && e.children.len()==1 && ty.starts_with("[") && ty.ends_with("]") {
+        let n=v.number ?? return .None
+        let (high,bits)=source_default_int(e.text,"u64") ?? return .None
+        let inner=ty[1..ty.len()-1].clone()
+        let semi=top_array_semicolon(inner) ?? return .None
+        let count=std.text.trim(inner[semi+1..inner.len()]).clone()
+        if high!=0 || bits!=n || count!="$n" {return .None}
+        let elem=elem_type(ty) ?? return .None
+        if !copy_ty(s,elem) {return .None}
+        let value=closed_value_expr(mut s,owner,arena,v.children[0],e.children[0],elem,depth+1) ?? return .None
+        return .Some("[$value; $n]")
+    }
+    if v.kind=="list" && e.kind=="list" && v.children.len()==e.children.len() {
+        let elem=elem_type(ty) ?? return .None
+        let args:Vec<str>=[]
+        for i in 0..e.children.len() {
+            args.push(closed_value_expr(mut s,owner,arena,v.children[i],e.children[i],elem,depth+1) ?? return .None)
+        }
+        if ty.starts_with("Vec<") {return .Some("vec![${join(args,", ")}]")}
+        if ty.starts_with("[") {return .Some("[${join(args,", ")}]")}
+        return .None
+    }
+    if v.children.len()!=0 || e.kind!="lit" {return .None}
+    if v.kind=="bool" && ty=="bool" && (e.text=="true" && v.flag==.Some(true) || e.text=="false" && v.flag==.Some(false)) {return .Some(e.text.clone())}
+    if v.kind=="unit" && ty=="()" && e.text=="()" {return .Some("()")}
+    if v.kind=="text" && ty=="String" {
+        let value=v.text ?? return .None
+        if (try std.json.decode<str>(e.text)).ok()!=.Some(value.clone()) {return .None}
+        return .Some("${quoted(value)}.to_owned()")
+    }
+    if (v.kind=="int" || v.kind=="typed" && v.ty==ty) && integer(ty) {
+        let (high,bits)=source_default_int(e.text,ty) ?? return .None
+        let width=match ty {"u8"|"i8"=>8u64,"u16"|"i16"=>16u64,"u32"|"i32"=>32u64,"u64"|"i64"=>64u64,_=>return .None}
+        let sign=1u64<<(width-1)
+        let max=sign+(sign-1)
+        if ty.starts_with("u") && (high!=0 || bits>max) ||
+           ty.starts_with("i") && (high==0 && bits>=sign || high<0 && bits<0xffffffffffffffffu64-sign+1) {return .None}
+        if v.kind=="int" {
+            if v.high!=.Some(high) || v.bits!=.Some(bits) {return .None}
+        } else if v.bits!=.Some(bits&max) {return .None}
+        return lit(mut s,e,ty)
+    }
+    if (v.kind=="float" || v.kind=="typed" && v.ty==ty) && (ty=="f32" || ty=="f64") {
+        let raw=if e.text.ends_with(ty) {e.text[0..e.text.len()-ty.len()].clone()}else{e.text.clone()}
+        let parsed=(try std.json.decode<f64>(raw)).ok() ?? return .None
+        let bits=v.bits ?? return .None
+        if v.kind=="float" {
+            if parsed.to_bits()!=bits {return .None}
+        } else if (if ty=="f32" {parsed.to_f32().to_bits().to_u64()}else{parsed.to_bits()})!=bits {return .None}
+        return .Some(if ty=="f32" {"f32::from_bits(${parsed.to_f32().to_bits()}u32)"}else{"f64::from_bits(${parsed.to_bits()}u64)"})
+    }
+    .None
+}
+
+priv fn checked_closed_field_value(mut s:State,owner:heme_b2r_wire.Decl,f:heme_b2r_wire.Field,ty:str,variant:str) -> Option<str> {
+    let h=checked_nominal_header(s.semantics,owner.origin_file,full_name(owner),owner.origin_start,owner.origin_end) ?? return .None
+    let value=closed_field_value(s,owner,h,f,variant) ?? return .None
+    let expr_id=f.default_value ?? return .None
+    if expr_id>=s.source.expressions.len() {return .None}
+    let site=s.source.expressions[expr_id]
+    if site.start<f.start || site.end>f.end || site.start>=site.end {return .None}
+    if variant!="" && site.kind=="lit" && !checked_enum_default_source(s.semantics,owner.origin_file,site.start,site.end,site.text) {return .None}
+    closed_value_expr(mut s,owner,h.closed_values,value,expr_id,ty,0)
+}
+
+priv fn enum_field_default(mut s:State,owner:heme_b2r_wire.Decl,variant:str,f:heme_b2r_wire.Field,ty:str) -> Option<str> {
+    let old=s.current.clone()
+    let old_ns=s.current_ns.clone()
+    let old_file=s.current_file.clone()
+    s.current=full_name(owner);s.current_ns=owner.ns.clone();s.current_file=owner.origin_file.clone()
+    let value=checked_closed_field_value(mut s,owner,f,ty,variant)
+    s.current=old;s.current_ns=old_ns;s.current_file=old_file
+    if value is .Some(_) {return value}
+    bad(mut s,f.start,f.end,"enum field default lacks an exact supported checked value")
+}

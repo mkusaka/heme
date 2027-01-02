@@ -28,6 +28,7 @@ priv fn valid_decl(s:heme_b2r_wire.SurfaceReport,d:heme_b2r_wire.Decl,src:str,id
     }
     for f in d.fields {if !valid_field_row(s,f,src,d.start,d.end) {return false}}
     for v in d.variants {
+        if !verified_default_marker(v,src) {return false}
         if v.visibility!="" {
             if !["bare","public","private"].any(|x| x==v.visibility) || v.private_variant!=(v.visibility=="private") || v.start<d.start || v.end>d.end || !valid_range(src,v.start,v.end) {return false}
             if v.vis_span is .Some(span) {if span.start<d.start || span.end>d.end || !valid_range(src,span.start,span.end) {return false}}
@@ -153,6 +154,9 @@ priv fn valid_surface(s:heme_b2r_wire.SurfaceReport,src:str) -> bool {
 priv fn surface_of(text:str,src:str) -> Option<heme_b2r_wire.SurfaceReport> {
     let syntax=(try std.json.decode<heme_b2r_wire.SurfaceReport>(text)).ok() ?? return .None
     if syntax.version!=1 || !valid_surface(syntax,src) || syntax.source_bytes!=src.len() || syntax.source_sha256!=sha_text(src) {return .None}
+    for i in 0..syntax.types.len() {
+        syntax.types[i].written_thin_signature=if syntax.types[i].kind=="fn" {physical_thin_signature(syntax.types,i,src)}else{.None}
+    }
     for i in 0..syntax.members.len() {
         syntax.members[i].origin_file=syntax.file.clone()
         syntax.members[i].origin_start=syntax.members[i].start
@@ -168,11 +172,16 @@ priv fn surface_of(text:str,src:str) -> Option<heme_b2r_wire.SurfaceReport> {
         syntax.declarations[i].origin_end=syntax.declarations[i].end
         let d=syntax.declarations[i].clone()
         syntax.declarations[i].written_c_nopad=physical_c_record(syntax,d,src)
+        syntax.declarations[i].written_deriver=physical_deriver(d,src)
+        syntax.declarations[i].written_json_policies=physical_json_record_policies(syntax,d,src)
+        syntax.declarations[i].written_integer_enum_repr=physical_integer_enum_repr(d,src)
+        syntax.declarations[i].written_stored_view_types=physical_stored_view_types(syntax.types,d,src)
         if d.kind!="struct" && d.kind!="enum" {continue}
-        if !d.derives.any(|a| a=="Show" || a=="std.Show" || a=="Hash" || a=="std.Hash" || a=="Eq" || a=="std.Eq") {continue}
+        if !d.derives.any(|a| a=="Show" || a=="std.Show" || a=="Hash" || a=="std.Hash" || a=="Eq" || a=="std.Eq" || a=="Ord" || a=="std.Ord" || a=="Default" || a=="std.Default") {continue}
         let count=0u64
         for j in d.start..d.end {if src.byte(j)=='@' {count+=1}}
-        if count!=d.attrs.len() {syntax.declarations[i].attrs.push("unprojected_nested_attribute")}
+        let known=d.attrs.len()+d.variants.filter(|v| v.default_mark is .Some(_)).len()
+        if count!=known {syntax.declarations[i].attrs.push("unprojected_nested_attribute")}
     }
     .Some(syntax)
 }
@@ -346,6 +355,7 @@ priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>
         match import_facts_text(ft,mut one,src,syntax.source_bytes,mut sem) {
             .JsonRefused=>return invalid("facts JSON refused ${f.relative}"),
             .IdentityRefused=>return invalid("facts identity mismatch ${f.relative}"),
+            .TypeArgumentRefused{issue}=>return invalid(type_argument_refusal_message(f.relative,issue)),
             .PlaceRefused{issue}=>return invalid(place_import_message(one,issue)),
             .StdViewCallRefused{start,end,definition}=>return invalid("${f.relative}:$start..$end: invalid checked call evidence for $definition"),
             .Accepted=>{},
@@ -353,7 +363,7 @@ priv fn run_workspace_input(manifest:InputManifest,output:str,requested:Vec<str>
         origins.push(SourceOrigin{file:f.relative.clone(),start:syntax.source_bytes,size:src.len()})
         merge_surface(mut syntax,one)
     }
-    if sem.count==0 || sem.callers.len()==0 && sem.refused_bodies.len()==0 && !(allow_abstract && sem.open_templates.len()>0) {return invalid("workspace contains no checked bodies")}
+    if sem.count==0 || sem.callers.len()==0 && sem.refused_bodies.len()==0 && !sem.open_templates.values_view().any(|r| r.generic) && !(allow_abstract && sem.open_templates.len()>0) {return invalid("workspace contains no checked bodies")}
     let roots:Vec<str>=if audit && requested.len()==0 {all_root_ids(syntax)}else{requested.clone()}
     let total=syntax.declarations.len()
     let result=emit_rust(syntax,sem,roots,executable_audit!="",cone)
@@ -387,11 +397,12 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Pro
     match import_facts_text(facts_text,mut syntax,src,0u64,mut sem) {
         .JsonRefused=>return invalid("facts JSON refused"),
         .IdentityRefused=>return invalid("facts schema/source identity mismatch or empty facts"),
+        .TypeArgumentRefused{issue}=>return invalid(type_argument_refusal_message(syntax.file,issue)),
         .PlaceRefused{issue}=>return invalid(place_import_message(syntax,issue)),
         .StdViewCallRefused{start,end,definition}=>return invalid("${syntax.file}:$start..$end: invalid checked call evidence for $definition"),
         .Accepted=>{},
     }
-    if sem.count==0 || sem.callers.len()==0 {return invalid("facts schema/source identity mismatch or empty facts")}
+    if sem.count==0 || sem.callers.len()==0 && !sem.open_templates.values_view().any(|r| r.generic) {return invalid("facts schema/source identity mismatch or empty facts")}
     let origins:Vec<SourceOrigin>=[SourceOrigin{file:syntax.file.clone(),start:0,size:src.len()}]
     let roots:Vec<str>=[args[i].clone() for i in 4..args.len()]
     let result=emit_rust(syntax,sem,roots)

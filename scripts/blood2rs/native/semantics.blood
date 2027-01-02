@@ -15,6 +15,9 @@ pub struct Semantic {
     pub slot: Option<u64> = .None
     pub member: Option<u64> = .None
     pub definition: str = ""
+    pub trait_impl: Option<TraitImplEvidence> = .None
+    pub trait_bound: Option<TraitBoundEvidence> = .None
+    pub generic_evidence: Option<Vec<GenericWitness>> = .None
     pub type_args: Option<Vec<str>> = .None
     pub operation: Option<u64> = .None
     pub expr_id: Option<u64> = .None
@@ -79,6 +82,10 @@ pub struct SemanticIndex {
     pub contract_types: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
     pub contract_slots: Map<str, Vec<TargetAnchor>> = Map.new<str, Vec<TargetAnchor>>()
     pub closure_locals: Map<str,Vec<LocalFact>> = Map.new<str,Vec<LocalFact>>()
+    pub thin_items:Map<str,ThinItem>=Map.new<str,ThinItem>()
+    pub literal_derive_methods:Map<str,LiteralDeriveMethod>=Map.new<str,LiteralDeriveMethod>()
+    pub derived_json_methods:Map<str,DerivedJsonMethod>=Map.new<str,DerivedJsonMethod>()
+    pub hash_impl_access:Set<str>=Set.new<str>()
     /// Present only in the explicit compiler Contract projection. Old v23
     /// reports never synthesize service, effect or returned-view authority.
     pub headers: Map<str,HeaderReceipt> = Map.new<str,HeaderReceipt>()
@@ -95,11 +102,15 @@ pub struct SemanticIndex {
     pub local_text_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
     /// Separate exact ordinary authority for an immediate holderless view.
     pub transient_text_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
+    pub mut_vec_walk_access:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
     pub projected_reads:Map<str,Vec<PlaceReadFact>> = Map.new<str,Vec<PlaceReadFact>>()
     pub projected_views:Map<str,Vec<PlaceReadFact>> = Map.new<str,Vec<PlaceReadFact>>()
     pub pending_projected_views:Map<str,Vec<OwnershipViewSite>> = Map.new<str,Vec<OwnershipViewSite>>()
     pub transient_typed_effects:Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
     pub nominal_headers: Map<str,NominalHeader> = Map.new<str,NominalHeader>()
+    pub impl_methods: Map<str,ImplMethod> = Map.new<str,ImplMethod>()
+    pub trait_evidence_graphs:Map<str,Vec<TraitEvidencePath>>=Map.new<str,Vec<TraitEvidencePath>>()
+    pub trait_bound_graphs:Map<str,Vec<TraitBoundEvidence>>=Map.new<str,Vec<TraitBoundEvidence>>()
     pub enum_default_source_literals: Set<str> = Set.new<str>()
     pub scalar_const_source_tokens: Set<str> = Set.new<str>()
     pub scalar_const_checked_bodies: Set<str> = Set.new<str>()
@@ -215,10 +226,15 @@ priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:Se
             type_args=.Some(exact_type_args(raw) ?? return false)
         }
     }
+    let is_trait=kind=="call" && jstr(item,"callee_kind")=="trait_op"
+    let dispatch:Option<TraitImplEvidence>=if is_trait {closed_trait_evidence(item)}else{.None}
+    let trait_bound:Option<TraitBoundEvidence>=if is_trait {open_trait_evidence(item)}else{.None}
+    let generic_evidence:Option<Vec<GenericWitness>>=if kind=="call" && jstr(item,"callee_kind")=="slot" &&
+        type_args is .Some(args) && args.len()!=0 {generic_witnesses(item)}else{.None}
     let row=Semantic {
         file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
         callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
-        literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text"),type_args
+        literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text"),type_args,trait_impl:dispatch,trait_bound,generic_evidence
     }
     if key=="expressions" && template_owner=="" && ix.pending_const_evidence.names.contains(who) {
         note_const_op(row,mut ix.pending_const_evidence)
@@ -266,6 +282,7 @@ priv fn load_rows(doc: std.json.Value, key: str, file: str, src:str, bias:u64, m
 priv struct DetachedExpressionRefs {
     used_places:Set<str>=Set.new<str>()
     invalid_args:Set<str>=Set.new<str>()
+    type_argument_refusal:Option<TypeArgumentRefusal>=.None
 }
 priv fn collect_detached_expr(item:std.json.Value,file:str,mut refs:DetachedExpressionRefs) {
     if jstr(item,"file")!=file || jstr(item,"phase")!="checked" {return}
@@ -297,8 +314,10 @@ priv fn streamed_rows(c0:std.json.Cursor,key:str,file:str,src:str,bias:u64,enabl
         let elem=next ?? break
         let item=(try elem.decode<std.json.Value>()).ok() ?? return .None
         if accepted {
-            if !load_row(item,key,file,src,bias,mut ix) {accepted=false}
-            else if key=="expressions" {collect_detached_expr(item,file,mut refs)}
+            if !load_row(item,key,file,src,bias,mut ix) {
+                accepted=false
+                if key=="expressions" {refs.type_argument_refusal=refused_type_argument(item,file,src)}
+            } else if key=="expressions" {collect_detached_expr(item,file,mut refs)}
         }
     }
     if !c.at_end() {return .None}
@@ -340,7 +359,7 @@ priv fn load_targets(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
     for item in items.view_of() {
         let provenance=jstr(item,"provenance")
         if (provenance!="typed_slot" && provenance!="contract_slot") || jstr(item,"status")!="item_anchor" {continue}
-        if provenance=="contract_slot" && jstr(item,"kind")!="struct" && jstr(item,"kind")!="enum" && jstr(item,"kind")!="const" {continue}
+        if provenance=="contract_slot" && jstr(item,"kind")!="struct" && jstr(item,"kind")!="enum" && jstr(item,"kind")!="const" && jstr(item,"kind")!="fn" && jstr(item,"kind")!="trait" {continue}
         let who=jstr(item,"caller")
         let name=jstr(item,"name")
         let kind=jstr(item,"kind")
@@ -541,17 +560,30 @@ priv fn load_enum_default_sources(source:heme_b2r_wire.SurfaceReport,src:str,bia
 pub fn checked_scalar_const_source(ix:SemanticIndex,file:str,a:u64,b:u64,text:str) -> bool {
     ix.scalar_const_source_tokens.contains(enum_default_source_key(file,a,b,text))
 }
+priv fn load_closed_reference_sources(source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex,id:u64,lo:u64,hi:u64,depth:u64) {
+    if depth>128 || id>=source.expressions.len() {return}
+    let e=source.expressions[id]
+    if e.start>=e.end || e.start<lo || e.end>hi || e.end>src.len() || !valid_boundary(src,e.start) || !valid_boundary(src,e.end) {return}
+    if e.kind=="path" || e.kind=="field" || e.kind=="variant" {
+        let token=src[e.start..e.end].clone()
+        if e.kind=="path" && token!=e.name {return}
+        let _=ix.scalar_const_source_tokens.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,token))
+    } else if e.kind=="construct" && e.children.len()==1 {
+        load_closed_reference_sources(source,src,bias,mut ix,e.children[0],e.start,e.end,depth+1)
+        for field in e.fields {load_closed_reference_sources(source,src,bias,mut ix,field.value,e.start,e.end,depth+1)}
+    } else if e.kind=="call" || e.kind=="list" || e.kind=="repeat" || e.kind=="applied" {
+        for child in e.children {load_closed_reference_sources(source,src,bias,mut ix,child,e.start,e.end,depth+1)}
+    }
+}
 priv fn load_scalar_const_sources(source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) {
     for d in source.declarations {
-        if d.kind=="struct" {
-            for f in d.fields {
+        if d.kind=="struct" || d.kind=="enum" {
+            let fields=d.fields.clone()
+            for variant in d.variants {for field in variant.fields {fields.push(field.clone())}}
+            for f in fields {
                 let id=f.default_value ?? continue
-                if id>=source.expressions.len() {continue}
-                let e=source.expressions[id]
-                if e.kind!="path" || e.start>=e.end || e.start<f.start || e.end>f.end ||
-                    e.start<d.start || e.end>d.end || e.end>src.len() || !valid_boundary(src,e.start) ||
-                    !valid_boundary(src,e.end) || src[e.start..e.end]!=e.name {continue}
-                ix.scalar_const_source_tokens.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,e.name))
+                if f.start<d.start || f.end>d.end {continue}
+                load_closed_reference_sources(source,src,bias,mut ix,id,f.start,f.end,0)
             }
         } else if d.kind=="const" {
             let id=d.root ?? continue
@@ -600,7 +632,7 @@ priv fn exact_scalar_const_access(doc:std.json.Value,source:heme_b2r_wire.Surfac
         if jstr(d,"file")!=source.file || jstr(d,"body")!="$who#cfg" || jstr(d,"kind")!="const" ||
            jnum(d,"start")!=.Some(h.start) || jnum(d,"end")!=.Some(h.end) ||
            jnum(d,"op_count")!=.Some(1u64) || jnum(d,"expression_count")!=.Some(1u64) ||
-           jnum(d,"missing_span_ops")!=.Some(0u64) || (ty!="str" && ty!="u64") || result!="" && result!=ty {return false}
+           jnum(d,"missing_span_ops")!=.Some(0u64) || (ty!="str" && !integer(ty) && ty!="f32" && ty!="f64") || result!="" && result!=ty {return false}
         result=ty.clone()
         if jstr(d,"phase")=="typed" {typed+=1u64}
         else if jstr(d,"phase")=="checked" {checked+=1u64}
@@ -624,6 +656,8 @@ priv fn append_semantics_prefix(doc:std.json.Value,source:heme_b2r_wire.SurfaceR
     if jstr(doc,"source_sha256")!=source.source_sha256 || jstr(doc,"source_file")!=source.file || src.len()!=source.source_bytes {return false}
     load_enum_default_sources(source,src,bias,mut ix)
     load_scalar_const_sources(source,src,bias,mut ix)
+    retain_stored_constructor_tokens(source,src,bias,mut ix)
+    retain_thin_pointer_tokens(source,src,bias,mut ix)
     ix.pending_const_evidence=import_const_evidence(doc,source) ?? ConstEvidence{}
     if !valid_value_checked_bodies(doc,source.file,src) {return false}
     true
@@ -643,6 +677,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
         let _=ix.const_initializer_types.put(identity,ty)
     }
     ix.pending_const_evidence=ConstEvidence{}
+    if !load_impl_methods(doc,source.file,mut ix) || !load_trait_evidence_graphs(doc,source.file,mut ix) {return false}
     let checked=doc.get_view("checked_bodies") ?? return false
     let .List { items }=checked else {return false}
     for item in items.view_of() {
@@ -665,13 +700,14 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
         for d in source.declarations {
             let name=full_name(d)
             if (d.kind=="fn" || d.kind=="test") && !needs_canonical(d) && name==who {
-                present=true;view_return=d.kind=="fn" && d.from_clause is .Some(_);break
+                present=true;view_return=d.kind=="fn" && (d.from_clause is .Some(_) || stored_view_constructor_candidate(source.types,d));break
             }
         }
         if present {
             let key=caller_identity(source.file,who)
             let _=ix.callers.insert(key.clone())
             retain_projected_reads(doc,source.file,who,mut ix)
+            retain_mut_vec_walk_access(doc,source.file,who,mut ix)
             retain_local_text_ownership(doc,source,who,mut ix)
             retain_transient_typed_effects(doc,source.file,who,src,bias,mut ix)
             if view_return && (doc.get_view("place_graphs") is .Some(_)) {
@@ -682,6 +718,10 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
         }
     }
     index_closed_access_owners(doc,source.file,mut ix)
+    load_thin_function_items(doc,source.file,src,bias,mut ix)
+    load_literal_derive_methods(doc,source.file,mut ix)
+    load_derived_json_methods(doc,source.file,mut ix)
+    retain_hash_impl_access(doc,source.file,mut ix)
     index_failure_terms(doc,source,src,bias,mut ix)
     retain_length_properties(doc,source,bias,mut ix)
     retain_text_slice_lends(source,bias,mut ix)
@@ -698,6 +738,7 @@ pub enum FactsTextImport {
     Accepted,
     JsonRefused,
     IdentityRefused,
+    TypeArgumentRefused {issue:TypeArgumentRefusal},
     PlaceRefused {issue:PlaceImportRejection},
     StdViewCallRefused {start:u64,end:u64,definition:str},
 }
@@ -750,7 +791,10 @@ pub fn import_facts_text(text:str,mut source:heme_b2r_wire.SurfaceReport,src:str
     if calls is .Some(c) {
         accepted=streamed_rows(c,"calls",source.file,src,bias,accepted,mut ix,mut refs) ?? return .JsonRefused
     }else{accepted=false}
-    if !accepted {return .IdentityRefused}
+    if !accepted {
+        if refs.type_argument_refusal is .Some(issue) {return .TypeArgumentRefused{issue}}
+        return .IdentityRefused
+    }
     let refusal:Option<PlaceImportRejection>=.None
     if !append_semantics_tail(doc,source,src,bias,mut ix,.Some(move refs),mut refusal) {
         if refusal is .Some(issue) {return .PlaceRefused{issue}}
@@ -1085,6 +1129,10 @@ pub fn literal_bits(ix:SemanticIndex,full:str,start:u64,end:u64,ty:str) -> BitsL
 /// Scalar constant authority: one typed and one actual checked literal,
 /// identical exact source/ExprId/OpId/value, and complete one-op graphs.
 pub fn exact_checked_u64_constant(ix:SemanticIndex,file:str,who:str,start:u64,end:u64) -> Option<u64> {
+    exact_checked_numeric_constant(ix,file,who,start,end,"u64")
+}
+
+priv fn exact_checked_numeric_constant(ix:SemanticIndex,file:str,who:str,start:u64,end:u64,ty:str) -> Option<u64> {
     if !ix.scalar_const_checked_bodies.contains(caller_identity(file,who)) {return .None}
     let body="$who#cfg"
     let typed=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return .None
@@ -1101,7 +1149,7 @@ pub fn exact_checked_u64_constant(ix:SemanticIndex,file:str,who:str,start:u64,en
     let nc=0u64
     for r in rows {
         if r.end!=end || r.file!=file || r.caller!=who || r.kind!="literal" {continue}
-        if r.status!="exact" || r.ty!="u64" || r.body!=body || r.operation!=.Some(0u64) ||
+        if r.status!="exact" || r.ty!=ty || r.body!=body || r.operation!=.Some(0u64) ||
             r.result_temp!=.Some(0u64) || r.arg_types.len()!=0 {return .None}
         let v=r.literal_bits ?? return .None
         let i=r.expr_id ?? return .None
@@ -2625,10 +2673,10 @@ pub fn checked_parse_u64_direct_text_view(ix:SemanticIndex,file:str,who:str,site
     direct_text_default_route(ix,file,who,sites,c,g,ops,missing_call_value)
 }
 
-pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None,pub abi_type_id:Option<u64>=.None}
+pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None,pub abi_type_id:Option<u64>=.None,pub attrs_digest:Option<str>=.None,pub bool_attribute:Option<CheckedBoolFieldAttribute>=.None}
 pub struct NominalVariant {pub name:str,pub private_variant:bool,pub fields:Vec<NominalField>}
-pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub c_repr:Option<CRecordContract>=.None,pub repr:Option<str>=.None,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub unsigned_literal_defaults:Map<u64,u64> = Map.new<u64,u64>()}
-priv fn nominal_fields(v:std.json.Value) -> Option<Vec<NominalField>> {
+pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub def_id:Option<(u64,u64)>=.None,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub c_repr:Option<CRecordContract>=.None,pub repr:Option<str>=.None,pub int_enum_tag:Option<str>=.None,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub closed_values:Vec<ClosedValue>=[],pub generics:Vec<NominalGeneric>=[]}
+priv fn nominal_fields(v:std.json.Value,type_count:u64) -> Option<Vec<NominalField>> {
     let rows=json_members(v,"fields") ?? return .None
     let out:Vec<NominalField>=[]
     for f in rows {
@@ -2639,8 +2687,20 @@ priv fn nominal_fields(v:std.json.Value) -> Option<Vec<NominalField>> {
         if has!=(default is .Some(_)) {return .None}
         let ty=header_ty(f,"ty") ?? return .None
         let node=f.get_view("ty") ?? return .None
-        let abi_type_id:Option<u64>=if jnum(f,"align")==.Some(0u64) {jnum(node,"id")}else{.None}
-        out.push(NominalField{name,ty,private_field:header_bool(f,"private_field") ?? return .None,default_value:default,abi_type_id})
+        let type_id=jnum(node,"id") ?? return .None
+        if type_id>=type_count {return .None}
+        let abi_type_id:Option<u64>=if jnum(f,"align")==.Some(0u64) {.Some(type_id)}else{.None}
+        let attrs_digest:Option<str>=.None
+        if f.get_view("attrs_digest") is .Some(raw) && !(raw is .Null) {
+            let text=raw.as_str() ?? return .None
+            if !header_digest(text) {return .None}
+            attrs_digest=.Some(text.clone())
+        }
+        let bool_attribute:Option<CheckedBoolFieldAttribute>=.None
+        if f.get_view("bool_attribute") is .Some(raw) && !(raw is .Null) {
+            bool_attribute=.Some(checked_bool_field_attribute(raw,attrs_digest) ?? return .None)
+        }
+        out.push(NominalField{name,ty,private_field:header_bool(f,"private_field") ?? return .None,default_value:default,abi_type_id,attrs_digest,bool_attribute})
     }
     .Some(out)
 }
@@ -2657,13 +2717,15 @@ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:Semantic
             !header_digest(jstr(row,"sig_hash")) || !header_digest(jstr(row,"def_hash")) {return false}
         let vs:Vec<NominalVariant>=[]
         let variants=json_members(row,"variants") ?? return false
-        // Generic nominal headers can have unresolved TyId spellings; do
-        // not authorize pattern ordinal matching from partial rows.
-        if jnum(row,"generic_count")!=.Some(0u64) {continue}
-        let fields=nominal_fields(row) ?? continue
+        let count=jnum(row,"generic_count") ?? continue
+        let type_count=jnum(row,"type_count") ?? continue
+        // A generic Contract is usable only when its ordered binders and
+        // every field type have a checked correspondence with Surface.
+        let generics:Vec<NominalGeneric>=if count==0 {[]}else{nominal_generic_rows(row,count,type_count) ?? continue}
+        let fields=nominal_fields(row,type_count) ?? continue
         let ok=true
         for v in variants {
-            let fields=nominal_fields(v)
+            let fields=nominal_fields(v,type_count)
             if fields is .None {ok=false;break}
             let name=jstr(v,"name")
             if name=="" || vs.any(|x| x.name==name) {return false}
@@ -2671,18 +2733,10 @@ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:Semantic
         }
         if !ok {continue}
         let defaults=Map.new<u64,HeaderPath>()
-        let unsigned_defaults=Map.new<u64,u64>()
         let values=json_members(row,"values") ?? return false
+        let closed_values=closed_value_table(values) ?? return false
         for i in 0..values.len() {
             let value=values[i]
-            if jnum(value,"id")!=.Some(i) {return false}
-            // Retain actual scalar default value rows only; a missing or
-            // unsupported value remains outside the proven subset.
-            if jstr(value,"kind")=="int" && jnum(value,"high")==.Some(0u64) {
-                if json_members(value,"children") is .Some(children) && children.len()==0 && jnum(value,"bits") is .Some(bits) {
-                    let _=unsigned_defaults.put(i,bits)
-                }
-            }
             if jstr(value,"kind")!="const" {continue}
             let raw=value.get_view("path") ?? continue
             let path=decode_header_path(raw) ?? continue
@@ -2692,7 +2746,7 @@ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:Semantic
         for v in vs {for f in v.fields {if f.default_value is .Some(i) && i>=values.len() {return false}}}
         let key=caller_identity(file,who)
         if ix.nominal_headers.get_view(key) is .Some(_) {return false}
-        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,repr:jtext(row,"repr"),c_repr:c_record_contract(row),const_defaults:defaults,unsigned_literal_defaults:unsigned_defaults})
+        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,def_id:if jnum(row,"id_hi") is .Some(hi) && jnum(row,"id_lo") is .Some(lo) {.Some((hi,lo))}else{.None},fields,variants:vs,repr:jtext(row,"repr"),int_enum_tag:int_enum_contract_tag(row),c_repr:c_record_contract(row),const_defaults:defaults,closed_values,generics})
     }
     true
 }
@@ -2741,6 +2795,7 @@ pub fn checked_projected_pattern_binder(ix:SemanticIndex,file:str,who:str,start:
 pub struct OpenTemplateReceipt {
     pub file:str,pub caller:str,pub body:str,pub id_hi:u64,pub id_lo:u64
     pub local_names:Vec<str>
+    pub generic:bool=false
 }
 priv fn load_open_templates(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) -> bool {
     let raw=doc.get_view("open_template_proofs") ?? return true
@@ -2754,16 +2809,20 @@ priv fn load_open_templates(doc:std.json.Value,source:heme_b2r_wire.SurfaceRepor
         let h=ix.headers.get_view(caller_identity(file,who)) ?? continue
         let hi=jnum(item,"id_hi") ?? return false
         let lo=jnum(item,"id_lo") ?? return false
-        if h.kind!="fn" || h.id_hi!=hi || h.id_lo!=lo || h.generic_count!=0 {continue}
+        if h.kind!="fn" || h.id_hi!=hi || h.id_lo!=lo {continue}
         let source_fn:Option<heme_b2r_wire.Decl>=.None
         for d in source.declarations {
             if d.kind=="fn" && full_name(d)==who {if source_fn is .Some(_) {return false};source_fn=.Some(d.clone())}
         }
         let decl=source_fn ?? continue
-        // We only consume explicitly non-ambient, source-defined needs
-        // abstraction. Ordinary/generic/foreign templates remain unselected.
-        if !decl.has_needs || h.needs.len()==0 || h.fails.len()>1 ||
-            h.needs.any(|n| n.kind!="service" || n.foreign!=.Some(false) || n.capability!=.Some(0u64)) {continue}
+        // Pure type abstraction and source-defined capability abstraction
+        // each have a separate admission rule for their open Access body.
+        let generic=h.generic_count!=0 && decl.generic_count==h.generic_count && !decl.has_needs && !decl.has_fails && !decl.has_contracts &&
+            h.needs.len()==0 && h.fails.len()==0 && h.generic_binders is .Some(_)
+        let capability=h.generic_count==0 && decl.has_needs && h.needs.len()!=0 && h.fails.len()<=1 &&
+            !h.needs.any(|n| n.kind!="service" || n.foreign!=.Some(false) || n.capability!=.Some(0u64))
+        if !generic && !capability {continue}
+        if generic && !authentic_generic_access(doc,file,who,h.id_hi,h.id_lo) {return false}
         let ds=json_members(item,"declarations") ?? return false
         let locals:Vec<str>=[]
         let found=false
@@ -2781,7 +2840,8 @@ priv fn load_open_templates(doc:std.json.Value,source:heme_b2r_wire.SurfaceRepor
         if ix.open_templates.get_view(key) is .Some(_) {return false}
         if !load_rows(item,"expressions",file,src,bias,mut ix,who) || !load_closure_locals(item,file,mut ix,who) ||
             !load_template_effects(item,file,who,src,bias,mut ix) {return false}
-        let _=ix.open_templates.put(key,OpenTemplateReceipt{file:file.clone(),caller:who,body,id_hi:hi,id_lo:lo,local_names:locals})
+        if generic && !load_trait_evidence_graphs(item,file,mut ix,who) {return false}
+        let _=ix.open_templates.put(key,OpenTemplateReceipt{file:file.clone(),caller:who,body,id_hi:hi,id_lo:lo,local_names:locals,generic})
     }
     true
 }
@@ -2987,6 +3047,8 @@ pub struct HeaderReceipt {
     pub sig_hash:str
     pub def_hash:str
     pub generic_count:u64
+    pub generic_binders:Option<Vec<NominalGeneric>>=.None
+    pub implementation:Option<ImplInterface>=.None
     pub params:Vec<HeaderParam>=[]
     pub result:str=""
     pub needs:Vec<HeaderPath>=[]
@@ -3104,8 +3166,13 @@ priv fn header_row(v:std.json.Value,file:str,src:str) -> Option<HeaderReceipt> {
         for x in items {out.push(x.as_u64() ?? return .None)}
         defaults=.Some(out)
     }
+    let count=jnum(v,"generic_count") ?? return .None
+    let generic_binders:Option<Vec<NominalGeneric>>=if kind=="trait" || kind=="fn" && count!=0 {
+        nominal_generic_rows(v,count,jnum(v,"type_count") ?? return .None)
+    }else{.None}
+    let implementation:Option<ImplInterface>=if kind=="impl" {impl_interface(v)}else{.None}
     .Some(HeaderReceipt{file:file.clone(),caller:who,kind,start,end,id_hi:jnum(v,"id_hi") ?? return .None,id_lo:jnum(v,"id_lo") ?? return .None,
-        sig_hash:jstr(v,"sig_hash"),def_hash:jstr(v,"def_hash"),generic_count:jnum(v,"generic_count") ?? return .None,
+        sig_hash:jstr(v,"sig_hash"),def_hash:jstr(v,"def_hash"),generic_count:count,generic_binders,implementation,
         params:header_params(v) ?? return .None,result,needs:header_paths(v,"needs") ?? return .None,
         fails:header_paths(v,"fails") ?? return .None,foreign:header_bool(v,"foreign"),
         capability:jnum(v,"capability"),service_shareable:header_bool(v,"service_shareable"),default_ops:defaults,
@@ -3117,7 +3184,7 @@ priv fn load_headers(doc:std.json.Value,file:str,src:str,mut ix:SemanticIndex) -
     let seen=Set.new<str>()
     for item in items.view_of() {
         let kind=jstr(item,"kind")
-        if kind!="fn" && kind!="service" && kind!="const" && kind!="test" {continue}
+        if kind!="fn" && kind!="service" && kind!="const" && kind!="test" && kind!="trait" && kind!="impl" {continue}
         let key=caller_identity(file,jstr(item,"caller"))
         if !seen.insert(key.clone()) {return false}
         // Unknown or open contracts do not become trusted header receipts.

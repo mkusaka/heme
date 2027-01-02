@@ -1,0 +1,170 @@
+/// Direct record returns may carry a borrow from one immutable parameter.
+/// Require the checked read, lender loan, and aggregate temp join; a source
+/// parameter name on its own never introduces a lifetime into generated code.
+namespace heme_b2r_native
+
+priv fn stored_view_constructor_candidate(types:Vec<heme_b2r_wire.TypeRow>,d:heme_b2r_wire.Decl) -> bool {
+    d.kind=="fn" && d.generic_count==0 && d.params.len()==1 && d.params[0].mode=="view" &&
+        stored_view_field_type(types,d.params[0].ty) is .Some(_)
+}
+
+priv fn retain_stored_constructor_tokens(source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) {
+    for d in source.declarations {
+        if !stored_view_constructor_candidate(source.types,d) {continue}
+        let id=d.root ?? continue
+        let root=source.expressions[id]
+        let body=if root.kind=="block" && root.children.len()==0 {source.expressions[root.tail ?? continue].clone()}else{root.clone()}
+        if body.kind!="construct" || body.start<d.start || body.end>d.end {continue}
+        for f in body.fields {
+            let field=source.expressions[f.value]
+            let written=if field.kind=="path" {field.name.clone()}else if field.kind=="lit" {field.text.clone()}else{continue}
+            if field.start<body.start || field.end>body.end || field.start>=field.end || field.end>src.len() ||
+               !valid_boundary(src,field.start) || !valid_boundary(src,field.end) || src[field.start..field.end]!=written {continue}
+            let _=ix.scalar_const_source_tokens.insert(enum_default_source_key(source.file,field.start+bias,field.end+bias,written))
+        }
+    }
+}
+
+priv fn stored_return_nominal(s:State,d:heme_b2r_wire.Decl) -> Option<u64> {
+    let ret=d.ret ?? return .None
+    let t=s.source.types[ret]
+    if t.kind!="path" {return .None}
+    let id=type_decl_id(s,t.name) ?? return .None
+    if !has_stored_view(s.source.types,s.source.declarations[id]) {return .None}
+    .Some(id)
+}
+
+priv fn stored_result_in(mut s:State,d:heme_b2r_wire.Decl) -> bool {
+    let who=s.current.clone()
+    let file=s.current_file.clone()
+    let ns=s.current_ns.clone()
+    s.current=full_name(d);s.current_file=d.origin_file.clone();s.current_ns=d.ns.clone()
+    let stored=stored_return_nominal(s,d) is .Some(_)
+    s.current=who;s.current_file=file;s.current_ns=ns
+    stored
+}
+
+priv fn pure_stored_return_expr(s:State,d:heme_b2r_wire.Decl) -> Option<heme_b2r_wire.ExprRow> {
+    let r=s.source.expressions[d.root ?? return .None]
+    if r.kind=="construct" {return .Some(r.clone())}
+    if r.kind!="block" || r.children.len()!=0 {return .None}
+    let tail=s.source.expressions[r.tail ?? return .None]
+    if tail.kind!="construct" || tail.start<r.start || tail.end>r.end {return .None}
+    .Some(tail.clone())
+}
+
+priv fn stored_view_op(s:State,e:heme_b2r_wire.ExprRow,kind:str,ty:str,body:str) -> Option<Semantic> {
+    let rows=s.semantics.rows.get_view(e.start) ?? return .None
+    let typed:Option<Semantic>=.None
+    let checked:Option<Semantic>=.None
+    for row in rows {
+        if row.caller!=s.current || row.file!=s.current_file || row.end!=e.end || row.kind!=kind {continue}
+        if row.body!=body || row.status!="exact" || row.ty!=ty || row.expr_id is .None || row.operation is .None || row.result_temp is .None {return .None}
+        if row.phase=="typed" && typed is .None {typed=.Some(row.clone())}
+        else if row.phase=="checked" && checked is .None {checked=.Some(row.clone())}
+        else {return .None}
+    }
+    let t=typed ?? return .None
+    let c=checked ?? return .None
+    if t.operation!=c.operation || !same_typed_checked_operation_data(t,c) {return .None}
+    .Some(c)
+}
+
+priv fn stored_view_lender(g:NativePlaceGraph,loan:NativeOwnership,p:heme_b2r_wire.Param,raw:str) -> Option<u64> {
+    if g.locals.len()!=1 || g.locals[0].id!=0 || g.locals[0].name!=.Some(p.name.clone()) ||
+       g.locals[0].ty!=.Some(raw.clone()) || g.locals[0].mode!="view" || loan.drops.len()!=0 {return .None}
+    let lender:Option<u64>=.None
+    for l in loan.loans {
+        if l.kind!="view" || l.holder is .Some(_) || l.starts!="entry:0" {return .None}
+        if l.lenders.len()==0 {
+            // Solver bookkeeping for an empty input-origin set.
+            if l.ends!=["entry:0"] {return .None}
+            continue
+        }
+        if l.lenders.len()!=1 || lender is .Some(_) || l.ends!=["term:0"] {return .None}
+        let id=l.lenders[0]
+        if id>=g.place_count {return .None}
+        let place=g.places[id]
+        if place.root_kind!="local" || place.root_id!=0 || place.ty!=.Some(raw.clone()) || place.steps.len()!=0 {return .None}
+        lender=.Some(id)
+    }
+    lender
+}
+
+priv fn stored_view_literal(mut s:State,e:heme_b2r_wire.ExprRow,r:Semantic,raw:str) -> Option<str> {
+    if e.kind!="lit" || r.arg_count!=.Some(0u64) || !integer(raw) {return .None}
+    let (high,bits)=source_default_int(e.text,raw) ?? return .None
+    let width=(c_scalar_width(raw) ?? return .None)*8u64
+    let mask=if width==64 {std.u64.MAX}else{(1u64<<width)-1u64}
+    let sign=1u64<<(width-1)
+    if r.literal_bits!=.Some(bits&mask) || (raw.starts_with("u") && (high!=0 || bits>mask)) ||
+       (raw.starts_with("i") && ((high==0 && bits>=sign) || (high<0 && bits<0xffffffffffffffffu64-sign+1))) {return .None}
+    lit(mut s,e,raw)
+}
+
+priv fn stored_view_ctor_code(mut s:State,d:heme_b2r_wire.Decl,target:heme_b2r_wire.Decl,name:str,vis:str) -> Option<str> {
+    if !stored_view_constructor_candidate(s.source.types,d) || d.attrs.any(|a| a!="inline") || d.has_needs || d.has_fails || d.has_contracts {return .None}
+    let p=d.params[0]
+    let raw=stored_view_field_type(s.source.types,p.ty) ?? return .None
+    let key=caller_identity(d.origin_file,full_name(d))
+    let h=checked_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end,"fn") ?? return .None
+    let from=h.from_rows ?? return .None
+    if !s.semantics.closed_access_owners.contains(key) || h.result!=full_name(target) || h.params.len()!=1 ||
+       h.params[0].mode!="view" || h.params[0].ty!=raw.blood || from.len()!=0 {return .None}
+    let own=s.semantics.view_ownership.get_view(key) ?? return .None
+    let body="${s.current}#cfg"
+    let graph=s.semantics.place_graphs.get_view(place_graph_key(s.current_file,s.current,body,"checked")) ?? return .None
+    let typed=s.semantics.place_graphs.get_view(place_graph_key(s.current_file,s.current,body,"typed")) ?? return .None
+    let lender=stored_view_lender(graph,own,p,raw.blood) ?? return .None
+    let e=pure_stored_return_expr(s,d) ?? return .None
+    if e.children.len()!=1 || e.tail is .Some(_) || e.fields.len()!=target.fields.len() || graph.facts_complete!=.Some(true) ||
+       typed.facts_complete is .Some(_) || graph.block_count!=1 || typed.block_count!=1 || graph.op_count!=e.fields.len()+1 ||
+       graph.temp_count!=graph.op_count || graph.op_count!=typed.op_count || graph.temp_count!=typed.temp_count {return .None}
+    let written=cname(s,e.children[0]) ?? return .None
+    if type_decl_id(s,written)!=.Some(target.id) {return .None}
+    let make=stored_view_op(s,e,"make_struct",h.result,body) ?? return .None
+    let make_op=make.operation ?? return .None
+    if make_op!=graph.op_count-1 {return .None}
+    if make.arg_count!=.Some(target.fields.len()) || make.arg_places.any(|a| a is .Some(_)) || make.arg_uses.any(|a| a is .Some(_)) {return .None}
+    let old=s.current.clone()
+    let old_file=s.current_file.clone()
+    let old_ns=s.current_ns.clone()
+    s.current=full_name(target);s.current_file=target.origin_file.clone();s.current_ns=target.ns.clone()
+    let target_h=checked_stored_view_struct(s,target)
+    s.current=old;s.current_file=old_file;s.current_ns=old_ns
+    let nominal=target_h ?? return .None
+    let parts:Vec<str>=[]
+    let ops=Set.new<u64>()
+    let temps=Set.new<u64>()
+    if !ops.insert(make_op) || !temps.insert(make.result_temp ?? return .None) {return .None}
+    let input=ident(p.name) ?? return .None
+    for i in 0..target.fields.len() {
+        let f=target.fields[i]
+        let expressions=e.fields.filter(|x| x.name==f.name)
+        if expressions.len()!=1 || make.arg_types[i]!=nominal.fields[i].ty {return .None}
+        let field=s.source.expressions[expressions[0].value]
+        if field.start<e.start || field.end>e.end {return .None}
+        let borrowed=stored_view_field_type(s.source.types,f.ty) is .Some(_)
+        let token=if borrowed {field.name.clone()}else{field.text.clone()}
+        if !checked_scalar_const_source(s.semantics,d.origin_file,field.start,field.end,token) {return .None}
+        let row=stored_view_op(s,field,if borrowed {"read"}else{"literal"},make.arg_types[i],body) ?? return .None
+        let op=row.operation ?? return .None
+        let temp=row.result_temp ?? return .None
+        if op>=make_op || temp>=graph.temp_count || !ops.insert(op) || !temps.insert(temp) || make.arg_temps[i]!=.Some(temp) {return .None}
+        let value=if borrowed {
+            if field.kind!="path" || field.name!=p.name || row.ty!=raw.blood || row.arg_count!=.Some(1u64) ||
+               row.arg_locals[0]!=.Some(0u64) || row.arg_places[0]!=.Some(lender) || row.arg_types[0]!=raw.blood || row.releases[0]!="copy" {return .None}
+            let use_id=row.arg_uses[0] ?? return .None
+            if use_id>=graph.use_count || graph.uses[use_id].place!=lender || graph.uses[use_id].acquire_op!=op || graph.uses[use_id].consumer_op!=op ||
+               graph.uses[use_id].release!=.Some("copy") {return .None}
+            input.clone()
+        } else {stored_view_literal(mut s,field,row,make.arg_types[i]) ?? return .None}
+        let field_name=ident(f.name) ?? return .None
+        parts.push("$field_name: $value")
+    }
+    if (make.result_temp ?? return .None)>=graph.temp_count ||
+       ops.len()!=graph.op_count || temps.len()!=graph.temp_count {return .None}
+    let result=rust_name(s,target) ?? return .None
+    enqueue(mut s,target.id)
+    .Some("$vis fn $name<'b2r_stored>($input: &'b2r_stored ${raw.rust}) -> $result<'b2r_stored> { $result { ${join(parts,", ")} } }")
+}

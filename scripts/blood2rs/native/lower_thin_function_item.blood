@@ -1,0 +1,143 @@
+/// Verified scalar forwarding stubs can become a thin Rust function item.
+/// This consumes a producer proof of the whole stub, never a bare `Call`
+/// observation from a nested body with unavailable ownership facts.
+namespace heme_b2r_native
+
+@derive(Eq)
+priv struct ThinForwardTarget {
+    pub slot:u64,pub name:str,pub params:Vec<str>,pub modes:Vec<str>,pub result:str
+    pub start:u64,pub end:u64,pub expr_id:u64,pub op:u64,pub temp:u64,pub locals:Vec<u64>,pub args:Vec<u64>
+}
+
+@derive(Eq)
+priv struct ThinItem {pub target:ThinForwardTarget,pub ty:str,pub written:str,pub closure_id:u64,pub expr_id:u64,pub op:u64,pub temp:u64}
+
+priv fn thin_forward_key(file:str,who:str,phase:str,id:u64) -> str {"${caller_identity(file,who)}:$phase:$id"}
+
+priv fn decode_thin_forward(graph:std.json.Value,slot:u64) -> Option<ThinForwardTarget> {
+    let origin=graph.get_view("origin") ?? return .None
+    if jstr(origin,"graph_kind")!="closure" || jstr(origin,"ownership")!="nested_facts_unavailable" ||
+       jstr(graph,"adapter")!="none" || header_bool(graph,"inline")!=.Some(false) || jnum(graph,"blocks")!=.Some(1u64) ||
+       jnum(graph,"nested_table_count")!=.Some(0u64) || jnum(graph,"nested_capture_facts_count")!=.Some(0u64) ||
+       (json_members(graph,"captures") ?? return .None).len()!=0 || (json_members(graph,"capture_modes") ?? return .None).len()!=0 {return .None}
+    let ps=json_members(graph,"params") ?? return .None
+    let calls=json_members(graph,"calls") ?? return .None
+    if calls.len()!=1 || jnum(graph,"ops")!=.Some(ps.len()+1) {return .None}
+    let call=calls[0]
+    let target=call.get_view("target") ?? return .None
+    let args=json_members(call,"args") ?? return .None
+    let name=jstr(target,"definition")
+    let result=jstr(graph,"ret")
+    let op=jnum(call,"op") ?? return .None
+    let temp=jnum(call,"result_temp") ?? return .None
+    let site=call.get_view("site") ?? return .None
+    let start=jnum(site,"start") ?? return .None
+    let end=jnum(site,"end") ?? return .None
+    let expr_id=jnum(site,"expr_id") ?? return .None
+    if start>=end || jstr(target,"kind")!="slot" || jnum(target,"slot")!=.Some(slot) || name=="" || args.len()!=ps.len() ||
+       op>ps.len() || result=="" || jstr(call,"result_ty")!=result {return .None}
+    let params:Vec<str>=[]
+    let modes:Vec<str>=[]
+    let seen=Set.new<u64>()
+    let locals:Vec<u64>=[]
+    let inputs:Vec<u64>=[]
+    let _=seen.insert(temp)
+    for i in 0..ps.len() {
+        let p=ps[i]
+        let f=args[i]
+        let mode=jstr(p,"binder")
+        let ty=jstr(p,"ty")
+        let arg=jnum(f,"temp") ?? return .None
+        let local=jnum(p,"local") ?? return .None
+        if locals.contains(local) || (mode!="view" && mode!="move") || ty=="" || jstr(f,"mode")!=mode ||
+           jstr(f,"ty")!=ty || !seen.insert(arg) || jnum(f,"place") is .Some(_) || jnum(f,"use_id") is .Some(_) {return .None}
+        params.push(ty);modes.push(mode);locals.push(local);inputs.push(arg)
+    }
+    .Some(ThinForwardTarget{slot,name,params,modes,result,start,end,expr_id,op,temp,locals,args:inputs})
+}
+
+priv fn load_thin_function_items(doc:std.json.Value,file:str,src:str,bias:u64,mut ix:SemanticIndex) {
+    let graphs=json_members(doc,"closure_graphs") ?? return
+    if !graphs.any(|row| jnum(row,"scalar_forward_slot") is .Some(_)) {return}
+    let forward=Map.new<str,ThinForwardTarget>()
+    let graph_keys=Set.new<str>()
+    let duplicate_graphs=Set.new<str>()
+    for row in graphs {
+        let origin=row.get_view("origin") ?? continue
+        let phase=jstr(origin,"phase")
+        let who=jstr(origin,"caller")
+        if jstr(origin,"graph_kind")!="closure" || (phase!="typed" && phase!="checked") {continue}
+        let id=jnum(origin,"graph_index") ?? continue
+        let key=thin_forward_key(file,who,phase,id)
+        if !graph_keys.insert(key.clone()) {let _=duplicate_graphs.insert(key);continue}
+        if jstr(origin,"file")!=file || jstr(origin,"body")!="$who#cfg" || who=="" {continue}
+        if jnum(row,"scalar_forward_slot") is .Some(slot) {
+            let proof=decode_thin_forward(row,slot) ?? continue
+            let _=forward.put(key,proof)
+        }
+    }
+    if forward.len()==0 {return}
+    let makers=json_members(doc,"closure_makes") ?? return
+    let pending=Map.new<str,ThinItem>()
+    let ready=Map.new<str,ThinItem>()
+    let maker_keys=Set.new<str>()
+    let duplicate_makers=Set.new<str>()
+    for row in makers {
+        let origin=row.get_view("origin") ?? continue
+        let phase=jstr(origin,"phase")
+        if (phase!="typed" && phase!="checked") || jstr(origin,"graph_kind")!="root" {continue}
+        let who=jstr(origin,"caller")
+        let site=row.get_view("site") ?? continue
+        let a=jnum(site,"start") ?? continue
+        let b=jnum(site,"end") ?? continue
+        if a>=b || b>src.len() || !valid_boundary(src,a) || !valid_boundary(src,b) {continue}
+        let key=std_view_call_key(file,who,a+bias,b+bias,"thin_fn_item")
+        if !maker_keys.insert("$phase:$key") {let _=duplicate_makers.insert(key);continue}
+        let ty=jstr(row,"result_ty")
+        if !ty.starts_with("fn(") {continue}
+        let id=jnum(row,"closure_id") ?? continue
+        let graph_key=thin_forward_key(file,who,phase,id)
+        if duplicate_graphs.contains(graph_key) {continue}
+        let proof=forward.get_cloned(graph_key) ?? continue
+        let expr_id=jnum(site,"expr_id") ?? continue
+        if proof.start!=a || proof.end!=b || proof.expr_id!=expr_id || who=="" || jstr(origin,"file")!=file ||
+           jstr(origin,"body")!="$who#cfg" || jstr(row,"closure_table_scope")!="owner_table" ||
+           (json_members(row,"captures") ?? continue).len()!=0 ||
+           jstr(origin,"ownership")!=(if phase=="checked" {"complete_root_access"}else{"typed_only"}) {continue}
+        let item=ThinItem{target:proof,ty,written:src[a..b].clone(),closure_id:id,expr_id,
+            op:jnum(row,"op") ?? continue,temp:jnum(row,"result_temp") ?? continue}
+        if phase=="typed" {let _=pending.put(key,item)} else {let _=ready.put(key,item)}
+    }
+    for key in ready.keys_view() {
+        let item=ready.get_cloned(key) ?? continue
+        if duplicate_makers.contains(key) || pending.get_view(key)!=.Some(item.clone()) {continue}
+        let _=ix.thin_items.put(key.clone(),item)
+    }
+}
+
+priv fn thin_function_item(mut s:State,e:heme_b2r_wire.ExprRow,shape:ThinFunctionType,destination:Option<u64>) -> Option<str> {
+    if s.semantics.active_template!="" || !s.semantics.closed_access_owners.contains(caller_identity(s.current_file,s.current)) {return .None}
+    let key=std_view_call_key(s.current_file,s.current,e.start,e.end,"thin_fn_item")
+    let item=s.semantics.thin_items.get_view(key) ?? return .None
+    let body="${s.current}#cfg"
+    let row=stored_view_op(s,e,"closure",shape.blood,body) ?? return .None
+    let proof=item.target
+    if row.operation!=.Some(item.op) || row.expr_id!=.Some(item.expr_id) || row.result_temp!=.Some(item.temp) || destination!=row.result_temp || row.arg_count!=.Some(0u64) ||
+       item.ty!=shape.blood || proof.params!=shape.params || proof.modes!=shape.modes || proof.result!=shape.result {return .None}
+    let graph=s.semantics.place_graphs.get_view(place_graph_key(s.current_file,s.current,body,"checked")) ?? return .None
+    if graph.facts_complete!=.Some(true) || item.op>=graph.op_count || item.temp>=graph.temp_count {return .None}
+    let written=cname(s,e.id) ?? return .None
+    if written!=item.written {return .None}
+    let anchor=trait_dispatch_anchor(s,proof.name,"fn",proof.slot) ?? return .None
+    let id=lookup_anchored(s,proof.name,anchor,"fn") ?? return .None
+    let d=s.source.declarations[id]
+    let h=checked_header(s.semantics,d.origin_file,proof.name,d.origin_start,d.origin_end,"fn") ?? return .None
+    if !matches_default_binding(s,written,h) || h.start!=anchor.start || h.end!=anchor.end || d.generic_count!=0 || h.generic_count!=0 ||
+       d.has_needs || d.has_fails || d.has_contracts || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) ||
+       h.needs.len()!=0 || h.fails.len()!=0 || h.result!=shape.result || h.params.len()!=shape.params.len() ||
+       !s.semantics.closed_access_owners.contains(caller_identity(d.origin_file,proof.name)) {return .None}
+    for i in 0..h.params.len() {if h.params[i].ty!=shape.params[i] || h.params[i].mode!=shape.modes[i] {return .None}}
+    let name=rust_name(s,d) ?? return .None
+    enqueue(mut s,id)
+    .Some("($name as ${shape.rust})")
+}

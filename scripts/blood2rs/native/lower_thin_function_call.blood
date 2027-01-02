@@ -1,0 +1,66 @@
+/// Call a thin function pointer already bound as a function parameter.
+/// A local call's checked target-local id and type identify the pointer;
+/// the spelling of the callee cannot authorize a closure or global call.
+namespace heme_b2r_native
+
+priv fn thin_parameter_call(s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>) -> Option<Binding> {
+    if e.kind!="call" || e.children.len()==0 {return .None}
+    let head=s.source.expressions[e.children[0]]
+    if head.kind!="path" {return .None}
+    for i in 0..env.len() {
+        let b=env[env.len()-1-i]
+        if b.name!=head.name {continue}
+        return if b.ty.starts_with("fn(") {.Some(b.clone())}else{.None}
+    }
+    .None
+}
+
+priv fn lower_thin_parameter_call(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,binding:Binding,depth:u64) -> Option<str> {
+    let code=thin_parameter_call_code(mut s,e,env,binding,depth) ??
+        return bad(mut s,e.start,e.end,"thin function pointer call lacks an exact checked parameter or scalar argument route")
+    .Some(code)
+}
+
+priv fn thin_parameter_call_code(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,binding:Binding,depth:u64) -> Option<str> {
+    let head=s.source.expressions[e.children[0]]
+    if !checked_scalar_const_source(s.semantics,s.current_file,head.start,head.end,binding.name) {return .None}
+    let key=caller_identity(s.current_file,s.current)
+    if s.semantics.active_template!="" || !s.semantics.closed_access_owners.contains(key) {return .None}
+    let body="${s.current}#cfg"
+    let graph=s.semantics.place_graphs.get_view(place_graph_key(s.current_file,s.current,body,"checked")) ?? return .None
+    let typed=s.semantics.place_graphs.get_view(place_graph_key(s.current_file,s.current,body,"typed")) ?? return .None
+    if graph.facts_complete!=.Some(true) || typed.facts_complete is .Some(_) {return .None}
+    let id=lookup_exact(s,s.current) ?? return .None
+    let owner=s.source.declarations[id]
+    if owner.origin_file!=s.current_file || owner.kind!="fn" {return .None}
+    let result=find_type(s.semantics,s.current,e.start,e.end) ?? return .None
+    let row=stored_view_op(s,e,"call",result,body) ?? return .None
+    let at=row.target_local ?? return .None
+    let op=row.operation ?? return .None
+    if at>=owner.params.len() || at>=graph.local_count || at>=typed.local_count || op>=graph.op_count ||
+       (row.result_temp ?? return .None)>=graph.temp_count || row.callee_kind!="local" || row.callee!="" || row.definition!="" ||
+       row.intrinsic!="" || row.slot is .Some(_) || row.member is .Some(_) || row.fail_types is .Some(_) || row.type_args!=.Some([]) {return .None}
+    let p=owner.params[at]
+    let shape=checked_thin_function_type(s,p.ty) ?? return .None
+    let checked=graph.locals[at]
+    let open=typed.locals[at]
+    if p.name!=binding.name || checked.id!=at || open.id!=at || checked.name!=.Some(p.name.clone()) || open.name!=checked.name ||
+       checked.ty!=.Some(shape.blood.clone()) || open.ty!=checked.ty || checked.mode!=p.mode || open.mode!=p.mode ||
+       checked.pres_local!=.Some(at) || open.pres_local!=checked.pres_local || shape.rust!=binding.ty || row.ty!=shape.result ||
+       row.arg_types!=shape.params || row.modes!=shape.modes || row.arg_count!=.Some(shape.params.len()) || e.children.len()!=shape.params.len()+1 {return .None}
+    let args:Vec<str>=[]
+    for i in 0..shape.params.len() {
+        let arg=s.source.expressions[e.children[i+1]]
+        let raw=shape.params[i]
+        let kind=if arg.kind=="lit" {"literal"}else if arg.kind=="path" {"read"}else{return .None}
+        let value=stored_view_op(s,arg,kind,raw,body) ?? return .None
+        if (value.operation ?? return .None)>=op || row.arg_places[i] is .Some(_) || row.arg_uses[i] is .Some(_) ||
+           row.arg_temps[i]!=value.result_temp || (row.arg_temps[i] ?? return .None)>=graph.temp_count ||
+           row.arg_changes[i]!=.Some(0u64) || row.arg_lent[i]!=.Some(false) || row.arg_transient[i]!=.Some(false) {return .None}
+        if kind=="read" && (!checked_scalar_const_source(s.semantics,s.current_file,arg.start,arg.end,arg.name) ||
+           !exact_read_release(s.semantics,s.current,arg.start,arg.end,raw,"copy")) {return .None}
+        args.push(expr(mut s,arg.id,env,raw,depth+1) ?? return .None)
+    }
+    let f=ident(binding.name) ?? return .None
+    .Some("$f(${join(args,", ")})")
+}

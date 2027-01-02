@@ -1,0 +1,20 @@
+namespace target_os_probe
+
+pub fn tag() -> u8 { std.os.target_os() }
+pub fn linux() -> bool { std.os.linux() }
+pub fn windows() -> bool { std.os.windows() }
+
+pub fn enum_tag() -> u8 {
+    match std.os.target() {
+        .Linux => 0u8,
+        .MacOs => 1u8,
+        .Windows => 2u8,
+        .Wasm => 3u8,
+    }
+}
+
+test "the target forms agree" {
+    assert tag() == enum_tag()
+    assert linux() == (tag() == 0u8)
+    assert windows() == (tag() == 2u8)
+}

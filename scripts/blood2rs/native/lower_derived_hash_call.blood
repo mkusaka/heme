@@ -1,0 +1,99 @@
+/// Dispatch to the same Blood Hash implementation emitted for a derived
+/// nominal. The checked witness, not the method spelling, selects it.
+namespace heme_b2r_native
+
+priv fn retain_hash_impl_access(doc:std.json.Value,file:str,mut ix:SemanticIndex) {
+    let access=json_members(doc,"access_body_kinds") ?? return
+    for r in access {
+        if jstr(r,"kind")!="solved_impl_ops" {continue}
+        let key=caller_identity(file,jstr(r,"caller"))
+        let h=ix.headers.get_view(key) ?? continue
+        let i=h.implementation ?? continue
+        if i.trait_path.name=="std.Hash" && exact_impl_access(doc,h) {let _=ix.hash_impl_access.insert(key)}
+    }
+}
+
+priv fn hash_call_witness(s:State,row:Semantic,expected:HeaderReceipt,w:TraitImplEvidence) -> bool {
+    let a=trait_dispatch_anchor(s,w.name,"impl",w.slot) ?? return false
+    if a.file!=expected.file || a.name!=expected.caller || a.start!=expected.start || a.end!=expected.end {return false}
+    let checked=exact_graph_witness(s,row,w) ?? return false
+    let typed=row.clone()
+    typed.phase="typed"
+    let t=exact_graph_witness(s,typed,w) ?? return false
+    [checked,t].all(|p| p.id_hi==expected.id_hi && p.id_lo==expected.id_lo && p.sig_hash==expected.sig_hash)
+}
+
+priv fn hash_call_temp(s:State,row:Semantic,actual:heme_b2r_wire.ExprRow,raw:str,temp:u64,op_limit:u64) -> bool {
+    let rows=s.semantics.rows.get_view(actual.start) ?? return false
+    let typed:Option<Semantic>=.None
+    let checked:Option<Semantic>=.None
+    for r in rows {
+        if r.file!=row.file || r.caller!=row.caller || r.body!=row.body || r.result_temp!=.Some(temp) {continue}
+        if r.end!=actual.end || r.status!="exact" || r.ty!=raw || r.expr_id is .None ||
+           (r.operation ?? return false)>=op_limit || r.operation==row.operation {return false}
+        if r.phase=="typed" && typed is .None {typed=.Some(r.clone())}
+        else if r.phase=="checked" && checked is .None {checked=.Some(r.clone())}
+        else {return false}
+    }
+    local_loan_same_op(typed ?? return false,checked ?? return false)
+}
+
+priv fn hash_call_operand(mut s:State,row:Semantic,actual:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64,raw:str) -> Option<str> {
+    let c=s.semantics.place_graphs.get_cloned(place_graph_key(row.file,row.caller,row.body,"checked")) ?? return .None
+    let t=s.semantics.place_graphs.get_cloned(place_graph_key(row.file,row.caller,row.body,"typed")) ?? return .None
+    if c.facts_complete!=.Some(true) || t.facts_complete is .Some(_) || (row.operation ?? return .None)>=c.op_count ||
+       ownership_call_pair(s.semantics,c,OwnershipViewSite{start:row.start,end:row.end,op:row.operation}) is .None ||
+       row.arg_changes!=[.Some(0u64)] || row.arg_transient!=[.Some(true)] || row.arg_lent!=[.Some(false)] {return .None}
+    if row.arg_temps[0] is .Some(temp) {
+        let op_limit=if c.op_count<t.op_count {c.op_count}else{t.op_count}
+        if temp>=c.temp_count || temp>=t.temp_count || row.arg_places!=[.None] || row.arg_uses!=[.None] || row.arg_locals!=[.None] ||
+           row.releases!=[""] || !hash_call_temp(s,row,actual,raw,temp,op_limit) {return .None}
+        return expr(mut s,actual.id,env,"",depth+1)
+    }
+    let p=row.arg_places[0] ?? return .None
+    let u=row.arg_uses[0] ?? return .None
+    if p>=c.place_count || p>=t.place_count || u>=c.use_count || u>=t.use_count {return .None}
+    let route=source_place_plan(mut s,actual.id,env,depth+1,true) ?? return .None
+    if normalized_type(s,raw)!=route.ty || c.places[p].ty!=.Some(raw.clone()) || t.places[p].ty!=c.places[p].ty ||
+       !place_matches_route(c,c.places[p],route.route,true,route.route.checked_steps) ||
+       !place_matches_route(t,t.places[p],route.route,false,route.route.typed_steps) ||
+       row.releases!=["read"] || row.arg_locals!=[.Some(c.places[p].root_id)] {return .None}
+    let a=t.uses[u];let b=c.uses[u]
+    if a.place!=p || b.place!=p || a.how!="view" || b.how!="view" || a.consumer_op!=b.consumer_op ||
+       row.operation!=.Some(b.consumer_op) || a.acquire_op!=b.acquire_op || a.release is .Some(_) || b.release!=.Some("read") {return .None}
+    render_source_place(mut s,actual.id,env,depth+1)
+}
+
+priv fn lower_derived_hash_call(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,skip:u64,depth:u64) -> Option<str> {
+    if s.semantics.active_template!="" || !s.semantics.closed_access_owners.contains(caller_identity(s.current_file,s.current)) || e.children.len()!=skip+1 {return .None}
+    let row=trait_dispatch_rows(s,e,"std.Hash.hash") ?? return .None
+    // This exporter leaves failure rows on trait ops to the provider
+    // Contract. Require its explicit empty row below; reject any asserted
+    // nonempty call row as contradictory.
+    if row.definition!="std.Hash" || row.ty!="u64" || row.arg_count!=.Some(1u64) || row.arg_types.len()!=1 || row.modes!=["view"] ||
+       (row.fail_types is .Some(fails) && fails.len()!=0) {return .None}
+    let raw=row.arg_types[0]
+    if row.type_args!=.Some([raw.clone()]) {return .None}
+    let id=lookup_exact(s,raw) ?? return .None
+    let d=s.source.declarations[id]
+    if (d.kind!="struct" && d.kind!="enum") || full_name(d)!=raw || d.generic_count!=0 || !has_derive(d,"Hash") {return .None}
+    let h=checked_nominal_derive(s,d,"std.Hash") ?? return .None
+    let i=h.implementation ?? return .None
+    let member=row.member ?? return .None
+    let slot=trait_dispatch_anchor(s,"std.Hash","trait",row.slot ?? return .None) ?? return .None
+    let th=s.semantics.headers.get_view(caller_identity(slot.file,slot.name)) ?? return .None
+    if slot.file!="std/num.blood" || th.start!=slot.start || th.end!=slot.end || th.kind!="trait" || th.ops.len()!=1 || th.generic_count!=0 ||
+       th.needs.len()!=0 || th.fails.len()!=0 || member>=th.ops.len() || i.members!=[member] || i.self_ty!=raw || i.trait_args.len()!=0 ||
+       i.trait_path.name!=th.caller || i.trait_path.id_hi!=th.id_hi || i.trait_path.id_lo!=th.id_lo || i.trait_path.sig_hash!=th.sig_hash ||
+       !s.semantics.hash_impl_access.contains(caller_identity(h.file,h.caller)) || !hash_call_witness(s,row,h,row.trait_impl ?? return .None) {return .None}
+    let op=th.ops[member]
+    if op.name!="hash" || op.params.len()!=1 || op.params[0].ty!="std.Hash" || op.params[0].mode!="view" || op.result!="u64" ||
+       op.fails.len()!=0 || (op.from_rows ?? return .None).len()!=0 || op.symbol is .Some(_) || op.ptr_params!=0 || op.target_mask!=255 ||
+       op.private_op!=.Some(false) || !op.variadic_projected || op.variadic_from is .Some(_) || op.has_default {return .None}
+    let actual=s.source.expressions[e.children[skip]].clone()
+    let rust=rust_name(s,d) ?? return .None
+    let value=hash_call_operand(mut s,row,actual,env,depth,raw) ?? return .None
+    enqueue(mut s,id)
+    s.uses_rt=true
+    .Some("<$rust as ::heme_rt::Hash>::hash(&($value))")
+}

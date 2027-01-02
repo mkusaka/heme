@@ -1,0 +1,19 @@
+namespace c_simd_layout_probe
+
+@repr(C) @derive(Copy)
+pub struct VectorRecord {
+    tag: u8
+    samples: [simd<f32, 2>; 2]
+    ink: simd<f16, 4>
+    lanes: simd<u32, 4>
+}
+
+@repr(C, nopad) @derive(Copy)
+pub struct SmallVectorRecord { lanes: simd<u8, 2>, tail: u16 }
+
+test "Vector records have the C storage size and alignment" {
+    assert std.mem.size_of<VectorRecord>() == 48u64
+    assert std.mem.align_of<VectorRecord>() == 16u64
+    assert std.mem.size_of<SmallVectorRecord>() == 4u64
+    assert std.mem.align_of<SmallVectorRecord>() == 2u64
+}

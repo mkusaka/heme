@@ -1,0 +1,48 @@
+/// Storage for checked short vectors in a C record. This authorizes memory
+/// layout only, not the platform calling convention for passing vectors or
+/// records containing them by value across a foreign boundary.
+namespace heme_b2r_native
+
+priv fn c_simd_byte_width(lane:str,lanes:u64) -> Option<u64> {
+    let width=if lane=="f16" {2u64}else{c_scalar_width(lane) ?? return .None}
+    if lanes!=2 && lanes!=4 && lanes!=8 && lanes!=16 {return .None}
+    let bytes=width*lanes
+    if bytes>16 {return .None}
+    .Some(bytes)
+}
+
+priv fn surface_c_simd(t:heme_b2r_wire.TypeRow) -> Option<str> {
+    if t.children.len()!=0 {return .None}
+    let lanes=t.size ?? return .None
+    let _=c_simd_byte_width(t.name,lanes) ?? return .None
+    .Some("simd<${t.name}, $lanes>")
+}
+
+priv fn c_layout_simd(bytes:Vec<u8>,mut at:u64,types:Vec<CLayoutType>) -> Option<CLayoutType> {
+    // TyNode.Simd = 11, then the interned lane type id and lane count.
+    let id=c_layout_u32(bytes,mut at) ?? return .None
+    let lanes=c_layout_u32(bytes,mut at) ?? return .None
+    if id>=types.len() {return .None}
+    let lane=types[id]
+    let size=c_simd_byte_width(lane.spell,lanes) ?? return .None
+    let rust_lane=if lane.spell=="f16" {"::heme_rt::vector_storage::F16Bits"}else{lane.spell.clone()}
+    let rust="::heme_rt::vector_storage::Align$size<$rust_lane, $lanes>"
+    .Some(CLayoutType{spell:"simd<${lane.spell}, $lanes>",size,align:size,element:.Some(id),vector_rust:.Some(rust)})
+}
+
+@derive(Eq)
+pub struct CRecordLayoutProof {pub size:u64,pub align:u64,pub offsets:Vec<u64>,pub pads:Vec<u64>,pub holes:u64}
+
+priv fn c_layout_numbers(row:std.json.Value,key:str) -> Option<Vec<u64>> {
+    let out:Vec<u64>=[]
+    for v in json_members(row,key) ?? return .None {out.push(v.as_u64() ?? return .None)}
+    .Some(out)
+}
+
+priv fn c_record_layout_proof(row:std.json.Value) -> Option<CRecordLayoutProof> {
+    if jstr(row,"target")!="macos-arm64" || jnum(row,"payload_offset")!=.Some(0u64) ||
+       (json_members(row,"variant_offsets") ?? return .None).len()!=0 {return .None}
+    .Some(CRecordLayoutProof{size:jnum(row,"size") ?? return .None,align:jnum(row,"align") ?? return .None,
+        offsets:c_layout_numbers(row,"offsets") ?? return .None,pads:c_layout_numbers(row,"pads") ?? return .None,
+        holes:jnum(row,"holes") ?? return .None})
+}

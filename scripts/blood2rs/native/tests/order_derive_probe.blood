@@ -1,0 +1,22 @@
+namespace order_probe
+
+@derive(Copy, Ord)
+pub struct Measurement { rank: u64, samples: [f64; 2] }
+
+@derive(Ord)
+pub enum Response { Empty, Sample(Measurement), Other { flag: bool } }
+
+pub fn identity(x: u64) -> u64 { x }
+
+test "derived Ord keeps comparison and unorderedness separate" {
+    let a = Measurement { rank: 0u64, samples: [std.f64.NAN, 1.0] }
+    let b = Measurement { rank: 0u64, samples: [std.f64.NAN, 2.0] }
+    assert std.Ord.cmp(a, b) is Ordering.Less
+    assert std.Ord.unordered(a)
+    let c = Measurement { rank: 1u64, samples: [-0.0, 1.0] }
+    let d = Measurement { rank: 1u64, samples: [0.0, 1.0] }
+    assert std.Ord.cmp(c, d) is Ordering.Equal
+    assert !std.Ord.unordered(c)
+    assert std.Ord.cmp(Response.Sample(a), Response.Other { flag: false }) is Ordering.Less
+    assert std.Ord.unordered(Response.Sample(a))
+}

@@ -189,6 +189,73 @@ python3 ../target.py --source SWITCHBLADE --target ../targets/switchblade-pose.j
 /tmp/blood2rs-native --manifest NEW_STAGE/native/manifest.json out.rs ui.motion.finite_pose
 ```
 
+The prepared r3b facts exporter can be extended with
+`compiler/build_deep_type_facts_reader.sh BLOOD PREPARED_R3B_SRC NEW_OUT`.
+This optional reader follows longer resolved signature slot paths when
+spelling typed and checked facts. It still reports an absent spelling if
+any hop cannot be resolved. Re-export the manifest with the same reader
+binary for every facts report; do not substitute guessed type arguments.
+`tests/deep_type_facts.sh` compares the original and extended readers on
+a cross-file type dependency chain.
+
+`compiler/build_thin_forwarding_facts_reader.sh BLOOD PREPARED_R3B_SRC NEW_OUT`
+projects a proof for capture-free scalar forwarding stubs. The exporter
+checks every instruction in the stub: a load from each formal, one direct
+monomorphic slot call using those values in order, and return of that call's
+result. The converter joins the typed and checked proofs to the physical
+function name, the resolved internal function's Contract, and the exact
+record-field input temp. A plain nested call observation is not sufficient.
+`tests/thin_functions.sh` accepts the extended reader as its optional final
+argument and checks successful conversion plus missing and contradictory
+proofs. Capturing closures, borrowed or effectful signatures, and foreign
+functions are not part of this rule.
+
+`compiler/build_impl_facts_reader.sh BLOOD PREPARED_R3B_SRC NEW_OUT --literal-derives`
+adds checked proofs for spanless derived methods whose entire body returns a
+text literal. For a checked Copy C-layout record and a qualified single-method
+trait taking `Option<Self>` by view, the converter binds the generated impl,
+nominal, and trait Contracts to both literal receipts and emits the actual
+Rust trait implementation. The method preserves the compiler-produced text
+byte for byte. This covers the C declaration method on supported scalar
+records; it does not add SIMD layouts or evaluate a deriver inside the
+converter. `tests/literal_derives.sh` checks a custom deriver and refusal of
+missing, duplicate, and contradictory evidence.
+
+For short vectors stored in a C-layout record, use the `simd-layout-v28`
+Surface projection and the impl facts reader's `--simd-layout` option.
+The lowering joins the physical lane spelling, packed checked type tree,
+and the compiler's macOS arm64 record layout plan. Rust assertions check
+record offsets, size and alignment, as well as vector or vector-array field
+size and alignment. The Heme runtime carriers preserve memory bytes,
+including binary16 bits, but are **not** foreign by-value vector ABI types.
+This rule does not lower vector values in expressions or function signatures.
+`tests/c_simd_layouts.sh` checks the layout against Blood and Clang and
+exercises missing and contradictory evidence.
+
+Whole-Vec mutable walks with a plain binder and straight-line Copy assignments
+join the checked buffer-to-slice loan, counted cursor, splice, and element
+writes before lowering to `iter_mut()`. `tests/mut_vec_walks.sh` covers scalar
+and field writes, empty walks, and malformed ownership evidence. Branching
+bodies and reads through the mutable binder are outside this rule.
+
+Source calls to a nominal's derived `std.Hash.hash` use the runtime Blood
+Hash implementation only after checking both witness graphs, the impl and
+trait Contracts, and the actual argument temp or borrowed place.
+`tests/derived_hash_calls.sh` checks call parity and witness refusals.
+
+The impl facts reader's `--record-json` option retains typed and Access-solved
+signatures for compiler-generated derive methods. For `std.Json`, the source
+route joins all four methods and their trait and nominal Contracts. It lowers
+plain records of one to five supported scalar fields, with required fields or
+checked literal defaults. The generated implementation keeps the declaration-
+order prefix, single-pass fallback and Blood's cursor and error semantics. It
+uses the translated Heme JSON reader/writer primitives, not a different
+serializer. An explicit `@std.Json(omit_empty: true)` on text fields is
+supported only when its physical spelling, resolved attribute owner, and
+checked field digest agree. Other field policies, computed defaults, enums,
+and wider records still refuse. `tests/plain_json_records.sh` checks both
+execution paths and missing or contradictory receipts.
+
 For incremental coverage, ask the same native emitter to audit a checked
 manifest without writing a Rust file. Specify roots or omit them to attempt
 all parsed declarations in that manifest:

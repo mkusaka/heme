@@ -1,0 +1,14 @@
+namespace derived_hash_call_probe
+
+@derive(Copy, Hash)
+pub struct Point { x: u64, y: u64 }
+
+pub fn hash_temp(x: u64, y: u64) -> u64 { Point { x, y }.hash() }
+
+pub fn hash_input(point: Point) -> u64 { std.Hash.hash(point) }
+
+test "A derived hash call uses the checked nominal field fold" {
+    let p=Point { x: 7u64, y: 11u64 }
+    assert hash_temp(7u64, 11u64) == 587822039052767831u64
+    assert hash_input(p) == 587822039052767831u64
+}
