@@ -3,6 +3,10 @@
 use core::ffi::c_void;
 use core::ptr;
 
+#[cfg(target_pointer_width = "64")]
+#[path = "arena_drop.rs"]
+pub mod drops;
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod host {
     use super::{c_void, ptr};
@@ -101,10 +105,46 @@ pub fn release_block<const MAP_HEADER: usize>(payload: u64) {
     }
 }
 
+/// Native foreign-thread teardown: release linked scratch overflow before returning
+/// the actual base block. The callback is the closed `std.rt.arena_release`, if linked.
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+pub fn foreign_exit<const MAP_HEADER: usize>(release_scratch: Option<fn()>) {
+    use crate::memory::state::TlsWord::{ArenaBase, ArenaWatermark};
+    if ArenaBase.get() != 0 {
+        if let Some(release) = release_scratch {
+            release();
+        }
+        ArenaWatermark.set(0);
+    }
+    let base = ArenaBase.get();
+    if base != 0 {
+        ArenaBase.set(0);
+        release_block::<MAP_HEADER>(base);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::memory::{load_u64, store_u64};
+
+    #[test]
+    fn thread_exit_releases_scratch_before_clearing_the_native_cells() {
+        use crate::memory::state::TlsWord::{ArenaBase, ArenaWatermark};
+        fn release_scratch() {
+            assert_eq!(ArenaWatermark.get(), 31);
+            assert_eq!(load_u64(ArenaBase.get(), 0), 17);
+        }
+        let base = allocate_block::<64, 64>(128).unwrap();
+        store_u64(base, 0, 17);
+        ArenaBase.set(base);
+        ArenaWatermark.set(31);
+        foreign_exit::<64>(Some(release_scratch));
+        assert_eq!(ArenaBase.get(), 0);
+        assert_eq!(ArenaWatermark.get(), 0);
+        // A second exit finds no arena and owes no cleanup.
+        foreign_exit::<64>(Some(|| panic!("arena already released")));
+    }
 
     #[test]
     fn arena_block_has_the_native_alignment_and_empty_tail() {
