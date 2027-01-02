@@ -1,0 +1,34 @@
+namespace probe;
+
+priv const MODE: u8 = 0u8
+
+@repr(u8) @derive(Copy)
+priv enum Tag { First, Second, Third }
+
+@c_fn("native_blood_tag")
+priv fn next_tag(tag: Tag) -> Tag {
+    if tag is .Second { .Third } else { .First }
+}
+
+shareable extern service Native {
+    fn tag(t: Tag, mut out: Tag, mode: u8) -> Tag = "native_tag";
+    @c_symbol("native_first") fn first() -> std.ffi.Ptr<u64>;
+    fn set(mut out: std.ffi.Ptr<u64>, mode: u8) = "native_set";
+    fn set_opt(mut out: Option<std.ffi.Ptr<u64>>, mode: u8) = "native_set_opt";
+    fn read(p: std.ffi.Ptr<u64>) -> u64 = "native_read_word";
+}
+
+pub fn main() -> u8 {
+    let code = Tag.First
+    let result = provide { Native } { Native.tag(.Second, mut code, MODE) }
+    let word = provide { Native } { Native.first() }
+    let opt: Option<std.ffi.Ptr<u64>> = .None
+    let (n, m) = provide { Native } {
+        Native.set(mut word, MODE)
+        Native.set_opt(mut opt, 0u8)
+        let before = match opt { .Some(p) => Native.read(p), .None => 0u64 }
+        Native.set_opt(mut opt, 1u8)
+        (Native.read(word), before)
+    }
+    if code is .Second && result is .Third && opt is .None && n == 47u64 && m == 47u64 { 47u8 } else { 1u8 }
+}

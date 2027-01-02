@@ -13,13 +13,20 @@ priv fn rust_bir_emit_c_export(mut out: str, mut work: RustBirWork, name: str, u
     let on = compiler.target_from_triple(target) ?? fail HostRefusal { text: "$site: unrecognized closed target $target" }
     if (f.target_mask.to_u64() & (1u64 << compiler.target_os_tag(on).to_u64())) == 0 { return }
     let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: C export requires checked physical layouts" }
-    let result = try rust_bir_c_export_thunk(mut out, mut data, name, u.row, f, on, symbol, site)
+    let result = try rust_bir_c_export_thunk(mut out, mut data, name, u, f, on, symbol, site)
     work.physical = .Some(move data)
     match move result { .Ok(_) => (), .Err(why) => fail why }
 }
 
-priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: str, row: u64, f: compiler.BirFunction, target: compiler.LlvmTarget, symbol: str, site: str) fails { HostRefusal } {
+/// A native export's synthesized ABI guard has blame for the callee but no source row.
+priv fn rust_bir_c_export_trap(u: RustBirUnit) -> str {
+    let boundary = RustBirUnit { row: u.row, label: u.label.clone(), blame: u.blame.clone(), source: .None }
+    rust_bir_trap(boundary, .None, .AssertionFailed)
+}
+
+priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: str, u: RustBirUnit, f: compiler.BirFunction, target: compiler.LlvmTarget, symbol: str, site: str) fails { HostRefusal } {
     let m = data.tables.module
+    let row = u.row
     // The compiler's signature classifier consumes just the parameter and return types.
     // Match its nominal IDs against the same interning table as the Rust frame.
     let params: Vec<compiler.BirParam> = [compiler.BirParam { ty: rust_bir_global_type(data, row, p.ty), ..p.clone() } for p in f.params]
@@ -31,12 +38,23 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
     let decl = ""
     let values = ""
     let incoming = ""
+    let checks = ""
     let marshal = false
     for i in 0..plan.params.len() {
         let value = "a$i"
         let ty = match plan.params[i] {
             .Scalar { scalar } => rust_bir_c_scalar(scalar, site)?
             .Bool => "bool"
+            .EnumTag { tag } => {
+                marshal = true
+                let gid = signature.params[i].ty
+                let word = rust_bir_c_enum_word(mut data, gid, tag.scalar, site)?
+                if word.variants != tag.variants { fail HostRefusal { text: "$site: contradictory C export enum count for parameter $i" } }
+                checks.push(rust_bir_c_enum_check(word, "a$i", rust_bir_c_export_trap(u)))
+                value = rust_bir_c_enum_from_word(word, "a$i")
+                if rust_bir_indirect(m.types[gid.to_u64()], f.params[i].convention) { value = "rt::Slot::with($value).ptr()" }
+                rust_bir_c_scalar(tag.scalar, site)?
+            }
             .StructVal { def, tag: .None } => {
                 marshal = true
                 let mirror = "CAbi_${row}_p$i"
@@ -60,6 +78,13 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
         .Scalar { scalar } => rust_bir_c_scalar(scalar, site)?
         .Bool => "bool"
         .Void => "()"
+        .EnumTag { scalar } => {
+            marshal = true
+            let _ = rust_bir_c_enum_word(mut data, ret_ty, scalar, site)?
+            let raw = rust_bir_c_scalar(scalar, site)?
+            result = "rt::read_field::<_, $raw>(&($result), 0)"
+            raw
+        }
         .StructVal { def } => {
             marshal = true
             let mirror = "CAbi_${row}_ret"
@@ -70,7 +95,7 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
         _ => fail HostRefusal { text: "$site: C export '$symbol' requires C ABI result marshalling" }
     }
     if marshal {
-        out.push("fn c_marshal_$row($decl) -> $ret { $result }\n")
+        out.push("fn c_marshal_$row($decl) -> $ret { $checks$result }\n")
         out.push("rt::export_c!(${rust_bir_quote(symbol)}, c_$row, ($decl), $ret, c_marshal_$row, ($incoming));\n\n")
     } else {
         out.push("rt::export_c!(${rust_bir_quote(symbol)}, c_$row, ($decl), $ret, $name, ($values));\n\n")

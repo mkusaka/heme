@@ -66,6 +66,11 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
     let values = ""
     let setup = ""
     let writeback = ""
+    let handle_outs = ""
+    let nullable_outs = ""
+    let null_checks = ""
+    let copy_checks = ""
+    let ret_checks = ""
     let validates = ""
     let restores = ""
     let strings: Vec<u64> = []
@@ -95,6 +100,10 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
             values.push("c_record_$i,")
             continue
         }
+        if sig.params[i] is .HandlePtr { nullable } {
+            rust_bir_c_handle_out(mut setup, mut decl, mut values, mut null_checks, mut handle_outs, mut nullable_outs, mut work, places, args[i], nullable, i, i < fixed)?
+            continue
+        }
         if sig.params[i] is .Handle { nullable } {
             let parts = rust_bir_c_handle_argument(mut work, places, args[i], nullable)?
             setup.push("let (c_handle_$i, c_present_$i) = $parts;\n")
@@ -114,9 +123,21 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
         }
         if sig.params[i] is .ScalarPtr { scalar, nullable: false } {
             let a = args[i]
-            let .ByPlace { place, .. } = a else { fail HostRefusal { text: "$site: CCall '${sig.symbol}' scalar pointer requires a place" } }
+            let .ByPlace { place, convention: .Inout } = a else { fail HostRefusal { text: "$site: CCall '${sig.symbol}' scalar pointer requires an inout place" } }
+            for p in place.projections {
+                if p is .UnionField { fail HostRefusal { text: "$site: C scalar pointer requires union-backed place freezing" } }
+            }
             let (ptr, ty) = rust_bir_place(places, place)?
             let raw = rust_bir_c_scalar(scalar, site)?
+            if types[ty.to_u64()] is .Enum && !compiler.is_float(scalar) {
+                let word = rust_bir_c_local_enum_word(mut work, places, ty, scalar)?
+                setup.push("let c_place_$i = $ptr.project::<$raw>(0); let mut c_word_$i = c_place_$i.read();\n")
+                if i < fixed { decl.push("a$i:*mut $raw,") }
+                values.push("&raw mut c_word_$i,")
+                copy_checks.push(rust_bir_c_enum_check(word, "c_word_$i", rust_bir_trap(u, inst.origin, .AssertionFailed)))
+                writeback.push("c_place_$i.write(c_word_$i);\n")
+                continue
+            }
             let put = match types[ty.to_u64()] {
                 .Bool => "c_word_$i != 0"
                 .Scalar { scalar: s } => "c_word_$i as ${rust_bir_c_scalar(s, site)?}"
@@ -133,9 +154,14 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
             _ => fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires non-scalar ABI marshalling for parameter $i" }
         }
         let (v, ty) = rust_bir_c_value(args[i], places)?
-        if !(types[ty.to_u64()] is .Scalar || types[ty.to_u64()] is .Bool) { fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires scalar ABI marshalling from an aggregate for parameter $i" } }
         let raw = rust_bir_c_scalar(sc, site)?
-        setup.push("let c_value_$i = $v as $raw;\n")
+        if types[ty.to_u64()] is .Enum && !compiler.is_float(sc) {
+            let _ = rust_bir_c_local_enum_word(mut work, places, ty, sc)?
+            setup.push("let c_value_$i = rt::read_field::<_, $raw>(&($v), 0);\n")
+        } else {
+            if !(types[ty.to_u64()] is .Scalar || types[ty.to_u64()] is .Bool) { fail HostRefusal { text: "$site: CCall '${sig.symbol}' requires scalar ABI marshalling from an aggregate for parameter $i" } }
+            setup.push("let c_value_$i = $v as $raw;\n")
+        }
         if i < fixed { decl.push("a$i:$raw,"); values.push("c_value_$i,") }
         else {
             let rt = if compiler.is_float(sc) && compiler.bit_width(sc) < 64 { "f64" }
@@ -163,6 +189,11 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
     let result = if record_result is .Some(gid) { "rt::read_field::<_, B2T$gid>(&value, 0)" }
     else if sig.ret is .Handle { nullable } { rust_bir_c_handle_reg(mut work, places, dst, nullable, "value.expose_provenance() as u64")? }
     else if sig.ret is .TargetInt { kind, signed } { rust_bir_c_target_integer_result(mut work, places, dst_id, kind, signed)? }
+    else if dst_ty is .Enum && sig.ret is .Int { scalar } {
+        let word = rust_bir_c_local_enum_word(mut work, places, dst_id, scalar)?
+        ret_checks.push(rust_bir_c_enum_check(word, "value", rust_bir_trap(u, inst.origin, .AssertionFailed)))
+        rust_bir_c_enum_from_word(word, "value")
+    }
     else { match dst_ty {
         .Unit if sig.ret is .Void => "()"
         .Bool if sig.ret is .Int => "value != 0"
@@ -183,6 +214,7 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
             let invalid = match dst_ty {
                 .Bool => "false"
                 .Scalar { scalar } => "-1i64 as ${rust_bir_c_scalar(scalar, site)?}"
+                .Enum if sig.ret is .Int => "{ let value = -1i64 as $ret; $result }"
                 _ => fail HostRefusal { text: "$site: C string NUL error needs a scalar result" }
             }
             rust_bir_host_set(mut out, dst, invalid)
@@ -199,15 +231,20 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
     out.push("let value = $call;\n")
     if sig.ret is .Handle { nullable: false } { out.push("if value.is_null() { $trap }\n") }
     if errno is .Some(e) { rust_bir_host_set(mut out, e, "if value < 0 { rt::ffi::errno() } else { 0 }") }
+    if ret_checks.len() != 0 {
+        if errno is .Some { out.push("if value >= 0 { $ret_checks }\n") }
+        else { out.push(ret_checks) }
+    }
     out.push(validates)
     for i in 0..strings.len() {
         let arg = strings[strings.len() - 1u64 - i]
         out.push("c_str_$arg.release();\n")
     }
     out.push(restores)
-    if writeback.len() != 0 {
-        if errno is .Some { out.push("if value >= 0 { $writeback }\n") }
-        else { out.push(writeback) }
+    let all_writes = "$null_checks$copy_checks$handle_outs$writeback$nullable_outs"
+    if all_writes.len() != 0 {
+        if errno is .Some { out.push("if value >= 0 { $all_writes }\n") }
+        else { out.push(all_writes) }
     }
     rust_bir_host_set(mut out, dst, result)
     if string_errno { out.push("}\n") }
