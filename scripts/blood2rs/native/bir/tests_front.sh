@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Exercise the Blood command from outside either source checkout. No facts reader.
 set -euo pipefail
-if (( $# != 4 )); then
-    echo 'usage: tests_front.sh BLOOD2RS OFFICIAL_BLOOD BIR_BUNDLE NEW_SCRATCH' >&2
+if (( $# != 4 )) && { (( $# != 6 )) || [[ $5 != --local-std ]]; }; then
+    echo 'usage: tests_front.sh BLOOD2RS OFFICIAL_BLOOD BIR_BUNDLE NEW_SCRATCH [--local-std PINNED_STD_SOURCE]' >&2
     exit 2
 fi
+local_std=
+if (( $# == 6 )); then local_std=$(realpath "$6"); fi
 here=$(cd "$(dirname "$0")" && pwd -P)
 source "$here/steps.sh"
 front=$(realpath "$1")
@@ -19,6 +21,15 @@ export BLOOD2RS_BIR_RT="${BLOOD2RS_BIR_RT:-$bundle/rt}"
 fixture="$here/tests/front_native"
 cp -R "$fixture" "$work/project with spaces"
 project="$work/project with spaces"
+if [[ -n $local_std ]]; then
+    # The test input uses a private local-std workspace. No original
+    # fixture source or package is written, and conversion must preserve
+    # even this test-only workspace manifest byte for byte.
+    export BLOOD_STD_STORE=0 BLOOD2RS_STD_STORE=0
+    cp -Rc "$local_std" "$project/std" 2>/dev/null || cp -R "$local_std" "$project/std"
+    printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > "$project/workspace.blood"
+fi
+cp "$project/workspace.blood" "$work/input-workspace.blood"
 mkdir "$work/clean" "$work/no-facts-tools"
 for tool in jq python python3 blood-facts blood-syntax; do
     printf '%s\n' '#!/bin/sh' 'printf "unexpected conversion helper: %s\n" "$0" >&2' 'exit 88' > "$work/no-facts-tools/$tool"
@@ -46,7 +57,9 @@ ref_rc=0 rs_rc=0
 diff -u "$work/ref.out" "$work/rs.out"
 diff -u "$work/ref.err" "$work/rs.err"
 [[ $ref_rc == 47 && $rs_rc == "$ref_rc" ]]
-diff -ru -x lib "$fixture" "$project"
+if [[ -n $local_std ]]; then diff -ru -x lib -x std -x workspace.blood "$fixture" "$project"
+else diff -ru -x lib "$fixture" "$project"; fi
+cmp "$work/input-workspace.blood" "$project/workspace.blood"
 staged="$work/cargo with spaces/.blood2rs/workspace"
 cmp "$project/workspace.blood" "$staged/workspace.blood"
 cmp "$project/package.lock" "$staged/package.lock"
