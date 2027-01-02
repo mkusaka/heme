@@ -3,7 +3,7 @@
 namespace heme_b2r_native
 
 priv fn lower_scalar_default_reference(mut s:State,owner:heme_b2r_wire.Decl,e:heme_b2r_wire.ExprRow,v:ClosedValue,ty:str) -> Option<str> {
-    if v.children.len()!=0 || (e.kind!="path" && e.kind!="field") || (ty!="String" && ty!="f32" && ty!="f64") {return .None}
+    if v.children.len()!=0 || (e.kind!="path" && e.kind!="field") || (ty!="String" && ty!="f32" && ty!="f64" && !integer(ty)) {return .None}
     let h=closed_target(s,owner,v.path ?? return .None,"const") ?? return .None
     let a=TargetAnchor{slot:0,name:h.caller.clone(),kind:h.kind.clone(),file:h.file.clone(),start:h.start,end:h.end}
     let index=lookup_anchored(s,h.caller,a,"const") ?? return .None

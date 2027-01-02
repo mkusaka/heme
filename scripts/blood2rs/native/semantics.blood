@@ -563,7 +563,7 @@ priv fn load_closed_reference_sources(source:heme_b2r_wire.SurfaceReport,src:str
     } else if e.kind=="construct" && e.children.len()==1 {
         load_closed_reference_sources(source,src,bias,mut ix,e.children[0],e.start,e.end,depth+1)
         for field in e.fields {load_closed_reference_sources(source,src,bias,mut ix,field.value,e.start,e.end,depth+1)}
-    } else if e.kind=="call" && e.children.len()!=0 {
+    } else if e.kind=="call" || e.kind=="list" || e.kind=="repeat" {
         for child in e.children {load_closed_reference_sources(source,src,bias,mut ix,child,e.start,e.end,depth+1)}
     }
 }
@@ -624,7 +624,7 @@ priv fn exact_scalar_const_access(doc:std.json.Value,source:heme_b2r_wire.Surfac
         if jstr(d,"file")!=source.file || jstr(d,"body")!="$who#cfg" || jstr(d,"kind")!="const" ||
            jnum(d,"start")!=.Some(h.start) || jnum(d,"end")!=.Some(h.end) ||
            jnum(d,"op_count")!=.Some(1u64) || jnum(d,"expression_count")!=.Some(1u64) ||
-           jnum(d,"missing_span_ops")!=.Some(0u64) || (ty!="str" && ty!="u64" && ty!="f32" && ty!="f64") || result!="" && result!=ty {return false}
+           jnum(d,"missing_span_ops")!=.Some(0u64) || (ty!="str" && !integer(ty) && ty!="f32" && ty!="f64") || result!="" && result!=ty {return false}
         result=ty.clone()
         if jstr(d,"phase")=="typed" {typed+=1u64}
         else if jstr(d,"phase")=="checked" {checked+=1u64}

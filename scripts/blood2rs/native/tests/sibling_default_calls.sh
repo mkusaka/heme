@@ -32,7 +32,7 @@ file_row() {
 }
 manifest() {
     jq -n --arg ws "$ws" --arg wd "$(printf %s "$rows" | shasum -a 256 | cut -d ' ' -f 1)" --arg fd "$(sha "$facts")" --arg sd "$(sha "$syntax")" \
-        --argjson probe "$(file_row "${rel[0]}" "$1")" --argjson provider "$(file_row "${rel[1]}" "$work/sibling_default_provider.blood.facts.json")" \
+        --argjson probe "$(file_row "${rel[0]}" "$1")" --argjson provider "$(file_row "${rel[1]}" "${3:-$work/sibling_default_provider.blood.facts.json}")" \
         '{version:1,workspace_root:$ws,workspace_sha256:$wd,exporter_sha256:$fd,semantic_exporter_sha256:$fd,syntax_exporter_sha256:$sd,files:[$probe,$provider]}' > "$2"
 }
 original=$work/sibling_default_probe.blood.facts.json
@@ -49,3 +49,11 @@ if (cd "$ws" && "$converter" --manifest "$work/contradiction.manifest.json" "$wo
 fi
 grep 'field default requires' "$work/refused.stderr"
 test ! -e "$work/refused.rs"
+jq -c '(.expressions[] | select(.caller=="sibling_default_probe.MARK" and .kind=="literal") | .literal_bits) += 1' "$work/sibling_default_provider.blood.facts.json" > "$work/wrong-width-value.json"
+manifest "$original" "$work/wrong-width-value.manifest.json" "$work/wrong-width-value.json"
+if (cd "$ws" && "$converter" --manifest "$work/wrong-width-value.manifest.json" "$work/wrong-width-value.rs" "$root") 2> "$work/wrong-width-value.stderr"; then
+    echo 'accepted a narrow integer whose checked value differed from the source' >&2
+    exit 1
+fi
+grep 'field default requires' "$work/wrong-width-value.stderr"
+test ! -e "$work/wrong-width-value.rs"

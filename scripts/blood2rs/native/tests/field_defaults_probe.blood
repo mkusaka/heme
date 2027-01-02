@@ -28,6 +28,18 @@ pub struct View {
 
 pub fn view() -> View { View {} }
 
+pub struct Entries {
+    views: Vec<View> = [View { options: Options { style: Style.Named { title: "list", level: Level.High } } }],
+}
+
+pub fn entries() -> Entries { Entries {} }
+
+test "closed list elements can contain checked aggregates" {
+    let value = entries()
+    assert value.views[0].options.size == 8u64
+    assert value.views[0].options.style is Style.Named { title: "list", level: Level.High }
+}
+
 test "record aggregate defaults agree with the provider's omitted literal" {
     let v = view()
     assert v.options.size == 8u64

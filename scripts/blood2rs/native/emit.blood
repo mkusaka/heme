@@ -2306,6 +2306,10 @@ priv fn checked_constant_field_default(mut s:State,owner:heme_b2r_wire.Decl,f:he
     if target.kind!="const" || target.slots.len()!=1 {return .None}
     let same_scope=lookup_exact(s,target.name)
     let i=if same_scope is .Some(id) {id}else{
+        if ty!="u64" && integer(ty) {
+            // Non-u64 scalar initializers use the full typed literal proof.
+            return checked_closed_field_value(mut s,owner,f,ty,"")
+        }
         if ty!="u64" || owner.kind!="struct" || e.kind!="path" ||
             !checked_scalar_const_source(s.semantics,owner.origin_file,e.start,e.end,e.name) {
             return bad(mut s,e.start,e.end,"sibling const default requires exact physical u64 source path")

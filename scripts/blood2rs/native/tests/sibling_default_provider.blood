@@ -1,3 +1,5 @@
 namespace sibling_default_probe
 
+priv const MARK: u8 = 6
+
 priv fn measured(width: u64) -> u64 { width + 7u64 }

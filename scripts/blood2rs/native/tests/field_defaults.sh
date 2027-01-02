@@ -18,11 +18,11 @@ cp "$here/field_defaults_probe.blood" "$ws/$rel"
 "$heavy" "$facts" "$ws" "$scratch/db" --batch "$rel" > "$scratch/raw.jsonl"
 jq -ce 'select(.kind=="facts").report' "$scratch/raw.jsonl" > "$scratch/facts.json"
 "$heavy" "$syntax" "$ws/$rel" "$rel" > "$scratch/syntax.json"
-roots=(defaults_probe.record defaults_probe.message defaults_probe.literal_defaults defaults_probe.tagged defaults_probe.panel defaults_probe.view)
+roots=(defaults_probe.record defaults_probe.message defaults_probe.literal_defaults defaults_probe.tagged defaults_probe.panel defaults_probe.view defaults_probe.entries)
 "$converter" "$ws/$rel" "$scratch/syntax.json" "$scratch/facts.json" "$scratch/generated.rs" "${roots[@]}"
 "$heavy" rustc --edition=2024 --crate-name defaults_probe --crate-type=lib "$scratch/generated.rs" -o "$scratch/libdefaults_probe.rlib"
 cat > "$scratch/verify.rs" <<'EOF'
-use defaults_probe::{Record, Message, Level, Tagged, record, message, literal_defaults, tagged, panel, Style, view};
+use defaults_probe::{Record, Message, Level, Tagged, record, message, literal_defaults, tagged, panel, Style, view, entries};
 fn main() {
     assert!(matches!(record(), Record { number: 41 }));
     assert!(matches!(message(), Message::Data { label, enabled: true, size: 3 } if label == "data"));
@@ -35,6 +35,7 @@ fn main() {
     let options = view().options;
     assert_eq!(options.size, 8);
     assert!(matches!(options.style, Style::Named { title, level: Level::Low } if title == "main"));
+    assert_eq!(entries().views[0].options.size, 8);
 }
 EOF
 "$heavy" rustc --edition=2024 --extern "defaults_probe=$scratch/libdefaults_probe.rlib" "$scratch/verify.rs" -o "$scratch/verify"
@@ -60,3 +61,4 @@ refuse wrong_tag '(.contracts[] | select(.caller=="defaults_probe.Tagged") | .va
 refuse wrong_payload_order '(.contracts[] | select(.caller=="defaults_probe.Panel") | .values[] | select(.kind=="make_enum" and (.children | length)==2) | .children) |= reverse' 'field default requires'
 refuse unexpected_omission '(.contracts[] | select(.caller=="defaults_probe.Panel") | .values[] | select(.kind=="make_enum" and (.children | length)==2) | .used_default) = true' 'field default requires'
 refuse copied_omission_conflict '(.contracts[] | select(.caller=="defaults_probe.View") | .values[] | select(.kind=="int" or .kind=="typed") | .bits) += 1' 'field default requires'
+refuse nested_list_variant_conflict '(.contracts[] | select(.caller=="defaults_probe.Entries") | .values[] | select(.kind=="make_enum" and (.children | length)==0) | .number) = 0' 'field default requires'
