@@ -44,6 +44,7 @@ pub enum ColorDepth {
 pub mod bytes;
 pub mod bytes_;
 mod bytes_more;
+pub mod heap_slot;
 pub mod intrinsics;
 #[cfg(test)]
 mod legacy_tests;
@@ -104,6 +105,8 @@ mod flags;
 mod held;
 pub mod host;
 pub mod mmap;
+mod order;
+pub use order::BloodOrd;
 pub(crate) mod raw;
 pub mod service;
 mod shared_rw;
@@ -133,8 +136,10 @@ pub mod text;
 mod threads;
 pub use threads::{pool, tasks};
 pub mod trap;
+pub mod vector_storage;
 pub use hot::{BoxClaim, BoxKey, BoxLease, BoxTicket};
 pub mod json;
+mod json_small_int;
 #[allow(
     clippy::style,
     clippy::complexity,

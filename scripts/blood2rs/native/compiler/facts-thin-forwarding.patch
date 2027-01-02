@@ -1,0 +1,80 @@
+--- a/compiler/drive/semantic_effects.blood
++++ b/compiler/drive/semantic_effects.blood
+@@ -105,6 +105,8 @@
+     priv ops: u64
+     priv nested_table_count: u64
+     priv nested_capture_facts_count: u64
++    /// A complete structural forwarding proof, not a nested Access assertion.
++    priv scalar_forward_slot: Option<u64> = .None
+     /// Every direct Call op in this actual table body, including generated
+     /// wrapper calls for which source coordinates are unavailable.
+     priv calls: Vec<EffectNestedCall> = []
+@@ -260,7 +262,60 @@
+             captures: [EffectSplicedCapture { place: blood.Ordinal.index(c.place), facts_index: c.facts, row: c.row } for c in sc.captures]
+             forwarded_caps: sc.forwarded_caps
+         })
++    }
++}
++
++/// A scalar wrapper has no ownership-dependent actions. Verify the entire
++/// block executes one direct parameter load per argument, a monomorphic
++/// slot call with those results in order, and a direct return of its result.
++priv fn effect_scalar_value(g: blood.cfg.Cfg, ty: blood.TyId) -> bool {
++    let i = blood.Ordinal.index(ty)
++    i < g.types.nodes.len() && (g.types.nodes[i] is .Unit | .Bool | .Int | .Float)
++}
++
++priv fn effect_scalar_forward_slot(cl: blood.cfg.CfgClosure) -> Option<u64> {
++    let g = cl.body
++    let n = cl.params.len()
++    if cl.captures.len() != 0 || cl.capture_modes.len() != 0 || cl.inline is .Some || !(cl.adapter is .None) ||
++       g.closures.rows.len() != 0 || g.capture_facts.len() != 0 || g.spliced_calls.len() != 0 ||
++       cl.ret != g.header.ret ||
++       g.header.needs.len() != 0 || g.header.fails.len() != 0 || g.header.from.len() != 0 ||
++       !(g.header.adapter is .None) || g.header.publish_local is .Some || !effect_scalar_value(g, cl.ret) ||
++       g.blocks.rows.len() != 1 || g.ops.rows.len() != n + 1 { return .None }
++    let block = g.blocks.rows[0]
++    if block.ops.len() != n + 1 { return .None }
++    let call_id = blood.Ordinal.index(block.ops[n])
++    if call_id >= g.ops.rows.len() { return .None }
++    let .Call { dst, callee, args, type_args, evidence, conventions } = g.ops.rows[call_id] else { return .None }
++    let .Slot { slot } = callee else { return .None }
++    let .Return { value } = block.term else { return .None }
++    if value != dst || blood.Ordinal.index(dst) >= g.temps.rows.len() || g.temp_ty(dst) != cl.ret ||
++       args.len() != n || conventions.len() != n || type_args.len() != 0 || evidence.len() != 0 { return .None }
++    let ops = Set.new<u64>()
++    let temps = Set.new<u64>()
++    let formals = Set.new<u64>()
++    let _ = ops.insert(call_id)
++    let _ = temps.insert(blood.Ordinal.index(dst))
++    for i in 0..n {
++        let local = cl.params[i]
++        let op = blood.Ordinal.index(block.ops[i])
++        let local_id = blood.Ordinal.index(local)
++        // Lifted wrappers can share the owner's local-id arena. Only the
++        // actual formal ids are read; other locals are never legal inputs.
++        if local_id >= g.locals.rows.len() || !formals.insert(local_id) || op >= g.ops.rows.len() || !ops.insert(op) { return .None }
++        let loc = g.locals.rows[local_id]
++        if conventions[i] != loc.binder || loc.binder != .View && loc.binder != .Move || !effect_scalar_value(g, loc.ty) { return .None }
++        let .Read { dst: output, site } = g.ops.rows[op] else { return .None }
++        let .Temp { temp } = args[i] else { return .None }
++        if temp != output || blood.Ordinal.index(temp) >= g.temps.rows.len() || g.temp_ty(temp) != loc.ty ||
++           !temps.insert(blood.Ordinal.index(temp)) || blood.Ordinal.index(site) >= g.uses.rows.len() { return .None }
++        let use = g.use_site(site)
++        if use.op != block.ops[i] || use.how is .Mut || blood.Ordinal.index(use.place) >= g.places.rows.len() { return .None }
++        let place = g.place(use.place)
++        let .Local { local: origin } = place.root else { return .None }
++        if origin != local || place.ty != loc.ty || place.steps.len() != 0 { return .None }
+     }
++    .Some(slot.to_u64())
+ }
+
+ priv fn effect_closure_graph(mut cs: blood.query.QuerySession, mut cache: QueryDiagNameCache,
+@@ -292,6 +347,7 @@
+         inline: cl.inline is .Some
+         blocks: g.blocks.rows.len(), ops: g.ops.rows.len()
+         nested_table_count: g.closures.rows.len(), nested_capture_facts_count: g.capture_facts.len()
++        scalar_forward_slot: effect_scalar_forward_slot(cl)
+         calls: move calls
+     })
+     effect_terms(g, names, ctx, origin, mut report)

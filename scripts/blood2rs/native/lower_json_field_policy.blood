@@ -1,0 +1,115 @@
+/// A narrow field policy projection: a physical std.Json(omit_empty: bool)
+/// and the same resolved attribute on the checked nominal field. Do not
+/// infer a policy from the presence of an attribute, or from its name alone.
+namespace heme_b2r_native
+
+pub struct CheckedBoolFieldAttribute {pub digest:str,pub owner:HeaderPath,pub key:str,pub value:bool}
+
+priv fn checked_bool_field_attribute(row:std.json.Value,digest:Option<str>) -> Option<CheckedBoolFieldAttribute> {
+    let hash=digest ?? return .None
+    let owner=decode_header_path(row.get_view("owner") ?? return .None) ?? return .None
+    let key=jtext(row,"key") ?? return .None
+    if jtext(row,"digest")!=.Some(hash.clone()) || owner.kind!="trait" || owner.slots.len()!=1 || key=="" {return .None}
+    .Some(CheckedBoolFieldAttribute{digest:hash.clone(),owner,key,value:header_bool(row,"value") ?? return .None})
+}
+
+priv fn physical_omit_empty(text:str) -> Option<bool> {
+    let raw=std.text.trim(text).clone()
+    if !raw.starts_with("@std.Json") {return .None}
+    let args=std.text.trim(raw[9..raw.len()]).clone()
+    if !args.starts_with("(") || !args.ends_with(")") {return .None}
+    let kv=std.text.split(args[1..args.len()-1].clone(),":")
+    if kv.len()!=2 || std.text.trim(kv[0])!="omit_empty" {return .None}
+    match std.text.trim(kv[1]) {"true"=>.Some(true),"false"=>.Some(false),_=>.None}
+}
+
+priv fn physical_json_record_policies(source:heme_b2r_wire.SurfaceReport,d:heme_b2r_wire.Decl,src:str) -> Option<Vec<Option<bool>>> {
+    if d.kind!="struct" || d.attrs!=["derive"] || !d.derives.contains("std.Json") || d.generic_count!=0 ||
+       !(physical_flat_layout_attributes(d,src) is .Some(args) && args.len()==0) {return .None}
+    let count=0u64
+    for i in d.head..d.end {if src.byte(i)=='@' {count+=1}}
+    let seen=0u64
+    let policies:Vec<Option<bool>>=[]
+    for f in d.fields {
+        let vis=f.vis_span ?? return .None
+        let t=source.types[f.ty]
+        if vis.start<f.start || vis.end>t.start || t.start>=t.end || t.end>f.end || t.kind!="path" ||
+           t.children.len()!=0 || src[t.start..t.end]!=t.name {return .None}
+        let policy:Option<bool>=.None
+        if f.has_attrs {
+            let value=physical_omit_empty(src[f.start..vis.start]) ?? return .None
+            policy=.Some(value)
+            seen+=1
+        } else if vis.start!=f.start {return .None}
+        policies.push(policy)
+        let prefix=std.text.trim(src[vis.end..t.start]).clone()
+        if !prefix.ends_with(":") || std.text.trim(prefix[0..prefix.len()-1])!=f.name {return .None}
+        if f.default_value is .Some(id) {
+            let lit=source.expressions[id]
+            if lit.kind!="lit" || lit.start<t.end || lit.start>=lit.end || lit.end>f.end || src[lit.start..lit.end]!=lit.text ||
+               std.text.trim(src[t.end..lit.start])!="=" || std.text.trim(src[lit.end..f.end])!="" {return .None}
+        } else if std.text.trim(src[t.end..f.end])!="" {return .None}
+    }
+    if count!=seen {return .None}
+    .Some(policies)
+}
+
+priv fn checked_json_record_policies(s:State,d:heme_b2r_wire.Decl) -> Option<Vec<bool>> {
+    let physical=d.written_json_policies ?? return .None
+    let h=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end) ?? return .None
+    if physical.len()!=d.fields.len() || h.fields.len()!=physical.len() {return .None}
+    let bools:Vec<bool>=[]
+    for i in 0..physical.len() {
+        let v=h.fields[i]
+        let f=d.fields[i]
+        if v.name!=f.name || v.private_field!=f.private_field || !contract_type_matches(s,f.ty,v.ty,0) {return .None}
+        if physical[i] is .Some(written) {
+            let fact=v.bool_attribute ?? return .None
+            if !f.has_attrs || v.attrs_digest!=.Some(fact.digest.clone()) || fact.key!="omit_empty" || fact.value!=written ||
+               fact.owner.name!="std.Json" || fact.owner.kind!="trait" || (written && v.ty!="str") {return .None}
+            let provider=closed_target(s,d,fact.owner,"trait") ?? return .None
+            if provider.file!="std/json.blood" || provider.caller!="std.Json" {return .None}
+            bools.push(written)
+        } else {
+            if f.has_attrs || v.attrs_digest is .Some(_) || v.bool_attribute is .Some(_) {return .None}
+            bools.push(false)
+        }
+    }
+    .Some(bools)
+}
+
+priv fn admitted_json_field_default(s:State,d:heme_b2r_wire.Decl,f:heme_b2r_wire.Field) -> bool {
+    if checked_json_record_policies(s,d) is .None {return false}
+    d.fields.any(|own| own.has_attrs && own.name==f.name && own.ty==f.ty && own.start==f.start && own.end==f.end && own.default_value==f.default_value)
+}
+
+/// Use the deriver's conditional writer: only the prefix before the first
+/// guaranteed field needs the cursor saved immediately after the opening.
+priv fn emit_json_record_writer(fields:Vec<PlainJsonField>) -> str {
+    let out=""
+    let conditional=fields.any(|f| f.omit_empty)
+    let guaranteed=false
+    if conditional {
+        out.push("    ::heme_rt::json::put(out, at, \"{\");\n")
+        if fields.len()>1 && fields[0].omit_empty {out.push("    let after_open = *at;\n")}
+    }
+    for i in 0..fields.len() {
+        let f=fields[i]
+        let member="::heme_rt::Json::to_json(&self.${f.name}, out, at);"
+        let key="\"${f.wire}\":"
+        let stmt=""
+        if !conditional {
+            let prefixed=quoted(if i==0 {"{$key"}else{",$key"})
+            stmt.push("::heme_rt::json::put(out, at, $prefixed); $member")
+        } else if i==0 || guaranteed {
+            let prefixed=quoted(if i==0 {key.clone()}else{",$key"})
+            stmt.push("::heme_rt::json::put(out, at, $prefixed); $member")
+        } else {
+            stmt.push("if *at > after_open { ::heme_rt::json::put(out, at, ${quoted(",$key")}); } else { ::heme_rt::json::put(out, at, ${quoted(key)}); } $member")
+        }
+        if f.omit_empty {out.push("    if !self.${f.name}.is_empty() { $stmt }\n")}
+        else {out.push("    $stmt\n");guaranteed=true}
+    }
+    out.push("    ::heme_rt::json::put(out, at, \"}\");\n}\n")
+    out
+}

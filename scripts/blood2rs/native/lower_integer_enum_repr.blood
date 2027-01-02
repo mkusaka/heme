@@ -1,0 +1,76 @@
+/// Fixed-width fieldless enum representations. The checked Contract supplies
+/// the tag type and declaration order; the authenticated Surface source must
+/// independently show the same attribute and only consecutive unit variants.
+namespace heme_b2r_native
+
+priv fn enum_repr_tag_width(tag:str) -> Option<u64> {
+    if !integer(tag) {return .None}
+    c_scalar_width(tag)
+}
+
+priv fn physical_integer_enum_repr(d:heme_b2r_wire.Decl,src:str) -> Option<str> {
+    if d.kind!="enum" || d.generic_count!=0 || d.variants.len()==0 {return .None}
+    let args=physical_repr_arguments(d,src) ?? return .None
+    if args.len()!=1 || enum_repr_tag_width(args[0]) is .None {return .None}
+    let pos=d.name_end ?? return .None
+    if pos<d.head || pos>=d.end || !valid_boundary(src,pos) {return .None}
+    while pos<d.end && repr_space(src.byte(pos)) {pos+=1}
+    if pos==d.end || src.byte(pos)!='{' {return .None}
+    pos+=1
+    for v in d.variants {
+        if v.fields.len()!=0 || v.has_attrs || v.private_variant || v.start<pos || v.end>d.end || v.start>=v.end ||
+           !valid_boundary(src,v.start) || !valid_boundary(src,v.end) {return .None}
+        for i in pos..v.start {if !repr_space(src.byte(i)) && src.byte(i)!=',' {return .None}}
+        if src[v.start..v.end]!=v.name {return .None}
+        pos=v.end
+    }
+    while pos<d.end && (repr_space(src.byte(pos)) || src.byte(pos)==',') {pos+=1}
+    if pos+1!=d.end || src.byte(pos)!='}' {return .None}
+    .Some(args[0].clone())
+}
+
+priv fn int_enum_contract_tag(row:std.json.Value) -> Option<str> {
+    if jstr(row,"kind")!="enum" || jstr(row,"repr")!="int" || jnum(row,"align")!=.Some(0u64) ||
+       !((row.get_view("interior_mut") ?? return .None) is .Null) || jnum(row,"id_hi") is .None || jnum(row,"id_lo") is .None {return .None}
+    let tag=jtext(row,"repr_tag") ?? return .None
+    let _=enum_repr_tag_width(tag) ?? return .None
+    .Some(tag)
+}
+
+priv struct IntegerEnumLayout {pub attr:str="",pub assertions:str=""}
+
+priv fn bad_integer_enum_repr(mut s:State,start:u64,end:u64,reason:str) -> Option<IntegerEnumLayout> {
+    let _=bad(mut s,start,end,reason)
+    .None
+}
+
+priv fn lower_integer_enum_repr(mut s:State,d:heme_b2r_wire.Decl,name:str) -> Option<IntegerEnumLayout> {
+    let h=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end)
+    if !d.attrs.contains("repr") {
+        if h is .Some(header) && header.repr is .Some(repr) && repr!="default" {
+            return bad_integer_enum_repr(mut s,d.start,d.end,"enum representation is missing from the source projection")
+        }
+        return .Some(IntegerEnumLayout{})
+    }
+    let checked=h ?? return bad_integer_enum_repr(mut s,d.start,d.end,"integer enum representation requires an exact nominal Contract")
+    let tag=d.written_integer_enum_repr ?? return bad_integer_enum_repr(mut s,d.start,d.end,"enum representation is not an explicit fixed-width tag over consecutive unit variants")
+    let width=enum_repr_tag_width(tag) ?? return .None
+    if checked.kind!="enum" || checked.int_enum_tag!=.Some(tag.clone()) || checked.fields.len()!=0 || checked.variants.len()!=d.variants.len() {
+        return bad_integer_enum_repr(mut s,d.start,d.end,"enum representation disagrees with its checked tag or variant count")
+    }
+    let body="\nconst _: () = {\n"
+    body.push("assert!(::std::mem::size_of::<$name>() == ::std::mem::size_of::<$tag>());\n")
+    body.push("assert!(::std::mem::align_of::<$name>() == ::std::mem::align_of::<$tag>());\n")
+    for i in 0..d.variants.len() {
+        let v=d.variants[i]
+        let fact=checked.variants[i]
+        let usable_bits=width*8-(if tag.starts_with("i") {1u64}else{0u64})
+        if v.name!=fact.name || fact.private_variant || fact.fields.len()!=0 || (usable_bits<64 && i>=(1u64<<usable_bits)) {
+            return bad_integer_enum_repr(mut s,v.start,v.end,"enum variant disagrees with its checked ordinal or tag range")
+        }
+        let variant=ident(v.name) ?? return .None
+        body.push("assert!($name::$variant as $tag == $i);\n")
+    }
+    body.push("};\n")
+    .Some(IntegerEnumLayout{attr:"#[repr($tag)]\n",assertions:body})
+}

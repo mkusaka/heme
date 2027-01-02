@@ -1,0 +1,12 @@
+/// The compiler may resolve an unqualified closed call to a private
+/// namespace sibling. Only the actual Contract slot and source anchor can
+/// identify that provider; ordinary name lookup cannot select it by itself.
+namespace heme_b2r_native
+
+priv fn checked_sibling_default_call(s:State,owner:heme_b2r_wire.Decl,e:heme_b2r_wire.ExprRow,written:str,d:heme_b2r_wire.Decl) -> bool {
+    if e.kind!="call" || e.children.len()==0 || d.kind!="fn" || !d.private_item || d.origin_file==owner.origin_file ||
+       d.ns!=owner.ns || d.name!=written || lookup_source(s,written) is .Some(_) {return false}
+    let callee=s.source.expressions[e.children[0]]
+    callee.kind=="path" && callee.name==written && callee.start==e.start && callee.end<e.end &&
+        checked_scalar_const_source(s.semantics,owner.origin_file,callee.start,callee.end,written)
+}

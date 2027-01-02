@@ -1,4 +1,4 @@
-/// Restricted by-value C records. The compiler's nominal Contract supplies
+/// Restricted C record storage. The compiler's nominal Contract supplies
 /// the ABI metadata; a parser attribute name on its own conveys no authority.
 namespace heme_b2r_native
 
@@ -6,24 +6,34 @@ pub struct CRecordContract {
     pub nopad:bool
     pub copy:bool
     pub private_binding:bool
-    pub types:Vec<str>
+    pub types:Vec<CLayoutType>
+    pub layout:Option<CRecordLayoutProof>=.None
 }
 
+pub struct CRecordEmission {pub assertions:str,pub vector_fields:Vec<str>}
+
 /// Pinned Contract Types wire: a Pack vector of interned TyNode rows.
-/// Only the fixed-width Int/Float tags are recognized here. The vector
-/// count is at most ten, hence its varint fits exactly one byte.
-priv fn c_record_type_table(row:std.json.Value) -> Option<Vec<str>> {
+/// Only fixed-width numbers, short vectors and nonempty arrays are recognized.
+/// The vector count is at most ten and therefore fits exactly one byte.
+priv fn c_record_type_table(row:std.json.Value) -> Option<Vec<CLayoutType>> {
     let count=jnum(row,"type_count") ?? return .None
     let packed=jstr(row,"types_hex")
-    if count==0 || count>10 || packed.len()>62 || !std.enc.is_lower_hex(packed) {return .None}
+    if count==0 || count>10 || packed.len()>142 || !std.enc.is_lower_hex(packed) {return .None}
     let bytes=(try std.enc.hex_decode_vec(packed)).ok() ?? return .None
     if bytes.len()==0 || bytes[0].to_u64()!=count || std.enc.hex_32(std.crypto.sha256(bytes.view_of()))!=jstr(row,"types_sha256") {return .None}
-    let types:Vec<str>=[]
+    let types:Vec<CLayoutType>=[]
     let at=1u64
     for _ in 0..count {
         if at>=bytes.len() {return .None}
         let tag=bytes[at]
         at+=1
+        if tag==9u8 || tag==11u8 {
+            let item=if tag==9u8 {c_layout_array(bytes,mut at,types)}else{c_layout_simd(bytes,mut at,types)}
+            let item=item ?? return .None
+            if types.any(|t| t.spell==item.spell) {return .None}
+            types.push(item)
+            continue
+        }
         let lane=if tag==3u8 {
             if at+1>=bytes.len() || bytes[at]>1u8 {return .None}
             let base=if bytes[at]==0u8 {"u"}else{"i"}
@@ -36,8 +46,11 @@ priv fn c_record_type_table(row:std.json.Value) -> Option<Vec<str>> {
             at+=1
             "f$bits"
         }else{return .None}
-        if c_scalar_width(lane) is .None || types.any(|t| t==lane) {return .None}
-        types.push(lane)
+        // f16 is only admitted as a lane. Bare f16 fields are rejected by
+        // the independent Surface check for C record field types.
+        let width=if lane=="f16" {2u64}else{c_scalar_width(lane) ?? return .None}
+        if types.any(|t| t.spell==lane) {return .None}
+        types.push(CLayoutType{spell:lane,size:width,align:width})
     }
     if at!=bytes.len() {return .None}
     .Some(types)
@@ -49,42 +62,32 @@ pub fn c_record_contract(row:std.json.Value) -> Option<CRecordContract> {
        jnum(row,"id_hi") is .None || jnum(row,"id_lo") is .None {return .None}
     let ownership=jstr(row,"ownership")
     if ownership!="copy" && ownership!="affine" {return .None}
+    let layout:Option<CRecordLayoutProof>=.None
+    if row.get_view("abi_layout") is .Some(proof) && !(proof is .Null) {
+        layout=.Some(c_record_layout_proof(proof) ?? return .None)
+    }
     .Some(CRecordContract{copy:ownership=="copy",nopad:(row.get_view("nopad") ?? return .None).as_bool() ?? return .None,
-        private_binding:(row.get_view("private_binding") ?? return .None).as_bool() ?? return .None,types:c_record_type_table(row) ?? return .None})
+        private_binding:(row.get_view("private_binding") ?? return .None).as_bool() ?? return .None,types:c_record_type_table(row) ?? return .None,layout})
 }
 
 /// Older Surface reports retain attribute keys, not argument values. Bind
 /// this narrow spelling to source bytes rather than trusting the name alone.
 /// Refuse spellings with comments or nested/ambiguous attribute metadata.
 pub fn physical_c_record(source:heme_b2r_wire.SurfaceReport,d:heme_b2r_wire.Decl,src:str) -> Option<bool> {
-    if d.kind!="struct" || d.visibility=="" || d.head<=d.start || d.head>d.end ||
-       d.attrs.filter(|a| a=="repr").len()!=1 {return .None}
-    let compact=""
-    let markers=0u64
-    for i in d.start..d.head {if src.byte(i)==64u8 {markers+=1}}
-    if markers!=d.attrs.len() {return .None}
-    let prefix=src[d.start..d.head]
-    let found=false
-    for i in 0..prefix.len() {
-        if !valid_boundary(prefix,i) || !prefix[i..prefix.len()].starts_with("@repr") {continue}
-        if found {return .None}
-        found=true
-        let closed=false
-        for j in i+5u64..prefix.len() {
-            let b=prefix.byte(j)
-            if b==41u8 {closed=true;break}
-            if b==32u8 || b==9u8 || b==10u8 || b==13u8 {continue}
-            if !(b>=65u8 && b<=90u8 || b>=97u8 && b<=122u8 || b==40u8 || b==44u8) {return .None}
-            compact.push(prefix[j..j+1u64])
-        }
-        if !closed {return .None}
-    }
-    if !found || compact!="(C" && compact!="(C,nopad" {return .None}
+    if d.kind!="struct" || d.visibility=="" {return .None}
+    let args=physical_repr_arguments(d,src) ?? return .None
+    let nopad=args==["C","nopad"]
+    if !nopad && args!=["C"] {return .None}
+    // Legacy projections can omit nested attribute arguments. Do not allow
+    // a missing field attribute receipt to silently change the layout.
+    for i in d.head..d.end {if src.byte(i)=='@' {return .None}}
     for f in d.fields {
         let t=source.types[f.ty]
-        if t.kind!="path" || t.children.len()!=0 || t.start<f.start || t.end>f.end || t.start>=t.end || src[t.start..t.end]!=t.name {return .None}
+        if t.start<f.start || t.end>f.end || t.start>=t.end || !valid_boundary(src,t.start) || !valid_boundary(src,t.end) {return .None}
+        let ty=surface_c_layout_type(source.types,f.ty,0) ?? return .None
+        if c_layout_compact(src[t.start..t.end].clone())!=c_layout_compact(ty) {return .None}
     }
-    .Some(compact=="(C,nopad")
+    .Some(nopad)
 }
 
 priv fn c_scalar_width(ty:str) -> Option<u64> {
@@ -97,11 +100,12 @@ priv fn c_scalar_width(ty:str) -> Option<u64> {
     }
 }
 
-/// Compute the natural fixed-width C layout (macOS arm64). Rust assertions
-/// ensure that another target cannot silently use this layout if it differs.
-/// No bool, handles, addresses, aggregates, field alignment overrides or
-/// uninitialized/defaulted fields are authorized by this rule.
-pub fn c_record_assertions(d:heme_b2r_wire.Decl,types:Vec<heme_b2r_wire.TypeRow>,h:NominalHeader,rust_name:str,rust_fields:Vec<str>) -> Option<str> {
+/// Compute the natural fixed-width C storage layout. Vector carriers also
+/// require the compiler's actual macOS arm64 layout plan. Rust assertions
+/// ensure that another target cannot silently use a different layout.
+/// No bool, handles, addresses, nested records, field alignment overrides
+/// or defaulted fields are authorized by this rule.
+pub fn c_record_assertions(d:heme_b2r_wire.Decl,types:Vec<heme_b2r_wire.TypeRow>,h:NominalHeader,rust_name:str,rust_fields:Vec<str>) -> Option<CRecordEmission> {
     let c=h.c_repr ?? return .None
     if d.written_c_nopad!=.Some(c.nopad) || c.private_binding!=d.private_item ||
        c.copy!=d.derives.any(|a| a=="Copy" || a=="std.Copy") || h.kind!="struct" ||
@@ -109,27 +113,42 @@ pub fn c_record_assertions(d:heme_b2r_wire.Decl,types:Vec<heme_b2r_wire.TypeRow>
     let code="\nconst _: () = {\n"
     let offset=0u64
     let alignment=1u64
+    let offsets:Vec<u64>=[]
+    let holes=0u64
+    let fields:Vec<str>=[]
+    let has_vector=false
     let used=Set.new<u64>()
     for i in 0..d.fields.len() {
         let f=d.fields[i]
         let w=h.fields[i]
-        let ty=types[f.ty].name
+        let ty=surface_c_layout_type(types,f.ty,0) ?? return .None
         let id=w.abi_type_id ?? return .None
-        if f.name!=w.name || ty!=w.ty || id>=c.types.len() || c.types[id]!=ty || f.private_field!=w.private_field ||
+        if f.name!=w.name || ty!=w.ty || id>=c.types.len() || c.types[id].spell!=ty || f.private_field!=w.private_field ||
            f.has_attrs || f.default_value is .Some(_) || w.default_value is .Some(_) {return .None}
-        let _=used.insert(id)
-        let width=c_scalar_width(ty) ?? return .None
-        let pad=(width-offset%width)%width
-        if c.nopad && pad!=0 {return .None}
+        c_layout_mark_used(c.types,mut used,id)
+        let t=c.types[id]
+        let pad=(t.align-offset%t.align)%t.align
+        if c.nopad && pad!=0 || offset>0x7fffffffffffffffu64-pad || t.size>0x7fffffffffffffffu64-offset-pad {return .None}
         offset+=pad
+        holes+=pad
+        offsets.push(offset)
+        fields.push(t.vector_rust.clone() ?? t.spell.clone())
+        if t.vector_rust is .Some(rust) {
+            has_vector=true
+            code.push("    assert!(::core::mem::size_of::<$rust>() == ${t.size});\n    assert!(::core::mem::align_of::<$rust>() == ${t.align});\n")
+        }
         code.push("    assert!(::core::mem::offset_of!($rust_name, ${rust_fields[i]}) == $offset);\n")
-        offset+=width
-        if width>alignment {alignment=width}
+        offset+=t.size
+        if t.align>alignment {alignment=t.align}
     }
     if used.len()!=c.types.len() {return .None}
     let tail=(alignment-offset%alignment)%alignment
-    if c.nopad && tail!=0 {return .None}
+    if c.nopad && tail!=0 || offset>0x7fffffffffffffffu64-tail {return .None}
     let size=offset+tail
+    if c.layout is .Some(p) {
+        if p.size!=size || p.align!=alignment || p.offsets!=offsets || p.holes!=holes+tail ||
+           p.pads.len()!=d.fields.len() || p.pads.any(|pad| pad!=0) {return .None}
+    } else if has_vector {return .None}
     code.push("    assert!(::core::mem::align_of::<$rust_name>() == $alignment);\n    assert!(::core::mem::size_of::<$rust_name>() == $size);\n};")
-    .Some(code)
+    .Some(CRecordEmission{assertions:code,vector_fields:if has_vector {fields}else{[]}})
 }

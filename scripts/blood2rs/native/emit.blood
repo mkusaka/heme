@@ -44,6 +44,8 @@ priv struct State {
     current_file: str = ""
     current_ns: str = ""
     current_label: str = ""
+    trait_self: Option<str> = .None
+    self_rust_type: Option<str> = .None
     ret: str = "()"
     ret_type_id: Option<u64> = .None
     abstract_capability:Option<AbstractCapability>=.None
@@ -325,7 +327,18 @@ priv fn rust_ty(mut s: State, id: u64, depth: u64) -> Option<str> {
         "unit" => .Some("()")
         "path" => {
             let name = n.name
+            if name=="Self" && s.trait_self is .Some(_) && args.len()==0 {
+                return .Some(if s.self_rust_type is .Some(t) {t.clone()}else{"Self"})
+            }
+            if declaration_generic(s,name) is .Some(_) {
+                if args.len()!=0 {return bad(mut s,n.start,n.end,"type parameter cannot take type arguments")}
+                return ident(name)
+            }
             if written_collection_head(s,name) is .Some(head) {
+                if head==box_storage_head() {
+                    let provider=box_type_target(s,name) ?? return .None
+                    if !checked_box_storage(s,provider) {return bad(mut s,n.start,n.end,"box type requires checked standard storage")}
+                }
                 if head.starts_with("::heme_rt::") {s.uses_rt=true}
                 let text=render_collection(head,args) ?? return bad(mut s,n.start,n.end,"collection type argument arity differs")
                 return .Some(text)
@@ -340,12 +353,23 @@ priv fn rust_ty(mut s: State, id: u64, depth: u64) -> Option<str> {
             else if name=="std.Malformed" || name=="std.Overflow" || name=="std.NotFound" {
                 s.uses_rt=true;"::heme_rt::made::types::${name[4..name.len()]}"
             }
-            else { require_type(mut s,name) ?? return bad(mut s,n.start,n.end,"unsupported type $name") }
+            else {
+                let provider=type_decl_id(s,name) ?? return bad(mut s,n.start,n.end,"unsupported type $name")
+                if !nominal_generic_arity(s.source.declarations[provider],args.len()) {return bad(mut s,n.start,n.end,"nominal type argument arity differs for $name")}
+                if has_stored_view(s.source.types,s.source.declarations[provider]) {
+                    return bad(mut s,n.start,n.end,"stored-view type use needs a checked lender lifetime")
+                }
+                require_type(mut s,name) ?? return bad(mut s,n.start,n.end,"unsupported type $name")
+            }
             if args.len()==0 { .Some(base) } else { .Some("$base<${join(args,", ")}>") }
         }
         "buf" => {
             let text=render_collection("Vec",args) ?? return bad(mut s,n.start,n.end,"buffer type requires one element type")
             .Some(text)
+        }
+        "fn" => {
+            let shape=checked_thin_function_type(s,id) ?? return bad(mut s,n.start,n.end,"function pointer needs a checked thin scalar signature")
+            .Some(shape.rust)
         }
         "tuple" => {if args.len()==0 {.Some("()")}else{.Some("(${join(args,", ")},)")}}
         "array" if args.len()==1 => {
@@ -373,7 +397,7 @@ priv fn rust_ty_in(mut s:State,d:heme_b2r_wire.Decl,id:u64) -> Option<str> {
     out
 }
 priv fn copy_ty(s: State, name: str) -> bool {
-    if primitive(name) || name=="::heme_rt::made::types::Case" || name.starts_with("&") && !name.starts_with("&mut ") { return true }
+    if primitive(name) || name.starts_with("fn(") || name=="::heme_rt::made::types::Case" || name.starts_with("&") && !name.starts_with("&mut ") { return true }
     if lookup_type(s,name) is .Some(di) {
         return s.source.declarations[di].derives.any(|x| x == "Copy" || x == "std.Copy")
     }
@@ -458,6 +482,7 @@ priv fn normalized_type(s: State, raw: str) -> str {
         for t in parts {out.push(normalized_type(s,t))}
         return generic_type_render(g,out) ?? raw.clone()
     }
+    if normalized_nominal_application(s,raw) is .Some(code) {return code}
     if lookup_exact(s,raw) is .Some(i) {return rust_name(s,s.source.declarations[i]) ?? raw.clone()}
     if type_decl_id(s,raw) is .Some(i) {return rust_name(s,s.source.declarations[i]) ?? raw.clone()}
     raw.clone()
@@ -714,8 +739,9 @@ priv fn last_dot(name:str) -> Option<u64> {
 priv fn elem_type(ty:str) -> Option<str> {
     if ty.starts_with("Vec<") && ty.ends_with(">") {return .Some(ty[4..ty.len()-1].clone())}
     if ty.starts_with("[") && ty.ends_with("]") {
-        if std.text.find_sub_in(ty,0,ty.len(),";") is .Some(off) {return .Some(std.text.trim(ty[1..off]).clone())}
-        return .Some(ty[1..ty.len()-1].clone())
+        let inner=ty[1..ty.len()-1].clone()
+        if top_array_semicolon(inner) is .Some(off) {return .Some(std.text.trim(inner[0..off]).clone())}
+        return .Some(inner)
     }
     .None
 }
@@ -802,6 +828,9 @@ priv fn constant_expr(mut s:State,e:heme_b2r_wire.ExprRow,name:str) -> Option<st
 }
 priv fn path_expr(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expected: str) -> Option<str> {
     let ty=known_type(s,e,expected)
+    if ty.starts_with("fn(") || expected.starts_with("fn(") {
+        return bad(mut s,e.start,e.end,"function value needs a checked code-pointer transfer")
+    }
     if ty.starts_with("Option<") && (e.name=="Option.None" || e.name=="std.Option.None") {return .Some("None")}
     for i in 0..env.len() {
         let b=env[env.len()-1-i]
@@ -1282,7 +1311,7 @@ priv fn register_structural_clone(mut s:State,t:str,depth:u64) -> bool {
     let i=lookup_type(s,t) ?? return false
     let d=s.source.declarations[i].clone()
     if (d.kind!="struct" && d.kind!="enum") || d.linear || d.generic_count!=0 || d.has_needs || d.has_contracts || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) {return false}
-    if d.attrs.any(|a| a!="derive") || d.fields.any(|f| f.has_attrs) || d.variants.any(|v| v.private_variant || v.has_attrs || v.fields.any(|f| f.has_attrs)) {return false}
+    if d.attrs.any(|a| a!="derive") || d.fields.any(|f| f.has_attrs) || d.variants.any(|v| v.private_variant || custom_variant_attrs(v) || v.fields.any(|f| f.has_attrs)) {return false}
     if s.clone_nominals.contains(i) {return true}
     let _=s.clone_nominals.insert(i)
     enqueue(mut s,i)
@@ -1331,6 +1360,10 @@ priv fn nominal_clone_impl(mut s:State,d:heme_b2r_wire.Decl) -> Option<str> {
 }
 priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expected:str, depth: u64, failure_call:bool=false) -> Option<str> {
     if e.children.len() == 0 { return .None }
+    if thin_parameter_call(s,e,env) is .Some(binding) {
+        if failure_call {return bad(mut s,e.start,e.end,"thin function pointer does not carry an effectful call signature")}
+        return lower_thin_parameter_call(mut s,e,env,binding,depth)
+    }
     if s.service_capabilities.len()!=0 && is_service_call_site(s.semantics,s.current_file,s.current,e.start,e.end) {
         let code=infallible_service_call(mut s,e,env,depth) ?? return bad(mut s,e.start,e.end,"service operation lacks unique exact contract, call or argument proof")
         return .Some(code)
@@ -1397,6 +1430,15 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
     } else if symbol!="" && qualified==symbol {1u64}
     else {0u64}
     let written=if e.kind=="call" {recv_path.clone()}else if skip==1 {qualified.clone()}else{e.name.clone()}
+    if symbol=="std.Hash.hash" && !failure_call {
+        let out=lower_derived_hash_call(mut s,e,env,skip,depth) ??
+            return bad(mut s,e.start,e.end,"Hash call needs the exact checked derived impl and argument route")
+        return .Some(out)
+    }
+    if authored_trait_site(s,e,symbol) {
+        if failure_call {return bad(mut s,e.start,e.end,"failing trait dispatch needs checked failure lowering")}
+        return lower_authored_trait_call(mut s,e,env,symbol,skip,depth)
+    }
     if e.kind=="dotcall" && e.children.len()==2 && (qualified=="Option.Some" || qualified=="std.Option.Some") {
         let ty=known_type(s,e,expected)
         if ty.starts_with("Option<") && ty.ends_with(">") {
@@ -1444,10 +1486,17 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
             return bad(mut s,e.start,e.end,"standard view adapter syntax or result disagrees with checked call: $adapter")
         }
         if rule.uses_rt {s.uses_rt=true}
+        if target_os_rule(adapter) is .Some(_) {return lower_target_os_value(mut s,e,adapter,result)}
+        if box_view_rule(adapter) is .Some(_) {return lower_box_call(mut s,e,adapter,operands)}
         return lower_std_view(adapter,result,type_args,operands)
     }
     if picked is .Some(di) {
         let d=s.source.declarations[di].clone()
+        if d.kind=="fn" && d.params.any(|p| contains_thin_function_type(s,p.ty)) {
+            return bad(mut s,e.start,e.end,"passing function values requires checked function-item or closure lowering")
+        }
+        if d.kind=="fn" && stored_result_in(mut s,d) {return bad(mut s,e.start,e.end,"stored-view calls require end-to-end lender propagation")}
+        if d.kind=="fn" && d.generic_count!=0 && !failure_call {return lower_generic_fn_call(mut s,e,env,d,skip,depth)}
         if d.has_needs || d.has_fails!=failure_call {return bad(mut s,e.start,e.end,"effectful function call requires a checked handler or forwarding route")}
         let explicit=e.children.len()-skip
         if d.kind!="fn" || d.generic_count!=0 || explicit>d.params.len() || arity is .Some(n) && n!=d.params.len() || explicit!=d.params.len() && arity!=.Some(d.params.len()) {return bad(mut s,e.start,e.end,"unsupported referenced function shape")}
@@ -2286,6 +2335,10 @@ priv fn checked_constant_field_default(mut s:State,owner:heme_b2r_wire.Decl,f:he
     if target.kind!="const" || target.slots.len()!=1 {return .None}
     let same_scope=lookup_exact(s,target.name)
     let i=if same_scope is .Some(id) {id}else{
+        if ty!="u64" && integer(ty) {
+            // Non-u64 scalar initializers use the full typed literal proof.
+            return checked_closed_field_value(mut s,owner,f,ty,"")
+        }
         if ty!="u64" || owner.kind!="struct" || e.kind!="path" ||
             !checked_scalar_const_source(s.semantics,owner.origin_file,e.start,e.end,e.name) {
             return bad(mut s,e.start,e.end,"sibling const default requires exact physical u64 source path")
@@ -2323,7 +2376,7 @@ priv fn checked_constant_field_default(mut s:State,owner:heme_b2r_wire.Decl,f:he
 }
 priv fn field_default_inner(mut s:State,owner:heme_b2r_wire.Decl,f:heme_b2r_wire.Field,ty:str,depth:u64) -> Option<str> {
     let i=f.default_value ?? return .None
-    if i>=s.source.expressions.len() || depth>64 || f.has_attrs {return .None}
+    if i>=s.source.expressions.len() || depth>64 || f.has_attrs && !admitted_json_field_default(s,owner,f) {return .None}
     let e=s.source.expressions[i].clone()
     let old=s.current.clone()
     let old_ns=s.current_ns.clone()
@@ -2331,6 +2384,7 @@ priv fn field_default_inner(mut s:State,owner:heme_b2r_wire.Decl,f:heme_b2r_wire
     s.current=full_name(owner);s.current_ns=owner.ns.clone();s.current_file=owner.origin_file.clone()
     let out=closed_default(mut s,owner,i,ty,depth)
     if out is .None {out=checked_constant_field_default(mut s,owner,f,e,ty)}
+    if out is .None {out=checked_closed_field_value(mut s,owner,f,ty,"")}
     s.current=old;s.current_ns=old_ns;s.current_file=old_file
     if out is .None {return bad(mut s,e.start,e.end,"field default requires a closed typed literal, empty Vec, enum unit or closed struct")}
     out
@@ -2748,7 +2802,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 let di=lookup_type(s,tt) ?? return .None
                 let d=s.source.declarations[di].clone()
                 if d.kind=="struct" && h.name=="" {full_name(d)}
-                else if d.kind=="enum" && h.name!="" && d.variants.any(|x| x.name==h.name && !tuple_variant(x) && !x.private_variant && !x.has_attrs) {"${full_name(d)}.${h.name}"}
+                else if d.kind=="enum" && h.name!="" && d.variants.any(|x| x.name==h.name && !tuple_variant(x) && !x.private_variant && !custom_variant_attrs(x)) {"${full_name(d)}.${h.name}"}
                 else {return bad(mut s,e.start,e.end,"implicit constructor disagrees with nominal declaration")}
             } else {cname(s,c[0]) ?? return bad(mut s,e.start,e.end,"unsupported constructor")}
             let head=if lookup_source(s,name) is .Some(_) {require(mut s,name) ?? return .None}
@@ -2766,7 +2820,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 let d=s.source.declarations[di]
                 if d.kind=="enum" {
                     for v in d.variants {
-                        if name[off+1..name.len()]==v.name && !tuple_variant(v) && !v.private_variant && !v.has_attrs {enum_owner=.Some(di);enum_fields=v.fields.clone();break}
+                        if name[off+1..name.len()]==v.name && !tuple_variant(v) && !v.private_variant && !custom_variant_attrs(v) {enum_owner=.Some(di);enum_fields=v.fields.clone();break}
                     }
                 }
             }
@@ -2777,6 +2831,7 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                 let expected_ty=""
                 if struct_id is .Some(di) && s.source.declarations[di].kind=="struct" {
                     let provider=s.source.declarations[di].clone()
+                    if has_stored_view(s.source.types,provider) {return bad(mut s,e.start,e.end,"stored-view construction needs a checked lender lifetime")}
                     for df in provider.fields {
                         if df.name==f.name { expected_ty=rust_ty_in(mut s,provider,df.ty) ?? return .None; break }
                     }
@@ -2787,7 +2842,13 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                     for df in enum_fields {if df.name==f.name {expected_ty=rust_ty_in(mut s,provider,df.ty) ?? return .None;break}}
                     if expected_ty=="" {return bad(mut s,e.start,e.end,"unknown checked enum constructor field")}
                 }
-                let value=expr(mut s,f.value,env,expected_ty,depth+1) ?? return .None
+                let value=if expected_ty.starts_with("fn(") {
+                    let di=struct_id ?? return bad(mut s,e.start,e.end,"function pointer field needs a checked record constructor")
+                    let owner=s.source.declarations[di]
+                    let field_value=s.source.expressions[f.value]
+                    thin_field_value(mut s,e,owner,f.name,f.value,env,expected_ty) ??
+                        return bad(mut s,field_value.start,field_value.end,"function pointer field lacks a checked transfer from a parameter or thin function item")
+                } else {expr(mut s,f.value,env,expected_ty,depth+1) ?? return .None}
                 if field==value {parts.push(field)}else{parts.push("$field: $value")}
             }
             if struct_id is .Some(di) && s.source.declarations[di].kind=="struct" {
@@ -2807,7 +2868,21 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
                     }
                 }
             } else if e.tail is .Some(_) {return bad(mut s,e.start,e.end,"non-struct update unsupported")}
-            else if enum_owner is .Some(_) && provided.len()!=enum_fields.len() {return bad(mut s,e.start,e.end,"named enum construction requires every declared field")}
+            else if enum_owner is .Some(di) && provided.len()!=enum_fields.len() {
+                let owner=s.source.declarations[di]
+                let off=last_dot(name) ?? return .None
+                let tag_name=name[off+1..name.len()].clone()
+                let raw=find_type(s.semantics,s.current,e.start,e.end) ?? return .None
+                if raw!=full_name(owner) || !checked_aggregate_identity(s.semantics,s.current,e.start,e.end,raw) {
+                    return bad(mut s,e.start,e.end,"enum default insertion needs an exact checked constructor")
+                }
+                for f in enum_fields {
+                    if provided.contains(f.name) {continue}
+                    let t=rust_ty_in(mut s,owner,f.ty) ?? return .None
+                    let value=enum_field_default(mut s,owner,tag_name,f,t) ?? return .None
+                    parts.push("${ident(f.name) ?? return .None}: $value")
+                }
+            }
             .Some("$head {${join(parts,", ")}}")
         }
         "fail" if c.len()==1 => lower_fail(mut s,e,env,depth+1)
@@ -3152,7 +3227,11 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             // A checked Copy value-yielding for/else uses a Rust labeled
             // block enclosing the real for, never a fabricated sentinel.
             let mode=e.modes[0]
-            if mode=="mut" {return bad(mut s,e.start,e.end,"mutating iterator unsupported")}
+            if mode=="mut" {
+                let code=mut_walk_emit(mut s,e,env,depth+1) ??
+                    return bad(mut s,e.start,e.end,"mutable iterator needs a checked whole-Vec loan and direct element assignments")
+                return .Some(code)
+            }
             let local=env.clone()
             let start_ty=value_type(s,c[0],env)
             let pat_ty=if e.ty is .Some(t) {rust_ty(mut s,t,0) ?? return .None} else if e.tail is .Some(_) {start_ty.clone()} else {elem_type(start_ty) ?? return .None}
@@ -3298,11 +3377,11 @@ priv fn derive_attr(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
         if a=="Copy" || a=="std.Copy" { ds.push("Clone"); ds.push("Copy") }
         // Blood float Eq is IEEE == (non-reflexive for NaN), unlike Rust's Eq law.
         else if a=="Eq" || a=="std.Eq" { ds.push("PartialEq") }
-        else if a=="Show" || a=="std.Show" || a=="Hash" || a=="std.Hash" {
+        else if a=="Show" || a=="std.Show" || a=="Hash" || a=="std.Hash" || a=="Ord" || a=="std.Ord" || a=="Default" || a=="std.Default" {
             if d.kind!="struct" && d.kind!="enum" {return bad(mut s,d.start,d.end,"unsupported derive target $a")}
             // The explicit implementation is emitted with the nominal below.
         }
-        else { return bad(mut s,d.start,d.end,"unsupported derive $a") }
+        else if !(a=="std.Json" && d.kind=="struct") && !literal_derive_candidate(d,a) { return bad(mut s,d.start,d.end,"unsupported derive $a") }
     }
     if ds.len()==0 {return .Some("")}
     .Some("#[derive(${join(ds,", ")})]\n")
@@ -3316,6 +3395,12 @@ priv fn has_derive(d:heme_b2r_wire.Decl,a:str) -> bool {
 priv fn trait_ref(mut s:State,f:heme_b2r_wire.Field,place:str,borrowed:bool,a:str,start:u64,end:u64) -> Option<str> {
     let ty=rust_ty(mut s,f.ty,0) ?? return .None
     if ty=="String" {return .Some(if borrowed {"&**$place"}else{"&*$place"})}
+    let written=s.source.types[f.ty]
+    if written.kind=="path" && declaration_generic(s,written.name) is .Some(_) {return .Some(if borrowed {place.clone()}else{"&$place"})}
+    if a=="Hash" && ty.starts_with("Option<") {
+        if !option_hash_field_supported(s,f.ty) {return bad(mut s,start,end,"Option field lacks exact standard and payload Hash evidence")}
+        return .Some(if borrowed {place.clone()}else{"&$place"})
+    }
     let scalar=["()","bool","u8","u16","u32","u64","i8","i16","i32","i64","f32","f64"]
     if !scalar.any(|t| t==ty) {
         let id=lookup_type(s,ty) ?? return bad(mut s,start,end,"unsupported Blood $a field type $ty")
@@ -3350,12 +3435,17 @@ priv fn show_fields(mut s:State,display:str,fs:Vec<heme_b2r_wire.Field>,places:V
     code.push("f.write_str(${quoted(" }")})")
     .Some(code)
 }
-priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str) -> Option<str> {
+priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str,g:GenericNominal) -> Option<str> {
     let hash=has_derive(d,"Hash")
     let show=has_derive(d,"Show")
-    if !hash && !show {return .Some("")}
-    if d.kind=="enum" {return lowered_enum_derives(mut s,d,n,hash,show)}
-    if d.kind!="struct" || ident(d.name) is .None {
+    let order=derived_order_impl(mut s,d,n,g) ?? return .None
+    let defaults=derived_default_impl(mut s,d,n,g) ?? return .None
+    if !hash && !show {return .Some("$order$defaults")}
+    if d.kind=="enum" {
+        let folds=lowered_enum_derives(mut s,d,n,g,hash,show) ?? return .None
+        return .Some("$folds$order$defaults")
+    }
+    if d.kind!="struct" {
         return bad(mut s,d.start,d.end,"derived Show/Hash requires a supported source display name")
     }
     let fields=d.fields.clone()
@@ -3364,46 +3454,27 @@ priv fn derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str) -> Option<str> {
     let out=""
     if hash {
         let body=hash_fields(mut s,fields,places,false,.None,d.start,d.end) ?? return .None
-        out.push("\nimpl ::heme_rt::Hash for $n { fn hash(&self) -> u64 { $body } }")
+        out.push(derived_hash_impl(d,n,g,body))
     }
     if show {
-        let body=show_fields(mut s,d.name,fields,places,false,d.start,d.end,false) ?? return .None
-        out.push("\nimpl ::core::fmt::Display for $n { fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result { $body } }\n::heme_rt::shown_piece!($n);")
+        let path=full_name(d)
+        let display=if last_dot(path) is .Some(i) {path[i+1..path.len()].clone()}else{path.clone()}
+        let body=show_fields(mut s,display,fields,places,false,d.start,d.end,false) ?? return .None
+        out.push(derived_display_impl(d,n,g,body))
     }
     s.uses_rt=true
-    .Some(out)
+    .Some("$out$order$defaults")
 }
-/// A written enum field default is not Rust Default. For declaration-only
-/// use, retain the field and prove the exact unsigned literal from the source
-/// and compiler nominal Contract. Omitted constructor fields still refuse
-/// below until their actual checked insertion is separately supported.
-priv fn enum_unsigned_default_decl(s:State,owner:heme_b2r_wire.Decl,variant:str,f:heme_b2r_wire.Field,ty:str) -> bool {
-    if owner.kind!="enum" || variant=="" || f.has_attrs || f.private_field {return false}
-    let cap=match ty {"u8"=>255u64,"u16"=>65535u64,"u32"=>4294967295u64,"u64"=>18446744073709551615u64,_=>return false}
-    let header=checked_nominal_header(s.semantics,owner.origin_file,full_name(owner),owner.origin_start,owner.origin_end) ?? return false
-    if header.kind!="enum" {return false}
-    let actual_variants=header.variants.filter(|v| v.name==variant && !v.private_variant)
-    if actual_variants.len()!=1 {return false}
-    let written=actual_variants[0].fields.filter(|x| x.name==f.name && !x.private_field)
-    if written.len()!=1 {return false}
-    let checked=written[0]
-    if !contract_type_matches(s,f.ty,checked.ty,0) || checked.ty!=ty {return false}
-    let value=header.unsigned_literal_defaults.get_cloned(checked.default_value ?? return false) ?? return false
-    if value>cap {return false}
-    let i=f.default_value ?? return false
-    if i>=s.source.expressions.len() {return false}
-    let e=s.source.expressions[i]
-    if e.kind!="lit" || e.start<f.start || e.end>f.end || e.start>=e.end || e.start<owner.start || e.end>owner.end {return false}
-    checked_enum_default_source(s.semantics,owner.origin_file,e.start,e.end,e.text) && (e.text=="$value" || e.text=="${value}$ty")
-}
-priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool, variant:str="") -> Option<str> {
+priv fn fields(mut s: State, owner:heme_b2r_wire.Decl, fs: Vec<heme_b2r_wire.Field>, public_fields: bool, variant:str="",checked_storage:Vec<str>=[]) -> Option<str> {
+    if checked_storage.len()!=0 && checked_storage.len()!=fs.len() {return .None}
     let parts:Vec<str>=[]
-    for f in fs {
+    for i in 0..fs.len() {
+        let f=fs[i]
         let n=ident(f.name) ?? return .None
-        let t=rust_ty(mut s,f.ty,0) ?? return .None
+        let t=if checked_storage.len()!=0 {checked_storage[i].clone()}else{rust_ty(mut s,f.ty,0) ?? return .None}
         if f.default_value is .Some(_) {
             if !public_fields {
-                if !enum_unsigned_default_decl(s,owner,variant,f,t) {return bad(mut s,owner.start,owner.end,"enum field default lacks exact unsigned literal Contract")}
+                let _=enum_field_default(mut s,owner,variant,f,t) ?? return .None
             } else {let _=field_default(mut s,owner,f,t) ?? return .None}
         }
         let prefix=if public_fields { if f.private_field {"pub(crate) "} else {"pub "} } else {""}
@@ -3449,6 +3520,10 @@ priv fn contract_type_matches(s:State,id:u64,raw:str,depth:u64) -> bool {
     let t=s.source.types[id]
     if t.id!=id {return false}
     if t.kind=="unit" {return raw=="()"}
+    if t.kind=="fn" {
+        let shape=checked_thin_function_type(s,id) ?? return false
+        return shape.blood==raw
+    }
     if t.kind=="view" && t.children.len()==1 {
         return raw.starts_with("view ") && contract_type_matches(s,t.children[0],raw[5..raw.len()].clone(),depth+1)
     }
@@ -3471,11 +3546,14 @@ priv fn contract_type_matches(s:State,id:u64,raw:str,depth:u64) -> bool {
         return true
     }
     if t.kind!="path" {return false}
+    if t.name=="Self" && s.trait_self is .Some(owner) {return t.children.len()==0 && raw==owner}
+    if declaration_generic(s,t.name) is .Some(_) {return t.children.len()==0 && raw==t.name}
     let canonical=if primitive(t.name) || t.name=="str" || t.name=="usize" || t.name=="isize" {t.name.clone()}
         else if t.name=="Vec" || t.name=="std.Vec" {"std.Vec"}
         else if t.name=="Option" || t.name=="std.Option" {"std.Option"}
         else if t.name=="Result" || t.name=="std.Result" {"std.Result"}
         else if t.name=="std.Map" || t.name=="std.Set" {t.name.clone()}
+        else if box_type_target(s,t.name) is .Some(_) {"std.Box"}
         else if (t.name=="Map" || t.name=="Set") && lookup_source(s,t.name) is .None {"std.${t.name}"}
         else if t.name=="std.bytes.Bytes" || t.name=="std.Malformed" || t.name=="std.NotFound" || t.name=="std.enc.Case" {t.name.clone()}
         else {
@@ -3677,6 +3755,8 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     s.current_file=d.origin_file.clone()
     s.current_ns=d.ns.clone()
     s.current_label=decl_label(s,d)
+    s.trait_self=.None
+    s.self_rust_type=.None
     if needs_canonical(d) {return bad(mut s,d.start,d.end,"dotted binding requires compiler canonical identity")}
     s.abstract_capability=.None
     s.service_capabilities=[]
@@ -3684,7 +3764,8 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     s.failure_scopes=[]
     s.semantics.active_template=""
     s.current_is_test=d.kind=="test"
-    if d.linear || d.generic_count!=0 || d.has_contracts || d.has_param_attrs || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) {return bad(mut s,d.start,d.end,"unsupported declaration contract")}
+    let generic_decl=d.kind=="struct" || d.kind=="enum" || d.kind=="trait" || d.kind=="fn"
+    if d.linear || d.generic_count!=0 && !generic_decl || d.has_contracts || d.has_param_attrs || d.extern_binding is .Some(_) || d.intrinsic_name is .Some(_) {return bad(mut s,d.start,d.end,"unsupported declaration contract")}
     if d.has_fails && !d.has_needs {
         s.declared_failures=declared_failure_rows(s,d) ?? return bad(mut s,d.start,d.end,"function lacks a closed checked failure contract")
     } else if d.has_needs {
@@ -3696,7 +3777,8 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
         }
         s.semantics.active_template=caller_identity(d.origin_file,full_name(d))
     }
-    if d.fields.any(|f| f.has_attrs) || d.variants.any(|v| v.private_variant || v.has_attrs || v.fields.any(|f| f.has_attrs)) {return bad(mut s,d.start,d.end,"private variant/custom field attributes require explicit lowering")}
+    if d.fields.any(|f| f.has_attrs) && checked_json_record_policies(s,d) is .None ||
+       d.variants.any(|v| v.private_variant || custom_variant_attrs(v) || v.fields.any(|f| f.has_attrs)) {return bad(mut s,d.start,d.end,"private variant/custom field attributes require explicit lowering")}
     let budget=projected_budget(mut s,d) ?? return .None
     if s.semantics.active_template!="" && budget.allocs is .Some(_) {return bad(mut s,d.start,d.end,"abstract provider budget requires concrete instance proof")}
     let has_overflow=d.attrs.any(|a| a=="overflow")
@@ -3705,34 +3787,47 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     }
     s.wrapping=has_overflow && d.overflow_mode=="wrap"
     for a in d.attrs {
-        if a!="derive" && a!="budget" && a!="inline" && a!="inline_never" && a!="overflow" && !(a=="repr" && d.kind=="struct") {return bad(mut s,d.start,d.end,"unsupported attribute $a")}
+        if a!="derive" && a!="budget" && a!="inline" && a!="inline_never" && a!="overflow" && !(a=="repr" && (d.kind=="struct" || d.kind=="enum")) && !(a=="cold" && d.kind=="fn") && !(a=="deriver" && d.written_deriver) {return bad(mut s,d.start,d.end,"unsupported attribute $a")}
     }
     let n=rust_name(s,d) ?? return .None
     let vis=if d.private_item {"pub(crate)"} else {"pub"}
-    if (d.kind=="struct" || d.kind=="enum") && !check_collection_fields(mut s,d) {return .None}
+    if (d.kind=="struct" || d.kind=="enum") && (!check_collection_fields(mut s,d) || !checked_thin_fields(mut s,d)) {return .None}
     match d.kind {
         "service" => service_signature(mut s,d,n,vis)
+        "trait" => lower_trait_signature(mut s,d,n,vis)
         "struct" => {
+            if has_stored_view(s.source.types,d) {return lower_stored_view_struct(mut s,d,n,vis)}
             let repr=""
             let layout=""
+            let vector_fields:Vec<str>=[]
             let header=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end)
             if d.attrs.any(|a| a=="repr") {
                 let h=header ?? return bad(mut s,d.start,d.end,"repr(C) struct lacks an exact compiler nominal Contract")
+                if d.written_c_nopad is .None {return bad(mut s,d.start,d.end,"repr(C) struct has unsupported or unprojected attributes or field types")}
                 let names:Vec<str>=[]
                 for f in d.fields {names.push(ident(f.name) ?? return .None)}
-                layout=c_record_assertions(d,s.source.types,h,n,names) ?? return bad(mut s,d.start,d.end,"repr(C) struct needs matching scalar layout and ownership without overrides")
+                let checked=c_record_assertions(d,s.source.types,h,n,names) ?? return bad(mut s,d.start,d.end,"repr(C) struct needs matching scalar, array or vector storage layout and ownership without overrides")
+                layout=checked.assertions
+                vector_fields=checked.vector_fields
+                if vector_fields.len()!=0 {s.uses_rt=true}
                 repr="#[repr(C)]\n"
             } else if header is .Some(h) && h.repr is .Some(mode) && mode!="default" {
                 return bad(mut s,d.start,d.end,"compiler struct representation missing from Surface")
             }
+            let generics=lower_generic_nominal(mut s,d) ?? return .None
             let attr=derive_attr(mut s,d) ?? return .None
-            let f=fields(mut s,d,d.fields,true) ?? return bad(mut s,d.start,d.end,"unsupported struct field")
-            let impls=derived_impls(mut s,d,n) ?? return .None
-            .Some("$repr${attr}$vis struct $n { $f }$layout$impls")
+            let f=fields(mut s,d,d.fields,true,"",vector_fields) ?? return bad(mut s,d.start,d.end,"unsupported struct field")
+            let impls=derived_impls(mut s,d,n,generics) ?? return .None
+            let literal=literal_derived_impls(mut s,d,n) ?? return .None
+            let json=lower_json_record_derive(mut s,d,n) ?? return .None
+            .Some("$repr${attr}$vis struct $n${generics.decl} { $f }$layout$impls$literal$json")
         }
         "enum" => {
+            if has_stored_view(s.source.types,d) {return bad(mut s,d.start,d.end,"enum storage of views needs checked lifetime lowering")}
+            let repr=lower_integer_enum_repr(mut s,d,n) ?? return .None
+            let generics=lower_generic_nominal(mut s,d) ?? return .None
             let attr=derive_attr(mut s,d) ?? return .None
-            let impls=derived_impls(mut s,d,n) ?? return .None
+            let impls=derived_impls(mut s,d,n,generics) ?? return .None
             let vars: Vec<str>=[]
             for v in d.variants {
                 let name=ident(v.name) ?? return .None
@@ -3748,10 +3843,12 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                     vars.push("$docs$name {\n$f\n}")
                 }
             }
-            .Some("${attr}$vis enum $n { ${join(vars,", ")} }$impls")
+            .Some("${repr.attr}${attr}$vis enum $n${generics.decl} { ${join(vars,", ")} }${repr.assertions}$impls")
         }
         "const" => {
-            let t=rust_ty(mut s,d.ret ?? return .None,0) ?? return .None
+            let tid=d.ret ?? return .None
+            if contains_thin_function_type(s,tid) {return bad(mut s,d.start,d.end,"constant callable needs checked static code-pointer identity")}
+            let t=rust_ty(mut s,tid,0) ?? return .None
             let root=d.root ?? return .None
             // Source immutable direct text constant: Rust cannot allocate
             // a String in a constant. Only the actual checked single text
@@ -3806,6 +3903,13 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             .Some("#[test]\n#[doc = ${quoted(full_name(d))}]\nfn $n() ${wrap_block(body)}")
         }
         "fn" => {
+            if !checked_thin_parameters(mut s,d) {return .None}
+            if stored_return_nominal(s,d) is .Some(id) {
+                let code=stored_view_ctor_code(mut s,d,s.source.declarations[id].clone(),n,vis) ??
+                    return bad(mut s,d.start,d.end,"stored-view return lacks a checked direct single-lender constructor")
+                return .Some(code)
+            }
+            let generic_params=if d.generic_count!=0 {lower_generic_fn(mut s,d) ?? return .None}else{""}
             if s.semantics.active_template=="" && !has_checked_body(s.semantics,s.current,s.current_file) {return bad(mut s,d.start,d.end,"no checked semantic body")}
             let env:Vec<Binding>=[]
             let args:Vec<str>=[]
@@ -3835,7 +3939,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 return bad(mut s,d.start,d.end,"returned slice needs checked lifetime lowering")
             }
             let result_ty=ret.clone()
-            let generics=""
+            let generics=generic_params.clone()
             if s.abstract_capability is .Some(cap) {
                 if ret.starts_with("&") {return bad(mut s,d.start,d.end,"abstract service borrowed result requires concrete lifetime proof")}
                 result_ty="Result<$ret, ${cap.rust_error}>"
@@ -3845,6 +3949,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 result_ty="Result<$ret, $error>"
             }
             let e=if ret.starts_with("&") {
+                if generic_params!="" {return bad(mut s,d.start,d.end,"generic return view needs checked lender specialization")}
                 let loan=borrowed_return(mut s,d,env,ret) ?? return bad(mut s,d.start,d.end,"returned view lacks exact checked lifetime/lender proof")
                 let p=d.params[loan.param]
                 let name=ident(p.name) ?? return .None
@@ -3865,11 +3970,12 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                 // allocator or guard; this is a measured test budget.
                 body="{ #[cfg(test)] let _b2r_budget_guard__=::heme_rt::testing::AllocBudget::new(${limit}u64); $body }"
             }
-            if s.semantics.active_template!="" {
+            let hint=if d.attrs.contains("cold") {"#[cold]\n"}else{""}
+            if d.has_needs && s.semantics.active_template!="" {
                 s.abstract_emitted.push(decl_label(s,d))
-                return .Some("/// Abstract service API from checked open template; concrete provider not verified.\n$vis fn $n$generics(${join(args,", ")}) -> $result_ty $body")
+                return .Some("/// Abstract service API from checked open template; concrete provider not verified.\n$hint$vis fn $n$generics(${join(args,", ")}) -> $result_ty $body")
             }
-            .Some("$vis fn $n$generics(${join(args,", ")}) -> $result_ty $body")
+            .Some("$hint$vis fn $n$generics(${join(args,", ")}) -> $result_ty $body")
         }
         _ => bad(mut s,d.start,d.end,"unsupported declaration kind ${d.kind}")
     }
@@ -3899,7 +4005,7 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
             s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason:"declaration requested by lowering is outside the resolved compiler cone"})
             i+=1u64;continue
         }
-        let rn=rust_name(s,d) ?? ""
+        let rn=if anonymous_impl(d) {impl_audit_root(d)}else{rust_name(s,d) ?? ""}
         if rn=="" || emitted_names.contains(rn) {
             let reason=if rn!="" {"generated identifier collision"}else if anonymous_impl(d) {"unsupported trait implementation"}else if d.kind=="unsupported" {"unsupported declaration kind"}else{"unsupported Rust identifier"}
             s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason})
@@ -3907,7 +4013,8 @@ pub fn emit_rust(source: heme_b2r_wire.SurfaceReport, semantics: SemanticIndex, 
         }
         let _=emitted_names.insert(rn)
         let before=s.errors.len()
-        if emit_decl(mut s,d) is .Some(code) {
+        let result=if anonymous_impl(d) {lower_authored_impl(mut s,d)}else{emit_decl(mut s,d)}
+        if result is .Some(code) {
             rust.push(rust_docs(d.doc_lines));rust.push(code);rust.push("\n\n");emitted.push(decl_label(s,d))
         } else if s.errors.len()==before {
             s.errors.push(Diagnostic{item:decl_label(s,d),start:d.start,end:d.end,reason:"unsupported or malformed checked syntax"})

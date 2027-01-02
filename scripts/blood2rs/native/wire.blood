@@ -24,6 +24,8 @@ pub struct TypeRow {
     pub forwards_fails: bool = false
     /// Omitted (unknown) differs from explicit empty.
     pub from_clause: Option<Vec<str>> = .None
+    /// Recomputed from authenticated source, not accepted from the reader.
+    pub written_thin_signature: Option<str> = .None
 }
 
 @derive(std.Json)
@@ -59,6 +61,9 @@ pub struct Variant {
     pub private_variant: bool = false
     pub visibility: str = ""
     pub has_attrs: bool = false
+    /// Projection of the sole variant attribute when it is a Default choice.
+    pub default_mark: Option<bool> = .None
+    pub default_mark_source: Option<ByteRange> = .None
     pub start: u64 = 0
     pub end: u64 = 0
     pub vis_span: Option<ByteRange> = .None
@@ -162,6 +167,10 @@ pub struct Decl {
     pub extern_binding: Option<ExternSpec> = .None
     /// Recomputed from authenticated physical source; never trusted from JSON.
     pub written_c_nopad: Option<bool> = .None
+    pub written_deriver: bool = false
+    pub written_json_policies: Option<Vec<Option<bool>>> = .None
+    pub written_integer_enum_repr: Option<str> = .None
+    pub written_stored_view_types: Vec<str> = []
     pub intrinsic_name: Option<str> = .None
 }
 
