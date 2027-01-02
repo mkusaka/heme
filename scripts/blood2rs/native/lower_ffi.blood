@@ -64,36 +64,17 @@ pub fn c_record_contract(row:std.json.Value) -> Option<CRecordContract> {
 /// this narrow spelling to source bytes rather than trusting the name alone.
 /// Refuse spellings with comments or nested/ambiguous attribute metadata.
 pub fn physical_c_record(source:heme_b2r_wire.SurfaceReport,d:heme_b2r_wire.Decl,src:str) -> Option<bool> {
-    if d.kind!="struct" || d.visibility=="" || d.head<=d.start || d.head>d.end ||
-       d.attrs.filter(|a| a=="repr").len()!=1 {return .None}
-    let compact=""
-    let markers=0u64
-    for i in d.start..d.head {if src.byte(i)==64u8 {markers+=1}}
-    if markers!=d.attrs.len() {return .None}
-    let prefix=src[d.start..d.head]
-    let found=false
-    for i in 0..prefix.len() {
-        if !valid_boundary(prefix,i) || !prefix[i..prefix.len()].starts_with("@repr") {continue}
-        if found {return .None}
-        found=true
-        let closed=false
-        for j in i+5u64..prefix.len() {
-            let b=prefix.byte(j)
-            if b==41u8 {closed=true;break}
-            if b==32u8 || b==9u8 || b==10u8 || b==13u8 {continue}
-            if !(b>=65u8 && b<=90u8 || b>=97u8 && b<=122u8 || b==40u8 || b==44u8) {return .None}
-            compact.push(prefix[j..j+1u64])
-        }
-        if !closed {return .None}
-    }
-    if !found || compact!="(C" && compact!="(C,nopad" {return .None}
+    if d.kind!="struct" || d.visibility=="" {return .None}
+    let args=physical_repr_arguments(d,src) ?? return .None
+    let nopad=args==["C","nopad"]
+    if !nopad && args!=["C"] {return .None}
     for f in d.fields {
         let t=source.types[f.ty]
         if t.start<f.start || t.end>f.end || t.start>=t.end || !valid_boundary(src,t.start) || !valid_boundary(src,t.end) {return .None}
         let ty=surface_c_layout_type(source.types,f.ty,0) ?? return .None
         if c_layout_compact(src[t.start..t.end].clone())!=c_layout_compact(ty) {return .None}
     }
-    .Some(compact=="(C,nopad")
+    .Some(nopad)
 }
 
 priv fn c_scalar_width(ty:str) -> Option<u64> {

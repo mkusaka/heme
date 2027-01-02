@@ -70,4 +70,12 @@ refuse wrong_align '(.contracts[] | select(.caller == "layout_fixture.Pair").fie
 refuse wrong_ownership '(.contracts[] | select(.caller == "layout_fixture.Pair").ownership) = "affine"'
 refuse wrong_array_shape '(.contracts[] | select(.caller == "layout_fixture.Matrix").fields[1].ty.spell) = "[[u16; 2]; 3]"' layout_fixture.Matrix
 refuse wrong_array_id '(.contracts[] | select(.caller == "layout_fixture.Matrix").fields[1].ty.id) = 0' layout_fixture.Matrix
-printf '%s\n' 'verified real C record layouts with scalars and arrays, and nine layout refusals'
+jq -ce '(.declarations[] | select(.canonical=="layout_fixture.Pair") | .derives) = []' "$scratch/syntax.json" > "$scratch/omitted-derive.syntax.json"
+jq -ce '(.contracts[] | select(.caller=="layout_fixture.Pair") | .ownership) = "affine"' "$scratch/facts.json" > "$scratch/omitted-derive.facts.json"
+if "$b2r" "$ws/layout.blood" "$scratch/omitted-derive.syntax.json" "$scratch/omitted-derive.facts.json" "$scratch/omitted-derive.rs" layout_fixture.Pair 2> "$scratch/omitted-derive.stderr"; then
+    echo 'accepted a C record with a physically written but unprojected derive' >&2
+    exit 1
+fi
+test ! -e "$scratch/omitted-derive.rs"
+grep -Eq 'layout.blood:[0-9]+-[0-9]+: repr\(C\) struct' "$scratch/omitted-derive.stderr"
+printf '%s\n' 'verified real C record layouts with scalars and arrays, and ten layout refusals'

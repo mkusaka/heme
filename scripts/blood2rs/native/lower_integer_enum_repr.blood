@@ -3,60 +3,30 @@
 /// independently show the same attribute and only consecutive unit variants.
 namespace heme_b2r_native
 
-priv fn enum_repr_space(b:u8) -> bool {b==' ' || b=='\t' || b=='\r' || b=='\n'}
-
 priv fn enum_repr_tag_width(tag:str) -> Option<u64> {
     if !integer(tag) {return .None}
     c_scalar_width(tag)
 }
 
 priv fn physical_integer_enum_repr(d:heme_b2r_wire.Decl,src:str) -> Option<str> {
-    if d.kind!="enum" || d.generic_count!=0 || d.head<=d.start || d.head>d.end || d.end>src.len() ||
-       d.variants.len()==0 || d.attrs.filter(|a| a=="repr").len()!=1 || !valid_boundary(src,d.head) {return .None}
-    let pos=d.start
-    let tag=""
-    let derives:Vec<str>=[]
-    for attr in d.attrs {
-        // Only flat, identifier-valued attributes are used by this rule.
-        // No comments, strings, or nested markers can impersonate @repr.
-        if attr!="derive" && attr!="repr" {return .None}
-        let prefix="@$attr"
-        if !src[pos..d.head].starts_with(prefix) {return .None}
-        pos+=prefix.len()
-        while pos<d.head && enum_repr_space(src.byte(pos)) {pos+=1}
-        if pos==d.head || src.byte(pos)!='(' {return .None}
-        pos+=1
-        let start=pos
-        while pos<d.head && src.byte(pos)!=')' {
-            let b=src.byte(pos)
-            if !enum_repr_space(b) && !lexical_type_word(b) && !(attr=="derive" && (b=='.' || b==',')) {return .None}
-            pos+=1
-        }
-        if pos==d.head {return .None}
-        if attr=="repr" {tag=std.text.trim(src[start..pos]).clone()}
-        else {
-            let args=src[start..pos].clone()
-            for a in std.text.split(args,",") {derives.push(std.text.trim(a).clone())}
-        }
-        pos+=1
-        while pos<d.head && enum_repr_space(src.byte(pos)) {pos+=1}
-    }
-    if pos!=d.head || derives!=d.derives || enum_repr_tag_width(tag) is .None {return .None}
-    pos=d.name_end ?? return .None
+    if d.kind!="enum" || d.generic_count!=0 || d.variants.len()==0 {return .None}
+    let args=physical_repr_arguments(d,src) ?? return .None
+    if args.len()!=1 || enum_repr_tag_width(args[0]) is .None {return .None}
+    let pos=d.name_end ?? return .None
     if pos<d.head || pos>=d.end || !valid_boundary(src,pos) {return .None}
-    while pos<d.end && enum_repr_space(src.byte(pos)) {pos+=1}
+    while pos<d.end && repr_space(src.byte(pos)) {pos+=1}
     if pos==d.end || src.byte(pos)!='{' {return .None}
     pos+=1
     for v in d.variants {
         if v.fields.len()!=0 || v.has_attrs || v.private_variant || v.start<pos || v.end>d.end || v.start>=v.end ||
            !valid_boundary(src,v.start) || !valid_boundary(src,v.end) {return .None}
-        for i in pos..v.start {if !enum_repr_space(src.byte(i)) && src.byte(i)!=',' {return .None}}
+        for i in pos..v.start {if !repr_space(src.byte(i)) && src.byte(i)!=',' {return .None}}
         if src[v.start..v.end]!=v.name {return .None}
         pos=v.end
     }
-    while pos<d.end && (enum_repr_space(src.byte(pos)) || src.byte(pos)==',') {pos+=1}
+    while pos<d.end && (repr_space(src.byte(pos)) || src.byte(pos)==',') {pos+=1}
     if pos+1!=d.end || src.byte(pos)!='}' {return .None}
-    .Some(tag)
+    .Some(args[0].clone())
 }
 
 priv fn int_enum_contract_tag(row:std.json.Value) -> Option<str> {

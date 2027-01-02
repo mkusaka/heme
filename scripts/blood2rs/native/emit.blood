@@ -3760,9 +3760,10 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             let header=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end)
             if d.attrs.any(|a| a=="repr") {
                 let h=header ?? return bad(mut s,d.start,d.end,"repr(C) struct lacks an exact compiler nominal Contract")
+                if d.written_c_nopad is .None {return bad(mut s,d.start,d.end,"repr(C) struct has unsupported or unprojected attributes or field types")}
                 let names:Vec<str>=[]
                 for f in d.fields {names.push(ident(f.name) ?? return .None)}
-                layout=c_record_assertions(d,s.source.types,h,n,names) ?? return bad(mut s,d.start,d.end,"repr(C) struct needs matching scalar layout and ownership without overrides")
+                layout=c_record_assertions(d,s.source.types,h,n,names) ?? return bad(mut s,d.start,d.end,"repr(C) struct needs matching scalar or array layout and ownership without overrides")
                 repr="#[repr(C)]\n"
             } else if header is .Some(h) && h.repr is .Some(mode) && mode!="default" {
                 return bad(mut s,d.start,d.end,"compiler struct representation missing from Surface")
