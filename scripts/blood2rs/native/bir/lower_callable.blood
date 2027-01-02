@@ -75,7 +75,7 @@ priv fn rust_bir_callable_inst(mut out: str, mut work: RustBirWork, prog: blood.
                     }
                 }
                 types.push("$transport, ")
-                operands.push("${rust_bir_arg_sig(ctx, args[i], ctx.types, p.ty, p.convention)?}, ")
+                operands.push("${rust_bir_linked_arg(mut work, prog, ctx, args[i], ctx.types, p.ty, p.convention)?}, ")
             }
             out.push("            r$dst.ptr().write({ let callable = ${rust_bir_reg(callee)}; let thunk: fn(*mut (), $types) -> $ret_ty = callable.thunk(); thunk(callable.env, $operands) });\n")
         }
