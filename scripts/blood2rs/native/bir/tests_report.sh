@@ -15,6 +15,7 @@ export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/packages" BLOOD_OBJ_
 export BLOOD_BACKTRACE=0 BLOOD_STD_STORE=0
 unset BLOOD_RT_NOCACHE BLOOD_NO_VERDICT_CACHE BLOOD_TEST_COHORT BLOOD_B2R_TEST_AUDIT_DIR BLOOD_B2R_TEST_BUILD
 unset BLOOD_B2R_REPORT_SHARED_ONLY BLOOD_B2R_REPORT_PREFLIGHT REPORT_TEST_RETAIN_BINARY BLOOD_BIR_REPORT_OPT_LEVEL
+unset REPORT_TEST_FALSE_SUCCESS
 cd "$work/work"
 git init -q
 printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
@@ -116,6 +117,16 @@ if [[ ${REPORT_TEST_REFUSE_COHORT:-0} == 1 && $kind == cohort.bin ]]; then
     echo 'intentional cohort refusal' >&2
     exit 42
 fi
+if [[ -n ${REPORT_TEST_FALSE_SUCCESS:-} ]]; then
+    case $REPORT_TEST_FALSE_SUCCESS in
+        missing) ;;
+        directory) mkdir "$2";;
+        nonexec) printf '%s\n' data > "$2";;
+        *) exit 99;;
+    esac
+    printf '%s\n' 'intentional helper false success' >&2
+    exit 0
+fi
 "$REPORT_TEST_REAL_BUILDER" "$@"
 if [[ -n ${REPORT_TEST_RETAIN_BINARY:-} ]]; then cp -p "$2" "$REPORT_TEST_RETAIN_BINARY"; fi
 SH
@@ -171,6 +182,16 @@ BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_REFUSE_COHORT=1 R
 cmp "$work/one-root-refusal.builds" <(printf 'cohort.bin\n')
 "$jq" -e '.picked == 1 and .refused == 1 and .executed == 0 and .cached == 0 and
     (.choices[0].refusal | contains("intentional cohort refusal"))' "$work/rust-one-root-refusal.json" >/dev/null
+for artifact in missing directory nonexec; do
+    label="rust-false-success-$artifact"
+    BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_FALSE_SUCCESS="$artifact" \
+        REPORT_TEST_BUILDS="$work/$label.builds" run_report cohort 2 "$label" "$bir" "$cohort" "$fallible"
+    cmp "$work/$label.builds" <(printf 'cohort.bin\n')
+    "$jq" -e '.picked == 3 and .refused == 3 and .executed == 0 and .cached == 0 and all(.choices[];
+        .observation == null and (.refusal | startswith("probe.") and
+            endswith(": Rust report build helper returned success without an executable: intentional helper false success\n")))' \
+        "$work/$label.json" >/dev/null
+done
 BLOOD_BIR_REPORT_OPT_LEVEL=1 run_report rust 1 rust-o1 "$bir" "$fallible"
 projection rust-o1 1 1
 diff -u "$work/native-fail.verdict.json" "$work/rust-o1.verdict.json"
