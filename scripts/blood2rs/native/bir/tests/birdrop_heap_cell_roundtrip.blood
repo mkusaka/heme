@@ -1,0 +1,11 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let text = std.text.concat("0123456789abcdef", "fedcba9876543210")
+    let raw = std.hot.box_new<str>(text.clone())
+    let copied = std.hot.box_take<str>(raw)
+    std.hot.box_put<str>(raw, move text)
+    let moved = std.hot.box_into_inner<str>(raw)
+    if copied != "0123456789abcdeffedcba9876543210" || moved != copied { return 3u8 }
+    84u8
+}
