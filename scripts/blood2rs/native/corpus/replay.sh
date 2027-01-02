@@ -102,13 +102,19 @@ for name in "$@"; do
             mkdir -p "$case/expected"
             cp "$run/"{stdout,stderr,exit} "$case/expected/"
             rm -rf -- "$case/expected/files"
-            if [[ -n $(find "$run/files" -mindepth 1 -print -quit) ]]; then
-                cp -R "$run/files" "$case/expected/files"
-            fi
+            entries=$(find "$run/files" -mindepth 1 -print -quit) || exit 1
+            if [[ -n $entries ]]; then cp -R "$run/files" "$case/expected/files"; fi
         else
-            for stream in stdout stderr exit; do diff -u "$case/expected/$stream" "$run/$stream"; done
-            if [[ -d $case/expected/files ]]; then diff -ru "$case/expected/files" "$run/files"
-            else [[ -z $(find "$run/files" -mindepth 1 -print -quit) ]]; fi
+            for stream in stdout stderr exit; do diff -u "$case/expected/$stream" "$run/$stream" || exit 1; done
+            if [[ -d $case/expected/files ]]; then
+                diff -ru "$case/expected/files" "$run/files" || exit 1
+            else
+                entries=$(find "$run/files" -mindepth 1 -print -quit) || exit 1
+                if [[ -n $entries ]]; then
+                    printf '%s/%s: unexpected file output (%s)\n' "$name" "${case##*/}" "$entries" >&2
+                    exit 1
+                fi
+            fi
         fi
         printf '%s %s/%s (exit %s)\n' "$mode" "$name" "${case##*/}" "$code"
         executed=$(( executed + 1 ))

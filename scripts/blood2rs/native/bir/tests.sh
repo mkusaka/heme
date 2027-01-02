@@ -14,6 +14,7 @@ fi
 blood=$(realpath "$1"); bir=$(realpath "$2"); std=$(realpath "$3")
 mkdir "$4"
 work=$(realpath "$4")
+mkdir "$work/.passed"
 here=$(cd "$(dirname "$0")" && pwd)
 shift 4
 export BLOOD_BACKTRACE=0
@@ -50,7 +51,7 @@ run_case() {
     cp "$t.blood" src/probe.blood
     if ! bir_step "$blood" build --offline --dev --db "$PWD/ref-db" probe.main -o "$PWD/reference" > ref.log 2>&1; then
         [[ -f $t.native-refused ]] || { echo 'Blood refuses this fixture' >&2; tail -30 ref.log; return 1; }
-        refused "$t.native-refused" ref.log
+        refused "$t.native-refused" ref.log || return 1
     elif [[ -f $t.native-refused ]]; then echo 'Blood accepts a fixture that it should refuse' >&2; return 1; fi
     if "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1; then
         if [[ -f $t.refused ]]; then
@@ -58,18 +59,25 @@ run_case() {
         fi
     else
         [[ -f $t.refused ]] || { tail -40 rust.log; return 1; }
-        refused "$t.refused" rust.log
-        grep -E '[A-Za-z0-9_/]+\.blood:[0-9]+|probe\.main: ' rust.log > /dev/null
-        [[ -z $(find rust -mindepth 1 -print -quit) ]]
-        echo "$name: refused as expected"; return
+        refused "$t.refused" rust.log || return 1
+        grep -E '[A-Za-z0-9_/]+\.blood:[0-9]+|probe\.main: ' rust.log > /dev/null || { echo 'refusal lacks a source location' >&2; return 1; }
+        if [[ -e rust || -L rust ]]; then
+            local published
+            published=$(find rust -mindepth 1 -print -quit) || { echo 'cannot inspect refusal output' >&2; return 1; }
+            [[ -d rust && ! -L rust && -z $published ]] || { echo 'refusal published generated artifacts' >&2; return 1; }
+        fi
+        echo "$name: refused as expected"
+        : > "$work/.passed/$name"
+        return
     fi
     bir_step ./reference > ref.out 2> ref.err || ref_rc=$?
     bir_step ./rust/program > rs.out 2> rs.err || rs_rc=$?
-    diff -u ref.out rs.out
-    diff -u ref.err rs.err
+    diff -u ref.out rs.out || return 1
+    diff -u ref.err rs.err || return 1
     [[ $ref_rc == "$rs_rc" ]] || { echo "exit status: Blood $ref_rc, Rust $rs_rc" >&2; return 1; }
     if [[ -f $t.check.sh ]]; then source "$t.check.sh"; fi
     echo "$name: status $rs_rc and stdout/stderr match"
+    : > "$work/.passed/$name"
 }
 
 jobs=${BLOOD_BIR_TEST_JOBS:-1}
@@ -89,12 +97,21 @@ for ((j = 0; j < jobs; j++)); do
     for ((i = j; i < ${#cases[@]}; i += jobs)); do
         name=${cases[i]}
         set +e; (set -e; run_case "$name") > "$work/$name.log" 2>&1; rc=$?; set -e
-        if (( rc == 0 )); then tail -1 "$work/$name.log"; rm -rf "${work:?}/$name" "${work:?}/.$name.cache" "${work:?}/.$name.tmp"
-        else echo "$name: FAILED (see $work/$name.log)"; echo "$name" >> "$work/failed"; fi
+        if (( rc == 0 )) && [[ -f $work/.passed/$name ]]; then
+            tail -1 "$work/$name.log"
+            rm -rf "${work:?}/$name" "${work:?}/.$name.cache" "${work:?}/.$name.tmp"
+        else
+            rm -f "$work/.passed/$name"
+        fi
     done &
 done
 wait
 failed=0
-if [[ -f $work/failed ]]; then failed=$(wc -l < "$work/failed"); fi
+for name in "${cases[@]}"; do
+    if [[ ! -f $work/.passed/$name ]]; then
+        echo "$name: FAILED (see $work/$name.log)"
+        failed=$((failed + 1))
+    fi
+done
 printf 'BIR probes: %s/%s passed, %s failed\n' "$((${#cases[@]} - failed))" "${#cases[@]}" "$((failed))"
 (( failed == 0 ))
