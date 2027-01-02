@@ -9,7 +9,7 @@ if [[ $(uname -s)-$(uname -m) != Linux-x86_64 ]]; then
     echo 'verify-linux.sh requires a Linux x86-64 runner' >&2
     exit 2
 fi
-for tool in cargo rustc clang jq; do command -v "$tool" > /dev/null; done
+for tool in cargo rustc clang jq file sha256sum; do command -v "$tool" > /dev/null; done
 here=$(cd "$(dirname "$0")" && pwd -P)
 root=$(git -C "$here" rev-parse --show-toplevel)
 native=$here/..
@@ -34,6 +34,13 @@ finish() {
 }
 trap finish EXIT
 
+{
+    uname -sm
+    rustc --version --verbose
+    clang --version
+    git -C "$root" rev-parse HEAD
+} > "$logs/toolchain.txt"
+unset BLOOD_BIR_HEAVY B2R_HEAVY B2R_CORPUS_BINARIES BLOOD_B2R_STRICT_ENTRY
 export BLOOD_JOBS=${BLOOD_JOBS:-2} BLOOD_THREADS=${BLOOD_THREADS:-2}
 HEME_BLOOD_SOURCES=1 "$root/scripts/build-blood.sh" "$work/pinned" hwc 2>&1 | tee "$logs/bootstrap.log"
 export PATH="$work/pinned/toolchain:$PATH"
@@ -49,6 +56,35 @@ cp "$native"/*.blood "$work/driver-src/"
     "$blood" check --offline --all-errors --db "$work/driver-db"
     "$blood" build --offline --dev --db "$work/driver-db" -o "$work/blood2rs"
 ) 2>&1 | tee "$logs/driver.log"
+sha256sum "$blood" "$work/bundle/blood-bir" "$work/blood2rs" "$work/bundle/std-store/sysroot.k2" > "$logs/toolchain.sha256"
+
+# Check the immutable reference fixtures on this host as well. If the stock
+# Linux output itself differs from the checked-in oracle, don't call that a
+# Rust regression or silently substitute a freshly recorded oracle.
+failed=0
+if ! B2R_CORPUS_IN_SLOT=1 B2R_CORPUS_WORK="$work/native" \
+    "$native/corpus/replay.sh" check 2>&1 | tee "$logs/native-corpus.log"; then
+    failed=1
+fi
 export BLOOD_BIR_FRONT="$work/blood2rs" BLOOD2RS_BIR_RT="$work/bundle/rt"
-export BLOOD2RS_STD_STORE="$work/bundle/std-store"
-"$here/corpus.sh" "$work/bundle/blood-bir" "$work/pinned/src/std" "$work/corpus" 2>&1 | tee "$logs/corpus.log"
+export BLOOD2RS_STD_STORE="$work/bundle/std-store" BLOOD_BIR_CORPUS_JOBS=1
+if ! "$here/corpus.sh" "$work/bundle/blood-bir" "$work/pinned/src/std" "$work/corpus" 2>&1 | tee "$logs/corpus.log"; then
+    failed=1
+fi
+if (( failed != 0 )); then exit "$failed"; fi
+
+# A successful process alone is not a complete corpus receipt.
+export LC_ALL=C
+for program in "$native"/corpus/[0-9][0-9]-*; do
+    for case_dir in "$program"/cases/*; do
+        printf 'check %s/%s (exit %s)\n' "${program##*/}" "${case_dir##*/}" "$(< "$case_dir/expected/exit")"
+    done
+done | sort > "$logs/expected-cases.txt"
+for leg in native-corpus corpus; do
+    awk '/^check [0-9][0-9]-/' "$logs/$leg.log" | sort > "$logs/$leg-cases.txt"
+    diff -u "$logs/expected-cases.txt" "$logs/$leg-cases.txt"
+done
+file -L "$work/corpus/bin/"* > "$logs/public-executables.file"
+awk '/ELF 64-bit.*x86-64/ { n++ } END { printf "Native Linux x86-64 corpus executables: %d/%d\n", n, NR; exit !(n == 12 && NR == 12) }' \
+    "$logs/public-executables.file"
+sha256sum "$work/corpus/bin/"* > "$logs/public-executables.sha256"
