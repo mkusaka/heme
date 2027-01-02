@@ -15,6 +15,7 @@ priv fn rust_bir_checked_host_inst(mut out: str, mut work: RustBirWork, prog: bl
     if rust_bir_host_runtime_call(mut out, prog, c, inst.op)? { return true }
     if rust_bir_cell_io_inst(mut out, mut work, prog, c, inst.op, at)? { return true }
     if rust_bir_fork_inst(mut out, mut work, prog, c, inst.op, at)? { return true }
+    if rust_bir_host_clock_inst(mut out, mut work, prog, c, inst.op)? { return true }
     if inst.op is .RtFreeGuarded { addr } {
         let drop = rust_bir_runtime_name(prog, mut work, "std.rt.rt_free", c.site)?
         out.push("            let _ = $drop(${rust_bir_reg(addr)});\n")

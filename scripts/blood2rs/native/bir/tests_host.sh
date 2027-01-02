@@ -32,6 +32,7 @@ run_case() {
         host_job_run) want=38;;
         host_cell_io) want=39;;
         host_guarded_free) want=40;;
+        host_clock) want=45;;
         host_state) want=refusal;;
         host_ffi_handle_null|host_ffi_writable_bool|host_ffi_writable_tagged_record)
             local suite
@@ -49,7 +50,11 @@ run_case() {
     mkdir -p "$TMPDIR" "$work/$name/src"
     cd "$work/$name"
     /usr/bin/git init -q
-    printf 'Package { name: "probe", entry: "probe.main" }\n' > package.blood
+    if [[ $name == host_clock ]]; then
+        printf 'Package { name: "probe", entry: "probe.main", caps: [.Clock] }\n' > package.blood
+    else
+        printf 'Package { name: "probe", entry: "probe.main" }\n' > package.blood
+    fi
     printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
     printf 'namespace probe;\npub fn main() -> u8 { std.host_probe.probe() }\n' > src/probe.blood
     cp -Rc "$std" ./std 2>/dev/null || cp -R "$std" ./std
