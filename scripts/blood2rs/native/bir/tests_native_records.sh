@@ -35,7 +35,7 @@ diff -u ref.err rs.err
 [[ $rs_rc == "$ref_rc" ]]
 printf 'host_ffi_records: status %s and stdout/stderr match\n' "$rs_rc"
 
-for control in null invalid; do
+for control in null invalid count overflow bad-slice-tag; do
     ref_rc=0 rs_rc=0
     BIR_RECORD_MODE=$control ./reference >ref.out 2>ref.err || ref_rc=$?
     BIR_RECORD_MODE=$control ./rust/program >rs.out 2>rs.err || rs_rc=$?

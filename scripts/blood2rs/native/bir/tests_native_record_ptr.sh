@@ -11,11 +11,13 @@ work=$(realpath "$4")
 here=$(cd "$(dirname "$0")" && pwd)
 export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
 mkdir "$TMPDIR"
-cp -R "$here/tests/host_ffi_record_ptr" "$work/case"
-cd "$work/case"
-git init -q
-printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
-cp -R "$std" ./std
+fixture() {
+    cp -R "$here/tests/$1" "$work/$1"
+    cd "$work/$1"
+    git init -q
+    printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
+    cp -R "$std" ./std
+}
 paired() {
     local expected=$1 dest=$2 ref_rc=0 rs_rc=0
     bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
@@ -25,9 +27,14 @@ paired() {
     diff -u ref.out rs.out
     diff -u ref.err rs.err
     [[ $ref_rc == "$expected" && $rs_rc == "$expected" ]]
-    printf 'host_ffi_record_ptr (%s): status %s and stdout/stderr match\n' "$dest" "$rs_rc"
+    printf '%s (%s): status %s and stdout/stderr match\n' "${PWD##*/}" "$dest" "$rs_rc"
 }
 
+fixture host_ffi_export_integers
+"$here/inventory.sh" "$bir" bir-db probe.main coverage fragment
+paired 47 rust
+
+fixture host_ffi_record_ptr
 "$here/inventory.sh" "$bir" bir-db probe.main coverage fragment
 paired 47 rust
 

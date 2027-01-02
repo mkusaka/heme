@@ -1,0 +1,21 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let bad = provide { std.sys.SystemEnv } { std.sys.Env.arg(0u64) } is .Some(_)
+    let first: str = if bad { "bad\0argument" } else { "" }
+    let args: Vec<str> = ["printf", "<%s> %s\n", move first, "this argument exceeds the inline string capacity"]
+    let env: Vec<str> = []
+    let pid = std.sys.SpawnPid { value: 0i32 }
+    let status = std.sys.SpawnStatus { value: 0i32 }
+    let result: i32 = provide { std.sys.ProcSys } {
+        try {
+            let rc = std.sys.ProcSys.spawn_attrs(mut pid, "/usr/bin/printf", .None, .None, args, env)?
+            if rc != 0i32 { rc }
+            else {
+                let waited = std.sys.ProcSys.wait(pid.value, mut status, 0i32)?
+                if waited == pid.value && status.value == 0i32 { 47i32 } else { 1i32 }
+            }
+        } catch { std.os.Errno { code } => code }
+    }
+    result.to_u8()
+}
