@@ -1,0 +1,123 @@
+/// Ownership effects of copying checked aggregate fields into physical storage.
+namespace blood.drive;
+
+/// Inline record assembly already initialized every selected field. Retain a copy at
+/// its actual home, never the lender's register. The native last-use transfer is
+/// available only for an owning, non-borrowed single use in the solved row.
+priv fn rust_bir_record_transfer(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    c: RustBirPlaceCtx, own: compiler.FnOwnership, info: compiler.InstOwnership,
+    dst: u32, regs: Vec<u32>, variant: Option<u32>,
+) fails { HostRefusal } {
+    let layout = c.layout ?? fail HostRefusal { text: "${c.site}: missing BIR layout for aggregate ownership" }
+    let ty = c.f.reg_types[dst.to_u64()].to_u64()
+    let shape = layout.shapes[ty]
+    for i in 0..regs.len() {
+        let src = regs[i]
+        let kid = c.f.reg_types[src.to_u64()]
+        if !layout.own[kid.to_u64()] { continue }
+        if src == dst { fail HostRefusal { text: "${c.site}: owning BIR aggregate aliases its input register" } }
+        let storage = rust_bir_place_type(c, kid)?
+        let ptr = if c.types[ty] is .Array { elem, len } {
+            if variant is .Some || i >= len.to_u64() || layout.ids[kid.to_u64()] != layout.ids[elem.to_u64()] {
+                fail HostRefusal { text: "${c.site}: contradictory owning array element $i" }
+            }
+            "r$dst.ptr().project::<$storage>(0).element($i)"
+        } else {
+            let offsets = if variant is .Some(v) {
+                if v.to_u64() >= shape.variants.len() { fail HostRefusal { text: "${c.site}: missing inline variant for aggregate ownership" } }
+                shape.variants[v.to_u64()]
+            } else { shape.fields }
+            if i >= offsets.len() { fail HostRefusal { text: "${c.site}: missing field $i for aggregate ownership" } }
+            let offset = offsets[i] ?? fail HostRefusal { text: "${c.site}: missing physical offset for owning field $i" }
+            "r$dst.ptr().project::<$storage>($offset)"
+        }
+        if !own.regs[src.to_u64()].borrowed && info.single_use_dead.contains(src) {
+            if own.regs[src.to_u64()].needs_zero {
+                out.push("            rt::ownership::clear_place(r$src.ptr());\n")
+            }
+            out.push("            r$src.set_present(false);\n")
+        } else if !rust_bir_immortal_reg(c.f, src) {
+            let retain = rust_bir_slot_glue(prog, mut work, c, kid, ptr, c.site, .Retain)?
+            out.push("            $retain\n")
+        }
+    }
+}
+
+/// Repetition is always a deep acquire into each destination element, even on
+/// the source register's final use. The ordinary post-instruction drop handles
+/// that source after all element owners have been established.
+priv fn rust_bir_repeat_transfer(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    c: RustBirPlaceCtx, dst: u32, elem: u32, elem_ty: u32, len: u32,
+) fails { HostRefusal } {
+    if len == 0 || !rust_bir_owned_value(c, elem_ty) || rust_bir_immortal_reg(c.f, elem) { return }
+    if dst == elem { fail HostRefusal { text: "${c.site}: BIR owning repetition aliases its input register" } }
+    let storage = rust_bir_place_type(c, elem_ty)?
+    let ptr = "r$dst.ptr().project::<$storage>(0).element(i)"
+    let retain = rust_bir_slot_glue(prog, mut work, c, elem_ty, ptr, c.site, .Retain)?
+    out.push("            for i in 0..${len}usize { $retain }\n")
+}
+
+/// Moving an extracted field disposes the other fields of the active record in
+/// declaration order, not the source aggregate as a whole. A nonmoving field
+/// extraction instead acquires a separate owner in the result cell.
+priv fn rust_bir_extract_transfer(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle,
+    c: RustBirPlaceCtx, own: compiler.FnOwnership, info: compiler.InstOwnership,
+    dst: u32, src: u32, field: u64, variant: Option<u32>,
+) fails { HostRefusal } {
+    let dst_ty = c.f.reg_types[dst.to_u64()]
+    if !rust_bir_owned_value(c, dst_ty) { return }
+    if src == dst { fail HostRefusal { text: "${c.site}: owning BIR field aliases its source register" } }
+    let src_ty = c.f.reg_types[src.to_u64()]
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: missing field ownership layout" }
+    let result: Result<str, HostRefusal> = try {
+        let m = data.tables.module
+        let ty = rust_bir_global_type(data, c.u.row, src_ty)
+        let pay = rust_bir_global_type(data, c.u.row, dst_ty)
+        let kids: Vec<u32> = match m.types[ty.to_u64()] {
+            .Tuple { items } if variant is .None => items.clone()
+            .Struct { def } if variant is .None => {
+                let row = compiler.struct_at(m, def) ?? fail HostRefusal { text: "${c.site}: missing closed struct for field ownership" }
+                let s = m.structs[row.to_u64()]
+                if s.repr is .Union || compiler.compact_c_words(m, data.memo, s.repr, pay) is .Some {
+                    fail HostRefusal { text: "${c.site}: owning field requires union or compact storage transport" }
+                }
+                [f.ty for f in s.fields]
+            }
+            .Enum { def } => {
+                let .Some(v) = variant else { fail HostRefusal { text: "${c.site}: missing checked variant for BIR field ownership" } }
+                let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "${c.site}: missing closed enum for field ownership" }
+                let e = m.enums[row.to_u64()]
+                if v.to_u64() >= e.variants.len() || compiler.is_cell(e, m, v) {
+                    fail HostRefusal { text: "${c.site}: owning field needs an inline variant" }
+                }
+                if compiler.compact_c_words(m, data.memo, e.repr, pay) is .Some {
+                    fail HostRefusal { text: "${c.site}: owning enum field requires compact storage transport" }
+                }
+                [f.ty for f in e.variants[v.to_u64()].fields]
+            }
+            _ => fail HostRefusal { text: "${c.site}: owning field needs a checked inline record source" }
+        }
+        if field >= kids.len() || kids[field] != pay {
+            fail HostRefusal { text: "${c.site}: contradictory checked field ownership type" }
+        }
+        let active = Set.new<u32>()
+        if !own.regs[src.to_u64()].borrowed && info.single_use_dead.contains(src) {
+            let result = ""
+            for i in 0..kids.len() {
+                let kid = kids[i]
+                if i == field || !data.own[kid.to_u64()] { continue }
+                let at = if variant is .Some(v) { compiler.rust_bir_variant_field_offset(m, mut data.memo, ty, v, i) }
+                    else { compiler.rust_bir_field_offset(m, mut data.memo, ty, i) }
+                let offset = at ?? fail HostRefusal { text: "${c.site}: missing offset for BIR sibling field drop" }
+                result.push(rust_bir_drop_glue(prog, mut work, mut data, kid, "r$src.ptr().project::<B2T$kid>($offset)", c.site, .Drop, mut active)?)
+            }
+            result.push(rust_bir_clear_header_reg(c, own, src))
+            result
+        } else { rust_bir_drop_glue(prog, mut work, mut data, pay, "r$dst.ptr()", c.site, .Retain, mut active)? }
+    }
+    work.physical = .Some(move data)
+    match move result {
+        .Ok(code) => out.push("            $code\n")
+        .Err(why) => fail why
+    }
+}

@@ -64,7 +64,7 @@ priv fn rust_bir_drop_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
                 "match $tag { $arms _ => (), }"
             }
         }
-        .RuntimeCell { kind: .SlabArena, .. } if op is .Retain => "std::process::exit(101);"
+        .RuntimeCell { kind: .SlabArena, .. } if op is .Retain => "rt::ownership::illegal_arena_retain();"
         .RuntimeCell { kind: .SlabArena, .. } => {
             let free = rust_bir_runtime_name(prog, mut work, "std.rt.slab_free", site)?
             "let cell = home.read(); if !cell.as_raw().is_null() { let _ = $free(cell.expose_address()); }"
@@ -100,7 +100,7 @@ priv fn rust_bir_drop_buffer(prog: blood.query.ClosedBundle, mut work: RustBirWo
     let size = compiler.layout_query(m, mut data.memo, elem, .Size) ?? fail HostRefusal { text: "$site: missing BIR buffer element size for drop" }
     let kid = rust_bir_drop_glue(prog, mut work, mut data, elem, "header.data.element(i as usize)", site, .Drop, mut active)?
     let items = if kid == "" { "" } else { "for i in 0..header.len { $kid }" }
-    let guard = if !legacy_cell && kid == "" { "header.cap != 0 && !header.data.as_raw().is_null()" } else { "header.cap != 0" }
+    let guard = if !legacy_cell && !data.own[elem.to_u64()] { "header.cap != 0 && !header.data.as_raw().is_null()" } else { "header.cap != 0" }
     let free = rust_bir_runtime_name(prog, mut work, "std.rt.buf_free_sized", site)?
     "{ let address: rt::P<rt::Buf<B2T$elem>> = $ptr; let header = address.read(); if $guard { $items let _ = $free(header.data.expose_address(), header.cap, ${size}u64); } }"
 }

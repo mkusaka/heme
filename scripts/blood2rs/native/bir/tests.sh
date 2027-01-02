@@ -48,7 +48,7 @@ refusal() {
         echo "expected refusal: $1" >&2; return 1
     fi
     grep -F "$2" rust.log
-    grep -F 'src/probe.blood:' rust.log
+    grep -F "${3:-src/probe.blood:}" rust.log
     [[ -z $(find rust -mindepth 1 -print -quit) ]]
 }
 
@@ -86,7 +86,7 @@ run_case() {
         entry_param) entry_refusal "$name" "program parameters: a program's entry takes none"; return;;
         sequence_growth) refusal "$name" 'unsupported BIR op StrPush'; return;;
          stack_closure) refusal "$name" 'needs checked captured-environment storage'; return;;
-         failure_owned) refusal "$name" 'requires typed drop glue'; return;;
+         failure_owned) refusal "$name" 'unsupported BIR op RtCellAddr' '(std.rt.tls_get)'; return;;
     esac
     fixture "$name"
     case $name in

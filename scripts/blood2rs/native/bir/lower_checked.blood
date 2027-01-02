@@ -116,7 +116,6 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     let types = lu.unit.unit.types
     if as_entry { rust_bir_entry_check(prog, f, types, site)? }
     for gap in rust_bir_fn_gaps(f) { fail HostRefusal { text: "$site: unsupported BIR function: $gap" } }
-    if rust_bir_ownership_gap(work, u, f) is .Some(gap) { fail HostRefusal { text: "$site: $gap" } }
     let ret = rust_bir_frame_type(work, u, types, f.return_type, site)?
     let name = rust_bir_name(row, u.label)
     let header = rust_bir_call_header(f)
@@ -161,7 +160,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
             .Return { value, origin } => {
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, origin), u, origin, layout }
                 out.push("            let result = ${rust_bir_reg(value)};\n")
-                rust_bir_header_return(mut out, mut work, prog, ctx)?
+                rust_bir_header_return(mut out, mut work, prog, ctx, .Some(bi))?
                 out.push("            return result;\n")
             }
             .Trap { kind, origin } => rust_bir_trap_term(mut out, u, origin, kind)

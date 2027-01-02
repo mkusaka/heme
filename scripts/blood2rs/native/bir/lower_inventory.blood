@@ -84,7 +84,6 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
             reason => rust_bir_issue(mut issues, "fn:C export ABI", reason.text)
         }
         std.text.clear(mut scratch)
-        if rust_bir_ownership_gap(work, u, f) is .Some(gap) { rust_bir_issue(mut issues, "ownership:aggregate-cleanup", "$site: $gap") }
         rust_bir_probe_type(mut issues, mut seen, work, u, types, f.return_type, site)?
         for p in f.params { rust_bir_probe_type(mut issues, mut seen, work, u, types, p.ty, site)? }
         for s in f.slots { rust_bir_probe_type(mut issues, mut seen, work, u, types, s.ty, site)? }
@@ -96,7 +95,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         for bi in 0..f.blocks.len() {
             let block = f.blocks[bi]
             try { rust_bir_header_block_entry(mut scratch, mut work, prog, frame, bi)? } catch {
-                reason => rust_bir_issue(mut issues, "ownership:sequence-cleanup", reason.text)
+                reason => rust_bir_issue(mut issues, "ownership:cleanup", reason.text)
             }
             for i in 0..block.insts.len() {
                 let inst = block.insts[i]
@@ -105,14 +104,14 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
                 }
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
                 try { rust_bir_header_inst_done(mut scratch, mut work, prog, ctx, bi, i)? } catch {
-                    reason => rust_bir_issue(mut issues, "ownership:sequence-cleanup", reason.text)
+                    reason => rust_bir_issue(mut issues, "ownership:cleanup", reason.text)
                 }
                 std.text.clear(mut scratch)
             }
             if block.term is .Return { origin, .. } {
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, origin), u, origin, layout }
-                try { rust_bir_header_return(mut scratch, mut work, prog, ctx)? } catch {
-                    reason => rust_bir_issue(mut issues, "ownership:sequence-cleanup", reason.text)
+                try { rust_bir_header_return(mut scratch, mut work, prog, ctx, .Some(bi))? } catch {
+                    reason => rust_bir_issue(mut issues, "ownership:cleanup", reason.text)
                 }
             }
             std.text.clear(mut scratch)

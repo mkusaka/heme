@@ -133,9 +133,7 @@ priv fn rust_bir_inline_aggregate(mut data: RustBirLayouts, u: RustBirUnit, f: c
         .MakeArrayRepeat { dst, elem, len, elem_ty } => {
             let ty = rust_bir_global_type(data, u.row, f.reg_types[dst.to_u64()])
             let item = rust_bir_global_type(data, u.row, elem_ty)
-            if len != 0u32 && compiler.owns_buf_or_unknown(m, item, mut data.memo) {
-                fail HostRefusal { text: "$site: array repeat requires Blood deep-copy glue for its element type" }
-            }
+            // The ownership post-op acquires each written element independently.
             let stride = compiler.layout_query(m, mut data.memo, item, .Size) ?? fail HostRefusal { text: "$site: missing array stride" }
             let out = rust_bir_blank_aggregate(mut data, ty, false, site)?
             out.push("for i in 0..${len}usize { rt::write_field(&mut result, i * $stride, ${rust_bir_reg(elem)}); } result }")
