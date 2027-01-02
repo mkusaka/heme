@@ -95,4 +95,4 @@ fixture sequence_headers
 paired sequence_headers 5
 fixture mixed_headers
 paired mixed_headers 35
-refusal sequence_growth 'requires typed drop glue'
+refusal sequence_growth 'unsupported BIR op StrPush'
