@@ -18,34 +18,3 @@ priv fn rust_bir_make_array(mut data: RustBirLayouts, u: RustBirUnit, f: compile
     code.push("result }")
     code
 }
-
-/// `CopyMode.Deep` in the native repeat loop is a store plus typed retain on each
-/// element, not a move from the source register, even on the final iteration.
-priv fn rust_bir_repeat_owned_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
-    let .MakeArrayRepeat { dst, elem_ty, len, elem } = op else { return false }
-    if len == 0u32 { return false }
-    let layout = c.layout ?? return false
-    if !layout.own[elem_ty.to_u64()] { return false }
-    let array_ty = c.f.reg_types[dst.to_u64()]
-    let .Array { elem: item, len: n } = c.types[array_ty.to_u64()] else {
-        fail HostRefusal { text: "${c.site}: MakeArrayRepeat destination is not a fixed array" }
-    }
-    let item_id = layout.ids[elem_ty.to_u64()]
-    let array_id = layout.ids[array_ty.to_u64()]
-    if item_id == std.u32.MAX || array_id == std.u32.MAX || n != len || layout.ids[item.to_u64()] != item_id
-        || layout.ids[c.f.reg_types[elem.to_u64()].to_u64()] != item_id {
-        fail HostRefusal { text: "${c.site}: MakeArrayRepeat has contradictory checked array or element types" }
-    }
-    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "${c.site}: owning MakeArrayRepeat needs its checked physical layout" }
-    let shape = compiler.type_layout(data.tables.module, mut data.memo, item_id)
-    work.physical = .Some(move data)
-    let item_layout = shape ?? fail HostRefusal { text: "${c.site}: no target layout for MakeArrayRepeat element" }
-    let retain = if item_layout.size != 0 { rust_bir_slot_glue(prog, mut work, c, elem_ty, "home", c.site, .Retain)? } else { "" }
-    out.push("            { let array = rt::Slot::with(B2T$array_id { bytes: [core::mem::MaybeUninit::uninit(); core::mem::size_of::<B2T$array_id>()] }); ")
-    if item_layout.size != 0 {
-        out.push("let src = ${rust_bir_reg(elem)}; let first = array.ptr().project::<B2T$item_id>(0); ")
-        out.push("for i in 0..${len}usize { let home = first.element(i); home.write(src); $retain } ")
-    }
-    out.push("r$dst.ptr().write(array.ptr().read()); }\n")
-    true
-}
