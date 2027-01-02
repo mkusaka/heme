@@ -1,0 +1,35 @@
+namespace probe;
+
+enum Chain { End, Next { value: u64, tail: Chain } }
+struct Holder { items: buf<Chain>, code: u64 }
+
+fn seed() -> Holder {
+    let items = std.buf.new<Chain>()
+    items.push(.Next { value: 17u64, tail: .Next { value: 23u64, tail: .End } })
+    Holder { items: move items, code: 113u64 }
+}
+
+const DATA: Holder = seed()
+
+@inline(never)
+fn first() -> Holder { DATA }
+
+@inline(never)
+fn second() -> Holder { DATA }
+
+@inline(never)
+fn drain(move h: Holder) -> u64 {
+    let item = h.items.pop()
+    match item {
+        .Next { value, tail: .Next { value: inner, tail: .End } } => h.code + value + inner,
+        _ => 0u64,
+    }
+}
+
+pub fn main() -> u8 {
+    let a = first()
+    let b = second()
+    if drain(move a) != 153u64 { return 1u8 }
+    if drain(move b) != 153u64 { return 2u8 }
+    drain(first()).to_u8()
+}
