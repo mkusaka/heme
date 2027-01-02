@@ -1,0 +1,28 @@
+/// Locate an unusable compiler type argument without replacing it with a
+/// source spelling. This is diagnostic only: import still refuses the file.
+namespace heme_b2r_native
+
+pub struct TypeArgumentRefusal {pub start:u64,pub end:u64,pub index:Option<u64>}
+
+priv fn refused_type_argument(row:std.json.Value,file:str,src:str) -> Option<TypeArgumentRefusal> {
+    let kind=jstr(row,"kind")
+    let caller=jstr(row,"caller")
+    let phase=jstr(row,"phase")
+    let start=jnum(row,"start") ?? return .None
+    let end=jnum(row,"end") ?? return .None
+    if (kind!="call" && kind!="intrinsic") || caller=="" || (phase!="typed" && phase!="checked") ||
+       !valid_body(caller,jstr(row,"body")) || jstr(row,"file")!=file || start>=end || end>src.len() ||
+       !valid_boundary(src,start) || !valid_boundary(src,end) {return .None}
+    let raw=row.get_view("type_args") ?? return .None
+    if raw is .Null {return .None}
+    let .List{items}=raw else {return .Some(TypeArgumentRefusal{start,end,index:.None})}
+    for i in 0..items.len() {
+        if (items[i].as_str() ?? "")=="" {return .Some(TypeArgumentRefusal{start,end,index:.Some(i)})}
+    }
+    .None
+}
+
+priv fn type_argument_refusal_message(file:str,issue:TypeArgumentRefusal) -> str {
+    let detail=if issue.index is .Some(i) {"missing or invalid checked type argument at index $i"}else{"invalid checked type argument array"}
+    "facts identity mismatch $file:${issue.start}..${issue.end}: $detail"
+}

@@ -11,6 +11,9 @@ pub struct StdViewRule {
     pub generic_arity:u64=0
     pub mut_args:Vec<u64>=[]
     pub move_args:Vec<u64>=[]
+    /// Move arguments whose provenance the solver tracks into an owned result.
+    /// The adapter must independently prove the result is not a borrowed value.
+    pub owned_result_args:Vec<u64>=[]
     pub intrinsic_total:Option<bool>=.None
     pub failures:Vec<str>=[]
     pub uses_rt:bool=false
@@ -36,6 +39,8 @@ pub fn std_view_rule(definition:str) -> Option<StdViewRule> {
     if bytes_view_rule(definition) is .Some(rule) {return .Some(rule)}
     if numeric_parse_view_rule(definition) is .Some(rule) {return .Some(rule)}
     if vector_rule(definition) is .Some(rule) {return .Some(rule)}
+    if target_os_rule(definition) is .Some(rule) {return .Some(rule)}
+    if box_view_rule(definition) is .Some(rule) {return .Some(rule)}
     map_rule(definition)
 }
 
@@ -144,10 +149,11 @@ priv fn checked_std_view_call(ix:SemanticIndex,file:str,who:str,start:u64,end:u6
         let actual=checked.arg_types[i]
         let writable=rule.mut_args.any(|m| m==i)
         let moving=rule.move_args.any(|m| m==i)
-        if writable && moving {return .None}
+        let carries=rule.owned_result_args.contains(i)
+        if writable && moving || carries && !moving {return .None}
         let mode=if moving {"move"}else if writable {"mut"}else{"view"}
         if (actual!=required && !(required=="str" && actual=="view str" && mode=="view")) || checked.modes[i]!=mode ||
-           checked.arg_lent[i]!=.Some(false) || checked.arg_changes[i] is .None ||
+           checked.arg_lent[i]!=.Some(carries) || checked.arg_changes[i] is .None ||
            !writable && checked.arg_changes[i]!=.Some(0u64) {return .None}
         let release=checked.releases[i]
         if checked.arg_places[i] is .Some(place) {

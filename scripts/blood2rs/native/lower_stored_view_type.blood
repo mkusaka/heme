@@ -1,0 +1,86 @@
+/// Direct immutable stored views are reference fields, not owned Vec/String
+/// slots. Their nominal declares a lifetime; uses that have not proved a
+/// lender are refused, including ordinary function signatures.
+namespace heme_b2r_native
+
+priv fn has_stored_view_type(types:Vec<heme_b2r_wire.TypeRow>,id:u64,depth:u64=0u64) -> bool {
+    if id>=types.len() || depth>128 {return false}
+    let t=types[id]
+    if t.kind=="slice" || t.kind=="view" || t.kind=="mut" {return true}
+    t.children.any(|child| has_stored_view_type(types,child,depth+1))
+}
+
+priv fn has_stored_view(types:Vec<heme_b2r_wire.TypeRow>,d:heme_b2r_wire.Decl) -> bool {
+    d.fields.any(|f| has_stored_view_type(types,f.ty)) || d.variants.any(|v| v.fields.any(|f| has_stored_view_type(types,f.ty)))
+}
+
+priv struct StoredViewFieldType {pub blood:str,pub rust:str}
+
+priv fn stored_view_field_type(types:Vec<heme_b2r_wire.TypeRow>,id:u64) -> Option<StoredViewFieldType> {
+    if id>=types.len() {return .None}
+    let t=types[id]
+    if t.children.len()!=1 || t.children[0]>=types.len() {return .None}
+    let item=types[t.children[0]]
+    if item.kind!="path" || item.children.len()!=0 {return .None}
+    if t.kind=="view" && item.name=="str" {return .Some(StoredViewFieldType{blood:"view str",rust:"str"})}
+    if t.kind!="slice" || !primitive(item.name) {return .None}
+    .Some(StoredViewFieldType{blood:"[${item.name}]",rust:"[${item.name}]"})
+}
+
+priv fn physical_stored_view_types(types:Vec<heme_b2r_wire.TypeRow>,d:heme_b2r_wire.Decl,src:str) -> Vec<str> {
+    if !has_stored_view(types,d) {return []}
+    let attrs=physical_flat_layout_attributes(d,src) ?? return []
+    if attrs.len()!=0 {return []}
+    let out:Vec<str>=[]
+    for f in d.fields {
+        let prove=""
+        if stored_view_field_type(types,f.ty) is .Some(shape) {
+            let t=types[f.ty]
+            let child=types[t.children[0]]
+            if t.start>=f.start && t.end<=f.end && t.start<t.end && t.end<=src.len() && valid_boundary(src,t.start) && valid_boundary(src,t.end) &&
+               child.start>=t.start && child.end<=t.end && child.start<child.end && valid_boundary(src,child.start) && valid_boundary(src,child.end) &&
+               src[child.start..child.end]==child.name && c_layout_compact(src[t.start..t.end].clone())==c_layout_compact(shape.blood) {
+                prove=shape.blood.clone()
+            }
+        }
+        out.push(prove)
+    }
+    out
+}
+
+priv fn checked_stored_view_struct(s:State,d:heme_b2r_wire.Decl) -> Option<NominalHeader> {
+    if d.kind!="struct" || d.linear || d.generic_count!=0 || d.written_stored_view_types.len()!=d.fields.len() ||
+       d.attrs.any(|a| a!="derive") || d.derives.any(|a| a!="Copy" && a!="std.Copy") {return .None}
+    let h=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end) ?? return .None
+    if h.kind!="struct" || h.repr!=.Some("default") || h.fields.len()!=d.fields.len() || h.variants.len()!=0 {return .None}
+    let saw=false
+    for i in 0..d.fields.len() {
+        let f=d.fields[i]
+        let fact=h.fields[i]
+        if f.name!=fact.name || f.private_field!=fact.private_field || f.default_value is .Some(_) || fact.default_value is .Some(_) ||
+           f.has_attrs || fact.abi_type_id is .None || !contract_type_matches(s,f.ty,fact.ty,0) {return .None}
+        if has_stored_view_type(s.source.types,f.ty) {
+            let shape=stored_view_field_type(s.source.types,f.ty) ?? return .None
+            if shape.blood!=d.written_stored_view_types[i] || shape.blood!=fact.ty {return .None}
+            saw=true
+        } else {
+            let t=s.source.types[f.ty]
+            if t.kind!="path" || t.children.len()!=0 || !primitive(t.name) {return .None}
+        }
+    }
+    if saw {.Some(h)}else{.None}
+}
+
+priv fn lower_stored_view_struct(mut s:State,d:heme_b2r_wire.Decl,name:str,vis:str) -> Option<str> {
+    let _=checked_stored_view_struct(s,d) ?? return bad(mut s,d.start,d.end,"stored views need a checked immutable scalar slice or text field on a plain nongeneric record")
+    let slots:Vec<str>=[]
+    for f in d.fields {
+        let field=ident(f.name) ?? return .None
+        let ty=if stored_view_field_type(s.source.types,f.ty) is .Some(v) {"&'b2r_stored ${v.rust}"}else{rust_ty(mut s,f.ty,0) ?? return .None}
+        let docs=rust_docs(f.doc_lines)
+        let access=if f.private_field {"pub(crate)"}else{"pub"}
+        slots.push("$docs$access $field: $ty")
+    }
+    let attr=derive_attr(mut s,d) ?? return .None
+    .Some("$attr$vis struct $name<'b2r_stored> { ${join(slots,",\n")} }")
+}

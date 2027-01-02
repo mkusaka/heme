@@ -1,0 +1,99 @@
+namespace defaults_probe
+
+priv fn pick(v: u64, add: bool) -> u64 { if add { v + 1u64 } else { v } }
+priv fn flag(v: str) -> bool { v == "on" }
+
+pub struct Record {
+    number: u64 = pick(40u64, flag("on")),
+}
+
+pub enum Level { Low, High }
+
+pub enum Style { Plain, Named { title: str, level: Level }, Sized { title: str, size: u64 = 12u64 } }
+
+pub struct Panel {
+    style: Style = Style.Named { level: Level.High, title: "menu" },
+}
+
+pub fn panel() -> Panel { Panel {} }
+
+pub struct Header {
+    style: Style = Style.Sized { title: "header" },
+}
+
+pub fn header() -> Header { Header {} }
+
+test "named aggregate defaults retain an omitted variant field" {
+    assert header().style is Style.Sized { title: "header", size: 12u64 }
+}
+
+pub struct Options {
+    style: Style,
+    size: u64 = 8u64,
+}
+
+pub struct View {
+    options: Options = Options { style: Style.Named { title: "main", level: Level.Low } },
+}
+
+pub fn view() -> View { View {} }
+
+pub struct Entries {
+    views: Vec<View> = [View { options: Options { style: Style.Named { title: "list", level: Level.High } } }],
+}
+
+pub fn entries() -> Entries { Entries {} }
+
+test "closed list elements can contain checked aggregates" {
+    let value = entries()
+    assert value.views[0].options.size == 8u64
+    assert value.views[0].options.style is Style.Named { title: "list", level: Level.High }
+}
+
+test "record aggregate defaults agree with the provider's omitted literal" {
+    let v = view()
+    assert v.options.size == 8u64
+    assert v.options.style is Style.Named { title: "main", level: Level.Low }
+}
+
+test "named enum defaults bind fields by name and check nested variants" {
+    assert panel().style is Style.Named { title: "menu", level: Level.High }
+}
+
+pub enum Tagged { Data { level: Level = Level.High } }
+
+pub fn tagged() -> Tagged { Tagged.Data {} }
+
+test "qualified unit enum defaults use the checked variant" {
+    assert tagged() is Tagged.Data { level: Level.High }
+}
+
+pub enum Message {
+    Data { label: str = "data", enabled: bool = true, size: u64 = pick(3u64, false) },
+}
+
+pub fn record() -> Record { Record {} }
+pub fn message() -> Message { Message.Data {} }
+
+priv const FRACTION: f32 = 1.25
+priv const LABEL: str = "gamma"
+
+pub struct LiteralDefaults {
+    fraction: f32 = FRACTION,
+    label: str = LABEL,
+    repeated: [f32; 3] = [0.5; 3],
+}
+
+pub fn literal_defaults() -> LiteralDefaults { LiteralDefaults {} }
+
+test "closed constant references and array repeats supply omitted fields" {
+    let value = literal_defaults()
+    assert value.fraction == 1.25f32
+    assert value.label == "gamma"
+    assert value.repeated[2] == 0.5f32
+}
+
+test "declared field values are applied when omitted" {
+    assert record().number == 41u64
+    assert message() is Message.Data { label: "data", enabled: true, size: 3u64 }
+}

@@ -1,0 +1,40 @@
+/// Target OS intrinsics depend on the Rust compilation target, not the host
+/// that ran the converter. Callers reach this rule only with a checked
+/// zero-argument intrinsic receipt from both body graphs.
+namespace heme_b2r_native
+
+priv fn target_os_rule(definition:str) -> Option<StdViewRule> {
+    match definition {
+        "target_linux" => .Some(StdViewRule{file:"std/os.blood",result:"bool",rust_result:"bool",args:[],intrinsic_total:.Some(true)}),
+        "target_os" => .Some(StdViewRule{file:"std/os.blood",result:"u8",rust_result:"u8",args:[],intrinsic_total:.Some(true)}),
+        "target_os_enum" => .Some(StdViewRule{file:"std/os.blood",result:"std.os.Os",rust_result:"",args:[],intrinsic_total:.Some(true)}),
+        _ => .None
+    }
+}
+
+priv fn lower_target_os_value(mut s:State,e:heme_b2r_wire.ExprRow,definition:str,result:str) -> Option<str> {
+    if definition=="target_linux" {return .Some("cfg!(target_os = \"linux\")")}
+    let names:Vec<str>=["Linux","MacOs","Windows","Wasm"]
+    let choices:Vec<str>=["0u8","1u8","2u8","3u8"]
+    if definition=="target_os_enum" {
+        let id=lookup_type(s,result) ?? return bad(mut s,e.start,e.end,"target OS enum has no source declaration")
+        let d=s.source.declarations[id]
+        let h=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end) ??
+            return bad(mut s,e.start,e.end,"target OS enum needs an exact declaration Contract")
+        if d.origin_file!="std/os.blood" || full_name(d)!="std.os.Os" || d.kind!="enum" || h.kind!="enum" || d.generic_count!=0 ||
+           d.variants.len()!=names.len() || h.variants.len()!=names.len() {
+            return bad(mut s,e.start,e.end,"target OS enum disagrees with its intrinsic representation")
+        }
+        for i in 0..names.len() {
+            let v=d.variants[i]
+            let checked=h.variants[i]
+            if v.name!=names[i] || checked.name!=names[i] || v.fields.len()!=0 || checked.fields.len()!=0 ||
+               v.private_variant || checked.private_variant || v.has_attrs {
+                return bad(mut s,e.start,e.end,"target OS enum variants disagree with the intrinsic tags")
+            }
+            choices[i]="$result::${names[i]}"
+        }
+        enqueue(mut s,id)
+    }
+    .Some("{ #[cfg(not(any(target_os = \"linux\", target_os = \"macos\", target_os = \"windows\", target_family = \"wasm\")))] compile_error!(\"unsupported Blood target OS\"); if cfg!(target_os = \"linux\") { ${choices[0]} } else if cfg!(target_os = \"macos\") { ${choices[1]} } else if cfg!(target_os = \"windows\") { ${choices[2]} } else { ${choices[3]} } }")
+}

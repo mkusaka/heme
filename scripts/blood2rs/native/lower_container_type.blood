@@ -8,11 +8,16 @@ priv fn native_collection_head(raw:str) -> Option<str> {
         "buf" | "std.Vec" => .Some("Vec")
         "std.Map" => .Some("::heme_rt::map::Map")
         "std.Set" => .Some("::heme_rt::map::Set")
+        "std.Box" => .Some(box_storage_head())
         _ => .None
     }
 }
 
 priv fn written_collection_head(s:State,name:str) -> Option<str> {
+    if name=="Box" || name=="std.Box" {
+        if box_type_target(s,name) is .Some(_) {return .Some(box_storage_head())}
+        return .None
+    }
     if name.starts_with("std.") {return native_collection_head(name)}
     if (name=="Map" || name=="Set") && lookup_source(s,name) is .None {
         return native_collection_head("std.$name")

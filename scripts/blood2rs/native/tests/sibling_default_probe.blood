@@ -1,0 +1,18 @@
+namespace sibling_default_probe
+
+pub struct Label {
+    width: u64 = measured(5u64),
+    mark: u8 = MARK,
+    bytes: std.bytes.Bytes = std.bytes.Bytes.new(),
+    position: Point = sibling_default_probe.ORIGIN,
+}
+
+pub fn label() -> Label { Label {} }
+
+test "a checked default can call a private namespace sibling" {
+    let value = label()
+    assert value.width == 12u64
+    assert value.mark == 6u8
+    assert value.bytes.is_empty()
+    assert value.position.x == 0u64 && value.position.y == 0u64
+}

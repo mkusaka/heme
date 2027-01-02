@@ -1,0 +1,47 @@
+/// Resolve an explicitly applied constructor head from the declaring scope.
+/// Checked argument spellings, not Rust inference, determine substitutions.
+namespace heme_b2r_native
+
+priv struct ClosedStructType {pub id:u64,pub actual:Vec<str>=[],pub rust_actual:Vec<str>=[],pub constructor:str}
+
+priv fn closed_struct_type(mut s:State,owner:heme_b2r_wire.Decl,e:heme_b2r_wire.ExprRow,v:ClosedValue,ty:str) -> Option<ClosedStructType> {
+    let head=s.source.expressions[e.children[0]]
+    let base=if head.kind=="applied" && head.children.len()==1 {s.source.expressions[head.children[0]].clone()}else{head.clone()}
+    if base.start<head.start || base.end>head.end || head.start<e.start || head.end>e.end {return .None}
+    let spelling=cname(s,base.id) ?? return .None
+    if !checked_scalar_const_source(s.semantics,owner.origin_file,base.start,base.end,spelling) {return .None}
+    let id=type_decl_id(s,spelling) ?? return .None
+    let target=s.source.declarations[id]
+    if target.kind!="struct" {return .None}
+    let name=rust_name(s,target) ?? return .None
+    let canonical=full_name(target)
+    if target.generic_count==0 {
+        if head.kind=="applied" || canonical!=v.ty || name!=ty {return .None}
+        return .Some(ClosedStructType{id,constructor:name})
+    }
+    let prefix="$canonical<"
+    if head.kind!="applied" || head.types.len()!=target.generic_count || !v.ty.starts_with(prefix) || !v.ty.ends_with(">") {return .None}
+    let actual=type_parts(v.ty[prefix.len()..v.ty.len()-1].clone()) ?? return .None
+    if actual.len()!=head.types.len() {return .None}
+    let rust_actual:Vec<str>=[]
+    for i in 0..actual.len() {
+        if !contract_type_matches(s,head.types[i],actual[i],0) {return .None}
+        rust_actual.push(rust_ty(mut s,head.types[i],0) ?? return .None)
+    }
+    let params=join(rust_actual,", ")
+    if ty!="$name<$params>" {return .None}
+    .Some(ClosedStructType{id,actual,rust_actual,constructor:"$name::<$params>"})
+}
+
+priv fn closed_struct_field_type(mut s:State,target:heme_b2r_wire.Decl,field:heme_b2r_wire.Field,fact:NominalField,shape:ClosedStructType) -> Option<str> {
+    let saved=s.current.clone()
+    let file=s.current_file.clone()
+    let ns=s.current_ns.clone()
+    s.current=full_name(target);s.current_file=target.origin_file.clone();s.current_ns=target.ns.clone()
+    let checked=contract_type_matches(s,field.ty,fact.ty,0)
+    let rendered:Option<str>=if checked {rust_ty(mut s,field.ty,0)}else{.None}
+    s.current=saved;s.current_file=file;s.current_ns=ns
+    let rust=rendered ?? return .None
+    if target.generic_params.len()!=shape.rust_actual.len() {return .None}
+    .Some(instantiate_header_type(rust,target.generic_params,shape.rust_actual))
+}

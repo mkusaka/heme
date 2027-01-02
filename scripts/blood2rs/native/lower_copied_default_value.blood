@@ -1,0 +1,43 @@
+/// Compare a copied default in a checked constructor with the provider's
+/// own checked default. Arena ids are local; even a slot index may change
+/// when the compiler imports a value into the constructor's signature.
+namespace heme_b2r_native
+
+priv fn same_copied_default(s:State,owner:heme_b2r_wire.Decl,arena:Vec<ClosedValue>,id:u64,target:heme_b2r_wire.Decl,defs:Vec<ClosedValue>,other:u64,actual:Vec<str>,mut visits:u64,depth:u64) -> bool {
+    if id>=arena.len() || other>=defs.len() || depth>128 || visits>=4096 {return false}
+    visits+=1
+    let a=arena[id]
+    let b=defs[other]
+    if a.kind!=b.kind || a.ty!=instantiate_header_type(b.ty,target.generic_params,actual) || a.number!=b.number || a.bits!=b.bits ||
+       a.high!=b.high || a.text!=b.text || a.flag!=b.flag || a.used_default!=b.used_default || a.children.len()!=b.children.len() {return false}
+    if a.kind=="call" || a.kind=="const" {
+        let kind=if a.kind=="call" {"fn"}else{"const"}
+        let left=closed_target(s,owner,a.path ?? return false,kind) ?? return false
+        let right=closed_target(s,target,b.path ?? return false,kind) ?? return false
+        if left.file!=right.file || left.start!=right.start || left.end!=right.end || left.caller!=right.caller ||
+           left.id_hi!=right.id_hi || left.id_lo!=right.id_lo || left.sig_hash!=right.sig_hash {return false}
+    } else if a.path is .Some(_) || b.path is .Some(_) {return false}
+    for i in 0..a.children.len() {
+        if !same_copied_default(s,owner,arena,a.children[i],target,defs,b.children[i],actual,mut visits,depth+1) {return false}
+    }
+    true
+}
+
+priv fn lower_copied_default(mut s:State,owner:heme_b2r_wire.Decl,arena:Vec<ClosedValue>,id:u64,target:heme_b2r_wire.Decl,h:NominalHeader,field:heme_b2r_wire.Field,fact:NominalField,ty:str,actual:Vec<str>,depth:u64) -> Option<str> {
+    if actual.len()!=target.generic_params.len() {return .None}
+    let default_id=fact.default_value ?? return .None
+    let visits=0u64
+    if !same_copied_default(s,owner,arena,id,target,h.closed_values,default_id,actual,mut visits,depth) {return .None}
+    let default_expr=field.default_value ?? return .None
+    if default_expr>=s.source.expressions.len() {return .None}
+    let physical=s.source.expressions[default_expr]
+    if physical.start<field.start || physical.end>field.end || (target.kind=="enum" && physical.kind=="lit" &&
+       !checked_enum_default_source(s.semantics,target.origin_file,physical.start,physical.end,physical.text)) {return .None}
+    let saved=s.current.clone()
+    let file=s.current_file.clone()
+    let ns=s.current_ns.clone()
+    s.current=full_name(target);s.current_file=target.origin_file.clone();s.current_ns=target.ns.clone()
+    let result=closed_value_expr(mut s,target,h.closed_values,default_id,default_expr,ty,depth+1)
+    s.current=saved;s.current_file=file;s.current_ns=ns
+    result
+}

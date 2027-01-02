@@ -1,0 +1,10 @@
+--- a/compiler/drive/native_surface.blood
++++ b/compiler/drive/native_surface.blood
+@@ -38,6 +38,7 @@
+         .Slice { elem } => { row.kind = "slice"; row.children = [ns_t(elem)] }
+         .Buf { elem } => { row.kind = "buf"; row.children = [ns_t(elem)] }
+         .Array { elem, len } => { row.kind = "array"; row.children = [ns_t(elem)]; row.size = .Some(len.to_u64()) }
++        .Simd { lane, width } => { row.kind = "simd"; row.name = blood.print.scalar_terminal(lane); row.size = .Some(width.to_u64()) }
+         .Tuple { items } => { row.kind = "tuple"; row.children = [ns_t(a) for a in items] }
+         .View { elem } => { row.kind = "view"; row.children = [ns_t(elem)] }
+         .Fn { params, ret } => {

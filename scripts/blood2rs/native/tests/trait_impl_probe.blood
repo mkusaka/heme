@@ -1,0 +1,28 @@
+namespace trait_probe
+
+pub trait Measure {
+    fn score(value: Self, extra: u64) -> u64;
+    fn reset(mut value: Self);
+}
+
+pub trait Project<T, U = u64> {
+    fn project(value: Self, input: T) -> U from {};
+}
+
+pub struct Holder<T: Measure> { value: T }
+
+pub struct Sample { base: u64 }
+
+impl Measure for Sample {
+    fn score(value: Self, extra: u64) -> u64 { value.base + extra }
+    fn reset(mut value: Self) { value.base = 0u64 }
+}
+
+pub fn identity(x: u64) -> u64 { x }
+
+test "explicit trait methods use their resolved implementation" {
+    let input = Sample { base: 8u64 }
+    assert Measure.score(input, 5u64) == 13u64
+    Measure.reset(mut input)
+    assert Measure.score(input, 3u64) == 3u64
+}

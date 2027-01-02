@@ -1,0 +1,66 @@
+/// A closed checked trait interface can be compiled independently of its
+/// implementations. Each source member must agree with its compiler op,
+/// including binder convention and result loans.
+namespace heme_b2r_native
+
+priv fn trait_member_signature(mut s:State,owner:heme_b2r_wire.Decl,m:heme_b2r_wire.Decl,op:HeaderOp) -> Option<str> {
+    if m.kind!="sig" || m.root is .Some(_) || m.origin_file!=owner.origin_file || m.private_item || m.name!=op.name ||
+       m.generic_count!=0 || m.has_needs || m.has_contracts || m.has_param_attrs || m.attrs.len()!=0 ||
+       m.intrinsic_name is .Some(_) || m.extern_binding is .Some(_) ||
+       op.symbol is .Some(_) || op.target_mask!=255u64 || op.ptr_params!=0 || op.private_op!=.Some(false) ||
+       !op.variadic_projected || op.variadic_from is .Some(_) || op.has_default || !header_signature(s,m,op.params,op.result) {
+        return bad(mut s,m.start,m.end,"trait member lacks a matching supported checked signature")
+    }
+    let from=op.from_rows ?? return .None
+    if from.any(|r| r.root_kind!="result" || r.root_index is .Some(_) || r.origins.len()!=0) || from.len()>1 ||
+       (m.from_clause is .Some(clause) && clause.len()!=0) || (m.from_clause is .Some(_))!=(from.len()==1) {
+        return bad(mut s,m.start,m.end,"trait member with a borrowing result requires a checked lifetime lowering")
+    }
+    let args:Vec<str>=[]
+    for p in m.params {
+        if p.default_value is .Some(_) {return bad(mut s,p.start,p.end,"trait argument default requires a checked call-site value")}
+        args.push(rendered_param(mut s,owner,p) ?? return .None)
+    }
+    let out=if m.ret is .Some(id) {rust_ty_in(mut s,owner,id) ?? return .None}else{"()"}
+    if std.text.contains(out,"&") || out.starts_with("[") && top_array_semicolon(out[1..out.len()-1].clone()) is .None {
+        return bad(mut s,m.start,m.end,"trait method returns a view without a supported explicit lifetime")
+    }
+    let result=out.clone()
+    if m.has_fails {
+        if m.fails_kind!="declared" || m.fails_types.len()!=1 || op.fails.len()!=1 ||
+           !contract_type_matches(s,m.fails_types[0],op.fails[0].name,0) {
+            return bad(mut s,m.start,m.end,"trait method failure row lacks an exact supported result")
+        }
+        let error=rust_ty_in(mut s,owner,m.fails_types[0]) ?? return .None
+        result="Result<$out, $error>"
+    } else if op.fails.len()!=0 || m.fails_kind!="none" {return bad(mut s,m.start,m.end,"trait method failure row disagrees with source")}
+    let name=ident(m.name) ?? return .None
+    .Some("${rust_docs(m.doc_lines)}fn $name(${join(args,", ")}) -> $result;")
+}
+
+priv fn lower_trait_signature(mut s:State,d:heme_b2r_wire.Decl,n:str,vis:str) -> Option<str> {
+    let who=full_name(d)
+    let h=s.semantics.headers.get_cloned(caller_identity(d.origin_file,who))
+    if h is .None {return bad(mut s,d.start,d.end,"trait requires a checked Contract")}
+    let header=h ?? return .None
+    if header.kind!="trait" || header.start>d.origin_start || header.end!=d.origin_end ||
+       header.generic_count!=d.generic_count || header.ops.len()!=d.member_ids.len() ||
+       header.default_ops!=.Some([]) || header.fails.len()!=0 || header.needs.len()!=0 || d.derives.len()!=0 {
+        return bad(mut s,d.start,d.end,"trait contract differs from source or contains unsupported default bodies")
+    }
+    let rows=header.generic_binders ?? return bad(mut s,d.start,d.end,"trait generic binders lack a checked contract")
+    let g=lower_generic_binders(mut s,d,rows) ?? return .None
+    s.trait_self=.Some(who)
+    let methods:Vec<str>=[]
+    let names=Set.new<str>()
+    for i in 0..d.member_ids.len() {
+        let id=d.member_ids[i]
+        if id>=s.source.members.len() {return bad(mut s,d.start,d.end,"trait member id is absent")}
+        let m=s.source.members[id]
+        if m.id!=id || m.start<d.start || m.end>d.end || !names.insert(m.name.clone()) {
+            return bad(mut s,m.start,m.end,"duplicate or out-of-scope trait member")
+        }
+        methods.push(trait_member_signature(mut s,d,m,header.ops[i]) ?? return .None)
+    }
+    .Some("$vis trait $n${g.decl}: Sized {\n${join(methods,"\n")}\n}")
+}

@@ -1,0 +1,119 @@
+/// Thin internal function pointers. This representation is not an FFI
+/// callable or a capturing closure. Only owned scalars and unit cross it.
+namespace heme_b2r_native
+
+priv fn thin_scalar_type(types:Vec<heme_b2r_wire.TypeRow>,id:u64) -> Option<str> {
+    if id>=types.len() {return .None}
+    let t=types[id]
+    if t.kind=="unit" && t.children.len()==0 {return .Some("()")}
+    if t.kind!="path" || t.children.len()!=0 || !primitive(t.name) {return .None}
+    .Some(t.name.clone())
+}
+
+priv struct ThinFunctionType {pub blood:str,pub rust:str,pub params:Vec<str>,pub modes:Vec<str>,pub result:str}
+
+priv fn thin_function_type(types:Vec<heme_b2r_wire.TypeRow>,id:u64) -> Option<ThinFunctionType> {
+    if id>=types.len() {return .None}
+    let t=types[id]
+    if t.kind!="fn" || t.forwards_fails || t.from_clause is .Some(_) {return .None}
+    let params:Vec<str>=[]
+    let modes:Vec<str>=[]
+    let written:Vec<str>=[]
+    for p in t.callable_params {
+        if p.mode!="view" && p.mode!="move" {return .None}
+        let ty=thin_scalar_type(types,p.ty) ?? return .None
+        params.push(ty.clone())
+        modes.push(p.mode.clone())
+        written.push(if p.mode=="move" {"move $ty"}else{ty.clone()})
+    }
+    let result=thin_scalar_type(types,t.ret ?? return .None) ?? return .None
+    .Some(ThinFunctionType{blood:"fn(${join(written,", ")}) -> $result",rust:"fn(${join(params,", ")}) -> $result",params,modes,result})
+}
+
+priv fn physical_thin_signature(types:Vec<heme_b2r_wire.TypeRow>,id:u64,src:str) -> Option<str> {
+    let shape=thin_function_type(types,id) ?? return .None
+    let t=types[id]
+    if t.start>=t.end || t.end>src.len() || !valid_boundary(src,t.start) || !valid_boundary(src,t.end) {return .None}
+    // Retain token boundaries: `move u64` and an identifier `moveu64`
+    // cannot be equated by stripping all whitespace from this signature.
+    if thin_signature_tokens(src[t.start..t.end].clone())!=.Some(thin_signature_tokens(shape.blood) ?? return .None) {return .None}
+    .Some(shape.blood.clone())
+}
+
+priv fn thin_signature_tokens(s:str) -> Option<Vec<str>> {
+    let pieces:Vec<str>=[]
+    let i=0u64
+    while i<s.len() {
+        let byte=s.byte(i)
+        if repr_space(byte) {i+=1;continue}
+        let start=i
+        if lexical_type_word(byte) {
+            while i<s.len() && lexical_type_word(s.byte(i)) {i+=1}
+        } else if byte=='(' || byte==')' || byte==',' {i+=1}
+        else if byte=='-' && i+1<s.len() && s.byte(i+1)=='>' {i+=2}
+        else {return .None}
+        pieces.push(s[start..i].clone())
+    }
+    .Some(pieces)
+}
+
+priv fn checked_thin_function_type(s:State,id:u64) -> Option<ThinFunctionType> {
+    let shape=thin_function_type(s.source.types,id) ?? return .None
+    if s.source.types[id].written_thin_signature!=.Some(shape.blood.clone()) {return .None}
+    .Some(shape)
+}
+
+priv fn contains_thin_function_type(s:State,id:u64,depth:u64=0u64) -> bool {
+    if id>=s.source.types.len() || depth>128 {return false}
+    let t=s.source.types[id]
+    t.kind=="fn" || t.children.any(|child| contains_thin_function_type(s,child,depth+1))
+}
+
+priv fn retain_thin_pointer_tokens(source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) {
+    for d in source.declarations {
+        if d.kind!="fn" || !d.params.any(|p| source.types[p.ty].kind=="fn") {continue}
+        for e in source.expressions {
+            if e.kind!="path" || e.start<d.start || e.end>d.end || e.start>=e.end || e.end>src.len() ||
+               !valid_boundary(src,e.start) || !valid_boundary(src,e.end) || src[e.start..e.end]!=e.name {continue}
+            let _=ix.scalar_const_source_tokens.insert(enum_default_source_key(source.file,e.start+bias,e.end+bias,e.name))
+        }
+    }
+}
+
+priv fn checked_thin_fields(mut s:State,d:heme_b2r_wire.Decl) -> bool {
+    let list=d.fields.clone()
+    for variant in d.variants {for field in variant.fields {list.push(field.clone())}}
+    let used=false
+    for f in list {
+        if !contains_thin_function_type(s,f.ty) {continue}
+        used=true
+        if f.default_value is .Some(_) || checked_thin_function_type(s,f.ty) is .None {
+            let _=bad(mut s,f.start,f.end,"stored function requires a direct checked thin signature without a default")
+            return false
+        }
+    }
+    if !used || (d.generic_count==0 && !d.attrs.contains("repr") && nominal_pattern_order(s,d)) {return true}
+    let _=bad(mut s,d.start,d.end,"stored function fields require exact nominal Contracts and a Rust-internal representation")
+    false
+}
+
+priv fn checked_thin_parameters(mut s:State,d:heme_b2r_wire.Decl) -> bool {
+    let used=false
+    for p in d.params {
+        if !contains_thin_function_type(s,p.ty) {continue}
+        used=true
+        if p.mode=="mut" || p.default_value is .Some(_) || checked_thin_function_type(s,p.ty) is .None {
+            let _=bad(mut s,p.start,p.end,"function pointer parameter needs a direct checked thin signature and view or move binder")
+            return false
+        }
+    }
+    if d.ret is .Some(ret) && contains_thin_function_type(s,ret) {
+        let _=bad(mut s,d.start,d.end,"returning function pointers needs checked callable escape lowering")
+        return false
+    }
+    if !used {return true}
+    if checked_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end,"fn") is .Some(h) &&
+        d.generic_count==0 && !d.has_needs && !d.has_fails && !d.has_contracts && header_signature(s,d,h.params,h.result) {return true}
+    let _=bad(mut s,d.start,d.end,"function pointer parameters require an exact pure compiler signature")
+    false
+}

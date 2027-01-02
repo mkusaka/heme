@@ -1,0 +1,103 @@
+/// A checked derive may synthesize a spanless method whose entire body
+/// returns a literal. Preserve that value as a real trait implementation;
+/// do not replay the deriver or infer its output from the nominal's name.
+namespace heme_b2r_native
+
+@derive(Eq)
+priv struct LiteralDeriveMethod {pub target:(u64,u64),pub param:str,pub text:str}
+
+priv fn physical_deriver(d:heme_b2r_wire.Decl,src:str) -> bool {
+    if d.kind!="trait" || d.attrs!=["deriver"] || d.start>=d.head || d.head>d.end ||
+       d.end>src.len() || !valid_boundary(src,d.start) || !valid_boundary(src,d.head) {return false}
+    let attr=std.text.trim(src[d.start..d.head]).clone()
+    if !attr.starts_with("@deriver") {return false}
+    let rest=std.text.trim(attr[8..attr.len()]).clone()
+    if !rest.starts_with("(") || !rest.ends_with(")") {return false}
+    let path=std.text.trim(rest[1..rest.len()-1]).clone()
+    path!="" && std.text.split(path,".").all(|p| ident(p) is .Some(_))
+}
+
+priv fn literal_derive_candidate(d:heme_b2r_wire.Decl,a:str) -> bool {
+    if d.kind!="struct" || d.written_c_nopad is .None || d.generic_count!=0 || !has_derive(d,"Copy") || last_dot(a) is .None {return false}
+    if ["Copy","Eq","Show","Hash","Ord","Default"].any(|name| a=="std.$name") {return false}
+    std.text.split(a,".").all(|p| ident(p) is .Some(_))
+}
+
+priv fn load_literal_derive_methods(doc:std.json.Value,file:str,mut ix:SemanticIndex) {
+    let rows=json_members(doc,"literal_derive_methods") ?? return
+    let typed=Map.new<str,LiteralDeriveMethod>()
+    let checked=Map.new<str,LiteralDeriveMethod>()
+    let seen=Set.new<str>()
+    let duplicates=Set.new<str>()
+    for r in rows {
+        let owner=jstr(r,"caller")
+        let phase=jstr(r,"phase")
+        let key=caller_identity(file,owner)
+        if phase!="typed" && phase!="checked" {continue}
+        if !seen.insert("$phase:$key") {let _=duplicates.insert(key);continue}
+        let complete=r.get_view("facts_complete") ?? continue
+        if (phase=="typed" && !(complete is .Null)) || (phase=="checked" && complete.as_bool()!=.Some(true)) {continue}
+        let h=ix.headers.get_view(key) ?? continue
+        let interface=h.implementation ?? continue
+        // This implementation emits one-method interfaces, so the only
+        // valid graph and declared member are their first and only entries.
+        if h.kind!="impl" || jstr(r,"file")!=file || jnum(r,"id_hi")!=.Some(h.id_hi) || jnum(r,"id_lo")!=.Some(h.id_lo) ||
+           interface.members!=[0u64] || jnum(r,"member")!=.Some(interface.members[0]) || jnum(r,"graph_index")!=.Some(0u64) {continue}
+        let target=(jnum(r,"target_hi") ?? continue,jnum(r,"target_lo") ?? continue)
+        let param=jtext(r,"param") ?? continue
+        let value=r.get_view("text") ?? continue
+        let text=value.as_str() ?? continue
+        let row=LiteralDeriveMethod{target,param,text:text.clone()}
+        if phase=="typed" {let _=typed.put(key,row)}else{let _=checked.put(key,row)}
+    }
+    for key in checked.keys_view() {
+        let row=checked.get_cloned(key) ?? continue
+        if duplicates.contains(key) || typed.get_view(key)!=.Some(row.clone()) {continue}
+        let h=ix.headers.get_view(key) ?? continue
+        if !exact_impl_access(doc,h) || ix.literal_derive_methods.contains(key) {continue}
+        let _=ix.literal_derive_methods.put(key.clone(),row)
+    }
+}
+
+priv fn literal_derive_impl(mut s:State,d:heme_b2r_wire.Decl,n:str,trait_name:str) -> Option<str> {
+    let h=checked_nominal_derive(s,d,trait_name) ?? return .None
+    let interface=h.implementation ?? return .None
+    let target=full_name(d)
+    if interface.self_ty!=target || interface.trait_path.name!=trait_name || interface.trait_path.slots.len()!=1 ||
+       interface.members!=[0u64] || interface.trait_args.len()!=0 || h.needs.len()!=0 || h.fails.len()!=0 {return .None}
+    let row=s.semantics.literal_derive_methods.get_view(caller_identity(h.file,h.caller)) ?? return .None
+    let nominal=checked_nominal_header(s.semantics,d.origin_file,target,d.origin_start,d.origin_end) ?? return .None
+    if nominal.def_id!=.Some(row.target) || row.param!="std.Option<$target>" {return .None}
+    let slots=s.semantics.contract_slots.get_view(caller_identity(h.file,h.caller)) ?? return .None
+    let trait_slot=interface.trait_path.slots[0]
+    let anchors=slots.filter(|a| a.slot==trait_slot)
+    if anchors.len()!=1 || anchors[0].kind!="trait" || anchors[0].name!=trait_name {return .None}
+    let id=lookup_anchored(s,trait_name,anchors[0],"trait") ?? return .None
+    let provider=s.source.declarations[id]
+    if !provider.written_deriver || provider.generic_count!=0 || provider.member_ids.len()!=1 {return .None}
+    let th=checked_header(s.semantics,provider.origin_file,trait_name,provider.origin_start,provider.origin_end,"trait") ?? return .None
+    if th.ops.len()!=1 || th.default_ops!=.Some([]) || th.needs.len()!=0 || th.fails.len()!=0 {return .None}
+    let op=th.ops[0]
+    if op.params.len()!=1 || op.params[0].mode!="view" || op.params[0].ty!="std.Option<$trait_name>" || op.result!="str" ||
+       op.fails.len()!=0 || (op.from_rows ?? return .None).len()!=0 {return .None}
+    let method=s.source.members[provider.member_ids[0]]
+    let saved=s.trait_self.clone()
+    s.trait_self=.Some(trait_name.clone())
+    let signature=trait_member_signature(mut s,provider,method,op)
+    s.trait_self=saved
+    let sig=signature ?? return .None
+    if !sig.ends_with(";") {return .None}
+    let tr=rust_name(s,provider) ?? return .None
+    enqueue(mut s,id)
+    .Some("\nimpl $tr for $n {\n${sig[0..sig.len()-1]} { String::from(${quoted(row.text)}) }\n}")
+}
+
+priv fn literal_derived_impls(mut s:State,d:heme_b2r_wire.Decl,n:str) -> Option<str> {
+    let out=""
+    for a in d.derives {
+        if literal_derive_candidate(d,a) {
+            out.push(literal_derive_impl(mut s,d,n,a) ?? return bad(mut s,d.start,d.end,"derive $a needs matching typed and checked literal method and trait Contracts"))
+        }
+    }
+    .Some(out)
+}

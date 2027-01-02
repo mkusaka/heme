@@ -1,0 +1,57 @@
+/// Put a checked thin pointer into a named record slot. Its read or
+/// materialization must be the temporary consumed at that aggregate field.
+namespace heme_b2r_native
+
+priv fn thin_field_value(mut s:State,aggregate:heme_b2r_wire.ExprRow,owner:heme_b2r_wire.Decl,field:str,value:u64,env:Vec<Binding>,rust:str) -> Option<str> {
+    if owner.kind!="struct" || s.semantics.active_template!="" ||
+       !s.semantics.closed_access_owners.contains(caller_identity(s.current_file,s.current)) {return .None}
+    let v=s.source.expressions[value]
+    let visible:Option<Binding>=.None
+    if v.kind=="path" {
+        for j in 0..env.len() {
+            let b=env[env.len()-1-j]
+            if b.name==v.name {visible=.Some(b.clone());break}
+        }
+    }
+    let index:Option<u64>=.None
+    for j in 0..owner.fields.len() {
+        if owner.fields[j].name==field {index=.Some(j);break}
+    }
+    let i=index ?? return .None
+    let shape=checked_thin_function_type(s,owner.fields[i].ty) ?? return .None
+    if shape.rust!=rust {return .None}
+    let body="${s.current}#cfg"
+    let checked=s.semantics.place_graphs.get_view(place_graph_key(s.current_file,s.current,body,"checked")) ?? return .None
+    let typed=s.semantics.place_graphs.get_view(place_graph_key(s.current_file,s.current,body,"typed")) ?? return .None
+    if checked.facts_complete!=.Some(true) || typed.facts_complete is .Some(_) {return .None}
+    let make=stored_view_op(s,aggregate,"make_struct",full_name(owner),body) ?? return .None
+    let make_op=make.operation ?? return .None
+    if make.arg_count!=.Some(owner.fields.len()) || make.arg_types[i]!=shape.blood || make.arg_places[i] is .Some(_) ||
+       make.arg_uses[i] is .Some(_) || (make.result_temp ?? return .None)>=checked.temp_count || make_op>=checked.op_count {return .None}
+    if visible is .None {return thin_function_item(mut s,v,shape,make.arg_temps[i])}
+    let binding=visible ?? return .None
+    if !checked_scalar_const_source(s.semantics,s.current_file,v.start,v.end,v.name) || binding.ty!=rust || binding.mode!="value" {return .None}
+    let name=ident(v.name) ?? return .None
+    let read=stored_view_op(s,v,"read",shape.blood,body) ?? return .None
+    if make.arg_temps[i]!=read.result_temp || read.arg_count!=.Some(1u64) ||
+       read.arg_types[0]!=shape.blood || read.modes[0]!="view" || read.releases[0]!="copy" {return .None}
+    let local=read.arg_locals[0] ?? return .None
+    let caller=lookup_exact(s,s.current) ?? return .None
+    let decl=s.source.declarations[caller]
+    if local>=decl.params.len() || local>=checked.local_count || local>=typed.local_count || decl.params[local].name!=v.name ||
+       decl.origin_file!=s.current_file || checked_thin_function_type(s,decl.params[local].ty) is .None {return .None}
+    let c=checked.locals[local]
+    let t=typed.locals[local]
+    if c.id!=local || t.id!=local || c.name!=.Some(v.name.clone()) || t.name!=c.name || c.ty!=.Some(shape.blood.clone()) || t.ty!=c.ty ||
+       c.pres_local!=.Some(local) || c.pres_local!=t.pres_local || c.mode!=decl.params[local].mode || c.mode!=t.mode {return .None}
+    let place=read.arg_places[0] ?? return .None
+    let use_id=read.arg_uses[0] ?? return .None
+    let op=read.operation ?? return .None
+    if place>=checked.place_count || use_id>=checked.use_count || op>=make_op ||
+       (read.result_temp ?? return .None)>=checked.temp_count {return .None}
+    let p=checked.places[place]
+    let u=checked.uses[use_id]
+    if p.root_kind!="local" || p.root_id!=local || p.steps.len()!=0 || p.ty!=.Some(shape.blood.clone()) ||
+       u.place!=place || u.acquire_op!=op || u.consumer_op!=op || u.release!=.Some("copy") {return .None}
+    .Some(name)
+}

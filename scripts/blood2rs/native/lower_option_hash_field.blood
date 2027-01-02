@@ -1,0 +1,22 @@
+/// An Option field's Hash is the standard derived tag/payload fold. Match
+/// its compiler impl before using the equivalent Heme runtime implementation.
+namespace heme_b2r_native
+
+priv fn option_hash_field_supported(s:State,id:u64,depth:u64=0u64) -> bool {
+    if id>=s.source.types.len() || depth>128 {return false}
+    let t=s.source.types[id]
+    if t.kind=="unit" {return depth!=0}
+    if t.kind!="path" {return false}
+    if t.name=="Option" || t.name=="std.Option" {
+        if t.children.len()!=1 {return false}
+        let d=checked_option_nominal(s) ?? return false
+        if !has_derive(d,"Hash") || checked_nominal_derive(s,d,"std.Hash") is .None {return false}
+        return option_hash_field_supported(s,t.children[0],depth+1)
+    }
+    if depth==0 || t.children.len()!=0 {return false}
+    let scalar=["u8","u16","u32","u64","i8","i16","i32","i64","f32","f64","bool","str"]
+    if scalar.any(|name| name==t.name) || declaration_generic(s,t.name) is .Some(_) {return true}
+    let nominal=type_decl_id(s,t.name) ?? return false
+    let d=s.source.declarations[nominal]
+    (d.kind=="struct" || d.kind=="enum") && d.generic_count==0 && has_derive(d,"Hash")
+}

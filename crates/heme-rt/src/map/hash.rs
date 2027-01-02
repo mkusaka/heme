@@ -106,6 +106,17 @@ pub(super) fn fnv_mix_word(h: u64, part: u64) -> u64 {
     (h ^ part).wrapping_mul(FNV_PRIME)
 }
 
+/// `std.Option` derives Hash by folding the variant ordinal, then its payload.
+impl<T: Hash> Hash for Option<T> {
+    #[inline]
+    fn hash(&self) -> u64 {
+        match self {
+            None => fnv_mix_word(FNV_BASIS, 0),
+            Some(value) => fnv_mix_word(fnv_mix_word(FNV_BASIS, 1), value.hash()),
+        }
+    }
+}
+
 /// The bits of `f32`'s one quiet NaN, and of `f64`'s: every NaN payload canonicalizes to it.
 pub(super) const F32_QUIET_NAN: u32 = 0x7fc0_0000;
 
