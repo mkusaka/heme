@@ -56,7 +56,10 @@ for setting in "$@"; do
         printf '%s: rustc failed; see %s\n' "$label" "$log" >&2
         exit 1
     fi
-    [[ -s $archive ]]
+    if [[ ! -f $archive || ! -s $archive ]]; then
+        printf '%s: rustc did not publish a nonempty archive: %s\n' "$label" "$archive" >&2
+        exit 1
+    fi
     fragment_receipt > "$out/$label.inputs.sha256"
     if ! cmp -s "$out/inputs.sha256" "$out/$label.inputs.sha256"; then
         printf '%s: fragment source or runtime changed during rustc; see %s\n' "$label" "$out" >&2
@@ -72,5 +75,10 @@ for setting in "$@"; do
             printf "%s\t%s\t%s\t%.0f", wall, user, sys, rss * units
         }
     ' "$log") || { printf '%s: incomplete time output in %s\n' "$label" "$log" >&2; exit 1; }
-    printf '%s\t%s\t%s\t%s\n' "$opt" "$cgu" "$metrics" "$(wc -c < "$archive" | awk '{print $1}')" | tee -a "$out/timings.tsv"
+    size=$(wc -c < "$archive" | awk '{print $1}') || exit 1
+    if [[ ! $size =~ ^[1-9][0-9]*$ ]]; then
+        printf '%s: invalid archive size: %s\n' "$label" "$size" >&2
+        exit 1
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$opt" "$cgu" "$metrics" "$size" | tee -a "$out/timings.tsv"
 done
