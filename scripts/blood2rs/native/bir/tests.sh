@@ -57,6 +57,11 @@ entry_refusal() {
     grep -F "$2" rust.log
     grep -F 'src/probe.blood:' rust.log
     [[ -z $(find rust -mindepth 1 -print -quit) ]]
+    "$here/inventory.sh" "$bir" "$PWD/bir-db" '' coverage fragment > inventory.log 2>&1 || { tail -80 inventory.log; return 1; }
+    jq -e '(.entry_linked_ready | not) and .entry_body_blockers == []' coverage/coverage.json
+    grep -F -- "$(jq -er '.entry_wrapper_refusal | strings' coverage/coverage.json)" rust.log
+    grep -Eq '^pub\(crate\) fn f_[0-9]+_probe_probe_main\(' coverage/fragment.rs.unit_*.rs
+    [[ -s coverage/libblood_fragment.rlib ]]
 }
 
 fixture unit
@@ -73,7 +78,7 @@ fixture generic
 paired generic 7
 "$here/inventory.sh" "$bir" "$PWD/bir-db" '' coverage fragment > inventory.log 2>&1 || { tail -80 inventory.log; exit 1; }
 jq -e '.entry_linked_ready and .linked_ready > 0 and .entry_body_blockers == [] and
-    all(.blockers[]; (.only > 0) == (.only_example != null))' coverage/coverage.json
+    .entry_wrapper_refusal == null and all(.blockers[]; (.only > 0) == (.only_example != null))' coverage/coverage.json
 [[ -s coverage/libblood_fragment.rlib ]]
 fixture constants
 paired constants 19
@@ -97,3 +102,4 @@ paired sequence_headers 5
 fixture mixed_headers
 paired mixed_headers 35
 refusal sequence_growth 'requires typed drop glue'
+entry_refusal entry_param 'program parameters:'

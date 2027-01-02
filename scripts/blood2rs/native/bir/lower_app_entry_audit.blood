@@ -1,0 +1,17 @@
+/// Check the executable wrapper separately from library-fragment admission.
+namespace blood.drive;
+
+priv fn rust_bir_app_entry_probe(work: RustBirWork, prog: blood.query.ClosedBundle,
+    sources: Map<blood.link.UnitId, compiler.UnitSource>, row: u64,
+) fails { HostRefusal } {
+    let lu = prog.units[row]
+    let u = RustBirUnit { row, label: rust_bir_label(lu.unit), blame: rust_bir_blame(lu.unit), source: sources.get_cloned(lu.id) }
+    let site = rust_bir_site(u, .None)
+    let f = rust_bir_read_fn(lu.unit, site)?
+    let types = lu.unit.unit.types
+    rust_bir_entry_check(prog, f, types, site)?
+    let ret = rust_bir_frame_type(work, u, types, f.return_type, site)?
+    let out = ""
+    let call = "${rust_bir_name(row, u.label)}(${rust_bir_host_caller(work, row)})"
+    rust_bir_entry_wrapper(mut out, call, ret, site)?
+}

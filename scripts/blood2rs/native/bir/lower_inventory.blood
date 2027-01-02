@@ -23,6 +23,7 @@ priv struct RustBirCoverage {
     linked_ready: u64
     entry_linked_ready: bool
     entry_body_blockers: Vec<RustBirEntryIssue>
+    entry_wrapper_refusal: Option<str> = .None
     blockers: Vec<RustBirBlocker>
 }
 
@@ -158,6 +159,14 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
     let .Main { name, entry_unit, .. } = prog.entry else { fail HostRefusal { text: "Rust BIR inventory requires a program entry" } }
     let work = rust_bir_begin(prog, sources)?
     let survey = rust_bir_survey(mut work, prog, sources, name, entry_unit)?
+    if survey.linked[entry_unit] {
+        try { rust_bir_app_entry_probe(work, prog, sources, entry_unit)? } catch {
+            reason => {
+                survey.report.entry_linked_ready = false
+                survey.report.entry_wrapper_refusal = .Some(reason.text)
+            }
+        }
+    }
     let count = survey.report.linked_ready
     let coverage = "${std.json.encode(survey.report)}\n"
     if !fragment { return RustBirResult { text: move coverage, units: count } }
