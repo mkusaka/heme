@@ -354,6 +354,12 @@ mod tests {
 
     #[test]
     fn single_dispatch_skip_records_raw_reason_and_invocation_ordinal() {
+        use std::os::unix::process::ExitStatusExt;
+        unsafe extern "C" {
+            fn fork() -> c_int;
+            fn waitpid(pid: c_int, status: *mut c_int, flags: c_int) -> c_int;
+        }
+
         const CHILD: &str = "BLOOD_BIR_REPORT_SKIP_CHILD";
         const KEY: &str = "BLOOD_TEST_DONE";
         if let Some(mode) = std::env::var_os(CHILD) {
@@ -373,10 +379,35 @@ mod tests {
                 assert_eq!(report.finish(1, b"BLOOD_TEST_DONE1"), 1);
             }
             let reason: &[u8] = if mode == "empty" { b"" } else { b"a\0\xffxy" };
-            try_skip(Slice {
+            let reason = Slice {
                 data: P::from_raw(reason.as_ptr().cast_mut()),
                 len: reason.len() as u64,
-            });
+            };
+            if mode == "forked" {
+                // SAFETY: The child calls only the already-armed hook, which checks
+                // its PID before touching the filesystem or reason, and then _exit.
+                let pid = unsafe { fork() };
+                if pid == 0 {
+                    try_skip(reason);
+                    // SAFETY: Terminate without running any inherited exit handlers.
+                    unsafe { _exit(1) }
+                }
+                assert!(pid > 0);
+                let mut status = 0;
+                loop {
+                    // SAFETY: pid is the live child from fork; status is writable.
+                    if unsafe { waitpid(pid, &mut status, 0) } == pid {
+                        break;
+                    }
+                    assert_eq!(
+                        std::io::Error::last_os_error().kind(),
+                        std::io::ErrorKind::Interrupted
+                    );
+                }
+                assert_eq!(std::process::ExitStatus::from_raw(status).code(), Some(1));
+            } else {
+                try_skip(reason);
+            }
             std::process::exit(1);
         }
         let pid = std::process::id();
@@ -399,6 +430,7 @@ mod tests {
             ("empty", path.as_path()),
             ("unarmed", path.as_path()),
             ("disarmed", path.as_path()),
+            ("forked", path.as_path()),
             ("valid", Path::new("done")),
         ] {
             let output = run(mode, sentinel);
