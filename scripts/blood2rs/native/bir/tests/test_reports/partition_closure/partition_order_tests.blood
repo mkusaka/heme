@@ -1,0 +1,26 @@
+namespace probe;
+
+@derive(Copy)
+@repr(C)
+struct PartitionPadded { lo: u8, hi: u64 }
+
+@inline(never)
+fn partition_read(value: PartitionPadded) -> u8 { value.lo + value.hi.to_u8() }
+
+@inline(never)
+fn partition_call(f: || -> ()) { f() }
+
+test "ready before the padding refusal" {
+    assert std.u8.black_box(17u8) == 17u8
+}
+
+test "by-value task capture with internal padding" {
+    let data = PartitionPadded { lo: std.u8.black_box(5u8), hi: std.u64.black_box(16u64) }
+    let total = 0u8
+    partition_call(|| -> () { total = partition_read(data) })
+    assert total == 21u8
+}
+
+test "skip after a removed dispatch slot" {
+    std.test.skip(if std.bool.black_box(true) { "skip reached its checked remapped slot" } else { "" })
+}

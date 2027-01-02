@@ -1,0 +1,12 @@
+/// Native buffer retain distinguishes static cell pointers from ordinary static data.
+namespace blood.drive;
+
+priv fn rust_bir_buffer_retain_detaches_static(data: RustBirLayouts, elem: u32, site: str) -> bool fails { HostRefusal } {
+    if elem.to_u64() >= data.own.len() || elem.to_u64() >= data.tables.module.types.len() {
+        fail HostRefusal { text: "$site: missing BIR buffer retain element layout" }
+    }
+    // A headerless static recursive cell has no immortal ownership marker.
+    // Detach its nonempty buffer before a later grow can memcpy those cell
+    // pointers into owning storage. A static empty buffer stays untouched.
+    data.own[elem.to_u64()] && compiler.type_has_rec_cell_in(data.tables.module, data.memo, elem)
+}

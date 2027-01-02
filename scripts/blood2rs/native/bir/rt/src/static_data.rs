@@ -23,7 +23,9 @@ unsafe impl Sync for StaticAddr {}
 
 /// Bit-copies a constant into its checked Blood type. This is a backend-internal entry point,
 /// not a safe general-purpose Rust bit cast. Both layout arguments come from the same checked
-/// constant product from Blood's native baker.
+/// constant product from Blood's native baker. Keep the copy visible at the
+/// call site so LLVM can combine it with a following staging copy.
+#[inline(always)]
 pub fn read_baked<T: Copy, B: Sync>(blob: &'static B) -> T {
     assert_eq!(core::mem::size_of::<T>(), core::mem::size_of::<B>());
     // SAFETY: the emitter uses the verified ConstUnitInput for the exact T and target, with the

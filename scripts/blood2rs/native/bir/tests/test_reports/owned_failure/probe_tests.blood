@@ -1,0 +1,23 @@
+namespace probe;
+
+struct OwnedFailure { message: str }
+
+@inline(never)
+fn reject(left: str, right: str) -> () fails { OwnedFailure } {
+    let message = std.text.concat(left, right)
+    fail OwnedFailure { message: move message }
+}
+
+test "a caught heap error retains its message" {
+    let ok = try {
+        reject("an error message ", "that is longer than inline storage")?
+        false
+    } catch {
+        OwnedFailure { message } => message == "an error message that is longer than inline storage"
+    }
+    assert ok
+}
+
+test "an uncaught heap error reports its checked case name" {
+    reject("an error message ", "that is longer than inline storage")?
+}

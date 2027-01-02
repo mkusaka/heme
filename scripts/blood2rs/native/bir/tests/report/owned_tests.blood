@@ -1,0 +1,13 @@
+namespace probe;
+
+struct ReportOwnedRejected { message: str }
+
+@inline(never)
+fn reject_report(left: str, right: str) -> () fails { ReportOwnedRejected } {
+    let message = std.text.concat(left, right)
+    fail ReportOwnedRejected { message: move message }
+}
+
+test "report returns an owning typed failure" {
+    reject_report("an error message ", "that is longer than inline storage")?
+}

@@ -1,0 +1,31 @@
+namespace probe;
+
+enum Chain { Nil, Next { value: u64, tail: Chain } }
+
+@inline(never)
+fn empty_with_storage() -> buf<Chain> {
+    let values = std.buf.new<Chain>()
+    values.push(.Next { value: (13u64).black_box(), tail: .Nil })
+    let _ = values.pop()
+    values
+}
+
+@inline(never)
+fn clone_buffer(values: buf<Chain>) -> buf<Chain> {
+    values.clone()
+}
+
+pub fn main() -> u8 {
+    let storage = empty_with_storage()
+    let empty = std.buf.new<Chain>()
+    let before = std.perf.heap_allocs()
+    let retained_storage = clone_buffer(storage)
+    let retained_empty = clone_buffer(empty)
+    if std.perf.heap_allocs() != before { return 1u8 }
+    if storage.len() != 0u64 || retained_storage.len() != 0u64 || retained_empty.len() != 0u64 { return 2u8 }
+    retained_storage.push(.Nil)
+    retained_empty.push(.Nil)
+    if std.perf.heap_allocs() != before + 2u64 { return 3u8 }
+    if storage.len() != 0u64 || retained_storage.len() != 1u64 || retained_empty.len() != 1u64 { return 4u8 }
+    119u8
+}

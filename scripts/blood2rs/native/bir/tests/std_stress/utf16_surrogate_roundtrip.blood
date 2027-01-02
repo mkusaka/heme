@@ -1,0 +1,23 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let good: [u16;5] = [65u16, 0xd83du16, 0xde80u16, 0x65e5u16, 0u16]
+    let strict = std.utf16.utf16_to_utf8_strict(good) ?? return 1u8
+    if strict != "A🚀日\x00" { return 2u8 }
+    let bad: [u16;5] = [65u16, 0xd800u16, 66u16, 0xdc00u16, 0u16]
+    let refused_at = try {
+        let _ = std.utf16.utf16_to_utf8_strict(bad)?
+        99u64
+    } catch { std.Malformed { at } => at }
+    if refused_at != 1u64 { return 3u8 }
+    if std.utf16.utf16_to_utf8_lossy(bad) != "A�B�\x00" { return 4u8 }
+
+    let encoded = std.utf16.utf16_to_wtf8(bad)
+    let expected = b"A\xed\xa0\x80B\xed\xb0\x80\x00"
+    if encoded.len() != expected.len() { return 5u8 }
+    for i in 0u64..encoded.len() { if encoded[i] != expected[i] { return 6u8 } }
+    let back = std.utf16.wtf8_to_utf16(encoded.view_of()) ?? return 7u8
+    if back.len() != 5u64 { return 8u8 }
+    for i in 0u64..5u64 { if back[i] != bad[i] { return 9u8 } }
+    70u8
+}

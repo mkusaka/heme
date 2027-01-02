@@ -16,9 +16,9 @@ if ! binary=$("${JQ:-jq}" -sejr --arg source "$out/src/main.rs" '
     if (.[-1] | .reason == "build-finished" and .success == true) and
         ([.[] | select(.reason == "build-finished")] | length) == 1 then
         [.[] | select(.reason == "compiler-artifact" and .target.name == "blood2rs-output" and
-            .target.kind == ["bin"] and .target.src_path == $source) | .executable |
-            select(type == "string" and (index("\u0000") == null))] |
-        select(length == 1) | .[0] + "\u0001"
+            .target.kind == ["bin"] and .target.src_path == $source)] |
+        select(length == 1) | .[0].executable |
+        select(type == "string" and length > 0 and (index("\u0000") == null)) | . + "\u0001"
     else empty end
 ' "$receipt"); then
     printf 'invalid or ambiguous Cargo build receipt: %s\n' "$receipt" >&2
