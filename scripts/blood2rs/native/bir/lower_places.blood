@@ -240,7 +240,7 @@ priv fn rust_bir_places_inst(mut out: str, ctx: RustBirPlaceCtx, op: compiler.Bi
             return true
         }
         .SliceLen { dst, place } => {
-            let (ptr, _) = rust_bir_place(ctx, place)?
+            let (ptr, _) = rust_bir_read_place(ctx, place)?
             (dst, "$ptr.read().len")
         }
         .SliceSub { dst, src, start, end, bounds } => (dst, rust_bir_slice_sub(ctx, src, start, end, bounds)?)
