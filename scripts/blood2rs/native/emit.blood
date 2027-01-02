@@ -3736,7 +3736,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
     }
     s.wrapping=has_overflow && d.overflow_mode=="wrap"
     for a in d.attrs {
-        if a!="derive" && a!="budget" && a!="inline" && a!="inline_never" && a!="overflow" && !(a=="repr" && d.kind=="struct") {return bad(mut s,d.start,d.end,"unsupported attribute $a")}
+        if a!="derive" && a!="budget" && a!="inline" && a!="inline_never" && a!="overflow" && !(a=="repr" && (d.kind=="struct" || d.kind=="enum")) {return bad(mut s,d.start,d.end,"unsupported attribute $a")}
     }
     let n=rust_name(s,d) ?? return .None
     let vis=if d.private_item {"pub(crate)"} else {"pub"}
@@ -3764,6 +3764,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             .Some("$repr${attr}$vis struct $n${generics.decl} { $f }$layout$impls")
         }
         "enum" => {
+            let repr=lower_integer_enum_repr(mut s,d,n) ?? return .None
             let generics=lower_generic_nominal(mut s,d) ?? return .None
             let attr=derive_attr(mut s,d) ?? return .None
             let impls=derived_impls(mut s,d,n,generics) ?? return .None
@@ -3782,7 +3783,7 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
                     vars.push("$docs$name {\n$f\n}")
                 }
             }
-            .Some("${attr}$vis enum $n${generics.decl} { ${join(vars,", ")} }$impls")
+            .Some("${repr.attr}${attr}$vis enum $n${generics.decl} { ${join(vars,", ")} }${repr.assertions}$impls")
         }
         "const" => {
             let t=rust_ty(mut s,d.ret ?? return .None,0) ?? return .None

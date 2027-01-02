@@ -2663,7 +2663,7 @@ pub fn checked_parse_u64_direct_text_view(ix:SemanticIndex,file:str,who:str,site
 
 pub struct NominalField {pub name:str,pub ty:str,pub private_field:bool,pub default_value:Option<u64>=.None,pub abi_type_id:Option<u64>=.None}
 pub struct NominalVariant {pub name:str,pub private_variant:bool,pub fields:Vec<NominalField>}
-pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub c_repr:Option<CRecordContract>=.None,pub repr:Option<str>=.None,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub closed_values:Vec<ClosedValue>=[],pub generics:Vec<NominalGeneric>=[]}
+pub struct NominalHeader {pub kind:str,pub start:u64,pub end:u64,pub fields:Vec<NominalField>,pub variants:Vec<NominalVariant>,pub c_repr:Option<CRecordContract>=.None,pub repr:Option<str>=.None,pub int_enum_tag:Option<str>=.None,pub const_defaults:Map<u64,HeaderPath> = Map.new<u64,HeaderPath>(),pub closed_values:Vec<ClosedValue>=[],pub generics:Vec<NominalGeneric>=[]}
 priv fn nominal_fields(v:std.json.Value,type_count:u64) -> Option<Vec<NominalField>> {
     let rows=json_members(v,"fields") ?? return .None
     let out:Vec<NominalField>=[]
@@ -2724,7 +2724,7 @@ priv fn load_nominal_headers(doc:std.json.Value,file:str,src:str,mut ix:Semantic
         for v in vs {for f in v.fields {if f.default_value is .Some(i) && i>=values.len() {return false}}}
         let key=caller_identity(file,who)
         if ix.nominal_headers.get_view(key) is .Some(_) {return false}
-        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,repr:jtext(row,"repr"),c_repr:c_record_contract(row),const_defaults:defaults,closed_values,generics})
+        let _=ix.nominal_headers.put(key,NominalHeader{kind,start:a,end:b,fields,variants:vs,repr:jtext(row,"repr"),int_enum_tag:int_enum_contract_tag(row),c_repr:c_record_contract(row),const_defaults:defaults,closed_values,generics})
     }
     true
 }

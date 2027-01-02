@@ -169,6 +169,7 @@ priv fn surface_of(text:str,src:str) -> Option<heme_b2r_wire.SurfaceReport> {
         syntax.declarations[i].origin_end=syntax.declarations[i].end
         let d=syntax.declarations[i].clone()
         syntax.declarations[i].written_c_nopad=physical_c_record(syntax,d,src)
+        syntax.declarations[i].written_integer_enum_repr=physical_integer_enum_repr(d,src)
         if d.kind!="struct" && d.kind!="enum" {continue}
         if !d.derives.any(|a| a=="Show" || a=="std.Show" || a=="Hash" || a=="std.Hash" || a=="Eq" || a=="std.Eq" || a=="Ord" || a=="std.Ord" || a=="Default" || a=="std.Default") {continue}
         let count=0u64

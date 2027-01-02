@@ -1,0 +1,16 @@
+namespace integer_enum_repr_probe
+
+@derive(Copy, Eq) @repr(u8)
+pub enum Channel { Red, Green, Blue }
+
+@repr(u32)
+@derive(Copy)
+pub enum State { Idle, Running }
+
+test "explicit integer tag layouts follow the chosen width" {
+    assert std.mem.size_of<Channel>() == std.mem.size_of<u8>()
+    assert std.mem.align_of<Channel>() == std.mem.align_of<u8>()
+    assert std.mem.size_of<State>() == std.mem.size_of<u32>()
+    assert std.mem.align_of<State>() == std.mem.align_of<u32>()
+    assert Channel.Red != Channel.Green
+}
