@@ -23,6 +23,8 @@ priv struct RustBirCoverage {
     linked_ready: u64
     entry_linked_ready: bool
     entry_body_blockers: Vec<RustBirEntryIssue>
+    entry_dependency_blocker: Option<RustBirBlockerPath> = .None
+    native_root_blocker: Option<RustBirBlockerPath> = .None
     entry_wrapper_refusal: Option<str> = .None
     blockers: Vec<RustBirBlocker>
 }
@@ -97,6 +99,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
     let callers = Vec.filled<Vec<u64>>(n, [])
     let linked = Vec.filled(n, true)
     let blocked: Vec<u64> = []
+    let primary = Vec.filled<Option<RustBirEntryIssue>>(n, .None)
     let entry_issues: Vec<RustBirEntryIssue> = []
     let issues = Map.new<str, str>()
     let seen: Vec<u64> = []
@@ -123,10 +126,8 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         for t in f.reg_types { rust_bir_probe_type(mut issues, mut seen, work, u, types, t, site)? }
         work.call_headers.insert(row, rust_bir_call_header(f))
         let layout = rust_bir_place_layout(work, row)
-        try { rust_bir_failure_frame(mut scratch, mut work, prog, f, u, layout)? } catch {
-            reason => rust_bir_issue(mut issues, "fn:failure frame", reason.text)
-        }
-        std.text.clear(mut scratch)
+        // Captured environment declarations and MakeStackFn share one checked planner.
+        // The positioned instruction probe below validates that plan and its relocations.
         let const_u8 = rust_bir_host_state_refs(prog, work.index, lu.unit, f)
         let cells = rust_bir_frame_host_cells(mut work, prog, u, f)
         let orders = compiler.RustBirAtomOrders.new()
@@ -176,6 +177,9 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
             let only = if issues.len() == 1 { 1u64 } else { 0u64 }
             for key in issues.keys_view() {
                 let example = issues.get_view(key) ?? fail HostRefusal { text: "$site: missing BIR coverage issue" }
+                if primary[row] is .None || (primary[row] is .Some(prior) && std.text.cmp(key, prior.key) is .Less) {
+                    primary[row] = .Some(RustBirEntryIssue { key: key.clone(), example: example.to_owned() })
+                }
                 rust_bir_count_blocker(mut indexes, mut rows, key, example, only)
             }
         }
@@ -183,13 +187,22 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
     let local_ready = n - blocked.len()
     // Propagate refusal along all actual emitted call relocations. Starting from local
     // refusals (rather than starting with leaves) preserves fully supported recursive SCCs.
+    let depth = Vec.filled(n, 0u64)
+    let next = Vec.filled<Option<u64>>(n, .None)
     let i = 0u64
     while i < blocked.len() {
         let row = blocked[i]
+        let distance = depth[row] + 1
         for caller in callers[row] {
-            if !linked[caller] { continue }
-            linked[caller] = false
-            blocked.push(caller)
+            if linked[caller] {
+                linked[caller] = false
+                depth[caller] = distance
+                next[caller] = .Some(row)
+                blocked.push(caller)
+            } else if depth[caller] == distance && next[caller] is .Some(prior)
+                && rust_bir_app_unit_before(prog.units[row].id, prog.units[prior].id) {
+                next[caller] = .Some(row)
+            }
         }
         i += 1
     }
@@ -198,12 +211,26 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         let row = indexes.get_cloned(key) ?? fail HostRefusal { text: "$name: missing BIR inventory row" }
         blockers.push(rows[row].clone())
     }
-    let entry_ready = linked[entry_unit]
-    for id in prog.native_roots { if !linked[rust_bir_c_root_row(prog, id, name)?] { entry_ready = false } }
+    let root: Option<u64> = .None
+    for id in prog.native_roots {
+        let row = rust_bir_c_root_row(prog, id, name)?
+        if linked[row] { continue }
+        if root is .None || (root is .Some(prior) && (depth[row] < depth[prior]
+            || (depth[row] == depth[prior] && rust_bir_app_unit_before(prog.units[row].id, prog.units[prior].id)))) {
+            root = .Some(row)
+        }
+    }
+    let entry_path = if next[entry_unit] is .Some {
+        Option<RustBirBlockerPath>.Some(rust_bir_app_blocker_path(prog, sources, entry_unit, next, primary)?)
+    } else { Option<RustBirBlockerPath>.None }
+    let root_path = if root is .Some(row) {
+        Option<RustBirBlockerPath>.Some(rust_bir_app_blocker_path(prog, sources, row, next, primary)?)
+    } else { Option<RustBirBlockerPath>.None }
     let report = RustBirCoverage {
         entry: name.clone(), target: prog.target.clone(), units: n, local_ready,
-        linked_ready: n-blocked.len(), entry_linked_ready: entry_ready,
-        entry_body_blockers: move entry_issues, blockers: move blockers,
+        linked_ready: n-blocked.len(), entry_linked_ready: linked[entry_unit] && root is .None,
+        entry_body_blockers: move entry_issues, entry_dependency_blocker: move entry_path,
+        native_root_blocker: move root_path, blockers: move blockers,
     }
     RustBirSurvey { report: move report, linked: move linked }
 }
