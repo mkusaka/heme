@@ -9,9 +9,8 @@ pub enum RustBirIeeeMode {
     Unsupported,
 }
 
-pub fn rust_bir_ieee_mode(target: LlvmTarget, cc_flags: [str], attrs: TargetCpuAttrs) -> RustBirIeeeMode {
+pub fn rust_bir_ieee_mode(target: LlvmTarget, isa: SimdIsa, attrs: TargetCpuAttrs) -> RustBirIeeeMode {
     if clmul_hw_disabled(target, attrs) { return .Software }
-    let isa = simd_isa_for(target, cc_flags)
     let tail = crc32_tail_mode(target, isa, attrs)
     if target_is_apple_arm64(target) {
         return if isa is .NeonCrypto { .Arm { probe: false, table: tail is .ArmTbl } } else { .Software }
@@ -36,8 +35,9 @@ priv fn rust_bir_native_host_target(target: str) -> Option<compiler.RustBirHostT
     let attrs = blood.emit.emit_target_cpu_attrs(cc)
     let isa = compiler.simd_isa_for(on, cc.flags.view_of())
     .Some(compiler.RustBirHostTarget {
-        crc: compiler.rust_bir_ieee_mode(on, cc.flags.view_of(), attrs),
+        crc: compiler.rust_bir_ieee_mode(on, isa, attrs),
         cpu_allowed: compiler.x86_cpu_has_mask_allowed(on, attrs, isa),
+        simd_isa: isa,
     })
 }
 
