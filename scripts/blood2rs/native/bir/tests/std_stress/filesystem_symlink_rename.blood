@@ -1,0 +1,23 @@
+namespace probe;
+
+pub fn main() -> u8 needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all("nested") ?? return 1u8
+    let bytes: Vec<u8> = [0u8, 0x7fu8, 0x80u8, 0xffu8]
+    std.sys.Fs.write_atomic("nested/before.bin", bytes) ?? return 2u8
+    std.sys.Fs.symlink("nested/before.bin", "local-link") ?? return 3u8
+    let target = std.sys.Fs.read_link("local-link") ?? return 4u8
+    if target != "nested/before.bin" { return 5u8 }
+    let through = std.sys.Fs.read("local-link") ?? return 6u8
+    if through.len() != 4u64 || through[2u64] != 0x80u8 { return 7u8 }
+    std.sys.Fs.rename("nested/before.bin", "nested/after.bin") ?? return 8u8
+
+    let is_missing = try {
+        let _ = std.sys.Fs.read("local-link")?
+        false
+    } catch {
+        std.sys.IoError { kind, .. } => kind.eq(std.sys.IoKind.NotFound),
+    }
+    std.sys.Fs.remove("local-link") ?? return 9u8
+    let final_bytes = std.sys.Fs.read("nested/after.bin") ?? return 10u8
+    if is_missing && final_bytes.len() == 4u64 && final_bytes[3u64] == 0xffu8 { 66u8 } else { 11u8 }
+}

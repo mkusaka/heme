@@ -5,6 +5,27 @@ fn rust_bir_test_report_active() -> bool needs { std.os.Libc } {
     blood.drive_core.env_text("BLOOD_B2R_TEST_BUILD") != ""
 }
 
+fn rust_bir_test_report_shared_only() -> bool needs { std.os.Libc } {
+    rust_bir_test_report_active() && blood.drive_core.env_is_one("BLOOD_B2R_REPORT_SHARED_ONLY")
+}
+
+fn rust_bir_test_report_supported(t: blood.runner.SelectedTest, policy: blood.runner.TestPolicy) -> bool {
+    blood.runner.plain_native_mode(t, policy) && policy.source is .Default &&
+        t.abi.kind is .Single && !t.abi.has_tape && !t.abi.uses_fibers && t.prop is .None &&
+        t.span.start == 0u64 && t.span.count == 1u64 && !policy.trace && !policy.strict && !policy.jit
+}
+
+fn rust_bir_observe_report(move bin: str, validated: blood.runner.ValidatedNativeCase, t: blood.runner.SelectedTest,
+    mut h: K2TestHost, mut prof: blood.drive_core.RunProfile, mut phase: blood.drive_core.ProfileSpan, cut: Option<str>,
+) -> blood.runner.TestObservation needs { std.os.Libc, std.sys.Fs } {
+    let _ = blood.drive_core.advance_span(mut prof, mut phase, .TestRun)
+    let t0 = k2_obs_start(h, prof)
+    let o = blood.runner.observe_selected_native(t, h.policy, validated, .Binary(move bin))
+    k2_obs_finish(mut h, mut prof, t.name, o.stop, t0, "rust-report", true)
+    o.cutover = cut.clone()
+    o
+}
+
 priv fn rust_bir_report_u64(types: Vec<compiler.BirTypeNode>, ty: u32) -> bool {
     ty.to_u64() < types.len() && types[ty.to_u64()] is compiler.BirTypeNode.Scalar { scalar: .U64 }
 }
@@ -23,13 +44,19 @@ fn rust_bir_test_report_program(prog: blood.query.ClosedBundle, sources: Map<blo
     if cases.len() == 0 || dispatch_unit >= prog.units.len() { fail HostRefusal { text: "missing checked test dispatch or cases" } }
     let work = rust_bir_begin(prog, sources)?
     let on_failure = ""
+    let case_ids = ""
     for i in 0..cases.len() {
         let c = cases[i]
         let row = prog.unit_by_id.get_cloned(c.unit_id) ?? fail HostRefusal { text: "${c.name}: missing closed BIR test body" }
         if row >= prog.units.len() || prog.units[row].id != c.unit_id || !prog.units[row].content.eq(c.run_id) {
             fail HostRefusal { text: "${c.name}: contradictory closed BIR test body" }
         }
+        let id = blood.query.as_id(c.lin)
+        case_ids.push("(${id.hi}u64, ${id.lo}u64),\n")
         let case_site = rust_bir_site(rust_bir_context(prog.units[row], row, sources), .None)
+        if i == 0u64 && prog.const_trap is .Trapped {
+            fail HostRefusal { text: "$case_site: deferred constant trap has no Rust test entry rule" }
+        }
         let body = rust_bir_read_target_fn(prog.units[row].unit, prog.target, case_site)?
         if !(body.fails is .None) {
             let layout = work.physical ?? fail HostRefusal { text: "$case_site: missing checked test result layout" }
@@ -37,9 +64,8 @@ fn rust_bir_test_report_program(prog: blood.query.ClosedBundle, sources: Map<blo
             if result_type.to_u64() >= layout.own.len() {
                 fail HostRefusal { text: "$case_site: missing checked test result ownership" }
             }
-            if layout.own[result_type.to_u64()] {
-                fail HostRefusal { text: "$case_site: owning test failure payload needs a native report exit plan" }
-            }
+            // Untaped native test failure terminates using only the tag. The
+            // checked dispatcher owns the result frame; the report adds no drop.
             let errors = try { blood.emit.rust_bir_entry_errors(prog, row)? } catch {
                 _ => fail HostRefusal { text: "$case_site: cannot read checked test error names" }
             }
@@ -69,6 +95,7 @@ fn rust_bir_test_report_program(prog: blood.query.ClosedBundle, sources: Map<blo
     let dispatch = rust_bir_name(u.row, u.label)
     let shape = rust_bir_quote(compiler.TEST_DONE_ENV)
     let magic = rust_bir_quote(compiler.TEST_DONE_MAGIC)
+    let skip_magic = rust_bir_quote(compiler.TEST_SKIP_MAGIC)
     rust_bir_native_entry_preamble(mut out)
     rust_bir_preamble(mut out, mut work)?
     let i = 0u64
@@ -79,7 +106,7 @@ fn rust_bir_test_report_program(prog: blood.query.ClosedBundle, sources: Map<blo
         rust_bir_module_add(mut modules, move body)
         i += 1
     }
-    out.push("rt::native_program_entry!(blood_test_report);\nfn blood_test_report(blood_argc: u64, blood_argv: u64) -> i32 {\n    let report = match rt::test_report::begin(blood_argc, blood_argv, c$shape) { Ok(r) => r, Err(status) => return status };\n    $setup\n    let result = $dispatch(report.index);\n")
+    out.push("rt::native_program_entry!(blood_test_report);\nfn blood_test_report(blood_argc: u64, blood_argv: u64) -> i32 {\n    const CASE_IDS: &[(u64, u64)] = &[\n$case_ids    ];\n    let report = match rt::test_report::begin_selected(blood_argc, blood_argv, c$shape, CASE_IDS) { Ok(r) => r, Err(status) => return status };\n    report.enable_skip(b$skip_magic, ${compiler.TEST_SKIP_MAX_REASON_BYTES}usize, ${compiler.TEST_SKIP_EXIT_CODE}u8);\n    $setup\n    let result = $dispatch(report.index);\n")
     if on_failure.len() != 0 {
         out.push("    if result != 0 { match report.index {\n$on_failure        _ => blood_trap(\"invalid test result tag\"),\n    } }\n")
     }

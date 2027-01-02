@@ -1,0 +1,22 @@
+namespace probe;
+
+@inline(never)
+fn sum(mut written: u8, text: str) -> u8 {
+    written = text.byte(0u64)
+    text.len().to_u8()
+}
+
+@inline(never)
+fn call_with_view(body: fn(mut u8, str) -> u8, slot_index: u64, view_index: u64) -> u8 {
+    let labels: [view str; 3] = ["A", "BC", "DEF"]
+    let slots: [u8; 2] = [0u8; 2]
+    let n = body(mut slots[slot_index], labels[view_index])
+    n + slots[1u64]
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let bounds = std.sys.Env.arg(0u64) is .Some
+    let slot_index = if bounds { 2u64 } else { 1u64 }
+    let view_index = if bounds { 3u64 } else { 1u64 }
+    call_with_view(sum, std.u64.black_box(slot_index), std.u64.black_box(view_index))
+}

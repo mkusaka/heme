@@ -1,4 +1,8 @@
-# blood2rs：原本無編集のRust変換・検証
+# blood2rs：Blood から Rust への変換
+
+**現在の入口は [README.md](README.md#convert-a-whole-program) の `blood2rs convert`（`bir` 経路）です。** Blood 製で、Python を使わず、無編集の Switchblade v0.1.25 全体を1コマンドで変換・ビルド・起動できます（2027-01-02、macOS arm64）。確認範囲・速度・制限も同じ節にあります。以下は、それ以前の経路（4範囲）の記録です。
+
+## 以前の経路の記録
 
 2026-12-31。原本・生成Rustは無編集。凍結済みv24/directと追加の統合Stageを分けて記録します。全アプリ移植は未完です。
 

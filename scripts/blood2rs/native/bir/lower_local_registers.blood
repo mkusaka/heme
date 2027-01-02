@@ -1,0 +1,96 @@
+/// Keep verified block-local scalar dataflow as ordinary Rust values.
+namespace blood.drive;
+
+priv const RUST_BIR_LOCAL_UNSEEN: u32 = 4294967295u32
+priv const RUST_BIR_LOCAL_SLOT: u32 = 4294967294u32
+
+priv fn rust_bir_local_trivial(f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, reg: u32) -> bool {
+    reg.to_u64() < f.reg_types.len() && f.reg_types[reg.to_u64()].to_u64() < types.len()
+        && (types[f.reg_types[reg.to_u64()].to_u64()] is .Scalar | .Bool | .Unit)
+}
+
+/// The scalar renderer handles all operands of these opcodes when none is a lane or an address.
+priv fn rust_bir_local_scalar(f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, inst: compiler.BirInst, reads: Vec<u32>) -> bool {
+    if inst.ownership is .Some { return false }
+    if !(inst.op is .Const | .Binary | .Unary | .Cast | .MathUnary | .BlackBox) { return false }
+    for reg in reads { if !rust_bir_local_trivial(f, types, reg) { return false } }
+    true
+}
+
+priv fn rust_bir_local_def(mut defs: buf<u32>, id: Option<u32>, block: u32) {
+    if id is .Some(reg) && reg.to_u64() < defs.len() {
+        let i = reg.to_u64()
+        defs.set(i, if defs.get(i) == RUST_BIR_LOCAL_UNSEEN { block } else { RUST_BIR_LOCAL_SLOT })
+    }
+}
+
+priv fn rust_bir_local_use(mut uses: buf<u32>, reg: u32, block: u32) {
+    if reg.to_u64() >= uses.len() { return }
+    let i = reg.to_u64()
+    let prev = uses.get(i)
+    uses.set(i, if prev == RUST_BIR_LOCAL_UNSEEN || prev == block { block } else { RUST_BIR_LOCAL_SLOT })
+}
+
+priv fn rust_bir_local_own_uses(mut reads: Vec<u32>, op: compiler.OwnershipOp) {
+    compiler.BirIds.push_reads(op, mut reads)
+    // The verifier treats indices in the extra Through path as register reads too.
+    match op {
+        .Read { access } | .Take { access } | .Copy { access } | .Lend { access } |
+        .Fill { access } | .Replace { access } | .Drop { access } | .BeginEdit { access } | .CommitEdit { access } => {
+            if access is .Through { path } {
+                for proj in path { if proj is .Index { index } { reads.push(index) } }
+            }
+        }
+        _ => ()
+    }
+}
+
+priv fn rust_bir_locals(f: compiler.BirFunction, types: Vec<compiler.BirTypeNode>, site: str) -> Vec<bool> fails { HostRefusal } {
+    let n = f.reg_types.len()
+    let .Some(own) = f.counted else { fail HostRefusal { text: "$site: missing solved BIR ownership" } }
+    if own.regs.len() != n { fail HostRefusal { text: "$site: BIR register ownership table has the wrong size" } }
+    let defs = std.buf.filled<u32>(n, RUST_BIR_LOCAL_UNSEEN)
+    let uses = std.buf.filled<u32>(n, RUST_BIR_LOCAL_UNSEEN)
+    let reads: Vec<u32> = []
+    for b in f.blocks {
+        for inst in b.insts {
+            reads.truncate(0u64)
+            compiler.op_push_reads(inst.op, mut reads)
+            let scalar = rust_bir_local_scalar(f, types, inst, reads)
+            let block = if scalar { b.id } else { RUST_BIR_LOCAL_SLOT }
+            let (first, second) = compiler.op_defs(inst.op)
+            rust_bir_local_def(mut defs, first, block)
+            rust_bir_local_def(mut defs, second, RUST_BIR_LOCAL_SLOT)
+            rust_bir_local_def(mut defs, compiler.own_def_reg(inst.ownership), RUST_BIR_LOCAL_SLOT)
+            for reg in reads { rust_bir_local_use(mut uses, reg, block) }
+            if inst.ownership is .Some(own) {
+                reads.truncate(0u64)
+                rust_bir_local_own_uses(mut reads, own)
+                for reg in reads { rust_bir_local_use(mut uses, reg, RUST_BIR_LOCAL_SLOT) }
+            }
+        }
+        match b.term {
+            .Branch { cond } => rust_bir_local_use(mut uses, cond, b.id)
+            .Switch { discr } => rust_bir_local_use(mut uses, discr, b.id)
+            .Return { value } => rust_bir_local_use(mut uses, value, b.id)
+            _ => ()
+        }
+    }
+    let result: Vec<bool> = Vec.with_capacity(n)
+    for i in 0..n {
+        let d = defs.get(i)
+        let u = uses.get(i)
+        result.push(d < RUST_BIR_LOCAL_SLOT && (u == d || u == RUST_BIR_LOCAL_UNSEEN)
+            && rust_bir_local_trivial(f, types, i.to_u32())
+            && !own.regs[i].needs_zero && !own.regs[i].borrowed)
+    }
+    result
+}
+
+priv fn rust_bir_local_reg(locals: Vec<bool>, id: u32) -> bool {
+    id.to_u64() < locals.len() && locals[id.to_u64()]
+}
+
+priv fn rust_bir_local_read(locals: Vec<bool>, id: u32) -> str {
+    if rust_bir_local_reg(locals, id) { "r$id" } else { rust_bir_reg(id) }
+}
