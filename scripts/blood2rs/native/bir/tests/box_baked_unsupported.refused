@@ -1,0 +1,1 @@
+src/probe.blood:12:16 (probe_probe.main): BIR LoadConstDef lacks an owning result rule

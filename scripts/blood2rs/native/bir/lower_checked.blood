@@ -138,6 +138,11 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
     }
     if caller_site { out.push("blood_caller: &'static str, blood_caller_expr: i32, ") }
     out.push(") -> $ret {\n")
+    if rust_bir_box_primitive(mut work, prog, u, f, types, site)? is .Some(body) {
+        out.push(body)
+        out.push("}\n")
+        return ret
+    }
     for i in 0..f.reg_types.len() {
         out.push("    let r$i = rt::Slot::<${rust_bir_frame_type(work, u, types, f.reg_types[i], site)?}>::uninit();\n")
     }
