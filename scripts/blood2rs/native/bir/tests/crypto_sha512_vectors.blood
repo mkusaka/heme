@@ -1,0 +1,40 @@
+namespace probe;
+
+fn digest_matches(got: [u8], expected: [u8]) -> bool {
+    if expected.len != 2u64 * got.len { return false }
+    let hex: [u8] = "0123456789abcdef"
+    for i in 0u64..got.len {
+        let byte = got[i]
+        if hex[(byte >> 4u8).to_u64()] != expected[2u64 * i] { return false }
+        if hex[(byte & 15u8).to_u64()] != expected[2u64 * i + 1u64] { return false }
+    }
+    true
+}
+
+@budget(max_heap_allocs: 0)
+fn sha512_into_zero_alloc(data: [u8], mut out: [u8]) requires out.len() == 64 {
+    std.crypto.sha512_into(data, mut out)
+}
+
+@budget(max_heap_allocs: 0)
+fn sha384_into_zero_alloc(data: [u8], mut out: [u8]) requires out.len() == 48 {
+    std.crypto.sha384_into(data, mut out)
+}
+
+pub fn main() -> u8 {
+    let two_block: str = "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"
+    assert digest_matches(std.crypto.sha512(""), "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e")
+    assert digest_matches(std.crypto.sha384(""), "38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b")
+    assert digest_matches(std.crypto.sha512("abc"), "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f")
+    assert digest_matches(std.crypto.sha384("abc"), "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7")
+    assert digest_matches(std.crypto.sha512(two_block), "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909")
+    assert digest_matches(std.crypto.sha384(two_block), "09330c33f71147e83d192fc782cd1b4753111b173b3b05d22fa08086e3b0f712fcc7c71a557e2db966c3e9fa91746039")
+
+    let out64: [u8; 64] = [0u8; 64]
+    let out48: [u8; 48] = [0u8; 48]
+    sha512_into_zero_alloc(two_block, mut out64)
+    sha384_into_zero_alloc(two_block, mut out48)
+    assert out64 == std.crypto.sha512(two_block)
+    assert out48 == std.crypto.sha384(two_block)
+    49u8
+}

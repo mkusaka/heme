@@ -1,0 +1,10 @@
+namespace std.host_probe;
+
+priv fn hw_ghash(mut tag: [u8], h: [u8], blocks: [u8]) -> bool = @intrinsic("try_crypto_ghash_blocks");
+
+pub fn probe() -> u8 {
+    let tag: [u8; 16] = [0u8; 16]
+    let h: [u8; 15] = [0u8; 15]
+    let blocks: [u8; 17] = [0u8; 17]
+    if hw_ghash(mut tag, h, blocks) { 1u8 } else { 2u8 }
+}
