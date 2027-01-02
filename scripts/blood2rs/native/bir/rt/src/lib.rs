@@ -11,6 +11,12 @@ mod headers;
 mod places;
 mod sequences;
 mod static_data;
+pub mod atomic;
+pub mod calls;
+pub mod ffi;
+pub mod memory;
+pub mod park;
+pub mod process;
 pub mod thread;
 pub mod volatile;
 

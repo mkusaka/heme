@@ -1,6 +1,21 @@
 //! Checked ownership routes shared by place lowering.
 namespace heme_b2r_native
 
+priv struct ProjectedOperand {id:u64,text_view:bool}
+
+priv fn find_projected_operand(s:State,id:u64) -> Option<ProjectedOperand> {
+    for operand in s.projected_operands.view_of() {
+        if operand.id==id {return .Some(operand.clone())}
+    }
+    .None
+}
+priv fn render_projected_operand(mut s:State,operand:ProjectedOperand,env:Vec<Binding>,depth:u64) -> Option<str> {
+    let place=render_source_place(mut s,operand.id,env,depth) ?? return .None
+    // A checked transient string operand is a text view, not its owner.
+    // Keep that Rust representation independent of the source place route.
+    .Some(if operand.text_view {"(&*($place))"}else{place.clone()})
+}
+
 /// Bind imported transient arguments to the corresponding Surface place.
 /// The marker is scoped to this call; it does not grant an owned value or
 /// authority for unsourced projections inside the operand.
@@ -29,7 +44,9 @@ priv fn mark_projected_operands(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Bind
         let plan=source_place_plan(mut s,id,env,depth+1,true) ?? continue
         if normalized_type(s,fact.ty)!=plan.ty || find_type(s.semantics,s.current,child.start,child.end)!=.Some(fact.ty.clone()) ||
            find_intrinsic(s.semantics,s.current,child.start,child.end) is .Some(_) {continue}
-        if admitted_route(s.semantics,s.current_file,s.current,fact,plan.route) {s.projected_operands.push(id)}
+        if admitted_route(s.semantics,s.current_file,s.current,fact,plan.route) {
+            s.projected_operands.push(ProjectedOperand{id,text_view:fact.ty=="str"})
+        }
     }
 }
 

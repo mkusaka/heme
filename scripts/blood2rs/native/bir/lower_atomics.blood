@@ -32,7 +32,7 @@ priv fn rust_bir_atomic(mut out: str, inst: compiler.BirInst, order: u64, types:
             let addr = rust_bir_atomic_addr(target, site)?
             let o = rust_bir_atomic_order(if order == 0 || order == 1 { order } else { 4u64 })
             let value = "rt::atomic::word_$w::load($addr, $o)"
-            out.push("            r$dst = Some(${rust_bir_atomic_result(value, dst, types, f, site)?});\n")
+            out.push("            r$dst.ptr().write(${rust_bir_atomic_result(value, dst, types, f, site)?});\n")
         }
         .AtomicStore { target, val, width, .. } => {
             let w = rust_bir_atom_word(width)
@@ -45,7 +45,7 @@ priv fn rust_bir_atomic(mut out: str, inst: compiler.BirInst, order: u64, types:
             let addr = rust_bir_atomic_addr(target, site)?
             let o = rust_bir_atomic_order(order)
             let value = "rt::atomic::word_$w::rmw($addr, ${rust_bir_reg(val)} as $w, ${rust_bir_atomic_rmw(op)}, $o)"
-            out.push("            r$dst = Some(${rust_bir_atomic_result(value, dst, types, f, site)?});\n")
+            out.push("            r$dst.ptr().write(${rust_bir_atomic_result(value, dst, types, f, site)?});\n")
         }
         .AtomicFence => out.push("            rt::atomic::fence(${rust_bir_atomic_order(order)});\n")
         _ => fail HostRefusal { text: "$site: unsupported BIR op ${compiler.bir_op_name(inst.op)}" }

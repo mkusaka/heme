@@ -196,13 +196,18 @@ pub fn index_failure_terms(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport
         typed.push_entry(who.clone(),t)
         if candidates.insert(who.clone()) {callers.push(who)}
     }
-    let fail_sites=Map.new<str,Vec<heme_b2r_wire.ExprRow>>()
+    let raise_sites=Map.new<str,Vec<heme_b2r_wire.ExprRow>>()
     for e in source.expressions {
-        if e.kind!="fail" || e.children.len()!=1 {continue}
+        if e.kind!="fail" && e.kind!="propagate" || e.children.len()!=1 {continue}
         for d in source.declarations {
             if d.kind!="fn" || e.start<d.start || e.end>d.end {continue}
             let who=full_name(d)
-            fail_sites.push_entry(who.clone(),e.clone())
+            if e.kind=="propagate" {
+                let v=source.expressions[e.children[0]]
+                let raw=find_type(ix,who,v.start+bias,v.end+bias) ?? continue
+                if checked_result_parts(raw) is .None {continue}
+            }
+            raise_sites.push_entry(who.clone(),e.clone())
             if candidates.insert(who.clone()) {callers.push(who)}
         }
     }
@@ -235,7 +240,7 @@ pub fn index_failure_terms(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport
         for i in 0..g.op_count {
             let a=before.get_view(i) ?? {malformed=true;break}
             let b=checked.get_view(i) ?? {malformed=true;break}
-            if !local_loan_same_op(a,b) || a.traps!=b.traps {malformed=true;break}
+            if !local_loan_same_op(a,b) || a.type_args!=b.type_args || a.traps!=b.traps {malformed=true;break}
             for j in 0..b.arg_uses.len() {
                 if b.arg_uses[j] is .Some(u) && (u>=g.use_count || b.arg_places[j]!=.Some(g.uses[u].place) ||
                     b.releases[j]!=(g.uses[u].release ?? "") || g.uses[u].consumer_op!=i && g.uses[u].acquire_op!=i) {
@@ -256,37 +261,99 @@ pub fn index_failure_terms(doc:std.json.Value,source:heme_b2r_wire.SurfaceReport
             if v is .Some(grant) {verified.push(grant)}else{malformed=true;break}
         }
         if malformed {continue}
-        let _=ix.verified_failure_terms.put(key,move verified)
-        for e in fail_sites.get_view(who) ?? [] {
+        for e in raise_sites.get_view(who) ?? [] {
             let child=source.expressions[e.children[0]]
-            let found=local_raise_payload(ix,g,checked,e.start+bias,e.end+bias,child.start+bias,child.end+bias)
-            if found is .Some(p) {let _=ix.verified_local_raises.put(failure_site_key(file,who,e.start+bias,e.end+bias),p)}
+            let start=e.start+bias;let end=e.end+bias
+            let lo=child.start+bias;let hi=child.end+bias
+            let found=if e.kind=="fail" {local_raise_payload(ix,g,checked,start,end,lo,hi)}
+                else {result_raise_payload(ix,g,checked,verified,start,end,lo,hi)}
+            if found is .Some(p) {let _=ix.verified_local_raises.put(failure_site_key(file,who,start,end),p)}
+        }
+        let _=ix.verified_failure_terms.put(key,move verified)
+        let option_sites=Set.new<str>()
+        for r in checked.values_view() {
+            if r.kind!="call" || r.status!="exact" || r.callee=="" || !(r.fail_types is .Some(fs) && fs.len()==0) ||
+               !r.ty.starts_with("std.Option<") || !r.ty.ends_with(">") || r.result_temp is .None {continue}
+            let key=option_site_key(file,who,r.start,r.end,r.callee)
+            if option_sites.insert(key.clone()) {let _=ix.verified_option_calls.put(key,r.ty.clone())}
+            else {let _=ix.verified_option_calls.remove(key)}
         }
     }
 }
 
 priv fn failure_site_key(file:str,who:str,start:u64,end:u64) -> str {"${caller_identity(file,who)}:$start:$end"}
+priv fn option_site_key(file:str,who:str,start:u64,end:u64,callee:str) -> str {"${failure_site_key(file,who,start,end)}:$callee"}
+
+/// A surrounding default can erase the type-checker's standalone value
+/// row. The resolved call still produces its exact checked Option type;
+/// unrelated argument reads at the same span cannot specify that type.
+priv fn verified_option_call(s:State,e:heme_b2r_wire.ExprRow,symbol:str) -> Option<str> {
+    if e.kind!="call" && e.kind!="dotcall" || symbol=="" {return .None}
+    s.semantics.verified_option_calls.get_cloned(option_site_key(s.current_file,s.current,e.start,e.end,symbol))
+}
 
 /// A caught source `fail` has no Raise terminator: the checker fills
 /// the synthetic handler payload local then branches to the handler.
 priv fn local_raise_payload(ix:SemanticIndex,g:NativePlaceGraph,ops:Map<u64,Semantic>,start:u64,end:u64,operand_start:u64,operand_end:u64) -> Option<Semantic> {
     let never=direct_text_value(ix,g.file,g.caller,g.body,start,end,"!") ?? return .None
+    let p=caught_payload_fill(g,ops,start,end,never.expr_id,"") ?? return .None
+    if p.start<operand_start || p.end>operand_end {.None}else{.Some(p)}
+}
+priv fn caught_payload_fill(g:NativePlaceGraph,ops:Map<u64,Semantic>,start:u64,end:u64,eid:Option<u64>,error:str) -> Option<Semantic> {
     let boxed:Option<Semantic>=.None
     for r in ops.values_view() {
-        if r.start!=start || r.end!=end || r.expr_id!=never.expr_id || r.kind!="fill" {continue}
+        if r.start!=start || r.end!=end || r.expr_id!=eid || r.kind!="fill" {continue}
+        if error!="" && r.arg_types!=[error.clone()] {continue}
         if boxed is .Some(_) || r.arg_types.len()!=1 || r.arg_temps.len()!=1 {return .None}
         boxed=.Some(r.clone())
     }
     let fill=boxed ?? return .None
     let temp=fill.arg_temps[0] ?? return .None
     let p=direct_text_temp(ops,temp) ?? return .None
-    if p.status!="exact" || p.start<operand_start || p.end>operand_end || p.ty!=fill.arg_types[0] {return .None}
-    let projected=direct_text_join_fill(g,ops,temp,p.ty,start,end,never.expr_id) ?? return .None
+    if p.status!="exact" || p.ty!=fill.arg_types[0] {return .None}
+    let projected=direct_text_join_fill(g,ops,temp,p.ty,start,end,eid) ?? return .None
     let place=g.places[projected]
     if place.root_kind!="local" || place.steps.len()!=0 || place.root_id>=g.locals.len() {return .None}
     let local=g.locals[place.root_id]
     if local.name is .Some(_) || local.pres_local is .Some(_) || local.ty!=.Some(p.ty.clone()) {return .None}
     .Some(p)
+}
+
+/// Result's error payload can be filled into a local handler or be
+/// raised at the declaration boundary. In both cases bind it from the
+/// actual Err projection of this particular checked operand temp.
+priv fn result_raise_payload(ix:SemanticIndex,g:NativePlaceGraph,ops:Map<u64,Semantic>,terms:Vec<VerifiedFailureTerm>,start:u64,end:u64,lo:u64,hi:u64) -> Option<Semantic> {
+    let raw=find_type(ix,g.caller,lo,hi) ?? return .None
+    let parts=checked_result_parts(raw) ?? return .None
+    let value=direct_text_value(ix,g.file,g.caller,g.body,lo,hi,raw) ?? return .None
+    let out=direct_text_value(ix,g.file,g.caller,g.body,start,end,parts[0]) ?? return .None
+    let raised:Option<Semantic>=caught_payload_fill(g,ops,start,end,out.expr_id,parts[1])
+    for term in terms {
+        if term.term.site.id!=out.expr_id || term.term.site.start!=.Some(start) || term.term.site.end!=.Some(end) {continue}
+        if term.payload is .Some(p) {
+            if raised is .Some(_) {return .None}
+            raised=.Some(p.clone())
+        }
+    }
+    let p=raised ?? return .None
+    if p.kind!="read" || p.ty!=parts[1] || p.expr_id!=out.expr_id || p.start!=start || p.end!=end || p.arg_places.len()!=1 {return .None}
+    let holder=p.arg_places[0] ?? return .None
+    if holder>=g.place_count || g.places[holder].root_kind!="local" || g.places[holder].steps.len()!=0 {return .None}
+    let local=g.places[holder].root_id
+    let bound=false
+    for b in g.transfers {
+        if b.kind!="bind" || b.target_local!=.Some(local) {continue}
+        if bound || b.expr_id!=out.expr_id || b.start!=.Some(start) || b.end!=.Some(end) {return .None}
+        let u=b.use_id ?? return .None
+        let used=g.uses[u]
+        let f=g.places[used.place]
+        if used.how!="view" || used.release!=.Some("read") || f.root_kind!="temp" || f.ty!=.Some(p.ty.clone()) ||
+           !same_place_steps(f.steps,[NativePlaceStep{kind:"variant_field",variant:.Some(1u64),index:.Some(0u64)}],false) {return .None}
+        let original=direct_text_temp(ops,f.root_id) ?? return .None
+        if original.expr_id!=value.expr_id || original.ty!=raw || original.start<lo || original.end>hi {return .None}
+        bound=true
+    }
+    if bound {.Some(p)}else{.None}
 }
 
 priv fn effect_path_anchor(ix:SemanticIndex,g:NativePlaceGraph,error:ClosedEffectError,call:Option<Semantic>) -> bool {
@@ -525,10 +592,13 @@ priv fn lower_vec_failure(mut s:State,e:heme_b2r_wire.ExprRow,call:Semantic,skip
     let raw=call.arg_types[0].clone()
     if !raw.starts_with("std.Vec<") || !raw.ends_with(">") {return .None}
     let elem=raw[8..raw.len()-1].clone()
+    let target=target_anchor(s.semantics,s.current_file,s.current,e.start,e.end,call.callee,"call")
+    let anchor=target.anchor ?? return .None
+    if target.conflict || anchor.file!="std/vec.blood" || anchor.kind!="fn" || call.type_args!=.Some([elem.clone()]) {return .None}
     if call.ty!=if insert {"()"}else{elem.clone()} {return .None}
-    let target=e.children[skip]
+    let operand=e.children[skip]
     let index=e.children[skip+1u64]
-    let v=expr(mut s,target,env,"",depth+1) ?? return .None
+    let v=expr(mut s,operand,env,"",depth+1) ?? return .None
     let at=expr(mut s,index,env,"u64",depth+1) ?? return .None
     let ty=normalized_type(s,elem)
     let extra=""
@@ -540,7 +610,7 @@ priv fn lower_vec_failure(mut s:State,e:heme_b2r_wire.ExprRow,call:Semantic,skip
         if call.arg_types[2]!=elem || call.modes[2]!="move" {return .None}
         let item=e.children[skip+2u64]
         if !copy_ty(s,ty) && source_place(s,item,0) && call.releases[2]!="take" &&
-           !checked_explicit_temp_move(s,e,skip+2u64,2u64,"call",call.callee,elem,env) {return .None}
+           !checked_value_temp_move(s,e,skip+2u64,2u64,"call",call.callee,elem,env) {return .None}
         let value=expr(mut s,item,env,ty,depth+1) ?? return .None
         extra=", $value";formals=", item: $ty"
         access="usize::try_from(i).ok().filter(|n| *n <= v.len())"

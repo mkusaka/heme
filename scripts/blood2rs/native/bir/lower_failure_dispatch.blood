@@ -1,0 +1,11 @@
+/// Failure, closure, and unwind dispatch. Until their ABI is implemented, leave these
+/// operations unclaimed so the shared dispatcher reports them with the BIR origin.
+namespace blood.drive;
+
+priv fn rust_bir_failure_gap(f: compiler.BirFunction) -> Option<str> {
+    if f.fails is .Some { .Some("failure ABI") } else { .None }
+}
+
+priv fn rust_bir_failure_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
+    false
+}

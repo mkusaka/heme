@@ -8,6 +8,6 @@ bir_step() {
 bir_runtime_rlib() {
     local here
     here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-    bir_step "${RUSTC:-rustc}" --crate-name blood_bir_rt --crate-type=rlib --edition=2024 \
+    bir_step "${RUSTC:-rustc}" --crate-name rt --crate-type=rlib --edition=2024 \
         "$here/rt/src/lib.rs" -o "$1"
 }
