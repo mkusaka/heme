@@ -48,6 +48,16 @@ priv fn rust_bir_native_entry_infallible(mut out: str, call: str, ret: str, site
     else { fail HostRefusal { text: "$site: unsupported BIR program return type $ret" } }
 }
 
+priv struct RustBirEntryPlan { attributes: str = "", wrapper: str }
+
+/// Plan before the pending queue is drained and before writing Rust items. A native
+/// entry can add crate attributes and linked roots here without changing the frame.
+priv fn rust_bir_entry_plan(mut work: RustBirWork, prog: blood.query.ClosedBundle, call: str, ret: str, site: str) -> RustBirEntryPlan fails { HostRefusal } {
+    let wrapper = ""
+    rust_bir_entry_wrapper(mut wrapper, call, ret, site)?
+    RustBirEntryPlan { wrapper: move wrapper }
+}
+
 priv fn rust_bir_entry_wrapper(mut out: str, call: str, ret: str, site: str, flush: str = "") fails { HostRefusal } {
     if ret == "()" { out.push("fn main() { $call; $flush}\n") }
     else if ret == "u8" { out.push("fn main() -> std::process::ExitCode { let status = $call; ${flush}std::process::ExitCode::from(status) }\n") }
