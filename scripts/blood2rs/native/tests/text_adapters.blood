@@ -48,6 +48,17 @@ priv fn retain_words(mut words: Vec<str>, needle: str) {
     words.retain(|word: str| word == needle)
 }
 
+pub fn empty_map() -> std.Map<u64, str> { std.Map.new<u64, str>() }
+pub fn reserve_map(n: u64) -> std.Map<str, u64> { std.Map.with_capacity<str, u64>(n) }
+pub fn insert_map(mut m: std.Map<str, u64>, move key: str, value: u64) { m.insert(key, value) }
+pub fn insert_view_map(mut m: std.Map<str, u64>, key: view str, value: u64) { m.insert_str_view(key, value) }
+pub fn put_map(mut m: std.Map<str, u64>, move key: str, value: u64) -> u64 { m.put(key, value) }
+pub fn has_map(m: std.Map<str, u64>, key: str) -> bool { m.contains_str(key) }
+pub fn has_bytes_map(m: std.Map<str, u64>, key: [u8]) -> bool { m.contains_bytes(key) }
+pub fn remove_map(mut m: std.Map<str, u64>, key: str) -> Option<u64> { m.remove(key) }
+pub fn size_map(m: std.Map<str, u64>) -> u64 { m.len() }
+pub fn clear_map(mut m: std.Map<str, u64>) { m.clear() }
+
 pub fn main() -> u8 { 0u8 }
 
 test "owned split preserves empty fields and does not split on the empty separator" {
@@ -124,4 +135,18 @@ test "generic vector adapters preserve element type and mutations" {
     let values: Vec<u64> = [1u64, 2u64, 3u64]
     reverse_numbers(mut values)
     assert values == [3u64, 2u64, 1u64]
+}
+
+test "generic map adapters honor owned keys and borrowed probes" {
+    assert empty_map().is_empty()
+    let m = reserve_map(3)
+    insert_map(mut m, "é", 1)
+    insert_view_map(mut m, "a\0b", 3)
+    let _ = put_map(mut m, "é", 2)
+    assert size_map(m) == 2 && has_map(m, "é") && !has_map(m, "e")
+    assert has_bytes_map(m, [97u8, 0u8, 98u8]) && !has_bytes_map(m, [255u8])
+    assert remove_map(mut m, "é") == .Some(2u64)
+    assert size_map(m) == 1 && !has_map(m, "é")
+    clear_map(mut m)
+    assert size_map(m) == 0
 }

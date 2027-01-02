@@ -19,6 +19,8 @@ Each case gets a fresh mode-0700 scratch directory. Both binaries get the same i
 
 The runner checks exit codes, compares stdout/stderr and socket responses, and compares the relative filesystem tree including ordinary file bytes and decoded PNG pixels. PNG dimensions and RGBA samples must match exactly, preserving 16-bit precision. PNG compression, ancillary metadata, file mtimes, and permissions are not compared. An absent expected screenshot, nonzero launch failure, malformed JSON/PNG, or missing socket response fails the case even if both sides fail in the same way.
 
+A control request must return exactly one newline-framed reply and close the connection, with a total reply deadline and byte limit. Partial or additional replies are errors, not prefixes to compare.
+
 Only these nondeterministic values are normalized:
 
 - Daemon readiness PID: an OS process identity, verified against the actual child PID before comparison.

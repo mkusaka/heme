@@ -28,7 +28,15 @@ B2R_CORPUS_BINARIES=/absolute/path/to/converted-binaries scripts/blood2rs/native
 The [Blood regression suite](../tests/regression/README.md) also audits and
 attempts Rust emission for all twelve packages using real checked reports.
 `conversion-expectations.json` names the known, source-spanned refusals;
-it is separate from the recorded expected program behavior.
+it is separate from the recorded expected program behavior. With the converter,
+Blood regression runner, and debug runtime libraries already built, replay
+only the archived corpus reports without building or running the other suites:
+
+```sh
+"$HOME/.cache/b2r/bin/heavy" scripts/blood2rs/native/corpus/check-facts.sh \
+    /absolute/blood2rs /absolute/regression "$BLOOD_SRC" "$(command -v rustc)" \
+    /absolute/runtime/debug /absolute/checked-corpus-results
+```
 
 Pass package directory names after `check` to select a subset. The script acquires one `heavy` slot for the entire run (`B2R_HEAVY` overrides the wrapper path), uses separate scratch build directories with fresh compiler DBs, and isolates the execution environment. The only subprocess launched by a corpus program is a copy of that program itself; there is no shell interpretation of its argument in the child case. Execution gets a private HOME, TMPDIR, cwd, and two Blood pool threads. Successful runs remove their scratch directories; failures print the retained directory.
 
@@ -36,13 +44,19 @@ Each case lists one literal argument per line in `args`. A zero-byte file denote
 
 ## Converter routes
 
-Run each suite through `heavy` with a fresh output directory. Set the reader and runtime environment variables described in the [native converter guide](../README.md#original-source-command). Build the BIR executable using the [checked BIR guide](../bir/README.md).
+Set the reader and runtime environment variables described in the
+[native converter guide](../README.md#original-source-command). Build the
+BIR executable using the [checked BIR guide](../bir/README.md). The scheduler
+uses a separate `heavy` slot per fixture, so do not wrap it in `heavy` again.
+Each result directory must be fresh.
 
 ```sh
-heavy="$HOME/.cache/b2r/bin/heavy"
-"$heavy" scripts/blood2rs/native/corpus/convert.sh /absolute/blood2rs "$BLOOD_SRC/std" /absolute/surface-results
-"$heavy" scripts/blood2rs/native/bir/corpus.sh /absolute/blood-bir "$BLOOD_SRC/std" /absolute/bir-results
+scripts/blood2rs/native/corpus/schedule.sh surface /absolute/blood2rs "$BLOOD_SRC/std" /absolute/surface-results
+scripts/blood2rs/native/corpus/schedule.sh bir /absolute/blood-bir "$BLOOD_SRC/std" /absolute/bir-results
 ```
+
+The underlying `convert.sh` and `../bir/corpus.sh` suites can also be run
+under one `heavy` invocation, for example to replay one fixture directly.
 
 Both routes stage the original sources and replay committed expectations only after a successful build. They retain per-program diagnostics and separately count conversion failures, execution mismatches, and passing programs. Add program directory names to select a subset.
 
