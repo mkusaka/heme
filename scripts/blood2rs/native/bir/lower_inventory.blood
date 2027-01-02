@@ -80,6 +80,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         let issues = Map.new<str, str>()
         let seen = Set.new<u32>()
         for gap in rust_bir_fn_gaps(f) { rust_bir_issue(mut issues, "fn:$gap", site) }
+        if rust_bir_value_gap(work, lu.id, f) is .Some(gap) { rust_bir_issue(mut issues, "fn:budget", "$site: $gap") }
         try { rust_bir_emit_c_export(mut scratch, rust_bir_name(row, u.label), u, f, types, prog.target)? } catch {
             reason => rust_bir_issue(mut issues, "fn:C export ABI", reason.text)
         }
@@ -90,6 +91,11 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         for t in f.reg_types { rust_bir_probe_type(mut issues, mut seen, work, u, types, t, site)? }
         work.call_headers.insert(row, rust_bir_call_header(f))
         let layout = rust_bir_place_layout(work, row)
+        try { rust_bir_failure_frame(mut scratch, mut work, prog, f, u, layout)? } catch {
+            reason => rust_bir_issue(mut issues, "fn:failure frame", reason.text)
+        }
+        std.text.clear(mut scratch)
+        let const_u8 = rust_bir_host_state_refs(prog, work.index, lu.unit, f)
         let orders = compiler.RustBirAtomOrders.new()
         let frame = RustBirPlaceCtx { f, types, site, u, origin: .None, layout }
         for bi in 0..f.blocks.len() {
@@ -99,7 +105,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
             }
             for i in 0..block.insts.len() {
                 let inst = block.insts[i]
-                try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst, layout, mut orders, compiler.InstPosition { block: block.id, index: i, origin: inst.origin })? } catch {
+                try { rust_bir_emit_inst(mut scratch, mut work, prog, f, u, inst, layout, const_u8, mut orders, compiler.InstPosition { block: block.id, index: i, origin: inst.origin })? } catch {
                     reason => rust_bir_issue(mut issues, "op:${compiler.bir_op_name(inst.op)}", reason.text)
                 }
                 let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
@@ -123,6 +129,7 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         // Probe output cannot contribute literal definitions to the generated program.
         work.literals.clear()
         std.text.clear(mut work.literal_defs)
+        work.sites = RustBirSitePool {}
         if row == entry_unit {
             for key in compiler.sorted_text(issues.keys_view()) {
                 let example = issues.get_cloned(key) ?? fail HostRefusal { text: "$site: missing BIR coverage issue" }
@@ -202,6 +209,7 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
         if !survey.linked[row] { fail HostRefusal { text: "BIR inventory/fragment disagreement on dependency $row" } }
     }
     out.push(work.literal_defs)
+    out.push(work.sites.defs)
     out.push(work.baked_text)
     let result = rust_bir_module_finish(move modules, move out, count)
     result.coverage = move coverage
