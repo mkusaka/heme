@@ -15,7 +15,7 @@ work=$(realpath "$4")
 export BLOOD2RS_BIR="$bundle/blood-bir" BLOOD2RS_STD_STORE="$bundle/std-store"
 export BLOOD2RS_BIR_RT="${BLOOD2RS_BIR_RT:-$bundle/rt}"
 # The independent fixture covers a frozen lock, unmodified workspace,
-# C package flags, and the Objective-C source and framework on macOS.
+# a prebuilt C archive, C package flags, and Objective-C on macOS.
 fixture="$here/tests/front_native"
 cp -R "$fixture" "$work/project with spaces"
 project="$work/project with spaces"
@@ -26,6 +26,12 @@ for tool in jq python python3 blood-facts blood-syntax; do
 done
 export PATH="$work/no-facts-tools:$PATH"
 export BLOOD2RS_PKG_CACHE="$work/absent-pkg-cache"
+# Provision a real archive as a package input. Neither conversion nor the
+# later Cargo rebuild invokes these commands or rewrites the archive.
+mkdir "$project/native/lib"
+bir_step "${CC:-cc}" -c "$fixture/native/support.c" -o "$work/front_support.o"
+bir_step "${AR:-ar}" crs "$work/libfront_support.a" "$work/front_support.o"
+cp "$work/libfront_support.a" "$project/native/lib/"
 cp -R "$project" "$work/reference-src"
 git -C "$work/reference-src" init -q
 (cd "$work/reference-src" && bir_step "$blood" build --offline --dev --db "$work/ref-db" -o "$work/reference" probe.main)
@@ -38,12 +44,14 @@ ref_rc=0 rs_rc=0
 diff -u "$work/ref.out" "$work/rs.out"
 diff -u "$work/ref.err" "$work/rs.err"
 [[ $ref_rc == 47 && $rs_rc == "$ref_rc" ]]
-diff -ru "$fixture" "$project"
+diff -ru -x lib "$fixture" "$project"
 staged="$work/cargo with spaces/.blood2rs/workspace"
 cmp "$project/workspace.blood" "$staged/workspace.blood"
 cmp "$project/package.lock" "$staged/package.lock"
 cmp "$project/native/numeric.c" "$staged/native/numeric.c"
 cmp "$project/native/numeric_objc.m" "$staged/native/numeric_objc.m"
+cmp "$work/libfront_support.a" "$project/native/lib/libfront_support.a"
+cmp "$work/libfront_support.a" "$staged/native/lib/libfront_support.a"
 [[ ! -e $BLOOD2RS_PKG_CACHE ]]
 printf 'Cargo native fixture: exit %s and stdout/stderr match\n' "$rs_rc"
 # A standalone Cargo rebuild uses the copied runtime and native artifacts,
