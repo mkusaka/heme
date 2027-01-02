@@ -1,0 +1,19 @@
+namespace probe;
+
+@inline(never)
+fn clone_buffer(values: buf<std.Box<u64>>) -> buf<std.Box<u64>> {
+    values.clone()
+}
+
+pub fn main() -> u8 {
+    let values = std.buf.new<std.Box<u64>>()
+    values.push(std.Box.new((17u64).black_box()))
+    let retained = clone_buffer(values)
+    let original = values.pop()
+    std.Box.set(mut original, 32u64)
+    let by_original = std.Box.into_inner(move original)
+    let by_copy = std.Box.into_inner(retained.pop())
+    if by_original != 32u64 || by_copy != 17u64 { return 1u8 }
+    if values.len() != 0u64 || retained.len() != 0u64 { return 2u8 }
+    122u8
+}

@@ -1,0 +1,22 @@
+namespace probe;
+
+enum Chain { End, Wide { words: [u64; 4], tail: Chain } }
+
+@inline(never)
+fn copy_limited(source: buf<Chain>) -> buf<Chain> {
+    clone_buffer(source)
+}
+
+@inline(never)
+@budget(max_heap_allocs: 2, runtime: true)
+fn clone_buffer(source: buf<Chain>) -> buf<Chain> { source.clone() }
+
+pub fn main() -> u8 {
+    let word = (7u64).black_box()
+    let tail: Chain = .Wide { words: [word; 4], tail: .End }
+    let root: Chain = .Wide { words: [word; 4], tail: move tail }
+    let source = std.buf.new<Chain>()
+    source.push(move root)
+    let cloned = copy_limited(source)
+    cloned.len().to_u8()
+}

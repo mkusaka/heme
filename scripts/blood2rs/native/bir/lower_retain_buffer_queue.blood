@@ -23,9 +23,8 @@ priv fn rust_bir_retain_cyclic_buffer(prog: blood.query.ClosedBundle, mut work: 
     rust_bir_require_cell_allocator(work.index.target, site)?
     if !(prog.rt_mode is .Program) { fail HostRefusal { text: "$site: BIR cyclic buffer retain requires native Program scheduling" } }
     let m = data.tables.module
-    if compiler.type_has_rec_cell_in(m, data.memo, elem) {
-        fail HostRefusal { text: "$site: BIR buffer retain requires recursive cell detachment" }
-    }
+    let detach = rust_bir_buffer_retain_detaches_static(data, elem, site)?
+    let skip = if detach { "header.cap == 0 && header.len == 0" } else { "header.cap == 0" }
     let size = compiler.layout_query(m, mut data.memo, elem, .Size) ?? fail HostRefusal { text: "$site: missing BIR buffer element size for retain" }
     let align = compiler.layout_query(m, mut data.memo, elem, .Align) ?? fail HostRefusal { text: "$site: missing BIR buffer element alignment for retain" }
     let align = std.num.max<u64>(align, 1u64)
@@ -36,5 +35,5 @@ priv fn rust_bir_retain_cyclic_buffer(prog: blood.query.ClosedBundle, mut work: 
     let key = "std.rt.buf_copy_val_aligned"
     let copy = rust_bir_glue_runtime(prog, mut work, key, site)?
     let words = rust_bir_glue_words(prog, mut data, key, site)?
-    "fn clone_item_$ty(slot: rt::P<()>) { $child } fn retain_queued_$ty(home: rt::P<B2T$ty>) { let header = home.read(); if header.cap == 0 { return; } if header.len == 0 { home.write(rt::Buf::empty()); return; } let words = $copy(header.data.expose_address(), header.len, header.len, ${size}u64, ${align}u64, ${compiler.RT_SITE_CHARGE_ONLY}u64); $words let next: rt::Buf<B2T$elem> = rt::Buf { data: rt::P::from_address(w0), len: w1, cap: w2 }; home.write(next); for i in 0..next.len { rt::recursive_clone::schedule(next.data.element(i as usize).project::<()>(0), clone_item_$ty); } } retain_queued_$ty(home);"
+    "fn clone_item_$ty(slot: rt::P<()>) { $child } fn retain_queued_$ty(home: rt::P<B2T$ty>) { let header = home.read(); if $skip { return; } if header.len == 0 { home.write(rt::Buf::empty()); return; } let words = $copy(header.data.expose_address(), header.len, header.len, ${size}u64, ${align}u64, ${compiler.RT_SITE_CHARGE_ONLY}u64); $words let next: rt::Buf<B2T$elem> = rt::Buf { data: rt::P::from_address(w0), len: w1, cap: w2 }; home.write(next); for i in 0..next.len { rt::recursive_clone::schedule(next.data.element(i as usize).project::<()>(0), clone_item_$ty); } } retain_queued_$ty(home);"
 }
