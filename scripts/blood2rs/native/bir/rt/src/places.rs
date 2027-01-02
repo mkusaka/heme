@@ -17,10 +17,12 @@ impl<T: Copy> Slot<T> {
         present: Cell::new(false),
     };
 
+    #[inline(always)]
     pub const fn uninit() -> Self {
         Self::EMPTY
     }
 
+    #[inline(always)]
     pub const fn with(value: T) -> Self {
         Self {
             storage: UnsafeCell::new(MaybeUninit::new(value)),
@@ -28,6 +30,7 @@ impl<T: Copy> Slot<T> {
         }
     }
 
+    #[inline(always)]
     pub fn ptr(&self) -> P<T> {
         P(self.storage.get().cast())
     }
@@ -41,22 +44,25 @@ impl<T: Copy> Slot<T> {
     }
 
     /// Store a full checked value without setting or clearing the ownership flag.
-    #[inline]
+    #[inline(always)]
     pub fn write_bits(&self, value: T) {
         // SAFETY: checked BIR gives the writer access to the whole local. Its
         // aligned UnsafeCell storage fits T; ownership changes are separate.
         unsafe { self.storage.get().cast::<T>().write(value) }
     }
 
+    #[inline(always)]
     pub fn write(&self, value: T) {
         self.ptr().write(value);
         self.set_present(true);
     }
 
+    #[inline(always)]
     pub fn set_present(&self, present: bool) {
         self.present.set(present);
     }
 
+    #[inline(always)]
     pub fn is_present(&self) -> bool {
         self.present.get()
     }
@@ -74,34 +80,41 @@ impl<T> Clone for P<T> {
 }
 
 impl<T> P<T> {
+    #[inline(always)]
     pub fn from_raw(ptr: *mut T) -> Self {
         Self(ptr)
     }
 
+    #[inline(always)]
     pub fn as_raw(self) -> *mut T {
         self.0
     }
 
     /// Address conversion at a BIR operation that exposes a pointer word.
+    #[inline(always)]
     pub fn expose_address(self) -> u64 {
         self.0.expose_provenance() as u64
     }
 
     /// Restore the address word produced by a BIR or C pointer operation.
     /// Validity is required only when the checked program uses it for access.
+    #[inline(always)]
     pub fn from_address(addr: u64) -> Self {
         Self(std::ptr::with_exposed_provenance_mut(addr as usize))
     }
 
+    #[inline(always)]
     pub fn project<U>(self, offset: usize) -> P<U> {
         P(self.0.cast::<u8>().wrapping_add(offset).cast())
     }
 
+    #[inline(always)]
     pub fn element(self, index: usize) -> Self {
         P(self.0.wrapping_add(index))
     }
 
     /// Clear a moved-out cell without constructing or reading a Rust value.
+    #[inline(always)]
     pub fn clear_bytes(self) {
         let len = core::mem::size_of::<T>();
         if len != 0 {
@@ -113,21 +126,21 @@ impl<T> P<T> {
 }
 
 impl<T: Copy> P<T> {
-    #[inline]
+    #[inline(always)]
     pub fn read(self) -> T {
         // SAFETY: BIR verifies initialization, type validity and the readable extent of a
         // place after every projection. A packed field need not be naturally aligned.
         unsafe { self.0.read_unaligned() }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn write(self, value: T) {
         // SAFETY: BIR verifies the writable extent, exclusive access (including loans),
         // and type of the place. An overwrite's ownership effects are separate from storage.
         unsafe { self.0.write_unaligned(value) }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn swap(self, other: Self) {
         let left = self.read();
         let right = other.read();
@@ -137,12 +150,14 @@ impl<T: Copy> P<T> {
 }
 
 impl P<bool> {
+    #[inline(always)]
     pub fn read_bool(self) -> bool {
         // Blood's one-bit memory load ignores the other bits, including when a
         // C union overlays the boolean. Do not load those bytes as a Rust bool.
         self.project::<u8>(0).read() & 1 != 0
     }
 
+    #[inline(always)]
     pub fn swap_bool(self, other: Self) {
         let left = self.read_bool();
         let right = other.read_bool();

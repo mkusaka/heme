@@ -1,0 +1,11 @@
+/// A checked within-capacity push produces a complete inline Result on both paths.
+/// Only the successful renderer can authorize this destination as a new owner.
+namespace blood.drive;
+
+priv struct RustBirTryPushReceipt { dst: u32, enum_hash: u32, elem: u32 }
+
+priv fn rust_bir_try_push_owning_result(receipt: Option<RustBirTryPushReceipt>, op: compiler.BirOp, reg: u32) -> bool {
+    let .Some(r) = receipt else { return false }
+    let .BufPushWithinCap { dst, enum_hash, elem, .. } = op else { return false }
+    reg == dst && r.dst == dst && r.enum_hash == enum_hash && r.elem == elem
+}

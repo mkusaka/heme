@@ -59,26 +59,7 @@ priv fn rust_bir_callable_inst(mut out: str, mut work: RustBirWork, prog: blood.
             }
             rust_bir_make_callable(mut out, mut work, prog, ctx, dst, code, captures, env_name)?
         }
-        .CallFn { dst, callee, args } => {
-            let (params, ret) = rust_bir_callable_sig(ctx.types, ctx.f.reg_types[callee.to_u64()], ctx.site)?
-            if args.len() != params.len() { fail HostRefusal { text: "${ctx.site}: contradictory indirect call parameter count" } }
-            let ret_ty = rust_bir_callable_ty(work, ctx, ret)?
-            let types = ""
-            let operands = ""
-            for i in 0..params.len() {
-                let p = params[i]
-                let transport = rust_bir_thunk_type(work, ctx, p)?
-                if p.convention is .Move {
-                    let layout = ctx.layout ?? fail HostRefusal { text: "${ctx.site}: missing indirect argument ownership layout" }
-                    if layout.own[p.ty.to_u64()] {
-                        fail HostRefusal { text: "${ctx.site}: indirect managed move requires the checked call transfer plan" }
-                    }
-                }
-                types.push("$transport, ")
-                operands.push("${rust_bir_arg_sig(ctx, args[i], ctx.types, p.ty, p.convention)?}, ")
-            }
-            out.push("            r$dst.ptr().write({ let callable = ${rust_bir_reg(callee)}; let thunk: fn(*mut (), $types) -> $ret_ty = callable.thunk(); thunk(callable.env, $operands) });\n")
-        }
+        .CallFn { dst, callee, args } => rust_bir_emit_indirect_call(mut out, work, ctx, dst, callee, args, at)?,
         _ => return false
     }
     true

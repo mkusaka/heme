@@ -1,0 +1,25 @@
+namespace probe;
+
+shareable extern service NativeClose {
+    fn close(fd: i32) -> i32 = "close";
+}
+
+@inline(never)
+fn open_result(path: str) -> i32 needs { std.os.Libc, NativeClose } {
+    try {
+        let fd = std.os.Libc.open(path, std.os.O_RDONLY, 0u32)?
+        if NativeClose.close(fd) == 0i32 { 0i32 } else { -1i32 }
+    } catch { std.os.Errno { code } => code }
+}
+
+pub fn main() -> u8 {
+    provide { std.os.Libc, NativeClose } {
+        if open_result("present") != 0 { return 1u8 }
+        let long = std.text.repeat("./", (140u64).black_box())
+        long.push("present")
+        if long.len <= 256 || open_result(long) != 0 { return 2u8 }
+        if open_result("missing") != std.os.ENOENT { return 3u8 }
+        if open_result("present\0missing") != std.os.EINVAL { return 4u8 }
+        47u8
+    }
+}

@@ -18,6 +18,7 @@ pub mod crypto_sha256;
 pub mod crypto_sha512;
 pub mod ffi;
 mod headers;
+pub mod lane_mask;
 pub mod memory;
 pub mod numeric;
 pub mod ownership;

@@ -1,0 +1,16 @@
+/// Pack initialized one-byte boolean lanes without a scalar read per bit.
+namespace blood.drive;
+
+priv fn rust_bir_lane_movemask(mut data: RustBirLayouts, v: u32, p: RustBirLanes, site: str) -> Option<str> fails { HostRefusal } {
+    let n = p.count.to_u64()
+    if n != 16 && n != 32 && n != 64 { return .None }
+    let .Array { elem, len } = data.tables.module.types[v.to_u64()] else {
+        fail HostRefusal { text: "$site: SIMD mask packing requires checked boolean array storage" }
+    }
+    let shape = compiler.type_layout(data.tables.module, mut data.memo, v) ?? fail HostRefusal { text: "$site: missing SIMD mask layout" }
+    let lane = compiler.type_layout(data.tables.module, mut data.memo, elem) ?? fail HostRefusal { text: "$site: missing SIMD mask lane layout" }
+    if !p.mask || len != p.count || shape.size != n || lane.size != 1 || !(data.tables.module.types[elem.to_u64()] is .Bool) {
+        fail HostRefusal { text: "$site: contradictory SIMD boolean mask byte layout" }
+    }
+    .Some("rt::lane_mask::pack(rt::read_field::<_, [u8; $n]>(&a0, 0))")
+}

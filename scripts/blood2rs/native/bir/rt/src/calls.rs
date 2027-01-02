@@ -24,6 +24,7 @@ impl FnValue {
 
     /// Publish both pointer fields of a checked callable before the scheduler
     /// transports its header through integer words. This does not touch the environment.
+    #[inline(always)]
     pub fn task_words(self) -> [u64; 2] {
         [
             self.code.expose_provenance() as u64,
@@ -33,6 +34,7 @@ impl FnValue {
 
     /// Recover the callable header from the same words. The checked capture
     /// guarantees that any referenced environment lives through dispatch.
+    #[inline(always)]
     pub fn from_task_words([code, env]: [u64; 2]) -> Self {
         Self {
             code: core::ptr::with_exposed_provenance(code as usize),
@@ -42,6 +44,7 @@ impl FnValue {
 
     /// The native tuple from `RtJobParts` (only the checked `|| -> ()` type).
     /// A non-null environment is a packet with a size word immediately before it.
+    #[inline(always)]
     pub fn job_parts(self) -> [u64; 3] {
         let [code, env] = self.task_words();
         let size = if self.env.is_null() {
@@ -56,6 +59,7 @@ impl FnValue {
 
 /// Invoke the checked zero-argument/unit thunk transported by `RtJobParts`.
 /// The program-mode scheduler adapter restores the shared arena afterward.
+#[inline(always)]
 pub fn invoke_packet(code: u64, env: u64) {
     let task = FnValue::from_task_words([code, env]);
     let thunk: fn(*mut ()) = task.thunk();
@@ -64,6 +68,7 @@ pub fn invoke_packet(code: u64, env: u64) {
 
 /// Run a native Program job and restore its arena. The no-drop fast path
 /// restores just the watermark, as the native runtime does.
+#[inline(always)]
 pub fn run_program_job(code: u64, env: u64) {
     use crate::memory::{arena::drops, state::TlsWord};
     let watermark = TlsWord::ArenaWatermark.get();
@@ -79,6 +84,7 @@ pub fn run_program_job(code: u64, env: u64) {
 /// The native pool obtains the payload size from the word immediately before it.
 /// `payload_at` and `size` come from the target's checked task-packet plan; callers
 /// populate the capture cells at their recorded offsets before publishing the packet.
+#[inline(always)]
 pub fn task_packet_payload<const N: usize>(
     frame: P<[u8; N]>,
     payload_at: usize,

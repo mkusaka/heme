@@ -7,11 +7,13 @@ pub struct StaticAddr(*const u8);
 
 impl StaticAddr {
     /// Captures an address in a Rust static initializer without converting it to an integer.
+    #[inline(always)]
     pub const fn of<T>(ptr: *const T) -> Self {
         Self(ptr.cast())
     }
 
     /// For the explicit BIR address-valued constant case, not ordinary pointer fields.
+    #[inline(always)]
     pub fn address(self) -> u64 {
         self.0.expose_provenance() as u64
     }

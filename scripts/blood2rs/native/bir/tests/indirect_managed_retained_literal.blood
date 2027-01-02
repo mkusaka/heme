@@ -1,0 +1,11 @@
+namespace probe;
+
+@inline(never)
+fn consume(move text: str) -> u8 { text.len().to_u8() }
+
+@inline(never)
+fn invoke(body: fn(move str) -> u8) -> u8 {
+    body("a static string used as a move operand")
+}
+
+pub fn main() -> u8 { invoke(consume) }

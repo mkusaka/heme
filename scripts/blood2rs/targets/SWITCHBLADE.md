@@ -112,17 +112,6 @@ the other 22 contracts passed. Neither compiler linked or executed
 any host implementation. This is not an expansion of custom derivers,
 a verification of Swift/Metal/call ABI, or a generated host adapter.
 
-```sh
-python3 scripts/blood2rs/abi_layout.py --source /path/to/switchblade \
-  --revision 2398cb866bc79787ecbebb255540b96c3591e1c4 \
-  --entry-package switchblade \
-  --header libs/ui/mac/ui_types.h --header libs/ui/ui_host_abi.h \
-  --header libs/switchblade_host/mac/switchblade_abi.h \
-  --out /new/layout-evidence
-```
-
-See the per-type receipt, generated assertions, and compiler exit codes.
-
 The next static gate verified **239 C prototypes** from the 242
 production extern-service operations. It projects the pinned compiler's
 reviewed scalar/slice rules (slice becomes pointer + size_t, mut slice
@@ -146,15 +135,6 @@ Their safe lifetime/ownership/capability wrappers and platform build
 integration are still required. The two unavailable SDK declarations
 keep the overall tool's exit nonzero even though the checked C and Rust
 translation units compile.
-
-```sh
-python3 scripts/blood2rs/abi_contract.py --source /path/to/switchblade \
-  --revision 2398cb866bc79787ecbebb255540b96c3591e1c4 \
-  --entry-package switchblade --layout-receipt /new/layout-evidence/receipt.json \
-  --header libs/ui/mac/ui_types.h --header libs/ui/ui_host_abi.h \
-  --header libs/ui/mac/ui_abi.h --header libs/switchblade_host/mac/switchblade_abi.h \
-  --rustc "$(command -v rustc)" --out /new/prototype-evidence
-```
 
 ## Next acceptance gates
 

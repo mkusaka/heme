@@ -59,6 +59,7 @@ priv fn rust_bir_fork_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
     let offset = std.tasks.TASK_BOX_PAYLOAD
     match step {
         .Open | .Seal => {
+            let receipt = rust_bir_fork_seal_receipt(c, step)?
             let kind = if step is .Open { compiler.ForkHelper.Open } else { compiler.ForkHelper.Handoff }
             let helper = rust_bir_runtime_name(prog, mut work, kind.symbol(), c.site)?
             let drop_word = "0u64"
@@ -70,6 +71,7 @@ priv fn rust_bir_fork_inst(mut out: str, mut work: RustBirWork, prog: blood.quer
             let result: Result<(), HostRefusal> = try { rust_bir_fork_layout(mut out, mut data, c, step, helper, drop_word)? }
             work.physical = .Some(move data)
             result?
+            if receipt is .Some { work.cell_receipt = receipt }
         }
         .ReadToken { dst, cell } => {
             let ty = rust_bir_place_type(c, c.f.reg_types[dst.to_u64()])?

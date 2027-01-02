@@ -56,7 +56,7 @@ priv fn rust_bir_bounds_message(ctx: RustBirPlaceCtx) -> str {
 }
 
 priv fn rust_bir_index_guard(label: str, index: str, len: str) -> str {
-    "if $index >= $len { blood_trap(&format!(\"{}: index {} out of bounds for len {}\", $label, $index, $len)); }"
+    "if $index >= $len { blood_bounds($label, $index, $len); }"
 }
 
 priv fn rust_bir_check_len(ctx: RustBirPlaceCtx, ptr: str, ty: u32) -> str fails { HostRefusal } {

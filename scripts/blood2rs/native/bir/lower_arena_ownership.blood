@@ -1,0 +1,45 @@
+/// Arena slice initialization deep-copies the source; it does not consume it.
+/// Only emitted checked retain/drop work may authorize ordinary dead-use cleanup.
+namespace blood.drive;
+
+priv struct RustBirArenaInitReceipt { dst: u32, len: u32, init: u32, elem_ty: u32 }
+
+priv fn rust_bir_arena_init_plan(c: RustBirPlaceCtx, dst: u32, len: u32, init: u32,
+    elem_ty: u32, linked_elem: u32,
+) -> RustBirArenaInitReceipt fails { HostRefusal } {
+    let n = c.f.reg_types.len()
+    if dst.to_u64() >= n || len.to_u64() >= n || init.to_u64() >= n {
+        fail HostRefusal { text: "${c.site}: missing owned ArenaAllocSlice register" }
+    }
+    if init == dst || init == len || dst == len {
+        fail HostRefusal { text: "${c.site}: aliased owned ArenaAllocSlice registers" }
+    }
+    let result_ty = c.f.reg_types[dst.to_u64()].to_u64()
+    let len_ty = c.f.reg_types[len.to_u64()].to_u64()
+    let init_ty = c.f.reg_types[init.to_u64()].to_u64()
+    if result_ty >= c.types.len() || len_ty >= c.types.len() || init_ty >= c.types.len() {
+        fail HostRefusal { text: "${c.site}: missing owned ArenaAllocSlice register type" }
+    }
+    let .Slice { elem } = c.types[result_ty] else {
+        fail HostRefusal { text: "${c.site}: owned ArenaAllocSlice result needs its checked slice type" }
+    }
+    if !(c.types[len_ty] is .Scalar { scalar: .U64 }) {
+        fail HostRefusal { text: "${c.site}: owned ArenaAllocSlice length is not a checked u64" }
+    }
+    let layout = c.layout ?? fail HostRefusal { text: "${c.site}: missing owned ArenaAllocSlice place layout" }
+    if elem.to_u64() >= layout.ids.len() || elem_ty.to_u64() >= layout.ids.len() || init_ty >= layout.ids.len() || init_ty >= layout.own.len() {
+        fail HostRefusal { text: "${c.site}: missing linked ArenaAllocSlice element or initializer" }
+    }
+    if linked_elem == std.u32.MAX || layout.ids[elem.to_u64()] != linked_elem
+        || layout.ids[elem_ty.to_u64()] != linked_elem || layout.ids[init_ty] != linked_elem || !layout.own[init_ty]
+    {
+        fail HostRefusal { text: "${c.site}: contradictory owned ArenaAllocSlice element and initializer layout" }
+    }
+    RustBirArenaInitReceipt { dst, len, init, elem_ty }
+}
+
+priv fn rust_bir_arena_init_use(receipt: Option<RustBirArenaInitReceipt>, op: compiler.BirOp, reg: u32) -> bool {
+    let .Some(r) = receipt else { return false }
+    let .ArenaAllocSlice { dst, len, init, elem_ty } = op else { return false }
+    reg == init && r.dst == dst && r.len == len && r.init == init && r.elem_ty == elem_ty
+}

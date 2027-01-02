@@ -1,0 +1,23 @@
+namespace probe;
+
+@inline(never)
+fn sum(left: str, move owned: buf<u8>, right: str, mut written: u8) -> u8 {
+    written = left.byte(0u64)
+    (left.len() + owned.len() + right.len()).to_u8()
+}
+
+@inline(never)
+fn call_with_view(body: fn(str, move buf<u8>, str, mut u8) -> u8, move owned: buf<u8>, left_index: u64, right_index: u64) -> u8 {
+    let labels: [view str; 3] = ["A", "BC", "DEF"]
+    let written = 0u8
+    let n = body(labels[left_index], move owned, labels[right_index], mut written)
+    n + written
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let bounds = std.sys.Env.arg(0u64) is .Some
+    let right_index = if bounds { 3u64 } else { 2u64 }
+    let owned = std.buf.new<u8>()
+    std.buf.push(mut owned, 42u8)
+    call_with_view(sum, move owned, std.u64.black_box(1u64), std.u64.black_box(right_index))
+}

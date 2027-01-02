@@ -53,3 +53,15 @@ for mode in 1 2; do
     paired 101 "rust-bad-tag-$mode"
     grep -F 'assertion_failed' rs.err
 done
+
+cp "$here/tests/native_controls/record_ptr_projected.blood" src/probe.blood
+paired 47 rust-projected
+valid=$(<src/probe.blood)
+invalid=${valid/'INDEX: u64 = 1u64'/'INDEX: u64 = 2u64'}
+if [[ $invalid == "$valid" ]]; then
+    printf 'projected record pointer bounds control did not change the source\n' >&2
+    exit 1
+fi
+printf '%s\n' "$invalid" > src/probe.blood
+paired 101 rust-projected-bounds
+grep -E 'bounds_check .*src/probe\.blood:[0-9]+: index 2 out of bounds for len 2' rs.err

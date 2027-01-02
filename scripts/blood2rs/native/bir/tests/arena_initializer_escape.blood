@@ -1,0 +1,11 @@
+namespace probe;
+
+@inline(never)
+fn fresh_text() -> str { std.text.concat("scoped-arena-temporary-", "with-a-heap-label") }
+
+pub fn main() -> u8 {
+    let escaped = provide { std.mem.Arena } {
+        std.slice.new<str>((2u64).black_box(), fresh_text())
+    }
+    escaped[1].len().to_u8()
+}

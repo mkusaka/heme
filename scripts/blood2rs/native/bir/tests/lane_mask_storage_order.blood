@@ -1,0 +1,20 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let expected = (0x8000_0001_8001_8181u64).black_box()
+    let input: [u8; 65] = [0u8; 65]
+    let start = (1u64).black_box()
+    for i: u64 in 0..64 {
+        input[i + 1] = (expected >> i).to_u8() & 1u8
+    }
+    let short = std.simd.u8x16.load(input, start)
+    let wide = std.simd.u8x32.load(input, start)
+    let widest = std.simd.u8x64.load(input, start)
+    if (short == 1u8).bitmask() != (expected.to_u32() & 0xffffu32) { return 1 }
+    if (wide == 1u8).bitmask() != expected.to_u32() { return 2 }
+    if (widest == 1u8).bitmask() != expected { return 3 }
+    if (widest == 2u8).bitmask() != 0u64 { return 4 }
+    let words = std.simd.u32x4.load(input, start)
+    if (words != 0u32).bitmask() != 15u32 { return 5 }
+    90
+}
