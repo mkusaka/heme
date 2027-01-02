@@ -1,0 +1,19 @@
+/// C entries stage handle words without treating them as Rust references.
+namespace blood.drive;
+
+priv fn rust_bir_c_export_handle_param(mut data: RustBirLayouts, ty: u32, nullable: bool, by_ref: bool, i: u64, u: RustBirUnit, site: str) -> (str, str) fails { HostRefusal } {
+    let layout = rust_bir_c_handle_layout(mut data, ty, nullable, site)?
+    let value = rust_bir_c_handle_from_word(mut data, ty, layout, "a$i.expose_provenance() as u64", site)?
+    let check = if nullable { "" } else { "if a$i.is_null() { ${rust_bir_c_export_trap(u)}; }\n" }
+    (check, if by_ref { "rt::Slot::with($value).ptr()" } else { value })
+}
+
+priv fn rust_bir_c_export_handle_result(mut data: RustBirLayouts, ty: u32, nullable: bool, result: str, u: RustBirUnit, site: str) -> str fails { HostRefusal } {
+    let layout = rust_bir_c_handle_layout(mut data, ty, nullable, site)?
+    let trap = rust_bir_c_export_trap(u)
+    let read = "let addr = rt::read_field::<_, u64>(&c_result, ${layout.offset}); if addr == 0 || addr > usize::MAX as u64 { $trap; } rt::P::<core::ffi::c_void>::from_address(addr).as_raw()"
+    if layout.tag is .Some(tag) {
+        return "{ let c_result = $result; if rt::read_field::<_, ${compiler.scalar_spelling(tag)}>(&c_result, 0) == 0 { core::ptr::null_mut() } else { $read } }"
+    }
+    "{ let c_result = $result; $read }"
+}

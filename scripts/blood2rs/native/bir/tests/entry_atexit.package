@@ -1,0 +1,5 @@
+Package {
+    name: "probe"
+    entry: "probe.main"
+    ffi: Ffi { symbols: ["atexit", "putchar", "probe_exit_hook"] }
+}

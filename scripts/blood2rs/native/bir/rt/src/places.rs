@@ -87,6 +87,16 @@ impl<T> P<T> {
     pub fn element(self, index: usize) -> Self {
         P(self.0.wrapping_add(index))
     }
+
+    /// Clear a moved-out cell without constructing or reading a Rust value.
+    pub fn clear_bytes(self) {
+        let len = core::mem::size_of::<T>();
+        if len != 0 {
+            // SAFETY: checked BIR has just moved out of this writable cell. Its
+            // physical layout is T's, and the vacant bytes are not read as a value.
+            unsafe { self.0.cast::<u8>().write_bytes(0, len) };
+        }
+    }
 }
 
 impl<T: Copy> P<T> {
@@ -131,6 +141,13 @@ impl P<bool> {
 #[cfg(test)]
 mod tests {
     use super::{P, Slot};
+
+    #[test]
+    fn clearing_cell_bytes_covers_only_the_typed_extent() {
+        let slot = Slot::with([1u64, 2, 3, 4]);
+        slot.ptr().project::<[u64; 2]>(8).clear_bytes();
+        assert_eq!(slot.ptr().read(), [1, 0, 0, 4]);
+    }
 
     #[test]
     fn an_ownership_hole_is_not_read_as_an_initialized_slot() {

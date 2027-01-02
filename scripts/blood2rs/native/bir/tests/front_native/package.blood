@@ -3,7 +3,12 @@ Package {
     entry: "probe.main"
     ffi: Ffi {
         symbols: ["front_native_value"]
-        common: Link { c_sources: ["native/numeric.c"], c_flags: ["-std=c17", "-DFRONT_NATIVE_BASE=23"] }
+        common: Link {
+            c_sources: ["native/numeric.c"]
+            c_flags: ["-std=c17", "-DFRONT_NATIVE_BASE=14"]
+            libs: ["front_support"]
+            lib_dirs: ["native/lib"]
+        }
         macos: Link { c_sources: ["native/numeric_objc.m"], frameworks: ["Foundation"], c_flags: ["-fobjc-arc"] }
     }
 }

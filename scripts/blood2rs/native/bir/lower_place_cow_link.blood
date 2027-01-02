@@ -5,7 +5,7 @@ priv fn rust_bir_add_place_cow(mut work: RustBirWork, prog: blood.query.ClosedBu
     for elem in rust_bir_place_cow_types(ctx, place) {
         let known = for plan in plans { if plan.elem == elem { break true } } else { false }
         if known { continue }
-        let detach = rust_bir_buf_detach_plain(mut work, prog, ctx, elem)?
+        let detach = rust_bir_buf_detach(mut work, prog, ctx, elem, "header.len")?
         plans.push(RustBirPlaceCow { elem, detach: move detach })
     }
 }
@@ -29,6 +29,15 @@ priv fn rust_bir_linked_places_inst(mut out: str, mut work: RustBirWork, prog: b
         _ => ()
     }
     rust_bir_places_inst(mut out, ctx, op, plans)?
+}
+
+priv fn rust_bir_linked_place_ownership(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, op: compiler.OwnershipOp) fails { HostRefusal } {
+    let plans = match op {
+        .Fill { access, .. } | .Replace { access, .. } | .Drop { access, .. } =>
+            rust_bir_resolve_place_cow(mut work, prog, ctx, compiler.access_place(access))?
+        _ => []
+    }
+    rust_bir_emit_ownership(mut out, ctx, op, plans)?
 }
 
 priv fn rust_bir_mut_place(mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> (str, u32) fails { HostRefusal } {

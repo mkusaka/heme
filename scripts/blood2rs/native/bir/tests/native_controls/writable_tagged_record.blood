@@ -1,0 +1,17 @@
+namespace probe;
+
+@repr(u8) @derive(Copy)
+priv enum Kind { Off, On }
+
+@repr(C, nopad) @derive(Copy)
+priv struct Flag { on: [bool; 2], kind: Kind, word: u8 }
+
+shareable extern service Native {
+    fn flag(mut result: Flag, invalid: u8) -> u64 = "native_flag";
+}
+
+pub fn main() -> u8 {
+    let result = Flag { on: [false; 2], kind: .Off, word: 0u8 }
+    let n = provide { Native } { Native.flag(mut result, 0u8) }
+    if n == 47u64 && result.on[1] && result.kind is .On { result.word } else { 1u8 }
+}

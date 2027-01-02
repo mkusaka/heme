@@ -1,0 +1,20 @@
+/// Native C symbols can name checked functions inside the same closed image.
+namespace blood.drive;
+
+priv fn rust_bir_record_c_export(mut exports: Map<str, u64>, f: compiler.BirFunction, target: compiler.LlvmTarget, row: u64, site: str) fails { HostRefusal } {
+    let .Some(symbol) = f.export_name else { return }
+    let mask = 1u64 << compiler.target_os_tag(target).to_u64()
+    if (f.target_mask.to_u64() & mask) == 0 { return }
+    if !blood.export_name_ok(symbol) { fail HostRefusal { text: "$site: invalid closed C export name '$symbol'" } }
+    if exports.get_cloned(symbol) is .Some(prior) {
+        fail HostRefusal { text: "$site: duplicate active C export '$symbol' in closed rows $prior and $row" }
+    }
+    exports.insert(symbol.clone(), row)
+}
+
+priv fn rust_bir_require_c_export(mut work: RustBirWork, symbol: str, site: str) fails { HostRefusal } {
+    let row = if work.physical is .Some(data) { data.c_exports.get_cloned(symbol) }
+              else { fail HostRefusal { text: "$site: C symbol '$symbol' has no checked closed export index" } }
+    if row is .Some(found) { rust_bir_enqueue(mut work, found) }
+    // No matching active Blood export: the system/native package linker resolves it.
+}

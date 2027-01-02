@@ -39,20 +39,24 @@ priv fn rust_bir_c_handle_layout(mut data: RustBirLayouts, ty: u32, nullable: bo
     RustBirCHandle { offset: payload + addr, tag: .Some(tag) }
 }
 
+priv fn rust_bir_c_handle_from_word(mut data: RustBirLayouts, ty: u32, h: RustBirCHandle, word: str, site: str) -> str fails { HostRefusal } {
+    let code = rust_bir_blank_aggregate(mut data, ty, true, site)?
+    code.push("let c_addr = $word; ")
+    let stored = "rt::write_field(&mut result, ${h.offset}, c_addr); "
+    if h.tag is .Some(tag) {
+        code.push("if c_addr != 0 { rt::write_field(&mut result, 0, ${rust_bir_bits(tag, 1u64)}); $stored } ")
+    } else { code.push(stored) }
+    code.push("result }")
+    code
+}
+
 priv fn rust_bir_c_handle_reg(mut work: RustBirWork, ctx: RustBirPlaceCtx, dst: u32, nullable: bool, word: str) -> str fails { HostRefusal } {
     let site = ctx.site
     let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: C handle requires checked physical layouts" }
     let result: Result<str, HostRefusal> = try {
         let ty = rust_bir_global_type(data, ctx.u.row, ctx.f.reg_types[dst.to_u64()])
         let h = rust_bir_c_handle_layout(mut data, ty, nullable, site)?
-        let code = rust_bir_blank_aggregate(mut data, ty, true, site)?
-        code.push("let c_addr = $word; ")
-        let stored = "rt::write_field(&mut result, ${h.offset}, c_addr); "
-        if h.tag is .Some(tag) {
-            code.push("if c_addr != 0 { rt::write_field(&mut result, 0, ${rust_bir_bits(tag, 1u64)}); $stored } ")
-        } else { code.push(stored) }
-        code.push("result }")
-        code
+        rust_bir_c_handle_from_word(mut data, ty, h, word, site)?
     }
     work.physical = .Some(move data)
     match move result { .Ok(code) => move code, .Err(why) => fail why }
@@ -75,4 +79,37 @@ priv fn rust_bir_c_handle_argument(mut work: RustBirWork, ctx: RustBirPlaceCtx, 
     let parts = if h.tag is .Some(tag) { "if base.project::<${compiler.scalar_spelling(tag)}>(0).read() == 0 { (0u64, false) } else { ($word, true) }" }
                 else { "($word, true)" }
     "{ let base = $ptr; $parts }"
+}
+
+priv fn rust_bir_c_handle_out(mut setup: str, mut decl: str, mut values: str, mut null_checks: str, mut handle_outs: str, mut nullable_outs: str, mut work: RustBirWork, ctx: RustBirPlaceCtx, arg: compiler.BirCallArg, nullable: bool, i: u64, fixed: bool) fails { HostRefusal } {
+    let site = ctx.site
+    let .ByPlace { place, convention: .Inout } = arg else { fail HostRefusal { text: "$site: C handle out-parameter requires a checked inout place" } }
+    for p in place.projections {
+        if p is .UnionField { fail HostRefusal { text: "$site: C handle out-parameter requires union-backed place freezing" } }
+    }
+    let (ptr, ty) = rust_bir_place(ctx, place)?
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: C handle out-parameter requires physical layouts" }
+    let gid = rust_bir_global_type(data, ctx.u.row, ty)
+    let result: Result<(RustBirCHandle, str), HostRefusal> = try {
+        let layout = rust_bir_c_handle_layout(mut data, gid, nullable, site)?
+        let replaced = if nullable {
+            rust_bir_c_handle_from_word(mut data, gid, layout, "c_handle_out_$i.expose_provenance() as u64", site)?
+        } else { "" }
+        (move layout, move replaced)
+    }
+    work.physical = .Some(move data)
+    let (h, replaced) = match move result { .Ok(pair) => move pair, .Err(why) => fail why }
+    let raw = "c_handle_place_$i.project::<u64>(${h.offset}).read()"
+    let initial = if h.tag is .Some(tag) {
+        "if c_handle_place_$i.project::<${compiler.scalar_spelling(tag)}>(0).read() == 0 { 0u64 } else { $raw }"
+    } else { raw }
+    setup.push("let c_handle_place_$i = $ptr; let mut c_handle_out_$i = rt::P::<core::ffi::c_void>::from_address($initial).as_raw();\n")
+    if fixed { decl.push("a$i:*mut *mut core::ffi::c_void,") }
+    values.push("&raw mut c_handle_out_$i,")
+    if nullable { nullable_outs.push("c_handle_place_$i.write($replaced);\n") }
+    else {
+        let trap = rust_bir_trap(ctx.u, ctx.origin, .AssertionFailed)
+        null_checks.push("if c_handle_out_$i.is_null() { $trap; }\n")
+        handle_outs.push("c_handle_place_$i.project::<u64>(${h.offset}).write(c_handle_out_$i.expose_provenance() as u64);\n")
+    }
 }

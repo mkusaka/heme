@@ -14,7 +14,7 @@ priv fn rust_bir_sequence_text_value(mut work: RustBirWork, prog: blood.query.Cl
 }
 
 priv fn rust_bir_buf_str_view(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, place: compiler.BirPlace, from: u32, to: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
-    let (ptr, elem) = rust_bir_buf_place(c, place, true)?
+    let (ptr, elem) = rust_bir_read_buffer_place(c, place)?
     if !(c.types[elem.to_u64()] is .Scalar { scalar: .U8 }) { fail HostRefusal { text: "${c.site}: BIR buffer string view requires a byte buffer" } }
     let (valid, row, ret) = rust_bir_sequence_helper(prog, mut work, "std.rt.str_utf8_valid", 2, .None, c.site)?
     if !(prog.units[row].unit.unit.types[ret.to_u64()] is .Bool) { fail HostRefusal { text: "${c.site}: contradictory UTF-8 validator return type" } }
@@ -26,10 +26,11 @@ priv fn rust_bir_buf_str_view(mut work: RustBirWork, prog: blood.query.ClosedBun
     let result = match c.types[ty.to_u64()] {
         .View { elem: referent } if c.types[referent.to_u64()] is .Str => "seq"
         .Str => {
-            let own = c.f.counted ?? fail HostRefusal { text: "${c.site}: missing solved buffer string view ownership" }
+            let .Some(own) = c.f.counted else { fail HostRefusal { text: "${c.site}: missing solved buffer string view ownership" } }
+            if dst.to_u64() >= own.regs.len() { fail HostRefusal { text: "${c.site}: missing buffer string view result ownership row" } }
             if own.regs[dst.to_u64()].borrowed { "rt::Str::from_view(seq, ${std.rt.STR_CAP_BORROWED}u64)" }
             else {
-                let copy = rust_bir_runtime_name(prog, mut work, "std.rt.str_copy_bytes", c.site)?
+                let copy = rust_bir_text_copy_product(mut work, prog, c)?
                 "$copy(seq.data.expose_address(), seq.len, ${rust_bir_sequence_runtime_site(mut work, prog, c)?})"
             }
         }
@@ -47,12 +48,13 @@ priv fn rust_bir_utf8_unchecked(mut work: RustBirWork, prog: blood.query.ClosedB
     if !(c.types[ty.to_u64()] is .Slice { elem } && c.types[elem.to_u64()] is .Scalar { scalar: .U8 }) {
         fail HostRefusal { text: "${c.site}: BIR unchecked UTF-8 construction requires a byte slice" }
     }
-    let copy = rust_bir_runtime_name(prog, mut work, "std.rt.str_copy_bytes", c.site)?
+    let copy = rust_bir_text_copy_product(mut work, prog, c)?
     let args = "let seq = ${rust_bir_reg(src)};"
     let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
     let heap = "$copy(seq.data.expose_address(), seq.len, $site)"
     if !compiler.target_stores_le(work.index.target) { return "{ $args $heap }" }
-    let cap_base = compiler.SSO_TAG_BASE << compiler.SSO_TAG_SHIFT
-    let max_len = compiler.SSO_MAX_LEN
-    "{ $args if seq.len <= ${max_len}u64 { let mut words = [0u64; 3]; for i in 0..seq.len as usize { words[i / 8] |= u64::from(seq.data.element(i).read()) << ((i % 8) * 8); } let cap = words[2] | ${cap_base}u64 | (seq.len << ${compiler.SSO_TAG_SHIFT}); rt::Str::from_words(words[0], words[1], cap, ${std.rt.SSO_CEIL}u64) } else { $heap } }"
+    if compiler.SSO_MAX_LEN != 23 || compiler.SSO_TAG_SHIFT != 56 {
+        fail HostRefusal { text: "${c.site}: incompatible native inline string layout" }
+    }
+    "{ $args match seq.try_pack_sso_le(${compiler.SSO_TAG_BASE}u64, ${std.rt.SSO_CEIL}u64) { Some(inline) => inline, None => $heap } }"
 }

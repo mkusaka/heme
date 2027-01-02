@@ -1,0 +1,13 @@
+namespace probe;
+
+@inline(never)
+fn check(bytes: [u8], offset: u64) -> u8 {
+    if std.bytes.load_u64_le(bytes, offset) != 0x0123456789abcdefu64 { return 1 }
+    if std.bytes.load_u32_le(bytes, offset + 2) != 0x456789abu32 { return 2 }
+    43
+}
+
+pub fn main() -> u8 {
+    let bytes: [u8; 10] = [0u8, 0xefu8, 0xcdu8, 0xabu8, 0x89u8, 0x67u8, 0x45u8, 0x23u8, 0x01u8, 0u8]
+    check(bytes[0..10], 1)
+}

@@ -1,0 +1,54 @@
+/// Share native startup admission rather than infer process/arena use from runtime symbol names.
+namespace blood.emit;
+
+@derive(Copy)
+pub struct RustBirNativeStartup {
+    arena_capacity: u64
+    arena_pre_adopt: bool
+    process_args: bool
+}
+
+pub fn rust_bir_native_startup(prog: blood.query.ClosedBundle) -> RustBirNativeStartup fails { EmitFault } {
+    let const_by_hash = Map.with_capacity<blood.Hash, blood.link.UnitId>(prog.consts.len())
+    for c in prog.consts { const_by_hash.insert(c.baked.def, c.id) }
+    let cache = Map.new<blood.link.UnitId, ResolvedCallee>()
+    let (flags, _, _) = emit_scan_flags(prog, const_by_hash, false, mut cache)?
+    let arena_capacity = if prog.rt_mode is .HostExport || flags.arena is ArenaUse.Used { blood.link.ARENA_CAPACITY_BYTES } else { 0u64 }
+    RustBirNativeStartup {
+        arena_capacity,
+        arena_pre_adopt: arena_capacity != 0 && flags.arena_pre_adopt,
+        process_args: flags.process is blood.link.ProcessUse.Used,
+    }
+}
+
+namespace compiler;
+
+pub fn rust_bir_arena_map_header_bytes() -> u64 { ARENA_MMAP_HDR_BYTES }
+
+namespace blood.drive;
+
+/// Called only by the strict C program entry, with the native flags for this close.
+priv fn rust_bir_program_host_setup(start: blood.emit.RustBirNativeStartup, u: RustBirUnit) -> str {
+    let text = ""
+    if start.process_args { text.push("rt::memory::state::init_args(blood_argc, blood_argv); ") }
+    if start.arena_capacity != 0 {
+        let header = compiler.rust_bir_arena_map_header_bytes()
+        let trap = compiler.trap_name(.ArenaOutOfMemory)
+        let pre = if start.arena_pre_adopt { "true" } else { "false" }
+        let message = rust_bir_quote("blood trap: $trap in ${u.blame} (expr ${compiler.SITE_EXPR_NONE})")
+        text.push("if !rt::memory::arena::program_init::<${std.rt.ARENA_TAIL_BYTES}, $header>(${start.arena_capacity}u64, $pre) { blood_trap($message); } ")
+    }
+    text
+}
+
+priv fn rust_bir_arena_release_callback(mut work: RustBirWork, prog: blood.query.ClosedBundle, site: str) -> str fails { HostRefusal } {
+    let release = rust_bir_linked_exit_call(mut work, prog, "std.rt.arena_release", site)?
+    if release == "" { "None" } else { "Some(|| { $release })" }
+}
+
+/// This part of the success tail sits between `fflush(NULL)` and `std.rt.buf_flush`.
+priv fn rust_bir_program_arena_tail(mut work: RustBirWork, prog: blood.query.ClosedBundle, start: blood.emit.RustBirNativeStartup, site: str) -> str fails { HostRefusal } {
+    if start.arena_capacity == 0 { return "" }
+    let release = rust_bir_arena_release_callback(mut work, prog, site)?
+    "rt::memory::arena::program_exit::<${compiler.rust_bir_arena_map_header_bytes()}>($release); "
+}

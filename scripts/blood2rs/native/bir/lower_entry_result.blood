@@ -3,13 +3,13 @@ namespace blood.drive;
 
 /// Plan and enqueue the program shim's Blood callees before walking the closure.
 /// The body is independent of whether that walk activates the process arguments.
-priv fn rust_bir_prepare_program_entry(mut work: RustBirWork, prog: blood.query.ClosedBundle, u: RustBirUnit, f: compiler.BirFunction, ret: str) -> str fails { HostRefusal } {
+priv fn rust_bir_prepare_program_entry(mut work: RustBirWork, prog: blood.query.ClosedBundle, u: RustBirUnit, f: compiler.BirFunction, ret: str, arena_tail: str = "") -> str fails { HostRefusal } {
     let site = rust_bir_site(u, .None)
     if compiler.target_is_windows(work.index.target) || compiler.target_is_wasm(work.index.target) {
         fail HostRefusal { text: "$site: native Rust program startup needs the POSIX C entry ABI" }
     }
     let call = "${rust_bir_name(u.row, u.label)}(${rust_bir_host_caller(work, u.row)})"
-    let flush = rust_bir_entry_flush(mut work, prog, site)?
+    let flush = rust_bir_entry_flush(mut work, prog, site, arena_tail)?
     if f.fails is .None { return rust_bir_native_entry_success(call, ret, site, flush)? }
     let out = ""
     let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: fallible program entry needs closed ResultOf layout" }

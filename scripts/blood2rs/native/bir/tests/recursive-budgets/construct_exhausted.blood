@@ -1,0 +1,17 @@
+namespace probe;
+
+enum List { Nil, Link { value: u8, payload: [u64; 4], tail: List } }
+
+@inline(never)
+@budget(max_heap_allocs: 0, runtime: true)
+fn prepend(value: u8, move tail: List) -> List {
+    .Link { value, payload: [1u64, 2u64, 3u64, 4u64], tail }
+}
+
+pub fn main() -> u8 {
+    let list = prepend(std.u8.black_box(59u8), .Nil)
+    match list {
+        .Nil => 1u8,
+        .Link { value, payload: _, tail: _ } => value,
+    }
+}

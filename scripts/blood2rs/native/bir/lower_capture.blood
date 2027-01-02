@@ -12,9 +12,11 @@ priv fn rust_bir_capture_cell(mut data: RustBirLayouts, c: RustBirPlaceCtx, row:
     let site = c.site
     let ty = rust_bir_global_type(data, row, formal.ty)
     let formal_ty = "B2T$ty"
+    let abi = compiler.param_abi(m, mut data.memo, ty, formal.convention)
+    let writable = formal.convention is .Inout || (abi is .RefPtr { access } && access.is_writable())
     let (ptr, actual, convention, reg) = match cap {
         .ByPlace { place, convention } => {
-            let (ptr, pty) = rust_bir_place(c, place)?
+            let (ptr, pty) = if writable { rust_bir_place(c, place)? } else { rust_bir_read_place(c, place)? }
             (ptr, pty, convention, Option<u32>.None)
         }
         .ByValue { reg, convention } => ("r$reg.ptr()", c.f.reg_types[reg.to_u64()], convention, Option<u32>.Some(reg))
@@ -22,7 +24,7 @@ priv fn rust_bir_capture_cell(mut data: RustBirLayouts, c: RustBirPlaceCtx, row:
     if convention != formal.convention { fail HostRefusal { text: "$site: contradictory stack capture convention" } }
     if convention is .Move && data.own[ty.to_u64()] { fail HostRefusal { text: "$site: repeated closure calls cannot move one owning capture" } }
     let actual_ty = rust_bir_global_type(data, c.u.row, actual)
-    if convention is .Inout && compiler.ty_contains_union(m, data.memo, actual_ty, 0) {
+    if writable && compiler.ty_contains_union(m, data.memo, actual_ty, 0) {
         fail HostRefusal { text: "$site: mutable union capture needs its native padding-freeze path" }
     }
     let at = actual
