@@ -1,0 +1,79 @@
+/// In-place buffer updates detach static storage through the linked allocator and
+/// never treat a bounds proof as evidence that a buffer owns its backing storage.
+namespace blood.drive;
+
+priv fn rust_bir_buf_detach_plain(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, elem: u32) -> str fails { HostRefusal } {
+    rust_bir_plain(c, elem, "copy-on-write buffer element retain")?
+    let (size, align) = rust_bir_growth_layout(mut work, c, elem)?
+    let a = if align == 0 { 1u64 } else { align }
+    let (copy, offsets) = rust_bir_growth_tuple(prog, mut work, "std.rt.buf_copy_val_aligned", 3, 6, .None, c.site)?
+    let site = rust_bir_sequence_runtime_site(c)
+    "if header.cap == 0 { let copied = $copy(header.data.expose_address(), header.len, header.len, ${size}u64, ${a}u64, $site); header = rt::Buf { data: rt::P::from_address(rt::read_field::<_, u64>(&copied, ${offsets[0]})), len: rt::read_field::<_, u64>(&copied, ${offsets[1]}), cap: rt::read_field::<_, u64>(&copied, ${offsets[2]}) }; home.write(header); }"
+}
+
+priv fn rust_bir_empty_data(mut work: RustBirWork, c: RustBirPlaceCtx, elem: u32) -> str fails { HostRefusal } {
+    let (_, align) = rust_bir_growth_layout(mut work, c, elem)?
+    if align <= compiler.BUF_DATA_ALIGN { return "rt::Slice::empty_data()" }
+    let a = align
+    let name = "BIR_EMPTY_SLICE_$a"
+    let decl = "#[repr(align($a))] struct ${name}_Storage([u8; 8]);\nstatic $name: ${name}_Storage = ${name}_Storage([0; 8]);\n"
+    if !work.literal_defs.contains(decl) { work.literal_defs.push(decl) }
+    "rt::P::from_raw($name.0.as_ptr().cast_mut().cast())"
+}
+
+priv fn rust_bir_sequence_slice(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, elem: u32, lo: u32, hi: u32, writable: bool, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let (ptr, ty) = rust_bir_place(c, place)?
+    let elem_rust = rust_bir_place_type(c, elem)?
+    let empty = rust_bir_empty_data(mut work, c, elem)?
+    if !(writable && c.types[ty.to_u64()] is .Buf) {
+        return rust_bir_buf_slice(c, place, elem_rust, empty, lo, hi, writable, bounds)?
+    }
+    let (_, item) = rust_bir_buf_place(c, place, false)?
+    if item != elem { fail HostRefusal { text: "${c.site}: contradictory BIR writable slice element type" } }
+    let detach = rust_bir_buf_detach_plain(mut work, prog, c, elem)?
+    let trap = rust_bir_trap(c.u, c.origin, .BoundsCheck)
+    let guard = if bounds is .Proved { "" } else { "if lo > hi || hi > header.len { $trap; }" }
+    "{ let home = $ptr; let mut header = home.read(); let lo = ${rust_bir_reg(lo)}; let hi = ${rust_bir_reg(hi)}; $guard let data = if header.len == 0 { $empty } else { $detach header.data.element(lo as usize) }; rt::Slice { data, len: hi - lo } }"
+}
+
+priv fn rust_bir_buf_set(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, index: u32, reg: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    if elem != c.f.reg_types[reg.to_u64()] { fail HostRefusal { text: "${c.site}: contradictory BIR buffer set element type" } }
+    // A plain element needs neither retain nor drop, whether the old value was taken or not.
+    let detach = rust_bir_buf_detach_plain(mut work, prog, c, elem)?
+    let guard = if bounds is .Proved { "" } else { rust_bir_index_guard(rust_bir_bounds_message(c), "idx", "header.len") }
+    "{ let home = $ptr; let mut header = home.read(); let idx = ${rust_bir_reg(index)}; $guard $detach header.data.element(idx as usize).write(${rust_bir_reg(reg)}); }"
+}
+
+priv fn rust_bir_buf_copy_source(c: RustBirPlaceCtx, input: Option<u32>, elem: u32) -> (str, str) fails { HostRefusal } {
+    let .Some(src) = input else { return ("let src_len = header.len;", "header.data.expose_address()") }
+    let ty = c.f.reg_types[src.to_u64()]
+    let base = match c.types[ty.to_u64()] {
+        .View { elem } | .Mut { elem } => elem
+        _ => ty
+    }
+    let seq = match c.types[base.to_u64()] {
+        .Slice { elem: other } if elem == other => rust_bir_reg(src)
+        .Str if c.types[elem.to_u64()] is .Scalar { scalar: .U8 } => rust_bir_text_reg(c, src)?
+        _ => fail HostRefusal { text: "${c.site}: BIR bulk copy source does not match buffer element layout" }
+    }
+    ("let seq = $seq; let src_len = seq.len;", "seq.data.expose_address()")
+}
+
+priv fn rust_bir_buf_copy_bytes(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, place: compiler.BirPlace, at: u32, input: Option<u32>, from: u32, count: u32, bounds: compiler.Bounds) -> str fails { HostRefusal } {
+    let (ptr, elem) = rust_bir_buf_place(c, place, false)?
+    let (stride, _) = rust_bir_growth_layout(mut work, c, elem)?
+    let detach = rust_bir_buf_detach_plain(mut work, prog, c, elem)?
+    let (seq, source) = rust_bir_buf_copy_source(c, input, elem)?
+    let trap = rust_bir_trap(c.u, c.origin, .BoundsCheck)
+    let guard = if bounds is .Proved { "" } else {
+        "let limit = if header.cap == 0 { header.len } else { header.cap }; if count > limit || at > limit - count || count > src_len || from > src_len - count || at > header.len { $trap; }"
+    }
+    let overflow = if stride <= 1 { "" } else {
+        let max = 9223372036854775807u64 / stride
+        "if at > ${max}u64 || from > ${max}u64 || count > ${max}u64 { $trap; }"
+    }
+    // For a self copy the source address must be obtained after detaching, whereas
+    // a supplied view continues to point to the same storage it already lent.
+    "{ let home = $ptr; let mut header = home.read(); $seq let at = ${rust_bir_reg(at)}; let from = ${rust_bir_reg(from)}; let count = ${rust_bir_reg(count)}; $guard $overflow if count != 0 { $detach rt::memory::move_bytes(header.data.expose_address(), at * ${stride}u64, $source, from * ${stride}u64, count * ${stride}u64); if at + count > header.len { home.set_len(at + count); } } }"
+}

@@ -1,0 +1,38 @@
+/// A colourless interruption does not construct an Ok/error value. It returns
+/// the native zeroed ABI storage after the checked frame exits and signals TLS.
+namespace blood.drive;
+
+priv fn rust_bir_interrupt_zero(mut data: RustBirLayouts, u: RustBirUnit, ty: u32, site: str) -> str fails { HostRefusal } {
+    let global = rust_bir_global_type(data, u.row, ty)
+    let m = data.tables.module
+    match m.types[global.to_u64()] {
+        .Unit => "()"
+        .Bool => "false"
+        .Scalar { scalar } => rust_bir_bits(scalar, 0u64)
+        .Buf => "rt::Buf::empty()"
+        .Str => "rt::Str::empty()"
+        .Fn | .Closure => "rt::calls::FnValue { code: core::ptr::null(), env: core::ptr::null_mut() }"
+        .Slice => "rt::Slice { data: rt::P::from_raw(core::ptr::null_mut()), len: 0u64 }"
+        .View { elem } | .Mut { elem } => if rust_bir_wide_view(m.types, elem) {
+            "rt::Slice { data: rt::P::from_raw(core::ptr::null_mut()), len: 0u64 }"
+        } else { "rt::P::from_raw(core::ptr::null_mut())" }
+        .RuntimeCell => "rt::P::from_raw(core::ptr::null_mut())"
+        .Struct | .Enum | .Tuple | .Array | .Simd => {
+            let shape = compiler.type_layout(m, mut data.memo, global) ?? fail HostRefusal { text: "$site: missing checked interrupt result layout" }
+            "B2T$global { bytes: [MaybeUninit::new(0u8); ${shape.size}] }"
+        }
+    }
+}
+
+/// Called only after the same checked exit cleanup as an ordinary return,
+/// including frame deadlines. Callers must take interruption before using
+/// the returned bytes as an inhabited Blood value.
+priv fn rust_bir_interrupt_result(mut out: str, mut work: RustBirWork, f: compiler.BirFunction, u: RustBirUnit, origin: Option<u32>) fails { HostRefusal } {
+    let site = rust_bir_site(u, origin)
+    let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: missing physical interrupt ABI" }
+    let result: Result<str, HostRefusal> = try { rust_bir_interrupt_zero(mut data, u, f.return_type, site)? }
+    work.physical = .Some(move data)
+    let zero = match move result { .Ok(z) => move z, .Err(why) => fail why }
+    rust_bir_set_interrupted(mut out, rust_bir_unwind_tls(), f.signal_safe)
+    out.push("            return $zero;\n")
+}

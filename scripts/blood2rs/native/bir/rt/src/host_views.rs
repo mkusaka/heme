@@ -1,5 +1,5 @@
 //! Header constructors for the checked raw-parts operations of native 64-bit BIR.
-use crate::{Buf, P, Str};
+use crate::{Buf, P, Slice, Str};
 
 /// Blood's raw-parts validators trap via `llvm.trap`, not the formatted Blood trap path.
 #[cold]
@@ -56,6 +56,36 @@ pub fn buf_from_parts<T>(
         data: P::from_address(data),
         len,
         cap,
+    }
+}
+
+/// Reconstitute a checked raw-parts slice. The compiler supplies the shared sentinel with
+/// the checked element alignment, including the separately aligned over-aligned case.
+#[inline]
+pub fn slice_from_parts<T>(data: u64, len: u64, cap_limit: u64, empty: P<T>) -> Slice<T> {
+    if len == 0 {
+        return Slice { data: empty, len };
+    }
+    let align = core::mem::align_of::<T>() as u64;
+    if data == 0 || len >= cap_limit || data & (align - 1) != 0 || usize::try_from(data).is_err() {
+        invalid_raw_parts();
+    }
+    let size = core::mem::size_of::<T>() as u64;
+    if size != 0 {
+        let bytes = len
+            .checked_mul(size)
+            .filter(|&n| n <= isize::MAX as u64)
+            .unwrap_or_else(|| invalid_raw_parts());
+        if data
+            .checked_add(bytes)
+            .is_none_or(|end| usize::try_from(end).is_err())
+        {
+            invalid_raw_parts();
+        }
+    }
+    Slice {
+        data: P::from_address(data),
+        len,
     }
 }
 
@@ -120,6 +150,43 @@ mod tests {
         assert_eq!(allocation[1], 17);
         let no_allocation = buf_from_parts::<u64>(0, 0, 0, CAP_LIMIT, 8);
         assert!(no_allocation.data.as_raw().is_null());
+    }
+
+    #[test]
+    fn slice_parts_share_the_checked_empty_pointer_or_preserve_a_live_span() {
+        let mut values = [5u32, 11u32];
+        let data = P::from_raw(values.as_mut_ptr());
+        let empty = P::from_raw(values.as_mut_ptr().wrapping_add(2));
+        let zero = slice_from_parts(u64::MAX, 0, CAP_LIMIT, empty);
+        assert_eq!((zero.data.as_raw(), zero.len), (empty.as_raw(), 0));
+        let whole = slice_from_parts(data.expose_address(), 2, CAP_LIMIT, empty);
+        assert_eq!((whole.data.as_raw(), whole.len), (data.as_raw(), 2));
+        assert_eq!(whole.data.element(1).read(), 11);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_raw_slice_wrap_and_misalignment_with_a_machine_trap() {
+        use std::os::unix::process::ExitStatusExt;
+        use std::process::{Command, Stdio};
+
+        const CHILD: &str = "BIR_TEST_INVALID_SLICE_PARTS";
+        if let Ok(case) = std::env::var(CHILD) {
+            let empty = P::<u64>::from_address(0);
+            let addr = if case == "wrap" { u64::MAX - 7 } else { 5 };
+            let _ = slice_from_parts(addr, 1, CAP_LIMIT, empty);
+            return;
+        }
+        for case in ["wrap", "misaligned"] {
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "memory::views::tests::rejects_raw_slice_wrap_and_misalignment_with_a_machine_trap"])
+                .env(CHILD, case)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status().unwrap();
+            let expected = if cfg!(target_arch = "aarch64") { 5 } else { 4 };
+            assert_eq!(status.signal(), Some(expected));
+        }
     }
 
     #[cfg(unix)]

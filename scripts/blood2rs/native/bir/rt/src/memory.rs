@@ -1,6 +1,11 @@
 //! Byte-addressed operations on Blood's integer pointer words.
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+#[path = "arena_host.rs"]
+pub mod arena;
 #[path = "runtime_cells.rs"]
 pub mod cells;
+#[path = "runtime_state.rs"]
+pub mod state;
 #[cfg(unix)]
 #[path = "host_traps.rs"]
 pub mod traps;

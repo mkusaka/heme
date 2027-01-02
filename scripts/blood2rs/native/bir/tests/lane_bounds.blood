@@ -1,0 +1,5 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    std.simd.u8x16.splat(std.u8.black_box(23u8)).lane(std.u64.black_box(16u64))
+}

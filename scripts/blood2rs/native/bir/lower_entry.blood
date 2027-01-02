@@ -29,6 +29,25 @@ priv fn rust_bir_entry_flush(mut work: RustBirWork, prog: blood.query.ClosedBund
     text
 }
 
+/// Add only to a full executable crate, before any Rust items.
+priv fn rust_bir_native_entry_preamble(mut out: str) {
+    out.push("#![no_main]\n")
+}
+
+/// `setup` is the checked host startup action. It may consume the exact C
+/// words `blood_argc` and `blood_argv` before the first checked call.
+priv fn rust_bir_native_entry_open(mut out: str, setup: str) {
+    out.push("rt::native_program_entry!(blood_program);\nfn blood_program(blood_argc: u64, blood_argv: u64) -> i32 {\n")
+    if setup != "" { out.push("    $setup\n") }
+}
+
+priv fn rust_bir_native_entry_infallible(mut out: str, call: str, ret: str, site: str, flush: str, setup: str) fails { HostRefusal } {
+    rust_bir_native_entry_open(mut out, setup)
+    if ret == "()" { out.push("    $call;\n    ${flush}0\n}\n") }
+    else if ret == "u8" { out.push("    let status = $call;\n    ${flush}i32::from(status)\n}\n") }
+    else { fail HostRefusal { text: "$site: unsupported BIR program return type $ret" } }
+}
+
 priv fn rust_bir_entry_wrapper(mut out: str, call: str, ret: str, site: str, flush: str = "") fails { HostRefusal } {
     if ret == "()" { out.push("fn main() { $call; $flush}\n") }
     else if ret == "u8" { out.push("fn main() -> std::process::ExitCode { let status = $call; ${flush}std::process::ExitCode::from(status) }\n") }

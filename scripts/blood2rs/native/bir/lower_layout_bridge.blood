@@ -30,8 +30,15 @@ priv fn rust_layout_refs(lu: LinkUnit) -> Vec<Option<DefRef>> {
 /// The native direct worker registers its callee result layouts before walking callers.
 pub fn RustLayoutBuilder.register_failure(mut b: RustLayoutBuilder, lu: LinkUnit, f: compiler.BirFunction) fails { compiler.BodyGap } {
     if f.fails is .None { return }
-    if failure_set_of(f, rust_layout_refs(lu), lu.unit.types)? is .Some(failure) {
-        direct_env_register_failure_nominal(mut b.env.nominal_by_id, failure)
+    let refs = rust_layout_refs(lu)
+    let types = lu.unit.types
+    let failure = failure_set_of(f, refs, types)? ?? fail compiler.BodyGap { reason: "missing checked failure row" }
+    if f.return_type.to_u64() >= types.len() { fail compiler.BodyGap { reason: "failure ABI return type is out of range" } }
+    let .Enum { def } = types[f.return_type.to_u64()] else { fail compiler.BodyGap { reason: "failure ABI must return its checked result enum" } }
+    if db_src_layout(refs, def)? != failure.result_layout { fail compiler.BodyGap { reason: "failure ABI return enum differs from the checked result row" } }
+    let nominal = NominalLayout.Enum { id: failure.result_layout, variants: failure_set_variants(failure), group: failure.group.clone(), types: failure.types.clone(), defs: failure.defs.clone() }
+    if !direct_env_register_callback_nominal(mut b.env.nominal_by_id, nominal) {
+        fail compiler.BodyGap { reason: "contradictory checked result layouts for one linked failure row" }
     }
 }
 

@@ -1,0 +1,13 @@
+namespace probe;
+
+struct WithText { text: str }
+
+fn check(value: u8) fails { WithText } {
+    if value != 0u8 { fail WithText { text: "an owned failure payload" } }
+}
+
+pub fn main() -> u8 {
+    try { check(std.u8.black_box(1u8))?; 0u8 } catch {
+        WithText { text } => text.len().to_u8()
+    }
+}

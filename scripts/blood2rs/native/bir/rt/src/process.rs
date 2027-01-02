@@ -5,6 +5,13 @@ use core::ffi::{c_char, c_int, c_void};
 #[cfg(unix)]
 use std::io::{self, Write};
 
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+#[path = "process_stdio.rs"]
+mod stdio;
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+#[doc(hidden)]
+pub use stdio::reserve_startup_stdio;
+
 #[cfg(unix)]
 unsafe extern "C" {
     fn _exit(status: c_int) -> !;
@@ -19,6 +26,38 @@ unsafe extern "C" {
     fn _NSGetArgv() -> *mut *mut *mut c_char;
 }
 
+/// Installs the C startup entry for a generated POSIX program. The binary
+/// declares `#![no_main]` and passes a safe Rust function taking argc and the
+/// exposed argv word. This preserves both C argv identity and inherited signal
+/// dispositions rather than running Rust's process startup first.
+#[cfg(unix)]
+#[macro_export]
+macro_rules! native_program_entry {
+    ($run:path) => {
+        // SAFETY: A default-priority constructor has the C void ABI and lives
+        // in the platform's startup section, never in a BIR fragment or library.
+        #[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+        #[cfg_attr(
+            target_vendor = "apple",
+            unsafe(link_section = "__DATA,__mod_init_func")
+        )]
+        #[cfg_attr(not(target_vendor = "apple"), unsafe(link_section = ".init_array"))]
+        #[used]
+        static __BLOOD_STARTUP_STDIO: extern "C" fn() = $crate::process::reserve_startup_stdio;
+
+        // SAFETY: The converter invokes this once at the binary root. The C
+        // startup object expects its sole main symbol to use this POSIX ABI.
+        #[unsafe(export_name = "main")]
+        extern "C" fn __blood_program_main(
+            argc: ::core::ffi::c_int,
+            argv: *mut *mut ::core::ffi::c_char,
+            _envp: *mut *mut ::core::ffi::c_char,
+        ) -> ::core::ffi::c_int {
+            $run(argc as u32 as u64, argv.expose_provenance() as u64)
+        }
+    };
+}
+
 /// The actual process-entry argc and argv words, including non-UTF-8 argument bytes.
 /// The program entry captures these before any Blood code runs.
 #[cfg(target_os = "macos")]
@@ -27,6 +66,67 @@ pub fn darwin_args() -> (u64, u64) {
     // these live cells. We read them once before generated code or its workers can run.
     let (argc, argv) = unsafe { (_NSGetArgc().read(), _NSGetArgv().read()) };
     (argc as u64, argv.expose_provenance() as u64)
+}
+
+const fn nul_terminated<const N: usize>(text: &str) -> [u8; N] {
+    let input = text.as_bytes();
+    assert!(N > 0 && N - 1 == input.len());
+    let mut output = [0; N];
+    let mut i = 0;
+    while i < input.len() {
+        output[i] = input[i];
+        i += 1;
+    }
+    output
+}
+
+/// The relative native site format. Both the record and its C strings are
+/// stored in one static, so neither offset needs a link-time relocation.
+#[repr(C)]
+pub struct Site<const OWNER: usize> {
+    owner_offset: i32,
+    expression: i32,
+    owner: [u8; OWNER],
+}
+
+impl<const OWNER: usize> Site<OWNER> {
+    pub const fn new(expression: i32, owner: &str) -> Self {
+        Self {
+            owner_offset: 8,
+            expression,
+            owner: nul_terminated(owner),
+        }
+    }
+
+    pub fn word(&'static self) -> u64 {
+        core::ptr::from_ref(self).expose_provenance() as u64
+    }
+}
+
+#[repr(C)]
+pub struct LocatedSite<const OWNER: usize, const LOCATION: usize> {
+    owner_offset: i32,
+    located: i32,
+    location_offset: i32,
+    owner: [u8; OWNER],
+    location: [u8; LOCATION],
+}
+
+impl<const OWNER: usize, const LOCATION: usize> LocatedSite<OWNER, LOCATION> {
+    pub const fn new(located: i32, owner: &str, location: &str) -> Self {
+        assert!(OWNER <= i32::MAX as usize - 12);
+        Self {
+            owner_offset: 12,
+            located,
+            location_offset: 12 + OWNER as i32,
+            owner: nul_terminated(owner),
+            location: nul_terminated(location),
+        }
+    }
+
+    pub fn word(&'static self) -> u64 {
+        core::ptr::from_ref(self).expose_provenance() as u64
+    }
 }
 
 #[cfg(unix)]
@@ -75,6 +175,35 @@ pub fn finish_failure() -> ! {
     flush_c_streams();
     // SAFETY: The entry shim has already handled the result and its owned payload.
     unsafe { _exit(1) }
+}
+
+#[cfg(test)]
+mod site_tests {
+    use super::{LocatedSite, Site};
+
+    #[test]
+    fn site_words_point_to_native_relative_records() {
+        static SITE: Site<6> = Site::new(9, "owner");
+        static LOCATED: LocatedSite<6, 10> = LocatedSite::new(-2, "owner", "file:1234");
+        assert_eq!(SITE.owner, *b"owner\0");
+        assert_eq!(LOCATED.location, *b"file:1234\0");
+        assert_eq!(
+            SITE.owner_offset as usize,
+            core::mem::offset_of!(Site<6>, owner)
+        );
+        assert_eq!(SITE.expression, 9);
+        assert_eq!(
+            LOCATED.owner_offset as usize,
+            core::mem::offset_of!(LocatedSite<6, 10>, owner)
+        );
+        assert_eq!(
+            LOCATED.location_offset as usize,
+            core::mem::offset_of!(LocatedSite<6, 10>, location)
+        );
+        assert_eq!(LOCATED.located, -2);
+        assert_eq!(SITE.word(), core::ptr::from_ref(&SITE).addr() as u64);
+        assert_eq!(LOCATED.word(), core::ptr::from_ref(&LOCATED).addr() as u64);
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
