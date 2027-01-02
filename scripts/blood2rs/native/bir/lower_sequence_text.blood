@@ -39,15 +39,23 @@ priv fn rust_bir_buf_str_view(mut work: RustBirWork, prog: blood.query.ClosedBun
     "{ let header = $ptr.read(); let lo = ${rust_bir_reg(from)}; let hi = ${rust_bir_reg(to)}; $guard $seq $result }"
 }
 
-priv fn rust_bir_utf8_unchecked(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, src: u32) -> str fails { HostRefusal } {
-    let raw_ty = c.f.reg_types[src.to_u64()]
-    let ty = match c.types[raw_ty.to_u64()] {
-        .View { elem } | .Mut { elem } => elem
-        _ => raw_ty
+priv fn rust_bir_utf8_unchecked(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, dst: u32, src: u32) -> str fails { HostRefusal } {
+    if !(c.types[c.f.reg_types[dst.to_u64()].to_u64()] is .Str) {
+        fail HostRefusal { text: "${c.site}: BIR unchecked UTF-8 construction requires an owned text result" }
     }
-    if !(c.types[ty.to_u64()] is .Slice { elem } && c.types[elem.to_u64()] is .Scalar { scalar: .U8 }) {
-        fail HostRefusal { text: "${c.site}: BIR unchecked UTF-8 construction requires a byte slice" }
+    // The verifier admits exactly [u8], view [u8] and view str. In
+    // particular, view str already holds bytes + length, not an SSO header.
+    let source = c.types[c.f.reg_types[src.to_u64()].to_u64()]
+    let valid = match source {
+        .Slice { elem } => c.types[elem.to_u64()] is .Scalar { scalar: .U8 }
+        .View { elem } => match c.types[elem.to_u64()] {
+            .Str => true
+            .Slice { elem: byte } => c.types[byte.to_u64()] is .Scalar { scalar: .U8 }
+            _ => false
+        }
+        _ => false
     }
+    if !valid { fail HostRefusal { text: "${c.site}: BIR unchecked UTF-8 construction requires a byte slice or borrowed text" } }
     let copy = rust_bir_text_copy_product(mut work, prog, c)?
     let args = "let seq = ${rust_bir_reg(src)};"
     let site = rust_bir_sequence_runtime_site(mut work, prog, c)?
