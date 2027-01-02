@@ -2,4 +2,9 @@ namespace sibling_default_probe
 
 priv const MARK: u8 = 6
 
+@derive(Copy)
+pub struct Point { x: u64, y: u64 }
+
+pub const ORIGIN: Point = Point { x: 0u64, y: 0u64 }
+
 priv fn measured(width: u64) -> u64 { width + 7u64 }

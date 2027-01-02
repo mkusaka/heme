@@ -1,0 +1,18 @@
+/// A copied aggregate default may read a Rust const only when the complete
+/// provider initializer has the same owned type and a proven const tree.
+namespace heme_b2r_native
+
+priv fn lower_copy_const_reference(mut s:State,d:heme_b2r_wire.Decl,index:u64,ty:str) -> Option<str> {
+    let raw=s.semantics.const_initializer_types.get_cloned(caller_identity(d.origin_file,full_name(d))) ?? return .None
+    if normalized_type(s,raw)!=ty || ty.starts_with("&") {return .None}
+    let caller=s.current.clone()
+    let file=s.current_file.clone()
+    let ns=s.current_ns.clone()
+    s.current=full_name(d);s.current_file=d.origin_file.clone();s.current_ns=d.ns.clone()
+    let requires_runtime=checked_const_requires_runtime(mut s,d)
+    s.current=caller;s.current_file=file;s.current_ns=ns
+    if requires_runtime {return .None}
+    let n=rust_name(s,d) ?? return .None
+    enqueue(mut s,index)
+    .Some(n)
+}

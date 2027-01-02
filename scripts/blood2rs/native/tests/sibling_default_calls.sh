@@ -66,3 +66,11 @@ if (cd "$ws" && "$converter" --manifest "$work/wrong-byte-call.manifest.json" "$
 fi
 grep 'field default requires' "$work/wrong-byte-call.stderr"
 test ! -e "$work/wrong-byte-call.rs"
+jq -c '(.declarations[] | select(.caller=="sibling_default_probe.ORIGIN" and .phase=="checked") | .result) = "u64"' "$work/sibling_default_provider.blood.facts.json" > "$work/wrong-copy-result.json"
+manifest "$original" "$work/wrong-copy-result.manifest.json" "$work/wrong-copy-result.json"
+if (cd "$ws" && "$converter" --manifest "$work/wrong-copy-result.manifest.json" "$work/wrong-copy-result.rs" "$root") 2> "$work/wrong-copy-result.stderr"; then
+    echo 'accepted an aggregate constant with contradictory initializer facts' >&2
+    exit 1
+fi
+grep 'field default requires' "$work/wrong-copy-result.stderr"
+test ! -e "$work/wrong-copy-result.rs"

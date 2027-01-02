@@ -135,7 +135,7 @@ priv fn closed_value_expr(mut s:State,owner:heme_b2r_wire.Decl,arena:Vec<ClosedV
         if v.ty.starts_with("std.Option<") {return lower_closed_option_none(s,owner,e,v,ty)}
         return lower_enum_default_value(mut s,owner,arena,e,v,ty,depth)
     }
-    if v.kind=="const" {return lower_scalar_default_reference(mut s,owner,e,v,ty)}
+    if v.kind=="const" {return lower_closed_default_reference(mut s,owner,e,v,ty)}
     if v.kind=="call" {
         let h=closed_target(s,owner,v.path ?? return .None,"fn") ?? return .None
         let written=default_written_call(s,e) ?? return .None

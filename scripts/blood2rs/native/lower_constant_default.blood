@@ -2,8 +2,8 @@
 /// checked constant initializer, not a lookup by the field's written name.
 namespace heme_b2r_native
 
-priv fn lower_scalar_default_reference(mut s:State,owner:heme_b2r_wire.Decl,e:heme_b2r_wire.ExprRow,v:ClosedValue,ty:str) -> Option<str> {
-    if v.children.len()!=0 || (e.kind!="path" && e.kind!="field") || (ty!="String" && ty!="f32" && ty!="f64" && !integer(ty)) {return .None}
+priv fn lower_closed_default_reference(mut s:State,owner:heme_b2r_wire.Decl,e:heme_b2r_wire.ExprRow,v:ClosedValue,ty:str) -> Option<str> {
+    if v.children.len()!=0 || (e.kind!="path" && e.kind!="field") {return .None}
     let h=closed_target(s,owner,v.path ?? return .None,"const") ?? return .None
     let a=TargetAnchor{slot:0,name:h.caller.clone(),kind:h.kind.clone(),file:h.file.clone(),start:h.start,end:h.end}
     let index=lookup_anchored(s,h.caller,a,"const") ?? return .None
@@ -16,7 +16,12 @@ priv fn lower_scalar_default_reference(mut s:State,owner:heme_b2r_wire.Decl,e:he
     let root=d.root ?? return .None
     if root>=s.source.expressions.len() {return .None}
     let literal=s.source.expressions[root]
-    if literal.kind!="lit" || !checked_scalar_const_source(s.semantics,d.origin_file,literal.start,literal.end,literal.text) {return .None}
+    if literal.kind!="lit" {
+        if ty=="String" {return .None}
+        return lower_copy_const_reference(mut s,d,index,ty)
+    }
+    if ty!="String" && ty!="f32" && ty!="f64" && !integer(ty) {return .None}
+    if !checked_scalar_const_source(s.semantics,d.origin_file,literal.start,literal.end,literal.text) {return .None}
     if ty=="String" {
         let checked=exact_checked_text_constant(s.semantics,d.origin_file,h.caller,literal.start,literal.end) ?? return .None
         if (try std.json.decode<str>(literal.text)).ok()!=.Some(checked.clone()) {return .None}
