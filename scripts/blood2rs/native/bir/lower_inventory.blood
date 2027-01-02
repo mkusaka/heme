@@ -195,6 +195,8 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
     std.text.clear(mut work.literal_defs)
     work.baked.clear()
     std.text.clear(mut work.baked_text)
+    work.glue_live.clear()
+    std.text.clear(mut work.glue_text)
     // This is a library of closed functions, never a partial executable.
     let out = ""
     rust_bir_preamble(mut out, mut work)?
@@ -211,6 +213,7 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
     out.push(work.literal_defs)
     out.push(work.sites.defs)
     out.push(work.baked_text)
+    out.push(work.glue_text)
     let result = rust_bir_module_finish(move modules, move out, count)
     result.coverage = move coverage
     result

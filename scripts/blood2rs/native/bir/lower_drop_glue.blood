@@ -18,11 +18,11 @@ priv fn rust_bir_drop_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
     let body = match m.types[i] {
         .Str => {
             if op is .Drop {
-                let free = rust_bir_runtime_name(prog, mut work, "std.rt.str_free_val", site)?
+                let free = rust_bir_glue_runtime(prog, mut work, "std.rt.str_free_val", site)?
                 "let cap = home.project::<u64>(16).read(); if (cap as i64) > 0 { let _ = $free(home.read().data.expose_address(), cap); }"
             } else {
                 let key = "std.rt.str_clone_val"
-                let clone = rust_bir_runtime_name(prog, mut work, key, site)?
+                let clone = rust_bir_glue_runtime(prog, mut work, key, site)?
                 let words = rust_bir_glue_words(prog, mut data, key, site)?
                 "let cap = home.project::<u64>(16).read(); if (cap as i64) > 0 || cap == ${std.rt.STR_CAP_BORROWED}u64 { let header = home.read(); let words = $clone(header.data.expose_address(), header.len_word, cap); $words home.write(rt::Str::from_words(w0, w1, w2, ${std.rt.SSO_CEIL}u64)); }"
             }
@@ -42,11 +42,12 @@ priv fn rust_bir_drop_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
             let row = compiler.struct_at(m, def) ?? fail HostRefusal { text: "$site: missing closed struct record for BIR drop" }
             let s = m.structs[row.to_u64()]
             if s.repr is .Union { fail HostRefusal { text: "$site: owning union requires checked active-field drop glue" } }
-            if compiler.is_std_box_struct(s.fields, s.field_ranges, m.types) {
-                fail HostRefusal { text: "$site: BIR Box layout requires native cell drop glue" }
+            if compiler.std_box_fields_elem(s.fields, s.field_ranges, m.types) is .Some(elem) {
+                rust_bir_box_glue(prog, mut work, mut data, elem, site, op, mut active)?
+            } else {
+                let kids: Vec<u32> = [field.ty for field in s.fields]
+                rust_bir_drop_fields(prog, mut work, mut data, ty, kids, .None, site, op, mut active)?
             }
-            let kids: Vec<u32> = [field.ty for field in s.fields]
-            rust_bir_drop_fields(prog, mut work, mut data, ty, kids, .None, site, op, mut active)?
         }
         .Enum { def } => {
             let row = compiler.enum_at(m, def) ?? fail HostRefusal { text: "$site: missing closed enum record for BIR drop" }
@@ -66,7 +67,7 @@ priv fn rust_bir_drop_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
         }
         .RuntimeCell { kind: .SlabArena, .. } if op is .Retain => "rt::ownership::illegal_arena_retain();"
         .RuntimeCell { kind: .SlabArena, .. } => {
-            let free = rust_bir_runtime_name(prog, mut work, "std.rt.slab_free", site)?
+            let free = rust_bir_glue_runtime(prog, mut work, "std.rt.slab_free", site)?
             "let cell = home.read(); if !cell.as_raw().is_null() { let _ = $free(cell.expose_address()); }"
         }
         .RuntimeCell { .. } if op is .Retain => "rt::ownership::retain_cell(home.read());"
@@ -93,6 +94,27 @@ priv fn rust_bir_drop_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
     if body == "" { "" } else { "{ let home: rt::P<B2T$ty> = $ptr; $body }" }
 }
 
+/// Box owns a tagged cell, not the bit representation of a normal record field.
+/// The low bit preserves an empty cell allocated for a subsequent set; it never
+/// authorizes reading or destroying that cell's payload.
+priv fn rust_bir_box_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork,
+    mut data: RustBirLayouts, elem: u32, site: str, op: RustBirGlueOp, mut active: Set<u32>,
+) -> str fails { HostRefusal } {
+    let m = data.tables.module
+    let layout = compiler.type_layout(m, mut data.memo, elem) ?? fail HostRefusal { text: "$site: missing BIR Box payload layout" }
+    let size = layout.size
+    let align = std.num.max<u64>(layout.align, 1u64)
+    let cap = if size <= 16 && align <= 16 { std.rt.BOX_FREE_16_CAP } else { std.rt.BOX_FREE_CAP }
+    let child = rust_bir_drop_glue(prog, mut work, mut data, elem, "rt::P::from_address(cell)", site, op, mut active)?
+    if op is .Drop {
+        let free = rust_bir_glue_runtime(prog, mut work, "std.rt.buf_free_sized", site)?
+        "let raw = home.project::<u64>(0).read(); if raw != 0 { let cell = raw & !1u64; if raw & 1 == 0 { $child } let _ = $free(cell, ${cap}u64, ${size}u64); }"
+    } else {
+        let alloc = rust_bir_glue_runtime(prog, mut work, "std.rt.box_alloc_cell", site)?
+        "let raw = home.project::<u64>(0).read(); if raw != 0 { let tag = raw & 1u64; let cell = $alloc(if tag == 0 { raw } else { 0 }, ${size}u64, ${align}u64, ${compiler.RT_SITE_CHARGE_ONLY}u64); home.project::<u64>(0).write(cell | tag); if tag == 0 { $child } }"
+    }
+}
+
 priv fn rust_bir_drop_buffer(prog: blood.query.ClosedBundle, mut work: RustBirWork,
     mut data: RustBirLayouts, elem: u32, ptr: str, legacy_cell: bool, site: str, mut active: Set<u32>,
 ) -> str fails { HostRefusal } {
@@ -101,7 +123,7 @@ priv fn rust_bir_drop_buffer(prog: blood.query.ClosedBundle, mut work: RustBirWo
     let kid = rust_bir_drop_glue(prog, mut work, mut data, elem, "header.data.element(i as usize)", site, .Drop, mut active)?
     let items = if kid == "" { "" } else { "for i in 0..header.len { $kid }" }
     let guard = if !legacy_cell && !data.own[elem.to_u64()] { "header.cap != 0 && !header.data.as_raw().is_null()" } else { "header.cap != 0" }
-    let free = rust_bir_runtime_name(prog, mut work, "std.rt.buf_free_sized", site)?
+    let free = rust_bir_glue_runtime(prog, mut work, "std.rt.buf_free_sized", site)?
     "{ let address: rt::P<rt::Buf<B2T$elem>> = $ptr; let header = address.read(); if $guard { $items let _ = $free(header.data.expose_address(), header.cap, ${size}u64); } }"
 }
 
@@ -117,7 +139,7 @@ priv fn rust_bir_retain_buffer(prog: blood.query.ClosedBundle, mut work: RustBir
     let kid = rust_bir_drop_glue(prog, mut work, mut data, elem, "next.data.element(i as usize)", site, .Retain, mut active)?
     let items = if kid == "" { "" } else { "for i in 0..next.len { $kid }" }
     let key = "std.rt.buf_copy_val_aligned"
-    let copy = rust_bir_runtime_name(prog, mut work, key, site)?
+    let copy = rust_bir_glue_runtime(prog, mut work, key, site)?
     let words = rust_bir_glue_words(prog, mut data, key, site)?
     "let header = home.read(); if header.cap != 0 { if header.len == 0 { home.write(rt::Buf::empty()); } else { let words = $copy(header.data.expose_address(), header.len, header.len, ${size}u64, ${align}u64, ${compiler.RT_SITE_CHARGE_ONLY}u64); $words let next = rt::Buf { data: rt::P::from_address(w0), len: w1, cap: w2 }; home.write(next); $items } }"
 }

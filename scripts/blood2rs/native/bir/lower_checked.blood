@@ -14,6 +14,10 @@ priv struct RustBirWork {
     sites: RustBirSitePool = RustBirSitePool {}
     baked: Map<u64, RustBakedSymbol> = Map.new()
     baked_text: str = ""
+    glue_defs: Map<u64, RustBirGlueDef> = Map.new()
+    glue_live: Set<u64> = Set.new()
+    glue_text: str = ""
+    glue_trace: Vec<u64> = []
 }
 
 priv fn rust_bir_enqueue(mut work: RustBirWork, row: u64) {
@@ -250,5 +254,6 @@ fn rust_bir_program(prog: blood.query.ClosedBundle, sources: Map<blood.link.Unit
     out.push(work.literal_defs)
     out.push(work.sites.defs)
     out.push(work.baked_text)
+    out.push(work.glue_text)
     rust_bir_module_finish(move modules, move out, work.pending.len())
 }

@@ -20,8 +20,7 @@ priv fn rust_bir_slot_glue(prog: blood.query.ClosedBundle, mut work: RustBirWork
     let data = std.mem.take(mut work.physical) ?? fail HostRefusal { text: "$site: missing physical type table for BIR ownership" }
     let result: Result<str, HostRefusal> = try {
         let id = rust_bir_global_type(data, c.u.row, ty)
-        let active = Set.new<u32>()
-        rust_bir_drop_glue(prog, mut work, mut data, id, ptr, site, op, mut active)?
+        rust_bir_glue_at(prog, mut work, mut data, id, ptr, site, op)?
     }
     work.physical = .Some(move data)
     match move result {

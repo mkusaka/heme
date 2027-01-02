@@ -100,7 +100,6 @@ priv fn rust_bir_extract_transfer(mut out: str, mut work: RustBirWork, prog: blo
         if field >= kids.len() || kids[field] != pay {
             fail HostRefusal { text: "${c.site}: contradictory checked field ownership type" }
         }
-        let active = Set.new<u32>()
         if !own.regs[src.to_u64()].borrowed && info.single_use_dead.contains(src) {
             let result = ""
             for i in 0..kids.len() {
@@ -109,11 +108,11 @@ priv fn rust_bir_extract_transfer(mut out: str, mut work: RustBirWork, prog: blo
                 let at = if variant is .Some(v) { compiler.rust_bir_variant_field_offset(m, mut data.memo, ty, v, i) }
                     else { compiler.rust_bir_field_offset(m, mut data.memo, ty, i) }
                 let offset = at ?? fail HostRefusal { text: "${c.site}: missing offset for BIR sibling field drop" }
-                result.push(rust_bir_drop_glue(prog, mut work, mut data, kid, "r$src.ptr().project::<B2T$kid>($offset)", c.site, .Drop, mut active)?)
+                result.push(rust_bir_glue_at(prog, mut work, mut data, kid, "r$src.ptr().project::<B2T$kid>($offset)", c.site, .Drop)?)
             }
             result.push(rust_bir_clear_header_reg(c, own, src))
             result
-        } else { rust_bir_drop_glue(prog, mut work, mut data, pay, "r$dst.ptr()", c.site, .Retain, mut active)? }
+        } else { rust_bir_glue_at(prog, mut work, mut data, pay, "r$dst.ptr()", c.site, .Retain)? }
     }
     work.physical = .Some(move data)
     match move result {
