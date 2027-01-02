@@ -1,8 +1,15 @@
 /// Scalar and physical value operations; budgets own their contract markers here.
 namespace blood.drive;
 
-priv fn rust_bir_value_gap(f: compiler.BirFunction) -> Option<str> {
-    if f.budget is .Some { .Some("budget") } else { .None }
+priv fn rust_bir_value_budget(work: RustBirWork, id: blood.link.UnitId) -> (bool, bool) {
+    if work.physical is .Some(data) && data.budget is .Some(cones) {
+        (cones.counted.contains(id), cones.allocating.contains(id))
+    } else { (false, true) }
+}
+
+priv fn rust_bir_value_gap(work: RustBirWork, id: blood.link.UnitId, f: compiler.BirFunction) -> Option<str> {
+    let (counted, allocates) = rust_bir_value_budget(work, id)
+    rust_bir_budget_gap(f, counted, allocates)
 }
 
 priv fn rust_bir_values_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst) -> bool fails { HostRefusal } {
@@ -19,6 +26,6 @@ priv fn rust_bir_values_inst(mut out: str, mut work: RustBirWork, prog: blood.qu
         return true
     }
     // The native no-deadline body treats these as region markers, not effects.
-    // Instrumented budgets are still rejected by rust_bir_value_gap.
+    // The frame's checked deadline hook handles the instrumented case.
     inst.op is .ContractBegin | .ContractEnd
 }

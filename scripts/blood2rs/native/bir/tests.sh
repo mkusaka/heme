@@ -7,7 +7,7 @@ if (( $# < 4 || $# > 5 )); then
     exit 2
 fi
 case ${5:-all} in
-    all|traps|checked|shape|refusals) ;;
+    all|traps|checked|shape|refusals|closures) ;;
     *) echo "unknown BIR test group: $5" >&2; exit 2;;
 esac
 blood=$(realpath "$1")
@@ -47,8 +47,7 @@ refusal() {
     if "$here/convert.sh" "$bir" "$PWD/bir-db" probe.main rust > rust.log 2>&1; then
         echo "expected refusal: $1" >&2; return 1
     fi
-    grep -F "$2" rust.log
-    grep -F 'src/probe.blood:' rust.log
+    grep -F "$2" rust.log | grep -F "${3:-src/probe.blood:}"
     [[ -z $(find rust -mindepth 1 -print -quit) ]]
 }
 
@@ -85,8 +84,8 @@ run_case() {
     case $name in
         entry_param) entry_refusal "$name" "program parameters: a program's entry takes none"; return;;
         sequence_growth) refusal "$name" 'unsupported BIR op StrPush'; return;;
-         stack_closure) refusal "$name" 'needs checked captured-environment storage'; return;;
-         failure_owned) refusal "$name" 'requires typed drop glue'; return;;
+        task_packet_padding) refusal "$name" 'needs native internal padding freeze' 'src/probe.blood:16:20'; return;;
+        failure_owned) refusal "$name" 'owned frame slot requires Blood drop/retain glue' 'src/probe.blood:9 '; return;;
     esac
     fixture "$name"
     case $name in
@@ -124,6 +123,9 @@ run_case() {
         failure_large_row) paired "$name" 27;;
         failure_defer) paired "$name" 16;;
         function_value) paired "$name" 31;;
+        stack_closure) paired "$name" 34;;
+        task_packet) paired "$name" 17;;
+        closure_failure) paired "$name" 26;;
         indirect_conventions) paired "$name" 27;;
         unwind_defer) paired "$name" 9;;
         arithmetic_checked) paired "$name" 39;;
@@ -143,10 +145,12 @@ case ${5:-all} in
     traps) cases=("${traps[@]}");;
     checked) cases=("${checked[@]}");;
     shape) cases=(unit arithmetic);;
-    refusals) cases=(entry_param sequence_growth stack_closure failure_owned);;
+    refusals) cases=(entry_param sequence_growth task_packet_padding failure_owned);;
+    closures) cases=(function_value stack_closure task_packet closure_failure indirect_conventions unwind_defer task_packet_padding);;
     all) cases=(unit arithmetic generic constants places wide_view call_inout linked_service aggregate
-        physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob failure_rows failure_large_row failure_defer function_value indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}"
-        entry_param sequence_growth stack_closure failure_owned);;
+        physical_values baked_record sequence_headers mixed_headers sequence_array_slice sequence_array_slice_oob failure_rows failure_large_row failure_defer
+        function_value stack_closure task_packet closure_failure indirect_conventions unwind_defer "${checked[@]}" "${traps[@]}"
+        entry_param sequence_growth task_packet_padding failure_owned);;
 esac
 
 # Start each case outside a conditional so failure inside it is still subject to errexit.
