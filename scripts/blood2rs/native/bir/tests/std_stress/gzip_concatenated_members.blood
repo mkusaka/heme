@@ -1,0 +1,17 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    // Two independently generated gzip -n members, with total decoded length 51.
+    let input = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x2b\x28\x4a\x4d\xcb\xac\x50\x48\xcc\x4b\x51\x28\x4e\xcc\x2d\xc8\x49\x55\x48\x49\x2c\x49\x04\x00\x53\x92\xb3\x9c\x16\x00\x00\x00\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\x2b\x4e\x4d\xce\xcf\x4b\x51\x48\x2a\x4d\x4b\x4b\x2d\x52\x28\xcf\x2c\xc9\x50\x08\x0d\x71\xd3\xb5\xb0\x52\x78\x36\x7d\x29\x00\x32\x71\xe3\xba\x1d\x00\x00\x00"
+    let out = std.compress.gzip.decompress(input, 51u64) ?? return 1u8
+    let expected = std.bytes.of_str("prefix and sample datasecond buffer with UTF-8: 日")
+    if out.len() != expected.len() { return 2u8 }
+    for i in 0u64..out.len() { if out[i] != expected[i] { return 3u8 } }
+    try {
+        let _ = std.compress.gzip.decompress(input, 50u64)?
+        4u8
+    } catch {
+        std.compress.gzip.Error.OutputTooLarge => 67u8,
+        _ => 5u8,
+    }
+}
