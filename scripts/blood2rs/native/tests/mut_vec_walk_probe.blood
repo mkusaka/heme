@@ -1,0 +1,32 @@
+namespace mut_vec_walk_probe
+
+@derive(Copy)
+pub struct Cell { a: u32, b: u32 }
+
+pub struct Grid { cells: Vec<Cell>, version: u32 }
+
+pub fn repair(mut grid: Grid, seed: u32) {
+    for cell in mut grid.cells {
+        cell.a = seed
+        cell.b = 17u32
+    }
+    grid.version = seed
+}
+
+pub fn replace(mut values: Vec<u64>, replacement: u64) {
+    for value in mut values { value = replacement }
+}
+
+test "Exclusive Vec walks assign only the current element" {
+    let grid=Grid { cells: Vec.filled(3u64, Cell { a: 1u32, b: 2u32 }), version: 4u32 }
+    repair(mut grid, 23u32)
+    assert grid.cells[0].a == 23u32 && grid.cells[1].a == 23u32 && grid.cells[2].a == 23u32
+    assert grid.cells[0].b == 17u32 && grid.cells[1].b == 17u32 && grid.cells[2].b == 17u32
+    assert grid.version == 23u32
+    let values=Vec.filled(3u64, 19u64)
+    replace(mut values, 31u64)
+    assert values[0] == 31u64 && values[1] == 31u64 && values[2] == 31u64
+    let empty: Vec<u64> = Vec.new()
+    replace(mut empty, 31u64)
+    assert empty.len() == 0u64
+}

@@ -100,6 +100,7 @@ pub struct SemanticIndex {
     pub local_text_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
     /// Separate exact ordinary authority for an immediate holderless view.
     pub transient_text_ownership:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
+    pub mut_vec_walk_access:Map<str,NativeOwnership> = Map.new<str,NativeOwnership>()
     pub projected_reads:Map<str,Vec<PlaceReadFact>> = Map.new<str,Vec<PlaceReadFact>>()
     pub projected_views:Map<str,Vec<PlaceReadFact>> = Map.new<str,Vec<PlaceReadFact>>()
     pub pending_projected_views:Map<str,Vec<OwnershipViewSite>> = Map.new<str,Vec<OwnershipViewSite>>()
@@ -704,6 +705,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
             let key=caller_identity(source.file,who)
             let _=ix.callers.insert(key.clone())
             retain_projected_reads(doc,source.file,who,mut ix)
+            retain_mut_vec_walk_access(doc,source.file,who,mut ix)
             retain_local_text_ownership(doc,source,who,mut ix)
             retain_transient_typed_effects(doc,source.file,who,src,bias,mut ix)
             if view_return && (doc.get_view("place_graphs") is .Some(_)) {

@@ -3222,7 +3222,11 @@ priv fn expr(mut s: State, id: u64, env: Vec<Binding>, expected: str, depth: u64
             // A checked Copy value-yielding for/else uses a Rust labeled
             // block enclosing the real for, never a fabricated sentinel.
             let mode=e.modes[0]
-            if mode=="mut" {return bad(mut s,e.start,e.end,"mutating iterator unsupported")}
+            if mode=="mut" {
+                let code=mut_walk_emit(mut s,e,env,depth+1) ??
+                    return bad(mut s,e.start,e.end,"mutable iterator needs a checked whole-Vec loan and direct element assignments")
+                return .Some(code)
+            }
             let local=env.clone()
             let start_ty=value_type(s,c[0],env)
             let pat_ty=if e.ty is .Some(t) {rust_ty(mut s,t,0) ?? return .None} else if e.tail is .Some(_) {start_ty.clone()} else {elem_type(start_ty) ?? return .None}

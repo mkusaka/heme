@@ -1,0 +1,232 @@
+/// A whole-Vec exclusive walk over a plain binder. The source place, saved
+/// slice, counted iteration and aliased element writes must all agree with
+/// the ordinary typed and complete Access graphs before using iter_mut.
+namespace heme_b2r_native
+
+priv fn retain_mut_vec_walk_access(doc:std.json.Value,file:str,who:str,mut ix:SemanticIndex) {
+    let key=caller_identity(file,who)
+    let h=ix.headers.get_view(key) ?? return
+    let body="$who#cfg"
+    let c=ix.place_graphs.get_view(place_graph_key(file,who,body,"checked")) ?? return
+    if !c.locals.any(|l| l.role=="loop_source" && l.mode=="mut") {return}
+    let t=ix.place_graphs.get_view(place_graph_key(file,who,body,"typed")) ?? return
+    if !ordinary_ownership_access(doc,t,c,h) || !local_loan_same_graph(t,c) {return}
+    let own=ordinary_ownership(doc,who) ?? return
+    for l in own.loans {
+        if !optional_index(l.holder,c.place_count) || !l.lenders.all(|i| i<c.place_count) ||
+           !graph_drop_point(c,l.starts) || !l.ends.all(|p| graph_drop_point(c,p)) {return}
+    }
+    for d in own.drops {if d.place>=c.place_count || !graph_drop_point(c,d.at) {return}}
+    let _=ix.mut_vec_walk_access.put(key,own)
+}
+
+priv fn walk_row(ops:Map<u64,Semantic>,e:heme_b2r_wire.ExprRow,kind:str,intrinsic:str="",operator:str="") -> Option<Semantic> {
+    let found:Option<Semantic>=.None
+    for r in ops.values_view() {
+        if r.start!=e.start || r.end!=e.end || r.kind!=kind || r.intrinsic!=intrinsic || r.operator!=operator {continue}
+        if found is .Some(_) {return .None}
+        found=.Some(r.clone())
+    }
+    found
+}
+
+priv fn walk_temp(ops:Map<u64,Semantic>,temp:Option<u64>) -> Option<Semantic> {
+    if temp is .None {return .None}
+    let found:Option<Semantic>=.None
+    for r in ops.values_view() {
+        if r.result_temp!=temp {continue}
+        if found is .Some(_) || r.status!="exact" {return .None}
+        found=.Some(r.clone())
+    }
+    found
+}
+
+priv fn walk_use(g:NativePlaceGraph,r:Semantic,mode:str,place:u64) -> Option<NativePlaceUse> {
+    if place>=g.place_count || r.arg_uses.len()==0 || r.arg_places[0]!=.Some(place) || r.modes[0]!=mode ||
+       r.arg_temps[0] is .Some(_) || r.arg_locals[0]!=.Some(g.places[place].root_id) || g.places[place].ty!=.Some(r.arg_types[0].clone()) {return .None}
+    let id=r.arg_uses[0] ?? return .None
+    if id>=g.use_count {return .None}
+    let use=g.uses[id]
+    let how=if mode=="view" && r.kind=="read" {"value"}else{mode.clone()}
+    let release=if how=="value" {"copy"}else{"read"}
+    if use.place!=place || use.how!=how || r.operation!=.Some(use.consumer_op) || use.release!=.Some(release.clone()) || r.releases[0]!=release {return .None}
+    .Some(use.clone())
+}
+
+priv fn walk_scalar_read(g:NativePlaceGraph,r:Semantic,e:heme_b2r_wire.ExprRow) -> Option<u64> {
+    if r.start!=e.start || r.end!=e.end || r.kind!="read" || r.ty!="u64" || r.arg_count!=.Some(1u64) {return .None}
+    let place=r.arg_places[0] ?? return .None
+    let use=walk_use(g,r,"view",place) ?? return .None
+    let p=g.places[place]
+    if use.acquire_op!=use.consumer_op || p.root_kind!="local" || p.steps.len()!=0 || g.locals[p.root_id].pres_local is .Some(_) {return .None}
+    let reads=g.transfers.filter(|x| x.kind=="read" && x.op==use.acquire_op)
+    if reads.len()!=1 || reads[0].use_id!=.Some(use.id) || reads[0].result_temp!=r.result_temp || reads[0].expr_id!=r.expr_id {return .None}
+    .Some(place)
+}
+
+priv fn walk_fill(g:NativePlaceGraph,r:Semantic,temp:Option<u64>) -> Option<u64> {
+    if temp is .None || r.kind!="fill" || r.status!="non_value" || r.arg_temps!=[temp] {return .None}
+    let op=r.operation ?? return .None
+    let dest=r.target_place ?? return .None
+    let rows=g.transfers.filter(|x| x.kind=="fill" && x.op==op)
+    if rows.len()!=1 || rows[0].expr_id!=r.expr_id || rows[0].start!=.Some(r.start) || rows[0].end!=.Some(r.end) ||
+       rows[0].source_temp!=temp || rows[0].target_place!=.Some(dest) {return .None}
+    .Some(dest)
+}
+
+priv fn walk_loan(own:NativeOwnership,lender:u64,holder:Option<u64>,point:str) -> Option<NativeOwnershipLoan> {
+    let rows=own.loans.filter(|l| l.starts==point && l.lenders.contains(lender) && l.holder==holder)
+    if rows.len()!=1 || rows[0].kind!="mut" || rows[0].lenders!=[lender] || rows[0].ends.len()!=1 {return .None}
+    .Some(rows[0].clone())
+}
+
+priv fn walk_vec_storage(mut s:State,src:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<u64> {
+    // A projected field gets its type slot from the owning record's
+    // Contract; its caller need not have a direct slot for std.Vec.
+    let anchors=if src.kind=="field" {
+        let base=source_place_plan(mut s,src.children[0],env,depth+1) ?? return .None
+        let owner=s.source.declarations[lookup_type(s,base.ty) ?? return .None]
+        s.semantics.contract_slots.get_cloned(caller_identity(owner.origin_file,full_name(owner))) ?? return .None
+    }else{s.semantics.targets.get_cloned(caller_identity(s.current_file,s.current)) ?? return .None}
+    let matches=anchors.filter(|a| a.name=="std.Vec")
+    if matches.len()!=1 || matches[0].kind!="struct" || matches[0].file!="std/vec.blood" {return .None}
+    let a=matches[0]
+    let h=checked_nominal_header(s.semantics,a.file,a.name,a.start,a.end) ?? return .None
+    if h.start!=a.start || h.end!=a.end || h.kind!="struct" || h.generics.len()!=1 || h.variants.len()!=0 || h.fields.len()!=1 ||
+       h.fields[0].name!="items" || h.fields[0].ty!="buf<T>" {return .None}
+    // The sole field of the checked standard wrapper.
+    .Some(0u64)
+}
+
+priv struct MutWalk {slice:u64,cursor:u64,raw_elem:str,iter:str}
+
+priv fn mut_walk_source(mut s:State,e:heme_b2r_wire.ExprRow,src:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64,
+    g:NativePlaceGraph,ops:Map<u64,Semantic>,own:NativeOwnership) -> Option<MutWalk> {
+    let route=source_place_plan(mut s,src.id,env,depth+1) ?? return .None
+    if !route.ty.starts_with("Vec<") || !writable_plain_binding(env,route.route.root_name) || !route.route.checked_steps.all(|p| p.kind=="field") {return .None}
+    let length=walk_row(ops,e,"intrinsic","buf_len") ?? return .None
+    let slice=walk_row(ops,src,"intrinsic","buf_slice_mut") ?? return .None
+    let splice=walk_row(ops,e,"splice_mut") ?? return .None
+    if slice.status!="exact" || length.status!="exact" || splice.status!="non_value" || slice.arg_count!=.Some(3u64) ||
+       length.arg_count!=.Some(1u64) || splice.arg_count!=.Some(1u64) || length.ty!="u64" ||
+       length.expr_id!=splice.expr_id || !slice.ty.starts_with("[") || !slice.ty.ends_with("]") {return .None}
+    let raw_elem=slice.ty[1..slice.ty.len()-1].clone()
+    if normalized_type(s,"std.Vec<$raw_elem>")!=route.ty || slice.arg_types!=["buf<$raw_elem>","u64","u64"] ||
+       slice.modes!=["mut","view","view"] || slice.arg_places[1] is .Some(_) || slice.arg_places[2] is .Some(_) ||
+       slice.arg_uses[1] is .Some(_) || slice.arg_uses[2] is .Some(_) || slice.arg_temps[2]!=length.result_temp || splice.arg_types!=[slice.ty.clone()] {return .None}
+    let lower=walk_temp(ops,slice.arg_temps[1]) ?? return .None
+    if lower.kind!="literal" || lower.start!=src.start || lower.end!=src.end || lower.ty!="u64" || lower.literal_bits!=.Some(0u64) || lower.expr_id!=slice.expr_id {return .None}
+    let buffer=slice.arg_places[0] ?? return .None
+    if buffer>=g.place_count {return .None}
+    let field=walk_vec_storage(mut s,src,env,depth) ?? return .None
+    let p=g.places[buffer]
+    let steps=route.route.checked_steps.clone()
+    steps.push(NativePlaceStep{kind:"field",index:.Some(field)})
+    if !place_matches_route(g,p,route.route,true,steps) {return .None}
+    let parent=p.up ?? return .None
+    if g.places[parent].ty!=.Some("std.Vec<$raw_elem>") {return .None}
+    let m=walk_use(g,slice,"mut",buffer) ?? return .None
+    let _=walk_use(g,length,"view",buffer) ?? return .None
+    let fill=walk_row(ops,src,"fill") ?? return .None
+    if fill.expr_id!=slice.expr_id || fill.arg_types!=[slice.ty.clone()] {return .None}
+    let saved=walk_fill(g,fill,slice.result_temp) ?? return .None
+    let q=g.places[saved]
+    if q.root_kind!="local" || q.steps.len()!=0 || q.ty!=.Some(slice.ty.clone()) ||
+       g.locals[q.root_id].role!="loop_source" || g.locals[q.root_id].mode!="mut" || g.locals[q.root_id].pres_local is .Some(_) {return .None}
+    let sp=walk_use(g,splice,"mut",saved) ?? return .None
+    if sp.acquire_op!=sp.consumer_op {return .None}
+    let loan=walk_loan(own,buffer,.None,"after:${m.acquire_op}") ?? return .None
+    let kept=walk_loan(own,buffer,.Some(saved),"after:${m.consumer_op}") ?? return .None
+    let born=walk_loan(own,buffer,.Some(saved),"before:${m.consumer_op}") ?? return .None
+    let turn="after:${sp.acquire_op}"
+    let access=walk_loan(own,saved,.None,turn) ?? return .None
+    if kept.ends!=loan.ends || born.ends!=kept.ends || access.ends!=[turn] ||
+       own.drops.filter(|d| d.place==saved && kept.ends.contains(d.at)).len()!=1 {return .None}
+    let bound_test=walk_row(ops,e,"binary","","Lt") ?? return .None
+    if bound_test.ty!="bool" || bound_test.arg_types!=["u64","u64"] || bound_test.expr_id!=splice.expr_id {return .None}
+    let index=walk_temp(ops,bound_test.arg_temps[0]) ?? return .None
+    let end=walk_temp(ops,bound_test.arg_temps[1]) ?? return .None
+    let cursor=walk_scalar_read(g,index,e) ?? return .None
+    let limit=walk_scalar_read(g,end,e) ?? return .None
+    if cursor==limit {return .None}
+    let bounds=[r.clone() for r in ops.values_view() if r.kind=="fill" && r.target_place==.Some(limit)]
+    if bounds.len()!=1 || bounds[0].start!=e.start || bounds[0].end!=e.end || bounds[0].expr_id!=splice.expr_id ||
+       walk_fill(g,bounds[0],length.result_temp)!=.Some(limit) {return .None}
+    let starts=0u64
+    for r in ops.values_view() {
+        if r.kind!="fill" || r.target_place!=.Some(cursor) || r.start!=e.start || r.end!=e.end || r.expr_id!=splice.expr_id {continue}
+        let rhs=walk_temp(ops,r.arg_temps[0]) ?? return .None
+        if rhs.kind=="literal" && rhs.ty=="u64" && rhs.literal_bits==.Some(0u64) && rhs.expr_id==slice.expr_id &&
+           rhs.start==src.start && rhs.end==src.end && walk_fill(g,r,rhs.result_temp)==.Some(cursor) {starts+=1}
+    }
+    if starts!=1 {return .None}
+    let iter=render_source_place(mut s,src.id,env,depth+1) ?? return .None
+    .Some(MutWalk{slice:saved,cursor,raw_elem,iter})
+}
+
+/// Branches and calls may contain control exits or move/borrow the source.
+/// This first storage rule admits only direct scalar operand expressions.
+priv fn mut_walk_scalar_operand(s:State,id:u64,depth:u64) -> bool {
+    if id>=s.source.expressions.len() || depth>64 {return false}
+    let e=s.source.expressions[id]
+    if e.kind=="lit" || e.kind=="path" {return e.children.len()==0}
+    if e.kind=="field" || e.kind=="unary" {return e.children.len()==1 && mut_walk_scalar_operand(s,e.children[0],depth+1)}
+    e.kind=="binary" && e.children.len()==2 && e.children.all(|child| mut_walk_scalar_operand(s,child,depth+1))
+}
+
+priv fn mut_walk_emit(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,depth:u64) -> Option<str> {
+    if e.tail is .Some(_) || e.extra is .Some(_) || e.ty is .Some(_) || s.semantics.active_template!="" {return .None}
+    let pat=s.source.patterns[e.pat ?? return .None].clone()
+    if pat.kind!="name" || pat.children.len()!=0 || pat.fields.len()!=0 {return .None}
+    let name=ident(pat.name) ?? return .None
+    let src=s.source.expressions[e.children[0]].clone()
+    let block=s.source.expressions[e.children[1]].clone()
+    if block.kind!="block" {return .None}
+    let who=s.current.clone();let file=s.current_file.clone();let body="$who#cfg"
+    let own=s.semantics.mut_vec_walk_access.get_cloned(caller_identity(file,who)) ?? return .None
+    let t=s.semantics.place_graphs.get_cloned(place_graph_key(file,who,body,"typed")) ?? return .None
+    let c=s.semantics.place_graphs.get_cloned(place_graph_key(file,who,body,"checked")) ?? return .None
+    let typed=local_loan_ops(s.semantics,t) ?? return .None
+    let ops=local_loan_ops(s.semantics,c) ?? return .None
+    for i in 0..c.op_count {
+        let a=typed.get_view(i) ?? return .None
+        let b=ops.get_view(i) ?? return .None
+        if !local_loan_same_op(a,b) || a.traps!=b.traps {return .None}
+    }
+    let walk=mut_walk_source(mut s,e,src,env,depth,c,ops,own) ?? return .None
+    let binders=c.locals.filter(|l| l.name==.Some(pat.name.clone()))
+    if binders.len()!=1 || binders[0].ty!=.Some(walk.raw_elem.clone()) || binders[0].pres_local is .None || binders[0].role!="user" {return .None}
+    let elem=normalized_type(s,walk.raw_elem)
+    let local=env.clone()
+    local.push(Binding{name:pat.name.clone(),ty:elem,mode:"mutref"})
+    let writes=block.children.clone()
+    if block.tail is .Some(tail) {writes.push(tail)}
+    if writes.len()==0 {return .None}
+    let code=""
+    for w in writes {
+        let stmt=s.source.expressions[w].clone()
+        if stmt.kind!="assign" || stmt.children.len()!=2 {return .None}
+        let lhs=s.source.expressions[stmt.children[0]].clone()
+        let rhs=s.source.expressions[stmt.children[1]].clone()
+        if !mut_walk_scalar_operand(s,rhs.id,0) || mentions_name_after(s,pat.name,rhs.start,rhs.end) {return .None}
+        let plan=source_place_plan(mut s,lhs.id,local,depth+1) ?? return .None
+        if plan.route.root_name!=pat.name || !plan.route.checked_steps.all(|step| step.kind=="field") || !copy_ty(s,plan.ty) {return .None}
+        let f=walk_row(ops,stmt,"fill") ?? return .None
+        if f.arg_count!=.Some(1u64) {return .None}
+        let value=walk_temp(ops,f.arg_temps[0]) ?? return .None
+        if value.start!=rhs.start || value.end!=rhs.end || normalized_type(s,value.ty)!=plan.ty || f.arg_types!=[value.ty.clone()] {return .None}
+        let dest=walk_fill(c,f,value.result_temp) ?? return .None
+        let p=c.places[dest]
+        if p.root_kind!="local" || p.root_id!=c.places[walk.slice].root_id || p.ty!=.Some(value.ty.clone()) ||
+           p.steps.len()!=plan.route.checked_steps.len()+1 || p.steps[0].kind!="element" {return .None}
+        let step=walk_temp(ops,p.steps[0].index_temp) ?? return .None
+        if walk_scalar_read(c,step,e)!=.Some(walk.cursor) {return .None}
+        for i in 0..plan.route.checked_steps.len() {
+            if !same_place_step(p.steps[i+1],plan.route.checked_steps[i],false) {return .None}
+        }
+        let out=render_source_place(mut s,lhs.id,local,depth+1) ?? return .None
+        let input=expr(mut s,rhs.id,env,plan.ty,depth+1) ?? return .None
+        code.push("$out = $input;\n")
+    }
+    .Some("for $name in (${walk.iter}).iter_mut() {\n$code}")
+}
