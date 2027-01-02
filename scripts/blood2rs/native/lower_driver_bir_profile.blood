@@ -1,0 +1,9 @@
+/// Generated Cargo workspaces are one-shot exports of a closed BIR program.
+namespace heme_b2r_native;
+
+priv fn convert_bir_cargo_profiles() -> str {
+    // Use cold builds by default. Provenance is carried by generated comments
+    // and checked Blood diagnostics, independently of Rust DWARF and its cache.
+    // Keep Cargo's dev checks and production optimization levels unchanged.
+    "\n[profile.dev]\ndebug = 0\nincremental = false\ncodegen-units = 64\n\n[profile.release]\ncodegen-units = 64\n"
+}

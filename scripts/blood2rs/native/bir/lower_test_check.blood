@@ -1,0 +1,105 @@
+/// Native test assertions keep the checked operand provenance and diagnostic arm.
+namespace blood.drive;
+
+priv struct RustBirTestCheckScan { row: u64, scan: compiler.CheckScan }
+
+priv fn rust_bir_check_scan(mut work: RustBirWork, c: RustBirPlaceCtx, at: compiler.InstPosition) -> compiler.CheckState fails { HostRefusal } {
+    if !(work.test_check_scan is .Some(cache) && cache.row == c.u.row) {
+        let blocks = Set.new<u32>()
+        for b in c.f.blocks {
+            if !blocks.insert(b.id) { fail HostRefusal { text: "${c.site}: duplicate BIR test check block ${b.id}" } }
+        }
+        let rows = compiler.body_ops(c.f)
+        work.test_check_scan = .Some(RustBirTestCheckScan { row: c.u.row, scan: compiler.scan_checks_rows(c.f, rows) })
+    }
+    let .Some(cache) = work.test_check_scan else { fail HostRefusal { text: "${c.site}: missing BIR test check scan" } }
+    cache.scan.lookup_at(at.block, at.index) ?? fail HostRefusal { text: "${c.site}: unclassified BIR test check" }
+}
+
+priv fn rust_bir_check_reg_type(c: RustBirPlaceCtx, reg: u32) -> u32 fails { HostRefusal } {
+    if reg.to_u64() >= c.f.reg_types.len() { fail HostRefusal { text: "${c.site}: missing BIR test check register $reg" } }
+    let ty = c.f.reg_types[reg.to_u64()]
+    if ty.to_u64() >= c.types.len() { fail HostRefusal { text: "${c.site}: missing BIR test check type $ty for register $reg" } }
+    ty
+}
+
+priv fn rust_bir_check_is_text(c: RustBirPlaceCtx, ty: u32) -> bool fails { HostRefusal } {
+    if ty.to_u64() >= c.types.len() { fail HostRefusal { text: "${c.site}: missing BIR test check operand type $ty" } }
+    if c.types[ty.to_u64()] is .Str { return true }
+    if c.types[ty.to_u64()] is .View { elem } {
+        if elem.to_u64() >= c.types.len() { fail HostRefusal { text: "${c.site}: missing BIR test check view element type $elem" } }
+        return c.types[elem.to_u64()] is .Str
+    }
+    false
+}
+
+priv fn rust_bir_check_operand(c: RustBirPlaceCtx, reg: u32, comparison_ty: u32) -> str fails { HostRefusal } {
+    let ty = rust_bir_check_reg_type(c, reg)?
+    if rust_bir_check_is_text(c, comparison_ty)? {
+        // StrEq can compare an owned string with a wide view. The native
+        // check selects text mode from the scan, then reads each actual ABI.
+        if !rust_bir_check_is_text(c, ty)? { fail HostRefusal { text: "${c.site}: BIR test check text operand $reg disagrees with the comparison" } }
+        return "rt::test_check::Operand::Text(${rust_bir_text_reg(c, reg)?})"
+    }
+    if ty != comparison_ty { fail HostRefusal { text: "${c.site}: BIR test check operand $reg disagrees with comparison type $comparison_ty" } }
+    let value = rust_bir_reg(reg)
+    match c.types[ty.to_u64()] {
+        .Bool => "rt::test_check::Operand::Bool($value)"
+        .Scalar { scalar } => match scalar {
+            .I8 | .I16 | .I32 | .I64 => "rt::test_check::Operand::Signed($value as i64)"
+            .U8 | .U16 | .U32 | .U64 => "rt::test_check::Operand::Unsigned($value as u64)"
+            .F16 => "rt::test_check::Operand::NarrowFloat(rt::numeric::half_extend($value))"
+            .F32 => "rt::test_check::Operand::NarrowFloat($value as f64)"
+            .F64 => "rt::test_check::Operand::WideFloat($value)"
+        }
+        _ => "rt::test_check::Operand::Opaque"
+    }
+}
+
+priv fn rust_bir_check_site(c: RustBirPlaceCtx, origin: Option<u32>, fallback: str) -> str {
+    match rust_bir_trap_location(c.u, origin) {
+        .Some(loc) => "rt::test_check::Site::Location(${rust_bir_quote(loc)})"
+        .None => "rt::test_check::Site::Number($fallback)"
+    }
+}
+
+priv fn rust_bir_test_check_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, inst: compiler.BirInst, at: compiler.InstPosition) -> bool fails { HostRefusal } {
+    let .TestCheck { site, ok } = inst.op else { return false }
+    let target = compiler.target_from_triple(prog.target) ?? fail HostRefusal { text: "${c.site}: unrecognized BIR test check target ${prog.target}" }
+    if !compiler.target_is_darwin(target) && compiler.target_os_tag(target) != 0u8 {
+        fail HostRefusal { text: "${c.site}: BIR test check requires the POSIX diagnostic ABI" }
+    }
+    if c.u.row >= prog.units.len() { fail HostRefusal { text: "${c.site}: missing linked BIR test check unit" } }
+    let unit = prog.units[c.u.row].unit
+    if unit.symbol is .Some(sym) && compiler.symbol_hash(sym) == compiler.TEST_SKIP_SYM {
+        fail HostRefusal { text: "${c.site}: std.rt.test_skip requires the native test skip hook" }
+    }
+    let bi = rust_bir_ownership_block(c.f, at, c.site)?
+    let indexed = c.f.blocks[bi].insts[at.index]
+    if indexed.origin != inst.origin || !(indexed.op is .TestCheck { site: s, ok: k } && s == site && k == ok) {
+        fail HostRefusal { text: "${c.site}: contradictory BIR test check position" }
+    }
+    if !(c.types[rust_bir_check_reg_type(c, ok)?.to_u64()] is .Bool)
+        || !(c.types[rust_bir_check_reg_type(c, site)?.to_u64()] is .Scalar { scalar: .U64 })
+    {
+        fail HostRefusal { text: "${c.site}: BIR test check requires bool condition and u64 site registers" }
+    }
+    let state = rust_bir_check_scan(mut work, c, at)?
+    let owner = rust_bir_quote(c.u.blame)
+    let failure = match state {
+        .Full { arm } => {
+            if !compiler.is_comparison(arm.op) { fail HostRefusal { text: "${c.site}: invalid BIR test check comparison" } }
+            let left = rust_bir_check_operand(c, arm.l, arm.ty)?
+            let right = rust_bir_check_operand(c, arm.r, arm.ty)?
+            let relation = rust_bir_quote(compiler.check_comparison(arm.op))
+            let loc = rust_bir_check_site(c, inst.origin, "${arm.site}u64")
+            "rt::test_check::fail_comparison($owner, $loc, $left, $relation, $right)"
+        }
+        .Miss => "rt::test_check::fail_site($owner, ${rust_bir_check_site(c, inst.origin, rust_bir_reg(site))})"
+        .Prop => "rt::test_check::fail_dispatch(${rust_bir_reg(site)})"
+    }
+    // Operands are only read on the failing edge, after the native scan has
+    // excluded comparisons whose diagnostic operands may have been dropped.
+    out.push("            if !${rust_bir_reg(ok)} { $failure; }\n")
+    true
+}

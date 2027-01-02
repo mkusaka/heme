@@ -23,6 +23,12 @@ if [[ $mode == fragment ]]; then
     linked=$("${JQ:-jq}" -er '.linked_ready | numbers' "$out/coverage.json")
     shopt -s nullglob
     sources=("$out/fragment.rs" "$out"/fragment.rs.unit_*.rs)
+    if ! diff -u \
+        <(awk -F '"' '/^#\[path = "fragment\.rs\.unit_[0-9]+\.rs"\]$/ { print $2 }' "$out/fragment.rs" | LC_ALL=C sort) \
+        <(for source in "$out"/fragment.rs.unit_*.rs; do printf '%s\n' "${source##*/}"; done | LC_ALL=C sort); then
+        printf '%s: fragment module declarations differ from emitted shards\n' "$out" >&2
+        exit 1
+    fi
     bodies=$(awk '
         /^pub\(crate\) fn f_[0-9]+_/ {
             split($3, name, "_")

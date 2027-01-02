@@ -10,6 +10,17 @@ Wide native_roundtrip(Pair p, Wide w) {
     return native_blood_record(p, w);
 }
 
+/* SysV x86-64 gives this record separate SSE and integer ABI classes. */
+typedef struct { double value; uint64_t word; } Mixed;
+extern Mixed native_blood_mixed(Mixed input);
+
+Mixed native_roundtrip_mixed(Mixed input) {
+    Mixed result = native_blood_mixed(input);
+    result.value -= 0.5;
+    result.word ^= 6;
+    return result;
+}
+
 typedef struct { uint8_t valid, byte; } ReadOnly;
 extern uint64_t native_blood_readonly(const ReadOnly *left, const ReadOnly *right);
 

@@ -1,0 +1,46 @@
+namespace probe;
+
+priv fn seed() -> buf<u16> {
+    let out = std.buf.new<u16>()
+    out.push(0x0102u16)
+    out.push(0x0304u16)
+    out.push(0x0506u16)
+    out.push(0x0708u16)
+    out
+}
+
+const ORIGINAL: buf<u16> = seed()
+
+@inline(never)
+fn copy(mut dst: buf<u16>, at: u64, from: u64, count: u64) {
+    std.buf.copy_within(mut dst, at, from, count)
+}
+
+@inline(never)
+fn extend(mut dst: buf<u16>, src: [u16], at: u64, count: u64) {
+    std.buf.copy_from_slice(mut dst, at, src, 0, count)
+}
+
+pub fn main() -> u8 {
+    let shared = ORIGINAL
+    let before = std.perf.heap_allocs()
+    copy(mut shared, 4, 4, 0)
+    if std.perf.heap_allocs() != before { return 1 }
+    copy(mut shared, 1, 0, 3)
+    if std.perf.heap_allocs() != before + 1 { return 2 }
+    if shared[0] != 0x0102u16 || shared[1] != 0x0102u16 || shared[2] != 0x0304u16 || shared[3] != 0x0506u16 { return 3 }
+    copy(mut shared, 0, 1, 3)
+    if shared[0] != 0x0102u16 || shared[1] != 0x0304u16 || shared[2] != 0x0506u16 || shared[3] != 0x0506u16 { return 4 }
+    if ORIGINAL[3] != 0x0708u16 || std.perf.heap_allocs() != before + 1 { return 5 }
+
+    let heap = std.buf.filled<u16>(8, 0xabcdu16)
+    std.buf.truncate(mut heap, 2)
+    let src: [u16; 3] = [0x1234u16, 0x5678u16, 0x9abcu16]
+    let before_extend = std.perf.heap_allocs()
+    extend(mut heap, src[0..3], 2, 3)
+    if heap.len() != 5 || heap[1] != 0xabcdu16 || heap[2] != 0x1234u16 || heap[4] != 0x9abcu16 { return 6 }
+    copy(mut heap, 3, 1, 4)
+    if heap.len() != 7 || heap[3] != 0xabcdu16 || heap[4] != 0x1234u16 || heap[6] != 0x9abcu16 { return 7 }
+    if std.perf.heap_allocs() != before_extend { return 8 }
+    86
+}

@@ -1,0 +1,19 @@
+namespace probe;
+
+enum Chain { End, Wide { words: [u64; 4], tail: Chain } }
+
+@inline(never)
+fn copy_limited(source: Chain) -> Chain {
+    clone_one(source)
+}
+
+@inline(never)
+@budget(max_heap_allocs: 0, runtime: true)
+fn clone_one(source: Chain) -> Chain { source.clone() }
+
+pub fn main() -> u8 {
+    let tail: Chain = .End
+    let word = (7u64).black_box()
+    let source: Chain = .Wide { words: [word; 4], tail: move tail }
+    match copy_limited(source) { .End => 1u8, .Wide { words, tail: _ } => words[0u64].to_u8() }
+}

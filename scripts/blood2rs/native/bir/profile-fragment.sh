@@ -56,7 +56,10 @@ for setting in "$@"; do
         printf '%s: rustc failed; see %s\n' "$label" "$log" >&2
         exit 1
     fi
-    [[ -s $archive ]]
+    if [[ ! -f $archive || ! -s $archive ]]; then
+        printf '%s: rustc did not produce a nonempty fragment archive\n' "$label" >&2
+        exit 1
+    fi
     fragment_receipt > "$out/$label.inputs.sha256"
     if ! cmp -s "$out/inputs.sha256" "$out/$label.inputs.sha256"; then
         printf '%s: fragment source or runtime changed during rustc; see %s\n' "$label" "$out" >&2
