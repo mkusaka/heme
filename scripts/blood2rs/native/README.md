@@ -183,6 +183,15 @@ python3 ../target.py --source SWITCHBLADE --target ../targets/switchblade-pose.j
 /tmp/blood2rs-native --manifest NEW_STAGE/native/manifest.json out.rs ui.motion.finite_pose
 ```
 
+The prepared r3b facts exporter can be extended with
+`compiler/build_deep_type_facts_reader.sh BLOOD PREPARED_R3B_SRC NEW_OUT`.
+This optional reader follows longer resolved signature slot paths when
+spelling typed and checked facts. It still reports an absent spelling if
+any hop cannot be resolved. Re-export the manifest with the same reader
+binary for every facts report; do not substitute guessed type arguments.
+`tests/deep_type_facts.sh` compares the original and extended readers on
+a cross-file type dependency chain.
+
 For incremental coverage, ask the same native emitter to audit a checked
 manifest without writing a Rust file. Specify roots or omit them to attempt
 all parsed declarations in that manifest:

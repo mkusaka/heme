@@ -1,0 +1,82 @@
+--- a/compiler/drive/facts_report.blood
++++ b/compiler/drive/facts_report.blood
+@@ -115,6 +115,21 @@
+     FactBody { caller: caller.clone(), loans, drops }
+ }
+
++/// Resolve every hop to an actual definition. Long paths arise when a
++/// nominal type is reached through a chain of imported signatures.
++priv fn facts_deep_type_name(mut cs: blood.query.QuerySession, mut cache: QueryDiagNameCache,
++                            own: [QuerySlotTarget], slot: blood.SlotPath) -> Option<str> needs { std.sys.Fs } {
++    if slot.forwarded || slot.slots.len() < 2 || slot.slots.len() > 64 || slot.slots[0].to_u64() >= own.len() { return .None }
++    let QuerySlotTarget.Follow(dep) = own[slot.slots[0].to_u64()] else { return .None }
++    let current = dep
++    for i in 1..slot.slots.len() {
++        let QuerySlotTarget.Follow(next) = query_callee_slot_target_at(mut cs, mut cache, current, slot.slots[i].to_u64()) else { return .None }
++        current = next
++    }
++    let name = query_binding_name(mut cs, mut cache, current)
++    if name == "" { .None } else { .Some(name) }
++}
++
+ priv fn facts_names(
+     mut cs: blood.query.QuerySession,
+     mut cache: QueryDiagNameCache,
+@@ -131,12 +146,20 @@
+     let pres = blood.Presentation { name: owner.clone(), docs: "", locals: [], slots: names, type_params: type_params.clone() }
+     let deep = Map.new<u64, str>()
+     let tried = Set.new<u64>()
++    let long_tried = Set.new<str>()
++    let deep_types = Map.new<str, str>()
+     for node in types.nodes {
+-        if node is .Named { slot, .. } {
++        let slot = match node { .Named { slot, .. } | .Variant { slot, .. } => slot, _ => continue }
++        if slot.slots.len() <= 1 || blood.drive_core.slot_key(slot) is .Some(_) {
+             query_record_deep_slot(mut cs, mut cache, own.view_of(), [], slot, mut tried, mut deep)
++        } else if !slot.forwarded && slot.slots.len() <= 64 {
++            let key = blood.drive_core.facts_slot_path_key(slot)
++            if long_tried.insert(key.clone()) && facts_deep_type_name(mut cs, mut cache, own.view_of(), slot) is .Some(name) {
++                let _ = deep_types.insert(key, name)
++            }
+         }
+     }
+-    blood.drive_core.SlotNames { pres: .Some(pres), deep }
++    blood.drive_core.SlotNames { pres: .Some(pres), deep, deep_types }
+ }
+
+ priv fn facts_arg(
+--- a/compiler/drive_core/spell_ty.blood
++++ b/compiler/drive_core/spell_ty.blood
+@@ -14,6 +14,7 @@
+     pres: Option<blood.Presentation>
+     deep: Map<u64, str>
+     origins: Map<blood.NominalOrigin, str> = Map.new<blood.NominalOrigin, str>()
++    deep_types: Map<str, str> = Map.new<str, str>()
+ }
+
+ pub fn slot_names_of(pres: Option<blood.Presentation>) -> SlotNames { SlotNames { pres: pres.clone(), deep: Map.new<u64, str>(), origins: Map.new<blood.NominalOrigin, str>() } }
+@@ -312,6 +313,12 @@
+         if !spell_push(mut state, ")") { return false }
+     }
+     if forwards_fails { spell_push(mut state, " fails E") } else { true }
++}
++
++pub fn facts_slot_path_key(slot: blood.SlotPath) -> str {
++    let key = ""
++    for hop in slot.slots { key.push("$hop:") }
++    key
+ }
+
+ /// The written name a slot path points at: the definition itself, one of its own slots, or a slot
+@@ -328,7 +335,10 @@
+         if slot.forwarded { return Option<str>.None }
+         return names.deep.lookup(extra_slot_key(slot.slots[0]))
+     }
+-    match slot_key(slot) { .Some(k) => names.deep.lookup(k), .None => Option<str>.None }
++    match slot_key(slot) {
++        .Some(k) => names.deep.lookup(k),
++        .None => if slot.forwarded { .None } else { names.deep_types.lookup(facts_slot_path_key(slot)) }
++    }
+ }
+ /// The presentation name of type parameter `index`, or the canonical fallback `T<index>`
+ /// (matching `param_word`'s fallback in print).
