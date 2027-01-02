@@ -30,6 +30,6 @@ priv fn rust_bir_job_run_inst(mut out: str, prog: blood.query.ClosedBundle, c: R
     if !(c.types[code_ty.to_u64()] is .Scalar { scalar: .U64 } && c.types[env_ty.to_u64()] is .Scalar { scalar: .U64 }) {
         fail HostRefusal { text: "$site: contradictory BIR scheduler job operands" }
     }
-    out.push("            r$dst.ptr().write({ let code = $code; let env = $env; let mark = rt::memory::state::TlsWord::ArenaWatermark.get(); rt::calls::invoke_packet(code, env); rt::memory::arena::drops::restore(mark); });\n")
+    out.push("            r$dst.ptr().write(rt::calls::run_program_job($code, $env));\n")
     true
 }

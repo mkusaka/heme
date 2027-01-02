@@ -48,6 +48,19 @@ pub fn invoke_packet(code: u64, env: u64) {
     thunk(task.env);
 }
 
+/// Run a native Program job and restore its arena. The no-drop fast path
+/// restores just the watermark, as the native runtime does.
+pub fn run_program_job(code: u64, env: u64) {
+    use crate::memory::{arena::drops, state::TlsWord};
+    let watermark = TlsWord::ArenaWatermark.get();
+    invoke_packet(code, env);
+    if TlsWord::ArenaDrops.get() == 0 {
+        TlsWord::ArenaWatermark.set(watermark);
+    } else {
+        drops::restore(watermark);
+    }
+}
+
 /// Initialize the native task packet frame and return its payload address.
 /// The native pool obtains the payload size from the word immediately before it.
 /// `payload_at` and `size` come from the target's checked task-packet plan; callers
@@ -146,6 +159,56 @@ mod tests {
         let [code, env, _] = task.job_parts();
         invoke_packet(code, env);
         assert_eq!(payload.project::<u8>(0).read(), 11);
+    }
+
+    #[test]
+    fn program_job_restores_empty_and_nonempty_arena_drop_chains() {
+        use crate::memory::{arena::drops, state::TlsWord};
+        use core::cell::Cell;
+
+        std::thread_local! { static DROPPED: Cell<u64> = const { Cell::new(0) }; }
+
+        #[derive(Clone, Copy)]
+        struct Capture {
+            node: P<[u64; 5]>,
+            data: P<u8>,
+        }
+
+        fn count_drop(_: P<u8>, count: u64) {
+            DROPPED.set(DROPPED.get() + count);
+        }
+
+        fn job(env: *mut ()) {
+            TlsWord::ArenaWatermark.set(256);
+            if !env.is_null() {
+                let capture = P::from_raw(env.cast::<Capture>()).read();
+                drops::link_drop(capture.node.expose_address(), 128, capture.data, 2, count_drop);
+            }
+        }
+
+        let code = (job as *const ()).expose_provenance() as u64;
+        assert_eq!(TlsWord::ArenaDrops.get(), 0);
+        TlsWord::ArenaWatermark.set(64);
+        run_program_job(code, 0);
+        assert_eq!(TlsWord::ArenaWatermark.get(), 64);
+        assert_eq!(TlsWord::ArenaDrops.get(), 0);
+        assert_eq!(DROPPED.get(), 0);
+
+        let data = Slot::with([1u8, 2]);
+        let outer = Slot::<[u64; 5]>::uninit();
+        let inner = Slot::<[u64; 5]>::uninit();
+        let outer_word = outer.ptr().expose_address();
+        drops::link_drop(outer_word, 16, data.ptr().project(0), 1, count_drop);
+        let capture = Slot::with(Capture {
+            node: inner.ptr(),
+            data: data.ptr().project(0),
+        });
+        run_program_job(code, capture.ptr().expose_address());
+        assert_eq!(TlsWord::ArenaWatermark.get(), 64);
+        assert_eq!(TlsWord::ArenaDrops.get(), outer_word);
+        assert_eq!(DROPPED.get(), 2);
+        drops::restore(0);
+        assert_eq!(DROPPED.get(), 3);
     }
 
     #[test]
