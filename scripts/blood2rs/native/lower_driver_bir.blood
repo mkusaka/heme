@@ -3,7 +3,7 @@
 namespace heme_b2r_native
 
 @derive(std.Json)
-priv struct ConvertBirReceipt {path:str,entry:str,emitted:u64,closed:u64,mode:str}
+priv struct ConvertBirReceipt {path:str,entry:str,emitted:u64,closed:u64,mode:str,view_clones:u64}
 @derive(std.Json)
 priv struct ConvertBirNative {linker:str,args:Vec<str>}
 
@@ -79,6 +79,7 @@ priv fn convert_bir_native_cargo(out:str,workspace:str,manifest:ConvertBirNative
         else if arg.starts_with("-L$out/") {arguments.push("search\t${arg[out.len()+3u64..arg.len()]}\n")}
         else {arguments.push("arg\t$arg\n")}
     }
+    let cargo_linker=""
     if manifest.linker!="" {
         let requested=manifest.linker.clone()
         let linker=if requested.starts_with("/") {requested.clone()}else if requested.contains("/") {std.path.join(workspace,requested)}else{
@@ -91,11 +92,19 @@ priv fn convert_bir_native_cargo(out:str,workspace:str,manifest:ConvertBirNative
         }
         convert_bir_dir("$out/.cargo")?
         convert_bir_write("$out/.cargo/config.toml","[target.'cfg(all())']\nlinker = ${std.json.encode(linker)}\n")?
+        cargo_linker=linker.clone()
     }
+    convert_bir_write("$out/native-linker.txt",cargo_linker)?
     convert_bir_write("$out/native-link.txt",arguments)?
     let build="#![forbid(unsafe_code)]
 fn main() {
     println!(\"cargo::rerun-if-changed=native-link.txt\");
+    println!(\"cargo::rerun-if-changed=native-linker.txt\");
+    println!(\"cargo::rerun-if-env-changed=RUSTC_LINKER\");
+    let linker = include_str!(\"native-linker.txt\");
+    if !linker.is_empty() {
+        assert_eq!(std::env::var(\"RUSTC_LINKER\").as_deref(), Ok(linker), \"Cargo must use the compiler-selected native linker; build from the export directory without a linker override\");
+    }
     let root = std::env::var(\"CARGO_MANIFEST_DIR\").expect(\"Cargo project directory\");
     assert!(!root.contains(['\\r', '\\n']), \"Cargo cannot transport this project path to the linker\");
     for line in include_str!(\"native-link.txt\").lines() {
@@ -149,7 +158,7 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     let response=convert_bir_step(compiler,root,["build","--offline","--emit-ir","--json","--db","$stage/db","-o",main_path.clone(),options.entry.clone()],.Some(env))?
     if workspace_digest(root)!=.Some(before) {fail convert_fault("compiler changed staged Blood sources or the package lock")}
     let report=(try std.json.decode<ConvertBirReceipt>(response)).ok() ?? fail convert_fault("missing Rust emission receipt; use the patched Blood compiler")
-    if report.path!=main_path || report.entry=="" || report.mode!="1" || report.emitted==0u64 || report.emitted>report.closed {
+    if report.path!=main_path || report.entry=="" || report.mode!="1" || report.emitted==0u64 || report.emitted>report.closed || report.view_clones!=0u64 {
         fail convert_fault("contradictory Rust emission receipt: $response")
     }
     let emitted=std.sys.Fs.lstat(main_path) ?? fail convert_fault("missing emitted Rust crate root: $main_path")
@@ -173,6 +182,6 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
         if !(stat.kind is .File) || stat.len==0u64 || (stat.mode & 73u16)==0u16 {fail convert_fault("invalid Cargo host executable: $binary")}
         std.sys.Stdio.eprintln("built $binary")
     }
-    std.sys.Stdio.eprintln("converted ${report.entry} (${report.emitted}/${report.closed} emitted/closed units; 0 view clones) to $out")
+    std.sys.Stdio.eprintln("converted ${report.entry} (${report.emitted}/${report.closed} emitted/closed units; ${report.view_clones} view clones) to $out")
     0u8
 }

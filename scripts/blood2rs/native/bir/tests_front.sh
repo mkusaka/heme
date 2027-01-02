@@ -54,6 +54,23 @@ diff -u "$work/ref.out" "$work/rebuild.out"
 diff -u "$work/ref.err" "$work/rebuild.err"
 [[ $rebuild_rc == "$ref_rc" ]]
 
+cargo=${CARGO:-cargo}
+linker=$(<"$work/relocated cargo/native-linker.txt")
+[[ -n $linker ]]
+mkdir "$work/other-linker"
+# Keep the basename: multicall system linker shims dispatch by argv[0].
+alias="$work/other-linker/${linker##*/}"
+ln -s "$linker" "$alias"
+host=$("$cargo" -vV | awk '/^host: / {print $2}' | tr '[:lower:]-' '[:upper:]_')
+if (
+    cd "$work/relocated cargo"
+    bir_step env "CARGO_TARGET_${host}_LINKER=$alias" "$cargo" build --offline --target-dir "$work/override-target"
+) > "$work/override.log" 2>&1; then
+    echo 'expected refusal: native linker differs from compiler receipt' >&2
+    exit 1
+fi
+grep -F 'Cargo must use the compiler-selected native linker' "$work/override.log"
+
 if "$front" convert "$project" --entry no_such_entry.main --out "$work/unknown" --build > "$work/unknown.log" 2>&1; then
     echo 'expected refusal: nonexistent compiler entry' >&2
     exit 1
