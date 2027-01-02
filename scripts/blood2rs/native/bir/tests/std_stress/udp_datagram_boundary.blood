@@ -1,0 +1,26 @@
+namespace probe;
+
+fn exchange() -> u8 needs { std.sys.Net } fails { std.sys.IoError } {
+    let a = std.sys.bind_udp(std.sys.SocketAddr.localhost(0u16))?
+    defer std.sys.Net.close_quiet(move a)
+    let b = std.sys.bind_udp(std.sys.SocketAddr.localhost(0u16))?
+    defer std.sys.Net.close_quiet(move b)
+    let port_a = std.sys.Net.local_port(a)?
+    let port_b = std.sys.Net.local_port(b)?
+    let addr_a = std.sys.SocketAddr.localhost(port_a)
+    let addr_b = std.sys.SocketAddr.localhost(port_b)
+    if port_a == 0u16 || port_b == 0u16 || port_a == port_b { return 2u8 }
+
+    let got = std.bytes.Bytes.with_capacity(16)
+    if std.sys.Net.send_to(a, addr_b, b"")? != 0u64 { return 3u8 }
+    let empty = std.sys.Net.recv_from(b, mut got, 8u64)?
+    if empty.len != 0u64 || !empty.addr.eq(addr_a) || got.len() != 0u64 { return 4u8 }
+    if std.sys.Net.send_to(a, addr_b, b"ab\x00cd")? != 5u64 { return 5u8 }
+    let payload = std.sys.Net.recv_from(b, mut got, 8u64)?
+    if payload.len != 5u64 || !payload.addr.eq(addr_a) || got.byte(2u64) != 0u8 || got.byte(4u64) != 100u8 { return 6u8 }
+    52u8
+}
+
+pub fn main() -> u8 needs { std.sys.Net } {
+    exchange() ?? return 1u8
+}

@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Compare ordinary, named-failure, and refused report-mode test selections.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+source "$here/steps.sh"
+if (( $# != 4 )); then
+    echo 'usage: tests_report.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH' >&2
+    exit 2
+fi
+blood=$(realpath "$1"); bir=$(realpath "$2"); std=$(realpath "$3")
+mkdir "$4"
+work=$(realpath "$4")
+mkdir -p "$work/work/src" "$work/tmp" "$work/cache" "$work/packages" "$work/objects"
+export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/packages" BLOOD_OBJ_CACHE="$work/objects" TMPDIR="$work/tmp"
+export BLOOD_BACKTRACE=0 BLOOD_STD_STORE=0
+unset BLOOD_RT_NOCACHE BLOOD_NO_VERDICT_CACHE BLOOD_TEST_COHORT BLOOD_B2R_TEST_AUDIT_DIR BLOOD_B2R_TEST_BUILD
+cd "$work/work"
+git init -q
+printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
+printf 'Package { name: "probe" }\n' > package.blood
+cp -Rc "$std" ./std 2>/dev/null || cp -R "$std" ./std
+cp "$here"/tests/report/*_tests.blood src/
+shasum -a 256 src/*_tests.blood > "$work/source.sha256"
+jq=${JQ:-jq}
+run_report() {
+    local mode=$1 expected=$2 label=$3 exe=$4 file=$5 rc=0 builder= backend=llvm
+    shift 5
+    if [[ $mode == rust ]]; then builder="$here/build-test-report.sh"; fi
+    if [[ $mode == bad-builder ]]; then builder="$work/refuse-build"; backend=; fi
+    bir_step env BLOOD_DEV_BACKEND="$backend" BLOOD_B2R_TEST_BUILD="$builder" \
+        "$exe" --json --db "$work/db" test --offline --timeout 30 "$file" "$@" \
+        > "$work/$label.json" 2> "$work/$label.stderr" || rc=$?
+    if [[ $rc != "$expected" || -s $work/$label.stderr ]]; then
+        printf '%s: expected status %s and empty driver stderr, got %s; see %s\n' "$label" "$expected" "$rc" "$work" >&2
+        return 1
+    fi
+}
+projection() {
+    "$jq" -esS --argjson expected "$2" --argjson failures "$3" '
+        select(length == 1) | .[0] | select(
+            .picked == $expected and .executed == $expected and .cached == 0 and .refused == 0 and
+            .failed == $failures and .passed == ($expected - $failures) and .skipped == 0 and
+            .picked == (.choices | length) and .picked == ([.choices[].id] | unique | length) and
+            all(.choices[]; .limit_ms == 30000 and .engine == "native" and
+                .observation.ran == 1 and .cached == false and .refusal == "")) |
+        {target, scope, requested_engine, release, guard, sanitizer, ok, exit_code,
+            picked, executed, passed, failed, skipped, refused, cached,
+            choices: (.choices | sort_by(.id, .name, .path))}
+    ' "$work/$1.json" > "$work/$1.verdict.json"
+}
+native_cache() (
+    cd "$work/db"
+    find k2-runs k2-verdicts -type f ! -name '*.lock' -print | LC_ALL=C sort |
+        while IFS= read -r path; do shasum -a 256 "$path"; done
+)
+plain=src/plain_tests.blood
+fallible=src/fallible_tests.blood
+run_report native 0 native-pass "$blood" "$plain"
+run_report native 0 native-recall "$blood" "$plain"
+"$jq" -e '.picked == 2 and .cached == 2 and .executed == 0' "$work/native-recall.json" >/dev/null
+native_cache > "$work/native-cache-before.sha256"
+[[ -s $work/native-cache-before.sha256 ]]
+run_report rust 0 rust-pass "$bir" "$plain"
+native_cache > "$work/native-cache-after.sha256"
+diff -u "$work/native-cache-before.sha256" "$work/native-cache-after.sha256"
+projection native-pass 2 0
+projection rust-pass 2 0
+diff -u "$work/native-pass.verdict.json" "$work/rust-pass.verdict.json"
+run_report native 1 native-fail "$blood" "$fallible"
+run_report rust 1 rust-fail "$bir" "$fallible"
+projection native-fail 1 1
+projection rust-fail 1 1
+diff -u "$work/native-fail.verdict.json" "$work/rust-fail.verdict.json"
+"$jq" -e 'all(.choices[]; .observation.stop == "Failed" and
+    (.observation.detail | contains("test probe.report returns a typed failure returned error probe.ReportRejected (tag 1)")))' "$work/rust-fail.json" >/dev/null
+printf '#!/bin/sh\necho intentional-report-build-refusal >&2\nexit 42\n' > "$work/refuse-build"
+chmod +x "$work/refuse-build"
+native_cache > "$work/native-cache-before-refusal.sha256"
+run_report bad-builder 2 rust-refusal "$bir" "$plain"
+native_cache > "$work/native-cache-after-refusal.sha256"
+diff -u "$work/native-cache-before-refusal.sha256" "$work/native-cache-after-refusal.sha256"
+"$jq" -e '.picked == 2 and .refused == 2 and .executed == 0 and .cached == 0 and
+    all(.choices[]; (.refusal | contains("intentional-report-build-refusal")))' "$work/rust-refusal.json" >/dev/null
+run_report native 0 native-still-recalls "$blood" "$plain"
+"$jq" -e '.picked == 2 and .cached == 2 and .executed == 0' "$work/native-still-recalls.json" >/dev/null
+shasum -a 256 -c "$work/source.sha256"
+echo 'Rust reports: 2 matched passes, 1 matched named failure, 2 fail-closed controls; native cache unchanged'

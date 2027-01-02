@@ -53,13 +53,18 @@ fi
 if [[ -n ${BLOOD_BIR_NATIVE_TEST_SELECTION:-} ]]; then
     if ! "$jq" -es --slurpfile native "$BLOOD_BIR_NATIVE_TEST_SELECTION" '
         def identities: [.choices[] | {id, name, path}] | sort_by(.id, .name, .path);
-        def execution_config: {target, release, guard, sanitizer};
+        def execution_config: {target, release, guard, sanitizer, scope, requested_engine};
+        def case_plan: [.choices[] | {id, engine, tier, limit_ms, cases, depth, first, widths, tape, fibers, process}] | sort_by(.id);
         ($native | length) == 1 and
         ($native[0] | execution_config) == (.[0] | execution_config) and
+        ($native[0] | case_plan) == (.[0] | case_plan) and
         ($native[0] | .ok == true and .exit_code == 0 and
             (.target | type == "string" and length > 0) and (.release | type == "boolean") and
-            (.guard | type == "string") and (.sanitizer | type == "string") and .picked > 0 and
-            .picked == (.choices | length) and .passed == .picked and .executed == .picked and
+            (.guard | type == "string") and (.sanitizer | type == "string") and
+            (.scope | type == "string" and length > 0) and (.requested_engine | type == "string" and length > 0) and
+            all(.choices[]; (.engine | type == "string" and length > 0) and
+                (.limit_ms | type == "number" and . >= 0 and floor == .)) and
+            .picked > 0 and .picked == (.choices | length) and .passed == .picked and .executed == .picked and
             .failed == 0 and .cached == 0 and .refused == 0) and
         ($native[0] | identities) == (.[0] | identities)
     ' "$out/selection.json" > /dev/null; then

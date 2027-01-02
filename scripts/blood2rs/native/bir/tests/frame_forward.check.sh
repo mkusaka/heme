@@ -1,3 +1,7 @@
+if [[ $rs_rc != 53 ]]; then
+    printf 'frame fixture exit status: expected 53, got %s\n' "$rs_rc" >&2
+    exit 1
+fi
 frame_shape choose 0
 frame_shape cycle 1
 awk '
