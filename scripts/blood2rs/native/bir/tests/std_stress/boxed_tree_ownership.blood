@@ -1,0 +1,33 @@
+namespace probe;
+
+pub struct Node {
+    id: u64,
+    text: str,
+    left: Option<std.Box<Node>>,
+    right: Option<std.Box<Node>>,
+}
+
+@inline(never)
+fn grow(depth: u64, id: u64) -> std.Box<Node> {
+    let text = "recursive owned tree node label: $id"
+    if depth == 0u64 { return std.Box.new(Node { id, text, left: .None, right: .None }) }
+    let left = grow(depth - 1u64, id * 2u64)
+    let right = grow(depth - 1u64, id * 2u64 + 1u64)
+    std.Box.new(Node { id, text, left: .Some(move left), right: .Some(move right) })
+}
+
+@inline(never)
+fn checked_sum(node: view Node) -> u64 {
+    let id = node.id
+    if node.text != "recursive owned tree node label: $id" { return 0u64 }
+    let left = match node.left { .Some(child) => checked_sum(child.view()), .None => 0u64 }
+    let right = match node.right { .Some(child) => checked_sum(child.view()), .None => 0u64 }
+    id + left + right
+}
+
+pub fn main() -> u8 {
+    let tree = grow((6u64).black_box(), 1u64)
+    if checked_sum(tree.view()) != 8128u64 { return 1u8 }
+    let root = tree.into_inner()
+    if root.id == 1u64 && root.text == "recursive owned tree node label: 1" { 60u8 } else { 2u8 }
+}

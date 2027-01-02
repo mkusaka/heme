@@ -1,0 +1,16 @@
+namespace probe;
+
+pub fn main() -> u8 needs { std.sys.Process } {
+    let slow = std.sys.command("/bin/sleep")
+    std.sys.arg(mut slow, "10")
+    std.sys.timeout(mut slow, 100_000_000u64)
+    let timed_out = try {
+        let _ = std.sys.Process.run_status(slow)?
+        false
+    } catch {
+        std.sys.IoError { kind, path } => kind.eq(std.sys.IoKind.TimedOut) && path == "/bin/sleep",
+    }
+    if !timed_out { return 1u8 }
+    let next = std.sys.Process.run_status(std.sys.command("/usr/bin/true")) ?? return 2u8
+    if (next.status is .Code { code: 0u8 }) && next.stdout == "" && next.stderr == "" { 69u8 } else { 3u8 }
+}

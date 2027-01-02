@@ -1,0 +1,13 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let before_epoch = std.time.parse_rfc3339("1969-12-31T23:59:59.999999999Z") ?? return 1u8
+    if before_epoch.ns != -1i64 { return 2u8 }
+    if std.time.format_rfc3339(before_epoch) != "1969-12-31T23:59:59.999999999Z" { return 3u8 }
+    let offset = std.time.parse_rfc3339("2000-02-29T00:15:00+02:30") ?? return 4u8
+    if std.time.format_rfc3339(offset) != "2000-02-28T21:45:00Z" { return 5u8 }
+    let date = std.time.parse_date("2000-02-29") ?? return 6u8
+    if !((std.time.weekday(date)) is .Tue) { return 7u8 }
+    let _ = std.time.parse_date("1900-02-29") ?? return 65u8
+    8u8
+}
