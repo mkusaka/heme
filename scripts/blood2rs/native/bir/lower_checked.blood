@@ -154,7 +154,7 @@ priv fn rust_bir_emit_fn(mut out: str, mut work: RustBirWork, prog: blood.query.
         rust_bir_header_block_entry(mut out, mut work, prog, frame, bi)?
         for i in 0..b.insts.len() {
             let inst = b.insts[i]
-            rust_bir_emit_origin_note(mut out, u, inst.origin)
+            rust_bir_emit_origin_run_note(mut out, u, b.insts, i, inst.origin)
             if counted { rust_bir_step_inst(mut out, u, inst) }
             rust_bir_emit_inst(mut out, mut work, prog, f, u, inst, layout, const_u8, mut orders, compiler.InstPosition { block: b.id, index: i, origin: inst.origin })?
             let ctx = RustBirPlaceCtx { f, types, site: rust_bir_site(u, inst.origin), u, origin: inst.origin, layout }
