@@ -1,0 +1,18 @@
+namespace std.host_probe;
+
+priv fn get(slot: u8) -> u64 = @intrinsic("rt_state_get");
+priv fn set(slot: u8, value: u64) = @intrinsic("rt_state_set");
+
+pub fn probe() -> u8 {
+    // Exercise the native slot ABI independently of baked-constant resolution.
+    if get(5u8) != u64.MAX || get(15u8) != u64.MAX { return 1 }
+    let allocs = std.perf.heap_allocs()
+    set(4u8, allocs + 11u64)
+    if std.perf.heap_allocs() != allocs + 11u64 || get(4u8) != allocs + 11u64 { return 2 }
+    set(4u8, allocs)
+    let copies = std.perf.buffer_copies()
+    set(14u8, copies + 17u64)
+    if get(14u8) != copies + 17u64 { return 3 }
+    set(14u8, copies)
+    if get(16u8) != 0u64 { 30u8 } else { 4u8 }
+}

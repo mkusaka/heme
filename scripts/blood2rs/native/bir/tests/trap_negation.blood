@@ -1,0 +1,9 @@
+namespace probe;
+
+fn negate(n: i8) -> u8 {
+    (-n).to_u8()
+}
+
+pub fn main() -> u8 {
+    negate(std.i8.black_box(0x80u8.to_i8()))
+}

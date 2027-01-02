@@ -1,0 +1,65 @@
+/// Checked scalar conversion and math. Half registers store IEEE binary16 bits, not integers
+/// with numeric cast semantics.
+namespace blood.drive;
+
+priv fn rust_bir_cast(types: Vec<compiler.BirTypeNode>, src_ty: u32, dst_ty: u32,
+    kind: compiler.BirCastKind, x: str, site: str,
+) -> str fails { HostRefusal } {
+    if src_ty.to_u64() >= types.len() || dst_ty.to_u64() >= types.len() {
+        fail HostRefusal { text: "$site: Cast has an out-of-range type" }
+    }
+    let .Scalar { scalar: a } = types[src_ty.to_u64()] else { fail HostRefusal { text: "$site: Cast source is not scalar" } }
+    let .Scalar { scalar: b } = types[dst_ty.to_u64()] else { fail HostRefusal { text: "$site: Cast result is not scalar" } }
+    if !compiler.bir_cast_ok(kind, a, b) { fail HostRefusal { text: "$site: contradictory Cast kind and scalar types" } }
+    let ty = if b is .F16 { "u16" } else { compiler.scalar_spelling(b) }
+    if kind is .Bitcast {
+        if a == b { return x.clone() }
+        if a is .F32 | .F64 { return "$x.to_bits() as $ty" }
+        if b is .F32 | .F64 { return "$ty::from_bits($x as u${compiler.bit_width(b)})" }
+        return "$x as $ty"
+    }
+    if a is .F16 { return "rt::numeric::half_extend($x) as $ty" }
+    // Every integer in the finite half rounding range is exact in f64. Larger integer
+    // magnitudes round to infinity in half regardless of the intermediate f64 rounding.
+    if b is .F16 { return "rt::numeric::half_truncate($x as f64)" }
+    // Rust's float-to-int `as` is saturating and maps NaN to zero, as do the BIR sat casts.
+    "$x as $ty"
+}
+
+priv fn rust_bir_math_unary(scalar: compiler.BirScalar, op: compiler.BirMathOp, x: str, site: str) -> str fails { HostRefusal } {
+    if !compiler.is_float(scalar) { fail HostRefusal { text: "$site: MathUnary requires a floating-point scalar" } }
+    if scalar is .F16 && op is .Abs { return "($x & 0x7fff)" }
+    let method = match op { .Sqrt => "sqrt", .Abs => "abs", .Floor => "floor", .Ceil => "ceil", .Trunc => "trunc" }
+    // For the half sqrt, no midpoint of two positive half values can be the exact square
+    // root of a half input; the f64 square root has sufficient precision to round to half.
+    if scalar is .F16 { "rt::numeric::half_truncate(rt::numeric::half_extend($x).$method())" }
+    else { "$x.$method()" }
+}
+
+priv fn rust_bir_numeric_unary(u: RustBirUnit, origin: Option<u32>, op: compiler.BirUnaryOp, x: str, ty: str, node: compiler.BirTypeNode) -> str {
+    match op {
+        .IntNegChecked => "$x.checked_neg().unwrap_or_else(|| ${rust_bir_trap(u, origin, .IntegerOverflow)})"
+        .IntNegNoWrap | .IntNegWrap => "$x.wrapping_neg()"
+        .FloatNeg => if node is .Scalar { scalar: .F16 } { "$x ^ 0x8000" } else { "-$x" }
+        .BoolNot | .BitNot => "!$x"
+        .LeadingZeros => "$x.leading_zeros() as $ty"
+        .TrailingZeros => "$x.trailing_zeros() as $ty"
+        .PopCount => "$x.count_ones() as $ty"
+        .SwapBytes => "$x.swap_bytes()"
+    }
+}
+
+priv fn rust_bir_numeric_binary(u: RustBirUnit, origin: Option<u32>, op: compiler.BirBinOp, l: str, r: str, ty: compiler.BirTypeNode) -> str fails { HostRefusal } {
+    if !(ty is .Scalar { scalar: .F16 }) { return rust_bir_bin(u, origin, op, l, r, ty)? }
+    let a = "rt::numeric::half_extend($l)"
+    let b = "rt::numeric::half_extend($r)"
+    let value = rust_bir_bin(u, origin, op, a, b, .Scalar { scalar: .F64 })?
+    if compiler.is_comparison(op) { return value }
+    // Products/sums of two half operands are exact in double. For division the input
+    // significands have at most 11 bits, so an inexact ratio is separated from a half
+    // rounding breakpoint by more than the error in binary64 division.
+    match op {
+        .FloatAdd | .FloatSub | .FloatMul | .FloatDiv | .FloatRem => "rt::numeric::half_truncate($value)"
+        _ => fail HostRefusal { text: "${rust_bir_site(u, origin)}: non-floating Binary on a half register" }
+    }
+}

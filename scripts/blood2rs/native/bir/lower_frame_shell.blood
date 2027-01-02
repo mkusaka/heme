@@ -1,0 +1,28 @@
+/// Render the Rust control-flow shell without changing the checked instructions or exits.
+namespace blood.drive;
+
+priv fn rust_bir_frame_shell(mut out: str, f: compiler.BirFunction) -> bool {
+    if f.blocks.len() == 1 {
+        let b = f.blocks[0]
+        // A terminal entry block cannot dispatch to itself or another block. Leave a
+        // back-edge, any other terminator, and every multi-block frame on the state machine.
+        if b.id == 0 && (b.term is .Return | .Trap) { return false }
+    }
+    out.push("    let mut bb = 0u32;\n    loop { match bb {\n")
+    true
+}
+
+priv fn rust_bir_frame_block(mut out: str, b: compiler.BirBlock, dispatch: bool) {
+    let label = rust_bir_quote(b.label)
+    if dispatch { out.push("        ${b.id} => { // $label\n") }
+    else { out.push("    // $label\n") }
+}
+
+priv fn rust_bir_frame_block_end(mut out: str, dispatch: bool) {
+    if dispatch { out.push("        }\n") }
+}
+
+priv fn rust_bir_frame_shell_end(mut out: str, dispatch: bool) {
+    if dispatch { out.push("        _ => unreachable!(\"verified BIR block\"),\n    }}\n") }
+    out.push("}\n\n")
+}

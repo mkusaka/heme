@@ -1,0 +1,12 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let offset = std.u64.black_box(17u64)
+    let bytes = std.simd.u8x32.splat(std.u8.black_box(23u8))
+    if bytes.lane(offset) != 23u8 { return 1u8 }
+    let doubles = std.simd.f64x4.splat(std.f64.black_box(-0.0))
+    if doubles.lane(offset % 4u64).to_bits() != 0x8000_0000_0000_0000u64 { return 2u8 }
+    let halves = std.simd.f16x4.splat(std.f16.from_bits(std.u16.black_box(0x0001u16)))
+    if halves.lane(offset % 4u64).to_bits() != 0x0001u16 { return 3u8 }
+    19u8
+}

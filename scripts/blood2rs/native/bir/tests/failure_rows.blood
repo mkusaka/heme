@@ -1,0 +1,37 @@
+namespace probe;
+
+@derive(Copy)
+struct Low { code: u8 }
+@derive(Copy)
+struct High { code: u8 }
+@derive(Copy)
+struct Other {}
+
+fn check(value: u8) -> (u8, u8) fails { High, Low } {
+    if value < 10u8 { fail Low { code: value } }
+    if value > 20u8 { fail High { code: value } }
+    (value, 2u8)
+}
+
+fn relay(value: u8) -> u8 fails { Other, Low, High } {
+    if value == 0u8 { fail Other {} }
+    let (left, right) = check(value)?
+    left + right
+}
+
+fn inspect(value: u8) -> u8 {
+    try { relay(value)? } catch {
+        Low { code } => code,
+        High { code } => code - 20u8,
+        Other {} => 3u8
+    }
+}
+
+pub fn main() -> u8 {
+    let low = inspect(std.u8.black_box(7u8))
+    let high = inspect(std.u8.black_box(24u8))
+    let other = inspect(std.u8.black_box(0u8))
+    let ok = inspect(std.u8.black_box(16u8))
+    let fallback = relay(std.u8.black_box(28u8)) ?? 9u8
+    low + high + other + ok + fallback
+}

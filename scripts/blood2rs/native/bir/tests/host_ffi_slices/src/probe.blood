@@ -1,0 +1,17 @@
+namespace probe;
+
+shareable extern service Native {
+    fn numeric(signed: i8, unsigned: u16, f: f64) -> i32 = "native_numeric";
+    fn slice(input: [u8], mut output: [u16], @ptr check: [u8], mark: u32) -> u64 = "native_slice";
+}
+
+pub fn main() -> u8 {
+    let x = provide { Native } { Native.numeric(-3i8, 11u16, 6.5f64) }
+    let input = [0u8; 3]
+    input[0] = 97u8
+    input[2] = 122u8
+    let output = [0u16; 2]
+    output[0] = 3u16
+    let n = provide { Native } { Native.slice(input[0..3], mut output[0..2], input[2..3], 47u32) }
+    if x == 47i32 && n == 2u64 && output[1] == 47u16 { 47u8 } else { 1u8 }
+}

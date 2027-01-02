@@ -1,5 +1,9 @@
-//! Thread-local identity for Blood's `CurrentTid` intrinsic.
+//! Native thread-local identity and thread-exit registration.
 use core::cell::Cell;
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
+#[path = "thread_exit.rs"]
+pub mod exit;
 
 #[repr(C, align(16))]
 struct ThreadId(Cell<u8>);

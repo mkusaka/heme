@@ -1,0 +1,25 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let x = std.u8.black_box(250u8)
+    let a = std.simd.u8x16.splat(x)
+    let b = std.simd.u8x16.splat(std.u8.black_box(10u8))
+    let sat = a.sat_add(b)
+    if sat.lane(7) != 255u8 || sat.popcount().lane(1) != 8u8 { return 1u8 }
+    let mask = a > b
+    if mask.bitmask() != 65535u32 { return 2u8 }
+    if std.simd.u8x16.select(mask, a, b).lane(8) != x { return 3u8 }
+    if std.simd.u8x16.reduce_add(b) != 160u8 { return 4u8 }
+    let acc = std.simd.f32x4.splat(std.f32.black_box(-1.5f32))
+    let fma = acc.fma(acc, std.simd.f32x4.splat(1.0f32))
+    if fma.lane(2) != 3.25f32 { return 5u8 }
+    let rotated = std.simd.u8x16.alignr(a, b, std.u32.black_box(15u32))
+    if rotated.lane(0) != x || rotated.lane(1) != 10u8 { return 7u8 }
+    let indices = std.simd.u8x16.splat(std.u8.black_box(16u8))
+    if a.swizzle(indices).lane(0) != 0u8 { return 8u8 }
+    let mins = std.simd.i16x8.splat(std.i16.black_box(-32768i16))
+    if mins.madd(mins).lane(1) != std.i32.MIN { return 9u8 }
+    let widened = std.simd.i16x16.widen_u8(a)
+    if widened.lane(9) != 250i16 { return 10u8 }
+    23u8
+}
