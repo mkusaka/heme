@@ -103,12 +103,16 @@ fn render_only_normalizes_metal_durations() -> Result<()> {
 }
 
 #[test]
-fn render_stderr_only_normalizes_catalog_durations() {
+fn catalog_stderr_only_normalizes_durations_in_matching_cases() {
     let a = b"prefix\nswitchblade: catalog 3 apps, indexed 6 files in 1ms (apps 1ms, files 0ms)\nsuffix\n";
     let b = b"prefix\nswitchblade: catalog 3 apps, indexed 6 files in 9ms (apps 5ms, files 4ms)\nsuffix\n";
-    assert_eq!(normalize_render_stderr(a), normalize_render_stderr(b));
+    let daemon = |bytes: &[u8]| comparable_stderr("daemon", bytes.to_vec());
+    let render = |bytes: &[u8]| comparable_stderr("render-calculator", bytes.to_vec());
+    assert_eq!(daemon(a), render(a));
+    assert_eq!(daemon(a), daemon(b));
+    assert_eq!(comparable_stderr("help", a.to_vec()), a);
     assert_eq!(
-        normalize_render_stderr(a),
+        daemon(a),
         b"prefix\nswitchblade: catalog 3 apps, indexed 6 files in <time>ms (apps <time>ms, files <time>ms)\nsuffix\n"
     );
     for other in [
@@ -117,7 +121,8 @@ fn render_stderr_only_normalizes_catalog_durations() {
         b"prefix\nswitchblade: catalog 3 apps, indexed 6 files in 1ms (apps 1ms, files 0ms)\nchanged\n",
         b"switchblade: catalog 3 apps, indexed 6 files in 1ms (apps 1ms, files 0ms)\nprefix\nsuffix\n",
     ] {
-        assert_ne!(normalize_render_stderr(a), normalize_render_stderr(other));
+        assert_ne!(daemon(a), daemon(other));
+        assert_ne!(render(a), render(other));
     }
     for unchanged in [
         &b"switchblade: catalog 3 apps, indexed 6 files in +1ms (apps 1ms, files 0ms)\n"[..],
@@ -125,7 +130,8 @@ fn render_stderr_only_normalizes_catalog_durations() {
         b"switchblade: catalog 3 apps, indexed 6 files in 1ms (apps 1ms, files 0ms)",
         b"other bytes: \xff\n",
     ] {
-        assert_eq!(normalize_render_stderr(unchanged), unchanged);
+        assert_eq!(daemon(unchanged), unchanged);
+        assert_eq!(render(unchanged), unchanged);
     }
 }
 

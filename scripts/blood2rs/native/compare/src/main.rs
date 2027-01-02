@@ -445,7 +445,7 @@ fn catalog_timing_line(line: &[u8]) -> Option<String> {
     ))
 }
 
-fn normalize_render_stderr(bytes: &[u8]) -> Vec<u8> {
+fn normalize_catalog_stderr(bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for line in bytes.split_inclusive(|&c| c == b'\n') {
         if let Some(normalized) = catalog_timing_line(line) {
@@ -455,6 +455,14 @@ fn normalize_render_stderr(bytes: &[u8]) -> Vec<u8> {
         }
     }
     out
+}
+
+fn comparable_stderr(case_name: &str, stderr: Vec<u8>) -> Vec<u8> {
+    if matches!(case_name, "render-calculator" | "daemon") {
+        normalize_catalog_stderr(&stderr)
+    } else {
+        stderr
+    }
 }
 
 fn observe(binary: &Path, case: Case, scratch: &Path) -> Result<Observation> {
@@ -538,11 +546,7 @@ fn observe(binary: &Path, case: Case, scratch: &Path) -> Result<Observation> {
     } else {
         Stream::Bytes(stdout)
     };
-    let stderr = if case.name == "render-calculator" {
-        normalize_render_stderr(&stderr)
-    } else {
-        stderr
-    };
+    let stderr = comparable_stderr(case.name, stderr);
     require(!sock.exists(), "left a control socket behind")?;
     let mut files = BTreeMap::new();
     collect(&root, &root, &mut files)?;
