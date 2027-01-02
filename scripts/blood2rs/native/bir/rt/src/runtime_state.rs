@@ -17,9 +17,13 @@ cells! {
     BUFFER_COPIES = 0,
     COPY_DEADLINE = u64::MAX,
     ACTIVE_SCOPE = 0,
+    ARENA_BASE = 0,
+    ARENA_WATERMARK = 0,
+    ARENA_DROPS = 0,
 }
 
-/// The TLS runtime words for which no special entry or teardown action is needed.
+/// Native TLS runtime words. These accessors move only bits; lowering handles any
+/// target-specific setup or teardown action that accompanies a state operation.
 #[derive(Clone, Copy)]
 pub enum TlsWord {
     HeapAllocs,
@@ -28,6 +32,9 @@ pub enum TlsWord {
     BufferCopies,
     CopyDeadline,
     ActiveScope,
+    ArenaBase,
+    ArenaWatermark,
+    ArenaDrops,
 }
 
 impl TlsWord {
@@ -40,6 +47,9 @@ impl TlsWord {
             Self::BufferCopies => &BUFFER_COPIES,
             Self::CopyDeadline => &COPY_DEADLINE,
             Self::ActiveScope => &ACTIVE_SCOPE,
+            Self::ArenaBase => &ARENA_BASE,
+            Self::ArenaWatermark => &ARENA_WATERMARK,
+            Self::ArenaDrops => &ARENA_DROPS,
         }
     }
 

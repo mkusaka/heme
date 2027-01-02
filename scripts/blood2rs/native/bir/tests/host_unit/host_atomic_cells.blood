@@ -1,0 +1,17 @@
+namespace std.host_probe;
+
+@interior_mut
+priv struct Word { cell: u64 }
+@interior_mut
+priv struct Tid { blood_tls_tid: u64 }
+priv fn load_word(value: Word, order: std.sync.Ordering) -> u64 = @intrinsic("atomic_load");
+priv fn load_tid(value: Tid, order: std.sync.Ordering) -> u64 = @intrinsic("atomic_load");
+
+pub fn probe() -> u8 {
+    let word = Word { cell: 23u64 }
+    let sentinel = Tid { blood_tls_tid: 0u64 }
+    let tid = std.perf.thread_id()
+    if load_word(word, std.sync.Ordering.Relaxed) != 23u64 { return 1u8 }
+    if tid == 0u64 || load_tid(sentinel, std.sync.Ordering.Acquire) != tid { return 2u8 }
+    36u8
+}

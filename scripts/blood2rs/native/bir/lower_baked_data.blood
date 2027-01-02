@@ -17,7 +17,13 @@ priv fn rust_bir_load_const(mut work: RustBirWork, prog: blood.query.ClosedBundl
     match (c.baked.nodes[c.baked.root.to_u64()], layouts.tables.module.types[ty.to_u64()]) {
         (.Unit, .Unit) => return "()"
         (.Bool { value }, .Bool) => return if value { "true" } else { "false" }
-        (.Scalar { scalar, bits }, .Scalar { scalar: dst }) if compiler.scalar_is(scalar, dst) => return rust_bir_bits(scalar, bits)
+        (.Scalar { scalar, bits }, .Scalar { scalar: dst }) if compiler.scalar_is(scalar, dst) => {
+            let width = compiler.bit_width(scalar)
+            if width == 0 || width > 64 || (width < 64 && (bits >> width) != 0u64) {
+                fail HostRefusal { text: "$site: baked constant bits do not fit the checked scalar width" }
+            }
+            return rust_bir_bits(scalar, bits)
+        }
         _ => ()
     }
     let baked = match work.baked.get_cloned(row) {

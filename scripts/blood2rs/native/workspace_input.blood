@@ -44,24 +44,29 @@ priv fn safe_path_fragment(name:str) -> bool {
     }
     true
 }
+/// A literal UTF-8 directory entry in a staged workspace. The BIR route
+/// does not encode paths using the older ASCII-only facts wire format.
+priv fn valid_stage_component(name:str) -> bool {
+    name!="" && name!="." && name!=".." && !name.contains("/") && !name.contains("\0")
+}
 pub fn valid_relative(path:str) -> bool {
     if path=="" || path.starts_with("/") {return false}
     for p in std.text.split(path,"/") {if !safe_path_fragment(p) {return false}}
     true
 }
-priv fn collect(root:str, rel:str, depth:u64, mut rows:Vec<FileDigest>) -> bool needs {std.sys.Fs} {
+priv fn collect(root:str, rel:str, depth:u64, mut rows:Vec<FileDigest>,bir:bool=false) -> bool needs {std.sys.Fs} {
     if depth>96 {return false}
     let dir=if rel=="" {root.clone()} else {std.path.join(root,rel)}
     let entries=std.sys.Fs.list(dir) ?? return false
     for e in entries {
         if e.name=="." || e.name==".." {continue}
         if e.name==".git" || e.name==".blood" || e.name=="__pycache__" {continue}
-        if !safe_path_fragment(e.name) {return false}
+        if !(if bir {valid_stage_component(e.name)}else{safe_path_fragment(e.name)}) {return false}
         let path=if rel=="" {e.name.clone()} else {"$rel/${e.name}"}
         let abs=std.path.join(root,path)
         let st=std.sys.Fs.lstat(abs) ?? return false
         if st.kind is .Dir {
-            if !collect(root,path,depth+1,mut rows) {return false}
+            if !collect(root,path,depth+1,mut rows,bir) {return false}
         } else if st.kind is .Symlink {
             // Refuse symlinks rather than allow a mutable dependency to escape the stage.
             return false
@@ -77,13 +82,13 @@ priv fn collect(root:str, rel:str, depth:u64, mut rows:Vec<FileDigest>) -> bool 
     }
     true
 }
-/// Compatible with checked_facts.workspace_digest: sorted compact JSON object
-/// mapping every staged .blood and package.lock path to its SHA-256.
-pub fn workspace_digest(root:str,locked_mounts:bool=false) -> Option<str> needs {std.sys.Fs} {
+/// Sorted compact JSON object mapping every staged .blood and package.lock
+/// path to its SHA-256. The default preserves the checked_facts v1 wire.
+pub fn workspace_digest(root:str,locked_mounts:bool=false,bir:bool=false) -> Option<str> needs {std.sys.Fs} {
     let st=std.sys.Fs.lstat(root) ?? return .None
     if !(st.kind is .Dir) {return .None}
     let rows:Vec<FileDigest>=[]
-    if !collect(root,"",0,mut rows) || rows.len()==0 {return .None}
+    if !collect(root,"",0,mut rows,bir) || rows.len()==0 {return .None}
     if locked_mounts {
         // The original-source driver creates this one hidden subtree in
         // its fresh stage from the compiler's verified package cache.
