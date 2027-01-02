@@ -218,7 +218,7 @@ fn rust_bir_inventory(prog: blood.query.ClosedBundle, sources: Map<blood.link.Un
     let work = rust_bir_begin(prog, sources)?
     let survey = rust_bir_survey(mut work, prog, sources, name, entry_unit)?
     if survey.linked[entry_unit] {
-        try { rust_bir_app_entry_probe(mut work, prog, sources, name, entry_unit, survey.linked)? } catch {
+        try { rust_bir_app_entry_probe(mut work, prog, sources, entry_unit, survey.linked)? } catch {
             reason => {
                 survey.report.entry_linked_ready = false
                 survey.report.entry_wrapper_refusal = .Some(reason.text)
