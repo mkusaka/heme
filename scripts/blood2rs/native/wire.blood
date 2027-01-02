@@ -168,6 +168,7 @@ pub struct Decl {
     /// Recomputed from authenticated physical source; never trusted from JSON.
     pub written_c_nopad: Option<bool> = .None
     pub written_deriver: bool = false
+    pub written_plain_json: bool = false
     pub written_integer_enum_repr: Option<str> = .None
     pub written_stored_view_types: Vec<str> = []
     pub intrinsic_name: Option<str> = .None

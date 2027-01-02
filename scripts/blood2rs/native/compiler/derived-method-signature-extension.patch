@@ -1,0 +1,76 @@
+--- a/compiler/drive/semantic_facts.blood
++++ b/compiler/drive/semantic_facts.blood
+@@ -447,6 +447,28 @@
+     if param=="" {return}
+     report.literal_derive_methods.push(FactLiteralDeriveMethod{file:file.clone(),caller:caller.clone(),id_hi:id.hi,id_lo:id.lo,target_hi:target.hi,
+         target_lo:target.lo,member,graph_index:i,phase:phase.clone(),facts_complete,param,text})
++}
++
++/// Generated methods have no physical expression spans. Preserve their
++/// actual typed and Access-solved interfaces under the derive target's id.
++priv fn semantic_derived_method(mut cs:blood.query.QuerySession,mut cache:QueryDiagNameCache,slots:Vec<Option<blood.ingest.Lineage>>,
++    file:str,caller:str,id:blood_core.DefId,target:blood_core.DefId,member:u64,i:u64,phase:str,g:blood.cfg.Cfg,mut report:FactReport,facts_complete:Option<bool>=.None) needs {std.sys.Fs} {
++    let n=g.header.param_count.to_u64()
++    if n>g.locals.rows.len() || g.ops.rows.len()==0 {return}
++    let names=facts_names(mut cs,mut cache,slots,caller,g.types,[])
++    let params:Vec<SemanticLocal>=[]
++    for j in 0..n {
++        let l=g.locals.rows[j]
++        let ty=semantic_ty(g,names,l.ty) ?? return
++        params.push(SemanticLocal{local:j,ty:.Some(ty),mode:semantic_mode(l.binder)})
++    }
++    let result=semantic_ty(g,names,g.header.ret) ?? return
++    let needs:Vec<str>=[]
++    let fails:Vec<str>=[]
++    for edge in g.header.needs {needs.push(blood.drive_core.spell_slot(edge,names) ?? return)}
++    for edge in g.header.fails {fails.push(blood.drive_core.spell_slot(edge,names) ?? return)}
++    report.derived_methods.push(FactDerivedMethod{file:file.clone(),caller:caller.clone(),id_hi:id.hi,id_lo:id.lo,target_hi:target.hi,target_lo:target.lo,
++        graph_index:i,member,phase:phase.clone(),facts_complete,params,result,needs,fails,op_count:g.ops.rows.len()})
+ }
+
+ priv fn semantic_access_observation(file: str, caller: str, body: str, id: blood_core.DefId,
+@@ -537,6 +559,8 @@
+             let op_caller="$caller#method:$member"
+             let op_body="$op_caller#cfg"
+             if derive_origin is .Some(origin) {
++                semantic_derived_method(mut cs,mut cache,slot_lineages,file,caller,id,origin.show_target,member,i,"typed",ops[i],mut report)
++                semantic_derived_method(mut cs,mut cache,access_slots,file,caller,id,origin.show_target,member,i,"checked",cfg,mut report,.Some(checked_facts.complete))
+                 if checked_facts.complete && checked_facts.sig.total && checked_facts.sig.deterministic && checked_facts.drops.len()==0 &&
+                    checked_facts.release.rows.len()==0 && checked_facts.arg_changes.len()==0 {
+                     literal_derive_method(mut cs,mut cache,slot_lineages,file,caller,id,origin.show_target,member,i,"typed",ops[i],mut report)
+--- a/compiler/drive/facts_report.blood
++++ b/compiler/drive/facts_report.blood
+@@ -84,6 +84,25 @@
+     priv facts_complete: Option<bool>
+     priv param: str
+     priv text: str
++}
++
++@derive(std.Json)
++priv struct FactDerivedMethod {
++    priv file: str
++    priv caller: str
++    priv id_hi: u64
++    priv id_lo: u64
++    priv target_hi: u64
++    priv target_lo: u64
++    priv graph_index: u64
++    priv member: u64
++    priv phase: str
++    priv facts_complete: Option<bool>
++    priv params: Vec<SemanticLocal>
++    priv result: str
++    priv needs: Vec<str>
++    priv fails: Vec<str>
++    priv op_count: u64
+ }
+
+ @derive(std.Json)
+@@ -105,6 +124,7 @@
+     priv access_body_kinds: Vec<FactAccessBody> = []
+     priv method_access: Vec<FactMethodAccess> = []
+     priv literal_derive_methods: Vec<FactLiteralDeriveMethod> = []
++    priv derived_methods: Vec<FactDerivedMethod> = []
+     priv contracts: Vec<ContractRow> = []
+     priv fallible_terms: Vec<EffectTerm> = []
+     priv closure_graphs: Vec<EffectClosureGraph> = []

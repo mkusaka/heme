@@ -3381,7 +3381,7 @@ priv fn derive_attr(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             if d.kind!="struct" && d.kind!="enum" {return bad(mut s,d.start,d.end,"unsupported derive target $a")}
             // The explicit implementation is emitted with the nominal below.
         }
-        else if !literal_derive_candidate(d,a) { return bad(mut s,d.start,d.end,"unsupported derive $a") }
+        else if !(a=="std.Json" && d.kind=="struct") && !literal_derive_candidate(d,a) { return bad(mut s,d.start,d.end,"unsupported derive $a") }
     }
     if ds.len()==0 {return .Some("")}
     .Some("#[derive(${join(ds,", ")})]\n")
@@ -3818,7 +3818,8 @@ priv fn emit_decl(mut s: State, d: heme_b2r_wire.Decl) -> Option<str> {
             let f=fields(mut s,d,d.fields,true,"",vector_fields) ?? return bad(mut s,d.start,d.end,"unsupported struct field")
             let impls=derived_impls(mut s,d,n,generics) ?? return .None
             let literal=literal_derived_impls(mut s,d,n) ?? return .None
-            .Some("$repr${attr}$vis struct $n${generics.decl} { $f }$layout$impls$literal")
+            let json=lower_json_record_derive(mut s,d,n) ?? return .None
+            .Some("$repr${attr}$vis struct $n${generics.decl} { $f }$layout$impls$literal$json")
         }
         "enum" => {
             if has_stored_view(s.source.types,d) {return bad(mut s,d.start,d.end,"enum storage of views needs checked lifetime lowering")}

@@ -1,0 +1,298 @@
+/// Plain short scalar records using the pinned std.Json object plan.
+/// Preserve declaration-order output, the zero-rewind fast prefix, the
+/// single-pass fallback and Blood's cursor and structured errors.
+namespace heme_b2r_native
+
+@derive(Eq)
+priv struct JsonMethodParam {pub ty:str,pub mode:str}
+
+@derive(Eq)
+priv struct DerivedJsonMethod {
+    pub target:(u64,u64),pub params:Vec<JsonMethodParam>,pub result:str,pub fails:Vec<str>,pub ops:u64
+}
+
+priv fn physical_plain_json_record(source:heme_b2r_wire.SurfaceReport,d:heme_b2r_wire.Decl,src:str) -> bool {
+    if d.kind!="struct" || d.attrs!=["derive"] || !d.derives.contains("std.Json") || d.generic_count!=0 ||
+       !(physical_flat_layout_attributes(d,src) is .Some(args) && args.len()==0) {return false}
+    // Even a legacy Surface row must not erase a field policy such as
+    // `rename`, `raw`, or `omit_empty`. Refuse nested attributes here.
+    for i in d.head..d.end {if src.byte(i)=='@' {return false}}
+    for f in d.fields {
+        let vis=f.vis_span ?? return false
+        let t=source.types[f.ty]
+        if vis.start!=f.start || vis.end>t.start || t.start>=t.end || t.end>f.end || f.has_attrs ||
+           t.kind!="path" || t.children.len()!=0 || src[t.start..t.end]!=t.name {return false}
+        let prefix=std.text.trim(src[vis.end..t.start]).clone()
+        if !prefix.ends_with(":") || std.text.trim(prefix[0..prefix.len()-1])!=f.name {return false}
+        if f.default_value is .Some(id) {
+            let lit=source.expressions[id]
+            if lit.kind!="lit" || lit.start<t.end || lit.start>=lit.end || lit.end>f.end || src[lit.start..lit.end]!=lit.text ||
+               std.text.trim(src[t.end..lit.start])!="=" || std.text.trim(src[lit.end..f.end])!="" {return false}
+        } else if std.text.trim(src[t.end..f.end])!="" {return false}
+    }
+    true
+}
+
+priv fn decode_derived_json_method(r:std.json.Value) -> Option<DerivedJsonMethod> {
+    let target=(jnum(r,"target_hi") ?? return .None,jnum(r,"target_lo") ?? return .None)
+    let result=jtext(r,"result") ?? return .None
+    let ops=jnum(r,"op_count") ?? return .None
+    if result=="" || ops==0 || (json_members(r,"needs") ?? return .None).len()!=0 {return .None}
+    let ps=json_members(r,"params") ?? return .None
+    let params:Vec<JsonMethodParam>=[]
+    for i in 0..ps.len() {
+        let p=ps[i]
+        let mode=jstr(p,"mode")
+        let ty=jtext(p,"ty") ?? return .None
+        if jnum(p,"local")!=.Some(i) || !wire_binder(mode) || ty=="" {return .None}
+        params.push(JsonMethodParam{ty,mode})
+    }
+    let fails=exact_failures(r) ?? return .None
+    .Some(DerivedJsonMethod{target,params,result,fails,ops})
+}
+
+priv fn load_derived_json_methods(doc:std.json.Value,file:str,mut ix:SemanticIndex) {
+    let rows=json_members(doc,"derived_methods") ?? return
+    let seen=Set.new<str>()
+    let duplicates=Set.new<str>()
+    let typed=Map.new<str,DerivedJsonMethod>()
+    let checked=Map.new<str,DerivedJsonMethod>()
+    for row in rows {
+        let who=jstr(row,"caller")
+        let h=ix.headers.get_view(caller_identity(file,who)) ?? continue
+        let imp=h.implementation ?? continue
+        if imp.trait_path.name!="std.Json" {continue}
+        let member=jnum(row,"member") ?? continue
+        let key=method_identity(file,who,member)
+        let phase=jstr(row,"phase")
+        if phase!="typed" && phase!="checked" {continue}
+        if !seen.insert("$phase:$key") {let _=duplicates.insert(key);continue}
+        let graph_index=jnum(row,"graph_index") ?? continue
+        let complete=row.get_view("facts_complete") ?? continue
+        if jstr(row,"file")!=file || jnum(row,"id_hi")!=.Some(h.id_hi) || jnum(row,"id_lo")!=.Some(h.id_lo) ||
+           graph_index>=imp.members.len() || imp.members[graph_index]!=member || !exact_impl_access(doc,h) ||
+           (phase=="typed" && !(complete is .Null)) || (phase=="checked" && complete.as_bool()!=.Some(true)) {continue}
+        let proof=decode_derived_json_method(row) ?? continue
+        if phase=="typed" {let _=typed.put(key,proof)}else{let _=checked.put(key,proof)}
+    }
+    for key in checked.keys_view() {
+        let proof=checked.get_cloned(key) ?? continue
+        if duplicates.contains(key) || typed.get_view(key)!=.Some(proof.clone()) {continue}
+        let _=ix.derived_json_methods.put(key.clone(),proof)
+    }
+}
+
+priv fn json_plain_trait_matches(s:State,d:heme_b2r_wire.Decl,nominal:NominalHeader,h:HeaderReceipt) -> bool {
+    let target=full_name(d)
+    let imp=h.implementation ?? return false
+    let tip=imp.trait_path
+    if imp.self_ty!=target || imp.trait_args.len()!=0 || h.needs.len()!=0 || h.fails.len()!=0 || imp.members!=[0u64,1u64,2u64,3u64] ||
+       tip.name!="std.Json" || tip.slots.len()!=1 {return false}
+    let key=caller_identity(h.file,h.caller)
+    let links=s.semantics.contract_slots.get_view(key) ?? return false
+    let providers=links.filter(|a| a.slot==tip.slots[0])
+    if providers.len()!=1 || providers[0].file!="std/json.blood" || providers[0].name!=tip.name || providers[0].kind!="trait" {return false}
+    let provider=providers[0]
+    let th=s.semantics.headers.get_view(caller_identity(provider.file,provider.name)) ?? return false
+    if th.kind!="trait" || th.start!=provider.start || th.end!=provider.end || th.id_hi!=tip.id_hi || th.id_lo!=tip.id_lo || th.sig_hash!=tip.sig_hash ||
+       th.generic_count!=0 || th.ops.len()!=imp.members.len() || th.default_ops!=.Some([]) || th.needs.len()!=0 || th.fails.len()!=0 {return false}
+    let names=["to_json","from_json","from_json_at","absent"]
+    let writer:Vec<JsonMethodParam>=[JsonMethodParam{ty:"std.Json",mode:"view"},JsonMethodParam{ty:"[u8]",mode:"mut"},JsonMethodParam{ty:"u64",mode:"mut"}]
+    let reader:Vec<JsonMethodParam>=[JsonMethodParam{ty:"[u8]",mode:"view"},JsonMethodParam{ty:"u64",mode:"mut"}]
+    let reader_depth=reader.clone()
+    reader_depth.push(JsonMethodParam{ty:"u64",mode:"view"})
+    let interfaces:Vec<Vec<JsonMethodParam>>=[writer,reader,reader_depth,[]]
+    for member in imp.members {
+        let op=th.ops[member]
+        let m=s.semantics.derived_json_methods.get_view(method_identity(h.file,h.caller,member)) ?? return false
+        let result=if member==0 {"()"}else{"std.Json"}
+        let fails:Vec<str>=if member==0 {[]}else{["std.json.Bad"]}
+        if nominal.def_id!=.Some(m.target) || op.name!=names[member] || [JsonMethodParam{ty:p.ty.clone(),mode:p.mode.clone()} for p in op.params]!=interfaces[member] || op.result!=result || op.has_default ||
+           op.symbol is .Some(_) || op.private_op!=.Some(false) || !op.variadic_projected || op.variadic_from is .Some(_) ||
+           op.ptr_params!=0 || op.target_mask!=255u64 || [f.name.clone() for f in op.fails]!=fails || m.fails!=fails ||
+           m.result!=(if member==0 {"()"}else{target.clone()}) {return false}
+        let from=op.from_rows ?? return false
+        if from.len()!=(if member==0 {0u64}else{1u64}) || from.any(|r| r.root_kind!="result" || r.root_index is .Some(_) || r.origins.len()!=0) {return false}
+        let params=[JsonMethodParam{ty:if p.ty=="std.Json" {target.clone()}else{p.ty.clone()},mode:p.mode.clone()} for p in op.params]
+        if m.params!=params {return false}
+    }
+    let helpers:Vec<(str,str)>=[("std.json_derive_open_object","std/json/derive_runtime.blood"),("std.json_derive_next_field","std/json/derive_runtime.blood"),
+        ("std.json_derive_bad_duplicate","std/json/derive_runtime.blood"),("std.json_derive_bad_in_slot","std/json/derive_runtime.blood"),
+        ("std.json.skip_value_at","std/json/parse.blood"),("std.json.put","std/json/emit.blood")]
+    if nominal.fields.any(|f| f.default_value is .None) {
+        helpers.push(("std.json_derive_bad_missing","std/json/derive_runtime.blood"))
+    }
+    let slots=s.semantics.targets.get_view(key) ?? return false
+    for (name,file) in helpers {
+        let matches=slots.filter(|a| a.name==name)
+        if matches.len()!=1 || matches[0].file!=file || matches[0].kind!="fn" {return false}
+    }
+    true
+}
+
+priv struct PlainJsonField {pub name:str,pub wire:str,pub raw:str,pub rust:str,pub literal:Option<str>}
+
+priv fn checked_plain_json_fields(mut s:State,d:heme_b2r_wire.Decl,nominal:NominalHeader,impl_header:HeaderReceipt) -> Option<Vec<PlainJsonField>> {
+    if !nominal_pattern_order(s,d) || nominal.fields.len()!=d.fields.len() || nominal.variants.len()!=0 ||
+       nominal.repr!=.Some("default") || d.fields.len()==0 || d.fields.len()>5 {return .None}
+    // The upstream key table is linear below six slots. Wider records
+    // need its indexed plan, not a substitute linear scan.
+    let slots=s.semantics.targets.get_view(caller_identity(impl_header.file,impl_header.caller)) ?? return .None
+    let out:Vec<PlainJsonField>=[]
+    for i in 0..d.fields.len() {
+        let f=d.fields[i]
+        let w=nominal.fields[i]
+        let raw=w.ty
+        if !["str","bool","u8","u64","i32","i64","f64"].any(|t| t==raw) || f.has_attrs || f.name!=w.name || f.name=="" {return .None}
+        for j in 0..f.name.len() {if !lexical_type_word(f.name.byte(j)) {return .None}}
+        let providers=slots.filter(|a| a.name=="std.Json_for_$raw")
+        if providers.len()!=1 || providers[0].kind!="impl" || providers[0].file!="std/json.blood" {return .None}
+        let a=providers[0]
+        let p=s.semantics.headers.get_view(caller_identity(a.file,a.name)) ?? return .None
+        let it=p.implementation ?? return .None
+        if p.kind!="impl" || p.start!=a.start || p.end!=a.end || p.generic_count!=0 || it.self_ty!=raw ||
+           it.trait_path.name!="std.Json" || it.trait_args.len()!=0 {return .None}
+        if raw=="str" {
+            let get=slots.filter(|a| a.name=="std.json.get_str")
+            if get.len()!=1 || get[0].file!="std/json.blood" || get[0].kind!="fn" {return .None}
+        }
+        let rust=rust_ty_in(mut s,d,f.ty) ?? return .None
+        if rust!=(if raw=="str" {"String"}else{raw.clone()}) {return .None}
+        let literal:Option<str>=.None
+        if f.default_value is .Some(id) {
+            if s.source.expressions[id].kind!="lit" || w.default_value is .None {return .None}
+            literal=.Some(checked_closed_field_value(mut s,d,f,rust,"") ?? return .None)
+        } else if w.default_value is .Some(_) {return .None}
+        out.push(PlainJsonField{name:ident(f.name) ?? return .None,wire:f.name.clone(),raw:raw.clone(),rust,literal})
+    }
+    .Some(out)
+}
+
+priv fn json_table_u64(mut out:std.bytes.Bytes,v:u64) {
+    let n=v
+    while n>=64 {out.push_byte(((n&63)|64).to_u8());n=n>>6}
+    out.push_byte(n.to_u8())
+}
+
+priv fn json_table_literal(fields:Vec<PlainJsonField>,types:bool) -> str {
+    let out=std.bytes.Bytes.with_capacity(fields.len()*16+1)
+    out.push_byte(0u8)
+    for i in 0..fields.len() {
+        let f=fields[i]
+        if types && f.literal is .Some(_) {continue}
+        let text=if types {f.raw.clone()}else{f.wire.clone()}
+        json_table_u64(mut out,text.len());json_table_u64(mut out,i);out.push_str(text)
+    }
+    let bytes:Vec<str>=["$b" for b in out.view_of()]
+    "&[${join(bytes,", ")}]"
+}
+
+priv fn json_direct_read(f:PlainJsonField) -> str {
+    if f.raw=="str" {"::heme_rt::json::get_str(bytes, at).map(String::from)?"}
+    else {"<${f.rust} as ::heme_rt::Json>::from_json(bytes, at)?"}
+}
+
+priv fn json_read_slots(fields:Vec<PlainJsonField>) -> str {
+    let seen=Set.new<str>()
+    let out="let mut read = |slot: u64, at: &mut u64| -> Result<(), ::heme_rt::json::Bad> {\n    if bytes.get(*at as usize) == Some(&b' ') { *at += 1; }\n    match slot {\n"
+    for f in fields {
+        if !seen.insert(f.raw.clone()) {continue}
+        let ids=["$i" for i in 0..fields.len() if fields[i].raw==f.raw]
+        out.push("        ${join(ids," | ")} => { let value = ${json_direct_read(f)};\n")
+        let stores:Vec<str>=[]
+        for i in 0..fields.len() {
+            if fields[i].raw!=f.raw {continue}
+            let code=if f.raw=="bool" {"if value { bools |= 1 << $i; } else { bools &= !(1 << $i); }"}else{"f$i = value;"}
+            stores.push(if ids.len()==1 {code.clone()}else{"$i => { $code },"})
+        }
+        if ids.len()==1 {out.push("            ${stores[0]}\n")}
+        else {out.push("            match slot { ${join(stores," ")} _ => unreachable!() }\n")}
+        out.push("        }\n")
+    }
+    out.push("        _ => unreachable!(),\n    }\n    Ok(())\n};\n")
+    out
+}
+
+priv fn json_fast_prefix(fields:Vec<PlainJsonField>) -> str {
+    let first_required=fields.len()
+    for i in 0..fields.len() {if fields[i].literal is .None {first_required=i;break}}
+    let code="let close = ::heme_rt::json::skip_ws(bytes, *at);\nif bytes.get(close as usize) == Some(&b'}') { *at = close + 1; done = true; }\n"
+    for j in 0..fields.len() {
+        let i=fields.len()-1-j
+        let key=quoted("\"${fields[i].wire}\":")
+        let match_key="bytes.get(kp as usize..).is_some_and(|tail| tail.starts_with($key.as_bytes()))"
+        let store="*at = kp + $key.len() as u64; error_slot = $i; read($i, at)?; seen |= 1 << $i;"
+        let required=fields[i].literal is .None
+        if i==0 {
+            code=if required {"let kp = p0; if $match_key { $store\n$code}\n"}
+                 else{"let kp = p0; if $match_key { $store }\n$code"}
+        } else if i>first_required {
+            let comma="bytes.get(*at as usize) == Some(&b',')"
+            let next="let kp = ::heme_rt::json::skip_ws(bytes, *at + 1);"
+            code=if required {"if $comma { $next if $match_key { $store\n$code} }\n"}
+                 else{"if $comma { $next if $match_key { $store } }\n$code"}
+        } else {
+            let next="let kp = if seen == 0 { p0 } else if bytes.get(*at as usize) == Some(&b',') { ::heme_rt::json::skip_ws(bytes, *at + 1) } else { bytes.len() as u64 };"
+            code=if required {"$next if $match_key { $store\n$code}\n"}
+                 else{"$next if $match_key { $store }\n$code"}
+        }
+    }
+    code
+}
+
+priv fn emit_plain_json_record(d:heme_b2r_wire.Decl,n:str,fields:Vec<PlainJsonField>) -> str {
+    let out="\nimpl ::heme_rt::Json for $n {\nfn to_json(&self, out: &mut [u8], at: &mut u64) {\n"
+    let read_init=""
+    let build:Vec<str>=[]
+    let absent:Vec<str>=[]
+    let required=0u64
+    let bool_init=0u64
+    for i in 0..fields.len() {
+        let f=fields[i]
+        let key=quoted("${if i==0 {"{"}else{","}}\"${f.wire}\":")
+        out.push("    ::heme_rt::json::put(out, at, $key);\n    ::heme_rt::Json::to_json(&self.${f.name}, out, at);\n")
+        if f.raw=="bool" {
+            if f.literal==.Some("true") {bool_init=bool_init | (1u64<<i)}
+            build.push("${f.name}: (bools & (1 << $i)) != 0")
+        } else {
+            let zero=if f.raw=="str" {"String::new()"}else if f.raw=="f64" {"0.0f64"}else{"0"}
+            let init=f.literal ?? zero
+            read_init.push("let mut f$i: ${f.rust} = $init;\n")
+            build.push("${f.name}: f$i")
+        }
+        let abs=f.literal ?? "<${f.rust} as ::heme_rt::Json>::absent()?"
+        absent.push("${f.name}: $abs")
+        if f.literal is .None {required=required | (1u64<<i)}
+    }
+    if fields.any(|f| f.raw=="bool") {read_init.push("let mut bools: u64 = $bool_init;\n")}
+    let keys=json_table_literal(fields,false)
+    let types=json_table_literal(fields,true)
+    let count=fields.len()
+    let prefix=json_fast_prefix(fields)
+    let require=if required!=0 {"if seen & ${required}u64 != ${required}u64 {\nerror_slot = (${required}u64 ^ (seen & ${required}u64)).trailing_zeros() as u64;\nreturn Err(::heme_rt::json_derive_bad_missing(start, $types, error_slot));\n}\n"}else{""}
+    out.push("    ::heme_rt::json::put(out, at, \"}\");\n}\n")
+    out.push("fn absent() -> Result<Self, ::heme_rt::json::Bad> { Ok(Self { ${join(absent,", ")} }) }\n")
+    out.push("fn from_json(bytes: &[u8], at: &mut u64) -> Result<Self, ::heme_rt::json::Bad> { Self::from_json_at(bytes, at, 0) }\n")
+    out.push("fn from_json_at(bytes: &[u8], at: &mut u64, depth: u64) -> Result<Self, ::heme_rt::json::Bad> {\nlet start = ::heme_rt::json::skip_ws(bytes, *at);\nif bytes.get(start as usize) == Some(&b'{') && depth < ::heme_rt::json::MAX_DEPTH { *at = start + 1; } else { ::heme_rt::json_derive_open_object(bytes, at, depth, ${quoted(d.name)})?; }\nlet next_depth = depth + 1;\n$read_init")
+    out.push(json_read_slots(fields))
+    out.push("let keys: &[u8] = $keys;\nlet mut error_slot = ${count}u64;\nlet scan = (|| -> Result<(), ::heme_rt::json::Bad> {\nlet mut seen: u64 = 0;\nlet mut done = false;\n#[cfg(not(target_arch = \"wasm32\"))]\n{\nlet p0 = ::heme_rt::json::skip_ws(bytes, *at);\n$prefix error_slot = $count;\n}\nif !done {\nlet mut first = seen == 0;\nlet mut key_start = 0;\nwhile let Some(hit) = ::heme_rt::json_derive_next_field(bytes, at, first, keys, &mut key_start)? {\nfirst = false;\nif let Some(slot) = hit {\nerror_slot = slot;\nif seen & (1 << slot) != 0 { return Err(::heme_rt::json_derive_bad_duplicate(key_start)); }\nread(slot, at)?;\nseen |= 1 << slot;\nerror_slot = $count;\n} else { ::heme_rt::json::skip_value_at(bytes, at, next_depth)?; }\n}\n$require}\nOk(())\n})();\nscan.map_err(|err| ::heme_rt::json_derive_bad_in_slot(err, keys, error_slot))?;\nOk(Self { ${join(build,", ")} })\n}\n}\n")
+    out
+}
+
+priv fn lower_json_record_derive(mut s:State,d:heme_b2r_wire.Decl,n:str) -> Option<str> {
+    if !d.derives.contains("std.Json") {return .Some("")}
+    let out=if d.written_plain_json && d.derives.filter(|a| a=="std.Json").len()==1 {
+        let nominal=checked_nominal_header(s.semantics,d.origin_file,full_name(d),d.origin_start,d.origin_end) ??
+            return bad(mut s,d.start,d.end,"Json record requires its exact nominal Contract")
+        let impl_header=checked_nominal_derive(s,d,"std.Json") ??
+            return bad(mut s,d.start,d.end,"Json record requires its compiler-generated impl Contract")
+        if !json_plain_trait_matches(s,d,nominal,impl_header) {
+            return bad(mut s,d.start,d.end,"Json record requires all four matching typed and Access-solved derive methods")
+        }
+        let fields=checked_plain_json_fields(mut s,d,nominal,impl_header) ??
+            return bad(mut s,d.start,d.end,"Json record requires one to five exact standard scalar fields with at most literal defaults")
+        emit_plain_json_record(d,n,fields)
+    }else{return bad(mut s,d.start,d.end,"Json derive requires a plain record without representation or wire-policy attributes")}
+    s.uses_rt=true
+    .Some(out)
+}
