@@ -1,11 +1,38 @@
 /// Emit each checked register as a fresh, typed, initially vacant slot.
 namespace blood.drive;
 
+priv fn rust_bir_register_def(mut defined: buf<bool>, id: Option<u32>, u: RustBirUnit, origin: Option<u32>) fails { HostRefusal } {
+    let .Some(reg) = id else { return }
+    if reg.to_u64() >= defined.len() {
+        fail HostRefusal { text: "${rust_bir_site(u, origin)}: BIR register definition $reg is out of range" }
+    }
+    defined.set(reg.to_u64(), true)
+}
+
+priv fn rust_bir_defined_registers(f: compiler.BirFunction, u: RustBirUnit) -> buf<bool> fails { HostRefusal } {
+    let defined = std.buf.filled<bool>(f.reg_types.len(), false)
+    for b in f.blocks {
+        for inst in b.insts {
+            let (first, second) = compiler.op_defs(inst.op)
+            rust_bir_register_def(mut defined, first, u, inst.origin)?
+            rust_bir_register_def(mut defined, second, u, inst.origin)?
+            rust_bir_register_def(mut defined, compiler.own_def_reg(inst.ownership), u, inst.origin)?
+        }
+    }
+    defined
+}
+
 priv fn rust_bir_emit_register_storage(mut out: str, work: RustBirWork, u: RustBirUnit, f: compiler.BirFunction,
     types: Vec<compiler.BirTypeNode>, site: str,
 ) fails { HostRefusal } {
+    let defined = rust_bir_defined_registers(f, u)?
     for i in 0..f.reg_types.len() {
-        let ty = rust_bir_frame_type(work, u, types, f.reg_types[i], site)?
+        let id = f.reg_types[i]
+        let ty = rust_bir_frame_type(work, u, types, id, site)?
+        // The native verifier requires a definition for every read, including in
+        // unreachable blocks. Keep all homes except undefined trivial values:
+        // unlike aggregates they cannot be mentioned by implicit ownership cleanup.
+        if !defined.get(i) && (types[id.to_u64()] is .Unit | .Bool | .Scalar) { continue }
         out.push("    let r$i = S::<$ty>::EMPTY;\n")
     }
 }
