@@ -9,7 +9,7 @@ std=$(realpath "$3")
 mkdir "$4"
 work=$(realpath "$4")
 here=$(cd "$(dirname "$0")" && pwd)
-export BLOOD_CACHE_DIR="$work/cache" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
+export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/pkgs" TMPDIR="$work/tmp" BLOOD_BACKTRACE=0
 mkdir "$TMPDIR"
 unset BIR_HANDLE_MODE
 
