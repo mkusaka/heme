@@ -73,7 +73,18 @@ priv fn convert_bir_process_env(stage:str,cache:Option<str>,store:Option<str>) -
     env
 }
 
-priv fn convert_bir_native_cargo(out:str,workspace:str,manifest:ConvertBirNative) needs {std.sys.Fs,std.sys.Env} fails {ConvertFault} {
+/// Request an explicit native layout from Blood. The patched executable
+/// close also checks this target against the compiler's native target.
+priv fn convert_bir_host_target() -> str fails {ConvertFault} {
+    let cpu=std.os.host_arch_raw() ?? fail convert_fault("cannot identify the native CPU for BIR conversion")
+    let arch=if cpu is .Aarch64 {"aarch64"}else if cpu is .X86_64 {"x86_64"}else{fail convert_fault("unsupported native CPU for BIR conversion")}
+    let os=std.os.target()
+    if os is .MacOs {"$arch-apple-darwin"}
+    else if os is .Linux {"$arch-unknown-linux-gnu"}
+    else{fail convert_fault("the BIR Cargo driver has no rule for this native OS")}
+}
+
+priv fn convert_bir_native_cargo(out:str,workspace:str,target:str,manifest:ConvertBirNative) needs {std.sys.Fs,std.sys.Env} fails {ConvertFault} {
     if manifest.linker=="" && manifest.args.len()!=0u64 {fail convert_fault("native link receipt has arguments without a linker")}
     let arguments=""
     for arg in manifest.args {
@@ -102,10 +113,14 @@ priv fn convert_bir_native_cargo(out:str,workspace:str,manifest:ConvertBirNative
         convert_bir_write("$out/.cargo/config.toml","[target.'cfg(all())']\nlinker = ${std.json.encode(linker)}\n")?
         cargo_linker=linker.clone()
     }
+    convert_bir_write("$out/bir-target.txt",target)?
     convert_bir_write("$out/native-linker.txt",cargo_linker)?
     convert_bir_write("$out/native-link.txt",arguments)?
     let build="#![forbid(unsafe_code)]
 fn main() {
+    println!(\"cargo::rerun-if-changed=bir-target.txt\");
+    let target = include_str!(\"bir-target.txt\");
+    assert_eq!(std::env::var(\"TARGET\").as_deref(), Ok(target), \"Cargo target must match the checked BIR layout\");
     println!(\"cargo::rerun-if-changed=native-link.txt\");
     println!(\"cargo::rerun-if-changed=native-linker.txt\");
     println!(\"cargo::rerun-if-env-changed=RUSTC_LINKER\");
@@ -137,6 +152,7 @@ fn main() {
 
 priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Env,std.sys.Stdio} fails {ConvertFault} {
     if options.entry.starts_with("-") {fail convert_fault("entry cannot be a compiler option")}
+    let target=convert_bir_host_target()?
     let project=std.sys.Fs.resolve(options.project) ?? fail convert_fault("cannot resolve PROJECT")
     let out=convert_bir_output_path(options.out)?
     convert_bir_outside(out,project,"source workspace")?
@@ -174,7 +190,7 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     let env=convert_bir_process_env(stage,cache,store)
     convert_bir_dir("$out/src")?
     let main_path="$out/src/main.rs"
-    let response=convert_bir_step(compiler,root,["build","--offline","--emit-ir","--json","--db","$stage/db","-o",main_path.clone(),options.entry.clone()],.Some(env))?
+    let response=convert_bir_step(compiler,root,["build","--offline","--emit-ir","--json","--target",target.clone(),"--db","$stage/db","-o",main_path.clone(),options.entry.clone()],.Some(env))?
     if workspace_digest(root,false,true)!=.Some(before) {fail convert_fault("compiler changed staged Blood sources or the package lock")}
     let report=(try std.json.decode<ConvertBirReceipt>(response)).ok() ?? fail convert_fault("missing Rust emission receipt; use the patched Blood compiler")
     if report.path!=main_path || report.entry=="" || report.mode!="1" || report.emitted==0u64 || report.emitted>report.closed || report.view_clones!=0u64 {
@@ -184,7 +200,7 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     if !(emitted.kind is .File) || emitted.len==0u64 {fail convert_fault("invalid emitted Rust crate root: $main_path")}
     let native_text=std.sys.Fs.read_text("$main_path.native.json") ?? fail convert_fault("missing native link receipt for $main_path")
     let native=(try std.json.decode<ConvertBirNative>(native_text)).ok() ?? fail convert_fault("invalid native link receipt for $main_path")
-    convert_bir_native_cargo(out,root,native)?
+    convert_bir_native_cargo(out,root,target,native)?
     convert_bir_dir("$out/rt")?
     // Copy only Cargo's published inputs, not a local runtime target directory.
     let copied=std.sys.Fs.copy_file(runtime_manifest,"$out/rt/Cargo.toml") ?? fail convert_fault("cannot stage runtime Cargo manifest")

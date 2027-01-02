@@ -105,8 +105,9 @@ never invokes the Blood executable at program runtime. The generated Rust is
 not rewritten. An unsupported close is reported by the compiler and does not
 publish a Cargo manifest. On success use `NEW_DIR/target/debug/blood2rs-output`,
 or omit `--build` to produce only the Cargo project. Run Cargo from `NEW_DIR`
-for later builds so it discovers the compiler-selected linker config. A linker
-override is refused for native inputs. To change or recompile the native sources,
+for later builds so it discovers the compiler-selected linker config. The Cargo
+target must match the native layout requested from Blood (macOS or GNU Linux);
+a linker override is refused for native inputs. To change or recompile the native sources,
 rerun conversion; Cargo rebuilds Rust and links the validated native objects.
 
 `BLOOD2RS_BIR_RT` and `BLOOD2RS_STD_STORE` may override the bundled runtime and

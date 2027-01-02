@@ -66,15 +66,28 @@ mkdir "$work/other-linker"
 # Keep the basename: multicall system linker shims dispatch by argv[0].
 alias="$work/other-linker/${linker##*/}"
 ln -s "$linker" "$alias"
-host=$("$cargo" -vV | awk '/^host: / {print $2}' | tr '[:lower:]-' '[:upper:]_')
+host=$("$cargo" -vV | awk '/^host: / {print $2}')
+[[ $(<"$work/relocated cargo/bir-target.txt") == "$host" ]]
+host_linker=$(printf '%s' "$host" | tr '[:lower:]-' '[:upper:]_')
 if (
     cd "$work/relocated cargo"
-    bir_step env "CARGO_TARGET_${host}_LINKER=$alias" "$cargo" build --offline --target-dir "$work/override-target"
+    bir_step env "CARGO_TARGET_${host_linker}_LINKER=$alias" "$cargo" build --offline --target-dir "$work/override-target"
 ) > "$work/override.log" 2>&1; then
     echo 'expected refusal: native linker differs from compiler receipt' >&2
     exit 1
 fi
 grep -F 'Cargo must use the compiler-selected native linker' "$work/override.log"
+
+# Invoke the generated Cargo build script with a different target, without
+# requiring that cross target's Rust std or C toolchain on the host.
+build_script="$work/build-script-probe"
+bir_step "${RUSTC:-rustc}" --edition=2024 "$work/relocated cargo/build.rs" -o "$build_script"
+if TARGET=wasm32-unknown-unknown RUSTC_LINKER="$linker" CARGO_MANIFEST_DIR="$work/relocated cargo" \
+    "$build_script" > "$work/wrong-target.log" 2>&1; then
+    echo 'expected refusal: Cargo target differs from the checked BIR target' >&2
+    exit 1
+fi
+grep -F 'Cargo target must match the checked BIR layout' "$work/wrong-target.log"
 
 if "$front" convert "$project" --entry no_such_entry.main --out "$work/unknown" --build > "$work/unknown.log" 2>&1; then
     echo 'expected refusal: nonexistent compiler entry' >&2
