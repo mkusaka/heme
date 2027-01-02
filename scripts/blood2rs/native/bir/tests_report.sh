@@ -15,7 +15,7 @@ export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/packages" BLOOD_OBJ_
 export BLOOD_BACKTRACE=0 BLOOD_STD_STORE=0
 unset BLOOD_RT_NOCACHE BLOOD_NO_VERDICT_CACHE BLOOD_TEST_COHORT BLOOD_B2R_TEST_AUDIT_DIR BLOOD_B2R_TEST_BUILD
 unset BLOOD_B2R_REPORT_SHARED_ONLY BLOOD_B2R_REPORT_PREFLIGHT REPORT_TEST_RETAIN_BINARY BLOOD_BIR_REPORT_OPT_LEVEL
-unset REPORT_TEST_FALSE_SUCCESS
+unset REPORT_TEST_FALSE_SUCCESS REPORT_TEST_LINK_EXECUTABLE
 cd "$work/work"
 git init -q
 printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
@@ -127,7 +127,12 @@ if [[ -n ${REPORT_TEST_FALSE_SUCCESS:-} ]]; then
     printf '%s\n' 'intentional helper false success' >&2
     exit 0
 fi
-"$REPORT_TEST_REAL_BUILDER" "$@"
+if [[ ${REPORT_TEST_LINK_EXECUTABLE:-0} == 1 ]]; then
+    "$REPORT_TEST_REAL_BUILDER" "$1" "$2.real"
+    ln -s "${2##*/}.real" "$2"
+else
+    "$REPORT_TEST_REAL_BUILDER" "$@"
+fi
 if [[ -n ${REPORT_TEST_RETAIN_BINARY:-} ]]; then cp -p "$2" "$REPORT_TEST_RETAIN_BINARY"; fi
 SH
 chmod +x "$work/count-cohort-build"
@@ -192,6 +197,11 @@ for artifact in missing directory nonexec; do
             endswith(": Rust report build helper returned success without an executable: intentional helper false success\n")))' \
         "$work/$label.json" >/dev/null
 done
+BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_LINK_EXECUTABLE=1 \
+    REPORT_TEST_BUILDS="$work/linked-executable.builds" run_report cohort 1 rust-linked-executable "$bir" "$fallible"
+cmp "$work/linked-executable.builds" <(printf 'cohort.bin\n')
+projection rust-linked-executable 1 1
+diff -u "$work/native-fail.verdict.json" "$work/rust-linked-executable.verdict.json"
 BLOOD_BIR_REPORT_OPT_LEVEL=1 run_report rust 1 rust-o1 "$bir" "$fallible"
 projection rust-o1 1 1
 diff -u "$work/native-fail.verdict.json" "$work/rust-o1.verdict.json"
