@@ -17,11 +17,9 @@ priv fn rust_bir_call_header(f: compiler.BirFunction) -> RustBirCallHeader {
 
 priv fn rust_bir_callee_header(mut work: RustBirWork, unit: blood.link.LinkUnit, row: u64, site: str) -> RustBirCallHeader fails { HostRefusal } {
     if work.call_headers.get_cloned(row) is .Some(header) { return header }
-    // Target folding can remove the last requires trap. The definition's
-    // hidden caller-site ABI is derived from the same pruned frame.
-    let f = rust_bir_read_fn(unit, site)?
-    if compiler.needs_target_prune(f) { compiler.rust_bir_prune_target(mut f, unit.unit.types, work.index.target) }
-    let header = rust_bir_call_header(f)
+    // The native target pruner deliberately preserves RequiresViolation
+    // terminators in cut blocks so definitions keep this original caller ABI.
+    let header = rust_bir_call_header(rust_bir_read_fn(unit, site)?)
     work.call_headers.insert(row, header.clone())
     header
 }
