@@ -114,19 +114,6 @@ python3 "$B2R/target.py" --source "$SWITCHBLADE" \
 
 原本Git blobから対象を選択→実Blood checkerの診断から依存宣言を固定点まで追加→無編集Rust生成→Cargo all-target check→両言語の元同名テスト実行を1コマンドにした入口。実Matcherは3 source・7/7 original tests。最初は --stage-only で依存チェック。**--verify は信頼済み原本のネイティブコードを実行します。offlineはsandboxではありません。**
 
-実測済みの独立7範囲をまとめて再現する入口:
-
-```sh
-# 計画だけ（実行しない）
-python3 "$B2R/tested_scopes.py" --source "$SWITCHBLADE" \
-  --blood "$BLOOD_SRC" --compiler "$BLOOD_BIN" --out "$RUN/plan"
-# 実行
-python3 "$B2R/tested_scopes.py" --source "$SWITCHBLADE" \
-  --blood "$BLOOD_SRC" --compiler "$BLOOD_BIN" --out "$RUN/acceptance" --verify
-```
-
-Spring16、handoff15、render-plan15、doc18、authority21、複数src統合138、純粋plugin.host graph54（release）。元テスト277固有（dev223/release54、重複なし）。旧個別実測合算308回ずつ・277原本固有、再試験は固有数に加えません。このdriverは既存各入口を直列実行して scope_report.py で集計します。個別7コマンドは targets/README.md。bwasm元Blood devでは12/14（2 SIGSEGV）、release14/14両側成功と別記録。
-
 ### B. compiler情報付き厳密Python / Blood-native変換
 
 初回だけv2.3 ValueBody-aware semantic batch reader、独立したbudget付きSurface parser、Blood製変換器をビルドする。
@@ -204,8 +191,6 @@ python3 "$B2R/target.py" --source "$SWITCHBLADE" \
 
 任意のprojectではrevision/package/namespace/roots、--sourceを合わせる。Git committed blobsを使用するので未commit変更は反映しない。rootsは package内file.blood全体、file.blood::namespace.Name（1宣言）、file.blood::test:正確な原本名（正のテスト選択）、@package（capabilityなし、dependency/FFI/entry/nativeなしのleaf package全体）。曖昧名や競合は拒否。未選択テストを成功に含めない。
 
-- 同revision/package/namespaceの複数specは target_combine.py --target A.json --target B.json ... で一つのcrate。実5spec合成で36 Blood→38 Rust、60追加宣言、139 membership→138 unique、両言語138/138。whole/partialやmixed名集合の競合は拒否。
-- 構成packageの依存グラフは package_graph.py --root-package NAME --revision PIN --stage-only（他の共通引数はtargets/README.md）。pure local graphの実plugin.host（bwasm→plugin→plugin.host）41 Blood→47 Rust、3 cratesのCargo check、54 release原本test両側通過。host entryは起動しない。
 - 原本appのworkspace inventory / checkは target.py --workspace-inventory または --workspace-check。16 packages/20,576 defsを公式Bloodで実check済み。Rustアプリbuildとは別。
 
 ## 3. 成功判定と失敗時の扱い

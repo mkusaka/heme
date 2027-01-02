@@ -189,26 +189,8 @@ generated Rust or silently fall back to a pre-existing port.
   drives that native emitter, Cargo and both original named test suites.
   It is not a second Python code generator.
 
-For sequential regression runs, use the acceptance driver, which
-preserves every target's receipt and continues after a failed slice:
-
-    python3 scripts/blood2rs/acceptance.py --source "$SWITCHBLADE" --blood "$BLOOD_SRC" --compiler "$BLOOD_BIN" --out /new/result
-
-The target documentation explains the required pinned inputs, and the
-optional --exporter, --stage-only, and --workspace-check arguments.
-
-The app entry and host symbols are separately inventoried from the exact
-source revision by host_inventory.py. abi_layout.py compares concrete ABI
-data layouts to tracked headers without linking or executing host code.
-abi_contract.py additionally checks reviewed C prototypes and generates
-raw Rust FFI declarations for metadata-only typechecking; these are not
-safe host call adapters. package_graph.py stages a pure
-declared multi-package graph, preserves its package manifests, checks it
-with Blood, and attempts to generate dependency Rust crates in order.
-A dependency's failed generation/Cargo check blocks the dependent crate;
-this driver deliberately refuses entry-bearing, capability, FFI, native
-or locked external package boundaries. It is not a desktop application
-runner. See [the external-target instructions](targets/README.md).
+The [native regression suite](native/tests/regression/README.md) covers
+four pinned scopes, the refusal controls, and the native fixture corpus.
 
 The finish line for Switchblade is a reproducible checkout-to-Rust build
 and its applicable tests without editing either the input Blood or the
