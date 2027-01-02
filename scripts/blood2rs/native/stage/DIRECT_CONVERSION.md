@@ -255,46 +255,8 @@ No Cargo project is synthesized by this path. Compare its generated
 Rust with the prior tested output using the optional baseline as shown
 above, or use the combined native verification command above.
 
-## Historical v24 Python-assisted verification (comparison only)
+## Independent comparison
 
-The older [scope driver](../../native_scopes.py) remains available: it runs Cargo and the
-same original named Blood and Rust tests. It uses Python for receipts,
-provenance and orchestration; it does not emit Rust itself. This is a
-separate execution of trusted original code, not a sandbox. Use Rust
-1.100.1 and a trusted local Cargo dependency cache. Run `cargo fetch
---locked` once from the Heme root if the dependencies are not already
-cached.
-
-The actual v24 test proof used the stage-v5 executable SHA-256
-`951a42aee949387c1684f04ac190bc5e1d7139f10b87fbc3a845c75cace2b5f4`.
-To use that exact stage source from the repository, build the stage
-package from the v24 publication commit:
-
-```sh
-V24=4592e594c34406395556190e052234065f632c3e344cc75feda26bb0e9e7c8ff
-mkdir "$TOOLS/v24-stage-src" "$TOOLS/v24-stage-bin"
-git -C "$HEME" archive "$V24" scripts/blood2rs/native/stage |
- tar -xf - --strip-components=4 -C "$TOOLS/v24-stage-src"
-STAGE_V5="$TOOLS/v24-stage-bin/blood2rs-stage"
-(cd "$TOOLS/v24-stage-src"; git init -q;
- BLOOD_CACHE_DIR="$TOOLS/v24-stage-cache" "$BLOOD_BIN" check --offline --all-errors --db "$TOOLS/v24-stage-db";
- BLOOD_CACHE_DIR="$TOOLS/v24-stage-cache" "$BLOOD_BIN" build --offline --dev --db "$TOOLS/v24-stage-db" -o "$STAGE_V5")
-printf '%s  %s\n' 951a42aee949387c1684f04ac190bc5e1d7139f10b87fbc3a845c75cace2b5f4 "$STAGE_V5" | sha256sum -c -
-(cd "$HEME"; cargo fetch --locked)
-CARGO_BUILD_JOBS=1 CARGO_NET_OFFLINE=true CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
- python3 -B "$B2R/native_scopes.py" --source "$SWITCHBLADE" --blood "$BLOOD_SRC" \
- --compiler "$BLOOD_BIN" --stage-exe "$STAGE_V5" --syntax-reader "$SYNTAX" \
- --semantic-reader "$READER" --adapter-patch "$F/compiler-v2.3-value.patch" \
- --native-emitter "$NATIVE" --out "$RESULTS/verified-four" --verify
-```
-
-The default profile is dev, matching the v24 scope proof. To repeat
-that exact historical runtime source, run the scope driver from the
-v24 publication checkout itself; the current repository includes a
-subsequent tested percent-decoder lint correction. A successful rerun on
-current main is a new observation, not a replay of the old execution.
-See [the external target workflow](../../targets/README.md).
-`compare_native_pipeline_v2.py` is an optional independent Python
-evidence validator, not a conversion dependency. Full application
-service/instance/effect/FFI and host integration remain outside this
-verified subset.
+`compare_native_pipeline_v2.py` validates retained v24 and native pipeline
+receipts independently. It does not participate in conversion. Use the
+combined native verification command above for new runs.
