@@ -153,7 +153,20 @@ if BLOOD2RS_CARGO=/usr/bin/true "$front" convert "$project" --entry probe.main -
     exit 1
 fi
 grep -F 'missing Cargo build-finished receipt' "$work/no-cargo-receipt.log"
-[[ -f $work/no-cargo-receipt/Cargo.toml && ! -e $work/no-cargo-receipt/cargo-build.jsonl && ! -e $work/no-cargo-receipt/target ]]
+[[ -f $work/no-cargo-receipt/Cargo.toml && ! -e $work/no-cargo-receipt/cargo-build.jsonl && ! -e $work/no-cargo-receipt/cargo-failure.jsonl && ! -e $work/no-cargo-receipt/target ]]
+
+# The compiler can lower this checked program, but Cargo's final link cannot
+# succeed if its required package archive is absent.
+cp -R "$project" "$work/missing-archive"
+rm "$work/missing-archive/native/lib/libfront_support.a"
+if "$front" convert "$work/missing-archive" --entry probe.main --out "$work/unlinked" --build > "$work/unlinked.log" 2>&1; then
+    echo 'expected refusal: native package archive is missing at Rust link' >&2
+    exit 1
+fi
+grep -F 'front_support' "$work/unlinked.log" > /dev/null
+grep -F '"reason":"build-finished","success":false' "$work/unlinked/cargo-failure.jsonl"
+[[ -f $work/unlinked/bir-audit.json && ! -e $work/unlinked/bir-refusal.json && ! -e $work/unlinked/cargo-build.jsonl ]]
+[[ ! -e $work/unlinked/target/debug/blood2rs-output ]]
 
 if "$front" convert "$project" --entry no_such_entry.main --out "$work/unknown" --build > "$work/unknown.log" 2>&1; then
     echo 'expected refusal: nonexistent compiler entry' >&2

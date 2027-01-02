@@ -106,7 +106,9 @@ not rewritten. An unsupported close is reported by the compiler and does not
 publish a Cargo manifest. A complete query-v2 compiler refusal is also saved
 unchanged as `NEW_DIR/bir-refusal.json`. On success `--build` prints the
 executable reported by Cargo (normally `NEW_DIR/target/debug/blood2rs-output`)
-and saves `NEW_DIR/cargo-build.jsonl`. Omit `--build` to produce only the Cargo project. Run Cargo from `NEW_DIR`
+and saves `NEW_DIR/cargo-build.jsonl`. If Cargo reports a failed build, its
+complete diagnostic stream is saved as `NEW_DIR/cargo-failure.jsonl`, separate
+from compiler refusals. Omit `--build` to produce only the Cargo project. Run Cargo from `NEW_DIR`
 for later builds so it discovers the compiler-selected linker config. The Cargo
 target must match the native layout requested from Blood (macOS or GNU Linux);
 a linker override is refused for native inputs. Cargo uses the macOS deployment
