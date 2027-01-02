@@ -52,14 +52,20 @@ priv fn rust_bir_name(row: u64, label: str) -> str {
     out
 }
 
-/// Rust string syntax, also suitable for a single-line source comment. Only slice at ASCII
-/// bytes, so a valid Unicode label never gets split in the middle of a character.
+/// Rust string syntax, also suitable for a single-line source comment. Escape
+/// ASCII syntax and checked terminal-control scalars at whole UTF-8 boundaries.
 priv fn rust_bir_quote(s: str) -> str {
     let hex = "0123456789abcdef"
     let out = "\""
     let start = 0u64
     for i in 0..s.len() {
         let c = s.byte(i)
+        if c == 0xc2u8 || c == 0xd8u8 || c == 0xe2u8 {
+            if rust_bir_quote_unicode_hazard(mut out, s, start, i, hex) is .Some(next) {
+                start = next
+                continue
+            }
+        }
         if c >= 32u8 && c != 127u8 && c != 34u8 && c != 92u8 { continue }
         out.push(s[start..i])
         if c == 34u8 { out.push("\\\"") }
