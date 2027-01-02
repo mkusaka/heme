@@ -54,6 +54,7 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
         if args.len() != 0 || sig.params.len() != 0 || sig.callbacks.len() != 0 || sig.ctx_params.len() != 0 || sig.variadic_from is .Some || errno is .Some || !(sig.ret is .Handle { nullable: false }) {
             fail HostRefusal { text: "$site: contradictory C symbol-address signature" }
         }
+        rust_bir_require_c_export(mut work, symbol, site)?
         rust_bir_host_set(mut out, dst, rust_bir_c_handle_reg(mut work, places, dst, false, "rt::addr_c!(${rust_bir_quote(symbol)})")?)
         return true
     }
