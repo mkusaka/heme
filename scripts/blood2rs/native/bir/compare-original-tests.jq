@@ -7,14 +7,14 @@ def index_ids: map({key:.id, value:.}) | from_entries;
 def behavior: {stop, detail, stdout, stderr};
 def ordinary_stop: . == "Complete" or . == "Failed" or . == "Skipped" or . == "Timeout" or . == "Crash";
 def valid_plan:
-    (.engine | nonempty) and (.limit_ms | count and . > 0) and
+    .engine == "native" and (.limit_ms | count and . > 0) and
     (.first | count) and (.cases | count and . > 0) and
     (.widths | type == "array" and all(.[]; count)) and
     (.tape | type == "boolean") and (.fibers | type == "boolean");
 def executed:
     . as $choice | .cached == false and .refusal == "" and valid_plan and
     (.observation | type == "object" and (.ran | count and . > 0) and (.stop | ordinary_stop) and
-        (.engine | nonempty) and ($choice.engine != "native" or .engine == "native") and
+        .engine == "native" and
         .ran <= $choice.cases and (.stop != "Complete" or .ran == $choice.cases) and
         (.detail | type == "string") and (.stdout | type == "string") and (.stderr | type == "string"));
 def explicit_refusal: .cached == false and (.refusal | nonempty) and .observation == null;
