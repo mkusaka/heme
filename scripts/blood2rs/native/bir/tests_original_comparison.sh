@@ -47,4 +47,12 @@ modify '.cached=1 | .choices[0].cached=true'; reject 'cached report'
 modify '.executed=1'; reject 'inconsistent execution count'
 modify '.target="x86_64-unknown-linux-gnu"'; reject 'different target'
 
-printf '%s\n' 'Original test comparison: four behavioral controls and six refusals passed'
+modify '(.choices[].limit_ms)=1000 | .choices[0].observation |= (.stop="Timeout" | .detail="case timed out after 1000 ms")'
+if compare "$work/rust.json" "$work/rust.json" > /dev/null 2>&1; then
+    echo 'Unexpected comparison success without an explicit non-default deadline' >&2
+    exit 1
+fi
+"$jq" -se --argjson scope "$paths" --argjson deadline_ms 1000 -f "$here/compare-original-tests.jq" \
+    "$work/rust.json" "$work/rust.json" | "$jq" -e '.counts.equal==2 and (.rows|any(.rust_stop=="Timeout"))' > /dev/null
+
+printf '%s\n' 'Original test comparison: five behavioral controls and seven refusals passed'

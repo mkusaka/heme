@@ -36,13 +36,15 @@ def classify($n; $r):
     else {class:"unrun"} end;
 if length != 2 then error("expected exactly two original-test receipts") else .[0] as $native | .[1] as $rust |
     (if ($scope | type) == "array" then $scope else [$scope] end) as $paths |
-    if (([$native,$rust] | all(.[]; valid_report)) | not) or
+    ($ARGS.named.deadline_ms // 30000) as $deadline |
+    if ($deadline | count and . > 0 | not) or
+        (([$native,$rust] | all(.[]; valid_report)) | not) or
         ([$native,$rust] | any(.[]; (.target | nonempty | not) or (.release | type != "boolean") or
                                    (.guard | nonempty | not) or (.sanitizer | nonempty | not))) or
         ($native | {target,release,guard,sanitizer}) != ($rust | {target,release,guard,sanitizer}) or
         ([$native.choices[] | identity] | sort) != ([$rust.choices[] | identity] | sort) or
         ([$native.choices[].path] | unique | sort) != ($paths | unique | sort) or
-        any($native.choices[]; executed and .limit_ms != 30000) then
+        ([$native,$rust] | any(.[].choices[]; executed and .limit_ms != $deadline)) then
         error("invalid or unmatched original-test execution receipts")
     else
         ($rust.choices | index_ids) as $by_id |
