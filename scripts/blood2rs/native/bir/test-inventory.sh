@@ -48,8 +48,12 @@ fi
 if [[ -n ${BLOOD_BIR_NATIVE_TEST_SELECTION:-} ]]; then
     if ! "$jq" -es --slurpfile native "$BLOOD_BIR_NATIVE_TEST_SELECTION" '
         def identities: [.choices[] | {id, name, path}] | sort_by(.id, .name, .path);
+        def execution_config: {target, release, guard, sanitizer};
         ($native | length) == 1 and
-        ($native[0] | .ok == true and .exit_code == 0 and .picked > 0 and
+        ($native[0] | execution_config) == (.[0] | execution_config) and
+        ($native[0] | .ok == true and .exit_code == 0 and
+            (.target | type == "string" and length > 0) and (.release | type == "boolean") and
+            (.guard | type == "string") and (.sanitizer | type == "string") and .picked > 0 and
             .picked == (.choices | length) and .passed == .picked and .executed == .picked and
             .failed == 0 and .cached == 0 and .refused == 0) and
         ($native[0] | identities) == (.[0] | identities)
