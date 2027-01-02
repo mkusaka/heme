@@ -2,12 +2,13 @@
 # Use a private copy of std so probes can exercise sealed intrinsics.
 set -euo pipefail
 source "$(dirname "$0")/steps.sh"
-if (( $# < 4 || $# > 5 )); then echo 'usage: tests_host.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [memory|platform|trap|borrow]' >&2; exit 2; fi
+if (( $# < 4 || $# > 5 )); then echo 'usage: tests_host.sh OFFICIAL_BLOOD BLOOD_BIR PINNED_STD_SOURCE NEW_SCRATCH [memory|platform|trap|borrow|state]' >&2; exit 2; fi
 case ${5:-memory} in
     memory) test_name=host_memory; want=26;;
     platform) test_name=host_platform; want=28;;
     trap) test_name=host_trap; want=101;;
     borrow) test_name=host_borrow; want=29;;
+    state) test_name=host_state_tls; want=30;;
     *) echo 'unknown host test' >&2; exit 2;;
 esac
 blood=$(realpath "$1")
@@ -42,5 +43,5 @@ bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference
 if "$here/convert.sh" "$bir" bir-db probe.main refused > refusal.log 2>&1; then
     echo 'expected refusal: RtStateGet' >&2; exit 1
 fi
-grep -E 'std/host_bir_probe.blood:[0-9]+:[0-9]+.*unsupported BIR op RtStateGet' refusal.log
+grep -E 'std/host_bir_probe.blood:[0-9]+:[0-9]+.*RtStateGet.*needs native process-entry or arena state' refusal.log
 [[ ! -e refused/program && ! -e refused/main.rs ]]

@@ -9,10 +9,11 @@ priv fn rust_bir_host_set(mut out: str, reg: u32, value: str) {
     out.push("            r$reg.ptr().write($value);\n")
 }
 
-priv fn rust_bir_host_inst(mut out: str, target: str, types: Vec<compiler.BirTypeNode>, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition, places: RustBirPlaceCtx) -> bool fails { HostRefusal } {
+priv fn rust_bir_host_inst(mut out: str, target: str, types: Vec<compiler.BirTypeNode>, f: compiler.BirFunction, u: RustBirUnit, inst: compiler.BirInst, mut orders: compiler.RustBirAtomOrders, at: compiler.InstPosition, places: RustBirPlaceCtx, const_u8: [(u32, u8)] = []) -> bool fails { HostRefusal } {
     let site = rust_bir_site(u, inst.origin)
     let op = inst.op
     if rust_bir_host_borrow(mut out, op) { return true }
+    if rust_bir_host_state(mut out, target, f, op, site, const_u8)? { return true }
     if op is .CCall { rust_bir_c_call(mut out, target, types, f, u, inst, places)?; return true }
     if op is .AtomicAddr | .AtomicLoad | .AtomicStore | .AtomicRmw | .AtomicFence {
         let (order, _) = orders.resolve(f, at, op)
