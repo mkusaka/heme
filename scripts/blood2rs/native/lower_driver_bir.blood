@@ -12,7 +12,10 @@ priv fn convert_bir_step(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<s
         let scheduler=convert_tool("BLOOD_BIR_HEAVY","heavy")?
         let argv:Vec<str>=[tool.path.clone()]
         for arg in args {argv.push(arg.clone())}
-        return convert_child(scheduler,cwd,argv,env,true)?
+        convert_check_tool(tool,"before invocation")?
+        let result=try convert_child(scheduler,cwd,argv,env,true)
+        convert_check_tool(tool,"during invocation")?
+        return result.ok() ?? fail convert_fault("scheduled process refused: ${tool.path}")
     }
     convert_child(tool,cwd,args,env,true)?
 }
@@ -23,6 +26,15 @@ priv fn convert_bir_write(path:str,text:str) needs {std.sys.Fs} fails {ConvertFa
 
 priv fn convert_bir_dir(path:str) needs {std.sys.Fs} fails {ConvertFault} {
     std.sys.Fs.create_dir_mode(path,448u32) ?? fail convert_fault("cannot create fresh directory: $path")
+}
+
+/// Resolve the parent, not the leaf: a dangling symlink at the requested
+/// output is still an existing directory entry and mkdir must refuse it.
+priv fn convert_bir_output_path(path:str) -> str needs {std.sys.Fs} fails {ConvertFault} {
+    let leaf=std.path.file_name(path) ?? fail convert_fault("output must name a new directory")
+    let parent=std.path.parent(path) ?? fail convert_fault("cannot locate output parent")
+    let where=std.sys.Fs.resolve(if parent=="" {"."}else{parent.clone()}) ?? fail convert_fault("cannot resolve output parent: $parent")
+    std.path.join(where,leaf)
 }
 
 priv fn convert_bir_bundle_path(bundle:str,name:str) -> Option<str> needs {std.sys.Fs} fails {ConvertFault} {
@@ -44,25 +56,28 @@ priv fn convert_bir_std(stage:str,bundle:str) -> Option<str> needs {std.sys.Fs,s
 priv fn convert_bir_process_env(stage:str,cache:Option<str>,store:Option<str>) -> Vec<str> needs {std.sys.Env} {
     let env:Vec<str>=[]
     for row in convert_process_env(stage,cache) {
-        if row.starts_with("BLOOD_B2R_EMIT_RUST=") || row.starts_with("BLOOD_OBJ_CACHE=") || row.starts_with("BLOOD_STD_STORE=") && store is .Some(_) {continue}
+        if row.starts_with("BLOOD_B2R_EMIT_RUST=") || row.starts_with("BLOOD_OBJ_CACHE=") || row.starts_with("TMPDIR=") || row.starts_with("BLOOD_STD_STORE=") && store is .Some(_) {continue}
         env.push(row.clone())
     }
     if store is .Some(path) {env.push("BLOOD_STD_STORE=$path")}
+    env.push("TMPDIR=$stage/tmp")
     env.push("BLOOD_B2R_EMIT_RUST=1")
     env
 }
 
 priv fn convert_bir_native_cargo(out:str,workspace:str,manifest:ConvertBirNative) needs {std.sys.Fs,std.sys.Env} fails {ConvertFault} {
     if manifest.linker=="" && manifest.args.len()!=0u64 {fail convert_fault("native link receipt has arguments without a linker")}
-    let directives=""
+    let arguments=""
     for arg in manifest.args {
         if arg=="" || arg!=std.text.trim(arg) || arg.contains("\n") || arg.contains("\r") || arg.contains("\0") {
             fail convert_fault("native linker argument cannot be represented losslessly in Cargo's line protocol")
         }
-        if arg.starts_with("$out/") {
-            directives.push("cargo::rerun-if-changed=$arg\n")
-        }
-        directives.push("cargo::rustc-link-arg=$arg\n")
+        // The compiler writes object paths as arguments and search paths
+        // as joined -L arguments. Preserve order and rebase only these
+        // path forms inside the private output, not arbitrary flag text.
+        if arg.starts_with("$out/") {arguments.push("object\t${arg[out.len()+1u64..arg.len()]}\n")}
+        else if arg.starts_with("-L$out/") {arguments.push("search\t${arg[out.len()+3u64..arg.len()]}\n")}
+        else {arguments.push("arg\t$arg\n")}
     }
     if manifest.linker!="" {
         let requested=manifest.linker.clone()
@@ -77,15 +92,37 @@ priv fn convert_bir_native_cargo(out:str,workspace:str,manifest:ConvertBirNative
         convert_bir_dir("$out/.cargo")?
         convert_bir_write("$out/.cargo/config.toml","[target.'cfg(all())']\nlinker = ${std.json.encode(linker)}\n")?
     }
-    convert_bir_write("$out/native-link.txt",directives)?
-    convert_bir_write("$out/build.rs","#![forbid(unsafe_code)]\nfn main() {\n    println!(\"cargo::rerun-if-changed=native-link.txt\");\n    print!(\"{}\", include_str!(\"native-link.txt\"));\n}\n")?
+    convert_bir_write("$out/native-link.txt",arguments)?
+    let build="#![forbid(unsafe_code)]
+fn main() {
+    println!(\"cargo::rerun-if-changed=native-link.txt\");
+    let root = std::env::var(\"CARGO_MANIFEST_DIR\").expect(\"Cargo project directory\");
+    assert!(!root.contains(['\\r', '\\n']), \"Cargo cannot transport this project path to the linker\");
+    for line in include_str!(\"native-link.txt\").lines() {
+        let (kind, value) = line.split_once('\\t').expect(\"native link record\");
+        match kind {
+            \"object\" => {
+                println!(\"cargo::rerun-if-changed={root}/{value}\");
+                println!(\"cargo::rustc-link-arg={root}/{value}\");
+            }
+            \"search\" => {
+                println!(\"cargo::rerun-if-changed={root}/{value}\");
+                println!(\"cargo::rustc-link-arg=-L{root}/{value}\");
+            }
+            \"arg\" => println!(\"cargo::rustc-link-arg={value}\"),
+            _ => panic!(\"unrecognized native link record\"),
+        }
+    }
+}
+"
+    convert_bir_write("$out/build.rs",build)?
 }
 
 priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.sys.Process,std.sys.Env,std.sys.Stdio} fails {ConvertFault} {
     if options.entry.starts_with("-") {fail convert_fault("entry cannot be a compiler option")}
     let project=std.sys.Fs.resolve(options.project) ?? fail convert_fault("cannot resolve PROJECT")
-    let out=std.sys.Fs.resolve(options.out) ?? fail convert_fault("cannot resolve output path")
-    if out==project || out.starts_with("$project/") {fail convert_fault("output must be outside the source workspace")}
+    let out=convert_bir_output_path(options.out)?
+    if project=="/" || out==project || out.starts_with("$project/") {fail convert_fault("output must be outside the source workspace")}
     let compiler=convert_tool("BLOOD2RS_BIR","blood-bir")?
     let bundle=std.path.parent(compiler.image) ?? fail convert_fault("cannot locate the patched compiler bundle")
     let rt_path=std.sys.Env.var_non_empty("BLOOD2RS_BIR_RT") ?? convert_bir_bundle_path(bundle,"rt")? ?? fail convert_fault("set BLOOD2RS_BIR_RT to the matching native/bir/rt directory")
@@ -98,6 +135,7 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     let root="$stage/workspace"
     convert_bir_dir(stage)?
     convert_bir_dir(root)?
+    convert_bir_dir("$stage/tmp")?
     let before=workspace_digest(project) ?? fail convert_fault("cannot hash source workspace: $project")
     convert_copy_tree(project,root,0u64)?
     if workspace_digest(project)!=.Some(before.clone()) || workspace_digest(root)!=.Some(before) {fail convert_fault("source workspace changed during stage")}
@@ -128,6 +166,10 @@ priv fn convert_bir_project(options:ConvertOptions) -> u8 needs {std.sys.Fs,std.
     if options.build {
         let cargo=convert_tool("BLOOD2RS_CARGO","cargo")?
         let _=convert_bir_step(cargo,out,["build","--offline","--manifest-path","$out/Cargo.toml","--target-dir","$out/target"])?
+        let binary="$out/target/debug/blood2rs-output"
+        let stat=std.sys.Fs.lstat(binary) ?? fail convert_fault("Cargo did not publish a host executable at $binary")
+        if !(stat.kind is .File) || stat.len==0u64 || (stat.mode & 73u16)==0u16 {fail convert_fault("invalid Cargo host executable: $binary")}
+        std.sys.Stdio.eprintln("built $binary")
     }
     std.sys.Stdio.eprintln("converted ${report.entry} (${report.emitted}/${report.closed} emitted/closed units; 0 view clones) to $out")
     0u8

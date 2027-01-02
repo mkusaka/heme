@@ -59,14 +59,18 @@ priv fn convert_tool(var:str,name:str) -> ConvertTool needs {std.sys.Fs,std.sys.
     ConvertTool{path,image:image.clone(),digest:convert_hash(image)?}
 }
 
+priv fn convert_check_tool(tool:ConvertTool,when:str) needs {std.sys.Fs} fails {ConvertFault} {
+    if (try std.sys.Fs.resolve(tool.path)).ok()!=.Some(tool.image.clone()) || convert_hash(tool.image)?!=tool.digest {fail convert_fault("tool changed $when: ${tool.path}")}
+}
+
 priv fn convert_child(tool:ConvertTool,cwd:str,args:Vec<str>,env:Option<Vec<str>>=.None,show_stdout:bool=false) -> str needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {ConvertFault} {
-    if (try std.sys.Fs.resolve(tool.path)).ok()!=.Some(tool.image.clone()) || convert_hash(tool.image)?!=tool.digest {fail convert_fault("tool changed before invocation: ${tool.path}")}
+    convert_check_tool(tool,"before invocation")?
     let cmd=std.sys.command(tool.path)
     cmd.cwd=cwd.clone()
     cmd.args=args.clone()
     cmd.env=env.clone()
     let result=std.sys.run_bytes(cmd,536870912u64) ?? fail convert_fault("cannot run ${tool.path}")
-    if (try std.sys.Fs.resolve(tool.path)).ok()!=.Some(tool.image.clone()) || convert_hash(tool.image)?!=tool.digest {fail convert_fault("tool changed during invocation: ${tool.path}")}
+    convert_check_tool(tool,"during invocation")?
     if result.truncated || result.timed_out || result.spawn is .Some(_) || !(result.status is .Code{code:0u8}) {
         if show_stdout && result.stdout.len()!=0 && (try std.bytes.to_str(result.stdout.view_of())).ok() is .Some(output) {std.sys.Stdio.eprintln(output)}
         if result.stderr.len()!=0 && (try std.bytes.to_str(result.stderr.view_of())).ok() is .Some(message) {std.sys.Stdio.eprintln(message)}

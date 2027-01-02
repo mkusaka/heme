@@ -112,8 +112,9 @@ sealed std store for development. `BLOOD2RS_STD_STORE=0` disables the store for
 projects already declaring their own local `std` member. The std store must
 match the patched compiler, not just its public `0.0.28` version number.
 `BLOOD2RS_PKG_CACHE` can name an existing offline cache for the project's lock.
-`BLOOD2RS_CARGO` overrides Cargo. Native objects and external link arguments may
-refer to the original output path; do not move the output of a native build.
+`BLOOD2RS_CARGO` overrides Cargo. The build script rebases retained objects and
+staged `-L` search paths within the Cargo project. Paths outside the export and
+other literal linker options still refer to the original native environment.
 
 ## Alternate source/facts route
 

@@ -32,6 +32,18 @@ diff -u "$work/ref.err" "$work/rs.err"
 [[ $ref_rc == 47 && $rs_rc == "$ref_rc" ]]
 diff -ru "$here/tests/host_ffi" "$project"
 printf 'Cargo native fixture: exit %s and stdout/stderr match\n' "$rs_rc"
+# A standalone Cargo rebuild uses the copied runtime and native artifacts,
+# not absolute paths to the original Cargo export or the Blood compiler.
+mv "$work/cargo with spaces" "$work/relocated cargo"
+(
+    cd "$work/relocated cargo"
+    BLOOD2RS_BIR="$work/nonexistent-compiler" bir_step "${CARGO:-cargo}" build --offline --target-dir "$work/rebuild-target"
+)
+rebuild_rc=0
+"$work/rebuild-target/debug/blood2rs-output" > "$work/rebuild.out" 2> "$work/rebuild.err" || rebuild_rc=$?
+diff -u "$work/ref.out" "$work/rebuild.out"
+diff -u "$work/ref.err" "$work/rebuild.err"
+[[ $rebuild_rc == "$ref_rc" ]]
 
 if "$front" convert "$project" --entry no_such_entry.main --out "$work/unknown" --build > "$work/unknown.log" 2>&1; then
     echo 'expected refusal: nonexistent compiler entry' >&2
@@ -56,6 +68,14 @@ if "$front" convert "$project" --entry probe.main --out "$project/invalid" > "$w
 fi
 grep -F 'output must be outside the source workspace' "$work/nested.log"
 [[ ! -e $project/invalid ]]
+
+ln -s "$work/never-created" "$work/dangling"
+if "$front" convert "$project" --entry probe.main --out "$work/dangling" > "$work/dangling.log" 2>&1; then
+    echo 'expected refusal: dangling symlink as output' >&2
+    exit 1
+fi
+grep -F 'cannot create fresh directory:' "$work/dangling.log"
+[[ -L $work/dangling && ! -e $work/never-created ]]
 
 BLOOD2RS_SYNTAX="$work/not-a-reader" "$front" convert "$project" --entry probe.main --out "$work/source" --route source > "$work/source.log" 2>&1 && {
     echo 'expected the explicit source route to require its configured Surface reader' >&2
