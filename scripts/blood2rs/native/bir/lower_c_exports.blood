@@ -66,6 +66,18 @@ priv fn rust_bir_c_export_thunk(mut out: str, mut data: RustBirLayouts, name: st
                 }
                 mirror
             }
+            .StructPtr { def, writable: false, nullable: false, tag: .None } => {
+                marshal = true
+                let gid = signature.params[i].ty
+                if !(f.params[i].convention is .Read) || !rust_bir_indirect(m.types[gid.to_u64()], f.params[i].convention) {
+                    fail HostRefusal { text: "$site: contradictory C export record borrow for parameter $i" }
+                }
+                if plan.ret is .StructVal { fail HostRefusal { text: "$site: C export record pointer with aggregate result requires result-buffer overlap checks" } }
+                let (check, ptr) = rust_bir_c_export_read_record(mut data, target, gid, def, i, u, site)?
+                checks.push(check)
+                value = ptr
+                "*const core::ffi::c_void"
+            }
             _ => fail HostRefusal { text: "$site: C export '$symbol' parameter $i requires C ABI marshalling" }
         }
         decl.push("a$i:$ty,")
