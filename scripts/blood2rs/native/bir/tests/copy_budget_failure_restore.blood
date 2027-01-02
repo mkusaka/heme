@@ -1,0 +1,26 @@
+namespace probe;
+
+struct Retry { buffer: buf<u8> }
+
+@inline(never)
+fn edit(move buffer: buf<u8>) -> u8 {
+    let old = buffer.clone()
+    let changed = move buffer
+    std.buf.set(mut changed, 0u64, 11u8)
+    std.buf.get(old, 0u64) + std.buf.get(changed, 0u64)
+}
+
+@inline(never)
+@budget(max_buffer_copies: 0)
+fn limited(grow: bool, move buffer: buf<u8>) -> u8 fails { Retry } {
+    if grow { return edit(move buffer) }
+    fail Retry { buffer: move buffer }
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    let grow = std.sys.Env.arg(0u64) is .Some
+    let input = std.buf.filled<u8>(std.u64.black_box(16u64), 9u8)
+    let before = std.perf.buffer_copies()
+    let sum = try { limited(grow, move input)? } catch { Retry { buffer } => edit(move buffer) }
+    if sum == 20u8 && std.perf.buffer_copies() - before == 1u64 { 79u8 } else { 2u8 }
+}
