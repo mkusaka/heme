@@ -19,8 +19,8 @@ The shipped build script's staging step (git archive, git init, git apply)
 reproduced the patched compiler sources used for the build byte for byte.
 A separate full cold build using that convenience script was not rerun.
 
-Final extraction: python3 export.py --blood <upstream> --exporter <reader>
-Check/Access roots restricted to baseline.blood, fresh temporary database.
+Final extraction used the retired v1 wrapper from Git history. Check/Access
+roots were restricted to baseline.blood, with a fresh temporary database.
 Elapsed 54 s including extraction. Exit 0.
 57 reported direct call sites; 11 body summaries; 423 loans; 139 drops.
 Both call and body arrays matched the prior workspace-wide run.
