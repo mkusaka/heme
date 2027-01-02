@@ -35,9 +35,14 @@ if ! "$jq" -es --slurpfile selection "$out/selection.json" '
     ($selection[0].choices | map({id, name}) | sort_by(.id, .name)) as $picked |
     ($selection | length) == 1 and $audited == $picked and
     ($audited | length) == $selection[0].picked and
+    ($picked | map(.id) | unique | length) == ($picked | length) and
+    ($selection[0].target | type == "string" and length > 0) and
     all(.[];
+        .dispatch.target == $selection[0].target and
         (.dispatch.entry_linked_ready | type) == "boolean" and
-        all(.cases[]; (.body_linked_ready | type) == "boolean") and
+        (.cases | length) > 0 and
+        all(.cases[]; (.body_linked_ready | type) == "boolean" and
+            (.run_id | type == "string" and test("^[0-9a-f]{64}$"))) and
         (.dispatch.entry_linked_ready == false or all(.cases[]; .body_linked_ready))) and
     ($selection[0] | .refused == .picked and .executed == 0 and .cached == 0 and .passed == 0 and
         all(.choices[]; .refusal == "Rust BIR test audit only; no test was executed"))
