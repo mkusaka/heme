@@ -27,23 +27,66 @@ priv fn rust_bir_host_caller(work: RustBirWork, row: u64) -> str {
     if work.call_headers.get_cloned(row) is .Some(header) && header.caller_site { "\"<host>\", -1i32, " } else { "" }
 }
 
-priv fn rust_bir_direct_call(mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, callee: u32, args: Vec<compiler.BirCallArg>) -> str fails { HostRefusal } {
+priv fn rust_bir_direct_call(mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, callee: u32, args: Vec<compiler.BirCallArg>, staged: Option<RustBirStagedArgs> = .None) -> str fails { HostRefusal } {
     let row = rust_bir_callee(mut work, prog, ctx.u, callee, ctx.site)?
     let target = prog.units[row].unit
     let name = rust_bir_name(row, rust_bir_label(target))
     let header = rust_bir_callee_header(mut work, target, row, ctx.site)?
     if args.len() != header.params.len() { fail HostRefusal { text: "${ctx.site}: contradictory linked call parameter count" } }
-    let text = "$name("
-    for i in 0..args.len() { text.push("${rust_bir_arg(ctx, args[i], target.unit.types, header.params[i])?}, ") }
+    let text = ""
+    if staged is .Some(plan) {
+        rust_bir_staged_call_order(ctx, args, target.unit.types, header.params, plan)?
+        text.push("{ ${plan.prelude} $name(")
+        for i in 0..args.len() {
+            let p = header.params[i]
+            let arg = plan.values.get_cloned(i) ?? rust_bir_linked_arg(mut work, prog, ctx, args[i], target.unit.types, p.ty, p.convention)?
+            text.push("$arg, ")
+        }
+    } else {
+        text.push("$name(")
+        for i in 0..args.len() {
+            let p = header.params[i]
+            text.push("${rust_bir_linked_arg(mut work, prog, ctx, args[i], target.unit.types, p.ty, p.convention)?}, ")
+        }
+    }
     if header.caller_site { text.push("${rust_bir_quote(ctx.u.blame)}, ${compiler.origin_id(ctx.origin)}i32, ") }
     text.push(")")
+    if staged is .Some { text.push(" }") }
     text
 }
 
-priv fn rust_bir_calls_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
+/// Native ViewStrAsStr can stage a projected read *before* a later managed
+/// Move. Keep that combination refused when its index can trap; an ordinary
+/// call expression would move the indexed check after the retained temporary.
+priv fn rust_bir_staged_call_order(ctx: RustBirPlaceCtx, args: Vec<compiler.BirCallArg>, formal_types: Vec<compiler.BirTypeNode>, params: Vec<compiler.BirParam>, plan: RustBirStagedArgs) fails { HostRefusal } {
+    let last = 0u64
+    for ix in plan.values.keys_view() { last = std.num.max(last, ix) }
+    for i in 0..last {
+        let .ByPlace { place, convention: .Read } = args[i] else { continue }
+        if !(formal_types[params[i].ty.to_u64()] is .Str) { continue }
+        if !(for proj in place.projections { if proj is .Index { bounds: .Checked, .. } { break true } } else { false }) { continue }
+        let module = compiler.BirModule { types: ctx.types.to_owned(), ..compiler.empty_module() }
+        let ty = compiler.place_cell_ty(module, ctx.f, place, compiler.place_type(ctx.f, place))
+        if compiler.peels_to_view_str(module, ty) {
+            fail HostRefusal { text: "${ctx.site}: projected string-view argument $i needs native staging before a later owned move" }
+        }
+    }
+}
+
+priv fn rust_bir_call_has_owned_move(ctx: RustBirPlaceCtx, args: Vec<compiler.BirCallArg>) -> bool {
+    for arg in args {
+        if arg is .ByValue { reg, convention: .Move } && rust_bir_owned_value(ctx, ctx.f.reg_types[reg.to_u64()]) { return true }
+    }
+    false
+}
+
+priv fn rust_bir_calls_inst(mut out: str, mut work: RustBirWork, prog: blood.query.ClosedBundle, ctx: RustBirPlaceCtx, op: compiler.BirOp, at: Option<compiler.InstPosition> = .None) -> bool fails { HostRefusal } {
     match op {
         .Call { dst, callee, args } => {
-            let text = rust_bir_direct_call(mut work, prog, ctx, callee, args)?
+            let staged: Option<RustBirStagedArgs> = if at is .Some(pos) && rust_bir_call_has_owned_move(ctx, args) {
+                rust_bir_call_move_stage(prog, mut work, ctx, pos, args)?
+            } else { .None }
+            let text = rust_bir_direct_call(mut work, prog, ctx, callee, args, staged)?
             out.push("            r$dst.ptr().write($text);\n")
             true
         }
