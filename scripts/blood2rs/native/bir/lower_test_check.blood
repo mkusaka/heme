@@ -1,21 +1,6 @@
 /// Native test assertions keep the checked operand provenance and diagnostic arm.
 namespace blood.drive;
 
-priv struct RustBirTestCheckScan { row: u64, scan: compiler.CheckScan }
-
-priv fn rust_bir_check_scan(mut work: RustBirWork, c: RustBirPlaceCtx, at: compiler.InstPosition) -> compiler.CheckState fails { HostRefusal } {
-    if !(work.test_check_scan is .Some(cache) && cache.row == c.u.row) {
-        let blocks = Set.new<u32>()
-        for b in c.f.blocks {
-            if !blocks.insert(b.id) { fail HostRefusal { text: "${c.site}: duplicate BIR test check block ${b.id}" } }
-        }
-        let rows = compiler.body_ops(c.f)
-        work.test_check_scan = .Some(RustBirTestCheckScan { row: c.u.row, scan: compiler.scan_checks_rows(c.f, rows) })
-    }
-    let .Some(cache) = work.test_check_scan else { fail HostRefusal { text: "${c.site}: missing BIR test check scan" } }
-    cache.scan.lookup_at(at.block, at.index) ?? fail HostRefusal { text: "${c.site}: unclassified BIR test check" }
-}
-
 priv fn rust_bir_check_reg_type(c: RustBirPlaceCtx, reg: u32) -> u32 fails { HostRefusal } {
     if reg.to_u64() >= c.f.reg_types.len() { fail HostRefusal { text: "${c.site}: missing BIR test check register $reg" } }
     let ty = c.f.reg_types[reg.to_u64()]
@@ -84,7 +69,7 @@ priv fn rust_bir_test_check_inst(mut out: str, mut work: RustBirWork, prog: bloo
     {
         fail HostRefusal { text: "${c.site}: BIR test check requires bool condition and u64 site registers" }
     }
-    let state = rust_bir_check_scan(mut work, c, at)?
+    let state = rust_bir_check_scan(mut work, c.f, c.u.row, at, c.site)?
     let owner = rust_bir_quote(c.u.blame)
     let failure = match state {
         .Full { arm } => {

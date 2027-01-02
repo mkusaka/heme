@@ -1,0 +1,16 @@
+namespace probe;
+
+test "keeps same-block scalar assertion operands" {
+    assert (231u64).black_box() == 231u64
+}
+
+test "reports same-block scalar assertion operands" {
+    assert (13u64).black_box() == 17u64
+}
+
+test "reports scalar assertion operands from an earlier block" {
+    let actual = (29u64).black_box()
+    if (1u8).black_box() == 1u8 {
+        assert actual == 31u64
+    }
+}

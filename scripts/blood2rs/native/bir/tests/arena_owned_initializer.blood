@@ -1,0 +1,14 @@
+namespace probe;
+
+@inline(never)
+fn fresh_text() -> str { std.text.repeat("abcdefλ", (24u64).black_box()) }
+
+pub fn main() -> u8 {
+    provide { std.mem.Arena } {
+        let empty = std.slice.new<str>((0u64).black_box(), fresh_text())
+        if empty.len != 0 { return 2u8 }
+        let items = std.slice.new<str>((2u64).black_box(), fresh_text())
+        if items.len != 2 || items[0].len != 192 || items[0] != items[1] { return 3u8 }
+    }
+    47u8
+}
