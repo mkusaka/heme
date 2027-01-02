@@ -563,6 +563,8 @@ priv fn load_closed_reference_sources(source:heme_b2r_wire.SurfaceReport,src:str
     } else if e.kind=="construct" && e.children.len()==1 {
         load_closed_reference_sources(source,src,bias,mut ix,e.children[0],e.start,e.end,depth+1)
         for field in e.fields {load_closed_reference_sources(source,src,bias,mut ix,field.value,e.start,e.end,depth+1)}
+    } else if e.kind=="call" && e.children.len()!=0 {
+        for child in e.children {load_closed_reference_sources(source,src,bias,mut ix,child,e.start,e.end,depth+1)}
     }
 }
 priv fn load_scalar_const_sources(source:heme_b2r_wire.SurfaceReport,src:str,bias:u64,mut ix:SemanticIndex) {

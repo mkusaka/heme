@@ -1,0 +1,11 @@
+namespace sibling_default_probe
+
+pub struct Label {
+    width: u64 = measured(5u64),
+}
+
+pub fn label() -> Label { Label {} }
+
+test "a checked default can call a private namespace sibling" {
+    assert label().width == 12u64
+}

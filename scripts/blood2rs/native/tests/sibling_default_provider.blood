@@ -1,0 +1,3 @@
+namespace sibling_default_probe
+
+priv fn measured(width: u64) -> u64 { width + 7u64 }

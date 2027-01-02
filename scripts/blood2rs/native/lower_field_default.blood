@@ -130,11 +130,15 @@ priv fn closed_value_expr(mut s:State,owner:heme_b2r_wire.Decl,arena:Vec<ClosedV
     if v.kind=="call" {
         let h=closed_target(s,owner,v.path ?? return .None,"fn") ?? return .None
         let written=default_written_call(s,e) ?? return .None
-        if !matches_default_binding(s,written,h) || v.children.len()+1!=e.children.len() {return .None}
-        if closed_collection_call(mut s,h,ty,v.children.len()) is .Some(code) {return .Some(code)}
+        if v.children.len()+1!=e.children.len() {return .None}
+        let name_matches=matches_default_binding(s,written,h)
+        if name_matches {
+            if closed_collection_call(mut s,h,ty,v.children.len()) is .Some(code) {return .Some(code)}
+        }
         let a=TargetAnchor{slot:0,name:h.caller.clone(),kind:h.kind.clone(),file:h.file.clone(),start:h.start,end:h.end}
         let target=lookup_anchored(s,h.caller,a,"fn") ?? return .None
         let d=s.source.declarations[target]
+        if !name_matches && !checked_sibling_default_call(s,owner,e,written,d) {return .None}
         if d.generic_count!=0 || h.generic_count!=0 || d.has_fails || d.has_needs || d.has_contracts || d.extern_binding is .Some(_) ||
            h.params.len()!=v.children.len() || d.params.len()!=v.children.len() ||
            rust_ty_in(mut s,d,d.ret ?? return .None)!=.Some(ty.clone()) {return .None}
