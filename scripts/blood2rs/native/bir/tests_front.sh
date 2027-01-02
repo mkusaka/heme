@@ -94,7 +94,10 @@ release_rc=0
 "$work/rebuild-target/release/blood2rs-output" > "$work/release.out" 2> "$work/release.err" || release_rc=$?
 diff -u "$work/ref.out" "$work/release.out"
 diff -u "$work/ref.err" "$work/release.err"
-[[ $release_rc == "$ref_rc" ]]
+if [[ $release_rc != "$ref_rc" ]]; then
+    printf 'Cargo release exit status: Blood %s, Rust %s\n' "$ref_rc" "$release_rc" >&2
+    exit 1
+fi
 printf 'Cargo release fixture: exit %s and stdout/stderr match\n' "$release_rc"
 
 macho_build_field() {

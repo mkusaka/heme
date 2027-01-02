@@ -7,4 +7,7 @@ frame_shape main 0
 grep -Eq -- "^[[:space:]]+-128i8 => break 'bb[0-9]+,\$" rust/*.rs
 grep -Eq -- "^[[:space:]]+-9223372036854775808i64 => break 'bb[0-9]+,\$" rust/*.rs
 grep -Eq -- "^[[:space:]]+18446744073709551615u64 => break 'bb[0-9]+,\$" rust/*.rs
-[[ $rs_rc == 37 ]]
+if [[ $rs_rc != 37 ]]; then
+    printf 'integer switch exit status: expected 37, got %s\n' "$rs_rc" >&2
+    exit 1
+fi
