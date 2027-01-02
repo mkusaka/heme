@@ -76,8 +76,8 @@ emitter. The following repository recipes prepare them in new independent
 directories. This **one-time build** uses Python in the reader setup;
 it may require several GiB of memory and disk. Do not reuse an older
 semantic query database. See [producer details](../README.md) and
-[compiler facts](../../experimental/compiler-facts/README.md). The
-verified binaries from an earlier matching build can be used instead.
+[the v2.3 facts reader](../../experimental/compiler-facts/schema-v2.3-value.md).
+Verified binaries from an earlier matching build can be used instead.
 A different compiler/linker/platform may produce different ELF bytes:
 the direct runner refuses an unreviewed digest rather than accepting it.
 

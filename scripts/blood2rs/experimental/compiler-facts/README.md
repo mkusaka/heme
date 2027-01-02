@@ -8,8 +8,8 @@ part of the checkout. For supported source-reader setup, see the
 
 ## Why the compiler patch is kept
 
-The normal blood2rs generator works from source syntax, names and local type
-inference. Blood v0.0.28's public CLI can show source expansions and signatures
+The Heme tools' Python generator works from source syntax, names and local
+type inference. Blood v0.0.28's public CLI can show source expansions and signatures
 or produce lowered native/LLVM code, but it does not export the source-level
 checked call and ownership information required by this experiment. Lowered IR
 alone cannot reliably reconstruct which original expression was bound, its
@@ -26,18 +26,12 @@ legacy parse-line edit; the final patched Rust crate was byte-identical. It
 does **not** make all Blood views Rust moves or replace the handwritten Rational
 subset.
 
-Keep this as a small patch against one exact Blood revision rather than a
-long-lived fork: the stock compiler and query store remain untouched, upstream
-changes can be reviewed at each Heme pin update, and ordinary builds need no
-instrumented compiler. Related upstream ideas include the
+The patch targeted one exact Blood revision and did not alter the stock
+compiler or query store. Related upstream ideas included the
 [external backend IR](https://github.com/anomalyco/blood/issues/4787) and
 [embedded tool/CLI entry](https://github.com/anomalyco/blood/issues/4842)
-proposals; neither was confirmed to supply this exact source-level typed and
-ownership-facts interface. Remove the patch when a supported upstream export
-provides equivalent checked evidence and the pinned hbench generation,
-opt-out equality and contradictory-facts refusal checks pass using that API
-(or when the experiment is retired). Until then, an upstream pin change
-requires deliberate review rather than automatic patch application.
+proposals; neither was confirmed at the time to supply this exact
+source-level typed and ownership-facts interface.
 
 ## Verified scope
 
