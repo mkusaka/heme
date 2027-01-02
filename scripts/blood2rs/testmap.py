@@ -9,7 +9,7 @@ for d,_,fs in os.walk(rs):
     for f in fs:
         if f.endswith('.rs'):
             t=open(os.path.join(d,f)).read()
-            for m in re.finditer(r'#\[test\]\s*(?:#\[[^\n]*\]\s*)*fn (\w+)',t): have.setdefault(m[1],[]).append(os.path.relpath(os.path.join(d,f),rs))
+            for m in re.finditer(r'#\[test\]\s*(?:#\[[^\]\n]*\]\s*)*fn (\w+)',t): have.setdefault(m[1],[]).append(os.path.relpath(os.path.join(d,f),rs))
 passed=set(re.findall(r'PASS \[[^\]]*\] \S+ (?:\S+::)?(\w+)',log)) if log else None
 rows=[];lost=[];seen=set()
 for d,_,fs in sorted(os.walk(P+up)):

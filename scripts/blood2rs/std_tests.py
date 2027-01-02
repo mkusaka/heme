@@ -26,7 +26,7 @@ def upstream(std):
     return out
 
 
-TEST = re.compile(r'(?m)^[ \t]*#\[test\][ \t]*\n(?:[ \t]*(?:#\[[^\n]*\]|//[^\n]*)[ \t]*\n)*[ \t]*(?:pub )?fn (\w+)')
+TEST = re.compile(r'(?m)^[ \t]*#\[test\][ \t]*\n(?:[ \t]*(?:#\[|//)[^\n]*\n)*[ \t]*(?:pub )?fn (\w+)')
 
 
 def ported(src):
