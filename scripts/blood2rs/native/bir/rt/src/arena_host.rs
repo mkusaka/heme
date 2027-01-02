@@ -105,6 +105,53 @@ pub fn release_block<const MAP_HEADER: usize>(payload: u64) {
     }
 }
 
+/// Native program startup. A lazily adopted arena still resets the two entry cells;
+/// an allocation refusal leaves the trap to the checked program entry.
+#[cfg(all(
+    target_pointer_width = "64",
+    any(target_os = "macos", target_os = "linux", target_os = "android")
+))]
+pub fn program_init<const TAIL: usize, const MAP_HEADER: usize>(
+    capacity: u64,
+    pre_adopt: bool,
+) -> bool {
+    use crate::memory::state::TlsWord::{ArenaBase, ArenaWatermark};
+    if capacity == 0 {
+        return true;
+    }
+    let base = if pre_adopt {
+        let Some(base) = allocate_block::<TAIL, MAP_HEADER>(capacity) else {
+            return false;
+        };
+        base
+    } else {
+        0
+    };
+    ArenaBase.set(base);
+    ArenaWatermark.set(0);
+    true
+}
+
+/// The program entry destroys arena-owned values before releasing the scratch
+/// chain and freeing the captured arena base. The caller handles C-stream flush
+/// before this and the Blood buffer-cache flush afterward.
+#[cfg(all(
+    target_pointer_width = "64",
+    any(target_os = "macos", target_os = "linux", target_os = "android")
+))]
+pub fn program_exit<const MAP_HEADER: usize>(release_scratch: Option<fn()>) {
+    use crate::memory::state::TlsWord::ArenaBase;
+    let base = ArenaBase.get();
+    if base != 0 {
+        drops::restore(0);
+        if let Some(release) = release_scratch {
+            release();
+        }
+        ArenaBase.set(0);
+        release_block::<MAP_HEADER>(base);
+    }
+}
+
 /// Native foreign-thread teardown: release linked scratch overflow before returning
 /// the actual base block. The callback is the closed `std.rt.arena_release`, if linked.
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
@@ -144,6 +191,36 @@ mod tests {
         assert_eq!(ArenaWatermark.get(), 0);
         // A second exit finds no arena and owes no cleanup.
         foreign_exit::<64>(Some(|| panic!("arena already released")));
+    }
+
+    #[test]
+    fn program_exit_drops_values_before_releasing_scratch() {
+        use crate::{
+            P, Slot,
+            memory::state::TlsWord::{ArenaBase, ArenaWatermark},
+        };
+        fn release_scratch() {
+            assert_eq!(ArenaWatermark.get(), 0);
+            assert_eq!(load_u64(ArenaBase.get(), 0), 27);
+        }
+        assert!(program_init::<64, 64>(128, true));
+        let base = ArenaBase.get();
+        store_u64(base, 0, 17);
+        let node = Slot::<[u64; 5]>::uninit();
+        drops::link_drop(
+            node.ptr().expose_address(),
+            8,
+            P::from_address(base),
+            1,
+            |data, len| {
+                assert_eq!(len, 1);
+                assert_eq!(ArenaWatermark.get(), 32);
+                data.project::<u64>(0).write(27);
+            },
+        );
+        ArenaWatermark.set(32);
+        program_exit::<64>(Some(release_scratch));
+        assert_eq!(ArenaBase.get(), 0);
     }
 
     #[test]
