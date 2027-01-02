@@ -14,7 +14,7 @@ mkdir -p "$work/work/src" "$work/tmp" "$work/cache" "$work/packages" "$work/obje
 export BLOOD_CACHE_DIR="$work/cache" BLOOD_PKG_CACHE="$work/packages" BLOOD_OBJ_CACHE="$work/objects" TMPDIR="$work/tmp"
 export BLOOD_BACKTRACE=0 BLOOD_STD_STORE=0
 unset BLOOD_RT_NOCACHE BLOOD_NO_VERDICT_CACHE BLOOD_TEST_COHORT BLOOD_B2R_TEST_AUDIT_DIR BLOOD_B2R_TEST_BUILD
-unset BLOOD_B2R_REPORT_SHARED_ONLY BLOOD_B2R_REPORT_PREFLIGHT REPORT_TEST_RETAIN_BINARY
+unset BLOOD_B2R_REPORT_SHARED_ONLY BLOOD_B2R_REPORT_PREFLIGHT REPORT_TEST_RETAIN_BINARY BLOOD_BIR_REPORT_OPT_LEVEL
 cd "$work/work"
 git init -q
 printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
@@ -171,5 +171,13 @@ BLOOD_TEST_COHORT=1 BLOOD_B2R_REPORT_SHARED_ONLY=1 REPORT_TEST_REFUSE_COHORT=1 R
 cmp "$work/one-root-refusal.builds" <(printf 'cohort.bin\n')
 "$jq" -e '.picked == 1 and .refused == 1 and .executed == 0 and .cached == 0 and
     (.choices[0].refusal | contains("intentional cohort refusal"))' "$work/rust-one-root-refusal.json" >/dev/null
+BLOOD_BIR_REPORT_OPT_LEVEL=1 run_report rust 1 rust-o1 "$bir" "$fallible"
+projection rust-o1 1 1
+diff -u "$work/native-fail.verdict.json" "$work/rust-o1.verdict.json"
+BLOOD_BIR_REPORT_OPT_LEVEL=invalid run_report rust 2 rust-invalid-opt "$bir" "$fallible"
+"$jq" -e '.picked == 1 and .refused == 1 and .executed == 0 and .cached == 0 and
+    .choices[0].observation == null and
+    (.choices[0].refusal | contains("BLOOD_BIR_REPORT_OPT_LEVEL must be 0, 1, 2, 3, s, or z"))' \
+    "$work/rust-invalid-opt.json" >/dev/null
 shasum -a 256 -c "$work/source.sha256"
 echo 'Rust reports match ordinary, named-failure, cohort, and singleton-fallback observations; shared-only groups preserve build refusals; native cache unchanged'
