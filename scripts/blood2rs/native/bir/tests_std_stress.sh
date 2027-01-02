@@ -43,7 +43,11 @@ run_case() {
     cd "$case_dir"
     git init -q
     printf 'Workspace { toolchain: "0.0.28", members: ["std", "."] }\n' > workspace.blood
-    printf 'Package { name: "probe", entry: "probe.main", caps: [.Fs, .Stdio, .Process, .Scheduler] }\n' > package.blood
+    if [[ -f $fixture.package ]]; then
+        cp "$fixture.package" package.blood
+    else
+        printf 'Package { name: "probe", entry: "probe.main", caps: [.Fs, .Stdio, .Process, .Scheduler] }\n' > package.blood
+    fi
     cp -Rc "$std" ./std 2>/dev/null || cp -R "$std" ./std
     cp "$fixture.blood" src/probe.blood
     if ! bir_step "$blood" build --offline --dev --db ref-db probe.main -o reference > native.log 2>&1; then
@@ -72,7 +76,7 @@ run_case() {
     fi
     diff -u native.stdout rust.stdout > stdout.diff || same=0
     diff -u native.stderr rust.stderr > stderr.diff || same=0
-    diff -ru native-files rust-files > files.diff || same=0
+    bash "$here/compare-probe-files.sh" native-files rust-files > files.diff 2>&1 || same=0
     if [[ $native != "$rust" || $same == 0 ]]; then
         echo "$name: behavior differs (Blood $native, Rust $rust)"; return 1
     fi

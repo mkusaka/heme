@@ -1,0 +1,17 @@
+namespace probe;
+
+pub fn main() -> u8 {
+    let n = (71u64).black_box()
+    let payload: Vec<u8> = Vec.with_capacity(n)
+    for i in 0u64..n { payload.push(((i * 37u64 + 241u64) % 256u64).to_u8()) }
+    let standard = std.enc.base64_str(payload.view_of(), .Standard)
+    if standard != "8RY7YIWqz/QZPmOIrdL3HEFmi7DV+h9EaY6z2P0iR2yRttsAJUpvlLneAyhNcpe84QYrUHWav+QJLlN4ncLnDDFWe6DF6g8=" { return 1u8 }
+    let url = std.enc.base64_str(payload.view_of(), .UrlNoPad)
+    if url != "8RY7YIWqz_QZPmOIrdL3HEFmi7DV-h9EaY6z2P0iR2yRttsAJUpvlLneAyhNcpe84QYrUHWav-QJLlN4ncLnDDFWe6DF6g8" { return 2u8 }
+    let decoded = std.enc.base64_decode_vec(std.bytes.of_str(url), .UrlNoPad) ?? return 3u8
+    if decoded.len() != n { return 4u8 }
+    for i in 0u64..n { if decoded[i] != payload[i] { return 5u8 } }
+    let invalid = std.text.concat(url, "!")
+    let _ = std.enc.base64_decode_vec(std.bytes.of_str(invalid), .UrlNoPad) ?? return 61u8
+    6u8
+}

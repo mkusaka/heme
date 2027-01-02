@@ -24,6 +24,8 @@ pub mod park;
 mod places;
 pub mod process;
 #[cfg(unix)]
+pub mod test_report;
+#[cfg(unix)]
 pub mod recursive_cell;
 #[cfg(unix)]
 pub mod recursive_clone;

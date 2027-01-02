@@ -1,0 +1,30 @@
+namespace probe;
+
+struct Left { next: Option<std.Box<Right>> }
+struct Right { next: Option<std.Box<Left>>, label: str }
+
+@inline(never)
+fn grow(depth: u64, code: u32) -> std.Box<Left> {
+    if depth == 0u64 { return std.Box.new(Left { next: .None }) }
+    let tail = grow(depth - 1u64, code)
+    let prefix = std.text.from_scalar(code)
+    let label = std.text.concat(prefix, "abcdefghijklmnopqrstuvwxyz0123456789")
+    let right = std.Box.new(Right { next: .Some(move tail), label: move label })
+    std.Box.new(Left { next: .Some(move right) })
+}
+
+@inline(never)
+fn depth(node: view Left) -> u64 {
+    let .Some(right) = node.next else { return 0u64 }
+    let r = right.view()
+    if r.label.len() != 37u64 || r.label.byte(0u64) != 65u8 { return 0u64 }
+    let .Some(tail) = r.next else { return 0u64 }
+    1u64 + depth(tail.view())
+}
+
+pub fn main() -> u8 {
+    let original = grow((79u64).black_box(), (65u32).black_box())
+    let retained = original.clone()
+    let _ = move original
+    if depth(retained.view()) == 79u64 { 108u8 } else { 1u8 }
+}

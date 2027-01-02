@@ -1,0 +1,28 @@
+namespace probe;
+
+enum Tree {
+    Leaf { code: u8 },
+    Branch { children: buf<Tree> },
+}
+
+const LEAVES: buf<Tree> = std.buf.filled<Tree>(2u64, .Leaf { code: 10u8 })
+const ORIGINAL: buf<Tree> = std.buf.filled<Tree>(2u64, .Branch { children: LEAVES })
+
+@inline(never)
+fn replace(mut value: Tree) { value = .Leaf { code: 42u8 } }
+
+@inline(never)
+fn first_code(value: view Tree) -> u8 {
+    match value {
+        .Leaf { code } => code,
+        .Branch { children } => first_code(children[0u64]),
+    }
+}
+
+pub fn main() -> u8 {
+    let values = ORIGINAL
+    let at = (1u64).black_box()
+    replace(mut values[at])
+    if first_code(values[0u64]) != 10u8 || first_code(ORIGINAL[at]) != 10u8 { return 1u8 }
+    first_code(values[at])
+}

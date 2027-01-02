@@ -1,0 +1,17 @@
+namespace std.host_probe;
+
+priv fn guarded_free(addr: u64) = @intrinsic("rt_free_guarded");
+priv fn store(addr: u64, off: u64, value: u64) = @intrinsic("rt_store_u64");
+priv fn load(addr: u64, off: u64) -> u64 = @intrinsic("rt_load_u64");
+
+pub fn probe() -> u8 {
+    if !std.rt.rt_guard_active() { return 72u8 }
+    let addr = std.rt.rt_guard_alloc(16u64, 8u64)
+    if addr == 0u64 { return 74u8 }
+    if !std.rt.rt_guard_holds(addr) { return 73u8 }
+    store(addr, 8u64, 271828u64)
+    let value = load(addr, 8u64)
+    guarded_free(addr)
+    if value != 271828u64 { return 75u8 }
+    71u8
+}
