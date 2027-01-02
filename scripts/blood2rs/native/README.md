@@ -232,6 +232,17 @@ This rule does not lower vector values in expressions or function signatures.
 `tests/c_simd_layouts.sh` checks the layout against Blood and Clang and
 exercises missing and contradictory evidence.
 
+Whole-Vec mutable walks with a plain binder and straight-line Copy assignments
+join the checked buffer-to-slice loan, counted cursor, splice, and element
+writes before lowering to `iter_mut()`. `tests/mut_vec_walks.sh` covers scalar
+and field writes, empty walks, and malformed ownership evidence. Branching
+bodies and reads through the mutable binder are outside this rule.
+
+Source calls to a nominal's derived `std.Hash.hash` use the runtime Blood
+Hash implementation only after checking both witness graphs, the impl and
+trait Contracts, and the actual argument temp or borrowed place.
+`tests/derived_hash_calls.sh` checks call parity and witness refusals.
+
 For incremental coverage, ask the same native emitter to audit a checked
 manifest without writing a Rust file. Specify roots or omit them to attempt
 all parsed declarations in that manifest:
