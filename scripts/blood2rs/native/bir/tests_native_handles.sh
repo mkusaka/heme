@@ -30,6 +30,6 @@ paired() {
 }
 
 paired 47 rust
-cp "$here/tests/host_ffi_handle_null.blood" src/probe.blood
+cp "$here/tests/native_controls/handle_null.blood" src/probe.blood
 paired 101 rust-null
 grep -F 'assertion_failed' rs.err

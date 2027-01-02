@@ -1,0 +1,14 @@
+namespace probe;
+
+@repr(C) @derive(Copy)
+priv struct Padded { one: u8, two: u64 }
+
+shareable extern service Native {
+    fn write(mut output: [Padded]) -> u64 = "native_padded_slice";
+}
+
+pub fn main() -> u8 {
+    let output = [Padded { one: 0u8, two: 0u64 }; 2]
+    let n = provide { Native } { Native.write(mut output[0..2]) }
+    if n == 2u64 && output[1].two == 47u64 { 47u8 } else { 1u8 }
+}

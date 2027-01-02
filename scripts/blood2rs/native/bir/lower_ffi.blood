@@ -66,6 +66,8 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
     let values = ""
     let setup = ""
     let writeback = ""
+    let validates = ""
+    let restores = ""
     let strings: Vec<u64> = []
     let guards: Vec<RustBirCGuard> = []
     let first = if sig.kind is .Indirect { 1u64 } else { 0u64 }
@@ -80,8 +82,8 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
     }
     let fixed = match sig.variadic_from { .Some(i) => i.to_u64(), .None => args.len() }
     for i in first..args.len() {
-        if rust_bir_c_slice_param(mut setup, mut decl, mut values, mut work, places, on, sig.params[i], args[i], i, i < fixed)? { continue }
-        if rust_bir_c_struct_ptr_param(mut setup, mut decl, mut values, mut work, places, on, sig.params[i], args[i], i, i < fixed)? { continue }
+        if rust_bir_c_slice_param(mut setup, mut decl, mut values, mut restores, mut work, places, on, sig.params[i], args[i], i, i < fixed)? { continue }
+        if rust_bir_c_struct_ptr_param(mut setup, mut decl, mut values, mut validates, mut work, places, on, sig.params[i], args[i], i, i < fixed)? { continue }
         if rust_bir_c_target_integer_param(mut setup, mut decl, mut values, mut writeback, mut work, places, on, sig.params[i], args[i], i, i < fixed)? { continue }
         if sig.params[i] is .StructVal { def } {
             if i >= fixed { fail HostRefusal { text: "$site: variadic C by-value record requires a target-specific call plan" } }
@@ -197,10 +199,12 @@ priv fn rust_bir_ffi_inst(mut out: str, mut work: RustBirWork, target: str, plac
     out.push("let value = $call;\n")
     if sig.ret is .Handle { nullable: false } { out.push("if value.is_null() { $trap }\n") }
     if errno is .Some(e) { rust_bir_host_set(mut out, e, "if value < 0 { rt::ffi::errno() } else { 0 }") }
+    out.push(validates)
     for i in 0..strings.len() {
         let arg = strings[strings.len() - 1u64 - i]
         out.push("c_str_$arg.release();\n")
     }
+    out.push(restores)
     if writeback.len() != 0 {
         if errno is .Some { out.push("if value >= 0 { $writeback }\n") }
         else { out.push(writeback) }
