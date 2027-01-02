@@ -1,0 +1,10 @@
+namespace probe;
+
+@inline(never)
+fn run(count: u64) -> u8 {
+    let b = std.buf.new<u8>()
+    std.buf.copy_within(mut b, 0, 0, count)
+    b.len().to_u8()
+}
+
+pub fn main() -> u8 { run(1) }

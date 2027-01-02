@@ -1,0 +1,22 @@
+/// Text construction from an already checked byte range. The unchecked intrinsic
+/// deliberately performs no UTF-8 validation, and native empty SSO has a real tag.
+namespace blood.drive;
+
+priv fn rust_bir_utf8_unchecked(mut work: RustBirWork, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, src: u32) -> str fails { HostRefusal } {
+    let raw_ty = c.f.reg_types[src.to_u64()]
+    let ty = match c.types[raw_ty.to_u64()] {
+        .View { elem } | .Mut { elem } => elem
+        _ => raw_ty
+    }
+    if !(c.types[ty.to_u64()] is .Slice { elem } && c.types[elem.to_u64()] is .Scalar { scalar: .U8 }) {
+        fail HostRefusal { text: "${c.site}: BIR unchecked UTF-8 construction requires a byte slice" }
+    }
+    let copy = rust_bir_runtime_name(prog, mut work, "std.rt.str_copy_bytes", c.site)?
+    let args = "let seq = ${rust_bir_reg(src)};"
+    let site = rust_bir_sequence_runtime_site(c)
+    let heap = "$copy(seq.data.expose_address(), seq.len, $site)"
+    if !compiler.target_stores_le(work.index.target) { return "{ $args $heap }" }
+    let cap_base = compiler.SSO_TAG_BASE << compiler.SSO_TAG_SHIFT
+    let max_len = compiler.SSO_MAX_LEN
+    "{ $args if seq.len <= ${max_len}u64 { let mut words = [0u64; 3]; for i in 0..seq.len as usize { words[i / 8] |= u64::from(seq.data.element(i).read()) << ((i % 8) * 8); } let cap = words[2] | ${cap_base}u64 | (seq.len << ${compiler.SSO_TAG_SHIFT}); rt::Str::from_words(words[0], words[1], cap, ${std.rt.SSO_CEIL}u64) } else { $heap } }"
+}
