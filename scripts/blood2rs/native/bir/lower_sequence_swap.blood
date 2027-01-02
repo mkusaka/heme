@@ -1,0 +1,47 @@
+/// Native aggregate swaps use one temporary, without changing either checked place walk.
+namespace blood.drive;
+
+priv fn rust_bir_swap_plain_home(m: compiler.BirModule, memo: compiler.AbiMemo, ty: u32, depth: u32) -> bool {
+    if ty.to_u64() >= m.types.len() || depth == 0u32 { return false }
+    match m.types[ty.to_u64()] {
+        // A Buf owns the backing storage and cannot carry a writable union-slice capability.
+        .Unit | .Bool | .Scalar | .Buf => true
+        .Struct { def } => {
+            let row = compiler.memo_struct_row(memo, def) ?? return false
+            let record = m.structs[row.to_u64()]
+            if record.repr is .Union || record.interior_mut { return false }
+            for f in record.fields { if !rust_bir_swap_plain_home(m, memo, f.ty, depth - 1u32) { return false } }
+            true
+        }
+        _ => false
+    }
+}
+
+priv fn rust_bir_swap_buf_element(ctx: RustBirPlaceCtx, place: compiler.BirPlace) -> Option<u32> {
+    let path = place.projections
+    if path.len() == 0u64 { return .None }
+    let .Index { elem_ty, .. } = path[path.len() - 1] else { return .None }
+    let ty = ctx.f.slots[place.root.to_u64()].ty
+    for i in 0..path.len() - 1 {
+        let .Field { field_ty, .. } = path[i] else { return .None }
+        ty = field_ty
+    }
+    if ctx.types[ty.to_u64()] is .Buf { elem } && elem == elem_ty { return .Some(elem) }
+    .None
+}
+
+priv fn rust_bir_sequence_swap_bytes(mut work: RustBirWork, ctx: RustBirPlaceCtx, a: compiler.BirPlace, b: compiler.BirPlace) -> bool {
+    let elem = rust_bir_swap_buf_element(ctx, a) ?? return false
+    if rust_bir_swap_buf_element(ctx, b) != .Some(elem) { return false }
+    let data = std.mem.take(mut work.physical) ?? return false
+    let m = data.tables.module
+    let at = rust_bir_global_type(data, ctx.u.row, ctx.f.slots[a.root.to_u64()].ty)
+    let bt = rust_bir_global_type(data, ctx.u.row, ctx.f.slots[b.root.to_u64()].ty)
+    let item = rust_bir_global_type(data, ctx.u.row, elem)
+    let ok = item.to_u64() < m.types.len() && compiler.uses_reg_cell(m, mut data.memo, item)
+        && !compiler.inline_interior_mut_in(m, mut data.memo, item)
+        && rust_bir_swap_plain_home(m, data.memo, at, 8u32)
+        && (at == bt || rust_bir_swap_plain_home(m, data.memo, bt, 8u32))
+    work.physical = .Some(move data)
+    ok
+}

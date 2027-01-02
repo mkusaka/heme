@@ -152,6 +152,26 @@ impl<T: Copy> P<T> {
         self.write(right);
         other.write(left);
     }
+
+    #[inline(always)]
+    pub fn swap_bytes(self, other: Self) {
+        let len = size_of::<T>();
+        if len == 0 {
+            return;
+        }
+        let mut temp = MaybeUninit::<T>::uninit();
+        let temp = temp.as_mut_ptr().cast::<u8>();
+        let left = self.0.cast::<u8>();
+        let right = other.0.cast::<u8>();
+        // SAFETY: checked BIR supplies two readable and writable T-sized places.
+        // The fresh stack temporary cannot alias either place. The middle copy
+        // permits overlapping places, and byte pointers permit packed alignment.
+        unsafe {
+            std::ptr::copy_nonoverlapping(left, temp, len);
+            std::ptr::copy(right, left, len);
+            std::ptr::copy_nonoverlapping(temp, right, len);
+        }
+    }
 }
 
 impl P<bool> {
@@ -271,6 +291,31 @@ mod tests {
         second.write(2);
         first.swap(second);
         assert_eq!(p.read(), [2, 40]);
+    }
+
+    #[test]
+    fn overlapping_swap_uses_the_original_left_bytes_for_the_last_write() {
+        let slot = Slot::with([0u8, 1, 2, 3, 4, 5]);
+        let p = slot.ptr();
+        let left = p.project::<[u8; 4]>(0);
+        let right = p.project::<[u8; 4]>(2);
+        left.swap_bytes(right);
+        assert_eq!(slot.read(), [2, 3, 0, 1, 2, 3]);
+        left.swap_bytes(left);
+        assert_eq!(slot.read(), [2, 3, 0, 1, 2, 3]);
+        slot.write([0, 1, 2, 3, 4, 5]);
+        right.swap_bytes(left);
+        assert_eq!(slot.read(), [2, 3, 4, 5, 2, 3]);
+    }
+
+    #[test]
+    fn byte_swap_respects_unaligned_extents() {
+        let slot = Slot::with([0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        let p = slot.ptr();
+        p.project::<u32>(1).swap_bytes(p.project::<u32>(5));
+        assert_eq!(slot.read(), [0, 5, 6, 7, 8, 1, 2, 3, 4, 9]);
+        p.project::<()>(1).swap_bytes(p.project::<()>(9));
+        assert_eq!(slot.read(), [0, 5, 6, 7, 8, 1, 2, 3, 4, 9]);
     }
 
     #[test]

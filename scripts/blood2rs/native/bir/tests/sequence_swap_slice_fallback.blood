@@ -1,0 +1,15 @@
+namespace probe;
+
+struct Tile { blocks: [u64; 80] }
+
+@inline(never)
+fn exchange(mut tiles: [Tile], i: u64, j: u64) {
+    std.slice.swap(mut tiles, i, j)
+}
+
+pub fn main() -> u8 {
+    let tiles: [Tile; 2] = [Tile { blocks: [2u64; 80] }, Tile { blocks: [7u64; 80] }]
+    exchange(mut tiles[0..2], (0u64).black_box(), (1u64).black_box())
+    if tiles[0].blocks[79] != 7u64 || tiles[1].blocks[79] != 2u64 { return 1 }
+    113
+}
