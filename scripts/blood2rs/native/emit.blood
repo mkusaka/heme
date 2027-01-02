@@ -1412,6 +1412,10 @@ priv fn fun_call(mut s: State, e: heme_b2r_wire.ExprRow, env: Vec<Binding>, expe
     } else if symbol!="" && qualified==symbol {1u64}
     else {0u64}
     let written=if e.kind=="call" {recv_path.clone()}else if skip==1 {qualified.clone()}else{e.name.clone()}
+    if authored_trait_site(s,e,symbol) {
+        if failure_call {return bad(mut s,e.start,e.end,"failing trait dispatch needs checked failure lowering")}
+        return lower_authored_trait_call(mut s,e,env,symbol,skip,depth)
+    }
     if e.kind=="dotcall" && e.children.len()==2 && (qualified=="Option.Some" || qualified=="std.Option.Some") {
         let ty=known_type(s,e,expected)
         if ty.starts_with("Option<") && ty.ends_with(">") {

@@ -30,7 +30,7 @@ priv fn impl_interface(row:std.json.Value) -> Option<ImplInterface> {
 
 pub struct MethodParam {pub name:str,pub local:u64,pub mode:str,pub ty:str}
 pub struct ImplMethod {
-    pub owner:str,pub caller:str,pub member:u64,pub params:Vec<MethodParam>,pub result:str
+    pub owner:str,pub caller:str,pub member:u64,pub params:Vec<MethodParam>,pub result:str,pub fails:Vec<str>
 }
 
 priv fn method_identity(file:str,owner:str,member:u64) -> str {"${caller_identity(file,owner)}:$member"}
@@ -46,7 +46,7 @@ priv fn exact_impl_access(doc:std.json.Value,h:HeaderReceipt) -> bool {
     found==1
 }
 
-priv fn method_projection(doc:std.json.Value,h:HeaderReceipt,key:str,body:str,phase:str) -> Option<(Vec<MethodParam>,str)> {
+priv fn method_projection(doc:std.json.Value,h:HeaderReceipt,key:str,body:str,phase:str) -> Option<(Vec<MethodParam>,str,Vec<str>)> {
     let chosen:Option<std.json.Value>=.None
     let rows=doc.get_view("declarations") ?? return .None
     let .List{items}=rows else{return .None}
@@ -58,7 +58,8 @@ priv fn method_projection(doc:std.json.Value,h:HeaderReceipt,key:str,body:str,ph
     }
     let row=chosen ?? return .None
     let result=jtext(row,"result") ?? return .None
-    if result=="" || (json_members(row,"fails") ?? return .None).len()!=0 {return .None}
+    if result=="" {return .None}
+    let fails=exact_failures(row) ?? return .None
     let params:Vec<MethodParam>=[]
     for raw in json_members(row,"params") ?? return .None {
         let name=jstr(raw,"name")
@@ -68,7 +69,7 @@ priv fn method_projection(doc:std.json.Value,h:HeaderReceipt,key:str,body:str,ph
         if name=="" || ty=="" || !wire_binder(mode) || params.any(|p| p.local==local || p.name==name) {return .None}
         params.push(MethodParam{name,local,mode,ty})
     }
-    .Some((params,result))
+    .Some((params,result,fails))
 }
 
 priv fn load_impl_methods(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
@@ -88,9 +89,9 @@ priv fn load_impl_methods(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> b
         let id=method_identity(file,owner,member)
         if ix.impl_methods.contains(id) {return false}
         if header_bool(r,"facts_complete")!=.Some(true) {return false}
-        let (src_params,src_ret)=method_projection(doc,h,caller,body,"typed") ?? return false
-        let (params,result)=method_projection(doc,h,caller,body,"checked") ?? return false
-        if src_ret!=result || src_params.len()!=params.len() {return false}
+        let (src_params,src_ret,src_fails)=method_projection(doc,h,caller,body,"typed") ?? return false
+        let (params,result,fails)=method_projection(doc,h,caller,body,"checked") ?? return false
+        if src_ret!=result || src_fails!=fails || src_params.len()!=params.len() {return false}
         for i in 0..params.len() {
             let a=src_params[i];let b=params[i]
             if a.name!=b.name || a.local!=b.local || a.mode!=b.mode || a.ty!=b.ty {return false}
@@ -101,7 +102,7 @@ priv fn load_impl_methods(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> b
         for b in items.view_of() {if jstr(b,"caller")==caller {matches+=1}}
         if matches!=1 || !ix.place_graphs.contains(place_graph_key(file,caller,body,"typed")) ||
            !ix.place_graphs.contains(place_graph_key(file,caller,body,"checked")) {return false}
-        let _=ix.impl_methods.put(id,ImplMethod{owner,caller,member,params,result})
+        let _=ix.impl_methods.put(id,ImplMethod{owner,caller,member,params,result,fails})
     }
     true
 }
@@ -138,8 +139,9 @@ priv fn impl_trait_decl(s:State,d:heme_b2r_wire.Decl,h:HeaderReceipt,interface:I
 
 priv fn impl_method_body(mut s:State,d:heme_b2r_wire.Decl,m:heme_b2r_wire.Decl,tr:heme_b2r_wire.Decl,formal:heme_b2r_wire.Decl,checked:ImplMethod,self_type:str,self_name:str) -> Option<str> {
     if m.kind!="fn" || formal.kind!="sig" || m.name!=formal.name || m.params.len()!=checked.params.len() ||
-       m.params.len()!=formal.params.len() || m.has_needs || m.has_fails || m.generic_count!=0 || m.has_contracts ||
-       m.from_clause is .Some(_) || m.has_param_attrs || m.extern_binding is .Some(_) || m.intrinsic_name is .Some(_) || m.attrs.len()!=0 {
+       m.params.len()!=formal.params.len() || m.has_needs || m.has_fails || checked.fails.len()!=0 || m.generic_count!=0 || m.has_contracts ||
+       m.from_clause is .Some(_) || m.has_param_attrs || m.extern_binding is .Some(_) || m.intrinsic_name is .Some(_) ||
+       m.attrs.any(|a| a!="budget" && a!="inline" && a!="inline_never" && a!="overflow") {
         return bad(mut s,m.start,m.end,"trait implementation method signature or effects are unsupported")
     }
     let env:Vec<Binding>=[]
@@ -180,11 +182,22 @@ priv fn impl_method_body(mut s:State,d:heme_b2r_wire.Decl,m:heme_b2r_wire.Decl,t
     }
     if std.text.contains(ret,"&") {return bad(mut s,m.start,m.end,"trait method returning a loan requires explicit lifetime lowering")}
     s.ret=ret.clone();s.ret_type_id=m.ret
+    let overflow=m.attrs.any(|a| a=="overflow")
+    if overflow && m.overflow_mode!="wrap" && m.overflow_mode!="trap" || !overflow && m.overflow_mode=="wrap" {
+        return bad(mut s,m.start,m.end,"trait method overflow mode needs exact projection")
+    }
+    s.wrapping=overflow && m.overflow_mode=="wrap"
+    let budget=projected_budget(mut s,m) ?? return .None
     let root=m.root ?? return .None
-    let body=expr(mut s,root,env,ret,0) ?? return .None
-    s.current=previous_scope;s.trait_self=.None;s.self_rust_type=.None
+    let body=wrap_block(expr(mut s,root,env,ret,0) ?? return .None)
+    s.current=previous_scope;s.trait_self=.None;s.self_rust_type=.None;s.wrapping=false
     let name=ident(m.name) ?? return .None
-    .Some("${rust_docs(m.doc_lines)}fn $name(${join(args,", ")}) -> $ret ${wrap_block(body)}")
+    if budget.allocs is .Some(limit) {
+        s.uses_rt=true
+        s.test_budgets.push(TestBudget{item:"${s.current_label}.${m.name}",rust_name:"$self_name::$name",max_heap_allocs:limit})
+        body="{ #[cfg(test)] let _b2r_budget_guard__=::heme_rt::testing::AllocBudget::new(${limit}u64); $body }"
+    }
+    .Some("${rust_docs(m.doc_lines)}fn $name(${join(args,", ")}) -> $ret $body")
 }
 
 priv fn lower_authored_impl(mut s:State,d:heme_b2r_wire.Decl) -> Option<str> {

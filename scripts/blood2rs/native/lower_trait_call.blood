@@ -1,0 +1,197 @@
+/// Static dispatch of a concrete checked trait call. A trait and member
+/// label do not identify its body: the closed evidence slot does.
+namespace heme_b2r_native
+
+@derive(Eq)
+pub struct TraitImplEvidence { pub id:u64,pub name:str,pub slot:u64 }
+pub struct TraitEvidencePath {pub id:u64,pub path:HeaderPath}
+
+priv fn load_trait_evidence_graphs(doc:std.json.Value,file:str,mut ix:SemanticIndex) -> bool {
+    if doc.get_view("evidence_graphs") is .None {return true}
+    let graphs=json_members(doc,"evidence_graphs") ?? return false
+    let seen=Set.new<str>()
+    for g in graphs {
+        let phase=jstr(g,"phase")
+        if phase!="typed" && phase!="checked" {continue}
+        let caller=jstr(g,"caller")
+        let body=jstr(g,"body")
+        if jstr(g,"file")!=file || caller=="" || !valid_body(caller,body) {return false}
+        let key=place_graph_key(file,caller,body,phase)
+        if !seen.insert(key.clone()) {return false}
+        let rows=json_members(g,"rows") ?? return false
+        let exact:Vec<TraitEvidencePath>=[]
+        for i in 0..rows.len() {
+            let r=rows[i]
+            if jnum(r,"id")!=.Some(i) {return false}
+            if jstr(r,"kind")!="impl" || (json_members(r,"type_args") ?? return false).len()!=0 ||
+               (json_members(r,"inner") ?? return false).len()!=0 {continue}
+            let path=decode_header_path(r.get_view("path") ?? continue) ?? continue
+            if path.kind=="impl" && path.slots.len()==1 {exact.push(TraitEvidencePath{id:i,path})}
+        }
+        if exact.len()!=0 {let _=ix.trait_evidence_graphs.put(key,exact)}
+    }
+    true
+}
+
+priv fn exact_graph_witness(s:State,row:Semantic,witness:TraitImplEvidence) -> Option<HeaderPath> {
+    let key=place_graph_key(row.file,row.caller,row.body,row.phase)
+    let rows=s.semantics.trait_evidence_graphs.get_view(key) ?? return .None
+    for v in rows {
+        if v.id!=witness.id {continue}
+        let p=v.path
+        if p.name==witness.name && p.slots[0]==witness.slot {return .Some(p.clone())}
+        return .None
+    }
+    .None
+}
+
+priv fn closed_trait_evidence(row:std.json.Value) -> Option<TraitImplEvidence> {
+    let all=json_members(row,"evidence") ?? return .None
+    if all.len()!=1 {return .None}
+    let witness=all[0]
+    let slots=json_members(witness,"slot_path") ?? return .None
+    let name=jstr(witness,"definition")
+    if slots.len()!=1 || name=="" || jstr(witness,"kind")!="impl" || jstr(row,"trait_name")!=jstr(row,"definition") ||
+       !((witness.get_view("parameter") ?? return .None) is .Null) || !((witness.get_view("bound") ?? return .None) is .Null) ||
+       (json_members(witness,"type_args") ?? return .None).len()!=0 || (json_members(witness,"inner") ?? return .None).len()!=0 {return .None}
+    .Some(TraitImplEvidence{id:jnum(witness,"id") ?? return .None,name,slot:slots[0].as_u64() ?? return .None})
+}
+
+priv fn authored_trait_site(s:State,e:heme_b2r_wire.ExprRow,symbol:str) -> bool {
+    let rows=s.semantics.rows.get_view(e.start) ?? return false
+    for r in rows {
+        if r.file!=s.current_file || r.caller!=s.current || r.end!=e.end || r.callee!=symbol || r.callee_kind!="trait_op" {continue}
+        if lookup_source(s,r.definition) is .Some(i) {
+            let d=s.source.declarations[i]
+            if d.kind=="trait" && d.attrs.len()==0 {return true}
+        }
+    }
+    false
+}
+
+priv fn trait_dispatch_rows(s:State,e:heme_b2r_wire.ExprRow,symbol:str) -> Option<Semantic> {
+    let rows=s.semantics.rows.get_view(e.start) ?? return .None
+    let typed:Option<Semantic>=.None
+    let checked:Option<Semantic>=.None
+    for r in rows {
+        if r.file!=s.current_file || r.caller!=s.current || r.end!=e.end || r.kind!="call" {continue}
+        if r.phase!="typed" && !scoped_checked(s.semantics,r) {continue}
+        if r.callee!=symbol || r.callee_kind!="trait_op" || r.status!="exact" || r.trait_impl is .None || r.result_temp is .None ||
+           r.operation is .None || r.expr_id is .None || r.slot is .None || r.member is .None || r.type_args is .None || r.arg_count is .None {return .None}
+        if r.phase=="typed" {
+            if typed is .Some(_) {return .None}
+            typed=.Some(r.clone())
+        } else {
+            if checked is .Some(_) {return .None}
+            checked=.Some(r.clone())
+        }
+    }
+    let a=typed ?? return .None
+    let b=checked ?? return .None
+    if !paired_source_read(s.semantics,a,b) || a.operation!=b.operation || a.result_temp!=b.result_temp ||
+       a.trait_impl!=b.trait_impl || a.slot!=b.slot || a.member!=b.member || a.definition!=b.definition || a.type_args!=b.type_args ||
+       a.arg_uses!=b.arg_uses || a.arg_places!=b.arg_places || a.arg_count!=b.arg_count {return .None}
+    .Some(b)
+}
+
+priv fn trait_dispatch_anchor(s:State,name:str,kind:str,slot:u64) -> Option<TargetAnchor> {
+    let rows=s.semantics.targets.get_view(caller_identity(s.current_file,s.current)) ?? return .None
+    let matches=rows.filter(|a| a.slot==slot)
+    if matches.len()!=1 || matches[0].name!=name || matches[0].kind!=kind {return .None}
+    .Some(matches[0].clone())
+}
+
+priv fn authored_trait_arg(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,pos:u64,i:u64,row:Semantic,formal:str,symbol:str,depth:u64) -> Option<str> {
+    let at=e.children[pos]
+    let raw=row.arg_types[i]
+    let mode=row.modes[i]
+    let t=normalized_type(s,raw)
+    if t=="" || !wire_binder(mode) {return .None}
+    let concrete_copy=copy_ty(s,t)
+    let view=mode=="view" && !copy_ty(s,formal)
+    let place=source_place(s,at,0)
+    if mode=="mut" && (!place || row.arg_places[i] is .None || row.arg_uses[i] is .None || row.releases[i]!="read" || row.arg_lent[i]!=.Some(false)) {
+        return bad(mut s,e.start,e.end,"trait mutable argument lacks an exact checked place loan")
+    }
+    if mode=="move" && !concrete_copy && place && row.releases[i]!="take" && !checked_value_temp_move(s,e,pos,i,"call",symbol,raw,env) {
+        return bad(mut s,e.start,e.end,"trait move argument lacks a checked take")
+    }
+    let old=s.borrowed_operand
+    if view && place && !concrete_copy {
+        if !checked_view_place_arg(s.semantics,s.current,e.start,e.end,i,raw,call_context(s,e)) {
+            return bad(mut s,e.start,e.end,"trait view argument lacks an exact checked read")
+        }
+        s.borrowed_operand=.Some(at)
+    }
+    let code=expr(mut s,at,env,if mode=="mut" || view {""}else{t.clone()},depth+1)
+    s.borrowed_operand=old
+    let value=code ?? return .None
+    .Some(if mode=="mut" {"&mut ($value)"}else if view {"&($value)"}else{value.clone()})
+}
+
+priv fn lower_authored_trait_call(mut s:State,e:heme_b2r_wire.ExprRow,env:Vec<Binding>,symbol:str,skip:u64,depth:u64) -> Option<str> {
+    let row=trait_dispatch_rows(s,e,symbol) ?? return bad(mut s,e.start,e.end,"trait call needs identical typed and checked implementation evidence")
+    let witness=row.trait_impl ?? return .None
+    let checked_tip=exact_graph_witness(s,row,witness) ?? return bad(mut s,e.start,e.end,"trait implementation witness disagrees with checked evidence graph")
+    let typed_row=row.clone()
+    typed_row.phase="typed"
+    let typed_tip=exact_graph_witness(s,typed_row,witness) ?? return bad(mut s,e.start,e.end,"trait implementation witness disagrees with typed evidence graph")
+    let trait_anchor=trait_dispatch_anchor(s,row.definition,"trait",row.slot ?? return .None) ??
+        return bad(mut s,e.start,e.end,"trait call target slot is absent or contradictory")
+    let impl_anchor=trait_dispatch_anchor(s,witness.name,"impl",witness.slot) ??
+        return bad(mut s,e.start,e.end,"trait implementation slot is absent or contradictory")
+    let tr_index=lookup_anchored(s,trait_anchor.name,trait_anchor,"trait") ?? return .None
+    let tr=s.source.declarations[tr_index]
+    let ih=s.semantics.headers.get_cloned(caller_identity(impl_anchor.file,impl_anchor.name)) ?? return .None
+    let th=s.semantics.headers.get_cloned(caller_identity(trait_anchor.file,trait_anchor.name)) ?? return .None
+    let implementation=ih.implementation ?? return bad(mut s,e.start,e.end,"trait call requires the checked authored implementation header")
+    let member=row.member ?? return .None
+    let signature=implementation.trait_path
+    if ih.kind!="impl" || ih.start!=impl_anchor.start || ih.end!=impl_anchor.end || ih.generic_count!=0 ||
+       checked_tip.id_hi!=ih.id_hi || checked_tip.id_lo!=ih.id_lo || checked_tip.sig_hash!=ih.sig_hash ||
+       typed_tip.id_hi!=ih.id_hi || typed_tip.id_lo!=ih.id_lo || typed_tip.sig_hash!=ih.sig_hash ||
+       th.kind!="trait" || th.start!=trait_anchor.start || th.end!=trait_anchor.end || member>=th.ops.len() || member>=tr.member_ids.len() ||
+       signature.name!=th.caller || signature.id_hi!=th.id_hi || signature.id_lo!=th.id_lo || signature.sig_hash!=th.sig_hash {
+        return bad(mut s,e.start,e.end,"trait dispatch evidence contradicts its implementation or trait Contract")
+    }
+    let method=s.semantics.impl_methods.get_cloned(method_identity(ih.file,ih.caller,member)) ??
+        return bad(mut s,e.start,e.end,"trait call implementation method lacks exact checked Access")
+    let expected_args:Vec<str>=[implementation.self_ty.clone()]
+    for t in implementation.trait_args {expected_args.push(t.clone())}
+    let op=th.ops[member]
+    let formal=s.source.members[tr.member_ids[member]]
+    if row.type_args!=.Some(expected_args) || row.ty!=method.result || symbol!="${th.caller}.${op.name}" ||
+       op.name!=formal.name || op.fails.len()!=0 || e.children.len()-skip!=method.params.len() ||
+       row.arg_count!=.Some(method.params.len()) || method.params.len()!=formal.params.len() {
+        return bad(mut s,e.start,e.end,"trait call result, effects, or instantiation differ from the checked method")
+    }
+    let candidates:Vec<u64>=[]
+    for d in s.source.declarations {
+        if anonymous_impl(d) && d.origin_file==ih.file && d.origin_start>=ih.start && d.origin_end==ih.end {candidates.push(d.id)}
+    }
+    if candidates.len()!=1 {return bad(mut s,e.start,e.end,"trait call implementation declaration not present in dependency closure")}
+    let d=s.source.declarations[candidates[0]]
+    enqueue(mut s,d.id)
+    enqueue(mut s,tr.id)
+    let self_ty=rust_ty_in(mut s,d,d.for_ty ?? return .None) ?? return .None
+    let trait_name=rust_name(s,tr) ?? return .None
+    let type_args:Vec<str>=[]
+    let trait_type=s.source.types[d.trait_ty ?? return .None]
+    for t in trait_type.children {type_args.push(rust_ty_in(mut s,d,t) ?? return .None)}
+    let head=if type_args.len()==0 {trait_name.clone()}else{"$trait_name<${join(type_args,", ")}>"}
+    let args:Vec<str>=[]
+    let old_self=s.trait_self.clone()
+    let old_rust=s.self_rust_type.clone()
+    for i in 0..method.params.len() {
+        let argument=method.params[i]
+        if row.arg_types[i]!=argument.ty || row.modes[i]!=argument.mode || formal.params[i].mode!=argument.mode {
+            return bad(mut s,e.start,e.end,"trait call argument types or binders differ from checked method")
+        }
+        s.trait_self=.Some(th.caller.clone());s.self_rust_type=.None
+        let formal_ty=rust_ty_in(mut s,tr,formal.params[i].ty)
+        s.trait_self=old_self.clone();s.self_rust_type=old_rust.clone()
+        args.push(authored_trait_arg(mut s,e,env,i+skip,i,row,formal_ty ?? return .None,symbol,depth) ?? return .None)
+    }
+    let name=ident(op.name) ?? return .None
+    .Some("<$self_ty as $head>::$name(${join(args,", ")})")
+}

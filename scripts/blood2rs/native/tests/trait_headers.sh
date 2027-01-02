@@ -68,6 +68,24 @@ fn main() {
 EOF
 "$heavy" rustc --edition=2024 --extern "trait_probe=$scratch/libtrait_methods.rlib" "$scratch/methods.rs" -o "$scratch/verify-methods"
 "$scratch/verify-methods"
+
+test_root='trait_probe.explicit trait methods use their resolved implementation'
+"$converter" "$ws/$rel" "$scratch/syntax.json" "$scratch/method-facts.json" "$scratch/trait-test.rs" "$test_root"
+"$heavy" rustc --edition=2024 --test "$scratch/trait-test.rs" -o "$scratch/trait-test"
+"$scratch/trait-test"
+refuse_dispatch() {
+    local label=$1 edit=$2 reason=$3
+    jq -c "$edit" "$scratch/method-facts.json" > "$scratch/$label.json"
+    if "$converter" "$ws/$rel" "$scratch/syntax.json" "$scratch/$label.json" "$scratch/$label.rs" "$test_root" 2> "$scratch/$label.stderr"; then
+        echo "accepted corrupt trait dispatch: $label" >&2; exit 1
+    fi
+    grep "$reason" "$scratch/$label.stderr"
+    test ! -e "$scratch/$label.rs"
+}
+refuse_dispatch wrong_witness_id '(.expressions[] | select(.callee_kind=="trait_op" and .phase=="checked") | .evidence[0].id) += 1' 'trait call needs identical typed and checked implementation evidence'
+refuse_dispatch wrong_witness_slot '(.expressions[] | select(.callee_kind=="trait_op") | .evidence[0].slot_path[0]) = 999999' 'trait implementation witness disagrees with checked evidence graph'
+refuse_dispatch wrong_witness_target '(.evidence_graphs[] | .rows[] | select(.kind=="impl") | .path.hops[0].id_lo) += 1' 'trait dispatch evidence contradicts its implementation or trait Contract'
+
 refuse_method() {
     local label=$1 edit=$2
     jq -c "$edit" "$scratch/method-facts.json" > "$scratch/$label.json"

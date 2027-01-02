@@ -15,6 +15,7 @@ pub struct Semantic {
     pub slot: Option<u64> = .None
     pub member: Option<u64> = .None
     pub definition: str = ""
+    pub trait_impl: Option<TraitImplEvidence> = .None
     pub type_args: Option<Vec<str>> = .None
     pub operation: Option<u64> = .None
     pub expr_id: Option<u64> = .None
@@ -101,6 +102,7 @@ pub struct SemanticIndex {
     pub transient_typed_effects:Map<str,Vec<ClosedEffectTerm>> = Map.new<str,Vec<ClosedEffectTerm>>()
     pub nominal_headers: Map<str,NominalHeader> = Map.new<str,NominalHeader>()
     pub impl_methods: Map<str,ImplMethod> = Map.new<str,ImplMethod>()
+    pub trait_evidence_graphs:Map<str,Vec<TraitEvidencePath>>=Map.new<str,Vec<TraitEvidencePath>>()
     pub enum_default_source_literals: Set<str> = Set.new<str>()
     pub scalar_const_source_tokens: Set<str> = Set.new<str>()
     pub scalar_const_checked_bodies: Set<str> = Set.new<str>()
@@ -216,10 +218,11 @@ priv fn load_row(item:std.json.Value,key:str,file:str,src:str,bias:u64,mut ix:Se
             type_args=.Some(exact_type_args(raw) ?? return false)
         }
     }
+    let dispatch:Option<TraitImplEvidence>=if kind=="call" && jstr(item,"callee_kind")=="trait_op" {closed_trait_evidence(item)}else{.None}
     let row=Semantic {
         file:file.clone(),caller: who.clone(), start: a+bias, end: b+bias, phase, body, kind, ty
         callee:jstr(item,"callee"),callee_kind:jstr(item,"callee_kind"),slot:jnum(item,"slot"),member:jnum(item,"member"),definition:jstr(item,"definition"),operation:jnum(item,"op"),expr_id:jnum(item,"expr_id"),value_id:jnum(item,"value_id"),value_body:jnum(item,"value_body"),expected_ty:jstr(item,"expected_ty"), operator:jstr(item,"operator"),arg_types,arg_locals,arg_temps,arg_places,arg_uses,arg_lent,arg_transient,arg_changes,result_temp:jnum(item,"result_temp"),target_local:jnum(item,"target_local"),target_place:jnum(item,"target_place"),fail_types:exact_failures(item), intrinsic:jstr(item,"intrinsic"), intrinsic_deterministic:header_bool(item,"intrinsic_deterministic"),intrinsic_total:header_bool(item,"intrinsic_total"),traps:header_bool(item,"traps"), status, modes, releases, arg_count:count,
-        literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text"),type_args
+        literal_bits:jnum(item,"literal_bits"), literal_text:jtext(item,"literal_text"),type_args,trait_impl:dispatch
     }
     if key=="expressions" && template_owner=="" && ix.pending_const_evidence.names.contains(who) {
         note_const_op(row,mut ix.pending_const_evidence)
@@ -644,7 +647,7 @@ priv fn append_semantics_tail(doc:std.json.Value,source:heme_b2r_wire.SurfaceRep
         let _=ix.const_initializer_types.put(identity,ty)
     }
     ix.pending_const_evidence=ConstEvidence{}
-    if !load_impl_methods(doc,source.file,mut ix) {return false}
+    if !load_impl_methods(doc,source.file,mut ix) || !load_trait_evidence_graphs(doc,source.file,mut ix) {return false}
     let checked=doc.get_view("checked_bodies") ?? return false
     let .List { items }=checked else {return false}
     for item in items.view_of() {

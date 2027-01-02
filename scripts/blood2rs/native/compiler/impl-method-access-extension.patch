@@ -107,11 +107,13 @@
      priv closure_graphs: Vec<EffectClosureGraph> = []
 --- a/compiler/drive/semantic_facts.blood
 +++ b/compiler/drive/semantic_facts.blood
-@@ -500,6 +500,27 @@
+@@ -500,6 +500,29 @@
          }
          return
      }
 +    if sealed.kind is .ImplOps { slot_lineages: access_slots, .. } {
++        // Derived methods do not have authored Surface member bodies.
++        if query_derive_origin(mut cs,sites,id) is .Some(_) {return}
 +        for proof in sealed.op_analysis {
 +            let i=proof.graph_index.to_u64()
 +            let member=proof.member.to_u64()
