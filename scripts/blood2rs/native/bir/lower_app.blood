@@ -11,8 +11,9 @@ priv const RUST_BIR_MODULE_BYTES: u64 = 1048576u64
 priv fn rust_bir_emit_origin_note(mut out: str, u: RustBirUnit, origin: Option<u32>) {
     let .Some(id) = origin else { return }
     let (line, col) = compiler.profile_origin_loc(u.source, origin)
-    if line == 0 { out.push("            // BIR origin $id\n") }
-    else { out.push("            // Blood $line:$col\n") }
+    // Notes describe the Blood function regardless of the Rust shell's nesting.
+    if line == 0 { out.push("    // BIR origin $id\n") }
+    else { out.push("    // Blood $line:$col\n") }
 }
 
 priv struct RustBirModules {
