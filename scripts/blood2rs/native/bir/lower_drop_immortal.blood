@@ -1,0 +1,83 @@
+/// Prove an inline value's owner drop inert when every live owning leaf is static.
+namespace blood.drive;
+
+priv fn rust_bir_immortal_value(mut work: RustBirWork, c: RustBirPlaceCtx, reg: u32) -> bool {
+    let data = std.mem.take(mut work.physical) ?? return false
+    let active = Set.new<u32>()
+    let memo = Map.new<u32, bool>()
+    let valid = rust_bir_immortal_walk(data, c, reg, mut active, mut memo)
+    work.physical = .Some(move data)
+    valid
+}
+
+priv fn rust_bir_immortal_home(mut work: RustBirWork, c: RustBirPlaceCtx, slot: u32) -> bool {
+    let .Some(sources) = rust_bir_slot_assignments(c.f, slot) else { return false }
+    let data = std.mem.take(mut work.physical) ?? return false
+    let active = Set.new<u32>()
+    let memo = Map.new<u32, bool>()
+    let valid = for src in sources {
+        if !rust_bir_immortal_walk(data, c, src, mut active, mut memo) { break false }
+    } else { true }
+    work.physical = .Some(move data)
+    valid
+}
+
+priv fn rust_bir_immortal_walk(data: RustBirLayouts, c: RustBirPlaceCtx, reg: u32,
+    mut active: Set<u32>, mut memo: Map<u32, bool>,
+) -> bool {
+    if memo.get_cloned(reg) is .Some(value) { return value }
+    let ty = c.f.reg_types[reg.to_u64()]
+    let id = rust_bir_global_type(data, c.u.row, ty).to_u64()
+    if id >= data.own.len() { return false }
+    if !data.own[id] || rust_bir_immortal_reg(c.f, reg) { return true }
+    if !active.insert(reg) { return false }
+    let result = rust_bir_immortal_defs(data, c, reg, id, mut active, mut memo)
+    active.remove(reg)
+    memo.insert(reg, result)
+    result
+}
+
+priv fn rust_bir_immortal_defs(data: RustBirLayouts, c: RustBirPlaceCtx, reg: u32, id: u64,
+    mut active: Set<u32>, mut memo: Map<u32, bool>,
+) -> bool {
+    let m = data.tables.module
+    let found = false
+    for b in c.f.blocks {
+        for inst in b.insts {
+            if inst.ownership is .Some(row) {
+                if compiler.own_def_reg(inst.ownership) != .Some(reg) { continue }
+                let .CopyReg { src, .. } = row else { return false }
+                let src_reg = compiler.operand_reg(src)
+                let src_ty = c.f.reg_types[src_reg.to_u64()]
+                if rust_bir_global_type(data, c.u.row, src_ty).to_u64() != id { return false }
+                if !rust_bir_immortal_walk(data, c, src_reg, mut active, mut memo) { return false }
+            } else {
+                let (a, second) = compiler.op_defs(inst.op)
+                if a != .Some(reg) && second != .Some(reg) { continue }
+                let regs: Vec<u32> = match inst.op {
+                    .StrConst | .BufNew => []
+                    .MakeStruct { fields, .. } => {
+                        let .Struct { def } = m.types[id] else { return false }
+                        let row = compiler.struct_at(m, def) ?? return false
+                        let s = m.structs[row.to_u64()]
+                        if s.repr is .Union || compiler.is_std_box_struct(s.fields, s.field_ranges, m.types) { return false }
+                        fields.clone()
+                    }
+                    .MakeEnum { variant_idx, fields, .. } => {
+                        let .Enum { def } = m.types[id] else { return false }
+                        let row = compiler.enum_at(m, def) ?? return false
+                        let e = m.enums[row.to_u64()]
+                        if variant_idx.to_u64() >= e.variants.len() || compiler.is_cell(e, m, variant_idx) { return false }
+                        fields.clone()
+                    }
+                    .MakeTuple { elems, .. } => elems.clone()
+                    .MakeArrayRepeat { elem, len, .. } => if len == 0 { [] } else { [elem] }
+                    _ => return false
+                }
+                for src in regs { if !rust_bir_immortal_walk(data, c, src, mut active, mut memo) { return false } }
+            }
+            found = true
+        }
+    }
+    found
+}
