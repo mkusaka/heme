@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 unsafe extern "C" {
     fn unsetenv(name: *const c_char) -> c_int;
     fn close(fd: c_int) -> c_int;
+    fn dprintf(fd: c_int, format: *const c_char, ...) -> c_int;
     fn _exit(status: c_int) -> !;
 }
 
@@ -81,16 +82,25 @@ impl ReportEntry {
         let name = c_text(name);
         let error = c_text(error);
         crate::process::flush_c_streams();
-        crate::process::diagnostic(format_args!(
-            "blood failure: test {name} returned error {error} (tag {tag}), propagated by '?' or 'fail'"
-        ));
-        // SAFETY: The report ABI terminates with status 1 on an uncaught test
-        // failure, without C atexit callbacks or the normal completion marker.
-        unsafe { _exit(1) }
+        // SAFETY: Both bounded strings remain live for their precisions. The
+        // format is static, and the unsigned long long argument matches %llu.
+        unsafe {
+            dprintf(
+                2,
+                c"blood failure: test %.*s returned error %.*s (tag %llu), propagated by '?' or 'fail'\n".as_ptr(),
+                c_int::try_from(name.len()).unwrap_or(c_int::MAX),
+                text_ptr(name),
+                c_int::try_from(error.len()).unwrap_or(c_int::MAX),
+                text_ptr(error),
+                tag as core::ffi::c_ulonglong,
+            );
+            // Untaped test failure does not run C atexit or write a success marker.
+            _exit(1)
+        }
     }
 
     pub fn finish(self, result: u64, magic: &'static [u8]) -> c_int {
-        let status = c_int::from(result as u8);
+        let status = c_int::from(result != 0);
         if status == 0 && self.owner_pid == std::process::id() {
             if let Some(path) = self.done {
                 let _ = write_done(&path, magic);
@@ -102,6 +112,14 @@ impl ReportEntry {
 
 fn c_text(text: &str) -> &str {
     text.split_once('\0').map_or(text, |(prefix, _)| prefix)
+}
+
+fn text_ptr(text: &str) -> *const c_char {
+    if text.is_empty() {
+        c"".as_ptr()
+    } else {
+        text.as_ptr().cast()
+    }
 }
 
 fn error_at<'a>(errors: &[&'a str], tag: u64) -> &'a str {
@@ -141,7 +159,8 @@ mod tests {
             done: Some(path.clone()),
             owner_pid,
         };
-        assert_eq!(report(pid).finish(7, b"BLOOD_TEST_DONE1"), 7);
+        assert_eq!(report(pid).finish(7, b"BLOOD_TEST_DONE1"), 1);
+        assert_eq!(report(pid).finish(256, b"BLOOD_TEST_DONE1"), 1);
         assert_eq!(
             report(pid.wrapping_add(1)).finish(0, b"BLOOD_TEST_DONE1"),
             0
@@ -162,6 +181,38 @@ mod tests {
         assert_eq!(c_text(error_at(&errors, 2)), "pkg.Second");
         assert_eq!(error_at(&errors, 3), "");
         assert_eq!(error_at(&errors, u64::MAX), "");
+    }
+
+    #[test]
+    fn test_failure_exits_with_exact_c_diagnostic_and_no_marker() {
+        const CHILD: &str = "BLOOD_BIR_REPORT_FAILURE_CHILD";
+        if let Some(path) = std::env::var_os(CHILD) {
+            ReportEntry {
+                index: 0,
+                done: Some(PathBuf::from(path)),
+                owner_pid: std::process::id(),
+            }
+            .fail("pkg.test\0ignored", &["pkg.Other", "pkg.Rejected"], 2);
+        }
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("blood-bir-report-failure-{pid}"));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("done");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "test_report::tests::test_failure_exits_with_exact_c_diagnostic_and_no_marker",
+            ])
+            .env(CHILD, &path)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert_eq!(
+            output.stderr,
+            b"blood failure: test pkg.test returned error pkg.Rejected (tag 2), propagated by '?' or 'fail'\n"
+        );
+        assert!(!path.exists());
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]
