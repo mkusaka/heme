@@ -13,6 +13,14 @@ priv fn record(move p: Pair, move w: Wide) -> Wide {
 }
 
 @repr(C, nopad) @derive(Copy)
+priv struct Mixed { value: f64, word: u64 }
+
+@c_fn("native_blood_mixed")
+priv fn mixed(move input: Mixed) -> Mixed {
+    Mixed { value: input.value + 2.25f64, word: input.word + 23u64 }
+}
+
+@repr(C, nopad) @derive(Copy)
 priv struct ReadOnly { valid: bool, byte: u8 }
 
 @c_fn("native_blood_readonly")
@@ -29,6 +37,7 @@ priv fn read_slice(first: u8, flags: [bool], last: u8) -> u64 {
 
 shareable extern service Native {
     fn roundtrip(move p: Pair, move w: Wide) -> Wide = "native_roundtrip";
+    fn roundtrip_mixed(move input: Mixed) -> Mixed = "native_roundtrip_mixed";
     fn call_readonly() -> u64 = "native_call_readonly";
     fn call_slice() -> u64 = "native_call_slice";
 }
@@ -37,7 +46,9 @@ pub fn main() -> u8 {
     let p = Pair { x: 3.0f32, y: 4.0f32 }
     let w = Wide { x: 32u64, y: 41u64, z: 46u64 }
     let r = provide { Native } { Native.roundtrip(move p, move w) }
+    let input = Mixed { value: 10.25f64, word: 70u64 }
+    let m = provide { Native } { Native.roundtrip_mixed(move input) }
     let borrowed = provide { Native } { Native.call_readonly() }
     let slice = provide { Native } { Native.call_slice() }
-    if r.x == 32u64 && r.y == 41u64 && r.z == 47u64 && borrowed == 47u64 && slice == 47u64 { 47u8 } else { 1u8 }
+    if r.x == 32u64 && r.y == 41u64 && r.z == 47u64 && m.value == 12.0f64 && m.word == 91u64 && borrowed == 47u64 && slice == 47u64 { 47u8 } else { 1u8 }
 }
