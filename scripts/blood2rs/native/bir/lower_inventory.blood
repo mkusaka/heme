@@ -96,10 +96,8 @@ priv fn rust_bir_survey(mut work: RustBirWork, prog: blood.query.ClosedBundle, s
         for t in f.reg_types { rust_bir_probe_type(mut issues, mut seen, work, u, types, t, site)? }
         work.call_headers.insert(row, rust_bir_call_header(f))
         let layout = rust_bir_place_layout(work, row)
-        try { rust_bir_failure_frame(mut scratch, mut work, prog, f, u, layout)? } catch {
-            reason => rust_bir_issue(mut issues, "fn:failure frame", reason.text)
-        }
-        std.text.clear(mut scratch)
+        // Captured environment declarations and MakeStackFn share one checked planner.
+        // The positioned instruction probe below validates that plan and its relocations.
         let const_u8 = rust_bir_host_state_refs(prog, work.index, lu.unit, f)
         let orders = compiler.RustBirAtomOrders.new()
         let frame = RustBirPlaceCtx { f, types, site, u, origin: .None, layout }
