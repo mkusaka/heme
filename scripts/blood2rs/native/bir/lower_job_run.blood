@@ -1,15 +1,16 @@
 /// The scheduler's job ABI is a native backend bridge, not a libc/C input.
 /// Invoke the matching Rust unit thunk and restore the same arena state.
+/// This helper belongs in the integrated checked host controller, where the
+/// runtime arena module is available, before the ordinary C ABI fallback.
 namespace blood.drive;
 
-priv fn rust_bir_job_run_inst(mut out: str, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp, arena_runtime: bool) -> bool fails { HostRefusal } {
+priv fn rust_bir_job_run_inst(mut out: str, prog: blood.query.ClosedBundle, c: RustBirPlaceCtx, op: compiler.BirOp) -> bool fails { HostRefusal } {
     let .CCall { dst, errno, sig, args } = op else { return false }
     if sig.symbol != "blood_rt_run_job" { return false }
     let site = c.site
     if !(prog.rt_mode is .Program) {
         fail HostRefusal { text: "$site: scheduler job invocation requires the native library/export trap firewall" }
     }
-    if !arena_runtime { fail HostRefusal { text: "$site: scheduler job invocation needs the integrated program arena runtime" } }
     let target = compiler.target_from_triple(prog.target) ?? fail HostRefusal { text: "$site: missing native scheduler target" }
     let profile = compiler.target_profile(target)
     let bit = 1u64 << compiler.target_os_tag(target).to_u64()
